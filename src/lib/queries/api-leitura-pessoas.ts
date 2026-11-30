@@ -40,6 +40,15 @@ export const pessoaQueSaiSql = () => and(
 )
 
 /**
+ * Vendedor de uma venda, como sai nas consultas de venda (moto e peça): id e nome só quando o vendedor é pessoa que sai;
+ * senão os dois saem nulos. Mesma regra de Pessoas (pessoaQueSaiSql). Exige `cargos` e `usuarios` no FROM.
+ */
+export const vendedorDaVendaSql = () => ({
+  vendedorId: sql<string | null>`(case when ${pessoaQueSaiSql()} then ${usuarios.id} else null end)`,
+  vendedorNome: sql<string | null>`(case when ${pessoaQueSaiSql()} then ${usuarios.nome} else null end)`,
+})
+
+/**
  * Uma página de pessoas, depois do cursor (id). Quem saiu (ativo falso) continua. A loja do sócio nem sai da consulta:
  * a coluna dela vem nula, então loja não marcada de sócio não chega à memória da resposta.
  */

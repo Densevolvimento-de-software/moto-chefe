@@ -59,6 +59,11 @@ export function linhaDaPessoa(l: LinhaPessoaBanco): PessoaDaApi {
   return { id: l.id, nome: l.nome, funcao, loja, ativo: l.ativo }
 }
 
+/** Vendedor como sai nas vendas: id e nome juntos, ou nulo. A consulta já zerou os dois quando não é pessoa que sai. */
+export function vendedorDaApi(id: string | null, nome: string | null): { id: string; nome: string } | null {
+  return id !== null && nome !== null ? { id, nome } : null
+}
+
 // Ordem por id (uuid): o cursor leva só o id. Igual ao padrão de metas e despesas, valida o campo pelo tipo.
 export function codificarCursorDePessoas(c: { i: string }): string {
   return codificarCursorObjeto({ i: c.i })
