@@ -130,3 +130,19 @@ test('troca de vendedor da venda: rótulo próprio, sensível, com o número e q
   assert.equal(ehSensivel('vendedor_venda_trocado'), true)
   assert.equal(ROTULO_TIPO.vendedor_venda_trocado, 'Trocou o vendedor da venda')
 })
+
+test('tipos da API MotoChefe e da entrega: rótulo próprio e sensíveis, para a tela do log', () => {
+  const novos = ['loja_motochefe_alterada', 'autorizacao_conta_alterada', 'api_chave_gerada', 'api_chave_trocada', 'api_chave_revogada']
+  for (const tipo of novos) {
+    assert.ok(ROTULO_TIPO[tipo], `${tipo} sem rótulo`)
+    assert.equal(ehSensivel(tipo), true, `${tipo} não é sensível`)
+  }
+  assert.equal(ROTULO_TIPO.entrega_alterada, 'Alterou a entrega')
+})
+
+test('loja marcada e Conta autorizada: o resumo diz o que mudou, sem o id', () => {
+  assert.equal(resumoDoEvento(ev({ tipo: 'loja_motochefe_alterada', detalhe: { lojaNome: 'Loja Centro', de: false, para: true } })), 'Loja Centro · marcada')
+  assert.equal(resumoDoEvento(ev({ tipo: 'loja_motochefe_alterada', detalhe: { lojaNome: 'Loja Centro', de: true, para: false } })), 'Loja Centro · desmarcada')
+  assert.equal(resumoDoEvento(ev({ tipo: 'autorizacao_conta_alterada', detalhe: { contaNome: 'Conta A', de: false, para: true } })), 'Conta A · autorizada')
+  assert.equal(resumoDoEvento(ev({ tipo: 'autorizacao_conta_alterada', detalhe: { contaNome: 'Conta A', de: true, para: false } })), 'Conta A · sem autorização')
+})

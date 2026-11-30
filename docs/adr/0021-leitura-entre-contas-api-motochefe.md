@@ -1,0 +1,158 @@
+# 0021. API de leitura entre Contas: só lojas MotoChefe marcadas pelo admin_geral
+
+- **Status:** Aceita
+- **Data da decisão:** 2026-11-27
+- **Fontes:** issue #315 (spec e decisões do Luis de 27/11/2026); issue #316; #892 (Painel Fábrica,
+  `src/lib/painel-fabrica.ts`); ADRs [0017](0017-documento-da-plataforma-fora-das-tabelas-por-grupo.md),
+  [0018](0018-conta-acima-do-grupo.md) e [0019](0019-admin-rede-acesso-entre-contas.md)
+- **Revisa:** [0018](0018-conta-acima-do-grupo.md)
+
+## Contexto
+
+A MotoChefe Brasil acompanha a rede por um dashboard próprio. Do MOVA ela só enxerga o Painel
+Fábrica (#892): estoque e vendas de moto, tela a tela, com a loja identificada pelo login do portal
+da fábrica e uma lista de campos fixada para a fábrica. Vendas de peça, ordens de serviço, metas,
+despesas e cadastro de vendedores e técnicos não saem. Para ter isso no dashboard, alguém exportava
+à mão.
+
+O ADR-0018 isola cada Conta: toda leitura filtra pela Conta de quem pede. A API lê várias Contas de
+propósito, sem sessão e sem grupo ativo. Essa exceção precisa ficar escrita antes do código.
+
+## Decisão
+
+A API de leitura é uma exceção ao isolamento por Conta. Ela lê várias Contas sem sessão e sem grupo
+ativo, e só devolve o que está listado abaixo.
+
+- **Loja MotoChefe é marcação da loja.** É uma coluna própria da loja, desligada por padrão. Só o
+  `admin_geral` liga e desliga, pela tela de marcação. O servidor confere o papel na gravação, e o
+  cadastro comum de loja não grava o campo. Não se deriva do login do portal da fábrica, de nome,
+  marca ou CNPJ. Nenhuma loja sai enquanto não for marcada. Desmarcar tira a loja de todas as
+  respostas na hora, inclusive do histórico. Loja marcada e desativada continua no histórico,
+  indicada como inativa.
+- **A marcação vale pela loja de cada registro.** Venda, OS, meta, despesa e pessoa saem só quando a
+  loja de cada um está marcada. Parâmetro de loja, grupo ou Conta no pedido não amplia o que sai.
+  Contagem e paginação não contam registro de loja de fora.
+- **Autorização por Conta.** Custo de compra, despesas e metas só saem de Conta autorizada pelo
+  `admin_geral`. Loja marcada de Conta não autorizada sai com o custo nulo e sem linhas de despesa ou
+  de meta; o resto da loja sai normal. A lista de Contas autorizadas mora no banco, nunca no código.
+  A autorização nasce desligada para todas as Contas, inclusive pela migração, que não autoriza ninguém.
+  O `admin_geral` liga pela tela de autorização (#321).
+- **Lista fechada por conjunto.** Só estes campos saem. Campo novo no banco não sai sozinho.
+  - **Lojas:** id, nome, cidade, endereço, CEP e ativa.
+  - **Pessoas** (vendedores, auxiliares, mecânicos e sócios das lojas marcadas): id, nome, função,
+    loja e ativo. Sem e-mail, documento, telefone ou dado de folha. A plataforma (`admin_geral`) fica de
+    fora. Decidido pelo Luis em 28/11 (#324): o sócio (`admin_socio`) entra, e o `admin_geral` fica fora.
+    Desenho do plano, sem decisão do Luis: o sócio entra pela Conta que tem loja marcada, e a loja dele sai nula.
+  - **Vendas de moto:** só motos da marca MotoChefe (mesma regra de marca do Painel Fábrica). Data,
+    número, loja, vendedor, modelo, cor, chassi, valor da moto, custo de compra (só Conta
+    autorizada), CEP do cliente e número da NF de saída. Sem forma de pagamento. Venda cancelada não
+    sai: o MOVA apaga a venda ao cancelar, e a API não traz campo de cancelamento (decisão do Luis de
+    27/11, #323).
+  - **Vendas de peça:** uma linha por item, com data, número da venda, loja, vendedor, peça,
+    quantidade, `valorUnitario` e valor (decisão do Luis de 30/11, #315). Também `totalCobrado` (o total
+    cobrado da venda) e `temBonificacao` (se a venda teve bonificação): o Luis decidiu em 30/11 (#324) que a
+    venda leva esses dois campos. Nos itens, os dois se repetem: desenho do plano. Sem custo. Sem filtro de marca.
+  - **Ordens de serviço:** todas, com id, número, total, status, datas de abertura e conclusão, loja,
+    técnico, chassi (ou marca e modelo, quando a moto é de fora) e itens (tipo peça ou mão de obra,
+    quantidade, `valorUnitario` e valor). Sem cliente, sem descrição livre da OS ou do item, sem custo.
+    O id, o número, o total e o `valorUnitario` do item entram por decisão do Luis de 30/11 (#315).
+  - **Metas:** loja, ano, mês e valor (só Conta autorizada). Um pedido cobre no máximo 12 meses
+    (decisão do Luis de 30/11, #326).
+  - **Despesas:** soma por mês, loja, categoria, grupo do DRE e `cnpj` (só na linha da empresa geral, decisão
+    do Luis de 28/11, #326; só Conta autorizada). Sem lançamento
+    individual, descrição ou beneficiário. O nome da categoria sai como a Conta cadastrou. Um pedido
+    cobre no máximo 12 meses (decisão do Luis de 30/11, #326).
+  - Em todos, o id que sai é o identificador do MOVA de loja, de pessoa e de ordem de serviço (decisão do
+    Luis de 30/11, #315, para a OS), só para ligar um conjunto ao outro. Fora da lista: cliente da OS (fica para depois), forma de pagamento, custo de peça e
+    qualquer outro campo.
+- **Vendedor e técnico fora de Pessoas.** Nas vendas de moto e de peça, o `vendedor` sai nulo quando o
+  vendedor não é pessoa que sai; na OS, o `tecnico` sai nulo pela mesma regra. A venda ou a OS continua
+  na resposta. Decisão do Luis de 30/11 (#324 e #325).
+- **Despesa "empresa geral"** (sem loja). Sai uma linha por grupo, com o CNPJ do grupo, somada, e só de
+  Conta autorizada, quando o grupo tem ao menos uma loja marcada (decisão do Luis de 30/11, #315; confirma
+  o que foi feito na #326). Efeito: a despesa geral do grupo aparece quando ele tem uma loja marcada.
+- **Listas de valores de contrato (v1).** O `status` da OS (`aberta`, `oficina`, `em_andamento`,
+  `finalizada`, `pendente_pagamento`, `concluida`, `cancelada`) e a `funcao` da pessoa (`vendedor`,
+  `aux_adm`, `mecanico`, `admin_socio`) saem com os valores atuais. Essas listas são contrato da v1 e só
+  mudam com aviso ao consumidor (decisão do Luis de 30/11, #315).
+- **Chave de acesso é dado da plataforma**, sem grupo, em tabela própria, como no ADR-0017. Não fica
+  a chave em claro: fica só o resumo dela, quem gerou, quando, quando foi revogada e até quando a
+  anterior vale. A chave aparece uma única vez, na geração. O `admin_geral` gera, troca e revoga pela
+  tela. Na troca, a chave antiga segue válida por um prazo curto (24 horas). Revogação vale na hora.
+  Uma chave ativa por vez em produção. O ambiente de teste tem a sua, com dado sintético. Não há
+  variável de ambiente nova para a chave.
+- **Limite e registro de acesso.** Há limite de chamadas por minuto por chave, contado no banco. Cada
+  chamada fica registrada em tabela própria da plataforma, inclusive a recusada. O registro é guardado
+  por 12 meses. A rotina que hoje apaga só o `log_acoes` (`src/app/api/cron/log-acoes/route.ts`) será
+  estendida no ticket #320 para apagar também o registro de acesso e as janelas antigas do contador
+  do limite. Nesta fatia não tem tela. Falha ao registrar não derruba a resposta.
+- **Erro sem vazamento.** Qualquer falha de chave recebe a mesma resposta de acesso negado, sem dado.
+  Nenhuma mensagem diz se loja, venda ou Conta existe.
+- **Fronteira num lugar só.** Um módulo puro decide quais lojas saem, quais Contas liberam custo,
+  despesa e meta, e quais colunas cada conjunto devolve. Toda consulta passa por ele, com o filtro
+  dentro da própria consulta. As rotas só conferem a chave, o limite e os parâmetros.
+- **Ações sensíveis no log de ações:** marcar loja, autorizar Conta e gerar, trocar ou revogar chave.
+
+## Por quê
+
+- O dashboard da MotoChefe Brasil precisa de dado que a fábrica não vê hoje. Exportar à mão não escala
+  e erra.
+- A marcação é própria da loja, e não o `fabrica_email`. Esse campo é preenchido pelo formulário de
+  loja, que qualquer admin com acesso à tela edita (`src/app/(dashboard)/admin/lojas/actions.ts`).
+  Preenchê-lo numa loja que não é da fábrica passaria a exportar custo, despesa e CEP dela.
+- Custo, margem, despesas e metas são dado de negócio de cada Conta. O acordo para sair é da Conta.
+- Chave em tabela, e não em variável de ambiente: troca e revogação acontecem sem deploy, e cada
+  chave tem dono e registro.
+- Lista de campos num ponto só: um endpoint novo não esquece o filtro.
+
+## Alternativas descartadas
+
+- **Derivar a loja MotoChefe do `fabrica_email`:** ver "Por quê".
+- **Chave em variável de ambiente:** troca pede deploy e não revoga uma chave só.
+- **Chave cifrada, como a credencial do ADR-0010:** a chave não precisa voltar em claro. Guardar só o
+  resumo basta e não cria uma segunda chave-mestra a proteger.
+- **Registro na `log_acoes`:** o `usuario_id` é obrigatório e o tipo de ação tem check no banco. Acesso
+  de chave não é usuário. Tabela própria, como no ADR-0017.
+- **Limite pelo firewall da Vercel:** fica fora do banco e não conta por chave. Decidido: contador no
+  banco, junto da chave.
+- **Uma chave por loja ou por pessoa; escopo por endpoint:** vira sistema de permissão sem pedido.
+  Fica para depois.
+- **Aviso a cada venda (webhook), arquivo CSV ou planilha:** fora do escopo. A API é consulta sob
+  demanda.
+- **Autorização de Conta por aceite do admin da Conta (ADR-0018 original):** já substituída pelo 0019.
+  Aqui quem libera é o `admin_geral`.
+
+## Situação em 2026-11-30
+
+Implementada na feature `feature/api-motochefe-315`: migração, chave, marcação, endpoints e telas dos
+tickets #317 a #326. O PR #358 (feature para o `dev`) está aberto.
+
+### Decisões do Luis de 30/11 (comentário na #315)
+
+- `valorUnitario` (peça e itens da OS) e `id`, `numero` e `total` da OS entram na lista do que sai.
+- Despesa da empresa geral: uma linha por grupo, com o CNPJ do grupo.
+- `status` da OS e `funcao` da pessoa saem com os valores atuais, que são contrato da v1.
+- `/lojas` traz `proximaPagina: null`; os nomes das listas (`vendas`, `itens`, `ordens`) ficam como estão.
+- O cursor de `/despesas` mantém o identificador que carrega hoje (decisão do Luis, comentário de 30/11 na #315,
+  que substitui o item 5 do comentário anterior). A troca por outro valor foi avaliada e descartada: nenhuma
+  alternativa mantinha a paginação sem repetir nem pular linha. Por desenho, o cursor só é devolvido a quem já
+  tem a chave (esse ponto é do desenho, não é a razão citada pelo Luis).
+- O campo de página do registro de acesso sai (já feito).
+
+## O que muda em relação ao #892 e ao ADR-0018
+
+- **#892 (Painel Fábrica):** a fábrica vê só data, número, loja, modelo, cor, chassi e valor da moto,
+  e a loja é a do login do portal. O Painel Fábrica não muda nesta entrega: segue com essa regra. A
+  API sai com outra lista de campos e outra marcação de loja. O comentário do topo de
+  `src/lib/painel-fabrica.ts` descreve só o Painel e não vale para a API.
+- **ADR-0018:** a regra "toda leitura filtra pela Conta" ganha esta exceção, limitada às lojas marcadas
+  e às colunas listadas aqui. A regra de acesso entre Contas do ADR-0019 não muda.
+- **ADR-0017:** chave e registro de acesso moram em tabelas da plataforma, sem `grupo_id`, como o
+  contrato de adesão.
+
+## Quando revisar
+
+- O Painel Fábrica passar a usar a marcação de loja: a regra "loja MotoChefe" vira uma só.
+- Pedido de chave por pessoa, por loja ou de escopo por endpoint.
+- A segunda fatia (estoque de fim de mês e taxas de cartão) entrar.
+- Uma Conta pedir para sair da API: a autorização é desligada e a decisão volta para revisão.
