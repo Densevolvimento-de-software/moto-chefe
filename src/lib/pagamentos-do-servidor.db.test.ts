@@ -399,6 +399,27 @@ test('aprovação de pagamento da OS: total guardado diferente e formas que bate
   assert.deepEqual(await estadoDaOS(osId), { status: 'concluida', valor_total: '1500.00', forma_pagamento: 'pix', pagamentos: [{ tipo: 'pix', valor: 1500 }] })
 })
 
+test('pagamento da OS: o total vem dos itens mesmo com a coluna de total divergente', async () => {
+  const c = await novaConta()
+  const osId = await osPendente(c, ITENS_DE_1500)
+  await db.execute(sql`update ordens_servico set valor_total = 900 where id = ${osId}`)
+  entrarComo(c, 'aux_adm')
+  ok(await os.registrarPagamentoOSAction(osId, { valorTotal: 1500, pagamentos: [{ tipo: 'dinheiro', valor: 1500 }] } as never), 'pagamento')
+  assert.equal((await estadoDaOS(osId)).valor_total, '1500.00')
+})
+
+test('cupom de revisão: valor diferente da mão de obra é recusado e o cupom segue ativo', async () => {
+  const c = await novaConta()
+  const osId = await osPendente(c, ITENS_DE_1500)
+  const codigo = 'REV-' + randomUUID().replace(/-/g, '').slice(0, 10).toUpperCase()
+  await db.execute(sql`insert into cupons_revisao (grupo_id, loja_id, codigo, valido_ate) values (${c.grupoId}, ${c.lojaId}, ${codigo}, '2099-12-31')`)
+  entrarComo(c, 'aux_adm')
+  const r = await os.registrarPagamentoOSAction(osId, { valorTotal: 1500, pagamentos: [{ tipo: TIPO_PAGAMENTO_CUPOM, valor: 1000, cupom: codigo }, { tipo: 'dinheiro', valor: 500 }] } as never) as { ok: boolean; erro?: string }
+  assert.equal(r.ok, false)
+  assert.match(r.erro ?? '', /^O cupom cobre exatamente a mão de obra da OS/)
+  assert.deepEqual(await execRows(sql`select status, os_id from cupons_revisao where codigo = ${codigo}`), [{ status: 'ativo', os_id: null }])
+})
+
 // #220 (D1): aux_adm de grupo com a opção desligada não muda nem tira um pagamento marcado como recebido;
 // o pedido forjado com a marca não conta, e a recusa vem com a frase e nada grava.
 const FRASE_PAGAMENTO_FORCADO = 'Esse pagamento está marcado como recebido. Peça a quem gere a conciliação para desfazer a forçada.'
