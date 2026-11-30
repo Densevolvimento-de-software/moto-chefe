@@ -78,7 +78,7 @@ const tecla = async (el: Element | null | undefined, key: string) => {
 
 // Área de toque no celular: a mesma regra do Switch (pseudo-elemento ampliado, só abaixo de md). A medida em pixels só se
 // confere no navegador; aqui se prova que os botões levam a classe.
-const CLASSE_DA_AREA_DE_TOQUE = 'max-md:before:-inset-y-[6px]'
+const CLASSE_DA_AREA_DE_TOQUE = 'max-md:before:top-[calc(50%-22px)]'
 test('botões da tela da chave levam a área de toque de 44 px no celular (a medida em pixels só no navegador)', async () => {
   const { clique } = await montar(ATIVA)
   for (const rotulo of ['Trocar chave', 'Revogar chave']) assert.ok(botao(rotulo)?.className.includes(CLASSE_DA_AREA_DE_TOQUE), rotulo)
