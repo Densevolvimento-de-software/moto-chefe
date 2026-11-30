@@ -15,7 +15,9 @@ import { PAPEIS_CANCELAM_OS, motivoBloqueioCancelamento } from '@/lib/os-cancela
 import { GESTORES, podeAvancarOS } from '@/lib/os-transicao'
 import { validarDocumento, isTipoPessoa } from '@/lib/documento'
 import { hojeBrt } from '@/lib/data-venda'
-import { aplicarPagamentoOS, conferirMaquininhasDaOS, type DadosPagamentoOS } from '@/lib/pagamento-os'
+import { aplicarPagamentoOS, conferirMaquininhasDaOS, totaisDosItensDaOS, type DadosPagamentoOS } from '@/lib/pagamento-os'
+import { recusaPagamentoOS } from '@/lib/os-total'
+import { CAMPOS_PAGAMENTO_OS, pagamentosParaGravar } from '@/lib/pagamentos-gravacao'
 import { conferirVinculosDaConta } from '@/lib/vinculos-da-conta'
 import { alvoConciliado } from '@/lib/alvo-conciliado'
 import {
@@ -217,13 +219,10 @@ async function registrarPagamentoOS(osId: string, dados: DadosPagamentoOS) {
   await validarCupomDoPagamento(usuario, osId, dados.pagamentos)
   await conferirMaquininhasDaOS(db, osId, dados.pagamentos)
 
-  const somatorio = dados.pagamentos.reduce((a, p) => a + (Number(p.valor) || 0), 0)
-  if (dados.valorTotal >= 0.01 && Math.abs(somatorio - dados.valorTotal) > 0.01) {
-    throw new RecusaUsuario('A soma dos pagamentos precisa bater com o valor total da OS')
-  }
-  if (dados.valorTotal < 0.01 && dados.pagamentos.length > 0) {
-    throw new RecusaUsuario('OS gratuita não deve ter formas de pagamento lançadas')
-  }
+  // Pré-conferência com o total dos itens, para responder já. Quem vale é a de dentro da transação.
+  const { valorTotal } = await totaisDosItensDaOS(db, osId)
+  const recusaSoma = recusaPagamentoOS(valorTotal, dados.pagamentos)
+  if (recusaSoma) throw new RecusaUsuario(recusaSoma)
 
   if (dados.pagamentos.some(p => TIPOS_PAGAMENTO_SENSIVEL_OS.has(p.tipo))) {
     // A loja da OS é quem define o grupo em que a permissão é avaliada.
@@ -240,8 +239,9 @@ async function registrarPagamentoOS(osId: string, dados: DadosPagamentoOS) {
         osId,
         lojaId: os.lojaId,
         vendedorId: usuario.id,
-        valor: String(dados.valorTotal),
-        dadosVenda: dados,
+        valor: String(valorTotal),
+        // A aprovação guarda o total da OS (soma dos itens) e as formas pelos campos do formulário (#891).
+        dadosVenda: { valorTotal, pagamentos: pagamentosParaGravar(dados.pagamentos, CAMPOS_PAGAMENTO_OS, []) },
         motivo: `Pagamento via Transferência Bancária — OS #${os.numero ?? '—'}`,
         tipo: 'pagamento_sensivel',
         status: 'pendente',
@@ -408,21 +408,11 @@ async function excluirOS(osId: string) {
 }
 
 async function recalcularTotal(osId: string) {
-  const itens = await db
-    .select({ tipo: osItens.tipo, quantidade: osItens.quantidade, valorUnitario: osItens.valorUnitario })
-    .from(osItens)
-    .where(eq(osItens.osId, osId))
-
-  const somaPorTipo = (tipo: string) => itens
-    .filter(i => i.tipo === tipo)
-    .reduce((acc, i) => acc + parseFloat(i.quantidade) * parseFloat(i.valorUnitario), 0)
-
-  const valorServicos = somaPorTipo('servico')
-  const valorPecas    = somaPorTipo('peca')
+  const { valorTotal, valorServicos, valorPecas } = await totaisDosItensDaOS(db, osId)
 
   await db.update(ordensServico)
     .set({
-      valorTotal:    String(valorServicos + valorPecas),
+      valorTotal:    String(valorTotal),
       valorServicos: String(valorServicos),
       valorPecas:    String(valorPecas),
     })

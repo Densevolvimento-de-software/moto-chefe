@@ -32,9 +32,27 @@ export function semearVendaPeca(tx: Executor, b: Pick<Balcao, 'lojaId' | 'usuari
       ${dataOuPadrao(b.em)}) returning id`)
 }
 
-export function semearOs(tx: Executor, b: Pick<Balcao, 'lojaId' | 'usuarioId' | 'em'>, pagamentos: Pagamentos) {
-  return idDoInsert(tx, sql`insert into ordens_servico (loja_id, aberta_por, descricao, status, pagamentos, data_conclusao)
+/** Item da OS como o banco guarda: quantidade e valor unitário em texto numérico. */
+export type ItemOS = { tipo: 'servico' | 'peca'; quantidade?: string; valorUnitario: string }
+
+/**
+ * OS concluída com `pagamentos`. Com `itens`, grava os itens e os totais que o recálculo da OS gravaria
+ * (valor_total, valor_servicos, valor_pecas), para o pagamento ler o total dos itens como no uso real.
+ */
+export async function semearOs(tx: Executor, b: Pick<Balcao, 'lojaId' | 'usuarioId' | 'em'>, pagamentos: Pagamentos, itens: ItemOS[] = []) {
+  const osId = await idDoInsert(tx, sql`insert into ordens_servico (loja_id, aberta_por, descricao, status, pagamentos, data_conclusao)
     values (${b.lojaId}, ${b.usuarioId}, 'revisão', 'concluida', ${jsonDe(pagamentos)}, ${b.em ?? null}::timestamptz) returning id`)
+  if (itens.length === 0) return osId
+  for (const it of itens) {
+    await tx.execute(sql`insert into os_itens (os_id, tipo, descricao, quantidade, valor_unitario)
+      values (${osId}, ${it.tipo}, 'item sintético', ${it.quantidade ?? '1'}, ${it.valorUnitario})`)
+  }
+  await tx.execute(sql`update ordens_servico set
+    valor_total = (select coalesce(sum(quantidade * valor_unitario), 0) from os_itens where os_id = ${osId}),
+    valor_servicos = (select coalesce(sum(quantidade * valor_unitario) filter (where tipo = 'servico'), 0) from os_itens where os_id = ${osId}),
+    valor_pecas = (select coalesce(sum(quantidade * valor_unitario) filter (where tipo = 'peca'), 0) from os_itens where os_id = ${osId})
+    where id = ${osId}`)
+  return osId
 }
 
 /**
