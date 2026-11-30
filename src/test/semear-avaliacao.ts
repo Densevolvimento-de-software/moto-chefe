@@ -1,7 +1,7 @@
 // Cenário dos testes de banco da avaliação de atendimento: uma Conta com uma loja (e uma segunda
 // loja no mesmo grupo), uma venda feita pelo vendedor e as personas que importam para a regra.
 import { sql } from 'drizzle-orm'
-import { idDoInsert, semearContaBase, semearModelo, semearLoja, semearUsuario, type Executor } from '@/test/semear-conta'
+import { emailDeTeste, idDoInsert, semearContaBase, semearModelo, semearLoja, semearUsuario, type Executor } from '@/test/semear-conta'
 
 export type Persona = {
   id: string; papel: string; papeisExtras: string[]; lojaId: string | null
@@ -20,7 +20,7 @@ export async function semearCenarioAvaliacao(
   const auxId = await semearUsuario(tx, base, { papel: 'aux_adm', rotulo: 'aux' })
   const socioId = await semearUsuario(tx, base, { papel: 'admin_socio', rotulo: 'socio', semLoja: true, comGrupo: true })
   const auxLojaBId = await idDoInsert(tx, sql`insert into usuarios (id, nome, email, papel, loja_id, grupos_acesso)
-    values (gen_random_uuid(), 'aux B', ${`${prefixo.toLowerCase()}-${nome.toLowerCase()}-auxb@teste.invalid`}, 'aux_adm', ${lojaB}, '{}'::uuid[]) returning id`)
+    values (gen_random_uuid(), 'aux B', ${emailDeTeste(prefixo, nome, 'auxb')}, 'aux_adm', ${lojaB}, '{}'::uuid[]) returning id`)
 
   const venda = async (vendedor: string) => {
     const modelo = await semearModelo(tx, `${prefixo} ${nome} ${Math.random()}`)
