@@ -132,7 +132,8 @@ tickets #317 a #326. O PR #358 leva a feature ao `dev`.
 - Despesa da empresa geral: uma linha por grupo, com o CNPJ do grupo.
 - `status` da OS e `funcao` da pessoa saem com os valores atuais, que são contrato da v1.
 - `/lojas` traz `proximaPagina: null`; os nomes das listas (`vendas`, `itens`, `ordens`) ficam como estão.
-- O cursor de despesas deixa de carregar identificador interno, e o campo de página do registro de acesso sai.
+- O cursor de despesas deixa de carregar identificador interno (decisão do Luis; a troca ainda não foi feita).
+- O campo de página do registro de acesso sai (já feito).
 
 ## O que muda em relação ao #892 e ao ADR-0018
 
