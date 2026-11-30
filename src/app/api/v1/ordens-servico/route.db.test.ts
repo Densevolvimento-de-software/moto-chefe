@@ -297,6 +297,19 @@ test('técnico sócio da Conta que tem loja marcada sai com id e nome, mesmo lot
   assert.deepEqual(deste(corpo.ordens).find(o => o.id === os)?.tecnico, { id: socio, nome: 'Sócio Técnico 325' })
 })
 
+test('técnico sócio de Conta desativada ou de grupo inativo sai nulo, mesmo com OS de loja marcada', async () => {
+  const dia = '2026-03-30'
+  const socioC = await usuarioTecnicoCom(C.lojaBaseId, C.contaId, 'admin_socio', 'Sócio Conta Desativada 325', 'os325c')
+  const socioD = await usuarioTecnicoCom(D.lojaBaseId, D.contaId, 'admin_socio', 'Sócio Grupo Inativo 325', 'os325d')
+  const osC = await semearOS({ lojaId: A1, abertaPor: A.abertaPorId, mecanicoId: socioC, dataAbertura: `${dia}T15:00:00.000Z` })
+  const osD = await semearOS({ lojaId: A1, abertaPor: A.abertaPorId, mecanicoId: socioD, dataAbertura: `${dia}T16:00:00.000Z` })
+  const { corpo, texto } = await chamar(periodo(dia, dia))
+  assert.equal(deste(corpo.ordens).find(o => o.id === osC)?.tecnico, null)
+  assert.equal(deste(corpo.ordens).find(o => o.id === osD)?.tecnico, null)
+  assert.equal(texto.includes('Sócio Conta Desativada 325'), false)
+  assert.equal(texto.includes('Sócio Grupo Inativo 325'), false)
+})
+
 test('técnico de outra Conta com loja marcada sai com id e nome: a regra de Pessoas lê várias Contas', async () => {
   const dia = '2026-03-29'
   const tecnicoB1 = await tecnicoCom(B1, B.contaId, 'Técnica Conta B Marcada 325', 'os325b')
