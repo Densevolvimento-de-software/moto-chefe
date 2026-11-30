@@ -473,6 +473,15 @@ test('paginação com datas diferentes e números invertidos: a página cruza a 
   assert.equal(marcados.slice(250).every(p => p.startsWith('Datas 330 Y ')), true)
 })
 
+test('cursor com número fora do intervalo que o banco aceita é recusado com 400, não com erro interno', async () => {
+  const d = '2026-01-15T14:00:00.000Z'
+  const i = '0195f2a4-6c1e-7000-8000-000000000321'
+  const fora = Buffer.from(JSON.stringify({ d, n: 3000000000, i })).toString('base64url')
+  const r = await chamar(`?de=2026-01-01&ate=2026-03-31&cursor=${fora}`)
+  assert.equal(r.status, 400)
+  assert.deepEqual(r.corpo, { codigo: 'parametro_invalido', frase: 'Parâmetro inválido.' })
+})
+
 test('cursor forjado (de moto, id que não é UUID, número zero) dá 400 com a mesma frase', async () => {
   const base64 = (valor: unknown) => Buffer.from(JSON.stringify(valor)).toString('base64url')
   const d = '2026-01-15T14:00:00.000Z'

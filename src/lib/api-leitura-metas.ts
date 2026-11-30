@@ -5,7 +5,7 @@ import { ehUuid } from '@/lib/uuid'
 import { INICIO_DO_HISTORICO } from '@/lib/api-leitura-vendas'
 import { ultimoDiaIsoDoMes } from '@/lib/calendario'
 
-/** Um pedido cobre no máximo um ano de meses (padrão do Maestro, #326; a confirmar com o Luis). */
+/** Um pedido cobre no máximo 12 meses (decisão do Luis em 30/11, comentada na #326). */
 export const LIMITE_MESES_DO_PERIODO = 12
 
 const INICIO_DO_HISTORICO_MES = INICIO_DO_HISTORICO.slice(0, 7)

@@ -231,7 +231,7 @@ export function comChaveDaApi(
   const origem = origemDaRequisicao(headers)
   const registrar = (chaveId: string | null, resposta: RespostaDaApi, extra: Partial<ResultadoDoMiolo> = {}): RespostaDaApi => {
     registrarDepois(linhaDoAcesso({
-      chaveId, endpoint, status: resposta.status, origem, periodo: extra.periodo, pagina: extra.pagina, linhas: extra.linhas,
+      chaveId, endpoint, status: resposta.status, origem, periodo: extra.periodo, linhas: extra.linhas,
     }))
     return resposta
   }

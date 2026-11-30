@@ -68,7 +68,7 @@ const idDaChave = async (token: string) => {
 }
 
 // Tipo do corpo de qualquer resposta do endpoint: a lista de lojas (ou o erro).
-type Corpo = { lojas?: { id: string, nome: string, cidade: string, endereco: string, cep: string | null, ativa: boolean }[] } & { codigo?: string, frase?: string }
+type Corpo = { lojas?: { id: string, nome: string, cidade: string, endereco: string, cep: string | null, ativa: boolean }[], proximaPagina?: string | null } & { codigo?: string, frase?: string }
 
 const chamar = async (authorization: string | null, query = '', userAgent = uaNovo('teste')) => {
   const headers = new Headers({ 'user-agent': userAgent, 'x-forwarded-for': '200.1.2.3, 10.0.0.1' })
@@ -155,6 +155,11 @@ test('chave vigente: sai só o que está marcado, com as seis colunas', async ()
   assert.deepEqual(Object.keys(a1).sort(), ['ativa', 'cep', 'cidade', 'endereco', 'id', 'nome'])
   assert.equal(a1.cep, '30140071')
   assert.equal(a1.ativa, true)
+})
+
+test('a lista vem inteira: proximaPagina é nulo, sem página seguinte', async () => {
+  const { corpo } = await chamar(bearer(CHAVE.vigente))
+  assert.equal(corpo.proximaPagina, null)
 })
 
 test('loja marcada e desativada continua saindo, com ativa falso', async () => {

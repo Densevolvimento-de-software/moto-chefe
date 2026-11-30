@@ -8,7 +8,8 @@ export const dynamic = 'force-dynamic'
 export async function GET(req: NextRequest) {
   const resposta = await comChaveDaApi(req.headers, '/api/v1/lojas', async () => {
     const lojas = await listarLojasDaApi()
-    return { corpo: { lojas }, linhas: lojas.length }
+    // A lista vem inteira: não há página seguinte. O campo existe para as listas terem o mesmo formato.
+    return { corpo: { lojas, proximaPagina: null }, linhas: lojas.length }
   })
   return NextResponse.json(resposta.corpo, { status: resposta.status, headers: { 'Cache-Control': 'no-store', ...resposta.cabecalhos } })
 }

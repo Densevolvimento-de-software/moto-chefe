@@ -85,14 +85,14 @@ export function respostaDeLimite(agora: Date): RespostaDaApi {
 
 /** O que a casca sabe de cada chamada: quem chamou, o quê e o que devolveu. Período e página são opcionais. */
 export type PeriodoDoAcesso = { ini: string; fim: string }
-export type ResultadoDoMiolo = { corpo: unknown; linhas?: number; periodo?: PeriodoDoAcesso | null; pagina?: number | null }
+export type ResultadoDoMiolo = { corpo: unknown; linhas?: number; periodo?: PeriodoDoAcesso | null }
 export type EntradaDoAcesso = {
   chaveId: string | null; endpoint: string; status: number; origem: Origem
-  periodo?: PeriodoDoAcesso | null; pagina?: number | null; linhas?: number | null
+  periodo?: PeriodoDoAcesso | null; linhas?: number | null
 }
 export type LinhaDoAcesso = {
   chaveId: string | null; endpoint: string; status: number; ip: string | null; userAgent: string | null
-  periodoIni: string | null; periodoFim: string | null; pagina: number | null; linhas: number | null
+  periodoIni: string | null; periodoFim: string | null; linhas: number | null
 }
 
 // 45 é o tamanho máximo de um IPv6 escrito por extenso com prefixo IPv4 embutido. Corta aqui, não no helper de origem.
@@ -108,7 +108,6 @@ export function linhaDoAcesso(entrada: EntradaDoAcesso): LinhaDoAcesso {
     userAgent: entrada.origem.userAgent,
     periodoIni: entrada.periodo?.ini ?? null,
     periodoFim: entrada.periodo?.fim ?? null,
-    pagina: entrada.pagina ?? null,
     linhas: entrada.linhas ?? null,
   }
 }

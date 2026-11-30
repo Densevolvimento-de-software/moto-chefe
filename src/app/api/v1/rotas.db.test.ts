@@ -1,8 +1,9 @@
 // Teste de banco: toda rota de src/app/api/v1 passa pela casca de chave (#320).
 // A lista vem do disco e cobre qualquer arquivo route.* (qualquer extensão). Para cada rota e cada método exportado
 // (GET, HEAD, OPTIONS, POST, PUT, PATCH, DELETE): sem chave, recusa 401; com chave válida, deixa uma linha no
-// registro com o endpoint da rota e soma 1 no contador da chave. Também confere o texto: o arquivo chama a casca.
-// A ordem da casca (chave, limite, consulta, registro) é do teste da rota de lojas.
+// registro com o endpoint da rota e soma 1 no contador da chave: é isso que prova que a casca roda.
+// A conferência de texto (o arquivo contém a chamada da casca) só vê a presença da palavra: não prova que a chamada
+// roda, e por isso não conta como prova. A ordem da casca (chave, limite, consulta, registro) é do teste da rota de lojas.
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
