@@ -370,6 +370,60 @@ test('ordem com desempate: itens da mesma venda saem na ordem do id, mesmo inser
   assert.deepEqual(nomes, ['Ordem 327 um', 'Ordem 327 dois', 'Ordem 327 três'])
 })
 
+test('ordem por número: duas vendas no mesmo instante saem pelo número, mesmo com o número maior inserido primeiro', async () => {
+  const dataVenda = '2026-02-05T12:00:00Z'
+  await semearVenda({ lojaId: A1, vendedorId: vendedorA1, dataVenda, numero: 9328002, pagamentos: [{ tipo: 'pix', valor: 1 }], valorTotal: 1,
+    itens: [{ pecaId: pecaA, descricao: 'Ordem 328 número maior', quantidade: 1, valorUnitario: 1, id: '00000328-0000-4000-8000-000000000001' }] })
+  await semearVenda({ lojaId: A1, vendedorId: vendedorA1, dataVenda, numero: 9328001, pagamentos: [{ tipo: 'pix', valor: 1 }], valorTotal: 1,
+    itens: [{ pecaId: pecaA, descricao: 'Ordem 328 número menor', quantidade: 1, valorUnitario: 1, id: '00000328-0000-4000-8000-000000000002' }] })
+  const { itens } = await todasAsPaginas()
+  assert.deepEqual(itens.map(i => i.peca).filter(p => p.startsWith('Ordem 328 ')), ['Ordem 328 número menor', 'Ordem 328 número maior'])
+})
+
+test('ordem por data: a venda de data anterior sai primeiro, mesmo com número maior e inserida depois', async () => {
+  await semearVenda({ lojaId: A1, vendedorId: vendedorA1, dataVenda: '2026-02-11T12:00:00Z', numero: 9328003, pagamentos: [{ tipo: 'pix', valor: 1 }], valorTotal: 1,
+    itens: [{ pecaId: pecaA, descricao: 'Ordem 328 data nova', quantidade: 1, valorUnitario: 1 }] })
+  await semearVenda({ lojaId: A1, vendedorId: vendedorA1, dataVenda: '2026-02-10T12:00:00Z', numero: 9328004, pagamentos: [{ tipo: 'pix', valor: 1 }], valorTotal: 1,
+    itens: [{ pecaId: pecaA, descricao: 'Ordem 328 data antiga', quantidade: 1, valorUnitario: 1 }] })
+  const { itens } = await todasAsPaginas()
+  assert.deepEqual(itens.map(i => i.peca).filter(p => p.startsWith('Ordem 328 data')), ['Ordem 328 data antiga', 'Ordem 328 data nova'])
+})
+
+test('paginação com vendas de mesmo instante e números diferentes: a ordem é a do número e nenhum item se repete ou se perde', async () => {
+  const dataVenda = '2026-02-12T12:00:00.250Z'
+  const vB = await semearVenda({ lojaId: A1, vendedorId: vendedorA1, dataVenda, numero: 9329001, pagamentos: [{ tipo: 'pix', valor: 251 }], valorTotal: 251, itens: [] })
+  const vA = await semearVenda({ lojaId: A1, vendedorId: vendedorA1, dataVenda, numero: 9329002, pagamentos: [{ tipo: 'pix', valor: 250 }], valorTotal: 250, itens: [] })
+  await execRows(sql`insert into vendas_pecas_itens (id, venda_peca_id, peca_id, descricao, quantidade, valor_unitario)
+    select ('00000329-0000-4000-8000-' || lpad(g::text, 12, '0'))::uuid, ${vA}, ${pecaA}, 'Paginação 329 A ' || g, 1, 1
+    from generate_series(1, 250) g`)
+  await execRows(sql`insert into vendas_pecas_itens (id, venda_peca_id, peca_id, descricao, quantidade, valor_unitario)
+    select ('00000329-0000-4000-8000-' || lpad((g + 250)::text, 12, '0'))::uuid, ${vB}, ${pecaA}, 'Paginação 329 B ' || (g + 250), 1, 1
+    from generate_series(1, 251) g`)
+  const { itens } = await todasAsPaginas()
+  const marcados = itens.map(i => i.peca).filter(p => p.startsWith('Paginação 329 '))
+  assert.equal(marcados.length, 501)
+  assert.equal(new Set(marcados).size, 501)
+  assert.deepEqual(marcados.slice(0, 251).every(p => p.startsWith('Paginação 329 B ')), true)
+  assert.deepEqual(marcados.slice(251).every(p => p.startsWith('Paginação 329 A ')), true)
+})
+
+test('paginação com datas diferentes e números invertidos: a página cruza a data e nada se repete', async () => {
+  const x = await semearVenda({ lojaId: A1, vendedorId: vendedorA1, dataVenda: '2026-02-13T12:00:00Z', numero: 9330002, pagamentos: [{ tipo: 'pix', valor: 250 }], valorTotal: 250, itens: [] })
+  const y = await semearVenda({ lojaId: A1, vendedorId: vendedorA1, dataVenda: '2026-02-14T12:00:00Z', numero: 9330001, pagamentos: [{ tipo: 'pix', valor: 251 }], valorTotal: 251, itens: [] })
+  await execRows(sql`insert into vendas_pecas_itens (id, venda_peca_id, peca_id, descricao, quantidade, valor_unitario)
+    select ('00000330-0000-4000-8000-' || lpad(g::text, 12, '0'))::uuid, ${x}, ${pecaA}, 'Datas 330 X ' || g, 1, 1
+    from generate_series(1, 250) g`)
+  await execRows(sql`insert into vendas_pecas_itens (id, venda_peca_id, peca_id, descricao, quantidade, valor_unitario)
+    select ('00000330-0000-4000-8000-' || lpad((g + 250)::text, 12, '0'))::uuid, ${y}, ${pecaA}, 'Datas 330 Y ' || (g + 250), 1, 1
+    from generate_series(1, 251) g`)
+  const { itens } = await todasAsPaginas()
+  const marcados = itens.map(i => i.peca).filter(p => p.startsWith('Datas 330 '))
+  assert.equal(marcados.length, 501)
+  assert.equal(new Set(marcados).size, 501)
+  assert.equal(marcados.slice(0, 250).every(p => p.startsWith('Datas 330 X ')), true)
+  assert.equal(marcados.slice(250).every(p => p.startsWith('Datas 330 Y ')), true)
+})
+
 test('cursor forjado (de moto, id que não é UUID, número zero) dá 400 com a mesma frase', async () => {
   const base64 = (valor: unknown) => Buffer.from(JSON.stringify(valor)).toString('base64url')
   const d = '2026-01-15T14:00:00.000Z'
