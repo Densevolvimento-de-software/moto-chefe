@@ -145,6 +145,24 @@ test('venda sem documento de assinatura: cancela sem chamar o Storage', async ()
   assert.deepEqual(chamadasStorage, [])
 })
 
+test('venda com avaliação de atendimento respondida: cancela, e a avaliação some junto (sai das médias)', async () => {
+  const c = await semearConta()
+  const v = await semearVenda(c)
+  usuario = c.aux
+  const codigo = randomUUID().replace(/-/g, '').slice(0, 22)
+  await execRows(sql`insert into avaliacoes_atendimento (grupo_id, loja_id, venda_id, codigo, gerado_por, respondida_em,
+      nota_1, nota_2, nota_3, nota_4, nota_5, nota_6, nota_7, nota_8, nota_9, nota_10)
+    values (${c.grupoId}, ${c.lojaId}, ${v.id}, ${codigo}, ${c.aux.id}, now(), 5, 5, 5, 5, 5, 5, 5, 5, 5, 5) returning id`)
+
+  const r = await cancelarVendaCompletaAction(v.id, 'Teste')
+
+  assert.equal(r.ok, true)
+  assert.equal(await vendaExiste(v.id), false)
+  assert.deepEqual(await execRows(sql`select id from avaliacoes_atendimento where codigo = ${codigo}`), [])
+  const { avaliacaoPublica } = await import('@/lib/avaliacao-atendimento/resposta')
+  assert.deepEqual(await avaliacaoPublica(codigo), { estado: 'invalido' })
+})
+
 test('Storage com erro ou fora do ar não desfaz o cancelamento', async (t) => {
   const erros = mock.method(console, 'error', () => {})
   t.after(() => erros.mock.restore())

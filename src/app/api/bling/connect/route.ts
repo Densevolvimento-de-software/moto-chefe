@@ -5,7 +5,7 @@ import { db } from '@/lib/db'
 import { grupos } from '@/lib/db/schema'
 import { eq } from 'drizzle-orm'
 import { blingAuthUrl } from '@/lib/bling'
-import { randomBytes } from 'crypto'
+import { gerarTokenPublico } from '@/lib/token-publico'
 
 export async function GET(req: NextRequest) {
   let usuario
@@ -25,7 +25,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.redirect(new URL('/admin/bling?erro=sem_credenciais', req.url))
   }
 
-  const state = randomBytes(32).toString('base64url')
+  const state = gerarTokenPublico()
   const res = NextResponse.redirect(blingAuthUrl(cfg.blingClientId, process.env.BLING_REDIRECT_URI!, state))
   res.cookies.set('bling_oauth_state', state, {
     httpOnly: true,

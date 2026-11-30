@@ -108,6 +108,8 @@ export const grupos = pgTable('grupos', {
   emailContador:      text('email_contador'),
   // Quem gere a conciliação e o aux_adm forçam e desfazem forçada; desligado, só admin_geral e admin_socio (#220).
   auxAdmPodeForcarConciliacao: boolean('aux_adm_pode_forcar_conciliacao').notNull().default(true),
+  // Avaliação de atendimento por venda: nasce desligada; os sócios ligam no grupo (spec 2026-11-30).
+  avaliacaoAtendimentoAtiva: boolean('avaliacao_atendimento_ativa').notNull().default(false),
   contaId:            uuid('conta_id').notNull().references(() => contas.id),
 })
 
@@ -2236,3 +2238,28 @@ export const apiLimite = pgTable('api_limite', {
   janela:  timestamp('janela', { withTimezone: true }).notNull(),
   pedidos: integer('pedidos').notNull().default(0),
 }, t => [primaryKey({ columns: [t.chaveId, t.janela] })])
+
+// ─── avaliacoes_atendimento ──────────────────────────────────────────────────
+// Uma por venda: o aux_adm gera o link, o cliente responde 10 notas de 1 a 5 (migração 0213).
+// A nota vai para o vendedor atual da venda (vendas.vendedor_id), por isso ele não é copiado aqui.
+export const avaliacoesAtendimento = pgTable('avaliacoes_atendimento', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  grupoId: uuid('grupo_id').notNull().references(() => grupos.id),
+  lojaId: uuid('loja_id').notNull().references(() => lojas.id),
+  vendaId: uuid('venda_id').notNull().unique().references(() => vendas.id),
+  codigo: text('codigo').notNull().unique(),
+  geradoPor: uuid('gerado_por').notNull().references(() => usuarios.id),
+  geradoEm: timestamp('gerado_em', { withTimezone: true }).notNull().defaultNow(),
+  respondidaEm: timestamp('respondida_em', { withTimezone: true }),
+  nota1: smallint('nota_1'),
+  nota2: smallint('nota_2'),
+  nota3: smallint('nota_3'),
+  nota4: smallint('nota_4'),
+  nota5: smallint('nota_5'),
+  nota6: smallint('nota_6'),
+  nota7: smallint('nota_7'),
+  nota8: smallint('nota_8'),
+  nota9: smallint('nota_9'),
+  nota10: smallint('nota_10'),
+  comentario: text('comentario'),
+})
