@@ -39,6 +39,7 @@ const vendaIds: string[] = []
 const CLIENTE_UNICO = 'ClienteUnico324'
 const DOCUMENTO_UNICO = '12312312399'
 const FORMA_UNICA = 'formaUnica324'
+const OPERADORA_UNICA = 'OperadoraUnica324'
 
 type Linha = { data: string; numero: number; loja: { id: string; nome: string }; vendedor: { id: string; nome: string } | null; peca: string; quantidade: number; valorUnitario: number; valor: number; totalCobrado: number; temBonificacao: boolean }
 type Corpo = { itens?: Linha[]; proximaPagina?: string | null; codigo?: string; frase?: string; de?: string; ate?: string }
@@ -112,7 +113,7 @@ async function semearUsuario(base: Base, prefixo: string, nome: string, o: { pap
 
 type OpcoesVenda = {
   lojaId: string; vendedorId: string | null; dataVenda: string; numero?: number
-  pagamentos: { tipo: string; valor: number }[]; valorTotal: number
+  pagamentos: { tipo: string; valor: number; operadora?: string }[]; valorTotal: number
   itens: { pecaId: string; descricao: string; quantidade: number; valorUnitario: number; id?: string }[]
   clienteNome?: string; documento?: string; formaPagamento?: string
 }
@@ -211,7 +212,10 @@ test('caminho feliz: um item por linha, com data, número, loja, vendedor, peça
   })
 })
 
-test('colunas exatas: cada item tem só os campos da lista; nenhum cliente, documento ou forma de pagamento sai', async () => {
+test('colunas exatas: cada item tem só os campos da lista; cliente, documento, forma de pagamento e operadora não saem', async () => {
+  await semearVenda({ lojaId: A1, vendedorId: vendedorA1, dataVenda: '2026-02-23T12:00:00Z',
+    pagamentos: [{ tipo: 'cartao', valor: 20, operadora: OPERADORA_UNICA }], valorTotal: 20,
+    itens: [{ pecaId: pecaA, descricao: 'Colunas 324 operadora', quantidade: 1, valorUnitario: 20 }] })
   const { itens, textos } = await todasAsPaginas()
   for (const i of itens.filter(x => x.peca.includes('324'))) {
     assert.deepEqual(Object.keys(i).sort(), ['data', 'loja', 'numero', 'peca', 'quantidade', 'temBonificacao', 'totalCobrado', 'valor', 'valorUnitario', 'vendedor'])
@@ -220,6 +224,7 @@ test('colunas exatas: cada item tem só os campos da lista; nenhum cliente, docu
   assert.equal(tudo.includes(CLIENTE_UNICO), false)
   assert.equal(tudo.includes(DOCUMENTO_UNICO), false)
   assert.equal(tudo.includes(FORMA_UNICA), false)
+  assert.equal(tudo.includes(OPERADORA_UNICA), false)
 })
 
 test('fronteira: loja não marcada da mesma Conta, outra Conta, Conta desativada e grupo inativo não saem', async () => {
