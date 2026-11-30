@@ -39,26 +39,42 @@ ativo, e só devolve o que está listado abaixo.
   O `admin_geral` liga pela tela de autorização (#321).
 - **Lista fechada por conjunto.** Só estes campos saem. Campo novo no banco não sai sozinho.
   - **Lojas:** id, nome, cidade, endereço, CEP e ativa.
-  - **Pessoas** (vendedores e técnicos das lojas marcadas): id, nome, função, loja e ativo. Sem
-    e-mail, documento, telefone ou dado de folha.
+  - **Pessoas** (vendedores, auxiliares, mecânicos e sócios das lojas marcadas): id, nome, função,
+    loja e ativo. Sem e-mail, documento, telefone ou dado de folha. A plataforma (`admin_geral`) fica de
+    fora. Decidido pelo Luis em 28/11 (#324): o sócio (`admin_socio`) entra, e o `admin_geral` fica fora.
+    Desenho do plano, sem decisão do Luis: o sócio entra pela Conta que tem loja marcada, e a loja dele sai nula.
   - **Vendas de moto:** só motos da marca MotoChefe (mesma regra de marca do Painel Fábrica). Data,
     número, loja, vendedor, modelo, cor, chassi, valor da moto, custo de compra (só Conta
-    autorizada), CEP do cliente, número da NF de saída e data do cancelamento (nula se a venda vale).
-    Venda cancelada sai marcada, com essa data. Sem forma de pagamento.
+    autorizada), CEP do cliente e número da NF de saída. Sem forma de pagamento. Venda cancelada não
+    sai: o MOVA apaga a venda ao cancelar, e a API não traz campo de cancelamento (decisão do Luis de
+    27/11, #323).
   - **Vendas de peça:** uma linha por item, com data, número da venda, loja, vendedor, peça,
-    quantidade e valor. Sem custo. Sem filtro de marca.
-  - **Ordens de serviço:** todas, com status, datas de abertura e conclusão, loja, técnico, chassi
-    (ou marca e modelo, quando a moto é de fora) e itens (tipo peça ou mão de obra, quantidade e
-    valor). Sem cliente, sem descrição livre da OS ou do item, sem custo.
-  - **Metas:** loja, ano, mês e valor (só Conta autorizada).
-  - **Despesas:** soma por mês, loja, categoria e grupo do DRE (só Conta autorizada). Sem lançamento
-    individual, descrição ou beneficiário. O nome da categoria sai como a Conta cadastrou.
-  - Em todos, o id que sai é o identificador do MOVA de loja e de pessoa, só para ligar um conjunto ao
-    outro. Fora da lista: cliente da OS (fica para depois), forma de pagamento, custo de peça e
+    quantidade, `valorUnitario` e valor (decisão do Luis de 30/11, #315). Também `totalCobrado` (o total
+    cobrado da venda) e `temBonificacao` (se a venda teve bonificação): o Luis decidiu em 30/11 (#324) que a
+    venda leva esses dois campos. Nos itens, os dois se repetem: desenho do plano. Sem custo. Sem filtro de marca.
+  - **Ordens de serviço:** todas, com id, número, total, status, datas de abertura e conclusão, loja,
+    técnico, chassi (ou marca e modelo, quando a moto é de fora) e itens (tipo peça ou mão de obra,
+    quantidade, `valorUnitario` e valor). Sem cliente, sem descrição livre da OS ou do item, sem custo.
+    O id, o número, o total e o `valorUnitario` do item entram por decisão do Luis de 30/11 (#315).
+  - **Metas:** loja, ano, mês e valor (só Conta autorizada). Um pedido cobre no máximo 12 meses
+    (decisão do Luis de 30/11, #326).
+  - **Despesas:** soma por mês, loja, categoria, grupo do DRE e `cnpj` (só na linha da empresa geral, decisão
+    do Luis de 28/11, #326; só Conta autorizada). Sem lançamento
+    individual, descrição ou beneficiário. O nome da categoria sai como a Conta cadastrou. Um pedido
+    cobre no máximo 12 meses (decisão do Luis de 30/11, #326).
+  - Em todos, o id que sai é o identificador do MOVA de loja, de pessoa e de ordem de serviço (decisão do
+    Luis de 30/11, #315, para a OS), só para ligar um conjunto ao outro. Fora da lista: cliente da OS (fica para depois), forma de pagamento, custo de peça e
     qualquer outro campo.
-- **Despesa "empresa geral"** (sem loja). Sai somada por CNPJ, e só de Conta autorizada, quando o
-  CNPJ tem ao menos uma loja marcada. Efeito: um CNPJ com uma única loja marcada expõe a despesa geral
-  do CNPJ inteiro, que não é da loja marcada.
+- **Vendedor e técnico fora de Pessoas.** Nas vendas de moto e de peça, o `vendedor` sai nulo quando o
+  vendedor não é pessoa que sai; na OS, o `tecnico` sai nulo pela mesma regra. A venda ou a OS continua
+  na resposta. Decisão do Luis de 30/11 (#324 e #325).
+- **Despesa "empresa geral"** (sem loja). Sai uma linha por grupo, com o CNPJ do grupo, somada, e só de
+  Conta autorizada, quando o grupo tem ao menos uma loja marcada (decisão do Luis de 30/11, #315; confirma
+  o que foi feito na #326). Efeito: a despesa geral do grupo aparece quando ele tem uma loja marcada.
+- **Listas de valores de contrato (v1).** O `status` da OS (`aberta`, `oficina`, `em_andamento`,
+  `finalizada`, `pendente_pagamento`, `concluida`, `cancelada`) e a `funcao` da pessoa (`vendedor`,
+  `aux_adm`, `mecanico`, `admin_socio`) saem com os valores atuais. Essas listas são contrato da v1 e só
+  mudam com aviso ao consumidor (decisão do Luis de 30/11, #315).
 - **Chave de acesso é dado da plataforma**, sem grupo, em tabela própria, como no ADR-0017. Não fica
   a chave em claro: fica só o resumo dela, quem gerou, quando, quando foi revogada e até quando a
   anterior vale. A chave aparece uma única vez, na geração. O `admin_geral` gera, troca e revoga pela
@@ -106,10 +122,22 @@ ativo, e só devolve o que está listado abaixo.
 - **Autorização de Conta por aceite do admin da Conta (ADR-0018 original):** já substituída pelo 0019.
   Aqui quem libera é o `admin_geral`.
 
-## Situação em 2026-11-27
+## Situação em 2026-11-30
 
-Nada implementado. Migração, chave, marcação, endpoints e telas saem nos tickets #317 a #326. As duas
-telas do `admin_geral` (marcar lojas e chave) precisam de protótipo aprovado pelo Luis antes do código.
+Implementada na feature `feature/api-motochefe-315`: migração, chave, marcação, endpoints e telas dos
+tickets #317 a #326. O PR #358 (feature para o `dev`) está aberto.
+
+### Decisões do Luis de 30/11 (comentário na #315)
+
+- `valorUnitario` (peça e itens da OS) e `id`, `numero` e `total` da OS entram na lista do que sai.
+- Despesa da empresa geral: uma linha por grupo, com o CNPJ do grupo.
+- `status` da OS e `funcao` da pessoa saem com os valores atuais, que são contrato da v1.
+- `/lojas` traz `proximaPagina: null`; os nomes das listas (`vendas`, `itens`, `ordens`) ficam como estão.
+- O cursor de `/despesas` mantém o identificador que carrega hoje (decisão do Luis, comentário de 30/11 na #315,
+  que substitui o item 5 do comentário anterior). A troca por outro valor foi avaliada e descartada: nenhuma
+  alternativa mantinha a paginação sem repetir nem pular linha. Por desenho, o cursor só é devolvido a quem já
+  tem a chave (esse ponto é do desenho, não é a razão citada pelo Luis).
+- O campo de página do registro de acesso sai (já feito).
 
 ## O que muda em relação ao #892 e ao ADR-0018
 

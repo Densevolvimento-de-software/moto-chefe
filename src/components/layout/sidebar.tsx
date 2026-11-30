@@ -4,7 +4,7 @@ import { usePathname } from 'next/navigation'
 import { Fragment, useState } from 'react'
 import { ChevronDown, ChevronLeft, ChevronRight, Link as LinkIcon, Menu } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { CATEGORIAS, ITENS, type ItemNav } from '@/lib/navegacao'
+import { CATEGORIAS, ITENS, rotaAtivaDoMenu, type ItemNav } from '@/lib/navegacao'
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet'
 import { MenuUsuario, type UsuarioMenu } from './menu-usuario'
 import { COOKIE_SIDEBAR_RECOLHIDA } from './sidebar-cookie'
@@ -37,11 +37,6 @@ function Icone() {
   )
 }
 
-// Ativo pelo segmento inteiro: "/caixa" não acende em "/caixa-xyz", mas acende em "/caixa/novo".
-function ativo(pathname: string, href: string) {
-  return pathname === href || pathname.startsWith(`${href}/`)
-}
-
 function usarItens(itensIds: string[]) {
   const permitidos = new Set(itensIds)
   return ITENS.filter(i => permitidos.has(i.id))
@@ -58,19 +53,21 @@ function linkCls(on: boolean) {
 
 function ListaNav({ itens, conecta, onNavegar }: { itens: ItemNav[]; conecta: string | null; onNavegar?: () => void }) {
   const pathname = usePathname()
+  // Só a rota de maior prefixo fica ativa (navegacao.ts): "/admin/motochefe" não acende com "/admin/motochefe/chave".
+  const rotaAtiva = rotaAtivaDoMenu(pathname, itens.map(i => i.href))
   const destaques = itens.filter(i => i.destaque)
   const grupos = CATEGORIAS
     .map(c => ({ ...c, itens: itens.filter(i => i.categoria === c.slug && !i.destaque) }))
     .filter(g => g.itens.length > 0)
   // Abre de início o grupo da tela atual; os outros ficam fechados.
   const [abertos, setAbertos] = useState<Record<string, boolean>>(() =>
-    Object.fromEntries(grupos.map(g => [g.slug, g.itens.some(i => ativo(pathname, i.href))])),
+    Object.fromEntries(grupos.map(g => [g.slug, g.itens.some(i => i.href === rotaAtiva)])),
   )
 
   return (
     <nav className="space-y-0.5">
       {destaques.map(({ id, href, label, icon: Icon }) => (
-        <Link key={id} href={href} onClick={onNavegar} className={linkCls(ativo(pathname, href))}>
+        <Link key={id} href={href} onClick={onNavegar} className={linkCls(href === rotaAtiva)}>
           <Icon className="size-4 shrink-0" /> <span className="truncate">{label}</span>
         </Link>
       ))}
@@ -93,7 +90,7 @@ function ListaNav({ itens, conecta, onNavegar }: { itens: ItemNav[]; conecta: st
                   {secao && secao !== g.itens[i - 1]?.secao && (
                     <p className="px-2 pt-2 pb-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">{secao}</p>
                   )}
-                  <Link href={href} onClick={onNavegar} className={linkCls(ativo(pathname, href))}>
+                  <Link href={href} onClick={onNavegar} className={linkCls(href === rotaAtiva)}>
                     <Icon className="size-4 shrink-0" /> <span className="truncate">{label}</span>
                   </Link>
                 </Fragment>
@@ -116,6 +113,7 @@ export function Sidebar({ itensIds, conecta, usuario, recolhidaInicial }: Props)
   const pathname = usePathname()
   const [recolhida, setRecolhida] = useState(recolhidaInicial)
   const itens = usarItens(itensIds)
+  const rotaAtiva = rotaAtivaDoMenu(pathname, itens.map(i => i.href))
   // Só abre/renderiza o Conecta se for http(s): evita esquemas perigosos (javascript: etc.).
   const conectaSeguro = conecta && /^https?:\/\//i.test(conecta) ? conecta : null
 
@@ -152,7 +150,7 @@ export function Sidebar({ itensIds, conecta, usuario, recolhidaInicial }: Props)
           <nav className="flex flex-1 flex-col items-center gap-1 overflow-y-auto">
             {itens.filter(i => i.destaque).map(({ id, href, label, icon: Icon }) => (
               <Link key={id} href={href} title={label} aria-label={label}
-                className={cn('rounded-md p-2.5', ativo(pathname, href) ? 'bg-sidebar-accent text-sidebar-accent-foreground' : 'text-muted-foreground hover:bg-muted hover:text-sidebar-foreground')}>
+                className={cn('rounded-md p-2.5', href === rotaAtiva ? 'bg-sidebar-accent text-sidebar-accent-foreground' : 'text-muted-foreground hover:bg-muted hover:text-sidebar-foreground')}>
                 <Icon className="size-5" />
               </Link>
             ))}
