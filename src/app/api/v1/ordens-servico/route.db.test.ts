@@ -289,6 +289,16 @@ test('técnico admin_geral sai nulo, mesmo em OS de loja marcada; a OS continua'
   assert.equal(achada.tecnico, null)
 })
 
+test('técnico admin_geral com papel extra de vendedor, em loja marcada, sai nulo: admin_geral nunca é pessoa', async () => {
+  const dia = '2026-03-31'
+  const geral = await usuarioTecnicoCom(A1, null, 'admin_geral', 'Plataforma Extra Técnica 325', 'os325a')
+  await execRows(sql`update usuarios set papeis_extras = array['vendedor'] where id = ${geral}`)
+  const os = await semearOS({ lojaId: A1, abertaPor: A.abertaPorId, mecanicoId: geral, dataAbertura: `${dia}T15:00:00.000Z` })
+  const { corpo, texto } = await chamar(periodo(dia, dia))
+  assert.equal(deste(corpo.ordens).find(o => o.id === os)?.tecnico, null)
+  assert.equal(texto.includes('Plataforma Extra Técnica 325'), false)
+})
+
 test('técnico sócio da Conta que tem loja marcada sai com id e nome, mesmo lotado em loja não marcada', async () => {
   const dia = '2026-03-28'
   const socio = await usuarioTecnicoCom(A2, A.contaId, 'admin_socio', 'Sócio Técnico 325', 'os325a')
