@@ -262,7 +262,7 @@ test('técnico fora de Pessoas (loja não marcada) sai nulo; a OS continua na re
   assert.equal(achada.tecnico, null)
 })
 
-test('técnico de outra Conta, de loja não marcada: sai nulo e o nome não aparece em nenhum lugar da resposta', async () => {
+test('técnico de loja não marcada, de outra Conta: sai nulo e o nome não aparece em nenhum lugar da resposta', async () => {
   const dia = '2026-03-25'
   const os = await semearOS({ lojaId: A1, abertaPor: A.abertaPorId, mecanicoId: tecnicoDeOutra, dataAbertura: `${dia}T15:00:00.000Z` })
   const { corpo, texto } = await chamar(periodo(dia, dia))
@@ -295,6 +295,14 @@ test('técnico sócio da Conta que tem loja marcada sai com id e nome, mesmo lot
   const os = await semearOS({ lojaId: A1, abertaPor: A.abertaPorId, mecanicoId: socio, dataAbertura: `${dia}T15:00:00.000Z` })
   const { corpo } = await chamar(periodo(dia, dia))
   assert.deepEqual(deste(corpo.ordens).find(o => o.id === os)?.tecnico, { id: socio, nome: 'Sócio Técnico 325' })
+})
+
+test('técnico de outra Conta com loja marcada sai com id e nome: a regra de Pessoas lê várias Contas', async () => {
+  const dia = '2026-03-29'
+  const tecnicoB1 = await tecnicoCom(B1, B.contaId, 'Técnica Conta B Marcada 325', 'os325b')
+  const os = await semearOS({ lojaId: A1, abertaPor: A.abertaPorId, mecanicoId: tecnicoB1, dataAbertura: `${dia}T15:00:00.000Z` })
+  const { corpo } = await chamar(periodo(dia, dia))
+  assert.deepEqual(deste(corpo.ordens).find(o => o.id === os)?.tecnico, { id: tecnicoB1, nome: 'Técnica Conta B Marcada 325' })
 })
 
 test('moto do estoque sai só com chassi; moto de fora sai com marca, modelo e o chassi da OS', async () => {
