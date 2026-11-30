@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert'
-import { ITENS, acessaModulo, itensDoMenu, itensVisiveis, liberavelPara, podeAcessar, type Papel, type UsuarioNav } from './navegacao'
+import { ITENS, acessaModulo, itensDoMenu, itensVisiveis, liberavelPara, podeAcessar, rotaAtivaDoMenu, type Papel, type UsuarioNav } from './navegacao'
 import { podeOperarNfSaida } from '@/app/(dashboard)/vendas/papeis-nf-saida'
 import { ROTA_PAINEL_FABRICA } from './painel-fabrica'
 import { PAPEL_FABRICA } from './login-fabrica'
@@ -310,4 +310,23 @@ test('Lojas MotoChefe: admin_rede (com e sem grupo liberado) e o login da fábri
     assert.equal(podeAcessar(u, ROTA_LOJAS_MOTOCHEFE, SEM_REGRA_PROPRIA), false)
   }
   assert.equal(ids({ papel: PAPEL_FABRICA } as UsuarioNav).includes('lojas-motochefe'), false)
+})
+
+// Destaque do menu: a rota de maior prefixo de segmento fica ativa; a irmã mais curta não acende junto.
+const TODAS_AS_ROTAS = ITENS.map(i => i.href)
+test('destaque: /admin/motochefe marca só Lojas MotoChefe, não a Chave da API', () => {
+  assert.equal(rotaAtivaDoMenu('/admin/motochefe', TODAS_AS_ROTAS), '/admin/motochefe')
+})
+test('destaque: /admin/motochefe/chave marca só a Chave da API, não as Lojas MotoChefe', () => {
+  assert.equal(rotaAtivaDoMenu('/admin/motochefe/chave', TODAS_AS_ROTAS), '/admin/motochefe/chave')
+})
+test('destaque: subrota de detalhe continua marcando o item pai', () => {
+  assert.equal(rotaAtivaDoMenu('/estoque/abc123', TODAS_AS_ROTAS), '/estoque')
+  assert.equal(rotaAtivaDoMenu('/caixa/novo', TODAS_AS_ROTAS), '/caixa')
+})
+test('destaque: prefixo sem barra não conta (/caixa-xyz não acende /caixa)', () => {
+  assert.equal(rotaAtivaDoMenu('/caixa-xyz', TODAS_AS_ROTAS), null)
+})
+test('destaque: cada item do menu acende só a si mesmo (inclui o par Lojas x Chave e os demais pares de prefixo)', () => {
+  for (const item of ITENS) assert.equal(rotaAtivaDoMenu(item.href, TODAS_AS_ROTAS), item.href, item.id)
 })

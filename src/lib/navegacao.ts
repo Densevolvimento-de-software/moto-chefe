@@ -252,3 +252,16 @@ export function acessaModulo(usuario: UsuarioNav, id: string): boolean {
   const item = ITENS.find(i => i.id === id)
   return !!item && !item.regraPropria && visivel(item, usuario, {})
 }
+
+/**
+ * Rota do menu que fica ativa no caminho atual: a de maior prefixo de segmento. Assim "/admin/motochefe" não acende
+ * junto com a rota irmã "/admin/motochefe/chave". Subrota de detalhe (ex.: /estoque/<id>) continua no item pai.
+ */
+export function rotaAtivaDoMenu(caminho: string, rotas: string[]): string | null {
+  let melhor: string | null = null
+  for (const rota of rotas) {
+    const casa = caminho === rota || caminho.startsWith(`${rota}/`)
+    if (casa && (melhor === null || rota.length > melhor.length)) melhor = rota
+  }
+  return melhor
+}
