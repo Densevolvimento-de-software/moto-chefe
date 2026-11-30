@@ -338,7 +338,7 @@ test('pagamentos que não é lista (objeto ou texto) não derruba a página: o i
   }
 })
 
-test('venda editada: só os itens atuais saem (a edição troca os itens)', async () => {
+test('itens trocados por delete e insert direto no banco: a consulta só mostra os itens atuais', async () => {
   const id = await semearVenda({ lojaId: A1, vendedorId: vendedorA1, dataVenda: '2026-01-24T12:00:00Z', pagamentos: [{ tipo: 'pix', valor: 10 }], valorTotal: 10,
     itens: [{ pecaId: pecaA, descricao: 'Editada 324 antigo', quantidade: 1, valorUnitario: 10 }] })
   await execRows(sql`delete from vendas_pecas_itens where venda_peca_id = ${id}`)
@@ -352,7 +352,7 @@ test('venda editada: só os itens atuais saem (a edição troca os itens)', asyn
   assert.equal(novo.totalCobrado, 60)
 })
 
-test('venda excluída (cancelada) some da consulta seguinte', async () => {
+test('venda apagada por delete direto no banco: a consulta seguinte não a mostra', async () => {
   const id = await semearVenda({ lojaId: A1, vendedorId: vendedorA1, dataVenda: '2026-01-25T12:00:00Z', pagamentos: [{ tipo: 'pix', valor: 10 }], valorTotal: 10,
     itens: [{ pecaId: pecaA, descricao: 'Cancelada 324', quantidade: 1, valorUnitario: 10 }] })
   const antes = await todasAsPaginas()
