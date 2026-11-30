@@ -33,7 +33,7 @@ export async function listarItensVendaPecaDaApi(
       numero: vendasPecas.numero,
       lojaId: lojas.id,
       lojaNome: lojas.nome,
-      // Vendedor que não é pessoa que sai (plataforma, outra Conta, loja não marcada) sai nulo: a mesma regra de Pessoas.
+      // Vendedor que não é pessoa que sai (plataforma, loja não marcada, sócio de Conta sem loja marcada) sai nulo: a mesma regra de Pessoas.
       ...vendedorDaVendaSql(),
       peca: vendasPecasItens.descricao,
       quantidade: sql<number>`${vendasPecasItens.quantidade}::float8`,
