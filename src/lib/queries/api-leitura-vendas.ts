@@ -3,13 +3,14 @@
 // pelo mapeamento puro em @/lib/api-leitura-vendas.
 import { and, asc, desc, eq, gte, inArray, isNotNull, lt, sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
-import { contas, grupos, lojas, modelos, motos, notasFiscaisSaida, usuarios, vendas } from '@/lib/db/schema'
+import { cargos, contas, grupos, lojas, modelos, motos, notasFiscaisSaida, usuarios, vendas } from '@/lib/db/schema'
 import { inicioDoDiaBrt } from '@/lib/data-venda'
 import { addDias } from '@/lib/calendario'
 import { condicoesDeNfVivaDeProducao } from '@/lib/notagateway/nf-viva'
 import { custoMotoExpr } from '@/lib/queries/custo-moto'
 import { corExibida, marcaDoPainel, modeloExibido, valorDaMoto } from '@/lib/queries/painel-fabrica'
 import { custoDaContaExpr, lojasQueSaem } from '@/lib/queries/api-leitura'
+import { vendedorDaVendaSql } from '@/lib/queries/api-leitura-pessoas'
 import { cortarPagina, TAMANHO_DA_PAGINA } from '@/lib/api-leitura-pagina'
 import {
   codificarCursor, cursorDaUltimaLinha, linhaDaVendaMoto, type Cursor,
@@ -48,8 +49,7 @@ export async function listarVendasMotoDaApi(
       numero: vendas.numero,
       lojaId: lojas.id,
       lojaNome: lojas.nome,
-      vendedorId: usuarios.id,
-      vendedorNome: usuarios.nome,
+      ...vendedorDaVendaSql(),
       modelo: modeloExibido,
       cor: corExibida,
       chassi: motos.chassi,
@@ -66,6 +66,7 @@ export async function listarVendasMotoDaApi(
     .innerJoin(grupos, eq(lojas.grupoId, grupos.id))
     .innerJoin(contas, eq(grupos.contaId, contas.id))
     .innerJoin(usuarios, eq(vendas.vendedorId, usuarios.id))
+    .leftJoin(cargos, eq(usuarios.cargoId, cargos.id))
     .where(and(
       inArray(lojas.id, lojasQueSaem()),
       marcaDoPainel(),

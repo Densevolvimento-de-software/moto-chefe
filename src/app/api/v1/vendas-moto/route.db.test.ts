@@ -72,7 +72,7 @@ async function gravarChave(token: string) {
 const CHAVE = `chave-vm323-${randomUUID()}`
 
 type Venda = {
-  data: string; numero: number; loja: { id: string; nome: string }; vendedor: { id: string; nome: string }
+  data: string; numero: number; loja: { id: string; nome: string }; vendedor: { id: string; nome: string } | null
   modelo: string; cor: string; chassi: string; valor: number; custo: number | null; cepCliente: string | null; numeroNf: string | null
 }
 type Corpo = { de?: string; ate?: string; vendas?: Venda[]; proximaPagina?: string | null; codigo?: string; frase?: string }
@@ -149,7 +149,7 @@ async function semearNf(vendaId: string, grupoId: string, vendaNumero: number, a
 const deste = <T extends { loja: { id: string } }>(vendas: T[] = []) => vendas.filter(v => lojaIds.includes(v.loja.id))
 
 // Contas e lojas deste teste. Marcada = admin_geral ligou a loja; painel = a loja tem login da fábrica.
-let A: Conta, B: Conta, C: Conta, D: Conta
+let A: Conta, B: Conta, C: Conta, D: Conta, E: Conta
 let A1: string, A2: string, B1: string, B2: string, C1: string, D1: string
 let VENDEDORA_A: string, VENDEDORA_A2: string
 
@@ -165,6 +165,7 @@ before(async () => {
   B = await semearConta('B', '32323000000002', { autorizada: false })
   C = await semearConta('C', '32323000000003', { autorizada: true, desativada: true })
   D = await semearConta('D', '32323000000004', { autorizada: true, grupoInativo: true })
+  E = await semearConta('E', '32323000000005')
   A1 = await semearLojaNaConta(A, 'Loja 323 A1', { marcada: true, painel: true })
   A2 = await semearLojaNaConta(A, 'Loja 323 A2', { painel: true })
   B1 = await semearLojaNaConta(B, 'Loja 323 B1', { marcada: true, painel: true })
@@ -173,6 +174,8 @@ before(async () => {
   D1 = await semearLojaNaConta(D, 'Loja 323 D1', { marcada: true })
   VENDEDORA_A = A.vendedorId
   VENDEDORA_A2 = A.vendedorHomonimoId
+  // Vendedoras de teste são de loja marcada (A1): assim são pessoa e o nome sai. A loja base da Conta não é marcada.
+  await execRows(sql`update usuarios set loja_id = ${A1} where id in (${VENDEDORA_A}, ${VENDEDORA_A2})`)
 
   await gravarChave(CHAVE)
 })
@@ -208,6 +211,7 @@ test('chave válida: sai a venda MotoChefe das lojas marcadas, com a lista de co
   assert.ok(linhaV, 'a venda da loja marcada deveria sair')
   assert.deepEqual(Object.keys(linhaV).sort(), ['cepCliente', 'chassi', 'cor', 'custo', 'data', 'loja', 'modelo', 'numero', 'numeroNf', 'valor', 'vendedor'])
   assert.deepEqual(Object.keys(linhaV.loja).sort(), ['id', 'nome'])
+  assert.ok(linhaV.vendedor, 'o vendedor de pessoa deveria sair')
   assert.deepEqual(Object.keys(linhaV.vendedor).sort(), ['id', 'nome'])
   assert.equal(linhaV.data, '2026-02-10')
   assert.equal(linhaV.valor, 1000)
@@ -296,14 +300,74 @@ test('dados do cliente não saem; o CEP sai', async () => {
   assert.equal(deste(corpo.vendas).find(x => x.numero === v.numero)?.cepCliente, '30140999')
 })
 
+/** Vendedor com loja e Conta escolhidas. O e-mail leva o prefixo: a limpeza da Conta apaga pelo padrão. */
+async function vendedorCom(lojaId: string | null, papel: string, nome: string, contaId: string | null): Promise<string> {
+  const id = randomUUID()
+  await execRows(sql`insert into usuarios (id, nome, email, papel, loja_id, conta_id, ativo)
+    values (${id}, ${nome}, ${`pessoa-vm323a-${randomUUID()}@teste.invalid`}, ${papel}, ${lojaId}, ${contaId}, true)`)
+  return id
+}
+
+test('vendedor de loja não marcada sai nulo; a venda da loja marcada continua', async () => {
+  const deFora = await vendedorCom(A2, 'aux_adm', 'Vendedora Fora 323', A.contaId)
+  const v = await semearVenda({ lojaId: A1, vendedorId: deFora, dataVenda: '2026-02-10T19:00:00.000Z' })
+  const { corpo } = await chamar(periodo(DIA.fevereiro, DIA.fevereiro))
+  const linhaV = deste(corpo.vendas).find(x => x.numero === v.numero)
+  assert.ok(linhaV, 'a venda da loja marcada deveria sair')
+  assert.equal(linhaV.vendedor, null)
+})
+
+test('vendedor admin_geral sai nulo; a venda continua', async () => {
+  const geral = await vendedorCom(null, 'admin_geral', 'Plataforma 323', null)
+  const v = await semearVenda({ lojaId: A1, vendedorId: geral, dataVenda: '2026-02-10T20:00:00.000Z' })
+  const { corpo } = await chamar(periodo(DIA.fevereiro, DIA.fevereiro))
+  const linhaV = deste(corpo.vendas).find(x => x.numero === v.numero)
+  assert.ok(linhaV, 'a venda deveria sair')
+  assert.equal(linhaV.vendedor, null)
+})
+
+test('vendedor comum da loja marcada sai com id e nome', async () => {
+  const comum = await vendedorCom(A1, 'vendedor', 'Vendedor Comum 323', A.contaId)
+  const v = await semearVenda({ lojaId: A1, vendedorId: comum, dataVenda: '2026-02-10T21:00:00.000Z' })
+  const { corpo } = await chamar(periodo(DIA.fevereiro, DIA.fevereiro))
+  const linhaV = deste(corpo.vendas).find(x => x.numero === v.numero)
+  assert.deepEqual(linhaV?.vendedor, { id: comum, nome: 'Vendedor Comum 323' })
+})
+
+test('sócio da Conta que tem loja marcada sai com id e nome, mesmo lotado em loja não marcada', async () => {
+  const socio = await vendedorCom(A2, 'admin_socio', 'Sócio Conta A 323', A.contaId)
+  const v = await semearVenda({ lojaId: A1, vendedorId: socio, dataVenda: '2026-02-10T22:00:00.000Z' })
+  const { corpo } = await chamar(periodo(DIA.fevereiro, DIA.fevereiro))
+  const linhaV = deste(corpo.vendas).find(x => x.numero === v.numero)
+  assert.deepEqual(linhaV?.vendedor, { id: socio, nome: 'Sócio Conta A 323' })
+})
+
+test('vendedor de Conta sem loja marcada sai nulo; a venda da loja marcada continua', async () => {
+  const v = await semearVenda({ lojaId: A1, vendedorId: E.vendedorId, dataVenda: '2026-02-10T23:00:00.000Z' })
+  const { corpo } = await chamar(periodo(DIA.fevereiro, DIA.fevereiro))
+  const linhaV = deste(corpo.vendas).find(x => x.numero === v.numero)
+  assert.ok(linhaV, 'a venda da loja marcada deveria sair')
+  assert.equal(linhaV.vendedor, null)
+})
+
+test('vendedor comum com papel extra admin_geral sai com id e nome: o principal de pessoa vale', async () => {
+  const comum = await vendedorCom(A1, 'vendedor', 'Vendedor Extra Geral 323', A.contaId)
+  await execRows(sql`update usuarios set papeis_extras = array['admin_geral'] where id = ${comum}`)
+  const v = await semearVenda({ lojaId: A1, vendedorId: comum, dataVenda: '2026-02-11T00:00:00.000Z' })
+  const { corpo } = await chamar(periodo(DIA.fevereiro, DIA.fevereiro))
+  const linhaV = deste(corpo.vendas).find(x => x.numero === v.numero)
+  assert.deepEqual(linhaV?.vendedor, { id: comum, nome: 'Vendedor Extra Geral 323' })
+})
+
 test('dois vendedores com o mesmo nome têm ids diferentes', async () => {
   const v1 = await semearVenda({ lojaId: A1, vendedorId: VENDEDORA_A, dataVenda: '2026-02-10T18:00:00.000Z' })
   const v2 = await semearVenda({ lojaId: A1, vendedorId: VENDEDORA_A2, dataVenda: '2026-02-10T18:00:00.000Z' })
   const { corpo } = await chamar(periodo(DIA.fevereiro, DIA.fevereiro))
   const d1 = deste(corpo.vendas).find(x => x.numero === v1.numero)
   const d2 = deste(corpo.vendas).find(x => x.numero === v2.numero)
-  assert.equal(d1?.vendedor.nome, d2?.vendedor.nome)
-  assert.notEqual(d1?.vendedor.id, d2?.vendedor.id)
+  assert.ok(d1?.vendedor && d2?.vendedor, 'os dois vendedores deveriam sair')
+  assert.equal(d1.vendedor.nome, d2.vendedor.nome)
+  assert.notEqual(d1.vendedor.id, d2.vendedor.id)
 })
 
 test('dia de Brasília nos dois limites: 27/02 às 21:30 e 23:59 entram em 27/02; 28/02 às 00:00 só entra em 28/02', async () => {

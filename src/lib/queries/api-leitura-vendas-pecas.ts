@@ -9,7 +9,7 @@ import { addDias } from '@/lib/calendario'
 import { cortarPagina, TAMANHO_DA_PAGINA } from '@/lib/api-leitura-pagina'
 import type { Periodo } from '@/lib/api-leitura-vendas'
 import { lojasQueSaem } from '@/lib/queries/api-leitura'
-import { pessoaQueSaiSql } from '@/lib/queries/api-leitura-pessoas'
+import { vendedorDaVendaSql } from '@/lib/queries/api-leitura-pessoas'
 import {
   codificarCursorDaVendaPeca, cursorDaUltimaVendaPeca, linhaDaVendaPeca,
   type CursorVendaPeca, type LinhaVendaPecaBanco, type VendaPecaDaApi,
@@ -33,9 +33,8 @@ export async function listarItensVendaPecaDaApi(
       numero: vendasPecas.numero,
       lojaId: lojas.id,
       lojaNome: lojas.nome,
-      // Vendedor que não é pessoa que sai (plataforma, outra Conta, loja não marcada) sai nulo: a mesma regra de Pessoas.
-      vendedorId: sql<string | null>`(case when ${pessoaQueSaiSql()} then ${usuarios.id} else null end)`,
-      vendedorNome: sql<string | null>`(case when ${pessoaQueSaiSql()} then ${usuarios.nome} else null end)`,
+      // Vendedor que não é pessoa que sai (plataforma, loja não marcada, sócio de Conta sem loja marcada) sai nulo: a mesma regra de Pessoas.
+      ...vendedorDaVendaSql(),
       peca: vendasPecasItens.descricao,
       quantidade: sql<number>`${vendasPecasItens.quantidade}::float8`,
       valorUnitario: sql<number>`${vendasPecasItens.valorUnitario}::float8`,
