@@ -240,7 +240,7 @@ async function registrarPagamentoOS(osId: string, dados: DadosPagamentoOS) {
         lojaId: os.lojaId,
         vendedorId: usuario.id,
         valor: String(valorTotal),
-        // O total e as formas que a aprovação guarda são os do servidor, pelos campos da tela (#891).
+        // A aprovação guarda o total da OS (soma dos itens) e as formas pelos campos do formulário (#891).
         dadosVenda: { valorTotal, pagamentos: pagamentosParaGravar(dados.pagamentos, CAMPOS_PAGAMENTO_OS, []) },
         motivo: `Pagamento via Transferência Bancária — OS #${os.numero ?? '—'}`,
         tipo: 'pagamento_sensivel',

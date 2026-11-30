@@ -12,7 +12,7 @@ import { auxAdmPodeForcarDaLoja } from '@/lib/conciliacao-forcar-opcao'
 import { recusaPagamentoOS, somarItensOS, type TotaisDaOS } from '@/lib/os-total'
 
 export type DadosPagamentoOS = {
-  /** Recebido da tela; o total gravado vem do servidor (ver aplicarPagamentoOSNaTx). */
+  /** Campo do formulário de pagamento. O total gravado é a soma dos itens (ver aplicarPagamentoOSNaTx). */
   valorTotal: number
   pagamentos: PgtoOS[]
 }

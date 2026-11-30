@@ -16,8 +16,8 @@ export function somarItensOS(itens: readonly ItemDaOS[]): TotaisDaOS {
 }
 
 /**
- * Frase de recusa do pagamento da OS, ou null. `valorTotal` é o da OS pelos itens, nunca o que a tela
- * manda. OS sem total (gratuita) não tem forma de pagamento.
+ * Frase de recusa do pagamento da OS, ou null. `valorTotal` é a soma dos itens da OS. OS sem total
+ * (gratuita) não tem forma de pagamento.
  */
 export function recusaPagamentoOS(valorTotal: number, pagamentos: PgtoOS[]): string | null {
   if (valorTotal < 0.01) return pagamentos.length > 0 ? 'OS gratuita não deve ter formas de pagamento lançadas' : null
