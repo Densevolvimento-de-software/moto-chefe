@@ -10,7 +10,7 @@ import { condicoesDeNfVivaDeProducao } from '@/lib/notagateway/nf-viva'
 import { custoMotoExpr } from '@/lib/queries/custo-moto'
 import { corExibida, marcaDoPainel, modeloExibido, valorDaMoto } from '@/lib/queries/painel-fabrica'
 import { custoDaContaExpr, lojasQueSaem } from '@/lib/queries/api-leitura'
-import { vendedorDaVendaSql } from '@/lib/queries/api-leitura-pessoas'
+import { pessoaQueSaiCamposSql } from '@/lib/queries/api-leitura-pessoas'
 import { cortarPagina, TAMANHO_DA_PAGINA } from '@/lib/api-leitura-pagina'
 import {
   codificarCursor, cursorDaUltimaLinha, linhaDaVendaMoto, type Cursor,
@@ -42,6 +42,7 @@ export async function listarVendasMotoDaApi(
   const depoisDoCursor = cursor
     ? sql`(${dataDaOrdem}, ${vendas.numero}) > (${cursor.d}::timestamptz, ${cursor.n}::integer)`
     : undefined
+  const vendedor = pessoaQueSaiCamposSql()
   const linhas: LinhaVendaMotoBanco[] = await db
     .select({
       // A coluna (e não o sql cru): o drizzle entrega Date. O JS corta no milissegundo, como o date_trunc da ordem.
@@ -49,7 +50,8 @@ export async function listarVendasMotoDaApi(
       numero: vendas.numero,
       lojaId: lojas.id,
       lojaNome: lojas.nome,
-      ...vendedorDaVendaSql(),
+      vendedorId: vendedor.id,
+      vendedorNome: vendedor.nome,
       modelo: modeloExibido,
       cor: corExibida,
       chassi: motos.chassi,

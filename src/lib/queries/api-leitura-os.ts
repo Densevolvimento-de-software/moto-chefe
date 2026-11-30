@@ -4,12 +4,13 @@
 import { and, asc, eq, gte, inArray, lt, sql } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 import { db } from '@/lib/db'
-import { lojas, motos, ordensServico, osItens, usuarios } from '@/lib/db/schema'
+import { cargos, lojas, motos, ordensServico, osItens, usuarios } from '@/lib/db/schema'
 import { inicioDoDiaBrt } from '@/lib/data-venda'
 import { addDias } from '@/lib/calendario'
 import { cortarPagina, TAMANHO_DA_PAGINA } from '@/lib/api-leitura-pagina'
 import type { Periodo } from '@/lib/api-leitura-vendas'
 import { lojasQueSaem } from '@/lib/queries/api-leitura'
+import { pessoaQueSaiCamposSql } from '@/lib/queries/api-leitura-pessoas'
 import {
   codificarCursorDaOS, cursorDaUltimaOS, montarOSDaApi, TIPO_DO_ITEM,
   type Cursor, type ItemOSBanco, type LinhaOSBanco, type OSDaApi,
@@ -40,7 +41,10 @@ export async function listarOSDaApi(
   periodo: Periodo,
   cursor: Cursor | null,
 ): Promise<{ ordens: OSDaApi[]; proximaPagina: string | null }> {
+  // Técnico: a mesma regra de Pessoas que vale para vendedor (#325). Sai nulo quando não é pessoa que sai.
   const mecanico = alias(usuarios, 'mecanico')
+  const cargoDoMecanico = alias(cargos, 'cargo_mecanico')
+  const tecnico = pessoaQueSaiCamposSql(mecanico, cargoDoMecanico)
   const depoisDoCursor = cursor
     ? sql`(${dataDaOrdem}, ${ordensServico.id}) > (${cursor.d}::timestamptz, ${cursor.i}::uuid)`
     : undefined
@@ -53,8 +57,8 @@ export async function listarOSDaApi(
       dataConclusao: ordensServico.dataConclusao,
       lojaId: lojas.id,
       lojaNome: lojas.nome,
-      tecnicoId: mecanico.id,
-      tecnicoNome: mecanico.nome,
+      tecnicoId: tecnico.id,
+      tecnicoNome: tecnico.nome,
       motoId: ordensServico.motoId,
       chassiMoto: motos.chassi,
       chassiOs: ordensServico.chassiOs,
@@ -66,6 +70,7 @@ export async function listarOSDaApi(
     .innerJoin(lojas, eq(ordensServico.lojaId, lojas.id))
     .leftJoin(motos, eq(ordensServico.motoId, motos.id))
     .leftJoin(mecanico, eq(ordensServico.mecanicoId, mecanico.id))
+    .leftJoin(cargoDoMecanico, eq(mecanico.cargoId, cargoDoMecanico.id))
     .where(and(
       inArray(ordensServico.lojaId, lojasQueSaem()),
       gte(ordensServico.dataAbertura, inicioDoDiaBrt(periodo.de)),

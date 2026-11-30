@@ -59,8 +59,8 @@ export function linhaDaPessoa(l: LinhaPessoaBanco): PessoaDaApi {
   return { id: l.id, nome: l.nome, funcao, loja, ativo: l.ativo }
 }
 
-/** Vendedor como sai nas vendas: id e nome juntos, ou nulo. A consulta já zerou os dois quando não é pessoa que sai. */
-export function vendedorDaApi(id: string | null, nome: string | null): { id: string; nome: string } | null {
+/** Pessoa como sai numa venda ou numa OS: id e nome juntos, ou nulo. A consulta já zerou os dois quando não é pessoa que sai. */
+export function pessoaDaApi(id: string | null, nome: string | null): { id: string; nome: string } | null {
   return id !== null && nome !== null ? { id, nome } : null
 }
 

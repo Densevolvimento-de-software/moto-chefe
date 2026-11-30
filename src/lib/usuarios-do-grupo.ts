@@ -1,4 +1,5 @@
 import { and, inArray, or, sql, type SQL } from 'drizzle-orm'
+import type { AnyPgColumn } from 'drizzle-orm/pg-core'
 import { db } from '@/lib/db'
 import { usuarios } from '@/lib/db/schema'
 import { lojasDoGrupo, usuarioOuLojaDaConta } from '@/lib/conta'
@@ -24,7 +25,7 @@ export const usuarioDoEscopo = ({ contaId, grupoLiberado }: { contaId: string; g
   grupoLiberado ? usuarioDoGrupo(grupoLiberado)! : usuarioOuLojaDaConta(contaId)
 
 /** Papel extra conta como o principal na lista do grupo: o usuário tem algum desses papéis em papeis_extras. */
-export const papelExtraEm = (papeis: readonly string[]) => sql`${usuarios.papeisExtras} && ${sql.param([...papeis])}::text[]`
+export const papelExtraEm = (papeis: readonly string[], u: { papeisExtras: AnyPgColumn } = usuarios) => sql`${u.papeisExtras} && ${sql.param([...papeis])}::text[]`
 
 export async function listarUsuariosDoGrupo(
   grupoId: string,

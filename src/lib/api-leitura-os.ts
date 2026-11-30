@@ -2,6 +2,7 @@
 // que o banco devolveu, já filtradas pelas lojas que saem e pelo período.
 import type { Periodo } from '@/lib/api-leitura-vendas'
 import { codificarCursorObjeto, decodificarCursorObjeto } from '@/lib/api-leitura-pagina'
+import { pessoaDaApi } from '@/lib/api-leitura-pessoas'
 import { hojeBrt } from '@/lib/data-venda'
 import { ehUuid } from '@/lib/uuid'
 
@@ -54,7 +55,7 @@ function osDaApi(linha: LinhaOSBanco, itens: ItemOSBanco[]): OSDaApi {
     abertura: linha.dataAbertura.toISOString(),
     conclusao: linha.dataConclusao?.toISOString() ?? null,
     loja: { id: linha.lojaId, nome: linha.lojaNome },
-    tecnico: linha.tecnicoId === null || linha.tecnicoNome === null ? null : { id: linha.tecnicoId, nome: linha.tecnicoNome },
+    tecnico: pessoaDaApi(linha.tecnicoId, linha.tecnicoNome),
     ...veiculoDaOS(linha),
     itens: itens.map(itemDaApi).filter((i): i is ItemDaApi => i !== null),
     // Número sempre: OS sem total gravado sai 0.

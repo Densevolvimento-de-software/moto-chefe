@@ -2,7 +2,7 @@
 // já filtrou pelas lojas que saem e pelo período; aqui se monta a linha e se lê o cursor.
 import type { Periodo } from '@/lib/api-leitura-vendas'
 import { codificarCursorObjeto, decodificarCursorObjeto } from '@/lib/api-leitura-pagina'
-import { vendedorDaApi } from '@/lib/api-leitura-pessoas'
+import { pessoaDaApi } from '@/lib/api-leitura-pessoas'
 import { hojeBrt } from '@/lib/data-venda'
 import { ehUuid } from '@/lib/uuid'
 
@@ -31,7 +31,7 @@ export function linhaDaVendaPeca(l: LinhaVendaPecaBanco): VendaPecaDaApi {
     data: hojeBrt(l.dataVenda),
     numero: l.numero,
     loja: { id: l.lojaId, nome: l.lojaNome },
-    vendedor: vendedorDaApi(l.vendedorId, l.vendedorNome),
+    vendedor: pessoaDaApi(l.vendedorId, l.vendedorNome),
     peca: l.peca,
     quantidade: l.quantidade,
     valorUnitario: l.valorUnitario,
