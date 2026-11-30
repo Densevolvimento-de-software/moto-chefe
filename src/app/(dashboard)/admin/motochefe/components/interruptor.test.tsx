@@ -36,3 +36,11 @@ test('"Salvando" fica dentro de uma região de status, e a mesma região já exi
   assert.equal(document.querySelector('[role="status"]'), regiao, 'a região é a mesma depois de começar a gravar')
   assert.ok(regiao.textContent?.includes('Salvando'), 'o Salvando entra nessa região')
 })
+
+// O "relative" da área de toque vale só abaixo de md: sem o prefixo, muda a posição no desktop.
+test('a área de toque é só do celular: o relative da constante tem prefixo max-md', async () => {
+  const { AREA_DE_TOQUE_NO_CELULAR } = await import('./interruptor')
+  const classes = AREA_DE_TOQUE_NO_CELULAR.split(' ')
+  assert.ok(classes.includes('max-md:relative'), 'relative só abaixo de md')
+  assert.equal(classes.includes('relative'), false, 'relative sem prefixo muda o desktop')
+})
