@@ -100,6 +100,14 @@ type OpcoesDaOS = {
   agendamentoId?: string | null; clienteId?: string | null
 }
 
+/** Técnico com loja e Conta escolhidas. O e-mail leva o prefixo: a limpeza da Conta apaga pelo padrão. */
+async function tecnicoCom(lojaId: string, contaId: string, nome: string, prefixo: string): Promise<string> {
+  const id = randomUUID()
+  await execRows(sql`insert into usuarios (id, nome, email, papel, loja_id, conta_id, ativo)
+    values (${id}, ${nome}, ${`pessoa-${prefixo}-${randomUUID()}@teste.invalid`}, 'mecanico', ${lojaId}, ${contaId}, true)`)
+  return id
+}
+
 async function semearOS(o: OpcoesDaOS): Promise<string> {
   const id = o.id ?? randomUUID()
   await db.execute(sql`insert into ordens_servico (id, numero, moto_id, loja_id, aberta_por, mecanico_id, status, descricao,
@@ -136,6 +144,7 @@ async function semearItensNasOS(lojaId: string, dataAbertura: string) {
 }
 
 let A: Conta, B: Conta, C: Conta, D: Conta
+let tecnicoFora: string, tecnicoDeOutra: string
 let A1: string, A2: string, B1: string, C1: string, D1: string
 
 before(async () => {
@@ -151,6 +160,10 @@ before(async () => {
   A1 = await semearLoja(A, 'Loja 325 A1', true)
   A2 = await semearLoja(A, 'Loja 325 A2', false)
   B1 = await semearLoja(B, 'Loja 325 B1', true)
+  // O técnico da Conta A é da loja marcada A1 (é pessoa); o técnico de fora vem da loja não marcada A2.
+  await execRows(sql`update usuarios set loja_id = ${A1} where id = ${A.tecnicoId}`)
+  tecnicoFora = await tecnicoCom(A2, A.contaId, 'Técnica Fora 325', 'os325a')
+  tecnicoDeOutra = await tecnicoCom(B.lojaBaseId, B.contaId, 'Técnica Outra Conta 325', 'os325b')
   C1 = await semearLoja(C, 'Loja 325 C1', true)
   D1 = await semearLoja(D, 'Loja 325 D1', true)
 
@@ -227,6 +240,23 @@ test('técnico sai com o id do usuário e o nome; OS sem técnico sai com técni
   const comTecnico = deste(corpo.ordens).find(o => o.id === com)
   assert.deepEqual(comTecnico?.tecnico, { id: A.tecnicoId, nome: 'Técnica Sintética 325 A' })
   assert.equal(deste(corpo.ordens).find(o => o.id === sem)?.tecnico, null)
+})
+
+test('técnico fora de Pessoas (loja não marcada) sai nulo; a OS continua na resposta', async () => {
+  const dia = '2026-03-24'
+  const os = await semearOS({ lojaId: A1, abertaPor: A.abertaPorId, mecanicoId: tecnicoFora, dataAbertura: `${dia}T15:00:00.000Z` })
+  const { corpo } = await chamar(periodo(dia, dia))
+  const achada = deste(corpo.ordens).find(o => o.id === os)
+  assert.ok(achada, 'a OS deveria sair')
+  assert.equal(achada.tecnico, null)
+})
+
+test('técnico de outra Conta, de loja não marcada: sai nulo e o nome não aparece em nenhum lugar da resposta', async () => {
+  const dia = '2026-03-25'
+  const os = await semearOS({ lojaId: A1, abertaPor: A.abertaPorId, mecanicoId: tecnicoDeOutra, dataAbertura: `${dia}T15:00:00.000Z` })
+  const { corpo, texto } = await chamar(periodo(dia, dia))
+  assert.equal(deste(corpo.ordens).find(o => o.id === os)?.tecnico, null)
+  assert.equal(texto.includes('Técnica Outra Conta 325'), false)
 })
 
 test('moto do estoque sai só com chassi; moto de fora sai com marca, modelo e o chassi da OS', async () => {
