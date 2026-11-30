@@ -85,25 +85,24 @@ test('linha do registro sai só com as colunas da tabela; token, Authorization e
   const pedido = {
     chaveId: null, endpoint: '/api/v1/lojas', status: 401,
     origem: { ip: '200.1.2.3', userAgent: 'agente-de-teste' },
-    periodo: null, pagina: null, linhas: null,
+    periodo: null, linhas: null,
     authorization: 'Bearer segredo-que-nao-pode-sair', corpo: 'trecho do pedido',
   }
   const linha = linhaDoAcesso(pedido)
   assert.deepEqual(linha, {
     chaveId: null, endpoint: '/api/v1/lojas', status: 401, ip: '200.1.2.3', userAgent: 'agente-de-teste',
-    periodoIni: null, periodoFim: null, pagina: null, linhas: null,
+    periodoIni: null, periodoFim: null, linhas: null,
   })
   assert.equal(JSON.stringify(linha).includes('segredo-que-nao-pode-sair'), false)
 })
 
-test('linha do registro com período e página: o período sai em ini e fim', () => {
+test('linha do registro com período: o período sai em ini e fim', () => {
   const linha = linhaDoAcesso({
     chaveId: 'k1', endpoint: '/api/v1/vendas', status: 200, origem: { ip: null, userAgent: null },
-    periodo: { ini: '2026-01-01', fim: '2026-03-31' }, pagina: 2, linhas: 500,
+    periodo: { ini: '2026-01-01', fim: '2026-03-31' }, linhas: 500,
   })
   assert.equal(linha.periodoIni, '2026-01-01')
   assert.equal(linha.periodoFim, '2026-03-31')
-  assert.equal(linha.pagina, 2)
   assert.equal(linha.linhas, 500)
 })
 
