@@ -39,23 +39,33 @@ ativo, e só devolve o que está listado abaixo.
   O `admin_geral` liga pela tela de autorização (#321).
 - **Lista fechada por conjunto.** Só estes campos saem. Campo novo no banco não sai sozinho.
   - **Lojas:** id, nome, cidade, endereço, CEP e ativa.
-  - **Pessoas** (vendedores e técnicos das lojas marcadas): id, nome, função, loja e ativo. Sem
-    e-mail, documento, telefone ou dado de folha.
+  - **Pessoas** (vendedores, auxiliares, mecânicos e sócios das lojas marcadas): id, nome, função,
+    loja e ativo. Sem e-mail, documento, telefone ou dado de folha. A plataforma (`admin_geral`) fica de
+    fora. O sócio entra pela Conta que tem loja marcada, e a loja dele sai nula (decisão do Luis de 28/11,
+    #324).
   - **Vendas de moto:** só motos da marca MotoChefe (mesma regra de marca do Painel Fábrica). Data,
     número, loja, vendedor, modelo, cor, chassi, valor da moto, custo de compra (só Conta
-    autorizada), CEP do cliente, número da NF de saída e data do cancelamento (nula se a venda vale).
-    Venda cancelada sai marcada, com essa data. Sem forma de pagamento.
+    autorizada), CEP do cliente e número da NF de saída. Sem forma de pagamento. Venda cancelada não
+    sai: o MOVA apaga a venda ao cancelar, e a API não traz campo de cancelamento (decisão do Luis de
+    27/11, #323).
   - **Vendas de peça:** uma linha por item, com data, número da venda, loja, vendedor, peça,
-    quantidade e valor. Sem custo. Sem filtro de marca.
+    quantidade e valor. Também `totalCobrado` (o total cobrado da venda) e `temBonificacao` (se a venda
+    teve bonificação), que se repetem em cada item da venda (decisão do Luis de 30/11, #324). Sem custo.
+    Sem filtro de marca.
   - **Ordens de serviço:** todas, com status, datas de abertura e conclusão, loja, técnico, chassi
     (ou marca e modelo, quando a moto é de fora) e itens (tipo peça ou mão de obra, quantidade e
     valor). Sem cliente, sem descrição livre da OS ou do item, sem custo.
-  - **Metas:** loja, ano, mês e valor (só Conta autorizada).
+  - **Metas:** loja, ano, mês e valor (só Conta autorizada). Um pedido cobre no máximo 12 meses
+    (decisão do Luis de 30/11, #326).
   - **Despesas:** soma por mês, loja, categoria e grupo do DRE (só Conta autorizada). Sem lançamento
-    individual, descrição ou beneficiário. O nome da categoria sai como a Conta cadastrou.
+    individual, descrição ou beneficiário. O nome da categoria sai como a Conta cadastrou. Um pedido
+    cobre no máximo 12 meses (decisão do Luis de 30/11, #326).
   - Em todos, o id que sai é o identificador do MOVA de loja e de pessoa, só para ligar um conjunto ao
     outro. Fora da lista: cliente da OS (fica para depois), forma de pagamento, custo de peça e
     qualquer outro campo.
+- **Vendedor e técnico fora de Pessoas.** Nas vendas de moto e de peça, o `vendedor` sai nulo quando o
+  vendedor não é pessoa que sai; na OS, o `tecnico` sai nulo pela mesma regra. A venda ou a OS continua
+  na resposta. Decisão do Luis de 30/11 (#324 e #325).
 - **Despesa "empresa geral"** (sem loja). Sai somada por CNPJ, e só de Conta autorizada, quando o
   CNPJ tem ao menos uma loja marcada. Efeito: um CNPJ com uma única loja marcada expõe a despesa geral
   do CNPJ inteiro, que não é da loja marcada.
@@ -106,10 +116,20 @@ ativo, e só devolve o que está listado abaixo.
 - **Autorização de Conta por aceite do admin da Conta (ADR-0018 original):** já substituída pelo 0019.
   Aqui quem libera é o `admin_geral`.
 
-## Situação em 2026-11-27
+## Situação em 2026-11-30
 
-Nada implementado. Migração, chave, marcação, endpoints e telas saem nos tickets #317 a #326. As duas
-telas do `admin_geral` (marcar lojas e chave) precisam de protótipo aprovado pelo Luis antes do código.
+Implementada na feature `feature/api-motochefe-315`: migração, chave, marcação, endpoints e telas dos
+tickets #317 a #326. O PR #358 leva a feature ao `dev`.
+
+### Pendente de decisão do Luis
+
+Estes pontos ainda não estão decididos. O que a API envia hoje não muda até a decisão, e este texto não
+registra decisão sobre eles:
+
+- `valorUnitario` nas vendas de peça e nos itens da OS: sai hoje; o ADR ainda não o autoriza.
+- `id`, `numero` e `total` da OS: saem hoje; o ADR só autoriza o id de loja e de pessoa.
+- `cnpj` na linha de despesa da empresa geral, e a empresa geral somada por grupo (e não por CNPJ): o
+  código segue a decisão do Maestro (#326), sem decisão do Luis registrada.
 
 ## O que muda em relação ao #892 e ao ADR-0018
 
