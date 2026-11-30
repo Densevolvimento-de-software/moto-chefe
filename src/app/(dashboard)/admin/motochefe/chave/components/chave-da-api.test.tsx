@@ -90,6 +90,33 @@ test('botões da tela da chave levam a área de toque de 44 px no celular (a med
   await clique(botaoDoDialogo('Cancelar'))
 })
 
+test('Gerar chave leva a área de toque no celular', async () => {
+  await montar(SEM_CHAVE)
+  assert.ok(botao('Gerar chave')?.className.includes(CLASSE_DA_AREA_DE_TOQUE))
+})
+
+test('Copiar chave leva a área de toque no celular', async () => {
+  resposta = async () => ({ ok: true, dados: { chave: CHAVE_TESTE } })
+  const { clique } = await montar(SEM_CHAVE)
+  await clique(botao('Gerar chave'))
+  assert.ok(botao('Copiar chave')?.className.includes(CLASSE_DA_AREA_DE_TOQUE))
+})
+
+test('Recarregar a página leva a área de toque no celular', async () => {
+  resposta = async () => ({ ok: false, erro: FRASE_JA_TEM_CHAVE })
+  const { clique } = await montar(SEM_CHAVE)
+  await clique(botao('Gerar chave'))
+  assert.ok(botao('Recarregar a página')?.className.includes(CLASSE_DA_AREA_DE_TOQUE))
+})
+
+test('Tentar de novo leva a área de toque no celular', async () => {
+  resposta = async () => ({ ok: false, erro: FRASE_ERRO_REVOGAR })
+  const { clique } = await montar(ATIVA)
+  await clique(botao('Revogar chave'))
+  await clique(botaoDoDialogo('Revogar chave'))
+  assert.ok(botao('Tentar de novo')?.className.includes(CLASSE_DA_AREA_DE_TOQUE))
+})
+
 test('sem chave: aparece "Nenhuma chave gerada", e o botão Gerar chave manda gerar uma vez', async () => {
   const { clique } = await montar(SEM_CHAVE)
   assert.ok(texto().includes('Nenhuma chave gerada'))
