@@ -12,7 +12,7 @@ import { auxAdmPodeForcarDaLoja } from '@/lib/conciliacao-forcar-opcao'
 import { recusaPagamentoOS, somarItensOS, type TotaisDaOS } from '@/lib/os-total'
 
 export type DadosPagamentoOS = {
-  /** A tela ainda manda; o total gravado é o dos itens (ver aplicarPagamentoOSNaTx). */
+  /** Recebido da tela; o total gravado vem do servidor (ver aplicarPagamentoOSNaTx). */
   valorTotal: number
   pagamentos: PgtoOS[]
 }
@@ -63,7 +63,7 @@ export async function aplicarPagamentoOSNaTx(tx: Tx, os: { id: string; lojaId: s
     .where(daOS)
     .for('update')
   if (!osAtual) throw new RecusaUsuario('OS não encontrada')
-  // O total vem dos itens, lido aqui dentro: o que a tela mandou não entra no que é gravado.
+  // Total calculado pelo servidor a partir dos itens, lido dentro da transação.
   const { valorTotal } = await totaisDosItensDaOS(tx, osId)
   const daTela = pagamentosDaTela(dados, valorTotal)
   const recusaForcado = recusaDePagamentoForcado(usuario.papel, await auxAdmPodeForcarDaLoja(osAtual.lojaId, tx), daTela, CAMPOS_PAGAMENTO_OS, osAtual.pagamentos)

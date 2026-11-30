@@ -287,7 +287,7 @@ test('pagamento da OS com a loja de outra Conta: "OS não encontrada" e nada mud
   assert.deepEqual(await pagamentosDe('ordens_servico', sql`id = ${osId}`), [[PIX_FORCADO, CARTAO]])
 })
 
-// Pagamento da OS: o total é o dos itens lidos pelo servidor. O total que a tela manda não entra no que é gravado.
+// Pagamento da OS: o total gravado é o calculado pelo servidor a partir dos itens da OS.
 const ITENS_DE_1500 = [{ tipo: 'servico' as const, valorUnitario: '1500' }]
 const FRASE_SOMA_OS = 'A soma dos pagamentos precisa bater com o valor total da OS'
 const osPendente = async (c: Conta, itens: { tipo: 'servico' | 'peca'; quantidade?: string; valorUnitario: string }[] = []) => {
@@ -298,7 +298,7 @@ const osPendente = async (c: Conta, itens: { tipo: 'servico' | 'peca'; quantidad
 const estadoDaOS = async (osId: string) => (await execRows(sql`select status, valor_total, forma_pagamento, pagamentos from ordens_servico where id = ${osId}`))[0]
 const caixaDaOS = async (osId: string) => (await execRows(sql`select valor from lancamentos_caixa where os_id = ${osId}`)).map(r => r.valor)
 
-test('pagamento da OS: pedido com total fora dos itens é recusado e nada muda', async () => {
+test('pagamento da OS: valor que não bate com a OS é recusado e nada muda', async () => {
   const c = await novaConta()
   const osId = await osPendente(c, ITENS_DE_1500)
   entrarComo(c, 'aux_adm')
@@ -308,7 +308,7 @@ test('pagamento da OS: pedido com total fora dos itens é recusado e nada muda',
   assert.deepEqual(await caixaDaOS(osId), [])
 })
 
-test('pagamento da OS: pedido com total zero em OS com itens é recusado e nada muda', async () => {
+test('pagamento da OS: OS com itens não fecha sem pagamento e nada muda', async () => {
   const c = await novaConta()
   const osId = await osPendente(c, ITENS_DE_1500)
   entrarComo(c, 'aux_adm')
@@ -317,7 +317,7 @@ test('pagamento da OS: pedido com total zero em OS com itens é recusado e nada 
   assert.deepEqual(await estadoDaOS(osId), { status: 'pendente_pagamento', valor_total: '1500.00', forma_pagamento: null, pagamentos: [] })
 })
 
-test('pagamento da OS: o total gravado é o dos itens, não o que o pedido manda', async () => {
+test('pagamento da OS: o total gravado é o calculado pelo servidor', async () => {
   const c = await novaConta()
   const osId = await osPendente(c, ITENS_DE_1500)
   entrarComo(c, 'aux_adm')
@@ -359,9 +359,9 @@ test('pagamento da OS: cupom de revisão cobre a mão de obra dos itens e fica u
   assert.deepEqual(await execRows(sql`select status, os_id from cupons_revisao where codigo = ${codigo}`), [{ status: 'usado', os_id: osId }])
 })
 
-// Aprovação de pagamento da OS: ao aplicar, vale o total dos itens. Pedido com total fora dos itens não é aplicado,
+// Aprovação de pagamento da OS: ao aplicar, vale o total calculado pelo servidor. Pagamento que não bate não é aplicado,
 // e a aprovação continua pendente (o claim e a aplicação são a mesma transação).
-test('aprovação de pagamento da OS com total fora dos itens é recusada e a aprovação segue pendente', async () => {
+test('aprovação de pagamento da OS com valor que não bate é recusada e segue pendente', async () => {
   const c = await novaConta()
   const osId = await osPendente(c, ITENS_DE_1500)
   const aprovacao = await guardarAprovacao(c, { origem: 'os', osId, dadosVenda: { valorTotal: 1000, pagamentos: [{ tipo: 'dinheiro', valor: 1000 }] } })
