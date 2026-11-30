@@ -125,7 +125,7 @@ ativo, e só devolve o que está listado abaixo.
 ## Situação em 2026-11-30
 
 Implementada na feature `feature/api-motochefe-315`: migração, chave, marcação, endpoints e telas dos
-tickets #317 a #326. O PR #358 leva a feature ao `dev`.
+tickets #317 a #326. O PR #358 (feature para o `dev`) está aberto.
 
 ### Decisões do Luis de 30/11 (comentário na #315)
 
@@ -133,7 +133,10 @@ tickets #317 a #326. O PR #358 leva a feature ao `dev`.
 - Despesa da empresa geral: uma linha por grupo, com o CNPJ do grupo.
 - `status` da OS e `funcao` da pessoa saem com os valores atuais, que são contrato da v1.
 - `/lojas` traz `proximaPagina: null`; os nomes das listas (`vendas`, `itens`, `ordens`) ficam como estão.
-- O cursor de despesas deixa de carregar identificador interno (decisão do Luis; a troca ainda não foi feita).
+- O cursor de `/despesas` mantém o identificador que carrega hoje (decisão do Luis, comentário de 30/11 na #315,
+  que substitui o item 5 do comentário anterior). A troca por outro valor foi avaliada e descartada: nenhuma
+  alternativa mantinha a paginação sem repetir nem pular linha. Por desenho, o cursor só é devolvido a quem já
+  tem a chave (esse ponto é do desenho, não é a razão citada pelo Luis).
 - O campo de página do registro de acesso sai (já feito).
 
 ## O que muda em relação ao #892 e ao ADR-0018
