@@ -72,7 +72,7 @@ async function gravarChave(token: string) {
 const CHAVE = `chave-vm323-${randomUUID()}`
 
 type Venda = {
-  data: string; numero: number; loja: { id: string; nome: string }; vendedor: { id: string; nome: string }
+  data: string; numero: number; loja: { id: string; nome: string }; vendedor: { id: string; nome: string } | null
   modelo: string; cor: string; chassi: string; valor: number; custo: number | null; cepCliente: string | null; numeroNf: string | null
 }
 type Corpo = { de?: string; ate?: string; vendas?: Venda[]; proximaPagina?: string | null; codigo?: string; frase?: string }
@@ -211,6 +211,7 @@ test('chave válida: sai a venda MotoChefe das lojas marcadas, com a lista de co
   assert.ok(linhaV, 'a venda da loja marcada deveria sair')
   assert.deepEqual(Object.keys(linhaV).sort(), ['cepCliente', 'chassi', 'cor', 'custo', 'data', 'loja', 'modelo', 'numero', 'numeroNf', 'valor', 'vendedor'])
   assert.deepEqual(Object.keys(linhaV.loja).sort(), ['id', 'nome'])
+  assert.ok(linhaV.vendedor, 'o vendedor de pessoa deveria sair')
   assert.deepEqual(Object.keys(linhaV.vendedor).sort(), ['id', 'nome'])
   assert.equal(linhaV.data, '2026-02-10')
   assert.equal(linhaV.valor, 1000)
@@ -364,8 +365,9 @@ test('dois vendedores com o mesmo nome têm ids diferentes', async () => {
   const { corpo } = await chamar(periodo(DIA.fevereiro, DIA.fevereiro))
   const d1 = deste(corpo.vendas).find(x => x.numero === v1.numero)
   const d2 = deste(corpo.vendas).find(x => x.numero === v2.numero)
-  assert.equal(d1?.vendedor.nome, d2?.vendedor.nome)
-  assert.notEqual(d1?.vendedor.id, d2?.vendedor.id)
+  assert.ok(d1?.vendedor && d2?.vendedor, 'os dois vendedores deveriam sair')
+  assert.equal(d1.vendedor.nome, d2.vendedor.nome)
+  assert.notEqual(d1.vendedor.id, d2.vendedor.id)
 })
 
 test('dia de Brasília nos dois limites: 27/02 às 21:30 e 23:59 entram em 27/02; 28/02 às 00:00 só entra em 28/02', async () => {
