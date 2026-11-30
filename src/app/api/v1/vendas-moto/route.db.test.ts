@@ -465,6 +465,14 @@ test('cursor adulterado, ou que cai fora do período pedido, é recusado com 400
   assert.equal(deOutroPeriodo.status, 400)
 })
 
+test('cursor com número fora do intervalo que o banco aceita é recusado com 400, não com erro interno', async () => {
+  const d = '2026-02-10T15:00:00.000Z'
+  const fora = Buffer.from(JSON.stringify({ d, n: 3000000000 })).toString('base64url')
+  const r = await chamar(`${periodo(DIA.fevereiro, DIA.fevereiro)}&cursor=${fora}`)
+  assert.equal(r.status, 400)
+  assert.deepEqual(r.corpo, { codigo: 'parametro_invalido', frase: 'Parâmetro inválido.' })
+})
+
 test('sem chave: 401 com o mesmo corpo de acesso negado; a chamada é registrada', async () => {
   const semChave = await chamar(periodo(DIA.fevereiro, DIA.fevereiro), null)
   assert.equal(semChave.status, 401)
