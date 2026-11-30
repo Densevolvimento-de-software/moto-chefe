@@ -39,7 +39,7 @@ ativo, e só devolve o que está listado abaixo.
   O `admin_geral` liga pela tela de autorização (#321).
 - **Lista fechada por conjunto.** Só estes campos saem. Campo novo no banco não sai sozinho.
   - **Lojas:** id, nome, cidade, endereço, CEP e ativa.
-  - **Pessoas** (vendedores, auxiliares, mecânicos e sócios): id, nome, função,
+  - **Pessoas** (vendedores, auxiliares, mecânicos e sócios das lojas marcadas): id, nome, função,
     loja e ativo. Sem e-mail, documento, telefone ou dado de folha. A plataforma (`admin_geral`) fica de
     fora. Decidido pelo Luis em 28/11 (#324): o sócio (`admin_socio`) entra, e o `admin_geral` fica fora.
     Desenho do plano, sem decisão do Luis: o sócio entra pela Conta que tem loja marcada, e a loja dele sai nula.
@@ -58,7 +58,8 @@ ativo, e só devolve o que está listado abaixo.
     O id, o número, o total e o `valorUnitario` do item entram por decisão do Luis de 30/11 (#315).
   - **Metas:** loja, ano, mês e valor (só Conta autorizada). Um pedido cobre no máximo 12 meses
     (decisão do Luis de 30/11, #326).
-  - **Despesas:** soma por mês, loja, categoria e grupo do DRE (só Conta autorizada). Sem lançamento
+  - **Despesas:** soma por mês, loja, categoria, grupo do DRE e `cnpj` (só na linha da empresa geral, decisão
+    do Luis de 28/11, #326; só Conta autorizada). Sem lançamento
     individual, descrição ou beneficiário. O nome da categoria sai como a Conta cadastrou. Um pedido
     cobre no máximo 12 meses (decisão do Luis de 30/11, #326).
   - Em todos, o id que sai é o identificador do MOVA de loja, de pessoa e de ordem de serviço (decisão do
