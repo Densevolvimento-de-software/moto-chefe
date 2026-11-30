@@ -338,7 +338,7 @@ test('pagamentos que não é lista (objeto ou texto) não derruba a página: o i
       assert.equal(i.temBonificacao, false)
     }
   } finally {
-    // Linha com pagamentos fora de lista derruba a página inteira: o teste tira o que criou, mesmo se falhar.
+    // Se a leitura voltasse a quebrar com estas linhas, a página cairia para os outros testes: tira-se o que foi criado, mesmo se falhar.
     await execRows(sql`delete from vendas_pecas where id = any(${sql.param([objeto, texto])}::uuid[])`)
   }
 })
