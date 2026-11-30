@@ -18,7 +18,7 @@ import { podeAbrirRegistroDaLoja, podeEditarVendaDaLoja, podeVenderMotoDaLoja } 
 import { clientesDoEscopo, contaDaLoja, lojaDoEscopo, lojasDoEscopo } from '@/lib/conta'
 import { conferirComprador, conferirCompradorDaVenda, gravarCompradorDaVenda } from '@/lib/venda-comprador'
 import { contaDoGrupoAtivo, getGrupoIdDaLoja, podeAprovarVendaBaixoValor, podeAprovarPagamentoSensivelNaLoja, podeUsuarioVerGrupo } from '@/lib/grupo'
-import { aplicarPagamentoOS, type DadosPagamentoOS } from '@/lib/pagamento-os'
+import { aplicarPagamentoOSNaTx, revalidarPagamentoOS, type DadosPagamentoOS } from '@/lib/pagamento-os'
 import { aplicarVendaPeca, type DadosVendaPeca } from '@/lib/venda-peca'
 import { CAMPOS_PAGAMENTO_ENTRADA, CAMPOS_PAGAMENTO_VENDA, pagamentosParaGravar } from '@/lib/pagamentos-gravacao'
 import { virarLeadKommo, type ResultadoVirarLead } from '@/lib/kommo'
@@ -1753,14 +1753,17 @@ async function aprovarVenda(aprovacaoId: string) {
   // OS: a linha já existe (aberta antes do pagamento) — só aplica o pagamento retido.
   if (aprovacao.origem === 'os') {
     if (!aprovacao.osId) throw new Error('Aprovação de OS sem os_id')
+    const osId = aprovacao.osId
+    // Claim e aplicação na mesma transação: se a aplicação recusar, a aprovação volta a ficar pendente.
     await db.transaction(async (tx) => {
       const [claimed] = await tx.update(aprovacoesVenda)
         .set({ status: 'aprovada', respondidoPor: usuario.id, dataResposta: new Date() })
         .where(and(eq(aprovacoesVenda.id, aprovacaoId), eq(aprovacoesVenda.status, 'pendente')))
         .returning({ id: aprovacoesVenda.id })
       if (!claimed) throw new RecusaUsuario('Esta solicitação não está mais pendente. Recarregue a página.')
+      await aplicarPagamentoOSNaTx(tx, { id: osId, lojaId: aprovacao.lojaId }, aprovacao.dadosVenda as unknown as DadosPagamentoOS)
     })
-    await aplicarPagamentoOS({ id: aprovacao.osId, lojaId: aprovacao.lojaId }, aprovacao.dadosVenda as unknown as DadosPagamentoOS)
+    revalidarPagamentoOS(osId)
     revalidatePath('/vendas')
     return
   }

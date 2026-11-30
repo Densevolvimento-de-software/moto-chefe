@@ -27,6 +27,7 @@ import { ExcluirOSButton } from './components/excluir-os-button'
 import { CancelarOSButton } from './components/cancelar-os-button'
 import { OSTemposPanel } from './components/os-tempos-panel'
 import { motivoBloqueioCancelamento, podeCancelarOS } from '@/lib/os-cancelamento'
+import { somarItensOS } from '@/lib/os-total'
 import { podeGerirConciliacao } from '@/lib/conciliacao-papeis'
 
 const statusLabel: Record<string, string> = {
@@ -69,11 +70,7 @@ export default async function OSDetalhePage({ params }: { params: Promise<{ id: 
   const clienteDesc = os.clienteNome ?? os.clienteNomeExterno ?? null
   const clienteFone = os.clienteTelefone ?? os.clienteFoneExterno ?? null
 
-  const totalServicos = itens.filter(i => i.tipo === 'servico')
-    .reduce((a, i) => a + parseFloat(i.quantidade) * parseFloat(i.valorUnitario), 0)
-  const totalPecas = itens.filter(i => i.tipo === 'peca')
-    .reduce((a, i) => a + parseFloat(i.quantidade) * parseFloat(i.valorUnitario), 0)
-  const totalGeral = totalServicos + totalPecas
+  const { valorServicos: totalServicos, valorPecas: totalPecas, valorTotal: totalGeral } = somarItensOS(itens)
   const pagamentosOS = pagamentosEfetivosOS(os.formaPagamento, os.pagamentos, os.valorTotal)
 
   const cancelada    = os.status === 'cancelada'
