@@ -1,6 +1,6 @@
 'use server'
 
-import { randomBytes } from 'node:crypto'
+import { gerarTokenPublico } from '@/lib/token-publico'
 import { revalidatePath } from 'next/cache'
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
@@ -295,7 +295,7 @@ export async function enviarDocumentoAssinaturaAction(
     ))
 
   const html = gerado.html
-  const token = randomBytes(32).toString('base64url')
+  const token = gerarTokenPublico()
   const expiraEm = new Date(Date.now() + DIAS_VALIDADE * 86400_000)
 
   const [doc] = await db.insert(documentosAssinatura).values({
@@ -395,7 +395,7 @@ export async function registrarAssinaturaPapelAction(
     ))
 
   const html = gerado.html
-  const token = randomBytes(32).toString('base64url')
+  const token = gerarTokenPublico()
   const agora = new Date()
 
   const [doc] = await db.insert(documentosAssinatura).values({

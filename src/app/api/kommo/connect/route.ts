@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getUsuarioLogado } from '@/lib/auth'
 import { getKommoConfig, kommoAuthUrl } from '@/lib/kommo'
-import { randomBytes } from 'crypto'
+import { gerarTokenPublico } from '@/lib/token-publico'
 
 export async function GET(req: NextRequest) {
   let usuario
@@ -19,7 +19,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.redirect(new URL('/admin/kommo?erro=sem_credenciais', req.url))
   }
 
-  const state = randomBytes(32).toString('base64url')
+  const state = gerarTokenPublico()
   const res = NextResponse.redirect(kommoAuthUrl(cfg.clientId, state))
   res.cookies.set('kommo_oauth_state', state, {
     httpOnly: true,

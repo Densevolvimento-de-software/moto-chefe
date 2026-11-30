@@ -16,6 +16,7 @@ export const TIPOS_LOG = [
   'vendedor_venda_trocado', 'entrega_alterada',
   'loja_motochefe_alterada', 'autorizacao_conta_alterada',
   'api_chave_gerada', 'api_chave_trocada', 'api_chave_revogada',
+  'avaliacao_link_gerado', 'avaliacao_atendimento_ligada',
 ] as const
 export type TipoLog = (typeof TIPOS_LOG)[number]
 

@@ -1,5 +1,5 @@
 'use server'
-import { randomBytes } from 'node:crypto'
+import { gerarTokenPublico } from '@/lib/token-publico'
 import { db } from '@/lib/db'
 import { adesoesMova, contratosAdesao, contratosAdesaoEventos, grupos } from '@/lib/db/schema'
 import { and, desc, eq, inArray, sql } from 'drizzle-orm'
@@ -171,7 +171,7 @@ export async function enviarContratoAction(id: string): Promise<{ ok: true } | {
   if (bloqueio) return { ok: false, erro: bloqueio }
 
   const html = montarContratoAdesao(dados)
-  const token = randomBytes(32).toString('base64url')
+  const token = gerarTokenPublico()
   const email = a.email!
 
   const criado = await db.transaction(async tx => {
