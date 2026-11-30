@@ -10,6 +10,7 @@ import { sql } from 'drizzle-orm'
 import { ate, sessaoQueSegura } from '@/test/corrida'
 import { semearContaBase, semearModelo, semearUsuario, type Base } from '@/test/semear-conta'
 import { semearOs, semearVendaMoto, semearVendaPeca } from '@/test/semear-alvos-conciliacao'
+import { TIPO_PAGAMENTO_CUPOM } from '@/lib/cupom-revisao'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) throw new Error('Use somente Postgres descartável local')
@@ -145,7 +146,7 @@ test('criar venda de peça: pedido com campos a mais grava só os campos da tela
 
 test('pagamento da OS: pedido com campos a mais grava só os campos da tela', async () => {
   const c = await novaConta()
-  const osId = await semearOs(db, balcao(c), [])
+  const osId = await semearOs(db, balcao(c), [], ITENS_DE_1500)
   entrarComo(c, 'aux_adm')
   ok(await os.registrarPagamentoOSAction(osId, { valorTotal: 1500, pagamentos: PEDIDO } as never), 'pagamento da OS')
   assert.deepEqual(await pagamentosDe('ordens_servico', sql`id = ${osId}`), [ESPERADO])
@@ -199,7 +200,7 @@ test('aprovação de venda de peça guardada com campos a mais grava só os camp
 
 test('aprovação de pagamento da OS guardada com campos a mais grava só os campos da tela ao aprovar', async () => {
   const c = await novaConta()
-  const osId = await semearOs(db, balcao(c), [])
+  const osId = await semearOs(db, balcao(c), [], ITENS_DE_1500)
   const aprovacao = await guardarAprovacao(c, { origem: 'os', osId, dadosVenda: { valorTotal: 1500, pagamentos: PEDIDO } })
   entrarComo(c, 'admin_socio')
   ok(await vendas.aprovarVendaAction(aprovacao), 'aprovar OS')
@@ -256,7 +257,7 @@ test('edição de peça aprovada: o PIX igual mantém a marca gravada e a linha 
 
 test('reeditar o pagamento da OS mantém a marca gravada; a do pedido não entra', async () => {
   const c = await novaConta()
-  const osId = await semearOs(db, balcao(c), [PIX_FORCADO, CARTAO])
+  const osId = await semearOs(db, balcao(c), [PIX_FORCADO, CARTAO], ITENS_DE_1500)
   entrarComo(c, 'aux_adm')
   ok(await os.registrarPagamentoOSAction(osId, { valorTotal: 1500, pagamentos: PEDIDO } as never), 'reeditar OS')
   assert.deepEqual(await pagamentosDe('ordens_servico', sql`id = ${osId}`), [[PIX_FORCADO, CARTAO]])
@@ -284,6 +285,139 @@ test('pagamento da OS com a loja de outra Conta: "OS não encontrada" e nada mud
     /OS não encontrada/,
   )
   assert.deepEqual(await pagamentosDe('ordens_servico', sql`id = ${osId}`), [[PIX_FORCADO, CARTAO]])
+})
+
+// Pagamento da OS: o total gravado é o calculado pelo servidor a partir dos itens da OS.
+const ITENS_DE_1500 = [{ tipo: 'servico' as const, valorUnitario: '1500' }]
+const FRASE_SOMA_OS = 'A soma dos pagamentos precisa bater com o valor total da OS'
+const osPendente = async (c: Conta, itens: { tipo: 'servico' | 'peca'; quantidade?: string; valorUnitario: string }[] = []) => {
+  const osId = await semearOs(db, balcao(c), [], itens)
+  await db.execute(sql`update ordens_servico set status = 'pendente_pagamento' where id = ${osId}`)
+  return osId
+}
+const estadoDaOS = async (osId: string) => (await execRows(sql`select status, valor_total, forma_pagamento, pagamentos from ordens_servico where id = ${osId}`))[0]
+const caixaDaOS = async (osId: string) => (await execRows(sql`select valor from lancamentos_caixa where os_id = ${osId}`)).map(r => r.valor)
+
+test('pagamento da OS: valor que não bate com a OS é recusado e nada muda', async () => {
+  const c = await novaConta()
+  const osId = await osPendente(c, ITENS_DE_1500)
+  entrarComo(c, 'aux_adm')
+  assert.deepEqual(await os.registrarPagamentoOSAction(osId, { valorTotal: 1000, pagamentos: [{ tipo: 'dinheiro', valor: 1000 }] } as never),
+    { ok: false, erro: FRASE_SOMA_OS })
+  assert.deepEqual(await estadoDaOS(osId), { status: 'pendente_pagamento', valor_total: '1500.00', forma_pagamento: null, pagamentos: [] })
+  assert.deepEqual(await caixaDaOS(osId), [])
+})
+
+test('pagamento da OS: OS com itens não fecha sem pagamento e nada muda', async () => {
+  const c = await novaConta()
+  const osId = await osPendente(c, ITENS_DE_1500)
+  entrarComo(c, 'aux_adm')
+  assert.deepEqual(await os.registrarPagamentoOSAction(osId, { valorTotal: 0, pagamentos: [] } as never),
+    { ok: false, erro: FRASE_SOMA_OS })
+  assert.deepEqual(await estadoDaOS(osId), { status: 'pendente_pagamento', valor_total: '1500.00', forma_pagamento: null, pagamentos: [] })
+})
+
+test('pagamento da OS: o total gravado é o calculado pelo servidor', async () => {
+  const c = await novaConta()
+  const osId = await osPendente(c, ITENS_DE_1500)
+  entrarComo(c, 'aux_adm')
+  ok(await os.registrarPagamentoOSAction(osId, { valorTotal: 100, pagamentos: [{ tipo: 'dinheiro', valor: 1500 }] } as never), 'pagamento')
+  assert.deepEqual(await estadoDaOS(osId), { status: 'concluida', valor_total: '1500.00', forma_pagamento: 'dinheiro', pagamentos: [{ tipo: 'dinheiro', valor: 1500 }] })
+})
+
+test('pagamento da OS: dinheiro entra no caixa com o total dos itens', async () => {
+  const c = await novaConta()
+  const osId = await osPendente(c, ITENS_DE_1500)
+  entrarComo(c, 'aux_adm')
+  ok(await os.registrarPagamentoOSAction(osId, { valorTotal: 1500, pagamentos: [{ tipo: 'dinheiro', valor: 1500 }] } as never), 'dinheiro')
+  assert.deepEqual(await caixaDaOS(osId), ['1500.00'])
+})
+
+test('pagamento da OS: quantidade decimal fecha no centavo e grava o total com o formato do recálculo', async () => {
+  const c = await novaConta()
+  const osId = await osPendente(c, [{ tipo: 'servico', quantidade: '1.5', valorUnitario: '33.33' }])
+  entrarComo(c, 'aux_adm')
+  ok(await os.registrarPagamentoOSAction(osId, { valorTotal: 50, pagamentos: [{ tipo: 'pix', valor: 50 }] } as never), 'quantidade decimal')
+  assert.equal((await estadoDaOS(osId)).valor_total, '50.00')
+})
+
+test('pagamento da OS: OS sem itens concluída como gratuita continua valendo', async () => {
+  const c = await novaConta()
+  const osId = await osPendente(c)
+  entrarComo(c, 'aux_adm')
+  ok(await os.registrarPagamentoOSAction(osId, { valorTotal: 0, pagamentos: [] } as never), 'gratuita')
+  assert.deepEqual(await estadoDaOS(osId), { status: 'concluida', valor_total: '0.00', forma_pagamento: 'Gratuita', pagamentos: null })
+})
+
+test('pagamento da OS: cupom de revisão cobre a mão de obra dos itens e fica usado nela', async () => {
+  const c = await novaConta()
+  const osId = await osPendente(c, ITENS_DE_1500)
+  const codigo = 'REV-' + randomUUID().replace(/-/g, '').slice(0, 10).toUpperCase()
+  await db.execute(sql`insert into cupons_revisao (grupo_id, loja_id, codigo, valido_ate) values (${c.grupoId}, ${c.lojaId}, ${codigo}, '2099-12-31')`)
+  entrarComo(c, 'aux_adm')
+  ok(await os.registrarPagamentoOSAction(osId, { valorTotal: 1500, pagamentos: [{ tipo: TIPO_PAGAMENTO_CUPOM, valor: 1500, cupom: codigo }] } as never), 'cupom')
+  assert.deepEqual(await execRows(sql`select status, os_id from cupons_revisao where codigo = ${codigo}`), [{ status: 'usado', os_id: osId }])
+})
+
+// Aprovação de pagamento da OS: ao aplicar, vale o total calculado pelo servidor. Pagamento que não bate não é aplicado,
+// e a aprovação continua pendente (o claim e a aplicação são a mesma transação).
+test('aprovação de pagamento da OS com valor que não bate é recusada e segue pendente', async () => {
+  const c = await novaConta()
+  const osId = await osPendente(c, ITENS_DE_1500)
+  const aprovacao = await guardarAprovacao(c, { origem: 'os', osId, dadosVenda: { valorTotal: 1000, pagamentos: [{ tipo: 'dinheiro', valor: 1000 }] } })
+  entrarComo(c, 'admin_socio')
+  assert.deepEqual(await vendas.aprovarVendaAction(aprovacao), { ok: false, erro: FRASE_SOMA_OS })
+  const [a] = await execRows(sql`select status from aprovacoes_venda where id = ${aprovacao}`)
+  assert.equal(a.status, 'pendente')
+  assert.deepEqual(await estadoDaOS(osId), { status: 'pendente_pagamento', valor_total: '1500.00', forma_pagamento: null, pagamentos: [] })
+})
+
+test('aprovação de pagamento da OS no formato antigo (forma única) aplica o total dos itens', async () => {
+  const c = await novaConta()
+  const osId = await osPendente(c, ITENS_DE_1500)
+  const aprovacao = await guardarAprovacao(c, { origem: 'os', osId, dadosVenda: { formaPagamento: 'dinheiro', valorTotal: 1500 } })
+  entrarComo(c, 'admin_socio')
+  ok(await vendas.aprovarVendaAction(aprovacao), 'aprovar formato antigo')
+  assert.deepEqual(await estadoDaOS(osId), { status: 'concluida', valor_total: '1500.00', forma_pagamento: 'dinheiro', pagamentos: [{ tipo: 'dinheiro', valor: 1500 }] })
+})
+
+test('pagamento da OS que vai para aprovação: valor e formas guardados saem do servidor, campo a mais não entra', async () => {
+  const c = await novaConta()
+  const osId = await osPendente(c, ITENS_DE_1500)
+  entrarComo(c, 'aux_adm')
+  ok(await os.registrarPagamentoOSAction(osId, { valorTotal: 100, pagamentos: [{ tipo: 'transferencia', valor: 1500, extra: 'x' }] } as never), 'vai para aprovação')
+  const [aprovacao] = await execRows(sql`select valor, dados_venda from aprovacoes_venda where os_id = ${osId}`)
+  assert.deepEqual(aprovacao, { valor: '1500.00', dados_venda: { valorTotal: 1500, pagamentos: [{ tipo: 'transferencia', valor: 1500 }] } })
+})
+
+test('aprovação de pagamento da OS: total guardado diferente e formas que batem com os itens aplica o total dos itens', async () => {
+  const c = await novaConta()
+  const osId = await osPendente(c, ITENS_DE_1500)
+  const aprovacao = await guardarAprovacao(c, { origem: 'os', osId, dadosVenda: { valorTotal: 1000, pagamentos: [{ tipo: 'pix', valor: 1500 }] } })
+  entrarComo(c, 'admin_socio')
+  ok(await vendas.aprovarVendaAction(aprovacao), 'aprovar')
+  assert.deepEqual(await estadoDaOS(osId), { status: 'concluida', valor_total: '1500.00', forma_pagamento: 'pix', pagamentos: [{ tipo: 'pix', valor: 1500 }] })
+})
+
+test('pagamento da OS: o total vem dos itens mesmo com a coluna de total divergente', async () => {
+  const c = await novaConta()
+  const osId = await osPendente(c, ITENS_DE_1500)
+  await db.execute(sql`update ordens_servico set valor_total = 900 where id = ${osId}`)
+  entrarComo(c, 'aux_adm')
+  ok(await os.registrarPagamentoOSAction(osId, { valorTotal: 1500, pagamentos: [{ tipo: 'dinheiro', valor: 1500 }] } as never), 'pagamento')
+  assert.equal((await estadoDaOS(osId)).valor_total, '1500.00')
+})
+
+test('cupom de revisão: valor diferente da mão de obra é recusado e o cupom segue ativo', async () => {
+  const c = await novaConta()
+  const osId = await osPendente(c, ITENS_DE_1500)
+  const codigo = 'REV-' + randomUUID().replace(/-/g, '').slice(0, 10).toUpperCase()
+  await db.execute(sql`insert into cupons_revisao (grupo_id, loja_id, codigo, valido_ate) values (${c.grupoId}, ${c.lojaId}, ${codigo}, '2099-12-31')`)
+  entrarComo(c, 'aux_adm')
+  const r = await os.registrarPagamentoOSAction(osId, { valorTotal: 1500, pagamentos: [{ tipo: TIPO_PAGAMENTO_CUPOM, valor: 1000, cupom: codigo }, { tipo: 'dinheiro', valor: 500 }] } as never) as { ok: boolean; erro?: string }
+  assert.equal(r.ok, false)
+  assert.match(r.erro ?? '', /^O cupom cobre exatamente a mão de obra da OS/)
+  assert.deepEqual(await execRows(sql`select status, os_id from cupons_revisao where codigo = ${codigo}`), [{ status: 'ativo', os_id: null }])
 })
 
 // #220 (D1): aux_adm de grupo com a opção desligada não muda nem tira um pagamento marcado como recebido;
@@ -335,7 +469,7 @@ test('D1: aux_adm de grupo desligado não muda o valor do pagamento marcado na v
 test('D1: aux_adm de grupo desligado não muda o valor do pagamento marcado na OS; recusa e nada grava', async () => {
   const c = await novaConta()
   await semOpcaoDeForcar(c)
-  const osId = await semearOs(db, balcao(c), [PIX_FORCADO, CARTAO])
+  const osId = await semearOs(db, balcao(c), [PIX_FORCADO, CARTAO], ITENS_DE_1500)
   entrarComo(c, 'aux_adm')
   assert.deepEqual(await os.registrarPagamentoOSAction(osId, { valorTotal: 1500, pagamentos: [PIX_MUDADO, CARTAO_TROCADO] } as never),
     { ok: false, erro: FRASE_PAGAMENTO_FORCADO })
