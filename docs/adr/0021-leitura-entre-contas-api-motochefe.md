@@ -39,19 +39,19 @@ ativo, e só devolve o que está listado abaixo.
   O `admin_geral` liga pela tela de autorização (#321).
 - **Lista fechada por conjunto.** Só estes campos saem. Campo novo no banco não sai sozinho.
   - **Lojas:** id, nome, cidade, endereço, CEP e ativa.
-  - **Pessoas** (vendedores, auxiliares, mecânicos e sócios das lojas marcadas): id, nome, função,
+  - **Pessoas** (vendedores, auxiliares, mecânicos e sócios): id, nome, função,
     loja e ativo. Sem e-mail, documento, telefone ou dado de folha. A plataforma (`admin_geral`) fica de
-    fora. O sócio entra pela Conta que tem loja marcada, e a loja dele sai nula (decisão do Luis de 28/11,
-    #324).
+    fora. Decidido pelo Luis em 28/11 (#324): o sócio (`admin_socio`) entra, e o `admin_geral` fica fora.
+    Desenho do plano, sem decisão do Luis: o sócio entra pela Conta que tem loja marcada, e a loja dele sai nula.
   - **Vendas de moto:** só motos da marca MotoChefe (mesma regra de marca do Painel Fábrica). Data,
     número, loja, vendedor, modelo, cor, chassi, valor da moto, custo de compra (só Conta
     autorizada), CEP do cliente e número da NF de saída. Sem forma de pagamento. Venda cancelada não
     sai: o MOVA apaga a venda ao cancelar, e a API não traz campo de cancelamento (decisão do Luis de
     27/11, #323).
   - **Vendas de peça:** uma linha por item, com data, número da venda, loja, vendedor, peça,
-    quantidade, `valorUnitario` e valor (decisão do Luis de 30/11, #315). Também `totalCobrado` (o total cobrado da venda) e `temBonificacao` (se a venda
-    teve bonificação), que se repetem em cada item da venda (decisão do Luis de 30/11, #324). Sem custo.
-    Sem filtro de marca.
+    quantidade, `valorUnitario` e valor (decisão do Luis de 30/11, #315). Também `totalCobrado` (o total
+    cobrado da venda) e `temBonificacao` (se a venda teve bonificação): o Luis decidiu em 30/11 (#324) que a
+    venda leva esses dois campos. Nos itens, os dois se repetem: desenho do plano. Sem custo. Sem filtro de marca.
   - **Ordens de serviço:** todas, com id, número, total, status, datas de abertura e conclusão, loja,
     técnico, chassi (ou marca e modelo, quando a moto é de fora) e itens (tipo peça ou mão de obra,
     quantidade, `valorUnitario` e valor). Sem cliente, sem descrição livre da OS ou do item, sem custo.
@@ -61,8 +61,8 @@ ativo, e só devolve o que está listado abaixo.
   - **Despesas:** soma por mês, loja, categoria e grupo do DRE (só Conta autorizada). Sem lançamento
     individual, descrição ou beneficiário. O nome da categoria sai como a Conta cadastrou. Um pedido
     cobre no máximo 12 meses (decisão do Luis de 30/11, #326).
-  - Em todos, o id que sai é o identificador do MOVA de loja e de pessoa, só para ligar um conjunto ao
-    outro. Fora da lista: cliente da OS (fica para depois), forma de pagamento, custo de peça e
+  - Em todos, o id que sai é o identificador do MOVA de loja, de pessoa e de ordem de serviço (decisão do
+    Luis de 30/11, #315, para a OS), só para ligar um conjunto ao outro. Fora da lista: cliente da OS (fica para depois), forma de pagamento, custo de peça e
     qualquer outro campo.
 - **Vendedor e técnico fora de Pessoas.** Nas vendas de moto e de peça, o `vendedor` sai nulo quando o
   vendedor não é pessoa que sai; na OS, o `tecnico` sai nulo pela mesma regra. A venda ou a OS continua
