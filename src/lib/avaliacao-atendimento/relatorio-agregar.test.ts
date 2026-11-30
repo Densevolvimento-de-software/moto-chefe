@@ -57,3 +57,10 @@ test('quem vê o relatório e vendeu: as linhas dele saem sem cliente, venda e d
   assert.equal(r.respostas.find(s => s.vendedor === 'Ana')?.cliente, 'Maria')
   assert.equal(r.porVendedor.find(v => v.id === 'joao')?.avaliacoes, 2)
 })
+
+test('as linhas de quem vê e vendeu não ficam no meio da lista numerada: vão para o fim, pela nota', () => {
+  const r = agregarRelatorio(linhas, 'joao')
+  assert.deepEqual(r.respostas.map(s => [s.vendedor, s.media]), [['Ana', 3], ['João', 4], ['João', 4.6]])
+  const comAna = [...linhas, { ...linhas[2], vendaId: 'v6', numero: 6, vendedorId: 'ana', vendedor: 'Ana' }]
+  assert.deepEqual(agregarRelatorio(comAna, 'joao').semLink.map(s => [s.vendedor, s.numero]), [['Ana', 6], ['João', null]])
+})

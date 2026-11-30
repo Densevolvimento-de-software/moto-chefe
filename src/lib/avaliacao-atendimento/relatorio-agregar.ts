@@ -64,13 +64,19 @@ export function agregarRelatorio(linhas: LinhaRelatorio[], usuarioId: string): R
     ? { vendaId: null, numero: null, dataVenda: null, cliente: null }
     : { vendaId: l.vendaId, numero: l.numero, dataVenda: l.dataVenda, cliente: l.cliente }
   const respondidas = ordenadas.filter(l => l.notas)
+  // As linhas de quem vê o relatório e vendeu vão para o fim, sem a ordem do número da venda:
+  // no meio da lista numerada, a posição entregaria qual venda é.
+  const minha = (l: LinhaRelatorio) => l.vendedorId === usuarioId
+  const media = (l: LinhaRelatorio) => (l.notas ? mediaDasNotas(l.notas) : 0)
+  const outrasDepoisMinhas = (xs: LinhaRelatorio[]) =>
+    [...xs.filter(l => !minha(l)), ...xs.filter(minha).sort((a, b) => media(a) - media(b))]
   return {
     resumo: { vendas: linhas.length, linksGerados: linhas.filter(l => l.link).length, respondidas: respondidas.length },
     porVendedor: agrupar(ordenadas, l => [l.vendedorId, l.vendedor]),
     porLoja: agrupar(ordenadas, l => [l.lojaId, l.loja]),
     porItem: mediasPorItem(respondidas.map(l => l.notas!)),
-    semLink: ordenadas.filter(l => !l.link).map(l => ({ ...identificacao(l), vendedor: l.vendedor, loja: l.loja })),
-    respostas: respondidas.map(l => ({
+    semLink: outrasDepoisMinhas(ordenadas.filter(l => !l.link)).map(l => ({ ...identificacao(l), vendedor: l.vendedor, loja: l.loja })),
+    respostas: outrasDepoisMinhas(respondidas).map(l => ({
       ...identificacao(l), vendedor: l.vendedor, loja: l.loja, media: mediaDasNotas(l.notas!), comentario: l.comentario,
     })),
   }
