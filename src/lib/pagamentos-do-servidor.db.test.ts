@@ -321,7 +321,7 @@ test('pagamento da OS: o total gravado é o calculado pelo servidor', async () =
   const c = await novaConta()
   const osId = await osPendente(c, ITENS_DE_1500)
   entrarComo(c, 'aux_adm')
-  ok(await os.registrarPagamentoOSAction(osId, { valorTotal: 100, pagamentos: [{ tipo: 'dinheiro', valor: 1500 }] } as never), 'pedido com total diferente')
+  ok(await os.registrarPagamentoOSAction(osId, { valorTotal: 100, pagamentos: [{ tipo: 'dinheiro', valor: 1500 }] } as never), 'pagamento')
   assert.deepEqual(await estadoDaOS(osId), { status: 'concluida', valor_total: '1500.00', forma_pagamento: 'dinheiro', pagamentos: [{ tipo: 'dinheiro', valor: 1500 }] })
 })
 
