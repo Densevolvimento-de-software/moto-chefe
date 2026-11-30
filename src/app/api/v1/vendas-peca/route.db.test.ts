@@ -294,6 +294,28 @@ test('vendedor que não é pessoa que sai sai nulo: loja não marcada, plataform
   assert.deepEqual(itens.find(x => x.peca === 'Vendedor Sócio 324')!.vendedor, { id: socioA2, nome: 'Sócio Sintético 324' })
 })
 
+test('venda toda bonificada: o item sai com valor; a venda sai com total cobrado zero e temBonificacao verdadeiro', async () => {
+  await semearVenda({ lojaId: A1, vendedorId: vendedorA1, dataVenda: '2026-02-20T12:00:00Z',
+    pagamentos: [{ tipo: 'bonificacao', valor: 0 }], valorTotal: 0,
+    itens: [{ pecaId: pecaA, descricao: 'Toda bonificada 324', quantidade: 1, valorUnitario: 50 }] })
+  const { itens } = await todasAsPaginas()
+  const i = itens.find(x => x.peca === 'Toda bonificada 324')!
+  assert.equal(i.valor, 50)
+  assert.equal(i.totalCobrado, 0)
+  assert.equal(i.temBonificacao, true)
+})
+
+test('venda legada sem pagamentos gravados (null): sai com o total da venda e sem bonificação', async () => {
+  const id = await semearVenda({ lojaId: A1, vendedorId: vendedorA1, dataVenda: '2026-02-21T12:00:00Z',
+    pagamentos: [{ tipo: 'pix', valor: 40 }], valorTotal: 40,
+    itens: [{ pecaId: pecaA, descricao: 'Legado 324 sem pagamentos', quantidade: 1, valorUnitario: 40 }] })
+  await execRows(sql`update vendas_pecas set pagamentos = null where id = ${id}`)
+  const { itens } = await todasAsPaginas()
+  const i = itens.find(x => x.peca === 'Legado 324 sem pagamentos')!
+  assert.equal(i.totalCobrado, 40)
+  assert.equal(i.temBonificacao, false)
+})
+
 test('venda editada: só os itens atuais saem (a edição troca os itens)', async () => {
   const id = await semearVenda({ lojaId: A1, vendedorId: vendedorA1, dataVenda: '2026-01-24T12:00:00Z', pagamentos: [{ tipo: 'pix', valor: 10 }], valorTotal: 10,
     itens: [{ pecaId: pecaA, descricao: 'Editada 324 antigo', quantidade: 1, valorUnitario: 10 }] })
