@@ -34,6 +34,14 @@ A regra do Painel Fábrica é outra: ali, loja MotoChefe é a que tem login do p
 (`fabrica_email`).
 _Evitar_: loja da fábrica, loja do painel
 
+**Liberação gradual**:
+Funcionalidade nova que o `admin_geral` liga primeiro para alguns grupos e depois para todos. Tem
+três estados: desligada, ligada para os grupos escolhidos e ligada para todos. É temporária e da
+plataforma: quando vale para todos, deixa de existir. Para o grupo sem ela, a funcionalidade não
+aparece e o servidor recusa. Não é **opção** do cliente (maquininha, categoria, quem pode forçar
+conciliação), que é permanente e de cada grupo ou Conta.
+_Evitar_: flag, feature flag, canary, opção
+
 **Galpão Matriz**:
 Loja do grupo Sul de Minas que funciona como estoque central de chegada; qualquer vendedor pode
 reservar ou vender moto que está nela.

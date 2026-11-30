@@ -71,8 +71,8 @@ acima de ~400 linhas, e a revisão por IA não muda isso.
 **Mais importante que o número**
 - Cada PR deve ter uma única responsabilidade.
 - Não misture refactor com mudança de comportamento: abra PRs separados.
-- Para features grandes, use feature flags e integre em partes menores (mecanismo ainda
-  não existe no projeto — ver pendência no plano, §3 D14).
+- Para features grandes, use a Liberação gradual e integre em partes menores (decidida no
+  ADR 0022; o mecanismo ainda não está implementado, ver #243).
 
 ## Commits
 
