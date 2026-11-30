@@ -108,6 +108,14 @@ async function tecnicoCom(lojaId: string, contaId: string, nome: string, prefixo
   return id
 }
 
+/** Usuário técnico com papel e cargo escolhidos. Caminho do alias: a OS lê o cargo pelo alias do técnico. */
+async function usuarioTecnicoCom(lojaId: string | null, contaId: string | null, papel: string, nome: string, prefixo: string, cargoId: string | null = null): Promise<string> {
+  const id = randomUUID()
+  await execRows(sql`insert into usuarios (id, nome, email, papel, loja_id, conta_id, cargo_id, ativo)
+    values (${id}, ${nome}, ${`pessoa-${prefixo}-${randomUUID()}@teste.invalid`}, ${papel}, ${lojaId}, ${contaId}, ${cargoId}, true)`)
+  return id
+}
+
 async function semearOS(o: OpcoesDaOS): Promise<string> {
   const id = o.id ?? randomUUID()
   await db.execute(sql`insert into ordens_servico (id, numero, moto_id, loja_id, aberta_por, mecanico_id, status, descricao,
@@ -185,6 +193,9 @@ after(async () => {
   await db.execute(sql`delete from motos where loja_id = any(${sql.param(lojaIds)}::uuid[])`)
   await db.execute(sql`delete from pecas_catalogo where conta_id = any(${sql.param(contaIds)}::uuid[])`)
   await db.execute(sql`delete from modelos where modelo like 'M325 %'`)
+  // Cargo aponta para a Conta: sai junto com os usuários que o usam, antes da limpeza das Contas.
+  await db.execute(sql`delete from usuarios where cargo_id in (select id from cargos where conta_id = any(${sql.param(contaIds)}::uuid[]))`)
+  await db.execute(sql`delete from cargos where conta_id = any(${sql.param(contaIds)}::uuid[])`)
   for (const [i, contaId] of contaIds.entries()) {
     await apagarContasSemeadas(db, { contaIds: [contaId], prefixo: prefixos[i] })
   }
@@ -257,6 +268,33 @@ test('técnico de outra Conta, de loja não marcada: sai nulo e o nome não apar
   const { corpo, texto } = await chamar(periodo(dia, dia))
   assert.equal(deste(corpo.ordens).find(o => o.id === os)?.tecnico, null)
   assert.equal(texto.includes('Técnica Outra Conta 325'), false)
+})
+
+test('técnico por cargo de papel base mecânico, em loja marcada, sai com id e nome (o join do cargo é o da OS)', async () => {
+  const dia = '2026-03-26'
+  const cargo = await linha(sql`insert into cargos (conta_id, nome, papel_base) values (${A.contaId}, 'Cargo Técnico 325', 'mecanico') returning id`)
+  const porCargo = await usuarioTecnicoCom(A1, A.contaId, 'cargo', 'Técnica por Cargo 325', 'os325a', cargo.id)
+  const os = await semearOS({ lojaId: A1, abertaPor: A.abertaPorId, mecanicoId: porCargo, dataAbertura: `${dia}T15:00:00.000Z` })
+  const { corpo } = await chamar(periodo(dia, dia))
+  assert.deepEqual(deste(corpo.ordens).find(o => o.id === os)?.tecnico, { id: porCargo, nome: 'Técnica por Cargo 325' })
+})
+
+test('técnico admin_geral sai nulo, mesmo em OS de loja marcada; a OS continua', async () => {
+  const dia = '2026-03-27'
+  const geral = await usuarioTecnicoCom(null, null, 'admin_geral', 'Plataforma Técnica 325', 'os325a')
+  const os = await semearOS({ lojaId: A1, abertaPor: A.abertaPorId, mecanicoId: geral, dataAbertura: `${dia}T15:00:00.000Z` })
+  const { corpo } = await chamar(periodo(dia, dia))
+  const achada = deste(corpo.ordens).find(o => o.id === os)
+  assert.ok(achada, 'a OS deveria sair')
+  assert.equal(achada.tecnico, null)
+})
+
+test('técnico sócio da Conta que tem loja marcada sai com id e nome, mesmo lotado em loja não marcada', async () => {
+  const dia = '2026-03-28'
+  const socio = await usuarioTecnicoCom(A2, A.contaId, 'admin_socio', 'Sócio Técnico 325', 'os325a')
+  const os = await semearOS({ lojaId: A1, abertaPor: A.abertaPorId, mecanicoId: socio, dataAbertura: `${dia}T15:00:00.000Z` })
+  const { corpo } = await chamar(periodo(dia, dia))
+  assert.deepEqual(deste(corpo.ordens).find(o => o.id === os)?.tecnico, { id: socio, nome: 'Sócio Técnico 325' })
 })
 
 test('moto do estoque sai só com chassi; moto de fora sai com marca, modelo e o chassi da OS', async () => {
