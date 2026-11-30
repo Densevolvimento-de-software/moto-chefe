@@ -4,7 +4,7 @@
  */
 import { eq } from 'drizzle-orm'
 import type { db } from '@/lib/db'
-import { conciliacoesCartao, demandas, documentosAssinatura, lancamentosCaixa, pixRecebimentosMcp, vendas } from '@/lib/db/schema'
+import { avaliacoesAtendimento, conciliacoesCartao, demandas, documentosAssinatura, lancamentosCaixa, pixRecebimentosMcp, vendas } from '@/lib/db/schema'
 import { PIX_SOLTO } from '@/lib/pix-solto'
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0]
@@ -59,6 +59,9 @@ export async function apagarVendaTx(tx: Tx, vendaId: string): Promise<VendaApaga
       selfiePath: documentosAssinatura.selfiePath,
       assinaturaPath: documentosAssinatura.assinaturaPath,
     })
+
+  // A avaliação de atendimento de uma venda que deixou de existir sai das médias do vendedor (FK sem cascade).
+  await tx.delete(avaliacoesAtendimento).where(eq(avaliacoesAtendimento.vendaId, vendaId))
 
   await tx.delete(vendas).where(eq(vendas.id, vendaId))
 
