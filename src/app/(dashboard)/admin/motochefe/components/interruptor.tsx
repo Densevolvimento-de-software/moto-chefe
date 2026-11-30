@@ -5,6 +5,9 @@ import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 
 // Chaves de quem está sendo gravado: a tela sabe de qual interruptor ou linha é o erro e o envio.
+// Área de toque de 44 px no celular: o mesmo pseudo-elemento do Switch, sobre a altura do botão (32 px + 6 px de cada lado).
+export const AREA_DE_TOQUE_NO_CELULAR = "relative max-md:before:absolute max-md:before:-inset-y-[6px] max-md:before:content-['']"
+
 export const chaveDaLoja = (id: string) => `loja:${id}`
 export const chaveDaConta = (id: string) => `conta:${id}`
 
@@ -41,7 +44,7 @@ export function MensagemDeErro({ texto, onTentar, className = '', rotulo = 'Tent
       <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
       <div className="space-y-2">
         <p>{texto}</p>
-        <Button type="button" variant="outline" size="sm" onClick={onTentar}>{rotulo}</Button>
+        <Button type="button" variant="outline" size="sm" className={AREA_DE_TOQUE_NO_CELULAR} onClick={onTentar}>{rotulo}</Button>
       </div>
     </div>
   )

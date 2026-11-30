@@ -76,6 +76,20 @@ const tecla = async (el: Element | null | undefined, key: string) => {
   await act(async () => { el?.dispatchEvent(new window.KeyboardEvent('keydown', { key, bubbles: true })) })
 }
 
+// Área de toque no celular: a mesma regra do Switch (pseudo-elemento ampliado, só abaixo de md). A medida em pixels só se
+// confere no navegador; aqui se prova que os botões levam a classe.
+const CLASSE_DA_AREA_DE_TOQUE = 'max-md:before:-inset-y-[6px]'
+test('botões da tela da chave levam a área de toque de 44 px no celular (a medida em pixels só no navegador)', async () => {
+  const { clique } = await montar(ATIVA)
+  for (const rotulo of ['Trocar chave', 'Revogar chave']) assert.ok(botao(rotulo)?.className.includes(CLASSE_DA_AREA_DE_TOQUE), rotulo)
+  await clique(botao('Trocar chave'))
+  assert.ok(botaoDoDialogo('Trocar chave')?.className.includes(CLASSE_DA_AREA_DE_TOQUE), 'Trocar no diálogo')
+  await clique(botaoDoDialogo('Cancelar'))
+  await clique(botao('Revogar chave'))
+  assert.ok(botaoDoDialogo('Revogar chave')?.className.includes(CLASSE_DA_AREA_DE_TOQUE), 'Revogar no diálogo')
+  await clique(botaoDoDialogo('Cancelar'))
+})
+
 test('sem chave: aparece "Nenhuma chave gerada", e o botão Gerar chave manda gerar uma vez', async () => {
   const { clique } = await montar(SEM_CHAVE)
   assert.ok(texto().includes('Nenhuma chave gerada'))

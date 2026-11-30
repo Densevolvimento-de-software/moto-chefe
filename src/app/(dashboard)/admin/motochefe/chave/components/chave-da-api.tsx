@@ -15,7 +15,7 @@ import type { SituacaoDaChave } from '@/lib/queries/api-leitura'
 import type { ResultadoAction } from '@/lib/resultado-action'
 import { gerarChaveAction, revogarChaveAction, trocarChaveAction } from '../actions'
 import { ConfirmarDialogo } from '../../components/confirmar-dialogo'
-import { MensagemDeErro } from '../../components/interruptor'
+import { AREA_DE_TOQUE_NO_CELULAR, MensagemDeErro } from '../../components/interruptor'
 
 type Pedido = 'gerar' | 'trocar' | 'revogar'
 type Resultado = { ok: true; chave?: string } | { ok: false; erro: string }
@@ -102,7 +102,7 @@ export function ChaveDaApi({ situacao, agora }: { situacao: SituacaoDaChave; ago
           </div>
           <p className="bg-muted mx-4 break-all rounded-md px-3 py-2 font-mono text-sm select-all">{chaveNova}</p>
           <div className="px-4">
-            <Button type="button" variant="outline" onClick={copiar}>
+            <Button type="button" className={AREA_DE_TOQUE_NO_CELULAR} variant="outline" onClick={copiar}>
               <Copy className="size-4" aria-hidden />
               Copiar chave
             </Button>
@@ -132,11 +132,11 @@ export function ChaveDaApi({ situacao, agora }: { situacao: SituacaoDaChave; ago
             <Fato rotulo="Limite" valor={`${situacao.limitePorMinuto} chamadas por minuto`} />
           </dl>
           <div className="flex flex-wrap gap-2 px-4">
-            <Button type="button" variant="outline" disabled={enviando} onClick={() => setConfirmacao('trocar')}>
+            <Button type="button" className={AREA_DE_TOQUE_NO_CELULAR} variant="outline" disabled={enviando} onClick={() => setConfirmacao('trocar')}>
               <RefreshCw className="size-4" aria-hidden />
               Trocar chave
             </Button>
-            <Button type="button" variant="outline" className="text-destructive" disabled={enviando} onClick={() => setConfirmacao('revogar')}>
+            <Button type="button" variant="outline" className={`text-destructive ${AREA_DE_TOQUE_NO_CELULAR}`} disabled={enviando} onClick={() => setConfirmacao('revogar')}>
               <Ban className="size-4" aria-hidden />
               Revogar chave
             </Button>
@@ -151,7 +151,7 @@ export function ChaveDaApi({ situacao, agora }: { situacao: SituacaoDaChave; ago
           <p className="text-muted-foreground text-sm">
             A API não aceita nenhuma chamada enquanto não houver chave. Gere uma e entregue à MotoChefe Brasil.
           </p>
-          <Button type="button" disabled={enviando} onClick={() => enviar('gerar', async () => deGravacao(await gerarChaveAction()))}>
+          <Button type="button" className={AREA_DE_TOQUE_NO_CELULAR} disabled={enviando} onClick={() => enviar('gerar', async () => deGravacao(await gerarChaveAction()))}>
             {pedido === 'gerar' ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Plus className="size-4" aria-hidden />}
             {pedido === 'gerar' ? 'Gerando chave' : 'Gerar chave'}
           </Button>
