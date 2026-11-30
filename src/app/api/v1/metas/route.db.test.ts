@@ -157,6 +157,15 @@ test('Conta desativada e grupo inativo com loja marcada não saem', async () => 
   assert.ok(!texto.includes(id.d1))
 })
 
+test('parâmetro de loja, grupo ou Conta na URL não amplia o que sai', async () => {
+  const semParametro = await chamar('?de=2026-01&ate=2026-03')
+  const comParametro = await chamar(`?de=2026-01&ate=2026-03&loja=${id.b1}&grupo=${B.grupoId}&conta=${B.contaId}`)
+  assert.equal(comParametro.status, 200)
+  const das = (corpo: Corpo) => (corpo.metas ?? []).filter(m => [id.a1, id.b1].includes(m.loja.id))
+  assert.deepEqual(das(comParametro.corpo), das(semParametro.corpo))
+  assert.equal(comParametro.texto.includes(id.b1), false)
+})
+
 test('período fora da regra: 400 com a lista fixa, sem eco do valor pedido', async () => {
   const pedidos = [
     '?de=2025-12&ate=2026-03',

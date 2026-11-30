@@ -257,6 +257,14 @@ test('mês em Brasília: o lançamento de 28/02 às 23:30 (01/03 02:30 UTC) sai 
   assert.ok(!deNossas(mar.corpo.despesas).some(l => l.mes === 3))
 })
 
+test('parâmetro de loja, grupo ou Conta na URL não amplia o que sai', async () => {
+  const semParametro = await chamar('?de=2026-02&ate=2026-02')
+  const comParametro = await chamar(`?de=2026-02&ate=2026-02&loja=${L.b1}&grupo=${G.B.grupoId}&conta=${G.B.contaId}`)
+  assert.equal(comParametro.status, 200)
+  assert.deepEqual(deNossas(comParametro.corpo.despesas), deNossas(semParametro.corpo.despesas))
+  assert.equal(comParametro.texto.includes(L.b1), false)
+})
+
 test('período fora da regra: 400 com a lista fixa, sem eco', async () => {
   for (const query of ['?de=2025-12&ate=2026-02', '?de=2026-02&ate=2026-01', '?de=2026-01&ate=2027-02', '?de=2026-13&ate=2026-14', '?ate=2026-02']) {
     const { status, corpo } = await chamar(query)
