@@ -2,7 +2,7 @@
 // o cursor vindo do navegador e a linha que o banco devolveu.
 import { diaValido, hojeBrt } from '@/lib/data-venda'
 import { diffDias } from '@/lib/calendario'
-import { vendedorDaApi } from '@/lib/api-leitura-pessoas'
+import { pessoaDaApi } from '@/lib/api-leitura-pessoas'
 import { codificarCursorObjeto, cortarPagina, decodificarCursorObjeto, TAMANHO_DA_PAGINA } from '@/lib/api-leitura-pagina'
 
 /** O histórico da API começa em 01/2026 (spec #315). */
@@ -28,7 +28,7 @@ export type VendaMotoDaApi = {
   /** Dia de Brasília, AAAA-MM-DD: o campo é só-dia (ver parseDataInput). */
   data: string; numero: number
   loja: { id: string; nome: string }
-  /** Nulo quando o vendedor não é pessoa que sai (ver vendedorDaApi). */
+  /** Nulo quando o vendedor não é pessoa que sai (ver pessoaDaApi). */
   vendedor: { id: string; nome: string } | null
   modelo: string; cor: string; chassi: string; valor: number
   custo: number | null; cepCliente: string | null; numeroNf: string | null
@@ -86,7 +86,7 @@ export function linhaDaVendaMoto(l: LinhaVendaMotoBanco): VendaMotoDaApi {
     data: hojeBrt(l.dataVenda),
     numero: l.numero,
     loja: { id: l.lojaId, nome: l.lojaNome },
-    vendedor: vendedorDaApi(l.vendedorId, l.vendedorNome),
+    vendedor: pessoaDaApi(l.vendedorId, l.vendedorNome),
     modelo: l.modelo,
     cor: l.cor,
     chassi: l.chassi,

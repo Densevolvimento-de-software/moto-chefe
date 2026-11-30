@@ -1,6 +1,6 @@
 // Regra da API de pessoas (#324, ADR-0021). Puro: sem banco e sem relógio. "É pessoa que sai" é a única regra de quem
 // entra em Pessoas. A consulta repete a mesma regra em SQL (src/lib/queries/api-leitura-pessoas.ts) e o teste de banco
-// confere as duas com os mesmos usuários. Pensada para as vendas de peça e a OS usarem também (ainda não usam).
+// confere as duas com os mesmos usuários. Usada por Pessoas, pelas vendas (vendedor, moto e peça) e pela OS (técnico).
 import { usuarioComCargo, type CargoDoUsuario } from '@/lib/usuario-com-cargo'
 import { codificarCursorObjeto, decodificarCursorObjeto } from '@/lib/api-leitura-pagina'
 import { ehUuid } from '@/lib/uuid'
@@ -59,8 +59,8 @@ export function linhaDaPessoa(l: LinhaPessoaBanco): PessoaDaApi {
   return { id: l.id, nome: l.nome, funcao, loja, ativo: l.ativo }
 }
 
-/** Vendedor como sai nas vendas: id e nome juntos, ou nulo. A consulta já zerou os dois quando não é pessoa que sai. */
-export function vendedorDaApi(id: string | null, nome: string | null): { id: string; nome: string } | null {
+/** Pessoa como sai numa venda ou numa OS: id e nome juntos, ou nulo. A consulta já zerou os dois quando não é pessoa que sai. */
+export function pessoaDaApi(id: string | null, nome: string | null): { id: string; nome: string } | null {
   return id !== null && nome !== null ? { id, nome } : null
 }
 
