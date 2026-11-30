@@ -7,6 +7,7 @@ import { format } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
 import { PrintTrigger } from '@/components/print-trigger'
 import { formatarCpfCnpj } from '@/lib/documento'
+import { somarItensOS } from '@/lib/os-total'
 
 const fmtR = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 
@@ -29,9 +30,8 @@ export default async function ImprimirOSPage({ params }: { params: Promise<{ id:
 
   const servicos     = itens.filter(i => i.tipo === 'servico')
   const pecas        = itens.filter(i => i.tipo === 'peca')
-  const totServ      = servicos.reduce((a, i) => a + parseFloat(i.quantidade) * parseFloat(i.valorUnitario), 0)
-  const totPecas     = pecas.reduce((a, i)    => a + parseFloat(i.quantidade) * parseFloat(i.valorUnitario), 0)
-  const totalGeral   = os.valorTotal ? parseFloat(os.valorTotal) : totServ + totPecas
+  const { valorServicos: totServ, valorPecas: totPecas, valorTotal } = somarItensOS(itens)
+  const totalGeral   = os.valorTotal ? parseFloat(os.valorTotal) : valorTotal
 
   const motoDesc     = os.chassi ? `${os.marca ?? ''} ${os.modelo ?? ''}` : `${os.marcaExterna ?? ''} ${os.modeloExterno ?? ''}`
   const clienteDesc  = os.clienteNome ?? os.clienteNomeExterno ?? 'Não informado'
