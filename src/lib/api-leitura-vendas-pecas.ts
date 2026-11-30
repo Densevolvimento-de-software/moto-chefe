@@ -1,7 +1,7 @@
 // Regra da API de vendas de peça (#324, ADR-0021). Puro: sem banco e sem relógio. Uma linha é um item da venda. A consulta
 // já filtrou pelas lojas que saem e pelo período; aqui se monta a linha e se lê o cursor.
 import type { Periodo } from '@/lib/api-leitura-vendas'
-import { codificarCursorObjeto, decodificarCursorObjeto } from '@/lib/api-leitura-pagina'
+import { codificarCursorObjeto, decodificarCursorObjeto, MAIOR_NUMERO_DO_CURSOR } from '@/lib/api-leitura-pagina'
 import { pessoaDaApi } from '@/lib/api-leitura-pessoas'
 import { hojeBrt } from '@/lib/data-venda'
 import { ehUuid } from '@/lib/uuid'
@@ -59,7 +59,7 @@ export function lerCursorDaVendaPeca(texto: string | null, periodo: Periodo): { 
   if (valor === null || Object.keys(valor).sort().join(',') !== 'd,i,n') return { ok: false }
   const { d, n, i } = valor
   if (typeof d !== 'string' || typeof n !== 'number' || typeof i !== 'string') return { ok: false }
-  if (!Number.isSafeInteger(n) || n < 1 || !ehUuid(i)) return { ok: false }
+  if (!Number.isSafeInteger(n) || n < 1 || n > MAIOR_NUMERO_DO_CURSOR || !ehUuid(i)) return { ok: false }
   const instante = Date.parse(d)
   if (Number.isNaN(instante) || new Date(instante).toISOString() !== d) return { ok: false }
   const dia = hojeBrt(new Date(instante))

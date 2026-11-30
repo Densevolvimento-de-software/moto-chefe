@@ -3,7 +3,9 @@
 import { diaValido, hojeBrt } from '@/lib/data-venda'
 import { diffDias } from '@/lib/calendario'
 import { pessoaDaApi } from '@/lib/api-leitura-pessoas'
-import { codificarCursorObjeto, cortarPagina, decodificarCursorObjeto, TAMANHO_DA_PAGINA } from '@/lib/api-leitura-pagina'
+import {
+  codificarCursorObjeto, cortarPagina, decodificarCursorObjeto, MAIOR_NUMERO_DO_CURSOR, TAMANHO_DA_PAGINA,
+} from '@/lib/api-leitura-pagina'
 
 /** O histórico da API começa em 01/2026 (spec #315). */
 export const INICIO_DO_HISTORICO = '2026-01-01'
@@ -58,7 +60,7 @@ function decodificarCursor(texto: string): Cursor | null {
   if (typeof d !== 'string' || !INSTANTE_ISO.test(d)) return null
   const instante = Date.parse(d)
   if (Number.isNaN(instante) || new Date(instante).toISOString() !== d) return null
-  if (typeof n !== 'number' || !Number.isSafeInteger(n) || n < 1) return null
+  if (typeof n !== 'number' || !Number.isSafeInteger(n) || n < 1 || n > MAIOR_NUMERO_DO_CURSOR) return null
   return { d, n }
 }
 

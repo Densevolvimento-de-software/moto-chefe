@@ -3,6 +3,9 @@
 
 export const TAMANHO_DA_PAGINA = 500
 
+/** Maior número que a coluna `integer` do banco aceita: o número do cursor de venda é comparado com ela. */
+export const MAIOR_NUMERO_DO_CURSOR = 2147483647
+
 const BASE64URL = /^[A-Za-z0-9_-]+$/
 
 /** Cursor é base64url de um objeto JSON. Só leva a ordem da página: a Conta e o período filtram na consulta. */
