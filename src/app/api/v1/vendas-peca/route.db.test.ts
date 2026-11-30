@@ -316,6 +316,28 @@ test('venda legada sem pagamentos gravados (null): sai com o total da venda e se
   assert.equal(i.temBonificacao, false)
 })
 
+test('pagamentos que não é lista (objeto ou texto) não derruba a página: o item sai, sem bonificação', async () => {
+  const objeto = await semearVenda({ lojaId: A1, vendedorId: vendedorA1, dataVenda: '2026-02-22T12:00:00Z',
+    pagamentos: [{ tipo: 'pix', valor: 30 }], valorTotal: 30,
+    itens: [{ pecaId: pecaA, descricao: 'Pagamento objeto 324', quantidade: 1, valorUnitario: 30 }] })
+  const texto = await semearVenda({ lojaId: A1, vendedorId: vendedorA1, dataVenda: '2026-02-22T12:01:00Z',
+    pagamentos: [{ tipo: 'pix', valor: 31 }], valorTotal: 31,
+    itens: [{ pecaId: pecaA, descricao: 'Pagamento texto 324', quantidade: 1, valorUnitario: 31 }] })
+  try {
+    await execRows(sql`update vendas_pecas set pagamentos = '{"tipo":"bonificacao"}'::jsonb where id = ${objeto}`)
+    await execRows(sql`update vendas_pecas set pagamentos = '"bonificacao"'::jsonb where id = ${texto}`)
+    const { itens } = await todasAsPaginas()
+    for (const nome of ['Pagamento objeto 324', 'Pagamento texto 324']) {
+      const i = itens.find(x => x.peca === nome)
+      assert.ok(i, nome)
+      assert.equal(i.temBonificacao, false)
+    }
+  } finally {
+    // Linha com pagamentos fora de lista derruba a página inteira: o teste tira o que criou, mesmo se falhar.
+    await execRows(sql`delete from vendas_pecas where id = any(${sql.param([objeto, texto])}::uuid[])`)
+  }
+})
+
 test('venda editada: só os itens atuais saem (a edição troca os itens)', async () => {
   const id = await semearVenda({ lojaId: A1, vendedorId: vendedorA1, dataVenda: '2026-01-24T12:00:00Z', pagamentos: [{ tipo: 'pix', valor: 10 }], valorTotal: 10,
     itens: [{ pecaId: pecaA, descricao: 'Editada 324 antigo', quantidade: 1, valorUnitario: 10 }] })

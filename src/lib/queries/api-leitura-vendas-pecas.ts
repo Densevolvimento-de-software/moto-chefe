@@ -41,9 +41,9 @@ export async function listarItensVendaPecaDaApi(
       valorUnitario: sql<number>`${vendasPecasItens.valorUnitario}::float8`,
       valor: sql<number>`round((${vendasPecasItens.quantidade} * ${vendasPecasItens.valorUnitario})::numeric, 2)::float8`,
       totalCobrado: sql<number>`${vendasPecas.valorTotal}::float8`,
-      // Bonificação é um pagamento com o tipo 'bonificacao' (src/app/(dashboard)/pecas/actions.ts).
-      temBonificacao: sql<boolean>`exists (select 1 from jsonb_array_elements(coalesce(${vendasPecas.pagamentos}, '[]'::jsonb)) as p
-        where p->>'tipo' = 'bonificacao')`,
+      // Bonificação é um pagamento com o tipo 'bonificacao' (src/app/(dashboard)/pecas/actions.ts). @> não quebra com
+      // pagamentos que não é lista (objeto, texto) e dá falso para nulo: uma linha estranha não derruba a página.
+      temBonificacao: sql<boolean>`coalesce(${vendasPecas.pagamentos} @> '[{"tipo":"bonificacao"}]'::jsonb, false)`,
     })
     .from(vendasPecasItens)
     .innerJoin(vendasPecas, eq(vendasPecasItens.vendaPecaId, vendasPecas.id))
