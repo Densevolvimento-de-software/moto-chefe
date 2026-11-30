@@ -381,6 +381,24 @@ test('aprovação de pagamento da OS no formato antigo (forma única) aplica o t
   assert.deepEqual(await estadoDaOS(osId), { status: 'concluida', valor_total: '1500.00', forma_pagamento: 'dinheiro', pagamentos: [{ tipo: 'dinheiro', valor: 1500 }] })
 })
 
+test('pagamento da OS que vai para aprovação: valor e formas guardados saem do servidor, campo a mais não entra', async () => {
+  const c = await novaConta()
+  const osId = await osPendente(c, ITENS_DE_1500)
+  entrarComo(c, 'aux_adm')
+  ok(await os.registrarPagamentoOSAction(osId, { valorTotal: 100, pagamentos: [{ tipo: 'transferencia', valor: 1500, extra: 'x' }] } as never), 'vai para aprovação')
+  const [aprovacao] = await execRows(sql`select valor, dados_venda from aprovacoes_venda where os_id = ${osId}`)
+  assert.deepEqual(aprovacao, { valor: '1500.00', dados_venda: { valorTotal: 1500, pagamentos: [{ tipo: 'transferencia', valor: 1500 }] } })
+})
+
+test('aprovação de pagamento da OS: total guardado diferente e formas que batem com os itens aplica o total dos itens', async () => {
+  const c = await novaConta()
+  const osId = await osPendente(c, ITENS_DE_1500)
+  const aprovacao = await guardarAprovacao(c, { origem: 'os', osId, dadosVenda: { valorTotal: 1000, pagamentos: [{ tipo: 'pix', valor: 1500 }] } })
+  entrarComo(c, 'admin_socio')
+  ok(await vendas.aprovarVendaAction(aprovacao), 'aprovar')
+  assert.deepEqual(await estadoDaOS(osId), { status: 'concluida', valor_total: '1500.00', forma_pagamento: 'pix', pagamentos: [{ tipo: 'pix', valor: 1500 }] })
+})
+
 // #220 (D1): aux_adm de grupo com a opção desligada não muda nem tira um pagamento marcado como recebido;
 // o pedido forjado com a marca não conta, e a recusa vem com a frase e nada grava.
 const FRASE_PAGAMENTO_FORCADO = 'Esse pagamento está marcado como recebido. Peça a quem gere a conciliação para desfazer a forçada.'
