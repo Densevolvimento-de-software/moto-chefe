@@ -29,6 +29,12 @@ test('recusaPagamentoOS: total com centavo de folga fecha', () => {
   assert.equal(recusaPagamentoOS(50, [{ tipo: 'pix', valor: 49.995 }]), null)
 })
 
+test('recusaPagamentoOS: diferença de um centavo passa; de dois centavos é recusada', () => {
+  assert.equal(recusaPagamentoOS(1500, [{ tipo: 'pix', valor: 1500.01 }]), null)
+  assert.equal(recusaPagamentoOS(1500, [{ tipo: 'pix', valor: 1499.98 }]), FRASE_SOMA)
+  assert.equal(recusaPagamentoOS(1500, [{ tipo: 'pix', valor: 1500.02 }]), FRASE_SOMA)
+})
+
 test('recusaPagamentoOS: OS com total e sem pagamento é recusada', () => {
   assert.equal(recusaPagamentoOS(1500, []), FRASE_SOMA)
 })

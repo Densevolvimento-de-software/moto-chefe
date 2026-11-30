@@ -1,5 +1,5 @@
 import type { PgtoOS } from './conciliacao-status'
-import { pagamentosFecham } from './pagamentos-entrada'
+import { somaPagamentos } from './pagamentos-entrada'
 
 export type ItemDaOS = { tipo: string; quantidade: string; valorUnitario: string }
 export type TotaisDaOS = { valorServicos: number; valorPecas: number; valorTotal: number }
@@ -21,5 +21,5 @@ export function somarItensOS(itens: readonly ItemDaOS[]): TotaisDaOS {
  */
 export function recusaPagamentoOS(valorTotal: number, pagamentos: PgtoOS[]): string | null {
   if (valorTotal < 0.01) return pagamentos.length > 0 ? 'OS gratuita não deve ter formas de pagamento lançadas' : null
-  return pagamentosFecham(pagamentos, valorTotal) ? null : 'A soma dos pagamentos precisa bater com o valor total da OS'
+  return Math.abs(somaPagamentos(pagamentos) - valorTotal) > 0.01 ? 'A soma dos pagamentos precisa bater com o valor total da OS' : null
 }
