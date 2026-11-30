@@ -249,6 +249,16 @@ test('loja marcada de Conta desativada ou de grupo inativo não sai', async () =
   assert.equal(deste(corpo.vendas).some(x => x.numero === deGrupoInativo.numero), false)
 })
 
+test('desmarcar a loja tira as vendas dela da consulta seguinte', async () => {
+  const lojaDesmarcada = await semearLojaNaConta(A, 'Loja 323 Desmarcada depois', { marcada: true })
+  const v = await semearVenda({ lojaId: lojaDesmarcada, vendedorId: VENDEDORA_A, dataVenda: '2026-02-10T13:00:00.000Z' })
+  const antes = await chamar(periodo(DIA.fevereiro, DIA.fevereiro))
+  assert.equal(deste(antes.corpo.vendas).some(x => x.numero === v.numero), true, 'controle: a venda da loja marcada deveria sair')
+  await execRows(sql`update lojas set loja_motochefe = false where id = ${lojaDesmarcada}`)
+  const depois = await chamar(periodo(DIA.fevereiro, DIA.fevereiro))
+  assert.equal(deste(depois.corpo.vendas).some(x => x.numero === v.numero), false)
+})
+
 test('parâmetro de loja na URL é ignorado: mesma resposta, sem loja de fora', async () => {
   const vendaDaMarcada = await semearVenda({ lojaId: A1, vendedorId: VENDEDORA_A, dataVenda: '2026-02-10T15:00:00.000Z' })
   const vendaDeFora = await semearVenda({ lojaId: A2, vendedorId: VENDEDORA_A, dataVenda: '2026-02-10T15:00:00.000Z' })
