@@ -220,6 +220,57 @@ leitura e gravação:
   ficam em `src/lib/navegacao.ts`.
 - Quem aprova o quê se configura em `/admin/usuarios`, não com e-mail no código.
 
+## Liberação gradual
+
+Funcionalidade nova que o `admin_geral` liga primeiro para alguns grupos e depois para todos, sem
+release (ADR-0022, termo no `CONTEXT.md`).
+
+**Quando usar.** Funcionalidade nova que o Luis quer testar com poucos grupos antes dos outros.
+**Quando não.**
+- Fiscal (emissão, CNPJ emissor, cancelamento, inutilização): fora, salvo decisão do Luis caso a caso.
+- Opção permanente do cliente (maquininha, regra do grupo): é dado do grupo no banco, não liberação.
+
+**Como pôr uma funcionalidade atrás dela.** A mesma chave decide menu, página e ação:
+1. Chave: uma linha em `LIBERACOES_GRADUAIS` (`src/lib/liberacao-gradual-lista.ts`). Renomear perde o
+   estado gravado no banco.
+2. Menu: no item de `src/lib/navegacao.ts`, `liberacao: '<chave>'` junto com `regraPropria: true` e
+   `soPeloPapel: true`. O item segue só o papel: módulo extra por pessoa não o abre.
+3. Página: primeira linha útil, `exigirLiberacaoPagina(usuario, chave)` (`src/lib/liberacao-gradual-uso.ts`),
+   antes de buscar dado. Desligada mostra "não encontrado" dentro do sistema, com resposta 200, para
+   todo papel, inclusive `admin_geral` (decisão do Luis, #363). Depois, `podeAcessarComLiberacao`
+   (`src/lib/navegacao-servidor.ts`) para o papel. A matriz rota x papel (`esperado` em
+   `scripts/lib/acesso-rotas.ts`) já reconhece essa tela.
+4. Ação, nesta ordem (como `liberacao-teste/actions.ts`): `getUsuarioLogado()` (login),
+   `exigirLiberacaoAcao(usuario, chave)` (liberação; desligada recusa com
+   `MENSAGEM_LIBERACAO_DESLIGADA`) e `podeAcessarComLiberacao(usuario, href)` (papel, recusa com
+   `RecusaUsuario`).
+
+**Qual grupo vale.**
+- Menu, página e ação sem registro: o grupo ativo da sessão (`liberadaNaSessao`).
+- Ação sobre venda, OS ou peça: o grupo da **loja do registro**, por `liberadaParaLoja(chave, lojaId)`
+  (`src/lib/liberacao-gradual.ts`). `exigirLiberacaoAcao` não serve aí. O `lojaId` sai do registro
+  lido no servidor, nunca do pedido.
+- Usuário sem grupo enxerga a função desligada (`liberadaNaSessao` trata `UsuarioSemGrupo` num ponto só);
+  qualquer outra falha estoura, não vira "o item sumiu".
+- A mudança vale em até 30 segundos por servidor (`JANELA_LIBERACOES_MS`). Tela aberta segue até a
+  próxima ação, e aí o servidor recusa.
+
+**Modelo.** Enquanto existir, `src/app/(dashboard)/liberacao-teste/` (`page.tsx`, `actions.ts`) mostra
+as quatro peças juntas. Sai quando a primeira função real entrar.
+
+**Teste.** Os dois estados, ligada e desligada, com o papel real: menu, página e ação concordam
+(`src/lib/liberacao-gradual-uso.db.test.ts` é o modelo). Teste de banco que grava a liberação segura
+`travarChaveDeTeste()` (`src/test/trava-liberacao-de-teste.ts`) do `before` ao `after`: os arquivos do
+`test:db` rodam em paralelo no mesmo banco e dividem a chave de teste.
+
+**Como remover.** Duas etapas, nesta ordem:
+1. PR que tira a chave da lista e as checagens (menu, página, ação). Sobe numa release.
+2. Só depois do deploy, o `admin_geral` exclui a linha pelo botão da tela `/admin/liberacao-gradual`
+   (o botão chega com o #365; sem ele, a linha fica no banco e é ignorada, porque a chave não está
+   mais na lista).
+Por quê: a migração roda na produção antes do deploy; apagar a linha por migração desligaria a
+função para todos por alguns minutos, com o código antigo ainda no ar.
+
 ## Interface
 
 - `@base-ui/react`: `Button` **não tem `asChild`** (use `buttonVariants()` num

@@ -67,6 +67,22 @@ aqui fica a lista curta de conferência.
   guard e a página mostrava erro em vez de voltar ao Dashboard). Conferir: primeira linha útil
   da página é o `usuarioPodeAcessar`/guard.
 
+## Liberação gradual
+
+- **Menu, página e ação decidem pela mesma chave e pela mesma função** (#363, #386). Conferir: item
+  com `liberacao` em `navegacao.ts`, `exigirLiberacaoPagina` na primeira linha da página e
+  `exigirLiberacaoAcao` (ou `liberadaParaLoja`, em ação sobre venda, OS ou peça) na primeira da
+  action; nenhum `if` próprio sobre a liberação. Roteiro em `AGENTS.md` ("Liberação gradual").
+- **Teste de banco que grava em `liberacoes_gradual` segura `travarChaveDeTeste()`** (#386: o teste
+  gravava a mesma liberação de teste de outros dois arquivos, sem a trava, e derrubou os outros em
+  paralelo, 4 falhas; só apareceu depois do merge da `dev`). Conferir: `git grep -l liberacoesGradual
+  -- '*.db.test.ts'` contra `git grep -l travarChaveDeTeste`; todo arquivo da primeira lista está na segunda.
+- **Erro no menu não vira "o item sumiu"** (#386). Só "sem grupo" falha fechado; banco fora do ar ou loja
+  inexistente estouram. Conferir: o `catch` testa a classe do erro e relança o resto.
+- **"Sem grupo" se trata num ponto só** (#386): `liberadaNaSessao`. Menu, página e ação não repetem o
+  `catch` de `UsuarioSemGrupo`. Conferir: `git grep -n UsuarioSemGrupo` fora de `acesso-grupo.ts`, `grupo.ts` e
+  `liberacao-gradual-uso.ts`.
+
 ## Teste
 
 - **Teste no navegador vai até o fim do fluxo, com o papel real de quem usa.** O fluxo da rede
