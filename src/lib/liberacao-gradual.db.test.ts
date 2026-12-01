@@ -83,7 +83,7 @@ test('chave que não está na lista do código é ignorada e não muda a leitura
 })
 
 test('chave fora da lista não compila; em execução, uma chave desconhecida dá desligada', async () => {
-  // Prova de tipo: o npm run type-check acusa a linha abaixo. A execução só confirma que a chave desconhecida dá false.
+  // Prova de tipo: sem o erro de tipo, o npm run type-check acusa esta linha (o @ts-expect-error exige que o erro exista). A execução só confirma que a chave desconhecida dá false.
   // @ts-expect-error chave que não está em LIBERACOES_GRADUAIS
   assert.equal(await casca.liberadaParaGrupo('chave_inventada', contaA.grupoId, T0), false)
 })
