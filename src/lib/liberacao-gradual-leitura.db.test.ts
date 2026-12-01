@@ -24,6 +24,7 @@ const PREFIXO = 'LIBLEIT'
 const T0 = 1_000_000_000_000
 type Base = Awaited<ReturnType<typeof semearContaBase>>
 let ativo: Base
+let outraContaAtiva: Base
 let inativo: Base
 let contaDesativada: Base
 
@@ -34,6 +35,7 @@ before(async () => {
   casca = await import('./liberacao-gradual')
   const semear = (nome: string, cnpj: string) => db.transaction(tx => semearContaBase(tx, { prefixo: PREFIXO, nome, cnpj }))
   ativo = await semear('Ativo', '00000000000333')
+  outraContaAtiva = await semear('OutraConta', '00000000000666')
   inativo = await semear('Inativo', '00000000000444')
   contaDesativada = await semear('Desativada', '00000000000555')
   await db.execute(sql`update grupos set ativo = false where id = ${inativo.grupoId}`)
@@ -48,7 +50,7 @@ beforeEach(limpar)
 
 after(async () => {
   await limpar()
-  await apagarContasSemeadas(db, { contaIds: [ativo.contaId, inativo.contaId, contaDesativada.contaId], prefixo: PREFIXO })
+  await apagarContasSemeadas(db, { contaIds: [ativo.contaId, outraContaAtiva.contaId, inativo.contaId, contaDesativada.contaId], prefixo: PREFIXO })
   await soltarTrava()
   await (globalThis as { __pgPool?: { end(): Promise<void> } }).__pgPool?.end()
 })
@@ -56,7 +58,7 @@ after(async () => {
 const funcaoDeTeste = async () => (await leitura.lerTelaDaLiberacao()).funcoes.find(f => f.chave === CHAVE)
 
 test('função da lista do código sem linha no banco aparece desligada, sem grupo marcado', async () => {
-  assert.deepEqual(await funcaoDeTeste(), { chave: CHAVE, nome: 'Liberação de teste', estado: 'desligada', gruposMarcados: 0 })
+  assert.deepEqual(await funcaoDeTeste(), { chave: CHAVE, nome: 'Liberação de teste', estado: 'desligada', idsMarcados: [] })
 })
 
 test('só conta como marcado o grupo da lista da tela: ativo e de Conta ativa', async () => {
@@ -64,11 +66,10 @@ test('só conta como marcado o grupo da lista da tela: ativo e de Conta ativa', 
   for (const b of [ativo, inativo, contaDesativada]) {
     await db.execute(sql`insert into liberacoes_gradual_grupos (chave, grupo_id) values (${CHAVE}, ${b.grupoId})`)
   }
-  const { funcoes, totalDeGrupos } = await leitura.lerTelaDaLiberacao()
+  const { funcoes } = await leitura.lerTelaDaLiberacao()
   const f = funcoes.find(x => x.chave === CHAVE)
   assert.equal(f?.estado, 'escolhidos')
-  assert.equal(f?.gruposMarcados, 1)
-  assert.ok(totalDeGrupos >= 1, 'o grupo ativo está no total')
+  assert.deepEqual(f?.idsMarcados, [ativo.grupoId])
 })
 
 test('lê o estado de agora: uma mudança no banco aparece na hora, mesmo com a memória de 30 s já cheia', async () => {
@@ -76,4 +77,23 @@ test('lê o estado de agora: uma mudança no banco aparece na hora, mesmo com a 
   await db.execute(sql`insert into liberacoes_gradual (chave, estado) values (${CHAVE}, 'todos')`)
   assert.equal(await casca.liberadaParaGrupo(CHAVE, ativo.grupoId, T0), false, 'a memória ainda serve o estado de antes')
   assert.equal((await funcaoDeTeste())?.estado, 'todos')
+})
+
+test('a lista de grupos traz o nome do grupo e da Conta, de todas as Contas; grupo inativo e Conta desativada ficam fora', async () => {
+  const { grupos } = await leitura.lerTelaDaLiberacao()
+  const meus = grupos.filter(g => [ativo, outraContaAtiva, inativo, contaDesativada].some(b => b.grupoId === g.id))
+  assert.deepEqual(
+    meus.map(g => [g.id, g.nome, g.contaId, g.contaNome]).sort(),
+    [
+      [ativo.grupoId, `${PREFIXO} Ativo`, ativo.contaId, `${PREFIXO} Ativo`],
+      [outraContaAtiva.grupoId, `${PREFIXO} OutraConta`, outraContaAtiva.contaId, `${PREFIXO} OutraConta`],
+    ].sort(),
+  )
+})
+
+test('a lista de grupos sai ordenada por Conta e depois por grupo', async () => {
+  const { grupos } = await leitura.lerTelaDaLiberacao()
+  const posicao = (id: string) => grupos.findIndex(g => g.id === id)
+  assert.ok(posicao(ativo.grupoId) >= 0 && posicao(outraContaAtiva.grupoId) >= 0)
+  assert.ok(posicao(ativo.grupoId) < posicao(outraContaAtiva.grupoId), 'a Conta "Ativo" vem antes da "OutraConta"')
 })

@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { montarDom } from '@/test/montar-dom'
 import { clicar, digitar, escolher } from '@/test/eventos-dom'
 import { apertarEscape, DEPOIS_DA_ANIMACAO_MS, esperar } from '@/test/dialogo-em-tela'
-import type { FuncaoDaTela } from '@/lib/liberacao-gradual-tela'
+import type { FuncaoDaTela, GrupoDaTela } from '@/lib/liberacao-gradual-tela'
 
 const { desmontar: desmontarDom } = montarDom()
 after(desmontarDom)
@@ -27,24 +27,27 @@ afterEach(async () => {
 // Chaves distintas só aqui: a lista do código tem uma só, e a tela acha a função aberta pela chave.
 const chave = (c: string) => c as FuncaoDaTela['chave']
 const FUNCOES: FuncaoDaTela[] = [
-  { chave: chave('agenda'), nome: 'Agenda de entregas', estado: 'escolhidos', gruposMarcados: 4 },
-  { chave: chave('pedido'), nome: 'Pedido com vários itens', estado: 'todos', gruposMarcados: 0 },
-  { chave: chave('teste'), nome: 'Função de teste', estado: 'desligada', gruposMarcados: 0 },
+  { chave: chave('agenda'), nome: 'Agenda de entregas', estado: 'escolhidos', idsMarcados: ['g1', 'g2', 'g3', 'g4'] },
+  { chave: chave('pedido'), nome: 'Pedido com vários itens', estado: 'todos', idsMarcados: [] },
+  { chave: chave('teste'), nome: 'Função de teste', estado: 'desligada', idsMarcados: [] },
 ]
 
-async function montar(funcoes = FUNCOES, totalDeGrupos = 30) {
+// 30 grupos em 6 Contas: g1 a g30, "Grupo 1" a "Grupo 30".
+const GRUPOS: GrupoDaTela[] = Array.from({ length: 30 }, (_, i) => ({ id: `g${i + 1}`, nome: `Grupo ${i + 1}`, contaId: `c${Math.floor(i / 5) + 1}`, contaNome: `Conta ${Math.floor(i / 5) + 1}` }))
+
+async function montar(funcoes = FUNCOES, grupos = GRUPOS) {
   const { act } = await import('react')
   const { createRoot } = await import('react-dom/client')
   const { LiberacaoGradual } = await import('./liberacao-gradual')
   const container = document.createElement('div')
   document.body.appendChild(container)
   const root = createRoot(container)
-  await act(async () => { root.render(createElement(LiberacaoGradual, { funcoes, totalDeGrupos })) })
+  await act(async () => { root.render(createElement(LiberacaoGradual, { funcoes, grupos })) })
   let montado = true
   montados.push(() => act(async () => { if (!montado) return; montado = false; root.unmount(); container.remove() }))
   const depois = () => act(() => esperar(DEPOIS_DA_ANIMACAO_MS))
   // O que o revalidatePath faz depois de gravar: a página manda as funções com o estado novo.
-  const novasProps = (novas: FuncaoDaTela[]) => act(async () => { root.render(createElement(LiberacaoGradual, { funcoes: novas, totalDeGrupos })) })
+  const novasProps = (novas: FuncaoDaTela[]) => act(async () => { root.render(createElement(LiberacaoGradual, { funcoes: novas, grupos })) })
   return { clique: async (el: Element | null | undefined) => { await clicar(el); await act(() => esperar(30)) }, depois, novasProps }
 }
 
@@ -229,7 +232,7 @@ test('depois de gravar, a página manda as funções novas: a folha segue aberta
   await depois()
   assert.ok(texto().includes('Salvo. Ligada para todos.'))
   assert.ok(botao('Ligar para todos'), 'antes da página nova, a folha ainda mostra o estado de antes')
-  await novasProps(FUNCOES.map(f => f.nome === 'Agenda de entregas' ? { ...f, estado: 'todos', gruposMarcados: 0 } : f))
+  await novasProps(FUNCOES.map(f => f.nome === 'Agenda de entregas' ? { ...f, estado: 'todos', idsMarcados: [] } : f))
   await depois()
   assert.equal(dialogos().length, 1, 'a folha segue aberta')
   assert.ok(texto().includes('Agenda de entregas'))

@@ -14,7 +14,7 @@ import { ConfirmarDialogo } from '@/components/confirmar-dialogo'
 import { MensagemDeErro } from '@/components/mensagem-de-erro'
 import {
   ESTADO_DO_PEDIDO, estadoNaTela, filtrarFuncoes, fraseDaFalha, NOME_DO_ESTADO, situacao, textoDaConfirmacao,
-  type EstadoNaTela, type FuncaoDaTela, type TipoDeConfirmacao,
+  type EstadoNaTela, type FuncaoDaTela, type GrupoDaTela, type TipoDeConfirmacao,
 } from '@/lib/liberacao-gradual-tela'
 import { mudarEstadoAction } from '../actions'
 
@@ -22,7 +22,8 @@ type Falha = { tipo: TipoDeConfirmacao; texto: string }
 const SALVO: Record<TipoDeConfirmacao, string> = { todos: 'Salvo. Ligada para todos.', desligar: 'Salvo. Desligada.' }
 const CAMPO = 'h-9 max-md:h-11 w-full rounded-lg border border-input bg-background px-2.5 text-base md:text-sm'
 
-export function LiberacaoGradual({ funcoes, totalDeGrupos }: { funcoes: FuncaoDaTela[]; totalDeGrupos: number }) {
+export function LiberacaoGradual({ funcoes, grupos }: { funcoes: FuncaoDaTela[]; grupos: GrupoDaTela[] }) {
+  const totalDeGrupos = grupos.length
   const [filtro, setFiltro] = useState<{ estado: EstadoNaTela | ''; busca: string }>({ estado: '', busca: '' })
   const [abertaChave, setAbertaChave] = useState<string | null>(null)
   const [confirmacao, setConfirmacao] = useState<TipoDeConfirmacao | null>(null)

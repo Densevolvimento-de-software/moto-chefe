@@ -8,7 +8,7 @@ import { LiberacaoGradual } from './components/liberacao-gradual'
 export default async function LiberacaoGradualPage() {
   // Antes de qualquer busca (#579).
   await exigirAcessoPagina(ROTA_LIBERACAO_GRADUAL)
-  const { funcoes, totalDeGrupos } = await lerTelaDaLiberacao()
+  const { funcoes, grupos } = await lerTelaDaLiberacao()
 
   return (
     <div className="space-y-6">
@@ -19,7 +19,7 @@ export default async function LiberacaoGradualPage() {
           A mudança vale em até {SEGUNDOS} segundos.
         </p>
       </div>
-      <LiberacaoGradual funcoes={funcoes} totalDeGrupos={totalDeGrupos} />
+      <LiberacaoGradual funcoes={funcoes} grupos={grupos} />
     </div>
   )
 }
