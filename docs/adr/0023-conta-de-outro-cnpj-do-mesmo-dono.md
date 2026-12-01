@@ -55,8 +55,9 @@ liberada para ele. A exceção é de leitura de extrato bancário, por grupo.
 - **Um grupo por vez:** hoje a saída tem identificador único no banco inteiro e quem sincroniza
   primeiro fica com ela, sem aviso. Duas liberações da mesma conta fariam a despesa cair em um grupo
   ao acaso. Recusar ao liberar torna o resultado previsível.
-- **Início obrigatório:** sem data, a conta nova traria só a janela curta do sincronismo incremental
-  e o resultado dependeria do dia em que se liberou. Com a data, quem libera sabe o que vai entrar.
+- **Início obrigatório:** para nunca importar histórico sem querer (#357, história 14). Início
+  anterior a 30 dias pede um sincronismo completo depois de liberar, porque o normal relê só cerca
+  de 30 dias (#357, história 15).
 - **Histórico fica:** a saída importada já é registro do grupo. Apagar quando a liberação sai
   destruiria lançamento já usado. Foi a escolha do PIX (#236).
 - **Responsável técnico, e não tela:** é um grupo, uma conta. Tela para escolher conta pede protótipo
