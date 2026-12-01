@@ -44,6 +44,8 @@ class Desfazer extends Error {}
 // teste, porque estes testes contam as chaves abertas do banco inteiro.
 const desfazendo = (corpo: (tx: Tx) => Promise<void>) =>
   assert.rejects(db.transaction(async tx => {
+    // Se outra transação segurar a tabela, o teste falha em 10 s em vez de ficar pendurado.
+    await tx.execute(sql`set local lock_timeout = '10s'`)
     await tx.execute(sql`lock table api_chaves in share row exclusive mode`)
     await corpo(tx)
     throw new Desfazer()
