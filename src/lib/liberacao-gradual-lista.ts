@@ -9,6 +9,10 @@ export type ChaveLiberacao = (typeof LIBERACOES_GRADUAIS)[number]['chave']
 export const ESTADOS_LIBERACAO = ['desligada', 'escolhidos', 'todos'] as const
 export type EstadoLiberacao = (typeof ESTADOS_LIBERACAO)[number]
 
+const NOMES = Object.fromEntries(LIBERACOES_GRADUAIS.map(l => [l.chave, l.nome])) as Record<ChaveLiberacao, string>
+
+export const nomeDaLiberacao = (chave: ChaveLiberacao): string => NOMES[chave]
+
 export function ehChaveDaLista(valor: string): valor is ChaveLiberacao {
   return LIBERACOES_GRADUAIS.some(liberacao => liberacao.chave === valor)
 }

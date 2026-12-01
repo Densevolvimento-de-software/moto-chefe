@@ -12,16 +12,22 @@ type Foto = { lidaEm: number; linhas: ReadonlyMap<ChaveLiberacao, LinhaLiberacao
 // Única escrita de estado do módulo: a última leitura. A gravação da #364 zera com zerarMemoriaDasLiberacoes().
 const memoria: { geracao: number; foto: Foto | null } = { geracao: 0, foto: null }
 
-// Sempre o db: a foto vai para a memória do processo, então não pode vir de transação sem commit.
-async function lerDoBanco(agora: number): Promise<Foto> {
-  // Uma consulta só: estado e grupos vêm do mesmo instante, nunca de antes e depois de um commit.
-  const linhas = await db.select({
+// Uma consulta só: estado e grupos vêm do mesmo instante, nunca de antes e depois de um commit.
+// O leitor entra para a gravação da #364 reler a chave dentro da transação dela; a memória nunca recebe isso.
+export async function lerLinhas(leitor: Pick<typeof db, 'select'>, chave?: ChaveLiberacao) {
+  const linhas = await leitor.select({
     chave: liberacoesGradual.chave,
     estado: liberacoesGradual.estado,
     grupoId: liberacoesGradualGrupos.grupoId,
   }).from(liberacoesGradual)
     .leftJoin(liberacoesGradualGrupos, eq(liberacoesGradualGrupos.chave, liberacoesGradual.chave))
-  return { lidaEm: agora, linhas: montarLinhas(linhas) }
+    .where(chave ? eq(liberacoesGradual.chave, chave) : undefined)
+  return montarLinhas(linhas)
+}
+
+// Sempre o db: a foto vai para a memória do processo, então não pode vir de transação sem commit.
+async function lerDoBanco(agora: number): Promise<Foto> {
+  return { lidaEm: agora, linhas: await lerLinhas(db) }
 }
 
 async function fotoAtual(agora: number): Promise<Foto> {

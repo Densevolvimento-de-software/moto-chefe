@@ -58,3 +58,9 @@ test('a lista do check é a mesma de TIPOS_LOG, e os cinco novos estão nas duas
   assert.deepEqual(noCheck, [...TIPOS_LOG].sort())
   for (const tipo of NOVOS) assert.ok(TIPOS_LOG.includes(tipo), `${tipo} fora de TIPOS_LOG`)
 })
+
+// Migração 0215 (#364): um tipo só para toda mudança da Liberação gradual (ligar, desligar, grupo e, na #365, excluir).
+test('o check aceita liberacao_alterada e o tipo está em TIPOS_LOG', async () => {
+  assert.ok(TIPOS_LOG.includes('liberacao_alterada'), 'liberacao_alterada fora de TIPOS_LOG')
+  await comTransacaoDesfeita(async tx => { await inserirLog(tx, 'liberacao_alterada') })
+})
