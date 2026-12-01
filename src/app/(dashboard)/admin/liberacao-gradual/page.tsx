@@ -15,7 +15,7 @@ export default async function LiberacaoGradualPage() {
       <div>
         <h1 className="text-2xl font-bold">Liberação gradual</h1>
         <p className="text-muted-foreground text-sm">
-          Função nova que você liga primeiro para alguns grupos e depois para todos. Toque numa função para ligar ou desligar.
+          Função nova que você liga primeiro para alguns grupos e depois para todos. Toque numa função para escolher quem vê.
           A mudança vale em até {SEGUNDOS} segundos.
         </p>
       </div>
