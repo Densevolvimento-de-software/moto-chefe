@@ -4,6 +4,7 @@ import type { ChaveLiberacao, EstadoLiberacao } from './liberacao-gradual-lista'
 import { JANELA_LIBERACOES_MS, type LinhaLiberacao } from './liberacao-gradual-regra'
 import type { EstadoPedido } from './liberacao-gradual-mudanca'
 import { normalizar } from './pesquisa-telas'
+import { comMaiuscula } from './texto'
 import { hojeBrt } from './data-venda'
 import { diffDias } from './calendario'
 
@@ -57,8 +58,7 @@ export function haDias(dias: number): string {
 // O nome da função só mora na lista do código; ao sair dela sobra a chave. Esta é a única derivação do nome
 // legível: guardar o nome no banco (opção B do #365) troca só esta função.
 export function nomeLegivel(chave: string): string {
-  const texto = chave.replace(/_/g, ' ')
-  return texto.charAt(0).toUpperCase() + texto.slice(1)
+  return comMaiuscula(chave.replace(/_/g, ' '))
 }
 
 // Chaves do banco que a lista do código não tem mais, em ordem de chave.
