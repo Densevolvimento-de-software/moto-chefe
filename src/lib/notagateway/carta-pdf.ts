@@ -102,7 +102,7 @@ async function blocoDaNota(doc: Doc, y: number, nota: CartaPdf['nota']): Promise
 
 function blocoDoEvento(doc: Doc, y: number, e: CartaPdf['evento']): number {
   const l1 = fileira(doc, y, [
-    { rotulo: 'ORGAO', valor: e.orgao, peso: 1 },
+    { rotulo: 'ÓRGÃO', valor: e.orgao, peso: 1 },
     { rotulo: 'AMBIENTE', valor: e.ambiente, peso: 4 },
     { rotulo: 'DATA / HORA DO EVENTO', valor: e.dataEvento, peso: 2 },
   ])

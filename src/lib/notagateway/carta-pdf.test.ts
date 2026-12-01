@@ -60,3 +60,14 @@ test('correção de 1000 caracteres e condições longas continuam numa página 
   assert.equal(totalPages, 1)
   assert.ok(text.includes(longa.slice(-12)), 'o fim da correção foi cortado')
 })
+
+test('todos os rótulos dos quadros do modelo aparecem, com o valor da carta ao lado de "SEQUÊNCIA DO EVENTO"', async () => {
+  const { text } = await lerPdf(dadosDaCarta())
+  for (const rotulo of [
+    'MODELO', 'SÉRIE', 'NÚMERO', 'MÊS / ANO DA EMISSÃO', 'CHAVE DE ACESSO',
+    'ÓRGÃO', 'AMBIENTE', 'DATA / HORA DO EVENTO', 'EVENTO', 'DESCRIÇÃO DO EVENTO', 'SEQUÊNCIA DO EVENTO', 'VERSÃO DO EVENTO',
+    'STATUS', 'PROTOCOLO', 'DATA / HORA DO REGISTRO',
+    'NOME / RAZÃO SOCIAL', 'CNPJ / CPF', 'ENDEREÇO', 'BAIRRO / DISTRITO', 'CEP', 'MUNICÍPIO', 'FONE / FAX', 'UF', 'INSCRIÇÃO ESTADUAL',
+  ]) assert.ok(text.includes(rotulo), `faltou o rótulo "${rotulo}"`)
+  assert.match(text, /SEQUÊNCIA DO EVENTO\s+2\b/)
+})
