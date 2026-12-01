@@ -414,3 +414,24 @@ test('enquanto "Ligar para todos" ou "Desligar" envia, os interruptores de grupo
   await act(async () => { liberar(); await esperar(30) })
   assert.equal(interruptorDe('Grupo 5')?.getAttribute('aria-disabled'), null, 'destrava quando a gravação termina')
 })
+
+test('com o filtro "Só quem vê", o grupo que acabou de ser desmarcado fica na lista com o "Salvo" e só depois some', async () => {
+  const { MS_DO_SALVO } = await import('./use-gravacao-de-grupos')
+  const { act } = await import('react')
+  const { novasProps } = await abrirAgenda()
+  await escolher(campoDaFolha('Vê ou não vê'), 'sim')
+  assert.equal(contadorDeGrupos(), '4 de 30 grupos')
+  mock.timers.enable({ apis: ['setTimeout'] })
+  try {
+    await clicar(interruptorDe('Grupo 1'))
+    // A página já trouxe o estado novo (Grupo 1 deixou de ver): pelo filtro ele sairia, mas o "Salvo" dele está na tela.
+    await novasProps(FUNCOES.map(f => f.nome === 'Agenda de entregas' ? { ...f, idsMarcados: ['g2', 'g3', 'g4'] } : f))
+    assert.equal(textoDaLinha('Grupo 1'), 'Grupo 1Salvo')
+    assert.equal(contadorDeGrupos(), '4 de 30 grupos')
+    await act(async () => { mock.timers.tick(MS_DO_SALVO) })
+    assert.equal(linhaDoGrupo('Grupo 1'), null, 'passado o "Salvo", o grupo obedece ao filtro')
+    assert.equal(contadorDeGrupos(), '3 de 30 grupos')
+  } finally {
+    mock.timers.reset()
+  }
+})

@@ -125,3 +125,12 @@ test('grupos agrupados por Conta na ordem em que as Contas aparecem; opções do
 test('a frase do efeito do grupo cita os 30 segundos e que desligar tira a visão', () => {
   assert.equal(EFEITO_DO_GRUPO, 'O grupo que você ligar passa a ver a função em até 30 segundos. Se desligar, ele deixa de ver.')
 })
+
+test('filtro de quem vê: o grupo que acabou de ser mexido (em foco) fica na lista mesmo fora do filtro; os outros filtros valem', () => {
+  const fn = comMarcados('escolhidos', ['a1'])
+  const emFoco = new Set(['a2', 't1'])
+  assert.deepEqual(ids(filtrarGrupos(GRUPOS, fn, { ...SEM_FILTRO, ve: 'sim' }, emFoco)), ['a1', 'a2', 't1'], 'a2 e t1 não veem, mas estão em foco')
+  assert.deepEqual(ids(filtrarGrupos(GRUPOS, fn, { ...SEM_FILTRO, ve: 'nao' }, new Set(['a1']))), ['a1', 'a2', 'v1', 't1'])
+  assert.deepEqual(ids(filtrarGrupos(GRUPOS, fn, { contaId: 'A', ve: 'sim', busca: '' }, emFoco)), ['a1', 'a2'], 'a Conta continua valendo')
+  assert.deepEqual(ids(filtrarGrupos(GRUPOS, fn, { ...SEM_FILTRO, ve: 'sim', busca: 'serra' }, emFoco)), ['a2'], 'a busca continua valendo')
+})

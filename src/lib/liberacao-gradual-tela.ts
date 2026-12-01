@@ -82,11 +82,13 @@ export const EFEITO_DO_GRUPO = `O grupo que você ligar passa a ver a função e
 export const veGrupo = (f: FuncaoDaTela, grupoId: string): boolean =>
   f.estado === 'todos' || (f.estado === 'escolhidos' && f.idsMarcados.includes(grupoId))
 
-export function filtrarGrupos(grupos: readonly GrupoDaTela[], f: FuncaoDaTela, filtro: FiltroDeGrupos): GrupoDaTela[] {
+// `emFoco`: grupos que acabaram de ser mexidos. Ficam na lista mesmo fora do "vê ou não vê" enquanto o "Salvo" deles está
+// na tela; senão o grupo sumiria levando o "Salvo" junto. Conta e busca continuam valendo.
+export function filtrarGrupos(grupos: readonly GrupoDaTela[], f: FuncaoDaTela, filtro: FiltroDeGrupos, emFoco: ReadonlySet<string> = new Set()): GrupoDaTela[] {
   const busca = normalizar(filtro.busca)
   return grupos.filter(g =>
     (!filtro.contaId || g.contaId === filtro.contaId)
-    && (!filtro.ve || (filtro.ve === 'sim') === veGrupo(f, g.id))
+    && (!filtro.ve || emFoco.has(g.id) || (filtro.ve === 'sim') === veGrupo(f, g.id))
     && (normalizar(g.nome).includes(busca) || normalizar(g.contaNome).includes(busca)))
 }
 

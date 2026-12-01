@@ -20,7 +20,7 @@ type Gravacao = ReturnType<typeof useGravacaoDeGrupos>
 export function GruposDaFuncao({ funcao, grupos, gravacao, travado }: { funcao: FuncaoDaTela; grupos: GrupoDaTela[]; gravacao: Gravacao; travado: boolean }) {
   const [filtro, setFiltro] = useState<FiltroDeGrupos>({ contaId: '', ve: '', busca: '' })
   const todos = funcao.estado === 'todos'
-  const lista = filtrarGrupos(grupos, funcao, filtro)
+  const lista = filtrarGrupos(grupos, funcao, filtro, gravacao.emFoco(funcao.chave))
 
   return (
     <section className="space-y-3">

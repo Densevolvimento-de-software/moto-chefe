@@ -51,5 +51,8 @@ export function useGravacaoDeGrupos(funcoes: FuncaoDaTela[]) {
   }
 
   const gravando = (funcao: string) => Object.entries(pedidos).some(([k, p]) => p.enviando && k.startsWith(`${funcao}:`))
-  return { pedidos, salvos, erros, alternar, gravando }
+  // Grupos da função que estão gravando ou com o "Salvo" na tela: a lista os mantém visíveis mesmo fora do filtro.
+  const emFoco = (funcao: string): Set<string> => new Set(
+    [...Object.keys(pedidos), ...Object.keys(salvos)].filter(k => k.startsWith(`${funcao}:`)).map(k => k.slice(funcao.length + 1)))
+  return { pedidos, salvos, erros, alternar, gravando, emFoco }
 }
