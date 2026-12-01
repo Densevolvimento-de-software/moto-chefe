@@ -7,9 +7,10 @@ import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
 import { apagarContasSemeadas, semearContaBase, type Base } from '@/test/semear-conta'
 import { sessaoDe } from '@/test/sessao'
+import { desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
 import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
 import { MENSAGEM_LIBERACAO_DESLIGADA } from './liberacao-gradual-regra'
-import type { ChaveLiberacao } from './liberacao-gradual-lista'
+import type { ChaveLiberacao, EstadoLiberacao } from './liberacao-gradual-lista'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -36,7 +37,6 @@ let execRows: Db['execRows']
 let uso: Uso
 let servidor: Servidor
 let acoes: Acoes
-let zerarMemoria: () => void
 let soltarTrava: () => Promise<void>
 
 const CHAVE: ChaveLiberacao = 'liberacao_de_teste'
@@ -54,29 +54,19 @@ before(async () => {
   uso = await import('./liberacao-gradual-uso')
   servidor = await import('./navegacao-servidor')
   acoes = await import('@/app/(dashboard)/liberacao-teste/actions')
-  zerarMemoria = (await import('./liberacao-gradual')).zerarMemoriaDasLiberacoes
   contaA = await db.transaction(tx => semearContaBase(tx, { prefixo: PREFIXO, nome: 'A', cnpj: '00000000000361' }))
   contaB = await db.transaction(tx => semearContaBase(tx, { prefixo: PREFIXO, nome: 'B', cnpj: '00000000000362' }))
 })
 
-async function gravar(estado: string, escolhidos: string[] = []) {
-  await db.execute(sql`insert into liberacoes_gradual (chave, estado) values (${CHAVE}, ${estado})
-    on conflict (chave) do update set estado = excluded.estado, desde = now()`)
-  await db.execute(sql`delete from liberacoes_gradual_grupos where chave = ${CHAVE}`)
-  for (const grupoId of escolhidos) {
-    await db.execute(sql`insert into liberacoes_gradual_grupos (chave, grupo_id) values (${CHAVE}, ${grupoId})`)
-  }
-  zerarMemoria()
-}
+const gravar = (estado: EstadoLiberacao, escolhidos: string[] = []) => ligarLiberacao(db, CHAVE, estado, escolhidos)
 
 beforeEach(async () => {
-  await db.execute(sql`delete from liberacoes_gradual where chave = ${CHAVE}`)
-  zerarMemoria()
+  await desligarLiberacao(db, CHAVE)
   cookieGrupo = undefined
 })
 
 after(async () => {
-  await db.execute(sql`delete from liberacoes_gradual where chave = ${CHAVE}`)
+  await desligarLiberacao(db, CHAVE)
   await db.transaction(tx => apagarContasSemeadas(tx, { contaIds: [contaA.contaId, contaB.contaId], prefixo: PREFIXO }))
   mocks.forEach(m => m.restore())
   await soltarTrava()
@@ -137,7 +127,7 @@ test('grupo A ligado e B não: a Conta B não vê, não abre e não executa; tro
 })
 
 test('menu, página e ação concordam em todos os estados da liberação', async () => {
-  const estados: [string, string[], boolean, boolean][] = [
+  const estados: [EstadoLiberacao, string[], boolean, boolean][] = [
     ['desligada', [], false, false],
     ['escolhidos', [], false, false],
     ['escolhidos', [contaA.grupoId], true, false],
@@ -157,8 +147,7 @@ test('sessão aberta quando a liberação desliga: a próxima ação recebe a fr
   await gravar('escolhidos', [contaA.grupoId])
   const u = quem(contaA, 'aux_adm')
   assert.equal(await naAcao(u), true)
-  await db.execute(sql`update liberacoes_gradual set estado = 'desligada' where chave = ${CHAVE}`)
-  zerarMemoria()
+  await gravar('desligada')
   assert.deepEqual(await acoes.rodarTesteLiberacao(), { ok: false, erro: MENSAGEM_LIBERACAO_DESLIGADA })
   assert.equal(sessao, u)
 })
