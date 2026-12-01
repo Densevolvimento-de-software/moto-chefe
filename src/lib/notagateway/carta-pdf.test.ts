@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { extractText } from 'unpdf'
 import { montarCartaPdf, type CartaPdf } from './carta-pdf-dados'
-import { gerarCartaPdf } from './carta-pdf'
+import { gerarCartaPdf, posicoes } from './carta-pdf'
 import { CHAVE, XML, entrada } from '@/test/carta-pdf-sintetica'
 
 function dadosDaCarta(sobrescrever: Partial<typeof entrada> = {}): CartaPdf {
@@ -70,4 +70,9 @@ test('todos os rótulos dos quadros do modelo aparecem, com o valor da carta ao 
     'NOME / RAZÃO SOCIAL', 'CNPJ / CPF', 'ENDEREÇO', 'BAIRRO / DISTRITO', 'CEP', 'MUNICÍPIO', 'FONE / FAX', 'UF', 'INSCRIÇÃO ESTADUAL',
   ]) assert.ok(text.includes(rotulo), `faltou o rótulo "${rotulo}"`)
   assert.match(text, /SEQUÊNCIA DO EVENTO\s+2\b/)
+})
+
+test('posicoes reparte a largura na proporção dos pesos, a partir do início, sem sobra nem vão', () => {
+  assert.deepEqual(posicoes([1, 3], 400, 10), [{ x: 10, largura: 100 }, { x: 110, largura: 300 }])
+  assert.deepEqual(posicoes([2], 50), [{ x: 0, largura: 50 }])
 })

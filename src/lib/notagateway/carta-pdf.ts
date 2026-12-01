@@ -6,8 +6,6 @@ import bwipjs from 'bwip-js/node'
 import type { CartaPdf, Parte } from './carta-pdf-dados'
 
 const MARGEM = 28
-const LARGURA = 595.28 - 2 * MARGEM
-const ALTURA_PAGINA = 841.89
 const ALTURA_LINHA = 26
 const ESPACO = 7
 const FONTE = 'Helvetica'
@@ -23,14 +21,22 @@ function quadro(doc: Doc, x: number, y: number, largura: number, altura: number,
   doc.font(FONTE).fontSize(9).text(valor, x + 6, y + 13, { width: largura - 12, height: altura - 14, lineBreak: false, ellipsis: true })
 }
 
-/** Uma fileira de quadros que juntos ocupam a largura toda, na proporção dos pesos. */
-function fileira(doc: Doc, y: number, quadros: Quadro[]): number {
-  const total = quadros.reduce((s, q) => s + q.peso, 0)
-  quadros.reduce((x, q) => {
-    const largura = (LARGURA * q.peso) / total
-    quadro(doc, x, y, largura, ALTURA_LINHA, q.rotulo, q.valor)
-    return x + largura
-  }, MARGEM)
+/** Posição e largura de cada quadro, repartindo `largura` na proporção dos pesos. Puro. */
+export function posicoes(pesos: number[], largura: number, inicio = 0): { x: number; largura: number }[] {
+  const total = pesos.reduce((s, p) => s + p, 0)
+  return pesos.map((peso, i) => ({
+    x: inicio + (largura * pesos.slice(0, i).reduce((s, p) => s + p, 0)) / total,
+    largura: (largura * peso) / total,
+  }))
+}
+
+const larguraUtil = (doc: Doc) => doc.page.width - 2 * MARGEM
+
+/** Uma fileira de quadros que juntos ocupam `largura` (a da página útil, por padrão). */
+function fileira(doc: Doc, y: number, quadros: Quadro[], largura = larguraUtil(doc)): number {
+  posicoes(quadros.map(q => q.peso), largura, MARGEM).forEach((p, i) => {
+    quadro(doc, p.x, y, p.largura, ALTURA_LINHA, quadros[i].rotulo, quadros[i].valor)
+  })
   return y + ALTURA_LINHA
 }
 
@@ -42,9 +48,9 @@ function titulo(doc: Doc, y: number, texto: string): number {
 /** Quadro de texto corrido, com a altura que o texto pede. */
 function quadroDeTexto(doc: Doc, y: number, texto: string, tamanho: number): number {
   doc.font(FONTE).fontSize(tamanho)
-  const altura = Math.max(36, doc.heightOfString(texto, { width: LARGURA - 12 }) + 12)
-  doc.rect(MARGEM, y, LARGURA, altura).stroke()
-  doc.text(texto, MARGEM + 6, y + 6, { width: LARGURA - 12 })
+  const altura = Math.max(36, doc.heightOfString(texto, { width: larguraUtil(doc) - 12 }) + 12)
+  doc.rect(MARGEM, y, larguraUtil(doc), altura).stroke()
+  doc.text(texto, MARGEM + 6, y + 6, { width: larguraUtil(doc) - 12 })
   return y + altura
 }
 
@@ -64,11 +70,11 @@ function blocoDaParte(doc: Doc, y: number, p: Parte): number {
 }
 
 function cabecalho(doc: Doc): number {
-  doc.rect(MARGEM, MARGEM, LARGURA, 62).stroke()
-  doc.font(FONTE_NEGRITO).fontSize(14).text('CARTA DE CORREÇÃO ELETRÔNICA', MARGEM, MARGEM + 9, { width: LARGURA, align: 'center' })
+  doc.rect(MARGEM, MARGEM, larguraUtil(doc), 62).stroke()
+  doc.font(FONTE_NEGRITO).fontSize(14).text('CARTA DE CORREÇÃO ELETRÔNICA', MARGEM, MARGEM + 9, { width: larguraUtil(doc), align: 'center' })
   doc.font(FONTE).fontSize(9)
-    .text('Não possui valor fiscal. Simples representação do evento indicado abaixo.', MARGEM, MARGEM + 30, { width: LARGURA, align: 'center' })
-    .text('CONSULTE A AUTENTICIDADE NO SITE DA SEFAZ AUTORIZADORA.', MARGEM, MARGEM + 43, { width: LARGURA, align: 'center' })
+    .text('Não possui valor fiscal. Simples representação do evento indicado abaixo.', MARGEM, MARGEM + 30, { width: larguraUtil(doc), align: 'center' })
+    .text('CONSULTE A AUTENTICIDADE NO SITE DA SEFAZ AUTORIZADORA.', MARGEM, MARGEM + 43, { width: larguraUtil(doc), align: 'center' })
   return MARGEM + 62 + ESPACO
 }
 
@@ -82,22 +88,16 @@ async function codigoDeBarras(doc: Doc, chave: string, x: number, y: number, lar
 
 async function blocoDaNota(doc: Doc, y: number, nota: CartaPdf['nota']): Promise<number> {
   const larguraBarras = 150
-  const larguraQuadros = LARGURA - larguraBarras
-  const campos: Quadro[] = [
+  const larguraQuadros = larguraUtil(doc) - larguraBarras
+  const l1 = fileira(doc, y, [
     { rotulo: 'MODELO', valor: nota.modelo, peso: 1 },
     { rotulo: 'SÉRIE', valor: nota.serie, peso: 1 },
     { rotulo: 'NÚMERO', valor: nota.numero, peso: 1.6 },
     { rotulo: 'MÊS / ANO DA EMISSÃO', valor: nota.mesAno, peso: 1.8 },
-  ]
-  const soma = campos.reduce((s, c) => s + c.peso, 0)
-  campos.reduce((x, c) => {
-    const largura = (larguraQuadros * c.peso) / soma
-    quadro(doc, x, y, largura, ALTURA_LINHA, c.rotulo, c.valor)
-    return x + largura
-  }, MARGEM)
-  quadro(doc, MARGEM, y + ALTURA_LINHA, larguraQuadros, ALTURA_LINHA, 'CHAVE DE ACESSO', nota.chave)
-  if (nota.chaveDigitos) await codigoDeBarras(doc, nota.chaveDigitos, MARGEM + larguraQuadros, y, larguraBarras, 2 * ALTURA_LINHA)
-  return y + 2 * ALTURA_LINHA
+  ], larguraQuadros)
+  const fim = fileira(doc, l1, [{ rotulo: 'CHAVE DE ACESSO', valor: nota.chave, peso: 1 }], larguraQuadros)
+  if (nota.chaveDigitos) await codigoDeBarras(doc, nota.chaveDigitos, MARGEM + larguraQuadros, y, larguraBarras, fim - y)
+  return fim
 }
 
 function blocoDoEvento(doc: Doc, y: number, e: CartaPdf['evento']): number {
@@ -137,7 +137,7 @@ export async function gerarCartaPdf(carta: CartaPdf): Promise<Buffer> {
     y = blocoDaParte(doc, titulo(doc, y, 'DESTINATÁRIO / REMETENTE'), carta.destinatario) + ESPACO
     y = quadroDeTexto(doc, titulo(doc, y, 'CONDIÇÕES DE USO'), carta.condicoes, 8) + ESPACO
     quadroDeTexto(doc, titulo(doc, y, 'CORREÇÃO'), carta.correcao, 9)
-    doc.font(FONTE).fontSize(7).text(carta.rodape, MARGEM, ALTURA_PAGINA - MARGEM, { width: LARGURA, align: 'right', lineBreak: false })
+    doc.font(FONTE).fontSize(7).text(carta.rodape, MARGEM, doc.page.height - MARGEM, { width: larguraUtil(doc), align: 'right', lineBreak: false })
   } finally {
     doc.end()
   }
