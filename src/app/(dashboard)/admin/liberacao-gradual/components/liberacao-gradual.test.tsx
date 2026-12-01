@@ -207,3 +207,12 @@ test('a folha e as confirmações não têm o X: só os botões do protótipo', 
   await clique(botao('Desligar'))
   assert.equal(document.querySelector('[data-slot="dialog-close"]'), null)
 })
+
+// No celular os dois campos têm 44 px de altura, como no protótipo (390 px); a área de toque por pseudo-elemento não
+// vale para select e input. Do md em diante voltam à altura de 36 px.
+test('o select de estado e a busca têm 44 px de altura no celular', async () => {
+  await montar()
+  for (const campo of [selectDeEstado(), campoDeBusca()]) {
+    assert.ok(campo.className.includes('max-md:h-11'), campo.getAttribute('aria-label') ?? '')
+  }
+})

@@ -20,7 +20,7 @@ import { mudarEstadoAction } from '../actions'
 
 type Falha = { tipo: TipoDeConfirmacao; texto: string }
 const SALVO: Record<TipoDeConfirmacao, string> = { todos: 'Salvo. Ligada para todos.', desligar: 'Salvo. Desligada.' }
-const CAMPO = 'h-9 w-full rounded-lg border border-input bg-background px-2.5 text-base md:text-sm'
+const CAMPO = 'h-9 max-md:h-11 w-full rounded-lg border border-input bg-background px-2.5 text-base md:text-sm'
 
 export function LiberacaoGradual({ funcoes, totalDeGrupos }: { funcoes: FuncaoDaTela[]; totalDeGrupos: number }) {
   const [filtro, setFiltro] = useState<{ estado: EstadoNaTela | ''; busca: string }>({ estado: '', busca: '' })
@@ -62,7 +62,7 @@ export function LiberacaoGradual({ funcoes, totalDeGrupos }: { funcoes: FuncaoDa
           <option value="">Todos os estados</option>
           {(Object.keys(NOME_DO_ESTADO) as EstadoNaTela[]).map(e => <option key={e} value={e}>{NOME_DO_ESTADO[e]}</option>)}
         </select>
-        <Input type="search" aria-label="Buscar função" placeholder="Buscar função" className="h-9" value={filtro.busca} onChange={e => setFiltro(f => ({ ...f, busca: e.target.value }))} />
+        <Input type="search" aria-label="Buscar função" placeholder="Buscar função" className="h-9 max-md:h-11" value={filtro.busca} onChange={e => setFiltro(f => ({ ...f, busca: e.target.value }))} />
         <span role="status" className="text-muted-foreground text-sm sm:text-right">{lista.length} de {funcoes.length} funções</span>
       </div>
 
