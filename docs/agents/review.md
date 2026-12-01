@@ -77,6 +77,9 @@ aqui fica a lista curta de conferência.
   gravava a mesma liberação de teste de outros dois arquivos, sem a trava, e derrubou os outros em
   paralelo, 4 falhas; só apareceu depois do merge da `dev`). Conferir: `git grep -l liberacoesGradual
   -- '*.db.test.ts'` contra `git grep -l travarChaveDeTeste`; todo arquivo da primeira lista está na segunda.
+  O SQL que semeia ou apaga liberação mora só em `src/test/semear-liberacao.ts` (recusa gravar sem a trava):
+  `git grep -n -E "(insert into|delete from) liberacoes_gradual" -- '*.test.ts'` só acha o que um teste prova por baixo
+  da memória ou da trava (no #402, `update` direto em `actions.db.test.ts` e a corrida em `liberacao-gradual.db.test.ts`).
 - **Erro no menu não vira "o item sumiu"** (#386). Só "sem grupo" falha fechado; banco fora do ar ou loja
   inexistente estouram. Conferir: o `catch` testa a classe do erro e relança o resto.
 - **"Sem grupo" se trata num ponto só** (#386): `liberadaNaSessao`. Menu, página e ação não repetem o

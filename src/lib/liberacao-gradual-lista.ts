@@ -1,7 +1,6 @@
 // Lista única das Liberações gradual (ADR-0022). A chave fica gravada no banco: renomear uma chave
 // perde o estado dela. Tirar uma chave daqui é o passo de remoção (#365).
 export const LIBERACOES_GRADUAIS = [
-  { chave: 'liberacao_de_teste', nome: 'Liberação de teste' },
   { chave: 'despesas_conta_outro_cnpj', nome: 'Despesas: conta de outro CNPJ' },
 ] as const
 

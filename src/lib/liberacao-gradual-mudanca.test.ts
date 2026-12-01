@@ -7,10 +7,11 @@ import {
   MENSAGEM_ESTADO_INVALIDO, MENSAGEM_FUNCAO_NAO_ENCONTRADA, MENSAGEM_GRUPO_NAO_ENCONTRADO,
   MENSAGEM_PEDIDO_INVALIDO, MENSAGEM_TODOS_JA_VEEM,
 } from './liberacao-gradual-mudanca'
+import { CHAVE_DOS_TESTES } from '@/test/semear-liberacao'
 import { FORMATO_DA_CHAVE, LIBERACOES_GRADUAIS } from './liberacao-gradual-lista'
 import type { LinhaLiberacao } from './liberacao-gradual-regra'
 
-const CHAVE = 'liberacao_de_teste'
+const CHAVE = CHAVE_DOS_TESTES
 const G1 = randomUUID()
 const G2 = randomUUID()
 const linha = (estado: LinhaLiberacao['estado'], gruposEscolhidos: string[] = []): LinhaLiberacao => ({ estado, gruposEscolhidos })

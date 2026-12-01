@@ -1,9 +1,10 @@
 // Regra dos três estados da Liberação gradual (#361). Sem banco: a leitura do estado fica na casca.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { CHAVE_DOS_TESTES } from '@/test/semear-liberacao'
 import { liberadaNoGrupo, montarLinhas } from './liberacao-gradual-regra'
 
-const CHAVE = 'liberacao_de_teste'
+const CHAVE = CHAVE_DOS_TESTES
 const A = 'grupo-a'
 const B = 'grupo-b'
 

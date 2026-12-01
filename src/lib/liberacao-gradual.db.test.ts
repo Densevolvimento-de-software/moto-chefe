@@ -5,8 +5,9 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
 import { apagarContasSemeadas, semearContaBase, semearGrupo } from '@/test/semear-conta'
+import { CHAVE_DOS_TESTES, desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
 import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
-import type { ChaveLiberacao } from './liberacao-gradual-lista'
+import type { EstadoLiberacao } from './liberacao-gradual-lista'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -22,7 +23,7 @@ let execRows: Db['execRows']
 let casca: Casca
 let soltarTrava: () => Promise<void>
 
-const CHAVE: ChaveLiberacao = 'liberacao_de_teste'
+const CHAVE = CHAVE_DOS_TESTES
 const ORFA = 'chave_removida'
 const PREFIXO = 'LIBGRAD'
 const T0 = 1_000_000_000_000
@@ -32,34 +33,27 @@ let contaB: Base
 
 before(async () => {
   ;({ db, execRows } = await import('@/lib/db'))
-  // A #364 grava a mesma chave de teste em outro arquivo: um espera o outro terminar.
+  // A #364 e a Despesas gravam a mesma chave em outros arquivos: um espera o outro terminar.
   soltarTrava = await travarChaveDeTeste()
   casca = await import('./liberacao-gradual')
-  // Antes de qualquer limpeza ou gravação deste arquivo: a migração 0214 não pode ter ligado a chave de teste.
+  // Antes de qualquer limpeza ou gravação deste arquivo: nenhuma migração pode ter ligado a chave dos testes.
   const [antes] = await execRows(sql`select
     (select count(*) from liberacoes_gradual where chave = ${CHAVE})::int as liberacoes,
     (select count(*) from liberacoes_gradual_grupos where chave = ${CHAVE})::int as grupos`)
-  assert.deepEqual([antes.liberacoes, antes.grupos], [0, 0], 'a migração 0214 não liga nem vincula grupo à chave de teste')
+  assert.deepEqual([antes.liberacoes, antes.grupos], [0, 0], 'nenhuma migração liga nem vincula grupo à chave dos testes')
   contaA = await db.transaction(tx => semearContaBase(tx, { prefixo: PREFIXO, nome: 'A', cnpj: '00000000000111' }))
   contaB = await db.transaction(tx => semearContaBase(tx, { prefixo: PREFIXO, nome: 'B', cnpj: '00000000000222' }))
 })
 
-// Só o que este teste grava: a chave de teste e a órfã. O cascade leva os grupos escolhidos junto.
+// Só o que este teste grava: a chave dos testes e a órfã. O cascade leva os grupos escolhidos junto.
 async function limpar() {
-  await db.execute(sql`delete from liberacoes_gradual where chave in (${CHAVE}, ${ORFA})`)
-  casca.zerarMemoriaDasLiberacoes()
+  await desligarLiberacao(db, CHAVE, ORFA)
 }
 beforeEach(limpar)
 
-// Grava direto no banco: a gravação pela tela é da #364.
-async function gravar(estado: string, escolhidos: string[] = [], chave: string = CHAVE) {
-  await db.execute(sql`insert into liberacoes_gradual (chave, estado) values (${chave}, ${estado})
-    on conflict (chave) do update set estado = excluded.estado, desde = now()`)
-  await db.execute(sql`delete from liberacoes_gradual_grupos where chave = ${chave}`)
-  for (const grupoId of escolhidos) {
-    await db.execute(sql`insert into liberacoes_gradual_grupos (chave, grupo_id) values (${chave}, ${grupoId})`)
-  }
-}
+// Grava por baixo da memória de 30 s, sem zerá-la: este arquivo é o que prova a memória.
+const gravar = (estado: EstadoLiberacao, escolhidos: string[] = [], chave: string = CHAVE) =>
+  ligarLiberacao(db, chave, estado, escolhidos, { semZerarMemoria: true })
 
 test('sem linha no banco, a liberação vale desligada para os dois grupos', async () => {
   assert.equal(await casca.liberadaParaGrupo(CHAVE, contaA.grupoId, T0), false)
@@ -81,8 +75,7 @@ test('todos: vale para o grupo de hoje e para o grupo criado depois', async () =
 
 test('lerLinhasDoBanco: uma consulta com o "desde" e com a chave fora da lista; lerLinhas segue ignorando a de fora', async () => {
   await gravar('escolhidos', [contaA.grupoId, contaB.grupoId])
-  await gravar('todos', [], ORFA)
-  await db.execute(sql`update liberacoes_gradual set desde = now() - interval '5 days' where chave = ${ORFA}`)
+  await ligarLiberacao(db, ORFA, 'todos', [], { desdeHaDias: 5, semZerarMemoria: true })
   const linhas = (await casca.lerLinhasDoBanco(db)).filter(l => [CHAVE, ORFA].includes(l.chave))
   assert.deepEqual(
     linhas.map(l => [l.chave, l.estado, l.grupoId]).sort(),

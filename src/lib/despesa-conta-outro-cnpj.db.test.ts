@@ -7,6 +7,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { eq, inArray, sql } from 'drizzle-orm'
 import { semearContaBase } from '@/test/semear-conta'
+import { desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
 import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
 
 const url = process.env.TEST_DATABASE_URL
@@ -21,30 +22,25 @@ let db: typeof import('@/lib/db')['db']
 let schema: typeof import('@/lib/db/schema')
 let cifrar: typeof import('@/lib/cripto')['cifrar']
 let sincronizarSaidas: typeof import('@/app/(dashboard)/despesas/open-finance')['sincronizarSaidas']
-let zerarMemoria: () => void
 let soltarTrava: () => Promise<void>
+// A chave da função que este teste prova (não a dos testes do mecanismo).
 const CHAVE = 'despesas_conta_outro_cnpj'
 before(async () => {
   ;({ db } = await import('@/lib/db'))
   schema = await import('@/lib/db/schema')
   ;({ cifrar } = await import('@/lib/cripto'))
   ;({ sincronizarSaidas } = await import('@/app/(dashboard)/despesas/open-finance'))
-  ;({ zerarMemoriaDasLiberacoes: zerarMemoria } = await import('@/lib/liberacao-gradual'))
   soltarTrava = await travarChaveDeTeste()
 })
 
 // A chave nasce desligada em cada teste (sem linha no banco); `grupo()` liga para o grupo que cria.
 const ligados = new Set<string>()
-async function gravarLiberacao(estado: 'desligada' | 'escolhidos' | 'todos') {
-  await db.execute(sql`delete from liberacoes_gradual where chave = ${CHAVE}`)
-  await db.execute(sql`insert into liberacoes_gradual (chave, estado) values (${CHAVE}, ${estado})`)
-  for (const grupoId of ligados) await db.execute(sql`insert into liberacoes_gradual_grupos (chave, grupo_id) values (${CHAVE}, ${grupoId})`)
-  zerarMemoria()
+async function gravarLiberacao(estado: 'escolhidos' | 'todos') {
+  await ligarLiberacao(db, CHAVE, estado, [...ligados])
 }
 async function desligarTudo() {
   ligados.clear()
-  await db.execute(sql`delete from liberacoes_gradual where chave = ${CHAVE}`)
-  zerarMemoria()
+  await desligarLiberacao(db, CHAVE)
 }
 beforeEach(desligarTudo)
 
