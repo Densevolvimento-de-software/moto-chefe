@@ -170,6 +170,9 @@ export function NfSaidaCartas({ nota, formAberto, onFecharForm }: Props) {
                     <a href={`/api/nf-saida/cartas/${c.id}/xml`} className="flex items-center gap-1 text-primary-text hover:underline">
                       <FileDown size={12} /> XML da carta
                     </a>
+                    <a href={`/api/nf-saida/cartas/${c.id}/pdf`} className="flex items-center gap-1 text-primary-text hover:underline">
+                      <FileDown size={12} /> PDF da carta
+                    </a>
                   </div>
                 )}
                 {c.situacao === 'recusada' && (
