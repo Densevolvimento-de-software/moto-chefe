@@ -5,11 +5,10 @@ import { and, eq, isNull, sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { contas, grupos, liberacoesGradual, liberacoesGradualGrupos } from '@/lib/db/schema'
 import { nomeDaLiberacao, type ChaveLiberacao } from '@/lib/liberacao-gradual-lista'
-import { zerarMemoriaDasLiberacoes } from '@/lib/liberacao-gradual'
+import { lerLinhas, zerarMemoriaDasLiberacoes } from '@/lib/liberacao-gradual'
 import {
   MENSAGEM_GRUPO_NAO_ENCONTRADO, planejarEstado, planejarGrupo, type PedidoDeEstado, type PedidoDeGrupo,
 } from '@/lib/liberacao-gradual-mudanca'
-import { montarLinhas } from '@/lib/liberacao-gradual-regra'
 import { registrarAcaoSensivel } from '@/lib/log-acoes'
 import type { ResultadoAction } from '@/lib/resultado-action'
 
@@ -20,14 +19,7 @@ type Resultado = { ok: true; mudou: boolean } | { ok: false; erro: string }
 const travarChave = (tx: Tx, chave: ChaveLiberacao) =>
   tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`liberacao:${chave}`}))`)
 
-async function estadoAtual(tx: Tx, chave: ChaveLiberacao) {
-  const linhas = await tx.select({
-    chave: liberacoesGradual.chave, estado: liberacoesGradual.estado, grupoId: liberacoesGradualGrupos.grupoId,
-  }).from(liberacoesGradual)
-    .leftJoin(liberacoesGradualGrupos, eq(liberacoesGradualGrupos.chave, liberacoesGradual.chave))
-    .where(eq(liberacoesGradual.chave, chave))
-  return montarLinhas(linhas).get(chave)
-}
+const estadoAtual = async (tx: Tx, chave: ChaveLiberacao) => (await lerLinhas(tx, chave)).get(chave)
 
 // Grupo inativo ou de Conta desativada é "não encontrado": a tela não os lista, e o pedido forjado recebe a mesma frase.
 async function nomeDoGrupoDaLista(tx: Tx, grupoId: string): Promise<string | null> {
