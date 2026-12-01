@@ -65,6 +65,10 @@ test('rota com liberação gradual (#363): a matriz roda com a liberação desli
   }
 })
 
+test('o login da fábrica vai ao painel antes da página: na rota com liberação, o esperado é voltar', () => {
+  assert.equal(esperado(PAPEL_FABRICA, '/liberacao-teste'), 'volta')
+})
+
 test('"não encontrado": passa com status 404 na própria rota; Dashboard, 200 ou tela de erro falham', () => {
   const rota = { href: '/liberacao-teste', status: 404, telaDeErro: false }
   assert.equal(falhaDaVisita('nao_encontrada', { ...rota, caminhoFinal: '/liberacao-teste' }), null)

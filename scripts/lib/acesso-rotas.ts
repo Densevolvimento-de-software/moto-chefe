@@ -42,7 +42,8 @@ export type Esperado = 'abre' | 'volta' | 'nao_encontrada'
  * gradual (#363): a matriz roda com a liberação desligada, e aí a página é "não encontrado" para todo papel.
  */
 export function esperado(papel: string, href: string): Esperado {
-  if (ITENS.some(i => i.href === href && i.liberacao)) return 'nao_encontrada'
+  // O login da fábrica é desviado ao painel antes da página: para ele vale a regra do papel (volta).
+  if (papel !== PAPEL_FABRICA && ITENS.some(i => i.href === href && i.liberacao)) return 'nao_encontrada'
   return podeAcessar({ papel }, href, {}) ? 'abre' : 'volta'
 }
 
