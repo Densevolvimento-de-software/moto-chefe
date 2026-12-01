@@ -171,3 +171,22 @@ test('outra falha ao achar o grupo (loja que não existe) não vira "item fora d
   const lojaFantasma = { ...quem(contaA, 'aux_adm'), lojaId: randomUUID() }
   await assert.rejects(servidor.itensDoUsuario(lojaFantasma), /Loja do usuário não encontrada/)
 })
+
+// A própria página: a ordem dos guards (liberação, depois papel) só aparece chamando-a.
+const abrirPagina = async (u: ReturnType<typeof quem>) => {
+  sessao = u
+  const { default: Pagina } = await import('@/app/(dashboard)/liberacao-teste/page')
+  return Pagina().then(() => 'renderiza', e => String(e?.digest))
+}
+
+test('página desligada: não encontrado para admin_geral e para vendedor', async () => {
+  for (const papel of ['admin_geral', 'vendedor']) {
+    assert.match(await abrirPagina(quem(contaA, papel)), /404/, papel)
+  }
+})
+
+test('página ligada: vendedor volta ao /dashboard e aux_adm renderiza', async () => {
+  await gravar('todos')
+  assert.match(await abrirPagina(quem(contaA, 'vendedor')), /NEXT_REDIRECT;.*\/dashboard/)
+  assert.equal(await abrirPagina(quem(contaA, 'aux_adm')), 'renderiza')
+})
