@@ -162,7 +162,7 @@ export const ITENS: ItemNav[] = [
   { id: 'metas',          href: '/admin/metas',    label: 'Metas',             icon: Target,        categoria: 'gestao',       papeis: GESTORES },
   { id: 'calendario',     href: '/calendario',     label: 'Calendário',        icon: CalendarRange, categoria: 'gestao',       papeis: BASICO },
   { id: 'avaliacoes-google', href: '/admin/avaliacoes-google', label: 'Avaliações Google', icon: Star, categoria: 'gestao', papeis: ADMINS, soPeloPapel: true },
-  { id: 'liberacao-teste', href: '/liberacao-teste', label: 'Liberação de teste', icon: FlaskConical, categoria: 'gestao', papeis: GESTORES, regraPropria: true, liberacao: 'liberacao_de_teste' },
+  { id: 'liberacao-teste', href: '/liberacao-teste', label: 'Liberação de teste', icon: FlaskConical, categoria: 'gestao', papeis: GESTORES, regraPropria: true, soPeloPapel: true, liberacao: 'liberacao_de_teste' },
   { id: 'comunicados',    href: '/admin/comunicados', label: 'Comunicados',    icon: Megaphone,     categoria: 'gestao',       papeis: ADMINS },
   { id: 'veiculos-historico', href: '/admin/veiculos-historico', label: 'Histórico de Veículos', icon: FileText, categoria: 'gestao', papeis: ADMINS, oculto: true },
   { id: 'acoes',          href: '/admin/acoes',    label: 'Ações',             icon: Database,      categoria: 'gestao',       papeis: SUPER, oculto: true },

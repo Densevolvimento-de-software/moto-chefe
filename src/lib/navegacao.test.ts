@@ -357,3 +357,9 @@ test('liberação ligada não abre a rota para quem o papel não deixa; desligad
   assert.equal(podeAcessar(VENDEDOR, '/liberacao-teste', LIGADA), false)
   assert.equal(podeAcessar(ADMIN_GERAL, '/liberacao-teste', DESLIGADA), false)
 })
+
+test('item com liberação segue só o papel: outro papel não o recebe por módulo extra', () => {
+  const comExtra: UsuarioNav = { papel: 'vendedor', modulosExtras: ['liberacao-teste'] }
+  assert.equal(itensDoMenu(comExtra, LIGADA).some(i => i.id === 'liberacao-teste'), false)
+  assert.equal(podeAcessar(comExtra, '/liberacao-teste', LIGADA), false)
+})
