@@ -102,7 +102,7 @@ test('id liberado que o mcp.ai não lista é ignorado, sem erro', async () => {
 test('Despesas não lê a conta liberada para o PIX, mesmo com o banco dela liberado em Despesas', async () => {
   credencial = { ...credencial, contasPixIds: ['conta-outra'] }
   globalThis.fetch = (async (_url: string | URL, init?: RequestInit) => mcpFalso(init)) as typeof fetch
-  const liberadas = [{ banco: 'Banco A', inicioEm: null }, { banco: 'Banco B', inicioEm: null }]
+  const liberadas = [{ banco: 'Banco A', contaId: null, inicioEm: null }, { banco: 'Banco B', contaId: null, inicioEm: null }]
   const r = await mcpai.buscarSaidasOpenFinance(PERIODO.inicio, PERIODO.fim, CNPJ, liberadas)
   assert.equal(r.ok, true, r.ok ? '' : r.erro)
   assert.deepEqual(r.ok ? r.transacoes.map(t => t.transacaoId) : [], ['saida-grupo'])
@@ -129,7 +129,7 @@ test('id de credencial que o mcp.ai não lista é ignorado, sem erro', async () 
 test('Despesas não lê a conta de uma credencial liberada para o PIX', async () => {
   credencial = { ...credencial, contasPixIds: ['cred-x'] }
   globalThis.fetch = (async (_url: string | URL, init?: RequestInit) => mcpFalso(init)) as typeof fetch
-  const r = await mcpai.buscarSaidasOpenFinance(PERIODO.inicio, PERIODO.fim, CNPJ, [{ banco: 'Banco A', inicioEm: null }, { banco: 'Banco X', inicioEm: null }])
+  const r = await mcpai.buscarSaidasOpenFinance(PERIODO.inicio, PERIODO.fim, CNPJ, [{ banco: 'Banco A', contaId: null, inicioEm: null }, { banco: 'Banco X', contaId: null, inicioEm: null }])
   assert.equal(r.ok, true, r.ok ? '' : r.erro)
   assert.deepEqual(contasLidas, ['conta-grupo'])
 })

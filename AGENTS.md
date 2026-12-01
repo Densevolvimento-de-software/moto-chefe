@@ -239,8 +239,8 @@ release (ADR-0022, termo no `CONTEXT.md`).
    antes de buscar dado. Desligada mostra "não encontrado" dentro do sistema, com resposta 200, para
    todo papel, inclusive `admin_geral` (decisão do Luis, #363). Depois, `podeAcessarComLiberacao`
    (`src/lib/navegacao-servidor.ts`) para o papel. A matriz rota x papel (`esperado` em
-   `scripts/lib/acesso-rotas.ts`) já reconhece essa tela.
-4. Ação, nesta ordem (como `liberacao-teste/actions.ts`): `getUsuarioLogado()` (login),
+   `scripts/lib/acesso-rotas.ts`) já reconhece rota com liberação: a matriz espera "não encontrado".
+4. Ação, nesta ordem: `getUsuarioLogado()` (login),
    `exigirLiberacaoAcao(usuario, chave)` (liberação; desligada recusa com
    `MENSAGEM_LIBERACAO_DESLIGADA`) e `podeAcessarComLiberacao(usuario, href)` (papel, recusa com
    `RecusaUsuario`).
@@ -255,19 +255,22 @@ release (ADR-0022, termo no `CONTEXT.md`).
 - A mudança vale em até 30 segundos por servidor (`JANELA_LIBERACOES_MS`). Tela aberta segue até a
   próxima ação, e aí o servidor recusa.
 
-**Modelo.** Enquanto existir, `src/app/(dashboard)/liberacao-teste/` (`page.tsx`, `actions.ts`) mostra
-as quatro peças juntas. Sai quando a primeira função real entrar.
+**Modelo.** A primeira função real é `despesas_conta_outro_cnpj`: o servidor decide com `liberadaParaGrupo`
+(`src/app/(dashboard)/despesas/open-finance.ts`) e o teste de banco é
+`src/lib/despesa-conta-outro-cnpj.db.test.ts`. Ela não tem menu, página nem ação: os passos 2 a 4 acima ainda
+não têm exemplo no código, e a primeira função que os usar vira o modelo (e traz o seu teste, abaixo).
 
-**Teste.** Os dois estados, ligada e desligada, com o papel real: menu, página e ação concordam
-(`src/lib/liberacao-gradual-uso.db.test.ts` é o modelo). Teste de banco que grava a liberação segura
-`travarChaveDeTeste()` (`src/test/trava-liberacao-de-teste.ts`) do `before` ao `after`: os arquivos do
-`test:db` rodam em paralelo no mesmo banco e dividem a chave de teste.
+**Teste.** Os dois estados, ligada e desligada, com o papel real: menu, página e ação concordam. Teste de banco
+que grava a liberação segura `travarChaveDeTeste()` (`src/test/trava-liberacao-de-teste.ts`) do `before` ao
+`after` (os arquivos do `test:db` rodam em paralelo no mesmo banco e dividem as linhas da liberação) e grava só
+por `src/test/semear-liberacao.ts` (`ligarLiberacao`, `desligarLiberacao`), que recusa gravar sem a trava. Os testes
+do mecanismo usam `CHAVE_DOS_TESTES` desse arquivo: a chave sair da lista quebra o `type-check` num ponto só.
 
 **Como remover.** Duas etapas, nesta ordem:
 1. PR que tira a chave da lista e as checagens (menu, página, ação). Sobe numa release.
 2. Só depois do deploy, o `admin_geral` exclui a linha pelo botão da tela `/admin/liberacao-gradual`
-   (o botão chega com o #365; sem ele, a linha fica no banco e é ignorada, porque a chave não está
-   mais na lista).
+   (bloco "Funções que já saíram daqui"). Enquanto não for excluída, a linha fica no banco e é
+   ignorada, porque a chave não está mais na lista.
 Por quê: a migração roda na produção antes do deploy; apagar a linha por migração desligaria a
 função para todos por alguns minutos, com o código antigo ainda no ar.
 

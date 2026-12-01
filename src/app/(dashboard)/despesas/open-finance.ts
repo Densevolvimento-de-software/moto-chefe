@@ -2,6 +2,8 @@ import { db } from '@/lib/db'
 import { despesasOpenFinance, despesasOfSyncStatus, despesas, lojas } from '@/lib/db/schema'
 import { buscarSaidasOpenFinance } from '@/lib/mcpai'
 import { contasLiberadasDespesa } from '@/lib/queries/despesa-contas-liberadas'
+import { linhasEmVigor } from '@/lib/despesa-contas-liberadas'
+import { liberadaParaGrupo } from '@/lib/liberacao-gradual'
 import { LOJA_GALPAO_MATRIZ_ID } from '@/lib/loja-galpao'
 import { parearReemissoes } from '@/lib/reemissao-saida'
 import { eq, and, gte, lte, desc, inArray, isNull } from 'drizzle-orm'
@@ -143,7 +145,9 @@ export async function sincronizarSaidas(
   if (cacheValido) return { ok: true, contasPuladas }
 
   const tBusca = performance.now()
-  const liberadas = await contasLiberadasDespesa(grupo.id)
+  // Liberação gradual (ADR-0022) pelo grupo que a rota já resolveu: desligada, a linha por conta é ignorada e o sync fica como era.
+  const chaveLigada = await liberadaParaGrupo('despesas_conta_outro_cnpj', grupo.id)
+  const liberadas = linhasEmVigor(await contasLiberadasDespesa(grupo.id), chaveLigada)
   const resultado = await buscarSaidasOpenFinance(desde, new Date(), grupo.cnpj, liberadas)
   medir('buscar_mcpai', tBusca)
   if (!resultado.ok) return { ok: false, erro: resultado.erro }

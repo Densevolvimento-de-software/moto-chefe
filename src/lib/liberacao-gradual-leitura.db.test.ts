@@ -3,7 +3,9 @@
 import { after, before, beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
+import { nomeDaLiberacao } from './liberacao-gradual-lista'
 import { apagarContasSemeadas, semearContaBase } from '@/test/semear-conta'
+import { CHAVE_DOS_TESTES, desligarLiberacao, desligarLiberacoesComPrefixo, ligarLiberacao } from '@/test/semear-liberacao'
 import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
 
 const url = process.env.TEST_DATABASE_URL
@@ -19,7 +21,7 @@ let leitura: typeof import('./liberacao-gradual-leitura')
 let casca: typeof import('./liberacao-gradual')
 let soltarTrava: () => Promise<void>
 
-const CHAVE = 'liberacao_de_teste'
+const CHAVE = CHAVE_DOS_TESTES
 const PREFIXO = 'LIBLEIT'
 const T0 = 1_000_000_000_000
 type Base = Awaited<ReturnType<typeof semearContaBase>>
@@ -45,8 +47,8 @@ before(async () => {
 // Chaves de sobra deste arquivo: prefixo próprio, para não apagar as de outro arquivo que roda em paralelo.
 const SOBRA = 'sobra_leitura_'
 async function limpar() {
-  await db.execute(sql`delete from liberacoes_gradual where chave = ${CHAVE} or chave like ${SOBRA + '%'}`)
-  casca.zerarMemoriaDasLiberacoes()
+  await desligarLiberacao(db, CHAVE)
+  await desligarLiberacoesComPrefixo(db, SOBRA)
 }
 beforeEach(limpar)
 
@@ -60,14 +62,11 @@ after(async () => {
 const funcaoDeTeste = async () => (await leitura.lerTelaDaLiberacao()).funcoes.find(f => f.chave === CHAVE)
 
 test('função da lista do código sem linha no banco aparece desligada, sem grupo marcado', async () => {
-  assert.deepEqual(await funcaoDeTeste(), { chave: CHAVE, nome: 'Liberação de teste', estado: 'desligada', idsMarcados: [], diasEmTodos: null })
+  assert.deepEqual(await funcaoDeTeste(), { chave: CHAVE, nome: nomeDaLiberacao(CHAVE), estado: 'desligada', idsMarcados: [], diasEmTodos: null })
 })
 
 test('só conta como marcado o grupo da lista da tela: ativo e de Conta ativa', async () => {
-  await db.execute(sql`insert into liberacoes_gradual (chave, estado) values (${CHAVE}, 'escolhidos')`)
-  for (const b of [ativo, inativo, contaDesativada]) {
-    await db.execute(sql`insert into liberacoes_gradual_grupos (chave, grupo_id) values (${CHAVE}, ${b.grupoId})`)
-  }
+  await ligarLiberacao(db, CHAVE, 'escolhidos', [ativo, inativo, contaDesativada].map(b => b.grupoId))
   const { funcoes } = await leitura.lerTelaDaLiberacao()
   const f = funcoes.find(x => x.chave === CHAVE)
   assert.equal(f?.estado, 'escolhidos')
@@ -76,7 +75,7 @@ test('só conta como marcado o grupo da lista da tela: ativo e de Conta ativa', 
 
 test('lê o estado de agora: uma mudança no banco aparece na hora, mesmo com a memória de 30 s já cheia', async () => {
   assert.equal(await casca.liberadaParaGrupo(CHAVE, ativo.grupoId, T0), false)
-  await db.execute(sql`insert into liberacoes_gradual (chave, estado) values (${CHAVE}, 'todos')`)
+  await ligarLiberacao(db, CHAVE, 'todos', [], { semZerarMemoria: true })
   assert.equal(await casca.liberadaParaGrupo(CHAVE, ativo.grupoId, T0), false, 'a memória ainda serve o estado de antes')
   assert.equal((await funcaoDeTeste())?.estado, 'todos')
 })
@@ -102,20 +101,21 @@ test('a lista de grupos sai ordenada por Conta e depois por grupo', async () => 
 
 // ---- #365: dias em "todos" e funções que saíram do código ----
 test('função em "todos": os dias contam do "desde", em dias de Brasília', async () => {
-  await db.execute(sql`insert into liberacoes_gradual (chave, estado, desde) values (${CHAVE}, 'todos', now() - interval '12 days')`)
+  await ligarLiberacao(db, CHAVE, 'todos', [], { desdeHaDias: 12 })
   assert.equal((await funcaoDeTeste())?.diasEmTodos, 12)
 })
 
 test('função desligada ou em grupos escolhidos não tem contagem, mesmo com "desde" antigo', async () => {
-  for (const estado of ['desligada', 'escolhidos']) {
-    await db.execute(sql`delete from liberacoes_gradual where chave = ${CHAVE}`)
-    await db.execute(sql`insert into liberacoes_gradual (chave, estado, desde) values (${CHAVE}, ${estado}, now() - interval '12 days')`)
+  for (const estado of ['desligada', 'escolhidos'] as const) {
+    await ligarLiberacao(db, CHAVE, estado, [], { desdeHaDias: 12 })
     assert.equal((await funcaoDeTeste())?.diasEmTodos, null, estado)
   }
 })
 
 test('sobras: a linha do banco que a lista do código não tem aparece com nome legível; a da lista nunca', async () => {
-  await db.execute(sql`insert into liberacoes_gradual (chave, estado) values (${CHAVE}, 'todos'), (${SOBRA + 'b_revisao'}, 'todos'), (${SOBRA + 'a_parcelas'}, 'desligada')`)
+  await ligarLiberacao(db, CHAVE, 'todos')
+  await ligarLiberacao(db, SOBRA + 'b_revisao', 'todos')
+  await ligarLiberacao(db, SOBRA + 'a_parcelas', 'desligada')
   const { sobras } = await leitura.lerTelaDaLiberacao()
   const minhas = sobras.filter(s => s.chave.startsWith(SOBRA))
   assert.deepEqual(minhas, [
@@ -126,15 +126,13 @@ test('sobras: a linha do banco que a lista do código não tem aparece com nome 
 })
 
 test('a sobra não entra na decisão: a função da lista segue respondendo igual', async () => {
-  await db.execute(sql`insert into liberacoes_gradual (chave, estado) values (${CHAVE}, 'todos'), (${SOBRA + 'x'}, 'todos')`)
+  await ligarLiberacao(db, CHAVE, 'todos')
+  await ligarLiberacao(db, SOBRA + 'x', 'todos')
   assert.equal(await casca.liberadaParaGrupo(CHAVE, ativo.grupoId, T0), true)
 })
 
 test('sobra com grupos marcados aparece uma vez só, não uma por grupo', async () => {
-  await db.execute(sql`insert into liberacoes_gradual (chave, estado) values (${SOBRA + 'com_grupos'}, 'escolhidos')`)
-  for (const b of [ativo, outraContaAtiva]) {
-    await db.execute(sql`insert into liberacoes_gradual_grupos (chave, grupo_id) values (${SOBRA + 'com_grupos'}, ${b.grupoId})`)
-  }
+  await ligarLiberacao(db, SOBRA + 'com_grupos', 'escolhidos', [ativo.grupoId, outraContaAtiva.grupoId])
   const { sobras } = await leitura.lerTelaDaLiberacao()
   assert.equal(sobras.filter(s => s.chave === SOBRA + 'com_grupos').length, 1)
 })

@@ -109,6 +109,7 @@ before(async () => {
 })
 
 after(async () => {
+  await esperarRegistros()
   await db.delete(apiAcessos).where(inArray(apiAcessos.userAgent, uas))
   await db.delete(apiAcessos).where(sql`chave_id = ${chaveId}`)
   await db.delete(apiLimite).where(sql`chave_id = ${chaveId}`)

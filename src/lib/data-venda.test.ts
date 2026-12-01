@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { dataBrParaIso, dataPuraBr, dataEHoraBrt, diaBrt, diaMesBr, diaCurtoBrt, diaEHoraBrt, fimDoDiaBrt, hojeBrt, inicioDoDiaBrt, mesBrt, parseDataInput, periodoDoMesBrt, primeiroDiaDoMesBrt, rotuloMesCurto, rotuloMesCurtoAA } from './data-venda'
+import { dataBrParaIso, dataPuraBr, dataEHoraBrt, dataEHoraComSegundosBrt, diaBrt, diaMesBr, diaCurtoBrt, diaEHoraBrt, fimDoDiaBrt, hojeBrt, inicioDoDiaBrt, mesBrt, parseDataInput, periodoDoMesBrt, primeiroDiaDoMesBrt, rotuloMesCurto, rotuloMesCurtoAA } from './data-venda'
 
 test('mesBrt: virada de mês à noite NÃO pula pro mês seguinte', () => {
   // 01/08 02:00Z = 31/07 23:00 em Brasília — ainda é julho.
@@ -186,4 +186,9 @@ test('periodoDoMesBrt: 29/02 de ano bissexto é dia válido; só o fim na URL co
 test('diaMesBr: dia e mês da data pura, sem passar pelo fuso', () => {
   assert.equal(diaMesBr('2026-10-09'), '09/10')
   assert.equal(diaMesBr('2026-01-31'), '31/01')
+})
+
+test('dataEHoraComSegundosBrt mostra os segundos, em Brasília, e a meia-noite como 00', () => {
+  assert.equal(dataEHoraComSegundosBrt('2026-11-30T19:09:53.000Z'), '30/11/2026 16:09:53')
+  assert.equal(dataEHoraComSegundosBrt('2026-11-30T03:00:05.000Z'), '30/11/2026 00:00:05')
 })

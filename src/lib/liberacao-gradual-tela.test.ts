@@ -8,22 +8,23 @@ import {
   ESTADO_DO_PEDIDO, estadoNaTela, filtrarFuncoes, montarFuncoes, NOME_DO_ESTADO, situacao, textoDaConfirmacao,
   type FuncaoDaTela, type GrupoDaTela,
 } from './liberacao-gradual-tela'
+import { CHAVE_DOS_TESTES } from '@/test/semear-liberacao'
 import type { LinhaLiberacao } from './liberacao-gradual-regra'
 
 const AGORA = new Date('2026-12-01T15:00:00Z')
 const LISTA = [
-  { chave: 'liberacao_de_teste', nome: 'Liberação de teste' },
+  { chave: CHAVE_DOS_TESTES, nome: 'Agenda nova' },
 ] as const
 const f = (estado: FuncaoDaTela['estado'], marcados = 0, nome = 'Agenda de entregas'): FuncaoDaTela =>
-  ({ chave: 'liberacao_de_teste', nome, estado, idsMarcados: Array.from({ length: marcados }, (_, i) => `g${i}`), diasEmTodos: null })
+  ({ chave: CHAVE_DOS_TESTES, nome, estado, idsMarcados: Array.from({ length: marcados }, (_, i) => `g${i}`), diasEmTodos: null })
 
 test('função da lista do código sem linha no banco aparece desligada', () => {
-  assert.deepEqual(montarFuncoes(LISTA, new Map(), new Set(), new Map(), AGORA), [{ chave: 'liberacao_de_teste', nome: 'Liberação de teste', estado: 'desligada', idsMarcados: [], diasEmTodos: null }])
+  assert.deepEqual(montarFuncoes(LISTA, new Map(), new Set(), new Map(), AGORA), [{ chave: CHAVE_DOS_TESTES, nome: 'Agenda nova', estado: 'desligada', idsMarcados: [], diasEmTodos: null }])
 })
 
 test('grupos marcados contam só os que estão na lista da tela (inativo ou de Conta desativada fica fora)', () => {
   const linha: LinhaLiberacao = { estado: 'escolhidos', gruposEscolhidos: ['g1', 'g2', 'g-inativo'] }
-  const [funcao] = montarFuncoes(LISTA, new Map([['liberacao_de_teste', linha]]), new Set(['g1', 'g2', 'g3']), new Map(), AGORA)
+  const [funcao] = montarFuncoes(LISTA, new Map([[CHAVE_DOS_TESTES, linha]]), new Set(['g1', 'g2', 'g3']), new Map(), AGORA)
   assert.equal(funcao.estado, 'escolhidos')
   assert.deepEqual(funcao.idsMarcados, ['g1', 'g2'])
 })
@@ -90,7 +91,7 @@ const GRUPOS = [
   G('a1', 'Aurora Litoral', 'A', 'Rede Aurora Motos'), G('a2', 'Aurora Serra', 'A', 'Rede Aurora Motos'),
   G('v1', 'Volt Urbano Centro', 'V', 'Volt Urbano'), G('t1', 'Trilha Verde Sul', 'T', 'Trilha Verde'),
 ]
-const comMarcados = (estado: FuncaoDaTela['estado'], ids: string[]): FuncaoDaTela => ({ chave: 'liberacao_de_teste', nome: 'Agenda', estado, idsMarcados: ids, diasEmTodos: null })
+const comMarcados = (estado: FuncaoDaTela['estado'], ids: string[]): FuncaoDaTela => ({ chave: CHAVE_DOS_TESTES, nome: 'Agenda', estado, idsMarcados: ids, diasEmTodos: null })
 const SEM_FILTRO = { contaId: '', ve: '' as const, busca: '' }
 const ids = (gs: GrupoDaTela[]) => gs.map(g => g.id)
 
@@ -166,8 +167,8 @@ test('situação em "todos" traz os dias; fora de "todos" não há contagem', ()
 })
 
 test('montarFuncoes: dias só no estado "todos"; desligada e escolhidos com "desde" antigo ficam sem contagem', () => {
-  const desde = new Map([['liberacao_de_teste', dias(12)]])
-  const com = (linha: LinhaLiberacao) => montarFuncoes(LISTA, new Map([['liberacao_de_teste', linha]]), new Set(), desde, AGORA)[0].diasEmTodos
+  const desde = new Map([[CHAVE_DOS_TESTES, dias(12)]])
+  const com = (linha: LinhaLiberacao) => montarFuncoes(LISTA, new Map([[CHAVE_DOS_TESTES, linha]]), new Set(), desde, AGORA)[0].diasEmTodos
   assert.equal(com({ estado: 'todos', gruposEscolhidos: [] }), 12)
   assert.equal(com({ estado: 'escolhidos', gruposEscolhidos: [] }), null)
   assert.equal(com({ estado: 'desligada', gruposEscolhidos: [] }), null)
@@ -180,9 +181,9 @@ test('nome legível da função que saiu do código: derivado da chave', () => {
 
 test('sobras: só o que o banco tem e a lista do código não tem, em ordem de chave; sem sobra, lista vazia', () => {
   assert.deepEqual(
-    separarSobras(['simulador_parcelas_v1', 'liberacao_de_teste', 'checklist_revisao'], LISTA),
+    separarSobras(['simulador_parcelas_v1', CHAVE_DOS_TESTES, 'checklist_revisao'], LISTA),
     [{ chave: 'checklist_revisao', nome: 'Checklist revisao' }, { chave: 'simulador_parcelas_v1', nome: 'Simulador parcelas v1' }],
   )
-  assert.deepEqual(separarSobras(['liberacao_de_teste'], LISTA), [])
+  assert.deepEqual(separarSobras([CHAVE_DOS_TESTES], LISTA), [])
   assert.deepEqual(separarSobras([], LISTA), [])
 })

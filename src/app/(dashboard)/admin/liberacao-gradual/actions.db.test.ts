@@ -8,6 +8,8 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
 import { apagarContasSemeadas, semearContaBase, semearGrupo, semearUsuario } from '@/test/semear-conta'
+import { nomeDaLiberacao, type EstadoLiberacao } from '@/lib/liberacao-gradual-lista'
+import { CHAVE_DOS_TESTES, desligarLiberacao, desligarLiberacoesComPrefixo, ligarLiberacao } from '@/test/semear-liberacao'
 import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
 
 const url = process.env.TEST_DATABASE_URL
@@ -33,7 +35,8 @@ let db: Db['db']
 let execRows: Db['execRows']
 let soltarTrava: () => Promise<void>
 
-const CHAVE = 'liberacao_de_teste'
+const CHAVE = CHAVE_DOS_TESTES
+const NOME = nomeDaLiberacao(CHAVE)
 const PREFIXO = 'LIBACT'
 const T0 = 1_000_000_000_000
 const u = () => randomUUID().slice(0, 8)
@@ -59,8 +62,8 @@ before(async () => {
 // Chaves de sobra deste arquivo: prefixo próprio, para não apagar as de outro arquivo que roda em paralelo.
 const SOBRA = 'sobra_acao_'
 async function limpar() {
-  await db.execute(sql`delete from liberacoes_gradual where chave = ${CHAVE} or chave like ${SOBRA + '%'}`)
-  casca.zerarMemoriaDasLiberacoes()
+  await desligarLiberacao(db, CHAVE)
+  await desligarLiberacoesComPrefixo(db, SOBRA)
 }
 beforeEach(limpar)
 
@@ -245,9 +248,9 @@ test('cada mudança gera uma linha no log, sem Conta nem grupo na linha; repetir
   assert.equal(logs.length, 3)
   assert.ok(logs.every(l => l.tipo === 'liberacao_alterada' && l.grupo_id === null && l.conta_id === null))
   const [grupoLog, ligou, desligou] = logs.map(l => l.detalhe as Record<string, unknown>)
-  assert.deepEqual(grupoLog, { acao: 'grupo', chave: CHAVE, nome: 'Liberação de teste', grupoId: contaA.grupoId, grupoNome: `${PREFIXO} A`, para: true })
-  assert.deepEqual(ligou, { acao: 'estado', chave: CHAVE, nome: 'Liberação de teste', de: 'escolhidos', para: 'todos', gruposApagados: 1 })
-  assert.deepEqual(desligou, { acao: 'estado', chave: CHAVE, nome: 'Liberação de teste', de: 'todos', para: 'desligada', gruposApagados: 0 })
+  assert.deepEqual(grupoLog, { acao: 'grupo', chave: CHAVE, nome: NOME, grupoId: contaA.grupoId, grupoNome: `${PREFIXO} A`, para: true })
+  assert.deepEqual(ligou, { acao: 'estado', chave: CHAVE, nome: NOME, de: 'escolhidos', para: 'todos', gruposApagados: 1 })
+  assert.deepEqual(desligou, { acao: 'estado', chave: CHAVE, nome: NOME, de: 'todos', para: 'desligada', gruposApagados: 0 })
 })
 
 test('dois pedidos iguais ao mesmo tempo (clique duplo): um grupo marcado e uma linha de log', async () => {
@@ -298,10 +301,7 @@ test('"Desligar" junto com marcar um grupo: ou desligada sem grupo, ou só o gru
 const sobra = (final: string) => `${SOBRA}${final}`
 const existe = async (chave: string) => (await execRows(sql`select 1 from liberacoes_gradual where chave = ${chave}`)).length === 1
 const gruposDe = async (chave: string) => (await execRows(sql`select grupo_id from liberacoes_gradual_grupos where chave = ${chave}`)).length
-const semearSobra = async (chave: string, estado: string, grupoIds: string[] = []) => {
-  await db.execute(sql`insert into liberacoes_gradual (chave, estado) values (${chave}, ${estado})`)
-  for (const g of grupoIds) await db.execute(sql`insert into liberacoes_gradual_grupos (chave, grupo_id) values (${chave}, ${g})`)
-}
+const semearSobra = (chave: string, estado: EstadoLiberacao, grupoIds: string[] = []) => ligarLiberacao(db, chave, estado, grupoIds)
 
 test('admin_geral exclui a sobra: apaga a linha e os grupos dela e registra uma linha no log, na mesma transação', async () => {
   const id = await admin()
