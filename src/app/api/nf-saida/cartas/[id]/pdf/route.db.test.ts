@@ -8,6 +8,7 @@ import { sql } from 'drizzle-orm'
 import { extractText } from 'unpdf'
 import { semearContaBase, semearUsuario } from '@/test/semear-conta'
 import { CHAVE, XML } from '@/test/carta-pdf-sintetica'
+import { semearNotaDeCartas } from '@/test/semear-carta-correcao'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) throw new Error('Use somente Postgres descartável local')
@@ -60,9 +61,6 @@ beforeEach(() => {
   }
 })
 
-type Linhas = { rows: { id: string }[] }
-const linhas = async (q: ReturnType<typeof sql>) => ((await db.execute(q)) as unknown as Linhas).rows
-
 async function conta(nome: string, { ambienteDoGrupo = 'Homologacao' } = {}) {
   const suf = randomUUID()
   const base = await semearContaBase(db, { prefixo: 'CARTAPDF396', nome: `${nome} ${suf}`, cnpj: suf })
@@ -73,14 +71,10 @@ async function conta(nome: string, { ambienteDoGrupo = 'Homologacao' } = {}) {
   const token = `tok-${suf}`
   await db.execute(sql`insert into notagateway_config (grupo_id, token, empresa_id, ambiente)
     values (${base.grupoId}, ${cifrar(token)}, ${empresaId}, ${ambienteDoGrupo})`)
-  const [nota] = await linhas(sql`insert into notas_fiscais_saida (venda_numero, grupo_id, id_externo, ambiente, status, numero, serie, chave, payload)
-    values (31001, ${base.grupoId}, ${'nf-' + suf}, 'Homologacao', 'Autorizada', '123', '1', ${CHAVE},
-      ${JSON.stringify({ cliente: { nome: 'COMPRADOR TESTE', cpfCnpj: '12345678909', endereco: { logradouro: 'Rua Dois', numero: '20', cidade: 'Itajubá', uf: 'MG' } } })}::jsonb)
-    returning id`)
-  const carta = async (situacao: 'autorizada' | 'pendente' | 'recusada', numero = 1) => (await linhas(sql`insert into notas_fiscais_saida_cartas
-    (nota_id, grupo_id, id_externo, ambiente, numero, correcao, situacao, status, protocolo)
-    values (${nota.id}, ${base.grupoId}, ${'cc-' + randomUUID()}, 'Homologacao', ${numero}, 'O modelo correto da moto é XYZ-2000.', ${situacao}, ${situacao === 'autorizada' ? 'Autorizada' : 'Processando'}, '135260000000001')
-    returning id`))[0].id
+  const { carta } = await semearNotaDeCartas(db, base.grupoId, {
+    sufixo: suf, chave: CHAVE,
+    cliente: { nome: 'COMPRADOR TESTE', cpfCnpj: '12345678909', endereco: { logradouro: 'Rua Dois', numero: '20', cidade: 'Itajubá', uf: 'MG' } },
+  })
   const como = (id: string, papel: string) => ({ id, papel, lojaId: base.lojaId, contaId: base.contaId, gruposAcesso: [], papeisExtras: [], modulosExtras: [] })
   return { ...base, empresaId, token, carta, comoAux: como(aux, 'aux_adm'), comoVendedor: como(vendedor, 'vendedor'), comoSocio: como(socio, 'admin_socio') }
 }

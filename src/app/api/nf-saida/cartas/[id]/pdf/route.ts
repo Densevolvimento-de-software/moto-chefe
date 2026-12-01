@@ -1,11 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { and, eq } from 'drizzle-orm'
-import { db } from '@/lib/db'
-import { grupos, notasFiscaisSaida, notasFiscaisSaidaCartas } from '@/lib/db/schema'
 import { getUsuarioLogado } from '@/lib/auth'
 import { contaDoEditor, podeUsuarioVerGrupo } from '@/lib/grupo'
 import { ehUuid } from '@/lib/uuid'
 import { configNotaGateway, consultarCartaCorrecao, dadosDaEmpresaNaNg, xmlCartaCorrecao } from '@/lib/notagateway/client'
+import { cartaAutorizadaDaConta } from '@/lib/notagateway/carta-pdf-leitura'
 import { divergenciaDeAmbiente } from '@/lib/notagateway/ambiente'
 import { montarCartaPdf } from '@/lib/notagateway/carta-pdf-dados'
 import { gerarCartaPdf } from '@/lib/notagateway/carta-pdf'
@@ -13,26 +11,6 @@ import { podeOperarNfSaida } from '@/app/(dashboard)/vendas/papeis-nf-saida'
 
 const NAO_ENCONTRADA = { error: 'Não encontrada' }
 const FALHA_NA_MONTAGEM = 'Não deu para montar o PDF da carta agora. Tente de novo em alguns minutos ou baixe o XML da carta.'
-
-/** A carta autorizada, lida já dentro da Conta do usuário; outra Conta e id inexistente dão o mesmo `undefined`. */
-async function cartaAutorizadaDaConta(id: string, contaId: string | null) {
-  const [linha] = await db.select({
-    carta: notasFiscaisSaidaCartas,
-    numeroNf: notasFiscaisSaida.numero,
-    chaveNf: notasFiscaisSaida.chave,
-    payloadNf: notasFiscaisSaida.payload,
-  })
-    .from(notasFiscaisSaidaCartas)
-    .innerJoin(notasFiscaisSaida, eq(notasFiscaisSaida.id, notasFiscaisSaidaCartas.notaId))
-    .innerJoin(grupos, eq(grupos.id, notasFiscaisSaidaCartas.grupoId))
-    .where(and(
-      eq(notasFiscaisSaidaCartas.id, id),
-      eq(notasFiscaisSaidaCartas.situacao, 'autorizada'),
-      contaId ? eq(grupos.contaId, contaId) : undefined,
-    ))
-    .limit(1)
-  return linha
-}
 
 /**
  * PDF da carta de correção (#396), gerado a cada clique a partir do XML da Nota Gateway (que não entrega PDF).
