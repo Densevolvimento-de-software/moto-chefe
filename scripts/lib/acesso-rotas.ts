@@ -35,10 +35,14 @@ export function usuariosDaMatriz(json: string | undefined): UsuarioMatriz[] {
 
 export const ROTAS_MATRIZ: string[] =[...new Set(ITENS.filter(i => !i.semTela).map(i => i.href))]
 
-export type Esperado = 'abre' | 'volta'
+export type Esperado = 'abre' | 'volta' | 'nao_encontrada'
 
-/** O usuário do seed não tem módulo extra nem bloqueado: vale a regra do papel. */
+/**
+ * O usuário do seed não tem módulo extra nem bloqueado: vale a regra do papel. Rota com liberação
+ * gradual (#363): a matriz roda com a liberação desligada, e aí a página é "não encontrado" para todo papel.
+ */
 export function esperado(papel: string, href: string): Esperado {
+  if (ITENS.some(i => i.href === href && i.liberacao)) return 'nao_encontrada'
   return podeAcessar({ papel }, href, {}) ? 'abre' : 'volta'
 }
 
@@ -61,6 +65,10 @@ export function falhaDaVisita(esperado: Esperado, v: VisitaMatriz, destino = '/d
   if (v.status >= 500) return `status ${v.status}`
   if (v.caminhoFinal.startsWith('/login')) return 'caiu no /login'
   if (v.telaDeErro) return 'mostrou "Erro ao carregar a página"'
+  if (esperado === 'nao_encontrada') {
+    if (v.caminhoFinal !== v.href) return `esperava "não encontrado" e foi para ${v.caminhoFinal}`
+    return v.status === 404 ? null : `esperava "não encontrado" e veio status ${v.status}`
+  }
   if (esperado === 'volta' && v.caminhoFinal !== destino) return `sem permissão e ficou em ${v.caminhoFinal}`
   if (esperado === 'abre' && v.caminhoFinal !== v.href) return `com permissão e foi para ${v.caminhoFinal}`
   return null
