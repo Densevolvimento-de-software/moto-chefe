@@ -240,8 +240,10 @@ release (ADR-0022, termo no `CONTEXT.md`).
    todo papel, inclusive `admin_geral` (decisão do Luis, #363). Depois, `podeAcessarComLiberacao`
    (`src/lib/navegacao-servidor.ts`) para o papel. A matriz rota x papel (`esperado` em
    `scripts/lib/acesso-rotas.ts`) já reconhece essa tela.
-4. Ação: primeira linha, `exigirLiberacaoAcao(usuario, chave)`. Desligada recusa com
-   `MENSAGEM_LIBERACAO_DESLIGADA`.
+4. Ação, nesta ordem (como `liberacao-teste/actions.ts`): `getUsuarioLogado()` (login),
+   `exigirLiberacaoAcao(usuario, chave)` (liberação; desligada recusa com
+   `MENSAGEM_LIBERACAO_DESLIGADA`) e `podeAcessarComLiberacao(usuario, href)` (papel, recusa com
+   `RecusaUsuario`).
 
 **Qual grupo vale.**
 - Menu, página e ação sem registro: o grupo ativo da sessão (`liberadaNaSessao`).
@@ -263,7 +265,7 @@ as quatro peças juntas. Sai quando a primeira função real entrar.
 
 **Como remover.** Duas etapas, nesta ordem:
 1. PR que tira a chave da lista e as checagens (menu, página, ação). Sobe numa release.
-2. Só depois do deploy, o `admin_geral` exclui a linha pelo botão da tela `/admin/liberacao-gradual`.
+2. Só depois do deploy, o `admin_geral` exclui a linha pelo botão da tela `/admin/liberacao-gradual`
 Por quê: a migração roda na produção antes do deploy; apagar a linha por migração desligaria a
 função para todos por alguns minutos, com o código antigo ainda no ar.
 
