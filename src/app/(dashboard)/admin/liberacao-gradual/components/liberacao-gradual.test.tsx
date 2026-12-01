@@ -14,9 +14,9 @@ after(desmontarDom)
 type Resposta = { ok: true; dados?: unknown } | { ok: false; erro: string }
 const PADRAO = async (): Promise<Resposta> => ({ ok: true })
 let respostaEstado: () => Promise<Resposta> = PADRAO
-let respostaGrupo: () => Promise<Resposta> = PADRAO
+let respostaGrupo: (entrada: unknown) => Promise<Resposta> = PADRAO
 const mudarEstado = mock.fn(async (_entrada: unknown): Promise<Resposta> => respostaEstado())
-const alternarGrupo = mock.fn(async (_entrada: unknown): Promise<Resposta> => respostaGrupo())
+const alternarGrupo = mock.fn(async (entrada: unknown): Promise<Resposta> => respostaGrupo(entrada))
 mock.module('../actions', { namedExports: { mudarEstadoAction: (e: unknown) => mudarEstado(e), alternarGrupoAction: (e: unknown) => alternarGrupo(e) } })
 
 const montados: (() => Promise<void>)[] = []
@@ -431,6 +431,40 @@ test('com o filtro "Só quem vê", o grupo que acabou de ser desmarcado fica na 
     await act(async () => { mock.timers.tick(MS_DO_SALVO) })
     assert.equal(linhaDoGrupo('Grupo 1'), null, 'passado o "Salvo", o grupo obedece ao filtro')
     assert.equal(contadorDeGrupos(), '3 de 30 grupos')
+  } finally {
+    mock.timers.reset()
+  }
+})
+
+// Teste de proteção (sem vermelho antes): o hook guarda um pedido e um "Salvo" por grupo. Fica vermelho se o "Salvo"
+// for um valor só da tela (o de A iria para B) ou se o pedido de A for perdido quando B grava.
+test('dois grupos mexidos em sequência rápida: cada um com o seu "Salvando", o seu "Salvo" e o seu tempo', async () => {
+  const { MS_DO_SALVO } = await import('./use-gravacao-de-grupos')
+  const { act } = await import('react')
+  const liberar: Record<string, () => void> = {}
+  respostaGrupo = (e: unknown) => new Promise<Resposta>(r => { liberar[(e as { grupoId: string }).grupoId] = () => r({ ok: true }) })
+  await abrirAgenda()
+  mock.timers.enable({ apis: ['setTimeout'] })
+  try {
+    await clicar(interruptorDe('Grupo 5'))
+    await clicar(interruptorDe('Grupo 6'))
+    assert.equal(alternarGrupo.mock.callCount(), 2, 'o segundo grupo não esperou o primeiro')
+    assert.ok(textoDaLinha('Grupo 5')?.includes('Salvando') && textoDaLinha('Grupo 6')?.includes('Salvando'))
+    // B termina primeiro: o "Salvo" é só dele, e A segue gravando com o valor pedido.
+    await act(async () => { liberar.g6() })
+    assert.equal(textoDaLinha('Grupo 6'), 'Grupo 6Salvo')
+    assert.ok(textoDaLinha('Grupo 5')?.includes('Salvando'))
+    assert.equal(interruptorDe('Grupo 5')?.getAttribute('aria-checked'), 'true', 'o pedido de A não se perdeu')
+    // Passa um tempo e A termina: o "Salvo" de A conta a partir de agora, não a partir do de B.
+    await act(async () => { mock.timers.tick(1000) })
+    await act(async () => { liberar.g5() })
+    assert.equal(textoDaLinha('Grupo 5'), 'Grupo 5Salvo')
+    assert.equal(textoDaLinha('Grupo 6'), 'Grupo 6Salvo')
+    await act(async () => { mock.timers.tick(MS_DO_SALVO - 1000) })
+    assert.equal(textoDaLinha('Grupo 6'), 'Grupo 6Vê', 'o "Salvo" de B acabou no tempo dele')
+    assert.equal(textoDaLinha('Grupo 5'), 'Grupo 5Salvo', 'o de A ainda tem 1 s')
+    await act(async () => { mock.timers.tick(1000) })
+    assert.equal(textoDaLinha('Grupo 5'), 'Grupo 5Vê')
   } finally {
     mock.timers.reset()
   }
