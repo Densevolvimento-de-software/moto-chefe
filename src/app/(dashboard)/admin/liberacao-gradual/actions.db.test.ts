@@ -370,19 +370,22 @@ test('excluir o que já não existe responde ok e não grava log; excluir duas v
   assert.equal((await logsDe(id)).length, 1)
 })
 
-test('depois de excluir: a sobra some da tela e a função da lista, ligada para todos, segue liberada', async () => {
+test('depois de excluir: a sobra some da tela, a função da lista segue liberada e a memória é zerada', async () => {
   await admin()
   await semearSobra(CHAVE, 'todos')
-  await semearSobra(sobra('g'), 'todos')
-  await semearSobra(sobra('h'), 'todos')
-  assert.equal(await casca.liberadaParaGrupo(CHAVE, contaA.grupoId, T0), true)
+  for (const final of ['g', 'h', 'j']) await semearSobra(sobra(final), 'todos')
+  const vendo = (grupoId: string) => casca.liberadaParaGrupo(CHAVE, grupoId, T0)
+  assert.equal(await vendo(contaA.grupoId), true)
   await actions.excluirSobraAction({ chave: sobra('g') })
-  assert.equal(await casca.liberadaParaGrupo(CHAVE, contaA.grupoId, T0 + 60_000), true)
-  assert.equal(await casca.liberadaParaGrupo(CHAVE, contaB.grupoId, T0 + 60_000), true)
+  assert.deepEqual([await vendo(contaA.grupoId), await vendo(contaB.grupoId)], [true, true], 'a função da lista segue igual')
+  // Muda a função da lista por fora, com a memória cheia: só uma memória zerada deixa a próxima leitura ver isso.
+  await db.execute(sql`update liberacoes_gradual set estado = 'desligada' where chave = ${CHAVE}`)
+  assert.equal(await vendo(contaA.grupoId), true, 'antes da exclusão, a memória ainda serve o estado velho')
+  await actions.excluirSobraAction({ chave: sobra('h') })
+  assert.equal(await vendo(contaA.grupoId), false, 'no mesmo instante: a exclusão zerou a memória')
   const { lerTelaDaLiberacao } = await import('@/lib/liberacao-gradual-leitura')
   const chaves = (await lerTelaDaLiberacao()).sobras.map(s => s.chave)
-  assert.equal(chaves.includes(sobra('g')), false)
-  assert.equal(chaves.includes(sobra('h')), true)
+  assert.deepEqual([sobra('g'), sobra('h'), sobra('j')].map(c => chaves.includes(c)), [false, false, true])
 })
 
 test('a gravação também recusa a chave da lista, para o caso de alguém chamá-la sem passar pela leitura do pedido', async () => {
