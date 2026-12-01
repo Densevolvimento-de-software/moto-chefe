@@ -4,6 +4,7 @@ import { PAPEL_FABRICA } from '@/lib/login-fabrica'
 import { ROTA_ACESSOS_FABRICA } from '@/lib/acessos-fabrica'
 import { ROTA_LIBERACAO_GRADUAL } from '@/lib/liberacao-gradual-mudanca'
 import { ROTA_CHAVE_MOTOCHEFE, ROTA_LOJAS_MOTOCHEFE } from '@/lib/motochefe-marcacao'
+import type { ChaveLiberacao } from '@/lib/liberacao-gradual-lista'
 import {
   ArrowLeftRight, BarChart3, Bike, Building2, CalendarDays, CalendarRange,
   ClipboardList, CreditCard, Database, FileBarChart, FileSpreadsheet, FileText, Receipt,
@@ -32,6 +33,12 @@ export type ItemNav = {
   destaque?: true
   /** Permissão não sai da tabela; quem chama informa em RegrasProprias. */
   regraPropria?: true
+  /**
+   * Liberação gradual (ADR-0022) que governa o item: desligada para o grupo, some do menu e dos hubs
+   * para todo papel. Ligada, o papel de `papeis` continua valendo. Vem com `regraPropria`, que o
+   * tira do seletor de módulo por pessoa.
+   */
+  liberacao?: ChaveLiberacao
   /** Some do menu e dos hubs, mas a rota continua liberada para quem tem a permissão. */
   oculto?: true
   /**
@@ -156,6 +163,7 @@ export const ITENS: ItemNav[] = [
   { id: 'metas',          href: '/admin/metas',    label: 'Metas',             icon: Target,        categoria: 'gestao',       papeis: GESTORES },
   { id: 'calendario',     href: '/calendario',     label: 'Calendário',        icon: CalendarRange, categoria: 'gestao',       papeis: BASICO },
   { id: 'avaliacoes-google', href: '/admin/avaliacoes-google', label: 'Avaliações Google', icon: Star, categoria: 'gestao', papeis: ADMINS, soPeloPapel: true },
+  { id: 'liberacao-teste', href: '/liberacao-teste', label: 'Liberação de teste', icon: FlaskConical, categoria: 'gestao', papeis: GESTORES, regraPropria: true, soPeloPapel: true, liberacao: 'liberacao_de_teste' },
   { id: 'comunicados',    href: '/admin/comunicados', label: 'Comunicados',    icon: Megaphone,     categoria: 'gestao',       papeis: ADMINS },
   { id: 'veiculos-historico', href: '/admin/veiculos-historico', label: 'Histórico de Veículos', icon: FileText, categoria: 'gestao', papeis: ADMINS, oculto: true },
   { id: 'acoes',          href: '/admin/acoes',    label: 'Ações',             icon: Database,      categoria: 'gestao',       papeis: SUPER, oculto: true },
@@ -223,7 +231,9 @@ function visivel(item: ItemNav, usuario: UsuarioNav, regras: RegrasProprias): bo
   // liberam por modulosExtras não passam pelo middleware).
   if (usuario.papel === PAPEL_FABRICA) return item.href === ROTA_PAINEL_FABRICA
   if (usuario.grupoLiberado && FORA_DA_PERSONA.includes(item.id)) return false
-  if (item.regraPropria) return regras[item.id] === true
+  if (item.liberacao) {
+    if (regras[item.id] !== true) return false
+  } else if (item.regraPropria) return regras[item.id] === true
   if (item.soAdminGeral) return usuario.papel === 'admin_geral'
   if (!item.soPeloPapel && liberavelPara(item, usuario.papel) && (usuario.modulosExtras ?? []).includes(item.id)) return true
   return item.papeis.some(p => temPapelNav(usuario, p))
