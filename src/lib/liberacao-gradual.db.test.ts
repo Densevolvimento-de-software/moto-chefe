@@ -31,6 +31,11 @@ let contaB: Base
 before(async () => {
   ;({ db, execRows } = await import('@/lib/db'))
   casca = await import('./liberacao-gradual')
+  // Antes de qualquer limpeza ou gravação deste arquivo: a migração 0214 não pode ter ligado a chave de teste.
+  const [antes] = await execRows(sql`select
+    (select count(*) from liberacoes_gradual where chave = ${CHAVE})::int as liberacoes,
+    (select count(*) from liberacoes_gradual_grupos where chave = ${CHAVE})::int as grupos`)
+  assert.deepEqual([antes.liberacoes, antes.grupos], [0, 0], 'a migração 0214 não liga nem vincula grupo à chave de teste')
   contaA = await db.transaction(tx => semearContaBase(tx, { prefixo: PREFIXO, nome: 'A', cnpj: '00000000000111' }))
   contaB = await db.transaction(tx => semearContaBase(tx, { prefixo: PREFIXO, nome: 'B', cnpj: '00000000000222' }))
 })
