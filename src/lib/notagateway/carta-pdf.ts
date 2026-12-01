@@ -14,11 +14,27 @@ const FONTE_NEGRITO = 'Helvetica-Bold'
 type Doc = InstanceType<typeof PDFDocument>
 type Quadro = { rotulo: string; valor: string; peso: number }
 
+const TAMANHOS_DO_VALOR = [9, 8, 7, 6]
+const RESPIRO = 12
+
+/**
+ * Dado fiscal não se corta: o valor reduz a fonte até caber numa linha e, no menor tamanho,
+ * quebra linha e a fileira cresce.
+ */
+function ajustarValor(doc: Doc, valor: string, largura: number): { tamanho: number; altura: number } {
+  const util = largura - RESPIRO
+  const cabe = TAMANHOS_DO_VALOR.find(t => doc.font(FONTE).fontSize(t).widthOfString(valor) <= util)
+  if (cabe) return { tamanho: cabe, altura: ALTURA_LINHA }
+  const menor = TAMANHOS_DO_VALOR[TAMANHOS_DO_VALOR.length - 1]
+  doc.font(FONTE).fontSize(menor)
+  return { tamanho: menor, altura: Math.max(ALTURA_LINHA, 13 + doc.heightOfString(valor, { width: util }) + 4) }
+}
+
 /** Quadro com o rótulo miúdo em cima e o valor embaixo. */
-function quadro(doc: Doc, x: number, y: number, largura: number, altura: number, rotulo: string, valor: string) {
+function quadro(doc: Doc, x: number, y: number, largura: number, altura: number, rotulo: string, valor: string, tamanho: number) {
   doc.rect(x, y, largura, altura).stroke()
   doc.font(FONTE).fontSize(6).text(rotulo, x + 3, y + 3, { width: largura - 6, lineBreak: false })
-  doc.font(FONTE).fontSize(9).text(valor, x + 6, y + 13, { width: largura - 12, height: altura - 14, lineBreak: false, ellipsis: true })
+  doc.font(FONTE).fontSize(tamanho).text(valor, x + 6, y + 13, { width: largura - RESPIRO })
 }
 
 /** Posição e largura de cada quadro, repartindo `largura` na proporção dos pesos. Puro. */
@@ -32,12 +48,13 @@ export function posicoes(pesos: number[], largura: number, inicio = 0): { x: num
 
 const larguraUtil = (doc: Doc) => doc.page.width - 2 * MARGEM
 
-/** Uma fileira de quadros que juntos ocupam `largura` (a da página útil, por padrão). */
+/** Uma fileira de quadros que juntos ocupam `largura` (a da página útil, por padrão); cresce se um valor pedir. */
 function fileira(doc: Doc, y: number, quadros: Quadro[], largura = larguraUtil(doc)): number {
-  posicoes(quadros.map(q => q.peso), largura, MARGEM).forEach((p, i) => {
-    quadro(doc, p.x, y, p.largura, ALTURA_LINHA, quadros[i].rotulo, quadros[i].valor)
-  })
-  return y + ALTURA_LINHA
+  const lugares = posicoes(quadros.map(q => q.peso), largura, MARGEM)
+  const ajustes = quadros.map((q, i) => ajustarValor(doc, q.valor, lugares[i].largura))
+  const altura = Math.max(...ajustes.map(a => a.altura))
+  lugares.forEach((p, i) => quadro(doc, p.x, y, p.largura, altura, quadros[i].rotulo, quadros[i].valor, ajustes[i].tamanho))
+  return y + altura
 }
 
 function titulo(doc: Doc, y: number, texto: string): number {

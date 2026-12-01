@@ -76,3 +76,14 @@ test('posicoes reparte a largura na proporção dos pesos, a partir do início, 
   assert.deepEqual(posicoes([1, 3], 400, 10), [{ x: 10, largura: 100 }, { x: 110, largura: 300 }])
   assert.deepEqual(posicoes([2], 50), [{ x: 0, largura: 50 }])
 })
+
+test('valor comprido (endereço de 120 caracteres) aparece inteiro: dado fiscal não é cortado com reticências', async () => {
+  const logradouro = Array.from({ length: 15 }, (_, i) => `Trecho${i}`).join(' ') + ' Final'
+  const endereco = `${logradouro}, 20`
+  assert.ok(endereco.length >= 100)
+  const destinatario = { ...(entrada.destinatario as object), endereco: { logradouro, numero: '20', bairro: 'Jardim', cep: '37500000', cidade: 'Itajubá', uf: 'MG' } }
+  const { text, totalPages } = await lerPdf(dadosDaCarta({ destinatario }))
+  assert.equal(totalPages, 1)
+  assert.ok(text.includes(endereco), 'o endereço foi cortado')
+  assert.ok(!text.includes('…') && !text.includes('...'))
+})
