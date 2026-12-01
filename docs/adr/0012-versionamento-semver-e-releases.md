@@ -1,6 +1,6 @@
 # 0012. Versionamento SemVer, uma release a cada promoção para a `main`
 
-- **Status:** Aceita
+- **Status:** Revisada por [0022](0022-liberacao-gradual-por-grupo.md)
 - **Data da decisão:** 2026-10-06
 - **Fontes:** sessão de definição de convenções de GitHub com o Luis (2026-10-06), `CONTRIBUTING.md`
   ("Issues, quadro e releases")

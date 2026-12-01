@@ -47,7 +47,8 @@ Cada item vira ADR curto em `docs/adr/` na fase 11; aqui é o registro de refer�
 - D11. Rulesets em `dev` e `main`: PR obrigatório, checks `ci` e Vercel obrigatórios, sem force-push, sem deleção. **Bypass** só para o papel admin do repo e só em dois casos: CI indisponível/quebrado por causa alheia ao código durante incidente em produção, ou revert travado. Todo bypass gera issue no mesmo dia e o CI roda depois. Hotfix normal não é bypass.
 - D12. PRs do Luis: CI verde + comentários da revisão IA lidos, sem aprovador obrigatório. PRs do Cesar: Luis revisa. Template de PR de 5 linhas (o que muda, migração?, testado no staging?, diálogo/Server Action testado no navegador?, tamanho justificado?).
 - D13. Diretriz de tamanho de PR em `CONTRIBUTING.md` (alvo ≤ ~400 linhas de produção; > 500 só com justificativa; alerta, não bloqueio; não contam testes, docs, gerados, lockfiles, renomeações; uma responsabilidade por PR; refactor separado de comportamento). Action que conta linhas de produção e rotula `pr/grande` acima de 400 com comentário, nunca falha.
-- D14. Feature flags: **adiado**; registrado como pendência. Provável resposta futura: tabela por grupo.
+- D14. Feature flags: **decidido em 30/11/2026** no [ADR-0022](../adr/0022-liberacao-gradual-por-grupo.md)
+  (Liberação gradual por grupo, no banco do MOVA). Ainda não implementado (#243).
 
 **CI**
 - D15. Fase A (`ci.yml`): `pull_request` para `dev`/`main` e `push` em `dev`/`main`; jobs `type-check`, `test`, `build`, **gitleaks** (bloqueante), **knip** e **`npm audit`** (aviso, `continue-on-error`, até limpar libs mortas e trocar `xlsx`); Node 24; `concurrency` cancelando run anterior do mesmo PR; zero secrets.
