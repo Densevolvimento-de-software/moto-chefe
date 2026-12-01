@@ -31,6 +31,9 @@ liberada para ele. A exceção é de leitura de extrato bancário, por grupo.
   vale para este caso.
 - **Do mesmo dono.** A conta é de outra empresa do mesmo dono do grupo, e o dono autorizou a leitura
   do extrato antes de a liberação ser ligada em produção. Conta de terceiro está fora.
+- **Titular fora do MOVA.** Condição: o titular da conta não é CNPJ de grupo de outra Conta do MOVA,
+  e o responsável técnico confere isso ao liberar. Se for, a leitura passa a ser entre Contas e o
+  ADR-0018 precisa ser revisado.
 - **Só com chave própria do mcp.ai do grupo.** Com a chave global, a conta de outro CNPJ não entra.
   É a mesma trava do PIX e a mesma regra do ADR-0018 para a chave de integração.
 - **Uma conta vale em um grupo por vez.** Liberar uma conta já liberada em outro grupo é recusado,
