@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
 import { apagarContasSemeadas, semearContaBase, semearGrupo } from '@/test/semear-conta'
+import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
 import type { ChaveLiberacao } from './liberacao-gradual-lista'
 
 const url = process.env.TEST_DATABASE_URL
@@ -19,6 +20,7 @@ type Casca = typeof import('./liberacao-gradual')
 let db: Db['db']
 let execRows: Db['execRows']
 let casca: Casca
+let soltarTrava: () => Promise<void>
 
 const CHAVE: ChaveLiberacao = 'liberacao_de_teste'
 const ORFA = 'chave_removida'
@@ -30,6 +32,8 @@ let contaB: Base
 
 before(async () => {
   ;({ db, execRows } = await import('@/lib/db'))
+  // A #364 grava a mesma chave de teste em outro arquivo: um espera o outro terminar.
+  soltarTrava = await travarChaveDeTeste()
   casca = await import('./liberacao-gradual')
   // Antes de qualquer limpeza ou gravação deste arquivo: a migração 0214 não pode ter ligado a chave de teste.
   const [antes] = await execRows(sql`select
@@ -227,5 +231,6 @@ test('relógio que volta: a foto de um instante futuro é relida, não servida p
 after(async () => {
   await limpar()
   await apagarContasSemeadas(db, { contaIds: [contaA.contaId, contaB.contaId], prefixo: PREFIXO })
+  await soltarTrava()
   await (globalThis as { __pgPool?: { end(): Promise<void> } }).__pgPool?.end()
 })
