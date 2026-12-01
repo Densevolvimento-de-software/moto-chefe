@@ -69,9 +69,15 @@ test('o login da fábrica vai ao painel antes da página: na rota com liberaçã
   assert.equal(esperado(PAPEL_FABRICA, '/liberacao-teste'), 'volta')
 })
 
-test('"não encontrado": passa com status 404 na própria rota; Dashboard, 200 ou tela de erro falham', () => {
-  const rota = { href: '/liberacao-teste', status: 404, telaDeErro: false }
-  assert.equal(falhaDaVisita('nao_encontrada', { ...rota, caminhoFinal: '/liberacao-teste' }), null)
-  assert.equal(falhaDaVisita('nao_encontrada', { ...rota, caminhoFinal: '/dashboard' }), 'esperava "não encontrado" e foi para /dashboard')
-  assert.equal(falhaDaVisita('nao_encontrada', { ...rota, caminhoFinal: '/liberacao-teste', status: 200 }), 'esperava "não encontrado" e veio status 200')
+test('"não encontrado" (decisão do Luis na #363): 404, ou 200 com a tela de não encontrado na própria rota', () => {
+  const rota = { href: '/liberacao-teste', caminhoFinal: '/liberacao-teste', telaDeErro: false, telaNaoEncontrada: false }
+  assert.equal(falhaDaVisita('nao_encontrada', { ...rota, status: 404 }), null)
+  assert.equal(falhaDaVisita('nao_encontrada', { ...rota, status: 200, telaNaoEncontrada: true }), null)
+  assert.equal(falhaDaVisita('nao_encontrada', { ...rota, status: 200 }), 'esperava "não encontrado" e veio status 200 sem a tela de não encontrado')
+  assert.equal(
+    falhaDaVisita('nao_encontrada', { ...rota, status: 200, telaNaoEncontrada: true, caminhoFinal: '/dashboard' }),
+    'esperava "não encontrado" e foi para /dashboard')
+  assert.equal(
+    falhaDaVisita('nao_encontrada', { ...rota, status: 200, telaDeErro: true }),
+    'mostrou "Erro ao carregar a página"')
 })

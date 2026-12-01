@@ -53,6 +53,8 @@ export type VisitaMatriz = {
   status: number | null
   /** A tela de erro do (dashboard)/error.tsx apareceu. */
   telaDeErro: boolean
+  /** A tela padrão de "não encontrado" do Next apareceu (texto exato dela; página comum e tela de erro não têm). */
+  telaNaoEncontrada?: boolean
 }
 
 /** Para onde volta quem abre uma rota sem acesso: o login da fábrica, ao painel dele. */
@@ -68,7 +70,9 @@ export function falhaDaVisita(esperado: Esperado, v: VisitaMatriz, destino = '/d
   if (v.telaDeErro) return 'mostrou "Erro ao carregar a página"'
   if (esperado === 'nao_encontrada') {
     if (v.caminhoFinal !== v.href) return `esperava "não encontrado" e foi para ${v.caminhoFinal}`
-    return v.status === 404 ? null : `esperava "não encontrado" e veio status ${v.status}`
+    // Dentro do dashboard o loading.tsx começa a resposta antes da página: status 200 com a tela (decisão do Luis, #363).
+    if (v.status === 404 || (v.status === 200 && v.telaNaoEncontrada)) return null
+    return `esperava "não encontrado" e veio status ${v.status} sem a tela de não encontrado`
   }
   if (esperado === 'volta' && v.caminhoFinal !== destino) return `sem permissão e ficou em ${v.caminhoFinal}`
   if (esperado === 'abre' && v.caminhoFinal !== v.href) return `com permissão e foi para ${v.caminhoFinal}`
