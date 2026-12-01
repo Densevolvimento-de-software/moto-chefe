@@ -129,3 +129,12 @@ test('a sobra não entra na decisão: a função da lista segue respondendo igua
   await db.execute(sql`insert into liberacoes_gradual (chave, estado) values (${CHAVE}, 'todos'), (${SOBRA + 'x'}, 'todos')`)
   assert.equal(await casca.liberadaParaGrupo(CHAVE, ativo.grupoId, T0), true)
 })
+
+test('sobra com grupos marcados aparece uma vez só, não uma por grupo', async () => {
+  await db.execute(sql`insert into liberacoes_gradual (chave, estado) values (${SOBRA + 'com_grupos'}, 'escolhidos')`)
+  for (const b of [ativo, outraContaAtiva]) {
+    await db.execute(sql`insert into liberacoes_gradual_grupos (chave, grupo_id) values (${SOBRA + 'com_grupos'}, ${b.grupoId})`)
+  }
+  const { sobras } = await leitura.lerTelaDaLiberacao()
+  assert.equal(sobras.filter(s => s.chave === SOBRA + 'com_grupos').length, 1)
+})

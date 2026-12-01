@@ -79,6 +79,22 @@ test('todos: vale para o grupo de hoje e para o grupo criado depois', async () =
   assert.equal(await casca.liberadaParaGrupo(CHAVE, novo.grupoId, T0), true)
 })
 
+test('lerLinhasDoBanco: uma consulta com o "desde" e com a chave fora da lista; lerLinhas segue ignorando a de fora', async () => {
+  await gravar('escolhidos', [contaA.grupoId, contaB.grupoId])
+  await gravar('todos', [], ORFA)
+  await db.execute(sql`update liberacoes_gradual set desde = now() - interval '5 days' where chave = ${ORFA}`)
+  const linhas = (await casca.lerLinhasDoBanco(db)).filter(l => [CHAVE, ORFA].includes(l.chave))
+  assert.deepEqual(
+    linhas.map(l => [l.chave, l.estado, l.grupoId]).sort(),
+    [[CHAVE, 'escolhidos', contaA.grupoId], [CHAVE, 'escolhidos', contaB.grupoId], [ORFA, 'todos', null]].sort(),
+  )
+  const orfa = linhas.find(l => l.chave === ORFA)!
+  assert.ok(orfa.desde instanceof Date)
+  assert.ok(Date.now() - orfa.desde.getTime() > 4 * 86_400_000, 'o desde é o da linha')
+  assert.deepEqual([...(await casca.lerLinhas(db)).keys()], [CHAVE])
+  assert.deepEqual((await casca.lerLinhasDoBanco(db, CHAVE)).map(l => l.chave), [CHAVE, CHAVE])
+})
+
 test('chave que não está na lista do código é ignorada e não muda a leitura da liberação', async () => {
   await gravar('todos', [], ORFA)
   await gravar('escolhidos', [contaA.grupoId])
