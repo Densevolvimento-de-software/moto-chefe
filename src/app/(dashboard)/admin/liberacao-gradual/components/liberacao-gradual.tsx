@@ -27,13 +27,13 @@ const SALVO: Record<TipoDeConfirmacao, string> = { todos: 'Salvo. Ligada para to
 
 export function LiberacaoGradual({ funcoes, grupos }: { funcoes: FuncaoDaTela[]; grupos: GrupoDaTela[] }) {
   const totalDeGrupos = grupos.length
-  const gravacao = useGravacaoDeGrupos(funcoes)
   const [filtro, setFiltro] = useState<{ estado: EstadoNaTela | ''; busca: string }>({ estado: '', busca: '' })
   const [abertaChave, setAbertaChave] = useState<string | null>(null)
   const [confirmacao, setConfirmacao] = useState<TipoDeConfirmacao | null>(null)
   const [enviando, setEnviando] = useState(false)
   const [falha, setFalha] = useState<Falha | null>(null)
   const [salvo, setSalvo] = useState('')
+  const gravacao = useGravacaoDeGrupos(funcoes, () => setSalvo(''))
 
   const lista = filtrarFuncoes(funcoes, filtro)
   const aberta = funcoes.find(f => f.chave === abertaChave) ?? null

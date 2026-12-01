@@ -15,7 +15,8 @@ type Erro = { valor: boolean; texto: string }
 
 export const chaveDoGrupo = (funcao: string, grupoId: string) => `${funcao}:${grupoId}`
 
-export function useGravacaoDeGrupos(funcoes: FuncaoDaTela[]) {
+// `aoComecar`: roda quando uma gravação de grupo começa (a tela limpa a mensagem da função, que deixaria de valer).
+export function useGravacaoDeGrupos(funcoes: FuncaoDaTela[], aoComecar?: () => void) {
   const [pedidos, setPedidos] = useState<Record<string, Pedido>>({})
   const [salvos, setSalvos] = useState<Record<string, true>>({})
   const [erros, setErros] = useState<Record<string, Erro>>({})
@@ -28,6 +29,7 @@ export function useGravacaoDeGrupos(funcoes: FuncaoDaTela[]) {
   async function alternar(funcao: string, grupoId: string, valor: boolean) {
     const k = chaveDoGrupo(funcao, grupoId)
     if (pedidos[k]?.enviando) return
+    aoComecar?.()
     setErros(e => semChave(e, k)); setSalvos(s => semChave(s, k))
     setPedidos(p => ({ ...p, [k]: { valor, enviando: true } }))
     let motivo: string | undefined

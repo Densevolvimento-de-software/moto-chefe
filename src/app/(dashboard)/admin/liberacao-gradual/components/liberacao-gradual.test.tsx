@@ -469,3 +469,18 @@ test('dois grupos mexidos em sequência rápida: cada um com o seu "Salvando", o
     mock.timers.reset()
   }
 })
+
+test('a mensagem "Salvo." da função some quando se começa a gravar um grupo, para não contradizer a situação', async () => {
+  let liberar: () => void = () => {}
+  const { clique, depois } = await abrirAgenda()
+  await clique(botao('Desligar'))
+  await clique(botaoQueConfirma())
+  await depois()
+  assert.ok(texto().includes('Salvo. Desligada.'))
+  respostaGrupo = () => new Promise<Resposta>(r => { liberar = () => r({ ok: true }) })
+  await clique(interruptorDe('Grupo 5'))
+  assert.equal(texto().includes('Salvo. Desligada.'), false, 'some ao começar a gravar o grupo, não só ao terminar')
+  const { act } = await import('react')
+  await act(async () => { liberar(); await esperar(30) })
+  assert.equal(texto().includes('Salvo. Desligada.'), false)
+})
