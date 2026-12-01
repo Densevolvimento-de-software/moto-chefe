@@ -182,6 +182,7 @@ before(async () => {
 })
 
 after(async () => {
+  await esperarRegistros()
   const idsDasChaves = await execRows(sql`select id from api_chaves where hash = any(${sql.param(hashes)}::text[])`)
   const chaveIds = idsDasChaves.map(l => l.id as string)
   if (chaveIds.length > 0) {

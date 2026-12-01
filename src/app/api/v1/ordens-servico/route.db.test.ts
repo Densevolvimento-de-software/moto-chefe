@@ -186,6 +186,8 @@ before(async () => {
 })
 
 after(async () => {
+  // O registro de acesso sai pelo `after` do Next, depois da resposta: espera ele terminar antes de apagar as chaves.
+  await esperarRegistros()
   const chaveIds = (await execRows(sql`select id from api_chaves where hash = any(${sql.param(hashes)}::text[])`)).map(l => l.id as string)
   if (chaveIds.length > 0) {
     await db.delete(apiAcessos).where(sql`chave_id = any(${sql.param(chaveIds)}::uuid[])`)

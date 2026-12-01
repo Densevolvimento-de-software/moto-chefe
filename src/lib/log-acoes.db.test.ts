@@ -119,7 +119,14 @@ test('ação sensível: grava na Conta do grupo do registro, não na de quem fez
     }
     await registrarAcaoSensivel({ tipo: 'permissao_alterada', usuarioId: c.usuario, grupoId: null, contaId: c.conta, detalhe: { acao: 'criado' } }, tx)
     const linhas = await linhasDoUsuario(tx, c.usuario)
-    assert.deepEqual(linhas.map(l => l.conta_id), [outra.id, outra.id, outra.id, c.conta])
+    // As linhas têm o mesmo criado_em (mesma transação): a ordem da leitura não é garantida, então compara-se por tipo.
+    const porTipo = linhas.map((l): [string, string | null] => [l.tipo, l.conta_id]).sort((a, b) => a[0].localeCompare(b[0]))
+    assert.deepEqual(porTipo, [
+      ['nf_cancelada', outra.id],
+      ['nf_emitida', outra.id],
+      ['permissao_alterada', c.conta],
+      ['venda_cancelada', outra.id],
+    ])
     throw new Desfazer()
   }), Desfazer)
 })
