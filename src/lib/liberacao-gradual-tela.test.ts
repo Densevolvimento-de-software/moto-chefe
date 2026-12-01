@@ -73,3 +73,10 @@ test('confirmação de desligar: avisa que os grupos marcados são desmarcados s
 test('cada confirmação pede à action o estado certo', () => {
   assert.deepEqual(ESTADO_DO_PEDIDO, { todos: 'todos', desligar: 'desligada' })
 })
+
+test('frase de falha: com motivo do servidor e sem ele, sempre dizendo que nada mudou', async () => {
+  const { fraseDaFalha } = await import('./liberacao-gradual-tela')
+  assert.equal(fraseDaFalha('Sem permissão'), 'Não deu para salvar: Sem permissão. Nada mudou. Tente de novo.')
+  assert.equal(fraseDaFalha('Todos os grupos já veem esta função.'), 'Não deu para salvar: Todos os grupos já veem esta função. Nada mudou. Tente de novo.')
+  assert.equal(fraseDaFalha(), 'Não deu para salvar. Nada mudou. Tente de novo.')
+})

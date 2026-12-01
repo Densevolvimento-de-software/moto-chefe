@@ -13,7 +13,7 @@ export type FiltroDeFuncoes = { estado: EstadoNaTela | ''; busca: string }
 export const NOME_DO_ESTADO: Record<EstadoNaTela, string> = { ninguem: 'Ninguém vê ainda', alguns: 'Alguns grupos veem', todos: 'Todos veem' }
 export const ESTADO_DO_PEDIDO: Record<TipoDeConfirmacao, EstadoPedido> = { todos: 'todos', desligar: 'desligada' }
 
-const SEGUNDOS = JANELA_LIBERACOES_MS / 1000
+export const SEGUNDOS = JANELA_LIBERACOES_MS / 1000
 
 // Uma função por item da lista do código; sem linha no banco vale desligada. Só grupo da lista da tela conta como marcado.
 export function montarFuncoes(
@@ -62,4 +62,11 @@ export function textoDaConfirmacao(tipo: TipoDeConfirmacao, f: FuncaoDaTela, tot
     texto: `Ninguém mais vê a função, em até ${SEGUNDOS} segundos. ${depois}`,
     botao: 'Desligar', enviando: 'Desligando',
   }
+}
+
+// Falha ao gravar: diz o motivo quando o servidor deu um (frase fixa da action) e que nada mudou.
+export function fraseDaFalha(motivo?: string): string {
+  return motivo
+    ? `Não deu para salvar: ${motivo.replace(/\.$/, '')}. Nada mudou. Tente de novo.`
+    : 'Não deu para salvar. Nada mudou. Tente de novo.'
 }
