@@ -9,6 +9,10 @@ export type ChaveLiberacao = (typeof LIBERACOES_GRADUAIS)[number]['chave']
 export const ESTADOS_LIBERACAO = ['desligada', 'escolhidos', 'todos'] as const
 export type EstadoLiberacao = (typeof ESTADOS_LIBERACAO)[number]
 
+export function nomeDaLiberacao(chave: ChaveLiberacao): string {
+  return LIBERACOES_GRADUAIS.find(liberacao => liberacao.chave === chave)?.nome ?? chave
+}
+
 export function ehChaveDaLista(valor: string): valor is ChaveLiberacao {
   return LIBERACOES_GRADUAIS.some(liberacao => liberacao.chave === valor)
 }
