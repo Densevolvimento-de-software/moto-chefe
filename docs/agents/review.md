@@ -103,6 +103,13 @@ aqui fica a lista curta de conferência.
 - **Teste de banco não conta tabela inteira** (#640: `select count(*) from contas` antes e depois falhava
   às vezes, 3 !== 2). Os arquivos do `test:db` rodam em paralelo no mesmo banco e alguns gravam fora de
   transação. Conferir: contagem com filtro do que o próprio teste criou (nome, id), nunca o total.
+- **Registro que sai pelo `after` do Next termina depois da resposta: o `after` do teste espera antes de
+  apagar a chave** (#406: a gravação de `api_acessos` caía entre o delete dos acessos e o da chave, e o FK
+  derrubava o `after`). Conferir: todo `after` que apaga `api_acessos` ou `api_chaves` começa com `esperarRegistros()`.
+- **Teste que conta as chaves abertas do banco inteiro trava a tabela até o fim da transação** (`lock table
+  api_chaves in share row exclusive mode`), senão uma chave de outro arquivo entra no meio do teste (#406).
+- **Duas linhas gravadas na mesma transação têm o mesmo `criado_em`: a ordem da leitura não é garantida.**
+  Compare por campo (tipo, id), não pela posição (#406, `log-acoes.db.test.ts`).
 - **Mock só na fronteira de fora** (Nota Gateway, rede, `next/navigation`). O que lê o banco roda no
   banco do `test:db` (#607: o cenário "grupo sem configuração" simulava a leitura da config e
   provava o mock, não o código).
