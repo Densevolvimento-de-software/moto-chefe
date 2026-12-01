@@ -210,3 +210,15 @@ test('id liberado que é o da credencial (item) não abre as contas da conexão:
   assert.deepEqual(await gravadas(g.grupoId, [aTx]), [])
   assert.deepEqual(mcp.extratosLidos, [])
 })
+
+test('id liberado que o mcp.ai não lista: o sync segue sem erro, nada é gravado e nenhum extrato é pedido', async () => {
+  const chave = chaveNova()
+  const g = await grupo(chave)
+  const alheia = idNovo('conta-alheia')
+  const aTx = idNovo('tx')
+  await liberarPorConta(g.grupoId, idNovo('conta-que-nao-existe'))
+  const mcp = mcpFalso({ [chave]: { contas: [corrente(alheia, cnpjNovo())], saidas: { [alheia]: [debito(aTx, DEPOIS)] } } })
+  await sincronizar(g)
+  assert.deepEqual(await gravadas(g.grupoId, [aTx]), [])
+  assert.deepEqual(mcp.extratosLidos, [])
+})
