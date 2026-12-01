@@ -5,6 +5,7 @@ import { podeOperarNfSaida } from '@/app/(dashboard)/vendas/papeis-nf-saida'
 import { ROTA_PAINEL_FABRICA } from './painel-fabrica'
 import { PAPEL_FABRICA } from './login-fabrica'
 import { ROTA_ACESSOS_FABRICA } from './acessos-fabrica'
+import { ROTA_LIBERACAO_GRADUAL } from './liberacao-gradual-mudanca'
 import { ROTA_CHAVE_MOTOCHEFE, ROTA_LOJAS_MOTOCHEFE } from './motochefe-marcacao'
 
 const SEM_REGRA_PROPRIA = {}
@@ -310,6 +311,17 @@ test('Lojas MotoChefe: admin_rede (com e sem grupo liberado) e o login da fábri
     assert.equal(podeAcessar(u, ROTA_LOJAS_MOTOCHEFE, SEM_REGRA_PROPRIA), false)
   }
   assert.equal(ids({ papel: PAPEL_FABRICA } as UsuarioNav).includes('lojas-motochefe'), false)
+})
+
+test('Liberação gradual (#364): item de menu e rota só para admin_geral, nem com liberação individual', () => {
+  const liberado: UsuarioNav = { papel: 'admin_socio', modulosExtras: ['liberacao-gradual'] }
+  const outros: UsuarioNav[] = [SOCIO, AUX, VENDEDOR, liberado, { papel: 'admin_rede' }, { papel: 'admin_rede', modulosExtras: ['liberacao-gradual'] }, { papel: PAPEL_FABRICA }]
+  for (const u of outros) {
+    assert.equal(podeAcessar(u, ROTA_LIBERACAO_GRADUAL, SEM_REGRA_PROPRIA), false, u.papel)
+    assert.equal(ids(u).includes('liberacao-gradual'), false, u.papel)
+  }
+  assert.equal(podeAcessar(ADMIN_GERAL, ROTA_LIBERACAO_GRADUAL, SEM_REGRA_PROPRIA), true)
+  assert.ok(ids(ADMIN_GERAL).includes('liberacao-gradual'))
 })
 
 // Destaque do menu: a rota de maior prefixo de segmento fica ativa; a irmã mais curta não acende junto.

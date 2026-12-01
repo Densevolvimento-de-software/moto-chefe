@@ -1,5 +1,8 @@
 import { ehChaveDaLista, ehEstado, type ChaveLiberacao, type EstadoLiberacao } from './liberacao-gradual-lista'
 
+// Quanto tempo a leitura de cada servidor fica na memória: ligar ou desligar vale em até esse tempo (a tela cita o valor).
+export const JANELA_LIBERACOES_MS = 30_000
+
 export type LinhaLiberacao = { estado: EstadoLiberacao; gruposEscolhidos: readonly string[] }
 
 // Sem linha vale desligada: a liberação nasce desligada em todo ambiente.

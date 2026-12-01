@@ -2,6 +2,7 @@ import type { LucideIcon } from 'lucide-react'
 import { ROTA_PAINEL_FABRICA } from '@/lib/painel-fabrica'
 import { PAPEL_FABRICA } from '@/lib/login-fabrica'
 import { ROTA_ACESSOS_FABRICA } from '@/lib/acessos-fabrica'
+import { ROTA_LIBERACAO_GRADUAL } from '@/lib/liberacao-gradual-mudanca'
 import { ROTA_CHAVE_MOTOCHEFE, ROTA_LOJAS_MOTOCHEFE } from '@/lib/motochefe-marcacao'
 import type { ChaveLiberacao } from '@/lib/liberacao-gradual-lista'
 import {
@@ -199,6 +200,8 @@ export const ITENS: ItemNav[] = [
   { id: 'lojas-motochefe', href: ROTA_LOJAS_MOTOCHEFE, label: 'Lojas MotoChefe', icon: Store, categoria: 'plataforma', papeis: SUPER, soAdminGeral: true },
   // Chave da API MotoChefe Brasil (#322): gerar, trocar e revogar; só o admin_geral.
   { id: 'chave-motochefe', href: ROTA_CHAVE_MOTOCHEFE, label: 'Chave da API', icon: KeyRound, categoria: 'plataforma', papeis: SUPER, soAdminGeral: true },
+  // Liberação gradual (#364, ADR-0022): ligar uma função para alguns grupos e depois para todos; só o admin_geral.
+  { id: 'liberacao-gradual', href: ROTA_LIBERACAO_GRADUAL, label: 'Liberação gradual', icon: FlaskConical, categoria: 'plataforma', papeis: SUPER, soAdminGeral: true },
   // Estoque e vendas MotoChefe de todas as Contas para a fábrica: lê fora da Conta, por isso
   // no menu só o admin_geral, sem liberação individual; o login da fábrica abre por visivel().
   { id: 'painel-fabrica', href: ROTA_PAINEL_FABRICA, label: 'Painel Fábrica MotoChefe', icon: FileBarChart, categoria: 'plataforma', papeis: SUPER, soAdminGeral: true },
