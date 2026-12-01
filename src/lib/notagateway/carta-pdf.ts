@@ -102,7 +102,11 @@ const barrasCode128: GeradorDeBarras = chave => bwipjs.toBuffer({ bcid: 'code128
 /** Code 128 da chave (44 dígitos, vira o conjunto C sozinho), à direita do bloco da nota. */
 async function codigoDeBarras(doc: Doc, gerarBarras: GeradorDeBarras, chave: string, x: number, y: number, largura: number, altura: number) {
   // As barras são conveniência: a chave sai em texto no quadro ao lado, então a falha delas não derruba o PDF.
-  const png = await gerarBarras(chave).catch(() => null)
+  const png = await gerarBarras(chave).catch((err: unknown) => {
+    // Só o nome do erro: a mensagem pode trazer a chave, e sem registro uma regressão do bwip-js passaria calada.
+    console.error('[carta-pdf] código de barras falhou:', err instanceof Error ? err.name : 'erro desconhecido')
+    return null
+  })
   if (!png) return
   doc.rect(x, y, largura, altura).stroke()
   // Estica até a moldura: o PNG sai com altura de poucos pontos e as barras são só listras.
