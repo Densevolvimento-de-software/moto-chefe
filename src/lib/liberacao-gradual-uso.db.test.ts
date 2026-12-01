@@ -158,10 +158,16 @@ test('sessão aberta quando a liberação desliga: a próxima ação recebe a fr
   assert.equal(sessao, u)
 })
 
-test('usuário sem grupo (sem loja): o menu abre sem o item, como o layout já faz sem grupo; a ação não roda', async () => {
+test('usuário sem grupo (sem loja): o menu abre sem o item e a ação não roda', async () => {
   await gravar('todos')
   const semLoja = { ...quem(contaA, 'aux_adm'), lojaId: null, contaId: null }
   assert.equal(await noMenu(semLoja), false)
   sessao = semLoja
-  await assert.rejects(acoes.rodarTesteLiberacao(), /sem loja/i) // sem grupo, a ação nem chega à liberação
+  await assert.rejects(acoes.rodarTesteLiberacao(), /sem loja/i)
+})
+
+test('outra falha ao achar o grupo (loja que não existe) não vira "item fora do menu": o menu estoura', async () => {
+  await gravar('todos')
+  const lojaFantasma = { ...quem(contaA, 'aux_adm'), lojaId: randomUUID() }
+  await assert.rejects(servidor.itensDoUsuario(lojaFantasma), /Loja do usuário não encontrada/)
 })

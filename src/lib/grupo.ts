@@ -73,6 +73,9 @@ export async function podeUsuarioVerGrupo(
   return !!grupo && podeVerGrupo(usuario, grupoDaPropriaLoja, grupo)
 }
 
+/** Usuário que não tem grupo (não admin, sem loja): quem só monta menu pode seguir sem ele; o resto estoura. */
+export class UsuarioSemGrupo extends Error {}
+
 export async function getGrupoAtivo(
   usuario: UsuarioComConta,
 ): Promise<Grupo> {
@@ -126,7 +129,7 @@ export async function getGrupoAtivo(
     return escolherGrupoPadrao(permitidos, GRUPO_PADRAO_ID)
   }
 
-  if (!usuario.lojaId) throw new Error('Usuário sem loja associada')
+  if (!usuario.lojaId) throw new UsuarioSemGrupo('Usuário sem loja associada')
 
   const [loja] = await db
     .select({ grupoId: lojas.grupoId })
