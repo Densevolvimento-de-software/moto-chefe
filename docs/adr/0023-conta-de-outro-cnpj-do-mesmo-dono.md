@@ -67,9 +67,9 @@ liberada para ele. A exceção é de leitura de extrato bancário, por grupo.
 ## Alternativas descartadas
 
 - **Liberar por nome de banco:** não separa duas contas do mesmo banco; ver "Por quê".
-- **Reusar a lista de contas do PIX em Despesas:** mistura dois módulos. Misturar as listas já
-  escondeu uma conta de Despesas por cerca de dois meses (comentário em `src/lib/mcpai.ts`), e a lista
-  do PIX não tem data de início.
+- **Reusar a lista de contas do PIX em Despesas:** a spec (#357) escolheu estender a tabela de
+  contas liberadas de Despesas, com o id da conta como campo opcional, e não ligar Despesas à lista
+  do PIX.
 - **Avisar, em vez de recusar, quando a conta já é de outro grupo:** deixaria a despesa cair em um
   grupo ao acaso.
 - **Lista de contas no código:** conta é dado do cliente e mora no banco, por grupo (ADR-0018 e
