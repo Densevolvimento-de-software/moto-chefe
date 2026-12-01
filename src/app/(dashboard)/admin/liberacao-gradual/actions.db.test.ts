@@ -258,3 +258,36 @@ test('dois pedidos iguais ao mesmo tempo (clique duplo): um grupo marcado e uma 
   assert.deepEqual(await gruposMarcados(), [contaA.grupoId])
   assert.equal((await logsDe(id)).length, 1)
 })
+
+// Estado e grupo da mesma função pedidos juntos: o resultado é o de uma das duas ordens, nunca uma mistura.
+// Sem espera real: as duas actions saem no mesmo tick, várias vezes, e o que se confere é o estado final.
+const RODADAS = 25
+
+async function estadoFinal() {
+  return { estado: (await linhaDe())?.estado ?? 'sem linha', grupos: await gruposMarcados() }
+}
+
+test('"Ligar para todos" junto com marcar um grupo: termina em "todos" sem grupo marcado, em qualquer ordem', async () => {
+  const id = await admin()
+  for (let i = 0; i < RODADAS; i++) {
+    await limpar()
+    await Promise.all([actions.mudarEstadoAction(estado('todos')), actions.alternarGrupoAction(grupo(contaA.grupoId, true))])
+    assert.deepEqual(await estadoFinal(), { estado: 'todos', grupos: [] }, `rodada ${i}`)
+  }
+  assert.ok((await logsDe(id)).length >= RODADAS, 'cada rodada registrou ao menos o "todos"')
+})
+
+test('"Desligar" junto com marcar um grupo: ou desligada sem grupo, ou só o grupo pedido marcado', async () => {
+  await admin()
+  const possiveis = [
+    { estado: 'desligada', grupos: [] },
+    { estado: 'escolhidos', grupos: [contaB.grupoId] },
+  ]
+  for (let i = 0; i < RODADAS; i++) {
+    await limpar()
+    await actions.alternarGrupoAction(grupo(contaA.grupoId, true))
+    await Promise.all([actions.mudarEstadoAction(estado('desligada')), actions.alternarGrupoAction(grupo(contaB.grupoId, true))])
+    const final = await estadoFinal()
+    assert.ok(possiveis.some(p => p.estado === final.estado && p.grupos.join() === final.grupos.join()), `rodada ${i}: ${JSON.stringify(final)}`)
+  }
+})
