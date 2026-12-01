@@ -266,8 +266,8 @@ as quatro peças juntas. Sai quando a primeira função real entrar.
 **Como remover.** Duas etapas, nesta ordem:
 1. PR que tira a chave da lista e as checagens (menu, página, ação). Sobe numa release.
 2. Só depois do deploy, o `admin_geral` exclui a linha pelo botão da tela `/admin/liberacao-gradual`
-   (o botão chega com o #365; sem ele, a linha fica no banco e é ignorada, porque a chave não está
-   mais na lista).
+   (bloco "Funções que já saíram daqui"). Enquanto não for excluída, a linha fica no banco e é
+   ignorada, porque a chave não está mais na lista.
 Por quê: a migração roda na produção antes do deploy; apagar a linha por migração desligaria a
 função para todos por alguns minutos, com o código antigo ainda no ar.
 
