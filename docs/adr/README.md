@@ -57,3 +57,4 @@ como são antes de "consertar" algo que foi escolhido de propósito.
 | [0020](0020-remover-moto-apaga-dependentes.md) | Remover moto apaga a moto e tudo o que depende dela | Aceita |
 | [0021](0021-leitura-entre-contas-api-motochefe.md) | API de leitura entre Contas: só lojas MotoChefe marcadas pelo admin_geral | Aceita |
 | [0022](0022-liberacao-gradual-por-grupo.md) | Liberação gradual por grupo, guardada no banco do MOVA | Aceita |
+| [0023](0023-conta-de-outro-cnpj-do-mesmo-dono.md) | Conta de outro CNPJ do mesmo dono: leitura do extrato liberada conta a conta | Aceita |
