@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { extractText } from 'unpdf'
 import { montarCartaPdf, type CartaPdf } from './carta-pdf-dados'
 import { gerarCartaPdf } from './carta-pdf'
-import { CHAVE, XML, entrada } from './carta-pdf-fixture'
+import { CHAVE, XML, entrada } from '@/test/carta-pdf-sintetica'
 
 function dadosDaCarta(sobrescrever: Partial<typeof entrada> = {}): CartaPdf {
   const r = montarCartaPdf({ ...entrada, ...sobrescrever })

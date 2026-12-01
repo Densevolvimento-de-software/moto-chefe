@@ -1,4 +1,4 @@
-import type { EntradaCartaPdf } from './carta-pdf-dados'
+import type { EntradaCartaPdf } from '@/lib/notagateway/carta-pdf-dados'
 
 // Tudo sintético: chave, CNPJs, nomes e endereços inventados.
 // Chave: UF 35, AAMM 2610, CNPJ, modelo 55, série 001, número 123, tpEmis 1, cNF, DV.

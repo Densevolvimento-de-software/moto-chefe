@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { montarCartaPdf, type EntradaCartaPdf } from './carta-pdf-dados'
-import { CHAVE, XML, entrada } from './carta-pdf-fixture'
+import { CHAVE, XML, entrada } from '@/test/carta-pdf-sintetica'
 
 function carta(e: EntradaCartaPdf = entrada) {
   const r = montarCartaPdf(e)
