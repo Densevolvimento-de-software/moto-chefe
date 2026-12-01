@@ -33,7 +33,7 @@ O exemplo do XML não tem o texto da correção, as condições de uso, o CNPJ d
 | Dado do PDF | De onde sai |
 |---|---|
 | Órgão, ambiente, status, protocolo, registro | XML da carta (órgão cai para os 2 primeiros dígitos da chave) |
-| Texto da correção, condições de uso | XML, se trouxer `xCorrecao`/`xCondUso`; senão a carta (banco, Consultar Carta); sem condições, o texto legal fixo do exemplo da NG |
+| Texto da correção, condições de uso | XML, se trouxer `xCorrecao`/`xCondUso`; senão a carta (texto: banco; condições: `condicoesUso` da Consultar Carta); sem condições, o texto legal fixo do exemplo da NG |
 | Modelo, série, número, mês/ano, código de barras | a chave de acesso (44 dígitos) |
 | Emitente | Consultar Empresa na NG, o cadastro de hoje (https://docs.notagateway.com.br/v2/reference/consultar-empresa) |
 | Destinatário | `payload.cliente` da NF de saída, o que o MOVA mandou na emissão |
@@ -41,4 +41,4 @@ O exemplo do XML não tem o texto da correção, as condições de uso, o CNPJ d
 ## Onde isso vive no MOVA
 
 - Envio, consulta e XML: `src/lib/notagateway/client.ts` (`enviarCartaCorrecao`, `consultarCartaCorrecao`, `xmlCartaCorrecao`); regras e status em `src/lib/notagateway/carta-correcao.ts`; ações em `src/app/(dashboard)/vendas/cartas-correcao-actions.ts`; tabela `notas_fiscais_saida_cartas`.
-- PDF (#396): dados em `src/lib/notagateway/carta-pdf-dados.ts` (puro), desenho em `src/lib/notagateway/carta-pdf.ts` (`pdfkit` e `bwip-js`). A rota e o botão vêm no PR seguinte.
+- PDF (#396): dados em `src/lib/notagateway/carta-pdf-dados.ts` (puro), desenho em `src/lib/notagateway/carta-pdf.ts` (`pdfkit` e `bwip-js`). Rota `GET /api/nf-saida/cartas/{id}/pdf` em `src/app/api/nf-saida/cartas/[id]/pdf/route.ts` (carta lida dentro da Conta do usuário, 3 chamadas à NG: XML, Consultar Carta e Consultar Empresa, e PDF gerado a cada clique, sem guardar); botão "PDF da carta" ao lado de "XML da carta" em `nf-saida-cartas.tsx`. A data do evento no PDF é a `dataCriacao` da Consultar Carta (o XML de retorno não traz `dhEvento`), com reserva no `criadoEm` da carta; falha no código de barras não derruba o PDF.
