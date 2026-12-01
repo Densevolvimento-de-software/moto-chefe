@@ -87,3 +87,22 @@ test('valor comprido (endereço de 120 caracteres) aparece inteiro: dado fiscal 
   assert.ok(text.includes(endereco), 'o endereço foi cortado')
   assert.ok(!text.includes('…') && !text.includes('...'))
 })
+
+test('falha ao gerar o código de barras não derruba o PDF: sai sem barras, com a chave em texto', async () => {
+  const carta = dadosDaCarta()
+  const pdf = await gerarCartaPdf(carta, async () => { throw new Error('barras quebradas') })
+  const { text } = await extractText(new Uint8Array(pdf), { mergePages: true })
+  assert.doesNotMatch(pdf.toString('latin1'), /\/Subtype \/Image/)
+  assert.ok(text.replace(/\s+/g, ' ').includes(carta.nota.chave), 'a chave em texto some junto com as barras')
+})
+
+test('falha das barras fica registrada só com o nome do erro, sem a chave nem a mensagem', async t => {
+  const registros: unknown[][] = []
+  t.mock.method(console, 'error', (...args: unknown[]) => { registros.push(args) })
+  const carta = dadosDaCarta()
+  await gerarCartaPdf(carta, async () => { throw new TypeError(`barras quebradas para ${carta.nota.chaveDigitos}`) })
+  assert.equal(registros.length, 1)
+  const log = JSON.stringify(registros)
+  assert.ok(log.includes('TypeError'))
+  assert.ok(!log.includes(String(carta.nota.chaveDigitos)) && !log.includes('barras quebradas'), `o log vazou: ${log}`)
+})
