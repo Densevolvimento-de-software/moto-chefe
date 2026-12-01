@@ -7,15 +7,15 @@ import { liberadaNoGrupo, montarLinhas, type LinhaLiberacao } from './liberacao-
 // Quanto tempo a leitura fica na memória do processo. Ligar ou desligar vale em até esse tempo.
 export const JANELA_LIBERACOES_MS = 30_000
 
-type Executor = Pick<typeof db, 'select'>
 type Foto = { lidaEm: number; linhas: ReadonlyMap<ChaveLiberacao, LinhaLiberacao> }
 
 // Única escrita de estado do módulo: a última leitura. A gravação da #364 zera com zerarMemoriaDasLiberacoes().
 const memoria: { geracao: number; foto: Foto | null } = { geracao: 0, foto: null }
 
-async function lerDoBanco(exec: Executor, agora: number): Promise<Foto> {
+// Sempre o db: a foto vai para a memória do processo, então não pode vir de transação sem commit.
+async function lerDoBanco(agora: number): Promise<Foto> {
   // Uma consulta só: estado e grupos vêm do mesmo instante, nunca de antes e depois de um commit.
-  const linhas = await exec.select({
+  const linhas = await db.select({
     chave: liberacoesGradual.chave,
     estado: liberacoesGradual.estado,
     grupoId: liberacoesGradualGrupos.grupoId,
@@ -24,29 +24,29 @@ async function lerDoBanco(exec: Executor, agora: number): Promise<Foto> {
   return { lidaEm: agora, linhas: montarLinhas(linhas) }
 }
 
-async function fotoAtual(exec: Executor, agora: number): Promise<Foto> {
+async function fotoAtual(agora: number): Promise<Foto> {
   const atual = memoria.foto
   if (atual && agora - atual.lidaEm < JANELA_LIBERACOES_MS) return atual
   const geracao = memoria.geracao
-  const nova = await lerDoBanco(exec, agora)
+  const nova = await lerDoBanco(agora)
   // Se o zerar rodou durante a leitura, a foto dela já nasce velha: não volta para a memória.
   if (memoria.geracao === geracao) memoria.foto = nova
   return nova
 }
 
-export async function liberadaParaGrupo(chave: ChaveLiberacao, grupoId: string, agora = Date.now(), exec: Executor = db): Promise<boolean> {
-  const foto = await fotoAtual(exec, agora)
+export async function liberadaParaGrupo(chave: ChaveLiberacao, grupoId: string, agora = Date.now()): Promise<boolean> {
+  const foto = await fotoAtual(agora)
   return liberadaNoGrupo(foto.linhas.get(chave), grupoId)
 }
 
 // Ação sobre registro (venda, OS, peça): decide pelo grupo da loja do registro, não pelo grupo da sessão.
-export async function liberadaParaLoja(chave: ChaveLiberacao, lojaId: string, agora = Date.now(), exec: Executor = db): Promise<boolean> {
-  const [linha] = await exec.select({ grupoId: grupos.id }).from(lojas)
+export async function liberadaParaLoja(chave: ChaveLiberacao, lojaId: string, agora = Date.now()): Promise<boolean> {
+  const [linha] = await db.select({ grupoId: grupos.id }).from(lojas)
     .innerJoin(grupos, eq(grupos.id, lojas.grupoId))
     .where(eq(lojas.id, lojaId))
     .limit(1)
   if (!linha) return false
-  return liberadaParaGrupo(chave, linha.grupoId, agora, exec)
+  return liberadaParaGrupo(chave, linha.grupoId, agora)
 }
 
 export function zerarMemoriaDasLiberacoes(): void {

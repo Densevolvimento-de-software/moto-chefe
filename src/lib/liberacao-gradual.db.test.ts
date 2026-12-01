@@ -206,6 +206,12 @@ test('erro do banco na releitura: a chamada falha, nada vai para a memória, a s
   assert.equal(await casca.liberadaParaGrupo(CHAVE, contaA.grupoId, depois), true)
 })
 
+test('a leitura é sempre a do db: a assinatura pública não aceita transação nem outro executor', async () => {
+  // Uma transação com escrita não confirmada, guardada na memória do processo, serviria a foto de um estado que não existe.
+  // @ts-expect-error a leitura não recebe executor: o type-check acusa esta linha se o parâmetro voltar
+  assert.equal(await casca.liberadaParaGrupo(CHAVE, contaA.grupoId, T0, db), false)
+})
+
 after(async () => {
   await limpar()
   await apagarContasSemeadas(db, { contaIds: [contaA.contaId, contaB.contaId], prefixo: PREFIXO })
