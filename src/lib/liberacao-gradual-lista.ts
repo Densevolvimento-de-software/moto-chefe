@@ -13,6 +13,11 @@ const NOMES = Object.fromEntries(LIBERACOES_GRADUAIS.map(l => [l.chave, l.nome])
 
 export const nomeDaLiberacao = (chave: ChaveLiberacao): string => NOMES[chave]
 
+// Formato de toda chave da lista (snake_case). O pedido de exclusão recebe a chave de FORA da lista, então só passa o que
+// tem este formato: texto cru, enorme ou com caractere de controle nunca chega ao banco nem ao log.
+export const FORMATO_DA_CHAVE = /^[a-z0-9_]{1,64}$/
+export const ehFormatoDeChave = (valor: unknown): valor is string => typeof valor === 'string' && FORMATO_DA_CHAVE.test(valor)
+
 export function ehChaveDaLista(valor: string): valor is ChaveLiberacao {
   return LIBERACOES_GRADUAIS.some(liberacao => liberacao.chave === valor)
 }

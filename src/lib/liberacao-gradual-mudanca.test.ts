@@ -88,9 +88,18 @@ test('pedido de exclusão: chave que ainda está na lista do código é recusada
   assert.deepEqual(lerPedidoDeExclusao({ chave: CHAVE }), { ok: false, erro: MENSAGEM_FUNCAO_NO_CODIGO })
 })
 
-test('pedido de exclusão: sem chave, chave que não é texto, texto vazio e entrada torta são recusados', () => {
-  for (const chave of [undefined, null, 7, '', '   ', {}]) {
-    assert.deepEqual(lerPedidoDeExclusao({ chave }), { ok: false, erro: MENSAGEM_PEDIDO_INVALIDO }, String(chave))
+test('pedido de exclusão: chave fora do formato (vazia, enorme, NUL, controle, maiúscula, espaço, hífen) é "função não encontrada"', () => {
+  const foraDoFormato = ['', '   ', 'a'.repeat(10_000), 'a'.repeat(65), 'sobra\u0000x', 'sobra\nx', 'sobra\tx', 'Sobra_x', 'sobra x', 'sobra-x', 'sobra;x', 'sóbra']
+  for (const chave of foraDoFormato) {
+    assert.deepEqual(lerPedidoDeExclusao({ chave }), { ok: false, erro: MENSAGEM_FUNCAO_NAO_ENCONTRADA }, JSON.stringify(chave).slice(0, 40))
+  }
+  assert.deepEqual(lerPedidoDeExclusao({ chave: 'a'.repeat(64) }), { ok: true, pedido: { chave: 'a'.repeat(64) } })
+  assert.deepEqual(lerPedidoDeExclusao({ chave: 'simulador_parcelas_v1' }), { ok: true, pedido: { chave: 'simulador_parcelas_v1' } })
+})
+
+test('pedido de exclusão: chave que não é texto e entrada torta são recusadas', () => {
+  for (const chave of [undefined, null, 7, {}, ['x']]) {
+    assert.deepEqual(lerPedidoDeExclusao({ chave }), { ok: false, erro: MENSAGEM_FUNCAO_NAO_ENCONTRADA }, String(chave))
   }
   for (const torta of [null, undefined, 'texto', 3, []]) {
     assert.deepEqual(lerPedidoDeExclusao(torta), { ok: false, erro: MENSAGEM_PEDIDO_INVALIDO }, String(torta))

@@ -1,6 +1,6 @@
 // Regra pura da gravação da Liberação gradual (#364, ADR-0022): lê o pedido só com os campos da tela e
 // decide o que gravar a partir do estado de agora. Sem banco: a gravação fica em liberacao-gradual-gravacao.ts.
-import { ehChaveDaLista, type ChaveLiberacao, type EstadoLiberacao } from './liberacao-gradual-lista'
+import { ehChaveDaLista, ehFormatoDeChave, type ChaveLiberacao, type EstadoLiberacao } from './liberacao-gradual-lista'
 import type { LinhaLiberacao } from './liberacao-gradual-regra'
 import { ehUuid } from './uuid'
 
@@ -54,11 +54,12 @@ export function lerPedidoDeGrupo(entrada: unknown): Leitura<PedidoDeGrupo> {
   return { ok: true, pedido: { chave, grupoId: e.grupoId, ligado: e.ligado } }
 }
 
-// Excluir vale só para chave que a lista do código não tem mais: por isso o pedido leva a chave como texto.
+// Excluir vale só para chave que a lista do código não tem mais: por isso o pedido leva a chave como texto, e só no
+// formato das chaves (mesma frase de "não encontrada" para o que está fora dele).
 export function lerPedidoDeExclusao(entrada: unknown): Leitura<PedidoDeExclusao> {
   const e = comoObjeto(entrada)
   if (!e) return falha(MENSAGEM_PEDIDO_INVALIDO)
-  if (typeof e.chave !== 'string' || e.chave.trim() === '') return falha(MENSAGEM_PEDIDO_INVALIDO)
+  if (!ehFormatoDeChave(e.chave)) return falha(MENSAGEM_FUNCAO_NAO_ENCONTRADA)
   if (ehChaveDaLista(e.chave)) return falha(MENSAGEM_FUNCAO_NO_CODIGO)
   return { ok: true, pedido: { chave: e.chave } }
 }

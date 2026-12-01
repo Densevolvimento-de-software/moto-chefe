@@ -325,11 +325,14 @@ test('pedido forjado com a chave que ainda está na lista do código: recusa, a 
   assert.equal((await logsDe(id)).length, 0)
 })
 
-test('pedido torto: sem chave, chave que não é texto, vazia ou entrada nula recebem "Pedido inválido", e nada some', async () => {
+test('identificador fora do formato (vazio, enorme, NUL, controle, maiúscula) recebe "Função não encontrada": nada some e nada é registrado', async () => {
   const id = await admin()
   await semearSobra(sobra('b'), 'todos')
-  for (const entrada of [null, {}, { chave: 7 }, { chave: '' }, { chave: ['x'] }]) {
-    assert.deepEqual(await actions.excluirSobraAction(entrada), { ok: false, erro: 'Pedido inválido' }, JSON.stringify(entrada))
+  for (const chave of ['', 'a'.repeat(10_000), 'sobra\u0000x', 'sobra\nx', 'SOBRA_ACAO_B', sobra('b') + ' ']) {
+    assert.deepEqual(await actions.excluirSobraAction({ chave }), { ok: false, erro: 'Função não encontrada' }, JSON.stringify(chave).slice(0, 30))
+  }
+  for (const entrada of [null, 'texto']) {
+    assert.deepEqual(await actions.excluirSobraAction(entrada), { ok: false, erro: 'Pedido inválido' }, String(entrada))
   }
   assert.equal(await existe(sobra('b')), true)
   assert.equal((await logsDe(id)).length, 0)
@@ -359,7 +362,7 @@ test('papel que não é admin_geral recebe "Sem permissão", e a sobra fica, sem
 
 test('excluir o que já não existe responde ok e não grava log; excluir duas vezes grava um log só', async () => {
   const id = await admin()
-  assert.deepEqual(await actions.excluirSobraAction({ chave: sobra('nunca-existiu') }), ok)
+  assert.deepEqual(await actions.excluirSobraAction({ chave: sobra('nunca_existiu') }), ok)
   assert.equal((await logsDe(id)).length, 0)
   await semearSobra(sobra('f'), 'todos')
   assert.deepEqual(await actions.excluirSobraAction({ chave: sobra('f') }), ok)
