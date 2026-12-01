@@ -129,6 +129,29 @@ test('pedido forjado de grupo: id inexistente, que não é uuid, de grupo inativ
   assert.equal((await logsDe(id)).length, 0)
 })
 
+test('grupo marcado que depois ficou inativo, ou cuja Conta foi desativada, pode ser desmarcado; marcar continua recusado', async () => {
+  const id = await admin()
+  const extra = await db.transaction(async tx => ({
+    inativo: await semearGrupo(tx, contaA.contaId, { prefixo: PREFIXO, nome: 'InativoDepois', cnpj: cnpj() }),
+    outraConta: await semearContaBase(tx, { prefixo: PREFIXO, nome: 'DesativadaDepois', cnpj: cnpj() }),
+  }))
+  contasSemeadas.push(extra.outraConta.contaId)
+  assert.deepEqual(await actions.alternarGrupoAction(grupo(extra.inativo.grupoId, true)), ok)
+  assert.deepEqual(await actions.alternarGrupoAction(grupo(extra.outraConta.grupoId, true)), ok)
+  await db.execute(sql`update grupos set ativo = false where id = ${extra.inativo.grupoId}`)
+  await db.execute(sql`update contas set desativada_em = now() where id = ${extra.outraConta.contaId}`)
+  const frase = { ok: false, erro: 'Grupo não encontrado' }
+  // Marcar de novo (ou outro grupo parado nesse estado) segue recusado: só desmarcar vale para quem já saiu da lista.
+  assert.deepEqual(await actions.alternarGrupoAction(grupo(extra.inativo.grupoId, true)), frase)
+  assert.deepEqual(await actions.alternarGrupoAction(grupo(desativada.grupoId, true)), frase)
+  assert.deepEqual(await actions.alternarGrupoAction(grupo(extra.inativo.grupoId, false)), ok)
+  assert.deepEqual(await actions.alternarGrupoAction(grupo(extra.outraConta.grupoId, false)), ok)
+  assert.deepEqual(await gruposMarcados(), [])
+  assert.equal((await logsDe(id)).length, 4, 'duas marcações e duas desmarcações')
+  // Grupo que não existe é recusado também ao desmarcar, com a mesma frase.
+  assert.deepEqual(await actions.alternarGrupoAction(grupo(randomUUID(), false)), frase)
+})
+
 test('campos a mais no pedido são ignorados: autor, data, Conta e grupo saem do servidor', async () => {
   const id = await admin()
   const outro = await semearUsuario(db, contaB, { papel: 'admin_geral', rotulo: `outro-${u()}`, semLoja: true })

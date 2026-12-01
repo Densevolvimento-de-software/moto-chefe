@@ -1,7 +1,7 @@
 // Gravação da Liberação gradual (#364, ADR-0022). Quem chama confere o papel (exigirAdminGeral) e lê o pedido
 // pela regra pura (liberacao-gradual-mudanca.ts). Cada gravação e o seu log saem na mesma transação
 // (registrarAcaoSensivel(a, tx), nunca o SemFalhar). Sem Conta no filtro, de propósito: o estado é da plataforma.
-import { and, eq, isNull, sql } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { contas, grupos, liberacoesGradual, liberacoesGradualGrupos } from '@/lib/db/schema'
 import { nomeDaLiberacao, type ChaveLiberacao } from '@/lib/liberacao-gradual-lista'
@@ -21,13 +21,15 @@ const travarChave = (tx: Tx, chave: ChaveLiberacao) =>
 
 const estadoAtual = async (tx: Tx, chave: ChaveLiberacao) => (await lerLinhas(tx, chave)).get(chave)
 
-// Grupo inativo ou de Conta desativada é "não encontrado": a tela não os lista, e o pedido forjado recebe a mesma frase.
-async function nomeDoGrupoDaLista(tx: Tx, grupoId: string): Promise<string | null> {
-  const [g] = await tx.select({ nome: grupos.nome }).from(grupos)
+// Marcar exige grupo da lista da tela (ativo, de Conta ativa): fora dela a frase é "não encontrado", igual à de id
+// inexistente. Desmarcar exige só que o grupo exista, para quem ficou inativo depois de marcado poder sair.
+async function nomeDoGrupo(tx: Tx, grupoId: string, { soDaLista }: { soDaLista: boolean }): Promise<string | null> {
+  const [g] = await tx.select({ nome: grupos.nome, ativo: grupos.ativo, contaDesativadaEm: contas.desativadaEm }).from(grupos)
     .innerJoin(contas, eq(contas.id, grupos.contaId))
-    .where(and(eq(grupos.id, grupoId), eq(grupos.ativo, true), isNull(contas.desativadaEm)))
+    .where(eq(grupos.id, grupoId))
     .limit(1)
-  return g?.nome ?? null
+  if (!g || (soDaLista && (!g.ativo || g.contaDesativadaEm !== null))) return null
+  return g.nome
 }
 
 // A memória de 30 s só se zera depois do commit: zerar antes deixaria uma leitura recolocar o estado velho.
@@ -58,7 +60,7 @@ export function mudarEstadoDaLiberacao(adminId: string, pedido: PedidoDeEstado):
 export function alternarGrupoDaLiberacao(adminId: string, pedido: PedidoDeGrupo): Promise<ResultadoAction> {
   return gravar(async tx => {
     await travarChave(tx, pedido.chave)
-    const grupoNome = await nomeDoGrupoDaLista(tx, pedido.grupoId)
+    const grupoNome = await nomeDoGrupo(tx, pedido.grupoId, { soDaLista: pedido.ligado })
     if (grupoNome === null) return { ok: false, erro: MENSAGEM_GRUPO_NAO_ENCONTRADO }
     const plano = planejarGrupo(await estadoAtual(tx, pedido.chave), pedido)
     if (plano.tipo === 'recusa') return { ok: false, erro: plano.erro }
