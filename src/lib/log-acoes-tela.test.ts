@@ -146,3 +146,24 @@ test('loja marcada e Conta autorizada: o resumo diz o que mudou, sem o id', () =
   assert.equal(resumoDoEvento(ev({ tipo: 'autorizacao_conta_alterada', detalhe: { contaNome: 'Conta A', de: false, para: true } })), 'Conta A · autorizada')
   assert.equal(resumoDoEvento(ev({ tipo: 'autorizacao_conta_alterada', detalhe: { contaNome: 'Conta A', de: true, para: false } })), 'Conta A · sem autorização')
 })
+
+test('liberação gradual: rótulo, sensível e resumo de estado e de grupo (#364)', () => {
+  assert.equal(ROTULO_TIPO.liberacao_alterada, 'Mudou liberação gradual')
+  assert.equal(ehSensivel('liberacao_alterada'), true)
+  assert.equal(
+    resumoDoEvento(ev({ tipo: 'liberacao_alterada', detalhe: { acao: 'estado', nome: 'Agenda de entregas', de: 'escolhidos', para: 'todos', gruposApagados: 4 } })),
+    'Agenda de entregas · alguns grupos → todos · 4 grupos desmarcados',
+  )
+  assert.equal(
+    resumoDoEvento(ev({ tipo: 'liberacao_alterada', detalhe: { acao: 'estado', nome: 'Agenda de entregas', de: 'todos', para: 'desligada', gruposApagados: 0 } })),
+    'Agenda de entregas · todos → ninguém',
+  )
+  assert.equal(
+    resumoDoEvento(ev({ tipo: 'liberacao_alterada', detalhe: { acao: 'grupo', nome: 'Agenda de entregas', grupoNome: 'Aurora Litoral', para: true } })),
+    'Agenda de entregas · Aurora Litoral · marcado',
+  )
+  assert.equal(
+    resumoDoEvento(ev({ tipo: 'liberacao_alterada', detalhe: { acao: 'grupo', nome: 'Agenda de entregas', grupoNome: 'Aurora Litoral', para: false } })),
+    'Agenda de entregas · Aurora Litoral · desmarcado',
+  )
+})
