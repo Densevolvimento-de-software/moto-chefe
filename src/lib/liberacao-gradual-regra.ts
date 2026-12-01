@@ -10,17 +10,21 @@ export function liberadaNoGrupo(linha: LinhaLiberacao | undefined, grupoId: stri
   return false
 }
 
-// Só entra no mapa o que está na lista do código: chave órfã no banco não tem dono e é ignorada.
-export function montarLinhas(
-  estados: readonly { chave: string; estado: string }[],
-  escolhidos: readonly { chave: string; grupoId: string }[],
-): Map<ChaveLiberacao, LinhaLiberacao> {
-  return new Map(
-    estados
-      .filter((e): e is { chave: ChaveLiberacao; estado: EstadoLiberacao } => ehChaveDaLista(e.chave) && ehEstado(e.estado))
-      .map((e): [ChaveLiberacao, LinhaLiberacao] => [e.chave, {
-        estado: e.estado,
-        gruposEscolhidos: escolhidos.filter(x => x.chave === e.chave).map(x => x.grupoId),
-      }]),
+export type LinhaDoBanco = { chave: string; estado: string; grupoId: string | null }
+
+// Uma linha por chave de liberação; grupoId nulo (liberação sem grupos) não entra na lista.
+// Só entra o que está na lista do código: chave órfã no banco não tem dono e é ignorada.
+export function montarLinhas(linhas: readonly LinhaDoBanco[]): Map<ChaveLiberacao, LinhaLiberacao> {
+  const validas = linhas.filter(
+    (l): l is { chave: ChaveLiberacao; estado: EstadoLiberacao; grupoId: string | null } =>
+      ehChaveDaLista(l.chave) && ehEstado(l.estado),
   )
+  const chaves = [...new Set(validas.map(l => l.chave))]
+  return new Map(chaves.map((chave): [ChaveLiberacao, LinhaLiberacao] => {
+    const mesmaChave = validas.filter(l => l.chave === chave)
+    return [chave, {
+      estado: mesmaChave[0].estado,
+      gruposEscolhidos: mesmaChave.flatMap(l => (l.grupoId ? [l.grupoId] : [])),
+    }]
+  }))
 }

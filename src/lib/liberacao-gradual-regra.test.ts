@@ -32,14 +32,19 @@ test('todos libera qualquer grupo, inclusive o que não estava na lista', () => 
 })
 
 test('montarLinhas descarta a chave que não está na lista do código', () => {
-  const mapa = montarLinhas([{ chave: 'chave_removida', estado: 'todos' }], [])
+  const mapa = montarLinhas([{ chave: 'chave_removida', estado: 'todos', grupoId: null }])
   assert.equal(mapa.size, 0)
 })
 
 test('montarLinhas junta os grupos escolhidos de cada chave e ignora os da chave órfã', () => {
-  const mapa = montarLinhas(
-    [{ chave: CHAVE, estado: 'escolhidos' }],
-    [{ chave: CHAVE, grupoId: A }, { chave: 'chave_removida', grupoId: B }],
-  )
+  const mapa = montarLinhas([
+    { chave: CHAVE, estado: 'escolhidos', grupoId: A },
+    { chave: 'chave_removida', estado: 'escolhidos', grupoId: B },
+  ])
   assert.deepEqual(mapa.get(CHAVE), { estado: 'escolhidos', gruposEscolhidos: [A] })
+})
+
+test('montarLinhas de liberação sem grupo fica com lista vazia', () => {
+  const mapa = montarLinhas([{ chave: CHAVE, estado: 'escolhidos', grupoId: null }])
+  assert.deepEqual(mapa.get(CHAVE), { estado: 'escolhidos', gruposEscolhidos: [] })
 })

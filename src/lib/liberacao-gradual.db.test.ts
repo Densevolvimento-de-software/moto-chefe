@@ -126,19 +126,53 @@ test('grupo apagado sai da lista de escolhidos; a liberação segue com o estado
   assert.equal(linha.estado, 'escolhidos')
 })
 
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0]
+
 // Trava os grupos de liberação até o teste soltar: quem lê esses grupos espera aqui, sem tempo fixo.
-function travarGrupos() {
+// `mudar` roda dentro da transação, antes de soltar, e só aparece para os outros depois do commit.
+function travarGrupos(mudar: (tx: Tx) => Promise<void> = async () => {}) {
   let travado!: () => void
   let soltar!: () => void
   const eTravado = new Promise<void>(r => { travado = r })
   const eSoltar = new Promise<void>(r => { soltar = r })
   const fim = db.transaction(async tx => {
     await tx.execute(sql`lock table liberacoes_gradual_grupos in access exclusive mode`)
+    await mudar(tx)
     travado()
     await eSoltar
   })
   return { eTravado, soltar, fim }
 }
+
+// Espera até uma leitura ficar presa no lock dos grupos. Antes disso, a parte que ela já tinha lido está lida.
+async function esperarLeituraPresa() {
+  for (let i = 0; i < 2000; i++) {
+    const [linha] = await execRows(sql`select count(*)::int as n from pg_stat_activity
+      where wait_event_type = 'Lock' and query like '%liberacoes_gradual_grupos%'`)
+    if (Number(linha.n) > 0) return
+    await new Promise(r => setImmediate(r))
+  }
+  throw new Error('nenhuma leitura ficou presa no lock dos grupos')
+}
+
+test('estado e grupos vêm da mesma leitura: mudança confirmada no meio não aparece pela metade', async () => {
+  await gravar('escolhidos', [contaA.grupoId])
+  const trava = travarGrupos(async tx => {
+    await tx.execute(sql`update liberacoes_gradual set estado = 'todos' where chave = ${CHAVE}`)
+    await tx.execute(sql`delete from liberacoes_gradual_grupos where chave = ${CHAVE}`)
+  })
+  try {
+    await trava.eTravado
+    const emVoo = casca.liberadaParaGrupo(CHAVE, contaA.grupoId, T0)
+    await esperarLeituraPresa()
+    trava.soltar()
+    // Antes da mudança (escolhidos, grupo A) ou depois (todos): as duas respostas são true.
+    assert.equal(await emVoo, true)
+  } finally {
+    trava.soltar()
+    await trava.fim
+  }
+})
 
 test('zerar com leitura em voo: a foto que essa leitura traz depois não volta para a memória', async () => {
   await gravar('escolhidos', [contaA.grupoId])

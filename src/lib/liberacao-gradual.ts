@@ -14,10 +14,14 @@ type Foto = { lidaEm: number; linhas: ReadonlyMap<ChaveLiberacao, LinhaLiberacao
 const memoria: { geracao: number; foto: Foto | null } = { geracao: 0, foto: null }
 
 async function lerDoBanco(exec: Executor, agora: number): Promise<Foto> {
-  const estados = await exec.select({ chave: liberacoesGradual.chave, estado: liberacoesGradual.estado }).from(liberacoesGradual)
-  const escolhidos = await exec.select({ chave: liberacoesGradualGrupos.chave, grupoId: liberacoesGradualGrupos.grupoId })
-    .from(liberacoesGradualGrupos)
-  return { lidaEm: agora, linhas: montarLinhas(estados, escolhidos) }
+  // Uma consulta só: estado e grupos vêm do mesmo instante, nunca de antes e depois de um commit.
+  const linhas = await exec.select({
+    chave: liberacoesGradual.chave,
+    estado: liberacoesGradual.estado,
+    grupoId: liberacoesGradualGrupos.grupoId,
+  }).from(liberacoesGradual)
+    .leftJoin(liberacoesGradualGrupos, eq(liberacoesGradualGrupos.chave, liberacoesGradual.chave))
+  return { lidaEm: agora, linhas: montarLinhas(linhas) }
 }
 
 async function fotoAtual(exec: Executor, agora: number): Promise<Foto> {
