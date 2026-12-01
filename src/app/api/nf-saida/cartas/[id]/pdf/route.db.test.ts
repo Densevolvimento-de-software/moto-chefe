@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
 import { extractText } from 'unpdf'
-import { semearContaBase, semearUsuario } from '@/test/semear-conta'
+import { semearContaBase, semearGrupo, semearUsuario } from '@/test/semear-conta'
 import { CHAVE, XML } from '@/test/carta-pdf-sintetica'
 import { semearNotaDeCartas } from '@/test/semear-carta-correcao'
 
@@ -123,6 +123,28 @@ test('admin_socio com o cookie apontando o grupo da outra Conta continua sem ver
   const { status } = await baixar(cartaDeB)
   assert.equal(status, 404)
   assert.deepEqual(pedidos, [])
+})
+
+// Aqui só a conferência de grupo decide: a Conta é a mesma, então o filtro de Conta da leitura deixa passar.
+test('aux_adm do grupo Y pede a carta do grupo X da MESMA Conta: 404 igual ao de id inexistente, sem chamar a NG', async () => {
+  const a = await conta('A')
+  const y = await semearGrupo(db, a.contaId, { prefixo: 'CARTAPDF396', nome: `Y ${randomUUID()}`, cnpj: randomUUID() })
+  const auxY = await semearUsuario(db, { ...a, grupoId: y.grupoId, lojaId: y.lojaId }, { papel: 'aux_adm', rotulo: 'auxY' })
+  sessao = { id: auxY, papel: 'aux_adm', lojaId: y.lojaId, contaId: a.contaId, gruposAcesso: [], papeisExtras: [], modulosExtras: [] }
+  const alheia = await baixar(await a.carta('autorizada'))
+  assert.equal(alheia.status, 404)
+  assert.deepEqual(corpoJson(alheia.buffer), corpoJson((await baixar(randomUUID())).buffer))
+  assert.deepEqual(pedidos, [])
+})
+
+test('admin_geral baixa a carta de qualquer Conta, com a empresa do grupo da carta', async () => {
+  const a = await conta('A')
+  const b = await conta('B')
+  sessao = { ...a.comoAux, papel: 'admin_geral' }
+  const { status, tipo } = await baixar(await b.carta('autorizada'))
+  assert.equal(status, 200)
+  assert.equal(tipo, 'application/pdf')
+  assert.ok(pedidos.length === 3 && pedidos.every(p => p.includes(b.empresaId)))
 })
 
 test('id que nem é UUID responde o mesmo 404, não um erro do banco', async () => {
