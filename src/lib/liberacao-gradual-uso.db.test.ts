@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
 import { apagarContasSemeadas, semearContaBase, type Base } from '@/test/semear-conta'
 import { sessaoDe } from '@/test/sessao'
+import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
 import { MENSAGEM_LIBERACAO_DESLIGADA } from './liberacao-gradual-regra'
 import type { ChaveLiberacao } from './liberacao-gradual-lista'
 
@@ -36,6 +37,7 @@ let uso: Uso
 let servidor: Servidor
 let acoes: Acoes
 let zerarMemoria: () => void
+let soltarTrava: () => Promise<void>
 
 const CHAVE: ChaveLiberacao = 'liberacao_de_teste'
 const PREFIXO = 'LIBGRAD363'
@@ -47,6 +49,8 @@ const quem = (b: Base, papel: string) => ({ ...sessaoDe(b, papel, randomUUID()),
 
 before(async () => {
   ;({ db, execRows } = await import('@/lib/db'))
+  // A chave de teste é compartilhada com os outros arquivos da liberação: esperar a vez, não apagar a linha deles.
+  soltarTrava = await travarChaveDeTeste()
   uso = await import('./liberacao-gradual-uso')
   servidor = await import('./navegacao-servidor')
   acoes = await import('@/app/(dashboard)/liberacao-teste/actions')
@@ -75,6 +79,7 @@ after(async () => {
   await db.execute(sql`delete from liberacoes_gradual where chave = ${CHAVE}`)
   await db.transaction(tx => apagarContasSemeadas(tx, { contaIds: [contaA.contaId, contaB.contaId], prefixo: PREFIXO }))
   mocks.forEach(m => m.restore())
+  await soltarTrava()
 })
 
 const noMenu = async (u: ReturnType<typeof quem>) => (await servidor.itensDoUsuario(u)).some(i => i.id === 'liberacao-teste')
