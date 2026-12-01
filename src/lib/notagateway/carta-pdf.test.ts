@@ -47,14 +47,14 @@ test('o PDF traz número da NF, chave, protocolo, evento, texto da correção, e
   ]) assert.ok(text.includes(esperado), `faltou "${esperado}"`)
 })
 
-test('chave de 44 dígitos desenha o código de barras; sem chave, não', async () => {
+test('chave de 44 dígitos põe uma imagem (o código de barras) no PDF; sem chave, nenhuma', async () => {
   const com = await gerarCartaPdf(dadosDaCarta())
   assert.match(com.toString('latin1'), /\/Subtype \/Image/)
   const sem = await gerarCartaPdf(dadosDaCarta({ xml: XML.replace(CHAVE, '123'), carta: { ...entrada.carta, chaveAcesso: null } }))
   assert.doesNotMatch(sem.toString('latin1'), /\/Subtype \/Image/)
 })
 
-test('correção de 1000 caracteres e condições longas continuam numa página só, sem cortar o texto', async () => {
+test('correção de 1000 caracteres cabe em uma página e o fim do texto aparece', async () => {
   const longa = Array.from({ length: 100 }, (_, i) => `palavra${i}`).join(' ').slice(0, 1000)
   const { text, totalPages } = await lerPdf(dadosDaCarta({ carta: { ...entrada.carta, correcao: longa } }))
   assert.equal(totalPages, 1)
