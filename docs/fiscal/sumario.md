@@ -11,3 +11,4 @@ Um arquivo por assunto da Nota Gateway, escrito à mão: o que a doc oficial diz
 | [ng-informacoes-adicionais.md](ng-informacoes-adicionais.md) | Observação (informações adicionais) da NF-e: limite e texto que a NG acrescenta | Antes de mudar o texto padrão da garantia, a edição da observação ou o limite |
 | [ng-autenticacao.md](ng-autenticacao.md) | Autenticação: o token da API no header `Authorization: Basic` | Antes de mexer em como o token da NG é colado, gravado, enviado ou logado |
 | [ng-difal.md](ng-difal.md) | DIFAL na NF-e interestadual para não contribuinte: campos do `icms`, o que a NG monta sozinha e a rejeição 697 | Antes de mexer no grupo `icms` do payload, em alíquota interestadual ou interna, FCP ou nas rejeições de ICMS interestadual |
+| [ng-carta-correcao.md](ng-carta-correcao.md) | Carta de correção (CC-e): emitir, consultar, XML e o PDF gerado pelo MOVA | Antes de mexer no envio, na consulta, no XML ou no PDF da carta de correção |
