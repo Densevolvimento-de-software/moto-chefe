@@ -7,7 +7,7 @@
 // - emitente: cadastro atual na NG; destinatário: o payload que o MOVA mandou na emissão da NF.
 import { XMLParser } from 'fast-xml-parser'
 import { formatarCpfCnpj } from '@/lib/documento'
-import { diaBrt } from '@/lib/data-venda'
+import { dataEHoraComSegundosBrt } from '@/lib/data-venda'
 import { cepFormatado, foneFormatado, montarEndereco, type EmitenteDanfe } from './emitente-danfe'
 
 export type EntradaCartaPdf = {
@@ -109,11 +109,9 @@ function lerEvento(xml: string): { inf: No; det: No | null } | null {
 
 const AMBIENTES: Record<string, string> = { '1': 'PRODUÇÃO', '2': 'HOMOLOGAÇÃO' }
 
-/** "30/11/2026 16:09:53", no horário de Brasília. */
-function dataEHoraComSegundosBrt(iso: string | null): string {
-  if (!iso || Number.isNaN(Date.parse(iso))) return VAZIO
-  const hora = new Date(iso).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hourCycle: 'h23', hour: '2-digit', minute: '2-digit', second: '2-digit' })
-  return `${diaBrt(iso)} ${hora}`
+/** Data do XML ou da carta; "-" quando falta ou não é data. */
+function dataOuVazio(iso: string | null): string {
+  return iso && !Number.isNaN(Date.parse(iso)) ? dataEHoraComSegundosBrt(iso) : VAZIO
 }
 
 /** Posições da chave de 44 dígitos: cUF(2) AAMM(4) CNPJ(14) modelo(2) série(3) número(9) ... */
@@ -182,14 +180,14 @@ export function montarCartaPdf({ xml, carta, emitente, destinatario }: EntradaCa
       evento: {
         orgao: ou(texto(inf.cOrgao) ?? nota.chaveDigitos?.slice(0, 2)),
         ambiente: AMBIENTES[texto(inf.tpAmb) ?? ''] ?? VAZIO,
-        dataEvento: dataEHoraComSegundosBrt(texto(inf.dhEvento) ?? carta.dataEvento),
+        dataEvento: dataOuVazio(texto(inf.dhEvento) ?? carta.dataEvento),
         evento: texto(inf.tpEvento) ?? '110110',
         descricao: texto(inf.xEvento) ?? 'Carta de Correcao',
         sequencia: texto(inf.nSeqEvento) ?? String(carta.numero),
         versao: ou(campo(det, '@_versao') ?? texto(inf.verEvento)),
         status: cStat ? [cStat, texto(inf.xMotivo)].filter(Boolean).join(' - ') : VAZIO,
         protocolo: ou(texto(inf.nProt) ?? carta.protocolo),
-        registro: dataEHoraComSegundosBrt(texto(inf.dhRegEvento)),
+        registro: dataOuVazio(texto(inf.dhRegEvento)),
       },
       emitente: parteDoEmitente(emitente),
       destinatario: parteDoDestinatario(destinatario),

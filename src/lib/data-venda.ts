@@ -133,6 +133,12 @@ export function dataEHoraBrt(iso: string): string {
   return `${diaBrt(iso)} ${horaBrt(iso)}`
 }
 
+/** "13/11/2026 09:12:07", no horário de Brasília (h23: meia-noite é 00, não 24). */
+export function dataEHoraComSegundosBrt(iso: string): string {
+  const hora = new Date(iso).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hourCycle: 'h23', hour: '2-digit', minute: '2-digit', second: '2-digit' })
+  return `${diaBrt(iso)} ${hora}`
+}
+
 /**
  * Data pura do banco como texto: 'AAAA-MM-DD' → "09/10/2026", 'AAAA-MM' → "10/2026".
  * Só reordena o texto. Não use `diaBrt` aqui: ele lê '2026-10-09' como meia-noite UTC,
