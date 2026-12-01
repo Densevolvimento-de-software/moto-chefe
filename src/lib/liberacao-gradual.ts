@@ -1,0 +1,54 @@
+import { eq } from 'drizzle-orm'
+import { db } from './db'
+import { liberacoesGradual, liberacoesGradualGrupos, lojas } from './db/schema'
+import type { ChaveLiberacao } from './liberacao-gradual-lista'
+import { liberadaNoGrupo, montarLinhas, type LinhaLiberacao } from './liberacao-gradual-regra'
+
+// Quanto tempo a leitura fica na memória do processo. Ligar ou desligar vale em até esse tempo.
+export const JANELA_LIBERACOES_MS = 30_000
+
+type Foto = { lidaEm: number; linhas: ReadonlyMap<ChaveLiberacao, LinhaLiberacao> }
+
+// Única escrita de estado do módulo: a última leitura. A gravação da #364 zera com zerarMemoriaDasLiberacoes().
+const memoria: { geracao: number; foto: Foto | null } = { geracao: 0, foto: null }
+
+// Sempre o db: a foto vai para a memória do processo, então não pode vir de transação sem commit.
+async function lerDoBanco(agora: number): Promise<Foto> {
+  // Uma consulta só: estado e grupos vêm do mesmo instante, nunca de antes e depois de um commit.
+  const linhas = await db.select({
+    chave: liberacoesGradual.chave,
+    estado: liberacoesGradual.estado,
+    grupoId: liberacoesGradualGrupos.grupoId,
+  }).from(liberacoesGradual)
+    .leftJoin(liberacoesGradualGrupos, eq(liberacoesGradualGrupos.chave, liberacoesGradual.chave))
+  return { lidaEm: agora, linhas: montarLinhas(linhas) }
+}
+
+async function fotoAtual(agora: number): Promise<Foto> {
+  const atual = memoria.foto
+  if (atual && Math.abs(agora - atual.lidaEm) < JANELA_LIBERACOES_MS) return atual
+  const geracao = memoria.geracao
+  const nova = await lerDoBanco(agora)
+  // Se o zerar rodou durante a leitura, a foto dela já nasce velha: não volta para a memória.
+  if (memoria.geracao === geracao) memoria.foto = nova
+  return nova
+}
+
+export async function liberadaParaGrupo(chave: ChaveLiberacao, grupoId: string, agora = Date.now()): Promise<boolean> {
+  const foto = await fotoAtual(agora)
+  return liberadaNoGrupo(foto.linhas.get(chave), grupoId)
+}
+
+// Ação sobre registro (venda, OS, peça): decide pelo grupo da loja do registro, não pelo grupo da sessão.
+export async function liberadaParaLoja(chave: ChaveLiberacao, lojaId: string, agora = Date.now()): Promise<boolean> {
+  const [linha] = await db.select({ grupoId: lojas.grupoId }).from(lojas)
+    .where(eq(lojas.id, lojaId))
+    .limit(1)
+  if (!linha) return false
+  return liberadaParaGrupo(chave, linha.grupoId, agora)
+}
+
+export function zerarMemoriaDasLiberacoes(): void {
+  memoria.geracao += 1
+  memoria.foto = null
+}
