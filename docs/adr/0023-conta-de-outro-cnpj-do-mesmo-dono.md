@@ -7,9 +7,11 @@
   [0010](0010-credencial-de-integracao-no-banco-cifrada.md),
   [0018](0018-conta-acima-do-grupo.md), [0021](0021-leitura-entre-contas-api-motochefe.md) e
   [0022](0022-liberacao-gradual-por-grupo.md)
-- **Complementa:** [0018](0018-conta-acima-do-grupo.md)
 
 ## Contexto
+
+Este ADR complementa o [0018](0018-conta-acima-do-grupo.md), que isola cada Conta: o isolamento
+por Conta não muda (ver a condição do titular, na Decisão).
 
 O Open Finance do MOVA lê, por grupo, só as contas bancárias cujo titular é o CNPJ do próprio grupo.
 Uma loja pode pagar suas contas por uma conta em nome de outro CNPJ, de uma empresa do mesmo dono.
