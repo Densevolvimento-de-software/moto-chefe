@@ -52,7 +52,7 @@ ativo, e só devolve o que está listado abaixo.
     quantidade, `valorUnitario` e valor (decisão do Luis de 30/11, #315). Também `totalCobrado` (o total
     cobrado da venda) e `temBonificacao` (se a venda teve bonificação): o Luis decidiu em 30/11 (#324) que a
     venda leva esses dois campos. Nos itens, os dois se repetem: desenho do plano. Sem custo. Sem filtro de marca.
-  - **Ordens de serviço:** todas, com id, número, total, status, datas de abertura e conclusão, loja,
+  - **Ordens de serviço:** só de moto MotoChefe (decisão do Cesar, 30/11/2026, issues #325 e #377): moto do estoque pela marca do modelo, moto de fora pela marca informada na OS, ambas pela regra de marca do Painel Fábrica; marca em branco não sai. Com id, número, total, status, datas de abertura e conclusão, loja,
     técnico, chassi (ou marca e modelo, quando a moto é de fora) e itens (tipo peça ou mão de obra,
     quantidade, `valorUnitario` e valor). Sem cliente, sem descrição livre da OS ou do item, sem custo.
     O id, o número, o total e o `valorUnitario` do item entram por decisão do Luis de 30/11 (#315).
