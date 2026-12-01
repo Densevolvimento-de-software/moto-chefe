@@ -43,7 +43,9 @@ async function montar(funcoes = FUNCOES, totalDeGrupos = 30) {
   let montado = true
   montados.push(() => act(async () => { if (!montado) return; montado = false; root.unmount(); container.remove() }))
   const depois = () => act(() => esperar(DEPOIS_DA_ANIMACAO_MS))
-  return { clique: async (el: Element | null | undefined) => { await clicar(el); await act(() => esperar(30)) }, depois }
+  // O que o revalidatePath faz depois de gravar: a página manda as funções com o estado novo.
+  const novasProps = (novas: FuncaoDaTela[]) => act(async () => { root.render(createElement(LiberacaoGradual, { funcoes: novas, totalDeGrupos })) })
+  return { clique: async (el: Element | null | undefined) => { await clicar(el); await act(() => esperar(30)) }, depois, novasProps }
 }
 
 const texto = () => document.body.textContent ?? ''
@@ -215,4 +217,25 @@ test('o select de estado e a busca têm 44 px de altura no celular', async () =>
   for (const campo of [selectDeEstado(), campoDeBusca()]) {
     assert.ok(campo.className.includes('max-md:h-11'), campo.getAttribute('aria-label') ?? '')
   }
+})
+
+// Teste de proteção (sem vermelho antes): a tela já não depende de um ramo que a própria action muda, mas é o defeito
+// que o AGENTS.md cita para Server Action com revalidatePath, e só o navegador o mostrava.
+test('depois de gravar, a página manda as funções novas: a folha segue aberta na mesma função, o "Salvo" fica e os botões mudam', async () => {
+  const { clique, depois, novasProps } = await montar()
+  await clique(linha('Agenda de entregas'))
+  await clique(botao('Ligar para todos'))
+  await clique(botaoQueConfirma())
+  await depois()
+  assert.ok(texto().includes('Salvo. Ligada para todos.'))
+  assert.ok(botao('Ligar para todos'), 'antes da página nova, a folha ainda mostra o estado de antes')
+  await novasProps(FUNCOES.map(f => f.nome === 'Agenda de entregas' ? { ...f, estado: 'todos', gruposMarcados: 0 } : f))
+  await depois()
+  assert.equal(dialogos().length, 1, 'a folha segue aberta')
+  assert.ok(texto().includes('Agenda de entregas'))
+  assert.ok(texto().includes('Todos veem'), 'a situação da folha é a nova')
+  assert.ok(texto().includes('Salvo. Ligada para todos.'), 'o Salvo continua')
+  assert.equal(botao('Ligar para todos'), undefined, 'o botão que acabou de valer some')
+  assert.ok(botao('Desligar'))
+  assert.equal(botao('Fechar')?.disabled, false)
 })
