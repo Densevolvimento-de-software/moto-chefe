@@ -17,7 +17,8 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0]
 type Resultado = { ok: true; mudou: boolean } | { ok: false; erro: string }
 
 // Uma gravação por chave de cada vez: vale também para chave que ainda não tem linha, que o `for update` não cobre.
-const travarChave = (tx: Tx, chave: ChaveLiberacao) =>
+// Aceita texto porque a exclusão trava a chave que já saiu da lista; as outras gravações seguem passando ChaveLiberacao.
+const travarChave = (tx: Tx, chave: string) =>
   tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`liberacao:${chave}`}))`)
 
 const estadoAtual = async (tx: Tx, chave: ChaveLiberacao) => (await lerLinhas(tx, chave)).get(chave)
@@ -82,6 +83,7 @@ export function alternarGrupoDaLiberacao(adminId: string, pedido: PedidoDeGrupo)
 export function excluirSobraDaLiberacao(adminId: string, pedido: PedidoDeExclusao): Promise<ResultadoAction> {
   return gravar(async tx => {
     if (ehChaveDaLista(pedido.chave)) return { ok: false, erro: MENSAGEM_FUNCAO_NO_CODIGO }
+    await travarChave(tx, pedido.chave)
     const grupos = await tx.delete(liberacoesGradualGrupos).where(eq(liberacoesGradualGrupos.chave, pedido.chave)).returning()
     const [apagada] = await tx.delete(liberacoesGradual).where(eq(liberacoesGradual.chave, pedido.chave)).returning({ estado: liberacoesGradual.estado })
     if (!apagada) return { ok: true, mudou: false }

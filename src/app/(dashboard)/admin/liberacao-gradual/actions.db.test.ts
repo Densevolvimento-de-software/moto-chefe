@@ -393,3 +393,15 @@ test('a gravação também recusa a chave da lista, para o caso de alguém cham�
   assert.equal(await existe(CHAVE), true)
   assert.equal((await logsDe(id)).length, 0)
 })
+
+test('duas exclusões da mesma sobra ao mesmo tempo (clique duplo): as duas respondem ok, uma linha de log, linha e grupos apagados', async () => {
+  const id = await admin()
+  await semearSobra(sobra('i'), 'escolhidos', [contaA.grupoId, contaB.grupoId])
+  const respostas = await Promise.all([1, 2, 3].map(() => actions.excluirSobraAction({ chave: sobra('i') })))
+  assert.deepEqual(respostas, [ok, ok, ok])
+  assert.equal(await existe(sobra('i')), false)
+  assert.equal(await gruposDe(sobra('i')), 0)
+  const logs = await logsDe(id)
+  assert.equal(logs.length, 1)
+  assert.deepEqual(logs[0].detalhe, { acao: 'excluir', chave: sobra('i'), de: 'escolhidos', gruposApagados: 2 })
+})
