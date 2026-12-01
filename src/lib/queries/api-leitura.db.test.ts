@@ -40,8 +40,14 @@ after(async () => {
 })
 
 class Desfazer extends Error {}
+// Trava a tabela até o fim da transação: a chave que outro arquivo do test:db gravar agora não entra no meio do
+// teste, porque estes testes contam as chaves abertas do banco inteiro.
 const desfazendo = (corpo: (tx: Tx) => Promise<void>) =>
-  assert.rejects(db.transaction(async tx => { await corpo(tx); throw new Desfazer() }), Desfazer)
+  assert.rejects(db.transaction(async tx => {
+    await tx.execute(sql`lock table api_chaves in share row exclusive mode`)
+    await corpo(tx)
+    throw new Desfazer()
+  }), Desfazer)
 
 const sha = (texto: string) => createHash('sha256').update(texto).digest('hex')
 const HORA = 60 * 60 * 1000
