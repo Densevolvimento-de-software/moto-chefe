@@ -217,6 +217,13 @@ test('a leitura é sempre a do db: a assinatura pública não aceita transação
   assert.equal(await casca.liberadaParaGrupo(CHAVE, contaA.grupoId, T0, db), false)
 })
 
+test('relógio que volta: a foto de um instante futuro é relida, não servida para sempre', async () => {
+  await gravar('desligada')
+  assert.equal(await casca.liberadaParaGrupo(CHAVE, contaA.grupoId, T0), false)
+  await gravar('todos')
+  assert.equal(await casca.liberadaParaGrupo(CHAVE, contaA.grupoId, T0 - 60_000), true)
+})
+
 after(async () => {
   await limpar()
   await apagarContasSemeadas(db, { contaIds: [contaA.contaId, contaB.contaId], prefixo: PREFIXO })

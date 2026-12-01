@@ -26,7 +26,7 @@ async function lerDoBanco(agora: number): Promise<Foto> {
 
 async function fotoAtual(agora: number): Promise<Foto> {
   const atual = memoria.foto
-  if (atual && agora - atual.lidaEm < JANELA_LIBERACOES_MS) return atual
+  if (atual && Math.abs(agora - atual.lidaEm) < JANELA_LIBERACOES_MS) return atual
   const geracao = memoria.geracao
   const nova = await lerDoBanco(agora)
   // Se o zerar rodou durante a leitura, a foto dela já nasce velha: não volta para a memória.
