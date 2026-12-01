@@ -15,17 +15,18 @@ import { ConfirmarDialogo } from '@/components/confirmar-dialogo'
 import { MensagemDeErro } from '@/components/mensagem-de-erro'
 import {
   ESTADO_DO_PEDIDO, estadoNaTela, filtrarFuncoes, fraseDaFalha, NOME_DO_ESTADO, situacao, textoDaConfirmacao,
-  type EstadoNaTela, type FuncaoDaTela, type GrupoDaTela, type TipoDeConfirmacao,
+  type EstadoNaTela, type FuncaoDaTela, type GrupoDaTela, type SobraDaTela, type TipoDeConfirmacao,
 } from '@/lib/liberacao-gradual-tela'
 import { mudarEstadoAction } from '../actions'
 import { CAMPO } from './estilos'
 import { GruposDaFuncao } from './grupos-da-funcao'
+import { SobrasDaLiberacao } from './sobras-da-liberacao'
 import { useGravacaoDeGrupos } from './use-gravacao-de-grupos'
 
 type Falha = { tipo: TipoDeConfirmacao; texto: string }
 const SALVO: Record<TipoDeConfirmacao, string> = { todos: 'Salvo. Ligada para todos.', desligar: 'Salvo. Desligada.' }
 
-export function LiberacaoGradual({ funcoes, grupos }: { funcoes: FuncaoDaTela[]; grupos: GrupoDaTela[] }) {
+export function LiberacaoGradual({ funcoes, grupos, sobras }: { funcoes: FuncaoDaTela[]; grupos: GrupoDaTela[]; sobras: SobraDaTela[] }) {
   const totalDeGrupos = grupos.length
   const [filtro, setFiltro] = useState<{ estado: EstadoNaTela | ''; busca: string }>({ estado: '', busca: '' })
   const [abertaChave, setAbertaChave] = useState<string | null>(null)
@@ -86,6 +87,8 @@ export function LiberacaoGradual({ funcoes, grupos }: { funcoes: FuncaoDaTela[];
         ))}
       </ul>
       {lista.length === 0 && <p className="text-muted-foreground text-sm">Nada encontrado com esses filtros. Mude um filtro ou apague a busca.</p>}
+
+      <SobrasDaLiberacao sobras={sobras} />
 
       <Dialog open={aberta !== null} onOpenChange={aberto => { if (!aberto) setAbertaChave(null) }} disablePointerDismissal>
         {aberta && (

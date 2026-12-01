@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import {
-  lerPedidoDeEstado, lerPedidoDeGrupo, planejarEstado, planejarGrupo,
+  lerPedidoDeEstado, lerPedidoDeGrupo, lerPedidoDeExclusao, MENSAGEM_FUNCAO_NO_CODIGO, planejarEstado, planejarGrupo,
   MENSAGEM_ESTADO_INVALIDO, MENSAGEM_FUNCAO_NAO_ENCONTRADA, MENSAGEM_GRUPO_NAO_ENCONTRADO,
   MENSAGEM_PEDIDO_INVALIDO, MENSAGEM_TODOS_JA_VEEM,
 } from './liberacao-gradual-mudanca'
@@ -77,5 +77,22 @@ test('grupo: tirar o último grupo mantém a função em "escolhidos"', () => {
 test('grupo: com a função ligada para todos o pedido é recusado, marcando ou desmarcando', () => {
   for (const ligado of [true, false]) {
     assert.deepEqual(planejarGrupo(linha('todos'), { chave: CHAVE, grupoId: G1, ligado }), { tipo: 'recusa', erro: MENSAGEM_TODOS_JA_VEEM })
+  }
+})
+
+test('pedido de exclusão: só a chave; campos a mais somem', () => {
+  assert.deepEqual(lerPedidoDeExclusao({ chave: 'checklist_revisao', estado: 'todos', grupoId: G1 }), { ok: true, pedido: { chave: 'checklist_revisao' } })
+})
+
+test('pedido de exclusão: chave que ainda está na lista do código é recusada', () => {
+  assert.deepEqual(lerPedidoDeExclusao({ chave: CHAVE }), { ok: false, erro: MENSAGEM_FUNCAO_NO_CODIGO })
+})
+
+test('pedido de exclusão: sem chave, chave que não é texto, texto vazio e entrada torta são recusados', () => {
+  for (const chave of [undefined, null, 7, '', '   ', {}]) {
+    assert.deepEqual(lerPedidoDeExclusao({ chave }), { ok: false, erro: MENSAGEM_PEDIDO_INVALIDO }, String(chave))
+  }
+  for (const torta of [null, undefined, 'texto', 3, []]) {
+    assert.deepEqual(lerPedidoDeExclusao(torta), { ok: false, erro: MENSAGEM_PEDIDO_INVALIDO }, String(torta))
   }
 })

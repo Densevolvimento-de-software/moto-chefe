@@ -56,8 +56,10 @@ before(async () => {
   contasSemeadas.push(contaA.contaId, contaB.contaId, desativada.contaId)
 })
 
+// Chaves de sobra deste arquivo: prefixo próprio, para não apagar as de outro arquivo que roda em paralelo.
+const SOBRA = 'sobra_acao_'
 async function limpar() {
-  await db.execute(sql`delete from liberacoes_gradual where chave = ${CHAVE}`)
+  await db.execute(sql`delete from liberacoes_gradual where chave = ${CHAVE} or chave like ${SOBRA + '%'}`)
   casca.zerarMemoriaDasLiberacoes()
 }
 beforeEach(limpar)
@@ -290,4 +292,101 @@ test('"Desligar" junto com marcar um grupo: ou desligada sem grupo, ou só o gru
     const final = await estadoFinal()
     assert.ok(possiveis.some(p => p.estado === final.estado && p.grupos.join() === final.grupos.join()), `rodada ${i}: ${JSON.stringify(final)}`)
   }
+})
+
+// ---- #365: excluir função que já saiu do código ----
+const sobra = (final: string) => `${SOBRA}${final}`
+const existe = async (chave: string) => (await execRows(sql`select 1 from liberacoes_gradual where chave = ${chave}`)).length === 1
+const gruposDe = async (chave: string) => (await execRows(sql`select grupo_id from liberacoes_gradual_grupos where chave = ${chave}`)).length
+const semearSobra = async (chave: string, estado: string, grupoIds: string[] = []) => {
+  await db.execute(sql`insert into liberacoes_gradual (chave, estado) values (${chave}, ${estado})`)
+  for (const g of grupoIds) await db.execute(sql`insert into liberacoes_gradual_grupos (chave, grupo_id) values (${chave}, ${g})`)
+}
+
+test('admin_geral exclui a sobra: apaga a linha e os grupos dela e registra uma linha no log, na mesma transação', async () => {
+  const id = await admin()
+  await semearSobra(sobra('a'), 'escolhidos', [contaA.grupoId, contaB.grupoId])
+  assert.deepEqual(await actions.excluirSobraAction({ chave: sobra('a') }), ok)
+  assert.equal(await existe(sobra('a')), false)
+  assert.equal(await gruposDe(sobra('a')), 0)
+  const logs = await logsDe(id)
+  assert.equal(logs.length, 1)
+  assert.equal(logs[0].tipo, 'liberacao_alterada')
+  assert.deepEqual(logs[0].detalhe, { acao: 'excluir', chave: sobra('a'), de: 'escolhidos', gruposApagados: 2 })
+})
+
+test('pedido forjado com a chave que ainda está na lista do código: recusa, a linha e os grupos ficam, sem log', async () => {
+  const id = await admin()
+  await semearSobra(CHAVE, 'escolhidos', [contaA.grupoId])
+  const r = await actions.excluirSobraAction({ chave: CHAVE })
+  assert.deepEqual(r, { ok: false, erro: 'Esta função ainda está no código. Ela só pode ser excluída depois de sair dele.' })
+  assert.equal(await existe(CHAVE), true)
+  assert.equal(await gruposDe(CHAVE), 1)
+  assert.equal((await logsDe(id)).length, 0)
+})
+
+test('pedido torto: sem chave, chave que não é texto, vazia ou entrada nula recebem "Pedido inválido", e nada some', async () => {
+  const id = await admin()
+  await semearSobra(sobra('b'), 'todos')
+  for (const entrada of [null, {}, { chave: 7 }, { chave: '' }, { chave: ['x'] }]) {
+    assert.deepEqual(await actions.excluirSobraAction(entrada), { ok: false, erro: 'Pedido inválido' }, JSON.stringify(entrada))
+  }
+  assert.equal(await existe(sobra('b')), true)
+  assert.equal((await logsDe(id)).length, 0)
+})
+
+test('campos a mais no pedido são ignorados: só a chave decide o que se apaga', async () => {
+  await admin()
+  await semearSobra(sobra('c'), 'todos')
+  await semearSobra(sobra('d'), 'todos')
+  assert.deepEqual(await actions.excluirSobraAction({ chave: sobra('c'), chaves: [sobra('d')], todas: true }), ok)
+  assert.equal(await existe(sobra('c')), false)
+  assert.equal(await existe(sobra('d')), true)
+})
+
+test('papel que não é admin_geral recebe "Sem permissão", e a sobra fica, sem log', async () => {
+  await semearSobra(sobra('e'), 'todos')
+  for (const papel of PAPEIS_SEM_PERMISSAO) {
+    const id = await semearUsuario(db, contaA, { papel, rotulo: `exc-${papel}-${u()}` })
+    logadoComo = id
+    assert.deepEqual(await actions.excluirSobraAction({ chave: sobra('e') }), { ok: false, erro: 'Sem permissão' }, papel)
+    assert.equal((await logsDe(id)).length, 0, papel)
+  }
+  logadoComo = null
+  await assert.rejects(actions.excluirSobraAction({ chave: sobra('e') }), /NEXT_REDIRECT/)
+  assert.equal(await existe(sobra('e')), true)
+})
+
+test('excluir o que já não existe responde ok e não grava log; excluir duas vezes grava um log só', async () => {
+  const id = await admin()
+  assert.deepEqual(await actions.excluirSobraAction({ chave: sobra('nunca-existiu') }), ok)
+  assert.equal((await logsDe(id)).length, 0)
+  await semearSobra(sobra('f'), 'todos')
+  assert.deepEqual(await actions.excluirSobraAction({ chave: sobra('f') }), ok)
+  assert.deepEqual(await actions.excluirSobraAction({ chave: sobra('f') }), ok)
+  assert.equal((await logsDe(id)).length, 1)
+})
+
+test('depois de excluir: a sobra some da tela e a função da lista, ligada para todos, segue liberada', async () => {
+  await admin()
+  await semearSobra(CHAVE, 'todos')
+  await semearSobra(sobra('g'), 'todos')
+  await semearSobra(sobra('h'), 'todos')
+  assert.equal(await casca.liberadaParaGrupo(CHAVE, contaA.grupoId, T0), true)
+  await actions.excluirSobraAction({ chave: sobra('g') })
+  assert.equal(await casca.liberadaParaGrupo(CHAVE, contaA.grupoId, T0 + 60_000), true)
+  assert.equal(await casca.liberadaParaGrupo(CHAVE, contaB.grupoId, T0 + 60_000), true)
+  const { lerTelaDaLiberacao } = await import('@/lib/liberacao-gradual-leitura')
+  const chaves = (await lerTelaDaLiberacao()).sobras.map(s => s.chave)
+  assert.equal(chaves.includes(sobra('g')), false)
+  assert.equal(chaves.includes(sobra('h')), true)
+})
+
+test('a gravação também recusa a chave da lista, para o caso de alguém chamá-la sem passar pela leitura do pedido', async () => {
+  const id = await admin()
+  await semearSobra(CHAVE, 'todos')
+  const { excluirSobraDaLiberacao } = await import('@/lib/liberacao-gradual-gravacao')
+  assert.deepEqual(await excluirSobraDaLiberacao(id, { chave: CHAVE }), { ok: false, erro: 'Esta função ainda está no código. Ela só pode ser excluída depois de sair dele.' })
+  assert.equal(await existe(CHAVE), true)
+  assert.equal((await logsDe(id)).length, 0)
 })

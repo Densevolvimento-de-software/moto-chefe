@@ -4,24 +4,26 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   agruparPorConta, EFEITO_DO_GRUPO, opcoesDeConta, filtrarGrupos, veGrupo,
+  diasEmTodos, haDias, nomeLegivel, separarSobras,
   ESTADO_DO_PEDIDO, estadoNaTela, filtrarFuncoes, montarFuncoes, NOME_DO_ESTADO, situacao, textoDaConfirmacao,
   type FuncaoDaTela, type GrupoDaTela,
 } from './liberacao-gradual-tela'
 import type { LinhaLiberacao } from './liberacao-gradual-regra'
 
+const AGORA = new Date('2026-12-01T15:00:00Z')
 const LISTA = [
   { chave: 'liberacao_de_teste', nome: 'Liberação de teste' },
 ] as const
 const f = (estado: FuncaoDaTela['estado'], marcados = 0, nome = 'Agenda de entregas'): FuncaoDaTela =>
-  ({ chave: 'liberacao_de_teste', nome, estado, idsMarcados: Array.from({ length: marcados }, (_, i) => `g${i}`) })
+  ({ chave: 'liberacao_de_teste', nome, estado, idsMarcados: Array.from({ length: marcados }, (_, i) => `g${i}`), diasEmTodos: null })
 
 test('função da lista do código sem linha no banco aparece desligada', () => {
-  assert.deepEqual(montarFuncoes(LISTA, new Map(), new Set()), [{ chave: 'liberacao_de_teste', nome: 'Liberação de teste', estado: 'desligada', idsMarcados: [] }])
+  assert.deepEqual(montarFuncoes(LISTA, new Map(), new Set(), new Map(), AGORA), [{ chave: 'liberacao_de_teste', nome: 'Liberação de teste', estado: 'desligada', idsMarcados: [], diasEmTodos: null }])
 })
 
 test('grupos marcados contam só os que estão na lista da tela (inativo ou de Conta desativada fica fora)', () => {
   const linha: LinhaLiberacao = { estado: 'escolhidos', gruposEscolhidos: ['g1', 'g2', 'g-inativo'] }
-  const [funcao] = montarFuncoes(LISTA, new Map([['liberacao_de_teste', linha]]), new Set(['g1', 'g2', 'g3']))
+  const [funcao] = montarFuncoes(LISTA, new Map([['liberacao_de_teste', linha]]), new Set(['g1', 'g2', 'g3']), new Map(), AGORA)
   assert.equal(funcao.estado, 'escolhidos')
   assert.deepEqual(funcao.idsMarcados, ['g1', 'g2'])
 })
@@ -88,7 +90,7 @@ const GRUPOS = [
   G('a1', 'Aurora Litoral', 'A', 'Rede Aurora Motos'), G('a2', 'Aurora Serra', 'A', 'Rede Aurora Motos'),
   G('v1', 'Volt Urbano Centro', 'V', 'Volt Urbano'), G('t1', 'Trilha Verde Sul', 'T', 'Trilha Verde'),
 ]
-const comMarcados = (estado: FuncaoDaTela['estado'], ids: string[]): FuncaoDaTela => ({ chave: 'liberacao_de_teste', nome: 'Agenda', estado, idsMarcados: ids })
+const comMarcados = (estado: FuncaoDaTela['estado'], ids: string[]): FuncaoDaTela => ({ chave: 'liberacao_de_teste', nome: 'Agenda', estado, idsMarcados: ids, diasEmTodos: null })
 const SEM_FILTRO = { contaId: '', ve: '' as const, busca: '' }
 const ids = (gs: GrupoDaTela[]) => gs.map(g => g.id)
 
@@ -133,4 +135,52 @@ test('filtro de quem vê: o grupo que acabou de ser mexido (em foco) fica na lis
   assert.deepEqual(ids(filtrarGrupos(GRUPOS, fn, { ...SEM_FILTRO, ve: 'nao' }, new Set(['a1']))), ['a1', 'a2', 'v1', 't1'])
   assert.deepEqual(ids(filtrarGrupos(GRUPOS, fn, { contaId: 'A', ve: 'sim', busca: '' }, emFoco)), ['a1', 'a2'], 'a Conta continua valendo')
   assert.deepEqual(ids(filtrarGrupos(GRUPOS, fn, { ...SEM_FILTRO, ve: 'sim', busca: 'serra' }, emFoco)), ['a2'], 'a busca continua valendo')
+})
+
+// ---- #365: há quantos dias em "todos" e o que saiu do código ----
+const dias = (n: number) => new Date(AGORA.getTime() - n * 86_400_000)
+
+test('dias em "todos": dias inteiros de Brasília, não de UTC, e nunca negativo', () => {
+  assert.equal(diasEmTodos(dias(12), AGORA), 12)
+  assert.equal(diasEmTodos(AGORA, AGORA), 0)
+  assert.equal(diasEmTodos(dias(1), AGORA), 1)
+  // 19/11 às 23h30 em Brasília é 02h30 de 20/11 em UTC: no dia 21/11 já são 2 dias, e a conta em UTC daria 1.
+  assert.equal(diasEmTodos(new Date('2026-11-20T02:30:00Z'), new Date('2026-11-21T12:00:00Z')), 2)
+  assert.equal(diasEmTodos(new Date('2026-12-05T12:00:00Z'), AGORA), 0)
+})
+
+test('"há N dias": desde hoje, há 1 dia, há N dias', () => {
+  assert.equal(haDias(0), 'desde hoje')
+  assert.equal(haDias(1), 'há 1 dia')
+  assert.equal(haDias(12), 'há 12 dias')
+})
+
+test('situação em "todos" traz os dias; fora de "todos" não há contagem', () => {
+  assert.equal(situacao({ ...f('todos'), diasEmTodos: 12 }, 30), 'Todos veem, há 12 dias')
+  assert.equal(situacao({ ...f('todos'), diasEmTodos: 0 }, 30), 'Todos veem, desde hoje')
+  assert.equal(situacao({ ...f('todos'), diasEmTodos: 1 }, 30), 'Todos veem, há 1 dia')
+  assert.equal(situacao({ ...f('escolhidos', 4), diasEmTodos: null }, 30), '4 de 30 grupos veem')
+  assert.equal(situacao(f('desligada'), 30), 'Ninguém vê ainda')
+})
+
+test('montarFuncoes: dias só no estado "todos"; desligada e escolhidos com "desde" antigo ficam sem contagem', () => {
+  const desde = new Map([['liberacao_de_teste', dias(12)]])
+  const com = (linha: LinhaLiberacao) => montarFuncoes(LISTA, new Map([['liberacao_de_teste', linha]]), new Set(), desde, AGORA)[0].diasEmTodos
+  assert.equal(com({ estado: 'todos', gruposEscolhidos: [] }), 12)
+  assert.equal(com({ estado: 'escolhidos', gruposEscolhidos: [] }), null)
+  assert.equal(com({ estado: 'desligada', gruposEscolhidos: [] }), null)
+})
+
+test('nome legível da função que saiu do código: derivado da chave', () => {
+  assert.equal(nomeLegivel('checklist_revisao'), 'Checklist revisao')
+  assert.equal(nomeLegivel('simulador_parcelas_v1'), 'Simulador parcelas v1')
+})
+
+test('sobras: só o que o banco tem e a lista do código não tem, em ordem de chave; sem sobra, lista vazia', () => {
+  assert.deepEqual(
+    separarSobras(['simulador_parcelas_v1', 'liberacao_de_teste', 'checklist_revisao'], LISTA),
+    [{ chave: 'checklist_revisao', nome: 'Checklist revisao' }, { chave: 'simulador_parcelas_v1', nome: 'Simulador parcelas v1' }],
+  )
+  assert.deepEqual(separarSobras(['liberacao_de_teste'], LISTA), [])
+  assert.deepEqual(separarSobras([], LISTA), [])
 })

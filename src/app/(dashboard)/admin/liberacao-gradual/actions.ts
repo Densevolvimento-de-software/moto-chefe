@@ -3,9 +3,9 @@
 // pura antes de qualquer consulta. A tela é da plataforma: não há Conta no filtro, de propósito.
 import { revalidatePath } from 'next/cache'
 import { exigirAdminGeral } from '@/lib/admin-geral'
-import { alternarGrupoDaLiberacao, mudarEstadoDaLiberacao } from '@/lib/liberacao-gradual-gravacao'
+import { alternarGrupoDaLiberacao, excluirSobraDaLiberacao, mudarEstadoDaLiberacao } from '@/lib/liberacao-gradual-gravacao'
 import {
-  lerPedidoDeEstado, lerPedidoDeGrupo, ROTA_LIBERACAO_GRADUAL, type Leitura,
+  lerPedidoDeEstado, lerPedidoDeExclusao, lerPedidoDeGrupo, ROTA_LIBERACAO_GRADUAL, type Leitura,
 } from '@/lib/liberacao-gradual-mudanca'
 import { acao, RecusaUsuario, type ResultadoAction } from '@/lib/resultado-action'
 
@@ -30,4 +30,8 @@ export async function mudarEstadoAction(entrada: unknown): Promise<ResultadoActi
 
 export async function alternarGrupoAction(entrada: unknown): Promise<ResultadoAction> {
   return aplicar(entrada, lerPedidoDeGrupo, alternarGrupoDaLiberacao)
+}
+
+export async function excluirSobraAction(entrada: unknown): Promise<ResultadoAction> {
+  return aplicar(entrada, lerPedidoDeExclusao, excluirSobraDaLiberacao)
 }

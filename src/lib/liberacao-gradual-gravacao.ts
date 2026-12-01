@@ -4,11 +4,11 @@
 import { and, eq, sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { liberacoesGradual, liberacoesGradualGrupos } from '@/lib/db/schema'
-import { nomeDaLiberacao, type ChaveLiberacao } from '@/lib/liberacao-gradual-lista'
+import { ehChaveDaLista, nomeDaLiberacao, type ChaveLiberacao } from '@/lib/liberacao-gradual-lista'
 import { lerLinhas, zerarMemoriaDasLiberacoes } from '@/lib/liberacao-gradual'
 import { nomeDoGrupo } from '@/lib/liberacao-gradual-grupos'
 import {
-  MENSAGEM_GRUPO_NAO_ENCONTRADO, planejarEstado, planejarGrupo, type PedidoDeEstado, type PedidoDeGrupo,
+  MENSAGEM_FUNCAO_NO_CODIGO, MENSAGEM_GRUPO_NAO_ENCONTRADO, planejarEstado, planejarGrupo, type PedidoDeEstado, type PedidoDeExclusao, type PedidoDeGrupo,
 } from '@/lib/liberacao-gradual-mudanca'
 import { registrarAcaoSensivel } from '@/lib/log-acoes'
 import type { ResultadoAction } from '@/lib/resultado-action'
@@ -72,6 +72,22 @@ export function alternarGrupoDaLiberacao(adminId: string, pedido: PedidoDeGrupo)
     await registrarAcaoSensivel({
       tipo: 'liberacao_alterada', usuarioId: adminId,
       detalhe: { acao: 'grupo', chave: pedido.chave, nome: nomeDaLiberacao(pedido.chave), grupoId: pedido.grupoId, grupoNome, para: pedido.ligado },
+    }, tx)
+    return { ok: true, mudou: true }
+  })
+}
+
+// Função que já saiu do código (#365): apaga a linha e os grupos dela. A chave da lista nunca se apaga, nem por pedido
+// forjado que passou pela leitura. Sem linha (outra aba já apagou): ok e sem log. O log sai na mesma transação.
+export function excluirSobraDaLiberacao(adminId: string, pedido: PedidoDeExclusao): Promise<ResultadoAction> {
+  return gravar(async tx => {
+    if (ehChaveDaLista(pedido.chave)) return { ok: false, erro: MENSAGEM_FUNCAO_NO_CODIGO }
+    const grupos = await tx.delete(liberacoesGradualGrupos).where(eq(liberacoesGradualGrupos.chave, pedido.chave)).returning()
+    const [apagada] = await tx.delete(liberacoesGradual).where(eq(liberacoesGradual.chave, pedido.chave)).returning({ estado: liberacoesGradual.estado })
+    if (!apagada) return { ok: true, mudou: false }
+    await registrarAcaoSensivel({
+      tipo: 'liberacao_alterada', usuarioId: adminId,
+      detalhe: { acao: 'excluir', chave: pedido.chave, de: apagada.estado, gruposApagados: grupos.length },
     }, tx)
     return { ok: true, mudou: true }
   })
