@@ -70,13 +70,13 @@ function idsDasSaidas(r: Awaited<ReturnType<typeof buscarSaidasOpenFinance>>): s
 
 test('banco liberado sem início: a saída de débito entra; o crédito e o banco de fora ficam de fora', async () => {
   globalThis.fetch = (async (url: string | URL, init?: RequestInit) => mcpFalso(url, init)) as typeof fetch
-  const r = await buscarSaidasOpenFinance(PERIODO.inicio, PERIODO.fim, CNPJ, [{ banco: BANCO_A, inicioEm: null }])
+  const r = await buscarSaidasOpenFinance(PERIODO.inicio, PERIODO.fim, CNPJ, [{ banco: BANCO_A, contaId: null, inicioEm: null }])
   assert.deepEqual(idsDasSaidas(r), ['a-antes', 'a-depois'])
 })
 
 test('banco liberado com início: saída antes do início não entra; depois entra', async () => {
   globalThis.fetch = (async (url: string | URL, init?: RequestInit) => mcpFalso(url, init)) as typeof fetch
-  const r = await buscarSaidasOpenFinance(PERIODO.inicio, PERIODO.fim, CNPJ, [{ banco: BANCO_A, inicioEm: INICIO }])
+  const r = await buscarSaidasOpenFinance(PERIODO.inicio, PERIODO.fim, CNPJ, [{ banco: BANCO_A, contaId: null, inicioEm: INICIO }])
   assert.deepEqual(idsDasSaidas(r), ['a-depois'])
 })
 
@@ -88,6 +88,6 @@ test('lista vazia do grupo: ok e nenhuma saída', async () => {
 
 test('a saída do banco que não está na lista do grupo fica de fora mesmo com outro banco liberado', async () => {
   globalThis.fetch = (async (url: string | URL, init?: RequestInit) => mcpFalso(url, init)) as typeof fetch
-  const r = await buscarSaidasOpenFinance(PERIODO.inicio, PERIODO.fim, CNPJ, [{ banco: BANCO_B, inicioEm: null }])
+  const r = await buscarSaidasOpenFinance(PERIODO.inicio, PERIODO.fim, CNPJ, [{ banco: BANCO_B, contaId: null, inicioEm: null }])
   assert.deepEqual(idsDasSaidas(r), ['b-saida'])
 })

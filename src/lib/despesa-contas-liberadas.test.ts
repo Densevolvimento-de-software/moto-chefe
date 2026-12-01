@@ -11,8 +11,8 @@ const DEPOIS = new Date('2026-09-02T15:00:00.000Z')
 const BANCO_A = 'Banco A Empresas'
 const BANCO_B = 'Banco B Empresas'
 
-const COM_INICIO: ContaLiberadaDespesa[] = [{ banco: BANCO_A, inicioEm: INICIO }]
-const SEM_INICIO: ContaLiberadaDespesa[] = [{ banco: BANCO_A, inicioEm: null }]
+const COM_INICIO: ContaLiberadaDespesa[] = [{ banco: BANCO_A, contaId: null, inicioEm: INICIO }]
+const SEM_INICIO: ContaLiberadaDespesa[] = [{ banco: BANCO_A, contaId: null, inicioEm: null }]
 
 test('conta liberada sem início: qualquer data entra', () => {
   assert.equal(saidaEntraNaDespesa(BANCO_A, DEPOIS, SEM_INICIO), true)

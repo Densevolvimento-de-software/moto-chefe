@@ -1,4 +1,4 @@
-export type ContaLiberadaDespesa = { banco: string; inicioEm: Date | null }
+export type ContaLiberadaDespesa = { banco: string; contaId: string | null; inicioEm: Date | null }
 
 /**
  * A saída entra na despesa? Só se o banco estiver liberado para o grupo e a data

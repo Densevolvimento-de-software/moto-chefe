@@ -46,7 +46,7 @@ test('liberação do grupo A volta com banco e início; o grupo B não vê nada 
     const a = await semearGrupo(tx, 'A')
     const b = await semearGrupo(tx, 'B')
     await tx.insert(schema.openFinanceContasDespesa).values({ grupoId: a.grupoId, banco: BANCO_A, inicioEm: INICIO })
-    assert.deepEqual(await liberadas.contasLiberadasDespesa(a.grupoId, tx), [{ banco: BANCO_A, inicioEm: INICIO }])
+    assert.deepEqual(await liberadas.contasLiberadasDespesa(a.grupoId, tx), [{ banco: BANCO_A, inicioEm: INICIO, contaId: null }])
     assert.deepEqual(await liberadas.contasLiberadasDespesa(b.grupoId, tx), [])
   })
 })
@@ -74,5 +74,71 @@ test('banco em branco é recusado pelo banco, mesmo com espaços', async () => {
   await emTransacaoDesfeita(async tx => {
     const a = await semearGrupo(tx, 'branco')
     await assert.rejects(tx.insert(schema.openFinanceContasDespesa).values({ grupoId: a.grupoId, banco: '   ', inicioEm: null }))
+  })
+})
+
+// ─── liberação por conta (#400) ───────────────────────────────────────────────
+const CONTA_Z = 'conta-z-ficticia'
+
+const SQLSTATE_UNICO = (erro: { cause?: { code?: string } }) => erro.cause?.code === '23505'
+const SQLSTATE_CHECK = (erro: { cause?: { code?: string } }) => erro.cause?.code === '23514'
+
+test('liberação por conta sem data de início é recusada pelo banco', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await semearGrupo(tx, 'sem-inicio')
+    await assert.rejects(
+      tx.insert(schema.openFinanceContasDespesa).values({ grupoId: a.grupoId, banco: BANCO_A, contaId: CONTA_Z, inicioEm: null }),
+      SQLSTATE_CHECK,
+    )
+  })
+})
+
+test('id de conta em branco é recusado pelo banco, mesmo com espaços', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await semearGrupo(tx, 'conta-branca')
+    await assert.rejects(
+      tx.insert(schema.openFinanceContasDespesa).values({ grupoId: a.grupoId, banco: BANCO_A, contaId: '   ', inicioEm: INICIO }),
+      SQLSTATE_CHECK,
+    )
+  })
+})
+
+test('a mesma conta não entra duas vezes no mesmo grupo', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await semearGrupo(tx, 'conta-dup')
+    await tx.insert(schema.openFinanceContasDespesa).values({ grupoId: a.grupoId, banco: BANCO_A, contaId: CONTA_Z, inicioEm: INICIO })
+    await assert.rejects(
+      tx.insert(schema.openFinanceContasDespesa).values({ grupoId: a.grupoId, banco: BANCO_A, contaId: CONTA_Z, inicioEm: INICIO }),
+      SQLSTATE_UNICO,
+    )
+  })
+})
+
+test('a conta liberada para o grupo A é recusada para o grupo B, e a linha de A fica intacta', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await semearGrupo(tx, 'dona')
+    const b = await semearGrupo(tx, 'intrusa')
+    await tx.insert(schema.openFinanceContasDespesa).values({ grupoId: a.grupoId, banco: BANCO_A, contaId: CONTA_Z, inicioEm: INICIO })
+    // Savepoint: o erro do índice não pode abortar a transação inteira antes das conferências abaixo.
+    await assert.rejects(
+      tx.transaction(inner => inner.insert(schema.openFinanceContasDespesa).values({ grupoId: b.grupoId, banco: BANCO_A, contaId: CONTA_Z, inicioEm: INICIO })),
+      SQLSTATE_UNICO,
+    )
+    assert.deepEqual(await liberadas.contasLiberadasDespesa(a.grupoId, tx), [{ banco: BANCO_A, inicioEm: INICIO, contaId: CONTA_Z }])
+    assert.deepEqual(await liberadas.contasLiberadasDespesa(b.grupoId, tx), [])
+  })
+})
+
+test('linha por banco e linha por conta do mesmo banco convivem; a 2ª linha por banco continua recusada', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await semearGrupo(tx, 'convive')
+    await tx.insert(schema.openFinanceContasDespesa).values({ grupoId: a.grupoId, banco: BANCO_A, inicioEm: null })
+    await tx.insert(schema.openFinanceContasDespesa).values({ grupoId: a.grupoId, banco: BANCO_A, contaId: CONTA_Z, inicioEm: INICIO })
+    const lista = await liberadas.contasLiberadasDespesa(a.grupoId, tx)
+    assert.deepEqual(lista.map(l => l.contaId).sort(), [CONTA_Z, null].sort())
+    await assert.rejects(
+      tx.transaction(inner => inner.insert(schema.openFinanceContasDespesa).values({ grupoId: a.grupoId, banco: BANCO_A, inicioEm: INICIO })),
+      SQLSTATE_UNICO,
+    )
   })
 })
