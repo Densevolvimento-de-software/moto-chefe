@@ -1,11 +1,13 @@
 'use client'
 
-import { Loader2 } from 'lucide-react'
+import { Check, Loader2 } from 'lucide-react'
 import { Switch } from '@/components/ui/switch'
 
-export function Interruptor({ checado, salvando, rotuloAcessivel, rotulos, onMudar }: {
+export function Interruptor({ checado, salvando, salvo = false, rotuloAcessivel, rotulos, onMudar }: {
   checado: boolean
   salvando: boolean
+  /** Acabou de gravar: mostra "Salvo" no lugar do rótulo por um tempo (quem chama decide quanto). */
+  salvo?: boolean
   rotuloAcessivel: string
   rotulos: { ligado: string; desligado: string }
   onMudar: (v: boolean) => void
@@ -23,7 +25,9 @@ export function Interruptor({ checado, salvando, rotuloAcessivel, rotulos, onMud
       <span role="status" className="text-sm">
         {salvando
           ? <span className="inline-flex items-center gap-1.5"><Loader2 className="size-3.5 animate-spin" aria-hidden />Salvando</span>
-          : (checado ? rotulos.ligado : rotulos.desligado)}
+          : salvo
+            ? <span className="text-primary-text inline-flex items-center gap-1.5"><Check className="size-3.5" aria-hidden />Salvo</span>
+            : (checado ? rotulos.ligado : rotulos.desligado)}
       </span>
     </div>
   )
