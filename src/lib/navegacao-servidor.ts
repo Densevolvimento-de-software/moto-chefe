@@ -1,7 +1,6 @@
 // Ponto único do menu e das rotas para o servidor. Item com liberação gradual (#363) resolve a regra
 // aqui, pelo grupo ativo; os demais guards seguem síncronos, sem regras próprias.
 import { ITENS, itensDoMenu, podeAcessar, type ItemNav, type RegrasProprias, type UsuarioNav } from '@/lib/navegacao'
-import { UsuarioSemGrupo } from '@/lib/grupo'
 import { liberadaNaSessao } from '@/lib/liberacao-gradual-uso'
 
 // lojaId e contaId: o grupo ativo (liberação gradual) sai da loja e da Conta de quem pede.
@@ -11,12 +10,7 @@ const SEM_REGRAS_PROPRIAS = {}
 
 async function regrasDoUsuario(usuario: UsuarioServidor): Promise<RegrasProprias> {
   const comLiberacao = ITENS.flatMap(i => (i.liberacao ? [{ id: i.id, chave: i.liberacao }] : []))
-  // Sem grupo (login da fábrica, sem loja) o layout abre a página do mesmo jeito: o item fica de fora.
-  // Qualquer outra falha (banco, loja inexistente) estoura: não vira "o item sumiu".
-  const liberadas = await Promise.all(comLiberacao.map(({ chave }) => liberadaNaSessao(usuario, chave).catch(e => {
-    if (e instanceof UsuarioSemGrupo) return false
-    throw e
-  })))
+  const liberadas = await Promise.all(comLiberacao.map(({ chave }) => liberadaNaSessao(usuario, chave)))
   return Object.fromEntries(comLiberacao.map(({ id }, n) => [id, liberadas[n]]))
 }
 

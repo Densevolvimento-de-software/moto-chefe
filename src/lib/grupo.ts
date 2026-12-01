@@ -11,7 +11,7 @@ import {
   type UsuarioAprovador,
 } from '@/lib/aprovacao-permissao'
 import { grupoNoEscopo } from '@/lib/conta'
-import { escolherGrupoPadrao, gruposVisiveis, podeVerGrupo, type UsuarioAcessoGrupo } from '@/lib/acesso-grupo'
+import { escolherGrupoPadrao, gruposVisiveis, podeVerGrupo, UsuarioSemGrupo, type UsuarioAcessoGrupo } from '@/lib/acesso-grupo'
 
 // Usuário com o campo de acesso OBRIGATÓRIO (mesmo que null) — diferente de
 // UsuarioAcessoGrupo (regra pura em @/lib/acesso-grupo, campo opcional de
@@ -73,8 +73,7 @@ export async function podeUsuarioVerGrupo(
   return !!grupo && podeVerGrupo(usuario, grupoDaPropriaLoja, grupo)
 }
 
-/** Usuário que não tem grupo (não admin, sem loja): quem só monta menu pode seguir sem ele; o resto estoura. */
-export class UsuarioSemGrupo extends Error {}
+export { UsuarioSemGrupo }
 
 export async function getGrupoAtivo(
   usuario: UsuarioComConta,
@@ -116,7 +115,7 @@ export async function getGrupoAtivo(
       .from(grupos)
       .where(eq(grupos.ativo, true))
       .orderBy(grupos.nome)
-    if (!candidatos.length) throw new Error('Nenhum grupo ativo cadastrado')
+    if (!candidatos.length) throw new UsuarioSemGrupo('Nenhum grupo ativo cadastrado')
 
     // FALHA FECHADO: a escolha é feita só entre os PERMITIDOS, nunca entre
     // "candidatos" (todos os grupos ativos). Existe admin_socio ativo, neste

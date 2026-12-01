@@ -86,12 +86,15 @@ export function podeVerGrupo(
 // vazia, caía de volta para TODOS os grupos ativos e devolvia o primeiro
 // (Sul de Minas por padrão) — servindo dado de um tenant que o usuário nunca
 // deveria ver, em silêncio, sem erro e sem aparecer no seletor.
+/** Usuário sem nenhum grupo que possa ver: quem só monta menu ou checa liberação segue sem ele; erro de banco não é isto. */
+export class UsuarioSemGrupo extends Error {}
+
 export function escolherGrupoPadrao<T extends { id: string }>(
   permitidos: T[],
   grupoPadraoId: string,
 ): T {
   if (!permitidos.length) {
-    throw new Error(
+    throw new UsuarioSemGrupo(
       'Usuário sem nenhum grupo permitido (sem loja e sem grupos_acesso cadastrados) — não há grupo padrão a escolher.',
     )
   }

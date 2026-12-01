@@ -158,12 +158,22 @@ test('sessão aberta quando a liberação desliga: a próxima ação recebe a fr
   assert.equal(sessao, u)
 })
 
-test('usuário sem grupo (sem loja): o menu abre sem o item e a ação não roda', async () => {
+test('usuário sem loja: menu sem o item, página não encontrada e ação com a frase', async () => {
   await gravar('todos')
   const semLoja = { ...quem(contaA, 'aux_adm'), lojaId: null, contaId: null }
   assert.equal(await noMenu(semLoja), false)
+  assert.equal(await naPagina(semLoja), false)
   sessao = semLoja
-  await assert.rejects(acoes.rodarTesteLiberacao(), /sem loja/i)
+  assert.deepEqual(await acoes.rodarTesteLiberacao(), { ok: false, erro: MENSAGEM_LIBERACAO_DESLIGADA })
+})
+
+test('admin_socio sem loja e sem grupos de acesso: menu sem o item, página não encontrada e ação com a frase', async () => {
+  await gravar('todos')
+  const socioSemGrupo = { ...quem(contaA, 'admin_socio'), lojaId: null, contaId: null }
+  assert.equal(await noMenu(socioSemGrupo), false)
+  assert.equal(await naPagina(socioSemGrupo), false)
+  sessao = socioSemGrupo
+  assert.deepEqual(await acoes.rodarTesteLiberacao(), { ok: false, erro: MENSAGEM_LIBERACAO_DESLIGADA })
 })
 
 test('outra falha ao achar o grupo (loja que não existe) não vira "item fora do menu": o menu estoura', async () => {
