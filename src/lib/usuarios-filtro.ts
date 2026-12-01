@@ -5,7 +5,7 @@ export type Situacao = 'ativos' | 'inativos' | 'todos'
 export type FiltrosUsuarios = { busca: string; papel: string; contaId: string; situacao: Situacao }
 type UsuarioFiltravel = { nome: string; email: string; papel: string; lojaNome: string | null; contaId: string | null; ativo: boolean }
 
-export const semAcento = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+const semAcento = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
 
 /** Busca (sem acento, nos textos que a lista escolhe) e situação: o filtro comum das listas de logins. */
 export function filtrarPorBuscaESituacao<T extends { ativo: boolean }>(lista: T[], f: { busca: string; situacao: Situacao }, textos: (t: T) => string[]): T[] {

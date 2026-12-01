@@ -3,7 +3,7 @@
 import type { ChaveLiberacao, EstadoLiberacao } from './liberacao-gradual-lista'
 import { JANELA_LIBERACOES_MS, type LinhaLiberacao } from './liberacao-gradual-regra'
 import type { EstadoPedido } from './liberacao-gradual-mudanca'
-import { semAcento } from './usuarios-filtro'
+import { normalizar } from './pesquisa-telas'
 
 export type EstadoNaTela = 'ninguem' | 'alguns' | 'todos'
 export type FuncaoDaTela = { chave: ChaveLiberacao; nome: string; estado: EstadoLiberacao; gruposMarcados: number }
@@ -43,8 +43,8 @@ export function situacao(f: FuncaoDaTela, totalDeGrupos: number): string {
 }
 
 export function filtrarFuncoes(funcoes: readonly FuncaoDaTela[], filtro: FiltroDeFuncoes): FuncaoDaTela[] {
-  const busca = semAcento(filtro.busca.trim())
-  return funcoes.filter(f => (!filtro.estado || estadoNaTela(f) === filtro.estado) && semAcento(f.nome).includes(busca))
+  const busca = normalizar(filtro.busca)
+  return funcoes.filter(f => (!filtro.estado || estadoNaTela(f) === filtro.estado) && normalizar(f.nome).includes(busca))
 }
 
 export function textoDaConfirmacao(tipo: TipoDeConfirmacao, f: FuncaoDaTela, totalDeGrupos: number) {
