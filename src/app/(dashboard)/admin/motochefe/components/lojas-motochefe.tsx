@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { contaDaTela, contarMarcadas, erroAindaVale, lojaDaTela, resumoDaTela, type ContaDaTela, type LojaDaTela } from '@/lib/motochefe-marcacao'
 import { corDoGrupo } from '@/lib/grupo-cores'
+import { semChave, soEnviando, type Pedido } from '@/lib/pedidos-otimistas'
 import { autorizarContaAction, marcarLojaMotochefeAction } from '../actions'
 import { ConfirmarDialogo } from '@/components/confirmar-dialogo'
 import { MensagemDeErro } from '@/components/mensagem-de-erro'
@@ -21,10 +22,6 @@ import { LinhaDaLoja } from './linha-da-loja'
 // estava antes do pedido (erroAtivo).
 type Erro = { chave: string; texto: string; tipo: 'loja' | 'conta'; id: string; valor: boolean }
 type Alvo = Omit<Erro, 'texto'>
-type Pedido = { valor: boolean; enviando: boolean }
-
-const soEnviando = (p: Record<string, Pedido>) => Object.fromEntries(Object.entries(p).filter(([, v]) => v.enviando))
-const semChave = (p: Record<string, Pedido>, chave: string) => Object.fromEntries(Object.entries(p).filter(([k]) => k !== chave))
 // A confirmação já vem pronta: o que mostrar e o que fazer ao confirmar. Quem abre o diálogo só entrega o dado.
 type Confirmacao = { chave: string; titulo: string; texto: string; rotuloEnviar: string; enviar: () => Promise<void> } | null
 
