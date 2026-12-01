@@ -2200,6 +2200,21 @@ export const gruposLiberados = pgTable('grupos_liberados', {
   revogadoEm:  timestamp('revogado_em', { withTimezone: true }),
 }, t => [uniqueIndex('grupos_liberados_vivo_key').on(t.usuarioId, t.grupoId).where(sql`revogado_em is null`)])
 
+// ─── Liberação gradual (#361, ADR-0022) ──────────────────────────────────────
+// Dado da plataforma, sem grupo_id (ADR-0017). Sem linha = desligada. Chave que não está na lista do código é ignorada.
+export const liberacoesGradual = pgTable('liberacoes_gradual', {
+  chave:       text('chave').primaryKey(),
+  estado:      text('estado').notNull(),
+  desde:       timestamp('desde', { withTimezone: true }).notNull().defaultNow(),
+  alteradoPor: uuid('alterado_por').references(() => usuarios.id, { onDelete: 'set null' }),
+})
+
+// Grupos escolhidos de uma liberação. Grupo apagado sai daqui junto.
+export const liberacoesGradualGrupos = pgTable('liberacoes_gradual_grupos', {
+  chave:   text('chave').notNull().references(() => liberacoesGradual.chave, { onDelete: 'cascade' }),
+  grupoId: uuid('grupo_id').notNull().references(() => grupos.id, { onDelete: 'cascade' }),
+}, t => [primaryKey({ columns: [t.chave, t.grupoId] })])
+
 // ─── API de leitura MotoChefe (#317, migração 0211) ──────────────────────────
 // Dado da plataforma, sem grupo nem usuário de sessão (ADR-0017). RLS ligado, sem policy: o app lê pelo Drizzle.
 // Regras de chave, limite e registro chegam nos tickets #319 e #320.

@@ -1,4 +1,5 @@
 // Regras da tela do log (#198): pura, sem banco, para testar sem Postgres.
+import { nomeLegivel } from '@/lib/liberacao-gradual-tela'
 import { periodoBr } from '@/lib/notas-emitidas'
 import { rotuloDoPapelGravado } from '@/lib/rotulo-do-papel'
 
@@ -18,8 +19,9 @@ export const ROTULO_TIPO: Record<string, string> = {
   api_chave_gerada: 'Gerou chave da API',
   api_chave_trocada: 'Trocou chave da API',
   api_chave_revogada: 'Revogou chave da API',
+  liberacao_alterada: 'Mudou liberação gradual',
 }
-export const TIPOS_SENSIVEIS = ['venda_cancelada', 'nf_emitida', 'nf_cancelada', 'permissao_alterada', 'certificado_aplicado', 'portal_aplicado', 'notas_enviadas_contador', 'logo_danfe_enviada', 'preco_compra_alterado', 'grupo_movido_de_conta', 'transferencia_grupos_alterada', 'moto_arquivada', 'moto_desarquivada', 'moto_removida', 'vendedor_venda_trocado', 'loja_motochefe_alterada', 'autorizacao_conta_alterada', 'api_chave_gerada', 'api_chave_trocada', 'api_chave_revogada']
+export const TIPOS_SENSIVEIS = ['venda_cancelada', 'nf_emitida', 'nf_cancelada', 'permissao_alterada', 'certificado_aplicado', 'portal_aplicado', 'notas_enviadas_contador', 'logo_danfe_enviada', 'preco_compra_alterado', 'grupo_movido_de_conta', 'transferencia_grupos_alterada', 'moto_arquivada', 'moto_desarquivada', 'moto_removida', 'vendedor_venda_trocado', 'loja_motochefe_alterada', 'autorizacao_conta_alterada', 'api_chave_gerada', 'api_chave_trocada', 'api_chave_revogada', 'liberacao_alterada']
 /** Desfazem algo já feito: a tela pinta de vermelho. */
 export const TIPOS_DESTRUTIVOS = ['venda_cancelada', 'nf_cancelada']
 export const ehSensivel = (tipo: string) => TIPOS_SENSIVEIS.includes(tipo)
@@ -108,6 +110,23 @@ const ROTULO_ACAO_PERMISSAO: Record<string, string> = {
 // Papel gravado no detalhe vem de JSON: só texto vira rótulo, o resto fica como veio.
 const rotuloSeForPapel = (papel: unknown) => typeof papel === 'string' ? rotuloDoPapelGravado(papel) : papel
 
+// Estado gravado no detalhe (desligada, escolhidos, todos) com as palavras da tela da liberação.
+const PALAVRA_DO_ESTADO: Record<string, string> = { desligada: 'ninguém', escolhidos: 'alguns grupos', todos: 'todos' }
+const palavraDoEstado = (estado: unknown) => PALAVRA_DO_ESTADO[String(estado)] ?? '?'
+
+function resumoDaLiberacao(d: Record<string, unknown>): string {
+  const apagados = typeof d.gruposApagados === 'number' && d.gruposApagados > 0
+    ? ` · ${d.gruposApagados} ${d.gruposApagados === 1 ? 'grupo desmarcado' : 'grupos desmarcados'}` : ''
+  // A exclusão grava a chave, sem nome nem destino: o nome sai da mesma derivação da tela da liberação.
+  if (d.acao === 'excluir') {
+    const funcao = typeof d.chave === 'string' ? nomeLegivel(d.chave) : '?'
+    return `${funcao} · excluída da lista · estava em ${palavraDoEstado(d.de)}${apagados}`
+  }
+  const nome = d.nome ?? '?'
+  if (d.acao === 'grupo') return `${nome} · ${d.grupoNome ?? '?'} · ${d.para ? 'marcado' : 'desmarcado'}`
+  return `${nome} · ${palavraDoEstado(d.de)} → ${palavraDoEstado(d.para)}${apagados}`
+}
+
 export function resumoDoEvento(e: EventoLog): string {
   const d = e.detalhe ?? {}
   // Campo ausente (linha antiga) aparece como "?", nunca "undefined"; as condições leem d direto.
@@ -154,6 +173,7 @@ export function resumoDoEvento(e: EventoLog): string {
     case 'moto_removida': return `${v('chassi')} · ${v('modelo')} · “${v('motivo')}”`
     case 'loja_motochefe_alterada': return `${v('lojaNome')} · ${d.para ? 'marcada' : 'desmarcada'}`
     case 'autorizacao_conta_alterada': return `${v('contaNome')} · ${d.para ? 'autorizada' : 'sem autorização'}`
+    case 'liberacao_alterada': return resumoDaLiberacao(d)
     case 'vendedor_venda_trocado': return `Venda #${v('numeroVenda')} · ${v('vendedorAnterior')} → ${v('vendedor')}`
     default: return `${dispositivoLegivel(e.userAgent)} · IP ${e.ip ?? '?'}`
   }

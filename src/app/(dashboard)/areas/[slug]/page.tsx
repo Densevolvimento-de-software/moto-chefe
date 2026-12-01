@@ -11,7 +11,7 @@ export default async function AreaPage({ params }: { params: Promise<{ slug: str
   if (!categoria) notFound()
 
   const usuario = await getUsuarioLogado()
-  const itens = itensDoUsuario(usuario).filter(i => i.categoria === (slug as Slug))
+  const itens = (await itensDoUsuario(usuario)).filter(i => i.categoria === (slug as Slug))
   // Categoria vazia para esta pessoa é 404, não página em branco: ela não
   // deveria ter chegado aqui, já que o sidebar não mostra a linha.
   if (itens.length === 0) notFound()

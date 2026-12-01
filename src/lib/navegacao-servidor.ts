@@ -1,13 +1,26 @@
-// Ponto único do menu e das rotas para o servidor. Hoje nenhum item tem regra própria
-// (a Entrada virou módulo liberável na #488); quem precisar de uma informa aqui.
-import { itensDoMenu, podeAcessar, type ItemNav, type UsuarioNav } from '@/lib/navegacao'
+// Ponto único do menu e das rotas para o servidor. Item com liberação gradual (#363) resolve a regra
+// aqui, pelo grupo ativo; os demais guards seguem síncronos, sem regras próprias.
+import { ITENS, itensDoMenu, podeAcessar, type ItemNav, type RegrasProprias, type UsuarioNav } from '@/lib/navegacao'
+import { liberadaNaSessao } from '@/lib/liberacao-gradual-uso'
 
-export type UsuarioServidor = UsuarioNav & { email: string }
+// lojaId e contaId: o grupo ativo (liberação gradual) sai da loja e da Conta de quem pede.
+export type UsuarioServidor = UsuarioNav & { email: string; lojaId: string | null; contaId: string | null }
 
 const SEM_REGRAS_PROPRIAS = {}
 
-export function itensDoUsuario(usuario: UsuarioServidor): ItemNav[] {
-  return itensDoMenu(usuario, SEM_REGRAS_PROPRIAS)
+async function regrasDoUsuario(usuario: UsuarioServidor): Promise<RegrasProprias> {
+  const comLiberacao = ITENS.flatMap(i => (i.liberacao ? [{ id: i.id, chave: i.liberacao }] : []))
+  const liberadas = await Promise.all(comLiberacao.map(({ chave }) => liberadaNaSessao(usuario, chave)))
+  return Object.fromEntries(comLiberacao.map(({ id }, n) => [id, liberadas[n]]))
+}
+
+export async function itensDoUsuario(usuario: UsuarioServidor): Promise<ItemNav[]> {
+  return itensDoMenu(usuario, await regrasDoUsuario(usuario))
+}
+
+/** Rota com liberação gradual: liberação do grupo ativo e papel. Quem não tem liberação usa usuarioPodeAcessar. */
+export async function podeAcessarComLiberacao(usuario: UsuarioServidor, href: string): Promise<boolean> {
+  return podeAcessar(usuario, href, await regrasDoUsuario(usuario))
 }
 
 export function usuarioPodeAcessar(usuario: UsuarioServidor, href: string): boolean {

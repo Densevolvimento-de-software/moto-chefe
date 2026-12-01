@@ -58,3 +58,26 @@ test('login da fábrica (#901): só o painel abre; toda outra rota tem que termi
   assert.equal(falhaDaVisita('volta', v(ROTA_PAINEL_FABRICA), destinoSemAcesso(PAPEL_FABRICA)), null)
   assert.equal(falhaDaVisita('volta', v('/dashboard'), destinoSemAcesso(PAPEL_FABRICA)), 'sem permissão e ficou em /dashboard')
 })
+
+test('rota com liberação gradual (#363): a matriz roda com a liberação desligada e espera "não encontrado" para todo papel', () => {
+  for (const papel of ['admin_geral', 'admin_socio', 'aux_adm', 'vendedor']) {
+    assert.equal(esperado(papel, '/liberacao-teste'), 'nao_encontrada', papel)
+  }
+})
+
+test('o login da fábrica vai ao painel antes da página: na rota com liberação, o esperado é voltar', () => {
+  assert.equal(esperado(PAPEL_FABRICA, '/liberacao-teste'), 'volta')
+})
+
+test('"não encontrado" (decisão do Luis na #363): 404, ou 200 com a tela de não encontrado na própria rota', () => {
+  const rota = { href: '/liberacao-teste', caminhoFinal: '/liberacao-teste', telaDeErro: false, telaNaoEncontrada: false }
+  assert.equal(falhaDaVisita('nao_encontrada', { ...rota, status: 404 }), null)
+  assert.equal(falhaDaVisita('nao_encontrada', { ...rota, status: 200, telaNaoEncontrada: true }), null)
+  assert.equal(falhaDaVisita('nao_encontrada', { ...rota, status: 200 }), 'esperava "não encontrado" e veio status 200 sem a tela de não encontrado')
+  assert.equal(
+    falhaDaVisita('nao_encontrada', { ...rota, status: 200, telaNaoEncontrada: true, caminhoFinal: '/dashboard' }),
+    'esperava "não encontrado" e foi para /dashboard')
+  assert.equal(
+    falhaDaVisita('nao_encontrada', { ...rota, status: 200, telaDeErro: true }),
+    'mostrou "Erro ao carregar a página"')
+})
