@@ -82,9 +82,9 @@ async function semearLoja(c: Conta, nome: string, marcada: boolean): Promise<str
   return id
 }
 
-async function semearMoto(lojaId: string): Promise<{ motoId: string; chassi: string }> {
+async function semearMoto(lojaId: string, marca = 'MotoChefe'): Promise<{ motoId: string; chassi: string }> {
   const modelo = await linha(sql`insert into modelos (marca, modelo, categoria, potencia_w, motor, velocidade_max)
-    values ('MotoChefe', ${`M325 ${randomUUID()}`}, 'autopropelido', '1000', 'hub', '32') returning id`)
+    values (${marca}, ${`M325 ${randomUUID()}`}, 'autopropelido', '1000', 'hub', '32') returning id`)
   const chassi = `CHASSI-ESTOQUE-325-${randomUUID()}`
   const moto = await linha(sql`insert into motos (chassi, modelo_id, loja_id, cor, nota_fiscal_entrada, status, disponibilidade)
     values (${chassi}, ${modelo.id}, ${lojaId}, 'PRETO', '1', 'disponivel', 'disponivel') returning id`)
@@ -116,6 +116,12 @@ async function usuarioTecnicoCom(lojaId: string | null, contaId: string | null, 
   return id
 }
 
+// Sem marcaExterna, a OS de moto de fora leva MotoChefe. Para marca em branco ou nula, passe marcaExterna explícita.
+function marcaDeForaDaOS(o: OpcoesDaOS): string | null {
+  if (o.marcaExterna !== undefined) return o.marcaExterna
+  return o.motoId ? null : 'MotoChefe'
+}
+
 async function semearOS(o: OpcoesDaOS): Promise<string> {
   const id = o.id ?? randomUUID()
   await db.execute(sql`insert into ordens_servico (id, numero, moto_id, loja_id, aberta_por, mecanico_id, status, descricao,
@@ -125,7 +131,7 @@ async function semearOS(o: OpcoesDaOS): Promise<string> {
     values (${id}, ${o.numero ?? null}, ${o.motoId ?? null}, ${o.lojaId}, ${o.abertaPor}, ${o.mecanicoId ?? null},
       ${o.status ?? 'concluida'}, ${o.descricao ?? 'Descrição sintética 325'}, ${o.diagnostico ?? null}, ${o.observacoes ?? null},
       ${o.placa ?? null}, ${o.clienteNome ?? null}, ${o.clienteFone ?? null}, ${o.clienteDoc ?? null},
-      ${o.marcaExterna ?? null}, ${o.modeloExterno ?? null}, ${o.chassiOs ?? null}, ${o.dataAbertura}, ${o.dataConclusao ?? null},
+      ${marcaDeForaDaOS(o)}, ${o.modeloExterno ?? null}, ${o.chassiOs ?? null}, ${o.dataAbertura}, ${o.dataConclusao ?? null},
       ${o.motivo ?? null}, ${o.motivo ? sql`now()` : null}, ${o.agendamentoId ?? null}, ${o.valorTotal ?? null}, ${o.clienteId ?? null})`)
   return id
 }
@@ -136,9 +142,9 @@ async function semearItem(osId: string, o: { tipo: string; quantidade: number; v
 }
 
 // Muitas OS no mesmo instante: a ordem só se decide pelo id, e o corte de página cai no meio do empate.
-async function semear501NoMesmoInstante(lojaId: string, abertaPor: string, dataAbertura: string, quantidade = 501) {
-  await db.execute(sql`insert into ordens_servico (loja_id, aberta_por, descricao, status, data_abertura)
-    select ${lojaId}, ${abertaPor}, 'Em massa sintética 325', 'concluida', ${dataAbertura}::timestamptz
+async function semear501NoMesmoInstante(lojaId: string, abertaPor: string, dataAbertura: string, quantidade = 501, marca: string | null = 'MotoChefe') {
+  await db.execute(sql`insert into ordens_servico (loja_id, aberta_por, descricao, status, data_abertura, marca_externa)
+    select ${lojaId}, ${abertaPor}, 'Em massa sintética 325', 'concluida', ${dataAbertura}::timestamptz, ${marca}
     from generate_series(1, ${quantidade})`)
 }
 
@@ -334,13 +340,73 @@ test('moto do estoque sai só com chassi; moto de fora sai com marca, modelo e o
   const doEstoque = await semearOS({ lojaId: A1, abertaPor: A.abertaPorId, motoId, dataAbertura: `${dia}T15:00:00.000Z` })
   const deFora = await semearOS({
     lojaId: A1, abertaPor: A.abertaPorId, motoId: null, dataAbertura: `${dia}T16:00:00.000Z`,
-    marcaExterna: 'MarcaSintetica325', modeloExterno: 'ModeloSintetico325', chassiOs: 'CHASSI-OS-325',
+    marcaExterna: 'MotoChefe', modeloExterno: 'ModeloSintetico325', chassiOs: 'CHASSI-OS-325',
   })
   const { corpo } = await chamar(periodo(dia, dia))
   const estoque = deste(corpo.ordens).find(o => o.id === doEstoque)
   assert.deepEqual({ chassi: estoque?.chassi, marca: estoque?.marca, modelo: estoque?.modelo }, { chassi, marca: null, modelo: null })
   const fora = deste(corpo.ordens).find(o => o.id === deFora)
-  assert.deepEqual({ chassi: fora?.chassi, marca: fora?.marca, modelo: fora?.modelo }, { chassi: 'CHASSI-OS-325', marca: 'MarcaSintetica325', modelo: 'ModeloSintetico325' })
+  assert.deepEqual({ chassi: fora?.chassi, marca: fora?.marca, modelo: fora?.modelo }, { chassi: 'CHASSI-OS-325', marca: 'MotoChefe', modelo: 'ModeloSintetico325' })
+})
+
+// Marca de moto que não é MotoChefe: a OS não sai, nem a do estoque nem a de fora, e o controle da mesma loja sai.
+test('moto do estoque de outra marca não sai; a MotoChefe do mesmo dia sai', async () => {
+  const dia = '2026-03-25'
+  const outra = await semearMoto(A1, 'Voi')
+  const doEstoqueDeOutra = await semearOS({ lojaId: A1, abertaPor: A.abertaPorId, motoId: outra.motoId, dataAbertura: `${dia}T15:00:00.000Z` })
+  const controle = await semearOS({ lojaId: A1, abertaPor: A.abertaPorId, motoId: (await semearMoto(A1)).motoId, dataAbertura: `${dia}T16:00:00.000Z` })
+  const { corpo } = await chamar(periodo(dia, dia))
+  assert.ok(deste(corpo.ordens).some(o => o.id === controle), 'controle: a OS de moto MotoChefe deveria sair')
+  assert.equal(deste(corpo.ordens).some(o => o.id === doEstoqueDeOutra), false)
+})
+
+test('moto de fora de outra marca não sai', async () => {
+  const dia = '2026-03-26'
+  const deOutra = await semearOS({ lojaId: A1, abertaPor: A.abertaPorId, marcaExterna: 'Voi', dataAbertura: `${dia}T15:00:00.000Z` })
+  const controle = await semearOS({ lojaId: A1, abertaPor: A.abertaPorId, marcaExterna: 'MotoChefe', dataAbertura: `${dia}T16:00:00.000Z` })
+  const { corpo } = await chamar(periodo(dia, dia))
+  assert.ok(deste(corpo.ordens).some(o => o.id === controle), 'controle: a OS de moto de fora MotoChefe deveria sair')
+  assert.equal(deste(corpo.ordens).some(o => o.id === deOutra), false)
+})
+
+test('moto de fora com marca em branco ou nula não sai', async () => {
+  const dia = '2026-03-27'
+  const brancas = [
+    await semearOS({ lojaId: A1, abertaPor: A.abertaPorId, marcaExterna: null, dataAbertura: `${dia}T15:00:00.000Z` }),
+    await semearOS({ lojaId: A1, abertaPor: A.abertaPorId, marcaExterna: '', dataAbertura: `${dia}T15:10:00.000Z` }),
+    await semearOS({ lojaId: A1, abertaPor: A.abertaPorId, marcaExterna: '   ', dataAbertura: `${dia}T15:20:00.000Z` }),
+  ]
+  const controle = await semearOS({ lojaId: A1, abertaPor: A.abertaPorId, marcaExterna: 'MotoChefe', dataAbertura: `${dia}T16:00:00.000Z` })
+  const { corpo } = await chamar(periodo(dia, dia))
+  assert.ok(deste(corpo.ordens).some(o => o.id === controle), 'controle: a OS de moto de fora MotoChefe deveria sair')
+  for (const id of brancas) assert.equal(deste(corpo.ordens).some(o => o.id === id), false)
+})
+
+test('moto de fora escrita "Moto Chefe" e "MOTOCHEFE" sai, pela mesma normalização do painel', async () => {
+  const dia = '2026-03-28'
+  const variantes = ['Moto Chefe', 'MOTOCHEFE']
+  const ids = await Promise.all(variantes.map(marca => semearOS({ lojaId: A1, abertaPor: A.abertaPorId, marcaExterna: marca, dataAbertura: `${dia}T15:00:00.000Z` })))
+  const { corpo } = await chamar(periodo(dia, dia))
+  for (const [i, id] of ids.entries()) {
+    const saida = deste(corpo.ordens).find(o => o.id === id)
+    assert.ok(saida, `"${variantes[i]}" deveria sair`)
+    assert.equal(saida.marca, variantes[i], 'a marca sai como está escrita na OS')
+  }
+})
+
+// Paginação e contagem valem só para as OS que saem: 501 MotoChefe e 500 de outra marca, no mesmo instante.
+test('paginação sem repetir com OS de outra marca no meio do período: a página só conta as que saem', async () => {
+  // Dia só deste teste: a massa de 1.001 OS no período empurraria as OS dos outros testes para a 2ª página.
+  const dia = '2026-02-14'
+  const instante = `${dia}T12:00:00.000Z`
+  await semear501NoMesmoInstante(A1, A.abertaPorId, instante, 501, 'MotoChefe')
+  await semear501NoMesmoInstante(A1, A.abertaPorId, instante, 500, 'Voi')
+  const paginas = await percorrer(periodo(dia, dia))
+  const todas = paginas.flatMap(p => deste(p.ordens))
+  assert.equal(paginas.length, 2, 'as 501 que saem cabem em duas páginas')
+  assert.equal(new Set(todas.map(o => o.id)).size, todas.length, 'nenhuma OS repetida')
+  assert.equal(todas.length, 501, 'só as 501 de moto MotoChefe saem')
+  assert.equal(todas.some(o => o.marca === 'Voi'), false, 'nenhuma OS de outra marca')
 })
 
 test('todos os status saem como estão no banco; só a concluída tem data de conclusão; a cancelada sai sem motivo', async () => {

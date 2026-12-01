@@ -1,15 +1,17 @@
 // Consulta da API de ordens de serviço (#325, ADR-0021). Lê várias Contas de propósito, sem sessão: o filtro de loja
 // (lojasQueSaem, o mesmo de /lojas e de vendas) fica dentro da consulta. As colunas saem só pela lista explícita
-// abaixo e pelo mapeamento puro em @/lib/api-leitura-os. Itens são lidos só das OS da página.
-import { and, asc, eq, gte, inArray, lt, sql } from 'drizzle-orm'
+// abaixo e pelo mapeamento puro em @/lib/api-leitura-os. Itens são lidos só das OS da página. Só saem OS de moto
+// MotoChefe (decisão do Cesar, 30/11/2026, #377): o filtro de marca, igual ao do painel, fica no mesmo where.
+import { and, asc, eq, gte, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 import { db } from '@/lib/db'
-import { cargos, lojas, motos, ordensServico, osItens, usuarios } from '@/lib/db/schema'
+import { cargos, lojas, modelos, motos, ordensServico, osItens, usuarios } from '@/lib/db/schema'
 import { inicioDoDiaBrt } from '@/lib/data-venda'
 import { addDias } from '@/lib/calendario'
 import { cortarPagina, TAMANHO_DA_PAGINA } from '@/lib/api-leitura-pagina'
 import type { Periodo } from '@/lib/api-leitura-vendas'
 import { lojasQueSaem } from '@/lib/queries/api-leitura'
+import { marcaDoPainel } from '@/lib/queries/painel-fabrica'
 import { pessoaQueSaiCamposSql } from '@/lib/queries/api-leitura-pessoas'
 import {
   codificarCursorDaOS, cursorDaUltimaOS, montarOSDaApi, TIPO_DO_ITEM,
@@ -69,10 +71,17 @@ export async function listarOSDaApi(
     .from(ordensServico)
     .innerJoin(lojas, eq(ordensServico.lojaId, lojas.id))
     .leftJoin(motos, eq(ordensServico.motoId, motos.id))
+    // modelos.id é chave: o join não repete a OS. Moto de fora não tem modelo, então a marca sai nula.
+    .leftJoin(modelos, eq(motos.modeloId, modelos.id))
     .leftJoin(mecanico, eq(ordensServico.mecanicoId, mecanico.id))
     .leftJoin(cargoDoMecanico, eq(mecanico.cargoId, cargoDoMecanico.id))
     .where(and(
       inArray(ordensServico.lojaId, lojasQueSaem()),
+      // Moto do estoque: marca do modelo. Moto de fora: marca que a OS informa. Marca em branco ou nula não sai.
+      or(
+        and(isNotNull(ordensServico.motoId), marcaDoPainel(modelos.marca)),
+        and(isNull(ordensServico.motoId), marcaDoPainel(ordensServico.marcaExterna)),
+      ),
       gte(ordensServico.dataAbertura, inicioDoDiaBrt(periodo.de)),
       // Até o último instante do dia: menor que o início do dia seguinte, sem perder microssegundo.
       lt(ordensServico.dataAbertura, inicioDoDiaBrt(addDias(periodo.ate, 1))),

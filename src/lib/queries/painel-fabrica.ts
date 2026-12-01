@@ -4,7 +4,7 @@
 // (item `painel-fabrica` em @/lib/navegacao). Quem chama confere o acesso antes. O select é a fronteira do que a fábrica pode ver (#892): da loja, só o nome;
 // da venda, só data, número, modelo, cor, chassi e o valor da moto (#30). O que não é lido aqui não chega
 // à tela, ao Excel nem ao navegador.
-import { and, eq, gte, isNull, lte, ne, sql } from 'drizzle-orm'
+import { and, eq, gte, isNull, lte, ne, sql, type SQLWrapper } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { contas, grupos, lojas, modelos, motos, vendas } from '@/lib/db/schema'
 import { motoNoShowroom } from '@/lib/queries/showroom'
@@ -13,7 +13,8 @@ import { periodoDoPainel, type LinhaEstoquePainel, type LojaPainel, type VendaPa
 
 // Mesma chave de ehMarcaDoPainel (@/lib/painel-fabrica): só letras, minúsculas. O
 // translate cobre o acento que o regexp sozinho apagaria ("Motochéfe" → "motochfe").
-export const marcaDoPainel = () => sql`regexp_replace(lower(translate(${modelos.marca}, 'ÁÀÂÃÉÊÍÓÔÕÚÇáàâãéêíóôõúç', 'AAAAEEIOOOUCaaaaeeiooouc')), '[^a-z]', '', 'g') = 'motochefe'`
+// Quem chama passa a coluna da marca; o padrão é a marca do modelo (painel e vendas de moto).
+export const marcaDoPainel = (coluna: SQLWrapper = modelos.marca) => sql`regexp_replace(lower(translate(${coluna}, 'ÁÀÂÃÉÊÍÓÔÕÚÇáàâãéêíóôõúç', 'AAAAEEIOOOUCaaaaeeiooouc')), '[^a-z]', '', 'g') = 'motochefe'`
 
 /** Loja MotoChefe: ativa, de grupo e Conta ativos, com login do portal da fábrica. */
 const lojaDoPainel = () => and(
