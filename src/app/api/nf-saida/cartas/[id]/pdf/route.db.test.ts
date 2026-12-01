@@ -84,6 +84,12 @@ const baixar = async (id: string) => {
   return { r, status: r.status, tipo: r.headers.get('content-type'), buffer: Buffer.from(await r.arrayBuffer()) }
 }
 const corpoJson = (b: Buffer) => JSON.parse(b.toString('utf8'))
+/** Guarda o que a rota manda para `console.error`, para provar o que ela registra (e o que não). */
+const capturarErros = (t: { mock: { method: typeof mock.method } }) => {
+  const chamadas: unknown[][] = []
+  t.mock.method(console, 'error', (...args: unknown[]) => { chamadas.push(args) })
+  return chamadas
+}
 
 test('aux_adm da Conta baixa o PDF da carta autorizada; a NG é chamada com a empresa do grupo da carta', async () => {
   const a = await conta('A')
@@ -190,7 +196,7 @@ test('ambiente do grupo diferente do da carta: 409 com a orientação, sem chama
 
 for (const [nome, qual, statusDaNg] of [['XML', 'xml', 500], ['consulta da carta', 'carta', 400], ['cadastro da empresa', 'empresa', 404]] as const) {
   test(`NG com erro (${statusDaNg}) na ${nome}: 502 com frase do MOVA, sem o corpo da NG, o token nem o empresaId`, async t => {
-    t.mock.method(console, 'error', () => {})
+    const registros = capturarErros(t)
     const a = await conta('A')
     sessao = a.comoAux
     respostas[qual] = { status: statusDaNg, corpo: `Rota /empresas/${a.empresaId} recusou o token ${a.token}` }
@@ -198,6 +204,10 @@ for (const [nome, qual, statusDaNg] of [['XML', 'xml', 500], ['consulta da carta
     const texto = buffer.toString('utf8')
     assert.equal(status, 502)
     assert.ok(!texto.includes(a.empresaId) && !texto.includes(a.token) && !texto.includes('recusou'), `vazou: ${texto}`)
+    // O log também não leva o empresaId, o token nem o corpo da NG (#126, #607): só o nome do erro.
+    assert.ok(registros.length > 0, 'a falha tem que ficar registrada')
+    const log = JSON.stringify(registros)
+    assert.ok(!log.includes(a.empresaId) && !log.includes(a.token) && !log.includes('recusou'), `o log vazou: ${log}`)
     assert.match(corpoJson(buffer).error, /^Não deu para montar o PDF da carta/)
   })
 }
