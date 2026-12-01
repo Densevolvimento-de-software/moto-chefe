@@ -1,0 +1,48 @@
+import { eq } from 'drizzle-orm'
+import { db } from './db'
+import { grupos, liberacoesGradual, liberacoesGradualGrupos, lojas } from './db/schema'
+import type { ChaveLiberacao } from './liberacao-gradual-lista'
+import { liberadaNoGrupo, montarLinhas, type LinhaLiberacao } from './liberacao-gradual-regra'
+
+// Quanto tempo a leitura fica na memória do processo. Ligar ou desligar vale em até esse tempo.
+export const JANELA_LIBERACOES_MS = 30_000
+
+type Executor = Pick<typeof db, 'select'>
+type Foto = { lidaEm: number; linhas: ReadonlyMap<ChaveLiberacao, LinhaLiberacao> }
+
+// Única escrita de estado do módulo: a última leitura. A gravação da #364 zera com zerarMemoriaDasLiberacoes().
+const memoria: { foto: Foto | null } = { foto: null }
+
+async function lerDoBanco(exec: Executor, agora: number): Promise<Foto> {
+  const estados = await exec.select({ chave: liberacoesGradual.chave, estado: liberacoesGradual.estado }).from(liberacoesGradual)
+  const escolhidos = await exec.select({ chave: liberacoesGradualGrupos.chave, grupoId: liberacoesGradualGrupos.grupoId })
+    .from(liberacoesGradualGrupos)
+  return { lidaEm: agora, linhas: montarLinhas(estados, escolhidos) }
+}
+
+async function fotoAtual(exec: Executor, agora: number): Promise<Foto> {
+  const atual = memoria.foto
+  if (atual && agora - atual.lidaEm < JANELA_LIBERACOES_MS) return atual
+  const nova = await lerDoBanco(exec, agora)
+  memoria.foto = nova
+  return nova
+}
+
+export async function liberadaParaGrupo(chave: ChaveLiberacao, grupoId: string, agora = Date.now(), exec: Executor = db): Promise<boolean> {
+  const foto = await fotoAtual(exec, agora)
+  return liberadaNoGrupo(foto.linhas.get(chave), grupoId)
+}
+
+// Ação sobre registro (venda, OS, peça): decide pelo grupo da loja do registro, não pelo grupo da sessão.
+export async function liberadaParaLoja(chave: ChaveLiberacao, lojaId: string, agora = Date.now(), exec: Executor = db): Promise<boolean> {
+  const [linha] = await exec.select({ grupoId: grupos.id }).from(lojas)
+    .innerJoin(grupos, eq(grupos.id, lojas.grupoId))
+    .where(eq(lojas.id, lojaId))
+    .limit(1)
+  if (!linha) return false
+  return liberadaParaGrupo(chave, linha.grupoId, agora, exec)
+}
+
+export function zerarMemoriaDasLiberacoes(): void {
+  memoria.foto = null
+}

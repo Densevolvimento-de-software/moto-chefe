@@ -1,0 +1,133 @@
+// Teste de banco da Liberação gradual (#361): leitura do estado no Postgres descartável, memória de 30 s
+// e grupo apagado. Só a leitura é testada aqui; a gravação é da #364.
+import { after, before, beforeEach, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { sql } from 'drizzle-orm'
+import { apagarContasSemeadas, semearContaBase, semearGrupo } from '@/test/semear-conta'
+import type { ChaveLiberacao } from './liberacao-gradual-lista'
+
+const url = process.env.TEST_DATABASE_URL
+if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
+if (!['localhost', '127.0.0.1'].includes(new URL(url).hostname)) {
+  throw new Error('TEST_DATABASE_URL precisa ser loopback (Postgres descartável)')
+}
+process.env.DATABASE_URL = url
+
+type Db = typeof import('@/lib/db')
+type Casca = typeof import('./liberacao-gradual')
+let db: Db['db']
+let execRows: Db['execRows']
+let casca: Casca
+
+const CHAVE: ChaveLiberacao = 'liberacao_de_teste'
+const ORFA = 'chave_removida'
+const PREFIXO = 'LIBGRAD'
+const T0 = 1_000_000_000_000
+type Base = Awaited<ReturnType<typeof semearContaBase>>
+let contaA: Base
+let contaB: Base
+
+before(async () => {
+  ;({ db, execRows } = await import('@/lib/db'))
+  casca = await import('./liberacao-gradual')
+  contaA = await db.transaction(tx => semearContaBase(tx, { prefixo: PREFIXO, nome: 'A', cnpj: '00000000000111' }))
+  contaB = await db.transaction(tx => semearContaBase(tx, { prefixo: PREFIXO, nome: 'B', cnpj: '00000000000222' }))
+})
+
+// Só o que este teste grava: a chave de teste e a órfã. O cascade leva os grupos escolhidos junto.
+async function limpar() {
+  await db.execute(sql`delete from liberacoes_gradual where chave in (${CHAVE}, ${ORFA})`)
+  casca.zerarMemoriaDasLiberacoes()
+}
+beforeEach(limpar)
+
+// Grava direto no banco: a gravação pela tela é da #364.
+async function gravar(estado: string, escolhidos: string[] = [], chave: string = CHAVE) {
+  await db.execute(sql`insert into liberacoes_gradual (chave, estado) values (${chave}, ${estado})
+    on conflict (chave) do update set estado = excluded.estado, desde = now()`)
+  await db.execute(sql`delete from liberacoes_gradual_grupos where chave = ${chave}`)
+  for (const grupoId of escolhidos) {
+    await db.execute(sql`insert into liberacoes_gradual_grupos (chave, grupo_id) values (${chave}, ${grupoId})`)
+  }
+}
+
+test('sem linha no banco, a liberação vale desligada para os dois grupos', async () => {
+  assert.equal(await casca.liberadaParaGrupo(CHAVE, contaA.grupoId, T0), false)
+  assert.equal(await casca.liberadaParaGrupo(CHAVE, contaB.grupoId, T0), false)
+})
+
+test('escolhidos: o grupo da lista vê; o grupo de outra Conta, fora da lista, não vê', async () => {
+  await gravar('escolhidos', [contaA.grupoId])
+  assert.equal(await casca.liberadaParaGrupo(CHAVE, contaA.grupoId, T0), true)
+  assert.equal(await casca.liberadaParaGrupo(CHAVE, contaB.grupoId, T0), false)
+})
+
+test('todos: vale para o grupo de hoje e para o grupo criado depois', async () => {
+  await gravar('todos')
+  assert.equal(await casca.liberadaParaGrupo(CHAVE, contaA.grupoId, T0), true)
+  const novo = await db.transaction(tx => semearGrupo(tx, contaA.contaId, { prefixo: PREFIXO, nome: 'Novo', cnpj: '00000000000333' }))
+  assert.equal(await casca.liberadaParaGrupo(CHAVE, novo.grupoId, T0), true)
+})
+
+test('chave que não está na lista do código é ignorada e não muda a leitura da liberação', async () => {
+  await gravar('todos', [], ORFA)
+  await gravar('escolhidos', [contaA.grupoId])
+  assert.equal(await casca.liberadaParaGrupo(CHAVE, contaA.grupoId, T0), true)
+  assert.equal(await casca.liberadaParaGrupo(CHAVE, contaB.grupoId, T0), false)
+})
+
+test('chave fora da lista não compila; em execução, uma chave desconhecida dá desligada', async () => {
+  // Prova de tipo: o npm run type-check acusa a linha abaixo. A execução só confirma que a chave desconhecida dá false.
+  // @ts-expect-error chave que não está em LIBERACOES_GRADUAIS
+  assert.equal(await casca.liberadaParaGrupo('chave_inventada', contaA.grupoId, T0), false)
+})
+
+test('forma por loja: decide pelo grupo da loja informada; loja inexistente não libera', async () => {
+  await gravar('escolhidos', [contaA.grupoId])
+  assert.equal(await casca.liberadaParaLoja(CHAVE, contaA.lojaId, T0), true)
+  assert.equal(await casca.liberadaParaLoja(CHAVE, contaB.lojaId, T0), false)
+  assert.equal(await casca.liberadaParaLoja(CHAVE, randomUUID(), T0), false)
+})
+
+test('memória de 30 s: dentro da janela vale a leitura anterior; depois, a nova; zerar vale na hora', async () => {
+  assert.equal(casca.JANELA_LIBERACOES_MS, 30_000)
+  await gravar('escolhidos', [contaA.grupoId])
+  assert.equal(await casca.liberadaParaGrupo(CHAVE, contaA.grupoId, T0), true)
+  await gravar('desligada', [contaA.grupoId])
+  assert.equal(await casca.liberadaParaGrupo(CHAVE, contaA.grupoId, T0 + 29_000), true)
+  assert.equal(await casca.liberadaParaGrupo(CHAVE, contaA.grupoId, T0 + casca.JANELA_LIBERACOES_MS), false)
+  await gravar('todos')
+  casca.zerarMemoriaDasLiberacoes()
+  assert.equal(await casca.liberadaParaGrupo(CHAVE, contaA.grupoId, T0 + casca.JANELA_LIBERACOES_MS), true)
+})
+
+test('migração 0214: RLS ligado nas duas tabelas, sem policy e sem privilégio para anon e authenticated', async () => {
+  const tabelas = await execRows(sql`select relname, relrowsecurity, coalesce(relacl::text, '') as acl from pg_class
+    where relname in ('liberacoes_gradual', 'liberacoes_gradual_grupos') and relkind = 'r' order by relname`)
+  assert.deepEqual(tabelas.map(t => [t.relname, t.relrowsecurity]), [['liberacoes_gradual', true], ['liberacoes_gradual_grupos', true]])
+  for (const t of tabelas) {
+    assert.ok(!String(t.acl).includes('anon='), `${t.relname} dá privilégio a anon`)
+    assert.ok(!String(t.acl).includes('authenticated='), `${t.relname} dá privilégio a authenticated`)
+  }
+  const policies = await execRows(sql`select polrelid::regclass::text as tabela from pg_policy
+    where polrelid in ('liberacoes_gradual'::regclass, 'liberacoes_gradual_grupos'::regclass)`)
+  assert.equal(policies.length, 0)
+})
+
+test('grupo apagado sai da lista de escolhidos; a liberação segue com o estado', async () => {
+  const sai = await db.transaction(tx => semearGrupo(tx, contaA.contaId, { prefixo: PREFIXO, nome: 'Sai', cnpj: '00000000000444' }))
+  await gravar('escolhidos', [contaA.grupoId, sai.grupoId])
+  await db.execute(sql`delete from lojas where grupo_id = ${sai.grupoId}`)
+  await db.execute(sql`delete from grupos where id = ${sai.grupoId}`)
+  const restam = await execRows(sql`select grupo_id from liberacoes_gradual_grupos where chave = ${CHAVE}`)
+  assert.deepEqual(restam.map(r => r.grupo_id), [contaA.grupoId])
+  const [linha] = await execRows(sql`select estado from liberacoes_gradual where chave = ${CHAVE}`)
+  assert.equal(linha.estado, 'escolhidos')
+})
+
+after(async () => {
+  await limpar()
+  await apagarContasSemeadas(db, { contaIds: [contaA.contaId, contaB.contaId], prefixo: PREFIXO })
+  await (globalThis as { __pgPool?: { end(): Promise<void> } }).__pgPool?.end()
+})
