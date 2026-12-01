@@ -191,7 +191,22 @@ test('zerar com leitura em voo: a foto que essa leitura traz depois não volta p
   assert.equal(await casca.liberadaParaGrupo(CHAVE, contaA.grupoId, T0), false)
 })
 
- after(async () => {
+test('erro do banco na releitura: a chamada falha, nada vai para a memória, a seguinte relê', async () => {
+  await gravar('desligada')
+  assert.equal(await casca.liberadaParaGrupo(CHAVE, contaA.grupoId, T0), false)
+  // A tabela some do banco só durante a releitura: o erro vem do Postgres, sem costura no código.
+  const depois = T0 + casca.JANELA_LIBERACOES_MS
+  await db.execute(sql`alter table liberacoes_gradual rename to liberacoes_gradual_fora`)
+  try {
+    await assert.rejects(casca.liberadaParaGrupo(CHAVE, contaA.grupoId, depois))
+  } finally {
+    await db.execute(sql`alter table liberacoes_gradual_fora rename to liberacoes_gradual`)
+  }
+  await gravar('todos')
+  assert.equal(await casca.liberadaParaGrupo(CHAVE, contaA.grupoId, depois), true)
+})
+
+after(async () => {
   await limpar()
   await apagarContasSemeadas(db, { contaIds: [contaA.contaId, contaB.contaId], prefixo: PREFIXO })
   await (globalThis as { __pgPool?: { end(): Promise<void> } }).__pgPool?.end()
