@@ -34,7 +34,8 @@ liberada para ele. A exceção é de leitura de extrato bancário, por grupo.
 - **Uma conta vale em um grupo por vez.** Liberar uma conta já liberada em outro grupo é recusado,
   com mensagem genérica, sem dizer de qual grupo ela é.
 - **Em Despesas, a liberação tem data de início obrigatória.** Nada anterior a essa data entra.
-- **Quem libera:** o responsável técnico, no banco. Não há tela para a loja escolher contas.
+- **Quem libera:** no PIX, o `admin_geral` digita os ids no Editar Grupo (#236). Em Despesas, o
+  responsável técnico, por SQL (#357). Nos dois casos não há tela para a loja escolher contas.
 - **Tirar a liberação só para de importar.** O que já entrou, e as despesas lançadas a partir disso,
   fica. É o que já vale no PIX.
 - **Despesas sai pela Liberação gradual** (ADR-0022): a primeira funcionalidade que usa a exceção em
