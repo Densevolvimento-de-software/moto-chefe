@@ -1,0 +1,75 @@
+// Regra pura da tela Liberação gradual (#364, B1): o que cada função mostra, como a lista filtra e o que a
+// confirmação diz antes de gravar. Sem banco e sem React.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  ESTADO_DO_PEDIDO, estadoNaTela, filtrarFuncoes, montarFuncoes, NOME_DO_ESTADO, situacao, textoDaConfirmacao,
+  type FuncaoDaTela,
+} from './liberacao-gradual-tela'
+import type { LinhaLiberacao } from './liberacao-gradual-regra'
+
+const LISTA = [
+  { chave: 'liberacao_de_teste', nome: 'Liberação de teste' },
+] as const
+const f = (estado: FuncaoDaTela['estado'], gruposMarcados = 0, nome = 'Agenda de entregas'): FuncaoDaTela =>
+  ({ chave: 'liberacao_de_teste', nome, estado, gruposMarcados })
+
+test('função da lista do código sem linha no banco aparece desligada', () => {
+  assert.deepEqual(montarFuncoes(LISTA, new Map(), new Set()), [{ chave: 'liberacao_de_teste', nome: 'Liberação de teste', estado: 'desligada', gruposMarcados: 0 }])
+})
+
+test('grupos marcados contam só os que estão na lista da tela (inativo ou de Conta desativada fica fora)', () => {
+  const linha: LinhaLiberacao = { estado: 'escolhidos', gruposEscolhidos: ['g1', 'g2', 'g-inativo'] }
+  const [funcao] = montarFuncoes(LISTA, new Map([['liberacao_de_teste', linha]]), new Set(['g1', 'g2', 'g3']))
+  assert.equal(funcao.estado, 'escolhidos')
+  assert.equal(funcao.gruposMarcados, 2)
+})
+
+test('estado na tela: todos; alguns só com grupo marcado; "escolhidos" vazio e desligada dizem ninguém', () => {
+  assert.equal(estadoNaTela(f('todos')), 'todos')
+  assert.equal(estadoNaTela(f('escolhidos', 3)), 'alguns')
+  assert.equal(estadoNaTela(f('escolhidos', 0)), 'ninguem')
+  assert.equal(estadoNaTela(f('desligada')), 'ninguem')
+})
+
+test('situação com as palavras do briefing: nunca "chave", "órfã" nem "escolhidos"', () => {
+  assert.equal(situacao(f('desligada'), 30), 'Ninguém vê ainda')
+  assert.equal(situacao(f('escolhidos', 0), 30), 'Ninguém vê ainda')
+  assert.equal(situacao(f('todos'), 30), 'Todos veem')
+  assert.equal(situacao(f('escolhidos', 4), 30), '4 de 30 grupos veem')
+  assert.equal(situacao(f('escolhidos', 1), 30), '1 de 30 grupos vê')
+  for (const t of Object.values(NOME_DO_ESTADO)) assert.doesNotMatch(t, /chave|órfã|escolhidos/i)
+  assert.deepEqual(NOME_DO_ESTADO, { ninguem: 'Ninguém vê ainda', alguns: 'Alguns grupos veem', todos: 'Todos veem' })
+})
+
+test('filtro da lista: por estado, por busca sem acento e sem maiúscula, e os dois juntos', () => {
+  const lista = [f('todos', 0, 'Pedido com vários itens'), f('escolhidos', 2, 'Agenda de entregas'), f('desligada', 0, 'Função de teste')]
+  const nomes = (r: FuncaoDaTela[]) => r.map(x => x.nome)
+  assert.deepEqual(nomes(filtrarFuncoes(lista, { estado: '', busca: '' })), ['Pedido com vários itens', 'Agenda de entregas', 'Função de teste'])
+  assert.deepEqual(nomes(filtrarFuncoes(lista, { estado: 'alguns', busca: '' })), ['Agenda de entregas'])
+  assert.deepEqual(nomes(filtrarFuncoes(lista, { estado: 'ninguem', busca: '' })), ['Função de teste'])
+  assert.deepEqual(nomes(filtrarFuncoes(lista, { estado: '', busca: 'FUNCAO' })), ['Função de teste'])
+  assert.deepEqual(nomes(filtrarFuncoes(lista, { estado: 'todos', busca: 'agenda' })), [])
+})
+
+test('confirmação de ligar para todos: diz o efeito em até 30 segundos e que grupo novo também vê', () => {
+  const t = textoDaConfirmacao('todos', f('escolhidos', 4), 30)
+  assert.deepEqual(t, {
+    titulo: 'Ligar Agenda de entregas para todos?',
+    texto: 'Os 30 grupos passam a ver a função em até 30 segundos. Grupo novo também vai ver.',
+    botao: 'Ligar para todos', enviando: 'Ligando',
+  })
+  assert.match(textoDaConfirmacao('todos', f('desligada'), 1).texto, /^O grupo passa a ver a função em até 30 segundos/)
+})
+
+test('confirmação de desligar: avisa que os grupos marcados são desmarcados só quando há grupo marcado', () => {
+  const comGrupos = textoDaConfirmacao('desligar', f('escolhidos', 4), 30)
+  assert.equal(comGrupos.titulo, 'Desligar Agenda de entregas?')
+  assert.equal(comGrupos.texto, 'Ninguém mais vê a função, em até 30 segundos. Os grupos ligados hoje são desmarcados.')
+  assert.deepEqual([comGrupos.botao, comGrupos.enviando], ['Desligar', 'Desligando'])
+  assert.equal(textoDaConfirmacao('desligar', f('todos'), 30).texto, 'Ninguém mais vê a função, em até 30 segundos. Para voltar, é só ligar de novo.')
+})
+
+test('cada confirmação pede à action o estado certo', () => {
+  assert.deepEqual(ESTADO_DO_PEDIDO, { todos: 'todos', desligar: 'desligada' })
+})
