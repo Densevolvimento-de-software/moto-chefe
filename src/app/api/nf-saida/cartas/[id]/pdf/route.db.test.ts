@@ -1,0 +1,205 @@
+// Teste de banco: PDF da carta de correção (#396). Fronteira simulada: sessão, cookie do grupo ativo e a rede da
+// Nota Gateway (fetch). Leitura da carta na Conta, papel, ambiente, montagem e PDF rodam de verdade.
+// Tudo sintético: tokens, empresaId, chave, CNPJ e nomes inventados.
+import { after, before, beforeEach, mock, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { sql } from 'drizzle-orm'
+import { extractText } from 'unpdf'
+import { semearContaBase, semearUsuario } from '@/test/semear-conta'
+import { CHAVE, XML } from '@/test/carta-pdf-sintetica'
+
+const url = process.env.TEST_DATABASE_URL
+if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) throw new Error('Use somente Postgres descartável local')
+process.env.DATABASE_URL = url
+process.env.CERT_MASTER_KEY ??= 'c'.repeat(64)
+
+let sessao: Record<string, unknown> | null = null
+let cookieGrupo: string | undefined
+const mocks = [
+  mock.module('@/lib/auth', { namedExports: { getUsuarioLogado: async () => { if (!sessao) throw new Error('sem sessão'); return sessao } } }),
+  mock.module('next/headers', { namedExports: { cookies: async () => ({ get: (n: string) => (n === 'grupoAtivo' && cookieGrupo ? { value: cookieGrupo } : undefined) }) } }),
+]
+
+// NG simulada: o que cada rota devolve, e o que foi pedido (para provar que não houve chamada).
+type Resposta = { status: number; corpo: string }
+let respostas: { xml: Resposta; carta: Resposta; empresa: Resposta }
+let pedidos: string[] = []
+const fetchOriginal = globalThis.fetch
+const ok = (corpo: unknown): Resposta => ({ status: 200, corpo: typeof corpo === 'string' ? corpo : JSON.stringify(corpo) })
+
+before(() => {
+  globalThis.fetch = (async (u: string) => {
+    pedidos.push(u)
+    const r = u.endsWith('/xml') ? respostas.xml : u.includes('/cartaCorrecao/') ? respostas.carta : respostas.empresa
+    return new Response(r.corpo, { status: r.status })
+  }) as typeof fetch
+})
+
+let db: typeof import('@/lib/db')['db']
+let cifrar: typeof import('@/lib/cripto')['cifrar']
+let GET: typeof import('./route')['GET']
+before(async () => {
+  ;({ db } = await import('@/lib/db'))
+  ;({ cifrar } = await import('@/lib/cripto'))
+  ;({ GET } = await import('./route'))
+})
+after(async () => {
+  globalThis.fetch = fetchOriginal
+  for (const m of mocks) m.restore()
+  await (globalThis as { __pgPool?: { end(): Promise<void> } }).__pgPool?.end()
+})
+beforeEach(() => {
+  sessao = null
+  cookieGrupo = undefined
+  pedidos = []
+  respostas = {
+    xml: ok(XML),
+    carta: ok({ status: 'Autorizada', condicoesUso: 'Condições da NG.', dataCriacao: '2026-11-30T19:09:00Z', nfe: { chaveAcesso: CHAVE } }),
+    empresa: ok({ cnpj: '11111111000191', razaoSocial: 'EMITENTE TESTE LTDA', inscricaoEstadual: '123456789', endereco: { logradouro: 'Rua Um', numero: '10', cidade: 'Pouso Alegre', uf: 'MG' } }),
+  }
+})
+
+type Linhas = { rows: { id: string }[] }
+const linhas = async (q: ReturnType<typeof sql>) => ((await db.execute(q)) as unknown as Linhas).rows
+
+async function conta(nome: string, { ambienteDoGrupo = 'Homologacao' } = {}) {
+  const suf = randomUUID()
+  const base = await semearContaBase(db, { prefixo: 'CARTAPDF396', nome: `${nome} ${suf}`, cnpj: suf })
+  const aux = await semearUsuario(db, base, { papel: 'aux_adm' })
+  const vendedor = await semearUsuario(db, base, { papel: 'vendedor' })
+  const socio = await semearUsuario(db, base, { papel: 'admin_socio' })
+  const empresaId = `emp-${suf}`
+  const token = `tok-${suf}`
+  await db.execute(sql`insert into notagateway_config (grupo_id, token, empresa_id, ambiente)
+    values (${base.grupoId}, ${cifrar(token)}, ${empresaId}, ${ambienteDoGrupo})`)
+  const [nota] = await linhas(sql`insert into notas_fiscais_saida (venda_numero, grupo_id, id_externo, ambiente, status, numero, serie, chave, payload)
+    values (31001, ${base.grupoId}, ${'nf-' + suf}, 'Homologacao', 'Autorizada', '123', '1', ${CHAVE},
+      ${JSON.stringify({ cliente: { nome: 'COMPRADOR TESTE', cpfCnpj: '12345678909', endereco: { logradouro: 'Rua Dois', numero: '20', cidade: 'Itajubá', uf: 'MG' } } })}::jsonb)
+    returning id`)
+  const carta = async (situacao: 'autorizada' | 'pendente' | 'recusada', numero = 1) => (await linhas(sql`insert into notas_fiscais_saida_cartas
+    (nota_id, grupo_id, id_externo, ambiente, numero, correcao, situacao, status, protocolo)
+    values (${nota.id}, ${base.grupoId}, ${'cc-' + randomUUID()}, 'Homologacao', ${numero}, 'O modelo correto da moto é XYZ-2000.', ${situacao}, ${situacao === 'autorizada' ? 'Autorizada' : 'Processando'}, '135260000000001')
+    returning id`))[0].id
+  const como = (id: string, papel: string) => ({ id, papel, lojaId: base.lojaId, contaId: base.contaId, gruposAcesso: [], papeisExtras: [], modulosExtras: [] })
+  return { ...base, empresaId, token, carta, comoAux: como(aux, 'aux_adm'), comoVendedor: como(vendedor, 'vendedor'), comoSocio: como(socio, 'admin_socio') }
+}
+
+const baixar = async (id: string) => {
+  const r = await GET(new Request(`http://localhost/api/nf-saida/cartas/${id}/pdf`) as never, { params: Promise.resolve({ id }) })
+  return { r, status: r.status, tipo: r.headers.get('content-type'), buffer: Buffer.from(await r.arrayBuffer()) }
+}
+const corpoJson = (b: Buffer) => JSON.parse(b.toString('utf8'))
+
+test('aux_adm da Conta baixa o PDF da carta autorizada; a NG é chamada com a empresa do grupo da carta', async () => {
+  const a = await conta('A')
+  sessao = a.comoAux
+  const { r, status, tipo, buffer } = await baixar(await a.carta('autorizada', 2))
+  assert.equal(status, 200)
+  assert.equal(tipo, 'application/pdf')
+  assert.match(r.headers.get('content-disposition') ?? '', /^attachment; filename="carta-correcao-nf123-2\.pdf"$/)
+  assert.equal(buffer.subarray(0, 5).toString('latin1'), '%PDF-')
+  const { text } = await extractText(new Uint8Array(buffer), { mergePages: true })
+  const plano = text.replace(/\s+/g, ' ')
+  for (const esperado of ['O modelo correto da moto é XYZ-2000.', 'EMITENTE TESTE LTDA', '123456789', 'COMPRADOR TESTE', 'Condições da NG.', '000.000.123', 'HOMOLOGAÇÃO']) {
+    assert.ok(plano.includes(esperado), `faltou "${esperado}" no PDF`)
+  }
+  assert.ok(pedidos.length === 3 && pedidos.every(p => p.includes(a.empresaId)), 'toda chamada à NG usa a empresa do grupo da carta')
+})
+
+test('Conta B pedindo a carta da Conta A recebe o mesmo 404 e o mesmo corpo de id que não existe, sem chamar a NG', async () => {
+  const a = await conta('A')
+  const b = await conta('B')
+  const cartaDeA = await a.carta('autorizada')
+  sessao = b.comoAux
+  const alheia = await baixar(cartaDeA)
+  const inexistente = await baixar(randomUUID())
+  assert.equal(alheia.status, 404)
+  assert.equal(inexistente.status, 404)
+  assert.deepEqual(corpoJson(alheia.buffer), corpoJson(inexistente.buffer))
+  assert.deepEqual(pedidos, [])
+})
+
+test('admin_socio com o cookie apontando o grupo da outra Conta continua sem ver a carta dela', async () => {
+  const a = await conta('A')
+  const b = await conta('B')
+  const cartaDeB = await b.carta('autorizada')
+  sessao = a.comoSocio
+  cookieGrupo = b.grupoId
+  const { status } = await baixar(cartaDeB)
+  assert.equal(status, 404)
+  assert.deepEqual(pedidos, [])
+})
+
+test('id que nem é UUID responde o mesmo 404, não um erro do banco', async () => {
+  const a = await conta('A')
+  sessao = a.comoAux
+  const { status, buffer } = await baixar('nao-e-uuid')
+  assert.equal(status, 404)
+  assert.deepEqual(corpoJson(buffer), corpoJson((await baixar(randomUUID())).buffer))
+})
+
+test('vendedor recebe 403, sem chamar a NG', async () => {
+  const a = await conta('A')
+  sessao = a.comoVendedor
+  const { status } = await baixar(await a.carta('autorizada'))
+  assert.equal(status, 403)
+  assert.deepEqual(pedidos, [])
+})
+
+test('sem login: vai para /login', async () => {
+  const a = await conta('A')
+  const { r, status } = await baixar(await a.carta('autorizada'))
+  assert.equal(status, 307)
+  assert.equal(new URL(r.headers.get('location')!).pathname, '/login')
+})
+
+test('carta pendente ou recusada: 404, sem chamar a NG', async () => {
+  const a = await conta('A')
+  sessao = a.comoAux
+  for (const situacao of ['pendente', 'recusada'] as const) {
+    assert.equal((await baixar(await a.carta(situacao, 3))).status, 404)
+  }
+  assert.deepEqual(pedidos, [])
+})
+
+test('ambiente do grupo diferente do da carta: 409 com a orientação, sem chamar a NG', async () => {
+  const a = await conta('A', { ambienteDoGrupo: 'Producao' })
+  sessao = a.comoAux
+  const { status, buffer } = await baixar(await a.carta('autorizada'))
+  assert.equal(status, 409)
+  assert.match(corpoJson(buffer).error, /baixar o PDF/)
+  assert.deepEqual(pedidos, [])
+})
+
+for (const [nome, qual, statusDaNg] of [['XML', 'xml', 500], ['consulta da carta', 'carta', 400], ['cadastro da empresa', 'empresa', 404]] as const) {
+  test(`NG com erro (${statusDaNg}) na ${nome}: 502 com frase do MOVA, sem o corpo da NG, o token nem o empresaId`, async t => {
+    t.mock.method(console, 'error', () => {})
+    const a = await conta('A')
+    sessao = a.comoAux
+    respostas[qual] = { status: statusDaNg, corpo: `Rota /empresas/${a.empresaId} recusou o token ${a.token}` }
+    const { status, buffer } = await baixar(await a.carta('autorizada'))
+    const texto = buffer.toString('utf8')
+    assert.equal(status, 502)
+    assert.ok(!texto.includes(a.empresaId) && !texto.includes(a.token) && !texto.includes('recusou'), `vazou: ${texto}`)
+    assert.match(corpoJson(buffer).error, /^Não deu para montar o PDF da carta/)
+  })
+}
+
+test('XML da carta em formato inesperado: 502 com a frase do MOVA', async t => {
+  t.mock.method(console, 'error', () => {})
+  const a = await conta('A')
+  sessao = a.comoAux
+  respostas.xml = ok('<a><b>segredo</b></a>')
+  const { status, buffer } = await baixar(await a.carta('autorizada'))
+  assert.equal(status, 502)
+  assert.ok(!buffer.toString('utf8').includes('segredo'))
+})
+
+test('a NG não conhece a carta (404 na consulta): 502 com a frase do MOVA', async t => {
+  t.mock.method(console, 'error', () => {})
+  const a = await conta('A')
+  sessao = a.comoAux
+  respostas.carta = { status: 404, corpo: '' }
+  assert.equal((await baixar(await a.carta('autorizada'))).status, 502)
+})
