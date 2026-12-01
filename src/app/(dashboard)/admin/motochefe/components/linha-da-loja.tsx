@@ -3,7 +3,8 @@
 import { Badge } from '@/components/ui/badge'
 import type { LojaDaTela } from '@/lib/motochefe-marcacao'
 import { MensagemDeErro } from '@/components/mensagem-de-erro'
-import { chaveDaLoja, Interruptor } from './interruptor'
+import { Interruptor } from '@/components/interruptor'
+import { chaveDaLoja } from './chaves-da-tela'
 
 // Uma loja da Conta escolhida: nome e cidade, a situação (Ativa ou Inativa) e o interruptor de marcação.
 // O erro da gravação aparece acima da linha.

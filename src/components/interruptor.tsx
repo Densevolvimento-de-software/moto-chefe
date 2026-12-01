@@ -3,10 +3,6 @@
 import { Loader2 } from 'lucide-react'
 import { Switch } from '@/components/ui/switch'
 
-// Chaves de quem está sendo gravado: a tela sabe de qual interruptor ou linha é o erro e o envio.
-export const chaveDaLoja = (id: string) => `loja:${id}`
-export const chaveDaConta = (id: string) => `conta:${id}`
-
 export function Interruptor({ checado, salvando, rotuloAcessivel, rotulos, onMudar }: {
   checado: boolean
   salvando: boolean

@@ -13,7 +13,8 @@ import { corDoGrupo } from '@/lib/grupo-cores'
 import { autorizarContaAction, marcarLojaMotochefeAction } from '../actions'
 import { ConfirmarDialogo } from '@/components/confirmar-dialogo'
 import { MensagemDeErro } from '@/components/mensagem-de-erro'
-import { chaveDaConta, chaveDaLoja, Interruptor } from './interruptor'
+import { Interruptor } from '@/components/interruptor'
+import { chaveDaConta, chaveDaLoja } from './chaves-da-tela'
 import { LinhaDaLoja } from './linha-da-loja'
 
 // O que falhou: a linha (tipo e id), o valor que se tentou gravar, e a frase. Vale só enquanto a linha segue como
