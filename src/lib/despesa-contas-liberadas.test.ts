@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { idsContasLiberadas, saidaEntraNaDespesa, type ContaLiberadaDespesa } from './despesa-contas-liberadas'
+import { idsContasLiberadas, linhasEmVigor, saidaEntraNaDespesa, type ContaLiberadaDespesa } from './despesa-contas-liberadas'
 
 // Datas em meia-noite de Brasília (03:00Z): a liberação começa no dia, não em UTC.
 const INICIO = new Date('2026-09-01T03:00:00.000Z')
@@ -92,4 +92,23 @@ test('conta do CNPJ do grupo com linha por conta E linha por banco: vale a uniã
 test('ids liberados: só as linhas por conta, sem repetir', () => {
   assert.deepEqual(idsContasLiberadas([...SEM_INICIO, ...POR_CONTA, { banco: BANCO_B, contaId: CONTA_W, inicioEm: INICIO }]), [CONTA_Z, CONTA_W])
   assert.deepEqual(idsContasLiberadas(SEM_INICIO), [])
+})
+
+test('chave desligada: só a linha por banco vale; a linha por conta é ignorada', () => {
+  const porBanco: ContaLiberadaDespesa = { banco: BANCO_A, contaId: null, inicioEm: null }
+  const porConta: ContaLiberadaDespesa = { banco: BANCO_A, contaId: CONTA_Z, inicioEm: INICIO }
+  const todas = [porBanco, porConta]
+  assert.deepEqual(linhasEmVigor(todas, false), [porBanco])
+  assert.deepEqual(idsContasLiberadas(linhasEmVigor(todas, false)), [])
+  assert.deepEqual(linhasEmVigor([porConta], false), [])
+  assert.deepEqual(linhasEmVigor([], false), [])
+  assert.deepEqual(todas, [porBanco, porConta])
+})
+
+test('chave ligada: todas as linhas valem', () => {
+  const todas: ContaLiberadaDespesa[] = [
+    { banco: BANCO_A, contaId: null, inicioEm: null },
+    { banco: BANCO_A, contaId: CONTA_Z, inicioEm: INICIO },
+  ]
+  assert.deepEqual(linhasEmVigor(todas, true), todas)
 })

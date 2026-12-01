@@ -20,3 +20,11 @@ export function saidaEntraNaDespesa(saida: SaidaDaConta, liberadas: ContaLiberad
 export function idsContasLiberadas(liberadas: ContaLiberadaDespesa[]): string[] {
   return [...new Set(liberadas.flatMap(l => (l.contaId === null ? [] : [l.contaId])))]
 }
+
+/**
+ * Chave da Liberação gradual desligada: a linha por conta (outro CNPJ) é ignorada e sobra só a linha por banco,
+ * como antes da funcionalidade. Ligada: todas as linhas valem.
+ */
+export function linhasEmVigor(liberadas: ContaLiberadaDespesa[], chaveLigada: boolean): ContaLiberadaDespesa[] {
+  return chaveLigada ? liberadas : liberadas.filter(l => l.contaId === null)
+}
