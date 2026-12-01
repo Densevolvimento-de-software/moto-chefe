@@ -134,6 +134,7 @@ before(async () => {
 })
 
 after(async () => {
+  await esperarRegistros()
   const ids = (await db.select({ id: apiChaves.id }).from(apiChaves).where(inArray(apiChaves.hash, hashesCriados))).map(l => l.id)
   if (ids.length > 0) {
     await db.delete(apiAcessos).where(inArray(apiAcessos.chaveId, ids))
