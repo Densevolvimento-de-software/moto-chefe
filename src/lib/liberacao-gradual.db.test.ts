@@ -126,7 +126,38 @@ test('grupo apagado sai da lista de escolhidos; a liberação segue com o estado
   assert.equal(linha.estado, 'escolhidos')
 })
 
-after(async () => {
+// Trava os grupos de liberação até o teste soltar: quem lê esses grupos espera aqui, sem tempo fixo.
+function travarGrupos() {
+  let travado!: () => void
+  let soltar!: () => void
+  const eTravado = new Promise<void>(r => { travado = r })
+  const eSoltar = new Promise<void>(r => { soltar = r })
+  const fim = db.transaction(async tx => {
+    await tx.execute(sql`lock table liberacoes_gradual_grupos in access exclusive mode`)
+    travado()
+    await eSoltar
+  })
+  return { eTravado, soltar, fim }
+}
+
+test('zerar com leitura em voo: a foto que essa leitura traz depois não volta para a memória', async () => {
+  await gravar('escolhidos', [contaA.grupoId])
+  const trava = travarGrupos()
+  try {
+    await trava.eTravado
+    const emVoo = casca.liberadaParaGrupo(CHAVE, contaA.grupoId, T0)
+    casca.zerarMemoriaDasLiberacoes()
+    trava.soltar()
+    await emVoo
+  } finally {
+    trava.soltar()
+    await trava.fim
+  }
+  await gravar('desligada', [])
+  assert.equal(await casca.liberadaParaGrupo(CHAVE, contaA.grupoId, T0), false)
+})
+
+ after(async () => {
   await limpar()
   await apagarContasSemeadas(db, { contaIds: [contaA.contaId, contaB.contaId], prefixo: PREFIXO })
   await (globalThis as { __pgPool?: { end(): Promise<void> } }).__pgPool?.end()

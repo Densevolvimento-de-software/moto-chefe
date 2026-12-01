@@ -11,7 +11,7 @@ type Executor = Pick<typeof db, 'select'>
 type Foto = { lidaEm: number; linhas: ReadonlyMap<ChaveLiberacao, LinhaLiberacao> }
 
 // Única escrita de estado do módulo: a última leitura. A gravação da #364 zera com zerarMemoriaDasLiberacoes().
-const memoria: { foto: Foto | null } = { foto: null }
+const memoria: { geracao: number; foto: Foto | null } = { geracao: 0, foto: null }
 
 async function lerDoBanco(exec: Executor, agora: number): Promise<Foto> {
   const estados = await exec.select({ chave: liberacoesGradual.chave, estado: liberacoesGradual.estado }).from(liberacoesGradual)
@@ -23,8 +23,10 @@ async function lerDoBanco(exec: Executor, agora: number): Promise<Foto> {
 async function fotoAtual(exec: Executor, agora: number): Promise<Foto> {
   const atual = memoria.foto
   if (atual && agora - atual.lidaEm < JANELA_LIBERACOES_MS) return atual
+  const geracao = memoria.geracao
   const nova = await lerDoBanco(exec, agora)
-  memoria.foto = nova
+  // Se o zerar rodou durante a leitura, a foto dela já nasce velha: não volta para a memória.
+  if (memoria.geracao === geracao) memoria.foto = nova
   return nova
 }
 
@@ -44,5 +46,6 @@ export async function liberadaParaLoja(chave: ChaveLiberacao, lojaId: string, ag
 }
 
 export function zerarMemoriaDasLiberacoes(): void {
+  memoria.geracao += 1
   memoria.foto = null
 }
