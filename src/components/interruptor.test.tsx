@@ -56,3 +56,20 @@ test('"Salvo" aparece na mesma região de status, no lugar do rótulo, e "Salvan
   await desenhar(false, false)
   assert.equal(regiao.textContent, 'Desmarcada')
 })
+
+test('travado: não aceita mudança, mas não mostra "Salvando"', async () => {
+  const { act } = await import('react')
+  const { createRoot } = await import('react-dom/client')
+  const { Interruptor } = await import('./interruptor')
+  const container = document.createElement('div')
+  document.body.appendChild(container)
+  const root = createRoot(container)
+  const mudancas: boolean[] = []
+  await act(async () => { root.render(createElement(Interruptor, { ...PROPS, salvando: false, travado: true, onMudar: v => mudancas.push(v) })) })
+  montados.push(() => act(async () => { root.unmount(); container.remove() }))
+  const chave = document.querySelector('button[role="switch"]')!
+  assert.equal(chave.getAttribute('aria-disabled'), 'true')
+  assert.equal(document.querySelector('[role="status"]')?.textContent, 'Desmarcada')
+  await act(async () => { chave.dispatchEvent(new window.MouseEvent('click', { bubbles: true })) })
+  assert.deepEqual(mudancas, [], 'o clique no interruptor travado não muda nada')
+})

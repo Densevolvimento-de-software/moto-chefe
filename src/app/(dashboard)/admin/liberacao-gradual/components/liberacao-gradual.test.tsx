@@ -398,3 +398,19 @@ test('o "Salvo" do grupo some depois de alguns segundos e o rótulo volta, com o
     mock.timers.reset()
   }
 })
+
+test('enquanto "Ligar para todos" ou "Desligar" envia, os interruptores de grupo também travam, sem mostrar "Salvando"', async () => {
+  let liberar: () => void = () => {}
+  respostaEstado = () => new Promise<Resposta>(r => { liberar = () => r({ ok: true }) })
+  const { clique } = await abrirAgenda()
+  await clique(botao('Desligar'))
+  await clique(botaoQueConfirma())
+  assert.equal(interruptorDe('Grupo 5')?.getAttribute('aria-disabled'), 'true')
+  assert.equal(interruptorDe('Grupo 1')?.getAttribute('aria-disabled'), 'true')
+  assert.equal(textoDaLinha('Grupo 5'), 'Grupo 5Não vê', 'travado não é o mesmo que gravando')
+  await clique(interruptorDe('Grupo 5'))
+  assert.equal(alternarGrupo.mock.callCount(), 0, 'o clique no interruptor travado não envia nada')
+  const { act } = await import('react')
+  await act(async () => { liberar(); await esperar(30) })
+  assert.equal(interruptorDe('Grupo 5')?.getAttribute('aria-disabled'), null, 'destrava quando a gravação termina')
+})

@@ -4,6 +4,7 @@
 // tocar numa abre a folha, com "Ligar para todos" e "Desligar". Cada um pede confirmação que diz o efeito antes de gravar.
 // Enquanto envia, tudo trava; se a action recusa ou falha, a faixa diz o motivo e "Tentar de novo" reabre a confirmação.
 // Na folha, "Quem vê" (grupos-da-funcao.tsx) grava cada grupo no ato, sem confirmação, com "Salvando" e "Salvo" ao lado dele.
+// Enquanto o estado da função envia, os botões e os interruptores de grupo travam.
 import { useState } from 'react'
 import { ChevronRight } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -101,7 +102,7 @@ export function LiberacaoGradual({ funcoes, grupos }: { funcoes: FuncaoDaTela[];
                 {estadoNaTela(aberta) !== 'todos' && <Button type="button" variant="outline" className={AREA_DE_TOQUE_NO_CELULAR} disabled={ocupada} onClick={() => setConfirmacao('todos')}>Ligar para todos</Button>}
                 {estadoNaTela(aberta) !== 'ninguem' && <Button type="button" variant="outline" className={AREA_DE_TOQUE_NO_CELULAR} disabled={ocupada} onClick={() => setConfirmacao('desligar')}>Desligar</Button>}
               </div>
-              <GruposDaFuncao funcao={aberta} grupos={grupos} gravacao={gravacao} />
+              <GruposDaFuncao funcao={aberta} grupos={grupos} gravacao={gravacao} travado={enviando} />
             </div>
             <DialogFooter>
               <Button type="button" variant="outline" className={AREA_DE_TOQUE_NO_CELULAR} disabled={enviando} onClick={() => setAbertaChave(null)}>Fechar</Button>

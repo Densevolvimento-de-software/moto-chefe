@@ -17,7 +17,7 @@ import { chaveDoGrupo, type useGravacaoDeGrupos } from './use-gravacao-de-grupos
 
 type Gravacao = ReturnType<typeof useGravacaoDeGrupos>
 
-export function GruposDaFuncao({ funcao, grupos, gravacao }: { funcao: FuncaoDaTela; grupos: GrupoDaTela[]; gravacao: Gravacao }) {
+export function GruposDaFuncao({ funcao, grupos, gravacao, travado }: { funcao: FuncaoDaTela; grupos: GrupoDaTela[]; gravacao: Gravacao; travado: boolean }) {
   const [filtro, setFiltro] = useState<FiltroDeGrupos>({ contaId: '', ve: '', busca: '' })
   const todos = funcao.estado === 'todos'
   const lista = filtrarGrupos(grupos, funcao, filtro)
@@ -47,7 +47,7 @@ export function GruposDaFuncao({ funcao, grupos, gravacao }: { funcao: FuncaoDaT
         {agruparPorConta(lista).map(conta => (
           <Fragment key={conta.contaId}>
             <li data-conta className="bg-muted/50 text-muted-foreground border-b px-4 py-1.5 text-xs font-medium">{conta.contaNome}</li>
-            {conta.grupos.map(g => <LinhaDoGrupo key={g.id} funcao={funcao} grupo={g} gravacao={gravacao} />)}
+            {conta.grupos.map(g => <LinhaDoGrupo key={g.id} funcao={funcao} grupo={g} gravacao={gravacao} travado={travado} />)}
           </Fragment>
         ))}
       </ul>
@@ -56,7 +56,7 @@ export function GruposDaFuncao({ funcao, grupos, gravacao }: { funcao: FuncaoDaT
   )
 }
 
-function LinhaDoGrupo({ funcao, grupo, gravacao }: { funcao: FuncaoDaTela; grupo: GrupoDaTela; gravacao: Gravacao }) {
+function LinhaDoGrupo({ funcao, grupo, gravacao, travado }: { funcao: FuncaoDaTela; grupo: GrupoDaTela; gravacao: Gravacao; travado: boolean }) {
   const k = chaveDoGrupo(funcao.chave, grupo.id)
   const pedido = gravacao.pedidos[k]
   const erro = gravacao.erros[k]
@@ -70,6 +70,7 @@ function LinhaDoGrupo({ funcao, grupo, gravacao }: { funcao: FuncaoDaTela; grupo
             checado={pedido?.valor ?? veGrupo(funcao, grupo.id)}
             salvando={pedido?.enviando === true}
             salvo={gravacao.salvos[k] === true}
+            travado={travado}
             rotuloAcessivel={`${grupo.nome} vê ${funcao.nome}`}
             rotulos={{ ligado: 'Vê', desligado: 'Não vê' }}
             onMudar={v => gravacao.alternar(funcao.chave, grupo.id, v)}
