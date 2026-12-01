@@ -321,7 +321,7 @@ extrato da operadora (#51, #88).
 **Conta de outro CNPJ**:
 Conta bancária lida pelo Open Finance cujo titular é outro CNPJ, de uma empresa do mesmo dono do
 grupo, liberada conta a conta para esse grupo (ADR-0023). Sem liberação, o grupo só lê as contas do
-próprio CNPJ. Vale em um grupo por vez.
+próprio CNPJ.
 _Evitar_: conta de terceiro (o dono é o mesmo), conta compartilhada, conta liberada por banco
 
 ## Fiscal

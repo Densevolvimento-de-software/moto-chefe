@@ -32,7 +32,8 @@ liberada para ele. A exceção é de leitura de extrato bancário, por grupo.
 - **Só com chave própria do mcp.ai do grupo.** Com a chave global, a conta de outro CNPJ não entra.
   É a mesma trava do PIX e a mesma regra do ADR-0018 para a chave de integração.
 - **Uma conta vale em um grupo por vez.** Liberar uma conta já liberada em outro grupo é recusado,
-  com mensagem genérica, sem dizer de qual grupo ela é.
+  com mensagem genérica, sem dizer de qual grupo ela é. Esta trava vem com Despesas (#357); o PIX
+  ainda não a tem.
 - **Em Despesas, a liberação tem data de início obrigatória.** Nada anterior a essa data entra.
 - **Quem libera:** no PIX, o `admin_geral` digita os ids no Editar Grupo (#236). Em Despesas, o
   responsável técnico, por SQL (#357). Nos dois casos não há tela para a loja escolher contas.
@@ -76,7 +77,8 @@ liberada para ele. A exceção é de leitura de extrato bancário, por grupo.
 
 ## Situação em 2026-12-01
 
-- **PIX:** em produção desde a v1.42.0. Nasceu sem ADR; este é o registro.
+- **PIX:** em produção desde a v1.42.0. Nasceu sem ADR; este é o registro. A trava de um grupo por
+  vez ainda não existe no PIX: a #236 aceitou o risco de a mesma chave estar em dois grupos.
 - **Despesas:** nada implementado. Os tickets são #400 (regra por conta), #401 (chave e uso no
   sincronismo) e #402 (corte da liberação de teste).
 
