@@ -7,6 +7,7 @@ import {
   MENSAGEM_ESTADO_INVALIDO, MENSAGEM_FUNCAO_NAO_ENCONTRADA, MENSAGEM_GRUPO_NAO_ENCONTRADO,
   MENSAGEM_PEDIDO_INVALIDO, MENSAGEM_TODOS_JA_VEEM,
 } from './liberacao-gradual-mudanca'
+import { FORMATO_DA_CHAVE, LIBERACOES_GRADUAIS } from './liberacao-gradual-lista'
 import type { LinhaLiberacao } from './liberacao-gradual-regra'
 
 const CHAVE = 'liberacao_de_teste'
@@ -104,4 +105,9 @@ test('pedido de exclusão: chave que não é texto e entrada torta são recusada
   for (const torta of [null, undefined, 'texto', 3, []]) {
     assert.deepEqual(lerPedidoDeExclusao(torta), { ok: false, erro: MENSAGEM_PEDIDO_INVALIDO }, String(torta))
   }
+})
+
+// Chave da lista fora do formato viraria sobra que a exclusão recusa para sempre depois de sair do código.
+test('toda chave da lista do código casa com o formato aceito na exclusão', () => {
+  for (const { chave } of LIBERACOES_GRADUAIS) assert.match(chave, FORMATO_DA_CHAVE, chave)
 })
