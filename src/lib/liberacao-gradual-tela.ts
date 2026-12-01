@@ -90,7 +90,6 @@ export function filtrarGrupos(grupos: readonly GrupoDaTela[], f: FuncaoDaTela, f
     && (normalizar(g.nome).includes(busca) || normalizar(g.contaNome).includes(busca)))
 }
 
-// A lista já vem ordenada por Conta; agrupa na ordem em que cada Conta aparece.
 export function agruparPorConta(grupos: readonly GrupoDaTela[]): GruposDaConta[] {
   return opcoesDeConta(grupos).map(c => ({ contaId: c.id, contaNome: c.nome, grupos: grupos.filter(g => g.contaId === c.id) }))
 }
