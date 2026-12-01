@@ -1,4 +1,5 @@
 // Regras da tela do log (#198): pura, sem banco, para testar sem Postgres.
+import { nomeLegivel } from '@/lib/liberacao-gradual-tela'
 import { periodoBr } from '@/lib/notas-emitidas'
 import { rotuloDoPapelGravado } from '@/lib/rotulo-do-papel'
 
@@ -114,10 +115,15 @@ const PALAVRA_DO_ESTADO: Record<string, string> = { desligada: 'ninguém', escol
 const palavraDoEstado = (estado: unknown) => PALAVRA_DO_ESTADO[String(estado)] ?? '?'
 
 function resumoDaLiberacao(d: Record<string, unknown>): string {
-  const nome = d.nome ?? '?'
-  if (d.acao === 'grupo') return `${nome} · ${d.grupoNome ?? '?'} · ${d.para ? 'marcado' : 'desmarcado'}`
   const apagados = typeof d.gruposApagados === 'number' && d.gruposApagados > 0
     ? ` · ${d.gruposApagados} ${d.gruposApagados === 1 ? 'grupo desmarcado' : 'grupos desmarcados'}` : ''
+  // A exclusão grava a chave, sem nome nem destino: o nome sai da mesma derivação da tela da liberação.
+  if (d.acao === 'excluir') {
+    const funcao = typeof d.chave === 'string' ? nomeLegivel(d.chave) : '?'
+    return `${funcao} · excluída da lista · estava em ${palavraDoEstado(d.de)}${apagados}`
+  }
+  const nome = d.nome ?? '?'
+  if (d.acao === 'grupo') return `${nome} · ${d.grupoNome ?? '?'} · ${d.para ? 'marcado' : 'desmarcado'}`
   return `${nome} · ${palavraDoEstado(d.de)} → ${palavraDoEstado(d.para)}${apagados}`
 }
 

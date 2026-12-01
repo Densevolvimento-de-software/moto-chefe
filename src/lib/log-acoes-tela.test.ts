@@ -167,3 +167,20 @@ test('liberação gradual: rótulo, sensível e resumo de estado e de grupo (#36
     'Agenda de entregas · Aurora Litoral · desmarcado',
   )
 })
+
+test('liberação gradual: exclusão de função que saiu do código mostra a função, o estado em que estava e os grupos (#365)', () => {
+  assert.equal(
+    resumoDoEvento(ev({ tipo: 'liberacao_alterada', detalhe: { acao: 'excluir', chave: 'agenda_de_entregas', de: 'escolhidos', gruposApagados: 3 } })),
+    'Agenda de entregas · excluída da lista · estava em alguns grupos · 3 grupos desmarcados',
+  )
+  assert.equal(
+    resumoDoEvento(ev({ tipo: 'liberacao_alterada', detalhe: { acao: 'excluir', chave: 'agenda_de_entregas', de: 'todos', gruposApagados: 1 } })),
+    'Agenda de entregas · excluída da lista · estava em todos · 1 grupo desmarcado',
+  )
+  assert.equal(
+    resumoDoEvento(ev({ tipo: 'liberacao_alterada', detalhe: { acao: 'excluir', chave: 'agenda_de_entregas', de: 'todos', gruposApagados: 0 } })),
+    'Agenda de entregas · excluída da lista · estava em todos',
+  )
+  // Linha com campo ausente: "?", nunca "undefined".
+  assert.equal(resumoDoEvento(ev({ tipo: 'liberacao_alterada', detalhe: { acao: 'excluir' } })), '? · excluída da lista · estava em ?')
+})
