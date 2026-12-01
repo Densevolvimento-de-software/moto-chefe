@@ -2,10 +2,9 @@ import { eq } from 'drizzle-orm'
 import { db } from './db'
 import { liberacoesGradual, liberacoesGradualGrupos, lojas } from './db/schema'
 import type { ChaveLiberacao } from './liberacao-gradual-lista'
-import { liberadaNoGrupo, montarLinhas, type LinhaLiberacao } from './liberacao-gradual-regra'
+import { JANELA_LIBERACOES_MS, liberadaNoGrupo, montarLinhas, type LinhaLiberacao } from './liberacao-gradual-regra'
 
-// Quanto tempo a leitura fica na memória do processo. Ligar ou desligar vale em até esse tempo.
-export const JANELA_LIBERACOES_MS = 30_000
+export { JANELA_LIBERACOES_MS }
 
 type Foto = { lidaEm: number; linhas: ReadonlyMap<ChaveLiberacao, LinhaLiberacao> }
 

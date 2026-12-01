@@ -11,8 +11,9 @@ import { Card } from '@/components/ui/card'
 import { contaDaTela, contarMarcadas, erroAindaVale, lojaDaTela, resumoDaTela, type ContaDaTela, type LojaDaTela } from '@/lib/motochefe-marcacao'
 import { corDoGrupo } from '@/lib/grupo-cores'
 import { autorizarContaAction, marcarLojaMotochefeAction } from '../actions'
-import { ConfirmarDialogo } from './confirmar-dialogo'
-import { chaveDaConta, chaveDaLoja, Interruptor, MensagemDeErro } from './interruptor'
+import { ConfirmarDialogo } from '@/components/confirmar-dialogo'
+import { MensagemDeErro } from '@/components/mensagem-de-erro'
+import { chaveDaConta, chaveDaLoja, Interruptor } from './interruptor'
 import { LinhaDaLoja } from './linha-da-loja'
 
 // O que falhou: a linha (tipo e id), o valor que se tentou gravar, e a frase. Vale só enquanto a linha segue como

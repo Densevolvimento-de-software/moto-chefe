@@ -14,8 +14,9 @@ import { dataEHoraBrt } from '@/lib/data-venda'
 import type { SituacaoDaChave } from '@/lib/queries/api-leitura'
 import type { ResultadoAction } from '@/lib/resultado-action'
 import { gerarChaveAction, revogarChaveAction, trocarChaveAction } from '../actions'
-import { ConfirmarDialogo } from '../../components/confirmar-dialogo'
-import { AREA_DE_TOQUE_NO_CELULAR, MensagemDeErro } from '../../components/interruptor'
+import { AREA_DE_TOQUE_NO_CELULAR } from '@/components/area-de-toque'
+import { ConfirmarDialogo } from '@/components/confirmar-dialogo'
+import { MensagemDeErro } from '@/components/mensagem-de-erro'
 
 type Pedido = 'gerar' | 'trocar' | 'revogar'
 type Resultado = { ok: true; chave?: string } | { ok: false; erro: string }
