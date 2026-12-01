@@ -81,6 +81,14 @@ test('conta do CNPJ do grupo também pode ser liberada por id, com o início da 
   assert.equal(saidaEntraNaDespesa(saida(BANCO_A, DEPOIS, { contaId: CONTA_Z }), POR_CONTA), true)
 })
 
+test('conta do CNPJ do grupo com linha por conta E linha por banco: vale a união, a que começa mais cedo', () => {
+  const cedo = [{ banco: BANCO_A, contaId: null, inicioEm: null }, { banco: BANCO_A, contaId: CONTA_Z, inicioEm: INICIO }]
+  assert.equal(saidaEntraNaDespesa(saida(BANCO_A, ANTES, { contaId: CONTA_Z }), cedo), true)
+  const tarde = [{ banco: BANCO_A, contaId: null, inicioEm: DEPOIS }, { banco: BANCO_A, contaId: CONTA_Z, inicioEm: INICIO }]
+  assert.equal(saidaEntraNaDespesa(saida(BANCO_A, NO_INICIO, { contaId: CONTA_Z }), tarde), true)
+  assert.equal(saidaEntraNaDespesa(saida(BANCO_A, NO_INICIO, { contaId: CONTA_W }), tarde), false)
+})
+
 test('ids liberados: só as linhas por conta, sem repetir', () => {
   assert.deepEqual(idsContasLiberadas([...SEM_INICIO, ...POR_CONTA, { banco: BANCO_B, contaId: CONTA_W, inicioEm: INICIO }]), [CONTA_Z, CONTA_W])
   assert.deepEqual(idsContasLiberadas(SEM_INICIO), [])
