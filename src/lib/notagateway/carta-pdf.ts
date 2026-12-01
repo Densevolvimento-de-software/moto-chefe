@@ -95,15 +95,25 @@ function cabecalho(doc: Doc): number {
   return MARGEM + 62 + ESPACO
 }
 
+type GeradorDeBarras = (chave: string) => Promise<Buffer>
+
+const barrasCode128: GeradorDeBarras = chave => bwipjs.toBuffer({ bcid: 'code128', text: chave, scale: 3, height: 12, includetext: false })
+
 /** Code 128 da chave (44 dígitos, vira o conjunto C sozinho), à direita do bloco da nota. */
-async function codigoDeBarras(doc: Doc, chave: string, x: number, y: number, largura: number, altura: number) {
-  const png = await bwipjs.toBuffer({ bcid: 'code128', text: chave, scale: 3, height: 12, includetext: false })
+async function codigoDeBarras(doc: Doc, gerarBarras: GeradorDeBarras, chave: string, x: number, y: number, largura: number, altura: number) {
+  // As barras são conveniência: a chave sai em texto no quadro ao lado, então a falha delas não derruba o PDF.
+  const png = await gerarBarras(chave).catch((err: unknown) => {
+    // Só o nome do erro: a mensagem pode trazer a chave, e sem registro uma regressão do bwip-js passaria calada.
+    console.error('[carta-pdf] código de barras falhou:', err instanceof Error ? err.name : 'erro desconhecido')
+    return null
+  })
+  if (!png) return
   doc.rect(x, y, largura, altura).stroke()
   // Estica até a moldura: o PNG sai com altura de poucos pontos e as barras são só listras.
   doc.image(png, x + 8, y + 6, { width: largura - 16, height: altura - 12 })
 }
 
-async function blocoDaNota(doc: Doc, y: number, nota: CartaPdf['nota']): Promise<number> {
+async function blocoDaNota(doc: Doc, gerarBarras: GeradorDeBarras, y: number, nota: CartaPdf['nota']): Promise<number> {
   const larguraBarras = 150
   const larguraQuadros = larguraUtil(doc) - larguraBarras
   const l1 = fileira(doc, y, [
@@ -113,7 +123,7 @@ async function blocoDaNota(doc: Doc, y: number, nota: CartaPdf['nota']): Promise
     { rotulo: 'MÊS / ANO DA EMISSÃO', valor: nota.mesAno, peso: 1.8 },
   ], larguraQuadros)
   const fim = fileira(doc, l1, [{ rotulo: 'CHAVE DE ACESSO', valor: nota.chave, peso: 1 }], larguraQuadros)
-  if (nota.chaveDigitos) await codigoDeBarras(doc, nota.chaveDigitos, MARGEM + larguraQuadros, y, larguraBarras, fim - y)
+  if (nota.chaveDigitos) await codigoDeBarras(doc, gerarBarras, nota.chaveDigitos, MARGEM + larguraQuadros, y, larguraBarras, fim - y)
   return fim
 }
 
@@ -136,7 +146,7 @@ function blocoDoEvento(doc: Doc, y: number, e: CartaPdf['evento']): number {
   ])
 }
 
-export async function gerarCartaPdf(carta: CartaPdf): Promise<Buffer> {
+export async function gerarCartaPdf(carta: CartaPdf, gerarBarras: GeradorDeBarras = barrasCode128): Promise<Buffer> {
   // Margem zero: a posição é calculada à mão e uma segunda página nunca pode nascer sozinha.
   const doc = new PDFDocument({ size: 'A4', margin: 0, info: { Title: 'Carta de correção eletrônica' } })
   const partes: Buffer[] = []
@@ -148,7 +158,7 @@ export async function gerarCartaPdf(carta: CartaPdf): Promise<Buffer> {
   try {
     doc.lineWidth(0.6)
     let y = cabecalho(doc)
-    y = (await blocoDaNota(doc, titulo(doc, y, 'NOTA FISCAL ELETRÔNICA'), carta.nota)) + ESPACO
+    y = (await blocoDaNota(doc, gerarBarras, titulo(doc, y, 'NOTA FISCAL ELETRÔNICA'), carta.nota)) + ESPACO
     y = blocoDoEvento(doc, titulo(doc, y, 'CARTA DE CORREÇÃO ELETRÔNICA'), carta.evento) + ESPACO
     y = blocoDaParte(doc, titulo(doc, y, 'EMITENTE'), carta.emitente) + ESPACO
     y = blocoDaParte(doc, titulo(doc, y, 'DESTINATÁRIO / REMETENTE'), carta.destinatario) + ESPACO
