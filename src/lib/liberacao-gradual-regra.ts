@@ -28,3 +28,6 @@ export function montarLinhas(linhas: readonly LinhaDoBanco[]): Map<ChaveLiberaca
     }]
   }))
 }
+
+// Frase única de menu, página e ação quando a liberação está desligada para o grupo (#363).
+export const MENSAGEM_LIBERACAO_DESLIGADA = 'Esta função não está disponível'

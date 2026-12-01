@@ -115,7 +115,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
       return null
     }
   })()
-  const itensIds = itensDoUsuario(usuario).map(i => i.id)
+  const itensIds = (await itensDoUsuario(usuario)).map(i => i.id)
   // Só o rótulo do rodapé: o papel gravado (admin_rede), não o que governa as permissões.
   const usuarioMenu = { nome: usuario.nome, email: usuario.email, papel: usuario.papelReal, cargoNome: usuario.cargoNome }
 
