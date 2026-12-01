@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { montarDom } from '@/test/montar-dom'
 import { clicar, digitar, escolher } from '@/test/eventos-dom'
 import { apertarEscape, DEPOIS_DA_ANIMACAO_MS, esperar } from '@/test/dialogo-em-tela'
-import type { FuncaoDaTela, GrupoDaTela } from '@/lib/liberacao-gradual-tela'
+import type { FuncaoDaTela, GrupoDaTela, SobraDaTela } from '@/lib/liberacao-gradual-tela'
 
 const { desmontar: desmontarDom } = montarDom()
 after(desmontarDom)
@@ -17,7 +17,7 @@ let respostaEstado: () => Promise<Resposta> = PADRAO
 let respostaGrupo: (entrada: unknown) => Promise<Resposta> = PADRAO
 const mudarEstado = mock.fn(async (_entrada: unknown): Promise<Resposta> => respostaEstado())
 const alternarGrupo = mock.fn(async (entrada: unknown): Promise<Resposta> => respostaGrupo(entrada))
-mock.module('../actions', { namedExports: { mudarEstadoAction: (e: unknown) => mudarEstado(e), alternarGrupoAction: (e: unknown) => alternarGrupo(e) } })
+mock.module('../actions', { namedExports: { mudarEstadoAction: (e: unknown) => mudarEstado(e), alternarGrupoAction: (e: unknown) => alternarGrupo(e), excluirSobraAction: async () => ({ ok: true }) } })
 
 const montados: (() => Promise<void>)[] = []
 afterEach(async () => {
@@ -31,27 +31,27 @@ afterEach(async () => {
 // Chaves distintas só aqui: a lista do código tem uma só, e a tela acha a função aberta pela chave.
 const chave = (c: string) => c as FuncaoDaTela['chave']
 const FUNCOES: FuncaoDaTela[] = [
-  { chave: chave('agenda'), nome: 'Agenda de entregas', estado: 'escolhidos', idsMarcados: ['g1', 'g2', 'g3', 'g4'] },
-  { chave: chave('pedido'), nome: 'Pedido com vários itens', estado: 'todos', idsMarcados: [] },
-  { chave: chave('teste'), nome: 'Função de teste', estado: 'desligada', idsMarcados: [] },
+  { chave: chave('agenda'), nome: 'Agenda de entregas', estado: 'escolhidos', idsMarcados: ['g1', 'g2', 'g3', 'g4'], diasEmTodos: null },
+  { chave: chave('pedido'), nome: 'Pedido com vários itens', estado: 'todos', idsMarcados: [], diasEmTodos: 12 },
+  { chave: chave('teste'), nome: 'Função de teste', estado: 'desligada', idsMarcados: [], diasEmTodos: null },
 ]
 
 // 30 grupos em 6 Contas: g1 a g30, "Grupo 1" a "Grupo 30".
 const GRUPOS: GrupoDaTela[] = Array.from({ length: 30 }, (_, i) => ({ id: `g${i + 1}`, nome: `Grupo ${i + 1}`, contaId: `c${Math.floor(i / 5) + 1}`, contaNome: `Conta ${Math.floor(i / 5) + 1}` }))
 
-async function montar(funcoes = FUNCOES, grupos = GRUPOS) {
+async function montar(funcoes = FUNCOES, grupos = GRUPOS, sobras: SobraDaTela[] = []) {
   const { act } = await import('react')
   const { createRoot } = await import('react-dom/client')
   const { LiberacaoGradual } = await import('./liberacao-gradual')
   const container = document.createElement('div')
   document.body.appendChild(container)
   const root = createRoot(container)
-  await act(async () => { root.render(createElement(LiberacaoGradual, { funcoes, grupos })) })
+  await act(async () => { root.render(createElement(LiberacaoGradual, { funcoes, grupos, sobras })) })
   let montado = true
   montados.push(() => act(async () => { if (!montado) return; montado = false; root.unmount(); container.remove() }))
   const depois = () => act(() => esperar(DEPOIS_DA_ANIMACAO_MS))
   // O que o revalidatePath faz depois de gravar: a página manda as funções com o estado novo.
-  const novasProps = (novas: FuncaoDaTela[]) => act(async () => { root.render(createElement(LiberacaoGradual, { funcoes: novas, grupos })) })
+  const novasProps = (novas: FuncaoDaTela[]) => act(async () => { root.render(createElement(LiberacaoGradual, { funcoes: novas, grupos, sobras })) })
   return { clique: async (el: Element | null | undefined) => { await clicar(el); await act(() => esperar(30)) }, depois, novasProps }
 }
 
@@ -69,7 +69,7 @@ const faixaDeErro = () => document.querySelector('[role="alert"] p')?.textConten
 test('a lista mostra cada função com a situação em palavras simples, e o contador "X de Y funções"', async () => {
   await montar()
   assert.equal(linha('Agenda de entregas')?.textContent, 'Agenda de entregas4 de 30 grupos veem')
-  assert.equal(linha('Pedido com vários itens')?.textContent, 'Pedido com vários itensTodos veem')
+  assert.equal(linha('Pedido com vários itens')?.textContent, 'Pedido com vários itensTodos veem, há 12 dias')
   assert.equal(linha('Função de teste')?.textContent, 'Função de testeNinguém vê ainda')
   assert.equal(contador(), '3 de 3 funções')
   assert.doesNotMatch(texto(), /chave|órfã|escolhidos/i)

@@ -4,10 +4,16 @@ import type { ChaveLiberacao, EstadoLiberacao } from './liberacao-gradual-lista'
 import { JANELA_LIBERACOES_MS, type LinhaLiberacao } from './liberacao-gradual-regra'
 import type { EstadoPedido } from './liberacao-gradual-mudanca'
 import { normalizar } from './pesquisa-telas'
+import { comMaiuscula } from './texto'
+import { hojeBrt } from './data-venda'
+import { diffDias } from './calendario'
 
 export type EstadoNaTela = 'ninguem' | 'alguns' | 'todos'
 // idsMarcados: só os grupos marcados que estão na lista da tela (ativos, de Conta ativa).
-export type FuncaoDaTela = { chave: ChaveLiberacao; nome: string; estado: EstadoLiberacao; idsMarcados: readonly string[] }
+// diasEmTodos: há quantos dias de Brasília a função está em "todos"; nulo em qualquer outro estado (não há contagem).
+export type FuncaoDaTela = { chave: ChaveLiberacao; nome: string; estado: EstadoLiberacao; idsMarcados: readonly string[]; diasEmTodos: number | null }
+// Função que está no banco e já saiu da lista do código (#365): só sobrou a linha antiga.
+export type SobraDaTela = { chave: string; nome: string }
 export type GrupoDaTela = { id: string; nome: string; contaId: string; contaNome: string }
 export type GruposDaConta = { contaId: string; contaNome: string; grupos: GrupoDaTela[] }
 export type FiltroDeGrupos = { contaId: string; ve: '' | 'sim' | 'nao'; busca: string }
@@ -24,15 +30,42 @@ export function montarFuncoes(
   lista: readonly { chave: ChaveLiberacao; nome: string }[],
   linhas: ReadonlyMap<ChaveLiberacao, LinhaLiberacao>,
   idsDaLista: ReadonlySet<string>,
+  desdePorChave: ReadonlyMap<string, Date>,
+  agora: Date,
 ): FuncaoDaTela[] {
   return lista.map(({ chave, nome }) => {
     const linha = linhas.get(chave)
+    const desde = desdePorChave.get(chave)
     return {
       chave, nome,
       estado: linha?.estado ?? 'desligada',
       idsMarcados: linha ? linha.gruposEscolhidos.filter(id => idsDaLista.has(id)) : [],
+      diasEmTodos: linha?.estado === 'todos' && desde ? diasEmTodos(desde, agora) : null,
     }
   })
+}
+
+// Dias inteiros de Brasília entre o dia em que entrou em "todos" e hoje. Relógio adiantado nunca dá negativo.
+export function diasEmTodos(desde: Date, agora: Date): number {
+  return Math.max(0, diffDias(hojeBrt(desde), hojeBrt(agora)))
+}
+
+export function haDias(dias: number): string {
+  if (dias === 0) return 'desde hoje'
+  return `há ${dias} ${dias === 1 ? 'dia' : 'dias'}`
+}
+
+// O nome da função só mora na lista do código; ao sair dela sobra a chave. Esta é a única derivação do nome
+// legível: guardar o nome no banco (opção B do #365) troca só esta função.
+export function nomeLegivel(chave: string): string {
+  return comMaiuscula(chave.replace(/_/g, ' '))
+}
+
+// Chaves do banco que a lista do código não tem mais, em ordem de chave.
+export function separarSobras(chavesDoBanco: readonly string[], lista: readonly { chave: string }[]): SobraDaTela[] {
+  const naLista = new Set(lista.map(l => l.chave))
+  return chavesDoBanco.filter(chave => !naLista.has(chave)).sort()
+    .map(chave => ({ chave, nome: nomeLegivel(chave) }))
 }
 
 export function estadoNaTela(f: FuncaoDaTela): EstadoNaTela {
@@ -42,6 +75,7 @@ export function estadoNaTela(f: FuncaoDaTela): EstadoNaTela {
 
 export function situacao(f: FuncaoDaTela, totalDeGrupos: number): string {
   const estado = estadoNaTela(f)
+  if (estado === 'todos' && f.diasEmTodos !== null) return `${NOME_DO_ESTADO.todos}, ${haDias(f.diasEmTodos)}`
   if (estado !== 'alguns') return NOME_DO_ESTADO[estado]
   return `${f.idsMarcados.length} de ${totalDeGrupos} ${f.idsMarcados.length === 1 ? 'grupos vê' : 'grupos veem'}`
 }
@@ -98,4 +132,17 @@ export function agruparPorConta(grupos: readonly GrupoDaTela[]): GruposDaConta[]
 
 export function opcoesDeConta(grupos: readonly GrupoDaTela[]): { id: string; nome: string }[] {
   return [...new Map(grupos.map(g => [g.contaId, g.contaNome])).entries()].map(([id, nome]) => ({ id, nome }))
+}
+
+// ---- Funções que já saíram do código (#365) ----
+export const TITULO_DAS_SOBRAS = 'Funções que já saíram daqui'
+export const EXPLICACAO_DAS_SOBRAS = 'O lançamento delas terminou e elas não passam mais por esta tela. Sobrou só uma anotação antiga. Excluir limpa esta lista e não muda nada para as lojas.'
+
+export function textoDaExclusao(s: SobraDaTela) {
+  return {
+    titulo: `Excluir ${s.nome}?`,
+    texto: 'Nada muda para as lojas. Ela só sai desta lista e não volta.',
+    botao: 'Excluir', enviando: 'Excluindo',
+    salvo: `${s.nome} excluída da lista.`,
+  }
 }

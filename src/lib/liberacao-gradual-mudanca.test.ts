@@ -3,10 +3,11 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import {
-  lerPedidoDeEstado, lerPedidoDeGrupo, planejarEstado, planejarGrupo,
+  lerPedidoDeEstado, lerPedidoDeGrupo, lerPedidoDeExclusao, MENSAGEM_FUNCAO_NO_CODIGO, planejarEstado, planejarGrupo,
   MENSAGEM_ESTADO_INVALIDO, MENSAGEM_FUNCAO_NAO_ENCONTRADA, MENSAGEM_GRUPO_NAO_ENCONTRADO,
   MENSAGEM_PEDIDO_INVALIDO, MENSAGEM_TODOS_JA_VEEM,
 } from './liberacao-gradual-mudanca'
+import { FORMATO_DA_CHAVE, LIBERACOES_GRADUAIS } from './liberacao-gradual-lista'
 import type { LinhaLiberacao } from './liberacao-gradual-regra'
 
 const CHAVE = 'liberacao_de_teste'
@@ -78,4 +79,35 @@ test('grupo: com a função ligada para todos o pedido é recusado, marcando ou 
   for (const ligado of [true, false]) {
     assert.deepEqual(planejarGrupo(linha('todos'), { chave: CHAVE, grupoId: G1, ligado }), { tipo: 'recusa', erro: MENSAGEM_TODOS_JA_VEEM })
   }
+})
+
+test('pedido de exclusão: só a chave; campos a mais somem', () => {
+  assert.deepEqual(lerPedidoDeExclusao({ chave: 'checklist_revisao', estado: 'todos', grupoId: G1 }), { ok: true, pedido: { chave: 'checklist_revisao' } })
+})
+
+test('pedido de exclusão: chave que ainda está na lista do código é recusada', () => {
+  assert.deepEqual(lerPedidoDeExclusao({ chave: CHAVE }), { ok: false, erro: MENSAGEM_FUNCAO_NO_CODIGO })
+})
+
+test('pedido de exclusão: chave fora do formato (vazia, enorme, NUL, controle, maiúscula, espaço, hífen) é "função não encontrada"', () => {
+  const foraDoFormato = ['', '   ', 'a'.repeat(10_000), 'a'.repeat(65), 'sobra\u0000x', 'sobra\nx', 'sobra\tx', 'Sobra_x', 'sobra x', 'sobra-x', 'sobra;x', 'sóbra']
+  for (const chave of foraDoFormato) {
+    assert.deepEqual(lerPedidoDeExclusao({ chave }), { ok: false, erro: MENSAGEM_FUNCAO_NAO_ENCONTRADA }, JSON.stringify(chave).slice(0, 40))
+  }
+  assert.deepEqual(lerPedidoDeExclusao({ chave: 'a'.repeat(64) }), { ok: true, pedido: { chave: 'a'.repeat(64) } })
+  assert.deepEqual(lerPedidoDeExclusao({ chave: 'simulador_parcelas_v1' }), { ok: true, pedido: { chave: 'simulador_parcelas_v1' } })
+})
+
+test('pedido de exclusão: chave que não é texto e entrada torta são recusadas', () => {
+  for (const chave of [undefined, null, 7, {}, ['x']]) {
+    assert.deepEqual(lerPedidoDeExclusao({ chave }), { ok: false, erro: MENSAGEM_FUNCAO_NAO_ENCONTRADA }, String(chave))
+  }
+  for (const torta of [null, undefined, 'texto', 3, []]) {
+    assert.deepEqual(lerPedidoDeExclusao(torta), { ok: false, erro: MENSAGEM_PEDIDO_INVALIDO }, String(torta))
+  }
+})
+
+// Chave da lista fora do formato viraria sobra que a exclusão recusa para sempre depois de sair do código.
+test('toda chave da lista do código casa com o formato aceito na exclusão', () => {
+  for (const { chave } of LIBERACOES_GRADUAIS) assert.match(chave, FORMATO_DA_CHAVE, chave)
 })

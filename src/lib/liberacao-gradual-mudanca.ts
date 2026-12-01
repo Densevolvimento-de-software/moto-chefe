@@ -1,6 +1,6 @@
 // Regra pura da gravação da Liberação gradual (#364, ADR-0022): lê o pedido só com os campos da tela e
 // decide o que gravar a partir do estado de agora. Sem banco: a gravação fica em liberacao-gradual-gravacao.ts.
-import { ehChaveDaLista, type ChaveLiberacao, type EstadoLiberacao } from './liberacao-gradual-lista'
+import { ehChaveDaLista, ehFormatoDeChave, type ChaveLiberacao, type EstadoLiberacao } from './liberacao-gradual-lista'
 import type { LinhaLiberacao } from './liberacao-gradual-regra'
 import { ehUuid } from './uuid'
 
@@ -10,12 +10,14 @@ export const MENSAGEM_FUNCAO_NAO_ENCONTRADA = 'Função não encontrada'
 export const MENSAGEM_ESTADO_INVALIDO = 'Estado inválido'
 export const MENSAGEM_GRUPO_NAO_ENCONTRADO = 'Grupo não encontrado'
 export const MENSAGEM_PEDIDO_INVALIDO = 'Pedido inválido'
+export const MENSAGEM_FUNCAO_NO_CODIGO = 'Esta função ainda está no código. Ela só pode ser excluída depois de sair dele.'
 export const MENSAGEM_TODOS_JA_VEEM = 'Todos os grupos já veem esta função. Para escolher grupo a grupo, desligue primeiro.'
 
 // 'escolhidos' nunca vem do navegador: só nasce quando se marca o primeiro grupo.
 export type EstadoPedido = 'todos' | 'desligada'
 export type PedidoDeEstado = { chave: ChaveLiberacao; estado: EstadoPedido }
 export type PedidoDeGrupo = { chave: ChaveLiberacao; grupoId: string; ligado: boolean }
+export type PedidoDeExclusao = { chave: string }
 export type Leitura<T> = { ok: true; pedido: T } | { ok: false; erro: string }
 export type Plano =
   | { tipo: 'recusa'; erro: string }
@@ -50,6 +52,16 @@ export function lerPedidoDeGrupo(entrada: unknown): Leitura<PedidoDeGrupo> {
   if (typeof e.grupoId !== 'string' || !ehUuid(e.grupoId)) return falha(MENSAGEM_GRUPO_NAO_ENCONTRADO)
   if (typeof e.ligado !== 'boolean') return falha(MENSAGEM_PEDIDO_INVALIDO)
   return { ok: true, pedido: { chave, grupoId: e.grupoId, ligado: e.ligado } }
+}
+
+// Excluir vale só para chave que a lista do código não tem mais: por isso o pedido leva a chave como texto, e só no
+// formato das chaves (mesma frase de "não encontrada" para o que está fora dele).
+export function lerPedidoDeExclusao(entrada: unknown): Leitura<PedidoDeExclusao> {
+  const e = comoObjeto(entrada)
+  if (!e) return falha(MENSAGEM_PEDIDO_INVALIDO)
+  if (!ehFormatoDeChave(e.chave)) return falha(MENSAGEM_FUNCAO_NAO_ENCONTRADA)
+  if (ehChaveDaLista(e.chave)) return falha(MENSAGEM_FUNCAO_NO_CODIGO)
+  return { ok: true, pedido: { chave: e.chave } }
 }
 
 const estadoDe = (atual: LinhaLiberacao | undefined): EstadoLiberacao => atual?.estado ?? 'desligada'
