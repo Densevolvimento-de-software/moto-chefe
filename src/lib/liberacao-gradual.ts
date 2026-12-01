@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm'
 import { db } from './db'
-import { grupos, liberacoesGradual, liberacoesGradualGrupos, lojas } from './db/schema'
+import { liberacoesGradual, liberacoesGradualGrupos, lojas } from './db/schema'
 import type { ChaveLiberacao } from './liberacao-gradual-lista'
 import { liberadaNoGrupo, montarLinhas, type LinhaLiberacao } from './liberacao-gradual-regra'
 
@@ -41,8 +41,7 @@ export async function liberadaParaGrupo(chave: ChaveLiberacao, grupoId: string, 
 
 // Ação sobre registro (venda, OS, peça): decide pelo grupo da loja do registro, não pelo grupo da sessão.
 export async function liberadaParaLoja(chave: ChaveLiberacao, lojaId: string, agora = Date.now()): Promise<boolean> {
-  const [linha] = await db.select({ grupoId: grupos.id }).from(lojas)
-    .innerJoin(grupos, eq(grupos.id, lojas.grupoId))
+  const [linha] = await db.select({ grupoId: lojas.grupoId }).from(lojas)
     .where(eq(lojas.id, lojaId))
     .limit(1)
   if (!linha) return false
