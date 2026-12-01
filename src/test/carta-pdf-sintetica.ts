@@ -17,7 +17,7 @@ export const entrada: EntradaCartaPdf = {
   xml: XML,
   carta: {
     numero: 2, correcao: 'O modelo correto da moto é XYZ-2000.', condicoesUso: 'Condições da NG.',
-    chaveAcesso: CHAVE, protocolo: '135260000000001', dataEvento: '2026-11-30T19:09:00Z',
+    chaveAcesso: CHAVE, protocolo: '135260000000001', ambiente: 'Homologacao', dataEvento: '2026-11-30T19:09:00Z',
   },
   emitente: {
     razaoSocial: 'EMITENTE TESTE LTDA', cnpj: '11111111000191', inscricaoEstadual: '123456789',

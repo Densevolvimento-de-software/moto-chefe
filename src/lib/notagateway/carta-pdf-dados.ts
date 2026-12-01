@@ -18,6 +18,8 @@ export type EntradaCartaPdf = {
     condicoesUso: string | null
     chaveAcesso: string | null
     protocolo: string | null
+    /** Ambiente gravado na carta: reserva quando o XML não traz `tpAmb`. */
+    ambiente: 'Homologacao' | 'Producao'
     /** Instante em que a carta foi pedida (ISO). O XML de retorno não traz a data do evento. */
     dataEvento: string | null
   }
@@ -108,6 +110,7 @@ function lerEvento(xml: string): { inf: No; det: No | null } | null {
 }
 
 const AMBIENTES: Record<string, string> = { '1': 'PRODUÇÃO', '2': 'HOMOLOGAÇÃO' }
+const AMBIENTES_DA_CARTA: Record<EntradaCartaPdf['carta']['ambiente'], string> = { Producao: 'PRODUÇÃO', Homologacao: 'HOMOLOGAÇÃO' }
 
 /** Data do XML ou da carta; "-" quando falta ou não é data. */
 function dataOuVazio(iso: string | null): string {
@@ -179,7 +182,7 @@ export function montarCartaPdf({ xml, carta, emitente, destinatario }: EntradaCa
       nota,
       evento: {
         orgao: ou(texto(inf.cOrgao) ?? nota.chaveDigitos?.slice(0, 2)),
-        ambiente: AMBIENTES[texto(inf.tpAmb) ?? ''] ?? VAZIO,
+        ambiente: AMBIENTES[texto(inf.tpAmb) ?? ''] ?? AMBIENTES_DA_CARTA[carta.ambiente] ?? VAZIO,
         dataEvento: dataOuVazio(texto(inf.dhEvento) ?? carta.dataEvento),
         evento: texto(inf.tpEvento) ?? '110110',
         descricao: texto(inf.xEvento) ?? 'Carta de Correcao',

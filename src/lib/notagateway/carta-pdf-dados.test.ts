@@ -32,6 +32,16 @@ test('bloco da carta: órgão, ambiente, status, protocolo e registro vêm do XM
   assert.equal(evento.dataEvento, '30/11/2026 16:09:00')
 })
 
+test('XML sem tpAmb: o ambiente é o da carta, e produção não vira homologação', () => {
+  const semAmbiente = XML.replaceAll('<tpAmb>2</tpAmb>', '')
+  assert.equal(carta({ ...entrada, xml: semAmbiente }).evento.ambiente, 'HOMOLOGAÇÃO')
+  assert.equal(carta({ ...entrada, xml: semAmbiente, carta: { ...entrada.carta, ambiente: 'Producao' } }).evento.ambiente, 'PRODUÇÃO')
+})
+
+test('tpAmb do XML vale mais que o ambiente da carta', () => {
+  assert.equal(carta({ ...entrada, carta: { ...entrada.carta, ambiente: 'Producao' } }).evento.ambiente, 'HOMOLOGAÇÃO')
+})
+
 test('tpAmb 1 é produção', () => {
   const { evento } = carta({ ...entrada, xml: XML.replaceAll('<tpAmb>2</tpAmb>', '<tpAmb>1</tpAmb>') })
   assert.equal(evento.ambiente, 'PRODUÇÃO')
@@ -43,7 +53,7 @@ test('XML sem campos: órgão, sequência e protocolo caem para a chave e a cart
   assert.equal(evento.orgao, '35')
   assert.equal(evento.sequencia, '2')
   assert.equal(evento.protocolo, '135260000000001')
-  assert.equal(evento.ambiente, '-')
+  assert.equal(evento.ambiente, 'HOMOLOGAÇÃO')
   assert.equal(evento.registro, '-')
   assert.equal(evento.status, '135')
 })
