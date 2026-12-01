@@ -146,6 +146,8 @@ test('dias em "todos": dias inteiros de Brasília, não de UTC, e nunca negativo
   assert.equal(diasEmTodos(dias(1), AGORA), 1)
   // 19/11 às 23h30 em Brasília é 02h30 de 20/11 em UTC: no dia 21/11 já são 2 dias, e a conta em UTC daria 1.
   assert.equal(diasEmTodos(new Date('2026-11-20T02:30:00Z'), new Date('2026-11-21T12:00:00Z')), 2)
+  // O outro lado da virada: às 23h30 de Brasília de 21/11 já é 22/11 em UTC, e o dia de hoje ainda é 21/11.
+  assert.equal(diasEmTodos(new Date('2026-11-20T12:00:00Z'), new Date('2026-11-22T02:30:00Z')), 1)
   assert.equal(diasEmTodos(new Date('2026-12-05T12:00:00Z'), AGORA), 0)
 })
 
