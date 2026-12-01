@@ -10,7 +10,11 @@ const SEM_REGRAS_PROPRIAS = {}
 
 async function regrasDoUsuario(usuario: UsuarioServidor): Promise<RegrasProprias> {
   const comLiberacao = ITENS.flatMap(i => (i.liberacao ? [{ id: i.id, chave: i.liberacao }] : []))
-  const liberadas = await Promise.all(comLiberacao.map(({ chave }) => liberadaNaSessao(usuario, chave)))
+  // Sem grupo (login da fábrica, sem loja) o layout abre a página do mesmo jeito: o item fica de fora, não derruba o menu.
+  const liberadas = await Promise.all(comLiberacao.map(({ chave }) => liberadaNaSessao(usuario, chave).catch(e => {
+    console.error('[liberacao] item fora do menu:', e instanceof Error ? e.message : e)
+    return false
+  })))
   return Object.fromEntries(comLiberacao.map(({ id }, n) => [id, liberadas[n]]))
 }
 

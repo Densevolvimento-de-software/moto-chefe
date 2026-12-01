@@ -157,3 +157,11 @@ test('sessão aberta quando a liberação desliga: a próxima ação recebe a fr
   assert.deepEqual(await acoes.rodarTesteLiberacao(), { ok: false, erro: MENSAGEM_LIBERACAO_DESLIGADA })
   assert.equal(sessao, u)
 })
+
+test('usuário sem grupo (sem loja): o menu abre sem o item, como o layout já faz sem grupo; a ação não roda', async () => {
+  await gravar('todos')
+  const semLoja = { ...quem(contaA, 'aux_adm'), lojaId: null, contaId: null }
+  assert.equal(await noMenu(semLoja), false)
+  sessao = semLoja
+  await assert.rejects(acoes.rodarTesteLiberacao(), /sem loja/i) // sem grupo, a ação nem chega à liberação
+})
