@@ -19,7 +19,11 @@ export async function exigirLiberacaoPagina(usuario: UsuarioDaSessao, chave: Cha
   if (!(await liberadaNaSessao(usuario, chave))) notFound()
 }
 
-/** Início da Server Action: desligada recusa com a frase única, antes de qualquer outra checagem. */
+/**
+ * Início da Server Action SEM registro: desligada recusa com a frase única, antes de qualquer outra
+ * checagem. Ação sobre registro (venda, OS, peça) decide pelo grupo da loja do registro, com
+ * liberadaParaLoja (ADR-0022), não por esta função.
+ */
 export async function exigirLiberacaoAcao(usuario: UsuarioDaSessao, chave: ChaveLiberacao): Promise<void> {
   if (!(await liberadaNaSessao(usuario, chave))) throw new RecusaUsuario(MENSAGEM_LIBERACAO_DESLIGADA)
 }
