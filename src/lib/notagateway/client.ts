@@ -175,7 +175,7 @@ export async function cnpjDaEmpresaNaNg(cfg: ConfigNotaGateway): Promise<string>
  * Erro só com o status: a resposta traz o empresaId.
  * https://docs.notagateway.com.br/v2/reference/consultar-empresa
  */
-export async function dadosDaEmpresaNaNg(cfg: ConfigNotaGateway): Promise<Omit<EmitenteDanfe, 'site'>> {
+export async function dadosDaEmpresaNaNg(cfg: ConfigNotaGateway): Promise<Omit<EmitenteDanfe, 'site'> & { inscricaoEstadual: string | null }> {
   const j = ((await consultarEmpresa(cfg)) ?? {}) as Record<string, any>
   const e = (j.endereco ?? {}) as Record<string, any>
   const texto = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null)
@@ -184,7 +184,7 @@ export async function dadosDaEmpresaNaNg(cfg: ConfigNotaGateway): Promise<Omit<E
     razaoSocial: texto(j.razaoSocial)!, cnpj: texto(j.cnpj)!,
     logradouro: texto(e.logradouro), numero: texto(e.numero), complemento: texto(e.complemento),
     bairro: texto(e.bairro), cep: texto(e.cep), cidade: texto(e.cidade), uf: texto(e.uf),
-    telefone: texto(j.telefoneComercial), email: texto(j.email),
+    telefone: texto(j.telefoneComercial), email: texto(j.email), inscricaoEstadual: texto(j.inscricaoEstadual),
   }
 }
 
@@ -211,7 +211,15 @@ export async function enviarCartaCorrecao(
   if (r.status >= 500) throw new Error(`Nota Gateway com erro interno (${r.status}): ${mensagensDeErro(r.json, r.texto)}`)
 }
 
-export type CartaConsultada = { status: string; motivoStatus: string | null; protocolo: string | null }
+export type CartaConsultada = {
+  status: string
+  motivoStatus: string | null
+  protocolo: string | null
+  /** Texto legal que a NG devolve na consulta; o PDF da carta (#396) o imprime. */
+  condicoesUso: string | null
+  chaveAcesso: string | null
+  dataCriacao: string | null
+}
 
 /** null = a API ainda não conhece esse id. */
 export async function consultarCartaCorrecao(cfg: ConfigNotaGateway, idExterno: string): Promise<CartaConsultada | null> {
@@ -223,6 +231,9 @@ export async function consultarCartaCorrecao(cfg: ConfigNotaGateway, idExterno: 
     status: String(c?.status ?? 'Processando'),
     motivoStatus: c?.motivoStatus ?? null,
     protocolo: c?.protocoloAutorizacao ?? null,
+    condicoesUso: typeof c?.condicoesUso === 'string' && c.condicoesUso.trim() ? c.condicoesUso : null,
+    chaveAcesso: c?.nfe?.chaveAcesso ?? null,
+    dataCriacao: dataIso(c?.dataCriacao),
   }
 }
 
