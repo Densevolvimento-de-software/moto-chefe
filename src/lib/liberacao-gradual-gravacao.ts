@@ -3,9 +3,10 @@
 // (registrarAcaoSensivel(a, tx), nunca o SemFalhar). Sem Conta no filtro, de propósito: o estado é da plataforma.
 import { and, eq, sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
-import { contas, grupos, liberacoesGradual, liberacoesGradualGrupos } from '@/lib/db/schema'
+import { liberacoesGradual, liberacoesGradualGrupos } from '@/lib/db/schema'
 import { nomeDaLiberacao, type ChaveLiberacao } from '@/lib/liberacao-gradual-lista'
 import { lerLinhas, zerarMemoriaDasLiberacoes } from '@/lib/liberacao-gradual'
+import { nomeDoGrupo } from '@/lib/liberacao-gradual-grupos'
 import {
   MENSAGEM_GRUPO_NAO_ENCONTRADO, planejarEstado, planejarGrupo, type PedidoDeEstado, type PedidoDeGrupo,
 } from '@/lib/liberacao-gradual-mudanca'
@@ -20,17 +21,6 @@ const travarChave = (tx: Tx, chave: ChaveLiberacao) =>
   tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`liberacao:${chave}`}))`)
 
 const estadoAtual = async (tx: Tx, chave: ChaveLiberacao) => (await lerLinhas(tx, chave)).get(chave)
-
-// Marcar exige grupo da lista da tela (ativo, de Conta ativa): fora dela a frase é "não encontrado", igual à de id
-// inexistente. Desmarcar exige só que o grupo exista, para quem ficou inativo depois de marcado poder sair.
-async function nomeDoGrupo(tx: Tx, grupoId: string, { soDaLista }: { soDaLista: boolean }): Promise<string | null> {
-  const [g] = await tx.select({ nome: grupos.nome, ativo: grupos.ativo, contaDesativadaEm: contas.desativadaEm }).from(grupos)
-    .innerJoin(contas, eq(contas.id, grupos.contaId))
-    .where(eq(grupos.id, grupoId))
-    .limit(1)
-  if (!g || (soDaLista && (!g.ativo || g.contaDesativadaEm !== null))) return null
-  return g.nome
-}
 
 // A memória de 30 s só se zera depois do commit: zerar antes deixaria uma leitura recolocar o estado velho.
 // Falha ao gravar propaga (a tela mostra o erro); a transação desfaz tudo, inclusive o log.

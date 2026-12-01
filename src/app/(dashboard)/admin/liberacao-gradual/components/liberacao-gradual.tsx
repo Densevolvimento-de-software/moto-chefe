@@ -3,7 +3,8 @@
 // Tela Liberação gradual (#364, protótipo "função e folha" da #362). A lista das funções com filtro por estado e busca;
 // tocar numa abre a folha, com "Ligar para todos" e "Desligar". Cada um pede confirmação que diz o efeito antes de gravar.
 // Enquanto envia, tudo trava; se a action recusa ou falha, a faixa diz o motivo e "Tentar de novo" reabre a confirmação.
-// Os grupos na folha (interruptor, "Salvo" e filtros de grupo) entram no B2.
+// Na folha, "Quem vê" (grupos-da-funcao.tsx) grava cada grupo no ato, sem confirmação, com "Salvando" e "Salvo" ao lado dele.
+// Enquanto o estado da função envia, os botões e os interruptores de grupo travam.
 import { useState } from 'react'
 import { ChevronRight } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -14,21 +15,25 @@ import { ConfirmarDialogo } from '@/components/confirmar-dialogo'
 import { MensagemDeErro } from '@/components/mensagem-de-erro'
 import {
   ESTADO_DO_PEDIDO, estadoNaTela, filtrarFuncoes, fraseDaFalha, NOME_DO_ESTADO, situacao, textoDaConfirmacao,
-  type EstadoNaTela, type FuncaoDaTela, type TipoDeConfirmacao,
+  type EstadoNaTela, type FuncaoDaTela, type GrupoDaTela, type TipoDeConfirmacao,
 } from '@/lib/liberacao-gradual-tela'
 import { mudarEstadoAction } from '../actions'
+import { CAMPO } from './estilos'
+import { GruposDaFuncao } from './grupos-da-funcao'
+import { useGravacaoDeGrupos } from './use-gravacao-de-grupos'
 
 type Falha = { tipo: TipoDeConfirmacao; texto: string }
 const SALVO: Record<TipoDeConfirmacao, string> = { todos: 'Salvo. Ligada para todos.', desligar: 'Salvo. Desligada.' }
-const CAMPO = 'h-9 max-md:h-11 w-full rounded-lg border border-input bg-background px-2.5 text-base md:text-sm'
 
-export function LiberacaoGradual({ funcoes, totalDeGrupos }: { funcoes: FuncaoDaTela[]; totalDeGrupos: number }) {
+export function LiberacaoGradual({ funcoes, grupos }: { funcoes: FuncaoDaTela[]; grupos: GrupoDaTela[] }) {
+  const totalDeGrupos = grupos.length
   const [filtro, setFiltro] = useState<{ estado: EstadoNaTela | ''; busca: string }>({ estado: '', busca: '' })
   const [abertaChave, setAbertaChave] = useState<string | null>(null)
   const [confirmacao, setConfirmacao] = useState<TipoDeConfirmacao | null>(null)
   const [enviando, setEnviando] = useState(false)
   const [falha, setFalha] = useState<Falha | null>(null)
   const [salvo, setSalvo] = useState('')
+  const gravacao = useGravacaoDeGrupos(funcoes, () => setSalvo(''))
 
   const lista = filtrarFuncoes(funcoes, filtro)
   const aberta = funcoes.find(f => f.chave === abertaChave) ?? null
@@ -53,6 +58,10 @@ export function LiberacaoGradual({ funcoes, totalDeGrupos }: { funcoes: FuncaoDa
     else setFalha({ tipo, texto: fraseDaFalha(motivo) })
   }
 
+  // Layout: a folha é alta (grupos). No celular fica presa ao rodapé; no desktop é uma janela central de até
+  // 100dvh - 2rem. A confirmação é outra janela, central nas duas larguras, então cai no meio da folha.
+  // Enquanto um grupo grava, os dois botões da função esperam: não se muda o estado no meio de uma marcação.
+  const ocupada = enviando || (aberta !== null && gravacao.gravando(aberta.chave))
   const texto = aberta && confirmacao ? textoDaConfirmacao(confirmacao, aberta, totalDeGrupos) : null
 
   return (
@@ -80,17 +89,20 @@ export function LiberacaoGradual({ funcoes, totalDeGrupos }: { funcoes: FuncaoDa
 
       <Dialog open={aberta !== null} onOpenChange={aberto => { if (!aberto) setAbertaChave(null) }} disablePointerDismissal>
         {aberta && (
-          <DialogContent showCloseButton={false} className="max-sm:top-auto max-sm:bottom-0 max-sm:max-w-full max-sm:translate-y-0 max-sm:rounded-b-none sm:max-w-lg">
+          <DialogContent showCloseButton={false} className="flex max-h-[calc(100dvh-2rem)] flex-col max-sm:top-auto max-sm:bottom-0 max-sm:max-h-[92dvh] max-sm:max-w-full max-sm:translate-y-0 max-sm:rounded-b-none sm:max-w-2xl">
             <DialogHeader>
               <DialogTitle>{aberta.nome}</DialogTitle>
               <DialogDescription>{situacao(aberta, totalDeGrupos)}</DialogDescription>
             </DialogHeader>
-            {falha && <MensagemDeErro texto={falha.texto} onTentar={() => { setFalha(null); setConfirmacao(falha.tipo) }} />}
-            {/* A região existe antes do "Salvo": o leitor de tela anuncia quando o texto entra. */}
-            <p role="status" className="text-primary-text text-sm">{salvo}</p>
-            <div className="flex flex-wrap gap-2">
-              {estadoNaTela(aberta) !== 'todos' && <Button type="button" variant="outline" className={AREA_DE_TOQUE_NO_CELULAR} disabled={enviando} onClick={() => setConfirmacao('todos')}>Ligar para todos</Button>}
-              {estadoNaTela(aberta) !== 'ninguem' && <Button type="button" variant="outline" className={AREA_DE_TOQUE_NO_CELULAR} disabled={enviando} onClick={() => setConfirmacao('desligar')}>Desligar</Button>}
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto">
+              {falha && <MensagemDeErro texto={falha.texto} onTentar={() => { setFalha(null); setConfirmacao(falha.tipo) }} />}
+              {/* A região existe antes do "Salvo": o leitor de tela anuncia quando o texto entra. */}
+              <p role="status" className="text-primary-text text-sm">{salvo}</p>
+              <div className="flex flex-wrap gap-2">
+                {estadoNaTela(aberta) !== 'todos' && <Button type="button" variant="outline" className={AREA_DE_TOQUE_NO_CELULAR} disabled={ocupada} onClick={() => setConfirmacao('todos')}>Ligar para todos</Button>}
+                {estadoNaTela(aberta) !== 'ninguem' && <Button type="button" variant="outline" className={AREA_DE_TOQUE_NO_CELULAR} disabled={ocupada} onClick={() => setConfirmacao('desligar')}>Desligar</Button>}
+              </div>
+              <GruposDaFuncao funcao={aberta} grupos={grupos} gravacao={gravacao} travado={enviando} />
             </div>
             <DialogFooter>
               <Button type="button" variant="outline" className={AREA_DE_TOQUE_NO_CELULAR} disabled={enviando} onClick={() => setAbertaChave(null)}>Fechar</Button>
