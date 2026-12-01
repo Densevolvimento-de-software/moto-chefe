@@ -319,9 +319,9 @@ Não confundir com a tarifa do PIX na maquininha: PIX pago na maquininha, com a 
 extrato da operadora (#51, #88).
 
 **Conta de outro CNPJ**:
-Conta bancária (não é a **Conta**, cliente do MOVA) lida pelo Open Finance cujo titular é outro CNPJ, de uma empresa do mesmo dono do
-grupo, liberada conta a conta para esse grupo (ADR-0023). Sem liberação, o grupo só lê as contas do
-próprio CNPJ.
+Conta bancária (não é a **Conta**, cliente do MOVA) lida pelo Open Finance cujo titular é outro
+CNPJ, de uma empresa do mesmo dono do grupo, liberada conta a conta para esse grupo (ADR-0023). Sem
+liberação, o grupo só lê as contas do próprio CNPJ.
 _Evitar_: conta de terceiro (o dono é o mesmo), conta compartilhada
 
 ## Fiscal
