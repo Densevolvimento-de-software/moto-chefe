@@ -330,3 +330,30 @@ test('destaque: prefixo sem barra não conta (/caixa-xyz não acende /caixa)', (
 test('destaque: cada item do menu acende só a si mesmo (inclui o par Lojas x Chave e os demais pares de prefixo)', () => {
   for (const item of ITENS) assert.equal(rotaAtivaDoMenu(item.href, TODAS_AS_ROTAS), item.href, item.id)
 })
+
+// Liberação gradual (#363): o item de teste só aparece com a liberação ligada para o grupo, e o papel continua valendo.
+const LIGADA = { 'liberacao-teste': true }
+const DESLIGADA = { 'liberacao-teste': false }
+
+test('liberação desligada: o item some do menu e dos hubs, para todo papel, inclusive admin_geral', () => {
+  for (const u of [ADMIN_GERAL, SOCIO, AUX, VENDEDOR, MECANICO, MOTORISTA]) {
+    assert.equal(itensDoMenu(u, DESLIGADA).some(i => i.id === 'liberacao-teste'), false, u.papel)
+    assert.equal(itensDoMenu(u, SEM_REGRA_PROPRIA).some(i => i.id === 'liberacao-teste'), false, u.papel)
+  }
+})
+
+test('liberação ligada: o item aparece no hub Gestão só para admin_geral, admin_socio e aux_adm', () => {
+  for (const u of [ADMIN_GERAL, SOCIO, AUX]) {
+    const item = itensDoMenu(u, LIGADA).find(i => i.id === 'liberacao-teste')
+    assert.equal(item?.categoria, 'gestao', u.papel)
+  }
+  for (const u of [VENDEDOR, MECANICO, MOTORISTA]) {
+    assert.equal(itensDoMenu(u, LIGADA).some(i => i.id === 'liberacao-teste'), false, u.papel)
+  }
+})
+
+test('liberação ligada não abre a rota para quem o papel não deixa; desligada não abre para ninguém', () => {
+  assert.equal(podeAcessar(AUX, '/liberacao-teste', LIGADA), true)
+  assert.equal(podeAcessar(VENDEDOR, '/liberacao-teste', LIGADA), false)
+  assert.equal(podeAcessar(ADMIN_GERAL, '/liberacao-teste', DESLIGADA), false)
+})
