@@ -2,7 +2,7 @@
 
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { AREA_DE_TOQUE_NO_CELULAR } from './interruptor'
+import { AREA_DE_TOQUE_NO_CELULAR } from '@/components/area-de-toque'
 
 // Confirmação de uma ação que tira dado da API. Sem o X e sem clique fora; Escape só fecha quando não há envio.
 export function ConfirmarDialogo({ titulo, texto, rotuloEnviar, ocupado, onCancelar, onConfirmar }: {
