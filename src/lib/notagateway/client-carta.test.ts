@@ -42,3 +42,10 @@ test('consultar empresa sem inscrição estadual: nula', async () => {
   responder(200, JSON.stringify({ cnpj: '11111111000191', razaoSocial: 'EMITENTE TESTE LTDA' }))
   assert.equal((await dadosDaEmpresaNaNg(cfg)).inscricaoEstadual, null)
 })
+
+test('chave e condições de uso que não são texto contam como ausentes', async () => {
+  responder(200, JSON.stringify({ status: 'Autorizada', condicoesUso: 42, nfe: { chaveAcesso: 12345 } }))
+  const c = await consultarCartaCorrecao(cfg, 'correcao-1')
+  assert.equal(c?.chaveAcesso, null)
+  assert.equal(c?.condicoesUso, null)
+})

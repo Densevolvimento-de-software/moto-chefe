@@ -232,7 +232,7 @@ export async function consultarCartaCorrecao(cfg: ConfigNotaGateway, idExterno: 
     motivoStatus: c?.motivoStatus ?? null,
     protocolo: c?.protocoloAutorizacao ?? null,
     condicoesUso: typeof c?.condicoesUso === 'string' && c.condicoesUso.trim() ? c.condicoesUso : null,
-    chaveAcesso: c?.nfe?.chaveAcesso ?? null,
+    chaveAcesso: typeof c?.nfe?.chaveAcesso === 'string' && c.nfe.chaveAcesso.trim() ? c.nfe.chaveAcesso : null,
     dataCriacao: dataIso(c?.dataCriacao),
   }
 }
