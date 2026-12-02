@@ -202,13 +202,19 @@ function rateiaCartao(pgtos: PgtoOS[], resultado: CoberturaPgto[], usados: Set<s
   }
 }
 
+// Cartão de uma leva: casa exato (autorização, valor) e depois rateia o que sobrou.
+function cobrirCartaoPorLinhas(pgtos: PgtoOS[], resultado: CoberturaPgto[], usados: Set<string>, linhas: ConcMatch[]): void {
+  casarCartaoPorLinha(pgtos, resultado, usados, linhas)
+  rateiaCartao(pgtos, resultado, usados, linhas)
+}
+
 // `faltaNasForcadas`: quanto do resto das forçadas parciais de PIX (#92) os PIX vinculados não cobrem.
 function cobrir(pgtos: PgtoOS[], linhasDoAlvo: ConcMatch[], pixDoBanco: PixMatch[]): { resultado: CoberturaPgto[]; faltaNasForcadas: number } {
   // Venda sem PIX: saldo ligado é linha de cartão, como antes do #307 (resultado igual à dev). Venda com PIX: o saldo
   // espera o PIX casar por valor e só depois cobre cartão (vínculo legado), ver abaixo.
   const temPix = pgtos.some(p => PAGAMENTO_PIX.has(p.tipo))
   const saldos = linhasDoAlvo.filter(c => c.tipo === MP_BALANCE_LINE_TYPE)
-  const concs = linhasDoAlvo.filter(c => c.tipo !== LINHA_PIX && (!temPix || c.tipo !== MP_BALANCE_LINE_TYPE))
+  const cartoesAntesDoPix = linhasDoAlvo.filter(c => c.tipo !== LINHA_PIX && (!temPix || c.tipo !== MP_BALANCE_LINE_TYPE))
   // `doBanco`: só o PIX recebido do banco tem custo e vira `pixId` na cobertura. A linha pix da maquininha
   // (#51) e o saldo MP (#307) cobrem o pagamento Pix; só a pix da maquininha leva a operadora.
   const pixRecs: (PixMatch & { doBanco: boolean })[] = [
@@ -227,8 +233,7 @@ function cobrir(pgtos: PgtoOS[], linhasDoAlvo: ConcMatch[], pixDoBanco: PixMatch
     if (p.conciliadoManual) resultado[i] = { conciliado: true, coberto: p.valor }
   })
 
-  casarCartaoPorLinha(pgtos, resultado, usados, concs)
-  rateiaCartao(pgtos, resultado, usados, concs)
+  cobrirCartaoPorLinhas(pgtos, resultado, usados, cartoesAntesDoPix)
 
   // PIX não tem autorização para casar, mas o valor identifica: quando o recebimento
   // bate com uma das linhas, é dela. Casa por valor primeiro — o rateio puro na ordem
@@ -249,10 +254,7 @@ function cobrir(pgtos: PgtoOS[], linhasDoAlvo: ConcMatch[], pixDoBanco: PixMatch
 
   // Saldo ligado que sobrou depois do PIX casado por valor cobre cartão (autorização, valor, rateio). Só a sobra
   // dele segue para o rateio do PIX abaixo.
-  if (temPix) {
-    casarCartaoPorLinha(pgtos, resultado, usados, saldos)
-    rateiaCartao(pgtos, resultado, usados, saldos)
-  }
+  if (temPix) cobrirCartaoPorLinhas(pgtos, resultado, usados, saldos)
 
   // O que sobrou rateia entre as linhas PIX ainda descobertas, na ordem. Dois PIX
   // lançados e um só recebimento fecham um, não os dois.
