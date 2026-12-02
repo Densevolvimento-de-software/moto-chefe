@@ -7,11 +7,13 @@ import { Button, buttonVariants } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import { LIMITE_OBSERVACAO_NF, observacaoDaNota } from '@/lib/nfe-observacoes'
+import { LIMITE_OBSERVACAO_NF, observacaoDaNota, observacoesVendaMoto, type AnosModelo } from '@/lib/nfe-observacoes'
+import { hojeBrt } from '@/lib/data-venda'
 import { ehFinal, recusaParaAbrir, ehRecusada, emCancelamento, podeDescartarTentativa } from '@/lib/notagateway/status'
 import { NfSaidaCard } from './nf-saida-card'
 import { RenaveForm } from './renave-form'
-import { camposFaltando, faltandoPorParte, PARTES_RENAVE, operacaoExigeEntrega, type DadosRenave, type OrigemRenave } from '@/lib/notagateway/veiculo'
+import { AnoDaMotoForm, type AnoDaNota } from './ano-da-moto-form'
+import { camposFaltando, faltandoPorParte, PARTES_RENAVE, operacaoExigeEntrega, validarAnosDaNota, type DadosRenave, type OrigemRenave } from '@/lib/notagateway/veiculo'
 import { NfeRecusa } from './nfe-recusa'
 import { TransporteForm } from './transporte-form'
 import { DifalForm } from './difal-form'
@@ -77,6 +79,8 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado }: 
   const [renave, setRenave] = useState<DadosRenave | null>(null)
   const [renaveOrigem, setRenaveOrigem] = useState<OrigemRenave>({})
   const [transporte, setTransporte] = useState<DadosTransporte>(DADOS_TRANSPORTE_VAZIOS)
+  // #439: moto que não é ciclomotor com a opção do grupo. O ano vai na observação da nota.
+  const [anoNota, setAnoNota] = useState<AnosModelo>({ anoFabricacao: '', anoModelo: '' })
   // Venda para outro estado a não contribuinte: alíquota interna do destino e FCP, digitados aqui (#247).
   const [difal, setDifal] = useState<EntradaDifal>({ aliquotaInterna: '', fcp: '' })
   // Ciclomotor: uma etapa por vez (Desta moto, Do modelo, Da operação) e depois a conferência.
@@ -140,7 +144,7 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado }: 
     setErro('')
     setTransmitindo(true)
     startTransition(async () => {
-      const r = await transmitirNfePropriaAction(motoId, renave, transporte, observacao, previa?.exigeDifal ? difal : null)
+      const r = await transmitirNfePropriaAction(motoId, renave, transporte, observacao, previa?.exigeDifal ? difal : null, anoNota)
       setTransmitindo(false)
       if (r.nota) {
         if (r.nota.status === 'Autorizada' && r.nota.ambiente === 'Producao') {
@@ -174,7 +178,7 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado }: 
     setErroCorrecao(null)
     setTransmitindo(true)
     startTransition(async () => {
-      const r = await corrigirEReenviarNfAction(motoId, c, renave, transporte, observacao, difalDaRecusa)
+      const r = await corrigirEReenviarNfAction(motoId, c, renave, transporte, observacao, difalDaRecusa, anoNota)
       setTransmitindo(false)
       if (r.nota) setResultado({ nota: r.nota, erro: r.ok ? undefined : r.error })
       else if (!r.ok) setErroCorrecao(r.error)
@@ -218,6 +222,24 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado }: 
 
   const teste = previa.ambiente === 'Homologacao'
   const faltaDifal = previa.exigeDifal && !difal.aliquotaInterna.trim()
+  const r = previa.resumo
+  const bloqueadaProducao = !teste && !!previa.jaFaturada
+  const anoAtualBrt = Number(hojeBrt().slice(0, 4))
+  const validacaoAno = validarAnosDaNota(anoNota, anoAtualBrt)
+  const anoPreenchido = anoNota.anoFabricacao.trim() !== '' || anoNota.anoModelo.trim() !== ''
+  const comAno = !!previa.nfAnoRevisao && !renave && !bloqueadaProducao
+  const faltaAno = comAno && !validacaoAno.ok
+  const erroAno = anoPreenchido && !validacaoAno.ok ? validacaoAno.error : null
+  const anoDaNota: AnoDaNota = {
+    anos: anoNota, erro: erroAno, falta: faltaAno,
+    onChange: patch => { setErro(''); setAnoNota(prev => ({ ...prev, ...patch })) },
+  }
+  const passosAno = comAno && (
+    <Passos nomes={['Ano do veículo', 'Conferir']} faltam={[faltaAno ? 1 : 0, faltaAno ? 1 : 0]} atual={passo} onIr={setPasso} />
+  )
+  // Com a opção, o texto da observação mostra o ano digitado (o servidor confere de novo ao enviar).
+  const anosDaTela = renave ? { anoFabricacao: renave.anoFabricacao, anoModelo: renave.anoModelo } : validacaoAno.ok ? validacaoAno.anos : null
+  const padraoTela = previa.nfAnoRevisao ? observacoesVendaMoto(previa.observacaoDados, { anoRevisao: true, anos: anosDaTela }) : (r?.observacao ?? '')
 
   if (transmitindo) {
     return (
@@ -238,7 +260,7 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado }: 
       <Resultado
         r={resultado} teste={teste} previa={previa} erroCorrecao={erroCorrecao} pending={pending}
         difal={difal} onDifal={atualizar => setDifal(prev => atualizar(prev))}
-        renave={renave} renaveOrigem={renaveOrigem} onRenave={atualizarRenave}
+        renave={renave} renaveOrigem={renaveOrigem} onRenave={atualizarRenave} anoDaNota={anoDaNota}
         onReconsultar={reconsultar} onAtualizada={nota => setResultado({ nota })} onTentarDeNovo={tentarDeNovo}
         onSalvarEReenviar={salvarEReenviar} onVoltar={onVoltar}
       />
@@ -246,8 +268,6 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado }: 
     )
   }
 
-  const r = previa.resumo
-  const bloqueadaProducao = !teste && !!previa.jaFaturada
   const faltamRenave = renave ? camposFaltando(renave).length : 0
   const faltamTransporte = exigeEntrega && !validarDadosTransporte(transporte).ok
   const porParte = renave ? faltandoPorParte(renave) : null
@@ -260,6 +280,26 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado }: 
       onIr={setPasso}
     />
   )
+
+  function avancarDoAno() {
+    if (!validacaoAno.ok) { setErro(anoPreenchido ? validacaoAno.error : 'Informe o ano de fabricação e o ano do modelo da moto.'); return }
+    setErro('')
+    setPasso(1)
+  }
+
+  if (comAno && passo === 0) {
+    return (
+      <div className="flex min-h-full flex-col gap-4">
+        {passosAno}
+        <AnoDaMotoForm anoDaNota={anoDaNota} />
+        {erro && <p className="whitespace-pre-line border-l-2 border-l-destructive pl-3 text-sm text-destructive">{erro}</p>}
+        <div className="sticky bottom-0 -mx-4 mt-auto flex gap-2 border-t border-border bg-background px-4 py-3">
+          <Button variant="outline" onClick={onVoltar} className="h-11">Voltar</Button>
+          <Button onClick={avancarDoAno} className="h-11 flex-1">Avançar</Button>
+        </div>
+      </div>
+    )
+  }
 
   if (comEtapas && renave && porParte && passo < PARTES_RENAVE.length) {
     const parte = PARTES_RENAVE[passo]
@@ -294,7 +334,7 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado }: 
 
   return (
     <div className="space-y-4">
-      {passos}
+      {passos || passosAno}
       {teste && (
         <div className="border-l-2 border-l-warning pl-3 text-sm">
           <p className="font-medium">Ambiente de teste (homologação)</p>
@@ -414,7 +454,7 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado }: 
               </p>
             ))}
           </Bloco>
-          <ObservacaoEditavel padrao={r.observacao} editada={observacao} onMudar={setObservacao}>
+          <ObservacaoEditavel padrao={padraoTela} editada={observacao} onMudar={setObservacao}>
             <p className="text-muted-foreground">PIS {r.tributos.pis} · COFINS {r.tributos.cofins}</p>
             {r.tributos.aproximado != null && <p className="text-muted-foreground">Aprox. (IBPT): {brl(r.tributos.aproximado)}</p>}
           </ObservacaoEditavel>
@@ -452,12 +492,18 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado }: 
         </p>
       )}
 
+      {comAno && faltaAno && (
+        <p className="border-l-2 border-l-destructive pl-3 text-sm text-destructive">
+          Informe o ano de fabricação e do modelo no passo Ano do veículo antes de transmitir.
+        </p>
+      )}
+
       {erro && cestEdicao == null && <p className="whitespace-pre-line border-l-2 border-l-destructive pl-3 text-sm text-destructive">{erro}</p>}
 
       {r && !bloqueadaProducao && (
         <label className="flex cursor-pointer items-start gap-3 py-1">
           <input type="checkbox" className="mt-0.5 size-5 shrink-0 accent-primary" checked={conferido} onChange={e => setConferido(e.target.checked)} />
-          {renave ? 'Conferi cliente, moto, dados do veículo, valor e pagamentos.' : 'Conferi cliente, moto, valor e pagamentos.'}
+          {renave ? 'Conferi cliente, moto, dados do veículo, valor e pagamentos.' : comAno ? 'Conferi cliente, moto, ano, valor e pagamentos.' : 'Conferi cliente, moto, valor e pagamentos.'}
         </label>
       )}
 
@@ -470,7 +516,7 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado }: 
         {!r || bloqueadaProducao ? (
           <Button variant="outline" onClick={onVoltar} disabled={pending} className="h-11 flex-1">Voltar</Button>
         ) : (
-          <Button onClick={transmitir} disabled={pending || !conferido || faltamRenave > 0 || faltamTransporte || faltaDifal} className="h-12 flex-1 gap-2 text-base">
+          <Button onClick={transmitir} disabled={pending || !conferido || faltamRenave > 0 || faltamTransporte || faltaDifal || faltaAno} className="h-12 flex-1 gap-2 text-base">
             <Send className="size-4" /> {teste ? 'Transmitir teste' : 'Emitir pelo MOVA'} · {brl(r.valor)}
           </Button>
         )}
@@ -624,7 +670,7 @@ function Historico({ notas, onAtualizada }: { notas: NotaResumo[]; onAtualizada:
   )
 }
 
-function Resultado({ r, teste, previa, erroCorrecao, pending, difal, onDifal, renave, renaveOrigem, onRenave, onReconsultar, onAtualizada, onTentarDeNovo, onSalvarEReenviar, onVoltar }: {
+function Resultado({ r, teste, previa, erroCorrecao, pending, difal, onDifal, renave, renaveOrigem, onRenave, anoDaNota, onReconsultar, onAtualizada, onTentarDeNovo, onSalvarEReenviar, onVoltar }: {
   r: { nota: NotaResumo; erro?: string }
   teste: boolean
   previa: Previa | null
@@ -634,6 +680,7 @@ function Resultado({ r, teste, previa, erroCorrecao, pending, difal, onDifal, re
   renave: DadosRenave | null
   renaveOrigem: OrigemRenave
   onRenave: (atualizar: (prev: DadosRenave) => DadosRenave) => void
+  anoDaNota: AnoDaNota
   onSalvarEReenviar: (c: CorrecaoNf, difal: EntradaDifal | null) => void
   pending: boolean
   onReconsultar: (id: string) => void
@@ -693,7 +740,7 @@ function Resultado({ r, teste, previa, erroCorrecao, pending, difal, onDifal, re
       // Recusa nova depois do reenvio: os campos partem do cadastro de novo.
       key={`${nota.id}-${nota.motivoStatus}`}
       nota={nota} previa={previa!} pending={pending} erro={erroCorrecao}
-      renave={renave} renaveOrigem={renaveOrigem} onRenave={onRenave} difal={difal} onDifal={onDifal}
+      renave={renave} renaveOrigem={renaveOrigem} onRenave={onRenave} anoDaNota={anoDaNota} difal={difal} onDifal={onDifal}
       onSalvarEReenviar={onSalvarEReenviar} onEmitirDeNovo={onTentarDeNovo} onVoltar={onVoltar}
     />
   )

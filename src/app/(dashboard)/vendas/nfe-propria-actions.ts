@@ -115,6 +115,9 @@ export type PreviaNfe =
       podeConfigurarFiscal: boolean
       /** A NF sai por outro CNPJ da Conta, o que comprou a moto (#552). */
       avisoEmissor: string | null
+      /** Opção do grupo (#439): a tela pede o ano, e a observação mostra a linha do ano digitado. */
+      nfAnoRevisao: boolean
+      observacaoDados: DadosObservacaoMoto
     }
 
 const avisoEmissor = (e: { nome: string; cnpj: string }) => `A NF desta moto sai pelo CNPJ de ${e.nome} (${formatarCpfCnpj(e.cnpj)})`
@@ -402,6 +405,8 @@ export async function previsualizarNfePropriaAction(motoId: string): Promise<Pre
       },
       podeConfigurarFiscal: podeConfigurarFiscal(usuario.papel),
       avisoEmissor: e.emissor.outroCnpj ? avisoEmissor(e.emissor) : null,
+      nfAnoRevisao: e.nfAnoRevisao,
+      observacaoDados: e.dadosObservacao,
     }
   } catch (err) {
     return { ok: false, error: (err as Error).message }
