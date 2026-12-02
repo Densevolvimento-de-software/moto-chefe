@@ -240,14 +240,20 @@ type Emissao = Awaited<ReturnType<typeof montarEmissao>>
  * O texto editado na prévia continua valendo no lugar do padrão.
  */
 function textoDaObservacao(
-  e: Emissao, renave: DadosRenave | null, anoNota: AnosDaNota | null | undefined, editada: string | null | undefined,
+  e: Emissao, renave: DadosRenave | null, anoNota: unknown, editada: string | null | undefined,
 ): { ok: true; texto: string } | { ok: false; error: string } {
   if (!e.nfAnoRevisao) return observacaoDaNota(editada, e.observacao)
-  const entrada = renave ? { anoFabricacao: renave.anoFabricacao, anoModelo: renave.anoModelo } : anoNota
+  const entrada = renave ? { anoFabricacao: renave.anoFabricacao, anoModelo: renave.anoModelo } : anosDoPedido(anoNota)
   if (!entrada) return { ok: false, error: 'Informe o ano de fabricação e o ano do modelo da moto' }
   const anos = validarAnosDaNota(entrada, anoBrt())
   if (!anos.ok) return anos
   return observacaoDaNota(editada, observacoesVendaMoto(e.dadosObservacao, { anoRevisao: true, anos: anos.anos }))
+}
+
+/** O ano vem do navegador: só vale se for texto; outro tipo cai como "sem ano" (#891). */
+function anosDoPedido(anos: unknown): AnosDaNota | null {
+  const a = anos as Partial<AnosDaNota> | null | undefined
+  return typeof a?.anoFabricacao === 'string' && typeof a.anoModelo === 'string' ? { anoFabricacao: a.anoFabricacao, anoModelo: a.anoModelo } : null
 }
 
 const cfgDaNota = (grupoId: string, e: Pick<Emissao, 'grupoId' | 'cfg'>) => configDaNotaExistente(grupoId, e, configNotaGateway)

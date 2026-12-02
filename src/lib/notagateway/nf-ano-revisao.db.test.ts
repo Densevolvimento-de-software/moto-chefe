@@ -252,3 +252,14 @@ test('ano inválido junto com texto pronto: a nota não sai, nem com o texto edi
   assert.equal(payloads.length, 0)
   assert.equal((await rows(sql`select id from notas_fiscais_saida where venda_id = ${f.saleId}`)).length, 0)
 })
+
+test('ano que não é texto (pedido forjado) recusa com a frase da tela, sem erro de código', async () => {
+  const f = await fixture({ nfAnoRevisao: true })
+  user = f.user
+  const { payloads } = network()
+  const forjado = { anoFabricacao: 2026, anoModelo: null } as unknown as { anoFabricacao: string; anoModelo: string }
+  const r = await actions.transmitirNfePropriaAction(f.motoId, null, undefined, null, null, forjado)
+  assert.equal(r.ok, false)
+  assert.match(r.ok ? '' : r.error, /Informe o ano de fabricação e o ano do modelo/)
+  assert.equal(payloads.length, 0)
+})
