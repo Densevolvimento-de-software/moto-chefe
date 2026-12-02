@@ -122,3 +122,6 @@ export function linhasDaBusca(linha: LinhaProcurada): string[] {
   const pagamento = linha === 'pix' ? 'pix' : 'cartao_credito'
   return Object.keys(PAGAMENTOS_DA_LINHA).filter(tipo => linhaServePagamento(tipo, pagamento))
 }
+
+// #307: recusa da linha de saldo MP quando a venda não tem PIX. A tela e o teste leem esta frase.
+export const VENDA_SEM_PIX_PARA_SALDO = 'Esta venda não tem pagamento PIX para o saldo do Mercado Pago.'

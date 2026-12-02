@@ -23,7 +23,7 @@ import { comForcado, matchPagamentos, semForcado, type PgtoOS } from '@/lib/conc
 import { parseBRL, parseInfinityPay } from '@/lib/conciliacao-infinitepay-csv'
 import { casarPorAutorizacao, linhaDaTransacao } from '@/lib/conciliacao-casamento'
 import { detectarFormato } from '@/lib/conciliacao-formato'
-import { ehLinhaProcurada, linhaServePagamento, MP_BALANCE_LINE_TYPE, tiposDePagamentoDaLinha, type LinhaProcurada, type TransacaoCartao, type TransacaoDoRelatorio } from '@/lib/conciliacao-cartao'
+import { ehLinhaProcurada, linhaServePagamento, MP_BALANCE_LINE_TYPE, tiposDePagamentoDaLinha, VENDA_SEM_PIX_PARA_SALDO, type LinhaProcurada, type TransacaoCartao, type TransacaoDoRelatorio } from '@/lib/conciliacao-cartao'
 import { lerRelatorioCielo } from '@/lib/conciliacao-cielo'
 import { lerRelatorioRede } from '@/lib/conciliacao-rede'
 import { lerRelatorioRendimento } from '@/lib/conciliacao-rendimento'
@@ -271,34 +271,33 @@ async function importarRelatorio(formData: FormData) {
 export async function vincularVendaAction(conciliacaoId: string, alvo: AlvoConciliacao) {
   return acao(() => vincularVenda(conciliacaoId, alvo))
 }
-// #307: a linha de saldo MP só vincula venda que tem PIX, a mesma regra da lista "Vincular venda". Vínculo que já
-// existe não passa por aqui: segue como está.
-const VENDA_SEM_PIX_PARA_SALDO = 'Esta venda não tem pagamento PIX para o saldo do Mercado Pago.'
+// #307: a linha de saldo MP só vincula venda com PIX. Aqui o servidor confere só o tipo do pagamento; a lista de
+// "Vincular venda" também filtra pelo valor.
 async function alvoTemPagamentoDaLinha(usuario: Usuario, alvo: AlvoConciliacao, tipoLinha: string): Promise<boolean> {
   const pagamentos = await pagamentosDoAlvo(alvo, await listarLojaIdsDoGrupoAtivo(usuario))
   return (pagamentos ?? []).some(p => linhaServePagamento(tipoLinha, p.tipo))
 }
 
+// Mesma condição para ler a linha e para gravar o vínculo: outra Conta, id inexistente e linha estornada dão a mesma recusa.
+const linhaDaConta = (id: string, grupoId: string) =>
+  and(eq(conciliacoesCartao.id, id), eq(conciliacoesCartao.grupoId, grupoId), cartaoNaoEstornado)
+
 async function vincularVenda(conciliacaoId: string, alvo: AlvoConciliacao) {
   const usuario = await exigirAlvoNoGrupoAtivo(alvo)
   const grupo = await getGrupoAtivo(usuario)
+  if (!ehUuid(conciliacaoId)) throw new RecusaUsuario(CONCILIACAO_NAO_ENCONTRADA)
 
-  const [linha] = ehUuid(conciliacaoId)
-    ? await db.select({ tipo: conciliacoesCartao.tipo }).from(conciliacoesCartao)
-      .where(and(eq(conciliacoesCartao.id, conciliacaoId), eq(conciliacoesCartao.grupoId, grupo.id), cartaoNaoEstornado))
-      .limit(1)
-    : []
+  const [linha] = await db.select({ tipo: conciliacoesCartao.tipo }).from(conciliacoesCartao)
+    .where(linhaDaConta(conciliacaoId, grupo.id)).limit(1)
   if (!linha) throw new RecusaUsuario(CONCILIACAO_NAO_ENCONTRADA)
   if (linha.tipo === MP_BALANCE_LINE_TYPE && !(await alvoTemPagamentoDaLinha(usuario, alvo, linha.tipo))) {
     throw new RecusaUsuario(VENDA_SEM_PIX_PARA_SALDO)
   }
 
-  const atualizadas = ehUuid(conciliacaoId)
-    ? await db.update(conciliacoesCartao)
-      .set({ ...colunasDoAlvo(alvo), conciliado: true, conciliadoEm: new Date() })
-      .where(and(eq(conciliacoesCartao.id, conciliacaoId), eq(conciliacoesCartao.grupoId, grupo.id), cartaoNaoEstornado))
-      .returning({ id: conciliacoesCartao.id })
-    : []
+  const atualizadas = await db.update(conciliacoesCartao)
+    .set({ ...colunasDoAlvo(alvo), conciliado: true, conciliadoEm: new Date() })
+    .where(linhaDaConta(conciliacaoId, grupo.id))
+    .returning({ id: conciliacoesCartao.id })
   if (atualizadas.length === 0) throw new RecusaUsuario(CONCILIACAO_NAO_ENCONTRADA)
 
   revalidarTelasDaConciliacao(alvo)
