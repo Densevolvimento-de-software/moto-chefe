@@ -60,6 +60,12 @@ const logDoGrupo = async (tx: Tx, grupoId: string) => {
   return rows.sort((x, y) => Number(x.de) - Number(y.de))
 }
 
+test('grupo inexistente lê como desligado', async () => {
+  await emTransacaoDesfeita(async tx => {
+    assert.equal(await mod.grupoTemMetasIndividuais(randomUUID(), tx), false)
+  })
+})
+
 test('um grupo recém-criado nasce com a opção desligada', async () => {
   await emTransacaoDesfeita(async tx => {
     const { a } = await semear(tx)
