@@ -68,11 +68,13 @@ export function folhaOrcamentoPecas(d: DadosDaFolha): string {
     .titulo h1{font-size:20px}
     .rot{margin-top:16px;font-size:11px;color:var(--muted-foreground)}
     table{width:100%;border-collapse:collapse;margin-top:14px}
-    th,td{border:1px solid var(--border);padding:8px;text-align:left;overflow-wrap:anywhere}
+    th,td{border:1px solid var(--border);padding:8px;text-align:left;overflow-wrap:break-word}
     th{background:var(--muted);font-size:12px}
     .n{text-align:right;white-space:nowrap}
     .total td{font-weight:700;background:var(--muted)}
+    .total td:last-child{color:var(--success)}
     .val{margin-top:14px;font-weight:700}
+    @media (max-width: 480px){body{padding:16px}th,td{padding:6px}.titulo h1{font-size:17px}}
     .aviso{margin-top:10px;padding-top:10px;border-top:1px solid var(--border);font-size:11px;color:var(--muted-foreground)}
   </style>
 </head>

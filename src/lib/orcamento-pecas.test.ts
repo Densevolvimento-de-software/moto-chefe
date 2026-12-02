@@ -86,3 +86,15 @@ test('emitente é a razão social do grupo; sem ela, o nome do grupo', () => {
   assert.equal(nomeDoEmitente({ razaoSocial: null, nome: 'Exemplo' }), 'Exemplo')
   assert.equal(nomeDoEmitente({ razaoSocial: '  ', nome: 'Exemplo' }), 'Exemplo')
 })
+
+// O mesmo HTML vai para a prévia (celular estreito) e para o papel A4: o CSS tem de servir às duas larguras.
+test('folha: em tela estreita o padding encolhe; a coluna Peça não quebra palavra letra a letra', () => {
+  const css = folhaOrcamentoPecas(dados()).split('</style>')[0]
+  assert.match(css, /@media \(max-width: ?480px\)\s*\{[^}]*body\{padding:16px/)
+  assert.doesNotMatch(css, /overflow-wrap:anywhere[^}]*\}\s*th/, 'anywhere deixa a célula encolher até 1 letra')
+  assert.match(css, /th,td\{[^}]*overflow-wrap:break-word/)
+})
+
+test('folha: o total usa a cor de sucesso do tema (variável), como no protótipo', () => {
+  assert.match(folhaOrcamentoPecas(dados()), /\.total td:last-child\{[^}]*color:var\(--success\)/)
+})
