@@ -509,3 +509,20 @@ test('recusa de moto que não é ciclomotor: o reenvio leva o ano digitado na pr
   await click(/^Salvar e reenviar/)
   assert.deepEqual(chamadas[0][6], { anoFabricacao: '2026', anoModelo: '2027' })
 })
+
+test('texto editado que não traz o ano digitado mostra aviso e não bloqueia o envio (#439)', async () => {
+  const chamadas: unknown[][] = []
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => naoCiclomotor,
+    transmitirNfePropriaAction: async (...args: unknown[]) => { chamadas.push(args); return { ok: true } } }
+  const { container, click } = await abrirPainel()
+  await digitarAnos(container, '2026', '2027')
+  await click(/^Avançar/)
+  await click(/Tributos/)
+  await clicar(lapis(container)!)
+  await digitarTexto(caixaObservacao(container)!, 'GARANTIA DA LOJA')
+  await click(/^Salvar$/)
+  assert.match(textoDaTela(container), /O texto foi editado e não traz o ano informado/)
+  await marcarConferido(container)
+  await click(/Transmitir teste/)
+  assert.equal(chamadas[0][3], 'GARANTIA DA LOJA')
+})

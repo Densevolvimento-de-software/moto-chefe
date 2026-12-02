@@ -37,6 +37,12 @@ const REVISAO_PRIMEIRO = '3 MESES OU 2000KM RODADOS, O QUE ACONTECER PRIMEIRO.'
 
 const anoTexto = (anos: AnosModelo | null) =>
   anos && anos.anoFabricacao && anos.anoModelo ? `${anos.anoFabricacao}/${anos.anoModelo}` : 'N/I'
+const linhaDoAno = (anos: AnosModelo | null) => `Ano fabricação/modelo: ${anoTexto(anos)}`
+
+/** O texto editado traz a linha do ano que está sendo usado? (a tela avisa, não bloqueia) */
+export function textoTemOAno(texto: string, anos: AnosModelo): boolean {
+  return texto.split('\n').includes(linhaDoAno(anos))
+}
 
 export function observacoesVendaMoto(d: DadosObservacaoMoto, opcao?: OpcaoAnoRevisao): string {
   const ou = (v: string | null | undefined) => (v && v.trim()) || 'N/I'
@@ -44,7 +50,7 @@ export function observacoesVendaMoto(d: DadosObservacaoMoto, opcao?: OpcaoAnoRev
   const dadosVeiculo = [
     `Marca: ${ou(d.marca)}`,
     `Modelo: ${ou(d.modeloNome)}`,
-    ...(opcao ? [`Ano fabricação/modelo: ${anoTexto(opcao.anos)}`] : []),
+    ...(opcao ? [linhaDoAno(opcao.anos)] : []),
     `Chassi: ${ou(d.chassi)}`,
     `Motor: ${ou(d.motor || d.tipoMotor)}`,
     `Categoria: ${ou(d.categoria)}`,

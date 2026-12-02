@@ -7,7 +7,7 @@ import { Button, buttonVariants } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import { LIMITE_OBSERVACAO_NF, observacaoDaNota, observacoesVendaMoto, type AnosModelo } from '@/lib/nfe-observacoes'
+import { LIMITE_OBSERVACAO_NF, observacaoDaNota, observacoesVendaMoto, textoTemOAno, type AnosModelo } from '@/lib/nfe-observacoes'
 import { hojeBrt } from '@/lib/data-venda'
 import { ehFinal, recusaParaAbrir, ehRecusada, emCancelamento, podeDescartarTentativa } from '@/lib/notagateway/status'
 import { NfSaidaCard } from './nf-saida-card'
@@ -239,8 +239,12 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado }: 
     <Passos nomes={['Ano do veículo', 'Conferir']} faltam={[faltaAno ? 1 : 0, faltaAno ? 1 : 0]} atual={passo} onIr={setPasso} />
   )
   // Com a opção, o texto da observação mostra o ano digitado (o servidor confere de novo ao enviar).
-  const anosDaTela = renave ? { anoFabricacao: renave.anoFabricacao, anoModelo: renave.anoModelo } : validacaoAno.ok ? validacaoAno.anos : null
-  const padraoTela = previa.nfAnoRevisao ? observacoesVendaMoto(previa.observacaoDados, { anoRevisao: true, anos: anosDaTela }) : (r?.observacao ?? '')
+  const anoDoEnvio = renave ? { anoFabricacao: renave.anoFabricacao, anoModelo: renave.anoModelo } : validacaoAno.ok ? validacaoAno.anos : null
+  const padraoTela = previa.nfAnoRevisao ? observacoesVendaMoto(previa.observacaoDados, { anoRevisao: true, anos: anoDoEnvio }) : (r?.observacao ?? '')
+  // Texto editado que não traz o ano em uso: a nota sai com o texto editado; o aviso só mostra isso.
+  const avisoAno = previa.nfAnoRevisao && observacao != null && anoDoEnvio && !textoTemOAno(observacao, anoDoEnvio)
+    ? 'O texto foi editado e não traz o ano informado'
+    : null
 
   if (transmitindo) {
     return (
@@ -455,7 +459,7 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado }: 
               </p>
             ))}
           </Bloco>
-          <ObservacaoEditavel padrao={padraoTela} editada={observacao} onMudar={setObservacao}>
+          <ObservacaoEditavel padrao={padraoTela} editada={observacao} onMudar={setObservacao} aviso={avisoAno}>
             <p className="text-muted-foreground">PIS {r.tributos.pis} · COFINS {r.tributos.cofins}</p>
             {r.tributos.aproximado != null && <p className="text-muted-foreground">Aprox. (IBPT): {brl(r.tributos.aproximado)}</p>}
           </ObservacaoEditavel>
@@ -595,10 +599,11 @@ const Seta = ({ aberto }: { aberto: boolean }) => (
  * Bloco Tributos com a observação da nota (#849): o lápis abre o texto para
  * editar. O texto vale só para esta nota; o padrão não muda.
  */
-function ObservacaoEditavel({ padrao, editada, onMudar, children }: {
+function ObservacaoEditavel({ padrao, editada, onMudar, aviso, children }: {
   padrao: string
   editada: string | null
   onMudar: (texto: string | null) => void
+  aviso: string | null
   children: React.ReactNode
 }) {
   const [edicao, setEdicao] = useState<string | null>(null)
@@ -620,6 +625,7 @@ function ObservacaoEditavel({ padrao, editada, onMudar, children }: {
       {edicao == null ? (
         <>
           {editada != null && <p className="pt-1 text-xs font-medium text-foreground">Texto editado para esta nota</p>}
+          {aviso && <p className="pt-1 text-xs text-destructive">{aviso}</p>}
           <p className="whitespace-pre-line pt-1 text-xs text-muted-foreground">{editada ?? padrao}</p>
         </>
       ) : (

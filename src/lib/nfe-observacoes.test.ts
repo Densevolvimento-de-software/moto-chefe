@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { anosDaObservacao, LIMITE_OBSERVACAO_NF, observacaoDaNota, observacaoDoPayload, observacaoEditada, observacoesVendaMoto, TEXTO_GARANTIA } from './nfe-observacoes'
+import { anosDaObservacao, LIMITE_OBSERVACAO_NF, observacaoDaNota, observacaoDoPayload, observacaoEditada, observacoesVendaMoto, TEXTO_GARANTIA, textoTemOAno } from './nfe-observacoes'
 
 const base = {
   marca: 'MOTO CHEFE',
@@ -111,4 +111,10 @@ test('lê os anos da linha da tentativa gravada; sem linha ou com N/I, não há 
   assert.equal(anosDaObservacao(observacoesVendaMoto(base, { anoRevisao: true, anos: null })), null)
   assert.equal(anosDaObservacao(observacoesVendaMoto(base)), null)
   assert.equal(anosDaObservacao(null), null)
+})
+
+test('o texto traz o ano em uso só se a linha do ano bate com os anos informados', () => {
+  assert.equal(textoTemOAno(observacoesVendaMoto(base, { anoRevisao: true, anos: ANOS }), ANOS), true)
+  assert.equal(textoTemOAno('GARANTIA DA LOJA', ANOS), false)
+  assert.equal(textoTemOAno(observacoesVendaMoto(base, { anoRevisao: true, anos: ANOS }), { anoFabricacao: '2025', anoModelo: '2026' }), false)
 })
