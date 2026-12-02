@@ -21,6 +21,9 @@ export function podeVenderPeca(papel: string): boolean {
 
 const ADMINS_ESTOQUE = ['admin_geral', 'admin_socio'] as const
 
+/** Quem opera mais de uma loja e por isso escolhe a loja; os demais trabalham sempre na própria. */
+export const escolheLojaDoEstoque = (papel: string): boolean => (ADMINS_ESTOQUE as readonly string[]).includes(papel)
+
 /**
  * Loja cujo estoque o usuário vê e ajusta (#195). Usuário de loja: sempre a própria.
  * Admin: a pedida, se estiver entre as `permitidas` (lojas do grupo ativo); sem pedido,
@@ -31,7 +34,7 @@ export function lojaDoEstoque(
   permitidas: readonly string[],
   pedida?: string | null,
 ): string | null {
-  if (!(ADMINS_ESTOQUE as readonly string[]).includes(usuario.papel)) return usuario.lojaId
+  if (!escolheLojaDoEstoque(usuario.papel)) return usuario.lojaId
   if (pedida) return permitidas.includes(pedida) ? pedida : null
   return usuario.lojaId && permitidas.includes(usuario.lojaId) ? usuario.lojaId : (permitidas[0] ?? null)
 }
