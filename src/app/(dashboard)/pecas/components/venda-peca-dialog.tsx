@@ -3,6 +3,8 @@ import { useMaquininhas } from '@/components/use-maquininhas'
 import { opcoesComGravada, textoSemOperadora } from '@/lib/maquininhas-opcoes'
 
 import { cnpjValido, soDigitosDoc } from '@/lib/documento'
+import { estoqueInsuficiente, gerarId, linhasValidas, parseBRL, precoAjustado, subtotalDaLinha, totalDosItens } from '@/lib/itens-peca'
+import { useItensPeca } from '@/components/use-itens-peca'
 import { useMemo, useState, useTransition } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -19,8 +21,6 @@ import type { ResponsavelOpcao } from '@/lib/vendedor-escolhido'
 type Peca = { id: string; nome: string; valor: string; quantidadeEstoque: number }
 type Loja = { id: string; nome: string }
 
-/** `valor` vazio = usa o preço do catálogo; preenchido = preço ajustado pelo gestor. */
-type ItemLinha = { id: string; pecaId: string; quantidade: string; valor: string }
 type Pgto = { id: string; tipo: string; valor: string; operadora?: string; parcelas?: string; autorizacao?: string }
 
 const TIPOS_CARTAO = new Set(['cartao_credito', 'cartao_debito'])
@@ -35,8 +35,6 @@ const TIPO_LABEL: Record<string, string> = {
   bonificacao: 'Bonificação (sem cobrança)',
 }
 
-function gerarId() { return Math.random().toString(36).slice(2) }
-
 /** O próprio nome leva "(você)": quem registra vê na hora em nome de quem a venda sai. */
 function nomeDoResponsavel(r: ResponsavelOpcao | undefined, usuarioId: string) {
   if (!r) return 'Selecione o responsável'
@@ -45,12 +43,6 @@ function nomeDoResponsavel(r: ResponsavelOpcao | undefined, usuarioId: string) {
 
 function fmtBRL(v: number) {
   return v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
-}
-
-function parseBRL(v: string): number {
-  if (!v) return 0
-  if (v.includes(',')) return parseFloat(v.replace(/\./g, '').replace(',', '.')) || 0
-  return parseFloat(v) || 0
 }
 
 type Props = {
@@ -89,7 +81,7 @@ export function VendaPecaDialog({ pecas, lojas, lojaUsuarioId, isAdmin, podeDefi
   // Venda para empresa: muda o rótulo do nome (razão social) e passa a exigir CNPJ.
   const [tipoPessoa, setTipoPessoa] = useState('fisica')
   const [documento, setDocumento] = useState('')
-  const [itens, setItens] = useState<ItemLinha[]>([{ id: gerarId(), pecaId: '', quantidade: '1', valor: '' }])
+  const { itens, substituir: substituirItens, adicionar: addItem, atualizar: updateItem, escolherPeca, remover: removeItem, limpar: limparItens } = useItensPeca()
   const [pgtos, setPgtos] = useState<Pgto[]>([{ id: gerarId(), tipo: 'pix', valor: '' }])
   // Peça cadastrada aqui dentro precisa aparecer na busca das outras linhas antes do
   // revalidatePath chegar com a lista nova do servidor.
@@ -101,28 +93,7 @@ export function VendaPecaDialog({ pecas, lojas, lojaUsuarioId, isAdmin, podeDefi
   )
   const pecaById = useMemo(() => new Map(pecasDisponiveis.map(p => [p.id, p])), [pecasDisponiveis])
 
-  /** Preço que vale na linha: o ajustado, se houver; senão o do catálogo. */
-  function precoLinha(item: ItemLinha): number {
-    if (item.valor.trim()) return parseBRL(item.valor)
-    const peca = pecaById.get(item.pecaId)
-    return peca ? parseFloat(peca.valor) : 0
-  }
-
-  const totalItens = itens.reduce((s, i) => s + precoLinha(i) * (parseFloat(i.quantidade) || 0), 0)
-
-  function addItem() {
-    setItens(prev => [...prev, { id: gerarId(), pecaId: '', quantidade: '1', valor: '' }])
-  }
-  function updateItem(id: string, campo: keyof ItemLinha, valor: string) {
-    setItens(prev => prev.map(i => i.id !== id ? i : { ...i, [campo]: valor }))
-  }
-  function selecionarPeca(id: string, peca: Peca | null) {
-    // Trocar a peça zera o preço ajustado — senão o valor da anterior gruda na nova.
-    setItens(prev => prev.map(i => i.id !== id ? i : { ...i, pecaId: peca?.id ?? '', valor: '' }))
-  }
-  function removeItem(id: string) {
-    setItens(prev => prev.filter(i => i.id !== id))
-  }
+  const totalItens = totalDosItens(itens, pecaById)
 
   function addPgto() {
     setPgtos(prev => [...prev, { id: gerarId(), tipo: 'pix', valor: '' }])
@@ -147,13 +118,13 @@ export function VendaPecaDialog({ pecas, lojas, lojaUsuarioId, isAdmin, podeDefi
     setClienteNome('')
     setTipoPessoa('fisica')
     setDocumento('')
-    setItens([{ id: gerarId(), pecaId: '', quantidade: '1', valor: '' }])
+    limparItens()
     setPgtos([{ id: gerarId(), tipo: 'pix', valor: '' }])
     // `pecasNovas` não é limpo de propósito: a peça continua cadastrada no banco e
     // a próxima venda tem que achá-la mesmo antes do refresh da página.
   }
 
-  const itensValidos = itens.filter(i => i.pecaId && parseFloat(i.quantidade) > 0)
+  const itensValidos = linhasValidas(itens)
   // Bonificação é a única forma que vale com R$ 0,00 — é justamente o ponto dela.
   const pgtosValidos = pgtos.filter(p => p.tipo && (p.tipo === TIPO_BONIFICACAO || parseBRL(p.valor) > 0))
   const totalPgtos = pgtosValidos.reduce((s, p) => s + (p.tipo === TIPO_BONIFICACAO ? 0 : parseBRL(p.valor)), 0)
@@ -192,7 +163,7 @@ export function VendaPecaDialog({ pecas, lojas, lojaUsuarioId, isAdmin, podeDefi
         setGravadas(v.pagamentos.map(p => p.operadora ?? ''))
         setPecasNovas(prev => [...prev, ...v.pecas.filter(p => !pecas.some(x => x.id === p.id))])
         // O preço gravado vai na linha: é ele que vale, não o do catálogo de hoje.
-        setItens(v.itens.map(i => ({ id: gerarId(), pecaId: i.pecaId, quantidade: String(i.quantidade), valor: i.valorUnitario.toFixed(2).replace('.', ',') })))
+        substituirItens(v.itens.map(i => ({ id: gerarId(), pecaId: i.pecaId, quantidade: String(i.quantidade), valor: i.valorUnitario.toFixed(2).replace('.', ',') })))
         setPgtos(v.pagamentos.map(p => ({
           id: gerarId(), tipo: p.tipo, valor: p.valor.toFixed(2).replace('.', ','),
           operadora: p.operadora, parcelas: p.parcelas ? String(p.parcelas) : undefined, autorizacao: p.autorizacao,
@@ -360,12 +331,10 @@ export function VendaPecaDialog({ pecas, lojas, lojaUsuarioId, isAdmin, podeDefi
                 </Button>
               </div>
               {itens.map(item => {
-                const peca = pecaById.get(item.pecaId) ?? null
-                const qtd = parseFloat(item.quantidade) || 0
-                const preco = precoLinha(item)
-                const subtotal = preco * qtd
-                const estoqueInsuficiente = peca && qtd > peca.quantidadeEstoque
-                const precoAjustado = Boolean(peca && item.valor.trim() && Math.abs(preco - parseFloat(peca.valor)) > 0.005)
+                const peca = pecaById.get(item.pecaId)
+                const subtotal = subtotalDaLinha(item, peca)
+                const semEstoque = estoqueInsuficiente(item, peca)
+                const ajustado = precoAjustado(item, peca)
                 return (
                   <div key={item.id} className="space-y-2 rounded-lg border border-border bg-muted p-3">
                     {/* Celular: a peça ocupa a linha e preço/quantidade vão embaixo; do sm para cima, uma linha só. */}
@@ -374,8 +343,8 @@ export function VendaPecaDialog({ pecas, lojas, lojaUsuarioId, isAdmin, podeDefi
                         <Label className="text-xs">Peça / Capacete</Label>
                         <PecaLookup
                           pecas={pecasDisponiveis}
-                          selecionada={peca}
-                          onSelecionar={p => selecionarPeca(item.id, p)}
+                          selecionada={peca ?? null}
+                          onSelecionar={p => escolherPeca(item.id, p?.id ?? null)}
                           onPecaCriada={p => setPecasNovas(prev => [...prev, p])}
                         />
                       </div>
@@ -406,10 +375,10 @@ export function VendaPecaDialog({ pecas, lojas, lojaUsuarioId, isAdmin, podeDefi
                       )}
                     </div>
                     {peca && (
-                      <p className={`text-xs ${estoqueInsuficiente ? 'text-destructive font-medium' : 'text-muted-foreground'}`}>
+                      <p className={`text-xs ${semEstoque ? 'text-destructive font-medium' : 'text-muted-foreground'}`}>
                         Subtotal: {fmtBRL(subtotal)}
-                        {precoAjustado ? ` — preço ajustado (catálogo: ${fmtBRL(parseFloat(peca.valor))})` : ''}
-                        {estoqueInsuficiente ? ` — estoque insuficiente (disponível: ${peca.quantidadeEstoque})` : ''}
+                        {ajustado ? ` — preço ajustado (catálogo: ${fmtBRL(parseFloat(peca.valor))})` : ''}
+                        {semEstoque ? ` — estoque insuficiente (disponível: ${peca.quantidadeEstoque})` : ''}
                       </p>
                     )}
                   </div>
