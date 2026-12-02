@@ -64,8 +64,6 @@ function ItemMenu({ icone, titulo, descricao, perigo }: { icone?: React.ReactNod
 export function PainelAssinatura(
   { vendaId, aberto, papel }: { vendaId: string; aberto: boolean; papel: string },
 ) {
-  // O dossiê traz a foto do cliente — só admin geral e sócio abrem.
-  const podeVerDossie = ['admin_geral', 'admin_socio'].includes(papel)
   // Autorizar NF sem contrato assinado é decisão de gestor.
   const podeAutorizar = ['admin_geral', 'admin_socio'].includes(papel)
   const router = useRouter()
@@ -77,16 +75,18 @@ export function PainelAssinatura(
   const [motivo, setMotivo] = useState('')
   const [pending, startTransition] = useTransition()
   const [menu, setMenu] = useState<TipoDocumento | null>(null)
+  // Decidido no servidor, com a liberação da loja da venda (#447): o dossiê traz a foto do cliente.
+  const [podeVerDossie, setPodeVerDossie] = useState(false)
 
   useEffect(() => {
     if (!aberto) return
     listarDocumentosDaVendaAction(vendaId)
-      .then(r => { setDocs(r.documentos); setBase(r.baseUrl); setLiberacao(r.liberacao); setAvisoContrato(r.avisoContrato) })
+      .then(r => { setDocs(r.documentos); setBase(r.baseUrl); setLiberacao(r.liberacao); setAvisoContrato(r.avisoContrato); setPodeVerDossie(r.podeVerDossie) })
   }, [aberto, vendaId])
 
   function recarregar() {
     listarDocumentosDaVendaAction(vendaId)
-      .then(r => { setDocs(r.documentos); setBase(r.baseUrl); setLiberacao(r.liberacao); setAvisoContrato(r.avisoContrato) })
+      .then(r => { setDocs(r.documentos); setBase(r.baseUrl); setLiberacao(r.liberacao); setAvisoContrato(r.avisoContrato); setPodeVerDossie(r.podeVerDossie) })
     router.refresh()
   }
 

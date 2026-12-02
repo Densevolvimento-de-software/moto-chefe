@@ -2,14 +2,20 @@ import { and, eq } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { documentosAssinatura, vendas } from '@/lib/db/schema'
 import type { podeAgirNaLoja } from '@/lib/acesso-registro'
+import { liberadaParaLoja } from '@/lib/liberacao-gradual'
+import { CHAVE_DO_DOSSIE, papelDependeDaLiberacao, papelPodeVerDossie } from '@/lib/dossie-do-usuario-regra'
 import { vendaEmQueAge, vendasDoEscopo } from '@/lib/venda-do-usuario'
 
 type Executor = Pick<typeof db, 'select'>
 
-// Mais fechado que o resto do sistema, de propósito: o dossiê tem a FOTO do cliente.
-// Vendedor e aux_adm enviam e acompanham pelo painel da venda, sem abrir o registro
-// fotográfico (LGPD: acesso restrito a quem precisa).
-const PAPEIS_DOSSIE = new Set(['admin_geral', 'admin_socio'])
+/**
+ * Quem pode abrir o dossiê de venda desta loja. O aux_adm depende da Liberação gradual do grupo DA LOJA DA VENDA
+ * (ADR-0022: ação sobre registro não decide pela sessão). O admin mantém o acesso nos dois estados.
+ */
+export async function podeVerDossieNaLoja(usuario: Parameters<typeof podeAgirNaLoja>[0], lojaId: string): Promise<boolean> {
+  const liberada = papelDependeDaLiberacao(usuario.papel) && (await liberadaParaLoja(CHAVE_DO_DOSSIE, lojaId))
+  return papelPodeVerDossie(usuario.papel, liberada)
+}
 
 /**
  * Documento de assinatura que o usuário pode abrir no dossiê, com a venda, ou null.
@@ -21,7 +27,6 @@ export async function dossieDoUsuario(
   documentoId: string,
   exec: Executor = db,
 ) {
-  if (!PAPEIS_DOSSIE.has(usuario.papel)) return null
   const daConta = vendasDoEscopo(usuario)
   if (daConta === null) return null
   const [linha] = await exec.select({ doc: documentosAssinatura }).from(documentosAssinatura)
@@ -30,5 +35,6 @@ export async function dossieDoUsuario(
   if (!linha) return null
   const { doc } = linha
   const venda = await vendaEmQueAge(usuario, doc.vendaId, exec)
-  return venda ? { doc, venda } : null
+  if (!venda || !(await podeVerDossieNaLoja(usuario, venda.lojaId))) return null
+  return { doc, venda }
 }
