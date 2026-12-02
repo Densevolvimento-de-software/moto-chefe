@@ -193,7 +193,7 @@ export default async function MotoDetailPage({ params }: { params: Promise<{ id:
           aprovacaoId={moto.aprovacaoPendenteId}
           valor={parseFloat(moto.aprovacaoPendenteValor ?? '0')}
           motivo={moto.aprovacaoPendenteMotivo ?? ''}
-          vendedorNome={usuariosOpts.find(u => u.id === moto.aprovacaoPendenteVendedorId)?.nome ?? 'Desconhecido'}
+          vendedorNome={moto.aprovacaoPendenteVendedorNome ?? 'Desconhecido'}
           dataSolicitacao={moto.aprovacaoPendenteDataSolicitacao ?? new Date().toISOString()}
           tipo={tipoAprovacaoPendente}
           podeAprovar={podeAprovarAprovacao}

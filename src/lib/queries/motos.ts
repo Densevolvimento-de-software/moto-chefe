@@ -377,6 +377,13 @@ export async function buscarMoto(usuario: Parameters<typeof daContaDo>[0], id: s
         WHERE a.moto_id = ${motos.id} AND a.status = 'pendente'
         ORDER BY a.data_solicitacao DESC LIMIT 1
       )`,
+      // Nome vem da consulta, e não de uma lista de vendedores: quem foi desativado continua com nome.
+      aprovacaoPendenteVendedorNome: sql<string | null>`(
+        SELECT u.nome FROM aprovacoes_venda a
+        JOIN usuarios u ON u.id = a.vendedor_id
+        WHERE a.moto_id = ${motos.id} AND a.status = 'pendente'
+        ORDER BY a.data_solicitacao DESC LIMIT 1
+      )`,
       aprovacaoPendenteDataSolicitacao: sql<string | null>`(
         SELECT a.data_solicitacao::text FROM aprovacoes_venda a
         WHERE a.moto_id = ${motos.id} AND a.status = 'pendente'
