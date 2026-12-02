@@ -13,7 +13,7 @@ function comPaletaClara(html: string) {
   return html.replace('<style>', `<style>\n    :root { ${declaracoes} }`)
 }
 
-// O pedido de impressão é só do papel: a prévia (iframe) usa o mesmo HTML sem ele. Se o navegador não deixar
+// O pedido de impressão só entra com a opção: sem ela o papel não traz `window.print`. Se o navegador não deixar
 // o script rodar, a janela abre igual e a pessoa imprime pelo menu, como no simulador.
 const IMPRIMIR_SOZINHO = '<script>window.addEventListener("load", function () { window.print() })</script>'
 
