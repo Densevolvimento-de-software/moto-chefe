@@ -53,9 +53,9 @@ for (const [caminho, nome] of BOTOES_DA_LINHA) mock.module(caminho, { namedExpor
 // Como o diálogo real, guarda a venda no useState da primeira montagem.
 mock.module('./editar-venda-dialog', {
   namedExports: {
-    EditarVendaDialog: function EditarVendaDialog({ venda }: { venda: VendaComDetalhes }) {
+    EditarVendaDialog: function EditarVendaDialog({ venda, vendedores }: { venda: VendaComDetalhes; vendedores: { id: string }[] }) {
       const [cliente] = useState(venda.clienteNome)
-      return createElement('output', { 'data-editar': '' }, cliente)
+      return createElement('output', { 'data-editar': '', 'data-vendedores': vendedores.map(v => v.id).join(',') }, cliente)
     },
   },
 })
@@ -74,8 +74,8 @@ async function montarTabela(papel: string, lojasEditaveis: ReadonlySet<string> =
   const container = document.createElement('div')
   document.body.appendChild(container)
   const root = createRoot(container)
-  const desenhar = (vendas: VendaComDetalhes[]) => act(async () => {
-    root.render(React.createElement(VendasTable, { vendas, papel, podeForcar: false, lojasEditaveis, vendedores: [], origens: [] }))
+  const desenhar = (vendas: VendaComDetalhes[], vendedores: { id: string; nome: string }[] = []) => act(async () => {
+    root.render(React.createElement(VendasTable, { vendas, papel, podeForcar: false, lojasEditaveis, vendedores, origens: [] }))
   })
   // No desktop a NF fica no painel da venda: abre clicando na linha da tabela.
   const abrirVenda = () => act(async () => {
@@ -165,5 +165,19 @@ test('trocar de venda no painel abre o Editar com os dados da venda nova (#205)'
   assert.equal(editar(), 'Mariana Alves')
   await t.clicarLinha(1)
   assert.equal(editar(), 'Paulo Souza')
+  await t.desmontar()
+})
+
+test('editar venda: o select traz os ativos mais a pessoa gravada nessa venda, não as desativadas das outras linhas', async () => {
+  const deCarlos = { ...VENDA, vendedorId: 'desat-1', vendedorNome: 'Carlos Desativado' } as VendaComDetalhes
+  const dePaulo = { ...VENDA, id: 'venda-2', numero: 31602, clienteNome: 'Paulo Souza', vendedorId: 'desat-2', vendedorNome: 'Paulo Desativado' } as VendaComDetalhes
+  const ativos = [{ id: 'ativa-1', nome: 'Ana Ativa' }]
+  const idsNoEditar = () => document.querySelector('aside [data-editar]')?.getAttribute('data-vendedores')
+  const t = await montarTabela('aux_adm')
+  await t.desenhar([deCarlos, dePaulo], ativos)
+  await t.clicarLinha(0)
+  assert.equal(idsNoEditar(), 'ativa-1,desat-1')
+  await t.clicarLinha(1)
+  assert.equal(idsNoEditar(), 'ativa-1,desat-2')
   await t.desmontar()
 })

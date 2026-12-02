@@ -9,8 +9,3 @@ export function comPessoaGravada(opcoes: readonly PessoaOpcao[], gravada: Pessoa
   if (!gravada?.id || !gravada.nome || opcoes.some(o => o.id === gravada.id)) return [...opcoes]
   return [...opcoes, { id: gravada.id, nome: gravada.nome }].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'))
 }
-
-/** Várias pessoas gravadas (os vendedores das vendas da tela), cada uma uma vez. */
-export function comPessoasGravadas(opcoes: readonly PessoaOpcao[], gravadas: readonly (PessoaGravada | null)[]): PessoaOpcao[] {
-  return gravadas.reduce<PessoaOpcao[]>((lista, gravada) => comPessoaGravada(lista, gravada), [...opcoes])
-}
