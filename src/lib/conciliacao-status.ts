@@ -218,23 +218,22 @@ function cobrir(pgtos: PgtoOS[], linhasDoAlvo: ConcMatch[], pixDoBanco: PixMatch
   // bate com uma das linhas, é dela. Casa por valor primeiro — o rateio puro na ordem
   // pintava a linha errada na venda com PIX de 4.490 + 5.000 + 1.000 (NF 2284), onde os
   // recebimentos conciliados eram justamente os de 5.000 e 1.000.
-  const pixUsados = new Set<string>()
   // Forçada parcial de PIX (#92): a marca cobre só o que faltava (pix.valorBruto); o resto da linha sai dos
   // PIX vinculados que sobram depois das outras linhas casarem pelo valor (reserva antes do rateio).
   const reservaPix = pgtos.reduce((a, p) => a + restoDaForcadaParcial(p), 0)
   pgtos.forEach((p, i) => {
     if (!PAGAMENTO_PIX.has(p.tipo) || resultado[i].conciliado) return
-    const m = pixRecs.find(r => !pixUsados.has(r.id) && Math.abs(valorQueCobre(r) - p.valor) <= 0.05)
+    const m = pixRecs.find(r => !usados.has(r.id) && Math.abs(valorQueCobre(r) - p.valor) <= 0.05)
     if (!m) return
     resultado[i].coberto += valorQueCobre(m)
     if (m.doBanco) resultado[i].pixId = m.id
     if (m.operadora) resultado[i].pixDaMaquininha = m.operadora
-    pixUsados.add(m.id)
+    usados.add(m.id)
   })
 
   // O que sobrou rateia entre as linhas PIX ainda descobertas, na ordem. Dois PIX
   // lançados e um só recebimento fecham um, não os dois.
-  const sobra = pixRecs.filter(r => !pixUsados.has(r.id)).reduce((a, r) => a + (valorQueCobre(r) || 0), 0)
+  const sobra = pixRecs.filter(r => !usados.has(r.id)).reduce((a, r) => a + (valorQueCobre(r) || 0), 0)
   let poolPix = Math.max(0, sobra - reservaPix)
   pgtos.forEach((p, i) => {
     if (!PAGAMENTO_PIX.has(p.tipo) || resultado[i].conciliado || poolPix <= 0) return
