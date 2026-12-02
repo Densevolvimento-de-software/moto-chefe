@@ -37,7 +37,6 @@ export const TEXTO_GARANTIA = garantiaCom(REVISAO_PADRAO)
  */
 export type OpcaoAnoRevisao = { anoRevisao: true; anos: AnosDaNota | null }
 
-
 const anoTexto = (anos: AnosDaNota | null) =>
   anos && anos.anoFabricacao && anos.anoModelo ? `${anos.anoFabricacao}/${anos.anoModelo}` : 'N/I'
 const linhaDoAno = (anos: AnosDaNota | null) => `Ano fabricação/modelo: ${anoTexto(anos)}`
