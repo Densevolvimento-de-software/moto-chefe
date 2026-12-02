@@ -24,6 +24,8 @@ type Props = {
 
 const QUANTIDADE_MAXIMA = 9999
 const valorDoCatalogo = (p: PecaOpcao) => Number(p.valor).toFixed(2)
+// Campo apagado: o preço que vale (o do catálogo) fica à vista, como no protótipo.
+const valorDoCatalogoNaTela = (p: PecaOpcao) => valorDoCatalogo(p).replace('.', ',')
 
 export function OrcamentoPecasDialog({ pecas, podeDefinirPreco, emitente }: Props) {
   const [open, setOpen] = useState(false)
@@ -106,7 +108,7 @@ export function OrcamentoPecasDialog({ pecas, podeDefinirPreco, emitente }: Prop
                       <div className="space-y-1">
                         <Label className="text-xs">Valor unit.</Label>
                         {podeDefinirPreco ? (
-                          <CurrencyInput value={item.valor} onChange={v => atualizar(item.id, 'valor', v)} maxLength={10} placeholder="0,00" className="h-8 text-xs" />
+                          <CurrencyInput value={item.valor} onChange={v => atualizar(item.id, 'valor', v)} maxLength={10} placeholder={peca ? valorDoCatalogoNaTela(peca) : "0,00"} className="h-8 text-xs" />
                         ) : (
                           <p aria-label="Valor travado no preço do catálogo" className="flex h-8 items-center gap-1.5 rounded-md border border-input bg-background px-2.5 text-xs text-muted-foreground">
                             <Lock className="size-3" /> {peca ? fmtBRL(Number(peca.valor)) : 'Escolha a peça'}

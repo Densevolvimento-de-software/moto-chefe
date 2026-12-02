@@ -75,6 +75,14 @@ test('gestor: o valor já vem com o preço do catálogo; mudar mostra o ajuste; 
   assert.match(tela(), /Subtotal R\$ 50,00/)
 })
 
+test('gestor: com o campo apagado, o placeholder mostra o preço do catálogo que vale', async () => {
+  const t = await montar(true)
+  await escolherPeca(t, 'Retrov', 'Retrovisor')
+  await digitar(campoDe('Valor unit.'), '')
+  assert.equal(campoDe('Valor unit.').value, '')
+  assert.equal(campoDe('Valor unit.').placeholder, '50,00')
+})
+
 test('gestor: o campo de valor só guarda centavos, nunca a 3ª casa decimal', async () => {
   const t = await montar(true)
   await escolherPeca(t, 'Retrov', 'Retrovisor')
