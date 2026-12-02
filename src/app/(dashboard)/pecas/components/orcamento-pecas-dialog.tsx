@@ -147,18 +147,18 @@ export function OrcamentoPecasDialog({ pecas, podeDefinirPreco, emitente }: Prop
           )}
           </div>
 
-          <DialogFooter className="flex-wrap">
+          <DialogFooter className="flex-row flex-wrap">
             {/* Celular: o total fica na barra fixa, fora da área que rola. */}
             {!folha && <p className="flex w-full items-center justify-between text-sm font-semibold text-foreground sm:hidden"><span>Total</span><span>{fmtBRL(total)}</span></p>}
             {folha ? (
               <>
-                <Button variant="outline" onClick={() => setFolha(null)}>Voltar e editar</Button>
-                <Button className="gap-1.5" onClick={() => abrirImpressao(folha, { imprimirSozinho: true })}><Printer /> Imprimir / Salvar PDF</Button>
+                <Button variant="outline" className="flex-1 sm:flex-none" onClick={() => setFolha(null)}>Voltar e editar</Button>
+                <Button className="flex-1 gap-1.5 sm:flex-none" onClick={() => abrirImpressao(folha, { imprimirSozinho: true })}><Printer /> Imprimir / Salvar PDF</Button>
               </>
             ) : (
               <>
-                <Button variant="outline" onClick={fechar}>Cancelar</Button>
-                <Button className="gap-1.5" disabled={linhas.length === 0} onClick={gerarFolha}><FileText /> Gerar folha</Button>
+                <Button variant="outline" className="flex-1 sm:flex-none" onClick={fechar}>Cancelar</Button>
+                <Button className="flex-1 gap-1.5 sm:flex-none" disabled={linhas.length === 0} onClick={gerarFolha}><FileText /> Gerar folha</Button>
               </>
             )}
           </DialogFooter>

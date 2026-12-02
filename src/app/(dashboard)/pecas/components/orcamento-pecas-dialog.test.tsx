@@ -185,6 +185,19 @@ test('imprimir abre 1 janela com a mesma folha da prévia, mais o pedido de impr
   assert.equal(papel.replace(/<script>.*?<\/script>/, ''), previaHtml)
 })
 
+// Layout de verdade só o navegador mostra (Etapa 6); aqui fica a estrutura que o protótipo exige no celular:
+// botões lado a lado (linha, não coluna invertida) e o total na própria barra, antes dos botões.
+test('rodapé: botões em linha e o total na barra, antes dos botões', async () => {
+  const t = await montar(false)
+  await escolherPeca(t, 'Retrov', 'Retrovisor')
+  const rodape = document.querySelector('[data-slot="dialog-footer"]')!
+  assert.ok(rodape.classList.contains('flex-row'), 'botões lado a lado no celular')
+  assert.ok(!rodape.classList.contains('flex-col-reverse'), 'sem coluna invertida (jogava o total para baixo dos botões)')
+  const filhos = [...rodape.children]
+  assert.match(filhos[0].textContent!.replace(/\s/g, ' '), /Total\s*R\$ 50,00/)
+  assert.deepEqual(filhos.slice(1).map(f => f.textContent!.trim()), ['Cancelar', 'Gerar folha'])
+})
+
 test('fechar e abrir de novo começa limpo', async () => {
   const t = await montar(false)
   await escolherPeca(t, 'Retrov', 'Retrovisor')
