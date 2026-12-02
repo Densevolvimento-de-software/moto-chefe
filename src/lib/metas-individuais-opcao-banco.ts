@@ -21,7 +21,7 @@ export async function grupoTemMetasIndividuais(grupoId: string, exec: Leitor = d
 // Só grupo ativo de Conta ativa: fora disso a frase é a de grupo inexistente.
 export async function gravarOpcaoMetasIndividuais(adminId: string, pedido: PedidoDeOpcao, exec: Escritor = db): Promise<ResultadoAction> {
   return exec.transaction(async tx => {
-    const [alvo] = await tx.select({ nome: grupos.nome, atual: grupos.metasIndividuaisLigadas }).from(grupos)
+    const [alvo] = await tx.select({ nome: grupos.nome }).from(grupos)
       .innerJoin(contas, eq(contas.id, grupos.contaId))
       .where(and(eq(grupos.id, pedido.grupoId), eq(grupos.ativo, true), isNull(contas.desativadaEm)))
       .limit(1)
@@ -32,7 +32,7 @@ export async function gravarOpcaoMetasIndividuais(adminId: string, pedido: Pedid
     if (!trocado) return { ok: true, dados: undefined }
     await registrarAcaoSensivel({
       tipo: 'opcao_grupo_alterada', usuarioId: adminId, grupoId: pedido.grupoId,
-      detalhe: { opcao: 'metas_individuais', grupoId: pedido.grupoId, grupoNome: alvo.nome, de: alvo.atual, para: pedido.ligada },
+      detalhe: { opcao: 'metas_individuais', grupoId: pedido.grupoId, grupoNome: alvo.nome, de: !pedido.ligada, para: pedido.ligada },
     }, tx)
     return { ok: true, dados: undefined }
   })
