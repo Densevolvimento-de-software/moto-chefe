@@ -265,3 +265,76 @@ test('vendedor e mecânico não vinculam nem desvinculam: "Sem permissão" e nad
   assert.deepEqual(await linhaDe(linha), LIVRE)
   assert.deepEqual(await linhaDe(ligada), antes)
 })
+
+// #307: linha de saldo Mercado Pago é PIX para a conciliação. Aparece na busca PIX, sai da de cartão, só vincula
+// venda com PIX, e o vínculo que já existia (saldo ligado a cartão) segue no painel da venda.
+async function contaComSaldo() {
+  const a = await semearContaComAlvos(db, 'SALDO307', [{ tipo: 'pix', valor: 150 }])
+  usuario = sessaoDe(a, 'aux_adm', a.balcao.usuarioId)
+  const vendaCartao = await semearVendaMoto(db, a.balcao, [{ tipo: 'cartao_credito', valor: 150, parcelas: 1 }])
+  const vendaSemPagamento = await semearVendaMoto(db, a.balcao, [])
+  const vendaDinheiro = await semearVendaMoto(db, a.balcao, [{ tipo: 'dinheiro', valor: 150 }])
+  return { a, vendaPix: a.alvos.moto, vendaCartao, vendaSemPagamento, vendaDinheiro }
+}
+
+async function linhaDeTipo(grupoId: string, valor: number, tipo: string, vendaId: string | null = null) {
+  const [c] = await linhas(sql`insert into conciliacoes_cartao (grupo_id, operadora, data_transacao, nsu, valor_bruto, tipo, status, venda_id, conciliado)
+    values (${grupoId}, 'mercadopago', '2026-11-05', ${randomUUID()}, ${valor}, ${tipo}, 'aprovado', ${vendaId}, ${vendaId !== null}) returning id`)
+  return c.id as string
+}
+
+test('#307 busca PIX pelo valor traz a linha de saldo MP; a busca de cartão não traz', async () => {
+  const { a } = await contaComSaldo()
+  const saldo = await linhaDeTipo(a.grupoId, 150, 'saldo_mp')
+  const pix = await linhaDeTipo(a.grupoId, 150, 'pix')
+  const credito = await linhaDeTipo(a.grupoId, 150, 'credito')
+
+  const doPix = (await actions.buscarConciliacoesPorValor(150, 'pix')).map(l => l.id)
+  const doCartao = (await actions.buscarConciliacoesPorValor(150, 'cartao')).map(l => l.id)
+  assert.ok(doPix.includes(pix) && doPix.includes(saldo))
+  assert.ok(doCartao.includes(credito) && !doCartao.includes(saldo))
+})
+
+test('#307 "Vincular venda" a partir da linha de saldo MP lista a venda com PIX, não a de cartão', async () => {
+  const { a, vendaPix, vendaCartao } = await contaComSaldo()
+  const saldo = await linhaDeTipo(a.grupoId, 150, 'saldo_mp')
+  const ids = (await actions.buscarVendasParaVincular(saldo)).map(v => v.id)
+  assert.ok(ids.includes(vendaPix))
+  assert.ok(!ids.includes(vendaCartao))
+})
+
+test('#307 vincular linha de saldo MP a venda com PIX é aceito', async () => {
+  const { a, vendaPix } = await contaComSaldo()
+  const saldo = await linhaDeTipo(a.grupoId, 150, 'saldo_mp')
+  assert.deepEqual(await actions.vincularVendaAction(saldo, { tipo: 'moto', id: vendaPix }), OK)
+  assert.equal((await linhaDe(saldo)).venda_id, vendaPix)
+})
+
+// O servidor recusa o que a lista não oferece: venda de cartão, sem pagamento e só em dinheiro.
+test('#307 vincular linha de saldo MP a venda sem PIX é recusado e a linha não muda', async () => {
+  const { a, vendaCartao, vendaSemPagamento, vendaDinheiro } = await contaComSaldo()
+  const saldo = await linhaDeTipo(a.grupoId, 150, 'saldo_mp')
+  const antes = await linhaDe(saldo)
+  for (const id of [vendaCartao, vendaSemPagamento, vendaDinheiro]) {
+    assert.equal((await actions.vincularVendaAction(saldo, { tipo: 'moto', id })).ok, false, id)
+  }
+  assert.deepEqual(await linhaDe(saldo), antes)
+  assert.equal(antes.conciliado, false)
+})
+
+// Vínculo que já existe não some do painel da venda de cartão: a regra nova vale só para o que se liga agora.
+test('#307 saldo MP já ligado a venda de cartão continua no painel da venda', async () => {
+  const { a, vendaCartao } = await contaComSaldo()
+  const legado = await linhaDeTipo(a.grupoId, 150, 'saldo_mp', vendaCartao)
+  const painel = (await actions.buscarConciliacoesDoAlvo({ tipo: 'moto', id: vendaCartao })).map(l => l.id)
+  assert.ok(painel.includes(legado))
+})
+
+test('#307 a linha de saldo MP da Conta B não aparece na busca PIX da Conta A nem para vincular', async () => {
+  const b = await contaComSaldo()
+  const saldoB = await linhaDeTipo(b.a.grupoId, 150, 'saldo_mp')
+  await contaComSaldo() // a sessão passa a ser a da Conta A, que tem uma venda PIX de 150
+  const doPix = (await actions.buscarConciliacoesPorValor(150, 'pix')).map(l => l.id)
+  assert.ok(!doPix.includes(saldoB))
+  assert.deepEqual(await actions.buscarVendasParaVincular(saldoB), [])
+})

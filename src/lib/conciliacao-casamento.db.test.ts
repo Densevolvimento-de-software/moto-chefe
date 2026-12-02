@@ -205,3 +205,20 @@ test('o banco recusa tipo de linha fora de crédito, débito, pix e saldo Mercad
     )
   })
 })
+
+// #307: saldo MP é PIX para a conciliação. Nunca casa sozinho por valor, nem com venda de cartão de mesmo valor.
+test('#307 casarPorValor: linha de saldo MP não casa com venda de cartão de mesmo valor', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await semearConta(tx, 'A')
+    await semearVendaMoto(tx, a, cartao(150, 1))
+    assert.deepEqual(await mod.casarPorValor(tx, [a.lojaId], { ...transacao(150, 1), tipo: 'saldo_mp' }), NENHUM)
+  })
+})
+
+test('#307 casarPorValor: linha de saldo MP não casa com venda PIX de mesmo valor', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await semearConta(tx, 'A')
+    await semearVendaMoto(tx, a, [{ tipo: 'pix', valor: 150 }])
+    assert.deepEqual(await mod.casarPorValor(tx, [a.lojaId], { ...transacao(150, 1), tipo: 'saldo_mp' }), NENHUM)
+  })
+})

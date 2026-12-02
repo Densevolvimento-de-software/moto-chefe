@@ -9,8 +9,8 @@ import { ConfirmarForcadaDaLinha } from './forcada-da-linha'
 import { dataPuraBr } from '@/lib/data-venda'
 import { brl } from '@/lib/dashboard-painel'
 import { cn } from '@/lib/utils'
-import { LINHA_PIX } from '@/lib/conciliacao-cartao'
-import { COMPLETA_FORCADA, tiposDoPagamentoDaLinha, type ForcadaQueOPixCompleta } from '@/lib/conciliacao-status'
+import { LINHA_PIX, tiposDePagamentoDaLinha } from '@/lib/conciliacao-cartao'
+import { COMPLETA_FORCADA, type ForcadaQueOPixCompleta } from '@/lib/conciliacao-status'
 import { rotuloDoAlvoNaFrase } from '@/lib/forcada-frases'
 import { siglaDoAlvo, type AlvoTipo } from '@/lib/conciliacao-alvo'
 
@@ -133,7 +133,7 @@ export function BotaoDesvincular({ conciliacaoId, rotulo, tamanho, onForcada }: 
 }
 
 export function VincularVendaButton({ conciliacaoId, dataRef, valorRef, vendaVinculada, tipoVinculado, tipoLinha, tamanho }: Props) {
-  const tiposDaLinha = tiposDoPagamentoDaLinha(tipoLinha)
+  const tiposDaLinha = tiposDePagamentoDaLinha(tipoLinha)
   const linhaPix = tipoLinha === LINHA_PIX
   const [open, setOpen]               = useState(false)
   const [vendas, setVendas]           = useState<Venda[]>([])

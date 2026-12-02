@@ -1,19 +1,11 @@
 import type { ResultadoAction } from '@/lib/resultado-action'
-import { LINHA_PIX } from './conciliacao-cartao'
+import { LINHA_PIX, linhaServePagamento } from './conciliacao-cartao'
 import { VALOR_RECEBIDO_INVALIDO, custoDoPixForcado, lerValorRecebido, type CustoDoPix } from './custo-pix'
 import { centavos } from './centavos'
 export type StatusConc = 'na' | 'pendente' | 'parcial' | 'conciliada'
 
 export const TIPOS_CARTAO = new Set(['cartao_credito', 'cartao_debito', 'link_pagamento'])
 export const PAGAMENTO_PIX: ReadonlySet<string> = new Set(['pix'])
-
-/**
- * Tipos de pagamento da venda que uma linha da conciliação de cartão pode cobrir. A linha 'pix' só
- * existe para o Pix da maquininha Mercado Pago (#51) e cobre o pagamento Pix; as outras, cartão.
- */
-export function tiposDoPagamentoDaLinha(tipoLinha: string | undefined): ReadonlySet<string> {
-  return tipoLinha === LINHA_PIX ? PAGAMENTO_PIX : TIPOS_CARTAO
-}
 
 // Conciliação forçada na mão (quem pode: podeForcarConciliacao, com a opção do grupo, #220): o dinheiro entrou, mas não existe
 // lançamento correspondente no sistema (relatório da operadora não importado, PIX
@@ -169,13 +161,15 @@ function restoDaForcadaParcial(p: PgtoOS): number {
 
 // `faltaNasForcadas`: quanto do resto das forçadas parciais de PIX (#92) os PIX vinculados não cobrem.
 function cobrir(pgtos: PgtoOS[], linhasDoAlvo: ConcMatch[], pixDoBanco: PixMatch[]): { resultado: CoberturaPgto[]; faltaNasForcadas: number } {
-  // A linha 'pix' da conciliação de cartão é o Pix da maquininha Mercado Pago (#51): é dinheiro de
-  // Pix e cobre o pagamento Pix, como o recebimento do banco.
+  // Linha ligada cobre o que estiver ligado: saldo MP já ligado a cartão (vínculo legado, #307) segue cobrindo cartão.
   const concs = linhasDoAlvo.filter(c => c.tipo !== LINHA_PIX)
-  // `doBanco`: só o PIX recebido do banco tem custo e vira `pixId` na cobertura.
+  // `doBanco`: só o PIX recebido do banco tem custo e vira `pixId` na cobertura. A linha pix da maquininha
+  // (#51) e o saldo MP (#307) cobrem o pagamento Pix; só a pix da maquininha leva a operadora.
   const pixRecs: (PixMatch & { doBanco: boolean })[] = [
     ...pixDoBanco.map(r => ({ ...r, doBanco: true })),
-    ...linhasDoAlvo.filter(c => c.tipo === LINHA_PIX).map(c => ({ id: c.id, valor: c.valorBruto, operadora: c.operadora, doBanco: false })),
+    ...linhasDoAlvo.filter(c => linhaServePagamento(c.tipo, 'pix')).map(c => ({
+      id: c.id, valor: c.valorBruto, operadora: c.tipo === LINHA_PIX ? c.operadora : undefined, doBanco: false,
+    })),
   ]
   const usados    = new Set<string>()
   const resultado: CoberturaPgto[] = pgtos.map(() => ({ conciliado: false, coberto: 0 }))
@@ -328,7 +322,7 @@ export function pixCompletaForcadaParcial(pgtos: PgtoOS[], linhasDoAlvo: ConcMat
 export type EstornoDoAlvo = { id: string; valorBruto: string | number; tipo: string }
 
 const estornoCobre = (p: PgtoOS, e: EstornoDoAlvo) =>
-  tiposDoPagamentoDaLinha(e.tipo).has(p.tipo) && Math.abs(Number(e.valorBruto) - p.valor) <= 0.05
+  linhaServePagamento(e.tipo, p.tipo) && Math.abs(Number(e.valorBruto) - p.valor) <= 0.05
 
 /**
  * Para cada pagamento, se um estorno no Mercado Pago o deixou pendente: pagamento ainda não conciliado com um estorno

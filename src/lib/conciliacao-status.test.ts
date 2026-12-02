@@ -557,3 +557,29 @@ test('mesmoResumoDaForcada: igual em centavos; valor, linha a mais ou forma estr
     { linhas: [{ valor: 1000, marcado: 600 }, { valor: 500, marcado: 100 }], cobre: 400 }, null, undefined, 'x', { linhas: 'x', cobre: 400 }])
     assert.equal(mesmoResumoDaForcada(r, visto), false, JSON.stringify(visto))
 })
+
+// #307: linha de saldo Mercado Pago (tipo 'saldo_mp') cobre pagamento PIX quando ligada, e cada linha cobre um pagamento só.
+test('#307 matchPagamentos: saldo MP ligado cobre o pagamento PIX de mesmo valor', () => {
+  const pgtos: PgtoOS[] = [{ tipo: 'pix', valor: 150 }]
+  const concs = [{ id: 's1', autorizacao: null, valorBruto: 150, tipo: 'saldo_mp' }]
+  assert.equal(matchPagamentos(pgtos, concs, [])[0].conciliado, true)
+})
+
+test('#307 matchPagamentos: saldo MP já ligado segue cobrindo pagamento de cartão (vínculo legado)', () => {
+  const pgtos: PgtoOS[] = [{ tipo: 'cartao_credito', valor: 150 }]
+  const concs = [{ id: 's1', autorizacao: null, valorBruto: 150, tipo: 'saldo_mp' }]
+  assert.equal(matchPagamentos(pgtos, concs, [])[0].conciliado, true)
+})
+
+test('#307 matchPagamentos: uma linha de saldo MP cobre um pagamento só, cartão ou PIX', () => {
+  const pgtos: PgtoOS[] = [{ tipo: 'cartao_credito', valor: 150 }, { tipo: 'pix', valor: 150 }]
+  const concs = [{ id: 's1', autorizacao: null, valorBruto: 150, tipo: 'saldo_mp' }]
+  assert.equal(matchPagamentos(pgtos, concs, []).filter(c => c.conciliado).length, 1)
+})
+
+test('#307 estornosDosPagamentos: estorno de saldo MP marca o pagamento PIX de mesmo valor', () => {
+  const pgtos: PgtoOS[] = [{ tipo: 'pix', valor: 150 }]
+  const cobertura = [{ conciliado: false, coberto: 0 }]
+  const estornos = [{ id: 'e1', valorBruto: '150.00', tipo: 'saldo_mp' }]
+  assert.deepEqual(estornosDosPagamentos(pgtos, cobertura, estornos), [true])
+})
