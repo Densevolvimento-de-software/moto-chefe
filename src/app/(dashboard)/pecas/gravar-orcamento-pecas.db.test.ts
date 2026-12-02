@@ -105,8 +105,11 @@ describe('gravar orçamento de peças', () => {
     assert.equal(doVendedor.folha.linhas[0].unitario, 100)
     const doGestor = await gravar(A, 'aux_adm', { cliente: '', itens: [item(A, { valorUnitario: 80 })] })
     assert.equal(doGestor.folha.linhas[0].unitario, 80)
+    for (const v of [12.5, 1234.56, 999999.99]) {
+      assert.equal((await gravar(A, 'aux_adm', { cliente: '', itens: [item(A, { valorUnitario: v })] })).folha.linhas[0].unitario, v)
+    }
     await recusado(gravar(A, 'aux_adm', { cliente: '', itens: [item(A, { valorUnitario: 80.005 })] }), 'Valor unitário inválido')
-    assert.equal((await doGrupo(A.grupoId)).length, 2)
+    assert.equal((await doGrupo(A.grupoId)).length, 5)
   })
 
   test('peça de outra Conta e peça inexistente recebem a mesma frase, e nada é gravado nem consome número', async () => {
@@ -170,6 +173,23 @@ describe('gravar orçamento de peças', () => {
     const segundo = await gravar(A, 'aux_adm', { cliente: '', itens: [item(A)] })
     await db.execute(sql`delete from orcamentos_pecas where id = ${segundo.id}`)
     assert.equal((await gravar(A, 'aux_adm', { cliente: '', itens: [item(A)] })).numero, 3)
+  })
+
+  test('gravação que falha depois de pegar o número não consome número', async () => {
+    const A = await semear('A11', '00000000000617')
+    const falha = await idDoInsert(db as never, sql`insert into pecas_catalogo (nome, valor, conta_id) values ('FALHA424', 10, ${A.contaId}) returning id`)
+    // A falha acontece no insert dos itens, já com o número tirado do contador (a validação e a peça passaram).
+    await db.execute(sql`create or replace function falha_item_424() returns trigger language plpgsql as $$
+      begin if new.descricao = 'FALHA424' then raise exception 'falha de teste 424'; end if; return new; end $$`)
+    await db.execute(sql`create trigger falha_item_424 before insert on orcamentos_pecas_itens for each row execute function falha_item_424()`)
+    try {
+      await assert.rejects(gravar(A, 'aux_adm', { cliente: '', itens: [item(A), { pecaId: falha, quantidade: 1 }] }), /Failed query: insert into "orcamentos_pecas_itens"/)
+    } finally {
+      await db.execute(sql`drop trigger falha_item_424 on orcamentos_pecas_itens`)
+      await db.execute(sql`drop function falha_item_424()`)
+    }
+    assert.equal((await doGrupo(A.grupoId)).length, 0)
+    assert.equal((await gravar(A, 'aux_adm', { cliente: '', itens: [item(A)] })).numero, 1)
   })
 
   test('peça do catálogo com preço acima do limite do orçamento: recusa com frase clara, sem erro cru nem número consumido', async () => {
