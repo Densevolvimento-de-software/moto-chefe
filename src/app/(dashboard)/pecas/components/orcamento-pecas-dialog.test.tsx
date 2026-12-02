@@ -156,6 +156,15 @@ test('a folha mostra emitente, loja, endereço, cliente e total; voltar e editar
   assert.match(tela(), /Retrovisor/)
 })
 
+test('a prévia é um iframe sem scripts: sandbox sem allow-scripts', async () => {
+  const t = await montar(false)
+  await escolherPeca(t, 'Retrov', 'Retrovisor')
+  await gerarFolha(t)
+  const tokens = (previa()!.getAttribute('sandbox') ?? '').split(/\s+/)
+  assert.ok(previa()!.hasAttribute('sandbox'), 'sem sandbox o HTML da folha rodaria script')
+  assert.ok(!tokens.includes('allow-scripts'))
+})
+
 test('imprimir abre 1 janela com a mesma folha da prévia, mais o pedido de impressão', async () => {
   const t = await montar(false)
   await escolherPeca(t, 'Retrov', 'Retrovisor')
