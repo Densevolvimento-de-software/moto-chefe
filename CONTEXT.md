@@ -221,6 +221,27 @@ atendida quando vira venda.
 O dinheiro que o cliente adianta numa demanda, com recibo. Na reserva, o equivalente se chama
 entrada da reserva.
 
+**Checklist de entrega**:
+Lista de conferência da moto que o comprador responde na entrega, item por item (OK, NÃO ou NA), e assina.
+Não é a checklist em papel: essa é digitalizada e não guarda as respostas.
+
+**Checklist não assinada**:
+Checklist de entrega que o cliente ainda não assinou. Não é pendência: é só falta de assinatura.
+_Evitar_: pendência de checklist
+
+**Pendência de checklist**:
+Checklist de entrega assinada com ao menos um item marcado NÃO. NA e observação escrita não geram pendência.
+Vale a checklist assinada mais recente da venda. Só conta a partir de 12/08/2026.
+_Evitar_: checklist pendente, checklist não assinada
+
+**Tratar pendência**:
+Registrar o que foi feito sobre uma pendência de checklist, com texto obrigatório, quem e quando. Pode
+reabrir, também com texto; o histórico fica inteiro, nada é apagado. Só registra: não avisa ninguém.
+
+**Dossiê de assinatura**:
+Página só para tela, com o documento assinado, a foto do cliente, a assinatura lançada, IP,
+geolocalização e a trilha de eventos. É o que se leva a uma contestação. Não tem botão de imprimir no sistema.
+
 ## Comercial
 
 **Lead**:
