@@ -18,7 +18,7 @@ const P = 'BMC688'
 type Db = typeof import('@/lib/db')
 let db: Db['db']
 let buscarMoto: typeof import('./motos')['buscarMoto']
-const semente = { contas: [] as string[], grupos: [] as string[], arquivada: '', viva: '', doOutroGrupo: '', grupoA: '', contaA: '', contaB: '', lojaB: '', redeId: '', vendedorA: '', vendedorB: '' }
+const semente = { contas: [] as string[], grupos: [] as string[], arquivada: '', viva: '', doOutroGrupo: '', grupoA: '', contaA: '', contaB: '', lojaB: '', redeId: '', vendedorA: '', vendedorDesativadoA: '', vendedorB: '' }
 const sessao = (base: { contaId: string; grupoId: string }, id = '') =>
   ({ id, papel: 'admin_socio', lojaId: null, gruposAcesso: [base.grupoId], contaId: base.contaId, grupoLiberado: null })
 let socioA: ReturnType<typeof sessao>
@@ -40,6 +40,8 @@ before(async () => {
   semente.redeId = await semearUsuario(db, b, { papel: 'admin_rede', rotulo: 'rede' })
   // Com conta_id, como todo usuário de Conta (ADR-0018); o sócio do fixture não tem.
   semente.vendedorA = await semearUsuario(db, a, { papel: 'vendedor', rotulo: 'vendedor-a', nomeDoUsuario: 'Vendedor A ' + P, comGrupo: true, comConta: true })
+  semente.vendedorDesativadoA = await semearUsuario(db, a, { papel: 'vendedor', rotulo: 'vendedor-a-desligado', nomeDoUsuario: 'Vendedor A desligado ' + P, comGrupo: true, comConta: true })
+  await db.execute(sql`update usuarios set ativo = false where id = ${semente.vendedorDesativadoA}`)
   semente.vendedorB = await semearUsuario(db, b, { papel: 'vendedor', rotulo: 'vendedor-b', nomeDoUsuario: 'Vendedor B ' + P, comGrupo: true, comConta: true })
   const idA =await semearUsuario(db, a, { papel: 'admin_socio', rotulo: 'socio', nomeDoUsuario: 'Sócio A ' + P, semLoja: true, comGrupo: true })
   const idB = await semearUsuario(db, b, { papel: 'admin_socio', rotulo: 'socio', semLoja: true, comGrupo: true })
@@ -109,4 +111,12 @@ test('aprovação pendente: o nome do vendedor sai só se for da Conta da moto (
   await db.execute(sql`delete from aprovacoes_venda where moto_id = ${semente.viva}`)
   await pendenteDe(semente.vendedorA)
   assert.equal((await buscarMoto(socioA, semente.viva))?.aprovacaoPendenteVendedorNome, 'Vendedor A ' + P, 'vendedor da Conta A aparece')
+})
+
+test('aprovação pendente de vendedor desativado da mesma Conta: o nome continua na moto', async () => {
+  const [{ loja_id: lojaDaMoto }] = await linhas(sql`select loja_id from motos where id = ${semente.viva}`)
+  await db.execute(sql`delete from aprovacoes_venda where moto_id = ${semente.viva}`)
+  await db.execute(sql`insert into aprovacoes_venda (moto_id, loja_id, vendedor_id, valor, dados_venda, motivo, valor_minimo_snapshot, liquido_snapshot)
+    values (${semente.viva}, ${lojaDaMoto}, ${semente.vendedorDesativadoA}, '9950.00', '{}'::jsonb, 'teste', '10000', '9900')`)
+  assert.equal((await buscarMoto(socioA, semente.viva))?.aprovacaoPendenteVendedorNome, 'Vendedor A desligado ' + P)
 })
