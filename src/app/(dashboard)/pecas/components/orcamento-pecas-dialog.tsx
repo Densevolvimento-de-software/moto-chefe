@@ -9,6 +9,7 @@ import { Label } from '@/components/ui/label'
 import { useItensPeca } from '@/components/use-itens-peca'
 import { abrirImpressao, comPaletaClara } from '@/lib/abrir-impressao'
 import { hojeBrt } from '@/lib/data-venda'
+import { soDigitosDoc } from '@/lib/documento'
 import { estoqueInsuficiente, precoAjustado, quantidadeDaLinha } from '@/lib/itens-peca'
 import { DIAS_VALIDADE_ORCAMENTO_PECAS, folhaOrcamentoPecas, linhasDoOrcamento, totalDoOrcamento, type DadosDaFolha } from '@/lib/orcamento-pecas'
 import { fmtBRL } from '@/lib/preco-minimo'
@@ -22,7 +23,6 @@ type Props = {
 }
 
 const QUANTIDADE_MAXIMA = 9999
-const soDigitos = (v: string) => v.replace(/\D/g, '').slice(0, 4)
 const valorDoCatalogo = (p: PecaOpcao) => Number(p.valor).toFixed(2)
 
 export function OrcamentoPecasDialog({ pecas, podeDefinirPreco, emitente }: Props) {
@@ -117,7 +117,7 @@ export function OrcamentoPecasDialog({ pecas, podeDefinirPreco, emitente }: Prop
                         <Label className="text-xs">Qtd</Label>
                         <div className="flex items-center gap-1">
                           <Button type="button" variant="outline" size="icon" aria-label="Diminuir quantidade" disabled={quantidade <= 1} onClick={() => mudarQuantidade(item.id, quantidade, -1)}><Minus /></Button>
-                          <Input inputMode="numeric" value={item.quantidade} onChange={e => atualizar(item.id, 'quantidade', soDigitos(e.target.value))} className="h-8 w-14 text-center text-xs" />
+                          <Input inputMode="numeric" value={item.quantidade} onChange={e => atualizar(item.id, 'quantidade', soDigitosDoc(e.target.value).slice(0, 4))} className="h-8 w-14 text-center text-xs" />
                           <Button type="button" variant="outline" size="icon" aria-label="Aumentar quantidade" disabled={quantidade >= QUANTIDADE_MAXIMA} onClick={() => mudarQuantidade(item.id, quantidade, 1)}><Plus /></Button>
                         </div>
                       </div>
