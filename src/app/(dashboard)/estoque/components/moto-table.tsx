@@ -209,6 +209,7 @@ export function MotoTable({ motos, demandasComSinal, papel, isVendedor, vendedor
                                       clienteCidade: moto.reservaClienteCidade ?? '',
                                       clienteEstado: moto.reservaClienteEstado ?? '',
                                       vendedorId: moto.reservaVendedorId ?? vendedorId,
+                                      vendedorNome: moto.reservaVendedorNome,
                                       meioPagamento: moto.reservaMeioPagamento ?? 'pix',
                                       cartaoOperadora: moto.reservaCartaoOperadora,
                                       cartaoParcelas: moto.reservaCartaoParcelas,

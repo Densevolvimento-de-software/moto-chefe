@@ -18,7 +18,8 @@ const P = 'BMC688'
 type Db = typeof import('@/lib/db')
 let db: Db['db']
 let buscarMoto: typeof import('./motos')['buscarMoto']
-const semente = { contas: [] as string[], grupos: [] as string[], arquivada: '', viva: '', doOutroGrupo: '', grupoA: '', contaA: '', contaB: '', lojaB: '', redeId: '', vendedorA: '', vendedorDesativadoA: '', vendedorB: '', vendedorSoLojaA: '', vendedorSoLojaB: '' }
+let listarMotos: typeof import('./motos')['listarMotos']
+const semente = { contas: [] as string[], grupos: [] as string[], arquivada: '', viva: '', doOutroGrupo: '', grupoA: '', contaA: '', contaB: '', lojaB: '', redeId: '', vendedorA: '', vendedorDesativadoA: '', vendedorB: '', vendedorSoLojaA: '', vendedorSoLojaB: '', reservada: '', reservadaDeOutra: '' }
 const sessao = (base: { contaId: string; grupoId: string }, id = '') =>
   ({ id, papel: 'admin_socio', lojaId: null, gruposAcesso: [base.grupoId], contaId: base.contaId, grupoLiberado: null })
 let socioA: ReturnType<typeof sessao>
@@ -29,7 +30,7 @@ const linhas = async (q: ReturnType<typeof sql>) => ((await db.execute(q)) as un
 
 before(async () => {
   ;({ db } = await import('@/lib/db'))
-  ;({ buscarMoto } = await import('./motos'))
+  ;({ buscarMoto, listarMotos } = await import('./motos'))
   const a = await semearContaBase(db, { prefixo: P, nome: 'A', cnpj: '00000000068851' })
   const b = await semearContaBase(db, { prefixo: P, nome: 'B', cnpj: '00000000068852' })
   // 2º grupo da Conta A: o admin_rede liberado só no 1º não o alcança.
@@ -55,10 +56,19 @@ before(async () => {
     values (${chassi}, ${modelo.id}, ${lojaId}, 'CINZA', '1', 'montada', 'disponivel') returning id`))[0].id as string
   Object.assign(semente, { arquivada: await moto(P + 'ARQ'), viva: await moto(P + 'VIVA'), doOutroGrupo: await moto(P + 'A2', a2.lojaId) })
   await db.execute(sql`update motos set arquivada_em = '2026-11-05T02:00:00Z', arquivada_por = ${idA}, motivo_arquivo = 'golpe' where id = ${semente.arquivada}`)
+  // Reserva ativa com vendedora desativada da Conta A, e outra com vendedor de outra Conta (dado inconsistente de propósito).
+  const reservada = await moto(P + 'RES')
+  const reservadaDeOutra = await moto(P + 'RESB')
+  await db.execute(sql`insert into reservas (moto_id, loja_id, vendedor_id, valor_reserva, meio_pagamento, data_prevista_finalizacao)
+    values (${reservada}, ${a.lojaId}, ${semente.vendedorDesativadoA}, '1000', 'pix', '2026-12-31')`)
+  await db.execute(sql`insert into reservas (moto_id, loja_id, vendedor_id, valor_reserva, meio_pagamento, data_prevista_finalizacao)
+    values (${reservadaDeOutra}, ${a.lojaId}, ${semente.vendedorB}, '1000', 'pix', '2026-12-31')`)
+  Object.assign(semente, { reservada, reservadaDeOutra })
 })
 
 after(async () => {
-  // Aprovação aponta para moto e vendedor: sai antes deles.
+  // Reserva e aprovação apontam para moto e vendedor: saem antes deles.
+  await db.execute(sql`delete from reservas where moto_id in (select id from motos where chassi like ${P + '%'})`)
   await db.execute(sql`delete from aprovacoes_venda where moto_id in (select id from motos where chassi like ${P + '%'})`)
   await db.execute(sql`delete from motos where chassi like ${P + '%'}`)
   await db.execute(sql`delete from modelos where modelo = ${P}`)
@@ -83,6 +93,14 @@ test('a Conta dona lê a arquivada com quando, quem e motivo; a viva vem sem nad
   assert.equal(arquivada?.motivoArquivo, 'golpe')
   const viva = await buscarMoto(socioA, semente.viva)
   assert.deepEqual([viva?.chassi, viva?.arquivadaEm, viva?.arquivadaPorNome, viva?.motivoArquivo], [P + 'VIVA', null, null, null])
+})
+
+test('a reserva ativa traz o nome de quem ficou com ela, mesmo desativado; vendedor de outra Conta não aparece (detalhe e lista)', async () => {
+  assert.equal((await buscarMoto(socioA, semente.reservada))?.reservaVendedorNome, 'Vendedor A desligado ' + P)
+  assert.equal((await buscarMoto(socioA, semente.reservadaDeOutra))?.reservaVendedorNome, null)
+  const lista = await listarMotos({ contaId: semente.contaA })
+  assert.equal(lista.find(m => m.chassi === P + 'RES')?.reservaVendedorNome, 'Vendedor A desligado ' + P)
+  assert.equal(lista.find(m => m.chassi === P + 'RESB')?.reservaVendedorNome, null)
 })
 
 test('admin_geral lê a moto de qualquer Conta', async () => {

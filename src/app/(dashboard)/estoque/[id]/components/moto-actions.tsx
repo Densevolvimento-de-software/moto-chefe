@@ -46,6 +46,7 @@ type Moto = {
   reservaClienteCidade: string | null
   reservaClienteEstado: string | null
   reservaVendedorId: string | null
+  reservaVendedorNome: string | null
   reservaMeioPagamento: string | null
   reservaCartaoOperadora: string | null
   reservaCartaoParcelas: string | null
@@ -185,6 +186,7 @@ export function MotoActions({ moto, papel, isVendedor, vendedorId, vendedorNome,
               clienteCidade: moto.reservaClienteCidade ?? '',
               clienteEstado: moto.reservaClienteEstado ?? '',
               vendedorId: moto.reservaVendedorId ?? vendedorId,
+              vendedorNome: moto.reservaVendedorNome,
               meioPagamento: moto.reservaMeioPagamento ?? 'pix',
               cartaoOperadora: moto.reservaCartaoOperadora,
               cartaoParcelas: moto.reservaCartaoParcelas,

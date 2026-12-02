@@ -10,6 +10,19 @@ import { contaDaLoja, lojasDoEscopo, usuarioOuLojaDaConta } from '@/lib/conta'
 import { daContaDo } from '@/lib/moto-do-usuario'
 import { ehUuid } from '@/lib/uuid'
 
+// Quem ficou com a reserva ativa, só se for da Conta da moto: o critério de usuarioOuLojaDaConta em SQL,
+// porque a lista lê muitas motos de Contas diferentes e não cabe uma consulta por linha.
+const nomeDoVendedorDaReservaAtiva = () => sql<string | null>`(
+  SELECT u.nome FROM reservas r
+  JOIN usuarios u ON u.id = r.vendedor_id
+  JOIN lojas lm ON lm.id = ${motos.lojaId}
+  JOIN grupos gm ON gm.id = lm.grupo_id
+  WHERE r.moto_id = ${motos.id} AND r.status = 'ativa'
+    AND (u.conta_id = gm.conta_id OR u.loja_id IN (
+      SELECT l2.id FROM lojas l2 JOIN grupos g2 ON g2.id = l2.grupo_id WHERE g2.conta_id = gm.conta_id))
+  ORDER BY r.criado_em DESC LIMIT 1
+)`
+
 export type MotoComDetalhes = Awaited<ReturnType<typeof listarMotos>>[0]
 
 type OrdenacaoCampo = 'modelo' | 'cor' | 'loja' | 'status' | 'disponibilidade'
@@ -145,6 +158,7 @@ export async function listarMotos(filtros?: {
         WHERE r.moto_id = ${motos.id} AND r.status = 'ativa'
         ORDER BY r.criado_em DESC LIMIT 1
       )`,
+      reservaVendedorNome: nomeDoVendedorDaReservaAtiva(),
       reservaMeioPagamento: sql<string | null>`(
         SELECT r.meio_pagamento FROM reservas r
         WHERE r.moto_id = ${motos.id} AND r.status = 'ativa'
@@ -344,6 +358,7 @@ export async function buscarMoto(usuario: Parameters<typeof daContaDo>[0], id: s
         WHERE r.moto_id = ${motos.id} AND r.status = 'ativa'
         ORDER BY r.criado_em DESC LIMIT 1
       )`,
+      reservaVendedorNome: nomeDoVendedorDaReservaAtiva(),
       reservaMeioPagamento: sql<string | null>`(
         SELECT r.meio_pagamento FROM reservas r
         WHERE r.moto_id = ${motos.id} AND r.status = 'ativa'
