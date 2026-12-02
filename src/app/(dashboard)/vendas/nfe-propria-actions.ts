@@ -21,7 +21,7 @@ import { escolherTentativa, gravarEnvio, registrarEnvio } from '@/lib/notagatewa
 import { cancelarNfe, configNotaGateway, consultarNfe, enviarNfe, ufDaEmpresa, CancelamentoRecusado, NfeRecusada, type ConfigNotaGateway, type NfeConsultada } from '@/lib/notagateway/client'
 import { podeConfigurarFiscal, podeOperarNfSaida } from './papeis-nf-saida'
 import { STATUS_MORTOS, cancelamentoConcluido, efeitoNaVenda, ehFinal, ehRecusada, emCancelamento, limiteCancelamento, MINUTOS_PARA_DESCARTAR, motivoDoStatus, normalizarContador, podeCancelarExtemporaneo, podeDescartarTentativa, situacaoCancelamento, travaDoCancelamentoDaVenda, type SituacaoCancelamento, type TravaDoCancelamento } from '@/lib/notagateway/status'
-import { diaEHoraBrt, hojeBrt } from '@/lib/data-venda'
+import { anoBrt, diaEHoraBrt } from '@/lib/data-venda'
 import { espera } from '@/lib/espera'
 import { divergenciaDeAmbiente } from '@/lib/notagateway/ambiente'
 import { travaDoPapel } from '@/lib/cancelar-venda'
@@ -216,7 +216,7 @@ async function montarEmissao(motoId: string, usuario: Usuario) {
   const comOrigem = renaveExigido
     ? await renaveComOrigem({
         motoId, grupoId, modeloId: moto.modeloId, chassi: moto.chassi, cor: moto.cor, motor: moto.motor,
-        potenciaW: modelo?.potenciaW ?? null, anoAtual: Number(hojeBrt().slice(0, 4)),
+        potenciaW: modelo?.potenciaW ?? null, anoAtual: anoBrt(),
       })
     : null
   const renave: DadosRenave | null = comOrigem?.dados ?? null
@@ -245,7 +245,7 @@ function textoDaObservacao(
   if (!e.nfAnoRevisao) return observacaoDaNota(editada, e.observacao)
   const entrada = renave ? { anoFabricacao: renave.anoFabricacao, anoModelo: renave.anoModelo } : anoNota
   if (!entrada) return { ok: false, error: 'Informe o ano de fabricação e o ano do modelo da moto' }
-  const anos = validarAnosDaNota(entrada, Number(hojeBrt().slice(0, 4)))
+  const anos = validarAnosDaNota(entrada, anoBrt())
   if (!anos.ok) return anos
   return observacaoDaNota(editada, observacoesVendaMoto(e.dadosObservacao, { anoRevisao: true, anos: anos.anos }))
 }

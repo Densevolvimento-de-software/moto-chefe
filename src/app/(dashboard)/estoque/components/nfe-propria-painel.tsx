@@ -8,7 +8,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { LIMITE_OBSERVACAO_NF, observacaoDaNota, observacoesVendaMoto, textoTemOAno } from '@/lib/nfe-observacoes'
-import { hojeBrt } from '@/lib/data-venda'
+import { anoBrt } from '@/lib/data-venda'
 import { ehFinal, recusaParaAbrir, ehRecusada, emCancelamento, podeDescartarTentativa } from '@/lib/notagateway/status'
 import { NfSaidaCard } from './nf-saida-card'
 import { RenaveForm } from './renave-form'
@@ -225,8 +225,7 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado }: 
   const faltaDifal = previa.exigeDifal && !difal.aliquotaInterna.trim()
   const r = previa.resumo
   const bloqueadaProducao = !teste && !!previa.jaFaturada
-  const anoAtualBrt = Number(hojeBrt().slice(0, 4))
-  const validacaoAno = validarAnosDaNota(anoNota, anoAtualBrt)
+  const validacaoAno = validarAnosDaNota(anoNota, anoBrt())
   const anoPreenchido = anoNota.anoFabricacao.trim() !== '' || anoNota.anoModelo.trim() !== ''
   const comAno = !!previa.nfAnoRevisao && !renave && !bloqueadaProducao
   const faltaAno = comAno && !validacaoAno.ok
