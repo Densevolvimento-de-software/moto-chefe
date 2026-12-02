@@ -6,7 +6,11 @@ export const CHAVE_DO_DOSSIE: ChaveLiberacao = 'pendencias_checklist'
 // Mais fechado que o resto do sistema, de propósito: o dossiê tem a FOTO do cliente (LGPD).
 const PAPEIS_DOSSIE_SEMPRE = new Set(['admin_geral', 'admin_socio'])
 
-export function papelPodeVerDossie(papel: string, auxAdmLiberado: boolean): boolean {
+export function papelDependeDaLiberacao(papel: string): boolean {
+  return papel === 'aux_adm'
+}
+
+export function papelPodeVerDossie(papel: string, liberadaNaLoja: boolean): boolean {
   if (PAPEIS_DOSSIE_SEMPRE.has(papel)) return true
-  return papel === 'aux_adm' && auxAdmLiberado
+  return papelDependeDaLiberacao(papel) && liberadaNaLoja
 }

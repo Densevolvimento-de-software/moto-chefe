@@ -3,7 +3,7 @@ import { db } from '@/lib/db'
 import { documentosAssinatura, vendas } from '@/lib/db/schema'
 import type { podeAgirNaLoja } from '@/lib/acesso-registro'
 import { liberadaParaLoja } from '@/lib/liberacao-gradual'
-import { CHAVE_DO_DOSSIE, papelPodeVerDossie } from '@/lib/dossie-do-usuario-regra'
+import { CHAVE_DO_DOSSIE, papelDependeDaLiberacao, papelPodeVerDossie } from '@/lib/dossie-do-usuario-regra'
 import { vendaEmQueAge, vendasDoEscopo } from '@/lib/venda-do-usuario'
 
 type Executor = Pick<typeof db, 'select'>
@@ -13,8 +13,8 @@ type Executor = Pick<typeof db, 'select'>
  * (ADR-0022: ação sobre registro não decide pela sessão). O admin mantém o acesso nos dois estados.
  */
 export async function podeVerDossieNaLoja(usuario: Parameters<typeof podeAgirNaLoja>[0], lojaId: string): Promise<boolean> {
-  const auxAdmLiberado = usuario.papel === 'aux_adm' && (await liberadaParaLoja(CHAVE_DO_DOSSIE, lojaId))
-  return papelPodeVerDossie(usuario.papel, auxAdmLiberado)
+  const liberada = papelDependeDaLiberacao(usuario.papel) && (await liberadaParaLoja(CHAVE_DO_DOSSIE, lojaId))
+  return papelPodeVerDossie(usuario.papel, liberada)
 }
 
 /**
