@@ -172,6 +172,17 @@ describe('gravar orçamento de peças', () => {
     assert.equal((await gravar(A, 'aux_adm', { cliente: '', itens: [item(A)] })).numero, 3)
   })
 
+  test('peça do catálogo com preço acima do limite do orçamento: recusa com frase clara, sem erro cru nem número consumido', async () => {
+    const A = await semear('A12', '00000000000618')
+    await db.execute(sql`update pecas_catalogo set valor = 1500000, nome = 'Peça cara' where id = ${A.peca}`)
+    for (const papel of ['vendedor', 'aux_adm'] as const) {
+      await recusado(gravar(A, papel, { cliente: '', itens: [item(A)] }), 'Valor de "Peça cara" acima do limite do orçamento')
+    }
+    assert.equal((await doGrupo(A.grupoId)).length, 0)
+    await db.execute(sql`update pecas_catalogo set valor = 999999.99 where id = ${A.peca}`)
+    assert.equal((await gravar(A, 'vendedor', { cliente: '', itens: [item(A)] })).numero, 1)
+  })
+
   test('o banco barra item de outro grupo no orçamento, mais de 100 itens e valor fora da faixa', async () => {
     const A = await semear('A10', '00000000000615')
     const B = await semear('B10', '00000000000616')

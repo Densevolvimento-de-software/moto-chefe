@@ -7,7 +7,7 @@ import { grupos, lojas, orcamentosPecas, orcamentosPecasItens, orcamentosPecasNu
 import { listarLojaIdsDoGrupoAtivo } from '@/lib/grupo'
 import type { ItemLinha } from '@/lib/itens-peca'
 import { dadosDaFolhaGravada, linhasDoOrcamento, nomeDoEmitente, type DadosDaFolha } from '@/lib/orcamento-pecas'
-import { validarPedidoOrcamento, type PedidoOrcamento } from '@/lib/orcamento-pecas-pedido'
+import { VALOR_MAXIMO, validarPedidoOrcamento, type PedidoOrcamento } from '@/lib/orcamento-pecas-pedido'
 import { daContaDaLoja } from '@/lib/pecas-da-conta'
 import { RecusaUsuario } from '@/lib/resultado-action'
 import { escolheLojaDoEstoque, lojaDoEstoque, podeGerirPecas, podeVenderPeca } from './papeis'
@@ -61,6 +61,8 @@ export async function gravarOrcamentoPecas(usuario: Gravador, pedido: PedidoOrca
       const item: ItemLinha = { id: String(posicao), pecaId: i.pecaId, quantidade: String(i.quantidade), valor: i.valorUnitario == null ? '' : String(i.valorUnitario) }
       const [linha] = linhasDoOrcamento([item], comSaldo, { podeDefinirPreco })
       if (!linha) throw new Error('Linha do orçamento sem preço')
+      // O catálogo cabe mais que o orçamento (coluna 10,2): recusa com frase, não com o check do banco.
+      if (linha.unitario > VALOR_MAXIMO) throw new RecusaUsuario(`Valor de "${linha.nome}" acima do limite do orçamento`)
       return { pecaId: i.pecaId, posicao, linha }
     })
 
