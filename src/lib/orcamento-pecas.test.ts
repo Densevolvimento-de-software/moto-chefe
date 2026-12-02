@@ -1,7 +1,7 @@
 // Folha do orçamento de peças (#423): regra pura, sem banco nem data atual.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { folhaOrcamentoPecas, linhasDoOrcamento, totalDoOrcamento, type DadosDaFolha, type PecaDoOrcamento } from './orcamento-pecas'
+import { folhaOrcamentoPecas, linhasDoOrcamento, nomeDoEmitente, totalDoOrcamento, type DadosDaFolha, type PecaDoOrcamento } from './orcamento-pecas'
 import type { ItemLinha } from './itens-peca'
 
 const capacete: PecaDoOrcamento = { id: 'p-1', nome: 'Capacete aberto', valor: '189.90', quantidadeEstoque: 3 }
@@ -79,4 +79,10 @@ test('valor de 3 casas: o total é a soma do que a folha mostra, linha a linha',
   assert.equal(linhas[0].unitario * linhas[0].quantidade, 3)
   assert.equal(linhas[0].subtotal, 3)
   assert.equal(totalDoOrcamento(linhas), 3)
+})
+
+test('emitente é a razão social do grupo; sem ela, o nome do grupo', () => {
+  assert.equal(nomeDoEmitente({ razaoSocial: 'Grupo Exemplo Ltda', nome: 'Exemplo' }), 'Grupo Exemplo Ltda')
+  assert.equal(nomeDoEmitente({ razaoSocial: null, nome: 'Exemplo' }), 'Exemplo')
+  assert.equal(nomeDoEmitente({ razaoSocial: '  ', nome: 'Exemplo' }), 'Exemplo')
 })

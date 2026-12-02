@@ -33,6 +33,9 @@ export function linhasDoOrcamento(
 
 export const totalDoOrcamento = (linhas: readonly LinhaDoOrcamento[]) => centavos(linhas.reduce((s, l) => s + l.subtotal, 0))
 
+/** Razão social do grupo; sem ela, o nome do grupo. */
+export const nomeDoEmitente = (grupo: { razaoSocial: string | null; nome: string }) => grupo.razaoSocial?.trim() || grupo.nome
+
 export type DadosDaFolha = {
   razaoSocial: string
   loja: { nome: string; endereco: string } | null
