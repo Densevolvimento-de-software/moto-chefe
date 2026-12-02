@@ -17,8 +17,9 @@ const SUGESTOES = [item('venda-1', 'moto', 321), item('peca-1', 'peca', 654), it
 const OK: ResultadoAction = { ok: true, dados: undefined }
 const vincular = mock.fn(async (_id: string, _alvo: AlvoConciliacao): Promise<ResultadoAction> => OK)
 const desvincular = mock.fn(async (_id: string): Promise<ResultadoAction> => OK)
+let listaDaBusca = SUGESTOES
 const actionsMock = mock.module('../actions', { namedExports: {
-  buscarVendasParaVincular: async () => SUGESTOES,
+  buscarVendasParaVincular: async () => listaDaBusca,
   buscarVendaManual: async () => [],
   vincularVendaAction: (c: string, a: AlvoConciliacao) => vincular(c, a),
   desvincularVendaAction: (c: string) => desvincular(c),
@@ -34,15 +35,17 @@ after(() => { actionsMock.restore(); sonnerMock.restore() })
 const desmontagens: (() => Promise<void>)[] = []
 afterEach(async () => {
   for (const f of [vincular, desvincular]) { f.mock.resetCalls(); f.mock.restore() }
+  listaDaBusca = SUGESTOES
   erros.length = 0
   sucessos.length = 0
   for (const desmontar of desmontagens.splice(0)) await desmontar()
 })
 
-async function montar(vinculada = false) {
+async function montar(vinculada = false, tipoLinha?: string) {
   const { VincularVendaButton } = await import('./vincular-venda-button')
   const props = {
     conciliacaoId: 'conc-1', dataRef: '2026-11-12', valorRef: 1000,
+    ...(tipoLinha ? { tipoLinha } : {}),
     ...(vinculada ? { vendaVinculada: { id: 'venda-1', numero: 321, clienteNome: 'Cliente Exemplo', valor: '1000.00' }, tipoVinculado: 'moto' as const } : {}),
   }
   const tela = await montarDialogo(VincularVendaButton, props)
@@ -102,4 +105,38 @@ test('guarda (#220): desvincular que completa forçada, sem poder forçar, mostr
   await tocar(document.querySelector('button[title="Desvincular"]') ?? undefined)
   assert.deepEqual(erros, [COMPLETA_FORCADA_PEDIR_A_GESTOR])
   assert.equal(dialogoAberto(), false)
+})
+
+// #307 (protótipo P7, variante C): a linha de saldo MP mostra o aviso antes da lista, e sem venda diz que a linha segue pendente.
+const AVISO_SALDO = 'O saldo do Mercado Pago só liga a venda com PIX. Venda com o mesmo valor não é ligada sozinha.'
+const VAZIO_SALDO = 'Nenhuma venda com PIX para este valor e data. A linha de saldo segue pendente até ter uma venda com PIX.'
+const texto = () => document.body.textContent ?? ''
+
+test('#307 saldo MP: o aviso aparece antes da lista de vendas e a linha se mostra como saldo', async () => {
+  const { tocar } = await montar(false, 'saldo_mp')
+  await tocar(botao('Vincular'))
+  assert.equal(texto().includes(AVISO_SALDO), true)
+  assert.equal(texto().includes('Linha: Saldo Mercado Pago'), true)
+  assert.ok(texto().indexOf(AVISO_SALDO) < texto().indexOf('Venda #321'))
+})
+
+test('guarda (#307): a linha pix não mostra o aviso do saldo', async () => {
+  const { tocar } = await montar(false, 'pix')
+  await tocar(botao('Vincular'))
+  assert.equal(texto().includes(AVISO_SALDO), false)
+})
+
+test('#307 saldo MP sem venda: o texto diz que a linha segue pendente', async () => {
+  listaDaBusca = []
+  const { tocar } = await montar(false, 'saldo_mp')
+  await tocar(botao('Vincular'))
+  assert.equal(texto().includes(VAZIO_SALDO), true)
+})
+
+test('guarda (#307): vincular pela linha de saldo envia o mesmo que pela linha pix', async () => {
+  const { tocar } = await montar(false, 'saldo_mp')
+  await tocar(botao('Vincular'))
+  await tocar(itemDaLista('Venda #321'))
+  await esperar(DEPOIS_DA_ANIMACAO_MS)
+  assert.deepEqual(vincular.mock.calls.map(c => c.arguments), [['conc-1', { tipo: 'moto', id: 'venda-1' }]])
 })
