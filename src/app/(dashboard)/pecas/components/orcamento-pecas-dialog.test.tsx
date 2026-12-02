@@ -211,6 +211,15 @@ test('gestor: o valor ajustado vai ao servidor; campo apagado não manda valor',
   assert.deepEqual(pedidos()[1].itens, [{ pecaId: 'p-1', quantidade: 1 }])
 })
 
+test('gestor: digitar ou colar 3 casas não cria 3ª casa; o que vai ao servidor é o valor do campo, em centavos', async () => {
+  const t = await montar(true)
+  await escolherPeca(t, 'Retrov', 'Retrovisor')
+  await digitar(campoDe('Valor unit.'), '1,005')
+  assert.equal(campoDe('Valor unit.').value, '10,05')
+  await gerarFolha(t)
+  assert.deepEqual(pedidos()[0].itens, [{ pecaId: 'p-1', quantidade: 1, valorUnitario: 10.05 }])
+})
+
 test('enquanto grava: botões desabilitados, "Gravando…", Escape não fecha e o duplo clique grava uma vez', async () => {
   let liberar!: () => void
   gravar = mock.fn(async (pedido: PedidoOrcamento) => { await new Promise<void>(ok => { liberar = ok }); return respostaDoServidor(pedido) })
