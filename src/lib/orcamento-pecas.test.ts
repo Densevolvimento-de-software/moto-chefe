@@ -98,3 +98,14 @@ test('folha: em tela estreita o padding encolhe; a coluna Peça não quebra pala
 test('folha: o total usa a cor de sucesso do tema (variável), como no protótipo', () => {
   assert.match(folhaOrcamentoPecas(dados()), /\.total td:last-child\{[^}]*color:var\(--success\)/)
 })
+
+test('loja com endereço em branco: a folha mostra a loja e não deixa linha vazia', () => {
+  const html = folhaOrcamentoPecas(dados({ loja: { nome: 'Loja Centro', endereco: '   ' } }))
+  assert.match(html, /Loja Centro/)
+  assert.doesNotMatch(html, /<div class="mut">\s*<\/div>/)
+})
+
+test('folha em tela estreita: palavra comprida da peça quebra dentro da célula em vez de estourar a tabela', () => {
+  const css = folhaOrcamentoPecas(dados()).split('</style>')[0]
+  assert.match(css, /@media \(max-width: ?480px\)\s*\{[^@]*td:first-child\{[^}]*overflow-wrap:anywhere/)
+})

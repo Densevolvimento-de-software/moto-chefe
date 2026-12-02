@@ -51,7 +51,8 @@ export function folhaOrcamentoPecas(d: DadosDaFolha): string {
   const linhas = d.linhas
     .map(l => `<tr><td>${esc(l.nome)}</td><td class="n">${l.quantidade}</td><td class="n">${fmtBRL(l.unitario)}</td><td class="n">${fmtBRL(l.subtotal)}</td></tr>`)
     .join('')
-  const loja = d.loja ? `<div class="mut">${esc(d.loja.nome)}</div><div class="mut">${esc(d.loja.endereco)}</div>` : ''
+  const endereco = d.loja?.endereco.trim()
+  const loja = d.loja ? `<div class="mut">${esc(d.loja.nome)}</div>${endereco ? `<div class="mut">${esc(endereco)}</div>` : ''}` : ''
   // As cores são var(--x): quem abre a janela ou a prévia troca pelos valores do tema claro.
   return `<!DOCTYPE html>
 <html lang="pt-BR">
@@ -74,7 +75,7 @@ export function folhaOrcamentoPecas(d: DadosDaFolha): string {
     .total td{font-weight:700;background:var(--muted)}
     .total td:last-child{color:var(--success)}
     .val{margin-top:14px;font-weight:700}
-    @media (max-width: 480px){body{padding:16px}th,td{padding:6px}.titulo h1{font-size:17px}}
+    @media (max-width: 480px){body{padding:16px}th,td{padding:6px}td:first-child{overflow-wrap:anywhere}.titulo h1{font-size:17px}}
     .aviso{margin-top:10px;padding-top:10px;border-top:1px solid var(--border);font-size:11px;color:var(--muted-foreground)}
   </style>
 </head>
