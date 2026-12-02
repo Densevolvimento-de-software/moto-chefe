@@ -2,6 +2,7 @@
 // perde o estado dela. Tirar uma chave daqui é o passo de remoção (#365).
 export const LIBERACOES_GRADUAIS = [
   { chave: 'despesas_conta_outro_cnpj', nome: 'Despesas: conta de outro CNPJ' },
+  { chave: 'orcamento_pecas', nome: 'Orçamento de peças' },
 ] as const
 
 export type ChaveLiberacao = (typeof LIBERACOES_GRADUAIS)[number]['chave']
