@@ -130,6 +130,7 @@ export default async function PecasPage({
                   pecas={pecas.filter(p => p.ativo)}
                   podeDefinirPreco={isGestor}
                   emitente={{ razaoSocial: nomeDoEmitente(grupo), loja: lojaDaFolha ? { nome: lojaDaFolha.nome, endereco: lojaDaFolha.endereco } : null }}
+                  lojaId={lojaEstoqueId}
                 />
               )}
               <VendaPecaDialog
