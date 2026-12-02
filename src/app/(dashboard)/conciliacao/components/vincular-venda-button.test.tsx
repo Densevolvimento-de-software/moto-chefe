@@ -116,7 +116,8 @@ test('#307 saldo MP: o aviso aparece antes da lista de vendas e a linha se mostr
   const { tocar } = await montar(false, 'saldo_mp')
   await tocar(botao('Vincular'))
   assert.equal(texto().includes(AVISO_SALDO), true)
-  assert.equal(texto().includes('Linha: Saldo Mercado Pago'), true)
+  const valor = (1000).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+  assert.equal(texto().includes(`Saldo Mercado Pago, ${valor}, 12/11/2026`), true)
   assert.ok(texto().indexOf(AVISO_SALDO) < texto().indexOf('Venda #321'))
 })
 

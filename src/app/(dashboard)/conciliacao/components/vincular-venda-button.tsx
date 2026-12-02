@@ -140,6 +140,7 @@ export function VincularVendaButton({ conciliacaoId, dataRef, valorRef, vendaVin
   const tiposDaLinha = tiposDePagamentoDaLinha(tipoLinha)
   const linhaPix = tipoLinha === LINHA_PIX
   const linhaSaldo = tipoLinha === MP_BALANCE_LINE_TYPE
+  const valorFormatado = valorRef.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
   const [open, setOpen]               = useState(false)
   const [vendas, setVendas]           = useState<Venda[]>([])
   const [carregando, setCarregando]   = useState(false)
@@ -271,9 +272,16 @@ export function VincularVendaButton({ conciliacaoId, dataRef, valorRef, vendaVin
               {linhaPix && <span className="rounded bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground">PIX na maquininha</span>}
             </div>
             <p className="text-sm text-muted-foreground">
-              {linhaSaldo ? 'Linha: Saldo Mercado Pago, ' : 'Recebimento de '}
-              <span className="font-semibold">{valorRef.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</span>
-              {' '}em {dataPuraBr(dataRef)}
+              {linhaSaldo ? (
+                <>
+                  <span className="hidden sm:inline">Linha: </span>
+                  Saldo Mercado Pago, <span className="font-semibold">{valorFormatado}</span>, {dataPuraBr(dataRef)}
+                </>
+              ) : (
+                <>
+                  Recebimento de <span className="font-semibold">{valorFormatado}</span> em {dataPuraBr(dataRef)}
+                </>
+              )}
             </p>
           </DialogHeader>
 
