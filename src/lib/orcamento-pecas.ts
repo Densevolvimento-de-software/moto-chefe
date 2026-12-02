@@ -43,7 +43,7 @@ export type DadosDaFolha = {
 }
 
 export function folhaOrcamentoPecas(d: DadosDaFolha): string {
-  const data = dataPuraBr(d.hoje)
+  const data = esc(dataPuraBr(d.hoje))
   const cliente = esc(d.cliente.trim() || CLIENTE_NAO_INFORMADO)
   const linhas = d.linhas
     .map(l => `<tr><td>${esc(l.nome)}</td><td class="n">${l.quantidade}</td><td class="n">${fmtBRL(l.unitario)}</td><td class="n">${fmtBRL(l.subtotal)}</td></tr>`)
