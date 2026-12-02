@@ -2,7 +2,7 @@ import { after, afterEach, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { semearContaBase, semearUsuario } from '@/test/semear-conta'
+import { semearContaBase, semearGrupo, semearUsuario } from '@/test/semear-conta'
 import { RENAVE_COMPLETO_FATURAMENTO_DIRETO } from '@/test/renave-completo'
 import type { DadosTransporte } from './transporte'
 import { observacoesVendaMoto } from '@/lib/nfe-observacoes'
@@ -42,18 +42,34 @@ async function rows<T>(query: ReturnType<typeof sql>): Promise<T[]> {
 }
 const insertId = async (query: ReturnType<typeof sql>) => (await rows<{ id: string }>(query))[0].id
 
+/** Grupo que emite: credencial, empresa, A1 válido e a opção do grupo. */
+async function prontoParaEmitir(grupoId: string, empresa: string, nfAnoRevisao: boolean) {
+  const { cifrar } = await import('@/lib/cripto')
+  await db.execute(sql`insert into notagateway_config (grupo_id, token, empresa_id, ambiente)
+    values (${grupoId}, ${cifrar('credencial-sintetica')}, ${empresa}, 'Homologacao')`)
+  await db.execute(sql`insert into certificados_digitais (grupo_id, arquivo, senha, cnpj, titular, uf, valido_ate)
+    values (${grupoId}, 'x', 'x', '0', 'T', 'MG', now() + interval '30 days')`)
+  await db.execute(sql`insert into regras_fiscais_saida (grupo_id, natureza_operacao, cfop_interno, cst_icms_interno,
+    cfop_interestadual, cst_icms_interestadual, cst_pis, cst_cofins, nf_ano_revisao)
+    values (${grupoId}, 'Venda', '5102', '00', '6102', '00', '49', '49', ${nfAnoRevisao})`)
+}
+
+/** Outro grupo da mesma Conta (o que comprou a moto, #552), com a opção do grupo. */
+async function outroGrupo(contaId: string, nfAnoRevisao: boolean) {
+  const empresa = `empresa-sintetica-${randomUUID()}`
+  const cnpj = randomUUID().replace(/\D/g, '').padEnd(14, '0').slice(0, 14)
+  const { grupoId, lojaId } = await semearGrupo(db, contaId, { prefixo: 'AR439', nome: randomUUID(), cnpj })
+  await prontoParaEmitir(grupoId, empresa, nfAnoRevisao)
+  return { grupoId, lojaId, empresa }
+}
+
 /** Uma Conta com uma moto vendida pronta para a NF; `nfAnoRevisao` é a opção do grupo. */
 async function fixture(opcoes: { nfAnoRevisao: boolean; categoria?: string }) {
   const suffix = randomUUID()
   const empresa = `empresa-sintetica-${suffix}`
   const base = await semearContaBase(db, { prefixo: 'AR439', nome: suffix, cnpj: suffix })
   const id = await semearUsuario(db, base, { papel: 'aux_adm', comConta: true })
-  const { cifrar } = await import('@/lib/cripto')
-  await db.execute(sql`insert into notagateway_config (grupo_id, token, empresa_id, ambiente)
-    values (${base.grupoId}, ${cifrar('credencial-sintetica')}, ${empresa}, 'Homologacao')`)
-  await db.execute(sql`insert into regras_fiscais_saida (grupo_id, natureza_operacao, cfop_interno, cst_icms_interno,
-    cfop_interestadual, cst_icms_interestadual, cst_pis, cst_cofins, nf_ano_revisao)
-    values (${base.grupoId}, 'Venda', '5102', '00', '6102', '00', '49', '49', ${opcoes.nfAnoRevisao})`)
+  await prontoParaEmitir(base.grupoId, empresa, opcoes.nfAnoRevisao)
   const categoria = opcoes.categoria ?? 'autopropelido'
   const modelId = await insertId(sql`insert into modelos (marca, modelo, categoria, potencia_w, motor, velocidade_max) values ('Teste', ${suffix}, ${categoria}, '1000W', 'Brushless', '45') returning id`)
   const motoId = await insertId(sql`insert into motos (chassi, modelo_id, loja_id, cor, nota_fiscal_entrada, status)
@@ -81,6 +97,7 @@ const transporte: DadosTransporte = {
 /** NG mockada na fronteira: registra o que o MOVA enviaria; a consulta só acha o id já enviado. */
 function network() {
   const payloads: Payload[] = []
+  const empresas: string[] = []
   const enviados = new Set<string>()
   mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit) => {
     const endereco = new URL(String(input))
@@ -90,6 +107,7 @@ function network() {
       const corpo = JSON.parse(String(init?.body))
       enviados.add(corpo.id)
       payloads.push(corpo)
+      empresas.push(endereco.pathname.split('/')[3])
       return new Response(null, { status: 202 })
     }
     const consulta = /^\/v2\/empresas\/[^/]+\/nf-e\/([^/]+)$/.exec(endereco.pathname)
@@ -100,13 +118,13 @@ function network() {
     if (method === 'GET' && /^\/v2\/empresas\/[^/]+$/.test(endereco.pathname)) return Response.json({ endereco: { uf: 'MG' } })
     throw new Error('Requisição externa não prevista no teste')
   })
-  return payloads
+  return { payloads, empresas }
 }
 
 test('grupo com a opção: a nota leva a revisão "o que acontecer primeiro" e o ano digitado', async () => {
   const f = await fixture({ nfAnoRevisao: true })
   user = f.user
-  const payloads = network()
+  const { payloads } = network()
   const r = await actions.transmitirNfePropriaAction(f.motoId, null, undefined, null, null, ANOS)
   assert.equal(r.ok, true, JSON.stringify(r))
   assert.equal(payloads.length, 1)
@@ -118,7 +136,7 @@ test('grupo com a opção: a nota leva a revisão "o que acontecer primeiro" e o
 test('isolamento: a opção de uma Conta não chega à outra; a outra segue com o texto de hoje', async () => {
   const a = await fixture({ nfAnoRevisao: true })
   const b = await fixture({ nfAnoRevisao: false })
-  const payloads = network()
+  const { payloads } = network()
   user = a.user
   assert.equal((await actions.transmitirNfePropriaAction(a.motoId, null, undefined, null, null, ANOS)).ok, true)
   user = b.user
@@ -133,7 +151,7 @@ test('isolamento: a opção de uma Conta não chega à outra; a outra segue com 
 test('pedido forjado com ano fora da faixa é recusado pelo servidor, sem nota gravada', async () => {
   const f = await fixture({ nfAnoRevisao: true })
   user = f.user
-  const payloads = network()
+  const { payloads } = network()
   const r = await actions.transmitirNfePropriaAction(f.motoId, null, undefined, null, null, { anoFabricacao: '9999', anoModelo: '9999' })
   assert.equal(r.ok, false)
   assert.equal(payloads.length, 0)
@@ -143,7 +161,7 @@ test('pedido forjado com ano fora da faixa é recusado pelo servidor, sem nota g
 test('grupo com a opção e sem ano digitado: a nota não sai e pede o ano', async () => {
   const f = await fixture({ nfAnoRevisao: true })
   user = f.user
-  const payloads = network()
+  const { payloads } = network()
   const r = await actions.transmitirNfePropriaAction(f.motoId, null, undefined, null, null, null)
   assert.equal(r.ok, false)
   assert.match(r.ok ? '' : r.error, /ano de fabricação/i)
@@ -153,7 +171,7 @@ test('grupo com a opção e sem ano digitado: a nota não sai e pede o ano', asy
 test('ciclomotor com a opção: o ano é o que já está no bloco RENAVE, digitado uma vez', async () => {
   const f = await fixture({ nfAnoRevisao: true, categoria: 'ciclomotor' })
   user = f.user
-  const payloads = network()
+  const { payloads } = network()
   const r = await actions.transmitirNfePropriaAction(f.motoId, RENAVE_COMPLETO_FATURAMENTO_DIRETO, transporte, null, null)
   assert.equal(r.ok, true, JSON.stringify(r))
   assert.match(payloads[0].informacoesAdicionais, new RegExp(LINHA_ANO))
@@ -183,7 +201,7 @@ async function recusaGravada(f: { grupoId: string; saleId: string; motoId: strin
 test('reenvio de recusa: a linha do ano antiga não vira texto editado, e o ano corrigido sai na nota (#439)', async () => {
   const f = await fixture({ nfAnoRevisao: true })
   user = f.user
-  const payloads = network()
+  const { payloads } = network()
   const antes = await actions.previsualizarNfePropriaAction(f.motoId)
   assert.ok(antes.ok, JSON.stringify(antes))
   await recusaGravada(f, { informacoesAdicionais: observacoesVendaMoto(antes.observacaoDados, { anoRevisao: true, anos: ANOS }) })
@@ -194,4 +212,43 @@ test('reenvio de recusa: a linha do ano antiga não vira texto editado, e o ano 
   assert.equal(r.ok, true, JSON.stringify(r))
   assert.match(payloads[0].informacoesAdicionais, /Ano fabricação\/modelo: 2025\/2026/)
   assert.doesNotMatch(payloads[0].informacoesAdicionais, /2026\/2027/)
+})
+
+test('#552, moto comprada pelo grupo com a opção e vendida por loja de outro grupo: a nota sai pelo grupo que comprou, com a opção dele', async () => {
+  const f = await fixture({ nfAnoRevisao: false })
+  const entrada = await outroGrupo(f.contaId, true)
+  await db.execute(sql`update contas set transferencia_entre_grupos = true where id = ${f.contaId}`)
+  await db.execute(sql`update motos set grupo_entrada_id = ${entrada.grupoId} where id = ${f.motoId}`)
+  user = f.user
+  const { payloads, empresas } = network()
+  const r = await actions.transmitirNfePropriaAction(f.motoId, null, undefined, null, null, ANOS)
+  assert.equal(r.ok, true, JSON.stringify(r))
+  assert.deepEqual(empresas, [entrada.empresa])
+  assert.match(payloads[0].informacoesAdicionais, new RegExp(LINHA_ANO))
+})
+
+test('#552, o inverso: moto comprada sem a opção e vendida pela loja do grupo com a opção: sai o texto de hoje, pelo grupo que comprou', async () => {
+  const f = await fixture({ nfAnoRevisao: false })
+  const outra = await outroGrupo(f.contaId, true)
+  await db.execute(sql`update contas set transferencia_entre_grupos = true where id = ${f.contaId}`)
+  await db.execute(sql`update vendas set loja_id = ${outra.lojaId} where id = ${f.saleId}`)
+  await db.execute(sql`update pedidos_venda set loja_id = ${outra.lojaId} where moto_id = ${f.motoId}`)
+  await db.execute(sql`update motos set loja_id = ${outra.lojaId} where id = ${f.motoId}`)
+  user = { ...f.user, lojaId: outra.lojaId }
+  const { payloads, empresas } = network()
+  const r = await actions.transmitirNfePropriaAction(f.motoId, null, undefined, null, null, null)
+  assert.equal(r.ok, true, JSON.stringify(r))
+  assert.deepEqual(empresas, [f.empresa])
+  assert.doesNotMatch(payloads[0].informacoesAdicionais, /Ano fabricação/)
+  assert.doesNotMatch(payloads[0].informacoesAdicionais, new RegExp(TRECHO_NOVO))
+})
+
+test('ano inválido junto com texto pronto: a nota não sai, nem com o texto editado', async () => {
+  const f = await fixture({ nfAnoRevisao: true })
+  user = f.user
+  const { payloads } = network()
+  const r = await actions.transmitirNfePropriaAction(f.motoId, null, undefined, 'GARANTIA DA LOJA', null, { anoFabricacao: '2026', anoModelo: '2099' })
+  assert.equal(r.ok, false)
+  assert.equal(payloads.length, 0)
+  assert.equal((await rows(sql`select id from notas_fiscais_saida where venda_id = ${f.saleId}`)).length, 0)
 })
