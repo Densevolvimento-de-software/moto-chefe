@@ -37,6 +37,8 @@ export const totalDoOrcamento = (linhas: readonly LinhaDoOrcamento[]) => centavo
 export const nomeDoEmitente = (grupo: { razaoSocial: string | null; nome: string }) => grupo.razaoSocial?.trim() || grupo.nome
 
 export type DadosDaFolha = {
+  /** Número do orçamento no grupo: a folha só existe depois de gravada. */
+  numero: number
   razaoSocial: string
   loja: { nome: string; endereco: string } | null
   /** Data de hoje em Brasília, AAAA-MM-DD: a casca chama `hojeBrt()`. */
@@ -46,6 +48,7 @@ export type DadosDaFolha = {
 }
 
 export type OrcamentoGravado = {
+  numero: number
   razaoSocial: string
   lojaNome: string
   lojaEndereco: string
@@ -60,6 +63,7 @@ export type OrcamentoGravado = {
  */
 export function dadosDaFolhaGravada(o: OrcamentoGravado): DadosDaFolha {
   return {
+    numero: o.numero,
     razaoSocial: o.razaoSocial,
     loja: o.lojaNome ? { nome: o.lojaNome, endereco: o.lojaEndereco } : null,
     hoje: hojeBrt(o.alteradoEm),
@@ -108,7 +112,7 @@ export function folhaOrcamentoPecas(d: DadosDaFolha): string {
 <body>
   <div class="topo">
     <div><div class="emit">${esc(d.razaoSocial)}</div>${loja}</div>
-    <div class="titulo"><h1>Orçamento de peças</h1><div class="mut">${data}</div></div>
+    <div class="titulo"><h1>Orçamento de peças</h1><div class="mut">Nº ${d.numero} · ${data}</div></div>
   </div>
   <div class="rot">Cliente</div>
   <div>${cliente}</div>

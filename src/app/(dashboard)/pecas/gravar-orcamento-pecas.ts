@@ -100,7 +100,7 @@ export async function gravarOrcamentoPecas(usuario: Gravador, pedido: PedidoOrca
       id: orcamento.id,
       numero,
       folha: dadosDaFolhaGravada({
-        razaoSocial, lojaNome: emitente.lojaNome, lojaEndereco: emitente.lojaEndereco, clienteNome: cliente, alteradoEm: orcamento.alteradoEm,
+        numero, razaoSocial, lojaNome: emitente.lojaNome, lojaEndereco: emitente.lojaEndereco, clienteNome: cliente, alteradoEm: orcamento.alteradoEm,
         itens: linhas.map(({ linha }) => ({ descricao: linha.nome, quantidade: linha.quantidade, valorUnitario: linha.unitario.toFixed(2) })),
       }),
     }
