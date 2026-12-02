@@ -87,6 +87,16 @@ test('desligar volta a false e registra o log; o grupo ligado antes fica com o v
   })
 })
 
+test('o log leva o admin que gravou (usuario_id) e o grupo do pedido (grupo_id)', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const { a } = await semear(tx)
+    await mod.gravarOpcaoMetasIndividuais(ADMIN, { grupoId: a.grupoId, ligada: true }, tx)
+    const quem = await linhas<{ usuario_id: string; grupo_id: string }>(tx, sql`
+      select usuario_id, grupo_id from log_acoes where tipo = 'opcao_grupo_alterada' and detalhe->>'grupoId' = ${a.grupoId}`)
+    assert.deepEqual(quem, [{ usuario_id: ADMIN, grupo_id: a.grupoId }])
+  })
+})
+
 test('pedir o mesmo valor que já está gravado não grava nem registra de novo', async () => {
   await emTransacaoDesfeita(async tx => {
     const { a } = await semear(tx)

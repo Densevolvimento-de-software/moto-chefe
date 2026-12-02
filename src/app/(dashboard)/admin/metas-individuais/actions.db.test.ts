@@ -81,12 +81,14 @@ test('sem login: a action redireciona para o login, e nada é gravado', async ()
 
 test('admin_geral liga e desliga o grupo, e cada mudança sai no log', async () => {
   const { a } = await semear('MIA4')
-  logadoComo = await semearUsuario(db, a, { papel: 'admin_geral', rotulo: `admin-${u()}`, semLoja: true })
+  const adminId = await semearUsuario(db, a, { papel: 'admin_geral', rotulo: `admin-${u()}`, semLoja: true })
+  logadoComo = adminId
   assert.deepEqual(await actions.ligarDesligarMetasIndividuaisAction({ grupoId: a.grupoId, ligada: true }), { ok: true, dados: undefined })
   assert.equal(await ligadoDoGrupo(a.grupoId), true)
   assert.deepEqual(await actions.ligarDesligarMetasIndividuaisAction({ grupoId: a.grupoId, ligada: false }), { ok: true, dados: undefined })
   assert.equal(await ligadoDoGrupo(a.grupoId), false)
-  assert.equal((await logDoGrupo(a.grupoId)).length, 2)
+  const log = await execRows(sql`select usuario_id, grupo_id from log_acoes where tipo = 'opcao_grupo_alterada' and detalhe->>'grupoId' = ${a.grupoId}`)
+  assert.deepEqual(log.map(l => [l.usuario_id, l.grupo_id]), [[adminId, a.grupoId], [adminId, a.grupoId]])
 })
 
 // Pedido forjado: grupo de outra Conta, Conta, nome, ativo e desativadaEm no pedido. Só a opção do grupo do pedido muda.
