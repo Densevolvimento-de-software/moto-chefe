@@ -960,6 +960,47 @@ export const vendasPecasEdicoes = pgTable('vendas_pecas_edicoes', {
   editadoEm: timestamp('editado_em', { withTimezone: true }).notNull().defaultNow(),
 })
 
+// ─── orçamento de peças (#424): documento de preço, sem caixa nem estoque ─────
+// Tabela própria (não vendas_pecas): ver o comentário da migração 0217. Os 7 dias contam de `alteradoEm`.
+export const orcamentosPecas = pgTable('orcamentos_pecas', {
+  id:           uuid('id').primaryKey().defaultRandom(),
+  grupoId:      uuid('grupo_id').notNull().references(() => grupos.id),
+  lojaId:       uuid('loja_id').notNull().references(() => lojas.id),
+  numero:       integer('numero').notNull(),
+  clienteNome:  text('cliente_nome'),
+  // Emitente congelado na emissão: a folha reaberta sai igual.
+  razaoSocial:  text('razao_social').notNull(),
+  lojaNome:     text('loja_nome').notNull(),
+  lojaEndereco: text('loja_endereco').notNull(),
+  criadoEm:     timestamp('criado_em', { withTimezone: true }).notNull().defaultNow(),
+  criadoPor:    uuid('criado_por').notNull().references(() => usuarios.id),
+  alteradoEm:   timestamp('alterado_em', { withTimezone: true }).notNull().defaultNow(),
+  alteradoPor:  uuid('alterado_por').notNull().references(() => usuarios.id),
+}, t => [
+  unique('orcamentos_pecas_grupo_numero_key').on(t.grupoId, t.numero),
+  unique('orcamentos_pecas_id_grupo_key').on(t.id, t.grupoId),
+])
+
+export const orcamentosPecasItens = pgTable('orcamentos_pecas_itens', {
+  id:            uuid('id').primaryKey().defaultRandom(),
+  orcamentoId:   uuid('orcamento_id').notNull(),
+  grupoId:       uuid('grupo_id').notNull(),
+  pecaId:        uuid('peca_id').notNull().references(() => pecasCatalogo.id),
+  posicao:       integer('posicao').notNull(),
+  descricao:     text('descricao').notNull(),
+  quantidade:    integer('quantidade').notNull(),
+  valorUnitario: numeric('valor_unitario', { precision: 10, scale: 2 }).notNull(),
+}, t => [
+  unique('orcamentos_pecas_itens_orcamento_posicao_key').on(t.orcamentoId, t.posicao),
+  foreignKey({ name: 'orcamentos_pecas_itens_orcamento_fkey', columns: [t.orcamentoId, t.grupoId], foreignColumns: [orcamentosPecas.id, orcamentosPecas.grupoId] }).onDelete('cascade'),
+])
+
+// Último número do grupo; só sobe (o `max(numero)+1` reaproveitaria o número de um orçamento apagado).
+export const orcamentosPecasNumeracao = pgTable('orcamentos_pecas_numeracao', {
+  grupoId: uuid('grupo_id').primaryKey().references(() => grupos.id),
+  ultimo:  integer('ultimo').notNull(),
+})
+
 // ─── os_itens ────────────────────────────────────────────────────────────────
 export const osItens = pgTable('os_itens', {
   id: uuid('id').primaryKey().defaultRandom(),
