@@ -6,6 +6,7 @@ import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { documentosAssinatura, assinaturaEventos, assinaturaCodigos, vendas, lojas, grupos, usuarios } from '@/lib/db/schema'
 import { vendaEmQueAge } from '@/lib/venda-do-usuario'
+import { podeVerDossieNaLoja } from '@/lib/dossie-do-usuario'
 import { getUsuarioLogado } from '@/lib/auth'
 import { buscarVenda } from '@/lib/queries/vendas'
 import {
@@ -151,11 +152,14 @@ export async function listarDocumentosDaVendaAction(vendaId: string): Promise<{
   liberacao: LiberacaoNf
   /** Venda sem contrato para a categoria da moto: o painel avisa em vez de oferecer o envio. */
   avisoContrato: string | null
+  /** Abre o dossiê deste documento na tela (mesma decisão da página do dossiê). */
+  podeVerDossie: boolean
 }> {
   const vazio = { liberadaEm: null, motivo: null, por: null }
-  const venda = await vendaNoEscopo(vendaId)
+  const usuario = await getUsuarioLogado()
+  const venda = await vendaEmQueAge(usuario, vendaId)
   if (!venda) {
-    return { baseUrl: await baseUrl(), documentos: [], liberacao: vazio, avisoContrato: null }
+    return { baseUrl: await baseUrl(), documentos: [], liberacao: vazio, avisoContrato: null, podeVerDossie: false }
   }
   const [loja] = venda.lojaId
     ? await db.select({ grupoId: lojas.grupoId }).from(lojas).where(eq(lojas.id, venda.lojaId)).limit(1)
@@ -192,6 +196,7 @@ export async function listarDocumentosDaVendaAction(vendaId: string): Promise<{
 
   return {
     baseUrl: await baseUrl(),
+    podeVerDossie: await podeVerDossieNaLoja(usuario, venda.lojaId),
     avisoContrato: escolha && !escolha.ok ? escolha.aviso : null,
     liberacao: {
       liberadaEm: lib?.liberadaEm?.toISOString() ?? null,
