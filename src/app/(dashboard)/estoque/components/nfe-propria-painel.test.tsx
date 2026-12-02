@@ -20,6 +20,8 @@ afterEach(async () => {
   acoes = acoesInesperadas()
 })
 
+const dadosDaObservacao = { marca: 'Teste', modeloNome: 'X12', chassi: 'HL5TCAH33S9W66988', motor: 'M123', tipoMotor: null, categoria: 'autopropelido', potencia: '1000W', cor: 'PRETA' }
+
 const preview: Extract<PreviaNfe, { ok: true }> = {
   ok: true, vendaId: 'venda-teste', vendaNumero: 1, ambiente: 'Homologacao',
   jaFaturada: null, pendencias: [],
@@ -52,6 +54,7 @@ const preview: Extract<PreviaNfe, { ok: true }> = {
     moto: { ncm: '87116000', cest: '' },
   },
   podeConfigurarFiscal: false, avisoEmissor: null,
+  nfAnoRevisao: false, observacaoDados: dadosDaObservacao, anosAnteriores: null,
 }
 
 
@@ -147,7 +150,8 @@ test('o envio inicial leva a modalidade escolhida e a entrega que veio do compra
   await act(async () => conferi.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })))
   await click(/Transmitir teste/)
 
-  assert.deepEqual(chamadas, [['moto-teste', RENAVE_COMPLETO_FATURAMENTO_DIRETO, { modalidade: modalidade4, enderecoEntrega: entregaDoComprador }, null, null]])
+  // O ano vai sempre (vazio sem a opção do grupo); o servidor só o usa com ela ligada (#439).
+  assert.deepEqual(chamadas, [['moto-teste', RENAVE_COMPLETO_FATURAMENTO_DIRETO, { modalidade: modalidade4, enderecoEntrega: entregaDoComprador }, null, null, { anoFabricacao: '', anoModelo: '' }]])
 })
 
 test('reabrir a recusa mostra o transporte do envio anterior e o reenvio leva o que o operador deixar', async () => {
@@ -434,4 +438,97 @@ test('NF autorizada em produção de venda com certificado: abre o checklist e o
 
 test('NF autorizada em produção de venda sem certificado: abre só o checklist', async () => {
   assert.deepEqual(await transmitirEmProducao(false), ['/vendas/venda-teste/checklist-entrega'])
+})
+
+// #439: moto que não é ciclomotor com a opção do grupo ligada: o ano é digitado no passo próprio.
+const naoCiclomotor: Extract<PreviaNfe, { ok: true }> = { ...preview, exigeRenave: false, renave: null, nfAnoRevisao: true }
+const campoAno = (container: Element, id: 'ano-fabricacao' | 'ano-modelo') => container.querySelector<HTMLInputElement>(`#${id}`)
+const digitarAnos = async (container: Element, fabricacao: string, modelo: string) => {
+  await digitar(campoAno(container, 'ano-fabricacao')!, fabricacao)
+  await digitar(campoAno(container, 'ano-modelo')!, modelo)
+}
+
+test('moto que não é ciclomotor com a opção: o passo do ano vem antes da conferência e não avança sem ano', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => naoCiclomotor }
+  const { container, click } = await abrirPainel()
+  assert.ok(campoAno(container, 'ano-fabricacao'), 'o primeiro passo pede o ano')
+  await click(/^Avançar/)
+  assert.match(container.textContent ?? '', /Informe o ano de fabricação/)
+  assert.ok(campoAno(container, 'ano-fabricacao'), 'sem ano válido, continua no passo do ano')
+  await digitarAnos(container, '2026', '2027')
+  await click(/^Avançar/)
+  assert.equal(campoAno(container, 'ano-fabricacao'), null)
+  await act(async () => container.querySelector<HTMLInputElement>('input[type=checkbox]')!.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })))
+  assert.equal(botao(container, /Transmitir teste/)?.disabled, false)
+})
+
+test('a prévia mostra a linha do ano com o que foi digitado', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => naoCiclomotor }
+  const { container, click } = await abrirPainel()
+  await digitarAnos(container, '2026', '2027')
+  await click(/^Avançar/)
+  await click(/Tributos/)
+  assert.match(container.textContent ?? '', /Ano fabricação\/modelo: 2026\/2027/)
+})
+
+test('o envio leva o ano digitado, e não o texto pronto do navegador', async () => {
+  const chamadas: unknown[][] = []
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => naoCiclomotor,
+    transmitirNfePropriaAction: async (...args: unknown[]) => { chamadas.push(args); return { ok: true } } }
+  const { container, click } = await abrirPainel()
+  await digitarAnos(container, '2026', '2027')
+  await click(/^Avançar/)
+  await act(async () => container.querySelector<HTMLInputElement>('input[type=checkbox]')!.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })))
+  await click(/Transmitir teste/)
+  // Argumentos da action: (motoId, renave, transporte, observacao, difal, anos).
+  const [, , , observacao, , anos] = chamadas[0]
+  assert.equal(observacao, null, 'sem texto editado, o servidor monta a observação com o ano digitado')
+  assert.deepEqual(anos, { anoFabricacao: '2026', anoModelo: '2027' })
+})
+
+test('ano fora da faixa não avança e mostra o motivo', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => naoCiclomotor }
+  const { container, click } = await abrirPainel()
+  await digitarAnos(container, '1999', '1999')
+  await click(/^Avançar/)
+  assert.match(container.textContent ?? '', /Ano de fabricação: entre 2000 e/)
+  assert.ok(campoAno(container, 'ano-fabricacao'))
+})
+
+test('ciclomotor com a opção segue com as etapas do RENAVE, sem passo de ano', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => ({ ...preview, nfAnoRevisao: true }) }
+  const { container } = await abrirPainel()
+  assert.equal(campoAno(container, 'ano-fabricacao'), null)
+  assert.match(container.textContent ?? '', /Desta moto/)
+})
+
+test('recusa de moto que não é ciclomotor: o reenvio leva o ano digitado na própria tela', async () => {
+  const chamadas: unknown[][] = []
+  acoes = { ...acoes,
+    previsualizarNfePropriaAction: async () => ({ ...naoCiclomotor, notas: [recusa478] }),
+    corrigirEReenviarNfAction: async (...args: unknown[]) => { chamadas.push(args); return { ok: true } } }
+  const { container, click } = await abrirPainel()
+  await digitarAnos(container, '2026', '2027')
+  await click(/^Salvar e reenviar/)
+  // Argumentos do reenvio: (motoId, correcao, renave, transporte, observacao, difal, anos).
+  const [, , , , observacao, , anos] = chamadas[0]
+  assert.equal(observacao, null)
+  assert.deepEqual(anos, { anoFabricacao: '2026', anoModelo: '2027' })
+})
+
+test('texto editado que não traz o ano digitado mostra aviso e não bloqueia o envio (#439)', async () => {
+  const chamadas: unknown[][] = []
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => naoCiclomotor,
+    transmitirNfePropriaAction: async (...args: unknown[]) => { chamadas.push(args); return { ok: true } } }
+  const { container, click } = await abrirPainel()
+  await digitarAnos(container, '2026', '2027')
+  await click(/^Avançar/)
+  await click(/Tributos/)
+  await clicar(lapis(container)!)
+  await digitarTexto(caixaObservacao(container)!, 'GARANTIA DA LOJA')
+  await click(/^Salvar$/)
+  assert.match(textoDaTela(container), /O texto foi editado e não traz o ano informado/)
+  await marcarConferido(container)
+  await click(/Transmitir teste/)
+  assert.equal(chamadas[0][3], 'GARANTIA DA LOJA')
 })

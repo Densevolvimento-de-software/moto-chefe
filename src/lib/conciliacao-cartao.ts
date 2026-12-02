@@ -97,3 +97,31 @@ export type LinhaProcurada = (typeof LINHAS_PROCURADAS)[number]
 // O valor vem do navegador: o servidor confere antes de usar.
 export const ehLinhaProcurada = (v: unknown): v is LinhaProcurada => (LINHAS_PROCURADAS as readonly unknown[]).includes(v)
 export const linhaEstornada = (status: string) => status === CARTAO_ESTORNADO
+
+// #307: regra única de quem cobre o quê. O painel da venda, o "Vincular venda", o casamento automático, a busca de
+// cartão e o servidor usam estas funções. O saldo Mercado Pago é PIX para a conciliação (decisão do Cesar, 26/11).
+export const PAGAMENTOS_CARTAO: readonly string[] = ['cartao_credito', 'cartao_debito', 'link_pagamento']
+export const PAGAMENTOS_PIX: readonly string[] = ['pix']
+const PAGAMENTOS_DA_LINHA: Readonly<Record<string, readonly string[]>> = {
+  credito: PAGAMENTOS_CARTAO,
+  debito: PAGAMENTOS_CARTAO,
+  [LINHA_PIX]: PAGAMENTOS_PIX,
+  [MP_BALANCE_LINE_TYPE]: PAGAMENTOS_PIX,
+}
+
+/** Tipos de pagamento que a linha cobre. Linha sem tipo conhecido cobre cartão, como antes. */
+export function tiposDePagamentoDaLinha(tipoLinha: string | undefined): ReadonlySet<string> {
+  return new Set(PAGAMENTOS_DA_LINHA[tipoLinha ?? ''] ?? PAGAMENTOS_CARTAO)
+}
+
+export const linhaServePagamento = (tipoLinha: string | undefined, tipoPagamento: string): boolean =>
+  tiposDePagamentoDaLinha(tipoLinha).has(tipoPagamento)
+
+/** Tipos de linha que a busca procura: `cartao` = crédito e débito; `pix` = a pix da maquininha e o saldo MP. */
+export function linhasDaBusca(linha: LinhaProcurada): string[] {
+  const pagamento = linha === 'pix' ? 'pix' : 'cartao_credito'
+  return Object.keys(PAGAMENTOS_DA_LINHA).filter(tipo => linhaServePagamento(tipo, pagamento))
+}
+
+// #307: recusa da linha de saldo MP quando a venda não tem PIX. A tela e o teste leem esta frase.
+export const VENDA_SEM_PIX_PARA_SALDO = 'Esta venda não tem pagamento PIX para o saldo do Mercado Pago.'

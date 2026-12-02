@@ -468,6 +468,8 @@ export const regrasFiscaisSaida = pgTable('regras_fiscais_saida', {
   /** Lei da Transparencia: % aproximado de tributos (tabela do IBPT). */
   ibptFederal:              numeric('ibpt_federal', { precision: 5, scale: 2 }),
   ibptEstadual:             numeric('ibpt_estadual', { precision: 5, scale: 2 }),
+  /** #439: informações adicionais com a revisão "o que acontecer primeiro" e o ano da moto. Desligado por padrão. */
+  nfAnoRevisao:             boolean('nf_ano_revisao').notNull().default(false),
   atualizadoEm:             timestamp('atualizado_em', { withTimezone: true }).notNull().defaultNow(),
 })
 

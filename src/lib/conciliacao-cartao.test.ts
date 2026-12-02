@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { linhaEstornada, rotuloCurtoDaLinha, rotuloDaLinha } from './conciliacao-cartao'
+import { linhaEstornada, linhaServePagamento, linhasDaBusca, rotuloCurtoDaLinha, rotuloDaLinha } from './conciliacao-cartao'
 
 test('rótulo curto da linha na lista da conciliação', () => {
   assert.equal(rotuloCurtoDaLinha('credito', 3), 'Cré 3x')
@@ -20,4 +20,19 @@ test('rótulo da linha na sugestão do painel de pagamentos', () => {
 test('linhaEstornada: só o status de estorno do Mercado Pago', () => {
   assert.equal(linhaEstornada('estornado'), true)
   for (const status of ['aprovado', 'approved', '']) assert.equal(linhaEstornada(status), false)
+})
+
+// #307: a tabela de quem cobre o quê. Saldo MP cobre PIX e não cartão; crédito e débito seguem cobrindo cartão.
+test('linhaServePagamento: saldo MP e pix cobrem PIX; crédito e débito cobrem cartão e não PIX', () => {
+  assert.equal(linhaServePagamento('saldo_mp', 'pix'), true)
+  assert.equal(linhaServePagamento('saldo_mp', 'cartao_credito'), false)
+  assert.equal(linhaServePagamento('pix', 'pix'), true)
+  assert.equal(linhaServePagamento('credito', 'pix'), false)
+  assert.equal(linhaServePagamento('credito', 'link_pagamento'), true)
+  assert.equal(linhaServePagamento(undefined, 'cartao_debito'), true)
+})
+
+test('linhasDaBusca: a busca de cartão não traz saldo MP; a busca de PIX traz', () => {
+  assert.deepEqual([...linhasDaBusca('cartao')].sort(), ['credito', 'debito'])
+  assert.deepEqual([...linhasDaBusca('pix')].sort(), ['pix', 'saldo_mp'])
 })

@@ -15,6 +15,7 @@ import type { NotaResumo, PreviaNfe } from '../../vendas/nfe-propria-actions'
 import { compradorParaDifal, vendaExigeDifal, type EntradaDifal } from '@/lib/notagateway/difal'
 import { DifalForm } from './difal-form'
 import { RenaveForm } from './renave-form'
+import { AnoDaMotoForm, type AnoDaNota } from './ano-da-moto-form'
 
 type Previa = Extract<PreviaNfe, { ok: true }>
 type Comprador = NonNullable<CorrecaoNf['comprador']>
@@ -29,6 +30,8 @@ type Props = {
   renave: DadosRenave | null
   renaveOrigem: OrigemRenave
   onRenave: (atualizar: (prev: DadosRenave) => DadosRenave) => void
+  /** Ano da moto que não é ciclomotor, quando a opção do grupo está ligada (#439). */
+  anoDaNota: AnoDaNota
   /** DIFAL digitado no painel. Quem pede é esta tela, pelo comprador como ele está sendo corrigido (#247). */
   difal: EntradaDifal
   onDifal: (atualizar: (prev: EntradaDifal) => EntradaDifal) => void
@@ -44,7 +47,7 @@ type Props = {
  * "E o número N?", "O que fazer" quando couber, e o código só em "Detalhes técnicos".
  * A correção grava no cadastro de origem e a nota é remontada dele.
  */
-export function NfeRecusa({ nota, previa, pending, erro, renave, renaveOrigem, onRenave, difal, onDifal, onSalvarEReenviar, onEmitirDeNovo, onVoltar }: Props) {
+export function NfeRecusa({ nota, previa, pending, erro, renave, renaveOrigem, onRenave, anoDaNota, difal, onDifal, onSalvarEReenviar, onEmitirDeNovo, onVoltar }: Props) {
   const tela = telaDaRecusa(nota, previa.exigeRenave)
   const bloqueada = tela.tipo === 'denegada_cliente' || tela.tipo === 'denegada_empresa' || tela.tipo === 'denegada'
   const n = nota.numero
@@ -76,6 +79,7 @@ export function NfeRecusa({ nota, previa, pending, erro, renave, renaveOrigem, o
     `a venda nº ${previa.vendaNumero}`,
     ...(previa.ficha ? ['a ficha fiscal da moto'] : []),
     ...(previa.exigeRenave ? ['os dados do veículo'] : []),
+    ...(previa.nfAnoRevisao && !previa.exigeRenave ? ['o ano do veículo'] : []),
   ])
   const apontados = tela.tipo === 'corrigir' ? tela.abertos : []
   // Moto sem ficha não se corrige aqui: a ficha nasce na conferência.
@@ -150,6 +154,9 @@ export function NfeRecusa({ nota, previa, pending, erro, renave, renaveOrigem, o
               <div className="col-span-2"><RenaveForm dados={renave} origem={renaveOrigem} onChange={onRenave} /></div>
             </Grupo>
           )}
+          {previa.nfAnoRevisao && !previa.exigeRenave && (
+            <div className="rounded-md border border-border p-3"><AnoDaMotoForm anoDaNota={anoDaNota} /></div>
+          )}
           {tela.empresa && <OQueFazerEmpresa podeConfigurar={previa.podeConfigurarFiscal} />}
           <p className="border-l-2 border-border pl-2.5 text-sm text-muted-foreground">
             Salvar corrige também {corrigidos}.
@@ -213,7 +220,7 @@ export function NfeRecusa({ nota, previa, pending, erro, renave, renaveOrigem, o
       <div className="space-y-2">
         {tela.tipo === 'corrigir' && (
           <>
-            <Button onClick={() => reenviar(correcao())} disabled={pending || faltamRenave > 0 || faltaDifal} className="h-11 w-full">Salvar e reenviar{n ? ` nº ${n}` : ''}</Button>
+            <Button onClick={() => reenviar(correcao())} disabled={pending || faltamRenave > 0 || faltaDifal || anoDaNota.falta} className="h-11 w-full">Salvar e reenviar{n ? ` nº ${n}` : ''}</Button>
             <Button variant="outline" onClick={onVoltar} className="h-11 w-full">Fechar</Button>
           </>
         )}

@@ -8,7 +8,7 @@ O MOC 7.0 define o campo Z03 `infCpl` ("Informações Complementares de interess
 
 ## Contrato JSON da Nota Gateway
 
-[Emitir NF-e](https://docs.notagateway.com.br/v2/reference/emitir-nota-fiscal-nfe) (`updatedAt` 2026-06-16): `POST /v2/empresas/{empresaId}/nf-e`; o corpo traz `"informacoesAdicionais": "string"` no nível da nota. A [página de exemplos](https://docs.notagateway.com.br/v2/docs/exemplos-de-emiss%C3%A3o-de-nf-e-produto-ou-conjugada) (`updatedAt` 2026-07-13) mostra o campo com texto livre, com quebra de linha `\r\n`.
+[Emitir NF-e](https://docs.notagateway.com.br/v2/reference/emitir-nota-fiscal-nfe) (`updatedAt` 2026-11-26, lido em 02/12/2026): `POST /v2/empresas/{empresaId}/nf-e`; o corpo traz `"informacoesAdicionais": "string"` no nível da nota. A [página de exemplos](https://docs.notagateway.com.br/v2/docs/exemplos-de-emiss%C3%A3o-de-nf-e-produto-ou-conjugada) (`updatedAt` 2026-11-26, lido em 02/12/2026) mostra o campo com texto livre, com quebra de linha `\r\n`.
 
 ## O que a doc NÃO diz
 
@@ -18,5 +18,6 @@ O MOC 7.0 define o campo Z03 `infCpl` ("Informações Complementares de interess
 ## Onde vive no MOVA
 
 - Texto padrão (garantia + dados da moto): `src/lib/nfe-observacoes.ts`, `observacoesVendaMoto`.
+- Opção do grupo (#439, `regras_fiscais_saida.nf_ano_revisao`, desligada): a revisão sai "o que acontecer primeiro" e a ficha ganha "Ano fabricação/modelo". O ano vem do RENAVE (ciclomotor) ou do formulário, e é conferido em `validarAnosDaNota` (`src/lib/notagateway/veiculo.ts`).
 - Texto editado na prévia (#849): `observacaoDaNota` limita a **4.500** caracteres (decisão do Luis, 12/11/2026), folga de 500 para o texto da NG. Vazio = padrão. Vale só para a nota; o reenvio após recusa lê o texto do payload gravado (`observacaoDoPayload`).
 - Actions: `transmitirNfePropriaAction` e `corrigirEReenviarNfAction` (`src/app/(dashboard)/vendas/nfe-propria-actions.ts`); tela: bloco Tributos de `nfe-propria-painel.tsx`.

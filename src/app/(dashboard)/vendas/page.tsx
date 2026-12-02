@@ -21,14 +21,13 @@ import { AprovacoesPendentesPanel } from './components/aprovacoes-pendentes-pane
 import { VendidasSemVendaPanel } from './components/vendidas-sem-venda-panel'
 import { listarMotosVendidasSemVenda } from '@/lib/motos-vendidas-sem-venda'
 import type { VendaComDetalhes } from '@/lib/queries/vendas'
-import { valorConciliadoManual } from '@/lib/conciliacao-status'
+import { TIPOS_CARTAO, valorConciliadoManual } from '@/lib/conciliacao-status'
 import { descontosDasVendas } from '@/lib/queries/descontos'
 import { percentualDesconto, periodoAnteriorAoRegistro } from '@/lib/desconto'
 import { motoNaoArquivada } from '@/lib/queries/showroom'
 import { podeGerirConciliacao } from '@/lib/conciliacao-papeis'
 
 const ADMINS = ['admin_geral', 'admin_socio']
-const TIPOS_CARTAO_CONC = new Set(['cartao_credito', 'cartao_debito', 'link_pagamento'])
 
 function parseParam(v?: string): string[] {
   if (!v) return []
@@ -45,7 +44,7 @@ function calcConcStats(vendas: VendaComDetalhes[]) {
   return vendas.reduce(
     (acc, v) => {
       const pgtos = (v.pagamentos ?? []) as { tipo: string; valor: number }[]
-      const totalCartao  = pgtos.filter(p => TIPOS_CARTAO_CONC.has(p.tipo)).reduce((a, p) => a + (Number(p.valor) || 0), 0)
+      const totalCartao  = pgtos.filter(p => TIPOS_CARTAO.has(p.tipo)).reduce((a, p) => a + (Number(p.valor) || 0), 0)
       const totalPix     = pgtos.filter(p => p.tipo === 'pix').reduce((a, p) => a + (Number(p.valor) || 0), 0)
       const totalLancado = pgtos.reduce((a, p) => a + (Number(p.valor) || 0), 0)
       const totalNecessa = totalCartao + totalPix

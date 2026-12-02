@@ -8,9 +8,9 @@ import type { AnyPgColumn } from 'drizzle-orm/pg-core'
 import { and, between, inArray, sql } from 'drizzle-orm'
 import type { db } from '@/lib/db'
 import { conciliacoesCartao, ordensServico, vendas, vendasPecas } from '@/lib/db/schema'
-import { tiposDoPagamentoDaLinha, type PgtoOS } from '@/lib/conciliacao-status'
+import type { PgtoOS } from '@/lib/conciliacao-status'
 import { addDias } from '@/lib/calendario'
-import type { TransacaoCartao } from '@/lib/conciliacao-cartao'
+import { MP_BALANCE_LINE_TYPE, tiposDePagamentoDaLinha, type TransacaoCartao } from '@/lib/conciliacao-cartao'
 import { semAlvos, type Alvos } from '@/lib/conciliacao-alvo'
 
 type Db = Pick<typeof db, 'select'>
@@ -70,17 +70,20 @@ export async function casarPorAutorizacao(db: Db, lojaIds: string[], autorizacao
   return alvos
 }
 
-/** Pelo valor: mesmo dia ± 1 dia, valor bruto ±R$ 0,05, mesma qtd de parcelas, no tipo que a linha cobre. */
+/**
+ * Pelo valor: mesmo dia ± 1 dia, valor bruto ±R$ 0,05, mesma qtd de parcelas, no tipo que a linha cobre.
+ * Saldo MP nunca casa sozinho por valor (#307): aparece como opção para vincular.
+ */
 export async function casarPorValor(
   db: Db,
   lojaIds: string[],
   t: { dataTransacao: string; valorBruto: number; parcelas: number; tipo?: string },
 ): Promise<Alvos> {
   const alvos = semAlvos()
-  if (lojaIds.length === 0) return alvos
+  if (lojaIds.length === 0 || t.tipo === MP_BALANCE_LINE_TYPE) return alvos
 
   const naJanela = janelaDoDia(t.dataTransacao)
-  const tipos = tiposDoPagamentoDaLinha(t.tipo)
+  const tipos = tiposDePagamentoDaLinha(t.tipo)
   const casa = (v: { pagamentos: unknown }) => casaPagamento(v.pagamentos, tipos, t.valorBruto, t.parcelas)
 
   const vendasCandidatas = await db

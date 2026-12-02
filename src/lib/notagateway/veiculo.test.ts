@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   chassiValidoRenave, conferirRenave, camposFaltando, converterPotencia, corDenatranSugerida, sugestaoComOrigem, exigeRenave, montarVeiculoNovo, potenciaCvSugerida,
-  sugestaoRenave, validarRenave, type DadosRenave,
+  sugestaoRenave, validarAnosDaNota, validarRenave, type DadosRenave,
 } from './veiculo'
 
 const CHASSI = '9c2abc12345678901'
@@ -218,4 +218,20 @@ test('etapas: todo campo do RENAVE está em exatamente uma, e a contagem por eta
   assert.equal(f.moto + f.modelo + f.operacao, camposFaltando(vazia).length)
   assert.equal(f.operacao, 4)
   assert.deepEqual(faltandoPorParte(PREENCHIDO), { moto: 0, modelo: 0, operacao: 0 })
+})
+
+test('ano da nota (não ciclomotor): 4 dígitos, modelo igual ou um ano depois, faixa até o ano que vem', () => {
+  assert.deepEqual(validarAnosDaNota({ anoFabricacao: ' 2026 ', anoModelo: '2027' }, 2026), { ok: true, anos: { anoFabricacao: '2026', anoModelo: '2027' } })
+  const casos: [{ anoFabricacao: string; anoModelo: string }, RegExp][] = [
+    [{ anoFabricacao: '20a6', anoModelo: '2026' }, /Ano de fabricação: 4 dígitos/],
+    [{ anoFabricacao: '1999', anoModelo: '1999' }, /Ano de fabricação: entre 2000 e 2027/],
+    [{ anoFabricacao: '2028', anoModelo: '2028' }, /Ano de fabricação: entre 2000 e 2027/],
+    [{ anoFabricacao: '2026', anoModelo: '2028' }, /Ano do modelo: igual ao de fabricação ou um ano depois/],
+    [{ anoFabricacao: '2027', anoModelo: '2028' }, /Ano do modelo: até 2027/],
+  ]
+  for (const [anos, erro] of casos) {
+    const r = validarAnosDaNota(anos, 2026)
+    assert.equal(r.ok, false, JSON.stringify(anos))
+    assert.match(r.ok ? '' : r.error, erro)
+  }
 })
