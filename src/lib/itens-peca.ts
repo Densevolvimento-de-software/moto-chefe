@@ -1,10 +1,10 @@
+import { gerarId } from '@/lib/id-de-linha'
+
 /** Peça como a linha de item a enxerga: só o que o preço e o aviso de estoque usam. */
 export type PecaDaLinha = { valor: string; quantidadeEstoque: number }
 
 /** `valor` vazio = usa o preço do catálogo; preenchido = preço ajustado pelo gestor. */
 export type ItemLinha = { id: string; pecaId: string; quantidade: string; valor: string }
-
-export function gerarId() { return Math.random().toString(36).slice(2) }
 
 export function novaLinha(id: string = gerarId()): ItemLinha {
   return { id, pecaId: '', quantidade: '1', valor: '' }
