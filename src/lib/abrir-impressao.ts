@@ -2,7 +2,7 @@
 
 // A janela da impressão não carrega o globals.css: cada var(--x) usada na folha recebe o valor
 // lido de um .tema-claro, para o papel sair claro mesmo com o escuro ligado na tela.
-export function comPaletaClara(html: string) {
+function comPaletaClara(html: string) {
   const nomes = [...new Set(Array.from(html.matchAll(/var\(--([\w-]+)\)/g), (m) => m[1]))]
   const sonda = document.createElement('div')
   sonda.className = 'tema-claro'
