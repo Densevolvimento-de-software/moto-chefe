@@ -19,12 +19,17 @@ export type DadosObservacaoMoto = {
   cor: string | null
 }
 
-export const TEXTO_GARANTIA =
+const REVISAO_PADRAO = '3 MESES OU 2000KM RODADOS'
+const REVISAO_PRIMEIRO = `${REVISAO_PADRAO}, O QUE ACONTECER PRIMEIRO`
+
+const garantiaCom = (revisao: string) =>
   'GARANTIA DE 90 DIAS CONFORME CDC + 9 MESES PARA MOTOR, BATERIA E MODULO ' +
   '(TOTALIZANDO 1 ANO) MANTENDO AS REVISÕES EM DIA. AS REVISÕES DEVERÃO SER ' +
-  'REALIZADAS NO PERÍODO DE 3 MESES OU 2000KM RODADOS. OS DEMAIS COMPONENTES ' +
+  `REALIZADAS NO PERÍODO DE ${revisao}. OS DEMAIS COMPONENTES ` +
   'A GARANTIA É DE 90 DIAS CONFORME CDC. Garantia não cobre danos causados por ' +
   'mau uso da parte do cliente.'
+
+export const TEXTO_GARANTIA = garantiaCom(REVISAO_PADRAO)
 
 /**
  * Opção do grupo (#439): a revisão vale "o que acontecer primeiro" e a ficha traz o ano.
@@ -32,8 +37,6 @@ export const TEXTO_GARANTIA =
  */
 export type OpcaoAnoRevisao = { anoRevisao: true; anos: AnosDaNota | null }
 
-const REVISAO_DO_PADRAO = '3 MESES OU 2000KM RODADOS.'
-const REVISAO_PRIMEIRO = '3 MESES OU 2000KM RODADOS, O QUE ACONTECER PRIMEIRO.'
 
 const anoTexto = (anos: AnosDaNota | null) =>
   anos && anos.anoFabricacao && anos.anoModelo ? `${anos.anoFabricacao}/${anos.anoModelo}` : 'N/I'
@@ -46,7 +49,7 @@ export function textoTemOAno(texto: string, anos: AnosDaNota): boolean {
 
 export function observacoesVendaMoto(d: DadosObservacaoMoto, opcao?: OpcaoAnoRevisao): string {
   const ou = (v: string | null | undefined) => (v && v.trim()) || 'N/I'
-  const garantia = opcao ? TEXTO_GARANTIA.replace(REVISAO_DO_PADRAO, REVISAO_PRIMEIRO) : TEXTO_GARANTIA
+  const garantia = opcao ? garantiaCom(REVISAO_PRIMEIRO) : TEXTO_GARANTIA
   const dadosVeiculo = [
     `Marca: ${ou(d.marca)}`,
     `Modelo: ${ou(d.modeloNome)}`,
