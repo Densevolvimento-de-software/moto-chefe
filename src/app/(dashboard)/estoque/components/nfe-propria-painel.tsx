@@ -7,13 +7,13 @@ import { Button, buttonVariants } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import { LIMITE_OBSERVACAO_NF, observacaoDaNota, observacoesVendaMoto, textoTemOAno, type AnosModelo } from '@/lib/nfe-observacoes'
+import { LIMITE_OBSERVACAO_NF, observacaoDaNota, observacoesVendaMoto, textoTemOAno } from '@/lib/nfe-observacoes'
 import { hojeBrt } from '@/lib/data-venda'
 import { ehFinal, recusaParaAbrir, ehRecusada, emCancelamento, podeDescartarTentativa } from '@/lib/notagateway/status'
 import { NfSaidaCard } from './nf-saida-card'
 import { RenaveForm } from './renave-form'
 import { AnoDaMotoForm, type AnoDaNota } from './ano-da-moto-form'
-import { camposFaltando, faltandoPorParte, PARTES_RENAVE, operacaoExigeEntrega, validarAnosDaNota, type DadosRenave, type OrigemRenave } from '@/lib/notagateway/veiculo'
+import { camposFaltando, faltandoPorParte, PARTES_RENAVE, operacaoExigeEntrega, validarAnosDaNota, type AnosDaNota, type DadosRenave, type OrigemRenave } from '@/lib/notagateway/veiculo'
 import { NfeRecusa } from './nfe-recusa'
 import { TransporteForm } from './transporte-form'
 import { DifalForm } from './difal-form'
@@ -80,7 +80,7 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado }: 
   const [renaveOrigem, setRenaveOrigem] = useState<OrigemRenave>({})
   const [transporte, setTransporte] = useState<DadosTransporte>(DADOS_TRANSPORTE_VAZIOS)
   // #439: moto que não é ciclomotor com a opção do grupo. O ano vai na observação da nota.
-  const [anoNota, setAnoNota] = useState<AnosModelo>({ anoFabricacao: '', anoModelo: '' })
+  const [anoNota, setAnoNota] = useState<AnosDaNota>({ anoFabricacao: '', anoModelo: '' })
   // Venda para outro estado a não contribuinte: alíquota interna do destino e FCP, digitados aqui (#247).
   const [difal, setDifal] = useState<EntradaDifal>({ aliquotaInterna: '', fcp: '' })
   // Ciclomotor: uma etapa por vez (Desta moto, Do modelo, Da operação) e depois a conferência.

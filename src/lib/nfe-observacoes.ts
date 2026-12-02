@@ -5,6 +5,8 @@
  * divergirem enquanto convivem.
  */
 
+import type { AnosDaNota } from './notagateway/veiculo'
+
 export type DadosObservacaoMoto = {
   marca: string | null
   modeloNome: string | null
@@ -24,23 +26,21 @@ export const TEXTO_GARANTIA =
   'A GARANTIA É DE 90 DIAS CONFORME CDC. Garantia não cobre danos causados por ' +
   'mau uso da parte do cliente.'
 
-export type AnosModelo = { anoFabricacao: string; anoModelo: string }
-
 /**
  * Opção do grupo (#439): a revisão vale "o que acontecer primeiro" e a ficha traz o ano.
  * Sem a opção (quase todas as Contas, e o rascunho do Bling), o texto é o de sempre.
  */
-export type OpcaoAnoRevisao = { anoRevisao: true; anos: AnosModelo | null }
+export type OpcaoAnoRevisao = { anoRevisao: true; anos: AnosDaNota | null }
 
 const REVISAO_DO_PADRAO = '3 MESES OU 2000KM RODADOS.'
 const REVISAO_PRIMEIRO = '3 MESES OU 2000KM RODADOS, O QUE ACONTECER PRIMEIRO.'
 
-const anoTexto = (anos: AnosModelo | null) =>
+const anoTexto = (anos: AnosDaNota | null) =>
   anos && anos.anoFabricacao && anos.anoModelo ? `${anos.anoFabricacao}/${anos.anoModelo}` : 'N/I'
-const linhaDoAno = (anos: AnosModelo | null) => `Ano fabricação/modelo: ${anoTexto(anos)}`
+const linhaDoAno = (anos: AnosDaNota | null) => `Ano fabricação/modelo: ${anoTexto(anos)}`
 
 /** O texto editado traz a linha do ano que está sendo usado? (a tela avisa, não bloqueia) */
-export function textoTemOAno(texto: string, anos: AnosModelo): boolean {
+export function textoTemOAno(texto: string, anos: AnosDaNota): boolean {
   return texto.split('\n').includes(linhaDoAno(anos))
 }
 
@@ -104,7 +104,7 @@ export function observacaoEditada(anterior: string | null, padrao: string): stri
 }
 
 /** O ano que foi numa tentativa gravada, para o reenvio já trazer os campos preenchidos (#439). */
-export function anosDaObservacao(texto: string | null): AnosModelo | null {
+export function anosDaObservacao(texto: string | null): AnosDaNota | null {
   const m = /^Ano fabricação\/modelo: (\d{4})\/(\d{4})$/m.exec(texto ?? '')
   return m ? { anoFabricacao: m[1], anoModelo: m[2] } : null
 }

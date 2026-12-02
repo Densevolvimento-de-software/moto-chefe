@@ -1,14 +1,14 @@
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import type { AnosModelo } from '@/lib/nfe-observacoes'
+import type { AnosDaNota } from '@/lib/notagateway/veiculo'
 
 /** O ano da moto que não é ciclomotor (#439). `erro` aparece só com o ano já digitado e inválido. */
 export type AnoDaNota = {
-  anos: AnosModelo
+  anos: AnosDaNota
   erro: string | null
   /** Ano faltando ou inválido: a nota não sai. */
   falta: boolean
-  onChange: (patch: Partial<AnosModelo>) => void
+  onChange: (patch: Partial<AnosDaNota>) => void
 }
 
 export function AnoDaMotoForm({ anoDaNota }: { anoDaNota: AnoDaNota }) {

@@ -13,7 +13,7 @@ import { vendasComCertificadoBateria } from '@/lib/queries/certificado-bateria'
 import { situacaoNfDaVenda } from '@/lib/assinatura/consulta'
 import { motivoBloqueioNf } from '@/lib/assinatura/nf'
 import { normalizarCest } from '@/lib/nfe-fiscal'
-import { anosDaObservacao, observacaoDaNota, observacaoDoPayload, observacaoEditada, observacoesVendaMoto, type AnosModelo, type DadosObservacaoMoto } from '@/lib/nfe-observacoes'
+import { anosDaObservacao, observacaoDaNota, observacaoDoPayload, observacaoEditada, observacoesVendaMoto, type DadosObservacaoMoto } from '@/lib/nfe-observacoes'
 import { difalDaVenda, montarNfeVendaMoto, type DadosVendaMoto, type RegraSaida } from '@/lib/notagateway/payload'
 import { compradorParaDifal, vendaExigeDifal, type EntradaDifal } from '@/lib/notagateway/difal'
 import { formaPagamentoNfe, idExternoNfe, pendenciasDaVenda, tipoPessoa, type PagamentoMova } from '@/lib/notagateway/venda'
@@ -27,7 +27,7 @@ import { divergenciaDeAmbiente } from '@/lib/notagateway/ambiente'
 import { travaDoPapel } from '@/lib/cancelar-venda'
 import { disponibilidadeDoGrupo, SEM_EMISSAO, type DisponibilidadeNf } from '@/lib/notagateway/disponibilidade'
 import { formatarCpfCnpj, isIndicadorIe } from '@/lib/documento'
-import { conferirRenave, exigeRenave, montarVeiculoNovo, operacaoExigeEntrega, validarAnosDaNota, type DadosRenave, type OrigemRenave } from '@/lib/notagateway/veiculo'
+import { conferirRenave, exigeRenave, montarVeiculoNovo, operacaoExigeEntrega, validarAnosDaNota, type AnosDaNota, type DadosRenave, type OrigemRenave } from '@/lib/notagateway/veiculo'
 import { gravarRenaveDaMoto, renaveComOrigem, SEM_VENDA } from '@/lib/renave-da-moto'
 import { gravarCorrecaoDaNf, type CorrecaoNf } from '@/lib/notagateway/correcao'
 import { notaSaidaDoUsuario } from '@/lib/nota-saida-do-usuario'
@@ -100,7 +100,7 @@ export type PreviaNfe =
       /** Observação editada que foi na recusa em aberto; nula quando foi o texto padrão. */
       observacaoAnterior: string | null
       /** Os anos da tentativa recusada: o reenvio abre com eles preenchidos (#439). */
-      anosAnteriores: AnosModelo | null
+      anosAnteriores: AnosDaNota | null
       resumo: {
         cliente: { nome: string; documento: string; endereco: string; email: string | null }
         produto: { descricao: string; ncm: string; cest: string; cfop: string; cst: string; origemEntrada: string; origemSaida: string }
@@ -240,7 +240,7 @@ type Emissao = Awaited<ReturnType<typeof montarEmissao>>
  * O texto editado na prévia continua valendo no lugar do padrão.
  */
 function textoDaObservacao(
-  e: Emissao, renave: DadosRenave | null, anoNota: AnosModelo | null | undefined, editada: string | null | undefined,
+  e: Emissao, renave: DadosRenave | null, anoNota: AnosDaNota | null | undefined, editada: string | null | undefined,
 ): { ok: true; texto: string } | { ok: false; error: string } {
   if (!e.nfAnoRevisao) return observacaoDaNota(editada, e.observacao)
   const entrada = renave ? { anoFabricacao: renave.anoFabricacao, anoModelo: renave.anoModelo } : anoNota
@@ -469,7 +469,7 @@ export async function salvarCestMotoAction(motoId: string, cestBruto: string): P
  */
 export async function corrigirEReenviarNfAction(
   motoId: string, correcao: CorrecaoNf, renave?: DadosRenave | null, transporte?: DadosTransporte, observacao?: string | null,
-  difal?: EntradaDifal | null, anoNota?: AnosModelo | null,
+  difal?: EntradaDifal | null, anoNota?: AnosDaNota | null,
 ): Promise<ResultadoTransmissao> {
   try {
     const usuario = await exigirPapel('corrigir')
@@ -579,7 +579,7 @@ async function resumoDaNota(id: string): Promise<NotaResumo> {
  */
 export async function transmitirNfePropriaAction(
   motoId: string, renave?: DadosRenave | null, transporte?: DadosTransporte, observacao?: string | null,
-  difal?: EntradaDifal | null, anoNota?: AnosModelo | null,
+  difal?: EntradaDifal | null, anoNota?: AnosDaNota | null,
 ): Promise<ResultadoTransmissao> {
   let notaId: string | null = null
   try {
