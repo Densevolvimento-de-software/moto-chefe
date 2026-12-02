@@ -164,7 +164,7 @@ function casarCartaoPorLinha(pgtos: PgtoOS[], resultado: CoberturaPgto[], usados
   // Cartão pela autorização: é a transação certa, mesmo que o valor tenha vindo
   // diferente. Cobre o que a operadora reportou — a diferença fica visível na tela.
   pgtos.forEach((p, i) => {
-    if (!TIPOS_CARTAO.has(p.tipo) || !p.autorizacao || resultado[i].conciliado) return
+    if (!TIPOS_CARTAO.has(p.tipo) || !p.autorizacao || resultado[i].conciliado || resultado[i].coberto > 0) return
     const m = linhas.find(c => !usados.has(c.id) && c.autorizacao === p.autorizacao)
     if (m) { resultado[i].coberto = Number(m.valorBruto); usados.add(m.id) }
   })

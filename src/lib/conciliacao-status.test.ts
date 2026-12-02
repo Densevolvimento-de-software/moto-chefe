@@ -628,6 +628,16 @@ test('#307 r2: venda sem PIX com saldo ligado fica igual à dev em todos os arra
 })
 
 // #307 r2: com PIX na venda, o saldo casa PIX por valor primeiro; cartão só leva o que sobra (decisão (c) e P2).
+// #307 r3: o saldo com a mesma autorização de um cartão já coberto pela linha de crédito não pode sobrescrever o cartão.
+test('#307 r3: saldo com a mesma autorização não sobrescreve o cartão já coberto pela linha de crédito', () => {
+  const pgtos: PgtoOS[] = [
+    cartao(40, 'cartao_credito', 'B'),
+    { tipo: 'pix', valor: 500, conciliadoManual: { motivo: 'Caiu na conta', porId: 'u1', porNome: 'Teste', em: '2026-12-01' } },
+  ]
+  const concs = [{ id: 'c1', autorizacao: 'B', valorBruto: 80, tipo: 'credito' }, { id: 's1', autorizacao: 'B', valorBruto: 500, tipo: 'saldo_mp' }]
+  assert.equal(resumoCobertura(matchPagamentos(pgtos, concs, []).slice(0, 1)), 'C80')
+})
+
 test('#307 r2: venda com PIX e saldo ligado segue a ordem nova', () => {
   const casos: [string, PgtoOS[], ReturnType<typeof saldo>[], string][] = [
     ['cartão 150 + PIX 80 + saldo 150', [cartao(150), { tipo: 'pix', valor: 80 }], [saldo('s1', 150)], 'C150 p0'],
