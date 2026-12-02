@@ -1,4 +1,5 @@
 import { dataPuraBr } from '@/lib/data-venda'
+import { centavos } from '@/lib/centavos'
 import { esc } from '@/lib/html'
 import { fmtBRL } from '@/lib/preco-minimo'
 import { linhasValidas, precoDaLinha, quantidadeDaLinha, type ItemLinha, type PecaDaLinha } from '@/lib/itens-peca'
@@ -10,8 +11,6 @@ export const CLIENTE_NAO_INFORMADO = 'Não informado'
 export type PecaDoOrcamento = PecaDaLinha & { id: string; nome: string }
 export type LinhaDoOrcamento = { nome: string; quantidade: number; unitario: number; subtotal: number }
 
-const emCentavos = (v: number) => Math.round(v * 100) / 100
-
 export function linhasDoOrcamento(
   itens: readonly ItemLinha[],
   pecas: readonly PecaDoOrcamento[],
@@ -21,13 +20,13 @@ export function linhasDoOrcamento(
     const peca = pecas.find(p => p.id === item.pecaId)
     if (!peca) return []
     // Só gestor muda o preço: o valor que vier no estado de quem não pode é ignorado.
-    const unitario = emCentavos(precoDaLinha(podeDefinirPreco ? item : { ...item, valor: '' }, peca))
+    const unitario = centavos(precoDaLinha(podeDefinirPreco ? item : { ...item, valor: '' }, peca))
     const quantidade = quantidadeDaLinha(item)
-    return [{ nome: peca.nome, quantidade, unitario, subtotal: emCentavos(unitario * quantidade) }]
+    return [{ nome: peca.nome, quantidade, unitario, subtotal: centavos(unitario * quantidade) }]
   })
 }
 
-export const totalDoOrcamento = (linhas: readonly LinhaDoOrcamento[]) => emCentavos(linhas.reduce((s, l) => s + l.subtotal, 0))
+export const totalDoOrcamento = (linhas: readonly LinhaDoOrcamento[]) => centavos(linhas.reduce((s, l) => s + l.subtotal, 0))
 
 export type DadosDaFolha = {
   razaoSocial: string
