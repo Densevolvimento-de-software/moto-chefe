@@ -557,3 +557,107 @@ test('mesmoResumoDaForcada: igual em centavos; valor, linha a mais ou forma estr
     { linhas: [{ valor: 1000, marcado: 600 }, { valor: 500, marcado: 100 }], cobre: 400 }, null, undefined, 'x', { linhas: 'x', cobre: 400 }])
     assert.equal(mesmoResumoDaForcada(r, visto), false, JSON.stringify(visto))
 })
+
+// #307: linha de saldo Mercado Pago (tipo 'saldo_mp') cobre pagamento PIX quando ligada, e cada linha cobre um pagamento só.
+test('#307 matchPagamentos: saldo MP ligado cobre o pagamento PIX de mesmo valor', () => {
+  const pgtos: PgtoOS[] = [{ tipo: 'pix', valor: 150 }]
+  const concs = [{ id: 's1', autorizacao: null, valorBruto: 150, tipo: 'saldo_mp' }]
+  assert.equal(matchPagamentos(pgtos, concs, [])[0].conciliado, true)
+})
+
+test('#307 matchPagamentos: saldo MP já ligado segue cobrindo pagamento de cartão (vínculo legado)', () => {
+  const pgtos: PgtoOS[] = [{ tipo: 'cartao_credito', valor: 150 }]
+  const concs = [{ id: 's1', autorizacao: null, valorBruto: 150, tipo: 'saldo_mp' }]
+  assert.equal(matchPagamentos(pgtos, concs, [])[0].conciliado, true)
+})
+
+test('#307 matchPagamentos: uma linha de saldo MP cobre um pagamento só, cartão ou PIX', () => {
+  const pgtos: PgtoOS[] = [{ tipo: 'cartao_credito', valor: 150 }, { tipo: 'pix', valor: 150 }]
+  const concs = [{ id: 's1', autorizacao: null, valorBruto: 150, tipo: 'saldo_mp' }]
+  assert.equal(matchPagamentos(pgtos, concs, []).filter(c => c.conciliado).length, 1)
+})
+
+test('#307 matchPagamentos: com PIX pendente na venda, saldo MP ligado cobre o PIX e não o cartão de mesmo valor', () => {
+  const pgtos: PgtoOS[] = [{ tipo: 'cartao_credito', valor: 150 }, { tipo: 'pix', valor: 150 }]
+  const concs = [{ id: 's1', autorizacao: null, valorBruto: 150, tipo: 'saldo_mp' }]
+  assert.deepEqual(conciliados(matchPagamentos(pgtos, concs, [])), [false, true])
+})
+
+test('#307 matchPagamentos: saldo MP ligado não vai para o PIX de outro valor; cobre o cartão que casa e o PIX fica pendente', () => {
+  const pgtos: PgtoOS[] = [{ tipo: 'cartao_credito', valor: 150 }, { tipo: 'pix', valor: 80 }]
+  const concs = [{ id: 's1', autorizacao: null, valorBruto: 150, tipo: 'saldo_mp' }]
+  assert.deepEqual(conciliados(matchPagamentos(pgtos, concs, [])), [true, false])
+})
+
+// #307 r2: saldo ligado em venda SEM PIX tem de cobrir igual à dev (rateio incluso). Esperados capturados rodando a
+// dev (origin/dev) com os mesmos arranjos. Formato: C = conciliado, p = pendente, número = coberto.
+const resumoCobertura = (r: { conciliado: boolean; coberto: number }[]) =>
+  r.map(x => `${x.conciliado ? 'C' : 'p'}${Math.round(x.coberto)}`).join(' ')
+const saldo = (id: string, valorBruto: number, autorizacao: string | null = null) => ({ id, autorizacao, valorBruto, tipo: 'saldo_mp' })
+const credito = (id: string, valorBruto: number) => ({ id, autorizacao: null, valorBruto, tipo: 'credito' })
+const cartao = (valor: number, tipo = 'cartao_credito', autorizacao?: string): PgtoOS => ({ tipo, valor, ...(autorizacao ? { autorizacao } : {}) })
+
+test('#307 r2: cartão 300 com 2 saldos ligados de 150 fica conciliado pelo rateio', () => {
+  assert.equal(resumoCobertura(matchPagamentos([cartao(300)], [saldo('s1', 150), saldo('s2', 150)], [])), 'C300')
+})
+
+test('#307 r2: venda sem PIX com saldo ligado fica igual à dev em todos os arranjos', () => {
+  const casos: [string, PgtoOS[], ReturnType<typeof saldo>[] | ReturnType<typeof saldo | typeof credito>[], { id: string; valor: number }[], string][] = [
+    ['cartão 300 + saldo 300', [cartao(300)], [saldo('s1', 300)], [], 'C300'],
+    ['cartão 300 + saldo 300, mesma autorização', [cartao(300, 'cartao_credito', 'A1')], [saldo('s1', 300, 'A1')], [], 'C300'],
+    ['cartão 300 + saldo 290', [cartao(300)], [saldo('s1', 290)], [], 'p290'],
+    ['cartão 300 + 2 saldos 150', [cartao(300)], [saldo('s1', 150), saldo('s2', 150)], [], 'C300'],
+    ['cartão 300 + 3 saldos 100', [cartao(300)], [saldo('s1', 100), saldo('s2', 100), saldo('s3', 100)], [], 'C300'],
+    ['cartão 150 aut A1 + saldo 140 aut A1', [cartao(150, 'cartao_credito', 'A1')], [saldo('s1', 140, 'A1')], [], 'p140'],
+    ['2 cartões 150 + saldo 300 (cobrança agregada)', [cartao(150), cartao(150)], [saldo('s1', 300)], [], 'C150 C150'],
+    ['2 cartões 150 + 2 saldos 150', [cartao(150), cartao(150)], [saldo('s1', 150), saldo('s2', 150)], [], 'C150 C150'],
+    ['cartão 300 + crédito real 100 + saldo 200', [cartao(300)], [credito('c1', 100), saldo('s1', 200)], [], 'C300'],
+    ['cartão 300 + crédito real 300 + saldo 300', [cartao(300)], [credito('c1', 300), saldo('s1', 300)], [], 'C300'],
+    ['cartão 150 + 2 saldos 150', [cartao(150)], [saldo('s1', 150), saldo('s2', 150)], [], 'C150'],
+    ['cartão 150 + dinheiro 50 + saldo 150', [cartao(150), { tipo: 'dinheiro', valor: 50 }], [saldo('s1', 150)], [], 'C150 p0'],
+    ['débito 200 aut A + saldo 200 aut B', [cartao(200, 'cartao_debito', 'A')], [saldo('s1', 200, 'B')], [], 'C200'],
+    ['link de pagamento 150 + saldo 150', [cartao(150, 'link_pagamento')], [saldo('s1', 150)], [], 'C150'],
+    ['cartão 300 + saldo 300 + PIX do banco 300 sem pagamento PIX', [cartao(300)], [saldo('s1', 300)], [{ id: 'b1', valor: 300 }], 'C300'],
+    ['cartão 300 + 2 créditos reais 150 + saldo 150', [cartao(300)], [credito('c1', 150), credito('c2', 150), saldo('s1', 150)], [], 'C300'],
+    ['só saldo, sem pagamento', [], [saldo('s1', 150)], [], ''],
+  ]
+  const diferem = casos
+    .map(([nome, pgtos, concs, banco, esperado]) => ({ nome, esperado, obtido: resumoCobertura(matchPagamentos(pgtos, concs, banco)) }))
+    .filter(c => c.obtido !== c.esperado)
+  assert.deepEqual(diferem, [])
+})
+
+// #307 r2: com PIX na venda, o saldo casa PIX por valor primeiro; cartão só leva o que sobra (decisão (c) e P2).
+// #307 r3: o saldo com a mesma autorização de um cartão já coberto pela linha de crédito não pode sobrescrever o cartão.
+test('#307 r3: saldo com a mesma autorização não sobrescreve o cartão já coberto pela linha de crédito', () => {
+  const pgtos: PgtoOS[] = [
+    cartao(40, 'cartao_credito', 'B'),
+    { tipo: 'pix', valor: 500, conciliadoManual: { motivo: 'Caiu na conta', porId: 'u1', porNome: 'Teste', em: '2026-12-01' } },
+  ]
+  const concs = [{ id: 'c1', autorizacao: 'B', valorBruto: 80, tipo: 'credito' }, { id: 's1', autorizacao: 'B', valorBruto: 500, tipo: 'saldo_mp' }]
+  assert.equal(resumoCobertura(matchPagamentos(pgtos, concs, []).slice(0, 1)), 'C80')
+})
+
+test('#307 r2: venda com PIX e saldo ligado segue a ordem nova', () => {
+  const casos: [string, PgtoOS[], ReturnType<typeof saldo>[], string][] = [
+    ['cartão 150 + PIX 80 + saldo 150', [cartao(150), { tipo: 'pix', valor: 80 }], [saldo('s1', 150)], 'C150 p0'],
+    ['cartão 150 + PIX 150 + saldo 150', [cartao(150), { tipo: 'pix', valor: 150 }], [saldo('s1', 150)], 'p0 C150'],
+    ['cartão 300 + PIX 500 + 2 saldos 150', [cartao(300), { tipo: 'pix', valor: 500 }], [saldo('s1', 150), saldo('s2', 150)], 'C300 p0'],
+    ['PIX 150 + saldo 150', [{ tipo: 'pix', valor: 150 }], [saldo('s1', 150)], 'C150'],
+    ['PIX 80 + saldo 150', [{ tipo: 'pix', valor: 80 }], [saldo('s1', 150)], 'C80'],
+    ['PIX 150 + PIX 150 + saldo 150', [{ tipo: 'pix', valor: 150 }, { tipo: 'pix', valor: 150 }], [saldo('s1', 150)], 'C150 p0'],
+    ['cartão 150 + PIX 80 + saldo 80', [cartao(150), { tipo: 'pix', valor: 80 }], [saldo('s1', 80)], 'p0 C80'],
+    ['cartão 100 + PIX 40 + saldo 150: o resto do saldo não vai ao PIX', [cartao(100), { tipo: 'pix', valor: 40 }], [saldo('s1', 150)], 'C100 p0'],
+  ]
+  const diferem = casos
+    .map(([nome, pgtos, concs, esperado]) => ({ nome, esperado, obtido: resumoCobertura(matchPagamentos(pgtos, concs, [])) }))
+    .filter(c => c.obtido !== c.esperado)
+  assert.deepEqual(diferem, [])
+})
+
+test('#307 estornosDosPagamentos: estorno de saldo MP marca o pagamento PIX de mesmo valor', () => {
+  const pgtos: PgtoOS[] = [{ tipo: 'pix', valor: 150 }]
+  const cobertura = [{ conciliado: false, coberto: 0 }]
+  const estornos = [{ id: 'e1', valorBruto: '150.00', tipo: 'saldo_mp' }]
+  assert.deepEqual(estornosDosPagamentos(pgtos, cobertura, estornos), [true])
+})

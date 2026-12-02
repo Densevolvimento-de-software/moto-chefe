@@ -3,14 +3,14 @@ import { useState, useTransition } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Link2, Link2Off, Loader2, CheckCircle2, Search } from 'lucide-react'
+import { Info, Link2, Link2Off, Loader2, CheckCircle2, Search } from 'lucide-react'
 import { buscarVendasParaVincular, buscarVendaManual, vincularVendaAction, desvincularVendaAction, forcadaDaLinhaAction } from '../actions'
 import { ConfirmarForcadaDaLinha } from './forcada-da-linha'
 import { dataPuraBr } from '@/lib/data-venda'
 import { brl } from '@/lib/dashboard-painel'
 import { cn } from '@/lib/utils'
-import { LINHA_PIX } from '@/lib/conciliacao-cartao'
-import { COMPLETA_FORCADA, tiposDoPagamentoDaLinha, type ForcadaQueOPixCompleta } from '@/lib/conciliacao-status'
+import { LINHA_PIX, MP_BALANCE_LINE_TYPE, tiposDePagamentoDaLinha } from '@/lib/conciliacao-cartao'
+import { COMPLETA_FORCADA, type ForcadaQueOPixCompleta } from '@/lib/conciliacao-status'
 import { rotuloDoAlvoNaFrase } from '@/lib/forcada-frases'
 import { siglaDoAlvo, type AlvoTipo } from '@/lib/conciliacao-alvo'
 
@@ -132,9 +132,15 @@ export function BotaoDesvincular({ conciliacaoId, rotulo, tamanho, onForcada }: 
   )
 }
 
+// #307 (protótipo P7, variante C): textos da linha de saldo MP.
+const AVISO_SALDO = 'O saldo do Mercado Pago só liga a venda com PIX. Venda com o mesmo valor não é ligada sozinha.'
+const VAZIO_SALDO = 'Nenhuma venda com PIX para este valor e data. A linha de saldo segue pendente até ter uma venda com PIX.'
+
 export function VincularVendaButton({ conciliacaoId, dataRef, valorRef, vendaVinculada, tipoVinculado, tipoLinha, tamanho }: Props) {
-  const tiposDaLinha = tiposDoPagamentoDaLinha(tipoLinha)
+  const tiposDaLinha = tiposDePagamentoDaLinha(tipoLinha)
   const linhaPix = tipoLinha === LINHA_PIX
+  const linhaSaldo = tipoLinha === MP_BALANCE_LINE_TYPE
+  const valorFormatado = valorRef.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
   const [open, setOpen]               = useState(false)
   const [vendas, setVendas]           = useState<Venda[]>([])
   const [carregando, setCarregando]   = useState(false)
@@ -266,9 +272,16 @@ export function VincularVendaButton({ conciliacaoId, dataRef, valorRef, vendaVin
               {linhaPix && <span className="rounded bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground">PIX na maquininha</span>}
             </div>
             <p className="text-sm text-muted-foreground">
-              Recebimento de{' '}
-              <span className="font-semibold">{valorRef.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</span>
-              {' '}em {dataPuraBr(dataRef)}
+              {linhaSaldo ? (
+                <>
+                  <span className="hidden sm:inline">Linha: </span>
+                  Saldo Mercado Pago, <span className="font-semibold">{valorFormatado}</span>, {dataPuraBr(dataRef)}
+                </>
+              ) : (
+                <>
+                  Recebimento de <span className="font-semibold">{valorFormatado}</span> em {dataPuraBr(dataRef)}
+                </>
+              )}
             </p>
           </DialogHeader>
 
@@ -278,6 +291,13 @@ export function VincularVendaButton({ conciliacaoId, dataRef, valorRef, vendaVin
               Sugestões por valor
             </p>
 
+            {linhaSaldo && (
+              <div className="mb-3 flex items-start gap-2 rounded-lg bg-primary-soft px-3 py-2 text-sm text-foreground">
+                <Info size={16} className="mt-0.5 shrink-0 text-primary-text" />
+                <span>{AVISO_SALDO}</span>
+              </div>
+            )}
+
             {carregando && (
               <div className="flex items-center justify-center py-6">
                 <Loader2 size={20} className="animate-spin text-muted-foreground" />
@@ -286,7 +306,7 @@ export function VincularVendaButton({ conciliacaoId, dataRef, valorRef, vendaVin
 
             {!carregando && vendas.length === 0 && (
               <p className="text-sm text-muted-foreground py-2">
-                {linhaPix ? 'Nenhuma venda com PIX no valor exato encontrada.' : 'Nenhuma venda com cartão no valor exato encontrada.'}
+                {linhaSaldo ? VAZIO_SALDO : linhaPix ? 'Nenhuma venda com PIX no valor exato encontrada.' : 'Nenhuma venda com cartão no valor exato encontrada.'}
               </p>
             )}
 
