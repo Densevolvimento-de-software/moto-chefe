@@ -583,6 +583,12 @@ test('#307 matchPagamentos: com PIX pendente na venda, saldo MP ligado cobre o P
   assert.deepEqual(conciliados(matchPagamentos(pgtos, concs, [])), [false, true])
 })
 
+test('#307 matchPagamentos: saldo MP ligado não vai para o PIX de outro valor; cobre o cartão que casa e o PIX fica pendente', () => {
+  const pgtos: PgtoOS[] = [{ tipo: 'cartao_credito', valor: 150 }, { tipo: 'pix', valor: 80 }]
+  const concs = [{ id: 's1', autorizacao: null, valorBruto: 150, tipo: 'saldo_mp' }]
+  assert.deepEqual(conciliados(matchPagamentos(pgtos, concs, [])), [true, false])
+})
+
 test('#307 estornosDosPagamentos: estorno de saldo MP marca o pagamento PIX de mesmo valor', () => {
   const pgtos: PgtoOS[] = [{ tipo: 'pix', valor: 150 }]
   const cobertura = [{ conciliado: false, coberto: 0 }]

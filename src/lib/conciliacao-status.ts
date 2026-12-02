@@ -159,8 +159,8 @@ function restoDaForcadaParcial(p: PgtoOS): number {
   return resto > 0.05 ? resto : 0
 }
 
-// Cartão casa pela autorização, depois pelo valor, e o que sobra rateia. `linhas` são só as que cobrem cartão.
-function cobrirCartao(pgtos: PgtoOS[], resultado: CoberturaPgto[], usados: Set<string>, linhas: ConcMatch[]): void {
+// Cartão casa pela autorização e depois pelo valor. `linhas` são só as que podem cobrir cartão.
+function casarCartaoPorLinha(pgtos: PgtoOS[], resultado: CoberturaPgto[], usados: Set<string>, linhas: ConcMatch[]): void {
   // Cartão pela autorização: é a transação certa, mesmo que o valor tenha vindo
   // diferente. Cobre o que a operadora reportou — a diferença fica visível na tela.
   pgtos.forEach((p, i) => {
@@ -174,7 +174,10 @@ function cobrirCartao(pgtos: PgtoOS[], resultado: CoberturaPgto[], usados: Set<s
     const m = linhas.find(c => !usados.has(c.id) && Math.abs(Number(c.valorBruto) - p.valor) <= 0.05)
     if (m) { resultado[i].coberto = Number(m.valorBruto); usados.add(m.id) }
   })
+}
 
+// Transação que não casou com nenhuma linha rateia no que falta.
+function rateiaCartao(pgtos: PgtoOS[], resultado: CoberturaPgto[], usados: Set<string>, linhas: ConcMatch[]): void {
   // Transações vinculadas à venda que não casaram com nenhuma linha (ex.: uma cobrança
   // agregada para dois pagamentos) ainda são dinheiro que entrou — rateia no que falta,
   // senão a listagem diria "conciliada" com todas as linhas vermelhas.
@@ -211,7 +214,8 @@ function cobrir(pgtos: PgtoOS[], linhasDoAlvo: ConcMatch[], pixDoBanco: PixMatch
     if (p.conciliadoManual) resultado[i] = { conciliado: true, coberto: p.valor }
   })
 
-  cobrirCartao(pgtos, resultado, usados, concs)
+  casarCartaoPorLinha(pgtos, resultado, usados, concs)
+  rateiaCartao(pgtos, resultado, usados, concs)
 
   // PIX não tem autorização para casar, mas o valor identifica: quando o recebimento
   // bate com uma das linhas, é dela. Casa por valor primeiro — o rateio puro na ordem
@@ -230,6 +234,10 @@ function cobrir(pgtos: PgtoOS[], linhasDoAlvo: ConcMatch[], pixDoBanco: PixMatch
     usados.add(m.id)
   })
 
+  // Saldo MP ligado (vínculo legado, #307): depois do PIX casado por valor, cobre cartão que sobrou (autorização, depois valor).
+  // Só a sobra segue para o rateio do PIX abaixo.
+  casarCartaoPorLinha(pgtos, resultado, usados, linhasDoAlvo.filter(c => c.tipo === MP_BALANCE_LINE_TYPE))
+
   // O que sobrou rateia entre as linhas PIX ainda descobertas, na ordem. Dois PIX
   // lançados e um só recebimento fecham um, não os dois.
   const sobra = pixRecs.filter(r => !usados.has(r.id)).reduce((a, r) => a + (valorQueCobre(r) || 0), 0)
@@ -242,11 +250,6 @@ function cobrir(pgtos: PgtoOS[], linhasDoAlvo: ConcMatch[], pixDoBanco: PixMatch
     resultado[i].coberto += usa
     poolPix -= usa
   })
-
-  // Saldo MP ligado a cartão (vínculo legado, #307) cobre cartão só depois do PIX: com PIX ainda descoberto na venda,
-  // o saldo fica para o PIX e o cartão de mesmo valor segue pendente.
-  const pixDescoberto = pgtos.some((p, i) => PAGAMENTO_PIX.has(p.tipo) && !resultado[i].conciliado && resultado[i].coberto < p.valor - 0.05)
-  if (!pixDescoberto) cobrirCartao(pgtos, resultado, usados, linhasDoAlvo.filter(c => c.tipo === MP_BALANCE_LINE_TYPE))
 
   resultado.forEach((r, i) => {
     if (r.conciliado) return
