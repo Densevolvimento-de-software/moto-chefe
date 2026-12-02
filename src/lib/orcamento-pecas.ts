@@ -33,6 +33,9 @@ export function linhasDoOrcamento(
 
 export const totalDoOrcamento = (linhas: readonly LinhaDoOrcamento[]) => centavos(linhas.reduce((s, l) => s + l.subtotal, 0))
 
+/** Razão social do grupo; sem ela, o nome do grupo. */
+export const nomeDoEmitente = (grupo: { razaoSocial: string | null; nome: string }) => grupo.razaoSocial?.trim() || grupo.nome
+
 export type DadosDaFolha = {
   razaoSocial: string
   loja: { nome: string; endereco: string } | null
@@ -48,7 +51,8 @@ export function folhaOrcamentoPecas(d: DadosDaFolha): string {
   const linhas = d.linhas
     .map(l => `<tr><td>${esc(l.nome)}</td><td class="n">${l.quantidade}</td><td class="n">${fmtBRL(l.unitario)}</td><td class="n">${fmtBRL(l.subtotal)}</td></tr>`)
     .join('')
-  const loja = d.loja ? `<div class="mut">${esc(d.loja.nome)}</div><div class="mut">${esc(d.loja.endereco)}</div>` : ''
+  const endereco = d.loja?.endereco.trim()
+  const loja = d.loja ? `<div class="mut">${esc(d.loja.nome)}</div>${endereco ? `<div class="mut">${esc(endereco)}</div>` : ''}` : ''
   // As cores são var(--x): quem abre a janela ou a prévia troca pelos valores do tema claro.
   return `<!DOCTYPE html>
 <html lang="pt-BR">
@@ -65,11 +69,13 @@ export function folhaOrcamentoPecas(d: DadosDaFolha): string {
     .titulo h1{font-size:20px}
     .rot{margin-top:16px;font-size:11px;color:var(--muted-foreground)}
     table{width:100%;border-collapse:collapse;margin-top:14px}
-    th,td{border:1px solid var(--border);padding:8px;text-align:left;overflow-wrap:anywhere}
+    th,td{border:1px solid var(--border);padding:8px;text-align:left;overflow-wrap:break-word}
     th{background:var(--muted);font-size:12px}
     .n{text-align:right;white-space:nowrap}
     .total td{font-weight:700;background:var(--muted)}
+    .total td:last-child{color:var(--success)}
     .val{margin-top:14px;font-weight:700}
+    @media (max-width: 480px){body{padding:16px}th,td{padding:6px}td:first-child{overflow-wrap:anywhere}.titulo h1{font-size:17px}}
     .aviso{margin-top:10px;padding-top:10px;border-top:1px solid var(--border);font-size:11px;color:var(--muted-foreground)}
   </style>
 </head>

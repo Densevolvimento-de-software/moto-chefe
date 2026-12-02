@@ -1,7 +1,7 @@
 // Folha do orçamento de peças (#423): regra pura, sem banco nem data atual.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { folhaOrcamentoPecas, linhasDoOrcamento, totalDoOrcamento, type DadosDaFolha, type PecaDoOrcamento } from './orcamento-pecas'
+import { folhaOrcamentoPecas, linhasDoOrcamento, nomeDoEmitente, totalDoOrcamento, type DadosDaFolha, type PecaDoOrcamento } from './orcamento-pecas'
 import type { ItemLinha } from './itens-peca'
 
 const capacete: PecaDoOrcamento = { id: 'p-1', nome: 'Capacete aberto', valor: '189.90', quantidadeEstoque: 3 }
@@ -79,4 +79,33 @@ test('valor de 3 casas: o total é a soma do que a folha mostra, linha a linha',
   assert.equal(linhas[0].unitario * linhas[0].quantidade, 3)
   assert.equal(linhas[0].subtotal, 3)
   assert.equal(totalDoOrcamento(linhas), 3)
+})
+
+test('emitente é a razão social do grupo; sem ela, o nome do grupo', () => {
+  assert.equal(nomeDoEmitente({ razaoSocial: 'Grupo Exemplo Ltda', nome: 'Exemplo' }), 'Grupo Exemplo Ltda')
+  assert.equal(nomeDoEmitente({ razaoSocial: null, nome: 'Exemplo' }), 'Exemplo')
+  assert.equal(nomeDoEmitente({ razaoSocial: '  ', nome: 'Exemplo' }), 'Exemplo')
+})
+
+// O mesmo HTML vai para a prévia (celular estreito) e para o papel A4: o CSS tem de servir às duas larguras.
+test('folha: em tela estreita o padding encolhe; a coluna Peça não quebra palavra letra a letra', () => {
+  const css = folhaOrcamentoPecas(dados()).split('</style>')[0]
+  assert.match(css, /@media \(max-width: ?480px\)\s*\{[^}]*body\{padding:16px/)
+  assert.doesNotMatch(css, /overflow-wrap:anywhere[^}]*\}\s*th/, 'anywhere deixa a célula encolher até 1 letra')
+  assert.match(css, /th,td\{[^}]*overflow-wrap:break-word/)
+})
+
+test('folha: o total usa a cor de sucesso do tema (variável), como no protótipo', () => {
+  assert.match(folhaOrcamentoPecas(dados()), /\.total td:last-child\{[^}]*color:var\(--success\)/)
+})
+
+test('loja com endereço em branco: a folha mostra a loja e não deixa linha vazia', () => {
+  const html = folhaOrcamentoPecas(dados({ loja: { nome: 'Loja Centro', endereco: '   ' } }))
+  assert.match(html, /Loja Centro/)
+  assert.doesNotMatch(html, /<div class="mut">\s*<\/div>/)
+})
+
+test('folha em tela estreita: palavra comprida da peça quebra dentro da célula em vez de estourar a tabela', () => {
+  const css = folhaOrcamentoPecas(dados()).split('</style>')[0]
+  assert.match(css, /@media \(max-width: ?480px\)\s*\{[^@]*td:first-child\{[^}]*overflow-wrap:anywhere/)
 })
