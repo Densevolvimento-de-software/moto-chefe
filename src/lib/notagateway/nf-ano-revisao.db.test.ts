@@ -5,6 +5,8 @@ import { sql } from 'drizzle-orm'
 import { semearContaBase, semearUsuario } from '@/test/semear-conta'
 import { RENAVE_COMPLETO_FATURAMENTO_DIRETO } from '@/test/renave-completo'
 import type { DadosTransporte } from './transporte'
+import { observacoesVendaMoto } from '@/lib/nfe-observacoes'
+import { idExternoNfe } from '@/lib/notagateway/venda'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) throw new Error('Use somente Postgres descartável local')
@@ -169,4 +171,27 @@ test('salvar a regra fiscal de novo não desliga a opção do grupo', async () =
   })
   const [linha] = await rows<{ nf_ano_revisao: boolean }>(sql`select nf_ano_revisao from regras_fiscais_saida where grupo_id = ${f.grupoId}`)
   assert.equal(linha.nf_ano_revisao, true)
+})
+
+/** Tentativa recusada gravada, como a que o reenvio reaproveita. */
+async function recusaGravada(f: { grupoId: string; saleId: string; motoId: string }, payload: unknown) {
+  const [venda] = await rows<{ numero: number }>(sql`select numero from vendas where id = ${f.saleId}`)
+  await db.execute(sql`insert into notas_fiscais_saida (venda_id, venda_numero, grupo_id, id_externo, ambiente, status, motivo_status, payload)
+    values (${f.saleId}, ${venda.numero}, ${f.grupoId}, ${idExternoNfe(venda.numero, 1, 'Homologacao')}, 'Homologacao', 'Negada', '539: Duplicidade de NF-e', ${JSON.stringify(payload)}::jsonb)`)
+}
+
+test('reenvio de recusa: a linha do ano antiga não vira texto editado, e o ano corrigido sai na nota (#439)', async () => {
+  const f = await fixture({ nfAnoRevisao: true })
+  user = f.user
+  const payloads = network()
+  const antes = await actions.previsualizarNfePropriaAction(f.motoId)
+  assert.ok(antes.ok, JSON.stringify(antes))
+  await recusaGravada(f, { informacoesAdicionais: observacoesVendaMoto(antes.observacaoDados, { anoRevisao: true, anos: ANOS }) })
+  const depois = await actions.previsualizarNfePropriaAction(f.motoId)
+  assert.ok(depois.ok, JSON.stringify(depois))
+  assert.equal(depois.observacaoAnterior, null)
+  const r = await actions.corrigirEReenviarNfAction(f.motoId, {}, null, undefined, depois.observacaoAnterior, null, { anoFabricacao: '2025', anoModelo: '2026' })
+  assert.equal(r.ok, true, JSON.stringify(r))
+  assert.match(payloads[0].informacoesAdicionais, /Ano fabricação\/modelo: 2025\/2026/)
+  assert.doesNotMatch(payloads[0].informacoesAdicionais, /2026\/2027/)
 })
