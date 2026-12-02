@@ -18,7 +18,7 @@ const P = 'BMC688'
 type Db = typeof import('@/lib/db')
 let db: Db['db']
 let buscarMoto: typeof import('./motos')['buscarMoto']
-const semente = { contas: [] as string[], grupos: [] as string[], arquivada: '', viva: '', doOutroGrupo: '', grupoA: '', contaA: '', contaB: '', lojaB: '', redeId: '' }
+const semente = { contas: [] as string[], grupos: [] as string[], arquivada: '', viva: '', doOutroGrupo: '', grupoA: '', contaA: '', contaB: '', lojaB: '', redeId: '', vendedorA: '', vendedorB: '' }
 const sessao = (base: { contaId: string; grupoId: string }, id = '') =>
   ({ id, papel: 'admin_socio', lojaId: null, gruposAcesso: [base.grupoId], contaId: base.contaId, grupoLiberado: null })
 let socioA: ReturnType<typeof sessao>
@@ -38,7 +38,10 @@ before(async () => {
   semente.grupos.push(a.grupoId, a2.grupoId, b.grupoId)
   Object.assign(semente, { grupoA: a.grupoId, contaA: a.contaId, contaB: b.contaId, lojaB: b.lojaId })
   semente.redeId = await semearUsuario(db, b, { papel: 'admin_rede', rotulo: 'rede' })
-  const idA = await semearUsuario(db, a, { papel: 'admin_socio', rotulo: 'socio', nomeDoUsuario: 'Sócio A ' + P, semLoja: true, comGrupo: true })
+  // Com conta_id, como todo usuário de Conta (ADR-0018); o sócio do fixture não tem.
+  semente.vendedorA = await semearUsuario(db, a, { papel: 'vendedor', rotulo: 'vendedor-a', nomeDoUsuario: 'Vendedor A ' + P, comGrupo: true, comConta: true })
+  semente.vendedorB = await semearUsuario(db, b, { papel: 'vendedor', rotulo: 'vendedor-b', nomeDoUsuario: 'Vendedor B ' + P, comGrupo: true, comConta: true })
+  const idA =await semearUsuario(db, a, { papel: 'admin_socio', rotulo: 'socio', nomeDoUsuario: 'Sócio A ' + P, semLoja: true, comGrupo: true })
   const idB = await semearUsuario(db, b, { papel: 'admin_socio', rotulo: 'socio', semLoja: true, comGrupo: true })
   socioA = sessao(a, idA)
   socioB = sessao(b, idB)
@@ -50,6 +53,8 @@ before(async () => {
 })
 
 after(async () => {
+  // Aprovação aponta para moto e vendedor: sai antes deles.
+  await db.execute(sql`delete from aprovacoes_venda where moto_id in (select id from motos where chassi like ${P + '%'})`)
   await db.execute(sql`delete from motos where chassi like ${P + '%'}`)
   await db.execute(sql`delete from modelos where modelo = ${P}`)
   await db.execute(sql`delete from usuarios where email like ${'%-' + P.toLowerCase() + '-%'}`)
@@ -93,4 +98,15 @@ test('admin_rede (persona real): no grupo liberado lê; outro grupo da Conta don
 
 test('usuário sem Conta (e que não é admin_geral) não lê nada', async () => {
   assert.equal(await buscarMoto({ ...socioA, contaId: null }, semente.viva), null)
+})
+
+test('aprovação pendente: o nome do vendedor sai só se for da Conta da moto (#616)', async () => {
+  const [{ loja_id: lojaDaMoto }] = await linhas(sql`select loja_id from motos where id = ${semente.viva}`)
+  const pendenteDe = (vendedorId: string) => db.execute(sql`insert into aprovacoes_venda (moto_id, loja_id, vendedor_id, valor, dados_venda, motivo, valor_minimo_snapshot, liquido_snapshot)
+    values (${semente.viva}, ${lojaDaMoto}, ${vendedorId}, '9950.00', '{}'::jsonb, 'teste', '10000', '9900')`)
+  await pendenteDe(semente.vendedorB)
+  assert.equal((await buscarMoto(socioA, semente.viva))?.aprovacaoPendenteVendedorNome, null, 'vendedor da Conta B não aparece')
+  await db.execute(sql`delete from aprovacoes_venda where moto_id = ${semente.viva}`)
+  await pendenteDe(semente.vendedorA)
+  assert.equal((await buscarMoto(socioA, semente.viva))?.aprovacaoPendenteVendedorNome, 'Vendedor A ' + P, 'vendedor da Conta A aparece')
 })
