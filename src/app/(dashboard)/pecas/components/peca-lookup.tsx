@@ -10,8 +10,11 @@ type Props = {
   pecas: PecaOpcao[]
   selecionada: PecaOpcao | null
   onSelecionar: (peca: PecaOpcao | null) => void
-  /** Avisa o pai pra somar a peça nova na lista compartilhada entre as linhas. */
-  onPecaCriada: (peca: PecaOpcao) => void
+  /**
+   * Avisa o pai pra somar a peça nova na lista compartilhada entre as linhas. Sem ela, o seletor
+   * não oferece cadastro: quem só consulta o catálogo (o orçamento) não grava peça sem querer.
+   */
+  onPecaCriada?: (peca: PecaOpcao) => void
 }
 
 function fmtBRL(v: number) {
@@ -145,27 +148,31 @@ export function PecaLookup({ pecas, selecionada, onSelecionar, onPecaCriada }: P
             </p>
           )}
 
-          <div className="border-t border-border sticky bottom-0 bg-popover">
-            <button
-              type="button"
-              onClick={() => setCadastroAberto(true)}
-              className="w-full flex items-center gap-1.5 px-2.5 py-2 text-xs font-medium text-primary-text hover:bg-accent"
-            >
-              <Plus size={12} />
-              {busca.trim() ? `Cadastrar «${busca.trim()}»` : 'Cadastrar nova peça'}
-            </button>
-          </div>
+          {onPecaCriada && (
+            <div className="border-t border-border sticky bottom-0 bg-popover">
+              <button
+                type="button"
+                onClick={() => setCadastroAberto(true)}
+                className="w-full flex items-center gap-1.5 px-2.5 py-2 text-xs font-medium text-primary-text hover:bg-accent"
+              >
+                <Plus size={12} />
+                {busca.trim() ? `Cadastrar «${busca.trim()}»` : 'Cadastrar nova peça'}
+              </button>
+            </div>
+          )}
         </div>
       )}
 
       {/* Fora do bloco da lista de propósito: aqui dentro o form era desmontado junto
           com ela e a janela de cadastro sumia sem salvar nada. */}
-      <PecaForm
-        open={cadastroAberto}
-        onOpenChange={setCadastroAberto}
-        nomeInicial={busca.trim()}
-        onCriada={peca => { onPecaCriada(peca); escolher(peca) }}
-      />
+      {onPecaCriada && (
+        <PecaForm
+          open={cadastroAberto}
+          onOpenChange={setCadastroAberto}
+          nomeInicial={busca.trim()}
+          onCriada={peca => { onPecaCriada(peca); escolher(peca) }}
+        />
+      )}
     </div>
   )
 }

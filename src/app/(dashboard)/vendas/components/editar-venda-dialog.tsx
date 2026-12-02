@@ -18,6 +18,7 @@ import type { OrigemParaEscolher } from '@/lib/queries/origens-venda'
 import type { VendaComDetalhes } from '@/lib/queries/vendas'
 import { ContribuinteIcmsCampos, DocumentoClienteInput, RepresentanteLegalCampos, TipoPessoaEtiqueta } from '@/components/documento-cliente'
 import { tipoPessoaSeCompleto } from '@/lib/documento'
+import { gerarId } from '@/lib/id-de-linha'
 import { buscarEnderecoPorCep, mascaraCelular, mascaraCep } from '@/lib/mascaras'
 
 // Só formata o que já é um celular com DDD (11 dígitos); fixo antigo ou número com 55
@@ -36,7 +37,6 @@ type Pgto = {
   autorizacao?:string
 }
 
-function gerarId() { return Math.random().toString(36).slice(2) }
 
 function pgtoFromSchema(p: { tipo: string; valor: number; operadora?: string; parcelas?: number; autorizacao?: string }): Pgto {
   return {

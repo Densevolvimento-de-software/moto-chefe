@@ -12,12 +12,15 @@ import { opcoesDeResponsavel, podeEscolherVendedor } from '@/lib/vendedor-escolh
 import { calcStatusMultiPagamento } from '@/lib/conciliacao-status'
 import { listarVendasPecasAction } from './actions'
 import { lojaDoEstoque, PAPEIS_VENDA_PECA, podeGerirPecas, podeVenderPeca } from './papeis'
+import { orcamentoVisivel } from './orcamento-visivel'
+import { nomeDoEmitente } from '@/lib/orcamento-pecas'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
 import { buttonVariants } from '@/components/ui/button'
 import { Plus } from 'lucide-react'
 import { Kpi } from '@/components/kpi'
 import { PecaForm } from './components/peca-form'
 import { VendaPecaDialog } from './components/venda-peca-dialog'
+import { OrcamentoPecasDialog } from './components/orcamento-pecas-dialog'
 import { VendasPecasTable } from './components/vendas-pecas-table'
 import { VendasPecasFiltros } from './components/vendas-pecas-filtros'
 import { PedidosFabricaTab } from './components/pedidos-fabrica-tab'
@@ -37,7 +40,9 @@ export default async function PecasPage({
   const isGestor = podeGerirPecas(usuario.papel)
   const isAdmin = ['admin_geral', 'admin_socio'].includes(usuario.papel)
   const podeVender = podeVenderPeca(usuario.papel)
-  const podeForcar = await podeForcarNoGrupo(usuario.papel, (await getGrupoAtivo(usuario)).id)
+  const grupo = await getGrupoAtivo(usuario)
+  const podeForcar = await podeForcarNoGrupo(usuario.papel, grupo.id)
+  const mostrarOrcamento = await orcamentoVisivel(usuario)
   // Mesma regra da Entrada: o servidor das actions também confere.
   const podeImportar = acessaModulo(usuario, 'entrada')
 
@@ -66,12 +71,11 @@ export default async function PecasPage({
       : Promise.resolve([]),
   ])
 
-  const lojaEstoque = lojaEstoqueId
-    ? { id: lojaEstoqueId, nome: lojasOpts.find(l => l.id === lojaEstoqueId)?.nome ?? 'sua loja' }
-    : null
+  const lojaDaFolha = lojasOpts.find(l => l.id === lojaEstoqueId)
+  const lojaEstoque = lojaEstoqueId ? { id: lojaEstoqueId, nome: lojaDaFolha?.nome ?? 'sua loja' } : null
 
   const vendedoresOpts = podeVender && lojaIdsGrupo.length > 0
-    ? await listarUsuariosDoGrupo((await getGrupoAtivo(usuario)).id, { papeis: PAPEIS_VENDA_PECA })
+    ? await listarUsuariosDoGrupo(grupo.id, { papeis: PAPEIS_VENDA_PECA })
     : []
 
   // Cards do recorte. Bonificada é a venda que fechou em R$ 0,00 — conta como
@@ -120,6 +124,15 @@ export default async function PecasPage({
                 de={de}
                 ate={ate}
               />
+              <div className="flex flex-col gap-2 lg:flex-row">
+              {mostrarOrcamento && (
+                <OrcamentoPecasDialog
+                  pecas={pecas.filter(p => p.ativo)}
+                  podeDefinirPreco={isGestor}
+                  emitente={{ razaoSocial: nomeDoEmitente(grupo), loja: lojaDaFolha ? { nome: lojaDaFolha.nome, endereco: lojaDaFolha.endereco } : null }}
+                  lojaId={lojaEstoqueId}
+                />
+              )}
               <VendaPecaDialog
                 pecas={pecas.filter(p => p.ativo)}
                 lojas={lojasOpts}
@@ -130,6 +143,7 @@ export default async function PecasPage({
                   ? { opcoes: opcoesDeResponsavel(vendedoresOpts, lojasOpts, usuario), usuarioId: usuario.id }
                   : undefined}
               />
+              </div>
             </div>
 
             <VendasPecasTable vendas={vendas} papel={usuario.papel} podeForcar={podeForcar} pecas={pecas.filter(p => p.ativo)} />
