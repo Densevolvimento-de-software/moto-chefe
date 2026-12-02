@@ -1,5 +1,5 @@
 import type { ResultadoAction } from '@/lib/resultado-action'
-import { LINHA_PIX, linhaServePagamento } from './conciliacao-cartao'
+import { LINHA_PIX, MP_BALANCE_LINE_TYPE, linhaServePagamento } from './conciliacao-cartao'
 import { VALOR_RECEBIDO_INVALIDO, custoDoPixForcado, lerValorRecebido, type CustoDoPix } from './custo-pix'
 import { centavos } from './centavos'
 export type StatusConc = 'na' | 'pendente' | 'parcial' | 'conciliada'
@@ -159,10 +159,40 @@ function restoDaForcadaParcial(p: PgtoOS): number {
   return resto > 0.05 ? resto : 0
 }
 
+// Cartão casa pela autorização, depois pelo valor, e o que sobra rateia. `linhas` são só as que cobrem cartão.
+function cobrirCartao(pgtos: PgtoOS[], resultado: CoberturaPgto[], usados: Set<string>, linhas: ConcMatch[]): void {
+  // Cartão pela autorização: é a transação certa, mesmo que o valor tenha vindo
+  // diferente. Cobre o que a operadora reportou — a diferença fica visível na tela.
+  pgtos.forEach((p, i) => {
+    if (!TIPOS_CARTAO.has(p.tipo) || !p.autorizacao || resultado[i].conciliado) return
+    const m = linhas.find(c => !usados.has(c.id) && c.autorizacao === p.autorizacao)
+    if (m) { resultado[i].coberto = Number(m.valorBruto); usados.add(m.id) }
+  })
+
+  pgtos.forEach((p, i) => {
+    if (!TIPOS_CARTAO.has(p.tipo) || resultado[i].conciliado || resultado[i].coberto > 0) return
+    const m = linhas.find(c => !usados.has(c.id) && Math.abs(Number(c.valorBruto) - p.valor) <= 0.05)
+    if (m) { resultado[i].coberto = Number(m.valorBruto); usados.add(m.id) }
+  })
+
+  // Transações vinculadas à venda que não casaram com nenhuma linha (ex.: uma cobrança
+  // agregada para dois pagamentos) ainda são dinheiro que entrou — rateia no que falta,
+  // senão a listagem diria "conciliada" com todas as linhas vermelhas.
+  let sobraCartao = linhas.filter(c => !usados.has(c.id)).reduce((a, c) => a + Number(c.valorBruto), 0)
+  pgtos.forEach((p, i) => {
+    if (!TIPOS_CARTAO.has(p.tipo) || resultado[i].conciliado || sobraCartao <= 0) return
+    const falta = p.valor - resultado[i].coberto
+    if (falta <= 0.05) return
+    const usa = Math.min(falta, sobraCartao)
+    resultado[i].coberto += usa
+    sobraCartao -= usa
+  })
+}
+
 // `faltaNasForcadas`: quanto do resto das forçadas parciais de PIX (#92) os PIX vinculados não cobrem.
 function cobrir(pgtos: PgtoOS[], linhasDoAlvo: ConcMatch[], pixDoBanco: PixMatch[]): { resultado: CoberturaPgto[]; faltaNasForcadas: number } {
   // Linha ligada cobre o que estiver ligado: saldo MP já ligado a cartão (vínculo legado, #307) segue cobrindo cartão.
-  const concs = linhasDoAlvo.filter(c => c.tipo !== LINHA_PIX)
+  const concs = linhasDoAlvo.filter(c => c.tipo !== LINHA_PIX && c.tipo !== MP_BALANCE_LINE_TYPE)
   // `doBanco`: só o PIX recebido do banco tem custo e vira `pixId` na cobertura. A linha pix da maquininha
   // (#51) e o saldo MP (#307) cobrem o pagamento Pix; só a pix da maquininha leva a operadora.
   const pixRecs: (PixMatch & { doBanco: boolean })[] = [
@@ -181,32 +211,7 @@ function cobrir(pgtos: PgtoOS[], linhasDoAlvo: ConcMatch[], pixDoBanco: PixMatch
     if (p.conciliadoManual) resultado[i] = { conciliado: true, coberto: p.valor }
   })
 
-  // Cartão pela autorização: é a transação certa, mesmo que o valor tenha vindo
-  // diferente. Cobre o que a operadora reportou — a diferença fica visível na tela.
-  pgtos.forEach((p, i) => {
-    if (!TIPOS_CARTAO.has(p.tipo) || !p.autorizacao || resultado[i].conciliado) return
-    const m = concs.find(c => !usados.has(c.id) && c.autorizacao === p.autorizacao)
-    if (m) { resultado[i].coberto = Number(m.valorBruto); usados.add(m.id) }
-  })
-
-  pgtos.forEach((p, i) => {
-    if (!TIPOS_CARTAO.has(p.tipo) || resultado[i].conciliado || resultado[i].coberto > 0) return
-    const m = concs.find(c => !usados.has(c.id) && Math.abs(Number(c.valorBruto) - p.valor) <= 0.05)
-    if (m) { resultado[i].coberto = Number(m.valorBruto); usados.add(m.id) }
-  })
-
-  // Transações vinculadas à venda que não casaram com nenhuma linha (ex.: uma cobrança
-  // agregada para dois pagamentos) ainda são dinheiro que entrou — rateia no que falta,
-  // senão a listagem diria "conciliada" com todas as linhas vermelhas.
-  let sobraCartao = concs.filter(c => !usados.has(c.id)).reduce((a, c) => a + Number(c.valorBruto), 0)
-  pgtos.forEach((p, i) => {
-    if (!TIPOS_CARTAO.has(p.tipo) || resultado[i].conciliado || sobraCartao <= 0) return
-    const falta = p.valor - resultado[i].coberto
-    if (falta <= 0.05) return
-    const usa = Math.min(falta, sobraCartao)
-    resultado[i].coberto += usa
-    sobraCartao -= usa
-  })
+  cobrirCartao(pgtos, resultado, usados, concs)
 
   // PIX não tem autorização para casar, mas o valor identifica: quando o recebimento
   // bate com uma das linhas, é dela. Casa por valor primeiro — o rateio puro na ordem
@@ -237,6 +242,11 @@ function cobrir(pgtos: PgtoOS[], linhasDoAlvo: ConcMatch[], pixDoBanco: PixMatch
     resultado[i].coberto += usa
     poolPix -= usa
   })
+
+  // Saldo MP ligado a cartão (vínculo legado, #307) cobre cartão só depois do PIX: com PIX ainda descoberto na venda,
+  // o saldo fica para o PIX e o cartão de mesmo valor segue pendente.
+  const pixDescoberto = pgtos.some((p, i) => PAGAMENTO_PIX.has(p.tipo) && !resultado[i].conciliado && resultado[i].coberto < p.valor - 0.05)
+  if (!pixDescoberto) cobrirCartao(pgtos, resultado, usados, linhasDoAlvo.filter(c => c.tipo === MP_BALANCE_LINE_TYPE))
 
   resultado.forEach((r, i) => {
     if (r.conciliado) return
