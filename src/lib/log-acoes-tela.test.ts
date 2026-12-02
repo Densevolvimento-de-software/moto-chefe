@@ -146,3 +146,41 @@ test('loja marcada e Conta autorizada: o resumo diz o que mudou, sem o id', () =
   assert.equal(resumoDoEvento(ev({ tipo: 'autorizacao_conta_alterada', detalhe: { contaNome: 'Conta A', de: false, para: true } })), 'Conta A · autorizada')
   assert.equal(resumoDoEvento(ev({ tipo: 'autorizacao_conta_alterada', detalhe: { contaNome: 'Conta A', de: true, para: false } })), 'Conta A · sem autorização')
 })
+
+test('liberação gradual: rótulo, sensível e resumo de estado e de grupo (#364)', () => {
+  assert.equal(ROTULO_TIPO.liberacao_alterada, 'Mudou liberação gradual')
+  assert.equal(ehSensivel('liberacao_alterada'), true)
+  assert.equal(
+    resumoDoEvento(ev({ tipo: 'liberacao_alterada', detalhe: { acao: 'estado', nome: 'Agenda de entregas', de: 'escolhidos', para: 'todos', gruposApagados: 4 } })),
+    'Agenda de entregas · alguns grupos → todos · 4 grupos desmarcados',
+  )
+  assert.equal(
+    resumoDoEvento(ev({ tipo: 'liberacao_alterada', detalhe: { acao: 'estado', nome: 'Agenda de entregas', de: 'todos', para: 'desligada', gruposApagados: 0 } })),
+    'Agenda de entregas · todos → ninguém',
+  )
+  assert.equal(
+    resumoDoEvento(ev({ tipo: 'liberacao_alterada', detalhe: { acao: 'grupo', nome: 'Agenda de entregas', grupoNome: 'Aurora Litoral', para: true } })),
+    'Agenda de entregas · Aurora Litoral · marcado',
+  )
+  assert.equal(
+    resumoDoEvento(ev({ tipo: 'liberacao_alterada', detalhe: { acao: 'grupo', nome: 'Agenda de entregas', grupoNome: 'Aurora Litoral', para: false } })),
+    'Agenda de entregas · Aurora Litoral · desmarcado',
+  )
+})
+
+test('liberação gradual: exclusão de função que saiu do código mostra a função, o estado em que estava e os grupos (#365)', () => {
+  assert.equal(
+    resumoDoEvento(ev({ tipo: 'liberacao_alterada', detalhe: { acao: 'excluir', chave: 'agenda_de_entregas', de: 'escolhidos', gruposApagados: 3 } })),
+    'Agenda de entregas · excluída da lista · estava em alguns grupos · 3 grupos desmarcados',
+  )
+  assert.equal(
+    resumoDoEvento(ev({ tipo: 'liberacao_alterada', detalhe: { acao: 'excluir', chave: 'agenda_de_entregas', de: 'todos', gruposApagados: 1 } })),
+    'Agenda de entregas · excluída da lista · estava em todos · 1 grupo desmarcado',
+  )
+  assert.equal(
+    resumoDoEvento(ev({ tipo: 'liberacao_alterada', detalhe: { acao: 'excluir', chave: 'agenda_de_entregas', de: 'todos', gruposApagados: 0 } })),
+    'Agenda de entregas · excluída da lista · estava em todos',
+  )
+  // Linha com campo ausente: "?", nunca "undefined".
+  assert.equal(resumoDoEvento(ev({ tipo: 'liberacao_alterada', detalhe: { acao: 'excluir' } })), '? · excluída da lista · estava em ?')
+})

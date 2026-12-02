@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { ITENS } from '../../src/lib/navegacao'
+import { ITENS, type ItemNav } from '../../src/lib/navegacao'
+import { CHAVE_DOS_TESTES } from '../../src/test/semear-liberacao'
 import { ROTAS_MATRIZ, USUARIOS_MATRIZ, destinoSemAcesso, esperado, falhaDaVisita, usuariosDaMatriz } from './acesso-rotas'
 import { ROTA_PAINEL_FABRICA } from '../../src/lib/painel-fabrica'
 import { PAPEL_FABRICA } from '../../src/lib/login-fabrica'
@@ -57,4 +58,37 @@ test('login da fábrica (#901): só o painel abre; toda outra rota tem que termi
   assert.equal(destinoSemAcesso('vendedor'), '/dashboard')
   assert.equal(falhaDaVisita('volta', v(ROTA_PAINEL_FABRICA), destinoSemAcesso(PAPEL_FABRICA)), null)
   assert.equal(falhaDaVisita('volta', v('/dashboard'), destinoSemAcesso(PAPEL_FABRICA)), 'sem permissão e ficou em /dashboard')
+})
+
+// Nenhum item real tem liberação gradual ainda: o item fictício entra em ITENS só enquanto o teste roda.
+const ITEM_FICTICIO: ItemNav = {
+  id: 'tela-ficticia', href: '/tela-ficticia', label: 'Tela fictícia', icon: ITENS[0].icon, categoria: 'gestao',
+  papeis: ['admin_geral', 'admin_socio', 'aux_adm'], regraPropria: true, soPeloPapel: true, liberacao: CHAVE_DOS_TESTES,
+}
+function comItemFicticio(corpo: () => void) {
+  ITENS.push(ITEM_FICTICIO)
+  try { corpo() } finally { ITENS.splice(ITENS.indexOf(ITEM_FICTICIO), 1) }
+}
+
+test('rota com liberação gradual (#363): a matriz roda com a liberação desligada e espera "não encontrado" para todo papel', () => comItemFicticio(() => {
+  for (const papel of ['admin_geral', 'admin_socio', 'aux_adm', 'vendedor']) {
+    assert.equal(esperado(papel, ITEM_FICTICIO.href), 'nao_encontrada', papel)
+  }
+}))
+
+test('o login da fábrica vai ao painel antes da página: na rota com liberação, o esperado é voltar', () => comItemFicticio(() => {
+  assert.equal(esperado(PAPEL_FABRICA, ITEM_FICTICIO.href), 'volta')
+}))
+
+test('"não encontrado" (decisão do Luis na #363): 404, ou 200 com a tela de não encontrado na própria rota', () => {
+  const rota = { href: '/tela-ficticia', caminhoFinal: '/tela-ficticia', telaDeErro: false, telaNaoEncontrada: false }
+  assert.equal(falhaDaVisita('nao_encontrada', { ...rota, status: 404 }), null)
+  assert.equal(falhaDaVisita('nao_encontrada', { ...rota, status: 200, telaNaoEncontrada: true }), null)
+  assert.equal(falhaDaVisita('nao_encontrada', { ...rota, status: 200 }), 'esperava "não encontrado" e veio status 200 sem a tela de não encontrado')
+  assert.equal(
+    falhaDaVisita('nao_encontrada', { ...rota, status: 200, telaNaoEncontrada: true, caminhoFinal: '/dashboard' }),
+    'esperava "não encontrado" e foi para /dashboard')
+  assert.equal(
+    falhaDaVisita('nao_encontrada', { ...rota, status: 200, telaDeErro: true }),
+    'mostrou "Erro ao carregar a página"')
 })

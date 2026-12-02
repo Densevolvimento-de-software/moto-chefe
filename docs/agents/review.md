@@ -67,6 +67,25 @@ aqui fica a lista curta de conferência.
   guard e a página mostrava erro em vez de voltar ao Dashboard). Conferir: primeira linha útil
   da página é o `usuarioPodeAcessar`/guard.
 
+## Liberação gradual
+
+- **Menu, página e ação decidem pela mesma chave e pela mesma função** (#363, #386). Conferir: item
+  com `liberacao` em `navegacao.ts`, `exigirLiberacaoPagina` na primeira linha da página e
+  `exigirLiberacaoAcao` (ou `liberadaParaLoja`, em ação sobre venda, OS ou peça) na primeira da
+  action; nenhum `if` próprio sobre a liberação. Roteiro em `AGENTS.md` ("Liberação gradual").
+- **Teste de banco que grava em `liberacoes_gradual` segura `travarChaveDeTeste()`** (#386: o teste
+  gravava a mesma liberação de teste de outros dois arquivos, sem a trava, e derrubou os outros em
+  paralelo, 4 falhas; só apareceu depois do merge da `dev`). Conferir: `git grep -l liberacoesGradual
+  -- '*.db.test.ts'` contra `git grep -l travarChaveDeTeste`; todo arquivo da primeira lista está na segunda.
+  O SQL que semeia ou apaga liberação mora só em `src/test/semear-liberacao.ts` (recusa gravar sem a trava):
+  `git grep -n -E "(insert into|delete from) liberacoes_gradual" -- '*.test.ts'` só acha o que um teste prova por baixo
+  da memória ou da trava (no #402, `update` direto em `actions.db.test.ts` e a corrida em `liberacao-gradual.db.test.ts`).
+- **Erro no menu não vira "o item sumiu"** (#386). Só "sem grupo" falha fechado; banco fora do ar ou loja
+  inexistente estouram. Conferir: o `catch` testa a classe do erro e relança o resto.
+- **"Sem grupo" se trata num ponto só** (#386): `liberadaNaSessao`. Menu, página e ação não repetem o
+  `catch` de `UsuarioSemGrupo`. Conferir: `git grep -n UsuarioSemGrupo` fora de `acesso-grupo.ts`, `grupo.ts` e
+  `liberacao-gradual-uso.ts`.
+
 ## Teste
 
 - **Teste no navegador vai até o fim do fluxo, com o papel real de quem usa.** O fluxo da rede
@@ -87,6 +106,16 @@ aqui fica a lista curta de conferência.
 - **Teste de banco não conta tabela inteira** (#640: `select count(*) from contas` antes e depois falhava
   às vezes, 3 !== 2). Os arquivos do `test:db` rodam em paralelo no mesmo banco e alguns gravam fora de
   transação. Conferir: contagem com filtro do que o próprio teste criou (nome, id), nunca o total.
+- **Registro que sai pelo `after` do Next termina depois da resposta: o `after` do teste espera antes de
+  apagar a chave** (#406: a gravação de `api_acessos` caía depois do delete da chave e o FK a recusava; o
+  registro se perdia ou a limpeza dava erro). Conferir: todo `after` que apaga `api_acessos` ou `api_chaves`
+  começa com `esperarRegistros()` (`src/test/after-resposta.ts`).
+- **Teste que conta as chaves abertas do banco inteiro trava a tabela até o fim da transação**, com
+  `lock_timeout` para a espera virar falha e não job pendurado; senão uma chave de outro arquivo entra no meio
+  do teste (#406). Conferir: `git grep -n "lock table api_chaves" -- '*.db.test.ts'` vem com `lock_timeout` na linha de cima.
+- **Duas linhas gravadas na mesma transação têm o mesmo `criado_em`: a ordem da leitura não é garantida.**
+  Compare por campo (tipo, id), não pela posição (`log-acoes.db.test.ts`; causa plausível de uma falha da #406
+  que não foi reproduzida). Conferir: asserção sobre lista lida com `order by criado_em` ordena antes de comparar.
 - **Mock só na fronteira de fora** (Nota Gateway, rede, `next/navigation`). O que lê o banco roda no
   banco do `test:db` (#607: o cenário "grupo sem configuração" simulava a leitura da config e
   provava o mock, não o código).

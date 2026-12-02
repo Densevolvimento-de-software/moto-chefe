@@ -1,10 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert'
-import { ITENS, acessaModulo, itensDoMenu, itensVisiveis, liberavelPara, podeAcessar, rotaAtivaDoMenu, type Papel, type UsuarioNav } from './navegacao'
+import { ITENS, acessaModulo, itensDoMenu, itensVisiveis, liberavelPara, podeAcessar, rotaAtivaDoMenu, type ItemNav, type Papel, type UsuarioNav } from './navegacao'
+import { CHAVE_DOS_TESTES } from '@/test/semear-liberacao'
 import { podeOperarNfSaida } from '@/app/(dashboard)/vendas/papeis-nf-saida'
 import { ROTA_PAINEL_FABRICA } from './painel-fabrica'
 import { PAPEL_FABRICA } from './login-fabrica'
 import { ROTA_ACESSOS_FABRICA } from './acessos-fabrica'
+import { ROTA_LIBERACAO_GRADUAL } from './liberacao-gradual-mudanca'
 import { ROTA_CHAVE_MOTOCHEFE, ROTA_LOJAS_MOTOCHEFE } from './motochefe-marcacao'
 
 const SEM_REGRA_PROPRIA = {}
@@ -312,6 +314,17 @@ test('Lojas MotoChefe: admin_rede (com e sem grupo liberado) e o login da fábri
   assert.equal(ids({ papel: PAPEL_FABRICA } as UsuarioNav).includes('lojas-motochefe'), false)
 })
 
+test('Liberação gradual (#364): item de menu e rota só para admin_geral, nem com liberação individual', () => {
+  const liberado: UsuarioNav = { papel: 'admin_socio', modulosExtras: ['liberacao-gradual'] }
+  const outros: UsuarioNav[] = [SOCIO, AUX, VENDEDOR, liberado, { papel: 'admin_rede' }, { papel: 'admin_rede', modulosExtras: ['liberacao-gradual'] }, { papel: PAPEL_FABRICA }]
+  for (const u of outros) {
+    assert.equal(podeAcessar(u, ROTA_LIBERACAO_GRADUAL, SEM_REGRA_PROPRIA), false, u.papel)
+    assert.equal(ids(u).includes('liberacao-gradual'), false, u.papel)
+  }
+  assert.equal(podeAcessar(ADMIN_GERAL, ROTA_LIBERACAO_GRADUAL, SEM_REGRA_PROPRIA), true)
+  assert.ok(ids(ADMIN_GERAL).includes('liberacao-gradual'))
+})
+
 // Destaque do menu: a rota de maior prefixo de segmento fica ativa; a irmã mais curta não acende junto.
 const TODAS_AS_ROTAS = ITENS.map(i => i.href)
 test('destaque: /admin/motochefe marca só Lojas MotoChefe, não a Chave da API', () => {
@@ -330,3 +343,45 @@ test('destaque: prefixo sem barra não conta (/caixa-xyz não acende /caixa)', (
 test('destaque: cada item do menu acende só a si mesmo (inclui o par Lojas x Chave e os demais pares de prefixo)', () => {
   for (const item of ITENS) assert.equal(rotaAtivaDoMenu(item.href, TODAS_AS_ROTAS), item.href, item.id)
 })
+
+// Liberação gradual (ADR-0022): nenhum item real do menu usa ainda. O item fictício entra em ITENS só enquanto o teste
+// roda, para provar o ramo `liberacao` de `visivel` sem mudar a produção.
+const ITEM_FICTICIO: ItemNav = {
+  id: 'tela-ficticia', href: '/tela-ficticia', label: 'Tela fictícia', icon: ITENS[0].icon, categoria: 'gestao',
+  papeis: ['admin_geral', 'admin_socio', 'aux_adm'], regraPropria: true, soPeloPapel: true, liberacao: CHAVE_DOS_TESTES,
+}
+function comItemFicticio(corpo: () => void) {
+  ITENS.push(ITEM_FICTICIO)
+  try { corpo() } finally { ITENS.splice(ITENS.indexOf(ITEM_FICTICIO), 1) }
+}
+const LIGADA = { [ITEM_FICTICIO.id]: true }
+const DESLIGADA = { [ITEM_FICTICIO.id]: false }
+
+test('liberação desligada: o item some do menu e dos hubs, para todo papel, inclusive admin_geral', () => comItemFicticio(() => {
+  for (const u of [ADMIN_GERAL, SOCIO, AUX, VENDEDOR, MECANICO, MOTORISTA]) {
+    assert.equal(itensDoMenu(u, DESLIGADA).some(i => i.id === ITEM_FICTICIO.id), false, u.papel)
+    assert.equal(itensDoMenu(u, SEM_REGRA_PROPRIA).some(i => i.id === ITEM_FICTICIO.id), false, u.papel)
+  }
+}))
+
+test('liberação ligada: o item aparece no hub Gestão só para admin_geral, admin_socio e aux_adm', () => comItemFicticio(() => {
+  for (const u of [ADMIN_GERAL, SOCIO, AUX]) {
+    const item = itensDoMenu(u, LIGADA).find(i => i.id === ITEM_FICTICIO.id)
+    assert.equal(item?.categoria, 'gestao', u.papel)
+  }
+  for (const u of [VENDEDOR, MECANICO, MOTORISTA]) {
+    assert.equal(itensDoMenu(u, LIGADA).some(i => i.id === ITEM_FICTICIO.id), false, u.papel)
+  }
+}))
+
+test('liberação ligada não abre a rota para quem o papel não deixa; desligada não abre para ninguém', () => comItemFicticio(() => {
+  assert.equal(podeAcessar(AUX, ITEM_FICTICIO.href, LIGADA), true)
+  assert.equal(podeAcessar(VENDEDOR, ITEM_FICTICIO.href, LIGADA), false)
+  assert.equal(podeAcessar(ADMIN_GERAL, ITEM_FICTICIO.href, DESLIGADA), false)
+}))
+
+test('item com liberação segue só o papel: outro papel não o recebe por módulo extra', () => comItemFicticio(() => {
+  const comExtra: UsuarioNav = { papel: 'vendedor', modulosExtras: [ITEM_FICTICIO.id] }
+  assert.equal(itensDoMenu(comExtra, LIGADA).some(i => i.id === ITEM_FICTICIO.id), false)
+  assert.equal(podeAcessar(comExtra, ITEM_FICTICIO.href, LIGADA), false)
+}))

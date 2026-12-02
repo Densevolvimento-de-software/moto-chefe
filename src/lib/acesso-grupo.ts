@@ -71,6 +71,9 @@ export function podeVerGrupo(
   return (usuario.gruposAcesso ?? []).includes(grupo.id)
 }
 
+/** Usuário sem nenhum grupo que possa ver: quem só monta menu ou checa liberação segue sem ele; erro de banco não é isto. */
+export class UsuarioSemGrupo extends Error {}
+
 // ─── Escolha do grupo padrão (fallback de getGrupoAtivo) ──────────────────────
 // Usada quando o cookie `grupoAtivo` não serve (ausente, de um grupo
 // inexistente/inativo, ou de um grupo sem posse): getGrupoAtivo precisa
@@ -91,7 +94,7 @@ export function escolherGrupoPadrao<T extends { id: string }>(
   grupoPadraoId: string,
 ): T {
   if (!permitidos.length) {
-    throw new Error(
+    throw new UsuarioSemGrupo(
       'Usuário sem nenhum grupo permitido (sem loja e sem grupos_acesso cadastrados) — não há grupo padrão a escolher.',
     )
   }

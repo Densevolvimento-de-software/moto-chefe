@@ -1122,15 +1122,21 @@ export const despesasOpenFinance = pgTable('despesas_open_finance', {
 
 // ─── open_finance_contas_despesa (#209) ──────────────────────────────────────
 // Bancos do mcp.ai cujas saídas viram despesa, por grupo. inicio_em nulo = vale desde sempre.
+// Com conta_id (#400, conta de outro CNPJ, ADR-0023) a linha vale só para aquela conta e exige inicio_em;
+// uma conta só pode estar em um grupo. `banco` é rótulo nessa linha: o casamento é pelo id da conta.
 export const openFinanceContasDespesa = pgTable('open_finance_contas_despesa', {
   id:        uuid('id').primaryKey().defaultRandom(),
   grupoId:   uuid('grupo_id').notNull().references(() => grupos.id),
   banco:     text('banco').notNull(),
+  contaId:   text('conta_id'),
   inicioEm:  timestamp('inicio_em', { withTimezone: true }),
   criadoEm:  timestamp('criado_em', { withTimezone: true }).notNull().defaultNow(),
 }, t => [
-  unique('open_finance_contas_despesa_grupo_banco_key').on(t.grupoId, t.banco),
+  uniqueIndex('open_finance_contas_despesa_grupo_banco_key').on(t.grupoId, t.banco).where(sql`conta_id is null`),
+  uniqueIndex('open_finance_contas_despesa_grupo_banco_conta_key').on(t.grupoId, t.banco, t.contaId).where(sql`conta_id is not null`),
+  uniqueIndex('open_finance_contas_despesa_conta_id_key').on(t.contaId).where(sql`conta_id is not null`),
   check('open_finance_contas_despesa_banco_nao_vazio', sql`btrim(${t.banco}) <> ''`),
+  check('open_finance_contas_despesa_conta_com_inicio', sql`conta_id is null or (btrim(conta_id) <> '' and inicio_em is not null)`),
 ])
 
 // ─── configuracao_taxas (uma linha por grupo) ────────────────────────────────
@@ -2199,6 +2205,21 @@ export const gruposLiberados = pgTable('grupos_liberados', {
   liberadoEm:  timestamp('liberado_em', { withTimezone: true }).notNull().defaultNow(),
   revogadoEm:  timestamp('revogado_em', { withTimezone: true }),
 }, t => [uniqueIndex('grupos_liberados_vivo_key').on(t.usuarioId, t.grupoId).where(sql`revogado_em is null`)])
+
+// ─── Liberação gradual (#361, ADR-0022) ──────────────────────────────────────
+// Dado da plataforma, sem grupo_id (ADR-0017). Sem linha = desligada. Chave que não está na lista do código é ignorada.
+export const liberacoesGradual = pgTable('liberacoes_gradual', {
+  chave:       text('chave').primaryKey(),
+  estado:      text('estado').notNull(),
+  desde:       timestamp('desde', { withTimezone: true }).notNull().defaultNow(),
+  alteradoPor: uuid('alterado_por').references(() => usuarios.id, { onDelete: 'set null' }),
+})
+
+// Grupos escolhidos de uma liberação. Grupo apagado sai daqui junto.
+export const liberacoesGradualGrupos = pgTable('liberacoes_gradual_grupos', {
+  chave:   text('chave').notNull().references(() => liberacoesGradual.chave, { onDelete: 'cascade' }),
+  grupoId: uuid('grupo_id').notNull().references(() => grupos.id, { onDelete: 'cascade' }),
+}, t => [primaryKey({ columns: [t.chave, t.grupoId] })])
 
 // ─── API de leitura MotoChefe (#317, migração 0211) ──────────────────────────
 // Dado da plataforma, sem grupo nem usuário de sessão (ADR-0017). RLS ligado, sem policy: o app lê pelo Drizzle.

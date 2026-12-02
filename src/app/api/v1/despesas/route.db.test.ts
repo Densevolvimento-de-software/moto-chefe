@@ -140,6 +140,7 @@ before(async () => {
 })
 
 after(async () => {
+  await esperarRegistros()
   await db.execute(sql`delete from despesas_open_finance where grupo_id = any(${sql.param(Object.values(G).map(g => g.grupoId))}::uuid[])`)
   await db.delete(apiAcessos).where(inArray(apiAcessos.userAgent, uas))
   await db.delete(apiAcessos).where(sql`chave_id = ${chaveId}`)

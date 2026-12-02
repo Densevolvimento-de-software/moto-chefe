@@ -2,7 +2,7 @@ import { agruparEmFaturas, type Fatura, type FaturaBruta, type LancamentoBruto }
 import { credencialMcpDoGrupo, endpointMcpDoGrupo } from './mcpai-credencial'
 import { contaEntraNoPix } from './pix-contas-liberadas'
 import { FALHA_AO_ROTULAR, montarRotulos, type ContaDaChave, type RotuloConta } from './rotulos-contas-mcp'
-import { saidaEntraNaDespesa, type ContaLiberadaDespesa } from './despesa-contas-liberadas'
+import { idsContasLiberadas, saidaEntraNaDespesa, type ContaLiberadaDespesa } from './despesa-contas-liberadas'
 import { lerTodasAsPaginas, vaziaSuspeita, type BuscaPagina } from './paginacao-mcpai'
 
 type ContaBancaria = {
@@ -218,6 +218,8 @@ type TransacaoBruta = {
   operationType: string
   descricao: string | null
   categoria: string | null
+  /** O titular da conta é o CNPJ do grupo. Falso = conta de outro CNPJ, lida porque foi liberada por id. */
+  doCnpjDoGrupo: boolean
   paymentData?: { payer?: string; recipient?: string }
 }
 
@@ -247,13 +249,14 @@ type ResultadoTransacoesBrutas =
 // período — usada tanto por buscarPixRecebidos (filtra crédito/PIX) quanto
 // por buscarSaidasOpenFinance (filtra débito), pra não bater duas vezes na
 // API do mcp.ai pra cada sincronização.
-async function listarTransacoesBrutas(dataInicio: Date, dataFim: Date, cnpjGrupo: string, origem: 'pix' | 'despesas'): Promise<ResultadoTransacoesBrutas> {
+// `idsDespesa`: contas de outro CNPJ liberadas por id em Despesas (#400); só valem na origem 'despesas'.
+async function listarTransacoesBrutas(dataInicio: Date, dataFim: Date, cnpjGrupo: string, origem: 'pix' | 'despesas', idsDespesa: string[] = []): Promise<ResultadoTransacoesBrutas> {
   const t0 = agora()
   logTempo({ origem, etapa: 'inicio' })
   try {
     const { url, chavePropria, contasPixIds } = await credencialMcpDoGrupo(cnpjGrupo)
-    // Contas liberadas de outro CNPJ valem só no PIX (#236): Despesas segue só com o CNPJ do grupo.
-    const liberacao = { chavePropria, ids: origem === 'pix' ? contasPixIds : [] }
+    // Conta de outro CNPJ: ids do PIX (#236) ou, em Despesas, ids por conta (#400). Nos dois, só com chave própria.
+    const liberacao = { chavePropria, ids: origem === 'pix' ? contasPixIds : idsDespesa }
     const tInit = agora()
     const sessao = await abrirSessaoMcp(url)
     logTempo({ origem, etapa: 'initialize', ms: decorrido(tInit) })
@@ -282,10 +285,12 @@ async function listarTransacoesBrutas(dataInicio: Date, dataFim: Date, cnpjGrupo
     // banco). Quais dessas contas interessam é decisão de CADA módulo, não
     // daqui: ver bancoEntraNoPix() e saidaEntraNaDespesa(). Filtrar banco neste
     // ponto foi o que sumiu com a Sicredi do Sul de Minas das despesas.
-    // Na origem 'despesas' a liberação chega com ids [] (ver acima): contaEntraNoPix vira só o filtro de CNPJ do grupo.
+    // Em Despesas o id liberado vale só como id da CONTA: sem `itemId`, a via da credencial do PIX (todas as
+    // correntes da conexão) não se aplica.
     const contas = (contasPayload.results ?? [])
-      .filter(c => c.subtype !== 'SAVINGS_ACCOUNT' && contaEntraNoPix({ id: c.id, itemId: c.item_id, subtype: c.subtype, doCnpjDoGrupo: mesmoCnpj(c.taxNumber, cnpjGrupo) }, liberacao))
-      .map(c => ({ ...c, bank: nomeDaConta(c) }))
+      .map(c => ({ ...c, bank: nomeDaConta(c), doCnpjDoGrupo: mesmoCnpj(c.taxNumber, cnpjGrupo) }))
+      .filter(c => c.subtype !== 'SAVINGS_ACCOUNT'
+        && contaEntraNoPix({ id: c.id, itemId: origem === 'pix' ? c.item_id : undefined, subtype: c.subtype, doCnpjDoGrupo: c.doCnpjDoGrupo }, liberacao))
 
     const inicioMs = dataInicio.getTime()
     const fimMs = dataFim.getTime()
@@ -376,6 +381,7 @@ async function listarTransacoesBrutas(dataInicio: Date, dataFim: Date, cnpjGrupo
           operationType: tx.operationType,
           descricao: tx.description ?? null,
           categoria: tx.category ?? null,
+          doCnpjDoGrupo: conta.doCnpjDoGrupo,
           paymentData: tx.paymentData,
         })
       }
@@ -520,11 +526,11 @@ type ResultadoSaidas =
   | { ok: false; erro: string }
 
 export async function buscarSaidasOpenFinance(dataInicio: Date, dataFim: Date, cnpjGrupo: string, liberadas: ContaLiberadaDespesa[]): Promise<ResultadoSaidas> {
-  const bruto = await listarTransacoesBrutas(dataInicio, dataFim, cnpjGrupo, 'despesas')
+  const bruto = await listarTransacoesBrutas(dataInicio, dataFim, cnpjGrupo, 'despesas', idsContasLiberadas(liberadas))
   if (!bruto.ok) return bruto
 
   const transacoes = bruto.transacoes
-    .filter(t => t.tipo === 'DEBIT' && saidaEntraNaDespesa(t.banco, new Date(t.data), liberadas))
+    .filter(t => t.tipo === 'DEBIT' && saidaEntraNaDespesa({ banco: t.banco, contaId: t.contaId, doCnpjDoGrupo: t.doCnpjDoGrupo, data: new Date(t.data) }, liberadas))
     .map(t => ({
       contaId: t.contaId,
       banco: t.banco,

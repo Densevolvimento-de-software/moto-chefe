@@ -46,7 +46,7 @@ como são antes de "consertar" algo que foi escolhido de propósito.
 | [0009](0009-driver-pg-com-attach-database-pool.md) | Driver `pg` com `attachDatabasePool` | Aceita |
 | [0010](0010-credencial-de-integracao-no-banco-cifrada.md) | Credencial de integração no banco, por grupo, cifrada | Aceita |
 | [0011](0011-avise-nao-bloqueie.md) | Avise, não bloqueie | Aceita |
-| [0012](0012-versionamento-semver-e-releases.md) | Versionamento SemVer, uma release a cada promoção para a `main` | Aceita |
+| [0012](0012-versionamento-semver-e-releases.md) | Versionamento SemVer, uma release a cada promoção para a `main` | Revisada por 0022 |
 | [0013](0013-prefixo-livre-e-branch-apagada-a-mao.md) | Prefixo de branch = tipo do Conventional Commits; branch apagada à mão | Aceita |
 | [0014](0014-venda-com-nf-autorizada-nao-se-cancela.md) | Venda com NF de saída autorizada em produção não se cancela (exceção ao 0011) | Aceita |
 | [0015](0015-documento-invalido-do-comprador-bloqueia.md) | CPF/CNPJ inválido do comprador bloqueia venda, reserva e demanda (exceção ao 0011) | Aceita |
@@ -56,3 +56,5 @@ como são antes de "consertar" algo que foi escolhido de propósito.
 | [0019](0019-admin-rede-acesso-entre-contas.md) | admin_rede: acesso a grupos de outras Contas liberado pelo admin_geral | Aceita |
 | [0020](0020-remover-moto-apaga-dependentes.md) | Remover moto apaga a moto e tudo o que depende dela | Aceita |
 | [0021](0021-leitura-entre-contas-api-motochefe.md) | API de leitura entre Contas: só lojas MotoChefe marcadas pelo admin_geral | Aceita |
+| [0022](0022-liberacao-gradual-por-grupo.md) | Liberação gradual por grupo, guardada no banco do MOVA | Aceita |
+| [0023](0023-conta-de-outro-cnpj-do-mesmo-dono.md) | Conta de outro CNPJ do mesmo dono: leitura do extrato liberada conta a conta | Aceita |

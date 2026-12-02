@@ -62,6 +62,7 @@ before(async () => {
 })
 
 after(async () => {
+  await esperarRegistros()
   if (uasCriados.length > 0) await db.delete(apiAcessos).where(inArray(apiAcessos.userAgent, uasCriados))
   if (chavesCriadas.length > 0) {
     await db.delete(apiAcessos).where(inArray(apiAcessos.chaveId, chavesCriadas))

@@ -71,8 +71,8 @@ acima de ~400 linhas, e a revisão por IA não muda isso.
 **Mais importante que o número**
 - Cada PR deve ter uma única responsabilidade.
 - Não misture refactor com mudança de comportamento: abra PRs separados.
-- Para features grandes, use feature flags e integre em partes menores (mecanismo ainda
-  não existe no projeto — ver pendência no plano, §3 D14).
+- Para features grandes, use a Liberação gradual e integre em partes menores (ADR 0022; como
+  usar, na seção "Liberação gradual" do `AGENTS.md`).
 
 ## Commits
 
@@ -145,6 +145,8 @@ Não crie label nova sem combinar.
        isolamento, nem nada da parte **Interno** das notas;
      - item que só vale para uma Conta fica de fora ou vira texto geral;
      - sem travessão. O `npm test` recusa versão inválida, item vazio, link e travessão.
+     - funcionalidade em Liberação gradual (ADR-0022) só entra nas Novidades quando for ligada para
+       todos, não quando o código sobe; fora disso, ligada para poucos grupos, fica de fora.
   2. PR `dev → main` (antes, `scripts/schema-diff.ts` sem diferença — ver
      `docs/infra/staging.md`). No botão do GitHub, "Squash and merge", com título
      `release: vX.Y.Z (#N)` e corpo escrito à mão: apague da caixa de mensagem toda linha
@@ -155,9 +157,12 @@ Não crie label nova sem combinar.
   4. GitHub Release com notas em português, para o Cesar: **Novidades**, **Correções**,
      **Interno**, cada item com o link da issue ou do PR. O rascunho pode ser de um agente; o
      Luis revisa antes de publicar.
-  5. Fechar como "completed" as issues que entraram, com o comentário "Saiu na vX.Y.Z". No
-     Project, mover para "Em produção" as issues e os PRs que entraram e preencher **Release**
-     com `vX.Y.Z` (os workflows do quadro estão desligados: nada disso é automático).
+  5. Fechar como "completed" as issues que entraram, com o comentário "Saiu na vX.Y.Z". Exceção:
+     a issue de funcionalidade em Liberação gradual fica aberta até ser ligada para todos; comente
+     o que saiu e que ela segue aberta. Ao ligar para todos, abra a issue de remoção (tira a chave
+     e as checagens), com prazo de duas releases. No Project, mover para "Em produção" as issues e
+     os PRs que entraram e preencher **Release** com `vX.Y.Z` (os workflows do quadro estão
+     desligados: nada disso é automático).
   6. Milestone cuja última issue entrou: fechar a milestone e pôr nas notas
      "✅ Entrega concluída: <nome>".
   7. Atualizar a descrição e a seção "No ar agora" do README do Project: `vX.Y.Z`, a data e o

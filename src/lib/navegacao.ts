@@ -2,14 +2,16 @@ import type { LucideIcon } from 'lucide-react'
 import { ROTA_PAINEL_FABRICA } from '@/lib/painel-fabrica'
 import { PAPEL_FABRICA } from '@/lib/login-fabrica'
 import { ROTA_ACESSOS_FABRICA } from '@/lib/acessos-fabrica'
+import { ROTA_LIBERACAO_GRADUAL } from '@/lib/liberacao-gradual-mudanca'
 import { ROTA_CHAVE_MOTOCHEFE, ROTA_LOJAS_MOTOCHEFE } from '@/lib/motochefe-marcacao'
+import type { ChaveLiberacao } from '@/lib/liberacao-gradual-lista'
 import {
   ArrowLeftRight, BarChart3, Bike, Building2, CalendarDays, CalendarRange,
   ClipboardList, CreditCard, Database, FileBarChart, FileSpreadsheet, FileText, Receipt,
   HandCoins, Headset, Home, IdCard, Landmark, Layers, Megaphone, Package,
   Package2, PackageCheck, PackagePlus, QrCode, Radar, Settings2, Shield,
   ShoppingBag, ShoppingCart, Tag, Tags, Target, Ticket, TrendingDown, Users, Wallet, FolderOpen,
-  Wrench, ListChecks, Calculator, Trophy, ReceiptText, FileSignature, BadgeDollarSign, History, Star, Network, BadgeCheck, KeyRound, Store} from 'lucide-react'
+  Wrench, ListChecks, Calculator, Trophy, ReceiptText, FileSignature, BadgeDollarSign, History, Star, Network, BadgeCheck, KeyRound, Store, FlaskConical} from 'lucide-react'
 
 // 'cargo' é o papel interno de quem tem cargo da Conta (#449): sozinho não dá poder nenhum. Com
 // cargo achado, a sessão troca 'cargo' pelo papel base (usuarioComCargo, #616).
@@ -31,6 +33,12 @@ export type ItemNav = {
   destaque?: true
   /** Permissão não sai da tabela; quem chama informa em RegrasProprias. */
   regraPropria?: true
+  /**
+   * Liberação gradual (ADR-0022) que governa o item: desligada para o grupo, some do menu e dos hubs
+   * para todo papel. Ligada, o papel de `papeis` continua valendo. Vem com `regraPropria`, que o
+   * tira do seletor de módulo por pessoa.
+   */
+  liberacao?: ChaveLiberacao
   /** Some do menu e dos hubs, mas a rota continua liberada para quem tem a permissão. */
   oculto?: true
   /**
@@ -191,6 +199,8 @@ export const ITENS: ItemNav[] = [
   { id: 'lojas-motochefe', href: ROTA_LOJAS_MOTOCHEFE, label: 'Lojas MotoChefe', icon: Store, categoria: 'plataforma', papeis: SUPER, soAdminGeral: true },
   // Chave da API MotoChefe Brasil (#322): gerar, trocar e revogar; só o admin_geral.
   { id: 'chave-motochefe', href: ROTA_CHAVE_MOTOCHEFE, label: 'Chave da API', icon: KeyRound, categoria: 'plataforma', papeis: SUPER, soAdminGeral: true },
+  // Liberação gradual (#364, ADR-0022): ligar uma função para alguns grupos e depois para todos; só o admin_geral.
+  { id: 'liberacao-gradual', href: ROTA_LIBERACAO_GRADUAL, label: 'Liberação gradual', icon: FlaskConical, categoria: 'plataforma', papeis: SUPER, soAdminGeral: true },
   // Estoque e vendas MotoChefe de todas as Contas para a fábrica: lê fora da Conta, por isso
   // no menu só o admin_geral, sem liberação individual; o login da fábrica abre por visivel().
   { id: 'painel-fabrica', href: ROTA_PAINEL_FABRICA, label: 'Painel Fábrica MotoChefe', icon: FileBarChart, categoria: 'plataforma', papeis: SUPER, soAdminGeral: true },
@@ -220,7 +230,9 @@ function visivel(item: ItemNav, usuario: UsuarioNav, regras: RegrasProprias): bo
   // liberam por modulosExtras não passam pelo middleware).
   if (usuario.papel === PAPEL_FABRICA) return item.href === ROTA_PAINEL_FABRICA
   if (usuario.grupoLiberado && FORA_DA_PERSONA.includes(item.id)) return false
-  if (item.regraPropria) return regras[item.id] === true
+  if (item.liberacao) {
+    if (regras[item.id] !== true) return false
+  } else if (item.regraPropria) return regras[item.id] === true
   if (item.soAdminGeral) return usuario.papel === 'admin_geral'
   if (!item.soPeloPapel && liberavelPara(item, usuario.papel) && (usuario.modulosExtras ?? []).includes(item.id)) return true
   return item.papeis.some(p => temPapelNav(usuario, p))

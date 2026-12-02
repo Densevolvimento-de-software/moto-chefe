@@ -21,18 +21,23 @@ const limpo = (s: string | null | undefined) => (s ?? '').trim()
 const digitos = (s: string | null | undefined) => limpo(s).replace(/\D/g, '')
 
 const cnpjFormatado = (c: string) => digitos(c).replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5')
-const cepFormatado = (c: string) => digitos(c).replace(/^(\d{2})(\d{3})(\d{3})$/, '$1.$2-$3')
+export const cepFormatado = (c: string) => digitos(c).replace(/^(\d{2})(\d{3})(\d{3})$/, '$1.$2-$3')
 
-function foneFormatado(f: string): string {
+export function foneFormatado(f: string): string {
   const d = digitos(f)
   if (d.length === 11) return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`
   if (d.length === 10) return `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`
   return limpo(f)
 }
 
+/** "Rua, 10, Sala 2": logradouro, número e complemento, sem os que faltam. */
+export function montarEndereco(p: { logradouro?: string | null; numero?: string | null; complemento?: string | null }): string {
+  return [limpo(p.logradouro), limpo(p.numero), limpo(p.complemento)].filter(Boolean).join(', ')
+}
+
 /** Uma informação por linha, na ordem do DANFE do Sul de Minas; linha sem dado não aparece. */
 export function linhasDoEmitente(e: EmitenteDanfe): { titulo: string; linhas: string[] } {
-  const endereco = [limpo(e.logradouro), limpo(e.numero), limpo(e.complemento)].filter(Boolean).join(', ')
+  const endereco = montarEndereco(e)
   const cidade = [e.cep && digitos(e.cep) ? cepFormatado(e.cep) : '', limpo(e.cidade), limpo(e.uf)].filter(Boolean).join(' - ')
   const linhas = [
     endereco,
