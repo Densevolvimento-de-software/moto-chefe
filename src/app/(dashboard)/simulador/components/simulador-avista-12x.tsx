@@ -4,7 +4,8 @@ import { fmtBRL } from '@/lib/preco-minimo'
 import { destaqueAvista12x, type DestaqueAvista12x } from '@/lib/simulador-padrao'
 import { htmlAvista12x } from '@/lib/simulador-impressao'
 import { FreteSimulador } from './frete-simulador'
-import { SimuladorCasco, BotaoImprimir, abrirImpressao } from './simulador-casco'
+import { SimuladorCasco, BotaoImprimir } from './simulador-casco'
+import { abrirImpressao } from '@/lib/abrir-impressao'
 import type { ResultadoFrete } from '../actions'
 
 /**
