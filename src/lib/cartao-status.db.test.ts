@@ -8,6 +8,7 @@ import { sql } from 'drizzle-orm'
 import { semearContaBase, semearGrupo, semearUsuario } from '@/test/semear-conta'
 import { semearContaComAlvos, semearOs, semearVendaMoto, semearVendaPeca } from '@/test/semear-alvos-conciliacao'
 import { ALVO_TIPOS, type AlvoTipo } from '@/lib/conciliacao-alvo'
+import { VENDA_SEM_PIX_PARA_SALDO } from '@/lib/conciliacao-cartao'
 import { sessaoDe, type Sessao } from '@/test/sessao'
 
 const url = process.env.TEST_DATABASE_URL
@@ -316,7 +317,8 @@ test('#307 vincular linha de saldo MP a venda sem PIX é recusado e a linha não
   const saldo = await linhaDeTipo(a.grupoId, 150, 'saldo_mp')
   const antes = await linhaDe(saldo)
   for (const id of [vendaCartao, vendaSemPagamento, vendaDinheiro]) {
-    assert.equal((await actions.vincularVendaAction(saldo, { tipo: 'moto', id })).ok, false, id)
+    const r = await actions.vincularVendaAction(saldo, { tipo: 'moto', id })
+    assert.equal(r.ok === false && r.erro, VENDA_SEM_PIX_PARA_SALDO, id)
   }
   assert.deepEqual(await linhaDe(saldo), antes)
   assert.equal(antes.conciliado, false)
