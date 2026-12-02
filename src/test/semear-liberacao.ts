@@ -9,7 +9,7 @@ import { travaSegura } from './trava-liberacao-de-teste'
  * paralelo no mesmo banco e dividem as linhas da liberação.
  */
 
-/** Chave dos testes do mecanismo: é a da primeira função real, a única da lista. Sair da lista quebra o type-check aqui. */
+/** Chave dos testes do mecanismo: é a da primeira função real. Sair da lista quebra o type-check aqui. */
 export const CHAVE_DOS_TESTES: ChaveLiberacao = 'despesas_conta_outro_cnpj'
 
 const exigirTrava = () => {
