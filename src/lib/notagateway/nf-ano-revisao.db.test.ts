@@ -1,0 +1,172 @@
+import { after, afterEach, before, mock, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { sql } from 'drizzle-orm'
+import { semearContaBase, semearUsuario } from '@/test/semear-conta'
+import { RENAVE_COMPLETO_FATURAMENTO_DIRETO } from '@/test/renave-completo'
+import type { DadosTransporte } from './transporte'
+
+const url = process.env.TEST_DATABASE_URL
+if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) throw new Error('Use somente Postgres descartável local')
+process.env.DATABASE_URL = url
+process.env.CERT_MASTER_KEY = 'a'.repeat(64)
+
+type Db = typeof import('@/lib/db')
+type Payload = { id: string; informacoesAdicionais: string; itens: { veiculoNovo?: unknown }[] }
+let db: Db['db']
+let actions: typeof import('@/app/(dashboard)/vendas/nfe-propria-actions')
+let adminActions: typeof import('@/app/(dashboard)/admin/notas-fiscais/actions')
+let user: { id: string; papel: string; lojaId: string; contaId: string; gruposAcesso: string[] }
+const authMock = mock.module('@/lib/auth', { namedExports: { getUsuarioLogado: async () => user } })
+const cacheMock = mock.module('next/cache', { namedExports: { revalidatePath: () => {} } })
+before(async () => {
+  ;({ db } = await import('@/lib/db'))
+  actions = await import('@/app/(dashboard)/vendas/nfe-propria-actions')
+  adminActions = await import('@/app/(dashboard)/admin/notas-fiscais/actions')
+})
+afterEach(() => mock.restoreAll())
+after(async () => {
+  authMock.restore()
+  cacheMock.restore()
+  await (globalThis as { __pgPool?: { end(): Promise<void> } }).__pgPool?.end()
+})
+
+const TRECHO_NOVO = 'O QUE ACONTECER PRIMEIRO'
+const LINHA_ANO = 'Ano fabricação/modelo: 2026/2027'
+const ANOS = { anoFabricacao: '2026', anoModelo: '2027' }
+
+async function rows<T>(query: ReturnType<typeof sql>): Promise<T[]> {
+  return ((await db.execute(query)) as unknown as { rows: T[] }).rows
+}
+const insertId = async (query: ReturnType<typeof sql>) => (await rows<{ id: string }>(query))[0].id
+
+/** Uma Conta com uma moto vendida pronta para a NF; `nfAnoRevisao` é a opção do grupo. */
+async function fixture(opcoes: { nfAnoRevisao: boolean; categoria?: string }) {
+  const suffix = randomUUID()
+  const empresa = `empresa-sintetica-${suffix}`
+  const base = await semearContaBase(db, { prefixo: 'AR439', nome: suffix, cnpj: suffix })
+  const id = await semearUsuario(db, base, { papel: 'aux_adm', comConta: true })
+  const { cifrar } = await import('@/lib/cripto')
+  await db.execute(sql`insert into notagateway_config (grupo_id, token, empresa_id, ambiente)
+    values (${base.grupoId}, ${cifrar('credencial-sintetica')}, ${empresa}, 'Homologacao')`)
+  await db.execute(sql`insert into regras_fiscais_saida (grupo_id, natureza_operacao, cfop_interno, cst_icms_interno,
+    cfop_interestadual, cst_icms_interestadual, cst_pis, cst_cofins, nf_ano_revisao)
+    values (${base.grupoId}, 'Venda', '5102', '00', '6102', '00', '49', '49', ${opcoes.nfAnoRevisao})`)
+  const categoria = opcoes.categoria ?? 'autopropelido'
+  const modelId = await insertId(sql`insert into modelos (marca, modelo, categoria, potencia_w, motor, velocidade_max) values ('Teste', ${suffix}, ${categoria}, '1000W', 'Brushless', '45') returning id`)
+  const motoId = await insertId(sql`insert into motos (chassi, modelo_id, loja_id, cor, nota_fiscal_entrada, status)
+    values (${suffix}, ${modelId}, ${base.lojaId}, 'PRETA', '1', 'vendida') returning id`)
+  await db.execute(sql`insert into motos_fiscal (moto_id, emitente_cnpj, ncm, x_prod, origem)
+    values (${motoId}, '00000000000000', '87116000', 'DESCRICAO LITERAL TESTE', '0')`)
+  const orderId = await insertId(sql`insert into pedidos_venda (moto_id, loja_id, vendedor_id) values (${motoId}, ${base.lojaId}, ${id}) returning id`)
+  const [sale] = await rows<{ id: string }>(sql`insert into vendas
+    (pedido_venda_id, moto_id, loja_id, vendedor_id, efetivado_por, cliente_nome, cliente_cpf,
+      cliente_logradouro, cliente_numero, cliente_bairro, cliente_cidade, cliente_estado, cliente_cep,
+      valor, forma_pagamento, pagamentos, nf_liberada_em)
+    values (${orderId}, ${motoId}, ${base.lojaId}, ${id}, ${id}, 'Comprador sintético', '35281765043',
+      'Rua Comprador', '10', 'Centro', 'Varginha', 'MG', '37000000', 1000, 'dinheiro',
+      '[{"tipo":"dinheiro","valor":1000}]'::jsonb, now()) returning id`)
+  const accountUser = { id, papel: 'aux_adm', lojaId: base.lojaId, contaId: base.contaId, gruposAcesso: [] }
+  return { ...base, empresa, user: accountUser, motoId, saleId: sale.id }
+}
+
+const transporte: DadosTransporte = {
+  modalidade: 'TransporteProprioPorContaDoDestinatario',
+  enderecoEntrega: { tipoPessoaDestinatario: 'F', cpfCnpjDestinatario: '35281765043',
+    logradouro: 'Rua Entrega', numero: '20', bairro: 'Centro', cidade: '4106902', uf: 'PR' },
+}
+
+/** NG mockada na fronteira: registra o que o MOVA enviaria; a consulta só acha o id já enviado. */
+function network() {
+  const payloads: Payload[] = []
+  const enviados = new Set<string>()
+  mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit) => {
+    const endereco = new URL(String(input))
+    assert.equal(endereco.origin, 'https://api.notagateway.com.br')
+    const method = init?.method ?? 'GET'
+    if (method === 'POST' && /^\/v2\/empresas\/[^/]+\/nf-e$/.test(endereco.pathname)) {
+      const corpo = JSON.parse(String(init?.body))
+      enviados.add(corpo.id)
+      payloads.push(corpo)
+      return new Response(null, { status: 202 })
+    }
+    const consulta = /^\/v2\/empresas\/[^/]+\/nf-e\/([^/]+)$/.exec(endereco.pathname)
+    if (method === 'GET' && consulta) {
+      if (!enviados.has(decodeURIComponent(consulta[1]))) return Response.json([{ codigo: 'NFe0001' }], { status: 400 })
+      return Response.json({ status: 'Autorizada', numero: '439', serie: '1', motivoStatus: null, dataAutorizacao: '2026-12-02T12:00:00Z' })
+    }
+    if (method === 'GET' && /^\/v2\/empresas\/[^/]+$/.test(endereco.pathname)) return Response.json({ endereco: { uf: 'MG' } })
+    throw new Error('Requisição externa não prevista no teste')
+  })
+  return payloads
+}
+
+test('grupo com a opção: a nota leva a revisão "o que acontecer primeiro" e o ano digitado', async () => {
+  const f = await fixture({ nfAnoRevisao: true })
+  user = f.user
+  const payloads = network()
+  const r = await actions.transmitirNfePropriaAction(f.motoId, null, undefined, null, null, ANOS)
+  assert.equal(r.ok, true, JSON.stringify(r))
+  assert.equal(payloads.length, 1)
+  assert.match(payloads[0].informacoesAdicionais, new RegExp(TRECHO_NOVO))
+  assert.match(payloads[0].informacoesAdicionais, new RegExp(LINHA_ANO))
+  assert.equal(payloads[0].itens[0].veiculoNovo, undefined)
+})
+
+test('isolamento: a opção de uma Conta não chega à outra; a outra segue com o texto de hoje', async () => {
+  const a = await fixture({ nfAnoRevisao: true })
+  const b = await fixture({ nfAnoRevisao: false })
+  const payloads = network()
+  user = a.user
+  assert.equal((await actions.transmitirNfePropriaAction(a.motoId, null, undefined, null, null, ANOS)).ok, true)
+  user = b.user
+  assert.equal((await actions.transmitirNfePropriaAction(b.motoId, null, undefined, null, null, ANOS)).ok, true)
+  assert.equal(payloads.length, 2)
+  assert.match(payloads[0].informacoesAdicionais, new RegExp(TRECHO_NOVO))
+  assert.doesNotMatch(payloads[1].informacoesAdicionais, new RegExp(TRECHO_NOVO))
+  assert.doesNotMatch(payloads[1].informacoesAdicionais, /Ano fabricação/)
+  assert.match(payloads[1].informacoesAdicionais, /2000KM RODADOS\. OS DEMAIS COMPONENTES/)
+})
+
+test('pedido forjado com ano fora da faixa é recusado pelo servidor, sem nota gravada', async () => {
+  const f = await fixture({ nfAnoRevisao: true })
+  user = f.user
+  const payloads = network()
+  const r = await actions.transmitirNfePropriaAction(f.motoId, null, undefined, null, null, { anoFabricacao: '9999', anoModelo: '9999' })
+  assert.equal(r.ok, false)
+  assert.equal(payloads.length, 0)
+  assert.equal((await rows(sql`select id from notas_fiscais_saida where venda_id = ${f.saleId}`)).length, 0)
+})
+
+test('grupo com a opção e sem ano digitado: a nota não sai e pede o ano', async () => {
+  const f = await fixture({ nfAnoRevisao: true })
+  user = f.user
+  const payloads = network()
+  const r = await actions.transmitirNfePropriaAction(f.motoId, null, undefined, null, null, null)
+  assert.equal(r.ok, false)
+  assert.match(r.ok ? '' : r.error, /ano de fabricação/i)
+  assert.equal(payloads.length, 0)
+})
+
+test('ciclomotor com a opção: o ano é o que já está no bloco RENAVE, digitado uma vez', async () => {
+  const f = await fixture({ nfAnoRevisao: true, categoria: 'ciclomotor' })
+  user = f.user
+  const payloads = network()
+  const r = await actions.transmitirNfePropriaAction(f.motoId, RENAVE_COMPLETO_FATURAMENTO_DIRETO, transporte, null, null)
+  assert.equal(r.ok, true, JSON.stringify(r))
+  assert.match(payloads[0].informacoesAdicionais, new RegExp(LINHA_ANO))
+  assert.ok(payloads[0].itens[0].veiculoNovo, 'veicProd continua saindo como hoje')
+})
+
+test('salvar a regra fiscal de novo não desliga a opção do grupo', async () => {
+  const f = await fixture({ nfAnoRevisao: true })
+  user = { ...f.user, papel: 'admin_geral' }
+  await adminActions.salvarRegraAction({
+    grupoId: f.grupoId, naturezaOperacao: 'Venda', cfopInterno: '5102', cstIcmsInterno: '00',
+    cfopInterestadual: '6102', cstIcmsInterestadual: '00', aliquotaIcmsInterestadual: '', cstPis: '49',
+    aliquotaPis: '', cstCofins: '49', aliquotaCofins: '', cstIpi: '', cstIbsCbs: '', classTribIbsCbs: '',
+    crt: 3, origemFixa: '', ibptFederal: '', ibptEstadual: '',
+  })
+  const [linha] = await rows<{ nf_ano_revisao: boolean }>(sql`select nf_ano_revisao from regras_fiscais_saida where grupo_id = ${f.grupoId}`)
+  assert.equal(linha.nf_ano_revisao, true)
+})

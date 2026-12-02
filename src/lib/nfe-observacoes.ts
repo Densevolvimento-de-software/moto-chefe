@@ -24,18 +24,34 @@ export const TEXTO_GARANTIA =
   'A GARANTIA É DE 90 DIAS CONFORME CDC. Garantia não cobre danos causados por ' +
   'mau uso da parte do cliente.'
 
-export function observacoesVendaMoto(d: DadosObservacaoMoto): string {
+export type AnosModelo = { anoFabricacao: string; anoModelo: string }
+
+/**
+ * Opção do grupo (#439): a revisão vale "o que acontecer primeiro" e a ficha traz o ano.
+ * Sem a opção (quase todas as Contas, e o rascunho do Bling), o texto é o de sempre.
+ */
+export type OpcaoAnoRevisao = { anoRevisao: true; anos: AnosModelo | null }
+
+const REVISAO_DO_PADRAO = '3 MESES OU 2000KM RODADOS.'
+const REVISAO_PRIMEIRO = '3 MESES OU 2000KM RODADOS, O QUE ACONTECER PRIMEIRO.'
+
+const anoTexto = (anos: AnosModelo | null) =>
+  anos && anos.anoFabricacao && anos.anoModelo ? `${anos.anoFabricacao}/${anos.anoModelo}` : 'N/I'
+
+export function observacoesVendaMoto(d: DadosObservacaoMoto, opcao?: OpcaoAnoRevisao): string {
   const ou = (v: string | null | undefined) => (v && v.trim()) || 'N/I'
+  const garantia = opcao ? TEXTO_GARANTIA.replace(REVISAO_DO_PADRAO, REVISAO_PRIMEIRO) : TEXTO_GARANTIA
   const dadosVeiculo = [
     `Marca: ${ou(d.marca)}`,
     `Modelo: ${ou(d.modeloNome)}`,
+    ...(opcao ? [`Ano fabricação/modelo: ${anoTexto(opcao.anos)}`] : []),
     `Chassi: ${ou(d.chassi)}`,
     `Motor: ${ou(d.motor || d.tipoMotor)}`,
     `Categoria: ${ou(d.categoria)}`,
     `Potência: ${ou(d.potencia)}`,
     `Cor: ${ou(d.cor)}`,
   ].join('\n')
-  return `${TEXTO_GARANTIA}\n\n${dadosVeiculo}`
+  return `${garantia}\n\n${dadosVeiculo}`
 }
 
 /**

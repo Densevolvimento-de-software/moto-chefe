@@ -13,7 +13,7 @@ import { vendasComCertificadoBateria } from '@/lib/queries/certificado-bateria'
 import { situacaoNfDaVenda } from '@/lib/assinatura/consulta'
 import { motivoBloqueioNf } from '@/lib/assinatura/nf'
 import { normalizarCest } from '@/lib/nfe-fiscal'
-import { observacaoDaNota, observacaoDoPayload, observacaoEditada, observacoesVendaMoto } from '@/lib/nfe-observacoes'
+import { observacaoDaNota, observacaoDoPayload, observacaoEditada, observacoesVendaMoto, type AnosModelo, type DadosObservacaoMoto } from '@/lib/nfe-observacoes'
 import { difalDaVenda, montarNfeVendaMoto, type DadosVendaMoto, type RegraSaida } from '@/lib/notagateway/payload'
 import { compradorParaDifal, vendaExigeDifal, type EntradaDifal } from '@/lib/notagateway/difal'
 import { formaPagamentoNfe, idExternoNfe, pendenciasDaVenda, tipoPessoa, type PagamentoMova } from '@/lib/notagateway/venda'
@@ -27,7 +27,7 @@ import { divergenciaDeAmbiente } from '@/lib/notagateway/ambiente'
 import { travaDoPapel } from '@/lib/cancelar-venda'
 import { disponibilidadeDoGrupo, SEM_EMISSAO, type DisponibilidadeNf } from '@/lib/notagateway/disponibilidade'
 import { formatarCpfCnpj, isIndicadorIe } from '@/lib/documento'
-import { conferirRenave, exigeRenave, montarVeiculoNovo, operacaoExigeEntrega, type DadosRenave, type OrigemRenave } from '@/lib/notagateway/veiculo'
+import { conferirRenave, exigeRenave, montarVeiculoNovo, operacaoExigeEntrega, validarAnosDaNota, type DadosRenave, type OrigemRenave } from '@/lib/notagateway/veiculo'
 import { gravarRenaveDaMoto, renaveComOrigem, SEM_VENDA } from '@/lib/renave-da-moto'
 import { gravarCorrecaoDaNf, type CorrecaoNf } from '@/lib/notagateway/correcao'
 import { notaSaidaDoUsuario } from '@/lib/nota-saida-do-usuario'
@@ -185,7 +185,7 @@ async function montarEmissao(motoId: string, usuario: Usuario) {
       }
     : null
 
-  const observacao = observacoesVendaMoto({
+  const dadosObservacao: DadosObservacaoMoto = {
     marca: modelo?.marca ?? null,
     modeloNome: modelo?.modelo ?? null,
     chassi: moto.chassi,
@@ -194,7 +194,8 @@ async function montarEmissao(motoId: string, usuario: Usuario) {
     categoria: modelo?.categoria ?? null,
     potencia: modelo?.potenciaW ?? null,
     cor: moto.cor,
-  })
+  }
+  const nfAnoRevisao = regraRow?.nfAnoRevisao === true
 
   const sugestao: FichaMoto = {
     xProd: ficha?.xProd ?? `${modelo?.marca ?? ''} ${modelo?.modelo ?? ''}`.trim().toUpperCase(),
@@ -215,14 +216,34 @@ async function montarEmissao(motoId: string, usuario: Usuario) {
     : null
   const renave: DadosRenave | null = comOrigem?.dados ?? null
   const renaveOrigem: OrigemRenave = comOrigem?.origem ?? {}
+  // Opção do grupo (#439): o ano do RENAVE, quando existe, já é o da nota; sem ele, a tela pede.
+  const observacao = observacoesVendaMoto(dadosObservacao, nfAnoRevisao
+    ? { anoRevisao: true, anos: renave ? { anoFabricacao: renave.anoFabricacao, anoModelo: renave.anoModelo } : null }
+    : undefined)
 
   return {
     venda, grupoId, emissor, cfg, regra, ficha: ficha ?? null, sugestao, observacao, pagamentosMova, valor, pendencias,
-    renaveExigido, renave, renaveOrigem,
+    renaveExigido, renave, renaveOrigem, dadosObservacao, nfAnoRevisao,
   }
 }
 
 type Emissao = Awaited<ReturnType<typeof montarEmissao>>
+
+/**
+ * O texto que sai na nota. Com a opção do grupo, o ano vem do RENAVE (ciclomotor, já digitado)
+ * ou do formulário, e é conferido aqui: o navegador não manda o texto com o ano pronto.
+ * O texto editado na prévia continua valendo no lugar do padrão.
+ */
+function textoDaObservacao(
+  e: Emissao, renave: DadosRenave | null, anoNota: AnosModelo | null | undefined, editada: string | null | undefined,
+): { ok: true; texto: string } | { ok: false; error: string } {
+  if (!e.nfAnoRevisao) return observacaoDaNota(editada, e.observacao)
+  const entrada = renave ? { anoFabricacao: renave.anoFabricacao, anoModelo: renave.anoModelo } : anoNota
+  if (!entrada) return { ok: false, error: 'Informe o ano de fabricação e o ano do modelo da moto' }
+  const anos = validarAnosDaNota(entrada, Number(hojeBrt().slice(0, 4)))
+  if (!anos.ok) return anos
+  return observacaoDaNota(editada, observacoesVendaMoto(e.dadosObservacao, { anoRevisao: true, anos: anos.anos }))
+}
 
 const cfgDaNota = (grupoId: string, e: Pick<Emissao, 'grupoId' | 'cfg'>) => configDaNotaExistente(grupoId, e, configNotaGateway)
 
@@ -440,7 +461,7 @@ export async function salvarCestMotoAction(motoId: string, cestBruto: string): P
  */
 export async function corrigirEReenviarNfAction(
   motoId: string, correcao: CorrecaoNf, renave?: DadosRenave | null, transporte?: DadosTransporte, observacao?: string | null,
-  difal?: EntradaDifal | null,
+  difal?: EntradaDifal | null, anoNota?: AnosModelo | null,
 ): Promise<ResultadoTransmissao> {
   try {
     const usuario = await exigirPapel('corrigir')
@@ -449,7 +470,7 @@ export async function corrigirEReenviarNfAction(
     if (!r.ok) return r
     const t = operacaoExigeEntrega(r.dados?.tipoOperacao) ? validarDadosTransporte(transporte) : null
     if (t && !t.ok) return { ok: false, error: t.erro }
-    const o = observacaoDaNota(observacao, e.observacao)
+    const o = textoDaObservacao(e, r.dados, anoNota, observacao)
     if (!o.ok) return o
     const ufEmitente = await ufDaEmpresa(e.cfg)
     await db.transaction(async tx => {
@@ -463,7 +484,7 @@ export async function corrigirEReenviarNfAction(
       const d = difalDaVenda({ ufEmitente, cliente: { indicadorIe, endereco: { uf } } }, e.regra, difal)
       if (!d.ok) throw new Error(d.erro)
     })
-    return transmitirNfePropriaAction(motoId, r.dados, t?.ok ? t.dados : undefined, observacao, difal)
+    return transmitirNfePropriaAction(motoId, r.dados, t?.ok ? t.dados : undefined, observacao, difal, anoNota)
   } catch (err) {
     return { ok: false, error: (err as Error).message }
   }
@@ -550,7 +571,7 @@ async function resumoDaNota(id: string): Promise<NotaResumo> {
  */
 export async function transmitirNfePropriaAction(
   motoId: string, renave?: DadosRenave | null, transporte?: DadosTransporte, observacao?: string | null,
-  difal?: EntradaDifal | null,
+  difal?: EntradaDifal | null, anoNota?: AnosModelo | null,
 ): Promise<ResultadoTransmissao> {
   let notaId: string | null = null
   try {
@@ -564,7 +585,7 @@ export async function transmitirNfePropriaAction(
     const r = conferirRenave(e.renaveExigido, renave)
     if (!r.ok) return r
     const renaveValidado = r.dados
-    const o = observacaoDaNota(observacao, e.observacao)
+    const o = textoDaObservacao(e, renaveValidado, anoNota, observacao)
     if (!o.ok) return o
     const eDaNota = { ...e, renave: renaveValidado, observacao: o.texto }
     let transporteValidado: DadosTransporte | undefined
