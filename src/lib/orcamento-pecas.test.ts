@@ -1,7 +1,7 @@
 // Folha do orçamento de peças (#423): regra pura, sem banco nem data atual.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { folhaOrcamentoPecas, linhasDoOrcamento, nomeDoEmitente, totalDoOrcamento, type DadosDaFolha, type PecaDoOrcamento } from './orcamento-pecas'
+import { dadosDaFolhaGravada, folhaOrcamentoPecas, linhasDoOrcamento, nomeDoEmitente, totalDoOrcamento, type DadosDaFolha, type PecaDoOrcamento } from './orcamento-pecas'
 import type { ItemLinha } from './itens-peca'
 
 const capacete: PecaDoOrcamento = { id: 'p-1', nome: 'Capacete aberto', valor: '189.90', quantidadeEstoque: 3 }
@@ -108,4 +108,14 @@ test('loja com endereço em branco: a folha mostra a loja e não deixa linha vaz
 test('folha em tela estreita: palavra comprida da peça quebra dentro da célula em vez de estourar a tabela', () => {
   const css = folhaOrcamentoPecas(dados()).split('</style>')[0]
   assert.match(css, /@media \(max-width: ?480px\)\s*\{[^@]*td:first-child\{[^}]*overflow-wrap:anywhere/)
+})
+
+test('orçamento gravado vira a mesma folha: valores gravados, data da última alteração em Brasília', () => {
+  const gravado = {
+    razaoSocial: 'Grupo Exemplo Motos Ltda', lojaNome: 'Loja Centro', lojaEndereco: 'Rua das Palmeiras, 100', clienteNome: 'Maria',
+    alteradoEm: new Date('2026-12-03T01:30:00Z'), // 22h30 do dia 02 em Brasília
+    itens: [{ descricao: 'Capacete aberto', quantidade: 2, valorUnitario: '150.00' }],
+  }
+  assert.deepEqual(dadosDaFolhaGravada(gravado), dados({ hoje: '2026-12-02', linhas: [{ nome: 'Capacete aberto', quantidade: 2, unitario: 150, subtotal: 300 }] }))
+  assert.equal(dadosDaFolhaGravada({ ...gravado, clienteNome: null }).cliente, '')
 })

@@ -1,4 +1,4 @@
-import { dataPuraBr } from '@/lib/data-venda'
+import { dataPuraBr, hojeBrt } from '@/lib/data-venda'
 import { centavos } from '@/lib/centavos'
 import { esc } from '@/lib/html'
 import { fmtBRL } from '@/lib/preco-minimo'
@@ -43,6 +43,32 @@ export type DadosDaFolha = {
   hoje: string
   cliente: string
   linhas: readonly LinhaDoOrcamento[]
+}
+
+export type OrcamentoGravado = {
+  razaoSocial: string
+  lojaNome: string
+  lojaEndereco: string
+  clienteNome: string | null
+  alteradoEm: Date
+  itens: readonly { descricao: string; quantidade: number; valorUnitario: string }[]
+}
+
+/**
+ * Orçamento gravado → dados da folha. A gravação e o reabrir (3b) usam esta mesma função, para a folha
+ * reimpressa sair igual à emitida: a data é a da última alteração, em Brasília.
+ */
+export function dadosDaFolhaGravada(o: OrcamentoGravado): DadosDaFolha {
+  return {
+    razaoSocial: o.razaoSocial,
+    loja: o.lojaNome ? { nome: o.lojaNome, endereco: o.lojaEndereco } : null,
+    hoje: hojeBrt(o.alteradoEm),
+    cliente: o.clienteNome ?? '',
+    linhas: o.itens.map(i => {
+      const unitario = centavos(Number(i.valorUnitario))
+      return { nome: i.descricao, quantidade: i.quantidade, unitario, subtotal: centavos(unitario * i.quantidade) }
+    }),
+  }
 }
 
 export function folhaOrcamentoPecas(d: DadosDaFolha): string {
