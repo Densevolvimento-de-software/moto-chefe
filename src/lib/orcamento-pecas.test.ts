@@ -73,3 +73,10 @@ test('folha sem logo, documento, pagamento, número e sem cor fixa: toda cor é 
   assert.doesNotMatch(html, /<img|CPF|CNPJ|pagamento|Nº|#[0-9a-f]{3,8}\b|rgb\(|oklch\(|hsl\(/i)
   assert.match(html, /var\(--foreground\)/)
 })
+
+test('valor de 3 casas: o total é a soma do que a folha mostra, linha a linha', () => {
+  const linhas = linhasDoOrcamento([item({ valor: '1,005', quantidade: '3' })], pecas, gestor)
+  assert.equal(linhas[0].unitario * linhas[0].quantidade, 3)
+  assert.equal(linhas[0].subtotal, 3)
+  assert.equal(totalDoOrcamento(linhas), 3)
+})

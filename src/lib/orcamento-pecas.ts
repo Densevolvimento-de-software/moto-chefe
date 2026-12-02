@@ -11,6 +11,11 @@ export const CLIENTE_NAO_INFORMADO = 'Não informado'
 export type PecaDoOrcamento = PecaDaLinha & { id: string; nome: string }
 export type LinhaDoOrcamento = { nome: string; quantidade: number; unitario: number; subtotal: number }
 
+/**
+ * As linhas e o total que a folha mostra. Cada linha arredonda ao centavo antes de somar, para o total bater com o
+ * que está impresso (`totalDosItens` soma sem arredondar). A tela do orçamento usa estas mesmas funções, não as de
+ * `itens-peca` para subtotal e total.
+ */
 export function linhasDoOrcamento(
   itens: readonly ItemLinha[],
   pecas: readonly PecaDoOrcamento[],
