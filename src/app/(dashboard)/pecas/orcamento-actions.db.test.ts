@@ -17,8 +17,9 @@ if (!['localhost', '127.0.0.1'].includes(new URL(url).hostname)) {
 process.env.DATABASE_URL = url
 
 let sessao: Sessao
+let semLogin = false
 const mocks = [
-  mock.module('@/lib/auth', { namedExports: { getUsuarioLogado: async () => sessao } }),
+  mock.module('@/lib/auth', { namedExports: { getUsuarioLogado: async () => { if (semLogin) throw new Error('sem login'); return sessao } } }),
   mock.module('next/headers', { namedExports: { cookies: async () => ({ get: () => undefined }) } }),
 ]
 
@@ -125,6 +126,32 @@ describe('gravarOrcamentoPecasAction', () => {
     como(A, 'aux_adm')
     const antes = await quantos(A.grupoId)
     assert.deepEqual(await gravarOrcamentoPecasAction({ cliente: '', itens: [{ pecaId: B.peca, quantidade: 1 }] }), { ok: false, erro: 'Peça não encontrada' })
+    assert.equal(await quantos(A.grupoId), antes)
+  })
+
+  test('pedido forjado pela ação: vendedor com valor e campos a mais grava o preço do catálogo e os dados do servidor', async () => {
+    await ligarLiberacao(db, CHAVE, 'escolhidos', [A.grupoId, B.grupoId])
+    como(A, 'vendedor')
+    const forjado = { cliente: 'Maria', itens: [{ pecaId: A.peca, quantidade: 1, valorUnitario: 0.01, grupoId: B.grupoId }], grupoId: B.grupoId, lojaId: B.lojaId, numero: 999, criadoPor: B.aux, alteradoEm: '2000-01-01' }
+    const r = await gravarOrcamentoPecasAction(forjado as never)
+    assert.ok(r.ok)
+    assert.equal(r.dados.folha.linhas[0].unitario, 100)
+    const q = (await db.execute(sql`select o.grupo_id, o.loja_id, o.numero, o.criado_por, o.alterado_em, i.valor_unitario, i.grupo_id as item_grupo
+      from orcamentos_pecas o join orcamentos_pecas_itens i on i.orcamento_id = o.id where o.id = ${r.dados.id}`)) as unknown as { rows: Record<string, unknown>[] }
+    const [o] = q.rows
+    assert.deepEqual([o.grupo_id, o.loja_id, o.criado_por, o.valor_unitario, o.item_grupo], [A.grupoId, A.lojaId, A.vendedor, '100.00', A.grupoId])
+    assert.notEqual(o.numero, 999)
+    assert.ok(new Date(o.alterado_em as string).getFullYear() >= 2026)
+    assert.equal(await quantos(B.grupoId), 0)
+  })
+
+  test('sem login a ação não grava: o erro do login sobe, nada é gravado', async () => {
+    await ligarLiberacao(db, CHAVE, 'escolhidos', [A.grupoId])
+    const antes = await quantos(A.grupoId)
+    semLogin = true
+    try {
+      await assert.rejects(gravarOrcamentoPecasAction(pedido(A, A.lojaId)), /sem login/)
+    } finally { semLogin = false }
     assert.equal(await quantos(A.grupoId), antes)
   })
 })
