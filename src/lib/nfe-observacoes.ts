@@ -83,11 +83,22 @@ export function observacaoDoPayload(payload: unknown): string | null {
   return typeof texto === 'string' ? texto : null
 }
 
+const LINHA_DO_ANO = /^Ano fabricação\/modelo: .*\n/m
+
 /**
  * O texto padrão de hoje não conta como edição: a tela só marca o que alguém mudou.
  * Se um dado da moto mudou depois da recusa, o padrão antigo aparece como editado
  * e o reenvio o leva; o operador vê o texto e usa "Voltar ao texto padrão" (aceito na #849).
+ * A linha do ano fica de fora da comparação: ela muda com o ano digitado no reenvio.
  */
 export function observacaoEditada(anterior: string | null, padrao: string): string | null {
-  return anterior && anterior !== padrao ? anterior : null
+  if (!anterior) return null
+  const semAno = (texto: string) => texto.replace(LINHA_DO_ANO, '')
+  return semAno(anterior) !== semAno(padrao) ? anterior : null
+}
+
+/** O ano que foi numa tentativa gravada, para o reenvio já trazer os campos preenchidos (#439). */
+export function anosDaObservacao(texto: string | null): AnosModelo | null {
+  const m = /^Ano fabricação\/modelo: (\d{4})\/(\d{4})$/m.exec(texto ?? '')
+  return m ? { anoFabricacao: m[1], anoModelo: m[2] } : null
 }

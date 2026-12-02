@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { LIMITE_OBSERVACAO_NF, observacaoDaNota, observacaoDoPayload, observacaoEditada, observacoesVendaMoto, TEXTO_GARANTIA } from './nfe-observacoes'
+import { anosDaObservacao, LIMITE_OBSERVACAO_NF, observacaoDaNota, observacaoDoPayload, observacaoEditada, observacoesVendaMoto, TEXTO_GARANTIA } from './nfe-observacoes'
 
 const base = {
   marca: 'MOTO CHEFE',
@@ -92,4 +92,23 @@ test('com a opção e sem ano ainda digitado, a linha mostra N/I', () => {
 test('o texto editado continua valendo no lugar do padrão, mesmo com a opção ligada', () => {
   const padrao = observacoesVendaMoto(base, { anoRevisao: true, anos: ANOS })
   assert.deepEqual(observacaoDaNota('GARANTIA CURTA', padrao), { ok: true, texto: 'GARANTIA CURTA' })
+})
+
+test('a linha do ano não é edição: o reenvio com o ano corrigido sai com o padrão novo (#439)', () => {
+  const antigo = observacoesVendaMoto(base, { anoRevisao: true, anos: ANOS })
+  const novo = observacoesVendaMoto(base, { anoRevisao: true, anos: { anoFabricacao: '2026', anoModelo: '2028' } })
+  assert.equal(observacaoEditada(antigo, novo), null)
+})
+
+test('texto editado de verdade continua sendo edição, mesmo com o ano diferente', () => {
+  const antigo = observacoesVendaMoto(base, { anoRevisao: true, anos: ANOS }) + '\nEXTRA'
+  const novo = observacoesVendaMoto(base, { anoRevisao: true, anos: { anoFabricacao: '2026', anoModelo: '2028' } })
+  assert.equal(observacaoEditada(antigo, novo), antigo)
+})
+
+test('lê os anos da linha da tentativa gravada; sem linha ou com N/I, não há anos', () => {
+  assert.deepEqual(anosDaObservacao(observacoesVendaMoto(base, { anoRevisao: true, anos: ANOS })), ANOS)
+  assert.equal(anosDaObservacao(observacoesVendaMoto(base, { anoRevisao: true, anos: null })), null)
+  assert.equal(anosDaObservacao(observacoesVendaMoto(base)), null)
+  assert.equal(anosDaObservacao(null), null)
 })

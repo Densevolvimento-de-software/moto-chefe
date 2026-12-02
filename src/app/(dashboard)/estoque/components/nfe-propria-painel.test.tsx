@@ -54,7 +54,7 @@ const preview: Extract<PreviaNfe, { ok: true }> = {
     moto: { ncm: '87116000', cest: '' },
   },
   podeConfigurarFiscal: false, avisoEmissor: null,
-  nfAnoRevisao: false, observacaoDados: dadosDaObservacao,
+  nfAnoRevisao: false, observacaoDados: dadosDaObservacao, anosAnteriores: null,
 }
 
 

@@ -13,7 +13,7 @@ import { vendasComCertificadoBateria } from '@/lib/queries/certificado-bateria'
 import { situacaoNfDaVenda } from '@/lib/assinatura/consulta'
 import { motivoBloqueioNf } from '@/lib/assinatura/nf'
 import { normalizarCest } from '@/lib/nfe-fiscal'
-import { observacaoDaNota, observacaoDoPayload, observacaoEditada, observacoesVendaMoto, type AnosModelo, type DadosObservacaoMoto } from '@/lib/nfe-observacoes'
+import { anosDaObservacao, observacaoDaNota, observacaoDoPayload, observacaoEditada, observacoesVendaMoto, type AnosModelo, type DadosObservacaoMoto } from '@/lib/nfe-observacoes'
 import { difalDaVenda, montarNfeVendaMoto, type DadosVendaMoto, type RegraSaida } from '@/lib/notagateway/payload'
 import { compradorParaDifal, vendaExigeDifal, type EntradaDifal } from '@/lib/notagateway/difal'
 import { formaPagamentoNfe, idExternoNfe, pendenciasDaVenda, tipoPessoa, type PagamentoMova } from '@/lib/notagateway/venda'
@@ -99,6 +99,8 @@ export type PreviaNfe =
       transporteAnterior: DadosTransporte | null
       /** Observação editada que foi na recusa em aberto; nula quando foi o texto padrão. */
       observacaoAnterior: string | null
+      /** Os anos da tentativa recusada: o reenvio abre com eles preenchidos (#439). */
+      anosAnteriores: AnosModelo | null
       resumo: {
         cliente: { nome: string; documento: string; endereco: string; email: string | null }
         produto: { descricao: string; ncm: string; cest: string; cfop: string; cst: string; origemEntrada: string; origemSaida: string }
@@ -391,6 +393,7 @@ export async function previsualizarNfePropriaAction(motoId: string): Promise<Pre
       renaveOrigem: e.renaveOrigem,
       transporteAnterior: e.renaveExigido ? transporteDoPayload(recusa) : null,
       observacaoAnterior: observacaoEditada(observacaoDoPayload(recusa), e.observacao),
+      anosAnteriores: anosDaObservacao(observacaoDoPayload(recusa)),
       resumo,
       notas,
       correcao: {

@@ -105,6 +105,7 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado }: 
       setRenaveOrigem(r.renaveOrigem)
       setTransporte(r.transporteAnterior ?? transporteDoComprador(r.correcao.comprador))
       setObservacao(r.observacaoAnterior)
+      setAnoNota(r.anosAnteriores ?? { anoFabricacao: '', anoModelo: '' })
       setPasso(0)
       // "Reenviar" volta à conferência: ali não reabre a recusa.
       const recusa = abrirRecusa ? recusaParaAbrir(r.notas, r.ambiente) : null
