@@ -108,6 +108,8 @@ export const grupos = pgTable('grupos', {
   emailContador:      text('email_contador'),
   // Quem gere a conciliação e o aux_adm forçam e desfazem forçada; desligado, só admin_geral e admin_socio (#220).
   auxAdmPodeForcarConciliacao: boolean('aux_adm_pode_forcar_conciliacao').notNull().default(true),
+  // Metas individuais do vendedor (#441): só o admin_geral liga, por grupo. Desligar não apaga as metas.
+  metasIndividuaisLigadas: boolean('metas_individuais_ligadas').notNull().default(false),
   contaId:            uuid('conta_id').notNull().references(() => contas.id),
 })
 
