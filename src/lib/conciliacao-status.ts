@@ -1,11 +1,11 @@
 import type { ResultadoAction } from '@/lib/resultado-action'
-import { LINHA_PIX, MP_BALANCE_LINE_TYPE, linhaServePagamento } from './conciliacao-cartao'
+import { LINHA_PIX, MP_BALANCE_LINE_TYPE, PAGAMENTOS_CARTAO, PAGAMENTOS_PIX, linhaServePagamento } from './conciliacao-cartao'
 import { VALOR_RECEBIDO_INVALIDO, custoDoPixForcado, lerValorRecebido, type CustoDoPix } from './custo-pix'
 import { centavos } from './centavos'
 export type StatusConc = 'na' | 'pendente' | 'parcial' | 'conciliada'
 
-export const TIPOS_CARTAO = new Set(['cartao_credito', 'cartao_debito', 'link_pagamento'])
-export const PAGAMENTO_PIX: ReadonlySet<string> = new Set(['pix'])
+export const TIPOS_CARTAO: ReadonlySet<string> = new Set(PAGAMENTOS_CARTAO)
+export const PAGAMENTO_PIX: ReadonlySet<string> = new Set(PAGAMENTOS_PIX)
 
 // Conciliação forçada na mão (quem pode: podeForcarConciliacao, com a opção do grupo, #220): o dinheiro entrou, mas não existe
 // lançamento correspondente no sistema (relatório da operadora não importado, PIX

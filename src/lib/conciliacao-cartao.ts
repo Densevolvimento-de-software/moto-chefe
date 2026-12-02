@@ -100,8 +100,8 @@ export const linhaEstornada = (status: string) => status === CARTAO_ESTORNADO
 
 // #307: regra única de quem cobre o quê. O painel da venda, o "Vincular venda", o casamento automático, a busca de
 // cartão e o servidor usam estas funções. O saldo Mercado Pago é PIX para a conciliação (decisão do Cesar, 26/11).
-const PAGAMENTOS_CARTAO: readonly string[] = ['cartao_credito', 'cartao_debito', 'link_pagamento']
-const PAGAMENTOS_PIX: readonly string[] = ['pix']
+export const PAGAMENTOS_CARTAO: readonly string[] = ['cartao_credito', 'cartao_debito', 'link_pagamento']
+export const PAGAMENTOS_PIX: readonly string[] = ['pix']
 const PAGAMENTOS_DA_LINHA: Readonly<Record<string, readonly string[]>> = {
   credito: PAGAMENTOS_CARTAO,
   debito: PAGAMENTOS_CARTAO,
