@@ -267,6 +267,11 @@ Item do catálogo de peças e acessórios, com quantidade em estoque.
 **Venda de peça**:
 Venda de balcão de peças e acessórios, sem nota fiscal.
 
+**Orçamento de peças**:
+Folha de preço de peças e acessórios que a loja entrega ao cliente antes da venda, válida por 7 dias.
+Não é venda nem reserva de estoque: não baixa saldo nem entra no caixa.
+_Evitar_: pedido de venda; simulação (essa é de moto)
+
 **Cupom de revisão**:
 Desconto emitido à mão que abate só a mão de obra de uma OS; vence numa data.
 
