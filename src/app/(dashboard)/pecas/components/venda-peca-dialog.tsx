@@ -4,7 +4,7 @@ import { opcoesComGravada, textoSemOperadora } from '@/lib/maquininhas-opcoes'
 
 import { cnpjValido, soDigitosDoc } from '@/lib/documento'
 import { gerarId } from '@/lib/id-de-linha'
-import { estoqueInsuficiente, linhasValidas, parseBRL, precoAjustado, subtotalDaLinha, totalDosItens } from '@/lib/itens-peca'
+import { estoqueInsuficiente, linhasValidas, lerReaisDigitados, precoAjustado, subtotalDaLinha, totalDosItens } from '@/lib/itens-peca'
 import { useItensPeca } from '@/components/use-itens-peca'
 import { useMemo, useState, useTransition } from 'react'
 import { toast } from 'sonner'
@@ -127,8 +127,8 @@ export function VendaPecaDialog({ pecas, lojas, lojaUsuarioId, isAdmin, podeDefi
 
   const itensValidos = linhasValidas(itens)
   // Bonificação é a única forma que vale com R$ 0,00 — é justamente o ponto dela.
-  const pgtosValidos = pgtos.filter(p => p.tipo && (p.tipo === TIPO_BONIFICACAO || parseBRL(p.valor) > 0))
-  const totalPgtos = pgtosValidos.reduce((s, p) => s + (p.tipo === TIPO_BONIFICACAO ? 0 : parseBRL(p.valor)), 0)
+  const pgtosValidos = pgtos.filter(p => p.tipo && (p.tipo === TIPO_BONIFICACAO || lerReaisDigitados(p.valor) > 0))
+  const totalPgtos = pgtosValidos.reduce((s, p) => s + (p.tipo === TIPO_BONIFICACAO ? 0 : lerReaisDigitados(p.valor)), 0)
   // Espelha validarDocumento do servidor só pra desabilitar o botão — a trava de
   // verdade está em registrarVendaPecaAction.
   const digitosDoc = soDigitosDoc(documento)
@@ -140,11 +140,11 @@ export function VendaPecaDialog({ pecas, lojas, lojaUsuarioId, isAdmin, podeDefi
   const itensParaEnviar = () => itensValidos.map(i => ({
     pecaId: i.pecaId,
     quantidade: parseFloat(i.quantidade),
-    ...(podeDefinirPreco && i.valor.trim() ? { valorUnitario: parseBRL(i.valor) } : {}),
+    ...(podeDefinirPreco && i.valor.trim() ? { valorUnitario: lerReaisDigitados(i.valor) } : {}),
   }))
   const pgtosParaEnviar = () => pgtosValidos.map(p => ({
     tipo: p.tipo,
-    valor: p.tipo === TIPO_BONIFICACAO ? 0 : parseBRL(p.valor),
+    valor: p.tipo === TIPO_BONIFICACAO ? 0 : lerReaisDigitados(p.valor),
     ...(p.operadora ? { operadora: p.operadora } : {}),
     ...(p.parcelas ? { parcelas: parseInt(p.parcelas, 10) } : {}),
     ...(p.autorizacao?.trim() ? { autorizacao: p.autorizacao.trim().toUpperCase() } : {}),

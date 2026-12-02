@@ -3,19 +3,19 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  estoqueInsuficiente, linhasValidas, novaLinha, parseBRL, precoAjustado, precoDaLinha,
+  estoqueInsuficiente, linhasValidas, novaLinha, lerReaisDigitados, precoAjustado, precoDaLinha,
   subtotalDaLinha, totalDosItens, type ItemLinha,
 } from './itens-peca'
 
 const retrovisor = { valor: '50.00', quantidadeEstoque: 5 }
 const linha = (campos: Partial<ItemLinha> = {}): ItemLinha => ({ id: 'a', pecaId: 'p-1', quantidade: '1', valor: '', ...campos })
 
-test('parseBRL lê formato brasileiro, ponto decimal e texto vazio ou ilegível', () => {
-  assert.equal(parseBRL('1.234,50'), 1234.5)
-  assert.equal(parseBRL('50,5'), 50.5)
-  assert.equal(parseBRL('1234.5'), 1234.5)
-  assert.equal(parseBRL(''), 0)
-  assert.equal(parseBRL('abc'), 0)
+test('lerReaisDigitados lê formato brasileiro, ponto decimal e texto vazio ou ilegível', () => {
+  assert.equal(lerReaisDigitados('1.234,50'), 1234.5)
+  assert.equal(lerReaisDigitados('50,5'), 50.5)
+  assert.equal(lerReaisDigitados('1234.5'), 1234.5)
+  assert.equal(lerReaisDigitados(''), 0)
+  assert.equal(lerReaisDigitados('abc'), 0)
 })
 
 test('valor vazio usa o preço do catálogo; valor digitado vence o catálogo', () => {

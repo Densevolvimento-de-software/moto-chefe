@@ -10,8 +10,11 @@ export function novaLinha(id: string = gerarId()): ItemLinha {
   return { id, pecaId: '', quantidade: '1', valor: '' }
 }
 
-/** Valor digitado em reais ("1.234,50" ou "1234.5") como número; texto ilegível vira 0. */
-export function parseBRL(v: string): number {
+/**
+ * Valor digitado na tela em reais ("1.234,50" ou "1234.5") como número; texto ilegível vira 0.
+ * Não é o `parseBRL` do CSV do banco (`conciliacao-infinitepay-csv.ts`): aquele tira todo ponto, e aqui "1234.5" é decimal.
+ */
+export function lerReaisDigitados(v: string): number {
   if (!v) return 0
   if (v.includes(',')) return parseFloat(v.replace(/\./g, '').replace(',', '.')) || 0
   return parseFloat(v) || 0
@@ -19,7 +22,7 @@ export function parseBRL(v: string): number {
 
 /** Preço que vale na linha: o ajustado, se houver; senão o do catálogo. */
 export function precoDaLinha(item: ItemLinha, peca: PecaDaLinha | undefined): number {
-  if (item.valor.trim()) return parseBRL(item.valor)
+  if (item.valor.trim()) return lerReaisDigitados(item.valor)
   return peca ? parseFloat(peca.valor) : 0
 }
 
