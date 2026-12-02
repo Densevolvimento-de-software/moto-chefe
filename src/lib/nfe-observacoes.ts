@@ -5,6 +5,8 @@
  * divergirem enquanto convivem.
  */
 
+import type { AnosDaNota } from './notagateway/veiculo'
+
 export type DadosObservacaoMoto = {
   marca: string | null
   modeloNome: string | null
@@ -17,25 +19,47 @@ export type DadosObservacaoMoto = {
   cor: string | null
 }
 
-export const TEXTO_GARANTIA =
+const REVISAO_PADRAO = '3 MESES OU 2000KM RODADOS'
+const REVISAO_PRIMEIRO = `${REVISAO_PADRAO}, O QUE ACONTECER PRIMEIRO`
+
+const garantiaCom = (revisao: string) =>
   'GARANTIA DE 90 DIAS CONFORME CDC + 9 MESES PARA MOTOR, BATERIA E MODULO ' +
   '(TOTALIZANDO 1 ANO) MANTENDO AS REVISÕES EM DIA. AS REVISÕES DEVERÃO SER ' +
-  'REALIZADAS NO PERÍODO DE 3 MESES OU 2000KM RODADOS. OS DEMAIS COMPONENTES ' +
+  `REALIZADAS NO PERÍODO DE ${revisao}. OS DEMAIS COMPONENTES ` +
   'A GARANTIA É DE 90 DIAS CONFORME CDC. Garantia não cobre danos causados por ' +
   'mau uso da parte do cliente.'
 
-export function observacoesVendaMoto(d: DadosObservacaoMoto): string {
+export const TEXTO_GARANTIA = garantiaCom(REVISAO_PADRAO)
+
+/**
+ * Opção do grupo (#439): a revisão vale "o que acontecer primeiro" e a ficha traz o ano.
+ * Sem a opção (quase todas as Contas, e o rascunho do Bling), o texto é o de sempre.
+ */
+export type OpcaoAnoRevisao = { anoRevisao: true; anos: AnosDaNota | null }
+
+const anoTexto = (anos: AnosDaNota | null) =>
+  anos && anos.anoFabricacao && anos.anoModelo ? `${anos.anoFabricacao}/${anos.anoModelo}` : 'N/I'
+const linhaDoAno = (anos: AnosDaNota | null) => `Ano fabricação/modelo: ${anoTexto(anos)}`
+
+/** O texto editado traz a linha do ano que está sendo usado? (a tela avisa, não bloqueia) */
+export function textoTemOAno(texto: string, anos: AnosDaNota): boolean {
+  return texto.split('\n').includes(linhaDoAno(anos))
+}
+
+export function observacoesVendaMoto(d: DadosObservacaoMoto, opcao?: OpcaoAnoRevisao): string {
   const ou = (v: string | null | undefined) => (v && v.trim()) || 'N/I'
+  const garantia = opcao ? garantiaCom(REVISAO_PRIMEIRO) : TEXTO_GARANTIA
   const dadosVeiculo = [
     `Marca: ${ou(d.marca)}`,
     `Modelo: ${ou(d.modeloNome)}`,
+    ...(opcao ? [linhaDoAno(opcao.anos)] : []),
     `Chassi: ${ou(d.chassi)}`,
     `Motor: ${ou(d.motor || d.tipoMotor)}`,
     `Categoria: ${ou(d.categoria)}`,
     `Potência: ${ou(d.potencia)}`,
     `Cor: ${ou(d.cor)}`,
   ].join('\n')
-  return `${TEXTO_GARANTIA}\n\n${dadosVeiculo}`
+  return `${garantia}\n\n${dadosVeiculo}`
 }
 
 /**
@@ -67,11 +91,22 @@ export function observacaoDoPayload(payload: unknown): string | null {
   return typeof texto === 'string' ? texto : null
 }
 
+const LINHA_DO_ANO = /^Ano fabricação\/modelo: .*\n/m
+
 /**
  * O texto padrão de hoje não conta como edição: a tela só marca o que alguém mudou.
  * Se um dado da moto mudou depois da recusa, o padrão antigo aparece como editado
  * e o reenvio o leva; o operador vê o texto e usa "Voltar ao texto padrão" (aceito na #849).
+ * A linha do ano fica de fora da comparação: ela muda com o ano digitado no reenvio.
  */
 export function observacaoEditada(anterior: string | null, padrao: string): string | null {
-  return anterior && anterior !== padrao ? anterior : null
+  if (!anterior) return null
+  const semAno = (texto: string) => texto.replace(LINHA_DO_ANO, '')
+  return semAno(anterior) !== semAno(padrao) ? anterior : null
+}
+
+/** O ano que foi numa tentativa gravada, para o reenvio já trazer os campos preenchidos (#439). */
+export function anosDaObservacao(texto: string | null): AnosDaNota | null {
+  const m = /^Ano fabricação\/modelo: (\d{4})\/(\d{4})$/m.exec(texto ?? '')
+  return m ? { anoFabricacao: m[1], anoModelo: m[2] } : null
 }

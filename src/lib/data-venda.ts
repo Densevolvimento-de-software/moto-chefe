@@ -36,6 +36,11 @@ export function hojeBrt(agora: Date = new Date()): string {
   return agora.toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' })
 }
 
+// Ano corrente em Brasília: limite do ano de fabricação e do modelo da moto (#439).
+export function anoBrt(agora: Date = new Date()): number {
+  return Number(hojeBrt(agora).slice(0, 4))
+}
+
 // Mês corrente no calendário de Brasília, como "YYYY-MM" — para default de
 // seletor de mês. Mesmo motivo do hojeBrt: `toISOString().slice(0,7)` daria o
 // mês em UTC, que na virada do mês à noite já é o mês seguinte lá.
