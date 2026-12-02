@@ -182,6 +182,7 @@ function rateiaCartao(pgtos: PgtoOS[], resultado: CoberturaPgto[], usados: Set<s
   // agregada para dois pagamentos) ainda são dinheiro que entrou — rateia no que falta,
   // senão a listagem diria "conciliada" com todas as linhas vermelhas.
   let sobraCartao = linhas.filter(c => !usados.has(c.id)).reduce((a, c) => a + Number(c.valorBruto), 0)
+  const total = sobraCartao
   pgtos.forEach((p, i) => {
     if (!TIPOS_CARTAO.has(p.tipo) || resultado[i].conciliado || sobraCartao <= 0) return
     const falta = p.valor - resultado[i].coberto
@@ -190,12 +191,24 @@ function rateiaCartao(pgtos: PgtoOS[], resultado: CoberturaPgto[], usados: Set<s
     resultado[i].coberto += usa
     sobraCartao -= usa
   })
+  // As linhas que o rateio tocou ficam com o cartão e saem do rateio do PIX; a última pode ter sobrado um pouco.
+  let tocado = 0
+  const consumido = total - sobraCartao
+  for (const l of linhas) {
+    if (tocado >= consumido - 0.005) break
+    if (usados.has(l.id)) continue
+    usados.add(l.id)
+    tocado += Number(l.valorBruto)
+  }
 }
 
 // `faltaNasForcadas`: quanto do resto das forçadas parciais de PIX (#92) os PIX vinculados não cobrem.
 function cobrir(pgtos: PgtoOS[], linhasDoAlvo: ConcMatch[], pixDoBanco: PixMatch[]): { resultado: CoberturaPgto[]; faltaNasForcadas: number } {
-  // Linha ligada cobre o que estiver ligado: saldo MP já ligado a cartão (vínculo legado, #307) segue cobrindo cartão.
-  const concs = linhasDoAlvo.filter(c => c.tipo !== LINHA_PIX && c.tipo !== MP_BALANCE_LINE_TYPE)
+  // Venda sem PIX: saldo ligado é linha de cartão, como antes do #307 (resultado igual à dev). Venda com PIX: o saldo
+  // espera o PIX casar por valor e só depois cobre cartão (vínculo legado), ver abaixo.
+  const temPix = pgtos.some(p => PAGAMENTO_PIX.has(p.tipo))
+  const saldos = linhasDoAlvo.filter(c => c.tipo === MP_BALANCE_LINE_TYPE)
+  const concs = linhasDoAlvo.filter(c => c.tipo !== LINHA_PIX && (!temPix || c.tipo !== MP_BALANCE_LINE_TYPE))
   // `doBanco`: só o PIX recebido do banco tem custo e vira `pixId` na cobertura. A linha pix da maquininha
   // (#51) e o saldo MP (#307) cobrem o pagamento Pix; só a pix da maquininha leva a operadora.
   const pixRecs: (PixMatch & { doBanco: boolean })[] = [
@@ -234,9 +247,12 @@ function cobrir(pgtos: PgtoOS[], linhasDoAlvo: ConcMatch[], pixDoBanco: PixMatch
     usados.add(m.id)
   })
 
-  // Saldo MP ligado (vínculo legado, #307): depois do PIX casado por valor, cobre cartão que sobrou (autorização, depois valor).
-  // Só a sobra segue para o rateio do PIX abaixo.
-  casarCartaoPorLinha(pgtos, resultado, usados, linhasDoAlvo.filter(c => c.tipo === MP_BALANCE_LINE_TYPE))
+  // Saldo ligado que sobrou depois do PIX casado por valor cobre cartão (autorização, valor, rateio). Só a sobra
+  // dele segue para o rateio do PIX abaixo.
+  if (temPix) {
+    casarCartaoPorLinha(pgtos, resultado, usados, saldos)
+    rateiaCartao(pgtos, resultado, usados, saldos)
+  }
 
   // O que sobrou rateia entre as linhas PIX ainda descobertas, na ordem. Dois PIX
   // lançados e um só recebimento fecham um, não os dois.
