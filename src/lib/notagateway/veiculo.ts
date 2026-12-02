@@ -383,11 +383,7 @@ export function validarRenave(d: DadosRenave): { ok: true; dados: DadosRenave } 
   const cmt = toneladas(d.capacidadeMaximaTracao, true)
   if (cmt == null) erros.push('Capacidade máxima de tração: em toneladas, até 4 casas')
 
-  const anoFab = Number(d.anoFabricacao)
-  const anoMod = Number(d.anoModelo)
-  if (!/^\d{4}$/.test(d.anoFabricacao.trim())) erros.push('Ano de fabricação: 4 dígitos')
-  if (!/^\d{4}$/.test(d.anoModelo.trim())) erros.push('Ano do modelo: 4 dígitos')
-  else if (anoMod !== anoFab && anoMod !== anoFab + 1) erros.push('Ano do modelo: igual ao de fabricação ou um ano depois')
+  erros.push(...errosAnosFabricacaoModelo(d.anoFabricacao, d.anoModelo))
 
   const lotacao = d.lotacao.trim()
   if (!/^\d{1,3}$/.test(lotacao) || Number(lotacao) < 1) erros.push('Lotação: número de passageiros, até 3 dígitos')
@@ -473,4 +469,34 @@ export function conferirRenave(
   if (!renave) return { ok: false, error: 'Ciclomotor sem os dados do veículo (RENAVE). Preencha antes de transmitir.' }
   const v = validarRenave(renave)
   return v.ok ? v : { ok: false, error: `Dados do veículo (RENAVE):\n${v.error}` }
+}
+
+/** Ano de fabricação de 4 dígitos e o do modelo igual ou um ano depois. Igual no RENAVE e na observação da NF. */
+export function errosAnosFabricacaoModelo(anoFabricacao: string, anoModelo: string): string[] {
+  const erros: string[] = []
+  const fab = Number(anoFabricacao)
+  const mod = Number(anoModelo)
+  if (!/^\d{4}$/.test(anoFabricacao.trim())) erros.push('Ano de fabricação: 4 dígitos')
+  if (!/^\d{4}$/.test(anoModelo.trim())) erros.push('Ano do modelo: 4 dígitos')
+  else if (mod !== fab && mod !== fab + 1) erros.push('Ano do modelo: igual ao de fabricação ou um ano depois')
+  return erros
+}
+
+export type AnosDaNota = { anoFabricacao: string; anoModelo: string }
+
+/**
+ * Ano digitado no formulário da NF (moto que não é ciclomotor, ou a opção do grupo). O servidor
+ * confere o formato e a faixa; quem chama passa o ano atual (a função não lê o relógio).
+ */
+export function validarAnosDaNota(anos: AnosDaNota, anoAtual: number): { ok: true; anos: AnosDaNota } | { ok: false; error: string } {
+  const erros = errosAnosFabricacaoModelo(anos.anoFabricacao, anos.anoModelo)
+  if (!erros.length) {
+    const fab = Number(anos.anoFabricacao)
+    const mod = Number(anos.anoModelo)
+    if (fab < 2000 || fab > anoAtual + 1) erros.push(`Ano de fabricação: entre 2000 e ${anoAtual + 1}`)
+    if (mod > anoAtual + 1) erros.push(`Ano do modelo: até ${anoAtual + 1}`)
+  }
+  return erros.length
+    ? { ok: false, error: erros.join('\n') }
+    : { ok: true, anos: { anoFabricacao: anos.anoFabricacao.trim(), anoModelo: anos.anoModelo.trim() } }
 }
