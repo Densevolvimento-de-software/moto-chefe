@@ -18,11 +18,12 @@ type Db = typeof import('@/lib/db')
 type Tx = Parameters<Parameters<Db['db']['transaction']>[0]>[0]
 let db: Db['db']
 let dossieDoUsuario: typeof import('@/lib/dossie-do-usuario')['dossieDoUsuario']
+let podeVerDossieNaLoja: typeof import('@/lib/dossie-do-usuario')['podeVerDossieNaLoja']
 let soltarTrava: () => Promise<void>
 
 before(async () => {
   ;({ db } = await import('@/lib/db'))
-  ;({ dossieDoUsuario } = await import('@/lib/dossie-do-usuario'))
+  ;({ dossieDoUsuario, podeVerDossieNaLoja } = await import('@/lib/dossie-do-usuario'))
   soltarTrava = await travarChaveDeTeste()
 })
 
@@ -182,4 +183,37 @@ test('vendedor da loja não abre o dossiê mesmo com a liberação ligada', asyn
   const docId = await semearDocumento(db, a)
   const vendedor = { papel: 'vendedor', lojaId: a.base.lojaId, gruposAcesso: null, contaId: a.base.contaId }
   assert.equal(await dossieDoUsuario(vendedor, docId), null)
+})
+
+// Mesma decisão que o botão "Ver dossiê" recebe pela action do painel (#447): a tela e a página não divergem.
+test('podeVerDossieNaLoja: aux_adm pode ver só com a liberação ligada no grupo da loja', async () => {
+  const a = await contaGravada()
+  const aux = auxDaLoja(a.base.lojaId, a.base.contaId)
+  await ligarLiberacao(db, CHAVE, 'escolhidos', [a.base.grupoId])
+  assert.equal(await podeVerDossieNaLoja(aux, a.base.lojaId), true)
+  await desligarLiberacao(db, CHAVE)
+  assert.equal(await podeVerDossieNaLoja(aux, a.base.lojaId), false)
+})
+
+test('podeVerDossieNaLoja: admin_socio pode ver com a liberação desligada', async () => {
+  const a = await contaGravada()
+  await desligarLiberacao(db, CHAVE)
+  const socioDoGrupo = { papel: 'admin_socio', lojaId: null, gruposAcesso: [a.base.grupoId], contaId: a.base.contaId }
+  assert.equal(await podeVerDossieNaLoja(socioDoGrupo, a.base.lojaId), true)
+})
+
+test('podeVerDossieNaLoja: vendedor não pode ver, nem com a liberação ligada', async () => {
+  const a = await contaGravada()
+  await ligarLiberacao(db, CHAVE, 'escolhidos', [a.base.grupoId])
+  const vendedor = { papel: 'vendedor', lojaId: a.base.lojaId, gruposAcesso: null, contaId: a.base.contaId }
+  assert.equal(await podeVerDossieNaLoja(vendedor, a.base.lojaId), false)
+})
+
+test('podeVerDossieNaLoja: loja inexistente não libera o aux_adm, mesmo com a liberação ligada; o admin não depende da loja', async () => {
+  const a = await contaGravada()
+  await ligarLiberacao(db, CHAVE, 'escolhidos', [a.base.grupoId])
+  const aux = auxDaLoja(a.base.lojaId, a.base.contaId)
+  assert.equal(await podeVerDossieNaLoja(aux, randomUUID()), false)
+  const socioDoGrupo = { papel: 'admin_socio', lojaId: null, gruposAcesso: [a.base.grupoId], contaId: a.base.contaId }
+  assert.equal(await podeVerDossieNaLoja(socioDoGrupo, randomUUID()), true)
 })
