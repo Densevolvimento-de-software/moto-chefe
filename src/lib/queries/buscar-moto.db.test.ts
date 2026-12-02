@@ -18,7 +18,7 @@ const P = 'BMC688'
 type Db = typeof import('@/lib/db')
 let db: Db['db']
 let buscarMoto: typeof import('./motos')['buscarMoto']
-const semente = { contas: [] as string[], grupos: [] as string[], arquivada: '', viva: '', doOutroGrupo: '', grupoA: '', contaA: '', contaB: '', lojaB: '', redeId: '', vendedorA: '', vendedorDesativadoA: '', vendedorB: '' }
+const semente = { contas: [] as string[], grupos: [] as string[], arquivada: '', viva: '', doOutroGrupo: '', grupoA: '', contaA: '', contaB: '', lojaB: '', redeId: '', vendedorA: '', vendedorDesativadoA: '', vendedorB: '', vendedorSoLojaA: '', vendedorSoLojaB: '' }
 const sessao = (base: { contaId: string; grupoId: string }, id = '') =>
   ({ id, papel: 'admin_socio', lojaId: null, gruposAcesso: [base.grupoId], contaId: base.contaId, grupoLiberado: null })
 let socioA: ReturnType<typeof sessao>
@@ -43,7 +43,10 @@ before(async () => {
   semente.vendedorDesativadoA = await semearUsuario(db, a, { papel: 'vendedor', rotulo: 'vendedor-a-desligado', nomeDoUsuario: 'Vendedor A desligado ' + P, comGrupo: true, comConta: true })
   await db.execute(sql`update usuarios set ativo = false where id = ${semente.vendedorDesativadoA}`)
   semente.vendedorB = await semearUsuario(db, b, { papel: 'vendedor', rotulo: 'vendedor-b', nomeDoUsuario: 'Vendedor B ' + P, comGrupo: true, comConta: true })
-  const idA =await semearUsuario(db, a, { papel: 'admin_socio', rotulo: 'socio', nomeDoUsuario: 'Sócio A ' + P, semLoja: true, comGrupo: true })
+  // Sem conta_id, só com a loja da Conta: funcionário de loja (usuarioOuLojaDaConta, conta.ts).
+  semente.vendedorSoLojaA = await semearUsuario(db, a, { papel: 'vendedor', rotulo: 'so-loja-a', nomeDoUsuario: 'Vendedor só loja A ' + P, comGrupo: true })
+  semente.vendedorSoLojaB = await semearUsuario(db, b, { papel: 'vendedor', rotulo: 'so-loja-b', nomeDoUsuario: 'Vendedor só loja B ' + P, comGrupo: true })
+  const idA = await semearUsuario(db, a, { papel: 'admin_socio', rotulo: 'socio', nomeDoUsuario: 'Sócio A ' + P, semLoja: true, comGrupo: true })
   const idB = await semearUsuario(db, b, { papel: 'admin_socio', rotulo: 'socio', semLoja: true, comGrupo: true })
   socioA = sessao(a, idA)
   socioB = sessao(b, idB)
@@ -119,4 +122,16 @@ test('aprovação pendente de vendedor desativado da mesma Conta: o nome continu
   await db.execute(sql`insert into aprovacoes_venda (moto_id, loja_id, vendedor_id, valor, dados_venda, motivo, valor_minimo_snapshot, liquido_snapshot)
     values (${semente.viva}, ${lojaDaMoto}, ${semente.vendedorDesativadoA}, '9950.00', '{}'::jsonb, 'teste', '10000', '9900')`)
   assert.equal((await buscarMoto(socioA, semente.viva))?.aprovacaoPendenteVendedorNome, 'Vendedor A desligado ' + P)
+})
+
+test('aprovação pendente: vendedor só com a loja da Conta (sem conta_id) aparece; só com loja de outra Conta, não (#616)', async () => {
+  const [{ loja_id: lojaDaMoto }] = await linhas(sql`select loja_id from motos where id = ${semente.viva}`)
+  const pendenteDe = (vendedorId: string) => db.execute(sql`insert into aprovacoes_venda (moto_id, loja_id, vendedor_id, valor, dados_venda, motivo, valor_minimo_snapshot, liquido_snapshot)
+    values (${semente.viva}, ${lojaDaMoto}, ${vendedorId}, '9950.00', '{}'::jsonb, 'teste', '10000', '9900')`)
+  await db.execute(sql`delete from aprovacoes_venda where moto_id = ${semente.viva}`)
+  await pendenteDe(semente.vendedorSoLojaB)
+  assert.equal((await buscarMoto(socioA, semente.viva))?.aprovacaoPendenteVendedorNome, null, 'loja de outra Conta não aparece')
+  await db.execute(sql`delete from aprovacoes_venda where moto_id = ${semente.viva}`)
+  await pendenteDe(semente.vendedorSoLojaA)
+  assert.equal((await buscarMoto(socioA, semente.viva))?.aprovacaoPendenteVendedorNome, 'Vendedor só loja A ' + P, 'loja da Conta aparece')
 })

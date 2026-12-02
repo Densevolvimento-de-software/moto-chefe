@@ -6,7 +6,7 @@ import { eq, and, or, isNull, ilike, sql, inArray, desc } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 import type { PagamentoEntrada } from '@/lib/pagamentos-entrada'
 import { motoNaoArquivada, motoNaoVendida } from './showroom'
-import { lojasDoEscopo } from '@/lib/conta'
+import { contaDaLoja, lojasDoEscopo, usuarioOuLojaDaConta } from '@/lib/conta'
 import { daContaDo } from '@/lib/moto-do-usuario'
 import { ehUuid } from '@/lib/uuid'
 
@@ -211,6 +211,20 @@ export async function contarPorStatus() {
     .groupBy(motos.status)
 }
 
+// Quem pediu a aprovação pendente da moto, só se for da Conta dela (#616). Mesma regra da lista de escolha
+// (usuarioOuLojaDaConta): conta_id da Conta, ou loja dela. Não filtra ativo: quem saiu continua com nome.
+async function nomeDoVendedorPendente(motoId: string, lojaId: string): Promise<string | null> {
+  const contaId = await contaDaLoja(lojaId)
+  const [aprovacao] = await db
+    .select({ nome: usuarios.nome })
+    .from(aprovacoesVenda)
+    .innerJoin(usuarios, eq(usuarios.id, aprovacoesVenda.vendedorId))
+    .where(and(eq(aprovacoesVenda.motoId, motoId), eq(aprovacoesVenda.status, 'pendente'), usuarioOuLojaDaConta(contaId)))
+    .orderBy(desc(aprovacoesVenda.dataSolicitacao))
+    .limit(1)
+  return aprovacao?.nome ?? null
+}
+
 /**
  * Moto do detalhe (/estoque/[id]) com a Conta no where (#688): de outra Conta, inexistente ou
  * texto que não é id voltam null, e a página responde o mesmo 404.
@@ -377,15 +391,6 @@ export async function buscarMoto(usuario: Parameters<typeof daContaDo>[0], id: s
         WHERE a.moto_id = ${motos.id} AND a.status = 'pendente'
         ORDER BY a.data_solicitacao DESC LIMIT 1
       )`,
-      // Nome vem da consulta, e não de uma lista de vendedores: quem foi desativado continua com nome.
-      // A Conta da loja da moto vai no where, mesmo em leitura só para exibir (#616).
-      aprovacaoPendenteVendedorNome: sql<string | null>`(
-        SELECT u.nome FROM aprovacoes_venda a
-        JOIN usuarios u ON u.id = a.vendedor_id
-        WHERE a.moto_id = ${motos.id} AND a.status = 'pendente'
-          AND u.conta_id = (SELECT g.conta_id FROM grupos g WHERE g.id = ${lojas.grupoId})
-        ORDER BY a.data_solicitacao DESC LIMIT 1
-      )`,
       aprovacaoPendenteDataSolicitacao: sql<string | null>`(
         SELECT a.data_solicitacao::text FROM aprovacoes_venda a
         WHERE a.moto_id = ${motos.id} AND a.status = 'pendente'
@@ -400,7 +405,8 @@ export async function buscarMoto(usuario: Parameters<typeof daContaDo>[0], id: s
     .where(and(eq(motos.id, id), daConta))
     .limit(1)
 
-  return moto ?? null
+  if (!moto) return null
+  return { ...moto, aprovacaoPendenteVendedorNome: await nomeDoVendedorPendente(id, moto.lojaId) }
 }
 
 export type AprovacaoPendente = Awaited<ReturnType<typeof listarAprovacoesPendentes>>[0]
