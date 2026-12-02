@@ -10,19 +10,25 @@ import { dadosDaFolhaGravada, linhasDoOrcamento, nomeDoEmitente, type DadosDaFol
 import { validarPedidoOrcamento, type PedidoOrcamento } from '@/lib/orcamento-pecas-pedido'
 import { daContaDaLoja } from '@/lib/pecas-da-conta'
 import { RecusaUsuario } from '@/lib/resultado-action'
-import { lojaDoEstoque, podeGerirPecas, podeVenderPeca } from './papeis'
+import { escolheLojaDoEstoque, lojaDoEstoque, podeGerirPecas, podeVenderPeca } from './papeis'
 
 type Gravador = { id: string } & Parameters<typeof listarLojaIdsDoGrupoAtivo>[0] & Parameters<typeof podeAgirNaLoja>[0]
 
-// Os dois recusam num ponto só (o produto pode mudar o texto).
+// As recusas de loja moram só em lojaDoOrcamento (o produto pode mudar o texto).
 const RECUSA_SEM_LOJA = 'Escolha a loja'
 const RECUSA_LOJA = 'Sem permissão para esta loja'
 
-/** A loja vem do servidor (a mesma regra da página): quem é de loja usa a própria; o admin escolhe entre as do grupo ativo. */
+/**
+ * Quem é de loja grava na própria (o pedido é ignorado). Quem opera várias lojas (admin, sócio) manda a loja que a tela
+ * mostra e ela tem que estar entre as do grupo ativo: o servidor não adivinha uma loja padrão. A regra de qual loja vale
+ * é a de `lojaDoEstoque`, a mesma da página.
+ */
 async function lojaDoOrcamento(usuario: Gravador, pedida?: string | null): Promise<string> {
+  if (escolheLojaDoEstoque(usuario.papel) && !pedida) throw new RecusaUsuario(RECUSA_SEM_LOJA)
   const doGrupo = await listarLojaIdsDoGrupoAtivo(usuario)
   const lojaId = lojaDoEstoque(usuario, doGrupo, pedida)
-  if (!lojaId) throw new RecusaUsuario(RECUSA_SEM_LOJA)
+  // Admin com loja fora do grupo: recusa de permissão. Sem loja nenhuma (usuário sem loja): pede para escolher.
+  if (!lojaId) throw new RecusaUsuario(escolheLojaDoEstoque(usuario.papel) ? RECUSA_LOJA : RECUSA_SEM_LOJA)
   if (!doGrupo.includes(lojaId) || !(await podeAgirNaLoja(usuario, lojaId))) throw new RecusaUsuario(RECUSA_LOJA)
   return lojaId
 }

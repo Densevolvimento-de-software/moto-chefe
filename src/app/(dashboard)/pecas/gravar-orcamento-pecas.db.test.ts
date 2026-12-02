@@ -119,18 +119,22 @@ describe('gravar orçamento de peças', () => {
     assert.equal((await gravar(A, 'aux_adm', { cliente: '', itens: [item(A)] })).numero, 1)
   })
 
-  test('loja: quem é de loja grava na própria; admin escolhe entre as do grupo; loja de outra Conta é recusada', async () => {
+  test('loja: quem é de loja grava sempre na própria; quem opera várias lojas manda uma do grupo; sem escolha ou fora do grupo recusa', async () => {
     const A = await semear('A5', '00000000000607')
     const B = await semear('B5', '00000000000608')
-    const doAux = await gravar(A, 'aux_adm', { lojaId: B.lojaId, cliente: '', itens: [item(A)] })
-    assert.equal((await doGrupo(A.grupoId)).find(o => o.id === doAux.id).loja_id, A.lojaId)
-    const doSocio = await gravar(A, 'admin_socio', { lojaId: A.outraLoja, cliente: '', itens: [item(A)] })
-    assert.equal((await doGrupo(A.grupoId)).find(o => o.id === doSocio.id).loja_id, A.outraLoja)
-    await recusado(gravar(A, 'admin_socio', { lojaId: B.lojaId, cliente: '', itens: [item(A)] }), 'Escolha a loja')
-    // Sem escolha, o admin cai na loja padrão do grupo (a mesma que a página mostra), nunca em loja de fora.
-    const semEscolha = await gravar(A, 'admin_socio', { cliente: '', itens: [item(A)] })
-    assert.ok([A.lojaId, A.outraLoja].includes((await doGrupo(A.grupoId)).find(o => o.id === semEscolha.id).loja_id))
-    assert.equal((await doGrupo(A.grupoId)).length, 3)
+    const lojaDe = async (id: string) => (await doGrupo(A.grupoId)).find(o => o.id === id).loja_id
+    // aux_adm e vendedor: o lojaId do pedido (de outra Conta ou de loja irmã) é ignorado.
+    assert.equal(await lojaDe((await gravar(A, 'aux_adm', { lojaId: B.lojaId, cliente: '', itens: [item(A)] })).id), A.lojaId)
+    assert.equal(await lojaDe((await gravar(A, 'aux_adm', { lojaId: A.outraLoja, cliente: '', itens: [item(A)] })).id), A.lojaId)
+    assert.equal(await lojaDe((await gravar(A, 'vendedor', { cliente: '', itens: [item(A)] })).id), A.lojaId)
+    // admin_socio: grava na loja que mandou, em qualquer loja do grupo.
+    assert.equal(await lojaDe((await gravar(A, 'admin_socio', { lojaId: A.outraLoja, cliente: '', itens: [item(A)] })).id), A.outraLoja)
+    assert.equal(await lojaDe((await gravar(A, 'admin_socio', { lojaId: A.lojaId, cliente: '', itens: [item(A)] })).id), A.lojaId)
+    // Sem loja o servidor não adivinha; loja de outra Conta é recusada e não revela que existe.
+    await recusado(gravar(A, 'admin_socio', { cliente: '', itens: [item(A)] }), 'Escolha a loja')
+    await recusado(gravar(A, 'admin_socio', { lojaId: null, cliente: '', itens: [item(A)] }), 'Escolha a loja')
+    await recusado(gravar(A, 'admin_socio', { lojaId: B.lojaId, cliente: '', itens: [item(A)] }), 'Sem permissão para esta loja')
+    assert.equal((await doGrupo(A.grupoId)).length, 5)
     assert.equal((await doGrupo(B.grupoId)).length, 0)
   })
 
