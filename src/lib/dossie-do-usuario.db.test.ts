@@ -87,7 +87,8 @@ test('sócio da Conta B não abre o dossiê da Conta A, igual a um id inexistent
   })
 })
 
-test('aux_adm e vendedor da loja do documento não abrem o dossiê', async () => {
+test('aux_adm com a liberação desligada e vendedor da loja do documento não abrem o dossiê', async () => {
+  await desligarLiberacao(db, CHAVE)
   await emTransacaoDesfeita(async tx => {
     const a = await semearConta(tx, 'A')
     const docId = await semearDocumento(tx, a)
