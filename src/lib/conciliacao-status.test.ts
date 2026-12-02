@@ -637,6 +637,7 @@ test('#307 r2: venda com PIX e saldo ligado segue a ordem nova', () => {
     ['PIX 80 + saldo 150', [{ tipo: 'pix', valor: 80 }], [saldo('s1', 150)], 'C80'],
     ['PIX 150 + PIX 150 + saldo 150', [{ tipo: 'pix', valor: 150 }, { tipo: 'pix', valor: 150 }], [saldo('s1', 150)], 'C150 p0'],
     ['cartão 150 + PIX 80 + saldo 80', [cartao(150), { tipo: 'pix', valor: 80 }], [saldo('s1', 80)], 'p0 C80'],
+    ['cartão 100 + PIX 40 + saldo 150: o resto do saldo não vai ao PIX', [cartao(100), { tipo: 'pix', valor: 40 }], [saldo('s1', 150)], 'C100 p0'],
   ]
   const diferem = casos
     .map(([nome, pgtos, concs, esperado]) => ({ nome, esperado, obtido: resumoCobertura(matchPagamentos(pgtos, concs, [])) }))

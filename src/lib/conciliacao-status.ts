@@ -191,7 +191,7 @@ function rateiaCartao(pgtos: PgtoOS[], resultado: CoberturaPgto[], usados: Set<s
     resultado[i].coberto += usa
     sobraCartao -= usa
   })
-  // As linhas que o rateio tocou ficam com o cartão e saem do rateio do PIX; a última pode ter sobrado um pouco.
+  // Uma linha, um destino: o que o rateio tocou fica com o cartão, e o resto da última linha não vai ao PIX.
   let tocado = 0
   const consumido = total - sobraCartao
   for (const l of linhas) {
