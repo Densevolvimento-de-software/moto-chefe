@@ -480,7 +480,10 @@ test('o envio leva o ano digitado, e não o texto pronto do navegador', async ()
   await click(/^Avançar/)
   await act(async () => container.querySelector<HTMLInputElement>('input[type=checkbox]')!.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })))
   await click(/Transmitir teste/)
-  assert.deepEqual(chamadas[0][5], { anoFabricacao: '2026', anoModelo: '2027' })
+  // Argumentos da action: (motoId, renave, transporte, observacao, difal, anos).
+  const [, , , observacao, , anos] = chamadas[0]
+  assert.equal(observacao, null, 'sem texto editado, o servidor monta a observação com o ano digitado')
+  assert.deepEqual(anos, { anoFabricacao: '2026', anoModelo: '2027' })
 })
 
 test('ano fora da faixa não avança e mostra o motivo', async () => {
@@ -507,7 +510,10 @@ test('recusa de moto que não é ciclomotor: o reenvio leva o ano digitado na pr
   const { container, click } = await abrirPainel()
   await digitarAnos(container, '2026', '2027')
   await click(/^Salvar e reenviar/)
-  assert.deepEqual(chamadas[0][6], { anoFabricacao: '2026', anoModelo: '2027' })
+  // Argumentos do reenvio: (motoId, correcao, renave, transporte, observacao, difal, anos).
+  const [, , , , observacao, , anos] = chamadas[0]
+  assert.equal(observacao, null)
+  assert.deepEqual(anos, { anoFabricacao: '2026', anoModelo: '2027' })
 })
 
 test('texto editado que não traz o ano digitado mostra aviso e não bloqueia o envio (#439)', async () => {

@@ -7,6 +7,7 @@ import { RENAVE_COMPLETO_FATURAMENTO_DIRETO } from '@/test/renave-completo'
 import type { DadosTransporte } from './transporte'
 import { observacoesVendaMoto } from '@/lib/nfe-observacoes'
 import { idExternoNfe } from '@/lib/notagateway/venda'
+import { montarVeiculoNovo } from '@/lib/notagateway/veiculo'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) throw new Error('Use somente Postgres descartável local')
@@ -175,7 +176,8 @@ test('ciclomotor com a opção: o ano é o que já está no bloco RENAVE, digita
   const r = await actions.transmitirNfePropriaAction(f.motoId, RENAVE_COMPLETO_FATURAMENTO_DIRETO, transporte, null, null)
   assert.equal(r.ok, true, JSON.stringify(r))
   assert.match(payloads[0].informacoesAdicionais, new RegExp(LINHA_ANO))
-  assert.ok(payloads[0].itens[0].veiculoNovo, 'veicProd continua saindo como hoje')
+  // O ano não entra no veicProd: ele é o que sai do RENAVE, como sem a opção.
+  assert.deepEqual(payloads[0].itens[0].veiculoNovo, JSON.parse(JSON.stringify(montarVeiculoNovo(RENAVE_COMPLETO_FATURAMENTO_DIRETO))))
 })
 
 test('salvar a regra fiscal de novo não desliga a opção do grupo', async () => {
