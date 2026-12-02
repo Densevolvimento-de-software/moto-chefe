@@ -71,11 +71,8 @@ export default async function PecasPage({
       : Promise.resolve([]),
   ])
 
-  const lojaEstoque = lojaEstoqueId
-    ? { id: lojaEstoqueId, nome: lojasOpts.find(l => l.id === lojaEstoqueId)?.nome ?? 'sua loja' }
-    : null
-
   const lojaDaFolha = lojasOpts.find(l => l.id === lojaEstoqueId)
+  const lojaEstoque = lojaEstoqueId ? { id: lojaEstoqueId, nome: lojaDaFolha?.nome ?? 'sua loja' } : null
 
   const vendedoresOpts = podeVender && lojaIdsGrupo.length > 0
     ? await listarUsuariosDoGrupo(grupo.id, { papeis: PAPEIS_VENDA_PECA })
