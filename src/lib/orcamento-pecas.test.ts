@@ -14,6 +14,7 @@ const vendedor = { podeDefinirPreco: false }
 const dados = (campos: Partial<DadosDaFolha> = {}): DadosDaFolha => ({
   razaoSocial: 'Grupo Exemplo Motos Ltda',
   loja: { nome: 'Loja Centro', endereco: 'Rua das Palmeiras, 100' },
+  numero: 12,
   hoje: '2026-12-02',
   cliente: 'Maria',
   linhas: linhasDoOrcamento([item({ quantidade: '2' })], pecas, gestor),
@@ -68,10 +69,14 @@ test('nome de peça, cliente, emitente e loja saem escapados', () => {
   assert.ok(html.includes('&lt;script&gt;alert(1)&lt;/script&gt;&quot;'))
 })
 
-test('folha sem logo, documento, pagamento, número e sem cor fixa: toda cor é var(--x)', () => {
+test('folha sem logo, documento, pagamento e sem cor fixa: toda cor é var(--x)', () => {
   const html = folhaOrcamentoPecas(dados())
-  assert.doesNotMatch(html, /<img|CPF|CNPJ|pagamento|Nº|#[0-9a-f]{3,8}\b|rgb\(|oklch\(|hsl\(/i)
+  assert.doesNotMatch(html, /<img|CPF|CNPJ|pagamento|#[0-9a-f]{3,8}\b|rgb\(|oklch\(|hsl\(/i)
   assert.match(html, /var\(--foreground\)/)
+})
+
+test('a folha traz o número do orçamento ao lado da data', () => {
+  assert.match(folhaOrcamentoPecas(dados({ numero: 1234 })).replace(/\s+/g, ' '), /Nº 1234 · 02\/12\/2026/)
 })
 
 test('valor de 3 casas: o total é a soma do que a folha mostra, linha a linha', () => {
@@ -112,7 +117,7 @@ test('folha em tela estreita: palavra comprida da peça quebra dentro da célula
 
 test('orçamento gravado vira a mesma folha: valores gravados, data da última alteração em Brasília', () => {
   const gravado = {
-    razaoSocial: 'Grupo Exemplo Motos Ltda', lojaNome: 'Loja Centro', lojaEndereco: 'Rua das Palmeiras, 100', clienteNome: 'Maria',
+    numero: 12, razaoSocial: 'Grupo Exemplo Motos Ltda', lojaNome: 'Loja Centro', lojaEndereco: 'Rua das Palmeiras, 100', clienteNome: 'Maria',
     alteradoEm: new Date('2026-12-03T01:30:00Z'), // 22h30 do dia 02 em Brasília
     itens: [{ descricao: 'Capacete aberto', quantidade: 2, valorUnitario: '150.00' }],
   }

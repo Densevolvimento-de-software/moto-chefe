@@ -1,11 +1,13 @@
-// Diálogo do orçamento de peças (#423): montar, gerar a folha, imprimir. Nada vai ao servidor: as actions são a
-// fronteira de fora e todas contam chamadas; o resto roda de verdade.
+// Diálogo do orçamento de peças (#423, #424): montar, gravar ao gerar a folha, imprimir. A action de gravar e as da
+// venda são a fronteira de fora e contam chamadas; o resto roda de verdade.
 import test, { after, afterEach, mock } from 'node:test'
 import assert from 'node:assert/strict'
 import { montarDom } from '@/test/montar-dom'
 import { digitar } from '@/test/eventos-dom'
 import { capturarImpressao } from '@/test/impressao-em-tela'
-import { botao, clicar, esperar, montarDialogo } from '@/test/dialogo-em-tela'
+import { apertarEscape, botao, clicar, dialogoAberto, esperar, montarDialogo } from '@/test/dialogo-em-tela'
+import { linhasDoOrcamento, nomeDoEmitente, type DadosDaFolha } from '@/lib/orcamento-pecas'
+import type { PedidoOrcamento } from '@/lib/orcamento-pecas-pedido'
 
 const { dom, desmontar: desmontarDom } = montarDom()
 const impressao = capturarImpressao(dom)
@@ -18,10 +20,29 @@ const mocks = [
     carregarVendaPecaParaEdicaoAction: acao('carregarVendaPecaParaEdicaoAction'),
     criarPecaAction: acao('criarPecaAction'), atualizarPecaAction: acao('atualizarPecaAction'),
   } }),
+  mock.module('../orcamento-actions', { namedExports: { gravarOrcamentoPecasAction: (pedido: PedidoOrcamento) => gravar(pedido) } }),
 ]
+
+// O servidor devolve a folha do que gravou: aqui o mock a monta com a mesma função de linhas e o número 7.
+type Resposta = { ok: true; dados: { id: string; numero: number; folha: DadosDaFolha } } | { ok: false; erro: string }
+const respostaDoServidor = (pedido: PedidoOrcamento, podeDefinirPreco = true): Resposta => ({
+  ok: true,
+  dados: {
+    id: 'o-1', numero: 7,
+    folha: {
+      numero: 7, razaoSocial: nomeDoEmitente({ razaoSocial: 'Grupo Exemplo Motos Ltda', nome: 'x' }),
+      loja: { nome: 'Loja Centro', endereco: 'Rua das Palmeiras, 100' }, hoje: '2026-12-02', cliente: pedido.cliente,
+      linhas: linhasDoOrcamento(pedido.itens.map((i, n) => ({ id: String(n), pecaId: i.pecaId, quantidade: String(i.quantidade), valor: i.valorUnitario == null ? '' : String(i.valorUnitario) })), PECAS, { podeDefinirPreco }),
+    },
+  },
+})
+let gravar = mock.fn(async (pedido: PedidoOrcamento): Promise<Resposta> => respostaDoServidor(pedido))
+const pedidos = () => gravar.mock.calls.map(c => c.arguments[0])
 
 const montados: (() => Promise<void>)[] = []
 afterEach(async () => {
+  gravar = mock.fn(async (pedido: PedidoOrcamento): Promise<Resposta> => respostaDoServidor(pedido))
+  chamadas.mock.resetCalls()
   for (const desmontar of montados.splice(0)) await desmontar()
 })
 after(() => { for (const m of mocks) m.restore(); desmontarDom() })
@@ -32,9 +53,9 @@ const PECAS = [
 ]
 const EMITENTE = { razaoSocial: 'Grupo Exemplo Motos Ltda', loja: { nome: 'Loja Centro', endereco: 'Rua das Palmeiras, 100' } }
 
-async function montar(podeDefinirPreco: boolean, emitente: typeof EMITENTE | { razaoSocial: string; loja: null } = EMITENTE) {
+async function montar(podeDefinirPreco: boolean, emitente: typeof EMITENTE | { razaoSocial: string; loja: null } = EMITENTE, lojaId: string | null = 'loja-1') {
   const { OrcamentoPecasDialog } = await import('./orcamento-pecas-dialog')
-  const t = await montarDialogo(OrcamentoPecasDialog as never, { pecas: PECAS, podeDefinirPreco, emitente } as never)
+  const t = await montarDialogo(OrcamentoPecasDialog as never, { pecas: PECAS, podeDefinirPreco, emitente, lojaId } as never)
   montados.push(t.desmontar)
   await t.act(async () => { clicar(botao('Orçamento')); await esperar(50) })
   return t
@@ -108,6 +129,7 @@ test('vendedor: valor travado no catálogo, sem campo; a folha sai com o preço 
   assert.match(document.querySelector('[aria-label="Valor travado no preço do catálogo"]')!.textContent!.replace(/\s/g, ' '), /R\$ 50,00/)
   await gerarFolha(t)
   assert.match(previa()!.srcdoc.replace(/\s/g, ' '), /R\$ 50,00/)
+  assert.deepEqual(pedidos()[0].itens, [{ pecaId: 'p-1', quantidade: 1 }], 'vendedor não manda valor')
 })
 
 test('quantidade: só dígitos, no máximo 4, e o botão de menos para em 1', async () => {
@@ -151,17 +173,98 @@ test('o nome da loja aparece no diálogo; sem loja o diálogo abre igual', async
   assert.doesNotMatch(tela(), /Loja:/)
 })
 
-test('a folha mostra emitente, loja, endereço, cliente e total; voltar e editar mantém os itens', async () => {
+test('gerar grava e a folha sai com o número do servidor, emitente, loja, endereço, cliente e total', async () => {
   const t = await montar(false)
   await digitar(document.querySelector('input[placeholder="Nome do cliente"]') as HTMLInputElement, 'Maria')
   await escolherPeca(t, 'Retrov', 'Retrovisor')
   await gerarFolha(t)
+  assert.equal(gravar.mock.callCount(), 1)
+  assert.deepEqual(pedidos()[0], { lojaId: 'loja-1', cliente: 'Maria', itens: [{ pecaId: 'p-1', quantidade: 1 }] })
   const folha = previa()!.srcdoc.replace(/\s/g, ' ')
-  for (const trecho of ['Grupo Exemplo Motos Ltda', 'Loja Centro', 'Rua das Palmeiras, 100', 'Maria', 'Retrovisor', 'R$ 50,00']) assert.ok(folha.includes(trecho), trecho)
+  for (const trecho of ['Grupo Exemplo Motos Ltda', 'Loja Centro', 'Rua das Palmeiras, 100', 'Maria', 'Retrovisor', 'R$ 50,00', 'Nº 7']) assert.ok(folha.includes(trecho), trecho)
   assert.match(folha, /:root \{ --foreground:/)
-  await t.act(async () => { clicar(botao('Voltar e editar')); await esperar(20) })
+  assert.match(tela(), /Orçamento nº 7 gravado/)
+})
+
+test('a folha gravada não tem "Voltar e editar": só imprimir e fechar; fechar limpa o diálogo', async () => {
+  const t = await montar(false)
+  await escolherPeca(t, 'Retrov', 'Retrovisor')
+  await gerarFolha(t)
+  assert.equal(botao('Voltar e editar'), undefined)
+  assert.ok(botao('Imprimir / Salvar PDF') && botao('Fechar'))
+  await t.act(async () => { clicar(botao('Fechar')); await esperar(400) })
+  await t.act(async () => { clicar(botao('Orçamento')); await esperar(50) })
+  assert.match(tela(), /Nenhum item ainda/)
+})
+
+test('gestor: o valor ajustado vai ao servidor; campo apagado não manda valor', async () => {
+  const t = await montar(true)
+  await escolherPeca(t, 'Retrov', 'Retrovisor')
+  await digitar(campoDe('Valor unit.'), '4000')
+  await gerarFolha(t)
+  assert.deepEqual(pedidos()[0].itens, [{ pecaId: 'p-1', quantidade: 1, valorUnitario: 40 }])
+  await t.act(async () => { clicar(botao('Fechar')); await esperar(400) })
+  await t.act(async () => { clicar(botao('Orçamento')); await esperar(50) })
+  await escolherPeca(t, 'Retrov', 'Retrovisor')
+  await digitar(campoDe('Valor unit.'), '')
+  await gerarFolha(t)
+  assert.deepEqual(pedidos()[1].itens, [{ pecaId: 'p-1', quantidade: 1 }])
+})
+
+test('gestor: digitar ou colar 3 casas não cria 3ª casa; o que vai ao servidor é o valor do campo, em centavos', async () => {
+  const t = await montar(true)
+  await escolherPeca(t, 'Retrov', 'Retrovisor')
+  await digitar(campoDe('Valor unit.'), '1,005')
+  assert.equal(campoDe('Valor unit.').value, '10,05')
+  await gerarFolha(t)
+  assert.deepEqual(pedidos()[0].itens, [{ pecaId: 'p-1', quantidade: 1, valorUnitario: 10.05 }])
+})
+
+test('enquanto grava: botões desabilitados, "Gravando…", Escape não fecha e o duplo clique grava uma vez', async () => {
+  let liberar!: () => void
+  gravar = mock.fn(async (pedido: PedidoOrcamento) => { await new Promise<void>(ok => { liberar = ok }); return respostaDoServidor(pedido) })
+  const t = await montar(false)
+  await escolherPeca(t, 'Retrov', 'Retrovisor')
+  await t.act(async () => { const gerar = botao('Gerar folha'); clicar(gerar); clicar(gerar); await esperar(20) })
+  assert.equal((botao('Gravando…') as HTMLButtonElement).disabled, true)
+  assert.equal((botao('Cancelar') as HTMLButtonElement).disabled, true)
+  await t.act(async () => { apertarEscape(); await esperar(50) })
+  assert.equal(dialogoAberto(), true, 'Escape não fecha enquanto grava')
+  assert.equal(gravar.mock.callCount(), 1)
+  await t.act(async () => { liberar(); await esperar(20) })
+  assert.match(tela(), /Orçamento nº 7 gravado/)
+})
+
+test('recusa do servidor aparece na tela, com os itens e o cliente mantidos e o botão de volta', async () => {
+  gravar = mock.fn(async () => ({ ok: false as const, erro: 'Peça não encontrada' }))
+  const t = await montar(false)
+  await digitar(document.querySelector('input[placeholder="Nome do cliente"]') as HTMLInputElement, 'Maria')
+  await escolherPeca(t, 'Retrov', 'Retrovisor')
+  await gerarFolha(t)
+  assert.equal(document.querySelector('[role="alert"]')!.textContent, 'Peça não encontrada')
+  assert.equal(previa(), null)
   assert.equal((document.querySelector('input[placeholder="Nome do cliente"]') as HTMLInputElement).value, 'Maria')
   assert.match(tela(), /Retrovisor/)
+  assert.equal((botao('Gerar folha') as HTMLButtonElement).disabled, false)
+})
+
+test('falha de rede (a action lança): mensagem genérica na tela, itens mantidos', async () => {
+  gravar = mock.fn(async () => { throw new Error('segredo do servidor') })
+  const t = await montar(false)
+  await escolherPeca(t, 'Retrov', 'Retrovisor')
+  await gerarFolha(t)
+  assert.match(document.querySelector('[role="alert"]')!.textContent!, /Não foi possível gravar o orçamento/)
+  assert.doesNotMatch(tela(), /segredo do servidor/)
+  assert.match(tela(), /Retrovisor/)
+})
+
+test('sem loja resolvida: avisa "Escolha a loja", não deixa gerar e não chama o servidor', async () => {
+  const t = await montar(false, EMITENTE, null)
+  await escolherPeca(t, 'Retrov', 'Retrovisor')
+  assert.match(tela(), /Escolha a loja para gravar o orçamento/)
+  assert.equal((botao('Gerar folha') as HTMLButtonElement).disabled, true)
+  await gerarFolha(t)
+  assert.equal(gravar.mock.callCount(), 0)
 })
 
 test('a prévia é um iframe sem scripts: sandbox sem allow-scripts', async () => {
@@ -206,11 +309,11 @@ test('fechar e abrir de novo começa limpo', async () => {
   assert.match(tela(), /Nenhum item ainda/)
 })
 
-test('montar, gerar, voltar e imprimir não chamam nenhuma action (nem criar peça)', async () => {
+test('gerar e imprimir só chamam a action de gravar o orçamento: nenhuma da venda nem criar peça', async () => {
   const t = await montar(true)
   await escolherPeca(t, 'Retrov', 'Retrovisor')
   await gerarFolha(t)
   await t.act(async () => { clicar(botao('Imprimir / Salvar PDF')); await esperar(20) })
-  await t.act(async () => { clicar(botao('Voltar e editar')); await esperar(20) })
+  assert.equal(gravar.mock.callCount(), 1)
   assert.equal(chamadas.mock.callCount(), 0)
 })

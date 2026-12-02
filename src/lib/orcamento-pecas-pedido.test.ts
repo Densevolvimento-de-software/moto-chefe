@@ -1,6 +1,7 @@
 // Pedido de gravação do orçamento: o que o servidor aceita do navegador (regra pura).
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { lerReaisDigitados } from './itens-peca'
 import { validarPedidoOrcamento, type PedidoOrcamento } from './orcamento-pecas-pedido'
 
 const ID = '7b9e8f3a-1c2d-4e5f-8a9b-0c1d2e3f4a5b'
@@ -61,4 +62,14 @@ test('nome do cliente: até 120 caracteres', () => {
   assert.equal(validarPedidoOrcamento(pedido([{ pecaId: ID, quantidade: 1 }], 'a'.repeat(120)), gestor).ok, true)
   assert.equal(erro(validarPedidoOrcamento(pedido([{ pecaId: ID, quantidade: 1 }], 'a'.repeat(121)), gestor)), 'Nome do cliente muito longo (máximo 120 caracteres)')
   assert.equal(erro(validarPedidoOrcamento({ cliente: 5 as never, itens: [{ pecaId: ID, quantidade: 1 }] }, gestor)), 'Nome do cliente inválido')
+})
+
+test('todo valor que o campo de reais do diálogo produz (centavos, de 0,00 a 999.999,99) passa na validação do servidor', () => {
+  // O CurrencyInput guarda `(centavos / 100).toFixed(2)` e o diálogo envia `lerReaisDigitados` disso: tela e servidor concordam.
+  const centavosDoCampo = [...Array.from({ length: 100_000 }, (_, i) => i * 997), 99_999_999]
+  for (const c of centavosDoCampo.filter(c => c <= 99_999_999)) {
+    const v = lerReaisDigitados((c / 100).toFixed(2))
+    const r = validarPedidoOrcamento(pedido([{ pecaId: ID, quantidade: 1, valorUnitario: v }]), gestor)
+    assert.equal(r.ok, true, `${c} centavos virou ${v}: ${r.ok ? '' : r.erro}`)
+  }
 })
