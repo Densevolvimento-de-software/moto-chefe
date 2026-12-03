@@ -1,10 +1,10 @@
 // Comissão do painel do vendedor com a forma 2 (#512, ADR-0025). Pura: sem banco e sem data atual; quem chama passa o mês.
+import { centavos } from './centavos'
 import { ultimoDiaIsoDoMes } from './calendario'
 import { regraVigenteNoMes, type RegraFolha } from './folha'
 
 export type SituacaoComissao = 'valor' | 'sem_regra' | 'por_mes'
 
-const centavos = (v: number) => Math.round(v * 100) / 100
 const ehMotoPropria = (r: RegraFolha, papel: string) => r.base === 'proprias_motos' || (r.base === 'padrao' && papel === 'vendedor')
 
 // Mês de cálculo: o do período quando ele é um mês inteiro (como a Folha); senão, o mês de hoje.
