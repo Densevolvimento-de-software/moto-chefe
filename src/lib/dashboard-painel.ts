@@ -35,7 +35,11 @@ export type EntradaPainel = {
   comissaoForma2?: ComissaoForma2
 }
 
-export type ComissaoForma2 = { cheio: { atual: number; anterior: number }; percentual: number | null; dentroDoMes: boolean }
+export type ComissaoForma2 = {
+  cheio: { atual: number; anterior: number }
+  percentual: number | null; percentualAnt: number | null
+  dentroDoMes: boolean; dentroDoMesAnt: boolean
+}
 
 export type Variacao = { sentido: 'alta' | 'baixa' | 'igual'; texto: string }
 export type Manchete = { rotulo: string; valor: string; variacao: Variacao | null; anterior: string; serie: 'valor' | 'quantidade' | null; destaque?: boolean }
@@ -154,12 +158,14 @@ const NOTA_POR_MES = 'A comissão é calculada por mês, como na Folha.'
 
 function montarComissaoForma2(kpis: KPIs, kpisAnt: KPIs, c: ComissaoForma2): { card: Manchete; faixa: FaixaComissao } {
   const v = calcularComissaoForma2({
-    liquido: kpis.faturamento, liquidoAnt: kpisAnt.faturamento, cheio: c.cheio.atual, percentual: c.percentual, dentroDoMes: c.dentroDoMes,
+    liquido: kpis.faturamento, liquidoAnt: kpisAnt.faturamento, cheio: c.cheio.atual,
+    percentual: c.percentual, percentualAnt: c.percentualAnt, dentroDoMes: c.dentroDoMes, dentroDoMesAnt: c.dentroDoMesAnt,
   })
   const comissaoTexto = v.situacao === 'valor' ? brl(v.comissao ?? 0) : v.situacao === 'por_mes' ? TEXTO_POR_MES : TEXTO_SEM_REGRA
   const percentualTexto = c.percentual === null ? TEXTO_SEM_REGRA : `${fmtPercentual(String(c.percentual))}%`
   const nota = v.situacao === 'por_mes' ? NOTA_POR_MES : v.situacao === 'sem_regra' ? NOTA_SEM_REGRA : null
-  const comVariacao = v.situacao === 'valor'
+  // Variação só com comissão do período anterior: sem ela, não há comparação (não é zero).
+  const comVariacao = v.situacao === 'valor' && v.comissaoAnt !== null
   return {
     card: {
       rotulo: 'Comissão',

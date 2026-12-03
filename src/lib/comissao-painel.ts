@@ -22,7 +22,11 @@ export function percentualDaComissao(regras: readonly RegraFolha[], papel: strin
 }
 
 // Forma 2: a comissão sai do líquido da comissão (cheio menos o que a conciliação descontou). Taxas = cheio − líquido.
-export function calcularComissaoForma2(p: { liquido: number; liquidoAnt: number; cheio: number; percentual: number | null; dentroDoMes: boolean }): {
+export function calcularComissaoForma2(p: {
+  liquido: number; liquidoAnt: number; cheio: number
+  percentual: number | null; percentualAnt: number | null
+  dentroDoMes: boolean; dentroDoMesAnt: boolean
+}): {
   situacao: SituacaoComissao; comissao: number | null; comissaoAnt: number | null; taxas: number
 } {
   const taxas = centavos(p.cheio - p.liquido)
@@ -31,7 +35,8 @@ export function calcularComissaoForma2(p: { liquido: number; liquidoAnt: number;
   return {
     situacao: 'valor',
     comissao: centavos((p.liquido * p.percentual) / 100),
-    comissaoAnt: centavos((p.liquidoAnt * p.percentual) / 100),
+    // O anterior usa a própria regra; sem período de um mês só, ou sem regra nele, não há comissão anterior (nunca zero).
+    comissaoAnt: p.dentroDoMesAnt && p.percentualAnt !== null ? centavos((p.liquidoAnt * p.percentualAnt) / 100) : null,
     taxas,
   }
 }

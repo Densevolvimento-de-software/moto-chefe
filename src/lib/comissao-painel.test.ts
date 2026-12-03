@@ -66,23 +66,35 @@ test('paridade com a Folha: com duas regras de moto própria, a comissão do pai
   const regras = [regra({ percentual: '1.000' }), regra({ base: 'padrao', percentual: '0.500' })]
   const liquido = 183040
   const folha = calcularRegrasFolha(regras, 'vendedor', { propriasMotos: liquido, propriasPecas: 0, propriosServicos: 0, lojaMotos: 0, lojaPecas: 0, lojaServicos: 0 }, '2026-11').comissao
-  const painel = calcularComissaoForma2({ liquido, liquidoAnt: 0, cheio: liquido, percentual: percentualDaComissao(regras, 'vendedor', '2026-11'), dentroDoMes: true })
+  const painel = calcularComissaoForma2({ liquido, liquidoAnt: 0, cheio: liquido, percentual: percentualDaComissao(regras, 'vendedor', '2026-11'), percentualAnt: null, dentroDoMes: true, dentroDoMesAnt: true })
   assert.equal(painel.comissao, centavos(folha))
 })
 
 test('forma 2, dentro do mês: comissão é o líquido da comissão vezes o percentual; taxas são cheio menos líquido', () => {
-  const r = calcularComissaoForma2({ liquido: 183040, liquidoAnt: 156750, cheio: 201570, percentual: 1, dentroDoMes: true })
+  const r = calcularComissaoForma2({ liquido: 183040, liquidoAnt: 156750, cheio: 201570, percentual: 1, percentualAnt: 1, dentroDoMes: true, dentroDoMesAnt: true })
   assert.deepEqual(r, { situacao: 'valor', comissao: 1830.4, comissaoAnt: 1567.5, taxas: 18530 })
 })
 
 test('forma 2, dentro do mês sem regra: situação "sem_regra" e comissão nula (nunca zero)', () => {
-  const r = calcularComissaoForma2({ liquido: 1000, liquidoAnt: 0, cheio: 1000, percentual: null, dentroDoMes: true })
+  const r = calcularComissaoForma2({ liquido: 1000, liquidoAnt: 0, cheio: 1000, percentual: null, percentualAnt: null, dentroDoMes: true, dentroDoMesAnt: true })
   assert.equal(r.situacao, 'sem_regra')
   assert.equal(r.comissao, null)
 })
 
 test('forma 2, período que não é mês inteiro: situação "por_mes" e comissão nula, mesmo com regra', () => {
-  const r = calcularComissaoForma2({ liquido: 1000, liquidoAnt: 0, cheio: 1000, percentual: 1, dentroDoMes: false })
+  const r = calcularComissaoForma2({ liquido: 1000, liquidoAnt: 0, cheio: 1000, percentual: 1, percentualAnt: 1, dentroDoMes: false, dentroDoMesAnt: true })
   assert.equal(r.situacao, 'por_mes')
   assert.equal(r.comissao, null)
+})
+
+test('forma 2: a comissão anterior usa a regra do período anterior, não a do atual', () => {
+  const r = calcularComissaoForma2({ liquido: 100000, liquidoAnt: 100000, cheio: 100000, percentual: 2, percentualAnt: 1, dentroDoMes: true, dentroDoMesAnt: true })
+  assert.equal(r.comissao, 2000)
+  assert.equal(r.comissaoAnt, 1000)
+})
+
+test('forma 2: período anterior que não fica num mês só não tem comissão anterior (nula, nunca a regra atual)', () => {
+  const r = calcularComissaoForma2({ liquido: 100000, liquidoAnt: 100000, cheio: 100000, percentual: 2, percentualAnt: 2, dentroDoMes: true, dentroDoMesAnt: false })
+  assert.equal(r.comissao, 2000)
+  assert.equal(r.comissaoAnt, null)
 })

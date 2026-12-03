@@ -89,6 +89,7 @@ async function KpiSection({
     const cardP = grupoDoVendedorP ? grupoDoVendedorP.then(g => cardDoVendedorNoMes(g.id, usuario.id, hoje.ano, hoje.mes, hoje.dia)) : Promise.resolve(null)
     // Comissão do painel (#512): a forma e a regra são do mês do período (dia 1 até o fim dentro do mês); senão, do mês de hoje.
     const periodoDaComissao = mesDeReferencia(filtros, formatarMes(hoje.ano, hoje.mes))
+    const periodoDaComissaoAnt = mesDeReferencia(filtrosAnt, formatarMes(hoje.ano, hoje.mes))
     const forma2P = grupoDoVendedorP
       ? grupoDoVendedorP.then(g => formaDoGrupoNoMes(g.id, periodoDaComissao.mes)).then(f => f === 'forma_2')
       : Promise.resolve(false)
@@ -135,7 +136,9 @@ async function KpiSection({
       ? {
           cheio: { atual: cheio.faturamento, anterior: cheioAnt.faturamento },
           percentual: percentualDaComissao(regras, papel, periodoDaComissao.mes),
+          percentualAnt: percentualDaComissao(regras, papel, periodoDaComissaoAnt.mes),
           dentroDoMes: periodoDaComissao.dentroDoMes,
+          dentroDoMesAnt: periodoDaComissaoAnt.dentroDoMes,
         }
       : undefined
     const serieDia = serieDaTendencia({ comCheio: !!faturamentoCheio, bruta: serieBruta, liquida: serieLiquida })
