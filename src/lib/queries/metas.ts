@@ -96,7 +96,6 @@ export async function linhasMetaDoMes(
   }))
 }
 
-
 /**
  * Já vendido líquido por vendedor no mês: a base da comissão (valorLiquidoDaComissaoExpr, a mesma do painel do
  * vendedor e da folha), só nas lojas do grupo. `usuarioId` restringe a um vendedor. Quem não vendeu no mês não
