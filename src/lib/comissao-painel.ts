@@ -65,8 +65,6 @@ export type ComissaoDaForma = {
   baseMesAnt: number
   dentroDoMes: boolean
 }
-export type ComissaoForma1 = ComissaoDaForma
-export type ComissaoForma2 = ComissaoDaForma
 
 // Forma 2 (#512): a comissão sai do líquido da comissão (cheio menos o que a conciliação descontou). Taxas = cheio − líquido.
 export function calcularComissaoForma2(p: {
@@ -87,7 +85,11 @@ export const temComissaoNoPainel = (forma: FormaComissao): boolean => forma !== 
 export function comissaoDoPainelPorForma(
   forma: FormaComissao,
   dados: ComissaoDaForma | null,
-): { comissaoForma1?: ComissaoForma1; comissaoForma2?: ComissaoForma2 } {
+): { comissaoForma1?: ComissaoDaForma; comissaoForma2?: ComissaoDaForma } {
   if (!dados || !temComissaoNoPainel(forma)) return {}
   return forma === 'forma_1' ? { comissaoForma1: dados } : { comissaoForma2: dados }
 }
+
+// Base da comparação do card: a forma 2 compara o líquido (como o card), a forma 1 o cheio. Sem forma, não há consulta.
+export const opcoesDaBaseDaForma = (forma: FormaComissao): { useLiquidoValue?: boolean } | undefined =>
+  forma === 'forma_2' ? { useLiquidoValue: true } : undefined

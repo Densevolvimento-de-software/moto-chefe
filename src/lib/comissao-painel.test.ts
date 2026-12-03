@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { RegraFolha } from './folha'
-import { calcularComissaoForma2, comissaoDoPainelPorForma, comissaoSobre, mesDeReferencia, mesmoPeriodoNoMesAnterior, percentualDaComissao, temComissaoNoPainel, textoMesmoPeriodo } from './comissao-painel'
+import { calcularComissaoForma2, comissaoDoPainelPorForma, comissaoSobre, mesDeReferencia, mesmoPeriodoNoMesAnterior, opcoesDaBaseDaForma, percentualDaComissao, temComissaoNoPainel, textoMesmoPeriodo } from './comissao-painel'
 import { calcularRegrasFolha } from './folha'
 import { centavos } from './centavos'
 
@@ -165,4 +165,10 @@ test('painel: só grupo com forma de comissão mostra comissão (e lê as regras
   assert.equal(temComissaoNoPainel('forma_1'), true)
   assert.equal(temComissaoNoPainel('forma_2'), true)
   assert.equal(temComissaoNoPainel('sem_forma'), false)
+})
+
+test('base da comparação: forma 2 lê o líquido (useLiquidoValue); forma 1 e sem forma leem o cheio', () => {
+  assert.deepEqual(opcoesDaBaseDaForma('forma_2'), { useLiquidoValue: true })
+  assert.equal(opcoesDaBaseDaForma('forma_1'), undefined)
+  assert.equal(opcoesDaBaseDaForma('sem_forma'), undefined)
 })

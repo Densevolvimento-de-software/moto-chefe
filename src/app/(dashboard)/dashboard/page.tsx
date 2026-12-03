@@ -25,7 +25,7 @@ import { MetaVendedorCard } from './components/meta-vendedor-card'
 import { cardDoVendedorNoMes } from '@/lib/metas-individuais-card'
 import { escopoDaTela, serieDaTendencia, type VisaoPainel } from '@/lib/dashboard-painel'
 import { formaDoGrupoNoMes } from '@/lib/comissao-forma-banco'
-import { comissaoDoPainelPorForma, mesDeReferencia, mesmoPeriodoNoMesAnterior, percentualDaComissao, temComissaoNoPainel } from '@/lib/comissao-painel'
+import { comissaoDoPainelPorForma, mesDeReferencia, mesmoPeriodoNoMesAnterior, opcoesDaBaseDaForma, percentualDaComissao, temComissaoNoPainel } from '@/lib/comissao-painel'
 import { formatarMes } from '@/lib/fechamento'
 import { regrasDeComissaoDoUsuario } from '@/lib/comissao-painel-banco'
 import { montarMetaDoMes, hojeEmBrasilia } from '@/lib/meta-vendas'
@@ -96,8 +96,8 @@ async function KpiSection({
       ? grupoDoVendedorP.then(g => formaDoGrupoNoMes(g.id, periodoDaComissao.mes))
       : Promise.resolve('sem_forma' as const)
     const regrasP = formaP.then(f => (temComissaoNoPainel(f) ? regrasDeComissaoDoUsuario(usuario.id) : []))
-    // Base da comparação: uma consulta, no período do mês anterior. Forma 2 compara o líquido; forma 1, o cheio.
-    const baseMesAntP = formaP.then(f => (temComissaoNoPainel(f) && filtrosMesAntDaComissao ? getKPIs(filtrosMesAntDaComissao, f === 'forma_2' ? kpiOpts : undefined) : null))
+    // Base da comparação: uma consulta, no período do mês anterior, na base da forma (ver opcoesDaBaseDaForma).
+    const baseMesAntP = formaP.then(f => (temComissaoNoPainel(f) && filtrosMesAntDaComissao ? getKPIs(filtrosMesAntDaComissao, opcoesDaBaseDaForma(f)) : null))
     // Com comissão no painel, o cheio do período também aparece (1º card), com ou sem meta.
     const cheioNecessarioP = Promise.all([cardP, formaP]).then(([c, f]) => !!c || temComissaoNoPainel(f))
     const [kpis, kpisAnt, motoMaisVendida, conciliacaoPendentes, faturamentoOS, faixasOTE, config, descontos, serieBruta, serieLiquida, cardMeta, cheio, cheioAnt, liquidoVend, liquidoVendAnt, forma, regras, baseMesAnt] = await withTimeout(
