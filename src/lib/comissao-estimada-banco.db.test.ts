@@ -1,0 +1,96 @@
+// Teste de banco: comissão estimada da forma 2 (#513). A taxa estimada é a do grupo da venda, e a conciliação
+// tira a estimativa. Conta A x Conta B: o vendedor de um grupo não recebe a taxa nem as vendas do outro.
+import { after, before, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { sql } from 'drizzle-orm'
+import { semearContaBase, semearModelo, semearUsuario } from '@/test/semear-conta'
+import { semearLinhaDaMaquininha, semearVendaMoto } from '@/test/semear-alvos-conciliacao'
+
+const url = process.env.TEST_DATABASE_URL
+if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
+if (!['localhost', '127.0.0.1'].includes(new URL(url).hostname)) {
+  throw new Error('TEST_DATABASE_URL precisa ser loopback (Postgres descartável)')
+}
+process.env.DATABASE_URL = url
+
+type Db = typeof import('@/lib/db')
+type Tx = Parameters<Parameters<Db['db']['transaction']>[0]>[0]
+let db: Db['db']
+let estimaMod: typeof import('@/lib/comissao-estimada-banco')
+
+before(async () => {
+  ;({ db } = await import('@/lib/db'))
+  estimaMod = await import('@/lib/comissao-estimada-banco')
+})
+after(async () => { await (globalThis as { __pgPool?: { end(): Promise<void> } }).__pgPool?.end() })
+
+class Desfazer extends Error {}
+// Tudo que o teste grava se desfaz no fim: nada fica no banco compartilhado do test:db.
+async function emTransacaoDesfeita(corpo: (tx: Tx) => Promise<void>) {
+  try {
+    await db.transaction(async tx => { await corpo(tx); throw new Desfazer() })
+  } catch (e) {
+    if (!(e instanceof Desfazer)) throw e
+  }
+}
+
+const P = 'CE513'
+const cnpj = () => String(Math.floor(Math.random() * 1e14)).padStart(14, '0')
+const PERIODO = { dataInicio: '2026-12-01', dataFim: '2026-12-31' }
+const EM = '2026-12-02T15:00:00-03:00'
+
+async function semear(tx: Tx) {
+  const a = await semearContaBase(tx, { prefixo: P, nome: 'A', cnpj: cnpj() })
+  const b = await semearContaBase(tx, { prefixo: P, nome: 'B', cnpj: cnpj() })
+  const vendA = await semearUsuario(tx, a, { papel: 'vendedor', rotulo: 'vendA' })
+  const vendB = await semearUsuario(tx, b, { papel: 'vendedor', rotulo: 'vendB' })
+  const modeloId = await semearModelo(tx, `${P} ${randomUUID()}`)
+  // Taxa de cartão à vista: 3% no grupo A, 10% no grupo B. Cada grupo tem a sua.
+  await tx.execute(sql`insert into configuracao_taxas (grupo_id, taxas_cartao) values (${a.grupoId}, '{"1": 0.03}')`)
+  await tx.execute(sql`insert into configuracao_taxas (grupo_id, taxas_cartao) values (${b.grupoId}, '{"1": 0.10}')`)
+  return { a, b, vendA, vendB, modeloId }
+}
+
+const cartao1x = (valor: number) => [{ tipo: 'cartao_credito', valor, parcelas: 1, operadora: 'stone' }]
+
+test('taxa conhecida: R$ 1.000 no cartão 1x não conciliado, com taxa de 3%, estima R$ 30,00 de taxa e 1 venda pendente', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const { a, vendA, modeloId } = await semear(tx)
+    await semearVendaMoto(tx, { lojaId: a.lojaId, usuarioId: vendA, modeloId, em: EM }, cartao1x(1000), { valor: 1000 })
+    const e = await estimaMod.estimativaDoVendedor(a.grupoId, vendA, PERIODO, tx)
+    assert.deepEqual(e, { desconto: 30, vendasPendentes: 1, semTaxa: [] })
+  })
+})
+
+test('a conciliação tira a estimativa: depois de a linha da maquininha cobrir a venda, desconto 0 e nenhuma venda pendente', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const { a, vendA, modeloId } = await semear(tx)
+    const venda = await semearVendaMoto(tx, { lojaId: a.lojaId, usuarioId: vendA, modeloId, em: EM }, cartao1x(1000), { valor: 1000 })
+    assert.deepEqual(await estimaMod.estimativaDoVendedor(a.grupoId, vendA, PERIODO, tx), { desconto: 30, vendasPendentes: 1, semTaxa: [] })
+    await semearLinhaDaMaquininha(tx, a.grupoId, { valor: 1000, alvo: { tipo: 'moto', id: venda }, tipo: 'credito' })
+    assert.deepEqual(await estimaMod.estimativaDoVendedor(a.grupoId, vendA, PERIODO, tx), { desconto: 0, vendasPendentes: 0, semTaxa: [] })
+  })
+})
+
+test('Conta A x Conta B: cada grupo estima com a própria taxa, e a venda de um não entra na conta do outro', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const { a, b, vendA, vendB, modeloId } = await semear(tx)
+    await semearVendaMoto(tx, { lojaId: a.lojaId, usuarioId: vendA, modeloId, em: EM }, cartao1x(1000), { valor: 1000 })
+    await semearVendaMoto(tx, { lojaId: b.lojaId, usuarioId: vendB, modeloId, em: EM }, cartao1x(1000), { valor: 1000 })
+
+    assert.deepEqual(await estimaMod.estimativaDoVendedor(b.grupoId, vendB, PERIODO, tx), { desconto: 100, vendasPendentes: 1, semTaxa: [] })
+    // O vendedor de A consultando pelo grupo de B: a venda dele não é do grupo consultado.
+    assert.deepEqual(await estimaMod.estimativaDoVendedor(b.grupoId, vendA, PERIODO, tx), { desconto: 0, vendasPendentes: 0, semTaxa: [] })
+  })
+})
+
+test('grupo de outra Conta e grupo inexistente recebem a mesma resposta', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const { a, b, vendA, modeloId } = await semear(tx)
+    await semearVendaMoto(tx, { lojaId: a.lojaId, usuarioId: vendA, modeloId, em: EM }, cartao1x(1000), { valor: 1000 })
+    const deOutraConta = await estimaMod.estimativaDoVendedor(b.grupoId, vendA, PERIODO, tx)
+    const inexistente = await estimaMod.estimativaDoVendedor(randomUUID(), vendA, PERIODO, tx)
+    assert.deepEqual(inexistente, deOutraConta)
+  })
+})
