@@ -66,6 +66,7 @@ export default async function VendasImprimirPage({ searchParams }: { searchParam
         .peq { font-size: 11px; color: var(--muted-foreground); }
         .total { display: flex; justify-content: flex-end; gap: 24px; font-weight: 700; margin-top: 14px; padding-top: 8px; border-top: 2px solid var(--foreground); }
         .vazio { text-align: center; padding: 48px; color: var(--muted-foreground); }
+        .rodape { margin-top: 18px; font-size: 10px; color: var(--muted-foreground); }
         @media print {
           .actions-bar { display: none !important; }
           .page-wrap { padding: 0; max-width: 100%; }
@@ -78,7 +79,7 @@ export default async function VendasImprimirPage({ searchParams }: { searchParam
         <div className="cab">
           <div>
             <div className="titulo">Relatório de vendas</div>
-            <div className="sub">{grupo.nome}</div>
+            <div className="sub">{grupo.nome}{nomesLojas.length > 0 && ` · ${nomesLojas.join(', ')}`}</div>
           </div>
           <div className="sub" style={{ textAlign: 'right' }}>Impresso em {agora}<br />por {usuario.nome}</div>
         </div>
@@ -121,6 +122,7 @@ export default async function VendasImprimirPage({ searchParams }: { searchParam
             <span>Total: {moeda(total)}</span>
           </div>
         )}
+        <div className="rodape">Valores são da venda, sem desconto e sem dados de conciliação.</div>
       </div>
     </>
   )
