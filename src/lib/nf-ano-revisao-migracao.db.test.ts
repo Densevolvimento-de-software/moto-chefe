@@ -174,8 +174,11 @@ test('sem nenhuma coluna ligada, a cópia não cria a linha: a chave segue sem r
   await emTransacaoDesfeita(async tx => {
     await apagarChave(tx)
     await cenario(tx)
-    // A migração lê a tabela inteira: a coluna é zerada em todas as regras só dentro desta transação.
-    await tx.execute(sql`update regras_fiscais_saida set nf_ano_revisao = false where nf_ano_revisao`)
+    // Temporária vazia com o mesmo nome: a migração não põe schema, então lê esta e não a real (que tem coluna ligada).
+    await tx.execute(sql`create temp table regras_fiscais_saida (like regras_fiscais_saida including defaults) on commit drop`)
+    const [{ persistencia }] = await rowsDe<{ persistencia: string }>(tx,
+      sql`select relpersistence as persistencia from pg_class where oid = 'regras_fiscais_saida'::regclass`)
+    assert.equal(persistencia, 't')
     await rodarMigracao(tx)
     assert.equal(await estadoDaChave(tx), undefined)
     assert.deepEqual(await gruposDaChave(tx), [])
