@@ -130,14 +130,18 @@ export function montarPainel(e: EntradaPainel): { manchete: Manchete[]; indicado
 // Qual painel o usuário vê (#444). É o do vendedor (faixa de vendedor e card da meta própria) quando ele vende e a
 // tela é dele: sem filtro de vendedor ou com o próprio. Com outro vendedor escolhido, vale a visão padrão do sócio.
 export type VisaoPainel = 'vendedor' | 'padrao'
-export function visaoDoPainel({ isVendedor, filtroVendedor, usuarioId }: { isVendedor: boolean; filtroVendedor?: string; usuarioId: string }): VisaoPainel {
-  return isVendedor && (!filtroVendedor || filtroVendedor === usuarioId) ? 'vendedor' : 'padrao'
+// Sócio (admin) com papel extra vendedor: só o próprio nome no filtro abre a visão do vendedor; sem filtro, é o grupo.
+export function visaoDoPainel({ isVendedor, isAdmin, filtroVendedor, usuarioId }: { isVendedor: boolean; isAdmin: boolean; filtroVendedor?: string; usuarioId: string }): VisaoPainel {
+  if (!isVendedor) return 'padrao'
+  const proprio = filtroVendedor === usuarioId
+  if (isAdmin) return proprio ? 'vendedor' : 'padrao'
+  return !filtroVendedor || proprio ? 'vendedor' : 'padrao'
 }
 
 // Uma decisão para a página inteira (#469): as seções recebem o `vendedorNaTela` daqui, nunca o papel direto.
 // Sócio com papel extra vendedor e outro vendedor escolhido fica como sócio em todas elas.
 export function escopoDaTela({ isVendedor, isAdmin, isAuxAdm, filtroVendedor, usuarioId }: { isVendedor: boolean; isAdmin: boolean; isAuxAdm: boolean; filtroVendedor?: string; usuarioId: string }) {
-  const visao = visaoDoPainel({ isVendedor, filtroVendedor, usuarioId })
+  const visao = visaoDoPainel({ isVendedor, isAdmin, filtroVendedor, usuarioId })
   const vendedorNaTela = visao === 'vendedor'
   return { visao, vendedorNaTela, atencao: vendedorNaTela || isAdmin || isAuxAdm }
 }

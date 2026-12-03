@@ -80,13 +80,15 @@ test('sócio sem vendedor escolhido: continua com o ticket médio', () => {
   assert.equal(montarPainel(base).manchete[2].rotulo, 'Ticket médio')
 })
 
-test('visão do painel: vendedor vê a própria tela; sócio com papel extra vendedor só sem filtro ou com o próprio', () => {
+test('visão do painel: vendedor comum vê a própria tela; sócio com papel extra vendedor vê a do grupo sem filtro, a do vendedor só com o próprio nome', () => {
   const usuarioId = 'u-socio'
-  assert.equal(visaoDoPainel({ isVendedor: true, filtroVendedor: usuarioId, usuarioId }), 'vendedor')
-  assert.equal(visaoDoPainel({ isVendedor: true, usuarioId }), 'vendedor')
-  assert.equal(visaoDoPainel({ isVendedor: true, filtroVendedor: 'u-outro', usuarioId }), 'padrao')
-  assert.equal(visaoDoPainel({ isVendedor: false, filtroVendedor: usuarioId, usuarioId }), 'padrao')
-  assert.equal(visaoDoPainel({ isVendedor: false, usuarioId }), 'padrao')
+  assert.equal(visaoDoPainel({ isVendedor: true, isAdmin: false, filtroVendedor: usuarioId, usuarioId }), 'vendedor')
+  assert.equal(visaoDoPainel({ isVendedor: true, isAdmin: false, usuarioId }), 'vendedor')
+  assert.equal(visaoDoPainel({ isVendedor: true, isAdmin: true, usuarioId }), 'padrao')
+  assert.equal(visaoDoPainel({ isVendedor: true, isAdmin: true, filtroVendedor: usuarioId, usuarioId }), 'vendedor')
+  assert.equal(visaoDoPainel({ isVendedor: true, isAdmin: true, filtroVendedor: 'u-outro', usuarioId }), 'padrao')
+  assert.equal(visaoDoPainel({ isVendedor: false, isAdmin: false, filtroVendedor: usuarioId, usuarioId }), 'padrao')
+  assert.equal(visaoDoPainel({ isVendedor: false, isAdmin: false, usuarioId }), 'padrao')
 })
 
 test('escopo da tela: a visão manda em todas as seções; sócio com outro vendedor escolhido não é vendedor na tela', () => {
@@ -105,4 +107,17 @@ test('tendência da manchete: com o faturamento cheio, a série é a bruta, a me
   assert.deepEqual(serieDaTendencia({ comCheio: true, bruta, liquida }), bruta)
   assert.deepEqual(serieDaTendencia({ comCheio: false, bruta, liquida }), liquida)
   assert.deepEqual(serieDaTendencia({ comCheio: false, bruta, liquida: null }), bruta)
+})
+
+test('sócio com papel extra vendedor: filtro vazio é a visão do grupo, sem card; o próprio nome, a do vendedor; outro vendedor, a do sócio com ele', () => {
+  const socio = { isVendedor: true, isAdmin: true, isAuxAdm: false, usuarioId: 'u-socio' }
+  const semFiltro = escopoDaTela(socio)
+  assert.equal(semFiltro.visao, 'padrao')
+  assert.equal(semFiltro.vendedorNaTela, false)
+  const proprio = escopoDaTela({ ...socio, filtroVendedor: 'u-socio' })
+  assert.equal(proprio.visao, 'vendedor')
+  assert.equal(proprio.vendedorNaTela, true)
+  const outro = escopoDaTela({ ...socio, filtroVendedor: 'u-outro' })
+  assert.equal(outro.visao, 'padrao')
+  assert.equal(outro.vendedorNaTela, false)
 })

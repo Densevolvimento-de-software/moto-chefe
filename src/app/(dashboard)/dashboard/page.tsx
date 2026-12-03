@@ -453,7 +453,7 @@ export default async function DashboardPage({
     ? [params.loja]
     : lojaIdsPermitidos
 
-  // Quem vende e está na própria tela vê a visão do vendedor; sócio com outro vendedor escolhido vê a padrão (#444).
+  // Quem vende e está na própria tela vê a visão do vendedor; sócio sem filtro ou com outro vendedor vê a padrão (#469).
   const { visao, vendedorNaTela, atencao } = escopoDaTela({ isVendedor, isAdmin, isAuxAdm, filtroVendedor: isAdmin ? params.vendedor : usuario.id, usuarioId: usuario.id })
   const filtros: Filtros = {
     dataInicio,
