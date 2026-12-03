@@ -134,6 +134,10 @@ test('itensMarcadosNao com formato inesperado devolve lista vazia e não lança 
   }
 })
 
+test('itensMarcadosNao com itens em lista não conta nenhum NÃO: lista não é checklist', () => {
+  assert.deepEqual(itensMarcadosNao({ itens: ['nao'] }), [])
+})
+
 test('itensPendentes lista os textos NÃO da checklist digital assinada', () => {
   assert.deepEqual(pendentes([digital(COM_NAO, '2026-09-02T10:00:00Z')]), [FREIOS])
 })

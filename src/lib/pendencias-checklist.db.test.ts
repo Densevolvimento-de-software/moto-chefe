@@ -67,6 +67,14 @@ test('P5: loja de outra Conta forjada não vaza: a Conta B pede com a loja da A 
   assert.equal((await listarPendenciasChecklist(a.base.contaId, [a.base.lojaId])).length, 1)
 })
 
+test('P4: respostas com itens fora do formato (texto, lista) não derrubam a consulta; a venda com NÃO válido segue na lista', async () => {
+  const c = await semearConta()
+  await semearVendaComChecklists(db, c, { vendedorId: c.vendedorA, dataVenda: DEPOIS, docs: [{ respostas: { itens: 'texto' }, assinadoEm: ASSINADA }] })
+  await semearVendaComChecklists(db, c, { vendedorId: c.vendedorA, dataVenda: DEPOIS, docs: [{ respostas: { itens: ['nao'] }, assinadoEm: ASSINADA }] })
+  const comNao = await semearVendaComChecklists(db, c, { vendedorId: c.vendedorA, dataVenda: DEPOIS, docs: [{ respostas: COM_NAO, assinadoEm: ASSINADA }] })
+  assert.deepEqual((await listarPendenciasChecklist(c.base.contaId, [c.base.lojaId])).map(p => p.vendaId), [comNao])
+})
+
 test('C4: venda de antes de 12/08 fica de fora, mesmo com NÃO; a de depois do corte entra', async () => {
   const c = await semearConta()
   const antes = await semearVendaComChecklists(db, c, { vendedorId: c.vendedorA, dataVenda: ANTES_DO_CORTE, docs: [{ respostas: COM_NAO, assinadoEm: '2026-08-11T16:00:00Z' }] })

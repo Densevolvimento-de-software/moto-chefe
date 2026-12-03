@@ -27,7 +27,7 @@ const posicaoNaChecklist = (texto: string): number => {
 export function itensMarcadosNao(respostas: unknown): string[] {
   if (typeof respostas !== 'object' || respostas === null) return []
   const { itens } = respostas as Partial<RespostasChecklist>
-  if (typeof itens !== 'object' || itens === null) return []
+  if (typeof itens !== 'object' || itens === null || Array.isArray(itens)) return []
   return Object.entries(itens)
     .filter(([, resposta]) => resposta === NAO)
     .map(([texto]) => texto)
