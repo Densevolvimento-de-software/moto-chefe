@@ -388,3 +388,12 @@ test('lote: vendedor com o papel extra admin_socio (o menu mostra o item) grava 
     { ok: true, dados: undefined })
   assert.equal(await metaNoBanco(a.grupoId, outroVendedor), 9000)
 })
+
+test('lote: o mesmo vendedor duas vezes recusa o lote com "Pedido inválido"; nem a linha válida dele grava', async () => {
+  const { a, admin, vendedor } = await semearPar()
+  await ligar(a.grupoId)
+  logadoComo = admin
+  const lote = [{ usuarioId: vendedor, valor: 15000 }, { usuarioId: vendedor, valor: 9000 }]
+  assert.deepEqual(await actions.salvarMetasIndividuaisDoMesAction(MES.ano, MES.mes, lote), { ok: false, erro: 'Pedido inválido' })
+  assert.equal(await metaNoBanco(a.grupoId, vendedor), null)
+})
