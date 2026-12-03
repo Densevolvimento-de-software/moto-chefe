@@ -1,7 +1,8 @@
 import { redirect } from 'next/navigation'
 import { getUsuarioLogado } from '@/lib/auth'
 import { usuarioPodeAcessar } from '@/lib/navegacao-servidor'
-import { getGrupoAtivo, listarLojaIdsDoGrupoAtivo, listarLojasDoGrupoAtivo } from '@/lib/grupo'
+import { getGrupoAtivo, listarLojasDoGrupoAtivo } from '@/lib/grupo'
+import { escopoDeLojas } from '@/lib/vendas-escopo'
 import { listarVendas } from '@/lib/queries/vendas'
 import { dataEHoraBrt, dataPuraBr, diaBrt } from '@/lib/data-venda'
 import {
@@ -15,22 +16,17 @@ import {
 import { moeda } from '@/lib/moeda'
 import { PrintButtons } from '../../relatorio-fabrica/imprimir/print-buttons'
 
-// Mesma regra da lista (page.tsx de /vendas): quem é admin vê a lista de lojas do grupo ativo.
-const ADMINS = ['admin_geral', 'admin_socio']
-
 
 export default async function VendasImprimirPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const usuario = await getUsuarioLogado()
   if (!usuarioPodeAcessar(usuario, '/vendas') || !podeImprimirRelatorioVendas(usuario.papel)) redirect('/dashboard')
 
   const params = await searchParams
-  const isAdmin = ADMINS.includes(usuario.papel)
-  const [grupo, lojaIdsGrupo, lojasDoGrupo] = await Promise.all([
+  const [grupo, { permitidas }, lojasDoGrupo] = await Promise.all([
     getGrupoAtivo(usuario),
-    isAdmin ? listarLojaIdsDoGrupoAtivo(usuario) : Promise.resolve([]),
+    escopoDeLojas(usuario),
     listarLojasDoGrupoAtivo(usuario),
   ])
-  const permitidas = isAdmin ? lojaIdsGrupo : (usuario.lojaId ? [usuario.lojaId] : [])
   const lojaIds = lojasDoFiltro(params.loja, permitidas)
   const dataInicio = params.de ?? dataPadraoDoRelatorio(new Date())
 

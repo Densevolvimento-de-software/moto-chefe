@@ -5,6 +5,7 @@ import {
   filtrarPorConciliacao,
   listaDoParametro,
   lojasDoFiltro,
+  lojasPermitidas,
   podeImprimirRelatorioVendas,
   totalDoRelatorio,
 } from './vendas-relatorio'
@@ -74,5 +75,22 @@ describe('totalDoRelatorio', () => {
 describe('dataPadraoDoRelatorio', () => {
   test('recua 30 dias a partir do dia recebido e devolve yyyy-mm-dd', () => {
     assert.equal(dataPadraoDoRelatorio(new Date('2026-12-03T12:00:00Z')), '2026-11-03')
+  })
+})
+
+describe('lojasPermitidas', () => {
+  const doGrupo = ['loja-a', 'loja-b']
+
+  test('admin geral e sócio veem todas as lojas do grupo ativo', () => {
+    assert.deepEqual(lojasPermitidas({ papel: 'admin_geral', lojaId: null }, doGrupo), doGrupo)
+    assert.deepEqual(lojasPermitidas({ papel: 'admin_socio', lojaId: null }, doGrupo), doGrupo)
+  })
+
+  test('aux_adm vê só a própria loja, mesmo com o grupo inteiro na lista', () => {
+    assert.deepEqual(lojasPermitidas({ papel: 'aux_adm', lojaId: 'loja-b' }, doGrupo), ['loja-b'])
+  })
+
+  test('usuário sem loja e sem papel de admin não vê nenhuma loja', () => {
+    assert.deepEqual(lojasPermitidas({ papel: 'aux_adm', lojaId: null }, doGrupo), [])
   })
 })

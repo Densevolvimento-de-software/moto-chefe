@@ -4,7 +4,7 @@ import { getUsuarioLogado } from '@/lib/auth'
 import { usuarioPodeAcessar } from '@/lib/navegacao-servidor'
 import { podeEditarVendaDaLoja } from '@/lib/acesso-registro'
 import { podeForcarNoGrupo } from '@/lib/conciliacao-forcar-opcao'
-import { listarLojaIdsDoGrupoAtivo, listarLojasDoGrupoAtivo, podeAprovarVendaBaixoValor, podeAprovarPagamentoSensivelNoGrupoAtivo, getGrupoAtivo, contaDoGrupoAtivo } from '@/lib/grupo'
+import { listarLojasDoGrupoAtivo, podeAprovarVendaBaixoValor, podeAprovarPagamentoSensivelNoGrupoAtivo, getGrupoAtivo, contaDoGrupoAtivo } from '@/lib/grupo'
 import { listarUsuariosDoGrupo } from '@/lib/usuarios-do-grupo'
 import { PAPEIS_VENDE } from '@/lib/papeis-vende'
 import { listarModelosDaConta, nomeDoModeloNaLoja } from '@/lib/modelos-da-conta'
@@ -29,10 +29,10 @@ import { descontosDasVendas } from '@/lib/queries/descontos'
 import { percentualDesconto, periodoAnteriorAoRegistro } from '@/lib/desconto'
 import { motoNaoArquivada } from '@/lib/queries/showroom'
 import { podeGerirConciliacao } from '@/lib/conciliacao-papeis'
-import { dataPadraoDoRelatorio, listaDoParametro, lojasDoFiltro, podeImprimirRelatorioVendas } from '@/lib/vendas-relatorio'
+import { dataPadraoDoRelatorio, ehAdminDeLojas, listaDoParametro, lojasDoFiltro, podeImprimirRelatorioVendas } from '@/lib/vendas-relatorio'
+import { escopoDeLojas } from '@/lib/vendas-escopo'
 import { PrintButton } from '../relatorio-fabrica/print-button'
 
-const ADMINS = ['admin_geral', 'admin_socio']
 
 function calcConcStats(vendas: VendaComDetalhes[]) {
   return vendas.reduce(
@@ -90,16 +90,15 @@ export default async function VendasPage({
   const params  = await searchParams
   const usuario = await getUsuarioLogado()
   if (!usuarioPodeAcessar(usuario, '/vendas')) redirect('/dashboard')
-  const isAdmin = ADMINS.includes(usuario.papel)
+  const isAdmin = ehAdminDeLojas(usuario.papel)
   const podeConciliacao = podeGerirConciliacao(usuario.papel)
 
-  const lojaIdsGrupo = isAdmin ? await listarLojaIdsDoGrupoAtivo(usuario) : []
+  const { lojaIdsGrupo, permitidas: lojaIdsPermitidos } = await escopoDeLojas(usuario)
 
   // Origem da venda, para efetivar pedido: catálogo do grupo ativo.
   const grupoAtivo = await getGrupoAtivo(usuario)
   const podeForcar = await podeForcarNoGrupo(usuario.papel, grupoAtivo.id)
   const origens = await listarOrigensAtivasDoGrupo(grupoAtivo.id)
-  const lojaIdsPermitidos = isAdmin ? lojaIdsGrupo : (usuario.lojaId ? [usuario.lojaId] : [])
   const lojaValues     = lojasDoFiltro(params.loja, lojaIdsPermitidos)
   const vendedorValues = listaDoParametro(params.vendedor)
 
