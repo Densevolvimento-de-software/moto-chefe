@@ -50,10 +50,28 @@ test('pedir a forma que já vale para o mês seguinte não grava nada', () => {
 test('segunda troca no mesmo mês parte da forma pendente, não da de hoje', () => {
   const comPendente: LinhaDeForma[] = [...linhas, { vigenciaInicio: '2027-01', forma: 'forma_1' }]
   assert.deepEqual(
-    planejarTrocaDeForma(comPendente, '2027-01', 'forma_2'),
-    { vigenciaInicio: '2027-01', de: 'forma_1', para: 'forma_2' },
+    planejarTrocaDeForma(comPendente, '2027-01', 'sem_forma'),
+    { vigenciaInicio: '2027-01', de: 'forma_1', para: 'sem_forma' },
   )
   assert.equal(planejarTrocaDeForma(comPendente, '2027-01', 'forma_1'), null)
+})
+
+test('escolher a forma que vale hoje desfaz a troca pendente: a linha do mês seguinte sai', () => {
+  const comPendente: LinhaDeForma[] = [...linhas, { vigenciaInicio: '2027-01', forma: 'forma_1' }]
+  assert.deepEqual(
+    planejarTrocaDeForma(comPendente, '2027-01', 'forma_2'),
+    { vigenciaInicio: '2027-01', de: 'forma_1', para: 'forma_2', desfaz: true },
+  )
+  assert.deepEqual(
+    planejarTrocaDeForma([{ vigenciaInicio: '2027-01', forma: 'forma_1' }], '2027-01', 'sem_forma'),
+    { vigenciaInicio: '2027-01', de: 'forma_1', para: 'sem_forma', desfaz: true },
+  )
+})
+
+test('linha do mês seguinte igual à de hoje não é troca pendente: a situação não a mostra e o plano é vazio', () => {
+  const comIgual: LinhaDeForma[] = [...linhas, { vigenciaInicio: '2027-01', forma: 'forma_2' }]
+  assert.deepEqual(situacaoDaForma(comIgual, '2026-12'), { atual: { forma: 'forma_2', desdeMes: '2026-09' }, proxima: null })
+  assert.equal(planejarTrocaDeForma(comIgual, '2027-01', 'forma_2'), null)
 })
 
 test('pedido de forma com grupo inválido devolve a frase de grupo não encontrado', () => {

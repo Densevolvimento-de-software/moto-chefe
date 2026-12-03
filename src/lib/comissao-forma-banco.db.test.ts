@@ -166,6 +166,20 @@ test('pedir a forma que já vale para o mês seguinte não grava nem registra', 
   })
 })
 
+test('escolher a forma que vale hoje desfaz a troca pendente: a linha do mês seguinte sai e o log registra de e para', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const { a, adm } = await semear(tx)
+    await mod.trocarFormaComissao(adm, { grupoId: a.grupoId, forma: 'forma_1' }, '2026-12-03', tx)
+    assert.deepEqual(await mod.trocarFormaComissao(adm, { grupoId: a.grupoId, forma: 'sem_forma' }, '2026-12-10', tx), { ok: true, dados: undefined })
+    assert.deepEqual(await formasDoGrupo(tx, a.grupoId), [])
+    assert.deepEqual(await logDaForma(tx, a.grupoId), [
+      { de: 'sem_forma', para: 'forma_1', vigencia: '2027-01' },
+      { de: 'forma_1', para: 'sem_forma', vigencia: '2027-01' },
+    ])
+    assert.deepEqual((await grupoNaTela(tx, a.grupoId))?.linhas, [])
+  })
+})
+
 test('a forma de cada mês é a última troca que começou até ele', async () => {
   await emTransacaoDesfeita(async tx => {
     const { a, adm } = await semear(tx)

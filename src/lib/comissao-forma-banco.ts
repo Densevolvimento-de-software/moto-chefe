@@ -1,6 +1,6 @@
 // Leitura e gravação da forma da comissão do grupo (#511, ADR-0025). Quem grava confere o papel antes
 // (exigirAdminGeral, na action). Gravação e log saem na mesma transação. A vigência sai de `hoje`, que vem do servidor.
-import { eq, sql } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { formaComissaoGrupo } from '@/lib/db/schema'
 import { registrarAcaoSensivel } from '@/lib/log-acoes'
@@ -30,12 +30,17 @@ export async function trocarFormaComissao(
     if (!alvo) return { ok: false, erro: MENSAGEM_GRUPO_NAO_ENCONTRADO }
     const plano = planejarTrocaDeForma(await linhasDoGrupo(tx, pedido.grupoId), mesDaVigencia(hoje), pedido.forma)
     if (!plano) return { ok: true, dados: undefined }
-    await tx.insert(formaComissaoGrupo)
-      .values({ grupoId: pedido.grupoId, vigenciaInicio: plano.vigenciaInicio, forma: plano.para, criadoPor: adminId })
-      .onConflictDoUpdate({
-        target: [formaComissaoGrupo.grupoId, formaComissaoGrupo.vigenciaInicio],
-        set: { forma: plano.para, criadoPor: adminId, criadoEm: sql`now()` },
-      })
+    if (plano.desfaz) {
+      await tx.delete(formaComissaoGrupo)
+        .where(and(eq(formaComissaoGrupo.grupoId, pedido.grupoId), eq(formaComissaoGrupo.vigenciaInicio, plano.vigenciaInicio)))
+    } else {
+      await tx.insert(formaComissaoGrupo)
+        .values({ grupoId: pedido.grupoId, vigenciaInicio: plano.vigenciaInicio, forma: plano.para, criadoPor: adminId })
+        .onConflictDoUpdate({
+          target: [formaComissaoGrupo.grupoId, formaComissaoGrupo.vigenciaInicio],
+          set: { forma: plano.para, criadoPor: adminId, criadoEm: sql`now()` },
+        })
+    }
     await registrarAcaoSensivel({
       tipo: 'opcao_grupo_alterada', usuarioId: adminId, grupoId: pedido.grupoId,
       detalhe: {
