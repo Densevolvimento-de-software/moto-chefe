@@ -77,7 +77,7 @@ async function KpiSection({
   const isVendedor = temPapel(usuario, 'vendedor')
   const kpiOpts = isVendedor ? { useLiquidoValue: true } : undefined
   try {
-    const [anoHoje, mesHoje, diaHoje] = hojeBrt().split('-').map(Number)
+    const hoje = hojeEmBrasilia()
     const [kpis, kpisAnt, motoMaisVendida, conciliacaoPendentes, faturamentoOS, faixasOTE, config, descontos, serieDia, cardMeta] = await withTimeout(
       Promise.all([
         getKPIs(filtros, kpiOpts),
@@ -98,7 +98,7 @@ async function KpiSection({
         // Tendência da manchete: mesma base (bruta ou líquida) do número ao lado.
         vendasPorDia(filtros, isVendedor),
         // Meta individual (#444): só o vendedor, com a opção do grupo ligada e meta no mês; senão, nulo.
-        isVendedor ? getGrupoAtivo(usuario).then(g => cardDoVendedorNoMes(g.id, usuario.id, anoHoje, mesHoje, diaHoje)) : Promise.resolve(null),
+        isVendedor ? getGrupoAtivo(usuario).then(g => cardDoVendedorNoMes(g.id, usuario.id, hoje.ano, hoje.mes, hoje.dia)) : Promise.resolve(null),
       ]),
       25000,
     )
@@ -111,7 +111,7 @@ async function KpiSection({
           semManchete={cardMeta !== null}
           abaixoDaManchete={cardMeta ? (
             <>
-              <MetaVendedorCard card={cardMeta} rotuloMes={MESES[mesHoje - 1].toLowerCase()} />
+              <MetaVendedorCard card={cardMeta} rotuloMes={MESES[hoje.mes - 1].toLowerCase()} />
               {abaixoDaManchete}
             </>
           ) : abaixoDaManchete}
