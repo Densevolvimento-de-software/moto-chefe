@@ -70,7 +70,7 @@ export async function salvarMetasIndividuaisDoMesAction(ano: unknown, mes: unkno
     const usuario = await getUsuarioLogado()
     const grupo = await grupoDoUsuario(usuario)
     if (!grupo || !(await grupoTemMetasIndividuais(grupo.id))) throw new RecusaUsuario(MENSAGEM_OPCAO_DESLIGADA)
-    // A mesma decisão da página e do menu (item, papel, modulosBloqueados, papeisExtras): #443 r1, B1.
+    // Mesma decisão da página e do menu: item, papel, modulosBloqueados e papeisExtras saem de um ponto só.
     if (!(await podeAcessarComLiberacao(usuario, ROTA_DEFINIR_METAS_INDIVIDUAIS))) throw new RecusaUsuario(MENSAGEM_SEM_PERMISSAO)
     const lote = lerLoteDeMetas(ano, mes, linhas)
     if (!lote.ok) throw new RecusaUsuario(lote.erro)
