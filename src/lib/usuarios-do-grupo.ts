@@ -1,8 +1,9 @@
-import { and, inArray, or, sql, type SQL } from 'drizzle-orm'
+import { and, eq, inArray, or, sql, type SQL } from 'drizzle-orm'
 import type { AnyPgColumn } from 'drizzle-orm/pg-core'
 import { db } from '@/lib/db'
-import { usuarios } from '@/lib/db/schema'
+import { cargos, usuarios } from '@/lib/db/schema'
 import { lojasDoGrupo, usuarioOuLojaDaConta } from '@/lib/conta'
+import { papelEfetivoSql } from '@/lib/papel-efetivo'
 
 type Executor = Pick<typeof db, 'select'>
 type Papel = (typeof usuarios.papel.enumValues)[number]
@@ -32,14 +33,15 @@ export async function listarUsuariosDoGrupo(
   filtro: { papeis?: readonly Papel[] } = {},
   exec: Executor = db,
 ): Promise<{ id: string; nome: string; lojaId: string | null }[]> {
-  // Papel extra conta como o principal; senão o filtro do dashboard esconde as vendas
-  // de quem vende sem ter 'vendedor' como papel principal.
+  // Cargo conta pelo papel base e papel extra conta como o principal: senão o filtro esconde
+  // quem vende de fato. Só ativos: a lista alimenta filtros e a escolha de quem criar um registro.
   const doPapel = filtro.papeis
-    ? or(inArray(usuarios.papel, [...filtro.papeis]), papelExtraEm(filtro.papeis))
+    ? or(sql`(${papelEfetivoSql()})::text = any(${sql.param([...filtro.papeis])}::text[])`, papelExtraEm(filtro.papeis))
     : undefined
   return exec
     .select({ id: usuarios.id, nome: usuarios.nome, lojaId: usuarios.lojaId })
     .from(usuarios)
-    .where(and(usuarioDoGrupo(grupoId), doPapel))
+    .leftJoin(cargos, eq(cargos.id, usuarios.cargoId))
+    .where(and(usuarioDoGrupo(grupoId), eq(usuarios.ativo, true), doPapel))
     .orderBy(usuarios.nome)
 }

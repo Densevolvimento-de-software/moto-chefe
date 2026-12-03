@@ -2,23 +2,15 @@
 // e a regra de pessoa ficam dentro da consulta. As colunas saem só pelo mapeamento puro em @/lib/api-leitura-pessoas.
 // As funções de regra recebem a tabela do usuário e a do cargo: o padrão é a da própria lista; a OS passa o alias do técnico.
 import { and, asc, eq, gt, inArray, or, sql } from 'drizzle-orm'
-import type { AnyPgColumn } from 'drizzle-orm/pg-core'
 import { db } from '@/lib/db'
 import { cargos, lojas, usuarios } from '@/lib/db/schema'
 import { contasQueSaem, lojasQueSaem } from '@/lib/queries/api-leitura'
 import { cortarPagina, TAMANHO_DA_PAGINA } from '@/lib/api-leitura-pagina'
 import { papelExtraEm } from '@/lib/usuarios-do-grupo'
+import { papelEfetivoSql, type TabelaDeCargo, type TabelaDeUsuario } from '@/lib/papel-efetivo'
 import {
   codificarCursorDePessoas, linhaDaPessoa, PAPEIS_DE_PESSOA, type LinhaPessoaBanco, type PessoaDaApi,
 } from '@/lib/api-leitura-pessoas'
-
-/** Colunas que a regra usa: da tabela de usuários ou de um alias dela (a OS usa o alias do técnico). */
-type TabelaDeUsuario = { id: AnyPgColumn; nome: AnyPgColumn; papel: AnyPgColumn; papeisExtras: AnyPgColumn; contaId: AnyPgColumn; lojaId: AnyPgColumn }
-type TabelaDeCargo = { papelBase: AnyPgColumn }
-
-/** Papel efetivo em SQL: cargo vale o papel base do cargo, como papelEfetivo. Exige a tabela do cargo no FROM (LEFT JOIN). */
-export const papelEfetivoSql = (u: TabelaDeUsuario = usuarios, c: TabelaDeCargo = cargos) =>
-  sql<string>`(case when ${u.papel} = 'cargo' then ${c.papelBase} else ${u.papel} end)`
 
 /** O principal efetivo é um papel de pessoa: única expressão desse teste, usada por papelDePessoaSql e pelo WHERE. */
 const principalEhPessoaSql = (u: TabelaDeUsuario, c: TabelaDeCargo) =>
