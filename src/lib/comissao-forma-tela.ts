@@ -1,10 +1,11 @@
 // Regras da tela de forma da comissão e do simulador (#511): textos e a opção de cada grupo. Pura: o mês atual vem de quem chama.
-import { descreverForma, FORMAS_COMISSAO, situacaoDaForma, type FormaComissao, type LinhaDeForma } from '@/lib/comissao-forma'
+import { descreverForma, ehTrocaPendente, FORMAS_COMISSAO, situacaoDaForma, type FormaComissao, type LinhaDeForma } from '@/lib/comissao-forma'
 import { rotuloMes } from '@/lib/folha-tela'
 import type { GrupoNaTela } from '@/lib/metas-individuais-opcao-tela'
 import type { GrupoComFormas } from '@/lib/metas-individuais-opcao-banco'
 
-export type FormaNaTela = { atual: string; desde: string; pendente: string | null; escolhaInicial: FormaComissao }
+// `formaDeHoje` é o código da forma vigente: a escolha se compara com ela, como no servidor.
+export type FormaNaTela = { atual: string; desde: string; pendente: string | null; escolhaInicial: FormaComissao; formaDeHoje: FormaComissao }
 export type GrupoComOpcoes = GrupoNaTela & { forma: FormaNaTela; simuladorLigado: boolean }
 
 // Só o que esta entrega: a forma fica guardada. O cálculo do painel e da Folha muda em entregas seguintes,
@@ -15,15 +16,12 @@ const DESCRICAO_DA_FORMA: Record<FormaComissao, string> = {
   forma_2: 'Base da comissão: valor líquido, descontadas as taxas de cartão.',
 }
 
-// Escolher a forma que já vale no mês seguinte não é troca: a linha segue como está, sem "A partir de".
-export function trocasAposEscolha(
-  trocas: Readonly<Record<string, FormaComissao>>,
-  grupoId: string,
-  escolhida: FormaComissao,
-  valeNoMesSeguinte: FormaComissao | undefined,
-): Record<string, FormaComissao> {
-  if (escolhida !== valeNoMesSeguinte) return { ...trocas, [grupoId]: escolhida }
-  return Object.fromEntries(Object.entries(trocas).filter(([id]) => id !== grupoId))
+// A linha mostra a escolha local por cima da forma do servidor, até a página nova chegar. Escolher a forma de hoje
+// não é troca pendente: a mesma regra do servidor (ehTrocaPendente) decide.
+export function formaComEscolha(forma: FormaNaTela, escolhida: FormaComissao | undefined, mesDaVigencia: string): FormaNaTela {
+  if (escolhida === undefined) return forma
+  if (!ehTrocaPendente(forma.formaDeHoje, escolhida)) return { ...forma, pendente: null, escolhaInicial: forma.formaDeHoje }
+  return { ...forma, pendente: textoDaTrocaPendente(escolhida, mesDaVigencia), escolhaInicial: escolhida }
 }
 
 export function textoDaTrocaPendente(forma: FormaComissao, mes: string): string {
@@ -38,6 +36,7 @@ export function formaNaTela(linhas: readonly LinhaDeForma[], mes: string): Forma
     pendente: situacao.proxima ? textoDaTrocaPendente(situacao.proxima.forma, situacao.proxima.mes) : null,
     // A escolha do diálogo começa pela forma que vale a partir do mês seguinte: a pendente, se houver, senão a atual.
     escolhaInicial: situacao.proxima?.forma ?? situacao.atual.forma,
+    formaDeHoje: situacao.atual.forma,
   }
 }
 

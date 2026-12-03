@@ -6,6 +6,7 @@ import test, { after, afterEach, mock } from 'node:test'
 import assert from 'node:assert/strict'
 import { montarDom } from '@/test/montar-dom'
 import { clicar } from '@/test/eventos-dom'
+import type { FormaNaTela } from '@/lib/comissao-forma-tela'
 
 const { desmontar: desmontarDom } = montarDom()
 after(desmontarDom)
@@ -32,8 +33,8 @@ afterEach(async () => {
   for (const desmontar of montados.splice(0)) await desmontar()
 })
 
-const SEM_FORMA = { atual: 'Sem forma', desde: 'Desde o início', pendente: null, escolhaInicial: 'sem_forma' as const }
-const FORMA_2 = { atual: 'Forma 2 (líquido da comissão)', desde: 'Desde outubro de 2026', pendente: null, escolhaInicial: 'forma_2' as const }
+const SEM_FORMA: FormaNaTela = { atual: 'Sem forma', desde: 'Desde o início', pendente: null, escolhaInicial: 'sem_forma', formaDeHoje: 'sem_forma' }
+const FORMA_2: FormaNaTela = { atual: 'Forma 2 (líquido da comissão)', desde: 'Desde outubro de 2026', pendente: null, escolhaInicial: 'forma_2', formaDeHoje: 'forma_2' }
 const GRUPOS = [
   { id: 'g1', nome: 'Grupo Sul', contaNome: 'Conta A', ligada: true, forma: SEM_FORMA, simuladorLigado: true },
   { id: 'g2', nome: 'Grupo Norte', contaNome: 'Conta B', ligada: false, forma: FORMA_2, simuladorLigado: false },
@@ -218,13 +219,26 @@ test('confirmar a troca manda o grupo e a forma escolhida, e a linha mostra a tr
   assert.equal(document.querySelector('[role="dialog"]'), null)
 })
 
-test('escolher a forma que já vale no mês seguinte não vira troca: a linha não mostra "A partir de"', async () => {
+test('escolher a forma que vale hoje não vira troca: a linha não mostra "A partir de"', async () => {
   const { clique } = await montar()
   await clique(botaoNa(linhaDaTabela('Grupo Norte'), 'Trocar forma'))
   await clique(radioDoDialogo('forma_2'))
   await clique(botaoDoDialogo('Confirmar troca'))
   assert.equal(trocarForma.mock.callCount(), 1)
   assert.doesNotMatch(linhaDaTabela('Grupo Norte').textContent ?? '', /A partir de/)
+})
+
+test('escolher a forma de hoje sobre uma troca pendente desfaz a pendência: a linha não mostra "A partir de"', async () => {
+  const comPendente = [{
+    id: 'g3', nome: 'Grupo Leste', contaNome: 'Conta C', ligada: false, simuladorLigado: true,
+    forma: { atual: 'Sem forma', desde: 'Desde o início', pendente: 'A partir de janeiro de 2027: Forma 1 (valor cheio das motos)', escolhaInicial: 'forma_1' as const, formaDeHoje: 'sem_forma' as const },
+  }]
+  const { clique } = await montar(comPendente)
+  await clique(botaoNa(linhaDaTabela('Grupo Leste'), 'Trocar forma'))
+  await clique(radioDoDialogo('sem_forma'))
+  await clique(botaoDoDialogo('Confirmar troca'))
+  assert.equal(trocarForma.mock.callCount(), 1)
+  assert.doesNotMatch(linhaDaTabela('Grupo Leste').textContent ?? '', /A partir de/)
 })
 
 test('recusa da troca: a frase aparece, a linha não muda, e Tentar de novo reabre a mesma escolha sem gravar', async () => {

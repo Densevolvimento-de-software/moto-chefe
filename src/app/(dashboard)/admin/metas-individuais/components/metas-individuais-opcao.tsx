@@ -10,7 +10,7 @@ import { AREA_DE_TOQUE_NO_CELULAR } from '@/components/area-de-toque'
 import { ConfirmarDialogo } from '@/components/confirmar-dialogo'
 import { MensagemDeErro } from '@/components/mensagem-de-erro'
 import { linhaDoGrupo, textoDaConfirmacao, type LinhaDoGrupo } from '@/lib/metas-individuais-opcao-tela'
-import { textoDaTrocaDeForma, textoDaTrocaPendente, trocasAposEscolha, type FormaNaTela, type GrupoComOpcoes } from '@/lib/comissao-forma-tela'
+import { formaComEscolha, textoDaTrocaDeForma, type FormaNaTela, type GrupoComOpcoes } from '@/lib/comissao-forma-tela'
 import type { FormaComissao } from '@/lib/comissao-forma'
 import type { ResultadoAction } from '@/lib/resultado-action'
 import { ligarDesligarMetasIndividuaisAction, ligarDesligarSimuladorComissaoAction, trocarFormaComissaoAction } from '../actions'
@@ -43,9 +43,7 @@ export function MetasIndividuaisOpcao({ grupos, mesDaVigencia }: { grupos: Grupo
 
   const linhas: LinhaComOpcoes[] = grupos.map(g => ({
     ...linhaDoGrupo({ ...g, ligada: valores[g.id] ?? g.ligada }),
-    forma: trocas[g.id]
-      ? { ...g.forma, pendente: textoDaTrocaPendente(trocas[g.id], mesDaVigencia), escolhaInicial: trocas[g.id] }
-      : g.forma,
+    forma: formaComEscolha(g.forma, trocas[g.id], mesDaVigencia),
     simuladorLigado: simuladores[g.id] ?? g.simuladorLigado,
   }))
   const ocupado = enviando || salvandoSimulador !== null
@@ -95,7 +93,7 @@ export function MetasIndividuaisOpcao({ grupos, mesDaVigencia }: { grupos: Grupo
     }
     setEnviando(false)
     setPedidoDeForma(null)
-    if (r.ok) setTrocas(t => trocasAposEscolha(t, enviado.grupoId, enviado.escolhida, grupos.find(g => g.id === enviado.grupoId)?.forma.escolhaInicial))
+    if (r.ok) setTrocas(t => ({ ...t, [enviado.grupoId]: enviado.escolhida }))
     else setErroDeForma({ texto: r.erro, pedido: enviado })
   }
 
