@@ -76,7 +76,7 @@ test('Contas a Pagar, forma 2: o compromisso segue no líquido (1% de 100 mil = 
   assert.equal(await compromissoDaFolha(b), 1000)
 })
 
-test('Contas a Pagar, sem forma: o compromisso segue no líquido e não muda com a forma de outra Conta', async () => {
+test('Contas a Pagar, sem forma: compromisso no líquido', async () => {
   const c = await semearConta('CPF514C', 'sem_forma')
   assert.equal(await compromissoDaFolha(c), 1000)
 })
