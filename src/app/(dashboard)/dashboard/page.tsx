@@ -25,7 +25,7 @@ import { MetaVendedorCard } from './components/meta-vendedor-card'
 import { cardDoVendedorNoMes } from '@/lib/metas-individuais-card'
 import { escopoDaTela, serieDaTendencia, type VisaoPainel } from '@/lib/dashboard-painel'
 import { formaDoGrupoNoMes } from '@/lib/comissao-forma-banco'
-import { mesDeReferencia, percentualDaComissao } from '@/lib/comissao-painel'
+import { comissaoDoPainelPorForma, mesDeReferencia, percentualDaComissao, temComissaoNoPainel } from '@/lib/comissao-painel'
 import { formatarMes } from '@/lib/fechamento'
 import { regrasDeComissaoDoUsuario } from '@/lib/comissao-painel-banco'
 import { montarMetaDoMes, hojeEmBrasilia } from '@/lib/meta-vendas'
@@ -90,13 +90,13 @@ async function KpiSection({
     // Comissão do painel (#512): a forma e a regra são do mês do período (dia 1 até o fim dentro do mês); senão, do mês de hoje.
     const periodoDaComissao = mesDeReferencia(filtros, formatarMes(hoje.ano, hoje.mes))
     const periodoDaComissaoAnt = mesDeReferencia(filtrosAnt, formatarMes(hoje.ano, hoje.mes))
-    const forma2P = grupoDoVendedorP
-      ? grupoDoVendedorP.then(g => formaDoGrupoNoMes(g.id, periodoDaComissao.mes)).then(f => f === 'forma_2')
-      : Promise.resolve(false)
-    const regrasP = forma2P.then(f2 => (f2 ? regrasDeComissaoDoUsuario(usuario.id) : []))
-    // Com forma 2, o cheio do período também aparece (1º card), com ou sem meta.
-    const cheioNecessarioP = Promise.all([cardP, forma2P]).then(([c, f2]) => !!(c || f2))
-    const [kpis, kpisAnt, motoMaisVendida, conciliacaoPendentes, faturamentoOS, faixasOTE, config, descontos, serieBruta, serieLiquida, cardMeta, cheio, cheioAnt, liquidoVend, liquidoVendAnt, forma2, regras] = await withTimeout(
+    const formaP = grupoDoVendedorP
+      ? grupoDoVendedorP.then(g => formaDoGrupoNoMes(g.id, periodoDaComissao.mes))
+      : Promise.resolve('sem_forma' as const)
+    const regrasP = formaP.then(f => (temComissaoNoPainel(f) ? regrasDeComissaoDoUsuario(usuario.id) : []))
+    // Com forma 1 ou 2, o cheio do período também aparece (1º card), com ou sem meta.
+    const cheioNecessarioP = Promise.all([cardP, formaP]).then(([c, f]) => !!c || temComissaoNoPainel(f))
+    const [kpis, kpisAnt, motoMaisVendida, conciliacaoPendentes, faturamentoOS, faixasOTE, config, descontos, serieBruta, serieLiquida, cardMeta, cheio, cheioAnt, liquidoVend, liquidoVendAnt, forma, regras] = await withTimeout(
       Promise.all([
         getKPIs(filtros, kpiOpts),
         getKPIs(filtrosAnt, kpiOpts),
@@ -125,22 +125,20 @@ async function KpiSection({
         // Sócio com um vendedor escolhido: o líquido dele (base da comissão), no lugar do ticket médio.
         !isVendedor && filtros.vendedorId ? getKPIs(filtros, { useLiquidoValue: true }) : Promise.resolve(null),
         !isVendedor && filtros.vendedorId ? getKPIs(filtrosAnt, { useLiquidoValue: true }) : Promise.resolve(null),
-        forma2P,
+        formaP,
         regrasP,
       ]),
       25000,
     )
     const comissaoPercentual = config ? parseFloat(config.comissaoPercentual) : 0.5
     const faturamentoCheio = cardMeta && cheio && cheioAnt ? { atual: cheio.faturamento, anterior: cheioAnt.faturamento } : undefined
-    const comissaoForma2 = forma2 && cheio && cheioAnt
-      ? {
-          cheio: { atual: cheio.faturamento, anterior: cheioAnt.faturamento },
-          percentual: percentualDaComissao(regras, papel, periodoDaComissao.mes),
-          percentualAnt: percentualDaComissao(regras, papel, periodoDaComissaoAnt.mes),
-          dentroDoMes: periodoDaComissao.dentroDoMes,
-          dentroDoMesAnt: periodoDaComissaoAnt.dentroDoMes,
-        }
-      : undefined
+    const comissao = comissaoDoPainelPorForma(forma, {
+      cheio: cheio && cheioAnt ? { atual: cheio.faturamento, anterior: cheioAnt.faturamento } : null,
+      percentual: percentualDaComissao(regras, papel, periodoDaComissao.mes),
+      percentualAnt: percentualDaComissao(regras, papel, periodoDaComissaoAnt.mes),
+      dentroDoMes: periodoDaComissao.dentroDoMes,
+      dentroDoMesAnt: periodoDaComissaoAnt.dentroDoMes,
+    })
     const serieDia = serieDaTendencia({ comCheio: !!faturamentoCheio, bruta: serieBruta, liquida: serieLiquida })
     return (
       <>
@@ -149,7 +147,7 @@ async function KpiSection({
             kpis, kpisAnt, papel, isVendedor, motoMaisVendida, conciliacaoPendentes, faturamentoOS, faixasOTE, descontos,
             faturamentoCheio,
             liquidoDoVendedor: liquidoVend && liquidoVendAnt ? { atual: liquidoVend.faturamento, anterior: liquidoVendAnt.faturamento } : undefined,
-            comissaoForma2,
+            ...comissao,
           }}
           serieDia={serieDia ?? undefined}
           abaixoDaManchete={cardMeta ? (

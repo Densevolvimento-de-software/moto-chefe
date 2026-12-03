@@ -201,3 +201,76 @@ test('forma 2: sem comissão do período anterior, o card Comissão não mostra 
   assert.equal(card?.variacao, null)
   assert.equal(card?.anterior, '')
 })
+
+const vendedor: EntradaPainel = { ...base, papel: 'vendedor', isVendedor: true }
+const cheioForma1 = { atual: 186300, anterior: 172400 }
+const forma1 = (over: Partial<{ percentual: number | null; dentroDoMes: boolean; percentualAnt: number | null; dentroDoMesAnt: boolean }> = {}) => ({
+  cheio: cheioForma1, percentual: 1, percentualAnt: 1, dentroDoMes: true, dentroDoMesAnt: true, ...over,
+})
+
+test('forma 1: o 3º card é a comissão sobre o cheio das motos e a faixa mostra a conta', () => {
+  const p = montarPainel({ ...vendedor, comissaoForma1: forma1() })
+  assert.deepEqual(p.manchete.map(m => m.rotulo), ['Faturamento', 'Motos vendidas', 'Comissão'])
+  assert.equal(p.manchete[2].valor, 'R$ 1.863,00')
+  assert.deepEqual(p.faixaComissao, {
+    itens: [
+      { rotulo: 'Valor cheio das motos', valor: 'R$ 186.300,00' },
+      { rotulo: 'Percentual da regra', valor: '1,0%' },
+      { rotulo: 'Comissão', valor: 'R$ 1.863,00', destaque: true },
+    ],
+    nota: 'Não desconta taxa de cartão',
+  })
+})
+
+test('forma 1 sem meta: o 1º card é o faturamento cheio', () => {
+  assert.equal(montarPainel({ ...vendedor, comissaoForma1: forma1() }).manchete[0].valor, 'R$ 186.300,00')
+})
+
+test('forma 1 com meta (faturamento cheio passado): o trio da comissão vence, com o cheio no 1º card e a comissão no 3º', () => {
+  const p = montarPainel({ ...vendedor, comissaoForma1: forma1(), faturamentoCheio: cheioForma1 })
+  assert.deepEqual(p.manchete.map(m => m.rotulo), ['Faturamento', 'Motos vendidas', 'Comissão'])
+  assert.equal(p.manchete[0].valor, 'R$ 186.300,00')
+  assert.equal(p.manchete[2].valor, 'R$ 1.863,00')
+  assert.equal(p.faixaComissao?.itens[2].valor, 'R$ 1.863,00')
+})
+
+test('forma 1: o trio não tem sparkline (série nula nos três cards)', () => {
+  const p = montarPainel({ ...vendedor, comissaoForma1: forma1() })
+  assert.deepEqual(p.manchete.map(m => m.serie), [null, null, null])
+})
+
+test('forma 1 sem regra de moto própria: "Sem regra" no card e na faixa, nunca zero', () => {
+  const p = montarPainel({ ...vendedor, comissaoForma1: forma1({ percentual: null }) })
+  assert.equal(p.manchete[2].valor, 'Sem regra')
+  assert.deepEqual(p.faixaComissao?.itens.map(i => i.valor), ['R$ 186.300,00', 'Sem regra', 'Sem regra'])
+  assert.equal(p.faixaComissao?.nota, 'Sem regra de comissão de moto própria neste mês.')
+})
+
+test('forma 1 com venda zero e regra vigente: R$ 0,00 e o percentual da regra, nunca "Sem regra"', () => {
+  const p = montarPainel({ ...vendedor, comissaoForma1: { cheio: { atual: 0, anterior: 0 }, percentual: 1, percentualAnt: 1, dentroDoMes: true, dentroDoMesAnt: true } })
+  assert.equal(p.manchete[2].valor, 'R$ 0,00')
+  assert.equal(p.faixaComissao?.itens[1].valor, '1,0%')
+})
+
+test('forma 1 em período que não é mês inteiro: "Por mês" com a nota de cálculo mensal', () => {
+  const p = montarPainel({ ...vendedor, comissaoForma1: forma1({ dentroDoMes: false }) })
+  assert.equal(p.manchete[2].valor, 'Por mês')
+  assert.equal(p.faixaComissao?.nota, 'A comissão é calculada por mês, como na Folha.')
+})
+
+test('forma 1: a variação compara com a comissão do período anterior, pela regra dele (1.863 contra 1.724 = +8%)', () => {
+  assert.equal(montarPainel({ ...vendedor, comissaoForma1: forma1() }).manchete[2].variacao?.texto, '+8%')
+})
+
+test('forma 1: sem comissão do período anterior, o card não mostra variação nem R$ 0,00 como anterior', () => {
+  const p = montarPainel({ ...vendedor, comissaoForma1: forma1({ dentroDoMesAnt: false }) })
+  const card = p.manchete[2]
+  assert.equal(card.variacao, null)
+  assert.equal(card.anterior, '')
+})
+
+test('grupo sem forma: sem faixa de comissão e o card segue a regra de hoje', () => {
+  const p = montarPainel(vendedor)
+  assert.equal(p.faixaComissao, undefined)
+  assert.equal(p.manchete[2].rotulo, 'Comissão')
+})
