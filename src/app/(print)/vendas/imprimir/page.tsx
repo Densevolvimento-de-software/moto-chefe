@@ -12,12 +12,12 @@ import {
   podeImprimirRelatorioVendas,
   totalDoRelatorio,
 } from '@/lib/vendas-relatorio'
+import { moeda } from '@/lib/moeda'
 import { PrintButtons } from '../../relatorio-fabrica/imprimir/print-buttons'
 
 // Mesma regra da lista (page.tsx de /vendas): quem é admin vê a lista de lojas do grupo ativo.
 const ADMINS = ['admin_geral', 'admin_socio']
 
-const fmt = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 
 export default async function VendasImprimirPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const usuario = await getUsuarioLogado()
@@ -120,7 +120,7 @@ export default async function VendasImprimirPage({ searchParams }: { searchParam
                   <td>{v.clienteNome}</td>
                   <td>{v.vendedorNome}</td>
                   <td>{v.lojaNome}</td>
-                  <td className="num">{fmt(Number(v.valor))}</td>
+                  <td className="num">{moeda(v.valor)}</td>
                 </tr>
               ))}
             </tbody>
@@ -130,7 +130,7 @@ export default async function VendasImprimirPage({ searchParams }: { searchParam
         {linhas.length > 0 && (
           <div className="total">
             <span>{linhas.length} {linhas.length === 1 ? 'venda' : 'vendas'}</span>
-            <span>Total: {fmt(total)}</span>
+            <span>Total: {moeda(total)}</span>
           </div>
         )}
       </div>

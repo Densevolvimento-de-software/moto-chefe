@@ -1,4 +1,5 @@
 'use client'
+import { moeda } from '@/lib/moeda'
 import { useState } from 'react'
 import { AlertTriangle, Check, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -14,10 +15,6 @@ import { LinhaDeDetalhe } from '@/components/linha-de-detalhe'
 
 export type ItemVenda = { venda: VendaComDetalhes; status: StatusConc }
 type Estado = 'ok' | 'andamento' | 'nada'
-
-export function moeda(v: string | number) {
-  return Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
-}
 
 export function data(d: Date) {
   return new Date(d).toLocaleDateString('pt-BR')
