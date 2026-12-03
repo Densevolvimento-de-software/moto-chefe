@@ -1,9 +1,8 @@
+import type { ItemFaixa } from '@/lib/dashboard-painel'
 import { cn } from '@/lib/utils'
 
-export type ItemFaixaConta = { rotulo: string; valor: string; destaque?: boolean }
-
 // Faixa fina com a conta de um número: uma coluna por item (no celular, grade de 2). Cores só por variável do tema.
-export function FaixaConta({ itens, nota }: { itens: ItemFaixaConta[]; nota?: string | null }) {
+export function FaixaConta({ itens, nota }: { itens: ItemFaixa[]; nota?: string | null }) {
   return (
     <div>
       <dl
