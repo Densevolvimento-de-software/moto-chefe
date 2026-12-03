@@ -3,7 +3,7 @@
 import { centavos } from './centavos'
 import { liquidoDoBruto, taxaDoPagamento, type PgtoCalc, type TaxasVenda } from './preco-minimo'
 import type { CoberturaPgto } from './conciliacao-status'
-import { plural } from './texto'
+import { emLista, plural } from './texto'
 
 export type EstimativaDaVenda = { desconto: number; estimada: boolean; semTaxa: string[] }
 export type EstimativaDoPeriodo = { desconto: number; vendasPendentes: number; semTaxa: string[] }
@@ -13,7 +13,7 @@ const TIPOS_DE_CARTAO = ['cartao_credito', 'cartao_debito', 'link_pagamento']
 
 const ehDebito = (p: PgtoCalc) => p.tipo === 'cartao_debito'
 const ehEstimavel = (p: PgtoCalc) => ehDebito(p) || (p.parcelas ?? 0) > 0
-const rotuloDaTaxa = (p: PgtoCalc) => (ehDebito(p) ? 'débito' : `${p.parcelas}x`)
+const rotuloDaTaxa = (p: PgtoCalc) => (ehDebito(p) ? 'débito' : plural(p.parcelas ?? 0, 'parcela', 'parcelas'))
 
 // O valor de cada pagamento de cartão que a conciliação ainda não cobriu. A cobertura vem de matchPagamentos.
 export function pendentesDeCartao(pagamentos: PgtoCalc[], cobertura: Pick<CoberturaPgto, 'coberto'>[]): PgtoCalc[] {
@@ -51,5 +51,5 @@ export function notaDaEstimativa(e: EstimativaDoPeriodo): string | null {
   if (e.vendasPendentes === 0) return null
   const base = `Taxa de cartão estimada em ${plural(e.vendasPendentes, 'venda ainda não conciliada', 'vendas ainda não conciliadas')}.`
   if (e.semTaxa.length === 0) return base
-  return `${base} Taxa não cadastrada para ${e.semTaxa.join(', ')}.`
+  return `${base} Taxa não cadastrada para ${emLista(e.semTaxa)}; essas vendas ficam pelo valor cheio.`
 }

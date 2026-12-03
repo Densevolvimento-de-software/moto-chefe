@@ -59,7 +59,7 @@ test('cartão sem número de parcelas (dado antigo) não é estimado: fica cheio
 
 test('parcelas sem taxa cadastrada no grupo: sem desconto e a parcela aparece em semTaxa, sem zerar em silêncio', () => {
   const pendentes = pendentesDeCartao([{ tipo: 'cartao_credito', valor: 1000, parcelas: 13 }], semCobertura(1))
-  assert.deepEqual(estimarVenda(pendentes, taxas()), { desconto: 0, estimada: true, semTaxa: ['13x'] })
+  assert.deepEqual(estimarVenda(pendentes, taxas()), { desconto: 0, estimada: true, semTaxa: ['13 parcelas'] })
 })
 
 test('taxa cadastrada como 0 é taxa de 0%: não vai para semTaxa', () => {
@@ -98,11 +98,16 @@ test('nota com 2 vendas: plural', () => {
 
 test('nota junta a taxa não cadastrada, para o vendedor saber por que a conta é só parcial', () => {
   const e = estimarPeriodo([pendentesDeCartao([{ tipo: 'cartao_credito', valor: 1000, parcelas: 13 }], semCobertura(1))], taxas())
-  assert.equal(notaDaEstimativa(e), 'Taxa de cartão estimada em 1 venda ainda não conciliada. Taxa não cadastrada para 13x.')
+  assert.equal(notaDaEstimativa(e), 'Taxa de cartão estimada em 1 venda ainda não conciliada. Taxa não cadastrada para 13 parcelas; essas vendas ficam pelo valor cheio.')
 })
 
 test('link de pagamento entra na estimativa pela taxa de link do grupo, e não pela de cartão', () => {
   const link = [{ tipo: 'link_pagamento', valor: 1000, parcelas: 1 }]
   assert.deepEqual(pendentesDeCartao(link, [{ coberto: 0 }]), link)
   assert.deepEqual(estimarVenda(link, taxas({ taxasLink: { '1': 0.05 } })), { desconto: 50, estimada: true, semTaxa: [] })
+})
+
+test('nota: débito e parcela sem taxa aparecem na mesma frase, e as vendas dizem que ficam pelo valor cheio', () => {
+  const e = { desconto: 0, vendasPendentes: 2, semTaxa: ['débito', '13 parcelas'] }
+  assert.equal(notaDaEstimativa(e), 'Taxa de cartão estimada em 2 vendas ainda não conciliadas. Taxa não cadastrada para débito e 13 parcelas; essas vendas ficam pelo valor cheio.')
 })

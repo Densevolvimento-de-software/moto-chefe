@@ -309,8 +309,8 @@ test('forma 2: a variação compara com a comissão do mês anterior já com a e
 })
 
 test('forma 2: taxa de parcela sem cadastro entra na nota, junto da estimativa', () => {
-  const p = montarPainel(vendedorForma2(comPendente(estimativa({ vendasPendentes: 1, semTaxa: ['13x'] }))))
-  assert.equal(p.faixaComissao?.nota, 'Taxa de cartão estimada em 1 venda ainda não conciliada. Taxa não cadastrada para 13x.')
+  const p = montarPainel(vendedorForma2(comPendente(estimativa({ vendasPendentes: 1, semTaxa: ['13 parcelas'] }))))
+  assert.equal(p.faixaComissao?.nota, 'Taxa de cartão estimada em 1 venda ainda não conciliada. Taxa não cadastrada para 13 parcelas; essas vendas ficam pelo valor cheio.')
 })
 
 test('forma 2 sem regra de moto: "Sem regra" e a nota da estimativa, na ordem', () => {

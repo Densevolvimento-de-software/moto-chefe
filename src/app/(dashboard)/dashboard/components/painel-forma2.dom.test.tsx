@@ -131,3 +131,12 @@ test('forma 2 sem venda pendente: sem "estimada" e sem nota', async () => {
     await desmontarPainel()
   }
 })
+
+test('forma 2 com parcela sem taxa cadastrada: a nota diz a parcela e que essas vendas ficam pelo valor cheio', async () => {
+  const { container, desmontarPainel } = await montarComEntrada(comPendente({ vendasPendentes: 1, semTaxa: ['13 parcelas'] }))
+  try {
+    assert.ok((container.textContent ?? '').includes('Taxa não cadastrada para 13 parcelas; essas vendas ficam pelo valor cheio.'))
+  } finally {
+    await desmontarPainel()
+  }
+})
