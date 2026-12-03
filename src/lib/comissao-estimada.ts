@@ -8,8 +8,8 @@ import { plural } from './texto'
 export type EstimativaDaVenda = { desconto: number; estimada: boolean; semTaxa: string[] }
 export type EstimativaDoPeriodo = { desconto: number; vendasPendentes: number; semTaxa: string[] }
 
-// Só cartão com taxa na tabela da Precificação do grupo. Link de pagamento tem taxa própria (taxasLink) e fica de fora.
-const TIPOS_DE_CARTAO = ['cartao_credito', 'cartao_debito']
+// Cartão e link de pagamento, como a conciliação (PAGAMENTOS_CARTAO em conciliacao-cartao.ts). Cada um tem a sua taxa do grupo (taxaDoPagamento).
+const TIPOS_DE_CARTAO = ['cartao_credito', 'cartao_debito', 'link_pagamento']
 
 const ehDebito = (p: PgtoCalc) => p.tipo === 'cartao_debito'
 const ehEstimavel = (p: PgtoCalc) => ehDebito(p) || (p.parcelas ?? 0) > 0

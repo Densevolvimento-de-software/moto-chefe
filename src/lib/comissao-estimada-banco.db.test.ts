@@ -130,3 +130,13 @@ test('cobertura parcial: a comissão e a estimativa não contam a mesma parte da
     assert.equal(Number(liquido) - estimativa.desconto, 1455)
   })
 })
+
+test('link de pagamento: a estimativa usa a taxa de link do grupo e conta a venda', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const { a, vendA, modeloId } = await semear(tx)
+    await tx.execute(sql`update configuracao_taxas set taxas_link = '{"1": 0.05}' where grupo_id = ${a.grupoId}`)
+    const link = [{ tipo: 'link_pagamento', valor: 1000, parcelas: 1, operadora: 'mercadopago' }]
+    await semearVendaMoto(tx, { lojaId: a.lojaId, usuarioId: vendA, modeloId, em: EM }, link, { valor: 1000 })
+    assert.deepEqual(await estimaMod.estimativaDoVendedor(a.grupoId, vendA, PERIODO, tx), { desconto: 50, vendasPendentes: 1, semTaxa: [] })
+  })
+})

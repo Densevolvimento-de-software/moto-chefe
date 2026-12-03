@@ -100,3 +100,9 @@ test('nota junta a taxa n찾o cadastrada, para o vendedor saber por que a conta �
   const e = estimarPeriodo([pendentesDeCartao([{ tipo: 'cartao_credito', valor: 1000, parcelas: 13 }], semCobertura(1))], taxas())
   assert.equal(notaDaEstimativa(e), 'Taxa de cart찾o estimada em 1 venda ainda n찾o conciliada. Taxa n찾o cadastrada para 13x.')
 })
+
+test('link de pagamento entra na estimativa pela taxa de link do grupo, e n찾o pela de cart찾o', () => {
+  const link = [{ tipo: 'link_pagamento', valor: 1000, parcelas: 1 }]
+  assert.deepEqual(pendentesDeCartao(link, [{ coberto: 0 }]), link)
+  assert.deepEqual(estimarVenda(link, taxas({ taxasLink: { '1': 0.05 } })), { desconto: 50, estimada: true, semTaxa: [] })
+})

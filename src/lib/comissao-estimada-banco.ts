@@ -28,12 +28,12 @@ export async function estimativaDoVendedor(
   })
     .from(conciliacoesCartao)
     .where(and(eq(conciliacoesCartao.grupoId, grupoId), eq(conciliacoesCartao.conciliado, true), inArray(conciliacoesCartao.vendaId, ids)))
-  const [cfg] = await exec.select({ taxasCartao: configuracaoTaxas.taxasCartao, taxasDebito: configuracaoTaxas.taxasDebito })
+  const [cfg] = await exec.select({ taxasCartao: configuracaoTaxas.taxasCartao, taxasDebito: configuracaoTaxas.taxasDebito, taxasLink: configuracaoTaxas.taxasLink })
     .from(configuracaoTaxas)
     .where(eq(configuracaoTaxas.grupoId, grupoId))
     .limit(1)
   const taxas: TaxasVenda = {
-    taxasCartao: cfg?.taxasCartao ?? {}, taxasDebito: cfg?.taxasDebito ?? {}, taxasLink: {}, taxasFinanciamento: {},
+    taxasCartao: cfg?.taxasCartao ?? {}, taxasDebito: cfg?.taxasDebito ?? {}, taxasLink: cfg?.taxasLink ?? {}, taxasFinanciamento: {},
   }
   // A mesma cobertura da tela de conciliação (matchPagamentos); o PIX do banco não entra, o cartão não depende dele.
   const pendentesPorVenda = vendasDoVendedor.map(v => {
