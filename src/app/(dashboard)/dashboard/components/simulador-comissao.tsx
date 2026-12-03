@@ -26,10 +26,8 @@ export function SimuladorComissaoOTE({
   const max = Math.max(Math.ceil((maiorFaixa * 1.2) / 10000) * 10000, 100000, Math.ceil(valorInicial / 10000) * 10000)
   const step = 1000
 
-  const [valor, setValor] = useState(() => {
-    const inicial = Math.round(valorInicial / step) * step
-    return Math.min(Math.max(inicial, 0), max)
-  })
+  // Começa no valor exato do card (P3): o passo de R$ 1.000 vale só para arrastar, senão a OTE inicial diverge do painel.
+  const [valor, setValor] = useState(() => Math.min(Math.max(valorInicial, 0), max))
   const [tabelaAberta, setTabelaAberta] = useState(false)
 
   const { comissao, premiacao, total } = simularGanhos(valor, { percentual, fator: fatorPremiacao }, ordenadas)
