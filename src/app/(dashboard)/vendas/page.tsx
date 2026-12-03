@@ -29,19 +29,9 @@ import { descontosDasVendas } from '@/lib/queries/descontos'
 import { percentualDesconto, periodoAnteriorAoRegistro } from '@/lib/desconto'
 import { motoNaoArquivada } from '@/lib/queries/showroom'
 import { podeGerirConciliacao } from '@/lib/conciliacao-papeis'
+import { dataPadraoDoRelatorio, listaDoParametro, lojasDoFiltro } from '@/lib/vendas-relatorio'
 
 const ADMINS = ['admin_geral', 'admin_socio']
-
-function parseParam(v?: string): string[] {
-  if (!v) return []
-  return v.split(',').filter(Boolean)
-}
-
-function dataDefault30Dias() {
-  const d = new Date()
-  d.setDate(d.getDate() - 30)
-  return d.toISOString().split('T')[0]
-}
 
 function calcConcStats(vendas: VendaComDetalhes[]) {
   return vendas.reduce(
@@ -109,20 +99,17 @@ export default async function VendasPage({
   const podeForcar = await podeForcarNoGrupo(usuario.papel, grupoAtivo.id)
   const origens = await listarOrigensAtivasDoGrupo(grupoAtivo.id)
   const lojaIdsPermitidos = isAdmin ? lojaIdsGrupo : (usuario.lojaId ? [usuario.lojaId] : [])
-  const lojaParamBruto = params.loja !== undefined ? parseParam(params.loja) : []
-  const lojaValues     = lojaParamBruto.length && lojaParamBruto.every(id => lojaIdsPermitidos.includes(id))
-    ? lojaParamBruto
-    : lojaIdsPermitidos
-  const vendedorValues = parseParam(params.vendedor)
+  const lojaValues     = lojasDoFiltro(params.loja, lojaIdsPermitidos)
+  const vendedorValues = listaDoParametro(params.vendedor)
 
-  const dataInicio = params.de  ?? dataDefault30Dias()
+  const dataInicio = params.de  ?? dataPadraoDoRelatorio(new Date())
   const dataFim    = params.ate ?? undefined
 
   const [pedidos, vendasDoBanco, motosDisponiveis, lojasOpts, modelosOpts, vendedoresOpts, aprovacoesPendentes, podeAprovarValorMinimo] = await Promise.all([
     isAdmin ? listarTodosPedidos(lojaIdsGrupo) : listarPedidosPorLoja(usuario.lojaId!),
     listarVendas({
       lojaId:      lojaValues,
-      modeloId:    parseParam(params.modelo),
+      modeloId:    listaDoParametro(params.modelo),
       vendedorId:  vendedorValues,
       chassiBusca: params.q,
       notaFiscal:  params.nf,

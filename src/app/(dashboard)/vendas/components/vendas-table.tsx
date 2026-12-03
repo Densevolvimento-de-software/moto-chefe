@@ -14,36 +14,13 @@ import { podeOperarNfSaida } from '../papeis-nf-saida'
 import { CartoesVendas, EtapasMini, PainelVenda, SeloChecklist, data, descricaoMoto, moeda, type ItemVenda } from './vendas-cartoes'
 import type { OrigemParaEscolher } from '@/lib/queries/origens-venda'
 import type { VendaComDetalhes } from '@/lib/queries/vendas'
-import { calcStatusMultiPagamento, type StatusConc } from '@/lib/conciliacao-status'
+import { listaDoParametro, statusDaVenda } from '@/lib/vendas-relatorio'
 import type { DescontoDaVenda } from '@/lib/queries/descontos'
 import { PAPEIS_QUE_CANCELAM_VENDA } from '@/lib/cancelar-venda'
 import { podeGerirConciliacao } from '@/lib/conciliacao-papeis'
 import { comPessoaGravada } from '@/lib/pessoas-gravadas'
 
 const podeGarantia = new Set(['admin_geral', 'admin_socio', 'aux_adm'])
-
-// Só o que é específico de venda de moto fica aqui: o fallback para
-// vendas.status_conciliacao das vendas antigas, anteriores ao array `pagamentos`.
-// O resto é a mesma conta de peças, OS e dashboard — ver @/lib/conciliacao-status.
-function calcStatus(
-  pagamentos: unknown,
-  conciliadoValor: number,
-  pixConciliadoValor: number,
-  valorVenda: string,
-  statusConciliacao: string,
-): StatusConc {
-  const pgtos = (pagamentos ?? []) as { tipo: string; valor: number }[]
-  const totalLancado = pgtos.reduce((a, p) => a + (Number(p.valor) || 0), 0)
-
-  if (totalLancado < 0.01) {
-    if (statusConciliacao === 'pendente')   return 'pendente'
-    if (statusConciliacao === 'parcial')    return 'parcial'
-    if (statusConciliacao === 'aprovado')   return 'conciliada'
-    return 'na'
-  }
-
-  return calcStatusMultiPagamento(pagamentos, conciliadoValor, pixConciliadoValor, valorVenda)
-}
 
 type Props = {
   vendas: VendaComDetalhes[]
@@ -135,11 +112,11 @@ export function VendasTable(props: Props) {
   const onAbrirNf = podeOperarNfSaida(papel) ? setNfAberta : undefined
 
   const searchParams = useSearchParams()
-  const concFiltro = (searchParams.get('conc') ?? '').split(',').filter(Boolean)
+  const concFiltro = listaDoParametro(searchParams.get('conc') ?? undefined)
   const itens: ItemVenda[] = vendas
     .map(v => ({
       venda: v,
-      status: calcStatus(v.pagamentos, v.conciliadoValor as number, v.pixConciliadoValor as number, v.valor, v.statusConciliacao),
+      status: statusDaVenda(v),
     }))
     .filter(({ status }) => concFiltro.length === 0 || concFiltro.includes(status))
   const selecionada = itens.find(i => i.venda.id === selecionadaId)
