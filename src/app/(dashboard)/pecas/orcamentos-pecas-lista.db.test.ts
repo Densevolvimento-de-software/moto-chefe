@@ -21,9 +21,11 @@ process.env.DATABASE_URL = url
 
 let sessao: Sessao
 let semLogin = false
+// Gestor sem grupo escolhido cai no grupo padrão entre TODOS os grupos ativos do banco: o teste escolhe o da Conta pelo cookie.
+let grupoDoCookie: string | undefined
 const mocks = [
   mock.module('@/lib/auth', { namedExports: { getUsuarioLogado: async () => { if (semLogin) throw new Error('sem login'); return sessao } } }),
-  mock.module('next/headers', { namedExports: { cookies: async () => ({ get: () => undefined }) } }),
+  mock.module('next/headers', { namedExports: { cookies: async () => ({ get: (nome: string) => (nome === 'grupoAtivo' && grupoDoCookie ? { value: grupoDoCookie } : undefined) }) } }),
 ]
 
 type Db = typeof import('@/lib/db')
@@ -35,7 +37,7 @@ let soltarTrava: () => Promise<void>
 const CHAVE = 'orcamento_pecas'
 const PREFIXO = 'ORCLISTA421'
 type Cenario = Base & {
-  aux: string; vendedor: string; vendedorOutraLoja: string; mecanico: string; socio: string; peca: string; outraLoja: string
+  aux: string; vendedor: string; vendedorOutraLoja: string; mecanico: string; socio: string; adminGeral: string; peca: string; outraLoja: string
 }
 let A: Cenario
 let B: Cenario
@@ -52,18 +54,21 @@ async function semear(nome: string, cnpj: string): Promise<Cenario> {
       vendedorOutraLoja: await semearUsuario(tx, { ...base, lojaId: outraLoja }, { papel: 'vendedor', rotulo: 'vendedor-outra' }),
       mecanico: await semearUsuario(tx, base, { papel: 'mecanico' }),
       socio: await semearUsuario(tx, base, { papel: 'admin_socio', semLoja: true, comGrupo: true }),
+      adminGeral: await semearUsuario(tx, base, { papel: 'admin_geral', semLoja: true, comGrupo: true }),
       peca: await idDoInsert(tx, sql`insert into pecas_catalogo (nome, valor, conta_id) values ('Retrovisor', 100, ${base.contaId}) returning id`),
       outraLoja,
     }
   })
 }
 
-type Papel = 'aux_adm' | 'vendedor' | 'vendedorOutraLoja' | 'mecanico' | 'admin_socio'
+type Papel = 'aux_adm' | 'vendedor' | 'vendedorOutraLoja' | 'mecanico' | 'admin_socio' | 'admin_geral'
 const como = (c: Cenario, papel: Papel) => {
-  const id = { aux_adm: c.aux, vendedor: c.vendedor, vendedorOutraLoja: c.vendedorOutraLoja, mecanico: c.mecanico, admin_socio: c.socio }[papel]
+  const id = { aux_adm: c.aux, vendedor: c.vendedor, vendedorOutraLoja: c.vendedorOutraLoja, mecanico: c.mecanico, admin_socio: c.socio, admin_geral: c.adminGeral }[papel]
   const lojaId = papel === 'vendedorOutraLoja' ? c.outraLoja : c.lojaId
   const papelReal = papel === 'vendedorOutraLoja' ? 'vendedor' : papel
-  sessao = sessaoDe({ lojaId, contaId: c.contaId }, papelReal, id, papel === 'admin_socio' ? { lojaId: null, gruposAcesso: [c.grupoId] } : {})
+  const gestorDoGrupo = papel === 'admin_socio' || papel === 'admin_geral'
+  grupoDoCookie = gestorDoGrupo ? c.grupoId : undefined
+  sessao = sessaoDe({ lojaId, contaId: c.contaId }, papelReal, id, gestorDoGrupo ? { lojaId: null, gruposAcesso: [c.grupoId] } : {})
 }
 
 /** Semeia um orçamento. `alteradoDias` é a idade da última alteração; `criadoDias` pode ser maior (editado recentemente). */
@@ -157,6 +162,19 @@ describe('listarOrcamentosPecasAction', () => {
   test('vendedora da loja 2 vê só a Carla, não os da loja 1', async () => {
     como(A, 'vendedorOutraLoja')
     assert.deepEqual(nomesDe((await lista({ q: PREFIXO })).itens), ['Carla'])
+  })
+
+  test('admin_geral vê as lojas do grupo inteiro, como o admin_socio, e nenhum orçamento da Conta B', async () => {
+    como(A, 'admin_geral')
+    assert.deepEqual(nomesDe((await lista({ q: PREFIXO })).itens), ['Carla', 'João', 'Limite', 'Maria', 'Rever'])
+  })
+
+  test('pedido forjado: lojaId, grupoId e contaId de outra Conta no pedido não mudam o que aparece', async () => {
+    como(A, 'aux_adm')
+    const forjado = { q: PREFIXO, lojaId: B.lojaId, grupoId: B.grupoId, contaId: B.contaId }
+    const d = await lista(forjado)
+    assert.deepEqual(nomesDe(d.itens), ['João', 'Limite', 'Maria', 'Rever'])
+    assert.equal(d.total, 4)
   })
 
   test('número acima do limite do banco não derruba a lista: a busca vira só por nome', async () => {
