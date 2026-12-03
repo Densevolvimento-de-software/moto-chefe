@@ -137,3 +137,17 @@ test('recusa: a frase da action aparece na tela e a linha continua Desligada', a
   assert.match(norte.textContent ?? '', /Desligada/)
   assert.ok(botaoNa(norte, 'Ligar'))
 })
+
+test('Tentar de novo reabre a confirmação do mesmo grupo e valor, e só a confirmação grava', async () => {
+  resposta = async () => ({ ok: false, erro: 'Grupo não encontrado' })
+  const { clique } = await montar()
+  await clique(botaoNa(linhaDaTabela('Grupo Norte'), 'Ligar'))
+  await clique(botaoDoDialogo('Ligar'))
+  await clique(botaoNa(achar(document.querySelector<HTMLElement>('[role="alert"]'), 'o aviso de erro'), 'Tentar de novo'))
+  assert.match(dialogo().textContent ?? '', /Ligar metas individuais\?/)
+  assert.match(dialogo().textContent ?? '', /Grupo Norte/)
+  assert.equal(ligar.mock.callCount(), 1, 'o Tentar de novo não pode gravar sem a confirmação')
+  resposta = PADRAO
+  await clique(botaoDoDialogo('Ligar'))
+  assert.deepEqual(ligar.mock.calls.map(c => c.arguments), [[{ grupoId: 'g2', ligada: true }], [{ grupoId: 'g2', ligada: true }]])
+})

@@ -13,7 +13,8 @@ import type { ResultadoAction } from '@/lib/resultado-action'
 import { ligarDesligarMetasIndividuaisAction } from '../actions'
 
 type Pedido = { grupoId: string; ligar: boolean }
-type Erro = { texto: string }
+// O pedido que falhou fica guardado: o "Tentar de novo" reabre a confirmação dele, sem gravar direto.
+type Erro = { texto: string; pedido: Pedido }
 
 export function MetasIndividuaisOpcao({ grupos }: { grupos: GrupoNaTela[] }) {
   const [valores, setValores] = useState<Record<string, boolean>>({})
@@ -45,7 +46,7 @@ export function MetasIndividuaisOpcao({ grupos }: { grupos: GrupoNaTela[] }) {
     setEnviando(false)
     setPedido(null)
     if (r.ok) setValores(v => ({ ...v, [pedido.grupoId]: pedido.ligar }))
-    else setErro({ texto: r.erro })
+    else setErro({ texto: r.erro, pedido })
   }
 
   const botao = (l: LinhaDoGrupo) => (
@@ -59,7 +60,7 @@ export function MetasIndividuaisOpcao({ grupos }: { grupos: GrupoNaTela[] }) {
 
   return (
     <div className="space-y-4">
-      {erro && <MensagemDeErro texto={erro.texto} onTentar={() => setErro(null)} />}
+      {erro && <MensagemDeErro texto={erro.texto} onTentar={() => { setPedido(erro.pedido); setErro(null) }} />}
 
       <div className="bg-card hidden overflow-hidden rounded-md border md:block">
         <table aria-label="Metas individuais por grupo" className="w-full text-sm">
