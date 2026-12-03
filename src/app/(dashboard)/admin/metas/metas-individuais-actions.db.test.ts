@@ -211,6 +211,20 @@ test('admin_rede grava só no grupo liberado; vendedor de outro grupo recebe "Ve
   assert.equal(await metaNoBanco(b.grupoId, vendedorDeFora), null)
 })
 
+test('cookie grupoAtivo forjado com o grupo da Conta B: o admin da A grava no próprio grupo e a B fica intacta', async () => {
+  const { a, b, admin, vendedor, vendedorDeFora } = await semearPar()
+  await ligar(a.grupoId)
+  await ligar(b.grupoId)
+  logadoComo = admin
+  cookieGrupo = b.grupoId
+  assert.deepEqual(await actions.salvarMetaIndividualAction({ usuarioId: vendedor, ...MES, valor: 15000 }), { ok: true, dados: undefined })
+  assert.equal(await metaNoBanco(a.grupoId, vendedor), 15000)
+  assert.deepEqual(await actions.salvarMetaIndividualAction({ usuarioId: vendedorDeFora, ...MES, valor: 9000 }), { ok: false, erro: 'Vendedor não encontrado' })
+  assert.equal(await metaNoBanco(b.grupoId, vendedorDeFora), null)
+  const lida = await actions.metasIndividuaisDoMesAction(MES.ano, MES.mes)
+  assert.ok(lida.ok && lida.dados.linhas.every(l => l.usuarioId !== vendedorDeFora))
+})
+
 test('usuário sem grupo: a leitura vem vazia com a função desligada, e a gravação diz que está desligada', async () => {
   const { a, vendedor } = await semearPar()
   await ligar(a.grupoId)
