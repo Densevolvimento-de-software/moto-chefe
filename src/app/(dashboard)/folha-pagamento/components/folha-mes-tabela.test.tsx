@@ -19,8 +19,8 @@ afterEach(async () => {
   document.body.innerHTML = ''
 })
 
-const regraCom = { id: 'r1', tipo: 'comissao', base: 'proprias_motos', percentual: 1, valorBase: 183040, valor: 1830.4, descricao: null }
-const regraPrem = { id: 'r2', tipo: 'premiacao', base: 'loja_motos', percentual: 0.05, valorBase: 200000, valor: 100, descricao: null }
+const regraCom = { id: 'r1', tipo: 'comissao', base: 'proprias_motos', percentual: 1, valorBase: 183040, valor: 1830.4, baseCheia: false, descricao: null }
+const regraPrem = { id: 'r2', tipo: 'premiacao', base: 'loja_motos', percentual: 0.05, valorBase: 200000, valor: 100, baseCheia: false, descricao: null }
 const vazia = { ativo: true, papel: 'vendedor', regras: [], premiacaoFaixa: 0, adiantamentoFixo: 0, adiantamentoEventual: 0 }
 const ana = { ...vazia, id: 'a', nome: 'Vendedor A', papelLabel: 'Vendedor', lojaNome: 'Loja Centro', salario: 2450, comissao: 1830.4, premiacao: 600, premiacaoFaixa: 500,
   ajudaCusto: 300, adiantamento: 1000, adiantamentoFixo: 800, adiantamentoEventual: 200, totalPagar: 4180.4, valorReal: 4180.4, valorEfetivo: 4180.4, regras: [regraCom, regraPrem] }

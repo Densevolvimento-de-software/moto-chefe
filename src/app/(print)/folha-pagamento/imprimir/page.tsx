@@ -1,13 +1,13 @@
 import { redirect } from 'next/navigation'
 import { mesBrt } from '@/lib/data-venda'
-import { rotuloMes } from '@/lib/folha-tela'
+import { rotuloMes, textoDaBaseDaComissao } from '@/lib/folha-tela'
 import { getUsuarioLogado } from '@/lib/auth'
 import { getGrupoAtivo, listarLojaIdsDoGrupoAtivo } from '@/lib/grupo'
 import { db } from '@/lib/db'
 import { usuariosDados } from '@/lib/db/schema'
 import { inArray } from 'drizzle-orm'
 import { buscarDadosFolha, agregarFolha } from '@/lib/queries/folha'
-import { labelDaBase } from '@/lib/folha'
+import { rotuloDaBase } from '@/lib/folha'
 
 const ADMINS = ['admin_geral', 'admin_socio']
 
@@ -90,7 +90,7 @@ export default async function FolhaImprimirPage({
                   {f.comissao > 0 ? fmt(f.comissao) : '—'}
                   {f.regras.filter(r => r.tipo !== 'premiacao').map(r => (
                     <span key={r.id} className="block text-muted-foreground">
-                      {r.percentual.toLocaleString('pt-BR')}% {labelDaBase(r.base).toLowerCase()}
+                      {r.percentual.toLocaleString('pt-BR')}% {rotuloDaBase(r.base, r.baseCheia)}
                     </span>
                   ))}
                 </td>
@@ -99,7 +99,7 @@ export default async function FolhaImprimirPage({
                   {f.premiacaoFaixa > 0 && <span className="block text-muted-foreground">faixa OTE</span>}
                   {f.regras.filter(r => r.tipo === 'premiacao').map(r => (
                     <span key={r.id} className="block text-muted-foreground">
-                      {r.percentual.toLocaleString('pt-BR')}% {labelDaBase(r.base).toLowerCase()}
+                      {r.percentual.toLocaleString('pt-BR')}% {rotuloDaBase(r.base, r.baseCheia)}
                     </span>
                   ))}
                 </td>
@@ -140,12 +140,11 @@ export default async function FolhaImprimirPage({
         </tfoot>
       </table>
 
-      {/* Não é enfeite: a base usa o líquido das transações JÁ conciliadas, então o
+      {/* Não é enfeite: na forma 2 a base usa o líquido das transações JÁ conciliadas, então o
           mesmo mês impresso hoje e semana que vem pode dar números diferentes.
           Quem recebe o papel precisa saber que é uma fotografia. */}
       <p className="mt-4 text-muted-foreground">
-        Emitido em {emitidoEm}. O valor de comissão usa o líquido das vendas em cartão já
-        conciliadas — conciliações posteriores alteram a base deste mês. O total da coluna
+        Emitido em {emitidoEm}. {textoDaBaseDaComissao(folha.formaDoMes)} O total da coluna
         &quot;valor real pago&quot; ({folha.totais.reaisInformados} de {folha.ativos.length} informados)
         completa com o total a pagar de quem ainda não teve o valor lançado.
       </p>
