@@ -23,7 +23,7 @@ import { PainelAtendimento } from './components/painel-atendimento'
 import { MetaMesCards } from './components/meta-mes-cards'
 import { MetaVendedorCard } from './components/meta-vendedor-card'
 import { cardDoVendedorNoMes } from '@/lib/metas-individuais-card'
-import { escopoDaTela, type VisaoPainel } from '@/lib/dashboard-painel'
+import { escopoDaTela, serieDaTendencia, type VisaoPainel } from '@/lib/dashboard-painel'
 import { montarMetaDoMes, hojeEmBrasilia } from '@/lib/meta-vendas'
 import { linhasMetaDoMes, vendidoNoDia } from '@/lib/queries/metas'
 import { DashboardFiltros } from './components/dashboard-filtros'
@@ -80,7 +80,7 @@ async function KpiSection({
   const kpiOpts = isVendedor ? { useLiquidoValue: true } : undefined
   try {
     const hoje = hojeEmBrasilia()
-    const [kpis, kpisAnt, motoMaisVendida, conciliacaoPendentes, faturamentoOS, faixasOTE, config, descontos, serieDia, cardMeta, cheio, cheioAnt, liquidoVend, liquidoVendAnt] = await withTimeout(
+    const [kpis, kpisAnt, motoMaisVendida, conciliacaoPendentes, faturamentoOS, faixasOTE, config, descontos, serieBruta, serieLiquida, cardMeta, cheio, cheioAnt, liquidoVend, liquidoVendAnt] = await withTimeout(
       Promise.all([
         getKPIs(filtros, kpiOpts),
         getKPIs(filtrosAnt, kpiOpts),
@@ -97,8 +97,9 @@ async function KpiSection({
         (isAdmin || isAuxAdm || isVendedor)
           ? totalDescontos({ ...filtros, vendedorId: filtros.vendedorId ? [filtros.vendedorId] : undefined })
           : Promise.resolve(undefined),
-        // Tendência da manchete: mesma base (bruta ou líquida) do número ao lado.
-        vendasPorDia(filtros, isVendedor),
+        vendasPorDia(filtros, false),
+        // Só o vendedor tem a série líquida; sem ela, a bruta serve (sócio e admin).
+        isVendedor ? vendasPorDia(filtros, true) : Promise.resolve(null),
         // Meta individual (#444): só o vendedor, com a opção do grupo ligada e meta no mês; senão, nulo.
         isVendedor ? getGrupoAtivo(usuario).then(g => cardDoVendedorNoMes(g.id, usuario.id, hoje.ano, hoje.mes, hoje.dia)) : Promise.resolve(null),
         // Faixa do vendedor com meta (#444): o cheio do período, na função do KPI, sem a opção de líquido.
@@ -111,12 +112,14 @@ async function KpiSection({
       25000,
     )
     const comissaoPercentual = config ? parseFloat(config.comissaoPercentual) : 0.5
+    const faturamentoCheio = cardMeta && cheio && cheioAnt ? { atual: cheio.faturamento, anterior: cheioAnt.faturamento } : undefined
+    const serieDia = serieDaTendencia({ comCheio: !!faturamentoCheio, bruta: serieBruta, liquida: serieLiquida })
     return (
       <>
         <PainelIndicadores
           entrada={{
             kpis, kpisAnt, papel, isVendedor, motoMaisVendida, conciliacaoPendentes, faturamentoOS, faixasOTE, descontos,
-            faturamentoCheio: cardMeta && cheio && cheioAnt ? { atual: cheio.faturamento, anterior: cheioAnt.faturamento } : undefined,
+            faturamentoCheio,
             liquidoDoVendedor: liquidoVend && liquidoVendAnt ? { atual: liquidoVend.faturamento, anterior: liquidoVendAnt.faturamento } : undefined,
           }}
           serieDia={serieDia}

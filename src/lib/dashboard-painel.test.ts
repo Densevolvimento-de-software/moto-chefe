@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { escopoDaTela, montarPainel, variacao, visaoDoPainel, type EntradaPainel } from './dashboard-painel'
+import { escopoDaTela, montarPainel, serieDaTendencia, variacao, visaoDoPainel, type EntradaPainel } from './dashboard-painel'
 
 const kpis = { totalVendas: 9, faturamento: 101931, estoque: 4, valorEstoque: 0, transferenciasPendentes: 0, garantiasAtivas: 0, osAbertas: 7 }
 const kpisAnt = { ...kpis, totalVendas: 3, faturamento: 29980 }
@@ -97,4 +97,12 @@ test('escopo da tela: a visão manda em todas as seções; sócio com outro vend
   assert.equal(vendedorPuro.vendedorNaTela, true)
   const mecanico = escopoDaTela({ isVendedor: false, isAdmin: false, isAuxAdm: false, usuarioId: 'u-mec' })
   assert.equal(mecanico.vendedorNaTela, false)
+})
+
+test('tendência da manchete: com o faturamento cheio, a série é a bruta, a mesma base do número', () => {
+  const bruta = [{ valor: 100 }]
+  const liquida = [{ valor: 97 }]
+  assert.deepEqual(serieDaTendencia({ comCheio: true, bruta, liquida }), bruta)
+  assert.deepEqual(serieDaTendencia({ comCheio: false, bruta, liquida }), liquida)
+  assert.deepEqual(serieDaTendencia({ comCheio: false, bruta, liquida: null }), bruta)
 })
