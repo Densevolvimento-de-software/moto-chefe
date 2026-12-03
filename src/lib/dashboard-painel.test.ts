@@ -121,3 +121,90 @@ test('sócio com papel extra vendedor: filtro vazio é a visão do grupo, sem ca
   assert.equal(outro.visao, 'padrao')
   assert.equal(outro.vendedorNaTela, false)
 })
+
+// Forma 2 (#512): o 1º card é o cheio, o 3º é a comissão do líquido, e a faixa mostra a conta.
+const kpisForma2 = { ...kpis, totalVendas: 7, faturamento: 183040 }
+const kpisAntForma2 = { ...kpisAnt, faturamento: 156750 }
+const forma2 = (over: Partial<NonNullable<EntradaPainel['comissaoForma2']>> = {}): EntradaPainel['comissaoForma2'] => ({
+  cheio: { atual: 201570, anterior: 188900 }, percentual: 1, percentualAnt: 1, liquidoMesAnt: 156750, mesAnterior: '2026-11', dentroDoMes: true, ...over,
+})
+const vendedorForma2 = (over: Partial<EntradaPainel> = {}): EntradaPainel => ({
+  ...base, papel: 'vendedor', isVendedor: true, kpis: kpisForma2, kpisAnt: kpisAntForma2, comissaoForma2: forma2(), ...over,
+})
+const itensDaFaixa = (p: ReturnType<typeof montarPainel>) => p.faixaComissao?.itens.map(i => [i.rotulo, i.valor])
+
+test('forma 2 sem meta: 1º card é o faturamento cheio, 3º é a comissão, e a faixa mostra a conta', () => {
+  const p = montarPainel(vendedorForma2())
+  assert.deepEqual(p.manchete.map(m => m.rotulo), ['Faturamento', 'Motos vendidas', 'Comissão'])
+  assert.equal(p.manchete[0].valor, 'R$ 201.570,00')
+  assert.equal(p.manchete[2].valor, 'R$ 1.830,40')
+  assert.equal(p.manchete[2].anterior, 'R$ 1.567,50')
+  assert.deepEqual(itensDaFaixa(p), [
+    ['Faturamento líquido', 'R$ 183.040,00'],
+    ['Taxas de cartão', 'R$ 18.530,00'],
+    ['Percentual da regra', '1,0%'],
+    ['Comissão', 'R$ 1.830,40'],
+  ])
+  assert.equal(p.faixaComissao?.nota, null)
+})
+
+test('forma 2: a variação da comissão compara com a comissão do período anterior', () => {
+  assert.equal(montarPainel(vendedorForma2()).manchete[2].variacao?.texto, '+17%')
+})
+
+test('forma 2 com meta: o mesmo bloco, sem o card de faturamento líquido antigo', () => {
+  const p = montarPainel(vendedorForma2({ faturamentoCheio: { atual: 201570, anterior: 188900 } }))
+  assert.deepEqual(p.manchete.map(m => m.rotulo), ['Faturamento', 'Motos vendidas', 'Comissão'])
+  assert.equal(p.manchete[2].valor, 'R$ 1.830,40')
+})
+
+test('forma 2 sem regra de moto no mês: o card e a faixa dizem "Sem regra", nunca R$ 0,00', () => {
+  const p = montarPainel(vendedorForma2({ comissaoForma2: forma2({ percentual: null }) }))
+  assert.equal(p.manchete[2].valor, 'Sem regra')
+  assert.deepEqual(itensDaFaixa(p)?.slice(2), [['Percentual da regra', 'Sem regra'], ['Comissão', 'Sem regra']])
+  assert.equal(p.faixaComissao?.nota, 'Sem regra de comissão de moto própria neste mês.')
+})
+
+test('forma 2 em período que não fica num mês só: comissão diz "Por mês" e a nota explica, como na Folha', () => {
+  const p = montarPainel(vendedorForma2({ comissaoForma2: forma2({ dentroDoMes: false }) }))
+  assert.equal(p.manchete[2].valor, 'Por mês')
+  assert.equal(p.manchete[2].variacao, null)
+  assert.equal(p.faixaComissao?.nota, 'A comissão é calculada por mês, como na Folha.')
+})
+
+test('sem o bloco de forma 2, o painel do vendedor segue como antes, sem faixa', () => {
+  const p = montarPainel({ ...base, papel: 'vendedor', isVendedor: true })
+  assert.equal(p.faixaComissao, undefined)
+  assert.equal(p.manchete[2].rotulo, 'Comissão')
+  assert.equal(p.manchete[2].valor, 'R$ 509,66')
+})
+
+test('forma 2: o trio não tem sparkline, nem no faturamento cheio nem nas motos', () => {
+  const p = montarPainel(vendedorForma2())
+  assert.ok(p.manchete.every(m => m.serie === null))
+})
+
+test('forma 2 com venda zero: o percentual é o da regra vigente, nunca 0,0% calculado', () => {
+  const p = montarPainel(vendedorForma2({ kpis: { ...kpisForma2, faturamento: 0, totalVendas: 0 }, comissaoForma2: forma2({ percentual: 1.5 }) }))
+  assert.equal(itensDaFaixa(p)?.[2][1], '1,5%')
+  assert.equal(p.manchete[2].valor, 'R$ 0,00')
+})
+
+test('forma 2 com venda zero e sem regra: "Sem regra", e não 0,0%', () => {
+  const p = montarPainel(vendedorForma2({ kpis: { ...kpisForma2, faturamento: 0, totalVendas: 0 }, comissaoForma2: forma2({ percentual: null }) }))
+  assert.equal(itensDaFaixa(p)?.[2][1], 'Sem regra')
+})
+
+test('forma 2: sem regra no mês de comparação, o card Comissão não mostra variação nem R$ 0,00 como anterior', () => {
+  const p = montarPainel(vendedorForma2({ comissaoForma2: forma2({ percentualAnt: null }) }))
+  const card = p.manchete.find(m => m.rotulo === 'Comissão')
+  assert.equal(card?.variacao, null)
+  assert.equal(card?.anterior, '')
+})
+
+test('forma 2: o card Comissão compara com o mesmo período do mês anterior, com o líquido dele', () => {
+  const p = montarPainel(vendedorForma2())
+  const card = p.manchete.find(m => m.rotulo === 'Comissão')
+  assert.equal(card?.comparacao, 'mesmo período de novembro')
+  assert.equal(card?.anterior, 'R$ 1.567,50')
+})

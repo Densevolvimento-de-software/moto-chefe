@@ -1,6 +1,6 @@
 // Helpers puros do relatório de fechamento — sem banco, cobertos por teste.
 
-const MESES = [
+export const MESES = [
   'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
   'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro',
 ]

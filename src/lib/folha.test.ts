@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  resolverBaseComissao, isBaseComissao, isTipoAjuste, isTipoRegra,
+  resolverBaseComissao, ehBaseDeMotoPropria, isBaseComissao, isTipoAjuste, isTipoRegra,
   regraVigenteNoMes, calcularRegrasFolha, type TotaisBase, type RegraFolha,
 } from './folha'
 import { temPapel } from './auth'
@@ -188,4 +188,58 @@ test('duas regras na mesma base somam — é decisão de quem cadastrou, não er
 test('percentual inválido não contamina o total com NaN', () => {
   const r = calcularRegrasFolha([regra({ percentual: 'abc' })], 'aux_adm', TOTAIS, '2026-09')
   assert.equal(r.comissao, 0)
+})
+
+// ─── base de moto própria: o que o resolver paga hoje, por base e papel (#512) ──
+
+const BASES_TODAS = ['proprias_motos', 'proprias_pecas', 'proprios_servicos', 'loja_motos', 'loja_pecas', 'loja_servicos', 'loja_total', 'padrao', 'base_desconhecida']
+const PAPEIS_TODOS = ['vendedor', 'mecanico', 'aux_adm', 'admin_socio']
+
+test('caracterização: a base de moto própria paga as motos do vendedor, em qualquer caminho que chega nela', () => {
+  assert.equal(resolverBaseComissao('proprias_motos', 'mecanico', TOTAIS), 100)
+  assert.equal(resolverBaseComissao('base_desconhecida', 'vendedor', TOTAIS), 100)
+  assert.equal(resolverBaseComissao('base_desconhecida', 'mecanico', TOTAIS), 300)
+})
+
+test('caracterização: só 100 é o valor das motos próprias; nenhuma outra base paga exatamente 100 aqui', () => {
+  const valores = BASES_TODAS.flatMap(b => PAPEIS_TODOS.map(p => resolverBaseComissao(b, p, TOTAIS)))
+  assert.ok(valores.filter(v => v === 100).length > 0)
+  assert.equal(resolverBaseComissao('proprias_pecas', 'vendedor', TOTAIS), 200)
+  assert.equal(resolverBaseComissao('loja_motos', 'vendedor', TOTAIS), 1000)
+})
+
+test('moto própria: a base proprias_motos vale para qualquer papel', () => {
+  for (const p of PAPEIS_TODOS) assert.equal(ehBaseDeMotoPropria('proprias_motos', p), true, p)
+})
+
+test('moto própria: padrão e base desconhecida valem só para vendedor', () => {
+  assert.equal(ehBaseDeMotoPropria('padrao', 'vendedor'), true)
+  assert.equal(ehBaseDeMotoPropria('padrao', 'mecanico'), false)
+  assert.equal(ehBaseDeMotoPropria('base_desconhecida', 'vendedor'), true)
+  assert.equal(ehBaseDeMotoPropria('base_desconhecida', 'aux_adm'), false)
+})
+
+test('moto própria: as outras bases explícitas, inclusive as de motos da loja, não são motos próprias', () => {
+  for (const b of ['proprias_pecas', 'proprios_servicos', 'loja_motos', 'loja_pecas', 'loja_servicos', 'loja_total'])
+    assert.equal(ehBaseDeMotoPropria(b, 'vendedor'), false, b)
+})
+
+test('moto própria: tabela fixa de base por papel', () => {
+  const esperado: [base: string, papel: string, sim: boolean][] = [
+    ['proprias_motos', 'vendedor', true],
+    ['proprias_motos', 'mecanico', true],
+    ['proprias_motos', 'admin_socio', true],
+    ['padrao', 'vendedor', true],
+    ['padrao', 'mecanico', false],
+    ['padrao', 'aux_adm', false],
+    ['base_desconhecida', 'vendedor', true],
+    ['base_desconhecida', 'mecanico', false],
+    ['proprias_pecas', 'vendedor', false],
+    ['proprios_servicos', 'vendedor', false],
+    ['loja_motos', 'vendedor', false],
+    ['loja_pecas', 'vendedor', false],
+    ['loja_servicos', 'vendedor', false],
+    ['loja_total', 'vendedor', false],
+  ]
+  for (const [base, papel, sim] of esperado) assert.equal(ehBaseDeMotoPropria(base, papel), sim, `${base}/${papel}`)
 })

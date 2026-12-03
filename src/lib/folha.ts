@@ -74,6 +74,16 @@ export type TotaisBase = {
 }
 
 /**
+ * Regra que paga as motos próprias do vendedor: a base `proprias_motos`, ou `padrao` e base desconhecida
+ * para vendedor (o papel principal decide, como em `resolverBaseComissao`). Motos da loja não entram.
+ */
+export function ehBaseDeMotoPropria(base: string, papel: string): boolean {
+  if (base === 'proprias_motos') return true
+  const explicita = base !== 'padrao' && BASES_COMISSAO_VALIDAS.includes(base)
+  return !explicita && papel === 'vendedor'
+}
+
+/**
  * Valor sobre o qual o percentual incide.
  *
  * `padrao` reproduz o comportamento histórico, derivado do papel principal — é o
@@ -85,8 +95,8 @@ export function resolverBaseComissao(
   papel: string,
   totais: TotaisBase,
 ): number {
+  if (ehBaseDeMotoPropria(baseComissao, papel)) return totais.propriasMotos
   switch (baseComissao) {
-    case 'proprias_motos':    return totais.propriasMotos
     case 'proprias_pecas':    return totais.propriasPecas
     case 'proprios_servicos': return totais.propriosServicos
     case 'loja_motos':        return totais.lojaMotos
@@ -95,7 +105,6 @@ export function resolverBaseComissao(
     case 'loja_total':        return totais.lojaMotos + totais.lojaPecas + totais.lojaServicos
     case 'padrao':
     default:
-      if (papel === 'vendedor') return totais.propriasMotos
       if (papel === 'mecanico') return totais.propriosServicos
       if (papel === 'aux_adm')  return totais.propriasPecas
       return 0

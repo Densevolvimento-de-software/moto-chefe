@@ -22,6 +22,18 @@ import { calcularPremiacao } from '@/lib/premiacao'
 import { calcularRegrasFolha, type TotaisBase, type RegraFolha, type RegraCalculada } from '@/lib/folha'
 import { temPapel } from '@/lib/auth'
 
+// As colunas que o cálculo e a tela de regras leem, de folha_regras_comissao. Quem lê regra de comissão usa esta lista.
+export const colunasDaRegraFolha = {
+  id: folhaRegrasComissao.id,
+  usuarioId: folhaRegrasComissao.usuarioId,
+  tipo: folhaRegrasComissao.tipo,
+  base: folhaRegrasComissao.base,
+  percentual: folhaRegrasComissao.percentual,
+  vigenciaInicio: folhaRegrasComissao.vigenciaInicio,
+  vigenciaFim: folhaRegrasComissao.vigenciaFim,
+  descricao: folhaRegrasComissao.descricao,
+}
+
 export type DadosFolha = {
   /** 'YYYY-MM' do recorte. A vigência das regras é resolvida contra ele. */
   mes: string
@@ -275,16 +287,7 @@ export async function buscarDadosFolha({
     // a mesma lista alimenta o cálculo (que filtra pelo mês) e a aba de cadastro,
     // que precisa mostrar inclusive regra futura e regra encerrada.
     db
-      .select({
-        id: folhaRegrasComissao.id,
-        usuarioId: folhaRegrasComissao.usuarioId,
-        tipo: folhaRegrasComissao.tipo,
-        base: folhaRegrasComissao.base,
-        percentual: folhaRegrasComissao.percentual,
-        vigenciaInicio: folhaRegrasComissao.vigenciaInicio,
-        vigenciaFim: folhaRegrasComissao.vigenciaFim,
-        descricao: folhaRegrasComissao.descricao,
-      })
+      .select(colunasDaRegraFolha)
       .from(folhaRegrasComissao)
       .innerJoin(usuarios, eq(folhaRegrasComissao.usuarioId, usuarios.id))
       .where(inArray(usuarios.lojaId, lojaIdsGrupo)),
