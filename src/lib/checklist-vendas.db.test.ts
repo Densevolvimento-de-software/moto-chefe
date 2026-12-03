@@ -110,7 +110,7 @@ test('venda de 11/08 fica fora da regra, mesmo com NÃO', async () => {
   assert.equal(await sinalDaVenda({ id: c.aux, papel: 'aux_adm' }, c.base.lojaId, venda), null)
 })
 
-test('Conta B não vê a venda nem o sinal da Conta A, com a liberação ligada nas duas', async () => {
+test('a lista da loja da Conta B não traz a venda da Conta A, mesmo com a chave ligada nas duas', async () => {
   const a = await semearConta()
   const b = await semearConta()
   await ligarLiberacao(db, CHAVE, 'escolhidos', [a.base.grupoId, b.base.grupoId])
@@ -149,7 +149,7 @@ test('com a liberação desligada, nenhum papel vê o sinal, nem o vendedor da p
   assert.equal((await linhaDaVenda({ id: c.aux, papel: 'aux_adm' }, c.base.lojaId, venda)).checklistLiberada, false)
 })
 
-test('a liberação vale pela loja da venda: venda de loja de grupo desligado fica sem sinal, mesmo com o grupo ativo ligado', async () => {
+test('venda de loja de outro grupo, sem a chave ligada nele, fica sem sinal', async () => {
   const c = await semearConta()
   const outro = await semearGrupo(db, c.base.contaId, { prefixo: PREFIXO, nome: randomUUID(), cnpj: randomUUID() })
   await ligarLiberacao(db, CHAVE, 'escolhidos', [c.base.grupoId])
