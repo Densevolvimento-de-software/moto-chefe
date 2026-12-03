@@ -2,6 +2,7 @@
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { sql } from 'drizzle-orm'
 import { semearGrupo } from '@/test/semear-conta'
 import { semearContaComVendas, semearVendaComChecklists } from '@/test/semear-checklist'
 
@@ -73,6 +74,15 @@ test('P4: respostas com itens fora do formato (texto, lista) não derrubam a con
   await semearVendaComChecklists(db, c, { vendedorId: c.vendedorA, dataVenda: DEPOIS, docs: [{ respostas: { itens: ['nao'] }, assinadoEm: ASSINADA }] })
   const comNao = await semearVendaComChecklists(db, c, { vendedorId: c.vendedorA, dataVenda: DEPOIS, docs: [{ respostas: COM_NAO, assinadoEm: ASSINADA }] })
   assert.deepEqual((await listarPendenciasChecklist(c.base.contaId, [c.base.lojaId])).map(p => p.vendaId), [comNao])
+})
+
+test('C5: venda apagada pelo cancelamento sai da lista (o cancelamento apaga a linha, em apagar-venda.ts)', async () => {
+  const c = await semearConta()
+  const venda = await semearVendaComChecklists(db, c, { vendedorId: c.vendedorA, dataVenda: DEPOIS, docs: [{ respostas: COM_NAO, assinadoEm: ASSINADA }] })
+  assert.equal((await listarPendenciasChecklist(c.base.contaId, [c.base.lojaId])).length, 1)
+  await db.execute(sql`delete from documentos_assinatura where venda_id = ${venda}`)
+  await db.execute(sql`delete from vendas where id = ${venda}`)
+  assert.deepEqual(await listarPendenciasChecklist(c.base.contaId, [c.base.lojaId]), [])
 })
 
 test('C4: venda de antes de 12/08 fica de fora, mesmo com NÃO; a de depois do corte entra', async () => {
