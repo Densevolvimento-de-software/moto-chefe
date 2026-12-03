@@ -20,21 +20,21 @@ export function MetaVendedorCard({ card, rotuloMes }: Props) {
         <h3 className="text-sm font-semibold text-foreground">{`Minha meta de ${rotuloMes}`}</h3>
         {ritmo && <span className={`text-xs font-semibold ${ritmo.cor}`}>{ritmo.rotulo}</span>}
       </div>
-      <div className="mt-2 grid grid-cols-2 lg:grid-cols-4">
-        <Celula rotulo="Meta do mês">{brlInteiro(card.meta)}</Celula>
-        <Celula rotulo="Já vendi">{brlInteiro(card.vendido)}</Celula>
-        <Celula rotulo="Falta">{brlInteiro(card.faltam)}</Celula>
-        <Celula rotulo="Por dia" nota={porDia.nota}>{porDia.valor}</Celula>
-      </div>
       <div
         role="progressbar"
         aria-label="Quanto da meta já foi vendido"
         aria-valuenow={Math.round(card.percentual)}
         aria-valuemin={0}
         aria-valuemax={100}
-        className="mx-4 mb-3 mt-2 h-2 rounded-full bg-muted"
+        className="mx-4 mt-2 h-2 rounded-full bg-muted"
       >
         <span className={`block h-full rounded-full ${ritmo?.barra ?? 'bg-primary'}`} style={{ width: `${Math.min(100, card.percentual)}%` }} />
+      </div>
+      <div className="mt-3 grid grid-cols-2 lg:grid-cols-4">
+        <Celula rotulo="Meta do mês">{brlInteiro(card.meta)}</Celula>
+        <Celula rotulo="Já vendi">{brlInteiro(card.vendido)}</Celula>
+        <Celula rotulo="Falta">{brlInteiro(card.faltam)}</Celula>
+        <Celula rotulo="Por dia" nota={porDia.nota}>{porDia.valor}</Celula>
       </div>
     </section>
   )

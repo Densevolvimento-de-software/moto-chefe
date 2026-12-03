@@ -19,6 +19,12 @@ test('mostra meta, já vendi, falta, por dia com os dias de venda e o aviso de r
   assert.ok(h.includes('aria-valuenow="42"'))
 })
 
+test('a barra de progresso vem antes dos itens, como no protótipo aprovado', () => {
+  const h = html(montarCardMeta({ meta: 120000, vendido: 50400, ...dez15 }))
+  assert.ok(h.indexOf('role="progressbar"') > -1)
+  assert.ok(h.indexOf('role="progressbar"') < h.indexOf('Meta do mês'))
+})
+
 test('meta batida: falta zero e o aviso de meta batida, sem por dia', () => {
   const h = html(montarCardMeta({ meta: 120000, vendido: 130000, ...dez15 }))
   assert.ok(h.includes('Meta batida'))
