@@ -8,7 +8,7 @@ const TOM_KPI = {
 const LARGURA_FAIXA = 'min-w-40 shrink-0 snap-start lg:min-w-0'
 
 /**
- * Card de número do topo das listas (Vendas, Peças). Por padrão, no celular os cards formam uma faixa que
+ * Card de número do topo das listas (Vendas, Peças, OS, Pendências). Por padrão, no celular os cards formam uma faixa que
  * rola para o lado (o pai usa flex + overflow-x); do desktop para cima, grade. `faixa={false}` deixa o pai
  * montar uma grade que cabe na largura (três cards lado a lado no celular).
  */
