@@ -4,14 +4,14 @@
 //
 //   Galpão Matriz — estoque central de chegada, não é ponto de venda; moto que
 //                   sai de lá seria contada duas vezes na leitura da fábrica.
-//   Loja de revenda — excluída a pedido (ID abaixo).
+//   Loja excluída do relatório (ID abaixo).
 //
 // Mesmo padrão de LOJA_GALPAO_MATRIZ_ID em @/lib/loja-galpao: ID fixo e
 // comentado, porque `lojas` não tem coluna que distinga ponto de venda de
 // depósito. Se um dia a distinção virar dado, isto some.
 export const LOJAS_FORA_RELATORIO_FABRICA: readonly string[] = [
   'f154c1a5-c5ed-4bdc-af14-b1dea024beae', // Galpão Matriz
-  'd27be175-1a99-4382-a335-7a027195922e', // Loja de revenda
+  'd27be175-1a99-4382-a335-7a027195922e', // Loja excluída do relatório
 ]
 
 export function lojaEntraNoRelatorioFabrica(lojaId: string): boolean {
