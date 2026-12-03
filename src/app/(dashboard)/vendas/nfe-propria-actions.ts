@@ -7,6 +7,7 @@ import { getUsuarioLogado } from '@/lib/auth'
 import { registrarAcaoSensivelSemFalhar } from '@/lib/log-acoes'
 import { getGrupoIdDaLoja, podeUsuarioVerGrupo } from '@/lib/grupo'
 import { faltasParaEmitir, grupoEmissorDaVenda } from '@/lib/notagateway/grupo-emissor'
+import { liberadaParaGrupo } from '@/lib/liberacao-gradual'
 import { configDaNotaExistente } from '@/lib/notagateway/emissor-da-nota'
 import { lojaNoEscopo } from '@/lib/conta'
 import { vendasComCertificadoBateria } from '@/lib/queries/certificado-bateria'
@@ -200,7 +201,8 @@ async function montarEmissao(motoId: string, usuario: Usuario) {
     potencia: modelo?.potenciaW ?? null,
     cor: moto.cor,
   }
-  const nfAnoRevisao = regraRow?.nfAnoRevisao === true
+  // A opção vem da chave do grupo que emite (o CNPJ que compra a moto, #552), não da coluna da regra (#498).
+  const nfAnoRevisao = await liberadaParaGrupo('nf_ano_revisao', grupoId)
 
   const sugestao: FichaMoto = {
     xProd: ficha?.xProd ?? `${modelo?.marca ?? ''} ${modelo?.modelo ?? ''}`.trim().toUpperCase(),
