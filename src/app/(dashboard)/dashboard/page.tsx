@@ -26,6 +26,7 @@ import { cardDoVendedorNoMes } from '@/lib/metas-individuais-card'
 import { escopoDaTela, serieDaTendencia, type VisaoPainel } from '@/lib/dashboard-painel'
 import { formaDoGrupoNoMes } from '@/lib/comissao-forma-banco'
 import { mesDeReferencia, percentualDaComissao } from '@/lib/comissao-painel'
+import { formatarMes } from '@/lib/fechamento'
 import { regrasDeComissaoDoUsuario } from '@/lib/comissao-painel-banco'
 import { montarMetaDoMes, hojeEmBrasilia } from '@/lib/meta-vendas'
 import { linhasMetaDoMes, vendidoNoDia } from '@/lib/queries/metas'
@@ -86,7 +87,7 @@ async function KpiSection({
     // O card vem primeiro: as consultas do cheio e da série bruta só rodam quando ele aparece (#444).
     const cardP = isVendedor ? getGrupoAtivo(usuario).then(g => cardDoVendedorNoMes(g.id, usuario.id, hoje.ano, hoje.mes, hoje.dia)) : Promise.resolve(null)
     // Comissão do painel (#512): a forma e a regra são do mês do período, quando ele é um mês inteiro; senão, do mês de hoje.
-    const periodoDaComissao = mesDeReferencia(filtros, hojeBrt().slice(0, 7))
+    const periodoDaComissao = mesDeReferencia(filtros, formatarMes(hoje.ano, hoje.mes))
     const forma2P = isVendedor
       ? getGrupoAtivo(usuario).then(g => formaDoGrupoNoMes(g.id, periodoDaComissao.mes)).then(f => f === 'forma_2')
       : Promise.resolve(false)
