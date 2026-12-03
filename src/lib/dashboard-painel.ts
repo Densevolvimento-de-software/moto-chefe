@@ -133,3 +133,11 @@ export type VisaoPainel = 'vendedor' | 'padrao'
 export function visaoDoPainel({ isVendedor, filtroVendedor, usuarioId }: { isVendedor: boolean; filtroVendedor?: string; usuarioId: string }): VisaoPainel {
   return isVendedor && (!filtroVendedor || filtroVendedor === usuarioId) ? 'vendedor' : 'padrao'
 }
+
+// Uma decisão para a página inteira (#469): as seções recebem o `vendedorNaTela` daqui, nunca o papel direto.
+// Sócio com papel extra vendedor e outro vendedor escolhido fica como sócio em todas elas.
+export function escopoDaTela({ isVendedor, isAdmin, isAuxAdm, filtroVendedor, usuarioId }: { isVendedor: boolean; isAdmin: boolean; isAuxAdm: boolean; filtroVendedor?: string; usuarioId: string }) {
+  const visao = visaoDoPainel({ isVendedor, filtroVendedor, usuarioId })
+  const vendedorNaTela = visao === 'vendedor'
+  return { visao, vendedorNaTela, atencao: vendedorNaTela || isAdmin || isAuxAdm }
+}

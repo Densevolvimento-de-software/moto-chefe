@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { montarPainel, variacao, visaoDoPainel, type EntradaPainel } from './dashboard-painel'
+import { escopoDaTela, montarPainel, variacao, visaoDoPainel, type EntradaPainel } from './dashboard-painel'
 
 const kpis = { totalVendas: 9, faturamento: 101931, estoque: 4, valorEstoque: 0, transferenciasPendentes: 0, garantiasAtivas: 0, osAbertas: 7 }
 const kpisAnt = { ...kpis, totalVendas: 3, faturamento: 29980 }
@@ -87,4 +87,14 @@ test('visão do painel: vendedor vê a própria tela; sócio com papel extra ven
   assert.equal(visaoDoPainel({ isVendedor: true, filtroVendedor: 'u-outro', usuarioId }), 'padrao')
   assert.equal(visaoDoPainel({ isVendedor: false, filtroVendedor: usuarioId, usuarioId }), 'padrao')
   assert.equal(visaoDoPainel({ isVendedor: false, usuarioId }), 'padrao')
+})
+
+test('escopo da tela: a visão manda em todas as seções; sócio com outro vendedor escolhido não é vendedor na tela', () => {
+  const socioComOutroVendedor = escopoDaTela({ isVendedor: true, isAdmin: true, isAuxAdm: false, filtroVendedor: 'u-outro', usuarioId: 'u-socio' })
+  assert.equal(socioComOutroVendedor.visao, 'padrao')
+  assert.equal(socioComOutroVendedor.vendedorNaTela, false)
+  const vendedorPuro = escopoDaTela({ isVendedor: true, isAdmin: false, isAuxAdm: false, usuarioId: 'u-vend' })
+  assert.equal(vendedorPuro.vendedorNaTela, true)
+  const mecanico = escopoDaTela({ isVendedor: false, isAdmin: false, isAuxAdm: false, usuarioId: 'u-mec' })
+  assert.equal(mecanico.vendedorNaTela, false)
 })

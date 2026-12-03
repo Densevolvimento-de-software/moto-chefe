@@ -23,7 +23,7 @@ import { PainelAtendimento } from './components/painel-atendimento'
 import { MetaMesCards } from './components/meta-mes-cards'
 import { MetaVendedorCard } from './components/meta-vendedor-card'
 import { cardDoVendedorNoMes } from '@/lib/metas-individuais-card'
-import { visaoDoPainel, type VisaoPainel } from '@/lib/dashboard-painel'
+import { escopoDaTela, type VisaoPainel } from '@/lib/dashboard-painel'
 import { montarMetaDoMes, hojeEmBrasilia } from '@/lib/meta-vendas'
 import { linhasMetaDoMes, vendidoNoDia } from '@/lib/queries/metas'
 import { DashboardFiltros } from './components/dashboard-filtros'
@@ -448,7 +448,7 @@ export default async function DashboardPage({
     : lojaIdsPermitidos
 
   // Quem vende e está na própria tela vê a visão do vendedor; sócio com outro vendedor escolhido vê a padrão (#444).
-  const visao = visaoDoPainel({ isVendedor, filtroVendedor: isAdmin ? params.vendedor : usuario.id, usuarioId: usuario.id })
+  const { visao, vendedorNaTela, atencao } = escopoDaTela({ isVendedor, isAdmin, isAuxAdm, filtroVendedor: isAdmin ? params.vendedor : usuario.id, usuarioId: usuario.id })
   const filtros: Filtros = {
     dataInicio,
     dataFim,
@@ -515,7 +515,7 @@ export default async function DashboardPage({
         </Suspense>
       </SectionErrorBoundary>
       {/* Requer atenção (#281): pendências à esquerda, fábrica à direita; cada bloco carrega sozinho. */}
-      {(isVendedor || isAdmin || isAuxAdm) && (
+      {atencao && (
         <Secao titulo="Requer atenção" escondeVazia>
           <div className="grid gap-x-8 lg:grid-cols-[3fr_2fr]">
             <div className="min-w-0">
@@ -528,7 +528,7 @@ export default async function DashboardPage({
               )}
               <SectionErrorBoundary label="as pendências de contrato e checklist">
                 <Suspense fallback={null}>
-                  <PendenciasDocumentosSection usuario={usuario} isVendedor={isVendedor} isAdmin={isAdmin} />
+                  <PendenciasDocumentosSection usuario={usuario} isVendedor={vendedorNaTela} isAdmin={isAdmin} />
                 </Suspense>
               </SectionErrorBoundary>
             </div>
@@ -563,7 +563,7 @@ export default async function DashboardPage({
 
       <SectionErrorBoundary key={`graficos-${filtroKey}`} label="os gráficos">
         <Suspense fallback={<SectionSkeleton rows={2} />}>
-          <GraficosSection filtros={filtros} filtrosAnt={filtrosAnt} isAdmin={isAdmin} isVendedor={isVendedor} />
+          <GraficosSection filtros={filtros} filtrosAnt={filtrosAnt} isAdmin={isAdmin} isVendedor={vendedorNaTela} />
         </Suspense>
       </SectionErrorBoundary>
 
@@ -574,14 +574,14 @@ export default async function DashboardPage({
             nomeOriginal={usuario.papel === 'admin_geral'}
             filtrosRanking={filtrosRanking}
             podeVerTodosDescontos={isAdmin || isAuxAdm}
-            vendedorAtualId={isVendedor ? usuario.id : undefined}
+            vendedorAtualId={vendedorNaTela ? usuario.id : undefined}
           />
         </Suspense>
       </SectionErrorBoundary>
 
       <SectionErrorBoundary key={`tabelas-${filtroKey}`} label="as tabelas">
         <Suspense fallback={<SectionSkeleton rows={2} />}>
-          <TabelasSection filtros={filtros} lojaId={filtros.lojaId} mecanicoId={mecanicoId} isVendedor={isVendedor} />
+          <TabelasSection filtros={filtros} lojaId={filtros.lojaId} mecanicoId={mecanicoId} isVendedor={vendedorNaTela} />
         </Suspense>
       </SectionErrorBoundary>
     </div>
