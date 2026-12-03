@@ -3,7 +3,7 @@ import { getUsuarioLogado } from '@/lib/auth'
 import { usuarioPodeAcessar } from '@/lib/navegacao-servidor'
 import { getGrupoAtivo, listarLojaIdsDoGrupoAtivo, listarLojasDoGrupoAtivo } from '@/lib/grupo'
 import { listarVendas } from '@/lib/queries/vendas'
-import { dataPuraBr, diaBrt } from '@/lib/data-venda'
+import { dataEHoraBrt, dataPuraBr, diaBrt } from '@/lib/data-venda'
 import {
   dataPadraoDoRelatorio,
   filtrarPorConciliacao,
@@ -56,9 +56,7 @@ export default async function VendasImprimirPage({ searchParams }: { searchParam
     params.nf ? `Nº NF: ${params.nf}` : null,
     listaDoParametro(params.conc).length ? `Conciliação: ${listaDoParametro(params.conc).join(', ')}` : null,
   ].filter(Boolean)
-  const agora = new Date().toLocaleString('pt-BR', {
-    timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit',
-  })
+  const agora = dataEHoraBrt(new Date().toISOString())
 
   return (
     <>
