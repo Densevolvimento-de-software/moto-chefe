@@ -21,6 +21,8 @@ import { painelAtendimento } from '@/lib/queries/atendimento'
 import { getKommoStatus } from '@/lib/kommo'
 import { PainelAtendimento } from './components/painel-atendimento'
 import { MetaMesCards } from './components/meta-mes-cards'
+import { MetaVendedorCard } from './components/meta-vendedor-card'
+import { cardDoVendedorNoMes } from '@/lib/metas-individuais-card'
 import { montarMetaDoMes, hojeEmBrasilia } from '@/lib/meta-vendas'
 import { linhasMetaDoMes, vendidoNoDia } from '@/lib/queries/metas'
 import { DashboardFiltros } from './components/dashboard-filtros'
@@ -75,7 +77,8 @@ async function KpiSection({
   const isVendedor = temPapel(usuario, 'vendedor')
   const kpiOpts = isVendedor ? { useLiquidoValue: true } : undefined
   try {
-    const [kpis, kpisAnt, motoMaisVendida, conciliacaoPendentes, faturamentoOS, faixasOTE, config, descontos, serieDia] = await withTimeout(
+    const [anoHoje, mesHoje, diaHoje] = hojeBrt().split('-').map(Number)
+    const [kpis, kpisAnt, motoMaisVendida, conciliacaoPendentes, faturamentoOS, faixasOTE, config, descontos, serieDia, cardMeta] = await withTimeout(
       Promise.all([
         getKPIs(filtros, kpiOpts),
         getKPIs(filtrosAnt, kpiOpts),
@@ -94,6 +97,8 @@ async function KpiSection({
           : Promise.resolve(undefined),
         // Tendência da manchete: mesma base (bruta ou líquida) do número ao lado.
         vendasPorDia(filtros, isVendedor),
+        // Meta individual (#444): só o vendedor, com a opção do grupo ligada e meta no mês; senão, nulo.
+        isVendedor ? getGrupoAtivo(usuario).then(g => cardDoVendedorNoMes(g.id, usuario.id, anoHoje, mesHoje, diaHoje)) : Promise.resolve(null),
       ]),
       25000,
     )
@@ -103,7 +108,13 @@ async function KpiSection({
         <PainelIndicadores
           entrada={{ kpis, kpisAnt, papel, isVendedor, motoMaisVendida, conciliacaoPendentes, faturamentoOS, faixasOTE, descontos }}
           serieDia={serieDia}
-          abaixoDaManchete={abaixoDaManchete}
+          semManchete={cardMeta !== null}
+          abaixoDaManchete={cardMeta ? (
+            <>
+              <MetaVendedorCard card={cardMeta} rotuloMes={MESES[mesHoje - 1].toLowerCase()} />
+              {abaixoDaManchete}
+            </>
+          ) : abaixoDaManchete}
         />
         {isVendedor && (
           <SimuladorComissaoOTE faixas={faixasOTE} comissaoPercentual={comissaoPercentual} valorInicial={kpis.faturamento} />
