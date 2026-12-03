@@ -7,6 +7,7 @@ import { GavetaDeBaixo } from '@/components/gaveta-de-baixo'
 import type { VendaComDetalhes } from '@/lib/queries/vendas'
 import type { StatusConc } from '@/lib/conciliacao-status'
 import type { SinalChecklist } from '@/lib/checklist-pendencia'
+import { aguardandoCliente } from '@/lib/assinatura/status'
 import type { DescontoDaVenda } from '@/lib/queries/descontos'
 import type { NfDaVenda } from './nf-saida-venda-dialog'
 import { LinhaDeDetalhe } from '@/components/linha-de-detalhe'
@@ -23,7 +24,7 @@ export function data(d: Date) {
 }
 
 function estadoAssinatura(s: string | null): Estado {
-  return s === 'assinado' ? 'ok' : s === 'pendente' || s === 'visualizado' ? 'andamento' : 'nada'
+  return s === 'assinado' ? 'ok' : aguardandoCliente(s) ? 'andamento' : 'nada'
 }
 
 const TEXTO_ASSINATURA: Record<Estado, string> = { ok: 'Assinado', andamento: 'Aguardando o cliente', nada: 'Não enviado' }
@@ -138,7 +139,7 @@ function textoDaChecklist(v: VendaComDetalhes): string {
   const sinal = v.checklistSinal
   if (sinal?.tipo === 'pendencia') return sinal.itensNao === 1 ? 'Assinada, com 1 item marcado NÃO' : `Assinada, com ${sinal.itensNao} itens marcados NÃO`
   if (sinal?.tipo === 'papel') return 'Em papel'
-  if (sinal?.tipo === 'naoAssinada') return 'Aguardando o cliente'
+  if (sinal?.tipo === 'naoAssinada') return TEXTO_ASSINATURA.andamento
   return textoAssinatura(v.checklistStatus)
 }
 

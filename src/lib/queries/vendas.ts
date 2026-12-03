@@ -9,6 +9,7 @@ import { vendasComCertificadoBateria } from '@/lib/queries/certificado-bateria'
 import { sinalDoChecklist, type ModoAssinatura } from '@/lib/checklist-pendencia'
 import type { VendaComChecklist } from '@/lib/checklist-vendas'
 import { INICIO_REGRA_DOCUMENTOS } from '@/lib/pendencias-venda'
+import { aguardandoCliente } from '@/lib/assinatura/status'
 
 export type PedidoComDetalhes = Awaited<ReturnType<typeof listarPedidosPorLoja>>[0]
 // A tela recebe a saída da casca: o sinal bruto não está no tipo.
@@ -123,7 +124,7 @@ export async function listarVendas(filtros?: {
       desde,
       dataVenda: l.dataVenda,
       assinadas: (checklistAssinadas ?? []).map(a => ({ ...a, assinadoEm: new Date(a.assinadoEm) })),
-      naoAssinada: l.checklistStatus === 'pendente' || l.checklistStatus === 'visualizado',
+      naoAssinada: aguardandoCliente(l.checklistStatus),
     }),
   }))
 }
