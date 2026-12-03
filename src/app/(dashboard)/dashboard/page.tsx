@@ -87,7 +87,7 @@ async function KpiSection({
     // O card vem primeiro: as consultas do cheio e da série bruta só rodam quando ele aparece (#444).
     const grupoDoVendedorP = isVendedor ? getGrupoAtivo(usuario) : null
     const cardP = grupoDoVendedorP ? grupoDoVendedorP.then(g => cardDoVendedorNoMes(g.id, usuario.id, hoje.ano, hoje.mes, hoje.dia)) : Promise.resolve(null)
-    // Comissão do painel (#512): a forma e a regra são do mês do período, quando ele é um mês inteiro; senão, do mês de hoje.
+    // Comissão do painel (#512): a forma e a regra são do mês do período (dia 1 até o fim dentro do mês); senão, do mês de hoje.
     const periodoDaComissao = mesDeReferencia(filtros, formatarMes(hoje.ano, hoje.mes))
     const forma2P = grupoDoVendedorP
       ? grupoDoVendedorP.then(g => formaDoGrupoNoMes(g.id, periodoDaComissao.mes)).then(f => f === 'forma_2')
@@ -135,7 +135,7 @@ async function KpiSection({
       ? {
           cheio: { atual: cheio.faturamento, anterior: cheioAnt.faturamento },
           percentual: percentualDaComissao(regras, papel, periodoDaComissao.mes),
-          mesInteiro: periodoDaComissao.mesInteiro,
+          dentroDoMes: periodoDaComissao.dentroDoMes,
         }
       : undefined
     const serieDia = serieDaTendencia({ comCheio: !!faturamentoCheio, bruta: serieBruta, liquida: serieLiquida })

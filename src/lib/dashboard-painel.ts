@@ -35,7 +35,7 @@ export type EntradaPainel = {
   comissaoForma2?: ComissaoForma2
 }
 
-export type ComissaoForma2 = { cheio: { atual: number; anterior: number }; percentual: number | null; mesInteiro: boolean }
+export type ComissaoForma2 = { cheio: { atual: number; anterior: number }; percentual: number | null; dentroDoMes: boolean }
 
 export type Variacao = { sentido: 'alta' | 'baixa' | 'igual'; texto: string }
 export type Manchete = { rotulo: string; valor: string; variacao: Variacao | null; anterior: string; serie: 'valor' | 'quantidade' | null; destaque?: boolean }
@@ -146,7 +146,7 @@ export function montarPainel(e: EntradaPainel): { manchete: Manchete[]; indicado
 // Trio da forma 2 sem sparkline (decisão do Luis, protótipo B2).
 const semSerie = (m: Manchete): Manchete => ({ ...m, serie: null })
 
-// Forma 2 (#512): o card Comissão e a faixa com a conta. Sem regra e fora do mês inteiro têm texto próprio, nunca zero.
+// Forma 2 (#512): o card Comissão e a faixa com a conta. Sem regra e fora de um período de um mês só têm texto próprio, nunca zero.
 const TEXTO_SEM_REGRA = 'Sem regra'
 const TEXTO_POR_MES = 'Por mês'
 const NOTA_SEM_REGRA = 'Sem regra de comissão de moto própria neste mês.'
@@ -154,7 +154,7 @@ const NOTA_POR_MES = 'A comissão é calculada por mês, como na Folha.'
 
 function montarComissaoForma2(kpis: KPIs, kpisAnt: KPIs, c: ComissaoForma2): { card: Manchete; faixa: FaixaComissao } {
   const v = calcularComissaoForma2({
-    liquido: kpis.faturamento, liquidoAnt: kpisAnt.faturamento, cheio: c.cheio.atual, percentual: c.percentual, mesInteiro: c.mesInteiro,
+    liquido: kpis.faturamento, liquidoAnt: kpisAnt.faturamento, cheio: c.cheio.atual, percentual: c.percentual, dentroDoMes: c.dentroDoMes,
   })
   const comissaoTexto = v.situacao === 'valor' ? brl(v.comissao ?? 0) : v.situacao === 'por_mes' ? TEXTO_POR_MES : TEXTO_SEM_REGRA
   const percentualTexto = c.percentual === null ? TEXTO_SEM_REGRA : `${fmtPercentual(String(c.percentual))}%`

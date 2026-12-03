@@ -8,18 +8,22 @@ const regra = (over: Partial<RegraFolha>): RegraFolha => ({
   vigenciaInicio: null, vigenciaFim: null, descricao: null, ...over,
 })
 
-test('mês de referência: período de mês inteiro usa o mês do período e conta como mês inteiro', () => {
-  assert.deepEqual(mesDeReferencia({ dataInicio: '2026-11-01', dataFim: '2026-11-30' }, '2026-12'), { mes: '2026-11', mesInteiro: true })
+test('período que começa no dia 1 e fica num só mês mostra a comissão do mês (padrão do painel: dia 1 até hoje)', () => {
+  assert.deepEqual(mesDeReferencia({ dataInicio: '2026-12-01', dataFim: '2026-12-03' }, '2026-12'), { mes: '2026-12', dentroDoMes: true })
+  assert.deepEqual(mesDeReferencia({ dataInicio: '2026-11-01', dataFim: '2026-11-30' }, '2026-12'), { mes: '2026-11', dentroDoMes: true })
 })
 
-test('mês de referência: período parcial ou que começa no meio do mês usa o mês de hoje e não é mês inteiro', () => {
-  assert.deepEqual(mesDeReferencia({ dataInicio: '2026-12-01', dataFim: '2026-12-15' }, '2026-12'), { mes: '2026-12', mesInteiro: false })
-  assert.deepEqual(mesDeReferencia({ dataInicio: '2026-11-15', dataFim: '2026-12-15' }, '2026-12'), { mes: '2026-12', mesInteiro: false })
+test('período que começa depois do dia 1 (dia 5 até hoje) não mostra a comissão: usa o mês de hoje e avisa', () => {
+  assert.deepEqual(mesDeReferencia({ dataInicio: '2026-12-05', dataFim: '2026-12-10' }, '2026-12'), { mes: '2026-12', dentroDoMes: false })
 })
 
-test('mês de referência: fevereiro bissexto fecha em 29 e não em 28', () => {
-  assert.equal(mesDeReferencia({ dataInicio: '2028-02-01', dataFim: '2028-02-29' }, '2026-12').mesInteiro, true)
-  assert.equal(mesDeReferencia({ dataInicio: '2028-02-01', dataFim: '2028-02-28' }, '2026-12').mesInteiro, false)
+test('período que atravessa dois meses não mostra a comissão, mesmo começando no dia 1', () => {
+  assert.deepEqual(mesDeReferencia({ dataInicio: '2026-11-01', dataFim: '2026-12-03' }, '2026-12'), { mes: '2026-12', dentroDoMes: false })
+})
+
+test('período de dia 1 a 28 de fevereiro bissexto fica num só mês; semana avulsa no meio do mês não', () => {
+  assert.equal(mesDeReferencia({ dataInicio: '2028-02-01', dataFim: '2028-02-28' }, '2026-12').dentroDoMes, true)
+  assert.equal(mesDeReferencia({ dataInicio: '2026-12-08', dataFim: '2026-12-14' }, '2026-12').dentroDoMes, false)
 })
 
 test('percentual: vale a regra de moto própria vigente; regra de peças não entra', () => {
@@ -52,19 +56,19 @@ test('percentual: duas regras de moto própria no mês não somam; vale a de vig
   assert.equal(percentualDaComissao(regras, 'vendedor', '2026-11'), 2)
 })
 
-test('forma 2, mês inteiro: comissão é o líquido da comissão vezes o percentual; taxas são cheio menos líquido', () => {
-  const r = calcularComissaoForma2({ liquido: 183040, liquidoAnt: 156750, cheio: 201570, percentual: 1, mesInteiro: true })
+test('forma 2, dentro do mês: comissão é o líquido da comissão vezes o percentual; taxas são cheio menos líquido', () => {
+  const r = calcularComissaoForma2({ liquido: 183040, liquidoAnt: 156750, cheio: 201570, percentual: 1, dentroDoMes: true })
   assert.deepEqual(r, { situacao: 'valor', comissao: 1830.4, comissaoAnt: 1567.5, taxas: 18530 })
 })
 
-test('forma 2, mês inteiro sem regra: situação "sem_regra" e comissão nula (nunca zero)', () => {
-  const r = calcularComissaoForma2({ liquido: 1000, liquidoAnt: 0, cheio: 1000, percentual: null, mesInteiro: true })
+test('forma 2, dentro do mês sem regra: situação "sem_regra" e comissão nula (nunca zero)', () => {
+  const r = calcularComissaoForma2({ liquido: 1000, liquidoAnt: 0, cheio: 1000, percentual: null, dentroDoMes: true })
   assert.equal(r.situacao, 'sem_regra')
   assert.equal(r.comissao, null)
 })
 
 test('forma 2, período que não é mês inteiro: situação "por_mes" e comissão nula, mesmo com regra', () => {
-  const r = calcularComissaoForma2({ liquido: 1000, liquidoAnt: 0, cheio: 1000, percentual: 1, mesInteiro: false })
+  const r = calcularComissaoForma2({ liquido: 1000, liquidoAnt: 0, cheio: 1000, percentual: 1, dentroDoMes: false })
   assert.equal(r.situacao, 'por_mes')
   assert.equal(r.comissao, null)
 })

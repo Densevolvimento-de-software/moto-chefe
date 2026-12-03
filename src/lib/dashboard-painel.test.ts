@@ -126,7 +126,7 @@ test('sócio com papel extra vendedor: filtro vazio é a visão do grupo, sem ca
 const kpisForma2 = { ...kpis, totalVendas: 7, faturamento: 183040 }
 const kpisAntForma2 = { ...kpisAnt, faturamento: 156750 }
 const forma2 = (over: Partial<NonNullable<EntradaPainel['comissaoForma2']>> = {}): EntradaPainel['comissaoForma2'] => ({
-  cheio: { atual: 201570, anterior: 188900 }, percentual: 1, mesInteiro: true, ...over,
+  cheio: { atual: 201570, anterior: 188900 }, percentual: 1, dentroDoMes: true, ...over,
 })
 const vendedorForma2 = (over: Partial<EntradaPainel> = {}): EntradaPainel => ({
   ...base, papel: 'vendedor', isVendedor: true, kpis: kpisForma2, kpisAnt: kpisAntForma2, comissaoForma2: forma2(), ...over,
@@ -165,8 +165,8 @@ test('forma 2 sem regra de moto no mês: o card e a faixa dizem "Sem regra", nun
   assert.equal(p.faixaComissao?.nota, 'Sem regra de comissão de moto própria neste mês.')
 })
 
-test('forma 2 em período que não é mês inteiro: comissão diz "Por mês" e a nota explica, como na Folha', () => {
-  const p = montarPainel(vendedorForma2({ comissaoForma2: forma2({ mesInteiro: false }) }))
+test('forma 2 em período que não fica num mês só: comissão diz "Por mês" e a nota explica, como na Folha', () => {
+  const p = montarPainel(vendedorForma2({ comissaoForma2: forma2({ dentroDoMes: false }) }))
   assert.equal(p.manchete[2].valor, 'Por mês')
   assert.equal(p.manchete[2].variacao, null)
   assert.equal(p.faixaComissao?.nota, 'A comissão é calculada por mês, como na Folha.')
