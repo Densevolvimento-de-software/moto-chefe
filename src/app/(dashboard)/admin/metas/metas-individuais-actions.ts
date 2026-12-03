@@ -8,9 +8,10 @@ import {
   ehVendedorDoGrupo, gravarLoteDeMetas, gravarMetaIndividual, idsDosVendedoresDoGrupo, linhaDoVendedorNoMes, linhasDoMesDoGrupo,
 } from '@/lib/metas-individuais-banco'
 import {
-  lerMes, lerPedidoDeMeta, MENSAGEM_VENDEDOR_NAO_ENCONTRADO, podeDefinirMetas, type LinhaDaMeta,
+  lerMes, lerPedidoDeMeta, MENSAGEM_VENDEDOR_NAO_ENCONTRADO, podeDefinirMetas, ROTA_DEFINIR_METAS_INDIVIDUAIS, type LinhaDaMeta,
 } from '@/lib/metas-individuais'
 import { conferirVendedoresDoLote, lerLoteDeMetas } from '@/lib/metas-individuais-lote'
+import { podeAcessarComLiberacao } from '@/lib/navegacao-servidor'
 import { acao, RecusaUsuario, type ResultadoAction } from '@/lib/resultado-action'
 
 const MENSAGEM_SEM_PERMISSAO = 'Sem permissão'
@@ -67,9 +68,10 @@ export async function metasIndividuaisDoMesAction(ano: unknown, mes: unknown): P
 export async function salvarMetasIndividuaisDoMesAction(ano: unknown, mes: unknown, linhas: unknown): Promise<ResultadoAction> {
   return acao(async () => {
     const usuario = await getUsuarioLogado()
-    if (!podeDefinirMetas(usuario.papel)) throw new RecusaUsuario(MENSAGEM_SEM_PERMISSAO)
     const grupo = await grupoDoUsuario(usuario)
     if (!grupo || !(await grupoTemMetasIndividuais(grupo.id))) throw new RecusaUsuario(MENSAGEM_OPCAO_DESLIGADA)
+    // A mesma decisão da página e do menu (item, papel, modulosBloqueados, papeisExtras): #443 r1, B1.
+    if (!(await podeAcessarComLiberacao(usuario, ROTA_DEFINIR_METAS_INDIVIDUAIS))) throw new RecusaUsuario(MENSAGEM_SEM_PERMISSAO)
     const lote = lerLoteDeMetas(ano, mes, linhas)
     if (!lote.ok) throw new RecusaUsuario(lote.erro)
     const conferido = conferirVendedoresDoLote(lote.pedidos, await idsDosVendedoresDoGrupo(grupo.id))

@@ -367,3 +367,24 @@ test('lote: campo forjado numa linha (grupo de outra Conta) é ignorado; a linha
   const [autor] = await execRows(sql`select atualizado_por as autor from metas_individuais where grupo_id = ${a.grupoId} and usuario_id = ${vendedor}`)
   assert.equal((autor as { autor: string }).autor, admin)
 })
+
+// Mesma decisão do menu e da página (#443 r1, B1): o item bloqueado para o usuário ou o papel extra valem igual.
+test('lote: admin_socio com o item bloqueado no seu cadastro não grava: "Sem permissão", nada no banco', async () => {
+  const { a, admin, vendedor } = await semearPar()
+  await ligar(a.grupoId)
+  await db.execute(sql`update usuarios set modulos_bloqueados = array['definir-metas-individuais']::text[] where id = ${admin}`)
+  logadoComo = admin
+  assert.deepEqual(await actions.salvarMetasIndividuaisDoMesAction(MES.ano, MES.mes, [{ usuarioId: vendedor, valor: 15000 }]),
+    { ok: false, erro: 'Sem permissão' })
+  assert.equal(await metaNoBanco(a.grupoId, vendedor), null)
+})
+
+test('lote: vendedor com o papel extra admin_socio (o menu mostra o item) grava a meta do grupo', async () => {
+  const { a, vendedor, outroVendedor } = await semearPar()
+  await ligar(a.grupoId)
+  await db.execute(sql`update usuarios set papeis_extras = array['admin_socio']::text[] where id = ${vendedor}`)
+  logadoComo = vendedor
+  assert.deepEqual(await actions.salvarMetasIndividuaisDoMesAction(MES.ano, MES.mes, [{ usuarioId: outroVendedor, valor: 9000 }]),
+    { ok: true, dados: undefined })
+  assert.equal(await metaNoBanco(a.grupoId, outroVendedor), 9000)
+})
