@@ -29,7 +29,10 @@ export function pendenciasDasVendas(vendas: readonly VendaParaPendencia[], desde
   })
 }
 
-/** Quadro do topo. Tratadas fica zero até a #450 (tratar o NÃO): hoje todo NÃO está aberto. */
+/**
+ * Quadro do topo. `comPendencia` e `abertas` são o tamanho da lista: o teste da contagem prova só que tela e lista
+ * batem. Quem decide o que entra é itensPendentes. Tratadas fica zero até a #450 (tratar o NÃO): hoje todo NÃO está aberto.
+ */
 export function metricasDasPendencias(pendencias: readonly PendenciaChecklist[]) {
   return { comPendencia: pendencias.length, abertas: pendencias.length, tratadas: 0 }
 }
