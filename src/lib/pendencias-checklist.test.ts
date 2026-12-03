@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import type { AssinaturaChecklist } from './checklist-pendencia'
-import { lojasDoModulo, metricasDasPendencias, pendenciasDasVendas, type VendaParaPendencia } from './pendencias-checklist'
+import { metricasDasPendencias, pendenciasDasVendas, type VendaParaPendencia } from './pendencias-checklist'
 
 // Datas literais (Brasília = UTC-3), para o teste não depender da função que ele testa.
 const DESDE = new Date('2026-08-12T03:00:00.000Z')
@@ -17,18 +17,6 @@ const digital = (respostas: unknown, assinadoEm = '2026-09-02T10:00:00Z'): Assin
 const venda = (over: Partial<VendaParaPendencia> = {}): VendaParaPendencia => ({
   id: 'venda-1', numero: 31601, dataVenda: DEPOIS, lojaNome: 'Loja A', modelo: 'S3 Urban',
   clienteNome: 'Cliente', assinadas: [digital(COM_NAO)], ...over,
-})
-
-test('aux_adm vê só a própria loja', () => {
-  assert.deepEqual(lojasDoModulo({ papel: 'aux_adm', lojaId: 'loja-a' }, ['loja-a', 'loja-b']), ['loja-a'])
-})
-
-test('aux_adm sem loja não vê nenhuma', () => {
-  assert.deepEqual(lojasDoModulo({ papel: 'aux_adm', lojaId: null }, ['loja-a']), [])
-})
-
-test('admin vê as lojas do grupo ativo', () => {
-  assert.deepEqual(lojasDoModulo({ papel: 'admin_socio', lojaId: null }, ['loja-a', 'loja-b']), ['loja-a', 'loja-b'])
 })
 
 test('entram só as vendas com NÃO, com o texto dos itens marcados', () => {

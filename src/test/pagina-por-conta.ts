@@ -61,7 +61,8 @@ export function paginaPorConta(prefixo: string) {
         id, papel, lojaId: grupoInteiro ? null : base.lojaId, gruposAcesso: grupoInteiro ? [base.grupoId] : [],
         contaId: base.contaId, grupoLiberado: null, papeisExtras: extras,
       }
-      grupoNoCookie = undefined
+      // admin_geral escolhe o grupo pelo seletor (cookie `grupoAtivo`); sem ele cairia em qualquer grupo do banco.
+      grupoNoCookie = papel === 'admin_geral' ? base.grupoId : undefined
       return renderToStaticMarkup(createElement('div', null, await pagina()))
     },
   }

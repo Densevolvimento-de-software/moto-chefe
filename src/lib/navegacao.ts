@@ -105,7 +105,7 @@ export const CATEGORIAS: { slug: Slug; nome: string; icon: LucideIcon }[] = [
 ]
 
 const SUPER:     Papel[] = ['admin_geral']
-const ADMINS:    Papel[] = [...SUPER, 'admin_socio']
+export const ADMINS: Papel[] = [...SUPER, 'admin_socio']
 const GESTORES:  Papel[] = [...ADMINS, 'aux_adm']
 const COMERCIAL: Papel[] = [...GESTORES, 'vendedor']
 const TODOS:     Papel[] = [...COMERCIAL, 'mecanico']

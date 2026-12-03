@@ -8,7 +8,7 @@ import { INICIO_REGRA_DOCUMENTOS } from '@/lib/pendencias-venda'
 import { pendenciasDasVendas, type PendenciaChecklist } from '@/lib/pendencias-checklist'
 import { checklistAssinadasDaVenda } from '@/lib/queries/checklist-assinadas'
 
-// Lojas vêm do servidor (lojasDoModulo), nunca da tela. Corte e regra estão em pendenciasDasVendas.
+// Lojas vêm do servidor (lojaIdsDoEscopo), nunca da tela. Corte e regra estão em pendenciasDasVendas.
 export async function listarPendenciasChecklist(lojaIds: readonly string[]): Promise<PendenciaChecklist[]> {
   if (lojaIds.length === 0) return []
   const desde = inicioDoDiaBrt(INICIO_REGRA_DOCUMENTOS)

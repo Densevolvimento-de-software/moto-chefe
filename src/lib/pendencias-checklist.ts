@@ -20,12 +20,6 @@ export type PendenciaChecklist = {
   itens: string[]
 }
 
-/** Lojas do módulo: o aux_adm vê só a própria loja; admin, as do grupo ativo. */
-export function lojasDoModulo(usuario: { papel: string; lojaId: string | null }, lojasDoGrupo: readonly string[]): string[] {
-  if (usuario.papel === 'aux_adm') return usuario.lojaId ? [usuario.lojaId] : []
-  return [...lojasDoGrupo]
-}
-
 /** Vendas com NÃO na checklist que vale. Corte, papel e checklist refeita são as do selo (#448). */
 export function pendenciasDasVendas(vendas: readonly VendaParaPendencia[], desde: Date): PendenciaChecklist[] {
   return vendas.flatMap(v => {
