@@ -14,7 +14,7 @@ import { vendasComCertificadoBateria } from '@/lib/queries/certificado-bateria'
 import { situacaoNfDaVenda } from '@/lib/assinatura/consulta'
 import { motivoBloqueioNf } from '@/lib/assinatura/nf'
 import { normalizarCest } from '@/lib/nfe-fiscal'
-import { anosDaObservacao, observacaoDaNota, observacaoDoPayload, observacaoEditada, observacoesVendaMoto, type DadosObservacaoMoto } from '@/lib/nfe-observacoes'
+import { anosDaObservacao, observacaoDaNota, observacaoDoPayload, observacoesVendaMoto, tentativaEditada, type DadosObservacaoMoto } from '@/lib/nfe-observacoes'
 import { difalDaVenda, montarNfeVendaMoto, type DadosVendaMoto, type RegraSaida } from '@/lib/notagateway/payload'
 import { compradorParaDifal, vendaExigeDifal, type EntradaDifal } from '@/lib/notagateway/difal'
 import { formaPagamentoNfe, idExternoNfe, pendenciasDaVenda, tipoPessoa, type PagamentoMova } from '@/lib/notagateway/venda'
@@ -400,7 +400,7 @@ export async function previsualizarNfePropriaAction(motoId: string): Promise<Pre
       renave: e.renave,
       renaveOrigem: e.renaveOrigem,
       transporteAnterior: e.renaveExigido ? transporteDoPayload(recusa) : null,
-      observacaoAnterior: observacaoEditada(observacaoDoPayload(recusa), e.observacao),
+      observacaoAnterior: tentativaEditada(observacaoDoPayload(recusa), e.dadosObservacao, e.observacao),
       anosAnteriores: anosDaObservacao(observacaoDoPayload(recusa)),
       resumo,
       notas,
