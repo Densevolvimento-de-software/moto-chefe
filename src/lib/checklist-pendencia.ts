@@ -55,8 +55,16 @@ export function sinalDoChecklist({ desde, dataVenda, assinadas, naoAssinada }: {
   assinadas: readonly AssinaturaChecklist[]
   naoAssinada: boolean
 }): SinalChecklist {
+  return sinalDaVigente({ desde, dataVenda, vigente: checklistVigente(assinadas), naoAssinada })
+}
+
+function sinalDaVigente({ desde, dataVenda, vigente, naoAssinada }: {
+  desde: Date
+  dataVenda: Date
+  vigente: AssinaturaChecklist | null
+  naoAssinada: boolean
+}): SinalChecklist {
   if (tempo(dataVenda) < tempo(desde)) return null
-  const vigente = checklistVigente(assinadas)
   if (vigente === null) return naoAssinada ? { tipo: 'naoAssinada' } : null
   if (vigente.modo === 'papel') return { tipo: 'papel' }
   const itensNao = itensMarcadosNao(vigente.respostas).length
@@ -69,8 +77,9 @@ export function itensPendentes({ desde, dataVenda, assinadas }: {
   dataVenda: Date
   assinadas: readonly AssinaturaChecklist[]
 }): string[] {
-  if (sinalDoChecklist({ desde, dataVenda, assinadas, naoAssinada: false })?.tipo !== 'pendencia') return []
-  return itensMarcadosNao(checklistVigente(assinadas)?.respostas)
+  const vigente = checklistVigente(assinadas)
+  if (sinalDaVigente({ desde, dataVenda, vigente, naoAssinada: false })?.tipo !== 'pendencia') return []
+  return itensMarcadosNao(vigente?.respostas)
 }
 
 /** A subconsulta traz `assinadoEm` como texto (json); a regra compara datas. */
