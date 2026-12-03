@@ -10,6 +10,8 @@ import { PAPEIS_VENDE } from '@/lib/papeis-vende'
 import { listarModelosDaConta, nomeDoModeloNaLoja } from '@/lib/modelos-da-conta'
 import { listarOrigensAtivasDoGrupo } from '@/lib/queries/origens-venda'
 import { listarPedidosPorLoja, listarTodosPedidos, listarVendas } from '@/lib/queries/vendas'
+import { checklistDasVendas } from '@/lib/checklist-vendas'
+import { lojasOndeVale } from '@/lib/lojas-onde-vale'
 import { listarAprovacoesPendentes } from '@/lib/queries/motos'
 import { db } from '@/lib/db'
 import { motos, modelos, lojas } from '@/lib/db/schema'
@@ -116,7 +118,7 @@ export default async function VendasPage({
   const dataInicio = params.de  ?? dataDefault30Dias()
   const dataFim    = params.ate ?? undefined
 
-  const [pedidos, vendasList, motosDisponiveis, lojasOpts, modelosOpts, vendedoresOpts, aprovacoesPendentes, podeAprovarValorMinimo] = await Promise.all([
+  const [pedidos, vendasDoBanco, motosDisponiveis, lojasOpts, modelosOpts, vendedoresOpts, aprovacoesPendentes, podeAprovarValorMinimo] = await Promise.all([
     isAdmin ? listarTodosPedidos(lojaIdsGrupo) : listarPedidosPorLoja(usuario.lojaId!),
     listarVendas({
       lojaId:      lojaValues,
@@ -154,6 +156,7 @@ export default async function VendasPage({
   const podeAprovarSensivel = await podeAprovarPagamentoSensivelNoGrupoAtivo(usuario)
   // Só quem pode desfazer vê o quadro: o Editar moto que marca a venda é só de sócio e admin (#544).
   const vendidasSemVenda = isAdmin ? await listarMotosVendidasSemVenda(await contaDoGrupoAtivo(usuario), lojaIdsGrupo) : []
+  const vendasList = await checklistDasVendas(usuario, vendasDoBanco)
 
   const pendentes   = pedidos.filter(p => p.status === 'pendente')
   const concStats   = podeConciliacao ? calcConcStats(vendasList) : null
@@ -164,7 +167,7 @@ export default async function VendasPage({
   const podeVerDescontos = podeConciliacao
   // Mesma regra da action de editar, uma vez por loja das vendas listadas.
   const lojasDasVendas = [...new Set(vendasList.map(v => v.lojaId))]
-  const lojasEditaveis = new Set((await Promise.all(lojasDasVendas.map(async id => (await podeEditarVendaDaLoja(usuario, id)) ? id : null))).filter((id): id is string => id !== null))
+  const lojasEditaveis = await lojasOndeVale(lojasDasVendas, id => podeEditarVendaDaLoja(usuario, id))
   const descontos = podeVerDescontos
     ? await descontosDasVendas(vendasList.map(v => v.id))
     : undefined
