@@ -1,3 +1,5 @@
+import { somarMeses } from '@/lib/mes-ano'
+
 // ─── Fatura de cartão de crédito lida do Open Finance ────────────────────────
 //
 // Ler os lançamentos é fácil; dizer a QUE FATURA cada um pertence é que não é.
@@ -85,18 +87,6 @@ function mesDe(dataISO: string): string {
   return dataISO.slice(0, 7)
 }
 
-/**
- * Mês seguinte ao de uma data 'YYYY-MM-DD' ou 'YYYY-MM', em 'YYYY-MM'.
- *
- * Aritmética em string, sem Date: `new Date('2026-01-31')` mais um mês cai em
- * março, e aqui o dia não importa — só o mês.
- */
-function mesSeguinte(data: string): string {
-  const ano = Number(data.slice(0, 4))
-  const mes = Number(data.slice(5, 7))
-  return mes === 12 ? `${ano + 1}-01` : `${ano}-${String(mes + 1).padStart(2, '0')}`
-}
-
 /** Mesmo dia do mês anterior, em 'YYYY-MM-DD'. Serve de piso de janela. */
 function umMesAntes(data: string): string {
   const ano = Number(data.slice(0, 4))
@@ -147,7 +137,7 @@ export function refDaFatura(
   // Ciclo padrão do cartão: fecha no dia 1º e vence no 11 do mesmo mês. Compra
   // do dia 1º ainda cai na fatura deste mês; do dia 2 em diante, na do mês que
   // vem. Só chega aqui compra velha, de fatura que o banco não devolve mais.
-  return data.slice(8, 10) === '01' ? mesDe(data) : mesSeguinte(data)
+  return data.slice(8, 10) === '01' ? mesDe(data) : somarMeses(mesDe(data), 1)
 }
 
 /** Agrupa por cartão, do que mais gastou para o que menos gastou. */
