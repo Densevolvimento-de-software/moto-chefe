@@ -49,7 +49,7 @@ async function contarMetas(usuarioId: string): Promise<number> {
   return r.rows[0].n
 }
 
-test('B1: vendedor com meta e opção ligada recebe o card, com o já vendido líquido da venda conciliada', async () => {
+test('B1: vendedor com meta e opção ligada recebe o card, com o já vendido em valor cheio mesmo com a venda conciliada', async () => {
   const base = await semearGrupo('CB1')
   await ligarOpcao(base.grupoId, true)
   const { autor, vendedor } = await semearPessoas(base)
@@ -60,8 +60,8 @@ test('B1: vendedor com meta e opção ligada recebe o card, com o já vendido l�
     values (${base.grupoId}, 'cielo', '2026-12-10', ${randomUUID()}, 10000, 9700, 'credito', ${venda}, true)`)
   const c = await casca.cardDoVendedorNoMes(base.grupoId, vendedor, DEZ15.ano, DEZ15.mes, DEZ15.dia)
   assert.equal(c?.meta, 15000)
-  assert.equal(c?.vendido, 9700)
-  assert.equal(c?.faltam, 5300)
+  assert.equal(c?.vendido, 10000)
+  assert.equal(c?.faltam, 5000)
 })
 
 test('B2: venda sem conciliação conta pelo valor cheio no já vendido', async () => {
