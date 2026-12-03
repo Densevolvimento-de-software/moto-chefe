@@ -14,15 +14,13 @@ export function mesDeReferencia(periodo: { dataInicio: string; dataFim: string }
   return { mes: dentroDoMes ? mesDoInicio : hojeMes, dentroDoMes }
 }
 
-// Percentual da regra de moto própria vigente no mês, em pontos (1,5 = 1,5%). Não soma regras: se houver mais de
-// uma, vale a de vigência mais recente. Null quando não há regra, que não é zero.
+// Percentual de moto própria vigente no mês, em pontos (1,5 = 1,5%). Soma as regras vigentes, como a Folha paga cada
+// uma sobre a mesma base. Null quando não há regra, que não é zero.
 export function percentualDaComissao(regras: readonly RegraFolha[], papel: string, mes: string): number | null {
   const vigentes = regras.filter(r => r.tipo === 'comissao' && ehMotoPropria(r, papel) && regraVigenteNoMes(r, mes))
-  const maisRecente = vigentes.reduce<RegraFolha | null>(
-    (ultima, r) => (!ultima || (r.vigenciaInicio ?? '') > (ultima.vigenciaInicio ?? '') ? r : ultima),
-    null,
-  )
-  return maisRecente ? parseFloat(maisRecente.percentual) || 0 : null
+  if (vigentes.length === 0) return null
+  const soma = vigentes.reduce((total, r) => total + (parseFloat(r.percentual) || 0), 0)
+  return Math.round(soma * 1000) / 1000
 }
 
 // Forma 2: a comissão sai do líquido da comissão (cheio menos o que a conciliação descontou). Taxas = cheio − líquido.

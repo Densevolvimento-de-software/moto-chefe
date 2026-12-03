@@ -2,6 +2,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { RegraFolha } from './folha'
 import { calcularComissaoForma2, mesDeReferencia, percentualDaComissao } from './comissao-painel'
+import { calcularRegrasFolha } from './folha'
+import { centavos } from './centavos'
 
 const regra = (over: Partial<RegraFolha>): RegraFolha => ({
   id: 'r', usuarioId: 'u', tipo: 'comissao', base: 'proprias_motos', percentual: '1.000',
@@ -51,9 +53,17 @@ test('percentual: regra com vigência a partir do mês e regra sempre vigente va
   assert.equal(percentualDaComissao([regra({ vigenciaInicio: null, percentual: '1.000' })], 'vendedor', '2026-11'), 1)
 })
 
-test('percentual: duas regras de moto própria no mês não somam; vale a de vigência mais recente', () => {
+test('percentual: duas regras de moto própria vigentes no mês somam, como a Folha paga', () => {
   const regras = [regra({ vigenciaInicio: null, percentual: '1.000' }), regra({ vigenciaInicio: '2026-11', percentual: '2.000' })]
-  assert.equal(percentualDaComissao(regras, 'vendedor', '2026-11'), 2)
+  assert.equal(percentualDaComissao(regras, 'vendedor', '2026-11'), 3)
+})
+
+test('paridade com a Folha: com duas regras de moto própria, a comissão do painel é a que a Folha calcula', () => {
+  const regras = [regra({ percentual: '1.000' }), regra({ base: 'padrao', percentual: '0.500' })]
+  const liquido = 183040
+  const folha = calcularRegrasFolha(regras, 'vendedor', { propriasMotos: liquido, propriasPecas: 0, propriosServicos: 0, lojaMotos: 0, lojaPecas: 0, lojaServicos: 0 }, '2026-11').comissao
+  const painel = calcularComissaoForma2({ liquido, liquidoAnt: 0, cheio: liquido, percentual: percentualDaComissao(regras, 'vendedor', '2026-11'), dentroDoMes: true })
+  assert.equal(painel.comissao, centavos(folha))
 })
 
 test('forma 2, dentro do mês: comissão é o líquido da comissão vezes o percentual; taxas são cheio menos líquido', () => {
