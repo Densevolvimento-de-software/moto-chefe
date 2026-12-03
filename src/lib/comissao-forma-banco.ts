@@ -6,7 +6,7 @@ import { formaComissaoGrupo } from '@/lib/db/schema'
 import { registrarAcaoSensivel } from '@/lib/log-acoes'
 import { gravarOpcaoDoGrupo, grupoParaGravar } from '@/lib/metas-individuais-opcao-banco'
 import { MENSAGEM_GRUPO_NAO_ENCONTRADO } from '@/lib/metas-individuais-opcao'
-import { mesDaVigencia, planejarTrocaDeForma, type FormaComissao, type LinhaDeForma } from '@/lib/comissao-forma'
+import { formaVigenteNoMes, mesDaVigencia, planejarTrocaDeForma, type FormaComissao, type LinhaDeForma } from '@/lib/comissao-forma'
 import type { ResultadoAction } from '@/lib/resultado-action'
 
 type Leitor = Pick<typeof db, 'select'>
@@ -17,6 +17,11 @@ async function linhasDoGrupo(exec: Leitor, grupoId: string): Promise<LinhaDeForm
     .from(formaComissaoGrupo)
     .where(eq(formaComissaoGrupo.grupoId, grupoId))
   return rows.map(r => ({ vigenciaInicio: r.vigenciaInicio, forma: r.forma as FormaComissao }))
+}
+
+// Forma vigente do grupo no mês 'YYYY-MM' (a regra pura está em comissao-forma.ts). Sem linha, sem forma.
+export async function formaDoGrupoNoMes(grupoId: string, mes: string, exec: Leitor = db): Promise<FormaComissao> {
+  return formaVigenteNoMes(await linhasDoGrupo(exec, grupoId), mes)
 }
 
 export async function trocarFormaComissao(
