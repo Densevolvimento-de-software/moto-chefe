@@ -3,7 +3,8 @@
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { sql } from 'drizzle-orm'
+import { eq, sql } from 'drizzle-orm'
+import { vendas } from '@/lib/db/schema'
 import { semearContaBase, semearLoja, semearModelo, semearUsuario } from '@/test/semear-conta'
 import { semearLinhaDaMaquininha, semearVendaMoto } from '@/test/semear-alvos-conciliacao'
 
@@ -18,10 +19,12 @@ type Db = typeof import('@/lib/db')
 type Tx = Parameters<Parameters<Db['db']['transaction']>[0]>[0]
 let db: Db['db']
 let estimaMod: typeof import('@/lib/comissao-estimada-banco')
+let valorMod: typeof import('@/lib/queries/valor-liquido')
 
 before(async () => {
   ;({ db } = await import('@/lib/db'))
   estimaMod = await import('@/lib/comissao-estimada-banco')
+  valorMod = await import('@/lib/queries/valor-liquido')
 })
 after(async () => { await (globalThis as { __pgPool?: { end(): Promise<void> } }).__pgPool?.end() })
 
@@ -104,5 +107,26 @@ test('filtro de loja: com a loja no filtro, a venda de outra loja do mesmo grupo
     const daLoja = { ...PERIODO, lojaId: [a.lojaId] }
     assert.deepEqual(await estimaMod.estimativaDoVendedor(a.grupoId, vendA, daLoja, tx), { desconto: 30, vendasPendentes: 1, semTaxa: [] })
     assert.deepEqual(await estimaMod.estimativaDoVendedor(a.grupoId, vendA, PERIODO, tx), { desconto: 60, vendasPendentes: 2, semTaxa: [] })
+  })
+})
+
+test('cobertura parcial: a comissão e a estimativa não contam a mesma parte da venda', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const { a, vendA, modeloId } = await semear(tx)
+    const pagamentos = [
+      { tipo: 'cartao_credito', valor: 1000, parcelas: 1, operadora: 'stone' },
+      { tipo: 'cartao_credito', valor: 500, parcelas: 1, operadora: 'stone' },
+    ]
+    const venda = await semearVendaMoto(tx, { lojaId: a.lojaId, usuarioId: vendA, modeloId, em: EM }, pagamentos, { valor: 1500 })
+    const linha = await semearLinhaDaMaquininha(tx, a.grupoId, { valor: 1000, alvo: { tipo: 'moto', id: venda }, tipo: 'credito' })
+    await tx.execute(sql`update conciliacoes_cartao set valor_liquido = 970 where id = ${linha}`)
+    // Forma de agregado, como a do painel e da folha: sem ele o id da subconsulta sai sem qualificar e casa com a conciliação.
+    const [{ liquido }] = await tx.select({ liquido: sql<string>`sum(${valorMod.valorLiquidoDaComissaoExpr()})` }).from(vendas).where(eq(vendas.id, venda))
+    const estimativa = await estimaMod.estimativaDoVendedor(a.grupoId, vendA, PERIODO, tx)
+    // 1500 − 1000 (bruto conciliado) + 970 (líquido conciliado): a parte de 500 ainda entra cheia na comissão.
+    assert.equal(Number(liquido), 1470)
+    // Só os 500 pendentes entram na estimativa, a 3%. Os 1000 conciliados não são descontados de novo.
+    assert.deepEqual(estimativa, { desconto: 15, vendasPendentes: 1, semTaxa: [] })
+    assert.equal(Number(liquido) - estimativa.desconto, 1455)
   })
 })
