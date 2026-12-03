@@ -1,31 +1,40 @@
 import { Kpi } from '@/components/kpi'
-import { diaBrt } from '@/lib/data-venda'
-import type { PendenciaChecklist } from '@/lib/pendencias-checklist'
+import { diaBrt, inicioDoDiaBrt } from '@/lib/data-venda'
+import { metricasDasPendencias, type PendenciaChecklist } from '@/lib/pendencias-checklist'
+import { INICIO_REGRA_DOCUMENTOS } from '@/lib/pendencias-venda'
 
-type Metricas = { comPendencia: number; abertas: number; tratadas: number }
+type Metricas = ReturnType<typeof metricasDasPendencias>
+
+const DESDE = diaBrt(inicioDoDiaBrt(INICIO_REGRA_DOCUMENTOS).toISOString())
+const SEM_MODELO = 'Modelo não informado'
 
 export function PendenciasTela({ metricas, pendencias }: { metricas: Metricas; pendencias: readonly PendenciaChecklist[] }) {
   return (
     <div className="space-y-6">
       <header className="space-y-1">
         <h1 className="text-2xl font-semibold text-foreground">Pendências de checklist</h1>
-        <p className="text-sm text-muted-foreground">Vendas com item marcado NÃO na checklist de entrega assinada.</p>
+        <p className="text-sm text-muted-foreground">
+          Vendas em que o cliente marcou NÃO em alguma pergunta da checklist de entrega. Conta desde {DESDE}, pela data da venda.
+        </p>
       </header>
 
-      <div className="-mx-4 flex snap-x gap-2 overflow-x-auto px-4 pb-1 lg:mx-0 lg:grid lg:grid-cols-3 lg:gap-3 lg:overflow-visible">
-        <Kpi tom="neutro" titulo="Com pendência" valor={metricas.comPendencia} />
-        <Kpi tom="aviso" titulo="Abertas" valor={metricas.abertas} />
-        <Kpi tom="neutro" titulo="Tratadas" valor={metricas.tratadas} />
+      <div className="grid grid-cols-3 gap-2 lg:gap-3">
+        <Kpi faixa={false} tom="neutro" titulo="Com pendência" valor={metricas.comPendencia} />
+        <Kpi faixa={false} tom="aviso" titulo="Abertas" valor={metricas.abertas} />
+        <Kpi faixa={false} tom="neutro" titulo="Tratadas" valor={metricas.tratadas} />
       </div>
 
-      {pendencias.length === 0 ? (
-        <p className="rounded-lg border border-border bg-card p-4 text-sm text-muted-foreground">Nenhuma venda com pendência.</p>
-      ) : (
-        <>
-          <TabelaDePendencias pendencias={pendencias} />
-          <CartoesDePendencias pendencias={pendencias} />
-        </>
-      )}
+      <section className="space-y-3">
+        <h2 className="text-base font-semibold text-foreground">Abertas ({pendencias.length})</h2>
+        {pendencias.length === 0 ? (
+          <p className="rounded-lg border border-border bg-card p-4 text-sm text-muted-foreground">Nenhuma venda com pendência.</p>
+        ) : (
+          <>
+            <TabelaDePendencias pendencias={pendencias} />
+            <CartoesDePendencias pendencias={pendencias} />
+          </>
+        )}
+      </section>
     </div>
   )
 }
@@ -58,7 +67,7 @@ function TabelaDePendencias({ pendencias }: { pendencias: readonly PendenciaChec
               <td className="whitespace-nowrap px-3 py-2 text-muted-foreground">{diaBrt(p.dataVenda.toISOString())}</td>
               <td className="whitespace-nowrap px-3 py-2">{p.lojaNome}</td>
               <td className="px-3 py-2">
-                <span className="block font-medium text-foreground">{p.modelo}</span>
+                <span className="block font-medium text-foreground">{p.modelo ?? SEM_MODELO}</span>
                 <span className="text-muted-foreground">{p.clienteNome}</span>
               </td>
               <td className="px-3 py-2"><ItensNao itens={p.itens} /></td>
@@ -79,7 +88,7 @@ function CartoesDePendencias({ pendencias }: { pendencias: readonly PendenciaChe
             <span>#{p.numero} · {diaBrt(p.dataVenda.toISOString())}</span>
             <span>{p.lojaNome}</span>
           </div>
-          <p className="mt-1 font-medium text-foreground">{p.modelo}</p>
+          <p className="mt-1 font-medium text-foreground">{p.modelo ?? SEM_MODELO}</p>
           <p className="text-sm text-muted-foreground">{p.clienteNome}</p>
           <p className="mt-3 text-xs text-muted-foreground">Marcado NÃO:</p>
           <ItensNao itens={p.itens} />
