@@ -1,13 +1,15 @@
-// A lista da aba Orçamentos (#421, 3b-1): quem vê quais orçamentos, a vigência de 7 dias pela última alteração, busca,
-// página e total. Fronteira mockada: login e cookie do grupo. A liberação é gravada só por semear-liberacao, com a trava
+// A lista da aba Orçamentos e o reabrir (#421, 3b-1): quem vê quais orçamentos, a vigência de 7 dias pela última
+// alteração, busca, página, total e a leitura de um orçamento gravado. Fronteira mockada: login e cookie do grupo. A liberação é gravada só por semear-liberacao, com a trava
 // da chave. Os orçamentos são semeados direto no banco (a gravação tem teste próprio); as contagens são filtradas pelo
 // prefixo que o próprio teste escreve no nome do cliente.
 import { after, before, beforeEach, describe, mock, test } from 'node:test'
+import { randomUUID } from 'node:crypto'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
 import { apagarContasSemeadas, idDoInsert, semearContaBase, semearLoja, semearUsuario, type Base } from '@/test/semear-conta'
 import { desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
 import { sessaoDe, type Sessao } from '@/test/sessao'
+import { hojeBrt } from '@/lib/data-venda'
 import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
 
 const url = process.env.TEST_DATABASE_URL
@@ -27,6 +29,7 @@ const mocks = [
 type Db = typeof import('@/lib/db')
 let db: Db['db']
 let listarOrcamentosPecasAction: typeof import('./orcamento-actions')['listarOrcamentosPecasAction']
+let lerOrcamentoPecasAction: typeof import('./orcamento-actions')['lerOrcamentoPecasAction']
 let soltarTrava: () => Promise<void>
 
 const CHAVE = 'orcamento_pecas'
@@ -36,6 +39,7 @@ type Cenario = Base & {
 }
 let A: Cenario
 let B: Cenario
+const ids: Record<string, string> = {}
 
 async function semear(nome: string, cnpj: string): Promise<Cenario> {
   const base = await db.transaction(tx => semearContaBase(tx, { prefixo: PREFIXO, nome, cnpj }))
@@ -92,19 +96,20 @@ before(async () => {
   ;({ db } = await import('@/lib/db'))
   soltarTrava = await travarChaveDeTeste()
   ;({ listarOrcamentosPecasAction } = await import('./orcamento-actions'))
+  ;({ lerOrcamentoPecasAction } = await import('./orcamento-actions'))
   A = await semear('A', '00000000000801')
   B = await semear('B', '00000000000802')
   // Grupo A, loja 1: Maria (número 1, 2 x R$ 100), João, Rever (criado há 30 dias, editado hoje), Limite (7 dias: "Some hoje").
-  await semearOrcamento(A, { numero: 1, cliente: 'Maria', alteradoDias: 0, item: { quantidade: 2, valor: 100 } })
-  await semearOrcamento(A, { numero: 2, cliente: 'João', alteradoDias: 6 })
+  ids.maria = await semearOrcamento(A, { numero: 1, cliente: 'Maria', alteradoDias: 0, item: { quantidade: 2, valor: 100 } })
+  ids.joao = await semearOrcamento(A, { numero: 2, cliente: 'João', alteradoDias: 6 })
   await semearOrcamento(A, { numero: 3, cliente: 'Rever', alteradoDias: 0, criadoDias: 30 })
   await semearOrcamento(A, { numero: 4, cliente: 'Limite', alteradoDias: 7 })
   // Vencido: 8 dias desde a última alteração. Fica fora de toda consulta, mesmo antes da rotina de exclusão (3d).
-  await semearOrcamento(A, { numero: 5, cliente: 'Velho', alteradoDias: 8 })
+  ids.velho = await semearOrcamento(A, { numero: 5, cliente: 'Velho', alteradoDias: 8 })
   // Grupo A, loja 2: só o gestor (admin_socio) e a vendedora da loja 2 veem.
-  await semearOrcamento(A, { numero: 6, cliente: 'Carla', lojaId: A.outraLoja, alteradoDias: 1 })
+  ids.carla = await semearOrcamento(A, { numero: 6, cliente: 'Carla', lojaId: A.outraLoja, alteradoDias: 1 })
   // Conta B: um orçamento só dela, com número 9 (o número 1 da A não existe aqui).
-  await semearOrcamento(B, { numero: 9, cliente: 'Bia', alteradoDias: 0 })
+  ids.bia = await semearOrcamento(B, { numero: 9, cliente: 'Bia', alteradoDias: 0 })
 })
 
 beforeEach(async () => {
@@ -207,5 +212,56 @@ describe('listarOrcamentosPecasAction', () => {
     try {
       await assert.rejects(listarOrcamentosPecasAction({ q: PREFIXO }), /sem login/)
     } finally { semLogin = false }
+  })
+})
+
+describe('lerOrcamentoPecasAction (reabrir)', () => {
+  const NAO_ENCONTRADO = 'Orçamento não encontrado'
+
+  test('reabrir devolve o que foi gravado, mesmo que o catálogo tenha mudado depois', async () => {
+    como(A, 'vendedor')
+    await db.execute(sql`update pecas_catalogo set valor = 999 where id = ${A.peca}`)
+    try {
+      const r = await lerOrcamentoPecasAction(ids.maria)
+      assert.ok(r.ok, r.ok ? '' : r.erro)
+      assert.equal(r.dados.numero, 1)
+      assert.equal(r.dados.razaoSocial, 'Grupo de teste')
+      assert.equal(r.dados.loja?.nome, 'Loja de teste')
+      assert.equal(r.dados.loja?.endereco, 'Rua de teste, 1')
+      assert.equal(r.dados.cliente, `${PREFIXO} Maria`)
+      assert.deepEqual(r.dados.linhas.map(l => [l.nome, l.quantidade, l.unitario]), [['Retrovisor', 2, 100]])
+      assert.equal(r.dados.hoje, hojeBrt())
+    } finally {
+      await db.execute(sql`update pecas_catalogo set valor = 100 where id = ${A.peca}`)
+    }
+  })
+
+  test('outra Conta, id inexistente, id vencido e id que não é UUID: a mesma frase', async () => {
+    como(A, 'admin_socio')
+    for (const id of [ids.bia, randomUUID(), ids.velho, 'nao-e-um-uuid']) {
+      assert.deepEqual(await lerOrcamentoPecasAction(id), { ok: false, erro: NAO_ENCONTRADO }, id)
+    }
+    como(A, 'vendedor')
+    assert.deepEqual(await lerOrcamentoPecasAction(ids.velho), { ok: false, erro: NAO_ENCONTRADO })
+  })
+
+  test('vendedora da loja 2 não reabre o da loja 1; o gestor do grupo reabre', async () => {
+    como(A, 'vendedorOutraLoja')
+    assert.deepEqual(await lerOrcamentoPecasAction(ids.maria), { ok: false, erro: NAO_ENCONTRADO })
+    como(A, 'admin_socio')
+    assert.equal((await lerOrcamentoPecasAction(ids.maria)).ok, true)
+  })
+
+  test('liberação desligada: recusa com a frase única, para qualquer papel', async () => {
+    await desligarLiberacao(db, CHAVE)
+    for (const papel of ['aux_adm', 'vendedor', 'admin_socio'] as const) {
+      como(A, papel)
+      assert.deepEqual(await lerOrcamentoPecasAction(ids.maria), { ok: false, erro: DESLIGADA }, papel)
+    }
+  })
+
+  test('mecânico não reabre: "Sem permissão"', async () => {
+    como(A, 'mecanico')
+    assert.deepEqual(await lerOrcamentoPecasAction(ids.maria), { ok: false, erro: 'Sem permissão' })
   })
 })
