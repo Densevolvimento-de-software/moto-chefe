@@ -102,7 +102,7 @@ test('grupo com a coluna ligada entra como escolhido, e a chave fica ligada para
   })
 })
 
-test('grupo com a coluna desligada fica de fora (a própria Conta)', async () => {
+test('grupo com a coluna desligada fica de fora, mesmo com outro grupo da mesma Conta ligado', async () => {
   await emTransacaoDesfeita(async tx => {
     await apagarChave(tx)
     const g = await cenario(tx)
@@ -153,6 +153,19 @@ test('estado que a tela já mexeu não é sobrescrito pela cópia', async () => 
     await tx.execute(sql`insert into liberacoes_gradual (chave, estado) values (${CHAVE}, 'desligada')`)
     await rodarMigracao(tx)
     assert.equal(await estadoDaChave(tx), 'desligada')
+    assert.deepEqual(await gruposDaChave(tx), [])
+    assert.equal(await liberada(tx, g.a), false)
+  })
+})
+
+test('rodar de novo depois que a tela desmarcou um grupo não o marca outra vez', async () => {
+  await emTransacaoDesfeita(async tx => {
+    await apagarChave(tx)
+    const g = await cenario(tx)
+    await rodarMigracao(tx)
+    await tx.execute(sql`delete from liberacoes_gradual_grupos where chave = ${CHAVE} and grupo_id = ${g.a}`)
+    await rodarMigracao(tx)
+    assert.equal((await gruposDaChave(tx)).includes(g.a), false)
     assert.equal(await liberada(tx, g.a), false)
   })
 })
