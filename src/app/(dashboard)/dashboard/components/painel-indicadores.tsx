@@ -46,18 +46,15 @@ function Destaque({ m, serieDia }: { m: Manchete; serieDia?: SerieDia }) {
 /**
  * serieDia: vendas por dia do período, na mesma base de valor (bruta ou líquida) do faturamento.
  * abaixoDaManchete: o que entra entre a manchete e os indicadores (contas a pagar, #311).
- * semManchete: sai a faixa do topo (o vendedor com meta vê o card no lugar, #444).
  */
-export function PainelIndicadores({ entrada, serieDia, abaixoDaManchete, semManchete = false }: { entrada: EntradaPainel; serieDia?: SerieDia; abaixoDaManchete?: React.ReactNode; semManchete?: boolean }) {
+export function PainelIndicadores({ entrada, serieDia, abaixoDaManchete }: { entrada: EntradaPainel; serieDia?: SerieDia; abaixoDaManchete?: React.ReactNode }) {
   const { manchete, indicadores } = montarPainel(entrada)
 
   return (
     <div className="space-y-5">
-      {!semManchete && (
-        <div className="grid overflow-hidden rounded-md border border-t-[3px] border-border border-t-primary bg-card sm:grid-cols-3">
-          {manchete.map(m => <Destaque key={m.rotulo} m={m} serieDia={serieDia} />)}
-        </div>
-      )}
+      <div className="grid overflow-hidden rounded-md border border-t-[3px] border-border border-t-primary bg-card sm:grid-cols-3">
+        {manchete.map(m => <Destaque key={m.rotulo} m={m} serieDia={serieDia} />)}
+      </div>
 
       {abaixoDaManchete}
 

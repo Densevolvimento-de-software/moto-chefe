@@ -102,13 +102,24 @@ async function KpiSection({
       ]),
       25000,
     )
+    // Faixa do vendedor com meta (#444): o cheio do período, na mesma função do KPI, sem a opção de líquido.
+    const [cheio, cheioAnt] = isVendedor && cardMeta
+      ? await Promise.all([getKPIs(filtros), getKPIs(filtrosAnt)])
+      : [null, null]
+    // Sócio com um vendedor escolhido: o líquido dele (base da comissão), no lugar do ticket médio.
+    const [liquidoVend, liquidoVendAnt] = !isVendedor && filtros.vendedorId
+      ? await Promise.all([getKPIs(filtros, { useLiquidoValue: true }), getKPIs(filtrosAnt, { useLiquidoValue: true })])
+      : [null, null]
     const comissaoPercentual = config ? parseFloat(config.comissaoPercentual) : 0.5
     return (
       <>
         <PainelIndicadores
-          entrada={{ kpis, kpisAnt, papel, isVendedor, motoMaisVendida, conciliacaoPendentes, faturamentoOS, faixasOTE, descontos }}
+          entrada={{
+            kpis, kpisAnt, papel, isVendedor, motoMaisVendida, conciliacaoPendentes, faturamentoOS, faixasOTE, descontos,
+            faturamentoCheio: cheio ? { atual: cheio.faturamento, anterior: cheioAnt!.faturamento } : undefined,
+            liquidoDoVendedor: liquidoVend ? { atual: liquidoVend.faturamento, anterior: liquidoVendAnt!.faturamento } : undefined,
+          }}
           serieDia={serieDia}
-          semManchete={cardMeta !== null}
           abaixoDaManchete={cardMeta ? (
             <>
               <MetaVendedorCard card={cardMeta} rotuloMes={MESES[hoje.mes - 1].toLowerCase()} />

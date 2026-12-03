@@ -1,4 +1,4 @@
-// Com o card da meta (#444), a faixa do topo do vendedor sai e o card entra no lugar; os indicadores ficam.
+// Com o card da meta (#444), a faixa do topo do vendedor fica (cheio, motos, líquido) e o card entra logo abaixo.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createElement } from 'react'
@@ -17,13 +17,13 @@ test('sem o card, o topo do vendedor mostra a faixa inteira', () => {
   assert.ok(h.includes('Comissão'))
 })
 
-test('com o card (semManchete), a faixa sai, entra o card e os indicadores continuam', () => {
+test('com o card da meta, a faixa fica com cheio, motos e líquido; o card entra logo abaixo dela', () => {
   const h = renderToStaticMarkup(createElement(PainelIndicadores, {
-    entrada, semManchete: true, abaixoDaManchete: createElement('p', null, 'CARD DA META'),
+    entrada: { ...entrada, faturamentoCheio: { atual: 110000, anterior: 0 } },
+    abaixoDaManchete: createElement('p', null, 'CARD DA META'),
   }))
+  assert.ok(h.includes('Faturamento líquido'))
   assert.ok(!h.includes('Total de vendas'))
-  assert.ok(!h.includes('Motos vendidas'))
-  assert.ok(!h.includes('Comissão'))
-  assert.ok(h.includes('CARD DA META'))
+  assert.ok(h.indexOf('Faturamento líquido') < h.indexOf('CARD DA META'))
   assert.ok(h.includes('Premiação OTE'))
 })
