@@ -1,6 +1,6 @@
 // Teste de banco: a chave nf_ano_revisao (#497, pai #490) na tela Liberação gradual. A função aparece com o nome, o
-// admin_geral liga e desliga um grupo, e cada mudança fica no log com a chave e quem marcou. Pedido de papel sem
-// permissão e de grupo inexistente já são cobertos pelo arquivo de actions, que vale para toda chave.
+// admin_geral liga e desliga um grupo, e cada mudança fica no log com a chave e quem marcou. Papel sem permissão e
+// grupo inexistente ficam em actions.db.test.ts desta pasta, não aqui.
 // Fronteira mockada: o cliente do Supabase (quem está logado) e next/cache, como no arquivo de actions.
 import { after, before, beforeEach, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
