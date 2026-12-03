@@ -1,5 +1,7 @@
 // Comissão do painel do vendedor nas formas 1 e 2 (#512 e #516, ADR-0025). Pura: sem banco e sem data atual; quem chama passa o mês.
 import { centavos } from './centavos'
+import { ultimoDiaIsoDoMes } from './calendario'
+import { MESES } from './fechamento'
 import { ehBaseDeMotoPropria, regraVigenteNoMes, type RegraFolha } from './folha'
 import type { FormaComissao } from './comissao-forma'
 
@@ -22,59 +24,70 @@ export function percentualDaComissao(regras: readonly RegraFolha[], papel: strin
   return Math.round(soma * 1000) / 1000
 }
 
+// Os mesmos dias do mês anterior: 1 a 3/12 vira 1 a 3/11. Dia que o mês anterior não tem vira o último dele.
+export function mesmoPeriodoNoMesAnterior(periodo: { dataInicio: string; dataFim: string }): { dataInicio: string; dataFim: string; mes: string } {
+  const [ano, mes] = periodo.dataInicio.slice(0, 7).split('-').map(Number)
+  const mesAnt = mes === 1 ? `${ano - 1}-12` : `${ano}-${String(mes - 1).padStart(2, '0')}`
+  const diaFim = Math.min(Number(periodo.dataFim.slice(8, 10)), Number(ultimoDiaIsoDoMes(mesAnt).slice(8, 10)))
+  return {
+    dataInicio: `${mesAnt}-${periodo.dataInicio.slice(8, 10)}`,
+    dataFim: `${mesAnt}-${String(diaFim).padStart(2, '0')}`,
+    mes: mesAnt,
+  }
+}
+
+export function textoMesmoPeriodo(mes: string): string {
+  return `mesmo período de ${MESES[Number(mes.slice(5, 7)) - 1].toLowerCase()}`
+}
+
 export type ResultadoComissao = { situacao: SituacaoComissao; comissao: number | null; comissaoAnt: number | null }
 
-// Comissão sobre uma base em reais: forma 1 usa o cheio das motos, forma 2 usa o líquido da comissão. Mesma regra.
-// O anterior usa a própria regra; sem período de um mês só, ou sem regra nele, não há comissão anterior (nunca zero).
+// Regra única da comissão, para a forma 1 (base: cheio das motos) e a forma 2 (base: líquido da comissão).
+// A base e o percentual do anterior são do mesmo período do mês anterior; sem regra nele, não há comissão anterior.
 export function comissaoSobre(p: {
-  base: number; baseAnt: number; percentual: number | null; percentualAnt: number | null
-  dentroDoMes: boolean; dentroDoMesAnt: boolean
+  base: number; baseAnt: number; percentual: number | null; percentualAnt: number | null; dentroDoMes: boolean
 }): ResultadoComissao {
   if (!p.dentroDoMes) return { situacao: 'por_mes', comissao: null, comissaoAnt: null }
   if (p.percentual === null) return { situacao: 'sem_regra', comissao: null, comissaoAnt: null }
   return {
     situacao: 'valor',
     comissao: centavos((p.base * p.percentual) / 100),
-    comissaoAnt: p.dentroDoMesAnt && p.percentualAnt !== null ? centavos((p.baseAnt * p.percentualAnt) / 100) : null,
+    comissaoAnt: p.percentualAnt !== null ? centavos((p.baseAnt * p.percentualAnt) / 100) : null,
   }
 }
 
-// Forma 2: a comissão sai do líquido da comissão (cheio menos o que a conciliação descontou). Taxas = cheio − líquido.
+export type ComissaoDaForma = {
+  cheio: { atual: number; anterior: number }
+  percentual: number | null
+  /** Mês da comparação ('YYYY-MM'): os mesmos dias do mês anterior, com a regra dele. */
+  mesAnterior: string; percentualAnt: number | null
+  /** Base da forma no mesmo período do mês anterior: o cheio (forma 1) ou o líquido (forma 2). */
+  baseMesAnt: number
+  dentroDoMes: boolean
+}
+export type ComissaoForma1 = ComissaoDaForma
+export type ComissaoForma2 = ComissaoDaForma
+
+// Forma 2 (#512): a comissão sai do líquido da comissão (cheio menos o que a conciliação descontou). Taxas = cheio − líquido.
 export function calcularComissaoForma2(p: {
   liquido: number; liquidoAnt: number; cheio: number
   percentual: number | null; percentualAnt: number | null
-  dentroDoMes: boolean; dentroDoMesAnt: boolean
+  dentroDoMes: boolean
 }): {
   situacao: SituacaoComissao; comissao: number | null; comissaoAnt: number | null; taxas: number
 } {
   const taxas = centavos(p.cheio - p.liquido)
-  return {
-    ...comissaoSobre({
-      base: p.liquido, baseAnt: p.liquidoAnt, percentual: p.percentual, percentualAnt: p.percentualAnt,
-      dentroDoMes: p.dentroDoMes, dentroDoMesAnt: p.dentroDoMesAnt,
-    }),
-    taxas,
-  }
-}
-
-export type ComissaoDoPainel = {
-  cheio: { atual: number; anterior: number }
-  percentual: number | null; percentualAnt: number | null
-  dentroDoMes: boolean; dentroDoMesAnt: boolean
+  return { ...comissaoSobre({ base: p.liquido, baseAnt: p.liquidoAnt, percentual: p.percentual, percentualAnt: p.percentualAnt, dentroDoMes: p.dentroDoMes }), taxas }
 }
 
 // Grupo com forma 1 ou 2 mostra comissão no painel; sem forma, não.
 export const temComissaoNoPainel = (forma: FormaComissao): boolean => forma !== 'sem_forma'
 
-// A comissão do painel vai para o campo da forma do grupo, e só quando há o cheio do período.
+// A comissão do painel vai para o campo da forma do grupo. Sem dados (sem o cheio do período), não há comissão.
 export function comissaoDoPainelPorForma(
   forma: FormaComissao,
-  dados: Omit<ComissaoDoPainel, 'cheio'> & { cheio: { atual: number; anterior: number } | null },
-): { comissaoForma1?: ComissaoDoPainel; comissaoForma2?: ComissaoDoPainel } {
-  if (!dados.cheio || !temComissaoNoPainel(forma)) return {}
-  const comissao = {
-    cheio: dados.cheio, percentual: dados.percentual, percentualAnt: dados.percentualAnt,
-    dentroDoMes: dados.dentroDoMes, dentroDoMesAnt: dados.dentroDoMesAnt,
-  }
-  return forma === 'forma_1' ? { comissaoForma1: comissao } : { comissaoForma2: comissao }
+  dados: ComissaoDaForma | null,
+): { comissaoForma1?: ComissaoForma1; comissaoForma2?: ComissaoForma2 } {
+  if (!dados || !temComissaoNoPainel(forma)) return {}
+  return forma === 'forma_1' ? { comissaoForma1: dados } : { comissaoForma2: dados }
 }
