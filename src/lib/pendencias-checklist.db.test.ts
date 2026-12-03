@@ -85,7 +85,7 @@ test('P4: respostas com itens fora do formato (texto, lista) não derrubam a con
   assert.deepEqual((await listarPendenciasChecklist(c.base.contaId, [c.base.lojaId])).map(p => p.vendaId), [comNao])
 })
 
-test('C5: venda apagada pelo cancelamento sai da lista (o cancelamento apaga a linha, em apagar-venda.ts)', async () => {
+test('C5: venda apagada sai da lista', async () => {
   const c = await semearConta()
   const venda = await semearVendaComChecklists(db, c, { vendedorId: c.vendedorA, dataVenda: DEPOIS, docs: [{ respostas: COM_NAO, assinadoEm: ASSINADA }] })
   assert.equal((await listarPendenciasChecklist(c.base.contaId, [c.base.lojaId])).length, 1)
