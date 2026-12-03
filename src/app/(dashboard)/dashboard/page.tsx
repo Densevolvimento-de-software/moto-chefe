@@ -80,7 +80,7 @@ async function KpiSection({
   const kpiOpts = isVendedor ? { useLiquidoValue: true } : undefined
   try {
     const hoje = hojeEmBrasilia()
-    const [kpis, kpisAnt, motoMaisVendida, conciliacaoPendentes, faturamentoOS, faixasOTE, config, descontos, serieDia, cardMeta] = await withTimeout(
+    const [kpis, kpisAnt, motoMaisVendida, conciliacaoPendentes, faturamentoOS, faixasOTE, config, descontos, serieDia, cardMeta, cheio, cheioAnt, liquidoVend, liquidoVendAnt] = await withTimeout(
       Promise.all([
         getKPIs(filtros, kpiOpts),
         getKPIs(filtrosAnt, kpiOpts),
@@ -101,25 +101,23 @@ async function KpiSection({
         vendasPorDia(filtros, isVendedor),
         // Meta individual (#444): só o vendedor, com a opção do grupo ligada e meta no mês; senão, nulo.
         isVendedor ? getGrupoAtivo(usuario).then(g => cardDoVendedorNoMes(g.id, usuario.id, hoje.ano, hoje.mes, hoje.dia)) : Promise.resolve(null),
+        // Faixa do vendedor com meta (#444): o cheio do período, na função do KPI, sem a opção de líquido.
+        isVendedor ? getKPIs(filtros) : Promise.resolve(null),
+        isVendedor ? getKPIs(filtrosAnt) : Promise.resolve(null),
+        // Sócio com um vendedor escolhido: o líquido dele (base da comissão), no lugar do ticket médio.
+        !isVendedor && filtros.vendedorId ? getKPIs(filtros, { useLiquidoValue: true }) : Promise.resolve(null),
+        !isVendedor && filtros.vendedorId ? getKPIs(filtrosAnt, { useLiquidoValue: true }) : Promise.resolve(null),
       ]),
       25000,
     )
-    // Faixa do vendedor com meta (#444): o cheio do período, na mesma função do KPI, sem a opção de líquido.
-    const [cheio, cheioAnt] = isVendedor && cardMeta
-      ? await Promise.all([getKPIs(filtros), getKPIs(filtrosAnt)])
-      : [null, null]
-    // Sócio com um vendedor escolhido: o líquido dele (base da comissão), no lugar do ticket médio.
-    const [liquidoVend, liquidoVendAnt] = !isVendedor && filtros.vendedorId
-      ? await Promise.all([getKPIs(filtros, { useLiquidoValue: true }), getKPIs(filtrosAnt, { useLiquidoValue: true })])
-      : [null, null]
     const comissaoPercentual = config ? parseFloat(config.comissaoPercentual) : 0.5
     return (
       <>
         <PainelIndicadores
           entrada={{
             kpis, kpisAnt, papel, isVendedor, motoMaisVendida, conciliacaoPendentes, faturamentoOS, faixasOTE, descontos,
-            faturamentoCheio: cheio ? { atual: cheio.faturamento, anterior: cheioAnt!.faturamento } : undefined,
-            liquidoDoVendedor: liquidoVend ? { atual: liquidoVend.faturamento, anterior: liquidoVendAnt!.faturamento } : undefined,
+            faturamentoCheio: cardMeta && cheio && cheioAnt ? { atual: cheio.faturamento, anterior: cheioAnt.faturamento } : undefined,
+            liquidoDoVendedor: liquidoVend && liquidoVendAnt ? { atual: liquidoVend.faturamento, anterior: liquidoVendAnt.faturamento } : undefined,
           }}
           serieDia={serieDia}
           abaixoDaManchete={cardMeta ? (
