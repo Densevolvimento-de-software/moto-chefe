@@ -16,7 +16,7 @@ const TEM_NAO_EM_DIGITAL = sql`exists (
   where d.venda_id = ${vendas.id} and d.tipo = 'checklist_entrega' and d.status = 'assinado'
     and d.assinatura_modo = 'digital' and jsonb_path_exists(d.respostas_json, ${CAMINHO_NAO}::jsonpath))`
 
-// Lojas vêm do servidor (lojaIdsDoEscopo), nunca da tela; a Conta entra no where mesmo assim, para a consulta
+// Lojas vêm do servidor (lojasDoUsuario), nunca da tela; a Conta entra no where mesmo assim, para a consulta
 // não confiar só na lista. Corte e regra estão em pendenciasDasVendas.
 export async function listarPendenciasChecklist(contaId: string, lojaIds: readonly string[]): Promise<PendenciaChecklist[]> {
   if (lojaIds.length === 0) return []

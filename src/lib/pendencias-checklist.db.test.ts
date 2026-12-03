@@ -17,13 +17,13 @@ type Db = typeof import('@/lib/db')
 let db: Db['db']
 let listarPendenciasChecklist: typeof import('@/lib/queries/pendencias-checklist')['listarPendenciasChecklist']
 let metricasDasPendencias: typeof import('@/lib/pendencias-checklist')['metricasDasPendencias']
-let lojaIdsDoEscopo: typeof import('@/lib/escopo-lojas')['lojaIdsDoEscopo']
+let escopoDeLojas: typeof import('@/lib/lojas-do-escopo')['escopoDeLojas']
 
 before(async () => {
   ;({ db } = await import('@/lib/db'))
   ;({ listarPendenciasChecklist } = await import('@/lib/queries/pendencias-checklist'))
   ;({ metricasDasPendencias } = await import('@/lib/pendencias-checklist'))
-  ;({ lojaIdsDoEscopo } = await import('@/lib/escopo-lojas'))
+  ;({ escopoDeLojas } = await import('@/lib/lojas-do-escopo'))
 })
 
 after(async () => {
@@ -56,7 +56,7 @@ test('C2: a Conta B não vê a pendência da Conta A, e a própria Conta A vê a
   const a = await semearConta()
   const b = await semearConta()
   const vendaA = await semearVendaComChecklists(db, a, { vendedorId: a.vendedorA, dataVenda: DEPOIS, docs: [{ respostas: COM_NAO, assinadoEm: ASSINADA }] })
-  assert.deepEqual(await listarPendenciasChecklist(b.base.contaId, lojaIdsDoEscopo({ papel: 'aux_adm', lojaId: b.base.lojaId }, [])), [])
+  assert.deepEqual(await listarPendenciasChecklist(b.base.contaId, escopoDeLojas({ papel: 'aux_adm', lojaId: b.base.lojaId }, [])), [])
   assert.deepEqual((await listarPendenciasChecklist(a.base.contaId, [a.base.lojaId])).map(p => p.vendaId), [vendaA])
 })
 
@@ -110,8 +110,8 @@ test('C11: aux_adm vê só a própria loja; admin do mesmo grupo vê as duas', a
   const outra = await semearGrupo(db, c.base.contaId, { prefixo: PREFIXO, nome: randomUUID(), cnpj: randomUUID() })
   const daLojaA = await semearVendaComChecklists(db, c, { vendedorId: c.vendedorA, dataVenda: DEPOIS, docs: [{ respostas: COM_NAO, assinadoEm: ASSINADA }] })
   const daOutra = await semearVendaComChecklists(db, c, { vendedorId: c.vendedorA, dataVenda: DEPOIS, docs: [{ respostas: COM_NAO, assinadoEm: ASSINADA }], alvo: outra })
-  const doAux = await listarPendenciasChecklist(c.base.contaId, lojaIdsDoEscopo({ papel: 'aux_adm', lojaId: c.base.lojaId }, []))
+  const doAux = await listarPendenciasChecklist(c.base.contaId, escopoDeLojas({ papel: 'aux_adm', lojaId: c.base.lojaId }, []))
   assert.deepEqual(doAux.map(p => p.vendaId), [daLojaA])
-  const doAdmin = await listarPendenciasChecklist(c.base.contaId, lojaIdsDoEscopo({ papel: 'admin_socio', lojaId: null }, [c.base.lojaId, outra.lojaId]))
+  const doAdmin = await listarPendenciasChecklist(c.base.contaId, escopoDeLojas({ papel: 'admin_socio', lojaId: null }, [c.base.lojaId, outra.lojaId]))
   assert.deepEqual(doAdmin.map(p => p.vendaId).sort(), [daLojaA, daOutra].sort())
 })
