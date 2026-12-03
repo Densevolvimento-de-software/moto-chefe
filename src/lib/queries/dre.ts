@@ -423,7 +423,7 @@ export async function fontesDespesaDoPeriodo(
         eq(lancamentosCaixa.tipo, 'saida'),
         ne(lancamentosCaixa.statusAprovacao, 'reprovado'),
         // lancamentos_caixa nao tem grupo_id: o recorte por bandeira vem das
-        // lojas, como o /financeiro tambem faz. Sem isto, a gaveta de BH entraria
+        // lojas, como o /financeiro tambem faz. Sem isto, a gaveta de Grupo Teste 2 entraria
         // na despesa do Grupo Teste.
         inArray(lancamentosCaixa.lojaId, lojaIds),
         gte(lancamentosCaixa.data, inicio.toISOString().slice(0, 10)),

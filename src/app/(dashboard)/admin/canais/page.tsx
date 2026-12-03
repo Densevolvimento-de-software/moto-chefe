@@ -30,7 +30,7 @@ export default async function CanaisPage() {
       .orderBy(desc(marketingInvestimento.mes), marketingInvestimento.plataforma),
   ])
 
-  // Só os funis do grupo ativo entram no seletor de verba — verba de BH não se
+  // Só os funis do grupo ativo entram no seletor de verba — verba de Grupo Teste 2 não se
   // lança num funil do Grupo Teste.
   const funisDoGrupo = funis.filter(f => f.grupoId === grupo.id).map(f => ({ pipelineId: f.pipelineId, funil: f.funil }))
 

@@ -1194,7 +1194,7 @@ export const configuracaoTaxas = pgTable('configuracao_taxas', {
   freteValorKm: numeric('frete_valor_km', { precision: 6, scale: 2 }).notNull().default('3.00'),
   freteKmGratis: integer('frete_km_gratis').notNull().default(40),
   // Valor base cobrado até freteKmGratis. '0.00' preserva o comportamento antigo (frete grátis
-  // dentro do limite); grupos como o BH usam um valor fixo (ex: 250) em vez de grátis — acima do
+  // dentro do limite); grupos como o Grupo Teste 2 usam um valor fixo (ex: 250) em vez de grátis — acima do
   // limite o cálculo soma esse fixo ao km excedente (não substitui), ver calcularCustoFrete.
   freteValorFixo: numeric('frete_valor_fixo', { precision: 6, scale: 2 }).notNull().default('0.00'),
   imposto: numeric('imposto', { precision: 6, scale: 4 }).notNull().default('0.06'),

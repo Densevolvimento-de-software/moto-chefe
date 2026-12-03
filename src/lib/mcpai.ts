@@ -548,7 +548,7 @@ export async function buscarSaidasOpenFinance(dataInicio: Date, dataFim: Date, c
 /**
  * Saldo das contas correntes do grupo.
  *
- * O filtro por CNPJ não é detalhe: sem ele a página somava a Sicredi da BH
+ * O filtro por CNPJ não é detalhe: sem ele a página somava a Sicredi do Grupo Teste 2
  * (00030201-7) no total do Grupo Teste.
  */
 export async function buscarSaldosBancarios(cnpjGrupo: string): Promise<ResultadoSaldos> {

@@ -52,7 +52,7 @@ export function filtrarBlocos(blocos: BlocoDoSeletor[], busca: string): BlocoDoS
     .filter(b => b.grupos.length)
 }
 
-// Primeira e última palavra ("Grupo Teste BH" vira GB); número curto no fim entra (CF2).
+// Primeira e última palavra ("Grupo Teste Dois" vira GD); número curto no fim entra (CF2).
 export function iniciaisDoGrupo(nome: string): string {
   const p = nome.replace(/-/g, ' ').split(/\s+/).filter(Boolean)
   const fim = p.length > 1 && /^\d+$/.test(p[p.length - 1]) ? p.pop()! : ''

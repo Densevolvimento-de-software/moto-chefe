@@ -40,7 +40,7 @@ export async function POST(req: NextRequest) {
   }
 
   // Sem isto o casamento varre a base inteira: uma transação do Grupo Teste
-  // casa com uma venda de BH de mesmo valor, mesmas parcelas e ±1 dia — comum
+  // casa com uma venda de Grupo Teste 2 de mesmo valor, mesmas parcelas e ±1 dia — comum
   // em peça e OS. O caminho do CSV (conciliacao/actions.ts) já restringe assim.
   const lojaIdsGrupo = (await lojasDoGrupo(grupo.id)).map(l => l.id)
 

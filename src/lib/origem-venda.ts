@@ -31,7 +31,7 @@ export type ResultadoValidacao = { ok: true } | { ok: false; erro: string }
  *
  * `origem` é o que veio do banco pelo id que o formulário mandou — undefined
  * quando o id não existe. `grupoIdEsperado` é o grupo da loja da MOTO, não o
- * grupo ativo do usuário: é o que impede um payload forjado gravar venda de BH
+ * grupo ativo do usuário: é o que impede um payload forjado gravar venda de Grupo Teste 2
  * com origem do Grupo Teste.
  */
 export function validarOrigemVenda(

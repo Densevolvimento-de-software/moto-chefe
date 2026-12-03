@@ -174,7 +174,7 @@ export function GrupoDialog({ modo, inicial, contas = [], open, onOpenChange }: 
           <div className="grid gap-x-4 gap-y-3 sm:grid-cols-2">
             <div className="space-y-1.5">
               <Label htmlFor="grupo-nome" className="text-xs">Nome *</Label>
-              <Input id="grupo-nome" value={nome} onChange={e => setNome(e.target.value)} placeholder="Ex: BH" className="h-9 text-sm" />
+              <Input id="grupo-nome" value={nome} onChange={e => setNome(e.target.value)} placeholder="Ex: Nome do grupo" className="h-9 text-sm" />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="grupo-cnpj" className="text-xs">CNPJ *</Label>
