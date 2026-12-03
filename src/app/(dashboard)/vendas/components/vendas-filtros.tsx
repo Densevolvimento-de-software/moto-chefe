@@ -7,6 +7,7 @@ import { MultiSelectFiltro } from '../../estoque/components/multi-select-filtro'
 import { Search, FileText, CalendarRange, Filter, X } from 'lucide-react'
 import { SheetTitle } from '@/components/ui/sheet'
 import { GavetaDeBaixo } from '@/components/gaveta-de-baixo'
+import { listaDoParametro } from '@/lib/vendas-relatorio'
 
 type Loja      = { id: string; nome: string }
 type Modelo    = { id: string; modelo: string }
@@ -31,8 +32,7 @@ const CONC_OPCOES = [
 ]
 
 function parse(param: string | null): string[] {
-  if (!param) return []
-  return param.split(',').filter(Boolean)
+  return listaDoParametro(param ?? undefined)
 }
 
 function useDebounce(key: string, value: string, searchParams: URLSearchParams, router: ReturnType<typeof useRouter>, pathname: string) {
