@@ -21,7 +21,6 @@ export default async function MetasIndividuaisPage() {
         <p className="text-muted-foreground text-sm">
           Ligar ou desligar as metas pede confirmação e vale na hora para os vendedores do grupo.
           A forma da comissão vale a partir do mês seguinte.
-          Por enquanto a forma e o simulador só ficam registrados: o painel e a Folha não mudam.
         </p>
       </div>
       <MetasIndividuaisOpcao grupos={opcoesDaTela(grupos, mesBrt(agora))} mesDaVigencia={mesDaVigencia(hoje)} />
