@@ -13,6 +13,18 @@ export type DocumentoChecklist = {
 
 export type AlvoVenda = Pick<Base, 'grupoId' | 'lojaId'>
 
+// Vendas, pedidos, motos e documentos das Contas dadas. Sem isto, o `after` que apaga a Conta recusa: o pedido
+// de venda aponta para o usuário, e a venda aponta para a loja.
+export async function apagarVendasDasContas(tx: Executor, contaIds: string[]) {
+  const contas = sql.param(contaIds)
+  const grupos = sql`(select id from grupos where conta_id = any(${contas}::uuid[]))`
+  const lojas = sql`(select id from lojas where grupo_id in ${grupos})`
+  await tx.execute(sql`delete from documentos_assinatura where grupo_id in ${grupos}`)
+  await tx.execute(sql`delete from vendas where loja_id in ${lojas}`)
+  await tx.execute(sql`delete from pedidos_venda where loja_id in ${lojas}`)
+  await tx.execute(sql`delete from motos where loja_id in ${lojas}`)
+}
+
 export async function semearContaComVendas(tx: Executor, { prefixo, nome, cnpj }: { prefixo: string; nome: string; cnpj: string }) {
   const base = await semearContaBase(tx, { prefixo, nome, cnpj })
   return {

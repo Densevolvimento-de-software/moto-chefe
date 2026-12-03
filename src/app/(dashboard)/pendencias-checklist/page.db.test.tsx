@@ -9,7 +9,7 @@ import { NaoEncontrada, paginaPorConta } from '@/test/pagina-por-conta'
 import { desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
 import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
 import { semearLoja, semearModelo, semearUsuario, type Base } from '@/test/semear-conta'
-import { semearVendaComChecklists } from '@/test/semear-checklist'
+import { apagarVendasDasContas, semearVendaComChecklists } from '@/test/semear-checklist'
 
 const pagina = paginaPorConta('PEN449P')
 const CHAVE = 'pendencias_checklist'
@@ -33,17 +33,6 @@ async function comLiberacao(ligada: boolean, corpo: () => Promise<void>) {
     await desligarLiberacao(pagina.db(), CHAVE)
     await soltar()
   }
-}
-
-// O `after` do paginaPorConta apaga os usuários da Conta, e pedido de venda ainda aponta para eles: as vendas
-// que o teste grava saem antes, dentro do próprio teste.
-async function apagarVendasDoGrupo(grupoId: string) {
-  const db = pagina.db()
-  const lojas = sql`(select id from lojas where grupo_id = ${grupoId})`
-  await db.execute(sql`delete from documentos_assinatura where grupo_id = ${grupoId}`)
-  await db.execute(sql`delete from vendas where loja_id in ${lojas}`)
-  await db.execute(sql`delete from pedidos_venda where loja_id in ${lojas}`)
-  await db.execute(sql`delete from motos where loja_id in ${lojas}`)
 }
 
 test('chave desligada: "não encontrada" para todo papel, inclusive admin_geral', () => comLiberacao(false, async () => {
@@ -82,6 +71,6 @@ test('papel extra não amplia o escopo: vendedor com aux_adm extra vê só a pr�
     const doAdmin = await pagina.renderizarComo(Pagina, c, 'admin_socio', 'escopo-socio')
     assert.ok(doAdmin.includes('PEN449P Loja Outra'), 'admin vê as lojas do grupo')
   } finally {
-    await apagarVendasDoGrupo(c.grupoId)
+    await apagarVendasDasContas(pagina.db(), [c.contaId])
   }
 }))

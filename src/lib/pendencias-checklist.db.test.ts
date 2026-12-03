@@ -3,8 +3,8 @@ import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { semearGrupo } from '@/test/semear-conta'
-import { semearContaComVendas, semearVendaComChecklists } from '@/test/semear-checklist'
+import { apagarContasSemeadas, semearGrupo } from '@/test/semear-conta'
+import { apagarVendasDasContas, semearContaComVendas, semearVendaComChecklists } from '@/test/semear-checklist'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -27,6 +27,10 @@ before(async () => {
 })
 
 after(async () => {
+  if (contasSemeadas.length > 0) {
+    await apagarVendasDasContas(db, contasSemeadas)
+    await apagarContasSemeadas(db, { contaIds: contasSemeadas, prefixo: PREFIXO })
+  }
   await (globalThis as { __pgPool?: { end(): Promise<void> } }).__pgPool?.end()
 })
 
@@ -38,7 +42,12 @@ const DEPOIS = '2026-09-01T15:00:00Z'
 const ANTES_DO_CORTE = '2026-08-11T15:00:00Z'
 const ASSINADA = '2026-09-02T16:00:00Z'
 
-const semearConta = () => semearContaComVendas(db, { prefixo: PREFIXO, nome: randomUUID(), cnpj: randomUUID() })
+const contasSemeadas: string[] = []
+const semearConta = async () => {
+  const c = await semearContaComVendas(db, { prefixo: PREFIXO, nome: randomUUID(), cnpj: randomUUID() })
+  contasSemeadas.push(c.base.contaId)
+  return c
+}
 
 test('C1: a lista e a métrica batem: três vendas com NÃO entram, a venda sem NÃO fica de fora', async () => {
   const c = await semearConta()
