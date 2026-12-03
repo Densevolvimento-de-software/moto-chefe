@@ -140,6 +140,14 @@ test('pedido forjado: grupo de outra Conta, autor e campos extras são ignorados
   assert.equal(await metaNoBanco(b.grupoId, vendedor), null)
 })
 
+test('vendedor com a opção desligada lê vazio e sem a função; a gravação dele é "Sem permissão"', async () => {
+  const { a, vendedor } = await semearPar()
+  logadoComo = vendedor
+  assert.deepEqual(await actions.metasIndividuaisDoMesAction(MES.ano, MES.mes), { ok: true, dados: { ligada: false, linhas: [] } })
+  assert.deepEqual(await actions.salvarMetaIndividualAction({ usuarioId: vendedor, ...MES, valor: 15000 }), { ok: false, erro: 'Sem permissão' })
+  assert.equal(await metaNoBanco(a.grupoId, vendedor), null)
+})
+
 test('valor vazio ou zero apaga a meta do mês; valor negativo é recusado sem gravar', async () => {
   const { a, admin, vendedor } = await semearPar()
   await ligar(a.grupoId)
