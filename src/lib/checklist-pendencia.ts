@@ -1,4 +1,8 @@
+import type { RespostaItem, RespostasChecklist } from '@/lib/assinatura/documento'
+
 export type ModoAssinatura = 'digital' | 'papel'
+
+const NAO: RespostaItem = 'nao'
 
 /** Uma checklist de entrega já assinada. `respostas` é o respostas_json cru do banco. */
 export type AssinaturaChecklist = {
@@ -16,9 +20,9 @@ export type SinalChecklist =
 // Formato inesperado conta zero: o dado vem de jsonb e não pode derrubar a lista de vendas.
 function itensNaoMarcados(respostas: unknown): number {
   if (typeof respostas !== 'object' || respostas === null) return 0
-  const { itens } = respostas as { itens?: unknown }
+  const { itens } = respostas as Partial<RespostasChecklist>
   if (typeof itens !== 'object' || itens === null) return 0
-  return Object.values(itens).filter(valor => valor === 'nao').length
+  return Object.values(itens).filter(valor => valor === NAO).length
 }
 
 const tempo = (data: Date) => data.getTime()
