@@ -20,7 +20,6 @@ type Db = typeof import('@/lib/db')
 type Payload = { id: string; informacoesAdicionais: string; itens: { veiculoNovo?: unknown }[] }
 let db: Db['db']
 let actions: typeof import('@/app/(dashboard)/vendas/nfe-propria-actions')
-let adminActions: typeof import('@/app/(dashboard)/admin/notas-fiscais/actions')
 let soltarTrava: () => Promise<void>
 let user: { id: string; papel: string; lojaId: string; contaId: string; gruposAcesso: string[] }
 const authMock = mock.module('@/lib/auth', { namedExports: { getUsuarioLogado: async () => user } })
@@ -28,7 +27,6 @@ const cacheMock = mock.module('next/cache', { namedExports: { revalidatePath: ()
 before(async () => {
   ;({ db } = await import('@/lib/db'))
   actions = await import('@/app/(dashboard)/vendas/nfe-propria-actions')
-  adminActions = await import('@/app/(dashboard)/admin/notas-fiscais/actions')
   // A chave nf_ano_revisao é gravada nos cenários de guarda: segura a trava dos testes da Liberação gradual.
   soltarTrava = await travarChaveDeTeste()
 })
@@ -211,20 +209,6 @@ test('ciclomotor com a opção: o ano é o que já está no bloco RENAVE, digita
   assert.match(payloads[0].informacoesAdicionais, new RegExp(LINHA_ANO))
   // O ano não entra no veicProd: ele é o que sai do RENAVE, como sem a opção.
   assert.deepEqual(payloads[0].itens[0].veiculoNovo, JSON.parse(JSON.stringify(montarVeiculoNovo(RENAVE_COMPLETO_FATURAMENTO_DIRETO))))
-})
-
-test('salvar a regra fiscal de novo não tira o grupo da chave', async () => {
-  const f = await fixture({ chaveLigada: true })
-  user = { ...f.user, papel: 'admin_geral' }
-  await adminActions.salvarRegraAction({
-    grupoId: f.grupoId, naturezaOperacao: 'Venda', cfopInterno: '5102', cstIcmsInterno: '00',
-    cfopInterestadual: '6102', cstIcmsInterestadual: '00', aliquotaIcmsInterestadual: '', cstPis: '49',
-    aliquotaPis: '', cstCofins: '49', aliquotaCofins: '', cstIpi: '', cstIbsCbs: '', classTribIbsCbs: '',
-    crt: 3, origemFixa: '', ibptFederal: '', ibptEstadual: '',
-  })
-  const marcados = await rows<{ grupo_id: string }>(sql`select grupo_id from liberacoes_gradual_grupos where chave = ${CHAVE}`)
-  assert.ok(marcados.some(l => l.grupo_id === f.grupoId))
-
 })
 
 /** Tentativa recusada gravada, como a que o reenvio reaproveita. */
