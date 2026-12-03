@@ -145,3 +145,17 @@ test('ligar o grupo A não liga o grupo B da outra Conta', async () => {
     assert.equal((await logDoGrupo(tx, b.grupoId)).length, 0)
   })
 })
+
+test('a lista traz só grupo ativo de Conta ativa, com o nome da Conta e a opção', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const { a, b } = await semear(tx)
+    const c = await semearContaBase(tx, { prefixo: P, nome: 'C', cnpj: cnpj() })
+    await mod.gravarOpcaoMetasIndividuais(ADMIN, { grupoId: a.grupoId, ligada: true }, tx)
+    await tx.execute(sql`update grupos set ativo = false where id = ${b.grupoId}`)
+    await tx.execute(sql`update contas set desativada_em = now() where id = ${c.contaId}`)
+    const doTeste = (await mod.listarGruposComMetasIndividuais(tx)).filter(g => [a.grupoId, b.grupoId, c.grupoId].includes(g.id))
+    const [grupoA] = await linhas<{ nome: string }>(tx, sql`select nome from grupos where id = ${a.grupoId}`)
+    const [contaA] = await linhas<{ nome: string }>(tx, sql`select nome from contas where id = ${a.contaId}`)
+    assert.deepEqual(doTeste, [{ id: a.grupoId, nome: grupoA.nome, contaNome: contaA.nome, ligada: true }])
+  })
+})
