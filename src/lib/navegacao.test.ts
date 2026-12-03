@@ -409,8 +409,11 @@ test('definir metas individuais: grupo com a opção desligada (ou sem regra) n�
   }
 })
 
-test('o item de ligar do #441 tem rótulo próprio, para não repetir "Metas individuais" no menu', () => {
-  assert.equal(ITENS.find(i => i.id === 'metas-individuais')?.label, 'Ligar metas individuais')
+test('o item de /admin/metas-individuais tem o rótulo "Metas e comissão", diferente do "Metas individuais" de #443', () => {
+  const item = ITENS.find(i => i.id === 'metas-individuais')
+  assert.equal(item?.href, '/admin/metas-individuais')
+  assert.equal(item?.label, 'Metas e comissão')
+  assert.notEqual(item?.label, 'Metas individuais')
 })
 
 const PENDENCIAS_LIGADA = { 'pendencias-checklist': true }

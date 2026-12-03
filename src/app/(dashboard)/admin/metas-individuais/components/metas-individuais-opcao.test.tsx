@@ -15,21 +15,31 @@ type Resposta = { ok: true; dados?: unknown } | { ok: false; erro: string }
 const PADRAO = async (): Promise<Resposta> => ({ ok: true, dados: undefined })
 let resposta: () => Promise<Resposta> = PADRAO
 const ligar = mock.fn(async (_entrada: unknown): Promise<Resposta> => resposta())
+const trocarForma = mock.fn(async (_entrada: unknown): Promise<Resposta> => resposta())
+const simulador = mock.fn(async (_entrada: unknown): Promise<Resposta> => resposta())
 mock.module('../actions', { namedExports: {
   ligarDesligarMetasIndividuaisAction: (e: unknown) => ligar(e),
+  trocarFormaComissaoAction: (e: unknown) => trocarForma(e),
+  ligarDesligarSimuladorComissaoAction: (e: unknown) => simulador(e),
 } })
 
 const montados: (() => Promise<void>)[] = []
 afterEach(async () => {
   ligar.mock.resetCalls()
+  trocarForma.mock.resetCalls()
+  simulador.mock.resetCalls()
   resposta = PADRAO
   for (const desmontar of montados.splice(0)) await desmontar()
 })
 
+const SEM_FORMA = { atual: 'Sem forma', desde: 'Desde o início', pendente: null, escolhaInicial: 'sem_forma' as const }
+const FORMA_2 = { atual: 'Forma 2 (líquido da comissão)', desde: 'Desde outubro de 2026', pendente: null, escolhaInicial: 'forma_2' as const }
 const GRUPOS = [
-  { id: 'g1', nome: 'Grupo Sul', contaNome: 'Conta A', ligada: true },
-  { id: 'g2', nome: 'Grupo Norte', contaNome: 'Conta B', ligada: false },
+  { id: 'g1', nome: 'Grupo Sul', contaNome: 'Conta A', ligada: true, forma: SEM_FORMA, simuladorLigado: true },
+  { id: 'g2', nome: 'Grupo Norte', contaNome: 'Conta B', ligada: false, forma: FORMA_2, simuladorLigado: false },
 ]
+// A troca de forma vale a partir deste mês; quem decide é o servidor, a tela só mostra.
+const MES_DA_VIGENCIA = '2027-01'
 
 async function montar(grupos = GRUPOS) {
   const { act } = await import('react')
@@ -38,13 +48,13 @@ async function montar(grupos = GRUPOS) {
   const container = document.createElement('div')
   document.body.appendChild(container)
   const root = createRoot(container)
-  await act(async () => { root.render(createElement(MetasIndividuaisOpcao, { grupos })) })
+  await act(async () => { root.render(createElement(MetasIndividuaisOpcao, { grupos, mesDaVigencia: MES_DA_VIGENCIA })) })
   const esperar = () => act(() => new Promise(r => setTimeout(r, 30)))
   let montado = true
   montados.push(() => act(async () => { if (!montado) return; montado = false; root.unmount(); container.remove() }))
   return {
     clique: async (el: Element | null | undefined) => { await clicar(el); await esperar() },
-    rerender: async (novos: typeof GRUPOS) => { await act(async () => { root.render(createElement(MetasIndividuaisOpcao, { grupos: novos })) }) },
+    rerender: async (novos: typeof GRUPOS) => { await act(async () => { root.render(createElement(MetasIndividuaisOpcao, { grupos: novos, mesDaVigencia: MES_DA_VIGENCIA })) }) },
     esperar,
   }
 }
@@ -59,6 +69,8 @@ const linhaDaTabela = (nome: string) => achar([...tabela().querySelectorAll('tbo
 const botaoNa = (el: Element, rotulo: string) => achar([...el.querySelectorAll('button')].find(b => (b.textContent ?? '').trim() === rotulo), `o botão ${rotulo}`)
 const dialogo = () => achar(document.querySelector<HTMLElement>('[role="dialog"]'), 'a confirmação')
 const botaoDoDialogo = (rotulo: string) => botaoNa(dialogo(), rotulo)
+const radioDoDialogo = (forma: string) => achar(dialogo().querySelector<HTMLInputElement>(`input[type="radio"][value="${forma}"]`), `a opção ${forma}`)
+const interruptorDo = (nome: string) => achar(document.querySelector<HTMLElement>(`[role="switch"][aria-label="Simulador de ganhos de ${nome}"]`), `o simulador de ${nome}`)
 
 test('uma linha por grupo na tabela: nome, conta, situação e o botão que muda o estado', async () => {
   await montar()
@@ -77,7 +89,8 @@ test('no celular, os cartões mostram o mesmo estado e o mesmo botão de cada gr
   const texto = cartoes().textContent ?? ''
   assert.match(texto, /Grupo Sul[\s\S]*Ligada/)
   assert.match(texto, /Grupo Norte[\s\S]*Desligada/)
-  assert.equal(cartoes().querySelectorAll('button').length, 2)
+  // Por grupo: o botão de metas, o de trocar a forma e o interruptor do simulador.
+  assert.equal(cartoes().querySelectorAll('button').length, 6)
 })
 
 test('ligar pede confirmação e não chama a action antes de confirmar', async () => {
@@ -173,4 +186,71 @@ test('se a action lança, a tela mostra a frase de falha, fecha a confirmação 
   assert.match(document.body.textContent ?? '', /Não deu para gravar agora/)
   assert.equal(document.querySelector('[role="dialog"]'), null)
   assert.match(linhaDaTabela('Grupo Norte').textContent ?? '', /Desligada/)
+})
+
+test('a linha mostra a forma atual, desde quando vale, e se o simulador está ligado', async () => {
+  await montar()
+  const norte = linhaDaTabela('Grupo Norte')
+  assert.match(norte.textContent ?? '', /Forma 2 \(líquido da comissão\)/)
+  assert.match(norte.textContent ?? '', /Desde outubro de 2026/)
+  assert.equal(interruptorDo('Grupo Norte').getAttribute('aria-checked'), 'false')
+  assert.equal(interruptorDo('Grupo Sul').getAttribute('aria-checked'), 'true')
+})
+
+test('Trocar forma abre a confirmação com o aviso do mês e as três formas; a escolha começa na que vale no mês seguinte', async () => {
+  const { clique } = await montar()
+  await clique(botaoNa(linhaDaTabela('Grupo Sul'), 'Trocar forma'))
+  assert.match(dialogo().textContent ?? '', /Trocar a forma da comissão de Grupo Sul\?/)
+  assert.match(dialogo().textContent ?? '', /Vale a partir de janeiro de 2027\. Os meses passados não mudam\./)
+  const radios = [...dialogo().querySelectorAll<HTMLInputElement>('input[type="radio"]')]
+  assert.deepEqual(radios.map(r => r.value), ['sem_forma', 'forma_1', 'forma_2'])
+  assert.equal(radios.find(r => r.checked)?.value, 'sem_forma')
+  assert.equal(trocarForma.mock.callCount(), 0)
+})
+
+test('confirmar a troca manda o grupo e a forma escolhida, e a linha mostra a troca que vale no mês seguinte', async () => {
+  const { clique } = await montar()
+  await clique(botaoNa(linhaDaTabela('Grupo Sul'), 'Trocar forma'))
+  await clique(radioDoDialogo('forma_1'))
+  await clique(botaoDoDialogo('Confirmar troca'))
+  assert.deepEqual(trocarForma.mock.calls.map(c => c.arguments), [[{ grupoId: 'g1', forma: 'forma_1' }]])
+  assert.match(linhaDaTabela('Grupo Sul').textContent ?? '', /A partir de janeiro de 2027: Forma 1 \(valor cheio das motos\)/)
+  assert.equal(document.querySelector('[role="dialog"]'), null)
+})
+
+test('escolher a forma que já vale no mês seguinte não vira troca: a linha não mostra "A partir de"', async () => {
+  const { clique } = await montar()
+  await clique(botaoNa(linhaDaTabela('Grupo Norte'), 'Trocar forma'))
+  await clique(radioDoDialogo('forma_2'))
+  await clique(botaoDoDialogo('Confirmar troca'))
+  assert.equal(trocarForma.mock.callCount(), 1)
+  assert.doesNotMatch(linhaDaTabela('Grupo Norte').textContent ?? '', /A partir de/)
+})
+
+test('recusa da troca: a frase aparece, a linha não muda, e Tentar de novo reabre a mesma escolha sem gravar', async () => {
+  resposta = async () => ({ ok: false, erro: 'Sem permissão' })
+  const { clique } = await montar()
+  await clique(botaoNa(linhaDaTabela('Grupo Sul'), 'Trocar forma'))
+  await clique(radioDoDialogo('forma_2'))
+  await clique(botaoDoDialogo('Confirmar troca'))
+  assert.match(document.body.textContent ?? '', /Sem permissão/)
+  assert.match(linhaDaTabela('Grupo Sul').textContent ?? '', /Sem forma/)
+  await clique(botaoNa(achar(document.querySelector<HTMLElement>('[role="alert"]'), 'o aviso de erro'), 'Tentar de novo'))
+  assert.equal(radioDoDialogo('forma_2').checked, true)
+  assert.equal(trocarForma.mock.callCount(), 1, 'o Tentar de novo não pode gravar sem a confirmação')
+})
+
+test('o interruptor do simulador grava o valor do pedido e a linha só muda com a resposta', async () => {
+  const { clique } = await montar()
+  await clique(interruptorDo('Grupo Sul'))
+  assert.deepEqual(simulador.mock.calls.map(c => c.arguments), [[{ grupoId: 'g1', ligada: false }]])
+  assert.equal(interruptorDo('Grupo Sul').getAttribute('aria-checked'), 'false')
+})
+
+test('recusa do simulador: a frase aparece e o interruptor volta ao valor anterior', async () => {
+  resposta = async () => ({ ok: false, erro: 'Grupo não encontrado' })
+  const { clique } = await montar()
+  await clique(interruptorDo('Grupo Sul'))
+  assert.match(document.body.textContent ?? '', /Grupo não encontrado/)
+  assert.equal(interruptorDo('Grupo Sul').getAttribute('aria-checked'), 'true')
 })
