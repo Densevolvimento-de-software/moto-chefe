@@ -1,7 +1,7 @@
 'use server'
 // Actions das metas individuais (#442). Login e papel vêm do servidor; o grupo é o ativo da sessão, validado
 // por getGrupoAtivo. O pedido do navegador passa por lerPedidoDeMeta, que só copia usuário, ano, mês e valor.
-import { getUsuarioLogado } from '@/lib/auth'
+import { getUsuarioLogado, temPapel } from '@/lib/auth'
 import { getGrupoAtivo, UsuarioSemGrupo } from '@/lib/grupo'
 import { grupoTemMetasIndividuais } from '@/lib/metas-individuais-opcao-banco'
 import {
@@ -48,7 +48,7 @@ export async function metasIndividuaisDoMesAction(ano: unknown, mes: unknown): P
   return acao(async () => {
     const usuario = await getUsuarioLogado()
     const definidor = podeDefinirMetas(usuario.papel)
-    if (!definidor && usuario.papel !== 'vendedor') throw new RecusaUsuario(MENSAGEM_SEM_PERMISSAO)
+    if (!definidor && !temPapel(usuario, 'vendedor')) throw new RecusaUsuario(MENSAGEM_SEM_PERMISSAO)
     const mesLido = lerMes(ano, mes)
     if (!mesLido.ok) throw new RecusaUsuario(mesLido.erro)
     const grupo = await grupoDoUsuario(usuario)

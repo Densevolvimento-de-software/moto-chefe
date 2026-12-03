@@ -175,6 +175,19 @@ test('vendedor lê só a própria meta, nunca a do colega', async () => {
   assert.deepEqual(lida.ok && lida.dados.linhas.map(l => [l.usuarioId, l.meta]), [[vendedor, 15000]])
 })
 
+test('aux_adm que também vende (papel extra vendedor) lê a própria meta, como na lista; não lê a do colega', async () => {
+  const { a, admin, outroVendedor } = await semearPar()
+  await ligar(a.grupoId)
+  const auxQueVende = await semearUsuario(db, a, { papel: 'aux_adm', rotulo: `auxv-${sufixo()}`, comConta: true })
+  await db.execute(sql`update usuarios set papeis_extras = array['vendedor'] where id = ${auxQueVende}`)
+  logadoComo = admin
+  await actions.salvarMetaIndividualAction({ usuarioId: auxQueVende, ...MES, valor: 8000 })
+  await actions.salvarMetaIndividualAction({ usuarioId: outroVendedor, ...MES, valor: 9000 })
+  logadoComo = auxQueVende
+  const lida = await actions.metasIndividuaisDoMesAction(MES.ano, MES.mes)
+  assert.deepEqual(lida.ok && lida.dados.linhas.map(l => [l.usuarioId, l.meta]), [[auxQueVende, 8000]])
+})
+
 test('usuário sem grupo: a leitura vem vazia com a função desligada, e a gravação diz que está desligada', async () => {
   const { a, vendedor } = await semearPar()
   await ligar(a.grupoId)
