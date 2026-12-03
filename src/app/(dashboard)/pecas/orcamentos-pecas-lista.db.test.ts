@@ -159,6 +159,11 @@ describe('listarOrcamentosPecasAction', () => {
     assert.deepEqual(nomesDe((await lista({ q: PREFIXO })).itens), ['Carla'])
   })
 
+  test('número acima do limite do banco não derruba a lista: a busca vira só por nome', async () => {
+    como(A, 'aux_adm')
+    assert.equal((await lista({ q: '99999999999' })).total, 0)
+  })
+
   test('Conta B não vê nenhum orçamento da Conta A, nem pelo nome nem pelo número', async () => {
     como(B, 'aux_adm')
     assert.deepEqual(nomesDe((await lista({ q: PREFIXO })).itens), ['Bia'])

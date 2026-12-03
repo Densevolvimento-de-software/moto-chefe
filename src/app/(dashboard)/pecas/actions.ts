@@ -22,7 +22,7 @@ import { definirSaldo } from '@/lib/estoque-pecas-loja'
 import { aplicarVendaPeca, type DadosVendaPeca, type ItemVendaPecaInput, type PagamentoVendaPecaInput } from '@/lib/venda-peca'
 import { pixCobertoSql } from '@/lib/queries/pix-coberto'
 import { alvoConciliado } from '@/lib/alvo-conciliado'
-import { MAIOR_NUMERO_DO_CURSOR } from '@/lib/api-leitura-pagina'
+import { cabeNoIntegerDoBanco } from '@/lib/numero-inteiro-banco'
 import { CAMPOS_PAGAMENTO_VENDA, pagamentosParaGravar } from '@/lib/pagamentos-gravacao'
 
 
@@ -434,7 +434,7 @@ export async function listarVendasPecasAction(filtros: FiltrosVendasPecas = {}) 
   const buscaLike = busca ? `%${busca}%` : null
   // `numero` é integer no banco: número acima disso não existe como venda, e o Postgres recusaria a consulta inteira.
   const numeroDigitado = busca && /^\d+$/.test(busca) ? Number(busca) : NaN
-  const numeroBusca = Number.isSafeInteger(numeroDigitado) && numeroDigitado <= MAIOR_NUMERO_DO_CURSOR ? numeroDigitado : null
+  const numeroBusca = cabeNoIntegerDoBanco(numeroDigitado) ? numeroDigitado : null
 
   const condicoes = [
     inArray(vendasPecas.lojaId, lojaFiltro),

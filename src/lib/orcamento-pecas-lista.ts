@@ -1,3 +1,4 @@
+import { cabeNoIntegerDoBanco } from '@/lib/numero-inteiro-banco'
 import { diasParaSumir } from '@/lib/orcamento-pecas-prazo'
 
 /** 15 por página: a aba Orçamentos do protótipo A aprovado. */
@@ -19,7 +20,7 @@ export function numeroDaBusca(texto: string): number | null {
   const achado = texto.trim().match(/^(?:n\s*[º°o.]?\s*|#)?\s*(\d+)$/i)
   if (!achado) return null
   const numero = Number(achado[1])
-  return numero >= 1 ? numero : null
+  return numero >= 1 && cabeNoIntegerDoBanco(numero) ? numero : null
 }
 
 /** Quem vê todas as lojas do grupo (admin_geral, admin_socio) ou só a própria loja. Loja fora do grupo não entra. */

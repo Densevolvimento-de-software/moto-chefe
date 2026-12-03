@@ -42,6 +42,12 @@ describe('numeroDaBusca', () => {
     assert.equal(numeroDaBusca(''), null)
     assert.equal(numeroDaBusca('0'), null)
   })
+
+  test('número acima do que a coluna integer aceita vira busca por nome, não por número', () => {
+    assert.equal(numeroDaBusca('2147483647'), 2147483647)
+    assert.equal(numeroDaBusca('2147483648'), null)
+    assert.equal(numeroDaBusca('99999999999'), null)
+  })
 })
 
 describe('lojasVisiveis', () => {
