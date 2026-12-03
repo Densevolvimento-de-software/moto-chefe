@@ -18,13 +18,13 @@ const cnpj = () => String(Math.floor(Math.random() * 1e14)).padStart(14, '0')
 type Db = typeof import('@/lib/db')
 let db: Db['db']
 let getGrupoAtivo: typeof import('@/lib/grupo')['getGrupoAtivo']
-let simuladorNoPainel: typeof import('@/lib/simulador-comissao')['simuladorNoPainel']
+let paramsDoSimulador: typeof import('@/lib/simulador-comissao')['paramsDoSimulador']
 let contas: string[] = []
 
 before(async () => {
   ;({ db } = await import('@/lib/db'))
   ;({ getGrupoAtivo } = await import('@/lib/grupo'))
-  ;({ simuladorNoPainel } = await import('@/lib/simulador-comissao'))
+  ;({ paramsDoSimulador } = await import('@/lib/simulador-comissao'))
 })
 
 // Os dados são gravados de verdade (getGrupoAtivo lê pelo db global), então são apagados no fim pelo prefixo.
@@ -49,6 +49,7 @@ test('vendedor de cada Conta lê a opção do próprio grupo, nunca a da outra',
 
   assert.equal(grupoDeA.id, a.grupoId)
   assert.equal(grupoDeB.id, b.grupoId)
-  assert.equal(simuladorNoPainel({ isVendedor: true, ligado: grupoDeA.simuladorComissaoLigado }), false)
-  assert.equal(simuladorNoPainel({ isVendedor: true, ligado: grupoDeB.simuladorComissaoLigado }), true)
+  const entrada = (ligado: boolean) => ({ isVendedor: true, ligado, forma: 'sem_forma' as const, cheio: 0, liquido: 0, regra: null, doCadastro: 0.5 })
+  assert.equal(paramsDoSimulador(entrada(grupoDeA.simuladorComissaoLigado)), null)
+  assert.notEqual(paramsDoSimulador(entrada(grupoDeB.simuladorComissaoLigado)), null)
 })

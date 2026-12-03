@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  fatorDaPremiacao, percentualDoSimulador, simuladorNoPainel, simularGanhos, valorInicialDoSimulador,
+  fatorDaPremiacao, paramsDoSimulador, percentualDoSimulador, simularGanhos, valorInicialDoSimulador,
 } from './simulador-comissao'
 
 const faixas = [
@@ -66,8 +66,25 @@ test('sem venda: tudo zero, sem erro', () => {
   assert.deepEqual(r, { comissao: 0, premiacao: 0, total: 0 })
 })
 
-test('simulador só aparece para o vendedor com a opção ligada do grupo', () => {
-  assert.equal(simuladorNoPainel({ isVendedor: true, ligado: true }), true)
-  assert.equal(simuladorNoPainel({ isVendedor: true, ligado: false }), false)
-  assert.equal(simuladorNoPainel({ isVendedor: false, ligado: true }), false)
+const base = { isVendedor: true, ligado: true, forma: 'forma_1' as const, cheio, liquido, regra: 1, doCadastro: 0.5 }
+
+test('grupo com o simulador desligado, ou quem não é vendedor: não há simulador', () => {
+  assert.equal(paramsDoSimulador({ ...base, ligado: false }), null)
+  assert.equal(paramsDoSimulador({ ...base, isVendedor: false }), null)
+})
+
+test('forma 1 ligada: começa no cheio exato, OTE pelo líquido proporcional, % da regra', () => {
+  assert.deepEqual(paramsDoSimulador(base), { valorInicial: cheio, percentual: 1, fatorPremiacao: liquido / cheio })
+})
+
+test('forma 2 ligada: começa no líquido, sem proporção, % da regra', () => {
+  assert.deepEqual(paramsDoSimulador({ ...base, forma: 'forma_2', regra: 1.5 }), { valorInicial: liquido, percentual: 1.5, fatorPremiacao: 1 })
+})
+
+test('sem forma ligada: começa no líquido e usa o % do cadastro', () => {
+  assert.deepEqual(paramsDoSimulador({ ...base, forma: 'sem_forma', regra: 1 }), { valorInicial: liquido, percentual: 0.5, fatorPremiacao: 1 })
+})
+
+test('forma 1 sem regra de moto própria: percentual null, para o componente mostrar "Sem regra"', () => {
+  assert.equal(paramsDoSimulador({ ...base, regra: null })?.percentual, null)
 })

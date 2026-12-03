@@ -31,5 +31,24 @@ export function simularGanhos(
   return { comissao, premiacao, total: centavos((comissao ?? 0) + premiacao) }
 }
 
-// Simulador some quando a opção do grupo está desligada, em qualquer forma. Só o vendedor vê (como antes).
-export const simuladorNoPainel = ({ isVendedor, ligado }: { isVendedor: boolean; ligado: boolean }): boolean => isVendedor && ligado
+export type EntradaDoSimulador = {
+  isVendedor: boolean
+  ligado: boolean          // opção do grupo (grupos.simulador_comissao_ligado)
+  forma: FormaComissao
+  cheio: number
+  liquido: number
+  regra: number | null     // percentual de moto própria no mês (null = sem regra)
+  doCadastro: number       // percentual do cadastro, usado sem forma
+}
+export type ParamsDoSimulador = { valorInicial: number; percentual: number | null; fatorPremiacao: number }
+
+// Quem decide o simulador do painel: sem simulador (null) para quem não é vendedor ou com a opção desligada.
+export function paramsDoSimulador(e: EntradaDoSimulador): ParamsDoSimulador | null {
+  if (!e.isVendedor || !e.ligado) return null
+  const base = { forma: e.forma, cheio: e.cheio, liquido: e.liquido }
+  return {
+    valorInicial: valorInicialDoSimulador(base),
+    percentual: percentualDoSimulador(e.forma, e.regra, e.doCadastro),
+    fatorPremiacao: fatorDaPremiacao(base),
+  }
+}
