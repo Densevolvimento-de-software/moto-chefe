@@ -8,6 +8,8 @@ import type { DadosTransporte } from './transporte'
 import { observacoesVendaMoto } from '@/lib/nfe-observacoes'
 import { idExternoNfe } from '@/lib/notagateway/venda'
 import { montarVeiculoNovo } from '@/lib/notagateway/veiculo'
+import { desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
+import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) throw new Error('Use somente Postgres descartável local')
@@ -19,6 +21,7 @@ type Payload = { id: string; informacoesAdicionais: string; itens: { veiculoNovo
 let db: Db['db']
 let actions: typeof import('@/app/(dashboard)/vendas/nfe-propria-actions')
 let adminActions: typeof import('@/app/(dashboard)/admin/notas-fiscais/actions')
+let soltarTrava: () => Promise<void>
 let user: { id: string; papel: string; lojaId: string; contaId: string; gruposAcesso: string[] }
 const authMock = mock.module('@/lib/auth', { namedExports: { getUsuarioLogado: async () => user } })
 const cacheMock = mock.module('next/cache', { namedExports: { revalidatePath: () => {} } })
@@ -26,9 +29,13 @@ before(async () => {
   ;({ db } = await import('@/lib/db'))
   actions = await import('@/app/(dashboard)/vendas/nfe-propria-actions')
   adminActions = await import('@/app/(dashboard)/admin/notas-fiscais/actions')
+  // A chave nf_ano_revisao é gravada nos cenários de guarda: segura a trava dos testes da Liberação gradual.
+  soltarTrava = await travarChaveDeTeste()
 })
 afterEach(() => mock.restoreAll())
 after(async () => {
+  await desligarLiberacao(db, 'nf_ano_revisao')
+  await soltarTrava()
   authMock.restore()
   cacheMock.restore()
   await (globalThis as { __pgPool?: { end(): Promise<void> } }).__pgPool?.end()
@@ -264,4 +271,29 @@ test('ano que não é texto (pedido forjado) recusa com a frase da tela, sem err
   assert.equal(r.ok, false)
   assert.match(r.ok ? '' : r.error, /Informe o ano de fabricação e o ano do modelo/)
   assert.equal(payloads.length, 0)
+})
+
+// Guardas da #497: a chave da Liberação gradual ainda não manda na observação (a #498 troca a leitura). Com a
+// coluna ligada, a nota segue com a revisão e o ano mesmo com a chave desligada; com a coluna desligada, segue
+// sem eles mesmo com a chave ligada. Os dois valem hoje e vão mudar na #498, de propósito.
+test('guarda #497: coluna ligada e chave desligada: a nota segue com a revisão e o ano, como hoje', async () => {
+  const f = await fixture({ nfAnoRevisao: true })
+  await desligarLiberacao(db, 'nf_ano_revisao')
+  user = f.user
+  const { payloads } = network()
+  const r = await actions.transmitirNfePropriaAction(f.motoId, null, undefined, null, null, ANOS)
+  assert.equal(r.ok, true, JSON.stringify(r))
+  assert.match(payloads[0].informacoesAdicionais, new RegExp(TRECHO_NOVO))
+  assert.match(payloads[0].informacoesAdicionais, new RegExp(LINHA_ANO))
+})
+
+test('guarda #497: coluna desligada e chave ligada no grupo: a nota segue sem a revisão nova e sem o ano, como hoje', async () => {
+  const f = await fixture({ nfAnoRevisao: false })
+  await ligarLiberacao(db, 'nf_ano_revisao', 'escolhidos', [f.grupoId])
+  user = f.user
+  const { payloads } = network()
+  const r = await actions.transmitirNfePropriaAction(f.motoId, null, undefined, null, null, undefined)
+  assert.equal(r.ok, true, JSON.stringify(r))
+  assert.doesNotMatch(payloads[0].informacoesAdicionais, new RegExp(TRECHO_NOVO))
+  assert.doesNotMatch(payloads[0].informacoesAdicionais, new RegExp(LINHA_ANO))
 })
