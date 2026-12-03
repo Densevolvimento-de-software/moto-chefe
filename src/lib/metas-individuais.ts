@@ -30,13 +30,17 @@ export function lerMes(ano: unknown, mes: unknown): { ok: true; ano: number; mes
   return { ok: true, ano: ano as number, mes: mes as number }
 }
 
-/** Vazio, nulo ou zero viram null (apagar). Centavos arredondados; o banco só aceita até o limite do numeric(12,2). */
+/**
+ * Vazio, nulo ou zero viram null (apagar). Arredonda para centavos antes de decidir: abaixo de meio centavo
+ * vira zero e também apaga, em vez de chegar ao banco como 0 (que o check do numeric recusa).
+ */
 function lerValor(valor: unknown): { ok: true; valor: number | null } | { ok: false; erro: string } {
-  if (valor === null || valor === undefined || valor === '' || valor === 0) return { ok: true, valor: null }
+  if (valor === null || valor === undefined || valor === '') return { ok: true, valor: null }
   if (typeof valor !== 'number' || !Number.isFinite(valor) || valor < 0 || valor > LIMITE_DA_META) {
     return { ok: false, erro: MENSAGEM_META_INVALIDA }
   }
-  return { ok: true, valor: Math.round(valor * 100) / 100 }
+  const centavos = Math.round(valor * 100) / 100
+  return { ok: true, valor: centavos === 0 ? null : centavos }
 }
 
 /**

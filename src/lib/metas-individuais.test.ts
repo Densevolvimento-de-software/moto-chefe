@@ -30,6 +30,12 @@ describe('leitura do pedido de gravação', () => {
     }
   })
 
+  test('valor abaixo de meio centavo vira "sem meta" (apaga o mês), como o zero, e não chega ao banco como 0', () => {
+    for (const valor of [0.004, 0.0049999, Number.MIN_VALUE]) {
+      assert.deepEqual(lerPedidoDeMeta(pedido({ valor })), { ok: true, pedido: { usuarioId: USUARIO, ano: 2026, mes: 12, valor: null } }, String(valor))
+    }
+  })
+
   test('valor negativo, não numérico ou infinito é recusado', () => {
     for (const valor of [-1, Number.NaN, Number.POSITIVE_INFINITY, 'abc', true]) {
       assert.deepEqual(lerPedidoDeMeta(pedido({ valor })), { ok: false, erro: 'Meta inválida: informe um valor em reais, sem negativo' }, String(valor))
