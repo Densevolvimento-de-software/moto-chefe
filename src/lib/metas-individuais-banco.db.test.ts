@@ -40,7 +40,7 @@ const valorDoVendedor = async (grupoId: string, usuarioId: string, ano: number, 
   return linhas.find(l => l.usuarioId === usuarioId)
 }
 
-test('gravar cria a meta do mês; a lista do grupo mostra a meta e o já vendido líquido', async () => {
+test('gravar cria a meta do mês; a lista do grupo mostra a meta e o já vendido pelo valor cheio', async () => {
   const base = await semearGrupo('MBA1')
   const { autor, vendedor } = await semearPessoas(base)
   const modeloId = await semearModelo(db, `MBA1 ${sufixo()}`)
@@ -50,7 +50,7 @@ test('gravar cria a meta do mês; a lista do grupo mostra a meta e o já vendido
   await casca.gravarMetaIndividual(base.grupoId, autor, { usuarioId: vendedor, ano: 2026, mes: 12, valor: 15000 })
   const linha = await valorDoVendedor(base.grupoId, vendedor, 2026, 12)
   assert.equal(linha?.meta, 15000)
-  assert.equal(linha?.vendido, 9700)
+  assert.equal(linha?.vendido, 10000)
   const [gravada] = (await db.execute(sql`select atualizado_por as autor from metas_individuais where usuario_id = ${vendedor}`) as unknown as { rows: { autor: string }[] }).rows
   assert.equal(gravada.autor, autor)
 })
