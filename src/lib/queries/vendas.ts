@@ -6,6 +6,8 @@ import { inicioDoDiaBrt, fimDoDiaBrt } from '@/lib/data-venda'
 import { pixCobertoSql } from '@/lib/queries/pix-coberto'
 import { podeAgirNaLoja } from '@/lib/acesso-registro'
 import { vendasComCertificadoBateria } from '@/lib/queries/certificado-bateria'
+import { sinalDoChecklist, type ModoAssinatura } from '@/lib/checklist-pendencia'
+import { INICIO_REGRA_DOCUMENTOS } from '@/lib/pendencias-venda'
 
 export type PedidoComDetalhes = Awaited<ReturnType<typeof listarPedidosPorLoja>>[0]
 export type VendaComDetalhes  = Awaited<ReturnType<typeof listarVendas>>[0]
@@ -71,6 +73,12 @@ export async function listarVendas(filtros?: {
         WHERE venda_id = ${vendas.id} AND tipo = 'checklist_entrega'
         ORDER BY (status = 'assinado') DESC, criado_em DESC LIMIT 1
       )`,
+      // Respostas ficam aqui: a linha que sai leva só o sinal (checklistSinal), nunca as respostas.
+      checklistAssinadas: sql<{ modo: ModoAssinatura; respostas: unknown; assinadoEm: string }[] | null>`(
+        SELECT json_agg(json_build_object('modo', assinatura_modo, 'respostas', respostas_json, 'assinadoEm', assinado_em))
+        FROM documentos_assinatura
+        WHERE venda_id = ${vendas.id} AND tipo = 'checklist_entrega' AND status = 'assinado'
+      )`,
       nfLiberadaEm:     vendas.nfLiberadaEm,
       origemId:         vendas.origemId,
       origemDetalhe:    vendas.origemDetalhe,
@@ -105,7 +113,17 @@ export async function listarVendas(filtros?: {
     .orderBy(desc(vendas.dataVenda))
   // O e-mail da fábrica fica na consulta: a linha leva só o sim ou não (a lista vai para o navegador).
   const comCertificado = await vendasComCertificadoBateria(linhas.map(l => l.id))
-  return linhas.map(l => ({ ...l, certificadoBateria: comCertificado.has(l.id) }))
+  const desde = inicioDoDiaBrt(INICIO_REGRA_DOCUMENTOS)
+  return linhas.map(({ checklistAssinadas, ...l }) => ({
+    ...l,
+    certificadoBateria: comCertificado.has(l.id),
+    checklistSinal: sinalDoChecklist({
+      desde,
+      dataVenda: l.dataVenda,
+      assinadas: (checklistAssinadas ?? []).map(a => ({ ...a, assinadoEm: new Date(a.assinadoEm) })),
+      naoAssinada: l.checklistStatus === 'pendente' || l.checklistStatus === 'visualizado',
+    }),
+  }))
 }
 
 export async function listarPedidosPorLoja(lojaId: string) {
