@@ -8,14 +8,14 @@ type Props = {
   vendidoHoje: number
 }
 
-const SITUACAO = {
+export const SITUACAO = {
   batida:   { rotulo: 'Meta batida',     cor: 'text-primary-text', barra: 'bg-primary' },
   acima:    { rotulo: 'Acima do ritmo',  cor: 'text-primary-text', barra: 'bg-primary' },
   no_ritmo: { rotulo: 'No ritmo',        cor: 'text-foreground',   barra: 'bg-chart-3' },
   abaixo:   { rotulo: 'Abaixo do ritmo', cor: 'text-warning',      barra: 'bg-warning' },
 } as const
 
-const brl = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 })
+export const brl = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 })
 
 /** Compacto para a projeção e para os números da lista: R$ 1,84 mi, R$ 312 mil. */
 const brlCurto = (v: number) => {
