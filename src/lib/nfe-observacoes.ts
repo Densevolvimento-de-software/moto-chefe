@@ -105,6 +105,19 @@ export function observacaoEditada(anterior: string | null, padrao: string): stri
   return semAno(anterior) !== semAno(padrao) ? anterior : null
 }
 
+/**
+ * A tentativa com a opção (revisão e ano) não é edição só porque a chave saiu do grupo: ela bate com o
+ * padrão com a opção que trazia, e o reenvio volta ao texto de hoje. Se a moto mudou depois da recusa,
+ * ela difere também desse padrão e segue como edição, como qualquer outro padrão antigo.
+ */
+export function tentativaEditada(tentativa: string | null, dados: DadosObservacaoMoto, padraoHoje: string): string | null {
+  const anos = anosDaObservacao(tentativa)
+  if (!anos) return observacaoEditada(tentativa, padraoHoje)
+  const editadaDoHoje = observacaoEditada(tentativa, padraoHoje)
+  const editadaDaOpcao = observacaoEditada(tentativa, observacoesVendaMoto(dados, { anoRevisao: true, anos }))
+  return editadaDoHoje && editadaDaOpcao ? tentativa : null
+}
+
 /** O ano que foi numa tentativa gravada, para o reenvio já trazer os campos preenchidos (#439). */
 export function anosDaObservacao(texto: string | null): AnosDaNota | null {
   const m = /^Ano fabricação\/modelo: (\d{4})\/(\d{4})$/m.exec(texto ?? '')

@@ -52,7 +52,7 @@ liga primeiro para alguns grupos e depois para todos.
 - **Fiscal fica de fora.** Emissão, CNPJ emissor, cancelamento e inutilização não vão atrás de
   Liberação gradual. Exceção só com decisão do Luis, caso a caso.
   Exceção decidida pelo Luis em 03/12/2026: `nf_ano_revisao` (texto da observação da NF de moto, #488, #490,
-  #497). Para ela, o grupo que decide é o emissor, o que compra a moto e emite a NF (#552).
+  #497). Para ela, o grupo que decide é o que emite a NF (`grupoEmissorDaVenda`, #552): o grupo de entrada da moto, quando a transferência entre grupos da Conta está ligada e esse grupo é da mesma Conta; senão, o da loja.
 - **As opções permanentes do cliente ficam como estão.** Não migram para este mecanismo.
 
 ## Por quê
