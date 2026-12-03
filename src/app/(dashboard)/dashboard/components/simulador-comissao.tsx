@@ -3,22 +3,27 @@ import { useMemo, useState } from 'react'
 import { Slider } from '@/components/ui/slider'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { TrendingUp, Trophy, HandCoins, Wallet, Table2 } from 'lucide-react'
-import { calcularPremiacao, ordenarFaixas, type Faixa } from '@/lib/premiacao'
+import { ordenarFaixas, type Faixa } from '@/lib/premiacao'
+import { simularGanhos } from '@/lib/simulador-comissao'
+import { brl, TEXTO_SEM_REGRA } from '@/lib/dashboard-painel'
+import { fmtPercentual } from '@/lib/folha-tela'
 
-const fmt = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
-
+// Percentual e fator vêm do servidor (#515): regra de moto própria, ou null sem regra (sem zero falso).
 export function SimuladorComissaoOTE({
   faixas,
-  comissaoPercentual,
+  percentual,
+  fatorPremiacao,
   valorInicial,
 }: {
   faixas: Faixa[]
-  comissaoPercentual: number
+  percentual: number | null
+  fatorPremiacao: number
   valorInicial: number
 }) {
   const ordenadas = useMemo(() => ordenarFaixas(faixas), [faixas])
   const maiorFaixa = ordenadas.length > 0 ? parseFloat(ordenadas[ordenadas.length - 1].valorMinimoVendas) : 0
-  const max = Math.max(Math.ceil((maiorFaixa * 1.2) / 10000) * 10000, 100000)
+  // O teto inclui o valor inicial: o cheio do mês (forma 1) não pode ser cortado para o teto das faixas (#515).
+  const max = Math.max(Math.ceil((maiorFaixa * 1.2) / 10000) * 10000, 100000, Math.ceil(valorInicial / 10000) * 10000)
   const step = 1000
 
   const [valor, setValor] = useState(() => {
@@ -27,9 +32,7 @@ export function SimuladorComissaoOTE({
   })
   const [tabelaAberta, setTabelaAberta] = useState(false)
 
-  const comissao = valor * (comissaoPercentual / 100)
-  const premiacao = calcularPremiacao(valor, ordenadas)
-  const total = comissao + premiacao
+  const { comissao, premiacao, total } = simularGanhos(valor, { percentual, fator: fatorPremiacao }, ordenadas)
 
   const proximaFaixa = ordenadas.find(f => parseFloat(f.valorMinimoVendas) > valor)
   const faltamParaProxima = proximaFaixa ? parseFloat(proximaFaixa.valorMinimoVendas) - valor : null
@@ -54,7 +57,7 @@ export function SimuladorComissaoOTE({
       <div className="space-y-2">
         <div className="flex items-center justify-between">
           <span className="text-xs text-muted-foreground">Valor de vendas simulado</span>
-          <span className="text-lg font-bold text-foreground">{fmt(valor)}</span>
+          <span className="text-lg font-bold text-foreground">{brl(valor)}</span>
         </div>
         <Slider
           min={0}
@@ -65,7 +68,7 @@ export function SimuladorComissaoOTE({
         />
         <div className="flex items-center justify-between text-[10px] text-muted-foreground">
           <span>R$ 0</span>
-          <span>{fmt(max)}</span>
+          <span>{brl(max)}</span>
         </div>
       </div>
 
@@ -73,30 +76,30 @@ export function SimuladorComissaoOTE({
         <div className="bg-muted rounded-lg p-3 space-y-1">
           <div className="flex items-center gap-1.5 text-muted-foreground">
             <HandCoins size={13} />
-            <span className="text-[11px]">Comissão ({comissaoPercentual}%)</span>
+            <span className="text-[11px]">{percentual === null ? 'Comissão' : `Comissão (${fmtPercentual(String(percentual))}%)`}</span>
           </div>
-          <p className="text-sm font-semibold text-foreground">{fmt(comissao)}</p>
+          <p className="text-sm font-semibold text-foreground">{comissao === null ? TEXTO_SEM_REGRA : brl(comissao)}</p>
         </div>
         <div className="bg-muted rounded-lg p-3 space-y-1">
           <div className="flex items-center gap-1.5 text-muted-foreground">
             <Trophy size={13} />
             <span className="text-[11px]">Premiação OTE</span>
           </div>
-          <p className="text-sm font-semibold text-foreground">{fmt(premiacao)}</p>
+          <p className="text-sm font-semibold text-foreground">{brl(premiacao)}</p>
         </div>
         <div className="bg-success/10 rounded-lg p-3 space-y-1">
           <div className="flex items-center gap-1.5 text-success">
             <Wallet size={13} />
             <span className="text-[11px]">Total estimado</span>
           </div>
-          <p className="text-sm font-semibold text-success">{fmt(total)}</p>
+          <p className="text-sm font-semibold text-success">{brl(total)}</p>
         </div>
       </div>
 
       {proximaFaixa && faltamParaProxima != null && (
         <p className="text-xs text-muted-foreground bg-warning/10 border border-warning/30 rounded-lg px-3 py-2">
-          Faltam <span className="font-semibold text-warning">{fmt(faltamParaProxima)}</span> em vendas para subir a
-          premiação para <span className="font-semibold text-warning">{fmt(parseFloat(proximaFaixa.premiacao))}</span>.
+          Faltam <span className="font-semibold text-warning">{brl(faltamParaProxima)}</span> em vendas para subir a
+          premiação para <span className="font-semibold text-warning">{brl(parseFloat(proximaFaixa.premiacao))}</span>.
         </p>
       )}
 
@@ -120,8 +123,8 @@ export function SimuladorComissaoOTE({
               <tbody className="divide-y">
                 {ordenadas.map((f, i) => (
                   <tr key={i} className="hover:bg-muted">
-                    <td className="px-4 py-2">{fmt(parseFloat(f.valorMinimoVendas))}</td>
-                    <td className="px-4 py-2 font-medium">{fmt(parseFloat(f.premiacao))}</td>
+                    <td className="px-4 py-2">{brl(parseFloat(f.valorMinimoVendas))}</td>
+                    <td className="px-4 py-2 font-medium">{brl(parseFloat(f.premiacao))}</td>
                   </tr>
                 ))}
                 {ordenadas.length === 0 && (

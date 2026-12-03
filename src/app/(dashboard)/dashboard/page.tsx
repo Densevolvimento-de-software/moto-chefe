@@ -39,6 +39,7 @@ import { PedidosFabricaCard } from './components/pedidos-fabrica-card'
 import { pedidosFabricaDoGrupo } from '@/lib/queries/pedidos-fabrica'
 import { PainelIndicadores } from './components/painel-indicadores'
 import { SimuladorComissaoOTE } from './components/simulador-comissao'
+import { fatorDaPremiacao, percentualDoSimulador, valorInicialDoSimulador, simuladorNoPainel } from '@/lib/simulador-comissao'
 import { GraficoFaturamentoPorDia, GraficoAcumulado, GraficoCaixaPorLoja } from './components/charts'
 import { montarSeriesFaturamento } from '@/lib/dashboard-series'
 import {
@@ -136,6 +137,10 @@ async function KpiSection({
       25000,
     )
     const comissaoPercentual = config ? parseFloat(config.comissaoPercentual) : 0.5
+    // Simulador (#515): a forma e a opção ligada do grupo; a base do slider é a do card Comissão.
+    const grupoVendedor = grupoDoVendedorP ? await grupoDoVendedorP : null
+    const baseSimulador = { forma, cheio: cheio?.faturamento ?? 0, liquido: kpis.faturamento }
+    const percentualSimulador = percentualDoSimulador(forma, percentualDaComissao(regras, papel, periodoDaComissao.mes), comissaoPercentual)
     const faturamentoCheio = cardMeta && cheio && cheioAnt ? { atual: cheio.faturamento, anterior: cheioAnt.faturamento } : undefined
     const comissao = comissaoDoPainelPorForma(forma, cheio && cheioAnt
       ? {
@@ -165,8 +170,13 @@ async function KpiSection({
             </>
           ) : abaixoDaManchete}
         />
-        {isVendedor && (
-          <SimuladorComissaoOTE faixas={faixasOTE} comissaoPercentual={comissaoPercentual} valorInicial={kpis.faturamento} />
+        {simuladorNoPainel({ isVendedor, ligado: grupoVendedor?.simuladorComissaoLigado ?? false }) && (
+          <SimuladorComissaoOTE
+            faixas={faixasOTE}
+            percentual={percentualSimulador}
+            fatorPremiacao={fatorDaPremiacao(baseSimulador)}
+            valorInicial={valorInicialDoSimulador(baseSimulador)}
+          />
         )}
       </>
     )

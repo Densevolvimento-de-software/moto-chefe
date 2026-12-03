@@ -155,7 +155,7 @@ export function montarPainel(e: EntradaPainel): { manchete: Manchete[]; indicado
 const semSerie = (m: Manchete): Manchete => ({ ...m, serie: null })
 
 // Forma 2 (#512): o card Comissão e a faixa com a conta. Sem regra e fora de um período de um mês só têm texto próprio, nunca zero.
-const TEXTO_SEM_REGRA = 'Sem regra'
+export const TEXTO_SEM_REGRA = 'Sem regra'
 const TEXTO_POR_MES = 'Por mês'
 const NOTA_SEM_REGRA = 'Sem regra de comissão de moto própria neste mês.'
 const NOTA_POR_MES = 'A comissão é calculada por mês, como na Folha.'
