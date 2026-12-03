@@ -58,3 +58,14 @@ test('vendedor: comissão a 0,5% do faturamento e premiação pela faixa, com a 
   assert.equal(premiacao.valor, 'R$ 300,00')
   assert.equal(premiacao.dica, 'novo · R$ 0,00 no período anterior')
 })
+
+test('vendedor com meta: a faixa mostra faturamento cheio, motos e faturamento líquido (base da comissão)', () => {
+  const p = montarPainel({
+    ...base, papel: 'vendedor', isVendedor: true,
+    faturamentoCheio: { atual: 110000, anterior: 29980 },
+  })
+  assert.deepEqual(p.manchete.map(m => m.rotulo), ['Faturamento', 'Motos vendidas', 'Faturamento líquido'])
+  assert.equal(p.manchete[0].valor, 'R$ 110.000,00')
+  assert.equal(p.manchete[0].anterior, 'R$ 29.980,00')
+  assert.equal(p.manchete[2].valor, 'R$ 101.931,00')
+})

@@ -25,6 +25,8 @@ export type EntradaPainel = {
   faturamentoOS: { servicos: number; pecas: number }
   faixasOTE: { valorMinimoVendas: string; premiacao: string }[]
   descontos?: SomaDescontos
+  // Vendedor com meta (#444): o faturamento cheio do período, para a faixa do topo. Ausente = painel de hoje.
+  faturamentoCheio?: { atual: number; anterior: number }
 }
 
 export type Variacao = { sentido: 'alta' | 'baixa' | 'igual'; texto: string }
@@ -75,10 +77,21 @@ export function montarPainel(e: EntradaPainel): { manchete: Manchete[]; indicado
       { rotulo: 'Premiação OTE', valor: brl(premiacao), alerta: false, dica: `${varPremiacao ? `${varPremiacao.texto} · ` : ''}${brl(premiacaoAnt)} no período anterior` },
     ]
     if (e.descontos) indicadores.push(indicadorDesconto(e.descontos, kpis.faturamento))
+    const motos = manchete('Motos vendidas', kpis.totalVendas, kpisAnt.totalVendas, qtd, 'quantidade')
+    if (e.faturamentoCheio) {
+      return {
+        manchete: [
+          manchete('Faturamento', e.faturamentoCheio.atual, e.faturamentoCheio.anterior, brl, 'valor'),
+          motos,
+          manchete('Faturamento líquido', kpis.faturamento, kpisAnt.faturamento, brl, null),
+        ],
+        indicadores,
+      }
+    }
     return {
       manchete: [
         manchete('Total de vendas', kpis.faturamento, kpisAnt.faturamento, brl, 'valor'),
-        manchete('Motos vendidas', kpis.totalVendas, kpisAnt.totalVendas, qtd, 'quantidade'),
+        motos,
         manchete('Comissão', kpis.faturamento * COMISSAO_PADRAO, kpisAnt.faturamento * COMISSAO_PADRAO, brl, null),
       ],
       indicadores,
