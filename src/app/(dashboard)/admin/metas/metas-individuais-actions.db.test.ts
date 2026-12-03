@@ -2,7 +2,7 @@
 // e admin_geral; o vendedor lê só a própria meta; aux_adm não lê nem grava. Opção do grupo desligada não grava nem
 // mostra meta. Conta de fora e id inexistente recebem a mesma frase. Fronteira mockada: quem está logado (cliente
 // do Supabase), o cookie do grupo ativo e next/cache.
-import { after, before, mock, test } from 'node:test'
+import { after, afterEach, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
@@ -16,6 +16,8 @@ if (!['localhost', '127.0.0.1'].includes(new URL(url).hostname)) {
 process.env.DATABASE_URL = url
 
 let logadoComo: string | null = null
+// Cookie grupoAtivo que o navegador manda: o teste põe o grupo que quer escolher; afterEach zera.
+let cookieGrupo: string | null = null
 mock.module('@/lib/supabase/server', { namedExports: {
   createClient: async () => ({ auth: { getClaims: async () => ({
     data: logadoComo ? { claims: { sub: logadoComo, app_metadata: {} } } : null,
@@ -23,7 +25,7 @@ mock.module('@/lib/supabase/server', { namedExports: {
 } })
 mock.module('next/cache', { namedExports: { revalidatePath: () => {}, revalidateTag: () => {} } })
 mock.module('next/headers', { namedExports: {
-  cookies: async () => ({ get: () => undefined }),
+  cookies: async () => ({ get: (nome: string) => (nome === 'grupoAtivo' && cookieGrupo ? { value: cookieGrupo } : undefined) }),
   headers: async () => new Headers(),
 } })
 
@@ -36,6 +38,7 @@ before(async () => {
   ;({ db, execRows } = await import('@/lib/db'))
   actions = await import('./metas-individuais-actions')
 })
+afterEach(() => { cookieGrupo = null })
 after(async () => { await (globalThis as { __pgPool?: { end(): Promise<void> } }).__pgPool?.end() })
 
 const sufixo = () => randomUUID().slice(0, 8)
@@ -186,6 +189,26 @@ test('aux_adm que também vende (papel extra vendedor) lê a própria meta, como
   logadoComo = auxQueVende
   const lida = await actions.metasIndividuaisDoMesAction(MES.ano, MES.mes)
   assert.deepEqual(lida.ok && lida.dados.linhas.map(l => [l.usuarioId, l.meta]), [[auxQueVende, 8000]])
+})
+
+test('admin_rede grava só no grupo liberado; vendedor de outro grupo recebe "Vendedor não encontrado"; grupo não liberado cai no grupo da própria Conta e nada grava na B', async () => {
+  const { a, b, vendedor, vendedorDeFora } = await semearPar()
+  const rede = await semearContaBase(db, { prefixo: 'MTA', nome: sufixo(), cnpj: cnpj() })
+  const redeUsuario = await semearUsuario(db, rede, { papel: 'admin_rede', rotulo: `rede-${sufixo()}`, comConta: true })
+  const geral = await semearUsuario(db, rede, { papel: 'admin_geral', rotulo: `geral-${sufixo()}`, comConta: true })
+  await ligar(a.grupoId)
+  await ligar(b.grupoId)
+  await db.execute(sql`insert into grupos_liberados (usuario_id, grupo_id, liberado_por) values (${redeUsuario}, ${a.grupoId}, ${geral})`)
+  logadoComo = redeUsuario
+  cookieGrupo = a.grupoId
+  assert.deepEqual(await actions.salvarMetaIndividualAction({ usuarioId: vendedor, ...MES, valor: 15000 }), { ok: true, dados: undefined })
+  assert.equal(await metaNoBanco(a.grupoId, vendedor), 15000)
+  const lida = await actions.metasIndividuaisDoMesAction(MES.ano, MES.mes)
+  assert.equal(lida.ok && lida.dados.linhas.find(l => l.usuarioId === vendedor)?.meta, 15000)
+  assert.deepEqual(await actions.salvarMetaIndividualAction({ usuarioId: vendedorDeFora, ...MES, valor: 9000 }), { ok: false, erro: 'Vendedor não encontrado' })
+  cookieGrupo = b.grupoId
+  assert.deepEqual(await actions.salvarMetaIndividualAction({ usuarioId: vendedorDeFora, ...MES, valor: 9000 }), { ok: false, erro: 'As metas individuais não estão ligadas para este grupo' })
+  assert.equal(await metaNoBanco(b.grupoId, vendedorDeFora), null)
 })
 
 test('usuário sem grupo: a leitura vem vazia com a função desligada, e a gravação diz que está desligada', async () => {
