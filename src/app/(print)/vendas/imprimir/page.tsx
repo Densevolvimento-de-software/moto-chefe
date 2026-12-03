@@ -3,7 +3,7 @@ import { getUsuarioLogado } from '@/lib/auth'
 import { usuarioPodeAcessar } from '@/lib/navegacao-servidor'
 import { getGrupoAtivo, listarLojaIdsDoGrupoAtivo, listarLojasDoGrupoAtivo } from '@/lib/grupo'
 import { listarVendas } from '@/lib/queries/vendas'
-import { diaBrt } from '@/lib/data-venda'
+import { dataPuraBr, diaBrt } from '@/lib/data-venda'
 import {
   dataPadraoDoRelatorio,
   filtrarPorConciliacao,
@@ -18,7 +18,6 @@ import { PrintButtons } from '../../relatorio-fabrica/imprimir/print-buttons'
 const ADMINS = ['admin_geral', 'admin_socio']
 
 const fmt = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
-const dataCurta = (yyyyMmDd: string) => yyyyMmDd.split('-').reverse().join('/')
 
 export default async function VendasImprimirPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const usuario = await getUsuarioLogado()
@@ -49,7 +48,7 @@ export default async function VendasImprimirPage({ searchParams }: { searchParam
 
   const nomesLojas = lojasDoGrupo.filter(l => lojaIds.includes(l.id)).map(l => l.nome)
   const ativos = [
-    `Período: ${dataCurta(dataInicio)}${params.ate ? ` a ${dataCurta(params.ate)}` : ' em diante'}`,
+    `Período: ${dataPuraBr(dataInicio)}${params.ate ? ` a ${dataPuraBr(params.ate)}` : ' em diante'}`,
     nomesLojas.length ? `Loja: ${nomesLojas.join(', ')}` : null,
     listaDoParametro(params.vendedor).length ? `${listaDoParametro(params.vendedor).length} vendedor(es) filtrado(s)` : null,
     listaDoParametro(params.modelo).length ? `${listaDoParametro(params.modelo).length} modelo(s) filtrado(s)` : null,
