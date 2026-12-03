@@ -65,7 +65,7 @@ test('percentual: duas regras de moto própria vigentes no mês somam, como a Fo
 test('paridade com a Folha: com duas regras de moto própria, a comissão do painel é a que a Folha calcula', () => {
   const regras = [regra({ percentual: '1.000' }), regra({ base: 'padrao', percentual: '0.500' })]
   const liquido = 183040
-  const folha = calcularRegrasFolha(regras, 'vendedor', { propriasMotos: liquido, propriasPecas: 0, propriosServicos: 0, lojaMotos: 0, lojaPecas: 0, lojaServicos: 0 }, '2026-11').comissao
+  const folha = calcularRegrasFolha(regras, 'vendedor', { propriasMotos: liquido, propriasMotosLiquidas: liquido, propriasPecas: 0, propriosServicos: 0, lojaMotos: 0, lojaPecas: 0, lojaServicos: 0 }, '2026-11').comissao
   const painel = calcularComissaoForma2({ liquido, liquidoAnt: 0, cheio: liquido, percentual: percentualDaComissao(regras, 'vendedor', '2026-11'), percentualAnt: null, dentroDoMes: true })
   assert.equal(painel.comissao, centavos(folha))
 })

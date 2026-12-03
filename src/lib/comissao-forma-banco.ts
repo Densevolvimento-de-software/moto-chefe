@@ -12,7 +12,7 @@ import type { ResultadoAction } from '@/lib/resultado-action'
 type Leitor = Pick<typeof db, 'select'>
 type Escritor = Pick<typeof db, 'select' | 'insert' | 'update' | 'transaction'>
 
-async function linhasDoGrupo(exec: Leitor, grupoId: string): Promise<LinhaDeForma[]> {
+export async function linhasDoGrupo(exec: Leitor, grupoId: string): Promise<LinhaDeForma[]> {
   const rows = await exec.select({ vigenciaInicio: formaComissaoGrupo.vigenciaInicio, forma: formaComissaoGrupo.forma })
     .from(formaComissaoGrupo)
     .where(eq(formaComissaoGrupo.grupoId, grupoId))
