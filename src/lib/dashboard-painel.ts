@@ -192,6 +192,9 @@ function cardDaComissao(v: ResultadoComissao, mesAnterior: string, estimada = fa
 
 const semEstimativa: EstimativaDoPeriodo = { desconto: 0, vendasPendentes: 0, semTaxa: [] }
 
+// Base líquida da comissão da forma 2: o líquido do painel menos a taxa estimada. É a mesma do card e a do simulador.
+export const liquidoDaComissaoForma2 = (faturamento: number, desconto: number): number => centavos(faturamento - desconto)
+
 // Forma 2 (#512, #513): o líquido da comissão é o líquido do painel menos a taxa estimada das vendas pendentes,
 // no período e no mesmo período do mês anterior (a base do card, `baseMesAnt`).
 function montarComissaoForma2(
@@ -199,7 +202,7 @@ function montarComissaoForma2(
   estimativa: { atual: EstimativaDoPeriodo; anterior: EstimativaDoPeriodo } = { atual: semEstimativa, anterior: semEstimativa },
 ): { card: Manchete; faixa: FaixaComissao } {
   const { atual, anterior } = estimativa
-  const liquido = centavos(kpis.faturamento - atual.desconto)
+  const liquido = liquidoDaComissaoForma2(kpis.faturamento, atual.desconto)
   const v = calcularComissaoForma2({
     liquido, liquidoAnt: centavos(c.baseMesAnt - anterior.desconto), cheio: c.cheio.atual,
     percentual: c.percentual, percentualAnt: c.percentualAnt, dentroDoMes: c.dentroDoMes,

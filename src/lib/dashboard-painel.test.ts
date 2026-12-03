@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { escopoDaTela, montarPainel, serieDaTendencia, variacao, visaoDoPainel, type EntradaPainel } from './dashboard-painel'
+import { brl, escopoDaTela, liquidoDaComissaoForma2, montarPainel, serieDaTendencia, variacao, visaoDoPainel, type EntradaPainel } from './dashboard-painel'
+import { paramsDoSimulador, simularGanhos } from './simulador-comissao'
 
 const kpis = { totalVendas: 9, faturamento: 101931, estoque: 4, valorEstoque: 0, transferenciasPendentes: 0, garantiasAtivas: 0, osAbertas: 7 }
 const kpisAnt = { ...kpis, totalVendas: 3, faturamento: 29980 }
@@ -324,4 +325,16 @@ test('forma 1 nunca usa a estimativa: a faixa é a mesma com ou sem ela, e sem m
   assert.deepEqual(comEstimativa.faixaComissao, montarPainel(vendedorForma1()).faixaComissao)
   assert.deepEqual(marcados(comEstimativa), [])
   assert.equal(comEstimativa.manchete[2].estimada, undefined)
+})
+
+test('simulador e card da forma 2 partem da mesma base líquida: com estimativa, a comissão do valor inicial é a do card', () => {
+  const atual = estimativa({ desconto: 1000, vendasPendentes: 1 })
+  const card = montarPainel(vendedorForma2(comPendente(atual))).manchete[2].valor
+  const simulador = paramsDoSimulador({
+    isVendedor: true, ligado: true, forma: 'forma_2', cheio: 201570,
+    liquido: liquidoDaComissaoForma2(kpisForma2.faturamento, atual.desconto), regra: 1, doCadastro: 0.5,
+  })
+  assert.ok(simulador)
+  const comissaoDoSimulador = simularGanhos(simulador.valorInicial, { percentual: simulador.percentual, fator: simulador.fatorPremiacao }, []).comissao
+  assert.equal(brl(comissaoDoSimulador ?? 0), card)
 })

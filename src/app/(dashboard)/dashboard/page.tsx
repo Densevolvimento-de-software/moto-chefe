@@ -23,7 +23,7 @@ import { PainelAtendimento } from './components/painel-atendimento'
 import { MetaMesCards } from './components/meta-mes-cards'
 import { MetaVendedorCard } from './components/meta-vendedor-card'
 import { cardDoVendedorNoMes } from '@/lib/metas-individuais-card'
-import { escopoDaTela, serieDaTendencia, type VisaoPainel } from '@/lib/dashboard-painel'
+import { escopoDaTela, liquidoDaComissaoForma2, serieDaTendencia, type VisaoPainel } from '@/lib/dashboard-painel'
 import { formaDoGrupoNoMes } from '@/lib/comissao-forma-banco'
 import { comissaoDoPainelPorForma, mesDeReferencia, mesmoPeriodoNoMesAnterior, opcoesDaBaseDaForma, percentualDaComissao, temComissaoNoPainel } from '@/lib/comissao-painel'
 import { formatarMes } from '@/lib/fechamento'
@@ -149,7 +149,7 @@ async function KpiSection({
     const grupoVendedor = grupoDoVendedorP ? await grupoDoVendedorP : null
     const simulador = paramsDoSimulador({
       isVendedor, ligado: grupoVendedor?.simuladorComissaoLigado ?? false, forma,
-      cheio: cheio?.faturamento ?? 0, liquido: kpis.faturamento, regra: percentualMes, doCadastro: comissaoPercentual,
+      cheio: cheio?.faturamento ?? 0, liquido: liquidoDaComissaoForma2(kpis.faturamento, estimativa?.desconto ?? 0), regra: percentualMes, doCadastro: comissaoPercentual,
     })
     const faturamentoCheio = cardMeta && cheio && cheioAnt ? { atual: cheio.faturamento, anterior: cheioAnt.faturamento } : undefined
     const comissao = comissaoDoPainelPorForma(forma, cheio && cheioAnt
