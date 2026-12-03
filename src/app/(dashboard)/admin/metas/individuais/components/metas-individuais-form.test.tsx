@@ -153,3 +153,17 @@ test('depois de salvar, editar um campo tira "Metas salvas": a tela não mostra 
   await t.digitarEm(campo('Vendedor B'), 'R$ 95.000,00')
   assert.equal(document.body.textContent?.includes('Metas salvas'), false)
 })
+
+test('enquanto salva, os campos e Cancelar ficam desabilitados: não dá para editar um valor que o envio não levou', async () => {
+  let liberar: (r: Resposta) => void = () => {}
+  resposta = () => new Promise<Resposta>(r => { liberar = r })
+  const t = await montar()
+  await t.clique(botao('Salvar metas'))
+  assert.equal(campo('Vendedor A').disabled, true)
+  assert.equal(campo('Vendedor B').disabled, true)
+  assert.equal(campo('Vendedor C').disabled, true)
+  assert.equal(botao('Cancelar').disabled, true)
+  liberar({ ok: true, dados: undefined })
+  await t.esperar()
+  assert.equal(campo('Vendedor A').disabled, false)
+})

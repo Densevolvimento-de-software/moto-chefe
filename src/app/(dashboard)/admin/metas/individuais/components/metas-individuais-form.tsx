@@ -93,6 +93,7 @@ export function MetasIndividuaisForm({ ano, mes, linhas }: { ano: number; mes: n
                       }}
                       placeholder="sem meta"
                       inputMode="decimal"
+                      disabled={salvando}
                       className={`text-right ${leitura.ok ? '' : 'border-destructive/50'}`}
                     />
                     {!leitura.ok && (
