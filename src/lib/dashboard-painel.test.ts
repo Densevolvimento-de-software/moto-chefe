@@ -69,3 +69,13 @@ test('vendedor com meta: a faixa mostra faturamento cheio, motos e faturamento l
   assert.equal(p.manchete[0].anterior, 'R$ 29.980,00')
   assert.equal(p.manchete[2].valor, 'R$ 101.931,00')
 })
+
+test('sócio com vendedor escolhido: o terceiro número é o faturamento líquido desse vendedor, no lugar do ticket médio', () => {
+  const p = montarPainel({ ...base, liquidoDoVendedor: { atual: 9700, anterior: 0 } })
+  assert.deepEqual(p.manchete.map(m => m.rotulo), ['Faturamento', 'Motos vendidas', 'Faturamento líquido'])
+  assert.equal(p.manchete[2].valor, 'R$ 9.700,00')
+})
+
+test('sócio sem vendedor escolhido: continua com o ticket médio', () => {
+  assert.equal(montarPainel(base).manchete[2].rotulo, 'Ticket médio')
+})

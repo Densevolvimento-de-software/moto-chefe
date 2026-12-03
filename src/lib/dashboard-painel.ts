@@ -27,6 +27,8 @@ export type EntradaPainel = {
   descontos?: SomaDescontos
   // Vendedor com meta (#444): o faturamento cheio do período, para a faixa do topo. Ausente = painel de hoje.
   faturamentoCheio?: { atual: number; anterior: number }
+  // Sócio com um vendedor escolhido no filtro (#444): o líquido dele no lugar do ticket médio.
+  liquidoDoVendedor?: { atual: number; anterior: number }
 }
 
 export type Variacao = { sentido: 'alta' | 'baixa' | 'igual'; texto: string }
@@ -117,7 +119,9 @@ export function montarPainel(e: EntradaPainel): { manchete: Manchete[]; indicado
     manchete: [
       manchete('Faturamento', kpis.faturamento, kpisAnt.faturamento, brl, 'valor'),
       manchete('Motos vendidas', kpis.totalVendas, kpisAnt.totalVendas, qtd, 'quantidade'),
-      manchete('Ticket médio', ticket(kpis), ticket(kpisAnt), brl, null),
+      e.liquidoDoVendedor
+        ? manchete('Faturamento líquido', e.liquidoDoVendedor.atual, e.liquidoDoVendedor.anterior, brl, null)
+        : manchete('Ticket médio', ticket(kpis), ticket(kpisAnt), brl, null),
     ],
     indicadores,
   }
