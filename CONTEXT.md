@@ -419,7 +419,21 @@ assinado ou com liberação justificada.
 O que cada funcionário recebe no mês: salário, comissão e premiação, menos adiantamentos.
 
 **Comissão**:
-Percentual sobre uma base (vendas próprias, peças da loja etc.), definido por regra.
+Percentual sobre uma base (vendas próprias, peças da loja etc.), definido por regra. A base aqui é quais vendas; se o valor é o cheio ou o líquido, é a Forma da comissão.
+_Evitar_: base (sozinho), que mistura quais vendas com cheio ou líquido
+
+**Forma da comissão**:
+Escolha do grupo que define se a comissão do painel do vendedor e da Folha usa o valor cheio ou o líquido da venda. Vale a partir de um mês; grupo sem escolha segue como hoje.
+
+**Base da comissão**:
+Valor sobre o qual o percentual incide, cheio ou líquido, conforme a forma do grupo no mês.
+
+**Líquido da comissão**:
+O valor cheio menos o que a conciliação do cartão descontou (taxa de cartão e tarifa do PIX da maquininha). Não desconta o custo do PIX. Na Folha, venda ainda não conciliada entra pelo cheio.
+_Evitar_: líquido (sozinho); no Desconto, o líquido é o da Precificação, não o da conciliação
+
+**Comissão estimada**:
+Comissão mostrada no painel do vendedor com a taxa de cartão da Precificação para a venda ainda não conciliada. Não é o que a Folha paga, e deixa de ser estimada quando a venda concilia.
 
 **Premiação percentual**:
 Regra de premiação calculada como percentual sobre uma base, cadastrada junto das comissões.
@@ -438,5 +452,10 @@ Comprovante de pagamento que a contabilidade gera e o funcionário baixa no sist
 **Ajuste de base**:
 Venda real que não foi lançada no sistema e só entra no cálculo da folha.
 
-**Meta**:
+**Meta da loja**:
 Faturamento mensal esperado de uma loja.
+_Evitar_: meta (sozinho), que também vale para o vendedor
+
+**Meta individual**:
+Faturamento mensal esperado de um vendedor, por grupo. Conta sempre o valor cheio da venda, em todos os grupos; a forma da comissão não muda isso.
+_Evitar_: meta (sozinho)
