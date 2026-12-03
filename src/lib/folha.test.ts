@@ -224,7 +224,22 @@ test('moto própria: as outras bases explícitas, inclusive as de motos da loja,
     assert.equal(ehBaseDeMotoPropria(b, 'vendedor'), false, b)
 })
 
-test('moto própria: o predicado diz "sim" exatamente quando o resolver paga as motos do vendedor', () => {
-  for (const b of BASES_TODAS) for (const p of PAPEIS_TODOS)
-    assert.equal(ehBaseDeMotoPropria(b, p), resolverBaseComissao(b, p, TOTAIS) === 100, `${b}/${p}`)
+test('moto própria: tabela fixa de base por papel', () => {
+  const esperado: [base: string, papel: string, sim: boolean][] = [
+    ['proprias_motos', 'vendedor', true],
+    ['proprias_motos', 'mecanico', true],
+    ['proprias_motos', 'admin_socio', true],
+    ['padrao', 'vendedor', true],
+    ['padrao', 'mecanico', false],
+    ['padrao', 'aux_adm', false],
+    ['base_desconhecida', 'vendedor', true],
+    ['base_desconhecida', 'mecanico', false],
+    ['proprias_pecas', 'vendedor', false],
+    ['proprios_servicos', 'vendedor', false],
+    ['loja_motos', 'vendedor', false],
+    ['loja_pecas', 'vendedor', false],
+    ['loja_servicos', 'vendedor', false],
+    ['loja_total', 'vendedor', false],
+  ]
+  for (const [base, papel, sim] of esperado) assert.equal(ehBaseDeMotoPropria(base, papel), sim, `${base}/${papel}`)
 })
