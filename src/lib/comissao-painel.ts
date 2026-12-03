@@ -2,6 +2,7 @@
 import { centavos } from './centavos'
 import { ultimoDiaIsoDoMes } from './calendario'
 import { MESES } from './fechamento'
+import { somarMeses } from './mes-ano'
 import { ehBaseDeMotoPropria, regraVigenteNoMes, type RegraFolha } from './folha'
 import type { FormaComissao } from './comissao-forma'
 
@@ -26,8 +27,7 @@ export function percentualDaComissao(regras: readonly RegraFolha[], papel: strin
 
 // Os mesmos dias do mês anterior: 1 a 3/12 vira 1 a 3/11. Dia que o mês anterior não tem vira o último dele.
 export function mesmoPeriodoNoMesAnterior(periodo: { dataInicio: string; dataFim: string }): { dataInicio: string; dataFim: string; mes: string } {
-  const [ano, mes] = periodo.dataInicio.slice(0, 7).split('-').map(Number)
-  const mesAnt = mes === 1 ? `${ano - 1}-12` : `${ano}-${String(mes - 1).padStart(2, '0')}`
+  const mesAnt = somarMeses(periodo.dataInicio.slice(0, 7), -1)
   const diaFim = Math.min(Number(periodo.dataFim.slice(8, 10)), Number(ultimoDiaIsoDoMes(mesAnt).slice(8, 10)))
   return {
     dataInicio: `${mesAnt}-${periodo.dataInicio.slice(8, 10)}`,
