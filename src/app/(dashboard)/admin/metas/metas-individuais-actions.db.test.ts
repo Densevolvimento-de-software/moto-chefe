@@ -303,7 +303,7 @@ const metaDoMesNoBanco = async (grupoId: string, usuarioId: string, ano: number,
   return linhas.length === 0 ? null : Number((linhas[0] as { valor: string }).valor)
 }
 
-test('lote: admin_socio grava o mês de vendedores do grupo numa chamada; a leitura devolve os dois', async () => {
+test('lote: admin_socio grava as metas de dois vendedores numa chamada; o banco tem as duas linhas', async () => {
   const { a, admin, vendedor, outroVendedor } = await semearPar()
   await ligar(a.grupoId)
   logadoComo = admin
