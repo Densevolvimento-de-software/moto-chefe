@@ -20,8 +20,9 @@ export const ROTULO_TIPO: Record<string, string> = {
   api_chave_trocada: 'Trocou chave da API',
   api_chave_revogada: 'Revogou chave da API',
   liberacao_alterada: 'Mudou liberação gradual',
+  opcao_grupo_alterada: 'Ligou ou desligou metas individuais',
 }
-export const TIPOS_SENSIVEIS = ['venda_cancelada', 'nf_emitida', 'nf_cancelada', 'permissao_alterada', 'certificado_aplicado', 'portal_aplicado', 'notas_enviadas_contador', 'logo_danfe_enviada', 'preco_compra_alterado', 'grupo_movido_de_conta', 'transferencia_grupos_alterada', 'moto_arquivada', 'moto_desarquivada', 'moto_removida', 'vendedor_venda_trocado', 'loja_motochefe_alterada', 'autorizacao_conta_alterada', 'api_chave_gerada', 'api_chave_trocada', 'api_chave_revogada', 'liberacao_alterada']
+export const TIPOS_SENSIVEIS = ['venda_cancelada', 'nf_emitida', 'nf_cancelada', 'permissao_alterada', 'certificado_aplicado', 'portal_aplicado', 'notas_enviadas_contador', 'logo_danfe_enviada', 'preco_compra_alterado', 'grupo_movido_de_conta', 'transferencia_grupos_alterada', 'moto_arquivada', 'moto_desarquivada', 'moto_removida', 'vendedor_venda_trocado', 'loja_motochefe_alterada', 'autorizacao_conta_alterada', 'api_chave_gerada', 'api_chave_trocada', 'api_chave_revogada', 'liberacao_alterada', 'opcao_grupo_alterada']
 /** Desfazem algo já feito: a tela pinta de vermelho. */
 export const TIPOS_DESTRUTIVOS = ['venda_cancelada', 'nf_cancelada']
 export const ehSensivel = (tipo: string) => TIPOS_SENSIVEIS.includes(tipo)
@@ -174,6 +175,10 @@ export function resumoDoEvento(e: EventoLog): string {
     case 'loja_motochefe_alterada': return `${v('lojaNome')} · ${d.para ? 'marcada' : 'desmarcada'}`
     case 'autorizacao_conta_alterada': return `${v('contaNome')} · ${d.para ? 'autorizada' : 'sem autorização'}`
     case 'liberacao_alterada': return resumoDaLiberacao(d)
+    case 'opcao_grupo_alterada': {
+      const grupo = e.grupoNome ? `no grupo ${e.grupoNome}` : '· grupo excluído'
+      return `Metas individuais ${d.para ? 'ligadas' : 'desligadas'} ${grupo}`
+    }
     case 'vendedor_venda_trocado': return `Venda #${v('numeroVenda')} · ${v('vendedorAnterior')} → ${v('vendedor')}`
     default: return `${dispositivoLegivel(e.userAgent)} · IP ${e.ip ?? '?'}`
   }

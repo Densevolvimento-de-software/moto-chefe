@@ -184,3 +184,11 @@ test('liberação gradual: exclusão de função que saiu do código mostra a fu
   // Linha com campo ausente: "?", nunca "undefined".
   assert.equal(resumoDoEvento(ev({ tipo: 'liberacao_alterada', detalhe: { acao: 'excluir' } })), '? · excluída da lista · estava em ?')
 })
+
+test('metas individuais ligadas ou desligadas no grupo: rótulo próprio, sensível, resumo com o nome do grupo', () => {
+  assert.equal(ROTULO_TIPO.opcao_grupo_alterada, 'Ligou ou desligou metas individuais')
+  assert.equal(ehSensivel('opcao_grupo_alterada'), true)
+  assert.equal(resumoDoEvento(ev({ tipo: 'opcao_grupo_alterada', grupoNome: 'Grupo Sul', detalhe: { para: true } })), 'Metas individuais ligadas no grupo Grupo Sul')
+  assert.equal(resumoDoEvento(ev({ tipo: 'opcao_grupo_alterada', grupoNome: 'Grupo Sul', detalhe: { para: false } })), 'Metas individuais desligadas no grupo Grupo Sul')
+  assert.equal(resumoDoEvento(ev({ tipo: 'opcao_grupo_alterada', grupoNome: null, detalhe: { para: true } })), 'Metas individuais ligadas · grupo excluído')
+})
