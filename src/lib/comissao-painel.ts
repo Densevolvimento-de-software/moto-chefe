@@ -1,6 +1,7 @@
-// Comissão do painel do vendedor com a forma 2 (#512, ADR-0025). Pura: sem banco e sem data atual; quem chama passa o mês.
+// Comissão do painel do vendedor nas formas 1 e 2 (#512 e #516, ADR-0025). Pura: sem banco e sem data atual; quem chama passa o mês.
 import { centavos } from './centavos'
 import { ehBaseDeMotoPropria, regraVigenteNoMes, type RegraFolha } from './folha'
+import type { FormaComissao } from './comissao-forma'
 
 export type SituacaoComissao = 'valor' | 'sem_regra' | 'por_mes'
 
@@ -21,6 +22,23 @@ export function percentualDaComissao(regras: readonly RegraFolha[], papel: strin
   return Math.round(soma * 1000) / 1000
 }
 
+export type ResultadoComissao = { situacao: SituacaoComissao; comissao: number | null; comissaoAnt: number | null }
+
+// Comissão sobre uma base em reais: forma 1 usa o cheio das motos, forma 2 usa o líquido da comissão. Mesma regra.
+// O anterior usa a própria regra; sem período de um mês só, ou sem regra nele, não há comissão anterior (nunca zero).
+export function comissaoSobre(p: {
+  base: number; baseAnt: number; percentual: number | null; percentualAnt: number | null
+  dentroDoMes: boolean; dentroDoMesAnt: boolean
+}): ResultadoComissao {
+  if (!p.dentroDoMes) return { situacao: 'por_mes', comissao: null, comissaoAnt: null }
+  if (p.percentual === null) return { situacao: 'sem_regra', comissao: null, comissaoAnt: null }
+  return {
+    situacao: 'valor',
+    comissao: centavos((p.base * p.percentual) / 100),
+    comissaoAnt: p.dentroDoMesAnt && p.percentualAnt !== null ? centavos((p.baseAnt * p.percentualAnt) / 100) : null,
+  }
+}
+
 // Forma 2: a comissão sai do líquido da comissão (cheio menos o que a conciliação descontou). Taxas = cheio − líquido.
 export function calcularComissaoForma2(p: {
   liquido: number; liquidoAnt: number; cheio: number
@@ -30,13 +48,33 @@ export function calcularComissaoForma2(p: {
   situacao: SituacaoComissao; comissao: number | null; comissaoAnt: number | null; taxas: number
 } {
   const taxas = centavos(p.cheio - p.liquido)
-  if (!p.dentroDoMes) return { situacao: 'por_mes', comissao: null, comissaoAnt: null, taxas }
-  if (p.percentual === null) return { situacao: 'sem_regra', comissao: null, comissaoAnt: null, taxas }
   return {
-    situacao: 'valor',
-    comissao: centavos((p.liquido * p.percentual) / 100),
-    // O anterior usa a própria regra; sem período de um mês só, ou sem regra nele, não há comissão anterior (nunca zero).
-    comissaoAnt: p.dentroDoMesAnt && p.percentualAnt !== null ? centavos((p.liquidoAnt * p.percentualAnt) / 100) : null,
+    ...comissaoSobre({
+      base: p.liquido, baseAnt: p.liquidoAnt, percentual: p.percentual, percentualAnt: p.percentualAnt,
+      dentroDoMes: p.dentroDoMes, dentroDoMesAnt: p.dentroDoMesAnt,
+    }),
     taxas,
   }
+}
+
+export type ComissaoDoPainel = {
+  cheio: { atual: number; anterior: number }
+  percentual: number | null; percentualAnt: number | null
+  dentroDoMes: boolean; dentroDoMesAnt: boolean
+}
+
+// Grupo com forma 1 ou 2 mostra comissão no painel; sem forma, não.
+export const temComissaoNoPainel = (forma: FormaComissao): boolean => forma !== 'sem_forma'
+
+// A comissão do painel vai para o campo da forma do grupo, e só quando há o cheio do período.
+export function comissaoDoPainelPorForma(
+  forma: FormaComissao,
+  dados: Omit<ComissaoDoPainel, 'cheio'> & { cheio: { atual: number; anterior: number } | null },
+): { comissaoForma1?: ComissaoDoPainel; comissaoForma2?: ComissaoDoPainel } {
+  if (!dados.cheio || !temComissaoNoPainel(forma)) return {}
+  const comissao = {
+    cheio: dados.cheio, percentual: dados.percentual, percentualAnt: dados.percentualAnt,
+    dentroDoMes: dados.dentroDoMes, dentroDoMesAnt: dados.dentroDoMesAnt,
+  }
+  return forma === 'forma_1' ? { comissaoForma1: comissao } : { comissaoForma2: comissao }
 }

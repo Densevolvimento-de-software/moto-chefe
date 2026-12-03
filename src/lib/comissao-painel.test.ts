@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { RegraFolha } from './folha'
-import { calcularComissaoForma2, mesDeReferencia, percentualDaComissao } from './comissao-painel'
+import { calcularComissaoForma2, comissaoDoPainelPorForma, comissaoSobre, mesDeReferencia, percentualDaComissao, temComissaoNoPainel } from './comissao-painel'
 import { calcularRegrasFolha } from './folha'
 import { centavos } from './centavos'
 
@@ -97,4 +97,54 @@ test('forma 2: período anterior que não fica num mês só não tem comissão a
   const r = calcularComissaoForma2({ liquido: 100000, liquidoAnt: 100000, cheio: 100000, percentual: 2, percentualAnt: 2, dentroDoMes: true, dentroDoMesAnt: false })
   assert.equal(r.comissao, 2000)
   assert.equal(r.comissaoAnt, null)
+})
+
+test('forma 1: a comissão sai do valor cheio das motos vezes o percentual (186.300 a 1% dá 1.863)', () => {
+  assert.deepEqual(
+    comissaoSobre({ base: 186300, baseAnt: 172400, percentual: 1, percentualAnt: 1, dentroDoMes: true, dentroDoMesAnt: true }),
+    { situacao: 'valor', comissao: 1863, comissaoAnt: 1724 },
+  )
+})
+
+test('forma 1 sem regra ou fora do mês de comissão: sem valor de comissão, nunca zero', () => {
+  assert.deepEqual(
+    comissaoSobre({ base: 1000, baseAnt: 0, percentual: null, percentualAnt: null, dentroDoMes: true, dentroDoMesAnt: true }),
+    { situacao: 'sem_regra', comissao: null, comissaoAnt: null },
+  )
+  assert.deepEqual(
+    comissaoSobre({ base: 1000, baseAnt: 0, percentual: 1, percentualAnt: 1, dentroDoMes: false, dentroDoMesAnt: true }),
+    { situacao: 'por_mes', comissao: null, comissaoAnt: null },
+  )
+})
+
+test('venda zero com regra vigente: comissão R$ 0, não "sem regra"', () => {
+  assert.deepEqual(
+    comissaoSobre({ base: 0, baseAnt: 0, percentual: 1, percentualAnt: 1, dentroDoMes: true, dentroDoMesAnt: true }),
+    { situacao: 'valor', comissao: 0, comissaoAnt: 0 },
+  )
+})
+
+test('forma 1: a comissão anterior usa a regra do período anterior; sem período de um mês só, nula', () => {
+  assert.equal(comissaoSobre({ base: 100000, baseAnt: 100000, percentual: 2, percentualAnt: 1, dentroDoMes: true, dentroDoMesAnt: true }).comissaoAnt, 1000)
+  assert.equal(comissaoSobre({ base: 100000, baseAnt: 100000, percentual: 2, percentualAnt: 2, dentroDoMes: true, dentroDoMesAnt: false }).comissaoAnt, null)
+})
+
+test('painel: a comissão vai para o campo da forma do grupo; sem forma, nenhum campo', () => {
+  const dados = { cheio: { atual: 186300, anterior: 172400 }, percentual: 1, percentualAnt: 1, dentroDoMes: true, dentroDoMesAnt: true }
+  assert.deepEqual(comissaoDoPainelPorForma('forma_1', dados), { comissaoForma1: dados })
+  assert.deepEqual(comissaoDoPainelPorForma('forma_2', dados), { comissaoForma2: dados })
+  assert.deepEqual(comissaoDoPainelPorForma('sem_forma', dados), {})
+})
+
+test('painel: sem o cheio do período não há comissão, mesmo com forma de comissão', () => {
+  assert.deepEqual(
+    comissaoDoPainelPorForma('forma_1', { cheio: null, percentual: 1, percentualAnt: 1, dentroDoMes: true, dentroDoMesAnt: true }),
+    {},
+  )
+})
+
+test('painel: só grupo com forma de comissão mostra comissão (e lê as regras do vendedor)', () => {
+  assert.equal(temComissaoNoPainel('forma_1'), true)
+  assert.equal(temComissaoNoPainel('forma_2'), true)
+  assert.equal(temComissaoNoPainel('sem_forma'), false)
 })
