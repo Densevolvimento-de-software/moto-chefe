@@ -7,7 +7,8 @@ export const FORMAS_COMISSAO = ['sem_forma', 'forma_1', 'forma_2'] as const
 export type FormaComissao = (typeof FORMAS_COMISSAO)[number]
 
 export type LinhaDeForma = { vigenciaInicio: string; forma: FormaComissao }
-export type PlanoDeTroca = { vigenciaInicio: string; de: FormaComissao; para: FormaComissao }
+// `desfaz` marca a troca que volta à forma de hoje: a linha do mês seguinte sai, em vez de ser regravada.
+export type PlanoDeTroca = { vigenciaInicio: string; de: FormaComissao; para: FormaComissao; desfaz?: true }
 export type LeituraDoPedidoDeForma =
   | { ok: true; pedido: { grupoId: string; forma: FormaComissao } }
   | { ok: false; erro: string }
@@ -38,14 +39,18 @@ export type SituacaoDaForma = {
   proxima: { forma: FormaComissao; mes: string } | null
 }
 
-// Para a tela: a forma de hoje, desde quando vale, e a troca já gravada para um mês que ainda não chegou.
+// Uma forma só é troca pendente quando difere da de hoje: igual à de hoje não muda nada. Servidor e tela usam esta.
+export const ehTrocaPendente = (formaDeHoje: FormaComissao | undefined, forma: FormaComissao): boolean => forma !== formaDeHoje
+
+// Para a tela: a forma de hoje, desde quando vale, e a troca que ainda não valeu.
 export function situacaoDaForma(linhas: readonly LinhaDeForma[], mes: string): SituacaoDaForma {
   const atual = linhaVigenteNoMes(linhas, mes)
+  const formaDeHoje = atual?.forma ?? 'sem_forma'
   const proxima = linhas
-    .filter(l => l.vigenciaInicio > mes)
+    .filter(l => l.vigenciaInicio > mes && ehTrocaPendente(formaDeHoje, l.forma))
     .reduce<LinhaDeForma | null>((menor, l) => (!menor || l.vigenciaInicio < menor.vigenciaInicio ? l : menor), null)
   return {
-    atual: { forma: atual?.forma ?? 'sem_forma', desdeMes: atual?.vigenciaInicio ?? null },
+    atual: { forma: formaDeHoje, desdeMes: atual?.vigenciaInicio ?? null },
     proxima: proxima ? { forma: proxima.forma, mes: proxima.vigenciaInicio } : null,
   }
 }
@@ -54,13 +59,16 @@ export function situacaoDaForma(linhas: readonly LinhaDeForma[], mes: string): S
 export const mesDaVigencia = (hoje: string): string => somarMeses(hoje.slice(0, 7), 1)
 
 // O "de" é o que já valia no mês de vigência (inclui uma troca pendente). Sem diferença, nada é gravado.
+// A forma de hoje é a do mês anterior à vigência: escolhê-la desfaz a pendência, em vez de gravar uma linha igual.
 export function planejarTrocaDeForma(
   linhas: readonly LinhaDeForma[],
   vigenciaInicio: string,
   para: FormaComissao,
 ): PlanoDeTroca | null {
   const de = formaVigenteNoMes(linhas, vigenciaInicio)
-  return de === para ? null : { vigenciaInicio, de, para }
+  if (de === para) return null
+  const formaDeHoje = formaVigenteNoMes(linhas, somarMeses(vigenciaInicio, -1))
+  return ehTrocaPendente(formaDeHoje, para) ? { vigenciaInicio, de, para } : { vigenciaInicio, de, para, desfaz: true }
 }
 
 // Só grupo e forma passam: vigência, conta e autor são do servidor, nunca do pedido.
