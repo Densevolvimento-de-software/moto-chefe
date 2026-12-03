@@ -1,9 +1,13 @@
+// Uma chave com dois usos de propósito: o dossiê do aux_adm (#447) e o selo de checklist (#448) abrem juntos.
+export const CHAVE_PENDENCIAS_CHECKLIST = 'pendencias_checklist' as const
+
 // Lista única das Liberações gradual (ADR-0022). A chave fica gravada no banco: renomear uma chave
 // perde o estado dela. Tirar uma chave daqui é o passo de remoção (#365).
 export const LIBERACOES_GRADUAIS = [
   { chave: 'despesas_conta_outro_cnpj', nome: 'Despesas: conta de outro CNPJ' },
   { chave: 'orcamento_pecas', nome: 'Orçamento de peças' },
-  { chave: 'pendencias_checklist', nome: 'Pendências de checklist' },
+  { chave: CHAVE_PENDENCIAS_CHECKLIST, nome: 'Pendências de checklist' },
+  { chave: 'nf_ano_revisao', nome: 'NF de moto: revisão e ano na observação' },
 ] as const
 
 export type ChaveLiberacao = (typeof LIBERACOES_GRADUAIS)[number]['chave']

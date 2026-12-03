@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { anosDaObservacao, LIMITE_OBSERVACAO_NF, observacaoDaNota, observacaoDoPayload, observacaoEditada, observacoesVendaMoto, TEXTO_GARANTIA, textoTemOAno } from './nfe-observacoes'
+import { anosDaObservacao, LIMITE_OBSERVACAO_NF, observacaoDaNota, observacaoDoPayload, observacaoEditada, observacoesVendaMoto, tentativaEditada, TEXTO_GARANTIA, textoTemOAno } from './nfe-observacoes'
 
 const base = {
   marca: 'MOTO CHEFE',
@@ -104,6 +104,28 @@ test('texto editado de verdade continua sendo edição, mesmo com o ano diferent
   const antigo = observacoesVendaMoto(base, { anoRevisao: true, anos: ANOS }) + '\nEXTRA'
   const novo = observacoesVendaMoto(base, { anoRevisao: true, anos: { anoFabricacao: '2026', anoModelo: '2028' } })
   assert.equal(observacaoEditada(antigo, novo), antigo)
+})
+
+test('tentativa com a opção não é edição quando a chave saiu do grupo: o reenvio volta ao texto de hoje (#498)', () => {
+  const tentativa = observacoesVendaMoto(base, { anoRevisao: true, anos: ANOS })
+  assert.equal(tentativaEditada(tentativa, base, observacoesVendaMoto(base)), null)
+})
+
+test('texto editado sobre a tentativa com a opção continua sendo edição', () => {
+  const tentativa = observacoesVendaMoto(base, { anoRevisao: true, anos: ANOS }) + '\nEXTRA'
+  assert.equal(tentativaEditada(tentativa, base, observacoesVendaMoto(base)), tentativa)
+})
+
+test('moto mudou depois da recusa: a tentativa com a opção segue como edição, como qualquer padrão antigo', () => {
+  const tentativa = observacoesVendaMoto(base, { anoRevisao: true, anos: ANOS })
+  const outra = { ...base, cor: 'AZUL' }
+  assert.equal(tentativaEditada(tentativa, outra, observacoesVendaMoto(outra)), tentativa)
+})
+
+test('tentativa sem ano segue a regra de sempre: igual ao padrão de hoje não é edição, diferente é', () => {
+  assert.equal(tentativaEditada(observacoesVendaMoto(base), base, observacoesVendaMoto(base)), null)
+  const comExtra = observacoesVendaMoto(base) + '\nEXTRA'
+  assert.equal(tentativaEditada(comExtra, base, observacoesVendaMoto(base)), comExtra)
 })
 
 test('lê os anos da linha da tentativa gravada; sem linha ou com N/I, não há anos', () => {

@@ -1,4 +1,4 @@
-import { after, afterEach, before, mock, test } from 'node:test'
+import { after, afterEach, before, beforeEach, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
@@ -8,6 +8,8 @@ import type { DadosTransporte } from './transporte'
 import { observacoesVendaMoto } from '@/lib/nfe-observacoes'
 import { idExternoNfe } from '@/lib/notagateway/venda'
 import { montarVeiculoNovo } from '@/lib/notagateway/veiculo'
+import { desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
+import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) throw new Error('Use somente Postgres descartável local')
@@ -18,17 +20,25 @@ type Db = typeof import('@/lib/db')
 type Payload = { id: string; informacoesAdicionais: string; itens: { veiculoNovo?: unknown }[] }
 let db: Db['db']
 let actions: typeof import('@/app/(dashboard)/vendas/nfe-propria-actions')
-let adminActions: typeof import('@/app/(dashboard)/admin/notas-fiscais/actions')
+let soltarTrava: () => Promise<void>
 let user: { id: string; papel: string; lojaId: string; contaId: string; gruposAcesso: string[] }
 const authMock = mock.module('@/lib/auth', { namedExports: { getUsuarioLogado: async () => user } })
 const cacheMock = mock.module('next/cache', { namedExports: { revalidatePath: () => {} } })
 before(async () => {
   ;({ db } = await import('@/lib/db'))
   actions = await import('@/app/(dashboard)/vendas/nfe-propria-actions')
-  adminActions = await import('@/app/(dashboard)/admin/notas-fiscais/actions')
+  // A chave nf_ano_revisao é gravada nos cenários de guarda: segura a trava dos testes da Liberação gradual.
+  soltarTrava = await travarChaveDeTeste()
 })
 afterEach(() => mock.restoreAll())
+
+beforeEach(async () => {
+  gruposComChave.clear()
+  await desligarLiberacao(db, CHAVE)
+})
 after(async () => {
+  await desligarLiberacao(db, 'nf_ano_revisao')
+  await soltarTrava()
   authMock.restore()
   cacheMock.restore()
   await (globalThis as { __pgPool?: { end(): Promise<void> } }).__pgPool?.end()
@@ -43,8 +53,19 @@ async function rows<T>(query: ReturnType<typeof sql>): Promise<T[]> {
 }
 const insertId = async (query: ReturnType<typeof sql>) => (await rows<{ id: string }>(query))[0].id
 
-/** Grupo que emite: credencial, empresa, A1 válido e a opção do grupo. */
-async function prontoParaEmitir(grupoId: string, empresa: string, nfAnoRevisao: boolean) {
+const CHAVE = 'nf_ano_revisao'
+/** Grupos com a chave ligada nesta test: `ligarLiberacao` troca a lista inteira, então ela acumula aqui. */
+const gruposComChave = new Set<string>()
+async function ligarChave(grupoId: string) {
+  gruposComChave.add(grupoId)
+  await ligarLiberacao(db, CHAVE, 'escolhidos', [...gruposComChave])
+}
+
+/**
+ * Grupo que emite: credencial, empresa, A1 válido e a regra fiscal. A opção vale pela chave `nf_ano_revisao` do grupo;
+ * `colunaLegada` grava a coluna antiga da regra, que a #498 deixa de ler.
+ */
+async function prontoParaEmitir(grupoId: string, empresa: string, opcao: { chaveLigada: boolean; colunaLegada?: boolean }) {
   const { cifrar } = await import('@/lib/cripto')
   await db.execute(sql`insert into notagateway_config (grupo_id, token, empresa_id, ambiente)
     values (${grupoId}, ${cifrar('credencial-sintetica')}, ${empresa}, 'Homologacao')`)
@@ -52,25 +73,26 @@ async function prontoParaEmitir(grupoId: string, empresa: string, nfAnoRevisao: 
     values (${grupoId}, 'x', 'x', '0', 'T', 'MG', now() + interval '30 days')`)
   await db.execute(sql`insert into regras_fiscais_saida (grupo_id, natureza_operacao, cfop_interno, cst_icms_interno,
     cfop_interestadual, cst_icms_interestadual, cst_pis, cst_cofins, nf_ano_revisao)
-    values (${grupoId}, 'Venda', '5102', '00', '6102', '00', '49', '49', ${nfAnoRevisao})`)
+    values (${grupoId}, 'Venda', '5102', '00', '6102', '00', '49', '49', ${opcao.colunaLegada ?? false})`)
+  if (opcao.chaveLigada) await ligarChave(grupoId)
 }
 
-/** Outro grupo da mesma Conta (o que comprou a moto, #552), com a opção do grupo. */
-async function outroGrupo(contaId: string, nfAnoRevisao: boolean) {
+/** Outro grupo da mesma Conta (o que comprou a moto, #552), com a chave do grupo ligada ou não. */
+async function outroGrupo(contaId: string, chaveLigada: boolean) {
   const empresa = `empresa-sintetica-${randomUUID()}`
   const cnpj = randomUUID().replace(/\D/g, '').padEnd(14, '0').slice(0, 14)
   const { grupoId, lojaId } = await semearGrupo(db, contaId, { prefixo: 'AR439', nome: randomUUID(), cnpj })
-  await prontoParaEmitir(grupoId, empresa, nfAnoRevisao)
+  await prontoParaEmitir(grupoId, empresa, { chaveLigada })
   return { grupoId, lojaId, empresa }
 }
 
-/** Uma Conta com uma moto vendida pronta para a NF; `nfAnoRevisao` é a opção do grupo. */
-async function fixture(opcoes: { nfAnoRevisao: boolean; categoria?: string }) {
+/** Uma Conta com uma moto vendida pronta para a NF; `chaveLigada` é a chave `nf_ano_revisao` do grupo que emite. */
+async function fixture(opcoes: { chaveLigada: boolean; colunaLegada?: boolean; categoria?: string }) {
   const suffix = randomUUID()
   const empresa = `empresa-sintetica-${suffix}`
   const base = await semearContaBase(db, { prefixo: 'AR439', nome: suffix, cnpj: suffix })
   const id = await semearUsuario(db, base, { papel: 'aux_adm', comConta: true })
-  await prontoParaEmitir(base.grupoId, empresa, opcoes.nfAnoRevisao)
+  await prontoParaEmitir(base.grupoId, empresa, { chaveLigada: opcoes.chaveLigada, colunaLegada: opcoes.colunaLegada })
   const categoria = opcoes.categoria ?? 'autopropelido'
   const modelId = await insertId(sql`insert into modelos (marca, modelo, categoria, potencia_w, motor, velocidade_max) values ('Teste', ${suffix}, ${categoria}, '1000W', 'Brushless', '45') returning id`)
   const motoId = await insertId(sql`insert into motos (chassi, modelo_id, loja_id, cor, nota_fiscal_entrada, status)
@@ -86,7 +108,7 @@ async function fixture(opcoes: { nfAnoRevisao: boolean; categoria?: string }) {
       'Rua Comprador', '10', 'Centro', 'Varginha', 'MG', '37000000', 1000, 'dinheiro',
       '[{"tipo":"dinheiro","valor":1000}]'::jsonb, now()) returning id`)
   const accountUser = { id, papel: 'aux_adm', lojaId: base.lojaId, contaId: base.contaId, gruposAcesso: [] }
-  return { ...base, empresa, user: accountUser, motoId, saleId: sale.id }
+  return { ...base, suffix, empresa, user: accountUser, motoId, saleId: sale.id }
 }
 
 const transporte: DadosTransporte = {
@@ -123,7 +145,7 @@ function network() {
 }
 
 test('grupo com a opção: a nota leva a revisão "o que acontecer primeiro" e o ano digitado', async () => {
-  const f = await fixture({ nfAnoRevisao: true })
+  const f = await fixture({ chaveLigada: true })
   user = f.user
   const { payloads } = network()
   const r = await actions.transmitirNfePropriaAction(f.motoId, null, undefined, null, null, ANOS)
@@ -134,9 +156,18 @@ test('grupo com a opção: a nota leva a revisão "o que acontecer primeiro" e o
   assert.equal(payloads[0].itens[0].veiculoNovo, undefined)
 })
 
+test('C1: chave ligada no grupo que emite: a prévia já mostra o campo do ano', async () => {
+  const f = await fixture({ chaveLigada: true })
+  user = f.user
+  network()
+  const previa = await actions.previsualizarNfePropriaAction(f.motoId)
+  assert.ok(previa.ok, JSON.stringify(previa))
+  assert.equal(previa.nfAnoRevisao, true)
+})
+
 test('isolamento: a opção de uma Conta não chega à outra; a outra segue com o texto de hoje', async () => {
-  const a = await fixture({ nfAnoRevisao: true })
-  const b = await fixture({ nfAnoRevisao: false })
+  const a = await fixture({ chaveLigada: true })
+  const b = await fixture({ chaveLigada: false })
   const { payloads } = network()
   user = a.user
   assert.equal((await actions.transmitirNfePropriaAction(a.motoId, null, undefined, null, null, ANOS)).ok, true)
@@ -150,7 +181,7 @@ test('isolamento: a opção de uma Conta não chega à outra; a outra segue com 
 })
 
 test('pedido forjado com ano fora da faixa é recusado pelo servidor, sem nota gravada', async () => {
-  const f = await fixture({ nfAnoRevisao: true })
+  const f = await fixture({ chaveLigada: true })
   user = f.user
   const { payloads } = network()
   const r = await actions.transmitirNfePropriaAction(f.motoId, null, undefined, null, null, { anoFabricacao: '9999', anoModelo: '9999' })
@@ -160,7 +191,7 @@ test('pedido forjado com ano fora da faixa é recusado pelo servidor, sem nota g
 })
 
 test('grupo com a opção e sem ano digitado: a nota não sai e pede o ano', async () => {
-  const f = await fixture({ nfAnoRevisao: true })
+  const f = await fixture({ chaveLigada: true })
   user = f.user
   const { payloads } = network()
   const r = await actions.transmitirNfePropriaAction(f.motoId, null, undefined, null, null, null)
@@ -170,7 +201,7 @@ test('grupo com a opção e sem ano digitado: a nota não sai e pede o ano', asy
 })
 
 test('ciclomotor com a opção: o ano é o que já está no bloco RENAVE, digitado uma vez', async () => {
-  const f = await fixture({ nfAnoRevisao: true, categoria: 'ciclomotor' })
+  const f = await fixture({ chaveLigada: true, categoria: 'ciclomotor' })
   user = f.user
   const { payloads } = network()
   const r = await actions.transmitirNfePropriaAction(f.motoId, RENAVE_COMPLETO_FATURAMENTO_DIRETO, transporte, null, null)
@@ -178,19 +209,6 @@ test('ciclomotor com a opção: o ano é o que já está no bloco RENAVE, digita
   assert.match(payloads[0].informacoesAdicionais, new RegExp(LINHA_ANO))
   // O ano não entra no veicProd: ele é o que sai do RENAVE, como sem a opção.
   assert.deepEqual(payloads[0].itens[0].veiculoNovo, JSON.parse(JSON.stringify(montarVeiculoNovo(RENAVE_COMPLETO_FATURAMENTO_DIRETO))))
-})
-
-test('salvar a regra fiscal de novo não desliga a opção do grupo', async () => {
-  const f = await fixture({ nfAnoRevisao: true })
-  user = { ...f.user, papel: 'admin_geral' }
-  await adminActions.salvarRegraAction({
-    grupoId: f.grupoId, naturezaOperacao: 'Venda', cfopInterno: '5102', cstIcmsInterno: '00',
-    cfopInterestadual: '6102', cstIcmsInterestadual: '00', aliquotaIcmsInterestadual: '', cstPis: '49',
-    aliquotaPis: '', cstCofins: '49', aliquotaCofins: '', cstIpi: '', cstIbsCbs: '', classTribIbsCbs: '',
-    crt: 3, origemFixa: '', ibptFederal: '', ibptEstadual: '',
-  })
-  const [linha] = await rows<{ nf_ano_revisao: boolean }>(sql`select nf_ano_revisao from regras_fiscais_saida where grupo_id = ${f.grupoId}`)
-  assert.equal(linha.nf_ano_revisao, true)
 })
 
 /** Tentativa recusada gravada, como a que o reenvio reaproveita. */
@@ -201,7 +219,7 @@ async function recusaGravada(f: { grupoId: string; saleId: string; motoId: strin
 }
 
 test('reenvio de recusa: a linha do ano antiga não vira texto editado, e o ano corrigido sai na nota (#439)', async () => {
-  const f = await fixture({ nfAnoRevisao: true })
+  const f = await fixture({ chaveLigada: true })
   user = f.user
   const { payloads } = network()
   const antes = await actions.previsualizarNfePropriaAction(f.motoId)
@@ -216,8 +234,24 @@ test('reenvio de recusa: a linha do ano antiga não vira texto editado, e o ano 
   assert.doesNotMatch(payloads[0].informacoesAdicionais, /2026\/2027/)
 })
 
+test('C7b: chave desligada entre a recusa e o reenvio: sai o texto de hoje, sem a linha do ano (decisão P1, a)', async () => {
+  const f = await fixture({ chaveLigada: true, colunaLegada: true })
+  user = f.user
+  const { payloads } = network()
+  const antes = await actions.previsualizarNfePropriaAction(f.motoId)
+  assert.ok(antes.ok, JSON.stringify(antes))
+  await recusaGravada(f, { informacoesAdicionais: observacoesVendaMoto(antes.observacaoDados, { anoRevisao: true, anos: ANOS }) })
+  await desligarLiberacao(db, CHAVE)
+  const depois = await actions.previsualizarNfePropriaAction(f.motoId)
+  assert.ok(depois.ok, JSON.stringify(depois))
+  const r = await actions.corrigirEReenviarNfAction(f.motoId, {}, null, undefined, depois.observacaoAnterior, null, ANOS)
+  assert.equal(r.ok, true, JSON.stringify(r))
+  assert.equal(payloads[0].informacoesAdicionais, observacoesVendaMoto(antes.observacaoDados))
+  assert.doesNotMatch(payloads[0].informacoesAdicionais, new RegExp(LINHA_ANO))
+})
+
 test('#552, moto comprada pelo grupo com a opção e vendida por loja de outro grupo: a nota sai pelo grupo que comprou, com a opção dele', async () => {
-  const f = await fixture({ nfAnoRevisao: false })
+  const f = await fixture({ chaveLigada: false })
   const entrada = await outroGrupo(f.contaId, true)
   await db.execute(sql`update contas set transferencia_entre_grupos = true where id = ${f.contaId}`)
   await db.execute(sql`update motos set grupo_entrada_id = ${entrada.grupoId} where id = ${f.motoId}`)
@@ -230,7 +264,7 @@ test('#552, moto comprada pelo grupo com a opção e vendida por loja de outro g
 })
 
 test('#552, o inverso: moto comprada sem a opção e vendida pela loja do grupo com a opção: sai o texto de hoje, pelo grupo que comprou', async () => {
-  const f = await fixture({ nfAnoRevisao: false })
+  const f = await fixture({ chaveLigada: false })
   const outra = await outroGrupo(f.contaId, true)
   await db.execute(sql`update contas set transferencia_entre_grupos = true where id = ${f.contaId}`)
   await db.execute(sql`update vendas set loja_id = ${outra.lojaId} where id = ${f.saleId}`)
@@ -246,7 +280,7 @@ test('#552, o inverso: moto comprada sem a opção e vendida pela loja do grupo 
 })
 
 test('ano inválido junto com texto pronto: a nota não sai, nem com o texto editado', async () => {
-  const f = await fixture({ nfAnoRevisao: true })
+  const f = await fixture({ chaveLigada: true })
   user = f.user
   const { payloads } = network()
   const r = await actions.transmitirNfePropriaAction(f.motoId, null, undefined, 'GARANTIA DA LOJA', null, { anoFabricacao: '2026', anoModelo: '2099' })
@@ -256,7 +290,7 @@ test('ano inválido junto com texto pronto: a nota não sai, nem com o texto edi
 })
 
 test('ano que não é texto (pedido forjado) recusa com a frase da tela, sem erro de código', async () => {
-  const f = await fixture({ nfAnoRevisao: true })
+  const f = await fixture({ chaveLigada: true })
   user = f.user
   const { payloads } = network()
   const forjado = { anoFabricacao: 2026, anoModelo: null } as unknown as { anoFabricacao: string; anoModelo: string }
@@ -264,4 +298,39 @@ test('ano que não é texto (pedido forjado) recusa com a frase da tela, sem err
   assert.equal(r.ok, false)
   assert.match(r.ok ? '' : r.error, /Informe o ano de fabricação e o ano do modelo/)
   assert.equal(payloads.length, 0)
+})
+
+// C3: a coluna antiga da regra não manda mais na nota. Com a chave desligada, o texto é o de hoje, mesmo com a coluna ligada.
+test('C3: coluna antiga ligada e chave desligada: a nota sai com o texto de hoje, sem revisão nova nem ano', async () => {
+  const f = await fixture({ chaveLigada: false, colunaLegada: true })
+  user = f.user
+  const { payloads } = network()
+  const r = await actions.transmitirNfePropriaAction(f.motoId, null, undefined, null, null, ANOS)
+  assert.equal(r.ok, true, JSON.stringify(r))
+  assert.doesNotMatch(payloads[0].informacoesAdicionais, new RegExp(TRECHO_NOVO))
+  assert.doesNotMatch(payloads[0].informacoesAdicionais, new RegExp(LINHA_ANO))
+})
+
+// C4 (golden): chave e coluna desligadas. Texto de hoje, byte a byte. O literal sai da função de hoje
+// (src/lib/nfe-observacoes.ts, sem mudança nesta PR) com SUFIXO no lugar do chassi e do modelo da fixture.
+const TEXTO_DE_HOJE = 'GARANTIA DE 90 DIAS CONFORME CDC + 9 MESES PARA MOTOR, BATERIA E MODULO (TOTALIZANDO 1 ANO) MANTENDO AS REVISÕES EM DIA. AS REVISÕES DEVERÃO SER REALIZADAS NO PERÍODO DE 3 MESES OU 2000KM RODADOS. OS DEMAIS COMPONENTES A GARANTIA É DE 90 DIAS CONFORME CDC. Garantia não cobre danos causados por mau uso da parte do cliente.\n\nMarca: Teste\nModelo: SUFIXO\nChassi: SUFIXO\nMotor: Brushless\nCategoria: autopropelido\nPotência: 1000W\nCor: PRETA'
+test('C4: chave e coluna desligadas: a nota sai com o texto de hoje, byte a byte', async () => {
+  const f = await fixture({ chaveLigada: false })
+  user = f.user
+  const { payloads } = network()
+  const r = await actions.transmitirNfePropriaAction(f.motoId, null, undefined, null, null, null)
+  assert.equal(r.ok, true, JSON.stringify(r))
+  assert.equal(payloads[0].informacoesAdicionais, TEXTO_DE_HOJE.split('SUFIXO').join(f.suffix))
+})
+
+// C8: a chave ligada na Conta B não chega à NF da Conta A.
+test('C8: a chave ligada na Conta B não muda o texto da NF da Conta A', async () => {
+  const a = await fixture({ chaveLigada: false })
+  await fixture({ chaveLigada: true })
+  const { payloads } = network()
+  user = a.user
+  const r = await actions.transmitirNfePropriaAction(a.motoId, null, undefined, null, null, ANOS)
+  assert.equal(r.ok, true, JSON.stringify(r))
+  assert.doesNotMatch(payloads[0].informacoesAdicionais, new RegExp(TRECHO_NOVO))
+  assert.doesNotMatch(payloads[0].informacoesAdicionais, new RegExp(LINHA_ANO))
 })

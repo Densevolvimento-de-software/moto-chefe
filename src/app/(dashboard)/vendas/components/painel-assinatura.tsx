@@ -3,6 +3,7 @@ import { useEffect, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { Copy, FileSearch, Mail, MoreHorizontal, Printer, RefreshCw, Upload, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { aguardandoCliente } from '@/lib/assinatura/status'
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet'
 import { toast } from 'sonner'
 import {
@@ -18,7 +19,7 @@ const TIPOS: { tipo: TipoDocumento; label: string }[] = [
 ]
 
 function estaVivo(d: DocumentoResumo): boolean {
-  return d.status === 'pendente' || d.status === 'visualizado'
+  return aguardandoCliente(d.status)
 }
 
 type Situacao = 'nada' | 'cancelado' | 'aguardando' | 'abriu' | 'expirado' | 'assinado'

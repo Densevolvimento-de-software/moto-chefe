@@ -4,6 +4,8 @@ import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
 import { nomeDeTeste, semearContaBase, semearLoja, semearUsuario } from '@/test/semear-conta'
 import { RENAVE_COMPLETO_FATURAMENTO_DIRETO } from '@/test/renave-completo'
+import { desligarLiberacao } from '@/test/semear-liberacao'
+import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
 import type { DadosTransporte } from './transporte'
 import type { montarNfeVendaMoto } from './payload'
 
@@ -16,17 +18,22 @@ type Db = typeof import('@/lib/db')
 type Payload = ReturnType<typeof montarNfeVendaMoto>
 let db: Db['db']
 let actions: typeof import('@/app/(dashboard)/vendas/nfe-propria-actions')
+let soltarTrava: () => Promise<void>
 let user: { id: string; papel: string; lojaId: string; contaId: string; gruposAcesso: string[] }
 const authMock = mock.module('@/lib/auth', { namedExports: { getUsuarioLogado: async () => user } })
 const cacheMock = mock.module('next/cache', { namedExports: { revalidatePath: () => {} } })
 before(async () => {
   ;({ db } = await import('@/lib/db'))
   actions = await import('@/app/(dashboard)/vendas/nfe-propria-actions')
+  // A emissão lê a chave nf_ano_revisao, que outros arquivos do test:db gravam: segura a trava e parte de desligada.
+  soltarTrava = await travarChaveDeTeste()
+  await desligarLiberacao(db, 'nf_ano_revisao')
 })
 afterEach(() => mock.restoreAll())
 after(async () => {
   authMock.restore()
   cacheMock.restore()
+  await soltarTrava()
   await (globalThis as { __pgPool?: { end(): Promise<void> } }).__pgPool?.end()
 })
 
