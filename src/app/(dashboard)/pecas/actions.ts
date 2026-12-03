@@ -431,7 +431,7 @@ export async function listarVendasPecasAction(filtros: FiltrosVendasPecas = {}) 
 
   const busca = filtros.q?.trim()
   const buscaLike = busca ? `%${busca}%` : null
-  const numeroBusca = busca && /^d+$/.test(busca) ? Number(busca) : null
+  const numeroBusca = busca && /^\d+$/.test(busca) ? Number(busca) : null
 
   const condicoes = [
     inArray(vendasPecas.lojaId, lojaFiltro),
