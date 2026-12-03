@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { montarPainel, variacao, type EntradaPainel } from './dashboard-painel'
+import { escopoDaTela, montarPainel, serieDaTendencia, variacao, visaoDoPainel, type EntradaPainel } from './dashboard-painel'
 
 const kpis = { totalVendas: 9, faturamento: 101931, estoque: 4, valorEstoque: 0, transferenciasPendentes: 0, garantiasAtivas: 0, osAbertas: 7 }
 const kpisAnt = { ...kpis, totalVendas: 3, faturamento: 29980 }
@@ -57,4 +57,67 @@ test('vendedor: comissão a 0,5% do faturamento e premiação pela faixa, com a 
   const premiacao = p.indicadores.find(i => i.rotulo === 'Premiação OTE')!
   assert.equal(premiacao.valor, 'R$ 300,00')
   assert.equal(premiacao.dica, 'novo · R$ 0,00 no período anterior')
+})
+
+test('vendedor com meta: a faixa mostra faturamento cheio, motos e faturamento líquido (base da comissão)', () => {
+  const p = montarPainel({
+    ...base, papel: 'vendedor', isVendedor: true,
+    faturamentoCheio: { atual: 110000, anterior: 29980 },
+  })
+  assert.deepEqual(p.manchete.map(m => m.rotulo), ['Faturamento', 'Motos vendidas', 'Faturamento líquido'])
+  assert.equal(p.manchete[0].valor, 'R$ 110.000,00')
+  assert.equal(p.manchete[0].anterior, 'R$ 29.980,00')
+  assert.equal(p.manchete[2].valor, 'R$ 101.931,00')
+})
+
+test('sócio com vendedor escolhido: o terceiro número é o faturamento líquido desse vendedor, no lugar do ticket médio', () => {
+  const p = montarPainel({ ...base, liquidoDoVendedor: { atual: 9700, anterior: 0 } })
+  assert.deepEqual(p.manchete.map(m => m.rotulo), ['Faturamento', 'Motos vendidas', 'Faturamento líquido'])
+  assert.equal(p.manchete[2].valor, 'R$ 9.700,00')
+})
+
+test('sócio sem vendedor escolhido: continua com o ticket médio', () => {
+  assert.equal(montarPainel(base).manchete[2].rotulo, 'Ticket médio')
+})
+
+test('visão do painel: vendedor comum vê a própria tela; sócio com papel extra vendedor vê a do grupo sem filtro, a do vendedor só com o próprio nome', () => {
+  const usuarioId = 'u-socio'
+  assert.equal(visaoDoPainel({ isVendedor: true, isAdmin: false, filtroVendedor: usuarioId, usuarioId }), 'vendedor')
+  assert.equal(visaoDoPainel({ isVendedor: true, isAdmin: false, usuarioId }), 'vendedor')
+  assert.equal(visaoDoPainel({ isVendedor: true, isAdmin: true, usuarioId }), 'padrao')
+  assert.equal(visaoDoPainel({ isVendedor: true, isAdmin: true, filtroVendedor: usuarioId, usuarioId }), 'vendedor')
+  assert.equal(visaoDoPainel({ isVendedor: true, isAdmin: true, filtroVendedor: 'u-outro', usuarioId }), 'padrao')
+  assert.equal(visaoDoPainel({ isVendedor: false, isAdmin: false, filtroVendedor: usuarioId, usuarioId }), 'padrao')
+  assert.equal(visaoDoPainel({ isVendedor: false, isAdmin: false, usuarioId }), 'padrao')
+})
+
+test('escopo da tela: a visão manda em todas as seções; sócio com outro vendedor escolhido não é vendedor na tela', () => {
+  const socioComOutroVendedor = escopoDaTela({ isVendedor: true, isAdmin: true, isAuxAdm: false, filtroVendedor: 'u-outro', usuarioId: 'u-socio' })
+  assert.equal(socioComOutroVendedor.visao, 'padrao')
+  assert.equal(socioComOutroVendedor.vendedorNaTela, false)
+  const vendedorPuro = escopoDaTela({ isVendedor: true, isAdmin: false, isAuxAdm: false, usuarioId: 'u-vend' })
+  assert.equal(vendedorPuro.vendedorNaTela, true)
+  const mecanico = escopoDaTela({ isVendedor: false, isAdmin: false, isAuxAdm: false, usuarioId: 'u-mec' })
+  assert.equal(mecanico.vendedorNaTela, false)
+})
+
+test('tendência da manchete: com o faturamento cheio, a série é a bruta, a mesma base do número', () => {
+  const bruta = [{ valor: 100 }]
+  const liquida = [{ valor: 97 }]
+  assert.deepEqual(serieDaTendencia({ comCheio: true, bruta, liquida }), bruta)
+  assert.deepEqual(serieDaTendencia({ comCheio: false, bruta, liquida }), liquida)
+  assert.deepEqual(serieDaTendencia({ comCheio: false, bruta, liquida: null }), bruta)
+})
+
+test('sócio com papel extra vendedor: filtro vazio é a visão do grupo, sem card; o próprio nome, a do vendedor; outro vendedor, a do sócio com ele', () => {
+  const socio = { isVendedor: true, isAdmin: true, isAuxAdm: false, usuarioId: 'u-socio' }
+  const semFiltro = escopoDaTela(socio)
+  assert.equal(semFiltro.visao, 'padrao')
+  assert.equal(semFiltro.vendedorNaTela, false)
+  const proprio = escopoDaTela({ ...socio, filtroVendedor: 'u-socio' })
+  assert.equal(proprio.visao, 'vendedor')
+  assert.equal(proprio.vendedorNaTela, true)
+  const outro = escopoDaTela({ ...socio, filtroVendedor: 'u-outro' })
+  assert.equal(outro.visao, 'padrao')
+  assert.equal(outro.vendedorNaTela, false)
 })
