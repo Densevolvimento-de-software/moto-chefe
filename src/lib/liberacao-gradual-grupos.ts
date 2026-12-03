@@ -1,5 +1,5 @@
 // Os grupos da tela Liberação gradual (#364): ativos e de Conta ativa, de todas as Contas. É o único lugar que diz
-// o que é "grupo da lista": a lista da tela e a regra de marcar na gravação usam o mesmo predicado.
+// o que é "grupo da lista" (o predicado está em grupo-ativo.ts): a lista da tela e a regra de marcar na gravação usam o mesmo.
 import { and, asc, eq } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { contas, grupos } from '@/lib/db/schema'
@@ -7,7 +7,6 @@ import type { GrupoDaTela } from '@/lib/liberacao-gradual-tela'
 import { grupoAtivoDeContaAtiva } from '@/lib/grupo-ativo'
 
 type Leitor = Pick<typeof db, 'select'>
-
 
 export async function listarGruposDaLista(leitor: Leitor = db): Promise<GrupoDaTela[]> {
   return leitor.select({ id: grupos.id, nome: grupos.nome, contaId: contas.id, contaNome: contas.nome }).from(grupos)
