@@ -136,3 +136,18 @@ test('a dica do mínimo fica num bloco próprio entre o rótulo e o campo, não 
   assert.equal(rotulo.nextElementSibling, dica)
   assert.equal(dica.nextElementSibling?.querySelector('input') ?? dica.nextElementSibling, campoDaEntrada())
 })
+
+const RESERVA_COM_VENDEDOR_DESATIVADO = {
+  valorEntrada: '3000.00', valorTotal: '15000.00', meioPagamento: 'pix', clienteNome: 'Cliente sintético', clienteCpf: '52998224725',
+  clienteCelular: '35999990283', clienteEmail: 'c@teste.invalid', clienteCep: '', clienteLogradouro: '', clienteNumero: '',
+  clienteComplemento: '', clienteBairro: '', clienteCidade: '', clienteEstado: '', vendedorId: 'v-desativada', vendedorNome: 'Vendedor Desativado',
+}
+
+test('reserva com vendedor desativado: o seletor mostra o nome gravado na reserva, não "Selecionar vendedor"', async () => {
+  const { VenderButton } = await import('./vender-button')
+  const t = await montarDialogo(VenderButton, { ...propsDoBotao({}), soReserva: false, usuarios: [{ id: 'v-ativo', nome: 'Vendedor Ativo' }], reservaAtiva: RESERVA_COM_VENDEDOR_DESATIVADO })
+  montados.push(t.desmontar)
+  await t.act(async () => { clicar([...document.querySelectorAll('button')].find(b => /Finalizar Venda/.test(b.textContent ?? ''))); await esperar(30) })
+  assert.match(tela(), /Vendedor Desativado/)
+  assert.doesNotMatch(tela(), /Selecionar vendedor/)
+})

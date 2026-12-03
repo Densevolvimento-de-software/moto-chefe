@@ -8,8 +8,10 @@
 /** Gere o catálogo: define preço e enxerga os pedidos na fábrica. */
 const GESTORES_PECAS = ['admin_geral', 'admin_socio', 'aux_adm'] as const
 
+import { PAPEIS_VENDE } from '@/lib/papeis-vende'
+
 /** Registra venda de peça. Mecânico fica de fora — ele só consulta o catálogo. */
-export const PAPEIS_VENDA_PECA = ['admin_geral', 'admin_socio', 'aux_adm', 'vendedor'] as const
+export const PAPEIS_VENDA_PECA = PAPEIS_VENDE
 
 export function podeGerirPecas(papel: string): boolean {
   return (GESTORES_PECAS as readonly string[]).includes(papel)

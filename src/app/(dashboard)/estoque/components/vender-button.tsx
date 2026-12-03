@@ -19,6 +19,7 @@ import { calcLiquidoRecebido, fmtBRL, type TaxasVenda } from '@/lib/preco-minimo
 import { fraseEntradaMinimaTela, validarReserva } from '@/lib/entrada-minima-reserva'
 import { normalizarPagamentos, type PagamentoEntrada } from '@/lib/pagamentos-entrada'
 import { lerDocumentoCliente, soDigitosDoc, tipoPessoaSeCompleto } from '@/lib/documento'
+import { comPessoaGravada } from '@/lib/pessoas-gravadas'
 import { ContribuinteIcmsCampos, DocumentoClienteInput, RepresentanteLegalCampos, TipoPessoaEtiqueta } from '@/components/documento-cliente'
 
 /** Add/remove/update das linhas de pagamento — a venda e a reserva têm um jogo cada. */
@@ -57,6 +58,7 @@ type DadosReservaAtiva = {
   clienteCidade: string
   clienteEstado: string
   vendedorId: string
+  vendedorNome: string | null
 }
 
 type DemandaVinculavel = {
@@ -112,6 +114,8 @@ export function VenderButton({ motoId, descricao, vendedorId, vendedorNome, pape
   const [tipo, setTipo] = useState<'venda' | 'reserva'>(soReserva ? 'reserva' : 'venda')
   const [loading, setLoading] = useState(false)
   const [vendedorSelecionado, setVendedorSelecionado] = useState(vendedorId)
+  // Reserva com vendedor desativado: o nome gravado segue no campo; a lista traz só os ativos.
+  const escolhasVendedor = comPessoaGravada(usuarios, reservaAtiva?.vendedorNome ? { id: reservaAtiva.vendedorId, nome: reservaAtiva.vendedorNome } : null)
   const [reservaCriadaId, setReservaCriadaId] = useState<string | null>(null)
   const [demandaVinculadaId, setDemandaVinculadaId] = useState<string | null>(null)
   const [origemId, setOrigemId] = useState('')
@@ -621,10 +625,10 @@ export function VenderButton({ motoId, descricao, vendedorId, vendedorNome, pape
                   <Label>Vendedor</Label>
                   <Select value={vendedorSelecionado} onValueChange={v => setVendedorSelecionado(v ?? vendedorId)}>
                     <SelectTrigger className="w-full">
-                      {usuarios.find(u => u.id === vendedorSelecionado)?.nome ?? 'Selecionar vendedor'}
+                      {escolhasVendedor.find(u => u.id === vendedorSelecionado)?.nome ?? 'Selecionar vendedor'}
                     </SelectTrigger>
                     <SelectContent>
-                      {usuarios.map(u => (
+                      {escolhasVendedor.map(u => (
                         <SelectItem key={u.id} value={u.id}>{u.nome}</SelectItem>
                       ))}
                     </SelectContent>

@@ -3,11 +3,11 @@ import { hojeBrt, primeiroDiaDoMesBrt } from '@/lib/data-venda'
 import { db } from '@/lib/db'
 import { usuarios, premiacaoFaixas, funcionariosConfig, vendas } from '@/lib/db/schema'
 import { eq, or, sql, count, lt, inArray } from 'drizzle-orm'
-import { unstable_cache } from 'next/cache'
 import { getUsuarioLogado, temPapel } from '@/lib/auth'
 import { listarLojasDoGrupoAtivo, listarLojaIdsDoGrupoAtivo, getGrupoAtivo } from '@/lib/grupo'
 import { contarPendenciasCartao } from '@/lib/queries/conciliacao-pendentes'
 import { listarUsuariosDoGrupo } from '@/lib/usuarios-do-grupo'
+import { PAPEIS_VENDE } from '@/lib/papeis-vende'
 import {
   getKPIs, getVendasPorDia, getSaldoCaixaPorLoja,
   getUltimasVendas, getTransferenciasPendentes, getGarantiasProxVencimento,
@@ -57,12 +57,6 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
   ])
 }
 
-// Por grupo: a lista global mostrava vendedores de outros clientes do MOVA. O grupoId
-// entra na chave do cache como argumento.
-const getVendedoresOpts = unstable_cache(
-  (grupoId: string) => listarUsuariosDoGrupo(grupoId, { papeis: ['vendedor'] }),
-  ['vendedores-opts-grupo'], { revalidate: 300 },
-)
 
 // Manchete e gráficos leem a mesma série: o cache do render faz uma consulta só por período.
 // Chave por identidade: as seções recebem o mesmo objeto `filtros`/`filtrosAnt` da página.
@@ -453,7 +447,7 @@ export default async function DashboardPage({
   const filtroKey = `${dataInicio}_${dataFim}-${lojaIds.join(',')}-${filtros.vendedorId ?? ''}`
 
   const [lojasOpts, vendedoresOpts] = await withTimeout(
-    Promise.all([listarLojasDoGrupoAtivo(usuario), getGrupoAtivo(usuario).then(g => getVendedoresOpts(g.id))]),
+    Promise.all([listarLojasDoGrupoAtivo(usuario), getGrupoAtivo(usuario).then(g => listarUsuariosDoGrupo(g.id, { papeis: PAPEIS_VENDE }))]),
     8000,
   )
 

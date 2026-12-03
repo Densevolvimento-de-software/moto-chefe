@@ -7,6 +7,7 @@ import { osDoUsuario } from '@/lib/os-do-usuario'
 import { listarServicosDaLoja } from '@/lib/servicos-da-conta'
 import { listarUsuariosDoGrupo } from '@/lib/usuarios-do-grupo'
 import { getGrupoIdDaLoja } from '@/lib/grupo'
+import { comPessoaGravada } from '@/lib/pessoas-gravadas'
 import { podeForcarNoGrupo } from '@/lib/conciliacao-forcar-opcao'
 import { db } from '@/lib/db'
 import { maquininhasDaLoja } from '@/lib/maquininhas'
@@ -193,7 +194,7 @@ export default async function OSDetalhePage({ params }: { params: Promise<{ id: 
             descricao={os.descricao}
             diagnostico={os.diagnostico ?? ''}
             observacoesFinais={os.observacoesFinais ?? ''}
-            mecanicos={mecanicos}
+            mecanicos={comPessoaGravada(mecanicos, { id: os.mecanicoId, nome: os.mecanicoNome })}
             mecanicoId={os.mecanicoId ?? ''}
             dataPrevisao={os.dataPrevisao ? new Date(os.dataPrevisao).toISOString().slice(0, 16) : ''}
             km={os.km ?? undefined}
