@@ -4,7 +4,7 @@ import { Celula, SITUACAO, brl as brlInteiro } from './meta-mes-cards'
 
 type Props = { card: CardMeta; rotuloMes: string }
 
-// Um cartão só, no lugar da faixa do topo. Os números vêm de meta-vendedor-card.ts; aqui só se escolhe o texto.
+// Cartão da meta própria, logo abaixo da faixa do topo (#444). Os números vêm de meta-vendedor-card.ts; aqui só se escolhe o texto.
 export function MetaVendedorCard({ card, rotuloMes }: Props) {
   const ritmo = card.ritmo ? SITUACAO[card.ritmo] : null
   const batida = card.ritmo === 'batida'
