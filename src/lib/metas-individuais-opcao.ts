@@ -3,6 +3,8 @@
 import { ehUuid } from './uuid'
 
 export const ROTA_METAS_INDIVIDUAIS = '/admin/metas-individuais'
+// Título único da tela da rota acima (menu e cabeçalho); a rota não muda. Decisão do Luis (#511).
+export const TITULO_METAS_E_COMISSAO = 'Metas e comissão'
 // Mesma frase para grupo inválido e inexistente: a resposta não diz o que existe.
 export const MENSAGEM_GRUPO_NAO_ENCONTRADO = 'Grupo não encontrado'
 export const MENSAGEM_PEDIDO_INVALIDO = 'Pedido inválido'
