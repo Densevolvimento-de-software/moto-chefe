@@ -42,7 +42,11 @@ async function montar(grupos = GRUPOS) {
   const esperar = () => act(() => new Promise(r => setTimeout(r, 30)))
   let montado = true
   montados.push(() => act(async () => { if (!montado) return; montado = false; root.unmount(); container.remove() }))
-  return { clique: async (el: Element | null | undefined) => { await clicar(el); await esperar() }, esperar }
+  return {
+    clique: async (el: Element | null | undefined) => { await clicar(el); await esperar() },
+    rerender: async (novos: typeof GRUPOS) => { await act(async () => { root.render(createElement(MetasIndividuaisOpcao, { grupos: novos })) }) },
+    esperar,
+  }
 }
 
 const achar = <T extends Element>(el: T | null | undefined, o: string): T => {
@@ -150,4 +154,13 @@ test('Tentar de novo reabre a confirmação do mesmo grupo e valor, e só a conf
   resposta = PADRAO
   await clique(botaoDoDialogo('Ligar'))
   assert.deepEqual(ligar.mock.calls.map(c => c.arguments), [[{ grupoId: 'g2', ligada: true }], [{ grupoId: 'g2', ligada: true }]])
+})
+
+test('a página nova do servidor vence o valor gravado antes na tela', async () => {
+  const { clique, rerender } = await montar()
+  await clique(botaoNa(linhaDaTabela('Grupo Norte'), 'Ligar'))
+  await clique(botaoDoDialogo('Ligar'))
+  assert.match(linhaDaTabela('Grupo Norte').textContent ?? '', /Ligada/)
+  await rerender([GRUPOS[0], { ...GRUPOS[1], ligada: false }])
+  assert.match(linhaDaTabela('Grupo Norte').textContent ?? '', /Desligada/)
 })
