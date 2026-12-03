@@ -1,7 +1,7 @@
 // Simulador de ganhos do vendedor pela forma do grupo (#515). Pura: sem banco e sem data atual.
 import { centavos } from './centavos'
 import type { FormaComissao } from './comissao-forma'
-import { calcularPremiacao, type Faixa } from './premiacao'
+import { calcularPremiacao, ordenarFaixas, type Faixa } from './premiacao'
 
 export type BaseDoSimulador = { forma: FormaComissao; cheio: number; liquido: number }
 
@@ -51,4 +51,13 @@ export function paramsDoSimulador(e: EntradaDoSimulador): ParamsDoSimulador | nu
     percentual: percentualDoSimulador(e.forma, e.regra, e.doCadastro),
     fatorPremiacao: fatorDaPremiacao(base),
   }
+}
+
+// Próxima faixa que o slider ainda não alcançou. O limite é do líquido (valor x fator), então em valor cheio é limite / fator.
+// Sem fator (líquido zero), a faixa nunca é alcançada: sem aviso.
+export function proximaFaixaDoSimulador(valor: number, faixas: Faixa[], fator: number): { faltam: number; premiacao: number } | null {
+  if (fator <= 0) return null
+  const f = ordenarFaixas(faixas).find(x => parseFloat(x.valorMinimoVendas) > valor * fator)
+  if (!f) return null
+  return { faltam: centavos(parseFloat(f.valorMinimoVendas) / fator - valor), premiacao: parseFloat(f.premiacao) }
 }

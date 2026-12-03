@@ -4,7 +4,7 @@ import { Slider } from '@/components/ui/slider'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { TrendingUp, Trophy, HandCoins, Wallet, Table2 } from 'lucide-react'
 import { ordenarFaixas, type Faixa } from '@/lib/premiacao'
-import { simularGanhos } from '@/lib/simulador-comissao'
+import { proximaFaixaDoSimulador, simularGanhos } from '@/lib/simulador-comissao'
 import { brl, TEXTO_SEM_REGRA } from '@/lib/dashboard-painel'
 import { fmtPercentual } from '@/lib/folha-tela'
 
@@ -32,8 +32,7 @@ export function SimuladorComissaoOTE({
 
   const { comissao, premiacao, total } = simularGanhos(valor, { percentual, fator: fatorPremiacao }, ordenadas)
 
-  const proximaFaixa = ordenadas.find(f => parseFloat(f.valorMinimoVendas) > valor)
-  const faltamParaProxima = proximaFaixa ? parseFloat(proximaFaixa.valorMinimoVendas) - valor : null
+  const proxima = proximaFaixaDoSimulador(valor, ordenadas, fatorPremiacao)
 
   return (
     <div className="bg-card rounded-lg border p-4 space-y-4">
@@ -94,10 +93,10 @@ export function SimuladorComissaoOTE({
         </div>
       </div>
 
-      {proximaFaixa && faltamParaProxima != null && (
+      {proxima && (
         <p className="text-xs text-muted-foreground bg-warning/10 border border-warning/30 rounded-lg px-3 py-2">
-          Faltam <span className="font-semibold text-warning">{brl(faltamParaProxima)}</span> em vendas para subir a
-          premiação para <span className="font-semibold text-warning">{brl(parseFloat(proximaFaixa.premiacao))}</span>.
+          Faltam <span className="font-semibold text-warning">{brl(proxima.faltam)}</span> em vendas para subir a
+          premiação para <span className="font-semibold text-warning">{brl(proxima.premiacao)}</span>.
         </p>
       )}
 

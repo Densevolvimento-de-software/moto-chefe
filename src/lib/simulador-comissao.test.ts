@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  fatorDaPremiacao, paramsDoSimulador, percentualDoSimulador, simularGanhos, valorInicialDoSimulador,
+  fatorDaPremiacao, paramsDoSimulador, percentualDoSimulador, proximaFaixaDoSimulador, simularGanhos, valorInicialDoSimulador,
 } from './simulador-comissao'
 
 const faixas = [
@@ -87,4 +87,24 @@ test('sem forma ligada: começa no líquido e usa o % do cadastro', () => {
 
 test('forma 1 sem regra de moto própria: percentual null, para o componente mostrar "Sem regra"', () => {
   assert.equal(paramsDoSimulador({ ...base, regra: null })?.percentual, null)
+})
+
+test('aviso da próxima faixa: o limite é o do líquido, convertido para o valor cheio do slider', () => {
+  // Fator 0,9: 150.000 cheio dá 135.000 de líquido, abaixo da faixa de 150.000. A próxima é a de 500, em 150.000/0,9.
+  const aviso = proximaFaixaDoSimulador(150000, faixas, 0.9)
+  assert.ok(aviso)
+  assert.equal(aviso.premiacao, 500)
+  assert.equal(aviso.faltam, 16666.67)
+  // O que o aviso promete é o que a conta entrega: o valor com a diferença chega à faixa anunciada.
+  const chegou = simularGanhos(150000 + aviso.faltam, { percentual: 1, fator: 0.9 }, faixas)
+  assert.equal(chegou.premiacao, aviso.premiacao)
+})
+
+test('aviso da próxima faixa: sem fator (forma 2), a diferença é o próprio limite menos o valor', () => {
+  assert.deepEqual(proximaFaixaDoSimulador(150000, faixas, 1), { faltam: 30000, premiacao: 1200 })
+})
+
+test('aviso da próxima faixa: acima da maior faixa, ou sem líquido, não há aviso', () => {
+  assert.equal(proximaFaixaDoSimulador(200000, faixas, 1), null)
+  assert.equal(proximaFaixaDoSimulador(150000, faixas, 0), null)
 })

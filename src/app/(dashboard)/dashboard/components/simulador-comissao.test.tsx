@@ -35,3 +35,12 @@ test('sem regra, a comissão diz "Sem regra" e não aparece como R$ 0,00', () =>
   assert.match(html, /Sem regra/)
   assert.doesNotMatch(html, /Comissão \(/)
 })
+
+test('forma 1: o aviso da próxima faixa segue o líquido proporcional, não o valor cheio', () => {
+  const html = renderToStaticMarkup(createElement(SimuladorComissaoOTE, {
+    faixas: faixasOTE, valorInicial: 150000, percentual: 1, fatorPremiacao: 0.9,
+  }))
+  assert.match(html, /16\.666,67/)  // faltam para a faixa de 150.000 do líquido (150.000 / 0,9, menos 150.000)
+  assert.match(html, /premiação para[\s\S]*?500,00/)
+  assert.doesNotMatch(html, /30\.000,00/)  // o que sairia comparando o limite com o cheio
+})
