@@ -129,3 +129,19 @@ test('grupo sem vendedor ativo: a tela diz isso, sem tabela vazia', async () => 
   assert.ok(document.body.textContent?.includes('Nenhum vendedor ativo neste grupo.'))
   assert.equal(document.querySelector('table'), null)
 })
+
+test('cada linha mostra o nome, a meta do mês em R$ e o já vendido líquido; o cabeçalho diz "Já vendeu"', async () => {
+  await montar()
+  const linhas = [...document.querySelectorAll('tbody tr')]
+  assert.equal(linhas.length, 3)
+  // O Intl põe espaço não quebrável (U+00A0) entre "R$" e o número; o teste compara com espaço comum.
+  const celulas = (i: number) => [...linhas[i]!.querySelectorAll('td')].map(td => td.textContent?.trim().replace(/\u00a0/g, ' '))
+  assert.deepEqual(celulas(0), ['Vendedor A', '', 'R$ 50.400,00'])
+  assert.equal(campo('Vendedor A').value, 'R$ 120.000,00')
+  assert.deepEqual(celulas(1), ['Vendedor B', '', 'R$ 91.200,00'])
+  assert.equal(campo('Vendedor B').value, 'R$ 90.000,00')
+  assert.deepEqual(celulas(2), ['Vendedor C', '', 'R$ 12.300,00'])
+  assert.equal(campo('Vendedor C').value, '')
+  const cabecalho = [...document.querySelectorAll('thead th')].map(th => th.textContent?.trim())
+  assert.ok(cabecalho.includes('Já vendeu (líquido)'), `cabeçalho: ${cabecalho.join(' | ')}`)
+})
