@@ -1,5 +1,7 @@
 // Regras da tela do log (#198): pura, sem banco, para testar sem Postgres.
 import { nomeLegivel } from '@/lib/liberacao-gradual-tela'
+import { descreverForma, type FormaComissao } from '@/lib/comissao-forma'
+import { rotuloMes } from '@/lib/folha-tela'
 import { periodoBr } from '@/lib/notas-emitidas'
 import { rotuloDoPapelGravado } from '@/lib/rotulo-do-papel'
 
@@ -20,7 +22,7 @@ export const ROTULO_TIPO: Record<string, string> = {
   api_chave_trocada: 'Trocou chave da API',
   api_chave_revogada: 'Revogou chave da API',
   liberacao_alterada: 'Mudou liberação gradual',
-  opcao_grupo_alterada: 'Ligou ou desligou metas individuais',
+  opcao_grupo_alterada: 'Mudou opção do grupo',
 }
 export const TIPOS_SENSIVEIS = ['venda_cancelada', 'nf_emitida', 'nf_cancelada', 'permissao_alterada', 'certificado_aplicado', 'portal_aplicado', 'notas_enviadas_contador', 'logo_danfe_enviada', 'preco_compra_alterado', 'grupo_movido_de_conta', 'transferencia_grupos_alterada', 'moto_arquivada', 'moto_desarquivada', 'moto_removida', 'vendedor_venda_trocado', 'loja_motochefe_alterada', 'autorizacao_conta_alterada', 'api_chave_gerada', 'api_chave_trocada', 'api_chave_revogada', 'liberacao_alterada', 'opcao_grupo_alterada']
 /** Desfazem algo já feito: a tela pinta de vermelho. */
@@ -177,6 +179,13 @@ export function resumoDoEvento(e: EventoLog): string {
     case 'liberacao_alterada': return resumoDaLiberacao(d)
     case 'opcao_grupo_alterada': {
       const grupo = e.grupoNome ? `no grupo ${e.grupoNome}` : '· grupo excluído'
+      // Sem `opcao` é linha antiga, de quando só existiam as metas individuais.
+      if (d.opcao === 'forma_comissao') {
+        return `Forma da comissão: ${descreverForma(d.de as FormaComissao)} → ${descreverForma(d.para as FormaComissao)} ${grupo}, a partir de ${rotuloMes(String(d.vigenciaInicio))}`
+      }
+      if (d.opcao === 'simulador_comissao') {
+        return `Simulador de ganhos ${d.para ? 'ligado' : 'desligado'} ${grupo}`
+      }
       return `Metas individuais ${d.para ? 'ligadas' : 'desligadas'} ${grupo}`
     }
     case 'vendedor_venda_trocado': return `Venda #${v('numeroVenda')} · ${v('vendedorAnterior')} → ${v('vendedor')}`
