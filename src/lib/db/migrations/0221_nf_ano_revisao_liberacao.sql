@@ -1,0 +1,1 @@
+-- #497 (pai #490): a cópia da coluna nf_ano_revisao para a Liberação gradual ainda não está escrita (esqueleto do TDD).
