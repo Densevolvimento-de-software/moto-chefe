@@ -145,3 +145,11 @@ test('cada linha mostra o nome, a meta do mês em R$ e o já vendido líquido; o
   const cabecalho = [...document.querySelectorAll('thead th')].map(th => th.textContent?.trim())
   assert.ok(cabecalho.includes('Já vendeu (líquido)'), `cabeçalho: ${cabecalho.join(' | ')}`)
 })
+
+test('depois de salvar, editar um campo tira "Metas salvas": a tela não mostra confirmação de um valor que já mudou', async () => {
+  const t = await montar()
+  await t.clique(botao('Salvar metas'))
+  assert.ok(document.body.textContent?.includes('Metas salvas'))
+  await t.digitarEm(campo('Vendedor B'), 'R$ 95.000,00')
+  assert.equal(document.body.textContent?.includes('Metas salvas'), false)
+})

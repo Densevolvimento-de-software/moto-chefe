@@ -87,7 +87,10 @@ export function MetasIndividuaisForm({ ano, mes, linhas }: { ano: number; mes: n
                     <Input
                       aria-label={`Meta de ${l.nome}`}
                       value={valores[l.usuarioId] ?? ''}
-                      onChange={e => setValores(v => ({ ...v, [l.usuarioId]: e.target.value }))}
+                      onChange={e => {
+                        setSalvo(false)
+                        setValores(v => ({ ...v, [l.usuarioId]: e.target.value }))
+                      }}
                       placeholder="sem meta"
                       inputMode="decimal"
                       className={`text-right ${leitura.ok ? '' : 'border-destructive/50'}`}
