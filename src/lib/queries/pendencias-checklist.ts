@@ -6,14 +6,14 @@ import { assinadasComData } from '@/lib/checklist-pendencia'
 import { nomeDoModeloNaLoja } from '@/lib/modelos-da-conta'
 import { INICIO_REGRA_DOCUMENTOS } from '@/lib/pendencias-venda'
 import { pendenciasDasVendas, type PendenciaChecklist } from '@/lib/pendencias-checklist'
-import { checklistAssinadasDaVenda } from '@/lib/queries/checklist-assinadas'
+import { checklistAssinadasDaVenda, CHECKLIST_ENTREGA_ASSINADA } from '@/lib/queries/checklist-assinadas'
 
 // Pré-filtro só para não trazer vendas sem NÃO: superconjunto da regra, que continua em itensPendentes.
 // jsonb_path_exists no modo lax não lança erro com formato inesperado (um itens em texto derrubaria a lista).
 const CAMINHO_NAO = '$.itens.* ? (@ == "nao")'
 const TEM_NAO_EM_DIGITAL = sql`exists (
   select 1 from documentos_assinatura d
-  where d.venda_id = ${vendas.id} and d.tipo = 'checklist_entrega' and d.status = 'assinado'
+  where d.venda_id = ${vendas.id} and ${CHECKLIST_ENTREGA_ASSINADA}
     and d.assinatura_modo = 'digital' and jsonb_path_exists(d.respostas_json, ${CAMINHO_NAO}::jsonpath))`
 
 // Lojas vêm do servidor (lojasDoUsuario), nunca da tela; a Conta entra no where mesmo assim, para a consulta
