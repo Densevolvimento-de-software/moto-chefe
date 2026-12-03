@@ -15,7 +15,6 @@ import {
 import { moeda } from '@/lib/moeda'
 import { PrintButtons } from '../../relatorio-fabrica/imprimir/print-buttons'
 
-
 export default async function VendasImprimirPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const usuario = await getUsuarioLogado()
   if (!usuarioPodeAcessar(usuario, '/vendas') || !podeImprimirRelatorioVendas(usuario.papel)) redirect('/dashboard')

@@ -33,7 +33,6 @@ import { ehAdminDeLojas, filtrosDaLista, podeImprimirRelatorioVendas } from '@/l
 import { escopoDeLojas } from '@/lib/vendas-escopo'
 import { PrintButton } from '../relatorio-fabrica/print-button'
 
-
 function calcConcStats(vendas: VendaComDetalhes[]) {
   return vendas.reduce(
     (acc, v) => {
