@@ -4,21 +4,13 @@ import { and, eq } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { folhaRegrasComissao } from '@/lib/db/schema'
 import type { RegraFolha } from '@/lib/folha'
+import { colunasDaRegraFolha } from '@/lib/queries/folha'
 
 type Leitor = Pick<typeof db, 'select'>
 
 export async function regrasDeComissaoDoUsuario(usuarioId: string, exec: Leitor = db): Promise<RegraFolha[]> {
   return exec
-    .select({
-      id: folhaRegrasComissao.id,
-      usuarioId: folhaRegrasComissao.usuarioId,
-      tipo: folhaRegrasComissao.tipo,
-      base: folhaRegrasComissao.base,
-      percentual: folhaRegrasComissao.percentual,
-      vigenciaInicio: folhaRegrasComissao.vigenciaInicio,
-      vigenciaFim: folhaRegrasComissao.vigenciaFim,
-      descricao: folhaRegrasComissao.descricao,
-    })
+    .select(colunasDaRegraFolha)
     .from(folhaRegrasComissao)
     .where(and(eq(folhaRegrasComissao.usuarioId, usuarioId), eq(folhaRegrasComissao.tipo, 'comissao')))
 }
