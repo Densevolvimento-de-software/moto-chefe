@@ -1,9 +1,10 @@
-// Comissão do painel do vendedor com a forma 2 (#512, ADR-0025). Pura: sem banco e sem data atual; quem chama passa o mês.
+// Comissão do painel do vendedor nas formas 1 e 2 (#512 e #516, ADR-0025). Pura: sem banco e sem data atual; quem chama passa o mês.
 import { centavos } from './centavos'
 import { ultimoDiaIsoDoMes } from './calendario'
 import { MESES } from './fechamento'
 import { somarMeses } from './mes-ano'
 import { ehBaseDeMotoPropria, regraVigenteNoMes, type RegraFolha } from './folha'
+import type { FormaComissao } from './comissao-forma'
 
 export type SituacaoComissao = 'valor' | 'sem_regra' | 'por_mes'
 
@@ -39,8 +40,33 @@ export function textoMesmoPeriodo(mes: string): string {
   return `mesmo período de ${MESES[Number(mes.slice(5, 7)) - 1].toLowerCase()}`
 }
 
-// Forma 2: a comissão sai do líquido da comissão (cheio menos o que a conciliação descontou). Taxas = cheio − líquido.
-// `liquidoAnt` e `percentualAnt` são do mesmo período do mês anterior (a comparação do card).
+export type ResultadoComissao = { situacao: SituacaoComissao; comissao: number | null; comissaoAnt: number | null }
+
+// Regra única da comissão, para a forma 1 (base: cheio das motos) e a forma 2 (base: líquido da comissão).
+// A base e o percentual do anterior são do mesmo período do mês anterior; sem regra nele, não há comissão anterior.
+export function comissaoSobre(p: {
+  base: number; baseAnt: number; percentual: number | null; percentualAnt: number | null; dentroDoMes: boolean
+}): ResultadoComissao {
+  if (!p.dentroDoMes) return { situacao: 'por_mes', comissao: null, comissaoAnt: null }
+  if (p.percentual === null) return { situacao: 'sem_regra', comissao: null, comissaoAnt: null }
+  return {
+    situacao: 'valor',
+    comissao: centavos((p.base * p.percentual) / 100),
+    comissaoAnt: p.percentualAnt !== null ? centavos((p.baseAnt * p.percentualAnt) / 100) : null,
+  }
+}
+
+export type ComissaoDaForma = {
+  cheio: { atual: number; anterior: number }
+  percentual: number | null
+  /** Mês da comparação ('YYYY-MM'): os mesmos dias do mês anterior, com a regra dele. */
+  mesAnterior: string; percentualAnt: number | null
+  /** Base da forma no mesmo período do mês anterior: o cheio (forma 1) ou o líquido (forma 2). */
+  baseMesAnt: number
+  dentroDoMes: boolean
+}
+
+// Forma 2 (#512): a comissão sai do líquido da comissão (cheio menos o que a conciliação descontou). Taxas = cheio − líquido.
 export function calcularComissaoForma2(p: {
   liquido: number; liquidoAnt: number; cheio: number
   percentual: number | null; percentualAnt: number | null
@@ -49,13 +75,21 @@ export function calcularComissaoForma2(p: {
   situacao: SituacaoComissao; comissao: number | null; comissaoAnt: number | null; taxas: number
 } {
   const taxas = centavos(p.cheio - p.liquido)
-  if (!p.dentroDoMes) return { situacao: 'por_mes', comissao: null, comissaoAnt: null, taxas }
-  if (p.percentual === null) return { situacao: 'sem_regra', comissao: null, comissaoAnt: null, taxas }
-  return {
-    situacao: 'valor',
-    comissao: centavos((p.liquido * p.percentual) / 100),
-    // Sem regra no mês de comparação, não há comissão anterior (nunca zero).
-    comissaoAnt: p.percentualAnt !== null ? centavos((p.liquidoAnt * p.percentualAnt) / 100) : null,
-    taxas,
-  }
+  return { ...comissaoSobre({ base: p.liquido, baseAnt: p.liquidoAnt, percentual: p.percentual, percentualAnt: p.percentualAnt, dentroDoMes: p.dentroDoMes }), taxas }
 }
+
+// Grupo com forma 1 ou 2 mostra comissão no painel; sem forma, não.
+export const temComissaoNoPainel = (forma: FormaComissao): boolean => forma !== 'sem_forma'
+
+// A comissão do painel vai para o campo da forma do grupo. Sem dados (sem o cheio do período), não há comissão.
+export function comissaoDoPainelPorForma(
+  forma: FormaComissao,
+  dados: ComissaoDaForma | null,
+): { comissaoForma1?: ComissaoDaForma; comissaoForma2?: ComissaoDaForma } {
+  if (!dados || !temComissaoNoPainel(forma)) return {}
+  return forma === 'forma_1' ? { comissaoForma1: dados } : { comissaoForma2: dados }
+}
+
+// Base da comparação do card: a forma 2 compara o líquido (como o card), a forma 1 o cheio. Sem forma, não há consulta.
+export const opcoesDaBaseDaForma = (forma: FormaComissao): { useLiquidoValue?: boolean } | undefined =>
+  forma === 'forma_2' ? { useLiquidoValue: true } : undefined
