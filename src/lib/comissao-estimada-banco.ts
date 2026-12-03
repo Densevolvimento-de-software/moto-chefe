@@ -5,7 +5,7 @@ import { db } from '@/lib/db'
 import { configuracaoTaxas, conciliacoesCartao, lojas, vendas } from '@/lib/db/schema'
 import { matchPagamentos, type PgtoOS } from '@/lib/conciliacao-status'
 import { estimarPeriodo, pendentesDeCartao, type EstimativaDoPeriodo } from '@/lib/comissao-estimada'
-import { vendasDoPeriodoCond } from '@/lib/queries/dashboard'
+import { vendasDoPeriodoCond, type Filtros } from '@/lib/queries/dashboard'
 import type { TaxasVenda } from '@/lib/preco-minimo'
 
 type Leitor = Pick<typeof db, 'select'>
@@ -13,14 +13,14 @@ type Leitor = Pick<typeof db, 'select'>
 export async function estimativaDoVendedor(
   grupoId: string,
   usuarioId: string,
-  periodo: { dataInicio: string; dataFim: string },
+  filtros: Filtros,
   exec: Leitor = db,
 ): Promise<EstimativaDoPeriodo> {
   // Só as lojas do grupo: a venda de outra Conta não entra, mesmo que o id do vendedor bata.
   const lojasDoGrupo = exec.select({ id: lojas.id }).from(lojas).where(eq(lojas.grupoId, grupoId))
   const vendasDoVendedor = await exec.select({ id: vendas.id, pagamentos: vendas.pagamentos })
     .from(vendas)
-    .where(and(vendasDoPeriodoCond({ ...periodo, vendedorId: usuarioId }), inArray(vendas.lojaId, lojasDoGrupo)))
+    .where(and(vendasDoPeriodoCond({ ...filtros, vendedorId: usuarioId }), inArray(vendas.lojaId, lojasDoGrupo)))
   const ids = vendasDoVendedor.map(v => v.id)
   const linhas = ids.length === 0 ? [] : await exec.select({
     vendaId: conciliacoesCartao.vendaId, id: conciliacoesCartao.id, autorizacao: conciliacoesCartao.autorizacao,

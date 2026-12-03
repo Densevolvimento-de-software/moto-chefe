@@ -4,7 +4,7 @@ import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { semearContaBase, semearModelo, semearUsuario } from '@/test/semear-conta'
+import { semearContaBase, semearLoja, semearModelo, semearUsuario } from '@/test/semear-conta'
 import { semearLinhaDaMaquininha, semearVendaMoto } from '@/test/semear-alvos-conciliacao'
 
 const url = process.env.TEST_DATABASE_URL
@@ -92,5 +92,17 @@ test('grupo de outra Conta e grupo inexistente recebem a mesma resposta', async 
     const deOutraConta = await estimaMod.estimativaDoVendedor(b.grupoId, vendA, PERIODO, tx)
     const inexistente = await estimaMod.estimativaDoVendedor(randomUUID(), vendA, PERIODO, tx)
     assert.deepEqual(inexistente, deOutraConta)
+  })
+})
+
+test('filtro de loja: com a loja no filtro, a venda de outra loja do mesmo grupo fica fora da estimativa', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const { a, vendA, modeloId } = await semear(tx)
+    const lojaDois = await semearLoja(tx, a.grupoId, `${P} segunda`)
+    await semearVendaMoto(tx, { lojaId: a.lojaId, usuarioId: vendA, modeloId, em: EM }, cartao1x(1000), { valor: 1000 })
+    await semearVendaMoto(tx, { lojaId: lojaDois, usuarioId: vendA, modeloId, em: EM }, cartao1x(1000), { valor: 1000 })
+    const daLoja = { ...PERIODO, lojaId: [a.lojaId] }
+    assert.deepEqual(await estimaMod.estimativaDoVendedor(a.grupoId, vendA, daLoja, tx), { desconto: 30, vendasPendentes: 1, semTaxa: [] })
+    assert.deepEqual(await estimaMod.estimativaDoVendedor(a.grupoId, vendA, PERIODO, tx), { desconto: 60, vendasPendentes: 2, semTaxa: [] })
   })
 })

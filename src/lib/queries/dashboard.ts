@@ -10,7 +10,7 @@ import { inicioDoDiaBrt, fimDoDiaBrt } from '@/lib/data-venda'
 import { nomeDoModeloNaLoja } from '@/lib/modelos-da-conta'
 import { pixCobertoSql } from '@/lib/queries/pix-coberto'
 
-type Filtros = {
+export type Filtros = {
   dataInicio: string
   dataFim: string
   lojaId?: string[]
