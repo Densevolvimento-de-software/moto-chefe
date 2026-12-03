@@ -1,6 +1,6 @@
 import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { conferirVendedoresDoLote, lerLoteDeMetas } from './metas-individuais-lote'
+import { conferirMesCorrente, conferirVendedoresDoLote, lerLoteDeMetas } from './metas-individuais-lote'
 
 const A = '6f1c2a8e-3b1d-4e7a-9c0f-2d5b8a7e1f00'
 const B = '7a2d3b9f-4c2e-4f8b-8d1a-3e6c9b8f2a11'
@@ -66,5 +66,18 @@ describe('lote da tela de metas individuais: conferência dos vendedores', () =>
     const lido = lerLoteDeMetas(2026, 12, [linha(A, 1000), linha(C, 2000)])
     assert.ok(lido.ok)
     assert.deepEqual(conferirVendedoresDoLote(lido.pedidos, [A, B]), { ok: false, erro: 'Vendedor não encontrado' })
+  })
+})
+
+describe('lote da tela de metas individuais: só o mês corrente', () => {
+  test('o mês corrente de Brasília passa', () => {
+    assert.deepEqual(conferirMesCorrente({ ano: 2026, mes: 12 }, { ano: 2026, mes: 12 }), { ok: true })
+  })
+
+  test('mês anterior, mês seguinte e o mesmo mês de outro ano são recusados com a mesma frase', () => {
+    const frase = { ok: false, erro: 'Só dá para gravar a meta do mês corrente' }
+    assert.deepEqual(conferirMesCorrente({ ano: 2026, mes: 11 }, { ano: 2026, mes: 12 }), frase)
+    assert.deepEqual(conferirMesCorrente({ ano: 2027, mes: 1 }, { ano: 2026, mes: 12 }), frase)
+    assert.deepEqual(conferirMesCorrente({ ano: 2025, mes: 12 }, { ano: 2026, mes: 12 }), frase)
   })
 })

@@ -36,3 +36,10 @@ export function conferirVendedoresDoLote(pedidos: PedidoDeMeta[], idsDoGrupo: st
   const doGrupo = new Set(idsDoGrupo)
   return pedidos.every(p => doGrupo.has(p.usuarioId)) ? { ok: true } : { ok: false, erro: MENSAGEM_VENDEDOR_NAO_ENCONTRADO }
 }
+
+export const MENSAGEM_SO_MES_CORRENTE = 'Só dá para gravar a meta do mês corrente'
+
+/** O lote grava só o mês corrente de Brasília (quem chama passa o mês de hoje, lido no servidor), como a tela. */
+export function conferirMesCorrente(periodo: { ano: number; mes: number }, hoje: { ano: number; mes: number }): ConferenciaDoLote {
+  return periodo.ano === hoje.ano && periodo.mes === hoje.mes ? { ok: true } : { ok: false, erro: MENSAGEM_SO_MES_CORRENTE }
+}

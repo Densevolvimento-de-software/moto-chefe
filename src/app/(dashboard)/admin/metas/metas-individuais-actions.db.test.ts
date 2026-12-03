@@ -38,13 +38,17 @@ let execRows: typeof import('@/lib/db')['execRows']
 before(async () => {
   ;({ db, execRows } = await import('@/lib/db'))
   actions = await import('./metas-individuais-actions')
+  const { hojeEmBrasilia } = await import('@/lib/meta-vendas')
+  const { ano, mes } = hojeEmBrasilia()
+  MES = { ano, mes }
 })
 afterEach(() => { cookieGrupo = null })
 after(async () => { await (globalThis as { __pgPool?: { end(): Promise<void> } }).__pgPool?.end() })
 
 const sufixo = () => randomUUID().slice(0, 8)
 const cnpj = () => String(Math.floor(Math.random() * 1e14)).padStart(14, '0')
-const MES = { ano: 2026, mes: 12 }
+// Mês corrente de Brasília, lido no início da suíte: a action só grava o mês de hoje (r2 D8).
+let MES = { ano: 0, mes: 0 }
 
 async function semearPar() {
   const a = await semearContaBase(db, { prefixo: 'MTA', nome: sufixo(), cnpj: cnpj() })
@@ -61,9 +65,9 @@ async function semearPar() {
 const ligar = (grupoId: string, ligada = true) =>
   db.execute(sql`update grupos set metas_individuais_ligadas = ${ligada} where id = ${grupoId}`)
 
-const metaNoBanco = async (grupoId: string, usuarioId: string) => {
+const metaNoBanco = async (grupoId: string, usuarioId: string, periodo = MES) => {
   const linhas = await execRows(sql`select valor_meta::numeric as valor from metas_individuais
-    where grupo_id = ${grupoId} and usuario_id = ${usuarioId} and ano = ${MES.ano} and mes = ${MES.mes}`)
+    where grupo_id = ${grupoId} and usuario_id = ${usuarioId} and ano = ${periodo.ano} and mes = ${periodo.mes}`)
   return linhas.length === 0 ? null : Number((linhas[0] as { valor: string }).valor)
 }
 
@@ -153,7 +157,7 @@ test('gravar e apagar a meta não mexe em vendas nem em motos (estoque) da Conta
   const { a, admin, vendedor } = await semearPar()
   await ligar(a.grupoId)
   const modeloId = await semearModelo(db, `MTA22 ${sufixo()}`)
-  await semearVendaMoto(db, { lojaId: a.lojaId, usuarioId: vendedor, modeloId, em: '2026-12-10 12:00:00-03' }, [], { valor: 10000 })
+  await semearVendaMoto(db, { lojaId: a.lojaId, usuarioId: vendedor, modeloId, em: `${MES.ano}-${String(MES.mes).padStart(2, '0')}-10 12:00:00-03` }, [], { valor: 10000 })
   const contagem = async () => (await execRows(sql`select
     (select count(*)::int from vendas where loja_id = ${a.lojaId}) as vendas,
     (select count(*)::int from motos where loja_id = ${a.lojaId}) as motos`))[0]
@@ -317,7 +321,9 @@ test('lote: valor vazio apaga só a meta daquele vendedor no mês; o colega e o 
   const { a, admin, vendedor, outroVendedor } = await semearPar()
   await ligar(a.grupoId)
   logadoComo = admin
-  await actions.salvarMetasIndividuaisDoMesAction(2027, 1, [{ usuarioId: vendedor, valor: 4000 }])
+  // Mês seguinte semeado direto no banco: a action só grava o mês corrente (r2 D8).
+  await db.execute(sql`insert into metas_individuais (grupo_id, usuario_id, ano, mes, valor_meta, atualizado_por)
+    values (${a.grupoId}, ${vendedor}, 2027, 1, 4000, ${admin})`)
   await actions.salvarMetasIndividuaisDoMesAction(MES.ano, MES.mes, [{ usuarioId: vendedor, valor: 15000 }, { usuarioId: outroVendedor, valor: 9000 }])
   assert.deepEqual(await actions.salvarMetasIndividuaisDoMesAction(MES.ano, MES.mes, [{ usuarioId: vendedor, valor: '' }, { usuarioId: outroVendedor, valor: 9500 }]), { ok: true, dados: undefined })
   assert.equal(await metaDoMesNoBanco(a.grupoId, vendedor, MES.ano, MES.mes), null)
@@ -396,4 +402,14 @@ test('lote: o mesmo vendedor duas vezes recusa o lote com "Pedido inválido"; ne
   const lote = [{ usuarioId: vendedor, valor: 15000 }, { usuarioId: vendedor, valor: 9000 }]
   assert.deepEqual(await actions.salvarMetasIndividuaisDoMesAction(MES.ano, MES.mes, lote), { ok: false, erro: 'Pedido inválido' })
   assert.equal(await metaNoBanco(a.grupoId, vendedor), null)
+})
+
+test('lote: um mês que não é o corrente de Brasília recusa o lote com a frase, e nada grava', async () => {
+  const { a, admin, vendedor } = await semearPar()
+  await ligar(a.grupoId)
+  logadoComo = admin
+  const anterior = MES.mes === 1 ? { ano: MES.ano - 1, mes: 12 } : { ano: MES.ano, mes: MES.mes - 1 }
+  assert.deepEqual(await actions.salvarMetasIndividuaisDoMesAction(anterior.ano, anterior.mes, [{ usuarioId: vendedor, valor: 15000 }]),
+    { ok: false, erro: 'Só dá para gravar a meta do mês corrente' })
+  assert.equal(await metaNoBanco(a.grupoId, vendedor, anterior), null)
 })

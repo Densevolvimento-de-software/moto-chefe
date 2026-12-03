@@ -10,7 +10,8 @@ import {
 import {
   lerMes, lerPedidoDeMeta, MENSAGEM_VENDEDOR_NAO_ENCONTRADO, podeDefinirMetas, ROTA_DEFINIR_METAS_INDIVIDUAIS, type LinhaDaMeta,
 } from '@/lib/metas-individuais'
-import { conferirVendedoresDoLote, lerLoteDeMetas } from '@/lib/metas-individuais-lote'
+import { conferirMesCorrente, conferirVendedoresDoLote, lerLoteDeMetas } from '@/lib/metas-individuais-lote'
+import { hojeEmBrasilia } from '@/lib/meta-vendas'
 import { podeAcessarComLiberacao } from '@/lib/navegacao-servidor'
 import { acao, RecusaUsuario, type ResultadoAction } from '@/lib/resultado-action'
 
@@ -62,6 +63,10 @@ export async function salvarMetasIndividuaisDoMesAction(ano: unknown, mes: unkno
     if (!grupo || !(await grupoTemMetasIndividuais(grupo.id))) throw new RecusaUsuario(MENSAGEM_OPCAO_DESLIGADA)
     // Mesma decisão da página e do menu: item, papel, modulosBloqueados e papeisExtras saem de um ponto só.
     if (!(await podeAcessarComLiberacao(usuario, ROTA_DEFINIR_METAS_INDIVIDUAIS))) throw new RecusaUsuario(MENSAGEM_SEM_PERMISSAO)
+    const periodo = lerMes(ano, mes)
+    if (!periodo.ok) throw new RecusaUsuario(periodo.erro)
+    const doMes = conferirMesCorrente(periodo, hojeEmBrasilia())
+    if (!doMes.ok) throw new RecusaUsuario(doMes.erro)
     const lote = lerLoteDeMetas(ano, mes, linhas)
     if (!lote.ok) throw new RecusaUsuario(lote.erro)
     const conferido = conferirVendedoresDoLote(lote.pedidos, await idsDosVendedoresDoGrupo(grupo.id))
