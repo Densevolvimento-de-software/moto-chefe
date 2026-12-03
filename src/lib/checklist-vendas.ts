@@ -1,6 +1,7 @@
 import { sinalVisivel, type SinalChecklist } from '@/lib/checklist-pendencia'
 import { liberadaParaLoja } from '@/lib/liberacao-gradual'
 import { lojasOndeVale } from '@/lib/lojas-onde-vale'
+import { CHAVE_PENDENCIAS_CHECKLIST } from '@/lib/liberacao-gradual-lista'
 
 // A consulta devolve o sinal sem filtro. Só esta casca põe na linha o que o usuário pode ver.
 export type VendaComSinalBruto = { lojaId: string; vendedorId: string; checklistSinalBruto: SinalChecklist }
@@ -17,7 +18,7 @@ export async function checklistDasVendas<T extends VendaComSinalBruto>(
   vendas: readonly T[],
 ): Promise<VendaComChecklist<T>[]> {
   // A liberação vale pela loja da venda, não pelo grupo ativo da sessão (ADR-0022).
-  const liberadas = await lojasOndeVale(vendas.map(v => v.lojaId), id => liberadaParaLoja('pendencias_checklist', id))
+  const liberadas = await lojasOndeVale(vendas.map(v => v.lojaId), id => liberadaParaLoja(CHAVE_PENDENCIAS_CHECKLIST, id))
   return vendas.map(({ checklistSinalBruto, ...v }) => ({
     ...v,
     checklistSinal: sinalVisivel({
