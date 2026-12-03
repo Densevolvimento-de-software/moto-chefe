@@ -164,3 +164,13 @@ test('a página nova do servidor vence o valor gravado antes na tela', async () 
   await rerender([GRUPOS[0], { ...GRUPOS[1], ligada: false }])
   assert.match(linhaDaTabela('Grupo Norte').textContent ?? '', /Desligada/)
 })
+
+test('se a action lança, a tela mostra a frase de falha, fecha a confirmação e a linha fica como estava', async () => {
+  resposta = async () => { throw new Error('conexão caiu') }
+  const { clique } = await montar()
+  await clique(botaoNa(linhaDaTabela('Grupo Norte'), 'Ligar'))
+  await clique(botaoDoDialogo('Ligar'))
+  assert.match(document.body.textContent ?? '', /Não deu para gravar agora/)
+  assert.equal(document.querySelector('[role="dialog"]'), null)
+  assert.match(linhaDaTabela('Grupo Norte').textContent ?? '', /Desligada/)
+})
