@@ -14,6 +14,10 @@ test('o botão "Voltar ao início" é um link para o dashboard', () => {
   assert.match(marcado, /<a [^>]*href="\/dashboard"[^>]*>Voltar ao início<\/a>/)
 })
 
+test('a tela traz o marcador data-tela="nao-encontrada" (a matriz e2e acha por ele, não pelo texto do Next)', () => {
+  assert.match(marcado, /data-tela="nao-encontrada"/)
+})
+
 test('o texto da tela não usa travessão', () => {
   assert.equal(marcado.includes('—'), false)
 })

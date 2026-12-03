@@ -63,7 +63,7 @@ async function main() {
           await pagina.waitForLoadState('networkidle', { timeout: LIMITE }).catch(() => {})
         } catch { /* sem resposta: status fica null */ }
         const telaDeErro = await pagina.getByText('Erro ao carregar a página').isVisible().catch(() => false)
-        const telaNaoEncontrada = await pagina.getByText('This page could not be found.', { exact: true }).isVisible().catch(() => false)
+        const telaNaoEncontrada = await pagina.locator('[data-tela="nao-encontrada"]').isVisible().catch(() => false)
         const falha = falhaDaVisita(esp, { href, caminhoFinal: new URL(pagina.url()).pathname, status, telaDeErro, telaNaoEncontrada }, destinoSemAcesso(u.papel))
         if (falha) {
           falhas++
