@@ -169,3 +169,15 @@ test('rodar de novo depois que a tela desmarcou um grupo não o marca outra vez'
     assert.equal(await liberada(tx, g.a), false)
   })
 })
+
+test('sem nenhuma coluna ligada, a cópia não cria a linha: a chave segue sem registro (desligada)', async () => {
+  await emTransacaoDesfeita(async tx => {
+    await apagarChave(tx)
+    await cenario(tx)
+    // A migração lê a tabela inteira: a coluna é zerada em todas as regras só dentro desta transação.
+    await tx.execute(sql`update regras_fiscais_saida set nf_ano_revisao = false where nf_ano_revisao`)
+    await rodarMigracao(tx)
+    assert.equal(await estadoDaChave(tx), undefined)
+    assert.deepEqual(await gruposDaChave(tx), [])
+  })
+})
