@@ -164,6 +164,15 @@ describe('listarOrcamentosPecasAction', () => {
     assert.equal((await lista({ q: '99999999999' })).total, 0)
   })
 
+  test('página que não cabe no banco, ou não é página, volta para a 1 sem erro', async () => {
+    como(A, 'aux_adm')
+    for (const pagina of [0, -1, 1.5, Number.NaN, 2 ** 31, 1e300]) {
+      const d = await lista({ q: PREFIXO, pagina })
+      assert.equal(d.pagina, 1, `pagina ${pagina}`)
+      assert.equal(d.total, 4)
+    }
+  })
+
   test('Conta B não vê nenhum orçamento da Conta A, nem pelo nome nem pelo número', async () => {
     como(B, 'aux_adm')
     assert.deepEqual(nomesDe((await lista({ q: PREFIXO })).itens), ['Bia'])

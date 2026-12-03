@@ -4,6 +4,7 @@ import { and, count, desc, eq, ilike, or, sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { lojas, orcamentosPecas, orcamentosPecasItens, usuarios } from '@/lib/db/schema'
 import { hojeBrt } from '@/lib/data-venda'
+import { cabeNoIntegerDoBanco } from '@/lib/numero-inteiro-banco'
 import { numeroDaBusca, TAMANHO_PAGINA_ORCAMENTOS, textoDoPrazoEm } from '@/lib/orcamento-pecas-lista'
 import { condicaoDoEscopo, escopoDoUsuario, type Usuario } from './orcamentos-pecas-escopo'
 
@@ -33,7 +34,8 @@ function condicaoDaBusca(busca: string) {
   return or(ilike(orcamentosPecas.clienteNome, `%${busca}%`), numero !== null ? eq(orcamentosPecas.numero, numero) : undefined)
 }
 
-const paginaValida = (p?: number) => (p !== undefined && Number.isInteger(p) && p >= 1 ? p : 1)
+// Página que não é página, ou que não cabe no integer, volta para a 1: o offset não pode passar do que o banco aceita.
+const paginaValida = (p?: number) => (p !== undefined && Number.isInteger(p) && p >= 1 && cabeNoIntegerDoBanco(p) ? p : 1)
 
 export async function listarOrcamentosPecas(usuario: Usuario, filtros: FiltrosDaLista = {}): Promise<ListaDeOrcamentos> {
   const pagina = paginaValida(filtros.pagina)
