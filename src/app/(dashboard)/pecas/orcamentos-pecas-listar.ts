@@ -2,7 +2,7 @@
 // prazo, busca por número, tamanho da página) estão em src/lib/orcamento-pecas-lista.ts e em orcamento-pecas-prazo.ts.
 import { and, count, desc, eq, ilike, or, sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
-import { lojas, orcamentosPecas, orcamentosPecasItens, usuarios } from '@/lib/db/schema'
+import { orcamentosPecas, orcamentosPecasItens, usuarios } from '@/lib/db/schema'
 import { hojeBrt } from '@/lib/data-venda'
 import { cabeNoIntegerDoBanco } from '@/lib/numero-inteiro-banco'
 import { numeroDaBusca, TAMANHO_PAGINA_ORCAMENTOS, textoDoPrazoEm } from '@/lib/orcamento-pecas-lista'
