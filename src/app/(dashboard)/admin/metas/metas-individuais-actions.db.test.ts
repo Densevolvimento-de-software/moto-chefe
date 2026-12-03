@@ -38,13 +38,17 @@ let execRows: typeof import('@/lib/db')['execRows']
 before(async () => {
   ;({ db, execRows } = await import('@/lib/db'))
   actions = await import('./metas-individuais-actions')
+  const { hojeEmBrasilia } = await import('@/lib/meta-vendas')
+  const { ano, mes } = hojeEmBrasilia()
+  MES = { ano, mes }
 })
 afterEach(() => { cookieGrupo = null })
 after(async () => { await (globalThis as { __pgPool?: { end(): Promise<void> } }).__pgPool?.end() })
 
 const sufixo = () => randomUUID().slice(0, 8)
 const cnpj = () => String(Math.floor(Math.random() * 1e14)).padStart(14, '0')
-const MES = { ano: 2026, mes: 12 }
+// Mês corrente de Brasília, lido no início da suíte: a action só grava o mês de hoje (r2 D8).
+let MES = { ano: 0, mes: 0 }
 
 async function semearPar() {
   const a = await semearContaBase(db, { prefixo: 'MTA', nome: sufixo(), cnpj: cnpj() })
@@ -61,9 +65,9 @@ async function semearPar() {
 const ligar = (grupoId: string, ligada = true) =>
   db.execute(sql`update grupos set metas_individuais_ligadas = ${ligada} where id = ${grupoId}`)
 
-const metaNoBanco = async (grupoId: string, usuarioId: string) => {
+const metaNoBanco = async (grupoId: string, usuarioId: string, periodo = MES) => {
   const linhas = await execRows(sql`select valor_meta::numeric as valor from metas_individuais
-    where grupo_id = ${grupoId} and usuario_id = ${usuarioId} and ano = ${MES.ano} and mes = ${MES.mes}`)
+    where grupo_id = ${grupoId} and usuario_id = ${usuarioId} and ano = ${periodo.ano} and mes = ${periodo.mes}`)
   return linhas.length === 0 ? null : Number((linhas[0] as { valor: string }).valor)
 }
 
@@ -153,7 +157,7 @@ test('gravar e apagar a meta não mexe em vendas nem em motos (estoque) da Conta
   const { a, admin, vendedor } = await semearPar()
   await ligar(a.grupoId)
   const modeloId = await semearModelo(db, `MTA22 ${sufixo()}`)
-  await semearVendaMoto(db, { lojaId: a.lojaId, usuarioId: vendedor, modeloId, em: '2026-12-10 12:00:00-03' }, [], { valor: 10000 })
+  await semearVendaMoto(db, { lojaId: a.lojaId, usuarioId: vendedor, modeloId, em: `${MES.ano}-${String(MES.mes).padStart(2, '0')}-10 12:00:00-03` }, [], { valor: 10000 })
   const contagem = async () => (await execRows(sql`select
     (select count(*)::int from vendas where loja_id = ${a.lojaId}) as vendas,
     (select count(*)::int from motos where loja_id = ${a.lojaId}) as motos`))[0]
@@ -294,4 +298,119 @@ test('admin de outra Conta lê só o próprio grupo: a meta gravada na Conta A n
   const lida = await actions.metasIndividuaisDoMesAction(MES.ano, MES.mes)
   assert.equal(lida.ok, true)
   assert.ok(lida.ok && !lida.dados.linhas.some(l => l.usuarioId === vendedor || l.meta === 15000))
+})
+
+// Lote da tela (#443): um mês inteiro numa chamada, tudo ou nada. Mesma fronteira mockada da ação de uma meta.
+const metaDoMesNoBanco = async (grupoId: string, usuarioId: string, ano: number, mes: number) => {
+  const linhas = await execRows(sql`select valor_meta::numeric as valor from metas_individuais
+    where grupo_id = ${grupoId} and usuario_id = ${usuarioId} and ano = ${ano} and mes = ${mes}`)
+  return linhas.length === 0 ? null : Number((linhas[0] as { valor: string }).valor)
+}
+
+test('lote: admin_socio grava as metas de dois vendedores numa chamada; o banco tem as duas linhas', async () => {
+  const { a, admin, vendedor, outroVendedor } = await semearPar()
+  await ligar(a.grupoId)
+  logadoComo = admin
+  const lote = [{ usuarioId: vendedor, valor: 15000 }, { usuarioId: outroVendedor, valor: 9000 }]
+  assert.deepEqual(await actions.salvarMetasIndividuaisDoMesAction(MES.ano, MES.mes, lote), { ok: true, dados: undefined })
+  assert.equal(await metaNoBanco(a.grupoId, vendedor), 15000)
+  assert.equal(await metaNoBanco(a.grupoId, outroVendedor), 9000)
+})
+
+test('lote: valor vazio apaga só a meta daquele vendedor no mês; o colega e o mês seguinte ficam', async () => {
+  const { a, admin, vendedor, outroVendedor } = await semearPar()
+  await ligar(a.grupoId)
+  logadoComo = admin
+  // Mês seguinte (derivado do corrente de Brasília, não fixo) semeado direto no banco: a action só grava o mês corrente.
+  const seguinte = MES.mes === 12 ? { ano: MES.ano + 1, mes: 1 } : { ano: MES.ano, mes: MES.mes + 1 }
+  await db.execute(sql`insert into metas_individuais (grupo_id, usuario_id, ano, mes, valor_meta, atualizado_por)
+    values (${a.grupoId}, ${vendedor}, ${seguinte.ano}, ${seguinte.mes}, 4000, ${admin})`)
+  await actions.salvarMetasIndividuaisDoMesAction(MES.ano, MES.mes, [{ usuarioId: vendedor, valor: 15000 }, { usuarioId: outroVendedor, valor: 9000 }])
+  assert.deepEqual(await actions.salvarMetasIndividuaisDoMesAction(MES.ano, MES.mes, [{ usuarioId: vendedor, valor: '' }, { usuarioId: outroVendedor, valor: 9500 }]), { ok: true, dados: undefined })
+  assert.equal(await metaDoMesNoBanco(a.grupoId, vendedor, MES.ano, MES.mes), null)
+  assert.equal(await metaDoMesNoBanco(a.grupoId, outroVendedor, MES.ano, MES.mes), 9500)
+  assert.equal(await metaDoMesNoBanco(a.grupoId, vendedor, seguinte.ano, seguinte.mes), 4000)
+})
+
+test('lote: uma linha de vendedor de outra Conta recusa o lote inteiro; a linha válida do mesmo lote não grava', async () => {
+  const { a, admin, vendedor, vendedorDeFora } = await semearPar()
+  await ligar(a.grupoId)
+  logadoComo = admin
+  const lote = [{ usuarioId: vendedor, valor: 15000 }, { usuarioId: vendedorDeFora, valor: 9000 }]
+  assert.deepEqual(await actions.salvarMetasIndividuaisDoMesAction(MES.ano, MES.mes, lote), { ok: false, erro: 'Vendedor não encontrado' })
+  assert.equal(await metaNoBanco(a.grupoId, vendedor), null)
+})
+
+test('lote: uma linha com valor inválido recusa o lote inteiro; nenhuma linha grava', async () => {
+  const { a, admin, vendedor, outroVendedor } = await semearPar()
+  await ligar(a.grupoId)
+  logadoComo = admin
+  const lote = [{ usuarioId: vendedor, valor: 15000 }, { usuarioId: outroVendedor, valor: -1 }]
+  assert.deepEqual(await actions.salvarMetasIndividuaisDoMesAction(MES.ano, MES.mes, lote),
+    { ok: false, erro: 'Meta inválida: informe um valor em reais, sem negativo' })
+  assert.equal(await metaNoBanco(a.grupoId, vendedor), null)
+})
+
+test('lote: aux_adm recebe "Sem permissão" e nada grava; opção desligada recusa com a frase do grupo', async () => {
+  const { a, vendedor } = await semearPar()
+  const aux = await semearUsuario(db, a, { papel: 'aux_adm', rotulo: `aux-${sufixo()}`, comConta: true })
+  logadoComo = aux
+  await ligar(a.grupoId)
+  assert.deepEqual(await actions.salvarMetasIndividuaisDoMesAction(MES.ano, MES.mes, [{ usuarioId: vendedor, valor: 15000 }]), { ok: false, erro: 'Sem permissão' })
+  await ligar(a.grupoId, false)
+  logadoComo = (await semearUsuario(db, a, { papel: 'admin_socio', rotulo: `adm2-${sufixo()}`, comConta: true }))
+  assert.deepEqual(await actions.salvarMetasIndividuaisDoMesAction(MES.ano, MES.mes, [{ usuarioId: vendedor, valor: 15000 }]),
+    { ok: false, erro: 'As metas individuais não estão ligadas para este grupo' })
+  assert.equal(await metaNoBanco(a.grupoId, vendedor), null)
+})
+
+test('lote: campo forjado numa linha (grupo de outra Conta) é ignorado; a linha sai no grupo da sessão', async () => {
+  const { a, b, admin, vendedor } = await semearPar()
+  await ligar(a.grupoId)
+  logadoComo = admin
+  const forjada = { usuarioId: vendedor, valor: 15000, grupoId: b.grupoId, atualizadoPor: randomUUID() }
+  assert.deepEqual(await actions.salvarMetasIndividuaisDoMesAction(MES.ano, MES.mes, [forjada]), { ok: true, dados: undefined })
+  assert.equal(await metaNoBanco(a.grupoId, vendedor), 15000)
+  const [autor] = await execRows(sql`select atualizado_por as autor from metas_individuais where grupo_id = ${a.grupoId} and usuario_id = ${vendedor}`)
+  assert.equal((autor as { autor: string }).autor, admin)
+})
+
+// Mesma decisão do menu e da página (#443 r1, B1): o item bloqueado para o usuário ou o papel extra valem igual.
+test('lote: admin_socio com o item bloqueado no seu cadastro não grava: "Sem permissão", nada no banco', async () => {
+  const { a, admin, vendedor } = await semearPar()
+  await ligar(a.grupoId)
+  await db.execute(sql`update usuarios set modulos_bloqueados = array['definir-metas-individuais']::text[] where id = ${admin}`)
+  logadoComo = admin
+  assert.deepEqual(await actions.salvarMetasIndividuaisDoMesAction(MES.ano, MES.mes, [{ usuarioId: vendedor, valor: 15000 }]),
+    { ok: false, erro: 'Sem permissão' })
+  assert.equal(await metaNoBanco(a.grupoId, vendedor), null)
+})
+
+test('lote: vendedor com o papel extra admin_socio (o menu mostra o item) grava a meta do grupo', async () => {
+  const { a, vendedor, outroVendedor } = await semearPar()
+  await ligar(a.grupoId)
+  await db.execute(sql`update usuarios set papeis_extras = array['admin_socio']::text[] where id = ${vendedor}`)
+  logadoComo = vendedor
+  assert.deepEqual(await actions.salvarMetasIndividuaisDoMesAction(MES.ano, MES.mes, [{ usuarioId: outroVendedor, valor: 9000 }]),
+    { ok: true, dados: undefined })
+  assert.equal(await metaNoBanco(a.grupoId, outroVendedor), 9000)
+})
+
+test('lote: o mesmo vendedor duas vezes recusa o lote com "Pedido inválido"; nem a linha válida dele grava', async () => {
+  const { a, admin, vendedor } = await semearPar()
+  await ligar(a.grupoId)
+  logadoComo = admin
+  const lote = [{ usuarioId: vendedor, valor: 15000 }, { usuarioId: vendedor, valor: 9000 }]
+  assert.deepEqual(await actions.salvarMetasIndividuaisDoMesAction(MES.ano, MES.mes, lote), { ok: false, erro: 'Pedido inválido' })
+  assert.equal(await metaNoBanco(a.grupoId, vendedor), null)
+})
+
+test('lote: um mês que não é o corrente de Brasília recusa o lote com a frase, e nada grava', async () => {
+  const { a, admin, vendedor } = await semearPar()
+  await ligar(a.grupoId)
+  logadoComo = admin
+  const anterior = MES.mes === 1 ? { ano: MES.ano - 1, mes: 12 } : { ano: MES.ano, mes: MES.mes - 1 }
+  assert.deepEqual(await actions.salvarMetasIndividuaisDoMesAction(anterior.ano, anterior.mes, [{ usuarioId: vendedor, valor: 15000 }]),
+    { ok: false, erro: 'Só dá para gravar a meta do mês corrente' })
+  assert.equal(await metaNoBanco(a.grupoId, vendedor, anterior), null)
 })

@@ -385,3 +385,30 @@ test('item com liberação segue só o papel: outro papel não o recebe por mód
   assert.equal(itensDoMenu(comExtra, LIGADA).some(i => i.id === ITEM_FICTICIO.id), false)
   assert.equal(podeAcessar(comExtra, ITEM_FICTICIO.href, LIGADA), false)
 }))
+
+// Opção do grupo (#443): a regra vem do grupo ativo, e o papel continua valendo (admin_geral e admin_socio).
+const REGRA_DEFINIR_LIGADA = { 'definir-metas-individuais': true }
+const REGRA_DEFINIR_DESLIGADA = { 'definir-metas-individuais': false }
+const DEFINIR_METAS = (u: UsuarioNav, regras: Record<string, boolean>) =>
+  itensVisiveis(u, regras).some(i => i.id === 'definir-metas-individuais')
+
+test('definir metas individuais: no hub Gestão, só admin_geral e admin_socio com a opção do grupo ligada', () => {
+  const item = ITENS.find(i => i.id === 'definir-metas-individuais')
+  assert.ok(item, 'o item existe na tabela')
+  assert.equal(item.categoria, 'gestao')
+  assert.equal(item.href, '/admin/metas/individuais')
+  assert.equal(DEFINIR_METAS(ADMIN_GERAL, REGRA_DEFINIR_LIGADA), true)
+  assert.equal(DEFINIR_METAS(SOCIO, REGRA_DEFINIR_LIGADA), true)
+  for (const u of [AUX, VENDEDOR, MECANICO]) assert.equal(DEFINIR_METAS(u, REGRA_DEFINIR_LIGADA), false, u.papel)
+})
+
+test('definir metas individuais: grupo com a opção desligada (ou sem regra) não mostra o item a ninguém', () => {
+  for (const u of [ADMIN_GERAL, SOCIO, AUX]) {
+    assert.equal(DEFINIR_METAS(u, REGRA_DEFINIR_DESLIGADA), false, u.papel)
+    assert.equal(DEFINIR_METAS(u, SEM_REGRA_PROPRIA), false, u.papel)
+  }
+})
+
+test('o item de ligar do #441 tem rótulo próprio, para não repetir "Metas individuais" no menu', () => {
+  assert.equal(ITENS.find(i => i.id === 'metas-individuais')?.label, 'Ligar metas individuais')
+})

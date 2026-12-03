@@ -284,6 +284,17 @@ export async function podeAprovarVendaBaixoValor(
  */
 export const grupoAtivoDaRequisicao = cache(getGrupoAtivo)
 
+/**
+ * Grupo ativo da sessão, ou null quando o usuário não tem grupo (login da fábrica, sócio sem loja nem grupos de
+ * acesso). Outra falha estoura: não vira "sem grupo". Único ponto que trata UsuarioSemGrupo.
+ */
+export function grupoAtivoOuNulo(usuario: Parameters<typeof getGrupoAtivo>[0]) {
+  return grupoAtivoDaRequisicao(usuario).catch(e => {
+    if (e instanceof UsuarioSemGrupo) return null
+    throw e
+  })
+}
+
 /** Os grupos que o usuário enxerga, uma vez por requisição (layout e barra de grupo). */
 export const gruposVisiveisDaRequisicao = cache(listarGruposVisiveis)
 
