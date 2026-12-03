@@ -29,7 +29,8 @@ import { descontosDasVendas } from '@/lib/queries/descontos'
 import { percentualDesconto, periodoAnteriorAoRegistro } from '@/lib/desconto'
 import { motoNaoArquivada } from '@/lib/queries/showroom'
 import { podeGerirConciliacao } from '@/lib/conciliacao-papeis'
-import { dataPadraoDoRelatorio, listaDoParametro, lojasDoFiltro } from '@/lib/vendas-relatorio'
+import { dataPadraoDoRelatorio, listaDoParametro, lojasDoFiltro, podeImprimirRelatorioVendas } from '@/lib/vendas-relatorio'
+import { PrintButton } from '../relatorio-fabrica/print-button'
 
 const ADMINS = ['admin_geral', 'admin_socio']
 
@@ -84,7 +85,7 @@ function fmt(v: number) {
 export default async function VendasPage({
   searchParams,
 }: {
-  searchParams: Promise<{ loja?: string; modelo?: string; vendedor?: string; q?: string; nf?: string; de?: string; ate?: string }>
+  searchParams: Promise<{ loja?: string; modelo?: string; vendedor?: string; q?: string; nf?: string; de?: string; ate?: string; conc?: string }>
 }) {
   const params  = await searchParams
   const usuario = await getUsuarioLogado()
@@ -170,12 +171,22 @@ export default async function VendasPage({
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold">Vendas</h1>
           <p className="text-muted-foreground text-sm">Pedidos e histórico de vendas</p>
         </div>
-        <CriarPedidoDialog motos={motosDisponiveis} papel={usuario.papel} />
+        <div className="flex flex-wrap gap-2">
+          {podeImprimirRelatorioVendas(usuario.papel) && (
+            // Mesmos filtros da URL da lista: o relatório lê os mesmos parâmetros (#505).
+            <PrintButton
+              href={`/vendas/imprimir?${new URLSearchParams(Object.entries(params).filter(([, v]) => v) as [string, string][])}`}
+              rotulo="Imprimir relatório"
+              className="min-h-11 sm:min-h-0"
+            />
+          )}
+          <CriarPedidoDialog motos={motosDisponiveis} papel={usuario.papel} />
+        </div>
       </div>
 
       <VendidasSemVendaPanel motos={vendidasSemVenda} />
