@@ -126,7 +126,7 @@ test('sócio com papel extra vendedor: filtro vazio é a visão do grupo, sem ca
 const kpisForma2 = { ...kpis, totalVendas: 7, faturamento: 183040 }
 const kpisAntForma2 = { ...kpisAnt, faturamento: 156750 }
 const forma2 = (over: Partial<NonNullable<EntradaPainel['comissaoForma2']>> = {}): EntradaPainel['comissaoForma2'] => ({
-  cheio: { atual: 201570, anterior: 188900 }, percentual: 1, percentualAnt: 1, dentroDoMes: true, dentroDoMesAnt: true, ...over,
+  cheio: { atual: 201570, anterior: 188900 }, percentual: 1, percentualAnt: 1, liquidoMesAnt: 156750, mesAnterior: '2026-11', dentroDoMes: true, ...over,
 })
 const vendedorForma2 = (over: Partial<EntradaPainel> = {}): EntradaPainel => ({
   ...base, papel: 'vendedor', isVendedor: true, kpis: kpisForma2, kpisAnt: kpisAntForma2, comissaoForma2: forma2(), ...over,
@@ -195,9 +195,16 @@ test('forma 2 com venda zero e sem regra: "Sem regra", e não 0,0%', () => {
   assert.equal(itensDaFaixa(p)?.[2][1], 'Sem regra')
 })
 
-test('forma 2: sem comissão do período anterior, o card Comissão não mostra variação nem R$ 0,00 como anterior', () => {
-  const p = montarPainel(vendedorForma2({ comissaoForma2: forma2({ dentroDoMesAnt: false }) }))
+test('forma 2: sem regra no mês de comparação, o card Comissão não mostra variação nem R$ 0,00 como anterior', () => {
+  const p = montarPainel(vendedorForma2({ comissaoForma2: forma2({ percentualAnt: null }) }))
   const card = p.manchete.find(m => m.rotulo === 'Comissão')
   assert.equal(card?.variacao, null)
   assert.equal(card?.anterior, '')
+})
+
+test('forma 2: o card Comissão compara com o mesmo período do mês anterior, com o líquido dele', () => {
+  const p = montarPainel(vendedorForma2())
+  const card = p.manchete.find(m => m.rotulo === 'Comissão')
+  assert.equal(card?.comparacao, 'mesmo período de novembro')
+  assert.equal(card?.anterior, 'R$ 1.567,50')
 })

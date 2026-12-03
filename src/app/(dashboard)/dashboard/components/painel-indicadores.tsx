@@ -36,7 +36,7 @@ function Destaque({ m, serieDia }: { m: Manchete; serieDia?: SerieDia }) {
         {m.variacao && (
           <p className="mt-0.5 text-xs">
             <span className={`font-semibold ${COR_VARIACAO[m.variacao.sentido]}`}>{SETA[m.variacao.sentido]} {m.variacao.texto}</span>
-            <span className="text-muted-foreground"> vs <span className="hidden sm:inline">período </span>anterior ({m.anterior})</span>
+            <span className="text-muted-foreground"> vs {m.comparacao ?? <><span className="hidden sm:inline">período </span>anterior</>} ({m.anterior})</span>
           </p>
         )}
       </div>
