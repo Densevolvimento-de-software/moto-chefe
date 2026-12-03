@@ -1,4 +1,4 @@
-import type { RespostaItem, RespostasChecklist } from '@/lib/assinatura/documento'
+import { ITENS_CHECKLIST, type RespostaItem, type RespostasChecklist } from '@/lib/assinatura/documento'
 
 export type ModoAssinatura = 'digital' | 'papel'
 
@@ -17,12 +17,21 @@ export type SinalChecklist =
   | { tipo: 'naoAssinada' }
   | null
 
-// Formato inesperado conta zero: o dado vem de jsonb e não pode derrubar a lista de vendas.
-function itensNaoMarcados(respostas: unknown): number {
-  if (typeof respostas !== 'object' || respostas === null) return 0
+// Texto que saiu da checklist atual vai ao fim, como foi gravado: não some da lista.
+const posicaoNaChecklist = (texto: string): number => {
+  const posicao = ITENS_CHECKLIST.indexOf(texto)
+  return posicao === -1 ? ITENS_CHECKLIST.length : posicao
+}
+
+// Formato inesperado vira lista vazia: o dado vem de jsonb e não pode derrubar a lista de vendas.
+export function itensMarcadosNao(respostas: unknown): string[] {
+  if (typeof respostas !== 'object' || respostas === null) return []
   const { itens } = respostas as Partial<RespostasChecklist>
-  if (typeof itens !== 'object' || itens === null) return 0
-  return Object.values(itens).filter(valor => valor === NAO).length
+  if (typeof itens !== 'object' || itens === null) return []
+  return Object.entries(itens)
+    .filter(([, resposta]) => resposta === NAO)
+    .map(([texto]) => texto)
+    .sort((a, b) => posicaoNaChecklist(a) - posicaoNaChecklist(b))
 }
 
 const tempo = (data: Date) => data.getTime()
@@ -50,8 +59,18 @@ export function sinalDoChecklist({ desde, dataVenda, assinadas, naoAssinada }: {
   const vigente = checklistVigente(assinadas)
   if (vigente === null) return naoAssinada ? { tipo: 'naoAssinada' } : null
   if (vigente.modo === 'papel') return { tipo: 'papel' }
-  const itensNao = itensNaoMarcados(vigente.respostas)
+  const itensNao = itensMarcadosNao(vigente.respostas).length
   return itensNao > 0 ? { tipo: 'pendencia', itensNao } : null
+}
+
+/** Textos dos NÃO da checklist que vale para a venda. Vazio quando não há pendência: mesma decisão do sinal. */
+export function itensPendentes({ desde, dataVenda, assinadas }: {
+  desde: Date
+  dataVenda: Date
+  assinadas: readonly AssinaturaChecklist[]
+}): string[] {
+  if (sinalDoChecklist({ desde, dataVenda, assinadas, naoAssinada: false })?.tipo !== 'pendencia') return []
+  return itensMarcadosNao(checklistVigente(assinadas)?.respostas)
 }
 
 /** Quem vê o sinal: sem liberação, ninguém; vendedor só o da própria venda. */
