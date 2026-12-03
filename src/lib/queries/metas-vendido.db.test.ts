@@ -1,4 +1,4 @@
-// Teste de banco: o já vendido líquido do vendedor no mês (#442) sai da base da comissão, só das lojas do grupo
+// Teste de banco: o já vendido do vendedor no mês (#442) é o valor cheio da venda, só das lojas do grupo
 // pedido e no mês de Brasília. Cada teste usa só as vendas que semeou (sem transação: a função lê pelo `db`).
 import { before, after, test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -12,11 +12,11 @@ if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) throw n
 process.env.DATABASE_URL = url
 
 let db: typeof import('@/lib/db')['db']
-let liquidoDoVendedorNoMes: typeof import('@/lib/queries/metas')['liquidoDoVendedorNoMes']
+let vendidoDoVendedorNoMes: typeof import('@/lib/queries/metas')['vendidoDoVendedorNoMes']
 
 before(async () => {
   ;({ db } = await import('@/lib/db'))
-  ;({ liquidoDoVendedorNoMes } = await import('@/lib/queries/metas'))
+  ;({ vendidoDoVendedorNoMes } = await import('@/lib/queries/metas'))
 })
 after(async () => { await (globalThis as { __pgPool?: { end(): Promise<void> } }).__pgPool?.end() })
 
@@ -38,14 +38,14 @@ async function conciliar(grupoId: string, vendaId: string, bruto: number, liquid
     values (${grupoId}, 'cielo', '2026-12-10', ${randomUUID()}, ${bruto}, ${liquido}, 'credito', ${vendaId}, true)`)
 }
 
-test('venda conciliada soma o líquido; venda sem conciliação soma o valor cheio', async () => {
+test('venda com taxa da maquininha conta o valor cheio (10000, líquido 9700); venda sem conciliação conta o cheio também', async () => {
   const base = await semearContaBase(db, { prefixo: 'MET442L', nome: sufixo(), cnpj: cnpj() })
   const v = await semearVendedor(base, 'liq')
   const comCartao = await venda(base, v, '2026-12-10 12:00:00-03', 10000)
   await conciliar(base.grupoId, comCartao, 10000, 9700)
   await venda(base, v, '2026-12-11 12:00:00-03', 5000)
-  const total = await liquidoDoVendedorNoMes(base.grupoId, 2026, 12, v.usuarioId)
-  assert.equal(total.get(v.usuarioId), 14700)
+  const total = await vendidoDoVendedorNoMes(base.grupoId, 2026, 12, v.usuarioId)
+  assert.equal(total.get(v.usuarioId), 15000)
 })
 
 test('o mês é o de Brasília: 31/12 às 22h entra em dezembro; 1º/01 às 00:30 entra em janeiro', async () => {
@@ -53,8 +53,8 @@ test('o mês é o de Brasília: 31/12 às 22h entra em dezembro; 1º/01 às 00:3
   const v = await semearVendedor(base, 'mes')
   await venda(base, v, '2026-12-31 22:00:00-03', 1000)
   await venda(base, v, '2027-01-01 00:30:00-03', 2000)
-  assert.equal((await liquidoDoVendedorNoMes(base.grupoId, 2026, 12, v.usuarioId)).get(v.usuarioId), 1000)
-  assert.equal((await liquidoDoVendedorNoMes(base.grupoId, 2027, 1, v.usuarioId)).get(v.usuarioId), 2000)
+  assert.equal((await vendidoDoVendedorNoMes(base.grupoId, 2026, 12, v.usuarioId)).get(v.usuarioId), 1000)
+  assert.equal((await vendidoDoVendedorNoMes(base.grupoId, 2027, 1, v.usuarioId)).get(v.usuarioId), 2000)
 })
 
 test('venda do mesmo vendedor numa loja de outro grupo (outra Conta) não entra na conta deste grupo', async () => {
@@ -63,7 +63,7 @@ test('venda do mesmo vendedor numa loja de outro grupo (outra Conta) não entra 
   const v = await semearVendedor(base, 'fora')
   await venda(base, v, '2026-12-10 12:00:00-03', 1000)
   await venda(base, v, '2026-12-10 13:00:00-03', 7000, outra.lojaId)
-  assert.equal((await liquidoDoVendedorNoMes(base.grupoId, 2026, 12, v.usuarioId)).get(v.usuarioId), 1000)
+  assert.equal((await vendidoDoVendedorNoMes(base.grupoId, 2026, 12, v.usuarioId)).get(v.usuarioId), 1000)
 })
 
 test('sem o usuário, devolve o total de cada vendedor do grupo; com o usuário, só o dele', async () => {
@@ -73,15 +73,15 @@ test('sem o usuário, devolve o total de cada vendedor do grupo; com o usuário,
   const bia = await semearVendedor(base, 'bia')
   await venda(base, ana, '2026-12-10 12:00:00-03', 3000)
   await venda(base, bia, '2026-12-10 12:00:00-03', 4000, loja2)
-  const todos = await liquidoDoVendedorNoMes(base.grupoId, 2026, 12)
+  const todos = await vendidoDoVendedorNoMes(base.grupoId, 2026, 12)
   assert.equal(todos.get(ana.usuarioId), 3000)
   assert.equal(todos.get(bia.usuarioId), 4000)
-  const so = await liquidoDoVendedorNoMes(base.grupoId, 2026, 12, bia.usuarioId)
+  const so = await vendidoDoVendedorNoMes(base.grupoId, 2026, 12, bia.usuarioId)
   assert.deepEqual([...so.keys()], [bia.usuarioId])
 })
 
 test('vendedor sem venda no mês fica fora do mapa (quem chama usa zero)', async () => {
   const base = await semearContaBase(db, { prefixo: 'MET442L', nome: sufixo(), cnpj: cnpj() })
   const v = await semearVendedor(base, 'nada')
-  assert.equal((await liquidoDoVendedorNoMes(base.grupoId, 2026, 12, v.usuarioId)).get(v.usuarioId), undefined)
+  assert.equal((await vendidoDoVendedorNoMes(base.grupoId, 2026, 12, v.usuarioId)).get(v.usuarioId), undefined)
 })

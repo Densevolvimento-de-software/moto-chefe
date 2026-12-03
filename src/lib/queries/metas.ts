@@ -4,7 +4,6 @@ import { and, eq, gte, inArray, lt, sql } from 'drizzle-orm'
 import type { LinhaMetaLoja } from '@/lib/meta-vendas'
 import { inicioDoDiaBrt } from '@/lib/data-venda'
 import { lojasDoGrupo } from '@/lib/conta'
-import { valorLiquidoDaComissaoExpr } from './valor-liquido'
 
 /**
  * Metas de venda por loja e o realizado do mês.
@@ -97,14 +96,14 @@ export async function linhasMetaDoMes(
 }
 
 /**
- * Já vendido líquido por vendedor no mês: a base da comissão (valorLiquidoDaComissaoExpr, a mesma do painel do
- * vendedor e da folha), só nas lojas do grupo. `usuarioId` restringe a um vendedor. Quem não vendeu no mês não
- * entra no mapa: quem chama usa zero.
+ * Já vendido por vendedor no mês, em valor cheio (`vendas.valor`), a mesma medida da meta da loja (realizadoDoMes).
+ * A taxa da maquininha não sai daqui (a comissão desconta, em valorLiquidoDaComissaoExpr). Só nas lojas do grupo.
+ * `usuarioId` restringe a um vendedor. Quem não vendeu no mês não entra no mapa: quem chama usa zero.
  */
-export async function liquidoDoVendedorNoMes(grupoId: string, ano: number, mes: number, usuarioId?: string) {
+export async function vendidoDoVendedorNoMes(grupoId: string, ano: number, mes: number, usuarioId?: string) {
   const { inicio, fim } = bordasDoMes(ano, mes)
   const linhas = await db
-    .select({ usuarioId: vendas.vendedorId, total: sql<string>`coalesce(sum(${valorLiquidoDaComissaoExpr()}), 0)` })
+    .select({ usuarioId: vendas.vendedorId, total: sql<string>`coalesce(sum(${vendas.valor}), 0)` })
     .from(vendas)
     .where(and(
       inArray(vendas.lojaId, lojasDoGrupo(grupoId)),
