@@ -11,6 +11,7 @@ import { listarModelosDaConta, nomeDoModeloNaLoja } from '@/lib/modelos-da-conta
 import { listarOrigensAtivasDoGrupo } from '@/lib/queries/origens-venda'
 import { listarPedidosPorLoja, listarTodosPedidos, listarVendas } from '@/lib/queries/vendas'
 import { checklistDasVendas } from '@/lib/checklist-vendas'
+import { lojasOndeVale } from '@/lib/lojas-onde-vale'
 import { listarAprovacoesPendentes } from '@/lib/queries/motos'
 import { db } from '@/lib/db'
 import { motos, modelos, lojas } from '@/lib/db/schema'
@@ -166,7 +167,7 @@ export default async function VendasPage({
   const podeVerDescontos = podeConciliacao
   // Mesma regra da action de editar, uma vez por loja das vendas listadas.
   const lojasDasVendas = [...new Set(vendasList.map(v => v.lojaId))]
-  const lojasEditaveis = new Set((await Promise.all(lojasDasVendas.map(async id => (await podeEditarVendaDaLoja(usuario, id)) ? id : null))).filter((id): id is string => id !== null))
+  const lojasEditaveis = await lojasOndeVale(lojasDasVendas, id => podeEditarVendaDaLoja(usuario, id))
   const descontos = podeVerDescontos
     ? await descontosDasVendas(vendasList.map(v => v.id))
     : undefined
