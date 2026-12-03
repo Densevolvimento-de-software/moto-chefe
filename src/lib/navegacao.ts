@@ -6,7 +6,7 @@ import { ROTA_LIBERACAO_GRADUAL } from '@/lib/liberacao-gradual-mudanca'
 import { ROTA_CHAVE_MOTOCHEFE, ROTA_LOJAS_MOTOCHEFE } from '@/lib/motochefe-marcacao'
 import { ROTA_METAS_INDIVIDUAIS } from '@/lib/metas-individuais-opcao'
 import { ROTA_DEFINIR_METAS_INDIVIDUAIS } from '@/lib/metas-individuais'
-import type { ChaveLiberacao } from '@/lib/liberacao-gradual-lista'
+import { CHAVE_PENDENCIAS_CHECKLIST, type ChaveLiberacao } from '@/lib/liberacao-gradual-lista'
 import {
   ArrowLeftRight, BarChart3, Bike, Building2, CalendarDays, CalendarRange,
   ClipboardList, CreditCard, Database, FileBarChart, FileSpreadsheet, FileText, Receipt,
@@ -125,6 +125,7 @@ export const ITENS: ItemNav[] = [
   // ── Comercial
   { id: 'vendas',         href: '/vendas',         label: 'Vendas',            icon: ShoppingCart,  categoria: 'comercial',    papeis: COMERCIAL, destaque: true },
   { id: 'notas-emitidas', href: '/notas-emitidas', label: 'Notas Emitidas',    icon: FileText,      categoria: 'comercial',    papeis: GESTORES, soPeloPapel: true },
+  { id: 'pendencias-checklist', href: '/pendencias-checklist', label: 'Pendências de checklist', icon: ListChecks, categoria: 'comercial', papeis: GESTORES, liberacao: CHAVE_PENDENCIAS_CHECKLIST, regraPropria: true, soPeloPapel: true },
   { id: 'demandas',       href: '/demandas',       label: 'Demandas',          icon: ClipboardList, categoria: 'comercial',    papeis: COMERCIAL },
   { id: 'clientes',       href: '/clientes',       label: 'Clientes',          icon: Users,         categoria: 'comercial',    papeis: COMERCIAL },
   { id: 'atendimento',    href: '/atendimento',    label: 'Atendimento',       icon: Headset,       categoria: 'comercial',    papeis: GESTORES, oculto: true },
