@@ -1,6 +1,6 @@
 import { notFound } from 'next/navigation'
 import { getUsuarioLogado } from '@/lib/auth'
-import { listarLojaIdsDoGrupoAtivo } from '@/lib/grupo'
+import { contaDoGrupoAtivo, listarLojaIdsDoGrupoAtivo } from '@/lib/grupo'
 import { CHAVE_PENDENCIAS_CHECKLIST } from '@/lib/liberacao-gradual-lista'
 import { exigirLiberacaoPagina } from '@/lib/liberacao-gradual-uso'
 import { podeAcessarComLiberacao } from '@/lib/navegacao-servidor'
@@ -17,6 +17,6 @@ export default async function PendenciasChecklistPage() {
   await exigirLiberacaoPagina(usuario, CHAVE_PENDENCIAS_CHECKLIST)
   if (!(await podeAcessarComLiberacao(usuario, ROTA))) notFound()
   const lojasDoGrupo = veEGrupoInteiro(usuario.papel) ? await listarLojaIdsDoGrupoAtivo(usuario) : []
-  const pendencias = await listarPendenciasChecklist(lojaIdsDoEscopo(usuario, lojasDoGrupo))
+  const pendencias = await listarPendenciasChecklist(await contaDoGrupoAtivo(usuario), lojaIdsDoEscopo(usuario, lojasDoGrupo))
   return <PendenciasTela metricas={metricasDasPendencias(pendencias)} pendencias={pendencias} />
 }

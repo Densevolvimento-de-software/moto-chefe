@@ -44,7 +44,7 @@ test('C1: a lista e a métrica batem: três vendas com NÃO entram, a venda sem 
   const comNao = [1, 2, 3].map(() => semearVendaComChecklists(db, c, { vendedorId: c.vendedorA, dataVenda: DEPOIS, docs: [{ respostas: COM_NAO, assinadoEm: ASSINADA }] }))
   const semNao = await semearVendaComChecklists(db, c, { vendedorId: c.vendedorA, dataVenda: DEPOIS, docs: [{ respostas: SEM_NAO, assinadoEm: ASSINADA }] })
   const ids = await Promise.all(comNao)
-  const lista = await listarPendenciasChecklist([c.base.lojaId])
+  const lista = await listarPendenciasChecklist(c.base.contaId, [c.base.lojaId])
   assert.deepEqual(lista.map(p => p.vendaId).sort(), [...ids].sort())
   assert.ok(!lista.some(p => p.vendaId === semNao))
   assert.ok(lista.every(p => p.itens.length === 1 && p.itens[0] === FREIOS))
@@ -55,16 +55,24 @@ test('C2: a Conta B não vê a pendência da Conta A, e a própria Conta A vê a
   const a = await semearConta()
   const b = await semearConta()
   const vendaA = await semearVendaComChecklists(db, a, { vendedorId: a.vendedorA, dataVenda: DEPOIS, docs: [{ respostas: COM_NAO, assinadoEm: ASSINADA }] })
-  assert.deepEqual(await listarPendenciasChecklist(lojaIdsDoEscopo({ papel: 'aux_adm', lojaId: b.base.lojaId }, [])), [])
-  assert.deepEqual((await listarPendenciasChecklist([a.base.lojaId])).map(p => p.vendaId), [vendaA])
+  assert.deepEqual(await listarPendenciasChecklist(b.base.contaId, lojaIdsDoEscopo({ papel: 'aux_adm', lojaId: b.base.lojaId }, [])), [])
+  assert.deepEqual((await listarPendenciasChecklist(a.base.contaId, [a.base.lojaId])).map(p => p.vendaId), [vendaA])
+})
+
+test('P5: loja de outra Conta forjada não vaza: a Conta B pede com a loja da A e recebe lista vazia', async () => {
+  const a = await semearConta()
+  const b = await semearConta()
+  await semearVendaComChecklists(db, a, { vendedorId: a.vendedorA, dataVenda: DEPOIS, docs: [{ respostas: COM_NAO, assinadoEm: ASSINADA }] })
+  assert.deepEqual(await listarPendenciasChecklist(b.base.contaId, [a.base.lojaId]), [])
+  assert.equal((await listarPendenciasChecklist(a.base.contaId, [a.base.lojaId])).length, 1)
 })
 
 test('C4: venda de antes de 12/08 fica de fora, mesmo com NÃO; a de depois do corte entra', async () => {
   const c = await semearConta()
   const antes = await semearVendaComChecklists(db, c, { vendedorId: c.vendedorA, dataVenda: ANTES_DO_CORTE, docs: [{ respostas: COM_NAO, assinadoEm: '2026-08-11T16:00:00Z' }] })
   const depois = await semearVendaComChecklists(db, c, { vendedorId: c.vendedorA, dataVenda: DEPOIS, docs: [{ respostas: COM_NAO, assinadoEm: ASSINADA }] })
-  assert.deepEqual((await listarPendenciasChecklist([c.base.lojaId])).map(p => p.vendaId), [depois])
-  assert.ok(!(await listarPendenciasChecklist([c.base.lojaId])).some(p => p.vendaId === antes))
+  assert.deepEqual((await listarPendenciasChecklist(c.base.contaId, [c.base.lojaId])).map(p => p.vendaId), [depois])
+  assert.ok(!(await listarPendenciasChecklist(c.base.contaId, [c.base.lojaId])).some(p => p.vendaId === antes))
 })
 
 test('C6: checklist em papel mais recente tira a venda da lista; a venda com só a digital continua nela', async () => {
@@ -74,7 +82,7 @@ test('C6: checklist em papel mais recente tira a venda da lista; a venda com só
     docs: [{ respostas: COM_NAO, assinadoEm: ASSINADA }, { modo: 'papel', respostas: null, assinadoEm: '2026-09-05T10:00:00Z' }],
   })
   const soDigital = await semearVendaComChecklists(db, c, { vendedorId: c.vendedorA, dataVenda: DEPOIS, docs: [{ respostas: COM_NAO, assinadoEm: ASSINADA }] })
-  const lista = await listarPendenciasChecklist([c.base.lojaId])
+  const lista = await listarPendenciasChecklist(c.base.contaId, [c.base.lojaId])
   assert.deepEqual(lista.map(p => p.vendaId), [soDigital])
   assert.ok(!lista.some(p => p.vendaId === comPapel))
 })
@@ -84,8 +92,8 @@ test('C11: aux_adm vê só a própria loja; admin do mesmo grupo vê as duas', a
   const outra = await semearGrupo(db, c.base.contaId, { prefixo: PREFIXO, nome: randomUUID(), cnpj: randomUUID() })
   const daLojaA = await semearVendaComChecklists(db, c, { vendedorId: c.vendedorA, dataVenda: DEPOIS, docs: [{ respostas: COM_NAO, assinadoEm: ASSINADA }] })
   const daOutra = await semearVendaComChecklists(db, c, { vendedorId: c.vendedorA, dataVenda: DEPOIS, docs: [{ respostas: COM_NAO, assinadoEm: ASSINADA }], alvo: outra })
-  const doAux = await listarPendenciasChecklist(lojaIdsDoEscopo({ papel: 'aux_adm', lojaId: c.base.lojaId }, []))
+  const doAux = await listarPendenciasChecklist(c.base.contaId, lojaIdsDoEscopo({ papel: 'aux_adm', lojaId: c.base.lojaId }, []))
   assert.deepEqual(doAux.map(p => p.vendaId), [daLojaA])
-  const doAdmin = await listarPendenciasChecklist(lojaIdsDoEscopo({ papel: 'admin_socio', lojaId: null }, [c.base.lojaId, outra.lojaId]))
+  const doAdmin = await listarPendenciasChecklist(c.base.contaId, lojaIdsDoEscopo({ papel: 'admin_socio', lojaId: null }, [c.base.lojaId, outra.lojaId]))
   assert.deepEqual(doAdmin.map(p => p.vendaId).sort(), [daLojaA, daOutra].sort())
 })
