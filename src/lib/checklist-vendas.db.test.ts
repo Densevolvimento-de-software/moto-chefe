@@ -2,8 +2,8 @@
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { sql, type SQL } from 'drizzle-orm'
-import { semearContaBase, semearGrupo, semearModelo, semearUsuario, type Base } from '@/test/semear-conta'
+import { semearGrupo } from '@/test/semear-conta'
+import { semearContaComVendas, semearVendaComChecklists, type AlvoVenda, type DocumentoChecklist } from '@/test/semear-checklist'
 import { desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
 import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
 
@@ -16,13 +16,12 @@ process.env.DATABASE_URL = url
 
 type Db = typeof import('@/lib/db')
 let db: Db['db']
-let execRows: Db['execRows']
 let listarVendas: typeof import('@/lib/queries/vendas')['listarVendas']
 let checklistDasVendas: typeof import('@/lib/checklist-vendas')['checklistDasVendas']
 let soltarTrava: () => Promise<void>
 
 before(async () => {
-  ;({ db, execRows } = await import('@/lib/db'))
+  ;({ db } = await import('@/lib/db'))
   ;({ listarVendas } = await import('@/lib/queries/vendas'))
   ;({ checklistDasVendas } = await import('@/lib/checklist-vendas'))
   soltarTrava = await travarChaveDeTeste()
@@ -44,40 +43,12 @@ const APOS_O_CORTE = '2026-08-13T15:00:00Z'
 const ANTES_DO_CORTE = '2026-08-11T15:00:00Z'
 const ASSINADA_EM = '2026-08-13T16:00:00Z'
 
-const idDe = async (q: SQL) => (await execRows(q))[0].id
-
-async function semearConta() {
-  const base: Base = await semearContaBase(db, { prefixo: PREFIXO, nome: randomUUID(), cnpj: randomUUID() })
-  return {
-    base,
-    modeloId: await semearModelo(db, `${PREFIXO} ${randomUUID()}`),
-    aux: await semearUsuario(db, base, { papel: 'aux_adm', rotulo: 'aux' }),
-    vendedorA: await semearUsuario(db, base, { papel: 'vendedor', rotulo: 'vendA' }),
-    vendedorB: await semearUsuario(db, base, { papel: 'vendedor', rotulo: 'vendB' }),
-    socio: await semearUsuario(db, base, { papel: 'admin_socio', rotulo: 'socio', semLoja: true, comGrupo: true }),
-  }
-}
-
+const semearConta = () => semearContaComVendas(db, { prefixo: PREFIXO, nome: randomUUID(), cnpj: randomUUID() })
 type Conta = Awaited<ReturnType<typeof semearConta>>
-type Alvo = Pick<Base, 'grupoId' | 'lojaId'>
-type Documento = { status?: 'assinado' | 'pendente'; modo?: 'digital' | 'papel'; respostas?: unknown; assinadoEm?: string }
 
-// Venda com as checklists de entrega dadas, na loja do `alvo` (padrão: a loja da Conta).
-async function semearVenda(c: Conta, { vendedorId, dataVenda, docs = [], alvo = c.base }: {
-  vendedorId: string; dataVenda: string; docs?: Documento[]; alvo?: Alvo
-}) {
-  const motoId = await idDe(sql`insert into motos (chassi, modelo_id, loja_id, cor, nota_fiscal_entrada, status, disponibilidade)
-    values (${randomUUID()}, ${c.modeloId}, ${alvo.lojaId}, 'CINZA', '1', 'vendida', 'vendida') returning id`)
-  const pedidoId = await idDe(sql`insert into pedidos_venda (moto_id, loja_id, vendedor_id) values (${motoId}, ${alvo.lojaId}, ${vendedorId}) returning id`)
-  const vendaId = await idDe(sql`insert into vendas (pedido_venda_id, moto_id, loja_id, vendedor_id, efetivado_por, cliente_nome, cliente_cpf, valor, forma_pagamento, data_venda)
-    values (${pedidoId}, ${motoId}, ${alvo.lojaId}, ${vendedorId}, ${vendedorId}, 'Cliente sintético', '52998224725', 1000, 'pix', ${dataVenda}) returning id`)
-  for (const d of docs) {
-    await db.execute(sql`insert into documentos_assinatura (grupo_id, loja_id, venda_id, tipo, token, status, html_snapshot, snapshot_hash, celular_destino, expira_em, assinatura_modo, respostas_json, assinado_em)
-      values (${alvo.grupoId}, ${alvo.lojaId}, ${vendaId}, 'checklist_entrega', ${randomUUID()}, ${d.status ?? 'assinado'}, '<p>doc</p>', 'h', '35999999999', now(),
-        ${d.modo ?? 'digital'}, ${d.respostas === undefined ? null : JSON.stringify(d.respostas)}::jsonb, ${d.assinadoEm ?? null})`)
-  }
-  return vendaId
-}
+// Venda com as checklists dadas, na loja do `alvo` (padrão: a loja da Conta).
+const semearVenda = (c: Conta, opts: { vendedorId: string; dataVenda: string; docs?: DocumentoChecklist[]; alvo?: AlvoVenda }) =>
+  semearVendaComChecklists(db, c, opts)
 
 type Usuario = { id: string; papel: string }
 
