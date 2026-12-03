@@ -6,7 +6,8 @@ import { after, afterEach, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { semearContaBase, semearGrupo, semearUsuario, type Base } from '@/test/semear-conta'
+import { semearContaBase, semearGrupo, semearModelo, semearUsuario, type Base } from '@/test/semear-conta'
+import { semearVendaMoto } from '@/test/semear-alvos-conciliacao'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -146,6 +147,22 @@ test('vendedor com a opção desligada lê vazio e sem a função; a gravação 
   assert.deepEqual(await actions.metasIndividuaisDoMesAction(MES.ano, MES.mes), { ok: true, dados: { ligada: false, linhas: [] } })
   assert.deepEqual(await actions.salvarMetaIndividualAction({ usuarioId: vendedor, ...MES, valor: 15000 }), { ok: false, erro: 'Sem permissão' })
   assert.equal(await metaNoBanco(a.grupoId, vendedor), null)
+})
+
+test('gravar e apagar a meta não mexe em vendas nem em motos (estoque) da Conta', async () => {
+  const { a, admin, vendedor } = await semearPar()
+  await ligar(a.grupoId)
+  const modeloId = await semearModelo(db, `MTA22 ${sufixo()}`)
+  await semearVendaMoto(db, { lojaId: a.lojaId, usuarioId: vendedor, modeloId, em: '2026-12-10 12:00:00-03' }, [], { valor: 10000 })
+  const contagem = async () => (await execRows(sql`select
+    (select count(*)::int from vendas where loja_id = ${a.lojaId}) as vendas,
+    (select count(*)::int from motos where loja_id = ${a.lojaId}) as motos`))[0]
+  const antes = await contagem()
+  assert.ok((antes.vendas as number) >= 1 && (antes.motos as number) >= 1)
+  logadoComo = admin
+  await actions.salvarMetaIndividualAction({ usuarioId: vendedor, ...MES, valor: 15000 })
+  await actions.salvarMetaIndividualAction({ usuarioId: vendedor, ...MES, valor: null })
+  assert.deepEqual(await contagem(), antes)
 })
 
 test('valor vazio ou zero apaga a meta do mês; valor negativo é recusado sem gravar', async () => {
