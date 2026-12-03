@@ -258,8 +258,8 @@ test('usuário com cargo de papel base vendedor lê a própria meta, como na lis
     values (gen_random_uuid(), ${`Com cargo ${sufixo()}`}, ${`comcargo-${sufixo()}@teste.invalid`}, 'cargo', ${a.lojaId}, '{}'::uuid[], ${a.contaId}, ${(cargo as { id: string }).id})
     returning id`)) as { id: string }[]
   logadoComo = admin
-  await actions.salvarMetaIndividualAction({ usuarioId: comCargo.id, ...MES, valor: 8000 })
-  await actions.salvarMetaIndividualAction({ usuarioId: outroVendedor, ...MES, valor: 9000 })
+  assert.deepEqual(await actions.salvarMetaIndividualAction({ usuarioId: comCargo.id, ...MES, valor: 8000 }), { ok: true, dados: undefined })
+  assert.deepEqual(await actions.salvarMetaIndividualAction({ usuarioId: outroVendedor, ...MES, valor: 9000 }), { ok: true, dados: undefined })
   logadoComo = comCargo.id
   const lida = await actions.metasIndividuaisDoMesAction(MES.ano, MES.mes)
   assert.deepEqual(lida.ok && lida.dados.linhas.map(l => [l.usuarioId, l.meta]), [[comCargo.id, 8000]])
