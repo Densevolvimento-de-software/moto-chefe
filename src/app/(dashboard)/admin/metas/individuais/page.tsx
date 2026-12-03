@@ -17,13 +17,14 @@ export default async function MetasIndividuaisPage() {
   const grupo = await getGrupoAtivo(usuario)
   const { ano, mes } = hojeEmBrasilia()
   const linhas = await linhasDoMesDoGrupo(grupo.id, ano, mes)
+  const [mesPorExtenso] = nomeMes(ano, mes).split(' ')
 
   return (
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold">Metas individuais</h1>
         <p className="text-muted-foreground text-sm">
-          {nomeMes(ano, mes)}. Meta em R$ de venda líquida por vendedor. Meta vazia ou zero tira o vendedor do
+          {mesPorExtenso} de {ano}. Meta em R$ de venda líquida por vendedor. Meta vazia ou zero tira o vendedor do
           acompanhamento do mês.
         </p>
       </div>
