@@ -92,7 +92,7 @@ test('a lista do grupo tem só vendedores: mecânico e admin do mesmo grupo não
   await semearUsuario(db, base, { papel: 'mecanico', rotulo: `mec-${sufixo()}`, comConta: true })
   const linhas = await casca.linhasDoMesDoGrupo(base.grupoId, 2026, 12)
   assert.deepEqual(linhas.map(l => l.usuarioId), [vendedor])
-  assert.notEqual(autor, vendedor)
+  assert.ok(!linhas.some(l => l.usuarioId === autor))
 })
 
 test('mesma pessoa em grupos de Contas diferentes: cada grupo guarda a sua meta e nenhum apaga a do outro', async () => {
