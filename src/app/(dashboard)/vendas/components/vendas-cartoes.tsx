@@ -1,11 +1,12 @@
 'use client'
 import { useState } from 'react'
-import { Check, X } from 'lucide-react'
+import { AlertTriangle, Check, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { SheetTitle } from '@/components/ui/sheet'
 import { GavetaDeBaixo } from '@/components/gaveta-de-baixo'
 import type { VendaComDetalhes } from '@/lib/queries/vendas'
 import type { StatusConc } from '@/lib/conciliacao-status'
+import type { SinalChecklist } from '@/lib/checklist-pendencia'
 import type { DescontoDaVenda } from '@/lib/queries/descontos'
 import type { NfDaVenda } from './nf-saida-venda-dialog'
 import { LinhaDeDetalhe } from '@/components/linha-de-detalhe'
@@ -81,6 +82,17 @@ function Etapas({ itens }: { itens: { nome: string; estado: Estado }[] }) {
           )}
         </span>
       ))}
+    </span>
+  )
+}
+
+/** Selo da pendência de checklist (#448): só quando a venda tem NÃO numa checklist assinada. */
+export function SeloChecklist({ sinal }: { sinal: SinalChecklist }) {
+  if (sinal?.tipo !== 'pendencia') return null
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-warning/10 px-2 py-0.5 text-xs font-semibold whitespace-nowrap text-warning ring-1 ring-inset ring-warning">
+      <AlertTriangle className="size-3.5" aria-hidden="true" />
+      Checklist
     </span>
   )
 }
@@ -196,8 +208,8 @@ export function CartoesVendas({ itens, acoes, onAbrirNf, podeConciliacao, descon
             className="block w-full rounded-2xl border border-border bg-card p-4 text-left shadow-sm hover:bg-muted"
           >
             <span className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-              <span>#{v.numero} · {data(v.dataVenda)}</span>
-              <span className="truncate">{v.lojaNome}</span>
+              <span className="min-w-0 truncate">#{v.numero} · {data(v.dataVenda)} · {v.lojaNome}</span>
+              <SeloChecklist sinal={v.checklistSinal} />
             </span>
             <span className="mt-1 flex items-end justify-between gap-3">
               <span className="min-w-0">
