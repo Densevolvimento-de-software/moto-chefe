@@ -25,11 +25,11 @@ test('a barra de progresso vem antes dos itens, como no protótipo aprovado', ()
   assert.ok(h.indexOf('role="progressbar"') < h.indexOf('Meta do mês'))
 })
 
-test('meta batida: falta zero e o aviso de meta batida, sem por dia', () => {
+test('meta batida: a célula Por dia mostra "Meta batida", não R$ 0', () => {
   const h = html(montarCardMeta({ meta: 120000, vendido: 130000, ...dez15 }))
-  assert.ok(h.includes('Meta batida'))
-  assert.ok(h.includes('R$ 0'))
-  assert.ok(h.includes('meta já batida'))
+  const porDia = h.slice(h.indexOf('Por dia'))
+  assert.ok(porDia.includes('Meta batida'))
+  assert.ok(!porDia.includes('R$ 0'))
 })
 
 test('sem dia de venda restante com falta: diz que não há mais dias', () => {

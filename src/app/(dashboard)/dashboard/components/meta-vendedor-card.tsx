@@ -9,7 +9,7 @@ export function MetaVendedorCard({ card, rotuloMes }: Props) {
   const ritmo = card.ritmo ? SITUACAO[card.ritmo] : null
   const batida = card.ritmo === 'batida'
   const porDia = batida
-    ? { valor: brlInteiro(0), nota: 'meta já batida' }
+    ? { valor: 'Meta batida', nota: undefined }
     : card.semDiaRestante
       ? { valor: 'Sem dias', nota: 'não há mais dias de venda no mês' }
       : { valor: brlInteiro(card.porDia ?? 0), nota: `em ${plural(card.diasRestantes, 'dia de venda', 'dias de venda')}` }
