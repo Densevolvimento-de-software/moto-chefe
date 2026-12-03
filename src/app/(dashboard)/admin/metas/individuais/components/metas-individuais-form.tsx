@@ -5,15 +5,14 @@ import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { parseNumeroBR } from '@/lib/numero-br'
+import { formatarNumeroBR, parseNumeroBR } from '@/lib/numero-br'
 import { fmtBRL } from '@/lib/preco-minimo'
 import { MENSAGEM_META_INVALIDA, type LinhaDaMeta } from '@/lib/metas-individuais'
 import { salvarMetasIndividuaisDoMesAction } from '../../metas-individuais-actions'
 
 type Leitura = { ok: true; valor: number | null } | { ok: false }
 
-const paraCampo = (valor: number | null) =>
-  valor === null ? '' : `R$ ${valor.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+const paraCampo = (valor: number | null) => (valor === null ? '' : `R$ ${formatarNumeroBR(valor)}`)
 
 function lerCampo(texto: string): Leitura {
   const semPrefixo = texto.replace(/^\s*R\$/, '').trim()
