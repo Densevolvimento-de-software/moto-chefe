@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { montarPainel, variacao, type EntradaPainel } from './dashboard-painel'
+import { montarPainel, variacao, visaoDoPainel, type EntradaPainel } from './dashboard-painel'
 
 const kpis = { totalVendas: 9, faturamento: 101931, estoque: 4, valorEstoque: 0, transferenciasPendentes: 0, garantiasAtivas: 0, osAbertas: 7 }
 const kpisAnt = { ...kpis, totalVendas: 3, faturamento: 29980 }
@@ -78,4 +78,13 @@ test('sócio com vendedor escolhido: o terceiro número é o faturamento líquid
 
 test('sócio sem vendedor escolhido: continua com o ticket médio', () => {
   assert.equal(montarPainel(base).manchete[2].rotulo, 'Ticket médio')
+})
+
+test('visão do painel: vendedor vê a própria tela; sócio com papel extra vendedor só sem filtro ou com o próprio', () => {
+  const usuarioId = 'u-socio'
+  assert.equal(visaoDoPainel({ isVendedor: true, filtroVendedor: usuarioId, usuarioId }), 'vendedor')
+  assert.equal(visaoDoPainel({ isVendedor: true, usuarioId }), 'vendedor')
+  assert.equal(visaoDoPainel({ isVendedor: true, filtroVendedor: 'u-outro', usuarioId }), 'padrao')
+  assert.equal(visaoDoPainel({ isVendedor: false, filtroVendedor: usuarioId, usuarioId }), 'padrao')
+  assert.equal(visaoDoPainel({ isVendedor: false, usuarioId }), 'padrao')
 })

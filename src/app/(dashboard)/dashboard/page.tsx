@@ -23,6 +23,7 @@ import { PainelAtendimento } from './components/painel-atendimento'
 import { MetaMesCards } from './components/meta-mes-cards'
 import { MetaVendedorCard } from './components/meta-vendedor-card'
 import { cardDoVendedorNoMes } from '@/lib/metas-individuais-card'
+import { visaoDoPainel, type VisaoPainel } from '@/lib/dashboard-painel'
 import { montarMetaDoMes, hojeEmBrasilia } from '@/lib/meta-vendas'
 import { linhasMetaDoMes, vendidoNoDia } from '@/lib/queries/metas'
 import { DashboardFiltros } from './components/dashboard-filtros'
@@ -69,12 +70,13 @@ const vendasPorDia = cache((filtros: Filtros, liquido: boolean) =>
 // ── Seções async ──────────────────────────────────────────────────────────────
 
 async function KpiSection({
-  filtros, filtrosAnt, usuario, abaixoDaManchete,
-}: { filtros: Filtros; filtrosAnt: Filtros; abaixoDaManchete?: React.ReactNode; usuario: { id: string; papel: string; papeisExtras?: string[] | null; lojaId: string | null; contaId: string | null } }) {
+  filtros, filtrosAnt, usuario, abaixoDaManchete, visao,
+}: { filtros: Filtros; filtrosAnt: Filtros; abaixoDaManchete?: React.ReactNode; visao: VisaoPainel; usuario: { id: string; papel: string; papeisExtras?: string[] | null; lojaId: string | null; contaId: string | null } }) {
   const papel = usuario.papel
   const isAdmin = ADMINS.includes(papel)
   const isAuxAdm = papel === 'aux_adm'
-  const isVendedor = temPapel(usuario, 'vendedor')
+  // Sócio com papel extra vendedor, com outro vendedor escolhido: a visão padrão (#444).
+  const isVendedor = visao === 'vendedor'
   const kpiOpts = isVendedor ? { useLiquidoValue: true } : undefined
   try {
     const hoje = hojeEmBrasilia()
@@ -447,6 +449,8 @@ export default async function DashboardPage({
     ? [params.loja]
     : lojaIdsPermitidos
 
+  // Quem vende e está na própria tela vê a visão do vendedor; sócio com outro vendedor escolhido vê a padrão (#444).
+  const visao = visaoDoPainel({ isVendedor, filtroVendedor: isAdmin ? params.vendedor : usuario.id, usuarioId: usuario.id })
   const filtros: Filtros = {
     dataInicio,
     dataFim,
@@ -454,7 +458,7 @@ export default async function DashboardPage({
     // que os filtros das queries apliquem "inArray([])" e não vazem dados de outros grupos.
     // Não-admin sem loja associada (caso legado/defensivo) preserva undefined = sem filtro.
     lojaId: (isAdmin || usuario.lojaId) ? lojaIds : undefined,
-    vendedorId: isAdmin ? params.vendedor : (isVendedor ? usuario.id : undefined),
+    vendedorId: visao === 'vendedor' ? usuario.id : (isAdmin ? params.vendedor : undefined),
   }
 
   const filtrosAnt: Filtros = {
@@ -500,6 +504,7 @@ export default async function DashboardPage({
             filtros={filtros}
             filtrosAnt={filtrosAnt}
             usuario={usuario}
+            visao={visao}
             // Logo abaixo da manchete: é a primeira coisa que o Cesar quer ver ao abrir.
             abaixoDaManchete={contasDoMes && (
               <SectionErrorBoundary label="as contas a pagar">

@@ -126,3 +126,10 @@ export function montarPainel(e: EntradaPainel): { manchete: Manchete[]; indicado
     indicadores,
   }
 }
+
+// Qual painel o usuário vê (#444). É o do vendedor (faixa de vendedor e card da meta própria) quando ele vende e a
+// tela é dele: sem filtro de vendedor ou com o próprio. Com outro vendedor escolhido, vale a visão padrão do sócio.
+export type VisaoPainel = 'vendedor' | 'padrao'
+export function visaoDoPainel({ isVendedor, filtroVendedor, usuarioId }: { isVendedor: boolean; filtroVendedor?: string; usuarioId: string }): VisaoPainel {
+  return isVendedor && (!filtroVendedor || filtroVendedor === usuarioId) ? 'vendedor' : 'padrao'
+}
