@@ -7,6 +7,13 @@ import {
 export type LeituraDoLote = { ok: true; pedidos: PedidoDeMeta[] } | { ok: false; erro: string }
 export type ConferenciaDoLote = { ok: true } | { ok: false; erro: string }
 
+/** Monta o pedido só com vendedor e valor da linha: o resto do objeto do navegador não entra. */
+function montarPedido(linha: unknown, periodo: { ano: number; mes: number }): unknown {
+  if (typeof linha !== 'object' || linha === null) return linha
+  const { usuarioId, valor } = linha as Record<string, unknown>
+  return { usuarioId, valor, ano: periodo.ano, mes: periodo.mes }
+}
+
 /**
  * Tudo ou nada: uma linha inválida recusa o lote inteiro e nenhum pedido sai. Ano e mês vêm do pedido: a tela
  * manda o mês corrente, mas a action aceita qualquer mês válido. Cada linha leva o mesmo ano e mês. Vendedor
@@ -16,9 +23,7 @@ export function lerLoteDeMetas(ano: unknown, mes: unknown, linhas: unknown): Lei
   if (!Array.isArray(linhas)) return { ok: false, erro: MENSAGEM_PEDIDO_INVALIDO }
   const periodo = lerMes(ano, mes)
   if (!periodo.ok) return periodo
-  const lidas = linhas.map(linha => lerPedidoDeMeta(
-    typeof linha === 'object' && linha !== null ? { ...linha, ano: periodo.ano, mes: periodo.mes } : linha,
-  ))
+  const lidas = linhas.map(linha => lerPedidoDeMeta(montarPedido(linha, periodo)))
   const primeiroErro = lidas.find((l): l is Extract<LeituraDoPedido, { ok: false }> => !l.ok)
   if (primeiroErro) return { ok: false, erro: primeiroErro.erro }
   const pedidos = lidas.flatMap(l => (l.ok ? [l.pedido] : []))

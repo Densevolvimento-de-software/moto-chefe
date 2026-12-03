@@ -8,6 +8,11 @@ const C = '8b3e4c0a-5d3f-4a9c-9e2b-4f7d0c9a3b22'
 const linha = (usuarioId: string, valor: unknown) => ({ usuarioId, valor })
 
 describe('lote da tela de metas individuais: leitura', () => {
+  test('campos de fora da linha (grupo, autor, papel) não entram no pedido: só vendedor e valor saem do navegador', () => {
+    const lido = lerLoteDeMetas(2026, 12, [{ usuarioId: A, valor: 1000, grupoId: C, papel: 'admin_geral' }])
+    assert.deepEqual(lido, { ok: true, pedidos: [{ usuarioId: A, ano: 2026, mes: 12, valor: 1000 }] })
+  })
+
   test('caminho feliz: cada linha vira um pedido do mês da tela, na mesma ordem', () => {
     assert.deepEqual(lerLoteDeMetas(2026, 12, [linha(A, 120000), linha(B, 90000)]), { ok: true, pedidos: [
       { usuarioId: A, ano: 2026, mes: 12, valor: 120000 },
