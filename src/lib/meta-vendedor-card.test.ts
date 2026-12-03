@@ -52,6 +52,15 @@ test('U7: as quatro faixas de ritmo, com a régua da meta da loja (95% e 105%)',
   assert.equal(ritmo(100000), 'batida')
 })
 
+test('U7 bordas: projeção 94.999 abaixo, 95.000 no ritmo, 104.999 no ritmo, 105.000 acima (meta 100.000, 29/12/2026)', () => {
+  // Em 29/12 a projeção é vendido x 27/25 (arredondada); estes valores caem exatamente nas linhas de 95% e 105%.
+  const dez29 = { meta: 100000, ano: 2026, mes: 12, dia: 29 }
+  assert.equal(montarCardMeta({ ...dez29, vendido: 87962 })?.ritmo, 'abaixo')
+  assert.equal(montarCardMeta({ ...dez29, vendido: 87963 })?.ritmo, 'no_ritmo')
+  assert.equal(montarCardMeta({ ...dez29, vendido: 97221 })?.ritmo, 'no_ritmo')
+  assert.equal(montarCardMeta({ ...dez29, vendido: 97222 })?.ritmo, 'acima')
+})
+
 test('U8: meta zero ou ausente não tem card', () => {
   assert.equal(montarCardMeta({ meta: null, vendido: 0, ...dez15 }), null)
   assert.equal(montarCardMeta({ meta: 0, vendido: 0, ...dez15 }), null)
