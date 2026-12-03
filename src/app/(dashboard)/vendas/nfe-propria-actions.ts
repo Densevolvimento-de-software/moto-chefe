@@ -201,7 +201,7 @@ async function montarEmissao(motoId: string, usuario: Usuario) {
     potencia: modelo?.potenciaW ?? null,
     cor: moto.cor,
   }
-  // A opção vem da chave do grupo que emite (o CNPJ que compra a moto, #552), não da coluna da regra (#498).
+  // A opção vem da chave do grupo que emite a NF (`grupoEmissorDaVenda`, #552), não da coluna da regra (#498).
   const nfAnoRevisao = await liberadaParaGrupo('nf_ano_revisao', grupoId)
 
   const sugestao: FichaMoto = {
