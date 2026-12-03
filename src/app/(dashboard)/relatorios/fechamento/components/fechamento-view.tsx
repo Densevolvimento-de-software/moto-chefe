@@ -5,6 +5,7 @@ import { ChevronLeft, ChevronRight, Printer } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import type { DadosFechamento, Item, LojaFechamento } from '@/lib/queries/fechamento'
 import { nomeMes, mesAnterior, formatarMes, variacaoPct, pctMeta, classeMeta } from '@/lib/fechamento'
+import { somarMeses } from '@/lib/mes-ano'
 import { dreResumido } from '@/lib/dre'
 
 const brl = (n: number) => n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 })
@@ -71,7 +72,7 @@ export function FechamentoView({ dados, grupo, mes }: { dados: DadosFechamento; 
 
   const ir = (ano: number, m: number) => router.push(`/relatorios/fechamento?mes=${formatarMes(ano, m)}`)
   const ant = mesAnterior(dados.ano, dados.mes)
-  const seg = dados.mes === 12 ? { ano: dados.ano + 1, mes: 1 } : { ano: dados.ano, mes: dados.mes + 1 }
+  const [anoSeg, mesSeg] = somarMeses(formatarMes(dados.ano, dados.mes), 1).split('-').map(Number)
 
   const c = dados.consolidado
   const faturamentoTotal = c.faturamento + dados.servicos.total + dados.pecasBalcao.total
@@ -100,7 +101,7 @@ export function FechamentoView({ dados, grupo, mes }: { dados: DadosFechamento; 
             onChange={e => e.target.value && ir(...(e.target.value.split('-').map(Number) as [number, number]))}
             className="border border-border rounded-md px-3 py-2 text-sm bg-card"
           />
-          <Button variant="outline" size="icon" onClick={() => ir(seg.ano, seg.mes)} aria-label="Próximo mês"><ChevronRight size={16} /></Button>
+          <Button variant="outline" size="icon" onClick={() => ir(anoSeg, mesSeg)} aria-label="Próximo mês"><ChevronRight size={16} /></Button>
           <Button variant="outline" onClick={() => window.print()} className="gap-1.5"><Printer size={15} /> Imprimir</Button>
         </div>
       </div>

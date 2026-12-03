@@ -1,4 +1,5 @@
 import { mesBrt, rotuloMesCurto } from './data-venda'
+import { somarMeses } from './mes-ano'
 import { labelDaBase } from './folha'
 import { calcularPremiacao, ordenarFaixas, type Faixa } from './premiacao'
 import { fmtBRL } from './preco-minimo'
@@ -30,15 +31,12 @@ export const avisoDaAba = (id: string): string | null => ABAS_FOLHA.find(a => a.
 const MES_VALIDO = /^\d{4}-(0[1-9]|1[0-2])$/
 
 /**
- * `mes` é 'YYYY-MM'. Soma `delta` meses e vira o ano quando precisa. Um `?mes=` que não é mês
+ * `mes` é 'YYYY-MM'. Soma `delta` meses (a conta é de somarMeses, em mes-ano.ts). Um `?mes=` que não é mês
  * (digitado à mão na URL) parte de `mesDeReferencia`, em vez de virar "NaN-NaN".
- * Não reusa `mesAnterior` (contas-pagar.ts) nem `proximoMes` (avaliacoes.ts): cada um anda um
- * mês para um lado só e nenhum trata mês inválido.
+ * Não reusa `mesAnterior` (contas-pagar.ts): anda um mês para um lado só e não trata mês inválido.
  */
 export function mesAdjacente(mes: string, delta: number, mesDeReferencia: string = mesBrt()): string {
-  const [ano, m] = (MES_VALIDO.test(mes) ? mes : mesDeReferencia).split('-').map(Number)
-  const indice = ano * 12 + (m - 1) + delta
-  return `${Math.floor(indice / 12)}-${String((indice % 12) + 1).padStart(2, '0')}`
+  return somarMeses(MES_VALIDO.test(mes) ? mes : mesDeReferencia, delta)
 }
 
 // UTC e meio-dia: `new Date('2026-10-15')` é meia-noite UTC e, em fuso negativo, cairia no dia anterior.
