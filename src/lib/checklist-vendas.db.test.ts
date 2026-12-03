@@ -157,6 +157,20 @@ test('a liberação vale pela loja da venda: venda de loja de grupo desligado fi
   assert.equal(await sinalDaVenda({ id: c.socio, papel: 'admin_socio' }, outro.lojaId, vendaDoOutro), null)
 })
 
+test('lista com duas lojas: a pendência aparece só na loja em que a chave está ligada', async () => {
+  const c = await semearConta()
+  const outro = await semearGrupo(db, c.base.contaId, { prefixo: PREFIXO, nome: randomUUID(), cnpj: randomUUID() })
+  await ligarLiberacao(db, CHAVE, 'escolhidos', [c.base.grupoId])
+  const daLojaLiberada = await semearVenda(c, { vendedorId: c.vendedorA, dataVenda: APOS_O_CORTE, docs: [{ respostas: COM_NAO, assinadoEm: ASSINADA_EM }] })
+  const daLojaFechada = await semearVenda(c, { vendedorId: c.vendedorA, dataVenda: APOS_O_CORTE, docs: [{ respostas: COM_NAO, assinadoEm: ASSINADA_EM }], alvo: outro })
+  const linhas = await checklistDasVendas({ id: c.aux, papel: 'aux_adm' }, await listarVendas({ lojaId: [c.base.lojaId, outro.lojaId] }))
+  const liberada = linhas.find(v => v.id === daLojaLiberada)
+  const fechada = linhas.find(v => v.id === daLojaFechada)
+  assert.ok(liberada && fechada, 'as duas vendas deveriam estar na lista')
+  assert.deepEqual([liberada.checklistSinal, liberada.checklistLiberada], [PENDENCIA_DE_UM, true])
+  assert.deepEqual([fechada.checklistSinal, fechada.checklistLiberada], [null, false])
+})
+
 test('checklist assinada no papel vira aviso de papel, sem pendência', async () => {
   const c = await semearConta()
   await ligarLiberacao(db, CHAVE, 'escolhidos', [c.base.grupoId])
