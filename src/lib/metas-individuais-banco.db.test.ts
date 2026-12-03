@@ -65,7 +65,7 @@ test('gravar de novo troca o valor e não cria segunda linha do mês', async () 
   assert.equal(contagem.n, 1)
 })
 
-test('valor nulo apaga a meta do mês do vendedor e não mexe no mês seguinte', async () => {
+test('valor nulo apaga só a meta do mês pedido; a do mês anterior do mesmo vendedor fica', async () => {
   const base = await semearGrupo('MBA3')
   const { autor, vendedor } = await semearPessoas(base)
   await casca.gravarMetaIndividual(base.grupoId, autor, { usuarioId: vendedor, ano: 2026, mes: 11, valor: 9000 })
