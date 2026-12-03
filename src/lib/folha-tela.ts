@@ -1,6 +1,7 @@
 import { mesBrt, rotuloMesCurto } from './data-venda'
 import { somarMeses } from './mes-ano'
-import { labelDaBase } from './folha'
+import { rotuloDaBase } from './folha'
+import type { FormaComissao } from './comissao-forma'
 import { calcularPremiacao, ordenarFaixas, type Faixa } from './premiacao'
 import { fmtBRL } from './preco-minimo'
 
@@ -71,8 +72,16 @@ export function situacaoValorReal(valorReal: number | null, totalPagar: number):
 }
 
 /** Uma regra de comissão ou premiação em uma linha: "1% motos vendidas por ele · R$ 183.040,00". */
-export const descreverRegra = (r: { percentual: number; base: string; valorBase: number }): string =>
-  `${r.percentual.toLocaleString('pt-BR')}% ${labelDaBase(r.base).toLowerCase()} · ${fmtBRL(r.valorBase)}`
+export const descreverRegra = (r: { percentual: number; base: string; valorBase: number; baseCheia?: boolean }): string =>
+  `${r.percentual.toLocaleString('pt-BR')}% ${rotuloDaBase(r.base, r.baseCheia ?? false)} · ${fmtBRL(r.valorBase)}`
+
+// Forma 2 e sem forma: o texto de hoje, sem mudar um caractere (a regra da Folha e a nota da impressão).
+const NOTA_BASE_LIQUIDA = 'O valor de comissão usa o líquido das vendas em cartão já conciliadas — conciliações posteriores alteram a base deste mês.'
+const NOTA_BASE_CHEIA = 'A comissão de motos usa o valor cheio das vendas do mês: conciliações posteriores não mudam essa base.'
+
+/** A frase da impressão sobre a base da comissão, conforme a forma que valeu no mês (#514). */
+export const textoDaBaseDaComissao = (forma: FormaComissao): string =>
+  forma === 'forma_1' ? NOTA_BASE_CHEIA : NOTA_BASE_LIQUIDA
 
 const MARGEM_DO_EXEMPLO = 1.15
 
