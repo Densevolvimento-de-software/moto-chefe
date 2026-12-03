@@ -9,6 +9,7 @@ const dez15 = { ano: 2026, mes: 12, dia: 15 }
 test('U1: falta é a meta menos o já vendido', () => {
   const c = montarCardMeta({ meta: 120000, vendido: 50400, ...dez15 })
   assert.equal(c?.faltam, 69600)
+  assert.equal(c?.percentual, 42)
 })
 
 test('U2: vendido acima da meta deixa falta zero e situação batida', () => {

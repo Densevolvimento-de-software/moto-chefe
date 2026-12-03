@@ -5,6 +5,8 @@ import { calcularProjecao, diasDeVendaAte, diasDeVendaNoMes, type ProjecaoMeta }
 export type CardMeta = {
   meta: number
   vendido: number
+  /** Percentual da meta já vendido (pode passar de 100). */
+  percentual: number
   faltam: number
   /** Falta dividida pelos dias de venda que restam (hoje incluído). Nulo quando já bateu ou não há dia restante. */
   porDia: number | null
@@ -32,6 +34,7 @@ export function montarCardMeta(params: { meta: number | null; vendido: number; a
   return {
     meta,
     vendido,
+    percentual: projecao.percentualAtingido,
     faltam: projecao.faltam,
     porDia: batida || semDiaRestante ? null : projecao.faltam / restantes,
     diasRestantes: restantes,
