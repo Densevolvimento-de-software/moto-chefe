@@ -1,12 +1,14 @@
 // Leitura e gravação da opção "metas individuais" do grupo (#441). Quem grava confere o papel antes
 // (exigirAdminGeral, na action). Gravação e log saem na mesma transação; o `ne` na condição faz um
 // clique duplo gravar e registrar uma vez só.
-import { and, eq, isNull, ne } from 'drizzle-orm'
+import { and, asc, eq, ne } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { contas, grupos } from '@/lib/db/schema'
 import { registrarAcaoSensivel } from '@/lib/log-acoes'
 import type { ResultadoAction } from '@/lib/resultado-action'
+import { grupoAtivoDeContaAtiva } from '@/lib/grupo-ativo'
 import { MENSAGEM_GRUPO_NAO_ENCONTRADO, type PedidoDeOpcao } from '@/lib/metas-individuais-opcao'
+import type { GrupoNaTela } from '@/lib/metas-individuais-opcao-tela'
 
 type Leitor = Pick<typeof db, 'select'>
 type Escritor = Pick<typeof db, 'select' | 'update' | 'transaction'>
@@ -23,7 +25,7 @@ export async function gravarOpcaoMetasIndividuais(adminId: string, pedido: Pedid
   return exec.transaction(async tx => {
     const [alvo] = await tx.select({ nome: grupos.nome }).from(grupos)
       .innerJoin(contas, eq(contas.id, grupos.contaId))
-      .where(and(eq(grupos.id, pedido.grupoId), eq(grupos.ativo, true), isNull(contas.desativadaEm)))
+      .where(and(eq(grupos.id, pedido.grupoId), grupoAtivoDeContaAtiva()))
       .limit(1)
     if (!alvo) return { ok: false, erro: MENSAGEM_GRUPO_NAO_ENCONTRADO }
     const [trocado] = await tx.update(grupos).set({ metasIndividuaisLigadas: pedido.ligada })
@@ -36,4 +38,13 @@ export async function gravarOpcaoMetasIndividuais(adminId: string, pedido: Pedid
     }, tx)
     return { ok: true, dados: undefined }
   })
+}
+
+// Os grupos da tela Metas individuais: ativos e de Conta ativa, de todas as Contas (a tela é da plataforma).
+export async function listarGruposComMetasIndividuais(exec: Leitor = db): Promise<GrupoNaTela[]> {
+  return exec.select({ id: grupos.id, nome: grupos.nome, contaNome: contas.nome, ligada: grupos.metasIndividuaisLigadas })
+    .from(grupos)
+    .innerJoin(contas, eq(contas.id, grupos.contaId))
+    .where(grupoAtivoDeContaAtiva())
+    .orderBy(asc(contas.nome), asc(grupos.nome))
 }
