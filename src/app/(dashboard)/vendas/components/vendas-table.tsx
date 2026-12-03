@@ -11,7 +11,7 @@ import { DetalhesVendaDialog } from './detalhes-venda-dialog'
 import { EditarVendaDialog } from './editar-venda-dialog'
 import { NfSaidaVendaDialog, type NfDaVenda } from './nf-saida-venda-dialog'
 import { podeOperarNfSaida } from '../papeis-nf-saida'
-import { CartoesVendas, EtapasMini, PainelVenda, data, descricaoMoto, moeda, type ItemVenda } from './vendas-cartoes'
+import { CartoesVendas, EtapasMini, PainelVenda, SeloChecklist, data, descricaoMoto, moeda, type ItemVenda } from './vendas-cartoes'
 import type { OrigemParaEscolher } from '@/lib/queries/origens-venda'
 import type { VendaComDetalhes } from '@/lib/queries/vendas'
 import { calcStatusMultiPagamento, type StatusConc } from '@/lib/conciliacao-status'
@@ -182,7 +182,16 @@ export function VendasTable(props: Props) {
                   </TableCell>
                   <TableCell className="max-w-48 truncate">{v.clienteNome}</TableCell>
                   <TableCell className="whitespace-nowrap text-muted-foreground">{v.vendedorNome}</TableCell>
-                  <TableCell><EtapasMini v={v} status={status} podeConciliacao={podeConciliacao} /></TableCell>
+                  <TableCell>
+                    {v.checklistLiberada ? (
+                      <span className="flex items-center gap-2">
+                        <EtapasMini v={v} status={status} podeConciliacao={podeConciliacao} />
+                        <SeloChecklist sinal={v.checklistSinal} />
+                      </span>
+                    ) : (
+                      <EtapasMini v={v} status={status} podeConciliacao={podeConciliacao} />
+                    )}
+                  </TableCell>
                   <TableCell className="text-right font-semibold whitespace-nowrap tabular-nums">{moeda(v.valor)}</TableCell>
                   <TableCell>
                     <button type="button" aria-label={`Abrir venda #${v.numero}`} onClick={e => { e.stopPropagation(); setSelecionadaId(v.id) }} className="rounded-md p-1 text-muted-foreground hover:text-foreground">
