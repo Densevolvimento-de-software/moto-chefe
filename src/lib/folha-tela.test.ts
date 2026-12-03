@@ -135,6 +135,6 @@ test('nota da base: forma 2 e sem forma seguem com o texto de hoje, sem mudar um
 test('nota da base: forma 1 diz que a comissão de motos é pelo valor cheio, sem travessão (#514)', () => {
   const texto = textoDaBaseDaComissao('forma_1')
   assert.match(texto, /valor cheio/)
-  assert.doesNotMatch(texto, /líquido/)
+  assert.match(texto, /faixa OTE segue no valor líquido, que muda com a conciliação/)
   assert.doesNotMatch(texto, /—/)
 })

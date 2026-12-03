@@ -77,7 +77,7 @@ export const descreverRegra = (r: { percentual: number; base: string; valorBase:
 
 // Forma 2 e sem forma: o texto de hoje, sem mudar um caractere (a regra da Folha e a nota da impressão).
 const NOTA_BASE_LIQUIDA = 'O valor de comissão usa o líquido das vendas em cartão já conciliadas — conciliações posteriores alteram a base deste mês.'
-const NOTA_BASE_CHEIA = 'A comissão de motos usa o valor cheio das vendas do mês: conciliações posteriores não mudam essa base.'
+const NOTA_BASE_CHEIA = 'A comissão de motos usa o valor cheio das vendas do mês, e conciliações posteriores não mudam essa base. A faixa OTE segue no valor líquido, que muda com a conciliação.'
 
 /** A frase da impressão sobre a base da comissão, conforme a forma que valeu no mês (#514). */
 export const textoDaBaseDaComissao = (forma: FormaComissao): string =>
