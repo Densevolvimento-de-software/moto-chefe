@@ -53,6 +53,10 @@ test('percentual: regra com vigência a partir do mês e regra sempre vigente va
   assert.equal(percentualDaComissao([regra({ vigenciaInicio: null, percentual: '1.000' })], 'vendedor', '2026-11'), 1)
 })
 
+test('percentual: base desconhecida de vendedor conta como moto própria, como a Folha paga', () => {
+  assert.equal(percentualDaComissao([regra({ base: 'base_desconhecida', percentual: '1.500' })], 'vendedor', '2026-11'), 1.5)
+})
+
 test('percentual: duas regras de moto própria vigentes no mês somam, como a Folha paga', () => {
   const regras = [regra({ vigenciaInicio: null, percentual: '1.000' }), regra({ vigenciaInicio: '2026-11', percentual: '2.000' })]
   assert.equal(percentualDaComissao(regras, 'vendedor', '2026-11'), 3)
