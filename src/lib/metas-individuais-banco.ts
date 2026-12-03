@@ -29,18 +29,32 @@ export async function gravarMetaIndividual(grupoId: string, autorId: string, ped
     })
 }
 
-async function metasDoMesDoGrupo(grupoId: string, ano: number, mes: number): Promise<Map<string, number>> {
+async function metasDoMesDoGrupo(grupoId: string, ano: number, mes: number, usuarioId?: string): Promise<Map<string, number>> {
   const linhas = await db
     .select({ usuarioId: metasIndividuais.usuarioId, valor: metasIndividuais.valorMeta })
     .from(metasIndividuais)
-    .where(and(eq(metasIndividuais.grupoId, grupoId), eq(metasIndividuais.ano, ano), eq(metasIndividuais.mes, mes)))
+    .where(and(
+      eq(metasIndividuais.grupoId, grupoId), eq(metasIndividuais.ano, ano), eq(metasIndividuais.mes, mes),
+      usuarioId ? eq(metasIndividuais.usuarioId, usuarioId) : undefined,
+    ))
   return new Map(linhas.map(l => [l.usuarioId, Number(l.valor)]))
 }
 
-/** O usuário é vendedor do grupo agora (mesma lista da tela): quem saiu do grupo ou é de outra Conta, não. */
+/** O usuário é vendedor do grupo agora (mesma lista da tela, filtrada pelo id no banco): quem saiu do grupo ou é de outra Conta, não. */
 export async function ehVendedorDoGrupo(grupoId: string, usuarioId: string): Promise<boolean> {
-  const vendedores = await listarUsuariosDoGrupo(grupoId, { papeis: ['vendedor'] })
-  return vendedores.some(v => v.id === usuarioId)
+  const vendedores = await listarUsuariosDoGrupo(grupoId, { papeis: ['vendedor'], usuarioId })
+  return vendedores.length > 0
+}
+
+/** A linha do próprio vendedor no mês. Meta e venda saem do banco já filtrados por ele: nada dos colegas é lido. */
+export async function linhaDoVendedorNoMes(grupoId: string, usuarioId: string, ano: number, mes: number): Promise<LinhaDaMeta | null> {
+  const vendedores = await listarUsuariosDoGrupo(grupoId, { papeis: ['vendedor'], usuarioId })
+  if (!vendedores.length) return null
+  const [metas, vendidos] = await Promise.all([
+    metasDoMesDoGrupo(grupoId, ano, mes, usuarioId),
+    liquidoDoVendedorNoMes(grupoId, ano, mes, usuarioId),
+  ])
+  return montarLinhasDoMes(vendedores, metas, vendidos)[0]
 }
 
 /** Uma linha por vendedor do grupo: meta do mês (ou null) e já vendido líquido. Quem deixou o grupo não aparece. */

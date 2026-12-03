@@ -5,7 +5,7 @@ import { getUsuarioLogado } from '@/lib/auth'
 import { getGrupoAtivo, UsuarioSemGrupo } from '@/lib/grupo'
 import { grupoTemMetasIndividuais } from '@/lib/metas-individuais-opcao-banco'
 import {
-  ehVendedorDoGrupo, gravarMetaIndividual, linhasDoMesDoGrupo,
+  ehVendedorDoGrupo, gravarMetaIndividual, linhaDoVendedorNoMes, linhasDoMesDoGrupo,
 } from '@/lib/metas-individuais-banco'
 import {
   lerMes, lerPedidoDeMeta, MENSAGEM_VENDEDOR_NAO_ENCONTRADO, podeDefinirMetas, type LinhaDaMeta,
@@ -53,7 +53,8 @@ export async function metasIndividuaisDoMesAction(ano: unknown, mes: unknown): P
     if (!mesLido.ok) throw new RecusaUsuario(mesLido.erro)
     const grupo = await grupoDoUsuario(usuario)
     if (!grupo || !(await grupoTemMetasIndividuais(grupo.id))) return { ligada: false, linhas: [] }
-    const linhas = await linhasDoMesDoGrupo(grupo.id, mesLido.ano, mesLido.mes)
-    return { ligada: true, linhas: definidor ? linhas : linhas.filter(l => l.usuarioId === usuario.id) }
+    if (definidor) return { ligada: true, linhas: await linhasDoMesDoGrupo(grupo.id, mesLido.ano, mesLido.mes) }
+    const linha = await linhaDoVendedorNoMes(grupo.id, usuario.id, mesLido.ano, mesLido.mes)
+    return { ligada: true, linhas: linha ? [linha] : [] }
   })
 }

@@ -30,7 +30,7 @@ export const papelExtraEm = (papeis: readonly string[], u: { papeisExtras: AnyPg
 
 export async function listarUsuariosDoGrupo(
   grupoId: string,
-  filtro: { papeis?: readonly Papel[] } = {},
+  filtro: { papeis?: readonly Papel[]; usuarioId?: string } = {},
   exec: Executor = db,
 ): Promise<{ id: string; nome: string; lojaId: string | null }[]> {
   // Cargo conta pelo papel base e papel extra conta como o principal: senão o filtro esconde
@@ -42,6 +42,6 @@ export async function listarUsuariosDoGrupo(
     .select({ id: usuarios.id, nome: usuarios.nome, lojaId: usuarios.lojaId })
     .from(usuarios)
     .leftJoin(cargos, eq(cargos.id, usuarios.cargoId))
-    .where(and(usuarioDoGrupo(grupoId), eq(usuarios.ativo, true), doPapel))
+    .where(and(usuarioDoGrupo(grupoId), eq(usuarios.ativo, true), doPapel, filtro.usuarioId ? eq(usuarios.id, filtro.usuarioId) : undefined))
     .orderBy(usuarios.nome)
 }
