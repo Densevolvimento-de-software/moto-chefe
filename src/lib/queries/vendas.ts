@@ -7,10 +7,12 @@ import { pixCobertoSql } from '@/lib/queries/pix-coberto'
 import { podeAgirNaLoja } from '@/lib/acesso-registro'
 import { vendasComCertificadoBateria } from '@/lib/queries/certificado-bateria'
 import { sinalDoChecklist, type ModoAssinatura } from '@/lib/checklist-pendencia'
+import type { VendaComChecklist } from '@/lib/checklist-vendas'
 import { INICIO_REGRA_DOCUMENTOS } from '@/lib/pendencias-venda'
 
 export type PedidoComDetalhes = Awaited<ReturnType<typeof listarPedidosPorLoja>>[0]
-export type VendaComDetalhes  = Awaited<ReturnType<typeof listarVendas>>[0]
+// A tela recebe a saída da casca: o sinal bruto não está no tipo.
+export type VendaComDetalhes = VendaComChecklist<Awaited<ReturnType<typeof listarVendas>>[number]>
 
 export async function listarVendas(filtros?: {
   lojaId?: string[]
@@ -117,7 +119,7 @@ export async function listarVendas(filtros?: {
   return linhas.map(({ checklistAssinadas, ...l }) => ({
     ...l,
     certificadoBateria: comCertificado.has(l.id),
-    checklistSinal: sinalDoChecklist({
+    checklistSinalBruto: sinalDoChecklist({
       desde,
       dataVenda: l.dataVenda,
       assinadas: (checklistAssinadas ?? []).map(a => ({ ...a, assinadoEm: new Date(a.assinadoEm) })),

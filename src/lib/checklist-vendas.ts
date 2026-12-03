@@ -1,7 +1,10 @@
 import { sinalVisivel, type SinalChecklist } from '@/lib/checklist-pendencia'
 import { liberadaParaLoja } from '@/lib/liberacao-gradual'
 
-type VendaComSinal = { id: string; lojaId: string; vendedorId: string; checklistSinal: SinalChecklist }
+// A consulta devolve o sinal sem filtro. Só esta casca põe na linha o que o usuário pode ver.
+export type VendaComSinalBruto = { lojaId: string; vendedorId: string; checklistSinalBruto: SinalChecklist }
+
+export type VendaComChecklist<T extends VendaComSinalBruto> = Omit<T, 'checklistSinalBruto'> & { checklistSinal: SinalChecklist }
 
 // A liberação vale pela loja da venda, não pelo grupo ativo da sessão (ADR-0022).
 async function lojasLiberadas(lojaIds: readonly string[]): Promise<ReadonlySet<string>> {
@@ -10,15 +13,15 @@ async function lojasLiberadas(lojaIds: readonly string[]): Promise<ReadonlySet<s
 }
 
 // Só o sinal sai daqui: as respostas da checklist ficam na consulta e não chegam ao navegador.
-export async function checklistDasVendas<T extends VendaComSinal>(
+export async function checklistDasVendas<T extends VendaComSinalBruto>(
   usuario: { id: string; papel: string },
   vendas: readonly T[],
-): Promise<T[]> {
+): Promise<VendaComChecklist<T>[]> {
   const liberadas = await lojasLiberadas([...new Set(vendas.map(v => v.lojaId))])
-  return vendas.map(v => ({
+  return vendas.map(({ checklistSinalBruto, ...v }) => ({
     ...v,
     checklistSinal: sinalVisivel({
-      sinal: v.checklistSinal,
+      sinal: checklistSinalBruto,
       papel: usuario.papel,
       usuarioId: usuario.id,
       vendedorId: v.vendedorId,
