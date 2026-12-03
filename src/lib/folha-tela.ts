@@ -72,8 +72,8 @@ export function situacaoValorReal(valorReal: number | null, totalPagar: number):
 }
 
 /** Uma regra de comissão ou premiação em uma linha: "1% motos vendidas por ele · R$ 183.040,00". */
-export const descreverRegra = (r: { percentual: number; base: string; valorBase: number; baseCheia?: boolean }): string =>
-  `${r.percentual.toLocaleString('pt-BR')}% ${rotuloDaBase(r.base, r.baseCheia ?? false)} · ${fmtBRL(r.valorBase)}`
+export const descreverRegra = (r: { percentual: number; base: string; valorBase: number; baseCheia: boolean }): string =>
+  `${r.percentual.toLocaleString('pt-BR')}% ${rotuloDaBase(r.base, r.baseCheia)} · ${fmtBRL(r.valorBase)}`
 
 // Forma 2 e sem forma: o texto de hoje, sem mudar um caractere (a regra da Folha e a nota da impressão).
 const NOTA_BASE_LIQUIDA = 'O valor de comissão usa o líquido das vendas em cartão já conciliadas — conciliações posteriores alteram a base deste mês.'

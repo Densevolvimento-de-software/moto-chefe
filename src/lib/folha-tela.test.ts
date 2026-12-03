@@ -73,7 +73,7 @@ test('situacaoValorReal: o texto da linha no celular', () => {
 })
 
 test('descreverRegra: percentual, base em minúsculas e o valor sobre o qual incidiu', () => {
-  const regra = { percentual: 1, base: 'proprias_motos', valorBase: 183040 }
+  const regra = { percentual: 1, base: 'proprias_motos', valorBase: 183040, baseCheia: false }
   assert.equal(descreverRegra(regra), '1% motos vendidas por ele · R$\u00a0183.040,00')
   assert.equal(descreverRegra({ ...regra, percentual: 0.05, valorBase: 200000 }), '0,05% motos vendidas por ele · R$\u00a0200.000,00')
 })
