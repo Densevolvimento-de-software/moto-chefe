@@ -85,11 +85,12 @@ async function KpiSection({
   try {
     const hoje = hojeEmBrasilia()
     // O card vem primeiro: as consultas do cheio e da série bruta só rodam quando ele aparece (#444).
-    const cardP = isVendedor ? getGrupoAtivo(usuario).then(g => cardDoVendedorNoMes(g.id, usuario.id, hoje.ano, hoje.mes, hoje.dia)) : Promise.resolve(null)
+    const grupoDoVendedorP = isVendedor ? getGrupoAtivo(usuario) : null
+    const cardP = grupoDoVendedorP ? grupoDoVendedorP.then(g => cardDoVendedorNoMes(g.id, usuario.id, hoje.ano, hoje.mes, hoje.dia)) : Promise.resolve(null)
     // Comissão do painel (#512): a forma e a regra são do mês do período, quando ele é um mês inteiro; senão, do mês de hoje.
     const periodoDaComissao = mesDeReferencia(filtros, formatarMes(hoje.ano, hoje.mes))
-    const forma2P = isVendedor
-      ? getGrupoAtivo(usuario).then(g => formaDoGrupoNoMes(g.id, periodoDaComissao.mes)).then(f => f === 'forma_2')
+    const forma2P = grupoDoVendedorP
+      ? grupoDoVendedorP.then(g => formaDoGrupoNoMes(g.id, periodoDaComissao.mes)).then(f => f === 'forma_2')
       : Promise.resolve(false)
     const regrasP = forma2P.then(f2 => (f2 ? regrasDeComissaoDoUsuario(usuario.id) : []))
     // Com forma 2, o cheio do período também aparece (1º card), com ou sem meta.
