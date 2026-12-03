@@ -87,7 +87,7 @@ export class UsuarioSemGrupo extends Error {}
 //
 // Bug que isto corrige: a versão anterior, ao ver a lista de permitidos
 // vazia, caía de volta para TODOS os grupos ativos e devolvia o primeiro
-// (Sul de Minas por padrão) — servindo dado de um tenant que o usuário nunca
+// (Grupo Teste por padrão) — servindo dado de um tenant que o usuário nunca
 // deveria ver, em silêncio, sem erro e sem aparecer no seletor.
 export function escolherGrupoPadrao<T extends { id: string }>(
   permitidos: T[],

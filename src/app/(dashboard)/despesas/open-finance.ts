@@ -30,8 +30,8 @@ function ehPedagioSicoobTag(descricao: string | null): boolean {
 
 // Lança automaticamente (cria a despesa e marca a saída como categorizada) todas as
 // saídas pendentes do grupo cuja descrição bate com a regra acima. O Galpão Matriz
-// segue sendo consultado só para identificar o grupo — a TAG do Sicoob é do Sul de
-// Minas —, mas a despesa em si não é atribuída a ele.
+// segue sendo consultado só para identificar o grupo — a TAG do Sicoob é do Grupo
+// Teste —, mas a despesa em si não é atribuída a ele.
 // lancadoPorId fica null de propósito — não foi uma pessoa que categorizou, e o
 // usuário logado no momento da sincronização não tem relação com a transação em si.
 // A UI mostra "Automático" quando lancadoPorId é null e a saída já está lançada.

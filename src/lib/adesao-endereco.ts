@@ -1,10 +1,10 @@
 // Loja sugerida a partir do endereço da sede na adesão (#292, passo "Loja").
-// Endereço é texto livre ("Rua X, 100, Centro, CEP 37550-000, Pouso Alegre – MG"):
+// Endereço é texto livre ("Rua X, 100, Centro, CEP 12345-678, Cidade Teste – MG"):
 // a leitura é só ponto de partida, o admin confere e corrige na tela.
 
 const RE_CEP = /\b(\d{5})-?(\d{3})\b/
 // "Cidade – UF" ou "Cidade/UF" no fim. Separa por vírgula ou por traço entre
-// espaços (" - "): o traço colado é do nome ("São João del-Rei").
+// espaços (" - "): o traço colado é do nome ("Cidade-Teste").
 const RE_CIDADE_UF = /(?:^|,|\s[–-]\s)\s*((?:(?!\s[–-]\s)[^,])+?)\s*(?:\s[–-]\s|[–-]|\/)\s*[A-Za-z]{2}\.?\s*$/
 
 export type LojaSugerida = { nome: string; cidade: string; endereco: string; cep: string }

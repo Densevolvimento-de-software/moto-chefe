@@ -529,7 +529,7 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado }: 
   )
 }
 
-/** Ponto de partida da entrega: o endereço do comprador (Hermes: pode espelhá-lo). O município só entra se já for código IBGE. */
+/** Ponto de partida da entrega: o endereço do comprador (suporte da NG: pode espelhá-lo). O município só entra se já for código IBGE. */
 function transporteDoComprador(c: Previa['correcao']['comprador']): DadosTransporte {
   return {
     ...DADOS_TRANSPORTE_VAZIOS,

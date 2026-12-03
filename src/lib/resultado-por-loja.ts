@@ -5,7 +5,7 @@
 // alíquota: o tributo que a empresa paga já vem no extrato como despesa (categoria
 // "Impostos"), e descontar os dois contava o mesmo imposto duas vezes.
 //
-// A parte delicada é a despesa: no Sul de Minas 86% das saídas não têm loja atribuída
+// A parte delicada é a despesa: no Grupo Teste 86% das saídas não têm loja atribuída
 // no Importar do Banco, então a maior parte do custo de operar é uma massa sem dono.
 // Ela é rateada entre as lojas na proporção do que cada uma faturou.
 

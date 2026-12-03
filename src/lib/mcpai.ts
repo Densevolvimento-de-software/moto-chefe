@@ -23,7 +23,7 @@ type ResultadoSaldos =
 
 /**
  * Cada CNPJ conectado é um "item" próprio no mcp.ai, e o list_accounts devolve
- * TODOS eles de uma vez — as contas da BH vêm junto com as do Sul de Minas.
+ * TODOS eles de uma vez — as contas do Grupo Teste 2 vêm junto com as do Grupo Teste.
  * Comparar por dígitos porque o cadastro do grupo pode vir sem pontuação
  * enquanto o mcp.ai devolve formatado.
  */
@@ -281,10 +281,10 @@ async function listarTransacoesBrutas(dataInicio: Date, dataFim: Date, cnpjGrupo
     }
     // Cada CNPJ conectado aparece como um "item" próprio no mcp.ai — filtramos
     // pelo CNPJ do grupo ativo pra não misturar contas de grupos diferentes
-    // (ex: Sicredi do Sul de Minas vs Sicredi da BH, ambas com o mesmo nome de
+    // (ex: Sicredi do Grupo Teste vs Sicredi do Grupo Teste 2, ambas com o mesmo nome de
     // banco). Quais dessas contas interessam é decisão de CADA módulo, não
     // daqui: ver bancoEntraNoPix() e saidaEntraNaDespesa(). Filtrar banco neste
-    // ponto foi o que sumiu com a Sicredi do Sul de Minas das despesas.
+    // ponto foi o que sumiu com a Sicredi do Grupo Teste das despesas.
     // Em Despesas o id liberado vale só como id da CONTA: sem `itemId`, a via da credencial do PIX (todas as
     // correntes da conexão) não se aplica.
     const contas = (contasPayload.results ?? [])
@@ -410,8 +410,8 @@ async function listarTransacoesBrutas(dataInicio: Date, dataFim: Date, cnpjGrupo
   }
 }
 
-// Contas que NÃO entram na conciliação de PIX, por grupo. A Sicredi do Sul de
-// Minas está aqui porque não é a conta usada pra receber pagamento de venda
+// Contas que NÃO entram na conciliação de PIX, por grupo. A Sicredi do Grupo
+// Teste está aqui porque não é a conta usada pra receber pagamento de venda
 // (só a Sicoob é) — decisão do Cesar, não limitação técnica. Nada a ver com a
 // lista de despesa abaixo: a mesma conta pode valer pra um módulo e não pro
 // outro, e foi justamente misturar as duas que escondeu a Sicredi do
@@ -461,7 +461,7 @@ export function ehTransferenciaEntreContas(descricao: string | null | undefined)
 /** Rótulo mostrado na coluna "tipo" de /pix-mcp para esses créditos. */
 const TIPO_TRANSFERENCIA_CONTAS = 'TRANSF'
 
-// A conta de Londrina (#861) manda o PIX recebido com operationType vazio e o "PIX" só na
+// A conta de Cidade Teste (#861) manda o PIX recebido com operationType vazio e o "PIX" só na
 // categoria. A categoria só vale quando o banco não informa a operação: no Sicoob, por exemplo,
 // "OUTROS" é resgate ou depósito e não pode entrar por causa da categoria.
 const CATEGORIA_PIX = 'Transfer - PIX'
@@ -480,9 +480,9 @@ export function tipoDoCreditoConciliavel(t: {
   return null
 }
 
-// Nem todo banco preenche "bank" no Open Finance (Londrina, #861, só tem marketingName/name).
+// Nem todo banco preenche "bank" no Open Finance (Cidade Teste, #861, só tem marketingName/name).
 // Quem tem "bank" segue com ele: as listas por CNPJ acima comparam esse nome. O name vem antes do
-// marketingName porque em Londrina o marketingName é "Agência: … | Conta: …", que iria para a tela e o log.
+// marketingName porque em Cidade Teste o marketingName é "Agência: … | Conta: …", que iria para a tela e o log.
 export function nomeDaConta(c: { bank?: string | null; marketingName?: string | null; name?: string | null }): string {
   return c.bank || c.name || c.marketingName || 'Banco não informado'
 }
@@ -549,7 +549,7 @@ export async function buscarSaidasOpenFinance(dataInicio: Date, dataFim: Date, c
  * Saldo das contas correntes do grupo.
  *
  * O filtro por CNPJ não é detalhe: sem ele a página somava a Sicredi da BH
- * (00030201-7) no total do Sul de Minas.
+ * (00030201-7) no total do Grupo Teste.
  */
 export async function buscarSaldosBancarios(cnpjGrupo: string): Promise<ResultadoSaldos> {
   try {
@@ -667,7 +667,7 @@ async function buscarLancamentosCartao(url: string, sessionId: string, accountId
  * O vínculo com o CNPJ é indireto de propósito: a conta CREDIT não traz
  * `taxNumber` (só a BANK traz), então o de-para sai do `item_id`, que é a
  * conexão — o mesmo item que responde pela conta corrente responde pelo cartão.
- * Sem esse filtro a tela do Sul de Minas mostraria o cartão da BH, que foi
+ * Sem esse filtro a tela do Grupo Teste mostraria o cartão do Grupo Teste 2, que foi
  * exatamente o que aconteceu com os saldos em 20/08/2026.
  */
 export async function buscarFaturasCartao(cnpjGrupo: string): Promise<ResultadoCartoes> {
@@ -743,7 +743,7 @@ type ContaBruta = { id?: string; account_id?: string; item_id?: string; subtype?
 /** Só o que o rótulo usa: o resto da conta (número, agência, CNPJ) fica para trás já aqui, na fronteira. */
 const paraContaDaChave = (lista: ContaDaChave['lista']) => (c: ContaBruta): ContaDaChave[] => {
   const id = lista === 'CREDIT' ? c.account_id : c.id
-  // Sem o marketingName: em Londrina ele é "Agência: … | Conta: …" e iria para a tela.
+  // Sem o marketingName: em Cidade Teste ele é "Agência: … | Conta: …" e iria para a tela.
   return id ? [{ id, itemId: c.item_id, subtype: c.subtype ?? '', banco: nomeDaConta({ bank: c.bank, name: c.name }), lista }] : []
 }
 

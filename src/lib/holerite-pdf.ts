@@ -141,8 +141,8 @@ function lerLiquido(linhas: string[]): number | null {
  */
 export function nomeConfere(nomeCadastro: string, nomeDoPdf: string): boolean {
   const ignorar = new Set(['DE', 'DA', 'DO', 'DAS', 'DOS', 'E'])
-  // Conjunto de palavras, e não busca de substring: sem isso "ANA" casaria
-  // dentro de "ANALICE" e aprovaria o holerite da pessoa errada.
+  // Conjunto de palavras, e não busca de substring: sem isso "CAR" casaria
+  // dentro de "CARRO" e aprovaria o holerite da pessoa errada.
   const tokensDoPapel = new Set(normalizarNome(nomeDoPdf).split(' '))
   const partes = normalizarNome(nomeCadastro)
     .split(' ')

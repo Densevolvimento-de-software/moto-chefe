@@ -31,7 +31,7 @@ export default async function CanaisPage() {
   ])
 
   // Só os funis do grupo ativo entram no seletor de verba — verba de BH não se
-  // lança num funil do Sul de Minas.
+  // lança num funil do Grupo Teste.
   const funisDoGrupo = funis.filter(f => f.grupoId === grupo.id).map(f => ({ pipelineId: f.pipelineId, funil: f.funil }))
 
   return (

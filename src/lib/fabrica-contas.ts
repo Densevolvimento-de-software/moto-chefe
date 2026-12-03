@@ -30,8 +30,8 @@ const PAPEIS_GRUPO_INTEIRO = ['admin_geral', 'admin_socio']
  * Quais contas do portal da fábrica o usuário pode usar.
  *
  * Quem opera a loja só enxerga a conta dela: no portal cada loja é um cadastro
- * distinto, e o adm de Varginha não tem o que fazer com a caixa de trocas de
- * Itajuba. Admin e sócio varrem o grupo ativo inteiro.
+ * distinto, e o adm de Cidade Teste 2 não tem o que fazer com a caixa de trocas de
+ * Cidade Teste 3. Admin e sócio varrem o grupo ativo inteiro.
  *
  * O escopo sai do papel, não de ter `lojaId`: sócio tem loja fixa cadastrada, e
  * escopar pela loja o prenderia a ela — e o deixaria sem conta nenhuma ao trocar
@@ -68,8 +68,8 @@ export function filtrarContasDoUsuario(
  * Qual loja tem a conta do portal que enxerga o pedido desta garantia.
  *
  * Normalmente é a conta da própria loja da garantia, mas o histórico anterior à
- * separação dos logins (05/08/2026) ficou inteiro na conta antiga — a de Pouso
- * Alegre —, inclusive os pedidos de Varginha e Itajuba. `fabricaContaLojaId`
+ * separação dos logins (05/08/2026) ficou inteiro na conta antiga — a de Cidade
+ * Teste —, inclusive os pedidos de Cidade Teste 2 e Cidade Teste 3. `fabricaContaLojaId`
  * guarda essa exceção; quando está nulo, vale a loja da garantia.
  *
  * Existe para que a regra viva num lugar só: o Sincronizar agrupa as garantias

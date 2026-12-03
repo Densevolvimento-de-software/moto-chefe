@@ -2,8 +2,8 @@
 //
 // A query da página traz `loja_id = X OR loja_id IS NULL`, ou seja, a despesa da
 // loja mais o balde da estrutura da empresa (contabilidade, pró-labore, sistema —
-// R$ 264.458,57 no Sul de Minas em agosto/2026). Somar os dois faz a loja
-// filtrada carregar sozinha a estrutura do grupo inteiro: Itajubá aparecia com
+// R$ 264.458,57 no Grupo Teste em agosto/2026). Somar os dois faz a loja
+// filtrada carregar sozinha a estrutura do grupo inteiro: Cidade Teste aparecia com
 // R$ 306.041,09 no card enquanto a tabela de resultado por loja mostrava
 // R$ 102.474,92 pra mesma loja no mesmo mês. Abrindo as seis lojas uma a uma, os
 // cards somavam R$ 1,79 milhão num mês de R$ 465 mil.

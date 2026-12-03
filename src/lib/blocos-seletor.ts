@@ -4,7 +4,7 @@
 export type GrupoDoSeletor = {
   id: string; nome: string; cor: string | null; contaId: string; contaNome: string
   cidade: string | null; cnpj: string
-  /** Lojas do grupo: a pessoa pensa na loja ("Varginha"), não no grupo. */
+  /** Lojas do grupo: a pessoa pensa na loja ("Cidade Teste"), não no grupo. */
   lojas: string[]
 }
 

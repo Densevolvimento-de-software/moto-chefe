@@ -27,8 +27,8 @@ export async function POST(req: NextRequest) {
   }
 
   // O grupo vem do payload, nunca do dado: cada grupo tem sua própria conta na
-  // operadora, e adivinhar pelo conteúdo já colocou transação de BH em Sul de
-  // Minas uma vez. A comparação é por dígitos — ver src/lib/grupo-cnpj.ts.
+  // operadora, e adivinhar pelo conteúdo já colocou transação de Grupo Teste 2 em Grupo
+  // Teste uma vez. A comparação é por dígitos — ver src/lib/grupo-cnpj.ts.
   const [grupo] = await db
     .select({ id: grupos.id })
     .from(grupos)
@@ -39,7 +39,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: `Grupo não encontrado para o CNPJ ${grupoCnpj}` }, { status: 400 })
   }
 
-  // Sem isto o casamento varre a base inteira: uma transação do Sul de Minas
+  // Sem isto o casamento varre a base inteira: uma transação do Grupo Teste
   // casa com uma venda de BH de mesmo valor, mesmas parcelas e ±1 dia — comum
   // em peça e OS. O caminho do CSV (conciliacao/actions.ts) já restringe assim.
   const lojaIdsGrupo = (await lojasDoGrupo(grupo.id)).map(l => l.id)

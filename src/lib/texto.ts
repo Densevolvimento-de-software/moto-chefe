@@ -27,7 +27,7 @@ export const plural = (n: number, um: string, varios: string) => `${n} ${palavra
 /** "março de 2026" → "Março de 2026". */
 export const comMaiuscula = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
-/** "Ana Paula Souza" → "AS": primeira letra do primeiro e do último nome, para o selo de iniciais. */
+/** "Nome Teste Dois Final" → "NF": primeira letra do primeiro e do último nome, para o selo de iniciais. */
 export function iniciaisDoNome(nome: string): string {
   const partes = nome.trim().split(/\s+/)
   return ((partes[0]?.[0] ?? '') + (partes.length > 1 ? partes[partes.length - 1][0] : '')).toUpperCase()

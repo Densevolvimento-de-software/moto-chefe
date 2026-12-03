@@ -324,7 +324,7 @@ export type CanalAdmin = {
 }
 
 // Canais para batizar. O funil onde o canal mais aparece é a dica que permite
-// reconhecer um número de WhatsApp sem nome ("96% em BH Raja" → é o da BH).
+// reconhecer um número de WhatsApp sem nome ("96% em Loja Teste" → é o da Loja Teste).
 export async function canaisParaAdmin(): Promise<CanalAdmin[]> {
   const rows = await execRows(sql`
     WITH ${FUNIS},

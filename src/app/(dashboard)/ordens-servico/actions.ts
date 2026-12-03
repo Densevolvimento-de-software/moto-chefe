@@ -284,7 +284,7 @@ async function validarCupomDoPagamento(
   if (!os) throw new RecusaUsuario('OS não encontrada')
   const valorServicos = parseFloat(os.valorServicos ?? '0')
 
-  // Escopo de grupo: cupom emitido em Pouso Alegre vale na revisão feita em Varginha.
+  // Escopo de grupo: cupom emitido em Cidade Teste vale na revisão feita em Cidade Teste 2.
   const lojaIdsGrupo = await listarLojaIdsDoGrupoAtivo(usuario)
   const [cupom] = await db
     .select({ status: cuponsRevisao.status, validoAte: cuponsRevisao.validoAte, osId: cuponsRevisao.osId })

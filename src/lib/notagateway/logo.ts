@@ -7,7 +7,7 @@ import { linhasDoEmitente, type EmitenteDanfe } from './emitente-danfe'
  * sem manter a proporção, e com logo não escreve razão social nem endereço; fundo transparente
  * sai preto (medido nos DANFEs de homologação de 26/10, ver a spec da #428). Por isso a imagem
  * já vai com a proporção da caixa, fundo branco e os dados do emitente desenhados, como no
- * DANFE do Sul de Minas.
+ * DANFE do Grupo Teste.
  */
 const LARGURA = 976
 const ALTURA = 316

@@ -68,7 +68,7 @@ function temPagamentoSensivel(pagamentos: { tipo: string }[]): boolean {
  * Chamada pelos três caminhos que criam venda (direta, aprovada e pedido
  * efetivado). Valida contra a loja da moto, não contra o grupo ativo do
  * usuário: é o que impede um payload forjado gravar venda de BH com origem do
- * Sul de Minas.
+ * Grupo Teste.
  */
 async function garantirOrigemValida(
   lojaIdDaMoto: string,

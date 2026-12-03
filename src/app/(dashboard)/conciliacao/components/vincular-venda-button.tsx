@@ -52,7 +52,7 @@ export function ChipDoAlvo({ tipo, className }: { tipo?: AlvoTipo; className?: s
 }
 
 /**
- * "#31902, Maria": a venda da linha na tabela, com ou sem o Desvincular ao lado. `estornada`: a venda de que o dinheiro
+ * "#31902, Pessoa Teste": a venda da linha na tabela, com ou sem o Desvincular ao lado. `estornada`: a venda de que o dinheiro
  * voltou, sem o selo verde de ligada.
  */
 export function RotuloDoAlvo({ numero, clienteNome, tipo, estornada = false }: {

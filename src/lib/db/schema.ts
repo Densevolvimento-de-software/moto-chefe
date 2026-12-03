@@ -97,7 +97,7 @@ export const grupos = pgTable('grupos', {
   // Editável em /admin/grupos.
   razaoSocial:        text('razao_social'),
   enderecoSede:       text('endereco_sede'),
-  // Cidade da sede: é o local do fecho do contrato ("Pouso Alegre, 11/08/2026").
+  // Cidade da sede: é o local do fecho do contrato ("Cidade, dd/mm/aaaa").
   // Não é a cidade da loja que vendeu, nem se deriva da comarca.
   cidadeSede:         text('cidade_sede'),
   comarcaForo:        text('comarca_foro'),
@@ -448,7 +448,7 @@ export const notagatewayConfig = pgTable('notagateway_config', {
 
 // ─── regras_fiscais_saida (o que a NOSSA nota leva, por grupo) ──────────
 // Nao vem do XML de entrada: 5405 e CFOP de entrada e a saida tem o seu. A do
-// Sul de Minas foi extraida das ~200 notas ja aceitas pela SEFAZ.
+// Grupo Teste foi extraida das ~200 notas ja aceitas pela SEFAZ.
 export const regrasFiscaisSaida = pgTable('regras_fiscais_saida', {
   grupoId:                  uuid('grupo_id').primaryKey().references(() => grupos.id, { onDelete: 'cascade' }),
   naturezaOperacao:         text('natureza_operacao').notNull(),
@@ -1826,7 +1826,7 @@ export const folhaValoresReais = pgTable('folha_valores_reais', {
 /**
  * Regras de comissão e premiação por funcionário, migração 0076.
  *
- * Cada pessoa pode ter VÁRIAS: a Julia Sampaio recebe 5% sobre as peças que vende
+ * Cada pessoa pode ter VÁRIAS: um aux_adm recebe 5% sobre as peças que vende
  * (comissão) e 0,2% sobre as motos da loja dela (premiação). Antes era uma regra
  * só, presa em funcionariosConfig — aquelas colunas viraram legado.
  *

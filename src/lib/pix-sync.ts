@@ -52,7 +52,7 @@ export async function sincronizarPix(grupo: { id: string; cnpj: string }): Promi
       .onConflictDoUpdate({
         target: pixRecebimentosMcp.transacaoId,
         set: {
-          // banco também se atualiza: até a v1.34.1 a conta de Londrina gravava agência e conta aqui (#861).
+          // banco também se atualiza: até a v1.34.1 a conta de Cidade Teste gravava agência e conta aqui (#861).
           banco: sql`excluded.banco`,
           pagadorNome: sql`coalesce(excluded.pagador_nome, ${pixRecebimentosMcp.pagadorNome})`,
           descricao: sql`coalesce(excluded.descricao, ${pixRecebimentosMcp.descricao})`,

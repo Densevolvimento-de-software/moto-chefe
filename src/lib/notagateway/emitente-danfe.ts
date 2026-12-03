@@ -35,7 +35,7 @@ export function montarEndereco(p: { logradouro?: string | null; numero?: string 
   return [limpo(p.logradouro), limpo(p.numero), limpo(p.complemento)].filter(Boolean).join(', ')
 }
 
-/** Uma informação por linha, na ordem do DANFE do Sul de Minas; linha sem dado não aparece. */
+/** Uma informação por linha, na ordem do DANFE do Grupo Teste; linha sem dado não aparece. */
 export function linhasDoEmitente(e: EmitenteDanfe): { titulo: string; linhas: string[] } {
   const endereco = montarEndereco(e)
   const cidade = [e.cep && digitos(e.cep) ? cepFormatado(e.cep) : '', limpo(e.cidade), limpo(e.uf)].filter(Boolean).join(' - ')

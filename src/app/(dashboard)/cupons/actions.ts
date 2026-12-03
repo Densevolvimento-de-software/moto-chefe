@@ -200,7 +200,7 @@ export async function buscarCupomPorCodigoAction(codigo: string) {
     .from(cuponsRevisao)
     .innerJoin(lojas, eq(cuponsRevisao.lojaId, lojas.id))
     // Escopo de grupo, não de loja: o cupom emitido numa loja vale nas outras do
-    // mesmo grupo — o cliente compra em Pouso Alegre e revisa em Varginha.
+    // mesmo grupo — o cliente compra em Cidade Teste e revisa em Cidade Teste 2.
     .where(and(eq(cuponsRevisao.codigo, normalizado), inArray(cuponsRevisao.lojaId, lojaIdsGrupo)))
     .limit(1)
 

@@ -426,7 +426,7 @@ export function validarRenave(d: DadosRenave): { ok: true; dados: DadosRenave } 
   return erros.length ? { ok: false, error: erros.join('\n') } : { ok: true, dados }
 }
 
-/** A tela mostra o código da tabela com 2 dígitos; o exemplo de payload da NG (Hermes, 27/10) manda sem o zero. */
+/** A tela mostra o código da tabela com 2 dígitos; o exemplo de payload da NG (suporte da NG, 27/10) manda sem o zero. */
 const semZeroAEsquerda = (codigo: string) => String(Number(codigo))
 
 /** Dados já validados → grupo `veiculoNovo` da API. */

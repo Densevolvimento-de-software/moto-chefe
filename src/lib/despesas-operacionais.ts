@@ -15,7 +15,7 @@ export type MotivoForaDoCalculo =
   | 'retirada_socio'
   | 'categoria_marcada'
   // Dinheiro que mudou de bolso dentro da empresa: PIX entre os CNPJs do grupo
-  // (BH → Sul de Minas e vice-versa) e saída do banco para abastecer a gaveta da
+  // (Grupo Teste 2 → Grupo Teste e vice-versa) e saída do banco para abastecer a gaveta da
   // loja. Contando dos dois lados, o grupo "gasta" um dinheiro que nunca saiu
   // dele — e a nota abastecida ainda é lançada de novo quando é gasta em /caixa.
   | 'transferencia_interna'

@@ -1,12 +1,12 @@
 // Regras de cálculo da folha de pagamento.
 //
 // A base não é derivável do papel: vários aux_adm recebem um percentual sobre o
-// total da LOJA (Charles, 1,5% das motos de Pouso Alegre), enquanto outros recebem
-// sobre o que eles mesmos venderam (Tiago, 0,5% das motos dele). Por isso a base é
+// total da LOJA (um aux_adm, 1,5% das motos da loja), enquanto outros recebem
+// sobre o que eles mesmos venderam (um vendedor, 0,5% das motos dele). Por isso a base é
 // configurada por pessoa.
 //
 // Desde 01/09/2026 cada pessoa pode ter VÁRIAS regras, cada uma marcada como
-// comissão ou premiação — a Julia Sampaio recebe 5% sobre as peças que vende e
+// comissão ou premiação — um aux_adm recebe 5% sobre as peças que vende e
 // 0,2% sobre as motos da loja dela. Antes era uma regra só por pessoa, e o que
 // existia foi migrado para uma regra de comissão (migração 0076).
 

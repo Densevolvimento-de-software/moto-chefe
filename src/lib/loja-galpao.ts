@@ -1,5 +1,5 @@
 // ─── Exceção pontual: reserva/venda no Galpão Matriz por qualquer vendedor ────
-// Galpão Matriz é o estoque central de chegada do Sul de Minas — motos passam
+// Galpão Matriz é o estoque central de chegada do Grupo Teste — motos passam
 // por lá antes de serem distribuídas pras lojas. Vendedor normalmente só age
 // (reservar/vender) sobre moto da própria loja; aqui abrimos exceção só pra essa
 // loja, só pro papel vendedor, e só pra reserva/venda — garantia, montagem e

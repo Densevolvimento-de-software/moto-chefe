@@ -379,7 +379,7 @@ export default async function FinanceiroPage({ searchParams }: { searchParams: P
   const percentualDespesa = faturamentoLiquido > 0 ? (totalDespesas / faturamentoLiquido) * 100 : 0
   // Sem imposto estimado por alíquota: o imposto que a empresa paga já sai do extrato
   // como despesa (categoria "Impostos"). Descontar os dois contava o mesmo tributo
-  // duas vezes — R$ 230 mil num mês de R$ 1,55 milhão no Sul de Minas.
+  // duas vezes — R$ 230 mil num mês de R$ 1,55 milhão no Grupo Teste.
   const lucroLiquido = receitaBruta - totalDespesas
 
   // Margem líquida: quanto de cada real faturado sobrou como lucro.

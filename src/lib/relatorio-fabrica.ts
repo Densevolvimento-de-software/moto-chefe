@@ -1,17 +1,17 @@
 // ─── Lojas fora do relatório de vendas para a fábrica ─────────────────────────
 // O relatório mostra à fábrica o que foi vendido nos pontos de venda. Duas lojas
-// do Sul de Minas ficam de fora, por decisão do Cesar:
+// do Grupo Teste ficam de fora, por decisão do Cesar:
 //
 //   Galpão Matriz — estoque central de chegada, não é ponto de venda; moto que
 //                   sai de lá seria contada duas vezes na leitura da fábrica.
-//   Lavras        — excluída a pedido.
+//   Cidade Teste        — excluída a pedido.
 //
 // Mesmo padrão de LOJA_GALPAO_MATRIZ_ID em @/lib/loja-galpao: ID fixo e
 // comentado, porque `lojas` não tem coluna que distinga ponto de venda de
 // depósito. Se um dia a distinção virar dado, isto some.
 export const LOJAS_FORA_RELATORIO_FABRICA: readonly string[] = [
   'f154c1a5-c5ed-4bdc-af14-b1dea024beae', // Galpão Matriz
-  'd27be175-1a99-4382-a335-7a027195922e', // Lavras
+  'd27be175-1a99-4382-a335-7a027195922e', // Cidade Teste
 ]
 
 export function lojaEntraNoRelatorioFabrica(lojaId: string): boolean {

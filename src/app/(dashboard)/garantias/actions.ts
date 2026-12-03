@@ -102,7 +102,7 @@ export async function sincronizarFabricaAction(): Promise<{
   const porLoja: { loja: string; atualizadas: number; erros: number }[] = []
 
   // Uma consulta só, do grupo ativo inteiro, agrupada em memória por
-  // `lojaDaContaDaGarantia`: o pedido antigo de Varginha vive na conta velha, e
+  // `lojaDaContaDaGarantia`: o pedido antigo de Cidade Teste vive na conta velha, e
   // deixar esse desvio no SQL duplicaria a regra num segundo lugar.
   const lojaIdsDoGrupo = await listarLojaIdsDoGrupoAtivo(usuario)
   const doGrupo = await db

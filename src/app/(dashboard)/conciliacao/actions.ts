@@ -191,7 +191,7 @@ async function importarRelatorio(formData: FormData) {
   // ── Trava de grupo errado ───────────────────────────────────────────────────
   // A importação carimba o grupo ATIVO na sessão. Se o arquivo for de outro
   // grupo, as transações ficam presas onde nenhuma venda pode alcançá-las — foi
-  // o que aconteceu com uma transação de BH importada em Sul de Minas.
+  // o que aconteceu com uma transação de Grupo Teste 2 importada em Grupo Teste.
   // Cada maquininha pertence a um grupo, então o serial do aparelho denuncia o
   // engano antes de gravar qualquer coisa. O serial é achado por dois caminhos:
   // na InfinityPay ele vem embutido no NSU; na Stone, na Cielo, na Rede (estabelecimento) e na

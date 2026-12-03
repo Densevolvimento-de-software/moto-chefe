@@ -7,7 +7,7 @@
 // cofre do certificado A1), e não numa variável de ambiente.
 //
 // A env `MCPAI_ENDPOINT_URL` continua valendo como fallback para grupo que
-// ainda não teve a chave cadastrada — é o que mantém Sul de Minas e BH
+// ainda não teve a chave cadastrada — é o que mantém Grupo Teste e Grupo Teste 2
 // funcionando enquanto o Cesar não cola a URL de cada um.
 
 import { db } from '@/lib/db'
