@@ -133,6 +133,32 @@ type PainelProps = {
   onFechar?: () => void
 }
 
+/** Linha Checklist do painel: o sinal (#448) quando a regra vale; senão, o estado do documento. */
+function textoDaChecklist(v: VendaComDetalhes): string {
+  const sinal = v.checklistSinal
+  if (sinal?.tipo === 'pendencia') return sinal.itensNao === 1 ? 'Assinada, com 1 item marcado NÃO' : `Assinada, com ${sinal.itensNao} itens marcados NÃO`
+  if (sinal?.tipo === 'papel') return 'Em papel'
+  if (sinal?.tipo === 'naoAssinada') return 'Aguardando o cliente'
+  return textoAssinatura(v.checklistStatus)
+}
+
+const AVISO_CHECKLIST: Partial<Record<NonNullable<SinalChecklist>['tipo'], { titulo: string; texto: string }>> = {
+  papel: { titulo: 'Checklist em papel', texto: 'Assinada no papel, sem respostas no sistema. Ela não entra nas pendências.' },
+  naoAssinada: { titulo: 'Checklist não assinada', texto: 'O cliente ainda não assinou. Enquanto não assinar, não há pendência para tratar.' },
+}
+
+/** Aviso só para papel e não assinada: a pendência já aparece no selo e na linha. */
+function AvisoChecklist({ sinal }: { sinal: SinalChecklist }) {
+  const aviso = sinal && AVISO_CHECKLIST[sinal.tipo]
+  if (!aviso) return null
+  return (
+    <div className="border-l-2 border-warning pl-2.5 text-sm">
+      <p className="font-semibold">{aviso.titulo}</p>
+      <p className="text-muted-foreground">{aviso.texto}</p>
+    </div>
+  )
+}
+
 /** Detalhe da venda: na gaveta do celular e no painel lateral do desktop. */
 export function PainelVenda({ item, acoes, onAbrirNf, podeConciliacao, desconto: d, titulo, onFechar }: PainelProps) {
   const { venda: v, status } = item
@@ -160,7 +186,10 @@ export function PainelVenda({ item, acoes, onAbrirNf, podeConciliacao, desconto:
           {textoAssinatura(v.contratoStatus)}
           {v.contratoStatus !== 'assinado' && v.nfLiberadaEm ? ' · NF liberada por exceção' : ''}
         </LinhaDeDetalhe>
-        <LinhaDeDetalhe rotulo="Checklist">{textoAssinatura(v.checklistStatus)}</LinhaDeDetalhe>
+        <LinhaDeDetalhe rotulo="Checklist">
+          <span className={v.checklistSinal?.tipo === 'pendencia' ? 'text-warning' : undefined}>{textoDaChecklist(v)}</span>
+        </LinhaDeDetalhe>
+        <AvisoChecklist sinal={v.checklistSinal} />
         <LinhaDeDetalhe rotulo="NF saída">
           {v.notaFiscalSaida && onAbrirNf ? (
             <button
