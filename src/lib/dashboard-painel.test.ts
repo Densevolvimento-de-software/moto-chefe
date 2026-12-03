@@ -275,3 +275,53 @@ test('forma 1: sem regra no mês de comparação, o card não mostra variação 
   assert.equal(card.variacao, null)
   assert.equal(card.anterior, '')
 })
+
+const estimativa = (over: Partial<{ desconto: number; vendasPendentes: number; semTaxa: string[] }> = {}) => ({ desconto: 0, vendasPendentes: 0, semTaxa: [], ...over })
+const comPendente = (atual = estimativa({ desconto: 1000, vendasPendentes: 1 }), anterior = estimativa()) => ({ estimativaComissao: { atual, anterior } })
+const marcados = (p: ReturnType<typeof montarPainel>) => p.faixaComissao?.itens.filter(i => i.estimada).map(i => i.rotulo)
+
+// Fixture: líquido 183.040 − 1.000 = 182.040; comissão 1% = R$ 1.820,40; base do mês anterior 156.750 → R$ 1.567,50.
+test('forma 2 com venda pendente: o líquido e a comissão descontam a taxa estimada, e a taxa mostra "estimada"', () => {
+  const p = montarPainel(vendedorForma2(comPendente()))
+  assert.deepEqual(itensDaFaixa(p), [
+    ['Faturamento líquido', 'R$ 182.040,00'],
+    ['Taxas de cartão', 'R$ 19.530,00'],
+    ['Percentual da regra', '1,0%'],
+    ['Comissão', 'R$ 1.820,40'],
+  ])
+  assert.equal(p.manchete[2].valor, 'R$ 1.820,40')
+  assert.equal(p.manchete[2].estimada, true)
+  assert.deepEqual(marcados(p), ['Faturamento líquido', 'Taxas de cartão', 'Comissão'])
+  assert.equal(p.faixaComissao?.nota, 'Taxa de cartão estimada em 1 venda ainda não conciliada.')
+})
+
+test('forma 2 tudo conciliado: sem "estimada" e sem nota; os valores são os de hoje', () => {
+  const p = montarPainel(vendedorForma2(comPendente(estimativa())))
+  assert.equal(p.manchete[2].estimada, undefined)
+  assert.deepEqual(marcados(p), [])
+  assert.equal(p.faixaComissao?.nota, null)
+  assert.equal(p.manchete[2].valor, 'R$ 1.830,40')
+})
+
+test('forma 2: a variação compara com a comissão do mês anterior já com a estimativa dele (156.750 − 500 = 156.250, a 1%)', () => {
+  const p = montarPainel(vendedorForma2(comPendente(estimativa({ desconto: 1000, vendasPendentes: 1 }), estimativa({ desconto: 500, vendasPendentes: 1 }))))
+  assert.equal(p.manchete[2].anterior, 'R$ 1.562,50')
+})
+
+test('forma 2: taxa de parcela sem cadastro entra na nota, junto da estimativa', () => {
+  const p = montarPainel(vendedorForma2(comPendente(estimativa({ vendasPendentes: 1, semTaxa: ['13x'] }))))
+  assert.equal(p.faixaComissao?.nota, 'Taxa de cartão estimada em 1 venda ainda não conciliada. Taxa não cadastrada para 13x.')
+})
+
+test('forma 2 sem regra de moto: "Sem regra" e a nota da estimativa, na ordem', () => {
+  const p = montarPainel(vendedorForma2({ ...comPendente(), comissaoForma2: forma2({ percentual: null }) }))
+  assert.equal(p.manchete[2].valor, 'Sem regra')
+  assert.equal(p.faixaComissao?.nota, 'Sem regra de comissão de moto própria neste mês. Taxa de cartão estimada em 1 venda ainda não conciliada.')
+})
+
+test('forma 1 nunca usa a estimativa: a faixa é a mesma com ou sem ela, e sem marca', () => {
+  const comEstimativa = montarPainel(vendedorForma1(comPendente()))
+  assert.deepEqual(comEstimativa.faixaComissao, montarPainel(vendedorForma1()).faixaComissao)
+  assert.deepEqual(marcados(comEstimativa), [])
+  assert.equal(comEstimativa.manchete[2].estimada, undefined)
+})
