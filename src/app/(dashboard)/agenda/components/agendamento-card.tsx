@@ -8,6 +8,7 @@ import { VirarOSDialog } from './virar-os-dialog'
 import { toast } from 'sonner'
 import Link from 'next/link'
 import type { AgendamentoComDetalhes } from '@/lib/queries/agendamentos'
+import { comPessoaGravada } from '@/lib/pessoas-gravadas'
 
 const statusCor: Record<string, string> = {
   pendente:   'border-l-warning bg-warning/10',
@@ -116,7 +117,7 @@ export function AgendamentoCard({ ag, podeGerenciar, mecanicos }: Props) {
                 clienteFone={ag.clienteFone}
                 mecanicoId={ag.mecanicoId}
                 descricao={ag.descricaoCliente || ag.tipoServico}
-                mecanicos={mecanicos}
+                mecanicos={comPessoaGravada(mecanicos, { id: ag.mecanicoId, nome: ag.mecanicoNome })}
                 disabled={pending}
               />
             )}

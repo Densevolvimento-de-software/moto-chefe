@@ -4,6 +4,8 @@ import { PAPEL_FABRICA } from '@/lib/login-fabrica'
 import { ROTA_ACESSOS_FABRICA } from '@/lib/acessos-fabrica'
 import { ROTA_LIBERACAO_GRADUAL } from '@/lib/liberacao-gradual-mudanca'
 import { ROTA_CHAVE_MOTOCHEFE, ROTA_LOJAS_MOTOCHEFE } from '@/lib/motochefe-marcacao'
+import { ROTA_METAS_INDIVIDUAIS } from '@/lib/metas-individuais-opcao'
+import { ROTA_DEFINIR_METAS_INDIVIDUAIS } from '@/lib/metas-individuais'
 import type { ChaveLiberacao } from '@/lib/liberacao-gradual-lista'
 import {
   ArrowLeftRight, BarChart3, Bike, Building2, CalendarDays, CalendarRange,
@@ -66,6 +68,11 @@ export type ItemNav = {
    * (gestao-usuarios).
    */
   soAdminGeralLibera?: true
+  /**
+   * Opção do grupo ativo (#443; hoje só metas individuais): como `liberacao`, a regra vem do grupo e
+   * o papel de `papeis` continua valendo. Vem com `regraPropria` e `soPeloPapel`.
+   */
+  opcaoDoGrupo?: true
 }
 
 export type UsuarioNav = {
@@ -161,6 +168,8 @@ export const ITENS: ItemNav[] = [
   { id: 'fechamento',     href: '/relatorios/fechamento', label: 'Fechamento',  icon: FileBarChart,  categoria: 'gestao',       papeis: ADMINS },
   { id: 'individual',     href: '/relatorios/individual', label: 'Desempenho Individual', icon: IdCard, categoria: 'gestao',    papeis: ADMINS },
   { id: 'metas',          href: '/admin/metas',    label: 'Metas',             icon: Target,        categoria: 'gestao',       papeis: GESTORES },
+  // Opção do grupo (#443): só admin_geral e admin_socio, e só em grupo com as metas individuais ligadas. aux_adm não define.
+  { id: 'definir-metas-individuais', href: ROTA_DEFINIR_METAS_INDIVIDUAIS, label: 'Metas individuais', icon: Users, categoria: 'gestao', papeis: ADMINS, regraPropria: true, opcaoDoGrupo: true, soPeloPapel: true },
   { id: 'calendario',     href: '/calendario',     label: 'Calendário',        icon: CalendarRange, categoria: 'gestao',       papeis: BASICO },
   { id: 'avaliacoes-google', href: '/admin/avaliacoes-google', label: 'Avaliações Google', icon: Star, categoria: 'gestao', papeis: ADMINS, soPeloPapel: true },
   { id: 'comunicados',    href: '/admin/comunicados', label: 'Comunicados',    icon: Megaphone,     categoria: 'gestao',       papeis: ADMINS },
@@ -201,6 +210,7 @@ export const ITENS: ItemNav[] = [
   { id: 'chave-motochefe', href: ROTA_CHAVE_MOTOCHEFE, label: 'Chave da API', icon: KeyRound, categoria: 'plataforma', papeis: SUPER, soAdminGeral: true },
   // Liberação gradual (#364, ADR-0022): ligar uma função para alguns grupos e depois para todos; só o admin_geral.
   { id: 'liberacao-gradual', href: ROTA_LIBERACAO_GRADUAL, label: 'Liberação gradual', icon: FlaskConical, categoria: 'plataforma', papeis: SUPER, soAdminGeral: true },
+  { id: 'metas-individuais', href: ROTA_METAS_INDIVIDUAIS, label: 'Ligar metas individuais', icon: Users, categoria: 'plataforma', papeis: SUPER, soAdminGeral: true },
   // Estoque e vendas MotoChefe de todas as Contas para a fábrica: lê fora da Conta, por isso
   // no menu só o admin_geral, sem liberação individual; o login da fábrica abre por visivel().
   { id: 'painel-fabrica', href: ROTA_PAINEL_FABRICA, label: 'Painel Fábrica MotoChefe', icon: FileBarChart, categoria: 'plataforma', papeis: SUPER, soAdminGeral: true },
@@ -230,7 +240,7 @@ function visivel(item: ItemNav, usuario: UsuarioNav, regras: RegrasProprias): bo
   // liberam por modulosExtras não passam pelo middleware).
   if (usuario.papel === PAPEL_FABRICA) return item.href === ROTA_PAINEL_FABRICA
   if (usuario.grupoLiberado && FORA_DA_PERSONA.includes(item.id)) return false
-  if (item.liberacao) {
+  if (item.liberacao || item.opcaoDoGrupo) {
     if (regras[item.id] !== true) return false
   } else if (item.regraPropria) return regras[item.id] === true
   if (item.soAdminGeral) return usuario.papel === 'admin_geral'

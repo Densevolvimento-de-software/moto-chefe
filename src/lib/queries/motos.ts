@@ -6,9 +6,22 @@ import { eq, and, or, isNull, ilike, sql, inArray, desc } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 import type { PagamentoEntrada } from '@/lib/pagamentos-entrada'
 import { motoNaoArquivada, motoNaoVendida } from './showroom'
-import { lojasDoEscopo } from '@/lib/conta'
+import { contaDaLoja, lojasDoEscopo, usuarioOuLojaDaConta } from '@/lib/conta'
 import { daContaDo } from '@/lib/moto-do-usuario'
 import { ehUuid } from '@/lib/uuid'
+
+// Quem ficou com a reserva ativa, só se for da Conta da moto: o critério de usuarioOuLojaDaConta em SQL,
+// porque a lista lê muitas motos de Contas diferentes e não cabe uma consulta por linha.
+const nomeDoVendedorDaReservaAtiva = () => sql<string | null>`(
+  SELECT u.nome FROM reservas r
+  JOIN usuarios u ON u.id = r.vendedor_id
+  JOIN lojas lm ON lm.id = ${motos.lojaId}
+  JOIN grupos gm ON gm.id = lm.grupo_id
+  WHERE r.moto_id = ${motos.id} AND r.status = 'ativa'
+    AND (u.conta_id = gm.conta_id OR u.loja_id IN (
+      SELECT l2.id FROM lojas l2 JOIN grupos g2 ON g2.id = l2.grupo_id WHERE g2.conta_id = gm.conta_id))
+  ORDER BY r.criado_em DESC LIMIT 1
+)`
 
 export type MotoComDetalhes = Awaited<ReturnType<typeof listarMotos>>[0]
 
@@ -145,6 +158,7 @@ export async function listarMotos(filtros?: {
         WHERE r.moto_id = ${motos.id} AND r.status = 'ativa'
         ORDER BY r.criado_em DESC LIMIT 1
       )`,
+      reservaVendedorNome: nomeDoVendedorDaReservaAtiva(),
       reservaMeioPagamento: sql<string | null>`(
         SELECT r.meio_pagamento FROM reservas r
         WHERE r.moto_id = ${motos.id} AND r.status = 'ativa'
@@ -209,6 +223,20 @@ export async function contarPorStatus() {
     })
     .from(motos)
     .groupBy(motos.status)
+}
+
+// Quem pediu a aprovação pendente da moto, só se for da Conta dela (#616). Mesma regra da lista de escolha
+// (usuarioOuLojaDaConta): conta_id da Conta, ou loja dela. Não filtra ativo: quem saiu continua com nome.
+async function nomeDoVendedorPendente(motoId: string, lojaId: string): Promise<string | null> {
+  const contaId = await contaDaLoja(lojaId)
+  const [aprovacao] = await db
+    .select({ nome: usuarios.nome })
+    .from(aprovacoesVenda)
+    .innerJoin(usuarios, eq(usuarios.id, aprovacoesVenda.vendedorId))
+    .where(and(eq(aprovacoesVenda.motoId, motoId), eq(aprovacoesVenda.status, 'pendente'), usuarioOuLojaDaConta(contaId)))
+    .orderBy(desc(aprovacoesVenda.dataSolicitacao))
+    .limit(1)
+  return aprovacao?.nome ?? null
 }
 
 /**
@@ -330,6 +358,7 @@ export async function buscarMoto(usuario: Parameters<typeof daContaDo>[0], id: s
         WHERE r.moto_id = ${motos.id} AND r.status = 'ativa'
         ORDER BY r.criado_em DESC LIMIT 1
       )`,
+      reservaVendedorNome: nomeDoVendedorDaReservaAtiva(),
       reservaMeioPagamento: sql<string | null>`(
         SELECT r.meio_pagamento FROM reservas r
         WHERE r.moto_id = ${motos.id} AND r.status = 'ativa'
@@ -391,7 +420,8 @@ export async function buscarMoto(usuario: Parameters<typeof daContaDo>[0], id: s
     .where(and(eq(motos.id, id), daConta))
     .limit(1)
 
-  return moto ?? null
+  if (!moto) return null
+  return { ...moto, aprovacaoPendenteVendedorNome: await nomeDoVendedorPendente(id, moto.lojaId) }
 }
 
 export type AprovacaoPendente = Awaited<ReturnType<typeof listarAprovacoesPendentes>>[0]

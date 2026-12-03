@@ -25,6 +25,10 @@ export type EntradaPainel = {
   faturamentoOS: { servicos: number; pecas: number }
   faixasOTE: { valorMinimoVendas: string; premiacao: string }[]
   descontos?: SomaDescontos
+  // Vendedor com meta (#444): o faturamento cheio do período, para a faixa do topo. Ausente = painel de hoje.
+  faturamentoCheio?: { atual: number; anterior: number }
+  // Sócio com um vendedor escolhido no filtro (#444): o líquido dele no lugar do ticket médio.
+  liquidoDoVendedor?: { atual: number; anterior: number }
 }
 
 export type Variacao = { sentido: 'alta' | 'baixa' | 'igual'; texto: string }
@@ -75,10 +79,21 @@ export function montarPainel(e: EntradaPainel): { manchete: Manchete[]; indicado
       { rotulo: 'Premiação OTE', valor: brl(premiacao), alerta: false, dica: `${varPremiacao ? `${varPremiacao.texto} · ` : ''}${brl(premiacaoAnt)} no período anterior` },
     ]
     if (e.descontos) indicadores.push(indicadorDesconto(e.descontos, kpis.faturamento))
+    const motos = manchete('Motos vendidas', kpis.totalVendas, kpisAnt.totalVendas, qtd, 'quantidade')
+    if (e.faturamentoCheio) {
+      return {
+        manchete: [
+          manchete('Faturamento', e.faturamentoCheio.atual, e.faturamentoCheio.anterior, brl, 'valor'),
+          motos,
+          manchete('Faturamento líquido', kpis.faturamento, kpisAnt.faturamento, brl, null),
+        ],
+        indicadores,
+      }
+    }
     return {
       manchete: [
         manchete('Total de vendas', kpis.faturamento, kpisAnt.faturamento, brl, 'valor'),
-        manchete('Motos vendidas', kpis.totalVendas, kpisAnt.totalVendas, qtd, 'quantidade'),
+        motos,
         manchete('Comissão', kpis.faturamento * COMISSAO_PADRAO, kpisAnt.faturamento * COMISSAO_PADRAO, brl, null),
       ],
       indicadores,
@@ -104,8 +119,35 @@ export function montarPainel(e: EntradaPainel): { manchete: Manchete[]; indicado
     manchete: [
       manchete('Faturamento', kpis.faturamento, kpisAnt.faturamento, brl, 'valor'),
       manchete('Motos vendidas', kpis.totalVendas, kpisAnt.totalVendas, qtd, 'quantidade'),
-      manchete('Ticket médio', ticket(kpis), ticket(kpisAnt), brl, null),
+      e.liquidoDoVendedor
+        ? manchete('Faturamento líquido', e.liquidoDoVendedor.atual, e.liquidoDoVendedor.anterior, brl, null)
+        : manchete('Ticket médio', ticket(kpis), ticket(kpisAnt), brl, null),
     ],
     indicadores,
   }
+}
+
+// Qual painel o usuário vê (#444). É o do vendedor (faixa de vendedor e card da meta própria) quando ele vende e a
+// tela é dele: sem filtro de vendedor ou com o próprio. Com outro vendedor escolhido, vale a visão padrão do sócio.
+export type VisaoPainel = 'vendedor' | 'padrao'
+// Sócio (admin) com papel extra vendedor: só o próprio nome no filtro abre a visão do vendedor; sem filtro, é o grupo.
+export function visaoDoPainel({ isVendedor, isAdmin, filtroVendedor, usuarioId }: { isVendedor: boolean; isAdmin: boolean; filtroVendedor?: string; usuarioId: string }): VisaoPainel {
+  if (!isVendedor) return 'padrao'
+  const proprio = filtroVendedor === usuarioId
+  if (isAdmin) return proprio ? 'vendedor' : 'padrao'
+  return !filtroVendedor || proprio ? 'vendedor' : 'padrao'
+}
+
+// Uma decisão para a página inteira (#469): as seções recebem o `vendedorNaTela` daqui, nunca o papel direto.
+// Sócio com papel extra vendedor e outro vendedor escolhido fica como sócio em todas elas.
+export function escopoDaTela({ isVendedor, isAdmin, isAuxAdm, filtroVendedor, usuarioId }: { isVendedor: boolean; isAdmin: boolean; isAuxAdm: boolean; filtroVendedor?: string; usuarioId: string }) {
+  const visao = visaoDoPainel({ isVendedor, isAdmin, filtroVendedor, usuarioId })
+  const vendedorNaTela = visao === 'vendedor'
+  return { visao, vendedorNaTela, atencao: vendedorNaTela || isAdmin || isAuxAdm }
+}
+
+// Tendência da manchete (#469): a mesma base do número ao lado. Com o faturamento cheio, a bruta; a líquida
+// só entra no vendedor sem meta, que mostra o líquido; sem vendedor (liquida nula), vale a bruta.
+export function serieDaTendencia<T>({ comCheio, bruta, liquida }: { comCheio: boolean; bruta: T | null; liquida: T | null }): T | null {
+  return comCheio ? bruta : (liquida ?? bruta)
 }

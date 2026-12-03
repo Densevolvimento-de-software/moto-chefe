@@ -108,6 +108,8 @@ export const grupos = pgTable('grupos', {
   emailContador:      text('email_contador'),
   // Quem gere a conciliação e o aux_adm forçam e desfazem forçada; desligado, só admin_geral e admin_socio (#220).
   auxAdmPodeForcarConciliacao: boolean('aux_adm_pode_forcar_conciliacao').notNull().default(true),
+  // Metas individuais do vendedor (#441): só o admin_geral liga, por grupo. Desligar não apaga as metas.
+  metasIndividuaisLigadas: boolean('metas_individuais_ligadas').notNull().default(false),
   contaId:            uuid('conta_id').notNull().references(() => contas.id),
 })
 
@@ -1721,6 +1723,23 @@ export const metasLoja = pgTable('metas_loja', {
   atualizadoEm:  timestamp('atualizado_em').notNull().defaultNow(),
   atualizadoPor: uuid('atualizado_por').references(() => usuarios.id),
 }, t => [unique('metas_loja_unica').on(t.lojaId, t.ano, t.mes)])
+
+// ─── metas_individuais (#442) ────────────────────────────────────────────────
+/**
+ * Meta individual do vendedor em reais: uma linha por pessoa, grupo e mês (migração 0220). Não reusa
+ * metas_loja: a chave inclui o grupo, e gravar a meta de um grupo nunca toca a de outro. O grupo vem do
+ * usuário no banco; o formulário não manda grupo. Zero ou vazio apaga a linha (valor_meta > 0).
+ */
+export const metasIndividuais = pgTable('metas_individuais', {
+  id:            uuid('id').primaryKey().defaultRandom(),
+  grupoId:       uuid('grupo_id').notNull().references(() => grupos.id),
+  usuarioId:     uuid('usuario_id').notNull().references(() => usuarios.id),
+  ano:           integer('ano').notNull(),
+  mes:           integer('mes').notNull(),
+  valorMeta:     numeric('valor_meta', { precision: 12, scale: 2 }).notNull(),
+  atualizadoEm:  timestamp('atualizado_em', { withTimezone: true }).notNull().defaultNow(),
+  atualizadoPor: uuid('atualizado_por').notNull().references(() => usuarios.id),
+}, t => [unique('metas_individuais_usuario_grupo_ano_mes_key').on(t.usuarioId, t.grupoId, t.ano, t.mes)])
 
 
 // ─── cupons_revisao (revisão gratuita) ───────────────────────────────────────

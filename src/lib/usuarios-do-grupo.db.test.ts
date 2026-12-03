@@ -3,6 +3,7 @@
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
+import { PAPEIS_VENDE } from '@/lib/papeis-vende'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -62,6 +63,45 @@ test('listas de usuários da tela trazem só quem é do grupo', async () => {
       ['Aux que vende A', 'Mecânico A', 'Sócio de B com acesso a A', 'Vendedor A'],
       'todos: loja do grupo A ou grupo A no grupos_acesso, em ordem de nome; admin_geral sem loja e sócio de outra Conta ficam de fora',
     )
+    throw new Desfazer()
+  }), Desfazer)
+})
+
+test('quem vende: cargo vale o papel base, desativado sai e outro grupo ou Conta não entra', async () => {
+  await assert.rejects(db.transaction(async tx => {
+    const linha = async (q: ReturnType<typeof sql>) => ((await tx.execute(q)) as unknown as { rows: { id: string }[] }).rows[0]
+    const conta = await linha(sql`insert into contas (nome) values ('Conta do dono') returning id`)
+    const outraConta = await linha(sql`insert into contas (nome) values ('Outro cliente') returning id`)
+    const grupoA = await linha(sql`insert into grupos (nome, cnpj, conta_id) values ('Grupo A', '00000000000191', ${conta.id}) returning id`)
+    const grupoB = await linha(sql`insert into grupos (nome, cnpj, conta_id) values ('Grupo B', '00000000000272', ${conta.id}) returning id`)
+    const grupoX = await linha(sql`insert into grupos (nome, cnpj, conta_id) values ('Grupo X', '00000000000353', ${outraConta.id}) returning id`)
+    const lojaA = await linha(sql`insert into lojas (nome, endereco, cidade, grupo_id) values ('Loja A', 'Rua 1', 'X', ${grupoA.id}) returning id`)
+    const lojaB = await linha(sql`insert into lojas (nome, endereco, cidade, grupo_id) values ('Loja B', 'Rua 2', 'Y', ${grupoB.id}) returning id`)
+    const lojaX = await linha(sql`insert into lojas (nome, endereco, cidade, grupo_id) values ('Loja X', 'Rua 3', 'Z', ${grupoX.id}) returning id`)
+    const cargo = (nome: string, papelBase: string, contaId: string) =>
+      linha(sql`insert into cargos (conta_id, nome, papel_base) values (${contaId}, ${nome}, ${papelBase}) returning id`)
+    const cargoAux = await cargo('Gerente de loja', 'aux_adm', conta.id)
+    const cargoVendedor = await cargo('Vendedor de balcão', 'vendedor', conta.id)
+    const cargoDeOutraConta = await cargo('Vendedor do outro cliente', 'vendedor', outraConta.id)
+    const usuario = (nome: string, papel: string, lojaId: string, opcoes: { ativo?: boolean; cargoId?: string; contaId?: string; acesso?: string[] } = {}) =>
+      tx.execute(sql`insert into usuarios (id, nome, email, papel, loja_id, cargo_id, ativo, grupos_acesso, conta_id)
+        values (gen_random_uuid(), ${nome}, ${nome + '@teste.invalid'}, ${papel}, ${lojaId}, ${opcoes.cargoId ?? null}, ${opcoes.ativo ?? true}, ${sql.param(opcoes.acesso ?? [])}::uuid[], ${opcoes.contaId ?? conta.id})`)
+    await usuario('Gerente de A', 'cargo', lojaA.id, { cargoId: cargoAux.id })
+    await usuario('Balcão de A', 'cargo', lojaA.id, { cargoId: cargoVendedor.id })
+    await usuario('Balcão desligado de A', 'cargo', lojaA.id, { cargoId: cargoVendedor.id, ativo: false })
+    await usuario('Vendedor de A', 'vendedor', lojaA.id)
+    await usuario('Vendedor desligado de A', 'vendedor', lojaA.id, { ativo: false })
+    await usuario('Mecânico de A', 'mecanico', lojaA.id)
+    await usuario('Gerente de B', 'cargo', lojaB.id, { cargoId: cargoAux.id })
+    await usuario('Balcão de outra Conta com acesso a A', 'cargo', lojaX.id, { cargoId: cargoDeOutraConta.id, contaId: outraConta.id, acesso: [grupoA.id] })
+
+    const quemVende = async () => (await listarUsuariosDoGrupo(grupoA.id, { papeis: PAPEIS_VENDE }, tx)).map(u => u.nome)
+    const todos = async () => (await listarUsuariosDoGrupo(grupoA.id, {}, tx)).map(u => u.nome)
+
+    assert.deepEqual(await quemVende(), ['Balcão de A', 'Gerente de A', 'Vendedor de A'],
+      'filtro de quem vende: cargo entra pelo papel base; desativado sai; outro grupo e outra Conta ficam de fora')
+    assert.deepEqual(await todos(), ['Balcão de A', 'Gerente de A', 'Mecânico de A', 'Vendedor de A'],
+      'sem filtro de papel: só ativos do grupo A')
     throw new Desfazer()
   }), Desfazer)
 })

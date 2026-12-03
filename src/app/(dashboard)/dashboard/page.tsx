@@ -3,11 +3,11 @@ import { hojeBrt, primeiroDiaDoMesBrt } from '@/lib/data-venda'
 import { db } from '@/lib/db'
 import { usuarios, premiacaoFaixas, funcionariosConfig, vendas } from '@/lib/db/schema'
 import { eq, or, sql, count, lt, inArray } from 'drizzle-orm'
-import { unstable_cache } from 'next/cache'
 import { getUsuarioLogado, temPapel } from '@/lib/auth'
 import { listarLojasDoGrupoAtivo, listarLojaIdsDoGrupoAtivo, getGrupoAtivo } from '@/lib/grupo'
 import { contarPendenciasCartao } from '@/lib/queries/conciliacao-pendentes'
 import { listarUsuariosDoGrupo } from '@/lib/usuarios-do-grupo'
+import { PAPEIS_VENDE } from '@/lib/papeis-vende'
 import {
   getKPIs, getVendasPorDia, getSaldoCaixaPorLoja,
   getUltimasVendas, getTransferenciasPendentes, getGarantiasProxVencimento,
@@ -21,6 +21,9 @@ import { painelAtendimento } from '@/lib/queries/atendimento'
 import { getKommoStatus } from '@/lib/kommo'
 import { PainelAtendimento } from './components/painel-atendimento'
 import { MetaMesCards } from './components/meta-mes-cards'
+import { MetaVendedorCard } from './components/meta-vendedor-card'
+import { cardDoVendedorNoMes } from '@/lib/metas-individuais-card'
+import { escopoDaTela, serieDaTendencia, type VisaoPainel } from '@/lib/dashboard-painel'
 import { montarMetaDoMes, hojeEmBrasilia } from '@/lib/meta-vendas'
 import { linhasMetaDoMes, vendidoNoDia } from '@/lib/queries/metas'
 import { DashboardFiltros } from './components/dashboard-filtros'
@@ -57,12 +60,6 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
   ])
 }
 
-// Por grupo: a lista global mostrava vendedores de outros clientes do MOVA. O grupoId
-// entra na chave do cache como argumento.
-const getVendedoresOpts = unstable_cache(
-  (grupoId: string) => listarUsuariosDoGrupo(grupoId, { papeis: ['vendedor'] }),
-  ['vendedores-opts-grupo'], { revalidate: 300 },
-)
 
 // Manchete e gráficos leem a mesma série: o cache do render faz uma consulta só por período.
 // Chave por identidade: as seções recebem o mesmo objeto `filtros`/`filtrosAnt` da página.
@@ -73,15 +70,19 @@ const vendasPorDia = cache((filtros: Filtros, liquido: boolean) =>
 // ── Seções async ──────────────────────────────────────────────────────────────
 
 async function KpiSection({
-  filtros, filtrosAnt, usuario, abaixoDaManchete,
-}: { filtros: Filtros; filtrosAnt: Filtros; abaixoDaManchete?: React.ReactNode; usuario: { id: string; papel: string; papeisExtras?: string[] | null; lojaId: string | null; contaId: string | null } }) {
+  filtros, filtrosAnt, usuario, abaixoDaManchete, visao,
+}: { filtros: Filtros; filtrosAnt: Filtros; abaixoDaManchete?: React.ReactNode; visao: VisaoPainel; usuario: { id: string; papel: string; papeisExtras?: string[] | null; lojaId: string | null; contaId: string | null } }) {
   const papel = usuario.papel
   const isAdmin = ADMINS.includes(papel)
   const isAuxAdm = papel === 'aux_adm'
-  const isVendedor = temPapel(usuario, 'vendedor')
+  // Sócio com papel extra vendedor, com outro vendedor escolhido: a visão padrão (#444).
+  const isVendedor = visao === 'vendedor'
   const kpiOpts = isVendedor ? { useLiquidoValue: true } : undefined
   try {
-    const [kpis, kpisAnt, motoMaisVendida, conciliacaoPendentes, faturamentoOS, faixasOTE, config, descontos, serieDia] = await withTimeout(
+    const hoje = hojeEmBrasilia()
+    // O card vem primeiro: as consultas do cheio e da série bruta só rodam quando ele aparece (#444).
+    const cardP = isVendedor ? getGrupoAtivo(usuario).then(g => cardDoVendedorNoMes(g.id, usuario.id, hoje.ano, hoje.mes, hoje.dia)) : Promise.resolve(null)
+    const [kpis, kpisAnt, motoMaisVendida, conciliacaoPendentes, faturamentoOS, faixasOTE, config, descontos, serieBruta, serieLiquida, cardMeta, cheio, cheioAnt, liquidoVend, liquidoVendAnt] = await withTimeout(
       Promise.all([
         getKPIs(filtros, kpiOpts),
         getKPIs(filtrosAnt, kpiOpts),
@@ -98,18 +99,39 @@ async function KpiSection({
         (isAdmin || isAuxAdm || isVendedor)
           ? totalDescontos({ ...filtros, vendedorId: filtros.vendedorId ? [filtros.vendedorId] : undefined })
           : Promise.resolve(undefined),
-        // Tendência da manchete: mesma base (bruta ou líquida) do número ao lado.
-        vendasPorDia(filtros, isVendedor),
+        // A bruta roda com o card ou fora do vendedor: é a base da tendência quando o cheio aparece.
+        cardP.then(c => (c || !isVendedor) ? vendasPorDia(filtros, false) : null),
+        // Só o vendedor tem a série líquida; sem ela, a bruta serve (sócio e admin).
+        isVendedor ? vendasPorDia(filtros, true) : Promise.resolve(null),
+        // Meta individual (#444): só o vendedor, com a opção do grupo ligada e meta no mês; senão, nulo.
+        cardP,
+        // Faixa do vendedor com meta (#444): o cheio do período, na função do KPI, só com o card.
+        cardP.then(c => c ? getKPIs(filtros) : null),
+        cardP.then(c => c ? getKPIs(filtrosAnt) : null),
+        // Sócio com um vendedor escolhido: o líquido dele (base da comissão), no lugar do ticket médio.
+        !isVendedor && filtros.vendedorId ? getKPIs(filtros, { useLiquidoValue: true }) : Promise.resolve(null),
+        !isVendedor && filtros.vendedorId ? getKPIs(filtrosAnt, { useLiquidoValue: true }) : Promise.resolve(null),
       ]),
       25000,
     )
     const comissaoPercentual = config ? parseFloat(config.comissaoPercentual) : 0.5
+    const faturamentoCheio = cardMeta && cheio && cheioAnt ? { atual: cheio.faturamento, anterior: cheioAnt.faturamento } : undefined
+    const serieDia = serieDaTendencia({ comCheio: !!faturamentoCheio, bruta: serieBruta, liquida: serieLiquida })
     return (
       <>
         <PainelIndicadores
-          entrada={{ kpis, kpisAnt, papel, isVendedor, motoMaisVendida, conciliacaoPendentes, faturamentoOS, faixasOTE, descontos }}
-          serieDia={serieDia}
-          abaixoDaManchete={abaixoDaManchete}
+          entrada={{
+            kpis, kpisAnt, papel, isVendedor, motoMaisVendida, conciliacaoPendentes, faturamentoOS, faixasOTE, descontos,
+            faturamentoCheio,
+            liquidoDoVendedor: liquidoVend && liquidoVendAnt ? { atual: liquidoVend.faturamento, anterior: liquidoVendAnt.faturamento } : undefined,
+          }}
+          serieDia={serieDia ?? undefined}
+          abaixoDaManchete={cardMeta ? (
+            <>
+              <MetaVendedorCard card={cardMeta} rotuloMes={MESES[hoje.mes - 1].toLowerCase()} />
+              {abaixoDaManchete}
+            </>
+          ) : abaixoDaManchete}
         />
         {isVendedor && (
           <SimuladorComissaoOTE faixas={faixasOTE} comissaoPercentual={comissaoPercentual} valorInicial={kpis.faturamento} />
@@ -431,6 +453,8 @@ export default async function DashboardPage({
     ? [params.loja]
     : lojaIdsPermitidos
 
+  // Quem vende e está na própria tela vê a visão do vendedor; sócio sem filtro ou com outro vendedor vê a padrão (#469).
+  const { visao, vendedorNaTela, atencao } = escopoDaTela({ isVendedor, isAdmin, isAuxAdm, filtroVendedor: isAdmin ? params.vendedor : usuario.id, usuarioId: usuario.id })
   const filtros: Filtros = {
     dataInicio,
     dataFim,
@@ -438,7 +462,7 @@ export default async function DashboardPage({
     // que os filtros das queries apliquem "inArray([])" e não vazem dados de outros grupos.
     // Não-admin sem loja associada (caso legado/defensivo) preserva undefined = sem filtro.
     lojaId: (isAdmin || usuario.lojaId) ? lojaIds : undefined,
-    vendedorId: isAdmin ? params.vendedor : (isVendedor ? usuario.id : undefined),
+    vendedorId: visao === 'vendedor' ? usuario.id : (isAdmin ? params.vendedor : undefined),
   }
 
   const filtrosAnt: Filtros = {
@@ -453,7 +477,7 @@ export default async function DashboardPage({
   const filtroKey = `${dataInicio}_${dataFim}-${lojaIds.join(',')}-${filtros.vendedorId ?? ''}`
 
   const [lojasOpts, vendedoresOpts] = await withTimeout(
-    Promise.all([listarLojasDoGrupoAtivo(usuario), getGrupoAtivo(usuario).then(g => getVendedoresOpts(g.id))]),
+    Promise.all([listarLojasDoGrupoAtivo(usuario), getGrupoAtivo(usuario).then(g => listarUsuariosDoGrupo(g.id, { papeis: PAPEIS_VENDE }))]),
     8000,
   )
 
@@ -484,6 +508,7 @@ export default async function DashboardPage({
             filtros={filtros}
             filtrosAnt={filtrosAnt}
             usuario={usuario}
+            visao={visao}
             // Logo abaixo da manchete: é a primeira coisa que o Cesar quer ver ao abrir.
             abaixoDaManchete={contasDoMes && (
               <SectionErrorBoundary label="as contas a pagar">
@@ -496,7 +521,7 @@ export default async function DashboardPage({
         </Suspense>
       </SectionErrorBoundary>
       {/* Requer atenção (#281): pendências à esquerda, fábrica à direita; cada bloco carrega sozinho. */}
-      {(isVendedor || isAdmin || isAuxAdm) && (
+      {atencao && (
         <Secao titulo="Requer atenção" escondeVazia>
           <div className="grid gap-x-8 lg:grid-cols-[3fr_2fr]">
             <div className="min-w-0">
@@ -509,7 +534,7 @@ export default async function DashboardPage({
               )}
               <SectionErrorBoundary label="as pendências de contrato e checklist">
                 <Suspense fallback={null}>
-                  <PendenciasDocumentosSection usuario={usuario} isVendedor={isVendedor} isAdmin={isAdmin} />
+                  <PendenciasDocumentosSection usuario={usuario} isVendedor={vendedorNaTela} isAdmin={isAdmin} />
                 </Suspense>
               </SectionErrorBoundary>
             </div>
@@ -544,7 +569,7 @@ export default async function DashboardPage({
 
       <SectionErrorBoundary key={`graficos-${filtroKey}`} label="os gráficos">
         <Suspense fallback={<SectionSkeleton rows={2} />}>
-          <GraficosSection filtros={filtros} filtrosAnt={filtrosAnt} isAdmin={isAdmin} isVendedor={isVendedor} />
+          <GraficosSection filtros={filtros} filtrosAnt={filtrosAnt} isAdmin={isAdmin} isVendedor={vendedorNaTela} />
         </Suspense>
       </SectionErrorBoundary>
 
@@ -555,14 +580,14 @@ export default async function DashboardPage({
             nomeOriginal={usuario.papel === 'admin_geral'}
             filtrosRanking={filtrosRanking}
             podeVerTodosDescontos={isAdmin || isAuxAdm}
-            vendedorAtualId={isVendedor ? usuario.id : undefined}
+            vendedorAtualId={vendedorNaTela ? usuario.id : undefined}
           />
         </Suspense>
       </SectionErrorBoundary>
 
       <SectionErrorBoundary key={`tabelas-${filtroKey}`} label="as tabelas">
         <Suspense fallback={<SectionSkeleton rows={2} />}>
-          <TabelasSection filtros={filtros} lojaId={filtros.lojaId} mecanicoId={mecanicoId} isVendedor={isVendedor} />
+          <TabelasSection filtros={filtros} lojaId={filtros.lojaId} mecanicoId={mecanicoId} isVendedor={vendedorNaTela} />
         </Suspense>
       </SectionErrorBoundary>
     </div>

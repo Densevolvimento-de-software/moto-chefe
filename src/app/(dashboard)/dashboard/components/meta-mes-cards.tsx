@@ -8,14 +8,14 @@ type Props = {
   vendidoHoje: number
 }
 
-const SITUACAO = {
+export const SITUACAO = {
   batida:   { rotulo: 'Meta batida',     cor: 'text-primary-text', barra: 'bg-primary' },
   acima:    { rotulo: 'Acima do ritmo',  cor: 'text-primary-text', barra: 'bg-primary' },
   no_ritmo: { rotulo: 'No ritmo',        cor: 'text-foreground',   barra: 'bg-chart-3' },
   abaixo:   { rotulo: 'Abaixo do ritmo', cor: 'text-warning',      barra: 'bg-warning' },
 } as const
 
-const brl = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 })
+export const brl = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 })
 
 /** Compacto para a projeção e para os números da lista: R$ 1,84 mi, R$ 312 mil. */
 const brlCurto = (v: number) => {
@@ -26,7 +26,7 @@ const brlCurto = (v: number) => {
 
 const pct = (v: number) => `${v.toLocaleString('pt-BR', { maximumFractionDigits: 0 })}%`
 
-function Celula({ rotulo, children, nota }: { rotulo: string; children: React.ReactNode; nota?: React.ReactNode }) {
+export function Celula({ rotulo, children, nota }: { rotulo: string; children: React.ReactNode; nota?: React.ReactNode }) {
   return (
     // Celular e tablet: 2 colunas (a 2ª sem borda à direita); desktop: as 4 numa linha.
     <div className="min-w-0 border-b border-border px-4 py-3 odd:border-r lg:border-b-0 lg:border-r lg:last:border-r-0">

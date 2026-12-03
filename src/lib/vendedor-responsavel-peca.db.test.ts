@@ -175,6 +175,15 @@ test('papel que não vende peça (mecânico do grupo) não pode ser o responsáv
   assert.deepEqual(await estadoDaLoja(c), SEM_MEXER(10))
 })
 
+test('vendedor desativado do próprio grupo não pode ser o responsável: recusado e nada grava', async () => {
+  const c = await novaConta()
+  const desligadoId = await semearUsuario(db, c, { papel: 'vendedor', rotulo: 'desligado', comGrupo: true, comConta: true })
+  await db.execute(sql`update usuarios set ativo = false where id = ${desligadoId}`)
+  entrarComo(c, 'aux_adm')
+  assert.deepEqual(await pecas.registrarVendaPecaAction(venda(c, { vendedorId: desligadoId })), { ok: false, erro: NAO_ENCONTRADO })
+  assert.deepEqual(await estadoDaLoja(c), SEM_MEXER(10))
+})
+
 test('quem não é admin e forja o vendedorId: o id é ignorado e a venda sai no nome dele', async () => {
   const c = await novaConta()
   entrarComo(c, 'vendedor')

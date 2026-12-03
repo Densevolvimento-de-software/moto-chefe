@@ -3,6 +3,7 @@
 export const LIBERACOES_GRADUAIS = [
   { chave: 'despesas_conta_outro_cnpj', nome: 'Despesas: conta de outro CNPJ' },
   { chave: 'orcamento_pecas', nome: 'Orçamento de peças' },
+  { chave: 'pendencias_checklist', nome: 'Pendências de checklist' },
 ] as const
 
 export type ChaveLiberacao = (typeof LIBERACOES_GRADUAIS)[number]['chave']

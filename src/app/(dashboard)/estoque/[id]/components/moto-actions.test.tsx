@@ -41,7 +41,7 @@ const MOTO = {
   reservaValorTotal: null, reservaClienteNome: null, reservaClienteCpf: null, reservaClienteCelular: null,
   reservaClienteEmail: null, reservaClienteCep: null, reservaClienteLogradouro: null, reservaClienteNumero: null,
   reservaClienteComplemento: null, reservaClienteBairro: null, reservaClienteCidade: null, reservaClienteEstado: null,
-  reservaVendedorId: null, reservaMeioPagamento: null, reservaCartaoOperadora: null, reservaCartaoParcelas: null,
+  reservaVendedorId: null, reservaVendedorNome: null, reservaMeioPagamento: null, reservaCartaoOperadora: null, reservaCartaoParcelas: null,
   reservaPagamentos: null,
 }
 

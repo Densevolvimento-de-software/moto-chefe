@@ -18,6 +18,7 @@ import { calcStatusMultiPagamento, type StatusConc } from '@/lib/conciliacao-sta
 import type { DescontoDaVenda } from '@/lib/queries/descontos'
 import { PAPEIS_QUE_CANCELAM_VENDA } from '@/lib/cancelar-venda'
 import { podeGerirConciliacao } from '@/lib/conciliacao-papeis'
+import { comPessoaGravada } from '@/lib/pessoas-gravadas'
 
 const podeGarantia = new Set(['admin_geral', 'admin_socio', 'aux_adm'])
 
@@ -51,6 +52,7 @@ type Props = {
   podeForcar: boolean
   /** Lojas cujas vendas o usuário edita, pela regra do servidor (podeEditarVendaDaLoja). */
   lojasEditaveis: ReadonlySet<string>
+  /** Quem pode ser escolhido (ativos). A pessoa gravada em cada venda entra só na edição dela. */
   vendedores: { id: string; nome: string }[]
   /** Origens ativas do grupo, para corrigir a origem na edição. */
   origens: OrigemParaEscolher[]
@@ -94,7 +96,7 @@ function AcoesVenda({ v, papel, podeForcar, lojasEditaveis, vendedores, origens,
           <EditarVendaDialog
             venda={v}
             papel={papel}
-            vendedores={vendedores}
+            vendedores={comPessoaGravada(vendedores, { id: v.vendedorId, nome: v.vendedorNome })}
             origens={origens}
             gatilho={abrir => <button type="button" onClick={abrir} className={botaoGrade}><Pencil className="size-4 text-muted-foreground" /> Editar</button>}
           />

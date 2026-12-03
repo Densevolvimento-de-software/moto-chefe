@@ -46,9 +46,7 @@ async function lojaDoGrupo(lojaId: string, grupoId: string, exec: Executor): Pro
 /** Responsável da placa: usuário ativo do grupo (mesma posse do seletor, dentro da Conta). */
 async function responsavelDoGrupo(usuarioId: string, grupoId: string, exec: Executor): Promise<boolean> {
   const doGrupo = await listarUsuariosDoGrupo(grupoId, {}, exec)
-  if (!doGrupo.some(u => u.id === usuarioId)) return false
-  const [u] = await exec.select({ ativo: usuarios.ativo }).from(usuarios).where(eq(usuarios.id, usuarioId)).limit(1)
-  return u?.ativo === true
+  return doGrupo.some(u => u.id === usuarioId)
 }
 
 export async function salvarChaveGoogle(
@@ -297,11 +295,6 @@ export async function painelAvaliacoes(
     listarUsuariosDoGrupo(grupoId, {}, exec),
   ])
 
-  const ativos = doGrupo.length
-    ? new Set((await exec.select({ id: usuarios.id }).from(usuarios)
-        .where(and(eq(usuarios.ativo, true), sql`${usuarios.id} = any(${sql.param(doGrupo.map(u => u.id))}::uuid[])`))).map(u => u.id))
-    : new Set<string>()
-
   const placasPainel: PlacaPainel[] = placas.map(p => ({
     ...p,
     toquesMes: somar(toquesPlacaMes.filter(t => t.placaId === p.id)),
@@ -325,7 +318,7 @@ export async function painelAvaliacoes(
     placas: placasPainel,
     porResponsavel: [...porResponsavel.values()]
       .sort((a, b) => (b.toques.nfc + b.toques.qr) - (a.toques.nfc + a.toques.qr) || a.nome.localeCompare(b.nome)),
-    responsaveis: doGrupo.filter(u => ativos.has(u.id)),
+    responsaveis: doGrupo,
     lojas: linhas.map(l => {
       const fotos = historico.filter(h => h.lojaId === l.lojaId)
       const primeira = fotos[0]
