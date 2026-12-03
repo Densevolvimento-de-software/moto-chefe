@@ -1,18 +1,8 @@
 import { plural } from '@/lib/texto'
 import type { CardMeta } from '@/lib/meta-vendedor-card'
-import { SITUACAO, brl as brlInteiro } from './meta-mes-cards'
+import { Celula, SITUACAO, brl as brlInteiro } from './meta-mes-cards'
 
 type Props = { card: CardMeta; rotuloMes: string }
-
-function Celula({ rotulo, valor, nota }: { rotulo: string; valor: string; nota?: string }) {
-  return (
-    <div className="min-w-0 border-b border-border px-4 py-3 odd:border-r lg:border-b-0 lg:border-r lg:last:border-r-0">
-      <p className="text-xs text-muted-foreground">{rotulo}</p>
-      <p className="mt-0.5 text-xl font-bold tabular-nums text-foreground">{valor}</p>
-      {nota && <p className="mt-0.5 text-xs text-muted-foreground">{nota}</p>}
-    </div>
-  )
-}
 
 // Um cartão só, no lugar da faixa do topo. Os números vêm de meta-vendedor-card.ts; aqui só se escolhe o texto.
 export function MetaVendedorCard({ card, rotuloMes }: Props) {
@@ -31,10 +21,10 @@ export function MetaVendedorCard({ card, rotuloMes }: Props) {
         {ritmo && <span className={`text-xs font-semibold ${ritmo.cor}`}>{ritmo.rotulo}</span>}
       </div>
       <div className="mt-2 grid grid-cols-2 lg:grid-cols-4">
-        <Celula rotulo="Meta do mês" valor={brlInteiro(card.meta)} />
-        <Celula rotulo="Já vendi" valor={brlInteiro(card.vendido)} />
-        <Celula rotulo="Falta" valor={brlInteiro(card.faltam)} />
-        <Celula rotulo="Por dia" valor={porDia.valor} nota={porDia.nota} />
+        <Celula rotulo="Meta do mês">{brlInteiro(card.meta)}</Celula>
+        <Celula rotulo="Já vendi">{brlInteiro(card.vendido)}</Celula>
+        <Celula rotulo="Falta">{brlInteiro(card.faltam)}</Celula>
+        <Celula rotulo="Por dia" nota={porDia.nota}>{porDia.valor}</Celula>
       </div>
       <div
         role="progressbar"

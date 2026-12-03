@@ -26,7 +26,7 @@ const brlCurto = (v: number) => {
 
 const pct = (v: number) => `${v.toLocaleString('pt-BR', { maximumFractionDigits: 0 })}%`
 
-function Celula({ rotulo, children, nota }: { rotulo: string; children: React.ReactNode; nota?: React.ReactNode }) {
+export function Celula({ rotulo, children, nota }: { rotulo: string; children: React.ReactNode; nota?: React.ReactNode }) {
   return (
     // Celular e tablet: 2 colunas (a 2ª sem borda à direita); desktop: as 4 numa linha.
     <div className="min-w-0 border-b border-border px-4 py-3 odd:border-r lg:border-b-0 lg:border-r lg:last:border-r-0">
