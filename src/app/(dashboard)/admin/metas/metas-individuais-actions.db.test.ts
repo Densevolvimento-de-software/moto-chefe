@@ -295,3 +295,75 @@ test('admin de outra Conta lê só o próprio grupo: a meta gravada na Conta A n
   assert.equal(lida.ok, true)
   assert.ok(lida.ok && !lida.dados.linhas.some(l => l.usuarioId === vendedor || l.meta === 15000))
 })
+
+// Lote da tela (#443): um mês inteiro numa chamada, tudo ou nada. Mesma fronteira mockada da ação de uma meta.
+const metaDoMesNoBanco = async (grupoId: string, usuarioId: string, ano: number, mes: number) => {
+  const linhas = await execRows(sql`select valor_meta::numeric as valor from metas_individuais
+    where grupo_id = ${grupoId} and usuario_id = ${usuarioId} and ano = ${ano} and mes = ${mes}`)
+  return linhas.length === 0 ? null : Number((linhas[0] as { valor: string }).valor)
+}
+
+test('lote: admin_socio grava o mês de vendedores do grupo numa chamada; a leitura devolve os dois', async () => {
+  const { a, admin, vendedor, outroVendedor } = await semearPar()
+  await ligar(a.grupoId)
+  logadoComo = admin
+  const lote = [{ usuarioId: vendedor, valor: 15000 }, { usuarioId: outroVendedor, valor: 9000 }]
+  assert.deepEqual(await actions.salvarMetasIndividuaisDoMesAction(MES.ano, MES.mes, lote), { ok: true, dados: undefined })
+  assert.equal(await metaNoBanco(a.grupoId, vendedor), 15000)
+  assert.equal(await metaNoBanco(a.grupoId, outroVendedor), 9000)
+})
+
+test('lote: valor vazio apaga só a meta daquele vendedor no mês; o colega e o mês seguinte ficam', async () => {
+  const { a, admin, vendedor, outroVendedor } = await semearPar()
+  await ligar(a.grupoId)
+  logadoComo = admin
+  await actions.salvarMetasIndividuaisDoMesAction(2027, 1, [{ usuarioId: vendedor, valor: 4000 }])
+  await actions.salvarMetasIndividuaisDoMesAction(MES.ano, MES.mes, [{ usuarioId: vendedor, valor: 15000 }, { usuarioId: outroVendedor, valor: 9000 }])
+  assert.deepEqual(await actions.salvarMetasIndividuaisDoMesAction(MES.ano, MES.mes, [{ usuarioId: vendedor, valor: '' }, { usuarioId: outroVendedor, valor: 9500 }]), { ok: true, dados: undefined })
+  assert.equal(await metaDoMesNoBanco(a.grupoId, vendedor, MES.ano, MES.mes), null)
+  assert.equal(await metaDoMesNoBanco(a.grupoId, outroVendedor, MES.ano, MES.mes), 9500)
+  assert.equal(await metaDoMesNoBanco(a.grupoId, vendedor, 2027, 1), 4000)
+})
+
+test('lote: uma linha de vendedor de outra Conta recusa o lote inteiro; a linha válida do mesmo lote não grava', async () => {
+  const { a, admin, vendedor, vendedorDeFora } = await semearPar()
+  await ligar(a.grupoId)
+  logadoComo = admin
+  const lote = [{ usuarioId: vendedor, valor: 15000 }, { usuarioId: vendedorDeFora, valor: 9000 }]
+  assert.deepEqual(await actions.salvarMetasIndividuaisDoMesAction(MES.ano, MES.mes, lote), { ok: false, erro: 'Vendedor não encontrado' })
+  assert.equal(await metaNoBanco(a.grupoId, vendedor), null)
+})
+
+test('lote: uma linha com valor inválido recusa o lote inteiro; nenhuma linha grava', async () => {
+  const { a, admin, vendedor, outroVendedor } = await semearPar()
+  await ligar(a.grupoId)
+  logadoComo = admin
+  const lote = [{ usuarioId: vendedor, valor: 15000 }, { usuarioId: outroVendedor, valor: -1 }]
+  assert.deepEqual(await actions.salvarMetasIndividuaisDoMesAction(MES.ano, MES.mes, lote),
+    { ok: false, erro: 'Meta inválida: informe um valor em reais, sem negativo' })
+  assert.equal(await metaNoBanco(a.grupoId, vendedor), null)
+})
+
+test('lote: aux_adm recebe "Sem permissão" e nada grava; opção desligada recusa com a frase do grupo', async () => {
+  const { a, vendedor } = await semearPar()
+  const aux = await semearUsuario(db, a, { papel: 'aux_adm', rotulo: `aux-${sufixo()}`, comConta: true })
+  logadoComo = aux
+  await ligar(a.grupoId)
+  assert.deepEqual(await actions.salvarMetasIndividuaisDoMesAction(MES.ano, MES.mes, [{ usuarioId: vendedor, valor: 15000 }]), { ok: false, erro: 'Sem permissão' })
+  await ligar(a.grupoId, false)
+  logadoComo = (await semearUsuario(db, a, { papel: 'admin_socio', rotulo: `adm2-${sufixo()}`, comConta: true }))
+  assert.deepEqual(await actions.salvarMetasIndividuaisDoMesAction(MES.ano, MES.mes, [{ usuarioId: vendedor, valor: 15000 }]),
+    { ok: false, erro: 'As metas individuais não estão ligadas para este grupo' })
+  assert.equal(await metaNoBanco(a.grupoId, vendedor), null)
+})
+
+test('lote: campo forjado numa linha (grupo de outra Conta) é ignorado; a linha sai no grupo da sessão', async () => {
+  const { a, b, admin, vendedor } = await semearPar()
+  await ligar(a.grupoId)
+  logadoComo = admin
+  const forjada = { usuarioId: vendedor, valor: 15000, grupoId: b.grupoId, atualizadoPor: randomUUID() }
+  assert.deepEqual(await actions.salvarMetasIndividuaisDoMesAction(MES.ano, MES.mes, [forjada]), { ok: true, dados: undefined })
+  assert.equal(await metaNoBanco(a.grupoId, vendedor), 15000)
+  const [autor] = await execRows(sql`select atualizado_por as autor from metas_individuais where grupo_id = ${a.grupoId} and usuario_id = ${vendedor}`)
+  assert.equal((autor as { autor: string }).autor, admin)
+})
