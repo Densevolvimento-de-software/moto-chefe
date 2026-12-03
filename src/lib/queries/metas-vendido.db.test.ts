@@ -38,7 +38,7 @@ async function conciliar(grupoId: string, vendaId: string, bruto: number, liquid
     values (${grupoId}, 'cielo', '2026-12-10', ${randomUUID()}, ${bruto}, ${liquido}, 'credito', ${vendaId}, true)`)
 }
 
-test('venda com taxa da maquininha conta o valor cheio (10000, líquido 9700); venda sem conciliação conta o cheio também', async () => {
+test('meta soma o valor cheio: venda com taxa (10000, líquido 9700) mais venda sem conciliação (5000)', async () => {
   const base = await semearContaBase(db, { prefixo: 'MET442L', nome: sufixo(), cnpj: cnpj() })
   const v = await semearVendedor(base, 'liq')
   const comCartao = await venda(base, v, '2026-12-10 12:00:00-03', 10000)
