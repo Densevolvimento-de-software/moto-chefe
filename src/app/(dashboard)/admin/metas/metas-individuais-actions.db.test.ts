@@ -321,14 +321,15 @@ test('lote: valor vazio apaga só a meta daquele vendedor no mês; o colega e o 
   const { a, admin, vendedor, outroVendedor } = await semearPar()
   await ligar(a.grupoId)
   logadoComo = admin
-  // Mês seguinte semeado direto no banco: a action só grava o mês corrente (r2 D8).
+  // Mês seguinte (derivado do corrente de Brasília, não fixo) semeado direto no banco: a action só grava o mês corrente.
+  const seguinte = MES.mes === 12 ? { ano: MES.ano + 1, mes: 1 } : { ano: MES.ano, mes: MES.mes + 1 }
   await db.execute(sql`insert into metas_individuais (grupo_id, usuario_id, ano, mes, valor_meta, atualizado_por)
-    values (${a.grupoId}, ${vendedor}, 2027, 1, 4000, ${admin})`)
+    values (${a.grupoId}, ${vendedor}, ${seguinte.ano}, ${seguinte.mes}, 4000, ${admin})`)
   await actions.salvarMetasIndividuaisDoMesAction(MES.ano, MES.mes, [{ usuarioId: vendedor, valor: 15000 }, { usuarioId: outroVendedor, valor: 9000 }])
   assert.deepEqual(await actions.salvarMetasIndividuaisDoMesAction(MES.ano, MES.mes, [{ usuarioId: vendedor, valor: '' }, { usuarioId: outroVendedor, valor: 9500 }]), { ok: true, dados: undefined })
   assert.equal(await metaDoMesNoBanco(a.grupoId, vendedor, MES.ano, MES.mes), null)
   assert.equal(await metaDoMesNoBanco(a.grupoId, outroVendedor, MES.ano, MES.mes), 9500)
-  assert.equal(await metaDoMesNoBanco(a.grupoId, vendedor, 2027, 1), 4000)
+  assert.equal(await metaDoMesNoBanco(a.grupoId, vendedor, seguinte.ano, seguinte.mes), 4000)
 })
 
 test('lote: uma linha de vendedor de outra Conta recusa o lote inteiro; a linha válida do mesmo lote não grava', async () => {
