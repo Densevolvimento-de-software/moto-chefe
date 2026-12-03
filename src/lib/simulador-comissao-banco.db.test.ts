@@ -6,7 +6,7 @@ import { sql } from 'drizzle-orm'
 import { apagarContasSemeadas, semearContaBase, semearUsuario } from '@/test/semear-conta'
 
 const url = process.env.TEST_DATABASE_URL
-if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
+if (!url) throw new Error('TEST_DATABASE_URL não definida: este teste só roda num Postgres descartável')
 if (!['localhost', '127.0.0.1'].includes(new URL(url).hostname)) {
   throw new Error('TEST_DATABASE_URL precisa ser loopback (Postgres descartável)')
 }
