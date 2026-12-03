@@ -216,6 +216,25 @@ type Props = {
   descontos?: Map<string, DescontoDaVenda>
 }
 
+/** Topo do cartão: com a chave desligada, é o de antes (nº e data à esquerda, loja à direita). */
+function TopoDoCartao({ venda: v }: { venda: VendaComDetalhes }) {
+  return (
+    <span data-testid="topo-cartao" className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+      {v.checklistLiberada ? (
+        <>
+          <span className="min-w-0 truncate">#{v.numero} · {data(v.dataVenda)} · {v.lojaNome}</span>
+          <SeloChecklist sinal={v.checklistSinal} />
+        </>
+      ) : (
+        <>
+          <span>#{v.numero} · {data(v.dataVenda)}</span>
+          <span className="truncate">{v.lojaNome}</span>
+        </>
+      )}
+    </span>
+  )
+}
+
 /** Vendas no celular/tablet: cartão com as etapas; o toque abre a gaveta com o painel da venda. */
 export function CartoesVendas({ itens, acoes, onAbrirNf, podeConciliacao, descontos }: Props) {
   // Guarda só o id: depois de uma action, o revalidatePath traz a venda nova e a gaveta mostra ela.
@@ -236,10 +255,7 @@ export function CartoesVendas({ itens, acoes, onAbrirNf, podeConciliacao, descon
             onClick={() => setAbertaId(v.id)}
             className="block w-full rounded-2xl border border-border bg-card p-4 text-left shadow-sm hover:bg-muted"
           >
-            <span className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-              <span className="min-w-0 truncate">#{v.numero} · {data(v.dataVenda)} · {v.lojaNome}</span>
-              <SeloChecklist sinal={v.checklistSinal} />
-            </span>
+            <TopoDoCartao venda={v} />
             <span className="mt-1 flex items-end justify-between gap-3">
               <span className="min-w-0">
                 <span className="block truncate font-semibold">{v.modelo}</span>

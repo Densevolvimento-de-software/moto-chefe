@@ -183,10 +183,14 @@ export function VendasTable(props: Props) {
                   <TableCell className="max-w-48 truncate">{v.clienteNome}</TableCell>
                   <TableCell className="whitespace-nowrap text-muted-foreground">{v.vendedorNome}</TableCell>
                   <TableCell>
-                    <span className="flex items-center gap-2">
+                    {v.checklistLiberada ? (
+                      <span className="flex items-center gap-2">
+                        <EtapasMini v={v} status={status} podeConciliacao={podeConciliacao} />
+                        <SeloChecklist sinal={v.checklistSinal} />
+                      </span>
+                    ) : (
                       <EtapasMini v={v} status={status} podeConciliacao={podeConciliacao} />
-                      <SeloChecklist sinal={v.checklistSinal} />
-                    </span>
+                    )}
                   </TableCell>
                   <TableCell className="text-right font-semibold whitespace-nowrap tabular-nums">{moeda(v.valor)}</TableCell>
                   <TableCell>

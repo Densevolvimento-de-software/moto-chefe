@@ -81,13 +81,16 @@ async function semearVenda(c: Conta, { vendedorId, dataVenda, docs = [], alvo = 
 
 type Usuario = { id: string; papel: string }
 
-// Lê a lista como a página lê (consulta + casca) e devolve o sinal da venda pedida.
-async function sinalDaVenda(usuario: Usuario, lojaId: string, vendaId: string) {
+// Lê a lista como a página lê (consulta + casca) e devolve a linha da venda pedida.
+async function linhaDaVenda(usuario: Usuario, lojaId: string, vendaId: string) {
   const linhas = await checklistDasVendas(usuario, await listarVendas({ lojaId: [lojaId] }))
   const linha = linhas.find(v => v.id === vendaId)
   assert.ok(linha, 'a venda deveria estar na lista da loja')
-  return linha.checklistSinal
+  return linha
 }
+
+const sinalDaVenda = async (usuario: Usuario, lojaId: string, vendaId: string) =>
+  (await linhaDaVenda(usuario, lojaId, vendaId)).checklistSinal
 
 const PENDENCIA_DE_UM = { tipo: 'pendencia', itensNao: 1 }
 
@@ -133,15 +136,17 @@ test('com a liberação ligada na loja, aux_adm, admin e o próprio vendedor vee
   for (const usuario of [{ id: c.aux, papel: 'aux_adm' }, { id: c.socio, papel: 'admin_socio' }, { id: c.vendedorA, papel: 'vendedor' }]) {
     assert.deepEqual(await sinalDaVenda(usuario, c.base.lojaId, venda), PENDENCIA_DE_UM, usuario.papel)
   }
+  assert.equal((await linhaDaVenda({ id: c.aux, papel: 'aux_adm' }, c.base.lojaId, venda)).checklistLiberada, true)
 })
 
-test('com a liberação desligada, nenhum papel vê o sinal, nem o vendedor da própria venda', async () => {
+test('com a liberação desligada, nenhum papel vê o sinal, nem o vendedor da própria venda, e a linha marca a chave desligada', async () => {
   const c = await semearConta()
   await desligarLiberacao(db, CHAVE)
   const venda = await semearVenda(c, { vendedorId: c.vendedorA, dataVenda: APOS_O_CORTE, docs: [{ respostas: COM_NAO, assinadoEm: ASSINADA_EM }] })
   for (const usuario of [{ id: c.aux, papel: 'aux_adm' }, { id: c.socio, papel: 'admin_socio' }, { id: c.vendedorA, papel: 'vendedor' }]) {
     assert.equal(await sinalDaVenda(usuario, c.base.lojaId, venda), null, usuario.papel)
   }
+  assert.equal((await linhaDaVenda({ id: c.aux, papel: 'aux_adm' }, c.base.lojaId, venda)).checklistLiberada, false)
 })
 
 test('a liberação vale pela loja da venda: venda de loja de grupo desligado fica sem sinal, mesmo com o grupo ativo ligado', async () => {

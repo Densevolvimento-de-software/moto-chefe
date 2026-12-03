@@ -22,7 +22,7 @@ const VENDA = {
   chassi: '9C2KC2200NR001234', cor: 'Preta', lojaNome: 'Varginha', vendedorNome: 'Carlos Lima',
   contratoStatus: 'assinado', checklistStatus: 'assinado', nfLiberadaEm: null, notaFiscalSaida: '4512',
   valor: '12990.00', pagamentos: [], conciliadoValor: 0, pixConciliadoValor: 0, statusConciliacao: 'pendente',
-  lojaId: 'loja-1', motoId: 'moto-1', clienteNome: 'Mariana Alves', checklistSinal: null,
+  lojaId: 'loja-1', motoId: 'moto-1', clienteNome: 'Mariana Alves', checklistSinal: null, checklistLiberada: true,
 } as unknown as VendaComDetalhes
 
 const comSinal = (checklistSinal: SinalChecklist): VendaComDetalhes => ({ ...VENDA, checklistSinal } as VendaComDetalhes)
@@ -87,7 +87,9 @@ async function montarLista(vendas: VendaComDetalhes[]) {
 
 const linhaDaTabela = () => document.querySelector('tbody tr')?.textContent ?? ''
 // O cartão do celular é o botão que mostra o número da venda.
-const cartaoDoCelular = () => [...document.querySelectorAll('button')].find(b => b.textContent?.includes('#31601'))?.textContent ?? ''
+const cartaoDoCelularEl = () => [...document.querySelectorAll('button')].find(b => b.textContent?.includes('#31601')) as HTMLElement
+const cartaoDoCelular = () => cartaoDoCelularEl()?.textContent ?? ''
+const topoDoCartao = () => cartaoDoCelularEl().querySelector('[data-testid="topo-cartao"]') as HTMLElement
 const textoDoPainel = () => document.querySelector(PAINEL)?.textContent ?? ''
 
 test('venda com pendência mostra o selo Checklist na linha do desktop e no cartão do celular', async () => {
@@ -101,6 +103,21 @@ test('venda sem pendência não mostra o selo, nem no desktop nem no celular', a
   const t = await montarLista([comSinal(null)])
   assert.doesNotMatch(linhaDaTabela(), /Checklist/)
   assert.doesNotMatch(cartaoDoCelular(), /Checklist/)
+  await t.desmontar()
+})
+
+test('chave desligada: o topo do cartão do celular fica como antes, com a loja à direita e sem selo', async () => {
+  const t = await montarLista([{ ...VENDA, checklistLiberada: false, checklistSinal: null } as VendaComDetalhes])
+  const dataDaVenda = new Date(VENDA.dataVenda).toLocaleDateString('pt-BR')
+  assert.deepEqual([...topoDoCartao().children].map(c => c.textContent), [`#31601 · ${dataDaVenda}`, 'Varginha'])
+  await t.desmontar()
+})
+
+test('chave desligada: a linha Checklist do painel mostra o estado do documento, como antes', async () => {
+  const t = await montarLista([{ ...VENDA, checklistLiberada: false, checklistSinal: null, checklistStatus: 'pendente' } as VendaComDetalhes])
+  await t.clicarNaPrimeiraLinha()
+  assert.match(textoDoPainel(), /Aguardando o cliente/)
+  assert.doesNotMatch(textoDoPainel(), /Checklist em papel|Checklist não assinada/)
   await t.desmontar()
 })
 

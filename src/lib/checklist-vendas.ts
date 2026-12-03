@@ -4,7 +4,11 @@ import { liberadaParaLoja } from '@/lib/liberacao-gradual'
 // A consulta devolve o sinal sem filtro. Só esta casca põe na linha o que o usuário pode ver.
 export type VendaComSinalBruto = { lojaId: string; vendedorId: string; checklistSinalBruto: SinalChecklist }
 
-export type VendaComChecklist<T extends VendaComSinalBruto> = Omit<T, 'checklistSinalBruto'> & { checklistSinal: SinalChecklist }
+export type VendaComChecklist<T extends VendaComSinalBruto> = Omit<T, 'checklistSinalBruto'> & {
+  checklistSinal: SinalChecklist
+  // Chave ligada na loja da venda: a tela só muda o layout do cartão com ela ligada.
+  checklistLiberada: boolean
+}
 
 // A liberação vale pela loja da venda, não pelo grupo ativo da sessão (ADR-0022).
 async function lojasLiberadas(lojaIds: readonly string[]): Promise<ReadonlySet<string>> {
@@ -27,5 +31,6 @@ export async function checklistDasVendas<T extends VendaComSinalBruto>(
       vendedorId: v.vendedorId,
       liberada: liberadas.has(v.lojaId),
     }),
+    checklistLiberada: liberadas.has(v.lojaId),
   }))
 }
