@@ -1,7 +1,7 @@
 import { ADMINS } from '@/lib/navegacao'
 
 /** Só admin vê o grupo inteiro. Papel extra não entra aqui de propósito: sem ele, o escopo falha fechado. */
-export function veEGrupoInteiro(papel: string): boolean {
+export function veOGrupoInteiro(papel: string): boolean {
   return ADMINS.some(p => p === papel)
 }
 
@@ -10,6 +10,6 @@ export function veEGrupoInteiro(papel: string): boolean {
  * Sem loja = lista vazia, nunca a base toda (#328 Garantias; #449 Pendências).
  */
 export function escopoDeLojas(usuario: { papel: string; lojaId: string | null }, lojasDoGrupo: readonly string[], lojaPedida?: string): string[] {
-  if (!veEGrupoInteiro(usuario.papel)) return usuario.lojaId ? [usuario.lojaId] : []
+  if (!veOGrupoInteiro(usuario.papel)) return usuario.lojaId ? [usuario.lojaId] : []
   return lojaPedida && lojasDoGrupo.includes(lojaPedida) ? [lojaPedida] : [...lojasDoGrupo]
 }
