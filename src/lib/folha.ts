@@ -59,13 +59,15 @@ export function isTipoAjuste(v: string): v is TipoAjuste {
 }
 
 export type TotaisBase = {
-  /** motos vendidas pela própria pessoa (líquido de cartão) */
+  /** motos da pessoa na base da forma do mês: valor cheio na forma 1, líquido de cartão nas demais */
   propriasMotos: number
+  /** motos da pessoa líquidas de cartão: base do OTE, em qualquer forma */
+  propriasMotosLiquidas: number
   /** peças vendidas pela própria pessoa (avulsas + peças das OS que ela abriu) */
   propriasPecas: number
   /** mão de obra das OS concluídas em que a pessoa foi o mecânico */
   propriosServicos: number
-  /** motos vendidas pela loja da pessoa */
+  /** motos da loja da pessoa, na base da forma do mês */
   lojaMotos: number
   /** peças vendidas pela loja da pessoa */
   lojaPecas: number
@@ -146,7 +148,34 @@ export type RegraCalculada = {
   valorBase: number
   /** percentual aplicado sobre valorBase. */
   valor: number
+  /** Base de motos já em valor cheio (forma 1). A tela e a impressão marcam isso. */
+  baseCheia: boolean
   descricao: string | null
+}
+
+// Bases que pegam motos: o `padrao` pega motos só para vendedor, como em resolverBaseComissao.
+export function baseEhDeMotos(base: string, papel: string): boolean {
+  switch (base) {
+    case 'proprias_motos':
+    case 'loja_motos':
+    case 'loja_total':
+      return true
+    case 'proprias_pecas':
+    case 'proprios_servicos':
+    case 'loja_pecas':
+    case 'loja_servicos':
+      return false
+    case 'padrao':
+    default:
+      return papel === 'vendedor'
+  }
+}
+
+/** A base com o sufixo de valor cheio, quando for o caso. `loja_total` só tem as motos em cheio. */
+export function rotuloDaBase(base: string, baseCheia: boolean): string {
+  const rotulo = labelDaBase(base).toLowerCase()
+  if (!baseCheia) return rotulo
+  return base === 'loja_total' ? `${rotulo} (motos a valor cheio)` : `${rotulo} (valor cheio)`
 }
 
 export type ResultadoRegras = {
@@ -171,6 +200,7 @@ export function calcularRegrasFolha(
   papel: string,
   totais: TotaisBase,
   mes: string,
+  motosEmCheio = false,
 ): ResultadoRegras {
   const detalhes: RegraCalculada[] = []
   let comissao = 0
@@ -190,6 +220,7 @@ export function calcularRegrasFolha(
       percentual,
       valorBase,
       valor,
+      baseCheia: motosEmCheio && baseEhDeMotos(regra.base, papel),
       descricao: regra.descricao,
     })
 

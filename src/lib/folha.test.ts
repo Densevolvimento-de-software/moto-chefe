@@ -3,11 +3,13 @@ import assert from 'node:assert/strict'
 import {
   resolverBaseComissao, ehBaseDeMotoPropria, isBaseComissao, isTipoAjuste, isTipoRegra,
   regraVigenteNoMes, calcularRegrasFolha, type TotaisBase, type RegraFolha,
+  baseEhDeMotos, rotuloDaBase,
 } from './folha'
 import { temPapel } from './auth'
 
 const TOTAIS: TotaisBase = {
   propriasMotos:    100,
+  propriasMotosLiquidas: 100,
   propriasPecas:    200,
   propriosServicos: 300,
   lojaMotos:        1000,
@@ -242,4 +244,22 @@ test('moto própria: tabela fixa de base por papel', () => {
     ['loja_total', 'vendedor', false],
   ]
   for (const [base, papel, sim] of esperado) assert.equal(ehBaseDeMotoPropria(base, papel), sim, `${base}/${papel}`)
+})
+
+// ── Forma 1 (#514): quais bases pegam motos, e o sufixo que a tela e a impressão mostram ──
+
+test('baseEhDeMotos: as bases de motos e o padrão do vendedor pegam motos', () => {
+  for (const [base, papel] of [['proprias_motos', 'aux_adm'], ['loja_motos', 'aux_adm'], ['loja_total', 'aux_adm'], ['padrao', 'vendedor']] as const) {
+    assert.equal(baseEhDeMotos(base, papel), true, `${base}/${papel}`)
+  }
+  for (const [base, papel] of [['padrao', 'aux_adm'], ['padrao', 'mecanico'], ['proprios_servicos', 'mecanico'], ['proprias_pecas', 'aux_adm']] as const) {
+    assert.equal(baseEhDeMotos(base, papel), false, `${base}/${papel}`)
+  }
+})
+
+test('rotuloDaBase: o sufixo de valor cheio entra só quando a base está em cheio', () => {
+  assert.equal(rotuloDaBase('proprias_motos', true), 'motos vendidas por ele (valor cheio)')
+  assert.equal(rotuloDaBase('loja_total', true), 'tudo que a loja vendeu (motos a valor cheio)')
+  assert.equal(rotuloDaBase('proprias_motos', false), 'motos vendidas por ele')
+  assert.equal(rotuloDaBase('proprias_pecas', false), 'peças vendidas por ele')
 })

@@ -20,6 +20,8 @@ import { inicioDoDiaBrt, fimDoDiaBrt } from '@/lib/data-venda'
 import { valorLiquidoDaComissaoExpr } from './valor-liquido'
 import { calcularPremiacao } from '@/lib/premiacao'
 import { calcularRegrasFolha, type TotaisBase, type RegraFolha, type RegraCalculada } from '@/lib/folha'
+import { formaVigenteNoMes, type FormaComissao, type LinhaDeForma } from '@/lib/comissao-forma'
+import { linhasDoGrupo } from '@/lib/comissao-forma-banco'
 import { temPapel } from '@/lib/auth'
 
 // As colunas que o cálculo e a tela de regras leem, de folha_regras_comissao. Quem lê regra de comissão usa esta lista.
@@ -37,16 +39,19 @@ export const colunasDaRegraFolha = {
 export type DadosFolha = {
   /** 'YYYY-MM' do recorte. A vigência das regras é resolvida contra ele. */
   mes: string
+  /** Linhas da forma da comissão do grupo (#514). Sem linha, o grupo está sem forma. */
+  formaLinhas: LinhaDeForma[]
   funcionarios: { id: string; nome: string; papel: string; papeisExtras: string[] | null; lojaId: string | null; lojaNome: string }[]
   configs: { usuarioId: string; salario: string; ajudaCusto: string | null; adiantamentoFixo: string | null; ativo: boolean }[]
   /** Regras de comissão/premiação de todo o grupo. A vigência é filtrada no cálculo. */
   regras: RegraFolha[]
   faixas: { id: string; valorMinimoVendas: string; premiacao: string }[]
-  vendasPorVendedor: { vendedorId: string; total: string }[]
+  /** `total` é o líquido da comissão; `bruto` é o valor cheio. Só a forma 1 lê o `bruto`. */
+  vendasPorVendedor: { vendedorId: string; total: string; bruto: string }[]
   pecasPorVendedor: { vendedorId: string; total: string }[]
   osPorMecanico: { mecanicoId: string | null; total: string }[]
   osPecasPorAbertaPor: { abertaPor: string; total: string }[]
-  motosPorLoja: { lojaId: string; total: string }[]
+  motosPorLoja: { lojaId: string; total: string; bruto: string }[]
   pecasPorLoja: { lojaId: string; total: string }[]
   osPecasPorLoja: { lojaId: string; total: string }[]
   /** Mão de obra das OS concluídas, por loja. Base 'loja_servicos'. */
@@ -91,6 +96,8 @@ export type FuncionarioFolha = {
 }
 
 export type FolhaDoMes = {
+  /** Forma da comissão que valeu no mês: é ela que diz a base das motos e o texto da impressão. */
+  formaDoMes: FormaComissao
   todos: FuncionarioFolha[]
   ativos: FuncionarioFolha[]
   totais: {
@@ -137,7 +144,7 @@ export async function buscarDadosFolha({
   const [
     funcionarios, configs, faixas, vendasPorVendedor, pecasPorVendedor, osPorMecanico, osPecasPorAbertaPor,
     motosPorLoja, pecasPorLoja, osPecasPorLoja, servicosPorLoja, regras, ajustes, adiantamentos,
-    valoresReais, lojasDoGrupo, funcionariosGrupo,
+    valoresReais, lojasDoGrupo, funcionariosGrupo, formaLinhas,
   ] = await Promise.all([
     db
       .select({
@@ -160,6 +167,7 @@ export async function buscarDadosFolha({
       .select({
         vendedorId: vendas.vendedorId,
         total: sql<string>`COALESCE(SUM(${valorLiquidoDaComissaoExpr()}), 0)`,
+        bruto: sql<string>`COALESCE(SUM(${vendas.valor}::numeric), 0)`,
       })
       .from(vendas)
       .where(and(
@@ -226,6 +234,7 @@ export async function buscarDadosFolha({
       .select({
         lojaId: vendas.lojaId,
         total: sql<string>`COALESCE(SUM(${valorLiquidoDaComissaoExpr()}), 0)`,
+        bruto: sql<string>`COALESCE(SUM(${vendas.valor}::numeric), 0)`,
       })
       .from(vendas)
       .innerJoin(usuarios, eq(vendas.vendedorId, usuarios.id))
@@ -357,10 +366,13 @@ export async function buscarDadosFolha({
       .select({ id: usuarios.id, nome: usuarios.nome, lojaId: usuarios.lojaId })
       .from(usuarios)
       .where(inArray(usuarios.lojaId, lojaIdsGrupo)),
+
+    // A forma é do grupo (ADR-0025): a leitura filtra pelo grupo, e a Conta de outro grupo não entra.
+    linhasDoGrupo(db, grupoId),
   ])
 
   return {
-    mes,
+    mes, formaLinhas,
     funcionarios, configs, faixas, vendasPorVendedor, pecasPorVendedor, osPorMecanico, osPecasPorAbertaPor,
     motosPorLoja, pecasPorLoja, osPecasPorLoja, servicosPorLoja, regras, ajustes, adiantamentos,
     valoresReais,
@@ -371,7 +383,10 @@ export async function buscarDadosFolha({
 /** Aplica as regras de comissão, premiação e totais. Pura: não toca no banco. */
 export function agregarFolha(dados: DadosFolha): FolhaDoMes {
   const configPorUsuario = new Map(dados.configs.map(c => [c.usuarioId, c]))
+  const formaDoMes = formaVigenteNoMes(dados.formaLinhas, dados.mes)
+  const motosEmCheio = formaDoMes === 'forma_1'
   const vendasPorId = new Map(dados.vendasPorVendedor.map(v => [v.vendedorId, parseFloat(v.total)]))
+  const vendasCheiasPorId = new Map(dados.vendasPorVendedor.map(v => [v.vendedorId, parseFloat(v.bruto)]))
   const osPorId = new Map(dados.osPorMecanico.filter(o => o.mecanicoId).map(o => [o.mecanicoId as string, parseFloat(o.total)]))
   const osPecasPorId = new Map(dados.osPecasPorAbertaPor.map(o => [o.abertaPor, parseFloat(o.total)]))
   const pecasPorId = new Map(
@@ -383,6 +398,7 @@ export function agregarFolha(dados: DadosFolha): FolhaDoMes {
   }
 
   const motosPorLojaId = new Map(dados.motosPorLoja.map(l => [l.lojaId, parseFloat(l.total)]))
+  const motosCheiasPorLojaId = new Map(dados.motosPorLoja.map(l => [l.lojaId, parseFloat(l.bruto)]))
   const servicosPorLojaId = new Map(dados.servicosPorLoja.map(l => [l.lojaId, parseFloat(l.total)]))
   const pecasPorLojaId = new Map(dados.pecasPorLoja.map(l => [l.lojaId, parseFloat(l.total)]))
   for (const l of dados.osPecasPorLoja) {
@@ -399,8 +415,11 @@ export function agregarFolha(dados: DadosFolha): FolhaDoMes {
   for (const a of dados.ajustes) {
     const valor = parseFloat(a.valor)
     if (a.tipo === 'motos') {
+      // Ajuste de moto conta nas duas bases: no cheio (forma 1) e no líquido (OTE e demais formas).
       somar(motosPorLojaId, a.lojaId, valor)
+      somar(motosCheiasPorLojaId, a.lojaId, valor)
       somar(vendasPorId, a.usuarioId, valor)
+      somar(vendasCheiasPorId, a.usuarioId, valor)
     } else if (a.tipo === 'pecas') {
       somar(pecasPorLojaId, a.lojaId, valor)
       somar(pecasPorId, a.usuarioId, valor)
@@ -436,23 +455,25 @@ export function agregarFolha(dados: DadosFolha): FolhaDoMes {
     const ativo = config?.ativo ?? true
 
     const totais: TotaisBase = {
-      propriasMotos:    vendasPorId.get(f.id) ?? 0,
-      propriasPecas:    pecasPorId.get(f.id) ?? 0,
-      propriosServicos: osPorId.get(f.id) ?? 0,
-      lojaMotos:        f.lojaId ? (motosPorLojaId.get(f.lojaId) ?? 0) : 0,
-      lojaPecas:        f.lojaId ? (pecasPorLojaId.get(f.lojaId) ?? 0) : 0,
-      lojaServicos:     f.lojaId ? (servicosPorLojaId.get(f.lojaId) ?? 0) : 0,
+      propriasMotos:          (motosEmCheio ? vendasCheiasPorId : vendasPorId).get(f.id) ?? 0,
+      propriasMotosLiquidas:  vendasPorId.get(f.id) ?? 0,
+      propriasPecas:          pecasPorId.get(f.id) ?? 0,
+      propriosServicos:       osPorId.get(f.id) ?? 0,
+      lojaMotos:              f.lojaId ? ((motosEmCheio ? motosCheiasPorLojaId : motosPorLojaId).get(f.lojaId) ?? 0) : 0,
+      lojaPecas:              f.lojaId ? (pecasPorLojaId.get(f.lojaId) ?? 0) : 0,
+      lojaServicos:           f.lojaId ? (servicosPorLojaId.get(f.lojaId) ?? 0) : 0,
     }
 
     // Uma pessoa pode ter várias regras, de comissão e de premiação (migração 0076).
-    const aplicadas = calcularRegrasFolha(regrasPorUsuario.get(f.id) ?? [], f.papel, totais, dados.mes)
+    const aplicadas = calcularRegrasFolha(regrasPorUsuario.get(f.id) ?? [], f.papel, totais, dados.mes, motosEmCheio)
     const comissao = aplicadas.comissao
 
     // Faixa OTE é outro mecanismo: valor fixo em R$ por faixa atingida, só para
     // vendedor, e sempre sobre as motos que a própria pessoa vendeu — nunca sobre a
     // base das regras, senão quem tem base de loja tiraria prêmio sobre o
-    // faturamento inteiro. As duas premiações se somam.
-    const premiacaoFaixa = temPapel(f, 'vendedor') ? calcularPremiacao(totais.propriasMotos, dados.faixas) : 0
+    // faturamento inteiro. As duas premiações se somam. Fica no líquido em qualquer
+    // forma (ADR-0025): a forma 1 muda a base da comissão, não a da faixa.
+    const premiacaoFaixa = temPapel(f, 'vendedor') ? calcularPremiacao(totais.propriasMotosLiquidas, dados.faixas) : 0
     const premiacao = premiacaoFaixa + aplicadas.premiacao
     // Vale fixo e adiantamento avulso se somam: quem tem vale de R$ 500 e pegou
     // mais R$ 300 num mês desconta R$ 800 naquele mês.
@@ -499,6 +520,7 @@ export function agregarFolha(dados: DadosFolha): FolhaDoMes {
   const reaisInformados = ativos.filter(f => f.valorReal !== null).length
 
   return {
+    formaDoMes,
     todos,
     ativos,
     totais: {
