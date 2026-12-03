@@ -4,6 +4,7 @@ import { metasLoja } from '@/lib/db/schema'
 import { and, eq, inArray } from 'drizzle-orm'
 import { getUsuarioLogado } from '@/lib/auth'
 import { listarLojaIdsDoGrupoAtivo } from '@/lib/grupo'
+import { lerMes } from '@/lib/metas-individuais'
 import { revalidatePath } from 'next/cache'
 
 // aux_adm entra junto: é quem toca a loja no dia a dia e cobra a meta.
@@ -25,8 +26,8 @@ export async function salvarMetasDoMesAction(
   const usuario = await getUsuarioLogado()
   if (!PAPEIS.includes(usuario.papel)) throw new Error('Sem permissão')
 
-  if (!Number.isInteger(ano) || ano < 2020 || ano > 2100) throw new Error('Ano inválido')
-  if (!Number.isInteger(mes) || mes < 1 || mes > 12) throw new Error('Mês inválido')
+  const periodo = lerMes(ano, mes)
+  if (!periodo.ok) throw new Error(periodo.erro)
 
   const lojaIdsGrupo = new Set(await listarLojaIdsDoGrupoAtivo(usuario))
   const forasteira = linhas.find(l => !lojaIdsGrupo.has(l.lojaId))
