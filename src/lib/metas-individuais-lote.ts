@@ -15,9 +15,8 @@ function montarPedido(linha: unknown, periodo: { ano: number; mes: number }): un
 }
 
 /**
- * Tudo ou nada: uma linha inválida recusa o lote inteiro e nenhum pedido sai. Ano e mês vêm do pedido: a tela
- * manda o mês corrente, mas a action aceita qualquer mês válido. Cada linha leva o mesmo ano e mês. Vendedor
- * repetido no lote é pedido inválido.
+ * Tudo ou nada: uma linha inválida recusa o lote inteiro e nenhum pedido sai. A action confere o mês com
+ * conferirMesCorrente antes de chamar esta função. Cada linha leva o mesmo ano e mês. Vendedor repetido é pedido inválido.
  */
 export function lerLoteDeMetas(ano: unknown, mes: unknown, linhas: unknown): LeituraDoLote {
   if (!Array.isArray(linhas)) return { ok: false, erro: MENSAGEM_PEDIDO_INVALIDO }
