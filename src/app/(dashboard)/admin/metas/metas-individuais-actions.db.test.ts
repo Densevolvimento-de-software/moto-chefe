@@ -250,6 +250,21 @@ test('cookie grupoAtivo forjado com o grupo da Conta B: o admin da A grava no pr
   assert.ok(lida.ok && lida.dados.linhas.every(l => l.usuarioId !== vendedorDeFora))
 })
 
+test('usuário com cargo de papel base vendedor lê a própria meta, como na lista; não lê a do colega', async () => {
+  const { a, admin, outroVendedor } = await semearPar()
+  await ligar(a.grupoId)
+  const [cargo] = await execRows(sql`insert into cargos (conta_id, nome, papel_base) values (${a.contaId}, ${`Cargo ${sufixo()}`}, 'vendedor') returning id`)
+  const [comCargo] = (await execRows(sql`insert into usuarios (id, nome, email, papel, loja_id, grupos_acesso, conta_id, cargo_id)
+    values (gen_random_uuid(), ${`Com cargo ${sufixo()}`}, ${`comcargo-${sufixo()}@teste.invalid`}, 'cargo', ${a.lojaId}, '{}'::uuid[], ${a.contaId}, ${(cargo as { id: string }).id})
+    returning id`)) as { id: string }[]
+  logadoComo = admin
+  await actions.salvarMetaIndividualAction({ usuarioId: comCargo.id, ...MES, valor: 8000 })
+  await actions.salvarMetaIndividualAction({ usuarioId: outroVendedor, ...MES, valor: 9000 })
+  logadoComo = comCargo.id
+  const lida = await actions.metasIndividuaisDoMesAction(MES.ano, MES.mes)
+  assert.deepEqual(lida.ok && lida.dados.linhas.map(l => [l.usuarioId, l.meta]), [[comCargo.id, 8000]])
+})
+
 test('usuário sem grupo: a leitura vem vazia com a função desligada, e a gravação diz que está desligada', async () => {
   const { a, vendedor } = await semearPar()
   await ligar(a.grupoId)
