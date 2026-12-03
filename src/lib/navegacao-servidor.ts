@@ -2,16 +2,23 @@
 // aqui, pelo grupo ativo; os demais guards seguem síncronos, sem regras próprias.
 import { ITENS, itensDoMenu, podeAcessar, type ItemNav, type RegrasProprias, type UsuarioNav } from '@/lib/navegacao'
 import { liberadaNaSessao } from '@/lib/liberacao-gradual-uso'
+import { opcaoLigadaNaSessao } from '@/lib/metas-individuais-acesso'
 
 // lojaId e contaId: o grupo ativo (liberação gradual) sai da loja e da Conta de quem pede.
 export type UsuarioServidor = UsuarioNav & { email: string; lojaId: string | null; contaId: string | null }
 
 const SEM_REGRAS_PROPRIAS = {}
 
+// Opção do grupo (#443): hoje só metas individuais. Outra opção pede a sua própria leitura aqui.
 async function regrasDoUsuario(usuario: UsuarioServidor): Promise<RegrasProprias> {
   const comLiberacao = ITENS.flatMap(i => (i.liberacao ? [{ id: i.id, chave: i.liberacao }] : []))
   const liberadas = await Promise.all(comLiberacao.map(({ chave }) => liberadaNaSessao(usuario, chave)))
-  return Object.fromEntries(comLiberacao.map(({ id }, n) => [id, liberadas[n]]))
+  const comOpcao = ITENS.flatMap(i => (i.opcaoDoGrupo ? [i.id] : []))
+  const opcaoLigada = comOpcao.length > 0 && (await opcaoLigadaNaSessao(usuario))
+  return {
+    ...Object.fromEntries(comLiberacao.map(({ id }, n) => [id, liberadas[n]])),
+    ...Object.fromEntries(comOpcao.map(id => [id, opcaoLigada])),
+  }
 }
 
 export async function itensDoUsuario(usuario: UsuarioServidor): Promise<ItemNav[]> {

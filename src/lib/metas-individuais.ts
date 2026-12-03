@@ -13,6 +13,9 @@ export type LeituraDoPedido = { ok: true; pedido: PedidoDeMeta } | { ok: false; 
 const PAPEIS_QUE_DEFINEM = ['admin_geral', 'admin_socio']
 const LIMITE_DA_META = 9_999_999_999.99 // numeric(12,2) do banco
 
+// Menu, página e action usam esta rota (#443): a tela de definir as metas do mês, em Gestão > Metas.
+export const ROTA_DEFINIR_METAS_INDIVIDUAIS = '/admin/metas/individuais'
+
 export const MENSAGEM_PEDIDO_INVALIDO = 'Pedido inválido'
 // A mesma frase para id que não é do grupo e id inexistente: a resposta não revela que a pessoa existe.
 export const MENSAGEM_VENDEDOR_NAO_ENCONTRADO = 'Vendedor não encontrado'
