@@ -20,7 +20,7 @@ const ROTULO: Record<Categoria, string> = {
 
 // Venda inventada só para a prévia: nenhum dado de cliente de verdade.
 const VENDA_EXEMPLO: DadosDocumento = {
-  vendaId: 'exemplo', clienteNome: 'Maria Exemplo', clienteCpf: '52998224725', clienteEmail: 'maria@exemplo.com',
+  vendaId: 'exemplo', clienteNome: 'Pessoa Exemplo', clienteCpf: '52998224725', clienteEmail: 'pessoa@exemplo.com',
   clienteEndereco: 'Rua das Flores, nº 10, Centro, Cidade Exemplo/MG', vendedoraRazaoSocial: 'EMPRESA EXEMPLO LTDA.',
   vendedoraCnpj: '11222333000181', vendedoraEndereco: 'Avenida Exemplo, nº 100, Centro, Cidade Exemplo/MG',
   cidadeSede: 'Cidade Exemplo', comarcaForo: 'Cidade Exemplo, Minas Gerais', lojaNome: 'Loja Exemplo',

@@ -112,7 +112,7 @@ async function blingRequest(grupoId: string, method: string, path: string, body?
         const municipioErro = fields.some((f) => /municipio|munic/i.test(f.msg ?? ''))
         if (municipioErro) {
           throw new Error(
-            `${msgs}. Para corrigir: edite a venda, ajuste o campo Cidade para o nome exato do município (ex: "Poços de Caldas") e tente novamente. Se persistir, deixe o campo Cidade em branco.`
+            `${msgs}. Para corrigir: edite a venda, ajuste o campo Cidade para o nome exato do município (como consta no IBGE) e tente novamente. Se persistir, deixe o campo Cidade em branco.`
           )
         }
         throw new Error(msgs)

@@ -240,7 +240,7 @@ function FormUsuario({
         <TabsContent value="dados" className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div className="space-y-1.5 sm:col-span-2">
             <Label>Nome completo</Label>
-            <Input value={nome} onChange={e => setNome(e.target.value)} placeholder="Ex: João da Silva" />
+            <Input value={nome} onChange={e => setNome(e.target.value)} placeholder="Ex: Nome Sobrenome" />
           </div>
           <div className="space-y-1.5 sm:col-span-2">
             <Label>E-mail</Label>

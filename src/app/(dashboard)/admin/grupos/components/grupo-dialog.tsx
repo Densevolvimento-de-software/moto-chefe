@@ -234,11 +234,11 @@ export function GrupoDialog({ modo, inicial, contas = [], open, onOpenChange }: 
               <Input
                 value={cidadeSede}
                 onChange={e => setCidadeSede(e.target.value)}
-                placeholder="Pouso Alegre"
+                placeholder="Cidade"
                 className="h-9 text-sm"
               />
               <p className="text-[11px] text-muted-foreground">
-                Sai no fecho do contrato ("Pouso Alegre, 11/08/2026"), independente da loja que vendeu.
+                Sai no fecho do contrato ("Cidade, dd/mm/aaaa"), independente da loja que vendeu.
               </p>
             </div>
             <div className="space-y-1.5">
@@ -246,7 +246,7 @@ export function GrupoDialog({ modo, inicial, contas = [], open, onOpenChange }: 
               <Input
                 value={comarcaForo}
                 onChange={e => setComarcaForo(e.target.value)}
-                placeholder="Pouso Alegre, Minas Gerais"
+                placeholder="Cidade, UF"
                 className="h-9 text-sm"
               />
             </div>

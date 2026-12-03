@@ -97,7 +97,7 @@ export function EventoDialog({ open, onOpenChange, modo, evento, dataInicial, ca
         <div className="space-y-4 py-1 max-h-[70vh] overflow-y-auto">
           <div className="space-y-1.5">
             <Label>Título <span className="text-destructive">*</span></Label>
-            <Input value={form.titulo} onChange={e => set('titulo', e.target.value)} placeholder="Ex.: Vencimento aluguel, Aniversário do João" />
+            <Input value={form.titulo} onChange={e => set('titulo', e.target.value)} placeholder="Ex.: Vencimento aluguel, Aniversário do cliente" />
           </div>
 
           <div className="space-y-1.5">

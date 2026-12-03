@@ -73,7 +73,7 @@ function OrigemDialog({
         <div className="space-y-4">
           <div className="space-y-1">
             <Label>Nome</Label>
-            <Input value={nome} onChange={e => setNome(e.target.value)} placeholder="Instagram, Feira de Varginha…" />
+            <Input value={nome} onChange={e => setNome(e.target.value)} placeholder="Instagram, Feira da cidade…" />
           </div>
           <div className="space-y-1">
             <Label>Tipo</Label>
