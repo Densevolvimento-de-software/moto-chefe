@@ -250,6 +250,7 @@ release (ADR-0022, termo no `CONTEXT.md`).
 - Ação sobre venda, OS ou peça: o grupo da **loja do registro**, por `liberadaParaLoja(chave, lojaId)`
   (`src/lib/liberacao-gradual.ts`). `exigirLiberacaoAcao` não serve aí. O `lojaId` sai do registro
   lido no servidor, nunca do pedido.
+- Chave fiscal da NF de moto (`nf_ano_revisao`, #498) decide pelo grupo emissor, o que comprou a moto (exceção do ADR-0022).
 - Usuário sem grupo enxerga a função desligada (`liberadaNaSessao` trata `UsuarioSemGrupo` num ponto só);
   qualquer outra falha estoura, não vira "o item sumiu".
 - A mudança vale em até 30 segundos por servidor (`JANELA_LIBERACOES_MS`). Tela aberta segue até a
