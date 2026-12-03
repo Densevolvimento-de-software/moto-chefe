@@ -1,16 +1,12 @@
 // Consulta da lista da aba Orçamentos (#421, 3b-1). Esta casca lê o banco e o relógio; as regras (quem vê o quê, texto do
 // prazo, busca por número, tamanho da página) estão em src/lib/orcamento-pecas-lista.ts e em orcamento-pecas-prazo.ts.
-import { and, count, desc, eq, gte, ilike, inArray, or, sql } from 'drizzle-orm'
-import type { getUsuarioLogado } from '@/lib/auth'
+import { and, count, desc, eq, ilike, or, sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { lojas, orcamentosPecas, orcamentosPecasItens, usuarios } from '@/lib/db/schema'
 import { hojeBrt } from '@/lib/data-venda'
-import { getGrupoAtivo, listarLojaIdsDoGrupoAtivo } from '@/lib/grupo'
-import { inicioDaVigencia } from '@/lib/orcamento-pecas-prazo'
-import { lojasVisiveis, numeroDaBusca, TAMANHO_PAGINA_ORCAMENTOS, textoDoPrazoEm } from '@/lib/orcamento-pecas-lista'
-import { escolheLojaDoEstoque } from './papeis'
+import { numeroDaBusca, TAMANHO_PAGINA_ORCAMENTOS, textoDoPrazoEm } from '@/lib/orcamento-pecas-lista'
+import { condicaoDoEscopo, escopoDoUsuario, type Usuario } from './orcamentos-pecas-escopo'
 
-type Usuario = Awaited<ReturnType<typeof getUsuarioLogado>>
 export type FiltrosDaLista = { q?: string; pagina?: number }
 
 export type LinhaDaLista = {
@@ -31,15 +27,10 @@ const subTotal = sql<string>`(select coalesce(sum(i.quantidade * i.valor_unitari
 const subItens = sql<string | null>`(select string_agg(i.descricao || ' x' || i.quantidade, ', ' order by i.posicao) from ${orcamentosPecasItens} i
   where i.orcamento_id = ${sql.raw('"orcamentos_pecas"."id"')})`
 
-/** Vigente = última alteração dentro dos 7 dias. Vale na consulta, antes de a rotina de exclusão (3d) rodar. */
-function condicoes(grupoId: string, lojaIds: readonly string[], busca: string, hoje: string) {
+function condicaoDaBusca(busca: string) {
+  if (!busca) return undefined
   const numero = numeroDaBusca(busca)
-  return and(
-    eq(orcamentosPecas.grupoId, grupoId),
-    inArray(orcamentosPecas.lojaId, [...lojaIds]),
-    gte(orcamentosPecas.alteradoEm, inicioDaVigencia(hoje)),
-    busca ? or(ilike(orcamentosPecas.clienteNome, `%${busca}%`), numero !== null ? eq(orcamentosPecas.numero, numero) : undefined) : undefined,
-  )
+  return or(ilike(orcamentosPecas.clienteNome, `%${busca}%`), numero !== null ? eq(orcamentosPecas.numero, numero) : undefined)
 }
 
 const paginaValida = (p?: number) => (p !== undefined && Number.isInteger(p) && p >= 1 ? p : 1)
@@ -48,11 +39,10 @@ export async function listarOrcamentosPecas(usuario: Usuario, filtros: FiltrosDa
   const pagina = paginaValida(filtros.pagina)
   const busca = filtros.q?.trim() ?? ''
   const hoje = hojeBrt()
-  const grupo = await getGrupoAtivo(usuario)
-  const lojaIds = lojasVisiveis(escolheLojaDoEstoque(usuario.papel), usuario.lojaId, await listarLojaIdsDoGrupoAtivo(usuario))
-  if (lojaIds.length === 0) return { itens: [], total: 0, pagina, pageSize: TAMANHO_PAGINA_ORCAMENTOS }
+  const escopo = await escopoDoUsuario(usuario)
+  if (!escopo) return { itens: [], total: 0, pagina, pageSize: TAMANHO_PAGINA_ORCAMENTOS }
 
-  const onde = condicoes(grupo.id, lojaIds, busca, hoje)
+  const onde = and(condicaoDoEscopo(escopo, hoje), condicaoDaBusca(busca))
   const [{ total }] = await db.select({ total: count() }).from(orcamentosPecas).where(onde)
   const linhas = await db.select({
     id: orcamentosPecas.id,
