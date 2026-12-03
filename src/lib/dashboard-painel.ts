@@ -144,6 +144,6 @@ export function escopoDaTela({ isVendedor, isAdmin, isAuxAdm, filtroVendedor, us
 
 // Tendência da manchete (#469): a mesma base do número ao lado. Com o faturamento cheio, a bruta; a líquida
 // só entra no vendedor sem meta, que mostra o líquido; sem vendedor (liquida nula), vale a bruta.
-export function serieDaTendencia<T>({ comCheio, bruta, liquida }: { comCheio: boolean; bruta: T; liquida: T | null }): T {
+export function serieDaTendencia<T>({ comCheio, bruta, liquida }: { comCheio: boolean; bruta: T | null; liquida: T | null }): T | null {
   return comCheio ? bruta : (liquida ?? bruta)
 }

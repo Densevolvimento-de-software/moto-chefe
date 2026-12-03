@@ -80,6 +80,8 @@ async function KpiSection({
   const kpiOpts = isVendedor ? { useLiquidoValue: true } : undefined
   try {
     const hoje = hojeEmBrasilia()
+    // O card vem primeiro: as consultas do cheio e da série bruta só rodam quando ele aparece (#444).
+    const cardP = isVendedor ? getGrupoAtivo(usuario).then(g => cardDoVendedorNoMes(g.id, usuario.id, hoje.ano, hoje.mes, hoje.dia)) : Promise.resolve(null)
     const [kpis, kpisAnt, motoMaisVendida, conciliacaoPendentes, faturamentoOS, faixasOTE, config, descontos, serieBruta, serieLiquida, cardMeta, cheio, cheioAnt, liquidoVend, liquidoVendAnt] = await withTimeout(
       Promise.all([
         getKPIs(filtros, kpiOpts),
@@ -97,14 +99,15 @@ async function KpiSection({
         (isAdmin || isAuxAdm || isVendedor)
           ? totalDescontos({ ...filtros, vendedorId: filtros.vendedorId ? [filtros.vendedorId] : undefined })
           : Promise.resolve(undefined),
-        vendasPorDia(filtros, false),
+        // A bruta roda com o card ou fora do vendedor: é a base da tendência quando o cheio aparece.
+        cardP.then(c => (c || !isVendedor) ? vendasPorDia(filtros, false) : null),
         // Só o vendedor tem a série líquida; sem ela, a bruta serve (sócio e admin).
         isVendedor ? vendasPorDia(filtros, true) : Promise.resolve(null),
         // Meta individual (#444): só o vendedor, com a opção do grupo ligada e meta no mês; senão, nulo.
-        isVendedor ? getGrupoAtivo(usuario).then(g => cardDoVendedorNoMes(g.id, usuario.id, hoje.ano, hoje.mes, hoje.dia)) : Promise.resolve(null),
-        // Faixa do vendedor com meta (#444): o cheio do período, na função do KPI, sem a opção de líquido.
-        isVendedor ? getKPIs(filtros) : Promise.resolve(null),
-        isVendedor ? getKPIs(filtrosAnt) : Promise.resolve(null),
+        cardP,
+        // Faixa do vendedor com meta (#444): o cheio do período, na função do KPI, só com o card.
+        cardP.then(c => c ? getKPIs(filtros) : null),
+        cardP.then(c => c ? getKPIs(filtrosAnt) : null),
         // Sócio com um vendedor escolhido: o líquido dele (base da comissão), no lugar do ticket médio.
         !isVendedor && filtros.vendedorId ? getKPIs(filtros, { useLiquidoValue: true }) : Promise.resolve(null),
         !isVendedor && filtros.vendedorId ? getKPIs(filtrosAnt, { useLiquidoValue: true }) : Promise.resolve(null),
@@ -122,7 +125,7 @@ async function KpiSection({
             faturamentoCheio,
             liquidoDoVendedor: liquidoVend && liquidoVendAnt ? { atual: liquidoVend.faturamento, anterior: liquidoVendAnt.faturamento } : undefined,
           }}
-          serieDia={serieDia}
+          serieDia={serieDia ?? undefined}
           abaixoDaManchete={cardMeta ? (
             <>
               <MetaVendedorCard card={cardMeta} rotuloMes={MESES[hoje.mes - 1].toLowerCase()} />
