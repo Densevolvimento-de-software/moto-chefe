@@ -70,3 +70,20 @@ export function lojasPermitidas(usuario: { papel: string; lojaId: string | null 
   if (ehAdminDeLojas(usuario.papel)) return lojaIdsGrupo
   return usuario.lojaId ? [usuario.lojaId] : []
 }
+
+// Filtros que a lista e a impressão mandam para listarVendas. A URL é a mesma nas duas telas.
+export type ParamsDaLista = {
+  loja?: string; modelo?: string; vendedor?: string; q?: string; nf?: string; de?: string; ate?: string; conc?: string
+}
+
+export function filtrosDaLista(params: ParamsDaLista, permitidas: string[], agora: Date) {
+  return {
+    lojaId: lojasDoFiltro(params.loja, permitidas),
+    modeloId: listaDoParametro(params.modelo),
+    vendedorId: listaDoParametro(params.vendedor),
+    chassiBusca: params.q,
+    notaFiscal: params.nf,
+    dataInicio: params.de ?? dataPadraoDoRelatorio(agora),
+    dataFim: params.ate,
+  }
+}

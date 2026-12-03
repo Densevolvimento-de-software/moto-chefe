@@ -29,7 +29,7 @@ import { descontosDasVendas } from '@/lib/queries/descontos'
 import { percentualDesconto, periodoAnteriorAoRegistro } from '@/lib/desconto'
 import { motoNaoArquivada } from '@/lib/queries/showroom'
 import { podeGerirConciliacao } from '@/lib/conciliacao-papeis'
-import { dataPadraoDoRelatorio, ehAdminDeLojas, listaDoParametro, lojasDoFiltro, podeImprimirRelatorioVendas } from '@/lib/vendas-relatorio'
+import { ehAdminDeLojas, filtrosDaLista, listaDoParametro, podeImprimirRelatorioVendas } from '@/lib/vendas-relatorio'
 import { escopoDeLojas } from '@/lib/vendas-escopo'
 import { PrintButton } from '../relatorio-fabrica/print-button'
 
@@ -99,23 +99,12 @@ export default async function VendasPage({
   const grupoAtivo = await getGrupoAtivo(usuario)
   const podeForcar = await podeForcarNoGrupo(usuario.papel, grupoAtivo.id)
   const origens = await listarOrigensAtivasDoGrupo(grupoAtivo.id)
-  const lojaValues     = lojasDoFiltro(params.loja, lojaIdsPermitidos)
-  const vendedorValues = listaDoParametro(params.vendedor)
-
-  const dataInicio = params.de  ?? dataPadraoDoRelatorio(new Date())
-  const dataFim    = params.ate ?? undefined
+  const filtros = filtrosDaLista(params, lojaIdsPermitidos, new Date())
+  const { lojaId: lojaValues, dataInicio } = filtros
 
   const [pedidos, vendasDoBanco, motosDisponiveis, lojasOpts, modelosOpts, vendedoresOpts, aprovacoesPendentes, podeAprovarValorMinimo] = await Promise.all([
     isAdmin ? listarTodosPedidos(lojaIdsGrupo) : listarPedidosPorLoja(usuario.lojaId!),
-    listarVendas({
-      lojaId:      lojaValues,
-      modeloId:    listaDoParametro(params.modelo),
-      vendedorId:  vendedorValues,
-      chassiBusca: params.q,
-      notaFiscal:  params.nf,
-      dataInicio,
-      dataFim,
-    }),
+    listarVendas(filtros),
     db
       .select({
         id:       motos.id,

@@ -6,10 +6,9 @@ import { escopoDeLojas } from '@/lib/vendas-escopo'
 import { listarVendas } from '@/lib/queries/vendas'
 import { dataEHoraBrt, dataPuraBr, diaBrt } from '@/lib/data-venda'
 import {
-  dataPadraoDoRelatorio,
   filtrarPorConciliacao,
+  filtrosDaLista,
   listaDoParametro,
-  lojasDoFiltro,
   podeImprimirRelatorioVendas,
   totalDoRelatorio,
 } from '@/lib/vendas-relatorio'
@@ -27,18 +26,11 @@ export default async function VendasImprimirPage({ searchParams }: { searchParam
     escopoDeLojas(usuario),
     listarLojasDoGrupoAtivo(usuario),
   ])
-  const lojaIds = lojasDoFiltro(params.loja, permitidas)
-  const dataInicio = params.de ?? dataPadraoDoRelatorio(new Date())
+  const filtros = filtrosDaLista(params, permitidas, new Date())
+  const lojaIds = filtros.lojaId
+  const dataInicio = filtros.dataInicio
 
-  const vendas = await listarVendas({
-    lojaId: lojaIds,
-    modeloId: listaDoParametro(params.modelo),
-    vendedorId: listaDoParametro(params.vendedor),
-    chassiBusca: params.q,
-    notaFiscal: params.nf,
-    dataInicio,
-    dataFim: params.ate,
-  })
+  const vendas = await listarVendas(filtros)
   const linhas = filtrarPorConciliacao(vendas, listaDoParametro(params.conc))
   const total = totalDoRelatorio(linhas)
 

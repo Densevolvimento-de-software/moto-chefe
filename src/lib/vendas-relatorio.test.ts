@@ -2,6 +2,7 @@ import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   dataPadraoDoRelatorio,
+  filtrosDaLista,
   filtrarPorConciliacao,
   listaDoParametro,
   lojasDoFiltro,
@@ -92,5 +93,27 @@ describe('lojasPermitidas', () => {
 
   test('usuário sem loja e sem papel de admin não vê nenhuma loja', () => {
     assert.deepEqual(lojasPermitidas({ papel: 'aux_adm', lojaId: null }, doGrupo), [])
+  })
+})
+
+describe('filtrosDaLista', () => {
+  const agora = new Date('2026-12-03T12:00:00Z')
+  const permitidas = ['loja-a', 'loja-b']
+
+  test('sem período na URL, começa 30 dias antes de hoje', () => {
+    assert.equal(filtrosDaLista({}, permitidas, agora).dataInicio, '2026-11-03')
+  })
+
+  test('com período na URL, usa o período da URL', () => {
+    const f = filtrosDaLista({ de: '2026-10-01', ate: '2026-10-31' }, permitidas, agora)
+    assert.equal(f.dataInicio, '2026-10-01')
+    assert.equal(f.dataFim, '2026-10-31')
+  })
+
+  test('loja, modelo e vendedor saem da URL com a mesma regra da lista', () => {
+    const f = filtrosDaLista({ loja: 'loja-z', modelo: 'm1,m2', vendedor: 'v1' }, permitidas, agora)
+    assert.deepEqual(f.lojaId, permitidas)
+    assert.deepEqual(f.modeloId, ['m1', 'm2'])
+    assert.deepEqual(f.vendedorId, ['v1'])
   })
 })
