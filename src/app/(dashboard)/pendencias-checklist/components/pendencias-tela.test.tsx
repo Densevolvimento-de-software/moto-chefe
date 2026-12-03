@@ -20,9 +20,9 @@ const html = (pendencias: PendenciaChecklist[]) =>
 
 test('mostra os três quadros com os números da métrica, Tratadas em zero', () => {
   const marcado = html([PENDENCIA])
-  assert.match(marcado, /Com pendência<\/dt><dd[^>]*>1<\/dd>/)
-  assert.match(marcado, /Abertas<\/dt><dd[^>]*>1<\/dd>/)
-  assert.match(marcado, /Tratadas<\/dt><dd[^>]*>0<\/dd>/)
+  assert.match(marcado, /Com pendência<\/p><p[^>]*>1<\/p>/)
+  assert.match(marcado, /Abertas<\/p><p[^>]*>1<\/p>/)
+  assert.match(marcado, /Tratadas<\/p><p[^>]*>0<\/p>/)
 })
 
 test('mostra o texto de cada item marcado NÃO, como foi gravado, na lista e no cartão', () => {

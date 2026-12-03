@@ -1,3 +1,4 @@
+import { Kpi } from '@/components/kpi'
 import { diaBrt } from '@/lib/data-venda'
 import type { PendenciaChecklist } from '@/lib/pendencias-checklist'
 
@@ -11,11 +12,11 @@ export function PendenciasTela({ metricas, pendencias }: { metricas: Metricas; p
         <p className="text-sm text-muted-foreground">Vendas com item marcado NÃO na checklist de entrega assinada.</p>
       </header>
 
-      <dl className="grid grid-cols-3 gap-3">
-        <Quadro rotulo="Com pendência" valor={metricas.comPendencia} />
-        <Quadro rotulo="Abertas" valor={metricas.abertas} destaque />
-        <Quadro rotulo="Tratadas" valor={metricas.tratadas} />
-      </dl>
+      <div className="-mx-4 flex snap-x gap-2 overflow-x-auto px-4 pb-1 lg:mx-0 lg:grid lg:grid-cols-3 lg:gap-3 lg:overflow-visible">
+        <Kpi tom="neutro" titulo="Com pendência" valor={metricas.comPendencia} />
+        <Kpi tom="aviso" titulo="Abertas" valor={metricas.abertas} />
+        <Kpi tom="neutro" titulo="Tratadas" valor={metricas.tratadas} />
+      </div>
 
       {pendencias.length === 0 ? (
         <p className="rounded-lg border border-border bg-card p-4 text-sm text-muted-foreground">Nenhuma venda com pendência.</p>
@@ -25,15 +26,6 @@ export function PendenciasTela({ metricas, pendencias }: { metricas: Metricas; p
           <CartoesDePendencias pendencias={pendencias} />
         </>
       )}
-    </div>
-  )
-}
-
-function Quadro({ rotulo, valor, destaque = false }: { rotulo: string; valor: number; destaque?: boolean }) {
-  return (
-    <div className={`rounded-lg border p-4 ${destaque ? 'border-warning bg-warning/10' : 'border-border bg-card'}`}>
-      <dt className="text-xs text-muted-foreground">{rotulo}</dt>
-      <dd className="text-2xl font-semibold text-foreground">{valor}</dd>
     </div>
   )
 }
