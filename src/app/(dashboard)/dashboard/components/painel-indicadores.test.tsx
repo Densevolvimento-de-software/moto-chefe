@@ -31,3 +31,17 @@ test('com o card da meta, a faixa fica com cheio, motos e líquido; o card entra
   assert.ok(h.indexOf('Faturamento líquido') < h.indexOf('CARD DA META'))
   assert.ok(h.includes('Premiação OTE'))
 })
+
+test('forma 2: a faixa da comissão aparece com a conta, sem a etiqueta "estimada" e sem travessão', () => {
+  const h = renderToStaticMarkup(createElement(PainelIndicadores, {
+    entrada: {
+      ...entrada, motoMaisVendida: { modelo: 'JET', total: 2 },
+      comissaoForma2: { cheio: { atual: 100000, anterior: 0 }, percentual: 1, mesInteiro: true },
+    },
+  }))
+  assert.ok(h.includes('Taxas de cartão'))
+  assert.ok(h.includes('Percentual da regra'))
+  assert.ok(h.includes('R$ 900,00'))
+  assert.ok(!h.includes('estimada'))
+  assert.ok(!h.includes('—'))
+})
