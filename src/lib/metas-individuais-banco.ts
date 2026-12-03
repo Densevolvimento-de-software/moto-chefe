@@ -37,6 +37,12 @@ async function metasDoMesDoGrupo(grupoId: string, ano: number, mes: number): Pro
   return new Map(linhas.map(l => [l.usuarioId, Number(l.valor)]))
 }
 
+/** O usuário é vendedor do grupo agora (mesma lista da tela): quem saiu do grupo ou é de outra Conta, não. */
+export async function ehVendedorDoGrupo(grupoId: string, usuarioId: string): Promise<boolean> {
+  const vendedores = await listarUsuariosDoGrupo(grupoId, { papeis: ['vendedor'] })
+  return vendedores.some(v => v.id === usuarioId)
+}
+
 /** Uma linha por vendedor do grupo: meta do mês (ou null) e já vendido líquido. Quem deixou o grupo não aparece. */
 export async function linhasDoMesDoGrupo(grupoId: string, ano: number, mes: number): Promise<LinhaDaMeta[]> {
   const [vendedores, metas, vendidos] = await Promise.all([

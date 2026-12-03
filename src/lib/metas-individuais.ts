@@ -24,7 +24,7 @@ export function podeDefinirMetas(papel: string): boolean {
   return PAPEIS_QUE_DEFINEM.includes(papel)
 }
 
-function lerMes(ano: unknown, mes: unknown): { ok: true; ano: number; mes: number } | { ok: false; erro: string } {
+export function lerMes(ano: unknown, mes: unknown): { ok: true; ano: number; mes: number } | { ok: false; erro: string } {
   if (!Number.isInteger(ano) || (ano as number) < 2020 || (ano as number) > 2100) return { ok: false, erro: MENSAGEM_ANO_INVALIDO }
   if (!Number.isInteger(mes) || (mes as number) < 1 || (mes as number) > 12) return { ok: false, erro: MENSAGEM_MES_INVALIDO }
   return { ok: true, ano: ano as number, mes: mes as number }
