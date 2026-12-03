@@ -12,6 +12,8 @@ import { apagarContasSemeadas, semearContaBase, semearUsuario, type Base } from 
  */
 export class NaoEncontrada extends Error {}
 
+export type PapelDaSessao = 'admin_socio' | 'admin_geral' | 'aux_adm' | 'vendedor'
+
 export function paginaPorConta(prefixo: string) {
   const url = process.env.TEST_DATABASE_URL
   if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) throw new Error('Use somente Postgres descartável local')
@@ -48,11 +50,17 @@ export function paginaPorConta(prefixo: string) {
       contas.push(base)
       return base
     },
-    /** HTML da página na sessão de um sócio (todo o grupo) ou de um vendedor (a loja da Conta). */
-    async renderizarComo(pagina: () => Promise<ReactNode>, base: Base, papel: 'admin_socio' | 'vendedor', rotulo: string) {
-      const socio = papel === 'admin_socio'
-      const id = await semearUsuario(db, base, { papel, rotulo, semLoja: socio, comGrupo: socio })
-      sessao = { id, papel, lojaId: socio ? null : base.lojaId, gruposAcesso: socio ? [base.grupoId] : [], contaId: base.contaId, grupoLiberado: null }
+    /**
+     * HTML da página na sessão de quem tem o papel. Admin vê o grupo inteiro (sem loja, com acesso ao grupo);
+     * os demais, a loja da Conta. `extras` vai em `papeisExtras` da sessão.
+     */
+    async renderizarComo(pagina: () => Promise<ReactNode>, base: Base, papel: PapelDaSessao, rotulo: string, extras: string[] = []) {
+      const grupoInteiro = papel === 'admin_socio' || papel === 'admin_geral'
+      const id = await semearUsuario(db, base, { papel, rotulo, semLoja: grupoInteiro, comGrupo: grupoInteiro })
+      sessao = {
+        id, papel, lojaId: grupoInteiro ? null : base.lojaId, gruposAcesso: grupoInteiro ? [base.grupoId] : [],
+        contaId: base.contaId, grupoLiberado: null, papeisExtras: extras,
+      }
       grupoNoCookie = undefined
       return renderToStaticMarkup(createElement('div', null, await pagina()))
     },
