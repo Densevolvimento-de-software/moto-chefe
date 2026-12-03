@@ -6,7 +6,7 @@ import { inicioDoDiaBrt, fimDoDiaBrt } from '@/lib/data-venda'
 import { pixCobertoSql } from '@/lib/queries/pix-coberto'
 import { podeAgirNaLoja } from '@/lib/acesso-registro'
 import { vendasComCertificadoBateria } from '@/lib/queries/certificado-bateria'
-import { sinalDoChecklist } from '@/lib/checklist-pendencia'
+import { assinadasComData, sinalDoChecklist } from '@/lib/checklist-pendencia'
 import { checklistAssinadasDaVenda } from '@/lib/queries/checklist-assinadas'
 import type { VendaComChecklist } from '@/lib/checklist-vendas'
 import { INICIO_REGRA_DOCUMENTOS } from '@/lib/pendencias-venda'
@@ -120,7 +120,7 @@ export async function listarVendas(filtros?: {
     checklistSinalBruto: sinalDoChecklist({
       desde,
       dataVenda: l.dataVenda,
-      assinadas: (checklistAssinadas ?? []).map(a => ({ ...a, assinadoEm: new Date(a.assinadoEm) })),
+      assinadas: assinadasComData(checklistAssinadas),
       naoAssinada: aguardandoCliente(l.checklistStatus),
     }),
   }))

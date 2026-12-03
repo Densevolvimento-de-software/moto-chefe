@@ -73,6 +73,11 @@ export function itensPendentes({ desde, dataVenda, assinadas }: {
   return itensMarcadosNao(checklistVigente(assinadas)?.respostas)
 }
 
+/** A subconsulta traz `assinadoEm` como texto (json); a regra compara datas. */
+export function assinadasComData(assinadas: { modo: ModoAssinatura; respostas: unknown; assinadoEm: string }[] | null): AssinaturaChecklist[] {
+  return (assinadas ?? []).map(a => ({ ...a, assinadoEm: new Date(a.assinadoEm) }))
+}
+
 /** Quem vê o sinal: sem liberação, ninguém; vendedor só o da própria venda. */
 export function sinalVisivel({ sinal, papel, usuarioId, vendedorId, liberada }: {
   sinal: SinalChecklist
