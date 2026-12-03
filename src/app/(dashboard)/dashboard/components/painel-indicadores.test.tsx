@@ -23,6 +23,10 @@ test('com o card da meta, a faixa fica com cheio, motos e líquido; o card entra
     abaixoDaManchete: createElement('p', null, 'CARD DA META'),
   }))
   assert.ok(h.includes('Faturamento líquido'))
+  // Cada rótulo com o valor da própria célula (o valor é o primeiro número depois do rótulo).
+  const valorDa = (rotulo: string) => h.slice(h.indexOf(`>${rotulo}</p>`)).match(/tabular-nums[^>]*>([^<]+)</)?.[1]
+  assert.equal(valorDa('Faturamento'), 'R$ 110.000,00')
+  assert.equal(valorDa('Faturamento líquido'), 'R$ 90.000,00')
   assert.ok(!h.includes('Total de vendas'))
   assert.ok(h.indexOf('Faturamento líquido') < h.indexOf('CARD DA META'))
   assert.ok(h.includes('Premiação OTE'))
