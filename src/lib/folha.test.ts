@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {
   resolverBaseComissao, ehBaseDeMotoPropria, isBaseComissao, isTipoAjuste, isTipoRegra,
   regraVigenteNoMes, calcularRegrasFolha, type TotaisBase, type RegraFolha,
-  baseEhDeMotos, rotuloDaBase,
+  baseEhDeMotos, rotuloDaBase, BASES_COMISSAO, type BaseComissao,
 } from './folha'
 import { temPapel } from './auth'
 
@@ -262,4 +262,30 @@ test('rotuloDaBase: o sufixo de valor cheio entra só quando a base está em che
   assert.equal(rotuloDaBase('loja_total', true), 'tudo que a loja vendeu (motos a valor cheio)')
   assert.equal(rotuloDaBase('proprias_motos', false), 'motos vendidas por ele')
   assert.equal(rotuloDaBase('proprias_pecas', false), 'peças vendidas por ele')
+})
+
+// Cada base de BASES_COMISSAO declara se pega motos. Base nova sem linha aqui falha, e o Record tipado
+// de BaseComissao deixa de compilar: a classificação não pode ficar de fora em silêncio.
+const PEGA_MOTOS: Record<BaseComissao, boolean | 'pelo_papel'> = {
+  padrao: 'pelo_papel',
+  proprias_motos: true,
+  proprias_pecas: false,
+  proprios_servicos: false,
+  loja_motos: true,
+  loja_pecas: false,
+  loja_servicos: false,
+  loja_total: true,
+}
+
+test('toda base de BASES_COMISSAO tem a classificação de motos declarada, e ela vale', () => {
+  for (const { valor: base } of BASES_COMISSAO) {
+    const esperado = PEGA_MOTOS[base]
+    assert.notEqual(esperado, undefined, `base sem classificação: ${base}`)
+    if (esperado === 'pelo_papel') {
+      assert.equal(baseEhDeMotos(base, 'vendedor'), true, base)
+      assert.equal(baseEhDeMotos(base, 'aux_adm'), false, base)
+    } else {
+      for (const papel of ['vendedor', 'aux_adm', 'mecanico']) assert.equal(baseEhDeMotos(base, papel), esperado, `${base}/${papel}`)
+    }
+  }
 })
