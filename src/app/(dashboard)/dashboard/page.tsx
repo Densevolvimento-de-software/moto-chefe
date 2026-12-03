@@ -39,6 +39,7 @@ import { PedidosFabricaCard } from './components/pedidos-fabrica-card'
 import { pedidosFabricaDoGrupo } from '@/lib/queries/pedidos-fabrica'
 import { PainelIndicadores } from './components/painel-indicadores'
 import { SimuladorComissaoOTE } from './components/simulador-comissao'
+import { paramsDoSimulador } from '@/lib/simulador-comissao'
 import { GraficoFaturamentoPorDia, GraficoAcumulado, GraficoCaixaPorLoja } from './components/charts'
 import { montarSeriesFaturamento } from '@/lib/dashboard-series'
 import {
@@ -136,11 +137,18 @@ async function KpiSection({
       25000,
     )
     const comissaoPercentual = config ? parseFloat(config.comissaoPercentual) : 0.5
+    const percentualMes = percentualDaComissao(regras, papel, periodoDaComissao.mes)
+    // Simulador (#515): a forma e a opção ligada do grupo; a base do slider é a do card Comissão.
+    const grupoVendedor = grupoDoVendedorP ? await grupoDoVendedorP : null
+    const simulador = paramsDoSimulador({
+      isVendedor, ligado: grupoVendedor?.simuladorComissaoLigado ?? false, forma,
+      cheio: cheio?.faturamento ?? 0, liquido: kpis.faturamento, regra: percentualMes, doCadastro: comissaoPercentual,
+    })
     const faturamentoCheio = cardMeta && cheio && cheioAnt ? { atual: cheio.faturamento, anterior: cheioAnt.faturamento } : undefined
     const comissao = comissaoDoPainelPorForma(forma, cheio && cheioAnt
       ? {
           cheio: { atual: cheio.faturamento, anterior: cheioAnt.faturamento },
-          percentual: percentualDaComissao(regras, papel, periodoDaComissao.mes),
+          percentual: percentualMes,
           mesAnterior: mesAntDaComissao?.mes ?? periodoDaComissao.mes,
           percentualAnt: mesAntDaComissao ? percentualDaComissao(regras, papel, mesAntDaComissao.mes) : null,
           baseMesAnt: baseMesAnt?.faturamento ?? 0,
@@ -165,9 +173,7 @@ async function KpiSection({
             </>
           ) : abaixoDaManchete}
         />
-        {isVendedor && (
-          <SimuladorComissaoOTE faixas={faixasOTE} comissaoPercentual={comissaoPercentual} valorInicial={kpis.faturamento} />
-        )}
+        {simulador && <SimuladorComissaoOTE faixas={faixasOTE} {...simulador} />}
       </>
     )
   } catch (e) {
