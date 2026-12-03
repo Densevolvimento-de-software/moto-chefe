@@ -60,7 +60,7 @@ describe('filtrarPorConciliacao', () => {
     assert.deepEqual(filtrarPorConciliacao([pendente, conciliada], []).map(v => v.id), ['v1', 'v2'])
   })
 
-  test('com filtro, devolve só as vendas no status pedido (o mesmo cálculo da tabela da lista)', () => {
+  test('com filtro, devolve só as vendas do status pedido, em dois casos', () => {
     assert.deepEqual(filtrarPorConciliacao([pendente, conciliada], ['pendente']).map(v => v.id), ['v1'])
     assert.deepEqual(filtrarPorConciliacao([pendente, conciliada], ['conciliada']).map(v => v.id), ['v2'])
   })

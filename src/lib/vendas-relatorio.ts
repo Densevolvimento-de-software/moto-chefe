@@ -19,8 +19,7 @@ export function listaDoParametro(valor?: string): string[] {
   return (valor ?? '').split(',').filter(Boolean)
 }
 
-// Cópia da regra de status que a tabela da lista usa para o filtro `conc`. A tabela
-// passa a importar daqui, para o relatório filtrar do mesmo jeito.
+// Status da venda para o filtro `conc`. A tabela da lista e o relatório usam esta mesma função.
 type VendaParaStatus = {
   pagamentos: unknown
   conciliadoValor: number | string | null
