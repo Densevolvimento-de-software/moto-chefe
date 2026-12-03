@@ -29,7 +29,7 @@ import { descontosDasVendas } from '@/lib/queries/descontos'
 import { percentualDesconto, periodoAnteriorAoRegistro } from '@/lib/desconto'
 import { motoNaoArquivada } from '@/lib/queries/showroom'
 import { podeGerirConciliacao } from '@/lib/conciliacao-papeis'
-import { ehAdminDeLojas, filtrosDaLista, listaDoParametro, podeImprimirRelatorioVendas } from '@/lib/vendas-relatorio'
+import { ehAdminDeLojas, filtrosDaLista, podeImprimirRelatorioVendas } from '@/lib/vendas-relatorio'
 import { escopoDeLojas } from '@/lib/vendas-escopo'
 import { PrintButton } from '../relatorio-fabrica/print-button'
 
