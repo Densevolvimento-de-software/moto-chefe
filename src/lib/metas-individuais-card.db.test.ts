@@ -133,6 +133,18 @@ test('B8: vendedor de outra Conta, com o id de um vendedor da Conta A, não rece
   assert.equal(c, null)
 })
 
+test('B11: venda do vendedor numa loja de outra Conta não entra no já vendido do card', async () => {
+  const baseA = await semearGrupo('CB11A')
+  await ligarOpcao(baseA.grupoId, true)
+  const { autor, vendedor } = await semearPessoas(baseA)
+  await gravarMeta(baseA.grupoId, vendedor, autor, 2026, 12, 15000)
+  const baseB = await semearGrupo('CB11B')
+  const modeloId = await semearModelo(db, `CB11 ${sufixo()}`)
+  await semearVendaMoto(db, { lojaId: baseB.lojaId, usuarioId: vendedor, modeloId, em: '2026-12-10 12:00:00-03' }, [], { valor: 10000 })
+  const c = await casca.cardDoVendedorNoMes(baseA.grupoId, vendedor, DEZ15.ano, DEZ15.mes, DEZ15.dia)
+  assert.equal(c?.vendido, 0)
+})
+
 test('B10: a leitura do card não grava nem apaga meta', async () => {
   const base = await semearGrupo('CB10')
   await ligarOpcao(base.grupoId, true)
