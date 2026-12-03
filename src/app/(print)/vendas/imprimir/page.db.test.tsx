@@ -52,15 +52,16 @@ const PREFIXO = 'IMP505'
 const reais = (n: number) => n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 
 // Uma venda efetivada numa loja, com cliente de nome conhecido e status de conciliação.
-async function venda(lojaId: string, vendedorId: string, o: { cliente: string; valor: number; conciliacao?: string }) {
+async function venda(lojaId: string, vendedorId: string, o: { cliente: string; valor: number; conciliacao?: string; diasAtras?: number }) {
   const modeloId = await semearModelo(db, `M505-${randomUUID().slice(0, 8)}`)
   const chassi = `IMP505${randomUUID().replace(/-/g, '').slice(0, 12).toUpperCase()}`
   const motoId = await idDoInsert(db, sql`insert into motos (chassi, modelo_id, loja_id, cor, nota_fiscal_entrada, status)
     values (${chassi}, ${modeloId}, ${lojaId}, 'CINZA', '1', 'vendida') returning id`)
   const pedidoId = await idDoInsert(db, sql`insert into pedidos_venda (moto_id, loja_id, vendedor_id, status)
     values (${motoId}, ${lojaId}, ${vendedorId}, 'efetivado') returning id`)
-  await db.execute(sql`insert into vendas (pedido_venda_id, moto_id, loja_id, vendedor_id, efetivado_por, cliente_nome, cliente_cpf, valor, forma_pagamento, status_conciliacao)
-    values (${pedidoId}, ${motoId}, ${lojaId}, ${vendedorId}, ${vendedorId}, ${o.cliente}, '52998224725', ${o.valor}, 'pix', ${o.conciliacao ?? 'pendente'})`)
+  await db.execute(sql`insert into vendas (pedido_venda_id, moto_id, loja_id, vendedor_id, efetivado_por, cliente_nome, cliente_cpf, valor, forma_pagamento, status_conciliacao, data_venda)
+    values (${pedidoId}, ${motoId}, ${lojaId}, ${vendedorId}, ${vendedorId}, ${o.cliente}, '52998224725', ${o.valor}, 'pix', ${o.conciliacao ?? 'pendente'},
+      now() - ${o.diasAtras ?? 0}::int * interval '1 day')`)
 }
 
 // Conta A (dois lojas no mesmo grupo), Conta B à parte e Conta C de onde vem o admin de rede, que
@@ -79,6 +80,7 @@ async function cenario() {
   const redeC = await semearUsuario(db, c, { papel: 'admin_rede', rotulo: 'rede' })
 
   await venda(a.lojaId, vendedorA, { cliente: 'Cliente A1 pendente', valor: 1000, conciliacao: 'pendente' })
+  await venda(a.lojaId, vendedorA, { cliente: 'Cliente A1 antigo', valor: 700, diasAtras: 45 })
   await venda(a2Id, vendedorA, { cliente: 'Cliente A2 conciliada', valor: 2000, conciliacao: 'aprovado' })
   await venda(b.lojaId, vendedorA, { cliente: 'Cliente B1', valor: 500 })
   await venda(c.lojaId, vendedorA, { cliente: 'Cliente C1 da rede', valor: 300 })
@@ -159,5 +161,56 @@ test('admin de rede no grupo liberado vê o grupo liberado, não as vendas da pr
   assert.ok(typeof html === 'string')
   assert.ok(html.includes('Cliente A1 pendente') && html.includes('Cliente A2 conciliada'))
   assert.ok(!html.includes('Cliente C1 da rede'))
+  grupoAtivoCookie = undefined
+})
+
+test('sem período na URL, o relatório traz os últimos 30 dias; com período, traz o que o período pede', async () => {
+  const c = await cenario()
+  usuario = sessao(c.socioA, c.a, 'admin_socio', null)
+  grupoAtivoCookie = undefined
+  const padrao = await abrir({})
+  assert.ok(typeof padrao === 'string')
+  assert.ok(padrao.includes('Cliente A1 pendente'))
+  assert.ok(!padrao.includes('Cliente A1 antigo'))
+  const comPeriodo = await abrir({ de: '2000-01-01' })
+  assert.ok(typeof comPeriodo === 'string')
+  assert.ok(comPeriodo.includes('Cliente A1 antigo'))
+})
+
+test('filtro que não acha venda mostra o aviso de vazio e nenhum total', async () => {
+  const c = await cenario()
+  usuario = sessao(c.socioA, c.a, 'admin_socio', null)
+  grupoAtivoCookie = undefined
+  const html = await abrir({ q: 'CHASSI-QUE-NAO-EXISTE' })
+  assert.ok(typeof html === 'string')
+  assert.ok(html.includes('Nenhuma venda com estes filtros.'))
+  assert.ok(!html.includes('Total:'))
+})
+
+// O total da impressão é a soma das linhas que ela mostra, o mesmo número da lista para cada papel.
+const totalNaPagina = (valor: number) => new RegExp(`Total: (<!-- -->)?${reais(valor).replace(/[.$]/g, '\\$&')}`)
+
+test('o total bate com a soma das vendas que cada papel vê', async () => {
+  const c = await cenario()
+
+  usuario = sessao(c.socioA, c.a, 'admin_socio', null)
+  grupoAtivoCookie = undefined
+  const socio = await abrir({})
+  assert.ok(typeof socio === 'string' && totalNaPagina(3000).test(socio))
+
+  usuario = sessao(c.auxA, c.a, 'aux_adm')
+  const aux = await abrir({})
+  assert.ok(typeof aux === 'string' && totalNaPagina(1000).test(aux))
+
+  usuario = sessao(c.socioB, c.b, 'admin_socio', null)
+  grupoAtivoCookie = undefined
+  const contaB = await abrir({})
+  assert.ok(typeof contaB === 'string' && totalNaPagina(500).test(contaB))
+
+  const liberados = await gruposLiberadosVivos(c.redeC)
+  usuario = usuarioDaRede({ id: c.redeC, nome: 'rede-teste', email: `rede-${c.redeC}@teste.invalid`, papel: 'admin_rede', lojaId: null, contaId: c.c.contaId, gruposAcesso: [], gruposAprovacao: [] }, liberados, c.a.grupoId) as unknown as Sessao
+  grupoAtivoCookie = c.a.grupoId
+  const rede = await abrir({})
+  assert.ok(typeof rede === 'string' && totalNaPagina(3000).test(rede))
   grupoAtivoCookie = undefined
 })
