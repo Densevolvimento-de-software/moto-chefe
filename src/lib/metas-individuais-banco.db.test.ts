@@ -75,6 +75,17 @@ test('valor nulo apaga a meta do mês do vendedor e não mexe no mês seguinte',
   assert.equal((await valorDoVendedor(base.grupoId, vendedor, 2026, 11))?.meta, 9000)
 })
 
+test('apagar a meta de um vendedor não apaga a dos outros vendedores do mesmo mês', async () => {
+  const base = await semearGrupo('MBA7')
+  const { autor, vendedor } = await semearPessoas(base)
+  const outro = await semearUsuario(db, base, { papel: 'vendedor', rotulo: `vend2-${sufixo()}`, comConta: true })
+  await casca.gravarMetaIndividual(base.grupoId, autor, { usuarioId: vendedor, ano: 2026, mes: 12, valor: 15000 })
+  await casca.gravarMetaIndividual(base.grupoId, autor, { usuarioId: outro, ano: 2026, mes: 12, valor: 9000 })
+  await casca.gravarMetaIndividual(base.grupoId, autor, { usuarioId: vendedor, ano: 2026, mes: 12, valor: null })
+  assert.equal((await valorDoVendedor(base.grupoId, vendedor, 2026, 12))?.meta, null)
+  assert.equal((await valorDoVendedor(base.grupoId, outro, 2026, 12))?.meta, 9000)
+})
+
 test('a lista do grupo tem só vendedores: mecânico e admin do mesmo grupo não aparecem', async () => {
   const base = await semearGrupo('MBA4')
   const { autor, vendedor } = await semearPessoas(base)
