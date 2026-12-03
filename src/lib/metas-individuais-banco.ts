@@ -4,7 +4,7 @@ import { and, eq } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { metasIndividuais } from '@/lib/db/schema'
 import { listarUsuariosDoGrupo } from '@/lib/usuarios-do-grupo'
-import { liquidoDoVendedorNoMes } from '@/lib/queries/metas'
+import { vendidoDoVendedorNoMes } from '@/lib/queries/metas'
 import { montarLinhasDoMes, type LinhaDaMeta, type PedidoDeMeta } from '@/lib/metas-individuais'
 
 type Escritor = Pick<typeof db, 'insert' | 'delete'>
@@ -66,17 +66,17 @@ export async function linhaDoVendedorNoMes(grupoId: string, usuarioId: string, a
   if (!vendedores.length) return null
   const [metas, vendidos] = await Promise.all([
     metasDoMesDoGrupo(grupoId, ano, mes, usuarioId),
-    liquidoDoVendedorNoMes(grupoId, ano, mes, usuarioId),
+    vendidoDoVendedorNoMes(grupoId, ano, mes, usuarioId),
   ])
   return montarLinhasDoMes(vendedores, metas, vendidos)[0]
 }
 
-/** Uma linha por vendedor do grupo: meta do mês (ou null) e já vendido líquido. Quem deixou o grupo não aparece. */
+/** Uma linha por vendedor do grupo: meta do mês (ou null) e já vendido (valor cheio). Quem deixou o grupo não aparece. */
 export async function linhasDoMesDoGrupo(grupoId: string, ano: number, mes: number): Promise<LinhaDaMeta[]> {
   const [vendedores, metas, vendidos] = await Promise.all([
     listarUsuariosDoGrupo(grupoId, { papeis: ['vendedor'] }),
     metasDoMesDoGrupo(grupoId, ano, mes),
-    liquidoDoVendedorNoMes(grupoId, ano, mes),
+    vendidoDoVendedorNoMes(grupoId, ano, mes),
   ])
   return montarLinhasDoMes(vendedores, metas, vendidos)
 }

@@ -24,7 +24,7 @@ export default async function MetasIndividuaisPage() {
       <div>
         <h1 className="text-2xl font-bold">Metas individuais</h1>
         <p className="text-muted-foreground text-sm">
-          {mesPorExtenso} de {ano}. Meta em R$ de venda líquida por vendedor. Meta vazia ou zero tira o vendedor do
+          {mesPorExtenso} de {ano}. Meta em R$ de venda por vendedor, sem descontar a taxa da maquininha. Meta vazia ou zero tira o vendedor do
           acompanhamento do mês.
         </p>
       </div>

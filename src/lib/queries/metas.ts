@@ -1,10 +1,9 @@
 import { db } from '@/lib/db'
 import { metasLoja, lojas, vendas } from '@/lib/db/schema'
-import { and, eq, gte, inArray, lt, sql } from 'drizzle-orm'
+import { and, eq, gte, inArray, lt, sql, type SQL } from 'drizzle-orm'
 import type { LinhaMetaLoja } from '@/lib/meta-vendas'
 import { inicioDoDiaBrt } from '@/lib/data-venda'
 import { lojasDoGrupo } from '@/lib/conta'
-import { valorLiquidoDaComissaoExpr } from './valor-liquido'
 
 /**
  * Metas de venda por loja e o realizado do mês.
@@ -25,6 +24,15 @@ export function bordasDoMes(ano: number, mes: number) {
     inicio: inicioDoDiaBrt(diaIso(ano, mes, 1)),
     fim: inicioDoDiaBrt(diaIso(ano, mes + 1, 1)),
   }
+}
+
+/** Vendas de um filtro de loja com data em [inicio, fim): o recorte do mês da meta da loja e a do vendedor. */
+function vendasNoMes(filtroLojas: SQL, inicio: Date, fim: Date) {
+  return and(
+    filtroLojas,
+    gte(vendas.dataVenda, inicio),
+    lt(vendas.dataVenda, fim),
+  )
 }
 
 /** Metas cadastradas no mês, por lojaId. Loja sem linha não aparece no mapa. */
@@ -51,11 +59,7 @@ export async function realizadoDoMes(lojaIds: string[], ano: number, mes: number
   const linhas = await db
     .select({ lojaId: vendas.lojaId, total: sql<string>`coalesce(sum(${vendas.valor}), 0)` })
     .from(vendas)
-    .where(and(
-      inArray(vendas.lojaId, lojaIds),
-      gte(vendas.dataVenda, inicio),
-      lt(vendas.dataVenda, fim),
-    ))
+    .where(vendasNoMes(inArray(vendas.lojaId, lojaIds), inicio, fim))
     .groupBy(vendas.lojaId)
   return new Map(linhas.map(l => [l.lojaId, Number(l.total)]))
 }
@@ -97,19 +101,17 @@ export async function linhasMetaDoMes(
 }
 
 /**
- * Já vendido líquido por vendedor no mês: a base da comissão (valorLiquidoDaComissaoExpr, a mesma do painel do
- * vendedor e da folha), só nas lojas do grupo. `usuarioId` restringe a um vendedor. Quem não vendeu no mês não
- * entra no mapa: quem chama usa zero.
+ * Já vendido por vendedor no mês, em valor cheio (`vendas.valor`), a mesma medida da meta da loja (realizadoDoMes).
+ * A taxa da maquininha não sai daqui (a comissão desconta, em valorLiquidoDaComissaoExpr). Só nas lojas do grupo.
+ * `usuarioId` restringe a um vendedor. Quem não vendeu no mês não entra no mapa: quem chama usa zero.
  */
-export async function liquidoDoVendedorNoMes(grupoId: string, ano: number, mes: number, usuarioId?: string) {
+export async function vendidoDoVendedorNoMes(grupoId: string, ano: number, mes: number, usuarioId?: string) {
   const { inicio, fim } = bordasDoMes(ano, mes)
   const linhas = await db
-    .select({ usuarioId: vendas.vendedorId, total: sql<string>`coalesce(sum(${valorLiquidoDaComissaoExpr()}), 0)` })
+    .select({ usuarioId: vendas.vendedorId, total: sql<string>`coalesce(sum(${vendas.valor}), 0)` })
     .from(vendas)
     .where(and(
-      inArray(vendas.lojaId, lojasDoGrupo(grupoId)),
-      gte(vendas.dataVenda, inicio),
-      lt(vendas.dataVenda, fim),
+      vendasNoMes(inArray(vendas.lojaId, lojasDoGrupo(grupoId)), inicio, fim),
       usuarioId ? eq(vendas.vendedorId, usuarioId) : undefined,
     ))
     .groupBy(vendas.vendedorId)

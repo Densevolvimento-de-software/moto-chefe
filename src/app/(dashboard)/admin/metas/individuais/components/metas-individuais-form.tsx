@@ -74,7 +74,7 @@ export function MetasIndividuaisForm({ ano, mes, linhas }: { ano: number; mes: n
             <tr>
               <th className="text-left px-4 py-2 text-xs font-medium text-muted-foreground">Vendedor</th>
               <th className="text-right px-4 py-2 text-xs font-medium text-muted-foreground w-52">Meta do mês (R$)</th>
-              <th className="text-right px-4 py-2 text-xs font-medium text-muted-foreground">Já vendeu (líquido)</th>
+              <th className="text-right px-4 py-2 text-xs font-medium text-muted-foreground">Já vendeu</th>
             </tr>
           </thead>
           <tbody className="divide-y">

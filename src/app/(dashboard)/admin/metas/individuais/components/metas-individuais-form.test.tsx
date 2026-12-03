@@ -130,7 +130,7 @@ test('grupo sem vendedor ativo: a tela diz isso, sem tabela vazia', async () => 
   assert.equal(document.querySelector('table'), null)
 })
 
-test('cada linha mostra o nome, a meta do mês em R$ e o já vendido líquido; o cabeçalho diz "Já vendeu"', async () => {
+test('cada linha mostra o nome, a meta do mês em R$ e o já vendido; o cabeçalho diz "Já vendeu"', async () => {
   await montar()
   const linhas = [...document.querySelectorAll('tbody tr')]
   assert.equal(linhas.length, 3)
@@ -143,7 +143,7 @@ test('cada linha mostra o nome, a meta do mês em R$ e o já vendido líquido; o
   assert.deepEqual(celulas(2), ['Vendedor C', '', 'R$ 12.300,00'])
   assert.equal(campo('Vendedor C').value, '')
   const cabecalho = [...document.querySelectorAll('thead th')].map(th => th.textContent?.trim())
-  assert.ok(cabecalho.includes('Já vendeu (líquido)'), `cabeçalho: ${cabecalho.join(' | ')}`)
+  assert.ok(cabecalho.includes('Já vendeu'),`cabeçalho: ${cabecalho.join(' | ')}`)
 })
 
 test('depois de salvar, editar um campo tira "Metas salvas": a tela não mostra confirmação de um valor que já mudou', async () => {
