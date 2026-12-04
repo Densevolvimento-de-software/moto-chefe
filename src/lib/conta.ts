@@ -47,8 +47,8 @@ export function lojasDaConta(contaId: string) {
     .innerJoin(grupos, eq(grupos.id, lojas.grupoId)).where(eq(grupos.contaId, contaId))
 }
 
-// Lojas da Conta com o grupo de cada uma, para juntar o grupo na consulta. Separada de lojasDaConta porque
-// inArray aceita uma coluna só, e lojasDaConta devolve só o id.
+// Par de lojasDaConta com o grupo junto (id e grupoId), para juntar o grupo na consulta. lojasDaConta devolve só o id,
+// que é o que inArray aceita.
 export function lojasDaContaComGrupo(contaId: string) {
   return db.select({ id: lojas.id, grupoId: lojas.grupoId }).from(lojas)
     .innerJoin(grupos, eq(grupos.id, lojas.grupoId)).where(eq(grupos.contaId, contaId))
