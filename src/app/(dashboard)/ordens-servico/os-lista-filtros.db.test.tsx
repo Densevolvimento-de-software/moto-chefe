@@ -118,6 +118,18 @@ test('aux_adm: sem filtro de loja; o filtro de mecânico traz só o da loja pró
   assert.deepEqual(ids(filtroMecanicos(arvore)), [mecA1])
 })
 
+// Vendedor e mecânico não têm filtro de loja: a lista é só da loja própria (plano #475, C10; guarda, não é vermelho).
+test('vendedor e mecânico: sem filtro de loja; a lista traz só as OS da loja própria', async () => {
+  const vendedor = { id: auxId, papel: 'vendedor', lojaId: A.lojaId, gruposAcesso: [], contaId: A.contaId, grupoLiberado: null, papeisExtras: [] }
+  const mecanico = { id: mecA1, papel: 'mecanico', lojaId: A.lojaId, gruposAcesso: [], contaId: A.contaId, grupoLiberado: null, papeisExtras: [] }
+  for (const usuario of [vendedor, mecanico]) {
+    const arvore = await telaDe(usuario, A.grupoId)
+    assert.deepEqual(filtroLojas(arvore), [])
+    assert.ok(osNaLista(arvore).includes(osA1), 'a OS da loja própria está na lista')
+    assert.ok(!osNaLista(arvore).includes(osA2), 'a OS da loja de outro grupo não está na lista')
+  }
+})
+
 // Força TZ=UTC: à noite do último dia, em Brasília, UTC já é o mês seguinte.
 test('sem "De" na URL, o início é o 1º dia do mês de Brasília, mesmo depois das 21h do último dia', async () => {
   const fusoAntes = process.env.TZ
