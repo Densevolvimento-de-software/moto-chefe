@@ -4,7 +4,7 @@
 import { after, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
-import { apagarContasSemeadas } from '@/test/semear-conta'
+import { apagarContasSemeadas, semearGrupo } from '@/test/semear-conta'
 import { semearContaComMotos } from '@/test/semear-motos'
 
 const url = process.env.TEST_DATABASE_URL
@@ -31,7 +31,8 @@ let a: Awaited<ReturnType<typeof semearContaComMotos>>
 let b: Awaited<ReturnType<typeof semearContaComMotos>>
 let adminA: { id: string; papel: string; lojaId: string | null; gruposAcesso: string[]; contaId: string }
 let auxA: { id: string; papel: string; lojaId: string | null; gruposAcesso: string[]; contaId: string }
-let dA1: string, dA2: string, dA3: string, dB1: string
+let dA1: string, dA2: string, dA3: string, dB1: string, dC1: string
+let grupoC: Awaited<ReturnType<typeof semearGrupo>>
 
 before(async () => {
   ;({ db } = await import('@/lib/db'))
@@ -50,6 +51,10 @@ before(async () => {
   dA2 = await a.novaMoto('A2', a.outro.lojaId)
   dA3 = await a.novaMoto('A3', a.base.lojaId)
   dB1 = await b.novaMoto('B1', b.base.lojaId)
+
+  // Grupo C da mesma Conta A, fora de grupos_acesso do sócio: a loja dele não é visível para o sócio.
+  grupoC = await semearGrupo(db, a.base.contaId, { prefixo: P, nome: 'C', cnpj: '47400000000505' })
+  dC1 = await a.novaMoto('C1', grupoC.lojaId)
 })
 
 after(async () => {
@@ -92,4 +97,12 @@ test('admin_geral de A: segue no grupo ativo (a loja do segundo grupo não entra
 test('aux_adm de A: segue no grupo ativo, como antes; a loja do segundo grupo não entra', async () => {
   const { ids } = await lojasDaTelaDoShowroom(auxA)
   assert.deepEqual(ordenado(ids), [a.base.lojaId])
+})
+
+test('loja de grupo da mesma Conta que o sócio não vê, na URL: cai no padrão e a moto dessa loja não volta', async () => {
+  const { ids } = await lojasDaTelaDoShowroom(a.socio)
+  assert.ok(!ids.includes(grupoC.lojaId), 'a loja fora dos grupos visíveis não entra na lista')
+  const motos = await motosDaTela({ loja: grupoC.lojaId }, a.socio, ids)
+  assert.deepEqual(ordenado(motos.map(m => m.id)), ordenado([dA1, dA2, dA3]))
+  assert.ok(!motos.some(m => m.id === dC1))
 })
