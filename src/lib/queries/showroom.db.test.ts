@@ -85,7 +85,7 @@ test('impressão do Showroom: a Conta B não imprime motos da Conta A, nem pedin
   const { filtrosDoShowroom } = await import('@/lib/showroom-filtros')
   const { filtroDeLoja } = await import('@/lib/lojas-dos-grupos-visiveis')
   const lojasDoGrupoB = [lojaB]
-  // A Conta B só vê as próprias lojas: a da A na URL não passa pela validação (filtroDeLoja), como na tela.
+  // Linhas visíveis da B montadas à mão. O teste prova que a loja da A pedida na URL fica fora da escolha (filtroDeLoja) e da consulta.
   const linhasVisiveisDaB = [{ id: lojaB, nome: 'Loja Showroom 512 B', cidade: 'C', grupoId: 'grupo-b', grupoNome: 'Grupo B', ativa: true }]
   const escolhaDaB = filtroDeLoja(linhasVisiveisDaB, lojasDoGrupoB, [lojaId])
   for (const quem of [{ papel: 'admin_socio', lojaId: null }, { papel: 'vendedor', lojaId: lojaB }]) {

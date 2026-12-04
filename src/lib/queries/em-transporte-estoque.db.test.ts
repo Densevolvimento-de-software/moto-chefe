@@ -57,13 +57,13 @@ after(async () => {
 const socio = { papel: 'admin_socio', lojaId: null }
 const chassis = (motos: { chassi: string }[]) => motos.map(m => m.chassi.slice(P.length)).sort()
 
-/** O Showroom como a página monta: filtros da URL contra as lojas do grupo, e os cards contados da lista. */
+/** Filtros da URL e cards contados, com as lojas do grupo montadas à mão: não chama a página. */
 async function showroom(params: Record<string, string>, lojasDoGrupo: string[]) {
   const { listarMotos } = await import('@/lib/queries/motos')
   const { filtrosDoShowroom } = await import('@/lib/showroom-filtros')
   const { filtroDeLoja } = await import('@/lib/lojas-dos-grupos-visiveis')
   const { contarCardsDoShowroom } = await import('@/lib/showroom-contagem')
-  // As lojas do grupo, todas ativas, entram como linhas: a escolha da URL passa pela mesma validação da tela.
+  // As lojas do grupo, todas ativas, entram como linhas montadas à mão. O teste prova que a escolha da URL passa por filtroDeLoja.
   const linhas = lojasDoGrupo.map(id => ({ id, nome: id, cidade: '', grupoId: 'grupo-da-tela', grupoNome: 'Grupo', ativa: true }))
   const { listaDoParametro } = await import('@/lib/vendas-relatorio')
   const escolha = filtroDeLoja(linhas, lojasDoGrupo, listaDoParametro(params.loja))

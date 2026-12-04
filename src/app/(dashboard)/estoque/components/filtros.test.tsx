@@ -64,11 +64,11 @@ test('escolher Garantia leva status=em_garantia para a URL', async () => {
   assert.ok(urls.some(u => new URLSearchParams(u.split('?')[1]).get('status') === 'em_garantia'), urls.join(' | '))
 })
 
-test('chip Loja: loja de outra Conta na URL não aparece; sem escolha válida, o campo segue com o nome vazio', async () => {
+test('chip Loja: sem escolha validada, o id pedido na URL não aparece e o campo segue com o nome vazio', async () => {
   query = new URLSearchParams({ loja: LOJA_B })
   const { botao, container } = await montar({ lojas: [{ id: LOJA_A, nome: 'Loja A' }], lojasEscolhidas: [] })
-  assert.ok(botao('Loja'), 'o campo Loja mostra o nome vazio, não o id da loja de outra Conta')
-  assert.ok(!container.innerHTML.includes(LOJA_B), 'o id da loja de outra Conta não vai para a tela')
+  assert.ok(botao('Loja'), 'o campo Loja mostra o nome vazio, não o id pedido na URL')
+  assert.ok(!container.innerHTML.includes(LOJA_B), 'o id pedido na URL não vai para a tela')
 })
 
 test('chip Loja: a escolha validada pela página aparece com o nome da loja', async () => {
