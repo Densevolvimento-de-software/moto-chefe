@@ -89,8 +89,10 @@ export default async function VendasPage({
   const isAdmin = ehAdminDeLojas(usuario.papel)
   const podeConciliacao = podeGerirConciliacao(usuario.papel)
 
-  // Lojas da visão lidas uma vez: o escopo da lista e as opções do filtro saem daqui (inclusive inativas no escopo).
-  const lojasDaVisao = await listarLojasDaVisao(usuario, { incluirInativas: true })
+  // Lojas da visão, lidas uma vez: o escopo da lista, o filtro de loja e as origens saem daqui.
+  // Quem não é admin nem aux_adm não escolhe loja: as origens dele são as da própria loja (abaixo).
+  const usaVisao = isAdmin || usuario.papel === 'aux_adm'
+  const lojasDaVisao = usaVisao ? await listarLojasDaVisao(usuario, { incluirInativas: true }) : []
   const { lojaIdsVisiveis, permitidas: lojaIdsPermitidos } = escopoDeLojasVisiveis(usuario, lojasDaVisao)
   // Aprovações e pagamento sensível seguem o grupo ativo (#473), não a lista de grupos visíveis.
   const lojaIdsGrupoAtivo = isAdmin ? await listarLojaIdsDoGrupoAtivo(usuario) : []
@@ -102,7 +104,8 @@ export default async function VendasPage({
   // Origem da venda: cada linha recebe o catálogo do grupo da SUA loja (a gravação confere contra a loja da moto).
   const grupoAtivo = await getGrupoAtivo(usuario)
   const podeForcar = await podeForcarNoGrupo(usuario.papel, grupoAtivo.id)
-  const origensPorLojaDaTela = await origensPorLojaDaVisao(lojasDaVisao)
+  const lojasDasOrigens = usaVisao ? lojasDaVisao : usuario.lojaId ? [{ id: usuario.lojaId, grupoId: grupoAtivo.id }] : []
+  const origensPorLojaDaTela = await origensPorLojaDaVisao(lojasDasOrigens)
   const filtros = filtrosDaLista(params, lojaIdsPermitidos, new Date())
   const { lojaId: lojaValues, dataInicio } = filtros
 
