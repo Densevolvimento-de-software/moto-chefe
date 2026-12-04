@@ -4,7 +4,7 @@ import { usuarios, grupos, gruposLiberados } from '@/lib/db/schema'
 import { and, eq, sql, inArray, ne, or } from 'drizzle-orm'
 import { clienteSupabaseAdmin } from '@/lib/supabase/admin'
 import { LOGIN_NAO_CRIADO, criarLoginComCadastro } from '@/lib/supabase/criar-login'
-import { getGrupoIdDaLoja } from '@/lib/grupo'
+import { contaDoEditor, getGrupoIdDaLoja } from '@/lib/grupo'
 import { gestorDaSessao } from '@/lib/gestor-da-sessao'
 import { COM_HISTORICO, categorizaParaGravar, ehGestorDeUsuarios, podeExcluir, podeGerenciar, recusaDaGravacao } from '@/lib/gestao-usuarios'
 import { getUsuarioLogado } from '@/lib/auth'
@@ -394,7 +394,8 @@ export async function concederNfSaidaAction(id: string, ligado: boolean): Promis
   return recusando(async () => {
     const admin = await gestorDaSessao()
     exigir(recusaDoPedidoNfSaida(ligado))
-    const atual = await cadastroAtual(id)
+    // A Conta do gestor entra na consulta (admin_geral vê todas): o alvo de outra Conta nem é lido.
+    const atual = await cadastroAtual(id, db, await contaDoEditor(usuario))
     // Fora do alcance do sócio e id inexistente recebem a mesma frase: a recusa não revela o outro.
     if (!atual || !podeGerenciar(admin, atual)) throw new Recusa('Usuário não encontrado')
     exigir(recusaDoAlvoNfSaida(atual.papel))
