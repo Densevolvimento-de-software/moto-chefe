@@ -302,3 +302,27 @@ test('aux de grupo marcado: mecânico de outra loja do grupo, atribuído a OS da
   assert.ok(entrada, 'o mecânico atribuído a OS da loja própria está no filtro')
   assert.ok(entrada.nome.includes(nomeDoGrupoA), `rótulo sem o grupo: "${entrada.nome}"`)
 })
+
+test('aux de grupo marcado: mecânico do grupo A2, atribuído a OS da loja do grupo A, sai com o grupo dele no nome', async () => {
+  const db = p.db()
+  const lojaPropria = await semearLoja(db, A.grupoId, `${P} Loja própria do aux, grupo do mecânico`)
+  const auxDaPropria = await semearUsuario(db, { ...A, lojaId: lojaPropria }, { papel: 'aux_adm', rotulo: 'auxGrupoMec', comConta: true })
+  const mecDoA2 = await semearUsuario(db, { ...A, grupoId: grupoA2, lojaId: lojaA2 }, { papel: 'mecanico', rotulo: 'mecDoA2', comConta: true })
+  await idDoInsert(db, sql`insert into ordens_servico (loja_id, aberta_por, descricao, mecanico_id) values (${lojaPropria}, ${auxDaPropria}, 'OS sintética', ${mecDoA2}) returning id`)
+  const aux = { id: auxDaPropria, papel: 'aux_adm', lojaId: lojaPropria, gruposAcesso: [grupoA2], contaId: A.contaId, grupoLiberado: null, papeisExtras: [] }
+  const arvore = await telaDe(aux, A.grupoId)
+  const entrada = filtroMecanicos(arvore).find(m => m.id === mecDoA2)
+  assert.ok(entrada, 'o mecânico atribuído a OS da loja própria está no filtro')
+  assert.ok(entrada.nome.endsWith(`(${grupoNomeA2})`), `rótulo sem o grupo do próprio mecânico: "${entrada.nome}"`)
+})
+
+test('sócio de A: mecânico de grupo da Conta A que o sócio não vê, atribuído a OS de loja visível, entra no filtro com o grupo dele', async () => {
+  const db = p.db()
+  const mecC = await semearUsuario(db, { ...A, grupoId: grupoC.grupoId, lojaId: grupoC.lojaId }, { papel: 'mecanico', rotulo: 'mecC', comConta: true })
+  await idDoInsert(db, sql`insert into ordens_servico (loja_id, aberta_por, descricao, mecanico_id) values (${A.lojaId}, ${auxId}, 'OS sintética', ${mecC}) returning id`)
+  const arvore = await telaDe(socioA(), A.grupoId)
+  const nomeDoGrupoC = (await execRows(sql`select nome from grupos where id = ${grupoC.grupoId}`))[0].nome
+  const entrada = filtroMecanicos(arvore).find(m => m.id === mecC)
+  assert.ok(entrada, 'o mecânico de grupo que o sócio não vê, atribuído a OS de loja visível, está no filtro')
+  assert.ok(entrada.nome.endsWith(`(${nomeDoGrupoC})`), `rótulo sem o grupo do próprio mecânico: "${entrada.nome}"`)
+})
