@@ -22,7 +22,8 @@ papel principal, então um papel extra não dá a permissão.
 - Libera emitir e ver a NF (PDF e status) das vendas da loja do vendedor. Cancelar, carta de correção e
   inutilizar continuam só com `admin_geral`, `admin_socio` e `aux_adm`.
 - Com o grupo desligado na liberação, só a emissão pelo vendedor é recusada. Quem já emite segue igual.
-- Trocar de loja ou de papel zera a permissão. Esta regra é da #534: até ela entrar, a permissão não é zerada na troca. Revogar vale na próxima ação, sem a janela de 30 segundos.
+- Trocar de loja ou de papel zera a permissão na mesma gravação do cadastro e grava `nf_saida_revogada` no log de permissão: na Conta nova e, se o usuário saiu de outra Conta, também na antiga (#534; decisão do Luis, 04/12). Revogar vale na próxima ação, sem a janela de 30 segundos.
+- Mover o grupo para outra Conta zera a permissão de NF de quem está nas lojas dele (#534; decisão do Luis, 04/12). O log do movimento (`grupo_movido_de_conta`) grava na Conta de destino, com a contagem `nfSaidaZeradas`; não há log por pessoa.
 - Concessão e revogação gravam `permissao_alterada` no log. A NF já guarda quem emitiu (`emitida_por`).
 - O botão "Emitir NF" é decidido no servidor, por venda, e a action confere de novo.
 
