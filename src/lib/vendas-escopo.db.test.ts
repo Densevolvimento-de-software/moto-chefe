@@ -145,13 +145,13 @@ test('escopo da lista: aux_adm escolhe qualquer loja do próprio grupo (459, 02/
   }
 })
 
-test('aux_adm com grupo marcado (459): o escopo traz as lojas dos grupos visíveis, sem a da Conta B; sem padrão, vale todas', async () => {
+test('aux_adm com grupo marcado (459): o escopo traz as lojas dos grupos visíveis, sem a da Conta B; sem URL, o padrão é a própria loja', async () => {
   const auxMarcado = { ...a.socio, papel: 'aux_adm', lojaId: a.base.lojaId }
   const lojas = await listarLojasDaVisao(auxMarcado, { incluirInativas: true })
   const { permitidas } = escopoDeLojasVisiveis(auxMarcado, lojas)
   assert.ok(permitidas.includes(a.base.lojaId) && permitidas.includes(a.outro.lojaId), 'as lojas dos dois grupos que ele vê')
   assert.ok(!permitidas.includes(b.base.lojaId), 'a loja da Conta B fica fora')
-  assert.equal(lojaIdPadraoDaLista(auxMarcado, lojas), null)
+  assert.equal(lojaIdPadraoDaLista(auxMarcado), a.base.lojaId)
 })
 
 test('admin_geral da Conta A: lista de Vendas só com o grupo ativo; nenhuma loja, pedido, venda, moto nem vendedor da Conta B', async () => {

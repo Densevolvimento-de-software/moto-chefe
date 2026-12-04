@@ -15,13 +15,10 @@ export function escopoDeLojasVisiveis(usuario: Usuario, lojasDaVisao: LojaDaVisa
   return { lojaIdsVisiveis, permitidas: lojasPermitidas(usuario, lojaIdsVisiveis) }
 }
 
-// Padrão do chip sem URL. Quem vê um grupo só fica na própria loja; sócio, admin e o aux com lojas de mais de um
-// grupo veem todas, como a lista de OS (459). Sem padrão, vale o escopo inteiro.
-export function lojaIdPadraoDaLista(usuario: Usuario, lojasDaVisao: LojaDaVisao[]): string | null {
-  if (ehAdminDeLojas(usuario.papel)) return null
-  const gruposComLoja = new Set(lojasDaVisao.map(l => l.grupoId)).size
-  if (ehAuxDoGrupoInteiro(usuario.papel) && gruposComLoja > 1) return null
-  return usuario.lojaId
+// Padrão do chip sem URL: o aux_adm começa na própria loja, com ou sem grupo marcado; ampliar é escolha no chip
+// (Maestro, 470.md). Sócio e admin não têm padrão: vale o escopo inteiro.
+export function lojaIdPadraoDaLista(usuario: Usuario): string | null {
+  return ehAdminDeLojas(usuario.papel) ? null : usuario.lojaId
 }
 
 // Filtro de loja das duas telas: a URL escolhe entre as opções; "todas" é o escopo inteiro; sem escolha, vale o padrão.
@@ -34,6 +31,6 @@ export function filtroDaLojaDeVendas(usuario: Usuario, lojasDaVisao: LinhaDaVisa
   return {
     opcoes: filtro.opcoes,
     escolhidas,
-    lojaIds: lojasDaListaDeVendas(escolhidas, lojaIdPadraoDaLista(usuario, lojasDaVisao), filtro.lojaIds),
+    lojaIds: lojasDaListaDeVendas(escolhidas, lojaIdPadraoDaLista(usuario), filtro.lojaIds),
   }
 }

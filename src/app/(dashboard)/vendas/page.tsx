@@ -98,7 +98,7 @@ export default async function VendasPage({
   // Filtro de loja (a mesma função da impressão, em vendas-escopo.ts): a URL escolhe entre as opções, "todas" é o escopo.
   const filtroLoja = filtroDaLojaDeVendas(usuario, lojasDaVisao, listaDoParametro(params.loja))
   const lojasOpts = usaVisao ? filtroLoja.opcoes : []
-  const lojaIdPadrao = lojaIdPadraoDaLista(usuario, lojasDaVisao)
+  const lojaIdPadrao = lojaIdPadraoDaLista(usuario)
   const lojasDaLista = filtroLoja.lojaIds
 
   // Origem da venda: cada linha recebe o catálogo do grupo da SUA loja (a gravação confere contra a loja da moto).

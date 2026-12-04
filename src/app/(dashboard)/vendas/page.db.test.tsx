@@ -180,12 +180,12 @@ test('aux_adm: "Todas as lojas" no chip; sem URL a escolha fica vazia (padrão d
   assert.deepEqual(propsDe(comTodas, VendasFiltros)?.lojasEscolhidas, ['todas'])
 })
 
-test('aux_adm com grupo marcado (459): o chip lista as lojas dos dois grupos, sem padrão; a loja da Conta B fica de fora', async () => {
+test('aux_adm com grupo marcado (459): o chip lista as lojas dos dois grupos; sem URL o padrão é a própria loja; a loja da Conta B fica de fora', async () => {
   pagina.entrar({ ...auxDeA(), gruposAcesso: [a.base.grupoId, a.outro.grupoId] }, a.base.grupoId)
   const arvore = await pagina.arvoreDe(() => Pagina({ searchParams: Promise.resolve({}) }))
   const filtro = propsDe(arvore, VendasFiltros)
   const ids = (filtro?.lojas as { id: string }[]).map(l => l.id)
   assert.ok(ids.includes(a.base.lojaId) && ids.includes(a.outro.lojaId), 'as lojas dos dois grupos que ele vê')
   assert.ok(!ids.includes(b.base.lojaId), 'a loja da Conta B fica fora')
-  assert.equal(filtro?.lojaIdDefault, null, 'sem padrão: o escopo inteiro')
+  assert.equal(filtro?.lojaIdDefault, a.base.lojaId, 'padrão: a própria loja; ampliar é escolha no chip')
 })

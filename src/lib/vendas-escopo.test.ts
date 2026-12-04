@@ -10,17 +10,18 @@ const lojasDeDoisGrupos = [...lojasDeUmGrupo, { id: 'i1', grupoId: 'gI' }]
 
 describe('lojaIdPadraoDaLista', () => {
   test('aux_adm de um grupo só começa na própria loja', () => {
-    assert.equal(lojaIdPadraoDaLista({ papel: 'aux_adm', lojaId: 'a1' }, lojasDeUmGrupo), 'a1')
+    assert.equal(lojaIdPadraoDaLista({ papel: 'aux_adm', lojaId: 'a1' }), 'a1')
   })
-  test('aux_adm com lojas de dois grupos começa com todas, como a lista de OS (459)', () => {
-    assert.equal(lojaIdPadraoDaLista({ papel: 'aux_adm', lojaId: 'a1' }, lojasDeDoisGrupos), null)
+  test('aux_adm com grupo marcado também começa na própria loja; ampliar é escolha no chip (459)', () => {
+    assert.equal(lojaIdPadraoDaLista({ papel: 'aux_adm', lojaId: 'a1' }), 'a1')
+    assert.equal(lojaIdPadraoDaLista({ papel: 'aux_adm', lojaId: 'i1' }), 'i1')
   })
-  test('sócio e admin começam com todas', () => {
-    assert.equal(lojaIdPadraoDaLista({ papel: 'admin_socio', lojaId: 'a1' }, lojasDeUmGrupo), null)
-    assert.equal(lojaIdPadraoDaLista({ papel: 'admin_geral', lojaId: null }, lojasDeDoisGrupos), null)
+  test('sócio e admin não têm padrão: vale o escopo inteiro', () => {
+    assert.equal(lojaIdPadraoDaLista({ papel: 'admin_socio', lojaId: 'a1' }), null)
+    assert.equal(lojaIdPadraoDaLista({ papel: 'admin_geral', lojaId: null }), null)
   })
   test('vendedor fica na própria loja', () => {
-    assert.equal(lojaIdPadraoDaLista({ papel: 'vendedor', lojaId: 'a2' }, []), 'a2')
+    assert.equal(lojaIdPadraoDaLista({ papel: 'vendedor', lojaId: 'a2' }), 'a2')
   })
 })
 

@@ -113,11 +113,14 @@ test('sócio com dois grupos: o relatório traz as vendas dos dois e cada loja c
   assert.ok(html.includes(`${c.nomes.lojaA1} (${c.nomes.grupoA})`), 'a loja do grupo A sai com o grupo')
 })
 
-test('aux_adm com grupo marcado (459): sem URL, o relatório traz as vendas das lojas dos dois grupos; a da Conta B fica de fora', async () => {
+test('aux_adm com grupo marcado (459): sem URL, o relatório traz só a própria loja; com "todas", as vendas dos dois grupos; a da Conta B fica de fora', async () => {
   const c = await cenario()
   pagina.entrar({ ...sessao(c.auxA, c.a, 'aux_adm'), gruposAcesso: [c.a.grupoId, c.g2.grupoId] })
-  const html = await abrir({})
-  assert.ok(html.includes('Cliente A1 pendente') && html.includes('Cliente A2 conciliada') && html.includes('Cliente G2'))
+  const padrao = await abrir({})
+  assert.ok(padrao.includes('Cliente A1 pendente') && !padrao.includes('Cliente A2 conciliada') && !padrao.includes('Cliente G2'), 'sem URL: só a própria loja')
+  assert.ok(padrao.includes(reais(1000)), 'total da própria loja')
+  const html = await abrir({ loja: 'todas' })
+  assert.ok(html.includes('Cliente A1 pendente') && html.includes('Cliente A2 conciliada') && html.includes('Cliente G2'), '"todas" traz as lojas dos dois grupos')
   assert.ok(!html.includes('Cliente B1') && !html.includes(c.nomes.lojaB))
   assert.ok(html.includes(reais(3800)))
 })
