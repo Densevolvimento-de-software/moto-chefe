@@ -56,6 +56,12 @@ _Evitar_: galpão (sozinho), que se confunde com o galpão da fábrica
 **Galpão da fábrica**:
 Depósito da fábrica onde a loja retira peças compradas.
 
+**Todas as lojas**:
+Opção padrão do filtro de loja das telas com grupo (Vendas, Estoque, OS): soma as lojas **ativas** que a
+visão do usuário alcança, em todos os grupos visíveis. Loja inativa não entra, nem quando a URL a pede
+(cai em "Todas as lojas"). Decisão do Luis, 04/12. Teste de banco em cada tela (#541, #546, #549).
+_Evitar_: todas (sozinho), a visão inteira (a visão inclui as inativas, para ler registro antigo)
+
 ## Integrações
 
 **Chave de acesso da API**:

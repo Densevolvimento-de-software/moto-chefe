@@ -298,3 +298,28 @@ test('aux_adm: efetivar pedido com origem de outro grupo, ou de outra Conta, é 
     await db.execute(sql`delete from origens_venda where id = any(${sql.param([origemDoOutroGrupo, origemDaContaB])}::uuid[])`)
   }
 })
+
+test('"Todas as lojas" não traz loja inativa: nem pedido dela; a inativa escolhida na URL também cai em "Todas"', async () => {
+  const lojaFechada = await semearLoja(db, a.base.grupoId, `${P} loja inativa do Todas`)
+  const motoFechada = await a.novaMoto('PIF', lojaFechada, 'reservada')
+  const pedidoFechada = await idDoInsert(db, sql`insert into pedidos_venda (moto_id, loja_id, vendedor_id) values (${motoFechada}, ${lojaFechada}, ${a.auxId}) returning id`)
+  const motoControle = await a.novaMoto('PIC', a.base.lojaId, 'reservada')
+  const pedidoControle = await idDoInsert(db, sql`insert into pedidos_venda (moto_id, loja_id, vendedor_id) values (${motoControle}, ${a.base.lojaId}, ${a.auxId}) returning id`)
+  await db.execute(sql`update lojas set ativa = false where id = ${lojaFechada}`)
+  pagina.entrar(socioDeA(), a.base.grupoId)
+  try {
+    const semUrl = await pagina.arvoreDe(() => Pagina({ searchParams: Promise.resolve({}) }))
+    const daFechada = await pagina.arvoreDe(() => Pagina({ searchParams: Promise.resolve({ loja: lojaFechada }) }))
+    const pedidos = (arvore: unknown) => todosDe(arvore, PedidoCard).map(p => (p.pedido as { id: string }).id)
+
+    assert.ok(pedidos(semUrl).includes(pedidoControle), 'controle: a loja ativa entra em "Todas as lojas"')
+    assert.ok(!pedidos(semUrl).includes(pedidoFechada), 'sem URL, "Todas as lojas" deixa a loja inativa de fora')
+    assert.ok(!pedidos(daFechada).includes(pedidoFechada), 'loja inativa na URL cai em "Todas as lojas": o pedido dela fica de fora')
+    assert.ok(pedidos(daFechada).includes(pedidoControle), 'loja inativa na URL cai em "Todas as lojas": a ativa continua dentro')
+  } finally {
+    await db.execute(sql`delete from pedidos_venda where id = any(${sql.param([pedidoFechada, pedidoControle])}::uuid[])`)
+    await db.execute(sql`delete from historico_estoque where moto_id = any(${sql.param([motoFechada, motoControle])}::uuid[])`)
+    await db.execute(sql`delete from motos where id = any(${sql.param([motoFechada, motoControle])}::uuid[])`)
+    await db.execute(sql`delete from lojas where id = ${lojaFechada}`)
+  }
+})
