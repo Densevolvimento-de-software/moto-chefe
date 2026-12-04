@@ -7,8 +7,10 @@ export type Sessao = {
   contaId: string | null
   gruposAcesso: string[]
   gruposAprovacao: string[]
+  grupoLiberado?: string | null
+  papeisExtras?: string[]
 }
 
 /** Quem trabalha na loja da base, sem grupos marcados; `extra` muda o que o teste precisa. */
 export const sessaoDe = (b: { lojaId: string; contaId: string }, papel: string, id: string, extra: Partial<Sessao> = {}): Sessao =>
-  ({ id, nome: `${papel} de teste`, papel, lojaId: b.lojaId, contaId: b.contaId, gruposAcesso: [], gruposAprovacao: [], ...extra })
+  ({ id, nome: `${papel} de teste`, papel, lojaId: b.lojaId, contaId: b.contaId, gruposAcesso: [], gruposAprovacao: [], grupoLiberado: null, papeisExtras: [], ...extra })

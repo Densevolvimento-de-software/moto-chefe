@@ -1,12 +1,13 @@
-// Abrir e editar OS (plano #475, C8): a regra de hoje, contra o banco. OS ou loja de outra Conta recebem a mesma
-// frase que o id inexistente, e nada é gravado. Sócio com o segundo grupo: a ação grava, como na dev. Só a sessão
-// é simulada (paginaPorConta); as ações e as consultas rodam de verdade no Postgres descartável.
+// Abrir e editar OS contra o banco: OS ou loja de outra Conta recebem a mesma frase que o id inexistente, e nada
+// é gravado. Sócio com o segundo grupo: a ação grava. Só a sessão é simulada (paginaPorConta); as ações e as
+// consultas rodam de verdade no Postgres descartável.
 import { after, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
 import { paginaPorConta } from '@/test/pagina-por-conta'
 import { idDoInsert, semearGrupo, semearUsuario, type Base } from '@/test/semear-conta'
+import { sessaoDe } from '@/test/sessao'
 
 const P = 'OSA475'
 const p = paginaPorConta(P)
@@ -20,7 +21,7 @@ let grupoA2: string, lojaA2: string
 let socioId: string, auxId: string, auxBId: string
 let osA2: string, osB: string
 
-const socioA = () => ({ id: socioId, papel: 'admin_socio', lojaId: null, gruposAcesso: [A.grupoId, grupoA2], contaId: A.contaId, grupoLiberado: null, papeisExtras: [] })
+const socioA = () => sessaoDe(A, 'admin_socio', socioId, { lojaId: null, gruposAcesso: [A.grupoId, grupoA2] })
 
 const descricaoDa = async (osId: string) =>
   (await execRows(sql`select descricao from ordens_servico where id = ${osId}`))[0].descricao
