@@ -66,6 +66,12 @@ async function registrarPermissao(adminId: string, alvo: Alvo, detalhe: Record<s
   })
 }
 
+/** Saiu de uma Conta para outra: o admin da Conta antiga também precisa ver a mudança (#534). */
+async function registrarNasContas(adminId: string, antes: Alvo, depois: Alvo, detalhe: Record<string, unknown>) {
+  await registrarPermissao(adminId, depois, detalhe)
+  if (antes.contaId !== depois.contaId) await registrarPermissao(adminId, antes, detalhe)
+}
+
 const colunasAlvo = { id: usuarios.id, nome: usuarios.nome, lojaId: usuarios.lojaId, contaId: usuarios.contaId }
 
 const colunasPermissao = {
@@ -336,17 +342,10 @@ export async function editarUsuarioAction(id: string, dados: {
     const campos = antes && depois ? camposDePermissaoAlterados(permissoesDe(antes), permissoesDe(depois)) : []
     if (campos.length) {
       const detalhe = detalheDaMudancaDePermissao(permissoesDe(antes), permissoesDe(depois), campos, await nomesDosCargos(db, [antes.contaId, depois.contaId], [antes.cargoId, depois.cargoId]))
-      await registrarPermissao(admin.id, depois, detalhe)
-      // Saiu de uma Conta para outra: o admin da Conta antiga também precisa ver.
-      if (antes.contaId !== depois.contaId) await registrarPermissao(admin.id, antes, detalhe)
+      await registrarNasContas(admin.id, antes, depois, detalhe)
     }
     // Perda da permissão de NF de saída pela troca: rastro próprio, além da troca em si.
-    if (trocou && antes && depois && antes.emiteNfSaida) {
-      const revogada = { acao: 'nf_saida_revogada' }
-      await registrarPermissao(admin.id, depois, revogada)
-      // Mesmo critério do bloco acima: a Conta antiga também vê a perda quando o cadastro saiu dela.
-      if (antes.contaId !== depois.contaId) await registrarPermissao(admin.id, antes, revogada)
-    }
+    if (trocou && antes && depois && antes.emiteNfSaida) await registrarNasContas(admin.id, antes, depois, { acao: 'nf_saida_revogada' })
 
     revalidatePath('/admin/usuarios')
   })
