@@ -48,7 +48,7 @@ export default async function EstoquePage({
   const isAdmin = ADMINS.includes(usuario.papel)
 
   // Lojas da tela e da impressão (showroom-lojas): admin segue a visão da Conta; os outros, o grupo ativo.
-  const { lojas, ids: lojaIdsDaTela } = await withTimeout(lojasDaTelaDoShowroom(usuario), 20000)
+  const { lojas, ids: lojaIdsDaTela, idsDoGrupoAtivo } = await withTimeout(lojasDaTelaDoShowroom(usuario), 20000)
   const lojasOpts = rotularLojasDosGrupos(lojas.filter(l => l.ativa))
   const acessoMultiGrupo = isAdmin && await podeTransferirEntreGrupos(usuario)
   const podeAprovarSensivel = await podeAprovarPagamentoSensivelNoGrupoAtivo(usuario)
@@ -126,6 +126,7 @@ export default async function EstoquePage({
           lojas={lojasTransferencia}
           mecanicos={mecanicosOpts}
           lojaUsuarioId={usuario.lojaId ?? null}
+          idsDoGrupoAtivo={idsDoGrupoAtivo}
           podeAprovarPagamentoSensivel={podeAprovarSensivel}
           origens={origens}
           ord={ord}

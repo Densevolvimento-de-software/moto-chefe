@@ -64,10 +64,10 @@ async function montar() {
   const container = document.createElement('div')
   document.body.appendChild(container)
   const root = createRoot(container)
-  const desenhar = (motos: MotoComDetalhes[], quem: { papel: PapelDoBanco; lojaUsuarioId: string | null } = { papel: 'admin_socio', lojaUsuarioId: null }) => act(async () => {
+  const desenhar = (motos: MotoComDetalhes[], quem: { papel: PapelDoBanco; lojaUsuarioId: string | null } = { papel: 'admin_socio', lojaUsuarioId: null }, idsDoGrupoAtivo: string[] = ['loja-1', 'loja-2']) => act(async () => {
     root.render(React.createElement(MotoTable, {
       motos, demandasComSinal: [], papel: quem.papel, vendedorId: 'u1', vendedorNome: 'Sócio', usuarios: [], mecanicos: [],
-      lojas: [], lojaUsuarioId: quem.lojaUsuarioId, podeAprovarPagamentoSensivel: false, ord: 'modelo', dir: 'asc', baseParams: '', origens: [],
+      lojas: [], lojaUsuarioId: quem.lojaUsuarioId, idsDoGrupoAtivo, podeAprovarPagamentoSensivel: false, ord: 'modelo', dir: 'asc', baseParams: '', origens: [],
     }))
   })
   const clicar = (sel: string) => act(async () => { document.querySelector(sel)!.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
@@ -218,5 +218,19 @@ test('Chegou na lista: moto em outro status ou arquivada não mostra o botão', 
     linhaDe('v1', 'vendida', { disponibilidade: 'vendida' }),
   ])
   assert.deepEqual(botoesChegou(), [chegouDe('t1')])
+  await t.desmontar()
+})
+
+test('Showroom: moto de loja fora do grupo ativo tem o selo e não mostra ação, só o link de detalhes', async () => {
+  const t = await montar()
+  await t.desenhar(
+    [linhaDe('t1', 'em_transporte'), linhaDe('o1', 'em_transporte', { lojaId: 'loja-3' })],
+    { papel: 'admin_socio', lojaUsuarioId: null },
+    ['loja-1', 'loja-2'],
+  )
+  assert.deepEqual(botoesChegou(), [chegouDe('t1')])
+  const linhaDaOutra = document.querySelector('a[href="/estoque/o1"]')?.closest('tr')
+  assert.ok(linhaDaOutra, 'o link de detalhes continua na linha da moto de outro grupo')
+  assert.ok(linhaDaOutra.textContent?.includes('Outro grupo'), 'a linha traz o selo Outro grupo')
   await t.desmontar()
 })
