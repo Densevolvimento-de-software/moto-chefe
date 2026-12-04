@@ -5,6 +5,7 @@ import { listarTodasOS } from '@/lib/queries/ordens-servico'
 import { getGrupoAtivo, listarLojasDaVisao, listarLojasDoGrupoAtivo } from '@/lib/grupo'
 import { listarUsuariosDaVisao, listarUsuariosDoGrupo } from '@/lib/usuarios-do-grupo'
 import { escopoDeLojasVisiveis } from '@/lib/vendas-escopo'
+import { primeiroDiaDoMesBrt } from '@/lib/data-venda'
 import { rotularLojasDosGrupos } from '@/lib/lojas-dos-grupos-visiveis'
 import { OSLista } from './components/os-lista'
 import { STATUS_OS } from './status-os'
@@ -19,11 +20,6 @@ const ADMINS = ['admin_geral', 'admin_socio']
 function parseParam(v?: string): string[] {
   if (!v) return []
   return v.split(',').filter(Boolean)
-}
-
-function dataDefaultMesAtual() {
-  const d = new Date()
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`
 }
 
 export default async function OrdensServicoPage({
@@ -52,7 +48,7 @@ export default async function OrdensServicoPage({
   // ignorava data e loja — por isso os valores não acompanhavam os filtros.
   const lojaScope = isAdmin ? lojaValues : (usuario.lojaId ? [usuario.lojaId] : [])
 
-  const dataInicio = params.de  ?? dataDefaultMesAtual()
+  const dataInicio = params.de  ?? primeiroDiaDoMesBrt()
   const dataFim    = params.ate ?? undefined
 
   const grupo = await getGrupoAtivo(usuario)

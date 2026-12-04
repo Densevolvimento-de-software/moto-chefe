@@ -2,7 +2,7 @@
 // lojas e os mecânicos dos dois no filtro e as OS dos dois na lista; a Conta B não entra em nada. O diálogo
 // "Abrir OS" segue o grupo ativo. Página renderizada contra o banco (paginaPorConta): sessão e cookie são a
 // fronteira simulada; grupos, lojas, pessoas, OS e consultas rodam de verdade.
-import { before, test } from 'node:test'
+import { before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { isValidElement } from 'react'
 import { sql } from 'drizzle-orm'
@@ -45,6 +45,7 @@ const filtroLojas = (arvore: unknown) => (elementoDe(arvore, OSFiltros)?.lojas ?
 const filtroMecanicos = (arvore: unknown) => (elementoDe(arvore, OSFiltros)?.mecanicos ?? []) as { id: string; nome: string }[]
 const osNaLista = (arvore: unknown) => ids((elementoDe(arvore, OSLista)?.lista ?? []) as { id: string }[])
 const dialogoAbrirOS = (arvore: unknown) => elementoDe(arvore, AbrirOSDialog) as { lojas: { id: string }[]; mecanicos: { id: string }[] }
+const dataInicialDoFiltro = (arvore: unknown) => elementoDe(arvore, OSFiltros)?.dataInicioInicial as string
 
 const socioA = () => ({ id: socioId, papel: 'admin_socio', lojaId: null, gruposAcesso: [A.grupoId, grupoA2], contaId: A.contaId, grupoLiberado: null, papeisExtras: [] })
 
@@ -112,6 +113,20 @@ test('aux_adm: sem filtro de loja; o filtro de mecânico traz só o do próprio 
   const arvore = await telaDe(aux, A.grupoId)
   assert.deepEqual(filtroLojas(arvore), [])
   assert.deepEqual(ids(filtroMecanicos(arvore)), [mecA1])
+})
+
+// Fuso do servidor em UTC (como na Vercel): à noite do último dia, em Brasília, UTC já é o mês seguinte.
+test('sem "De" na URL, o início é o 1º dia do mês de Brasília, mesmo depois das 21h do último dia', async () => {
+  const fusoAntes = process.env.TZ
+  process.env.TZ = 'UTC'
+  mock.timers.enable({ apis: ['Date'], now: new Date('2027-01-01T01:00:00.000Z') })
+  try {
+    const arvore = await telaDe(socioA(), A.grupoId)
+    assert.equal(dataInicialDoFiltro(arvore), '2026-12-01')
+  } finally {
+    mock.timers.reset()
+    process.env.TZ = fusoAntes
+  }
 })
 
 test('"Abrir OS": o diálogo lista as lojas e os mecânicos do grupo ativo, como antes', async () => {
