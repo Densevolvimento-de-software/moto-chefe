@@ -25,16 +25,18 @@ papel principal, então um papel extra não dá a permissão.
 - O reenvio da NF recusada, pelo vendedor, muda só a inscrição estadual do comprador (conservador; a confirmar com
   o Luis, #535). Na denegada (302/303), a IE é o único campo que muda: nome e CPF ficam como estão. NCM e CEST ficam
   com a administração. O servidor recusa antes de gravar qualquer coisa: campo do comprador ou da moto que difira do
-  cadastro, campo que o cadastro não tem, e RENAVE, transporte, observação, DIFAL ou ano da nota preenchidos. A tela
-  do vendedor não manda esses campos.
-- A confirmar com o Luis (#535): a IE gravada na correção também vai ao cadastro do cliente, que é da Conta inteira
-  quando o grupo não está liberado.
+  cadastro, campo que o cadastro não tem, e RENAVE, transporte, observação, DIFAL ou ano da nota preenchidos. Na
+  emissão nova depois de uma recusa, a mesma recusa vale. A tela do vendedor não manda esses campos.
+- A IE do vendedor grava só na venda, não no cadastro do cliente (que é da Conta inteira quando o grupo não está
+  liberado). Conservador; a confirmar com o Luis (#535).
 - A confirmar com o Luis (#535): ciclomotor (RENAVE exigido). Como o reenvio do vendedor não manda RENAVE, a NF
   recusada de ciclomotor não reenvia por ele ("Ciclomotor sem os dados do veículo (RENAVE)"). Opções: reusar o RENAVE
   já gravado na moto, ou deixar com a administração.
 - Desvio aprovado pelo Maestro: quem não é administração recebe "Peça à administração" nas faltas de configuração e
-  de ficha; aux_adm, sócio e admin seguem com o caminho na tela. A checagem de A1 e empresa só roda para CNPJ de
-  outro grupo, como já era; o grupo próprio fica para a #553.
+  de ficha, e a frase da ficha difere da do aux_adm; aux_adm, sócio e admin seguem com o caminho na tela. A frase da
+  ficha fica a confirmar com o Luis.
+- A checagem de A1 e empresa na Nota Gateway vale para o grupo próprio também, com a mensagem do que falta (critério 8
+  da #535; Refs #553). Antes só valia para CNPJ de outro grupo.
 - Com o grupo desligado na liberação, o vendedor não emite nem vê a NF das vendas, mesmo com a permissão. Admin segue igual.
 - Trocar de loja ou de papel zera a permissão. Esta regra é da #534: até ela entrar, a permissão não é zerada na troca. Revogar vale na próxima ação, sem a janela de 30 segundos.
 - Concessão e revogação gravam `permissao_alterada` no log. A NF já guarda quem emitiu (`emitida_por`).
