@@ -16,6 +16,8 @@ export async function podeAgirNaMotoDoGrupoAtivo(
   usuario: Parameters<typeof podeAbrirRegistroDaLoja>[0],
   lojaIdDaMoto: string,
 ): Promise<boolean> {
+  // admin_geral age como antes desta regra: o grupo ativo dele é só o padrão quando não escolhe um.
+  if (usuario.papel === 'admin_geral') return true
   // Espalha o usuário inteiro (o grupo ativo lê outros campos, como o grupo liberado); só normaliza os grupos.
   const comGrupos = { ...usuario, gruposAcesso: usuario.gruposAcesso ? [...usuario.gruposAcesso] : null }
   return podeAgirNaMoto(lojaIdDaMoto, await listarLojaIdsDoGrupoAtivo(comGrupos))
