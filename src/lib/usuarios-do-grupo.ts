@@ -31,7 +31,7 @@ export const usuarioDoEscopo = ({ contaId, grupoLiberado }: { contaId: string; g
 export const papelExtraEm = (papeis: readonly string[], u: { papeisExtras: AnyPgColumn } = usuarios) => sql`${u.papeisExtras} && ${sql.param([...papeis])}::text[]`
 
 // Cargo conta pelo papel base e papel extra conta como o principal: senão o filtro esconde quem vende de fato.
-const filtroDePapeis = (papeis?: readonly Papel[]) => papeis
+export const filtroDePapeis = (papeis?: readonly Papel[]) => papeis
   ? or(sql`(${papelEfetivoSql()})::text = any(${sql.param([...papeis])}::text[])`, papelExtraEm(papeis))
   : undefined
 

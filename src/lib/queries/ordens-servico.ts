@@ -1,6 +1,7 @@
 import { db } from '@/lib/db'
+import { filtroDePapeis } from '@/lib/usuarios-do-grupo'
 import { nomeDoModeloNaLoja } from '@/lib/modelos-da-conta'
-import { ordensServico, osItens, motos, lojas, grupos, usuarios, modelos, clientes } from '@/lib/db/schema'
+import { ordensServico, osItens, motos, lojas, grupos, usuarios, modelos, clientes, cargos } from '@/lib/db/schema'
 import { eq, desc, and, or, ilike, inArray, sql, gte, lte } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 import { inicioDoDiaBrt, fimDoDiaBrt } from '@/lib/data-venda'
@@ -189,11 +190,13 @@ export async function mecanicosComOSNasLojas(contaId: string, lojaIds: string[])
     .innerJoin(lojas,    eq(ordensServico.lojaId,   lojas.id))
     .innerJoin(grupos,   eq(lojas.grupoId,          grupos.id))
     .innerJoin(usuarios, eq(ordensServico.mecanicoId, usuarios.id))
+    .leftJoin(cargos, eq(cargos.id, usuarios.cargoId))
     .where(and(
       inArray(ordensServico.lojaId, lojaIds),
       eq(grupos.contaId, contaId),
       eq(usuarios.contaId, contaId),
       eq(usuarios.ativo, true),
+      filtroDePapeis(['mecanico']),
     ))
     .orderBy(usuarios.nome)
 }
