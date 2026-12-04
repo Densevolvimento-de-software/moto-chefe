@@ -426,6 +426,25 @@ export async function buscarMoto(usuario: Parameters<typeof daContaDo>[0], id: s
 
 export type AprovacaoPendente = Awaited<ReturnType<typeof listarAprovacoesPendentes>>[0]
 
+// Motos à venda nas lojas dadas, para a lista de Vendas (#473). Quem chama passa as lojas; a Conta sai
+// delas, porque vêm de listarLojaIdsDosGruposVisiveis.
+export async function listarMotosDisponiveisDasLojas(lojaIds: string[]) {
+  return db
+    .select({
+      id:       motos.id,
+      chassi:   motos.chassi,
+      cor:      motos.cor,
+      marca:    modelos.marca,
+      modelo:   nomeDoModeloNaLoja(motos.lojaId),
+      lojaNome: lojas.nome,
+      lojaId:   motos.lojaId,
+    })
+    .from(motos)
+    .innerJoin(modelos, eq(motos.modeloId, modelos.id))
+    .innerJoin(lojas, eq(motos.lojaId, lojas.id))
+    .where(and(eq(motos.disponibilidade, 'disponivel'), motoNaoArquivada(), inArray(motos.lojaId, lojaIds)))
+}
+
 export async function listarAprovacoesPendentes(lojaIds: string[]) {
   if (lojaIds.length === 0) return []
   const clientesOS = alias(clientes, 'clientes_os')

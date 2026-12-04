@@ -4,18 +4,16 @@ import { getUsuarioLogado } from '@/lib/auth'
 import { usuarioPodeAcessar } from '@/lib/navegacao-servidor'
 import { podeEditarVendaDaLoja } from '@/lib/acesso-registro'
 import { podeForcarNoGrupo } from '@/lib/conciliacao-forcar-opcao'
-import { listarLojasDoGrupoAtivo, podeAprovarVendaBaixoValor, podeAprovarPagamentoSensivelNoGrupoAtivo, getGrupoAtivo, contaDoGrupoAtivo } from '@/lib/grupo'
-import { listarUsuariosDoGrupo } from '@/lib/usuarios-do-grupo'
+import { listarLojaIdsDoGrupoAtivo, podeAprovarVendaBaixoValor, podeAprovarPagamentoSensivelNoGrupoAtivo, getGrupoAtivo, contaDoGrupoAtivo } from '@/lib/grupo'
+import { listarUsuariosDosGruposVisiveis } from '@/lib/usuarios-do-grupo'
+import { lojasDosGruposVisiveis } from '@/lib/usuarios-gerenciaveis'
 import { PAPEIS_VENDE } from '@/lib/papeis-vende'
-import { listarModelosDaConta, nomeDoModeloNaLoja } from '@/lib/modelos-da-conta'
+import { listarModelosDaConta } from '@/lib/modelos-da-conta'
 import { listarOrigensAtivasDoGrupo } from '@/lib/queries/origens-venda'
 import { listarPedidosPorLoja, listarTodosPedidos, listarVendas } from '@/lib/queries/vendas'
 import { checklistDasVendas } from '@/lib/checklist-vendas'
 import { lojasOndeVale } from '@/lib/lojas-onde-vale'
-import { listarAprovacoesPendentes } from '@/lib/queries/motos'
-import { db } from '@/lib/db'
-import { motos, modelos, lojas } from '@/lib/db/schema'
-import { eq, inArray, and } from 'drizzle-orm'
+import { listarAprovacoesPendentes, listarMotosDisponiveisDasLojas } from '@/lib/queries/motos'
 import { PedidoCard } from './components/pedido-card'
 import { CriarPedidoDialog } from './components/criar-pedido-dialog'
 import { VendasFiltros } from './components/vendas-filtros'
@@ -27,10 +25,9 @@ import type { VendaComDetalhes } from '@/lib/queries/vendas'
 import { TIPOS_CARTAO, valorConciliadoManual } from '@/lib/conciliacao-status'
 import { descontosDasVendas } from '@/lib/queries/descontos'
 import { percentualDesconto, periodoAnteriorAoRegistro } from '@/lib/desconto'
-import { motoNaoArquivada } from '@/lib/queries/showroom'
 import { podeGerirConciliacao } from '@/lib/conciliacao-papeis'
 import { ehAdminDeLojas, filtrosDaLista, podeImprimirRelatorioVendas } from '@/lib/vendas-relatorio'
-import { escopoDeLojas } from '@/lib/vendas-escopo'
+import { escopoDeLojasVisiveis } from '@/lib/vendas-escopo'
 import { PrintButton } from '../relatorio-fabrica/print-button'
 
 function calcConcStats(vendas: VendaComDetalhes[]) {
@@ -92,7 +89,13 @@ export default async function VendasPage({
   const isAdmin = ehAdminDeLojas(usuario.papel)
   const podeConciliacao = podeGerirConciliacao(usuario.papel)
 
-  const { lojaIdsGrupo, permitidas: lojaIdsPermitidos } = await escopoDeLojas(usuario)
+  const { lojaIdsVisiveis, permitidas: lojaIdsPermitidos } = await escopoDeLojasVisiveis(usuario)
+  // Aprovações e pagamento sensível seguem o grupo ativo (#473), não a lista de grupos visíveis.
+  const lojaIdsGrupoAtivo = isAdmin ? await listarLojaIdsDoGrupoAtivo(usuario) : []
+  // Filtro de loja: só as lojas que a pessoa vê. Admin: as dos grupos visíveis; aux_adm: a própria (#505).
+  const lojasOpts = isAdmin || usuario.papel === 'aux_adm'
+    ? (await lojasDosGruposVisiveis(usuario)).filter(l => lojaIdsPermitidos.includes(l.id))
+    : []
 
   // Origem da venda, para efetivar pedido: catálogo do grupo ativo.
   const grupoAtivo = await getGrupoAtivo(usuario)
@@ -101,36 +104,22 @@ export default async function VendasPage({
   const filtros = filtrosDaLista(params, lojaIdsPermitidos, new Date())
   const { lojaId: lojaValues, dataInicio } = filtros
 
-  const [pedidos, vendasDoBanco, motosDisponiveis, lojasOpts, modelosOpts, vendedoresOpts, aprovacoesPendentes, podeAprovarValorMinimo] = await Promise.all([
-    isAdmin ? listarTodosPedidos(lojaIdsGrupo) : listarPedidosPorLoja(usuario.lojaId!),
+  const [pedidos, vendasDoBanco, motosDisponiveis, modelosOpts, vendedoresOpts, aprovacoesPendentes, podeAprovarValorMinimo] = await Promise.all([
+    isAdmin ? listarTodosPedidos(lojaIdsVisiveis) : listarPedidosPorLoja(usuario.lojaId!),
     listarVendas(filtros),
-    db
-      .select({
-        id:       motos.id,
-        chassi:   motos.chassi,
-        cor:      motos.cor,
-        marca:    modelos.marca,
-        modelo:   nomeDoModeloNaLoja(motos.lojaId),
-        lojaNome: lojas.nome,
-        lojaId:   motos.lojaId,
-      })
-      .from(motos)
-      .innerJoin(modelos, eq(motos.modeloId, modelos.id))
-      .innerJoin(lojas,   eq(motos.lojaId,   lojas.id))
-      .where(and(eq(motos.disponibilidade, 'disponivel'), motoNaoArquivada(), inArray(motos.lojaId, lojaIdsGrupo.length ? lojaIdsGrupo : lojaValues.length ? lojaValues : [usuario.lojaId ?? '']))),
-    listarLojasDoGrupoAtivo(usuario),
+    listarMotosDisponiveisDasLojas(lojaIdsVisiveis.length ? lojaIdsVisiveis : lojaValues.length ? lojaValues : [usuario.lojaId ?? '']),
     contaDoGrupoAtivo(usuario).then(c => listarModelosDaConta(c)),
-    listarUsuariosDoGrupo(grupoAtivo.id, { papeis: PAPEIS_VENDE }),
-    isAdmin ? listarAprovacoesPendentes(lojaIdsGrupo) : Promise.resolve([]),
-    // Todas as linhas de aprovacoesPendentes pertencem ao mesmo grupo ativo (lojaIdsGrupo),
-    // então uma checagem com qualquer loja do grupo já vale pra todas — ver podeAprovarVendaBaixoValor.
-    isAdmin && lojaIdsGrupo.length > 0 ? podeAprovarVendaBaixoValor(usuario, lojaIdsGrupo[0]) : Promise.resolve(false),
+    listarUsuariosDosGruposVisiveis(usuario, { papeis: PAPEIS_VENDE }),
+    isAdmin ? listarAprovacoesPendentes(lojaIdsGrupoAtivo) : Promise.resolve([]),
+    // Todas as linhas de aprovacoesPendentes pertencem ao grupo ativo (lojaIdsGrupoAtivo),
+    // então uma checagem com qualquer loja dele já vale pra todas — ver podeAprovarVendaBaixoValor.
+    isAdmin && lojaIdsGrupoAtivo.length > 0 ? podeAprovarVendaBaixoValor(usuario, lojaIdsGrupoAtivo[0]) : Promise.resolve(false),
   ])
   // Mesma lógica do podeAprovarValorMinimo acima: a lista já vem filtrada pelo
   // grupo ativo, então uma checagem no grupo ativo vale pra todas as linhas.
   const podeAprovarSensivel = await podeAprovarPagamentoSensivelNoGrupoAtivo(usuario)
   // Só quem pode desfazer vê o quadro: o Editar moto que marca a venda é só de sócio e admin (#544).
-  const vendidasSemVenda = isAdmin ? await listarMotosVendidasSemVenda(await contaDoGrupoAtivo(usuario), lojaIdsGrupo) : []
+  const vendidasSemVenda = isAdmin ? await listarMotosVendidasSemVenda(await contaDoGrupoAtivo(usuario), lojaIdsVisiveis) : []
   const vendasList = await checklistDasVendas(usuario, vendasDoBanco)
 
   const pendentes   = pedidos.filter(p => p.status === 'pendente')
@@ -242,7 +231,7 @@ export default async function VendasPage({
         )}
 
         <VendasFiltros
-          lojas={isAdmin || usuario.papel === 'aux_adm' ? lojasOpts : []}
+          lojas={lojasOpts}
           modelos={modelosOpts}
           vendedores={vendedoresOpts}
           lojaIdDefault={!isAdmin ? (usuario.lojaId ?? null) : null}
