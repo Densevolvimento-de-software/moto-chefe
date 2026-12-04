@@ -1,6 +1,7 @@
 // Regra da despesa sem loja (#472). Loja nula é a estrutura do grupo dela: entra na leitura do grupo e, com recorte de
 // lojas, só se o recorte tem loja desse grupo. Filtrar a loja de outro grupo da Conta não traz a estrutura de quem lê.
-// Toda leitura de despesa, saída do banco e caixa passa por aqui, para a regra não ficar repetida em cada consulta.
+// Leituras do DRE, da exportação, da API, dos lançamentos manuais e das saídas do banco passam por aqui. O financeiro
+// (financeiro/page.tsx) ainda repete a regra à mão: fica para o próximo PR da #472.
 import { eq, inArray, isNull, sql, type AnyColumn, type SQL } from 'drizzle-orm'
 import { lojas } from '@/lib/db/schema'
 import { lojasDoGrupo } from '@/lib/conta'
