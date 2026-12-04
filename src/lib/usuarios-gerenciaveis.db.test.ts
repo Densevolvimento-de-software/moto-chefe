@@ -53,11 +53,13 @@ test('sócio lista só usuários de loja de grupo que ele vê; admin_geral lista
     await usuario('geral@t', 'admin_geral', null, null)
     await usuario('socio-a1-e-a2@t', 'admin_socio', lojaA1.id, contaA.id, [grupoA2.id])
     await usuario('socio-sem-loja-a1@t', 'admin_socio', null, contaA.id, [grupoA1.id])
+    // Funcionário de loja pode ter só loja_id (usuarioOuLojaDaConta): a lista e a ação por id o acham.
+    const funcionario = await usuario('func-loja-a1@t', 'vendedor', lojaA1.id, null)
 
     const emails = async (gestor: { papel: string; gruposVisiveis: string[] }, conta: string | null) =>
       (await listarUsuariosGerenciaveis(gestor, conta, tx)).map(u => u.email).filter(e => e.endsWith('@t')).sort()
 
-    assert.deepEqual(await emails({ papel: 'admin_socio', gruposVisiveis: [grupoA1.id] }, contaA.id), ['socio-sem-loja-a1@t', 'vend-a1@t'],
+    assert.deepEqual(await emails({ papel: 'admin_socio', gruposVisiveis: [grupoA1.id] }, contaA.id), ['func-loja-a1@t', 'socio-sem-loja-a1@t', 'vend-a1@t'],
       'sócio só do A1 não recebe o vendedor do A2 (mesma Conta), o da Conta B, nem o sócio que também vê o A2')
     assert.deepEqual(await emails({ papel: 'admin_socio', gruposVisiveis: [grupoB.id] }, contaB.id), ['vend-b@t'],
       'sócio da Conta B não recebe ninguém da Conta A')
@@ -70,7 +72,8 @@ test('sócio lista só usuários de loja de grupo que ele vê; admin_geral lista
     assert.deepEqual((await lojasDosGruposVisiveis([grupoB.id], tx)).map(l => l.nome), ['Loja B'], 'um grupo só: nome sem o grupo')
     assert.deepEqual(await emails({ papel: 'aux_adm', gruposVisiveis: [grupoA1.id] }, contaA.id), [], 'aux_adm não lista ninguém')
     assert.deepEqual(await emails({ papel: 'admin_geral', gruposVisiveis: [] }, null),
-      ['geral@t', 'socio-a1-e-a2@t', 'socio-sem-loja-a1@t', 'vend-a1@t', 'vend-a2@t', 'vend-b@t'], 'admin_geral lista todos')
+      ['func-loja-a1@t', 'geral@t', 'socio-a1-e-a2@t', 'socio-sem-loja-a1@t', 'vend-a1@t', 'vend-a2@t', 'vend-b@t'], 'admin_geral lista todos')
+    assert.ok(await cadastroAtual(funcionario.id, tx, contaA.id), 'funcionário só com a loja da Conta: a ação por id acha ele')
     throw new Desfazer()
   }), Desfazer)
 })

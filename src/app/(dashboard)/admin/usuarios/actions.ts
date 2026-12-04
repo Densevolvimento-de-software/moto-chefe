@@ -4,6 +4,7 @@ import { usuarios, grupos, gruposLiberados } from '@/lib/db/schema'
 import { and, eq, sql, inArray, ne, or } from 'drizzle-orm'
 import { clienteSupabaseAdmin } from '@/lib/supabase/admin'
 import { LOGIN_NAO_CRIADO, criarLoginComCadastro } from '@/lib/supabase/criar-login'
+import { usuarioOuLojaDaConta } from '@/lib/conta'
 import { contaDoEditor, getGrupoIdDaLoja } from '@/lib/grupo'
 import { gestorDaSessao } from '@/lib/gestor-da-sessao'
 import { COM_HISTORICO, categorizaParaGravar, ehGestorDeUsuarios, podeExcluir, podeGerenciar, recusaDaGravacao } from '@/lib/gestao-usuarios'
@@ -408,7 +409,7 @@ export async function concederNfSaidaAction(id: string, ligado: boolean): Promis
     if (!liberada) throw new Recusa(MENSAGEM_LIBERACAO_DESLIGADA)
     if (atual.emiteNfSaida === ligado) return
     const [alvo] = await db.update(usuarios).set({ emiteNfSaida: ligado })
-      .where(conta ? and(eq(usuarios.id, id), eq(usuarios.contaId, conta)) : eq(usuarios.id, id))
+      .where(conta ? and(eq(usuarios.id, id), usuarioOuLojaDaConta(conta)) : eq(usuarios.id, id))
       .returning(colunasAlvo)
     if (alvo) await registrarPermissao(admin.id, alvo, { acao: ligado ? 'nf_saida_concedida' : 'nf_saida_revogada' })
     revalidatePath('/admin/usuarios')

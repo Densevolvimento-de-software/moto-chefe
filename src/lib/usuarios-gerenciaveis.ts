@@ -1,4 +1,5 @@
 import { db } from '@/lib/db'
+import { usuarioOuLojaDaConta } from '@/lib/conta'
 import { usuarios, lojas, grupos } from '@/lib/db/schema'
 import { and, asc, eq, inArray } from 'drizzle-orm'
 import { ehGestorDeUsuarios, podeGerenciar, type CadastroGestao, type Gestor } from '@/lib/gestao-usuarios'
@@ -42,7 +43,7 @@ export async function listarUsuariosGerenciaveis(
     })
     .from(usuarios)
     .leftJoin(lojas, eq(usuarios.lojaId, lojas.id))
-    .where(conta ? eq(usuarios.contaId, conta) : undefined)
+    .where(conta ? usuarioOuLojaDaConta(conta) : undefined)
     .orderBy(asc(usuarios.nome))
   return todos.filter(u => podeGerenciar(gestor, {
     papel: u.papel, grupoDaLoja: u.grupoDaLojaId, gruposAcesso: u.gruposAcesso ?? [], gruposAprovacao: u.gruposAprovacao ?? [],
@@ -59,7 +60,7 @@ export async function cadastroAtual(id: string, exec: Exec = db, contaId: string
       aprovaPagamentoSensivel: usuarios.aprovaPagamentoSensivel, cargoId: usuarios.cargoId, emiteNfSaida: usuarios.emiteNfSaida,
     })
     .from(usuarios).leftJoin(lojas, eq(usuarios.lojaId, lojas.id))
-    .where(contaId ? and(eq(usuarios.id, id), eq(usuarios.contaId, contaId)) : eq(usuarios.id, id))
+    .where(contaId ? and(eq(usuarios.id, id), usuarioOuLojaDaConta(contaId)) : eq(usuarios.id, id))
     .limit(1)
   if (!u) return null
   return { ...u, gruposAcesso: u.gruposAcesso ?? [], gruposAprovacao: u.gruposAprovacao ?? [], modulosExtras: u.modulosExtras ?? [], modulosBloqueados: u.modulosBloqueados ?? [] }
