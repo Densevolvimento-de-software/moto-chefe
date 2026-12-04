@@ -230,6 +230,22 @@ test('sócio da Conta B com grupo da Conta A liberado: editar e alternar um usu�
   assert.equal((await execRows(sql`select ativo from usuarios where id = ${vendA}`))[0].ativo, true)
 })
 
+test('sócio sem grupo nem loja: editar e alternar um usuário da Conta recebem "Usuário não encontrado" e nada muda', async () => {
+  const semGrupo = await semearUsuario(db, contaA, { papel: 'admin_socio', rotulo: `socio-sem-grupo-${u()}`, semLoja: true, comConta: true })
+  const vendA = await vendedorDe(contaA)
+  const antes = await linha(vendA)
+  const dados = {
+    nome: `Trocado ${u()}`, email: antes.email as string, papel: 'vendedor', lojaId: contaA.lojaId, conecta: null,
+    gruposAprovacao: [], aprovaPagamentoSensivel: false, gruposAcesso: [], modulosExtras: [], modulosBloqueados: [],
+    emiteNfSaida: false,
+  }
+  logado(semGrupo)
+  assert.deepEqual(await acoes.editarUsuarioAction(vendA, dados as Parameters<Acoes['editarUsuarioAction']>[1]), { ok: false, erro: ERRO_NAO_ENCONTRADO })
+  assert.deepEqual(await acoes.alternarAtivoUsuarioAction(vendA, false), { ok: false, erro: ERRO_NAO_ENCONTRADO })
+  assert.equal((await linha(vendA)).nome, antes.nome)
+  assert.equal((await execRows(sql`select ativo from usuarios where id = ${vendA}`))[0].ativo, true)
+})
+
 test('pedido com "ligado" que não é booleano recebe "Pedido inválido" e nada é gravado', async () => {
   await liberadaSo([contaA.grupoId])
   const socio = await socioDe(contaA)

@@ -5,7 +5,7 @@ import { and, eq, sql, inArray, ne, or } from 'drizzle-orm'
 import { clienteSupabaseAdmin } from '@/lib/supabase/admin'
 import { LOGIN_NAO_CRIADO, criarLoginComCadastro } from '@/lib/supabase/criar-login'
 import { usuarioOuLojaDaConta } from '@/lib/conta'
-import { contaDoEditor, getGrupoIdDaLoja } from '@/lib/grupo'
+import { contaDoEditor, getGrupoIdDaLoja, UsuarioSemGrupo } from '@/lib/grupo'
 import { gestorDaSessao } from '@/lib/gestor-da-sessao'
 import { COM_HISTORICO, categorizaParaGravar, ehGestorDeUsuarios, podeExcluir, podeGerenciar, recusaDaGravacao } from '@/lib/gestao-usuarios'
 import { getUsuarioLogado } from '@/lib/auth'
@@ -232,10 +232,16 @@ export async function criarUsuarioAction(dados: {
 }
 
 // Conta do gestor logado para ler e gravar um usuário por id. null só para admin_geral (vê todas as Contas).
+// Sócio sem grupo nenhum não alcança ninguém: recebe a mesma frase de id inexistente.
 async function contaDoGestorLogado(): Promise<string | null> {
   const usuario = await getUsuarioLogado()
   if (!ehGestorDeUsuarios(usuario)) throw new Recusa('Sem permissão para gerenciar usuários')
-  return contaDoEditor(usuario)
+  try {
+    return await contaDoEditor(usuario)
+  } catch (e) {
+    if (e instanceof UsuarioSemGrupo) throw new Recusa('Usuário não encontrado')
+    throw e
+  }
 }
 
 export async function editarUsuarioAction(id: string, dados: {
