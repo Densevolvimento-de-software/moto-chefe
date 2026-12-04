@@ -6,7 +6,7 @@ import { podeEditarVendaDaLoja } from '@/lib/acesso-registro'
 import { podeForcarNoGrupo } from '@/lib/conciliacao-forcar-opcao'
 import { listarLojaIdsDoGrupoAtivo, listarLojasDaVisao, podeAprovarVendaBaixoValor, podeAprovarPagamentoSensivelNoGrupoAtivo, getGrupoAtivo, contaDoGrupoAtivo } from '@/lib/grupo'
 import { listarUsuariosDaVisao } from '@/lib/usuarios-do-grupo'
-import { rotularLojasDosGrupos } from '@/lib/lojas-dos-grupos-visiveis'
+import { filtroDeLoja } from '@/lib/lojas-dos-grupos-visiveis'
 import { PAPEIS_VENDE } from '@/lib/papeis-vende'
 import { listarModelosDaConta } from '@/lib/modelos-da-conta'
 import { origensPorLojaDaVisao } from '@/lib/queries/origens-venda'
@@ -26,7 +26,7 @@ import { TIPOS_CARTAO, valorConciliadoManual } from '@/lib/conciliacao-status'
 import { descontosDasVendas } from '@/lib/queries/descontos'
 import { percentualDesconto, periodoAnteriorAoRegistro } from '@/lib/desconto'
 import { podeGerirConciliacao } from '@/lib/conciliacao-papeis'
-import { ehAdminDeLojas, filtrosDaLista, podeImprimirRelatorioVendas } from '@/lib/vendas-relatorio'
+import { ehAdminDeLojas, filtrosDaLista, listaDoParametro, podeImprimirRelatorioVendas } from '@/lib/vendas-relatorio'
 import { escopoDeLojasVisiveis } from '@/lib/vendas-escopo'
 import { PrintButton } from '../relatorio-fabrica/print-button'
 
@@ -96,17 +96,16 @@ export default async function VendasPage({
   const { lojaIdsVisiveis, permitidas: lojaIdsPermitidos } = escopoDeLojasVisiveis(usuario, lojasDaVisao)
   // Aprovações e pagamento sensível seguem o grupo ativo (#473), não a lista de grupos visíveis.
   const lojaIdsGrupoAtivo = isAdmin ? await listarLojaIdsDoGrupoAtivo(usuario) : []
-  // Filtro de loja: só as lojas que a pessoa vê. Admin: as dos grupos visíveis; aux_adm: a própria (#505).
-  const lojasOpts = isAdmin || usuario.papel === 'aux_adm'
-    ? rotularLojasDosGrupos(lojasDaVisao.filter(l => l.ativa)).filter(l => lojaIdsPermitidos.includes(l.id))
-    : []
+  // Filtro de loja: opções e escolha da URL saem de filtroDeLoja (só ativas; a URL só escolhe entre as opções).
+  const filtroLoja = filtroDeLoja(lojasDaVisao, lojaIdsPermitidos, listaDoParametro(params.loja))
+  const lojasOpts = usaVisao ? filtroLoja.opcoes : []
 
   // Origem da venda: cada linha recebe o catálogo do grupo da SUA loja (a gravação confere contra a loja da moto).
   const grupoAtivo = await getGrupoAtivo(usuario)
   const podeForcar = await podeForcarNoGrupo(usuario.papel, grupoAtivo.id)
   const lojasDasOrigens = usaVisao ? lojasDaVisao : usuario.lojaId ? [{ id: usuario.lojaId, grupoId: grupoAtivo.id }] : []
   const origensPorLojaDaTela = await origensPorLojaDaVisao(lojasDasOrigens)
-  const filtros = filtrosDaLista(params, lojaIdsPermitidos, new Date())
+  const filtros = filtrosDaLista(params, filtroLoja.lojaIds, new Date())
   const { lojaId: lojaValues, dataInicio } = filtros
 
   const [pedidos, vendasDoBanco, motosDisponiveis, modelosOpts, vendedoresOpts, aprovacoesPendentes, podeAprovarValorMinimo] = await Promise.all([
