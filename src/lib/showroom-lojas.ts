@@ -20,6 +20,8 @@ export async function lojasDaTelaDoShowroom(usuario: Usuario, pedidas: string[])
   return { ...telaDoShowroom(linhas, escopo, pedidas), idsDoGrupoAtivo }
 }
 
+// A divisão admin e não-admin difere de vendas-escopo.ts de propósito: lá o não-admin fica só na própria loja
+// (lojasPermitidas); aqui ele escolhe qualquer loja do grupo ativo.
 async function lojasDoEscopoDaTela(usuario: Usuario): Promise<{ linhas: LinhaDaLoja[]; escopo: string[]; idsDoGrupoAtivo: string[] }> {
   if (ehAdminDeLojas(usuario.papel)) {
     const [linhas, idsDoGrupoAtivo] = await Promise.all([
