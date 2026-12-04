@@ -76,6 +76,12 @@ test('loja fora do escopo, sozinha ou misturada, cai no escopo: a URL não abre 
   assert.deepEqual(filtroDeLoja(linhas, ['l1'], ['l1', 'l9']).lojaIds, ['l1'])
 })
 
+test('loja válida misturada com loja fora da lista: a URL inteira cai no padrão, a válida não filtra sozinha', () => {
+  const linhas = [loja('l1', 'Loja A1', 'g1', 'A'), loja('l2', 'Loja A2', 'g1', 'A'), loja('l9', 'Loja de outra Conta', 'g9', 'Z')]
+  assert.deepEqual(filtroDeLoja(linhas, ['l1', 'l2'], ['l1', 'l9']).escolhidas, [])
+  assert.deepEqual(filtroDeLoja(linhas, ['l1', 'l2'], ['l1', 'l9']).lojaIds, ['l1', 'l2'])
+})
+
 test('loja ativa fora do escopo não aparece nas opções', () => {
   const linhas = [loja('l1', 'Loja A', 'g1', 'A'), loja('l9', 'Loja de outro grupo', 'g9', 'Z')]
   assert.deepEqual(filtroDeLoja(linhas, ['l1'], []).opcoes.map(o => o.id), ['l1'])

@@ -90,6 +90,13 @@ test('loja do segundo grupo do sócio, na URL: só as motos dessa loja', async (
   assert.deepEqual(motos.map(m => m.id), [dA2])
 })
 
+// Escolha com loja fora da lista: a regra é tudo ou nada (filtroDeLoja), como em Vendas e OS. A loja válida não filtra sozinha.
+test('URL com uma loja do sócio e outra da Conta B: vale o padrão inteiro, a loja válida não filtra sozinha', async () => {
+  const motos = await motosDaTela({ loja: `${a.outro.lojaId},${b.base.lojaId}` }, a.socio)
+  assert.deepEqual(ordenado(motos.map(m => m.id)), ordenado([dA1, dA2, dA3]))
+  assert.ok(!motos.some(m => m.id === dB1), 'a moto da loja da Conta B não volta')
+})
+
 test('opções do filtro da tela: as lojas dos dois grupos do sócio, cada uma com um sufixo entre parênteses', async () => {
   const { opcoes } = await lojasDaTelaDoShowroom(a.socio, [])
   assert.deepEqual(ordenado(opcoes.map(o => o.id)), ordenado([a.base.lojaId, a.outro.lojaId]))
