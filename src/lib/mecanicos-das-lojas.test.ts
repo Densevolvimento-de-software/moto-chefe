@@ -28,12 +28,29 @@ test('a lista sai em ordem de nome', () => {
   assert.deepEqual(nomes, ['Ana', 'Zé'])
 })
 
-test('quem vem repetido entre os atribuídos sai uma vez, com a mesma linha qualquer que seja a ordem da consulta', () => {
+test('entre os atribuídos repetidos, sai o grupo de menor nome, qualquer que seja a ordem da consulta', () => {
   const com = (atribuidos: ReturnType<typeof pessoa>[]) => listaDeMecanicosDoFiltro([pessoa('c', 'Bia', 'g3', 'Grupo C')], atribuidos).map(m => m.nome)
-  const ordemUm = com([pessoa('a', 'Ana', 'g2', 'Grupo B'), pessoa('a', 'Ana', 'g1', 'Grupo A')])
-  const ordemDois = com([pessoa('a', 'Ana', 'g1', 'Grupo A'), pessoa('a', 'Ana', 'g2', 'Grupo B')])
+  // O id do grupo "g1" é o de nome "Grupo B": se o desempate fosse pelo id, sairia "Grupo B".
+  const ordemUm = com([pessoa('a', 'Ana', 'g1', 'Grupo B'), pessoa('a', 'Ana', 'g2', 'Grupo A')])
+  const ordemDois = com([pessoa('a', 'Ana', 'g2', 'Grupo A'), pessoa('a', 'Ana', 'g1', 'Grupo B')])
   assert.deepEqual(ordemUm, ['Ana (Grupo A)', 'Bia (Grupo C)'])
   assert.deepEqual(ordemDois, ordemUm)
+})
+
+test('entre os atribuídos repetidos com grupos homônimos, o id do grupo decide a linha, qualquer que seja a ordem da consulta', () => {
+  const com = (atribuidos: ReturnType<typeof pessoa>[]) => listaDeMecanicosDoFiltro([pessoa('c', 'Bia', 'g1', 'Grupo A')], atribuidos).map(m => m.nome)
+  const ordemUm = com([pessoa('a', 'Ana', 'g2', 'Grupo A'), pessoa('a', 'Ana', 'g1', 'Grupo A')])
+  const ordemDois = com([pessoa('a', 'Ana', 'g1', 'Grupo A'), pessoa('a', 'Ana', 'g2', 'Grupo A')])
+  assert.deepEqual(ordemUm, ['Ana', 'Bia'])
+  assert.deepEqual(ordemDois, ordemUm)
+})
+
+test('quem está nos cadastrados e também nos atribuídos sai com a linha do cadastro', () => {
+  const nomes = listaDeMecanicosDoFiltro(
+    [pessoa('a', 'Ana', 'g1', 'Grupo A'), pessoa('c', 'Bia', 'g3', 'Grupo C')],
+    [pessoa('a', 'Ana', 'g2', 'Grupo B')],
+  ).map(m => m.nome)
+  assert.deepEqual(nomes, ['Ana (Grupo A)', 'Bia (Grupo C)'])
 })
 
 test('quando as pessoas listadas são de mais de um grupo, cada uma sai com o grupo, inclusive quem é de outro grupo que o da visão', () => {
