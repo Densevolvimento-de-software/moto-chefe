@@ -67,6 +67,16 @@ export function usuarioOuLojaDaConta(contaId: string): SQL {
 // admin_rede (#517), que nunca vê outro grupo da Conta dona.
 export type EscopoDoUsuario = { contaId: string | null; grupoLiberado?: string | null }
 
+// Grupos que quem consulta pode ler: na persona do admin_rede (#517), só o grupo liberado; senão, os da Conta.
+// Regra única para grupoNoEscopo, o logo do DANFE (logo-danfe.ts) e a lista de grupos (grupo.ts).
+export type EscopoDeGruposDoUsuario = { tipo: 'persona'; grupoId: string } | { tipo: 'conta'; contaId: string | null }
+
+export function escopoDeGruposDoUsuario(usuario: EscopoDoUsuario): EscopoDeGruposDoUsuario {
+  return usuario.grupoLiberado
+    ? { tipo: 'persona', grupoId: usuario.grupoLiberado }
+    : { tipo: 'conta', contaId: usuario.contaId }
+}
+
 export function lojasDoEscopo(usuario: EscopoDoUsuario) {
   if (usuario.grupoLiberado) return lojasDoGrupo(usuario.grupoLiberado)
   if (!usuario.contaId) return db.select({ id: lojas.id }).from(lojas).where(sql`false`)
@@ -95,8 +105,9 @@ export async function lojaDoEscopo(usuario: EscopoDoUsuario & { papel: string },
 
 // O grupo está no escopo de quem consulta: o da persona, ou qualquer um da Conta.
 export async function grupoNoEscopo(grupoId: string, usuario: EscopoDoUsuario, exec: Executor = db): Promise<boolean> {
-  if (usuario.grupoLiberado) return grupoId === usuario.grupoLiberado
-  return grupoEstaNaConta(grupoId, usuario.contaId, exec)
+  const escopo = escopoDeGruposDoUsuario(usuario)
+  if (escopo.tipo === 'persona') return grupoId === escopo.grupoId
+  return grupoEstaNaConta(grupoId, escopo.contaId, exec)
 }
 
 // Clientes que quem consulta ou grava vê: os da Conta. Na persona do admin_rede (#517), só os
