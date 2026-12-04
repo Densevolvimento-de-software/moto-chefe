@@ -32,8 +32,8 @@ type Props = {
   lojasEditaveis: ReadonlySet<string>
   /** Quem pode ser escolhido (ativos). A pessoa gravada em cada venda entra só na edição dela. */
   vendedores: { id: string; nome: string }[]
-  /** Origens ativas do grupo, para corrigir a origem na edição. */
-  origens: OrigemParaEscolher[]
+  /** Origens ativas de cada loja (as do grupo dela), para corrigir a origem na edição. */
+  origensPorLoja: Record<string, OrigemParaEscolher[]>
   /** Desconto por venda. Ausente = sem permissão pra ver, e o desconto não aparece. */
   descontos?: Map<string, DescontoDaVenda>
 }
@@ -45,7 +45,7 @@ const botaoGrade = 'flex h-16 w-full flex-col items-center justify-center gap-1 
  * larga no topo e as outras numa grade igual, com o cancelar em vermelho no fim. Permissões
  * iguais às da antiga coluna de ações da tabela.
  */
-function AcoesVenda({ v, papel, podeForcar, lojasEditaveis, vendedores, origens, descontos }: Omit<Props, 'vendas'> & { v: VendaComDetalhes }) {
+function AcoesVenda({ v, papel, podeForcar, lojasEditaveis, vendedores, origensPorLoja, descontos }: Omit<Props, 'vendas'> & { v: VendaComDetalhes }) {
   const podeEditarVenda = lojasEditaveis.has(v.lojaId)
   const podeEmitirNf    = !v.notaFiscalSaida && podeOperarNfSaida(papel)
   const blocos = 1 + (podeEditarVenda ? 1 : 0) + (podeGarantia.has(papel) ? 1 : 0) + (PAPEIS_QUE_CANCELAM_VENDA.has(papel) ? 1 : 0)
@@ -75,7 +75,7 @@ function AcoesVenda({ v, papel, podeForcar, lojasEditaveis, vendedores, origens,
             venda={v}
             papel={papel}
             vendedores={comPessoaGravada(vendedores, { id: v.vendedorId, nome: v.vendedorNome })}
-            origens={origens}
+            origens={origensPorLoja[v.lojaId] ?? []}
             gatilho={abrir => <button type="button" onClick={abrir} className={botaoGrade}><Pencil className="size-4 text-muted-foreground" /> Editar</button>}
           />
         )}

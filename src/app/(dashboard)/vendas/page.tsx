@@ -9,7 +9,7 @@ import { listarUsuariosDaVisao } from '@/lib/usuarios-do-grupo'
 import { rotularLojasDosGrupos } from '@/lib/lojas-dos-grupos-visiveis'
 import { PAPEIS_VENDE } from '@/lib/papeis-vende'
 import { listarModelosDaConta } from '@/lib/modelos-da-conta'
-import { listarOrigensAtivasDoGrupo } from '@/lib/queries/origens-venda'
+import { origensPorLojaDaVisao } from '@/lib/queries/origens-venda'
 import { listarPedidosPorLoja, listarTodosPedidos, listarVendas } from '@/lib/queries/vendas'
 import { checklistDasVendas } from '@/lib/checklist-vendas'
 import { lojasOndeVale } from '@/lib/lojas-onde-vale'
@@ -99,10 +99,10 @@ export default async function VendasPage({
     ? rotularLojasDosGrupos(lojasDaVisao.filter(l => l.ativa)).filter(l => lojaIdsPermitidos.includes(l.id))
     : []
 
-  // Origem da venda, para efetivar pedido: catálogo do grupo ativo.
+  // Origem da venda: cada linha recebe o catálogo do grupo da SUA loja (a gravação confere contra a loja da moto).
   const grupoAtivo = await getGrupoAtivo(usuario)
   const podeForcar = await podeForcarNoGrupo(usuario.papel, grupoAtivo.id)
-  const origens = await listarOrigensAtivasDoGrupo(grupoAtivo.id)
+  const origensPorLojaDaTela = await origensPorLojaDaVisao(lojasDaVisao)
   const filtros = filtrosDaLista(params, lojaIdsPermitidos, new Date())
   const { lojaId: lojaValues, dataInicio } = filtros
 
@@ -187,7 +187,7 @@ export default async function VendasPage({
               papel={usuario.papel}
               usuarioId={usuario.id}
               lojaIdUsuario={usuario.lojaId ?? null}
-              origens={origens}
+              origens={origensPorLojaDaTela[p.lojaId] ?? []}
             />
           ))}
         </section>
@@ -243,7 +243,7 @@ export default async function VendasPage({
           dataFimInicial={params.ate ?? ''}
           podeConciliacao={podeConciliacao}
         />
-        <VendasTable vendas={vendasList} papel={usuario.papel} podeForcar={podeForcar} lojasEditaveis={lojasEditaveis} vendedores={vendedoresOpts} origens={origens} descontos={descontos} />
+        <VendasTable vendas={vendasList} papel={usuario.papel} podeForcar={podeForcar} lojasEditaveis={lojasEditaveis} vendedores={vendedoresOpts} origensPorLoja={origensPorLojaDaTela} descontos={descontos} />
         {resumoDesconto && resumoDesconto.estimados > 0 && (
           <p className="text-[11px] text-muted-foreground">
             * {resumoDesconto.estimados} desconto{resumoDesconto.estimados === 1 ? '' : 's'} reconstruído{resumoDesconto.estimados === 1 ? '' : 's'} com a

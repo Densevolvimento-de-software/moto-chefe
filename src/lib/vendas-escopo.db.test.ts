@@ -32,6 +32,10 @@ let listarMotosDisponiveisDasLojas: typeof import('@/lib/queries/motos')['listar
 let escopoDeLojasVisiveis: typeof import('@/lib/vendas-escopo')['escopoDeLojasVisiveis']
 let listarUsuariosDaVisao: typeof import('@/lib/usuarios-do-grupo')['listarUsuariosDaVisao']
 let lojasDoFiltro: typeof import('@/lib/vendas-relatorio')['lojasDoFiltro']
+let origensPorLojaDaVisao: typeof import('@/lib/queries/origens-venda')['origensPorLojaDaVisao']
+let buscarOrigemParaValidar: typeof import('@/lib/queries/origens-venda')['buscarOrigemParaValidar']
+let validarOrigemVenda: typeof import('@/lib/origem-venda')['validarOrigemVenda']
+let origemBase: string, origemOutro: string
 
 let a: Awaited<ReturnType<typeof semearContaComMotos>>
 let b: Awaited<ReturnType<typeof semearContaComMotos>>
@@ -48,6 +52,8 @@ before(async () => {
   ;({ escopoDeLojasVisiveis } = await import('@/lib/vendas-escopo'))
   ;({ listarUsuariosDaVisao } = await import('@/lib/usuarios-do-grupo'))
   ;({ lojasDoFiltro } = await import('@/lib/vendas-relatorio'))
+  ;({ origensPorLojaDaVisao, buscarOrigemParaValidar } = await import('@/lib/queries/origens-venda'))
+  ;({ validarOrigemVenda } = await import('@/lib/origem-venda'))
 
   a = await semearContaComMotos(db, P, 'VA', '47300000000101', '47300000000202')
   b = await semearContaComMotos(db, P, 'VB', '47300000000303', '47300000000404')
@@ -76,6 +82,10 @@ before(async () => {
   // Conta B: uma moto à venda e um pedido, para conferir que nada dela aparece para A.
   dispB = await b.novaMoto('D1', b.base.lojaId)
   pedidoB = await pedido(dispB, b.base.lojaId, b.auxId)
+
+  // Uma origem por grupo do sócio: a loja do segundo grupo só pode usar a origem do segundo grupo.
+  origemBase = await idDoInsert(db, sql`insert into origens_venda (grupo_id, nome) values (${a.base.grupoId}, 'Origem do grupo base') returning id`)
+  origemOutro = await idDoInsert(db, sql`insert into origens_venda (grupo_id, nome) values (${a.outro.grupoId}, 'Origem do segundo grupo') returning id`)
 })
 
 after(async () => {
@@ -132,4 +142,17 @@ test('URL com loja da Conta B: o sócio de A cai na lista padrão; loja do segun
   const { permitidas } = escopoDeLojasVisiveis(a.socio, await listarLojasDaVisao(a.socio, { incluirInativas: true }))
   assert.deepEqual(ordenado(lojasDoFiltro(b.base.lojaId, permitidas)), ordenado(permitidas))
   assert.deepEqual(lojasDoFiltro(a.outro.lojaId, permitidas), [a.outro.lojaId])
+})
+
+test('origens: cada loja da lista recebe o catálogo do grupo dela; a origem do segundo grupo vale no pedido dessa loja e a do primeiro não', async () => {
+  const lojas = await listarLojasDaVisao(a.socio, { incluirInativas: true })
+  const porLoja = await origensPorLojaDaVisao(lojas)
+  assert.deepEqual(porLoja[a.base.lojaId].map(o => o.id), [origemBase])
+  assert.deepEqual(porLoja[a.outro.lojaId].map(o => o.id), [origemOutro])
+  // A regra da gravação (grupo da loja da moto) aceita a origem entregue à loja do segundo grupo e recusa a do primeiro.
+  // Não executa a action de efetivar inteira.
+  const aceita = validarOrigemVenda(await buscarOrigemParaValidar(porLoja[a.outro.lojaId][0].id), null, a.outro.grupoId)
+  const recusada = validarOrigemVenda(await buscarOrigemParaValidar(origemBase), null, a.outro.grupoId)
+  assert.equal(aceita.ok, true)
+  assert.equal(recusada.ok, false)
 })
