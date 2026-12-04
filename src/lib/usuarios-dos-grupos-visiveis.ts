@@ -8,6 +8,8 @@ export type PessoaDaLista = { id: string; nome: string; lojaId: string | null; g
 
 // Grupo da loja primeiro, para a pessoa aparecer uma vez só; sem loja no conjunto, o primeiro
 // grupo de grupos_acesso que está no conjunto, em ordem de nome.
+// A mesma ordem para o mecânico com OS está em src/lib/queries/ordens-servico.ts (mecanicosComOSNasLojas), com o
+// fallback no grupo da loja da OS.
 function grupoDaPessoa(pessoa: PessoaDaLista, gruposEmOrdem: GrupoVisivel[]): GrupoVisivel | undefined {
   return gruposEmOrdem.find(g => g.id === pessoa.grupoDaLoja)
     ?? gruposEmOrdem.find(g => pessoa.gruposAcesso.includes(g.id))
