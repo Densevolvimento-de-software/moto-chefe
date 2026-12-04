@@ -11,6 +11,9 @@ import { listarCargos } from '@/lib/cargos'
 import { contaDoGrupoAtivo } from '@/lib/grupo'
 import { acessosDeFora, gruposLiberaveis, liberacoesPorUsuario } from '@/lib/grupos-liberados-admin'
 import { nomesDasContas } from '@/lib/conta'
+import { liberadaParaLoja } from '@/lib/liberacao-gradual'
+import { lojasOndeVale } from '@/lib/lojas-onde-vale'
+import { CHAVE_NF_SAIDA_VENDEDOR } from '@/lib/liberacao-gradual-lista'
 
 export default async function UsuariosPage() {
   await exigirAcessoPagina('/admin/usuarios')
@@ -31,6 +34,8 @@ export default async function UsuariosPage() {
   ])
   // admin_geral recebe os de todas as Contas: o select mostra os da Conta do usuário editado.
   const cargos = await listarCargos(db, { papel: gestor.papel, contaId: contaAtiva })
+  // Permissão de NF de saída só aparece onde o grupo da loja está liberado (ADR-0024); a action decide de novo.
+  const lojasComNfSaida = await lojasOndeVale(todos.flatMap(u => (u.lojaId ? [u.lojaId] : [])), id => liberadaParaLoja(CHAVE_NF_SAIDA_VENDEDOR, id))
   // Grupos de outras Contas: o admin_geral libera ao admin_rede; a Conta dona só vê quem tem (ADR-0019).
   // Na persona do admin_rede, não: a lista traz os outros grupos da Conta dona.
   const [liberaveis, liberadosPorUsuario, deFora] = await Promise.all([
@@ -50,7 +55,7 @@ export default async function UsuariosPage() {
           <p className="text-muted-foreground text-sm">Quem acessa o MOVA e o que cada um pode fazer.</p>
         </div>
         <UsuariosTable
-          usuarios={todos}
+          usuarios={todos.map(u => ({ ...u, nfSaidaLiberada: !!u.lojaId && lojasComNfSaida.has(u.lojaId) }))}
           lojas={lojasOpts}
           grupos={gruposOpts.map(g => ({ id: g.id, nome: g.nome, contaId: g.contaId }))}
           limites={limitesDaTela(gestor)}

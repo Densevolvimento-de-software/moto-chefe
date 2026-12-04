@@ -9,7 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { criarUsuarioAction, editarUsuarioAction, excluirUsuarioAction, alternarAtivoUsuarioAction } from '../actions'
+import { criarUsuarioAction, editarUsuarioAction, excluirUsuarioAction, alternarAtivoUsuarioAction, concederNfSaidaAction } from '../actions'
 import { ModulosPicker } from './modulos-picker'
 import { CargosDialog, type CargoDaConta } from './cargos-dialog'
 import { cargosDoAlvo } from '@/lib/cargos-opcoes'
@@ -48,6 +48,9 @@ type Usuario = {
   modulosBloqueados: string[]
   cargoId: string | null
   contaId: string | null
+  emiteNfSaida: boolean
+  /** O grupo da loja do usuário liberou a permissão de NF de saída (ADR-0024). */
+  nfSaidaLiberada: boolean
 }
 
 type DadosForm = {
@@ -149,6 +152,25 @@ function FormUsuario({
   const [modulosBloqueados, setModulosBloqueados] = useState<string[]>(inicial?.modulosBloqueados ?? [])
   const [cargoId, setCargoId] = useState(inicial?.cargoId ?? '')
   const [gruposLiberados, setGruposLiberados] = useState<string[]>(liberadosIniciais)
+  const [emiteNf, setEmiteNf] = useState(inicial?.emiteNfSaida ?? false)
+  const [enviandoNf, setEnviandoNf] = useState(false)
+  const [erroNf, setErroNf] = useState<string | null>(null)
+  // Concessão grava na hora (ação própria, #533). Em recusa ou falha o estado fica como estava e o aviso aparece no diálogo.
+  async function alternarNfSaida() {
+    if (!inicial?.id) return
+    const ligado = !emiteNf
+    setEnviandoNf(true)
+    setErroNf(null)
+    try {
+      const r = await concederNfSaidaAction(inicial.id, ligado)
+      if (r.ok) setEmiteNf(ligado)
+      else setErroNf(r.erro)
+    } catch {
+      setErroNf('Não foi possível alterar agora. Tente de novo.')
+    } finally {
+      setEnviandoNf(false)
+    }
+  }
   const cargos = cargosDoAlvo(todosCargos, inicial?.contaId ?? null, contaAtiva)
   const diferenca = diferencaDaFuncao(papel, inicial?.papeisExtras ?? [], modulosExtras, modulosBloqueados, IDS_MODULOS)
 
@@ -275,6 +297,19 @@ function FormUsuario({
                 <option value="">{cargos.length ? 'Selecione o cargo' : 'Crie um cargo no botão Cargos'}</option>
                 {cargos.map(c => <option key={c.id} value={c.id}>{c.nome}</option>)}
               </select>
+            </div>
+          )}
+          {papel === 'vendedor' && inicial?.nfSaidaLiberada && (
+            <div className="sm:col-span-2">
+              {/* O bloco inteiro é o label: a área de toque chega a 44 px no celular. */}
+              <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-md border border-border bg-muted p-3 text-sm">
+                <input type="checkbox" className="mt-0.5 size-4 accent-primary" checked={emiteNf} disabled={enviandoNf} onChange={alternarNfSaida} />
+                <span>
+                  <span className="font-semibold">Pode emitir e ver a NF de saída</span>
+                  <span className="block text-xs text-muted-foreground">Vale nas vendas da loja deste usuário. Cancelar, carta de correção e inutilizar continuam com a administração. Marcar ou desmarcar vale na hora.</span>
+                </span>
+              </label>
+              {erroNf && <p role="alert" className="mt-2 text-sm text-destructive">{erroNf}</p>}
             </div>
           )}
           <div className="space-y-1.5 sm:col-span-2">
