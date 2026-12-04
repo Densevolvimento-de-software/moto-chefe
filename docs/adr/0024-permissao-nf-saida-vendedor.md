@@ -22,9 +22,12 @@ papel principal, então um papel extra não dá a permissão.
 - Libera emitir e ver a NF (PDF e status) das vendas da loja do vendedor. Continuam só com `admin_geral`,
   `admin_socio` e `aux_adm`: cancelar, carta de correção, inutilizar, descartar tentativa, salvar a ficha
   fiscal, editar o CEST, a opção de Bling e o registro de "nota já emitida".
-- O reenvio da NF recusada, pelo vendedor, corrige só a inscrição estadual do comprador (a confirmar com o
-  Luis, #535). NCM e CEST ficam com a administração. Na denegada (302/303), o pedido altera só a IE. O servidor
-  compara todo campo do pedido com o cadastro da venda: campo diferente, ou que o cadastro não tem, é recusado.
+- O reenvio da NF recusada, pelo vendedor, corrige a inscrição estadual do comprador. NCM e CEST ficam com a
+  administração (código atual). Na denegada (302/303), o pedido altera só a IE: nome e CPF não mudam. O servidor
+  recusa campo do comprador ou da moto que difira do cadastro, e campo que o cadastro não tem.
+- A confirmar com o Luis (#535): a IE como único campo do reenvio. Hoje RENAVE, DIFAL, transporte, observação e
+  ano da nota passam no reenvio do vendedor, e o formulário de RENAVE aparece a ele. A IE gravada também vai ao
+  cadastro do cliente, e vale para a Conta inteira quando o grupo não está liberado.
 - Com o grupo desligado na liberação, o vendedor não emite nem vê a NF das vendas, mesmo com a permissão. Admin segue igual.
 - Trocar de loja ou de papel zera a permissão. Esta regra é da #534: até ela entrar, a permissão não é zerada na troca. Revogar vale na próxima ação, sem a janela de 30 segundos.
 - Concessão e revogação gravam `permissao_alterada` no log. A NF já guarda quem emitiu (`emitida_por`).
