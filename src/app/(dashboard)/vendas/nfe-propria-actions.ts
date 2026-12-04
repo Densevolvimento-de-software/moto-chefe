@@ -419,6 +419,14 @@ async function baseDaTelaDoVendedor(e: Emissao): Promise<BaseDaTela> {
   }
 }
 
+/** A frase da IE para o que o vendedor mudou na tela (#535). Na correção, a IE também é conferida contra o cadastro. */
+async function recusaDaTelaDoVendedor(
+  e: Emissao, enviados: Parameters<typeof mudancasDaTela>[0], correcao?: CorrecaoNf,
+): Promise<string | null> {
+  return (correcao ? recusaCorrecaoDoVendedor(correcao, cadastroDaVenda(e)) : null)
+    ?? recusaCamposFiscaisDoVendedor(mudancasDaTela(enviados, await baseDaTelaDoVendedor(e)))
+}
+
 export async function previsualizarNfePropriaAction(motoId: string): Promise<PreviaNfe> {
   try {
     const usuario = await exigirPapelEmissao()
@@ -567,8 +575,7 @@ export async function corrigirEReenviarNfAction(
     // Quem não é administração corrige só a IE do comprador (#535). Os campos fiscais que a tela
     // do vendedor não manda (RENAVE, transporte, observação, DIFAL, ano) também recusam se vierem.
     if (!podeOperarNfSaida(usuario.papel)) {
-      const recusa = recusaCorrecaoDoVendedor(correcao, cadastroDaVenda(e))
-        ?? recusaCamposFiscaisDoVendedor(mudancasDaTela({ renave, transporte, observacao, difal, anoNota }, await baseDaTelaDoVendedor(e)))
+      const recusa = await recusaDaTelaDoVendedor(e, { renave, transporte, observacao, difal, anoNota }, correcao)
       if (recusa) return { ok: false, error: recusa }
     }
     // Antes de gravar a correção: o que não depende dela. A pendência de cadastro é conferida na
@@ -712,7 +719,7 @@ export async function transmitirNfePropriaAction(
       const notas = await db.select({ status: notasFiscaisSaida.status }).from(notasFiscaisSaida).where(and(
         eq(notasFiscaisSaida.vendaId, e.venda.id), eq(notasFiscaisSaida.ambiente, e.cfg.ambiente)))
       const recusa = notas.some(n => ehRecusada(n.status))
-        ? recusaCamposFiscaisDoVendedor(mudancasDaTela({ renave, transporte, observacao, difal, anoNota }, await baseDaTelaDoVendedor(e)))
+        ? await recusaDaTelaDoVendedor(e, { renave, transporte, observacao, difal, anoNota })
         : null
       if (recusa) return { ok: false, error: recusa }
     }
