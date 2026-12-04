@@ -110,11 +110,13 @@ test('loja de outra Conta na URL: cai no padrão de A; a moto vendida sem venda 
 })
 
 test('Criar pedido, sócio com dois grupos e grupo ativo A: o diálogo lista só as motos do grupo ativo', async () => {
+  // Moto disponível da Conta B no banco: se a lista do sócio de A a trouxesse, o deepEqual abaixo falharia.
+  await b.novaMoto('DX', b.base.lojaId)
   pagina.entrar(socioDeA(), a.base.grupoId)
   const dialogo = propsDe(await arvore(), CriarPedidoDialog)
   assert.ok(dialogo, 'o diálogo Criar pedido está na página')
   const ids = (dialogo.motos as { id: string }[]).map(m => m.id)
-  assert.deepEqual(ordenado(ids), ordenado([dispBase]), 'só a moto do grupo ativo; a do outro grupo de A fica de fora')
+  assert.deepEqual(ordenado(ids), ordenado([dispBase]), 'só a moto do grupo ativo; a do outro grupo de A e a disponível da Conta B ficam de fora')
 })
 
 test('Criar pedido, admin com o grupo ativo sem loja e o outro grupo com loja: o diálogo fica vazio, sem as motos do outro grupo', async () => {
