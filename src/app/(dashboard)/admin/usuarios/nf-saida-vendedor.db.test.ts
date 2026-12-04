@@ -369,6 +369,18 @@ test('trocar o papel que zera a permissão grava nf_saida_revogada no log de per
   assert.ok(gravadas.includes('nf_saida_revogada'), `ações gravadas no log: ${gravadas.join(', ')}`)
 })
 
+test('troca de Conta com a permissão ligada: "NF de saída revogada" também aparece no log da Conta antiga', async () => {
+  const geral = await semearUsuario(db, contaA, { papel: 'admin_geral', rotulo: `geral-${u()}`, comConta: true })
+  const vend = await vendedorDe(contaA)
+  await db.execute(sql`update usuarios set emite_nf_saida = true where id = ${vend}`)
+  logado(geral)
+  assert.deepEqual(await acoes.editarUsuarioAction(vend, pedidoDe(await linha(vend), { lojaId: contaB.lojaId })), { ok: true })
+  assert.equal(await flag(vend), false)
+  const logDaContaAntiga = await execRows(sql`select detalhe->>'acao' as acao from log_acoes
+    where conta_id = ${contaA.contaId} and tipo = 'permissao_alterada' and detalhe->>'alvoId' = ${vend}`)
+  assert.ok(logDaContaAntiga.some(l => l.acao === 'nf_saida_revogada'), `log da Conta antiga: ${logDaContaAntiga.map(l => l.acao).join(', ')}`)
+})
+
 test('pedido com "ligado" que não é booleano recebe "Pedido inválido" e nada é gravado', async () => {
   await liberadaSo([contaA.grupoId])
   const socio = await socioDe(contaA)

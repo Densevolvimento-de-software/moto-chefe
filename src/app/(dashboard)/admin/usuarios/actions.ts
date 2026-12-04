@@ -342,7 +342,10 @@ export async function editarUsuarioAction(id: string, dados: {
     }
     // Perda da permissão de NF de saída pela troca: rastro próprio, além da troca em si.
     if (trocou && antes && depois && antes.emiteNfSaida) {
-      await registrarPermissao(admin.id, depois, { acao: 'nf_saida_revogada' })
+      const revogada = { acao: 'nf_saida_revogada' }
+      await registrarPermissao(admin.id, depois, revogada)
+      // Mesmo critério do bloco acima: a Conta antiga também vê a perda quando o cadastro saiu dela.
+      if (antes.contaId !== depois.contaId) await registrarPermissao(admin.id, antes, revogada)
     }
 
     revalidatePath('/admin/usuarios')
