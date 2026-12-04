@@ -18,6 +18,8 @@ type Props = {
   modelos:           Modelo[]
   vendedores:        Vendedor[]
   lojaIdDefault:     string | null
+  // Lojas que a URL escolheu e a consulta usa (filtroDeLoja, no servidor): a tela não lê o parâmetro cru.
+  lojasEscolhidas:   string[]
   chassiInicial:     string
   nfInicial:         string
   dataInicioInicial: string
@@ -48,7 +50,7 @@ function useDebounce(key: string, value: string, searchParams: URLSearchParams, 
   }, [value])
 }
 
-export function VendasFiltros({ lojas, modelos, vendedores, lojaIdDefault, chassiInicial, nfInicial, dataInicioInicial, dataFimInicial, podeConciliacao }: Props) {
+export function VendasFiltros({ lojas, modelos, vendedores, lojaIdDefault, lojasEscolhidas, chassiInicial, nfInicial, dataInicioInicial, dataFimInicial, podeConciliacao }: Props) {
   const router       = useRouter()
   const pathname     = usePathname()
   const searchParams = useSearchParams()
@@ -62,8 +64,7 @@ export function VendasFiltros({ lojas, modelos, vendedores, lojaIdDefault, chass
   useDebounce('q',  chassi, searchParams, router, pathname)
   useDebounce('nf', nf,     searchParams, router, pathname)
 
-  const lojaParam     = searchParams.get('loja')
-  const lojasSel      = lojaParam !== null ? parse(lojaParam) : (lojaIdDefault ? [lojaIdDefault] : [])
+  const lojasSel      = lojasEscolhidas.length ? lojasEscolhidas : (lojaIdDefault ? [lojaIdDefault] : [])
   const modelosSel    = parse(searchParams.get('modelo'))
   const vendedoresSel = parse(searchParams.get('vendedor'))
   const concSel       = parse(searchParams.get('conc'))
@@ -91,7 +92,7 @@ export function VendasFiltros({ lojas, modelos, vendedores, lojaIdDefault, chass
   const temFiltro = searchParams.toString() !== ''
 
   // Conta o que a pessoa escolheu; o período padrão (últimos 30 dias) não conta.
-  const ativos = [modelosSel, vendedoresSel, lojaParam !== null ? lojasSel : [], concSel].filter(l => l.length > 0).length
+  const ativos = [modelosSel, vendedoresSel, lojasEscolhidas, concSel].filter(l => l.length > 0).length
     + (nf ? 1 : 0) + (searchParams.get('de') || searchParams.get('ate') ? 1 : 0)
 
   const filtroModelo = (

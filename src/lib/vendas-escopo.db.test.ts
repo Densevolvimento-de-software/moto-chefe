@@ -31,6 +31,7 @@ let listarMotosDisponiveisDasLojas: typeof import('@/lib/queries/motos')['listar
 let escopoDeLojasVisiveis: typeof import('@/lib/vendas-escopo')['escopoDeLojasVisiveis']
 let listarUsuariosDaVisao: typeof import('@/lib/usuarios-do-grupo')['listarUsuariosDaVisao']
 let filtroDeLoja: typeof import('@/lib/lojas-dos-grupos-visiveis')['filtroDeLoja']
+let listarMotosVendidasSemVenda: typeof import('@/lib/motos-vendidas-sem-venda')['listarMotosVendidasSemVenda']
 let origensPorLojaDaVisao: typeof import('@/lib/queries/origens-venda')['origensPorLojaDaVisao']
 let buscarOrigemParaValidar: typeof import('@/lib/queries/origens-venda')['buscarOrigemParaValidar']
 let validarOrigemVenda: typeof import('@/lib/origem-venda')['validarOrigemVenda']
@@ -51,6 +52,7 @@ before(async () => {
   ;({ escopoDeLojasVisiveis } = await import('@/lib/vendas-escopo'))
   ;({ listarUsuariosDaVisao } = await import('@/lib/usuarios-do-grupo'))
   ;({ filtroDeLoja } = await import('@/lib/lojas-dos-grupos-visiveis'))
+  ;({ listarMotosVendidasSemVenda } = await import('@/lib/motos-vendidas-sem-venda'))
   ;({ origensPorLojaDaVisao, buscarOrigemParaValidar } = await import('@/lib/queries/origens-venda'))
   ;({ validarOrigemVenda } = await import('@/lib/origem-venda'))
 
@@ -144,6 +146,37 @@ test('URL com loja da Conta B: o sócio de A cai na lista padrão; loja do segun
   const { permitidas } = escopoDeLojasVisiveis(a.socio, lojas)
   assert.deepEqual(ordenado(filtroDeLoja(lojas, permitidas, [b.base.lojaId]).lojaIds), ordenado(permitidas))
   assert.deepEqual(filtroDeLoja(lojas, permitidas, [a.outro.lojaId]).lojaIds, [a.outro.lojaId])
+})
+
+test('loja de grupo que o sócio não vê (mesma Conta): a URL cai no padrão e as consultas não devolvem dado dessa loja', async () => {
+  const lojas = await listarLojasDaVisao(a.socioParcial, { incluirInativas: true })
+  const { permitidas } = escopoDeLojasVisiveis(a.socioParcial, lojas)
+  const { lojaIds } = filtroDeLoja(lojas, permitidas, [a.outro.lojaId])
+  assert.deepEqual(lojaIds, [a.base.lojaId])
+  assert.deepEqual(ordenado((await listarTodosPedidos(lojaIds)).map(p => p.id)), ordenado([pedidoA1, pedidoV1]))
+  assert.deepEqual((await listarVendas({ lojaId: lojaIds })).map(v => v.id), [vendaA1])
+  assert.deepEqual((await listarMotosDisponiveisDasLojas(lojaIds)).map(m => m.id), [dispA1])
+})
+
+test('grupo liberado de outra Conta fora da lista: a URL com a loja dele cai no padrão e a moto dela não sai na consulta', async () => {
+  // Liberado pela sessão (gruposLiberados da identidade), como na tela: a lista da tela não o soma.
+  const comLiberado = { ...a.socio, gruposLiberados: [{ grupoId: b.base.grupoId, contaId: b.base.contaId }] }
+  const lojas = await listarLojasDaVisao(comLiberado, { incluirInativas: true })
+  assert.ok(!lojas.some(l => l.id === b.base.lojaId), 'a lista não traz a loja do grupo liberado')
+  const { permitidas } = escopoDeLojasVisiveis(comLiberado, lojas)
+  const { lojaIds } = filtroDeLoja(lojas, permitidas, [b.base.lojaId])
+  assert.ok(!lojaIds.includes(b.base.lojaId), 'a URL não abre a loja do grupo liberado')
+  assert.ok(!(await listarMotosDisponiveisDasLojas(lojaIds)).some(m => m.id === dispB), 'nenhuma moto da loja liberada volta')
+})
+
+test('as três consultas de contador devolvem só as lojas da lista escolhida: pedidos, motos disponíveis e vendidas sem venda', async () => {
+  const motoSemVenda = await a.novaMoto('S1', a.outro.lojaId, 'vendida')
+  const lojas = await listarLojasDaVisao(a.socio, { incluirInativas: true })
+  const { permitidas } = escopoDeLojasVisiveis(a.socio, lojas)
+  const { lojaIds } = filtroDeLoja(lojas, permitidas, [a.outro.lojaId])
+  assert.deepEqual(ordenado((await listarTodosPedidos(lojaIds)).map(p => p.id)), ordenado([pedidoA2, pedidoV2]))
+  assert.deepEqual((await listarMotosDisponiveisDasLojas(lojaIds)).map(m => m.id), [dispA2])
+  assert.deepEqual((await listarMotosVendidasSemVenda(a.base.contaId, lojaIds)).map(m => m.id), [motoSemVenda])
 })
 
 test('origens: cada loja da lista recebe o catálogo do grupo dela; a regra da gravação aceita a origem do grupo da loja e recusa a do outro', async () => {
