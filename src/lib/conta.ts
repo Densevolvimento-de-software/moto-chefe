@@ -67,7 +67,8 @@ export function usuarioOuLojaDaConta(contaId: string): SQL {
 // admin_rede (#517), que nunca vê outro grupo da Conta dona.
 export type EscopoDoUsuario = { contaId: string | null; grupoLiberado?: string | null }
 
-// Grupos que quem consulta pode ler: na persona do admin_rede (#517), só o grupo liberado; senão, os da Conta.
+// Grupos que quem consulta pode ler: na persona do admin_rede (#517), só o grupo liberado; senão, os da Conta
+// (os liberados de outra Conta são somados em grupo.ts).
 // Regra única: grupoNoEscopo (aqui), a lista de grupos (grupo.ts) e o logo do DANFE (logo-danfe.ts) usam esta função.
 export type EscopoDeGruposDoUsuario = { tipo: 'persona'; grupoId: string } | { tipo: 'conta'; contaId: string | null }
 
