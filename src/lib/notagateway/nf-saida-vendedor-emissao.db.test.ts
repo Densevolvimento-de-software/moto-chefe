@@ -468,7 +468,10 @@ test('transmitir com NF viva em produção: o envio acompanha a nota que existe 
     const primeira = await emitir(f.motoId)
     assert.equal(primeira.ok, true, JSON.stringify(primeira))
     const enviadasAntes = payloads.length
-    await emitir(f.motoId)
+    // Sem o número gravado na venda, a segunda emissão chega ao ramo da nota viva (não ao "já tem a NF").
+    await db.execute(sql`update vendas set nota_fiscal_saida = null where id = ${f.saleId}`)
+    const segunda = await emitir(f.motoId)
+    assert.equal(segunda.ok, true, JSON.stringify(segunda))
     assert.equal(payloads.length, enviadasAntes, 'nenhum pedido novo à Nota Gateway')
   } finally {
     if (vercelEnvAntes === undefined) delete process.env.VERCEL_ENV
