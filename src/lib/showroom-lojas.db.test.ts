@@ -22,7 +22,6 @@ const P = 'SR474'
 
 let db: typeof import('@/lib/db')['db']
 let lojasDaTelaDoShowroom: typeof import('@/lib/showroom-lojas')['lojasDaTelaDoShowroom']
-let filtrosDoShowroom: typeof import('@/lib/showroom-filtros')['filtrosDoShowroom']
 let listaDoParametro: typeof import('@/lib/vendas-relatorio')['listaDoParametro']
 let montarShowroom: typeof import('@/lib/showroom-motos')['montarShowroom']
 let contarCardsDoShowroom: typeof import('@/lib/showroom-contagem')['contarCardsDoShowroom']
@@ -40,7 +39,6 @@ before(async () => {
   ;({ db } = await import('@/lib/db'))
   ;({ lojasDaTelaDoShowroom } = await import('@/lib/showroom-lojas'))
   ;({ listaDoParametro } = await import('@/lib/vendas-relatorio'))
-  ;({ filtrosDoShowroom } = await import('@/lib/showroom-filtros'))
   ;({ montarShowroom } = await import('@/lib/showroom-motos'))
   ;({ contarCardsDoShowroom } = await import('@/lib/showroom-contagem'))
   ;({ contaDoGrupoAtivo } = await import('@/lib/grupo'))
@@ -69,7 +67,7 @@ after(async () => {
 })
 
 // Lista que a impressão do showroom mostra para a persona pedida (montarShowroom, a mesma função da impressão); sem renderizar a página.
-const motosDaTela = async (params: Parameters<typeof filtrosDoShowroom>[0], usuario: Parameters<typeof lojasDaTelaDoShowroom>[0] & Parameters<typeof contaDoGrupoAtivo>[0] & { grupoLiberado?: string | null }) => {
+const motosDaTela = async (params: Parameters<typeof import('@/lib/showroom-filtros')['filtrosDoShowroom']>[0], usuario: Parameters<typeof lojasDaTelaDoShowroom>[0] & Parameters<typeof contaDoGrupoAtivo>[0] & { grupoLiberado?: string | null }) => {
   return (await montarShowroom(usuario, params)).lista
 }
 
@@ -90,7 +88,7 @@ test('loja do segundo grupo do sócio, na URL: só as motos dessa loja', async (
   assert.deepEqual(motos.map(m => m.id), [dA2])
 })
 
-// Escolha com loja fora da lista: a regra é tudo ou nada (filtroDeLoja), como em Vendas e OS. A loja válida não filtra sozinha.
+// Escolha com loja fora da lista: a regra é tudo ou nada (filtroDeLoja). A loja válida não filtra sozinha.
 test('URL com uma loja do sócio e outra da Conta B: vale o padrão inteiro, a loja válida não filtra sozinha', async () => {
   const motos = await motosDaTela({ loja: `${a.outro.lojaId},${b.base.lojaId}` }, a.socio)
   assert.deepEqual(ordenado(motos.map(m => m.id)), ordenado([dA1, dA2, dA3]))
