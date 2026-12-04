@@ -14,6 +14,7 @@ import { CancelarReservaButton } from './cancelar-reserva-button'
 import { podeVendedorReservarForaDaLoja } from '@/lib/loja-galpao'
 import { estaForaDoGrupoAtivo } from '@/lib/showroom-selo-grupo'
 import { AREA_DE_TOQUE_NO_CELULAR } from '@/components/area-de-toque'
+import { cn } from '@/lib/utils'
 import { motivoParaNaoAbrirGarantia, motivoParaNaoMarcarChegada, motivoParaNaoTransferir, motivoParaNaoVender, soPodeReservar } from '@/lib/estado-moto'
 import type { PapelDoBanco } from '@/lib/rotulo-do-papel'
 import type { MotoComDetalhes } from '@/lib/queries/motos'
@@ -298,7 +299,7 @@ export function MotoTable({ motos, demandasComSinal, papel, isVendedor, vendedor
                 <Link
                   href={`/estoque/${moto.id}`}
                   prefetch={false}
-                  className={buttonVariants({ variant: 'ghost', size: 'sm' }) + ' h-8 text-muted-foreground hover:text-foreground ' + AREA_DE_TOQUE_NO_CELULAR}
+                  className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }), 'h-8 text-muted-foreground hover:text-foreground', AREA_DE_TOQUE_NO_CELULAR)}
                 >
                   Ver moto
                 </Link>
