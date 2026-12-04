@@ -2,7 +2,7 @@ import { cache } from 'react'
 import { cookies } from 'next/headers'
 import { db } from '@/lib/db'
 import { grupos, lojas } from '@/lib/db/schema'
-import { eq, and } from 'drizzle-orm'
+import { eq, and, inArray, or, sql } from 'drizzle-orm'
 import { transferenciaEntreGruposLigada } from '@/lib/transferencia-grupos'
 import {
   aprovaEmGrupoExtra,
@@ -161,16 +161,28 @@ export async function getGrupoIdDaLoja(lojaId: string): Promise<string> {
   return loja.grupoId
 }
 
-export async function listarGruposAtivos(exec: Leitor = db): Promise<Grupo[]> {
-  return exec.select().from(grupos).where(eq(grupos.ativo, true)).orderBy(grupos.nome)
+// 'todas' só para admin_geral. Senão a Conta entra no where, e os grupos liberados de
+// outra Conta (ADR-0019) entram pelo id. Não há default que veja todas as Contas.
+export type EscopoDeGrupos = 'todas' | { contaId: string | null; liberadosIds: string[] }
+
+function condicaoDaConta({ contaId, liberadosIds }: { contaId: string | null; liberadosIds: string[] }) {
+  const partes = [
+    contaId ? eq(grupos.contaId, contaId) : undefined,
+    liberadosIds.length ? inArray(grupos.id, liberadosIds) : undefined,
+  ].filter((p): p is NonNullable<typeof p> => p !== undefined)
+  return partes.length ? or(...partes) : sql`false`
+}
+
+export async function listarGruposAtivos(escopo: EscopoDeGrupos, exec: Leitor = db): Promise<Grupo[]> {
+  const naConta = escopo === 'todas' ? undefined : condicaoDaConta(escopo)
+  return exec.select().from(grupos).where(and(eq(grupos.ativo, true), naConta)).orderBy(grupos.nome)
 }
 
 // Para o seletor de empresa (GroupSwitcher): só os grupos que o usuário tem
 // posse — nunca a lista inteira. É a mesma regra de podeVerGrupo em
 // getGrupoAtivo, só que devolvendo a lista completa para montar o dropdown em
-// vez de checar um id específico. Páginas que precisam do universo inteiro de
-// grupos (ex.: /admin/usuarios editando a lista de outra pessoa) continuam
-// usando listarGruposAtivos() direto — de propósito, não é o mesmo caso de uso.
+// vez de checar um id específico. A Conta vai para a consulta (não só o filtro
+// em JS depois); quem precisa do universo de grupos é só o admin_geral.
 //
 // Grupos liberados de outras Contas ao admin_rede (#517) só entram com `comLiberados`, que é
 // o caso do seletor. As demais telas (usuários, mensalidade, configurações) ficam no escopo
@@ -181,8 +193,11 @@ export async function listarGruposVisiveis(
   exec: Leitor = db,
 ): Promise<Grupo[]> {
   usuario = opts?.comLiberados ? identidadeDeOrigem(usuario) : { ...usuario, gruposLiberados: [] }
+  const escopo: EscopoDeGrupos = usuario.papel === 'admin_geral'
+    ? 'todas'
+    : { contaId: usuario.contaId, liberadosIds: (usuario.gruposLiberados ?? []).map(g => g.grupoId) }
   const [todos, grupoDaPropriaLoja] = await Promise.all([
-    listarGruposAtivos(exec),
+    listarGruposAtivos(escopo, exec),
     grupoIdDaPropriaLoja(usuario.lojaId, exec),
   ])
 

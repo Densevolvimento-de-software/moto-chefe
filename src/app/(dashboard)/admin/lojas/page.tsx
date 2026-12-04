@@ -20,7 +20,7 @@ export default async function LojasPage() {
   // sem isto, qualquer admin_socio via nome/cidade/endereço das lojas de
   // TODOS os tenants, não só do próprio. admin_geral continua vendo todas.
   const [gruposOpts, grupoAtivo] = await Promise.all([
-    isSuperAdmin ? listarGruposAtivos() : Promise.resolve([]),
+    isSuperAdmin ? listarGruposAtivos('todas') : Promise.resolve([]),
     getGrupoAtivo(usuario),
   ])
 
