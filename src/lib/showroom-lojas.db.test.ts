@@ -106,3 +106,17 @@ test('loja de grupo da mesma Conta que o sócio não vê, na URL: cai no padrão
   assert.deepEqual(ordenado(motos.map(m => m.id)), ordenado([dA1, dA2, dA3]))
   assert.ok(!motos.some(m => m.id === dC1))
 })
+
+test('grupo liberado de outra Conta (ADR-0019) fica fora da lista de lojas do sócio de A, e a loja dele na URL não traz moto', async () => {
+  const socioComLiberado = { ...a.socio, gruposLiberados: [{ grupoId: b.base.grupoId }] }
+  const { ids } = await lojasDaTelaDoShowroom(socioComLiberado)
+  assert.ok(!ids.includes(b.base.lojaId), 'a loja do grupo liberado não entra na lista')
+  const motos = await motosDaTela({ loja: b.base.lojaId }, socioComLiberado, ids)
+  assert.ok(!motos.some(m => m.id === dB1))
+})
+
+test('admin_rede da Conta A com grupo liberado de outra Conta na sessão: a lista da tela não traz a loja dele', async () => {
+  const adminRede = { papel: 'admin_rede', lojaId: a.base.lojaId, gruposAcesso: [], contaId: a.base.contaId, gruposLiberados: [{ grupoId: b.base.grupoId }] }
+  const { ids } = await lojasDaTelaDoShowroom(adminRede)
+  assert.ok(!ids.includes(b.base.lojaId))
+})
