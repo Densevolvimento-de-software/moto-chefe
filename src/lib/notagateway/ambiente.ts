@@ -1,3 +1,5 @@
+import { ErroDaNg } from './erro-da-ng'
+
 /**
  * Hoje os grupos usam a chave de uma mesma conta da Nota Gateway, que emite de
  * verdade para os nossos CNPJs. Fora do app publicado em produção (preview,
@@ -25,9 +27,11 @@ export class ForaDaProducao extends Error {
   }
 }
 
-/** Texto do erro para a tela de quem chamou: só a frase de ambiente depende do papel. */
+/** Texto do erro para a tela de quem chamou: a frase de ambiente e a forma do vendedor dependem do papel. */
 export function mensagemDeErroDaNg(err: unknown, podeAdministrarNf: boolean): string {
-  return err instanceof ForaDaProducao ? mensagemForaDaProducao(podeAdministrarNf) : (err as Error).message
+  if (err instanceof ForaDaProducao) return mensagemForaDaProducao(podeAdministrarNf)
+  if (err instanceof ErroDaNg && !podeAdministrarNf) return err.paraVendedor
+  return (err as Error).message
 }
 
 const NOME_AMBIENTE = { Producao: 'produção', Homologacao: 'homologação' } as const
