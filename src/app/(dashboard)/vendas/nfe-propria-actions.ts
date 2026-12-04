@@ -27,7 +27,7 @@ import { podeConfigurarFiscal, podeOperarNfSaida } from './papeis-nf-saida'
 import { STATUS_MORTOS, cancelamentoConcluido, efeitoNaVenda, ehFinal, ehRecusada, emCancelamento, limiteCancelamento, MINUTOS_PARA_DESCARTAR, motivoDoStatus, normalizarContador, podeCancelarExtemporaneo, podeDescartarTentativa, situacaoCancelamento, travaDoCancelamentoDaVenda, type SituacaoCancelamento, type TravaDoCancelamento } from '@/lib/notagateway/status'
 import { anoBrt, diaEHoraBrt } from '@/lib/data-venda'
 import { espera } from '@/lib/espera'
-import { divergenciaDeAmbiente } from '@/lib/notagateway/ambiente'
+import { divergenciaDeAmbiente, mensagemDeErroDaNg } from '@/lib/notagateway/ambiente'
 import { travaDoPapel } from '@/lib/cancelar-venda'
 import { disponibilidadeDoGrupo, SEM_EMISSAO, type DisponibilidadeNf } from '@/lib/notagateway/disponibilidade'
 import { formatarCpfCnpj, isIndicadorIe } from '@/lib/documento'
@@ -173,6 +173,9 @@ const cadastroDaVenda = (e: Parameters<typeof correcaoAtualDe>[0]): CadastroDaVe
 const avisoEmissor = (e: { nome: string; cnpj: string }) => `A NF desta moto sai pelo CNPJ de ${e.nome} (${formatarCpfCnpj(e.cnpj)})`
 
 const numOuNulo = (v: string | null) => (v == null ? null : v)
+
+/** Erro para a tela: a frase de ambiente segue o papel de quem chamou; sem papel conhecido, a neutra. */
+const erroParaTela = (err: unknown, papel: string | null) => mensagemDeErroDaNg(err, papel !== null && podeOperarNfSaida(papel))
 
 const mensagemFichaFaltando = (papel: string) =>
   podeOperarNfSaida(papel) ? 'Moto sem ficha fiscal. Preencha a ficha antes de transmitir.' : 'Moto sem ficha fiscal. Peça à administração.'
@@ -414,8 +417,10 @@ async function recusaDaTelaDoVendedor(
 }
 
 export async function previsualizarNfePropriaAction(motoId: string): Promise<PreviaNfe> {
+  let papel: string | null = null
   try {
     const usuario = await exigirPapelEmissao()
+    papel = usuario.papel
     const e = await montarEmissao(motoId, usuario)
     const notas = await notasDaVenda(e.venda.id)
     const recusa = await payloadDaRecusa(e.venda.id, e.grupoId, e.cfg.ambiente)
@@ -495,7 +500,7 @@ export async function previsualizarNfePropriaAction(motoId: string): Promise<Pre
       observacaoDados: e.dadosObservacao,
     }
   } catch (err) {
-    return { ok: false, error: (err as Error).message }
+    return { ok: false, error: erroParaTela(err, papel) }
   }
 }
 
@@ -554,8 +559,10 @@ export async function corrigirEReenviarNfAction(
   motoId: string, correcao: CorrecaoNf, renave?: DadosRenave | null, transporte?: DadosTransporte, observacao?: string | null,
   difal?: EntradaDifal | null, anoNota?: AnosDaNota | null,
 ): Promise<ResultadoTransmissao> {
+  let papel: string | null = null
   try {
     const usuario = await exigirPapelEmissao('corrigir')
+    papel = usuario.papel
     const e = await montarEmissao(motoId, usuario)
     const complemento = complementoDeConfiguracao(podeConfigurarFiscal(usuario.papel))
     // Quem não é administração corrige só a IE do comprador (#535). Os campos fiscais que a tela
@@ -593,7 +600,7 @@ export async function corrigirEReenviarNfAction(
     })
     return transmitirNfePropriaAction(motoId, r.dados, t?.ok ? t.dados : undefined, obs, difal, anoNota)
   } catch (err) {
-    return { ok: false, error: (err as Error).message }
+    return { ok: false, error: erroParaTela(err, papel) }
   }
 }
 
@@ -681,8 +688,10 @@ export async function transmitirNfePropriaAction(
   difal?: EntradaDifal | null, anoNota?: AnosDaNota | null,
 ): Promise<ResultadoTransmissao> {
   let notaId: string | null = null
+  let papel: string | null = null
   try {
     const usuario = await exigirPapelEmissao()
+    papel = usuario.papel
     const e = await montarEmissao(motoId, usuario)
 
     const bloqueio = motivoBloqueioNf(await situacaoNfDaVenda(e.venda.id))
@@ -814,7 +823,7 @@ export async function transmitirNfePropriaAction(
     return { ok: true, nota }
   } catch (err) {
     const nota = notaId ? await resumoDaNota(notaId).catch(() => undefined) : undefined
-    return { ok: false, error: (err as Error).message, nota }
+    return { ok: false, error: erroParaTela(err, papel), nota }
   }
 }
 
@@ -869,12 +878,15 @@ async function reconsultar({ r, cfg, motoId }: NotaCarregada, opcoes: { estrito?
 
 /** Reconsulta uma nota que ficou em processamento. */
 export async function consultarNfePropriaAction(notaId: string): Promise<ResultadoTransmissao> {
+  let papel: string | null = null
   try {
-    const nota = await carregarNota(notaId, await exigirPapelEmissao('consultar'))
+    const usuario = await exigirPapelEmissao('consultar')
+    papel = usuario.papel
+    const nota = await carregarNota(notaId, usuario)
     await reconsultar(nota)
     return { ok: true, nota: await resumoDaNota(nota.r.id) }
   } catch (err) {
-    return { ok: false, error: (err as Error).message }
+    return { ok: false, error: erroParaTela(err, papel) }
   }
 }
 
@@ -910,8 +922,10 @@ const ORIENTACAO_CANCELAR_VENDA: Record<TravaDoCancelamento, (n: NotaResumo) => 
 
 /** A orientação da trava do "Cancelar venda" (ADR-0014 e, para o aux_adm, #191), ou null se a venda pode ser cancelada. */
 export async function travaDoCancelamentoDaVendaAction(vendaId: string): Promise<{ ok: true; trava: string | null } | { ok: false; error: string }> {
+  let papel: string | null = null
   try {
     const usuario = await exigirPapel('consultar')
+    papel = usuario.papel
     const venda = await exigirGrupoDaVenda(vendaId, usuario)
     let r = travaDoCancelamentoDaVenda(await notasDaVenda(vendaId), new Date())
     if (r?.trava === 'sem_data') {
@@ -923,7 +937,7 @@ export async function travaDoCancelamentoDaVendaAction(vendaId: string): Promise
     // (cancelar a NF) vem antes da recusa pelo papel.
     return { ok: true, trava: r ? ORIENTACAO_CANCELAR_VENDA[r.trava](r.nota) : travaDoPapel(usuario.papel, venda.notaFiscalSaida) }
   } catch (err) {
-    return { ok: false, error: (err as Error).message }
+    return { ok: false, error: erroParaTela(err, papel) }
   }
 }
 

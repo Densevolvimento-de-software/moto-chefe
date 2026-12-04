@@ -767,6 +767,29 @@ test('grupo da própria loja sem certificado A1 válido: a mensagem diz o que fa
   assert.equal(await notasGravadas(f.saleId), 0)
 })
 
+test('ambiente de produção fora do deploy: quem administra a NF (aux_adm) vê onde trocar o ambiente, e nada sai (#535)', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  await db.execute(sql`update notagateway_config set ambiente = 'Producao' where grupo_id = ${f.grupoId}`)
+  logado(f.operadorId)
+  const { payloads } = network()
+  const erro = erroDe(await emitir(f.motoId))
+  assert.match(erro, /Fora da produção, a Nota Gateway só roda em homologação: troque o ambiente do grupo em Admin → Notas fiscais/)
+  assert.equal(payloads.length, 0)
+})
+
+test('ambiente de produção fora do deploy: o vendedor recebe a frase neutra, sem o caminho da tela de Admin, e nada sai (#535)', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  await db.execute(sql`update notagateway_config set ambiente = 'Producao' where grupo_id = ${f.grupoId}`)
+  logado(f.vendedorId)
+  const { payloads } = network()
+  const erro = erroDe(await emitir(f.motoId))
+  assert.match(erro, /Fora da produção, a Nota Gateway só roda em homologação\. Peça à administração\./)
+  assert.doesNotMatch(erro, /Admin/)
+  assert.equal(payloads.length, 0)
+})
+
 test('carta, lista de cartas e ficha seguem com a administração: o vendedor recebe "Sem permissão"; inutilizar recusa como nota inexistente; nada sai', async () => {
   const f = await cenario()
   await ligarChave(f.grupoId)

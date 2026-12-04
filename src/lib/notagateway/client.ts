@@ -3,7 +3,7 @@ import { db } from '@/lib/db'
 import { notagatewayConfig } from '@/lib/db/schema'
 import { eq } from 'drizzle-orm'
 import { decifrar } from '@/lib/cripto'
-import { ambienteDaNg, ambienteLiberado, FORA_DA_PRODUCAO } from './ambiente'
+import { ambienteDaNg, ambienteLiberado, ForaDaProducao } from './ambiente'
 import type { EmitenteDanfe } from './emitente-danfe'
 import { credencialCompleta } from './credencial-tela'
 import { serieEUfDaEmpresa } from './inutilizacao'
@@ -38,7 +38,7 @@ export async function configNotaGateway(grupoId: string, exec: Pick<typeof db, '
 
 async function chamar(cfg: ConfigNotaGateway, method: 'GET' | 'POST' | 'DELETE', caminho: string, corpo?: unknown, signal?: AbortSignal) {
   if (!ambienteLiberado(cfg.ambiente, process.env.VERCEL_ENV)) {
-    throw new Error(`${FORA_DA_PRODUCAO}.`)
+    throw new ForaDaProducao()
   }
   const res = await fetch(`${API}${caminho}`, {
     method,

@@ -1,4 +1,4 @@
-import { ambienteLiberado, FORA_DA_PRODUCAO } from './ambiente'
+import { ambienteLiberado, ForaDaProducao } from './ambiente'
 import type { ConfigNotaGateway } from './client'
 
 /**
@@ -8,7 +8,7 @@ import type { ConfigNotaGateway } from './client'
  */
 export async function vincularLogoNaNg(cfg: ConfigNotaGateway, png: Buffer): Promise<void> {
   if (!ambienteLiberado(cfg.ambiente, process.env.VERCEL_ENV)) {
-    throw new Error(`${FORA_DA_PRODUCAO}.`)
+    throw new ForaDaProducao()
   }
   const corpo = new FormData()
   corpo.append('logotipo', new Blob([new Uint8Array(png)], { type: 'image/png' }), 'logo.png')
