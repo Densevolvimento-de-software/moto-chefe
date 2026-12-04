@@ -25,16 +25,20 @@ papel principal, então um papel extra não dá a permissão.
 - O reenvio da NF recusada, pelo vendedor, muda só a inscrição estadual do comprador (conservador; a confirmar com
   o Luis, #535). Na denegada (302/303), a IE é o único campo que muda: nome e CPF ficam como estão. NCM e CEST ficam
   com a administração. O servidor recusa antes de gravar qualquer coisa: campo do comprador ou da moto que difira do
-  cadastro, campo que o cadastro não tem, e RENAVE, transporte, observação, DIFAL ou ano da nota preenchidos. Na
-  emissão nova depois de uma recusa, a mesma recusa vale. A tela do vendedor não manda esses campos.
+  cadastro, campo que o cadastro não tem, e RENAVE, transporte, observação, DIFAL ou ano da nota que difiram do que
+  a tela mostrava (observação e ano da tentativa anterior não contam). Vale no reenvio e na emissão nova depois de uma
+  recusa. Depois de uma recusa, a tela do vendedor não edita RENAVE, ano, observação, DIFAL nem transporte: mostra
+  "Peça à administração". Na emissão nova sem recusa anterior, a tela manda o que está preenchido e o servidor não
+  confere esses campos (a confirmar com o Luis).
 - A IE do vendedor grava só na venda, não no cadastro do cliente (que é da Conta inteira quando o grupo não está
   liberado). Conservador; a confirmar com o Luis (#535).
 - A confirmar com o Luis (#535): ciclomotor (RENAVE exigido). Como o reenvio do vendedor não manda RENAVE, a NF
   recusada de ciclomotor não reenvia por ele ("Ciclomotor sem os dados do veículo (RENAVE)"). Opções: reusar o RENAVE
   já gravado na moto, ou deixar com a administração.
-- Desvio aprovado pelo Maestro: quem não é administração recebe "Peça à administração" nas faltas de configuração e
-  de ficha, e a frase da ficha difere da do aux_adm; aux_adm, sócio e admin seguem com o caminho na tela. A frase da
-  ficha fica a confirmar com o Luis.
+- Desvio aprovado pelo Maestro: na falta de configuração, quem não configura (aux_adm e vendedor) recebe "Peça à
+  administração", sem o caminho da tela de Admin; admin_geral e admin_socio seguem com o caminho. Na falta de ficha,
+  só o vendedor recebe "Peça à administração"; aux_adm e os admins seguem com "Preencha a ficha antes de transmitir".
+  A frase da ficha do vendedor fica a confirmar com o Luis.
 - A checagem de A1 e empresa na Nota Gateway vale para o grupo próprio também, com a mensagem do que falta (critério 8
   da #535; Refs #553). Antes só valia para CNPJ de outro grupo.
 - Com o grupo desligado na liberação, o vendedor não emite nem vê a NF das vendas, mesmo com a permissão. Admin segue igual.
