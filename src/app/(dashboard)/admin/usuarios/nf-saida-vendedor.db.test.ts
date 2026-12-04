@@ -1,6 +1,6 @@
 // Teste de banco: Postgres descartável. Permissão de NF de saída por vendedor (ADR-0024, #533): concessão e revogação
 // pela ação própria, só com o grupo liberado e só para vendedor; quem não alcança o vendedor recebe a mesma frase de
-// id inexistente; pedido forjado não grava nada além do pedido; editar o cadastro não mexe na permissão.
+// id inexistente; pedido forjado não muda a linha do vendedor além da permissão; editar o cadastro não mexe nela.
 // Fronteira mockada: sessão do Supabase, cabeçalhos e redirect do Next, next/cache, Supabase admin.
 import { after, before, beforeEach, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -57,6 +57,8 @@ const logado = (id: string) => { idDaSessao = id }
 const liberadaSo = (grupoIds: string[]) => ligarLiberacao(db, CHAVE, 'escolhidos', grupoIds)
 const linha = async (id: string) => (await execRows(sql`select emite_nf_saida, papel, loja_id, nome, email from usuarios where id = ${id}`))[0]
 const flag = async (id: string) => (await linha(id)).emite_nf_saida as boolean
+// A linha inteira do usuário, menos a permissão: é o que o pedido forjado não pode mudar.
+const resto = async (id: string) => (await execRows(sql`select to_jsonb(u) - 'emite_nf_saida' as resto from usuarios u where id = ${id}`))[0].resto
 const logsDe = (usuarioId: string) =>
   execRows(sql`select detalhe from log_acoes where usuario_id = ${usuarioId} and tipo = 'permissao_alterada' order by criado_em`)
 const socioDe = (base: Base) =>
@@ -216,18 +218,16 @@ test('pedido com "ligado" que não é booleano recebe "Pedido inválido" e nada 
   assert.equal((await logsDe(socio)).length, 0)
 })
 
-test('pedido forjado com campos a mais (papel, loja, permissão) não muda o vendedor além da permissão', async () => {
+test('pedido forjado com campos a mais (papel, loja, permissão) não muda a linha do vendedor além da permissão', async () => {
   await liberadaSo([contaA.grupoId])
   const socio = await socioDe(contaA)
   const vend = await vendedorDe(contaA)
-  const antes = await linha(vend)
+  const antes = await resto(vend)
   logado(socio)
   const forjado = acoes.concederNfSaidaAction as unknown as (id: string, ligado: boolean, extra: unknown) => Promise<unknown>
   assert.deepEqual(await forjado(vend, true, { papel: 'admin_geral', lojaId: contaB.lojaId, emiteNfSaida: true }), { ok: true })
-  const depois = await linha(vend)
-  assert.equal(depois.papel, antes.papel)
-  assert.equal(depois.loja_id, antes.loja_id)
-  assert.equal(depois.emite_nf_saida, true)
+  assert.deepEqual(await resto(vend), antes)
+  assert.equal(await flag(vend), true)
 })
 
 test('id que não é UUID recebe "Usuário não encontrado", igual a id inexistente, e nada muda', async () => {
