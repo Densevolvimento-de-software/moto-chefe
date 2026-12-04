@@ -18,7 +18,7 @@ type Props = {
   modelos:           Modelo[]
   vendedores:        Vendedor[]
   lojaIdDefault:     string | null
-  // Lojas que a URL escolheu e a consulta usa (filtroDeLoja, no servidor): a tela não lê o parâmetro cru.
+  // Lojas que a URL escolheu (filtroDeLoja, no servidor); vazio quer dizer o padrão do escopo. A tela não lê o parâmetro cru.
   lojasEscolhidas:   string[]
   chassiInicial:     string
   nfInicial:         string
