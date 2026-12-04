@@ -229,7 +229,7 @@ export function NfSaidaButton({ motoId, descricao, blingNfeId, gatilho, abrirAoM
             </div>
           )}
 
-          {etapa === 'aguardando' && (
+          {etapa === 'aguardando' && podeAdministrar && (
             <div className="space-y-4 pb-4">
               <p className="border-l-2 border-l-warning pl-3 text-sm">
                 {blingNfeId
@@ -285,7 +285,7 @@ export function NfSaidaButton({ motoId, descricao, blingNfeId, gatilho, abrirAoM
               podeAdministrar={podeAdministrar}
               onOcupado={setOcupado}
               onVoltar={() => (blingUrl ? setEtapa('aguardando') : fechar())}
-              outrasFormas={!blingUrl && (
+              outrasFormas={podeAdministrar && !blingUrl && (
                 <div className="border-t border-border">
                   <button type="button" onClick={() => setOutras(!outras)} aria-expanded={outras} className="flex w-full items-center justify-between py-3 text-sm text-muted-foreground">
                     Emitir de outro jeito (Bling ou nota já emitida)
@@ -305,7 +305,7 @@ export function NfSaidaButton({ motoId, descricao, blingNfeId, gatilho, abrirAoM
             />
           )}
 
-          {etapa === 'manual' && (
+          {etapa === 'manual' && podeAdministrar && (
             <div className="space-y-4 pb-4">
               <p className="text-sm text-muted-foreground">
                 Para nota emitida fora do MOVA. Ela fica só registrada: o MOVA não acompanha o status nem cancela.
