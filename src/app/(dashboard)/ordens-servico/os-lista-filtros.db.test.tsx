@@ -442,6 +442,17 @@ test('Conta A: mecânico com loja da Conta B (dado inconsistente), atribuído a 
   assert.ok(!entrada.nome.includes(nomeDoGrupoB), 'o grupo da Conta B não aparece no nome')
 })
 
+test('admin_geral: mecânico sem loja com grupo de outra Conta em grupos_acesso, atribuído a OS da loja A, não leva o nome desse grupo', async () => {
+  const db = p.db()
+  const nomeDoGrupoB = (await execRows(sql`select nome from grupos where id = ${B.grupoId}`))[0].nome
+  const mecDeGrupoDeB = await semearUsuario(db, { ...A, grupoId: B.grupoId }, { papel: 'mecanico', rotulo: 'mecDeGrupoDeB', semLoja: true, comGrupo: true, comConta: true })
+  await idDoInsert(db, sql`insert into ordens_servico (loja_id, aberta_por, descricao, mecanico_id) values (${A.lojaId}, ${auxId}, 'OS de mecânico com grupo da Conta B', ${mecDeGrupoDeB}) returning id`)
+  const arvore = await telaDe({ ...socioA(), papel: 'admin_geral' }, A.grupoId)
+  const entrada = filtroMecanicos(arvore).find(m => m.id === mecDeGrupoDeB)
+  assert.ok(entrada, 'o mecânico atribuído a OS da loja A está no filtro')
+  assert.ok(!entrada.nome.includes(nomeDoGrupoB), 'o grupo da Conta B não aparece no nome: o rótulo usa só os grupos da Conta do grupo ativo')
+})
+
 test('mecânico sem loja atribuído a OS sai com o grupo da loja da OS', async () => {
   const db = p.db()
   const mecSemLoja = await semearUsuario(db, A, { papel: 'mecanico', rotulo: 'mecSemLoja', semLoja: true, comConta: true })

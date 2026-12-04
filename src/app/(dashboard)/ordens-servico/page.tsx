@@ -58,9 +58,10 @@ export default async function OrdensServicoPage({
     listarPessoasSemRotuloDaVisao(usuario, { papeis: ['mecanico'] }),
     mecanicosComOSNasLojas(grupo.contaId, lojasDosMecanicos),
   ])
+  // admin_geral lê grupos de todas as Contas: o nome do grupo no rótulo sai só dos grupos da Conta do grupo ativo.
   const mecanicosDoFiltro = listaDeMecanicosDoFiltro(
     mecanicosDasLojas(mecanicosDaVisao, lojasDoEscopoDosMecanicos),
-    atribuidosComGrupo(mecanicosComOS, gruposVisiveis),
+    atribuidosComGrupo(mecanicosComOS, gruposVisiveis.filter(g => g.contaId === grupo.contaId)),
   )
   const mecanicosEscolhidos = escolhidasDaLista(mecanicoFiltro, mecanicosDoFiltro.map(m => m.id))
   // O diálogo "Abrir OS" segue o grupo ativo: lojas e mecânicos vêm dele.
