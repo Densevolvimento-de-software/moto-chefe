@@ -398,14 +398,17 @@ export async function concederNfSaidaAction(id: string, ligado: boolean): Promis
     // Id que não é UUID vira "não encontrado", não erro do Postgres na consulta.
     if (!ehUuid(id)) throw new Recusa('Usuário não encontrado')
     // A Conta do gestor entra na consulta (admin_geral vê todas): o alvo de outra Conta nem é lido.
-    const atual = await cadastroAtual(id, db, await contaDoEditor(usuario))
+    const conta = await contaDoEditor(usuario)
+    const atual = await cadastroAtual(id, db, conta)
     // Fora do alcance do sócio e id inexistente recebem a mesma frase: a recusa não revela o outro.
     if (!atual || !podeGerenciar(admin, atual)) throw new Recusa('Usuário não encontrado')
     exigir(recusaDoAlvoNfSaida(atual.papel))
     const liberada = atual.grupoDaLoja !== null && (await liberadaParaGrupo(CHAVE_NF_SAIDA_VENDEDOR, atual.grupoDaLoja))
     if (!liberada) throw new Recusa(MENSAGEM_LIBERACAO_DESLIGADA)
     if (atual.emiteNfSaida === ligado) return
-    const [alvo] = await db.update(usuarios).set({ emiteNfSaida: ligado }).where(eq(usuarios.id, id)).returning(colunasAlvo)
+    const [alvo] = await db.update(usuarios).set({ emiteNfSaida: ligado })
+      .where(conta ? and(eq(usuarios.id, id), eq(usuarios.contaId, conta)) : eq(usuarios.id, id))
+      .returning(colunasAlvo)
     if (alvo) await registrarPermissao(admin.id, alvo, { acao: ligado ? 'nf_saida_concedida' : 'nf_saida_revogada' })
     revalidatePath('/admin/usuarios')
   })
