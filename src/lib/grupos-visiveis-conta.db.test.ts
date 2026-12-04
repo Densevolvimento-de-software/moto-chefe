@@ -7,6 +7,7 @@ import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
 import { apagarContasSemeadas } from '@/test/semear-conta'
 import { semearContaComMotos } from '@/test/semear-motos'
+import { ordenado } from '@/test/ordenado'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -19,7 +20,6 @@ process.env.DATABASE_URL = url
 const mocks = [mock.module('next/headers', { namedExports: { cookies: async () => ({ get: () => undefined }) } })]
 
 const P = 'GV474'
-const ordenado = (ids: string[]) => [...ids].sort()
 
 let db: typeof import('@/lib/db')['db']
 let listarGruposVisiveis: typeof import('@/lib/grupo')['listarGruposVisiveis']
