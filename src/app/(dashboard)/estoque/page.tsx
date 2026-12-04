@@ -23,7 +23,6 @@ import { motoVendidaSemVendaPorChassi } from '@/lib/motos-vendidas-sem-venda'
 import { filtrosDoShowroom, paramsDoShowroom, type ParamsShowroom } from '@/lib/showroom-filtros'
 import { contarCardsDoShowroom } from '@/lib/showroom-contagem'
 import { lojasDaTelaDoShowroom } from '@/lib/showroom-lojas'
-import { rotularLojasDosGrupos } from '@/lib/lojas-dos-grupos-visiveis'
 
 // Falha rápido em vez de pendurar até o timeout de 300s da Vercel quando o banco
 // está sem conexão livre. O throw cai no error boundary de (dashboard)/error.tsx,
@@ -47,8 +46,7 @@ export default async function EstoquePage({
   const isAdmin = ehAdminDeLojas(usuario.papel)
 
   // Lojas da tela e da impressão (showroom-lojas): admin pela visão de grupos; os outros, pelo grupo ativo.
-  const { lojas, ids: lojaIdsDaTela, idsDoGrupoAtivo } = await withTimeout(lojasDaTelaDoShowroom(usuario), 20000)
-  const lojasOpts = rotularLojasDosGrupos(lojas.filter(l => l.ativa))
+  const { opcoes: lojasOpts, ids: lojaIdsDaTela, idsDoGrupoAtivo } = await withTimeout(lojasDaTelaDoShowroom(usuario), 20000)
   const acessoMultiGrupo = isAdmin && await podeTransferirEntreGrupos(usuario)
   const podeAprovarSensivel = await podeAprovarPagamentoSensivelNoGrupoAtivo(usuario)
 

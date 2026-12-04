@@ -22,36 +22,6 @@ test('lista vazia devolve lista vazia', () => {
   assert.deepEqual(rotularLojasDosGrupos([]), [])
 })
 
-const lojaImpressa = (id: string, nome: string, grupoId: string, grupoNome: string, ativa = true) => ({ id, nome, grupoId, grupoNome, ativa })
-
-test('nomes impressos: com dois grupos no papel, cada loja leva o grupo, como na tela', () => {
-  const lojas = [lojaImpressa('l1', 'Loja A1', 'g1', 'A1'), lojaImpressa('l2', 'Loja A2', 'g2', 'A2')]
-  assert.deepEqual(nomesDasLojasImpressas(lojas, ['l1', 'l2']), ['Loja A1 (A1)', 'Loja A2 (A2)'])
-})
-
-test('nomes impressos: o grupo conta pela lista impressa, não pelas lojas visíveis: papel com um grupo só, sem grupo no nome', () => {
-  const lojas = [lojaImpressa('l1', 'Loja A1', 'g1', 'A1'), lojaImpressa('l2', 'Loja A2', 'g2', 'A2')]
-  assert.deepEqual(nomesDasLojasImpressas(lojas, ['l1']), ['Loja A1'])
-})
-
-test('nomes impressos: loja inativa escolhida leva o grupo quando o papel tem dois grupos', () => {
-  const lojas = [lojaImpressa('l1', 'Loja A1', 'g1', 'A1'), lojaImpressa('l2', 'Loja A2', 'g2', 'A2', false)]
-  assert.deepEqual(nomesDasLojasImpressas(lojas, ['l1', 'l2']), ['Loja A1 (A1)', 'Loja A2 (A2)'])
-})
-
-test('grupos impressos: o cabeçalho traz os dois nomes, na ordem da lista', () => {
-  const lojas = [lojaImpressa('c', 'Centro', 'sul', 'Sul de Minas'), lojaImpressa('s', 'Savassi', 'bh', 'BH'), lojaImpressa('n', 'Norte', 'sul', 'Sul de Minas')]
-  assert.equal(gruposDasLojasImpressas(lojas, ['c', 's']), 'Sul de Minas, BH')
-  assert.equal(gruposDasLojasImpressas(lojas, ['s']), 'BH')
-  assert.equal(gruposDasLojasImpressas(lojas, ['c', 'n']), 'Sul de Minas')
-  assert.equal(gruposDasLojasImpressas(lojas, []), '')
-})
-
-test('grupos impressos: dois grupos diferentes com o mesmo nome aparecem os dois', () => {
-  const doisComMesmoNome = [lojaImpressa('a', 'Loja', 'g1', 'Sul'), lojaImpressa('b', 'Loja', 'g2', 'Sul')]
-  assert.equal(gruposDasLojasImpressas(doisComMesmoNome, ['a', 'b']), 'Sul, Sul')
-})
-
 const lojaInativa = (id: string, nome: string, grupoId: string, grupoNome: string) => ({ ...loja(id, nome, grupoId, grupoNome), ativa: false })
 
 test('opções do filtro: só as lojas ativas; a inativa não aparece', () => {
@@ -104,4 +74,35 @@ test('escolha inválida devolve escolhidas vazias: a tela mostra o padrão; esco
   const linhas = [loja('l1', 'Loja A', 'g1', 'A'), lojaInativa('l2', 'Loja fechada', 'g1', 'A')]
   assert.deepEqual(filtroDeLoja(linhas, ['l1', 'l2'], ['l2']).escolhidas, [])
   assert.deepEqual(filtroDeLoja(linhas, ['l1', 'l2'], ['l1']).escolhidas, ['l1'])
+})
+
+test('nomes impressos: cada loja sai com o nome da tela, com o grupo quando a tela rotula com grupo', () => {
+  const linhas = [loja('l1', 'Loja A1', 'g1', 'A1'), loja('l2', 'Loja A2', 'g2', 'A2')]
+  const opcoes = filtroDeLoja(linhas, ['l1', 'l2'], []).opcoes
+  assert.deepEqual(nomesDasLojasImpressas(linhas, ['l1', 'l2'], opcoes), ['Loja A1 (A1)', 'Loja A2 (A2)'])
+})
+
+test('nomes impressos: o nome segue a tela, não o papel: só uma loja impressa continua com o grupo que a tela mostra', () => {
+  const linhas = [loja('l1', 'Loja A1', 'g1', 'A1'), loja('l2', 'Loja A2', 'g2', 'A2')]
+  const opcoes = filtroDeLoja(linhas, ['l1', 'l2'], []).opcoes
+  assert.deepEqual(nomesDasLojasImpressas(linhas, ['l1'], opcoes), ['Loja A1 (A1)'])
+})
+
+test('nomes impressos: loja que não é opção da tela (inativa, que a URL leva ao padrão) sai com o nome cru', () => {
+  const linhas = [loja('l1', 'Loja A1', 'g1', 'A1'), lojaInativa('l2', 'Loja fechada', 'g2', 'A2')]
+  const opcoes = filtroDeLoja(linhas, ['l1', 'l2'], []).opcoes
+  assert.deepEqual(nomesDasLojasImpressas(linhas, ['l1', 'l2'], opcoes), ['Loja A1', 'Loja fechada'])
+})
+
+test('grupos impressos: o cabeçalho traz os dois nomes, na ordem da lista', () => {
+  const lojas = [loja('c', 'Centro', 'sul', 'Sul de Minas'), loja('s', 'Savassi', 'bh', 'BH'), loja('n', 'Norte', 'sul', 'Sul de Minas')]
+  assert.equal(gruposDasLojasImpressas(lojas, ['c', 's']), 'Sul de Minas, BH')
+  assert.equal(gruposDasLojasImpressas(lojas, ['s']), 'BH')
+  assert.equal(gruposDasLojasImpressas(lojas, ['c', 'n']), 'Sul de Minas')
+  assert.equal(gruposDasLojasImpressas(lojas, []), '')
+})
+
+test('grupos impressos: dois grupos diferentes com o mesmo nome aparecem os dois', () => {
+  const doisComMesmoNome = [loja('a', 'Loja', 'g1', 'Sul'), loja('b', 'Loja', 'g2', 'Sul')]
+  assert.equal(gruposDasLojasImpressas(doisComMesmoNome, ['a', 'b']), 'Sul, Sul')
 })

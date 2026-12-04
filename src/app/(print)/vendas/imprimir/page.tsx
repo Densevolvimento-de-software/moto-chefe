@@ -33,7 +33,8 @@ export default async function VendasImprimirPage({ searchParams }: { searchParam
   const linhas = filtrarPorConciliacao(vendas, listaDoParametro(params.conc))
   const total = totalDoRelatorio(linhas)
 
-  const nomesLojas = nomesDasLojasImpressas(lojasDaTela, lojaIds)
+  // Mesmo nome que a tela dá a cada loja (histórias 38 e 39 da #463): o rótulo vem das opções da tela.
+  const nomesLojas = nomesDasLojasImpressas(lojasDaTela, lojaIds, filtroLoja.opcoes)
   const ativos = [
     `Período: ${dataPuraBr(dataInicio)}${params.ate ? ` a ${dataPuraBr(params.ate)}` : ' em diante'}`,
     nomesLojas.length ? `Loja: ${nomesLojas.join(', ')}` : null,

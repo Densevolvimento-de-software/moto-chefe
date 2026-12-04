@@ -93,7 +93,7 @@ export default async function VendasPage({
   // Quem não é admin nem aux_adm não escolhe loja: as origens dele são as da própria loja (abaixo).
   const usaVisao = isAdmin || usuario.papel === 'aux_adm'
   const lojasDaVisao = usaVisao ? await listarLojasDaVisao(usuario, { incluirInativas: true }) : []
-  const { permitidas: lojaIdsPermitidos } = escopoDeLojasVisiveis(usuario, lojasDaVisao)
+  const { lojaIdsVisiveis, permitidas: lojaIdsPermitidos } = escopoDeLojasVisiveis(usuario, lojasDaVisao)
   // Aprovações e pagamento sensível seguem o grupo ativo (#473), não a lista de grupos visíveis.
   const lojaIdsGrupoAtivo = isAdmin ? await listarLojaIdsDoGrupoAtivo(usuario) : []
   // Filtro de loja: opções e escolha da URL saem de filtroDeLoja (só ativas; a URL só escolhe entre as opções).
@@ -106,13 +106,14 @@ export default async function VendasPage({
   const lojasDasOrigens = usaVisao ? lojasDaVisao : usuario.lojaId ? [{ id: usuario.lojaId, grupoId: grupoAtivo.id }] : []
   const origensPorLojaDaTela = await origensPorLojaDaVisao(lojasDasOrigens)
   const filtros = filtrosDaLista(params, filtroLoja.lojaIds, new Date())
-  const { dataInicio } = filtros
+  const { lojaId: lojaValues, dataInicio } = filtros
 
   const [pedidos, vendasDoBanco, motosDisponiveis, modelosOpts, vendedoresOpts, aprovacoesPendentes, podeAprovarValorMinimo] = await Promise.all([
-    // Contadores seguem a loja escolhida (spec #463): pedidos, motos e vendidas sem venda usam filtroLoja.lojaIds.
+    // Contador de pedidos pendentes segue a loja escolhida (spec #463, "Os números da tela seguem a loja escolhida").
     isAdmin ? listarTodosPedidos(filtroLoja.lojaIds) : listarPedidosPorLoja(usuario.lojaId!),
     listarVendas(filtros),
-    listarMotosDisponiveisDasLojas(filtroLoja.lojaIds.length ? filtroLoja.lojaIds : [usuario.lojaId ?? '']),
+    // Lista do diálogo Criar pedido: a visão da Conta, como antes (não é número da tela).
+    listarMotosDisponiveisDasLojas(lojaIdsVisiveis.length ? lojaIdsVisiveis : lojaValues.length ? lojaValues : [usuario.lojaId ?? '']),
     contaDoGrupoAtivo(usuario).then(c => listarModelosDaConta(c)),
     listarUsuariosDaVisao(usuario, { papeis: PAPEIS_VENDE }),
     isAdmin ? listarAprovacoesPendentes(lojaIdsGrupoAtivo) : Promise.resolve([]),

@@ -22,7 +22,7 @@ export default async function EstoqueImprimirPage({ searchParams }: { searchPara
 
   const params = await searchParams
   // Mesma lista da tela (showroom-lojas): o papel impresso sai com o que a pessoa vê, dentro da Conta.
-  const [{ lojas, ids: lojaIdsDaTela }, contaId] = await Promise.all([
+  const [{ lojas, opcoes, ids: lojaIdsDaTela }, contaId] = await Promise.all([
     lojasDaTelaDoShowroom(usuario),
     contaDoGrupoAtivo(usuario),
   ])
@@ -32,7 +32,7 @@ export default async function EstoqueImprimirPage({ searchParams }: { searchPara
   const precos = await precosParaImpressao(usuario.papel, lista.map(m => m.id), filtros.lojaId)
   const { grupos, quantidade, total, semPreco, comValores } = agruparPorModelo(lista, precos)
 
-  const nomesLojas = nomesDasLojasImpressas(lojas, filtros.lojaId)
+  const nomesLojas = nomesDasLojasImpressas(lojas, filtros.lojaId, opcoes)
   const cabecalhoGrupos = [gruposDasLojasImpressas(lojas, filtros.lojaId), nomesLojas.join(', ') || 'Nenhuma loja'].filter(Boolean).join(' · ')
   const ativos = [
     filtros.status.length ? `Status: ${filtros.status.map(rotuloDoStatus).join(', ')}` : null,

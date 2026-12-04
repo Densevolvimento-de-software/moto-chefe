@@ -16,10 +16,12 @@ export function rotularLojasDosGrupos<L extends LinhaComGrupo & { id: string }>(
   return rotularPorGrupo(linhas).map(l => ({ id: l.id, grupoId: l.grupoId, nome: l.nome }))
 }
 
-// Nomes das lojas impressas: o grupo entra no nome quando o papel tem lojas de mais de um grupo (história 38).
-// Conta só as lojas que saem no papel, não todas as visíveis.
-export function nomesDasLojasImpressas(lojas: (LinhaComGrupo & { id: string })[], lojaIds: string[]): string[] {
-  return rotularLojasDosGrupos(lojas.filter(l => lojaIds.includes(l.id))).map(l => l.nome)
+// Nome que a impressão mostra para cada loja escolhida: o mesmo da tela (histórias 38 e 39 da #463).
+// As opções da tela já vêm com o grupo quando a tela rotula com grupo. Loja que não é opção (inativa, que a URL
+// leva para "Todas as lojas") sai com o nome cru: a tela não a rotula.
+export function nomesDasLojasImpressas(lojas: { id: string; nome: string }[], lojaIds: string[], opcoesDaTela: { id: string; nome: string }[]): string[] {
+  const daTela = new Map(opcoesDaTela.map(o => [o.id, o.nome]))
+  return lojas.filter(l => lojaIds.includes(l.id)).map(l => daTela.get(l.id) ?? l.nome)
 }
 
 // Grupos das lojas que saem na impressão (não o grupo ativo): o cabeçalho diz o que está no papel.
