@@ -137,10 +137,10 @@ test('mover o grupo zera a permissão de NF de quem está nas lojas dele; a de o
     const c = await cenario(tx)
     await tx.execute(sql`update usuarios set emite_nf_saida = true where id = ${c.vendedor}`)
     const deOutroGrupo = await linha(tx, sql`insert into usuarios (id, nome, email, papel, loja_id, conta_id, emite_nf_saida)
-      values (gen_random_uuid(), 'De outro grupo', 'outro-554-nf@teste.invalid', 'aux_adm', ${c.gt.loja}, ${c.t}, true) returning id`)
+      values (gen_random_uuid(), 'De outro grupo', 'outro-554-nf@teste.invalid', 'vendedor', ${c.gt.loja}, ${c.t}, true) returning id`)
     // Já estava na Conta de destino, numa loja de outro grupo dela: só o filtro de loja (não o de Conta) o protege.
     const daDestino = await linha(tx, sql`insert into usuarios (id, nome, email, papel, loja_id, conta_id, emite_nf_saida)
-      values (gen_random_uuid(), 'Da destino', 'destino-554-nf@teste.invalid', 'aux_adm', ${c.gd.loja}, ${c.d}, true) returning id`)
+      values (gen_random_uuid(), 'Da destino', 'destino-554-nf@teste.invalid', 'vendedor', ${c.gd.loja}, ${c.d}, true) returning id`)
 
     const r = await moverGrupo(tx, c.geral, c.go.id, c.d)
     assert.equal(r.ok, true, r.ok ? '' : r.erro)
