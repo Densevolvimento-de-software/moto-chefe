@@ -11,7 +11,7 @@ import { listarDemandasComSinalAbertas } from '@/lib/queries/demandas'
 import { getUsuarioLogado, temPapel } from '@/lib/auth'
 import { usuarioPodeAcessar } from '@/lib/navegacao-servidor'
 import { listarLojasAtivasDaConta } from '@/lib/conta'
-import { listarLojasDoGrupoAtivo, listarLojaIdsDoGrupoAtivo, podeTransferirEntreGrupos, podeAprovarPagamentoSensivelNoGrupoAtivo, getGrupoAtivo, contaDoGrupoAtivo } from '@/lib/grupo'
+import { listarLojasDoGrupoAtivo, podeTransferirEntreGrupos, podeAprovarPagamentoSensivelNoGrupoAtivo, getGrupoAtivo, contaDoGrupoAtivo } from '@/lib/grupo'
 import { listarUsuariosDoGrupo } from '@/lib/usuarios-do-grupo'
 import { listarModelosDaConta } from '@/lib/modelos-da-conta'
 import { listarOrigensAtivasDoGrupo } from '@/lib/queries/origens-venda'
@@ -21,6 +21,8 @@ import { podeArquivarMotos, podeRemoverMotos } from '@/lib/arquivar-moto-regras'
 import { motoVendidaSemVendaPorChassi } from '@/lib/motos-vendidas-sem-venda'
 import { filtrosDoShowroom, paramsDoShowroom, type ParamsShowroom } from '@/lib/showroom-filtros'
 import { contarCardsDoShowroom } from '@/lib/showroom-contagem'
+import { lojasDaTelaDoShowroom } from '@/lib/showroom-lojas'
+import { rotularLojasDosGrupos } from '@/lib/lojas-dos-grupos-visiveis'
 
 const ADMINS = ['admin_geral', 'admin_socio']
 
@@ -45,20 +47,20 @@ export default async function EstoquePage({
 
   const isAdmin = ADMINS.includes(usuario.papel)
 
-  const lojaIdsGrupo = await withTimeout(listarLojaIdsDoGrupoAtivo(usuario), 20000)
+  // Lojas da tela e da impressão (showroom-lojas): admin segue a visão da Conta; os outros, o grupo ativo.
+  const { lojas, ids: lojaIdsDaTela } = await withTimeout(lojasDaTelaDoShowroom(usuario), 20000)
+  const lojasOpts = rotularLojasDosGrupos(lojas.filter(l => l.ativa))
   const acessoMultiGrupo = isAdmin && await podeTransferirEntreGrupos(usuario)
   const podeAprovarSensivel = await podeAprovarPagamentoSensivelNoGrupoAtivo(usuario)
 
-  const filtros = filtrosDoShowroom(params, usuario, lojaIdsGrupo)
+  const filtros = filtrosDoShowroom(params, usuario, lojaIdsDaTela)
   const { lojaId: lojaValues, ord, dir } = filtros
 
   const grupo = await withTimeout(getGrupoAtivo(usuario), 8000)
-  const [motosList, lojasOpts, lojasTransferencia, modelosOpts, coresOpts, usuariosOpts, mecanicosOpts] = await withTimeout(Promise.all([
+  const [motosList, lojasTransferencia, modelosOpts, coresOpts, usuariosOpts, mecanicosOpts] = await withTimeout(Promise.all([
     listarMotos(filtros),
-    listarLojasDoGrupoAtivo(usuario),
     // Lojas oferecidas como destino no botão "Transferir" — igual a /transferencias,
-    // o usuário com a exceção multi-grupo vê lojas de todos os grupos aqui; o filtro
-    // "Loja" acima (lojasOpts) continua escopado ao grupo ativo pra todo mundo.
+    // o usuário com a exceção multi-grupo vê lojas de todos os grupos aqui. O filtro "Loja" é lojasOpts.
     acessoMultiGrupo ? listarLojasAtivasDaConta(usuario) : listarLojasDoGrupoAtivo(usuario),
     contaDoGrupoAtivo(usuario).then(c => listarModelosDaConta(c)),
     db.selectDistinct({ cor: motos.cor }).from(motos).orderBy(motos.cor),
@@ -74,7 +76,7 @@ export default async function EstoquePage({
 
   // Moto marcada como vendida sem venda não volta para a lista; a busca pelo chassi só avisa (#544).
   const vendidaSemVenda = params.q?.trim()
-    ? await motoVendidaSemVendaPorChassi(await contaDoGrupoAtivo(usuario), lojaIdsGrupo, params.q)
+    ? await motoVendidaSemVendaPorChassi(await contaDoGrupoAtivo(usuario), lojaIdsDaTela, params.q)
     : null
 
   return (

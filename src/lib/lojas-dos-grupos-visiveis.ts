@@ -12,6 +12,6 @@ export function rotularPorGrupo<L extends LinhaComGrupo>(linhas: L[]) {
   return linhas.map(l => ({ ...l, nome: variosGrupos ? `${l.nome} (${l.grupoNome})` : l.nome }))
 }
 
-export function rotularLojasDosGrupos(linhas: LinhaDaLoja[]) {
+export function rotularLojasDosGrupos<L extends LinhaComGrupo & { id: string }>(linhas: L[]) {
   return rotularPorGrupo(linhas).map(l => ({ id: l.id, grupoId: l.grupoId, nome: l.nome }))
 }

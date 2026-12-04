@@ -1,0 +1,89 @@
+// Teste de banco do Showroom com grupos visíveis (#474). O sócio de A com dois grupos vê as motos dos dois; a loja
+// da Conta B na URL cai no padrão; o admin_geral segue no grupo ativo (decisão do Luis, 02/12).
+// Dados gravados de verdade e apagados no after. Prefixo e CNPJs são deste teste (o test:db roda em paralelo).
+import { after, before, mock, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { sql } from 'drizzle-orm'
+import { apagarContasSemeadas } from '@/test/semear-conta'
+import { semearContaComMotos } from '@/test/semear-motos'
+
+const url = process.env.TEST_DATABASE_URL
+if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
+if (!['localhost', '127.0.0.1'].includes(new URL(url).hostname)) {
+  throw new Error('TEST_DATABASE_URL precisa ser loopback (Postgres descartável)')
+}
+process.env.DATABASE_URL = url
+
+// O grupo ativo do admin lê o cookie; fora de uma requisição, cookies() não existe.
+const mocks = [mock.module('next/headers', { namedExports: { cookies: async () => ({ get: () => undefined }) } })]
+
+const P = 'SR474'
+const ordenado = (ids: string[]) => [...ids].sort()
+
+let db: typeof import('@/lib/db')['db']
+let lojasDaTelaDoShowroom: typeof import('@/lib/showroom-lojas')['lojasDaTelaDoShowroom']
+let filtrosDoShowroom: typeof import('@/lib/showroom-filtros')['filtrosDoShowroom']
+let listarMotos: typeof import('@/lib/queries/motos')['listarMotos']
+let contarCardsDoShowroom: typeof import('@/lib/showroom-contagem')['contarCardsDoShowroom']
+
+let a: Awaited<ReturnType<typeof semearContaComMotos>>
+let b: Awaited<ReturnType<typeof semearContaComMotos>>
+let adminA: { id: string; papel: string; lojaId: string | null; gruposAcesso: string[]; contaId: string }
+let auxA: { id: string; papel: string; lojaId: string | null; gruposAcesso: string[]; contaId: string }
+let dA1: string, dA2: string, dA3: string, dB1: string
+
+before(async () => {
+  ;({ db } = await import('@/lib/db'))
+  ;({ lojasDaTelaDoShowroom } = await import('@/lib/showroom-lojas'))
+  ;({ filtrosDoShowroom } = await import('@/lib/showroom-filtros'))
+  ;({ listarMotos } = await import('@/lib/queries/motos'))
+  ;({ contarCardsDoShowroom } = await import('@/lib/showroom-contagem'))
+
+  a = await semearContaComMotos(db, P, 'SA', '47400000000101', '47400000000202')
+  b = await semearContaComMotos(db, P, 'SB', '47400000000303', '47400000000404')
+  adminA = { id: a.socioId, papel: 'admin_geral', lojaId: a.base.lojaId, gruposAcesso: [], contaId: a.base.contaId }
+  auxA = { id: a.auxId, papel: 'aux_adm', lojaId: a.base.lojaId, gruposAcesso: [], contaId: a.base.contaId }
+
+  dA1 = await a.novaMoto('A1', a.base.lojaId)
+  dA2 = await a.novaMoto('A2', a.outro.lojaId)
+  dA3 = await a.novaMoto('A3', a.base.lojaId)
+  dB1 = await b.novaMoto('B1', b.base.lojaId)
+})
+
+after(async () => {
+  await db.execute(sql`delete from motos where chassi like ${P + '%'}`)
+  await apagarContasSemeadas(db, { contaIds: [a.base.contaId, b.base.contaId], prefixo: P })
+  mocks.forEach(m => m.restore())
+  await (globalThis as { __pgPool?: { end(): Promise<void> } }).__pgPool?.end()
+})
+
+test('Todas as lojas do sócio de A: motos dos dois grupos, nenhuma da Conta B; os cartões somam a lista', async () => {
+  const { ids } = await lojasDaTelaDoShowroom(a.socio)
+  const motos = await listarMotos(filtrosDoShowroom({}, a.socio, ids))
+  assert.deepEqual(ordenado(motos.map(m => m.id)), ordenado([dA1, dA2, dA3]))
+  assert.equal(contarCardsDoShowroom(motos).total, 3)
+})
+
+test('URL com loja da Conta B: o sócio de A cai no padrão, e nenhuma moto da B volta', async () => {
+  const { ids } = await lojasDaTelaDoShowroom(a.socio)
+  const motos = await listarMotos(filtrosDoShowroom({ loja: b.base.lojaId }, a.socio, ids))
+  assert.ok(!motos.some(m => m.id === dB1))
+  assert.deepEqual(ordenado(motos.map(m => m.id)), ordenado([dA1, dA2, dA3]))
+})
+
+test('loja do segundo grupo do sócio, na URL: só as motos dessa loja', async () => {
+  const { ids } = await lojasDaTelaDoShowroom(a.socio)
+  const motos = await listarMotos(filtrosDoShowroom({ loja: a.outro.lojaId }, a.socio, ids))
+  assert.deepEqual(motos.map(m => m.id), [dA2])
+})
+
+test('admin_geral de A: segue no grupo ativo (a loja do segundo grupo não entra)', async () => {
+  const { ids } = await lojasDaTelaDoShowroom(adminA)
+  const motos = await listarMotos(filtrosDoShowroom({}, adminA, ids))
+  assert.deepEqual(ordenado(motos.map(m => m.id)), ordenado([dA1, dA3]))
+})
+
+test('aux_adm de A: segue no grupo ativo, como antes; a loja do segundo grupo não entra', async () => {
+  const { ids } = await lojasDaTelaDoShowroom(auxA)
+  assert.deepEqual(ordenado(ids), [a.base.lojaId])
+})
