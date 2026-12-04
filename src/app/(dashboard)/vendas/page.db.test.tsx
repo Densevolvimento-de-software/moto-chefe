@@ -6,7 +6,7 @@ import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { apagarContasSemeadas, idDoInsert, semearContaBase, semearUsuario, type Base } from '@/test/semear-conta'
+import { apagarContasSemeadas, idDoInsert, semearContaBase, semearGrupo, semearUsuario, type Base } from '@/test/semear-conta'
 import { semearContaComMotos } from '@/test/semear-motos'
 import { paginaPorConta, propsDe } from '@/test/pagina-por-conta'
 
@@ -23,6 +23,9 @@ let c: Base
 let socioC: string
 let dispBase: string
 let dispOutro: string
+let grupoSemLoja: string
+let VendasFiltros: typeof import('./components/vendas-filtros')['VendasFiltros']
+let execRows: Db['execRows']
 
 // Registrada antes do paginaPorConta: os `after` rodam na ordem de registro, e o paginaPorConta encerra o pool.
 // Pedidos e motos saem antes das Contas, porque o vendedor do pedido é um usuário da Conta.
@@ -36,9 +39,10 @@ after(async () => {
 const pagina = paginaPorConta(P)
 
 before(async () => {
-  ;({ db } = await import('@/lib/db'))
+  ;({ db, execRows } = await import('@/lib/db'))
   ;({ default: Pagina } = await import('./page'))
   ;({ CriarPedidoDialog } = await import('./components/criar-pedido-dialog'))
+  ;({ VendasFiltros } = await import('./components/vendas-filtros'))
   a = await semearContaComMotos(db, P, 'PA', '47300000000505', '47300000000606')
   b = await semearContaComMotos(db, P, 'PB', '47300000000707', '47300000000808')
 
@@ -61,6 +65,10 @@ before(async () => {
   c = await semearContaBase(db, { prefixo: P, nome: 'PC', cnpj: '47300000000909' })
   await db.execute(sql`delete from lojas where grupo_id = ${c.grupoId}`)
   socioC = await semearUsuario(db, c, { papel: 'admin_socio', rotulo: 'socioC', semLoja: true, comGrupo: true })
+  // Terceiro grupo de A, sem loja (semearGrupo cria uma; ela sai): o sócio o tem como grupo ativo, ao lado do grupo com loja.
+  const semLoja = await semearGrupo(db, a.base.contaId, { prefixo: P, nome: 'PA3', cnpj: '47300000001212' })
+  await db.execute(sql`delete from lojas where grupo_id = ${semLoja.grupoId}`)
+  grupoSemLoja = semLoja.grupoId
 })
 
 // Sócio de A com os dois grupos da Conta A (o mesmo papel de quem vê os dois grupos).
@@ -73,6 +81,12 @@ const html = (params: Record<string, string>) => pagina.renderizarSessao(() => P
 const arvore = () => pagina.arvoreDe(() => Pagina({ searchParams: Promise.resolve({}) }))
 
 const ordenado = (xs: string[]) => [...xs].sort()
+
+// Nome da loja com o grupo, como a tela mostra quando a Conta tem dois grupos; os nomes saem do banco.
+async function nomesComGrupo(lojaIds: string[]): Promise<string[]> {
+  const linhas = await execRows(sql`select l.nome as loja, g.nome as grupo from lojas l join grupos g on g.id = l.grupo_id where l.id = any(${sql.param(lojaIds)}::uuid[])`)
+  return linhas.map((l: { loja: string; grupo: string }) => `${l.loja} (${l.grupo})`)
+}
 
 test('sem loja na URL: os contadores de pedidos pendentes e de vendidas sem venda contam as lojas dos dois grupos', async () => {
   pagina.entrar(socioDeA())
@@ -102,6 +116,21 @@ test('Criar pedido, sócio com dois grupos e grupo ativo A: o diálogo lista só
   assert.ok(dialogo, 'o diálogo Criar pedido está na página')
   const ids = (dialogo.motos as { id: string }[]).map(m => m.id)
   assert.deepEqual(ordenado(ids), ordenado([dispBase]), 'só a moto do grupo ativo; a do outro grupo de A fica de fora')
+})
+
+test('Criar pedido, admin com o grupo ativo sem loja e o outro grupo com loja: o diálogo fica vazio, sem as motos do outro grupo', async () => {
+  pagina.entrar({ ...socioDeA(), gruposAcesso: [grupoSemLoja, a.outro.grupoId] }, grupoSemLoja)
+  const dialogo = propsDe(await arvore(), CriarPedidoDialog)
+  assert.ok(dialogo, 'o diálogo Criar pedido está na página')
+  assert.deepEqual(dialogo.motos, [], 'a moto do outro grupo com loja (dispOutro) não entra')
+})
+
+test('filtro de loja: as opções levam o grupo no nome quando a Conta tem dois grupos', async () => {
+  pagina.entrar(socioDeA(), a.base.grupoId)
+  const filtro = propsDe(await arvore(), VendasFiltros)
+  assert.ok(filtro, 'o filtro de vendas está na página')
+  const nomes = (filtro.lojas as { nome: string }[]).map(l => l.nome)
+  assert.deepEqual(ordenado(nomes), ordenado(await nomesComGrupo([a.base.lojaId, a.outro.lojaId])))
 })
 
 test('grupo ativo sem nenhuma loja: a página abre e o diálogo Criar pedido fica sem motos', async () => {
