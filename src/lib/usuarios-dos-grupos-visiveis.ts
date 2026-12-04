@@ -1,7 +1,7 @@
 // Pessoas dos grupos visíveis (#471): só a regra de qual grupo cada pessoa recebe e do rótulo,
 // sem banco. A consulta fica em @/lib/usuarios-do-grupo.
 
-import { rotularPorGrupo } from './lojas-dos-grupos-visiveis'
+import { rotularPorGrupo, type LinhaComGrupo } from './lojas-dos-grupos-visiveis'
 
 export type GrupoVisivel = { id: string; nome: string }
 export type PessoaDaLista = { id: string; nome: string; lojaId: string | null; grupoDaLoja: string | null; gruposAcesso: string[] }
@@ -14,7 +14,7 @@ function grupoDaPessoa(pessoa: PessoaDaLista, gruposEmOrdem: GrupoVisivel[]): Gr
 }
 
 // Pessoa com o grupo dela e o nome sem rótulo: quem lista decide o rótulo (rotularPessoas).
-type PessoaComGrupo = { id: string; nome: string; lojaId: string | null; grupoId: string; grupoNome: string }
+type PessoaComGrupo = { id: string; lojaId: string | null } & LinhaComGrupo
 
 export function pessoasComGrupoSemRotulo(pessoas: PessoaDaLista[], grupos: GrupoVisivel[]): PessoaComGrupo[] {
   const gruposEmOrdem = [...grupos].sort((a, b) => a.nome.localeCompare(b.nome))
