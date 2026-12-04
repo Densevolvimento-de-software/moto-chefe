@@ -10,7 +10,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { criarUsuarioAction, editarUsuarioAction, excluirUsuarioAction, alternarAtivoUsuarioAction, concederNfSaidaAction } from '../actions'
-import { mensagemDeFalhaNfSaida, podeReceberPermissaoNfSaida } from '@/lib/nf-saida-vendedor'
+import { podeReceberPermissaoNfSaida } from '@/lib/nf-saida-vendedor'
+import { mensagemDeFalhaDeChamada } from '@/lib/falha-sem-resposta'
 import { ModulosPicker } from './modulos-picker'
 import { CargosDialog, type CargoDaConta } from './cargos-dialog'
 import { cargosDoAlvo } from '@/lib/cargos-opcoes'
@@ -167,7 +168,7 @@ function FormUsuario({
       if (r.ok) setEmiteNf(ligado)
       else setErroNf(r.erro)
     } catch (e) {
-      setErroNf(mensagemDeFalhaNfSaida(e))
+      setErroNf(mensagemDeFalhaDeChamada(e))
     } finally {
       setEnviandoNf(false)
     }

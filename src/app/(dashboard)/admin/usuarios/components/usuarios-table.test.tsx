@@ -452,12 +452,12 @@ test('falha de conexão ao alterar a NF mostra a frase de conexão, sem o texto 
   assert.equal(checkboxNf()?.checked, false, 'sem resposta do servidor, o controle volta ao que estava')
 })
 
-test('falha do servidor ao alterar a NF mostra a frase do servidor, sem o texto cru (#533)', async () => {
+test('falha do servidor ao alterar a NF mostra a frase compartilhada de falha, sem o texto cru (#533)', async () => {
   erroNf = new Error('boom interno')
   await montar('admin_geral', [vendedorLiberado])
   await abrirVendedor('Ana Vendas')
   await clicar(checkboxNf())
   const texto = dom.window.document.body.textContent ?? ''
-  assert.ok(texto.includes('O servidor não conseguiu salvar agora. Tente de novo.'), 'frase do servidor na tela')
+  assert.ok(texto.includes('Não consegui salvar agora. Tente de novo.'), 'frase compartilhada na tela')
   assert.ok(!texto.includes('boom interno'), 'o texto cru do erro não aparece')
 })
