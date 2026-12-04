@@ -1,6 +1,6 @@
 // Grupos visíveis com a Conta dentro da consulta (AGENTS, Multi-grupo; #473). Quem não é admin_geral lê no banco só
 // a própria Conta e os grupos liberados de outra (ADR-0019). Na persona do admin_rede (#517), só o grupo liberado.
-// O admin_geral lê as de todas as Contas. Cada caso confere o que a consulta leu no banco, não só o que a função devolveu.
+// O admin_geral lê e recebe os grupos das duas Contas do teste. Cada caso confere o que a consulta leu no banco, não só o que a função devolveu.
 // Dados gravados de verdade e apagados no after. Prefixo e CNPJs são deste teste (o test:db roda em paralelo).
 import { after, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -80,12 +80,12 @@ test('sócio de A: o banco devolve só grupos da Conta A na consulta de grupos v
   assert.ok(gruposLidos(lidos).every(g => g.contaId === a.base.contaId), 'o banco devolveu grupo de outra Conta')
 })
 
-test('admin_geral: a consulta lê as Contas todas e a função devolve os grupos de A e de B', async () => {
+test('admin_geral: a consulta lê e a função devolve os grupos das duas Contas, base e outro de cada', async () => {
+  const dasDuasContas = [a.base.grupoId, a.outro.grupoId, b.base.grupoId, b.outro.grupoId]
   const lidos: Linha[][] = []
   const visiveis = await listarGruposVisiveis({ ...a.socio, papel: 'admin_geral' }, undefined, leitorQueGuarda(lidos) as never)
-  assert.ok(idsLidos(lidos).includes(a.base.grupoId) && idsLidos(lidos).includes(b.base.grupoId), 'a consulta leu as duas Contas')
-  const ids = visiveis.map(g => g.id)
-  assert.ok(ids.includes(a.base.grupoId) && ids.includes(b.base.grupoId), 'a função devolveu grupo de A e de B')
+  assert.ok(dasDuasContas.every(id => idsLidos(lidos).includes(id)), 'a consulta leu os quatro grupos')
+  assert.ok(dasDuasContas.every(id => visiveis.some(g => g.id === id)), 'a função devolveu os quatro grupos')
 })
 
 test('grupo liberado de outra Conta (ADR-0019) no seletor: a consulta lê só com comLiberados, na persona da Conta dona', async () => {
