@@ -105,7 +105,7 @@ test('Conta B abre a impressão com a loja da Conta A na URL: não sai moto nem 
   pagina.entrar({ id: socioB, nome: 'socio-b-teste', email: `socio-b-${socioB}@teste.invalid`, papel: 'admin_socio', lojaId: null, contaId: b.contaId, gruposAcesso: [b.grupoId], gruposAprovacao: [] }, b.grupoId)
   const html = await abrir({ loja: c.a.lojaId })
   for (const chassi of [c.chassiA, c.chassiG2]) assert.ok(!html.includes(chassi), `a moto da Conta A não sai: ${chassi}`)
-  for (const nome of [c.nomes.lojaA1, c.nomes.lojaA2, c.nomes.lojaG2, c.nomes.grupoA, c.nomes.grupoG2]) assert.ok(!html.includes(nome), `o nome da Conta A não sai: ${nome}`)
+  for (const nome of [c.nomes.lojaA1, c.nomes.lojaA2, c.nomes.lojaG2, c.nomes.grupoA, c.nomes.grupoG2, c.nomes.grupoVazio]) assert.ok(!html.includes(nome), `o nome da Conta A não sai: ${nome}`)
   assert.ok(html.includes(chassiB), 'a moto da própria Conta sai')
   assert.equal(cabecalho(html), `${await nomeDoGrupo(b.grupoId)} · ${await nomeDaLoja(b.lojaId)}`)
 })
