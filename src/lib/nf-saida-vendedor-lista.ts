@@ -1,5 +1,6 @@
 import { liberadaParaGrupo, liberadaParaLoja } from '@/lib/liberacao-gradual'
 import { CHAVE_NF_SAIDA_VENDEDOR } from '@/lib/liberacao-gradual-lista'
+import { lojasOndeVale } from '@/lib/lojas-onde-vale'
 import { grupoEmissorDasMotos } from '@/lib/notagateway/grupo-emissor'
 import { podeReceberPermissaoNfSaida, vendasComNfDoVendedor } from '@/lib/nf-saida-vendedor'
 
@@ -17,11 +18,6 @@ async function grupoQueEmitePorVenda(vendas: VendaDaLista[]): Promise<Map<string
   return new Map(pares.flat())
 }
 
-async function idsLiberados(ids: string[], liberada: (id: string) => Promise<boolean>): Promise<Set<string>> {
-  const marcados = await Promise.all(ids.map(async id => ((await liberada(id)) ? id : null)))
-  return new Set(marcados.filter((id): id is string => id !== null))
-}
-
 /**
  * Ids das vendas da lista em que o vendedor com a permissão vê e emite a NF (#535). Quem não é
  * vendedor com a permissão não faz consulta nenhuma e recebe lista vazia.
@@ -29,9 +25,9 @@ async function idsLiberados(ids: string[], liberada: (id: string) => Promise<boo
 export async function vendasComNfDoUsuario(usuario: UsuarioDaLista, vendas: VendaDaLista[]): Promise<string[]> {
   if (!podeReceberPermissaoNfSaida(usuario.papel) || !usuario.emiteNfSaida || vendas.length === 0) return []
   const emissorPorVenda = await grupoQueEmitePorVenda(vendas)
-  const naLoja = await idsLiberados([...new Set(vendas.map(v => v.lojaId))], l => liberadaParaLoja(CHAVE_NF_SAIDA_VENDEDOR, l))
+  const naLoja = await lojasOndeVale(vendas.map(v => v.lojaId), l => liberadaParaLoja(CHAVE_NF_SAIDA_VENDEDOR, l))
   const emissores = [...new Set(emissorPorVenda.values())].filter((g): g is string => g !== null)
-  const noGrupo = await idsLiberados(emissores, g => liberadaParaGrupo(CHAVE_NF_SAIDA_VENDEDOR, g))
+  const noGrupo = await lojasOndeVale(emissores, g => liberadaParaGrupo(CHAVE_NF_SAIDA_VENDEDOR, g))
   return [...vendasComNfDoVendedor({
     papel: usuario.papel,
     emiteNfSaida: usuario.emiteNfSaida,
