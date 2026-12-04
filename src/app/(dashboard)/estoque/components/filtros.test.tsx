@@ -1,5 +1,5 @@
 // Filtro de status do Showroom (#941): as opções, a ordem e o valor que vai para a URL não mudam
-// com a lista única de status. Filtro de loja (#546): o campo mostra a escolha validada pela página, não o parâmetro cru.
+// com a lista única de status. Filtro de loja (#474): o campo mostra a escolha validada pela página, não o parâmetro cru.
 import { act, createElement } from 'react'
 import test, { after, afterEach, mock } from 'node:test'
 import assert from 'node:assert/strict'

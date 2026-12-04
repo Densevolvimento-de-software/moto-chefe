@@ -63,7 +63,7 @@ async function showroom(params: Record<string, string>, lojasDoGrupo: string[]) 
   const { filtrosDoShowroom } = await import('@/lib/showroom-filtros')
   const { filtroDeLoja } = await import('@/lib/lojas-dos-grupos-visiveis')
   const { contarCardsDoShowroom } = await import('@/lib/showroom-contagem')
-  // As lojas do grupo, todas ativas, entram como linhas montadas à mão. O teste prova que a escolha da URL passa por filtroDeLoja.
+  // As lojas do grupo entram como linhas montadas à mão, e o filtroDeLoja é chamado aqui, no teste: prova o que a consulta faz com essa escolha, não a tela.
   const linhas = lojasDoGrupo.map(id => ({ id, nome: id, cidade: '', grupoId: 'grupo-da-tela', grupoNome: 'Grupo', ativa: true }))
   const { listaDoParametro } = await import('@/lib/vendas-relatorio')
   const escolha = filtroDeLoja(linhas, lojasDoGrupo, listaDoParametro(params.loja))
