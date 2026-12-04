@@ -525,6 +525,20 @@ test('emissão nova do vendedor depois de uma recusa: a observação editada da 
   assert.notEqual(erroDe(await actions.transmitirNfePropriaAction(f.motoId, null, undefined, editada, null, null)), FRASE_SO_IE)
 })
 
+test('reenvio do vendedor que apaga a observação editada da nota anterior: recebe a frase da IE e nada sai (#535)', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  logado(f.vendedorId)
+  const { payloads } = network()
+  const editada = 'Observação editada sintética'
+  assert.equal((await actions.transmitirNfePropriaAction(f.motoId, null, undefined, editada, null, null)).ok, true)
+  await recusarNota(await notaDaVenda(f.saleId), 'Negada', '539 - Duplicidade')
+  const enviadasAntes = payloads.length
+  const comprador = { comprador: compradorDoCenario() } as CorrecaoNf
+  assert.equal(erroDe(await actions.corrigirEReenviarNfAction(f.motoId, comprador, null, undefined, '')), FRASE_SO_IE)
+  assert.equal(payloads.length, enviadasAntes)
+})
+
 test('bloqueio da NF: a venda de outra Conta responde igual a moto sem venda; a da própria Conta aparece', async () => {
   const f = await cenario()
   const b = await cenario()

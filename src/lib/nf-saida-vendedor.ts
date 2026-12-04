@@ -37,12 +37,15 @@ export function recusaCorrecaoDoVendedor(correcao: CorrecaoNf, atuais: CadastroD
 const temValor = (v: unknown): boolean =>
   v != null && (typeof v === 'string' ? v.trim() !== '' : typeof v === 'object' ? Object.values(v).some(temValor) : true)
 
+/** O que o vendedor mudou em relação ao que a tela mostrava: um sim ou não por campo. */
+export type CamposMudados = { renave: boolean; transporte: boolean; observacao: boolean; difal: boolean; anoNota: boolean }
+
 /**
- * O reenvio do vendedor não mexe em RENAVE, transporte, observação, DIFAL nem ano da nota: qualquer valor
- * digitado recusa com a frase da IE. Formulário em branco não conta.
+ * O reenvio do vendedor não mexe em RENAVE, transporte, observação, DIFAL nem ano da nota: qualquer mudança recusa
+ * com a frase da IE. Vale para o que sairia diferente na nota, então apagar a observação editada também conta.
  */
-export function recusaCamposFiscaisDoVendedor(campos: Record<string, unknown>): string | null {
-  return Object.values(campos).some(temValor) ? MENSAGEM_SO_IE_DO_COMPRADOR : null
+export function recusaCamposFiscaisDoVendedor(mudou: CamposMudados): string | null {
+  return Object.values(mudou).some(Boolean) ? MENSAGEM_SO_IE_DO_COMPRADOR : null
 }
 
 /** O que a tela do vendedor já mostra antes de ele mexer, pelo mesmo caminho da prévia. */
@@ -51,20 +54,23 @@ export type BaseDaTela = { transporte: DadosTransporte; observacao: string | nul
 const anosIguais = (a: AnosDaNota | null | undefined, b: AnosDaNota) =>
   (a?.anoFabricacao ?? '') === b.anoFabricacao && (a?.anoModelo ?? '') === b.anoModelo
 
+/** Vazio e nulo saem como o padrão da nota (observacaoDaNota), então entre eles não há mudança. */
+const textoDaNota = (t: string | null | undefined) => (t ?? '').trim()
+
 /**
- * Tira do que chegou o que a tela já mostrava: o reenvio do vendedor recusa só o que ele mudou de fato.
- * Observação e ano que vieram da nota anterior voltam pela tela e não contam.
+ * Compara o que chegou com o que a tela mostrava. Observação e ano que vieram da nota anterior voltam pela
+ * tela e não contam; RENAVE e DIFAL contam quando têm algum valor digitado.
  */
 export function mudancasDaTela(
   enviados: { renave?: unknown; transporte?: DadosTransporte; observacao?: string | null; difal?: unknown; anoNota?: AnosDaNota | null },
   base: BaseDaTela,
-) {
+): CamposMudados {
   return {
-    renave: enviados.renave,
-    transporte: transporteMudado(enviados.transporte, base.transporte),
-    observacao: (enviados.observacao ?? null) === base.observacao ? null : enviados.observacao,
-    difal: enviados.difal,
-    anoNota: anosIguais(enviados.anoNota, base.anoNota) ? null : enviados.anoNota,
+    renave: temValor(enviados.renave),
+    transporte: transporteMudado(enviados.transporte, base.transporte) !== undefined,
+    observacao: textoDaNota(enviados.observacao) !== textoDaNota(base.observacao),
+    difal: temValor(enviados.difal),
+    anoNota: !anosIguais(enviados.anoNota, base.anoNota),
   }
 }
 
