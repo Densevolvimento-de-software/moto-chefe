@@ -141,10 +141,17 @@ test('admin_geral da Conta A: lista de Vendas só com o grupo ativo; nenhuma loj
   assert.ok(!vendedores.includes(vendedorB), 'vendedor da Conta B não aparece')
 })
 
-test('URL com loja da Conta B: o sócio de A cai na lista padrão; loja do segundo grupo dele continua valendo', async () => {
+test('URL com loja da Conta B: o sócio de A cai na lista padrão e as consultas da lista não devolvem nada da loja B; loja do segundo grupo dele continua valendo', async () => {
   const lojas = await listarLojasDaVisao(a.socio, { incluirInativas: true })
   const { permitidas } = escopoDeLojasVisiveis(a.socio, lojas)
-  assert.deepEqual(ordenado(filtroDeLoja(lojas, permitidas, [b.base.lojaId]).lojaIds), ordenado(permitidas))
+  const { lojaIds } = filtroDeLoja(lojas, permitidas, [b.base.lojaId])
+  assert.deepEqual(ordenado(lojaIds), ordenado(permitidas))
+  // Com o id da loja B na URL, a lista de A: pedidos, vendas, motos e vendidas sem venda só de A.
+  assert.deepEqual(ordenado((await listarTodosPedidos(lojaIds)).map(p => p.id)), ordenado([pedidoA1, pedidoA2, pedidoV1, pedidoV2]))
+  assert.deepEqual(ordenado((await listarVendas({ lojaId: lojaIds })).map(v => v.id)), ordenado([vendaA1, vendaA2]))
+  assert.deepEqual(ordenado((await listarMotosDisponiveisDasLojas(lojaIds)).map(m => m.id)), ordenado([dispA1, dispA2]))
+  const vendidaSemVendaDeB = await b.novaMoto('SB', b.base.lojaId, 'vendida')
+  assert.ok(!(await listarMotosVendidasSemVenda(a.base.contaId, lojaIds)).some(m => m.id === vendidaSemVendaDeB), 'moto vendida sem venda da loja B não volta')
   assert.deepEqual(filtroDeLoja(lojas, permitidas, [a.outro.lojaId]).lojaIds, [a.outro.lojaId])
 })
 
