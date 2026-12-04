@@ -1,4 +1,4 @@
-// Filtro de mecânico (todos os papéis): os cadastrados nas lojas do escopo e os atribuídos a OS dessas lojas.
+// Filtro de mecânico: os cadastrados (papel de mecânico) nas lojas do escopo e os atribuídos a OS dessas lojas.
 // Sozinho cada lado não basta: a OS da loja pode ter mecânico cadastrado em outra loja do grupo.
 import { rotularPorGrupo } from './lojas-dos-grupos-visiveis'
 

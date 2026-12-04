@@ -176,7 +176,7 @@ test('sócio: mecânico do segundo grupo na URL traz só as OS dele', async () =
   assert.deepEqual(osNaLista(arvore), [osA2])
 })
 
-// A OS de loja inativa aparece: decisão a confirmar com o Luis.
+// A OS de loja inativa aparece: decisão do Maestro (corpo do PR, seção "Decidido pelo Maestro").
 test('sócio: loja inativa na URL cai no padrão, igual a "Todas as lojas", e a OS dela aparece', async () => {
   const db = p.db()
   const lojaInativa = await semearLoja(db, A.grupoId, `${P} Loja inativa`)

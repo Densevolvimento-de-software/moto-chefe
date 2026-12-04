@@ -180,7 +180,7 @@ export async function listarOSPorMoto(motoId: string) {
 }
 
 // Mecânicos atribuídos a OS destas lojas, da Conta, só ativos e com papel de mecânico (a lista de mecânicos da visão
-// também é). Traz o grupo do próprio mecânico (pela loja dele), para todos os papéis: a OS pode ter mecânico de outro
+// também é). Traz o grupo do próprio mecânico (pela loja dele): a OS pode ter mecânico de outro
 // grupo. Sem loja, ou com loja de outra Conta, cai no grupo da loja da OS. A subconsulta de lojas já vem restrita à
 // Conta, então a loja de outra Conta nem entra na junção. O orderBy dá ordem estável à consulta; quem escolhe a linha de um mecânico repetido é listaDeMecanicosDoFiltro.
 export async function mecanicosComOSNasLojas(contaId: string, lojaIds: string[]) {
