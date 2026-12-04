@@ -267,3 +267,20 @@ test('aux_adm: pessoa de outro papel (vendedor) atribuída a OS da loja própria
   assert.deepEqual(ids(filtroMecanicos(arvore)), [])
   assert.deepEqual(osNaLista(arvore), [osPropria])
 })
+
+test('Conta B: mecânico da B atribuído a OS da loja da A fica fora (guard do grupo da consulta)', async () => {
+  const { mecanicosComOSNasLojas } = await import('@/lib/queries/ordens-servico')
+  const db = p.db()
+  await idDoInsert(db, sql`insert into ordens_servico (loja_id, aberta_por, descricao, mecanico_id) values (${A.lojaId}, ${auxId}, 'OS sintética', ${mecB}) returning id`)
+  assert.ok(ids(await mecanicosComOSNasLojas(B.contaId, [B.lojaId])).includes(mecB), 'controle: o mecânico da B aparece na loja da B')
+  assert.deepEqual(await mecanicosComOSNasLojas(B.contaId, [A.lojaId]), [])
+})
+
+test('Conta B: mecânico da A atribuído a OS da loja da B fica fora (guard do usuário da consulta)', async () => {
+  const { mecanicosComOSNasLojas } = await import('@/lib/queries/ordens-servico')
+  const db = p.db()
+  await idDoInsert(db, sql`insert into ordens_servico (loja_id, aberta_por, descricao, mecanico_id) values (${B.lojaId}, ${auxBId}, 'OS sintética', ${mecA1}) returning id`)
+  const donos = ids(await mecanicosComOSNasLojas(B.contaId, [B.lojaId]))
+  assert.ok(donos.includes(mecB), 'controle: o mecânico da B aparece na loja da B')
+  assert.ok(!donos.includes(mecA1), 'o mecânico da A não aparece, mesmo atribuído a OS da loja da B')
+})
