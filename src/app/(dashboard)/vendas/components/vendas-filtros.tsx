@@ -140,7 +140,7 @@ export function VendasFiltros({ lojas, modelos, vendedores, lojaIdDefault, chass
         aria-label="Buscar chassi"
         value={chassi}
         onChange={e => setChassi(e.target.value)}
-        className="h-10 pr-9 pl-8 md:text-base lg:h-9 lg:text-sm"
+        className="h-11 pr-9 pl-8 md:text-base lg:text-sm"
       />
       {chassi && (
         <button type="button" onClick={() => setChassi('')} aria-label="Limpar busca"
@@ -158,7 +158,7 @@ export function VendasFiltros({ lojas, modelos, vendedores, lojaIdDefault, chass
         aria-label="Buscar NF"
         value={nf}
         onChange={e => setNf(e.target.value)}
-        className="h-10 pl-8 md:text-base lg:h-9 lg:text-sm"
+        className="h-11 pl-8 md:text-base lg:text-sm"
       />
     </div>
   )
@@ -170,7 +170,7 @@ export function VendasFiltros({ lojas, modelos, vendedores, lojaIdDefault, chass
         aria-label="De"
         value={dataInicio}
         onChange={e => { setDataInicio(e.target.value); atualizarData('de', e.target.value) }}
-        className="h-10 min-w-0 flex-1 md:text-base lg:h-9 lg:w-36 lg:flex-none lg:text-sm"
+        className="h-11 min-w-0 flex-1 md:text-base lg:w-36 lg:flex-none lg:text-sm"
       />
       <span className="text-xs text-muted-foreground">até</span>
       <Input
@@ -178,7 +178,7 @@ export function VendasFiltros({ lojas, modelos, vendedores, lojaIdDefault, chass
         aria-label="Até"
         value={dataFim}
         onChange={e => { setDataFim(e.target.value); atualizarData('ate', e.target.value) }}
-        className="h-10 min-w-0 flex-1 md:text-base lg:h-9 lg:w-36 lg:flex-none lg:text-sm"
+        className="h-11 min-w-0 flex-1 md:text-base lg:w-36 lg:flex-none lg:text-sm"
       />
     </div>
   )

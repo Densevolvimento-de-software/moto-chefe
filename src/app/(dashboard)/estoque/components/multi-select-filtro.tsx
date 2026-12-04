@@ -64,7 +64,7 @@ export function MultiSelectFiltro({ placeholder, opcoes, selecionados, onChange,
         type="button"
         onClick={() => setAberto(v => !v)}
         className={cn(
-          'flex w-full items-center justify-between gap-2 h-9 px-3 rounded-md border text-sm whitespace-nowrap',
+          'flex w-full items-center justify-between gap-2 h-11 px-3 rounded-md border text-sm whitespace-nowrap',
           ativo
             ? 'border-foreground bg-muted text-foreground font-medium'
             : 'border-input bg-card text-muted-foreground hover:border-ring'
@@ -99,7 +99,7 @@ export function MultiSelectFiltro({ placeholder, opcoes, selecionados, onChange,
                   key={o.value}
                   type="button"
                   onClick={() => toggle(o.value)}
-                  className="flex items-center gap-2.5 w-full px-3 py-1.5 text-sm hover:bg-muted text-left text-foreground"
+                  className="flex items-center gap-2.5 w-full min-h-11 px-3 py-1.5 text-sm hover:bg-muted text-left text-foreground"
                 >
                   <span className={cn(
                     'w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors',
