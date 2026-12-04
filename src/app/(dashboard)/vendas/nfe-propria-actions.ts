@@ -7,13 +7,14 @@ import { getUsuarioLogado } from '@/lib/auth'
 import { registrarAcaoSensivelSemFalhar } from '@/lib/log-acoes'
 import { getGrupoIdDaLoja, podeUsuarioVerGrupo } from '@/lib/grupo'
 import { faltasParaEmitir, grupoEmissorDaVenda } from '@/lib/notagateway/grupo-emissor'
+import { liberadaParaGrupo } from '@/lib/liberacao-gradual'
 import { configDaNotaExistente } from '@/lib/notagateway/emissor-da-nota'
 import { lojaNoEscopo } from '@/lib/conta'
 import { vendasComCertificadoBateria } from '@/lib/queries/certificado-bateria'
 import { situacaoNfDaVenda } from '@/lib/assinatura/consulta'
 import { motivoBloqueioNf } from '@/lib/assinatura/nf'
 import { normalizarCest } from '@/lib/nfe-fiscal'
-import { anosDaObservacao, observacaoDaNota, observacaoDoPayload, observacaoEditada, observacoesVendaMoto, type DadosObservacaoMoto } from '@/lib/nfe-observacoes'
+import { anosDaObservacao, observacaoDaNota, observacaoDoPayload, observacoesVendaMoto, tentativaEditada, type DadosObservacaoMoto } from '@/lib/nfe-observacoes'
 import { difalDaVenda, montarNfeVendaMoto, type DadosVendaMoto, type RegraSaida } from '@/lib/notagateway/payload'
 import { compradorParaDifal, vendaExigeDifal, type EntradaDifal } from '@/lib/notagateway/difal'
 import { formaPagamentoNfe, idExternoNfe, pendenciasDaVenda, tipoPessoa, type PagamentoMova } from '@/lib/notagateway/venda'
@@ -200,7 +201,8 @@ async function montarEmissao(motoId: string, usuario: Usuario) {
     potencia: modelo?.potenciaW ?? null,
     cor: moto.cor,
   }
-  const nfAnoRevisao = regraRow?.nfAnoRevisao === true
+  // A opção vem da chave do grupo que emite a NF (`grupoEmissorDaVenda`, #552), não da coluna da regra (#498).
+  const nfAnoRevisao = await liberadaParaGrupo('nf_ano_revisao', grupoId)
 
   const sugestao: FichaMoto = {
     xProd: ficha?.xProd ?? `${modelo?.marca ?? ''} ${modelo?.modelo ?? ''}`.trim().toUpperCase(),
@@ -398,7 +400,7 @@ export async function previsualizarNfePropriaAction(motoId: string): Promise<Pre
       renave: e.renave,
       renaveOrigem: e.renaveOrigem,
       transporteAnterior: e.renaveExigido ? transporteDoPayload(recusa) : null,
-      observacaoAnterior: observacaoEditada(observacaoDoPayload(recusa), e.observacao),
+      observacaoAnterior: tentativaEditada(observacaoDoPayload(recusa), e.dadosObservacao, e.observacao),
       anosAnteriores: anosDaObservacao(observacaoDoPayload(recusa)),
       resumo,
       notas,

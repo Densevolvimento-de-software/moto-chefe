@@ -4,7 +4,7 @@ import { getUsuarioLogado } from '@/lib/auth'
 import { usuarioPodeAcessar } from '@/lib/navegacao-servidor'
 import { listarGarantias } from '@/lib/queries/garantias'
 import { listarLojasDoGrupoAtivo, contaDoGrupoAtivo } from '@/lib/grupo'
-import { lojasDoEscopoDeGarantias } from '@/lib/escopo-garantias'
+import { lojasDoUsuario } from '@/lib/lojas-do-escopo-grupo'
 import { listarModelosDaConta } from '@/lib/modelos-da-conta'
 import { db } from '@/lib/db'
 import { ordensServico, lojas } from '@/lib/db/schema'
@@ -37,7 +37,7 @@ export default async function GarantiasPage({
   const isAdmin = ADMINS.includes(usuario.papel)
 
   // Filtros de busca
-  const lojaIds      = await lojasDoEscopoDeGarantias(usuario, params.loja)
+  const lojaIds      = await lojasDoUsuario(usuario, params.loja)
   const statusFiltro = params.status  // 'ativa' | 'encerrada' | undefined = todos
   const modeloFiltro = params.modelo
 

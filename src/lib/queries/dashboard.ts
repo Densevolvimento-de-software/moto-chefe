@@ -10,7 +10,7 @@ import { inicioDoDiaBrt, fimDoDiaBrt } from '@/lib/data-venda'
 import { nomeDoModeloNaLoja } from '@/lib/modelos-da-conta'
 import { pixCobertoSql } from '@/lib/queries/pix-coberto'
 
-type Filtros = {
+export type Filtros = {
   dataInicio: string
   dataFim: string
   lojaId?: string[]
@@ -25,18 +25,22 @@ function lojaFilter(col: Column, ids: string[]) {
   return ids.length === 1 ? eq(col, ids[0]) : inArray(col, ids)
 }
 
-export async function getKPIs(filtros: Filtros, opts?: { useLiquidoValue?: boolean }) {
+// As vendas do painel: o período em Brasília, a loja e o vendedor do filtro. Quem precisa das mesmas vendas
+// (a comissão estimada, #513) usa esta função, para não montar o filtro de novo.
+export function vendasDoPeriodoCond(filtros: Filtros) {
   const { dataInicio, dataFim, lojaId, vendedorId } = filtros
-  const useLiquido = opts?.useLiquidoValue ?? false
-  const inicio = inicioDoDiaBrt(dataInicio)
-  const fim = fimDoDiaBrt(dataFim)
-
-  const vendasCond = and(
-    gte(vendas.dataVenda, inicio),
-    lte(vendas.dataVenda, fim),
+  return and(
+    gte(vendas.dataVenda, inicioDoDiaBrt(dataInicio)),
+    lte(vendas.dataVenda, fimDoDiaBrt(dataFim)),
     lojaId !== undefined ? lojaFilter(vendas.lojaId, lojaId) : undefined,
     vendedorId ? eq(vendas.vendedorId, vendedorId) : undefined,
   )
+}
+
+export async function getKPIs(filtros: Filtros, opts?: { useLiquidoValue?: boolean }) {
+  const { lojaId } = filtros
+  const useLiquido = opts?.useLiquidoValue ?? false
+  const vendasCond = vendasDoPeriodoCond(filtros)
 
   const estoqueCond = and(
     motoNoShowroom(),

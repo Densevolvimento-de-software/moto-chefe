@@ -1,11 +1,14 @@
 'use client'
 import { useState } from 'react'
-import { Check, X } from 'lucide-react'
+import { AlertTriangle, Check, X } from 'lucide-react'
+import { moeda } from '@/lib/moeda'
 import { cn } from '@/lib/utils'
 import { SheetTitle } from '@/components/ui/sheet'
 import { GavetaDeBaixo } from '@/components/gaveta-de-baixo'
 import type { VendaComDetalhes } from '@/lib/queries/vendas'
 import type { StatusConc } from '@/lib/conciliacao-status'
+import type { SinalChecklist } from '@/lib/checklist-pendencia'
+import { aguardandoCliente } from '@/lib/assinatura/status'
 import type { DescontoDaVenda } from '@/lib/queries/descontos'
 import type { NfDaVenda } from './nf-saida-venda-dialog'
 import { LinhaDeDetalhe } from '@/components/linha-de-detalhe'
@@ -13,16 +16,12 @@ import { LinhaDeDetalhe } from '@/components/linha-de-detalhe'
 export type ItemVenda = { venda: VendaComDetalhes; status: StatusConc }
 type Estado = 'ok' | 'andamento' | 'nada'
 
-export function moeda(v: string | number) {
-  return Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
-}
-
 export function data(d: Date) {
   return new Date(d).toLocaleDateString('pt-BR')
 }
 
 function estadoAssinatura(s: string | null): Estado {
-  return s === 'assinado' ? 'ok' : s === 'pendente' || s === 'visualizado' ? 'andamento' : 'nada'
+  return s === 'assinado' ? 'ok' : aguardandoCliente(s) ? 'andamento' : 'nada'
 }
 
 const TEXTO_ASSINATURA: Record<Estado, string> = { ok: 'Assinado', andamento: 'Aguardando o cliente', nada: 'Não enviado' }
@@ -85,6 +84,17 @@ function Etapas({ itens }: { itens: { nome: string; estado: Estado }[] }) {
   )
 }
 
+/** Selo da pendência de checklist (#448): só quando a venda tem NÃO numa checklist assinada. */
+export function SeloChecklist({ sinal }: { sinal: SinalChecklist }) {
+  if (sinal?.tipo !== 'pendencia') return null
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-warning/10 px-2 py-0.5 text-xs font-semibold whitespace-nowrap text-warning ring-1 ring-inset ring-warning">
+      <AlertTriangle className="size-3.5" aria-hidden="true" />
+      Checklist
+    </span>
+  )
+}
+
 /** Etapas em miniatura, para caber na linha da tabela do desktop. */
 export function EtapasMini({ v, status, podeConciliacao }: { v: VendaComDetalhes; status: StatusConc; podeConciliacao: boolean }) {
   const itens = etapas(v, status, podeConciliacao)
@@ -121,6 +131,32 @@ type PainelProps = {
   onFechar?: () => void
 }
 
+/** Linha Checklist do painel: o sinal (#448) quando a regra vale; senão, o estado do documento. */
+function textoDaChecklist(v: VendaComDetalhes): string {
+  const sinal = v.checklistSinal
+  if (sinal?.tipo === 'pendencia') return sinal.itensNao === 1 ? 'Assinada, com 1 item marcado NÃO' : `Assinada, com ${sinal.itensNao} itens marcados NÃO`
+  if (sinal?.tipo === 'papel') return 'Em papel'
+  if (sinal?.tipo === 'naoAssinada') return TEXTO_ASSINATURA.andamento
+  return textoAssinatura(v.checklistStatus)
+}
+
+const AVISO_CHECKLIST: Partial<Record<NonNullable<SinalChecklist>['tipo'], { titulo: string; texto: string }>> = {
+  papel: { titulo: 'Checklist em papel', texto: 'Assinada no papel, sem respostas no sistema. Ela não entra nas pendências.' },
+  naoAssinada: { titulo: 'Checklist não assinada', texto: 'O cliente ainda não assinou. Enquanto não assinar, não há pendência para tratar.' },
+}
+
+/** Aviso só para papel e não assinada: a pendência já aparece no selo e na linha. */
+function AvisoChecklist({ sinal }: { sinal: SinalChecklist }) {
+  const aviso = sinal && AVISO_CHECKLIST[sinal.tipo]
+  if (!aviso) return null
+  return (
+    <div className="border-l-2 border-warning pl-2.5 text-sm">
+      <p className="font-semibold">{aviso.titulo}</p>
+      <p className="text-muted-foreground">{aviso.texto}</p>
+    </div>
+  )
+}
+
 /** Detalhe da venda: na gaveta do celular e no painel lateral do desktop. */
 export function PainelVenda({ item, acoes, onAbrirNf, podeConciliacao, desconto: d, titulo, onFechar }: PainelProps) {
   const { venda: v, status } = item
@@ -148,7 +184,10 @@ export function PainelVenda({ item, acoes, onAbrirNf, podeConciliacao, desconto:
           {textoAssinatura(v.contratoStatus)}
           {v.contratoStatus !== 'assinado' && v.nfLiberadaEm ? ' · NF liberada por exceção' : ''}
         </LinhaDeDetalhe>
-        <LinhaDeDetalhe rotulo="Checklist">{textoAssinatura(v.checklistStatus)}</LinhaDeDetalhe>
+        <LinhaDeDetalhe rotulo="Checklist">
+          <span className={v.checklistSinal?.tipo === 'pendencia' ? 'text-warning' : undefined}>{textoDaChecklist(v)}</span>
+        </LinhaDeDetalhe>
+        <AvisoChecklist sinal={v.checklistSinal} />
         <LinhaDeDetalhe rotulo="NF saída">
           {v.notaFiscalSaida && onAbrirNf ? (
             <button
@@ -175,6 +214,25 @@ type Props = {
   descontos?: Map<string, DescontoDaVenda>
 }
 
+/** Topo do cartão: com a chave desligada, é o de antes (nº e data à esquerda, loja à direita). */
+function TopoDoCartao({ venda: v }: { venda: VendaComDetalhes }) {
+  return (
+    <span data-testid="topo-cartao" className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+      {v.checklistLiberada ? (
+        <>
+          <span className="min-w-0 truncate">#{v.numero} · {data(v.dataVenda)} · {v.lojaNome}</span>
+          <SeloChecklist sinal={v.checklistSinal} />
+        </>
+      ) : (
+        <>
+          <span>#{v.numero} · {data(v.dataVenda)}</span>
+          <span className="truncate">{v.lojaNome}</span>
+        </>
+      )}
+    </span>
+  )
+}
+
 /** Vendas no celular/tablet: cartão com as etapas; o toque abre a gaveta com o painel da venda. */
 export function CartoesVendas({ itens, acoes, onAbrirNf, podeConciliacao, descontos }: Props) {
   // Guarda só o id: depois de uma action, o revalidatePath traz a venda nova e a gaveta mostra ela.
@@ -195,10 +253,7 @@ export function CartoesVendas({ itens, acoes, onAbrirNf, podeConciliacao, descon
             onClick={() => setAbertaId(v.id)}
             className="block w-full rounded-2xl border border-border bg-card p-4 text-left shadow-sm hover:bg-muted"
           >
-            <span className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-              <span>#{v.numero} · {data(v.dataVenda)}</span>
-              <span className="truncate">{v.lojaNome}</span>
-            </span>
+            <TopoDoCartao venda={v} />
             <span className="mt-1 flex items-end justify-between gap-3">
               <span className="min-w-0">
                 <span className="block truncate font-semibold">{v.modelo}</span>

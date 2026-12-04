@@ -3,7 +3,7 @@ import { getUsuarioLogado } from '@/lib/auth'
 import { lojaDaMotoParaGravar, travarMotoNaoArquivada } from '@/lib/moto-do-usuario'
 import { podeAbrirRegistroDaLoja } from '@/lib/acesso-registro'
 import { contaDoGrupoAtivo, listarLojaIdsDoGrupoAtivo } from '@/lib/grupo'
-import { lojasDoEscopoDeGarantias } from '@/lib/escopo-garantias'
+import { lojasDoUsuario } from '@/lib/lojas-do-escopo-grupo'
 import { motoDaContaPorChassi } from '@/lib/busca-chassi'
 import { revalidatePath } from 'next/cache'
 import { db } from '@/lib/db'
@@ -32,7 +32,7 @@ export async function exportarRelatorioGarantiasAction(filtros: {
     throw new Error('Sem permissão')
   }
   const { lojaId, ...resto } = filtros
-  return exportarRelatorioGarantias({ ...resto, lojaIds: await lojasDoEscopoDeGarantias(u, lojaId) })
+  return exportarRelatorioGarantias({ ...resto, lojaIds: await lojasDoUsuario(u, lojaId) })
 }
 
 // Recusa volta como valor ({ ok: false, erro }): em produção o React troca a mensagem do throw (#404).

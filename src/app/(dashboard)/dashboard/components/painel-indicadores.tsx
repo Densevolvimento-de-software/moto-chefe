@@ -1,6 +1,8 @@
 import Link from 'next/link'
+import { cn } from '@/lib/utils'
 import { ChevronRight } from 'lucide-react'
 import { montarPainel, type EntradaPainel, type Manchete, type Variacao } from '@/lib/dashboard-painel'
+import { FaixaConta } from './faixa-conta'
 
 type SerieDia = { total: number; valor: number }[]
 
@@ -30,11 +32,12 @@ function Destaque({ m, serieDia }: { m: Manchete; serieDia?: SerieDia }) {
     <div className={`grid ${comTendencia ? 'grid-cols-[1fr_42%]' : 'grid-cols-1'} items-center gap-x-3 border-b border-border px-4 py-3 last:border-b-0 sm:block sm:border-b-0 sm:border-r sm:px-5 sm:py-4 sm:last:border-r-0`}>
       <div className="min-w-0">
         <p className="text-xs font-medium text-muted-foreground">{m.rotulo}</p>
-        <p className="mt-0.5 truncate text-2xl font-bold tracking-tight tabular-nums text-foreground sm:text-3xl">{m.valor}</p>
+        <p className={cn('mt-0.5 truncate text-2xl font-bold tracking-tight tabular-nums sm:text-3xl', m.destaque ? 'text-primary-text' : 'text-foreground')}>{m.valor}</p>
+        {m.estimada && <p className="mt-0.5 text-xs text-warning">estimada</p>}
         {m.variacao && (
           <p className="mt-0.5 text-xs">
             <span className={`font-semibold ${COR_VARIACAO[m.variacao.sentido]}`}>{SETA[m.variacao.sentido]} {m.variacao.texto}</span>
-            <span className="text-muted-foreground"> vs <span className="hidden sm:inline">período </span>anterior ({m.anterior})</span>
+            <span className="text-muted-foreground"> vs {m.comparacao ?? <><span className="hidden sm:inline">período </span>anterior</>} ({m.anterior})</span>
           </p>
         )}
       </div>
@@ -48,13 +51,15 @@ function Destaque({ m, serieDia }: { m: Manchete; serieDia?: SerieDia }) {
  * abaixoDaManchete: o que entra entre a manchete e os indicadores (contas a pagar, #311).
  */
 export function PainelIndicadores({ entrada, serieDia, abaixoDaManchete }: { entrada: EntradaPainel; serieDia?: SerieDia; abaixoDaManchete?: React.ReactNode }) {
-  const { manchete, indicadores } = montarPainel(entrada)
+  const { manchete, indicadores, faixaComissao } = montarPainel(entrada)
 
   return (
     <div className="space-y-5">
       <div className="grid overflow-hidden rounded-md border border-t-[3px] border-border border-t-primary bg-card sm:grid-cols-3">
         {manchete.map(m => <Destaque key={m.rotulo} m={m} serieDia={serieDia} />)}
       </div>
+
+      {faixaComissao && <FaixaConta itens={faixaComissao.itens} nota={faixaComissao.nota} />}
 
       {abaixoDaManchete}
 

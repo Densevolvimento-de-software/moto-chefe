@@ -6,18 +6,21 @@ import { JanelaDeAviso } from './janela-de-aviso'
 export type Comunicado = { id: string; titulo: string; conteudo: string }
 
 export function ComunicadoModal({ comunicados }: { comunicados: Comunicado[] }) {
+  // Fila congelada: o LIDO recarrega o layout (revalidatePath) e a lista do pai encolhe; o índice
+  // não pode apontar para um item que já saiu dela.
+  const [fila] = useState(comunicados)
   const [indice, setIndice] = useState(0)
-  const [aberto, setAberto] = useState(comunicados.length > 0)
+  const [aberto, setAberto] = useState(fila.length > 0)
   const [loading, setLoading] = useState(false)
 
-  if (!aberto || comunicados.length === 0) return null
+  if (!aberto || fila.length === 0) return null
 
-  const atual = comunicados[indice]
+  const atual = fila[indice]
 
   async function handleLido() {
     setLoading(true)
     await marcarComoLidoAction(atual.id)
-    if (indice + 1 < comunicados.length) {
+    if (indice + 1 < fila.length) {
       setIndice(i => i + 1)
     } else {
       setAberto(false)
@@ -28,7 +31,7 @@ export function ComunicadoModal({ comunicados }: { comunicados: Comunicado[] }) 
   return (
     <JanelaDeAviso
       titulo={atual.titulo}
-      subtitulo={comunicados.length > 1 ? `${indice + 1} de ${comunicados.length}` : undefined}
+      subtitulo={fila.length > 1 ? `${indice + 1} de ${fila.length}` : undefined}
       textoDoBotao={loading ? 'Registrando...' : 'LIDO'}
       ocupado={loading}
       aoConfirmar={handleLido}

@@ -11,39 +11,17 @@ import { DetalhesVendaDialog } from './detalhes-venda-dialog'
 import { EditarVendaDialog } from './editar-venda-dialog'
 import { NfSaidaVendaDialog, type NfDaVenda } from './nf-saida-venda-dialog'
 import { podeOperarNfSaida } from '../papeis-nf-saida'
-import { CartoesVendas, EtapasMini, PainelVenda, data, descricaoMoto, moeda, type ItemVenda } from './vendas-cartoes'
+import { CartoesVendas, EtapasMini, PainelVenda, SeloChecklist, data, descricaoMoto, type ItemVenda } from './vendas-cartoes'
+import { moeda } from '@/lib/moeda'
 import type { OrigemParaEscolher } from '@/lib/queries/origens-venda'
 import type { VendaComDetalhes } from '@/lib/queries/vendas'
-import { calcStatusMultiPagamento, type StatusConc } from '@/lib/conciliacao-status'
+import { listaDoParametro, statusDaVenda } from '@/lib/vendas-relatorio'
 import type { DescontoDaVenda } from '@/lib/queries/descontos'
 import { PAPEIS_QUE_CANCELAM_VENDA } from '@/lib/cancelar-venda'
 import { podeGerirConciliacao } from '@/lib/conciliacao-papeis'
 import { comPessoaGravada } from '@/lib/pessoas-gravadas'
 
 const podeGarantia = new Set(['admin_geral', 'admin_socio', 'aux_adm'])
-
-// Só o que é específico de venda de moto fica aqui: o fallback para
-// vendas.status_conciliacao das vendas antigas, anteriores ao array `pagamentos`.
-// O resto é a mesma conta de peças, OS e dashboard — ver @/lib/conciliacao-status.
-function calcStatus(
-  pagamentos: unknown,
-  conciliadoValor: number,
-  pixConciliadoValor: number,
-  valorVenda: string,
-  statusConciliacao: string,
-): StatusConc {
-  const pgtos = (pagamentos ?? []) as { tipo: string; valor: number }[]
-  const totalLancado = pgtos.reduce((a, p) => a + (Number(p.valor) || 0), 0)
-
-  if (totalLancado < 0.01) {
-    if (statusConciliacao === 'pendente')   return 'pendente'
-    if (statusConciliacao === 'parcial')    return 'parcial'
-    if (statusConciliacao === 'aprovado')   return 'conciliada'
-    return 'na'
-  }
-
-  return calcStatusMultiPagamento(pagamentos, conciliadoValor, pixConciliadoValor, valorVenda)
-}
 
 type Props = {
   vendas: VendaComDetalhes[]
@@ -135,11 +113,11 @@ export function VendasTable(props: Props) {
   const onAbrirNf = podeOperarNfSaida(papel) ? setNfAberta : undefined
 
   const searchParams = useSearchParams()
-  const concFiltro = (searchParams.get('conc') ?? '').split(',').filter(Boolean)
+  const concFiltro = listaDoParametro(searchParams.get('conc') ?? undefined)
   const itens: ItemVenda[] = vendas
     .map(v => ({
       venda: v,
-      status: calcStatus(v.pagamentos, v.conciliadoValor as number, v.pixConciliadoValor as number, v.valor, v.statusConciliacao),
+      status: statusDaVenda(v),
     }))
     .filter(({ status }) => concFiltro.length === 0 || concFiltro.includes(status))
   const selecionada = itens.find(i => i.venda.id === selecionadaId)
@@ -182,7 +160,16 @@ export function VendasTable(props: Props) {
                   </TableCell>
                   <TableCell className="max-w-48 truncate">{v.clienteNome}</TableCell>
                   <TableCell className="whitespace-nowrap text-muted-foreground">{v.vendedorNome}</TableCell>
-                  <TableCell><EtapasMini v={v} status={status} podeConciliacao={podeConciliacao} /></TableCell>
+                  <TableCell>
+                    {v.checklistLiberada ? (
+                      <span className="flex items-center gap-2">
+                        <EtapasMini v={v} status={status} podeConciliacao={podeConciliacao} />
+                        <SeloChecklist sinal={v.checklistSinal} />
+                      </span>
+                    ) : (
+                      <EtapasMini v={v} status={status} podeConciliacao={podeConciliacao} />
+                    )}
+                  </TableCell>
                   <TableCell className="text-right font-semibold whitespace-nowrap tabular-nums">{moeda(v.valor)}</TableCell>
                   <TableCell>
                     <button type="button" aria-label={`Abrir venda #${v.numero}`} onClick={e => { e.stopPropagation(); setSelecionadaId(v.id) }} className="rounded-md p-1 text-muted-foreground hover:text-foreground">

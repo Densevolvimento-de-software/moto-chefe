@@ -3,7 +3,7 @@ import { exportarRelatorioGarantias } from '@/lib/queries/garantias'
 import { listarLojasDoGrupoAtivo, getGrupoAtivo } from '@/lib/grupo'
 import { redirect } from 'next/navigation'
 import { PrintButtons } from './print-buttons'
-import { lojasDoEscopoDeGarantias } from '@/lib/escopo-garantias'
+import { lojasDoUsuario } from '@/lib/lojas-do-escopo-grupo'
 import { dataPuraBr } from '@/lib/data-venda'
 
 const ADMINS = ['admin_geral', 'admin_socio']
@@ -44,7 +44,7 @@ export default async function GarantiasRelatorioPage({
 
   const params = await searchParams
   const isAdmin = ADMINS.includes(usuario.papel)
-  const lojaIds = await lojasDoEscopoDeGarantias(usuario, params.lojaId)
+  const lojaIds = await lojasDoUsuario(usuario, params.lojaId)
   // Nome no cabeçalho só quando a loja pedida está no escopo.
   const lojaIdFiltro = isAdmin
     ? (params.lojaId && lojaIds.includes(params.lojaId) ? params.lojaId : undefined)

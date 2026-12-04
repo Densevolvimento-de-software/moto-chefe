@@ -6,6 +6,7 @@ import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { documentosAssinatura, assinaturaEventos, assinaturaCodigos, vendas, lojas, grupos, usuarios } from '@/lib/db/schema'
 import { vendaEmQueAge } from '@/lib/venda-do-usuario'
+import { STATUS_AGUARDANDO_CLIENTE } from '@/lib/assinatura/status'
 import { podeVerDossieNaLoja } from '@/lib/dossie-do-usuario'
 import { getUsuarioLogado } from '@/lib/auth'
 import { buscarVenda } from '@/lib/queries/vendas'
@@ -296,7 +297,7 @@ export async function enviarDocumentoAssinaturaAction(
     .where(and(
       eq(documentosAssinatura.vendaId, vendaId),
       eq(documentosAssinatura.tipo, tipo),
-      inArray(documentosAssinatura.status, ['pendente', 'visualizado']),
+      inArray(documentosAssinatura.status, [...STATUS_AGUARDANDO_CLIENTE]),
     ))
 
   const html = gerado.html
@@ -396,7 +397,7 @@ export async function registrarAssinaturaPapelAction(
     .where(and(
       eq(documentosAssinatura.vendaId, vendaId),
       eq(documentosAssinatura.tipo, tipo),
-      inArray(documentosAssinatura.status, ['pendente', 'visualizado']),
+      inArray(documentosAssinatura.status, [...STATUS_AGUARDANDO_CLIENTE]),
     ))
 
   const html = gerado.html

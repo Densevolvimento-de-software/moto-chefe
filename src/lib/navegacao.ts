@@ -4,9 +4,9 @@ import { PAPEL_FABRICA } from '@/lib/login-fabrica'
 import { ROTA_ACESSOS_FABRICA } from '@/lib/acessos-fabrica'
 import { ROTA_LIBERACAO_GRADUAL } from '@/lib/liberacao-gradual-mudanca'
 import { ROTA_CHAVE_MOTOCHEFE, ROTA_LOJAS_MOTOCHEFE } from '@/lib/motochefe-marcacao'
-import { ROTA_METAS_INDIVIDUAIS } from '@/lib/metas-individuais-opcao'
+import { ROTA_METAS_INDIVIDUAIS, TITULO_METAS_E_COMISSAO } from '@/lib/metas-individuais-opcao'
 import { ROTA_DEFINIR_METAS_INDIVIDUAIS } from '@/lib/metas-individuais'
-import type { ChaveLiberacao } from '@/lib/liberacao-gradual-lista'
+import { CHAVE_PENDENCIAS_CHECKLIST, type ChaveLiberacao } from '@/lib/liberacao-gradual-lista'
 import {
   ArrowLeftRight, BarChart3, Bike, Building2, CalendarDays, CalendarRange,
   ClipboardList, CreditCard, Database, FileBarChart, FileSpreadsheet, FileText, Receipt,
@@ -105,7 +105,7 @@ export const CATEGORIAS: { slug: Slug; nome: string; icon: LucideIcon }[] = [
 ]
 
 const SUPER:     Papel[] = ['admin_geral']
-const ADMINS:    Papel[] = [...SUPER, 'admin_socio']
+export const ADMINS: Papel[] = [...SUPER, 'admin_socio']
 const GESTORES:  Papel[] = [...ADMINS, 'aux_adm']
 const COMERCIAL: Papel[] = [...GESTORES, 'vendedor']
 const TODOS:     Papel[] = [...COMERCIAL, 'mecanico']
@@ -125,6 +125,7 @@ export const ITENS: ItemNav[] = [
   // ── Comercial
   { id: 'vendas',         href: '/vendas',         label: 'Vendas',            icon: ShoppingCart,  categoria: 'comercial',    papeis: COMERCIAL, destaque: true },
   { id: 'notas-emitidas', href: '/notas-emitidas', label: 'Notas Emitidas',    icon: FileText,      categoria: 'comercial',    papeis: GESTORES, soPeloPapel: true },
+  { id: 'pendencias-checklist', href: '/pendencias-checklist', label: 'Pendências de checklist', icon: ListChecks, categoria: 'comercial', papeis: GESTORES, liberacao: CHAVE_PENDENCIAS_CHECKLIST, regraPropria: true, soPeloPapel: true },
   { id: 'demandas',       href: '/demandas',       label: 'Demandas',          icon: ClipboardList, categoria: 'comercial',    papeis: COMERCIAL },
   { id: 'clientes',       href: '/clientes',       label: 'Clientes',          icon: Users,         categoria: 'comercial',    papeis: COMERCIAL },
   { id: 'atendimento',    href: '/atendimento',    label: 'Atendimento',       icon: Headset,       categoria: 'comercial',    papeis: GESTORES, oculto: true },
@@ -210,7 +211,7 @@ export const ITENS: ItemNav[] = [
   { id: 'chave-motochefe', href: ROTA_CHAVE_MOTOCHEFE, label: 'Chave da API', icon: KeyRound, categoria: 'plataforma', papeis: SUPER, soAdminGeral: true },
   // Liberação gradual (#364, ADR-0022): ligar uma função para alguns grupos e depois para todos; só o admin_geral.
   { id: 'liberacao-gradual', href: ROTA_LIBERACAO_GRADUAL, label: 'Liberação gradual', icon: FlaskConical, categoria: 'plataforma', papeis: SUPER, soAdminGeral: true },
-  { id: 'metas-individuais', href: ROTA_METAS_INDIVIDUAIS, label: 'Ligar metas individuais', icon: Users, categoria: 'plataforma', papeis: SUPER, soAdminGeral: true },
+  { id: 'metas-individuais', href: ROTA_METAS_INDIVIDUAIS, label: TITULO_METAS_E_COMISSAO, icon: Users, categoria: 'plataforma', papeis: SUPER, soAdminGeral: true },
   // Estoque e vendas MotoChefe de todas as Contas para a fábrica: lê fora da Conta, por isso
   // no menu só o admin_geral, sem liberação individual; o login da fábrica abre por visivel().
   { id: 'painel-fabrica', href: ROTA_PAINEL_FABRICA, label: 'Painel Fábrica MotoChefe', icon: FileBarChart, categoria: 'plataforma', papeis: SUPER, soAdminGeral: true },

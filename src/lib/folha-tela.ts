@@ -1,5 +1,7 @@
 import { mesBrt, rotuloMesCurto } from './data-venda'
-import { labelDaBase } from './folha'
+import { somarMeses } from './mes-ano'
+import { rotuloDaBase } from './folha'
+import type { FormaComissao } from './comissao-forma'
 import { calcularPremiacao, ordenarFaixas, type Faixa } from './premiacao'
 import { fmtBRL } from './preco-minimo'
 
@@ -30,15 +32,12 @@ export const avisoDaAba = (id: string): string | null => ABAS_FOLHA.find(a => a.
 const MES_VALIDO = /^\d{4}-(0[1-9]|1[0-2])$/
 
 /**
- * `mes` é 'YYYY-MM'. Soma `delta` meses e vira o ano quando precisa. Um `?mes=` que não é mês
+ * `mes` é 'YYYY-MM'. Soma `delta` meses (a conta é de somarMeses, em mes-ano.ts). Um `?mes=` que não é mês
  * (digitado à mão na URL) parte de `mesDeReferencia`, em vez de virar "NaN-NaN".
- * Não reusa `mesAnterior` (contas-pagar.ts) nem `proximoMes` (avaliacoes.ts): cada um anda um
- * mês para um lado só e nenhum trata mês inválido.
+ * Não reusa `mesAnterior` (contas-pagar.ts): anda um mês para um lado só e não trata mês inválido.
  */
 export function mesAdjacente(mes: string, delta: number, mesDeReferencia: string = mesBrt()): string {
-  const [ano, m] = (MES_VALIDO.test(mes) ? mes : mesDeReferencia).split('-').map(Number)
-  const indice = ano * 12 + (m - 1) + delta
-  return `${Math.floor(indice / 12)}-${String((indice % 12) + 1).padStart(2, '0')}`
+  return somarMeses(MES_VALIDO.test(mes) ? mes : mesDeReferencia, delta)
 }
 
 // UTC e meio-dia: `new Date('2026-10-15')` é meia-noite UTC e, em fuso negativo, cairia no dia anterior.
@@ -73,8 +72,16 @@ export function situacaoValorReal(valorReal: number | null, totalPagar: number):
 }
 
 /** Uma regra de comissão ou premiação em uma linha: "1% motos vendidas por ele · R$ 183.040,00". */
-export const descreverRegra = (r: { percentual: number; base: string; valorBase: number }): string =>
-  `${r.percentual.toLocaleString('pt-BR')}% ${labelDaBase(r.base).toLowerCase()} · ${fmtBRL(r.valorBase)}`
+export const descreverRegra = (r: { percentual: number; base: string; valorBase: number; baseCheia: boolean }): string =>
+  `${r.percentual.toLocaleString('pt-BR')}% ${rotuloDaBase(r.base, r.baseCheia)} · ${fmtBRL(r.valorBase)}`
+
+// Forma 2 e sem forma: o texto de hoje, sem mudar um caractere (a regra da Folha e a nota da impressão).
+const NOTA_BASE_LIQUIDA = 'O valor de comissão usa o líquido das vendas em cartão já conciliadas — conciliações posteriores alteram a base deste mês.'
+const NOTA_BASE_CHEIA = 'A comissão de motos usa o valor cheio das vendas do mês, e conciliações posteriores não mudam essa base. A faixa OTE segue no valor líquido, que muda com a conciliação.'
+
+/** A frase da impressão sobre a base da comissão, conforme a forma que valeu no mês (#514). */
+export const textoDaBaseDaComissao = (forma: FormaComissao): string =>
+  forma === 'forma_1' ? NOTA_BASE_CHEIA : NOTA_BASE_LIQUIDA
 
 const MARGEM_DO_EXEMPLO = 1.15
 

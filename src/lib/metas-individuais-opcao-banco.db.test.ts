@@ -3,8 +3,9 @@
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import pg from 'pg'
 import { sql } from 'drizzle-orm'
-import { semearContaBase } from '@/test/semear-conta'
+import { semearContaBase, semearUsuario } from '@/test/semear-conta'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -156,6 +157,35 @@ test('a lista traz só grupo ativo de Conta ativa, com o nome da Conta e a opç�
     const doTeste = (await mod.listarGruposComMetasIndividuais(tx)).filter(g => [a.grupoId, b.grupoId, c.grupoId].includes(g.id))
     const [grupoA] = await linhas<{ nome: string }>(tx, sql`select nome from grupos where id = ${a.grupoId}`)
     const [contaA] = await linhas<{ nome: string }>(tx, sql`select nome from contas where id = ${a.contaId}`)
-    assert.deepEqual(doTeste, [{ id: a.grupoId, nome: grupoA.nome, contaNome: contaA.nome, ligada: true }])
+    // Formato da listagem depois de juntar a forma (#511): o grupo sem forma vem com linhas vazias e o simulador ligado.
+    assert.deepEqual(doTeste, [{ id: a.grupoId, nome: grupoA.nome, contaNome: contaA.nome, ligada: true, simuladorLigado: true, linhas: [] }])
   })
+})
+
+// Trava da gravação: ela não segura quem só referencia o grupo (a forma aponta para ele). Outra sessão grava
+// a forma de outro mês enquanto a opção ainda está sendo gravada, sem esperar pela trava.
+test('enquanto a opção do grupo é gravada, outra sessão grava a forma de outro mês do mesmo grupo sem esperar', async () => {
+  const base = await semearContaBase(db, { prefixo: P, nome: 'L', cnpj: cnpj() })
+  const admin = await semearUsuario(db, base, { papel: 'admin_geral', rotulo: 'trava' })
+  const outra = new pg.Client({ connectionString: url })
+  await outra.connect()
+  try {
+    await outra.query("set lock_timeout = '2s'")
+    await db.transaction(async tx => {
+      await mod.grupoParaGravar(tx, base.grupoId)
+      await outra.query(
+        "insert into forma_comissao_grupo (grupo_id, vigencia_inicio, forma, criado_por) values ($1, '2099-01', 'forma_1', $2)",
+        [base.grupoId, admin],
+      )
+    })
+    const gravadas = ((await db.execute(sql`select 1 from forma_comissao_grupo where grupo_id = ${base.grupoId}`)) as unknown as { rows: unknown[] }).rows
+    assert.equal(gravadas.length, 1, 'a forma entrou')
+  } finally {
+    await outra.end()
+    await db.execute(sql`delete from forma_comissao_grupo where grupo_id = ${base.grupoId}`)
+    await db.execute(sql`delete from usuarios where id = ${admin}`)
+    await db.execute(sql`delete from lojas where grupo_id = ${base.grupoId}`)
+    await db.execute(sql`delete from grupos where id = ${base.grupoId}`)
+    await db.execute(sql`delete from contas where id = ${base.contaId}`)
+  }
 })

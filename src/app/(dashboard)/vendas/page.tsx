@@ -4,12 +4,14 @@ import { getUsuarioLogado } from '@/lib/auth'
 import { usuarioPodeAcessar } from '@/lib/navegacao-servidor'
 import { podeEditarVendaDaLoja } from '@/lib/acesso-registro'
 import { podeForcarNoGrupo } from '@/lib/conciliacao-forcar-opcao'
-import { listarLojaIdsDoGrupoAtivo, listarLojasDoGrupoAtivo, podeAprovarVendaBaixoValor, podeAprovarPagamentoSensivelNoGrupoAtivo, getGrupoAtivo, contaDoGrupoAtivo } from '@/lib/grupo'
+import { listarLojasDoGrupoAtivo, podeAprovarVendaBaixoValor, podeAprovarPagamentoSensivelNoGrupoAtivo, getGrupoAtivo, contaDoGrupoAtivo } from '@/lib/grupo'
 import { listarUsuariosDoGrupo } from '@/lib/usuarios-do-grupo'
 import { PAPEIS_VENDE } from '@/lib/papeis-vende'
 import { listarModelosDaConta, nomeDoModeloNaLoja } from '@/lib/modelos-da-conta'
 import { listarOrigensAtivasDoGrupo } from '@/lib/queries/origens-venda'
 import { listarPedidosPorLoja, listarTodosPedidos, listarVendas } from '@/lib/queries/vendas'
+import { checklistDasVendas } from '@/lib/checklist-vendas'
+import { lojasOndeVale } from '@/lib/lojas-onde-vale'
 import { listarAprovacoesPendentes } from '@/lib/queries/motos'
 import { db } from '@/lib/db'
 import { motos, modelos, lojas } from '@/lib/db/schema'
@@ -27,19 +29,9 @@ import { descontosDasVendas } from '@/lib/queries/descontos'
 import { percentualDesconto, periodoAnteriorAoRegistro } from '@/lib/desconto'
 import { motoNaoArquivada } from '@/lib/queries/showroom'
 import { podeGerirConciliacao } from '@/lib/conciliacao-papeis'
-
-const ADMINS = ['admin_geral', 'admin_socio']
-
-function parseParam(v?: string): string[] {
-  if (!v) return []
-  return v.split(',').filter(Boolean)
-}
-
-function dataDefault30Dias() {
-  const d = new Date()
-  d.setDate(d.getDate() - 30)
-  return d.toISOString().split('T')[0]
-}
+import { ehAdminDeLojas, filtrosDaLista, podeImprimirRelatorioVendas } from '@/lib/vendas-relatorio'
+import { escopoDeLojas } from '@/lib/vendas-escopo'
+import { PrintButton } from '../relatorio-fabrica/print-button'
 
 function calcConcStats(vendas: VendaComDetalhes[]) {
   return vendas.reduce(
@@ -92,41 +84,26 @@ function fmt(v: number) {
 export default async function VendasPage({
   searchParams,
 }: {
-  searchParams: Promise<{ loja?: string; modelo?: string; vendedor?: string; q?: string; nf?: string; de?: string; ate?: string }>
+  searchParams: Promise<{ loja?: string; modelo?: string; vendedor?: string; q?: string; nf?: string; de?: string; ate?: string; conc?: string }>
 }) {
   const params  = await searchParams
   const usuario = await getUsuarioLogado()
   if (!usuarioPodeAcessar(usuario, '/vendas')) redirect('/dashboard')
-  const isAdmin = ADMINS.includes(usuario.papel)
+  const isAdmin = ehAdminDeLojas(usuario.papel)
   const podeConciliacao = podeGerirConciliacao(usuario.papel)
 
-  const lojaIdsGrupo = isAdmin ? await listarLojaIdsDoGrupoAtivo(usuario) : []
+  const { lojaIdsGrupo, permitidas: lojaIdsPermitidos } = await escopoDeLojas(usuario)
 
   // Origem da venda, para efetivar pedido: catálogo do grupo ativo.
   const grupoAtivo = await getGrupoAtivo(usuario)
   const podeForcar = await podeForcarNoGrupo(usuario.papel, grupoAtivo.id)
   const origens = await listarOrigensAtivasDoGrupo(grupoAtivo.id)
-  const lojaIdsPermitidos = isAdmin ? lojaIdsGrupo : (usuario.lojaId ? [usuario.lojaId] : [])
-  const lojaParamBruto = params.loja !== undefined ? parseParam(params.loja) : []
-  const lojaValues     = lojaParamBruto.length && lojaParamBruto.every(id => lojaIdsPermitidos.includes(id))
-    ? lojaParamBruto
-    : lojaIdsPermitidos
-  const vendedorValues = parseParam(params.vendedor)
+  const filtros = filtrosDaLista(params, lojaIdsPermitidos, new Date())
+  const { lojaId: lojaValues, dataInicio } = filtros
 
-  const dataInicio = params.de  ?? dataDefault30Dias()
-  const dataFim    = params.ate ?? undefined
-
-  const [pedidos, vendasList, motosDisponiveis, lojasOpts, modelosOpts, vendedoresOpts, aprovacoesPendentes, podeAprovarValorMinimo] = await Promise.all([
+  const [pedidos, vendasDoBanco, motosDisponiveis, lojasOpts, modelosOpts, vendedoresOpts, aprovacoesPendentes, podeAprovarValorMinimo] = await Promise.all([
     isAdmin ? listarTodosPedidos(lojaIdsGrupo) : listarPedidosPorLoja(usuario.lojaId!),
-    listarVendas({
-      lojaId:      lojaValues,
-      modeloId:    parseParam(params.modelo),
-      vendedorId:  vendedorValues,
-      chassiBusca: params.q,
-      notaFiscal:  params.nf,
-      dataInicio,
-      dataFim,
-    }),
+    listarVendas(filtros),
     db
       .select({
         id:       motos.id,
@@ -154,6 +131,7 @@ export default async function VendasPage({
   const podeAprovarSensivel = await podeAprovarPagamentoSensivelNoGrupoAtivo(usuario)
   // Só quem pode desfazer vê o quadro: o Editar moto que marca a venda é só de sócio e admin (#544).
   const vendidasSemVenda = isAdmin ? await listarMotosVendidasSemVenda(await contaDoGrupoAtivo(usuario), lojaIdsGrupo) : []
+  const vendasList = await checklistDasVendas(usuario, vendasDoBanco)
 
   const pendentes   = pedidos.filter(p => p.status === 'pendente')
   const concStats   = podeConciliacao ? calcConcStats(vendasList) : null
@@ -164,7 +142,7 @@ export default async function VendasPage({
   const podeVerDescontos = podeConciliacao
   // Mesma regra da action de editar, uma vez por loja das vendas listadas.
   const lojasDasVendas = [...new Set(vendasList.map(v => v.lojaId))]
-  const lojasEditaveis = new Set((await Promise.all(lojasDasVendas.map(async id => (await podeEditarVendaDaLoja(usuario, id)) ? id : null))).filter((id): id is string => id !== null))
+  const lojasEditaveis = await lojasOndeVale(lojasDasVendas, id => podeEditarVendaDaLoja(usuario, id))
   const descontos = podeVerDescontos
     ? await descontosDasVendas(vendasList.map(v => v.id))
     : undefined
@@ -180,12 +158,22 @@ export default async function VendasPage({
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold">Vendas</h1>
           <p className="text-muted-foreground text-sm">Pedidos e histórico de vendas</p>
         </div>
-        <CriarPedidoDialog motos={motosDisponiveis} papel={usuario.papel} />
+        <div className="flex flex-wrap gap-2">
+          {podeImprimirRelatorioVendas(usuario.papel) && (
+            // Mesmos filtros da URL da lista: o relatório lê os mesmos parâmetros (#505).
+            <PrintButton
+              href={`/vendas/imprimir?${new URLSearchParams(Object.entries(params).filter(([, v]) => v) as [string, string][])}`}
+              rotulo="Imprimir relatório"
+              className="min-h-11 sm:min-h-0"
+            />
+          )}
+          <CriarPedidoDialog motos={motosDisponiveis} papel={usuario.papel} />
+        </div>
       </div>
 
       <VendidasSemVendaPanel motos={vendidasSemVenda} />

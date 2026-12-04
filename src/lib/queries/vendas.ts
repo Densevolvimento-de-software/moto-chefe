@@ -6,9 +6,15 @@ import { inicioDoDiaBrt, fimDoDiaBrt } from '@/lib/data-venda'
 import { pixCobertoSql } from '@/lib/queries/pix-coberto'
 import { podeAgirNaLoja } from '@/lib/acesso-registro'
 import { vendasComCertificadoBateria } from '@/lib/queries/certificado-bateria'
+import { assinadasComData, sinalDoChecklist } from '@/lib/checklist-pendencia'
+import { checklistAssinadasDaVenda } from '@/lib/queries/checklist-assinadas'
+import type { VendaComChecklist } from '@/lib/checklist-vendas'
+import { INICIO_REGRA_DOCUMENTOS } from '@/lib/pendencias-venda'
+import { aguardandoCliente } from '@/lib/assinatura/status'
 
 export type PedidoComDetalhes = Awaited<ReturnType<typeof listarPedidosPorLoja>>[0]
-export type VendaComDetalhes  = Awaited<ReturnType<typeof listarVendas>>[0]
+// A tela recebe a saída da casca: o sinal bruto não está no tipo.
+export type VendaComDetalhes = VendaComChecklist<Awaited<ReturnType<typeof listarVendas>>[number]>
 
 export async function listarVendas(filtros?: {
   lojaId?: string[]
@@ -71,6 +77,8 @@ export async function listarVendas(filtros?: {
         WHERE venda_id = ${vendas.id} AND tipo = 'checklist_entrega'
         ORDER BY (status = 'assinado') DESC, criado_em DESC LIMIT 1
       )`,
+      // Respostas ficam aqui: a linha que sai leva só o sinal (checklistSinal), nunca as respostas.
+      checklistAssinadas: checklistAssinadasDaVenda(vendas.id),
       nfLiberadaEm:     vendas.nfLiberadaEm,
       origemId:         vendas.origemId,
       origemDetalhe:    vendas.origemDetalhe,
@@ -105,7 +113,17 @@ export async function listarVendas(filtros?: {
     .orderBy(desc(vendas.dataVenda))
   // O e-mail da fábrica fica na consulta: a linha leva só o sim ou não (a lista vai para o navegador).
   const comCertificado = await vendasComCertificadoBateria(linhas.map(l => l.id))
-  return linhas.map(l => ({ ...l, certificadoBateria: comCertificado.has(l.id) }))
+  const desde = inicioDoDiaBrt(INICIO_REGRA_DOCUMENTOS)
+  return linhas.map(({ checklistAssinadas, ...l }) => ({
+    ...l,
+    certificadoBateria: comCertificado.has(l.id),
+    checklistSinalBruto: sinalDoChecklist({
+      desde,
+      dataVenda: l.dataVenda,
+      assinadas: assinadasComData(checklistAssinadas),
+      naoAssinada: aguardandoCliente(l.checklistStatus),
+    }),
+  }))
 }
 
 export async function listarPedidosPorLoja(lojaId: string) {
