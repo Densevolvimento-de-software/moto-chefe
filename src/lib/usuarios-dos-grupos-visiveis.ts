@@ -28,7 +28,3 @@ export function pessoasComGrupoCrua(pessoas: PessoaDaLista[], grupos: GrupoVisiv
 export function rotularPessoas(linhas: PessoaComGrupo[]) {
   return rotularPorGrupo(linhas).map(l => ({ id: l.id, nome: l.nome, lojaId: l.lojaId, grupoId: l.grupoId }))
 }
-
-export function pessoasComGrupo(pessoas: PessoaDaLista[], grupos: GrupoVisivel[]) {
-  return rotularPessoas(pessoasComGrupoCrua(pessoas, grupos))
-}
