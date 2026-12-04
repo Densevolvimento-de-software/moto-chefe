@@ -9,7 +9,7 @@ import { MENSAGEM_LIBERACAO_DESLIGADA } from '@/lib/liberacao-gradual-regra'
 import { SEM_VENDA } from '@/lib/renave-da-moto'
 import type { CorrecaoNf } from '@/lib/notagateway/correcao'
 import type { DadosRenave } from '@/lib/notagateway/veiculo'
-import type { DadosTransporte } from '@/lib/notagateway/transporte'
+import { transporteDoComprador, type DadosTransporte } from '@/lib/notagateway/transporte'
 
 const CHAVE = 'nf_saida_vendedor'
 /** Grupos com a função liberada neste arquivo: `ligarLiberacao` troca a lista inteira, então ela acumula aqui. */
@@ -492,6 +492,31 @@ test('emissão nova do vendedor depois de uma recusa: RENAVE, transporte, observ
   assert.equal(erroDe(await actions.transmitirNfePropriaAction(f.motoId, null, undefined, null, { aliquotaInterna: '18', fcp: '' }, null)), FRASE_SO_IE)
   assert.equal(payloads.length, enviadasAntes)
   assert.equal(await notasGravadas(f.saleId), 1)
+})
+
+test('emissão nova do vendedor depois de uma recusa: o endereço do comprador que a tela pré-preenche não recebe a frase da IE; modalidade escolhida recebe e nada sai', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  logado(f.vendedorId)
+  const { payloads } = network()
+  assert.equal((await emitir(f.motoId)).ok, true)
+  await recusarNota(await notaDaVenda(f.saleId), 'Negada', '539 - Duplicidade')
+  const daTela: DadosTransporte = transporteDoComprador(compradorDoCenario())
+  const enviadasAntes = payloads.length
+  assert.equal(erroDe(await actions.transmitirNfePropriaAction(f.motoId, null, { ...daTela, modalidade: 'SemTransporte' }, null, null, null)), FRASE_SO_IE)
+  assert.equal(payloads.length, enviadasAntes)
+  assert.notEqual(erroDe(await actions.transmitirNfePropriaAction(f.motoId, null, daTela, null, null, null)), FRASE_SO_IE)
+})
+
+test('emissão nova do vendedor depois de uma recusa: a observação editada da nota anterior, que a tela devolve, não recebe a frase da IE', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  logado(f.vendedorId)
+  network()
+  const editada = 'Observação editada sintética'
+  assert.equal((await actions.transmitirNfePropriaAction(f.motoId, null, undefined, editada, null, null)).ok, true)
+  await recusarNota(await notaDaVenda(f.saleId), 'Negada', '539 - Duplicidade')
+  assert.notEqual(erroDe(await actions.transmitirNfePropriaAction(f.motoId, null, undefined, editada, null, null)), FRASE_SO_IE)
 })
 
 test('correção pela administração com contrato sem assinatura ou ficha faltando: aux_adm, sócio e admin geral não gravam nada (critérios 7 e 8)', async () => {

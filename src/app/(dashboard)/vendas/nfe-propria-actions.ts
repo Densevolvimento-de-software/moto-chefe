@@ -10,7 +10,7 @@ import { faltasParaEmitir, grupoEmissorDaVenda } from '@/lib/notagateway/grupo-e
 import { liberadaParaGrupo, liberadaParaLoja } from '@/lib/liberacao-gradual'
 import { CHAVE_NF_SAIDA_VENDEDOR } from '@/lib/liberacao-gradual-lista'
 import { MENSAGEM_LIBERACAO_DESLIGADA } from '@/lib/liberacao-gradual-regra'
-import { complementoDeConfiguracao, podeReceberPermissaoNfSaida, recusaCamposFiscaisDoVendedor, recusaCorrecaoDoVendedor, recusaDaVendaParaVendedor, type CadastroDaVenda, type RecusaDaVendaNf } from '@/lib/nf-saida-vendedor'
+import { complementoDeConfiguracao, mudancasDaTela, podeReceberPermissaoNfSaida, recusaCamposFiscaisDoVendedor, recusaCorrecaoDoVendedor, recusaDaVendaParaVendedor, type BaseDaTela, type CadastroDaVenda, type RecusaDaVendaNf } from '@/lib/nf-saida-vendedor'
 import { configDaNotaExistente } from '@/lib/notagateway/emissor-da-nota'
 import { lojaNoEscopo } from '@/lib/conta'
 import { vendasComCertificadoBateria } from '@/lib/queries/certificado-bateria'
@@ -37,7 +37,7 @@ import { gravarCorrecaoDaNf, type CorrecaoNf } from '@/lib/notagateway/correcao'
 import { notaSaidaDoUsuario } from '@/lib/nota-saida-do-usuario'
 import { recusaSemVenda } from '@/lib/notas-emitidas'
 import { vendaDoUsuarioParaNf } from '@/lib/venda-do-usuario'
-import { transporteDoPayload, validarDadosTransporte, type DadosTransporte } from '@/lib/notagateway/transporte'
+import { transporteDoComprador, transporteDoPayload, validarDadosTransporte, type DadosTransporte } from '@/lib/notagateway/transporte'
 
 /**
  * NF-e de venda de moto emitida pelo próprio MOVA (Nota Gateway).
@@ -406,6 +406,19 @@ async function payloadDaRecusa(vendaId: string, grupoId: string, ambiente: 'Homo
   return ultima && ehRecusada(ultima.status) ? ultima.payload : null
 }
 
+/**
+ * O que a tela do vendedor mostra antes de ele mexer, pelo mesmo caminho da prévia (#535). Ciclomotor não chega
+ * aqui: o RENAVE do vendedor é recusado antes, então o transporte anterior da nota não entra na base.
+ */
+async function baseDaTelaDoVendedor(e: Emissao): Promise<BaseDaTela> {
+  const recusa = await payloadDaRecusa(e.venda.id, e.grupoId, e.cfg.ambiente)
+  return {
+    transporte: transporteDoComprador(cadastroDaVenda(e).comprador),
+    observacao: tentativaEditada(observacaoDoPayload(recusa), e.dadosObservacao, e.observacao),
+    anoNota: anosDaObservacao(observacaoDoPayload(recusa)) ?? { anoFabricacao: '', anoModelo: '' },
+  }
+}
+
 export async function previsualizarNfePropriaAction(motoId: string): Promise<PreviaNfe> {
   try {
     const usuario = await exigirPapelEmissao()
@@ -555,7 +568,7 @@ export async function corrigirEReenviarNfAction(
     // do vendedor não manda (RENAVE, transporte, observação, DIFAL, ano) também recusam se vierem.
     if (!podeOperarNfSaida(usuario.papel)) {
       const recusa = recusaCorrecaoDoVendedor(correcao, cadastroDaVenda(e))
-        ?? recusaCamposFiscaisDoVendedor({ renave, transporte, observacao, difal, anoNota })
+        ?? recusaCamposFiscaisDoVendedor(mudancasDaTela({ renave, transporte, observacao, difal, anoNota }, await baseDaTelaDoVendedor(e)))
       if (recusa) return { ok: false, error: recusa }
     }
     // Antes de gravar a correção: o que não depende dela. A pendência de cadastro é conferida na
@@ -698,7 +711,9 @@ export async function transmitirNfePropriaAction(
     if (!podeOperarNfSaida(usuario.papel)) {
       const notas = await db.select({ status: notasFiscaisSaida.status }).from(notasFiscaisSaida).where(and(
         eq(notasFiscaisSaida.vendaId, e.venda.id), eq(notasFiscaisSaida.ambiente, e.cfg.ambiente)))
-      const recusa = notas.some(n => ehRecusada(n.status)) ? recusaCamposFiscaisDoVendedor({ renave, transporte, observacao, difal, anoNota }) : null
+      const recusa = notas.some(n => ehRecusada(n.status))
+        ? recusaCamposFiscaisDoVendedor(mudancasDaTela({ renave, transporte, observacao, difal, anoNota }, await baseDaTelaDoVendedor(e)))
+        : null
       if (recusa) return { ok: false, error: recusa }
     }
 

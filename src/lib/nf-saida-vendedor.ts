@@ -4,6 +4,8 @@
 import { MENSAGEM_PEDIDO_INVALIDO } from './liberacao-gradual-mudanca'
 
 import type { CorrecaoNf } from './notagateway/correcao'
+import { transporteMudado, type DadosTransporte } from './notagateway/transporte'
+import type { AnosDaNota } from './notagateway/veiculo'
 import type { CompradorVenda } from './venda-comprador'
 
 const MENSAGEM_NCM_CEST_DA_ADMINISTRACAO = 'NCM e CEST são corrigidos pela administração.'
@@ -41,6 +43,29 @@ const temValor = (v: unknown): boolean =>
  */
 export function recusaCamposFiscaisDoVendedor(campos: Record<string, unknown>): string | null {
   return Object.values(campos).some(temValor) ? MENSAGEM_SO_IE_DO_COMPRADOR : null
+}
+
+/** O que a tela do vendedor já mostra antes de ele mexer, pelo mesmo caminho da prévia. */
+export type BaseDaTela = { transporte: DadosTransporte; observacao: string | null; anoNota: AnosDaNota }
+
+const anosIguais = (a: AnosDaNota | null | undefined, b: AnosDaNota) =>
+  (a?.anoFabricacao ?? '') === b.anoFabricacao && (a?.anoModelo ?? '') === b.anoModelo
+
+/**
+ * Tira do que chegou o que a tela já mostrava: o reenvio do vendedor recusa só o que ele mudou de fato.
+ * Observação e ano que vieram da nota anterior voltam pela tela e não contam.
+ */
+export function mudancasDaTela(
+  enviados: { renave?: unknown; transporte?: DadosTransporte; observacao?: string | null; difal?: unknown; anoNota?: AnosDaNota | null },
+  base: BaseDaTela,
+) {
+  return {
+    renave: enviados.renave,
+    transporte: transporteMudado(enviados.transporte, base.transporte),
+    observacao: (enviados.observacao ?? null) === base.observacao ? null : enviados.observacao,
+    difal: enviados.difal,
+    anoNota: anosIguais(enviados.anoNota, base.anoNota) ? null : enviados.anoNota,
+  }
 }
 
 /** Quem não é administração não abre a tela de Notas fiscais: a mensagem de configuração aponta para o pedido à administração. */

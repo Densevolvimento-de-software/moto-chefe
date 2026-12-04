@@ -18,8 +18,7 @@ import { NfeRecusa } from './nfe-recusa'
 import { TransporteForm } from './transporte-form'
 import { DifalForm } from './difal-form'
 import type { EntradaDifal } from '@/lib/notagateway/difal'
-import { DADOS_TRANSPORTE_VAZIOS, validarDadosTransporte, type DadosTransporte } from '@/lib/notagateway/transporte'
-import { tipoPessoa } from '@/lib/notagateway/venda'
+import { DADOS_TRANSPORTE_VAZIOS, transporteDoComprador, validarDadosTransporte, type DadosTransporte } from '@/lib/notagateway/transporte'
 import type { CorrecaoNf } from '@/lib/notagateway/correcao'
 import {
   previsualizarNfePropriaAction, transmitirNfePropriaAction, corrigirEReenviarNfAction, consultarNfePropriaAction, salvarFichaMotoAction, salvarCestMotoAction,
@@ -536,23 +535,6 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
       </div>
     </div>
   )
-}
-
-/** Ponto de partida da entrega: o endereço do comprador (Hermes: pode espelhá-lo). O município só entra se já for código IBGE. */
-function transporteDoComprador(c: Previa['correcao']['comprador']): DadosTransporte {
-  return {
-    ...DADOS_TRANSPORTE_VAZIOS,
-    enderecoEntrega: {
-      ...DADOS_TRANSPORTE_VAZIOS.enderecoEntrega,
-      tipoPessoaDestinatario: tipoPessoa(c.clienteCpf ?? ''),
-      cpfCnpjDestinatario: c.clienteCpf ?? '',
-      logradouro: c.clienteLogradouro ?? '',
-      numero: c.clienteNumero ?? '',
-      bairro: c.clienteBairro ?? '',
-      cidade: /^\d{7}$/.test(c.clienteCidade ?? '') ? c.clienteCidade! : '',
-      uf: c.clienteEstado ?? '',
-    },
-  }
 }
 
 /** As etapas do ciclomotor, com quantos campos faltam em cada uma. Clicar leva à etapa. */

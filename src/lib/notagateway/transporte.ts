@@ -96,3 +96,42 @@ export function transporteDoPayload(payload: unknown): DadosTransporte | null {
     },
   }
 }
+
+/** Ponto de partida da entrega: o endereço do comprador, sem modalidade. O município só entra se já for código IBGE. */
+export function transporteDoComprador(c: Partial<Record<'clienteCpf' | 'clienteLogradouro' | 'clienteNumero' | 'clienteBairro' | 'clienteCidade' | 'clienteEstado', string | null>>): DadosTransporte {
+  const cidade = c.clienteCidade ?? ''
+  return {
+    ...DADOS_TRANSPORTE_VAZIOS,
+    enderecoEntrega: {
+      ...DADOS_TRANSPORTE_VAZIOS.enderecoEntrega,
+      tipoPessoaDestinatario: tipoPessoa(c.clienteCpf ?? ''),
+      cpfCnpjDestinatario: c.clienteCpf ?? '',
+      logradouro: c.clienteLogradouro ?? '',
+      numero: c.clienteNumero ?? '',
+      bairro: c.clienteBairro ?? '',
+      cidade: /^\d{7}$/.test(cidade) ? cidade : '',
+      uf: c.clienteEstado ?? '',
+    },
+  }
+}
+
+const CAMPOS_DO_ENDERECO_COMPARADOS = ['cpfCnpjDestinatario', 'logradouro', 'numero', 'bairro', 'cidade', 'uf'] as const
+
+/** Como a NF lê o campo: sem espaço nas bordas, CPF/CNPJ só com dígitos, UF maiúscula. Campo ausente vale vazio. */
+const campoComparavel = (t: DadosTransporte, campo: (typeof CAMPOS_DO_ENDERECO_COMPARADOS)[number]): string => {
+  const valor = String(t.enderecoEntrega?.[campo] ?? '').trim()
+  if (campo === 'cpfCnpjDestinatario') return soDigitosDoc(valor)
+  return campo === 'uf' ? valor.toUpperCase() : valor
+}
+
+const iguaisTransporte = (a: DadosTransporte, b: DadosTransporte): boolean =>
+  a.modalidade === b.modalidade && CAMPOS_DO_ENDERECO_COMPARADOS.every(campo => campoComparavel(a, campo) === campoComparavel(b, campo))
+
+/**
+ * O transporte que o vendedor mudou. O que a tela já mostra (o endereço do comprador ou o formulário em branco)
+ * não é mudança: a tela devolve isso no envio, e recusar seria recusar a própria tela.
+ */
+export function transporteMudado(enviado: DadosTransporte | undefined, base: DadosTransporte): DadosTransporte | undefined {
+  if (!enviado || iguaisTransporte(enviado, base) || iguaisTransporte(enviado, DADOS_TRANSPORTE_VAZIOS)) return undefined
+  return enviado
+}
