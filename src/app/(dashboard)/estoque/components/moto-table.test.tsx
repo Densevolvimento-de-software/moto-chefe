@@ -221,8 +221,9 @@ test('Chegou na lista: moto em outro status ou arquivada não mostra o botão', 
   await t.desmontar()
 })
 
-// O selo só informa que a loja está fora do grupo ativo; a ação da linha segue a regra de papel (#459).
-test('Showroom: moto de loja fora do grupo ativo tem o selo e o link Ver moto, e o Chegou segue a regra de papel', async () => {
+// Prova o que a linha mostra: selo e link Ver moto na moto de loja de outro grupo, e o botão Chegou nas duas.
+// Quem pode agir em cada linha não é provado aqui; é a regra de papel do servidor.
+test('Showroom: moto de loja fora do grupo ativo tem o selo e o link Ver moto; o botão Chegou aparece nas duas', async () => {
   const t = await montar()
   await t.desenhar(
     [linhaDe('t1', 'em_transporte'), linhaDe('o1', 'em_transporte', { lojaId: 'loja-3' })],
