@@ -16,7 +16,7 @@ function grupoDaPessoa(pessoa: PessoaDaLista, gruposEmOrdem: GrupoVisivel[]): Gr
 // Pessoa com o grupo dela e o nome sem rótulo: quem lista decide o rótulo (rotularPessoas).
 type PessoaComGrupo = { id: string; nome: string; lojaId: string | null; grupoId: string; grupoNome: string }
 
-export function pessoasComGrupoCrua(pessoas: PessoaDaLista[], grupos: GrupoVisivel[]): PessoaComGrupo[] {
+export function pessoasComGrupoSemRotulo(pessoas: PessoaDaLista[], grupos: GrupoVisivel[]): PessoaComGrupo[] {
   const gruposEmOrdem = [...grupos].sort((a, b) => a.nome.localeCompare(b.nome))
   return pessoas.flatMap(pessoa => {
     const grupo = grupoDaPessoa(pessoa, gruposEmOrdem)

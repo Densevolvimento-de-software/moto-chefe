@@ -5,7 +5,7 @@ import { cargos, lojas, usuarios } from '@/lib/db/schema'
 import { lojasDoGrupo, usuarioOuLojaDaConta } from '@/lib/conta'
 import { getGrupoAtivo, listarGruposVisiveis, visaoSoDoGrupoAtivo } from '@/lib/grupo'
 import { papelEfetivoSql } from '@/lib/papel-efetivo'
-import { pessoasComGrupoCrua, rotularPessoas } from '@/lib/usuarios-dos-grupos-visiveis'
+import { pessoasComGrupoSemRotulo, rotularPessoas } from '@/lib/usuarios-dos-grupos-visiveis'
 
 type Executor = Pick<typeof db, 'select'>
 type Papel = (typeof usuarios.papel.enumValues)[number]
@@ -58,11 +58,11 @@ export async function listarUsuariosDaVisao(
   filtro: { papeis?: readonly Papel[] } = {},
   exec: Executor = db,
 ) {
-  return rotularPessoas(await listarPessoasCrusDaVisao(usuario, filtro, exec))
+  return rotularPessoas(await listarPessoasSemRotuloDaVisao(usuario, filtro, exec))
 }
 
 // As mesmas pessoas, com o grupo de cada uma e o nome sem rótulo: quem lista decide o rótulo (rotularPessoas).
-export async function listarPessoasCrusDaVisao(
+export async function listarPessoasSemRotuloDaVisao(
   usuario: UsuarioDosGrupos,
   filtro: { papeis?: readonly Papel[] } = {},
   exec: Executor = db,
@@ -84,5 +84,5 @@ async function usuariosDosGrupos(grupos: Grupo[], filtro: { papeis?: readonly Pa
     .leftJoin(lojas, eq(lojas.id, usuarios.lojaId))
     .where(and(or(...grupos.map(g => usuarioDoGrupo(g.id))), eq(usuarios.ativo, true), filtroDePapeis(filtro.papeis)))
     .orderBy(usuarios.nome)
-  return pessoasComGrupoCrua(linhas.map(l => ({ ...l, gruposAcesso: l.gruposAcesso ?? [] })), grupos)
+  return pessoasComGrupoSemRotulo(linhas.map(l => ({ ...l, gruposAcesso: l.gruposAcesso ?? [] })), grupos)
 }

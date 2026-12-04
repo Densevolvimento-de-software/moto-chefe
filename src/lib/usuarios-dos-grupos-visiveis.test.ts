@@ -1,10 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { pessoasComGrupoCrua, rotularPessoas } from './usuarios-dos-grupos-visiveis'
+import { pessoasComGrupoSemRotulo, rotularPessoas } from './usuarios-dos-grupos-visiveis'
 
 // A mesma composição de listarUsuariosDaVisao: pessoa com grupo, depois o rótulo.
-const pessoasComGrupo = (pessoas: Parameters<typeof pessoasComGrupoCrua>[0], grupos: Parameters<typeof pessoasComGrupoCrua>[1]) =>
-  rotularPessoas(pessoasComGrupoCrua(pessoas, grupos))
+const pessoasComGrupo = (pessoas: Parameters<typeof pessoasComGrupoSemRotulo>[0], grupos: Parameters<typeof pessoasComGrupoSemRotulo>[1]) =>
+  rotularPessoas(pessoasComGrupoSemRotulo(pessoas, grupos))
 
 const sul = { id: 'gSul', nome: 'Sul' }
 const centro = { id: 'gCentro', nome: 'Centro' }

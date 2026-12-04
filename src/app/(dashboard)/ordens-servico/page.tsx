@@ -3,7 +3,7 @@ import { getUsuarioLogado } from '@/lib/auth'
 import { usuarioPodeAcessar } from '@/lib/navegacao-servidor'
 import { listarTodasOS, mecanicosComOSNasLojas } from '@/lib/queries/ordens-servico'
 import { contaDoGrupoAtivo, getGrupoAtivo, listarLojasDaVisao, listarLojasDoGrupoAtivo } from '@/lib/grupo'
-import { listarPessoasCrusDaVisao, listarUsuariosDoGrupo } from '@/lib/usuarios-do-grupo'
+import { listarPessoasSemRotuloDaVisao, listarUsuariosDoGrupo } from '@/lib/usuarios-do-grupo'
 import { escopoDeLojasVisiveis } from '@/lib/vendas-escopo'
 import { ehAdminDeLojas, listaDoParametro } from '@/lib/vendas-relatorio'
 import { primeiroDiaDoMesBrt } from '@/lib/data-venda'
@@ -47,12 +47,12 @@ export default async function OrdensServicoPage({
   const dataFim    = params.ate ?? undefined
 
   const grupo = await getGrupoAtivo(usuario)
-  // O diálogo "Abrir OS" segue o grupo ativo, como antes.
+  // O diálogo "Abrir OS" segue o grupo ativo.
   // Mecânico da URL vale só se estiver na lista do filtro, tudo ou nada, como a loja. A lista é a da OS: os cadastrados
   // (papel de mecânico) nas lojas do escopo, mais os atribuídos a OS dessas lojas (a OS pode ter mecânico de outro
   // grupo). O rótulo com o grupo sai das pessoas listadas. O botão e a consulta usam esta mesma escolha.
   const [mecanicosDaVisao, mecanicosComOS] = await Promise.all([
-    listarPessoasCrusDaVisao(usuario, { papeis: ['mecanico'] }),
+    listarPessoasSemRotuloDaVisao(usuario, { papeis: ['mecanico'] }),
     contaDoGrupoAtivo(usuario).then(contaId => mecanicosComOSNasLojas(contaId, lojaScope)),
   ])
   const mecanicosDoFiltro = listaDeMecanicosDoFiltro(mecanicosDasLojas(mecanicosDaVisao, lojaScope), mecanicosComOS)
