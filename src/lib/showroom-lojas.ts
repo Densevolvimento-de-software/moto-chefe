@@ -3,7 +3,7 @@ import { filtroDeLoja, type LinhaDaLoja } from '@/lib/lojas-dos-grupos-visiveis'
 import { lojasDosGrupos } from '@/lib/queries/lojas-dos-grupos'
 import { ehAdminDeLojas } from '@/lib/vendas-relatorio'
 
-type Usuario = Parameters<typeof listarLojasDoGrupoAtivo>[0]
+type Usuario = { papel: string; lojaId: string | null; gruposAcesso: string[] | null; contaId: string | null }
 
 // Lojas da tela de Estoque e da sua impressão: uma regra só (filtroDeLoja, #463), para o papel sair com o que a
 // pessoa vê. Admin segue a visão de grupos (admin_geral fica no grupo ativo, visaoSoDoGrupoAtivo); os outros
