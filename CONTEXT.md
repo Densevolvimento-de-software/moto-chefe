@@ -64,6 +64,12 @@ _Evitar_: token (é o da Nota Gateway), API key, senha da API
 A função de quem usa o sistema, que define o que ele pode fazer: `admin_geral`, `admin_socio`,
 `aux_adm`, vendedor, mecânico ou motorista. Papéis extras só somam permissão.
 
+**Permissão de NF de saída**:
+Permissão que o admin responsável do grupo dá a um vendedor, pessoa por pessoa, para emitir e ver a
+NF de saída das vendas da loja dele. Ninguém a tem por padrão. Só vale com a Liberação gradual ligada
+para o grupo: a liberação sozinha não dá acesso a ninguém (ADR-0024).
+_Evitar_: autorização (é a Autorização de acesso entre Contas), habilitação
+
 **Administrador geral** (`admin_geral`):
 Administrador do sistema: o único que mexe em grupos e certificados e em usuários de qualquer Conta.
 
