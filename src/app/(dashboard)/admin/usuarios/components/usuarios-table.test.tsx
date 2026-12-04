@@ -363,8 +363,7 @@ test('a caixa Categoriza saídas do banco aparece para cargo com base Admin Sóc
 
 // ─── NF de saída pelo vendedor (#533, ADR-0024) ────────────────────────────────
 const vendedorLiberado = { ...base, id: 'v1', nome: 'Ana Vendas', papel: 'vendedor', lojaId: 'l1', cargoId: null, nfSaidaLiberada: true, emiteNfSaida: false }
-const rotuloNf = () => [...document.querySelectorAll('label')].find(l => l.textContent?.includes('Pode emitir e ver a NF de saída'))
-const checkboxNf = () => (rotuloNf()?.querySelector('input') ?? null) as HTMLInputElement | null
+const checkboxNf = () => caixaDe('Pode emitir e ver a NF de saída') ?? null
 const abrirVendedor = async (nome: string) => clicar([...document.querySelectorAll('button')].find(b => b.textContent?.includes(nome)))
 
 test('controle de NF de saída aparece para vendedor de grupo liberado (#533)', async () => {
