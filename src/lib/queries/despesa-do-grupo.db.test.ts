@@ -32,6 +32,7 @@ let usuarioA1: string
 let usuarioB: string
 
 const gruposSemeados = () => [a1.grupoId, a2.grupoId, b.grupoId]
+const lojasSemeadas = () => [a1.lojaId, a2.lojaId, b.lojaId]
 
 async function lancarManual(base: Base, usuarioId: string, lojaId: string | null, descricao: string) {
   await db.execute(sql`insert into despesas (grupo_id, loja_id, usuario_id, categoria, descricao, valor, data, forma_pagamento, banco)
@@ -42,6 +43,11 @@ async function saidaDoBanco(base: Base, lojaId: string | null, descricao: string
   await db.execute(sql`insert into despesas_open_finance (grupo_id, conta_id, banco, transacao_id, data, valor, categoria, descricao, loja_id)
     values (${base.grupoId}, ${`conta-${PREFIXO.toLowerCase()}`}, 'Banco DS472', ${`tx-ds472-${randomUUID()}`},
       '2026-08-10T12:00:00Z', '80', 'Estrutura DS472', ${descricao}, ${lojaId})`)
+}
+
+async function caixaDaLoja(usuarioId: string, lojaId: string, valor: string, descricao: string) {
+  await db.execute(sql`insert into lancamentos_caixa (loja_id, usuario_id, tipo, categoria, descricao, valor, data)
+    values (${lojaId}, ${usuarioId}, 'saida', 'Estrutura DS472', ${descricao}, ${valor}, '2026-08-10')`)
 }
 
 const descricoes = (linhas: { descricao: string | null }[]) => linhas.map(l => l.descricao ?? '').sort()
@@ -69,11 +75,14 @@ before(async () => {
   await saidaDoBanco(a2, null, 'A2 estrutura saída')
   await saidaDoBanco(b, null, 'B estrutura saída')
   await saidaDoBanco(b, b.lojaId, 'B loja saída')
+  await caixaDaLoja(usuarioA1, a1.lojaId, '50', 'A1 caixa saída')
+  await caixaDaLoja(usuarioB, b.lojaId, '60', 'B caixa saída')
 })
 
 after(async () => {
   await db.execute(sql`delete from despesas_open_finance where grupo_id = any(${sql.param(gruposSemeados())}::uuid[])`)
   await db.execute(sql`delete from despesas where grupo_id = any(${sql.param(gruposSemeados())}::uuid[])`)
+  await db.execute(sql`delete from lancamentos_caixa where loja_id = any(${sql.param(lojasSemeadas())}::uuid[])`)
   await apagarContasSemeadas(db, { contaIds: [a1.contaId, b.contaId], prefixo: PREFIXO })
   await (globalThis as { __pgPool?: { end(): Promise<void> } }).__pgPool?.end()
 })
@@ -101,6 +110,13 @@ test('Conta B lendo lojas da Conta A: nenhuma despesa de A aparece', async () =>
   const deA = (linhas: { descricao: string | null }[]) => linhas.map(l => l.descricao ?? '').filter(d => d.startsWith('A'))
   assert.deepEqual(deA(r.manuais), [], 'manual de A não entra na Conta B')
   assert.deepEqual(deA(r.banco), [], 'saída de A não entra na Conta B')
+})
+
+test('caixa: a saída da loja de A1 não entra na leitura de B, nem com o filtro dessa loja; a da loja de B entra', async () => {
+  const daLojaDeB = await fontesDespesaDoPeriodo(b.grupoId, [b.lojaId], INICIO, FIM, { soLojas: true })
+  assert.deepEqual(descricoes(daLojaDeB.caixa), ['B caixa saída'], 'a própria loja de B traz o caixa de B')
+  const daLojaDeA1 = await fontesDespesaDoPeriodo(b.grupoId, [a1.lojaId], INICIO, FIM, { soLojas: true })
+  assert.deepEqual(descricoes(daLojaDeA1.caixa), [], 'o caixa da loja de A1 não entra na leitura de B')
 })
 
 test('saídas do banco: a leitura do grupo B não traz a estrutura nem a saída da loja de A', async () => {
