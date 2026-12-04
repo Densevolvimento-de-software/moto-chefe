@@ -1,0 +1,87 @@
+// Grupos visíveis com a Conta dentro da consulta (AGENTS, Multi-grupo; #473). Quem não é admin_geral lê no banco só
+// os grupos da própria Conta e os grupos liberados de outra (ADR-0019); o admin_geral lê as de todas as Contas.
+// Dados gravados de verdade e apagados no after. Prefixo e CNPJs são deste teste (o test:db roda em paralelo).
+import { after, before, mock, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { sql } from 'drizzle-orm'
+import { apagarContasSemeadas } from '@/test/semear-conta'
+import { semearContaComMotos } from '@/test/semear-motos'
+
+const url = process.env.TEST_DATABASE_URL
+if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
+if (!['localhost', '127.0.0.1'].includes(new URL(url).hostname)) {
+  throw new Error('TEST_DATABASE_URL precisa ser loopback (Postgres descartável)')
+}
+process.env.DATABASE_URL = url
+
+// O grupo ativo lê o cookie; fora de uma requisição, cookies() não existe.
+const mocks = [mock.module('next/headers', { namedExports: { cookies: async () => ({ get: () => undefined }) } })]
+
+const P = 'GV474'
+const ordenado = (ids: string[]) => [...ids].sort()
+
+let db: typeof import('@/lib/db')['db']
+let listarGruposVisiveis: typeof import('@/lib/grupo')['listarGruposVisiveis']
+let a: Awaited<ReturnType<typeof semearContaComMotos>>
+let b: Awaited<ReturnType<typeof semearContaComMotos>>
+
+before(async () => {
+  ;({ db } = await import('@/lib/db'))
+  ;({ listarGruposVisiveis } = await import('@/lib/grupo'))
+  a = await semearContaComMotos(db, P, 'SA', '48200000000101', '48200000000202')
+  b = await semearContaComMotos(db, P, 'SB', '48200000000303', '48200000000404')
+})
+
+after(async () => {
+  await db.execute(sql`delete from motos where chassi like ${P + '%'}`)
+  await apagarContasSemeadas(db, { contaIds: [a.base.contaId, b.base.contaId], prefixo: P })
+  mocks.forEach(m => m.restore())
+  await (globalThis as { __pgPool?: { end(): Promise<void> } }).__pgPool?.end()
+})
+
+// Leitor que faz cada consulta no banco de verdade e guarda as linhas que o banco devolveu.
+type Linha = Record<string, unknown>
+function leitorQueGuarda(lidos: Linha[][]) {
+  const guarda = (consulta: object): object => new Proxy(consulta, {
+    get(alvo, propriedade) {
+      const valor = Reflect.get(alvo, propriedade)
+      if (propriedade === 'then') {
+        return (ok: (linhas: unknown) => unknown, falha?: (erro: unknown) => unknown) =>
+          (valor as (...args: unknown[]) => Promise<unknown>).call(alvo, (linhas: Linha[]) => {
+            lidos.push(linhas)
+            return ok(linhas)
+          }, falha)
+      }
+      return typeof valor === 'function' ? (...args: unknown[]) => guarda(valor.apply(alvo, args)) : valor
+    },
+  })
+  return { select: (...args: unknown[]) => guarda((db.select as (...a: unknown[]) => object)(...args)) }
+}
+
+// Só as linhas de grupo (têm cnpj); as de loja, que a mesma função lê para a própria loja, não entram.
+const gruposLidos = (lidos: Linha[][]) => lidos.flat().filter(l => 'cnpj' in l) as { contaId: string }[]
+
+test('sócio de A: o banco devolve só grupos da Conta A na consulta de grupos visíveis', async () => {
+  const lidos: Linha[][] = []
+  const visiveis = await listarGruposVisiveis(a.socio, undefined, leitorQueGuarda(lidos) as never)
+  assert.deepEqual(ordenado(visiveis.map(g => g.id)), ordenado([a.base.grupoId, a.outro.grupoId]))
+  assert.ok(gruposLidos(lidos).length > 0, 'a consulta leu grupos')
+  assert.ok(gruposLidos(lidos).every(g => g.contaId === a.base.contaId), 'o banco devolveu grupo de outra Conta')
+})
+
+test('admin_geral: a consulta de grupos segue lendo as Contas todas', async () => {
+  const visiveis = await listarGruposVisiveis({ ...a.socio, papel: 'admin_geral' }, undefined, leitorQueGuarda([]) as never)
+  const ids = visiveis.map(g => g.id)
+  assert.ok(ids.includes(a.base.grupoId) && ids.includes(b.base.grupoId))
+})
+
+test('grupo liberado de outra Conta (ADR-0019): entra só com comLiberados, na persona da Conta dona', async () => {
+  const persona = {
+    ...a.socio,
+    origem: { lojaId: null, contaId: a.base.contaId, gruposAcesso: [], gruposLiberados: [{ grupoId: b.base.grupoId }] },
+  }
+  const sem = await listarGruposVisiveis(persona, undefined, leitorQueGuarda([]) as never)
+  assert.ok(!sem.some(g => g.id === b.base.grupoId))
+  const com = await listarGruposVisiveis(persona, { comLiberados: true }, leitorQueGuarda([]) as never)
+  assert.ok(com.some(g => g.id === b.base.grupoId))
+})
