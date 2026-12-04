@@ -111,7 +111,6 @@ export async function apagarContasSemeadas(tx: Executor, { contaIds, prefixo }: 
   await tx.execute(sql`delete from servicos_catalogo where conta_id = any(${contas}::uuid[])`)
   await tx.execute(sql`delete from usuarios where email like ${`%-${prefixo.toLowerCase()}-%`}`)
   await tx.execute(sql`delete from configuracao_taxas where grupo_id in ${grupos}`)
-  await tx.execute(sql`delete from origens_venda where grupo_id in ${grupos}`)
   await tx.execute(sql`delete from lojas where grupo_id in ${grupos}`)
   await tx.execute(sql`delete from grupos where conta_id = any(${contas}::uuid[])`)
   await tx.execute(sql`delete from contas where id = any(${contas}::uuid[])`)

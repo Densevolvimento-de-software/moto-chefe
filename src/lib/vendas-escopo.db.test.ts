@@ -92,6 +92,8 @@ after(async () => {
   await db.execute(sql`delete from vendas where loja_id = any(${sql.param(lojasSemeadas)}::uuid[])`)
   await db.execute(sql`delete from pedidos_venda where loja_id = any(${sql.param(lojasSemeadas)}::uuid[])`)
   await db.execute(sql`delete from motos where chassi like ${P + '%'}`)
+  // Origem de venda aponta para o grupo e para as vendas (FK origem_id): sai depois de vendas e pedidos deste teste.
+  await db.execute(sql`delete from origens_venda where grupo_id in (select id from grupos where conta_id = any(${sql.param([a.base.contaId, b.base.contaId])}::uuid[]))`)
   await apagarContasSemeadas(db, { contaIds: [a.base.contaId, b.base.contaId], prefixo: P })
   mocks.forEach(m => m.restore())
   await (globalThis as { __pgPool?: { end(): Promise<void> } }).__pgPool?.end()
