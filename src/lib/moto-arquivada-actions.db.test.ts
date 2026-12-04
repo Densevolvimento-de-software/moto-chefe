@@ -19,8 +19,6 @@ let usuarioDaSessao: Record<string, unknown> = {}
 const mocks = [
   mock.module('@/lib/auth', { namedExports: { getUsuarioLogado: async () => usuarioDaSessao } }),
   mock.module('next/cache', { namedExports: { revalidatePath: () => {} } }),
-  // A action consulta o grupo ativo, que lê o cookie da requisição: fora dela, a sessão vem sem cookie.
-  mock.module('next/headers', { namedExports: { cookies: async () => ({ get: () => undefined }) } }),
 ]
 
 type Db = typeof import('@/lib/db')
