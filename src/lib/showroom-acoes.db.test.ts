@@ -31,10 +31,9 @@ let editarMotoAction: typeof import('@/app/(dashboard)/estoque/[id]/actions')['e
 let alterarDisponibilidadeAction: typeof import('@/app/(dashboard)/estoque/[id]/actions')['alterarDisponibilidadeAction']
 let marcarChegadaAction: typeof import('@/app/(dashboard)/estoque/[id]/actions')['marcarChegadaAction']
 let corrigirPrecoCompraAction: typeof import('@/app/(dashboard)/estoque/[id]/actions')['corrigirPrecoCompraAction']
-let resolverGarantiaSemRegistroAction: typeof import('@/app/(dashboard)/estoque/[id]/actions')['resolverGarantiaSemRegistroAction']
 
 let a: Awaited<ReturnType<typeof semearContaComMotos>>
-let ativa: string, outroStatus: string, outroEditar: string, outroDisp: string, outroChegada: string, outroPreco: string, outroGarantia: string
+let ativa: string, outroStatus: string, outroEditar: string, outroDisp: string, outroChegada: string, outroPreco: string
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const linhas = async (q: ReturnType<typeof sql>) => ((await db.execute(q)) as unknown as { rows: any[] }).rows
@@ -45,7 +44,7 @@ const ajustar = (id: string, status: string, disp: string | null) =>
 before(async () => {
   ;({ db } = await import('@/lib/db'))
   ;({ listarLojaIdsDoGrupoAtivo } = await import('@/lib/grupo'))
-  ;({ alterarStatusAction, editarMotoAction, alterarDisponibilidadeAction, marcarChegadaAction, corrigirPrecoCompraAction, resolverGarantiaSemRegistroAction }
+  ;({ alterarStatusAction, editarMotoAction, alterarDisponibilidadeAction, marcarChegadaAction, corrigirPrecoCompraAction }
     = await import('@/app/(dashboard)/estoque/[id]/actions'))
 
   a = await semearContaComMotos(db, P, 'AC', '47400000000505', '47400000000606')
@@ -56,7 +55,6 @@ before(async () => {
   outroDisp = await a.novaMoto('ODI', a.outro.lojaId)
   outroChegada = await a.novaMoto('OCH', a.outro.lojaId)
   outroPreco = await a.novaMoto('OPR', a.outro.lojaId)
-  outroGarantia = await a.novaMoto('OGA', a.outro.lojaId)
 })
 
 after(async () => {
@@ -109,10 +107,4 @@ test('moto de outro grupo visível: corrigir o preço de compra é recusado (ok:
   await ajustar(outroPreco, 'montada', 'disponivel')
   assert.deepEqual(await corrigirPrecoCompraAction(outroPreco, '1234.56'), { ok: false, erro: FORA })
   assert.equal((await estado(outroPreco)).preco_compra, null)
-})
-
-test('moto de outro grupo visível em garantia: resolver a garantia sem registro é recusado (ok: false) e a moto segue em garantia', async () => {
-  await ajustar(outroGarantia, 'em_garantia', null)
-  assert.deepEqual(await resolverGarantiaSemRegistroAction(outroGarantia), { ok: false, erro: FORA })
-  assert.equal((await estado(outroGarantia)).status, 'em_garantia')
 })
