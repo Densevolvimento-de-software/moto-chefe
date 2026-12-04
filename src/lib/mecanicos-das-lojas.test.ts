@@ -53,7 +53,7 @@ test('quem está nos cadastrados e também nos atribuídos sai com a linha do ca
   assert.deepEqual(nomes, ['Ana (Grupo A)', 'Bia (Grupo C)'])
 })
 
-test('quando as pessoas listadas são de mais de um grupo, cada uma sai com o grupo, inclusive quem é de outro grupo que o da visão', () => {
+test('quando as pessoas listadas são de mais de um grupo, cada uma sai com o próprio grupo', () => {
   const nomes = listaDeMecanicosDoFiltro([pessoa('a', 'Ana', 'g1', 'Grupo A')], [pessoa('b', 'Bia', 'g2', 'Grupo B')]).map(m => m.nome)
   assert.deepEqual(nomes, ['Ana (Grupo A)', 'Bia (Grupo B)'])
 })
