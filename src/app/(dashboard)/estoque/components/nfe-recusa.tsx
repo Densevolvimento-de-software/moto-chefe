@@ -1,4 +1,5 @@
 'use client'
+import { MENSAGEM_ANO_DA_ADMINISTRACAO } from '@/lib/nf-saida-vendedor'
 import { useState } from 'react'
 import Link from 'next/link'
 import { ChevronRight } from 'lucide-react'
@@ -43,9 +44,6 @@ type Props = {
   onEmitirDeNovo: () => void
   onVoltar: () => void
 }
-
-/** Frase da tela quando quem reenvia não administra e a venda pede RENAVE, ano ou DIFAL. */
-const PEDE_ADMINISTRACAO_DO_VEICULO = 'Para o veículo, o ano da nota ou o DIFAL, peça à administração.'
 
 /**
  * Tela da nota recusada (#347). Um só padrão de texto: título simples, "Por quê?",
@@ -173,7 +171,7 @@ export function NfeRecusa({ nota, previa, pending, podeAdministrar, erro, renave
           )}
           {!podeAdministrar && (previa.exigeRenave || previa.nfAnoRevisao || exigeDifal) && (
             <p className="border-l-2 border-border pl-2.5 text-sm text-muted-foreground">
-              {PEDE_ADMINISTRACAO_DO_VEICULO}
+              {MENSAGEM_ANO_DA_ADMINISTRACAO}
             </p>
           )}
           {tela.empresa && <OQueFazerEmpresa podeConfigurar={previa.podeConfigurarFiscal} />}
@@ -236,8 +234,8 @@ export function NfeRecusa({ nota, previa, pending, podeAdministrar, erro, renave
         <p className="mt-1 whitespace-pre-line">{nota.motivoStatus ?? 'Sem motivo informado.'}</p>
       </details>
 
-      {vendedorSemCampos && reenviaSemCorrecao && (
-        <p className="border-l-2 border-border pl-2.5 text-sm text-muted-foreground">{PEDE_ADMINISTRACAO_DO_VEICULO}</p>
+      {vendedorSemCampos && tela.tipo !== 'corrigir' && (
+        <p className="border-l-2 border-border pl-2.5 text-sm text-muted-foreground">{MENSAGEM_ANO_DA_ADMINISTRACAO}</p>
       )}
       <div className="space-y-2">
         {tela.tipo === 'corrigir' && (

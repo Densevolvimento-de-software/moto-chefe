@@ -428,6 +428,14 @@ test('recusa 697 de venda que exige DIFAL, vendedor: o reenvio fica desabilitado
   assert.match(container.textContent ?? '', /peça à administração/)
 })
 
+test('reenvio de denegada do cliente, vendedor, venda que exige DIFAL: o rodapé mostra a frase para pedir à administração e o botão fica desabilitado (#535)', async () => {
+  const denegada: NotaResumo = { ...recusa478, status: 'Denegada', motivoStatus: '302 - Uso denegado: IE do destinatário' }
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => ({ ...previaSemRenave, exigeDifal: true, correcao: compradorEm('SP'), notas: [denegada] }) }
+  const { container } = await abrirPainel(false)
+  assert.equal(botao(container, /Salvar e emitir a nova nota/)?.disabled, true)
+  assert.match(container.textContent ?? '', /Para o veículo, o ano da nota ou o DIFAL, peça à administração\./)
+})
+
 test('correção que leva o comprador para outro estado: os campos do DIFAL aparecem antes do reenvio (#247)', async () => {
   const chamadas: unknown[][] = []
   acoes = { ...acoes, previsualizarNfePropriaAction: async () => ({ ...previaSemRenave, exigeDifal: false, notas: [recusa237] }),
