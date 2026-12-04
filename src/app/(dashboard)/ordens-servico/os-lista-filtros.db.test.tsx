@@ -1,7 +1,7 @@
 // Lista e filtros de Ordens de serviço com os grupos visíveis (#475). O sócio de A (grupos A1 e A2) vê as
-// lojas e os mecânicos dos dois no filtro e as OS dos dois na lista; a Conta B não entra em nada. O diálogo
-// "Abrir OS" segue o grupo ativo. Página renderizada contra o banco (paginaPorConta): sessão e cookie são a
-// fronteira simulada; grupos, lojas, pessoas, OS e consultas rodam de verdade.
+// lojas e os mecânicos dos dois no filtro e as OS dos dois na lista. A Conta B não aparece na lista nem nos
+// filtros de loja e de mecânico; o diálogo "Abrir OS" segue o grupo ativo. Página renderizada contra o banco
+// (paginaPorConta): sessão e cookie são a fronteira simulada; grupos, lojas, pessoas, OS e consultas rodam de verdade.
 import { before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
