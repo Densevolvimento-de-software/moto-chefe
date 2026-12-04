@@ -74,6 +74,12 @@ const pedidoEdicao = (campos: { nome?: string; email: string; papel: string; loj
   modulosExtras: [], modulosBloqueados: [],
   ...campos,
 })
+// Pedido de edição como o formulário manda: a linha atual, com o que o teste troca por cima.
+const pedidoDe = (atual: { nome: string; email: string; papel: string; loja_id: string | null }, troca: { papel?: string; lojaId?: string | null } = {}) =>
+  pedidoEdicao({
+    nome: atual.nome, email: atual.email, papel: troca.papel ?? atual.papel,
+    lojaId: 'lojaId' in troca ? (troca.lojaId ?? null) : atual.loja_id, gruposAcesso: [],
+  }) as Parameters<Acoes['editarUsuarioAction']>[1]
 
 before(async () => {
   ;({ db, execRows } = await import('@/lib/db'))
@@ -279,13 +285,6 @@ test('admin_rede sem grupo liberado não alcança o vendedor: conceder recebe "U
   assert.equal(await flag(vend), false)
   assert.equal((await logsDe(rede)).length, 0)
 })
-
-// Pedido de edição como o formulário manda: a linha atual, com o que o teste troca por cima.
-const pedidoDe = (atual: { nome: string; email: string; papel: string; loja_id: string | null }, troca: { papel?: string; lojaId?: string | null } = {}) =>
-  pedidoEdicao({
-    nome: atual.nome, email: atual.email, papel: troca.papel ?? atual.papel,
-    lojaId: 'lojaId' in troca ? (troca.lojaId ?? null) : atual.loja_id, gruposAcesso: [],
-  }) as Parameters<Acoes['editarUsuarioAction']>[1]
 
 test('trocar a loja do vendedor zera a permissão de NF', async () => {
   await liberadaSo([contaA.grupoId])
