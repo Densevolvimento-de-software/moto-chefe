@@ -44,8 +44,8 @@ export function gruposDoCabecalhoImpresso(lojas: { id: string; grupoId: string; 
 
 // Filtro de loja das telas com grupo (spec #463): as opções, a escolha da URL e as lojas da consulta saem daqui.
 // Opções: só as ativas do escopo; o grupo entra no nome quando a lista tem lojas de mais de um grupo (história 38).
-// A URL só escolhe entre as opções. Escolha inválida vira [] (a tela mostra o padrão) e a consulta usa o escopo,
-// que inclui as inativas ("Todas as lojas").
+// A URL só escolhe entre as opções: uma loja fora da lista invalida a escolha inteira (tudo ou nada). Escolha inválida
+// vira [] (a tela mostra o padrão) e a consulta usa o escopo, que inclui as inativas ("Todas as lojas").
 export function filtroDeLoja(linhas: LinhaDaLoja[], escopo: string[], pedidas: string[]) {
   const opcoes = rotularLojasDosGrupos(linhas.filter(l => l.ativa && escopo.includes(l.id)))
   const idsOpcoes = opcoes.map(l => l.id)
