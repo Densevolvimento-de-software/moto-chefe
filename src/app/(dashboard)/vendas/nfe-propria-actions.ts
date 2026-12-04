@@ -1081,9 +1081,7 @@ export async function nfePropriaDisponivelAction(motoId: string): Promise<Dispon
     const emissor = await grupoEmissorDaVenda(motoId, v.lojaId)
     if (!emissor || !(await podeUsuarioVerGrupo(usuario, emissor.grupoDaLojaId))) return SEM_EMISSAO
     if (await recusaDaVendaNf(usuario, v, emissor.grupoId)) return SEM_EMISSAO
-    const r = await disponibilidadeDoGrupo(emissor.nome, () => configNotaGateway(emissor.grupoId), podeConfigurarFiscal(usuario.papel))
-    // Grupo de entrada sem configuração: a opção aparece e a prévia explica o que falta.
-    return !r.disponivel && !r.aviso && emissor.outroCnpj ? { ...r, disponivel: true } : r
+    return await disponibilidadeDoGrupo(emissor.nome, () => configNotaGateway(emissor.grupoId), podeConfigurarFiscal(usuario.papel), podeReceberPermissaoNfSaida(usuario.papel), emissor.outroCnpj)
   } catch {
     return { ...SEM_EMISSAO, aviso: 'Não deu para conferir a emissão pelo MOVA agora. Feche e abra de novo.' }
   }

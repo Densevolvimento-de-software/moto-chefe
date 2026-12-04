@@ -9,17 +9,24 @@ export type DisponibilidadeNf = {
 
 export const SEM_EMISSAO: DisponibilidadeNf = { disponivel: false, ambiente: null, aviso: null }
 
+const AVISO_SEM_CONFIG = 'Emissão pelo MOVA não configurada neste grupo. Peça à administração.'
+
 /**
- * Grupo sem configuração não usa o MOVA para emitir: some calado para quem configura; quem só
- * opera ouve que falta pedir à administração (sem ele, o vendedor não tem o que fazer na tela).
- * Configuração que não se lê (credencial que não decifra) é problema a corrigir: vira aviso. O
- * texto do erro não vai à tela, porque pode trazer trecho da credencial.
+ * Grupo sem configuração não emite pelo MOVA: some calado, exceto para o vendedor, que ouve que
+ * falta pedir à administração (sem o aviso ele não tem o que fazer na tela). Grupo de outro CNPJ
+ * (#552) continua com a opção, e a prévia diz o que falta. Credencial que não se lê é problema a
+ * corrigir: vira aviso e bloqueia. O texto do erro não vai à tela, porque pode trazer trecho da
+ * credencial.
  */
 export async function disponibilidadeDoGrupo(
   nomeGrupo: string,
   lerConfig: () => Promise<ConfigNotaGateway | null>,
   /** Só quem configura a nota fiscal tem o item no menu; os outros pedem a quem tem. */
   podeConfigurar: boolean,
+  /** Vendedor com permissão: é quem ouve o aviso de que falta configurar. */
+  ehVendedor: boolean,
+  /** Grupo de entrada de outro CNPJ (#552): a opção aparece mesmo sem configuração. */
+  outroCnpj: boolean,
 ): Promise<DisponibilidadeNf> {
   let cfg: ConfigNotaGateway | null
   try {
@@ -29,5 +36,5 @@ export async function disponibilidadeDoGrupo(
     return { ...SEM_EMISSAO, aviso: `Credencial da Nota Gateway de ${nomeGrupo} com problema. ${passo}` }
   }
   if (cfg) return { disponivel: true, ambiente: cfg.ambiente, aviso: null }
-  return podeConfigurar ? SEM_EMISSAO : { ...SEM_EMISSAO, aviso: `Emissão pelo MOVA não configurada neste grupo. Peça à administração.` }
+  return { disponivel: outroCnpj, ambiente: null, aviso: ehVendedor ? AVISO_SEM_CONFIG : null }
 }
