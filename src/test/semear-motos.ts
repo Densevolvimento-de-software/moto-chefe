@@ -14,8 +14,7 @@ export async function semearContaComMotos(tx: Executor, prefixo: string, nome: s
   const socioId = await semearUsuario(tx, base, { papel: 'admin_socio', rotulo: 'socio', semLoja: true, comGrupo: true })
   const modeloId = await semearModelo(tx, prefixo + ' ' + nome)
   const novaMoto = (sufixo: string, lojaId = base.lojaId, disp = 'disponivel') =>
-    idDoInsert(tx, sql`insert into motos (chassi, modelo_id, loja_id, cor, nota_fiscal_entrada, status, disponibilidade)
-      values (${`${prefixo}${nome}${sufixo}`}, ${modeloId}, ${lojaId}, 'CINZA', ${'NF' + nome + '77'}, 'montada', ${disp}::disponibilidade_moto) returning id`)
+    inserirMoto(tx, { chassi: `${prefixo}${nome}${sufixo}`, modeloId, lojaId, nota: 'NF' + nome + '77', disponibilidade: disp })
   return {
     base, outro, auxId, socioId, novaMoto,
     socio: { id: socioId, papel: 'admin_socio', lojaId: null, gruposAcesso: [base.grupoId, outro.grupoId], contaId: base.contaId },
@@ -24,11 +23,16 @@ export async function semearContaComMotos(tx: Executor, prefixo: string, nome: s
   }
 }
 
+// O único INSERT de moto dos testes de semeadura: o modelo, a loja, a nota e a disponibilidade vêm de quem chama.
+type DadosDaMoto = { chassi: string; modeloId: string; lojaId: string; nota: string; disponibilidade: string; precoCompra?: number }
+const inserirMoto = (tx: Executor, m: DadosDaMoto) =>
+  idDoInsert(tx, sql`insert into motos (chassi, modelo_id, loja_id, cor, nota_fiscal_entrada, status, disponibilidade, preco_compra)
+    values (${m.chassi}, ${m.modeloId}, ${m.lojaId}, 'CINZA', ${m.nota}, 'montada', ${m.disponibilidade}::disponibilidade_moto, ${m.precoCompra ?? null}) returning id`)
+
 // Moto montada e disponível numa loja, com modelo próprio. O chassi é prefixo + marca + sufixo aleatório.
 export async function semearMotoNaLoja(tx: Executor, prefixo: string, lojaId: string, marca = '') {
   const modeloId = await semearModelo(tx, `M${prefixo}-${randomUUID().slice(0, 8)}`)
   const chassi = `${prefixo}${marca}${randomUUID().replace(/-/g, '').slice(0, 12).toUpperCase()}`
-  await tx.execute(sql`insert into motos (chassi, modelo_id, loja_id, cor, nota_fiscal_entrada, status, disponibilidade, preco_compra)
-    values (${chassi}, ${modeloId}, ${lojaId}, 'CINZA', '1', 'montada', 'disponivel', 1000)`)
+  await inserirMoto(tx, { chassi, modeloId, lojaId, nota: '1', disponibilidade: 'disponivel', precoCompra: 1000 })
   return chassi
 }
