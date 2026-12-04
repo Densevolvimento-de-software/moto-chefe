@@ -8,11 +8,11 @@ export type LinhaDaLoja = { id: string; nome: string; cidade: string; grupoId: s
 export type LinhaComGrupo = { nome: string; grupoId: string; grupoNome: string }
 
 // Conta por grupoId: grupos.nome não é único, então dois grupos de mesmo nome são dois grupos.
-export function variosGruposEm(grupoIds: string[]) {
+function variosGruposEm(grupoIds: string[]) {
   return new Set(grupoIds).size > 1
 }
 
-export function rotulo(nome: string, grupoNome: string, variosGrupos: boolean) {
+function rotulo(nome: string, grupoNome: string, variosGrupos: boolean) {
   return variosGrupos ? `${nome} (${grupoNome})` : nome
 }
 
