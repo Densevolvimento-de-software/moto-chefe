@@ -3,7 +3,7 @@ import type { AnyPgColumn } from 'drizzle-orm/pg-core'
 import { db } from '@/lib/db'
 import { cargos, lojas, usuarios } from '@/lib/db/schema'
 import { lojasDoGrupo, usuarioOuLojaDaConta } from '@/lib/conta'
-import { listarGruposVisiveis } from '@/lib/grupo'
+import { getGrupoAtivo, listarGruposVisiveis, visaoSoDoGrupoAtivo } from '@/lib/grupo'
 import { papelEfetivoSql } from '@/lib/papel-efetivo'
 import { pessoasComGrupo } from '@/lib/usuarios-dos-grupos-visiveis'
 
@@ -58,7 +58,24 @@ export async function listarUsuariosDosGruposVisiveis(
   filtro: { papeis?: readonly Papel[] } = {},
   exec: Executor = db,
 ) {
-  const grupos = await listarGruposVisiveis(usuario, undefined, exec)
+  return usuariosDosGrupos(await listarGruposVisiveis(usuario, undefined, exec), filtro, exec)
+}
+
+// Pessoas da tela com filtro de grupo: admin_geral vê as do grupo ativo (visaoSoDoGrupoAtivo, em grupo.ts).
+export async function listarUsuariosDaVisao(
+  usuario: UsuarioDosGrupos,
+  filtro: { papeis?: readonly Papel[] } = {},
+  exec: Executor = db,
+) {
+  const grupos = visaoSoDoGrupoAtivo(usuario)
+    ? [await getGrupoAtivo(usuario)]
+    : await listarGruposVisiveis(usuario, undefined, exec)
+  return usuariosDosGrupos(grupos, filtro, exec)
+}
+
+type Grupo = Awaited<ReturnType<typeof listarGruposVisiveis>>[number]
+
+async function usuariosDosGrupos(grupos: Grupo[], filtro: { papeis?: readonly Papel[] }, exec: Executor) {
   if (grupos.length === 0) return []
   const linhas = await exec
     .select({ id: usuarios.id, nome: usuarios.nome, lojaId: usuarios.lojaId, grupoDaLoja: lojas.grupoId, gruposAcesso: usuarios.gruposAcesso })

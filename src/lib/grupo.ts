@@ -2,7 +2,7 @@ import { cache } from 'react'
 import { cookies } from 'next/headers'
 import { db } from '@/lib/db'
 import { grupos, lojas } from '@/lib/db/schema'
-import { eq, and, inArray } from 'drizzle-orm'
+import { eq, and } from 'drizzle-orm'
 import { transferenciaEntreGruposLigada } from '@/lib/transferencia-grupos'
 import {
   aprovaEmGrupoExtra,
@@ -12,6 +12,8 @@ import {
 } from '@/lib/aprovacao-permissao'
 import { grupoNoEscopo } from '@/lib/conta'
 import { escolherGrupoPadrao, gruposVisiveis, podeVerGrupo, UsuarioSemGrupo, type UsuarioAcessoGrupo } from '@/lib/acesso-grupo'
+import { lojasDosGrupos } from '@/lib/queries/lojas-dos-grupos'
+import type { LinhaDaLoja } from '@/lib/lojas-dos-grupos-visiveis'
 
 // Usuário com o campo de acesso OBRIGATÓRIO (mesmo que null) — diferente de
 // UsuarioAcessoGrupo (regra pura em @/lib/acesso-grupo, campo opcional de
@@ -209,13 +211,28 @@ export async function listarLojaIdsDoGrupoAtivo(
   return rows.map(r => r.id)
 }
 
-// Lojas (inclusive inativas, como listarLojaIdsDoGrupoAtivo) de todos os grupos que a pessoa vê (#473).
-// A Conta fica na regra de listarGruposVisiveis; quem chama não escolhe os grupos.
-export async function listarLojaIdsDosGruposVisiveis(usuario: UsuarioComConta, exec: Leitor = db): Promise<string[]> {
-  const grupos = await listarGruposVisiveis(usuario, undefined, exec)
-  if (grupos.length === 0) return []
-  const rows = await exec.select({ id: lojas.id }).from(lojas).where(inArray(lojas.grupoId, grupos.map(g => g.id)))
-  return rows.map(r => r.id)
+// Telas com filtro de grupo (#473, #474). admin_geral fica no grupo ativo, como antes desta frente
+// (decisão do Luis, 02/12): a regra de grupos visíveis dá a ele todas as Contas.
+export function visaoSoDoGrupoAtivo(usuario: { papel: string }): boolean {
+  return usuario.papel === 'admin_geral'
+}
+
+// Lojas das telas com filtro de grupo. Quem chama não escolhe os grupos: a Conta fica na regra de
+// listarGruposVisiveis. Sem `incluirInativas`, só as ativas (opções do filtro).
+export async function listarLojasDaVisao(
+  usuario: UsuarioComConta,
+  opts: { incluirInativas?: boolean } = {},
+  exec: Leitor = db,
+): Promise<LinhaDaLoja[]> {
+  const gruposIds = visaoSoDoGrupoAtivo(usuario)
+    ? [(await getGrupoAtivo(usuario)).id]
+    : (await listarGruposVisiveis(usuario, undefined, exec)).map(g => g.id)
+  return lojasDosGrupos(gruposIds, opts, exec)
+}
+
+// Ids das lojas da visão, inclusive inativas (como listarLojaIdsDoGrupoAtivo): é o escopo de pedidos, vendas e motos.
+export async function listarLojaIdsDaVisao(usuario: UsuarioComConta, exec: Leitor = db): Promise<string[]> {
+  return (await listarLojasDaVisao(usuario, { incluirInativas: true }, exec)).map(l => l.id)
 }
 
 // ─── Transferência entre grupos ──────────────────────────────────────────────

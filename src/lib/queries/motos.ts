@@ -427,7 +427,7 @@ export async function buscarMoto(usuario: Parameters<typeof daContaDo>[0], id: s
 export type AprovacaoPendente = Awaited<ReturnType<typeof listarAprovacoesPendentes>>[0]
 
 // Motos à venda nas lojas dadas, para a lista de Vendas (#473). Quem chama passa as lojas; a Conta sai
-// delas, porque vêm de listarLojaIdsDosGruposVisiveis.
+// delas, porque vêm de listarLojaIdsDaVisao.
 export async function listarMotosDisponiveisDasLojas(lojaIds: string[]) {
   return db
     .select({

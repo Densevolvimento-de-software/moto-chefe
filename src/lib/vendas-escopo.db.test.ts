@@ -1,12 +1,14 @@
 // Teste de banco da lista de Vendas com grupos visíveis (#473). O sócio de A com dois grupos vê as lojas, os pedidos,
-// as vendas e as motos disponíveis dos dois; o sócio parcial vê só um; a Conta B não entra em nada da Conta A.
+// as vendas e as motos disponíveis dos dois; o sócio parcial vê só um; o admin_geral fica no grupo ativo (decisão do
+// Luis, 02/12); a Conta B não entra em nada da Conta A.
 // Dados gravados de verdade (as consultas leem o banco direto) e apagados no after. Os arquivos do test:db rodam em
 // paralelo no mesmo banco: o prefixo e os CNPJs são deste teste.
-import { after, before, test } from 'node:test'
+import { after, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
-import { apagarContasSemeadas, idDoInsert } from '@/test/semear-conta'
+import { apagarContasSemeadas, idDoInsert, semearUsuario } from '@/test/semear-conta'
 import { semearContaComMotos } from '@/test/semear-motos'
+import { PAPEIS_VENDE } from '@/lib/papeis-vende'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -15,30 +17,42 @@ if (!['localhost', '127.0.0.1'].includes(new URL(url).hostname)) {
 }
 process.env.DATABASE_URL = url
 
+// O grupo ativo do admin lê o cookie; fora de uma requisição, cookies() não existe.
+const mocks = [mock.module('next/headers', { namedExports: { cookies: async () => ({ get: () => undefined }) } })]
+
 const P = 'VE473'
 const ordenado = (ids: string[]) => [...ids].sort()
 
 let db: typeof import('@/lib/db')['db']
-let listarLojaIdsDosGruposVisiveis: typeof import('@/lib/grupo')['listarLojaIdsDosGruposVisiveis']
+let listarLojaIdsDaVisao: typeof import('@/lib/grupo')['listarLojaIdsDaVisao']
 let listarTodosPedidos: typeof import('@/lib/queries/vendas')['listarTodosPedidos']
 let listarVendas: typeof import('@/lib/queries/vendas')['listarVendas']
 let listarMotosDisponiveisDasLojas: typeof import('@/lib/queries/motos')['listarMotosDisponiveisDasLojas']
 let escopoDeLojasVisiveis: typeof import('@/lib/vendas-escopo')['escopoDeLojasVisiveis']
+let listarUsuariosDaVisao: typeof import('@/lib/usuarios-do-grupo')['listarUsuariosDaVisao']
+let lojasDoFiltro: typeof import('@/lib/vendas-relatorio')['lojasDoFiltro']
 
 let a: Awaited<ReturnType<typeof semearContaComMotos>>
 let b: Awaited<ReturnType<typeof semearContaComMotos>>
+let adminGeralA: string
+let vendedorA: string, vendedorB: string
 let pedidoA1: string, pedidoA2: string, pedidoV1: string, pedidoV2: string, vendaA1: string, vendaA2: string, dispA1: string, dispA2: string
 let pedidoB: string, dispB: string
 
 before(async () => {
   ;({ db } = await import('@/lib/db'))
-  ;({ listarLojaIdsDosGruposVisiveis } = await import('@/lib/grupo'))
+  ;({ listarLojaIdsDaVisao } = await import('@/lib/grupo'))
   ;({ listarTodosPedidos, listarVendas } = await import('@/lib/queries/vendas'))
   ;({ listarMotosDisponiveisDasLojas } = await import('@/lib/queries/motos'))
   ;({ escopoDeLojasVisiveis } = await import('@/lib/vendas-escopo'))
+  ;({ listarUsuariosDaVisao } = await import('@/lib/usuarios-do-grupo'))
+  ;({ lojasDoFiltro } = await import('@/lib/vendas-relatorio'))
 
   a = await semearContaComMotos(db, P, 'VA', '47300000000101', '47300000000202')
   b = await semearContaComMotos(db, P, 'VB', '47300000000303', '47300000000404')
+  adminGeralA = await semearUsuario(db, a.base, { papel: 'admin_geral', rotulo: 'geral', comConta: true })
+  vendedorA = await semearUsuario(db, a.base, { papel: 'vendedor', rotulo: 'vend', comConta: true })
+  vendedorB = await semearUsuario(db, b.base, { papel: 'vendedor', rotulo: 'vend', comConta: true })
 
   const pedido = (motoId: string, lojaId: string, vendedorId: string) =>
     idDoInsert(db, sql`insert into pedidos_venda (moto_id, loja_id, vendedor_id) values (${motoId}, ${lojaId}, ${vendedorId}) returning id`)
@@ -69,24 +83,25 @@ after(async () => {
   await db.execute(sql`delete from pedidos_venda where loja_id = any(${sql.param(lojasSemeadas)}::uuid[])`)
   await db.execute(sql`delete from motos where chassi like ${P + '%'}`)
   await apagarContasSemeadas(db, { contaIds: [a.base.contaId, b.base.contaId], prefixo: P })
+  mocks.forEach(m => m.restore())
   await (globalThis as { __pgPool?: { end(): Promise<void> } }).__pgPool?.end()
 })
 
 test('sócio de A com dois grupos vê as lojas dos dois; o sócio com um grupo só vê o dele; a Conta B não entra', async () => {
-  assert.deepEqual(ordenado(await listarLojaIdsDosGruposVisiveis(a.socio)), ordenado([a.base.lojaId, a.outro.lojaId]))
-  assert.deepEqual(await listarLojaIdsDosGruposVisiveis(a.socioParcial), [a.base.lojaId])
-  assert.deepEqual(ordenado(await listarLojaIdsDosGruposVisiveis(b.socio)), ordenado([b.base.lojaId, b.outro.lojaId]))
+  assert.deepEqual(ordenado(await listarLojaIdsDaVisao(a.socio)), ordenado([a.base.lojaId, a.outro.lojaId]))
+  assert.deepEqual(await listarLojaIdsDaVisao(a.socioParcial), [a.base.lojaId])
+  assert.deepEqual(ordenado(await listarLojaIdsDaVisao(b.socio)), ordenado([b.base.lojaId, b.outro.lojaId]))
 })
 
 test('lista de vendas do sócio de A: pedidos, vendas e motos disponíveis dos dois grupos; nada da Conta B', async () => {
-  const lojas = await listarLojaIdsDosGruposVisiveis(a.socio)
+  const lojas = await listarLojaIdsDaVisao(a.socio)
   assert.deepEqual(ordenado((await listarTodosPedidos(lojas)).map(p => p.id)), ordenado([pedidoA1, pedidoA2, pedidoV1, pedidoV2]))
   assert.deepEqual(ordenado((await listarVendas({ lojaId: lojas })).map(v => v.id)), ordenado([vendaA1, vendaA2]))
   assert.deepEqual(ordenado((await listarMotosDisponiveisDasLojas(lojas)).map(m => m.id)), ordenado([dispA1, dispA2]))
 })
 
 test('lista de vendas da Conta B: só as lojas dela; a moto e o pedido de A não aparecem', async () => {
-  const lojasDeB = await listarLojaIdsDosGruposVisiveis(b.socio)
+  const lojasDeB = await listarLojaIdsDaVisao(b.socio)
   assert.deepEqual((await listarMotosDisponiveisDasLojas(lojasDeB)).map(m => m.id), [dispB])
   assert.deepEqual((await listarTodosPedidos(lojasDeB)).map(p => p.id), [pedidoB])
 })
@@ -97,4 +112,23 @@ test('escopo da lista: aux_adm vê só a própria loja (#505); sócio vê as loj
   assert.deepEqual(doAux.lojaIdsVisiveis, [])
   const doSocio = await escopoDeLojasVisiveis(a.socio)
   assert.deepEqual(ordenado(doSocio.permitidas), ordenado([a.base.lojaId, a.outro.lojaId]))
+})
+
+test('admin_geral da Conta A: lista de Vendas só com o grupo ativo; nenhuma loja, pedido, venda, moto nem vendedor da Conta B', async () => {
+  const adminA = { id: adminGeralA, papel: 'admin_geral', lojaId: a.base.lojaId, gruposAcesso: [], contaId: a.base.contaId }
+  const { lojaIdsVisiveis } = await escopoDeLojasVisiveis(adminA)
+  assert.deepEqual(lojaIdsVisiveis, [a.base.lojaId])
+  assert.deepEqual(ordenado((await listarTodosPedidos(lojaIdsVisiveis)).map(p => p.id)), ordenado([pedidoA1, pedidoV1]))
+  assert.deepEqual((await listarVendas({ lojaId: lojaIdsVisiveis })).map(v => v.id), [vendaA1])
+  assert.deepEqual((await listarMotosDisponiveisDasLojas(lojaIdsVisiveis)).map(m => m.id), [dispA1])
+  // Vendedores com conta_id: a regra de pertencer ao grupo exige a Conta (ADR-0018).
+  const vendedores = (await listarUsuariosDaVisao(adminA, { papeis: PAPEIS_VENDE })).map(u => u.id)
+  assert.ok(vendedores.includes(vendedorA), 'vendedor de A do grupo ativo aparece')
+  assert.ok(!vendedores.includes(vendedorB), 'vendedor da Conta B não aparece')
+})
+
+test('URL com loja da Conta B: o sócio de A cai na lista padrão; loja do segundo grupo dele continua valendo', async () => {
+  const { permitidas } = await escopoDeLojasVisiveis(a.socio)
+  assert.deepEqual(ordenado(lojasDoFiltro(b.base.lojaId, permitidas)), ordenado(permitidas))
+  assert.deepEqual(lojasDoFiltro(a.outro.lojaId, permitidas), [a.outro.lojaId])
 })

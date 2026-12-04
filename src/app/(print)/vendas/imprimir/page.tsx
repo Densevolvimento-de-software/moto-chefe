@@ -1,8 +1,8 @@
 import { redirect } from 'next/navigation'
 import { getUsuarioLogado } from '@/lib/auth'
 import { usuarioPodeAcessar } from '@/lib/navegacao-servidor'
-import { getGrupoAtivo, listarLojasDoGrupoAtivo } from '@/lib/grupo'
-import { escopoDeLojas } from '@/lib/vendas-escopo'
+import { getGrupoAtivo, listarLojasDaVisao } from '@/lib/grupo'
+import { escopoDeLojasVisiveis } from '@/lib/vendas-escopo'
 import { listarVendas } from '@/lib/queries/vendas'
 import { dataEHoraBrt, dataPuraBr, diaBrt } from '@/lib/data-venda'
 import {
@@ -20,10 +20,11 @@ export default async function VendasImprimirPage({ searchParams }: { searchParam
   if (!usuarioPodeAcessar(usuario, '/vendas') || !podeImprimirRelatorioVendas(usuario.papel)) redirect('/dashboard')
 
   const params = await searchParams
-  const [grupo, { permitidas }, lojasDoGrupo] = await Promise.all([
+  // Mesmo escopo da lista (#473): o papel sai com as lojas que a tela mostrou, inclusive inativas.
+  const [grupo, { permitidas }, lojasDaTela] = await Promise.all([
     getGrupoAtivo(usuario),
-    escopoDeLojas(usuario),
-    listarLojasDoGrupoAtivo(usuario),
+    escopoDeLojasVisiveis(usuario),
+    listarLojasDaVisao(usuario, { incluirInativas: true }),
   ])
   const filtros = filtrosDaLista(params, permitidas, new Date())
   const lojaIds = filtros.lojaId
@@ -33,7 +34,7 @@ export default async function VendasImprimirPage({ searchParams }: { searchParam
   const linhas = filtrarPorConciliacao(vendas, listaDoParametro(params.conc))
   const total = totalDoRelatorio(linhas)
 
-  const nomesLojas = lojasDoGrupo.filter(l => lojaIds.includes(l.id)).map(l => l.nome)
+  const nomesLojas = lojasDaTela.filter(l => lojaIds.includes(l.id)).map(l => l.nome)
   const ativos = [
     `Período: ${dataPuraBr(dataInicio)}${params.ate ? ` a ${dataPuraBr(params.ate)}` : ' em diante'}`,
     nomesLojas.length ? `Loja: ${nomesLojas.join(', ')}` : null,

@@ -4,9 +4,9 @@ import { getUsuarioLogado } from '@/lib/auth'
 import { usuarioPodeAcessar } from '@/lib/navegacao-servidor'
 import { podeEditarVendaDaLoja } from '@/lib/acesso-registro'
 import { podeForcarNoGrupo } from '@/lib/conciliacao-forcar-opcao'
-import { listarLojaIdsDoGrupoAtivo, podeAprovarVendaBaixoValor, podeAprovarPagamentoSensivelNoGrupoAtivo, getGrupoAtivo, contaDoGrupoAtivo } from '@/lib/grupo'
-import { listarUsuariosDosGruposVisiveis } from '@/lib/usuarios-do-grupo'
-import { lojasDosGruposVisiveis } from '@/lib/usuarios-gerenciaveis'
+import { listarLojaIdsDoGrupoAtivo, listarLojasDaVisao, podeAprovarVendaBaixoValor, podeAprovarPagamentoSensivelNoGrupoAtivo, getGrupoAtivo, contaDoGrupoAtivo } from '@/lib/grupo'
+import { listarUsuariosDaVisao } from '@/lib/usuarios-do-grupo'
+import { rotularLojasDosGrupos } from '@/lib/lojas-dos-grupos-visiveis'
 import { PAPEIS_VENDE } from '@/lib/papeis-vende'
 import { listarModelosDaConta } from '@/lib/modelos-da-conta'
 import { listarOrigensAtivasDoGrupo } from '@/lib/queries/origens-venda'
@@ -94,7 +94,7 @@ export default async function VendasPage({
   const lojaIdsGrupoAtivo = isAdmin ? await listarLojaIdsDoGrupoAtivo(usuario) : []
   // Filtro de loja: só as lojas que a pessoa vê. Admin: as dos grupos visíveis; aux_adm: a própria (#505).
   const lojasOpts = isAdmin || usuario.papel === 'aux_adm'
-    ? (await lojasDosGruposVisiveis(usuario)).filter(l => lojaIdsPermitidos.includes(l.id))
+    ? rotularLojasDosGrupos(await listarLojasDaVisao(usuario)).filter(l => lojaIdsPermitidos.includes(l.id))
     : []
 
   // Origem da venda, para efetivar pedido: catálogo do grupo ativo.
@@ -109,7 +109,7 @@ export default async function VendasPage({
     listarVendas(filtros),
     listarMotosDisponiveisDasLojas(lojaIdsVisiveis.length ? lojaIdsVisiveis : lojaValues.length ? lojaValues : [usuario.lojaId ?? '']),
     contaDoGrupoAtivo(usuario).then(c => listarModelosDaConta(c)),
-    listarUsuariosDosGruposVisiveis(usuario, { papeis: PAPEIS_VENDE }),
+    listarUsuariosDaVisao(usuario, { papeis: PAPEIS_VENDE }),
     isAdmin ? listarAprovacoesPendentes(lojaIdsGrupoAtivo) : Promise.resolve([]),
     // Todas as linhas de aprovacoesPendentes pertencem ao grupo ativo (lojaIdsGrupoAtivo),
     // então uma checagem com qualquer loja dele já vale pra todas — ver podeAprovarVendaBaixoValor.
