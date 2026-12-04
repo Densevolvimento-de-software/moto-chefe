@@ -1,7 +1,7 @@
 import { db } from '@/lib/db'
 import { usuarioOuLojaDaConta } from '@/lib/conta'
 import { usuarios, lojas, grupos } from '@/lib/db/schema'
-import { and, asc, eq, inArray } from 'drizzle-orm'
+import { and, asc, eq, inArray, type SQL } from 'drizzle-orm'
 import { ehGestorDeUsuarios, podeGerenciar, type CadastroGestao, type Gestor } from '@/lib/gestao-usuarios'
 
 type Exec = Pick<typeof db, 'select'>
@@ -50,6 +50,12 @@ export async function listarUsuariosGerenciaveis(
   }))
 }
 
+// Registro por id dentro da Conta do gestor: filtro de toda leitura e gravação por id (AGENTS.md, "Multi-grupo").
+// `conta` null só para admin_geral, que vê todas as Contas.
+export function porIdDaConta(id: string, conta: string | null): SQL | undefined {
+  return conta ? and(eq(usuarios.id, id), usuarioOuLojaDaConta(conta)) : eq(usuarios.id, id)
+}
+
 // Estado gravado do alvo, lido no servidor: a tela não decide quem está no alcance.
 // A Conta do gestor entra no `where`: o registro de outra Conta nem é lido (AGENTS.md, "Multi-grupo").
 // `null` só para admin_geral, que vê todas as Contas.
@@ -61,7 +67,7 @@ export async function cadastroAtual(id: string, exec: Exec, contaId: string | nu
       aprovaPagamentoSensivel: usuarios.aprovaPagamentoSensivel, cargoId: usuarios.cargoId, emiteNfSaida: usuarios.emiteNfSaida,
     })
     .from(usuarios).leftJoin(lojas, eq(usuarios.lojaId, lojas.id))
-    .where(contaId ? and(eq(usuarios.id, id), usuarioOuLojaDaConta(contaId)) : eq(usuarios.id, id))
+    .where(porIdDaConta(id, contaId))
     .limit(1)
   if (!u) return null
   return { ...u, gruposAcesso: u.gruposAcesso ?? [], gruposAprovacao: u.gruposAprovacao ?? [], modulosExtras: u.modulosExtras ?? [], modulosBloqueados: u.modulosBloqueados ?? [] }

@@ -4,7 +4,6 @@ import { usuarios, grupos, gruposLiberados } from '@/lib/db/schema'
 import { and, eq, sql, inArray, ne, or } from 'drizzle-orm'
 import { clienteSupabaseAdmin } from '@/lib/supabase/admin'
 import { LOGIN_NAO_CRIADO, criarLoginComCadastro } from '@/lib/supabase/criar-login'
-import { usuarioOuLojaDaConta } from '@/lib/conta'
 import { contaDoEditor, getGrupoIdDaLoja, UsuarioSemGrupo } from '@/lib/grupo'
 import { gestorDaSessao } from '@/lib/gestor-da-sessao'
 import { COM_HISTORICO, categorizaParaGravar, ehGestorDeUsuarios, podeExcluir, podeGerenciar, recusaDaGravacao } from '@/lib/gestao-usuarios'
@@ -14,7 +13,7 @@ import { MENSAGEM_LIBERACAO_DESLIGADA } from '@/lib/liberacao-gradual-regra'
 import { CHAVE_NF_SAIDA_VENDEDOR } from '@/lib/liberacao-gradual-lista'
 import { recusaDoAlvoNfSaida, recusaDoPedidoNfSaida } from '@/lib/nf-saida-vendedor'
 import { ehUuid } from '@/lib/uuid'
-import { cadastroAtual, cadastroPedido } from '@/lib/usuarios-gerenciaveis'
+import { cadastroAtual, cadastroPedido, porIdDaConta } from '@/lib/usuarios-gerenciaveis'
 import { cargoParaGravar, nomesDosCargos } from '@/lib/cargos'
 import { guardaAcessoAGrupos, guardaAprovacao, papelDasListas } from '@/lib/listas-do-cadastro'
 import { aprovacoesForaDoAlcance, sincronizarGruposLiberados, type MudancaLiberacao } from '@/lib/grupos-liberados-admin'
@@ -296,7 +295,7 @@ export async function editarUsuarioAction(id: string, dados: {
         modulosExtras:     filtrarIdsValidos(dados.modulosExtras),
         modulosBloqueados: filtrarIdsValidos(dados.modulosBloqueados),
         cargoId: cargo.cargoId,
-      }).where(conta ? and(eq(usuarios.id, id), usuarioOuLojaDaConta(conta)) : eq(usuarios.id, id))
+      }).where(porIdDaConta(id, conta))
 
       if (dados.novaSenha?.trim()) {
         await tx.execute(sql`
@@ -349,7 +348,7 @@ export async function alternarAtivoUsuarioAction(id: string, ativo: boolean): Pr
     if (!atual) throw new Recusa('Usuário não encontrado')
     exigir(recusaDaGravacao(admin, atual, { ...atual, ativo }))
     const [alvo] = await db.update(usuarios).set({ ativo })
-      .where(conta ? and(eq(usuarios.id, id), usuarioOuLojaDaConta(conta)) : eq(usuarios.id, id))
+      .where(porIdDaConta(id, conta))
       .returning(colunasAlvo)
     if (alvo) await registrarPermissao(admin.id, alvo, { acao: ativo ? 'ativado' : 'desativado' })
     revalidatePath('/admin/usuarios')
@@ -425,7 +424,7 @@ export async function concederNfSaidaAction(id: string, ligado: boolean): Promis
     if (!liberada) throw new Recusa(MENSAGEM_LIBERACAO_DESLIGADA)
     if (atual.emiteNfSaida === ligado) return
     const [alvo] = await db.update(usuarios).set({ emiteNfSaida: ligado })
-      .where(conta ? and(eq(usuarios.id, id), usuarioOuLojaDaConta(conta)) : eq(usuarios.id, id))
+      .where(porIdDaConta(id, conta))
       .returning(colunasAlvo)
     if (alvo) await registrarPermissao(admin.id, alvo, { acao: ligado ? 'nf_saida_concedida' : 'nf_saida_revogada' })
     revalidatePath('/admin/usuarios')
