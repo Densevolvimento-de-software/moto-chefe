@@ -388,16 +388,17 @@ test('id que não é UUID recebe "Usuário não encontrado", igual a id inexiste
   assert.equal((await logsDe(socio)).length, 0)
 })
 
-test('editar o cadastro sem trocar loja nem papel não altera a permissão de NF', async () => {
+test('editar o cadastro sem trocar loja nem papel mantém a permissão de NF, mesmo que o pedido mande o valor oposto', async () => {
   await liberadaSo([contaA.grupoId])
   const socio = await socioDe(contaA)
   const vend = await vendedorDe(contaA)
   logado(socio)
-  assert.deepEqual(await concede(vend, true), { ok: true })
-  const atual = await linha(vend)
-  const dados = pedidoEdicao({ nome: `Nome novo ${u()}`, email: atual.email as string, papel: 'vendedor', lojaId: contaA.lojaId, gruposAcesso: [] })
-  assert.deepEqual(await acoes.editarUsuarioAction(vend, dados as Parameters<Acoes['editarUsuarioAction']>[1]), { ok: true })
-  assert.equal(await flag(vend), true)
+  for (const ligada of [true, false]) {
+    await db.execute(sql`update usuarios set emite_nf_saida = ${ligada} where id = ${vend}`)
+    const forjado = { ...pedidoDe(await linha(vend)), nome: `Nome novo ${u()}`, emiteNfSaida: !ligada }
+    assert.deepEqual(await acoes.editarUsuarioAction(vend, forjado as Parameters<Acoes['editarUsuarioAction']>[1]), { ok: true }, `permissão gravada ${ligada}`)
+    assert.equal(await flag(vend), ligada, `permissão gravada ${ligada}; o pedido mandou ${!ligada}`)
+  }
 })
 
 test('sem login, a ação redireciona para o login e nada é gravado', async () => {
