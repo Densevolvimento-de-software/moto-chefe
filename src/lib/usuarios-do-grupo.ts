@@ -1,9 +1,11 @@
 import { and, eq, inArray, or, sql, type SQL } from 'drizzle-orm'
 import type { AnyPgColumn } from 'drizzle-orm/pg-core'
 import { db } from '@/lib/db'
-import { cargos, usuarios } from '@/lib/db/schema'
+import { cargos, lojas, usuarios } from '@/lib/db/schema'
 import { lojasDoGrupo, usuarioOuLojaDaConta } from '@/lib/conta'
+import { listarGruposVisiveis } from '@/lib/grupo'
 import { papelEfetivoSql } from '@/lib/papel-efetivo'
+import { pessoasComGrupo } from '@/lib/usuarios-dos-grupos-visiveis'
 
 type Executor = Pick<typeof db, 'select'>
 type Papel = (typeof usuarios.papel.enumValues)[number]
@@ -28,20 +30,42 @@ export const usuarioDoEscopo = ({ contaId, grupoLiberado }: { contaId: string; g
 /** Papel extra conta como o principal na lista do grupo: o usuário tem algum desses papéis em papeis_extras. */
 export const papelExtraEm = (papeis: readonly string[], u: { papeisExtras: AnyPgColumn } = usuarios) => sql`${u.papeisExtras} && ${sql.param([...papeis])}::text[]`
 
+// Cargo conta pelo papel base e papel extra conta como o principal: senão o filtro esconde quem vende de fato.
+const filtroDePapeis = (papeis?: readonly Papel[]) => papeis
+  ? or(sql`(${papelEfetivoSql()})::text = any(${sql.param([...papeis])}::text[])`, papelExtraEm(papeis))
+  : undefined
+
 export async function listarUsuariosDoGrupo(
   grupoId: string,
   filtro: { papeis?: readonly Papel[]; usuarioId?: string } = {},
   exec: Executor = db,
 ): Promise<{ id: string; nome: string; lojaId: string | null }[]> {
-  // Cargo conta pelo papel base e papel extra conta como o principal: senão o filtro esconde
-  // quem vende de fato. Só ativos: a lista alimenta filtros e a escolha de quem criar um registro.
-  const doPapel = filtro.papeis
-    ? or(sql`(${papelEfetivoSql()})::text = any(${sql.param([...filtro.papeis])}::text[])`, papelExtraEm(filtro.papeis))
-    : undefined
+  // Só ativos: a lista alimenta filtros e a escolha de quem criar um registro.
   return exec
     .select({ id: usuarios.id, nome: usuarios.nome, lojaId: usuarios.lojaId })
     .from(usuarios)
     .leftJoin(cargos, eq(cargos.id, usuarios.cargoId))
-    .where(and(usuarioDoGrupo(grupoId), eq(usuarios.ativo, true), doPapel, filtro.usuarioId ? eq(usuarios.id, filtro.usuarioId) : undefined))
+    .where(and(usuarioDoGrupo(grupoId), eq(usuarios.ativo, true), filtroDePapeis(filtro.papeis), filtro.usuarioId ? eq(usuarios.id, filtro.usuarioId) : undefined))
     .orderBy(usuarios.nome)
+}
+
+type UsuarioDosGrupos = Parameters<typeof listarGruposVisiveis>[0]
+
+// Pessoas (#471) de TODOS os grupos que o usuário vê. O conjunto sai do usuário, pela mesma regra
+// da tela (listarGruposVisiveis), e não de quem chama: a Conta não depende de quem escolhe a lista.
+export async function listarUsuariosDosGruposVisiveis(
+  usuario: UsuarioDosGrupos,
+  filtro: { papeis?: readonly Papel[] } = {},
+  exec: Executor = db,
+) {
+  const grupos = await listarGruposVisiveis(usuario, undefined, exec)
+  if (grupos.length === 0) return []
+  const linhas = await exec
+    .select({ id: usuarios.id, nome: usuarios.nome, lojaId: usuarios.lojaId, grupoDaLoja: lojas.grupoId, gruposAcesso: usuarios.gruposAcesso })
+    .from(usuarios)
+    .leftJoin(cargos, eq(cargos.id, usuarios.cargoId))
+    .leftJoin(lojas, eq(lojas.id, usuarios.lojaId))
+    .where(and(or(...grupos.map(g => usuarioDoGrupo(g.id))), eq(usuarios.ativo, true), filtroDePapeis(filtro.papeis)))
+    .orderBy(usuarios.nome)
+  return pessoasComGrupo(linhas.map(l => ({ ...l, gruposAcesso: l.gruposAcesso ?? [] })), grupos)
 }
