@@ -37,7 +37,11 @@ export function paginaPorConta(prefixo: string) {
   let sessao: Record<string, unknown> = {}
   let grupoNoCookie: string | undefined
   const mocks = [
-    mock.module('@/lib/auth', { namedExports: { getUsuarioLogado: async () => sessao } }),
+    mock.module('@/lib/auth', { namedExports: {
+      getUsuarioLogado: async () => sessao,
+      // Cópia da regra de temPapel (src/lib/auth.ts): o mock troca o módulo inteiro, então a função real não entra.
+      temPapel: (usuario: { papel: string; papeisExtras?: string[] | null }, papel: string) => usuario.papel === papel || (usuario.papeisExtras ?? []).includes(papel),
+    } }),
     mock.module('next/headers', { namedExports: { cookies: async () => ({ get: (nome: string) => (nome === 'grupoAtivo' && grupoNoCookie ? { value: grupoNoCookie } : undefined) }) } }),
     mock.module('next/navigation', { namedExports: {
       redirect: (destino: string) => { throw new Error(`redirect ${destino}`) },
