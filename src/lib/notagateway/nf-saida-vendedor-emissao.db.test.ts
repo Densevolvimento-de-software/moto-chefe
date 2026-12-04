@@ -658,6 +658,20 @@ test('reenvio do vendedor sem contrato assinado: a IE corrigida não chega à ve
   assert.equal(payloads.length, enviadasAntes)
 })
 
+test('reenvio do vendedor com IE nova e observação recusada: a recusa vem antes da gravação e a IE da venda fica como estava (critério 8)', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  logado(f.vendedorId)
+  network()
+  assert.equal((await emitir(f.motoId)).ok, true)
+  await recusarNota(await notaDaVenda(f.saleId), 'Denegada', '302 - Uso Denegado')
+  const ieDaVenda = async () => (await execRows(sql`select cliente_indicador_ie, cliente_inscricao_estadual from vendas where id = ${f.saleId}`))[0]
+  const antes = await ieDaVenda()
+  const pedido = { ieComprador: { clienteIndicadorIe: 'contribuinte', clienteInscricaoEstadual: '123456789' } } as CorrecaoNf
+  assert.equal(erroDe(await actions.corrigirEReenviarNfAction(f.motoId, pedido, null, undefined, 'Observação sintética')), FRASE_SO_IE)
+  assert.deepEqual(await ieDaVenda(), antes)
+})
+
 test('consultar nota: a venda de outra loja do mesmo grupo recebe "Nota não encontrada" mesmo sem configuração do grupo (a permissão vem antes)', async () => {
   const f = await cenario()
   await ligarChave(f.grupoId)
