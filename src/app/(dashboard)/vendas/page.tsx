@@ -107,9 +107,9 @@ export default async function VendasPage({
   const origensPorLojaDaTela = await origensPorLojaDaVisao(lojasDasOrigens)
   const filtros = filtrosDaLista(params, filtroLoja.lojaIds, new Date())
   const { lojaId: lojaIdsDaConsulta, dataInicio } = filtros
-  // Lista do diálogo Criar pedido: as motos do grupo ativo, como na dev (spec #463, "Escopo de ações").
-  // Sem loja no grupo ativo, cai nas lojas da consulta e, sem elas, na loja do usuário; sem nenhuma, a lista vai vazia.
-  const lojasDoDialogo = lojaIdsGrupoAtivo.length ? lojaIdsGrupoAtivo : lojaIdsDaConsulta.length ? lojaIdsDaConsulta : usuario.lojaId ? [usuario.lojaId] : []
+  // Lista do diálogo Criar pedido: admin vê as motos do grupo ativo (spec #463, "Escopo de ações"), sem cair nas
+  // lojas de outros grupos da visão; sem loja no grupo ativo, a lista fica vazia. Quem não é admin segue a consulta.
+  const lojasDoDialogo = isAdmin ? lojaIdsGrupoAtivo : lojaIdsDaConsulta.length ? lojaIdsDaConsulta : usuario.lojaId ? [usuario.lojaId] : []
 
   const [pedidos, vendasDoBanco, motosDisponiveis, modelosOpts, vendedoresOpts, aprovacoesPendentes, podeAprovarValorMinimo] = await Promise.all([
     // Contador de pedidos pendentes segue a loja escolhida (spec #463, "Os números da tela seguem a loja escolhida").

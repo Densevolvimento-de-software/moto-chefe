@@ -426,8 +426,8 @@ export async function buscarMoto(usuario: Parameters<typeof daContaDo>[0], id: s
 
 export type AprovacaoPendente = Awaited<ReturnType<typeof listarAprovacoesPendentes>>[0]
 
-// Motos à venda nas lojas dadas, para o diálogo Criar pedido (#473). Quem chama passa lojas da Conta do usuário
-// (as do grupo ativo, ou as da consulta); esta função não filtra por Conta (issue 551).
+// Motos à venda nas lojas dadas, para o diálogo Criar pedido (#473). Quem chama passa lojas da Conta do usuário:
+// as do grupo ativo, para admin; as da consulta, para os demais. Esta função não filtra por Conta (issue 551).
 export async function listarMotosDisponiveisDasLojas(lojaIds: string[]) {
   if (lojaIds.length === 0) return []
   return db
