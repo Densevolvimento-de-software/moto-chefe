@@ -8,7 +8,6 @@ import { sql } from 'drizzle-orm'
 import { idDoInsert, semearContaBase, semearGrupo, semearLoja, semearModelo, semearUsuario, type Base } from '@/test/semear-conta'
 import { paginaPorConta } from '@/test/pagina-por-conta'
 import { cabecalhoDaImpressao } from '@/test/cabecalho-impressao'
-// Nome cru da loja, sem o grupo: a Conta de teste tem um grupo só, então a tela imprime só o nome.
 import { nomeDaLoja, nomeDoGrupo } from '@/test/nomes-de-loja-e-grupo'
 
 const url = process.env.TEST_DATABASE_URL
@@ -79,6 +78,7 @@ async function cenario() {
   await venda(c.lojaId, vendedorA, { cliente: 'Cliente C1 da rede', valor: 300 })
   await db.execute(sql`insert into grupos_liberados (usuario_id, grupo_id, liberado_por) values (${redeC}, ${a.grupoId}, ${socioA})`)
 
+  // Nome cru da loja, sem o grupo: a Conta de teste tem um grupo só, então a tela imprime só o nome.
   const nomes = {
     lojaA1: await nomeDaLoja(a.lojaId), lojaA2: await nomeDaLoja(a2Id), lojaB: await nomeDaLoja(b.lojaId),
     grupoA: await nomeDoGrupo(a.grupoId), lojaG2: await nomeDaLoja(g2.lojaId), grupoG2: await nomeDoGrupo(g2.grupoId),
