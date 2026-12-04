@@ -25,7 +25,6 @@ let osA1: string, osA2: string, osB: string, osC: string
 // Grupo C da Conta A: o sócio não o vê (fora de grupos_acesso).
 let grupoC: Awaited<ReturnType<typeof semearGrupo>>
 
-const linhas = (q: ReturnType<typeof sql>) => execRows(q)
 const ids = (xs: { id: string }[]) => ordenado(xs.map(x => x.id))
 
 type Params = { loja?: string; mecanico?: string; de?: string; ate?: string }
@@ -54,7 +53,7 @@ before(async () => {
   const grupo2 = await semearGrupo(db, A.contaId, { prefixo: P, nome: 'A2', cnpj: '47500000000202' })
   grupoA2 = grupo2.grupoId
   lojaA2 = grupo2.lojaId
-  grupoNomeA2 = (await linhas(sql`select nome from grupos where id = ${grupoA2}`))[0].nome
+  grupoNomeA2 = (await execRows(sql`select nome from grupos where id = ${grupoA2}`))[0].nome
   socioId = await semearUsuario(db, A, { papel: 'admin_socio', rotulo: 'socio', semLoja: true, comGrupo: true, comConta: true })
   auxId = await semearUsuario(db, A, { papel: 'aux_adm', rotulo: 'aux', comConta: true })
   mecA1 = await semearUsuario(db, A, { papel: 'mecanico', rotulo: 'mecA1', comConta: true })
