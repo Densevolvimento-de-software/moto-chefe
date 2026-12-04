@@ -153,6 +153,9 @@ test('pessoas dos grupos visíveis (#471): um grupo igual à lista de hoje; dois
     assert.deepEqual(await nomes(socioCentro, ['vendedor']), ['Bia Centro', 'Caio Sul com acesso ao Centro'],
       'grupo Sul fora do conjunto: Ana sai; Caio entra pelo acesso ao Centro')
     assert.deepEqual(await nomes(socioSemGrupo, ['vendedor']), [], 'sem grupo visível: lista vazia')
+    const socioOutraConta: Usuario = { papel: 'admin_socio', contaId: outraConta.id, lojaId: lojaX.id, gruposAcesso: [], gruposLiberados: [{ grupoId: grupoSul.id }] }
+    assert.deepEqual(await nomes(socioOutraConta, ['vendedor']), ['Fábio de outra Conta com acesso ao Sul'],
+      'sócio de outra Conta com grupo da Sul marcado como liberado: não recebe ninguém da Sul')
     throw new Desfazer()
   }), Desfazer)
 })
