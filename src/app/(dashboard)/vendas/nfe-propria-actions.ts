@@ -689,6 +689,13 @@ export async function transmitirNfePropriaAction(
       transporteValidado = t.dados
     }
     if (!e.regra) return { ok: false, error: 'Regra fiscal do grupo não cadastrada' }
+    // Depois de uma recusa, o vendedor reenvia só a IE: o resto é da administração (#535).
+    if (!podeOperarNfSaida(usuario.papel)) {
+      const notas = await db.select({ status: notasFiscaisSaida.status }).from(notasFiscaisSaida).where(and(
+        eq(notasFiscaisSaida.vendaId, e.venda.id), eq(notasFiscaisSaida.ambiente, e.cfg.ambiente)))
+      const recusa = notas.some(n => ehRecusada(n.status)) ? recusaCamposFiscaisDoVendedor({ renave, transporte, observacao, difal, anoNota }) : null
+      if (recusa) return { ok: false, error: recusa }
+    }
 
     if (e.cfg.ambiente === 'Producao') {
       if (e.venda.notaFiscalSaida) return { ok: false, error: `Esta venda já tem a NF ${e.venda.notaFiscalSaida}` }

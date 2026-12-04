@@ -477,6 +477,20 @@ test('transmitir com NF viva em produção: o envio acompanha a nota que existe 
   assert.equal(await notasGravadas(f.saleId), 1)
 })
 
+test('emissão nova do vendedor depois de uma recusa: RENAVE, transporte, observação, DIFAL ou ano recebem a frase da IE; nada sai', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  logado(f.vendedorId)
+  const { payloads } = network()
+  assert.equal((await emitir(f.motoId)).ok, true)
+  await recusarNota(await notaDaVenda(f.saleId), 'Negada', '539 - Duplicidade')
+  const enviadasAntes = payloads.length
+  assert.equal(erroDe(await actions.transmitirNfePropriaAction(f.motoId, null, undefined, 'Observação sintética', null, null)), FRASE_SO_IE)
+  assert.equal(erroDe(await actions.transmitirNfePropriaAction(f.motoId, null, undefined, null, { aliquotaInterna: '18', fcp: '' }, null)), FRASE_SO_IE)
+  assert.equal(payloads.length, enviadasAntes)
+  assert.equal(await notasGravadas(f.saleId), 1)
+})
+
 test('sem contrato assinado nem liberação de exceção, a transmissão da NF própria é recusada e nada sai (critério 7)', async () => {
   const f = await cenario()
   await ligarChave(f.grupoId)
