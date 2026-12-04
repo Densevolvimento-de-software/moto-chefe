@@ -4,6 +4,9 @@ import { getUsuarioLogado } from '@/lib/auth'
 import { usuarioPodeAcessar } from '@/lib/navegacao-servidor'
 import { podeEditarVendaDaLoja } from '@/lib/acesso-registro'
 import { podeForcarNoGrupo } from '@/lib/conciliacao-forcar-opcao'
+import { liberadaParaLoja } from '@/lib/liberacao-gradual'
+import { CHAVE_NF_SAIDA_VENDEDOR } from '@/lib/liberacao-gradual-lista'
+import { lojaComPermissaoNf, podeReceberPermissaoNfSaida } from '@/lib/nf-saida-vendedor'
 import { listarLojasDoGrupoAtivo, podeAprovarVendaBaixoValor, podeAprovarPagamentoSensivelNoGrupoAtivo, getGrupoAtivo, contaDoGrupoAtivo } from '@/lib/grupo'
 import { listarUsuariosDoGrupo } from '@/lib/usuarios-do-grupo'
 import { PAPEIS_VENDE } from '@/lib/papeis-vende'
@@ -91,6 +94,11 @@ export default async function VendasPage({
   if (!usuarioPodeAcessar(usuario, '/vendas')) redirect('/dashboard')
   const isAdmin = ehAdminDeLojas(usuario.papel)
   const podeConciliacao = podeGerirConciliacao(usuario.papel)
+  // Só o vendedor tem a permissão: a liberação só é lida para ele, sem custo nas outras telas.
+  const lojaComNf = lojaComPermissaoNf({
+    papel: usuario.papel, emiteNfSaida: usuario.emiteNfSaida, lojaId: usuario.lojaId ?? null,
+    liberadaNaLoja: usuario.lojaId && podeReceberPermissaoNfSaida(usuario.papel) && usuario.emiteNfSaida ? await liberadaParaLoja(CHAVE_NF_SAIDA_VENDEDOR, usuario.lojaId) : false,
+  })
 
   const { lojaIdsGrupo, permitidas: lojaIdsPermitidos } = await escopoDeLojas(usuario)
 
@@ -252,7 +260,7 @@ export default async function VendasPage({
           dataFimInicial={params.ate ?? ''}
           podeConciliacao={podeConciliacao}
         />
-        <VendasTable vendas={vendasList} papel={usuario.papel} podeForcar={podeForcar} lojasEditaveis={lojasEditaveis} vendedores={vendedoresOpts} origens={origens} descontos={descontos} />
+        <VendasTable vendas={vendasList} papel={usuario.papel} podeForcar={podeForcar} lojasEditaveis={lojasEditaveis} vendedores={vendedoresOpts} origens={origens} descontos={descontos} lojaComNf={lojaComNf} />
         {resumoDesconto && resumoDesconto.estimados > 0 && (
           <p className="text-[11px] text-muted-foreground">
             * {resumoDesconto.estimados} desconto{resumoDesconto.estimados === 1 ? '' : 's'} reconstruído{resumoDesconto.estimados === 1 ? '' : 's'} com a

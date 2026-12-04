@@ -16,7 +16,7 @@ import { CustosDaVenda } from './custos-da-venda'
 import { PainelAssinatura } from './painel-assinatura'
 import { rotuloDocumento, tipoPessoaDoDocumento } from '@/lib/documento'
 import { NfSaidaButton } from '../../estoque/components/nf-saida-button'
-import { podeOperarNfSaida } from '../papeis-nf-saida'
+import { podeNfSaidaNaVenda } from '../papeis-nf-saida'
 import { rotuloDoStatus } from '@/lib/status-moto'
 
 const formatCurrency = (v: string | number) =>
@@ -62,6 +62,8 @@ type Props = {
   desconto?: DescontoDaVenda
   /** Troca o botão padrão por outro (ex.: os botões do painel da venda). */
   gatilho?: (abrir: () => void) => React.ReactNode
+  /** Loja em que o vendedor vê o botão de NF (#535). Ausente = só admin vê. */
+  lojaComNf?: string | null
 }
 
 function Par({ rotulo, children, mono }: { rotulo: string; children: React.ReactNode; mono?: boolean }) {
@@ -75,7 +77,7 @@ function Par({ rotulo, children, mono }: { rotulo: string; children: React.React
 
 const link = 'text-primary-text underline-offset-2 hover:underline'
 
-export function DetalhesVendaDialog({ venda: v, papel, podeForcar, desconto, gatilho }: Props) {
+export function DetalhesVendaDialog({ venda: v, papel, podeForcar, desconto, gatilho, lojaComNf }: Props) {
   const [open, setOpen]        = useState(false)
   const [tab, setTab]          = useState<Tab>('resumo')
   const [hist, setHist]        = useState<Hist[] | null>(null)
@@ -84,7 +86,7 @@ export function DetalhesVendaDialog({ venda: v, papel, podeForcar, desconto, gat
   const pagamentos = (v.pagamentos as Pgto[]) ?? []
   const temCartao  = pagamentos.some(p => TIPOS_CARTAO.has(p.tipo))
   const temPix     = pagamentos.some(p => p.tipo === 'pix')
-  const podeEmitirNf = !v.notaFiscalSaida && podeOperarNfSaida(papel)
+  const podeEmitirNf = !v.notaFiscalSaida && podeNfSaidaNaVenda(papel, v.lojaId, lojaComNf ?? null)
 
   // Só carrega lançamentos quando há algo a conciliar — venda em dinheiro não
   // precisa bater com nada. Ver src/components/pagamentos-conciliacao.tsx.

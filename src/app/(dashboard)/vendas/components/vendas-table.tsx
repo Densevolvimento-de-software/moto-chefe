@@ -10,7 +10,7 @@ import { CancelarVendaButton } from './cancelar-venda-button'
 import { DetalhesVendaDialog } from './detalhes-venda-dialog'
 import { EditarVendaDialog } from './editar-venda-dialog'
 import { NfSaidaVendaDialog, type NfDaVenda } from './nf-saida-venda-dialog'
-import { podeOperarNfSaida } from '../papeis-nf-saida'
+import { podeNfSaidaNaVenda, podeOperarNfSaida } from '../papeis-nf-saida'
 import { CartoesVendas, EtapasMini, PainelVenda, SeloChecklist, data, descricaoMoto, type ItemVenda } from './vendas-cartoes'
 import { moeda } from '@/lib/moeda'
 import type { OrigemParaEscolher } from '@/lib/queries/origens-venda'
@@ -36,6 +36,8 @@ type Props = {
   origens: OrigemParaEscolher[]
   /** Desconto por venda. Ausente = sem permissão pra ver, e o desconto não aparece. */
   descontos?: Map<string, DescontoDaVenda>
+  /** Loja em que o vendedor vê o botão de emitir NF (#535), decidida pela página. Ausente = só admin vê. */
+  lojaComNf?: string | null
 }
 
 const botaoGrade = 'flex h-16 w-full flex-col items-center justify-center gap-1 rounded-lg border border-border text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50'
@@ -45,9 +47,9 @@ const botaoGrade = 'flex h-16 w-full flex-col items-center justify-center gap-1 
  * larga no topo e as outras numa grade igual, com o cancelar em vermelho no fim. Permissões
  * iguais às da antiga coluna de ações da tabela.
  */
-function AcoesVenda({ v, papel, podeForcar, lojasEditaveis, vendedores, origens, descontos }: Omit<Props, 'vendas'> & { v: VendaComDetalhes }) {
+function AcoesVenda({ v, papel, podeForcar, lojasEditaveis, vendedores, origens, descontos, lojaComNf }: Omit<Props, 'vendas'> & { v: VendaComDetalhes }) {
   const podeEditarVenda = lojasEditaveis.has(v.lojaId)
-  const podeEmitirNf    = !v.notaFiscalSaida && podeOperarNfSaida(papel)
+  const podeEmitirNf    = !v.notaFiscalSaida && podeNfSaidaNaVenda(papel, v.lojaId, lojaComNf ?? null)
   const blocos = 1 + (podeEditarVenda ? 1 : 0) + (podeGarantia.has(papel) ? 1 : 0) + (PAPEIS_QUE_CANCELAM_VENDA.has(papel) ? 1 : 0)
   return (
     <div className="space-y-2">
@@ -68,6 +70,7 @@ function AcoesVenda({ v, papel, podeForcar, lojasEditaveis, vendedores, origens,
           papel={papel}
           podeForcar={podeForcar}
           desconto={descontos?.get(v.id)}
+          lojaComNf={lojaComNf}
           gatilho={abrir => <button type="button" onClick={abrir} className={botaoGrade}><Eye className="size-4 text-muted-foreground" /> Detalhes</button>}
         />
         {podeEditarVenda && (
@@ -105,12 +108,12 @@ function AcoesVenda({ v, papel, podeForcar, lojasEditaveis, vendedores, origens,
 }
 
 export function VendasTable(props: Props) {
-  const { vendas, papel, podeForcar, descontos } = props
+  const { vendas, papel, podeForcar, descontos, lojaComNf } = props
   const [nfAberta, setNfAberta] = useState<NfDaVenda | null>(null)
   // Guarda só o id: depois de uma action, o revalidatePath traz a venda nova e o painel mostra ela.
   const [selecionadaId, setSelecionadaId] = useState<string | null>(null)
   const podeConciliacao = podeGerirConciliacao(papel)
-  const onAbrirNf = podeOperarNfSaida(papel) ? setNfAberta : undefined
+  const onAbrirNf = (podeOperarNfSaida(papel) || lojaComNf) ? setNfAberta : undefined
 
   const searchParams = useSearchParams()
   const concFiltro = listaDoParametro(searchParams.get('conc') ?? undefined)
