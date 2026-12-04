@@ -104,9 +104,11 @@ test('sócio: o filtro de mecânico lista os mecânicos dos dois grupos, com o g
   assert.ok(rotuloA2.includes(grupoNomeA2), `rótulo sem o grupo: "${rotuloA2}"`)
 })
 
-test('admin_geral: o filtro de loja segue o grupo ativo (a loja do segundo grupo não entra)', async () => {
+test('admin_geral: o filtro de loja e a lista seguem o grupo ativo (a loja e a OS do segundo grupo não entram)', async () => {
   const arvore = await telaDe({ ...socioA(), papel: 'admin_geral' }, A.grupoId)
   assert.deepEqual(ids(filtroLojas(arvore)), [A.lojaId])
+  assert.ok(osNaLista(arvore).includes(osA1), 'a OS da loja do grupo ativo aparece')
+  assert.ok(!osNaLista(arvore).includes(osA2), 'a OS da loja do segundo grupo não aparece')
 })
 
 test('aux_adm: sem filtro de loja; o filtro de mecânico traz só o da loja própria', async () => {
@@ -161,7 +163,7 @@ test('sócio: mecânico do segundo grupo na URL traz só as OS dele', async () =
   assert.deepEqual(osNaLista(arvore), [osA2])
 })
 
-// A OS de loja inativa aparece: decisão a confirmar com o Luis (ver a seção "A confirmar" do corpo da PR).
+// A OS de loja inativa aparece: decisão a confirmar com o Luis.
 test('sócio: loja inativa na URL cai no padrão, igual a "Todas as lojas", e a OS dela aparece', async () => {
   const db = p.db()
   const lojaInativa = await semearLoja(db, A.grupoId, `${P} Loja inativa`)
@@ -269,7 +271,7 @@ test('aux_adm: pessoa de outro papel (vendedor) atribuída a OS da loja própria
   assert.deepEqual(osNaLista(arvore), [osPropria])
 })
 
-test('Conta B: mecânico da B atribuído a OS da loja da A fica fora (guard do grupo da consulta)', async () => {
+test('Conta B: a consulta não traz mecânico de OS da loja da Conta A', async () => {
   const { mecanicosComOSNasLojas } = await import('@/lib/queries/ordens-servico')
   const db = p.db()
   await idDoInsert(db, sql`insert into ordens_servico (loja_id, aberta_por, descricao, mecanico_id) values (${A.lojaId}, ${auxId}, 'OS sintética', ${mecB}) returning id`)
@@ -277,7 +279,7 @@ test('Conta B: mecânico da B atribuído a OS da loja da A fica fora (guard do g
   assert.deepEqual(await mecanicosComOSNasLojas(B.contaId, [A.lojaId]), [])
 })
 
-test('Conta B: mecânico da A atribuído a OS da loja da B fica fora (guard do usuário da consulta)', async () => {
+test('Conta B: não vê o mecânico da Conta A atribuído a OS da loja da Conta B', async () => {
   const { mecanicosComOSNasLojas } = await import('@/lib/queries/ordens-servico')
   const db = p.db()
   await idDoInsert(db, sql`insert into ordens_servico (loja_id, aberta_por, descricao, mecanico_id) values (${B.lojaId}, ${auxBId}, 'OS sintética', ${mecA1}) returning id`)
