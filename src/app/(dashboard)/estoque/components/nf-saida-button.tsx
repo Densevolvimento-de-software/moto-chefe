@@ -215,6 +215,9 @@ export function NfSaidaButton({ motoId, descricao, blingNfeId, gatilho, abrirAoM
             <div className="space-y-2 pb-4">
               <p className="mb-3 font-medium">Como registrar esta nota?</p>
               {propria.aviso && <p className="border-l-2 border-l-warning pl-3 text-sm">{propria.aviso}</p>}
+              {!podeAdministrar && !propria.disponivel && !propria.aviso && (
+                <p className="text-sm text-muted-foreground">Esta nota não sai pelo MOVA aqui. Peça à administração.</p>
+              )}
               {propria.disponivel && (
                 <Opcao titulo={`Emitir pelo MOVA${propria.ambiente === 'Homologacao' ? ' (teste)' : ''}`} descricao="Confere a nota aqui e transmite direto para a SEFAZ" onClick={() => { setErro(''); setEtapa('propria') }} disabled={pending} />
               )}
@@ -229,6 +232,9 @@ export function NfSaidaButton({ motoId, descricao, blingNfeId, gatilho, abrirAoM
             </div>
           )}
 
+          {etapa === 'aguardando' && !podeAdministrar && (
+            <p className="pb-4 text-sm text-muted-foreground">Esta venda já tem um rascunho no Bling. Peça à administração para concluir.</p>
+          )}
           {etapa === 'aguardando' && podeAdministrar && (
             <div className="space-y-4 pb-4">
               <p className="border-l-2 border-l-warning pl-3 text-sm">

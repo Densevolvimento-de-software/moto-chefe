@@ -11,6 +11,11 @@ test('grupo sem configuração: some sem aviso, como antes', async () => {
   assert.deepEqual(await disponibilidadeDoGrupo('Grupo X', async () => null, true), { disponivel: false, ambiente: null, aviso: null })
 })
 
+test('grupo sem configuração e quem só opera: recebe o aviso para pedir à administração', async () => {
+  assert.deepEqual(await disponibilidadeDoGrupo('Grupo X', async () => null, false),
+    { disponivel: false, ambiente: null, aviso: 'Emissão pelo MOVA não configurada neste grupo. Peça à administração.' })
+})
+
 test('credencial que não decifra vira aviso com o grupo, sem o texto do erro (#578)', async () => {
   const r = await disponibilidadeDoGrupo('Grupo X', async () => { throw new Error('Unsupported state SEGREDO-123') }, true)
   assert.equal(r.disponivel, false)
