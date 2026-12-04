@@ -96,6 +96,7 @@ export function EstoqueFiltros({ lojas, modelos, cores, lojaIdDefault, chassiIni
   return (
     <div className="flex flex-wrap gap-2 items-center">
       <MultiSelectFiltro
+        toque
         placeholder="Modelo"
         opcoes={modelos.map(m => ({ value: m.id, label: m.modelo }))}
         selecionados={modelosSel}
@@ -108,10 +109,11 @@ export function EstoqueFiltros({ lojas, modelos, cores, lojaIdDefault, chassiIni
         placeholder="Buscar chassi..."
         value={chassi}
         onChange={e => setChassi(e.target.value)}
-        className="h-9 w-48"
+        className="h-11 w-48"
       />
 
       <MultiSelectFiltro
+        toque
         placeholder="Cor"
         opcoes={cores.map(c => ({ value: c, label: c }))}
         selecionados={coresSel}
@@ -121,6 +123,7 @@ export function EstoqueFiltros({ lojas, modelos, cores, lojaIdDefault, chassiIni
       />
 
       <MultiSelectFiltro
+        toque
         placeholder="Loja"
         opcoes={lojas.map(l => ({ value: l.id, label: l.nome }))}
         selecionados={lojasSel}
@@ -129,6 +132,7 @@ export function EstoqueFiltros({ lojas, modelos, cores, lojaIdDefault, chassiIni
       />
 
       <MultiSelectFiltro
+        toque
         placeholder="Status"
         opcoes={statusOpcoes}
         selecionados={statusSel}
@@ -137,6 +141,7 @@ export function EstoqueFiltros({ lojas, modelos, cores, lojaIdDefault, chassiIni
       />
 
       <MultiSelectFiltro
+        toque
         placeholder="Disponibilidade"
         opcoes={dispOpcoes}
         selecionados={dispSel}
@@ -148,7 +153,7 @@ export function EstoqueFiltros({ lojas, modelos, cores, lojaIdDefault, chassiIni
         variant={transfSel ? 'default' : 'outline'}
         size="sm"
         onClick={toggleTransf}
-        className="h-9 gap-1.5"
+        className="h-11 gap-1.5"
         title="Mostrar só motos com transferência de loja pendente"
       >
         <ArrowLeftRight size={14} />
@@ -156,7 +161,7 @@ export function EstoqueFiltros({ lojas, modelos, cores, lojaIdDefault, chassiIni
       </Button>
 
       {temFiltro && (
-        <Button variant="ghost" size="sm" onClick={limpar} className="text-muted-foreground">
+        <Button variant="ghost" size="sm" onClick={limpar} className="h-11 text-muted-foreground">
           Limpar filtros
         </Button>
       )}
