@@ -81,6 +81,27 @@ test('comunicado: LIDO marca como lido e passa ao próximo', async () => {
   assert.match(textoDaTela(), /2 de 2/)
 })
 
+// O layout recarregado pelo revalidatePath vem com a lista encolhida. Redesenhar aqui repete esse
+// efeito depois do clique; a ordem exata entre a volta da action e o novo render não é reproduzida.
+test('comunicado: LIDO no 1º, com a lista recarregada só com o 2º, segue para o 2º sem erro', async () => {
+  const t = await montarComunicados()
+  await t.clique('LIDO')
+  await t.redesenhar({ comunicados: [COMUNICADOS[1]] })
+  assert.equal(janelasAbertas(), 1)
+  assert.match(textoDaTela(), /Inventário/)
+  assert.match(textoDaTela(), /2 de 2/)
+})
+
+test('comunicado: LIDO no 2º, com a lista recarregada vazia, fecha a janela sem erro', async () => {
+  const t = await montarComunicados()
+  await t.clique('LIDO')
+  await t.redesenhar({ comunicados: [COMUNICADOS[1]] })
+  await t.clique('LIDO')
+  await t.redesenhar({ comunicados: [] })
+  assert.equal(janelasAbertas(), 0)
+  assert.deepEqual(marcarComoLido.mock.calls.map(c => c.arguments[0]), ['c1', 'c2'])
+})
+
 async function montarAvisos(novidade: NovidadeDaVersao | null, usuarioId = 'pessoa-a') {
   const { AvisosDoAcesso } = await import('./avisos-do-acesso')
   const t = await montarDialogo(AvisosDoAcesso, { novidade, usuarioId, comunicados: COMUNICADOS })
