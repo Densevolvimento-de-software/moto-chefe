@@ -266,7 +266,7 @@ export async function editarUsuarioAction(id: string, dados: {
     const atual = await cadastroAtual(id, db, conta)
     if (!atual) throw new Recusa('Usuário não encontrado')
     exigir(recusaDaGravacao(admin, atual, await cadastroPedido(dados, atual.ativo)))
-    const [antes] = await db.select(colunasPermissao).from(usuarios).where(eq(usuarios.id, id)).limit(1)
+    const [antes] = await db.select(colunasPermissao).from(usuarios).where(porIdDaConta(id, conta)).limit(1)
     const cargo = await cargoDoCadastro(dados)
     const aprovacao = await validarAprovacao(cargo.papelDasListas, dados.gruposAprovacao, dados.aprovaPagamentoSensivel)
     const acesso = await validarAcesso(cargo.papelDasListas, dados.gruposAcesso)
@@ -327,7 +327,7 @@ export async function editarUsuarioAction(id: string, dados: {
     })
     if (liberacao) await registrarLiberacoes(admin.id, id, liberacao)
 
-    const [depois] = await db.select(colunasPermissao).from(usuarios).where(eq(usuarios.id, id)).limit(1)
+    const [depois] = await db.select(colunasPermissao).from(usuarios).where(porIdDaConta(id, conta)).limit(1)
     const campos = antes && depois ? camposDePermissaoAlterados(permissoesDe(antes), permissoesDe(depois)) : []
     if (campos.length) {
       const detalhe = detalheDaMudancaDePermissao(permissoesDe(antes), permissoesDe(depois), campos, await nomesDosCargos(db, [antes.contaId, depois.contaId], [antes.cargoId, depois.cargoId]))
