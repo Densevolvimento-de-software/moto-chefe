@@ -5,7 +5,7 @@ import { db } from '@/lib/db'
 import { configuracaoTaxas, conciliacoesCartao, lojas, vendas } from '@/lib/db/schema'
 import { matchPagamentos, type PgtoOS } from '@/lib/conciliacao-status'
 import { estimarPeriodo, pendentesDeCartao, type EstimativaDoPeriodo } from '@/lib/comissao-estimada'
-import { pixDoAlvo, type ExecutorDoAlvo } from '@/lib/alvo-da-conciliacao'
+import { pixDasVendas, type ExecutorDoAlvo } from '@/lib/alvo-da-conciliacao'
 import { vendasDoPeriodoCond, type Filtros } from '@/lib/queries/dashboard'
 import type { TaxasVenda } from '@/lib/preco-minimo'
 
@@ -35,11 +35,10 @@ export async function estimativaDoVendedor(
     taxasCartao: cfg?.taxasCartao ?? {}, taxasDebito: cfg?.taxasDebito ?? {}, taxasLink: cfg?.taxasLink ?? {}, taxasFinanciamento: {},
   }
   // O PIX ligado à venda entra como na tela: sem ele, o saldo MP cobre o PIX e o cartão fica pendente à toa.
-  const pixDasVendas = await Promise.all(ids.map(id => pixDoAlvo({ tipo: 'moto', id }, exec, grupoId)))
-  const pixPorVenda = new Map(ids.map((id, i) => [id, pixDasVendas[i]] as const))
+  const pixDoVendedor = await pixDasVendas(ids, grupoId, exec)
   const pendentesPorVenda = vendasDoVendedor.map(v => {
     const pagamentos = (v.pagamentos ?? []) as PgtoOS[]
-    const cobertura = matchPagamentos(pagamentos, linhas.filter(l => l.vendaId === v.id), pixPorVenda.get(v.id) ?? [])
+    const cobertura = matchPagamentos(pagamentos, linhas.filter(l => l.vendaId === v.id), pixDoVendedor.filter(p => p.vendaId === v.id))
     return pendentesDeCartao(pagamentos, cobertura)
   })
   return estimarPeriodo(pendentesPorVenda, taxas)

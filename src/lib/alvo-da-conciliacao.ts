@@ -43,29 +43,36 @@ export function estornosDoAlvo(alvo: AlvoConciliacao) {
     .where(and(eq(colunasQueLigamAoAlvo(alvo).cartao, alvo.id), eq(conciliacoesCartao.status, CARTAO_ESTORNADO)))
 }
 
-// PIX vinculados ao alvo. `grupoId`: quem lê o alvo de outro lado (a estimativa do vendedor) passa o grupo, e o
-// PIX de outra Conta ligado ao mesmo alvo fica fora da consulta.
-export function pixDoAlvo(alvo: AlvoConciliacao, exec: ExecutorDoAlvo = db, grupoId?: string) {
+// Colunas do PIX que a tela e a estimativa leem: uma lista só, para pixDoAlvo e pixDasVendas não divergirem.
+const COLUNAS_DO_PIX = {
+  id:            pixRecebimentosMcp.id,
+  dataPagamento: pixRecebimentosMcp.data,
+  valor:         pixRecebimentosMcp.valor,
+  pagadorNome:   pixRecebimentosMcp.pagadorNome,
+  observacao:    pixRecebimentosMcp.descricao,
+  // Gravados no vínculo (#90): o PIX cobre o pagamento pelo valor do PIX, não pelo crédito.
+  valorBruto:    pixRecebimentosMcp.valorBruto,
+  custoPix:      pixRecebimentosMcp.custoPix,
+  custoPixTaxa:  pixRecebimentosMcp.custoPixTaxa,
+}
+
+// PIX vinculados ao alvo.
+export function pixDoAlvo(alvo: AlvoConciliacao, exec: ExecutorDoAlvo = db) {
   // Fonte única desde 15/09/2026: o PIX do ValidaPix saiu junto com a
   // integração. Venda de antes de julho/2026, cujo pagamento só existia lá,
   // aparece aqui sem PIX — o dado está em
   // backups/pix_recebimentos_validapix_20260915.json.
   const coluna = colunasQueLigamAoAlvo(alvo).pix
 
-  return exec
-    .select({
-      id:            pixRecebimentosMcp.id,
-      dataPagamento: pixRecebimentosMcp.data,
-      valor:         pixRecebimentosMcp.valor,
-      pagadorNome:   pixRecebimentosMcp.pagadorNome,
-      observacao:    pixRecebimentosMcp.descricao,
-      // Gravados no vínculo (#90): o PIX cobre o pagamento pelo valor do PIX, não pelo crédito.
-      valorBruto:    pixRecebimentosMcp.valorBruto,
-      custoPix:      pixRecebimentosMcp.custoPix,
-      custoPixTaxa:  pixRecebimentosMcp.custoPixTaxa,
-    })
+  return exec.select(COLUNAS_DO_PIX).from(pixRecebimentosMcp).where(eq(coluna, alvo.id))
+}
+
+// PIX vinculados a uma lista de vendas, numa consulta só. O grupo é obrigatório no where: o PIX de outra Conta não entra.
+export async function pixDasVendas(vendaIds: string[], grupoId: string, exec: ExecutorDoAlvo = db) {
+  if (vendaIds.length === 0) return []
+  return exec.select({ vendaId: pixRecebimentosMcp.vendaId, ...COLUNAS_DO_PIX })
     .from(pixRecebimentosMcp)
-    .where(and(eq(coluna, alvo.id), grupoId ? eq(pixRecebimentosMcp.grupoId, grupoId) : undefined))
+    .where(and(eq(pixRecebimentosMcp.grupoId, grupoId), inArray(pixRecebimentosMcp.vendaId, vendaIds)))
 }
 
 // Pagamentos do alvo, só se ele for de uma loja do grupo ativo (escopo dentro da consulta). `travar`: dentro de uma
