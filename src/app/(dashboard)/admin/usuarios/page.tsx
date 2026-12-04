@@ -23,7 +23,7 @@ export default async function UsuariosPage() {
   const [todos, lojasOpts, gruposAtivos, contaAtiva] = await Promise.all([
     listarUsuariosGerenciaveis(gestor),
     // admin_geral segue com as lojas do grupo ativo; o sócio escolhe entre todos os grupos que vê.
-    ehGeral ? listarLojasDoGrupoAtivo(usuario) : lojasDosGruposVisiveis(gestor.gruposVisiveis),
+    ehGeral ? listarLojasDoGrupoAtivo(usuario) : lojasDosGruposVisiveis(usuario),
     // Todos os grupos, não só o ativo: a liberação é justamente para o sócio
     // aprovar num grupo diferente do que ele está olhando. Para o sócio, só os que ele vê.
     listarGruposAtivos(),

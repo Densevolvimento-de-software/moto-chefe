@@ -61,9 +61,14 @@ test('sócio lista só usuários de loja de grupo que ele vê; admin_geral lista
       'sócio só do A1 não recebe o vendedor do A2 (mesma Conta), o da Conta B, nem o sócio que também vê o A2')
     assert.deepEqual(await emails({ papel: 'admin_socio', gruposVisiveis: [grupoB.id] }), ['vend-b@t'],
       'sócio da Conta B não recebe ninguém da Conta A')
-    assert.deepEqual((await lojasDosGruposVisiveis([grupoA1.id, grupoA2.id], tx)).map(l => l.nome), ['Loja A1 (A1)', 'Loja A2 (A2)'],
+    assert.deepEqual((await lojasDosGruposVisiveis({ papel: 'admin_socio', contaId: contaA.id, lojaId: lojaA1.id, gruposAcesso: [grupoA1.id, grupoA2.id] }, tx)).map(l => l.nome), ['Loja A1 (A1)', 'Loja A2 (A2)'],
       'sócio de dois grupos escolhe loja dos dois, com o grupo no nome')
-    assert.deepEqual((await lojasDosGruposVisiveis([grupoB.id], tx)).map(l => l.nome), ['Loja B'], 'um grupo só: nome sem o grupo')
+    assert.deepEqual((await lojasDosGruposVisiveis({ papel: 'admin_socio', contaId: contaB.id, lojaId: lojaB.id, gruposAcesso: [] }, tx)).map(l => l.nome), ['Loja B'],
+      'um grupo só: nome sem o grupo')
+    assert.deepEqual((await lojasDosGruposVisiveis({ papel: 'admin_socio', contaId: contaB.id, lojaId: lojaB.id, gruposAcesso: [], gruposLiberados: [{ grupoId: grupoA1.id }] }, tx)).map(l => l.nome), ['Loja B'],
+      'Conta B não recebe loja da Conta A, mesmo com grupo dela marcado como liberado')
+    assert.deepEqual((await lojasDosGruposVisiveis({ papel: 'admin_socio', contaId: contaB.id, lojaId: lojaB.id, gruposAcesso: [grupoA1.id] }, tx)).map(l => l.nome), ['Loja B'],
+      'Conta B não recebe loja da Conta A, mesmo com grupo dela em grupos_acesso')
     assert.deepEqual(await emails({ papel: 'aux_adm', gruposVisiveis: [grupoA1.id] }), [], 'aux_adm não lista ninguém')
     assert.deepEqual(await emails({ papel: 'admin_geral', gruposVisiveis: [] }),
       ['geral@t', 'socio-a1-e-a2@t', 'socio-sem-loja-a1@t', 'vend-a1@t', 'vend-a2@t', 'vend-b@t'], 'admin_geral lista todos')
