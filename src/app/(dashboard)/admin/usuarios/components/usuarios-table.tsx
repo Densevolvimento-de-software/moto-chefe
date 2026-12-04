@@ -10,6 +10,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { criarUsuarioAction, editarUsuarioAction, excluirUsuarioAction, alternarAtivoUsuarioAction, concederNfSaidaAction } from '../actions'
+import { PAPEL_COM_PERMISSAO_NF_SAIDA } from '@/lib/nf-saida-vendedor'
 import { ModulosPicker } from './modulos-picker'
 import { CargosDialog, type CargoDaConta } from './cargos-dialog'
 import { cargosDoAlvo } from '@/lib/cargos-opcoes'
@@ -239,7 +240,20 @@ function FormUsuario({
     })
   }
 
-  const caixa = (marcado: boolean, onChange: () => void, rotulo: React.ReactNode, travado = false) => (
+  // `bloco`: o label inteiro vira o destaque com descrição e aviso de erro (NF de saída, #533). O bloco é a área de toque (44 px no celular).
+  const caixa = (marcado: boolean, onChange: () => void, rotulo: React.ReactNode, travado = false,
+    bloco?: { descricao: string; erro?: string | null }) => bloco ? (
+    <>
+      <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-md border border-border bg-muted p-3 text-sm">
+        <input type="checkbox" className="mt-0.5 size-4 accent-primary" checked={marcado} disabled={travado} onChange={onChange} />
+        <span>
+          <span className="font-semibold">{rotulo}</span>
+          <span className="block text-xs text-muted-foreground">{bloco.descricao}</span>
+        </span>
+      </label>
+      {bloco.erro && <p role="alert" className="mt-2 text-sm text-destructive">{bloco.erro}</p>}
+    </>
+  ) : (
     <label className="flex items-center gap-2 py-1 text-sm">
       <input type="checkbox" className="size-4 accent-primary" checked={marcado} disabled={travado} onChange={onChange} />
       <span className={travado ? 'text-muted-foreground' : ''}>{rotulo}</span>
@@ -299,17 +313,12 @@ function FormUsuario({
               </select>
             </div>
           )}
-          {papel === 'vendedor' && inicial?.nfSaidaLiberada && (
+          {papel === PAPEL_COM_PERMISSAO_NF_SAIDA && inicial?.nfSaidaLiberada && (
             <div className="sm:col-span-2">
-              {/* O bloco inteiro é o label: a área de toque chega a 44 px no celular. */}
-              <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-md border border-border bg-muted p-3 text-sm">
-                <input type="checkbox" className="mt-0.5 size-4 accent-primary" checked={emiteNf} disabled={enviandoNf} onChange={alternarNfSaida} />
-                <span>
-                  <span className="font-semibold">Pode emitir e ver a NF de saída</span>
-                  <span className="block text-xs text-muted-foreground">Vale nas vendas da loja deste usuário. Cancelar, carta de correção e inutilizar continuam com a administração. Marcar ou desmarcar vale na hora.</span>
-                </span>
-              </label>
-              {erroNf && <p role="alert" className="mt-2 text-sm text-destructive">{erroNf}</p>}
+              {caixa(emiteNf, alternarNfSaida, 'Pode emitir e ver a NF de saída', enviandoNf, {
+                descricao: 'Vale nas vendas da loja deste usuário. Cancelar, carta de correção e inutilizar continuam com a administração. Marcar ou desmarcar vale na hora.',
+                erro: erroNf,
+              })}
             </div>
           )}
           <div className="space-y-1.5 sm:col-span-2">
