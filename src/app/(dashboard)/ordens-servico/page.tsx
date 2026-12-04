@@ -8,6 +8,7 @@ import { escopoDeLojasVisiveis } from '@/lib/vendas-escopo'
 import { ehAdminDeLojas, listaDoParametro } from '@/lib/vendas-relatorio'
 import { primeiroDiaDoMesBrt } from '@/lib/data-venda'
 import { filtroDeLoja } from '@/lib/lojas-dos-grupos-visiveis'
+import { escolhidasDaLista } from '@/lib/escolha-na-lista'
 import { OSLista } from './components/os-lista'
 import { STATUS_OS } from './status-os'
 import { Kpi } from '@/components/kpi'
@@ -46,14 +47,15 @@ export default async function OrdensServicoPage({
 
   const grupo = await getGrupoAtivo(usuario)
   // O diálogo "Abrir OS" segue o grupo ativo, como antes.
-  const [recorte, mecanicosDoDialogo, lojasDoDialogo, mecanicosDoFiltro] = await Promise.all([
-    listarTodasOS({ busca: params.q, lojaId: lojaScope, dataInicio, dataFim, mecanicoId: mecanicoFiltro }),
+  // Mecânico da URL vale só se estiver na lista do filtro (visão do usuário), tudo ou nada, como a loja.
+  // O botão e a consulta usam esta mesma escolha.
+  const mecanicosDoFiltro = await listarUsuariosDaVisao(usuario, { papeis: ['mecanico'] })
+  const mecanicosEscolhidos = escolhidasDaLista(mecanicoFiltro, mecanicosDoFiltro.map(m => m.id))
+  const [recorte, mecanicosDoDialogo, lojasDoDialogo] = await Promise.all([
+    listarTodasOS({ busca: params.q, lojaId: lojaScope, dataInicio, dataFim, mecanicoId: mecanicosEscolhidos }),
     listarUsuariosDoGrupo(grupo.id, { papeis: ['mecanico'] }),
     listarLojasDoGrupoAtivo(usuario),
-    listarUsuariosDaVisao(usuario, { papeis: ['mecanico'] }),
   ])
-  // Mecânico da URL só vale se estiver na lista do filtro (visão do usuário), como a loja (filtroDeLoja).
-  const mecanicosEscolhidos = mecanicoFiltro.filter(id => mecanicosDoFiltro.some(m => m.id === id))
 
   // O status filtra só a lista: KPIs e o número de cada botão de status olham o recorte inteiro,
   // senão marcar "Aberta" zeraria todos os outros. Cancelada vai para o fim.
