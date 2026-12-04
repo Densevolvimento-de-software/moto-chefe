@@ -21,11 +21,11 @@ export default async function VendasImprimirPage({ searchParams }: { searchParam
 
   const params = await searchParams
   // Mesmo escopo da lista (#473): o papel sai com as lojas que a tela mostrou, inclusive inativas.
-  const [grupo, { permitidas }, lojasDaTela] = await Promise.all([
+  const [grupo, lojasDaTela] = await Promise.all([
     getGrupoAtivo(usuario),
-    escopoDeLojasVisiveis(usuario),
     listarLojasDaVisao(usuario, { incluirInativas: true }),
   ])
+  const { permitidas } = escopoDeLojasVisiveis(usuario, lojasDaTela)
   const filtros = filtrosDaLista(params, permitidas, new Date())
   const lojaIds = filtros.lojaId
   const dataInicio = filtros.dataInicio

@@ -1,7 +1,7 @@
 // Lista de lojas dos grupos visíveis (#463): só a regra do rótulo, sem banco. A consulta
 // fica em @/lib/queries/lojas-dos-grupos.
 
-export type LinhaDaLoja = { id: string; nome: string; cidade: string; grupoId: string; grupoNome: string }
+export type LinhaDaLoja = { id: string; nome: string; cidade: string; grupoId: string; grupoNome: string; ativa: boolean }
 
 export type LinhaComGrupo = { nome: string; grupoId: string; grupoNome: string }
 

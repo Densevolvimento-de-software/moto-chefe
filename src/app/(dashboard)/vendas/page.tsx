@@ -89,12 +89,14 @@ export default async function VendasPage({
   const isAdmin = ehAdminDeLojas(usuario.papel)
   const podeConciliacao = podeGerirConciliacao(usuario.papel)
 
-  const { lojaIdsVisiveis, permitidas: lojaIdsPermitidos } = await escopoDeLojasVisiveis(usuario)
+  // Lojas da visão lidas uma vez: o escopo da lista e as opções do filtro saem daqui (inclusive inativas no escopo).
+  const lojasDaVisao = await listarLojasDaVisao(usuario, { incluirInativas: true })
+  const { lojaIdsVisiveis, permitidas: lojaIdsPermitidos } = escopoDeLojasVisiveis(usuario, lojasDaVisao)
   // Aprovações e pagamento sensível seguem o grupo ativo (#473), não a lista de grupos visíveis.
   const lojaIdsGrupoAtivo = isAdmin ? await listarLojaIdsDoGrupoAtivo(usuario) : []
   // Filtro de loja: só as lojas que a pessoa vê. Admin: as dos grupos visíveis; aux_adm: a própria (#505).
   const lojasOpts = isAdmin || usuario.papel === 'aux_adm'
-    ? rotularLojasDosGrupos(await listarLojasDaVisao(usuario)).filter(l => lojaIdsPermitidos.includes(l.id))
+    ? rotularLojasDosGrupos(lojasDaVisao.filter(l => l.ativa)).filter(l => lojaIdsPermitidos.includes(l.id))
     : []
 
   // Origem da venda, para efetivar pedido: catálogo do grupo ativo.

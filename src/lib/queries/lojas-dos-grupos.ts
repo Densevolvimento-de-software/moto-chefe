@@ -17,7 +17,7 @@ export async function lojasDosGrupos(
     ? inArray(lojas.grupoId, gruposIds)
     : and(inArray(lojas.grupoId, gruposIds), eq(lojas.ativa, true))
   return exec
-    .select({ id: lojas.id, nome: lojas.nome, cidade: lojas.cidade, grupoId: lojas.grupoId, grupoNome: grupos.nome })
+    .select({ id: lojas.id, nome: lojas.nome, cidade: lojas.cidade, grupoId: lojas.grupoId, grupoNome: grupos.nome, ativa: lojas.ativa })
     .from(lojas)
     .innerJoin(grupos, eq(grupos.id, lojas.grupoId))
     .where(filtro)

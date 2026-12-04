@@ -1,12 +1,11 @@
-// Casca do escopo de lojas (#505, #473): a regra pura está em vendas-relatorio.ts. Fica aqui, separada,
-// porque lê o banco e a tabela da lista importa vendas-relatorio no navegador.
-// Lista e impressão usam esta função: o papel impresso sai com o mesmo escopo que a tela mostra.
-import { listarLojaIdsDaVisao } from '@/lib/grupo'
+// Escopo de lojas das telas de Vendas (#505, #473). A regra pura está em vendas-relatorio.ts; o banco é
+// lido por quem chama (listarLojasDaVisao, uma vez por tela). Lista e impressão usam esta função: o papel
+// impresso sai com o mesmo escopo que a tela mostra.
 import { ehAdminDeLojas, lojasPermitidas } from '@/lib/vendas-relatorio'
 
-type Usuario = Parameters<typeof listarLojaIdsDaVisao>[0]
+type Usuario = { papel: string; lojaId: string | null }
 
-export async function escopoDeLojasVisiveis(usuario: Usuario): Promise<{ lojaIdsVisiveis: string[]; permitidas: string[] }> {
-  const lojaIdsVisiveis = ehAdminDeLojas(usuario.papel) ? await listarLojaIdsDaVisao(usuario) : []
+export function escopoDeLojasVisiveis(usuario: Usuario, lojasDaVisao: { id: string }[]): { lojaIdsVisiveis: string[]; permitidas: string[] } {
+  const lojaIdsVisiveis = ehAdminDeLojas(usuario.papel) ? lojasDaVisao.map(l => l.id) : []
   return { lojaIdsVisiveis, permitidas: lojasPermitidas(usuario, lojaIdsVisiveis) }
 }
