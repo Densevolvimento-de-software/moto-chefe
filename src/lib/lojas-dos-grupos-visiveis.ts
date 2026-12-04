@@ -31,9 +31,15 @@ export function gruposDasLojasImpressas(lojas: { id: string; grupoId: string; gr
   return [...porGrupo.values()].join(', ')
 }
 
-// Cabeçalho da impressão: "grupos · lojas". Sem loja, sai o texto de semLoja, quando a tela tem um.
+// Cabeçalho da impressão: "grupo · lojas", na mesma saída da dev. Sem nome de loja, sai só o grupo; semLoja (texto da tela) entra no lugar.
 export function cabecalhoDasLojasImpresso(grupos: string, nomesLojas: string[], semLoja?: string): string {
-  return [grupos, nomesLojas.join(', ') || semLoja].filter(Boolean).join(' · ')
+  if (nomesLojas.length === 0 && !semLoja) return grupos
+  return `${grupos} · ${nomesLojas.length > 0 ? nomesLojas.join(', ') : semLoja}`
+}
+
+// Grupo do cabeçalho do estoque: o das lojas impressas; sem nenhuma, o grupo ativo, como na dev.
+export function gruposDoCabecalhoImpresso(lojas: { id: string; grupoId: string; grupoNome: string }[], lojaIds: string[], grupoAtivoNome: string): string {
+  return gruposDasLojasImpressas(lojas, lojaIds) || grupoAtivoNome
 }
 
 // Filtro de loja das telas com grupo (spec #463): as opções, a escolha da URL e as lojas da consulta saem daqui.

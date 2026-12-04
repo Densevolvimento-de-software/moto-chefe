@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { cabecalhoDasLojasImpresso, filtroDeLoja, gruposDasLojasImpressas, nomesDasLojasImpressas, rotularLojasDosGrupos } from './lojas-dos-grupos-visiveis'
+import { cabecalhoDasLojasImpresso, filtroDeLoja, gruposDasLojasImpressas, gruposDoCabecalhoImpresso, nomesDasLojasImpressas, rotularLojasDosGrupos } from './lojas-dos-grupos-visiveis'
 
 const loja = (id: string, nome: string, grupoId: string, grupoNome: string) => ({ id, nome, cidade: 'X', grupoId, grupoNome, ativa: true })
 
@@ -144,4 +144,16 @@ test('dois grupos diferentes com o mesmo nome: cada grupo aparece no cabeçalho'
 
 test('nenhuma loja impressa: o cabeçalho fica sem grupo', () => {
   assert.equal(gruposDasLojasImpressas(lojasDeGrupos, []), '')
+})
+
+test('cabeçalho sem grupo e com loja: sai o separador, como a Vendas da dev', () => {
+  assert.equal(cabecalhoDasLojasImpresso('', ['Loja 1']), ' · Loja 1')
+})
+
+test('cabeçalho do estoque sem loja escolhida: o grupo ativo e "Nenhuma loja", como na dev', () => {
+  assert.equal(cabecalhoDasLojasImpresso(gruposDoCabecalhoImpresso(lojasDeGrupos, [], 'BH'), [], 'Nenhuma loja'), 'BH · Nenhuma loja')
+})
+
+test('cabeçalho do estoque com loja escolhida: o grupo é o da loja impressa, não o ativo', () => {
+  assert.equal(gruposDoCabecalhoImpresso(lojasDeGrupos, ['savassi'], 'Sul de Minas'), 'BH')
 })

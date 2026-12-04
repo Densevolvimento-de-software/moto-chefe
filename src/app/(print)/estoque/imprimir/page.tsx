@@ -1,14 +1,12 @@
 import { redirect } from 'next/navigation'
 import { getUsuarioLogado } from '@/lib/auth'
 import { usuarioPodeAcessar } from '@/lib/navegacao-servidor'
-import { contaDoGrupoAtivo } from '@/lib/grupo'
-import { listarMotosDoShowroom } from '@/lib/showroom-motos'
+import { getGrupoAtivo } from '@/lib/grupo'
+import { montarShowroom } from '@/lib/showroom-motos'
 import { precosParaImpressao } from '@/lib/queries/showroom-precos'
-import { filtrosDoShowroom, type ParamsShowroom } from '@/lib/showroom-filtros'
+import type { ParamsShowroom } from '@/lib/showroom-filtros'
 import { agruparPorModelo } from '@/lib/showroom-impressao'
-import { lojasDaTelaDoShowroom } from '@/lib/showroom-lojas'
-import { listaDoParametro } from '@/lib/vendas-relatorio'
-import { cabecalhoDasLojasImpresso, gruposDasLojasImpressas, nomesDasLojasImpressas } from '@/lib/lojas-dos-grupos-visiveis'
+import { cabecalhoDasLojasImpresso, gruposDoCabecalhoImpresso, nomesDasLojasImpressas } from '@/lib/lojas-dos-grupos-visiveis'
 import { disponibilidadeLabel } from '@/lib/estado-moto'
 import { rotuloDoStatus } from '@/lib/status-moto'
 import { PrintButtons } from '../../relatorio-fabrica/imprimir/print-buttons'
@@ -22,20 +20,15 @@ export default async function EstoqueImprimirPage({ searchParams }: { searchPara
   if (!usuarioPodeAcessar(usuario, '/estoque')) redirect('/dashboard')
 
   const params = await searchParams
-  // Mesma lista da tela (showroom-lojas): o papel impresso sai com o que a pessoa vê, dentro da Conta.
-  const [tela, contaId] = await Promise.all([
-    lojasDaTelaDoShowroom(usuario, listaDoParametro(params.loja)),
-    contaDoGrupoAtivo(usuario),
-  ])
+  // Mesma lista da tela (montarShowroom): o papel impresso sai com o que a pessoa vê, dentro da Conta.
+  const [grupo, { tela, filtros, lista }] = await Promise.all([getGrupoAtivo(usuario), montarShowroom(usuario, params)])
   const { lojas, opcoes } = tela
-  const filtros = filtrosDoShowroom(params, usuario, tela)
-  const lista = await listarMotosDoShowroom(filtros, contaId, usuario.grupoLiberado)
 
   const precos = await precosParaImpressao(usuario.papel, lista.map(m => m.id), filtros.lojaId)
   const { grupos, quantidade, total, semPreco, comValores } = agruparPorModelo(lista, precos)
 
   const nomesLojas = nomesDasLojasImpressas(lojas, filtros.lojaId, opcoes)
-  const cabecalhoGrupos = cabecalhoDasLojasImpresso(gruposDasLojasImpressas(lojas, filtros.lojaId), nomesLojas, 'Nenhuma loja')
+  const cabecalhoGrupos = cabecalhoDasLojasImpresso(gruposDoCabecalhoImpresso(lojas, filtros.lojaId, grupo.nome), nomesLojas, 'Nenhuma loja')
   const ativos = [
     filtros.status.length ? `Status: ${filtros.status.map(rotuloDoStatus).join(', ')}` : null,
     filtros.disponibilidade ? `Disponibilidade: ${filtros.disponibilidade.map(d => disponibilidadeLabel[d as keyof typeof disponibilidadeLabel] ?? d).join(', ')}` : null,
