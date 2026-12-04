@@ -92,7 +92,7 @@ test('sócio da Conta B não edita nem cria usuário na Conta A; o da A edita o 
     const socio = (grupo: string) => ({ id: 'socio', papel: 'admin_socio', gruposVisiveis: [grupo], gruposAprovacao: [grupo], itensLiberaveis: [], aprovaPagamentoSensivel: false })
     const pedido = (lojaId: string) => cadastroPedido({ papel: 'vendedor', lojaId, gruposAcesso: [], gruposAprovacao: [], modulosExtras: [], modulosBloqueados: [], aprovaPagamentoSensivel: false }, true, tx)
 
-    const atual = await cadastroAtual(vendedorA.id, tx)
+    const atual = await cadastroAtual(vendedorA.id, tx, contaA.id)
     assert.ok(atual, 'cadastro gravado é lido com o grupo da loja')
     assert.match(recusaDaGravacao(socio(grupoB.id), atual, await pedido(lojaA.id)) ?? '', /não encontrado/, 'sócio da B não edita o vendedor da A')
     assert.equal(recusaDaGravacao(socio(grupoB.id), null, await pedido(lojaA.id)), 'Loja não encontrada', 'sócio da B não cria usuário na loja da A')

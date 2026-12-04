@@ -231,6 +231,13 @@ export async function criarUsuarioAction(dados: {
   return r.ok ? { ok: true, id } : r
 }
 
+// Conta do gestor logado para ler e gravar um usuário por id. null só para admin_geral (vê todas as Contas).
+async function contaDoGestorLogado(): Promise<string | null> {
+  const usuario = await getUsuarioLogado()
+  if (!ehGestorDeUsuarios(usuario)) throw new Recusa('Sem permissão para gerenciar usuários')
+  return contaDoEditor(usuario)
+}
+
 export async function editarUsuarioAction(id: string, dados: {
   nome: string
   email: string
@@ -250,7 +257,8 @@ export async function editarUsuarioAction(id: string, dados: {
 }): Promise<Resultado> {
   const admin = await gestorDaSessao()
   return recusando(async () => {
-    const atual = await cadastroAtual(id)
+    const conta = await contaDoGestorLogado()
+    const atual = await cadastroAtual(id, db, conta)
     if (!atual) throw new Recusa('Usuário não encontrado')
     exigir(recusaDaGravacao(admin, atual, await cadastroPedido(dados, atual.ativo)))
     const [antes] = await db.select(colunasPermissao).from(usuarios).where(eq(usuarios.id, id)).limit(1)
@@ -282,7 +290,7 @@ export async function editarUsuarioAction(id: string, dados: {
         modulosExtras:     filtrarIdsValidos(dados.modulosExtras),
         modulosBloqueados: filtrarIdsValidos(dados.modulosBloqueados),
         cargoId: cargo.cargoId,
-      }).where(eq(usuarios.id, id))
+      }).where(conta ? and(eq(usuarios.id, id), usuarioOuLojaDaConta(conta)) : eq(usuarios.id, id))
 
       if (dados.novaSenha?.trim()) {
         await tx.execute(sql`
@@ -330,10 +338,12 @@ export async function editarUsuarioAction(id: string, dados: {
 export async function alternarAtivoUsuarioAction(id: string, ativo: boolean): Promise<Resultado> {
   const admin = await gestorDaSessao()
   return recusando(async () => {
-    const atual = await cadastroAtual(id)
+    const conta = await contaDoGestorLogado()
+    const atual = await cadastroAtual(id, db, conta)
     if (!atual) throw new Recusa('Usuário não encontrado')
     exigir(recusaDaGravacao(admin, atual, { ...atual, ativo }))
-    const [alvo] = await db.update(usuarios).set({ ativo }).where(eq(usuarios.id, id))
+    const [alvo] = await db.update(usuarios).set({ ativo })
+      .where(conta ? and(eq(usuarios.id, id), usuarioOuLojaDaConta(conta)) : eq(usuarios.id, id))
       .returning(colunasAlvo)
     if (alvo) await registrarPermissao(admin.id, alvo, { acao: ativo ? 'ativado' : 'desativado' })
     revalidatePath('/admin/usuarios')

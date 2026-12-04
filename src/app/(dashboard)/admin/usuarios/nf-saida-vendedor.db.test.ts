@@ -94,6 +94,8 @@ after(async () => {
     // O log da concessão aponta para o grupo: sai antes, senão a FK barra a limpeza das contas.
     const contas = sql.param(contasSemeadas)
     await db.execute(sql`delete from log_acoes where grupo_id in (select id from grupos where conta_id = any(${contas}::uuid[]))`)
+    // Liberação de grupo de outra Conta referencia o usuário sem cascata: sai antes de apagar os usuários.
+    await db.execute(sql`delete from grupos_liberados where grupo_id in (select id from grupos where conta_id = any(${contas}::uuid[]))`)
     await apagarContasSemeadas(db, { contaIds: contasSemeadas, prefixo: PREFIXO })
     if (criouAuthUsers) await db.execute(sql.raw('drop table auth.users'))
   } finally {
@@ -204,6 +206,28 @@ test('sócio de outra Conta: vendedor de outra Conta recebe "Usuário não encon
   assert.deepEqual(inexistente, deOutraConta)
   assert.equal(await flag(vendA), false)
   assert.equal((await logsDe(socioB)).length, 0)
+})
+
+test('sócio da Conta B com grupo da Conta A liberado: editar e alternar um usuário da A recebem "Usuário não encontrado", igual a id inexistente, e nada muda', async () => {
+  const socioB = await socioDe(contaB)
+  const socioA = await socioDe(contaA)
+  await db.execute(sql`insert into grupos_liberados (usuario_id, grupo_id, liberado_por) values (${socioB}, ${contaA.grupoId}, ${socioA})`)
+  const vendA = await vendedorDe(contaA)
+  const antes = await linha(vendA)
+  const dados = {
+    nome: `Trocado ${u()}`, email: antes.email as string, papel: 'vendedor', lojaId: contaA.lojaId, conecta: null,
+    gruposAprovacao: [], aprovaPagamentoSensivel: false, gruposAcesso: [], modulosExtras: [], modulosBloqueados: [],
+    emiteNfSaida: false,
+  }
+  logado(socioB)
+  const editado = await acoes.editarUsuarioAction(vendA, dados as Parameters<Acoes['editarUsuarioAction']>[1])
+  assert.deepEqual(editado, { ok: false, erro: ERRO_NAO_ENCONTRADO })
+  assert.deepEqual(await acoes.editarUsuarioAction(randomUUID(), dados as Parameters<Acoes['editarUsuarioAction']>[1]), editado)
+  assert.equal((await linha(vendA)).nome, antes.nome)
+  const alternado = await acoes.alternarAtivoUsuarioAction(vendA, false)
+  assert.deepEqual(alternado, { ok: false, erro: ERRO_NAO_ENCONTRADO })
+  assert.deepEqual(await acoes.alternarAtivoUsuarioAction(randomUUID(), false), alternado)
+  assert.equal((await execRows(sql`select ativo from usuarios where id = ${vendA}`))[0].ativo, true)
 })
 
 test('pedido com "ligado" que não é booleano recebe "Pedido inválido" e nada é gravado', async () => {

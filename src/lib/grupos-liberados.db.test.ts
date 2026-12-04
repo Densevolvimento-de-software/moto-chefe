@@ -341,13 +341,13 @@ test('persona acima do sócio: edita e desativa o admin_socio do grupo liberado;
       assert.ok(!lista.includes(id), quem)
     }
 
-    const antes = (await cadastroAtual(socio, tx))!
+    const antes = (await cadastroAtual(socio, tx, c.dona))!
     assert.equal(recusaDaGravacao(gestor, antes, { ...antes, ativo: false }), null, 'desativa o sócio')
     assert.equal(recusaDaGravacao(gestor, antes, { ...antes, papel: 'aux_adm' }), null, 'troca o papel do sócio')
     assert.equal(recusaDaGravacao(gestor, antes, antes), null, 'edita (inclusive a senha, que vai junto da edição)')
     assert.ok(recusaDaGravacao(gestor, antes, { ...antes, papel: 'admin_rede' }), 'não promove a admin_rede')
     for (const id of [socioMisto, geral, outraRede]) {
-      const cad = (await cadastroAtual(id, tx))!
+      const cad = (await cadastroAtual(id, tx, c.dona))!
       assert.equal(podeGerenciar(gestor, cad), false)
       assert.ok(recusaDaGravacao(gestor, cad, { ...cad, ativo: false }), 'não desativa quem está fora do alcance')
     }

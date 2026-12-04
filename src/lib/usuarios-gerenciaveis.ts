@@ -51,8 +51,9 @@ export async function listarUsuariosGerenciaveis(
 }
 
 // Estado gravado do alvo, lido no servidor: a tela não decide quem está no alcance.
-// Com `contaId`, a Conta entra no `where`: o registro de outra Conta nem é lido (AGENTS.md, "Multi-grupo").
-export async function cadastroAtual(id: string, exec: Exec = db, contaId: string | null = null): Promise<(CadastroGestao & { id: string; emiteNfSaida: boolean; lojaId: string | null }) | null> {
+// A Conta do gestor entra no `where`: o registro de outra Conta nem é lido (AGENTS.md, "Multi-grupo").
+// `null` só para admin_geral, que vê todas as Contas.
+export async function cadastroAtual(id: string, exec: Exec, contaId: string | null): Promise<(CadastroGestao & { id: string; emiteNfSaida: boolean; lojaId: string | null }) | null> {
   const [u] = await exec
     .select({
       id: usuarios.id, papel: usuarios.papel, lojaId: usuarios.lojaId, grupoDaLoja: lojas.grupoId, ativo: usuarios.ativo,
