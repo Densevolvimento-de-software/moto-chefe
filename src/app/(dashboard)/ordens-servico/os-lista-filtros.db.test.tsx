@@ -226,3 +226,18 @@ test('Conta B: aux_adm da B não vê OS, loja nem mecânico da Conta A, nem pedi
   assert.deepEqual(filtroLojas(arvore), [])
   assert.deepEqual(ids(filtroMecanicos(arvore)), [mecB])
 })
+
+// Mecânico cadastrado em outra loja do grupo e atribuído a OS da loja própria entra no filtro: o diálogo Abrir OS
+// oferece todos os mecânicos do grupo, então a OS pode ter um deles.
+test('aux_adm: mecânico de outra loja do grupo, atribuído a OS da loja própria, entra no filtro', async () => {
+  const db = p.db()
+  const lojaOutra = await semearLoja(db, A.grupoId, `${P} Loja outra do grupo`)
+  const lojaPropria = await semearLoja(db, A.grupoId, `${P} Loja própria do aux`)
+  const auxDaPropria = await semearUsuario(db, { ...A, lojaId: lojaPropria }, { papel: 'aux_adm', rotulo: 'auxPropria', comConta: true })
+  const mecOutra = await semearUsuario(db, { ...A, lojaId: lojaOutra }, { papel: 'mecanico', rotulo: 'mecOutra', comConta: true })
+  const osPropria = await idDoInsert(db, sql`insert into ordens_servico (loja_id, aberta_por, descricao, mecanico_id) values (${lojaPropria}, ${auxDaPropria}, 'OS sintética', ${mecOutra}) returning id`)
+  const aux = { id: auxDaPropria, papel: 'aux_adm', lojaId: lojaPropria, gruposAcesso: [], contaId: A.contaId, grupoLiberado: null, papeisExtras: [] }
+  const arvore = await telaDe(aux, A.grupoId)
+  assert.deepEqual(ids(filtroMecanicos(arvore)), [mecOutra])
+  assert.deepEqual(osNaLista(arvore), [osPropria])
+})
