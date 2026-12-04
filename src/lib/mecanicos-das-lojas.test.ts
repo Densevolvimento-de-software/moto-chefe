@@ -78,7 +78,7 @@ const atribuido = (id: string, grupoDaLoja: string | null, gruposAcesso: string[
   ({ id, nome: id, grupoDaLoja, grupoDaLojaNome, gruposAcesso, grupoDaOSId, grupoDaOSNome })
 const gruposVisiveis = [{ id: 'g1', nome: 'Grupo A' }, { id: 'g2', nome: 'Grupo B' }]
 
-test('atribuído com loja de grupo que quem lista não vê sai com o nome desse grupo (mesma Conta)', () => {
+test('atribuído com loja de grupo que quem lista não vê sai com o nome desse grupo', () => {
   const [linha] = atribuidosComGrupo([atribuido('a', 'g9', [], 'g1', 'Grupo A', 'Grupo I')], gruposVisiveis)
   assert.deepEqual({ grupoId: linha.grupoId, grupoNome: linha.grupoNome }, { grupoId: 'g9', grupoNome: 'Grupo I' })
 })

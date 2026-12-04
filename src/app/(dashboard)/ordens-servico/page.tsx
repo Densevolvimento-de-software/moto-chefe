@@ -32,7 +32,7 @@ export default async function OrdensServicoPage({
 
   // Lojas visíveis (#475): as dos grupos que a pessoa vê; admin_geral segue o grupo ativo (visão da Conta).
   const lojasVisiveis = await listarLojasDaVisao(usuario, { incluirInativas: true })
-  // admin_geral lê os grupos de todas as Contas só para contar: exceção de plataforma; a tela segue o grupo ativo.
+  // admin_geral lê os grupos de todas as Contas: o filtro de loja conta os grupos; o rótulo do mecânico usa só os da Conta do grupo ativo (abaixo).
   const gruposVisiveis = await listarGruposVisiveis(usuario)
   // Quem vê mais de um grupo, ou é sócio/admin, tem o filtro de loja com as lojas desses grupos (459, 02/12).
   const temFiltro = temFiltroDeLoja(usuario.papel, gruposVisiveis.length)
