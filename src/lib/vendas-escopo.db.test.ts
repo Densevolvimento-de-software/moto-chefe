@@ -24,7 +24,6 @@ const P = 'VE473'
 const ordenado = (ids: string[]) => [...ids].sort()
 
 let db: typeof import('@/lib/db')['db']
-let listarLojaIdsDaVisao: typeof import('@/lib/grupo')['listarLojaIdsDaVisao']
 let listarLojasDaVisao: typeof import('@/lib/grupo')['listarLojasDaVisao']
 let listarTodosPedidos: typeof import('@/lib/queries/vendas')['listarTodosPedidos']
 let listarVendas: typeof import('@/lib/queries/vendas')['listarVendas']
@@ -46,7 +45,7 @@ let pedidoB: string, dispB: string
 
 before(async () => {
   ;({ db } = await import('@/lib/db'))
-  ;({ listarLojaIdsDaVisao, listarLojasDaVisao } = await import('@/lib/grupo'))
+  ;({ listarLojasDaVisao } = await import('@/lib/grupo'))
   ;({ listarTodosPedidos, listarVendas } = await import('@/lib/queries/vendas'))
   ;({ listarMotosDisponiveisDasLojas } = await import('@/lib/queries/motos'))
   ;({ escopoDeLojasVisiveis } = await import('@/lib/vendas-escopo'))
@@ -99,20 +98,20 @@ after(async () => {
 })
 
 test('sócio de A com dois grupos vê as lojas dos dois; o sócio com um grupo só vê o dele; a Conta B não entra', async () => {
-  assert.deepEqual(ordenado(await listarLojaIdsDaVisao(a.socio)), ordenado([a.base.lojaId, a.outro.lojaId]))
-  assert.deepEqual(await listarLojaIdsDaVisao(a.socioParcial), [a.base.lojaId])
-  assert.deepEqual(ordenado(await listarLojaIdsDaVisao(b.socio)), ordenado([b.base.lojaId, b.outro.lojaId]))
+  assert.deepEqual(ordenado((await listarLojasDaVisao(a.socio, { incluirInativas: true })).map(l => l.id)), ordenado([a.base.lojaId, a.outro.lojaId]))
+  assert.deepEqual((await listarLojasDaVisao(a.socioParcial, { incluirInativas: true })).map(l => l.id), [a.base.lojaId])
+  assert.deepEqual(ordenado((await listarLojasDaVisao(b.socio, { incluirInativas: true })).map(l => l.id)), ordenado([b.base.lojaId, b.outro.lojaId]))
 })
 
 test('lista de vendas do sócio de A: pedidos, vendas e motos disponíveis dos dois grupos; nada da Conta B', async () => {
-  const lojas = await listarLojaIdsDaVisao(a.socio)
+  const lojas = (await listarLojasDaVisao(a.socio, { incluirInativas: true })).map(l => l.id)
   assert.deepEqual(ordenado((await listarTodosPedidos(lojas)).map(p => p.id)), ordenado([pedidoA1, pedidoA2, pedidoV1, pedidoV2]))
   assert.deepEqual(ordenado((await listarVendas({ lojaId: lojas })).map(v => v.id)), ordenado([vendaA1, vendaA2]))
   assert.deepEqual(ordenado((await listarMotosDisponiveisDasLojas(lojas)).map(m => m.id)), ordenado([dispA1, dispA2]))
 })
 
 test('lista de vendas da Conta B: só as lojas dela; a moto e o pedido de A não aparecem', async () => {
-  const lojasDeB = await listarLojaIdsDaVisao(b.socio)
+  const lojasDeB = (await listarLojasDaVisao(b.socio, { incluirInativas: true })).map(l => l.id)
   assert.deepEqual((await listarMotosDisponiveisDasLojas(lojasDeB)).map(m => m.id), [dispB])
   assert.deepEqual((await listarTodosPedidos(lojasDeB)).map(p => p.id), [pedidoB])
 })

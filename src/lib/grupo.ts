@@ -230,11 +230,6 @@ export async function listarLojasDaVisao(
   return lojasDosGrupos(gruposIds, opts, exec)
 }
 
-// Ids das lojas da visão, inclusive inativas (como listarLojaIdsDoGrupoAtivo): é o escopo de pedidos, vendas e motos.
-export async function listarLojaIdsDaVisao(usuario: UsuarioComConta, exec: Leitor = db): Promise<string[]> {
-  return (await listarLojasDaVisao(usuario, { incluirInativas: true }, exec)).map(l => l.id)
-}
-
 // ─── Transferência entre grupos ──────────────────────────────────────────────
 // Chave da Conta do usuário, a mesma cujas lojas a tela lista (listarLojasAtivasDaConta),
 // ligada só pelo admin_geral (#552). Só decide o que a tela mostra: a action confere
