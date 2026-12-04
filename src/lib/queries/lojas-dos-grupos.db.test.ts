@@ -11,11 +11,11 @@ if (!['localhost', '127.0.0.1'].includes(new URL(url).hostname)) {
 process.env.DATABASE_URL = url
 
 let db: typeof import('@/lib/db')['db']
-let lojasAtivasDosGrupos: typeof import('@/lib/queries/lojas-dos-grupos')['lojasAtivasDosGrupos']
+let lojasDosGrupos: typeof import('@/lib/queries/lojas-dos-grupos')['lojasDosGrupos']
 
 before(async () => {
   ;({ db } = await import('@/lib/db'))
-  ;({ lojasAtivasDosGrupos } = await import('@/lib/queries/lojas-dos-grupos'))
+  ;({ lojasDosGrupos } = await import('@/lib/queries/lojas-dos-grupos'))
 })
 
 after(async () => {
@@ -42,7 +42,7 @@ test('lista só as lojas ativas dos grupos pedidos, ordenadas por grupo e loja',
     await loja('Loja A1 desativada', a1.id, false)
     await loja('Loja B', b.id, true)
 
-    const nomes = async (ids: string[]) => (await lojasAtivasDosGrupos(ids, tx)).map(l => l.nome)
+    const nomes = async (ids: string[]) => (await lojasDosGrupos(ids, {}, tx)).map(l => l.nome)
     assert.deepEqual(await nomes([a1.id, a2.id]), ['Loja A1', 'Loja A2'], 'grupo A1 antes do A2; loja desativada fora')
     assert.deepEqual(await nomes([a1.id]), ['Loja A1'], 'grupo da Conta B não entra quando não foi pedido')
     assert.deepEqual(await nomes([b.id]), ['Loja B'])
@@ -51,5 +51,5 @@ test('lista só as lojas ativas dos grupos pedidos, ordenadas por grupo e loja',
 })
 
 test('lista vazia de grupos devolve lista vazia', async () => {
-  assert.deepEqual(await lojasAtivasDosGrupos([]), [])
+  assert.deepEqual(await lojasDosGrupos([]), [])
 })

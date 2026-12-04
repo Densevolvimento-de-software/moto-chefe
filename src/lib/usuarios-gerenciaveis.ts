@@ -4,7 +4,7 @@ import { asc, eq } from 'drizzle-orm'
 import { ehGestorDeUsuarios, podeGerenciar, type CadastroGestao, type Gestor } from '@/lib/gestao-usuarios'
 import { listarGruposVisiveis } from '@/lib/grupo'
 import { rotularLojasDosGrupos } from '@/lib/lojas-dos-grupos-visiveis'
-import { lojasAtivasDosGrupos } from '@/lib/queries/lojas-dos-grupos'
+import { lojasDosGrupos } from '@/lib/queries/lojas-dos-grupos'
 
 type Exec = Pick<typeof db, 'select'>
 type UsuarioDaLista = Parameters<typeof listarGruposVisiveis>[0]
@@ -82,5 +82,5 @@ export async function cadastroPedido(
 // grupo, porque lojas de grupos diferentes podem ter nomes parecidos.
 export async function lojasDosGruposVisiveis(usuario: UsuarioDaLista, exec: Exec = db) {
   const grupos = await listarGruposVisiveis(usuario, undefined, exec)
-  return rotularLojasDosGrupos(await lojasAtivasDosGrupos(grupos.map(g => g.id), exec))
+  return rotularLojasDosGrupos(await lojasDosGrupos(grupos.map(g => g.id), {}, exec))
 }
