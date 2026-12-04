@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
 import { idDoInsert, semearContaBase, semearLoja, semearModelo, semearUsuario, type Base } from '@/test/semear-conta'
-import { definirGrupoAtivo, Desvio, entrarComo, htmlDaPagina, restaurarMocks, type Sessao } from '@/test/renderizar-pagina'
+import { paginaPorConta } from '@/test/pagina-por-conta'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) throw new Error('Use somente Postgres descartável local')
@@ -24,12 +24,18 @@ before(async () => {
   ;({ default: Pagina } = await import('./page'))
   ;({ usuarioDaRede, gruposLiberadosVivos } = await import('@/lib/grupos-liberados'))
 })
+// Registrada antes do paginaPorConta (os `after` rodam na ordem de registro). Vendas e pedidos saem antes dos
+// usuários, que o paginaPorConta apaga pelo prefixo; liberações de grupo também prendem usuários.
 after(async () => {
-  restaurarMocks()
-  await (globalThis as { __pgPool?: { end(): Promise<void> } }).__pgPool?.end()
+  await db.execute(sql`delete from vendas where moto_id in (select id from motos where chassi like ${PREFIXO + '%'})`)
+  await db.execute(sql`delete from pedidos_venda where moto_id in (select id from motos where chassi like ${PREFIXO + '%'})`)
+  await db.execute(sql`delete from motos where chassi like ${PREFIXO + '%'}`)
+  await db.execute(sql`delete from grupos_liberados where usuario_id in (select id from usuarios where email like ${'%-' + PREFIXO.toLowerCase() + '-%'})
+    or liberado_por in (select id from usuarios where email like ${'%-' + PREFIXO.toLowerCase() + '-%'})`)
 })
 
 const PREFIXO = 'IMP505'
+const pagina = paginaPorConta(PREFIXO)
 const reais = (n: number) => n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 // Nome cru da loja: a Conta de teste tem um grupo só, então a tela imprime o nome sem o grupo.
 const nomeDaLoja = async (lojaId: string): Promise<string> => (await execRows(sql`select nome from lojas where id = ${lojaId}`))[0].nome
@@ -74,16 +80,15 @@ async function cenario() {
   return { a, a2Id, b, c, socioA, auxA, socioB, redeC, chassiB1, nomes }
 }
 
-const sessao = (id: string, base: Base, papel: string, lojaId: string | null = base.lojaId): Sessao =>
+const sessao = (id: string, base: Base, papel: string, lojaId: string | null = base.lojaId): Record<string, unknown> =>
   ({ id, nome: `${papel}-teste`, email: `${papel}-${id}@teste.invalid`, papel, lojaId, contaId: base.contaId, gruposAcesso: papel === 'admin_socio' ? [base.grupoId] : [], gruposAprovacao: [] })
 
-const abrir = (params: Record<string, string>) => htmlDaPagina(Pagina, params)
+const abrir = (params: Record<string, string>) => pagina.renderizarSessao(() => Pagina({ searchParams: Promise.resolve(params) }))
 
 test('sócio vê as vendas das lojas do grupo, com o total da lista', async () => {
   const c = await cenario()
-  entrarComo(sessao(c.socioA, c.a, 'admin_socio', null), undefined)
+  pagina.entrar(sessao(c.socioA, c.a, 'admin_socio', null), undefined)
   const html = await abrir({})
-  assert.ok(typeof html === 'string')
   assert.ok(html.includes('Cliente A1 pendente') && html.includes('Cliente A2 conciliada'))
   assert.ok(!html.includes('Cliente B1') && !html.includes('Cliente C1 da rede'))
   assert.ok(html.includes(reais(3000)))
@@ -94,9 +99,8 @@ test('sócio vê as vendas das lojas do grupo, com o total da lista', async () =
 
 test('aux_adm vê só a própria loja, mesmo com a outra loja da Conta na URL', async () => {
   const c = await cenario()
-  entrarComo(sessao(c.auxA, c.a, 'aux_adm'))
+  pagina.entrar(sessao(c.auxA, c.a, 'aux_adm'))
   const html = await abrir({ loja: c.a2Id })
-  assert.ok(typeof html === 'string')
   assert.ok(html.includes('Cliente A1 pendente'))
   assert.ok(!html.includes('Cliente A2 conciliada'))
   assert.ok(html.includes(`Loja: ${c.nomes.lojaA1}`) && !html.includes(c.nomes.lojaA2))
@@ -104,18 +108,14 @@ test('aux_adm vê só a própria loja, mesmo com a outra loja da Conta na URL', 
 
 test('vendedor é recusado: manda para o dashboard e não recebe nenhuma venda', async () => {
   const c = await cenario()
-  entrarComo(sessao(c.auxA, c.a, 'vendedor'))
-  const resposta = await abrir({})
-  assert.ok(resposta instanceof Desvio)
-  assert.equal(resposta.tipo, 'redirect')
-  assert.equal(resposta.destino, '/dashboard')
+  pagina.entrar(sessao(c.auxA, c.a, 'vendedor'))
+  await assert.rejects(abrir({}), /redirect \/dashboard/)
 })
 
 test('Conta B com a loja da Conta A na URL não recebe nada da Conta A', async () => {
   const c = await cenario()
-  entrarComo(sessao(c.socioB, c.b, 'admin_socio', null), undefined)
+  pagina.entrar(sessao(c.socioB, c.b, 'admin_socio', null), undefined)
   const html = await abrir({ loja: c.a.lojaId })
-  assert.ok(typeof html === 'string')
   assert.ok(html.includes('Cliente B1'))
   assert.ok(!html.includes('Cliente A1 pendente') && !html.includes('Cliente A2 conciliada'))
   assert.ok(html.includes(c.chassiB1) && html.includes(`Loja: ${c.nomes.lojaB}`))
@@ -124,9 +124,8 @@ test('Conta B com a loja da Conta A na URL não recebe nada da Conta A', async (
 
 test('filtro de conciliação do relatório traz só o status pedido na URL', async () => {
   const c = await cenario()
-  entrarComo(sessao(c.socioA, c.a, 'admin_socio', null), undefined)
+  pagina.entrar(sessao(c.socioA, c.a, 'admin_socio', null), undefined)
   const html = await abrir({ conc: 'conciliada' })
-  assert.ok(typeof html === 'string')
   assert.ok(html.includes('Cliente A2 conciliada'))
   assert.ok(!html.includes('Cliente A1 pendente'))
 })
@@ -135,31 +134,26 @@ test('admin de rede no grupo liberado vê o grupo liberado, não as vendas da pr
   const c = await cenario()
   const liberados = await gruposLiberadosVivos(c.redeC)
   const crua = { id: c.redeC, nome: 'rede-teste', email: `rede-${c.redeC}@teste.invalid`, papel: 'admin_rede', lojaId: null, contaId: c.c.contaId, gruposAcesso: [], gruposAprovacao: [] }
-  entrarComo(usuarioDaRede(crua, liberados, c.a.grupoId) as unknown as Sessao, c.a.grupoId)
+  pagina.entrar(usuarioDaRede(crua, liberados, c.a.grupoId) as unknown as Record<string, unknown>, c.a.grupoId)
   const html = await abrir({})
-  assert.ok(typeof html === 'string')
   assert.ok(html.includes('Cliente A1 pendente') && html.includes('Cliente A2 conciliada'))
   assert.ok(!html.includes('Cliente C1 da rede'))
-  definirGrupoAtivo(undefined)
 })
 
 test('sem período na URL, o relatório traz os últimos 30 dias; com período, traz o que o período pede', async () => {
   const c = await cenario()
-  entrarComo(sessao(c.socioA, c.a, 'admin_socio', null), undefined)
+  pagina.entrar(sessao(c.socioA, c.a, 'admin_socio', null), undefined)
   const padrao = await abrir({})
-  assert.ok(typeof padrao === 'string')
   assert.ok(padrao.includes('Cliente A1 pendente'))
   assert.ok(!padrao.includes('Cliente A1 antigo'))
   const comPeriodo = await abrir({ de: '2000-01-01' })
-  assert.ok(typeof comPeriodo === 'string')
   assert.ok(comPeriodo.includes('Cliente A1 antigo'))
 })
 
 test('filtro que não acha venda mostra o aviso de vazio e nenhum total', async () => {
   const c = await cenario()
-  entrarComo(sessao(c.socioA, c.a, 'admin_socio', null), undefined)
+  pagina.entrar(sessao(c.socioA, c.a, 'admin_socio', null), undefined)
   const html = await abrir({ q: 'CHASSI-QUE-NAO-EXISTE' })
-  assert.ok(typeof html === 'string')
   assert.ok(html.includes('Nenhuma venda com estes filtros.'))
   assert.ok(!html.includes('Total:'))
 })
@@ -170,21 +164,20 @@ const totalNaPagina = (valor: number) => new RegExp(`Total: (<!-- -->)?${reais(v
 test('o total bate com a soma das vendas que cada papel vê', async () => {
   const c = await cenario()
 
-  entrarComo(sessao(c.socioA, c.a, 'admin_socio', null), undefined)
+  pagina.entrar(sessao(c.socioA, c.a, 'admin_socio', null), undefined)
   const socio = await abrir({})
   assert.ok(typeof socio === 'string' && totalNaPagina(3000).test(socio))
 
-  entrarComo(sessao(c.auxA, c.a, 'aux_adm'))
+  pagina.entrar(sessao(c.auxA, c.a, 'aux_adm'))
   const aux = await abrir({})
   assert.ok(typeof aux === 'string' && totalNaPagina(1000).test(aux))
 
-  entrarComo(sessao(c.socioB, c.b, 'admin_socio', null), undefined)
+  pagina.entrar(sessao(c.socioB, c.b, 'admin_socio', null), undefined)
   const contaB = await abrir({})
   assert.ok(typeof contaB === 'string' && totalNaPagina(500).test(contaB))
 
   const liberados = await gruposLiberadosVivos(c.redeC)
-  entrarComo(usuarioDaRede({ id: c.redeC, nome: 'rede-teste', email: `rede-${c.redeC}@teste.invalid`, papel: 'admin_rede', lojaId: null, contaId: c.c.contaId, gruposAcesso: [], gruposAprovacao: [] }, liberados, c.a.grupoId) as unknown as Sessao, c.a.grupoId)
+  pagina.entrar(usuarioDaRede({ id: c.redeC, nome: 'rede-teste', email: `rede-${c.redeC}@teste.invalid`, papel: 'admin_rede', lojaId: null, contaId: c.c.contaId, gruposAcesso: [], gruposAprovacao: [] }, liberados, c.a.grupoId) as unknown as Record<string, unknown>, c.a.grupoId)
   const rede = await abrir({})
   assert.ok(typeof rede === 'string' && totalNaPagina(3000).test(rede))
-  definirGrupoAtivo(undefined)
 })

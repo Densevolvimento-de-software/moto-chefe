@@ -8,11 +8,7 @@ import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
 import { apagarContasSemeadas, idDoInsert, semearContaBase, semearUsuario, type Base } from '@/test/semear-conta'
 import { semearContaComMotos } from '@/test/semear-motos'
-import { arvoreDaPagina, entrarComo, htmlDaPagina, propsDe, restaurarMocks, type Sessao } from '@/test/renderizar-pagina'
-
-const url = process.env.TEST_DATABASE_URL
-if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) throw new Error('Use somente Postgres descartável local')
-process.env.DATABASE_URL = url
+import { paginaPorConta, propsDe } from '@/test/pagina-por-conta'
 
 const P = 'VPG473'
 
@@ -21,12 +17,23 @@ let db: Db['db']
 let Pagina: typeof import('./page')['default']
 // Importado no before: o componente puxa @/lib/db, que só pode subir depois de DATABASE_URL ser o banco de teste.
 let CriarPedidoDialog: typeof import('./components/criar-pedido-dialog')['CriarPedidoDialog']
-let a:Awaited<ReturnType<typeof semearContaComMotos>>
+let a: Awaited<ReturnType<typeof semearContaComMotos>>
 let b: Awaited<ReturnType<typeof semearContaComMotos>>
 let c: Base
 let socioC: string
 let dispBase: string
 let dispOutro: string
+
+// Registrada antes do paginaPorConta: os `after` rodam na ordem de registro, e o paginaPorConta encerra o pool.
+// Pedidos e motos saem antes das Contas, porque o vendedor do pedido é um usuário da Conta.
+after(async () => {
+  const lojas = [a.base.lojaId, a.outro.lojaId, b.base.lojaId, b.outro.lojaId]
+  await db.execute(sql`delete from pedidos_venda where loja_id = any(${sql.param(lojas)}::uuid[])`)
+  await db.execute(sql`delete from motos where chassi like ${P + '%'}`)
+  await apagarContasSemeadas(db, { contaIds: [a.base.contaId, b.base.contaId, c.contaId], prefixo: P })
+})
+
+const pagina = paginaPorConta(P)
 
 before(async () => {
   ;({ db } = await import('@/lib/db'))
@@ -56,64 +63,50 @@ before(async () => {
   socioC = await semearUsuario(db, c, { papel: 'admin_socio', rotulo: 'socioC', semLoja: true, comGrupo: true })
 })
 
-after(async () => {
-  restaurarMocks()
-  const lojas = [a.base.lojaId, a.outro.lojaId, b.base.lojaId, b.outro.lojaId]
-  await db.execute(sql`delete from pedidos_venda where loja_id = any(${sql.param(lojas)}::uuid[])`)
-  await db.execute(sql`delete from motos where chassi like ${P + '%'}`)
-  await apagarContasSemeadas(db, { contaIds: [a.base.contaId, b.base.contaId, c.contaId], prefixo: P })
-  await (globalThis as { __pgPool?: { end(): Promise<void> } }).__pgPool?.end()
-})
-
 // Sócio de A com os dois grupos da Conta A (o mesmo papel de quem vê os dois grupos).
-const socioDeA = (): Sessao => ({
+const socioDeA = () => ({
   id: a.socio.id, nome: 'Sócio', email: 'socio@teste.invalid', papel: 'admin_socio', lojaId: null,
   contaId: a.base.contaId, gruposAcesso: [a.base.grupoId, a.outro.grupoId], gruposAprovacao: [],
 })
 
+const html = (params: Record<string, string>) => pagina.renderizarSessao(() => Pagina({ searchParams: Promise.resolve(params) }))
+const arvore = () => pagina.arvoreDe(() => Pagina({ searchParams: Promise.resolve({}) }))
+
 const ordenado = (xs: string[]) => [...xs].sort()
 
 test('sem loja na URL: os contadores de pedidos pendentes e de vendidas sem venda contam as lojas dos dois grupos', async () => {
-  entrarComo(socioDeA())
-  const html = await htmlDaPagina(Pagina, {})
-  assert.ok(typeof html === 'string')
-  assert.ok(html.includes('Pedidos Pendentes (2)'), 'dois pedidos pendentes, um de cada grupo')
-  assert.ok(html.includes('Marcadas como vendida sem venda registrada (2)'), 'duas motos vendidas sem venda, uma de cada grupo')
+  pagina.entrar(socioDeA())
+  const pagHtml = await html({})
+  assert.ok(pagHtml.includes('Pedidos Pendentes (2)'), 'dois pedidos pendentes, um de cada grupo')
+  assert.ok(pagHtml.includes('Marcadas como vendida sem venda registrada (2)'), 'duas motos vendidas sem venda, uma de cada grupo')
 })
 
 test('loja do segundo grupo na URL: os contadores contam só essa loja', async () => {
-  entrarComo(socioDeA())
-  const html = await htmlDaPagina(Pagina, { loja: a.outro.lojaId })
-  assert.ok(typeof html === 'string')
-  assert.ok(html.includes('Pedidos Pendentes (1)'), 'o pedido da loja escolhida, não o do outro grupo')
-  assert.ok(html.includes('Marcadas como vendida sem venda registrada (1)'), 'a moto da loja escolhida, não a do outro grupo')
+  pagina.entrar(socioDeA())
+  const pagHtml = await html({ loja: a.outro.lojaId })
+  assert.ok(pagHtml.includes('Pedidos Pendentes (1)'), 'o pedido da loja escolhida, não o do outro grupo')
+  assert.ok(pagHtml.includes('Marcadas como vendida sem venda registrada (1)'), 'a moto da loja escolhida, não a do outro grupo')
 })
 
 test('loja de outra Conta na URL: cai no padrão de A; a moto vendida sem venda e o pedido da Conta B não entram nos contadores', async () => {
-  entrarComo(socioDeA())
-  const html = await htmlDaPagina(Pagina, { loja: b.base.lojaId })
-  assert.ok(typeof html === 'string')
-  assert.ok(html.includes('Pedidos Pendentes (2)'), 'padrão da Conta A, sem o pedido da loja de B')
-  assert.ok(html.includes('Marcadas como vendida sem venda registrada (2)'), 'padrão da Conta A, sem a moto vendida sem venda da loja de B')
-  assert.ok(!html.includes('Pedidos Pendentes (3)'))
+  pagina.entrar(socioDeA())
+  const pagHtml = await html({ loja: b.base.lojaId })
+  assert.ok(pagHtml.includes('Pedidos Pendentes (2)'), 'padrão da Conta A, sem o pedido da loja de B')
+  assert.ok(pagHtml.includes('Marcadas como vendida sem venda registrada (2)'), 'padrão da Conta A, sem a moto vendida sem venda da loja de B')
+  assert.ok(!pagHtml.includes('Pedidos Pendentes (3)'))
 })
 
 test('Criar pedido, sócio com dois grupos e grupo ativo A: o diálogo lista só as motos do grupo ativo', async () => {
-  entrarComo(socioDeA(), a.base.grupoId)
-  const arvore = await arvoreDaPagina(Pagina, {})
-  assert.ok(!(arvore instanceof Error), 'a página deve abrir')
-  const dialogo = propsDe(arvore, CriarPedidoDialog)
+  pagina.entrar(socioDeA(), a.base.grupoId)
+  const dialogo = propsDe(await arvore(), CriarPedidoDialog)
   assert.ok(dialogo, 'o diálogo Criar pedido está na página')
   const ids = (dialogo.motos as { id: string }[]).map(m => m.id)
   assert.deepEqual(ordenado(ids), ordenado([dispBase]), 'só a moto do grupo ativo; a do outro grupo de A fica de fora')
-  assert.ok(!ids.includes(dispOutro))
 })
 
 test('grupo ativo sem nenhuma loja: a página abre e o diálogo Criar pedido fica sem motos', async () => {
-  entrarComo({ id: socioC, nome: 'Sócio C', email: `socio-c-${randomUUID()}@teste.invalid`, papel: 'admin_socio', lojaId: null, contaId: c.contaId, gruposAcesso: [c.grupoId], gruposAprovacao: [] }, c.grupoId)
-  const arvore = await arvoreDaPagina(Pagina, {})
-  assert.ok(!(arvore instanceof Error), 'a página deve abrir, sem erro de consulta')
-  const dialogo = propsDe(arvore, CriarPedidoDialog)
-  assert.ok(dialogo, 'o diálogo Criar pedido está na página')
+  pagina.entrar({ id: socioC, nome: 'Sócio C', email: `socio-c-${randomUUID()}@teste.invalid`, papel: 'admin_socio', lojaId: null, contaId: c.contaId, gruposAcesso: [c.grupoId], gruposAprovacao: [] }, c.grupoId)
+  const dialogo = propsDe(await arvore(), CriarPedidoDialog)
+  assert.ok(dialogo, 'o diálogo Criar pedido está na página, sem erro de consulta')
   assert.deepEqual(dialogo.motos, [])
 })
