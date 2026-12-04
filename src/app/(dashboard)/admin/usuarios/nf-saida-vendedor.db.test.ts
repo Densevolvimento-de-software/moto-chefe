@@ -286,7 +286,7 @@ test('pedido com "ligado" que não é booleano recebe "Pedido inválido" e nada 
   assert.equal((await logsDe(socio)).length, 0)
 })
 
-test('pedido forjado com campos a mais (papel, loja, permissão) não muda a linha do vendedor além da permissão', async () => {
+test('argumento extra na concessão é ignorado: a linha do vendedor fica igual, só a permissão muda', async () => {
   await liberadaSo([contaA.grupoId])
   const socio = await socioDe(contaA)
   const vend = await vendedorDe(contaA)
