@@ -74,14 +74,15 @@ export function NfeRecusa({ nota, previa, pending, podeAdministrar, erro, renave
   const exigeDifal = previa.ufEmitente
     ? vendaExigeDifal({ ufEmitente: previa.ufEmitente, cliente: { indicadorIe: corrigido.indicadorIe, endereco: { uf: corrigido.uf } } })
     : previa.exigeDifal
-  const pedeDifal = exigeDifal && (tela.tipo === 'corrigir' || tela.tipo === 'denegada_cliente')
+  // RENAVE, ano e DIFAL são da administração no reenvio: quem não administra não preenche (#535).
+  const pedeDifal = podeAdministrar && exigeDifal && (tela.tipo === 'corrigir' || tela.tipo === 'denegada_cliente')
   const faltaDifal = pedeDifal && !difal.aliquotaInterna.trim()
   const reenviar = (c: CorrecaoNf) => onSalvarEReenviar(c, pedeDifal ? difal : null)
   const corrigidos = emLista([
     `a venda nº ${previa.vendaNumero}`,
-    ...(previa.ficha ? ['a ficha fiscal da moto'] : []),
-    ...(previa.exigeRenave ? ['os dados do veículo'] : []),
-    ...(previa.nfAnoRevisao && !previa.exigeRenave ? ['o ano do veículo'] : []),
+    ...(previa.ficha && podeAdministrar ? ['a ficha fiscal da moto'] : []),
+    ...(previa.exigeRenave && podeAdministrar ? ['os dados do veículo'] : []),
+    ...(previa.nfAnoRevisao && !previa.exigeRenave && podeAdministrar ? ['o ano do veículo'] : []),
   ])
   const apontados = tela.tipo === 'corrigir' ? tela.abertos : []
   // Moto sem ficha não se corrige aqui: a ficha nasce na conferência.
@@ -148,7 +149,7 @@ export function NfeRecusa({ nota, previa, pending, podeAdministrar, erro, renave
               </fieldset>
             </Grupo>
           )}
-          {previa.exigeRenave && renave && (
+          {previa.exigeRenave && renave && podeAdministrar && (
             <Grupo
               titulo="Veículo"
               resumo={`Tipo ${renave.tipoVeiculo || 'vazio'} · Combustível ${renave.tipoCombustivel || 'vazio'}${faltamRenave ? ` · faltam ${faltamRenave}` : ''}`}
@@ -159,14 +160,19 @@ export function NfeRecusa({ nota, previa, pending, podeAdministrar, erro, renave
               <div className="col-span-2"><RenaveForm dados={renave} origem={renaveOrigem} onChange={onRenave} /></div>
             </Grupo>
           )}
-          {previa.nfAnoRevisao && !previa.exigeRenave && (
+          {previa.nfAnoRevisao && !previa.exigeRenave && podeAdministrar && (
             <div className="rounded-md border border-border p-3"><AnoDaMotoForm anoDaNota={anoDaNota} /></div>
+          )}
+          {!podeAdministrar && (previa.exigeRenave || previa.nfAnoRevisao || exigeDifal) && (
+            <p className="border-l-2 border-border pl-2.5 text-sm text-muted-foreground">
+              Para o veículo, o ano da nota ou o DIFAL, peça à administração.
+            </p>
           )}
           {tela.empresa && <OQueFazerEmpresa podeConfigurar={previa.podeConfigurarFiscal} />}
           <p className="border-l-2 border-border pl-2.5 text-sm text-muted-foreground">
             Salvar corrige também {corrigidos}.
           </p>
-          {faltamRenave > 0 && (
+          {podeAdministrar && faltamRenave > 0 && (
             <p className="border-l-2 border-l-destructive pl-2.5 text-sm text-destructive">
               {faltamRenave === 1 ? 'Falta 1 campo' : `Faltam ${faltamRenave} campos`} nos dados do veículo. Abra o grupo Veículo e preencha.
             </p>
@@ -225,7 +231,7 @@ export function NfeRecusa({ nota, previa, pending, podeAdministrar, erro, renave
       <div className="space-y-2">
         {tela.tipo === 'corrigir' && (
           <>
-            <Button onClick={() => reenviar(correcao())} disabled={pending || faltamRenave > 0 || faltaDifal || anoDaNota.falta} className="h-11 w-full">Salvar e reenviar{n ? ` nº ${n}` : ''}</Button>
+            <Button onClick={() => reenviar(correcao())} disabled={pending || (podeAdministrar && (faltamRenave > 0 || anoDaNota.falta)) || faltaDifal} className="h-11 w-full">Salvar e reenviar{n ? ` nº ${n}` : ''}</Button>
             <Button variant="outline" onClick={onVoltar} className="h-11 w-full">Fechar</Button>
           </>
         )}
