@@ -44,16 +44,20 @@ const CAMPOS_ENDERECO: [keyof EnderecoEntrega, string][] = [
   ['numero', 'número'], ['bairro', 'bairro'], ['cidade', 'código IBGE do município'], ['uf', 'UF'],
 ]
 
+/** Campo ausente vale vazio: o que chega do navegador pode vir parcial. */
+const texto = (valor: string | undefined): string => (valor ?? '').trim()
+
 export function normalizarDadosTransporte(dados: DadosTransporte): DadosTransporte {
+  const e = dados.enderecoEntrega
   return {
     modalidade: dados.modalidade,
-    ...(dados.enderecoEntrega ? { enderecoEntrega: {
-      ...dados.enderecoEntrega,
-      cpfCnpjDestinatario: soDigitosDoc(dados.enderecoEntrega.cpfCnpjDestinatario),
-      tipoPessoaDestinatario: tipoPessoa(dados.enderecoEntrega.cpfCnpjDestinatario),
-      logradouro: dados.enderecoEntrega.logradouro.trim(), numero: dados.enderecoEntrega.numero.trim(),
-      bairro: dados.enderecoEntrega.bairro.trim(), cidade: dados.enderecoEntrega.cidade.trim(),
-      uf: dados.enderecoEntrega.uf.trim().toUpperCase(),
+    ...(e ? { enderecoEntrega: {
+      ...e,
+      cpfCnpjDestinatario: soDigitosDoc(texto(e.cpfCnpjDestinatario)),
+      tipoPessoaDestinatario: tipoPessoa(texto(e.cpfCnpjDestinatario)),
+      logradouro: texto(e.logradouro), numero: texto(e.numero),
+      bairro: texto(e.bairro), cidade: texto(e.cidade),
+      uf: texto(e.uf).toUpperCase(),
     } } : {}),
   }
 }
@@ -117,15 +121,13 @@ export function transporteDoComprador(c: Partial<Record<'clienteCpf' | 'clienteL
 
 const CAMPOS_DO_ENDERECO_COMPARADOS = ['cpfCnpjDestinatario', 'logradouro', 'numero', 'bairro', 'cidade', 'uf'] as const
 
-/** Como a NF lê o campo: sem espaço nas bordas, CPF/CNPJ só com dígitos, UF maiúscula. Campo ausente vale vazio. */
-const campoComparavel = (t: DadosTransporte, campo: (typeof CAMPOS_DO_ENDERECO_COMPARADOS)[number]): string => {
-  const valor = String(t.enderecoEntrega?.[campo] ?? '').trim()
-  if (campo === 'cpfCnpjDestinatario') return soDigitosDoc(valor)
-  return campo === 'uf' ? valor.toUpperCase() : valor
+/** Compara como a NF lê os campos: o que a normalização ajusta (espaços, CPF só com dígitos, UF maiúscula). */
+const iguaisTransporte = (a: DadosTransporte, b: DadosTransporte): boolean => {
+  const na = normalizarDadosTransporte(a)
+  const nb = normalizarDadosTransporte(b)
+  return na.modalidade === nb.modalidade
+    && CAMPOS_DO_ENDERECO_COMPARADOS.every(campo => String(na.enderecoEntrega?.[campo] ?? '') === String(nb.enderecoEntrega?.[campo] ?? ''))
 }
-
-const iguaisTransporte = (a: DadosTransporte, b: DadosTransporte): boolean =>
-  a.modalidade === b.modalidade && CAMPOS_DO_ENDERECO_COMPARADOS.every(campo => campoComparavel(a, campo) === campoComparavel(b, campo))
 
 /**
  * O transporte que o vendedor mudou. O que a tela já mostra (o endereço do comprador ou o formulário em branco)
