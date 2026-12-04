@@ -6,6 +6,7 @@ import { before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
 import { paginaPorConta, propsDe } from '@/test/pagina-por-conta'
+import { ordenado } from '@/test/ordenado'
 import { idDoInsert, semearGrupo, semearLoja, semearUsuario, type Base } from '@/test/semear-conta'
 
 const P = 'OSL475'
@@ -25,7 +26,6 @@ let osA1: string, osA2: string, osB: string, osC: string
 let grupoC: Awaited<ReturnType<typeof semearGrupo>>
 
 const linhas = (q: ReturnType<typeof sql>) => execRows(q)
-const ordenado = (xs: string[]) => [...xs].sort()
 const ids = (xs: { id: string }[]) => ordenado(xs.map(x => x.id))
 
 type Params = { loja?: string; mecanico?: string; de?: string; ate?: string }
