@@ -5,6 +5,7 @@ import { and, desc, eq, gte, lte, sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { despesas, despesasOpenFinance, lojas } from '@/lib/db/schema'
 import { nomesDeUsuariosVisiveis } from '@/lib/conta'
+import { despesaDoGrupo } from '@/lib/queries/despesa-do-grupo'
 import type { GrupoDoRegistro } from '@/lib/rotulos-alvo'
 
 type Executor = Pick<typeof db, 'select'>
@@ -28,7 +29,7 @@ export async function despesasManuaisDoPeriodo(grupo: GrupoDoRegistro, { inicio,
     .from(despesas)
     .leftJoin(lojas, and(eq(despesas.lojaId, lojas.id), eq(lojas.grupoId, grupo.id)))
     .where(and(
-      eq(despesas.grupoId, grupo.id),
+      despesaDoGrupo(despesas.grupoId, despesas.lojaId, grupo.id),
       gte(despesas.data, inicio),
       lte(despesas.data, fim),
       // Só as lançadas à mão. A que nasceu de uma saída do banco vive na aba
