@@ -157,7 +157,7 @@ export async function moverGrupo(
   }
   // A permissão de NF de saída (ADR-0024) é da pessoa numa loja da Conta: ao mudar de Conta, ela cai e a Conta
   // nova decide de novo. A Conta de destino entra no `where` porque o laço acima já moveu os usuários.
-  const nfZeradas = await tx.update(usuarios).set({ emiteNfSaida: false })
+  const zeradas = await tx.update(usuarios).set({ emiteNfSaida: false })
     .where(and(eq(usuarios.contaId, d), eq(usuarios.emiteNfSaida, true),
       inArray(usuarios.lojaId, tx.select({ id: lojas.id }).from(lojas).where(eq(lojas.grupoId, grupoId)))))
     .returning({ id: usuarios.id })
@@ -171,7 +171,7 @@ export async function moverGrupo(
 
   await registrarAcao({
     tipo: 'grupo_movido_de_conta', usuarioId: gestor.id, contaId: d, grupoId, ...origemRequisicao,
-    detalhe: { grupoNome: previa.grupo.nome, origemId: o, origemNome: previa.origem.nome, destinoNome: previa.destino.nome, vaiJunto: previa.vaiJunto, nfSaidaZeradas: nfZeradas.length },
+    detalhe: { grupoNome: previa.grupo.nome, origemId: o, origemNome: previa.origem.nome, destinoNome: previa.destino.nome, vaiJunto: previa.vaiJunto, nfSaidaZeradas: zeradas.length },
   }, tx)
   return { ok: true, previa }
 }
