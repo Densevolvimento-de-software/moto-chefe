@@ -220,13 +220,13 @@ async function montarEmissao(motoId: string, usuario: Usuario) {
   // O que falta (A1, empresa na Nota Gateway) é dito antes de qualquer gravação, para o grupo próprio também (#535, critério 8; #553).
   const faltas = await faltasParaEmitir(grupoId)
   if (faltas.length) {
-    const complemento = complementoDeConfiguracao(podeOperarNfSaida(usuario.papel))
+    const complemento = complementoDeConfiguracao(podeConfigurarFiscal(usuario.papel))
     throw new Error(emissor.outroCnpj
       ? `${avisoEmissor(emissor)}, que ainda não está pronto para emitir: ${faltas.join(' e ')}. ${complemento}`
       : `A emissão pelo MOVA deste grupo não está pronta: ${faltas.join(' e ')}. ${complemento}`)
   }
   const cfg = await configNotaGateway(grupoId)
-  if (!cfg) throw new Error(`Emissão pelo MOVA não configurada para este grupo. ${complementoDeConfiguracao(podeOperarNfSaida(usuario.papel))}`)
+  if (!cfg) throw new Error(`Emissão pelo MOVA não configurada para este grupo. ${complementoDeConfiguracao(podeConfigurarFiscal(usuario.papel))}`)
 
   const [moto] = await db
     .select({ chassi: motos.chassi, cor: motos.cor, motor: motos.motor, modeloId: motos.modeloId })
@@ -243,7 +243,7 @@ async function montarEmissao(motoId: string, usuario: Usuario) {
   const pagamentosMova = ((venda.pagamentos as PagamentoMova[] | null) ?? []).map(p => ({ ...p, valor: Number(p.valor) }))
   const valor = Number(venda.valor)
 
-  const pendencias = pendenciasDaVendaNaNf(venda, !!ficha, !!regraRow, complementoDeConfiguracao(podeOperarNfSaida(usuario.papel)))
+  const pendencias = pendenciasDaVendaNaNf(venda, !!ficha, !!regraRow, complementoDeConfiguracao(podeConfigurarFiscal(usuario.papel)))
 
   const regra: RegraSaida | null = regraRow
     ? {
@@ -563,7 +563,7 @@ export async function corrigirEReenviarNfAction(
   try {
     const usuario = await exigirPapelEmissao('corrigir')
     const e = await montarEmissao(motoId, usuario)
-    const complemento = complementoDeConfiguracao(podeOperarNfSaida(usuario.papel))
+    const complemento = complementoDeConfiguracao(podeConfigurarFiscal(usuario.papel))
     // Quem não é administração corrige só a IE do comprador (#535). Os campos fiscais que a tela
     // do vendedor não manda (RENAVE, transporte, observação, DIFAL, ano) também recusam se vierem.
     if (!podeOperarNfSaida(usuario.papel)) {
@@ -726,7 +726,7 @@ export async function transmitirNfePropriaAction(
         notInArray(notasFiscaisSaida.status, STATUS_MORTOS),
       )).limit(1)
       if (viva) {
-        const n = await acompanhar(await cfgDaNota(viva.grupoId, e, complementoDeConfiguracao(podeOperarNfSaida(usuario.papel))), viva.idExterno, 3)
+        const n = await acompanhar(await cfgDaNota(viva.grupoId, e, complementoDeConfiguracao(podeConfigurarFiscal(usuario.papel))), viva.idExterno, 3)
         if (n) await aplicarRetorno(viva.id, n, viva.ambiente, e.venda.id, motoId)
         return { ok: true, nota: await resumoDaNota(viva.id) }
       }
@@ -738,7 +738,7 @@ export async function transmitirNfePropriaAction(
         eq(notasFiscaisSaida.status, 'Descartada'),
       ))
       for (const d of descartadas) {
-        const n = await consultarNfe(await cfgDaNota(d.grupoId, e, complementoDeConfiguracao(podeOperarNfSaida(usuario.papel))), d.idExterno)
+        const n = await consultarNfe(await cfgDaNota(d.grupoId, e, complementoDeConfiguracao(podeConfigurarFiscal(usuario.papel))), d.idExterno)
         if (!n) continue
         await aplicarRetorno(d.id, n, d.ambiente, e.venda.id, motoId)
         return { ok: true, nota: await resumoDaNota(d.id) }
@@ -769,7 +769,7 @@ export async function transmitirNfePropriaAction(
     // Confere o DIFAL antes de gravar qualquer coisa: sem ele a nota sairia recusada (697, #247).
     const uf = await ufDaEmpresa(e.cfg)
     const dados = dadosDaVenda(eDaNota, uf, idExterno, transporteValidado)
-    const d = difalDaVenda(dados, e.regra, difal, complementoDeConfiguracao(podeOperarNfSaida(usuario.papel)))
+    const d = difalDaVenda(dados, e.regra, difal, complementoDeConfiguracao(podeConfigurarFiscal(usuario.papel)))
     if (!d.ok) return { ok: false, error: d.erro }
 
     // Grava só aqui, depois dos retornos antecipados: o que fica é o que vai na nota.
@@ -859,7 +859,7 @@ async function carregarNota(notaId: string, usuario: Usuario) {
   // A permissão vem antes da configuração: nota de outra loja responde como inexistente (#535).
   await exigirVendaDoVendedor(usuario, v, await grupoEmissorIdDaVenda(v.motoId, v.lojaId), 'Nota não encontrada', 'consultar')
   const cfg = await configNotaGateway(r.grupoId)
-  if (!cfg) throw new Error(`Emissão pelo MOVA não configurada para este grupo. ${complementoDeConfiguracao(podeOperarNfSaida(usuario.papel))}`)
+  if (!cfg) throw new Error(`Emissão pelo MOVA não configurada para este grupo. ${complementoDeConfiguracao(podeConfigurarFiscal(usuario.papel))}`)
   return { r: { ...r, vendaId: v.id }, cfg, motoId: v.motoId }
 }
 

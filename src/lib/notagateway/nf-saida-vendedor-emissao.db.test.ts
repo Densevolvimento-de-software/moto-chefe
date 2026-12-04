@@ -273,7 +273,7 @@ test('moto comprada por outro CNPJ: a função liberada só na loja não basta; 
   assert.deepEqual(empresas, [entrada.empresa], 'sai pelo CNPJ que comprou a moto')
 })
 
-test('grupo que comprou a moto e ainda não emite: o vendedor recebe a frase da administração, trocando só o aviso de tela', async () => {
+test('grupo que comprou a moto e ainda não emite: vendedor e aux_adm recebem "Peça à administração"; só quem configura vê o caminho da tela de Admin', async () => {
   const f = await cenario()
   const entrada = await outroGrupo(f.contaId, false)
   await db.execute(sql`update contas set transferencia_entre_grupos = true where id = ${f.contaId}`)
@@ -283,9 +283,13 @@ test('grupo que comprou a moto e ainda não emite: o vendedor recebe a frase da 
   logado(f.vendedorId)
   const doVendedor = erroDe(await actions.previsualizarNfePropriaAction(f.motoId))
   logado(f.operadorId)
-  const daAdministracao = erroDe(await actions.previsualizarNfePropriaAction(f.motoId))
+  const doOperador = erroDe(await actions.previsualizarNfePropriaAction(f.motoId))
+  const socioId = await semearUsuario(db, f, { papel: 'admin_socio', rotulo: 'socio', comConta: true })
+  logado(socioId)
+  const doSocio = erroDe(await actions.previsualizarNfePropriaAction(f.motoId))
   assert.match(doVendedor, /ainda não está pronto para emitir: sem certificado A1 válido e sem empresa na Nota Gateway\. Peça à administração$/)
-  assert.equal(doVendedor.replace('Peça à administração', 'Veja Admin → Notas fiscais'), daAdministracao)
+  assert.equal(doOperador, doVendedor)
+  assert.equal(doSocio, doVendedor.replace('Peça à administração', 'Veja Admin → Notas fiscais'))
 })
 
 test('lista do vendedor: a venda da moto de outro CNPJ só ganha o botão com a função liberada também no grupo que comprou', async () => {
@@ -664,6 +668,18 @@ test('regra fiscal de saída não cadastrada: o vendedor recebe a frase da admin
   assert.doesNotMatch(erro, /Admin/)
   assert.equal(payloads.length, 0)
   assert.equal(await notasGravadas(f.saleId), 0)
+})
+
+test('regra fiscal faltando: aux_adm, que não abre Notas fiscais, recebe "Peça à administração", sem o caminho da tela de Admin; nada sai', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  await db.execute(sql`delete from regras_fiscais_saida where grupo_id = ${f.grupoId}`)
+  logado(f.operadorId)
+  const { payloads } = network()
+  const erro = erroDe(await emitir(f.motoId))
+  assert.match(erro, /Regra fiscal de saída do grupo não cadastrada\. Peça à administração\./)
+  assert.doesNotMatch(erro, /Admin/)
+  assert.equal(payloads.length, 0)
 })
 
 test('grupo da própria loja sem configuração de emissão: o vendedor recebe "Peça à administração", e nada sai', async () => {
