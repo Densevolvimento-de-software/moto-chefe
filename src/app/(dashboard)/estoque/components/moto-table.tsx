@@ -15,6 +15,7 @@ import { podeVendedorReservarForaDaLoja } from '@/lib/loja-galpao'
 import { estaForaDoGrupoAtivo } from '@/lib/showroom-selo-grupo'
 import { AREA_DE_TOQUE_NO_CELULAR } from '@/components/area-de-toque'
 import { cn } from '@/lib/utils'
+import { ehAdminDeLojas } from '@/lib/vendas-relatorio'
 import { motivoParaNaoAbrirGarantia, motivoParaNaoMarcarChegada, motivoParaNaoTransferir, motivoParaNaoVender, soPodeReservar } from '@/lib/estado-moto'
 import type { PapelDoBanco } from '@/lib/rotulo-do-papel'
 import type { MotoComDetalhes } from '@/lib/queries/motos'
@@ -35,7 +36,6 @@ const podeMontar    = new Set(['admin_geral', 'admin_socio', 'aux_adm'])
 // Cancelar reserva mexe em sinal já recebido — fica com o administrativo, não
 // com quem vende.
 const podeCancelarReserva = new Set(['admin_geral', 'admin_socio', 'aux_adm'])
-const ADMINS        = new Set(['admin_geral', 'admin_socio'])
 
 type Campo = 'modelo' | 'cor' | 'loja' | 'status' | 'disponibilidade'
 type Loja  = { id: string; nome: string }
@@ -78,7 +78,7 @@ function sortHref(campo: Campo, ord: string, dir: string, baseParams: string): s
 }
 
 export function MotoTable({ motos, demandasComSinal, papel, isVendedor, vendedorId, vendedorNome, usuarios, mecanicos, lojas, lojaUsuarioId, idsDoGrupoAtivo, podeAprovarPagamentoSensivel, ord, dir, baseParams, origens }: Props) {
-  const isAdmin = ADMINS.has(papel)
+  const isAdmin = ehAdminDeLojas(papel)
 
   function th(campo: Campo, label: string) {
     return (

@@ -6,7 +6,7 @@ import { Input } from '@/components/ui/input'
 import { SheetTitle } from '@/components/ui/sheet'
 import { GavetaDeBaixo } from '@/components/gaveta-de-baixo'
 import { MultiSelectFiltro } from './multi-select-filtro'
-import { ArrowLeftRight, Filter } from 'lucide-react'
+import { ArrowLeftRight, Funnel } from 'lucide-react'
 import { STATUS_DE_ESTOQUE } from '@/lib/status-moto'
 
 type Loja = { id: string; nome: string }
@@ -188,8 +188,8 @@ export function EstoqueFiltros({ lojas, modelos, cores, lojasEscolhidas, lojaIdD
       {/* Celular: busca à vista e o botão Filtros. O resto dos filtros vai para a gaveta (abaixo do desktop). */}
       <div className="flex gap-2 lg:hidden">
         {buscaChassi('h-11 min-w-0 flex-1')}
-        <Button type="button" variant="outline" onClick={() => setGavetaAberta(true)} className="h-11 gap-1.5">
-          <Filter className="size-4" /> Filtros
+        <Button type="button" variant="outline" aria-expanded={gavetaAberta} onClick={() => setGavetaAberta(true)} className="h-11 gap-1.5">
+          <Funnel className="size-4" /> Filtros
           {ativos > 0 && <span className="rounded-full bg-primary px-1.5 text-[11px] text-primary-foreground">{ativos}</span>}
         </Button>
       </div>
