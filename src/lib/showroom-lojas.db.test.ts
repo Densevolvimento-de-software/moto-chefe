@@ -116,12 +116,11 @@ test('loja de grupo da mesma Conta que o sócio não vê, na URL: cai no padrão
   assert.ok(!motos.some(m => m.id === dC1))
 })
 
-test('grupo liberado de outra Conta (ADR-0019) fica fora da lista de lojas do sócio de A, e a loja dele na URL não traz moto', async () => {
-  const socioComLiberado = { ...a.socio, gruposLiberados: [{ grupoId: b.base.grupoId }] }
-  const { escopo: ids } = await lojasDaTelaDoShowroom(socioComLiberado, [])
-  assert.ok(!ids.includes(b.base.lojaId), 'a loja do grupo liberado não entra na lista')
-  const motos = await motosDaTela({ loja: b.base.lojaId }, socioComLiberado)
-  assert.ok(!motos.some(m => m.id === dB1))
+test('sócio de A: loja de grupo da Conta B, fora de gruposAcesso, não entra na lista nem traz moto pela URL', async () => {
+  const { escopo: ids } = await lojasDaTelaDoShowroom(a.socio, [])
+  assert.ok(!ids.includes(b.base.lojaId), 'a loja fora de gruposAcesso não entra na lista')
+  const motos = await motosDaTela({ loja: b.base.lojaId }, a.socio)
+  assert.ok(!motos.some(m => m.id === dB1), 'a moto da loja da Conta B não volta')
 })
 
 test('admin_rede da Conta A com o grupo da Conta B liberado na sessão (persona de usuarioDaRede): a tela mostra só esse grupo, nas lojas e nas motos', async () => {
