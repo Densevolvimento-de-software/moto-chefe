@@ -13,7 +13,7 @@ test('grupo sem configuração, próprio grupo, quem configura: some sem aviso',
   assert.deepEqual(await disponibilidadeDoGrupo('Grupo X', async () => null, true, false, false), { disponivel: false, ambiente: null, aviso: null })
 })
 
-test('grupo sem configuração, próprio grupo, quem só opera (aux_adm): some sem aviso', async () => {
+test('grupo sem configuração, próprio grupo, quem não configura: some sem aviso', async () => {
   assert.deepEqual(await disponibilidadeDoGrupo('Grupo X', async () => null, false, false, false), { disponivel: false, ambiente: null, aviso: null })
 })
 
@@ -22,7 +22,7 @@ test('grupo sem configuração, próprio grupo, vendedor: recebe o aviso para pe
     { disponivel: false, ambiente: null, aviso: AVISO_SEM_CONFIG })
 })
 
-test('grupo de outro CNPJ sem configuração, quem só opera (aux_adm): a opção aparece, sem aviso', async () => {
+test('grupo de outro CNPJ sem configuração, quem não configura: a opção aparece, sem aviso', async () => {
   assert.deepEqual(await disponibilidadeDoGrupo('Grupo X', async () => null, false, false, true),
     { disponivel: true, ambiente: null, aviso: null })
 })

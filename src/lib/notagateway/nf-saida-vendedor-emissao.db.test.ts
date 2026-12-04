@@ -486,7 +486,7 @@ test('transmitir com NF viva em produção: o envio acompanha a nota que existe 
   assert.equal(await notasGravadas(f.saleId), 1)
 })
 
-test('emissão nova do vendedor depois de uma recusa: RENAVE, transporte, observação, DIFAL ou ano recebem a frase da IE; nada sai', async () => {
+test('emissão nova do vendedor depois de uma recusa: observação e DIFAL recebem a frase da IE; nada sai', async () => {
   const f = await cenario()
   await ligarChave(f.grupoId)
   logado(f.vendedorId)
@@ -534,7 +534,7 @@ test('bloqueio da NF: a venda de outra Conta responde igual a moto sem venda; a 
   assert.equal((await assinatura.verificarBloqueioNfAction(f.motoId)).vendaId, f.saleId)
 })
 
-test('correção pela administração com contrato sem assinatura ou ficha faltando: aux_adm, sócio e admin geral não gravam nada (critérios 7 e 8)', async () => {
+test('correção pela administração com contrato sem assinatura ou ficha faltando: aux_adm, sócio e admin geral não mudam a IE da venda (critérios 7 e 8)', async () => {
   const f = await cenario()
   await ligarChave(f.grupoId)
   const socioId = await semearUsuario(db, f, { papel: 'admin_socio', rotulo: 'socio', comConta: true })
@@ -606,7 +606,7 @@ test('IE corrigida pelo vendedor na nota denegada grava na venda, não no cadast
   assert.deepEqual(c, cadastroAntes, 'o cadastro do cliente não muda pelo vendedor')
 })
 
-test('reenvio do vendedor com RENAVE, transporte, observação, DIFAL ou ano da nota: cada um recebe a frase da IE; nada gravado e nada enviado', async () => {
+test('reenvio do vendedor com RENAVE, transporte, observação, DIFAL ou ano da nota: cada um recebe a frase da IE; nada enviado e nenhuma nota nova', async () => {
   const f = await cenario()
   await ligarChave(f.grupoId)
   logado(f.vendedorId)
