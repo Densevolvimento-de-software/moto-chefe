@@ -9,6 +9,7 @@ import { ehAdminDeLojas, listaDoParametro } from '@/lib/vendas-relatorio'
 import { primeiroDiaDoMesBrt } from '@/lib/data-venda'
 import { filtroDeLoja } from '@/lib/lojas-dos-grupos-visiveis'
 import { escolhidasDaLista } from '@/lib/escolha-na-lista'
+import { mecanicosDasLojas } from '@/lib/mecanicos-das-lojas'
 import { OSLista } from './components/os-lista'
 import { STATUS_OS } from './status-os'
 import { Kpi } from '@/components/kpi'
@@ -47,9 +48,10 @@ export default async function OrdensServicoPage({
 
   const grupo = await getGrupoAtivo(usuario)
   // O diálogo "Abrir OS" segue o grupo ativo, como antes.
-  // Mecânico da URL vale só se estiver na lista do filtro (visão do usuário), tudo ou nada, como a loja.
-  // O botão e a consulta usam esta mesma escolha.
-  const mecanicosDoFiltro = await listarUsuariosDaVisao(usuario, { papeis: ['mecanico'] })
+  // Mecânico da URL vale só se estiver na lista do filtro, tudo ou nada, como a loja. O não-sócio vê a lista
+  // de OS da loja própria, então o filtro segue essa lista. O botão e a consulta usam esta mesma escolha.
+  const mecanicosDaVisao = await listarUsuariosDaVisao(usuario, { papeis: ['mecanico'] })
+  const mecanicosDoFiltro = isAdmin ? mecanicosDaVisao : mecanicosDasLojas(mecanicosDaVisao, lojaScope)
   const mecanicosEscolhidos = escolhidasDaLista(mecanicoFiltro, mecanicosDoFiltro.map(m => m.id))
   const [recorte, mecanicosDoDialogo, lojasDoDialogo] = await Promise.all([
     listarTodasOS({ busca: params.q, lojaId: lojaScope, dataInicio, dataFim, mecanicoId: mecanicosEscolhidos }),
