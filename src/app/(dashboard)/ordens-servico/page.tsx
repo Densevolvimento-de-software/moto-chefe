@@ -52,6 +52,8 @@ export default async function OrdensServicoPage({
     listarLojasDoGrupoAtivo(usuario),
     listarUsuariosDaVisao(usuario, { papeis: ['mecanico'] }),
   ])
+  // Mecânico da URL só vale se estiver na lista do filtro (visão do usuário), como a loja (filtroDeLoja).
+  const mecanicosEscolhidos = mecanicoFiltro.filter(id => mecanicosDoFiltro.some(m => m.id === id))
 
   // O status filtra só a lista: KPIs e o número de cada botão de status olham o recorte inteiro,
   // senão marcar "Aberta" zeraria todos os outros. Cancelada vai para o fim.
@@ -151,6 +153,8 @@ export default async function OrdensServicoPage({
       <OSFiltros
         lojas={filtroLoja.opcoes}
         mecanicos={mecanicosDoFiltro}
+        lojasEscolhidas={filtroLoja.escolhidas}
+        mecanicosEscolhidos={mecanicosEscolhidos}
         dataInicioInicial={dataInicio}
         dataFimInicial={params.ate ?? ""}
         contagem={contagem}
