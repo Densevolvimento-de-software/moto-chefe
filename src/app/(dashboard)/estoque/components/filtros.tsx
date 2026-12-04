@@ -111,8 +111,8 @@ export function EstoqueFiltros({ lojas, modelos, cores, lojasEscolhidas, lojaIdD
   )
 
   // Os mesmos filtros na barra (desktop) e na gaveta (celular): só a largura muda.
-  function campos(naGaveta: boolean) {
-    const largura = (barra: string) => (naGaveta ? 'w-full' : barra)
+  function campos(paraGaveta: boolean) {
+    const largura = (barra: string) => (paraGaveta ? 'w-full' : barra)
     return {
       modelo: (
         <MultiSelectFiltro
@@ -171,7 +171,7 @@ export function EstoqueFiltros({ lojas, modelos, cores, lojasEscolhidas, lojaIdD
           variant={transfSel ? 'default' : 'outline'}
           size="sm"
           onClick={toggleTransf}
-          className={naGaveta ? 'h-11 w-full gap-1.5' : 'h-11 gap-1.5'}
+          className={paraGaveta ? 'h-11 w-full gap-1.5' : 'h-11 gap-1.5'}
           title="Mostrar só motos com transferência de loja pendente"
         >
           <ArrowLeftRight size={14} />
