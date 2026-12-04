@@ -35,8 +35,8 @@ type Props = {
   lojasEditaveis: ReadonlySet<string>
   /** Quem pode ser escolhido (ativos). A pessoa gravada em cada venda entra só na edição dela. */
   vendedores: { id: string; nome: string }[]
-  /** Origens ativas do grupo ativo, para corrigir a origem na edição. */
-  origens: OrigemParaEscolher[]
+  /** Origens ativas de cada loja (as do grupo dela), para corrigir a origem na edição. */
+  origensPorLoja: Record<string, OrigemParaEscolher[]>
   /** Desconto por venda. Ausente = sem permissão pra ver, e o desconto não aparece. */
   descontos?: Map<string, DescontoDaVenda>
 }
@@ -48,7 +48,7 @@ const botaoGrade = 'flex h-16 w-full flex-col items-center justify-center gap-1 
  * larga no topo e as outras numa grade igual, com o cancelar em vermelho no fim. Permissões
  * iguais às da antiga coluna de ações da tabela.
  */
-function AcoesVenda({ v, papel, usuarioLojaId, podeForcar, lojasEditaveis, vendedores, origens, descontos }: Omit<Props, 'vendas'> & { v: VendaComDetalhes }) {
+function AcoesVenda({ v, papel, usuarioLojaId, podeForcar, lojasEditaveis, vendedores, origensPorLoja, descontos }: Omit<Props, 'vendas'> & { v: VendaComDetalhes }) {
   const podeEditarVenda = lojasEditaveis.has(v.lojaId)
   // Na tela, o aux_adm não vê botão de registro de loja irmã (auxRespeitaALoja). Garantia e cancelar o servidor
   // também confere a loja; Emitir NF e efetivar pedido não: decisão do Maestro (541, rodadas 5 e 7).
@@ -84,7 +84,7 @@ function AcoesVenda({ v, papel, usuarioLojaId, podeForcar, lojasEditaveis, vende
             venda={v}
             papel={papel}
             vendedores={comPessoaGravada(vendedores, { id: v.vendedorId, nome: v.vendedorNome })}
-            origens={origens}
+            origens={origensPorLoja[v.lojaId] ?? []}
             gatilho={abrir => <button type="button" onClick={abrir} className={botaoGrade}><Pencil className="size-4 text-muted-foreground" /> Editar</button>}
           />
         )}

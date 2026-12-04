@@ -79,7 +79,7 @@ async function montarTabela(papel: string, lojasEditaveis: ReadonlySet<string> =
   document.body.appendChild(container)
   const root = createRoot(container)
   const desenhar = (vendas: VendaComDetalhes[], vendedores: { id: string; nome: string }[] = []) => act(async () => {
-    root.render(React.createElement(VendasTable, { vendas, papel, podeForcar: false, lojasEditaveis, vendedores, origens: [], usuarioLojaId }))
+    root.render(React.createElement(VendasTable, { vendas, papel, podeForcar: false, lojasEditaveis, vendedores, origensPorLoja: {}, usuarioLojaId }))
   })
   // No desktop a NF fica no painel da venda: abre clicando na linha da tabela.
   const abrirVenda = () => act(async () => {

@@ -1,13 +1,15 @@
 import { db } from '@/lib/db'
 import { origensVenda } from '@/lib/db/schema'
-import { and, asc, eq } from 'drizzle-orm'
+import { and, asc, eq, inArray } from 'drizzle-orm'
 import type { OrigemParaValidar } from '@/lib/origem-venda'
+import { origensPorLoja } from '@/lib/origens-por-loja'
 
 export type OrigemParaEscolher = {
   id: string
   nome: string
   tipo: string
   pedeDetalhe: boolean
+  grupoId: string
 }
 
 /** O que o select da venda mostra: só as ativas do grupo, agrupáveis por tipo. */
@@ -18,6 +20,7 @@ export async function listarOrigensAtivasDoGrupo(grupoId: string): Promise<Orige
       nome: origensVenda.nome,
       tipo: origensVenda.tipo,
       pedeDetalhe: origensVenda.pedeDetalhe,
+      grupoId: origensVenda.grupoId,
     })
     .from(origensVenda)
     .where(and(eq(origensVenda.grupoId, grupoId), eq(origensVenda.ativo, true)))
@@ -40,6 +43,26 @@ export async function buscarOrigemParaValidar(
     .where(eq(origensVenda.id, origemId))
     .limit(1)
   return origem
+}
+
+/** Catálogo de cada loja da lista: o do grupo dela (ver origensPorLoja). Uma consulta só para todos os grupos. */
+export async function origensPorLojaDaVisao(
+  lojas: { id: string; grupoId: string }[],
+  exec: Pick<typeof db, 'select'> = db,
+): Promise<Record<string, OrigemParaEscolher[]>> {
+  const gruposIds = [...new Set(lojas.map(l => l.grupoId))]
+  const origens = gruposIds.length === 0 ? [] : await exec
+    .select({
+      id: origensVenda.id,
+      nome: origensVenda.nome,
+      tipo: origensVenda.tipo,
+      pedeDetalhe: origensVenda.pedeDetalhe,
+      grupoId: origensVenda.grupoId,
+    })
+    .from(origensVenda)
+    .where(and(inArray(origensVenda.grupoId, gruposIds), eq(origensVenda.ativo, true)))
+    .orderBy(asc(origensVenda.tipo), asc(origensVenda.ordem), asc(origensVenda.nome))
+  return origensPorLoja(origens, lojas)
 }
 
 /** O catálogo inteiro do grupo, para o Admin — inclui as desativadas. */

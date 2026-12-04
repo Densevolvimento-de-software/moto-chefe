@@ -4,11 +4,11 @@ import { getUsuarioLogado } from '@/lib/auth'
 import { usuarioPodeAcessar } from '@/lib/navegacao-servidor'
 import { podeEditarVendaDaLoja } from '@/lib/acesso-registro'
 import { podeForcarNoGrupo } from '@/lib/conciliacao-forcar-opcao'
-import { listarLojaIdsDoGrupoAtivo, listarLojasDaVisao, podeAprovarVendaBaixoValor, podeAprovarPagamentoSensivelNoGrupoAtivo, getGrupoAtivo, contaDoGrupoAtivo } from '@/lib/grupo'
+import { listarLojaIdsDoGrupoAtivo, listarLojasDaVisao, podeAprovarVendaBaixoValor, podeAprovarPagamentoSensivelNoGrupoAtivo, getGrupoAtivo, getGrupoIdDaLoja, contaDoGrupoAtivo } from '@/lib/grupo'
 import { listarUsuariosDaVisao } from '@/lib/usuarios-do-grupo'
 import { PAPEIS_VENDE } from '@/lib/papeis-vende'
 import { listarModelosDaConta } from '@/lib/modelos-da-conta'
-import { listarOrigensAtivasDoGrupo } from '@/lib/queries/origens-venda'
+import { origensPorLojaDaVisao } from '@/lib/queries/origens-venda'
 import { listarPedidosPorLoja, listarTodosPedidos, listarVendas } from '@/lib/queries/vendas'
 import { checklistDasVendas } from '@/lib/checklist-vendas'
 import { lojasOndeVale } from '@/lib/lojas-onde-vale'
@@ -101,8 +101,10 @@ export default async function VendasPage({
   const lojasDaLista = filtroLoja.lojaIds
 
   const podeForcar = await podeForcarNoGrupo(usuario.papel, grupoAtivo.id)
-  // Origem da venda, para efetivar pedido: catálogo do grupo ativo.
-  const origens = await listarOrigensAtivasDoGrupo(grupoAtivo.id)
+  // Origem da venda: cada linha recebe o catálogo do grupo da SUA loja (a gravação confere contra a loja da moto).
+  // A própria loja usa o grupo dela, não o ativo: com mais de um grupo marcado, podem ser diferentes.
+  const lojasDasOrigens = usaVisao ? lojasDaVisao : usuario.lojaId ? [{ id: usuario.lojaId, grupoId: await getGrupoIdDaLoja(usuario.lojaId) }] : []
+  const origensPorLojaDaTela = await origensPorLojaDaVisao(lojasDasOrigens)
   const filtros = filtrosDaLista(params, lojasDaLista, new Date())
   const { lojaId: lojaIdsDaConsulta, dataInicio } = filtros
   // Lista do diálogo Criar pedido: admin vê as motos do grupo ativo (spec #463, "Escopo de ações"), sem cair nas
@@ -192,7 +194,7 @@ export default async function VendasPage({
               papel={usuario.papel}
               usuarioId={usuario.id}
               lojaIdUsuario={usuario.lojaId ?? null}
-              origens={origens}
+              origens={origensPorLojaDaTela[p.lojaId] ?? []}
             />
           ))}
         </section>
@@ -250,7 +252,7 @@ export default async function VendasPage({
           dataFimInicial={params.ate ?? ''}
           podeConciliacao={podeConciliacao}
         />
-        <VendasTable vendas={vendasList} papel={usuario.papel} usuarioLojaId={usuario.lojaId ?? null} podeForcar={podeForcar} lojasEditaveis={lojasEditaveis} vendedores={vendedoresOpts} origens={origens} descontos={descontos} />
+        <VendasTable vendas={vendasList} papel={usuario.papel} usuarioLojaId={usuario.lojaId ?? null} podeForcar={podeForcar} lojasEditaveis={lojasEditaveis} vendedores={vendedoresOpts} origensPorLoja={origensPorLojaDaTela} descontos={descontos} />
         {resumoDesconto && resumoDesconto.estimados > 0 && (
           <p className="text-[11px] text-muted-foreground">
             * {resumoDesconto.estimados} desconto{resumoDesconto.estimados === 1 ? '' : 's'} reconstruído{resumoDesconto.estimados === 1 ? '' : 's'} com a
