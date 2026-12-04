@@ -26,3 +26,8 @@ test('a lista unida sai em ordem de nome', () => {
   const nomes = juntaMecanicos([{ id: 'z', nome: 'Zé', lojaId: 'l1' }], [{ id: 'a', nome: 'Ana' }]).map(m => m.nome)
   assert.deepEqual(nomes, ['Ana', 'Zé'])
 })
+
+test('quem vem repetido entre os atribuídos (um por grupo da OS) sai uma vez só', () => {
+  const ids = juntaMecanicos([], [{ id: 'a', nome: 'a' }, { id: 'a', nome: 'a' }]).map(m => m.id)
+  assert.deepEqual(ids, ['a'])
+})
