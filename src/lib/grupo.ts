@@ -219,11 +219,11 @@ export async function listarGruposVisiveis(
 export async function listarLojasDoGrupoAtivo(
   usuario: { papel: string; lojaId: string | null } & UsuarioComAcessoObrigatorio,
   opts?: { somenteAtivas?: boolean },
-): Promise<{ id: string; nome: string; endereco: string; grupoId: string; ativa: boolean }[]> {
+): Promise<{ id: string; nome: string; endereco: string; grupoId: string }[]> {
   const grupo = await getGrupoAtivo(usuario)
   const somenteAtivas = opts?.somenteAtivas ?? true
   return db
-    .select({ id: lojas.id, nome: lojas.nome, endereco: lojas.endereco, grupoId: lojas.grupoId, ativa: lojas.ativa })
+    .select({ id: lojas.id, nome: lojas.nome, endereco: lojas.endereco, grupoId: lojas.grupoId })
     .from(lojas)
     .where(somenteAtivas ? and(eq(lojas.grupoId, grupo.id), eq(lojas.ativa, true)) : eq(lojas.grupoId, grupo.id))
     .orderBy(lojas.nome)
