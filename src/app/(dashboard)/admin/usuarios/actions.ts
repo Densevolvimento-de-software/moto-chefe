@@ -12,6 +12,7 @@ import { liberadaParaGrupo } from '@/lib/liberacao-gradual'
 import { MENSAGEM_LIBERACAO_DESLIGADA } from '@/lib/liberacao-gradual-regra'
 import { CHAVE_NF_SAIDA_VENDEDOR } from '@/lib/liberacao-gradual-lista'
 import { recusaDoAlvoNfSaida, recusaDoPedidoNfSaida } from '@/lib/nf-saida-vendedor'
+import { ehUuid } from '@/lib/uuid'
 import { cadastroAtual, cadastroPedido } from '@/lib/usuarios-gerenciaveis'
 import { cargoParaGravar, nomesDosCargos } from '@/lib/cargos'
 import { guardaAcessoAGrupos, guardaAprovacao, papelDasListas } from '@/lib/listas-do-cadastro'
@@ -394,6 +395,8 @@ export async function concederNfSaidaAction(id: string, ligado: boolean): Promis
   return recusando(async () => {
     const admin = await gestorDaSessao()
     exigir(recusaDoPedidoNfSaida(ligado))
+    // Id que não é UUID vira "não encontrado", não erro do Postgres na consulta.
+    if (!ehUuid(id)) throw new Recusa('Usuário não encontrado')
     // A Conta do gestor entra na consulta (admin_geral vê todas): o alvo de outra Conta nem é lido.
     const atual = await cadastroAtual(id, db, await contaDoEditor(usuario))
     // Fora do alcance do sócio e id inexistente recebem a mesma frase: a recusa não revela o outro.

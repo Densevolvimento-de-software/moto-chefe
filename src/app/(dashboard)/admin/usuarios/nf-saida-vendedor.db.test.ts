@@ -230,6 +230,12 @@ test('pedido forjado com campos a mais (papel, loja, permissão) não muda o ven
   assert.equal(depois.emite_nf_saida, true)
 })
 
+test('id que não é UUID recebe "Usuário não encontrado", igual a id inexistente, e nada muda', async () => {
+  await liberadaSo([contaA.grupoId])
+  logado(await socioDe(contaA))
+  assert.deepEqual(await concede('nao-e-um-uuid', true), { ok: false, erro: 'Usuário não encontrado' })
+})
+
 test('editar o cadastro do vendedor não altera a permissão, mesmo com o campo mandado no formulário', async () => {
   await liberadaSo([contaA.grupoId])
   const socio = await socioDe(contaA)
