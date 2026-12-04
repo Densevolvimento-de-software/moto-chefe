@@ -11,6 +11,7 @@ import type { CorrecaoNf } from '@/lib/notagateway/correcao'
 import type { DadosRenave } from '@/lib/notagateway/veiculo'
 import { transporteDoComprador, type DadosTransporte } from '@/lib/notagateway/transporte'
 import { recusaParaAbrir } from '@/lib/notagateway/status'
+import { telaDaRecusa } from '@/lib/notagateway/recusa'
 import { idExternoNfe } from '@/lib/notagateway/venda'
 
 const CHAVE = 'nf_saida_vendedor'
@@ -718,27 +719,58 @@ const CORPO_DA_NG = 'empresa EMPRESA-SECRETA-456 não encontrada em /v2/empresas
 const motivoDaNota = async (vendaId: string) =>
   (await execRows(sql`select motivo_status as motivo from notas_fiscais_saida where id = ${await notaDaVenda(vendaId)}`))[0]?.motivo
 
-const FRASE_NEUTRA = 'A Nota Gateway recusou a nota. Peça à administração.'
-test('nota recusada pela administração: o vendedor lê a frase neutra, sem o corpo cru da NG; a administração segue com o texto (#607)', async () => {
+/** 4xx fora da lista com corpo que ecoa o empresaId: o corpo nem chega ao banco, ao log nem à tela de nenhum papel (#607). */
+test('4xx da NG fora da lista, com corpo que ecoa o empresaId: nem o banco, o log nem a tela de nenhum papel recebem o corpo (#607)', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  logado(f.operadorId)
+  network({ status: 400, corpo: CORPO_DA_NG })
+  const r = await emitir(f.motoId)
+  assert.equal(erroDe(r), 'Nota Gateway recusou a nota: HTTP 400')
+  assert.equal(await motivoDaNota(f.saleId), 'Nota Gateway recusou a nota: HTTP 400')
+  const log = await execRows(sql`select detalhe::text as d from log_acoes where tipo = 'nf_emitida' and detalhe->>'vendaId' = ${f.saleId}`)
+  assert.ok(log.some(l => l.d.includes('Nota Gateway recusou a nota: HTTP 400')), 'o log de envio grava o motivo cortado')
+  for (const l of log) assert.doesNotMatch(l.d, /EMPRESA-SECRETA-456/)
+
+  for (const [quem, id] of [['administração', f.operadorId], ['vendedor', f.vendedorId]] as const) {
+    logado(id)
+    const lista = await actions.notasDaVendaAction(f.saleId)
+    if (!lista.ok) assert.fail(lista.error)
+    assert.deepEqual(lista.notas.map(n => n.motivoStatus), ['Nota Gateway recusou a nota: HTTP 400'], `lista do ${quem}`)
+    const previa = await actions.previsualizarNfePropriaAction(f.motoId)
+    if (!previa.ok) assert.fail(previa.error)
+    assert.deepEqual(previa.notas.map(n => n.motivoStatus), ['Nota Gateway recusou a nota: HTTP 400'], `prévia do ${quem}`)
+  }
+})
+
+const CORPO_COM_CODIGO_DA_EMPRESA = 'Código: GW7324\r\nDescrição: formato do CFOP não aceito; empresa EMPRESA-SECRETA-456 em /v2/empresas/EMPRESA-SECRETA-456/nf-e'
+test('nota da administração com código GW de empresa: o vendedor lê o código na frase e a tela abre "empresa", sem o empresaId (#607)', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  logado(f.operadorId)
+  network({ status: 400, corpo: CORPO_COM_CODIGO_DA_EMPRESA })
+  assert.equal((await emitir(f.motoId)).ok, false)
+
+  logado(f.vendedorId)
+  const lista = await actions.notasDaVendaAction(f.saleId)
+  if (!lista.ok) assert.fail(lista.error)
+  const [nota] = lista.notas
+  assert.equal(nota.motivoStatus, 'Nota Gateway recusou a nota: HTTP 400 (Código: GW7324)')
+  assert.deepEqual(telaDaRecusa(nota), { tipo: 'empresa' })
+})
+
+test('nota emitida pela administração, e o emissor depois virou vendedor: o vendedor lê o status, sem o corpo cru (#607)', async () => {
   const f = await cenario()
   await ligarChave(f.grupoId)
   logado(f.operadorId)
   network({ status: 400, corpo: CORPO_DA_NG })
   assert.equal((await emitir(f.motoId)).ok, false)
-  assert.equal(await motivoDaNota(f.saleId), `Nota Gateway recusou a nota: ${CORPO_DA_NG}`)
+  await db.execute(sql`update usuarios set papel = 'vendedor', emite_nf_saida = true where id = ${f.operadorId}`)
 
   logado(f.vendedorId)
   const lista = await actions.notasDaVendaAction(f.saleId)
   if (!lista.ok) assert.fail(lista.error)
-  assert.deepEqual(lista.notas.map(n => n.motivoStatus), [FRASE_NEUTRA])
-  const previa = await actions.previsualizarNfePropriaAction(f.motoId)
-  if (!previa.ok) assert.fail(previa.error)
-  assert.deepEqual(previa.notas.map(n => n.motivoStatus), [FRASE_NEUTRA])
-
-  logado(f.operadorId)
-  const daAdministracao = await actions.notasDaVendaAction(f.saleId)
-  if (!daAdministracao.ok) assert.fail(daAdministracao.error)
-  assert.deepEqual(daAdministracao.notas.map(n => n.motivoStatus), [`Nota Gateway recusou a nota: ${CORPO_DA_NG}`])
+  assert.deepEqual(lista.notas.map(n => n.motivoStatus), ['Nota Gateway recusou a nota: HTTP 400'])
 })
 
 test('NG recusa a emissão do vendedor com corpo livre: a resposta e a nota gravada mostram só o status (#607)', async () => {
@@ -752,15 +784,15 @@ test('NG recusa a emissão do vendedor com corpo livre: a resposta e a nota grav
   assert.equal(await motivoDaNota(f.saleId), 'Nota Gateway recusou a nota: HTTP 400')
 })
 
-test('NG recusa a emissão da administração com corpo livre: a resposta e a nota gravada mostram o corpo, como na dev (#607)', async () => {
+test('NG recusa a emissão da administração com corpo livre: a resposta e a nota gravada mostram só o status (#607)', async () => {
   const f = await cenario()
   await ligarChave(f.grupoId)
   logado(f.operadorId)
   network({ status: 400, corpo: CORPO_DA_NG })
   const r = await emitir(f.motoId)
   assert.equal(r.ok, false)
-  assert.equal(erroDe(r), `Nota Gateway recusou a nota: ${CORPO_DA_NG}`)
-  assert.equal(await motivoDaNota(f.saleId), `Nota Gateway recusou a nota: ${CORPO_DA_NG}`)
+  assert.equal(erroDe(r), 'Nota Gateway recusou a nota: HTTP 400')
+  assert.equal(await motivoDaNota(f.saleId), 'Nota Gateway recusou a nota: HTTP 400')
 })
 
 test('reenvio do vendedor sem contrato assinado: a IE corrigida não chega à venda nem ao cliente, e nada sai (critério 7)', async () => {
