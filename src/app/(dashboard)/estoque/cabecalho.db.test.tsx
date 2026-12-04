@@ -19,7 +19,7 @@ before(async () => {
   // Importado aqui: o módulo de banco lê DATABASE_URL, que o paginaPorConta define antes.
   ;({ execRows } = await import('@/lib/db'))
   ;({ default: Page } = await import('./page'))
-  A = await p.conta('A', '47400000000101')
+  A = await p.conta('A', '47400000000909')
   nomeDoGrupo = (await execRows(sql`select nome from grupos where id = ${A.grupoId}`))[0].nome
   nomeDaLoja = (await execRows(sql`select nome from lojas where id = ${A.lojaId}`))[0].nome
 })

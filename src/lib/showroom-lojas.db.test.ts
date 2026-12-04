@@ -1,6 +1,6 @@
 // Teste de banco do Showroom com grupos visíveis (#474). O sócio de A com dois grupos vê as motos dos dois; a loja
 // da Conta B na URL cai no padrão; o admin_geral segue no grupo ativo (decisão do Luis, 02/12).
-// Dados gravados de verdade e apagados no after. Prefixo e CNPJs são deste teste (o test:db roda em paralelo).
+// Dados gravados de verdade e apagados no after. O prefixo é deste teste (o test:db roda em paralelo).
 import { after, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
