@@ -10,7 +10,7 @@ import {
   socioAprovaNoGrupo,
   type UsuarioAprovador,
 } from '@/lib/aprovacao-permissao'
-import { grupoNoEscopo } from '@/lib/conta'
+import { escopoDeGruposDoUsuario, grupoNoEscopo } from '@/lib/conta'
 import { escolherGrupoPadrao, gruposVisiveis, podeVerGrupo, UsuarioSemGrupo, type UsuarioAcessoGrupo } from '@/lib/acesso-grupo'
 import { lojasDosGrupos } from '@/lib/queries/lojas-dos-grupos'
 import type { LinhaDaLoja } from '@/lib/lojas-dos-grupos-visiveis'
@@ -165,12 +165,25 @@ export async function getGrupoIdDaLoja(lojaId: string): Promise<string> {
 // outra Conta (ADR-0019) entram pelo id. Não há default que veja todas as Contas.
 export type EscopoDeGrupos = 'todas' | { contaId: string | null; liberadosIds: string[] }
 
-function condicaoDaConta({ contaId, liberadosIds }: { contaId: string | null; liberadosIds: string[] }) {
+function condicaoDaConta({ contaId, liberadosIds }: Exclude<EscopoDeGrupos, 'todas'>) {
   const partes = [
     contaId ? eq(grupos.contaId, contaId) : undefined,
     liberadosIds.length ? inArray(grupos.id, liberadosIds) : undefined,
   ].filter((p): p is NonNullable<typeof p> => p !== undefined)
   return partes.length ? or(...partes) : sql`false`
+}
+
+// Quem a leitura de grupos atende: na persona do admin_rede (#517), só o grupo liberado; senão, a Conta
+// e os grupos liberados de outra que a identidade traz (ADR-0019).
+function escopoDaLeitura(usuario: UsuarioComConta): Exclude<EscopoDeGrupos, 'todas'> {
+  const escopo = escopoDeGruposDoUsuario(usuario)
+  if (escopo.tipo === 'persona') return { contaId: null, liberadosIds: [escopo.grupoId] }
+  return { contaId: escopo.contaId, liberadosIds: (usuario.gruposLiberados ?? []).map(g => g.grupoId) }
+}
+
+// Seletor (comLiberados): a Conta própria, sem a persona (#517), que é a identidade de origem.
+function identidadeDaConta<U extends UsuarioComConta>(usuario: U): U {
+  return { ...identidadeDeOrigem(usuario), grupoLiberado: null }
 }
 
 export async function listarGruposAtivos(escopo: EscopoDeGrupos, exec: Leitor = db): Promise<Grupo[]> {
@@ -192,10 +205,8 @@ export async function listarGruposVisiveis(
   opts?: { comLiberados?: boolean },
   exec: Leitor = db,
 ): Promise<Grupo[]> {
-  usuario = opts?.comLiberados ? identidadeDeOrigem(usuario) : { ...usuario, gruposLiberados: [] }
-  const escopo: EscopoDeGrupos = usuario.papel === 'admin_geral'
-    ? 'todas'
-    : { contaId: usuario.contaId, liberadosIds: (usuario.gruposLiberados ?? []).map(g => g.grupoId) }
+  usuario = opts?.comLiberados ? identidadeDaConta(usuario) : { ...usuario, gruposLiberados: [] }
+  const escopo: EscopoDeGrupos = usuario.papel === 'admin_geral' ? 'todas' : escopoDaLeitura(usuario)
   const [todos, grupoDaPropriaLoja] = await Promise.all([
     listarGruposAtivos(escopo, exec),
     grupoIdDaPropriaLoja(usuario.lojaId, exec),
