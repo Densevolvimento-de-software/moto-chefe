@@ -154,6 +154,12 @@ test('o envio inicial leva a modalidade escolhida e a entrega que veio do compra
   assert.deepEqual(chamadas, [['moto-teste', RENAVE_COMPLETO_FATURAMENTO_DIRETO, { modalidade: modalidade4, enderecoEntrega: entregaDoComprador }, null, null, { anoFabricacao: '', anoModelo: '' }]])
 })
 
+test('recusa aberta, vendedor: o formulário de transporte não aparece, porque o reenvio dele não manda transporte (#535)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => ({ ...preview, notas: [recusa478] }) }
+  const { container } = await abrirPainel(false)
+  assert.ok(!container.querySelector('select#modalidade-frete'), 'o formulário de transporte não devia estar na tela do vendedor')
+})
+
 test('reabrir a recusa mostra o transporte do envio anterior e o reenvio leva o que o operador deixar', async () => {
   const chamadas: unknown[][] = []
   const anterior: DadosTransporte = { modalidade: modalidade4, enderecoEntrega: { ...entregaDoComprador, logradouro: 'Rua da entrega', uf: 'PR', cidade: '4106902' } }

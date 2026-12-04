@@ -265,7 +265,8 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
   if (resultado) {
     return (
       <>
-      {ehRecusada(resultado.nota.status) && exigeEntrega && (
+      {/* O reenvio do vendedor não manda transporte: o formulário só existe para quem administra (#535). */}
+      {podeAdministrar && ehRecusada(resultado.nota.status) && exigeEntrega && (
         <TransporteForm dados={transporte} onChange={atualizar => setTransporte(prev => atualizar(prev))} />
       )}
       <Resultado
