@@ -96,6 +96,7 @@ export function VendasFiltros({ lojas, modelos, vendedores, lojaIdDefault, chass
 
   const filtroModelo = (
     <MultiSelectFiltro
+      toque
       placeholder="Modelo"
       opcoes={modelos.map(m => ({ value: m.id, label: m.modelo }))}
       selecionados={modelosSel}
@@ -106,6 +107,7 @@ export function VendasFiltros({ lojas, modelos, vendedores, lojaIdDefault, chass
   )
   const filtroVendedor = (
     <MultiSelectFiltro
+      toque
       placeholder="Vendedor"
       opcoes={vendedores.map(v => ({ value: v.id, label: v.nome }))}
       selecionados={vendedoresSel}
@@ -116,6 +118,7 @@ export function VendasFiltros({ lojas, modelos, vendedores, lojaIdDefault, chass
   )
   const filtroLoja = lojas.length > 0 && (
     <MultiSelectFiltro
+      toque
       placeholder="Loja"
       opcoes={lojas.map(l => ({ value: l.id, label: l.nome }))}
       selecionados={lojasSel}
@@ -125,6 +128,7 @@ export function VendasFiltros({ lojas, modelos, vendedores, lojaIdDefault, chass
   )
   const filtroConc = podeConciliacao && (
     <MultiSelectFiltro
+      toque
       placeholder="Conciliação"
       opcoes={CONC_OPCOES}
       selecionados={concSel}
