@@ -108,6 +108,7 @@ const ROTULO_CAMPO_PERMISSAO: Record<string, string> = {
 }
 const ROTULO_ACAO_PERMISSAO: Record<string, string> = {
   excluido: 'excluído', grupo_liberado: 'grupo de outra Conta liberado', grupo_revogado: 'grupo de outra Conta revogado',
+  nf_saida_concedida: 'NF de saída concedida', nf_saida_revogada: 'NF de saída revogada',
 }
 
 // Papel gravado no detalhe vem de JSON: só texto vira rótulo, o resto fica como veio.

@@ -6,7 +6,12 @@ import { clienteSupabaseAdmin } from '@/lib/supabase/admin'
 import { LOGIN_NAO_CRIADO, criarLoginComCadastro } from '@/lib/supabase/criar-login'
 import { getGrupoIdDaLoja } from '@/lib/grupo'
 import { gestorDaSessao } from '@/lib/gestor-da-sessao'
-import { COM_HISTORICO, categorizaParaGravar, podeExcluir, recusaDaGravacao } from '@/lib/gestao-usuarios'
+import { COM_HISTORICO, categorizaParaGravar, ehGestorDeUsuarios, podeExcluir, podeGerenciar, recusaDaGravacao } from '@/lib/gestao-usuarios'
+import { getUsuarioLogado } from '@/lib/auth'
+import { liberadaParaGrupo } from '@/lib/liberacao-gradual'
+import { MENSAGEM_LIBERACAO_DESLIGADA } from '@/lib/liberacao-gradual-regra'
+import { CHAVE_NF_SAIDA_VENDEDOR } from '@/lib/liberacao-gradual-lista'
+import { recusaDoAlvoNfSaida, recusaDoPedidoNfSaida } from '@/lib/nf-saida-vendedor'
 import { cadastroAtual, cadastroPedido } from '@/lib/usuarios-gerenciaveis'
 import { cargoParaGravar, nomesDosCargos } from '@/lib/cargos'
 import { guardaAcessoAGrupos, guardaAprovacao, papelDasListas } from '@/lib/listas-do-cadastro'
@@ -380,3 +385,24 @@ async function registrarLiberacoes(adminId: string, id: string, r: MudancaLibera
   }
 }
 
+
+// Concede ou revoga a permissão de NF de saída (ADR-0024, #533). Ação própria: a edição do cadastro não grava esta
+// coluna. Login e papel são conferidos antes de ler o alvo.
+export async function concederNfSaidaAction(id: string, ligado: boolean): Promise<Resultado> {
+  const usuario = await getUsuarioLogado()
+  if (!ehGestorDeUsuarios(usuario)) return { ok: false, erro: 'Sem permissão para gerenciar usuários' }
+  return recusando(async () => {
+    const admin = await gestorDaSessao()
+    exigir(recusaDoPedidoNfSaida(ligado))
+    const atual = await cadastroAtual(id)
+    // Fora do alcance do sócio e id inexistente recebem a mesma frase: a recusa não revela o outro.
+    if (!atual || !podeGerenciar(admin, atual)) throw new Recusa('Usuário não encontrado')
+    exigir(recusaDoAlvoNfSaida(atual.papel))
+    const liberada = atual.grupoDaLoja !== null && (await liberadaParaGrupo(CHAVE_NF_SAIDA_VENDEDOR, atual.grupoDaLoja))
+    if (!liberada) throw new Recusa(MENSAGEM_LIBERACAO_DESLIGADA)
+    if (atual.emiteNfSaida === ligado) return
+    const [alvo] = await db.update(usuarios).set({ emiteNfSaida: ligado }).where(eq(usuarios.id, id)).returning(colunasAlvo)
+    if (alvo) await registrarPermissao(admin.id, alvo, { acao: ligado ? 'nf_saida_concedida' : 'nf_saida_revogada' })
+    revalidatePath('/admin/usuarios')
+  })
+}

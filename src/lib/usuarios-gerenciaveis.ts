@@ -25,6 +25,7 @@ export async function listarUsuariosGerenciaveis(
       gruposAprovacao:         usuarios.gruposAprovacao,
       aprovaPagamentoSensivel: usuarios.aprovaPagamentoSensivel,
       categorizaDespesaBanco:  usuarios.categorizaDespesaBanco,
+      emiteNfSaida:            usuarios.emiteNfSaida,
       gruposAcesso:            usuarios.gruposAcesso,
       ativo:                   usuarios.ativo,
       modulosExtras:           usuarios.modulosExtras,
@@ -44,12 +45,12 @@ export async function listarUsuariosGerenciaveis(
 }
 
 // Estado gravado do alvo, lido no servidor: a tela não decide quem está no alcance.
-export async function cadastroAtual(id: string, exec: Exec = db): Promise<(CadastroGestao & { id: string }) | null> {
+export async function cadastroAtual(id: string, exec: Exec = db): Promise<(CadastroGestao & { id: string; emiteNfSaida: boolean }) | null> {
   const [u] = await exec
     .select({
       id: usuarios.id, papel: usuarios.papel, grupoDaLoja: lojas.grupoId, ativo: usuarios.ativo,
       gruposAcesso: usuarios.gruposAcesso, gruposAprovacao: usuarios.gruposAprovacao, modulosExtras: usuarios.modulosExtras, modulosBloqueados: usuarios.modulosBloqueados,
-      aprovaPagamentoSensivel: usuarios.aprovaPagamentoSensivel, cargoId: usuarios.cargoId,
+      aprovaPagamentoSensivel: usuarios.aprovaPagamentoSensivel, cargoId: usuarios.cargoId, emiteNfSaida: usuarios.emiteNfSaida,
     })
     .from(usuarios).leftJoin(lojas, eq(usuarios.lojaId, lojas.id)).where(eq(usuarios.id, id)).limit(1)
   if (!u) return null
