@@ -51,17 +51,8 @@ export async function listarUsuariosDoGrupo(
 
 type UsuarioDosGrupos = Parameters<typeof listarGruposVisiveis>[0]
 
-// Pessoas (#471) de TODOS os grupos que o usuário vê. O conjunto sai do usuário, pela mesma regra
-// da tela (listarGruposVisiveis), e não de quem chama: a Conta não depende de quem escolhe a lista.
-export async function listarUsuariosDosGruposVisiveis(
-  usuario: UsuarioDosGrupos,
-  filtro: { papeis?: readonly Papel[] } = {},
-  exec: Executor = db,
-) {
-  return usuariosDosGrupos(await listarGruposVisiveis(usuario, undefined, exec), filtro, exec)
-}
-
-// Pessoas da tela com filtro de grupo: admin_geral vê as do grupo ativo (visaoSoDoGrupoAtivo, em grupo.ts).
+// Pessoas (#471, #473) da tela com filtro de grupo. O conjunto sai do usuário, pela regra da tela
+// (listarGruposVisiveis), e não de quem chama. admin_geral vê as do grupo ativo (visaoSoDoGrupoAtivo, em grupo.ts).
 export async function listarUsuariosDaVisao(
   usuario: UsuarioDosGrupos,
   filtro: { papeis?: readonly Papel[] } = {},
