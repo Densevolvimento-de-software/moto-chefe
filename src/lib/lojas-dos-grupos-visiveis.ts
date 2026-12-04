@@ -15,3 +15,13 @@ export function rotularPorGrupo<L extends LinhaComGrupo>(linhas: L[]) {
 export function rotularLojasDosGrupos(linhas: LinhaDaLoja[]) {
   return rotularPorGrupo(linhas).map(l => ({ id: l.id, grupoId: l.grupoId, nome: l.nome }))
 }
+
+// Filtro de loja das telas com grupo (spec #463): as opções e a escolha da URL saem daqui.
+// Opções: só as ativas do escopo, com o grupo no nome quando há mais de um grupo visível. A URL só escolhe
+// entre as opções; sem escolha válida, vale o escopo da tela, que inclui as inativas ("Todas as lojas").
+export function filtroDeLoja(linhas: LinhaDaLoja[], escopo: string[], pedidas: string[]) {
+  const opcoes = rotularLojasDosGrupos(linhas.filter(l => l.ativa)).filter(l => escopo.includes(l.id))
+  const idsOpcoes = opcoes.map(l => l.id)
+  const lojaIds = pedidas.length && pedidas.every(id => idsOpcoes.includes(id)) ? pedidas : escopo
+  return { opcoes, lojaIds }
+}

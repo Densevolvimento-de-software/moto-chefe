@@ -30,7 +30,7 @@ let listarVendas: typeof import('@/lib/queries/vendas')['listarVendas']
 let listarMotosDisponiveisDasLojas: typeof import('@/lib/queries/motos')['listarMotosDisponiveisDasLojas']
 let escopoDeLojasVisiveis: typeof import('@/lib/vendas-escopo')['escopoDeLojasVisiveis']
 let listarUsuariosDaVisao: typeof import('@/lib/usuarios-do-grupo')['listarUsuariosDaVisao']
-let lojasDoFiltro: typeof import('@/lib/vendas-relatorio')['lojasDoFiltro']
+let filtroDeLoja: typeof import('@/lib/lojas-dos-grupos-visiveis')['filtroDeLoja']
 let origensPorLojaDaVisao: typeof import('@/lib/queries/origens-venda')['origensPorLojaDaVisao']
 let buscarOrigemParaValidar: typeof import('@/lib/queries/origens-venda')['buscarOrigemParaValidar']
 let validarOrigemVenda: typeof import('@/lib/origem-venda')['validarOrigemVenda']
@@ -50,7 +50,7 @@ before(async () => {
   ;({ listarMotosDisponiveisDasLojas } = await import('@/lib/queries/motos'))
   ;({ escopoDeLojasVisiveis } = await import('@/lib/vendas-escopo'))
   ;({ listarUsuariosDaVisao } = await import('@/lib/usuarios-do-grupo'))
-  ;({ lojasDoFiltro } = await import('@/lib/vendas-relatorio'))
+  ;({ filtroDeLoja } = await import('@/lib/lojas-dos-grupos-visiveis'))
   ;({ origensPorLojaDaVisao, buscarOrigemParaValidar } = await import('@/lib/queries/origens-venda'))
   ;({ validarOrigemVenda } = await import('@/lib/origem-venda'))
 
@@ -140,9 +140,10 @@ test('admin_geral da Conta A: lista de Vendas só com o grupo ativo; nenhuma loj
 })
 
 test('URL com loja da Conta B: o sócio de A cai na lista padrão; loja do segundo grupo dele continua valendo', async () => {
-  const { permitidas } = escopoDeLojasVisiveis(a.socio, await listarLojasDaVisao(a.socio, { incluirInativas: true }))
-  assert.deepEqual(ordenado(lojasDoFiltro(b.base.lojaId, permitidas)), ordenado(permitidas))
-  assert.deepEqual(lojasDoFiltro(a.outro.lojaId, permitidas), [a.outro.lojaId])
+  const lojas = await listarLojasDaVisao(a.socio, { incluirInativas: true })
+  const { permitidas } = escopoDeLojasVisiveis(a.socio, lojas)
+  assert.deepEqual(ordenado(filtroDeLoja(lojas, permitidas, [b.base.lojaId]).lojaIds), ordenado(permitidas))
+  assert.deepEqual(filtroDeLoja(lojas, permitidas, [a.outro.lojaId]).lojaIds, [a.outro.lojaId])
 })
 
 test('origens: cada loja da lista recebe o catálogo do grupo dela; a regra da gravação aceita a origem do grupo da loja e recusa a do outro', async () => {
