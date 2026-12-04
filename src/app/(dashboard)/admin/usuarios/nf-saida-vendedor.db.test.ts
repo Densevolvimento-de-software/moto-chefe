@@ -1,6 +1,4 @@
-// Teste de banco: Postgres descartável. Permissão de NF de saída por vendedor (ADR-0024, #533): concessão e revogação
-// pela ação própria, só com o grupo liberado e só para vendedor; quem não alcança o vendedor recebe a mesma frase de
-// id inexistente; pedido forjado não muda a linha do vendedor além da permissão; editar sem trocar loja nem papel não mexe nela; a troca zera (#534).
+// Teste de banco: Postgres descartável. Permissão de NF de saída por vendedor (ADR-0024, #533 e #534). Cada teste diz o que prova.
 // Fronteira mockada: sessão do Supabase, cabeçalhos e redirect do Next, next/cache, Supabase admin.
 import { after, before, beforeEach, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
