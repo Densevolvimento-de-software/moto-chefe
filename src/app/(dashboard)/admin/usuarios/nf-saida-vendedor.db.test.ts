@@ -107,7 +107,9 @@ after(async () => {
     await db.execute(sql`delete from log_acoes where grupo_id in (select id from grupos where conta_id = any(${contas}::uuid[]))`)
     // Liberação de grupo de outra Conta referencia o usuário sem cascata: sai antes de apagar os usuários.
     await db.execute(sql`delete from grupos_liberados where grupo_id in (select id from grupos where conta_id = any(${contas}::uuid[]))`)
-    // Cargo do teste de troca de Conta: a FK de cargos para contas barra a limpeza se ficar.
+    // Cargo do teste de troca de Conta: usuarios.cargo_id prende o cargo, e o check usuarios_cargo_papel_check
+    // exige papel 'cargo' só com cargo_id (migração 0151). Sai o cargo e volta a papel comum; depois apaga o cargo,
+    // que a FK de cargos para contas exige fora da Conta.
     await db.execute(sql`update usuarios set papel = 'vendedor', cargo_id = null where cargo_id is not null and conta_id = any(${contas}::uuid[])`)
     await db.execute(sql`delete from cargos where conta_id = any(${contas}::uuid[])`)
     await apagarContasSemeadas(db, { contaIds: contasSemeadas, prefixo: PREFIXO })
@@ -370,7 +372,7 @@ test('trocar o papel que zera a permissão grava nf_saida_revogada no log de per
   assert.ok(gravadas.includes('nf_saida_revogada'), `ações gravadas no log: ${gravadas.join(', ')}`)
 })
 
-test('troca de Conta com a permissão ligada: "NF de saída revogada" também aparece no log da Conta antiga', async () => {
+test('troca de Conta com a permissão ligada: grava o código nf_saida_revogada também no log da Conta antiga', async () => {
   const geral = await semearUsuario(db, contaA, { papel: 'admin_geral', rotulo: `geral-${u()}`, comConta: true })
   const vend = await vendedorDe(contaA)
   await db.execute(sql`update usuarios set emite_nf_saida = true where id = ${vend}`)
