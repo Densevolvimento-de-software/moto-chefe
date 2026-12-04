@@ -494,6 +494,33 @@ test('emissão nova do vendedor depois de uma recusa: RENAVE, transporte, observ
   assert.equal(await notasGravadas(f.saleId), 1)
 })
 
+test('correção pela administração com contrato sem assinatura ou ficha faltando: aux_adm, sócio e admin geral não gravam nada (critérios 7 e 8)', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  const socioId = await semearUsuario(db, f, { papel: 'admin_socio', rotulo: 'socio', comConta: true })
+  const adminId = await semearUsuario(db, f, { papel: 'admin_geral', rotulo: 'geral', comConta: true })
+  logado(f.vendedorId)
+  network()
+  assert.equal((await emitir(f.motoId)).ok, true)
+  await recusarNota(await notaDaVenda(f.saleId), 'Denegada', '302 - Uso Denegado')
+  await db.execute(sql`update vendas set cliente_cpf = '11222333000181', nf_liberada_em = null where id = ${f.saleId}`)
+  const ieDaVenda = async () => (await execRows(sql`select cliente_indicador_ie, cliente_inscricao_estadual from vendas where id = ${f.saleId}`))[0]
+  const antes = await ieDaVenda()
+  const pedido = { ieComprador: { clienteIndicadorIe: 'contribuinte', clienteInscricaoEstadual: '123456789' } } as CorrecaoNf
+  for (const id of [f.operadorId, socioId, adminId]) {
+    logado(id)
+    assert.match(erroDe(await actions.corrigirEReenviarNfAction(f.motoId, pedido)), /^O contrato desta venda ainda não foi assinado pelo cliente/, id)
+    assert.deepEqual(await ieDaVenda(), antes, id)
+  }
+  await db.execute(sql`update vendas set nf_liberada_em = now() where id = ${f.saleId}`)
+  await db.execute(sql`delete from motos_fiscal where moto_id = ${f.motoId}`)
+  for (const id of [f.operadorId, socioId, adminId]) {
+    logado(id)
+    assert.equal(erroDe(await actions.corrigirEReenviarNfAction(f.motoId, pedido)), 'Moto sem ficha fiscal. Preencha a ficha antes de transmitir.', id)
+    assert.deepEqual(await ieDaVenda(), antes, id)
+  }
+})
+
 test('sem contrato assinado nem liberação de exceção, a transmissão da NF própria é recusada e nada sai (critério 7)', async () => {
   const f = await cenario()
   await ligarChave(f.grupoId)
