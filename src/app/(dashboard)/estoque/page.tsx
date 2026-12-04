@@ -10,7 +10,7 @@ import { listarDemandasComSinalAbertas } from '@/lib/queries/demandas'
 import { getUsuarioLogado, temPapel } from '@/lib/auth'
 import { usuarioPodeAcessar } from '@/lib/navegacao-servidor'
 import { listarLojasAtivasDaConta } from '@/lib/conta'
-import { listarLojasDoGrupoAtivo, podeTransferirEntreGrupos, podeAprovarPagamentoSensivelNoGrupoAtivo, getGrupoAtivo, contaDoGrupoAtivo } from '@/lib/grupo'
+import { listarLojasDoGrupoAtivo, podeTransferirEntreGrupos, podeAprovarPagamentoSensivelNoGrupoAtivo, getGrupoAtivo, contaDoGrupoAtivo, visaoSoDoGrupoAtivo } from '@/lib/grupo'
 import { listarUsuariosDoGrupo } from '@/lib/usuarios-do-grupo'
 import { listarModelosDaConta } from '@/lib/modelos-da-conta'
 import { listarOrigensAtivasDoGrupo } from '@/lib/queries/origens-venda'
@@ -86,7 +86,9 @@ export default async function EstoquePage({
         <p className="text-muted-foreground text-sm">
           {!isAdmin && usuario.lojaId
             ? `Motos da loja ${lojasOpts.find(l => l.id === usuario.lojaId)?.nome ?? ''}`
-            : 'Motos das lojas dos grupos que você vê.'}
+            : visaoSoDoGrupoAtivo(usuario)
+              ? `Motos do grupo ${grupo.nome}`
+              : 'Motos das lojas dos grupos que você vê.'}
         </p>
       </div>
         {/* Imprime o que está filtrado: os mesmos parâmetros da URL (#512). */}
