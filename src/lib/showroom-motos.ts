@@ -1,4 +1,4 @@
-import { inArray } from 'drizzle-orm'
+import { and, inArray } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { motos } from '@/lib/db/schema'
 import { lojasDoEscopo } from '@/lib/conta'
@@ -15,11 +15,19 @@ export function listarMotosDoShowroom(
   return listarMotos({ ...filtros, contaId, grupoLiberado: grupoLiberado ?? null })
 }
 
-// Cores do filtro da lista: as da Conta e do grupo liberado, o mesmo escopo de motos da lista ao lado
-// (listarMotos). Sem o escopo, a cor de outra Conta aparece no filtro.
-export async function listarCoresDoShowroom(contaId: string, grupoLiberado: string | null | undefined): Promise<string[]> {
+// Cores do filtro da lista: as motos da Conta e do grupo liberado, nas lojas que a tela mostra (o escopo da
+// tela, não a escolha do filtro). Sem a Conta no SQL, a cor de outra Conta aparece; sem o escopo, a de outro grupo.
+export async function listarCoresDoShowroom(
+  contaId: string,
+  grupoLiberado: string | null | undefined,
+  lojaIdsDaTela: string[],
+): Promise<string[]> {
+  if (lojaIdsDaTela.length === 0) return []
   const rows = await db.selectDistinct({ cor: motos.cor }).from(motos)
-    .where(inArray(motos.lojaId, lojasDoEscopo({ contaId, grupoLiberado: grupoLiberado ?? null })))
+    .where(and(
+      inArray(motos.lojaId, lojasDoEscopo({ contaId, grupoLiberado: grupoLiberado ?? null })),
+      inArray(motos.lojaId, lojaIdsDaTela),
+    ))
     .orderBy(motos.cor)
   return rows.map(r => r.cor)
 }

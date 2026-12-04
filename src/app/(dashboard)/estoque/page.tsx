@@ -61,7 +61,7 @@ export default async function EstoquePage({
     // o usuário com a exceção multi-grupo vê lojas de todos os grupos aqui. O filtro "Loja" é lojasOpts.
     acessoMultiGrupo ? listarLojasAtivasDaConta(usuario) : listarLojasDoGrupoAtivo(usuario),
     listarModelosDaConta(contaId),
-    listarCoresDoShowroom(contaId, usuario.grupoLiberado),
+    listarCoresDoShowroom(contaId, usuario.grupoLiberado, lojaIdsDaTela),
     listarUsuariosDoGrupo(grupo.id),
     listarUsuariosDoGrupo(grupo.id, { papeis: ['mecanico'] }),
   ]), 20000)
