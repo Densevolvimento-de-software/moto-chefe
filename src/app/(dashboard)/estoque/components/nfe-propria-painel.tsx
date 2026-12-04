@@ -181,7 +181,10 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
     setErroCorrecao(null)
     setTransmitindo(true)
     startTransition(async () => {
-      const r = await corrigirEReenviarNfAction(motoId, c, renave, transporte, observacao, difalDaRecusa, anoNota)
+      // O vendedor reenvia só a IE do comprador: os campos fiscais da administração nem saem da tela (#535).
+      const r = podeAdministrar
+        ? await corrigirEReenviarNfAction(motoId, c, renave, transporte, observacao, difalDaRecusa, anoNota)
+        : await corrigirEReenviarNfAction(motoId, c)
       setTransmitindo(false)
       if (r.nota) setResultado({ nota: r.nota, erro: r.ok ? undefined : r.error })
       else if (!r.ok) setErroCorrecao(r.error)
@@ -347,7 +350,7 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
           <p className="font-medium">Ambiente de teste (homologação)</p>
           <p className="text-muted-foreground">
             A nota vai para a SEFAZ de teste, sai sem valor fiscal e a venda <b>não</b> é faturada. Para valer,
-            troque o ambiente em Admin → Notas fiscais.
+            {podeAdministrar ? ' troque o ambiente em Admin → Notas fiscais.' : ' peça à administração para trocar o ambiente.'}
           </p>
         </div>
       )}

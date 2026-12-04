@@ -2,6 +2,14 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { camposDifalIcms, exigeDifal, validarDifalDigitado } from './difal'
 
+test('alíquota interestadual ausente: a frase traz quem resolve; sem complemento, aponta a tela de Admin', () => {
+  const entrada = { aliquotaInterna: '18', fcp: '' }
+  assert.deepEqual(validarDifalDigitado(entrada, null, 'Peça à administração'),
+    { ok: false, erro: 'A regra fiscal do grupo está sem a alíquota interestadual. Peça à administração.' })
+  assert.deepEqual(validarDifalDigitado(entrada, null),
+    { ok: false, erro: 'A regra fiscal do grupo está sem a alíquota interestadual. Veja Admin → Notas fiscais.' })
+})
+
 test('exemplo da #247: base 9900, interna 12, interestadual 4 e FCP 0 dá DIFAL de 792', () => {
   assert.deepEqual(
     camposDifalIcms({ valor: 9900, aliquotaInterestadual: 4, difal: { aliquotaInterna: 12, percentualFcp: 0 } }),

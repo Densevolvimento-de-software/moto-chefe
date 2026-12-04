@@ -180,10 +180,10 @@ function porAliquota(cst: string, aliquota: string | null): TributoPorAliquota {
  * e nela a alíquota interna digitada é obrigatória. Os outros casos seguem sem DIFAL.
  */
 export function difalDaVenda(
-  venda: VendaParaDifal, regra: Pick<RegraSaida, 'aliquotaIcmsInterestadual'>, entrada: unknown,
+  venda: VendaParaDifal, regra: Pick<RegraSaida, 'aliquotaIcmsInterestadual'>, entrada: unknown, complemento?: string,
 ): { ok: true; difal?: DifalDigitado } | { ok: false; erro: string } {
   if (!vendaExigeDifal(venda)) return { ok: true }
-  const v = validarDifalDigitado(entrada, num(regra.aliquotaIcmsInterestadual) ?? null)
+  const v = validarDifalDigitado(entrada, num(regra.aliquotaIcmsInterestadual) ?? null, complemento)
   return v.ok ? { ok: true, difal: v.dados } : v
 }
 

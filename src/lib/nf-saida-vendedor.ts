@@ -7,7 +7,7 @@ import type { CorrecaoNf } from './notagateway/correcao'
 import type { CompradorVenda } from './venda-comprador'
 
 const MENSAGEM_NCM_CEST_DA_ADMINISTRACAO = 'NCM e CEST são corrigidos pela administração.'
-const MENSAGEM_SO_IE_DO_COMPRADOR ='Só a inscrição estadual do comprador muda aqui; o resto do cadastro é com a administração.'
+const MENSAGEM_SO_IE_DO_COMPRADOR = 'Só a inscrição estadual do comprador muda aqui; o resto do cadastro é com a administração.'
 // A confirmar com o Luis (#535): hoje o vendedor corrige só a IE do comprador.
 const CAMPOS_DO_COMPRADOR_DO_VENDEDOR: readonly string[] = ['clienteIndicadorIe', 'clienteInscricaoEstadual']
 
@@ -22,14 +22,25 @@ const mudaAlemDaIe = (campos: object | null | undefined, doCadastro: Record<stri
     !CAMPOS_DO_COMPRADOR_DO_VENDEDOR.includes(campo) && (!Object.hasOwn(doCadastro, campo) || !iguais(valor, doCadastro[campo])))
 
 /**
- * Recusa o que o vendedor muda no reenvio além da IE do comprador, no comprador e no ieComprador da nota
- * denegada. Campo igual ao cadastro não conta; vazio e nulo contam como igual.
+ * Recusa o que o vendedor muda no reenvio além da IE do comprador: no comprador, no ieComprador (nota denegada)
+ * e na moto. Vale para todo reenvio do vendedor. Campo igual ao cadastro não conta; vazio e nulo contam como igual.
  */
 export function recusaCorrecaoDoVendedor(correcao: CorrecaoNf, atuais: CadastroDaVenda): string | null {
   const moto = correcao.moto
   if (moto && !(iguais(moto.ncm, atuais.moto.ncm) && iguais(moto.cest, atuais.moto.cest))) return MENSAGEM_NCM_CEST_DA_ADMINISTRACAO
   const doCadastro = atuais.comprador as Record<string, unknown>
   return [correcao.comprador, correcao.ieComprador].some(campos => mudaAlemDaIe(campos, doCadastro)) ? MENSAGEM_SO_IE_DO_COMPRADOR : null
+}
+
+const temValor = (v: unknown): boolean =>
+  v != null && (typeof v === 'string' ? v.trim() !== '' : typeof v === 'object' ? Object.values(v).some(temValor) : true)
+
+/**
+ * O reenvio do vendedor não mexe em RENAVE, transporte, observação, DIFAL nem ano da nota: qualquer valor
+ * digitado recusa com a frase da IE. Formulário em branco não conta.
+ */
+export function recusaCamposFiscaisDoVendedor(campos: Record<string, unknown>): string | null {
+  return Object.values(campos).some(temValor) ? MENSAGEM_SO_IE_DO_COMPRADOR : null
 }
 
 /** Quem não é administração não abre a tela de Notas fiscais: a mensagem de configuração aponta para o pedido à administração. */

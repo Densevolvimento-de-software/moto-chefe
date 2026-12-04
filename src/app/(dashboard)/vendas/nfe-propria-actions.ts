@@ -10,7 +10,7 @@ import { faltasParaEmitir, grupoEmissorDaVenda } from '@/lib/notagateway/grupo-e
 import { liberadaParaGrupo, liberadaParaLoja } from '@/lib/liberacao-gradual'
 import { CHAVE_NF_SAIDA_VENDEDOR } from '@/lib/liberacao-gradual-lista'
 import { MENSAGEM_LIBERACAO_DESLIGADA } from '@/lib/liberacao-gradual-regra'
-import { complementoDeConfiguracao, podeReceberPermissaoNfSaida, recusaCorrecaoDoVendedor, recusaDaVendaParaVendedor, type CadastroDaVenda, type RecusaDaVendaNf } from '@/lib/nf-saida-vendedor'
+import { complementoDeConfiguracao, podeReceberPermissaoNfSaida, recusaCamposFiscaisDoVendedor, recusaCorrecaoDoVendedor, recusaDaVendaParaVendedor, type CadastroDaVenda, type RecusaDaVendaNf } from '@/lib/nf-saida-vendedor'
 import { configDaNotaExistente } from '@/lib/notagateway/emissor-da-nota'
 import { lojaNoEscopo } from '@/lib/conta'
 import { vendasComCertificadoBateria } from '@/lib/queries/certificado-bateria'
@@ -188,6 +188,24 @@ const avisoEmissor = (e: { nome: string; cnpj: string }) => `A NF desta moto sai
 
 const numOuNulo = (v: string | null) => (v == null ? null : v)
 
+const mensagemFichaFaltando = (papel: string) =>
+  podeOperarNfSaida(papel) ? 'Moto sem ficha fiscal. Preencha a ficha antes de transmitir.' : 'Moto sem ficha fiscal. Peça à administração.'
+
+/** Pendências da emissão com a venda como está gravada: a prévia, a transmissão e a correção usam esta conta. */
+function pendenciasDaVendaNaNf(v: typeof vendas.$inferSelect, temFicha: boolean, temRegra: boolean, complemento: string): string[] {
+  const pagamentos = ((v.pagamentos as PagamentoMova[] | null) ?? []).map(p => ({ ...p, valor: Number(p.valor) }))
+  const pendencias = pendenciasDaVenda({
+    clienteNome: v.clienteNome, clienteCpf: v.clienteCpf,
+    clienteLogradouro: v.clienteLogradouro, clienteNumero: v.clienteNumero,
+    clienteBairro: v.clienteBairro, clienteCidade: v.clienteCidade,
+    clienteEstado: v.clienteEstado, clienteCep: v.clienteCep,
+    clienteIndicadorIe: v.clienteIndicadorIe, clienteInscricaoEstadual: v.clienteInscricaoEstadual,
+    valor: Number(v.valor), pagamentos, temFicha,
+  })
+  if (!temRegra) pendencias.push(`Regra fiscal de saída do grupo não cadastrada. ${complemento}.`)
+  return pendencias
+}
+
 /** Junta tudo o que a nota precisa. Pré-visualização e transmissão usam a MESMA montagem. */
 async function montarEmissao(motoId: string, usuario: Usuario) {
   const venda = await vendaDoUsuarioParaNf(usuario, eq(vendas.motoId, motoId))
@@ -221,15 +239,7 @@ async function montarEmissao(motoId: string, usuario: Usuario) {
   const pagamentosMova = ((venda.pagamentos as PagamentoMova[] | null) ?? []).map(p => ({ ...p, valor: Number(p.valor) }))
   const valor = Number(venda.valor)
 
-  const pendencias = pendenciasDaVenda({
-    clienteNome: venda.clienteNome, clienteCpf: venda.clienteCpf,
-    clienteLogradouro: venda.clienteLogradouro, clienteNumero: venda.clienteNumero,
-    clienteBairro: venda.clienteBairro, clienteCidade: venda.clienteCidade,
-    clienteEstado: venda.clienteEstado, clienteCep: venda.clienteCep,
-    clienteIndicadorIe: venda.clienteIndicadorIe, clienteInscricaoEstadual: venda.clienteInscricaoEstadual,
-    valor, pagamentos: pagamentosMova, temFicha: !!ficha,
-  })
-  if (!regraRow) pendencias.push('Regra fiscal de saída do grupo não cadastrada — Admin → Notas fiscais')
+  const pendencias = pendenciasDaVendaNaNf(venda, !!ficha, !!regraRow, complementoDeConfiguracao(podeOperarNfSaida(usuario.papel)))
 
   const regra: RegraSaida | null = regraRow
     ? {
@@ -536,12 +546,19 @@ export async function corrigirEReenviarNfAction(
   try {
     const usuario = await exigirPapelEmissao('corrigir')
     const e = await montarEmissao(motoId, usuario)
-    // Quem não é administração corrige só a IE do comprador (a confirmar com o Luis, #535). O gate olha
-    // comprador, IE e NCM/CEST; RENAVE, DIFAL, transporte e observação ainda não são recusados aqui.
+    const complemento = complementoDeConfiguracao(podeOperarNfSaida(usuario.papel))
+    // Quem não é administração corrige só a IE do comprador (#535). Os campos fiscais que a tela
+    // do vendedor não manda (RENAVE, transporte, observação, DIFAL, ano) também recusam se vierem.
     if (!podeOperarNfSaida(usuario.papel)) {
       const recusa = recusaCorrecaoDoVendedor(correcao, cadastroDaVenda(e))
+        ?? recusaCamposFiscaisDoVendedor({ renave, transporte, observacao, difal, anoNota })
       if (recusa) return { ok: false, error: recusa }
     }
+    // Antes de gravar a correção: o que não depende dela. A pendência de cadastro é conferida na
+    // transação, com o cadastro já corrigido, para que a correção que resolve a pendência passe.
+    const bloqueio = motivoBloqueioNf(await situacaoNfDaVenda(e.venda.id))
+    if (bloqueio) return { ok: false, error: bloqueio }
+    if (!e.ficha) return { ok: false, error: mensagemFichaFaltando(usuario.papel) }
     const r = conferirRenave(e.renaveExigido, renave)
     if (!r.ok) return r
     const t = operacaoExigeEntrega(r.dados?.tipoOperacao) ? validarDadosTransporte(transporte) : null
@@ -551,13 +568,14 @@ export async function corrigirEReenviarNfAction(
     const ufEmitente = await ufDaEmpresa(e.cfg)
     await db.transaction(async tx => {
       await gravarCorrecaoDaNf(tx, usuario, motoId, e.cfg.ambiente, correcao)
-      // A correção pode trocar a UF ou o indicador do comprador, e o DIFAL depende dos dois: confere
-      // com o cadastro já corrigido e, faltando a alíquota, o erro desfaz a correção inteira (#247).
+      // A correção pode trocar o cadastro, a UF ou o indicador do comprador: pendência e DIFAL são
+      // conferidos com o cadastro já corrigido. Qualquer recusa desfaz a correção inteira (#247).
+      const [depois] = await tx.select().from(vendas).where(eq(vendas.id, e.venda.id)).limit(1)
+      const pendenciasDepois = pendenciasDaVendaNaNf(depois, !!e.ficha, !!e.regra, complemento)
+      if (pendenciasDepois.length) throw new Error(pendenciasDepois.join('\n'))
       if (!e.regra) return
-      const [depois] = await tx.select({ clienteEstado: vendas.clienteEstado, clienteIndicadorIe: vendas.clienteIndicadorIe })
-        .from(vendas).where(eq(vendas.id, e.venda.id)).limit(1)
       const { indicadorIe, uf } = compradorParaDifal(depois)
-      const d = difalDaVenda({ ufEmitente, cliente: { indicadorIe, endereco: { uf } } }, e.regra, difal)
+      const d = difalDaVenda({ ufEmitente, cliente: { indicadorIe, endereco: { uf } } }, e.regra, difal, complemento)
       if (!d.ok) throw new Error(d.erro)
     })
     return transmitirNfePropriaAction(motoId, r.dados, t?.ok ? t.dados : undefined, observacao, difal, anoNota)
@@ -657,7 +675,7 @@ export async function transmitirNfePropriaAction(
     const bloqueio = motivoBloqueioNf(await situacaoNfDaVenda(e.venda.id))
     if (bloqueio) return { ok: false, error: bloqueio }
     if (e.pendencias.length) return { ok: false, error: e.pendencias.join('\n') }
-    if (!e.ficha) return { ok: false, error: podeOperarNfSaida(usuario.papel) ? 'Moto sem ficha fiscal. Preencha a ficha antes de transmitir.' : 'Moto sem ficha fiscal. Peça à administração.' }
+    if (!e.ficha) return { ok: false, error: mensagemFichaFaltando(usuario.papel) }
     const r = conferirRenave(e.renaveExigido, renave)
     if (!r.ok) return r
     const renaveValidado = r.dados
@@ -724,7 +742,7 @@ export async function transmitirNfePropriaAction(
     // Confere o DIFAL antes de gravar qualquer coisa: sem ele a nota sairia recusada (697, #247).
     const uf = await ufDaEmpresa(e.cfg)
     const dados = dadosDaVenda(eDaNota, uf, idExterno, transporteValidado)
-    const d = difalDaVenda(dados, e.regra, difal)
+    const d = difalDaVenda(dados, e.regra, difal, complementoDeConfiguracao(podeOperarNfSaida(usuario.papel)))
     if (!d.ok) return { ok: false, error: d.erro }
 
     // Grava só aqui, depois dos retornos antecipados: o que fica é o que vai na nota.
@@ -808,12 +826,13 @@ async function exigirGrupoDaMoto(motoId: string, usuario: Usuario) {
 async function carregarNota(notaId: string, usuario: Usuario) {
   const r = await notaSaidaDoUsuario(usuario, notaId)
   if (!r) throw new Error('Nota não encontrada')
-  const cfg = await configNotaGateway(r.grupoId)
-  if (!cfg) throw new Error('Emissão pelo MOVA não configurada para este grupo')
   // Sem venda: cancelada ou removida (venda_id nulo), ou apagada entre a leitura da nota e esta.
   const [v] = r.vendaId ? await db.select({ id: vendas.id, motoId: vendas.motoId, lojaId: vendas.lojaId }).from(vendas).where(eq(vendas.id, r.vendaId)).limit(1) : []
   if (!v) throw new Error(recusaSemVenda(r.vendaNumero))
+  // A permissão vem antes da configuração: nota de outra loja responde como inexistente (#535).
   await exigirVendaDoVendedor(usuario, v, await grupoEmissorIdDaVenda(v.motoId, v.lojaId), 'Nota não encontrada', 'consultar')
+  const cfg = await configNotaGateway(r.grupoId)
+  if (!cfg) throw new Error(`Emissão pelo MOVA não configurada para este grupo. ${complementoDeConfiguracao(podeOperarNfSaida(usuario.papel))}`)
   return { r: { ...r, vendaId: v.id }, cfg, motoId: v.motoId }
 }
 
