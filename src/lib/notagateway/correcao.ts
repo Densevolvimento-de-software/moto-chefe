@@ -48,7 +48,9 @@ export async function gravarCorrecaoDaNf(
     if (correcao.comprador || correcao.moto || !correcao.ieComprador) {
       throw new Error('Nesta nota só a Inscrição Estadual do cliente se corrige aqui')
     }
-    const ie = conferirCompradorDaVenda({ clienteNome: venda.clienteNome, clienteCpf: venda.clienteCpf, ...correcao.ieComprador }, venda.clienteCpf)
+    // Campo a campo: o objeto do navegador nunca entra inteiro na gravação (#891).
+    const so = { clienteIndicadorIe: correcao.ieComprador.clienteIndicadorIe, clienteInscricaoEstadual: correcao.ieComprador.clienteInscricaoEstadual }
+    const ie = conferirCompradorDaVenda({ clienteNome: venda.clienteNome, clienteCpf: venda.clienteCpf, ...so }, venda.clienteCpf)
     if (ie.comprador.tipoPessoa !== 'juridica') throw new Error('O cliente é pessoa física: Inscrição Estadual não se aplica. Corrija o documento em Editar venda.')
     await gravarCompradorDaVenda(tx, venda, usuario.grupoLiberado ?? null, ie)
     return

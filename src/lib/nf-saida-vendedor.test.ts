@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { MENSAGEM_PEDIDO_INVALIDO } from './liberacao-gradual-mudanca'
 import { MENSAGEM_SO_VENDEDOR, podeReceberPermissaoNfSaida, recusaCorrecaoDoVendedor, recusaDaVendaParaVendedor, recusaDoAlvoNfSaida, recusaDoPedidoNfSaida, vendasComNfDoVendedor } from './nf-saida-vendedor'
+import type { CorrecaoNf } from './notagateway/correcao'
 
 // Reenvio do vendedor: só a IE do comprador muda; NCM e CEST e o resto do comprador são da administração (a confirmar com o Luis).
 const atuais = {
@@ -9,6 +10,7 @@ const atuais = {
     clienteNome: 'Ana Souza', clienteCpf: '12345678909', clienteCep: '37000000', clienteLogradouro: 'Rua A', clienteNumero: '10',
     clienteComplemento: null, clienteBairro: 'Centro', clienteCidade: 'Uberlândia', clienteEstado: 'MG',
     clienteIndicadorIe: '9', clienteInscricaoEstadual: null,
+    clienteEmail: 'ana@exemplo.invalid', clienteCelular: '31999990000', representanteNome: null, representanteCpf: null,
   },
   moto: { ncm: '87116000', cest: '2600100' },
 }
@@ -26,10 +28,19 @@ test('reenvio do vendedor: NCM ou CEST diferente do cadastro recebe a frase da a
   assert.equal(recusaCorrecaoDoVendedor({ comprador: atuais.comprador, moto: { ncm: '87116000', cest: '2600200' } }, atuais), frase)
 })
 
-test('reenvio do vendedor: nome, CPF ou endereço diferente do cadastro recebe a frase de só IE', () => {
+test('reenvio do vendedor: nome, CPF ou endereço diferente do cadastro recebe a frase de só IE, também no ieComprador da denegada', () => {
   const frase = 'Só a inscrição estadual do comprador muda aqui; o resto do cadastro é com a administração.'
-  assert.equal(recusaCorrecaoDoVendedor({ comprador: { ...atuais.comprador, clienteNome: 'Outra Pessoa' }, moto: atuais.moto }, atuais), frase)
-  assert.equal(recusaCorrecaoDoVendedor({ comprador: { ...atuais.comprador, clienteLogradouro: 'Rua B' }, moto: atuais.moto }, atuais), frase)
+  assert.equal(recusaCorrecaoDoVendedor({ comprador: { ...atuais.comprador, clienteNome: 'Outra Pessoa' }, moto: atuais.moto } as CorrecaoNf, atuais), frase)
+  assert.equal(recusaCorrecaoDoVendedor({ comprador: { ...atuais.comprador, clienteLogradouro: 'Rua B' }, moto: atuais.moto } as CorrecaoNf, atuais), frase)
+  assert.equal(recusaCorrecaoDoVendedor({ ieComprador: { clienteNome: 'Outra Pessoa', clienteCpf: '12345678909' } } as CorrecaoNf, atuais), frase)
+})
+
+test('reenvio do vendedor: e-mail ou celular vazio, valor diferente e campo que o cadastro não tem recebem a frase de só IE', () => {
+  const frase = 'Só a inscrição estadual do comprador muda aqui; o resto do cadastro é com a administração.'
+  assert.equal(recusaCorrecaoDoVendedor({ comprador: { ...atuais.comprador, clienteEmail: '' }, moto: atuais.moto } as CorrecaoNf, atuais), frase)
+  assert.equal(recusaCorrecaoDoVendedor({ comprador: { ...atuais.comprador, clienteCelular: '' }, moto: atuais.moto } as CorrecaoNf, atuais), frase)
+  assert.equal(recusaCorrecaoDoVendedor({ comprador: { ...atuais.comprador, clienteEmail: 'outro@exemplo.invalid' }, moto: atuais.moto } as CorrecaoNf, atuais), frase)
+  assert.equal(recusaCorrecaoDoVendedor({ comprador: { ...atuais.comprador, campoInventado: 'x' }, moto: atuais.moto } as CorrecaoNf, atuais), frase)
 })
 
 test('reenvio do vendedor: vazio e nulo contam como igual, para a tela não recusar o que não mudou', () => {

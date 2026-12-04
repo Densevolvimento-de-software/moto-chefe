@@ -10,7 +10,7 @@ import { faltasParaEmitir, grupoEmissorDaVenda } from '@/lib/notagateway/grupo-e
 import { liberadaParaGrupo, liberadaParaLoja } from '@/lib/liberacao-gradual'
 import { CHAVE_NF_SAIDA_VENDEDOR } from '@/lib/liberacao-gradual-lista'
 import { MENSAGEM_LIBERACAO_DESLIGADA } from '@/lib/liberacao-gradual-regra'
-import { podeReceberPermissaoNfSaida, recusaCorrecaoDoVendedor, recusaDaVendaParaVendedor, type RecusaDaVendaNf } from '@/lib/nf-saida-vendedor'
+import { complementoDeConfiguracao, podeReceberPermissaoNfSaida, recusaCorrecaoDoVendedor, recusaDaVendaParaVendedor, type CadastroDaVenda, type RecusaDaVendaNf } from '@/lib/nf-saida-vendedor'
 import { configDaNotaExistente } from '@/lib/notagateway/emissor-da-nota'
 import { lojaNoEscopo } from '@/lib/conta'
 import { vendasComCertificadoBateria } from '@/lib/queries/certificado-bateria'
@@ -171,6 +171,19 @@ const correcaoAtualDe = (e: Pick<Awaited<ReturnType<typeof montarEmissao>>, 'ven
   moto: { ncm: e.ficha?.ncm ?? '', cest: e.ficha?.cest ?? '' },
 })
 
+/** O cadastro que a recusa do vendedor compara: a prévia manda só o que a tela edita; a recusa precisa do comprador inteiro. */
+const cadastroDaVenda = (e: Parameters<typeof correcaoAtualDe>[0]): CadastroDaVenda => {
+  const c = correcaoAtualDe(e)
+  return {
+    comprador: {
+      ...c.comprador,
+      clienteEmail: e.venda.clienteEmail, clienteCelular: e.venda.clienteCelular,
+      representanteNome: e.venda.representanteNome, representanteCpf: e.venda.representanteCpf,
+    },
+    moto: c.moto,
+  }
+}
+
 const avisoEmissor = (e: { nome: string; cnpj: string }) => `A NF desta moto sai pelo CNPJ de ${e.nome} (${formatarCpfCnpj(e.cnpj)})`
 
 const numOuNulo = (v: string | null) => (v == null ? null : v)
@@ -188,10 +201,10 @@ async function montarEmissao(motoId: string, usuario: Usuario) {
   const grupoId = emissor.grupoId
   if (emissor.outroCnpj) {
     const faltas = await faltasParaEmitir(grupoId)
-    if (faltas.length) throw new Error(`${avisoEmissor(emissor)}, que ainda não está pronto para emitir: ${faltas.join(' e ')}. Veja Admin → Notas fiscais`)
+    if (faltas.length) throw new Error(`${avisoEmissor(emissor)}, que ainda não está pronto para emitir: ${faltas.join(' e ')}. ${complementoDeConfiguracao(podeOperarNfSaida(usuario.papel))}`)
   }
   const cfg = await configNotaGateway(grupoId)
-  if (!cfg) throw new Error('Emissão pelo MOVA não configurada para este grupo. Veja Admin → Notas fiscais')
+  if (!cfg) throw new Error(`Emissão pelo MOVA não configurada para este grupo. ${complementoDeConfiguracao(podeOperarNfSaida(usuario.papel))}`)
 
   const [moto] = await db
     .select({ chassi: motos.chassi, cor: motos.cor, motor: motos.motor, modeloId: motos.modeloId })
@@ -522,9 +535,10 @@ export async function corrigirEReenviarNfAction(
   try {
     const usuario = await exigirPapelEmissao('corrigir')
     const e = await montarEmissao(motoId, usuario)
-    // Quem não é administração reenvia só a IE do comprador (a confirmar com o Luis, #535).
+    // Quem não é administração corrige só a IE do comprador (a confirmar com o Luis, #535). O gate olha
+    // comprador, IE e NCM/CEST; RENAVE, DIFAL, transporte e observação ainda não são recusados aqui.
     if (!podeOperarNfSaida(usuario.papel)) {
-      const recusa = recusaCorrecaoDoVendedor(correcao, correcaoAtualDe(e))
+      const recusa = recusaCorrecaoDoVendedor(correcao, cadastroDaVenda(e))
       if (recusa) return { ok: false, error: recusa }
     }
     const r = conferirRenave(e.renaveExigido, renave)

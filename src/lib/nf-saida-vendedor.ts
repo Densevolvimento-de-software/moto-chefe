@@ -4,23 +4,37 @@
 import { MENSAGEM_PEDIDO_INVALIDO } from './liberacao-gradual-mudanca'
 
 import type { CorrecaoNf } from './notagateway/correcao'
+import type { CompradorVenda } from './venda-comprador'
 
 const MENSAGEM_NCM_CEST_DA_ADMINISTRACAO = 'NCM e CEST são corrigidos pela administração.'
-const MENSAGEM_SO_IE_DO_COMPRADOR = 'Só a inscrição estadual do comprador muda aqui; o resto do cadastro é com a administração.'
+export const MENSAGEM_SO_IE_DO_COMPRADOR = 'Só a inscrição estadual do comprador muda aqui; o resto do cadastro é com a administração.'
 // A confirmar com o Luis (#535): hoje o vendedor corrige só a IE do comprador.
 const CAMPOS_DO_COMPRADOR_DO_VENDEDOR: readonly string[] = ['clienteIndicadorIe', 'clienteInscricaoEstadual']
 
+/** O cadastro inteiro que a recusa compara: todo campo do comprador, para que nenhum pedido passe sem referência. */
+export type CadastroDaVenda = { comprador: Partial<Record<keyof CompradorVenda, string | null>>; moto: { ncm: string; cest: string } }
+
 const iguais = (a: unknown, b: unknown) => String(a ?? '') === String(b ?? '')
 
-/** Recusa o que o vendedor muda no reenvio além da IE do comprador. Campo igual ao cadastro não conta. */
-export function recusaCorrecaoDoVendedor(correcao: CorrecaoNf, atuais: Required<Pick<CorrecaoNf, 'comprador' | 'moto'>>): string | null {
+/** Campo que não é IE e muda o cadastro, ou que o cadastro nem tem (campo sem referência não passa). */
+const mudaAlemDaIe = (campos: object | null | undefined, doCadastro: Record<string, unknown>) =>
+  Object.entries(campos ?? {}).some(([campo, valor]) =>
+    !CAMPOS_DO_COMPRADOR_DO_VENDEDOR.includes(campo) && (!(campo in doCadastro) || !iguais(valor, doCadastro[campo])))
+
+/**
+ * Recusa o que o vendedor muda no reenvio além da IE do comprador, no comprador e no ieComprador da nota
+ * denegada. Campo igual ao cadastro não conta; vazio e nulo contam como igual.
+ */
+export function recusaCorrecaoDoVendedor(correcao: CorrecaoNf, atuais: CadastroDaVenda): string | null {
   const moto = correcao.moto
   if (moto && !(iguais(moto.ncm, atuais.moto.ncm) && iguais(moto.cest, atuais.moto.cest))) return MENSAGEM_NCM_CEST_DA_ADMINISTRACAO
   const doCadastro = atuais.comprador as Record<string, unknown>
-  const mudouOutroCampo = Object.entries(correcao.comprador ?? {}).some(([campo, valor]) =>
-    !CAMPOS_DO_COMPRADOR_DO_VENDEDOR.includes(campo) && !iguais(valor, doCadastro[campo]))
-  return mudouOutroCampo ? MENSAGEM_SO_IE_DO_COMPRADOR : null
+  return [correcao.comprador, correcao.ieComprador].some(campos => mudaAlemDaIe(campos, doCadastro)) ? MENSAGEM_SO_IE_DO_COMPRADOR : null
 }
+
+/** Quem não é administração não abre a tela de Notas fiscais: a mensagem de configuração aponta para o pedido à administração. */
+export const complementoDeConfiguracao = (podeAdministrar: boolean) =>
+  podeAdministrar ? 'Veja Admin → Notas fiscais' : 'Peça à administração'
 
 const PAPEL_COM_PERMISSAO_NF_SAIDA = 'vendedor'
 export const MENSAGEM_SO_VENDEDOR = 'Só vendedor recebe a permissão de NF de saída'
