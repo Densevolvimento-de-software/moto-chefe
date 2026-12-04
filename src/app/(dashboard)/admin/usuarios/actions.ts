@@ -406,15 +406,14 @@ async function registrarLiberacoes(adminId: string, id: string, r: MudancaLibera
 // Concede ou revoga a permissão de NF de saída (ADR-0024, #533). Ação própria: a edição do cadastro não grava esta
 // coluna. Login e papel são conferidos antes de ler o alvo.
 export async function concederNfSaidaAction(id: string, ligado: boolean): Promise<Resultado> {
-  const usuario = await getUsuarioLogado()
-  if (!ehGestorDeUsuarios(usuario)) return { ok: false, erro: 'Sem permissão para gerenciar usuários' }
   return recusando(async () => {
+    // Checagem de gestor primeiro: gestorDaSessao lança erro cru para quem não é gestor.
+    // A Conta do gestor entra na consulta (admin_geral vê todas): o alvo de outra Conta nem é lido.
+    const conta = await contaDoGestorLogado()
     const admin = await gestorDaSessao()
     exigir(recusaDoPedidoNfSaida(ligado))
     // Id que não é UUID vira "não encontrado", não erro do Postgres na consulta.
     if (!ehUuid(id)) throw new Recusa('Usuário não encontrado')
-    // A Conta do gestor entra na consulta (admin_geral vê todas): o alvo de outra Conta nem é lido.
-    const conta = await contaDoGestorLogado()
     const atual = await cadastroAtual(id, db, conta)
     // Fora do alcance do sócio e id inexistente recebem a mesma frase: a recusa não revela o outro.
     if (!atual || !podeGerenciar(admin, atual)) throw new Recusa('Usuário não encontrado')
