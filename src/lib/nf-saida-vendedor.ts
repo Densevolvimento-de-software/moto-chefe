@@ -91,6 +91,11 @@ export function podeReceberPermissaoNfSaida(papel: string): boolean {
   return papel === PAPEL_COM_PERMISSAO_NF_SAIDA
 }
 
+/** Vendedor com a permissão ligada: a mesma regra para a lista, a tela do bloqueio e o servidor da NF. */
+export function temPermissaoDeNfSaida(c: { papel: string; emiteNfSaida: boolean }): boolean {
+  return podeReceberPermissaoNfSaida(c.papel) && c.emiteNfSaida
+}
+
 /** Só o vendedor recebe a permissão. O papel vem do banco, nunca do pedido. */
 export function recusaDoAlvoNfSaida(papel: string): string | null {
   return podeReceberPermissaoNfSaida(papel) ? null : MENSAGEM_SO_VENDEDOR
@@ -108,7 +113,7 @@ export function recusaDaVendaParaVendedor(c: {
   liberadaNaLoja: boolean; liberadaNoEmissor: boolean
 }): RecusaDaVendaNf | null {
   if (c.lojaDoUsuario !== c.lojaDaVenda) return 'fora_da_loja'
-  if (!podeReceberPermissaoNfSaida(c.papel) || !c.emiteNfSaida) return 'sem_permissao'
+  if (!temPermissaoDeNfSaida(c)) return 'sem_permissao'
   return c.liberadaNaLoja && c.liberadaNoEmissor ? null : 'liberacao_desligada'
 }
 

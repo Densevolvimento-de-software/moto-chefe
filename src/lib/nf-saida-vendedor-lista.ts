@@ -2,7 +2,7 @@ import { liberadaParaGrupo, liberadaParaLoja } from '@/lib/liberacao-gradual'
 import { CHAVE_NF_SAIDA_VENDEDOR } from '@/lib/liberacao-gradual-lista'
 import { lojasOndeVale } from '@/lib/lojas-onde-vale'
 import { grupoEmissorDasMotos } from '@/lib/notagateway/grupo-emissor'
-import { podeReceberPermissaoNfSaida, vendasComNfDoVendedor } from '@/lib/nf-saida-vendedor'
+import { temPermissaoDeNfSaida, vendasComNfDoVendedor } from '@/lib/nf-saida-vendedor'
 
 type UsuarioDaLista = { papel: string; emiteNfSaida: boolean; lojaId: string | null }
 type VendaDaLista = { id: string; lojaId: string; motoId: string }
@@ -23,7 +23,7 @@ async function grupoQueEmitePorVenda(vendas: VendaDaLista[]): Promise<Map<string
  * vendedor com a permissão não faz consulta nenhuma e recebe lista vazia.
  */
 export async function vendasComNfDoUsuario(usuario: UsuarioDaLista, vendas: VendaDaLista[]): Promise<string[]> {
-  if (!podeReceberPermissaoNfSaida(usuario.papel) || !usuario.emiteNfSaida || vendas.length === 0) return []
+  if (!temPermissaoDeNfSaida(usuario) || vendas.length === 0) return []
   const emissorPorVenda = await grupoQueEmitePorVenda(vendas)
   const naLoja = await lojasOndeVale(vendas.map(v => v.lojaId), l => liberadaParaLoja(CHAVE_NF_SAIDA_VENDEDOR, l))
   const emissores = [...new Set(emissorPorVenda.values())].filter((g): g is string => g !== null)

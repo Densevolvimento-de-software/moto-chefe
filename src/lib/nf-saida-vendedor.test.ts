@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { MENSAGEM_PEDIDO_INVALIDO } from './liberacao-gradual-mudanca'
-import { MENSAGEM_SO_VENDEDOR, podeReceberPermissaoNfSaida, recusaCorrecaoDoVendedor, recusaDaVendaParaVendedor, recusaDoAlvoNfSaida, recusaDoPedidoNfSaida, vendasComNfDoVendedor } from './nf-saida-vendedor'
+import { MENSAGEM_SO_VENDEDOR, podeReceberPermissaoNfSaida, temPermissaoDeNfSaida, recusaCorrecaoDoVendedor, recusaDaVendaParaVendedor, recusaDoAlvoNfSaida, recusaDoPedidoNfSaida, vendasComNfDoVendedor } from './nf-saida-vendedor'
 import type { CorrecaoNf } from './notagateway/correcao'
 
 // Reenvio do vendedor: só a IE do comprador muda; NCM e CEST e o resto do comprador são da administração (a confirmar com o Luis).
@@ -103,4 +103,10 @@ test('lista: o botão fica só nas vendas da loja, com a função liberada na lo
   assert.deepEqual([...vendasComNfDoVendedor({ ...c, emiteNfSaida: false })], [])
   assert.deepEqual([...vendasComNfDoVendedor({ ...c, papel: 'mecanico' })], [])
   assert.deepEqual([...vendasComNfDoVendedor({ ...c, lojaDoUsuario: null })], [])
+})
+
+test('permissão de NF de saída: só o vendedor com a permissão ligada; sem ela, ou com outro papel, não', () => {
+  assert.equal(temPermissaoDeNfSaida({ papel: 'vendedor', emiteNfSaida: true }), true)
+  assert.equal(temPermissaoDeNfSaida({ papel: 'vendedor', emiteNfSaida: false }), false)
+  assert.equal(temPermissaoDeNfSaida({ papel: 'admin_geral', emiteNfSaida: true }), false)
 })

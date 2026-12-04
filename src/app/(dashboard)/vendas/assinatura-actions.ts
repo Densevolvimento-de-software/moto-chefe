@@ -9,7 +9,7 @@ import { vendaEmQueAge, vendasDoEscopo } from '@/lib/venda-do-usuario'
 import { STATUS_AGUARDANDO_CLIENTE } from '@/lib/assinatura/status'
 import { podeVerDossieNaLoja } from '@/lib/dossie-do-usuario'
 import { getUsuarioLogado } from '@/lib/auth'
-import { podeReceberPermissaoNfSaida } from '@/lib/nf-saida-vendedor'
+import { temPermissaoDeNfSaida } from '@/lib/nf-saida-vendedor'
 import { podeOperarNfSaida } from './papeis-nf-saida'
 import { grupoEmissorIdDaVenda, recusaDaVendaNf } from './nf-saida-vendedor-acesso'
 import { buscarVenda } from '@/lib/queries/vendas'
@@ -228,7 +228,7 @@ export async function verificarBloqueioNfAction(motoId: string): Promise<{
 }> {
   const usuario = await getUsuarioLogado()
   // Papel antes de ler (#891): sem NF de saída (administração, ou vendedor com a permissão), a resposta é de moto sem venda.
-  const verNf = podeOperarNfSaida(usuario.papel) || (podeReceberPermissaoNfSaida(usuario.papel) && usuario.emiteNfSaida)
+  const verNf = podeOperarNfSaida(usuario.papel) || temPermissaoDeNfSaida(usuario)
   if (!verNf) return { vendaId: null, bloqueio: null, podeLiberar: false }
   // A Conta entra no where: venda de outra Conta não aparece para quem pergunta, nem como "a última da moto".
   const daConta = vendasDoEscopo(usuario)
