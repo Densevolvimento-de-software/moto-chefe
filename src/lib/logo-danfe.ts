@@ -1,6 +1,5 @@
 import { and, asc, eq, sql, type SQL } from 'drizzle-orm'
 import { db } from '@/lib/db'
-import { escopoDeGruposDoUsuario } from '@/lib/conta'
 import { grupos, notagatewayConfig, usuarios } from '@/lib/db/schema'
 import { registrarAcaoSensivel } from '@/lib/log-acoes'
 import { montarImagemDanfe, type ImagemDanfe } from '@/lib/notagateway/logo'
@@ -36,8 +35,8 @@ export const caminhoLogoDanfe = (grupoId: string) => `${grupoId}/logo.png`
 function filtroDaConta(usuario: UsuarioLogo): SQL | undefined | null {
   if (usuario.papel === 'admin_geral') return undefined
   if (usuario.papel !== 'admin_socio' || !usuario.contaId) return null
-  const escopo = escopoDeGruposDoUsuario(usuario)
-  return escopo.tipo === 'persona' ? eq(grupos.id, escopo.grupoId) : eq(grupos.contaId, usuario.contaId)
+  // Persona do admin_rede (#517): só o grupo liberado, nunca os outros da Conta dona.
+  return usuario.grupoLiberado ? eq(grupos.id, usuario.grupoLiberado) : eq(grupos.contaId, usuario.contaId)
 }
 
 export async function gruposParaLogo(usuario: UsuarioLogo, exec: Executor = db) {
