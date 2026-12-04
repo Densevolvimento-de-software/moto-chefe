@@ -545,7 +545,7 @@ test('ficha fiscal faltando: o vendedor recebe a frase da administração e o au
   assert.equal(await notasGravadas(f.saleId), 0)
 })
 
-test('IE corrigida pelo vendedor na nota denegada grava na venda e no cadastro do cliente; a reemissão cria a segunda linha da NF (critério 3)', async () => {
+test('IE corrigida pelo vendedor na nota denegada grava na venda, não no cadastro do cliente (a confirmar com o Luis); a reemissão cria a segunda linha da NF (critério 3)', async () => {
   const f = await cenario()
   await ligarChave(f.grupoId)
   logado(f.vendedorId)
@@ -554,6 +554,7 @@ test('IE corrigida pelo vendedor na nota denegada grava na venda e no cadastro d
   await recusarNota(await notaDaVenda(f.saleId), 'Denegada', '302 - Uso Denegado')
   await db.execute(sql`update vendas set cliente_cpf = '11222333000181' where id = ${f.saleId}`)
   await db.execute(sql`insert into clientes (nome, cpf_cnpj, conta_id) values ('Comprador sintético', '11222333000181', ${f.contaId})`)
+  const cadastroAntes = (await execRows(sql`select indicador_ie, inscricao_estadual from clientes where conta_id = ${f.contaId} and cpf_cnpj = '11222333000181'`))[0]
   const r = await actions.corrigirEReenviarNfAction(f.motoId, { ieComprador: { clienteIndicadorIe: 'contribuinte', clienteInscricaoEstadual: '123456789' } } as CorrecaoNf)
   assert.equal(r.ok, true, JSON.stringify(r))
   assert.equal(await notasGravadas(f.saleId), 2, 'a denegada fica e a NF nova é outra linha')
@@ -562,8 +563,7 @@ test('IE corrigida pelo vendedor na nota denegada grava na venda e no cadastro d
   assert.equal(v.cliente_indicador_ie, 'contribuinte')
   assert.equal(v.cliente_inscricao_estadual, '123456789')
   const [c] = await execRows(sql`select indicador_ie, inscricao_estadual from clientes where conta_id = ${f.contaId} and cpf_cnpj = '11222333000181'`)
-  assert.equal(c.indicador_ie, 'contribuinte')
-  assert.equal(c.inscricao_estadual, '123456789')
+  assert.deepEqual(c, cadastroAntes, 'o cadastro do cliente não muda pelo vendedor')
 })
 
 test('reenvio do vendedor com RENAVE, transporte, observação, DIFAL ou ano da nota: cada um recebe a frase da IE; nada gravado e nada enviado', async () => {

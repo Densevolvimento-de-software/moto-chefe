@@ -571,7 +571,8 @@ export async function corrigirEReenviarNfAction(
     if (!o.ok) return o
     const ufEmitente = await ufDaEmpresa(e.cfg)
     await db.transaction(async tx => {
-      await gravarCorrecaoDaNf(tx, usuario, motoId, e.cfg.ambiente, correcao)
+      // A IE do vendedor vai só para a venda; o cadastro do cliente (da Conta) é da administração (a confirmar com o Luis, #535).
+      await gravarCorrecaoDaNf(tx, usuario, motoId, e.cfg.ambiente, correcao, podeOperarNfSaida(usuario.papel))
       // A correção pode trocar o cadastro, a UF ou o indicador do comprador: pendência e DIFAL são
       // conferidos com o cadastro já corrigido. Qualquer recusa desfaz a correção inteira (#247).
       const [depois] = await tx.select().from(vendas).where(eq(vendas.id, e.venda.id)).limit(1)

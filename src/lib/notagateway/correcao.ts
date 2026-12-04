@@ -31,6 +31,7 @@ export async function gravarCorrecaoDaNf(
   motoId: string,
   ambiente: 'Homologacao' | 'Producao',
   correcao: CorrecaoNf,
+  gravaCadastro = true,
 ): Promise<void> {
   // Mesma regra da emissão e da prévia (#17): quem emite corrige. Outra Conta responde como inexistente.
   const venda = await vendaDoUsuarioParaNf(usuario, eq(vendas.motoId, motoId), tx)
@@ -52,7 +53,7 @@ export async function gravarCorrecaoDaNf(
     const so = { clienteIndicadorIe: correcao.ieComprador.clienteIndicadorIe, clienteInscricaoEstadual: correcao.ieComprador.clienteInscricaoEstadual }
     const ie = conferirCompradorDaVenda({ clienteNome: venda.clienteNome, clienteCpf: venda.clienteCpf, ...so }, venda.clienteCpf)
     if (ie.comprador.tipoPessoa !== 'juridica') throw new Error('O cliente é pessoa física: Inscrição Estadual não se aplica. Corrija o documento em Editar venda.')
-    await gravarCompradorDaVenda(tx, venda, usuario.grupoLiberado ?? null, ie)
+    await gravarCompradorDaVenda(tx, venda, usuario.grupoLiberado ?? null, ie, gravaCadastro)
     return
   }
 
@@ -70,7 +71,7 @@ export async function gravarCorrecaoDaNf(
   // Documento inválido barra antes de gravar qualquer coisa (ADR-0015).
   const comprador = correcao.comprador ? conferirCompradorDaVenda(correcao.comprador, venda.clienteCpf) : null
 
-  if (comprador) await gravarCompradorDaVenda(tx, venda, usuario.grupoLiberado ?? null, comprador)
+  if (comprador) await gravarCompradorDaVenda(tx, venda, usuario.grupoLiberado ?? null, comprador, gravaCadastro)
   if (ficha) {
     const atualizadas = await tx.update(motosFiscal).set(ficha)
       .where(eq(motosFiscal.motoId, venda.motoId)).returning({ id: motosFiscal.motoId })
