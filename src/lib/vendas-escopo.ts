@@ -9,4 +9,3 @@ export function escopoDeLojasVisiveis(usuario: Usuario, lojasDaVisao: { id: stri
   const lojaIdsVisiveis = ehAdminDeLojas(usuario.papel) ? lojasDaVisao.map(l => l.id) : []
   return { lojaIdsVisiveis, permitidas: lojasPermitidas(usuario, lojaIdsVisiveis) }
 }
-

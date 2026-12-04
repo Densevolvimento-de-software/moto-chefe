@@ -8,7 +8,9 @@ import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
 import { apagarContasSemeadas, idDoInsert, semearUsuario } from '@/test/semear-conta'
 import { semearContaComMotos } from '@/test/semear-motos'
+import { ordenado } from '@/test/ordenado'
 import { PAPEIS_VENDE } from '@/lib/papeis-vende'
+import { rotularLojasDosGrupos } from '@/lib/lojas-dos-grupos-visiveis'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -21,7 +23,6 @@ process.env.DATABASE_URL = url
 const mocks = [mock.module('next/headers', { namedExports: { cookies: async () => ({ get: () => undefined }) } })]
 
 const P = 'VE473'
-const ordenado = (ids: string[]) => [...ids].sort()
 
 let db: typeof import('@/lib/db')['db']
 let listarLojasDaVisao: typeof import('@/lib/grupo')['listarLojasDaVisao']
@@ -102,7 +103,10 @@ after(async () => {
 })
 
 test('sócio de A com dois grupos vê as lojas dos dois; o sócio com um grupo só vê o dele; a Conta B não entra', async () => {
-  assert.deepEqual(ordenado((await listarLojasDaVisao(a.socio, { incluirInativas: true })).map(l => l.id)), ordenado([a.base.lojaId, a.outro.lojaId]))
+  const doSocio = await listarLojasDaVisao(a.socio, { incluirInativas: true })
+  assert.deepEqual(ordenado(doSocio.map(l => l.id)), ordenado([a.base.lojaId, a.outro.lojaId]))
+  // Com dois grupos, a tela põe o grupo no nome: o nome sai das linhas lidas do banco.
+  assert.deepEqual(ordenado(rotularLojasDosGrupos(doSocio).map(l => l.nome)), ordenado(doSocio.map(l => `${l.nome} (${l.grupoNome})`)))
   assert.deepEqual((await listarLojasDaVisao(a.socioParcial, { incluirInativas: true })).map(l => l.id), [a.base.lojaId])
   assert.deepEqual(ordenado((await listarLojasDaVisao(b.socio, { incluirInativas: true })).map(l => l.id)), ordenado([b.base.lojaId, b.outro.lojaId]))
 })
@@ -141,7 +145,7 @@ test('admin_geral da Conta A: lista de Vendas só com o grupo ativo; nenhuma loj
   assert.ok(!vendedores.includes(vendedorB), 'vendedor da Conta B não aparece')
 })
 
-test('URL com loja da Conta B: o sócio de A cai na lista padrão e as consultas da lista não devolvem nada da loja B; loja do segundo grupo dele continua valendo', async () => {
+test('URL com loja da Conta B: o sócio de A cai na lista padrão; pedidos, vendas, motos e vendidas sem venda da loja B não voltam; a loja do segundo grupo continua valendo', async () => {
   const lojas = await listarLojasDaVisao(a.socio, { incluirInativas: true })
   const { permitidas } = escopoDeLojasVisiveis(a.socio, lojas)
   const { lojaIds } = filtroDeLoja(lojas, permitidas, [b.base.lojaId])
@@ -176,13 +180,12 @@ test('grupo liberado de outra Conta fora da lista: a URL com a loja dele cai no 
   assert.ok(!(await listarMotosDisponiveisDasLojas(lojaIds)).some(m => m.id === dispB), 'nenhuma moto da loja liberada volta')
 })
 
-test('as três consultas de contador devolvem só as lojas da lista escolhida: pedidos, motos disponíveis e vendidas sem venda', async () => {
+test('contadores de pedidos e de vendidas sem venda seguem a loja escolhida na URL: só essa loja entra', async () => {
   const motoSemVenda = await a.novaMoto('S1', a.outro.lojaId, 'vendida')
   const lojas = await listarLojasDaVisao(a.socio, { incluirInativas: true })
   const { permitidas } = escopoDeLojasVisiveis(a.socio, lojas)
   const { lojaIds } = filtroDeLoja(lojas, permitidas, [a.outro.lojaId])
   assert.deepEqual(ordenado((await listarTodosPedidos(lojaIds)).map(p => p.id)), ordenado([pedidoA2, pedidoV2]))
-  assert.deepEqual((await listarMotosDisponiveisDasLojas(lojaIds)).map(m => m.id), [dispA2])
   assert.deepEqual((await listarMotosVendidasSemVenda(a.base.contaId, lojaIds)).map(m => m.id), [motoSemVenda])
 })
 
