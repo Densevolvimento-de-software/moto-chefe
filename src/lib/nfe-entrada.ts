@@ -13,7 +13,8 @@
 // moto sem número de motor ("SOMA 1000W <chassi> BRANCO"), variante da fábrica
 // entre parênteses ("X12 1000W (RC) ..." e "X12 1000W(RC) ..."), cor com mais
 // de uma palavra ou com parênteses ("CINZA(BRANCO)") ("AZUL TURQUESA"), lixo no fim (linha de ICMS, ";;;")
-// e chassi/motor quebrados por espaços (ver lerChassiPartido).
+// e chassi/motor quebrados por espaços (ver lerChassiPartido), e duas motos no mesmo trecho
+// entre "#" (NF 169, ver separarMotos).
 
 export type MotoNfe = { modelo: string; chassi: string; motor: string; cor: string }
 
@@ -58,29 +59,71 @@ export function parseMotosInfCpl(infCpl: string): MotoNfe[] {
     .split(/[;#]/)
     .map(s => s.trim())
     .filter(Boolean)
-    .map(entrada => {
+    .flatMap(entrada => {
       const t = entrada.split(/\s+/).filter(x => !RE_VARIANTE.test(x))
-
-      const iChassi = t.findIndex(x => RE_CHASSI.test(x))
-      if (iChassi < 0) return lerChassiPartido(t)
-      if (iChassi < 1) return null // sem modelo antes do chassi
-      const chassi = t[iChassi]
-
-      // Potência solta não faz parte do nome do modelo — vem do cadastro.
-      const modelo = t.slice(0, iChassi).filter(x => !RE_POTENCIA.test(x)).join(' ')
-      if (!modelo) return null
-
-      // Motor é opcional (a SOMA não tem): só conta se o token seguinte tiver
-      // cara de código. Tudo o que sobra é cor — inclusive "AZUL TURQUESA".
-      const temMotor = RE_MOTOR.test(t[iChassi + 1] ?? '')
-      const motor = temMotor ? t[iChassi + 1] : ''
-      // Cor pode vir vazia (fornecedor que não escreve cor); a loja preenche na tela.
-      const cor = t.slice(iChassi + (temMotor ? 2 : 1)).join(' ')
-      if (!cor && !RE_CHASSI_VIN.test(chassi)) return null
-
-      return { modelo, chassi, motor, cor }
+      return separarMotos(t).map(lerMoto)
     })
     .filter((m): m is MotoNfe => m !== null)
+}
+
+/** Uma moto a partir dos tokens de um trecho (ver parseMotosInfCpl). */
+function lerMoto(t: string[]): MotoNfe | null {
+  const iChassi = t.findIndex(x => RE_CHASSI.test(x))
+  if (iChassi < 0) return lerChassiPartido(t)
+  if (iChassi < 1) return null // sem modelo antes do chassi
+  const chassi = t[iChassi]
+
+  // Potência solta não faz parte do nome do modelo — vem do cadastro.
+  const modelo = t.slice(0, iChassi).filter(x => !RE_POTENCIA.test(x)).join(' ')
+  if (!modelo) return null
+
+  // Motor é opcional (a SOMA não tem): só conta se o token seguinte tiver
+  // cara de código. Tudo o que sobra é cor — inclusive "AZUL TURQUESA".
+  const motor = temMotorDepois(t, iChassi) ? t[iChassi + 1] : ''
+  // Cor pode vir vazia (fornecedor que não escreve cor); a loja preenche na tela.
+  const cor = t.slice(iChassi + (motor ? 2 : 1)).join(' ')
+  if (!cor && !RE_CHASSI_VIN.test(chassi)) return null
+
+  return { modelo, chassi, motor, cor }
+}
+
+/**
+ * Um trecho pode ter mais de uma moto (NF 169: "#BOB 1000W <chassi> BRANCO BOB 1000W <chassi> BRANCO #").
+ * Cada chassi é uma moto, e a seguinte começa no modelo. O modelo da anterior, repetido
+ * logo antes do chassi, é o que marca onde ela começa. Sem essa repetição (dois modelos
+ * no mesmo trecho) o trecho segue inteiro, e a prévia acusa a diferença na contagem.
+ */
+function separarMotos(t: string[]): string[][] {
+  const chassis = indicesDeChassi(t)
+  if (chassis.length < 2 || chassis[0] < 1) return [t]
+  const modelo = t.slice(0, chassis[0]).filter(x => !RE_POTENCIA.test(x))
+  if (!modelo.length) return [t]
+
+  const inicios = [0]
+  for (let k = 1; k < chassis.length; k++) {
+    const fimAnterior = chassis[k - 1] + (temMotorDepois(t, chassis[k - 1]) ? 2 : 1)
+    const fim = RE_POTENCIA.test(t[chassis[k] - 1]) ? chassis[k] - 1 : chassis[k]
+    const inicio = fim - modelo.length
+    const repete = inicio >= fimAnterior &&
+      modelo.every((x, j) => x.toUpperCase() === t[inicio + j].toUpperCase())
+    if (repete) inicios.push(inicio)
+  }
+  return inicios.map((inicio, j) => t.slice(inicio, inicios[j + 1] ?? t.length))
+}
+
+/** Posição de cada chassi do trecho. O token logo depois de um chassi pode ser o motor, e não conta. */
+function indicesDeChassi(t: string[]): number[] {
+  const indices: number[] = []
+  for (let i = 0; i < t.length; i++) {
+    if (!RE_CHASSI.test(t[i])) continue
+    indices.push(i)
+    if (temMotorDepois(t, i)) i++
+  }
+  return indices
+}
+
+function temMotorDepois(t: string[], iChassi: number): boolean {
+  return RE_MOTOR.test(t[iChassi + 1] ?? '')
 }
 
 /**

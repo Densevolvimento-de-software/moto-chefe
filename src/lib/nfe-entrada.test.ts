@@ -452,3 +452,59 @@ test('sem cor, chassi de 17 com letra e dígito continua entrando', () => {
     { modelo: 'X12', chassi, motor: '', cor: '' },
   ])
 })
+
+// NF 169 (Caruaru): duas motos em cada trecho entre "#", com o mesmo modelo repetido (#556).
+const NF_169 = 'Mercadoria comercializada por estabelecimento beneficiario do PRODEPE, conforme Lei n 11.675/1999 e Decreto n 21.959/1999, nos termos do Decreto Concessivo n 60.252, de 15 de janeiro de 2026.#BOB 1000W MC172922511892098 BRANCO BOB 1000W MC172922511892140 BRANCO #BOB 1000W MC172922511892375 CINZA BOB 1000W MC172922511892321 CINZA #BOB 1000W MC172922511890516 PRETO BOB 1000W MC172922511890668 PRETO #JET 1000W MCBRJET2601220180 BRANCO JET 1000W LA2025SA110009848 Branco #JET 1000W LA2025SA120000878 CINZA JET 1000W LA2025SA120000975 CINZA #JET 1000W LA2025SA110005740 Preto JET 1000W LA2025SA110006103 PRETO #JET MAX 1000W LYDAE3930T1205341 PRETO JET MAX 1000W LYDAE3932T1205079 PRETO #JOY SUPER 800W 172922506230208 BRANCO JOY SUPER 800W 172922506230101 BRANCO #JOY SUPER 800W 172922507010945 PRETO JOY SUPER 800W 172922506230176 PRETO#Trib aprox R$: 28.247,50 Federal, R$: 23.108,22 Estadual e R$: 0,00 Municipal Fonte: IBPT/empresometro.com.br   AA45DF'
+
+const motoNf169 = (modelo: string, chassi: string, cor: string) => ({ modelo, chassi, motor: '', cor })
+
+test('NF 169: duas motos por trecho viram 18 motos, cada uma com a sua cor (#556)', () => {
+  assert.deepEqual(parseMotosInfCpl(NF_169), [
+    motoNf169('BOB', 'MC172922511892098', 'BRANCO'),
+    motoNf169('BOB', 'MC172922511892140', 'BRANCO'),
+    motoNf169('BOB', 'MC172922511892375', 'CINZA'),
+    motoNf169('BOB', 'MC172922511892321', 'CINZA'),
+    motoNf169('BOB', 'MC172922511890516', 'PRETO'),
+    motoNf169('BOB', 'MC172922511890668', 'PRETO'),
+    motoNf169('JET', 'MCBRJET2601220180', 'BRANCO'),
+    motoNf169('JET', 'LA2025SA110009848', 'Branco'),
+    motoNf169('JET', 'LA2025SA120000878', 'CINZA'),
+    motoNf169('JET', 'LA2025SA120000975', 'CINZA'),
+    motoNf169('JET', 'LA2025SA110005740', 'Preto'),
+    motoNf169('JET', 'LA2025SA110006103', 'PRETO'),
+    motoNf169('JET MAX', 'LYDAE3930T1205341', 'PRETO'),
+    motoNf169('JET MAX', 'LYDAE3932T1205079', 'PRETO'),
+    motoNf169('JOY SUPER', '172922506230208', 'BRANCO'),
+    motoNf169('JOY SUPER', '172922506230101', 'BRANCO'),
+    motoNf169('JOY SUPER', '172922507010945', 'PRETO'),
+    motoNf169('JOY SUPER', '172922506230176', 'PRETO'),
+  ])
+})
+
+test('NF 169: a ficha fiscal liga cada uma das 18 motos pelo chassi (#556)', () => {
+  const xml = nota(
+    det(1, { cProd: 'BOB', xProd: 'BOB 1000W', ncm: '87116000', uCom: 'UN', qCom: '6.0000', vUnCom: '6500.00' }),
+    det(2, { cProd: 'JET', xProd: 'JET 1000W', ncm: '87116000', uCom: 'UN', qCom: '6.0000', vUnCom: '4200.00' }),
+    det(3, { cProd: 'JETMAX', xProd: 'JET MAX 1000W', ncm: '87116000', uCom: 'UN', qCom: '2.0000', vUnCom: '4800.00' }),
+    det(4, { cProd: 'JOY', xProd: 'JOY SUPER 800W', ncm: '87116000', uCom: 'UN', qCom: '4.0000', vUnCom: '3900.00' }),
+  )
+  const motos = parseMotosInfCpl(NF_169)
+  const mapa = ligarFichasAosChassis(motos, extrairFiscalDaNfe(xml), ['BOB', 'JET', 'JET MAX', 'JOY SUPER'])
+  assert.deepEqual(motos.map(m => mapa.get(m.chassi)?.codigo), [
+    ...Array(6).fill('BOB'), ...Array(6).fill('JET'), ...Array(2).fill('JETMAX'), ...Array(4).fill('JOY'),
+  ])
+})
+
+test('trecho com duas motos sem potência solta: a 2ª moto começa no modelo repetido', () => {
+  assert.deepEqual(parseMotosInfCpl('JET MAX MCBRJM2601220001 PRETO JET MAX MCBRJM2601220002 AZUL'), [
+    { modelo: 'JET MAX', chassi: 'MCBRJM2601220001', motor: '', cor: 'PRETO' },
+    { modelo: 'JET MAX', chassi: 'MCBRJM2601220002', motor: '', cor: 'AZUL' },
+  ])
+})
+
+test('trecho com duas motos: cor de duas palavras não é cortada', () => {
+  assert.deepEqual(parseMotosInfCpl('BOB 1000W MC172922511892001 AZUL TURQUESA BOB 1000W MC172922511892002 PRETO'), [
+    { modelo: 'BOB', chassi: 'MC172922511892001', motor: '', cor: 'AZUL TURQUESA' },
+    { modelo: 'BOB', chassi: 'MC172922511892002', motor: '', cor: 'PRETO' },
+  ])
+})
