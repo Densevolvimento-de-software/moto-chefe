@@ -28,6 +28,8 @@ export type EntradaPainel = {
   conciliacaoPendentes: number
   faturamentoOS: { servicos: number; pecas: number }
   faixasOTE: { valorMinimoVendas: string; premiacao: string }[]
+  // Liga/desliga do simulador do grupo (#559): o card Premiação OTE segue o mesmo valor.
+  simuladorLigado: boolean
   descontos?: SomaDescontos
   // Vendedor com meta (#444): o faturamento cheio do período, para a faixa do topo. Ausente = painel de hoje.
   faturamentoCheio?: { atual: number; anterior: number }
@@ -88,8 +90,8 @@ export function montarPainel(e: EntradaPainel): { manchete: Manchete[]; indicado
     const varPremiacao = variacao(premiacao, premiacaoAnt)
     const indicadores: Indicador[] = [
       { rotulo: 'Mais vendida', valor: e.motoMaisVendida ? `${e.motoMaisVendida.modelo} (${e.motoMaisVendida.total})` : '—', alerta: false },
-      { rotulo: 'Premiação OTE', valor: brl(premiacao), alerta: false, dica: `${varPremiacao ? `${varPremiacao.texto} · ` : ''}${brl(premiacaoAnt)} no período anterior` },
     ]
+    if (e.simuladorLigado) indicadores.push({ rotulo: 'Premiação OTE', valor: brl(premiacao), alerta: false, dica: `${varPremiacao ? `${varPremiacao.texto} · ` : ''}${brl(premiacaoAnt)} no período anterior` })
     if (e.descontos) indicadores.push(indicadorDesconto(e.descontos, kpis.faturamento))
     const motos = manchete('Motos vendidas', kpis.totalVendas, kpisAnt.totalVendas, qtd, 'quantidade')
     if (e.comissaoForma1) {

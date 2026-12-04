@@ -147,8 +147,10 @@ async function KpiSection({
     const percentualMes = percentualDaComissao(regras, papel, periodoDaComissao.mes)
     // Simulador (#515): a forma e a opção ligada do grupo; a base do slider é a do card Comissão.
     const grupoVendedor = grupoDoVendedorP ? await grupoDoVendedorP : null
+    // Um valor só para o simulador e para o card Premiação OTE (#559).
+    const simuladorLigado = grupoVendedor?.simuladorComissaoLigado ?? false
     const simulador = paramsDoSimulador({
-      isVendedor, ligado: grupoVendedor?.simuladorComissaoLigado ?? false, forma,
+      isVendedor, ligado: simuladorLigado, forma,
       cheio: cheio?.faturamento ?? 0, liquido: liquidoDaComissaoForma2(kpis.faturamento, estimativa?.desconto ?? 0), regra: percentualMes, doCadastro: comissaoPercentual,
     })
     const faturamentoCheio = cardMeta && cheio && cheioAnt ? { atual: cheio.faturamento, anterior: cheioAnt.faturamento } : undefined
@@ -168,6 +170,7 @@ async function KpiSection({
         <PainelIndicadores
           entrada={{
             kpis, kpisAnt, papel, isVendedor, motoMaisVendida, conciliacaoPendentes, faturamentoOS, faixasOTE, descontos,
+            simuladorLigado,
             faturamentoCheio,
             liquidoDoVendedor: liquidoVend && liquidoVendAnt ? { atual: liquidoVend.faturamento, anterior: liquidoVendAnt.faturamento } : undefined,
             estimativaComissao: estimativa ? { atual: estimativa, anterior: estimativaAnt ?? { desconto: 0, vendasPendentes: 0, semTaxa: [] } } : undefined,
