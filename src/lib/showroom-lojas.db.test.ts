@@ -23,9 +23,10 @@ const ordenado = (ids: string[]) => [...ids].sort()
 let db: typeof import('@/lib/db')['db']
 let lojasDaTelaDoShowroom: typeof import('@/lib/showroom-lojas')['lojasDaTelaDoShowroom']
 let filtrosDoShowroom: typeof import('@/lib/showroom-filtros')['filtrosDoShowroom']
-let listarMotos: typeof import('@/lib/queries/motos')['listarMotos']
+let listarMotosDoShowroom: typeof import('@/lib/showroom-motos')['listarMotosDoShowroom']
 let contarCardsDoShowroom: typeof import('@/lib/showroom-contagem')['contarCardsDoShowroom']
 let contaDoGrupoAtivo: typeof import('@/lib/grupo')['contaDoGrupoAtivo']
+let usuarioDaRede: typeof import('@/lib/grupos-liberados')['usuarioDaRede']
 
 let a: Awaited<ReturnType<typeof semearContaComMotos>>
 let b: Awaited<ReturnType<typeof semearContaComMotos>>
@@ -38,9 +39,10 @@ before(async () => {
   ;({ db } = await import('@/lib/db'))
   ;({ lojasDaTelaDoShowroom } = await import('@/lib/showroom-lojas'))
   ;({ filtrosDoShowroom } = await import('@/lib/showroom-filtros'))
-  ;({ listarMotos } = await import('@/lib/queries/motos'))
+  ;({ listarMotosDoShowroom } = await import('@/lib/showroom-motos'))
   ;({ contarCardsDoShowroom } = await import('@/lib/showroom-contagem'))
   ;({ contaDoGrupoAtivo } = await import('@/lib/grupo'))
+  ;({ usuarioDaRede } = await import('@/lib/grupos-liberados'))
 
   a = await semearContaComMotos(db, P, 'SA', '47400000000101', '47400000000202')
   b = await semearContaComMotos(db, P, 'SB', '47400000000303', '47400000000404')
@@ -64,9 +66,9 @@ after(async () => {
   await (globalThis as { __pgPool?: { end(): Promise<void> } }).__pgPool?.end()
 })
 
-// Mesma consulta da tela de Estoque: a Conta do grupo ativo e o grupo liberado do usuário entram no where.
+// A mesma função da tela de Estoque e da impressão: a Conta do grupo ativo e o grupo liberado entram no where.
 const motosDaTela = async (params: Parameters<typeof filtrosDoShowroom>[0], usuario: Parameters<typeof contaDoGrupoAtivo>[0] & { grupoLiberado?: string | null }, ids: string[]) =>
-  listarMotos({ ...filtrosDoShowroom(params, usuario, ids), contaId: await contaDoGrupoAtivo(usuario), grupoLiberado: usuario.grupoLiberado ?? null })
+  listarMotosDoShowroom(filtrosDoShowroom(params, usuario, ids), await contaDoGrupoAtivo(usuario), usuario.grupoLiberado ?? null)
 
 test('Todas as lojas do sócio de A: motos dos dois grupos, nenhuma da Conta B; os cartões somam a lista', async () => {
   const { ids } = await lojasDaTelaDoShowroom(a.socio)
@@ -115,8 +117,11 @@ test('grupo liberado de outra Conta (ADR-0019) fica fora da lista de lojas do s�
   assert.ok(!motos.some(m => m.id === dB1))
 })
 
-test('admin_rede da Conta A com grupo liberado de outra Conta na sessão: a lista da tela não traz a loja dele', async () => {
-  const adminRede = { papel: 'admin_rede', lojaId: a.base.lojaId, gruposAcesso: [], contaId: a.base.contaId, gruposLiberados: [{ grupoId: b.base.grupoId }] }
-  const { ids } = await lojasDaTelaDoShowroom(adminRede)
-  assert.ok(!ids.includes(b.base.lojaId))
+test('admin_rede da Conta A com o grupo da Conta B liberado na sessão (persona de usuarioDaRede): a tela mostra só esse grupo, nas lojas e nas motos', async () => {
+  const adminRede = { id: a.socioId, papel: 'admin_rede', lojaId: a.base.lojaId, gruposAcesso: [], gruposAprovacao: [], categorizaDespesaBanco: false, contaId: a.base.contaId }
+  const persona = usuarioDaRede(adminRede, [{ grupoId: b.base.grupoId, contaId: b.base.contaId }], b.base.grupoId)
+  const { ids } = await lojasDaTelaDoShowroom(persona)
+  assert.deepEqual(ids, [b.base.lojaId])
+  const motos = await motosDaTela({}, persona, ids)
+  assert.deepEqual(motos.map(m => m.id), [dB1])
 })
