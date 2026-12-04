@@ -1,6 +1,6 @@
 import { SuperAdminGuard, exigirAcessoPagina } from '../components/admin-guard'
 import { getUsuarioLogado } from '@/lib/auth'
-import { listarLojasDoGrupoAtivo, listarGruposAtivos, listarGruposVisiveis } from '@/lib/grupo'
+import { listarLojasDoGrupoAtivo, listarGruposVisiveis } from '@/lib/grupo'
 import { gestorDaSessao } from '@/lib/gestor-da-sessao'
 import { ehGestorDeUsuarios, limitesDaTela } from '@/lib/gestao-usuarios'
 import { redirect } from 'next/navigation'
@@ -24,9 +24,9 @@ export default async function UsuariosPage() {
     listarUsuariosGerenciaveis(gestor),
     // admin_geral segue com as lojas do grupo ativo; o sócio escolhe entre todos os grupos que vê.
     ehGeral ? listarLojasDoGrupoAtivo(usuario) : lojasDosGruposVisiveis(usuario),
-    // Todos os grupos, não só o ativo: a liberação é justamente para o sócio
-    // aprovar num grupo diferente do que ele está olhando. Para o sócio, só os que ele vê (a Conta vai na consulta).
-    ehGeral ? listarGruposAtivos('todas') : listarGruposVisiveis(usuario),
+    // Todos os grupos que o usuário vê, não só o ativo: a liberação é justamente para o sócio
+    // aprovar num grupo diferente do que ele está olhando. admin_geral vê todos; o resto, a Conta na consulta.
+    listarGruposVisiveis(usuario),
     contaDoGrupoAtivo(usuario),
   ])
   // admin_geral recebe os de todas as Contas: o select mostra os da Conta do usuário editado.
