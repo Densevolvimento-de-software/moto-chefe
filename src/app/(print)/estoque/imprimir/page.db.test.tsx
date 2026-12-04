@@ -4,7 +4,7 @@ import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { semearContaBase, semearGrupo, semearLoja, semearModelo, semearUsuario, type Base } from '@/test/semear-conta'
+import { semearGrupo, semearLoja, semearModelo, semearUsuario } from '@/test/semear-conta'
 import { paginaPorConta } from '@/test/pagina-por-conta'
 
 const url = process.env.TEST_DATABASE_URL
@@ -42,7 +42,7 @@ async function moto(lojaId: string) {
 // Conta com o grupo A (duas lojas), um grupo G2 (uma loja) e um grupo vazio, sem loja nenhuma.
 async function cenario() {
   const suf = randomUUID()
-  const a = await semearContaBase(db, { prefixo: PREFIXO, nome: `${suf}-a`, cnpj: suf.slice(0, 14) })
+  const a = await pagina.conta(`${suf}-a`, suf.slice(0, 14))
   const a2Id = await semearLoja(db, a.grupoId, `${PREFIXO} ${suf} Loja A2`)
   const g2 = await semearGrupo(db, a.contaId, { prefixo: PREFIXO, nome: `${suf}-g2`, cnpj: suf.slice(12, 26) })
   const vazioId = (await execRows(sql`insert into grupos (nome, cnpj, conta_id) values (${`${PREFIXO} ${suf} vazio`}, ${suf.slice(4, 18)}, ${a.contaId}) returning id`))[0].id as string
@@ -65,7 +65,7 @@ const cabecalho = (html: string) => html.match(/<div class="sub">([^<]*)<\/div>/
 
 const abrir = (params: Record<string, string>) => pagina.renderizarSessao(() => Pagina({ searchParams: Promise.resolve(params) }))
 
-test('sem loja na URL e grupo sem loja: o cabeçalho sai com o grupo ativo e "Nenhuma loja", como na dev', async () => {
+test('sem loja na URL e grupo sem loja: o cabeçalho sai com o grupo ativo e "Nenhuma loja"', async () => {
   const c = await cenario()
   pagina.entrar(sessaoDoSocio(c, [c.vazioId]), c.vazioId)
   assert.equal(cabecalho(await abrir({})), `${c.nomes.grupoVazio} · Nenhuma loja`)
@@ -87,10 +87,25 @@ test('sem loja na URL, dois grupos: o cabeçalho traz os dois grupos e cada loja
   assert.ok(cab?.includes(c.nomes.grupoA) && cab?.includes(c.nomes.grupoG2), cab)
   assert.ok(html.includes(`${c.nomes.lojaG2} (${c.nomes.grupoG2})`), 'a loja do segundo grupo sai com o grupo')
   assert.ok(html.includes(`${c.nomes.lojaA1} (${c.nomes.grupoA})`), 'a loja do grupo A sai com o grupo')
+  assert.ok(html.includes(`${c.nomes.lojaA2} (${c.nomes.grupoA})`), 'a outra loja do grupo A sai com o grupo')
 })
 
 test('com loja na URL, dois grupos: o cabeçalho traz o grupo da loja impressa, não o grupo ativo', async () => {
   const c = await cenario()
   pagina.entrar(sessaoDoSocio(c, [c.a.grupoId, c.g2.grupoId]), c.a.grupoId)
   assert.equal(cabecalho(await abrir({ loja: c.g2.lojaId })), `${c.nomes.grupoG2} · ${c.nomes.lojaG2} (${c.nomes.grupoG2})`)
+})
+
+// Conta B com a loja da A na URL: a impressão mostra só a B, e nenhum nome nem moto da A.
+test('Conta B abre a impressão com a loja da Conta A na URL: não sai moto nem nome da A', async () => {
+  const c = await cenario()
+  const b = await pagina.conta(`${randomUUID()}-b`, randomUUID().slice(0, 14))
+  const socioB = await semearUsuario(db, b, { papel: 'admin_socio', rotulo: 'socioB', semLoja: true, comGrupo: true })
+  const chassiB = await moto(b.lojaId)
+  pagina.entrar({ id: socioB, nome: 'socio-b-teste', email: `socio-b-${socioB}@teste.invalid`, papel: 'admin_socio', lojaId: null, contaId: b.contaId, gruposAcesso: [b.grupoId], gruposAprovacao: [] }, b.grupoId)
+  const html = await abrir({ loja: c.a.lojaId })
+  assert.ok(html.includes(chassiB), 'a moto da própria Conta sai')
+  assert.ok(!html.includes(c.chassiA), 'a moto da Conta A não sai')
+  for (const nome of [c.nomes.lojaA1, c.nomes.lojaA2, c.nomes.grupoA]) assert.ok(!html.includes(nome), `o nome da Conta A não sai: ${nome}`)
+  assert.equal(cabecalho(html), `${await nomeDoGrupo(b.grupoId)} · ${await nomeDaLoja(b.lojaId)}`)
 })
