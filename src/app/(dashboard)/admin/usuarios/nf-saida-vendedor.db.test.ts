@@ -215,17 +215,22 @@ test('sócio de outra Conta: vendedor de outra Conta recebe "Usuário não encon
   assert.equal((await logsDe(socioB)).length, 0)
 })
 
-test('editar e alternar não alcançam usuário de outra Conta: recebem "Usuário não encontrado" e nada muda', async () => {
+test('sócio de outra Conta não troca a loja, o papel nem o ativo de vendedor com permissão: "Usuário não encontrado" e a permissão continua ligada', async () => {
   const socioB = await socioDe(contaB)
-  const alvoA = await semearUsuario(db, contaA, { papel: 'admin_socio', rotulo: `alvo-a-${u()}`, semLoja: true, comConta: true })
-  await db.execute(sql`update usuarios set grupos_acesso = array[${contaB.grupoId}]::uuid[] where id = ${alvoA}`)
+  const alvoA = await vendedorDe(contaA)
+  await db.execute(sql`update usuarios set emite_nf_saida = true where id = ${alvoA}`)
   const antes = await linha(alvoA)
-  const dados = pedidoEdicao({ email: antes.email as string, papel: 'admin_socio', lojaId: null, gruposAcesso: [contaB.grupoId] })
   logado(socioB)
-  assert.deepEqual(await acoes.editarUsuarioAction(alvoA, dados as Parameters<Acoes['editarUsuarioAction']>[1]), { ok: false, erro: ERRO_NAO_ENCONTRADO })
-  assert.equal((await linha(alvoA)).nome, antes.nome)
+  for (const troca of [{ lojaId: contaB.lojaId }, { papel: 'mecanico' }]) {
+    assert.deepEqual(await acoes.editarUsuarioAction(alvoA, pedidoDe(antes, troca)), { ok: false, erro: ERRO_NAO_ENCONTRADO }, JSON.stringify(troca))
+  }
   assert.deepEqual(await acoes.alternarAtivoUsuarioAction(alvoA, false), { ok: false, erro: ERRO_NAO_ENCONTRADO })
+  const depois = await linha(alvoA)
+  assert.equal(depois.emite_nf_saida, true)
+  assert.equal(depois.loja_id, antes.loja_id)
+  assert.equal(depois.papel, 'vendedor')
   assert.equal((await execRows(sql`select ativo from usuarios where id = ${alvoA}`))[0].ativo, true)
+  assert.equal((await logsDe(socioB)).length, 0)
 })
 
 test('sócio sem grupo nem loja: editar e alternar um usuário da Conta recebem "Usuário não encontrado" e nada muda', async () => {
@@ -252,6 +257,7 @@ test('sócio sem grupo nem loja: conceder a permissão recebe "Usuário não enc
 test('sócio de outro grupo da mesma Conta: concede, edita e alterna um vendedor de loja que ele não vê recebem "Usuário não encontrado" e nada muda', async () => {
   const irmao = await semearGrupo(db, contaA.contaId, { prefixo: PREFIXO, nome: `irmao-${u()}`, cnpj: cnpj() })
   const vendIrmao = await semearUsuario(db, { ...contaA, lojaId: irmao.lojaId }, { papel: 'vendedor', rotulo: `vend-irmao-${u()}`, comConta: true })
+  await db.execute(sql`update usuarios set emite_nf_saida = true where id = ${vendIrmao}`)
   const socio = await socioDe(contaA)
   const antes = await linha(vendIrmao)
   const dados = pedidoEdicao({ email: antes.email as string, papel: 'vendedor', lojaId: irmao.lojaId, gruposAcesso: [] })
@@ -259,7 +265,7 @@ test('sócio de outro grupo da mesma Conta: concede, edita e alterna um vendedor
   assert.deepEqual(await concede(vendIrmao, true), { ok: false, erro: ERRO_NAO_ENCONTRADO })
   assert.deepEqual(await acoes.editarUsuarioAction(vendIrmao, dados as Parameters<Acoes['editarUsuarioAction']>[1]), { ok: false, erro: ERRO_NAO_ENCONTRADO })
   assert.deepEqual(await acoes.alternarAtivoUsuarioAction(vendIrmao, false), { ok: false, erro: ERRO_NAO_ENCONTRADO })
-  assert.equal(await flag(vendIrmao), false)
+  assert.equal(await flag(vendIrmao), true)
   assert.equal((await linha(vendIrmao)).nome, antes.nome)
   assert.equal((await execRows(sql`select ativo from usuarios where id = ${vendIrmao}`))[0].ativo, true)
 })
