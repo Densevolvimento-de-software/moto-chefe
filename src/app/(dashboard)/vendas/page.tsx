@@ -6,7 +6,6 @@ import { podeEditarVendaDaLoja } from '@/lib/acesso-registro'
 import { podeForcarNoGrupo } from '@/lib/conciliacao-forcar-opcao'
 import { listarLojaIdsDoGrupoAtivo, listarLojasDaVisao, podeAprovarVendaBaixoValor, podeAprovarPagamentoSensivelNoGrupoAtivo, getGrupoAtivo, contaDoGrupoAtivo } from '@/lib/grupo'
 import { listarUsuariosDaVisao } from '@/lib/usuarios-do-grupo'
-import { filtroDeLoja } from '@/lib/lojas-dos-grupos-visiveis'
 import { PAPEIS_VENDE } from '@/lib/papeis-vende'
 import { listarModelosDaConta } from '@/lib/modelos-da-conta'
 import { origensPorLojaDaVisao } from '@/lib/queries/origens-venda'
@@ -26,8 +25,8 @@ import { TIPOS_CARTAO, valorConciliadoManual } from '@/lib/conciliacao-status'
 import { descontosDasVendas } from '@/lib/queries/descontos'
 import { percentualDesconto, periodoAnteriorAoRegistro } from '@/lib/desconto'
 import { podeGerirConciliacao } from '@/lib/conciliacao-papeis'
-import { ehAdminDeLojas, ehAuxDoGrupoInteiro, filtrosDaLista, listaDoParametro, lojasDaListaDeVendas, podeImprimirRelatorioVendas } from '@/lib/vendas-relatorio'
-import { escopoDeLojasVisiveis } from '@/lib/vendas-escopo'
+import { ehAdminDeLojas, ehAuxDoGrupoInteiro, filtrosDaLista, listaDoParametro, podeImprimirRelatorioVendas } from '@/lib/vendas-relatorio'
+import { filtroDaLojaDeVendas, lojaIdPadraoDaLista } from '@/lib/vendas-escopo'
 import { PrintButton } from '../relatorio-fabrica/print-button'
 
 function calcConcStats(vendas: VendaComDetalhes[]) {
@@ -94,15 +93,13 @@ export default async function VendasPage({
   const usaVisao = isAdmin || ehAuxDoGrupoInteiro(usuario.papel)
   const lojasDaVisao = usaVisao ? await listarLojasDaVisao(usuario, { incluirInativas: true }) : []
   const grupoAtivo = await getGrupoAtivo(usuario)
-  const { permitidas: lojaIdsPermitidos } = escopoDeLojasVisiveis(usuario, lojasDaVisao, grupoAtivo.id)
   // Aprovações e pagamento sensível seguem o grupo ativo (#473), não a lista de grupos visíveis.
   const lojaIdsGrupoAtivo = isAdmin ? await listarLojaIdsDoGrupoAtivo(usuario) : []
-  // Filtro de loja: opções e escolha da URL saem de filtroDeLoja (só ativas; a URL só escolhe entre as opções).
-  const filtroLoja = filtroDeLoja(lojasDaVisao, lojaIdsPermitidos, listaDoParametro(params.loja))
+  // Filtro de loja (a mesma função da impressão, em vendas-escopo.ts): a URL escolhe entre as opções, "todas" é o escopo.
+  const filtroLoja = filtroDaLojaDeVendas(usuario, lojasDaVisao, listaDoParametro(params.loja))
   const lojasOpts = usaVisao ? filtroLoja.opcoes : []
-  // Padrão do chip sem URL: a própria loja de quem não é admin. Lista e contadores seguem a escolha do chip.
-  const lojaIdPadrao = isAdmin ? null : (usuario.lojaId ?? null)
-  const lojasDaLista = lojasDaListaDeVendas(filtroLoja.escolhidas, lojaIdPadrao, filtroLoja.lojaIds)
+  const lojaIdPadrao = lojaIdPadraoDaLista(usuario, lojasDaVisao)
+  const lojasDaLista = filtroLoja.lojaIds
 
   // Origem da venda: cada linha recebe o catálogo do grupo da SUA loja (a gravação confere contra a loja da moto).
   const podeForcar = await podeForcarNoGrupo(usuario.papel, grupoAtivo.id)
@@ -248,6 +245,7 @@ export default async function VendasPage({
           vendedores={vendedoresOpts}
           lojaIdDefault={lojaIdPadrao}
           lojasEscolhidas={filtroLoja.escolhidas}
+          comTodasAsLojas={ehAuxDoGrupoInteiro(usuario.papel)}
           chassiInicial={params.q ?? ''}
           nfInicial={params.nf ?? ''}
           dataInicioInicial={dataInicio}

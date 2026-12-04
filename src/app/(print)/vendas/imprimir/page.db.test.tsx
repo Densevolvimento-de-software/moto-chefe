@@ -113,6 +113,15 @@ test('sócio com dois grupos: o relatório traz as vendas dos dois e cada loja c
   assert.ok(html.includes(`${c.nomes.lojaA1} (${c.nomes.grupoA})`), 'a loja do grupo A sai com o grupo')
 })
 
+test('aux_adm com grupo marcado (459): sem URL, o relatório traz as vendas das lojas dos dois grupos; a da Conta B fica de fora', async () => {
+  const c = await cenario()
+  pagina.entrar({ ...sessao(c.auxA, c.a, 'aux_adm'), gruposAcesso: [c.a.grupoId, c.g2.grupoId] })
+  const html = await abrir({})
+  assert.ok(html.includes('Cliente A1 pendente') && html.includes('Cliente A2 conciliada') && html.includes('Cliente G2'))
+  assert.ok(!html.includes('Cliente B1') && !html.includes(c.nomes.lojaB))
+  assert.ok(html.includes(reais(3800)))
+})
+
 test('aux_adm escolhe qualquer loja do próprio grupo na URL (459, 02/12): sai só a loja escolhida; a loja de outra Conta cai no padrão', async () => {
   const c = await cenario()
   pagina.entrar(sessao(c.auxA, c.a, 'aux_adm'))
@@ -121,8 +130,10 @@ test('aux_adm escolhe qualquer loja do próprio grupo na URL (459, 02/12): sai s
   assert.ok(!html.includes('Cliente A1 pendente'), 'a outra loja do grupo, não escolhida, fica fora')
   assert.ok(html.includes(`Loja: ${c.nomes.lojaA2}`))
   const padrao = await abrir({ loja: c.b.lojaId })
-  assert.ok(padrao.includes('Cliente A1 pendente') && padrao.includes('Cliente A2 conciliada'), 'a loja da Conta B na URL cai no padrão: as lojas do grupo')
+  assert.ok(padrao.includes('Cliente A1 pendente') && !padrao.includes('Cliente A2 conciliada'), 'a loja da Conta B na URL cai no padrão: a própria loja do aux (A1)')
   assert.ok(!padrao.includes(c.nomes.lojaB))
+  const todas = await abrir({ loja: 'todas' })
+  assert.ok(todas.includes('Cliente A1 pendente') && todas.includes('Cliente A2 conciliada'), '"Todas as lojas" traz as lojas do grupo')
 })
 
 test('vendedor é recusado: manda para o dashboard e não recebe nenhuma venda', async () => {
@@ -188,9 +199,11 @@ test('o total bate com a soma das vendas que cada papel vê', async () => {
   assert.ok(typeof socio === 'string' && totalNaPagina(3000).test(socio))
 
   pagina.entrar(sessao(c.auxA, c.a, 'aux_adm'))
+  // Padrão do aux de um grupo: a própria loja (A1: 1000; a venda de 45 dias fica fora). "Todas as lojas" traz o grupo: 3000.
   const aux = await abrir({})
-  // aux_adm de A vê as lojas do grupo ativo (459, 02/12): o mesmo total do sócio do grupo.
-  assert.ok(typeof aux === 'string' && totalNaPagina(3000).test(aux))
+  assert.ok(typeof aux === 'string' && totalNaPagina(1000).test(aux))
+  const auxTodas = await abrir({ loja: 'todas' })
+  assert.ok(typeof auxTodas === 'string' && totalNaPagina(3000).test(auxTodas))
 
   pagina.entrar(sessao(c.socioB, c.b, 'admin_socio', null), undefined)
   const contaB = await abrir({})

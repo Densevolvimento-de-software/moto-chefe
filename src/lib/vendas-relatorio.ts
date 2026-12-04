@@ -50,9 +50,7 @@ export function dataPadraoDoRelatorio(agora: Date): string {
   return d.toISOString().split('T')[0]
 }
 
-// Escopo de lojas da lista de vendas e da impressão (#505): admin vê todas as lojas do grupo
-// ativo; aux_adm escolhe qualquer loja do próprio grupo, como o estoque (459, 02/12); os outros,
-// só a própria loja. Única regra, usada pelas duas telas.
+// Regras de loja de Vendas, sem banco. O escopo e o filtro das duas telas (lista e impressão) saem de vendas-escopo.ts.
 const PAPEIS_DE_TODAS_AS_LOJAS = ['admin_geral', 'admin_socio']
 const PAPEIS_DO_GRUPO_INTEIRO = ['aux_adm']
 
@@ -70,17 +68,22 @@ export function ehAuxDoGrupoInteiro(papel: string): boolean {
   return PAPEIS_DO_GRUPO_INTEIRO.includes(papel)
 }
 
-// Lojas que a lista de Vendas e os contadores usam: a escolha do chip; sem ela, a loja padrão do chip
-// (a própria, para quem não é admin); sem essa, o escopo.
+// Valor da URL e do chip que quer dizer "todas as lojas do escopo" (o aux_adm escolhe no chip).
+export const TODAS_AS_LOJAS = 'todas'
+
+// Lojas que a lista de Vendas e os contadores usam: a escolha do chip ("todas" é o escopo inteiro); sem ela,
+// o padrão do chip (a própria loja, para quem vê um grupo só); sem esse, o escopo.
 export function lojasDaListaDeVendas(escolhidas: string[], lojaIdPadrao: string | null, escopo: string[]): string[] {
+  if (escolhidas.includes(TODAS_AS_LOJAS)) return escopo
   if (escolhidas.length) return escolhidas
   if (lojaIdPadrao) return [lojaIdPadrao]
   return escopo
 }
 
-// O aux_adm age só na própria loja (#404): cancelar, garantia e criar pedido. A tela esconde o botão e a action recusa.
-export function podeAgirNaVendaDaLoja(usuario: { papel: string; lojaId: string | null }, lojaIdDaVenda: string): boolean {
-  return usuario.papel !== 'aux_adm' || usuario.lojaId === lojaIdDaVenda
+// Chip de loja: "Todas as lojas" fica sozinha, e escolher uma loja tira "Todas". `anterior` é o que o chip mostrava.
+export function escolhaDoChipDeLojas(anterior: string[], nova: string[]): string[] {
+  const ganhouTodas = nova.includes(TODAS_AS_LOJAS) && !anterior.includes(TODAS_AS_LOJAS)
+  return ganhouTodas ? [TODAS_AS_LOJAS] : nova.filter(id => id !== TODAS_AS_LOJAS)
 }
 
 // Filtros que a lista e a impressão mandam para listarVendas. A URL é a mesma nas duas telas.

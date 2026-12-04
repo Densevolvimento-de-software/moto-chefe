@@ -168,5 +168,24 @@ test('aux_adm com a loja irmã na URL: o chip mostra a irmã e o diálogo contin
   assert.deepEqual(filtro?.lojasEscolhidas, [lojaIrma], 'a escolha da URL vale no chip')
   const dialogo = propsDe(comUrl, CriarPedidoDialog)
   const ids = (dialogo?.motos as { id: string }[]).map(m => m.id)
-  assert.ok(!ids.includes(motoIrma), 'o servidor recusa moto de outra loja: o diálogo não a oferece')
+  assert.ok(!ids.includes(motoIrma), 'o diálogo do aux não oferece moto de outra loja')
+})
+
+test('aux_adm: "Todas as lojas" no chip; sem URL a escolha fica vazia (padrão da própria loja), com "todas" vai para a lista', async () => {
+  pagina.entrar(auxDeA(), a.base.grupoId)
+  const semUrl = await pagina.arvoreDe(() => Pagina({ searchParams: Promise.resolve({}) }))
+  assert.equal(propsDe(semUrl, VendasFiltros)?.comTodasAsLojas, true)
+  assert.deepEqual(propsDe(semUrl, VendasFiltros)?.lojasEscolhidas, [])
+  const comTodas = await pagina.arvoreDe(() => Pagina({ searchParams: Promise.resolve({ loja: 'todas' }) }))
+  assert.deepEqual(propsDe(comTodas, VendasFiltros)?.lojasEscolhidas, ['todas'])
+})
+
+test('aux_adm com grupo marcado (459): o chip lista as lojas dos dois grupos, sem padrão; a loja da Conta B fica de fora', async () => {
+  pagina.entrar({ ...auxDeA(), gruposAcesso: [a.base.grupoId, a.outro.grupoId] }, a.base.grupoId)
+  const arvore = await pagina.arvoreDe(() => Pagina({ searchParams: Promise.resolve({}) }))
+  const filtro = propsDe(arvore, VendasFiltros)
+  const ids = (filtro?.lojas as { id: string }[]).map(l => l.id)
+  assert.ok(ids.includes(a.base.lojaId) && ids.includes(a.outro.lojaId), 'as lojas dos dois grupos que ele vê')
+  assert.ok(!ids.includes(b.base.lojaId), 'a loja da Conta B fica fora')
+  assert.equal(filtro?.lojaIdDefault, null, 'sem padrão: o escopo inteiro')
 })

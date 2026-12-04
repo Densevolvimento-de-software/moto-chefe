@@ -7,7 +7,7 @@ import { MultiSelectFiltro } from '../../estoque/components/multi-select-filtro'
 import { Search, FileText, CalendarRange, Filter, X } from 'lucide-react'
 import { SheetTitle } from '@/components/ui/sheet'
 import { GavetaDeBaixo } from '@/components/gaveta-de-baixo'
-import { listaDoParametro, lojasDaListaDeVendas } from '@/lib/vendas-relatorio'
+import { TODAS_AS_LOJAS, escolhaDoChipDeLojas, listaDoParametro, lojasDaListaDeVendas } from '@/lib/vendas-relatorio'
 
 type Loja      = { id: string; nome: string }
 type Modelo    = { id: string; modelo: string }
@@ -20,6 +20,8 @@ type Props = {
   lojaIdDefault:     string | null
   // Lojas que a URL escolheu (filtroDeLoja, no servidor); vazio quer dizer o padrão do escopo. A tela não lê o parâmetro cru.
   lojasEscolhidas:   string[]
+  // "Todas as lojas" no chip (aux_adm): escolhe o escopo inteiro, do grupo ou dos grupos visíveis.
+  comTodasAsLojas:   boolean
   chassiInicial:     string
   nfInicial:         string
   dataInicioInicial: string
@@ -50,7 +52,7 @@ function useDebounce(key: string, value: string, searchParams: URLSearchParams, 
   }, [value])
 }
 
-export function VendasFiltros({ lojas, modelos, vendedores, lojaIdDefault, lojasEscolhidas, chassiInicial, nfInicial, dataInicioInicial, dataFimInicial, podeConciliacao }: Props) {
+export function VendasFiltros({ lojas, modelos, vendedores, lojaIdDefault, lojasEscolhidas, comTodasAsLojas, chassiInicial, nfInicial, dataInicioInicial, dataFimInicial, podeConciliacao }: Props) {
   const router       = useRouter()
   const pathname     = usePathname()
   const searchParams = useSearchParams()
@@ -65,7 +67,7 @@ export function VendasFiltros({ lojas, modelos, vendedores, lojaIdDefault, lojas
   useDebounce('nf', nf,     searchParams, router, pathname)
 
   // Mesma regra da lista (lojasDaListaDeVendas, em vendas/page.tsx): o chip mostra o que a lista usa.
-  const lojasSel      = lojasDaListaDeVendas(lojasEscolhidas, lojaIdDefault, [])
+  const lojasSel      = lojasEscolhidas.includes(TODAS_AS_LOJAS) ? [TODAS_AS_LOJAS] : lojasDaListaDeVendas(lojasEscolhidas, lojaIdDefault, [])
   const modelosSel    = parse(searchParams.get('modelo'))
   const vendedoresSel = parse(searchParams.get('vendedor'))
   const concSel       = parse(searchParams.get('conc'))
@@ -122,9 +124,12 @@ export function VendasFiltros({ lojas, modelos, vendedores, lojaIdDefault, lojas
     <MultiSelectFiltro
       toque
       placeholder="Loja"
-      opcoes={lojas.map(l => ({ value: l.id, label: l.nome }))}
+      opcoes={[
+        ...(comTodasAsLojas ? [{ value: TODAS_AS_LOJAS, label: 'Todas as lojas' }] : []),
+        ...lojas.map(l => ({ value: l.id, label: l.nome })),
+      ]}
       selecionados={lojasSel}
-      onChange={v => atualizar('loja', v)}
+      onChange={v => atualizar('loja', escolhaDoChipDeLojas(lojasSel, v))}
       className="w-full lg:w-auto lg:min-w-[11rem]"
     />
   )

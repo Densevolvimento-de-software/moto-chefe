@@ -6,9 +6,10 @@ import {
   filtrarPorConciliacao,
   listaDoParametro,
   lojasDaListaDeVendas,
+  escolhaDoChipDeLojas,
   lojasPermitidas,
-  podeAgirNaVendaDaLoja,
   podeImprimirRelatorioVendas,
+  TODAS_AS_LOJAS,
   totalDoRelatorio,
 } from './vendas-relatorio'
 
@@ -111,17 +112,22 @@ describe('lojasDaListaDeVendas', () => {
   test('sem escolha, o padrão do chip é a própria loja: a lista não traz o grupo inteiro', () => {
     assert.deepEqual(lojasDaListaDeVendas([], 'loja-propria', ['loja-propria', 'loja-irma']), ['loja-propria'])
   })
+  test('"Todas as lojas" na escolha é o escopo inteiro, mesmo com a própria loja como padrão', () => {
+    assert.deepEqual(lojasDaListaDeVendas([TODAS_AS_LOJAS], 'loja-propria', ['loja-propria', 'loja-irma']), ['loja-propria', 'loja-irma'])
+  })
   test('sem escolha e sem padrão (admin), vale o escopo inteiro', () => {
     assert.deepEqual(lojasDaListaDeVendas([], null, ['loja-a', 'loja-b']), ['loja-a', 'loja-b'])
   })
 })
 
-describe('podeAgirNaVendaDaLoja', () => {
-  test('aux_adm age só na própria loja: venda de outra loja do grupo fica de fora', () => {
-    assert.equal(podeAgirNaVendaDaLoja({ papel: 'aux_adm', lojaId: 'loja-propria' }, 'loja-propria'), true)
-    assert.equal(podeAgirNaVendaDaLoja({ papel: 'aux_adm', lojaId: 'loja-propria' }, 'loja-irma'), false)
+describe('escolhaDoChipDeLojas', () => {
+  test('escolher "Todas as lojas" deixa só ela, mesmo com uma loja marcada', () => {
+    assert.deepEqual(escolhaDoChipDeLojas(['loja-propria'], ['loja-propria', TODAS_AS_LOJAS]), [TODAS_AS_LOJAS])
   })
-  test('sócio e admin não são limitados por esta regra (o servidor aplica a dele)', () => {
-    assert.equal(podeAgirNaVendaDaLoja({ papel: 'admin_socio', lojaId: null }, 'loja-irma'), true)
+  test('escolher uma loja com "Todas" marcada tira "Todas"', () => {
+    assert.deepEqual(escolhaDoChipDeLojas([TODAS_AS_LOJAS], [TODAS_AS_LOJAS, 'loja-irma']), ['loja-irma'])
+  })
+  test('desmarcar tudo volta a vazio', () => {
+    assert.deepEqual(escolhaDoChipDeLojas([TODAS_AS_LOJAS], []), [])
   })
 })

@@ -50,7 +50,7 @@ const BOTOES_DA_LINHA: [string, string][] = [
   ['./detalhes-venda-dialog', 'DetalhesVendaDialog'],
 ]
 // Garantia e cancelar guardam o id da moto ou da venda para que o teste veja em quais linhas o botão saiu.
-const botoesDesenhados: Record<string, string[]> = { GarantiaButton: [], CancelarVendaButton: [] }
+const botoesDesenhados: Record<string, string[]> = { GarantiaButton: [], CancelarVendaButton: [], NfSaidaButton: [] }
 for (const [caminho, nome] of BOTOES_DA_LINHA) mock.module(caminho, { namedExports: { [nome]: (p: { motoId?: string; vendaId?: string }) => { botoesDesenhados[nome]?.push(p.motoId ?? p.vendaId ?? ''); return null } } })
 // Como o diálogo real, guarda a venda no useState da primeira montagem.
 mock.module('./editar-venda-dialog', {
@@ -196,5 +196,17 @@ test('aux_adm: a venda de outra loja do grupo não mostra Garantia nem Cancelar 
   await t.clicarLinha(0)
   assert.ok(botoesDesenhados.CancelarVendaButton.includes('venda-1'), 'controle: a venda da própria loja tem Cancelar')
   assert.ok(botoesDesenhados.GarantiaButton.includes('moto-1'), 'controle: a moto da própria loja tem Garantia')
+  await t.desmontar()
+})
+
+test('aux_adm: a venda sem NF de outra loja do grupo não mostra Emitir NF de saída; a da própria loja mostra', async () => {
+  const t = await montarTabela('aux_adm', new Set(['loja-1', 'loja-2']), 'loja-1')
+  const semNf = { ...VENDA, notaFiscalSaida: null }
+  await t.desenhar([{ ...semNf, id: 'venda-3', motoId: 'moto-3' }, { ...semNf, id: 'venda-2', motoId: 'moto-2', lojaId: 'loja-2' }])
+  botoesDesenhados.NfSaidaButton.length = 0
+  await t.clicarLinha(1)
+  assert.ok(!botoesDesenhados.NfSaidaButton.includes('moto-2'), 'a moto da loja irmã não tem Emitir NF de saída')
+  await t.clicarLinha(0)
+  assert.ok(botoesDesenhados.NfSaidaButton.includes('moto-3'), 'controle: a moto da própria loja tem Emitir NF de saída')
   await t.desmontar()
 })

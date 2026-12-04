@@ -15,7 +15,8 @@ import { CartoesVendas, EtapasMini, PainelVenda, SeloChecklist, data, descricaoM
 import { moeda } from '@/lib/moeda'
 import type { OrigemParaEscolher } from '@/lib/queries/origens-venda'
 import type { VendaComDetalhes } from '@/lib/queries/vendas'
-import { listaDoParametro, podeAgirNaVendaDaLoja, statusDaVenda } from '@/lib/vendas-relatorio'
+import { listaDoParametro, statusDaVenda } from '@/lib/vendas-relatorio'
+import { auxRespeitaALoja } from '@/lib/aux-propria-loja'
 import type { DescontoDaVenda } from '@/lib/queries/descontos'
 import { PAPEIS_QUE_CANCELAM_VENDA } from '@/lib/cancelar-venda'
 import { podeGerirConciliacao } from '@/lib/conciliacao-papeis'
@@ -49,9 +50,9 @@ const botaoGrade = 'flex h-16 w-full flex-col items-center justify-center gap-1 
  */
 function AcoesVenda({ v, papel, usuarioLojaId, podeForcar, lojasEditaveis, vendedores, origensPorLoja, descontos }: Omit<Props, 'vendas'> & { v: VendaComDetalhes }) {
   const podeEditarVenda = lojasEditaveis.has(v.lojaId)
-  const podeEmitirNf    = !v.notaFiscalSaida && podeOperarNfSaida(papel)
-  // Garantia e cancelar seguem o papel e a loja: o aux_adm age só na própria (a action recusa o resto).
-  const podeAgirAqui = podeAgirNaVendaDaLoja({ papel, lojaId: usuarioLojaId }, v.lojaId)
+  // Garantia e cancelar seguem a mesma regra da action (aux_adm só na própria loja). Emitir NF não confere a loja no servidor (pré-existente): a tela esconde a de loja irmã.
+  const podeAgirAqui = auxRespeitaALoja({ papel, lojaId: usuarioLojaId }, v.lojaId)
+  const podeEmitirNf    = !v.notaFiscalSaida && podeOperarNfSaida(papel) && podeAgirAqui
   const mostraGarantia = podeGarantia.has(papel) && podeAgirAqui
   const mostraCancelar = PAPEIS_QUE_CANCELAM_VENDA.has(papel) && podeAgirAqui
   const blocos = 1 + (podeEditarVenda ? 1 : 0) + (mostraGarantia ? 1 : 0) + (mostraCancelar ? 1 : 0)

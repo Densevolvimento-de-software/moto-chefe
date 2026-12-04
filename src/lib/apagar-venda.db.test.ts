@@ -5,7 +5,7 @@ import { after, afterEach, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { semearContaBase, semearUsuario } from '@/test/semear-conta'
+import { semearContaBase, semearLoja, semearUsuario } from '@/test/semear-conta'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) throw new Error('Use somente Postgres descartável local')
@@ -179,6 +179,19 @@ test('Conta B não cancela venda da Conta A: mesma frase de id inexistente, nada
   assert.equal(await vendaExiste(v.id), true)
   assert.equal((await execRows(sql`select id from documentos_assinatura where venda_id = ${v.id}`)).length, 2)
   assert.deepEqual(await execRows(sql`select venda_id from conciliacoes_cartao where id = ${v.cartaoId}`), [{ venda_id: v.id }])
+  assert.deepEqual(chamadasStorage, [])
+})
+
+test('aux_adm não cancela venda de loja irmã do grupo: recusa com a frase de outra loja, nada apagado nem enviado ao Storage', async () => {
+  const c = await semearConta()
+  const lojaIrma = await semearLoja(db, c.grupoId, `AV689 loja irmã ${c.grupoId}`)
+  const v = await semearVendaCompleta({ ...c, lojaId: lojaIrma })
+  usuario = c.aux
+
+  const daIrma = await cancelarVendaCompletaAction(v.id, 'Teste')
+
+  assert.deepEqual(daIrma, { ok: false, error: 'Sem permissão para cancelar venda de outra loja' })
+  assert.equal(await vendaExiste(v.id), true)
   assert.deepEqual(chamadasStorage, [])
 })
 
