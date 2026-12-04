@@ -6,7 +6,7 @@ import { clienteSupabaseAdmin } from '@/lib/supabase/admin'
 import { LOGIN_NAO_CRIADO, criarLoginComCadastro } from '@/lib/supabase/criar-login'
 import { contaDoEditor, getGrupoIdDaLoja, UsuarioSemGrupo } from '@/lib/grupo'
 import { gestorDaSessao } from '@/lib/gestor-da-sessao'
-import { COM_HISTORICO, categorizaParaGravar, ehGestorDeUsuarios, podeExcluir, podeGerenciar, recusaDaGravacao } from '@/lib/gestao-usuarios'
+import { COM_HISTORICO, MENSAGEM_NAO_ENCONTRADO, categorizaParaGravar, ehGestorDeUsuarios, podeExcluir, podeGerenciar, recusaDaGravacao } from '@/lib/gestao-usuarios'
 import { getUsuarioLogado } from '@/lib/auth'
 import { liberadaParaLoja } from '@/lib/liberacao-gradual'
 import { MENSAGEM_LIBERACAO_DESLIGADA } from '@/lib/liberacao-gradual-regra'
@@ -238,7 +238,7 @@ async function contaDoGestorLogado(): Promise<string | null> {
   try {
     return await contaDoEditor(usuario)
   } catch (e) {
-    if (e instanceof UsuarioSemGrupo) throw new Recusa('Usuário não encontrado')
+    if (e instanceof UsuarioSemGrupo) throw new Recusa(MENSAGEM_NAO_ENCONTRADO)
     throw e
   }
 }
@@ -264,7 +264,7 @@ export async function editarUsuarioAction(id: string, dados: {
   return recusando(async () => {
     const conta = await contaDoGestorLogado()
     const atual = await cadastroAtual(id, db, conta)
-    if (!atual) throw new Recusa('Usuário não encontrado')
+    if (!atual) throw new Recusa(MENSAGEM_NAO_ENCONTRADO)
     exigir(recusaDaGravacao(admin, atual, await cadastroPedido(dados, atual.ativo)))
     const [antes] = await db.select(colunasPermissao).from(usuarios).where(porIdDaConta(id, conta)).limit(1)
     const cargo = await cargoDoCadastro(dados)
@@ -345,7 +345,7 @@ export async function alternarAtivoUsuarioAction(id: string, ativo: boolean): Pr
   return recusando(async () => {
     const conta = await contaDoGestorLogado()
     const atual = await cadastroAtual(id, db, conta)
-    if (!atual) throw new Recusa('Usuário não encontrado')
+    if (!atual) throw new Recusa(MENSAGEM_NAO_ENCONTRADO)
     exigir(recusaDaGravacao(admin, atual, { ...atual, ativo }))
     const [alvo] = await db.update(usuarios).set({ ativo })
       .where(porIdDaConta(id, conta))
@@ -376,7 +376,7 @@ export async function excluirUsuarioAction(id: string): Promise<Resultado> {
         ;[alvo] = await tx.delete(usuarios)
           // Login da fábrica só se cuida na tela de acessos dela: aqui, mesma frase de id inexistente.
           .where(and(eq(usuarios.id, id), ne(usuarios.papel, PAPEL_FABRICA))).returning(colunasAlvo)
-        if (!alvo) throw new Recusa('Usuário não encontrado')
+        if (!alvo) throw new Recusa(MENSAGEM_NAO_ENCONTRADO)
         const { error } = await clienteSupabaseAdmin().auth.admin.deleteUser(id)
         if (error) throw new Error(error.message)
       })
@@ -414,10 +414,10 @@ export async function concederNfSaidaAction(id: string, ligado: boolean): Promis
     const admin = await gestorDaSessao()
     exigir(recusaDoPedidoNfSaida(ligado))
     // Id que não é UUID vira "não encontrado", não erro do Postgres na consulta.
-    if (!ehUuid(id)) throw new Recusa('Usuário não encontrado')
+    if (!ehUuid(id)) throw new Recusa(MENSAGEM_NAO_ENCONTRADO)
     const atual = await cadastroAtual(id, db, conta)
     // Fora do alcance do sócio e id inexistente recebem a mesma frase: a recusa não revela o outro.
-    if (!atual || !podeGerenciar(admin, atual)) throw new Recusa('Usuário não encontrado')
+    if (!atual || !podeGerenciar(admin, atual)) throw new Recusa(MENSAGEM_NAO_ENCONTRADO)
     exigir(recusaDoAlvoNfSaida(atual.papel))
     // Mesma função da tela (page.tsx, lojasOndeVale): a liberação vale pelo grupo da loja do alvo.
     const liberada = atual.lojaId !== null && (await liberadaParaLoja(CHAVE_NF_SAIDA_VENDEDOR, atual.lojaId))
