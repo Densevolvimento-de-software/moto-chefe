@@ -5,7 +5,7 @@
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import {
-  cargos, clientes, contaMarcas, contas, grupos, gruposLiberados, modeloAjustes, modeloApelidos, modelos,
+  cargos, clientes, contaMarcas, contas, grupos, gruposLiberados, lojas, modeloAjustes, modeloApelidos, modelos,
   notasEntrada, pecasCatalogo, pecasVinculoFornecedor, servicosCatalogo, usuarios, veiculosHistorico,
 } from '@/lib/db/schema'
 import { registrarAcao, type Origem } from '@/lib/log-acoes'
@@ -155,6 +155,12 @@ export async function moverGrupo(
   for (const t of [usuarios, clientes, modelos, modeloApelidos, modeloAjustes, veiculosHistorico, notasEntrada, cargos, servicosCatalogo]) {
     await tx.update(t).set({ contaId: d }).where(eq(t.contaId, o))
   }
+  // A permissão de NF de saída (ADR-0024) é da pessoa numa loja da Conta: ao mudar de Conta, ela cai e a Conta
+  // nova decide de novo. A Conta de destino entra no `where` porque o laço acima já moveu os usuários.
+  const nfZeradas = await tx.update(usuarios).set({ emiteNfSaida: false })
+    .where(and(eq(usuarios.contaId, d), eq(usuarios.emiteNfSaida, true),
+      inArray(usuarios.lojaId, tx.select({ id: lojas.id }).from(lojas).where(eq(lojas.grupoId, grupoId)))))
+    .returning({ id: usuarios.id })
   // Catálogo de peças e vínculo com o fornecedor numa instrução só: a chave composta
   // (conta_id, peca_id) entre os dois só é conferida no fim da instrução.
   await tx.execute(sql`
@@ -165,7 +171,7 @@ export async function moverGrupo(
 
   await registrarAcao({
     tipo: 'grupo_movido_de_conta', usuarioId: gestor.id, contaId: d, grupoId, ...origemRequisicao,
-    detalhe: { grupoNome: previa.grupo.nome, origemId: o, origemNome: previa.origem.nome, destinoNome: previa.destino.nome, vaiJunto: previa.vaiJunto },
+    detalhe: { grupoNome: previa.grupo.nome, origemId: o, origemNome: previa.origem.nome, destinoNome: previa.destino.nome, vaiJunto: previa.vaiJunto, nfSaidaZeradas: nfZeradas.length },
   }, tx)
   return { ok: true, previa }
 }
