@@ -3,7 +3,7 @@ import { getUsuarioLogado } from '@/lib/auth'
 import { usuarioPodeAcessar } from '@/lib/navegacao-servidor'
 import { listarLojasDaVisao } from '@/lib/grupo'
 import { escopoDeLojasVisiveis } from '@/lib/vendas-escopo'
-import { filtroDeLoja, gruposDasLojasImpressas, nomesDasLojasImpressas } from '@/lib/lojas-dos-grupos-visiveis'
+import { cabecalhoDasLojasImpresso, filtroDeLoja, gruposDasLojasImpressas, nomesDasLojasImpressas } from '@/lib/lojas-dos-grupos-visiveis'
 import { listarVendas } from '@/lib/queries/vendas'
 import { dataEHoraBrt, dataPuraBr, diaBrt } from '@/lib/data-venda'
 import {
@@ -79,7 +79,7 @@ export default async function VendasImprimirPage({ searchParams }: { searchParam
         <div className="cab">
           <div>
             <div className="titulo">Relatório de vendas</div>
-            <div className="sub">{gruposDasLojasImpressas(lojasDaTela, lojaIds)}{nomesLojas.length > 0 && ` · ${nomesLojas.join(', ')}`}</div>
+            <div className="sub">{cabecalhoDasLojasImpresso(gruposDasLojasImpressas(lojasDaTela, lojaIds), nomesLojas)}</div>
           </div>
           <div className="sub" style={{ textAlign: 'right' }}>Impresso em {agora}<br />por {usuario.nome}</div>
         </div>

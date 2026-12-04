@@ -8,7 +8,7 @@ import { filtrosDoShowroom, type ParamsShowroom } from '@/lib/showroom-filtros'
 import { agruparPorModelo } from '@/lib/showroom-impressao'
 import { lojasDaTelaDoShowroom } from '@/lib/showroom-lojas'
 import { listaDoParametro } from '@/lib/vendas-relatorio'
-import { gruposDasLojasImpressas, nomesDasLojasImpressas } from '@/lib/lojas-dos-grupos-visiveis'
+import { cabecalhoDasLojasImpresso, gruposDasLojasImpressas, nomesDasLojasImpressas } from '@/lib/lojas-dos-grupos-visiveis'
 import { disponibilidadeLabel } from '@/lib/estado-moto'
 import { rotuloDoStatus } from '@/lib/status-moto'
 import { PrintButtons } from '../../relatorio-fabrica/imprimir/print-buttons'
@@ -35,7 +35,7 @@ export default async function EstoqueImprimirPage({ searchParams }: { searchPara
   const { grupos, quantidade, total, semPreco, comValores } = agruparPorModelo(lista, precos)
 
   const nomesLojas = nomesDasLojasImpressas(lojas, filtros.lojaId, opcoes)
-  const cabecalhoGrupos = [gruposDasLojasImpressas(lojas, filtros.lojaId), nomesLojas.join(', ') || 'Nenhuma loja'].filter(Boolean).join(' · ')
+  const cabecalhoGrupos = cabecalhoDasLojasImpresso(gruposDasLojasImpressas(lojas, filtros.lojaId), nomesLojas, 'Nenhuma loja')
   const ativos = [
     filtros.status.length ? `Status: ${filtros.status.map(rotuloDoStatus).join(', ')}` : null,
     filtros.disponibilidade ? `Disponibilidade: ${filtros.disponibilidade.map(d => disponibilidadeLabel[d as keyof typeof disponibilidadeLabel] ?? d).join(', ')}` : null,
