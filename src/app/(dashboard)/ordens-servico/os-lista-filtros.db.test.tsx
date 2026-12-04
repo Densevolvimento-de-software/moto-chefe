@@ -112,7 +112,7 @@ test('admin_geral: o filtro de loja e a lista seguem o grupo ativo (a loja e a O
   assert.ok(!osNaLista(arvore).includes(osA2), 'a OS da loja do segundo grupo não aparece')
 })
 
-test('aux_adm: sem filtro de loja; o filtro de mecânico traz só o da loja dele, e o de outra loja ou grupo fica de fora', async () => {
+test('aux_adm: sem filtro de loja; o filtro de mecânico traz só o da loja dele, e o de outro grupo fica de fora', async () => {
   const aux = sessaoDe(A, 'aux_adm', auxId)
   const arvore = await telaDe(aux, A.grupoId)
   assert.deepEqual(filtroLojas(arvore), [])
