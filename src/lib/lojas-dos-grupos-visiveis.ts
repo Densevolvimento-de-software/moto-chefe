@@ -31,6 +31,11 @@ export function gruposDasLojasImpressas(lojas: { id: string; grupoId: string; gr
   return [...porGrupo.values()].join(', ')
 }
 
+// Cabeçalho da impressão: "grupos · lojas". Sem loja, sai o texto de semLoja, quando a tela tem um.
+export function cabecalhoDasLojasImpresso(grupos: string, nomesLojas: string[], semLoja?: string): string {
+  return [grupos, nomesLojas.join(', ') || semLoja].filter(Boolean).join(' · ')
+}
+
 // Filtro de loja das telas com grupo (spec #463): as opções, a escolha da URL e as lojas da consulta saem daqui.
 // Opções: só as ativas do escopo; o grupo entra no nome quando a lista tem lojas de mais de um grupo (história 38).
 // A URL só escolhe entre as opções. Escolha inválida vira [] (a tela mostra o padrão) e a consulta usa o escopo,

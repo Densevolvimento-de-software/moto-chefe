@@ -1,8 +1,24 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { filtroDeLoja, gruposDasLojasImpressas, nomesDasLojasImpressas, rotularLojasDosGrupos } from './lojas-dos-grupos-visiveis'
+import { cabecalhoDasLojasImpresso, filtroDeLoja, gruposDasLojasImpressas, nomesDasLojasImpressas, rotularLojasDosGrupos } from './lojas-dos-grupos-visiveis'
 
 const loja = (id: string, nome: string, grupoId: string, grupoNome: string) => ({ id, nome, cidade: 'X', grupoId, grupoNome, ativa: true })
+
+test('cabeçalho da impressão: grupos e lojas separados por " · "', () => {
+  assert.equal(cabecalhoDasLojasImpresso('Grupo A', ['Loja 1', 'Loja 2']), 'Grupo A · Loja 1, Loja 2')
+})
+
+test('cabeçalho da impressão: sem loja, sai só o grupo', () => {
+  assert.equal(cabecalhoDasLojasImpresso('Grupo A', []), 'Grupo A')
+})
+
+test('cabeçalho da impressão: sem loja e com texto de fallback, sai o fallback', () => {
+  assert.equal(cabecalhoDasLojasImpresso('Grupo A', [], 'Nenhuma loja'), 'Grupo A · Nenhuma loja')
+})
+
+test('cabeçalho da impressão: sem grupo e sem loja, sai vazio', () => {
+  assert.equal(cabecalhoDasLojasImpresso('', []), '')
+})
 
 test('um grupo só: o nome da loja sai sem o grupo', () => {
   assert.deepEqual(rotularLojasDosGrupos([loja('l1', 'Loja B', 'gB', 'B')]), [{ id: 'l1', grupoId: 'gB', nome: 'Loja B' }])
