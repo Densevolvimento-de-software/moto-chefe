@@ -46,7 +46,9 @@ papel principal, então um papel extra não dá a permissão.
   A frase da ficha do vendedor fica a confirmar com o Luis.
 - A checagem de A1 e empresa na Nota Gateway vale para o grupo próprio também, com a mensagem do que falta (critério 8
   da #535; Refs #553). Antes só valia para CNPJ de outro grupo.
-- Erro da Nota Gateway segue a regra #607 (`docs/agents/review.md`): o cliente devolve só a lista documentada ou `HTTP <status>`, com os códigos que a tela lê. O corpo cru não vai para a tela, para o motivo gravado nem para o log, em nenhum papel. Vale também para a administração; a #558 segue aberta para o Luis confirmar ou reverter esse corte para quem administra.
+- Erro da Nota Gateway segue a regra #607 (`docs/agents/review.md`): o cliente devolve a lista documentada, ou `HTTP <status>` (4xx) com os códigos documentados que a tela lê, e `Nota Gateway com erro interno (<status>)` (5xx), com a lista depois, se houver. O corpo cru de um 4xx não vai para a tela, para o motivo gravado nem para o log das notas novas. Vale também para a administração; a #558 segue aberta para o Luis confirmar ou reverter esse corte para quem administra.
+- Resíduo aceito pelo Maestro (04/12/2026): notas gravadas antes do corte seguem com o texto cru da NG (prefixo `Nota Gateway recusou a nota:`) e são lidas como estão. Sem máscara de leitura e sem migração. Conferido na produção: 5 notas, todas Negadas; nenhuma linha de `notas_fiscais_saida` nem de `log_acoes` com `empresa_id` de `notagateway_config`; nenhuma com UUID ou token longo.
+- Consulta com resposta 200 grava o motivo como a NG devolve, sem o prefixo (A3, a confirmar com o Luis).
 - Com o grupo desligado na liberação, o vendedor não emite nem vê a NF das vendas, mesmo com a permissão. Admin segue igual.
 - Trocar de loja ou de papel zera a permissão. Esta regra é da #534: até ela entrar, a permissão não é zerada na troca. Revogar vale na próxima ação, sem a janela de 30 segundos.
 - Concessão e revogação gravam `permissao_alterada` no log. A NF já guarda quem emitiu (`emitida_por`).
