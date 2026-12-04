@@ -1,5 +1,7 @@
 // Mecânicos cadastrados nas lojas do escopo. Sozinho não basta: a OS da loja pode ter mecânico cadastrado em outra
 // loja do grupo (ver juntaMecanicos).
+import { rotulo, variosGruposEm } from './lojas-dos-grupos-visiveis'
+
 export function mecanicosDasLojas<M extends { lojaId: string | null }>(mecanicos: M[], lojaIds: string[]): M[] {
   return mecanicos.filter(m => m.lojaId !== null && lojaIds.includes(m.lojaId))
 }
@@ -8,4 +10,10 @@ export function mecanicosDasLojas<M extends { lojaId: string | null }>(mecanicos
 export function juntaMecanicos<A extends { id: string; nome: string }, B extends { id: string; nome: string }>(a: A[], b: B[]): (A | B)[] {
   const vistos = new Set(a.map(m => m.id))
   return [...a, ...b.filter(m => !vistos.has(m.id))].sort((x, y) => x.nome.localeCompare(y.nome, 'pt-BR'))
+}
+
+// Atribuídos a OS levam o grupo da loja da OS quando a visão tem mais de um grupo, a mesma decisão dos cadastrados.
+export function rotulaAtribuidos<M extends { nome: string; grupoNome: string }>(mecanicos: M[], grupoIdsDaVisao: string[]): M[] {
+  const variosGrupos = variosGruposEm(grupoIdsDaVisao)
+  return mecanicos.map(m => ({ ...m, nome: rotulo(m.nome, m.grupoNome, variosGrupos) }))
 }

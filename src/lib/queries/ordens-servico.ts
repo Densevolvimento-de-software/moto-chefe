@@ -179,13 +179,13 @@ export async function listarOSPorMoto(motoId: string) {
     .orderBy(desc(ordensServico.dataAbertura))
 }
 
-// Mecânicos atribuídos a OS destas lojas, da Conta e só ativos (a lista de mecânicos da visão também é). O filtro de
-// mecânico do não-sócio soma estes aos cadastrados na loja: o diálogo Abrir OS oferece o grupo inteiro, então a OS
-// pode ter um mecânico de outra loja do grupo.
+// Mecânicos atribuídos a OS destas lojas, da Conta, só ativos e com papel de mecânico (a lista de mecânicos da visão
+// também é). Traz o grupo da loja da OS, para o rótulo. O filtro de mecânico do não-sócio soma estes aos cadastrados:
+// o diálogo Abrir OS oferece o grupo inteiro, então a OS pode ter um mecânico de outra loja do grupo.
 export async function mecanicosComOSNasLojas(contaId: string, lojaIds: string[]) {
   if (lojaIds.length === 0) return []
   return db
-    .selectDistinct({ id: usuarios.id, nome: usuarios.nome })
+    .selectDistinct({ id: usuarios.id, nome: usuarios.nome, grupoId: grupos.id, grupoNome: grupos.nome })
     .from(ordensServico)
     .innerJoin(lojas,    eq(ordensServico.lojaId,   lojas.id))
     .innerJoin(grupos,   eq(lojas.grupoId,          grupos.id))

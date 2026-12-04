@@ -9,7 +9,7 @@ import { ehAdminDeLojas, listaDoParametro } from '@/lib/vendas-relatorio'
 import { primeiroDiaDoMesBrt } from '@/lib/data-venda'
 import { filtroDeLoja } from '@/lib/lojas-dos-grupos-visiveis'
 import { escolhidasDaLista } from '@/lib/escolha-na-lista'
-import { juntaMecanicos, mecanicosDasLojas } from '@/lib/mecanicos-das-lojas'
+import { juntaMecanicos, mecanicosDasLojas, rotulaAtribuidos } from '@/lib/mecanicos-das-lojas'
 import { OSLista } from './components/os-lista'
 import { STATUS_OS } from './status-os'
 import { Kpi } from '@/components/kpi'
@@ -54,7 +54,10 @@ export default async function OrdensServicoPage({
   const mecanicosDaVisao = await listarUsuariosDaVisao(usuario, { papeis: ['mecanico'] })
   const mecanicosDoFiltro = isAdmin
     ? mecanicosDaVisao
-    : juntaMecanicos(mecanicosDasLojas(mecanicosDaVisao, lojaScope), await mecanicosComOSNasLojas(await contaDoGrupoAtivo(usuario), lojaScope))
+    : juntaMecanicos(
+        mecanicosDasLojas(mecanicosDaVisao, lojaScope),
+        rotulaAtribuidos(await mecanicosComOSNasLojas(await contaDoGrupoAtivo(usuario), lojaScope), mecanicosDaVisao.map(m => m.grupoId)),
+      )
   const mecanicosEscolhidos = escolhidasDaLista(mecanicoFiltro, mecanicosDoFiltro.map(m => m.id))
   const [recorte, mecanicosDoDialogo, lojasDoDialogo] = await Promise.all([
     listarTodasOS({ busca: params.q, lojaId: lojaScope, dataInicio, dataFim, mecanicoId: mecanicosEscolhidos }),

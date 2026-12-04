@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { juntaMecanicos, mecanicosDasLojas } from './mecanicos-das-lojas'
+import { juntaMecanicos, mecanicosDasLojas, rotulaAtribuidos } from './mecanicos-das-lojas'
 
 const mecanico = (id: string, lojaId: string | null) => ({ id, nome: id, lojaId })
 
@@ -30,4 +30,14 @@ test('a lista unida sai em ordem de nome', () => {
 test('quem vem repetido entre os atribuídos (um por grupo da OS) sai uma vez só', () => {
   const ids = juntaMecanicos([], [{ id: 'a', nome: 'a' }, { id: 'a', nome: 'a' }]).map(m => m.id)
   assert.deepEqual(ids, ['a'])
+})
+
+test('atribuído a OS sai com o grupo da loja da OS quando a visão tem mais de um grupo', () => {
+  const nomes = rotulaAtribuidos([{ id: 'a', nome: 'Ana', grupoNome: 'Grupo A' }], ['g1', 'g2']).map(m => m.nome)
+  assert.deepEqual(nomes, ['Ana (Grupo A)'])
+})
+
+test('atribuído a OS fica sem o grupo quando a visão tem um grupo só', () => {
+  const nomes = rotulaAtribuidos([{ id: 'a', nome: 'Ana', grupoNome: 'Grupo A' }], ['g1', 'g1']).map(m => m.nome)
+  assert.deepEqual(nomes, ['Ana'])
 })
