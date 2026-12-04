@@ -1,7 +1,9 @@
 // Regras puras das lojas dos grupos visíveis (#463): o rótulo com o grupo e o filtro de loja. Sem banco;
 // a consulta fica em @/lib/queries/lojas-dos-grupos.
 
-export type LinhaDaLoja = { id: string; nome: string; cidade: string; grupoId: string; grupoNome: string; ativa: boolean }
+import { escolhidasDaLista } from './escolha-na-lista'
+
+export type LinhaDaLoja ={ id: string; nome: string; cidade: string; grupoId: string; grupoNome: string; ativa: boolean }
 
 export type LinhaComGrupo = { nome: string; grupoId: string; grupoNome: string }
 
@@ -38,6 +40,6 @@ export function gruposDasLojasImpressas(lojas: { id: string; grupoId: string; gr
 export function filtroDeLoja(linhas: LinhaDaLoja[], escopo: string[], pedidas: string[]) {
   const opcoes = rotularLojasDosGrupos(linhas.filter(l => l.ativa && escopo.includes(l.id)))
   const idsOpcoes = opcoes.map(l => l.id)
-  const escolhidas = pedidas.length && pedidas.every(id => idsOpcoes.includes(id)) ? pedidas : []
+  const escolhidas = escolhidasDaLista(pedidas, idsOpcoes)
   return { opcoes, escolhidas, lojaIds: escolhidas.length ? escolhidas : escopo }
 }
