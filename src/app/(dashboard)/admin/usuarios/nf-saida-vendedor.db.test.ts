@@ -327,6 +327,7 @@ test('salvar o cadastro sem trocar loja nem papel mantém a permissão de NF', a
   const vend = await vendedorDe(contaA)
   logado(socio)
   assert.deepEqual(await concede(vend, true), { ok: true })
+  assert.equal(await flag(vend), true)
   const atual = await linha(vend)
   assert.deepEqual(await acoes.editarUsuarioAction(vend, { ...pedidoDe(atual), nome: `Nome novo ${u()}` }), { ok: true })
   assert.equal(await flag(vend), true)
@@ -339,6 +340,7 @@ test('pedido que manda a permissão junto com a troca de loja não a mantém', a
   const outraLoja = await semearLoja(db, contaA.grupoId, `Loja outra ${u()}`)
   logado(socio)
   assert.deepEqual(await concede(vend, true), { ok: true })
+  assert.equal(await flag(vend), true)
   const pedido = { ...pedidoDe(await linha(vend), { lojaId: outraLoja }), emiteNfSaida: true }
   assert.deepEqual(await acoes.editarUsuarioAction(vend, pedido), { ok: true })
   assert.equal(await flag(vend), false)
