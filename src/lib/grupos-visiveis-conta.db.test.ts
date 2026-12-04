@@ -1,5 +1,6 @@
 // Grupos visíveis com a Conta dentro da consulta (AGENTS, Multi-grupo; #473). Quem não é admin_geral lê no banco só
-// os grupos da própria Conta e os grupos liberados de outra (ADR-0019); o admin_geral lê as de todas as Contas.
+// a própria Conta e os grupos liberados de outra (ADR-0019). Na persona do admin_rede (#517), só o grupo liberado.
+// O admin_geral lê as de todas as Contas. Cada caso confere o que a consulta leu no banco, não só o que a função devolveu.
 // Dados gravados de verdade e apagados no after. Prefixo e CNPJs são deste teste (o test:db roda em paralelo).
 import { after, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -22,12 +23,14 @@ const ordenado = (ids: string[]) => [...ids].sort()
 
 let db: typeof import('@/lib/db')['db']
 let listarGruposVisiveis: typeof import('@/lib/grupo')['listarGruposVisiveis']
+let usuarioDaRede: typeof import('@/lib/grupos-liberados')['usuarioDaRede']
 let a: Awaited<ReturnType<typeof semearContaComMotos>>
 let b: Awaited<ReturnType<typeof semearContaComMotos>>
 
 before(async () => {
   ;({ db } = await import('@/lib/db'))
   ;({ listarGruposVisiveis } = await import('@/lib/grupo'))
+  ;({ usuarioDaRede } = await import('@/lib/grupos-liberados'))
   a = await semearContaComMotos(db, P, 'SA', '48200000000101', '48200000000202')
   b = await semearContaComMotos(db, P, 'SB', '48200000000303', '48200000000404')
 })
@@ -59,7 +62,15 @@ function leitorQueGuarda(lidos: Linha[][]) {
 }
 
 // Só as linhas de grupo (têm cnpj); as de loja, que a mesma função lê para a própria loja, não entram.
-const gruposLidos = (lidos: Linha[][]) => lidos.flat().filter(l => 'cnpj' in l) as { contaId: string }[]
+const gruposLidos = (lidos: Linha[][]) => lidos.flat().filter(l => 'cnpj' in l) as { id: string; contaId: string }[]
+const idsLidos = (lidos: Linha[][]) => gruposLidos(lidos).map(g => g.id)
+
+// Persona do admin_rede da Conta A com o grupo da Conta B liberado (usuarioDaRede, como na sessão real).
+const personaDaRede = () => usuarioDaRede(
+  { id: a.socioId, papel: 'admin_rede', lojaId: a.base.lojaId, gruposAcesso: [], gruposAprovacao: [], categorizaDespesaBanco: false, contaId: a.base.contaId },
+  [{ grupoId: b.base.grupoId, contaId: b.base.contaId }],
+  b.base.grupoId,
+)
 
 test('sócio de A: o banco devolve só grupos da Conta A na consulta de grupos visíveis', async () => {
   const lidos: Linha[][] = []
@@ -69,19 +80,38 @@ test('sócio de A: o banco devolve só grupos da Conta A na consulta de grupos v
   assert.ok(gruposLidos(lidos).every(g => g.contaId === a.base.contaId), 'o banco devolveu grupo de outra Conta')
 })
 
-test('admin_geral: a consulta de grupos segue lendo as Contas todas', async () => {
-  const visiveis = await listarGruposVisiveis({ ...a.socio, papel: 'admin_geral' }, undefined, leitorQueGuarda([]) as never)
-  const ids = visiveis.map(g => g.id)
-  assert.ok(ids.includes(a.base.grupoId) && ids.includes(b.base.grupoId))
+test('admin_geral: a consulta de grupos lê as Contas todas', async () => {
+  const lidos: Linha[][] = []
+  await listarGruposVisiveis({ ...a.socio, papel: 'admin_geral' }, undefined, leitorQueGuarda(lidos) as never)
+  assert.ok(idsLidos(lidos).includes(a.base.grupoId) && idsLidos(lidos).includes(b.base.grupoId))
 })
 
-test('grupo liberado de outra Conta (ADR-0019): entra só com comLiberados, na persona da Conta dona', async () => {
+test('grupo liberado de outra Conta (ADR-0019) no seletor: a consulta lê só com comLiberados, na persona da Conta dona', async () => {
   const persona = {
     ...a.socio,
     origem: { lojaId: null, contaId: a.base.contaId, gruposAcesso: [], gruposLiberados: [{ grupoId: b.base.grupoId }] },
   }
-  const sem = await listarGruposVisiveis(persona, undefined, leitorQueGuarda([]) as never)
+  const semLidos: Linha[][] = []
+  const sem = await listarGruposVisiveis(persona, undefined, leitorQueGuarda(semLidos) as never)
   assert.ok(!sem.some(g => g.id === b.base.grupoId))
-  const com = await listarGruposVisiveis(persona, { comLiberados: true }, leitorQueGuarda([]) as never)
+  assert.ok(!idsLidos(semLidos).includes(b.base.grupoId), 'sem comLiberados a consulta não lê o grupo liberado')
+  const comLidos: Linha[][] = []
+  const com = await listarGruposVisiveis(persona, { comLiberados: true }, leitorQueGuarda(comLidos) as never)
   assert.ok(com.some(g => g.id === b.base.grupoId))
+  assert.deepEqual(ordenado(idsLidos(comLidos)), ordenado([a.base.grupoId, a.outro.grupoId, b.base.grupoId]))
+})
+
+test('persona do admin_rede com o grupo da Conta B liberado: a consulta lê só esse grupo, sem comLiberados', async () => {
+  const persona = personaDaRede()
+  const lidos: Linha[][] = []
+  const visiveis = await listarGruposVisiveis(persona, undefined, leitorQueGuarda(lidos) as never)
+  assert.deepEqual(visiveis.map(g => g.id), [b.base.grupoId])
+  assert.ok(!idsLidos(lidos).includes(b.outro.grupoId), 'a consulta leu B.outro, que não é o grupo liberado')
+  assert.deepEqual(ordenado(idsLidos(lidos)), [b.base.grupoId])
+})
+
+test('persona do admin_rede com comLiberados (seletor): lê a Conta A e o grupo liberado de B, e nada além', async () => {
+  const lidos: Linha[][] = []
+  await listarGruposVisiveis(personaDaRede(), { comLiberados: true }, leitorQueGuarda(lidos) as never)
+  assert.deepEqual(ordenado(idsLidos(lidos)), ordenado([a.base.grupoId, a.outro.grupoId, b.base.grupoId]))
 })
