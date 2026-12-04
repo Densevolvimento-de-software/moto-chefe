@@ -38,7 +38,7 @@ export async function configNotaGateway(grupoId: string, exec: Pick<typeof db, '
 
 async function chamar(cfg: ConfigNotaGateway, method: 'GET' | 'POST' | 'DELETE', caminho: string, corpo?: unknown, signal?: AbortSignal) {
   if (!ambienteLiberado(cfg.ambiente, process.env.VERCEL_ENV)) {
-    throw new Error(`${FORA_DA_PRODUCAO} — troque o ambiente do grupo em Admin → Notas fiscais`)
+    throw new Error(`${FORA_DA_PRODUCAO}.`)
   }
   const res = await fetch(`${API}${caminho}`, {
     method,
