@@ -1,5 +1,5 @@
-// Teste de banco da página do estoque (#474) com o admin de rede no grupo liberado: a composição da tela (lojas,
-// filtros e lista) roda de verdade no Postgres descartável. Só a sessão, o cookie de grupo ativo e o redirect são simulados.
+// Teste de banco da página do estoque (#474) com o admin de rede no grupo liberado. Prova que a lista mostra só as motos do grupo liberado.
+// A sessão, o cookie de grupo ativo e o redirect são simulados; lojas, filtros e consultas rodam no Postgres descartável.
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
