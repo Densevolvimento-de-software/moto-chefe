@@ -2,7 +2,7 @@ import { redirect } from 'next/navigation'
 import { getUsuarioLogado } from '@/lib/auth'
 import { usuarioPodeAcessar } from '@/lib/navegacao-servidor'
 import { listarTodasOS, mecanicosComOSNasLojas } from '@/lib/queries/ordens-servico'
-import { getGrupoAtivo, listarLojasDaVisao, listarLojasDoGrupoAtivo } from '@/lib/grupo'
+import { getGrupoAtivo, listarGruposVisiveis, listarLojasDaVisao, listarLojasDoGrupoAtivo } from '@/lib/grupo'
 import { listarPessoasSemRotuloDaVisao, listarUsuariosDoGrupo } from '@/lib/usuarios-do-grupo'
 import { escopoDeLojasVisiveis } from '@/lib/vendas-escopo'
 import { ehAdminDeLojas, listaDoParametro } from '@/lib/vendas-relatorio'
@@ -33,15 +33,20 @@ export default async function OrdensServicoPage({
 
   // Lojas da visão (#475): o sócio vê as dos grupos visíveis; admin_geral segue o grupo ativo.
   // Mesma regra de Vendas: o filtro mostra só as lojas ativas, e a URL só escolhe entre elas.
-  const lojasDaVisao = isAdmin ? await listarLojasDaVisao(usuario, { incluirInativas: true }) : []
+  const lojasDaVisaoTodas = await listarLojasDaVisao(usuario, { incluirInativas: true })
+  const gruposVisiveis = await listarGruposVisiveis(usuario)
+  const lojasDaVisao = isAdmin ? lojasDaVisaoTodas : []
   const { permitidas } = escopoDeLojasVisiveis(usuario, lojasDaVisao)
   // Mesma regra de Vendas (filtroDeLoja): loja fora das opções da tela (inativa, de outro grupo) cai no padrão.
   const filtroLoja = filtroDeLoja(lojasDaVisao, permitidas, listaDoParametro(params.loja))
 
-  // Escopo de loja da consulta: admin usa a seleção do filtro (ou todas as lojas que ele vê);
-  // não-admin fica na própria loja. Antes o não-admin caía em listarOSPorLoja, que
+  // Escopo de loja da consulta: admin usa a seleção do filtro (ou todas as lojas que ele vê).
+  // Quem vê mais de um grupo (sócio, ou não-sócio com grupos marcados) tem as lojas desses grupos (459, 02/12);
+  // quem vê um grupo só fica na própria loja. Antes o não-admin caía em listarOSPorLoja, que
   // ignorava data e loja — por isso os valores não acompanhavam os filtros.
-  const lojaScope = isAdmin ? filtroLoja.lojaIds : (usuario.lojaId ? [usuario.lojaId] : [])
+  const lojaScope = isAdmin ? filtroLoja.lojaIds
+    : gruposVisiveis.length > 1 ? lojasDaVisaoTodas.map(l => l.id)
+    : (usuario.lojaId ? [usuario.lojaId] : [])
 
   const dataInicio = params.de  ?? primeiroDiaDoMesBrt()
   const dataFim    = params.ate ?? undefined
