@@ -46,6 +46,7 @@ papel principal, então um papel extra não dá a permissão.
   A frase da ficha do vendedor fica a confirmar com o Luis.
 - A checagem de A1 e empresa na Nota Gateway vale para o grupo próprio também, com a mensagem do que falta (critério 8
   da #535; Refs #553). Antes só valia para CNPJ de outro grupo.
+- Erro da Nota Gateway segue a regra #607 (`docs/agents/review.md`): o cliente devolve só a lista documentada ou `HTTP <status>`, com os códigos que a tela lê. O corpo cru não vai para a tela, para o motivo gravado nem para o log, em nenhum papel. Vale também para a administração; a #558 segue aberta para o Luis confirmar ou reverter esse corte para quem administra.
 - Com o grupo desligado na liberação, o vendedor não emite nem vê a NF das vendas, mesmo com a permissão. Admin segue igual.
 - Trocar de loja ou de papel zera a permissão. Esta regra é da #534: até ela entrar, a permissão não é zerada na troca. Revogar vale na próxima ação, sem a janela de 30 segundos.
 - Concessão e revogação gravam `permissao_alterada` no log. A NF já guarda quem emitiu (`emitida_por`).
