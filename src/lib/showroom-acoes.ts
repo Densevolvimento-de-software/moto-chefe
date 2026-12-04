@@ -1,5 +1,5 @@
-// Ações da linha da moto no Showroom (#474): só a moto de loja do grupo ativo tem ações; a de outro
-// grupo visível só tem "Ver moto". Quem chama passa as lojas do grupo ativo (sem banco aqui).
-export function podeAgirNaMoto(lojaIdDaMoto: string, lojaIdsDoGrupoAtivo: readonly string[]): boolean {
-  return lojaIdsDoGrupoAtivo.includes(lojaIdDaMoto)
+// Selo "Outro grupo" na linha da moto (#474): a loja está fora do grupo ativo. É só informação; não
+// restringe ação, que segue a regra de papel e o grupo da loja do registro (#459, #576).
+export function estaForaDoGrupoAtivo(lojaIdDaMoto: string, lojaIdsDoGrupoAtivo: readonly string[]): boolean {
+  return !lojaIdsDoGrupoAtivo.includes(lojaIdDaMoto)
 }

@@ -1,9 +1,9 @@
-// A linha da moto de outra loja de grupo visível só tem "Ver moto" (#474): a ação usa usuários e catálogo do grupo ativo.
+// O selo "Outro grupo" vale para a moto de loja fora do grupo ativo; não muda o que a linha pode fazer (#459).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { podeAgirNaMoto } from './showroom-acoes'
+import { estaForaDoGrupoAtivo } from './showroom-acoes'
 
-test('moto de loja do grupo ativo pode ter ações; moto de loja de outro grupo visível só tem Ver moto', () => {
-  assert.equal(podeAgirNaMoto('loja-do-grupo', ['loja-do-grupo', 'outra-loja-do-grupo']), true)
-  assert.equal(podeAgirNaMoto('loja-de-outro-grupo', ['loja-do-grupo', 'outra-loja-do-grupo']), false)
+test('selo Outro grupo: moto de loja do grupo ativo não tem; de loja de outro grupo visível tem', () => {
+  assert.equal(estaForaDoGrupoAtivo('loja-do-grupo', ['loja-do-grupo', 'outra-loja-do-grupo']), false)
+  assert.equal(estaForaDoGrupoAtivo('loja-de-outro-grupo', ['loja-do-grupo', 'outra-loja-do-grupo']), true)
 })

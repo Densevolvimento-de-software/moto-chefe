@@ -12,7 +12,7 @@ import { MontarButton } from './montar-button'
 import { ChegouButton } from './chegou-button'
 import { CancelarReservaButton } from './cancelar-reserva-button'
 import { podeVendedorReservarForaDaLoja } from '@/lib/loja-galpao'
-import { podeAgirNaMoto } from '@/lib/showroom-acoes'
+import { estaForaDoGrupoAtivo } from '@/lib/showroom-acoes'
 import { motivoParaNaoAbrirGarantia, motivoParaNaoMarcarChegada, motivoParaNaoTransferir, motivoParaNaoVender, soPodeReservar } from '@/lib/estado-moto'
 import type { PapelDoBanco } from '@/lib/rotulo-do-papel'
 import type { MotoComDetalhes } from '@/lib/queries/motos'
@@ -115,7 +115,7 @@ export function MotoTable({ motos, demandasComSinal, papel, isVendedor, vendedor
             <TableCell>{moto.cor}</TableCell>
             <TableCell>
               {moto.lojaNome}
-              {!podeAgirNaMoto(moto.lojaId, idsDoGrupoAtivo) && <Badge variant="outline" className="ml-2">Outro grupo</Badge>}
+              {estaForaDoGrupoAtivo(moto.lojaId, idsDoGrupoAtivo) && <Badge variant="outline" className="ml-2">Outro grupo</Badge>}
             </TableCell>
             <TableCell>
               <MotoStatusIcon status={moto.status} />
@@ -132,7 +132,7 @@ export function MotoTable({ motos, demandasComSinal, papel, isVendedor, vendedor
             </TableCell>
             <TableCell>
               <div className="flex items-center gap-1 justify-end">
-                {podeAgirNaMoto(moto.lojaId, idsDoGrupoAtivo) && (() => {
+                {(() => {
                   const descricao = `${moto.modelo} · ${moto.cor} (${moto.lojaNome})`
                   const podeAlterar = isAdmin || moto.lojaId === lojaUsuarioId
                   // isVendedor cobre quem vende sem ter 'vendedor' como papel principal.

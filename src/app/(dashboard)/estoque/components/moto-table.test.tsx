@@ -221,14 +221,15 @@ test('Chegou na lista: moto em outro status ou arquivada não mostra o botão', 
   await t.desmontar()
 })
 
-test('Showroom: moto de loja fora do grupo ativo tem o selo e não mostra ação, só o link de detalhes', async () => {
+// O selo só informa que a loja está fora do grupo ativo; a ação da linha segue a regra de papel (#459).
+test('Showroom: moto de loja fora do grupo ativo tem o selo e o link Ver moto, e o Chegou segue a regra de papel', async () => {
   const t = await montar()
   await t.desenhar(
     [linhaDe('t1', 'em_transporte'), linhaDe('o1', 'em_transporte', { lojaId: 'loja-3' })],
     { papel: 'admin_socio', lojaUsuarioId: null },
     ['loja-1', 'loja-2'],
   )
-  assert.deepEqual(botoesChegou(), [chegouDe('t1')])
+  assert.deepEqual(botoesChegou(), [chegouDe('t1'), chegouDe('o1')])
   const linhaDaOutra = document.querySelector('a[href="/estoque/o1"]')?.closest('tr')
   assert.ok(linhaDaOutra, 'o link de detalhes continua na linha da moto de outro grupo')
   assert.ok(linhaDaOutra.textContent?.includes('Outro grupo'), 'a linha traz o selo Outro grupo')
