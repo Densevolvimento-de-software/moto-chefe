@@ -2,7 +2,7 @@
 // Sozinho cada lado não basta: a OS da loja pode ter mecânico cadastrado em outra loja do grupo.
 import { rotularPorGrupo } from './lojas-dos-grupos-visiveis'
 
-export type MecanicoDoFiltro = { id: string; nome: string; grupoId: string; grupoNome: string }
+type MecanicoDoFiltro = { id: string; nome: string; grupoId: string; grupoNome: string }
 
 export function mecanicosDasLojas<M extends { lojaId: string | null }>(mecanicos: M[], lojaIds: string[]): M[] {
   return mecanicos.filter(m => m.lojaId !== null && lojaIds.includes(m.lojaId))
