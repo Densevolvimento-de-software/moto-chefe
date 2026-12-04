@@ -76,9 +76,10 @@ async function garantirOrigemValida(
   origemId: string | null | undefined,
   origemDetalhe: string | null | undefined,
 ): Promise<{ origemId: string; origemDetalhe: string | null }> {
+  const contaId = await contaDaLoja(lojaIdDaMoto)
   const [grupoId, origem] = await Promise.all([
     getGrupoIdDaLoja(lojaIdDaMoto),
-    buscarOrigemParaValidar(origemId),
+    buscarOrigemParaValidar(origemId, contaId),
   ])
   const resultado = validarOrigemVenda(origem, origemDetalhe, grupoId)
   if (!resultado.ok) throw new RecusaUsuario(resultado.erro)

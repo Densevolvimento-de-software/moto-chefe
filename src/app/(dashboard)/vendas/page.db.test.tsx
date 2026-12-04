@@ -32,6 +32,7 @@ let VendasFiltros: typeof import('./components/vendas-filtros')['VendasFiltros']
 let PedidoCard: typeof import('./components/pedido-card')['PedidoCard']
 let VendasTable: typeof import('./components/vendas-table')['VendasTable']
 let criarPedidoVendaAction: typeof import('./actions')['criarPedidoVendaAction']
+let efetivarVendaAction: typeof import('./actions')['efetivarVendaAction']
 let execRows: Db['execRows']
 
 // Registrada antes do paginaPorConta: os `after` rodam na ordem de registro, e o paginaPorConta encerra o pool.
@@ -52,7 +53,7 @@ before(async () => {
   ;({ VendasFiltros } = await import('./components/vendas-filtros'))
   ;({ PedidoCard } = await import('./components/pedido-card'))
   ;({ VendasTable } = await import('./components/vendas-table'))
-  ;({ criarPedidoVendaAction } = await import('./actions'))
+  ;({ criarPedidoVendaAction, efetivarVendaAction } = await import('./actions'))
   a = await semearContaComMotos(db, P, 'PA', '47300000000505', '47300000000606')
   b = await semearContaComMotos(db, P, 'PB', '47300000000707', '47300000000808')
 
@@ -273,5 +274,27 @@ test('aux_adm: criar pedido com moto da loja irmã é recusado pelo servidor e n
     await db.execute(sql`delete from historico_estoque where moto_id = any(${sql.param([motoIrma, motoPropria])}::uuid[])`)
     await db.execute(sql`delete from motos where id = any(${sql.param([motoIrma, motoPropria])}::uuid[])`)
     await db.execute(sql`delete from lojas where id = ${lojaIrma}`)
+  }
+})
+
+test('aux_adm: efetivar pedido com origem de outro grupo, ou de outra Conta, é recusado sem gravar venda; a de outra Conta tem a mesma resposta de id inexistente', async () => {
+  const moto = await a.novaMoto('PEF', a.base.lojaId, 'reservada')
+  const pedido = await idDoInsert(db, sql`insert into pedidos_venda (moto_id, loja_id, vendedor_id) values (${moto}, ${a.base.lojaId}, ${a.auxId}) returning id`)
+  const origemDoOutroGrupo = await idDoInsert(db, sql`insert into origens_venda (grupo_id, nome) values (${a.outro.grupoId}, 'Origem do grupo irmão (efetivar)') returning id`)
+  const origemDaContaB = await idDoInsert(db, sql`insert into origens_venda (grupo_id, nome) values (${b.base.grupoId}, 'Origem da Conta B (efetivar)') returning id`)
+  const efetivar = (origemId: string) => efetivarVendaAction(pedido, 'Cliente de teste', '52998224725', '1000', 'dinheiro', undefined, origemId)
+  pagina.entrar(auxDeA(), a.base.grupoId)
+  try {
+    assert.deepEqual(await efetivar(origemDoOutroGrupo), { ok: false, erro: 'Essa origem não pertence ao grupo da loja da moto.' })
+    const deOutraConta = await efetivar(origemDaContaB)
+    assert.deepEqual(deOutraConta, { ok: false, erro: 'Informe por onde o cliente chegou.' })
+    assert.deepEqual(deOutraConta, await efetivar(randomUUID()), 'origem de outra Conta tem a mesma resposta de id inexistente')
+    assert.deepEqual(await execRows(sql`select id from vendas where moto_id = ${moto}`), [])
+    assert.deepEqual(await execRows(sql`select id from pedidos_venda where id = ${pedido}`), [{ id: pedido }])
+  } finally {
+    await db.execute(sql`delete from pedidos_venda where id = ${pedido}`)
+    await db.execute(sql`delete from historico_estoque where moto_id = ${moto}`)
+    await db.execute(sql`delete from motos where id = ${moto}`)
+    await db.execute(sql`delete from origens_venda where id = any(${sql.param([origemDoOutroGrupo, origemDaContaB])}::uuid[])`)
   }
 })

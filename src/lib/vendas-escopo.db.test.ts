@@ -218,8 +218,8 @@ test('origens: cada loja da lista recebe o catálogo do grupo dela; a regra da g
   assert.deepEqual(porLoja[a.outro.lojaId].map(o => o.id), [origemOutro])
   // A regra da gravação (grupo da loja da moto) aceita a origem entregue à loja do segundo grupo e recusa a do primeiro.
   // Não executa a action de efetivar inteira.
-  const aceita = validarOrigemVenda(await buscarOrigemParaValidar(porLoja[a.outro.lojaId][0].id), null, a.outro.grupoId)
-  const recusada = validarOrigemVenda(await buscarOrigemParaValidar(origemBase), null, a.outro.grupoId)
+  const aceita = validarOrigemVenda(await buscarOrigemParaValidar(porLoja[a.outro.lojaId][0].id, a.base.contaId), null, a.outro.grupoId)
+  const recusada = validarOrigemVenda(await buscarOrigemParaValidar(origemBase, a.base.contaId), null, a.outro.grupoId)
   assert.equal(aceita.ok, true)
   assert.equal(recusada.ok, false)
 })
