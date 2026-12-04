@@ -92,7 +92,7 @@ test('loja do segundo grupo do sócio, na URL: só as motos dessa loja', async (
   assert.deepEqual(motos.map(m => m.id), [dA2])
 })
 
-test('opções do filtro da tela: as lojas dos dois grupos do sócio, cada uma com o grupo no nome (a impressão usa a mesma lista)', async () => {
+test('opções do filtro da tela: as lojas dos dois grupos do sócio, cada uma com o grupo no nome', async () => {
   const { opcoes } = await lojasDaTelaDoShowroom(a.socio, [])
   assert.deepEqual(ordenado(opcoes.map(o => o.id)), ordenado([a.base.lojaId, a.outro.lojaId]))
   assert.ok(opcoes.every(o => /\(.+\)$/.test(o.nome)), `sem o grupo no nome: ${opcoes.map(o => o.nome).join(' | ')}`)
@@ -132,7 +132,17 @@ test('admin_rede da Conta A com o grupo da Conta B liberado na sessão (persona 
   assert.deepEqual(motos.map(m => m.id), [dB1])
 })
 
-// Escolha de lojas da tela (lojasDaTelaDoShowroom): a mesma que o filtro mostra e a lista usa.
+test('admin_rede real, fora da persona (sem grupo liberado escolhido): a tela não mostra a loja nem a moto do grupo liberado de B', async () => {
+  const adminRede = { id: a.socioId, papel: 'admin_rede', lojaId: a.base.lojaId, gruposAcesso: [], gruposAprovacao: [], categorizaDespesaBanco: false, contaId: a.base.contaId }
+  const real = usuarioDaRede(adminRede, [{ grupoId: b.base.grupoId, contaId: b.base.contaId }], null)
+  const { escopo: ids } = await lojasDaTelaDoShowroom(real, [])
+  assert.ok(!ids.includes(b.base.lojaId), 'a loja do grupo liberado de B não entra na tela sem a persona')
+  const motos = await motosDaTela({}, real)
+  assert.ok(motos.some(m => m.id === dA1), 'controle: a moto da Conta A aparece para o admin_rede')
+  assert.ok(!motos.some(m => m.id === dB1), 'a moto de B não volta sem a persona')
+})
+
+// Escolha da loja na URL (lojasDaTelaDoShowroom): loja inativa cai no padrão e não vira opção do filtro.
 test('filtro da tela: loja inativa na URL não vira escolha e não é opção do filtro', async () => {
   const lojaInativa = await semearLoja(db, a.base.grupoId, `${P} Loja inativa da tela`)
   await db.execute(sql`update lojas set ativa = false where id = ${lojaInativa}`)
