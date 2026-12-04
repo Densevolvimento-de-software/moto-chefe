@@ -80,10 +80,12 @@ test('sócio de A: o banco devolve só grupos da Conta A na consulta de grupos v
   assert.ok(gruposLidos(lidos).every(g => g.contaId === a.base.contaId), 'o banco devolveu grupo de outra Conta')
 })
 
-test('admin_geral: a consulta de grupos lê as Contas todas', async () => {
+test('admin_geral: a consulta lê as Contas todas e a função devolve os grupos de A e de B', async () => {
   const lidos: Linha[][] = []
-  await listarGruposVisiveis({ ...a.socio, papel: 'admin_geral' }, undefined, leitorQueGuarda(lidos) as never)
-  assert.ok(idsLidos(lidos).includes(a.base.grupoId) && idsLidos(lidos).includes(b.base.grupoId))
+  const visiveis = await listarGruposVisiveis({ ...a.socio, papel: 'admin_geral' }, undefined, leitorQueGuarda(lidos) as never)
+  assert.ok(idsLidos(lidos).includes(a.base.grupoId) && idsLidos(lidos).includes(b.base.grupoId), 'a consulta leu as duas Contas')
+  const ids = visiveis.map(g => g.id)
+  assert.ok(ids.includes(a.base.grupoId) && ids.includes(b.base.grupoId), 'a função devolveu grupo de A e de B')
 })
 
 test('grupo liberado de outra Conta (ADR-0019) no seletor: a consulta lê só com comLiberados, na persona da Conta dona', async () => {
