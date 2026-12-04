@@ -23,6 +23,12 @@ Um CNPJ com suas lojas, contas bancárias e integrações próprias. Pertence a 
 de Minas, BH e Vale. Os dados de um grupo não aparecem para outro.
 _Evitar_: bandeira (no sentido de grupo; "bandeira" do cartão é outra coisa), tenant
 
+**Grupo visível**:
+Grupo que a pessoa vê e pode escolher: o da loja fixa dela e os que foram marcados para ela, todos
+da mesma Conta. Quem vê mais de um troca de grupo pelo seletor, e a tela mostra um por vez.
+_Evitar_: grupo que opera (quem vê um grupo nem sempre age nele), grupo liberado (é o de outra Conta,
+para o `admin_rede`, ADR-0019)
+
 **Loja**:
 Ponto físico de um grupo. Toda moto está em uma loja, e todo funcionário de loja pertence a uma.
 
