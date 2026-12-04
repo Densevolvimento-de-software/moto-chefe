@@ -72,7 +72,8 @@ export async function gravarCorrecaoDaNf(
   const comprador = correcao.comprador ? conferirCompradorDaVenda(correcao.comprador, venda.clienteCpf) : null
 
   if (comprador) await gravarCompradorDaVenda(tx, venda, usuario.grupoLiberado ?? null, comprador, gravaCadastro)
-  if (ficha) {
+  // A ficha fiscal segue o mesmo corte do cadastro: o vendedor não grava, mesmo mandando NCM igual ao atual.
+  if (ficha && gravaCadastro) {
     const atualizadas = await tx.update(motosFiscal).set(ficha)
       .where(eq(motosFiscal.motoId, venda.motoId)).returning({ id: motosFiscal.motoId })
     if (!atualizadas.length) throw new Error('Moto sem ficha fiscal')

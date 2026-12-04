@@ -114,6 +114,16 @@ test('a correção da NF grava comprador e ficha e não mexe no que não veio (#
   })
 })
 
+test('correção sem gravar cadastro (o vendedor): NCM diferente não muda a ficha fiscal da moto (#535)', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await semearConta(tx, 'A', '00000000234704')
+    const venda = await semearVenda(tx, a, 'CO347F', 'Negada')
+    await gravarCorrecaoDaNf(tx, a.usuario, venda.motoId, 'Producao', { moto: { ncm: '22030000', cest: '' } }, false)
+    const [f] = await linhas(tx, sql`select ncm from motos_fiscal where moto_id = ${venda.motoId}`)
+    assert.equal(f.ncm, '87116000')
+  })
+})
+
 test('CPF inválido barra a correção e nada é gravado (ADR-0015)', async () => {
   await emTransacaoDesfeita(async tx => {
     const a = await semearConta(tx, 'A', '00000000234704')
