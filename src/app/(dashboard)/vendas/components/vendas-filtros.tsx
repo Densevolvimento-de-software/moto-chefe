@@ -188,7 +188,7 @@ export function VendasFiltros({ lojas, modelos, vendedores, lojaIdDefault, chass
       {/* Celular/tablet: busca à vista e um botão "Filtros" com o resto numa gaveta. */}
       <div className="flex gap-2 lg:hidden">
         {buscaChassi('min-w-0 flex-1')}
-        <Button type="button" variant="outline" onClick={() => setGaveta(true)} className="h-10 gap-1.5">
+        <Button type="button" variant="outline" onClick={() => setGaveta(true)} className="h-11 gap-1.5">
           <Filter className="size-4" /> Filtros
           {ativos > 0 && <span className="rounded-full bg-primary px-1.5 text-[11px] text-primary-foreground">{ativos}</span>}
         </Button>
