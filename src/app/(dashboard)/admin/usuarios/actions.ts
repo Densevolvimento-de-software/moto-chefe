@@ -8,7 +8,7 @@ import { contaDoEditor, getGrupoIdDaLoja } from '@/lib/grupo'
 import { gestorDaSessao } from '@/lib/gestor-da-sessao'
 import { COM_HISTORICO, categorizaParaGravar, ehGestorDeUsuarios, podeExcluir, podeGerenciar, recusaDaGravacao } from '@/lib/gestao-usuarios'
 import { getUsuarioLogado } from '@/lib/auth'
-import { liberadaParaGrupo } from '@/lib/liberacao-gradual'
+import { liberadaParaLoja } from '@/lib/liberacao-gradual'
 import { MENSAGEM_LIBERACAO_DESLIGADA } from '@/lib/liberacao-gradual-regra'
 import { CHAVE_NF_SAIDA_VENDEDOR } from '@/lib/liberacao-gradual-lista'
 import { recusaDoAlvoNfSaida, recusaDoPedidoNfSaida } from '@/lib/nf-saida-vendedor'
@@ -403,7 +403,8 @@ export async function concederNfSaidaAction(id: string, ligado: boolean): Promis
     // Fora do alcance do sócio e id inexistente recebem a mesma frase: a recusa não revela o outro.
     if (!atual || !podeGerenciar(admin, atual)) throw new Recusa('Usuário não encontrado')
     exigir(recusaDoAlvoNfSaida(atual.papel))
-    const liberada = atual.grupoDaLoja !== null && (await liberadaParaGrupo(CHAVE_NF_SAIDA_VENDEDOR, atual.grupoDaLoja))
+    // Mesma função da tela (page.tsx, lojasOndeVale): a liberação vale pelo grupo da loja do alvo.
+    const liberada = atual.lojaId !== null && (await liberadaParaLoja(CHAVE_NF_SAIDA_VENDEDOR, atual.lojaId))
     if (!liberada) throw new Recusa(MENSAGEM_LIBERACAO_DESLIGADA)
     if (atual.emiteNfSaida === ligado) return
     const [alvo] = await db.update(usuarios).set({ emiteNfSaida: ligado })

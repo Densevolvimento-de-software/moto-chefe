@@ -46,10 +46,10 @@ export async function listarUsuariosGerenciaveis(
 
 // Estado gravado do alvo, lido no servidor: a tela não decide quem está no alcance.
 // Com `contaId`, a Conta entra no `where`: o registro de outra Conta nem é lido (AGENTS.md, "Multi-grupo").
-export async function cadastroAtual(id: string, exec: Exec = db, contaId: string | null = null): Promise<(CadastroGestao & { id: string; emiteNfSaida: boolean }) | null> {
+export async function cadastroAtual(id: string, exec: Exec = db, contaId: string | null = null): Promise<(CadastroGestao & { id: string; emiteNfSaida: boolean; lojaId: string | null }) | null> {
   const [u] = await exec
     .select({
-      id: usuarios.id, papel: usuarios.papel, grupoDaLoja: lojas.grupoId, ativo: usuarios.ativo,
+      id: usuarios.id, papel: usuarios.papel, lojaId: usuarios.lojaId, grupoDaLoja: lojas.grupoId, ativo: usuarios.ativo,
       gruposAcesso: usuarios.gruposAcesso, gruposAprovacao: usuarios.gruposAprovacao, modulosExtras: usuarios.modulosExtras, modulosBloqueados: usuarios.modulosBloqueados,
       aprovaPagamentoSensivel: usuarios.aprovaPagamentoSensivel, cargoId: usuarios.cargoId, emiteNfSaida: usuarios.emiteNfSaida,
     })
