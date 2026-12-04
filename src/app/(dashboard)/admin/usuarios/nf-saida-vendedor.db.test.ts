@@ -107,6 +107,9 @@ after(async () => {
     await db.execute(sql`delete from log_acoes where grupo_id in (select id from grupos where conta_id = any(${contas}::uuid[]))`)
     // Liberação de grupo de outra Conta referencia o usuário sem cascata: sai antes de apagar os usuários.
     await db.execute(sql`delete from grupos_liberados where grupo_id in (select id from grupos where conta_id = any(${contas}::uuid[]))`)
+    // Cargo do teste de troca de Conta: a FK de cargos para contas barra a limpeza se ficar.
+    await db.execute(sql`update usuarios set papel = 'vendedor', cargo_id = null where cargo_id is not null and conta_id = any(${contas}::uuid[])`)
+    await db.execute(sql`delete from cargos where conta_id = any(${contas}::uuid[])`)
     await apagarContasSemeadas(db, { contaIds: contasSemeadas, prefixo: PREFIXO })
     if (criouAuthUsers) await db.execute(sql.raw('drop table auth.users'))
   } finally {
@@ -377,6 +380,27 @@ test('troca de Conta com a permissão ligada: "NF de saída revogada" também ap
   const logDaContaAntiga = await execRows(sql`select detalhe->>'acao' as acao from log_acoes
     where conta_id = ${contaA.contaId} and tipo = 'permissao_alterada' and detalhe->>'alvoId' = ${vend}`)
   assert.ok(logDaContaAntiga.some(l => l.acao === 'nf_saida_revogada'), `log da Conta antiga: ${logDaContaAntiga.map(l => l.acao).join(', ')}`)
+})
+
+test('troca de Conta com cargo: o log de cada Conta leva só o nome do cargo dela, nunca o da outra (#616)', async () => {
+  const geral = await semearUsuario(db, contaA, { papel: 'admin_geral', rotulo: `geral-${u()}`, comConta: true })
+  const caixa = `Caixa ${u()}`
+  const gerente = `Gerente ${u()}`
+  const [cargoA] = await execRows(sql`insert into cargos (conta_id, nome, papel_base) values (${contaA.contaId}, ${caixa}, 'aux_adm') returning id`)
+  const [cargoB] = await execRows(sql`insert into cargos (conta_id, nome, papel_base) values (${contaB.contaId}, ${gerente}, 'aux_adm') returning id`)
+  const vend = await vendedorDe(contaA)
+  await db.execute(sql`update usuarios set papel = 'cargo', cargo_id = ${cargoA.id} where id = ${vend}`)
+  logado(geral)
+  const pedido = { ...pedidoDe(await linha(vend), { papel: 'cargo', lojaId: contaB.lojaId }), cargoId: cargoB.id }
+  assert.deepEqual(await acoes.editarUsuarioAction(vend, pedido as Parameters<Acoes['editarUsuarioAction']>[1]), { ok: true })
+  const logDe = async (conta: string) => JSON.stringify(await execRows(sql`select detalhe from log_acoes
+    where conta_id = ${conta} and tipo = 'permissao_alterada' and detalhe->>'alvoId' = ${vend}`))
+  const daAntiga = await logDe(contaA.contaId)
+  const daNova = await logDe(contaB.contaId)
+  assert.ok(daAntiga.includes(caixa), 'o log da Conta antiga leva o cargo dela')
+  assert.ok(daNova.includes(gerente), 'o log da Conta nova leva o cargo dela')
+  assert.ok(!daAntiga.includes(gerente), 'o log da Conta antiga não leva o cargo da nova')
+  assert.ok(!daNova.includes(caixa), 'o log da Conta nova não leva o cargo da antiga')
 })
 
 test('pedido com "ligado" que não é booleano recebe "Pedido inválido" e nada é gravado', async () => {

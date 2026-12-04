@@ -66,10 +66,13 @@ async function registrarPermissao(adminId: string, alvo: Alvo, detalhe: Record<s
   })
 }
 
-/** Saiu de uma Conta para outra: o admin da Conta antiga também precisa ver a mudança (#534). */
-async function registrarNasContas(adminId: string, antes: Alvo, depois: Alvo, detalhe: Record<string, unknown>) {
-  await registrarPermissao(adminId, depois, detalhe)
-  if (antes.contaId !== depois.contaId) await registrarPermissao(adminId, antes, detalhe)
+/**
+ * Saiu de uma Conta para outra: o admin da Conta antiga também precisa ver a mudança (#534).
+ * Cada Conta recebe o detalhe do próprio lado: nome de cargo de outra Conta não entra no log (#616).
+ */
+async function registrarNasContas(adminId: string, antes: Alvo, depois: Alvo, detalheDe: (lado: Alvo) => Promise<Record<string, unknown>>) {
+  await registrarPermissao(adminId, depois, await detalheDe(depois))
+  if (antes.contaId !== depois.contaId) await registrarPermissao(adminId, antes, await detalheDe(antes))
 }
 
 const colunasAlvo = { id: usuarios.id, nome: usuarios.nome, lojaId: usuarios.lojaId, contaId: usuarios.contaId }
@@ -341,11 +344,13 @@ export async function editarUsuarioAction(id: string, dados: {
     const [depois] = await db.select(colunasPermissao).from(usuarios).where(porIdDaConta(id, conta)).limit(1)
     const campos = antes && depois ? camposDePermissaoAlterados(permissoesDe(antes), permissoesDe(depois)) : []
     if (campos.length) {
-      const detalhe = detalheDaMudancaDePermissao(permissoesDe(antes), permissoesDe(depois), campos, await nomesDosCargos(db, [antes.contaId, depois.contaId], [antes.cargoId, depois.cargoId]))
-      await registrarNasContas(admin.id, antes, depois, detalhe)
+      // `nomesDosCargos` filtra pela Conta do lado: o cargo da outra Conta fica de fora do detalhe.
+      const detalheDe = async (lado: Alvo) => detalheDaMudancaDePermissao(permissoesDe(antes), permissoesDe(depois), campos,
+        await nomesDosCargos(db, [lado.contaId], [antes.cargoId, depois.cargoId]))
+      await registrarNasContas(admin.id, antes, depois, detalheDe)
     }
     // Perda da permissão de NF de saída pela troca: rastro próprio, além da troca em si.
-    if (trocou && antes && depois && antes.emiteNfSaida) await registrarNasContas(admin.id, antes, depois, { acao: 'nf_saida_revogada' })
+    if (trocou && antes && depois && antes.emiteNfSaida) await registrarNasContas(admin.id, antes, depois, async () => ({ acao: 'nf_saida_revogada' }))
 
     revalidatePath('/admin/usuarios')
   })
