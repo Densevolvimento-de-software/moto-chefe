@@ -28,6 +28,7 @@ let lista: typeof import('@/lib/nf-saida-vendedor-lista')
 let cartas: typeof import('@/app/(dashboard)/vendas/cartas-correcao-actions')
 let notasEmitidas: typeof import('@/app/(dashboard)/notas-emitidas/actions')
 let actions: typeof import('@/app/(dashboard)/vendas/nfe-propria-actions')
+let assinatura: typeof import('@/app/(dashboard)/vendas/assinatura-actions')
 let grupoEmissor: typeof import('@/lib/notagateway/grupo-emissor')
 let soltarTrava: () => Promise<void>
 let idDaSessao = ''
@@ -38,6 +39,7 @@ const cacheMock = mock.module('next/cache', { namedExports: { revalidatePath: ()
 before(async () => {
   ;({ db, execRows } = await import('@/lib/db'))
   actions = await import('@/app/(dashboard)/vendas/nfe-propria-actions')
+  assinatura = await import('@/app/(dashboard)/vendas/assinatura-actions')
   grupoEmissor = await import('@/lib/notagateway/grupo-emissor')
   lista = await import('@/lib/nf-saida-vendedor-lista')
   cartas = await import('@/app/(dashboard)/vendas/cartas-correcao-actions')
@@ -517,6 +519,15 @@ test('emissão nova do vendedor depois de uma recusa: a observação editada da 
   assert.equal((await actions.transmitirNfePropriaAction(f.motoId, null, undefined, editada, null, null)).ok, true)
   await recusarNota(await notaDaVenda(f.saleId), 'Negada', '539 - Duplicidade')
   assert.notEqual(erroDe(await actions.transmitirNfePropriaAction(f.motoId, null, undefined, editada, null, null)), FRASE_SO_IE)
+})
+
+test('bloqueio da NF: a venda de outra Conta responde igual a moto sem venda; a da própria Conta aparece', async () => {
+  const f = await cenario()
+  const b = await cenario()
+  logado(b.vendedorId)
+  assert.deepEqual(await assinatura.verificarBloqueioNfAction(f.motoId), await assinatura.verificarBloqueioNfAction(randomUUID()))
+  logado(f.vendedorId)
+  assert.equal((await assinatura.verificarBloqueioNfAction(f.motoId)).vendaId, f.saleId)
 })
 
 test('correção pela administração com contrato sem assinatura ou ficha faltando: aux_adm, sócio e admin geral não gravam nada (critérios 7 e 8)', async () => {

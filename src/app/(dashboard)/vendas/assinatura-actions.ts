@@ -5,7 +5,7 @@ import { revalidatePath } from 'next/cache'
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { documentosAssinatura, assinaturaEventos, assinaturaCodigos, vendas, lojas, grupos, usuarios } from '@/lib/db/schema'
-import { vendaEmQueAge } from '@/lib/venda-do-usuario'
+import { vendaEmQueAge, vendasDoEscopo } from '@/lib/venda-do-usuario'
 import { STATUS_AGUARDANDO_CLIENTE } from '@/lib/assinatura/status'
 import { podeVerDossieNaLoja } from '@/lib/dossie-do-usuario'
 import { getUsuarioLogado } from '@/lib/auth'
@@ -224,10 +224,12 @@ export async function verificarBloqueioNfAction(motoId: string): Promise<{
   podeLiberar: boolean
 }> {
   const usuario = await getUsuarioLogado()
-  const [venda] = await db
+  // A Conta entra no where: venda de outra Conta não aparece para quem pergunta, nem como "a última da moto".
+  const daConta = vendasDoEscopo(usuario)
+  const [venda] = daConta === null ? [] : await db
     .select({ id: vendas.id })
     .from(vendas)
-    .where(and(eq(vendas.motoId, motoId), isNull(vendas.notaFiscalSaida)))
+    .where(and(eq(vendas.motoId, motoId), isNull(vendas.notaFiscalSaida), daConta))
     .orderBy(desc(vendas.dataVenda))
     .limit(1)
 
