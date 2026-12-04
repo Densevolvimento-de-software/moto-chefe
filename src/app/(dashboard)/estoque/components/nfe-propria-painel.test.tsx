@@ -406,7 +406,7 @@ test('reenvio de duplicidade, vendedor, venda que exige DIFAL: a conferência n�
   acoes = { ...acoes, previsualizarNfePropriaAction: async () => ({ ...previaSemRenave, exigeDifal: true, notas: [duplicidade] }) }
   const { container, click } = await abrirPainel(false)
   await click(/^Reenviar/)
-  assert.equal(campoDifal(container, 'aliquotaInterna'), null)
+  assert.ok(!campoDifal(container, 'aliquotaInterna'), 'o campo aliquotaInterna do DIFAL não devia estar na tela')
   assert.match(container.textContent ?? '', /Peça à administração para o RENAVE, o ano ou o DIFAL desta nota/)
   assert.equal(botao(container, /Transmitir teste|Emitir pelo MOVA/)?.disabled, true)
 })
