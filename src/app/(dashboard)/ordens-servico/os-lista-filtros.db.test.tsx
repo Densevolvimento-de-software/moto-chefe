@@ -12,6 +12,7 @@ import { idDoInsert, semearGrupo, semearUsuario, type Base } from '@/test/semear
 const P = 'OSL475'
 const p = paginaPorConta(P)
 
+let execRows: typeof import('@/lib/db')['execRows']
 let Page: typeof import('./page')['default']
 let OSFiltros: typeof import('./components/os-filtros')['OSFiltros']
 let AbrirOSDialog: typeof import('./components/abrir-os-dialog')['AbrirOSDialog']
@@ -20,7 +21,9 @@ let A: Base, B: Base
 let grupoA2: string, lojaA2: string, grupoNomeA2: string
 let socioId: string, auxId: string, auxBId: string
 let mecA1: string, mecA2: string, mecB: string
-let osA1: string, osA2: string, osB: string
+let osA1: string, osA2: string, osB: string, osC: string
+// Grupo C da Conta A: o sócio não o vê (fora de grupos_acesso).
+let grupoC: Awaited<ReturnType<typeof semearGrupo>>
 
 // A página passa as listas por props de componentes filhos: procura o elemento pelo componente.
 function elementoDe(no: unknown, componente: unknown): Record<string, unknown> | undefined {
@@ -30,8 +33,7 @@ function elementoDe(no: unknown, componente: unknown): Record<string, unknown> |
   return elementoDe((no.props as { children?: unknown }).children, componente)
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const linhas = async (q: ReturnType<typeof sql>) => ((await p.db().execute(q)) as unknown as { rows: any[] }).rows
+const linhas = (q: ReturnType<typeof sql>) => execRows(q)
 const ordenado = (xs: string[]) => [...xs].sort()
 const ids = (xs: { id: string }[]) => ordenado(xs.map(x => x.id))
 
@@ -50,6 +52,8 @@ const dataInicialDoFiltro = (arvore: unknown) => elementoDe(arvore, OSFiltros)?.
 const socioA = () => ({ id: socioId, papel: 'admin_socio', lojaId: null, gruposAcesso: [A.grupoId, grupoA2], contaId: A.contaId, grupoLiberado: null, papeisExtras: [] })
 
 before(async () => {
+  // Importado aqui: o módulo de banco lê DATABASE_URL, que o paginaPorConta define antes.
+  ;({ execRows } = await import('@/lib/db'))
   ;({ default: Page } = await import('./page'))
   ;({ OSFiltros } = await import('./components/os-filtros'))
   ;({ AbrirOSDialog } = await import('./components/abrir-os-dialog'))
@@ -71,6 +75,9 @@ before(async () => {
   auxBId = await semearUsuario(db, B, { papel: 'aux_adm', rotulo: 'auxB', comConta: true })
   mecB = await semearUsuario(db, B, { papel: 'mecanico', rotulo: 'mecB', comConta: true })
   osB = await idDoInsert(db, sql`insert into ordens_servico (loja_id, aberta_por, descricao, mecanico_id) values (${B.lojaId}, ${auxBId}, 'OS sintética', ${mecB}) returning id`)
+
+  grupoC = await semearGrupo(db, A.contaId, { prefixo: P, nome: 'C', cnpj: '47500000000505' })
+  osC = await idDoInsert(db, sql`insert into ordens_servico (loja_id, aberta_por, descricao) values (${grupoC.lojaId}, ${auxId}, 'OS sintética') returning id`)
 })
 
 test('sócio: o filtro de loja lista as lojas dos dois grupos, com o nome do grupo', async () => {
@@ -133,4 +140,16 @@ test('"Abrir OS": o diálogo lista as lojas e os mecânicos do grupo ativo, como
   const arvore = await telaDe(socioA(), A.grupoId)
   assert.deepEqual(ids(dialogoAbrirOS(arvore).lojas), [A.lojaId])
   assert.deepEqual(ids(dialogoAbrirOS(arvore).mecanicos), [mecA1])
+})
+
+test('sócio: loja de grupo da Conta A que ele não vê, na URL: cai no padrão e a OS dessa loja não volta', async () => {
+  const arvore = await telaDe(socioA(), A.grupoId, { loja: grupoC.lojaId })
+  assert.ok(!filtroLojas(arvore).some(l => l.id === grupoC.lojaId), 'a loja fora dos grupos visíveis não entra no filtro')
+  assert.deepEqual(osNaLista(arvore), ordenado([osA1, osA2]))
+  assert.ok(!osNaLista(arvore).includes(osC))
+})
+
+test('sócio: mecânico da Conta B na URL não traz nenhuma OS', async () => {
+  const arvore = await telaDe(socioA(), A.grupoId, { mecanico: mecB })
+  assert.deepEqual(osNaLista(arvore), [])
 })
