@@ -349,7 +349,7 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
           <p className="font-medium">Ambiente de teste (homologação)</p>
           <p className="text-muted-foreground">
             A nota vai para a SEFAZ de teste, sai sem valor fiscal e a venda <b>não</b> é faturada. Para valer,
-            {podeAdministrar ? ' troque o ambiente em Admin → Notas fiscais.' : ' peça à administração para trocar o ambiente.'}
+            {previa.podeConfigurarFiscal ? ' troque o ambiente em Admin → Notas fiscais.' : ' peça à administração para trocar o ambiente.'}
           </p>
         </div>
       )}

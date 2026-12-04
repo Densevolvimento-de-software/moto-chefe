@@ -381,6 +381,18 @@ test('recusa 697 de venda que exige DIFAL: os campos aparecem, o salvar e reenvi
   assert.deepEqual(chamadas[0][5], { aliquotaInterna: '12,5', fcp: '' })
 })
 
+test('ambiente de teste: quem opera a NF mas não configura (aux_adm) vê "peça à administração", sem o caminho da tela de Admin (#535)', async () => {
+  const { container, click, escolherFrete } = await abrirPainel()
+  await click(/^Avançar/)
+  await click(/^Avançar/)
+  await click(/^Avançar/)
+  await escolherFrete(modalidade4)
+  await click(/^Conferir nota$/)
+  assert.match(container.textContent ?? '', /Ambiente de teste \(homologação\)/)
+  assert.match(container.textContent ?? '', /peça à administração para trocar o ambiente/)
+  assert.doesNotMatch(container.textContent ?? '', /Admin → Notas fiscais/)
+})
+
 test('recusa 697 de venda que exige DIFAL, vendedor: o reenvio fica desabilitado e a tela manda pedir à administração (#247, #535)', async () => {
   const recusa697: NotaResumo = { ...recusa478, motivoStatus: '697 - Rejeição: alíquota interestadual inválida' }
   acoes = { ...acoes, previsualizarNfePropriaAction: async () => ({ ...previaSemRenave, exigeDifal: true, notas: [recusa697], correcao: compradorEm('SP') }) }
