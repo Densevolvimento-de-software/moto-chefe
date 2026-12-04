@@ -379,11 +379,12 @@ test('controle de NF de saída some quando o grupo da loja não está liberado (
   assert.equal(checkboxNf(), null)
 })
 
+const campoFuncao = () => [...document.querySelectorAll('label')].find(l => l.textContent?.trim() === 'Função')?.parentElement?.querySelector('[data-slot="select-trigger"]')
+
 // Abre o select "Função" e escolhe a opção como no navegador: o pressionar vem antes do clique.
 async function escolherFuncao(texto: string) {
   const { act } = await import('react')
-  const campo = [...document.querySelectorAll('label')].find(l => l.textContent?.trim() === 'Função')?.parentElement?.querySelector('[data-slot="select-trigger"]')
-  await clicar(campo)
+  await clicar(campoFuncao())
   await act(async () => { await new Promise(r => setTimeout(r, 30)) })
   const opcao = [...document.querySelectorAll('[role="option"]')].find(o => (o.textContent ?? '').trim() === texto)
   assert.ok(opcao, `opção ${texto} não encontrada`)
@@ -397,6 +398,7 @@ test('trocar a função no formulário sem salvar não mostra o controle: vale o
   await abrirVendedor('Mário Mecânico')
   assert.ok(!checkboxNf(), 'mecânico gravado: sem controle, mesmo em grupo liberado')
   await escolherFuncao(rotuloDoPapelGravado('vendedor'))
+  assert.ok(campoFuncao()?.textContent?.includes(rotuloDoPapelGravado('vendedor')), 'o select já mostra Vendedor: a troca está no formulário')
   assert.ok(!checkboxNf(), 'vendedor só no formulário, sem salvar: o servidor ainda vê mecânico')
 })
 
