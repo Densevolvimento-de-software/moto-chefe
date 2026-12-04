@@ -1,21 +1,27 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { listaDeMecanicosDoFiltro, mecanicosDasLojas } from './mecanicos-das-lojas'
+import { atribuidosComGrupo, listaDeMecanicosDoFiltro, mecanicosDasLojas } from './mecanicos-das-lojas'
 
-const mecanico = (id: string, lojaId: string | null) => ({ id, nome: id, lojaId })
+const mecanico = (id: string, lojaId: string | null, grupoId: string) => ({ id, nome: id, lojaId, grupoId })
 const pessoa = (id: string, nome: string, grupoId: string, grupoNome: string) => ({ id, nome, grupoId, grupoNome })
+const escopo = [{ id: 'l1', grupoId: 'g1' }]
 
 test('fica só quem é de uma loja do escopo', () => {
-  const ids = mecanicosDasLojas([mecanico('a', 'l1'), mecanico('b', 'l2')], ['l1']).map(m => m.id)
+  const ids = mecanicosDasLojas([mecanico('a', 'l1', 'g1'), mecanico('b', 'l2', 'g1')], escopo).map(m => m.id)
   assert.deepEqual(ids, ['a'])
 })
 
-test('mecânico sem loja não entra', () => {
-  assert.deepEqual(mecanicosDasLojas([mecanico('a', null)], ['l1']), [])
+test('mecânico sem loja entra pelo grupo dele (grupos_acesso); o de outro grupo fica de fora', () => {
+  const ids = mecanicosDasLojas([mecanico('a', null, 'g1'), mecanico('b', null, 'g2')], escopo).map(m => m.id)
+  assert.deepEqual(ids, ['a'])
+})
+
+test('quem tem loja fora do escopo não entra, mesmo com o grupo do escopo', () => {
+  assert.deepEqual(mecanicosDasLojas([mecanico('a', 'l2', 'g1')], escopo), [])
 })
 
 test('escopo vazio não traz ninguém', () => {
-  assert.deepEqual(mecanicosDasLojas([mecanico('a', 'l1')], []), [])
+  assert.deepEqual(mecanicosDasLojas([mecanico('a', 'l1', 'g1'), mecanico('b', null, 'g1')], []), [])
 })
 
 test('junta cadastrados e atribuídos a OS, sem repetir quem está nas duas listas', () => {
@@ -66,4 +72,23 @@ test('homônimos de grupos diferentes saem diferenciados', () => {
 test('quando todas as pessoas listadas são de um grupo só, ninguém sai com o grupo', () => {
   const nomes = listaDeMecanicosDoFiltro([pessoa('a', 'Ana', 'g1', 'Grupo A')], [pessoa('b', 'Bia', 'g1', 'Grupo A')]).map(m => m.nome)
   assert.deepEqual(nomes, ['Ana', 'Bia'])
+})
+
+const atribuido = (id: string, grupoDaLoja: string | null, gruposAcesso: string[], grupoDaOSId: string, grupoDaOSNome: string) =>
+  ({ id, nome: id, grupoDaLoja, gruposAcesso, grupoDaOSId, grupoDaOSNome })
+const gruposVisiveis = [{ id: 'g1', nome: 'Grupo A' }, { id: 'g2', nome: 'Grupo B' }]
+
+test('atribuído sem loja sai com o grupo de grupos_acesso, não com o da loja da OS', () => {
+  const [linha] = atribuidosComGrupo([atribuido('a', null, ['g2'], 'g1', 'Grupo A')], gruposVisiveis)
+  assert.deepEqual({ grupoId: linha.grupoId, grupoNome: linha.grupoNome }, { grupoId: 'g2', grupoNome: 'Grupo B' })
+})
+
+test('atribuído com loja sai com o grupo da loja, antes do grupo de grupos_acesso', () => {
+  const [linha] = atribuidosComGrupo([atribuido('a', 'g1', ['g2'], 'g2', 'Grupo B')], gruposVisiveis)
+  assert.equal(linha.grupoId, 'g1')
+})
+
+test('atribuído sem loja e sem grupo visível em grupos_acesso sai com o grupo da loja da OS', () => {
+  const [linha] = atribuidosComGrupo([atribuido('a', null, ['g9'], 'g2', 'Grupo B')], gruposVisiveis)
+  assert.equal(linha.grupoId, 'g2')
 })

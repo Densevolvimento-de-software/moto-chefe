@@ -1,11 +1,34 @@
 // Filtro de mecânico: os cadastrados (papel de mecânico) nas lojas do escopo e os atribuídos a OS dessas lojas.
 // Sozinho cada lado não basta: a OS da loja pode ter mecânico cadastrado em outra loja do grupo.
 import { rotularPorGrupo, type LinhaComGrupo } from './lojas-dos-grupos-visiveis'
+import { grupoDoAtribuido, type GrupoVisivel } from './usuarios-dos-grupos-visiveis'
 
 type MecanicoDoFiltro = { id: string } & LinhaComGrupo
 
-export function mecanicosDasLojas<M extends { lojaId: string | null }>(mecanicos: M[], lojaIds: string[]): M[] {
-  return mecanicos.filter(m => m.lojaId !== null && lojaIds.includes(m.lojaId))
+type LojaDoEscopo = { id: string; grupoId: string }
+
+// Quem tem loja entra pela loja do escopo; quem não tem loja (só grupos_acesso) entra pelo grupo de uma loja do escopo.
+export function mecanicosDasLojas<M extends { lojaId: string | null; grupoId: string }>(mecanicos: M[], lojas: LojaDoEscopo[]): M[] {
+  return mecanicos.filter(m => m.lojaId !== null
+    ? lojas.some(l => l.id === m.lojaId)
+    : lojas.some(l => l.grupoId === m.grupoId))
+}
+
+// Linha da consulta de atribuídos a OS: as colunas, sem o grupo decidido (quem decide é atribuidosComGrupo).
+export type AtribuidoDaOS = {
+  id: string
+  nome: string
+  grupoDaLoja: string | null
+  gruposAcesso: string[]
+  grupoDaOSId: string
+  grupoDaOSNome: string
+}
+
+export function atribuidosComGrupo(linhas: AtribuidoDaOS[], grupos: GrupoVisivel[]): MecanicoDoFiltro[] {
+  return linhas.map(l => {
+    const grupo = grupoDoAtribuido(l, { id: l.grupoDaOSId, nome: l.grupoDaOSNome }, grupos)
+    return { id: l.id, nome: l.nome, grupoId: grupo.id, grupoNome: grupo.nome }
+  })
 }
 
 // Ordem fixa para quem vem repetido (ex.: mecânico sem loja com OS em dois grupos): nome, grupo, id.

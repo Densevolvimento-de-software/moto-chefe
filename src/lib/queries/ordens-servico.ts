@@ -181,29 +181,29 @@ export async function listarOSPorMoto(motoId: string) {
 }
 
 // Mecânicos atribuídos a OS destas lojas, da Conta, só ativos e com papel de mecânico (a lista de mecânicos da visão
-// também é). Traz o grupo do próprio mecânico (pela loja dele): a OS pode ter mecânico de outro
-// grupo. Sem loja, ou com loja de outra Conta, cai no grupo da loja da OS. A subconsulta de lojas já vem restrita à
-// Conta, então a loja de outra Conta nem entra na junção. O orderBy dá ordem estável à consulta; quem escolhe a linha de um mecânico repetido é listaDeMecanicosDoFiltro.
-// Mesma regra de grupo da pessoa em src/lib/usuarios-dos-grupos-visiveis.ts (grupoDaPessoa); lá o fallback é o grupo de grupos_acesso.
+// também é). Devolve as colunas para o grupo sair em atribuidosComGrupo (src/lib/mecanicos-das-lojas.ts): grupo da loja
+// do cadastro, depois grupos_acesso, depois a loja da OS (a OS pode ter mecânico de outro grupo). A subconsulta de
+// lojas já vem restrita à Conta, então a loja de outra Conta nem entra na junção. O orderBy dá ordem estável à consulta;
+// quem escolhe a linha de um mecânico repetido é listaDeMecanicosDoFiltro.
 export async function mecanicosComOSNasLojas(contaId: string, lojaIds: string[]) {
   if (lojaIds.length === 0) return []
-  const grupoDoMecanico = alias(grupos, 'grupo_do_mecanico')
+  const grupoDoCadastro = alias(grupos, 'grupo_do_cadastro')
   const lojasDaConta = lojasDaContaComGrupo(contaId).as('lojas_da_conta')
-  const grupoIdDoMecanico = sql<string>`coalesce(${grupoDoMecanico.id}, ${grupos.id})`
-  const grupoNomeDoMecanico = sql<string>`coalesce(${grupoDoMecanico.nome}, ${grupos.nome})`
   return db
     .selectDistinct({
       id: usuarios.id,
       nome: usuarios.nome,
-      grupoId: grupoIdDoMecanico,
-      grupoNome: grupoNomeDoMecanico,
+      grupoDaLoja: grupoDoCadastro.id,
+      gruposAcesso: usuarios.gruposAcesso,
+      grupoDaOSId: grupos.id,
+      grupoDaOSNome: grupos.nome,
     })
     .from(ordensServico)
     .innerJoin(lojas,    eq(ordensServico.lojaId,   lojas.id))
     .innerJoin(grupos,   eq(lojas.grupoId,          grupos.id))
     .innerJoin(usuarios, eq(ordensServico.mecanicoId, usuarios.id))
     .leftJoin(lojasDaConta,    eq(usuarios.lojaId, lojasDaConta.id))
-    .leftJoin(grupoDoMecanico, eq(lojasDaConta.grupoId, grupoDoMecanico.id))
+    .leftJoin(grupoDoCadastro, eq(lojasDaConta.grupoId, grupoDoCadastro.id))
     .leftJoin(cargos, eq(cargos.id, usuarios.cargoId))
     .where(and(
       inArray(ordensServico.lojaId, lojaIds),
@@ -212,5 +212,5 @@ export async function mecanicosComOSNasLojas(contaId: string, lojaIds: string[])
       eq(usuarios.ativo, true),
       filtroDePapeis(['mecanico']),
     ))
-    .orderBy(usuarios.nome, grupoNomeDoMecanico, grupoIdDoMecanico)
+    .orderBy(usuarios.nome, usuarios.id)
 }

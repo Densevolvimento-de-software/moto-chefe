@@ -8,11 +8,20 @@ export type PessoaDaLista = { id: string; nome: string; lojaId: string | null; g
 
 // Grupo da loja primeiro, para a pessoa aparecer uma vez só; sem loja no conjunto, o primeiro
 // grupo de grupos_acesso que está no conjunto, em ordem de nome.
-// A mesma ordem para o mecânico com OS está em src/lib/queries/ordens-servico.ts (mecanicosComOSNasLojas), com o
-// fallback no grupo da loja da OS.
-function grupoDaPessoa(pessoa: PessoaDaLista, gruposEmOrdem: GrupoVisivel[]): GrupoVisivel | undefined {
+function grupoDaPessoa(pessoa: Pick<PessoaDaLista, 'grupoDaLoja' | 'gruposAcesso'>, gruposEmOrdem: GrupoVisivel[]): GrupoVisivel | undefined {
   return gruposEmOrdem.find(g => g.id === pessoa.grupoDaLoja)
     ?? gruposEmOrdem.find(g => pessoa.gruposAcesso.includes(g.id))
+}
+
+// Mecânico com OS (consulta em queries/ordens-servico.ts): a mesma regra acima; sem loja nem grupo visível em
+// grupos_acesso, o grupo da loja da OS.
+export function grupoDoAtribuido(
+  pessoa: Pick<PessoaDaLista, 'grupoDaLoja' | 'gruposAcesso'>,
+  grupoDaOS: GrupoVisivel,
+  grupos: GrupoVisivel[],
+): GrupoVisivel {
+  const gruposEmOrdem = [...grupos].sort((a, b) => a.nome.localeCompare(b.nome))
+  return grupoDaPessoa(pessoa, gruposEmOrdem) ?? grupoDaOS
 }
 
 // Pessoa com o grupo dela e o nome sem rótulo: quem lista decide o rótulo (rotularPessoas).
