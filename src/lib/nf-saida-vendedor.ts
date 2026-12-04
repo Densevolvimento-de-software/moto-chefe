@@ -37,7 +37,20 @@ export function recusaDaVendaParaVendedor(c: {
   return c.liberadaNaLoja && c.liberadaNoEmissor ? null : 'liberacao_desligada'
 }
 
-/** Loja em que a tela mostra o botão de emitir NF (#535): a do vendedor, com a permissão e a função liberada nela. */
-export function lojaComPermissaoNf(c: { papel: string; emiteNfSaida: boolean; lojaId: string | null; liberadaNaLoja: boolean }): string | null {
-  return c.lojaId !== null && podeReceberPermissaoNfSaida(c.papel) && c.emiteNfSaida && c.liberadaNaLoja ? c.lojaId : null
+/**
+ * Ids das vendas da lista em que o vendedor vê o botão de NF (#535). A tela usa a mesma regra do
+ * servidor, venda por venda: o grupo que emite entra na conta (moto de outro CNPJ, #552).
+ */
+export function vendasComNfDoVendedor(c: {
+  papel: string; emiteNfSaida: boolean; lojaDoUsuario: string | null
+  vendas: { id: string; lojaId: string; grupoEmissorId: string | null }[]
+  liberadaNaLoja: (lojaId: string) => boolean; liberadaNoGrupo: (grupoId: string) => boolean
+}): Set<string> {
+  return new Set(c.vendas
+    .filter(v => recusaDaVendaParaVendedor({
+      papel: c.papel, emiteNfSaida: c.emiteNfSaida, lojaDoUsuario: c.lojaDoUsuario, lojaDaVenda: v.lojaId,
+      liberadaNaLoja: c.liberadaNaLoja(v.lojaId),
+      liberadaNoEmissor: v.grupoEmissorId !== null && c.liberadaNoGrupo(v.grupoEmissorId),
+    }) === null)
+    .map(v => v.id))
 }

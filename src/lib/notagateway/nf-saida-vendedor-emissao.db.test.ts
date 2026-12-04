@@ -9,7 +9,7 @@ import { MENSAGEM_LIBERACAO_DESLIGADA } from '@/lib/liberacao-gradual-regra'
 import { SEM_VENDA } from '@/lib/renave-da-moto'
 
 const CHAVE = 'nf_saida_vendedor'
-/** Grupos com a função liberada nesta test: `ligarLiberacao` troca a lista inteira, então ela acumula aqui. */
+/** Grupos com a função liberada neste arquivo: `ligarLiberacao` troca a lista inteira, então ela acumula aqui. */
 const gruposComChave = new Set<string>()
 
 const url = process.env.TEST_DATABASE_URL
@@ -19,6 +19,11 @@ process.env.CERT_MASTER_KEY = 'a'.repeat(64)
 
 type Db = typeof import('@/lib/db')
 let db: Db['db']
+let execRows: Db['execRows']
+let lista: typeof import('@/lib/nf-saida-vendedor-lista')
+// Carregados no before: o afterEach desfaz os mocks, e um import feito no teste pegaria a sessão real.
+let cartas: typeof import('@/app/(dashboard)/vendas/cartas-correcao-actions')
+let notasEmitidas: typeof import('@/app/(dashboard)/notas-emitidas/actions')
 let actions: typeof import('@/app/(dashboard)/vendas/nfe-propria-actions')
 let soltarTrava: () => Promise<void>
 let idDaSessao = ''
@@ -27,8 +32,11 @@ const logado = (id: string) => { idDaSessao = id }
 const authMock = mock.module('@/lib/auth', { namedExports: { getUsuarioLogado: async () => lerUsuario(idDaSessao) } })
 const cacheMock = mock.module('next/cache', { namedExports: { revalidatePath: () => {} } })
 before(async () => {
-  ;({ db } = await import('@/lib/db'))
+  ;({ db, execRows } = await import('@/lib/db'))
   actions = await import('@/app/(dashboard)/vendas/nfe-propria-actions')
+  lista = await import('@/lib/nf-saida-vendedor-lista')
+  cartas = await import('@/app/(dashboard)/vendas/cartas-correcao-actions')
+  notasEmitidas = await import('@/app/(dashboard)/notas-emitidas/actions')
   soltarTrava = await travarChaveDeTeste()
 })
 afterEach(() => mock.restoreAll())
@@ -44,13 +52,10 @@ after(async () => {
   await (globalThis as { __pgPool?: { end(): Promise<void> } }).__pgPool?.end()
 })
 
-async function rows<T>(query: ReturnType<typeof sql>): Promise<T[]> {
-  return ((await db.execute(query)) as unknown as { rows: T[] }).rows
-}
-const insertId = async (query: ReturnType<typeof sql>) => (await rows<{ id: string }>(query))[0].id
+const insertId = async (query: ReturnType<typeof sql>) => (await execRows(query))[0].id as string
 
 async function lerUsuario(id: string) {
-  const [u] = await rows<{ id: string; papel: string; lojaId: string | null; contaId: string | null; gruposAcesso: string[]; emiteNfSaida: boolean }>(sql`
+  const [u] = await execRows(sql`
     select id, papel, loja_id as "lojaId", conta_id as "contaId", coalesce(grupos_acesso, '{}') as "gruposAcesso", emite_nf_saida as "emiteNfSaida"
     from usuarios where id = ${id}`)
   return u
@@ -138,9 +143,13 @@ function network() {
 }
 
 const emitir = (motoId: string) => actions.transmitirNfePropriaAction(motoId, null, undefined, null, null, null)
-const erroDe = (r: { ok: boolean } & { error?: string }) => (r.ok ? '' : r.error)
+const erroDe = (r: { ok: boolean } & { error?: string }) => (r.ok ? '' : (r.error ?? ''))
 const notasGravadas = async (vendaId: string) =>
-  (await rows<{ n: number }>(sql`select count(*)::int n from notas_fiscais_saida where venda_id = ${vendaId}`))[0].n
+  (await execRows(sql`select count(*)::int n from notas_fiscais_saida where venda_id = ${vendaId}`))[0].n as number
+const notaDaVenda = async (vendaId: string) =>
+  (await execRows(sql`select id from notas_fiscais_saida where venda_id = ${vendaId} limit 1`))[0].id as string
+/** Id que não existe em nenhuma Conta: a resposta de "não encontrada" tem de ser igual à da nota de outra Conta. */
+const naoExiste = randomUUID()
 
 test('vendedor com a permissão emite a NF da venda da própria loja, com a função liberada', async () => {
   const f = await cenario()
@@ -187,7 +196,7 @@ test('venda de outra loja do mesmo grupo: o vendedor recebe a frase de moto sem 
   assert.equal(payloads.length, 0)
 })
 
-test('Conta B: o vendedor com permissão recebe a frase de venda inexistente para a moto da Conta A, e nada sai', async () => {
+test('Conta B: o vendedor com permissão recebe "Nenhuma venda encontrada para esta moto" para a moto da Conta A, e nada sai', async () => {
   const a = await cenario()
   const b = await cenario()
   await ligarChave(a.grupoId)
@@ -236,4 +245,82 @@ test('moto comprada por outro CNPJ: a função liberada só na loja não basta; 
   const r = await emitir(f.motoId)
   assert.equal(r.ok, true, JSON.stringify(r))
   assert.deepEqual(empresas, [entrada.empresa], 'sai pelo CNPJ que comprou a moto')
+})
+
+test('lista do vendedor: a venda da moto de outro CNPJ só ganha o botão com a função liberada também no grupo que comprou', async () => {
+  const f = await cenario()
+  const entrada = await outroGrupo(f.contaId)
+  await db.execute(sql`update contas set transferencia_entre_grupos = true where id = ${f.contaId}`)
+  await db.execute(sql`update motos set grupo_entrada_id = ${entrada.grupoId} where id = ${f.motoId}`)
+  await ligarChave(f.grupoId)
+  const venda = { id: f.saleId, lojaId: f.lojaId, motoId: f.motoId }
+  assert.deepEqual(await lista.vendasComNfDoUsuario(await lerUsuario(f.vendedorId), [venda]), [], 'sem a função no grupo que comprou, não há botão')
+  await ligarChave(entrada.grupoId)
+  assert.deepEqual(await lista.vendasComNfDoUsuario(await lerUsuario(f.vendedorId), [venda]), [f.saleId])
+})
+
+test('disponibilidade: a moto da Conta A não aparece para o vendedor da Conta B, com permissão e função liberada nela; a própria aparece', async () => {
+  const a = await cenario()
+  const b = await cenario()
+  await ligarChave(a.grupoId)
+  await ligarChave(b.grupoId)
+  logado(b.vendedorId)
+  assert.deepEqual(await actions.nfePropriaDisponivelAction(a.motoId), { disponivel: false, ambiente: null, aviso: null })
+  logado(a.vendedorId)
+  assert.equal((await actions.nfePropriaDisponivelAction(a.motoId)).disponivel, true)
+})
+
+test('consultar nota: a nota da Conta A, para o vendedor da Conta B, responde igual a nota inexistente', async () => {
+  const a = await cenario()
+  const b = await cenario()
+  await ligarChave(a.grupoId)
+  await ligarChave(b.grupoId)
+  network()
+  logado(a.vendedorId)
+  assert.equal((await emitir(a.motoId)).ok, true)
+  const notaId = await notaDaVenda(a.saleId)
+  logado(b.vendedorId)
+  const deOutra = erroDe(await actions.consultarNfePropriaAction(notaId))
+  assert.equal(deOutra, 'Nota não encontrada')
+  assert.equal(deOutra, erroDe(await actions.consultarNfePropriaAction(naoExiste)))
+})
+
+test('corrigir e reenviar: o vendedor da Conta B recebe "Nenhuma venda encontrada para esta moto" para a moto da Conta A, e nada sai', async () => {
+  const a = await cenario()
+  const b = await cenario()
+  await ligarChave(a.grupoId)
+  await ligarChave(b.grupoId)
+  logado(b.vendedorId)
+  const { payloads } = network()
+  // A correção vazia basta: o pedido para antes de ler qualquer campo dela.
+  assert.equal(erroDe(await actions.corrigirEReenviarNfAction(a.motoId, {})), SEM_VENDA)
+  assert.equal(payloads.length, 0)
+})
+
+test('notas da venda: venda de outra loja do mesmo grupo responde igual a venda inexistente', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  const outraLoja = await db.transaction(tx => semearLoja(tx, f.grupoId, `Loja irmã ${f.suffix}`))
+  await db.execute(sql`update usuarios set loja_id = ${outraLoja} where id = ${f.vendedorId}`)
+  logado(f.vendedorId)
+  const daIrma = erroDe(await actions.notasDaVendaAction(f.saleId))
+  assert.equal(daIrma, 'Venda não encontrada')
+  assert.equal(daIrma, erroDe(await actions.notasDaVendaAction(naoExiste)))
+})
+
+test('carta de correção e inutilização seguem com a administração: o vendedor com permissão recebe "Sem permissão" e nada sai', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  const { payloads } = network()
+  logado(f.vendedorId)
+  assert.equal((await emitir(f.motoId)).ok, true)
+  const notaId = await notaDaVenda(f.saleId)
+  const enviadasAntes = payloads.length
+  assert.match(erroDe(await cartas.emitirCartaCorrecaoAction(notaId, 'texto sintético da correção')), /^Sem permissão/)
+  assert.match(erroDe(await cartas.cartasDaNotaAction(notaId)), /^Sem permissão/)
+  const inutilizou = await notasEmitidas.pedirInutilizacaoAction(notaId, 'justificativa sintética')
+  // A inutilização recusa quem não pode pedi-la com a frase de nota inexistente (grupoVisivel), não com "Sem permissão".
+  assert.equal(inutilizou.ok ? '' : inutilizou.erro, 'NF não encontrada')
+  assert.match(erroDe(await actions.salvarFichaMotoAction(f.motoId, { xProd: 'DESCRICAO LITERAL TESTE', ncm: '87116000', cest: '', unidade: 'UN', origem: '0' })), /^Sem permissão/)
+  assert.equal(payloads.length, enviadasAntes)
 })

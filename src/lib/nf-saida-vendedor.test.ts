@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { MENSAGEM_PEDIDO_INVALIDO } from './liberacao-gradual-mudanca'
-import { lojaComPermissaoNf, MENSAGEM_SO_VENDEDOR, podeReceberPermissaoNfSaida, recusaDaVendaParaVendedor, recusaDoAlvoNfSaida, recusaDoPedidoNfSaida } from './nf-saida-vendedor'
+import { MENSAGEM_SO_VENDEDOR, podeReceberPermissaoNfSaida, recusaDaVendaParaVendedor, recusaDoAlvoNfSaida, recusaDoPedidoNfSaida, vendasComNfDoVendedor } from './nf-saida-vendedor'
 
 test('pedido sim ou não passa; qualquer outro valor recebe "Pedido inválido"', () => {
   assert.equal(recusaDoPedidoNfSaida(true), null)
@@ -47,11 +47,16 @@ test('com a permissão, a função desligada na loja ou no grupo que emite dá l
   assert.equal(recusaDaVendaParaVendedor({ ...vendedorNaLoja, liberadaNoEmissor: false }), 'liberacao_desligada')
 })
 
-test('o botão aparece na loja do vendedor só com a permissão e a função liberada nela', () => {
-  const vendedor = { papel: 'vendedor', emiteNfSaida: true, lojaId: 'a', liberadaNaLoja: true }
-  assert.equal(lojaComPermissaoNf(vendedor), 'a')
-  assert.equal(lojaComPermissaoNf({ ...vendedor, emiteNfSaida: false }), null)
-  assert.equal(lojaComPermissaoNf({ ...vendedor, liberadaNaLoja: false }), null)
-  assert.equal(lojaComPermissaoNf({ ...vendedor, papel: 'mecanico' }), null)
-  assert.equal(lojaComPermissaoNf({ ...vendedor, lojaId: null }), null)
+test('lista: o botão fica só nas vendas da loja, com a função liberada na loja e no grupo que emite; moto de outro CNPJ sem liberação nele fica de fora', () => {
+  const vendas = [
+    { id: 'v1', lojaId: 'a', grupoEmissorId: 'ga' },
+    { id: 'v2', lojaId: 'a', grupoEmissorId: 'gx' },
+    { id: 'v3', lojaId: 'b', grupoEmissorId: 'ga' },
+  ]
+  const c = { papel: 'vendedor', emiteNfSaida: true, lojaDoUsuario: 'a', vendas, liberadaNaLoja: (l: string) => l === 'a', liberadaNoGrupo: (g: string) => g === 'ga' }
+  assert.deepEqual([...vendasComNfDoVendedor(c)], ['v1'])
+  assert.deepEqual([...vendasComNfDoVendedor({ ...c, liberadaNoGrupo: () => true })], ['v1', 'v2'])
+  assert.deepEqual([...vendasComNfDoVendedor({ ...c, emiteNfSaida: false })], [])
+  assert.deepEqual([...vendasComNfDoVendedor({ ...c, papel: 'mecanico' })], [])
+  assert.deepEqual([...vendasComNfDoVendedor({ ...c, lojaDoUsuario: null })], [])
 })

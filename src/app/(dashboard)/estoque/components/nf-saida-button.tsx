@@ -25,6 +25,8 @@ type Props = {
    */
   abrirAoMontar?: boolean
   onFechado?: () => void
+  /** Quem administra a NF de saída (cancelar, descartar, carta): vem da página, pelo papel (#535). */
+  podeAdministrar: boolean
 }
 
 /** O botão da linha que abre a NF de saída. */
@@ -45,7 +47,7 @@ export function NfSaidaGatilho({ blingNfeId, onClick }: { blingNfeId?: string | 
 
 type Etapa = 'verificando' | 'inicial' | 'aguardando' | 'manual' | 'bloqueado' | 'propria'
 
-export function NfSaidaButton({ motoId, descricao, blingNfeId, gatilho, abrirAoMontar, onFechado }: Props) {
+export function NfSaidaButton({ motoId, descricao, blingNfeId, gatilho, abrirAoMontar, onFechado, podeAdministrar }: Props) {
   const urlExistente = blingNfeId ? `https://www.bling.com.br/notas.fiscais.php#edit/${blingNfeId}` : ''
 
   const [aberto, setAberto] = useState(false)
@@ -275,6 +277,7 @@ export function NfSaidaButton({ motoId, descricao, blingNfeId, gatilho, abrirAoM
           {etapa === 'propria' && (
             <NfePropriaPainel
               motoId={motoId}
+              podeAdministrar={podeAdministrar}
               onOcupado={setOcupado}
               onVoltar={() => (blingUrl ? setEtapa('aguardando') : fechar())}
               outrasFormas={!blingUrl && (

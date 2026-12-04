@@ -36,20 +36,22 @@ type Props = {
   origens: OrigemParaEscolher[]
   /** Desconto por venda. Ausente = sem permissão pra ver, e o desconto não aparece. */
   descontos?: Map<string, DescontoDaVenda>
-  /** Loja em que o vendedor vê o botão de emitir NF (#535), decidida pela página. Ausente = só admin vê. */
-  lojaComNf?: string | null
+  /** Vendas em que o vendedor vê e emite a NF (#535), decididas pela página. Admin não precisa: vê todas. */
+  vendasComNf?: readonly string[]
 }
 
-const botaoGrade = 'flex h-16 w-full flex-col items-center justify-center gap-1 rounded-lg border border-border text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50'
+const SEM_NF: readonly string[] = []
+
+const botaoGrade ='flex h-16 w-full flex-col items-center justify-center gap-1 rounded-lg border border-border text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50'
 
 /**
  * Ações da venda no painel (gaveta do celular e painel do desktop): a principal (emitir NF)
  * larga no topo e as outras numa grade igual, com o cancelar em vermelho no fim. Permissões
  * iguais às da antiga coluna de ações da tabela.
  */
-function AcoesVenda({ v, papel, podeForcar, lojasEditaveis, vendedores, origens, descontos, lojaComNf }: Omit<Props, 'vendas'> & { v: VendaComDetalhes }) {
+function AcoesVenda({ v, papel, podeForcar, lojasEditaveis, vendedores, origens, descontos, vendasComNf = SEM_NF }: Omit<Props, 'vendas'> & { v: VendaComDetalhes }) {
   const podeEditarVenda = lojasEditaveis.has(v.lojaId)
-  const podeEmitirNf    = !v.notaFiscalSaida && podeNfSaidaNaVenda(papel, v.lojaId, lojaComNf ?? null)
+  const podeEmitirNf    = !v.notaFiscalSaida && podeNfSaidaNaVenda(papel, v.id, vendasComNf)
   const blocos = 1 + (podeEditarVenda ? 1 : 0) + (podeGarantia.has(papel) ? 1 : 0) + (PAPEIS_QUE_CANCELAM_VENDA.has(papel) ? 1 : 0)
   return (
     <div className="space-y-2">
@@ -57,6 +59,7 @@ function AcoesVenda({ v, papel, podeForcar, lojasEditaveis, vendedores, origens,
         <NfSaidaButton
           motoId={v.motoId}
           descricao={descricaoMoto(v)}
+          podeAdministrar={podeOperarNfSaida(papel)}
           gatilho={abrir => (
             <button type="button" onClick={abrir} className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-primary text-sm font-medium text-primary-foreground hover:bg-primary-hover">
               <FileText className="size-4" /> Emitir NF de saída
@@ -70,7 +73,7 @@ function AcoesVenda({ v, papel, podeForcar, lojasEditaveis, vendedores, origens,
           papel={papel}
           podeForcar={podeForcar}
           desconto={descontos?.get(v.id)}
-          lojaComNf={lojaComNf}
+          vendasComNf={vendasComNf}
           gatilho={abrir => <button type="button" onClick={abrir} className={botaoGrade}><Eye className="size-4 text-muted-foreground" /> Detalhes</button>}
         />
         {podeEditarVenda && (
@@ -108,12 +111,11 @@ function AcoesVenda({ v, papel, podeForcar, lojasEditaveis, vendedores, origens,
 }
 
 export function VendasTable(props: Props) {
-  const { vendas, papel, podeForcar, descontos, lojaComNf } = props
+  const { vendas, papel, podeForcar, descontos, vendasComNf = SEM_NF } = props
   const [nfAberta, setNfAberta] = useState<NfDaVenda | null>(null)
   // Guarda só o id: depois de uma action, o revalidatePath traz a venda nova e o painel mostra ela.
   const [selecionadaId, setSelecionadaId] = useState<string | null>(null)
   const podeConciliacao = podeGerirConciliacao(papel)
-  const onAbrirNf = (podeOperarNfSaida(papel) || lojaComNf) ? setNfAberta : undefined
 
   const searchParams = useSearchParams()
   const concFiltro = listaDoParametro(searchParams.get('conc') ?? undefined)
@@ -121,6 +123,7 @@ export function VendasTable(props: Props) {
     .map(v => ({
       venda: v,
       status: statusDaVenda(v),
+      podeVerNf: podeNfSaidaNaVenda(papel, v.id, vendasComNf),
     }))
     .filter(({ status }) => concFiltro.length === 0 || concFiltro.includes(status))
   const selecionada = itens.find(i => i.venda.id === selecionadaId)
@@ -129,7 +132,7 @@ export function VendasTable(props: Props) {
   return (
     <>
       <div className="lg:hidden">
-        <CartoesVendas itens={itens} acoes={acoes} onAbrirNf={onAbrirNf} podeConciliacao={podeConciliacao} descontos={descontos} />
+        <CartoesVendas itens={itens} acoes={acoes} onAbrirNf={setNfAberta} podeConciliacao={podeConciliacao} descontos={descontos} />
       </div>
 
       {/* Desktop: tabela enxuta; clicar na linha abre o painel à direita. */}
@@ -196,7 +199,7 @@ export function VendasTable(props: Props) {
               key={selecionada.venda.id}
               item={selecionada}
               acoes={acoes(selecionada.venda)}
-              onAbrirNf={onAbrirNf}
+              onAbrirNf={setNfAberta}
               podeConciliacao={podeConciliacao}
               desconto={descontos?.get(selecionada.venda.id)}
               titulo={<h2 className="text-lg font-semibold">{selecionada.venda.modelo} <span className="font-normal text-muted-foreground">· {selecionada.venda.cor}</span></h2>}
@@ -208,7 +211,7 @@ export function VendasTable(props: Props) {
 
       {/* Fora das linhas: cancelar a NF em produção tira o número da venda, e o
           revalidatePath redesenha a linha sem o botão que abriu o diálogo. */}
-      {nfAberta && <NfSaidaVendaDialog nf={nfAberta} onFechar={() => setNfAberta(null)} />}
+      {nfAberta && <NfSaidaVendaDialog nf={nfAberta} onFechar={() => setNfAberta(null)} podeAdministrar={podeOperarNfSaida(papel)} />}
     </>
   )
 }

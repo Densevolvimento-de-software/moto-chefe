@@ -10,7 +10,8 @@ import { MINUTOS_PARA_DESCARTAR, deveDesfazerFaturamento, ehFinal, ehRecusada, l
 import { cancelarNfePropriaAction, consultarNfePropriaAction, cancelarNfeExtemporaneaAction, descartarTentativaAction, type NotaResumo, type ResultadoTransmissao } from '../../vendas/nfe-propria-actions'
 import { NfSaidaCartas } from './nf-saida-cartas'
 
-type Props = { nota: NotaResumo; onAtualizada: (nota: NotaResumo) => void }
+/** `podeAdministrar`: cancelar, tentar de novo, descartar e carta são só da administração (o servidor recusa o resto, #535). */
+type Props = { nota: NotaResumo; onAtualizada: (nota: NotaResumo) => void; podeAdministrar: boolean }
 type Acao = 'cancelar' | 'consultar' | 'descartar' | 'extemporaneo'
 
 const ACOES: Record<Acao, (notaId: string, motivo: string, contador: string) => Promise<ResultadoTransmissao>> = {
@@ -33,7 +34,7 @@ function falta(ate: Date) {
   return horas > 0 ? `${horas}h ${String(minutos % 60).padStart(2, '0')}min` : `${minutos}min`
 }
 
-export function NfSaidaCard({ nota, onAtualizada }: Props) {
+export function NfSaidaCard({ nota, onAtualizada, podeAdministrar }: Props) {
   const [formAberto, setFormAberto] = useState(false)
   const [extAberto, setExtAberto] = useState(false)
   const [contador, setContador] = useState('')
@@ -221,14 +222,14 @@ export function NfSaidaCard({ nota, onAtualizada }: Props) {
         <p className="text-xs text-destructive">{nota.motivoStatus ?? 'Sem motivo informado.'}</p>
         <p className="text-xs text-destructive">A NF {nota.numero} continua autorizada{producao ? ' e a venda continua faturada' : ''}.</p>
         {registro}
-        {situacao === 'disponivel' && limite ? (
+        {situacao === 'disponivel' && limite && podeAdministrar ? (
           <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
             <p className="text-xs text-muted-foreground">Ainda dá para pedir de novo até {diaEHoraBrt(limite.toISOString())} (faltam {falta(limite)}).</p>
             <Button variant="outline" size="sm" onClick={() => abrirForm(nota.cancelamento?.motivo)} className="gap-1 border-destructive/50 text-destructive hover:bg-destructive/10">
               <RefreshCw size={13} /> Tentar de novo
             </Button>
           </div>
-        ) : situacao === 'fora_do_prazo' && <AvisoForaDoPrazo producao={producao} limite={limite} onRegistrar={abrirExtemporaneo} />}
+        ) : situacao === 'fora_do_prazo' && podeAdministrar && <AvisoForaDoPrazo producao={producao} limite={limite} onRegistrar={abrirExtemporaneo} />}
       </div>
     )
   } else if (situacao === 'em_andamento') {
@@ -240,7 +241,7 @@ export function NfSaidaCard({ nota, onAtualizada }: Props) {
         <div className="flex justify-end pt-1">{botaoConsultar}</div>
       </div>
     )
-  } else if (situacao === 'disponivel' && limite) {
+  } else if (situacao === 'disponivel' && limite && podeAdministrar) {
     corpo = (
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-info/30 bg-info/10 p-3">
         <p className="text-xs text-info">Dá para cancelar até <b>{diaEHoraBrt(limite.toISOString())}</b> (faltam {falta(limite)}).</p>
@@ -250,7 +251,9 @@ export function NfSaidaCard({ nota, onAtualizada }: Props) {
       </div>
     )
   } else if (situacao === 'fora_do_prazo') {
-    corpo = <AvisoForaDoPrazo producao={producao} limite={limite} onRegistrar={abrirExtemporaneo} />
+    corpo = podeAdministrar
+      ? <AvisoForaDoPrazo producao={producao} limite={limite} onRegistrar={abrirExtemporaneo} />
+      : <p className="text-xs text-muted-foreground">Prazo de cancelamento encerrado.</p>
   } else if (situacao === 'sem_data') {
     corpo = (
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-muted p-3">
@@ -261,7 +264,7 @@ export function NfSaidaCard({ nota, onAtualizada }: Props) {
   } else if (ehRecusada(nota.status)) {
     corpo = nota.motivoStatus && <p className="text-xs text-destructive">{nota.motivoStatus}</p>
   } else if (!ehFinal(nota.status)) {
-    corpo = podeDescartarTentativa(nota, new Date()) ? (
+    corpo = podeDescartarTentativa(nota, new Date()) && podeAdministrar ? (
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-muted p-3">
         <p className="text-xs text-foreground">Parada em &quot;Enviando&quot; há {MINUTOS_PARA_DESCARTAR} minutos ou mais: se a nota não chegou à Nota Gateway, dá para descartar a tentativa e emitir de novo.</p>
         <div className="flex gap-2">
@@ -295,14 +298,14 @@ export function NfSaidaCard({ nota, onAtualizada }: Props) {
             <FileDown size={12} /> XML
           </a>
         )}
-        {nota.status === 'Autorizada' && (
+        {nota.status === 'Autorizada' && podeAdministrar && (
           <button type="button" onClick={() => setCartaAberta(true)} className="flex items-center gap-1 text-primary-text hover:underline">
             <FilePen size={12} /> Carta de correção
           </button>
         )}
         <span className="text-[10px] text-muted-foreground" title="Status como a Nota Gateway devolve">Nota Gateway: <span className="font-mono">{nota.status}</span></span>
       </div>
-      {(nota.status === 'Autorizada' || nota.status === 'Cancelada') && (
+      {(nota.status === 'Autorizada' || nota.status === 'Cancelada') && podeAdministrar && (
         <NfSaidaCartas nota={nota} formAberto={cartaAberta} onFecharForm={() => setCartaAberta(false)} />
       )}
       {corpo}

@@ -74,6 +74,9 @@ async function recusaDaVendaNf(usuario: Usuario, venda: { lojaId: string }, grup
   })
 }
 
+/** Grupo que emite a NF da venda (o da compra da moto, com a transferência entre grupos ligada: #552). */
+const grupoEmissorIdDaVenda = async (motoId: string, lojaId: string) => (await grupoEmissorDaVenda(motoId, lojaId))?.grupoId ?? null
+
 /** Lança a recusa do vendedor. `naoEncontrada` é a frase da venda inexistente, que também responde a outra loja. */
 async function exigirVendaDoVendedor(usuario: Usuario, venda: { lojaId: string }, grupoEmissorId: string | null, naoEncontrada: string, acao: string) {
   const recusa = await recusaDaVendaNf(usuario, venda, grupoEmissorId)
@@ -787,7 +790,7 @@ async function carregarNota(notaId: string, usuario: Usuario) {
   // Sem venda: cancelada ou removida (venda_id nulo), ou apagada entre a leitura da nota e esta.
   const [v] = r.vendaId ? await db.select({ id: vendas.id, motoId: vendas.motoId, lojaId: vendas.lojaId }).from(vendas).where(eq(vendas.id, r.vendaId)).limit(1) : []
   if (!v) throw new Error(recusaSemVenda(r.vendaNumero))
-  await exigirVendaDoVendedor(usuario, v, (await grupoEmissorDaVenda(v.motoId, v.lojaId))?.grupoId ?? null, 'Nota não encontrada', 'consultar')
+  await exigirVendaDoVendedor(usuario, v, await grupoEmissorIdDaVenda(v.motoId, v.lojaId), 'Nota não encontrada', 'consultar')
   return { r: { ...r, vendaId: v.id }, cfg, motoId: v.motoId }
 }
 
@@ -823,7 +826,7 @@ export async function notasDaVendaAction(vendaId: string): Promise<{ ok: true; n
   try {
     const usuario = await exigirPapelEmissao('consultar')
     const venda = await exigirGrupoDaVenda(vendaId, usuario)
-    await exigirVendaDoVendedor(usuario, venda, (await grupoEmissorDaVenda(venda.motoId, venda.lojaId))?.grupoId ?? null, 'Venda não encontrada', 'consultar')
+    await exigirVendaDoVendedor(usuario, venda, await grupoEmissorIdDaVenda(venda.motoId, venda.lojaId), 'Venda não encontrada', 'consultar')
     return { ok: true, notas: await notasDaVenda(vendaId) }
   } catch (err) {
     return { ok: false, error: (err as Error).message }
@@ -1018,8 +1021,7 @@ export async function nfePropriaDisponivelAction(motoId: string): Promise<Dispon
     const usuario = await getUsuarioLogado()
     // Papel sem NF de saída nem vê o botão: não há o que avisar.
     if (!podeOperarNfSaida(usuario.papel) && !podeReceberPermissaoNfSaida(usuario.papel)) return SEM_EMISSAO
-    const [v] = await db.select({ lojaId: vendas.lojaId }).from(vendas)
-      .where(eq(vendas.motoId, motoId)).orderBy(desc(vendas.dataVenda)).limit(1)
+    const v = await vendaDoUsuarioParaNf(usuario, eq(vendas.motoId, motoId))
     if (!v) return SEM_EMISSAO
     // Permissão no grupo da loja; configuração e nome pelo grupo que emite (#552).
     const emissor = await grupoEmissorDaVenda(motoId, v.lojaId)

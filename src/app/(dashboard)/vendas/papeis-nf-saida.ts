@@ -9,9 +9,9 @@ export function podeOperarNfSaida(papel: string): boolean {
   return (PAPEIS_NF_SAIDA as readonly string[]).includes(papel)
 }
 
-/** Botão de NF de saída numa venda da tela: admin pelo papel; vendedor só nas vendas da loja dele (#535). O servidor confere de novo. */
-export function podeNfSaidaNaVenda(papel: string, lojaDaVenda: string, lojaComNf: string | null): boolean {
-  return podeOperarNfSaida(papel) || (lojaComNf !== null && lojaDaVenda === lojaComNf)
+/** NF de saída numa venda da tela (emitir ou abrir): admin pelo papel; vendedor só nas vendas que a lista dele marca (#535). O servidor confere de novo. */
+export function podeNfSaidaNaVenda(papel: string, vendaId: string, vendasComNf: readonly string[]): boolean {
+  return podeOperarNfSaida(papel) || vendasComNf.includes(vendaId)
 }
 
 /** Grava a configuração fiscal do grupo (Admin → Notas fiscais): só sócios. */
