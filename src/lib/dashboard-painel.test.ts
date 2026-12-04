@@ -7,7 +7,7 @@ const kpis = { totalVendas: 9, faturamento: 101931, estoque: 4, valorEstoque: 0,
 const kpisAnt = { ...kpis, totalVendas: 3, faturamento: 29980 }
 const base: EntradaPainel = {
   kpis, kpisAnt, papel: 'admin_socio', isVendedor: false, motoMaisVendida: { modelo: 'JET', total: 2 },
-  conciliacaoPendentes: 0, faturamentoOS: { servicos: 0, pecas: 0 }, faixasOTE: [],
+  conciliacaoPendentes: 0, faturamentoOS: { servicos: 0, pecas: 0 }, faixasOTE: [], simuladorLigado: true,
   descontos: { qtd: 1, margem: 500, preco: 0, estimados: 0 } as EntradaPainel['descontos'],
 }
 const rotulos = (p: ReturnType<typeof montarPainel>) => ({ manchete: p.manchete.map(m => m.rotulo), indicadores: p.indicadores.map(i => i.rotulo) })
@@ -30,6 +30,19 @@ test('vendedor: rótulos da manchete e dos indicadores, na ordem', () => {
     manchete: ['Total de vendas', 'Motos vendidas', 'Comissão'],
     indicadores: ['Mais vendida', 'Premiação OTE', 'Descontos'],
   })
+})
+
+test('vendedor com o simulador do grupo desligado: sem o card Premiação OTE, e o resto do painel segue igual', () => {
+  assert.deepEqual(rotulos(montarPainel({ ...base, papel: 'vendedor', isVendedor: true, simuladorLigado: false })), {
+    manchete: ['Total de vendas', 'Motos vendidas', 'Comissão'],
+    indicadores: ['Mais vendida', 'Descontos'],
+  })
+})
+
+test('forma 2 com o simulador do grupo desligado: sem o card Premiação OTE, e a comissão do card continua', () => {
+  const p = montarPainel(vendedorForma2({ simuladorLigado: false }))
+  assert.ok(!p.indicadores.some(i => i.rotulo === 'Premiação OTE'))
+  assert.equal(p.manchete[2].valor, 'R$ 1.830,40')
 })
 
 test('conciliação com pendência vira alerta e leva à tela', () => {

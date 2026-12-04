@@ -8,7 +8,7 @@ import { PainelIndicadores } from './painel-indicadores'
 const kpis = { totalVendas: 3, faturamento: 90000, estoque: 0, valorEstoque: 0, transferenciasPendentes: 0, garantiasAtivas: 0, osAbertas: 0 }
 const entrada = {
   kpis, kpisAnt: kpis, papel: 'vendedor', isVendedor: true, motoMaisVendida: null, conciliacaoPendentes: 0,
-  faturamentoOS: { servicos: 0, pecas: 0 }, faixasOTE: [],
+  faturamentoOS: { servicos: 0, pecas: 0 }, faixasOTE: [], simuladorLigado: true,
 }
 
 test('sem o card, o topo do vendedor mostra a faixa inteira', () => {

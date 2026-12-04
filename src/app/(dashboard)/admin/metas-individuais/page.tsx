@@ -27,6 +27,9 @@ export default async function MetasIndividuaisPage() {
       <p className="text-muted-foreground text-sm">
         Ao desligar: as metas cadastradas ficam guardadas, e o card some do painel dos vendedores do grupo.
       </p>
+      <p className="text-muted-foreground text-sm">
+        Simulador de ganhos desligado: o simulador e o card Premiação OTE somem do painel dos vendedores do grupo.
+      </p>
     </div>
   )
 }
