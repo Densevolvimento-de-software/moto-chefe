@@ -15,3 +15,17 @@ export function rotularPorGrupo<L extends LinhaComGrupo>(linhas: L[]) {
 export function rotularLojasDosGrupos<L extends LinhaComGrupo & { id: string }>(linhas: L[]) {
   return rotularPorGrupo(linhas).map(l => ({ id: l.id, grupoId: l.grupoId, nome: l.nome }))
 }
+
+// Nomes das lojas impressas, como na tela (com o grupo quando há mais de um). A tela só rotula as
+// ativas: a inativa, que entra pela URL, sai com o nome cru.
+export function nomesDasLojasImpressas(lojas: (LinhaComGrupo & { id: string; ativa: boolean })[], lojaIds: string[]): string[] {
+  const rotuladas = new Map(rotularLojasDosGrupos(lojas.filter(l => l.ativa)).map(l => [l.id, l.nome]))
+  return lojas.filter(l => lojaIds.includes(l.id)).map(l => rotuladas.get(l.id) ?? l.nome)
+}
+
+// Grupos das lojas que saem na impressão (não o grupo ativo): o cabeçalho diz o que está no papel.
+// Um nome por grupo (pelo id): dois grupos com o mesmo nome aparecem os dois.
+export function gruposDasLojasImpressas(lojas: { id: string; grupoId: string; grupoNome: string }[], lojaIds: string[]): string {
+  const porGrupo = new Map(lojas.filter(l => lojaIds.includes(l.id)).map(l => [l.grupoId, l.grupoNome]))
+  return [...porGrupo.values()].join(', ')
+}

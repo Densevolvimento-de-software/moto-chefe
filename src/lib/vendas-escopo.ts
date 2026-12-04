@@ -10,9 +10,3 @@ export function escopoDeLojasVisiveis(usuario: Usuario, lojasDaVisao: { id: stri
   return { lojaIdsVisiveis, permitidas: lojasPermitidas(usuario, lojaIdsVisiveis) }
 }
 
-// Grupos das lojas que saem na impressão (não o grupo ativo): o cabeçalho diz o que está no papel.
-// Um nome por grupo (pelo id): dois grupos com o mesmo nome aparecem os dois.
-export function gruposDasLojasImpressas(lojas: { id: string; grupoId: string; grupoNome: string }[], lojaIds: string[]): string {
-  const porGrupo = new Map(lojas.filter(l => lojaIds.includes(l.id)).map(l => [l.grupoId, l.grupoNome]))
-  return [...porGrupo.values()].join(', ')
-}

@@ -2,8 +2,8 @@ import { redirect } from 'next/navigation'
 import { getUsuarioLogado } from '@/lib/auth'
 import { usuarioPodeAcessar } from '@/lib/navegacao-servidor'
 import { listarLojasDaVisao } from '@/lib/grupo'
-import { escopoDeLojasVisiveis, gruposDasLojasImpressas } from '@/lib/vendas-escopo'
-import { rotularLojasDosGrupos } from '@/lib/lojas-dos-grupos-visiveis'
+import { escopoDeLojasVisiveis } from '@/lib/vendas-escopo'
+import { gruposDasLojasImpressas, nomesDasLojasImpressas } from '@/lib/lojas-dos-grupos-visiveis'
 import { listarVendas } from '@/lib/queries/vendas'
 import { dataEHoraBrt, dataPuraBr, diaBrt } from '@/lib/data-venda'
 import {
@@ -32,9 +32,7 @@ export default async function VendasImprimirPage({ searchParams }: { searchParam
   const linhas = filtrarPorConciliacao(vendas, listaDoParametro(params.conc))
   const total = totalDoRelatorio(linhas)
 
-  // Nomes como na tela: o grupo entra no nome quando há mais de um. A tela rotula só as ativas; a inativa vai com o nome cru.
-  const rotuladasAtivas = new Map(rotularLojasDosGrupos(lojasDaTela.filter(l => l.ativa)).map(l => [l.id, l.nome]))
-  const nomesLojas = lojasDaTela.filter(l => lojaIds.includes(l.id)).map(l => rotuladasAtivas.get(l.id) ?? l.nome)
+  const nomesLojas = nomesDasLojasImpressas(lojasDaTela, lojaIds)
   const ativos = [
     `Período: ${dataPuraBr(dataInicio)}${params.ate ? ` a ${dataPuraBr(params.ate)}` : ' em diante'}`,
     nomesLojas.length ? `Loja: ${nomesLojas.join(', ')}` : null,
