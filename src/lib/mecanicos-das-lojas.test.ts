@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { atribuidosComGrupo, listaDeMecanicosDoFiltro, mecanicosDasLojas } from './mecanicos-das-lojas'
+import { atribuidosComGrupo, cadastradosDoFiltro, listaDeMecanicosDoFiltro, mecanicosDasLojas } from './mecanicos-das-lojas'
 
 const mecanico = (id: string, lojaId: string | null, grupoId: string) => ({ id, nome: id, lojaId, grupoId })
 const pessoa = (id: string, nome: string, grupoId: string, grupoNome: string) => ({ id, nome, grupoId, grupoNome })
@@ -22,6 +22,14 @@ test('quem tem loja fora do escopo não entra, mesmo com o grupo do escopo', () 
 
 test('escopo vazio não traz ninguém', () => {
   assert.deepEqual(mecanicosDasLojas([mecanico('a', 'l1', 'g1'), mecanico('b', null, 'g1')], []), [])
+})
+
+test('sem loja escolhida, quem tem loja em outro grupo e o grupo em grupos_acesso não sai do filtro', () => {
+  assert.deepEqual(cadastradosDoFiltro([mecanico('a', 'l2', 'g1')], null).map(m => m.id), ['a'])
+})
+
+test('com loja escolhida, quem tem loja fora dela fica de fora, mesmo com o grupo do escopo', () => {
+  assert.deepEqual(cadastradosDoFiltro([mecanico('a', 'l2', 'g1'), mecanico('b', 'l1', 'g1')], escopo).map(m => m.id), ['b'])
 })
 
 test('junta cadastrados e atribuídos a OS, sem repetir quem está nas duas listas', () => {

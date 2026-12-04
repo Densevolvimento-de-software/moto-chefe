@@ -271,8 +271,8 @@ test('Conta B: aux_adm de um grupo só da B não vê OS nem mecânico da Conta A
   assert.deepEqual(ids(filtroMecanicos(arvore)), [mecB])
 })
 
-// Mecânico cadastrado em outra loja do grupo, atribuído a OS da loja própria: o filtro de mecânico o traz.
-test('aux_adm de um grupo só: mecânico de outra loja do grupo, atribuído a OS da loja própria, entra no filtro sem o grupo', async () => {
+// Mecânico cadastrado em outra loja do grupo, sem grupos_acesso: entra pelo cadastro, e a OS da loja própria aparece na lista.
+test('aux_adm de um grupo só: mecânico cadastrado em outra loja do grupo entra no filtro sem o grupo, e a OS da loja própria aparece na lista', async () => {
   const db = p.db()
   const lojaOutra = await semearLoja(db, A.grupoId, `${P} Loja outra do grupo`)
   const lojaPropria = await semearLoja(db, A.grupoId, `${P} Loja própria do aux`)
@@ -285,6 +285,21 @@ test('aux_adm de um grupo só: mecânico de outra loja do grupo, atribuído a OS
   assert.ok(!ids(filtroMecanicos(arvore)).includes(mecA2), 'o mecânico do segundo grupo fica de fora')
   assert.ok(filtroMecanicos(arvore).every(m => !m.nome.includes('(')), 'um grupo só na lista: sem rótulo')
   assert.deepEqual(osNaLista(arvore), [osPropria])
+})
+
+// Grupo inteiro: quem tem loja no outro grupo e o grupo do aux em grupos_acesso entra, como na dev (usuarioDoGrupo).
+// O de outra Conta, com o id deste grupo em grupos_acesso, não entra.
+test('aux_adm de um grupo só: mecânico com loja no outro grupo e o grupo do aux em grupos_acesso entra no filtro; o de outra Conta com esse grupo em grupos_acesso não entra', async () => {
+  const db = p.db()
+  const lojaPropria = await semearLoja(db, A.grupoId, `${P} Loja própria do aux, grupo em grupos_acesso`)
+  const auxDaPropria = await semearUsuario(db, { ...A, lojaId: lojaPropria }, { papel: 'aux_adm', rotulo: 'auxGrupoAcesso', comConta: true })
+  const mecLojaA2 = await semearUsuario(db, { ...A, grupoId: grupoA2, lojaId: lojaA2 }, { papel: 'mecanico', rotulo: 'mecLojaA2GrupoAcesso', comConta: true })
+  const mecOutraConta = await semearUsuario(db, B, { papel: 'mecanico', rotulo: 'mecContaBGrupoAcesso', comConta: true })
+  await db.execute(sql`update usuarios set grupos_acesso = array[${A.grupoId}]::uuid[] where id = any(${sql.param([mecLojaA2, mecOutraConta])}::uuid[])`)
+  const arvore = await telaDe(sessaoDe(A, 'aux_adm', auxDaPropria, { lojaId: lojaPropria }), A.grupoId)
+  const noFiltro = ids(filtroMecanicos(arvore))
+  assert.ok(noFiltro.includes(mecLojaA2), 'o mecânico com loja no outro grupo e o grupo do aux em grupos_acesso entra: a base é o grupo inteiro')
+  assert.ok(!noFiltro.includes(mecOutraConta), 'o mecânico da Conta B, com o id deste grupo em grupos_acesso, não entra')
 })
 
 test('aux_adm de um grupo só: mecânico cadastrado em outro grupo da mesma Conta, com OS na loja própria, entra no filtro com o grupo dele', async () => {

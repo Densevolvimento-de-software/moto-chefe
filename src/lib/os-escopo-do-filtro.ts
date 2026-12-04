@@ -12,8 +12,3 @@ export function lojasDaListaDeOS(temFiltro: boolean, lojaIdsDoFiltro: string[], 
   if (temFiltro) return lojaIdsDoFiltro
   return lojaIdProprio ? [lojaIdProprio] : []
 }
-
-// Mecânicos do filtro: seguem a loja escolhida; sem filtro (aux_adm de um grupo só), vale o grupo inteiro.
-export function lojasDosMecanicosDoFiltro(temFiltro: boolean, lojaIdsDoFiltro: string[], lojaIdsDoGrupo: string[]): string[] {
-  return temFiltro ? lojaIdsDoFiltro : lojaIdsDoGrupo
-}

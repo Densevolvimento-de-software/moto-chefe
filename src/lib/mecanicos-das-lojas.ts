@@ -14,6 +14,15 @@ export function mecanicosDasLojas<M extends { lojaId: string | null; grupoId: st
     : lojas.some(l => l.grupoId === m.grupoId))
 }
 
+// Sem loja escolhida (grupo inteiro), a consulta já trouxe quem é do grupo pela regra da dev: loja do grupo ou grupo em
+// grupos_acesso, dentro da Conta. Refiltrar pela loja do cadastro tirava quem tem loja em outro grupo. Com loja escolhida, vale a loja.
+export function cadastradosDoFiltro<M extends { lojaId: string | null; grupoId: string }>(
+  cadastrados: M[],
+  lojasEscolhidas: LojaDoEscopo[] | null,
+): M[] {
+  return lojasEscolhidas === null ? cadastrados : mecanicosDasLojas(cadastrados, lojasEscolhidas)
+}
+
 // Linha da consulta de atribuídos a OS: as colunas, sem o grupo decidido (quem decide é atribuidosComGrupo).
 export type AtribuidoDaOS = {
   id: string
