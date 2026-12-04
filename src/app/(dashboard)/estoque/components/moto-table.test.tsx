@@ -232,5 +232,6 @@ test('Showroom: moto de loja fora do grupo ativo tem o selo e não mostra ação
   const linhaDaOutra = document.querySelector('a[href="/estoque/o1"]')?.closest('tr')
   assert.ok(linhaDaOutra, 'o link de detalhes continua na linha da moto de outro grupo')
   assert.ok(linhaDaOutra.textContent?.includes('Outro grupo'), 'a linha traz o selo Outro grupo')
+  assert.equal(document.querySelector('a[href="/estoque/o1"]')?.textContent?.trim(), 'Ver moto', 'o link é Ver moto')
   await t.desmontar()
 })

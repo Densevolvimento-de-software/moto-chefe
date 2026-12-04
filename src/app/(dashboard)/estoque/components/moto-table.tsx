@@ -2,7 +2,7 @@ import Link from 'next/link'
 import { Badge } from '@/components/ui/badge'
 import { buttonVariants } from '@/components/ui/button'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { Eye, ArrowUp, ArrowDown, ArrowUpDown, ArrowLeftRight, Printer } from 'lucide-react'
+import { ArrowUp, ArrowDown, ArrowUpDown, ArrowLeftRight, Printer } from 'lucide-react'
 import { MotoStatusIcon } from '@/components/moto-status-icon'
 import { VenderButton } from './vender-button'
 import { GarantiaButton } from './garantia-button'
@@ -297,10 +297,9 @@ export function MotoTable({ motos, demandasComSinal, papel, isVendedor, vendedor
                 <Link
                   href={`/estoque/${moto.id}`}
                   prefetch={false}
-                  title="Ver detalhes"
-                  className={buttonVariants({ variant: 'ghost', size: 'icon' }) + ' h-8 w-8 text-muted-foreground hover:text-foreground'}
+                  className={buttonVariants({ variant: 'ghost', size: 'sm' }) + ' h-8 text-muted-foreground hover:text-foreground'}
                 >
-                  <Eye size={16} />
+                  Ver moto
                 </Link>
               </div>
             </TableCell>
