@@ -16,15 +16,21 @@ type Db = typeof import('@/lib/db')
 type Tx = Parameters<Parameters<Db['db']['transaction']>[0]>[0]
 let db: Db['db']
 let vc: typeof import('@/lib/venda-comprador')
-let gravarCorrecaoDaNf: typeof import('@/lib/notagateway/correcao')['gravarCorrecaoDaNf']
+let gravarCorrecaoDaNfBruto: typeof import('@/lib/notagateway/correcao')['gravarCorrecaoDaNf']
 let usuarioDaRede: typeof import('@/lib/grupos-liberados')['usuarioDaRede']
 
 before(async () => {
   ;({ db } = await import('@/lib/db'))
   vc = await import('@/lib/venda-comprador')
-  ;({ gravarCorrecaoDaNf } = await import('@/lib/notagateway/correcao'))
+  ;({ gravarCorrecaoDaNf: gravarCorrecaoDaNfBruto } = await import('@/lib/notagateway/correcao'))
   ;({ usuarioDaRede } = await import('@/lib/grupos-liberados'))
 })
+
+type ArgsCorrecao = Parameters<typeof gravarCorrecaoDaNfBruto>
+// Os casos destes testes são da administração (aux_adm, sócio, admin geral): gravam comprador e ficha.
+// O vendedor, que não grava cadastro, tem o teste próprio com false.
+const gravarCorrecaoDaNf = (tx: ArgsCorrecao[0], usuario: ArgsCorrecao[1], motoId: string, ambiente: ArgsCorrecao[3], correcao: ArgsCorrecao[4]) =>
+  gravarCorrecaoDaNfBruto(tx, usuario, motoId, ambiente, correcao, true)
 
 after(async () => {
   await (globalThis as { __pgPool?: { end(): Promise<void> } }).__pgPool?.end()
@@ -82,7 +88,7 @@ test('a edição da venda (formulário inteiro) grava o comprador como antes: va
       clienteLogradouro: 'Rua A', clienteNumero: '1', clienteComplemento: null, clienteBairro: 'B', clienteCidade: 'Cidade Nova', clienteEstado: 'MG',
       representanteNome: 'Rep', representanteCpf: '11144477735', clienteIndicadorIe: 'contribuinte', clienteInscricaoEstadual: '0012345',
     }
-    await vc.gravarCompradorDaVenda(tx, { id: venda.id, lojaId: a.lojaId }, null, vc.conferirCompradorDaVenda(dados, '529.982.247-25'))
+    await vc.gravarCompradorDaVenda(tx, { id: venda.id, lojaId: a.lojaId }, null, vc.conferirCompradorDaVenda(dados, '529.982.247-25'), true)
 
     const v = await vendaDb(tx, venda.id)
     assert.equal(v.cliente_nome, 'Empresa Nova')
@@ -118,7 +124,7 @@ test('correção sem gravar cadastro (o vendedor): NCM diferente não muda a fic
   await emTransacaoDesfeita(async tx => {
     const a = await semearConta(tx, 'A', '00000000234704')
     const venda = await semearVenda(tx, a, 'CO347F', 'Negada')
-    await gravarCorrecaoDaNf(tx, a.usuario, venda.motoId, 'Producao', { moto: { ncm: '22030000', cest: '' } }, false)
+    await gravarCorrecaoDaNfBruto(tx, a.usuario, venda.motoId, 'Producao', { moto: { ncm: '22030000', cest: '' } }, false)
     const [f] = await linhas(tx, sql`select ncm from motos_fiscal where moto_id = ${venda.motoId}`)
     assert.equal(f.ncm, '87116000')
   })
@@ -198,7 +204,7 @@ test('edição que troca CNPJ por CPF apaga representante e IE da venda e não m
       clienteNome: 'Pessoa', clienteCpf: '111.444.777-35', clienteCelular: null, clienteEmail: null, clienteCep: null,
       clienteLogradouro: null, clienteNumero: null, clienteComplemento: null, clienteBairro: null, clienteCidade: null, clienteEstado: null,
     }
-    await vc.gravarCompradorDaVenda(tx, { id: venda.id, lojaId: a.lojaId }, null, vc.conferirCompradorDaVenda(dados, '11.222.333/0001-81'))
+    await vc.gravarCompradorDaVenda(tx, { id: venda.id, lojaId: a.lojaId }, null, vc.conferirCompradorDaVenda(dados, '11.222.333/0001-81'), true)
 
     const v = await vendaDb(tx, venda.id)
     assert.equal(v.cliente_cpf, '111.444.777-35')
@@ -217,7 +223,7 @@ test('edição na Conta B grava a IE só no cliente da B; o da Conta A, com o me
     const b = await semearConta(tx, 'B', '00000000234713')
     const vendaB = await semearVenda(tx, b, 'CO347EB', null, undefined, '11.222.333/0001-81')
     const dados = { clienteNome: 'Empresa', clienteCpf: CNPJ, clienteIndicadorIe: 'contribuinte', clienteInscricaoEstadual: '0054321' }
-    await vc.gravarCompradorDaVenda(tx, { id: vendaB.id, lojaId: b.lojaId }, null, vc.conferirCompradorDaVenda(dados, '11.222.333/0001-81'))
+    await vc.gravarCompradorDaVenda(tx, { id: vendaB.id, lojaId: b.lojaId }, null, vc.conferirCompradorDaVenda(dados, '11.222.333/0001-81'), true)
 
     const ies = await linhas(tx, sql`select conta_id, inscricao_estadual from clientes where cpf_cnpj = ${CNPJ} and conta_id in (${a.contaId}, ${b.contaId})`)
     assert.equal(ies.find(r => r.conta_id === b.contaId)?.inscricao_estadual, '0054321')
@@ -230,7 +236,7 @@ test('edição de venda antiga com documento que não passa na conferência de h
     const a = await semearConta(tx, 'A', '00000000234714')
     const venda = await semearVenda(tx, a, 'CO347LG', null, undefined, '111.111.111-11')
     const dados = { clienteNome: 'Nome Corrigido', clienteCpf: '111.111.111-11' }
-    await vc.gravarCompradorDaVenda(tx, { id: venda.id, lojaId: a.lojaId }, null, vc.conferirCompradorDaVenda(dados, '111.111.111-11'))
+    await vc.gravarCompradorDaVenda(tx, { id: venda.id, lojaId: a.lojaId }, null, vc.conferirCompradorDaVenda(dados, '111.111.111-11'), true)
     const v = await vendaDb(tx, venda.id)
     assert.equal(v.cliente_nome, 'Nome Corrigido')
     assert.equal(v.cliente_cpf, '111.111.111-11')
@@ -245,12 +251,12 @@ test('persona do admin_rede (#517): a IE só vai para cliente do grupo liberado;
     const ie = async () => (await linhas(tx, sql`select inscricao_estadual from clientes where cpf_cnpj = ${CNPJ} and conta_id = ${a.contaId}`))[0].inscricao_estadual
 
     // Cliente sem movimento no grupo: para a persona, é de outro grupo da Conta dona.
-    await vc.gravarCompradorDaVenda(tx, { id: venda.id, lojaId: a.lojaId }, a.grupoId, vc.conferirCompradorDaVenda(dados, '11.222.333/0001-81'))
+    await vc.gravarCompradorDaVenda(tx, { id: venda.id, lojaId: a.lojaId }, a.grupoId, vc.conferirCompradorDaVenda(dados, '11.222.333/0001-81'), true)
     assert.equal(await ie(), '111', 'cadastro de fora intocado')
     assert.equal((await vendaDb(tx, venda.id)).cliente_inscricao_estadual, '0054321', 'a venda grava mesmo assim')
 
     await tx.execute(sql`update vendas set cliente_id = (select id from clientes where cpf_cnpj = ${CNPJ} and conta_id = ${a.contaId}) where id = ${venda.id}`)
-    await vc.gravarCompradorDaVenda(tx, { id: venda.id, lojaId: a.lojaId }, a.grupoId, vc.conferirCompradorDaVenda(dados, '11.222.333/0001-81'))
+    await vc.gravarCompradorDaVenda(tx, { id: venda.id, lojaId: a.lojaId }, a.grupoId, vc.conferirCompradorDaVenda(dados, '11.222.333/0001-81'), true)
     assert.equal(await ie(), '0054321', 'cliente que movimentou no grupo liberado recebe a IE')
   })
 })

@@ -103,7 +103,7 @@ async function clientesDaVenda(lojaId: string, grupoLiberado: string | null, tx:
   return clientesDoEscopo(contaId, { contaId, grupoLiberado })
 }
 
-export async function gravarCompradorDaVenda(tx: Executor, venda: { id: string; lojaId: string }, grupoLiberado: string | null, c: CompradorConferido, gravaCadastro = true) {
+export async function gravarCompradorDaVenda(tx: Executor, venda: { id: string; lojaId: string }, grupoLiberado: string | null, c: CompradorConferido, gravaCadastro: boolean) {
   const { dados, comprador, icms } = c
   const campo = (k: keyof CompradorVenda) => (dados[k] === undefined ? {} : { [k]: dados[k] || null })
   await tx.update(vendas)

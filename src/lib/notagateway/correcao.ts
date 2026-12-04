@@ -31,7 +31,7 @@ export async function gravarCorrecaoDaNf(
   motoId: string,
   ambiente: 'Homologacao' | 'Producao',
   correcao: CorrecaoNf,
-  gravaCadastro = true,
+  gravaCadastro: boolean,
 ): Promise<void> {
   // Mesma regra da emissão e da prévia (#17): quem emite corrige. Outra Conta responde como inexistente.
   const venda = await vendaDoUsuarioParaNf(usuario, eq(vendas.motoId, motoId), tx)
