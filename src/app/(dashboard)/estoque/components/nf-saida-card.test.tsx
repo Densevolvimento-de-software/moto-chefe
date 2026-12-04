@@ -1,9 +1,15 @@
-import { test } from 'node:test'
+import { before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { NfSaidaCard } from './nf-saida-card'
 import type { NotaResumo } from '../../vendas/nfe-propria-actions'
+
+// Os módulos de ação importam o banco: o teste de tela os troca por funções que não rodam.
+const naoChamada = async () => { throw new Error('Teste de tela: nenhuma ação de servidor deve rodar') }
+mock.module('../../vendas/nfe-propria-actions', { namedExports: { cancelarNfePropriaAction: naoChamada, consultarNfePropriaAction: naoChamada, cancelarNfeExtemporaneaAction: naoChamada, descartarTentativaAction: naoChamada } })
+mock.module('../../vendas/cartas-correcao-actions', { namedExports: { cartasDaNotaAction: naoChamada, descartarCartaAction: naoChamada, emitirCartaCorrecaoAction: naoChamada, reconsultarCartasAction: naoChamada } })
+let NfSaidaCard: typeof import('./nf-saida-card').NfSaidaCard
+before(async () => { ({ NfSaidaCard } = await import('./nf-saida-card')) })
 
 // Autorizada agora: dentro do prazo de cancelamento, com carta de correção possível.
 const agora = new Date().toISOString()
