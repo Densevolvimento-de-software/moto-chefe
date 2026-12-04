@@ -13,7 +13,7 @@ const porNomeEGrupo = (x: MecanicoDoFiltro, y: MecanicoDoFiltro) =>
   x.nome.localeCompare(y.nome, 'pt-BR') || x.grupoNome.localeCompare(y.grupoNome, 'pt-BR') || x.grupoId.localeCompare(y.grupoId)
 
 // Quem está nas duas listas sai uma vez, com a linha do cadastro. O rótulo com o grupo depende das pessoas listadas, não
-// da visão: sai quando elas são de mais de um grupo, para qualquer papel.
+// da visão: sai quando elas são de mais de um grupo, qualquer que seja o papel de quem vê a lista.
 export function listaDeMecanicosDoFiltro(cadastrados: MecanicoDoFiltro[], atribuidos: MecanicoDoFiltro[]) {
   const todos = [...cadastrados, ...[...atribuidos].sort(porNomeEGrupo)]
   const unicos = todos.filter((m, i) => todos.findIndex(x => x.id === m.id) === i)
