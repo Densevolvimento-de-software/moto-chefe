@@ -7,10 +7,10 @@ import { getUsuarioLogado } from '@/lib/auth'
 import { registrarAcaoSensivelSemFalhar } from '@/lib/log-acoes'
 import { getGrupoIdDaLoja, podeUsuarioVerGrupo } from '@/lib/grupo'
 import { faltasParaEmitir, grupoEmissorDaVenda } from '@/lib/notagateway/grupo-emissor'
-import { liberadaParaGrupo, liberadaParaLoja } from '@/lib/liberacao-gradual'
-import { CHAVE_NF_SAIDA_VENDEDOR } from '@/lib/liberacao-gradual-lista'
+import { grupoEmissorIdDaVenda, recusaDaVendaNf } from './nf-saida-vendedor-acesso'
+import { liberadaParaGrupo } from '@/lib/liberacao-gradual'
 import { MENSAGEM_LIBERACAO_DESLIGADA } from '@/lib/liberacao-gradual-regra'
-import { complementoDeConfiguracao, mudancasDaTela, podeReceberPermissaoNfSaida, recusaCamposFiscaisDoVendedor, recusaCorrecaoDoVendedor, recusaDaVendaParaVendedor, type BaseDaTela, type CadastroDaVenda, type RecusaDaVendaNf } from '@/lib/nf-saida-vendedor'
+import { complementoDeConfiguracao, mudancasDaTela, podeReceberPermissaoNfSaida, recusaCamposFiscaisDoVendedor, recusaCorrecaoDoVendedor, type BaseDaTela, type CadastroDaVenda, type RecusaDaVendaNf } from '@/lib/nf-saida-vendedor'
 import { configDaNotaExistente } from '@/lib/notagateway/emissor-da-nota'
 import { lojaNoEscopo } from '@/lib/conta'
 import { vendasComCertificadoBateria } from '@/lib/queries/certificado-bateria'
@@ -62,20 +62,6 @@ async function exigirPapelEmissao(acao = 'emitir') {
   if (!podeOperarNfSaida(u.papel) && !podeReceberPermissaoNfSaida(u.papel)) throw new Error(`Sem permissão para ${acao} NF de saída`)
   return u
 }
-
-/** Admin passa como antes. O vendedor só na venda da própria loja, com a permissão e a função liberada (#535). */
-async function recusaDaVendaNf(usuario: Usuario, venda: { lojaId: string }, grupoEmissorId: string | null): Promise<RecusaDaVendaNf | null> {
-  if (podeOperarNfSaida(usuario.papel)) return null
-  return recusaDaVendaParaVendedor({
-    papel: usuario.papel, emiteNfSaida: usuario.emiteNfSaida, lojaDoUsuario: usuario.lojaId, lojaDaVenda: venda.lojaId,
-    liberadaNaLoja: await liberadaParaLoja(CHAVE_NF_SAIDA_VENDEDOR, venda.lojaId),
-    // O grupo que emite (moto de outro CNPJ, #552) também precisa da função liberada.
-    liberadaNoEmissor: grupoEmissorId !== null && (await liberadaParaGrupo(CHAVE_NF_SAIDA_VENDEDOR, grupoEmissorId)),
-  })
-}
-
-/** Grupo que emite a NF da venda (o da compra da moto, com a transferência entre grupos ligada: #552). */
-const grupoEmissorIdDaVenda = async (motoId: string, lojaId: string) => (await grupoEmissorDaVenda(motoId, lojaId))?.grupoId ?? null
 
 /** Lança a recusa do vendedor. `naoEncontrada` é a frase da venda inexistente, que também responde a outra loja. */
 async function exigirVendaDoVendedor(usuario: Usuario, venda: { lojaId: string }, grupoEmissorId: string | null, naoEncontrada: string, acao: string) {

@@ -11,6 +11,7 @@ import { podeVerDossieNaLoja } from '@/lib/dossie-do-usuario'
 import { getUsuarioLogado } from '@/lib/auth'
 import { podeReceberPermissaoNfSaida } from '@/lib/nf-saida-vendedor'
 import { podeOperarNfSaida } from './papeis-nf-saida'
+import { grupoEmissorIdDaVenda, recusaDaVendaNf } from './nf-saida-vendedor-acesso'
 import { buscarVenda } from '@/lib/queries/vendas'
 import {
   montarHtmlDocumento, dadosVendedoraCompletos, LABEL_TIPO,
@@ -232,7 +233,7 @@ export async function verificarBloqueioNfAction(motoId: string): Promise<{
   // A Conta entra no where: venda de outra Conta não aparece para quem pergunta, nem como "a última da moto".
   const daConta = vendasDoEscopo(usuario)
   const [venda] = daConta === null ? [] : await db
-    .select({ id: vendas.id })
+    .select({ id: vendas.id, lojaId: vendas.lojaId })
     .from(vendas)
     .where(and(eq(vendas.motoId, motoId), isNull(vendas.notaFiscalSaida), daConta))
     .orderBy(desc(vendas.dataVenda))
@@ -242,6 +243,10 @@ export async function verificarBloqueioNfAction(motoId: string): Promise<{
   if (!venda) return { vendaId: null, bloqueio: null, podeLiberar }
   // Moto de outra loja: responde como se não houvesse venda pendente.
   if (!await vendaNoEscopo(venda.id)) return { vendaId: null, bloqueio: null, podeLiberar }
+  // A função liberada na loja da venda e no grupo que emite decide, como na emissão (#535).
+  if (!podeOperarNfSaida(usuario.papel) && await recusaDaVendaNf(usuario, venda, await grupoEmissorIdDaVenda(motoId, venda.lojaId))) {
+    return { vendaId: null, bloqueio: null, podeLiberar }
+  }
 
   return {
     vendaId: venda.id,

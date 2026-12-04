@@ -560,6 +560,7 @@ test('bloqueio da NF: a venda de outra Conta responde igual a moto sem venda; a 
   const b = await cenario()
   logado(b.vendedorId)
   assert.deepEqual(await assinatura.verificarBloqueioNfAction(f.motoId), await assinatura.verificarBloqueioNfAction(randomUUID()))
+  await ligarChave(f.grupoId)
   logado(f.vendedorId)
   assert.equal((await assinatura.verificarBloqueioNfAction(f.motoId)).vendaId, f.saleId)
 })
@@ -674,9 +675,19 @@ test('reenvio do vendedor sem contrato assinado: a IE corrigida não chega à ve
   assert.equal(payloads.length, enviadasAntes)
 })
 
+test('bloqueio da NF: vendedor com a permissão, sem a função liberada, recebe a resposta de moto sem venda (#535)', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  logado(f.vendedorId)
+  assert.equal((await assinatura.verificarBloqueioNfAction(f.motoId)).vendaId, f.saleId)
+  await desligarLiberacao(db, CHAVE)
+  assert.deepEqual(await assinatura.verificarBloqueioNfAction(f.motoId), { vendaId: null, bloqueio: null, podeLiberar: false })
+})
+
 test('bloqueio da NF: vendedor da mesma loja sem a permissão de NF de saída recebe a resposta de moto sem venda (#891)', async () => {
   const f = await cenario()
   const semPermissao = await semearUsuario(db, f, { papel: 'vendedor', rotulo: 'semperm', comConta: true })
+  await ligarChave(f.grupoId)
   logado(f.vendedorId)
   assert.equal((await assinatura.verificarBloqueioNfAction(f.motoId)).vendaId, f.saleId)
   logado(semPermissao)
