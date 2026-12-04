@@ -83,13 +83,15 @@ test('showroom: dashboard e tela contam as mesmas 2 motos (montada e vendida com
 
 test('impressão do Showroom: a Conta B não imprime motos da Conta A, nem pedindo a loja da A na URL (#512)', async () => {
   const { montarListaDoShowroom } = await import('@/lib/showroom-motos')
-  const { filtroDeLoja } = await import('@/lib/lojas-dos-grupos-visiveis')
+  const { telaDoShowroom } = await import('@/lib/showroom-lojas')
   const lojasDoGrupoB = [lojaB]
-  // Linhas visíveis da B montadas à mão, porque a tela lê o grupo ativo do cookie (getGrupoAtivo), que este teste não simula; a tela com montarShowroom fica em showroom-lojas.db.test.ts. O teste prova que a loja da A pedida na URL não passa do filtroDeLoja: a impressão da B cai no escopo dela.
+  // Linhas visíveis da B montadas à mão (buscar no banco fica de fora). A escolha sai de telaDoShowroom, a mesma função que
+  // lojasDaTelaDoShowroom usa; a tela com montarShowroom fica em showroom-lojas.db.test.ts. O teste prova que a loja da A
+  // pedida na URL não passa do escopo da B.
   const linhasVisiveisDaB = [{ id: lojaB, nome: 'Loja Showroom 512 B', cidade: 'C', grupoId: 'grupo-b', grupoNome: 'Grupo B', ativa: true }]
-  const escolhaDaB = filtroDeLoja(linhasVisiveisDaB, lojasDoGrupoB, [lojaId])
+  const telaDaB = telaDoShowroom(linhasVisiveisDaB, lojasDoGrupoB, [lojaId])
   for (const quem of [{ papel: 'admin_socio', lojaId: null }, { papel: 'vendedor', lojaId: lojaB }]) {
-    const { lista } = await montarListaDoShowroom(quem, { loja: lojaId }, { escopo: lojasDoGrupoB, escolhidas: escolhaDaB.escolhidas }, contaB)
+    const { lista } = await montarListaDoShowroom(quem, { loja: lojaId }, telaDaB, contaB)
     assert.deepEqual(lista.map(m => m.chassi), ['SHOW512B'], `${quem.papel}: loja da A ignorada`)
   }
   assert.deepEqual(await listarMotos({ excluirVendidas: true, lojaId: [lojaId], contaId: contaB }), [],

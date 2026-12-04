@@ -60,13 +60,15 @@ const chassis = (motos: { chassi: string }[]) => motos.map(m => m.chassi.slice(P
 /** Filtros da URL e cards contados, com as lojas do grupo montadas à mão: não chama a página. */
 async function showroom(params: Record<string, string>, lojasDoGrupo: string[], contaId = semente.contaA) {
   const { montarListaDoShowroom } = await import('@/lib/showroom-motos')
-  const { filtroDeLoja } = await import('@/lib/lojas-dos-grupos-visiveis')
+  const { telaDoShowroom } = await import('@/lib/showroom-lojas')
   const { contarCardsDoShowroom } = await import('@/lib/showroom-contagem')
-  // As lojas do grupo entram como linhas montadas à mão, e o filtroDeLoja é chamado aqui, no teste: prova o que a consulta faz com essa escolha, não a tela. A tela lê o grupo ativo do cookie (getGrupoAtivo), e este teste não simula a sessão; a tela com montarShowroom fica em showroom-lojas.db.test.ts.
+  // Só as linhas do grupo são montadas à mão (buscar no banco fica de fora). A escolha da URL sai de telaDoShowroom, a mesma
+  // função que lojasDaTelaDoShowroom usa. A tela lê o grupo ativo do cookie (getGrupoAtivo): este teste não simula a
+  // sessão, e a tela com montarShowroom fica em showroom-lojas.db.test.ts.
   const linhas = lojasDoGrupo.map(id => ({ id, nome: id, cidade: '', grupoId: 'grupo-da-tela', grupoNome: 'Grupo', ativa: true }))
   const { listaDoParametro } = await import('@/lib/vendas-relatorio')
-  const escolha = filtroDeLoja(linhas, lojasDoGrupo, listaDoParametro(params.loja))
-  const { lista: motos } = await montarListaDoShowroom(socio, params, { escopo: lojasDoGrupo, escolhidas: escolha.escolhidas }, contaId)
+  const tela = telaDoShowroom(linhas, lojasDoGrupo, listaDoParametro(params.loja))
+  const { lista: motos } = await montarListaDoShowroom(socio, params, tela, contaId)
   return { motos: chassis(motos), cards: contarCardsDoShowroom(motos) }
 }
 
