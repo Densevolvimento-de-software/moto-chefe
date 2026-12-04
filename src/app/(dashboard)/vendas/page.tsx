@@ -93,7 +93,7 @@ export default async function VendasPage({
   // Quem não é admin nem aux_adm não escolhe loja: as origens dele são as da própria loja (abaixo).
   const usaVisao = isAdmin || usuario.papel === 'aux_adm'
   const lojasDaVisao = usaVisao ? await listarLojasDaVisao(usuario, { incluirInativas: true }) : []
-  const { lojaIdsVisiveis, permitidas: lojaIdsPermitidos } = escopoDeLojasVisiveis(usuario, lojasDaVisao)
+  const { permitidas: lojaIdsPermitidos } = escopoDeLojasVisiveis(usuario, lojasDaVisao)
   // Aprovações e pagamento sensível seguem o grupo ativo (#473), não a lista de grupos visíveis.
   const lojaIdsGrupoAtivo = isAdmin ? await listarLojaIdsDoGrupoAtivo(usuario) : []
   // Filtro de loja: opções e escolha da URL saem de filtroDeLoja (só ativas; a URL só escolhe entre as opções).
@@ -106,14 +106,16 @@ export default async function VendasPage({
   const lojasDasOrigens = usaVisao ? lojasDaVisao : usuario.lojaId ? [{ id: usuario.lojaId, grupoId: grupoAtivo.id }] : []
   const origensPorLojaDaTela = await origensPorLojaDaVisao(lojasDasOrigens)
   const filtros = filtrosDaLista(params, filtroLoja.lojaIds, new Date())
-  const { lojaId: lojaValues, dataInicio } = filtros
+  const { lojaId: lojaIdsDaConsulta, dataInicio } = filtros
+  // Lista do diálogo Criar pedido: as motos do grupo ativo, como na dev (spec #463, "Escopo de ações").
+  // Sem loja no grupo ativo, cai nas lojas da consulta e, sem elas, na loja do usuário; sem nenhuma, a lista vai vazia.
+  const lojasDoDialogo = lojaIdsGrupoAtivo.length ? lojaIdsGrupoAtivo : lojaIdsDaConsulta.length ? lojaIdsDaConsulta : usuario.lojaId ? [usuario.lojaId] : []
 
   const [pedidos, vendasDoBanco, motosDisponiveis, modelosOpts, vendedoresOpts, aprovacoesPendentes, podeAprovarValorMinimo] = await Promise.all([
     // Contador de pedidos pendentes segue a loja escolhida (spec #463, "Os números da tela seguem a loja escolhida").
     isAdmin ? listarTodosPedidos(filtroLoja.lojaIds) : listarPedidosPorLoja(usuario.lojaId!),
     listarVendas(filtros),
-    // Lista do diálogo Criar pedido: a visão da Conta, como antes (não é número da tela).
-    listarMotosDisponiveisDasLojas(lojaIdsVisiveis.length ? lojaIdsVisiveis : lojaValues.length ? lojaValues : [usuario.lojaId ?? '']),
+    listarMotosDisponiveisDasLojas(lojasDoDialogo),
     contaDoGrupoAtivo(usuario).then(c => listarModelosDaConta(c)),
     listarUsuariosDaVisao(usuario, { papeis: PAPEIS_VENDE }),
     isAdmin ? listarAprovacoesPendentes(lojaIdsGrupoAtivo) : Promise.resolve([]),
