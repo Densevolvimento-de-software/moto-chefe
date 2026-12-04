@@ -16,7 +16,7 @@ Base da API: `https://api.notagateway.com.br`. Os caminhos abaixo vêm das pági
 | Sobre a API | https://docs.notagateway.com.br/v2/docs/sobre-a-api | sem resumo ainda | REST/JSON, autenticação por API Key, documentos NF-e, NFC-e e DC-e |
 | Introdução (referência) | https://docs.notagateway.com.br/v2/reference/introdu%C3%A7%C3%A3o | sem resumo ainda | Entrada da referência de endpoints; a lista fica na barra lateral |
 | Autenticação | https://docs.notagateway.com.br/v2/reference/autentica%C3%A7%C3%A3o | `docs/fiscal/ng-autenticacao.md` | Header `Authorization: Basic` com a API Key |
-| Status da nota | https://docs.notagateway.com.br/v2/docs/status-da-nota-fiscal | sem resumo ainda | Os 13 status de autorização e cancelamento, com o significado de cada um. Fonte do `status.ts` |
+| Status da nota | https://docs.notagateway.com.br/v2/docs/status-da-nota-fiscal | `docs/fiscal/ng-consulta-status.md` | Os 13 status de autorização e cancelamento, com o significado de cada um. Fonte do `status.ts` |
 | Webhook | https://docs.notagateway.com.br/v2/docs/webhook | `docs/fiscal/ng-webhook.md` | Avisa Autorizada, Negada, Cancelada e CancelamentoNegado; JSON ou XML por POST; token opcional no header `x-token`; 15 tentativas em cerca de 4 h até receber 200 |
 
 ## NF-e (modelo 55), a que o MOVA emite
@@ -24,7 +24,7 @@ Base da API: `https://api.notagateway.com.br`. Os caminhos abaixo vêm das pági
 | Operação | Página | Arquivo local | Método e caminho |
 |---|---|---|---|
 | Emitir | https://docs.notagateway.com.br/v2/reference/emitir-nota-fiscal-nfe | `docs/fiscal/ng-informacoes-adicionais.md` (só `informacoesAdicionais`); `docs/fiscal/ng-difal.md` (DIFAL no `icms`) | `POST /v2/empresas/{empresaId}/nf-e` |
-| Consultar | https://docs.notagateway.com.br/v2/reference/consultar-nota-fiscal-1 | sem resumo ainda | `GET /v2/empresas/{empresaId}/nf-e/{id}` |
+| Consultar | https://docs.notagateway.com.br/v2/reference/consultar-nota-fiscal-1 | `docs/fiscal/ng-consulta-status.md` | `GET /v2/empresas/{empresaId}/nf-e/{id}` |
 | Cancelar | https://docs.notagateway.com.br/v2/reference/cancelar-nota-fiscal | sem resumo ainda | `DELETE /v2/empresas/{empresaId}/nf-e/{id}`; a página não documenta prazo nem regra de cancelamento |
 | XML do cancelamento | https://docs.notagateway.com.br/v2/reference/consultar-xml-de-cancelamento-1 | sem resumo ainda | `GET /v2/empresas/{empresaId}/nf-e/{id}/xmlCancelamento` |
 | Emitir carta de correção | https://docs.notagateway.com.br/v2/reference/emitir-carta-de-corre%C3%A7%C3%A3o | `docs/fiscal/ng-carta-correcao.md` | `POST /v2/empresas/{empresaId}/nf-e/cartaCorrecao` (pela chave da NF-e) |
