@@ -77,8 +77,8 @@ export function NfeRecusa({ nota, previa, pending, podeAdministrar, erro, renave
   // RENAVE, ano e DIFAL são da administração no reenvio: quem não administra não preenche (#535).
   const pedeDifal = podeAdministrar && exigeDifal && (tela.tipo === 'corrigir' || tela.tipo === 'denegada_cliente')
   const faltaDifal = pedeDifal && !difal.aliquotaInterna.trim()
-  // Venda que exige DIFAL e quem não administra: não há campo para preencher, então o reenvio espera a administração.
-  const difalSemQuemPreenche = !podeAdministrar && exigeDifal && (tela.tipo === 'corrigir' || tela.tipo === 'denegada_cliente')
+  // Venda que pede RENAVE, ano ou DIFAL e quem não administra: não há campo para preencher, então o reenvio espera a administração.
+  const semQuemPreenche = !podeAdministrar && (exigeDifal || previa.nfAnoRevisao || previa.exigeRenave) && (tela.tipo === 'corrigir' || tela.tipo === 'denegada_cliente')
   const reenviar = (c: CorrecaoNf) => onSalvarEReenviar(c, pedeDifal ? difal : null)
   const corrigidos = emLista([
     `a venda nº ${previa.vendaNumero}`,
@@ -233,13 +233,13 @@ export function NfeRecusa({ nota, previa, pending, podeAdministrar, erro, renave
       <div className="space-y-2">
         {tela.tipo === 'corrigir' && (
           <>
-            <Button onClick={() => reenviar(correcao())} disabled={pending || (podeAdministrar && (faltamRenave > 0 || anoDaNota.falta)) || faltaDifal || difalSemQuemPreenche} className="h-11 w-full">Salvar e reenviar{n ? ` nº ${n}` : ''}</Button>
+            <Button onClick={() => reenviar(correcao())} disabled={pending || (podeAdministrar && (faltamRenave > 0 || anoDaNota.falta)) || faltaDifal || semQuemPreenche} className="h-11 w-full">Salvar e reenviar{n ? ` nº ${n}` : ''}</Button>
             <Button variant="outline" onClick={onVoltar} className="h-11 w-full">Fechar</Button>
           </>
         )}
         {tela.tipo === 'denegada_cliente' && (
           <>
-            <Button onClick={() => reenviar(correcaoIe())} disabled={pending || !ie.indicador || faltaDifal || difalSemQuemPreenche} className="h-11 w-full">Salvar e emitir a nova nota</Button>
+            <Button onClick={() => reenviar(correcaoIe())} disabled={pending || !ie.indicador || faltaDifal || semQuemPreenche} className="h-11 w-full">Salvar e emitir a nova nota</Button>
             <Button variant="outline" onClick={onVoltar} className="h-11 w-full">Fechar</Button>
           </>
         )}

@@ -231,7 +231,10 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
   const bloqueadaProducao = !teste && !!previa.jaFaturada
   const validacaoAno = validarAnosDaNota(anoNota, anoBrt())
   const anoPreenchido = anoNota.anoFabricacao.trim() !== '' || anoNota.anoModelo.trim() !== ''
-  const comAno = !!previa.nfAnoRevisao && !renave && !bloqueadaProducao
+  // Quem não administra, com recusa aberta, não edita RENAVE, ano, observação nem DIFAL: quem corrige é a administração (#535).
+  const pedeAdministracao = !podeAdministrar && recusaParaAbrir(previa.notas, previa.ambiente) !== null
+  const bloqueiaPelaAdministracao = pedeAdministracao && !!(previa.exigeRenave || previa.nfAnoRevisao || previa.exigeDifal)
+  const comAno = !!previa.nfAnoRevisao && !renave && !bloqueadaProducao && !pedeAdministracao
   const faltaAno = comAno && !validacaoAno.ok
   const erroAno = anoPreenchido && !validacaoAno.ok ? validacaoAno.error : null
   const anoDaNota: AnoDaNota = {
@@ -280,7 +283,7 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
   const faltamRenave = renave ? camposFaltando(renave).length : 0
   const faltamTransporte = exigeEntrega && !validarDadosTransporte(transporte).ok
   const porParte = renave ? faltandoPorParte(renave) : null
-  const comEtapas = !!(r && renave && porParte && !bloqueadaProducao)
+  const comEtapas = !!(r && renave && porParte && !bloqueadaProducao && !pedeAdministracao)
   const passos = comEtapas && porParte && (
     <Passos
       nomes={[...PARTES_RENAVE.map(p => p.nome), ...(exigeEntrega ? ['Entrega'] : []), 'Conferir']}
@@ -466,7 +469,7 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
               </p>
             ))}
           </Bloco>
-          <ObservacaoEditavel padrao={padraoTela} editada={observacao} onMudar={setObservacao} aviso={avisoAno}>
+          <ObservacaoEditavel padrao={padraoTela} editada={observacao} onMudar={setObservacao} aviso={avisoAno} editavel={!pedeAdministracao}>
             <p className="text-muted-foreground">PIS {r.tributos.pis} · COFINS {r.tributos.cofins}</p>
             {r.tributos.aproximado != null && <p className="text-muted-foreground">Aprox. (IBPT): {brl(r.tributos.aproximado)}</p>}
           </ObservacaoEditavel>
@@ -495,10 +498,10 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
         </p>
       )}
 
-      {r && !bloqueadaProducao && previa.exigeDifal && (
+      {r && !bloqueadaProducao && previa.exigeDifal && !pedeAdministracao && (
         <DifalForm dados={difal} onChange={atualizar => setDifal(prev => atualizar(prev))} />
       )}
-      {faltaDifal && !bloqueadaProducao && (
+      {faltaDifal && !bloqueadaProducao && !pedeAdministracao && (
         <p className="border-l-2 border-l-destructive pl-3 text-sm text-destructive">
           Informe a alíquota interna do estado do comprador antes de transmitir.
         </p>
@@ -507,6 +510,11 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
       {comAno && faltaAno && (
         <p className="border-l-2 border-l-destructive pl-3 text-sm text-destructive">
           Informe o ano de fabricação e do modelo no passo Ano do veículo antes de transmitir.
+        </p>
+      )}
+      {bloqueiaPelaAdministracao && (
+        <p className="border-l-2 border-l-destructive pl-3 text-sm text-destructive">
+          Peça à administração para o RENAVE, o ano ou o DIFAL desta nota.
         </p>
       )}
 
@@ -528,7 +536,7 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
         {!r || bloqueadaProducao ? (
           <Button variant="outline" onClick={onVoltar} disabled={pending} className="h-11 flex-1">Voltar</Button>
         ) : (
-          <Button onClick={transmitir} disabled={pending || !conferido || faltamRenave > 0 || faltamTransporte || faltaDifal || faltaAno} className="h-12 flex-1 gap-2 text-base">
+          <Button onClick={transmitir} disabled={pending || !conferido || faltamRenave > 0 || faltamTransporte || faltaDifal || faltaAno || bloqueiaPelaAdministracao} className="h-12 flex-1 gap-2 text-base">
             <Send className="size-4" /> {teste ? 'Transmitir teste' : 'Emitir pelo MOVA'} · {brl(r.valor)}
           </Button>
         )}
@@ -589,11 +597,12 @@ const Seta = ({ aberto }: { aberto: boolean }) => (
  * Bloco Tributos com a observação da nota (#849): o lápis abre o texto para
  * editar. O texto vale só para esta nota; o padrão não muda.
  */
-function ObservacaoEditavel({ padrao, editada, onMudar, aviso, children }: {
+function ObservacaoEditavel({ padrao, editada, onMudar, aviso, editavel, children }: {
   padrao: string
   editada: string | null
   onMudar: (texto: string | null) => void
   aviso: string | null
+  editavel: boolean
   children: React.ReactNode
 }) {
   const [edicao, setEdicao] = useState<string | null>(null)
@@ -604,7 +613,7 @@ function ObservacaoEditavel({ padrao, editada, onMudar, aviso, children }: {
     const r = observacaoDaNota(edicao, padrao)
     if (r.ok) fechar(r.texto === padrao ? null : r.texto)
   }
-  const lapis = edicao == null && (
+  const lapis = editavel && edicao == null && (
     <Button type="button" variant="ghost" size="icon" aria-label="Editar observação da nota" onClick={() => setEdicao(editada ?? padrao)}>
       <Pencil size={14} />
     </Button>
@@ -612,6 +621,7 @@ function ObservacaoEditavel({ padrao, editada, onMudar, aviso, children }: {
   return (
     <Bloco titulo="Tributos" resumo={editada == null ? 'e observação da nota' : 'e observação editada'} acao={lapis} abertoFixo={edicao != null || editada != null}>
       {children}
+      {!editavel && <p className="pt-1 text-xs text-muted-foreground">Para mudar a observação, peça à administração.</p>}
       {edicao == null ? (
         <>
           {editada != null && <p className="pt-1 text-xs font-medium text-foreground">Texto editado para esta nota</p>}

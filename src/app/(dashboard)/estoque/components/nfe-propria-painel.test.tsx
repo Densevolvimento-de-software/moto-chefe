@@ -393,6 +393,24 @@ test('ambiente de teste: quem opera a NF mas não configura (aux_adm) vê "peça
   assert.doesNotMatch(container.textContent ?? '', /Admin → Notas fiscais/)
 })
 
+test('recusa 697 de venda com ano da nota (nf_ano_revisao), vendedor: o reenvio fica desabilitado e a tela manda pedir à administração (#535)', async () => {
+  const recusa697: NotaResumo = { ...recusa478, motivoStatus: '697 - Rejeição: alíquota interestadual inválida' }
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => ({ ...previaSemRenave, nfAnoRevisao: true, notas: [recusa697] }) }
+  const { container } = await abrirPainel(false)
+  assert.equal(botao(container, /^Salvar e reenviar/)?.disabled, true)
+  assert.match(container.textContent ?? '', /peça à administração/)
+})
+
+test('reenvio de duplicidade, vendedor, venda que exige DIFAL: a conferência não mostra o DIFAL e manda pedir à administração (#535)', async () => {
+  const duplicidade: NotaResumo = { ...recusa478, motivoStatus: '539 - Duplicidade de NF-e' }
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => ({ ...previaSemRenave, exigeDifal: true, notas: [duplicidade] }) }
+  const { container, click } = await abrirPainel(false)
+  await click(/^Reenviar/)
+  assert.equal(campoDifal(container, 'aliquotaInterna'), null)
+  assert.match(container.textContent ?? '', /Peça à administração para o RENAVE, o ano ou o DIFAL desta nota/)
+  assert.equal(botao(container, /Transmitir teste|Emitir pelo MOVA/)?.disabled, true)
+})
+
 test('recusa 697 de venda que exige DIFAL, vendedor: o reenvio fica desabilitado e a tela manda pedir à administração (#247, #535)', async () => {
   const recusa697: NotaResumo = { ...recusa478, motivoStatus: '697 - Rejeição: alíquota interestadual inválida' }
   acoes = { ...acoes, previsualizarNfePropriaAction: async () => ({ ...previaSemRenave, exigeDifal: true, notas: [recusa697], correcao: compradorEm('SP') }) }
