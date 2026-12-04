@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto'
 import { eq, sql } from 'drizzle-orm'
 import { vendas } from '@/lib/db/schema'
 import { semearContaBase, semearLoja, semearModelo, semearUsuario } from '@/test/semear-conta'
-import { semearLinhaDaMaquininha, semearVendaMoto } from '@/test/semear-alvos-conciliacao'
+import { semearLinhaDaMaquininha, semearPixRecebido, semearVendaMoto } from '@/test/semear-alvos-conciliacao'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -138,5 +138,32 @@ test('link de pagamento: a estimativa usa a taxa de link do grupo e conta a vend
     const link = [{ tipo: 'link_pagamento', valor: 1000, parcelas: 1, operadora: 'mercadopago' }]
     await semearVendaMoto(tx, { lojaId: a.lojaId, usuarioId: vendA, modeloId, em: EM }, link, { valor: 1000 })
     assert.deepEqual(await estimaMod.estimativaDoVendedor(a.grupoId, vendA, PERIODO, tx), { desconto: 50, vendasPendentes: 1, semTaxa: [] })
+  })
+})
+
+const mista = [
+  { tipo: 'pix', valor: 500 },
+  { tipo: 'cartao_credito', valor: 1000, parcelas: 1, operadora: 'stone' },
+]
+
+test('venda mista: o PIX do banco ligado à venda entra na cobertura, como na tela; o saldo MP cobre só o cartão', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const { a, vendA, modeloId } = await semear(tx)
+    const venda = await semearVendaMoto(tx, { lojaId: a.lojaId, usuarioId: vendA, modeloId, em: EM }, mista, { valor: 1500 })
+    await semearPixRecebido(tx, a.grupoId, { valor: 500, vinculado: { venda, valorBruto: 500, custoPix: 0 } })
+    await semearLinhaDaMaquininha(tx, a.grupoId, { valor: 500, alvo: { tipo: 'moto', id: venda }, tipo: 'saldo_mp' })
+    // O PIX de 500 casa com o PIX do banco; o saldo MP de 500 cobre 500 dos 1.000 do cartão: pendente 500, a 3% = 15.
+    assert.deepEqual(await estimaMod.estimativaDoVendedor(a.grupoId, vendA, PERIODO, tx), { desconto: 15, vendasPendentes: 1, semTaxa: [] })
+  })
+})
+
+test('PIX de outra Conta ligado à venda não entra: sem o PIX do próprio grupo, o saldo MP vai para o PIX e o cartão fica pendente de 1.000', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const { a, b, vendA, modeloId } = await semear(tx)
+    const venda = await semearVendaMoto(tx, { lojaId: a.lojaId, usuarioId: vendA, modeloId, em: EM }, mista, { valor: 1500 })
+    await semearLinhaDaMaquininha(tx, a.grupoId, { valor: 500, alvo: { tipo: 'moto', id: venda }, tipo: 'saldo_mp' })
+    await semearPixRecebido(tx, b.grupoId, { valor: 500, vinculado: { venda, valorBruto: 500, custoPix: 0 } })
+    // Se o PIX de B casasse, o cartão teria 500 coberto e a estimativa seria 15. Aqui é 1.000 pendente a 3% = 30.
+    assert.deepEqual(await estimaMod.estimativaDoVendedor(a.grupoId, vendA, PERIODO, tx), { desconto: 30, vendasPendentes: 1, semTaxa: [] })
   })
 })

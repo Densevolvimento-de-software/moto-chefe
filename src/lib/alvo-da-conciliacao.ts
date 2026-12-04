@@ -43,8 +43,9 @@ export function estornosDoAlvo(alvo: AlvoConciliacao) {
     .where(and(eq(colunasQueLigamAoAlvo(alvo).cartao, alvo.id), eq(conciliacoesCartao.status, CARTAO_ESTORNADO)))
 }
 
-// PIX vinculados ao alvo.
-export function pixDoAlvo(alvo: AlvoConciliacao, exec: ExecutorDoAlvo = db) {
+// PIX vinculados ao alvo. `grupoId`: quem lê o alvo de outro lado (a estimativa do vendedor) passa o grupo, e o
+// PIX de outra Conta ligado ao mesmo alvo fica fora da consulta.
+export function pixDoAlvo(alvo: AlvoConciliacao, exec: ExecutorDoAlvo = db, grupoId?: string) {
   // Fonte única desde 15/09/2026: o PIX do ValidaPix saiu junto com a
   // integração. Venda de antes de julho/2026, cujo pagamento só existia lá,
   // aparece aqui sem PIX — o dado está em
@@ -64,7 +65,7 @@ export function pixDoAlvo(alvo: AlvoConciliacao, exec: ExecutorDoAlvo = db) {
       custoPixTaxa:  pixRecebimentosMcp.custoPixTaxa,
     })
     .from(pixRecebimentosMcp)
-    .where(eq(coluna, alvo.id))
+    .where(and(eq(coluna, alvo.id), grupoId ? eq(pixRecebimentosMcp.grupoId, grupoId) : undefined))
 }
 
 // Pagamentos do alvo, só se ele for de uma loja do grupo ativo (escopo dentro da consulta). `travar`: dentro de uma
