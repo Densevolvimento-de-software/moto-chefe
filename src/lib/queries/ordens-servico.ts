@@ -194,6 +194,7 @@ export async function mecanicosComOSNasLojas(contaId: string, lojaIds: string[])
       id: usuarios.id,
       nome: usuarios.nome,
       grupoDaLoja: grupoDoCadastro.id,
+      grupoDaLojaNome: grupoDoCadastro.nome,
       gruposAcesso: usuarios.gruposAcesso,
       grupoDaOSId: grupos.id,
       grupoDaOSNome: grupos.nome,

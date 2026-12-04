@@ -19,14 +19,17 @@ export type AtribuidoDaOS = {
   id: string
   nome: string
   grupoDaLoja: string | null
+  grupoDaLojaNome: string | null
   gruposAcesso: string[]
   grupoDaOSId: string
   grupoDaOSNome: string
 }
 
+// O grupo da loja do cadastro sai mesmo fora da visão de quem lista: a consulta já o limita à Conta.
 export function atribuidosComGrupo(linhas: AtribuidoDaOS[], grupos: GrupoVisivel[]): MecanicoDoFiltro[] {
   return linhas.map(l => {
-    const grupo = grupoDoAtribuido(l, { id: l.grupoDaOSId, nome: l.grupoDaOSNome }, grupos)
+    const doCadastro = l.grupoDaLoja && l.grupoDaLojaNome ? [{ id: l.grupoDaLoja, nome: l.grupoDaLojaNome }] : []
+    const grupo = grupoDoAtribuido(l, { id: l.grupoDaOSId, nome: l.grupoDaOSNome }, [...doCadastro, ...grupos])
     return { id: l.id, nome: l.nome, grupoId: grupo.id, grupoNome: grupo.nome }
   })
 }

@@ -74,9 +74,14 @@ test('quando todas as pessoas listadas são de um grupo só, ninguém sai com o 
   assert.deepEqual(nomes, ['Ana', 'Bia'])
 })
 
-const atribuido = (id: string, grupoDaLoja: string | null, gruposAcesso: string[], grupoDaOSId: string, grupoDaOSNome: string) =>
-  ({ id, nome: id, grupoDaLoja, gruposAcesso, grupoDaOSId, grupoDaOSNome })
+const atribuido = (id: string, grupoDaLoja: string | null, gruposAcesso: string[], grupoDaOSId: string, grupoDaOSNome: string, grupoDaLojaNome: string | null = null) =>
+  ({ id, nome: id, grupoDaLoja, grupoDaLojaNome, gruposAcesso, grupoDaOSId, grupoDaOSNome })
 const gruposVisiveis = [{ id: 'g1', nome: 'Grupo A' }, { id: 'g2', nome: 'Grupo B' }]
+
+test('atribuído com loja de grupo que quem lista não vê sai com o nome desse grupo (mesma Conta)', () => {
+  const [linha] = atribuidosComGrupo([atribuido('a', 'g9', [], 'g1', 'Grupo A', 'Grupo I')], gruposVisiveis)
+  assert.deepEqual({ grupoId: linha.grupoId, grupoNome: linha.grupoNome }, { grupoId: 'g9', grupoNome: 'Grupo I' })
+})
 
 test('atribuído sem loja sai com o grupo de grupos_acesso, não com o da loja da OS', () => {
   const [linha] = atribuidosComGrupo([atribuido('a', null, ['g2'], 'g1', 'Grupo A')], gruposVisiveis)

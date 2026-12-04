@@ -452,12 +452,12 @@ test('mecânico sem loja atribuído a OS sai com o grupo da loja da OS', async (
   assert.equal(entrada.nome, `mecSemLoja (${grupoNomeA2})`)
 })
 
-test('aux_adm de um grupo: mecânico sem loja, de grupos_acesso do A2 e com OS na loja do A, sai com o grupo dele (A2); o cadastrado do A sai com o A', async () => {
+test('sócio com a loja A escolhida: mecânico sem loja, de grupos_acesso do A2 e com OS na loja do A, sai com o grupo dele (A2); o cadastrado do A sai com o A', async () => {
   const db = p.db()
   const mecDoA2SemLoja = await semearUsuario(db, { ...A, grupoId: grupoA2 }, { papel: 'mecanico', rotulo: 'mecDoA2SemLoja', semLoja: true, comGrupo: true, comConta: true })
   await idDoInsert(db, sql`insert into ordens_servico (loja_id, aberta_por, descricao, mecanico_id) values (${A.lojaId}, ${auxId}, 'OS de mecânico do A2 sem loja', ${mecDoA2SemLoja}) returning id`)
   const nomeDoGrupoA = (await execRows(sql`select nome from grupos where id = ${A.grupoId}`))[0].nome
-  const arvore = await telaDe(sessaoDe(A, 'aux_adm', auxId, { lojaId: A.lojaId }), A.grupoId)
+  const arvore = await telaDe(socioA(), A.grupoId, { loja: A.lojaId })
   const nomes = Object.fromEntries(filtroMecanicos(arvore).map(m => [m.id, m.nome]))
   assert.equal(nomes[mecDoA2SemLoja], `mecDoA2SemLoja (${grupoNomeA2})`, 'sai com o grupo de grupos_acesso, não com o da loja da OS')
   assert.equal(nomes[mecA1], `mecA1 (${nomeDoGrupoA})`, 'o cadastrado do A sai com o A')
