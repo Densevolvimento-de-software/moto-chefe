@@ -79,15 +79,15 @@ async function prontoParaEmitir(grupoId: string, empresa: string) {
 }
 
 /** Outro grupo da mesma Conta: o que comprou a moto (#552), pronto para emitir. */
-async function outroGrupo(contaId: string) {
+async function outroGrupo(contaId: string, pronto = true) {
   const empresa = `empresa-sintetica-${randomUUID()}`
   const cnpj = randomUUID().replace(/\D/g, '').padEnd(14, '0').slice(0, 14)
   const { grupoId } = await semearGrupo(db, contaId, { prefixo: 'NF535', nome: randomUUID(), cnpj })
-  await prontoParaEmitir(grupoId, empresa)
+  if (pronto) await prontoParaEmitir(grupoId, empresa)
   return { grupoId, empresa }
 }
 
-type Cenario = Base & { suffix: string; empresa: string; motoId: string; saleId: string; vendedorId: string }
+type Cenario = Base & { suffix: string; empresa: string; motoId: string; saleId: string; vendedorId: string; operadorId: string }
 
 /** Uma Conta com uma moto vendida na loja, um operador que fez a venda e um vendedor da loja com a permissão de NF. */
 async function cenario(): Promise<Cenario> {
@@ -112,7 +112,7 @@ async function cenario(): Promise<Cenario> {
     values (${pedidoId}, ${motoId}, ${base.lojaId}, ${operadorId}, ${operadorId}, 'Comprador sintético', '35281765043',
       'Rua Comprador', '10', 'Centro', 'Varginha', 'MG', '37000000', 1000, 'dinheiro',
       '[{"tipo":"dinheiro","valor":1000}]'::jsonb, now()) returning id`)
-  return { ...base, suffix, empresa, motoId, saleId, vendedorId }
+  return { ...base, suffix, empresa, motoId, saleId, vendedorId, operadorId }
 }
 
 /** Nota Gateway mockada na fronteira: registra o que o MOVA enviaria; a consulta só acha o id já enviado. */
@@ -247,6 +247,21 @@ test('moto comprada por outro CNPJ: a função liberada só na loja não basta; 
   assert.deepEqual(empresas, [entrada.empresa], 'sai pelo CNPJ que comprou a moto')
 })
 
+test('grupo que comprou a moto e ainda não emite: o vendedor recebe a mesma frase que a administração', async () => {
+  const f = await cenario()
+  const entrada = await outroGrupo(f.contaId, false)
+  await db.execute(sql`update contas set transferencia_entre_grupos = true where id = ${f.contaId}`)
+  await db.execute(sql`update motos set grupo_entrada_id = ${entrada.grupoId} where id = ${f.motoId}`)
+  await ligarChave(f.grupoId)
+  await ligarChave(entrada.grupoId)
+  logado(f.vendedorId)
+  const doVendedor = erroDe(await actions.previsualizarNfePropriaAction(f.motoId))
+  logado(f.operadorId)
+  const daAdministracao = erroDe(await actions.previsualizarNfePropriaAction(f.motoId))
+  assert.match(doVendedor, /ainda não está pronto para emitir/)
+  assert.equal(doVendedor, daAdministracao)
+})
+
 test('lista do vendedor: a venda da moto de outro CNPJ só ganha o botão com a função liberada também no grupo que comprou', async () => {
   const f = await cenario()
   const entrada = await outroGrupo(f.contaId)
@@ -318,6 +333,25 @@ test('notas da venda: venda de outra loja do mesmo grupo responde igual a venda 
   const daIrma = erroDe(await actions.notasDaVendaAction(f.saleId))
   assert.equal(daIrma, 'Venda não encontrada')
   assert.equal(daIrma, erroDe(await actions.notasDaVendaAction(naoExiste)))
+})
+
+test('CEST, NCM e ficha são da administração: o vendedor não grava a ficha nem reenvia com NCM diferente, e nada sai', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  const { payloads } = network()
+  logado(f.vendedorId)
+  assert.equal((await emitir(f.motoId)).ok, true)
+  const cestDe = async () => (await execRows(sql`select cest from motos_fiscal where moto_id = ${f.motoId}`))[0].cest
+  const cestAntes = await cestDe()
+  const enviadasAntes = payloads.length
+  assert.match(erroDe(await actions.salvarCestMotoAction(f.motoId, '2600200')), /^Sem permissão/)
+  assert.equal(await cestDe(), cestAntes)
+  const fiscalDe = async () => (await execRows(sql`select ncm, cest, x_prod from motos_fiscal where moto_id = ${f.motoId}`))[0]
+  const fiscalAntes = await fiscalDe()
+  assert.match(erroDe(await actions.salvarFichaMotoAction(f.motoId, { xProd: 'OUTRA DESCRICAO', ncm: '99999999', cest: '2600200', unidade: 'UN', origem: '0' })), /^Sem permissão/)
+  assert.deepEqual(await fiscalDe(), fiscalAntes)
+  assert.equal(erroDe(await actions.corrigirEReenviarNfAction(f.motoId, { moto: { ncm: '99999999', cest: cestAntes ?? '' } })), 'NCM e CEST são corrigidos pela administração.')
+  assert.equal(payloads.length, enviadasAntes)
 })
 
 test('carta de correção e inutilização seguem com a administração: o vendedor com permissão recebe "Sem permissão" e nada sai', async () => {

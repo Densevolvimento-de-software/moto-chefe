@@ -1,7 +1,40 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { MENSAGEM_PEDIDO_INVALIDO } from './liberacao-gradual-mudanca'
-import { MENSAGEM_SO_VENDEDOR, podeReceberPermissaoNfSaida, recusaDaVendaParaVendedor, recusaDoAlvoNfSaida, recusaDoPedidoNfSaida, vendasComNfDoVendedor } from './nf-saida-vendedor'
+import { MENSAGEM_SO_VENDEDOR, podeReceberPermissaoNfSaida, recusaCorrecaoDoVendedor, recusaDaVendaParaVendedor, recusaDoAlvoNfSaida, recusaDoPedidoNfSaida, vendasComNfDoVendedor } from './nf-saida-vendedor'
+
+// Reenvio do vendedor: só a IE do comprador muda; NCM e CEST e o resto do comprador são da administração (a confirmar com o Luis).
+const atuais = {
+  comprador: {
+    clienteNome: 'Ana Souza', clienteCpf: '12345678909', clienteCep: '37000000', clienteLogradouro: 'Rua A', clienteNumero: '10',
+    clienteComplemento: null, clienteBairro: 'Centro', clienteCidade: 'Uberlândia', clienteEstado: 'MG',
+    clienteIndicadorIe: '9', clienteInscricaoEstadual: null,
+  },
+  moto: { ncm: '87116000', cest: '2600100' },
+}
+
+test('reenvio do vendedor: mudar só a IE do comprador passa; igual ao cadastro também', () => {
+  const soIe = { comprador: { ...atuais.comprador, clienteIndicadorIe: '1', clienteInscricaoEstadual: '123456789' }, moto: atuais.moto }
+  assert.equal(recusaCorrecaoDoVendedor(soIe, atuais), null)
+  assert.equal(recusaCorrecaoDoVendedor({ comprador: atuais.comprador, moto: atuais.moto }, atuais), null)
+  assert.equal(recusaCorrecaoDoVendedor({ ieComprador: { clienteIndicadorIe: '1', clienteInscricaoEstadual: '123' } }, atuais), null, 'denegada: só a IE')
+})
+
+test('reenvio do vendedor: NCM ou CEST diferente do cadastro recebe a frase da administração', () => {
+  const frase = 'NCM e CEST são corrigidos pela administração.'
+  assert.equal(recusaCorrecaoDoVendedor({ comprador: atuais.comprador, moto: { ncm: '87119999', cest: '2600100' } }, atuais), frase)
+  assert.equal(recusaCorrecaoDoVendedor({ comprador: atuais.comprador, moto: { ncm: '87116000', cest: '2600200' } }, atuais), frase)
+})
+
+test('reenvio do vendedor: nome, CPF ou endereço diferente do cadastro recebe a frase de só IE', () => {
+  const frase = 'Só a inscrição estadual do comprador muda aqui; o resto do cadastro é com a administração.'
+  assert.equal(recusaCorrecaoDoVendedor({ comprador: { ...atuais.comprador, clienteNome: 'Outra Pessoa' }, moto: atuais.moto }, atuais), frase)
+  assert.equal(recusaCorrecaoDoVendedor({ comprador: { ...atuais.comprador, clienteLogradouro: 'Rua B' }, moto: atuais.moto }, atuais), frase)
+})
+
+test('reenvio do vendedor: vazio e nulo contam como igual, para a tela não recusar o que não mudou', () => {
+  assert.equal(recusaCorrecaoDoVendedor({ comprador: { ...atuais.comprador, clienteComplemento: '' }, moto: atuais.moto }, atuais), null)
+})
 
 test('pedido sim ou não passa; qualquer outro valor recebe "Pedido inválido"', () => {
   assert.equal(recusaDoPedidoNfSaida(true), null)

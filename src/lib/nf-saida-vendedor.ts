@@ -3,6 +3,25 @@
 
 import { MENSAGEM_PEDIDO_INVALIDO } from './liberacao-gradual-mudanca'
 
+import type { CorrecaoNf } from './notagateway/correcao'
+
+const MENSAGEM_NCM_CEST_DA_ADMINISTRACAO = 'NCM e CEST são corrigidos pela administração.'
+const MENSAGEM_SO_IE_DO_COMPRADOR = 'Só a inscrição estadual do comprador muda aqui; o resto do cadastro é com a administração.'
+// A confirmar com o Luis (#535): hoje o vendedor corrige só a IE do comprador.
+const CAMPOS_DO_COMPRADOR_DO_VENDEDOR: readonly string[] = ['clienteIndicadorIe', 'clienteInscricaoEstadual']
+
+const iguais = (a: unknown, b: unknown) => String(a ?? '') === String(b ?? '')
+
+/** Recusa o que o vendedor muda no reenvio além da IE do comprador. Campo igual ao cadastro não conta. */
+export function recusaCorrecaoDoVendedor(correcao: CorrecaoNf, atuais: Required<Pick<CorrecaoNf, 'comprador' | 'moto'>>): string | null {
+  const moto = correcao.moto
+  if (moto && !(iguais(moto.ncm, atuais.moto.ncm) && iguais(moto.cest, atuais.moto.cest))) return MENSAGEM_NCM_CEST_DA_ADMINISTRACAO
+  const doCadastro = atuais.comprador as Record<string, unknown>
+  const mudouOutroCampo = Object.entries(correcao.comprador ?? {}).some(([campo, valor]) =>
+    !CAMPOS_DO_COMPRADOR_DO_VENDEDOR.includes(campo) && !iguais(valor, doCadastro[campo]))
+  return mudouOutroCampo ? MENSAGEM_SO_IE_DO_COMPRADOR : null
+}
+
 const PAPEL_COM_PERMISSAO_NF_SAIDA = 'vendedor'
 export const MENSAGEM_SO_VENDEDOR = 'Só vendedor recebe a permissão de NF de saída'
 

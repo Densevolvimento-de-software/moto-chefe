@@ -10,7 +10,7 @@ import { faltasParaEmitir, grupoEmissorDaVenda } from '@/lib/notagateway/grupo-e
 import { liberadaParaGrupo, liberadaParaLoja } from '@/lib/liberacao-gradual'
 import { CHAVE_NF_SAIDA_VENDEDOR } from '@/lib/liberacao-gradual-lista'
 import { MENSAGEM_LIBERACAO_DESLIGADA } from '@/lib/liberacao-gradual-regra'
-import { podeReceberPermissaoNfSaida, recusaDaVendaParaVendedor, type RecusaDaVendaNf } from '@/lib/nf-saida-vendedor'
+import { podeReceberPermissaoNfSaida, recusaCorrecaoDoVendedor, recusaDaVendaParaVendedor, type RecusaDaVendaNf } from '@/lib/nf-saida-vendedor'
 import { configDaNotaExistente } from '@/lib/notagateway/emissor-da-nota'
 import { lojaNoEscopo } from '@/lib/conta'
 import { vendasComCertificadoBateria } from '@/lib/queries/certificado-bateria'
@@ -158,6 +158,18 @@ export type PreviaNfe =
       nfAnoRevisao: boolean
       observacaoDados: DadosObservacaoMoto
     }
+
+/** Valores atuais do cadastro, que a nota recusada corrige. A prévia e o reenvio leem daqui. */
+const correcaoAtualDe = (e: Pick<Awaited<ReturnType<typeof montarEmissao>>, 'venda' | 'ficha'>): Required<Pick<CorrecaoNf, 'comprador' | 'moto'>> => ({
+  comprador: {
+    clienteNome: e.venda.clienteNome, clienteCpf: e.venda.clienteCpf,
+    clienteCep: e.venda.clienteCep, clienteLogradouro: e.venda.clienteLogradouro, clienteNumero: e.venda.clienteNumero,
+    clienteComplemento: e.venda.clienteComplemento, clienteBairro: e.venda.clienteBairro,
+    clienteCidade: e.venda.clienteCidade, clienteEstado: e.venda.clienteEstado,
+    clienteIndicadorIe: e.venda.clienteIndicadorIe, clienteInscricaoEstadual: e.venda.clienteInscricaoEstadual,
+  },
+  moto: { ncm: e.ficha?.ncm ?? '', cest: e.ficha?.cest ?? '' },
+})
 
 const avisoEmissor = (e: { nome: string; cnpj: string }) => `A NF desta moto sai pelo CNPJ de ${e.nome} (${formatarCpfCnpj(e.cnpj)})`
 
@@ -441,16 +453,7 @@ export async function previsualizarNfePropriaAction(motoId: string): Promise<Pre
       anosAnteriores: anosDaObservacao(observacaoDoPayload(recusa)),
       resumo,
       notas,
-      correcao: {
-        comprador: {
-          clienteNome: e.venda.clienteNome, clienteCpf: e.venda.clienteCpf,
-          clienteCep: e.venda.clienteCep, clienteLogradouro: e.venda.clienteLogradouro, clienteNumero: e.venda.clienteNumero,
-          clienteComplemento: e.venda.clienteComplemento, clienteBairro: e.venda.clienteBairro,
-          clienteCidade: e.venda.clienteCidade, clienteEstado: e.venda.clienteEstado,
-          clienteIndicadorIe: e.venda.clienteIndicadorIe, clienteInscricaoEstadual: e.venda.clienteInscricaoEstadual,
-        },
-        moto: { ncm: e.ficha?.ncm ?? '', cest: e.ficha?.cest ?? '' },
-      },
+      correcao: correcaoAtualDe(e),
       podeConfigurarFiscal: podeConfigurarFiscal(usuario.papel),
       avisoEmissor: e.emissor.outroCnpj ? avisoEmissor(e.emissor) : null,
       nfAnoRevisao: e.nfAnoRevisao,
@@ -519,6 +522,11 @@ export async function corrigirEReenviarNfAction(
   try {
     const usuario = await exigirPapelEmissao('corrigir')
     const e = await montarEmissao(motoId, usuario)
+    // Quem não é administração reenvia só a IE do comprador (a confirmar com o Luis, #535).
+    if (!podeOperarNfSaida(usuario.papel)) {
+      const recusa = recusaCorrecaoDoVendedor(correcao, correcaoAtualDe(e))
+      if (recusa) return { ok: false, error: recusa }
+    }
     const r = conferirRenave(e.renaveExigido, renave)
     if (!r.ok) return r
     const t = operacaoExigeEntrega(r.dados?.tipoOperacao) ? validarDadosTransporte(transporte) : null
