@@ -10,7 +10,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { criarUsuarioAction, editarUsuarioAction, excluirUsuarioAction, alternarAtivoUsuarioAction, concederNfSaidaAction } from '../actions'
-import { PAPEL_COM_PERMISSAO_NF_SAIDA } from '@/lib/nf-saida-vendedor'
+import { podeReceberPermissaoNfSaida } from '@/lib/nf-saida-vendedor'
 import { ModulosPicker } from './modulos-picker'
 import { CargosDialog, type CargoDaConta } from './cargos-dialog'
 import { cargosDoAlvo } from '@/lib/cargos-opcoes'
@@ -313,7 +313,7 @@ function FormUsuario({
               </select>
             </div>
           )}
-          {papel === PAPEL_COM_PERMISSAO_NF_SAIDA && inicial?.nfSaidaLiberada && (
+          {podeReceberPermissaoNfSaida(papel) && inicial?.nfSaidaLiberada && (
             <div className="sm:col-span-2">
               {caixa(emiteNf, alternarNfSaida, 'Pode emitir e ver a NF de saída', enviandoNf, {
                 descricao: 'Vale nas vendas da loja deste usuário. Cancelar, carta de correção e inutilizar continuam com a administração. Marcar ou desmarcar vale na hora.',

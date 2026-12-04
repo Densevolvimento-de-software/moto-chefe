@@ -3,7 +3,7 @@
 
 import { MENSAGEM_PEDIDO_INVALIDO } from './liberacao-gradual-mudanca'
 
-export const PAPEL_COM_PERMISSAO_NF_SAIDA = 'vendedor'
+const PAPEL_COM_PERMISSAO_NF_SAIDA = 'vendedor'
 export const MENSAGEM_SO_VENDEDOR = 'Só vendedor recebe a permissão de NF de saída'
 
 /** O pedido diz sim (true) ou não (false). Qualquer outro valor é pedido forjado ou defeito da tela. */
@@ -11,7 +11,12 @@ export function recusaDoPedidoNfSaida(ligado: unknown): string | null {
   return typeof ligado === 'boolean' ? null : MENSAGEM_PEDIDO_INVALIDO
 }
 
+/** Quem pode receber a permissão. A tela e o servidor perguntam aqui, para não decidir de jeitos diferentes. */
+export function podeReceberPermissaoNfSaida(papel: string): boolean {
+  return papel === PAPEL_COM_PERMISSAO_NF_SAIDA
+}
+
 /** Só o vendedor recebe a permissão. O papel vem do banco, nunca do pedido. */
 export function recusaDoAlvoNfSaida(papel: string): string | null {
-  return papel === PAPEL_COM_PERMISSAO_NF_SAIDA ? null : MENSAGEM_SO_VENDEDOR
+  return podeReceberPermissaoNfSaida(papel) ? null : MENSAGEM_SO_VENDEDOR
 }

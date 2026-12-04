@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { MENSAGEM_PEDIDO_INVALIDO } from './liberacao-gradual-mudanca'
-import { MENSAGEM_SO_VENDEDOR, recusaDoAlvoNfSaida, recusaDoPedidoNfSaida } from './nf-saida-vendedor'
+import { MENSAGEM_SO_VENDEDOR, podeReceberPermissaoNfSaida, recusaDoAlvoNfSaida, recusaDoPedidoNfSaida } from './nf-saida-vendedor'
 
 test('pedido sim ou não passa; qualquer outro valor recebe "Pedido inválido"', () => {
   assert.equal(recusaDoPedidoNfSaida(true), null)
@@ -15,5 +15,12 @@ test('só o vendedor passa; os demais papéis recebem a frase de só vendedor', 
   assert.equal(recusaDoAlvoNfSaida('vendedor'), null)
   for (const papel of ['mecanico', 'aux_adm', 'admin_socio', 'motorista']) {
     assert.equal(recusaDoAlvoNfSaida(papel), MENSAGEM_SO_VENDEDOR, papel)
+  }
+})
+
+test('a tela pergunta podeReceber: só o vendedor é verdadeiro', () => {
+  assert.equal(podeReceberPermissaoNfSaida('vendedor'), true)
+  for (const papel of ['mecanico', 'aux_adm', 'admin_socio', 'motorista']) {
+    assert.equal(podeReceberPermissaoNfSaida(papel), false, papel)
   }
 })
