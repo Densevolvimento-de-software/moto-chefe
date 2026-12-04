@@ -441,13 +441,13 @@ test('enquanto o envio não volta, o checkbox fica desabilitado (#533)', async (
   assert.equal(checkboxNf()?.checked, true)
 })
 
-test('falha de conexão ao alterar a NF mostra a frase de conexão, sem o texto cru (#533)', async () => {
+test('falha de rede ao alterar a NF mostra a frase de falha de rede, sem o texto cru (#533)', async () => {
   erroNf = new TypeError('Failed to fetch')
   await montar('admin_geral', [vendedorLiberado])
   await abrirVendedor('Ana Vendas')
   await clicar(checkboxNf())
   const texto = dom.window.document.body.textContent ?? ''
-  assert.ok(texto.includes('Sem conexão com a internet agora. Confira a conexão e tente de novo.'), 'frase de conexão na tela')
+  assert.ok(texto.includes('Não deu para confirmar se salvou. Recarregue a tela para conferir.'), 'frase de falha de rede na tela')
   assert.ok(!texto.includes('Failed to fetch'), 'o texto cru do erro não aparece')
   assert.equal(checkboxNf()?.checked, false, 'sem resposta do servidor, o controle volta ao que estava')
 })
