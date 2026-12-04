@@ -285,3 +285,18 @@ test('Conta B: mecânico da A atribuído a OS da loja da B fica fora (guard do u
   assert.ok(donos.includes(mecB), 'controle: o mecânico da B aparece na loja da B')
   assert.ok(!donos.includes(mecA1), 'o mecânico da A não aparece, mesmo atribuído a OS da loja da B')
 })
+
+test('aux de grupo marcado: mecânico de outra loja do grupo, atribuído a OS da loja própria, sai com o grupo no nome', async () => {
+  const db = p.db()
+  const lojaPropria = await semearLoja(db, A.grupoId, `${P} Loja própria do aux marcado`)
+  const lojaOutra = await semearLoja(db, A.grupoId, `${P} Loja outra do mecânico marcado`)
+  const auxDaPropria = await semearUsuario(db, { ...A, lojaId: lojaPropria }, { papel: 'aux_adm', rotulo: 'auxMarcado', comConta: true })
+  const mecOutra = await semearUsuario(db, { ...A, lojaId: lojaOutra }, { papel: 'mecanico', rotulo: 'mecOutraMarcado', comConta: true })
+  await idDoInsert(db, sql`insert into ordens_servico (loja_id, aberta_por, descricao, mecanico_id) values (${lojaPropria}, ${auxDaPropria}, 'OS sintética', ${mecOutra}) returning id`)
+  const aux = { id: auxDaPropria, papel: 'aux_adm', lojaId: lojaPropria, gruposAcesso: [grupoA2], contaId: A.contaId, grupoLiberado: null, papeisExtras: [] }
+  const arvore = await telaDe(aux, A.grupoId)
+  const nomeDoGrupoA = (await execRows(sql`select nome from grupos where id = ${A.grupoId}`))[0].nome
+  const entrada = filtroMecanicos(arvore).find(m => m.id === mecOutra)
+  assert.ok(entrada, 'o mecânico atribuído a OS da loja própria está no filtro')
+  assert.ok(entrada.nome.includes(nomeDoGrupoA), `rótulo sem o grupo: "${entrada.nome}"`)
+})
