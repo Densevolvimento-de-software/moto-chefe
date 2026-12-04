@@ -379,6 +379,27 @@ test('controle de NF de saída some quando o grupo da loja não está liberado (
   assert.equal(checkboxNf(), null)
 })
 
+// Abre o select "Função" e escolhe a opção como no navegador: o pressionar vem antes do clique.
+async function escolherFuncao(texto: string) {
+  const { act } = await import('react')
+  const campo = [...document.querySelectorAll('label')].find(l => l.textContent?.trim() === 'Função')?.parentElement?.querySelector('[data-slot="select-trigger"]')
+  await clicar(campo)
+  await act(async () => { await new Promise(r => setTimeout(r, 30)) })
+  const opcao = [...document.querySelectorAll('[role="option"]')].find(o => (o.textContent ?? '').trim() === texto)
+  assert.ok(opcao, `opção ${texto} não encontrada`)
+  await act(async () => { opcao.dispatchEvent(new dom.window.Event('pointerdown', { bubbles: true })) })
+  await clicar(opcao)
+}
+
+test('trocar a função no formulário sem salvar não mostra o controle: vale o papel gravado (#533)', async () => {
+  const { rotuloDoPapelGravado } = await import('@/lib/rotulo-do-papel')
+  await montar('admin_geral', [{ ...vendedorLiberado, nome: 'Mário Mecânico', papel: 'mecanico' }])
+  await abrirVendedor('Mário Mecânico')
+  assert.ok(!checkboxNf(), 'mecânico gravado: sem controle, mesmo em grupo liberado')
+  await escolherFuncao(rotuloDoPapelGravado('vendedor'))
+  assert.ok(!checkboxNf(), 'vendedor só no formulário, sem salvar: o servidor ainda vê mecânico')
+})
+
 test('marcar concede na hora e o checkbox só mostra marcado depois da resposta do servidor (#533)', async () => {
   concedidas.length = 0
   respostaNf = Promise.resolve({ ok: true })
