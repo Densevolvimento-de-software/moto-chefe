@@ -217,9 +217,13 @@ async function montarEmissao(motoId: string, usuario: Usuario) {
   // A permissão é na loja da venda; o grupo que emite é o que comprou a moto (#552).
   await exigirGrupo(usuario, emissor.grupoDaLojaId)
   const grupoId = emissor.grupoId
-  if (emissor.outroCnpj) {
-    const faltas = await faltasParaEmitir(grupoId)
-    if (faltas.length) throw new Error(`${avisoEmissor(emissor)}, que ainda não está pronto para emitir: ${faltas.join(' e ')}. ${complementoDeConfiguracao(podeOperarNfSaida(usuario.papel))}`)
+  // O que falta (A1, empresa na Nota Gateway) é dito antes de qualquer gravação, para o grupo próprio também (#535, critério 8; #553).
+  const faltas = await faltasParaEmitir(grupoId)
+  if (faltas.length) {
+    const complemento = complementoDeConfiguracao(podeOperarNfSaida(usuario.papel))
+    throw new Error(emissor.outroCnpj
+      ? `${avisoEmissor(emissor)}, que ainda não está pronto para emitir: ${faltas.join(' e ')}. ${complemento}`
+      : `A emissão pelo MOVA deste grupo não está pronta: ${faltas.join(' e ')}. ${complemento}`)
   }
   const cfg = await configNotaGateway(grupoId)
   if (!cfg) throw new Error(`Emissão pelo MOVA não configurada para este grupo. ${complementoDeConfiguracao(podeOperarNfSaida(usuario.papel))}`)

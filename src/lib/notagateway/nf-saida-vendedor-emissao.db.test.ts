@@ -606,8 +606,19 @@ test('grupo da própria loja sem configuração de emissão: o vendedor recebe "
   await db.execute(sql`delete from notagateway_config where grupo_id = ${f.grupoId}`)
   logado(f.vendedorId)
   const { payloads } = network()
-  assert.equal(erroDe(await emitir(f.motoId)), 'Emissão pelo MOVA não configurada para este grupo. Peça à administração')
+  assert.equal(erroDe(await emitir(f.motoId)), 'A emissão pelo MOVA deste grupo não está pronta: sem empresa na Nota Gateway. Peça à administração')
   assert.equal(payloads.length, 0)
+})
+
+test('grupo da própria loja sem certificado A1 válido: a mensagem diz o que falta e pede à administração, e nada sai (critério 8)', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  await db.execute(sql`delete from certificados_digitais where grupo_id = ${f.grupoId}`)
+  logado(f.vendedorId)
+  const { payloads } = network()
+  assert.equal(erroDe(await emitir(f.motoId)), 'A emissão pelo MOVA deste grupo não está pronta: sem certificado A1 válido. Peça à administração')
+  assert.equal(payloads.length, 0)
+  assert.equal(await notasGravadas(f.saleId), 0)
 })
 
 test('carta, lista de cartas e ficha seguem com a administração: o vendedor recebe "Sem permissão"; inutilizar recusa como nota inexistente; nada sai', async () => {
