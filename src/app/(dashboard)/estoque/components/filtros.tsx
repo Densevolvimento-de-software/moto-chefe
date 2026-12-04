@@ -23,6 +23,8 @@ type Props = {
   lojas: Loja[]
   modelos: Modelo[]
   cores: string[]
+  /** Lojas escolhidas na URL, já validadas pela página (filtroDeLoja): nunca o parâmetro cru. */
+  lojasEscolhidas: string[]
   lojaIdDefault: string | null
   chassiInicial: string
 }
@@ -32,7 +34,7 @@ function parse(param: string | null): string[] {
   return param.split(',').filter(Boolean)
 }
 
-export function EstoqueFiltros({ lojas, modelos, cores, lojaIdDefault, chassiInicial }: Props) {
+export function EstoqueFiltros({ lojas, modelos, cores, lojasEscolhidas, lojaIdDefault, chassiInicial }: Props) {
   const router = useRouter()
   const pathname = usePathname()
   const searchParams = useSearchParams()
@@ -53,10 +55,9 @@ export function EstoqueFiltros({ lojas, modelos, cores, lojaIdDefault, chassiIni
     return () => { if (debounceRef.current) clearTimeout(debounceRef.current) }
   }, [chassi])
 
-  // Lê os filtros atuais da URL
-  // loja: sem param → usa o default do usuário (não-admin), ou vazio (admin)
-  const lojaParam    = searchParams.get('loja')
-  const lojasSel     = lojaParam !== null ? parse(lojaParam) : (lojaIdDefault ? [lojaIdDefault] : [])
+  // Lê os filtros atuais da URL. Loja: a escolha validada pela página; sem escolha, a loja do próprio
+  // usuário (não-admin), ou nenhuma (admin = todas as lojas do escopo).
+  const lojasSel     = lojasEscolhidas.length > 0 ? lojasEscolhidas : (lojaIdDefault ? [lojaIdDefault] : [])
   const modelosSel   = parse(searchParams.get('modelo'))
   const coresSel     = parse(searchParams.get('cor'))
   const statusSel    = parse(searchParams.get('status'))

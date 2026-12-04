@@ -4,8 +4,9 @@
 import { after, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
-import { apagarContasSemeadas, semearGrupo } from '@/test/semear-conta'
+import { apagarContasSemeadas, semearGrupo, semearLoja } from '@/test/semear-conta'
 import { semearContaComMotos } from '@/test/semear-motos'
+import { ordenado } from '@/test/ordenado'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -18,11 +19,11 @@ process.env.DATABASE_URL = url
 const mocks = [mock.module('next/headers', { namedExports: { cookies: async () => ({ get: () => undefined }) } })]
 
 const P = 'SR474'
-const ordenado = (ids: string[]) => [...ids].sort()
 
 let db: typeof import('@/lib/db')['db']
 let lojasDaTelaDoShowroom: typeof import('@/lib/showroom-lojas')['lojasDaTelaDoShowroom']
 let filtrosDoShowroom: typeof import('@/lib/showroom-filtros')['filtrosDoShowroom']
+let listaDoParametro: typeof import('@/lib/vendas-relatorio')['listaDoParametro']
 let listarMotosDoShowroom: typeof import('@/lib/showroom-motos')['listarMotosDoShowroom']
 let contarCardsDoShowroom: typeof import('@/lib/showroom-contagem')['contarCardsDoShowroom']
 let contaDoGrupoAtivo: typeof import('@/lib/grupo')['contaDoGrupoAtivo']
@@ -38,6 +39,7 @@ let grupoC: Awaited<ReturnType<typeof semearGrupo>>
 before(async () => {
   ;({ db } = await import('@/lib/db'))
   ;({ lojasDaTelaDoShowroom } = await import('@/lib/showroom-lojas'))
+  ;({ listaDoParametro } = await import('@/lib/vendas-relatorio'))
   ;({ filtrosDoShowroom } = await import('@/lib/showroom-filtros'))
   ;({ listarMotosDoShowroom } = await import('@/lib/showroom-motos'))
   ;({ contarCardsDoShowroom } = await import('@/lib/showroom-contagem'))
@@ -66,68 +68,95 @@ after(async () => {
   await (globalThis as { __pgPool?: { end(): Promise<void> } }).__pgPool?.end()
 })
 
-// A mesma função da tela de Estoque e da impressão: a Conta do grupo ativo e o grupo liberado entram no where.
-const motosDaTela = async (params: Parameters<typeof filtrosDoShowroom>[0], usuario: Parameters<typeof contaDoGrupoAtivo>[0] & { grupoLiberado?: string | null }, ids: string[]) =>
-  listarMotosDoShowroom(filtrosDoShowroom(params, usuario, ids), await contaDoGrupoAtivo(usuario), usuario.grupoLiberado ?? null)
+// A mesma função da tela de Estoque e da impressão: a escolha de lojas sai de lojasDaTelaDoShowroom (a mesma que a
+// página usa) e a Conta do grupo ativo e o grupo liberado entram no where.
+const motosDaTela = async (params: Parameters<typeof filtrosDoShowroom>[0], usuario: Parameters<typeof lojasDaTelaDoShowroom>[0] & Parameters<typeof contaDoGrupoAtivo>[0] & { grupoLiberado?: string | null }) => {
+  const tela = await lojasDaTelaDoShowroom(usuario, listaDoParametro(params.loja))
+  return listarMotosDoShowroom(filtrosDoShowroom(params, usuario, tela), await contaDoGrupoAtivo(usuario), usuario.grupoLiberado ?? null)
+}
 
 test('Todas as lojas do sócio de A: motos dos dois grupos, nenhuma da Conta B; os cartões somam a lista', async () => {
-  const { ids } = await lojasDaTelaDoShowroom(a.socio)
-  const motos = await motosDaTela({}, a.socio, ids)
+  const motos = await motosDaTela({}, a.socio)
   assert.deepEqual(ordenado(motos.map(m => m.id)), ordenado([dA1, dA2, dA3]))
   assert.equal(contarCardsDoShowroom(motos).total, 3)
 })
 
 test('URL com loja da Conta B: o sócio de A cai no padrão, e nenhuma moto da B volta', async () => {
-  const { ids } = await lojasDaTelaDoShowroom(a.socio)
-  const motos = await motosDaTela({ loja: b.base.lojaId }, a.socio, ids)
+  const motos = await motosDaTela({ loja: b.base.lojaId }, a.socio)
   assert.ok(!motos.some(m => m.id === dB1))
   assert.deepEqual(ordenado(motos.map(m => m.id)), ordenado([dA1, dA2, dA3]))
 })
 
 test('loja do segundo grupo do sócio, na URL: só as motos dessa loja', async () => {
-  const { ids } = await lojasDaTelaDoShowroom(a.socio)
-  const motos = await motosDaTela({ loja: a.outro.lojaId }, a.socio, ids)
+  const motos = await motosDaTela({ loja: a.outro.lojaId }, a.socio)
   assert.deepEqual(motos.map(m => m.id), [dA2])
 })
 
 test('opções do filtro da tela: as lojas dos dois grupos do sócio, cada uma com o grupo no nome (a impressão usa a mesma lista)', async () => {
-  const { opcoes } = await lojasDaTelaDoShowroom(a.socio)
+  const { opcoes } = await lojasDaTelaDoShowroom(a.socio, [])
   assert.deepEqual(ordenado(opcoes.map(o => o.id)), ordenado([a.base.lojaId, a.outro.lojaId]))
   assert.ok(opcoes.every(o => /\(.+\)$/.test(o.nome)), `sem o grupo no nome: ${opcoes.map(o => o.nome).join(' | ')}`)
 })
 
 test('admin_geral de A: segue no grupo ativo (a loja do segundo grupo não entra)', async () => {
-  const { ids } = await lojasDaTelaDoShowroom(adminA)
-  const motos = await motosDaTela({}, adminA, ids)
+  const motos = await motosDaTela({}, adminA)
   assert.deepEqual(ordenado(motos.map(m => m.id)), ordenado([dA1, dA3]))
 })
 
 test('aux_adm de A: segue no grupo ativo, como antes; a loja do segundo grupo não entra', async () => {
-  const { ids } = await lojasDaTelaDoShowroom(auxA)
+  const { escopo: ids } = await lojasDaTelaDoShowroom(auxA, [])
   assert.deepEqual(ordenado(ids), [a.base.lojaId])
 })
 
 test('loja de grupo da mesma Conta que o sócio não vê, na URL: cai no padrão e a moto dessa loja não volta', async () => {
-  const { ids } = await lojasDaTelaDoShowroom(a.socio)
+  const { escopo: ids } = await lojasDaTelaDoShowroom(a.socio, [])
   assert.ok(!ids.includes(grupoC.lojaId), 'a loja fora dos grupos visíveis não entra na lista')
-  const motos = await motosDaTela({ loja: grupoC.lojaId }, a.socio, ids)
+  const motos = await motosDaTela({ loja: grupoC.lojaId }, a.socio)
   assert.deepEqual(ordenado(motos.map(m => m.id)), ordenado([dA1, dA2, dA3]))
   assert.ok(!motos.some(m => m.id === dC1))
 })
 
 test('grupo liberado de outra Conta (ADR-0019) fica fora da lista de lojas do sócio de A, e a loja dele na URL não traz moto', async () => {
   const socioComLiberado = { ...a.socio, gruposLiberados: [{ grupoId: b.base.grupoId }] }
-  const { ids } = await lojasDaTelaDoShowroom(socioComLiberado)
+  const { escopo: ids } = await lojasDaTelaDoShowroom(socioComLiberado, [])
   assert.ok(!ids.includes(b.base.lojaId), 'a loja do grupo liberado não entra na lista')
-  const motos = await motosDaTela({ loja: b.base.lojaId }, socioComLiberado, ids)
+  const motos = await motosDaTela({ loja: b.base.lojaId }, socioComLiberado)
   assert.ok(!motos.some(m => m.id === dB1))
 })
 
 test('admin_rede da Conta A com o grupo da Conta B liberado na sessão (persona de usuarioDaRede): a tela mostra só esse grupo, nas lojas e nas motos', async () => {
   const adminRede = { id: a.socioId, papel: 'admin_rede', lojaId: a.base.lojaId, gruposAcesso: [], gruposAprovacao: [], categorizaDespesaBanco: false, contaId: a.base.contaId }
   const persona = usuarioDaRede(adminRede, [{ grupoId: b.base.grupoId, contaId: b.base.contaId }], b.base.grupoId)
-  const { ids } = await lojasDaTelaDoShowroom(persona)
+  const { escopo: ids } = await lojasDaTelaDoShowroom(persona, [])
   assert.deepEqual(ids, [b.base.lojaId])
-  const motos = await motosDaTela({}, persona, ids)
+  const motos = await motosDaTela({}, persona)
   assert.deepEqual(motos.map(m => m.id), [dB1])
+})
+
+// Escolha de lojas da tela (lojasDaTelaDoShowroom): a mesma que o filtro mostra e a lista usa.
+test('filtro da tela: loja inativa na URL não vira escolha e não é opção do filtro', async () => {
+  const lojaInativa = await semearLoja(db, a.base.grupoId, `${P} Loja inativa da tela`)
+  await db.execute(sql`update lojas set ativa = false where id = ${lojaInativa}`)
+  const tela = await lojasDaTelaDoShowroom(a.socio, [lojaInativa])
+  assert.deepEqual(tela.escolhidas, [], 'loja inativa cai no padrão')
+  assert.ok(!tela.opcoes.some(o => o.id === lojaInativa), 'loja inativa fora das opções')
+})
+
+test('filtro da tela: loja da Conta B na URL não vira escolha da Conta A', async () => {
+  const tela = await lojasDaTelaDoShowroom(a.socio, [b.base.lojaId])
+  assert.deepEqual(tela.escolhidas, [], 'a loja da Conta B não entra na escolha')
+  assert.ok(!tela.opcoes.some(o => o.id === b.base.lojaId), 'a loja da Conta B não é opção')
+})
+
+test('filtro da tela: loja do segundo grupo escolhida na URL vira escolha e é opção do filtro', async () => {
+  const tela = await lojasDaTelaDoShowroom(a.socio, [a.outro.lojaId])
+  assert.deepEqual(tela.escolhidas, [a.outro.lojaId])
+  assert.ok(tela.opcoes.some(o => o.id === a.outro.lojaId), 'a loja escolhida aparece no filtro')
+})
+
+test('filtro da tela, aux_adm: o filtro traz só as lojas ativas do grupo ativo', async () => {
+  const inativaDoGrupo = await semearLoja(db, a.base.grupoId, `${P} Loja inativa do aux`)
+  await db.execute(sql`update lojas set ativa = false where id = ${inativaDoGrupo}`)
+  const tela = await lojasDaTelaDoShowroom(auxA, [])
+  assert.deepEqual(ordenado(tela.opcoes.map(o => o.id)), [a.base.lojaId], 'a loja inativa do próprio grupo fica fora do filtro')
 })

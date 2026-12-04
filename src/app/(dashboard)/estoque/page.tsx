@@ -1,13 +1,11 @@
 import { redirect } from 'next/navigation'
 // src/app/(dashboard)/estoque/page.tsx
 import Link from 'next/link'
-import { db } from '@/lib/db'
-import { motos } from '@/lib/db/schema'
 import { StatusCards } from './components/status-cards'
 import { MotoTable } from './components/moto-table'
 import { EstoqueFiltros } from './components/filtros'
-import { listarMotosDoShowroom } from '@/lib/showroom-motos'
-import { ehAdminDeLojas } from '@/lib/vendas-relatorio'
+import { listarCoresDoShowroom, listarMotosDoShowroom } from '@/lib/showroom-motos'
+import { ehAdminDeLojas, listaDoParametro } from '@/lib/vendas-relatorio'
 import { listarDemandasComSinalAbertas } from '@/lib/queries/demandas'
 import { getUsuarioLogado, temPapel } from '@/lib/auth'
 import { usuarioPodeAcessar } from '@/lib/navegacao-servidor'
@@ -45,12 +43,13 @@ export default async function EstoquePage({
 
   const isAdmin = ehAdminDeLojas(usuario.papel)
 
-  // Lojas da tela e da impressão (showroom-lojas): admin pela visão de grupos; os outros, pelo grupo ativo.
-  const { opcoes: lojasOpts, ids: lojaIdsDaTela, idsDoGrupoAtivo } = await withTimeout(lojasDaTelaDoShowroom(usuario), 20000)
+  // Lojas da tela e da impressão (showroom-lojas): a lista e a escolha da URL saem de filtroDeLoja (#463).
+  const tela = await withTimeout(lojasDaTelaDoShowroom(usuario, listaDoParametro(params.loja)), 20000)
+  const { opcoes: lojasOpts, escopo: lojaIdsDaTela, idsDoGrupoAtivo } = tela
   const acessoMultiGrupo = isAdmin && await podeTransferirEntreGrupos(usuario)
   const podeAprovarSensivel = await podeAprovarPagamentoSensivelNoGrupoAtivo(usuario)
 
-  const filtros = filtrosDoShowroom(params, usuario, lojaIdsDaTela)
+  const filtros = filtrosDoShowroom(params, usuario, tela)
   const { lojaId: lojaValues, ord, dir } = filtros
 
   // Mesma consulta da impressão: a lista fica dentro da Conta, além da validação do lojaId (AGENTS, Multi-grupo).
@@ -62,7 +61,7 @@ export default async function EstoquePage({
     // o usuário com a exceção multi-grupo vê lojas de todos os grupos aqui. O filtro "Loja" é lojasOpts.
     acessoMultiGrupo ? listarLojasAtivasDaConta(usuario) : listarLojasDoGrupoAtivo(usuario),
     listarModelosDaConta(contaId),
-    db.selectDistinct({ cor: motos.cor }).from(motos).orderBy(motos.cor),
+    listarCoresDoShowroom(contaId, usuario.grupoLiberado),
     listarUsuariosDoGrupo(grupo.id),
     listarUsuariosDoGrupo(grupo.id, { papeis: ['mecanico'] }),
   ]), 20000)
@@ -103,7 +102,8 @@ export default async function EstoquePage({
       <EstoqueFiltros
         lojas={lojasOpts}
         modelos={modelosOpts}
-        cores={coresOpts.map(c => c.cor)}
+        cores={coresOpts}
+        lojasEscolhidas={tela.escolhidas}
         lojaIdDefault={!isAdmin ? (usuario.lojaId ?? null) : null}
         chassiInicial={params.q ?? ''}
       />

@@ -7,6 +7,7 @@ import { precosParaImpressao } from '@/lib/queries/showroom-precos'
 import { filtrosDoShowroom, type ParamsShowroom } from '@/lib/showroom-filtros'
 import { agruparPorModelo } from '@/lib/showroom-impressao'
 import { lojasDaTelaDoShowroom } from '@/lib/showroom-lojas'
+import { listaDoParametro } from '@/lib/vendas-relatorio'
 import { gruposDasLojasImpressas, nomesDasLojasImpressas } from '@/lib/lojas-dos-grupos-visiveis'
 import { disponibilidadeLabel } from '@/lib/estado-moto'
 import { rotuloDoStatus } from '@/lib/status-moto'
@@ -22,11 +23,12 @@ export default async function EstoqueImprimirPage({ searchParams }: { searchPara
 
   const params = await searchParams
   // Mesma lista da tela (showroom-lojas): o papel impresso sai com o que a pessoa vê, dentro da Conta.
-  const [{ lojas, opcoes, ids: lojaIdsDaTela }, contaId] = await Promise.all([
-    lojasDaTelaDoShowroom(usuario),
+  const [tela, contaId] = await Promise.all([
+    lojasDaTelaDoShowroom(usuario, listaDoParametro(params.loja)),
     contaDoGrupoAtivo(usuario),
   ])
-  const filtros = filtrosDoShowroom(params, usuario, lojaIdsDaTela)
+  const { lojas, opcoes } = tela
+  const filtros = filtrosDoShowroom(params, usuario, tela)
   const lista = await listarMotosDoShowroom(filtros, contaId, usuario.grupoLiberado)
 
   const precos = await precosParaImpressao(usuario.papel, lista.map(m => m.id), filtros.lojaId)

@@ -1,27 +1,34 @@
 // Filtro de status do Showroom (#941): as opções, a ordem e o valor que vai para a URL não mudam
-// com a lista única de status.
+// com a lista única de status. Filtro de loja (#546): o campo mostra a escolha validada pela página, não o parâmetro cru.
 import { createElement } from 'react'
 import test, { after, afterEach, mock } from 'node:test'
 import assert from 'node:assert/strict'
 import { montarDom } from '@/test/montar-dom'
 
+const LOJA_A = 'loja-da-conta-a'
+const LOJA_B = 'loja-da-conta-b'
+
 const { dom, desmontar: desmontarDom } = montarDom()
 const urls: string[] = []
+let query = new URLSearchParams()
 const mocks = [
   mock.module('next/navigation', {
     namedExports: {
       useRouter: () => ({ push: (url: string) => urls.push(url) }),
       usePathname: () => '/estoque',
-      useSearchParams: () => new URLSearchParams(),
+      useSearchParams: () => query,
     },
   }),
 ]
 after(() => { mocks.forEach(m => m.restore()); desmontarDom() })
 
 const montados: (() => Promise<void>)[] = []
-afterEach(async () => { for (const desmontar of montados.splice(0)) await desmontar() })
+afterEach(async () => {
+  for (const desmontar of montados.splice(0)) await desmontar()
+  query = new URLSearchParams()
+})
 
-async function montar() {
+async function montar(props: { lojas?: { id: string; nome: string }[]; lojasEscolhidas?: string[] } = {}) {
   const { act } = await import('react')
   const { createRoot } = await import('react-dom/client')
   const { EstoqueFiltros } = await import('./filtros')
@@ -29,17 +36,17 @@ async function montar() {
   document.body.appendChild(container)
   const root = createRoot(container)
   await act(async () => {
-    root.render(createElement(EstoqueFiltros, { lojas: [], modelos: [], cores: [], lojaIdDefault: null, chassiInicial: '' }))
+    root.render(createElement(EstoqueFiltros, { modelos: [], cores: [], lojas: [], lojasEscolhidas: [], lojaIdDefault: null, chassiInicial: '', ...props }))
   })
   montados.push(() => act(async () => { root.unmount(); container.remove() }))
-  const botao = (texto: string) => [...container.querySelectorAll('button')].find(b => b.textContent === texto)!
+  const botao = (texto: string) => [...container.querySelectorAll('button')].find(b => b.textContent === texto)
   const clicar = (texto: string) => act(async () => {
-    botao(texto).dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }))
+    botao(texto)!.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }))
   })
   // Opções do menu aberto ao lado do gatilho (mesmo bloco do filtro).
   const opcoesDe = (gatilho: string) =>
-    [...botao(gatilho).parentElement!.querySelectorAll('button')].slice(1).map(b => b.textContent)
-  return { clicar, opcoesDe }
+    [...botao(gatilho)!.parentElement!.querySelectorAll('button')].slice(1).map(b => b.textContent)
+  return { clicar, opcoesDe, botao, container }
 }
 
 test('filtro Status: opções Em transporte, Caixa, Montada e Garantia, nessa ordem', async () => {
@@ -54,4 +61,17 @@ test('escolher Garantia leva status=em_garantia para a URL', async () => {
   await clicar('Status')
   await clicar('Garantia')
   assert.ok(urls.some(u => new URLSearchParams(u.split('?')[1]).get('status') === 'em_garantia'), urls.join(' | '))
+})
+
+test('chip Loja: loja de outra Conta na URL não aparece; sem escolha válida, o campo segue com o nome vazio', async () => {
+  query = new URLSearchParams({ loja: LOJA_B })
+  const { botao, container } = await montar({ lojas: [{ id: LOJA_A, nome: 'Loja A' }], lojasEscolhidas: [] })
+  assert.ok(botao('Loja'), 'o campo Loja mostra o nome vazio, não o id da loja de outra Conta')
+  assert.ok(!container.innerHTML.includes(LOJA_B), 'o id da loja de outra Conta não vai para a tela')
+})
+
+test('chip Loja: a escolha validada pela página aparece com o nome da loja', async () => {
+  query = new URLSearchParams({ loja: LOJA_A })
+  const { botao } = await montar({ lojas: [{ id: LOJA_A, nome: 'Loja A' }], lojasEscolhidas: [LOJA_A] })
+  assert.ok(botao('Loja A'), 'a loja escolhida aparece com o nome')
 })

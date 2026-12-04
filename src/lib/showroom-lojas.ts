@@ -1,28 +1,29 @@
 import { getGrupoAtivo, listarLojaIdsDoGrupoAtivo, listarLojasDaVisao, listarLojasDoGrupoAtivo } from '@/lib/grupo'
-import { rotularLojasDosGrupos, type LinhaDaLoja } from '@/lib/lojas-dos-grupos-visiveis'
+import { filtroDeLoja, type LinhaDaLoja } from '@/lib/lojas-dos-grupos-visiveis'
+import { lojasDosGrupos } from '@/lib/queries/lojas-dos-grupos'
 import { ehAdminDeLojas } from '@/lib/vendas-relatorio'
 
 type Usuario = Parameters<typeof listarLojasDoGrupoAtivo>[0]
 
-// Lojas da tela de Estoque e da sua impressão: uma função só, para o papel sair com o que a pessoa vê.
-// Admin (ehAdminDeLojas) segue a visão de grupos, e o admin_geral fica só no grupo ativo (visaoSoDoGrupoAtivo);
-// os outros papéis ficam no grupo ativo.
-// Opções do filtro de loja da tela (ativas, com o grupo quando há mais de um): a impressão usa as mesmas.
-const opcoesDaTela = (lojas: Omit<LinhaDaLoja, 'cidade'>[]) => rotularLojasDosGrupos(lojas.filter(l => l.ativa))
+// Lojas da tela de Estoque e da sua impressão: uma regra só (filtroDeLoja, #463), para o papel sair com o que a
+// pessoa vê. Admin segue a visão de grupos (admin_geral fica no grupo ativo, visaoSoDoGrupoAtivo); os outros
+// papéis, as lojas do grupo ativo. A lista do filtro e a escolha da URL saem daqui: só lojas ativas viram opção.
+export async function lojasDaTelaDoShowroom(usuario: Usuario, pedidas: string[]) {
+  const { linhas, escopo, idsDoGrupoAtivo } = await lojasDoEscopoDaTela(usuario)
+  const filtro = filtroDeLoja(linhas, escopo, pedidas)
+  return { lojas: linhas, opcoes: filtro.opcoes, escopo, escolhidas: filtro.escolhidas, idsDoGrupoAtivo }
+}
 
-export async function lojasDaTelaDoShowroom(usuario: Usuario): Promise<{ lojas: Omit<LinhaDaLoja, 'cidade'>[]; opcoes: { id: string; nome: string }[]; ids: string[]; idsDoGrupoAtivo: string[] }> {
+async function lojasDoEscopoDaTela(usuario: Usuario): Promise<{ linhas: LinhaDaLoja[]; escopo: string[]; idsDoGrupoAtivo: string[] }> {
   if (ehAdminDeLojas(usuario.papel)) {
-    const [lojas, idsDoGrupoAtivo] = await Promise.all([
+    const [linhas, idsDoGrupoAtivo] = await Promise.all([
       listarLojasDaVisao(usuario, { incluirInativas: true }),
       listarLojaIdsDoGrupoAtivo(usuario),
     ])
-    return { lojas, opcoes: opcoesDaTela(lojas), ids: lojas.map(l => l.id), idsDoGrupoAtivo }
+    return { linhas, escopo: linhas.map(l => l.id), idsDoGrupoAtivo }
   }
-  const [grupo, lojasDoGrupo] = await Promise.all([
-    getGrupoAtivo(usuario),
-    listarLojasDoGrupoAtivo(usuario, { somenteAtivas: false }),
-  ])
-  const lojas = lojasDoGrupo.map(l => ({ ...l, grupoNome: grupo.nome }))
-  const ids = lojas.map(l => l.id)
-  return { lojas, opcoes: opcoesDaTela(lojas), ids, idsDoGrupoAtivo: ids }
+  const grupo = await getGrupoAtivo(usuario)
+  const linhas = await lojasDosGrupos([grupo.id], { incluirInativas: true })
+  const ids = linhas.map(l => l.id)
+  return { linhas, escopo: ids, idsDoGrupoAtivo: ids }
 }
