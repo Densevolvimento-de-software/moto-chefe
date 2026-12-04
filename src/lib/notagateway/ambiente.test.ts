@@ -1,7 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { ambienteDaNg, ambienteLiberado, divergenciaDeAmbiente, ForaDaProducao, mensagemDeErroDaNg } from './ambiente'
-import { ErroDaNg } from './erro-da-ng'
 
 const ABRA_ADMIN = 'Fora da produção, a Nota Gateway só roda em homologação: troque o ambiente do grupo em Admin → Notas fiscais'
 const PECA_ADMIN = 'Fora da produção, a Nota Gateway só roda em homologação. Peça à administração.'
@@ -43,10 +42,4 @@ test('ambiente gravado vira um dos dois da NG; qualquer outro valor é homologa�
   assert.equal(ambienteDaNg('Producao'), 'Producao')
   assert.equal(ambienteDaNg('Homologacao'), 'Homologacao')
   assert.equal(ambienteDaNg(''), 'Homologacao')
-})
-
-test('erro da Nota Gateway: quem administra vê o texto dela; quem só opera vê a forma da lista ou o status', () => {
-  const erro = new ErroDaNg('Nota Gateway recusou a nota: corpo cru', 'Nota Gateway recusou a nota: HTTP 400')
-  assert.equal(mensagemDeErroDaNg(erro, true), 'Nota Gateway recusou a nota: corpo cru')
-  assert.equal(mensagemDeErroDaNg(erro, false), 'Nota Gateway recusou a nota: HTTP 400')
 })

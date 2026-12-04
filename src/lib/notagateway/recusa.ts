@@ -94,6 +94,11 @@ export function fraseDaRecusa(motivo: string | null): string | null {
   return null
 }
 
+/** Código que a tela sabe ler: está numa tabela de correção ou tem frase. O resto não entra em texto para o vendedor. */
+export function codigoDocumentado(codigo: string): boolean {
+  return Object.hasOwn(GRUPOS, codigo) || Object.hasOwn(FRASES, codigo)
+}
+
 export type TelaRecusa =
   | { tipo: 'corrigir'; abertos: GrupoCorrecao[]; empresa: boolean }
   | { tipo: 'empresa' }
