@@ -44,6 +44,11 @@ test('loja ativa do escopo na URL restringe a consulta', () => {
   assert.deepEqual(filtroDeLoja(linhas, ['l1', 'l2'], ['l1']).lojaIds, ['l1'])
 })
 
+test('loja repetida na URL conta uma vez só (?loja=l1,l1 não vira dois selecionados)', () => {
+  const linhas = [loja('l1', 'Loja A', 'g1', 'A'), loja('l2', 'Loja B', 'g1', 'A')]
+  assert.deepEqual(filtroDeLoja(linhas, ['l1', 'l2'], ['l1', 'l1']).escolhidas, ['l1'])
+})
+
 test('loja inativa na URL não abre: cai no escopo, que tem as inativas', () => {
   const linhas = [loja('l1', 'Loja A', 'g1', 'A'), lojaInativa('l2', 'Loja fechada', 'g1', 'A')]
   assert.deepEqual(filtroDeLoja(linhas, ['l1', 'l2'], ['l2']).lojaIds, ['l1', 'l2'])
