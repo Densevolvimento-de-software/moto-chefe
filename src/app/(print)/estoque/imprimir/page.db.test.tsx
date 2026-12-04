@@ -4,8 +4,9 @@ import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { semearGrupo, semearLoja, semearModelo, semearUsuario } from '@/test/semear-conta'
+import { semearGrupo, semearLoja, semearUsuario } from '@/test/semear-conta'
 import { paginaPorConta } from '@/test/pagina-por-conta'
+import { semearMotoNaLoja } from '@/test/semear-motos'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) throw new Error('Use somente Postgres descartável local')
@@ -31,14 +32,6 @@ const pagina = paginaPorConta(PREFIXO)
 const nomeDaLoja = async (lojaId: string): Promise<string> => (await execRows(sql`select nome from lojas where id = ${lojaId}`))[0].nome
 const nomeDoGrupo = async (grupoId: string): Promise<string> => (await execRows(sql`select nome from grupos where id = ${grupoId}`))[0].nome
 
-async function moto(lojaId: string) {
-  const modeloId = await semearModelo(db, `M474-${randomUUID().slice(0, 8)}`)
-  const chassi = `${PREFIXO}${randomUUID().replace(/-/g, '').slice(0, 12).toUpperCase()}`
-  await db.execute(sql`insert into motos (chassi, modelo_id, loja_id, cor, nota_fiscal_entrada, status, disponibilidade, preco_compra)
-    values (${chassi}, ${modeloId}, ${lojaId}, 'CINZA', '1', 'montada', 'disponivel', 1000)`)
-  return chassi
-}
-
 // Conta com o grupo A (duas lojas), um grupo G2 (uma loja) e um grupo vazio, sem loja nenhuma.
 async function cenario() {
   const suf = randomUUID()
@@ -47,8 +40,8 @@ async function cenario() {
   const g2 = await semearGrupo(db, a.contaId, { prefixo: PREFIXO, nome: `${suf}-g2`, cnpj: suf.slice(12, 26) })
   const vazioId = (await execRows(sql`insert into grupos (nome, cnpj, conta_id) values (${`${PREFIXO} ${suf} vazio`}, ${suf.slice(4, 18)}, ${a.contaId}) returning id`))[0].id as string
   const socio = await semearUsuario(db, a, { papel: 'admin_socio', rotulo: 'socio', semLoja: true, comGrupo: true })
-  const chassiA = await moto(a.lojaId)
-  const chassiG2 = await moto(g2.lojaId)
+  const chassiA = await semearMotoNaLoja(db, PREFIXO, a.lojaId)
+  const chassiG2 = await semearMotoNaLoja(db, PREFIXO, g2.lojaId)
   const nomes = {
     lojaA1: await nomeDaLoja(a.lojaId), lojaA2: await nomeDaLoja(a2Id), lojaG2: await nomeDaLoja(g2.lojaId),
     grupoA: await nomeDoGrupo(a.grupoId), grupoG2: await nomeDoGrupo(g2.grupoId), grupoVazio: await nomeDoGrupo(vazioId),
@@ -101,7 +94,7 @@ test('Conta B abre a impressão com a loja da Conta A na URL: não sai moto nem 
   const c = await cenario()
   const b = await pagina.conta(`${randomUUID()}-b`, randomUUID().slice(0, 14))
   const socioB = await semearUsuario(db, b, { papel: 'admin_socio', rotulo: 'socioB', semLoja: true, comGrupo: true })
-  const chassiB = await moto(b.lojaId)
+  const chassiB = await semearMotoNaLoja(db, PREFIXO, b.lojaId)
   pagina.entrar({ id: socioB, nome: 'socio-b-teste', email: `socio-b-${socioB}@teste.invalid`, papel: 'admin_socio', lojaId: null, contaId: b.contaId, gruposAcesso: [b.grupoId], gruposAprovacao: [] }, b.grupoId)
   const html = await abrir({ loja: c.a.lojaId })
   for (const chassi of [c.chassiA, c.chassiG2]) assert.ok(!html.includes(chassi), `a moto da Conta A não sai: ${chassi}`)

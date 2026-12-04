@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
 import { idDoInsert, semearContaBase, semearGrupo, semearModelo, semearUsuario, type Executor } from '@/test/semear-conta'
 
@@ -21,4 +22,13 @@ export async function semearContaComMotos(tx: Executor, prefixo: string, nome: s
     socioParcial: { id: socioId, papel: 'admin_socio', lojaId: null, gruposAcesso: [base.grupoId], contaId: base.contaId },
     aux: { id: auxId, papel: 'aux_adm', lojaId: base.lojaId, gruposAcesso: [], contaId: base.contaId },
   }
+}
+
+// Moto montada e disponível numa loja, com modelo próprio. O chassi é prefixo + marca + sufixo aleatório.
+export async function semearMotoNaLoja(tx: Executor, prefixo: string, lojaId: string, marca = '') {
+  const modeloId = await semearModelo(tx, `M${prefixo}-${randomUUID().slice(0, 8)}`)
+  const chassi = `${prefixo}${marca}${randomUUID().replace(/-/g, '').slice(0, 12).toUpperCase()}`
+  await tx.execute(sql`insert into motos (chassi, modelo_id, loja_id, cor, nota_fiscal_entrada, status, disponibilidade, preco_compra)
+    values (${chassi}, ${modeloId}, ${lojaId}, 'CINZA', '1', 'montada', 'disponivel', 1000)`)
+  return chassi
 }
