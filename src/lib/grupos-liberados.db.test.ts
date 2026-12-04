@@ -227,7 +227,7 @@ test('usuários na persona: gerencia só quem é do grupo liberado (decisão do 
 
     const misto = await linha(tx, sql`insert into usuarios (id, nome, email, papel, loja_id, grupos_acesso)
       values (gen_random_uuid(), 'Misto', 'misto-517@teste.invalid', 'vendedor', ${c.liberado.loja}, ${sql.param([c.irmao.grupo])}::uuid[]) returning id`)
-    const lista = (await listarUsuariosGerenciaveis(gestor, tx)).map(u => u.id)
+    const lista = (await listarUsuariosGerenciaveis(gestor, c.dona, tx)).map(u => u.id)
     assert.ok(lista.includes(c.liberado.mecanico), 'funcionário do grupo liberado')
     assert.ok(!lista.includes(c.irmao.mecanico), 'outro grupo da Conta dona')
     assert.ok(!lista.includes(misto.id), 'quem também tem grupo não liberado')
@@ -335,7 +335,7 @@ test('persona acima do sócio: edita e desativa o admin_socio do grupo liberado;
     const geral = await novo('admin_geral', 'geral-no-liberado-517', c.liberado.loja)
     const outraRede = await novo('admin_rede', 'rede-no-liberado-517', c.liberado.loja)
 
-    const lista = (await listarUsuariosGerenciaveis(gestor, tx)).map(u => u.id)
+    const lista = (await listarUsuariosGerenciaveis(gestor, c.dona, tx)).map(u => u.id)
     assert.ok(lista.includes(socio), 'sócio do grupo liberado')
     for (const [id, quem] of [[socioMisto, 'sócio com grupo de fora'], [geral, 'admin_geral'], [outraRede, 'admin_rede']] as const) {
       assert.ok(!lista.includes(id), quem)

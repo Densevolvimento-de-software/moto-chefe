@@ -5,10 +5,12 @@ import { ehGestorDeUsuarios, podeGerenciar, type CadastroGestao, type Gestor } f
 
 type Exec = Pick<typeof db, 'select'>
 
-// Lista de /admin/usuarios recortada pela regra de @/lib/gestao-usuarios (#322). Filtra
-// em memória para não ter uma segunda cópia da regra em SQL: são dezenas de usuários.
+// Lista de /admin/usuarios recortada pela regra de @/lib/gestao-usuarios (#322). A Conta do gestor entra
+// na consulta (AGENTS.md, "Multi-grupo e permissões"); o filtro por grupo segue em memória, para não ter
+// uma segunda cópia da regra em SQL. `conta` null = admin_geral, que vê todas as Contas.
 export async function listarUsuariosGerenciaveis(
   gestor: Pick<Gestor, 'papel' | 'gruposVisiveis'>,
+  conta: string | null,
   exec: Exec = db,
 ) {
   if (!ehGestorDeUsuarios(gestor)) return []
@@ -38,6 +40,7 @@ export async function listarUsuariosGerenciaveis(
     })
     .from(usuarios)
     .leftJoin(lojas, eq(usuarios.lojaId, lojas.id))
+    .where(conta ? eq(usuarios.contaId, conta) : undefined)
     .orderBy(asc(usuarios.nome))
   return todos.filter(u => podeGerenciar(gestor, {
     papel: u.papel, grupoDaLoja: u.grupoDaLojaId, gruposAcesso: u.gruposAcesso ?? [], gruposAprovacao: u.gruposAprovacao ?? [],

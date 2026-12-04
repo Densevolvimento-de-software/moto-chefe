@@ -1,6 +1,6 @@
 import { SuperAdminGuard, exigirAcessoPagina } from '../components/admin-guard'
 import { getUsuarioLogado } from '@/lib/auth'
-import { listarLojasDoGrupoAtivo, listarGruposAtivos } from '@/lib/grupo'
+import { contaDoEditor, listarLojasDoGrupoAtivo, listarGruposAtivos } from '@/lib/grupo'
 import { gestorDaSessao } from '@/lib/gestor-da-sessao'
 import { ehGestorDeUsuarios, limitesDaTela } from '@/lib/gestao-usuarios'
 import { redirect } from 'next/navigation'
@@ -24,7 +24,7 @@ export default async function UsuariosPage() {
   const ehGeral = gestor.papel === 'admin_geral'
 
   const [todos, lojasOpts, gruposAtivos, contaAtiva] = await Promise.all([
-    listarUsuariosGerenciaveis(gestor),
+    listarUsuariosGerenciaveis(gestor, await contaDoEditor(usuario)),
     // admin_geral segue com as lojas do grupo ativo; o sócio escolhe entre todos os grupos que vê.
     ehGeral ? listarLojasDoGrupoAtivo(usuario) : lojasDosGruposVisiveis(gestor.gruposVisiveis),
     // Todos os grupos, não só o ativo: a liberação é justamente para o sócio

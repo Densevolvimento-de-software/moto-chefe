@@ -54,18 +54,20 @@ test('sócio lista só usuários de loja de grupo que ele vê; admin_geral lista
     await usuario('socio-a1-e-a2@t', 'admin_socio', lojaA1.id, contaA.id, [grupoA2.id])
     await usuario('socio-sem-loja-a1@t', 'admin_socio', null, contaA.id, [grupoA1.id])
 
-    const emails = async (gestor: { papel: string; gruposVisiveis: string[] }) =>
-      (await listarUsuariosGerenciaveis(gestor, tx)).map(u => u.email).filter(e => e.endsWith('@t')).sort()
+    const emails = async (gestor: { papel: string; gruposVisiveis: string[] }, conta: string | null) =>
+      (await listarUsuariosGerenciaveis(gestor, conta, tx)).map(u => u.email).filter(e => e.endsWith('@t')).sort()
 
-    assert.deepEqual(await emails({ papel: 'admin_socio', gruposVisiveis: [grupoA1.id] }), ['socio-sem-loja-a1@t', 'vend-a1@t'],
+    assert.deepEqual(await emails({ papel: 'admin_socio', gruposVisiveis: [grupoA1.id] }, contaA.id), ['socio-sem-loja-a1@t', 'vend-a1@t'],
       'sócio só do A1 não recebe o vendedor do A2 (mesma Conta), o da Conta B, nem o sócio que também vê o A2')
-    assert.deepEqual(await emails({ papel: 'admin_socio', gruposVisiveis: [grupoB.id] }), ['vend-b@t'],
+    assert.deepEqual(await emails({ papel: 'admin_socio', gruposVisiveis: [grupoB.id] }, contaB.id), ['vend-b@t'],
       'sócio da Conta B não recebe ninguém da Conta A')
+    assert.deepEqual(await emails({ papel: 'admin_socio', gruposVisiveis: [grupoA1.id, grupoB.id] }, contaB.id), ['vend-b@t'],
+      'grupo de outra Conta na lista de visíveis não traz o usuário dela: a consulta filtra pela Conta do gestor')
     assert.deepEqual((await lojasDosGruposVisiveis([grupoA1.id, grupoA2.id], tx)).map(l => l.nome), ['Loja A1 (A1)', 'Loja A2 (A2)'],
       'sócio de dois grupos escolhe loja dos dois, com o grupo no nome')
     assert.deepEqual((await lojasDosGruposVisiveis([grupoB.id], tx)).map(l => l.nome), ['Loja B'], 'um grupo só: nome sem o grupo')
-    assert.deepEqual(await emails({ papel: 'aux_adm', gruposVisiveis: [grupoA1.id] }), [], 'aux_adm não lista ninguém')
-    assert.deepEqual(await emails({ papel: 'admin_geral', gruposVisiveis: [] }),
+    assert.deepEqual(await emails({ papel: 'aux_adm', gruposVisiveis: [grupoA1.id] }, contaA.id), [], 'aux_adm não lista ninguém')
+    assert.deepEqual(await emails({ papel: 'admin_geral', gruposVisiveis: [] }, null),
       ['geral@t', 'socio-a1-e-a2@t', 'socio-sem-loja-a1@t', 'vend-a1@t', 'vend-a2@t', 'vend-b@t'], 'admin_geral lista todos')
     throw new Desfazer()
   }), Desfazer)
@@ -113,7 +115,7 @@ test('tela de usuários (#557): o que vai ao navegador do sócio da Conta A não
     const { filtrarUsuarios } = await import('@/lib/usuarios-filtro')
 
     // Mesmo caminho da página: lista recortada e nomes só das Contas dela.
-    const lista = await listarUsuariosGerenciaveis({ papel: 'admin_socio', gruposVisiveis: [grupoA.id] }, tx)
+    const lista = await listarUsuariosGerenciaveis({ papel: 'admin_socio', gruposVisiveis: [grupoA.id] }, contaA.id, tx)
     const contas = await nomesDasContas(lista.map(u => u.contaId).filter((c): c is string => !!c), tx)
     assert.deepEqual(lista.map(u => u.email), ['a557@t'])
     assert.deepEqual([...contas.values()], ['Conta A 557'])
