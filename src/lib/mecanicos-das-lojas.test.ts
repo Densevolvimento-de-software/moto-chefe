@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mecanicosDasLojas } from './mecanicos-das-lojas'
+import { juntaMecanicos, mecanicosDasLojas } from './mecanicos-das-lojas'
 
 const mecanico = (id: string, lojaId: string | null) => ({ id, nome: id, lojaId })
 
@@ -15,4 +15,14 @@ test('mecânico sem loja não entra', () => {
 
 test('escopo vazio não traz ninguém', () => {
   assert.deepEqual(mecanicosDasLojas([mecanico('a', 'l1')], []), [])
+})
+
+test('junta os cadastrados com os atribuídos a OS, sem repetir quem está nas duas listas', () => {
+  const ids = juntaMecanicos([mecanico('a', 'l1')], [{ id: 'a', nome: 'a' }, { id: 'b', nome: 'b' }]).map(m => m.id)
+  assert.deepEqual(ids, ['a', 'b'])
+})
+
+test('a lista unida sai em ordem de nome', () => {
+  const nomes = juntaMecanicos([{ id: 'z', nome: 'Zé', lojaId: 'l1' }], [{ id: 'a', nome: 'Ana' }]).map(m => m.nome)
+  assert.deepEqual(nomes, ['Ana', 'Zé'])
 })

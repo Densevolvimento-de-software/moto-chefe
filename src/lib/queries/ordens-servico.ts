@@ -177,3 +177,21 @@ export async function listarOSPorMoto(motoId: string) {
     .where(eq(ordensServico.motoId, motoId))
     .orderBy(desc(ordensServico.dataAbertura))
 }
+
+// Mecânicos atribuídos a OS destas lojas, da Conta. O filtro de mecânico do não-sócio soma estes aos cadastrados na
+// loja: o diálogo Abrir OS oferece o grupo inteiro, então a OS pode ter um mecânico de outra loja do grupo.
+export async function mecanicosComOSNasLojas(contaId: string, lojaIds: string[]) {
+  if (lojaIds.length === 0) return []
+  return db
+    .selectDistinct({ id: usuarios.id, nome: usuarios.nome })
+    .from(ordensServico)
+    .innerJoin(lojas,    eq(ordensServico.lojaId,   lojas.id))
+    .innerJoin(grupos,   eq(lojas.grupoId,          grupos.id))
+    .innerJoin(usuarios, eq(ordensServico.mecanicoId, usuarios.id))
+    .where(and(
+      inArray(ordensServico.lojaId, lojaIds),
+      eq(grupos.contaId, contaId),
+      eq(usuarios.contaId, contaId),
+    ))
+    .orderBy(usuarios.nome)
+}
