@@ -68,6 +68,12 @@ const papelDe = (base: Base, papel: string) =>
   semearUsuario(db, base, { papel, rotulo: `${papel}-${u()}`, comConta: true })
 const vendedorDe = (base: Base) => papelDe(base, 'vendedor')
 const concede = (id: string, ligado: boolean) => acoes.concederNfSaidaAction(id, ligado)
+// Pedido de edição como o formulário manda: o que o teste não diz fica com o valor neutro (sem grupo, sem módulo).
+const pedidoEdicao = (campos: { nome?: string; email: string; papel: string; lojaId: string | null; gruposAcesso: string[] }) => ({
+  nome: `Trocado ${u()}`, conecta: null, gruposAprovacao: [], aprovaPagamentoSensivel: false,
+  modulosExtras: [], modulosBloqueados: [], emiteNfSaida: false,
+  ...campos,
+})
 
 before(async () => {
   ;({ db, execRows } = await import('@/lib/db'))
@@ -214,11 +220,7 @@ test('editar e alternar não alcançam usuário de outra Conta: recebem "Usuári
   const alvoA = await semearUsuario(db, contaA, { papel: 'admin_socio', rotulo: `alvo-a-${u()}`, semLoja: true, comConta: true })
   await db.execute(sql`update usuarios set grupos_acesso = array[${contaB.grupoId}]::uuid[] where id = ${alvoA}`)
   const antes = await linha(alvoA)
-  const dados = {
-    nome: `Trocado ${u()}`, email: antes.email as string, papel: 'admin_socio', lojaId: null, conecta: null,
-    gruposAprovacao: [], aprovaPagamentoSensivel: false, gruposAcesso: [contaB.grupoId], modulosExtras: [], modulosBloqueados: [],
-    emiteNfSaida: false,
-  }
+  const dados = pedidoEdicao({ email: antes.email as string, papel: 'admin_socio', lojaId: null, gruposAcesso: [contaB.grupoId] })
   logado(socioB)
   assert.deepEqual(await acoes.editarUsuarioAction(alvoA, dados as Parameters<Acoes['editarUsuarioAction']>[1]), { ok: false, erro: ERRO_NAO_ENCONTRADO })
   assert.equal((await linha(alvoA)).nome, antes.nome)
@@ -230,11 +232,7 @@ test('sócio sem grupo nem loja: editar e alternar um usuário da Conta recebem 
   const semGrupo = await semearUsuario(db, contaA, { papel: 'admin_socio', rotulo: `socio-sem-grupo-${u()}`, semLoja: true, comConta: true })
   const vendA = await vendedorDe(contaA)
   const antes = await linha(vendA)
-  const dados = {
-    nome: `Trocado ${u()}`, email: antes.email as string, papel: 'vendedor', lojaId: contaA.lojaId, conecta: null,
-    gruposAprovacao: [], aprovaPagamentoSensivel: false, gruposAcesso: [], modulosExtras: [], modulosBloqueados: [],
-    emiteNfSaida: false,
-  }
+  const dados = pedidoEdicao({ email: antes.email as string, papel: 'vendedor', lojaId: contaA.lojaId, gruposAcesso: [] })
   logado(semGrupo)
   assert.deepEqual(await acoes.editarUsuarioAction(vendA, dados as Parameters<Acoes['editarUsuarioAction']>[1]), { ok: false, erro: ERRO_NAO_ENCONTRADO })
   assert.deepEqual(await acoes.alternarAtivoUsuarioAction(vendA, false), { ok: false, erro: ERRO_NAO_ENCONTRADO })
@@ -256,11 +254,7 @@ test('sócio de outro grupo da mesma Conta: concede, edita e alterna um vendedor
   const vendIrmao = await semearUsuario(db, { ...contaA, lojaId: irmao.lojaId }, { papel: 'vendedor', rotulo: `vend-irmao-${u()}`, comConta: true })
   const socio = await socioDe(contaA)
   const antes = await linha(vendIrmao)
-  const dados = {
-    nome: `Trocado ${u()}`, email: antes.email as string, papel: 'vendedor', lojaId: irmao.lojaId, conecta: null,
-    gruposAprovacao: [], aprovaPagamentoSensivel: false, gruposAcesso: [], modulosExtras: [], modulosBloqueados: [],
-    emiteNfSaida: false,
-  }
+  const dados = pedidoEdicao({ email: antes.email as string, papel: 'vendedor', lojaId: irmao.lojaId, gruposAcesso: [] })
   logado(socio)
   assert.deepEqual(await concede(vendIrmao, true), { ok: false, erro: ERRO_NAO_ENCONTRADO })
   assert.deepEqual(await acoes.editarUsuarioAction(vendIrmao, dados as Parameters<Acoes['editarUsuarioAction']>[1]), { ok: false, erro: ERRO_NAO_ENCONTRADO })
@@ -321,11 +315,7 @@ test('editar o cadastro do vendedor não altera a permissão, mesmo com o campo 
   logado(socio)
   assert.deepEqual(await concede(vend, true), { ok: true })
   const atual = await linha(vend)
-  const dados = {
-    nome: `Nome novo ${u()}`, email: atual.email as string, papel: 'vendedor', lojaId: contaA.lojaId, conecta: null,
-    gruposAprovacao: [], aprovaPagamentoSensivel: false, gruposAcesso: [], modulosExtras: [], modulosBloqueados: [],
-    emiteNfSaida: false,
-  }
+  const dados = pedidoEdicao({ nome: `Nome novo ${u()}`, email: atual.email as string, papel: 'vendedor', lojaId: contaA.lojaId, gruposAcesso: [] })
   assert.deepEqual(await acoes.editarUsuarioAction(vend, dados as Parameters<Acoes['editarUsuarioAction']>[1]), { ok: true })
   assert.equal(await flag(vend), true)
 })
