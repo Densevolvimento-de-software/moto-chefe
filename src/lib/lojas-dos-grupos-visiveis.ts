@@ -24,6 +24,13 @@ export function nomesDasLojasImpressas(lojas: { id: string; nome: string }[], lo
   return lojas.filter(l => lojaIds.includes(l.id)).map(l => daTela.get(l.id) ?? l.nome)
 }
 
+// Grupos das lojas que saem na impressão (não o grupo ativo): o cabeçalho diz o que está no papel.
+// Um nome por grupo (pelo id): dois grupos com o mesmo nome aparecem os dois.
+export function gruposDasLojasImpressas(lojas: { id: string; grupoId: string; grupoNome: string }[], lojaIds: string[]): string {
+  const porGrupo = new Map(lojas.filter(l => lojaIds.includes(l.id)).map(l => [l.grupoId, l.grupoNome]))
+  return [...porGrupo.values()].join(', ')
+}
+
 // Filtro de loja das telas com grupo (spec #463): as opções, a escolha da URL e as lojas da consulta saem daqui.
 // Opções: só as ativas do escopo; o grupo entra no nome quando a lista tem lojas de mais de um grupo (história 38).
 // A URL só escolhe entre as opções. Escolha inválida vira [] (a tela mostra o padrão) e a consulta usa o escopo,
