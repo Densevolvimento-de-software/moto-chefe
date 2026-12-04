@@ -13,6 +13,11 @@ test('dois grupos: o nome da loja leva o grupo', () => {
   assert.deepEqual(rotuladas.map(l => l.nome), ['Loja A1 (A1)', 'Loja A2 (A2)'])
 })
 
+test('dois grupos de mesmo nome: o nome da loja leva o grupo, porque são grupos diferentes', () => {
+  const rotuladas = rotularLojasDosGrupos([loja('l1', 'Loja Centro', 'g1', 'Sul'), loja('l2', 'Loja Norte', 'g2', 'Sul')])
+  assert.deepEqual(rotuladas.map(l => l.nome), ['Loja Centro (Sul)', 'Loja Norte (Sul)'])
+})
+
 test('lista vazia devolve lista vazia', () => {
   assert.deepEqual(rotularLojasDosGrupos([]), [])
 })

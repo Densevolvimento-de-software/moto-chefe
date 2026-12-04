@@ -3,8 +3,8 @@
 
 export type LinhaDaLoja = { id: string; nome: string; cidade: string; grupoId: string; grupoNome: string }
 
-// Compara pelo nome do grupo, como antes: trocar por id é decisão de produto (a confirmar).
+// Conta por grupoId: grupos.nome não é único, então dois grupos de mesmo nome são dois grupos.
 export function rotularLojasDosGrupos(linhas: LinhaDaLoja[]) {
-  const variosGrupos = new Set(linhas.map(l => l.grupoNome)).size > 1
+  const variosGrupos = new Set(linhas.map(l => l.grupoId)).size > 1
   return linhas.map(l => ({ id: l.id, grupoId: l.grupoId, nome: variosGrupos ? `${l.nome} (${l.grupoNome})` : l.nome }))
 }
