@@ -2,11 +2,13 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { camposDifalIcms, exigeDifal, validarDifalDigitado } from './difal'
 
-test('alíquota interestadual ausente: a frase traz quem resolve; sem complemento, aponta a tela de Admin', () => {
+const COMPLEMENTO = 'Veja Admin → Notas fiscais'
+
+test('alíquota interestadual ausente: a frase traz o complemento que o chamador passa', () => {
   const entrada = { aliquotaInterna: '18', fcp: '' }
   assert.deepEqual(validarDifalDigitado(entrada, null, 'Peça à administração'),
     { ok: false, erro: 'A regra fiscal do grupo está sem a alíquota interestadual. Peça à administração.' })
-  assert.deepEqual(validarDifalDigitado(entrada, null),
+  assert.deepEqual(validarDifalDigitado(entrada, null, COMPLEMENTO),
     { ok: false, erro: 'A regra fiscal do grupo está sem a alíquota interestadual. Veja Admin → Notas fiscais.' })
 })
 
@@ -52,21 +54,21 @@ test('o DIFAL só vale para venda interestadual a quem não contribui com ICMS',
 })
 
 test('validar: aceita o número com vírgula ou ponto e FCP vazio vale 0', () => {
-  assert.deepEqual(validarDifalDigitado({ aliquotaInterna: '12', fcp: '' }, 4), { ok: true, dados: { aliquotaInterna: 12, percentualFcp: 0 } })
-  assert.deepEqual(validarDifalDigitado({ aliquotaInterna: '12,5', fcp: '2' }, 4), { ok: true, dados: { aliquotaInterna: 12.5, percentualFcp: 2 } })
-  assert.deepEqual(validarDifalDigitado({ aliquotaInterna: ' 12.5 ', fcp: '0,5' }, 4), { ok: true, dados: { aliquotaInterna: 12.5, percentualFcp: 0.5 } })
+  assert.deepEqual(validarDifalDigitado({ aliquotaInterna: '12', fcp: '' }, 4, COMPLEMENTO), { ok: true, dados: { aliquotaInterna: 12, percentualFcp: 0 } })
+  assert.deepEqual(validarDifalDigitado({ aliquotaInterna: '12,5', fcp: '2' }, 4, COMPLEMENTO), { ok: true, dados: { aliquotaInterna: 12.5, percentualFcp: 2 } })
+  assert.deepEqual(validarDifalDigitado({ aliquotaInterna: ' 12.5 ', fcp: '0,5' }, 4, COMPLEMENTO), { ok: true, dados: { aliquotaInterna: 12.5, percentualFcp: 0.5 } })
 })
 
 test('validar: sem a alíquota interna a emissão pede o valor, com frase clara', () => {
-  const r = validarDifalDigitado({ aliquotaInterna: '  ', fcp: '' }, 4)
+  const r = validarDifalDigitado({ aliquotaInterna: '  ', fcp: '' }, 4, COMPLEMENTO)
   assert.deepEqual(r, { ok: false, erro: 'Venda para outro estado, para quem não contribui com ICMS: informe a alíquota interna do estado do comprador (e o FCP, se houver).' })
-  assert.deepEqual(validarDifalDigitado(undefined, 4), r)
-  assert.deepEqual(validarDifalDigitado(null, 4), r)
+  assert.deepEqual(validarDifalDigitado(undefined, 4, COMPLEMENTO), r)
+  assert.deepEqual(validarDifalDigitado(null, 4, COMPLEMENTO), r)
 })
 
 test('validar: recusa número ilegível, negativo, acima de 100 e interna abaixo da interestadual', () => {
   const erro = (entrada: unknown) => {
-    const r = validarDifalDigitado(entrada, 4)
+    const r = validarDifalDigitado(entrada, 4, COMPLEMENTO)
     return r.ok ? null : r.erro
   }
   assert.match(erro({ aliquotaInterna: 'abc', fcp: '' })!, /alíquota interna/i)
@@ -79,25 +81,25 @@ test('validar: recusa número ilegível, negativo, acima de 100 e interna abaixo
 })
 
 test('validar: valor que não é texto vindo do navegador é recusado, não convertido', () => {
-  assert.equal(validarDifalDigitado({ aliquotaInterna: 12, fcp: '' }, 4).ok, false)
-  assert.equal(validarDifalDigitado({ aliquotaInterna: { toString: () => '12' }, fcp: '' }, 4).ok, false)
-  assert.equal(validarDifalDigitado('12', 4).ok, false)
+  assert.equal(validarDifalDigitado({ aliquotaInterna: 12, fcp: '' }, 4, COMPLEMENTO).ok, false)
+  assert.equal(validarDifalDigitado({ aliquotaInterna: { toString: () => '12' }, fcp: '' }, 4, COMPLEMENTO).ok, false)
+  assert.equal(validarDifalDigitado('12', 4, COMPLEMENTO).ok, false)
 })
 
 test('validar: regra do grupo sem alíquota interestadual não dá para calcular', () => {
-  const r = validarDifalDigitado({ aliquotaInterna: '12', fcp: '' }, null)
+  const r = validarDifalDigitado({ aliquotaInterna: '12', fcp: '' }, null, COMPLEMENTO)
   assert.equal(r.ok, false)
   assert.match(r.ok ? '' : r.erro, /alíquota interestadual/)
 })
 
 test('validar: devolve só os dois campos, sem repassar o que o navegador mandou a mais', () => {
-  const r = validarDifalDigitado({ aliquotaInterna: '12', fcp: '', valorUFDestinoDifal: 1, grupoId: 'outra-conta' }, 4)
+  const r = validarDifalDigitado({ aliquotaInterna: '12', fcp: '', valorUFDestinoDifal: 1, grupoId: 'outra-conta' }, 4, COMPLEMENTO)
   assert.deepEqual(r, { ok: true, dados: { aliquotaInterna: 12, percentualFcp: 0 } })
 })
 
 test('validar: os limites são aceitos (interna igual à interestadual, 100 e FCP 0 ou 100)', () => {
-  assert.deepEqual(validarDifalDigitado({ aliquotaInterna: '4', fcp: '0' }, 4), { ok: true, dados: { aliquotaInterna: 4, percentualFcp: 0 } })
-  assert.deepEqual(validarDifalDigitado({ aliquotaInterna: '100', fcp: '100' }, 4), { ok: true, dados: { aliquotaInterna: 100, percentualFcp: 100 } })
+  assert.deepEqual(validarDifalDigitado({ aliquotaInterna: '4', fcp: '0' }, 4, COMPLEMENTO), { ok: true, dados: { aliquotaInterna: 4, percentualFcp: 0 } })
+  assert.deepEqual(validarDifalDigitado({ aliquotaInterna: '100', fcp: '100' }, 4, COMPLEMENTO), { ok: true, dados: { aliquotaInterna: 100, percentualFcp: 100 } })
   // Interna igual à interestadual: DIFAL de zero, não erro.
   assert.equal(camposDifalIcms({ valor: 9900, aliquotaInterestadual: 4, difal: { aliquotaInterna: 4, percentualFcp: 0 } }).valorUFDestinoDifal, 0)
 })
