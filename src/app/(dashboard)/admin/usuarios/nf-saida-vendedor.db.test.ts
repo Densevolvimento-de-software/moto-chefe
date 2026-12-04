@@ -309,7 +309,7 @@ test('trocar o papel do vendedor zera a permissão de NF', async () => {
   assert.equal(await flag(vend), false)
 })
 
-test('desativar não zera a permissão de NF; reativar devolve a que estava gravada', async () => {
+test('desativar não zera a permissão de NF; reativar mantém a permissão', async () => {
   await liberadaSo([contaA.grupoId])
   const socio = await socioDe(contaA)
   const vend = await vendedorDe(contaA)
