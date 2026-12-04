@@ -1,6 +1,6 @@
-// Cores do filtro do Showroom (#474, rodada 2): a lista sai da Conta do grupo ativo, como a lista de motos ao
-// lado. Cor que só existe na Conta B não aparece na lista da Conta A, e o contrário. Dados gravados de verdade
-// e apagados no after. Prefixo e CNPJs são deste teste (o test:db roda em paralelo).
+// Cores do filtro do Showroom: as motos da Conta nas lojas que a tela mostra (o escopo da tela, não a escolha do
+// filtro), como a lista de motos ao lado. Cor que só existe em outra Conta, ou em loja fora do escopo da tela,
+// não aparece. Dados gravados de verdade e apagados no after. Prefixo e CNPJs são deste teste (o test:db roda em paralelo).
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
@@ -28,6 +28,8 @@ before(async () => {
   b = await semearContaComMotos(db, P, 'CB', '54600000000303', '54600000000404')
   const verdeA = await a.novaMoto('A', a.base.lojaId)
   await db.execute(sql`update motos set cor = 'VERDE-A' where id = ${verdeA}`)
+  const azulOutro = await a.novaMoto('O', a.outro.lojaId)
+  await db.execute(sql`update motos set cor = 'AZUL-OUTRO' where id = ${azulOutro}`)
   const roxoB = await b.novaMoto('B', b.base.lojaId)
   await db.execute(sql`update motos set cor = 'ROXO-B' where id = ${roxoB}`)
 })
@@ -39,13 +41,19 @@ after(async () => {
 })
 
 test('cor que só existe na Conta B não aparece na lista de cores da Conta A', async () => {
-  const cores = await listarCoresDoShowroom(a.base.contaId, null)
+  const cores = await listarCoresDoShowroom(a.base.contaId, null, [a.base.lojaId, a.outro.lojaId])
   assert.ok(cores.includes('VERDE-A'), 'a cor da própria Conta aparece')
   assert.ok(!cores.includes('ROXO-B'), 'a cor da Conta B não aparece')
 })
 
 test('a Conta B vê a cor dela e não a da Conta A', async () => {
-  const cores = await listarCoresDoShowroom(b.base.contaId, null)
+  const cores = await listarCoresDoShowroom(b.base.contaId, null, [b.base.lojaId])
   assert.ok(cores.includes('ROXO-B'), 'a cor da própria Conta aparece')
   assert.ok(!cores.includes('VERDE-A'), 'a cor da Conta A não aparece')
+})
+
+test('cor de loja do outro grupo da mesma Conta não aparece para quem vê só o grupo A', async () => {
+  const cores = await listarCoresDoShowroom(a.base.contaId, null, [a.base.lojaId])
+  assert.ok(cores.includes('VERDE-A'), 'a cor da loja visível aparece')
+  assert.ok(!cores.includes('AZUL-OUTRO'), 'a cor de loja fora do escopo da tela não aparece')
 })
