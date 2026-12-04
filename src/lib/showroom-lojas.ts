@@ -5,7 +5,8 @@ import { ehAdminDeLojas } from '@/lib/vendas-relatorio'
 type Usuario = Parameters<typeof listarLojasDoGrupoAtivo>[0]
 
 // Lojas da tela de Estoque e da sua impressão: uma função só, para o papel sair com o que a pessoa vê.
-// Admin (admin_geral, admin_socio) segue as lojas da visão da Conta; os outros papéis ficam no grupo ativo.
+// Admin (ehAdminDeLojas) segue a visão de grupos, e o admin_geral fica só no grupo ativo (visaoSoDoGrupoAtivo);
+// os outros papéis ficam no grupo ativo.
 export async function lojasDaTelaDoShowroom(usuario: Usuario): Promise<{ lojas: Omit<LinhaDaLoja, 'cidade'>[]; ids: string[]; idsDoGrupoAtivo: string[] }> {
   if (ehAdminDeLojas(usuario.papel)) {
     const [lojas, idsDoGrupoAtivo] = await Promise.all([
