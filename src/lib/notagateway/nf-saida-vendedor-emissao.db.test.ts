@@ -137,7 +137,7 @@ function network() {
     const consulta = /^\/v2\/empresas\/[^/]+\/nf-e\/([^/]+)$/.exec(endereco.pathname)
     if (method === 'GET' && consulta) {
       if (!enviados.has(decodeURIComponent(consulta[1]))) return Response.json([{ codigo: 'NFe0001' }], { status: 400 })
-      return Response.json({ status: 'Autorizada', numero: '535', serie: '1', motivoStatus: null, dataAutorizacao: '2026-12-04T12:00:00Z' })
+      return Response.json({ status: 'Autorizada', numero: '535', serie: '1', motivoStatus: null, dataAutorizacao: '2026-12-04T12:00:00Z', linkDanfe: 'https://exemplo.invalid/danfe.pdf' })
     }
     if (method === 'GET' && /^\/v2\/empresas\/[^/]+$/.test(endereco.pathname)) return Response.json({ endereco: { uf: 'MG' } })
     throw new Error('Requisição externa não prevista no teste')
@@ -174,16 +174,24 @@ test('vendedor com a permissão emite a NF da venda da própria loja, com a fun�
   assert.equal(await notasGravadas(f.saleId), 1, 'a NF fica gravada na venda')
 })
 
-test('vendedor vê as notas da venda da própria loja, com o ambiente delas', async () => {
+test('vendedor vê a NF da venda da própria loja: status, número, ambiente, link do PDF e o motivo da recusa', async () => {
   const f = await cenario()
   await ligarChave(f.grupoId)
   logado(f.vendedorId)
   network()
   assert.equal((await emitir(f.motoId)).ok, true)
   const r = await actions.notasDaVendaAction(f.saleId)
-  assert.equal(r.ok, true, JSON.stringify(r))
   assert.equal(r.ok && r.notas.length, 1)
-  assert.equal(r.ok && r.notas[0].ambiente, 'Homologacao')
+  const nota = r.ok ? r.notas[0] : null
+  assert.ok(nota)
+  assert.equal(nota.status, 'Autorizada')
+  assert.equal(nota.numero, '535')
+  assert.equal(nota.ambiente, 'Homologacao')
+  assert.equal(nota.linkDanfe, 'https://exemplo.invalid/danfe.pdf')
+  await recusarNota(nota.id, 'Negada', 'Rejeição sintética: CEST inválido')
+  const depois = await actions.notasDaVendaAction(f.saleId)
+  assert.equal(depois.ok && depois.notas[0].status, 'Negada')
+  assert.equal(depois.ok && depois.notas[0].motivoStatus, 'Rejeição sintética: CEST inválido')
 })
 
 test('liberação desligada: o vendedor com permissão não emite nem vê a NF, recebe a frase da função e nada sai', async () => {
@@ -270,7 +278,7 @@ test('grupo que comprou a moto e ainda não emite: o vendedor recebe a frase da 
   const doVendedor = erroDe(await actions.previsualizarNfePropriaAction(f.motoId))
   logado(f.operadorId)
   const daAdministracao = erroDe(await actions.previsualizarNfePropriaAction(f.motoId))
-  assert.match(doVendedor, /ainda não está pronto para emitir: .+\. Peça à administração$/)
+  assert.match(doVendedor, /ainda não está pronto para emitir: sem certificado A1 válido e sem empresa na Nota Gateway\. Peça à administração$/)
   assert.equal(doVendedor.replace('Peça à administração', 'Veja Admin → Notas fiscais'), daAdministracao)
 })
 
@@ -443,7 +451,73 @@ test('moto que não existe não tem grupo emissor: o registro some, não cai no 
   assert.equal(await grupoEmissor.grupoEmissorDaVenda(naoExiste, f.lojaId), null)
 })
 
-test('carta de correção e inutilização seguem com a administração: o vendedor com permissão recebe "Sem permissão" e nada sai', async () => {
+test('transmitir com NF viva em produção: o envio acompanha a nota que existe e não manda outra à Nota Gateway', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  await db.execute(sql`update notagateway_config set ambiente = 'Producao' where grupo_id = ${f.grupoId}`)
+  logado(f.vendedorId)
+  const { payloads } = network()
+  // O gate do client recusa produção fora do deploy de produção; a fronteira continua o fetch mockado.
+  const vercelEnvAntes = process.env.VERCEL_ENV
+  process.env.VERCEL_ENV = 'production'
+  try {
+    const primeira = await emitir(f.motoId)
+    assert.equal(primeira.ok, true, JSON.stringify(primeira))
+    const enviadasAntes = payloads.length
+    await emitir(f.motoId)
+    assert.equal(payloads.length, enviadasAntes, 'nenhum pedido novo à Nota Gateway')
+  } finally {
+    if (vercelEnvAntes === undefined) delete process.env.VERCEL_ENV
+    else process.env.VERCEL_ENV = vercelEnvAntes
+  }
+  assert.equal(await notasGravadas(f.saleId), 1)
+})
+
+test('sem contrato assinado nem liberação de exceção, a transmissão da NF própria é recusada e nada sai (critério 7)', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  await db.execute(sql`update vendas set nf_liberada_em = null where id = ${f.saleId}`)
+  logado(f.vendedorId)
+  const { payloads } = network()
+  assert.match(erroDe(await emitir(f.motoId)), /^O contrato desta venda ainda não foi assinado pelo cliente/)
+  assert.equal(payloads.length, 0)
+  assert.equal(await notasGravadas(f.saleId), 0)
+})
+
+test('ficha fiscal faltando: o vendedor recebe a frase da administração e o aux_adm, a de preencher; nada sai (critério 8)', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  await db.execute(sql`delete from motos_fiscal where moto_id = ${f.motoId}`)
+  const { payloads } = network()
+  logado(f.vendedorId)
+  assert.equal(erroDe(await emitir(f.motoId)), 'Moto sem ficha fiscal. Peça à administração.')
+  logado(f.operadorId)
+  assert.equal(erroDe(await emitir(f.motoId)), 'Moto sem ficha fiscal. Preencha a ficha antes de transmitir.')
+  assert.equal(payloads.length, 0)
+  assert.equal(await notasGravadas(f.saleId), 0)
+})
+
+test('IE corrigida pelo vendedor na nota denegada grava na venda e no cadastro do cliente; a reemissão cria a segunda linha da NF (critério 3)', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  logado(f.vendedorId)
+  network()
+  assert.equal((await emitir(f.motoId)).ok, true)
+  await recusarNota(await notaDaVenda(f.saleId), 'Denegada', '302 - Uso Denegado')
+  await db.execute(sql`update vendas set cliente_cpf = '11222333000181' where id = ${f.saleId}`)
+  await db.execute(sql`insert into clientes (nome, cpf_cnpj, conta_id) values ('Comprador sintético', '11222333000181', ${f.contaId})`)
+  const r = await actions.corrigirEReenviarNfAction(f.motoId, { ieComprador: { clienteIndicadorIe: 'contribuinte', clienteInscricaoEstadual: '123456789' } } as CorrecaoNf)
+  assert.equal(r.ok, true, JSON.stringify(r))
+  assert.equal(await notasGravadas(f.saleId), 2, 'a denegada fica e a NF nova é outra linha')
+  const [v] = await execRows(sql`select cliente_indicador_ie, cliente_inscricao_estadual from vendas where id = ${f.saleId}`)
+  assert.equal(v.cliente_indicador_ie, 'contribuinte')
+  assert.equal(v.cliente_inscricao_estadual, '123456789')
+  const [c] = await execRows(sql`select indicador_ie, inscricao_estadual from clientes where conta_id = ${f.contaId} and cpf_cnpj = '11222333000181'`)
+  assert.equal(c.indicador_ie, 'contribuinte')
+  assert.equal(c.inscricao_estadual, '123456789')
+})
+
+test('carta, lista de cartas e ficha seguem com a administração: o vendedor recebe "Sem permissão"; inutilizar recusa como nota inexistente; nada sai', async () => {
   const f = await cenario()
   await ligarChave(f.grupoId)
   const { payloads } = network()
