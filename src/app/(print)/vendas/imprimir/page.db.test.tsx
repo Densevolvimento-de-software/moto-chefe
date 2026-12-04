@@ -5,7 +5,7 @@ import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { idDoInsert, semearContaBase, semearLoja, semearModelo, semearUsuario, type Base } from '@/test/semear-conta'
+import { idDoInsert, semearContaBase, semearGrupo, semearLoja, semearModelo, semearUsuario, type Base } from '@/test/semear-conta'
 import { paginaPorConta } from '@/test/pagina-por-conta'
 
 const url = process.env.TEST_DATABASE_URL
@@ -39,6 +39,7 @@ const pagina = paginaPorConta(PREFIXO)
 const reais = (n: number) => n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 // Nome cru da loja: a Conta de teste tem um grupo só, então a tela imprime o nome sem o grupo.
 const nomeDaLoja = async (lojaId: string): Promise<string> => (await execRows(sql`select nome from lojas where id = ${lojaId}`))[0].nome
+const nomeDoGrupo = async (grupoId: string): Promise<string> => (await execRows(sql`select nome from grupos where id = ${grupoId}`))[0].nome
 
 // Uma venda efetivada numa loja, com cliente de nome conhecido e status de conciliação.
 async function venda(lojaId: string, vendedorId: string, o: { cliente: string; valor: number; conciliacao?: string; diasAtras?: number }) {
@@ -60,6 +61,8 @@ async function cenario() {
   const suf = randomUUID()
   const a = await semearContaBase(db, { prefixo: PREFIXO, nome: `${suf}-a`, cnpj: suf.slice(0, 14) })
   const a2Id = await semearLoja(db, a.grupoId, `${PREFIXO} ${suf} Loja A2`)
+  // Segundo grupo da Conta A, com uma loja: só o sócio que vê os dois grupos o enxerga.
+  const g2 = await semearGrupo(db, a.contaId, { prefixo: PREFIXO, nome: `${suf}-g2`, cnpj: suf.slice(12, 26) })
   const b = await semearContaBase(db, { prefixo: PREFIXO, nome: `${suf}-b`, cnpj: suf.slice(4, 18) })
   const c = await semearContaBase(db, { prefixo: PREFIXO, nome: `${suf}-c`, cnpj: suf.slice(8, 22) })
 
@@ -73,11 +76,15 @@ async function cenario() {
   await venda(a.lojaId, vendedorA, { cliente: 'Cliente A1 antigo', valor: 700, diasAtras: 45 })
   await venda(a2Id, vendedorA, { cliente: 'Cliente A2 conciliada', valor: 2000, conciliacao: 'aprovado' })
   const chassiB1 = await venda(b.lojaId, vendedorA, { cliente: 'Cliente B1', valor: 500 })
+  await venda(g2.lojaId, vendedorA, { cliente: 'Cliente G2', valor: 800 })
   await venda(c.lojaId, vendedorA, { cliente: 'Cliente C1 da rede', valor: 300 })
   await db.execute(sql`insert into grupos_liberados (usuario_id, grupo_id, liberado_por) values (${redeC}, ${a.grupoId}, ${socioA})`)
 
-  const nomes = { lojaA1: await nomeDaLoja(a.lojaId), lojaA2: await nomeDaLoja(a2Id), lojaB: await nomeDaLoja(b.lojaId) }
-  return { a, a2Id, b, c, socioA, auxA, socioB, redeC, chassiB1, nomes }
+  const nomes = {
+    lojaA1: await nomeDaLoja(a.lojaId), lojaA2: await nomeDaLoja(a2Id), lojaB: await nomeDaLoja(b.lojaId),
+    grupoA: await nomeDoGrupo(a.grupoId), lojaG2: await nomeDaLoja(g2.lojaId), grupoG2: await nomeDoGrupo(g2.grupoId),
+  }
+  return { a, a2Id, b, c, socioA, auxA, socioB, redeC, chassiB1, g2, nomes }
 }
 
 const sessao = (id: string, base: Base, papel: string, lojaId: string | null = base.lojaId): Record<string, unknown> =>
@@ -95,6 +102,15 @@ test('sócio vê as vendas das lojas do grupo, com o total da lista', async () =
   // O relatório da Conta A traz o nome das duas lojas dela e não traz a loja nem a moto da Conta B.
   assert.ok(html.includes(c.nomes.lojaA1) && html.includes(c.nomes.lojaA2))
   assert.ok(!html.includes(c.nomes.lojaB) && !html.includes(c.chassiB1))
+})
+
+test('sócio com dois grupos: o relatório traz as vendas dos dois e cada loja com o nome do grupo', async () => {
+  const c = await cenario()
+  pagina.entrar({ ...sessao(c.socioA, c.a, 'admin_socio', null), gruposAcesso: [c.a.grupoId, c.g2.grupoId] })
+  const html = await abrir({})
+  assert.ok(html.includes('Cliente A1 pendente') && html.includes('Cliente G2'))
+  assert.ok(html.includes(`${c.nomes.lojaG2} (${c.nomes.grupoG2})`), 'a loja do segundo grupo sai com o grupo')
+  assert.ok(html.includes(`${c.nomes.lojaA1} (${c.nomes.grupoA})`), 'a loja do grupo A sai com o grupo')
 })
 
 test('aux_adm vê só a própria loja, mesmo com a outra loja da Conta na URL', async () => {
