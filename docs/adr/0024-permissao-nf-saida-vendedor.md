@@ -31,8 +31,8 @@ papel principal, então um papel extra não dá a permissão.
   - na emissão nova depois de uma recusa: RENAVE, transporte, observação, DIFAL e ano, pelo mesmo critério. A tela
     dessa emissão não manda comprador nem moto, então o servidor não confere esses campos.
   Na tela da recusa, o vendedor não edita RENAVE, ano, DIFAL nem transporte: a tela mostra "Para o veículo, o ano da
-  nota ou o DIFAL, peça à administração." e desabilita o reenvio quando a venda exige RENAVE, ano ou DIFAL (nas telas
-  de correção e denegada). Na emissão nova sem recusa anterior, a tela manda o que está preenchido e o servidor não
+  nota ou o DIFAL, peça à administração." e desabilita o reenvio quando a venda exige RENAVE, ano ou DIFAL (em todas as telas com
+  botão de reenvio: correção, empresa, duplicidade e denegadas). Na emissão nova sem recusa anterior, a tela manda o que está preenchido e o servidor não
   confere esses campos (a confirmar com o Luis).
 - A IE do vendedor grava só na venda, não no cadastro do cliente (que é da Conta inteira quando o grupo não está
   liberado). Conservador; a confirmar com o Luis (#535).
