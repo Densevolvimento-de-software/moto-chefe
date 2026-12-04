@@ -4,8 +4,8 @@ import { usuarioPodeAcessar } from '@/lib/navegacao-servidor'
 import { listarTodasOS, mecanicosComOSNasLojas } from '@/lib/queries/ordens-servico'
 import { getGrupoAtivo, listarGruposVisiveis, listarLojasDaVisao, listarLojasDoGrupoAtivo } from '@/lib/grupo'
 import { listarPessoasSemRotuloDaVisao, listarUsuariosDoGrupo } from '@/lib/usuarios-do-grupo'
-import { escopoDeLojasVisiveis } from '@/lib/vendas-escopo'
 import { ehAdminDeLojas, listaDoParametro } from '@/lib/vendas-relatorio'
+import { lojasDaListaDeOS, lojasDosMecanicosDoFiltro, temFiltroDeLoja } from '@/lib/os-escopo-do-filtro'
 import { primeiroDiaDoMesBrt } from '@/lib/data-venda'
 import { filtroDeLoja } from '@/lib/lojas-dos-grupos-visiveis'
 import { escolhidasDaLista } from '@/lib/escolha-na-lista'
@@ -31,35 +31,33 @@ export default async function OrdensServicoPage({
   const statusFiltro   = listaDoParametro(params.status)
   const mecanicoFiltro = listaDoParametro(params.mecanico)
 
-  // Lojas da visão (#475): o sócio vê as dos grupos visíveis; admin_geral segue o grupo ativo.
-  // Mesma regra de Vendas: o filtro mostra só as lojas ativas, e a URL só escolhe entre elas.
-  const lojasDaVisaoTodas = await listarLojasDaVisao(usuario, { incluirInativas: true })
+  // Lojas visíveis (#475): as dos grupos que a pessoa vê; admin_geral segue o grupo ativo (visão da Conta).
+  const lojasVisiveis = await listarLojasDaVisao(usuario, { incluirInativas: true })
   const gruposVisiveis = await listarGruposVisiveis(usuario)
-  const lojasDaVisao = isAdmin ? lojasDaVisaoTodas : []
-  const { permitidas } = escopoDeLojasVisiveis(usuario, lojasDaVisao)
-  // Mesma regra de Vendas (filtroDeLoja): loja fora das opções da tela (inativa, de outro grupo) cai no padrão.
-  const filtroLoja = filtroDeLoja(lojasDaVisao, permitidas, listaDoParametro(params.loja))
+  // Quem vê mais de um grupo tem o filtro de loja com as lojas desses grupos (459, 02/12); quem vê um grupo só não tem.
+  const temFiltro = temFiltroDeLoja(usuario.papel, gruposVisiveis.length)
+  const lojasDoFiltro = temFiltro ? lojasVisiveis : []
+  // Mesma regra de Vendas (filtroDeLoja): o filtro só escolhe entre as lojas da lista; a URL fora dela cai no padrão.
+  const filtroLoja = filtroDeLoja(lojasDoFiltro, lojasDoFiltro.map(l => l.id), listaDoParametro(params.loja))
 
-  // Escopo de loja da consulta: admin usa a seleção do filtro (ou todas as lojas que ele vê).
-  // Quem vê mais de um grupo (sócio, ou não-sócio com grupos marcados) tem as lojas desses grupos (459, 02/12);
-  // quem vê um grupo só fica na própria loja. Antes o não-admin caía em listarOSPorLoja, que
-  // ignorava data e loja — por isso os valores não acompanhavam os filtros.
-  const lojaScope = isAdmin ? filtroLoja.lojaIds
-    : gruposVisiveis.length > 1 ? lojasDaVisaoTodas.map(l => l.id)
-    : (usuario.lojaId ? [usuario.lojaId] : [])
+  // Escopo de loja da consulta: a escolha do filtro; quem vê um grupo só fica na própria loja. Antes o não-admin caía em
+  // listarOSPorLoja, que ignorava data e loja — por isso os valores não acompanhavam os filtros.
+  const lojaScope = lojasDaListaDeOS(temFiltro, filtroLoja.lojaIds, usuario.lojaId ?? null)
 
   const dataInicio = params.de  ?? primeiroDiaDoMesBrt()
   const dataFim    = params.ate ?? undefined
 
   const grupo = await getGrupoAtivo(usuario)
   // Mecânico da URL vale só se estiver na lista do filtro, tudo ou nada, como a loja. A lista é a da OS: os cadastrados
-  // (papel de mecânico) nas lojas do escopo, mais os atribuídos a OS dessas lojas (a OS pode ter mecânico de outro
+  // (papel de mecânico) nas lojas dos mecânicos (abaixo), mais os atribuídos a OS dessas lojas (a OS pode ter mecânico de outro
   // grupo). O rótulo com o grupo sai das pessoas listadas. O botão e a consulta usam esta mesma escolha.
+  // Mecânicos do filtro: seguem a loja escolhida; quem vê um grupo só vê o grupo inteiro (como na dev).
+  const lojasDosMecanicos = lojasDosMecanicosDoFiltro(temFiltro, filtroLoja.lojaIds, lojasVisiveis.map(l => l.id))
   const [mecanicosDaVisao, mecanicosComOS] = await Promise.all([
     listarPessoasSemRotuloDaVisao(usuario, { papeis: ['mecanico'] }),
-    mecanicosComOSNasLojas(grupo.contaId, lojaScope),
+    mecanicosComOSNasLojas(grupo.contaId, lojasDosMecanicos),
   ])
-  const mecanicosDoFiltro = listaDeMecanicosDoFiltro(mecanicosDasLojas(mecanicosDaVisao, lojaScope), mecanicosComOS)
+  const mecanicosDoFiltro = listaDeMecanicosDoFiltro(mecanicosDasLojas(mecanicosDaVisao, lojasDosMecanicos), mecanicosComOS)
   const mecanicosEscolhidos = escolhidasDaLista(mecanicoFiltro, mecanicosDoFiltro.map(m => m.id))
   // O diálogo "Abrir OS" segue o grupo ativo: lojas e mecânicos vêm dele.
   const [recorte, mecanicosDoDialogo, lojasDoDialogo] = await Promise.all([
