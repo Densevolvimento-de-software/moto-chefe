@@ -285,6 +285,18 @@ test('consultar nota: a nota da Conta A, para o vendedor da Conta B, responde ig
   assert.equal(deOutra, erroDe(await actions.consultarNfePropriaAction(naoExiste)))
 })
 
+// Cobertura do escopo da pré-visualização: passa com o código atual, não muda comportamento.
+test('pré-visualizar: a moto da Conta A, para o vendedor da Conta B, responde igual a moto inexistente', async () => {
+  const a = await cenario()
+  const b = await cenario()
+  await ligarChave(a.grupoId)
+  await ligarChave(b.grupoId)
+  logado(b.vendedorId)
+  const deOutra = erroDe(await actions.previsualizarNfePropriaAction(a.motoId))
+  assert.ok(deOutra, 'a recusa traz uma frase')
+  assert.equal(deOutra, erroDe(await actions.previsualizarNfePropriaAction(naoExiste)))
+})
+
 test('corrigir e reenviar: o vendedor da Conta B recebe "Nenhuma venda encontrada para esta moto" para a moto da Conta A, e nada sai', async () => {
   const a = await cenario()
   const b = await cenario()
