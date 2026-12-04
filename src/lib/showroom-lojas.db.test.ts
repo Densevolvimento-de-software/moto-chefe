@@ -90,6 +90,12 @@ test('loja do segundo grupo do sócio, na URL: só as motos dessa loja', async (
   assert.deepEqual(motos.map(m => m.id), [dA2])
 })
 
+test('opções do filtro da tela: as lojas dos dois grupos do sócio, cada uma com o grupo no nome (a impressão usa a mesma lista)', async () => {
+  const { opcoes } = await lojasDaTelaDoShowroom(a.socio)
+  assert.deepEqual(ordenado(opcoes.map(o => o.id)), ordenado([a.base.lojaId, a.outro.lojaId]))
+  assert.ok(opcoes.every(o => /\(.+\)$/.test(o.nome)), `sem o grupo no nome: ${opcoes.map(o => o.nome).join(' | ')}`)
+})
+
 test('admin_geral de A: segue no grupo ativo (a loja do segundo grupo não entra)', async () => {
   const { ids } = await lojasDaTelaDoShowroom(adminA)
   const motos = await motosDaTela({}, adminA, ids)
