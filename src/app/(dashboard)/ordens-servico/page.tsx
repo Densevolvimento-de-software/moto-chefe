@@ -5,7 +5,7 @@ import { listarTodasOS } from '@/lib/queries/ordens-servico'
 import { getGrupoAtivo, listarLojasDaVisao, listarLojasDoGrupoAtivo } from '@/lib/grupo'
 import { listarUsuariosDaVisao, listarUsuariosDoGrupo } from '@/lib/usuarios-do-grupo'
 import { escopoDeLojasVisiveis } from '@/lib/vendas-escopo'
-import { ehAdminDeLojas } from '@/lib/vendas-relatorio'
+import { ehAdminDeLojas, listaDoParametro } from '@/lib/vendas-relatorio'
 import { primeiroDiaDoMesBrt } from '@/lib/data-venda'
 import { filtroDeLoja } from '@/lib/lojas-dos-grupos-visiveis'
 import { OSLista } from './components/os-lista'
@@ -15,11 +15,6 @@ import { AbrirOSDialog } from './components/abrir-os-dialog'
 import { OSFiltros } from './components/os-filtros'
 import { calcStatusMultiPagamento, pagamentosEfetivosOS } from '@/lib/conciliacao-status'
 import { TIPO_PAGAMENTO_CUPOM } from '@/lib/cupom-revisao'
-
-function parseParam(v?: string): string[] {
-  if (!v) return []
-  return v.split(',').filter(Boolean)
-}
 
 export default async function OrdensServicoPage({
   searchParams,
@@ -31,15 +26,15 @@ export default async function OrdensServicoPage({
   if (!usuarioPodeAcessar(usuario, '/ordens-servico')) redirect('/dashboard')
   const isAdmin = ehAdminDeLojas(usuario.papel)
 
-  const statusFiltro   = parseParam(params.status)
-  const mecanicoFiltro = parseParam(params.mecanico)
+  const statusFiltro   = listaDoParametro(params.status)
+  const mecanicoFiltro = listaDoParametro(params.mecanico)
 
   // Lojas da visão (#475): o sócio vê as dos grupos visíveis; admin_geral segue o grupo ativo.
   // Mesma regra de Vendas: o filtro mostra só as lojas ativas, e a URL só escolhe entre elas.
   const lojasDaVisao = isAdmin ? await listarLojasDaVisao(usuario, { incluirInativas: true }) : []
   const { permitidas } = escopoDeLojasVisiveis(usuario, lojasDaVisao)
   // Mesma regra de Vendas (filtroDeLoja): loja fora das opções da tela (inativa, de outro grupo) cai no padrão.
-  const filtroLoja = filtroDeLoja(lojasDaVisao, permitidas, parseParam(params.loja))
+  const filtroLoja = filtroDeLoja(lojasDaVisao, permitidas, listaDoParametro(params.loja))
 
   // Escopo de loja da consulta: admin usa a seleção do filtro (ou todas as lojas que ele vê);
   // não-admin fica na própria loja. Antes o não-admin caía em listarOSPorLoja, que
