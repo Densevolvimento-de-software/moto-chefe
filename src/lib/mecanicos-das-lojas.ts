@@ -8,8 +8,10 @@ export function mecanicosDasLojas<M extends { lojaId: string | null }>(mecanicos
 
 // Os cadastrados nas lojas e os atribuídos a OS delas, sem repetir e em ordem de nome.
 export function juntaMecanicos<A extends { id: string; nome: string }, B extends { id: string; nome: string }>(a: A[], b: B[]): (A | B)[] {
-  const vistos = new Set(a.map(m => m.id))
-  return [...a, ...b.filter(m => !vistos.has(m.id))].sort((x, y) => x.nome.localeCompare(y.nome, 'pt-BR'))
+  const todos: (A | B)[] = [...a, ...b]
+  return todos
+    .filter((m, i) => todos.findIndex(x => x.id === m.id) === i)
+    .sort((x, y) => x.nome.localeCompare(y.nome, 'pt-BR'))
 }
 
 // Atribuídos a OS levam o grupo da loja da OS quando a visão tem mais de um grupo, a mesma decisão dos cadastrados.
