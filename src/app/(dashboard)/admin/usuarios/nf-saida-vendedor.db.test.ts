@@ -6,7 +6,7 @@ import { after, before, beforeEach, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { apagarContasSemeadas, semearContaBase, semearLoja, semearUsuario, type Base } from '@/test/semear-conta'
+import { apagarContasSemeadas, semearContaBase, semearGrupo, semearLoja, semearUsuario, type Base } from '@/test/semear-conta'
 import { desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
 import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
 
@@ -249,6 +249,35 @@ test('sócio sem grupo nem loja: conceder a permissão recebe "Usuário não enc
   assert.deepEqual(await concede(vend, true), { ok: false, erro: ERRO_NAO_ENCONTRADO })
   assert.equal(await flag(vend), false)
   assert.equal((await logsDe(semGrupo)).length, 0)
+})
+
+test('sócio de outro grupo da mesma Conta: concede, edita e alterna um vendedor de loja que ele não vê recebem "Usuário não encontrado" e nada muda', async () => {
+  const irmao = await semearGrupo(db, contaA.contaId, { prefixo: PREFIXO, nome: `irmao-${u()}`, cnpj: cnpj() })
+  const vendIrmao = await semearUsuario(db, { ...contaA, lojaId: irmao.lojaId }, { papel: 'vendedor', rotulo: `vend-irmao-${u()}`, comConta: true })
+  const socio = await socioDe(contaA)
+  const antes = await linha(vendIrmao)
+  const dados = {
+    nome: `Trocado ${u()}`, email: antes.email as string, papel: 'vendedor', lojaId: irmao.lojaId, conecta: null,
+    gruposAprovacao: [], aprovaPagamentoSensivel: false, gruposAcesso: [], modulosExtras: [], modulosBloqueados: [],
+    emiteNfSaida: false,
+  }
+  logado(socio)
+  assert.deepEqual(await concede(vendIrmao, true), { ok: false, erro: ERRO_NAO_ENCONTRADO })
+  assert.deepEqual(await acoes.editarUsuarioAction(vendIrmao, dados as Parameters<Acoes['editarUsuarioAction']>[1]), { ok: false, erro: ERRO_NAO_ENCONTRADO })
+  assert.deepEqual(await acoes.alternarAtivoUsuarioAction(vendIrmao, false), { ok: false, erro: ERRO_NAO_ENCONTRADO })
+  assert.equal(await flag(vendIrmao), false)
+  assert.equal((await linha(vendIrmao)).nome, antes.nome)
+  assert.equal((await execRows(sql`select ativo from usuarios where id = ${vendIrmao}`))[0].ativo, true)
+})
+
+test('admin_rede sem grupo liberado não alcança o vendedor: conceder recebe "Usuário não encontrado" e nada é gravado', async () => {
+  // Persona real: o admin_rede vira admin_socio na sessão (usuarioDaRede), sem grupo liberado fica sem grupo nenhum.
+  const rede = await semearUsuario(db, contaA, { papel: 'admin_rede', rotulo: `rede-${u()}`, semLoja: true, comConta: true })
+  const vend = await vendedorDe(contaA)
+  logado(rede)
+  assert.deepEqual(await concede(vend, true), { ok: false, erro: ERRO_NAO_ENCONTRADO })
+  assert.equal(await flag(vend), false)
+  assert.equal((await logsDe(rede)).length, 0)
 })
 
 test('pedido com "ligado" que não é booleano recebe "Pedido inválido" e nada é gravado', async () => {
