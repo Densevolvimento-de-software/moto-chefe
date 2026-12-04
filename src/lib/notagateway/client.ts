@@ -58,13 +58,20 @@ async function chamar(cfg: ConfigNotaGateway, method: 'GET' | 'POST' | 'DELETE',
   return { status: res.status, json, texto }
 }
 
-/** A API responde erro de validação como `[{ codigo, mensagem }]`. */
-function mensagensDeErro(json: unknown, texto: string): string {
-  if (Array.isArray(json)) {
-    const msgs = json.map((e: { mensagem?: string }) => e?.mensagem).filter(Boolean)
-    if (msgs.length) return msgs.join('; ')
-  }
-  return texto.slice(0, 300) || 'sem detalhe'
+/** Só a lista da API (`[{ codigo, mensagem }]`) chega à tela; outro corpo pode ecoar empresaId ou caminho (#607). */
+function mensagensDaLista(json: unknown): string | undefined {
+  if (!Array.isArray(json)) return undefined
+  const msgs = json.map((e: { mensagem?: string }) => e?.mensagem).filter(Boolean)
+  return msgs.length ? msgs.join('; ') : undefined
+}
+
+/** Motivo para a tela: a lista, ou só o status. */
+const motivoDaNg = (json: unknown, status: number): string => mensagensDaLista(json) ?? `HTTP ${status}`
+
+/** 5xx: a API não diz se a nota chegou; o status vai no título e a lista, se houver, depois. */
+function erroInternoDaNg(status: number, json: unknown): string {
+  const lista = mensagensDaLista(json)
+  return `Nota Gateway com erro interno (${status})${lista ? `: ${lista}` : ''}`
 }
 
 /** 4xx: a API recusou e a nota não existe — pode tentar de novo com id novo. */
@@ -72,9 +79,9 @@ export class NfeRecusada extends Error {}
 
 export async function enviarNfe(cfg: ConfigNotaGateway, payload: unknown): Promise<void> {
   const r = await chamar(cfg, 'POST', `/empresas/${cfg.empresaId}/nf-e`, payload)
-  if (r.status >= 400 && r.status < 500) throw new NfeRecusada(`Nota Gateway recusou a nota: ${mensagensDeErro(r.json, r.texto)}`)
+  if (r.status >= 400 && r.status < 500) throw new NfeRecusada(`Nota Gateway recusou a nota: ${motivoDaNg(r.json, r.status)}`)
   // 5xx não diz se a nota foi recebida: quem chama mantém "Enviando" e consulta.
-  if (r.status >= 500) throw new Error(`Nota Gateway com erro interno (${r.status}): ${mensagensDeErro(r.json, r.texto)}`)
+  if (r.status >= 500) throw new Error(erroInternoDaNg(r.status, r.json))
 }
 
 /** 4xx no pedido de cancelamento: a API não aceitou. A consulta diz em que pé a nota ficou. */
@@ -87,8 +94,8 @@ export class CancelamentoRecusado extends Error {}
  */
 export async function cancelarNfe(cfg: ConfigNotaGateway, idExterno: string): Promise<void> {
   const r = await chamar(cfg, 'DELETE', `/empresas/${cfg.empresaId}/nf-e/${encodeURIComponent(idExterno)}`)
-  if (r.status >= 400 && r.status < 500) throw new CancelamentoRecusado(mensagensDeErro(r.json, r.texto))
-  if (r.status >= 500) throw new Error(`Nota Gateway com erro interno (${r.status}): ${mensagensDeErro(r.json, r.texto)}`)
+  if (r.status >= 400 && r.status < 500) throw new CancelamentoRecusado(motivoDaNg(r.json, r.status))
+  if (r.status >= 500) throw new Error(erroInternoDaNg(r.status, r.json))
 }
 
 export type NfeConsultada = {
@@ -122,7 +129,7 @@ export async function consultarNfe(cfg: ConfigNotaGateway, idExterno: string, { 
   // "Não encontrada" vem como 400 com o código NFe0001, não como 404.
   const naoEncontrada = Array.isArray(r.json) && r.json.some((e: { codigo?: string }) => e?.codigo === 'NFe0001')
   if (naoEncontrada || (r.status === 404 && !estrito)) return null
-  if (r.status >= 400) throw new Error(`Falha ao consultar a nota: ${mensagensDeErro(r.json, r.texto)}`)
+  if (r.status >= 400) throw new Error(`Falha ao consultar a nota: ${motivoDaNg(r.json, r.status)}`)
   const n = r.json as Record<string, any>
   return {
     status: String(n?.status ?? 'Processando'),
@@ -207,8 +214,8 @@ export async function enviarCartaCorrecao(
     correcao: carta.correcao,
     nfe: { chaveAcesso: carta.chaveNfe },
   })
-  if (r.status >= 400 && r.status < 500) throw new CartaRecusada(mensagensDeErro(r.json, r.texto))
-  if (r.status >= 500) throw new Error(`Nota Gateway com erro interno (${r.status}): ${mensagensDeErro(r.json, r.texto)}`)
+  if (r.status >= 400 && r.status < 500) throw new CartaRecusada(motivoDaNg(r.json, r.status))
+  if (r.status >= 500) throw new Error(erroInternoDaNg(r.status, r.json))
 }
 
 export type CartaConsultada = {
@@ -225,7 +232,7 @@ export type CartaConsultada = {
 export async function consultarCartaCorrecao(cfg: ConfigNotaGateway, idExterno: string): Promise<CartaConsultada | null> {
   const r = await chamar(cfg, 'GET', `/empresas/${cfg.empresaId}/nf-e/cartaCorrecao/${encodeURIComponent(idExterno)}`)
   if (r.status === 404) return null
-  if (r.status >= 400) throw new Error(`Falha ao consultar a carta de correção: ${mensagensDeErro(r.json, r.texto)}`)
+  if (r.status >= 400) throw new Error(`Falha ao consultar a carta de correção: ${motivoDaNg(r.json, r.status)}`)
   const c = r.json as Record<string, any>
   return {
     status: String(c?.status ?? 'Processando'),
@@ -240,7 +247,7 @@ export async function consultarCartaCorrecao(cfg: ConfigNotaGateway, idExterno: 
 /** XML do evento registrado na SEFAZ; a API não dá link público nem PDF da carta. */
 export async function xmlCartaCorrecao(cfg: ConfigNotaGateway, idExterno: string): Promise<string> {
   const r = await chamar(cfg, 'GET', `/empresas/${cfg.empresaId}/nf-e/cartaCorrecao/${encodeURIComponent(idExterno)}/xml`)
-  if (r.status >= 400) throw new Error(`Falha ao baixar o XML da carta de correção: ${mensagensDeErro(r.json, r.texto)}`)
+  if (r.status >= 400) throw new Error(`Falha ao baixar o XML da carta de correção: ${motivoDaNg(r.json, r.status)}`)
   return r.texto
 }
 
