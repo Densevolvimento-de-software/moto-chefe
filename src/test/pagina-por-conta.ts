@@ -14,6 +14,21 @@ export class NaoEncontrada extends Error {}
 
 export type PapelDaSessao = 'admin_socio' | 'admin_geral' | 'aux_adm' | 'vendedor'
 
+// Props do primeiro elemento do tipo pedido na árvore que a página devolve (undefined se ela não o monta).
+export function propsDe(no: unknown, componente: unknown): Record<string, unknown> | undefined {
+  if (!no || typeof no !== 'object') return undefined
+  if (Array.isArray(no)) {
+    for (const filho of no) {
+      const achado = propsDe(filho, componente)
+      if (achado) return achado
+    }
+    return undefined
+  }
+  const elemento = no as { type?: unknown; props?: { children?: unknown } & Record<string, unknown> }
+  if (elemento.type === componente) return elemento.props
+  return propsDe(elemento.props?.children, componente)
+}
+
 export function paginaPorConta(prefixo: string) {
   const url = process.env.TEST_DATABASE_URL
   if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) throw new Error('Use somente Postgres descartável local')
@@ -27,6 +42,11 @@ export function paginaPorConta(prefixo: string) {
     mock.module('next/navigation', { namedExports: {
       redirect: (destino: string) => { throw new Error(`redirect ${destino}`) },
       notFound: () => { throw new NaoEncontrada() },
+      // Componentes de cliente da página pedem o roteador ao renderizar; o teste não navega, então são falsos.
+      useRouter: () => ({ push() {}, replace() {}, refresh() {}, prefetch() {}, back() {} }),
+      usePathname: () => '/',
+      useSearchParams: () => new URLSearchParams(),
+      useParams: () => ({}),
     } }),
   ]
   let db: typeof import('@/lib/db')['db']
@@ -49,6 +69,14 @@ export function paginaPorConta(prefixo: string) {
       const base = await semearContaBase(db, { prefixo, nome, cnpj })
       contas.push(base)
       return base
+    },
+    /** HTML da página com a sessão que `entrar` pôs (não semeia usuário). Redirect e notFound lançam, como no Next. */
+    async renderizarSessao(pagina: () => Promise<ReactNode>) {
+      return renderToStaticMarkup(createElement('div', null, await pagina()))
+    },
+    /** Árvore que a página devolve, sem renderizar: para ler as props de um componente de tela com `propsDe`. */
+    arvoreDe(pagina: () => Promise<ReactNode>): Promise<ReactNode> {
+      return pagina()
     },
     /**
      * HTML da página na sessão de quem tem o papel. Admin vê o grupo inteiro (sem loja, com acesso ao grupo);
