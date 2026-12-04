@@ -23,7 +23,10 @@ type LinhaDoEmissor = {
   entradaId: string | null; nomeEntrada: string | null; cnpjEntrada: string | null
 }
 
-/** Regra pura: o grupo de entrada, se a consulta trouxe um; senão o grupo da loja. */
+/**
+ * Regra pura: o grupo de entrada, se a consulta trouxe um; senão o grupo da loja.
+ * Contrato: o chamador passa só motos da Conta da loja (o join de entrada exige essa Conta).
+ */
 function grupoEmissorDaLinha(r: LinhaDoEmissor): GrupoEmissor {
   return r.entradaId && r.nomeEntrada != null && r.cnpjEntrada != null
     ? { grupoId: r.entradaId, nome: r.nomeEntrada, cnpj: r.cnpjEntrada, grupoDaLojaId: r.grupoDaLojaId, outroCnpj: r.entradaId !== r.grupoDaLojaId }
