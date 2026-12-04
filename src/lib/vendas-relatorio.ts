@@ -61,8 +61,26 @@ export function ehAdminDeLojas(papel: string): boolean {
 }
 
 export function lojasPermitidas(usuario: { papel: string; lojaId: string | null }, lojaIdsGrupo: string[]): string[] {
-  if (ehAdminDeLojas(usuario.papel) || PAPEIS_DO_GRUPO_INTEIRO.includes(usuario.papel)) return lojaIdsGrupo
+  if (ehAdminDeLojas(usuario.papel) || ehAuxDoGrupoInteiro(usuario.papel)) return lojaIdsGrupo
   return usuario.lojaId ? [usuario.lojaId] : []
+}
+
+// aux_adm vê e escolhe as lojas do grupo ativo (459, 02/12). Uma regra só: escopo da lista, impressão e chip.
+export function ehAuxDoGrupoInteiro(papel: string): boolean {
+  return PAPEIS_DO_GRUPO_INTEIRO.includes(papel)
+}
+
+// Lojas que a lista de Vendas e os contadores usam: a escolha do chip; sem ela, a loja padrão do chip
+// (a própria, para quem não é admin); sem essa, o escopo.
+export function lojasDaListaDeVendas(escolhidas: string[], lojaIdPadrao: string | null, escopo: string[]): string[] {
+  if (escolhidas.length) return escolhidas
+  if (lojaIdPadrao) return [lojaIdPadrao]
+  return escopo
+}
+
+// O aux_adm age só na própria loja (#404): cancelar, garantia e criar pedido. A tela esconde o botão e a action recusa.
+export function podeAgirNaVendaDaLoja(usuario: { papel: string; lojaId: string | null }, lojaIdDaVenda: string): boolean {
+  return usuario.papel !== 'aux_adm' || usuario.lojaId === lojaIdDaVenda
 }
 
 // Filtros que a lista e a impressão mandam para listarVendas. A URL é a mesma nas duas telas.

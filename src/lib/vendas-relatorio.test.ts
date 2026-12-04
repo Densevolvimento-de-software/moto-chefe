@@ -5,7 +5,9 @@ import {
   filtrosDaLista,
   filtrarPorConciliacao,
   listaDoParametro,
+  lojasDaListaDeVendas,
   lojasPermitidas,
+  podeAgirNaVendaDaLoja,
   podeImprimirRelatorioVendas,
   totalDoRelatorio,
 } from './vendas-relatorio'
@@ -99,5 +101,27 @@ describe('filtrosDaLista', () => {
     assert.deepEqual(f.lojaId, permitidas)
     assert.deepEqual(f.modeloId, ['m1', 'm2'])
     assert.deepEqual(f.vendedorId, ['v1'])
+  })
+})
+
+describe('lojasDaListaDeVendas', () => {
+  test('a escolha do chip vale', () => {
+    assert.deepEqual(lojasDaListaDeVendas(['loja-irma'], 'loja-propria', ['loja-propria', 'loja-irma']), ['loja-irma'])
+  })
+  test('sem escolha, o padrão do chip é a própria loja: a lista não traz o grupo inteiro', () => {
+    assert.deepEqual(lojasDaListaDeVendas([], 'loja-propria', ['loja-propria', 'loja-irma']), ['loja-propria'])
+  })
+  test('sem escolha e sem padrão (admin), vale o escopo inteiro', () => {
+    assert.deepEqual(lojasDaListaDeVendas([], null, ['loja-a', 'loja-b']), ['loja-a', 'loja-b'])
+  })
+})
+
+describe('podeAgirNaVendaDaLoja', () => {
+  test('aux_adm age só na própria loja: venda de outra loja do grupo fica de fora', () => {
+    assert.equal(podeAgirNaVendaDaLoja({ papel: 'aux_adm', lojaId: 'loja-propria' }, 'loja-propria'), true)
+    assert.equal(podeAgirNaVendaDaLoja({ papel: 'aux_adm', lojaId: 'loja-propria' }, 'loja-irma'), false)
+  })
+  test('sócio e admin não são limitados por esta regra (o servidor aplica a dele)', () => {
+    assert.equal(podeAgirNaVendaDaLoja({ papel: 'admin_socio', lojaId: null }, 'loja-irma'), true)
   })
 })

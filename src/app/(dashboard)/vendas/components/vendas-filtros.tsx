@@ -7,7 +7,7 @@ import { MultiSelectFiltro } from '../../estoque/components/multi-select-filtro'
 import { Search, FileText, CalendarRange, Filter, X } from 'lucide-react'
 import { SheetTitle } from '@/components/ui/sheet'
 import { GavetaDeBaixo } from '@/components/gaveta-de-baixo'
-import { listaDoParametro } from '@/lib/vendas-relatorio'
+import { listaDoParametro, lojasDaListaDeVendas } from '@/lib/vendas-relatorio'
 
 type Loja      = { id: string; nome: string }
 type Modelo    = { id: string; modelo: string }
@@ -64,7 +64,8 @@ export function VendasFiltros({ lojas, modelos, vendedores, lojaIdDefault, lojas
   useDebounce('q',  chassi, searchParams, router, pathname)
   useDebounce('nf', nf,     searchParams, router, pathname)
 
-  const lojasSel      = lojasEscolhidas.length ? lojasEscolhidas : (lojaIdDefault ? [lojaIdDefault] : [])
+  // Mesma regra da lista (lojasDaListaDeVendas, em vendas/page.tsx): o chip mostra o que a lista usa.
+  const lojasSel      = lojasDaListaDeVendas(lojasEscolhidas, lojaIdDefault, [])
   const modelosSel    = parse(searchParams.get('modelo'))
   const vendedoresSel = parse(searchParams.get('vendedor'))
   const concSel       = parse(searchParams.get('conc'))
