@@ -13,7 +13,7 @@ test('impressão com lojas de dois grupos: o cabeçalho traz os dois nomes, na o
   assert.equal(gruposDasLojasImpressas(lojas, ['centro', 'savassi']), 'Sul de Minas, BH')
 })
 
-test('impressão só com a loja de BH: o cabeçalho traz BH, mesmo que o grupo ativo seja outro', () => {
+test('impressão só com a loja de BH: o cabeçalho traz BH', () => {
   assert.equal(gruposDasLojasImpressas(lojas, ['savassi']), 'BH')
 })
 
