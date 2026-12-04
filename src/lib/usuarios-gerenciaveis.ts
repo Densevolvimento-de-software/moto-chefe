@@ -7,13 +7,15 @@ type Exec = Pick<typeof db, 'select'>
 
 // Lista de /admin/usuarios recortada pela regra de @/lib/gestao-usuarios (#322). A Conta do gestor entra
 // na consulta (AGENTS.md, "Multi-grupo e permissões"); o filtro por grupo segue em memória, para não ter
-// uma segunda cópia da regra em SQL. `conta` null = admin_geral, que vê todas as Contas.
+// uma segunda cópia da regra em SQL. `conta` null só vale para admin_geral, que vê todas as Contas.
 export async function listarUsuariosGerenciaveis(
   gestor: Pick<Gestor, 'papel' | 'gruposVisiveis'>,
   conta: string | null,
   exec: Exec = db,
 ) {
   if (!ehGestorDeUsuarios(gestor)) return []
+  // Gestor sem Conta não tem lista: sem o filtro da consulta, veria usuários de qualquer Conta.
+  if (conta === null && gestor.papel !== 'admin_geral') return []
   const todos = await exec
     .select({
       id:       usuarios.id,

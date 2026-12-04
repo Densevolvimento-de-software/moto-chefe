@@ -63,6 +63,8 @@ test('sócio lista só usuários de loja de grupo que ele vê; admin_geral lista
       'sócio da Conta B não recebe ninguém da Conta A')
     assert.deepEqual(await emails({ papel: 'admin_socio', gruposVisiveis: [grupoA1.id, grupoB.id] }, contaB.id), ['vend-b@t'],
       'grupo de outra Conta na lista de visíveis não traz o usuário dela: a consulta filtra pela Conta do gestor')
+    assert.deepEqual(await emails({ papel: 'admin_socio', gruposVisiveis: [grupoA1.id, grupoB.id] }, null), [],
+      'sócio sem Conta não lista ninguém, mesmo com grupos visíveis: só admin_geral fica sem filtro')
     assert.deepEqual((await lojasDosGruposVisiveis([grupoA1.id, grupoA2.id], tx)).map(l => l.nome), ['Loja A1 (A1)', 'Loja A2 (A2)'],
       'sócio de dois grupos escolhe loja dos dois, com o grupo no nome')
     assert.deepEqual((await lojasDosGruposVisiveis([grupoB.id], tx)).map(l => l.nome), ['Loja B'], 'um grupo só: nome sem o grupo')
