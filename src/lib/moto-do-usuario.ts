@@ -1,10 +1,25 @@
 import { and, eq } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { motos } from '@/lib/db/schema'
-import { podeAgirNaLoja, podeVenderMotoDaLoja } from '@/lib/acesso-registro'
+import { podeAbrirRegistroDaLoja, podeAgirNaLoja, podeVenderMotoDaLoja } from '@/lib/acesso-registro'
 import { lojaNoEscopo } from '@/lib/conta'
+import { listarLojaIdsDoGrupoAtivo } from '@/lib/grupo'
+import { podeAgirNaMoto } from '@/lib/showroom-acoes'
 import { RecusaUsuario } from '@/lib/resultado-action'
 import { MOTO_ARQUIVADA } from '@/lib/arquivar-moto-regras'
+
+/**
+ * A ação sobre a moto só vale no grupo ativo: a de outro grupo visível é só "Ver moto" na tela
+ * (#474). Fica junto da leitura de gravação, para a action e a correção de preço usarem a mesma regra.
+ */
+export async function podeAgirNaMotoDoGrupoAtivo(
+  usuario: Parameters<typeof podeAbrirRegistroDaLoja>[0],
+  lojaIdDaMoto: string,
+): Promise<boolean> {
+  // Espalha o usuário inteiro (o grupo ativo lê outros campos, como o grupo liberado); só normaliza os grupos.
+  const comGrupos = { ...usuario, gruposAcesso: usuario.gruposAcesso ? [...usuario.gruposAcesso] : null }
+  return podeAgirNaMoto(lojaIdDaMoto, await listarLojaIdsDoGrupoAtivo(comGrupos))
+}
 
 type Executor = Pick<typeof db, 'select'>
 // Só dentro de transação: fora dela o FOR UPDATE soltaria a moto logo depois da leitura.

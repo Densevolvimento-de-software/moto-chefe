@@ -3,7 +3,7 @@
 import { mudarStatusMoto } from '@/lib/mudar-status-moto'
 import { hojeBrt } from '@/lib/data-venda'
 import { getUsuarioLogado } from '@/lib/auth'
-import { lojaDaMotoParaGravar, travarMotoNaoArquivada } from '@/lib/moto-do-usuario'
+import { daContaDo, lojaDaMotoParaGravar, podeAgirNaMotoDoGrupoAtivo, travarMotoNaoArquivada } from '@/lib/moto-do-usuario'
 import { podeAbrirRegistroDaLoja } from '@/lib/acesso-registro'
 import { db } from '@/lib/db'
 import { motos, reservas, vendas } from '@/lib/db/schema'
@@ -26,6 +26,7 @@ import { garantias, historicoEstoque } from '@/lib/db/schema'
 import { normalizarCor } from '@/lib/cores-moto'
 import { corrigirPrecoCompra } from '@/lib/preco-compra-moto'
 import { MECANICO_NAO_ENCONTRADO, mecanicoDaConta } from '@/lib/vinculos-da-conta'
+import { MENSAGEM_OUTRO_GRUPO } from '@/lib/showroom-acoes'
 
 /**
  * A venda não cancelada desta moto, se houver. Cancelar venda apaga a linha
@@ -52,6 +53,7 @@ export async function alterarStatusAction(
 
   const [moto] = await db.select().from(motos).where(eq(motos.id, motoId)).limit(1)
   if (!moto || !(await podeAbrirRegistroDaLoja(usuario, moto.lojaId))) throw new Error('Moto não encontrada')
+  if (!(await podeAgirNaMotoDoGrupoAtivo(usuario, moto.lojaId))) throw new Error(MENSAGEM_OUTRO_GRUPO)
 
   if (!(novoStatus in statusLabel)) throw new Error('Status inválido')
   const status = novoStatus as Status
@@ -116,7 +118,9 @@ export async function marcarChegadaAction(motoId: string) {
 async function marcarChegada(motoId: string) {
   const usuario = await getUsuarioLogado()
   // Conta no where: moto de outra Conta recebe a mesma frase do id inexistente.
-  if (!(await lojaDaMotoParaGravar(usuario, motoId))) throw new RecusaUsuario('Moto não encontrada')
+  const moto = await lojaDaMotoParaGravar(usuario, motoId)
+  if (!moto) throw new RecusaUsuario('Moto não encontrada')
+  if (!(await podeAgirNaMotoDoGrupoAtivo(usuario, moto.lojaId))) throw new RecusaUsuario(MENSAGEM_OUTRO_GRUPO)
   // Status e loja vêm da linha travada, a mesma que a função do banco vai mudar: dois cliques não marcam duas vezes.
   await db.transaction(async tx => {
     const { status, lojaId, arquivadaEm } = await travarMotoNaoArquivada(tx, motoId)
@@ -148,6 +152,7 @@ export async function editarMotoAction(
 
   const [moto] = await db.select().from(motos).where(eq(motos.id, motoId)).limit(1)
   if (!moto || !(await podeAbrirRegistroDaLoja(usuario, moto.lojaId))) throw new Error('Moto não encontrada')
+  if (!(await podeAgirNaMotoDoGrupoAtivo(usuario, moto.lojaId))) throw new Error(MENSAGEM_OUTRO_GRUPO)
 
   // Esta action é a ferramenta de correção do admin, e por isso aceita pular a
   // máquina de estados. O que ela NÃO pode fazer é aceitar valor fora do enum
@@ -238,6 +243,7 @@ async function resolverGarantiaSemRegistro(motoId: string, observacao?: string) 
 
   const moto = await lojaDaMotoParaGravar(usuario, motoId)
   if (!moto) throw new RecusaUsuario('Moto não encontrada')
+  if (!(await podeAgirNaMotoDoGrupoAtivo(usuario, moto.lojaId))) throw new RecusaUsuario(MENSAGEM_OUTRO_GRUPO)
   if (moto.status !== 'em_garantia') throw new RecusaUsuario('Moto não está em garantia')
 
   const [garantiaAtiva] = await db
@@ -274,6 +280,7 @@ export async function alterarDisponibilidadeAction(motoId: string, novaDisp: str
 
   const [moto] = await db.select().from(motos).where(eq(motos.id, motoId)).limit(1)
   if (!moto || !(await podeAbrirRegistroDaLoja(usuario, moto.lojaId))) throw new Error('Moto não encontrada')
+  if (!(await podeAgirNaMotoDoGrupoAtivo(usuario, moto.lojaId))) throw new Error(MENSAGEM_OUTRO_GRUPO)
 
   if (!(novaDisp in disponibilidadeLabel)) throw new Error('Disponibilidade inválida')
   const disp = novaDisp as Disponibilidade
@@ -296,9 +303,16 @@ export async function alterarDisponibilidadeAction(motoId: string, novaDisp: str
   revalidatePath('/estoque')
 }
 
-// Correção do preço de compra (#514): permissão, Conta, moto vendida e log ficam na lib.
+// Correção do preço de compra (#514): permissão, Conta, moto vendida e log ficam na lib. Moto de outro
+// grupo visível é recusada antes, com a frase da tela (#474). A leitura leva a Conta no where: moto de outra
+// Conta segue para a lib, que responde "não encontrada".
 export async function corrigirPrecoCompraAction(motoId: string, preco: string) {
   const usuario = await getUsuarioLogado()
+  const daConta = daContaDo(usuario)
+  if (daConta !== null) {
+    const [moto] = await db.select({ lojaId: motos.lojaId }).from(motos).where(and(eq(motos.id, motoId), daConta)).limit(1)
+    if (moto && !(await podeAgirNaMotoDoGrupoAtivo(usuario, moto.lojaId))) return { ok: false as const, erro: MENSAGEM_OUTRO_GRUPO }
+  }
   const r = await corrigirPrecoCompra(usuario, motoId, preco)
   if (r.ok) revalidatePath(`/estoque/${motoId}`)
   return r
