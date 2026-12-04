@@ -197,3 +197,10 @@ test('o total bate com a soma das vendas que cada papel vê', async () => {
   const rede = await abrir({})
   assert.ok(typeof rede === 'string' && totalNaPagina(3000).test(rede))
 })
+
+test('sócio de dois grupos com a loja do segundo na URL: o cabeçalho traz o grupo dessa loja, não o grupo ativo', async () => {
+  const c = await cenario()
+  pagina.entrar({ ...sessao(c.socioA, c.a, 'admin_socio', null), gruposAcesso: [c.a.grupoId, c.g2.grupoId] }, c.a.grupoId)
+  const html = await abrir({ loja: c.g2.lojaId })
+  assert.equal(html.match(/<div class="sub">([^<]*)<\/div>/)?.[1], `${c.nomes.grupoG2} · ${c.nomes.lojaG2} (${c.nomes.grupoG2})`)
+})
