@@ -2,8 +2,10 @@ import { redirect } from 'next/navigation'
 import { getUsuarioLogado } from '@/lib/auth'
 import { usuarioPodeAcessar } from '@/lib/navegacao-servidor'
 import { listarTodasOS } from '@/lib/queries/ordens-servico'
-import { getGrupoAtivo, listarLojasDoGrupoAtivo, listarLojaIdsDoGrupoAtivo } from '@/lib/grupo'
-import { listarUsuariosDoGrupo } from '@/lib/usuarios-do-grupo'
+import { getGrupoAtivo, listarLojasDaVisao, listarLojasDoGrupoAtivo } from '@/lib/grupo'
+import { listarUsuariosDaVisao, listarUsuariosDoGrupo } from '@/lib/usuarios-do-grupo'
+import { escopoDeLojasVisiveis } from '@/lib/vendas-escopo'
+import { rotularLojasDosGrupos } from '@/lib/lojas-dos-grupos-visiveis'
 import { OSLista } from './components/os-lista'
 import { STATUS_OS } from './status-os'
 import { Kpi } from '@/components/kpi'
@@ -37,11 +39,13 @@ export default async function OrdensServicoPage({
   const statusFiltro   = parseParam(params.status)
   const mecanicoFiltro = parseParam(params.mecanico)
 
-  const lojaIdsGrupo = isAdmin ? await listarLojaIdsDoGrupoAtivo(usuario) : []
+  // Lojas da visão (#475): o sócio vê as dos grupos visíveis; admin_geral segue o grupo ativo.
+  const lojasDaVisao = isAdmin ? await listarLojasDaVisao(usuario, { incluirInativas: true }) : []
+  const { lojaIdsVisiveis } = escopoDeLojasVisiveis(usuario, lojasDaVisao)
   const lojaParamBruto = parseParam(params.loja)
-  const lojaValues = lojaParamBruto.length && lojaParamBruto.every(id => lojaIdsGrupo.includes(id))
+  const lojaValues = lojaParamBruto.length && lojaParamBruto.every(id => lojaIdsVisiveis.includes(id))
     ? lojaParamBruto
-    : lojaIdsGrupo
+    : lojaIdsVisiveis
 
   // Escopo de loja da consulta: admin usa a seleção do filtro (ou todas do grupo);
   // não-admin fica na própria loja. Antes o não-admin caía em listarOSPorLoja, que
@@ -52,10 +56,13 @@ export default async function OrdensServicoPage({
   const dataFim    = params.ate ?? undefined
 
   const grupo = await getGrupoAtivo(usuario)
-  const [recorte, mecanicos, lojasOpts] = await Promise.all([
+  // O filtro segue a visão (#475); o diálogo "Abrir OS" segue o grupo ativo, como antes.
+  const lojasDoFiltro = isAdmin ? rotularLojasDosGrupos(lojasDaVisao.filter(l => l.ativa)) : []
+  const [recorte, mecanicosDoDialogo, lojasDoDialogo, mecanicosDoFiltro] = await Promise.all([
     listarTodasOS({ busca: params.q, lojaId: lojaScope, dataInicio, dataFim, mecanicoId: mecanicoFiltro }),
     listarUsuariosDoGrupo(grupo.id, { papeis: ['mecanico'] }),
     listarLojasDoGrupoAtivo(usuario),
+    listarUsuariosDaVisao(usuario, { papeis: ['mecanico'] }),
   ])
 
   // O status filtra só a lista: KPIs e o número de cada botão de status olham o recorte inteiro,
@@ -126,7 +133,7 @@ export default async function OrdensServicoPage({
           <h1 className="text-2xl font-bold">Ordens de Serviço</h1>
           <p className="text-sm text-muted-foreground">Pós-venda e oficina</p>
         </div>
-        <AbrirOSDialog mecanicos={mecanicos} lojas={lojasOpts} papel={usuario.papel} lojaIdUsuario={usuario.lojaId ?? null} />
+        <AbrirOSDialog mecanicos={mecanicosDoDialogo} lojas={lojasDoDialogo} papel={usuario.papel} lojaIdUsuario={usuario.lojaId ?? null} />
       </div>
 
       {/* Celular: faixa que rola para o lado, sem barra à vista. Desktop: grade (padrão de Vendas). */}
@@ -154,8 +161,8 @@ export default async function OrdensServicoPage({
       </div>
 
       <OSFiltros
-        lojas={isAdmin ? lojasOpts : []}
-        mecanicos={mecanicos}
+        lojas={lojasDoFiltro}
+        mecanicos={mecanicosDoFiltro}
         dataInicioInicial={dataInicio}
         dataFimInicial={params.ate ?? ""}
         contagem={contagem}

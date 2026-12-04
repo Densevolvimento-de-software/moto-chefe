@@ -1,0 +1,121 @@
+// Lista e filtros de Ordens de serviço com os grupos visíveis (#475). O sócio de A (grupos A1 e A2) vê as
+// lojas e os mecânicos dos dois no filtro e as OS dos dois na lista; a Conta B não entra em nada. O diálogo
+// "Abrir OS" segue o grupo ativo. Página renderizada contra o banco (paginaPorConta): sessão e cookie são a
+// fronteira simulada; grupos, lojas, pessoas, OS e consultas rodam de verdade.
+import { before, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { isValidElement } from 'react'
+import { sql } from 'drizzle-orm'
+import { paginaPorConta } from '@/test/pagina-por-conta'
+import { idDoInsert, semearGrupo, semearUsuario, type Base } from '@/test/semear-conta'
+
+const P = 'OSL475'
+const p = paginaPorConta(P)
+
+let Page: typeof import('./page')['default']
+let OSFiltros: typeof import('./components/os-filtros')['OSFiltros']
+let AbrirOSDialog: typeof import('./components/abrir-os-dialog')['AbrirOSDialog']
+let OSLista: typeof import('./components/os-lista')['OSLista']
+let A: Base, B: Base
+let grupoA2: string, lojaA2: string, grupoNomeA2: string
+let socioId: string, auxId: string, auxBId: string
+let mecA1: string, mecA2: string, mecB: string
+let osA1: string, osA2: string, osB: string
+
+// A página passa as listas por props de componentes filhos: procura o elemento pelo componente.
+function elementoDe(no: unknown, componente: unknown): Record<string, unknown> | undefined {
+  if (Array.isArray(no)) return no.map(filho => elementoDe(filho, componente)).find(achado => achado !== undefined)
+  if (!isValidElement(no)) return undefined
+  if (no.type === componente) return no.props as Record<string, unknown>
+  return elementoDe((no.props as { children?: unknown }).children, componente)
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const linhas = async (q: ReturnType<typeof sql>) => ((await p.db().execute(q)) as unknown as { rows: any[] }).rows
+const ordenado = (xs: string[]) => [...xs].sort()
+const ids = (xs: { id: string }[]) => ordenado(xs.map(x => x.id))
+
+type Params = { loja?: string; mecanico?: string; de?: string; ate?: string }
+async function telaDe(usuario: Record<string, unknown>, grupoAtivo: string, params: Params = {}) {
+  p.entrar(usuario, grupoAtivo)
+  return Page({ searchParams: Promise.resolve(params) })
+}
+
+const filtroLojas = (arvore: unknown) => (elementoDe(arvore, OSFiltros)?.lojas ?? []) as { id: string; nome: string }[]
+const filtroMecanicos = (arvore: unknown) => (elementoDe(arvore, OSFiltros)?.mecanicos ?? []) as { id: string; nome: string }[]
+const osNaLista = (arvore: unknown) => ids((elementoDe(arvore, OSLista)?.lista ?? []) as { id: string }[])
+const dialogoAbrirOS = (arvore: unknown) => elementoDe(arvore, AbrirOSDialog) as { lojas: { id: string }[]; mecanicos: { id: string }[] }
+
+const socioA = () => ({ id: socioId, papel: 'admin_socio', lojaId: null, gruposAcesso: [A.grupoId, grupoA2], contaId: A.contaId, grupoLiberado: null, papeisExtras: [] })
+
+before(async () => {
+  ;({ default: Page } = await import('./page'))
+  ;({ OSFiltros } = await import('./components/os-filtros'))
+  ;({ AbrirOSDialog } = await import('./components/abrir-os-dialog'))
+  ;({ OSLista } = await import('./components/os-lista'))
+  const db = p.db()
+  A = await p.conta('A', '47500000000101')
+  const grupo2 = await semearGrupo(db, A.contaId, { prefixo: P, nome: 'A2', cnpj: '47500000000202' })
+  grupoA2 = grupo2.grupoId
+  lojaA2 = grupo2.lojaId
+  grupoNomeA2 = (await linhas(sql`select nome from grupos where id = ${grupoA2}`))[0].nome
+  socioId = await semearUsuario(db, A, { papel: 'admin_socio', rotulo: 'socio', semLoja: true, comGrupo: true, comConta: true })
+  auxId = await semearUsuario(db, A, { papel: 'aux_adm', rotulo: 'aux', comConta: true })
+  mecA1 = await semearUsuario(db, A, { papel: 'mecanico', rotulo: 'mecA1', comConta: true })
+  mecA2 = await semearUsuario(db, { ...A, grupoId: grupoA2, lojaId: lojaA2 }, { papel: 'mecanico', rotulo: 'mecA2', comConta: true })
+  osA1 = await idDoInsert(db, sql`insert into ordens_servico (loja_id, aberta_por, descricao, mecanico_id) values (${A.lojaId}, ${auxId}, 'OS sintética', ${mecA1}) returning id`)
+  osA2 = await idDoInsert(db, sql`insert into ordens_servico (loja_id, aberta_por, descricao, mecanico_id) values (${lojaA2}, ${auxId}, 'OS sintética', ${mecA2}) returning id`)
+
+  B = await p.conta('B', '47500000000303')
+  auxBId = await semearUsuario(db, B, { papel: 'aux_adm', rotulo: 'auxB', comConta: true })
+  mecB = await semearUsuario(db, B, { papel: 'mecanico', rotulo: 'mecB', comConta: true })
+  osB = await idDoInsert(db, sql`insert into ordens_servico (loja_id, aberta_por, descricao, mecanico_id) values (${B.lojaId}, ${auxBId}, 'OS sintética', ${mecB}) returning id`)
+})
+
+test('sócio: o filtro de loja lista as lojas dos dois grupos, com o nome do grupo', async () => {
+  const arvore = await telaDe(socioA(), A.grupoId)
+  assert.deepEqual(ids(filtroLojas(arvore)), ordenado([A.lojaId, lojaA2]))
+  const rotuloA2 = filtroLojas(arvore).find(l => l.id === lojaA2)?.nome ?? ''
+  assert.ok(rotuloA2.includes(grupoNomeA2), `rótulo sem o grupo: "${rotuloA2}"`)
+})
+
+test('sócio: "Todas as lojas" traz as OS dos dois grupos e nenhuma da Conta B', async () => {
+  const arvore = await telaDe(socioA(), A.grupoId)
+  assert.deepEqual(osNaLista(arvore), ordenado([osA1, osA2]))
+  assert.ok(!osNaLista(arvore).includes(osB))
+})
+
+test('sócio: loja do segundo grupo na URL traz só as OS dessa loja', async () => {
+  const arvore = await telaDe(socioA(), A.grupoId, { loja: lojaA2 })
+  assert.deepEqual(osNaLista(arvore), [osA2])
+})
+
+test('sócio: loja da Conta B na URL cai no padrão e nenhuma OS da B volta', async () => {
+  const arvore = await telaDe(socioA(), A.grupoId, { loja: B.lojaId })
+  assert.deepEqual(osNaLista(arvore), ordenado([osA1, osA2]))
+})
+
+test('sócio: o filtro de mecânico lista os mecânicos dos dois grupos, com o grupo no nome; o da B não aparece', async () => {
+  const arvore = await telaDe(socioA(), A.grupoId)
+  assert.deepEqual(ids(filtroMecanicos(arvore)), ordenado([mecA1, mecA2]))
+  const rotuloA2 = filtroMecanicos(arvore).find(m => m.id === mecA2)?.nome ?? ''
+  assert.ok(rotuloA2.includes(grupoNomeA2), `rótulo sem o grupo: "${rotuloA2}"`)
+})
+
+test('admin_geral: o filtro de loja segue o grupo ativo (a loja do segundo grupo não entra)', async () => {
+  const arvore = await telaDe({ ...socioA(), papel: 'admin_geral' }, A.grupoId)
+  assert.deepEqual(ids(filtroLojas(arvore)), [A.lojaId])
+})
+
+test('aux_adm: sem filtro de loja; o filtro de mecânico traz só o do próprio grupo', async () => {
+  const aux = { id: auxId, papel: 'aux_adm', lojaId: A.lojaId, gruposAcesso: [], contaId: A.contaId, grupoLiberado: null, papeisExtras: [] }
+  const arvore = await telaDe(aux, A.grupoId)
+  assert.deepEqual(filtroLojas(arvore), [])
+  assert.deepEqual(ids(filtroMecanicos(arvore)), [mecA1])
+})
+
+test('"Abrir OS": o diálogo lista as lojas e os mecânicos do grupo ativo, como antes', async () => {
+  const arvore = await telaDe(socioA(), A.grupoId)
+  assert.deepEqual(ids(dialogoAbrirOS(arvore).lojas), [A.lojaId])
+  assert.deepEqual(ids(dialogoAbrirOS(arvore).mecanicos), [mecA1])
+})
