@@ -325,7 +325,7 @@ export async function editarUsuarioAction(id: string, dados: {
       // admin_rede aprova também nos grupos liberados (não revogados) para ele (ADR-0019).
       if ((await aprovacoesForaDoAlcance(tx, { id, papel: dados.papel, contaId }, aprovacao.gruposAprovacao)).length) throw new Recusa(GRUPO_INVALIDO)
     })
-    if (liberacao) await registrarLiberacoes(admin.id, id, liberacao)
+    if (liberacao) await registrarLiberacoes(admin.id, id, conta, liberacao)
 
     const [depois] = await db.select(colunasPermissao).from(usuarios).where(porIdDaConta(id, conta)).limit(1)
     const campos = antes && depois ? camposDePermissaoAlterados(permissoesDe(antes), permissoesDe(depois)) : []
@@ -391,8 +391,9 @@ export async function excluirUsuarioAction(id: string): Promise<Resultado> {
 
 // Grupos de outras Contas para o admin_rede (#517, ADR-0019): só o admin_geral, e cada
 // liberação ou revogação vai para o log no grupo liberado, que é onde a Conta dona vê.
-async function registrarLiberacoes(adminId: string, id: string, r: MudancaLiberacao) {
-  const [alvo] = await db.select(colunasAlvo).from(usuarios).where(eq(usuarios.id, id)).limit(1)
+// A Conta do gestor entra no `where` como em toda leitura por id; só o admin_geral chega aqui (conta null).
+async function registrarLiberacoes(adminId: string, id: string, conta: string | null, r: MudancaLiberacao) {
+  const [alvo] = await db.select(colunasAlvo).from(usuarios).where(porIdDaConta(id, conta)).limit(1)
   const registros = [...r.liberados.map(g => ['grupo_liberado', g] as const), ...r.revogados.map(g => ['grupo_revogado', g] as const)]
   for (const [acao, grupoId] of registros) {
     await registrarAcaoSensivelSemFalhar({
