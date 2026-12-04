@@ -82,16 +82,15 @@ test('showroom: dashboard e tela contam as mesmas 2 motos (montada e vendida com
 })
 
 test('impressão do Showroom: a Conta B não imprime motos da Conta A, nem pedindo a loja da A na URL (#512)', async () => {
-  const { filtrosDoShowroom } = await import('@/lib/showroom-filtros')
+  const { montarListaDoShowroom } = await import('@/lib/showroom-motos')
   const { filtroDeLoja } = await import('@/lib/lojas-dos-grupos-visiveis')
   const lojasDoGrupoB = [lojaB]
-  // Linhas visíveis da B montadas à mão. O teste prova que a loja da A pedida na URL não chega ao resultado, nem pelo filtroDeLoja nem pela consulta.
+  // Linhas visíveis da B montadas à mão. O teste prova que a loja da A pedida na URL não passa do filtroDeLoja: a impressão da B cai no escopo dela.
   const linhasVisiveisDaB = [{ id: lojaB, nome: 'Loja Showroom 512 B', cidade: 'C', grupoId: 'grupo-b', grupoNome: 'Grupo B', ativa: true }]
   const escolhaDaB = filtroDeLoja(linhasVisiveisDaB, lojasDoGrupoB, [lojaId])
   for (const quem of [{ papel: 'admin_socio', lojaId: null }, { papel: 'vendedor', lojaId: lojaB }]) {
-    const filtros = filtrosDoShowroom({ loja: lojaId }, quem, { escopo: lojasDoGrupoB, escolhidas: escolhaDaB.escolhidas })
-    const impressas = await listarMotos({ ...filtros, contaId: contaB })
-    assert.deepEqual(impressas.map(m => m.chassi), ['SHOW512B'], `${quem.papel}: loja da A ignorada`)
+    const { lista } = await montarListaDoShowroom(quem, { loja: lojaId }, { escopo: lojasDoGrupoB, escolhidas: escolhaDaB.escolhidas }, contaB)
+    assert.deepEqual(lista.map(m => m.chassi), ['SHOW512B'], `${quem.papel}: loja da A ignorada`)
   }
   assert.deepEqual(await listarMotos({ excluirVendidas: true, lojaId: [lojaId], contaId: contaB }), [],
     'a Conta na consulta barra a loja da A mesmo se ela chegasse ao filtro')

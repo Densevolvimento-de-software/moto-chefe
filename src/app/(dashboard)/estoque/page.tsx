@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { StatusCards } from './components/status-cards'
 import { MotoTable } from './components/moto-table'
 import { EstoqueFiltros } from './components/filtros'
-import { listarCoresDoShowroom, listarMotosDoShowroom } from '@/lib/showroom-motos'
+import { listarCoresDoShowroom, montarListaDoShowroom } from '@/lib/showroom-motos'
 import { ehAdminDeLojas, listaDoParametro } from '@/lib/vendas-relatorio'
 import { listarDemandasComSinalAbertas } from '@/lib/queries/demandas'
 import { getUsuarioLogado, temPapel } from '@/lib/auth'
@@ -18,7 +18,7 @@ import { PrintButton } from '../relatorio-fabrica/print-button'
 import { MaisAcoesShowroom } from './components/mais-acoes-showroom'
 import { podeArquivarMotos, podeRemoverMotos } from '@/lib/arquivar-moto-regras'
 import { motoVendidaSemVendaPorChassi } from '@/lib/motos-vendidas-sem-venda'
-import { filtrosDoShowroom, paramsDoShowroom, type ParamsShowroom } from '@/lib/showroom-filtros'
+import { paramsDoShowroom, type ParamsShowroom } from '@/lib/showroom-filtros'
 import { contarCardsDoShowroom } from '@/lib/showroom-contagem'
 import { lojasDaTelaDoShowroom } from '@/lib/showroom-lojas'
 
@@ -49,14 +49,11 @@ export default async function EstoquePage({
   const acessoMultiGrupo = isAdmin && await podeTransferirEntreGrupos(usuario)
   const podeAprovarSensivel = await podeAprovarPagamentoSensivelNoGrupoAtivo(usuario)
 
-  const filtros = filtrosDoShowroom(params, usuario, tela)
-  const { lojaId: lojaValues, ord, dir } = filtros
-
   // Mesma consulta da impressão: a lista fica dentro da Conta, além da validação do lojaId (AGENTS, Multi-grupo).
   const contaId = await withTimeout(contaDoGrupoAtivo(usuario), 8000)
   const grupo = await withTimeout(getGrupoAtivo(usuario), 8000)
-  const [motosList, lojasTransferencia, modelosOpts, coresOpts, usuariosOpts, mecanicosOpts] = await withTimeout(Promise.all([
-    listarMotosDoShowroom(filtros, contaId, usuario.grupoLiberado),
+  const [{ filtros, lista: motosList }, lojasTransferencia, modelosOpts, coresOpts, usuariosOpts, mecanicosOpts] = await withTimeout(Promise.all([
+    montarListaDoShowroom(usuario, params, tela, contaId),
     // Lojas oferecidas como destino no botão "Transferir" — igual a /transferencias,
     // o usuário com a exceção multi-grupo vê lojas de todos os grupos aqui. O filtro "Loja" é lojasOpts.
     acessoMultiGrupo ? listarLojasAtivasDaConta(usuario) : listarLojasDoGrupoAtivo(usuario),
@@ -65,6 +62,7 @@ export default async function EstoquePage({
     listarUsuariosDoGrupo(grupo.id),
     listarUsuariosDoGrupo(grupo.id, { papeis: ['mecanico'] }),
   ]), 20000)
+  const { lojaId: lojaValues, ord, dir } = filtros
 
   // Demandas abertas com sinal — candidatas a vínculo ao vender/reservar (casadas por modelo no MotoTable)
   const demandasComSinal = await withTimeout(listarDemandasComSinalAbertas(lojaValues), 20000)

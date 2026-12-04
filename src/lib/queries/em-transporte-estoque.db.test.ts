@@ -58,16 +58,15 @@ const socio = { papel: 'admin_socio', lojaId: null }
 const chassis = (motos: { chassi: string }[]) => motos.map(m => m.chassi.slice(P.length)).sort()
 
 /** Filtros da URL e cards contados, com as lojas do grupo montadas à mão: não chama a página. */
-async function showroom(params: Record<string, string>, lojasDoGrupo: string[]) {
-  const { listarMotos } = await import('@/lib/queries/motos')
-  const { filtrosDoShowroom } = await import('@/lib/showroom-filtros')
+async function showroom(params: Record<string, string>, lojasDoGrupo: string[], contaId = semente.contaA) {
+  const { montarListaDoShowroom } = await import('@/lib/showroom-motos')
   const { filtroDeLoja } = await import('@/lib/lojas-dos-grupos-visiveis')
   const { contarCardsDoShowroom } = await import('@/lib/showroom-contagem')
   // As lojas do grupo entram como linhas montadas à mão, e o filtroDeLoja é chamado aqui, no teste: prova o que a consulta faz com essa escolha, não a tela.
   const linhas = lojasDoGrupo.map(id => ({ id, nome: id, cidade: '', grupoId: 'grupo-da-tela', grupoNome: 'Grupo', ativa: true }))
   const { listaDoParametro } = await import('@/lib/vendas-relatorio')
   const escolha = filtroDeLoja(linhas, lojasDoGrupo, listaDoParametro(params.loja))
-  const motos = await listarMotos(filtrosDoShowroom(params, socio, { escopo: lojasDoGrupo, escolhidas: escolha.escolhidas }))
+  const { lista: motos } = await montarListaDoShowroom(socio, params, { escopo: lojasDoGrupo, escolhidas: escolha.escolhidas }, contaId)
   return { motos: chassis(motos), cards: contarCardsDoShowroom(motos) }
 }
 
@@ -103,7 +102,7 @@ test('Conta B: não vê nem soma as motos da Conta A no Showroom, no Dashboard e
   const { listarDadosCompras } = await import('@/lib/queries/compras')
   const lojasDaB = [semente.lojaB]
 
-  const tela = await showroom({ loja: semente.lojaA }, lojasDaB)
+  const tela = await showroom({ loja: semente.lojaA }, lojasDaB, semente.contaB)
   assert.deepEqual(tela.motos, ['ETB'])
   assert.equal(tela.cards.em_transporte, 1)
 

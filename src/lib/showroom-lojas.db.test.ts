@@ -24,7 +24,7 @@ let db: typeof import('@/lib/db')['db']
 let lojasDaTelaDoShowroom: typeof import('@/lib/showroom-lojas')['lojasDaTelaDoShowroom']
 let filtrosDoShowroom: typeof import('@/lib/showroom-filtros')['filtrosDoShowroom']
 let listaDoParametro: typeof import('@/lib/vendas-relatorio')['listaDoParametro']
-let listarMotosDoShowroom: typeof import('@/lib/showroom-motos')['listarMotosDoShowroom']
+let montarShowroom: typeof import('@/lib/showroom-motos')['montarShowroom']
 let contarCardsDoShowroom: typeof import('@/lib/showroom-contagem')['contarCardsDoShowroom']
 let contaDoGrupoAtivo: typeof import('@/lib/grupo')['contaDoGrupoAtivo']
 let usuarioDaRede: typeof import('@/lib/grupos-liberados')['usuarioDaRede']
@@ -41,7 +41,7 @@ before(async () => {
   ;({ lojasDaTelaDoShowroom } = await import('@/lib/showroom-lojas'))
   ;({ listaDoParametro } = await import('@/lib/vendas-relatorio'))
   ;({ filtrosDoShowroom } = await import('@/lib/showroom-filtros'))
-  ;({ listarMotosDoShowroom } = await import('@/lib/showroom-motos'))
+  ;({ montarShowroom } = await import('@/lib/showroom-motos'))
   ;({ contarCardsDoShowroom } = await import('@/lib/showroom-contagem'))
   ;({ contaDoGrupoAtivo } = await import('@/lib/grupo'))
   ;({ usuarioDaRede } = await import('@/lib/grupos-liberados'))
@@ -68,11 +68,9 @@ after(async () => {
   await (globalThis as { __pgPool?: { end(): Promise<void> } }).__pgPool?.end()
 })
 
-// Filtro e consulta das motos do showroom, sem renderizar a página: a escolha de lojas sai de lojasDaTelaDoShowroom,
-// e a consulta entra com a Conta do grupo ativo e o grupo liberado. A fiação da página que monta esses argumentos não é coberta aqui.
+// Lista que a impressão do showroom mostra para cada papel (montarShowroom, a mesma função da impressão); sem renderizar a página.
 const motosDaTela = async (params: Parameters<typeof filtrosDoShowroom>[0], usuario: Parameters<typeof lojasDaTelaDoShowroom>[0] & Parameters<typeof contaDoGrupoAtivo>[0] & { grupoLiberado?: string | null }) => {
-  const tela = await lojasDaTelaDoShowroom(usuario, listaDoParametro(params.loja))
-  return listarMotosDoShowroom(filtrosDoShowroom(params, usuario, tela), await contaDoGrupoAtivo(usuario), usuario.grupoLiberado ?? null)
+  return (await montarShowroom(usuario, params)).lista
 }
 
 test('Todas as lojas do sócio de A: motos dos dois grupos, nenhuma da Conta B; os cartões somam a lista', async () => {
