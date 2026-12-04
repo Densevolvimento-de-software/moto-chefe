@@ -3,13 +3,13 @@ import { getUsuarioLogado } from '@/lib/auth'
 import { usuarioPodeAcessar } from '@/lib/navegacao-servidor'
 import { listarTodasOS, mecanicosComOSNasLojas } from '@/lib/queries/ordens-servico'
 import { contaDoGrupoAtivo, getGrupoAtivo, listarLojasDaVisao, listarLojasDoGrupoAtivo } from '@/lib/grupo'
-import { listarUsuariosDaVisao, listarUsuariosDoGrupo } from '@/lib/usuarios-do-grupo'
+import { listarPessoasCrusDaVisao, listarUsuariosDoGrupo } from '@/lib/usuarios-do-grupo'
 import { escopoDeLojasVisiveis } from '@/lib/vendas-escopo'
 import { ehAdminDeLojas, listaDoParametro } from '@/lib/vendas-relatorio'
 import { primeiroDiaDoMesBrt } from '@/lib/data-venda'
 import { filtroDeLoja } from '@/lib/lojas-dos-grupos-visiveis'
 import { escolhidasDaLista } from '@/lib/escolha-na-lista'
-import { juntaMecanicos, mecanicosDasLojas, rotulaAtribuidos } from '@/lib/mecanicos-das-lojas'
+import { listaDeMecanicosDoFiltro, mecanicosDasLojas } from '@/lib/mecanicos-das-lojas'
 import { OSLista } from './components/os-lista'
 import { STATUS_OS } from './status-os'
 import { Kpi } from '@/components/kpi'
@@ -48,13 +48,13 @@ export default async function OrdensServicoPage({
 
   const grupo = await getGrupoAtivo(usuario)
   // O diálogo "Abrir OS" segue o grupo ativo, como antes.
-  // Mecânico da URL vale só se estiver na lista do filtro, tudo ou nada, como a loja. A lista segue a da OS, para
-  // todos os papéis: os cadastrados nas lojas do escopo, mais os atribuídos a OS dessas lojas (a OS pode ter mecânico
-  // de outro grupo). O botão e a consulta usam esta mesma escolha.
-  const mecanicosDaVisao = await listarUsuariosDaVisao(usuario, { papeis: ['mecanico'] })
-  const mecanicosDoFiltro = juntaMecanicos(
+  // Mecânico da URL vale só se estiver na lista do filtro, tudo ou nada, como a loja. A lista é a da OS, para todos os
+  // papéis: os cadastrados nas lojas do escopo, mais os atribuídos a OS dessas lojas (a OS pode ter mecânico de outro
+  // grupo). O rótulo com o grupo sai das pessoas listadas. O botão e a consulta usam esta mesma escolha.
+  const mecanicosDaVisao = await listarPessoasCrusDaVisao(usuario, { papeis: ['mecanico'] })
+  const mecanicosDoFiltro = listaDeMecanicosDoFiltro(
     mecanicosDasLojas(mecanicosDaVisao, lojaScope),
-    rotulaAtribuidos(await mecanicosComOSNasLojas(await contaDoGrupoAtivo(usuario), lojaScope), mecanicosDaVisao.map(m => m.grupoId)),
+    await mecanicosComOSNasLojas(await contaDoGrupoAtivo(usuario), lojaScope),
   )
   const mecanicosEscolhidos = escolhidasDaLista(mecanicoFiltro, mecanicosDoFiltro.map(m => m.id))
   const [recorte, mecanicosDoDialogo, lojasDoDialogo] = await Promise.all([

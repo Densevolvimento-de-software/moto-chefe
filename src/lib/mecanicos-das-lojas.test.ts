@@ -1,8 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { juntaMecanicos, mecanicosDasLojas, rotulaAtribuidos } from './mecanicos-das-lojas'
+import { listaDeMecanicosDoFiltro, mecanicosDasLojas } from './mecanicos-das-lojas'
 
 const mecanico = (id: string, lojaId: string | null) => ({ id, nome: id, lojaId })
+const pessoa = (id: string, nome: string, grupoId: string, grupoNome: string) => ({ id, nome, grupoId, grupoNome })
 
 test('fica só quem é de uma loja do escopo', () => {
   const ids = mecanicosDasLojas([mecanico('a', 'l1'), mecanico('b', 'l2')], ['l1']).map(m => m.id)
@@ -17,27 +18,35 @@ test('escopo vazio não traz ninguém', () => {
   assert.deepEqual(mecanicosDasLojas([mecanico('a', 'l1')], []), [])
 })
 
-test('junta os cadastrados com os atribuídos a OS, sem repetir quem está nas duas listas', () => {
-  const ids = juntaMecanicos([mecanico('a', 'l1')], [{ id: 'a', nome: 'a' }, { id: 'b', nome: 'b' }]).map(m => m.id)
+test('junta cadastrados e atribuídos a OS, sem repetir quem está nas duas listas', () => {
+  const ids = listaDeMecanicosDoFiltro([pessoa('a', 'a', 'g1', 'G1')], [pessoa('a', 'a', 'g1', 'G1'), pessoa('b', 'b', 'g1', 'G1')]).map(m => m.id)
   assert.deepEqual(ids, ['a', 'b'])
 })
 
-test('a lista unida sai em ordem de nome', () => {
-  const nomes = juntaMecanicos([{ id: 'z', nome: 'Zé', lojaId: 'l1' }], [{ id: 'a', nome: 'Ana' }]).map(m => m.nome)
+test('a lista sai em ordem de nome', () => {
+  const nomes = listaDeMecanicosDoFiltro([pessoa('z', 'Zé', 'g1', 'G1')], [pessoa('a', 'Ana', 'g1', 'G1')]).map(m => m.nome)
   assert.deepEqual(nomes, ['Ana', 'Zé'])
 })
 
-test('quem vem repetido entre os atribuídos sai uma vez só', () => {
-  const ids = juntaMecanicos([], [{ id: 'a', nome: 'a' }, { id: 'a', nome: 'a' }]).map(m => m.id)
-  assert.deepEqual(ids, ['a'])
+test('quem vem repetido entre os atribuídos sai uma vez, com a mesma linha qualquer que seja a ordem da consulta', () => {
+  const com = (atribuidos: ReturnType<typeof pessoa>[]) => listaDeMecanicosDoFiltro([pessoa('c', 'Bia', 'g3', 'Grupo C')], atribuidos).map(m => m.nome)
+  const ordemUm = com([pessoa('a', 'Ana', 'g2', 'Grupo B'), pessoa('a', 'Ana', 'g1', 'Grupo A')])
+  const ordemDois = com([pessoa('a', 'Ana', 'g1', 'Grupo A'), pessoa('a', 'Ana', 'g2', 'Grupo B')])
+  assert.deepEqual(ordemUm, ['Ana (Grupo A)', 'Bia (Grupo C)'])
+  assert.deepEqual(ordemDois, ordemUm)
 })
 
-test('atribuído a OS sai com o grupo do próprio mecânico quando a visão tem mais de um grupo', () => {
-  const nomes = rotulaAtribuidos([{ id: 'a', nome: 'Ana', grupoNome: 'Grupo A' }], ['g1', 'g2']).map(m => m.nome)
-  assert.deepEqual(nomes, ['Ana (Grupo A)'])
+test('quando as pessoas listadas são de mais de um grupo, cada uma sai com o grupo, inclusive quem é de outro grupo que o da visão', () => {
+  const nomes = listaDeMecanicosDoFiltro([pessoa('a', 'Ana', 'g1', 'Grupo A')], [pessoa('b', 'Bia', 'g2', 'Grupo B')]).map(m => m.nome)
+  assert.deepEqual(nomes, ['Ana (Grupo A)', 'Bia (Grupo B)'])
 })
 
-test('atribuído a OS fica sem o grupo quando a visão tem um grupo só', () => {
-  const nomes = rotulaAtribuidos([{ id: 'a', nome: 'Ana', grupoNome: 'Grupo A' }], ['g1', 'g1']).map(m => m.nome)
-  assert.deepEqual(nomes, ['Ana'])
+test('homônimos de grupos diferentes saem diferenciados', () => {
+  const nomes = listaDeMecanicosDoFiltro([pessoa('a', 'Ana', 'g1', 'Grupo A')], [pessoa('b', 'Ana', 'g2', 'Grupo B')]).map(m => m.nome)
+  assert.deepEqual(nomes, ['Ana (Grupo A)', 'Ana (Grupo B)'])
+})
+
+test('quando todas as pessoas listadas são de um grupo só, ninguém sai com o grupo', () => {
+  const nomes = listaDeMecanicosDoFiltro([pessoa('a', 'Ana', 'g1', 'Grupo A')], [pessoa('b', 'Bia', 'g1', 'Grupo A')]).map(m => m.nome)
+  assert.deepEqual(nomes, ['Ana', 'Bia'])
 })
