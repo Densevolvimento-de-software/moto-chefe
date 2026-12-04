@@ -1,8 +1,8 @@
 import { redirect } from 'next/navigation'
 import { getUsuarioLogado } from '@/lib/auth'
 import { usuarioPodeAcessar } from '@/lib/navegacao-servidor'
-import { getGrupoAtivo, listarLojasDaVisao } from '@/lib/grupo'
-import { escopoDeLojasVisiveis } from '@/lib/vendas-escopo'
+import { listarLojasDaVisao } from '@/lib/grupo'
+import { escopoDeLojasVisiveis, gruposDasLojasImpressas } from '@/lib/vendas-escopo'
 import { rotularLojasDosGrupos } from '@/lib/lojas-dos-grupos-visiveis'
 import { listarVendas } from '@/lib/queries/vendas'
 import { dataEHoraBrt, dataPuraBr, diaBrt } from '@/lib/data-venda'
@@ -22,10 +22,7 @@ export default async function VendasImprimirPage({ searchParams }: { searchParam
 
   const params = await searchParams
   // Mesmo escopo da lista (#473): o papel sai com as lojas que a tela mostrou, inclusive inativas.
-  const [grupo, lojasDaTela] = await Promise.all([
-    getGrupoAtivo(usuario),
-    listarLojasDaVisao(usuario, { incluirInativas: true }),
-  ])
+  const lojasDaTela = await listarLojasDaVisao(usuario, { incluirInativas: true })
   const { permitidas } = escopoDeLojasVisiveis(usuario, lojasDaTela)
   const filtros = filtrosDaLista(params, permitidas, new Date())
   const lojaIds = filtros.lojaId
@@ -82,7 +79,7 @@ export default async function VendasImprimirPage({ searchParams }: { searchParam
         <div className="cab">
           <div>
             <div className="titulo">Relatório de vendas</div>
-            <div className="sub">{grupo.nome}{nomesLojas.length > 0 && ` · ${nomesLojas.join(', ')}`}</div>
+            <div className="sub">{gruposDasLojasImpressas(lojasDaTela, lojaIds)}{nomesLojas.length > 0 && ` · ${nomesLojas.join(', ')}`}</div>
           </div>
           <div className="sub" style={{ textAlign: 'right' }}>Impresso em {agora}<br />por {usuario.nome}</div>
         </div>

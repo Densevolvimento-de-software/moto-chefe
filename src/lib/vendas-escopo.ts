@@ -9,3 +9,9 @@ export function escopoDeLojasVisiveis(usuario: Usuario, lojasDaVisao: { id: stri
   const lojaIdsVisiveis = ehAdminDeLojas(usuario.papel) ? lojasDaVisao.map(l => l.id) : []
   return { lojaIdsVisiveis, permitidas: lojasPermitidas(usuario, lojaIdsVisiveis) }
 }
+
+// Grupos das lojas que saem na impressão (não o grupo ativo): o cabeçalho diz o que está no papel.
+export function gruposDasLojasImpressas(lojas: { id: string; grupoNome: string }[], lojaIds: string[]): string {
+  const nomes = lojas.filter(l => lojaIds.includes(l.id)).map(l => l.grupoNome)
+  return [...new Set(nomes)].join(', ')
+}
