@@ -718,6 +718,29 @@ const CORPO_DA_NG = 'empresa EMPRESA-SECRETA-456 não encontrada em /v2/empresas
 const motivoDaNota = async (vendaId: string) =>
   (await execRows(sql`select motivo_status as motivo from notas_fiscais_saida where id = ${await notaDaVenda(vendaId)}`))[0]?.motivo
 
+const FRASE_NEUTRA = 'A Nota Gateway recusou a nota. Peça à administração.'
+test('nota recusada pela administração: o vendedor lê a frase neutra, sem o corpo cru da NG; a administração segue com o texto (#607)', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  logado(f.operadorId)
+  network({ status: 400, corpo: CORPO_DA_NG })
+  assert.equal((await emitir(f.motoId)).ok, false)
+  assert.equal(await motivoDaNota(f.saleId), `Nota Gateway recusou a nota: ${CORPO_DA_NG}`)
+
+  logado(f.vendedorId)
+  const lista = await actions.notasDaVendaAction(f.saleId)
+  if (!lista.ok) assert.fail(lista.error)
+  assert.deepEqual(lista.notas.map(n => n.motivoStatus), [FRASE_NEUTRA])
+  const previa = await actions.previsualizarNfePropriaAction(f.motoId)
+  if (!previa.ok) assert.fail(previa.error)
+  assert.deepEqual(previa.notas.map(n => n.motivoStatus), [FRASE_NEUTRA])
+
+  logado(f.operadorId)
+  const daAdministracao = await actions.notasDaVendaAction(f.saleId)
+  if (!daAdministracao.ok) assert.fail(daAdministracao.error)
+  assert.deepEqual(daAdministracao.notas.map(n => n.motivoStatus), [`Nota Gateway recusou a nota: ${CORPO_DA_NG}`])
+})
+
 test('NG recusa a emissão do vendedor com corpo livre: a resposta e a nota gravada mostram só o status (#607)', async () => {
   const f = await cenario()
   await ligarChave(f.grupoId)

@@ -2,6 +2,7 @@
 import { db } from '@/lib/db'
 import { motos, modelos, motosFiscal, vendas, regrasFiscaisSaida, notasFiscaisSaida, usuarios } from '@/lib/db/schema'
 import { and, desc, eq, notInArray, sql, type SQL } from 'drizzle-orm'
+import { alias } from 'drizzle-orm/pg-core'
 import { revalidatePath } from 'next/cache'
 import { getUsuarioLogado } from '@/lib/auth'
 import { registrarAcaoSensivelSemFalhar } from '@/lib/log-acoes'
@@ -24,6 +25,7 @@ import { formaPagamentoNfe, idExternoNfe, pendenciasDaVenda, tipoPessoa, type Pa
 import { escolherTentativa, gravarEnvio, registrarEnvio } from '@/lib/notagateway/tentativa'
 import { cancelarNfe, configNotaGateway, consultarNfe, enviarNfe, ufDaEmpresa, CancelamentoRecusado, NfeRecusada, type ConfigNotaGateway, type NfeConsultada } from '@/lib/notagateway/client'
 import { podeConfigurarFiscal, podeOperarNfSaida } from './papeis-nf-saida'
+import { motivoParaVendedor } from '@/lib/notagateway/motivo-vendedor'
 import { STATUS_MORTOS, cancelamentoConcluido, efeitoNaVenda, ehFinal, ehRecusada, emCancelamento, recusaParaAbrir, limiteCancelamento, MINUTOS_PARA_DESCARTAR, motivoDoStatus, normalizarContador, podeCancelarExtemporaneo, podeDescartarTentativa, situacaoCancelamento, travaDoCancelamentoDaVenda, type SituacaoCancelamento, type TravaDoCancelamento } from '@/lib/notagateway/status'
 import { anoBrt, diaEHoraBrt } from '@/lib/data-venda'
 import { espera } from '@/lib/espera'
@@ -369,13 +371,20 @@ function dadosDaVenda(e: Emissao, ufEmitente: string, idExterno: string, transpo
 }
 
 async function resumos(filtro: SQL): Promise<NotaResumo[]> {
-  const rows = await db.select({ r: notasFiscaisSaida, pedidoPor: usuarios.nome })
+  const leitor = await getUsuarioLogado()
+  const paraVendedor = !leitor || !podeOperarNfSaida(leitor.papel)
+  const emissor = alias(usuarios, 'emissor')
+  const rows = await db.select({ r: notasFiscaisSaida, pedidoPor: usuarios.nome, papelEmissor: emissor.papel })
     .from(notasFiscaisSaida)
     .leftJoin(usuarios, eq(usuarios.id, notasFiscaisSaida.cancelamentoPor))
+    .leftJoin(emissor, eq(emissor.id, notasFiscaisSaida.emitidaPor))
     .where(filtro)
     .orderBy(desc(notasFiscaisSaida.criadoEm))
-  return rows.map(({ r, pedidoPor }) => ({
-    id: r.id, ambiente: r.ambiente, status: r.status, motivoStatus: r.motivoStatus,
+  return rows.map(({ r, pedidoPor, papelEmissor }) => ({
+    id: r.id, ambiente: r.ambiente, status: r.status,
+    motivoStatus: paraVendedor
+      ? motivoParaVendedor(r.motivoStatus, papelEmissor === null || podeOperarNfSaida(papelEmissor))
+      : r.motivoStatus,
     numero: r.numero, serie: r.serie, linkDanfe: r.linkDanfe, linkXml: r.linkXml,
     criadoEm: r.criadoEm.toISOString(),
     dataAutorizacao: r.dataAutorizacao?.toISOString() ?? null,

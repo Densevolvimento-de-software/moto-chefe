@@ -4,7 +4,7 @@ import { notagatewayConfig } from '@/lib/db/schema'
 import { eq } from 'drizzle-orm'
 import { decifrar } from '@/lib/cripto'
 import { ambienteDaNg, ambienteLiberado, ForaDaProducao } from './ambiente'
-import { ErroDaNg } from './erro-da-ng'
+import { ErroDaNg, PREFIXO_RECUSA_DA_NG } from './erro-da-ng'
 import type { EmitenteDanfe } from './emitente-danfe'
 import { credencialCompleta } from './credencial-tela'
 import { serieEUfDaEmpresa } from './inutilizacao'
@@ -82,8 +82,8 @@ export class NfeRecusada extends ErroDaNg {}
 export async function enviarNfe(cfg: ConfigNotaGateway, payload: unknown): Promise<void> {
   const r = await chamar(cfg, 'POST', `/empresas/${cfg.empresaId}/nf-e`, payload)
   if (r.status >= 400 && r.status < 500) {
-    throw new NfeRecusada(`Nota Gateway recusou a nota: ${mensagensDeErro(r.json, r.texto)}`,
-      `Nota Gateway recusou a nota: ${mensagemParaVendedor(r.json, r.status)}`)
+    throw new NfeRecusada(`${PREFIXO_RECUSA_DA_NG}${mensagensDeErro(r.json, r.texto)}`,
+      `${PREFIXO_RECUSA_DA_NG}${mensagemParaVendedor(r.json, r.status)}`)
   }
   // 5xx não diz se a nota foi recebida: quem chama mantém "Enviando" e consulta.
   if (r.status >= 500) {
