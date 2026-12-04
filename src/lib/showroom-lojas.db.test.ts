@@ -68,8 +68,8 @@ after(async () => {
   await (globalThis as { __pgPool?: { end(): Promise<void> } }).__pgPool?.end()
 })
 
-// A mesma função da tela de Estoque e da impressão: a escolha de lojas sai de lojasDaTelaDoShowroom (a mesma que a
-// página usa) e a Conta do grupo ativo e o grupo liberado entram no where.
+// Filtro e consulta das motos do showroom, sem renderizar a página: a escolha de lojas sai de lojasDaTelaDoShowroom,
+// e a consulta entra com a Conta do grupo ativo e o grupo liberado. A fiação da página que monta esses argumentos não é coberta aqui.
 const motosDaTela = async (params: Parameters<typeof filtrosDoShowroom>[0], usuario: Parameters<typeof lojasDaTelaDoShowroom>[0] & Parameters<typeof contaDoGrupoAtivo>[0] & { grupoLiberado?: string | null }) => {
   const tela = await lojasDaTelaDoShowroom(usuario, listaDoParametro(params.loja))
   return listarMotosDoShowroom(filtrosDoShowroom(params, usuario, tela), await contaDoGrupoAtivo(usuario), usuario.grupoLiberado ?? null)
@@ -118,7 +118,7 @@ test('loja de grupo da mesma Conta que o sócio não vê, na URL: cai no padrão
 
 test('sócio de A: loja de grupo da Conta B, fora de gruposAcesso, não entra na lista nem traz moto pela URL', async () => {
   const { escopo: ids } = await lojasDaTelaDoShowroom(a.socio, [])
-  assert.ok(!ids.includes(b.base.lojaId), 'a loja fora de gruposAcesso não entra na lista')
+  assert.ok(!ids.includes(b.base.lojaId), 'a loja de outra Conta, fora de gruposAcesso, não entra na lista')
   const motos = await motosDaTela({ loja: b.base.lojaId }, a.socio)
   assert.ok(!motos.some(m => m.id === dB1), 'a moto da loja da Conta B não volta')
 })

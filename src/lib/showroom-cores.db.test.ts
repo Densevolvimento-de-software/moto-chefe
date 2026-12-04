@@ -60,6 +60,8 @@ test('cor de loja do outro grupo da mesma Conta não aparece para quem vê só o
 })
 
 // Persona de grupo liberado (admin_rede): o escopo é o grupo, não a Conta, então a loja do outro grupo sai mesmo na lista.
+// Em produção o grupo liberado vem de outra Conta (usuarioDaRede); a fixture usa a própria Conta A, então aqui o teste
+// prova o escopo por grupo, não o isolamento entre Contas.
 test('persona de grupo liberado: só as cores das lojas desse grupo, mesmo com a loja do outro grupo na lista', async () => {
   const cores = await listarCoresDoShowroom(a.base.contaId, a.base.grupoId, [a.base.lojaId, a.outro.lojaId])
   assert.ok(cores.includes('VERDE-A'), 'a cor da loja do grupo liberado aparece')
