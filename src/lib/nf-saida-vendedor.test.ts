@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { MENSAGEM_PEDIDO_INVALIDO, MENSAGEM_SO_VENDEDOR, recusaDoAlvoNfSaida, recusaDoPedidoNfSaida } from './nf-saida-vendedor'
+import { MENSAGEM_PEDIDO_INVALIDO } from './liberacao-gradual-mudanca'
+import { MENSAGEM_SO_VENDEDOR, recusaDoAlvoNfSaida, recusaDoPedidoNfSaida } from './nf-saida-vendedor'
 
 test('pedido sim ou não passa; qualquer outro valor recebe "Pedido inválido"', () => {
   assert.equal(recusaDoPedidoNfSaida(true), null)
