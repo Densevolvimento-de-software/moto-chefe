@@ -65,7 +65,8 @@ async function showroom(params: Record<string, string>, lojasDoGrupo: string[]) 
   const { contarCardsDoShowroom } = await import('@/lib/showroom-contagem')
   // As lojas do grupo, todas ativas, entram como linhas: a escolha da URL passa pela mesma validação da tela.
   const linhas = lojasDoGrupo.map(id => ({ id, nome: id, cidade: '', grupoId: 'grupo-da-tela', grupoNome: 'Grupo', ativa: true }))
-  const escolha = filtroDeLoja(linhas, lojasDoGrupo, params.loja ? params.loja.split(',').filter(Boolean) : [])
+  const { listaDoParametro } = await import('@/lib/vendas-relatorio')
+  const escolha = filtroDeLoja(linhas, lojasDoGrupo, listaDoParametro(params.loja))
   const motos = await listarMotos(filtrosDoShowroom(params, socio, { escopo: lojasDoGrupo, escolhidas: escolha.escolhidas }))
   return { motos: chassis(motos), cards: contarCardsDoShowroom(motos) }
 }
