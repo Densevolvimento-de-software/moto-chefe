@@ -12,7 +12,7 @@ describe('lojaIdPadraoDaLista', () => {
   test('aux_adm de um grupo só começa na própria loja', () => {
     assert.equal(lojaIdPadraoDaLista({ papel: 'aux_adm', lojaId: 'a1' }), 'a1')
   })
-  test('aux_adm com grupo marcado também começa na própria loja; ampliar é escolha no chip (459)', () => {
+  test('aux_adm começa na própria loja, qualquer que seja o grupo dela; ampliar é escolha no chip (459)', () => {
     assert.equal(lojaIdPadraoDaLista({ papel: 'aux_adm', lojaId: 'a1' }), 'a1')
     assert.equal(lojaIdPadraoDaLista({ papel: 'aux_adm', lojaId: 'i1' }), 'i1')
   })

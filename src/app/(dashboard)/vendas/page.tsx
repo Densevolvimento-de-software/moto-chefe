@@ -8,7 +8,7 @@ import { listarLojaIdsDoGrupoAtivo, listarLojasDaVisao, podeAprovarVendaBaixoVal
 import { listarUsuariosDaVisao } from '@/lib/usuarios-do-grupo'
 import { PAPEIS_VENDE } from '@/lib/papeis-vende'
 import { listarModelosDaConta } from '@/lib/modelos-da-conta'
-import { origensPorLojaDaVisao } from '@/lib/queries/origens-venda'
+import { listarOrigensAtivasDoGrupo } from '@/lib/queries/origens-venda'
 import { listarPedidosPorLoja, listarTodosPedidos, listarVendas } from '@/lib/queries/vendas'
 import { checklistDasVendas } from '@/lib/checklist-vendas'
 import { lojasOndeVale } from '@/lib/lojas-onde-vale'
@@ -25,7 +25,7 @@ import { TIPOS_CARTAO, valorConciliadoManual } from '@/lib/conciliacao-status'
 import { descontosDasVendas } from '@/lib/queries/descontos'
 import { percentualDesconto, periodoAnteriorAoRegistro } from '@/lib/desconto'
 import { podeGerirConciliacao } from '@/lib/conciliacao-papeis'
-import { ehAdminDeLojas, ehAuxDoGrupoInteiro, filtrosDaLista, listaDoParametro, podeImprimirRelatorioVendas } from '@/lib/vendas-relatorio'
+import { ehAdminDeLojas, ehAuxDoGrupoInteiro, filtrosDaLista, listaDoParametro, podeImprimirRelatorioVendas, veTodasAsLojas } from '@/lib/vendas-relatorio'
 import { filtroDaLojaDeVendas, lojaIdPadraoDaLista } from '@/lib/vendas-escopo'
 import { PrintButton } from '../relatorio-fabrica/print-button'
 
@@ -88,9 +88,8 @@ export default async function VendasPage({
   const isAdmin = ehAdminDeLojas(usuario.papel)
   const podeConciliacao = podeGerirConciliacao(usuario.papel)
 
-  // Lojas da visão, lidas uma vez: o escopo da lista, o filtro de loja e as origens saem daqui.
-  // Quem não é admin nem aux_adm não escolhe loja: as origens dele são as da própria loja (abaixo).
-  const usaVisao = isAdmin || ehAuxDoGrupoInteiro(usuario.papel)
+  // Lojas da visão, lidas uma vez: o escopo da lista e o filtro de loja saem daqui.
+  const usaVisao = veTodasAsLojas(usuario.papel)
   const lojasDaVisao = usaVisao ? await listarLojasDaVisao(usuario, { incluirInativas: true }) : []
   const grupoAtivo = await getGrupoAtivo(usuario)
   // Aprovações e pagamento sensível seguem o grupo ativo (#473), não a lista de grupos visíveis.
@@ -101,10 +100,9 @@ export default async function VendasPage({
   const lojaIdPadrao = lojaIdPadraoDaLista(usuario)
   const lojasDaLista = filtroLoja.lojaIds
 
-  // Origem da venda: cada linha recebe o catálogo do grupo da SUA loja (a gravação confere contra a loja da moto).
   const podeForcar = await podeForcarNoGrupo(usuario.papel, grupoAtivo.id)
-  const lojasDasOrigens = usaVisao ? lojasDaVisao : usuario.lojaId ? [{ id: usuario.lojaId, grupoId: grupoAtivo.id }] : []
-  const origensPorLojaDaTela = await origensPorLojaDaVisao(lojasDasOrigens)
+  // Origem da venda, para efetivar pedido: catálogo do grupo ativo.
+  const origens = await listarOrigensAtivasDoGrupo(grupoAtivo.id)
   const filtros = filtrosDaLista(params, lojasDaLista, new Date())
   const { lojaId: lojaIdsDaConsulta, dataInicio } = filtros
   // Lista do diálogo Criar pedido: admin vê as motos do grupo ativo (spec #463, "Escopo de ações"), sem cair nas
@@ -194,7 +192,7 @@ export default async function VendasPage({
               papel={usuario.papel}
               usuarioId={usuario.id}
               lojaIdUsuario={usuario.lojaId ?? null}
-              origens={origensPorLojaDaTela[p.lojaId] ?? []}
+              origens={origens}
             />
           ))}
         </section>
@@ -252,7 +250,7 @@ export default async function VendasPage({
           dataFimInicial={params.ate ?? ''}
           podeConciliacao={podeConciliacao}
         />
-        <VendasTable vendas={vendasList} papel={usuario.papel} usuarioLojaId={usuario.lojaId ?? null} podeForcar={podeForcar} lojasEditaveis={lojasEditaveis} vendedores={vendedoresOpts} origensPorLoja={origensPorLojaDaTela} descontos={descontos} />
+        <VendasTable vendas={vendasList} papel={usuario.papel} usuarioLojaId={usuario.lojaId ?? null} podeForcar={podeForcar} lojasEditaveis={lojasEditaveis} vendedores={vendedoresOpts} origens={origens} descontos={descontos} />
         {resumoDesconto && resumoDesconto.estimados > 0 && (
           <p className="text-[11px] text-muted-foreground">
             * {resumoDesconto.estimados} desconto{resumoDesconto.estimados === 1 ? '' : 's'} reconstruído{resumoDesconto.estimados === 1 ? '' : 's'} com a

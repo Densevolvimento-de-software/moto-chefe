@@ -59,13 +59,18 @@ export function ehAdminDeLojas(papel: string): boolean {
 }
 
 export function lojasPermitidas(usuario: { papel: string; lojaId: string | null }, lojaIdsGrupo: string[]): string[] {
-  if (ehAdminDeLojas(usuario.papel) || ehAuxDoGrupoInteiro(usuario.papel)) return lojaIdsGrupo
+  if (veTodasAsLojas(usuario.papel)) return lojaIdsGrupo
   return usuario.lojaId ? [usuario.lojaId] : []
 }
 
 // aux_adm vê e escolhe as lojas do grupo ativo (459, 02/12). Uma regra só: escopo da lista, impressão e chip.
 export function ehAuxDoGrupoInteiro(papel: string): boolean {
   return PAPEIS_DO_GRUPO_INTEIRO.includes(papel)
+}
+
+// Quem vê as lojas do escopo inteiro: sócio, admin e aux_adm. A página, o escopo e a impressão usam esta função.
+export function veTodasAsLojas(papel: string): boolean {
+  return ehAdminDeLojas(papel) || ehAuxDoGrupoInteiro(papel)
 }
 
 // Valor da URL e do chip que quer dizer "todas as lojas do escopo" (o aux_adm escolhe no chip).

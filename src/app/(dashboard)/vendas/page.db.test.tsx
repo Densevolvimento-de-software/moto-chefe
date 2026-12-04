@@ -2,7 +2,7 @@
 // escolhida na URL (spec #463, "os números da tela seguem a loja escolhida"), e o diálogo Criar pedido segue o
 // grupo ativo (spec #463, "Escopo de ações: nenhuma mudança"). A sessão e o cookie são a fronteira simulada; as
 // consultas e a página rodam de verdade.
-import { after, before, test } from 'node:test'
+import { after, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
@@ -10,6 +10,9 @@ import { apagarContasSemeadas, idDoInsert, semearContaBase, semearGrupo, semearL
 import { semearContaComMotos } from '@/test/semear-motos'
 import { paginaPorConta, propsDe } from '@/test/pagina-por-conta'
 import { ordenado } from '@/test/ordenado'
+
+// A venda e o pedido chamam revalidatePath, que só existe numa requisição do Next.
+mock.module('next/cache', { namedExports: { revalidatePath: () => {} } })
 
 const P = 'VPG473'
 
@@ -26,6 +29,9 @@ let dispBase: string
 let dispOutro: string
 let grupoSemLoja: string
 let VendasFiltros: typeof import('./components/vendas-filtros')['VendasFiltros']
+let PedidoCard: typeof import('./components/pedido-card')['PedidoCard']
+let VendasTable: typeof import('./components/vendas-table')['VendasTable']
+let criarPedidoVendaAction: typeof import('./actions')['criarPedidoVendaAction']
 let execRows: Db['execRows']
 
 // Registrada antes do paginaPorConta: os `after` rodam na ordem de registro, e o paginaPorConta encerra o pool.
@@ -44,6 +50,9 @@ before(async () => {
   ;({ default: Pagina } = await import('./page'))
   ;({ CriarPedidoDialog } = await import('./components/criar-pedido-dialog'))
   ;({ VendasFiltros } = await import('./components/vendas-filtros'))
+  ;({ PedidoCard } = await import('./components/pedido-card'))
+  ;({ VendasTable } = await import('./components/vendas-table'))
+  ;({ criarPedidoVendaAction } = await import('./actions'))
   a = await semearContaComMotos(db, P, 'PA', '47300000000505', '47300000000606')
   b = await semearContaComMotos(db, P, 'PB', '47300000000707', '47300000000808')
 
@@ -169,9 +178,10 @@ test('aux_adm com a loja irmã na URL: o chip mostra a irmã e o diálogo contin
   const dialogo = propsDe(comUrl, CriarPedidoDialog)
   const ids = (dialogo?.motos as { id: string }[]).map(m => m.id)
   assert.ok(!ids.includes(motoIrma), 'o diálogo do aux não oferece moto de outra loja')
+  assert.ok(ids.includes(dispBase), 'controle: a moto da própria loja continua no diálogo')
 })
 
-test('aux_adm: "Todas as lojas" no chip; sem URL a escolha fica vazia (padrão da própria loja), com "todas" vai para a lista', async () => {
+test('aux_adm: "Todas as lojas" no chip; sem URL a escolha fica vazia (padrão da própria loja); com "todas", a escolha vira "todas"', async () => {
   pagina.entrar(auxDeA(), a.base.grupoId)
   const semUrl = await pagina.arvoreDe(() => Pagina({ searchParams: Promise.resolve({}) }))
   assert.equal(propsDe(semUrl, VendasFiltros)?.comTodasAsLojas, true)
@@ -188,4 +198,80 @@ test('aux_adm com grupo marcado (459): o chip lista as lojas dos dois grupos; se
   assert.ok(ids.includes(a.base.lojaId) && ids.includes(a.outro.lojaId), 'as lojas dos dois grupos que ele vê')
   assert.ok(!ids.includes(b.base.lojaId), 'a loja da Conta B fica fora')
   assert.equal(filtro?.lojaIdDefault, a.base.lojaId, 'padrão: a própria loja; ampliar é escolha no chip')
+})
+
+// Todos os elementos de um tipo na árvore da página (propsDe devolve só o primeiro).
+function todosDe(no: unknown, componente: unknown, achados: Record<string, unknown>[] = []): Record<string, unknown>[] {
+  if (!no || typeof no !== 'object') return achados
+  if (Array.isArray(no)) {
+    for (const filho of no) todosDe(filho, componente, achados)
+    return achados
+  }
+  const elemento = no as { type?: unknown; props?: { children?: unknown } & Record<string, unknown> }
+  if (elemento.type === componente && elemento.props) achados.push(elemento.props)
+  return todosDe(elemento.props?.children, componente, achados)
+}
+
+// Venda efetivada de uma moto vendida: o pedido efetivado e a venda ligada a ele.
+async function vendaEfetivada(motoId: string, lojaId: string): Promise<{ pedidoId: string; vendaId: string }> {
+  const pedidoId = await idDoInsert(db, sql`insert into pedidos_venda (moto_id, loja_id, vendedor_id, status) values (${motoId}, ${lojaId}, ${a.auxId}, 'efetivado') returning id`)
+  const vendaId = await idDoInsert(db, sql`insert into vendas (pedido_venda_id, moto_id, loja_id, vendedor_id, efetivado_por, cliente_nome, cliente_cpf, valor, forma_pagamento, status_conciliacao, data_venda)
+    values (${pedidoId}, ${motoId}, ${lojaId}, ${a.auxId}, ${a.auxId}, 'Cliente do chip', '52998224725', 1000, 'pix', 'pendente', now()) returning id`)
+  return { pedidoId, vendaId }
+}
+
+test('aux_adm com a loja irmã do grupo: pedido e venda dela entram na lista só pela escolha do chip; o Editar não vale para ela', async () => {
+  const lojaIrma = await semearLoja(db, a.base.grupoId, `${P} loja irmã da lista do chip`)
+  const motoPedido = await a.novaMoto('PIC', lojaIrma, 'reservada')
+  const pedidoIrma = await idDoInsert(db, sql`insert into pedidos_venda (moto_id, loja_id, vendedor_id) values (${motoPedido}, ${lojaIrma}, ${a.auxId}) returning id`)
+  const motoVendaIrma = await a.novaMoto('VIC', lojaIrma, 'vendida')
+  const motoVendaPropria = await a.novaMoto('VPC', a.base.lojaId, 'vendida')
+  const vendaIrma = await vendaEfetivada(motoVendaIrma, lojaIrma)
+  const vendaPropria = await vendaEfetivada(motoVendaPropria, a.base.lojaId)
+  const motoPedidoPropria = await a.novaMoto('PIP', a.base.lojaId, 'reservada')
+  const pedidoPropria = await idDoInsert(db, sql`insert into pedidos_venda (moto_id, loja_id, vendedor_id) values (${motoPedidoPropria}, ${a.base.lojaId}, ${a.auxId}) returning id`)
+  try {
+    pagina.entrar(auxDeA(), a.base.grupoId)
+    const semUrl = await pagina.arvoreDe(() => Pagina({ searchParams: Promise.resolve({}) }))
+    const todas = await pagina.arvoreDe(() => Pagina({ searchParams: Promise.resolve({ loja: 'todas' }) }))
+    const daIrma = await pagina.arvoreDe(() => Pagina({ searchParams: Promise.resolve({ loja: lojaIrma }) }))
+    const pedidos = (arvore: unknown) => todosDe(arvore, PedidoCard).map(p => (p.pedido as { id: string }).id)
+    const vendas = (arvore: unknown) => ((propsDe(arvore, VendasTable)?.vendas ?? []) as { id: string }[]).map(v => v.id)
+
+    assert.ok(pedidos(semUrl).includes(pedidoPropria), 'controle: sem URL, o pedido da própria loja entra')
+    assert.ok(vendas(semUrl).includes(vendaPropria.vendaId), 'controle: sem URL, a venda da própria loja entra')
+    assert.ok(!pedidos(semUrl).includes(pedidoIrma), 'sem URL, o pedido da loja irmã não entra')
+    assert.ok(!vendas(semUrl).includes(vendaIrma.vendaId), 'sem URL, a venda da loja irmã não entra')
+    assert.ok(pedidos(todas).includes(pedidoIrma), 'com "todas", o pedido da loja irmã entra')
+    assert.ok(vendas(todas).includes(vendaIrma.vendaId), 'com "todas", a venda da loja irmã entra')
+    assert.ok(pedidos(daIrma).includes(pedidoIrma), 'com a loja irmã escolhida, o pedido dela entra')
+    assert.ok(vendas(daIrma).includes(vendaIrma.vendaId), 'com a loja irmã escolhida, a venda dela entra')
+    assert.ok(!vendas(daIrma).includes(vendaPropria.vendaId), 'com a loja irmã escolhida, a venda da própria loja fica de fora')
+
+    const editaveis = propsDe(todas, VendasTable)?.lojasEditaveis as Set<string>
+    assert.equal(editaveis.has(a.base.lojaId), true, 'controle: o Editar vale para a venda da própria loja')
+    assert.equal(editaveis.has(lojaIrma), false, 'o Editar não vale para a venda da loja irmã do aux')
+  } finally {
+    await db.execute(sql`delete from vendas where id = any(${sql.param([vendaIrma.vendaId, vendaPropria.vendaId])}::uuid[])`)
+    await db.execute(sql`delete from pedidos_venda where id = any(${sql.param([pedidoIrma, pedidoPropria, vendaIrma.pedidoId, vendaPropria.pedidoId])}::uuid[])`)
+    await db.execute(sql`delete from motos where id = any(${sql.param([motoPedido, motoPedidoPropria, motoVendaIrma, motoVendaPropria])}::uuid[])`)
+    await db.execute(sql`delete from lojas where id = ${lojaIrma}`)
+  }
+})
+
+test('aux_adm: criar pedido com moto da loja irmã é recusado pelo servidor e nada é gravado; com moto da própria loja, grava', async () => {
+  const lojaIrma = await semearLoja(db, a.base.grupoId, `${P} loja irmã da recusa de pedido`)
+  const motoIrma = await a.novaMoto('PRI', lojaIrma)
+  const motoPropria = await a.novaMoto('PRP', a.base.lojaId)
+  pagina.entrar(auxDeA(), a.base.grupoId)
+  try {
+    assert.deepEqual(await criarPedidoVendaAction(motoIrma), { ok: false, erro: 'Moto não encontrada' })
+    assert.deepEqual(await execRows(sql`select id from pedidos_venda where moto_id = ${motoIrma}`), [])
+    assert.equal((await criarPedidoVendaAction(motoPropria)).ok, true, 'controle: a moto da própria loja vira pedido')
+  } finally {
+    await db.execute(sql`delete from pedidos_venda where moto_id = any(${sql.param([motoIrma, motoPropria])}::uuid[])`)
+    await db.execute(sql`delete from historico_estoque where moto_id = any(${sql.param([motoIrma, motoPropria])}::uuid[])`)
+    await db.execute(sql`delete from motos where id = any(${sql.param([motoIrma, motoPropria])}::uuid[])`)
+    await db.execute(sql`delete from lojas where id = ${lojaIrma}`)
+  }
 })

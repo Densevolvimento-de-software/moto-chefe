@@ -11,6 +11,7 @@ import {
   podeImprimirRelatorioVendas,
   TODAS_AS_LOJAS,
   totalDoRelatorio,
+  veTodasAsLojas,
 } from './vendas-relatorio'
 
 describe('podeImprimirRelatorioVendas', () => {
@@ -117,6 +118,21 @@ describe('lojasDaListaDeVendas', () => {
   })
   test('sem escolha e sem padrão (admin), vale o escopo inteiro', () => {
     assert.deepEqual(lojasDaListaDeVendas([], null, ['loja-a', 'loja-b']), ['loja-a', 'loja-b'])
+  })
+  test('"todas" junto de uma loja escolhida vence: a lista é o escopo inteiro', () => {
+    assert.deepEqual(lojasDaListaDeVendas([TODAS_AS_LOJAS, 'loja-irma'], 'loja-propria', ['loja-propria', 'loja-irma']), ['loja-propria', 'loja-irma'])
+  })
+})
+
+describe('veTodasAsLojas', () => {
+  test('sócio, admin e aux_adm veem as lojas do escopo inteiro', () => {
+    assert.equal(veTodasAsLojas('admin_geral'), true)
+    assert.equal(veTodasAsLojas('admin_socio'), true)
+    assert.equal(veTodasAsLojas('aux_adm'), true)
+  })
+  test('vendedor e mecânico ficam na própria loja', () => {
+    assert.equal(veTodasAsLojas('vendedor'), false)
+    assert.equal(veTodasAsLojas('mecanico'), false)
   })
 })
 

@@ -2,7 +2,7 @@
 // lido por quem chama (listarLojasDaVisao, uma vez por tela). Lista e impressão usam estas funções: o papel
 // impresso sai com o mesmo escopo, padrão e filtro que a tela mostra.
 import { filtroDeLoja } from '@/lib/lojas-dos-grupos-visiveis'
-import { TODAS_AS_LOJAS, ehAdminDeLojas, ehAuxDoGrupoInteiro, lojasDaListaDeVendas, lojasPermitidas } from '@/lib/vendas-relatorio'
+import { TODAS_AS_LOJAS, ehAdminDeLojas, lojasDaListaDeVendas, lojasPermitidas, veTodasAsLojas } from '@/lib/vendas-relatorio'
 
 type Usuario = { papel: string; lojaId: string | null }
 type LojaDaVisao = { id: string; grupoId: string }
@@ -10,7 +10,7 @@ type LinhaDaVisao = Parameters<typeof filtroDeLoja>[0][number]
 
 // Sócio, admin e aux_adm veem as lojas dos grupos visíveis: o aux com grupo marcado vê todos eles (459, como na OS).
 export function escopoDeLojasVisiveis(usuario: Usuario, lojasDaVisao: LojaDaVisao[]): { lojaIdsVisiveis: string[]; permitidas: string[] } {
-  const veTodas = ehAdminDeLojas(usuario.papel) || ehAuxDoGrupoInteiro(usuario.papel)
+  const veTodas = veTodasAsLojas(usuario.papel)
   const lojaIdsVisiveis = veTodas ? lojasDaVisao.map(l => l.id) : []
   return { lojaIdsVisiveis, permitidas: lojasPermitidas(usuario, lojaIdsVisiveis) }
 }
