@@ -143,9 +143,21 @@ test('sócio: loja de grupo da Conta A que ele não vê, na URL: cai no padrão 
   assert.ok(!osNaLista(arvore).includes(osC))
 })
 
-test('sócio: mecânico da Conta B na URL não traz nenhuma OS', async () => {
+// Mecânico fora da lista do filtro cai no padrão, como a loja (regra tudo ou nada): a lista não some.
+test('sócio: mecânico da Conta B na URL cai no padrão: a lista volta com as OS dos grupos visíveis, sem a da B', async () => {
   const arvore = await telaDe(socioA(), A.grupoId, { mecanico: mecB })
-  assert.deepEqual(osNaLista(arvore), [])
+  assert.deepEqual(osNaLista(arvore), ordenado([osA1, osA2]))
+  assert.ok(!osNaLista(arvore).includes(osB))
+})
+
+test('sócio: mecânico válido misturado com o da Conta B na URL cai no padrão, igual a loja', async () => {
+  const arvore = await telaDe(socioA(), A.grupoId, { mecanico: `${mecA1},${mecB}` })
+  assert.deepEqual(osNaLista(arvore), ordenado([osA1, osA2]))
+})
+
+test('sócio: mecânico do segundo grupo na URL traz só as OS dele', async () => {
+  const arvore = await telaDe(socioA(), A.grupoId, { mecanico: mecA2 })
+  assert.deepEqual(osNaLista(arvore), [osA2])
 })
 
 test('sócio: loja inativa na URL cai no padrão, igual a "Todas as lojas", e a OS dela aparece', async () => {
