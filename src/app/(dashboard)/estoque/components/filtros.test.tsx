@@ -81,9 +81,14 @@ test('celular: o botão Filtros abre a gaveta com os filtros e o botão Ver moto
   const { container } = await montar({ lojas: [{ id: LOJA_A, nome: 'Loja A' }], lojasEscolhidas: [] })
   const achaBotao = (texto: string) => [...container.querySelectorAll('button')].find(b => b.textContent?.trim() === texto)
   assert.ok(achaBotao('Filtros'), 'o botão Filtros do celular está na tela')
+  assert.equal(achaBotao('Filtros')!.getAttribute('aria-expanded'), 'false', 'fechado: aria-expanded false')
   await act(async () => { achaBotao('Filtros')!.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
+  assert.equal(achaBotao('Filtros')!.getAttribute('aria-expanded'), 'true', 'aberto: aria-expanded true')
   await act(async () => { await esperar(DEPOIS_DA_ANIMACAO_MS) })
   assert.equal(document.querySelector('[data-slot="sheet-title"]')?.textContent, 'Filtros')
   const gaveta = document.querySelector('[data-slot="sheet-content"]')!
-  assert.ok([...gaveta.querySelectorAll('button')].some(b => b.textContent?.trim() === 'Ver motos'), 'a gaveta tem o botão Ver motos')
+  const textos = [...gaveta.querySelectorAll('button')].map(b => b.textContent?.trim())
+  for (const campo of ['Loja', 'Modelo', 'Cor', 'Status', 'Disponibilidade', 'Em transferência', 'Limpar', 'Ver motos']) {
+    assert.ok(textos.includes(campo), `a gaveta tem o campo ou botão ${campo}`)
+  }
 })
