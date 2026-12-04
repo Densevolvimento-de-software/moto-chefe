@@ -68,6 +68,16 @@ test('mudança de permissão usa o texto da tela de usuários, não o nome do ca
   assert.equal(resumo({ acao: 'alterado', campos: ['campoNovo'] }), 'Marina · alterado: campoNovo', 'campo fora do mapa aparece pelo nome')
 })
 
+// O log da Conta antiga não recebe o nome do cargo novo, se ele é de outra Conta (#616). Este teste prova
+// o texto para esse detalhe; que o nome não é gravado está no teste de banco de nf-saida-vendedor.
+test('troca de Conta: o cargo novo que não tem nome aqui aparece como "outro cargo", nunca undefined (#616)', () => {
+  const resumo = (detalhe: Record<string, unknown>) => resumoDoEvento(ev({ tipo: 'permissao_alterada', detalhe: { alvoNome: 'Marina', ...detalhe } }))
+  assert.equal(resumo({ acao: 'alterado', campos: ['lojaId', 'cargoId'], cargoAntes: 'Caixa' }),
+    'Marina · alterado: loja, cargo (cargo Caixa → outro cargo)')
+  assert.equal(resumo({ acao: 'alterado', campos: ['papel', 'cargoId'], papelAntes: 'vendedor', papel: 'cargo' }),
+    'Marina · alterado: função, cargo (Vendedor → outro cargo)')
+})
+
 test('admin da Conta só vê a própria; admin_geral escolhe (ou vê todas)', () => {
   assert.deepEqual(contaDoFiltro({ papel: 'admin_socio', contaId: 'c1' }, 'c2'), { contaId: 'c1' })
   assert.deepEqual(contaDoFiltro({ papel: 'admin_socio', contaId: null }, undefined), null)
