@@ -5,7 +5,6 @@ import {
   filtrosDaLista,
   filtrarPorConciliacao,
   listaDoParametro,
-  lojasDoFiltro,
   lojasPermitidas,
   podeImprimirRelatorioVendas,
   totalDoRelatorio,
@@ -22,25 +21,6 @@ describe('podeImprimirRelatorioVendas', () => {
     assert.equal(podeImprimirRelatorioVendas('vendedor'), false)
     assert.equal(podeImprimirRelatorioVendas('mecanico'), false)
     assert.equal(podeImprimirRelatorioVendas(''), false)
-  })
-})
-
-describe('lojasDoFiltro', () => {
-  const permitidas = ['loja-a', 'loja-b']
-
-  test('sem loja na URL ou com loja vazia, vale tudo o que a pessoa pode ver', () => {
-    assert.deepEqual(lojasDoFiltro(undefined, permitidas), permitidas)
-    assert.deepEqual(lojasDoFiltro('', permitidas), permitidas)
-  })
-
-  test('loja permitida na URL restringe a consulta; várias lojas permitidas valem juntas', () => {
-    assert.deepEqual(lojasDoFiltro('loja-a', permitidas), ['loja-a'])
-    assert.deepEqual(lojasDoFiltro('loja-a,loja-b', permitidas), ['loja-a', 'loja-b'])
-  })
-
-  test('loja fora das permitidas, sozinha ou misturada, cai nas permitidas: a URL não abre outra loja', () => {
-    assert.deepEqual(lojasDoFiltro('loja-de-outra-conta', permitidas), permitidas)
-    assert.deepEqual(lojasDoFiltro('loja-a,loja-de-outra-conta', permitidas), permitidas)
   })
 })
 
@@ -110,8 +90,8 @@ describe('filtrosDaLista', () => {
     assert.equal(f.dataFim, '2026-10-31')
   })
 
-  test('loja, modelo e vendedor saem da URL com a mesma regra da lista', () => {
-    const f = filtrosDaLista({ loja: 'loja-z', modelo: 'm1,m2', vendedor: 'v1' }, permitidas, agora)
+  test('a loja vem da lista já escolhida; modelo e vendedor saem da URL', () => {
+    const f = filtrosDaLista({ modelo: 'm1,m2', vendedor: 'v1' }, permitidas, agora)
     assert.deepEqual(f.lojaId, permitidas)
     assert.deepEqual(f.modeloId, ['m1', 'm2'])
     assert.deepEqual(f.vendedorId, ['v1'])
