@@ -48,14 +48,14 @@ export default async function OrdensServicoPage({
 
   const grupo = await getGrupoAtivo(usuario)
   // O diálogo "Abrir OS" segue o grupo ativo, como antes.
-  // Mecânico da URL vale só se estiver na lista do filtro, tudo ou nada, como a loja. A lista é a da OS, para todos os
-  // papéis: os cadastrados nas lojas do escopo, mais os atribuídos a OS dessas lojas (a OS pode ter mecânico de outro
+  // Mecânico da URL vale só se estiver na lista do filtro, tudo ou nada, como a loja. A lista é a da OS: os cadastrados
+  // (papel de mecânico) nas lojas do escopo, mais os atribuídos a OS dessas lojas (a OS pode ter mecânico de outro
   // grupo). O rótulo com o grupo sai das pessoas listadas. O botão e a consulta usam esta mesma escolha.
-  const mecanicosDaVisao = await listarPessoasCrusDaVisao(usuario, { papeis: ['mecanico'] })
-  const mecanicosDoFiltro = listaDeMecanicosDoFiltro(
-    mecanicosDasLojas(mecanicosDaVisao, lojaScope),
-    await mecanicosComOSNasLojas(await contaDoGrupoAtivo(usuario), lojaScope),
-  )
+  const [mecanicosDaVisao, mecanicosComOS] = await Promise.all([
+    listarPessoasCrusDaVisao(usuario, { papeis: ['mecanico'] }),
+    contaDoGrupoAtivo(usuario).then(contaId => mecanicosComOSNasLojas(contaId, lojaScope)),
+  ])
+  const mecanicosDoFiltro = listaDeMecanicosDoFiltro(mecanicosDasLojas(mecanicosDaVisao, lojaScope), mecanicosComOS)
   const mecanicosEscolhidos = escolhidasDaLista(mecanicoFiltro, mecanicosDoFiltro.map(m => m.id))
   const [recorte, mecanicosDoDialogo, lojasDoDialogo] = await Promise.all([
     listarTodasOS({ busca: params.q, lojaId: lojaScope, dataInicio, dataFim, mecanicoId: mecanicosEscolhidos }),
