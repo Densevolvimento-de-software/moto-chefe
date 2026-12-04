@@ -353,7 +353,7 @@ test('sócio de A: mecânico de grupo da Conta A que o sócio não vê, atribuí
   assert.ok(entrada.nome.endsWith(`(${nomeDoGrupoC})`), `rótulo sem o grupo do próprio mecânico: "${entrada.nome}"`)
 })
 
-test('admin_geral: dois mecânicos de mesmo nome, um cadastrado no grupo ativo e outro atribuído a OS de outro grupo, saem cada um com o grupo dele', async () => {
+test('admin_geral: dois homônimos, um cadastrado no grupo ativo e outro cadastrado em outro grupo com OS na loja A, saem cada um com o grupo do cadastro', async () => {
   const db = p.db()
   const nomeDoGrupoA = (await execRows(sql`select nome from grupos where id = ${A.grupoId}`))[0].nome
   const homonimoA = await semearUsuario(db, A, { papel: 'mecanico', rotulo: 'homonimoA', nomeDoUsuario: 'Homônimo', comConta: true })
@@ -362,7 +362,7 @@ test('admin_geral: dois mecânicos de mesmo nome, um cadastrado no grupo ativo e
   const arvore = await telaDe({ ...socioA(), papel: 'admin_geral' }, A.grupoId)
   const nomes = new Map(filtroMecanicos(arvore).map(m => [m.id, m.nome]))
   assert.equal(nomes.get(homonimoA), `Homônimo (${nomeDoGrupoA})`, 'o cadastrado do grupo ativo sai com o grupo, porque a lista tem dois grupos')
-  assert.equal(nomes.get(homonimoA2), `Homônimo (${grupoNomeA2})`, 'o atribuído de outro grupo sai com o grupo dele')
+  assert.equal(nomes.get(homonimoA2), `Homônimo (${grupoNomeA2})`, 'o cadastrado em outro grupo, com OS na loja A, sai com o grupo dele')
 })
 
 test('Conta A: mecânico com loja da Conta B (dado inconsistente), atribuído a OS da loja A2, sai com o grupo da OS e sem nome nem grupo da B', async () => {
