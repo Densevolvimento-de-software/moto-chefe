@@ -658,6 +658,15 @@ test('reenvio do vendedor sem contrato assinado: a IE corrigida não chega à ve
   assert.equal(payloads.length, enviadasAntes)
 })
 
+test('bloqueio da NF: vendedor da mesma loja sem a permissão de NF de saída recebe a resposta de moto sem venda (#891)', async () => {
+  const f = await cenario()
+  const semPermissao = await semearUsuario(db, f, { papel: 'vendedor', rotulo: 'semperm', comConta: true })
+  logado(f.vendedorId)
+  assert.equal((await assinatura.verificarBloqueioNfAction(f.motoId)).vendaId, f.saleId)
+  logado(semPermissao)
+  assert.deepEqual(await assinatura.verificarBloqueioNfAction(f.motoId), { vendaId: null, bloqueio: null, podeLiberar: false })
+})
+
 test('reenvio do vendedor com IE nova e observação recusada: a recusa vem antes da gravação e a IE da venda fica como estava (critério 8)', async () => {
   const f = await cenario()
   await ligarChave(f.grupoId)
