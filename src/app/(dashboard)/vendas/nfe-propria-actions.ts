@@ -574,8 +574,10 @@ export async function corrigirEReenviarNfAction(
     const complemento = complementoDeConfiguracao(podeConfigurarFiscal(usuario.papel))
     // Quem não é administração corrige só a IE do comprador (#535). Os campos fiscais que a tela
     // do vendedor não manda (RENAVE, transporte, observação, DIFAL, ano) também recusam se vierem.
+    // Sem observação no pedido, o vendedor reenvia a da tentativa anterior: sem isso a NF sairia com o padrão.
+    const obs = podeOperarNfSaida(usuario.papel) ? observacao : (observacao ?? (await baseDaTelaDoVendedor(e)).observacao)
     if (!podeOperarNfSaida(usuario.papel)) {
-      const recusa = await recusaDaTelaDoVendedor(e, { renave, transporte, observacao, difal, anoNota }, correcao)
+      const recusa = await recusaDaTelaDoVendedor(e, { renave, transporte, observacao: obs, difal, anoNota }, correcao)
       if (recusa) return { ok: false, error: recusa }
     }
     // Antes de gravar a correção: o que não depende dela. A pendência de cadastro é conferida na
@@ -587,7 +589,7 @@ export async function corrigirEReenviarNfAction(
     if (!r.ok) return r
     const t = operacaoExigeEntrega(r.dados?.tipoOperacao) ? validarDadosTransporte(transporte) : null
     if (t && !t.ok) return { ok: false, error: t.erro }
-    const o = textoDaObservacao(e, r.dados, anoNota, observacao)
+    const o = textoDaObservacao(e, r.dados, anoNota, obs)
     if (!o.ok) return o
     const ufEmitente = await ufDaEmpresa(e.cfg)
     await db.transaction(async tx => {
@@ -603,7 +605,7 @@ export async function corrigirEReenviarNfAction(
       const d = difalDaVenda({ ufEmitente, cliente: { indicadorIe, endereco: { uf } } }, e.regra, difal, complemento)
       if (!d.ok) throw new Error(d.erro)
     })
-    return transmitirNfePropriaAction(motoId, r.dados, t?.ok ? t.dados : undefined, observacao, difal, anoNota)
+    return transmitirNfePropriaAction(motoId, r.dados, t?.ok ? t.dados : undefined, obs, difal, anoNota)
   } catch (err) {
     return { ok: false, error: (err as Error).message }
   }

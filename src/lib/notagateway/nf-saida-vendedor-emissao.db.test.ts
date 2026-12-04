@@ -124,7 +124,7 @@ async function cenario(): Promise<Cenario> {
 
 /** Nota Gateway mockada na fronteira: registra o que o MOVA enviaria; a consulta só acha o id já enviado. */
 function network() {
-  const payloads: { id: string; cliente?: { inscricaoEstadual?: string } }[] = []
+  const payloads: { id: string; cliente?: { inscricaoEstadual?: string }; informacoesAdicionais?: string }[] = []
   const empresas: string[] = []
   const enviados = new Set<string>()
   const consultas: string[] = []
@@ -537,6 +537,22 @@ test('reenvio do vendedor que apaga a observação editada da nota anterior: rec
   const comprador = { comprador: compradorDoCenario() } as CorrecaoNf
   assert.equal(erroDe(await actions.corrigirEReenviarNfAction(f.motoId, comprador, null, undefined, '')), FRASE_SO_IE)
   assert.equal(payloads.length, enviadasAntes)
+})
+
+test('reenvio só da IE do vendedor com observação editada na tentativa anterior: passa e a NF leva a observação editada (#535)', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  logado(f.vendedorId)
+  const { payloads } = network()
+  const editada = 'Observação editada sintética'
+  assert.equal((await actions.transmitirNfePropriaAction(f.motoId, null, undefined, editada, null, null)).ok, true)
+  await recusarNota(await notaDaVenda(f.saleId), 'Denegada', '302 - Uso Denegado')
+  await db.execute(sql`update vendas set cliente_cpf = '11222333000181' where id = ${f.saleId}`)
+  await db.execute(sql`insert into clientes (nome, cpf_cnpj, conta_id) values ('Comprador sintético', '11222333000181', ${f.contaId})`)
+  const r = await actions.corrigirEReenviarNfAction(f.motoId, { ieComprador: { clienteIndicadorIe: 'contribuinte', clienteInscricaoEstadual: '123456789' } } as CorrecaoNf)
+  assert.equal(r.ok, true, JSON.stringify(r))
+  assert.equal(payloads.at(-1)?.cliente?.inscricaoEstadual, '123456789', 'a NF enviada leva a IE corrigida')
+  assert.equal(payloads.at(-1)?.informacoesAdicionais, editada, 'a NF enviada leva a observação editada da tentativa anterior, não o padrão')
 })
 
 test('bloqueio da NF: a venda de outra Conta responde igual a moto sem venda; a da própria Conta aparece', async () => {
