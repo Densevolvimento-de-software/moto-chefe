@@ -69,13 +69,13 @@ test('sócio abre OS em loja do segundo grupo que ele vê: a OS entra nessa loja
   assert.equal(n[0].n, 1)
 })
 
-test('sócio abre OS em loja de outra Conta: recusa com a mesma frase de loja inexistente, e nenhuma OS entra', async () => {
+test('sócio abre OS em loja de outra Conta: recusa com a mesma frase de loja inexistente, e nenhuma OS com essa descrição entra', async () => {
   p.entrar(socioA(), A.grupoId)
-  const naLojaB = async () => (await execRows(sql`select count(*)::int as n from ordens_servico where loja_id = ${B.lojaId}`))[0].n
-  const antes = await naLojaB()
+  const comDescricaoCruzada = async () => (await execRows(sql`select count(*)::int as n from ordens_servico where descricao = 'abertura cruzada'`))[0].n
+  const antes = await comDescricaoCruzada()
   const deOutraConta = await abrirOSAction({ lojaId: B.lojaId, descricao: 'abertura cruzada' })
   const inexistente = await abrirOSAction({ lojaId: randomUUID(), descricao: 'abertura cruzada' })
   assert.deepEqual(deOutraConta, { ok: false, erro: 'Sem permissão para esta loja' })
   assert.deepEqual(inexistente, deOutraConta)
-  assert.equal(await naLojaB(), antes, 'nenhuma OS entrou na loja da Conta B')
+  assert.equal(await comDescricaoCruzada(), antes, 'nenhuma OS com a descrição da tentativa entrou, em loja nenhuma')
 })
