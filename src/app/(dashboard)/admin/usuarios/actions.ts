@@ -11,7 +11,7 @@ import { getUsuarioLogado } from '@/lib/auth'
 import { liberadaParaLoja } from '@/lib/liberacao-gradual'
 import { MENSAGEM_LIBERACAO_DESLIGADA } from '@/lib/liberacao-gradual-regra'
 import { CHAVE_NF_SAIDA_VENDEDOR } from '@/lib/liberacao-gradual-lista'
-import { permissaoAposCadastro, recusaDoAlvoNfSaida, recusaDoPedidoNfSaida } from '@/lib/nf-saida-vendedor'
+import { recusaDoAlvoNfSaida, recusaDoPedidoNfSaida, trocouLojaOuPapel } from '@/lib/nf-saida-vendedor'
 import { ehUuid } from '@/lib/uuid'
 import { cadastroAtual, cadastroPedido, porIdDaConta } from '@/lib/usuarios-gerenciaveis'
 import { cargoParaGravar, nomesDosCargos } from '@/lib/cargos'
@@ -277,6 +277,7 @@ export async function editarUsuarioAction(id: string, dados: {
     // Senha trocada pelo sócio vale como a inicial: o usuário troca no próximo login. Na
     // mesma transação da senha, para não sobrar senha nova sem a troca obrigatória.
     const forcarTroca = admin.papel === 'admin_socio' && id !== admin.id
+    const trocou = trocouLojaOuPapel(atual, { papel: dados.papel, lojaId: dados.lojaId })
     let liberacao: MudancaLiberacao | null = null
     // Cadastro, liberações e conferência da aprovação numa transação: recusa em qualquer um
     // desfaz tudo, sem liberação gravada pela metade.
@@ -297,7 +298,8 @@ export async function editarUsuarioAction(id: string, dados: {
         modulosBloqueados: filtrarIdsValidos(dados.modulosBloqueados),
         cargoId: cargo.cargoId,
         // Troca de loja ou papel zera a permissão de NF de saída; o pedido não consegue mantê-la (#534).
-        emiteNfSaida: permissaoAposCadastro(atual, { papel: dados.papel, lojaId: dados.lojaId }),
+        // Sem troca, a coluna não entra no set: concessão ou revogação feita depois da leitura de `atual` fica.
+        ...(trocou ? { emiteNfSaida: false } : {}),
       }).where(porIdDaConta(id, conta))
 
       if (dados.novaSenha?.trim()) {
@@ -339,7 +341,7 @@ export async function editarUsuarioAction(id: string, dados: {
       if (antes.contaId !== depois.contaId) await registrarPermissao(admin.id, antes, detalhe)
     }
     // Perda da permissão de NF de saída pela troca: rastro próprio, além da troca em si.
-    if (antes && depois && antes.emiteNfSaida && !depois.emiteNfSaida) {
+    if (trocou && antes && depois && antes.emiteNfSaida) {
       await registrarPermissao(admin.id, depois, { acao: 'nf_saida_revogada' })
     }
 

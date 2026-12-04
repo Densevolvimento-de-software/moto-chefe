@@ -21,11 +21,10 @@ export function recusaDoAlvoNfSaida(papel: string): string | null {
   return podeReceberPermissaoNfSaida(papel) ? null : MENSAGEM_SO_VENDEDOR
 }
 
-/** Trocar a loja ou o papel zera a permissão na mesma gravação do cadastro (#534). Sem troca, ela fica como está. */
-export function permissaoAposCadastro(
-  antes: { papel: string; lojaId: string | null; emiteNfSaida: boolean },
+/** Troca de loja ou de papel do cadastro: nesse caso a permissão de NF de saída cai (#534). */
+export function trocouLojaOuPapel(
+  antes: { papel: string; lojaId: string | null },
   depois: { papel: string; lojaId: string | null },
 ): boolean {
-  const trocouLojaOuPapel = antes.papel !== depois.papel || antes.lojaId !== depois.lojaId
-  return trocouLojaOuPapel ? false : antes.emiteNfSaida
+  return antes.papel !== depois.papel || antes.lojaId !== depois.lojaId
 }

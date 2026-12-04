@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { MENSAGEM_PEDIDO_INVALIDO } from './liberacao-gradual-mudanca'
-import { MENSAGEM_SO_VENDEDOR, permissaoAposCadastro, podeReceberPermissaoNfSaida, recusaDoAlvoNfSaida, recusaDoPedidoNfSaida } from './nf-saida-vendedor'
+import { MENSAGEM_SO_VENDEDOR, podeReceberPermissaoNfSaida, recusaDoAlvoNfSaida, recusaDoPedidoNfSaida, trocouLojaOuPapel } from './nf-saida-vendedor'
 
 test('pedido sim ou não passa; qualquer outro valor recebe "Pedido inválido"', () => {
   assert.equal(recusaDoPedidoNfSaida(true), null)
@@ -25,11 +25,9 @@ test('a tela pergunta podeReceber: só o vendedor é verdadeiro', () => {
   }
 })
 
-test('trocar a loja ou o papel zera a permissão; sem troca, ela fica como estava', () => {
-  const ligada = { papel: 'vendedor', lojaId: 'a', emiteNfSaida: true }
-  const desligada = { ...ligada, emiteNfSaida: false }
-  assert.equal(permissaoAposCadastro(ligada, { papel: 'vendedor', lojaId: 'b' }), false, 'troca de loja')
-  assert.equal(permissaoAposCadastro(ligada, { papel: 'mecanico', lojaId: 'a' }), false, 'troca de papel')
-  assert.equal(permissaoAposCadastro(ligada, { papel: 'vendedor', lojaId: 'a' }), true, 'sem troca, ligada continua ligada')
-  assert.equal(permissaoAposCadastro(desligada, { papel: 'vendedor', lojaId: 'a' }), false, 'sem troca, desligada continua desligada')
+test('trocar a loja ou o papel conta como troca; salvar com os mesmos valores não conta', () => {
+  const atual = { papel: 'vendedor', lojaId: 'a' }
+  assert.equal(trocouLojaOuPapel(atual, { papel: 'vendedor', lojaId: 'b' }), true, 'troca de loja')
+  assert.equal(trocouLojaOuPapel(atual, { papel: 'mecanico', lojaId: 'a' }), true, 'troca de papel')
+  assert.equal(trocouLojaOuPapel(atual, { papel: 'vendedor', lojaId: 'a' }), false, 'sem troca')
 })
