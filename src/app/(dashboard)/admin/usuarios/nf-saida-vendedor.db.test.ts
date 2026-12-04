@@ -274,6 +274,83 @@ test('admin_rede sem grupo liberado não alcança o vendedor: conceder recebe "U
   assert.equal((await logsDe(rede)).length, 0)
 })
 
+// Pedido de edição como o formulário manda: a linha atual, com o que o teste troca por cima.
+const pedidoDe = (atual: { nome: string; email: string; papel: string; loja_id: string | null }, troca: { papel?: string; lojaId?: string | null } = {}) =>
+  ({
+    nome: atual.nome, email: atual.email, papel: troca.papel ?? atual.papel,
+    lojaId: 'lojaId' in troca ? troca.lojaId : atual.loja_id, conecta: null,
+    gruposAprovacao: [], aprovaPagamentoSensivel: false, gruposAcesso: [], modulosExtras: [], modulosBloqueados: [],
+    emiteNfSaida: false,
+  }) as Parameters<Acoes['editarUsuarioAction']>[1]
+
+test('trocar a loja do vendedor zera a permissão de NF na mesma gravação', async () => {
+  await liberadaSo([contaA.grupoId])
+  const socio = await socioDe(contaA)
+  const vend = await vendedorDe(contaA)
+  const outraLoja = await semearLoja(db, contaA.grupoId, `Loja outra ${u()}`)
+  logado(socio)
+  assert.deepEqual(await concede(vend, true), { ok: true })
+  assert.deepEqual(await acoes.editarUsuarioAction(vend, pedidoDe(await linha(vend), { lojaId: outraLoja })), { ok: true })
+  assert.equal(await flag(vend), false)
+})
+
+test('trocar o papel do vendedor zera a permissão de NF na mesma gravação', async () => {
+  await liberadaSo([contaA.grupoId])
+  const socio = await socioDe(contaA)
+  const vend = await vendedorDe(contaA)
+  logado(socio)
+  assert.deepEqual(await concede(vend, true), { ok: true })
+  assert.deepEqual(await acoes.editarUsuarioAction(vend, pedidoDe(await linha(vend), { papel: 'mecanico' })), { ok: true })
+  assert.equal(await flag(vend), false)
+})
+
+test('desativar não zera a permissão de NF; reativar devolve a que estava gravada', async () => {
+  await liberadaSo([contaA.grupoId])
+  const socio = await socioDe(contaA)
+  const vend = await vendedorDe(contaA)
+  logado(socio)
+  assert.deepEqual(await concede(vend, true), { ok: true })
+  assert.deepEqual(await acoes.alternarAtivoUsuarioAction(vend, false), { ok: true })
+  assert.equal(await flag(vend), true)
+  assert.deepEqual(await acoes.alternarAtivoUsuarioAction(vend, true), { ok: true })
+  assert.equal(await flag(vend), true)
+})
+
+test('salvar o cadastro sem trocar loja nem papel mantém a permissão de NF', async () => {
+  await liberadaSo([contaA.grupoId])
+  const socio = await socioDe(contaA)
+  const vend = await vendedorDe(contaA)
+  logado(socio)
+  assert.deepEqual(await concede(vend, true), { ok: true })
+  const atual = await linha(vend)
+  assert.deepEqual(await acoes.editarUsuarioAction(vend, { ...pedidoDe(atual), nome: `Nome novo ${u()}` }), { ok: true })
+  assert.equal(await flag(vend), true)
+})
+
+test('pedido que manda a permissão junto com a troca de loja não a mantém', async () => {
+  await liberadaSo([contaA.grupoId])
+  const socio = await socioDe(contaA)
+  const vend = await vendedorDe(contaA)
+  const outraLoja = await semearLoja(db, contaA.grupoId, `Loja outra ${u()}`)
+  logado(socio)
+  assert.deepEqual(await concede(vend, true), { ok: true })
+  const pedido = { ...pedidoDe(await linha(vend), { lojaId: outraLoja }), emiteNfSaida: true }
+  assert.deepEqual(await acoes.editarUsuarioAction(vend, pedido), { ok: true })
+  assert.equal(await flag(vend), false)
+})
+
+test('trocar a loja que zera a permissão grava nf_saida_revogada no log de permissão', async () => {
+  await liberadaSo([contaA.grupoId])
+  const socio = await socioDe(contaA)
+  const vend = await vendedorDe(contaA)
+  const outraLoja = await semearLoja(db, contaA.grupoId, `Loja outra ${u()}`)
+  logado(socio)
+  assert.deepEqual(await concede(vend, true), { ok: true })
+  assert.deepEqual(await acoes.editarUsuarioAction(vend, pedidoDe(await linha(vend), { lojaId: outraLoja })), { ok: true })
+  const gravadas = (await logsDe(socio)).map(l => (l.detalhe as { acao?: string }).acao)
+  assert.ok(gravadas.includes('nf_saida_revogada'), `ações gravadas no log: ${gravadas.join(', ')}`)
+})
+
 test('pedido com "ligado" que não é booleano recebe "Pedido inválido" e nada é gravado', async () => {
   await liberadaSo([contaA.grupoId])
   const socio = await socioDe(contaA)

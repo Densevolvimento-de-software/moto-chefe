@@ -11,7 +11,7 @@ import { getUsuarioLogado } from '@/lib/auth'
 import { liberadaParaLoja } from '@/lib/liberacao-gradual'
 import { MENSAGEM_LIBERACAO_DESLIGADA } from '@/lib/liberacao-gradual-regra'
 import { CHAVE_NF_SAIDA_VENDEDOR } from '@/lib/liberacao-gradual-lista'
-import { recusaDoAlvoNfSaida, recusaDoPedidoNfSaida } from '@/lib/nf-saida-vendedor'
+import { permissaoAposCadastro, recusaDoAlvoNfSaida, recusaDoPedidoNfSaida } from '@/lib/nf-saida-vendedor'
 import { ehUuid } from '@/lib/uuid'
 import { cadastroAtual, cadastroPedido, porIdDaConta } from '@/lib/usuarios-gerenciaveis'
 import { cargoParaGravar, nomesDosCargos } from '@/lib/cargos'
@@ -73,6 +73,7 @@ const colunasPermissao = {
   papel: usuarios.papel, gruposAcesso: usuarios.gruposAcesso, gruposAprovacao: usuarios.gruposAprovacao,
   aprovaPagamentoSensivel: usuarios.aprovaPagamentoSensivel,
   categorizaDespesaBanco: usuarios.categorizaDespesaBanco,
+  emiteNfSaida: usuarios.emiteNfSaida,
   modulosExtras: usuarios.modulosExtras, modulosBloqueados: usuarios.modulosBloqueados,
   cargoId: usuarios.cargoId,
 }
@@ -295,6 +296,8 @@ export async function editarUsuarioAction(id: string, dados: {
         modulosExtras:     filtrarIdsValidos(dados.modulosExtras),
         modulosBloqueados: filtrarIdsValidos(dados.modulosBloqueados),
         cargoId: cargo.cargoId,
+        // Troca de loja ou papel zera a permissão de NF de saída; o pedido não consegue mantê-la (#534).
+        emiteNfSaida: permissaoAposCadastro(atual, { papel: dados.papel, lojaId: dados.lojaId }),
       }).where(porIdDaConta(id, conta))
 
       if (dados.novaSenha?.trim()) {
@@ -334,6 +337,10 @@ export async function editarUsuarioAction(id: string, dados: {
       await registrarPermissao(admin.id, depois, detalhe)
       // Saiu de uma Conta para outra: o admin da Conta antiga também precisa ver.
       if (antes.contaId !== depois.contaId) await registrarPermissao(admin.id, antes, detalhe)
+    }
+    // Perda da permissão de NF de saída pela troca: rastro próprio, além da troca em si.
+    if (antes && depois && antes.emiteNfSaida && !depois.emiteNfSaida) {
+      await registrarPermissao(admin.id, depois, { acao: 'nf_saida_revogada' })
     }
 
     revalidatePath('/admin/usuarios')
