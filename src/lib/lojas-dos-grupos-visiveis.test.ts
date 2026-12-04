@@ -146,11 +146,11 @@ test('nenhuma loja impressa: o cabeçalho fica sem grupo', () => {
   assert.equal(gruposDasLojasImpressas(lojasDeGrupos, []), '')
 })
 
-test('cabeçalho sem grupo e com loja: o separador fica na frente do nome da loja', () => {
+test('cabeçalho com grupo vazio: o helper só junta o separador ao nome da loja', () => {
   assert.equal(cabecalhoDasLojasImpresso('', ['Loja 1']), ' · Loja 1')
 })
 
-test('cabeçalho do estoque sem loja escolhida: o grupo ativo e "Nenhuma loja", como na dev', () => {
+test('cabeçalho do estoque sem loja escolhida: o grupo ativo e "Nenhuma loja"', () => {
   assert.equal(cabecalhoDasLojasImpresso(gruposDoCabecalhoImpresso(lojasDeGrupos, [], 'BH'), [], 'Nenhuma loja'), 'BH · Nenhuma loja')
 })
 

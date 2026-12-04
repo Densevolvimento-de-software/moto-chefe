@@ -68,7 +68,7 @@ after(async () => {
   await (globalThis as { __pgPool?: { end(): Promise<void> } }).__pgPool?.end()
 })
 
-// Lista que a impressão do showroom mostra para cada papel (montarShowroom, a mesma função da impressão); sem renderizar a página.
+// Lista que a impressão do showroom mostra para a persona pedida (montarShowroom, a mesma função da impressão); sem renderizar a página.
 const motosDaTela = async (params: Parameters<typeof filtrosDoShowroom>[0], usuario: Parameters<typeof lojasDaTelaDoShowroom>[0] & Parameters<typeof contaDoGrupoAtivo>[0] & { grupoLiberado?: string | null }) => {
   return (await montarShowroom(usuario, params)).lista
 }
@@ -101,7 +101,7 @@ test('admin_geral de A: segue no grupo ativo (a loja do segundo grupo não entra
   assert.deepEqual(ordenado(motos.map(m => m.id)), ordenado([dA1, dA3]))
 })
 
-test('aux_adm de A: segue no grupo ativo, como antes; a loja do segundo grupo não entra', async () => {
+test('aux_adm de A: o escopo é só o grupo ativo; a loja do segundo grupo não entra', async () => {
   const { escopo: ids } = await lojasDaTelaDoShowroom(auxA, [])
   assert.deepEqual(ordenado(ids), [a.base.lojaId])
 })
