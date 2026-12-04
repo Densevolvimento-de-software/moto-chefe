@@ -1,6 +1,6 @@
 // Lista e filtros de Ordens de serviço com os grupos visíveis (#475). O sócio de A (grupos A1 e A2) vê as
 // lojas e os mecânicos dos dois no filtro e as OS dos dois na lista. A Conta B não aparece na lista nem nos
-// filtros do sócio de A; a sessão da B (aux_adm) não vê OS, loja nem mecânico da A, nem com os ids da A na URL.
+// filtros do sócio de A; a sessão da B (aux_adm) não vê OS nem mecânico da A, nem com os ids da A na URL.
 // O diálogo "Abrir OS" segue o grupo ativo. Página renderizada contra o banco
 // (paginaPorConta): sessão e cookie são a fronteira simulada; grupos, lojas, pessoas, OS e consultas rodam de verdade.
 import { before, mock, test } from 'node:test'
@@ -116,7 +116,7 @@ test('aux_adm: sem filtro de loja; o filtro de mecânico traz só o da loja pró
   assert.deepEqual(ids(filtroMecanicos(arvore)), [mecA1])
 })
 
-// Fuso do servidor em UTC (como na Vercel): à noite do último dia, em Brasília, UTC já é o mês seguinte.
+// Força TZ=UTC: à noite do último dia, em Brasília, UTC já é o mês seguinte.
 test('sem "De" na URL, o início é o 1º dia do mês de Brasília, mesmo depois das 21h do último dia', async () => {
   const fusoAntes = process.env.TZ
   process.env.TZ = 'UTC'
@@ -161,6 +161,7 @@ test('sócio: mecânico do segundo grupo na URL traz só as OS dele', async () =
   assert.deepEqual(osNaLista(arvore), [osA2])
 })
 
+// A OS de loja inativa aparece: decisão a confirmar com o Luis (ver a seção "A confirmar" do corpo da PR).
 test('sócio: loja inativa na URL cai no padrão, igual a "Todas as lojas", e a OS dela aparece', async () => {
   const db = p.db()
   const lojaInativa = await semearLoja(db, A.grupoId, `${P} Loja inativa`)
@@ -218,8 +219,8 @@ test('aux_adm com grupo marcado: o filtro de mecânico oferece só o da loja pr�
   assert.deepEqual(osNaLista(await telaDe(aux, A.grupoId, { mecanico: mecA2 })), [osA1])
 })
 
-// Prova de isolamento: a Conta B não vê OS, loja nem mecânico da Conta A, mesmo com os ids da A na URL.
-test('Conta B: aux_adm da B não vê OS, loja nem mecânico da Conta A, nem pedindo os da A na URL', async () => {
+// Prova de isolamento: a Conta B não vê OS nem mecânico da Conta A, mesmo com os ids da A na URL.
+test('Conta B: aux_adm da B não vê OS nem mecânico da Conta A, nem pedindo os da A na URL (aux não tem filtro de loja)', async () => {
   const auxB = { id: auxBId, papel: 'aux_adm', lojaId: B.lojaId, gruposAcesso: [], contaId: B.contaId, grupoLiberado: null, papeisExtras: [] }
   const arvore = await telaDe(auxB, B.grupoId, { loja: lojaA2, mecanico: mecA1 })
   assert.deepEqual(osNaLista(arvore), [osB])
@@ -242,7 +243,7 @@ test('aux_adm: mecânico de outra loja do grupo, atribuído a OS da loja própri
   assert.deepEqual(osNaLista(arvore), [osPropria])
 })
 
-test('aux_adm: mecânico inativo atribuído a OS da loja própria não entra no filtro (a lista de mecânicos da dev só traz ativos)', async () => {
+test('aux_adm: mecânico inativo atribuído a OS da loja própria não entra no filtro (como a lista de mecânicos: só ativos)', async () => {
   const db = p.db()
   const lojaPropria = await semearLoja(db, A.grupoId, `${P} Loja própria do aux inativo`)
   const auxDaPropria = await semearUsuario(db, { ...A, lojaId: lojaPropria }, { papel: 'aux_adm', rotulo: 'auxInativo', comConta: true })
