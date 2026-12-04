@@ -1,9 +1,10 @@
 // Filtro de status do Showroom (#941): as opções, a ordem e o valor que vai para a URL não mudam
 // com a lista única de status. Filtro de loja (#546): o campo mostra a escolha validada pela página, não o parâmetro cru.
-import { createElement } from 'react'
+import { act, createElement } from 'react'
 import test, { after, afterEach, mock } from 'node:test'
 import assert from 'node:assert/strict'
 import { montarDom } from '@/test/montar-dom'
+import { DEPOIS_DA_ANIMACAO_MS, esperar } from '@/test/dialogo-em-tela'
 
 const LOJA_A = 'loja-da-conta-a'
 const LOJA_B = 'loja-da-conta-b'
@@ -74,4 +75,15 @@ test('chip Loja: a escolha validada pela página aparece com o nome da loja', as
   query = new URLSearchParams({ loja: LOJA_A })
   const { botao } = await montar({ lojas: [{ id: LOJA_A, nome: 'Loja A' }], lojasEscolhidas: [LOJA_A] })
   assert.ok(botao('Loja A'), 'a loja escolhida aparece com o nome')
+})
+
+test('celular: o botão Filtros abre a gaveta com os filtros e o botão Ver motos', async () => {
+  const { container } = await montar({ lojas: [{ id: LOJA_A, nome: 'Loja A' }], lojasEscolhidas: [] })
+  const achaBotao = (texto: string) => [...container.querySelectorAll('button')].find(b => b.textContent?.trim() === texto)
+  assert.ok(achaBotao('Filtros'), 'o botão Filtros do celular está na tela')
+  await act(async () => { achaBotao('Filtros')!.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
+  await act(async () => { await esperar(DEPOIS_DA_ANIMACAO_MS) })
+  assert.equal(document.querySelector('[data-slot="sheet-title"]')?.textContent, 'Filtros')
+  const gaveta = document.querySelector('[data-slot="sheet-content"]')!
+  assert.ok([...gaveta.querySelectorAll('button')].some(b => b.textContent?.trim() === 'Ver motos'), 'a gaveta tem o botão Ver motos')
 })
