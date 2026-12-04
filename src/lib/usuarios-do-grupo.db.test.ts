@@ -16,10 +16,11 @@ type Db = typeof import('@/lib/db')
 type Usuarios = typeof import('@/lib/usuarios-do-grupo')
 let db: Db['db']
 let listarUsuariosDoGrupo: Usuarios['listarUsuariosDoGrupo']
+let listarUsuariosDosGruposVisiveis: Usuarios['listarUsuariosDosGruposVisiveis']
 
 before(async () => {
   ;({ db } = await import('@/lib/db'))
-  ;({ listarUsuariosDoGrupo } = await import('@/lib/usuarios-do-grupo'))
+  ;({ listarUsuariosDoGrupo, listarUsuariosDosGruposVisiveis } = await import('@/lib/usuarios-do-grupo'))
 })
 
 after(async () => {
@@ -102,6 +103,59 @@ test('quem vende: cargo vale o papel base, desativado sai e outro grupo ou Conta
       'filtro de quem vende: cargo entra pelo papel base; desativado sai; outro grupo e outra Conta ficam de fora')
     assert.deepEqual(await todos(), ['Balcão de A', 'Gerente de A', 'Mecânico de A', 'Vendedor de A'],
       'sem filtro de papel: só ativos do grupo A')
+    throw new Desfazer()
+  }), Desfazer)
+})
+
+test('pessoas dos grupos visíveis (#471): um grupo igual à lista de hoje; dois com o grupo no nome; outra Conta, grupo fora e inativo ficam de fora', async () => {
+  await assert.rejects(db.transaction(async tx => {
+    const linha = async (q: ReturnType<typeof sql>) => ((await tx.execute(q)) as unknown as { rows: { id: string }[] }).rows[0]
+    const conta = await linha(sql`insert into contas (nome) values ('Conta do dono') returning id`)
+    const outraConta = await linha(sql`insert into contas (nome) values ('Outro cliente') returning id`)
+    const grupoSul = await linha(sql`insert into grupos (nome, cnpj, conta_id) values ('Sul', '00000000000191', ${conta.id}) returning id`)
+    const grupoCentro = await linha(sql`insert into grupos (nome, cnpj, conta_id) values ('Centro', '00000000000272', ${conta.id}) returning id`)
+    const grupoFora = await linha(sql`insert into grupos (nome, cnpj, conta_id) values ('Fora', '00000000000353', ${conta.id}) returning id`)
+    const grupoX = await linha(sql`insert into grupos (nome, cnpj, conta_id) values ('Grupo X', '00000000000434', ${outraConta.id}) returning id`)
+    const loja = (nome: string, grupoId: string) =>
+      linha(sql`insert into lojas (nome, endereco, cidade, grupo_id) values (${nome}, 'Rua', 'X', ${grupoId}) returning id`)
+    const lojaSul = await loja('Loja Sul', grupoSul.id)
+    const lojaCentro = await loja('Loja Centro', grupoCentro.id)
+    const lojaFora = await loja('Loja Fora', grupoFora.id)
+    const lojaX = await loja('Loja X', grupoX.id)
+    const pessoa = (nome: string, papel: string, lojaId: string, opcoes: { ativo?: boolean; acesso?: string[]; contaId?: string } = {}) =>
+      tx.execute(sql`insert into usuarios (id, nome, email, papel, loja_id, ativo, grupos_acesso, conta_id)
+        values (gen_random_uuid(), ${nome}, ${nome + '@teste.invalid'}, ${papel}, ${lojaId}, ${opcoes.ativo ?? true}, ${sql.param(opcoes.acesso ?? [])}::uuid[], ${opcoes.contaId ?? conta.id})`)
+    await pessoa('Ana Sul', 'vendedor', lojaSul.id)
+    await pessoa('Bia Centro', 'vendedor', lojaCentro.id)
+    await pessoa('Caio Sul com acesso ao Centro', 'vendedor', lojaSul.id, { acesso: [grupoCentro.id] })
+    await pessoa('Duda Centro desligada', 'vendedor', lojaCentro.id, { ativo: false })
+    await pessoa('Eva Fora', 'vendedor', lojaFora.id)
+    await pessoa('Fábio de outra Conta com acesso ao Sul', 'vendedor', lojaX.id, { acesso: [grupoSul.id], contaId: outraConta.id })
+    await pessoa('Gil Centro mecânico', 'mecanico', lojaCentro.id)
+
+    type Usuario = Parameters<Usuarios['listarUsuariosDosGruposVisiveis']>[0]
+    const socioSul: Usuario = { papel: 'admin_socio', contaId: conta.id, lojaId: lojaSul.id, gruposAcesso: [] }
+    const socioCentro: Usuario = { papel: 'admin_socio', contaId: conta.id, lojaId: lojaCentro.id, gruposAcesso: [] }
+    const socioSulECentro: Usuario = { papel: 'admin_socio', contaId: conta.id, lojaId: lojaSul.id, gruposAcesso: [grupoCentro.id] }
+    const socioSemGrupo: Usuario = { papel: 'admin_socio', contaId: conta.id, lojaId: null, gruposAcesso: [] }
+    const nomes = async (usuario: Usuario, papeis?: ('mecanico' | 'vendedor')[]) =>
+      (await listarUsuariosDosGruposVisiveis(usuario, { papeis }, tx)).map(u => u.nome).sort()
+
+    const daListaDeHoje = (await listarUsuariosDoGrupo(grupoSul.id, { papeis: ['vendedor'] }, tx)).map(u => u.nome).sort()
+    assert.deepEqual(await nomes(socioSul, ['vendedor']), daListaDeHoje, 'um grupo visível: igual à lista de hoje')
+    assert.deepEqual(await nomes(socioSul, ['vendedor']), ['Ana Sul', 'Caio Sul com acesso ao Centro'], 'um grupo visível: sem o grupo no nome')
+    assert.deepEqual(await nomes(socioSulECentro, ['vendedor']),
+      ['Ana Sul (Sul)', 'Bia Centro (Centro)', 'Caio Sul com acesso ao Centro (Sul)'],
+      'dois grupos: traz os vendedores dos dois, com o grupo no nome; Caio aparece uma vez, no grupo da loja')
+    assert.deepEqual(await nomes(socioSulECentro),
+      ['Ana Sul (Sul)', 'Bia Centro (Centro)', 'Caio Sul com acesso ao Centro (Sul)', 'Gil Centro mecânico (Centro)'],
+      'sem filtro de papel: só ativos dos grupos visíveis; outra Conta, grupo fora do conjunto e desligado ficam de fora')
+    assert.deepEqual(await nomes(socioCentro, ['vendedor']), ['Bia Centro', 'Caio Sul com acesso ao Centro'],
+      'grupo Sul fora do conjunto: Ana sai; Caio entra pelo acesso ao Centro')
+    assert.deepEqual(await nomes(socioSemGrupo, ['vendedor']), [], 'sem grupo visível: lista vazia')
+    const socioOutraConta: Usuario = { papel: 'admin_socio', contaId: outraConta.id, lojaId: lojaX.id, gruposAcesso: [], gruposLiberados: [{ grupoId: grupoSul.id }] }
+    assert.deepEqual(await nomes(socioOutraConta, ['vendedor']), ['Fábio de outra Conta com acesso ao Sul'],
+      'sócio de outra Conta com grupo da Sul marcado como liberado: não recebe ninguém da Sul')
     throw new Desfazer()
   }), Desfazer)
 })
