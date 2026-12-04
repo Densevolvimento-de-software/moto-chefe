@@ -122,7 +122,8 @@ test('sem "De" na URL, o início é o 1º dia do mês de Brasília, mesmo depois
     assert.equal(dataInicialDoFiltro(arvore), '2026-12-01')
   } finally {
     mock.timers.reset()
-    process.env.TZ = fusoAntes
+    if (fusoAntes === undefined) delete process.env.TZ
+    else process.env.TZ = fusoAntes
   }
 })
 
