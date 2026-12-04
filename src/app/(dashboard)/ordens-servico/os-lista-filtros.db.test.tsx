@@ -4,6 +4,8 @@
 // (paginaPorConta): sessão e cookie são a fronteira simulada; grupos, lojas, pessoas, OS e consultas rodam de verdade.
 import { before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { sql } from 'drizzle-orm'
 import { paginaPorConta, propsDe } from '@/test/pagina-por-conta'
 import { ordenado } from '@/test/ordenado'
@@ -30,6 +32,7 @@ const ids = (xs: { id: string }[]) => ordenado(xs.map(x => x.id))
 type Params = { loja?: string; mecanico?: string; de?: string; ate?: string }
 async function telaDe(usuario: Record<string, unknown>, grupoAtivo: string, params: Params = {}) {
   p.entrar(usuario, grupoAtivo)
+  p.definirUrl(params)
   return Page({ searchParams: Promise.resolve(params) })
 }
 
@@ -155,4 +158,41 @@ test('sócio: loja inativa na URL cai no padrão, igual a "Todas as lojas", e a 
   assert.ok(todas.includes(osInativa), 'a OS da loja inativa aparece em "Todas as lojas"')
   assert.deepEqual(osNaLista(comLojaInativa), todas)
   assert.ok(!filtroLojas(comLojaInativa).some(l => l.id === lojaInativa), 'loja inativa não entra no filtro')
+})
+
+// Estado do filtro como a tela o desenha: o texto dos botões e o contador do "Filtros" (mobile).
+function estadoDoFiltro(arvore: unknown) {
+  const props = propsDe(arvore, OSFiltros) as Parameters<typeof OSFiltros>[0]
+  const html = renderToStaticMarkup(createElement(OSFiltros, props))
+  const contador = html.match(/text-primary-foreground">(\d+)<\/span>/)
+  return { html, ativos: contador ? Number(contador[1]) : 0 }
+}
+
+test('filtro: loja inativa da Conta A na URL não aparece no botão e não conta como filtro', async () => {
+  const db = p.db()
+  const lojaInativa = await semearLoja(db, A.grupoId, `${P} Loja inativa filtro`)
+  await db.execute(sql`update lojas set ativa = false where id = ${lojaInativa}`)
+  const { html, ativos } = estadoDoFiltro(await telaDe(socioA(), A.grupoId, { loja: lojaInativa }))
+  assert.ok(!html.includes(lojaInativa), 'o id da loja inativa não vai para o botão')
+  assert.equal(ativos, 0)
+})
+
+test('filtro: loja da Conta B na URL não aparece no botão e não conta como filtro', async () => {
+  const { html, ativos } = estadoDoFiltro(await telaDe(socioA(), A.grupoId, { loja: B.lojaId }))
+  assert.ok(!html.includes(B.lojaId), 'o id da loja da Conta B não vai para o botão')
+  assert.equal(ativos, 0)
+})
+
+test('filtro: mecânico da Conta B na URL não aparece no botão e não conta como filtro', async () => {
+  const { html, ativos } = estadoDoFiltro(await telaDe(socioA(), A.grupoId, { mecanico: mecB }))
+  assert.ok(!html.includes(mecB), 'o id do mecânico da Conta B não vai para o botão')
+  assert.equal(ativos, 0)
+})
+
+test('filtro: loja do segundo grupo na URL aparece no botão com o nome dela e conta 1', async () => {
+  const arvore = await telaDe(socioA(), A.grupoId, { loja: lojaA2 })
+  const nome = filtroLojas(arvore).find(l => l.id === lojaA2)?.nome ?? ''
+  const { html, ativos } = estadoDoFiltro(arvore)
+  assert.ok(nome && html.includes(nome), `o botão mostra o nome da loja: "${nome}"`)
+  assert.equal(ativos, 1)
 })
