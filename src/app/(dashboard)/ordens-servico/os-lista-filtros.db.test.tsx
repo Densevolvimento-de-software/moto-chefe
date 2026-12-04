@@ -109,7 +109,7 @@ test('admin_geral: o filtro de loja segue o grupo ativo (a loja do segundo grupo
   assert.deepEqual(ids(filtroLojas(arvore)), [A.lojaId])
 })
 
-test('aux_adm: sem filtro de loja; o filtro de mecânico traz só o do próprio grupo', async () => {
+test('aux_adm: sem filtro de loja; o filtro de mecânico traz só o da loja própria', async () => {
   const aux = { id: auxId, papel: 'aux_adm', lojaId: A.lojaId, gruposAcesso: [], contaId: A.contaId, grupoLiberado: null, papeisExtras: [] }
   const arvore = await telaDe(aux, A.grupoId)
   assert.deepEqual(filtroLojas(arvore), [])
