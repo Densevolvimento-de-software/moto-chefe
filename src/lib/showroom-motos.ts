@@ -2,8 +2,7 @@ import { and, inArray } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { motos } from '@/lib/db/schema'
 import { contaDoGrupoAtivo } from '@/lib/grupo'
-import { lojasDoEscopo } from '@/lib/conta'
-import { listarMotos } from '@/lib/queries/motos'
+import { listarMotos, motosDoEscopoDaConta } from '@/lib/queries/motos'
 import { filtrosDoShowroom, type ParamsShowroom } from '@/lib/showroom-filtros'
 import { lojasDaTelaDoShowroom } from '@/lib/showroom-lojas'
 import { listaDoParametro } from '@/lib/vendas-relatorio'
@@ -47,7 +46,7 @@ export async function listarCoresDoShowroom(
   if (lojaIdsDaTela.length === 0) return []
   const rows = await db.selectDistinct({ cor: motos.cor }).from(motos)
     .where(and(
-      inArray(motos.lojaId, lojasDoEscopo({ contaId, grupoLiberado: grupoLiberado ?? null })),
+      motosDoEscopoDaConta(contaId, grupoLiberado ?? null),
       inArray(motos.lojaId, lojaIdsDaTela),
     ))
     .orderBy(motos.cor)
