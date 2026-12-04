@@ -1,6 +1,6 @@
 // Teste de banco: Postgres descartável. Permissão de NF de saída por vendedor (ADR-0024, #533): concessão e revogação
 // pela ação própria, só com o grupo liberado e só para vendedor; quem não alcança o vendedor recebe a mesma frase de
-// id inexistente; pedido forjado não muda a linha do vendedor além da permissão; editar o cadastro não mexe nela.
+// id inexistente; pedido forjado não muda a linha do vendedor além da permissão; editar sem trocar loja nem papel não mexe nela; a troca zera (#534).
 // Fronteira mockada: sessão do Supabase, cabeçalhos e redirect do Next, next/cache, Supabase admin.
 import { after, before, beforeEach, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -287,7 +287,7 @@ const pedidoDe = (atual: { nome: string; email: string; papel: string; loja_id: 
     lojaId: 'lojaId' in troca ? (troca.lojaId ?? null) : atual.loja_id, gruposAcesso: [],
   }) as Parameters<Acoes['editarUsuarioAction']>[1]
 
-test('trocar a loja do vendedor zera a permissão de NF na mesma gravação', async () => {
+test('trocar a loja do vendedor zera a permissão de NF', async () => {
   await liberadaSo([contaA.grupoId])
   const socio = await socioDe(contaA)
   const vend = await vendedorDe(contaA)
@@ -298,7 +298,7 @@ test('trocar a loja do vendedor zera a permissão de NF na mesma gravação', as
   assert.equal(await flag(vend), false)
 })
 
-test('trocar o papel do vendedor zera a permissão de NF na mesma gravação', async () => {
+test('trocar o papel do vendedor zera a permissão de NF', async () => {
   await liberadaSo([contaA.grupoId])
   const socio = await socioDe(contaA)
   const vend = await vendedorDe(contaA)
@@ -389,7 +389,7 @@ test('id que não é UUID recebe "Usuário não encontrado", igual a id inexiste
   assert.equal((await logsDe(socio)).length, 0)
 })
 
-test('editar o cadastro do vendedor não altera a permissão, mesmo com o campo mandado no formulário', async () => {
+test('editar o cadastro sem trocar loja nem papel não altera a permissão de NF', async () => {
   await liberadaSo([contaA.grupoId])
   const socio = await socioDe(contaA)
   const vend = await vendedorDe(contaA)
