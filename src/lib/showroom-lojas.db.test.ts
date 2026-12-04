@@ -121,7 +121,7 @@ test('sócio de A: loja de grupo da Conta B, fora de gruposAcesso, não entra na
   assert.ok(!motos.some(m => m.id === dB1), 'a moto da loja da Conta B não volta')
 })
 
-test('admin_rede da Conta A com o grupo da Conta B liberado na sessão (persona de usuarioDaRede): a tela mostra só esse grupo, nas lojas e nas motos', async () => {
+test('admin_rede da Conta A com o grupo da Conta B liberado na sessão (persona de usuarioDaRede): o escopo é só esse grupo, nas lojas e nas motos', async () => {
   const adminRede = { id: a.socioId, papel: 'admin_rede', lojaId: a.base.lojaId, gruposAcesso: [], gruposAprovacao: [], categorizaDespesaBanco: false, contaId: a.base.contaId }
   const persona = usuarioDaRede(adminRede, [{ grupoId: b.base.grupoId, contaId: b.base.contaId }], b.base.grupoId)
   const { escopo: ids } = await lojasDaTelaDoShowroom(persona, [])

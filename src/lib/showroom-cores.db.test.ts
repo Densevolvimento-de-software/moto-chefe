@@ -59,7 +59,7 @@ test('o escopo da tela passado à lista não traz a cor de loja do outro grupo, 
   assert.ok(!cores.includes('AZUL-OUTRO'), 'a cor de loja fora do escopo da tela não aparece')
 })
 
-// Persona de grupo liberado (admin_rede): o escopo é o grupo, não a Conta, então a loja do outro grupo sai mesmo na lista.
+// Persona de grupo liberado (admin_rede): o escopo é o grupo, não a Conta. A loja do outro grupo, mesmo passada na lista, fica de fora.
 // Em produção o grupo liberado vem de outra Conta (usuarioDaRede); a fixture usa a própria Conta A, então aqui o teste
 // prova o escopo por grupo, não o isolamento entre Contas.
 test('persona de grupo liberado: só as cores das lojas desse grupo, mesmo com a loja do outro grupo na lista', async () => {

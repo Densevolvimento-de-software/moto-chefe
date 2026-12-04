@@ -25,7 +25,7 @@ test('o parâmetro cru da loja na URL não decide o filtro', () => {
   assert.deepEqual(filtrosDoShowroom({ loja: 'loja-de-outra-conta' }, socio, semEscolha).lojaId, grupo)
 })
 
-test('demais filtros e ordenação como na tela', () => {
+test('demais filtros: cada parâmetro vai para o campo certo; ordem ou direção fora da lista caem no padrão', () => {
   const f = filtrosDoShowroom(
     { status: 'caixa,montada', disponibilidade: 'disponivel', modelo: 'm1', cor: 'PRETO', q: 'ABC', transf: '1', ord: 'cor', dir: 'desc' },
     socio, semEscolha,
