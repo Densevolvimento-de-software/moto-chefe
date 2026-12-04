@@ -12,6 +12,7 @@ import { db } from '@/lib/db'
 import { precificacao, configuracaoTaxas } from '@/lib/db/schema'
 import { eq, and } from 'drizzle-orm'
 import { podeAbrirRegistroDaLoja } from '@/lib/acesso-registro'
+import { podeAgirNaMotoDoGrupoAtivo } from '@/lib/moto-do-usuario'
 import { listarUsuariosDoGrupo } from '@/lib/usuarios-do-grupo'
 import { Badge } from '@/components/ui/badge'
 import { MotoStatusIcon } from '@/components/moto-status-icon'
@@ -49,6 +50,8 @@ export default async function MotoDetailPage({ params }: { params: Promise<{ id:
     lojaDoEscopo(usuario, moto.lojaId),
   ])
   if (!podeAbrir || !lojaDaMoto) notFound()
+  // Moto de outro grupo visível: só dá para ver, sem os botões de ação (#474).
+  const podeAgir = await podeAgirNaMotoDoGrupoAtivo(usuario, moto.lojaId)
   const grupoIdDaMoto = lojaDaMoto.grupoId
   const podeAprovarValorMinimo = await podeAprovarVendaBaixoValor(usuario, moto.lojaId)
   const podeAprovarSensivel = await podeAprovarPagamentoSensivelNaLoja(usuario, moto.lojaId)
@@ -101,7 +104,7 @@ export default async function MotoDetailPage({ params }: { params: Promise<{ id:
         </div>
       </div>
 
-      {moto.status === 'em_transporte' && (
+      {podeAgir && moto.status === 'em_transporte' && (
         <FaixaEmTransporte
           moto={{ id: moto.id, modelo: moto.modelo, chassi: moto.chassi, disponibilidade: moto.disponibilidade }}
           podeMarcar={motivoParaNaoMarcarChegada({ status: moto.status, arquivada: moto.arquivadaEm !== null }, usuario, usuario.lojaId === moto.lojaId) === null}
@@ -113,7 +116,7 @@ export default async function MotoDetailPage({ params }: { params: Promise<{ id:
         <Card>
           <CardHeader className="flex flex-row items-center justify-between">
             <CardTitle className="text-base">Informações</CardTitle>
-            {['admin_geral', 'admin_socio'].includes(usuario.papel) && (
+            {podeAgir && ['admin_geral', 'admin_socio'].includes(usuario.papel) && (
               <EditarMotoButton
                 moto={{
                   id: moto.id,
@@ -154,7 +157,7 @@ export default async function MotoDetailPage({ params }: { params: Promise<{ id:
                     ? <span className="font-medium text-success">R$ {Number(moto.precoCompra).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</span>
                     : <span className="text-muted-foreground">Sem preço</span>}
                   {/* Vendida mantém o preço que entrou no custo da venda (#514). */}
-                  {moto.status !== 'vendida' && <CorrigirPrecoCompraButton motoId={moto.id} precoAtual={moto.precoCompra} />}
+                  {podeAgir && moto.status !== 'vendida' && <CorrigirPrecoCompraButton motoId={moto.id} precoAtual={moto.precoCompra} />}
                 </span>
               </div>
             )}
@@ -168,7 +171,7 @@ export default async function MotoDetailPage({ params }: { params: Promise<{ id:
         </Card>
 
         <AcoesOuArquivada arquivada={moto.arquivadaEm ? { em: moto.arquivadaEm, por: moto.arquivadaPorNome, motivo: moto.motivoArquivo } : null}>
-        <MotoActions
+        {podeAgir && <MotoActions
         moto={moto}
         papel={usuario.papel}
         isVendedor={temPapel(usuario, 'vendedor')}
@@ -184,11 +187,11 @@ export default async function MotoDetailPage({ params }: { params: Promise<{ id:
         podeAprovarPagamentoSensivel={podeAprovarSensivel}
         demandasCompativeis={demandasCompativeis}
         origens={origens}
-      />
+      />}
         </AcoesOuArquivada>
       </div>
 
-      {moto.disponibilidade === 'aguardando_aprovacao' && moto.aprovacaoPendenteId && (
+      {podeAgir && moto.disponibilidade === 'aguardando_aprovacao' && moto.aprovacaoPendenteId && (
         <AprovacaoVendaCard
           aprovacaoId={moto.aprovacaoPendenteId}
           valor={parseFloat(moto.aprovacaoPendenteValor ?? '0')}
