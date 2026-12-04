@@ -658,6 +658,26 @@ test('reenvio do vendedor com RENAVE, transporte, observação, DIFAL ou ano da 
   assert.equal(await notasGravadas(f.saleId), 1)
 })
 
+test('emissão nova do vendedor depois de recusa, venda que exige ano: o mesmo ano da recusa é recusado; nada sai (#535)', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  await ligarLiberacao(db, 'nf_ano_revisao', 'escolhidos', [f.grupoId])
+  logado(f.vendedorId)
+  const { payloads } = network()
+  const anos = { anoFabricacao: '2026', anoModelo: '2026' }
+  try {
+    assert.equal((await actions.transmitirNfePropriaAction(f.motoId, null, undefined, null, null, anos)).ok, true)
+    await recusarNota(await notaDaVenda(f.saleId), 'Negada', '478 - Rejeição: ano da nota')
+    const enviadasAntes = payloads.length
+    const r = await actions.transmitirNfePropriaAction(f.motoId, null, undefined, null, null, anos)
+    assert.equal(erroDe(r), 'Para o veículo, o ano da nota ou o DIFAL, peça à administração.')
+    assert.equal(payloads.length, enviadasAntes)
+    assert.equal(await notasGravadas(f.saleId), 1)
+  } finally {
+    await desligarLiberacao(db, 'nf_ano_revisao')
+  }
+})
+
 test('reenvio do vendedor sem contrato assinado: a IE corrigida não chega à venda nem ao cliente, e nada sai (critério 7)', async () => {
   const f = await cenario()
   await ligarChave(f.grupoId)

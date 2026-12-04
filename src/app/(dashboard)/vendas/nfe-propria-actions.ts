@@ -10,7 +10,7 @@ import { faltasParaEmitir, grupoEmissorDaVenda } from '@/lib/notagateway/grupo-e
 import { grupoEmissorIdDaVenda, recusaDaVendaNf } from './nf-saida-vendedor-acesso'
 import { liberadaParaGrupo } from '@/lib/liberacao-gradual'
 import { MENSAGEM_LIBERACAO_DESLIGADA } from '@/lib/liberacao-gradual-regra'
-import { complementoDeConfiguracao, mudancasDaTela, podeReceberPermissaoNfSaida, recusaCamposFiscaisDoVendedor, recusaCorrecaoDoVendedor, type BaseDaTela, type CadastroDaVenda, type RecusaDaVendaNf } from '@/lib/nf-saida-vendedor'
+import { complementoDeConfiguracao, mudancasDaTela, podeReceberPermissaoNfSaida, recusaCamposFiscaisDoVendedor, recusaCorrecaoDoVendedor, recusaDoAnoDoVendedor, type BaseDaTela, type CadastroDaVenda, type RecusaDaVendaNf } from '@/lib/nf-saida-vendedor'
 import { configDaNotaExistente } from '@/lib/notagateway/emissor-da-nota'
 import { lojaNoEscopo } from '@/lib/conta'
 import { vendasComCertificadoBateria } from '@/lib/queries/certificado-bateria'
@@ -408,11 +408,12 @@ async function baseDaTelaDoVendedor(e: Emissao): Promise<BaseDaTela> {
   }
 }
 
-/** A frase da IE para o que o vendedor mudou na tela (#535). Na correção, a IE também é conferida contra o cadastro. */
+/** A frase da IE para o que o vendedor mudou na tela (#535). Na correção, a IE também é conferida contra o cadastro. Venda que exige ano recusa antes. */
 async function recusaDaTelaDoVendedor(
   e: Emissao, enviados: Parameters<typeof mudancasDaTela>[0], correcao?: CorrecaoNf,
 ): Promise<string | null> {
   return (correcao ? recusaCorrecaoDoVendedor(correcao, cadastroDaVenda(e)) : null)
+    ?? recusaDoAnoDoVendedor(e.nfAnoRevisao)
     ?? recusaCamposFiscaisDoVendedor(mudancasDaTela(enviados, await baseDaTelaDoVendedor(e)))
 }
 
