@@ -1,8 +1,8 @@
 // Filtro de mecânico: os cadastrados (papel de mecânico) nas lojas do escopo e os atribuídos a OS dessas lojas.
 // Sozinho cada lado não basta: a OS da loja pode ter mecânico cadastrado em outra loja do grupo.
-import { rotularPorGrupo } from './lojas-dos-grupos-visiveis'
+import { rotularPorGrupo, type LinhaComGrupo } from './lojas-dos-grupos-visiveis'
 
-type MecanicoDoFiltro = { id: string; nome: string; grupoId: string; grupoNome: string }
+type MecanicoDoFiltro = { id: string } & LinhaComGrupo
 
 export function mecanicosDasLojas<M extends { lojaId: string | null }>(mecanicos: M[], lojaIds: string[]): M[] {
   return mecanicos.filter(m => m.lojaId !== null && lojaIds.includes(m.lojaId))
