@@ -107,12 +107,7 @@ export function isAdmin(papel: string) {
 // existem centenas de leituras de `.papel`, quase todas gate de admin, que não
 // têm nada a ver com papel duplo. Um gate ainda não migrado faz a pessoa deixar
 // de ver algo que poderia ver — nunca o contrário.
-export function temPapel(
-  usuario: { papel: string; papeisExtras?: string[] | null },
-  papel: string,
-) {
-  return usuario.papel === papel || (usuario.papeisExtras ?? []).includes(papel)
-}
+export { temPapel } from '@/lib/tem-papel'
 
 // ─── Categorizar saída do banco (/despesas) ───────────────────────────────────
 // Todo sócio vê a aba inteira; lançar, editar e cancelar a categorização é do admin_geral e de quem
