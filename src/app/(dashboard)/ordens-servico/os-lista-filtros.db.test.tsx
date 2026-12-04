@@ -218,7 +218,7 @@ test('aux_adm com grupo marcado: o filtro de mecânico oferece só o da loja pr�
   assert.deepEqual(osNaLista(await telaDe(aux, A.grupoId, { mecanico: mecA2 })), [osA1])
 })
 
-// Prova de isolamento (passa antes e depois da mudança): a Conta B não vê nada da A, nem pedindo os da A na URL.
+// Prova de isolamento: a Conta B não vê OS, loja nem mecânico da Conta A, mesmo com os ids da A na URL.
 test('Conta B: aux_adm da B não vê OS, loja nem mecânico da Conta A, nem pedindo os da A na URL', async () => {
   const auxB = { id: auxBId, papel: 'aux_adm', lojaId: B.lojaId, gruposAcesso: [], contaId: B.contaId, grupoLiberado: null, papeisExtras: [] }
   const arvore = await telaDe(auxB, B.grupoId, { loja: lojaA2, mecanico: mecA1 })
