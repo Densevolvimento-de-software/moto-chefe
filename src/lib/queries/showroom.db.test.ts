@@ -94,6 +94,8 @@ test('lista da impressão do Showroom: a Conta B não recebe motos da Conta A, n
     const { lista } = await montarListaDoShowroom(quem, { loja: lojaId }, telaDaB, contaB)
     assert.deepEqual(lista.map(m => m.chassi), ['SHOW512B'], `${quem.papel}: loja da A ignorada`)
   }
+  // O laço acima prova só que a loja da A, na URL, cai no escopo da B. A Conta no SQL se prova nesta consulta direta:
+  // com a loja da A e o contaId da B, a lista sai vazia.
   assert.deepEqual(await listarMotos({ excluirVendidas: true, lojaId: [lojaId], contaId: contaB }), [],
     'a Conta na consulta barra a loja da A mesmo se ela chegasse ao filtro')
 })

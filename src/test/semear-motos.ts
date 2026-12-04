@@ -23,7 +23,7 @@ export async function semearContaComMotos(tx: Executor, prefixo: string, nome: s
   }
 }
 
-// O único INSERT de moto dos testes de semeadura: o modelo, a loja, a nota e a disponibilidade vêm de quem chama.
+// O único INSERT de moto deste arquivo: o modelo, a loja, a nota e a disponibilidade vêm de quem chama.
 type DadosDaMoto = { chassi: string; modeloId: string; lojaId: string; nota: string; disponibilidade: string; precoCompra?: number }
 const inserirMoto = (tx: Executor, m: DadosDaMoto) =>
   idDoInsert(tx, sql`insert into motos (chassi, modelo_id, loja_id, cor, nota_fiscal_entrada, status, disponibilidade, preco_compra)
