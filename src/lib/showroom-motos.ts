@@ -10,7 +10,7 @@ import { listaDoParametro } from '@/lib/vendas-relatorio'
 
 // Lista do Showroom, a mesma na tela (/estoque) e na impressão (#512): os filtros da URL dentro da Conta do grupo
 // ativo, e o grupo liberado do usuário (ADR-0019) no where. Quem chama já tem a Conta e os filtros.
-export function listarMotosDoShowroom(
+function listarMotosDoShowroom(
   filtros: ReturnType<typeof filtrosDoShowroom>,
   contaId: string,
   grupoLiberado: string | null | undefined,
