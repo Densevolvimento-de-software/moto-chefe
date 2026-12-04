@@ -47,6 +47,13 @@ export function lojasDaConta(contaId: string) {
     .innerJoin(grupos, eq(grupos.id, lojas.grupoId)).where(eq(grupos.contaId, contaId))
 }
 
+// Lojas da Conta com o grupo de cada uma, para juntar o grupo na consulta. Separada de lojasDaConta porque
+// inArray aceita uma coluna só, e lojasDaConta devolve só o id.
+export function lojasDaContaComGrupo(contaId: string) {
+  return db.select({ id: lojas.id, grupoId: lojas.grupoId }).from(lojas)
+    .innerJoin(grupos, eq(grupos.id, lojas.grupoId)).where(eq(grupos.contaId, contaId))
+}
+
 // A coluna `contaId` do catálogo (peças, serviços) bate com a Conta da loja, dentro da consulta. A coluna
 // fica fora da subconsulta, então casa com a tabela de quem consulta e não com grupos.conta_id.
 export function contaDaLojaNaColuna(coluna: AnyPgColumn, lojaId: string): SQL {

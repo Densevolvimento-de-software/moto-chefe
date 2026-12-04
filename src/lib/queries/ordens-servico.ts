@@ -1,6 +1,7 @@
 import { db } from '@/lib/db'
 import { filtroDePapeis } from '@/lib/usuarios-do-grupo'
 import { nomeDoModeloNaLoja } from '@/lib/modelos-da-conta'
+import { lojasDaContaComGrupo } from '@/lib/conta'
 import { ordensServico, osItens, motos, lojas, grupos, usuarios, modelos, clientes, cargos } from '@/lib/db/schema'
 import { eq, desc, and, or, ilike, inArray, sql, gte, lte } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
@@ -186,12 +187,7 @@ export async function listarOSPorMoto(motoId: string) {
 export async function mecanicosComOSNasLojas(contaId: string, lojaIds: string[]) {
   if (lojaIds.length === 0) return []
   const grupoDoMecanico = alias(grupos, 'grupo_do_mecanico')
-  const lojasDaConta = db
-    .select({ id: lojas.id, grupoId: lojas.grupoId })
-    .from(lojas)
-    .innerJoin(grupos, eq(lojas.grupoId, grupos.id))
-    .where(eq(grupos.contaId, contaId))
-    .as('lojas_da_conta')
+  const lojasDaConta = lojasDaContaComGrupo(contaId).as('lojas_da_conta')
   const grupoIdDoMecanico = sql<string>`coalesce(${grupoDoMecanico.id}, ${grupos.id})`
   const grupoNomeDoMecanico = sql<string>`coalesce(${grupoDoMecanico.nome}, ${grupos.nome})`
   return db
