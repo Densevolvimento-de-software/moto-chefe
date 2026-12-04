@@ -23,7 +23,8 @@ async function lojasDoEscopoDaTela(usuario: Usuario): Promise<{ linhas: LinhaDaL
     return { linhas, escopo: linhas.map(l => l.id), idsDoGrupoAtivo }
   }
   const grupo = await getGrupoAtivo(usuario)
-  const linhas = await lojasDosGrupos([grupo.id], { incluirInativas: true })
+  // A Conta é a do grupo que a sessão autorizou: no grupo liberado (ADR-0019) é a Conta dona dele, não a do usuário.
+  const linhas = await lojasDosGrupos([grupo.id], { incluirInativas: true, contaId: grupo.contaId })
   const ids = linhas.map(l => l.id)
   return { linhas, escopo: ids, idsDoGrupoAtivo: ids }
 }
