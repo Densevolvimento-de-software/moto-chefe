@@ -24,7 +24,7 @@ import { formaPagamentoNfe, idExternoNfe, pendenciasDaVenda, tipoPessoa, type Pa
 import { escolherTentativa, gravarEnvio, registrarEnvio } from '@/lib/notagateway/tentativa'
 import { cancelarNfe, configNotaGateway, consultarNfe, enviarNfe, ufDaEmpresa, CancelamentoRecusado, NfeRecusada, type ConfigNotaGateway, type NfeConsultada } from '@/lib/notagateway/client'
 import { podeConfigurarFiscal, podeOperarNfSaida } from './papeis-nf-saida'
-import { STATUS_MORTOS, cancelamentoConcluido, efeitoNaVenda, ehFinal, ehRecusada, emCancelamento, limiteCancelamento, MINUTOS_PARA_DESCARTAR, motivoDoStatus, normalizarContador, podeCancelarExtemporaneo, podeDescartarTentativa, situacaoCancelamento, travaDoCancelamentoDaVenda, type SituacaoCancelamento, type TravaDoCancelamento } from '@/lib/notagateway/status'
+import { STATUS_MORTOS, cancelamentoConcluido, efeitoNaVenda, ehFinal, ehRecusada, emCancelamento, recusaParaAbrir, limiteCancelamento, MINUTOS_PARA_DESCARTAR, motivoDoStatus, normalizarContador, podeCancelarExtemporaneo, podeDescartarTentativa, situacaoCancelamento, travaDoCancelamentoDaVenda, type SituacaoCancelamento, type TravaDoCancelamento } from '@/lib/notagateway/status'
 import { anoBrt, diaEHoraBrt } from '@/lib/data-venda'
 import { espera } from '@/lib/espera'
 import { divergenciaDeAmbiente, mensagemDeErroDaNg } from '@/lib/notagateway/ambiente'
@@ -712,11 +712,13 @@ export async function transmitirNfePropriaAction(
       transporteValidado = t.dados
     }
     if (!e.regra) return { ok: false, error: 'Regra fiscal do grupo não cadastrada' }
-    // Depois de uma recusa, o vendedor reenvia só a IE: o resto é da administração (#535).
+    // A mesma recusa aberta que a tela usa: a última tentativa, não uma antiga já seguida de outra (#535).
     if (!podeOperarNfSaida(usuario.papel)) {
-      const notas = await db.select({ status: notasFiscaisSaida.status }).from(notasFiscaisSaida).where(and(
-        eq(notasFiscaisSaida.vendaId, e.venda.id), eq(notasFiscaisSaida.ambiente, e.cfg.ambiente)))
-      const recusa = notas.some(n => ehRecusada(n.status))
+      const notas = await db.select({ status: notasFiscaisSaida.status, motivoStatus: notasFiscaisSaida.motivoStatus, ambiente: notasFiscaisSaida.ambiente })
+        .from(notasFiscaisSaida).where(and(
+          eq(notasFiscaisSaida.vendaId, e.venda.id), eq(notasFiscaisSaida.ambiente, e.cfg.ambiente)))
+        .orderBy(desc(notasFiscaisSaida.criadoEm))
+      const recusa = recusaParaAbrir(notas, e.cfg.ambiente)
         ? await recusaDaTelaDoVendedor(e, { renave, transporte, observacao, difal, anoNota })
         : null
       if (recusa) return { ok: false, error: recusa }

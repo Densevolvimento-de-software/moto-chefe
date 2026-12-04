@@ -10,6 +10,8 @@ import { SEM_VENDA } from '@/lib/renave-da-moto'
 import type { CorrecaoNf } from '@/lib/notagateway/correcao'
 import type { DadosRenave } from '@/lib/notagateway/veiculo'
 import { transporteDoComprador, type DadosTransporte } from '@/lib/notagateway/transporte'
+import { recusaParaAbrir } from '@/lib/notagateway/status'
+import { idExternoNfe } from '@/lib/notagateway/venda'
 
 const CHAVE = 'nf_saida_vendedor'
 /** Grupos com a função liberada neste arquivo: `ligarLiberacao` troca a lista inteira, então ela acumula aqui. */
@@ -674,6 +676,38 @@ test('emissão nova do vendedor depois de recusa, venda que exige ano: o mesmo a
     assert.equal(erroDe(r), 'Para o veículo, o ano da nota ou o DIFAL, peça à administração.')
     assert.equal(payloads.length, enviadasAntes)
     assert.equal(await notasGravadas(f.saleId), 1)
+  } finally {
+    await desligarLiberacao(db, 'nf_ano_revisao')
+  }
+})
+
+test('venda que exige ano, com uma recusa antiga e a última tentativa cancelada: a tela não abre recusa e o servidor deixa o vendedor emitir (#535)', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  await ligarLiberacao(db, 'nf_ano_revisao', 'escolhidos', [f.grupoId])
+  const { payloads } = network()
+  const anos = { anoFabricacao: '2026', anoModelo: '2026' }
+  try {
+    logado(f.vendedorId)
+    assert.equal((await actions.transmitirNfePropriaAction(f.motoId, null, undefined, null, null, anos)).ok, true)
+    const antiga = await notaDaVenda(f.saleId)
+    await recusarNota(antiga, 'Denegada', '302 - Uso Denegado')
+    await db.execute(sql`update notas_fiscais_saida set criado_em = now() - interval '1 hour' where id = ${antiga}`)
+    // Denegada não se reenvia com o mesmo id: a tentativa seguinte da venda leva o id 2.
+    const numero = (await execRows(sql`select venda_numero n from notas_fiscais_saida where id = ${antiga}`))[0].n as number
+    await db.execute(sql`insert into notas_fiscais_saida (venda_id, venda_numero, grupo_id, id_externo, ambiente, status, payload, criado_em)
+      values (${f.saleId}, ${numero}, ${f.grupoId}, ${idExternoNfe(numero, 2, 'Homologacao')}, 'Homologacao', 'Cancelada', '{}'::jsonb, now())`)
+    assert.equal(await notasGravadas(f.saleId), 2)
+
+    logado(f.vendedorId)
+    const lista = await actions.notasDaVendaAction(f.saleId)
+    if (!lista.ok) assert.fail(lista.error)
+    assert.equal(recusaParaAbrir(lista.notas, 'Homologacao'), null, 'a tela não abre recusa')
+
+    const enviadasAntes = payloads.length
+    const r = await actions.transmitirNfePropriaAction(f.motoId, null, undefined, null, null, anos)
+    assert.deepEqual({ ok: r.ok, erro: erroDe(r) }, { ok: true, erro: '' })
+    assert.equal(payloads.length, enviadasAntes + 1)
   } finally {
     await desligarLiberacao(db, 'nf_ano_revisao')
   }

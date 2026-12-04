@@ -14,7 +14,7 @@ const MENSAGEM_SO_IE_DO_COMPRADOR = 'Só a inscrição estadual do comprador mud
 /** Venda que exige o ano da nota: quem não administra não o preenche, então o reenvio espera a administração (#535). */
 export const MENSAGEM_ANO_DA_ADMINISTRACAO = 'Para o veículo, o ano da nota ou o DIFAL, peça à administração.'
 
-/** Depois de uma recusa, a venda que exige ano não sai pelo vendedor, mesmo com o ano da recusa: a tela também bloqueia. */
+/** Com recusa aberta (a última tentativa recusada), a venda que exige ano não sai pelo vendedor, mesmo com o ano da recusa: a tela também bloqueia. */
 export const recusaDoAnoDoVendedor = (exigeAno: boolean): string | null => (exigeAno ? MENSAGEM_ANO_DA_ADMINISTRACAO : null)
 // A confirmar com o Luis (#535): hoje o vendedor corrige só a IE do comprador.
 const CAMPOS_DO_COMPRADOR_DO_VENDEDOR: readonly string[] = ['clienteIndicadorIe', 'clienteInscricaoEstadual']
