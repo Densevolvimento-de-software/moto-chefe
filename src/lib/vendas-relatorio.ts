@@ -65,7 +65,7 @@ export function lojasPermitidas(usuario: { papel: string; lojaId: string | null 
 
 // Filtros que a lista e a impressão mandam para listarVendas. A URL é a mesma nas duas telas.
 export type ParamsDaLista = {
-  loja?: string; modelo?: string; vendedor?: string; q?: string; nf?: string; de?: string; ate?: string; conc?: string
+  modelo?: string; vendedor?: string; q?: string; nf?: string; de?: string; ate?: string; conc?: string
 }
 
 // A loja vem de filtroDeLoja (lojas-dos-grupos-visiveis): uma só regra para opções e para a URL.
