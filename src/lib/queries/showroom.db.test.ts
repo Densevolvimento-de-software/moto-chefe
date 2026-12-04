@@ -81,7 +81,7 @@ test('showroom: dashboard e tela contam as mesmas 2 motos (montada e vendida com
   assert.deepEqual(await getEstoquePorLoja([lojaId]), [{ loja: 'Loja Showroom 310', total: 2 }])
 })
 
-test('impressão do Showroom: a Conta B não imprime motos da Conta A, nem pedindo a loja da A na URL (#512)', async () => {
+test('lista da impressão do Showroom: a Conta B não recebe motos da Conta A, nem pedindo a loja da A na URL (#512)', async () => {
   const { montarListaDoShowroom } = await import('@/lib/showroom-motos')
   const { telaDoShowroom } = await import('@/lib/showroom-lojas')
   const lojasDoGrupoB = [lojaB]
