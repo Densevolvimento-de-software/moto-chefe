@@ -4,9 +4,8 @@
 // fronteira simulada; grupos, lojas, pessoas, OS e consultas rodam de verdade.
 import { before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { isValidElement } from 'react'
 import { sql } from 'drizzle-orm'
-import { paginaPorConta } from '@/test/pagina-por-conta'
+import { paginaPorConta, propsDe } from '@/test/pagina-por-conta'
 import { idDoInsert, semearGrupo, semearLoja, semearUsuario, type Base } from '@/test/semear-conta'
 
 const P = 'OSL475'
@@ -25,14 +24,6 @@ let osA1: string, osA2: string, osB: string, osC: string
 // Grupo C da Conta A: o sócio não o vê (fora de grupos_acesso).
 let grupoC: Awaited<ReturnType<typeof semearGrupo>>
 
-// A página passa as listas por props de componentes filhos: procura o elemento pelo componente.
-function elementoDe(no: unknown, componente: unknown): Record<string, unknown> | undefined {
-  if (Array.isArray(no)) return no.map(filho => elementoDe(filho, componente)).find(achado => achado !== undefined)
-  if (!isValidElement(no)) return undefined
-  if (no.type === componente) return no.props as Record<string, unknown>
-  return elementoDe((no.props as { children?: unknown }).children, componente)
-}
-
 const linhas = (q: ReturnType<typeof sql>) => execRows(q)
 const ordenado = (xs: string[]) => [...xs].sort()
 const ids = (xs: { id: string }[]) => ordenado(xs.map(x => x.id))
@@ -43,11 +34,11 @@ async function telaDe(usuario: Record<string, unknown>, grupoAtivo: string, para
   return Page({ searchParams: Promise.resolve(params) })
 }
 
-const filtroLojas = (arvore: unknown) => (elementoDe(arvore, OSFiltros)?.lojas ?? []) as { id: string; nome: string }[]
-const filtroMecanicos = (arvore: unknown) => (elementoDe(arvore, OSFiltros)?.mecanicos ?? []) as { id: string; nome: string }[]
-const osNaLista = (arvore: unknown) => ids((elementoDe(arvore, OSLista)?.lista ?? []) as { id: string }[])
-const dialogoAbrirOS = (arvore: unknown) => elementoDe(arvore, AbrirOSDialog) as { lojas: { id: string }[]; mecanicos: { id: string }[] }
-const dataInicialDoFiltro = (arvore: unknown) => elementoDe(arvore, OSFiltros)?.dataInicioInicial as string
+const filtroLojas = (arvore: unknown) => (propsDe(arvore, OSFiltros)?.lojas ?? []) as { id: string; nome: string }[]
+const filtroMecanicos = (arvore: unknown) => (propsDe(arvore, OSFiltros)?.mecanicos ?? []) as { id: string; nome: string }[]
+const osNaLista = (arvore: unknown) => ids((propsDe(arvore, OSLista)?.lista ?? []) as { id: string }[])
+const dialogoAbrirOS = (arvore: unknown) => propsDe(arvore, AbrirOSDialog) as { lojas: { id: string }[]; mecanicos: { id: string }[] }
+const dataInicialDoFiltro = (arvore: unknown) => propsDe(arvore, OSFiltros)?.dataInicioInicial as string
 
 const socioA = () => ({ id: socioId, papel: 'admin_socio', lojaId: null, gruposAcesso: [A.grupoId, grupoA2], contaId: A.contaId, grupoLiberado: null, papeisExtras: [] })
 
