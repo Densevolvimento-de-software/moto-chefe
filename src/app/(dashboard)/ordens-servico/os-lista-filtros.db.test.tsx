@@ -1,6 +1,7 @@
 // Lista e filtros de Ordens de serviço com os grupos visíveis (#475). O sócio de A (grupos A1 e A2) vê as
 // lojas e os mecânicos dos dois no filtro e as OS dos dois na lista. A Conta B não aparece na lista nem nos
-// filtros de loja e de mecânico; o diálogo "Abrir OS" segue o grupo ativo. Página renderizada contra o banco
+// filtros do sócio de A; a sessão da B (aux_adm) não vê OS, loja nem mecânico da A, nem com os ids da A na URL.
+// O diálogo "Abrir OS" segue o grupo ativo. Página renderizada contra o banco
 // (paginaPorConta): sessão e cookie são a fronteira simulada; grupos, lojas, pessoas, OS e consultas rodam de verdade.
 import { before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -207,4 +208,21 @@ test('filtro: loja do segundo grupo na URL aparece no botão com o nome dela e c
   const { html, ativos } = estadoDoFiltro(arvore)
   assert.ok(nome && html.includes(nome), `o botão mostra o nome da loja: "${nome}"`)
   assert.equal(ativos, 1)
+})
+
+// Não-sócio com grupo marcado: o filtro de mecânico segue a lista de OS (a loja própria). Mecânico de outro grupo
+// marcado não é opção, e na URL cai no padrão em vez de deixar a lista vazia.
+test('aux_adm com grupo marcado: o filtro de mecânico oferece só o da loja própria; o de outro grupo na URL cai no padrão', async () => {
+  const aux = { id: auxId, papel: 'aux_adm', lojaId: A.lojaId, gruposAcesso: [grupoA2], contaId: A.contaId, grupoLiberado: null, papeisExtras: [] }
+  assert.deepEqual(ids(filtroMecanicos(await telaDe(aux, A.grupoId))), [mecA1])
+  assert.deepEqual(osNaLista(await telaDe(aux, A.grupoId, { mecanico: mecA2 })), [osA1])
+})
+
+// Prova de isolamento (passa antes e depois da mudança): a Conta B não vê nada da A, nem pedindo os da A na URL.
+test('Conta B: aux_adm da B não vê OS, loja nem mecânico da Conta A, nem pedindo os da A na URL', async () => {
+  const auxB = { id: auxBId, papel: 'aux_adm', lojaId: B.lojaId, gruposAcesso: [], contaId: B.contaId, grupoLiberado: null, papeisExtras: [] }
+  const arvore = await telaDe(auxB, B.grupoId, { loja: lojaA2, mecanico: mecA1 })
+  assert.deepEqual(osNaLista(arvore), [osB])
+  assert.deepEqual(filtroLojas(arvore), [])
+  assert.deepEqual(ids(filtroMecanicos(arvore)), [mecB])
 })
