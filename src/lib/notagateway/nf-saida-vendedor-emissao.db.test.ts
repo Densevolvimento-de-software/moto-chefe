@@ -123,7 +123,7 @@ async function cenario(): Promise<Cenario> {
 }
 
 /** Nota Gateway mockada na fronteira: registra o que o MOVA enviaria; a consulta só acha o id já enviado. */
-function network() {
+function network(recusa?: { status: number; corpo: string }) {
   const payloads: { id: string; cliente?: { inscricaoEstadual?: string }; informacoesAdicionais?: string }[] = []
   const empresas: string[] = []
   const enviados = new Set<string>()
@@ -137,6 +137,7 @@ function network() {
       enviados.add(corpo.id)
       payloads.push(corpo)
       empresas.push(endereco.pathname.split('/')[3])
+      if (recusa) return new Response(recusa.corpo, { status: recusa.status })
       return new Response(null, { status: 202 })
     }
     const consulta = /^\/v2\/empresas\/[^/]+\/nf-e\/([^/]+)$/.exec(endereco.pathname)
@@ -676,6 +677,33 @@ test('emissão nova do vendedor depois de recusa, venda que exige ano: o mesmo a
   } finally {
     await desligarLiberacao(db, 'nf_ano_revisao')
   }
+})
+
+// Corpo livre da NG com empresaId e caminho: quem administra vê como a dev; o vendedor, só o status (#607).
+const CORPO_DA_NG = 'empresa EMPRESA-SECRETA-456 não encontrada em /v2/empresas/EMPRESA-SECRETA-456/nf-e'
+const motivoDaNota = async (vendaId: string) =>
+  (await execRows(sql`select motivo_status as motivo from notas_fiscais_saida where id = ${await notaDaVenda(vendaId)}`))[0]?.motivo
+
+test('NG recusa a emissão do vendedor com corpo livre: a resposta e a nota gravada mostram só o status (#607)', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  logado(f.vendedorId)
+  network({ status: 400, corpo: CORPO_DA_NG })
+  const r = await emitir(f.motoId)
+  assert.equal(r.ok, false)
+  assert.equal(erroDe(r), 'Nota Gateway recusou a nota: HTTP 400')
+  assert.equal(await motivoDaNota(f.saleId), 'Nota Gateway recusou a nota: HTTP 400')
+})
+
+test('NG recusa a emissão da administração com corpo livre: a resposta e a nota gravada mostram o corpo, como na dev (#607)', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  logado(f.operadorId)
+  network({ status: 400, corpo: CORPO_DA_NG })
+  const r = await emitir(f.motoId)
+  assert.equal(r.ok, false)
+  assert.equal(erroDe(r), `Nota Gateway recusou a nota: ${CORPO_DA_NG}`)
+  assert.equal(await motivoDaNota(f.saleId), `Nota Gateway recusou a nota: ${CORPO_DA_NG}`)
 })
 
 test('reenvio do vendedor sem contrato assinado: a IE corrigida não chega à venda nem ao cliente, e nada sai (critério 7)', async () => {

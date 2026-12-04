@@ -793,7 +793,7 @@ export async function transmitirNfePropriaAction(
     try {
       await enviarNfe(e.cfg, payload)
     } catch (err) {
-      const msg = (err as Error).message
+      const msg = mensagemDeErroDaNg(err, podeOperarNfSaida(usuario.papel))
       // Recusa de validação (4xx) é definitiva e libera nova tentativa. Rede
       // ou 5xx fica "Enviando": a nota pode ter chegado, e a consulta descobre
       // — reenviar às cegas é que duplicaria.
