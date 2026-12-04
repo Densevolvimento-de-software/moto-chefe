@@ -209,9 +209,8 @@ test('sócio de outra Conta: vendedor de outra Conta recebe "Usuário não encon
   assert.equal((await logsDe(socioB)).length, 0)
 })
 
-test('sócio da Conta B: editar e alternar um admin_socio da Conta A com grupo de acesso de B recebem "Usuário não encontrado" e nada muda', async () => {
+test('editar e alternar não alcançam usuário de outra Conta: recebem "Usuário não encontrado" e nada muda', async () => {
   const socioB = await socioDe(contaB)
-  // Grupo de acesso de outra Conta não dá alcance (ADR-0018): sem a Conta na leitura, o sócio da B gravava.
   const alvoA = await semearUsuario(db, contaA, { papel: 'admin_socio', rotulo: `alvo-a-${u()}`, semLoja: true, comConta: true })
   await db.execute(sql`update usuarios set grupos_acesso = array[${contaB.grupoId}]::uuid[] where id = ${alvoA}`)
   const antes = await linha(alvoA)
