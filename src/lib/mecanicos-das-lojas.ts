@@ -1,6 +1,6 @@
 // Filtro de mecânico (todos os papéis): os cadastrados nas lojas do escopo e os atribuídos a OS dessas lojas.
 // Sozinho cada lado não basta: a OS da loja pode ter mecânico cadastrado em outra loja do grupo.
-import { rotulo, variosGruposEm } from './lojas-dos-grupos-visiveis'
+import { rotularPorGrupo } from './lojas-dos-grupos-visiveis'
 
 export type MecanicoDoFiltro = { id: string; nome: string; grupoId: string; grupoNome: string }
 
@@ -17,8 +17,7 @@ const porNomeEGrupo = (x: MecanicoDoFiltro, y: MecanicoDoFiltro) =>
 export function listaDeMecanicosDoFiltro(cadastrados: MecanicoDoFiltro[], atribuidos: MecanicoDoFiltro[]) {
   const todos = [...cadastrados, ...[...atribuidos].sort(porNomeEGrupo)]
   const unicos = todos.filter((m, i) => todos.findIndex(x => x.id === m.id) === i)
-  const variosGrupos = variosGruposEm(unicos.map(m => m.grupoId))
-  return unicos
-    .map(m => ({ id: m.id, nome: rotulo(m.nome, m.grupoNome, variosGrupos) }))
+  return rotularPorGrupo(unicos)
+    .map(m => ({ id: m.id, nome: m.nome }))
     .sort((x, y) => x.nome.localeCompare(y.nome, 'pt-BR'))
 }
