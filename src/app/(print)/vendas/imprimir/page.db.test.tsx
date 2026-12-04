@@ -8,6 +8,8 @@ import { sql } from 'drizzle-orm'
 import { idDoInsert, semearContaBase, semearGrupo, semearLoja, semearModelo, semearUsuario, type Base } from '@/test/semear-conta'
 import { paginaPorConta } from '@/test/pagina-por-conta'
 import { cabecalhoDaImpressao } from '@/test/cabecalho-impressao'
+// Nome cru da loja, sem o grupo: a Conta de teste tem um grupo só, então a tela imprime só o nome.
+import { nomeDaLoja, nomeDoGrupo } from '@/test/nomes-de-loja-e-grupo'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) throw new Error('Use somente Postgres descartável local')
@@ -15,13 +17,12 @@ process.env.DATABASE_URL = url
 
 type Db = typeof import('@/lib/db')
 let db: Db['db']
-let execRows: Db['execRows']
 let Pagina: typeof import('./page')['default']
 let usuarioDaRede: typeof import('@/lib/grupos-liberados')['usuarioDaRede']
 let gruposLiberadosVivos: typeof import('@/lib/grupos-liberados')['gruposLiberadosVivos']
 
 before(async () => {
-  ;({ db, execRows } = await import('@/lib/db'))
+  ;({ db } = await import('@/lib/db'))
   ;({ default: Pagina } = await import('./page'))
   ;({ usuarioDaRede, gruposLiberadosVivos } = await import('@/lib/grupos-liberados'))
 })
@@ -38,9 +39,6 @@ after(async () => {
 const PREFIXO = 'IMP505'
 const pagina = paginaPorConta(PREFIXO)
 const reais = (n: number) => n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
-// Nome cru da loja: a Conta de teste tem um grupo só, então a tela imprime o nome sem o grupo.
-const nomeDaLoja = async (lojaId: string): Promise<string> => (await execRows(sql`select nome from lojas where id = ${lojaId}`))[0].nome
-const nomeDoGrupo = async (grupoId: string): Promise<string> => (await execRows(sql`select nome from grupos where id = ${grupoId}`))[0].nome
 
 // Uma venda efetivada numa loja, com cliente de nome conhecido e status de conciliação.
 async function venda(lojaId: string, vendedorId: string, o: { cliente: string; valor: number; conciliacao?: string; diasAtras?: number }) {

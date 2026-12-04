@@ -8,6 +8,7 @@ import { semearGrupo, semearLoja, semearUsuario } from '@/test/semear-conta'
 import { paginaPorConta } from '@/test/pagina-por-conta'
 import { semearMotoNaLoja } from '@/test/semear-motos'
 import { cabecalhoDaImpressao } from '@/test/cabecalho-impressao'
+import { nomeDaLoja, nomeDoGrupo } from '@/test/nomes-de-loja-e-grupo'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) throw new Error('Use somente Postgres descartável local')
@@ -30,8 +31,6 @@ after(async () => {
 })
 const pagina = paginaPorConta(PREFIXO)
 
-const nomeDaLoja = async (lojaId: string): Promise<string> => (await execRows(sql`select nome from lojas where id = ${lojaId}`))[0].nome
-const nomeDoGrupo = async (grupoId: string): Promise<string> => (await execRows(sql`select nome from grupos where id = ${grupoId}`))[0].nome
 
 // Conta com o grupo A (duas lojas), um grupo G2 (uma loja) e um grupo vazio, sem loja nenhuma.
 async function cenario() {
