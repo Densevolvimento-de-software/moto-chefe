@@ -71,7 +71,7 @@ const concede = (id: string, ligado: boolean) => acoes.concederNfSaidaAction(id,
 // Pedido de edição como o formulário manda: o que o teste não diz fica com o valor neutro (sem grupo, sem módulo).
 const pedidoEdicao = (campos: { nome?: string; email: string; papel: string; lojaId: string | null; gruposAcesso: string[] }) => ({
   nome: `Trocado ${u()}`, conecta: null, gruposAprovacao: [], aprovaPagamentoSensivel: false,
-  modulosExtras: [], modulosBloqueados: [], emiteNfSaida: false,
+  modulosExtras: [], modulosBloqueados: [],
   ...campos,
 })
 
@@ -282,11 +282,9 @@ test('admin_rede sem grupo liberado não alcança o vendedor: conceder recebe "U
 
 // Pedido de edição como o formulário manda: a linha atual, com o que o teste troca por cima.
 const pedidoDe = (atual: { nome: string; email: string; papel: string; loja_id: string | null }, troca: { papel?: string; lojaId?: string | null } = {}) =>
-  ({
+  pedidoEdicao({
     nome: atual.nome, email: atual.email, papel: troca.papel ?? atual.papel,
-    lojaId: 'lojaId' in troca ? troca.lojaId : atual.loja_id, conecta: null,
-    gruposAprovacao: [], aprovaPagamentoSensivel: false, gruposAcesso: [], modulosExtras: [], modulosBloqueados: [],
-    emiteNfSaida: false,
+    lojaId: 'lojaId' in troca ? (troca.lojaId ?? null) : atual.loja_id, gruposAcesso: [],
   }) as Parameters<Acoes['editarUsuarioAction']>[1]
 
 test('trocar a loja do vendedor zera a permissão de NF na mesma gravação', async () => {
