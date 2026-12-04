@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
 import { idDoInsert, semearContaBase, semearGrupo, semearLoja, semearModelo, semearUsuario, type Base } from '@/test/semear-conta'
 import { paginaPorConta } from '@/test/pagina-por-conta'
+import { cabecalhoDaImpressao } from '@/test/cabecalho-impressao'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) throw new Error('Use somente Postgres descartável local')
@@ -202,5 +203,5 @@ test('sócio de dois grupos com a loja do segundo na URL: o cabeçalho traz o gr
   const c = await cenario()
   pagina.entrar({ ...sessao(c.socioA, c.a, 'admin_socio', null), gruposAcesso: [c.a.grupoId, c.g2.grupoId] }, c.a.grupoId)
   const html = await abrir({ loja: c.g2.lojaId })
-  assert.equal(html.match(/<div class="sub">([^<]*)<\/div>/)?.[1], `${c.nomes.grupoG2} · ${c.nomes.lojaG2} (${c.nomes.grupoG2})`)
+  assert.equal(cabecalhoDaImpressao(html), `${c.nomes.grupoG2} · ${c.nomes.lojaG2} (${c.nomes.grupoG2})`)
 })

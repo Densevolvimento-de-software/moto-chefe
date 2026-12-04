@@ -7,6 +7,7 @@ import { sql } from 'drizzle-orm'
 import { semearGrupo, semearLoja, semearUsuario } from '@/test/semear-conta'
 import { paginaPorConta } from '@/test/pagina-por-conta'
 import { semearMotoNaLoja } from '@/test/semear-motos'
+import { cabecalhoDaImpressao } from '@/test/cabecalho-impressao'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) throw new Error('Use somente Postgres descartável local')
@@ -53,21 +54,19 @@ async function cenario() {
 const sessaoDoSocio = (c: Awaited<ReturnType<typeof cenario>>, gruposAcesso: string[]) =>
   ({ id: c.socio, nome: 'socio-teste', email: `socio-${c.socio}@teste.invalid`, papel: 'admin_socio', lojaId: null, contaId: c.a.contaId, gruposAcesso, gruposAprovacao: [] })
 
-// Texto do cabeçalho da impressão: o primeiro `.sub` sem estilo (o do relatório, não o da data).
-const cabecalho = (html: string) => html.match(/<div class="sub">([^<]*)<\/div>/)?.[1]
 
 const abrir = (params: Record<string, string>) => pagina.renderizarSessao(() => Pagina({ searchParams: Promise.resolve(params) }))
 
 test('sem loja na URL e grupo sem loja: o cabeçalho sai com o grupo ativo e "Nenhuma loja"', async () => {
   const c = await cenario()
   pagina.entrar(sessaoDoSocio(c, [c.vazioId]), c.vazioId)
-  assert.equal(cabecalho(await abrir({})), `${c.nomes.grupoVazio} · Nenhuma loja`)
+  assert.equal(cabecalhoDaImpressao(await abrir({})), `${c.nomes.grupoVazio} · Nenhuma loja`)
 })
 
 test('sem loja na URL, um grupo com lojas: o cabeçalho traz o grupo e as lojas do escopo', async () => {
   const c = await cenario()
   pagina.entrar(sessaoDoSocio(c, [c.a.grupoId]), c.a.grupoId)
-  const cab = cabecalho(await abrir({}))
+  const cab = cabecalhoDaImpressao(await abrir({}))
   assert.ok(cab?.startsWith(`${c.nomes.grupoA} · `), cab)
   assert.ok(cab?.includes(c.nomes.lojaA1) && cab?.includes(c.nomes.lojaA2), cab)
 })
@@ -76,7 +75,7 @@ test('sem loja na URL, dois grupos: o cabeçalho traz os dois grupos e cada loja
   const c = await cenario()
   pagina.entrar(sessaoDoSocio(c, [c.a.grupoId, c.g2.grupoId]), c.a.grupoId)
   const html = await abrir({})
-  const cab = cabecalho(html)
+  const cab = cabecalhoDaImpressao(html)
   assert.ok(cab?.includes(c.nomes.grupoA) && cab?.includes(c.nomes.grupoG2), cab)
   assert.ok(html.includes(`${c.nomes.lojaG2} (${c.nomes.grupoG2})`), 'a loja do segundo grupo sai com o grupo')
   assert.ok(html.includes(`${c.nomes.lojaA1} (${c.nomes.grupoA})`), 'a loja do grupo A sai com o grupo')
@@ -86,7 +85,7 @@ test('sem loja na URL, dois grupos: o cabeçalho traz os dois grupos e cada loja
 test('com loja na URL, dois grupos: o cabeçalho traz o grupo da loja impressa, não o grupo ativo', async () => {
   const c = await cenario()
   pagina.entrar(sessaoDoSocio(c, [c.a.grupoId, c.g2.grupoId]), c.a.grupoId)
-  assert.equal(cabecalho(await abrir({ loja: c.g2.lojaId })), `${c.nomes.grupoG2} · ${c.nomes.lojaG2} (${c.nomes.grupoG2})`)
+  assert.equal(cabecalhoDaImpressao(await abrir({ loja: c.g2.lojaId })), `${c.nomes.grupoG2} · ${c.nomes.lojaG2} (${c.nomes.grupoG2})`)
 })
 
 // Conta B com a loja da A na URL: a impressão mostra só a B, e nenhum nome nem moto da A.
@@ -100,5 +99,5 @@ test('Conta B abre a impressão com a loja da Conta A na URL: não sai moto nem 
   for (const chassi of [c.chassiA, c.chassiG2]) assert.ok(!html.includes(chassi), `a moto da Conta A não sai: ${chassi}`)
   for (const nome of [c.nomes.lojaA1, c.nomes.lojaA2, c.nomes.lojaG2, c.nomes.grupoA, c.nomes.grupoG2, c.nomes.grupoVazio]) assert.ok(!html.includes(nome), `o nome da Conta A não sai: ${nome}`)
   assert.ok(html.includes(chassiB), 'a moto da própria Conta sai')
-  assert.equal(cabecalho(html), `${await nomeDoGrupo(b.grupoId)} · ${await nomeDaLoja(b.lojaId)}`)
+  assert.equal(cabecalhoDaImpressao(html), `${await nomeDoGrupo(b.grupoId)} · ${await nomeDaLoja(b.lojaId)}`)
 })
