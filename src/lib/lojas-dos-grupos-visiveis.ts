@@ -16,6 +16,14 @@ export function rotularLojasDosGrupos(linhas: LinhaDaLoja[]) {
   return rotularPorGrupo(linhas).map(l => ({ id: l.id, grupoId: l.grupoId, nome: l.nome }))
 }
 
+// Nome que a impressão mostra para cada loja escolhida: o mesmo da tela (histórias 38 e 39 da #463).
+// As opções da tela já vêm com o grupo quando a tela rotula com grupo. Loja que não é opção (inativa, que a URL
+// leva para "Todas as lojas") sai com o nome cru: a tela não a rotula.
+export function nomesDasLojasImpressas(lojas: { id: string; nome: string }[], lojaIds: string[], opcoesDaTela: { id: string; nome: string }[]): string[] {
+  const daTela = new Map(opcoesDaTela.map(o => [o.id, o.nome]))
+  return lojas.filter(l => lojaIds.includes(l.id)).map(l => daTela.get(l.id) ?? l.nome)
+}
+
 // Filtro de loja das telas com grupo (spec #463): as opções, a escolha da URL e as lojas da consulta saem daqui.
 // Opções: só as ativas do escopo; o grupo entra no nome quando a lista tem lojas de mais de um grupo (história 38).
 // A URL só escolhe entre as opções. Escolha inválida vira [] (a tela mostra o padrão) e a consulta usa o escopo,

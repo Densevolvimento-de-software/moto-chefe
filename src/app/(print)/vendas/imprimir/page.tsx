@@ -3,7 +3,7 @@ import { getUsuarioLogado } from '@/lib/auth'
 import { usuarioPodeAcessar } from '@/lib/navegacao-servidor'
 import { listarLojasDaVisao } from '@/lib/grupo'
 import { escopoDeLojasVisiveis, gruposDasLojasImpressas } from '@/lib/vendas-escopo'
-import { filtroDeLoja, rotularLojasDosGrupos } from '@/lib/lojas-dos-grupos-visiveis'
+import { filtroDeLoja, nomesDasLojasImpressas } from '@/lib/lojas-dos-grupos-visiveis'
 import { listarVendas } from '@/lib/queries/vendas'
 import { dataEHoraBrt, dataPuraBr, diaBrt } from '@/lib/data-venda'
 import {
@@ -33,8 +33,8 @@ export default async function VendasImprimirPage({ searchParams }: { searchParam
   const linhas = filtrarPorConciliacao(vendas, listaDoParametro(params.conc))
   const total = totalDoRelatorio(linhas)
 
-  // Nomes das lojas impressas: o grupo entra no nome quando essa lista tem lojas de mais de um grupo (história 38).
-  const nomesLojas = rotularLojasDosGrupos(lojasDaTela.filter(l => lojaIds.includes(l.id))).map(l => l.nome)
+  // Mesmo nome que a tela dá a cada loja (histórias 38 e 39 da #463): o rótulo vem das opções da tela.
+  const nomesLojas = nomesDasLojasImpressas(lojasDaTela, lojaIds, filtroLoja.opcoes)
   const ativos = [
     `Período: ${dataPuraBr(dataInicio)}${params.ate ? ` a ${dataPuraBr(params.ate)}` : ' em diante'}`,
     nomesLojas.length ? `Loja: ${nomesLojas.join(', ')}` : null,
