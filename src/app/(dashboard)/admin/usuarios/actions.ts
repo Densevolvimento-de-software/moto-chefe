@@ -414,7 +414,7 @@ export async function concederNfSaidaAction(id: string, ligado: boolean): Promis
     // Id que não é UUID vira "não encontrado", não erro do Postgres na consulta.
     if (!ehUuid(id)) throw new Recusa('Usuário não encontrado')
     // A Conta do gestor entra na consulta (admin_geral vê todas): o alvo de outra Conta nem é lido.
-    const conta = await contaDoEditor(usuario)
+    const conta = await contaDoGestorLogado()
     const atual = await cadastroAtual(id, db, conta)
     // Fora do alcance do sócio e id inexistente recebem a mesma frase: a recusa não revela o outro.
     if (!atual || !podeGerenciar(admin, atual)) throw new Recusa('Usuário não encontrado')

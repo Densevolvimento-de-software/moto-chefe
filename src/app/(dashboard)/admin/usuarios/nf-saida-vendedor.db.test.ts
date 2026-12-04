@@ -246,6 +246,15 @@ test('sócio sem grupo nem loja: editar e alternar um usuário da Conta recebem 
   assert.equal((await execRows(sql`select ativo from usuarios where id = ${vendA}`))[0].ativo, true)
 })
 
+test('sócio sem grupo nem loja: conceder a permissão recebe "Usuário não encontrado" e nada é gravado', async () => {
+  const semGrupo = await semearUsuario(db, contaA, { papel: 'admin_socio', rotulo: `socio-sem-grupo-${u()}`, semLoja: true, comConta: true })
+  const vend = await vendedorDe(contaA)
+  logado(semGrupo)
+  assert.deepEqual(await concede(vend, true), { ok: false, erro: ERRO_NAO_ENCONTRADO })
+  assert.equal(await flag(vend), false)
+  assert.equal((await logsDe(semGrupo)).length, 0)
+})
+
 test('pedido com "ligado" que não é booleano recebe "Pedido inválido" e nada é gravado', async () => {
   await liberadaSo([contaA.grupoId])
   const socio = await socioDe(contaA)
