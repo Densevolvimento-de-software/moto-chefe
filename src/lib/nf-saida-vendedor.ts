@@ -7,7 +7,7 @@ import type { CorrecaoNf } from './notagateway/correcao'
 import type { CompradorVenda } from './venda-comprador'
 
 const MENSAGEM_NCM_CEST_DA_ADMINISTRACAO = 'NCM e CEST são corrigidos pela administração.'
-export const MENSAGEM_SO_IE_DO_COMPRADOR = 'Só a inscrição estadual do comprador muda aqui; o resto do cadastro é com a administração.'
+const MENSAGEM_SO_IE_DO_COMPRADOR ='Só a inscrição estadual do comprador muda aqui; o resto do cadastro é com a administração.'
 // A confirmar com o Luis (#535): hoje o vendedor corrige só a IE do comprador.
 const CAMPOS_DO_COMPRADOR_DO_VENDEDOR: readonly string[] = ['clienteIndicadorIe', 'clienteInscricaoEstadual']
 
@@ -19,7 +19,7 @@ const iguais = (a: unknown, b: unknown) => String(a ?? '') === String(b ?? '')
 /** Campo que não é IE e muda o cadastro, ou que o cadastro nem tem (campo sem referência não passa). */
 const mudaAlemDaIe = (campos: object | null | undefined, doCadastro: Record<string, unknown>) =>
   Object.entries(campos ?? {}).some(([campo, valor]) =>
-    !CAMPOS_DO_COMPRADOR_DO_VENDEDOR.includes(campo) && (!(campo in doCadastro) || !iguais(valor, doCadastro[campo])))
+    !CAMPOS_DO_COMPRADOR_DO_VENDEDOR.includes(campo) && (!Object.hasOwn(doCadastro, campo) || !iguais(valor, doCadastro[campo])))
 
 /**
  * Recusa o que o vendedor muda no reenvio além da IE do comprador, no comprador e no ieComprador da nota
