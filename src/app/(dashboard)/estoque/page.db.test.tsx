@@ -23,7 +23,7 @@ before(async () => {
   ;({ usuarioDaRede, gruposLiberadosVivos } = await import('@/lib/grupos-liberados'))
 })
 
-const PREFIXO = 'EST474'
+const PREFIXO = 'EPG474'
 // Registrada antes do paginaPorConta: as motos e as liberações saem antes dos usuários e das Contas.
 after(async () => {
   await db.execute(sql`delete from motos where chassi like ${PREFIXO + '%'}`)
