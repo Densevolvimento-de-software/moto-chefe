@@ -413,8 +413,8 @@ async function registrarLiberacoes(adminId: string, id: string, conta: string | 
 }
 
 
-// Concede ou revoga a permissão de NF de saída (ADR-0024, #533). Ação própria: a edição do cadastro não grava esta
-// coluna. Login e papel são conferidos antes de ler o alvo.
+// Concede ou revoga a permissão de NF de saída (ADR-0024, #533). Ação própria: a edição do cadastro só zera esta
+// coluna numa troca de loja ou papel (#534). Login e papel são conferidos antes de ler o alvo.
 export async function concederNfSaidaAction(id: string, ligado: boolean): Promise<Resultado> {
   return recusando(async () => {
     // Checagem de gestor primeiro: gestorDaSessao lança erro cru para quem não é gestor.
