@@ -143,7 +143,7 @@ test('URL com loja da Conta B: o sócio de A cai na lista padrão; loja do segun
   assert.deepEqual(lojasDoFiltro(a.outro.lojaId, permitidas), [a.outro.lojaId])
 })
 
-test('origens: cada loja da lista recebe o catálogo do grupo dela; a origem do segundo grupo vale no pedido dessa loja e a do primeiro não', async () => {
+test('origens: cada loja da lista recebe o catálogo do grupo dela; a regra da gravação aceita a origem do grupo da loja e recusa a do outro', async () => {
   const lojas = await listarLojasDaVisao(a.socio, { incluirInativas: true })
   const porLoja = await origensPorLojaDaVisao(lojas)
   assert.deepEqual(porLoja[a.base.lojaId].map(o => o.id), [origemBase])
