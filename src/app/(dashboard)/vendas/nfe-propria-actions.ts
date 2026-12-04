@@ -7,7 +7,10 @@ import { getUsuarioLogado } from '@/lib/auth'
 import { registrarAcaoSensivelSemFalhar } from '@/lib/log-acoes'
 import { getGrupoIdDaLoja, podeUsuarioVerGrupo } from '@/lib/grupo'
 import { faltasParaEmitir, grupoEmissorDaVenda } from '@/lib/notagateway/grupo-emissor'
-import { liberadaParaGrupo } from '@/lib/liberacao-gradual'
+import { liberadaParaGrupo, liberadaParaLoja } from '@/lib/liberacao-gradual'
+import { CHAVE_NF_SAIDA_VENDEDOR } from '@/lib/liberacao-gradual-lista'
+import { MENSAGEM_LIBERACAO_DESLIGADA } from '@/lib/liberacao-gradual-regra'
+import { podeReceberPermissaoNfSaida, recusaDaVendaParaVendedor, type RecusaDaVendaNf } from '@/lib/nf-saida-vendedor'
 import { configDaNotaExistente } from '@/lib/notagateway/emissor-da-nota'
 import { lojaNoEscopo } from '@/lib/conta'
 import { vendasComCertificadoBateria } from '@/lib/queries/certificado-bateria'
@@ -51,6 +54,36 @@ async function exigirPapel(acao = 'emitir') {
   const u = await getUsuarioLogado()
   if (!podeOperarNfSaida(u.papel)) throw new Error(`Sem permissão para ${acao} NF de saída`)
   return u
+}
+
+/** Quem entra nas ações de emitir e ver a NF: o admin como antes, e o vendedor (#535), que passa pela checagem da venda. */
+async function exigirPapelEmissao(acao = 'emitir') {
+  const u = await getUsuarioLogado()
+  if (!podeOperarNfSaida(u.papel) && !podeReceberPermissaoNfSaida(u.papel)) throw new Error(`Sem permissão para ${acao} NF de saída`)
+  return u
+}
+
+/** Admin passa como antes. O vendedor só na venda da própria loja, com a permissão e a função liberada (#535). */
+async function recusaDaVendaNf(usuario: Usuario, venda: { lojaId: string }, grupoEmissorId: string | null): Promise<RecusaDaVendaNf | null> {
+  if (podeOperarNfSaida(usuario.papel)) return null
+  return recusaDaVendaParaVendedor({
+    papel: usuario.papel, emiteNfSaida: usuario.emiteNfSaida, lojaDoUsuario: usuario.lojaId, lojaDaVenda: venda.lojaId,
+    liberadaNaLoja: await liberadaParaLoja(CHAVE_NF_SAIDA_VENDEDOR, venda.lojaId),
+    // O grupo que emite (moto de outro CNPJ, #552) também precisa da função liberada.
+    liberadaNoEmissor: grupoEmissorId !== null && (await liberadaParaGrupo(CHAVE_NF_SAIDA_VENDEDOR, grupoEmissorId)),
+  })
+}
+
+/** Lança a recusa do vendedor. `naoEncontrada` é a frase da venda inexistente, que também responde a outra loja. */
+async function exigirVendaDoVendedor(usuario: Usuario, venda: { lojaId: string }, grupoEmissorId: string | null, naoEncontrada: string, acao: string) {
+  const recusa = await recusaDaVendaNf(usuario, venda, grupoEmissorId)
+  if (recusa === null) return
+  const mensagem: Record<RecusaDaVendaNf, string> = {
+    fora_da_loja: naoEncontrada,
+    sem_permissao: `Sem permissão para ${acao} NF de saída`,
+    liberacao_desligada: MENSAGEM_LIBERACAO_DESLIGADA,
+  }
+  throw new Error(mensagem[recusa])
 }
 
 export type NotaResumo = {
@@ -134,6 +167,7 @@ async function montarEmissao(motoId: string, usuario: Usuario) {
 
   const emissor = await grupoEmissorDaVenda(motoId, venda.lojaId)
   if (!emissor) throw new Error(SEM_VENDA)
+  await exigirVendaDoVendedor(usuario, venda, emissor.grupoId, SEM_VENDA, 'emitir')
   // A permissão é na loja da venda; o grupo que emite é o que comprou a moto (#552).
   await exigirGrupo(usuario, emissor.grupoDaLojaId)
   const grupoId = emissor.grupoId
@@ -331,7 +365,7 @@ async function payloadDaRecusa(vendaId: string, grupoId: string, ambiente: 'Homo
 
 export async function previsualizarNfePropriaAction(motoId: string): Promise<PreviaNfe> {
   try {
-    const usuario = await exigirPapel()
+    const usuario = await exigirPapelEmissao()
     const e = await montarEmissao(motoId, usuario)
     const notas = await notasDaVenda(e.venda.id)
     const recusa = await payloadDaRecusa(e.venda.id, e.grupoId, e.cfg.ambiente)
@@ -480,7 +514,7 @@ export async function corrigirEReenviarNfAction(
   difal?: EntradaDifal | null, anoNota?: AnosDaNota | null,
 ): Promise<ResultadoTransmissao> {
   try {
-    const usuario = await exigirPapel('corrigir')
+    const usuario = await exigirPapelEmissao('corrigir')
     const e = await montarEmissao(motoId, usuario)
     const r = conferirRenave(e.renaveExigido, renave)
     if (!r.ok) return r
@@ -591,7 +625,7 @@ export async function transmitirNfePropriaAction(
 ): Promise<ResultadoTransmissao> {
   let notaId: string | null = null
   try {
-    const usuario = await exigirPapel()
+    const usuario = await exigirPapelEmissao()
     const e = await montarEmissao(motoId, usuario)
 
     const bloqueio = motivoBloqueioNf(await situacaoNfDaVenda(e.venda.id))
@@ -751,8 +785,9 @@ async function carregarNota(notaId: string, usuario: Usuario) {
   const cfg = await configNotaGateway(r.grupoId)
   if (!cfg) throw new Error('Emissão pelo MOVA não configurada para este grupo')
   // Sem venda: cancelada ou removida (venda_id nulo), ou apagada entre a leitura da nota e esta.
-  const [v] = r.vendaId ? await db.select({ id: vendas.id, motoId: vendas.motoId }).from(vendas).where(eq(vendas.id, r.vendaId)).limit(1) : []
+  const [v] = r.vendaId ? await db.select({ id: vendas.id, motoId: vendas.motoId, lojaId: vendas.lojaId }).from(vendas).where(eq(vendas.id, r.vendaId)).limit(1) : []
   if (!v) throw new Error(recusaSemVenda(r.vendaNumero))
+  await exigirVendaDoVendedor(usuario, v, (await grupoEmissorDaVenda(v.motoId, v.lojaId))?.grupoId ?? null, 'Nota não encontrada', 'consultar')
   return { r: { ...r, vendaId: v.id }, cfg, motoId: v.motoId }
 }
 
@@ -768,7 +803,7 @@ async function reconsultar({ r, cfg, motoId }: NotaCarregada, opcoes: { estrito?
 /** Reconsulta uma nota que ficou em processamento. */
 export async function consultarNfePropriaAction(notaId: string): Promise<ResultadoTransmissao> {
   try {
-    const nota = await carregarNota(notaId, await exigirPapel('consultar'))
+    const nota = await carregarNota(notaId, await exigirPapelEmissao('consultar'))
     await reconsultar(nota)
     return { ok: true, nota: await resumoDaNota(nota.r.id) }
   } catch (err) {
@@ -786,7 +821,9 @@ async function exigirGrupoDaVenda(vendaId: string, usuario: Usuario) {
 /** As notas do MOVA de uma venda, para o diálogo aberto pelo número da NF. */
 export async function notasDaVendaAction(vendaId: string): Promise<{ ok: true; notas: NotaResumo[] } | { ok: false; error: string }> {
   try {
-    await exigirGrupoDaVenda(vendaId, await exigirPapel('consultar'))
+    const usuario = await exigirPapelEmissao('consultar')
+    const venda = await exigirGrupoDaVenda(vendaId, usuario)
+    await exigirVendaDoVendedor(usuario, venda, (await grupoEmissorDaVenda(venda.motoId, venda.lojaId))?.grupoId ?? null, 'Venda não encontrada', 'consultar')
     return { ok: true, notas: await notasDaVenda(vendaId) }
   } catch (err) {
     return { ok: false, error: (err as Error).message }
@@ -980,13 +1017,14 @@ export async function nfePropriaDisponivelAction(motoId: string): Promise<Dispon
   try {
     const usuario = await getUsuarioLogado()
     // Papel sem NF de saída nem vê o botão: não há o que avisar.
-    if (!podeOperarNfSaida(usuario.papel)) return SEM_EMISSAO
+    if (!podeOperarNfSaida(usuario.papel) && !podeReceberPermissaoNfSaida(usuario.papel)) return SEM_EMISSAO
     const [v] = await db.select({ lojaId: vendas.lojaId }).from(vendas)
       .where(eq(vendas.motoId, motoId)).orderBy(desc(vendas.dataVenda)).limit(1)
     if (!v) return SEM_EMISSAO
     // Permissão no grupo da loja; configuração e nome pelo grupo que emite (#552).
     const emissor = await grupoEmissorDaVenda(motoId, v.lojaId)
     if (!emissor || !(await podeUsuarioVerGrupo(usuario, emissor.grupoDaLojaId))) return SEM_EMISSAO
+    if (await recusaDaVendaNf(usuario, v, emissor.grupoId)) return SEM_EMISSAO
     const r = await disponibilidadeDoGrupo(emissor.nome, () => configNotaGateway(emissor.grupoId), podeConfigurarFiscal(usuario.papel))
     // Grupo de entrada sem configuração: a opção aparece e a prévia explica o que falta.
     return !r.disponivel && !r.aviso && emissor.outroCnpj ? { ...r, disponivel: true } : r

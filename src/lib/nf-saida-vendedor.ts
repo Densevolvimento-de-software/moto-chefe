@@ -20,3 +20,24 @@ export function podeReceberPermissaoNfSaida(papel: string): boolean {
 export function recusaDoAlvoNfSaida(papel: string): string | null {
   return podeReceberPermissaoNfSaida(papel) ? null : MENSAGEM_SO_VENDEDOR
 }
+
+/** Por que o vendedor não emite nem vê a NF desta venda (#535). */
+export type RecusaDaVendaNf = 'fora_da_loja' | 'sem_permissao' | 'liberacao_desligada'
+
+/**
+ * O vendedor emite e vê a NF só da venda da própria loja, com a permissão ligada e a função liberada na loja e no
+ * grupo que emite (moto de outro CNPJ, #552). Venda de outra loja responde como inexistente: não revela que existe.
+ */
+export function recusaDaVendaParaVendedor(c: {
+  papel: string; emiteNfSaida: boolean; lojaDoUsuario: string | null; lojaDaVenda: string
+  liberadaNaLoja: boolean; liberadaNoEmissor: boolean
+}): RecusaDaVendaNf | null {
+  if (c.lojaDoUsuario !== c.lojaDaVenda) return 'fora_da_loja'
+  if (!podeReceberPermissaoNfSaida(c.papel) || !c.emiteNfSaida) return 'sem_permissao'
+  return c.liberadaNaLoja && c.liberadaNoEmissor ? null : 'liberacao_desligada'
+}
+
+/** Loja em que a tela mostra o botão de emitir NF (#535): a do vendedor, com a permissão e a função liberada nela. */
+export function lojaComPermissaoNf(c: { papel: string; emiteNfSaida: boolean; lojaId: string | null; liberadaNaLoja: boolean }): string | null {
+  return c.lojaId !== null && podeReceberPermissaoNfSaida(c.papel) && c.emiteNfSaida && c.liberadaNaLoja ? c.lojaId : null
+}

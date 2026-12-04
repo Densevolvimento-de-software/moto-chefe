@@ -1,0 +1,239 @@
+import { after, afterEach, before, beforeEach, mock, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { sql } from 'drizzle-orm'
+import { semearContaBase, semearGrupo, semearLoja, semearUsuario, type Base } from '@/test/semear-conta'
+import { desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
+import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
+import { MENSAGEM_LIBERACAO_DESLIGADA } from '@/lib/liberacao-gradual-regra'
+import { SEM_VENDA } from '@/lib/renave-da-moto'
+
+const CHAVE = 'nf_saida_vendedor'
+/** Grupos com a função liberada nesta test: `ligarLiberacao` troca a lista inteira, então ela acumula aqui. */
+const gruposComChave = new Set<string>()
+
+const url = process.env.TEST_DATABASE_URL
+if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) throw new Error('Use somente Postgres descartável local')
+process.env.DATABASE_URL = url
+process.env.CERT_MASTER_KEY = 'a'.repeat(64)
+
+type Db = typeof import('@/lib/db')
+let db: Db['db']
+let actions: typeof import('@/app/(dashboard)/vendas/nfe-propria-actions')
+let soltarTrava: () => Promise<void>
+let idDaSessao = ''
+const logado = (id: string) => { idDaSessao = id }
+// A sessão lê a linha do usuário a cada ação, como o servidor: a permissão revogada vale na próxima.
+const authMock = mock.module('@/lib/auth', { namedExports: { getUsuarioLogado: async () => lerUsuario(idDaSessao) } })
+const cacheMock = mock.module('next/cache', { namedExports: { revalidatePath: () => {} } })
+before(async () => {
+  ;({ db } = await import('@/lib/db'))
+  actions = await import('@/app/(dashboard)/vendas/nfe-propria-actions')
+  soltarTrava = await travarChaveDeTeste()
+})
+afterEach(() => mock.restoreAll())
+beforeEach(async () => {
+  gruposComChave.clear()
+  await desligarLiberacao(db, CHAVE)
+})
+after(async () => {
+  await desligarLiberacao(db, CHAVE)
+  await soltarTrava()
+  authMock.restore()
+  cacheMock.restore()
+  await (globalThis as { __pgPool?: { end(): Promise<void> } }).__pgPool?.end()
+})
+
+async function rows<T>(query: ReturnType<typeof sql>): Promise<T[]> {
+  return ((await db.execute(query)) as unknown as { rows: T[] }).rows
+}
+const insertId = async (query: ReturnType<typeof sql>) => (await rows<{ id: string }>(query))[0].id
+
+async function lerUsuario(id: string) {
+  const [u] = await rows<{ id: string; papel: string; lojaId: string | null; contaId: string | null; gruposAcesso: string[]; emiteNfSaida: boolean }>(sql`
+    select id, papel, loja_id as "lojaId", conta_id as "contaId", coalesce(grupos_acesso, '{}') as "gruposAcesso", emite_nf_saida as "emiteNfSaida"
+    from usuarios where id = ${id}`)
+  return u
+}
+
+async function ligarChave(grupoId: string) {
+  gruposComChave.add(grupoId)
+  await ligarLiberacao(db, CHAVE, 'escolhidos', [...gruposComChave])
+}
+
+/** Grupo que emite: credencial, empresa, certificado e regra fiscal, prontos para a NF. */
+async function prontoParaEmitir(grupoId: string, empresa: string) {
+  const { cifrar } = await import('@/lib/cripto')
+  await db.execute(sql`insert into notagateway_config (grupo_id, token, empresa_id, ambiente)
+    values (${grupoId}, ${cifrar('credencial-sintetica')}, ${empresa}, 'Homologacao')`)
+  await db.execute(sql`insert into certificados_digitais (grupo_id, arquivo, senha, cnpj, titular, uf, valido_ate)
+    values (${grupoId}, 'x', 'x', '0', 'T', 'MG', now() + interval '30 days')`)
+  await db.execute(sql`insert into regras_fiscais_saida (grupo_id, natureza_operacao, cfop_interno, cst_icms_interno,
+    cfop_interestadual, cst_icms_interestadual, cst_pis, cst_cofins)
+    values (${grupoId}, 'Venda', '5102', '00', '6102', '00', '49', '49')`)
+}
+
+/** Outro grupo da mesma Conta: o que comprou a moto (#552), pronto para emitir. */
+async function outroGrupo(contaId: string) {
+  const empresa = `empresa-sintetica-${randomUUID()}`
+  const cnpj = randomUUID().replace(/\D/g, '').padEnd(14, '0').slice(0, 14)
+  const { grupoId } = await semearGrupo(db, contaId, { prefixo: 'NF535', nome: randomUUID(), cnpj })
+  await prontoParaEmitir(grupoId, empresa)
+  return { grupoId, empresa }
+}
+
+type Cenario = Base & { suffix: string; empresa: string; motoId: string; saleId: string; vendedorId: string }
+
+/** Uma Conta com uma moto vendida na loja, um operador que fez a venda e um vendedor da loja com a permissão de NF. */
+async function cenario(): Promise<Cenario> {
+  const suffix = randomUUID()
+  const empresa = `empresa-sintetica-${suffix}`
+  const base = await semearContaBase(db, { prefixo: 'NF535', nome: suffix, cnpj: suffix })
+  const vendedorId = await semearUsuario(db, base, { papel: 'vendedor', comConta: true })
+  const operadorId = await semearUsuario(db, base, { papel: 'aux_adm', rotulo: 'operador', comConta: true })
+  await db.execute(sql`update usuarios set emite_nf_saida = true where id = ${vendedorId}`)
+  await prontoParaEmitir(base.grupoId, empresa)
+  const modeloId = await insertId(sql`insert into modelos (marca, modelo, categoria, potencia_w, motor, velocidade_max)
+    values ('Teste', ${suffix}, 'autopropelido', '1000W', 'Brushless', '45') returning id`)
+  const motoId = await insertId(sql`insert into motos (chassi, modelo_id, loja_id, cor, nota_fiscal_entrada, status)
+    values (${suffix}, ${modeloId}, ${base.lojaId}, 'PRETA', '1', 'vendida') returning id`)
+  await db.execute(sql`insert into motos_fiscal (moto_id, emitente_cnpj, ncm, x_prod, origem)
+    values (${motoId}, '00000000000000', '87116000', 'DESCRICAO LITERAL TESTE', '0')`)
+  const pedidoId = await insertId(sql`insert into pedidos_venda (moto_id, loja_id, vendedor_id) values (${motoId}, ${base.lojaId}, ${operadorId}) returning id`)
+  const saleId = await insertId(sql`insert into vendas
+    (pedido_venda_id, moto_id, loja_id, vendedor_id, efetivado_por, cliente_nome, cliente_cpf,
+      cliente_logradouro, cliente_numero, cliente_bairro, cliente_cidade, cliente_estado, cliente_cep,
+      valor, forma_pagamento, pagamentos, nf_liberada_em)
+    values (${pedidoId}, ${motoId}, ${base.lojaId}, ${operadorId}, ${operadorId}, 'Comprador sintético', '35281765043',
+      'Rua Comprador', '10', 'Centro', 'Varginha', 'MG', '37000000', 1000, 'dinheiro',
+      '[{"tipo":"dinheiro","valor":1000}]'::jsonb, now()) returning id`)
+  return { ...base, suffix, empresa, motoId, saleId, vendedorId }
+}
+
+/** Nota Gateway mockada na fronteira: registra o que o MOVA enviaria; a consulta só acha o id já enviado. */
+function network() {
+  const payloads: { id: string }[] = []
+  const empresas: string[] = []
+  const enviados = new Set<string>()
+  mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit) => {
+    const endereco = new URL(String(input))
+    assert.equal(endereco.origin, 'https://api.notagateway.com.br')
+    const method = init?.method ?? 'GET'
+    if (method === 'POST' && /^\/v2\/empresas\/[^/]+\/nf-e$/.test(endereco.pathname)) {
+      const corpo = JSON.parse(String(init?.body))
+      enviados.add(corpo.id)
+      payloads.push(corpo)
+      empresas.push(endereco.pathname.split('/')[3])
+      return new Response(null, { status: 202 })
+    }
+    const consulta = /^\/v2\/empresas\/[^/]+\/nf-e\/([^/]+)$/.exec(endereco.pathname)
+    if (method === 'GET' && consulta) {
+      if (!enviados.has(decodeURIComponent(consulta[1]))) return Response.json([{ codigo: 'NFe0001' }], { status: 400 })
+      return Response.json({ status: 'Autorizada', numero: '535', serie: '1', motivoStatus: null, dataAutorizacao: '2026-12-04T12:00:00Z' })
+    }
+    if (method === 'GET' && /^\/v2\/empresas\/[^/]+$/.test(endereco.pathname)) return Response.json({ endereco: { uf: 'MG' } })
+    throw new Error('Requisição externa não prevista no teste')
+  })
+  return { payloads, empresas }
+}
+
+const emitir = (motoId: string) => actions.transmitirNfePropriaAction(motoId, null, undefined, null, null, null)
+const erroDe = (r: { ok: boolean } & { error?: string }) => (r.ok ? '' : r.error)
+const notasGravadas = async (vendaId: string) =>
+  (await rows<{ n: number }>(sql`select count(*)::int n from notas_fiscais_saida where venda_id = ${vendaId}`))[0].n
+
+test('vendedor com a permissão emite a NF da venda da própria loja, com a função liberada', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  logado(f.vendedorId)
+  const { payloads } = network()
+  const r = await emitir(f.motoId)
+  assert.equal(r.ok, true, JSON.stringify(r))
+  assert.equal(payloads.length, 1, 'a Nota Gateway recebe o pedido')
+  assert.equal(await notasGravadas(f.saleId), 1, 'a NF fica gravada na venda')
+})
+
+test('vendedor vê as notas da venda da própria loja, com o ambiente delas', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  logado(f.vendedorId)
+  network()
+  assert.equal((await emitir(f.motoId)).ok, true)
+  const r = await actions.notasDaVendaAction(f.saleId)
+  assert.equal(r.ok, true, JSON.stringify(r))
+  assert.equal(r.ok && r.notas.length, 1)
+  assert.equal(r.ok && r.notas[0].ambiente, 'Homologacao')
+})
+
+test('liberação desligada: o vendedor com permissão não emite nem vê a NF, recebe a frase da função e nada sai', async () => {
+  const f = await cenario()
+  logado(f.vendedorId)
+  const { payloads } = network()
+  assert.equal(erroDe(await emitir(f.motoId)), MENSAGEM_LIBERACAO_DESLIGADA)
+  assert.equal(payloads.length, 0)
+  assert.equal(await notasGravadas(f.saleId), 0)
+  const notas = await actions.notasDaVendaAction(f.saleId)
+  assert.equal(notas.ok ? '' : notas.error, MENSAGEM_LIBERACAO_DESLIGADA, 'ver a NF também depende da função')
+})
+
+test('venda de outra loja do mesmo grupo: o vendedor recebe a frase de moto sem venda, e nada sai', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  const outraLoja = await db.transaction(tx => semearLoja(tx, f.grupoId, `Loja outra ${f.suffix}`))
+  await db.execute(sql`update usuarios set loja_id = ${outraLoja} where id = ${f.vendedorId}`)
+  logado(f.vendedorId)
+  const { payloads } = network()
+  assert.equal(erroDe(await emitir(f.motoId)), SEM_VENDA)
+  assert.equal(payloads.length, 0)
+})
+
+test('Conta B: o vendedor com permissão recebe a frase de venda inexistente para a moto da Conta A, e nada sai', async () => {
+  const a = await cenario()
+  const b = await cenario()
+  await ligarChave(a.grupoId)
+  await ligarChave(b.grupoId)
+  logado(b.vendedorId)
+  const { payloads } = network()
+  assert.equal(erroDe(await emitir(a.motoId)), SEM_VENDA)
+  assert.equal(payloads.length, 0)
+  assert.equal(await notasGravadas(a.saleId), 0, 'a venda da Conta A segue sem NF')
+})
+
+test('permissão revogada vale na próxima ação: a consulta que dava certo passa a recusar', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  logado(f.vendedorId)
+  network()
+  assert.equal((await emitir(f.motoId)).ok, true)
+  assert.equal((await actions.notasDaVendaAction(f.saleId)).ok, true)
+  await db.execute(sql`update usuarios set emite_nf_saida = false where id = ${f.vendedorId}`)
+  const depois = await actions.notasDaVendaAction(f.saleId)
+  assert.equal(erroDe(depois), 'Sem permissão para consultar NF de saída')
+})
+
+test('cancelar e descartar tentativa seguem com a administração: o vendedor com permissão recebe "Sem permissão" e nada sai', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  logado(f.vendedorId)
+  const { payloads } = network()
+  const notaId = randomUUID()
+  assert.equal(erroDe(await actions.cancelarNfePropriaAction(notaId, 'motivo sintético')), 'Sem permissão para cancelar NF de saída')
+  assert.equal(erroDe(await actions.descartarTentativaAction(notaId)), 'Sem permissão para descartar NF de saída')
+  assert.equal(payloads.length, 0)
+})
+
+test('moto comprada por outro CNPJ: a função liberada só na loja não basta; a NF sai só com a liberação também no grupo que comprou', async () => {
+  const f = await cenario()
+  const entrada = await outroGrupo(f.contaId)
+  await db.execute(sql`update contas set transferencia_entre_grupos = true where id = ${f.contaId}`)
+  await db.execute(sql`update motos set grupo_entrada_id = ${entrada.grupoId} where id = ${f.motoId}`)
+  await ligarChave(f.grupoId)
+  logado(f.vendedorId)
+  const { payloads, empresas } = network()
+  assert.equal(erroDe(await emitir(f.motoId)), MENSAGEM_LIBERACAO_DESLIGADA)
+  assert.equal(payloads.length, 0)
+  await ligarChave(entrada.grupoId)
+  const r = await emitir(f.motoId)
+  assert.equal(r.ok, true, JSON.stringify(r))
+  assert.deepEqual(empresas, [entrada.empresa], 'sai pelo CNPJ que comprou a moto')
+})
