@@ -1,7 +1,9 @@
 import { db } from '@/lib/db'
-import { usuarios, lojas, grupos } from '@/lib/db/schema'
-import { and, asc, eq, inArray } from 'drizzle-orm'
+import { usuarios, lojas } from '@/lib/db/schema'
+import { asc, eq } from 'drizzle-orm'
 import { ehGestorDeUsuarios, podeGerenciar, type CadastroGestao, type Gestor } from '@/lib/gestao-usuarios'
+import { rotularLojasDosGrupos } from '@/lib/lojas-dos-grupos-visiveis'
+import { lojasAtivasDosGrupos } from '@/lib/queries/lojas-dos-grupos'
 
 type Exec = Pick<typeof db, 'select'>
 
@@ -76,12 +78,5 @@ export async function cadastroPedido(
 // ativo. Com mais de um grupo, o nome leva o grupo, porque lojas de grupos diferentes podem
 // ter nomes parecidos.
 export async function lojasDosGruposVisiveis(gruposVisiveis: string[], exec: Exec = db) {
-  if (gruposVisiveis.length === 0) return []
-  const linhas = await exec
-    .select({ id: lojas.id, nome: lojas.nome, grupoId: lojas.grupoId, grupo: grupos.nome })
-    .from(lojas).innerJoin(grupos, eq(grupos.id, lojas.grupoId))
-    .where(and(inArray(lojas.grupoId, gruposVisiveis), eq(lojas.ativa, true)))
-    .orderBy(asc(grupos.nome), asc(lojas.nome))
-  const variosGrupos = new Set(linhas.map(l => l.grupo)).size > 1
-  return linhas.map(l => ({ id: l.id, grupoId: l.grupoId, nome: variosGrupos ? `${l.nome} (${l.grupo})` : l.nome }))
+  return rotularLojasDosGrupos(await lojasAtivasDosGrupos(gruposVisiveis, exec))
 }
