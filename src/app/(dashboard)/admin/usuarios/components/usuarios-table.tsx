@@ -316,8 +316,8 @@ function FormUsuario({
           {/* Pelo papel gravado: é ele que a action confere; a função trocada no formulário ainda não vale. */}
           {podeReceberPermissaoNfSaida(inicial?.papel ?? '') && inicial?.nfSaidaLiberada && (
             <div className="sm:col-span-2">
-              {caixa(emiteNf, alternarNfSaida, 'Pode emitir e ver a NF de saída', enviandoNf, {
-                descricao: 'Vale nas vendas da loja deste usuário. Cancelar, carta de correção e inutilizar continuam com a administração. Marcar ou desmarcar vale na hora.',
+              {caixa(emiteNf, alternarNfSaida, 'Pode emitir a NF de saída', enviandoNf, {
+                descricao: 'Conclui a venda e emite a NF, como a administração da loja. Cancelar, carta de correção e inutilizar continuam com a administração.',
                 erro: erroNf,
               })}
             </div>
