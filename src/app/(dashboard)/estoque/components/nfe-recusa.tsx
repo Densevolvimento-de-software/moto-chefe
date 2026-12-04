@@ -44,6 +44,9 @@ type Props = {
   onVoltar: () => void
 }
 
+/** Frase da tela quando quem reenvia não administra e a venda pede RENAVE, ano ou DIFAL. */
+const PEDE_ADMINISTRACAO_DO_VEICULO = 'Para o veículo, o ano da nota ou o DIFAL, peça à administração.'
+
 /**
  * Tela da nota recusada (#347). Um só padrão de texto: título simples, "Por quê?",
  * "E o número N?", "O que fazer" quando couber, e o código só em "Detalhes técnicos".
@@ -78,7 +81,10 @@ export function NfeRecusa({ nota, previa, pending, podeAdministrar, erro, renave
   const pedeDifal = podeAdministrar && exigeDifal && (tela.tipo === 'corrigir' || tela.tipo === 'denegada_cliente')
   const faltaDifal = pedeDifal && !difal.aliquotaInterna.trim()
   // Venda que pede RENAVE, ano ou DIFAL e quem não administra: não há campo para preencher, então o reenvio espera a administração.
-  const semQuemPreenche = !podeAdministrar && (exigeDifal || previa.nfAnoRevisao || previa.exigeRenave) && (tela.tipo === 'corrigir' || tela.tipo === 'denegada_cliente')
+  const vendedorSemCampos = !podeAdministrar && (exigeDifal || previa.nfAnoRevisao || previa.exigeRenave)
+  const semQuemPreenche = vendedorSemCampos && (tela.tipo === 'corrigir' || tela.tipo === 'denegada_cliente')
+  // Empresa, duplicidade e denegadas reenviam sem formulário de correção: o mesmo bloqueio vale para o botão.
+  const reenviaSemCorrecao = tela.tipo === 'empresa' || tela.tipo === 'duplicidade' || tela.tipo === 'denegada_empresa' || tela.tipo === 'denegada'
   const reenviar = (c: CorrecaoNf) => onSalvarEReenviar(c, pedeDifal ? difal : null)
   const corrigidos = emLista([
     `a venda nº ${previa.vendaNumero}`,
@@ -167,7 +173,7 @@ export function NfeRecusa({ nota, previa, pending, podeAdministrar, erro, renave
           )}
           {!podeAdministrar && (previa.exigeRenave || previa.nfAnoRevisao || exigeDifal) && (
             <p className="border-l-2 border-border pl-2.5 text-sm text-muted-foreground">
-              Para o veículo, o ano da nota ou o DIFAL, peça à administração.
+              {PEDE_ADMINISTRACAO_DO_VEICULO}
             </p>
           )}
           {tela.empresa && <OQueFazerEmpresa podeConfigurar={previa.podeConfigurarFiscal} />}
@@ -230,6 +236,9 @@ export function NfeRecusa({ nota, previa, pending, podeAdministrar, erro, renave
         <p className="mt-1 whitespace-pre-line">{nota.motivoStatus ?? 'Sem motivo informado.'}</p>
       </details>
 
+      {vendedorSemCampos && reenviaSemCorrecao && (
+        <p className="border-l-2 border-border pl-2.5 text-sm text-muted-foreground">{PEDE_ADMINISTRACAO_DO_VEICULO}</p>
+      )}
       <div className="space-y-2">
         {tela.tipo === 'corrigir' && (
           <>
@@ -243,9 +252,9 @@ export function NfeRecusa({ nota, previa, pending, podeAdministrar, erro, renave
             <Button variant="outline" onClick={onVoltar} className="h-11 w-full">Fechar</Button>
           </>
         )}
-        {(tela.tipo === 'empresa' || tela.tipo === 'duplicidade' || tela.tipo === 'denegada_empresa' || tela.tipo === 'denegada') && (
+        {reenviaSemCorrecao && (
           <>
-            <Button onClick={onEmitirDeNovo} disabled={pending} className="h-11 w-full">
+            <Button onClick={onEmitirDeNovo} disabled={pending || vendedorSemCampos} className="h-11 w-full">
               {tela.tipo === 'empresa' || tela.tipo === 'duplicidade' ? `Reenviar${n ? ` nº ${n}` : ''}` : 'Emitir a nova nota'}
             </Button>
             <Button variant="outline" onClick={onVoltar} className="h-11 w-full">Fechar</Button>

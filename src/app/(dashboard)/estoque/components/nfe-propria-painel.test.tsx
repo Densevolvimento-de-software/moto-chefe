@@ -407,15 +407,18 @@ test('recusa 697 de venda com ano da nota (nf_ano_revisao), vendedor: o reenvio 
   assert.match(container.textContent ?? '', /peça à administração/)
 })
 
-test('reenvio de duplicidade, vendedor, venda que exige DIFAL: a conferência não mostra o DIFAL e manda pedir à administração (#535)', async () => {
-  const duplicidade: NotaResumo = { ...recusa478, motivoStatus: '539 - Duplicidade de NF-e' }
-  acoes = { ...acoes, previsualizarNfePropriaAction: async () => ({ ...previaSemRenave, exigeDifal: true, notas: [duplicidade] }) }
-  const { container, click } = await abrirPainel(false)
-  await click(/^Reenviar/)
-  assert.ok(!campoDifal(container, 'aliquotaInterna'), 'o campo aliquotaInterna do DIFAL não devia estar na tela')
-  assert.match(container.textContent ?? '', /Peça à administração para o RENAVE, o ano ou o DIFAL desta nota/)
-  assert.equal(botao(container, /Transmitir teste|Emitir pelo MOVA/)?.disabled, true)
-})
+// Reenvio pela tela da recusa: quem não administra não preenche RENAVE, ano nem DIFAL, então o botão espera a administração (#535).
+for (const [quem, motivo] of [['empresa', '209 - Rejeição: dado da empresa'], ['duplicidade', '539 - Duplicidade de NF-e']] as const) {
+  for (const [venda, extra] of [['exige DIFAL', { exigeDifal: true, correcao: compradorEm('SP') }], ['tem ano da nota', { nfAnoRevisao: true }]] as const) {
+    test(`reenvio de ${quem}, vendedor, venda que ${venda}: o botão de reenviar fica desabilitado e a tela manda pedir à administração (#535)`, async () => {
+      const nota: NotaResumo = { ...recusa478, motivoStatus: motivo }
+      acoes = { ...acoes, previsualizarNfePropriaAction: async () => ({ ...previaSemRenave, ...extra, notas: [nota] }) }
+      const { container } = await abrirPainel(false)
+      assert.equal(botao(container, /^Reenviar/)?.disabled, true)
+      assert.match(container.textContent ?? '', /Para o veículo, o ano da nota ou o DIFAL, peça à administração\./)
+    })
+  }
+}
 
 test('recusa 697 de venda que exige DIFAL, vendedor: o reenvio fica desabilitado e a tela manda pedir à administração (#247, #535)', async () => {
   const recusa697: NotaResumo = { ...recusa478, motivoStatus: '697 - Rejeição: alíquota interestadual inválida' }
