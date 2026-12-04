@@ -1,7 +1,7 @@
 // Filtros do Showroom (/estoque) a partir da URL. A tela e a impressão (#512) usam os
 // mesmos, para o papel sair igual ao que está filtrado na tela.
 
-const ADMINS = ['admin_geral', 'admin_socio']
+import { ehAdminDeLojas } from '@/lib/vendas-relatorio'
 
 export type ParamsShowroom = {
   status?: string; disponibilidade?: string; loja?: string; modelo?: string; cor?: string
@@ -17,7 +17,7 @@ function parseParam(v?: string): string[] {
 }
 
 export function filtrosDoShowroom(params: ParamsShowroom, quem: { papel: string; lojaId: string | null }, lojaIdsGrupo: string[]) {
-  const isAdmin = ADMINS.includes(quem.papel)
+  const isAdmin = ehAdminDeLojas(quem.papel)
   const dispValues = parseParam(params.disponibilidade)
 
   // params.loja é validado contra as lojas do grupo ativo (nunca vaza loja de

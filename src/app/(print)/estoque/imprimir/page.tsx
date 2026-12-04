@@ -2,7 +2,7 @@ import { redirect } from 'next/navigation'
 import { getUsuarioLogado } from '@/lib/auth'
 import { usuarioPodeAcessar } from '@/lib/navegacao-servidor'
 import { contaDoGrupoAtivo } from '@/lib/grupo'
-import { listarMotos } from '@/lib/queries/motos'
+import { listarMotosDoShowroom } from '@/lib/showroom-motos'
 import { precosParaImpressao } from '@/lib/queries/showroom-precos'
 import { filtrosDoShowroom, type ParamsShowroom } from '@/lib/showroom-filtros'
 import { agruparPorModelo } from '@/lib/showroom-impressao'
@@ -27,7 +27,7 @@ export default async function EstoqueImprimirPage({ searchParams }: { searchPara
     contaDoGrupoAtivo(usuario),
   ])
   const filtros = filtrosDoShowroom(params, usuario, lojaIdsDaTela)
-  const lista = await listarMotos({ ...filtros, contaId, grupoLiberado: usuario.grupoLiberado })
+  const lista = await listarMotosDoShowroom(filtros, contaId, usuario.grupoLiberado)
 
   const precos = await precosParaImpressao(usuario.papel, lista.map(m => m.id), filtros.lojaId)
   const { grupos, quantidade, total, semPreco, comValores } = agruparPorModelo(lista, precos)

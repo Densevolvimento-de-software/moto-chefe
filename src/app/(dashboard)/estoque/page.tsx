@@ -6,7 +6,8 @@ import { motos } from '@/lib/db/schema'
 import { StatusCards } from './components/status-cards'
 import { MotoTable } from './components/moto-table'
 import { EstoqueFiltros } from './components/filtros'
-import { listarMotos } from '@/lib/queries/motos'
+import { listarMotosDoShowroom } from '@/lib/showroom-motos'
+import { ehAdminDeLojas } from '@/lib/vendas-relatorio'
 import { listarDemandasComSinalAbertas } from '@/lib/queries/demandas'
 import { getUsuarioLogado, temPapel } from '@/lib/auth'
 import { usuarioPodeAcessar } from '@/lib/navegacao-servidor'
@@ -23,8 +24,6 @@ import { filtrosDoShowroom, paramsDoShowroom, type ParamsShowroom } from '@/lib/
 import { contarCardsDoShowroom } from '@/lib/showroom-contagem'
 import { lojasDaTelaDoShowroom } from '@/lib/showroom-lojas'
 import { rotularLojasDosGrupos } from '@/lib/lojas-dos-grupos-visiveis'
-
-const ADMINS = ['admin_geral', 'admin_socio']
 
 // Falha rápido em vez de pendurar até o timeout de 300s da Vercel quando o banco
 // está sem conexão livre. O throw cai no error boundary de (dashboard)/error.tsx,
@@ -45,9 +44,9 @@ export default async function EstoquePage({
   const usuario = await getUsuarioLogado()
   if (!usuarioPodeAcessar(usuario, '/estoque')) redirect('/dashboard')
 
-  const isAdmin = ADMINS.includes(usuario.papel)
+  const isAdmin = ehAdminDeLojas(usuario.papel)
 
-  // Lojas da tela e da impressão (showroom-lojas): admin segue a visão da Conta; os outros, o grupo ativo.
+  // Lojas da tela e da impressão (showroom-lojas): admin pela visão de grupos; os outros, pelo grupo ativo.
   const { lojas, ids: lojaIdsDaTela, idsDoGrupoAtivo } = await withTimeout(lojasDaTelaDoShowroom(usuario), 20000)
   const lojasOpts = rotularLojasDosGrupos(lojas.filter(l => l.ativa))
   const acessoMultiGrupo = isAdmin && await podeTransferirEntreGrupos(usuario)
@@ -60,11 +59,11 @@ export default async function EstoquePage({
   const contaId = await withTimeout(contaDoGrupoAtivo(usuario), 8000)
   const grupo = await withTimeout(getGrupoAtivo(usuario), 8000)
   const [motosList, lojasTransferencia, modelosOpts, coresOpts, usuariosOpts, mecanicosOpts] = await withTimeout(Promise.all([
-    listarMotos({ ...filtros, contaId, grupoLiberado: usuario.grupoLiberado }),
+    listarMotosDoShowroom(filtros, contaId, usuario.grupoLiberado),
     // Lojas oferecidas como destino no botão "Transferir" — igual a /transferencias,
     // o usuário com a exceção multi-grupo vê lojas de todos os grupos aqui. O filtro "Loja" é lojasOpts.
     acessoMultiGrupo ? listarLojasAtivasDaConta(usuario) : listarLojasDoGrupoAtivo(usuario),
-    contaDoGrupoAtivo(usuario).then(c => listarModelosDaConta(c)),
+    listarModelosDaConta(contaId),
     db.selectDistinct({ cor: motos.cor }).from(motos).orderBy(motos.cor),
     listarUsuariosDoGrupo(grupo.id),
     listarUsuariosDoGrupo(grupo.id, { papeis: ['mecanico'] }),
@@ -78,7 +77,7 @@ export default async function EstoquePage({
 
   // Moto marcada como vendida sem venda não volta para a lista; a busca pelo chassi só avisa (#544).
   const vendidaSemVenda = params.q?.trim()
-    ? await motoVendidaSemVendaPorChassi(await contaDoGrupoAtivo(usuario), lojaIdsDaTela, params.q)
+    ? await motoVendidaSemVendaPorChassi(contaId, lojaIdsDaTela, params.q)
     : null
 
   return (
