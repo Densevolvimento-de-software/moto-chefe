@@ -12,7 +12,7 @@ const entrada = {
   kpis: { totalVendas: 3, faturamento: 90000, estoque: 0, valorEstoque: 0, transferenciasPendentes: 0, garantiasAtivas: 0, osAbertas: 0 },
   kpisAnt: { totalVendas: 0, faturamento: 0, estoque: 0, valorEstoque: 0, transferenciasPendentes: 0, garantiasAtivas: 0, osAbertas: 0 },
   papel: 'vendedor', isVendedor: true, motoMaisVendida: { modelo: 'JET', total: 2 }, conciliacaoPendentes: 0,
-  faturamentoOS: { servicos: 0, pecas: 0 }, faixasOTE: [],
+  faturamentoOS: { servicos: 0, pecas: 0 }, faixasOTE: [], simuladorLigado: true,
   comissaoForma2: { cheio: { atual: 100000, anterior: 0 }, percentual: 1, percentualAnt: 1, baseMesAnt: 0, mesAnterior: '2026-11', dentroDoMes: true },
 }
 
