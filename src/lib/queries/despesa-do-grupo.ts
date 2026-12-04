@@ -14,7 +14,7 @@ export function despesaDoGrupo(grupoCol: AnyColumn, lojaCol: AnyColumn, grupoId:
 }
 
 /** Caixa não tem grupo_id: o grupo vem da loja. Loja de outro grupo fica de fora do recorte. */
-export function lojaDoGrupo(lojaCol: AnyColumn, grupoId: string, recorteDeLojas: string[]): SQL {
+export function lojaCaixaDoGrupo(lojaCol: AnyColumn, grupoId: string, recorteDeLojas: string[]): SQL {
   if (recorteDeLojas.length === 0) return sql`false`
   return sql`${inArray(lojaCol, recorteDeLojas)} and ${inArray(lojaCol, lojasDoGrupo(grupoId))}`
 }

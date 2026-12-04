@@ -12,7 +12,7 @@ import { taxaDaLinhaOutras } from './taxas-receita'
 import { somaCustoMotoExpr } from './custo-moto'
 import { chaveCategoria, somarDespesas, type TotalDespesas } from '@/lib/despesas-operacionais'
 import { configDespesas } from './config-despesas'
-import { despesaDoGrupo, lojaDoGrupo } from './despesa-do-grupo'
+import { despesaDoGrupo, lojaCaixaDoGrupo } from './despesa-do-grupo'
 import { categoriasDespesaDoGrupo } from '@/lib/categorias-do-grupo'
 import { grupoOuOutras, somarEntradas, taxasDaReceita, type EntradaDre, type GrupoDre, ENTRADA_VAZIA } from '@/lib/dre'
 
@@ -424,7 +424,7 @@ export async function fontesDespesaDoPeriodo(
         // lancamentos_caixa nao tem grupo_id: o recorte por bandeira vem das
         // lojas, como o /financeiro tambem faz. Sem isto, a gaveta de BH entraria
         // na despesa do Sul de Minas.
-        lojaDoGrupo(lancamentosCaixa.lojaId, grupoId, lojaIds),
+        lojaCaixaDoGrupo(lancamentosCaixa.lojaId, grupoId, lojaIds),
         gte(lancamentosCaixa.data, inicio.toISOString().slice(0, 10)),
         lt(lancamentosCaixa.data, fim.toISOString().slice(0, 10)),
       )),
