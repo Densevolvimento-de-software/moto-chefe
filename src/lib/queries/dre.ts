@@ -4,7 +4,7 @@ import {
   despesas, despesasOpenFinance,
   lancamentosCaixa,
 } from '@/lib/db/schema'
-import { and, eq, gte, inArray, isNull, lt, ne, or, sql, type AnyColumn } from 'drizzle-orm'
+import { and, eq, gte, inArray, lt, ne, sql } from 'drizzle-orm'
 import { rotuloMesCurtoAA } from '@/lib/data-venda'
 import { custoPixDaVendaExpr, pixDaOs, pixDaPeca, tarifaPixDaVendaExpr, valorLiquidoExpr } from './valor-liquido'
 import { LINHA_PIX } from '@/lib/conciliacao-cartao'
@@ -12,6 +12,7 @@ import { taxaDaLinhaOutras } from './taxas-receita'
 import { somaCustoMotoExpr } from './custo-moto'
 import { chaveCategoria, somarDespesas, type TotalDespesas } from '@/lib/despesas-operacionais'
 import { configDespesas } from './config-despesas'
+import { despesaDoGrupo, lojaDoGrupo } from './despesa-do-grupo'
 import { categoriasDespesaDoGrupo } from '@/lib/categorias-do-grupo'
 import { grupoOuOutras, somarEntradas, taxasDaReceita, type EntradaDre, type GrupoDre, ENTRADA_VAZIA } from '@/lib/dre'
 
@@ -370,8 +371,8 @@ export async function fontesDespesaDoPeriodo(
   grupoId: string, lojaIds: string[], inicio: Date, fim: Date, opcoes: { soLojas?: boolean } = {},
 ) {
   const config = await configDespesas(grupoId)
-  // A API (#326) pede só as lojas dela e a empresa geral (loja nula). Sem a opção o filtro some e o DRE lê o grupo todo.
-  const filtroLojas = (coluna: AnyColumn) => (opcoes.soLojas ? or(isNull(coluna), inArray(coluna, lojaIds)) : undefined)
+  // A API (#326) pede só as lojas dela e a empresa geral (loja nula). Sem a opção o recorte some e o DRE lê o grupo todo.
+  const recorte = opcoes.soLojas ? lojaIds : undefined
   const [banco, manuais, caixa] = await Promise.all([
     db.select({
         data: despesasOpenFinance.data,
@@ -384,8 +385,7 @@ export async function fontesDespesaDoPeriodo(
       })
       .from(despesasOpenFinance)
       .where(and(
-        eq(despesasOpenFinance.grupoId, grupoId),
-        filtroLojas(despesasOpenFinance.lojaId),
+        despesaDoGrupo(despesasOpenFinance.grupoId, despesasOpenFinance.lojaId, grupoId, recorte),
         gte(despesasOpenFinance.data, inicio),
         lt(despesasOpenFinance.data, fim),
       )),
@@ -404,8 +404,7 @@ export async function fontesDespesaDoPeriodo(
       })
       .from(despesas)
       .where(and(
-        eq(despesas.grupoId, grupoId),
-        filtroLojas(despesas.lojaId),
+        despesaDoGrupo(despesas.grupoId, despesas.lojaId, grupoId, recorte),
         gte(despesas.data, inicio.toISOString().slice(0, 10)),
         lt(despesas.data, fim.toISOString().slice(0, 10)),
         sql`NOT EXISTS (SELECT 1 FROM ${despesasOpenFinance} o WHERE o.despesa_id = ${despesas.id})`,
@@ -425,7 +424,7 @@ export async function fontesDespesaDoPeriodo(
         // lancamentos_caixa nao tem grupo_id: o recorte por bandeira vem das
         // lojas, como o /financeiro tambem faz. Sem isto, a gaveta de BH entraria
         // na despesa do Sul de Minas.
-        inArray(lancamentosCaixa.lojaId, lojaIds),
+        lojaDoGrupo(lancamentosCaixa.lojaId, grupoId, lojaIds),
         gte(lancamentosCaixa.data, inicio.toISOString().slice(0, 10)),
         lt(lancamentosCaixa.data, fim.toISOString().slice(0, 10)),
       )),

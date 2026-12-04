@@ -9,6 +9,7 @@ import { parearReemissoes } from '@/lib/reemissao-saida'
 import { eq, and, gte, lte, desc, inArray, isNull } from 'drizzle-orm'
 import { criarMedidor } from '@/lib/db-diag'
 import { rotulosDasSaidas } from '@/lib/saidas-banco'
+import { despesaDoGrupo } from '@/lib/queries/despesa-do-grupo'
 import type { GrupoDoRegistro } from '@/lib/rotulos-alvo'
 import { desdeDoSync, selecionarSumidas, dividirEmLotes, dataAposSync, cacheSaidasValido, MARGEM_SYNC_DIAS, HISTORICO_DESDE } from '@/lib/sync-incremental'
 
@@ -219,7 +220,7 @@ export async function buscarSaidasDoBanco(
     .select()
     .from(despesasOpenFinance)
     .where(and(
-      eq(despesasOpenFinance.grupoId, grupo.id),
+      despesaDoGrupo(despesasOpenFinance.grupoId, despesasOpenFinance.lojaId, grupo.id),
       gte(despesasOpenFinance.data, fromDate),
       lte(despesasOpenFinance.data, toDate),
     ))
