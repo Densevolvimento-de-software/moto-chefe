@@ -67,12 +67,16 @@ describe('lojasPermitidas', () => {
     assert.deepEqual(lojasPermitidas({ papel: 'admin_socio', lojaId: null }, doGrupo), doGrupo)
   })
 
-  test('aux_adm vê só a própria loja, mesmo com o grupo inteiro na lista', () => {
-    assert.deepEqual(lojasPermitidas({ papel: 'aux_adm', lojaId: 'loja-b' }, doGrupo), ['loja-b'])
+  test('aux_adm escolhe qualquer loja da lista do próprio grupo, como o estoque (459, 02/12)', () => {
+    assert.deepEqual(lojasPermitidas({ papel: 'aux_adm', lojaId: 'loja-b' }, doGrupo), doGrupo)
   })
 
-  test('usuário sem loja e sem papel de admin não vê nenhuma loja', () => {
-    assert.deepEqual(lojasPermitidas({ papel: 'aux_adm', lojaId: null }, doGrupo), [])
+  test('vendedor vê só a própria loja, mesmo com o grupo inteiro na lista', () => {
+    assert.deepEqual(lojasPermitidas({ papel: 'vendedor', lojaId: 'loja-b' }, doGrupo), ['loja-b'])
+  })
+
+  test('usuário sem loja e sem papel de admin nem aux_adm não vê nenhuma loja', () => {
+    assert.deepEqual(lojasPermitidas({ papel: 'vendedor', lojaId: null }, doGrupo), [])
   })
 })
 

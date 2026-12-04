@@ -93,7 +93,8 @@ export default async function VendasPage({
   // Quem não é admin nem aux_adm não escolhe loja: as origens dele são as da própria loja (abaixo).
   const usaVisao = isAdmin || usuario.papel === 'aux_adm'
   const lojasDaVisao = usaVisao ? await listarLojasDaVisao(usuario, { incluirInativas: true }) : []
-  const { permitidas: lojaIdsPermitidos } = escopoDeLojasVisiveis(usuario, lojasDaVisao)
+  const grupoAtivo = await getGrupoAtivo(usuario)
+  const { permitidas: lojaIdsPermitidos } = escopoDeLojasVisiveis(usuario, lojasDaVisao, grupoAtivo.id)
   // Aprovações e pagamento sensível seguem o grupo ativo (#473), não a lista de grupos visíveis.
   const lojaIdsGrupoAtivo = isAdmin ? await listarLojaIdsDoGrupoAtivo(usuario) : []
   // Filtro de loja: opções e escolha da URL saem de filtroDeLoja (só ativas; a URL só escolhe entre as opções).
@@ -101,19 +102,19 @@ export default async function VendasPage({
   const lojasOpts = usaVisao ? filtroLoja.opcoes : []
 
   // Origem da venda: cada linha recebe o catálogo do grupo da SUA loja (a gravação confere contra a loja da moto).
-  const grupoAtivo = await getGrupoAtivo(usuario)
   const podeForcar = await podeForcarNoGrupo(usuario.papel, grupoAtivo.id)
   const lojasDasOrigens = usaVisao ? lojasDaVisao : usuario.lojaId ? [{ id: usuario.lojaId, grupoId: grupoAtivo.id }] : []
   const origensPorLojaDaTela = await origensPorLojaDaVisao(lojasDasOrigens)
   const filtros = filtrosDaLista(params, filtroLoja.lojaIds, new Date())
   const { lojaId: lojaIdsDaConsulta, dataInicio } = filtros
   // Lista do diálogo Criar pedido: admin vê as motos do grupo ativo (spec #463, "Escopo de ações"), sem cair nas
-  // lojas de outros grupos da visão; sem loja no grupo ativo, a lista fica vazia. Quem não é admin segue a consulta.
-  const lojasDoDialogo = isAdmin ? lojaIdsGrupoAtivo : lojaIdsDaConsulta.length ? lojaIdsDaConsulta : usuario.lojaId ? [usuario.lojaId] : []
+  // lojas de outros grupos da visão; sem loja no grupo ativo, a lista fica vazia. Quem não é admin segue a loja
+  // escolhida na URL ou a própria: o padrão do filtro (todas as lojas do grupo) não entra no diálogo.
+  const lojasDoDialogo = isAdmin ? lojaIdsGrupoAtivo : filtroLoja.escolhidas.length ? filtroLoja.escolhidas : usuario.lojaId ? [usuario.lojaId] : []
 
   const [pedidos, vendasDoBanco, motosDisponiveis, modelosOpts, vendedoresOpts, aprovacoesPendentes, podeAprovarValorMinimo] = await Promise.all([
     // Contador de pedidos pendentes segue a loja escolhida (spec #463, "Os números da tela seguem a loja escolhida").
-    isAdmin ? listarTodosPedidos(filtroLoja.lojaIds) : listarPedidosPorLoja(usuario.lojaId!),
+    usaVisao ? listarTodosPedidos(filtroLoja.lojaIds) : listarPedidosPorLoja(usuario.lojaId!),
     listarVendas(filtros),
     listarMotosDisponiveisDasLojas(lojasDoDialogo),
     contaDoGrupoAtivo(usuario).then(c => listarModelosDaConta(c)),

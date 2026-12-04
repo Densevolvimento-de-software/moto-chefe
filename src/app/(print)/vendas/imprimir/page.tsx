@@ -1,7 +1,7 @@
 import { redirect } from 'next/navigation'
 import { getUsuarioLogado } from '@/lib/auth'
 import { usuarioPodeAcessar } from '@/lib/navegacao-servidor'
-import { listarLojasDaVisao } from '@/lib/grupo'
+import { getGrupoAtivo, listarLojasDaVisao } from '@/lib/grupo'
 import { escopoDeLojasVisiveis } from '@/lib/vendas-escopo'
 import { filtroDeLoja, gruposDasLojasImpressas, nomesDasLojasImpressas } from '@/lib/lojas-dos-grupos-visiveis'
 import { listarVendas } from '@/lib/queries/vendas'
@@ -23,7 +23,8 @@ export default async function VendasImprimirPage({ searchParams }: { searchParam
   const params = await searchParams
   // Mesmo escopo da lista (#473): o papel sai com as lojas que a tela mostrou, inclusive inativas.
   const lojasDaTela = await listarLojasDaVisao(usuario, { incluirInativas: true })
-  const { permitidas } = escopoDeLojasVisiveis(usuario, lojasDaTela)
+  const grupoAtivo = await getGrupoAtivo(usuario)
+  const { permitidas } = escopoDeLojasVisiveis(usuario, lojasDaTela, grupoAtivo.id)
   const filtroLoja = filtroDeLoja(lojasDaTela, permitidas, listaDoParametro(params.loja))
   const filtros = filtrosDaLista(params, filtroLoja.lojaIds, new Date())
   const lojaIds = filtros.lojaId

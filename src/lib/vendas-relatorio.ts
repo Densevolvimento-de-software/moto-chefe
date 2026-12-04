@@ -51,15 +51,17 @@ export function dataPadraoDoRelatorio(agora: Date): string {
 }
 
 // Escopo de lojas da lista de vendas e da impressão (#505): admin vê todas as lojas do grupo
-// ativo; os outros, só a própria loja. Única regra, usada pelas duas telas.
+// ativo; aux_adm escolhe qualquer loja do próprio grupo, como o estoque (459, 02/12); os outros,
+// só a própria loja. Única regra, usada pelas duas telas.
 const PAPEIS_DE_TODAS_AS_LOJAS = ['admin_geral', 'admin_socio']
+const PAPEIS_DO_GRUPO_INTEIRO = ['aux_adm']
 
 export function ehAdminDeLojas(papel: string): boolean {
   return PAPEIS_DE_TODAS_AS_LOJAS.includes(papel)
 }
 
 export function lojasPermitidas(usuario: { papel: string; lojaId: string | null }, lojaIdsGrupo: string[]): string[] {
-  if (ehAdminDeLojas(usuario.papel)) return lojaIdsGrupo
+  if (ehAdminDeLojas(usuario.papel) || PAPEIS_DO_GRUPO_INTEIRO.includes(usuario.papel)) return lojaIdsGrupo
   return usuario.lojaId ? [usuario.lojaId] : []
 }
 

@@ -4,8 +4,12 @@
 import { ehAdminDeLojas, lojasPermitidas } from '@/lib/vendas-relatorio'
 
 type Usuario = { papel: string; lojaId: string | null }
+type LojaDaVisao = { id: string; grupoId: string }
 
-export function escopoDeLojasVisiveis(usuario: Usuario, lojasDaVisao: { id: string }[]): { lojaIdsVisiveis: string[]; permitidas: string[] } {
-  const lojaIdsVisiveis = ehAdminDeLojas(usuario.papel) ? lojasDaVisao.map(l => l.id) : []
+// aux_adm recebe só as lojas do grupo ativo, não a visão inteira (459, 02/12).
+export function escopoDeLojasVisiveis(usuario: Usuario, lojasDaVisao: LojaDaVisao[], grupoAtivoId: string): { lojaIdsVisiveis: string[]; permitidas: string[] } {
+  const lojaIdsVisiveis = ehAdminDeLojas(usuario.papel) ? lojasDaVisao.map(l => l.id)
+    : usuario.papel === 'aux_adm' ? lojasDaVisao.filter(l => l.grupoId === grupoAtivoId).map(l => l.id)
+    : []
   return { lojaIdsVisiveis, permitidas: lojasPermitidas(usuario, lojaIdsVisiveis) }
 }
