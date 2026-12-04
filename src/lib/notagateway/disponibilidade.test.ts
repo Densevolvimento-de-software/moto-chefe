@@ -13,7 +13,7 @@ test('grupo sem configuração, próprio grupo, quem configura: some sem aviso',
   assert.deepEqual(await disponibilidadeDoGrupo('Grupo X', async () => null, true, false, false), { disponivel: false, ambiente: null, aviso: null })
 })
 
-test('grupo sem configuração, próprio grupo, quem não configura: some sem aviso', async () => {
+test('grupo sem configuração, próprio grupo, quem não configura e não é vendedor: some sem aviso', async () => {
   assert.deepEqual(await disponibilidadeDoGrupo('Grupo X', async () => null, false, false, false), { disponivel: false, ambiente: null, aviso: null })
 })
 
