@@ -320,7 +320,8 @@ function anosDoPedido(anos: unknown): AnosDaNota | null {
   return typeof a?.anoFabricacao === 'string' && typeof a.anoModelo === 'string' ? { anoFabricacao: a.anoFabricacao, anoModelo: a.anoModelo } : null
 }
 
-const cfgDaNota = (grupoId: string, e: Pick<Emissao, 'grupoId' | 'cfg'>) => configDaNotaExistente(grupoId, e, configNotaGateway)
+const cfgDaNota = (grupoId: string, e: Pick<Emissao, 'grupoId' | 'cfg'>, complemento: string) =>
+  configDaNotaExistente(grupoId, e, configNotaGateway, complemento)
 
 function dadosDaVenda(e: Emissao, ufEmitente: string, idExterno: string, transporte?: DadosTransporte): DadosVendaMoto {
   const v = e.venda
@@ -656,7 +657,7 @@ export async function transmitirNfePropriaAction(
     const bloqueio = motivoBloqueioNf(await situacaoNfDaVenda(e.venda.id))
     if (bloqueio) return { ok: false, error: bloqueio }
     if (e.pendencias.length) return { ok: false, error: e.pendencias.join('\n') }
-    if (!e.ficha) return { ok: false, error: 'Moto sem ficha fiscal. Preencha a ficha antes de transmitir.' }
+    if (!e.ficha) return { ok: false, error: podeOperarNfSaida(usuario.papel) ? 'Moto sem ficha fiscal. Preencha a ficha antes de transmitir.' : 'Moto sem ficha fiscal. Peça à administração.' }
     const r = conferirRenave(e.renaveExigido, renave)
     if (!r.ok) return r
     const renaveValidado = r.dados
@@ -680,7 +681,7 @@ export async function transmitirNfePropriaAction(
         notInArray(notasFiscaisSaida.status, STATUS_MORTOS),
       )).limit(1)
       if (viva) {
-        const n = await acompanhar(await cfgDaNota(viva.grupoId, e), viva.idExterno, 3)
+        const n = await acompanhar(await cfgDaNota(viva.grupoId, e, complementoDeConfiguracao(podeOperarNfSaida(usuario.papel))), viva.idExterno, 3)
         if (n) await aplicarRetorno(viva.id, n, viva.ambiente, e.venda.id, motoId)
         return { ok: true, nota: await resumoDaNota(viva.id) }
       }
@@ -692,7 +693,7 @@ export async function transmitirNfePropriaAction(
         eq(notasFiscaisSaida.status, 'Descartada'),
       ))
       for (const d of descartadas) {
-        const n = await consultarNfe(await cfgDaNota(d.grupoId, e), d.idExterno)
+        const n = await consultarNfe(await cfgDaNota(d.grupoId, e, complementoDeConfiguracao(podeOperarNfSaida(usuario.papel))), d.idExterno)
         if (!n) continue
         await aplicarRetorno(d.id, n, d.ambiente, e.venda.id, motoId)
         return { ok: true, nota: await resumoDaNota(d.id) }
