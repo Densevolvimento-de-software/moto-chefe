@@ -182,14 +182,25 @@ export async function listarOSPorMoto(motoId: string) {
 // Mecânicos atribuídos a OS destas lojas, da Conta, só ativos e com papel de mecânico (a lista de mecânicos da visão
 // também é). Traz o grupo da loja da OS, para o rótulo. O filtro de mecânico do não-sócio soma estes aos cadastrados:
 // o diálogo Abrir OS oferece o grupo inteiro, então a OS pode ter um mecânico de outra loja do grupo.
+// O grupo é o do próprio mecânico (pela loja dele), como nos cadastrados: a OS pode ter mecânico de outro grupo.
+// Sem loja, ou com loja de outra Conta, cai no grupo da loja da OS.
 export async function mecanicosComOSNasLojas(contaId: string, lojaIds: string[]) {
   if (lojaIds.length === 0) return []
+  const lojaDoMecanico  = alias(lojas, 'loja_do_mecanico')
+  const grupoDoMecanico = alias(grupos, 'grupo_do_mecanico')
   return db
-    .selectDistinct({ id: usuarios.id, nome: usuarios.nome, grupoId: grupos.id, grupoNome: grupos.nome })
+    .selectDistinct({
+      id: usuarios.id,
+      nome: usuarios.nome,
+      grupoId: sql<string>`coalesce(${grupoDoMecanico.id}, ${grupos.id})`,
+      grupoNome: sql<string>`coalesce(${grupoDoMecanico.nome}, ${grupos.nome})`,
+    })
     .from(ordensServico)
     .innerJoin(lojas,    eq(ordensServico.lojaId,   lojas.id))
     .innerJoin(grupos,   eq(lojas.grupoId,          grupos.id))
     .innerJoin(usuarios, eq(ordensServico.mecanicoId, usuarios.id))
+    .leftJoin(lojaDoMecanico,  eq(usuarios.lojaId, lojaDoMecanico.id))
+    .leftJoin(grupoDoMecanico, and(eq(lojaDoMecanico.grupoId, grupoDoMecanico.id), eq(grupoDoMecanico.contaId, contaId)))
     .leftJoin(cargos, eq(cargos.id, usuarios.cargoId))
     .where(and(
       inArray(ordensServico.lojaId, lojaIds),
