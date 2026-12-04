@@ -27,12 +27,12 @@ test('a lista unida sai em ordem de nome', () => {
   assert.deepEqual(nomes, ['Ana', 'Zé'])
 })
 
-test('quem vem repetido entre os atribuídos (um por grupo da OS) sai uma vez só', () => {
+test('quem vem repetido entre os atribuídos sai uma vez só', () => {
   const ids = juntaMecanicos([], [{ id: 'a', nome: 'a' }, { id: 'a', nome: 'a' }]).map(m => m.id)
   assert.deepEqual(ids, ['a'])
 })
 
-test('atribuído a OS sai com o grupo da loja da OS quando a visão tem mais de um grupo', () => {
+test('atribuído a OS sai com o grupo do próprio mecânico quando a visão tem mais de um grupo', () => {
   const nomes = rotulaAtribuidos([{ id: 'a', nome: 'Ana', grupoNome: 'Grupo A' }], ['g1', 'g2']).map(m => m.nome)
   assert.deepEqual(nomes, ['Ana (Grupo A)'])
 })

@@ -7,9 +7,7 @@ export type LinhaDaLoja = { id: string; nome: string; cidade: string; grupoId: s
 
 export type LinhaComGrupo = { nome: string; grupoId: string; grupoNome: string }
 
-// Regra única do nome com o grupo, para lojas (#470) e pessoas (#471). Conta por grupoId:
-// grupos.nome não é único, então dois grupos de mesmo nome são dois grupos.
-// Mais de um grupo entre as linhas: o nome leva o grupo entre parênteses. Uma função só para o formato.
+// Conta por grupoId: grupos.nome não é único, então dois grupos de mesmo nome são dois grupos.
 export function variosGruposEm(grupoIds: string[]) {
   return new Set(grupoIds).size > 1
 }
@@ -18,6 +16,8 @@ export function rotulo(nome: string, grupoNome: string, variosGrupos: boolean) {
   return variosGrupos ? `${nome} (${grupoNome})` : nome
 }
 
+// Regra única do nome com o grupo, para lojas (#470) e pessoas (#471). Mais de um grupo entre as linhas: o nome
+// leva o grupo entre parênteses; o formato fica em rotulo.
 export function rotularPorGrupo<L extends LinhaComGrupo>(linhas: L[]) {
   const variosGrupos = variosGruposEm(linhas.map(l => l.grupoId))
   return linhas.map(l => ({ ...l, nome: rotulo(l.nome, l.grupoNome, variosGrupos) }))

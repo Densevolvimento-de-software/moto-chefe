@@ -14,7 +14,7 @@ export function juntaMecanicos<A extends { id: string; nome: string }, B extends
     .sort((x, y) => x.nome.localeCompare(y.nome, 'pt-BR'))
 }
 
-// Atribuídos a OS levam o grupo da loja da OS quando a visão tem mais de um grupo, a mesma decisão dos cadastrados.
+// Atribuídos a OS levam o grupo do próprio mecânico; o rótulo aparece quando os grupos das pessoas da visão são mais de um (a regra dos cadastrados).
 export function rotulaAtribuidos<M extends { nome: string; grupoNome: string }>(mecanicos: M[], grupoIdsDaVisao: string[]): M[] {
   const variosGrupos = variosGruposEm(grupoIdsDaVisao)
   return mecanicos.map(m => ({ ...m, nome: rotulo(m.nome, m.grupoNome, variosGrupos) }))
