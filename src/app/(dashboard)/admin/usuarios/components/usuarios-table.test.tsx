@@ -15,7 +15,9 @@ const alternar = async (_id: string, ativo: boolean) => { chamadas.push(ativo ? 
 // Permissão de NF de saída (#533): o teste escolhe a resposta e pode segurar o envio para olhar o checkbox desabilitado.
 const concedidas: { id: string; ligado: boolean }[] = []
 let respostaNf: Promise<{ ok: true } | { ok: false; erro: string }> = Promise.resolve({ ok: true })
-const concederNf = async (id: string, ligado: boolean) => { concedidas.push({ id, ligado }); return respostaNf }
+// Falha da chamada (rede ou servidor): a action lança em vez de devolver { ok: false }.
+let erroNf: unknown = null
+const concederNf = async (id: string, ligado: boolean) => { concedidas.push({ id, ligado }); if (erroNf) throw erroNf; return respostaNf }
 const excluir = async () => { chamadas.push('excluir'); return { ok: true } }
 const criadas: unknown[] = []
 // Segura a resposta do envio para o teste olhar o diálogo enquanto ele está enviando.
@@ -30,6 +32,8 @@ afterEach(async () => {
   const { act } = await import('react')
   await act(async () => { for (const r of raizes.splice(0)) r.unmount() })
   document.body.innerHTML = ''
+  erroNf = null
+  respostaNf = Promise.resolve({ ok: true })
 })
 
 const gestor = (papel: string) => ({ id: 'g', papel, gruposVisiveis: [], gruposAprovacao: [], itensLiberaveis: [], aprovaPagamentoSensivel: false })
@@ -435,4 +439,25 @@ test('enquanto o envio não volta, o checkbox fica desabilitado (#533)', async (
   await act(async () => { liberar({ ok: true }) })
   assert.equal(checkboxNf()?.disabled, false)
   assert.equal(checkboxNf()?.checked, true)
+})
+
+test('falha de conexão ao alterar a NF mostra a frase de conexão, sem o texto cru (#533)', async () => {
+  erroNf = new TypeError('Failed to fetch')
+  await montar('admin_geral', [vendedorLiberado])
+  await abrirVendedor('Ana Vendas')
+  await clicar(checkboxNf())
+  const texto = dom.window.document.body.textContent ?? ''
+  assert.ok(texto.includes('Sem conexão com a internet agora. Confira a conexão e tente de novo.'), 'frase de conexão na tela')
+  assert.ok(!texto.includes('Failed to fetch'), 'o texto cru do erro não aparece')
+  assert.equal(checkboxNf()?.checked, false, 'sem resposta do servidor, o controle volta ao que estava')
+})
+
+test('falha do servidor ao alterar a NF mostra a frase do servidor, sem o texto cru (#533)', async () => {
+  erroNf = new Error('boom interno')
+  await montar('admin_geral', [vendedorLiberado])
+  await abrirVendedor('Ana Vendas')
+  await clicar(checkboxNf())
+  const texto = dom.window.document.body.textContent ?? ''
+  assert.ok(texto.includes('O servidor não conseguiu salvar agora. Tente de novo.'), 'frase do servidor na tela')
+  assert.ok(!texto.includes('boom interno'), 'o texto cru do erro não aparece')
 })

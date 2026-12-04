@@ -20,3 +20,11 @@ export function podeReceberPermissaoNfSaida(papel: string): boolean {
 export function recusaDoAlvoNfSaida(papel: string): string | null {
   return podeReceberPermissaoNfSaida(papel) ? null : MENSAGEM_SO_VENDEDOR
 }
+
+export const MENSAGEM_SEM_CONEXAO_NF = 'Sem conexão com a internet agora. Confira a conexão e tente de novo.'
+export const MENSAGEM_FALHA_SERVIDOR_NF = 'O servidor não conseguiu salvar agora. Tente de novo.'
+
+/** O navegador lança TypeError quando a rede cai antes de chegar ao servidor; falha do servidor chega como Error. */
+export function mensagemDeFalhaNfSaida(erro: unknown): string {
+  return erro instanceof TypeError ? MENSAGEM_SEM_CONEXAO_NF : MENSAGEM_FALHA_SERVIDOR_NF
+}
