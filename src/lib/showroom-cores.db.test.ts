@@ -1,6 +1,6 @@
 // Cores do filtro do Showroom: as motos da Conta nas lojas que a tela mostra (o escopo da tela, não a escolha do
 // filtro), como a lista de motos ao lado. Cor que só existe em outra Conta, ou em loja fora do escopo da tela,
-// não aparece. Dados gravados de verdade e apagados no after. Prefixo e CNPJs são deste teste (o test:db roda em paralelo).
+// não aparece. Dados gravados de verdade e apagados no after. O prefixo é deste teste (o test:db roda em paralelo).
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
@@ -40,8 +40,9 @@ after(async () => {
   await (globalThis as { __pgPool?: { end(): Promise<void> } }).__pgPool?.end()
 })
 
-test('cor que só existe na Conta B não aparece na lista de cores da Conta A', async () => {
-  const cores = await listarCoresDoShowroom(a.base.contaId, null, [a.base.lojaId, a.outro.lojaId])
+// A loja da B entra na lista da tela de propósito: só o filtro da Conta no SQL tira dela a cor da B.
+test('cor que só existe na Conta B não aparece na lista de cores da Conta A, mesmo com a loja da B na lista da tela', async () => {
+  const cores = await listarCoresDoShowroom(a.base.contaId, null, [a.base.lojaId, a.outro.lojaId, b.base.lojaId])
   assert.ok(cores.includes('VERDE-A'), 'a cor da própria Conta aparece')
   assert.ok(!cores.includes('ROXO-B'), 'a cor da Conta B não aparece')
 })
@@ -56,4 +57,11 @@ test('cor de loja do outro grupo da mesma Conta não aparece para quem vê só o
   const cores = await listarCoresDoShowroom(a.base.contaId, null, [a.base.lojaId])
   assert.ok(cores.includes('VERDE-A'), 'a cor da loja visível aparece')
   assert.ok(!cores.includes('AZUL-OUTRO'), 'a cor de loja fora do escopo da tela não aparece')
+})
+
+// Persona de grupo liberado (admin_rede): o escopo é o grupo, não a Conta, então a loja do outro grupo sai mesmo na lista.
+test('persona de grupo liberado: só as cores das lojas desse grupo, mesmo com a loja do outro grupo na lista', async () => {
+  const cores = await listarCoresDoShowroom(a.base.contaId, a.base.grupoId, [a.base.lojaId, a.outro.lojaId])
+  assert.ok(cores.includes('VERDE-A'), 'a cor da loja do grupo liberado aparece')
+  assert.ok(!cores.includes('AZUL-OUTRO'), 'a cor da loja do outro grupo da mesma Conta não aparece')
 })
