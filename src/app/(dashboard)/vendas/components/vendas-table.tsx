@@ -42,7 +42,7 @@ type Props = {
 
 const SEM_NF: readonly string[] = []
 
-const botaoGrade ='flex h-16 w-full flex-col items-center justify-center gap-1 rounded-lg border border-border text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50'
+const botaoGrade = 'flex h-16 w-full flex-col items-center justify-center gap-1 rounded-lg border border-border text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50'
 
 /**
  * Ações da venda no painel (gaveta do celular e painel do desktop): a principal (emitir NF)
