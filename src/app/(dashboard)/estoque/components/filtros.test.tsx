@@ -30,7 +30,6 @@ afterEach(async () => {
 })
 
 async function montar(props: { lojas?: { id: string; nome: string }[]; lojasEscolhidas?: string[] } = {}) {
-  const { act } = await import('react')
   const { createRoot } = await import('react-dom/client')
   const { EstoqueFiltros } = await import('./filtros')
   const container = document.createElement('div')
@@ -64,10 +63,10 @@ test('escolher Garantia leva status=em_garantia para a URL', async () => {
   assert.ok(urls.some(u => new URLSearchParams(u.split('?')[1]).get('status') === 'em_garantia'), urls.join(' | '))
 })
 
-test('chip Loja: sem escolha validada, o id pedido na URL não aparece e o campo segue com o nome vazio', async () => {
+test('chip Loja: sem escolha validada, o id pedido na URL não aparece na tela e o chip mostra o rótulo Loja', async () => {
   query = new URLSearchParams({ loja: LOJA_B })
   const { botao, container } = await montar({ lojas: [{ id: LOJA_A, nome: 'Loja A' }], lojasEscolhidas: [] })
-  assert.ok(botao('Loja'), 'o campo Loja mostra o nome vazio, não o id pedido na URL')
+  assert.ok(botao('Loja'), 'o chip mostra o rótulo Loja, não o id pedido na URL')
   assert.ok(!container.innerHTML.includes(LOJA_B), 'o id pedido na URL não vai para a tela')
 })
 
