@@ -3,7 +3,7 @@
 
 import { escolhidasDaLista } from './escolha-na-lista'
 
-export type LinhaDaLoja ={ id: string; nome: string; cidade: string; grupoId: string; grupoNome: string; ativa: boolean }
+export type LinhaDaLoja = { id: string; nome: string; cidade: string; grupoId: string; grupoNome: string; ativa: boolean }
 
 export type LinhaComGrupo = { nome: string; grupoId: string; grupoNome: string }
 
