@@ -83,13 +83,13 @@ before(() => {
 })
 after(() => modulos.forEach(m => m.restore()))
 
-async function abrirPainel() {
+async function abrirPainel(podeAdministrar = true) {
   const { createRoot } = await import('react-dom/client')
   const { NfePropriaPainel } = await import('./nfe-propria-painel')
   const container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
-  await act(async () => root!.render(createElement(NfePropriaPainel, { motoId: 'moto-teste', onVoltar: () => {}, podeAdministrar: true })))
+  await act(async () => root!.render(createElement(NfePropriaPainel, { motoId: 'moto-teste', onVoltar: () => {}, podeAdministrar })))
   const click = async (name: RegExp) => {
     const button = [...container.querySelectorAll('button')].find(element => name.test(element.textContent ?? ''))
     assert.ok(button, `Botão ${name} deve estar disponível`)
@@ -379,6 +379,14 @@ test('recusa 697 de venda que exige DIFAL: os campos aparecem, o salvar e reenvi
   await click(/^Salvar e reenviar/)
   assert.equal(chamadas.length, 1)
   assert.deepEqual(chamadas[0][5], { aliquotaInterna: '12,5', fcp: '' })
+})
+
+test('recusa 697 de venda que exige DIFAL, vendedor: o reenvio fica desabilitado e a tela manda pedir à administração (#247, #535)', async () => {
+  const recusa697: NotaResumo = { ...recusa478, motivoStatus: '697 - Rejeição: alíquota interestadual inválida' }
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => ({ ...previaSemRenave, exigeDifal: true, notas: [recusa697], correcao: compradorEm('SP') }) }
+  const { container } = await abrirPainel(false)
+  assert.equal(botao(container, /^Salvar e reenviar/)?.disabled, true)
+  assert.match(container.textContent ?? '', /peça à administração/)
 })
 
 test('correção que leva o comprador para outro estado: os campos do DIFAL aparecem antes do reenvio (#247)', async () => {
