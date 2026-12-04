@@ -113,13 +113,16 @@ test('sócio com dois grupos: o relatório traz as vendas dos dois e cada loja c
   assert.ok(html.includes(`${c.nomes.lojaA1} (${c.nomes.grupoA})`), 'a loja do grupo A sai com o grupo')
 })
 
-test('aux_adm vê só a própria loja, mesmo com a outra loja da Conta na URL', async () => {
+test('aux_adm escolhe qualquer loja do próprio grupo na URL (459, 02/12): sai só a loja escolhida; a loja de outra Conta cai no padrão', async () => {
   const c = await cenario()
   pagina.entrar(sessao(c.auxA, c.a, 'aux_adm'))
   const html = await abrir({ loja: c.a2Id })
-  assert.ok(html.includes('Cliente A1 pendente'))
-  assert.ok(!html.includes('Cliente A2 conciliada'))
-  assert.ok(html.includes(`Loja: ${c.nomes.lojaA1}`) && !html.includes(c.nomes.lojaA2))
+  assert.ok(html.includes('Cliente A2 conciliada'), 'a loja escolhida sai')
+  assert.ok(!html.includes('Cliente A1 pendente'), 'a outra loja do grupo, não escolhida, fica fora')
+  assert.ok(html.includes(`Loja: ${c.nomes.lojaA2}`))
+  const padrao = await abrir({ loja: c.b.lojaId })
+  assert.ok(padrao.includes('Cliente A1 pendente') && padrao.includes('Cliente A2 conciliada'), 'a loja da Conta B na URL cai no padrão: as lojas do grupo')
+  assert.ok(!padrao.includes(c.nomes.lojaB))
 })
 
 test('vendedor é recusado: manda para o dashboard e não recebe nenhuma venda', async () => {
@@ -186,7 +189,8 @@ test('o total bate com a soma das vendas que cada papel vê', async () => {
 
   pagina.entrar(sessao(c.auxA, c.a, 'aux_adm'))
   const aux = await abrir({})
-  assert.ok(typeof aux === 'string' && totalNaPagina(1000).test(aux))
+  // aux_adm de A vê as lojas do grupo ativo (459, 02/12): o mesmo total do sócio do grupo.
+  assert.ok(typeof aux === 'string' && totalNaPagina(3000).test(aux))
 
   pagina.entrar(sessao(c.socioB, c.b, 'admin_socio', null), undefined)
   const contaB = await abrir({})
