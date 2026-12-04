@@ -9,6 +9,7 @@ import { sql } from 'drizzle-orm'
 import { apagarContasSemeadas, semearContaBase, semearGrupo, semearLoja, semearUsuario, type Base } from '@/test/semear-conta'
 import { desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
 import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
+import { CHAVE_NF_SAIDA_VENDEDOR } from '@/lib/liberacao-gradual-lista'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -43,7 +44,7 @@ let contaA: Base
 let contaB: Base
 
 const PREFIXO = 'NFSV533'
-const CHAVE = 'nf_saida_vendedor'
+const CHAVE = CHAVE_NF_SAIDA_VENDEDOR
 const contasSemeadas: string[] = []
 const u = () => randomUUID().slice(0, 8)
 const cnpj = () => String(Math.floor(Math.random() * 1e14)).padStart(14, '0')
