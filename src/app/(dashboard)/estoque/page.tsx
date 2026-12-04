@@ -56,9 +56,11 @@ export default async function EstoquePage({
   const filtros = filtrosDoShowroom(params, usuario, lojaIdsDaTela)
   const { lojaId: lojaValues, ord, dir } = filtros
 
+  // Mesma consulta da impressão: a lista fica dentro da Conta, além da validação do lojaId (AGENTS, Multi-grupo).
+  const contaId = await withTimeout(contaDoGrupoAtivo(usuario), 8000)
   const grupo = await withTimeout(getGrupoAtivo(usuario), 8000)
   const [motosList, lojasTransferencia, modelosOpts, coresOpts, usuariosOpts, mecanicosOpts] = await withTimeout(Promise.all([
-    listarMotos(filtros),
+    listarMotos({ ...filtros, contaId, grupoLiberado: usuario.grupoLiberado }),
     // Lojas oferecidas como destino no botão "Transferir" — igual a /transferencias,
     // o usuário com a exceção multi-grupo vê lojas de todos os grupos aqui. O filtro "Loja" é lojasOpts.
     acessoMultiGrupo ? listarLojasAtivasDaConta(usuario) : listarLojasDoGrupoAtivo(usuario),
