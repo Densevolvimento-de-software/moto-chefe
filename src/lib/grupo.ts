@@ -2,7 +2,7 @@ import { cache } from 'react'
 import { cookies } from 'next/headers'
 import { db } from '@/lib/db'
 import { grupos, lojas } from '@/lib/db/schema'
-import { eq, and } from 'drizzle-orm'
+import { eq, and, inArray } from 'drizzle-orm'
 import { transferenciaEntreGruposLigada } from '@/lib/transferencia-grupos'
 import {
   aprovaEmGrupoExtra,
@@ -206,6 +206,15 @@ export async function listarLojaIdsDoGrupoAtivo(
 ): Promise<string[]> {
   const grupo = await getGrupoAtivo(usuario)
   const rows = await db.select({ id: lojas.id }).from(lojas).where(eq(lojas.grupoId, grupo.id))
+  return rows.map(r => r.id)
+}
+
+// Lojas (inclusive inativas, como listarLojaIdsDoGrupoAtivo) de todos os grupos que a pessoa vê (#473).
+// A Conta fica na regra de listarGruposVisiveis; quem chama não escolhe os grupos.
+export async function listarLojaIdsDosGruposVisiveis(usuario: UsuarioComConta, exec: Leitor = db): Promise<string[]> {
+  const grupos = await listarGruposVisiveis(usuario, undefined, exec)
+  if (grupos.length === 0) return []
+  const rows = await exec.select({ id: lojas.id }).from(lojas).where(inArray(lojas.grupoId, grupos.map(g => g.id)))
   return rows.map(r => r.id)
 }
 
