@@ -24,7 +24,7 @@ test('lista vazia devolve lista vazia', () => {
 
 const lojaInativa = (id: string, nome: string, grupoId: string, grupoNome: string) => ({ ...loja(id, nome, grupoId, grupoNome), ativa: false })
 
-test('opções do filtro: só as lojas ativas do escopo; a inativa não aparece', () => {
+test('opções do filtro: só as lojas ativas; a inativa não aparece', () => {
   const linhas = [loja('l1', 'Loja A', 'g1', 'A'), lojaInativa('l2', 'Loja fechada', 'g1', 'A')]
   assert.deepEqual(filtroDeLoja(linhas, ['l1', 'l2'], []).opcoes.map(o => o.id), ['l1'])
 })
@@ -53,4 +53,25 @@ test('loja fora do escopo, sozinha ou misturada, cai no escopo: a URL não abre 
   const linhas = [loja('l1', 'Loja A', 'g1', 'A'), loja('l9', 'Loja de outra Conta', 'g9', 'Z')]
   assert.deepEqual(filtroDeLoja(linhas, ['l1'], ['l9']).lojaIds, ['l1'])
   assert.deepEqual(filtroDeLoja(linhas, ['l1'], ['l1', 'l9']).lojaIds, ['l1'])
+})
+
+test('loja ativa fora do escopo não aparece nas opções', () => {
+  const linhas = [loja('l1', 'Loja A', 'g1', 'A'), loja('l9', 'Loja de outro grupo', 'g9', 'Z')]
+  assert.deepEqual(filtroDeLoja(linhas, ['l1'], []).opcoes.map(o => o.id), ['l1'])
+})
+
+test('o grupo entra no nome só quando a lista tem lojas de mais de um grupo', () => {
+  const linhas = [loja('l1', 'Loja A', 'g1', 'A'), loja('l9', 'Loja de outro grupo', 'g9', 'Z')]
+  assert.deepEqual(filtroDeLoja(linhas, ['l1'], []).opcoes.map(o => o.nome), ['Loja A'])
+})
+
+test('várias lojas válidas na URL valem juntas', () => {
+  const linhas = [loja('l1', 'Loja A', 'g1', 'A'), loja('l2', 'Loja B', 'g1', 'A')]
+  assert.deepEqual(filtroDeLoja(linhas, ['l1', 'l2'], ['l1', 'l2']).lojaIds, ['l1', 'l2'])
+})
+
+test('escolha inválida devolve escolhidas vazias: a tela mostra o padrão; escolha válida volta inteira', () => {
+  const linhas = [loja('l1', 'Loja A', 'g1', 'A'), lojaInativa('l2', 'Loja fechada', 'g1', 'A')]
+  assert.deepEqual(filtroDeLoja(linhas, ['l1', 'l2'], ['l2']).escolhidas, [])
+  assert.deepEqual(filtroDeLoja(linhas, ['l1', 'l2'], ['l1']).escolhidas, ['l1'])
 })

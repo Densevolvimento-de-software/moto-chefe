@@ -33,9 +33,8 @@ export default async function VendasImprimirPage({ searchParams }: { searchParam
   const linhas = filtrarPorConciliacao(vendas, listaDoParametro(params.conc))
   const total = totalDoRelatorio(linhas)
 
-  // Nomes como na tela: o grupo entra no nome quando há mais de um. A tela rotula só as ativas; a inativa vai com o nome cru.
-  const rotuladasAtivas = new Map(rotularLojasDosGrupos(lojasDaTela.filter(l => l.ativa)).map(l => [l.id, l.nome]))
-  const nomesLojas = lojasDaTela.filter(l => lojaIds.includes(l.id)).map(l => rotuladasAtivas.get(l.id) ?? l.nome)
+  // Nomes das lojas impressas: o grupo entra no nome quando essa lista tem lojas de mais de um grupo (história 38).
+  const nomesLojas = rotularLojasDosGrupos(lojasDaTela.filter(l => lojaIds.includes(l.id))).map(l => l.nome)
   const ativos = [
     `Período: ${dataPuraBr(dataInicio)}${params.ate ? ` a ${dataPuraBr(params.ate)}` : ' em diante'}`,
     nomesLojas.length ? `Loja: ${nomesLojas.join(', ')}` : null,
