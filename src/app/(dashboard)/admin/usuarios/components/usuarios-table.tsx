@@ -314,7 +314,6 @@ function FormUsuario({
             </div>
           )}
           {/* Pelo papel gravado: é ele que a action confere; a função trocada no formulário ainda não vale. */}
-          {/* Pelo papel gravado: é ele que a action confere; a função trocada no formulário ainda não vale. */}
           {podeReceberPermissaoNfSaida(inicial?.papel ?? '') && inicial?.nfSaidaLiberada && (
             <div className="sm:col-span-2">
               {caixa(emiteNf, alternarNfSaida, 'Pode emitir e ver a NF de saída', enviandoNf, {
