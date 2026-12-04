@@ -3,7 +3,7 @@ import { getUsuarioLogado } from '@/lib/auth'
 import { usuarioPodeAcessar } from '@/lib/navegacao-servidor'
 import { listarLojasDaVisao } from '@/lib/grupo'
 import { escopoDeLojasVisiveis, gruposDasLojasImpressas } from '@/lib/vendas-escopo'
-import { rotularLojasDosGrupos } from '@/lib/lojas-dos-grupos-visiveis'
+import { filtroDeLoja, nomesDasLojasImpressas } from '@/lib/lojas-dos-grupos-visiveis'
 import { listarVendas } from '@/lib/queries/vendas'
 import { dataEHoraBrt, dataPuraBr, diaBrt } from '@/lib/data-venda'
 import {
@@ -24,7 +24,8 @@ export default async function VendasImprimirPage({ searchParams }: { searchParam
   // Mesmo escopo da lista (#473): o papel sai com as lojas que a tela mostrou, inclusive inativas.
   const lojasDaTela = await listarLojasDaVisao(usuario, { incluirInativas: true })
   const { permitidas } = escopoDeLojasVisiveis(usuario, lojasDaTela)
-  const filtros = filtrosDaLista(params, permitidas, new Date())
+  const filtroLoja = filtroDeLoja(lojasDaTela, permitidas, listaDoParametro(params.loja))
+  const filtros = filtrosDaLista(params, filtroLoja.lojaIds, new Date())
   const lojaIds = filtros.lojaId
   const dataInicio = filtros.dataInicio
 
@@ -32,9 +33,8 @@ export default async function VendasImprimirPage({ searchParams }: { searchParam
   const linhas = filtrarPorConciliacao(vendas, listaDoParametro(params.conc))
   const total = totalDoRelatorio(linhas)
 
-  // Nomes como na tela: o grupo entra no nome quando há mais de um. A tela rotula só as ativas; a inativa vai com o nome cru.
-  const rotuladasAtivas = new Map(rotularLojasDosGrupos(lojasDaTela.filter(l => l.ativa)).map(l => [l.id, l.nome]))
-  const nomesLojas = lojasDaTela.filter(l => lojaIds.includes(l.id)).map(l => rotuladasAtivas.get(l.id) ?? l.nome)
+  // Mesmo nome que a tela dá a cada loja (histórias 38 e 39 da #463): o rótulo vem das opções da tela.
+  const nomesLojas = nomesDasLojasImpressas(lojasDaTela, lojaIds, filtroLoja.opcoes)
   const ativos = [
     `Período: ${dataPuraBr(dataInicio)}${params.ate ? ` a ${dataPuraBr(params.ate)}` : ' em diante'}`,
     nomesLojas.length ? `Loja: ${nomesLojas.join(', ')}` : null,

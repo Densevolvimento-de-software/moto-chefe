@@ -143,6 +143,21 @@ test('lista do card: cada sócio vê só os grupos da Conta dele; aux_adm não v
   }), Desfazer)
 })
 
+test('admin_rede na persona: a lista do card traz só o grupo liberado, não o outro grupo da Conta dona', async () => {
+  const { usuarioDaRede } = await import('@/lib/grupos-liberados')
+  await assert.rejects(db.transaction(async tx => {
+    const c = await cenario(tx)
+    await tx.execute(sql`insert into grupos (nome, cnpj, conta_id) values ('Teresina Filial', '00000000000353', ${c.socioB.contaId})`)
+    const persona = usuarioDaRede(
+      { id: c.socioA.id, papel: 'admin_rede', lojaId: null, gruposAcesso: [], gruposAprovacao: [], categorizaDespesaBanco: false, contaId: c.socioA.contaId },
+      [{ grupoId: c.grupoB, contaId: c.socioB.contaId }],
+      c.grupoB,
+    )
+    assert.deepEqual((await gruposParaLogo(persona, tx)).map(g => g.id), [c.grupoB])
+    throw new Desfazer()
+  }), Desfazer)
+})
+
 test('aux_adm é recusado mesmo no grupo da própria Conta', async () => {
   await assert.rejects(db.transaction(async tx => {
     const c = await cenario(tx)

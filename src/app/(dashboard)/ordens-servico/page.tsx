@@ -5,9 +5,9 @@ import { listarTodasOS } from '@/lib/queries/ordens-servico'
 import { getGrupoAtivo, listarLojasDaVisao, listarLojasDoGrupoAtivo } from '@/lib/grupo'
 import { listarUsuariosDaVisao, listarUsuariosDoGrupo } from '@/lib/usuarios-do-grupo'
 import { escopoDeLojasVisiveis } from '@/lib/vendas-escopo'
-import { ehAdminDeLojas, lojasDoFiltro } from '@/lib/vendas-relatorio'
+import { ehAdminDeLojas } from '@/lib/vendas-relatorio'
 import { primeiroDiaDoMesBrt } from '@/lib/data-venda'
-import { rotularLojasDosGrupos } from '@/lib/lojas-dos-grupos-visiveis'
+import { filtroDeLoja } from '@/lib/lojas-dos-grupos-visiveis'
 import { OSLista } from './components/os-lista'
 import { STATUS_OS } from './status-os'
 import { Kpi } from '@/components/kpi'
@@ -38,19 +38,19 @@ export default async function OrdensServicoPage({
   // Mesma regra de Vendas: a validação aceita lojas inativas, e o filtro mostra só as ativas.
   const lojasDaVisao = isAdmin ? await listarLojasDaVisao(usuario, { incluirInativas: true }) : []
   const { permitidas } = escopoDeLojasVisiveis(usuario, lojasDaVisao)
-  const lojaValues = lojasDoFiltro(params.loja, permitidas)
+  // Mesma regra de Vendas (filtroDeLoja): loja fora das opções da tela (inativa, de outro grupo) cai no padrão.
+  const filtroLoja = filtroDeLoja(lojasDaVisao, permitidas, parseParam(params.loja))
 
   // Escopo de loja da consulta: admin usa a seleção do filtro (ou todas as lojas que ele vê);
   // não-admin fica na própria loja. Antes o não-admin caía em listarOSPorLoja, que
   // ignorava data e loja — por isso os valores não acompanhavam os filtros.
-  const lojaScope = isAdmin ? lojaValues : (usuario.lojaId ? [usuario.lojaId] : [])
+  const lojaScope = isAdmin ? filtroLoja.lojaIds : (usuario.lojaId ? [usuario.lojaId] : [])
 
   const dataInicio = params.de  ?? primeiroDiaDoMesBrt()
   const dataFim    = params.ate ?? undefined
 
   const grupo = await getGrupoAtivo(usuario)
-  // O filtro segue a visão (#475); o diálogo "Abrir OS" segue o grupo ativo, como antes.
-  const opcoesLojasDoFiltro = isAdmin ? rotularLojasDosGrupos(lojasDaVisao.filter(l => l.ativa)).filter(l => permitidas.includes(l.id)) : []
+  // O diálogo "Abrir OS" segue o grupo ativo, como antes.
   const [recorte, mecanicosDoDialogo, lojasDoDialogo, mecanicosDoFiltro] = await Promise.all([
     listarTodasOS({ busca: params.q, lojaId: lojaScope, dataInicio, dataFim, mecanicoId: mecanicoFiltro }),
     listarUsuariosDoGrupo(grupo.id, { papeis: ['mecanico'] }),
@@ -154,7 +154,7 @@ export default async function OrdensServicoPage({
       </div>
 
       <OSFiltros
-        lojas={opcoesLojasDoFiltro}
+        lojas={filtroLoja.opcoes}
         mecanicos={mecanicosDoFiltro}
         dataInicioInicial={dataInicio}
         dataFimInicial={params.ate ?? ""}

@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import { isValidElement } from 'react'
 import { sql } from 'drizzle-orm'
 import { paginaPorConta } from '@/test/pagina-por-conta'
-import { idDoInsert, semearGrupo, semearUsuario, type Base } from '@/test/semear-conta'
+import { idDoInsert, semearGrupo, semearLoja, semearUsuario, type Base } from '@/test/semear-conta'
 
 const P = 'OSL475'
 const p = paginaPorConta(P)
@@ -152,4 +152,16 @@ test('sócio: loja de grupo da Conta A que ele não vê, na URL: cai no padrão 
 test('sócio: mecânico da Conta B na URL não traz nenhuma OS', async () => {
   const arvore = await telaDe(socioA(), A.grupoId, { mecanico: mecB })
   assert.deepEqual(osNaLista(arvore), [])
+})
+
+test('sócio: loja inativa na URL cai no padrão, igual a "Todas as lojas", e a OS dela aparece', async () => {
+  const db = p.db()
+  const lojaInativa = await semearLoja(db, A.grupoId, `${P} Loja inativa`)
+  await db.execute(sql`update lojas set ativa = false where id = ${lojaInativa}`)
+  const osInativa = await idDoInsert(db, sql`insert into ordens_servico (loja_id, aberta_por, descricao) values (${lojaInativa}, ${auxId}, 'OS sintética') returning id`)
+  const todas = osNaLista(await telaDe(socioA(), A.grupoId))
+  const comLojaInativa = await telaDe(socioA(), A.grupoId, { loja: lojaInativa })
+  assert.ok(todas.includes(osInativa), 'a OS da loja inativa aparece em "Todas as lojas"')
+  assert.deepEqual(osNaLista(comLojaInativa), todas)
+  assert.ok(!filtroLojas(comLojaInativa).some(l => l.id === lojaInativa), 'loja inativa não entra no filtro')
 })

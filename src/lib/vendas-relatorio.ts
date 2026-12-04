@@ -8,13 +8,6 @@ export function podeImprimirRelatorioVendas(papel: string): boolean {
   return PAPEIS_QUE_IMPRIMEM.includes(papel)
 }
 
-// Mesma regra da lista: a loja da URL só vale se estiver entre as que a pessoa pode ver;
-// senão, cai nas permitidas. A URL nunca abre loja de outra Conta.
-export function lojasDoFiltro(loja: string | undefined, permitidas: string[]): string[] {
-  const pedidas = listaDoParametro(loja)
-  return pedidas.length && pedidas.every(id => permitidas.includes(id)) ? pedidas : permitidas
-}
-
 export function listaDoParametro(valor?: string): string[] {
   return (valor ?? '').split(',').filter(Boolean)
 }
@@ -72,12 +65,13 @@ export function lojasPermitidas(usuario: { papel: string; lojaId: string | null 
 
 // Filtros que a lista e a impressão mandam para listarVendas. A URL é a mesma nas duas telas.
 export type ParamsDaLista = {
-  loja?: string; modelo?: string; vendedor?: string; q?: string; nf?: string; de?: string; ate?: string; conc?: string
+  modelo?: string; vendedor?: string; q?: string; nf?: string; de?: string; ate?: string; conc?: string
 }
 
-export function filtrosDaLista(params: ParamsDaLista, permitidas: string[], agora: Date) {
+// A loja vem de filtroDeLoja (lojas-dos-grupos-visiveis): uma só regra para opções e para a URL.
+export function filtrosDaLista(params: ParamsDaLista, lojaIds: string[], agora: Date) {
   return {
-    lojaId: lojasDoFiltro(params.loja, permitidas),
+    lojaId: lojaIds,
     modeloId: listaDoParametro(params.modelo),
     vendedorId: listaDoParametro(params.vendedor),
     chassiBusca: params.q,
