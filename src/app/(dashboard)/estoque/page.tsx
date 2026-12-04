@@ -86,7 +86,7 @@ export default async function EstoquePage({
         <p className="text-muted-foreground text-sm">
           {!isAdmin && usuario.lojaId
             ? `Motos da loja ${lojasOpts.find(l => l.id === usuario.lojaId)?.nome ?? ''}`
-            : 'Todas as motos do grupo'}
+            : 'Motos das lojas dos grupos que você vê.'}
         </p>
       </div>
         {/* Imprime o que está filtrado: os mesmos parâmetros da URL (#512). */}
