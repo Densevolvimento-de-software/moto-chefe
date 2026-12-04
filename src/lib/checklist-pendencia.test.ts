@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { sinalDoChecklist, sinalVisivel, type AssinaturaChecklist } from './checklist-pendencia'
+import { itensMarcadosNao, itensPendentes, sinalDoChecklist, sinalVisivel, type AssinaturaChecklist } from './checklist-pendencia'
 
 // Datas literais (Brasília = UTC-3), para o teste não depender da função que ele testa.
 const DESDE = new Date('2026-08-12T03:00:00.000Z') // 00:00 de 12/08/2026
@@ -110,4 +110,48 @@ test('liberação desligada: sem sinal para nenhum papel', () => {
 
 test('sem sinal, nada aparece mesmo com a liberação ligada', () => {
   assert.equal(visivel({ sinal: null }), null)
+})
+
+const pendentes = (assinadas: AssinaturaChecklist[], dataVenda = VENDA_DEPOIS) =>
+  itensPendentes({ desde: DESDE, dataVenda, assinadas })
+const FREIOS = 'Freios em funcionamento'
+
+test('itensMarcadosNao devolve os textos NÃO na ordem da checklist, não na ordem gravada', () => {
+  assert.deepEqual(itensMarcadosNao(respostas({ 'Buzina': 'nao', 'Chave de ignição': 'nao', 'Acelerador': 'ok' })), ['Chave de ignição', 'Buzina'])
+})
+
+test('itensMarcadosNao deixa de fora OK e NA', () => {
+  assert.deepEqual(itensMarcadosNao(respostas({ 'Ré': 'na', 'Lanterna': 'ok' })), [])
+})
+
+test('itensMarcadosNao põe no fim o texto que não está na checklist atual, como foi gravado', () => {
+  assert.deepEqual(itensMarcadosNao(respostas({ 'Item antigo': 'nao', 'Buzina': 'nao' })), ['Buzina', 'Item antigo'])
+})
+
+test('itensMarcadosNao com formato inesperado devolve lista vazia e não lança erro', () => {
+  for (const r of [null, {}, 'texto', { itens: 'x' }, { itens: null }]) {
+    assert.deepEqual(itensMarcadosNao(r), [])
+  }
+})
+
+test('itensMarcadosNao com itens em lista não conta nenhum NÃO: lista não é checklist', () => {
+  assert.deepEqual(itensMarcadosNao({ itens: ['nao'] }), [])
+})
+
+test('itensPendentes lista os textos NÃO da checklist digital assinada', () => {
+  assert.deepEqual(pendentes([digital(COM_NAO, '2026-09-02T10:00:00Z')]), [FREIOS])
+})
+
+test('itensPendentes na checklist refeita lista só os NÃO da mais recente', () => {
+  const antiga = digital(respostas({ 'Buzina': 'nao' }), '2026-09-01T10:00:00Z')
+  const nova = digital(respostas({ [FREIOS]: 'nao' }), '2026-09-05T10:00:00Z')
+  assert.deepEqual(pendentes([antiga, nova]), [FREIOS])
+})
+
+test('itensPendentes com checklist em papel mais recente não lista nada', () => {
+  assert.deepEqual(pendentes([digital(COM_NAO, '2026-09-01T10:00:00Z'), papel('2026-09-05T10:00:00Z')]), [])
+})
+
+test('itensPendentes de venda antes de 12/08 não lista nada', () => {
+  assert.deepEqual(pendentes([digital(COM_NAO, '2026-08-11T15:00:00Z')], VENDA_ANTES_DO_CORTE), [])
 })

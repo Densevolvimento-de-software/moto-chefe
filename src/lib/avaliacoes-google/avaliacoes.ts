@@ -7,6 +7,7 @@ import {
 import { cifrar, decifrar } from '@/lib/cripto'
 import { grupoNoEscopo } from '@/lib/conta'
 import { hojeBrt, inicioDoDiaBrt, mesBrt } from '@/lib/data-venda'
+import { somarMeses } from '@/lib/mes-ano'
 import { listarUsuariosDoGrupo } from '@/lib/usuarios-do-grupo'
 import {
   codigoPlacaValido, gerarCodigoPlaca, linkEscreverAvaliacao, placeIdValido, type LugarPlaces,
@@ -209,11 +210,6 @@ export type PainelAvaliacoes = {
 
 const num = (v: string | null) => (v === null ? null : Number(v))
 
-function proximoMes(mes: string): string {
-  const [a, m] = mes.split('-').map(Number)
-  return m === 12 ? `${a + 1}-01` : `${a}-${String(m + 1).padStart(2, '0')}`
-}
-
 function somar(linhas: { origem: 'nfc' | 'qr'; n: number }[]): Toques {
   const t = { nfc: 0, qr: 0 }
   for (const l of linhas) t[l.origem] += l.n
@@ -230,7 +226,7 @@ export async function painelAvaliacoes(
 
   const mes = opcoes.mes && /^\d{4}-(0[1-9]|1[0-2])$/.test(opcoes.mes) ? opcoes.mes : mesBrt(opcoes.agora)
   const inicio = inicioDoDiaBrt(`${mes}-01`).toISOString()
-  const fim = inicioDoDiaBrt(`${proximoMes(mes)}-01`).toISOString()
+  const fim = inicioDoDiaBrt(`${somarMeses(mes, 1)}-01`).toISOString()
   const doMes = and(
     eq(avaliacoesGoogleToques.grupoId, grupoId),
     gte(avaliacoesGoogleToques.criadoEm, sql`${inicio}::timestamptz`),

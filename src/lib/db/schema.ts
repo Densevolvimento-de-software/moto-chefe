@@ -110,6 +110,8 @@ export const grupos = pgTable('grupos', {
   auxAdmPodeForcarConciliacao: boolean('aux_adm_pode_forcar_conciliacao').notNull().default(true),
   // Metas individuais do vendedor (#441): só o admin_geral liga, por grupo. Desligar não apaga as metas.
   metasIndividuaisLigadas: boolean('metas_individuais_ligadas').notNull().default(false),
+  // Simulador de ganhos do vendedor (#511): ligado por padrão; só o admin_geral muda, por grupo.
+  simuladorComissaoLigado: boolean('simulador_comissao_ligado').notNull().default(true),
   contaId:            uuid('conta_id').notNull().references(() => contas.id),
 })
 
@@ -1854,6 +1856,21 @@ export const folhaRegrasComissao = pgTable('folha_regras_comissao', {
   criadoPor: uuid('criado_por').references(() => usuarios.id),
 })
 
+
+// ─── forma_comissao_grupo ────────────────────────────────────────────────────
+/**
+ * Forma da comissão de cada grupo (#511, ADR-0025), migração 0222. Uma linha por grupo e mês de vigência ('YYYY-MM',
+ * texto que ordena como data). A forma de um mês é a última linha que começou até ele; sem linha, o grupo não tem forma.
+ * Gravação só pelo src/lib/comissao-forma-banco.ts, pelo admin_geral.
+ */
+export const formaComissaoGrupo = pgTable('forma_comissao_grupo', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  grupoId: uuid('grupo_id').notNull().references(() => grupos.id),
+  vigenciaInicio: text('vigencia_inicio').notNull(),
+  forma: text('forma').notNull(),
+  criadoEm: timestamp('criado_em', { withTimezone: true }).notNull().defaultNow(),
+  criadoPor: uuid('criado_por').notNull().references(() => usuarios.id),
+}, t => [unique('forma_comissao_grupo_grupo_vigencia_key').on(t.grupoId, t.vigenciaInicio)])
 
 // ─── holerites ───────────────────────────────────────────────────────────────
 /**

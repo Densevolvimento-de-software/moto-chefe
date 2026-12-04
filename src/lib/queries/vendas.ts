@@ -6,7 +6,8 @@ import { inicioDoDiaBrt, fimDoDiaBrt } from '@/lib/data-venda'
 import { pixCobertoSql } from '@/lib/queries/pix-coberto'
 import { podeAgirNaLoja } from '@/lib/acesso-registro'
 import { vendasComCertificadoBateria } from '@/lib/queries/certificado-bateria'
-import { sinalDoChecklist, type ModoAssinatura } from '@/lib/checklist-pendencia'
+import { assinadasComData, sinalDoChecklist } from '@/lib/checklist-pendencia'
+import { checklistAssinadasDaVenda } from '@/lib/queries/checklist-assinadas'
 import type { VendaComChecklist } from '@/lib/checklist-vendas'
 import { INICIO_REGRA_DOCUMENTOS } from '@/lib/pendencias-venda'
 import { aguardandoCliente } from '@/lib/assinatura/status'
@@ -77,11 +78,7 @@ export async function listarVendas(filtros?: {
         ORDER BY (status = 'assinado') DESC, criado_em DESC LIMIT 1
       )`,
       // Respostas ficam aqui: a linha que sai leva só o sinal (checklistSinal), nunca as respostas.
-      checklistAssinadas: sql<{ modo: ModoAssinatura; respostas: unknown; assinadoEm: string }[] | null>`(
-        SELECT json_agg(json_build_object('modo', assinatura_modo, 'respostas', respostas_json, 'assinadoEm', assinado_em))
-        FROM documentos_assinatura
-        WHERE venda_id = ${vendas.id} AND tipo = 'checklist_entrega' AND status = 'assinado'
-      )`,
+      checklistAssinadas: checklistAssinadasDaVenda(vendas.id),
       nfLiberadaEm:     vendas.nfLiberadaEm,
       origemId:         vendas.origemId,
       origemDetalhe:    vendas.origemDetalhe,
@@ -123,7 +120,7 @@ export async function listarVendas(filtros?: {
     checklistSinalBruto: sinalDoChecklist({
       desde,
       dataVenda: l.dataVenda,
-      assinadas: (checklistAssinadas ?? []).map(a => ({ ...a, assinadoEm: new Date(a.assinadoEm) })),
+      assinadas: assinadasComData(checklistAssinadas),
       naoAssinada: aguardandoCliente(l.checklistStatus),
     }),
   }))

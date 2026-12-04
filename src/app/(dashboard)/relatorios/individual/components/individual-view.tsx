@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import type { DadosIndividual, VendedorIndividual } from '@/lib/queries/individual'
 import { leitura, tempoResposta } from '@/lib/individual'
 import { nomeMes, mesAnterior, formatarMes } from '@/lib/fechamento'
+import { somarMeses } from '@/lib/mes-ano'
 
 const brl = (n: number) => n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 })
 const brlk = (n: number) => 'R$ ' + Math.round(n / 1000) + ' mil'
@@ -28,7 +29,7 @@ export function IndividualView({ dados, grupo, mes }: { dados: DadosIndividual; 
   const [idx, setIdx] = useState(0)
   const ir = (ano: number, m: number) => router.push(`/relatorios/individual?mes=${formatarMes(ano, m)}`)
   const ant = mesAnterior(dados.ano, dados.mes)
-  const seg = dados.mes === 12 ? { ano: dados.ano + 1, mes: 1 } : { ano: dados.ano, mes: dados.mes + 1 }
+  const [anoSeg, mesSeg] = somarMeses(formatarMes(dados.ano, dados.mes), 1).split('-').map(Number)
   const total = dados.vendedores.length
   const v: VendedorIndividual | undefined = dados.vendedores[idx]
 
@@ -44,7 +45,7 @@ export function IndividualView({ dados, grupo, mes }: { dados: DadosIndividual; 
           <Button variant="outline" size="icon" onClick={() => ir(ant.ano, ant.mes)} aria-label="Mês anterior"><ChevronLeft size={16} /></Button>
           <input type="month" value={mes} onChange={e => { const [a, m] = e.target.value.split('-').map(Number); if (a && m) ir(a, m) }}
             className="border border-border rounded-md px-3 py-2 text-sm bg-card" />
-          <Button variant="outline" size="icon" onClick={() => ir(seg.ano, seg.mes)} aria-label="Próximo mês"><ChevronRight size={16} /></Button>
+          <Button variant="outline" size="icon" onClick={() => ir(anoSeg, mesSeg)} aria-label="Próximo mês"><ChevronRight size={16} /></Button>
           <Button variant="outline" onClick={() => window.print()} className="gap-1.5"><Printer size={15} /> Imprimir</Button>
         </div>
       </div>

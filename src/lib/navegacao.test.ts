@@ -409,6 +409,38 @@ test('definir metas individuais: grupo com a opção desligada (ou sem regra) n�
   }
 })
 
-test('o item de ligar do #441 tem rótulo próprio, para não repetir "Metas individuais" no menu', () => {
-  assert.equal(ITENS.find(i => i.id === 'metas-individuais')?.label, 'Ligar metas individuais')
+test('o item de /admin/metas-individuais tem o rótulo "Metas e comissão", diferente do "Metas individuais" de #443', () => {
+  const item = ITENS.find(i => i.id === 'metas-individuais')
+  assert.equal(item?.href, '/admin/metas-individuais')
+  assert.equal(item?.label, 'Metas e comissão')
+  assert.notEqual(item?.label, 'Metas individuais')
+})
+
+const PENDENCIAS_LIGADA = { 'pendencias-checklist': true }
+const PENDENCIAS_DESLIGADA = { 'pendencias-checklist': false }
+
+test('Pendências de checklist: admin e aux_adm veem o item com a liberação ligada', () => {
+  for (const usuario of [ADMIN_GERAL, SOCIO, AUX]) {
+    assert.ok(ids(usuario, PENDENCIAS_LIGADA).includes('pendencias-checklist'), usuario.papel)
+  }
+})
+
+test('Pendências de checklist: vendedor e mecânico não veem o item, nem com a liberação ligada', () => {
+  for (const usuario of [VENDEDOR, MECANICO]) {
+    assert.equal(ids(usuario, PENDENCIAS_LIGADA).includes('pendencias-checklist'), false, usuario.papel)
+  }
+})
+
+test('Pendências de checklist: com a liberação desligada ninguém vê o item', () => {
+  for (const usuario of [ADMIN_GERAL, SOCIO, AUX]) {
+    assert.equal(ids(usuario, PENDENCIAS_DESLIGADA).includes('pendencias-checklist'), false, usuario.papel)
+  }
+})
+
+test('Pendências de checklist: o item governa pela chave de liberação e fica fora do seletor por pessoa', () => {
+  const item = ITENS.find(i => i.id === 'pendencias-checklist')
+  assert.ok(item, 'o item deveria estar na navegação')
+  assert.equal(item.liberacao, 'pendencias_checklist')
+  assert.equal(item.regraPropria, true)
+  assert.equal(item.href, '/pendencias-checklist')
 })

@@ -8,6 +8,8 @@ import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
 import { semearContaBase, semearGrupo, semearModelo, semearUsuario, type Base } from '@/test/semear-conta'
 import { semearVendaMoto } from '@/test/semear-alvos-conciliacao'
+import { formatarMes } from '@/lib/fechamento'
+import { somarMeses } from '@/lib/mes-ano'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -322,14 +324,14 @@ test('lote: valor vazio apaga só a meta daquele vendedor no mês; o colega e o 
   await ligar(a.grupoId)
   logadoComo = admin
   // Mês seguinte (derivado do corrente de Brasília, não fixo) semeado direto no banco: a action só grava o mês corrente.
-  const seguinte = MES.mes === 12 ? { ano: MES.ano + 1, mes: 1 } : { ano: MES.ano, mes: MES.mes + 1 }
+  const [anoSeguinte, mesSeguinte] = somarMeses(formatarMes(MES.ano, MES.mes), 1).split('-').map(Number)
   await db.execute(sql`insert into metas_individuais (grupo_id, usuario_id, ano, mes, valor_meta, atualizado_por)
-    values (${a.grupoId}, ${vendedor}, ${seguinte.ano}, ${seguinte.mes}, 4000, ${admin})`)
+    values (${a.grupoId}, ${vendedor}, ${anoSeguinte}, ${mesSeguinte}, 4000, ${admin})`)
   await actions.salvarMetasIndividuaisDoMesAction(MES.ano, MES.mes, [{ usuarioId: vendedor, valor: 15000 }, { usuarioId: outroVendedor, valor: 9000 }])
   assert.deepEqual(await actions.salvarMetasIndividuaisDoMesAction(MES.ano, MES.mes, [{ usuarioId: vendedor, valor: '' }, { usuarioId: outroVendedor, valor: 9500 }]), { ok: true, dados: undefined })
   assert.equal(await metaDoMesNoBanco(a.grupoId, vendedor, MES.ano, MES.mes), null)
   assert.equal(await metaDoMesNoBanco(a.grupoId, outroVendedor, MES.ano, MES.mes), 9500)
-  assert.equal(await metaDoMesNoBanco(a.grupoId, vendedor, seguinte.ano, seguinte.mes), 4000)
+  assert.equal(await metaDoMesNoBanco(a.grupoId, vendedor, anoSeguinte, mesSeguinte), 4000)
 })
 
 test('lote: uma linha de vendedor de outra Conta recusa o lote inteiro; a linha válida do mesmo lote não grava', async () => {

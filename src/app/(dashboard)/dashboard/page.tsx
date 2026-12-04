@@ -23,7 +23,12 @@ import { PainelAtendimento } from './components/painel-atendimento'
 import { MetaMesCards } from './components/meta-mes-cards'
 import { MetaVendedorCard } from './components/meta-vendedor-card'
 import { cardDoVendedorNoMes } from '@/lib/metas-individuais-card'
-import { escopoDaTela, serieDaTendencia, type VisaoPainel } from '@/lib/dashboard-painel'
+import { escopoDaTela, liquidoDaComissaoForma2, serieDaTendencia, type VisaoPainel } from '@/lib/dashboard-painel'
+import { formaDoGrupoNoMes } from '@/lib/comissao-forma-banco'
+import { comissaoDoPainelPorForma, mesDeReferencia, mesmoPeriodoNoMesAnterior, opcoesDaBaseDaForma, percentualDaComissao, temComissaoNoPainel } from '@/lib/comissao-painel'
+import { formatarMes } from '@/lib/fechamento'
+import { regrasDeComissaoDoUsuario } from '@/lib/comissao-painel-banco'
+import { estimativaDoVendedor } from '@/lib/comissao-estimada-banco'
 import { montarMetaDoMes, hojeEmBrasilia } from '@/lib/meta-vendas'
 import { linhasMetaDoMes, vendidoNoDia } from '@/lib/queries/metas'
 import { DashboardFiltros } from './components/dashboard-filtros'
@@ -35,6 +40,7 @@ import { PedidosFabricaCard } from './components/pedidos-fabrica-card'
 import { pedidosFabricaDoGrupo } from '@/lib/queries/pedidos-fabrica'
 import { PainelIndicadores } from './components/painel-indicadores'
 import { SimuladorComissaoOTE } from './components/simulador-comissao'
+import { paramsDoSimulador } from '@/lib/simulador-comissao'
 import { GraficoFaturamentoPorDia, GraficoAcumulado, GraficoCaixaPorLoja } from './components/charts'
 import { montarSeriesFaturamento } from '@/lib/dashboard-series'
 import {
@@ -81,8 +87,26 @@ async function KpiSection({
   try {
     const hoje = hojeEmBrasilia()
     // O card vem primeiro: as consultas do cheio e da série bruta só rodam quando ele aparece (#444).
-    const cardP = isVendedor ? getGrupoAtivo(usuario).then(g => cardDoVendedorNoMes(g.id, usuario.id, hoje.ano, hoje.mes, hoje.dia)) : Promise.resolve(null)
-    const [kpis, kpisAnt, motoMaisVendida, conciliacaoPendentes, faturamentoOS, faixasOTE, config, descontos, serieBruta, serieLiquida, cardMeta, cheio, cheioAnt, liquidoVend, liquidoVendAnt] = await withTimeout(
+    const grupoDoVendedorP = isVendedor ? getGrupoAtivo(usuario) : null
+    const cardP = grupoDoVendedorP ? grupoDoVendedorP.then(g => cardDoVendedorNoMes(g.id, usuario.id, hoje.ano, hoje.mes, hoje.dia)) : Promise.resolve(null)
+    // Comissão do painel (#512): a forma e a regra são do mês do período (dia 1 até o fim dentro do mês); senão, do mês de hoje.
+    const periodoDaComissao = mesDeReferencia(filtros, formatarMes(hoje.ano, hoje.mes))
+    // Comparação do card (#512, decisão do Luis): os mesmos dias do mês anterior, com a regra e o líquido dele.
+    const mesAntDaComissao = periodoDaComissao.dentroDoMes ? mesmoPeriodoNoMesAnterior(filtros) : null
+    const filtrosMesAntDaComissao = mesAntDaComissao ? { ...filtros, dataInicio: mesAntDaComissao.dataInicio, dataFim: mesAntDaComissao.dataFim } : null
+    const formaP = grupoDoVendedorP
+      ? grupoDoVendedorP.then(g => formaDoGrupoNoMes(g.id, periodoDaComissao.mes))
+      : Promise.resolve('sem_forma' as const)
+    const regrasP = formaP.then(f => (temComissaoNoPainel(f) ? regrasDeComissaoDoUsuario(usuario.id) : []))
+    // Base da comparação: uma consulta, no período do mês anterior, na base da forma (ver opcoesDaBaseDaForma).
+    const baseMesAntP = formaP.then(f => (temComissaoNoPainel(f) && filtrosMesAntDaComissao ? getKPIs(filtrosMesAntDaComissao, opcoesDaBaseDaForma(f)) : null))
+    // Com comissão no painel, o cheio do período também aparece (1º card), com ou sem meta.
+    const cheioNecessarioP = Promise.all([cardP, formaP]).then(([c, f]) => !!c || temComissaoNoPainel(f))
+    // Forma 2 (#513): o desconto estimado das vendas de cartão ainda não conciliadas, no período e no mesmo período do
+    // mês anterior (a base do card, como baseMesAntP).
+    const estimativaP = Promise.all([grupoDoVendedorP, formaP]).then(([g, f]) => (g && f === 'forma_2' ? estimativaDoVendedor(g.id, usuario.id, filtros) : null))
+    const estimativaAntP = Promise.all([grupoDoVendedorP, formaP]).then(([g, f]) => (g && f === 'forma_2' && filtrosMesAntDaComissao ? estimativaDoVendedor(g.id, usuario.id, filtrosMesAntDaComissao) : null))
+    const [kpis, kpisAnt, motoMaisVendida, conciliacaoPendentes, faturamentoOS, faixasOTE, config, descontos, serieBruta, serieLiquida, cardMeta, cheio, cheioAnt, liquidoVend, liquidoVendAnt, forma, regras, baseMesAnt, estimativa, estimativaAnt] = await withTimeout(
       Promise.all([
         getKPIs(filtros, kpiOpts),
         getKPIs(filtrosAnt, kpiOpts),
@@ -106,16 +130,38 @@ async function KpiSection({
         // Meta individual (#444): só o vendedor, com a opção do grupo ligada e meta no mês; senão, nulo.
         cardP,
         // Faixa do vendedor com meta (#444): o cheio do período, na função do KPI, só com o card.
-        cardP.then(c => c ? getKPIs(filtros) : null),
-        cardP.then(c => c ? getKPIs(filtrosAnt) : null),
+        cheioNecessarioP.then(c => c ? getKPIs(filtros) : null),
+        cheioNecessarioP.then(c => c ? getKPIs(filtrosAnt) : null),
         // Sócio com um vendedor escolhido: o líquido dele (base da comissão), no lugar do ticket médio.
         !isVendedor && filtros.vendedorId ? getKPIs(filtros, { useLiquidoValue: true }) : Promise.resolve(null),
         !isVendedor && filtros.vendedorId ? getKPIs(filtrosAnt, { useLiquidoValue: true }) : Promise.resolve(null),
+        formaP,
+        regrasP,
+        baseMesAntP,
+        estimativaP,
+        estimativaAntP,
       ]),
       25000,
     )
     const comissaoPercentual = config ? parseFloat(config.comissaoPercentual) : 0.5
+    const percentualMes = percentualDaComissao(regras, papel, periodoDaComissao.mes)
+    // Simulador (#515): a forma e a opção ligada do grupo; a base do slider é a do card Comissão.
+    const grupoVendedor = grupoDoVendedorP ? await grupoDoVendedorP : null
+    const simulador = paramsDoSimulador({
+      isVendedor, ligado: grupoVendedor?.simuladorComissaoLigado ?? false, forma,
+      cheio: cheio?.faturamento ?? 0, liquido: liquidoDaComissaoForma2(kpis.faturamento, estimativa?.desconto ?? 0), regra: percentualMes, doCadastro: comissaoPercentual,
+    })
     const faturamentoCheio = cardMeta && cheio && cheioAnt ? { atual: cheio.faturamento, anterior: cheioAnt.faturamento } : undefined
+    const comissao = comissaoDoPainelPorForma(forma, cheio && cheioAnt
+      ? {
+          cheio: { atual: cheio.faturamento, anterior: cheioAnt.faturamento },
+          percentual: percentualMes,
+          mesAnterior: mesAntDaComissao?.mes ?? periodoDaComissao.mes,
+          percentualAnt: mesAntDaComissao ? percentualDaComissao(regras, papel, mesAntDaComissao.mes) : null,
+          baseMesAnt: baseMesAnt?.faturamento ?? 0,
+          dentroDoMes: periodoDaComissao.dentroDoMes,
+        }
+      : null)
     const serieDia = serieDaTendencia({ comCheio: !!faturamentoCheio, bruta: serieBruta, liquida: serieLiquida })
     return (
       <>
@@ -124,6 +170,8 @@ async function KpiSection({
             kpis, kpisAnt, papel, isVendedor, motoMaisVendida, conciliacaoPendentes, faturamentoOS, faixasOTE, descontos,
             faturamentoCheio,
             liquidoDoVendedor: liquidoVend && liquidoVendAnt ? { atual: liquidoVend.faturamento, anterior: liquidoVendAnt.faturamento } : undefined,
+            estimativaComissao: estimativa ? { atual: estimativa, anterior: estimativaAnt ?? { desconto: 0, vendasPendentes: 0, semTaxa: [] } } : undefined,
+            ...comissao,
           }}
           serieDia={serieDia ?? undefined}
           abaixoDaManchete={cardMeta ? (
@@ -133,9 +181,7 @@ async function KpiSection({
             </>
           ) : abaixoDaManchete}
         />
-        {isVendedor && (
-          <SimuladorComissaoOTE faixas={faixasOTE} comissaoPercentual={comissaoPercentual} valorInicial={kpis.faturamento} />
-        )}
+        {simulador && <SimuladorComissaoOTE faixas={faixasOTE} {...simulador} />}
       </>
     )
   } catch (e) {

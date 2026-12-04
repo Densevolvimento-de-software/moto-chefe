@@ -38,20 +38,19 @@ export function brutoParaReceber(liquido: number, taxa: number): number | null {
   return taxa >= 1 ? null : centavos(liquido / (1 - taxa))
 }
 
+/** Taxa do pagamento em fração, pela tabela do grupo. Null se o grupo não cadastrou a chave (≠ 0, que é taxa de 0%). */
+export function taxaDoPagamento(p: PgtoCalc, taxas: TaxasVenda): number | null {
+  if (p.tipo === 'cartao_debito') return taxas.taxasDebito['1'] ?? null
+  const tabela = TAXA_PARCELADA[p.tipo]
+  if (!tabela || !p.parcelas) return null
+  return taxas[tabela][String(p.parcelas)] ?? null
+}
+
 // Líquido que o vendedor recebe de um pagamento (após taxa da operadora/financeira)
 function liquidoDePgto(p: PgtoCalc, taxas: TaxasVenda): number {
-  const v = p.valor
-  if (SEM_TAXA.has(p.tipo)) return v
-
-  if (p.tipo === 'cartao_debito') {
-    return liquidoDoBruto(v, taxas.taxasDebito['1'] ?? 0)
-  }
-
-  if (!p.parcelas) return 0 // sem parcelas → não calculável → 0 para disparar aviso
-
-  const tabela = TAXA_PARCELADA[p.tipo]
-  if (!tabela) return v
-  return liquidoDoBruto(v, taxas[tabela][String(p.parcelas)] ?? 0)
+  if (SEM_TAXA.has(p.tipo)) return p.valor
+  if (p.tipo !== 'cartao_debito' && !p.parcelas) return 0 // sem parcelas → não calculável → 0 para disparar aviso
+  return liquidoDoBruto(p.valor, taxaDoPagamento(p, taxas) ?? 0)
 }
 
 // Soma do líquido recebido em todos os pagamentos
