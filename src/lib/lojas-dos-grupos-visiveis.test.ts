@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { filtroDeLoja, rotularLojasDosGrupos } from './lojas-dos-grupos-visiveis'
+import { filtroDeLoja, nomesDasLojasImpressas, rotularLojasDosGrupos } from './lojas-dos-grupos-visiveis'
 
 const loja = (id: string, nome: string, grupoId: string, grupoNome: string) => ({ id, nome, cidade: 'X', grupoId, grupoNome, ativa: true })
 
@@ -74,4 +74,22 @@ test('escolha inválida devolve escolhidas vazias: a tela mostra o padrão; esco
   const linhas = [loja('l1', 'Loja A', 'g1', 'A'), lojaInativa('l2', 'Loja fechada', 'g1', 'A')]
   assert.deepEqual(filtroDeLoja(linhas, ['l1', 'l2'], ['l2']).escolhidas, [])
   assert.deepEqual(filtroDeLoja(linhas, ['l1', 'l2'], ['l1']).escolhidas, ['l1'])
+})
+
+test('nomes impressos: cada loja sai com o nome da tela, com o grupo quando a tela rotula com grupo', () => {
+  const linhas = [loja('l1', 'Loja A1', 'g1', 'A1'), loja('l2', 'Loja A2', 'g2', 'A2')]
+  const opcoes = filtroDeLoja(linhas, ['l1', 'l2'], []).opcoes
+  assert.deepEqual(nomesDasLojasImpressas(linhas, ['l1', 'l2'], opcoes), ['Loja A1 (A1)', 'Loja A2 (A2)'])
+})
+
+test('nomes impressos: o nome segue a tela, não o papel: só uma loja impressa continua com o grupo que a tela mostra', () => {
+  const linhas = [loja('l1', 'Loja A1', 'g1', 'A1'), loja('l2', 'Loja A2', 'g2', 'A2')]
+  const opcoes = filtroDeLoja(linhas, ['l1', 'l2'], []).opcoes
+  assert.deepEqual(nomesDasLojasImpressas(linhas, ['l1'], opcoes), ['Loja A1 (A1)'])
+})
+
+test('nomes impressos: loja que não é opção da tela (inativa, que a URL leva ao padrão) sai com o nome cru', () => {
+  const linhas = [loja('l1', 'Loja A1', 'g1', 'A1'), lojaInativa('l2', 'Loja fechada', 'g2', 'A2')]
+  const opcoes = filtroDeLoja(linhas, ['l1', 'l2'], []).opcoes
+  assert.deepEqual(nomesDasLojasImpressas(linhas, ['l1', 'l2'], opcoes), ['Loja A1', 'Loja fechada'])
 })
