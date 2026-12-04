@@ -26,7 +26,7 @@ import { TIPOS_CARTAO, valorConciliadoManual } from '@/lib/conciliacao-status'
 import { descontosDasVendas } from '@/lib/queries/descontos'
 import { percentualDesconto, periodoAnteriorAoRegistro } from '@/lib/desconto'
 import { podeGerirConciliacao } from '@/lib/conciliacao-papeis'
-import { ehAdminDeLojas, filtrosDaLista, listaDoParametro, podeImprimirRelatorioVendas } from '@/lib/vendas-relatorio'
+import { ehAdminDeLojas, ehAuxDoGrupoInteiro, filtrosDaLista, listaDoParametro, lojasDaListaDeVendas, podeImprimirRelatorioVendas } from '@/lib/vendas-relatorio'
 import { escopoDeLojasVisiveis } from '@/lib/vendas-escopo'
 import { PrintButton } from '../relatorio-fabrica/print-button'
 
@@ -91,7 +91,7 @@ export default async function VendasPage({
 
   // Lojas da visão, lidas uma vez: o escopo da lista, o filtro de loja e as origens saem daqui.
   // Quem não é admin nem aux_adm não escolhe loja: as origens dele são as da própria loja (abaixo).
-  const usaVisao = isAdmin || usuario.papel === 'aux_adm'
+  const usaVisao = isAdmin || ehAuxDoGrupoInteiro(usuario.papel)
   const lojasDaVisao = usaVisao ? await listarLojasDaVisao(usuario, { incluirInativas: true }) : []
   const grupoAtivo = await getGrupoAtivo(usuario)
   const { permitidas: lojaIdsPermitidos } = escopoDeLojasVisiveis(usuario, lojasDaVisao, grupoAtivo.id)
@@ -100,23 +100,26 @@ export default async function VendasPage({
   // Filtro de loja: opções e escolha da URL saem de filtroDeLoja (só ativas; a URL só escolhe entre as opções).
   const filtroLoja = filtroDeLoja(lojasDaVisao, lojaIdsPermitidos, listaDoParametro(params.loja))
   const lojasOpts = usaVisao ? filtroLoja.opcoes : []
+  // Padrão do chip sem URL: a própria loja de quem não é admin. Lista e contadores seguem a escolha do chip.
+  const lojaIdPadrao = isAdmin ? null : (usuario.lojaId ?? null)
+  const lojasDaLista = lojasDaListaDeVendas(filtroLoja.escolhidas, lojaIdPadrao, filtroLoja.lojaIds)
 
   // Origem da venda: cada linha recebe o catálogo do grupo da SUA loja (a gravação confere contra a loja da moto).
   const podeForcar = await podeForcarNoGrupo(usuario.papel, grupoAtivo.id)
   const lojasDasOrigens = usaVisao ? lojasDaVisao : usuario.lojaId ? [{ id: usuario.lojaId, grupoId: grupoAtivo.id }] : []
   const origensPorLojaDaTela = await origensPorLojaDaVisao(lojasDasOrigens)
-  const filtros = filtrosDaLista(params, filtroLoja.lojaIds, new Date())
+  const filtros = filtrosDaLista(params, lojasDaLista, new Date())
   const { lojaId: lojaIdsDaConsulta, dataInicio } = filtros
   // Lista do diálogo Criar pedido: admin vê as motos do grupo ativo (spec #463, "Escopo de ações"), sem cair nas
-  // lojas de outros grupos da visão; sem loja no grupo ativo, a lista fica vazia. Quem não é admin segue a loja
-  // escolhida na URL ou a própria: o padrão do filtro (todas as lojas do grupo) não entra no diálogo.
-  const lojasDoDialogo = isAdmin ? lojaIdsGrupoAtivo : filtroLoja.escolhidas.length ? filtroLoja.escolhidas : usuario.lojaId ? [usuario.lojaId] : []
+  // lojas de outros grupos da visão; sem loja no grupo ativo, a lista fica vazia. aux_adm vê só a própria loja: o
+  // servidor recusa moto de outra. Os demais seguem a loja do chip.
+  const lojasDoDialogo = isAdmin ? lojaIdsGrupoAtivo : ehAuxDoGrupoInteiro(usuario.papel) ? (usuario.lojaId ? [usuario.lojaId] : []) : lojasDaLista
 
   const [pedidos, vendasDoBanco, motosDisponiveis, modelosOpts, vendedoresOpts, aprovacoesPendentes, podeAprovarValorMinimo] = await Promise.all([
     // Contador de pedidos pendentes segue a loja escolhida (spec #463, "Os números da tela seguem a loja escolhida").
-    usaVisao ? listarTodosPedidos(filtroLoja.lojaIds) : listarPedidosPorLoja(usuario.lojaId!),
+    usaVisao ? listarTodosPedidos(lojasDaLista) : listarPedidosPorLoja(usuario.lojaId!),
     listarVendas(filtros),
-    listarMotosDisponiveisDasLojas(lojasDoDialogo),
+    contaDoGrupoAtivo(usuario).then(c => listarMotosDisponiveisDasLojas(c, lojasDoDialogo)),
     contaDoGrupoAtivo(usuario).then(c => listarModelosDaConta(c)),
     listarUsuariosDaVisao(usuario, { papeis: PAPEIS_VENDE }),
     isAdmin ? listarAprovacoesPendentes(lojaIdsGrupoAtivo) : Promise.resolve([]),
@@ -243,7 +246,7 @@ export default async function VendasPage({
           lojas={lojasOpts}
           modelos={modelosOpts}
           vendedores={vendedoresOpts}
-          lojaIdDefault={!isAdmin ? (usuario.lojaId ?? null) : null}
+          lojaIdDefault={lojaIdPadrao}
           lojasEscolhidas={filtroLoja.escolhidas}
           chassiInicial={params.q ?? ''}
           nfInicial={params.nf ?? ''}
@@ -251,7 +254,7 @@ export default async function VendasPage({
           dataFimInicial={params.ate ?? ''}
           podeConciliacao={podeConciliacao}
         />
-        <VendasTable vendas={vendasList} papel={usuario.papel} podeForcar={podeForcar} lojasEditaveis={lojasEditaveis} vendedores={vendedoresOpts} origensPorLoja={origensPorLojaDaTela} descontos={descontos} />
+        <VendasTable vendas={vendasList} papel={usuario.papel} usuarioLojaId={usuario.lojaId ?? null} podeForcar={podeForcar} lojasEditaveis={lojasEditaveis} vendedores={vendedoresOpts} origensPorLoja={origensPorLojaDaTela} descontos={descontos} />
         {resumoDesconto && resumoDesconto.estimados > 0 && (
           <p className="text-[11px] text-muted-foreground">
             * {resumoDesconto.estimados} desconto{resumoDesconto.estimados === 1 ? '' : 's'} reconstruído{resumoDesconto.estimados === 1 ? '' : 's'} com a

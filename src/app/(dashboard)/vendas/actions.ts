@@ -1,5 +1,6 @@
 'use server'
 import { aplicarEdicaoAprovadaTx, type EdicaoPendente } from '@/lib/editar-venda-peca'
+import { podeAgirNaVendaDaLoja } from '@/lib/vendas-relatorio'
 import { auxAdmPodeForcarDaLoja } from '@/lib/conciliacao-forcar-opcao'
 import { recusaDePagamentoForcado } from '@/lib/pagamentos-gravacao'
 import { clienteSupabaseAdmin } from '@/lib/supabase/admin'
@@ -955,7 +956,7 @@ export async function cancelarVendaCompletaAction(vendaId: string, motivo: strin
   const vendaRecord = await vendaDoUsuario(usuario, eq(vendas.id, vendaId))
   if (!vendaRecord) return { ok: false as const, error: 'Venda não encontrada' }
   // O aux_adm cancela só venda da própria loja; sócio e admin, no grupo que veem (decisão do Luis, #404).
-  if (usuario.papel === 'aux_adm' && vendaRecord.lojaId !== usuario.lojaId) {
+  if (!podeAgirNaVendaDaLoja(usuario, vendaRecord.lojaId)) {
     return { ok: false as const, error: 'Sem permissão para cancelar venda de outra loja' }
   }
 

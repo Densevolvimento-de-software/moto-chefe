@@ -49,7 +49,9 @@ const BOTOES_DA_LINHA: [string, string][] = [
   ['./cancelar-venda-button', 'CancelarVendaButton'],
   ['./detalhes-venda-dialog', 'DetalhesVendaDialog'],
 ]
-for (const [caminho, nome] of BOTOES_DA_LINHA) mock.module(caminho, { namedExports: { [nome]: () => null } })
+// Garantia e cancelar guardam o id da moto ou da venda para que o teste veja em quais linhas o botão saiu.
+const botoesDesenhados: Record<string, string[]> = { GarantiaButton: [], CancelarVendaButton: [] }
+for (const [caminho, nome] of BOTOES_DA_LINHA) mock.module(caminho, { namedExports: { [nome]: (p: { motoId?: string; vendaId?: string }) => { botoesDesenhados[nome]?.push(p.motoId ?? p.vendaId ?? ''); return null } } })
 // Como o diálogo real, guarda a venda no useState da primeira montagem.
 mock.module('./editar-venda-dialog', {
   namedExports: {
@@ -66,7 +68,7 @@ const DEPOIS_DA_ANIMACAO_MS = 300
 const textoDaTela = () => document.body.textContent ?? ''
 const botaoDaNf = () => [...document.querySelectorAll('button')].find(b => b.textContent === '4512')
 
-async function montarTabela(papel: string, lojasEditaveis: ReadonlySet<string> = new Set(['admin_geral', 'admin_socio', 'aux_adm'].includes(papel) ? ['loja-1'] : [])) {
+async function montarTabela(papel: string, lojasEditaveis: ReadonlySet<string> = new Set(['admin_geral', 'admin_socio', 'aux_adm'].includes(papel) ? ['loja-1'] : []), usuarioLojaId = 'loja-1') {
   const React = (await import('react')).default
   const { act } = await import('react')
   const { createRoot } = await import('react-dom/client')
@@ -75,7 +77,7 @@ async function montarTabela(papel: string, lojasEditaveis: ReadonlySet<string> =
   document.body.appendChild(container)
   const root = createRoot(container)
   const desenhar = (vendas: VendaComDetalhes[], vendedores: { id: string; nome: string }[] = []) => act(async () => {
-    root.render(React.createElement(VendasTable, { vendas, papel, podeForcar: false, lojasEditaveis, vendedores, origensPorLoja: {} }))
+    root.render(React.createElement(VendasTable, { vendas, papel, podeForcar: false, lojasEditaveis, vendedores, origensPorLoja: {}, usuarioLojaId }))
   })
   // No desktop a NF fica no painel da venda: abre clicando na linha da tabela.
   const abrirVenda = () => act(async () => {
@@ -179,5 +181,20 @@ test('editar venda: o select traz os ativos mais a pessoa gravada nessa venda, n
   assert.equal(idsNoEditar(), 'ativa-1,desat-1')
   await t.clicarLinha(1)
   assert.equal(idsNoEditar(), 'ativa-1,desat-2')
+  await t.desmontar()
+})
+
+test('aux_adm: a venda de outra loja do grupo não mostra Garantia nem Cancelar no painel; a da própria loja mostra', async () => {
+  const t = await montarTabela('aux_adm', new Set(['loja-1', 'loja-2']), 'loja-1')
+  const deOutraLoja = { ...VENDA, id: 'venda-2', motoId: 'moto-2', lojaId: 'loja-2' }
+  await t.desenhar([VENDA, deOutraLoja])
+  botoesDesenhados.GarantiaButton.length = 0
+  botoesDesenhados.CancelarVendaButton.length = 0
+  await t.clicarLinha(1)
+  assert.ok(!botoesDesenhados.CancelarVendaButton.includes('venda-2'), 'a venda da loja irmã não tem Cancelar')
+  assert.ok(!botoesDesenhados.GarantiaButton.includes('moto-2'), 'a moto da loja irmã não tem Garantia')
+  await t.clicarLinha(0)
+  assert.ok(botoesDesenhados.CancelarVendaButton.includes('venda-1'), 'controle: a venda da própria loja tem Cancelar')
+  assert.ok(botoesDesenhados.GarantiaButton.includes('moto-1'), 'controle: a moto da própria loja tem Garantia')
   await t.desmontar()
 })

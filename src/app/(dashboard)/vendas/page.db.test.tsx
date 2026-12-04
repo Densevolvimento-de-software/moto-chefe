@@ -6,7 +6,7 @@ import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { apagarContasSemeadas, idDoInsert, semearContaBase, semearGrupo, semearUsuario, type Base } from '@/test/semear-conta'
+import { apagarContasSemeadas, idDoInsert, semearContaBase, semearGrupo, semearLoja, semearUsuario, type Base } from '@/test/semear-conta'
 import { semearContaComMotos } from '@/test/semear-motos'
 import { paginaPorConta, propsDe } from '@/test/pagina-por-conta'
 import { ordenado } from '@/test/ordenado'
@@ -139,4 +139,34 @@ test('grupo ativo sem nenhuma loja: a página abre e o diálogo Criar pedido fic
   const dialogo = propsDe(await arvore(), CriarPedidoDialog)
   assert.ok(dialogo, 'o diálogo Criar pedido está na página, sem erro de consulta')
   assert.deepEqual(dialogo.motos, [])
+})
+
+// aux_adm com uma loja irmã no grupo: sem URL, o chip e o diálogo são da própria loja; a loja irmã só entra pela URL (459).
+const auxDeA = () => ({
+  id: a.aux.id, nome: 'Aux', email: 'aux@teste.invalid', papel: 'aux_adm', lojaId: a.base.lojaId,
+  contaId: a.base.contaId, gruposAcesso: [], gruposAprovacao: [],
+})
+
+test('aux_adm sem URL: o chip e o diálogo Criar pedido são da própria loja, mesmo com a loja irmã do grupo com moto disponível', async () => {
+  const lojaIrma = await semearLoja(db, a.base.grupoId, `${P} loja irmã do aux`)
+  const motoIrma = await a.novaMoto('IRMA', lojaIrma)
+  pagina.entrar(auxDeA(), a.base.grupoId)
+  const filtro = propsDe(await arvore(), VendasFiltros)
+  assert.equal(filtro?.lojaIdDefault, a.base.lojaId, 'o padrão do chip é a própria loja')
+  const dialogo = propsDe(await arvore(), CriarPedidoDialog)
+  const ids = (dialogo?.motos as { id: string }[]).map(m => m.id)
+  assert.ok(!ids.includes(motoIrma), 'a moto da loja irmã não entra no diálogo do aux')
+  assert.ok(ids.includes(dispBase), 'controle: a moto da própria loja entra no diálogo')
+})
+
+test('aux_adm com a loja irmã na URL: o chip mostra a irmã e o diálogo continua na própria loja', async () => {
+  const lojaIrma = await semearLoja(db, a.base.grupoId, `${P} loja irmã do aux 2`)
+  const motoIrma = await a.novaMoto('IRMA2', lojaIrma)
+  pagina.entrar(auxDeA(), a.base.grupoId)
+  const comUrl = await pagina.arvoreDe(() => Pagina({ searchParams: Promise.resolve({ loja: lojaIrma }) }))
+  const filtro = propsDe(comUrl, VendasFiltros)
+  assert.deepEqual(filtro?.lojasEscolhidas, [lojaIrma], 'a escolha da URL vale no chip')
+  const dialogo = propsDe(comUrl, CriarPedidoDialog)
+  const ids = (dialogo?.motos as { id: string }[]).map(m => m.id)
+  assert.ok(!ids.includes(motoIrma), 'o servidor recusa moto de outra loja: o diálogo não a oferece')
 })

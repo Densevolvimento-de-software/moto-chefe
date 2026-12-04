@@ -15,7 +15,7 @@ import { CartoesVendas, EtapasMini, PainelVenda, SeloChecklist, data, descricaoM
 import { moeda } from '@/lib/moeda'
 import type { OrigemParaEscolher } from '@/lib/queries/origens-venda'
 import type { VendaComDetalhes } from '@/lib/queries/vendas'
-import { listaDoParametro, statusDaVenda } from '@/lib/vendas-relatorio'
+import { listaDoParametro, podeAgirNaVendaDaLoja, statusDaVenda } from '@/lib/vendas-relatorio'
 import type { DescontoDaVenda } from '@/lib/queries/descontos'
 import { PAPEIS_QUE_CANCELAM_VENDA } from '@/lib/cancelar-venda'
 import { podeGerirConciliacao } from '@/lib/conciliacao-papeis'
@@ -26,6 +26,8 @@ const podeGarantia = new Set(['admin_geral', 'admin_socio', 'aux_adm'])
 type Props = {
   vendas: VendaComDetalhes[]
   papel: string
+  /** Loja do usuário: o aux_adm age só nela (garantia e cancelar de outra loja não aparecem). */
+  usuarioLojaId: string | null
   /** Forçar e desfazer forçada (#220), decidido pela página com a opção do grupo. */
   podeForcar: boolean
   /** Lojas cujas vendas o usuário edita, pela regra do servidor (podeEditarVendaDaLoja). */
@@ -45,10 +47,14 @@ const botaoGrade = 'flex h-16 w-full flex-col items-center justify-center gap-1 
  * larga no topo e as outras numa grade igual, com o cancelar em vermelho no fim. Permissões
  * iguais às da antiga coluna de ações da tabela.
  */
-function AcoesVenda({ v, papel, podeForcar, lojasEditaveis, vendedores, origensPorLoja, descontos }: Omit<Props, 'vendas'> & { v: VendaComDetalhes }) {
+function AcoesVenda({ v, papel, usuarioLojaId, podeForcar, lojasEditaveis, vendedores, origensPorLoja, descontos }: Omit<Props, 'vendas'> & { v: VendaComDetalhes }) {
   const podeEditarVenda = lojasEditaveis.has(v.lojaId)
   const podeEmitirNf    = !v.notaFiscalSaida && podeOperarNfSaida(papel)
-  const blocos = 1 + (podeEditarVenda ? 1 : 0) + (podeGarantia.has(papel) ? 1 : 0) + (PAPEIS_QUE_CANCELAM_VENDA.has(papel) ? 1 : 0)
+  // Garantia e cancelar seguem o papel e a loja: o aux_adm age só na própria (a action recusa o resto).
+  const podeAgirAqui = podeAgirNaVendaDaLoja({ papel, lojaId: usuarioLojaId }, v.lojaId)
+  const mostraGarantia = podeGarantia.has(papel) && podeAgirAqui
+  const mostraCancelar = PAPEIS_QUE_CANCELAM_VENDA.has(papel) && podeAgirAqui
+  const blocos = 1 + (podeEditarVenda ? 1 : 0) + (mostraGarantia ? 1 : 0) + (mostraCancelar ? 1 : 0)
   return (
     <div className="space-y-2">
       {podeEmitirNf && (
@@ -79,14 +85,14 @@ function AcoesVenda({ v, papel, podeForcar, lojasEditaveis, vendedores, origensP
             gatilho={abrir => <button type="button" onClick={abrir} className={botaoGrade}><Pencil className="size-4 text-muted-foreground" /> Editar</button>}
           />
         )}
-        {podeGarantia.has(papel) && (
+        {mostraGarantia && (
           <GarantiaButton
             motoId={v.motoId}
             descricao={`${v.modelo} · ${v.cor} (${v.lojaNome})`}
             gatilho={abrir => <button type="button" onClick={abrir} className={botaoGrade}><ShieldAlert className="size-4 text-muted-foreground" /> Garantia</button>}
           />
         )}
-        {PAPEIS_QUE_CANCELAM_VENDA.has(papel) && (
+        {mostraCancelar && (
           <CancelarVendaButton
             vendaId={v.id}
             descricao={`${descricaoMoto(v)} · ${v.clienteNome}`}
