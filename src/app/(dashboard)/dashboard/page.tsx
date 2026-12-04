@@ -23,11 +23,12 @@ import { PainelAtendimento } from './components/painel-atendimento'
 import { MetaMesCards } from './components/meta-mes-cards'
 import { MetaVendedorCard } from './components/meta-vendedor-card'
 import { cardDoVendedorNoMes } from '@/lib/metas-individuais-card'
-import { escopoDaTela, serieDaTendencia, type VisaoPainel } from '@/lib/dashboard-painel'
+import { escopoDaTela, liquidoDaComissaoForma2, serieDaTendencia, type VisaoPainel } from '@/lib/dashboard-painel'
 import { formaDoGrupoNoMes } from '@/lib/comissao-forma-banco'
 import { comissaoDoPainelPorForma, mesDeReferencia, mesmoPeriodoNoMesAnterior, opcoesDaBaseDaForma, percentualDaComissao, temComissaoNoPainel } from '@/lib/comissao-painel'
 import { formatarMes } from '@/lib/fechamento'
 import { regrasDeComissaoDoUsuario } from '@/lib/comissao-painel-banco'
+import { estimativaDoVendedor } from '@/lib/comissao-estimada-banco'
 import { montarMetaDoMes, hojeEmBrasilia } from '@/lib/meta-vendas'
 import { linhasMetaDoMes, vendidoNoDia } from '@/lib/queries/metas'
 import { DashboardFiltros } from './components/dashboard-filtros'
@@ -101,7 +102,11 @@ async function KpiSection({
     const baseMesAntP = formaP.then(f => (temComissaoNoPainel(f) && filtrosMesAntDaComissao ? getKPIs(filtrosMesAntDaComissao, opcoesDaBaseDaForma(f)) : null))
     // Com comissão no painel, o cheio do período também aparece (1º card), com ou sem meta.
     const cheioNecessarioP = Promise.all([cardP, formaP]).then(([c, f]) => !!c || temComissaoNoPainel(f))
-    const [kpis, kpisAnt, motoMaisVendida, conciliacaoPendentes, faturamentoOS, faixasOTE, config, descontos, serieBruta, serieLiquida, cardMeta, cheio, cheioAnt, liquidoVend, liquidoVendAnt, forma, regras, baseMesAnt] = await withTimeout(
+    // Forma 2 (#513): o desconto estimado das vendas de cartão ainda não conciliadas, no período e no mesmo período do
+    // mês anterior (a base do card, como baseMesAntP).
+    const estimativaP = Promise.all([grupoDoVendedorP, formaP]).then(([g, f]) => (g && f === 'forma_2' ? estimativaDoVendedor(g.id, usuario.id, filtros) : null))
+    const estimativaAntP = Promise.all([grupoDoVendedorP, formaP]).then(([g, f]) => (g && f === 'forma_2' && filtrosMesAntDaComissao ? estimativaDoVendedor(g.id, usuario.id, filtrosMesAntDaComissao) : null))
+    const [kpis, kpisAnt, motoMaisVendida, conciliacaoPendentes, faturamentoOS, faixasOTE, config, descontos, serieBruta, serieLiquida, cardMeta, cheio, cheioAnt, liquidoVend, liquidoVendAnt, forma, regras, baseMesAnt, estimativa, estimativaAnt] = await withTimeout(
       Promise.all([
         getKPIs(filtros, kpiOpts),
         getKPIs(filtrosAnt, kpiOpts),
@@ -133,6 +138,8 @@ async function KpiSection({
         formaP,
         regrasP,
         baseMesAntP,
+        estimativaP,
+        estimativaAntP,
       ]),
       25000,
     )
@@ -142,7 +149,7 @@ async function KpiSection({
     const grupoVendedor = grupoDoVendedorP ? await grupoDoVendedorP : null
     const simulador = paramsDoSimulador({
       isVendedor, ligado: grupoVendedor?.simuladorComissaoLigado ?? false, forma,
-      cheio: cheio?.faturamento ?? 0, liquido: kpis.faturamento, regra: percentualMes, doCadastro: comissaoPercentual,
+      cheio: cheio?.faturamento ?? 0, liquido: liquidoDaComissaoForma2(kpis.faturamento, estimativa?.desconto ?? 0), regra: percentualMes, doCadastro: comissaoPercentual,
     })
     const faturamentoCheio = cardMeta && cheio && cheioAnt ? { atual: cheio.faturamento, anterior: cheioAnt.faturamento } : undefined
     const comissao = comissaoDoPainelPorForma(forma, cheio && cheioAnt
@@ -163,6 +170,7 @@ async function KpiSection({
             kpis, kpisAnt, papel, isVendedor, motoMaisVendida, conciliacaoPendentes, faturamentoOS, faixasOTE, descontos,
             faturamentoCheio,
             liquidoDoVendedor: liquidoVend && liquidoVendAnt ? { atual: liquidoVend.faturamento, anterior: liquidoVendAnt.faturamento } : undefined,
+            estimativaComissao: estimativa ? { atual: estimativa, anterior: estimativaAnt ?? { desconto: 0, vendasPendentes: 0, semTaxa: [] } } : undefined,
             ...comissao,
           }}
           serieDia={serieDia ?? undefined}

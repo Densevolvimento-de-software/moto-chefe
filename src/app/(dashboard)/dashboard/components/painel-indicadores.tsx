@@ -33,6 +33,7 @@ function Destaque({ m, serieDia }: { m: Manchete; serieDia?: SerieDia }) {
       <div className="min-w-0">
         <p className="text-xs font-medium text-muted-foreground">{m.rotulo}</p>
         <p className={cn('mt-0.5 truncate text-2xl font-bold tracking-tight tabular-nums sm:text-3xl', m.destaque ? 'text-primary-text' : 'text-foreground')}>{m.valor}</p>
+        {m.estimada && <p className="mt-0.5 text-xs text-warning">estimada</p>}
         {m.variacao && (
           <p className="mt-0.5 text-xs">
             <span className={`font-semibold ${COR_VARIACAO[m.variacao.sentido]}`}>{SETA[m.variacao.sentido]} {m.variacao.texto}</span>

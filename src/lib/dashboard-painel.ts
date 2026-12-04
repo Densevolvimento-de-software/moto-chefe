@@ -3,6 +3,8 @@ import { calcularPremiacao } from '@/lib/premiacao'
 import { calcularComissaoForma2, comissaoSobre, textoMesmoPeriodo, type ComissaoDaForma, type ResultadoComissao } from '@/lib/comissao-painel'
 import { fmtPercentual } from '@/lib/folha-tela'
 import { plural } from '@/lib/texto'
+import { notaDaEstimativa, type EstimativaDoPeriodo } from '@/lib/comissao-estimada'
+import { centavos } from '@/lib/centavos'
 
 // Que números o topo do dashboard mostra para cada papel (#281). Regras copiadas dos
 // cards antigos (kpi-cards.tsx); módulo puro para dar para testar sem banco.
@@ -35,11 +37,13 @@ export type EntradaPainel = {
   comissaoForma2?: ComissaoDaForma
   // Vendedor de grupo com forma 1 (#516): a comissão sobre o cheio das motos, com o cheio do mesmo período do mês anterior.
   comissaoForma1?: ComissaoDaForma
+  // Vendedor de grupo com forma 2 (#513): o desconto estimado da taxa de cartão nas vendas ainda não conciliadas, atual e no mês anterior.
+  estimativaComissao?: { atual: EstimativaDoPeriodo; anterior: EstimativaDoPeriodo }
 }
 
 export type Variacao = { sentido: 'alta' | 'baixa' | 'igual'; texto: string }
-export type Manchete = { rotulo: string; valor: string; variacao: Variacao | null; anterior: string; serie: 'valor' | 'quantidade' | null; destaque?: boolean; comparacao?: string }
-export type ItemFaixa = { rotulo: string; valor: string; destaque?: boolean }
+export type Manchete = { rotulo: string; valor: string; variacao: Variacao | null; anterior: string; serie: 'valor' | 'quantidade' | null; destaque?: boolean; comparacao?: string; estimada?: boolean }
+export type ItemFaixa = { rotulo: string; valor: string; destaque?: boolean; estimada?: boolean }
 export type FaixaComissao = { itens: ItemFaixa[]; nota: string | null }
 export type Indicador = { rotulo: string; valor: string; alerta: boolean; href?: string; dica?: string }
 
@@ -97,7 +101,7 @@ export function montarPainel(e: EntradaPainel): { manchete: Manchete[]; indicado
       }
     }
     if (e.comissaoForma2) {
-      const { card, faixa } = montarComissaoForma2(kpis, e.comissaoForma2)
+      const { card, faixa } = montarComissaoForma2(kpis, e.comissaoForma2, e.estimativaComissao)
       return {
         manchete: [semSerie(manchete('Faturamento', e.comissaoForma2.cheio.atual, e.comissaoForma2.cheio.anterior, brl, 'valor')), semSerie(motos), card],
         indicadores,
@@ -171,7 +175,8 @@ const percentualDaFaixa = (percentual: number | null): string =>
   percentual === null ? TEXTO_SEM_REGRA : `${fmtPercentual(String(percentual))}%`
 
 // Variação só com comissão do mês anterior (mesmo período): sem ela, não há comparação, e não é zero.
-function cardDaComissao(v: ResultadoComissao, mesAnterior: string): Manchete {
+// `estimada` marca o card só quando há um valor para marcar ("Sem regra" não é estimado).
+function cardDaComissao(v: ResultadoComissao, mesAnterior: string, estimada = false): Manchete {
   const comVariacao = v.situacao === 'valor' && v.comissaoAnt !== null
   return {
     rotulo: 'Comissão',
@@ -181,24 +186,39 @@ function cardDaComissao(v: ResultadoComissao, mesAnterior: string): Manchete {
     comparacao: comVariacao ? textoMesmoPeriodo(mesAnterior) : undefined,
     serie: null,
     destaque: true,
+    ...(estimada && v.situacao === 'valor' ? { estimada: true } : {}),
   }
 }
 
-function montarComissaoForma2(kpis: KPIs, c: ComissaoDaForma):{ card: Manchete; faixa: FaixaComissao } {
+const semEstimativa: EstimativaDoPeriodo = { desconto: 0, vendasPendentes: 0, semTaxa: [] }
+
+// Base líquida da comissão da forma 2: o líquido do painel menos a taxa estimada. É a mesma do card e a do simulador.
+export const liquidoDaComissaoForma2 = (faturamento: number, desconto: number): number => centavos(faturamento - desconto)
+
+// Forma 2 (#512, #513): o líquido da comissão é o líquido do painel menos a taxa estimada das vendas pendentes,
+// no período e no mesmo período do mês anterior (a base do card, `baseMesAnt`).
+function montarComissaoForma2(
+  kpis: KPIs, c: ComissaoDaForma,
+  estimativa: { atual: EstimativaDoPeriodo; anterior: EstimativaDoPeriodo } = { atual: semEstimativa, anterior: semEstimativa },
+): { card: Manchete; faixa: FaixaComissao } {
+  const { atual, anterior } = estimativa
+  const liquido = liquidoDaComissaoForma2(kpis.faturamento, atual.desconto)
   const v = calcularComissaoForma2({
-    liquido: kpis.faturamento, liquidoAnt: c.baseMesAnt, cheio: c.cheio.atual,
+    liquido, liquidoAnt: centavos(c.baseMesAnt - anterior.desconto), cheio: c.cheio.atual,
     percentual: c.percentual, percentualAnt: c.percentualAnt, dentroDoMes: c.dentroDoMes,
   })
+  const estimada = atual.vendasPendentes > 0
+  const marca = estimada ? { estimada: true } : {}
   return {
-    card: cardDaComissao(v, c.mesAnterior),
+    card: cardDaComissao(v, c.mesAnterior, estimada),
     faixa: {
       itens: [
-        { rotulo: 'Faturamento líquido', valor: brl(kpis.faturamento) },
-        { rotulo: 'Taxas de cartão', valor: brl(v.taxas) },
+        { rotulo: 'Faturamento líquido', valor: brl(liquido), ...marca },
+        { rotulo: 'Taxas de cartão', valor: brl(v.taxas), ...marca },
         { rotulo: 'Percentual da regra', valor: percentualDaFaixa(c.percentual) },
-        { rotulo: 'Comissão', valor: textoDaComissao(v), destaque: true },
+        { rotulo: 'Comissão', valor: textoDaComissao(v), destaque: true, ...(estimada && v.situacao === 'valor' ? { estimada: true } : {}) },
       ],
-      nota: notaDaComissao(v),
+      nota: [notaDaComissao(v), estimada ? notaDaEstimativa(atual) : null].filter(Boolean).join(' ') || null,
     },
   }
 }

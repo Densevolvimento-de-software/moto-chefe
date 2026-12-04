@@ -66,3 +66,77 @@ test('forma 2: sem a palavra "estimada" e sem travessão na tela', async () => {
     await desmontarPainel()
   }
 })
+
+// Venda pendente de cartão (#513): a taxa, o líquido e a comissão saem marcados "estimada", e a nota diz quantas faltam.
+const comPendente = (over: { vendasPendentes: number; semTaxa?: string[] }) => ({
+  ...entrada,
+  estimativaComissao: {
+    atual: { desconto: 1000, vendasPendentes: over.vendasPendentes, semTaxa: over.semTaxa ?? [] },
+    anterior: { desconto: 0, vendasPendentes: 0, semTaxa: [] },
+  },
+})
+
+async function montarComEntrada(e: object) {
+  const { PainelIndicadores } = await import('./painel-indicadores')
+  const { createRoot } = await import('react-dom/client')
+  const container = dom.window.document.createElement('div')
+  dom.window.document.body.appendChild(container)
+  const root = createRoot(container)
+  await act(async () => { root.render(createElement(PainelIndicadores, { entrada: e as typeof entrada })) })
+  return { container, desmontarPainel: () => act(async () => root.unmount()) }
+}
+
+const etiquetasEstimada = (container: HTMLElement) =>
+  [...container.querySelectorAll('p')].filter(p => p.textContent === 'estimada').length
+
+test('forma 2 com venda pendente: a faixa mostra o líquido e a comissão estimados, e a taxa vem com "estimada"', async () => {
+  const { container, desmontarPainel } = await montarComEntrada(comPendente({ vendasPendentes: 1 }))
+  try {
+    assert.deepEqual(paresDaFaixa(container), {
+      'Faturamento líquido': 'R$ 89.000,00',
+      'Taxas de cartão': 'R$ 11.000,00',
+      'Percentual da regra': '1,0%',
+      'Comissão': 'R$ 890,00',
+    })
+    assert.equal(etiquetasEstimada(container), 4, 'faixa (líquido, taxas, comissão) e card Comissão')
+  } finally {
+    await desmontarPainel()
+  }
+})
+
+test('forma 2 com venda pendente: a nota diz quantas vendas faltam conciliar, no singular para 1', async () => {
+  const { container, desmontarPainel } = await montarComEntrada(comPendente({ vendasPendentes: 1 }))
+  try {
+    assert.ok((container.textContent ?? '').includes('Taxa de cartão estimada em 1 venda ainda não conciliada.'))
+  } finally {
+    await desmontarPainel()
+  }
+})
+
+test('forma 2 com 2 vendas pendentes: a nota fala em plural', async () => {
+  const { container, desmontarPainel } = await montarComEntrada(comPendente({ vendasPendentes: 2 }))
+  try {
+    assert.ok((container.textContent ?? '').includes('Taxa de cartão estimada em 2 vendas ainda não conciliadas.'))
+  } finally {
+    await desmontarPainel()
+  }
+})
+
+test('forma 2 sem venda pendente: sem "estimada" e sem nota', async () => {
+  const { container, desmontarPainel } = await montarComEntrada(comPendente({ vendasPendentes: 0 }))
+  try {
+    assert.equal(etiquetasEstimada(container), 0)
+    assert.ok(!(container.textContent ?? '').includes('Taxa de cartão estimada'))
+  } finally {
+    await desmontarPainel()
+  }
+})
+
+test('forma 2 com parcela sem taxa cadastrada: a nota diz a parcela e que essas vendas ficam pelo valor cheio', async () => {
+  const { container, desmontarPainel } = await montarComEntrada(comPendente({ vendasPendentes: 1, semTaxa: ['13 parcelas'] }))
+  try {
+    assert.ok((container.textContent ?? '').includes('Taxa não cadastrada para 13 parcelas; essas vendas ficam pelo valor cheio.'))
+  } finally {
+    await desmontarPainel()
+  }
+})

@@ -13,6 +13,7 @@ export function FaixaConta({ itens, nota }: { itens: ItemFaixa[]; nota?: string 
           <div key={item.rotulo} className="min-w-0 sm:px-4 sm:first:pl-0 sm:last:pr-0">
             <dt className="text-xs text-muted-foreground">{item.rotulo}</dt>
             <dd className={cn('text-sm font-semibold tabular-nums', item.destaque ? 'text-primary-text' : 'text-foreground')}>{item.valor}</dd>
+            {item.estimada && <p className="text-xs text-warning">estimada</p>}
           </div>
         ))}
       </dl>
