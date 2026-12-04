@@ -146,7 +146,7 @@ test('nenhuma loja impressa: o cabeçalho fica sem grupo', () => {
   assert.equal(gruposDasLojasImpressas(lojasDeGrupos, []), '')
 })
 
-test('cabeçalho sem grupo e com loja: sai o separador, como a Vendas da dev', () => {
+test('cabeçalho sem grupo e com loja: o separador fica na frente do nome da loja', () => {
   assert.equal(cabecalhoDasLojasImpresso('', ['Loja 1']), ' · Loja 1')
 })
 

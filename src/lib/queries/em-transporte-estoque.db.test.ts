@@ -62,7 +62,7 @@ async function showroom(params: Record<string, string>, lojasDoGrupo: string[], 
   const { montarListaDoShowroom } = await import('@/lib/showroom-motos')
   const { filtroDeLoja } = await import('@/lib/lojas-dos-grupos-visiveis')
   const { contarCardsDoShowroom } = await import('@/lib/showroom-contagem')
-  // As lojas do grupo entram como linhas montadas à mão, e o filtroDeLoja é chamado aqui, no teste: prova o que a consulta faz com essa escolha, não a tela.
+  // As lojas do grupo entram como linhas montadas à mão, e o filtroDeLoja é chamado aqui, no teste: prova o que a consulta faz com essa escolha, não a tela. A tela lê o grupo ativo do cookie (getGrupoAtivo), e este teste não simula a sessão; a tela com montarShowroom fica em showroom-lojas.db.test.ts.
   const linhas = lojasDoGrupo.map(id => ({ id, nome: id, cidade: '', grupoId: 'grupo-da-tela', grupoNome: 'Grupo', ativa: true }))
   const { listaDoParametro } = await import('@/lib/vendas-relatorio')
   const escolha = filtroDeLoja(linhas, lojasDoGrupo, listaDoParametro(params.loja))

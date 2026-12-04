@@ -26,17 +26,17 @@ before(async () => {
 
 const pagina = () => Page({ searchParams: Promise.resolve({}) })
 
-test('admin_geral: o cabeçalho diz "Motos do grupo" com o nome do grupo ativo', async () => {
+test('admin_geral: o subtítulo da tela do Estoque diz "Motos do grupo" com o nome do grupo ativo', async () => {
   const html = await p.renderizarComo(pagina, A, 'admin_geral', 'geral')
   assert.ok(html.includes(`Motos do grupo ${nomeDoGrupo}`), `cabeçalho do admin_geral sem o nome do grupo ativo: "${nomeDoGrupo}"`)
 })
 
-test('admin_socio: o cabeçalho segue o texto da visão de grupos', async () => {
+test('admin_socio: o subtítulo da tela do Estoque segue o texto da visão de grupos', async () => {
   const html = await p.renderizarComo(pagina, A, 'admin_socio', 'socio')
   assert.ok(html.includes('Motos das lojas dos grupos que você vê.'))
 })
 
-test('aux_adm: o cabeçalho diz a loja própria', async () => {
+test('aux_adm: o subtítulo da tela do Estoque diz a loja própria', async () => {
   const html = await p.renderizarComo(pagina, A, 'aux_adm', 'aux')
   assert.ok(html.includes(`Motos da loja ${nomeDaLoja}`))
 })

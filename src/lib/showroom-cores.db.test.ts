@@ -53,7 +53,7 @@ test('a Conta B vê a cor da própria loja; a loja da Conta A não está na list
   assert.ok(!cores.includes('VERDE-A'), 'a cor da loja da Conta A não aparece: a loja não está na lista da tela')
 })
 
-test('cor de loja do outro grupo da mesma Conta não aparece para quem vê só o grupo A', async () => {
+test('o escopo da tela passado à lista não traz a cor de loja do outro grupo, mesmo da mesma Conta', async () => {
   const cores = await listarCoresDoShowroom(a.base.contaId, null, [a.base.lojaId])
   assert.ok(cores.includes('VERDE-A'), 'a cor da loja visível aparece')
   assert.ok(!cores.includes('AZUL-OUTRO'), 'a cor de loja fora do escopo da tela não aparece')

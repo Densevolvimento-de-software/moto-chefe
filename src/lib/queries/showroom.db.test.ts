@@ -85,7 +85,7 @@ test('impressão do Showroom: a Conta B não imprime motos da Conta A, nem pedin
   const { montarListaDoShowroom } = await import('@/lib/showroom-motos')
   const { filtroDeLoja } = await import('@/lib/lojas-dos-grupos-visiveis')
   const lojasDoGrupoB = [lojaB]
-  // Linhas visíveis da B montadas à mão. O teste prova que a loja da A pedida na URL não passa do filtroDeLoja: a impressão da B cai no escopo dela.
+  // Linhas visíveis da B montadas à mão, porque a tela lê o grupo ativo do cookie (getGrupoAtivo), que este teste não simula; a tela com montarShowroom fica em showroom-lojas.db.test.ts. O teste prova que a loja da A pedida na URL não passa do filtroDeLoja: a impressão da B cai no escopo dela.
   const linhasVisiveisDaB = [{ id: lojaB, nome: 'Loja Showroom 512 B', cidade: 'C', grupoId: 'grupo-b', grupoNome: 'Grupo B', ativa: true }]
   const escolhaDaB = filtroDeLoja(linhasVisiveisDaB, lojasDoGrupoB, [lojaId])
   for (const quem of [{ papel: 'admin_socio', lojaId: null }, { papel: 'vendedor', lojaId: lojaB }]) {

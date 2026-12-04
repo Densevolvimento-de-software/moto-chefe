@@ -86,6 +86,7 @@ test('sem loja na URL, dois grupos: o cabeçalho traz os dois grupos e cada loja
   const cab = cabecalho(html)
   assert.ok(cab?.includes(c.nomes.grupoA) && cab?.includes(c.nomes.grupoG2), cab)
   assert.ok(html.includes(`${c.nomes.lojaG2} (${c.nomes.grupoG2})`), 'a loja do segundo grupo sai com o grupo')
+  assert.ok(html.includes(`${c.nomes.lojaA1} (${c.nomes.grupoA})`), 'a loja do grupo A sai com o grupo')
 })
 
 test('com loja na URL, dois grupos: o cabeçalho traz o grupo da loja impressa, não o grupo ativo', async () => {
