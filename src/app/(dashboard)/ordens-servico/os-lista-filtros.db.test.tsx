@@ -343,7 +343,7 @@ test('sócio de A: mecânico de grupo da Conta A que o sócio não vê, atribuí
   assert.ok(entrada.nome.endsWith(`(${nomeDoGrupoC})`), `rótulo sem o grupo do próprio mecânico: "${entrada.nome}"`)
 })
 
-test('admin_geral: mecânico de outro grupo atribuído a OS da loja própria sai com o grupo dele, e o homônimo do grupo ativo também', async () => {
+test('admin_geral: mecânico de outro grupo atribuído a OS de loja do grupo ativo sai com o grupo dele, e o homônimo também', async () => {
   const db = p.db()
   const nomeDoGrupoA = (await execRows(sql`select nome from grupos where id = ${A.grupoId}`))[0].nome
   const homonimoA = await semearUsuario(db, A, { papel: 'mecanico', rotulo: 'homonimoA', nomeDoUsuario: 'Homônimo', comConta: true })
