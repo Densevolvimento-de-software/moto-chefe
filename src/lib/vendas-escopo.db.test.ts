@@ -8,6 +8,7 @@ import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
 import { apagarContasSemeadas, idDoInsert, semearUsuario } from '@/test/semear-conta'
 import { semearContaComMotos } from '@/test/semear-motos'
+import { ordenado } from '@/test/ordenado'
 import { PAPEIS_VENDE } from '@/lib/papeis-vende'
 import { rotularLojasDosGrupos } from '@/lib/lojas-dos-grupos-visiveis'
 
@@ -22,7 +23,6 @@ process.env.DATABASE_URL = url
 const mocks = [mock.module('next/headers', { namedExports: { cookies: async () => ({ get: () => undefined }) } })]
 
 const P = 'VE473'
-const ordenado = (ids: string[]) => [...ids].sort()
 
 let db: typeof import('@/lib/db')['db']
 let listarLojasDaVisao: typeof import('@/lib/grupo')['listarLojasDaVisao']

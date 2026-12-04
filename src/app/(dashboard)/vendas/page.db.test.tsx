@@ -9,6 +9,7 @@ import { sql } from 'drizzle-orm'
 import { apagarContasSemeadas, idDoInsert, semearContaBase, semearGrupo, semearUsuario, type Base } from '@/test/semear-conta'
 import { semearContaComMotos } from '@/test/semear-motos'
 import { paginaPorConta, propsDe } from '@/test/pagina-por-conta'
+import { ordenado } from '@/test/ordenado'
 
 const P = 'VPG473'
 
@@ -79,8 +80,6 @@ const socioDeA = () => ({
 
 const html = (params: Record<string, string>) => pagina.renderizarSessao(() => Pagina({ searchParams: Promise.resolve(params) }))
 const arvore = () => pagina.arvoreDe(() => Pagina({ searchParams: Promise.resolve({}) }))
-
-const ordenado = (xs: string[]) => [...xs].sort()
 
 // Nome da loja com o grupo, como a tela mostra quando a Conta tem dois grupos; os nomes saem do banco.
 async function nomesComGrupo(lojaIds: string[]): Promise<string[]> {
