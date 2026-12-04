@@ -358,6 +358,17 @@ test('trocar a loja que zera a permissão grava nf_saida_revogada no log de perm
   assert.ok(gravadas.includes('nf_saida_revogada'), `ações gravadas no log: ${gravadas.join(', ')}`)
 })
 
+test('trocar o papel que zera a permissão grava nf_saida_revogada no log de permissão', async () => {
+  await liberadaSo([contaA.grupoId])
+  const socio = await socioDe(contaA)
+  const vend = await vendedorDe(contaA)
+  logado(socio)
+  assert.deepEqual(await concede(vend, true), { ok: true })
+  assert.deepEqual(await acoes.editarUsuarioAction(vend, pedidoDe(await linha(vend), { papel: 'mecanico' })), { ok: true })
+  const gravadas = (await logsDe(socio)).map(l => (l.detalhe as { acao?: string }).acao)
+  assert.ok(gravadas.includes('nf_saida_revogada'), `ações gravadas no log: ${gravadas.join(', ')}`)
+})
+
 test('pedido com "ligado" que não é booleano recebe "Pedido inválido" e nada é gravado', async () => {
   await liberadaSo([contaA.grupoId])
   const socio = await socioDe(contaA)
