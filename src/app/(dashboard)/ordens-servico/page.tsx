@@ -35,7 +35,7 @@ export default async function OrdensServicoPage({
   const mecanicoFiltro = parseParam(params.mecanico)
 
   // Lojas da visão (#475): o sócio vê as dos grupos visíveis; admin_geral segue o grupo ativo.
-  // Mesma regra de Vendas: a validação aceita lojas inativas, e o filtro mostra só as ativas.
+  // Mesma regra de Vendas: o filtro mostra só as lojas ativas, e a URL só escolhe entre elas.
   const lojasDaVisao = isAdmin ? await listarLojasDaVisao(usuario, { incluirInativas: true }) : []
   const { permitidas } = escopoDeLojasVisiveis(usuario, lojasDaVisao)
   // Mesma regra de Vendas (filtroDeLoja): loja fora das opções da tela (inativa, de outro grupo) cai no padrão.
