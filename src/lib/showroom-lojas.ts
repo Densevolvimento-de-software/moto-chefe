@@ -1,4 +1,4 @@
-import { getGrupoAtivo, listarLojaIdsDoGrupoAtivo, listarLojasDaVisao, listarLojasDoGrupoAtivo } from '@/lib/grupo'
+import { getGrupoAtivo, listarLojaIdsDoGrupoAtivo, listarLojasDaVisao } from '@/lib/grupo'
 import { filtroDeLoja, type LinhaDaLoja } from '@/lib/lojas-dos-grupos-visiveis'
 import { lojasDosGrupos } from '@/lib/queries/lojas-dos-grupos'
 import { ehAdminDeLojas } from '@/lib/vendas-relatorio'
