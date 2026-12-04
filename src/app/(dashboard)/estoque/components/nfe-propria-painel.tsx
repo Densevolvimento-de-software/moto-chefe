@@ -369,7 +369,10 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
         </div>
       )}
 
-      {ficha && (
+      {ficha && !podeAdministrar && (
+        <p className="text-sm text-muted-foreground">Esta moto está sem ficha fiscal. Peça à administração.</p>
+      )}
+      {ficha && podeAdministrar && (
         <div className="space-y-3 rounded-lg border border-border p-4">
           <div>
             <p className="font-medium">Esta moto está sem ficha fiscal</p>
@@ -432,7 +435,7 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
               {r.produto.origemEntrada !== r.produto.origemSaida && ` (entrou como ${r.produto.origemEntrada})`}
               {r.interestadual && ' · venda para fora do estado'}
             </p>
-            {previa.ficha && cestEdicao == null && (
+            {podeAdministrar && previa.ficha && cestEdicao == null && (
               <Button type="button" size="sm" variant="outline" className="mt-2 h-11" onClick={() => setCestEdicao(previa.ficha?.cest ?? '')}>
                 Editar CEST
               </Button>
@@ -749,7 +752,7 @@ function Resultado({ r, teste, previa, erroCorrecao, pending, difal, onDifal, re
     <NfeRecusa
       // Recusa nova depois do reenvio: os campos partem do cadastro de novo.
       key={`${nota.id}-${nota.motivoStatus}`}
-      nota={nota} previa={previa!} pending={pending} erro={erroCorrecao}
+      nota={nota} previa={previa!} pending={pending} erro={erroCorrecao} podeAdministrar={podeAdministrar}
       renave={renave} renaveOrigem={renaveOrigem} onRenave={onRenave} anoDaNota={anoDaNota} difal={difal} onDifal={onDifal}
       onSalvarEReenviar={onSalvarEReenviar} onEmitirDeNovo={onTentarDeNovo} onVoltar={onVoltar}
     />

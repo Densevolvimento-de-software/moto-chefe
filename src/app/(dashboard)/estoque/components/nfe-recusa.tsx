@@ -24,6 +24,8 @@ type Props = {
   nota: NotaResumo
   previa: Previa
   pending: boolean
+  /** Administração corrige NCM, CEST e o comprador; o vendedor corrige só a IE do comprador (#535). */
+  podeAdministrar: boolean
   /** Erro da última correção (o envio em si volta como outro resultado). */
   erro: string | null
   /** Dados do veículo (ciclomotor) como estão no painel; o reenvio leva o que ficar aqui. */
@@ -47,7 +49,7 @@ type Props = {
  * "E o número N?", "O que fazer" quando couber, e o código só em "Detalhes técnicos".
  * A correção grava no cadastro de origem e a nota é remontada dele.
  */
-export function NfeRecusa({ nota, previa, pending, erro, renave, renaveOrigem, onRenave, anoDaNota, difal, onDifal, onSalvarEReenviar, onEmitirDeNovo, onVoltar }: Props) {
+export function NfeRecusa({ nota, previa, pending, podeAdministrar, erro, renave, renaveOrigem, onRenave, anoDaNota, difal, onDifal, onSalvarEReenviar, onEmitirDeNovo, onVoltar }: Props) {
   const tela = telaDaRecusa(nota, previa.exigeRenave)
   const bloqueada = tela.tipo === 'denegada_cliente' || tela.tipo === 'denegada_empresa' || tela.tipo === 'denegada'
   const n = nota.numero
@@ -129,7 +131,7 @@ export function NfeRecusa({ nota, previa, pending, erro, renave, renaveOrigem, o
             aberto={abertos.includes('comprador')}
             onAbrir={() => setAbertos(a => [...a, 'comprador'])}
           >
-            <CamposComprador valor={comprador} onChange={patch => setComprador(prev => ({ ...prev, ...patch }))} />
+            <CamposComprador valor={comprador} onChange={patch => setComprador(prev => ({ ...prev, ...patch }))} podeAdministrar={podeAdministrar} />
           </Grupo>
           {previa.ficha && (
             <Grupo
@@ -139,8 +141,11 @@ export function NfeRecusa({ nota, previa, pending, erro, renave, renaveOrigem, o
               aberto={abertos.includes('moto')}
               onAbrir={() => setAbertos(a => [...a, 'moto'])}
             >
-              <Campo id="corr-ncm" rotulo="NCM" valor={moto.ncm} onChange={v => setMoto(m => ({ ...m, ncm: v }))} inputMode="numeric" />
-              <Campo id="corr-cest" rotulo="CEST" valor={moto.cest} onChange={v => setMoto(m => ({ ...m, cest: v }))} inputMode="numeric" />
+              {/* NCM e CEST são do cadastro do produto: quem não é administração só lê (a confirmar com o Luis, #535). */}
+              <fieldset disabled={!podeAdministrar} className="contents">
+                <Campo id="corr-ncm" rotulo="NCM" valor={moto.ncm} onChange={v => setMoto(m => ({ ...m, ncm: v }))} inputMode="numeric" />
+                <Campo id="corr-cest" rotulo="CEST" valor={moto.cest} onChange={v => setMoto(m => ({ ...m, cest: v }))} inputMode="numeric" />
+              </fieldset>
             </Grupo>
           )}
           {previa.exigeRenave && renave && (
@@ -279,19 +284,22 @@ function Campo({ id, rotulo, valor, onChange, inteiro, inputMode }: {
   )
 }
 
-function CamposComprador({ valor: v, onChange }: { valor: Comprador; onChange: (patch: Partial<Comprador>) => void }) {
+/** Quem não é administração corrige só a IE do comprador: o resto do cadastro fica só para leitura (a confirmar com o Luis, #535). */
+function CamposComprador({ valor: v, onChange, podeAdministrar }: { valor: Comprador; onChange: (patch: Partial<Comprador>) => void; podeAdministrar: boolean }) {
   const juridica = tipoPessoaDoDocumento(v.clienteCpf) === 'juridica'
   return (
     <>
-      <Campo id="corr-doc" rotulo="CPF ou CNPJ" valor={v.clienteCpf} onChange={x => onChange({ clienteCpf: x })} inteiro inputMode="numeric" />
-      <Campo id="corr-nome" rotulo="Nome" valor={v.clienteNome} onChange={x => onChange({ clienteNome: x })} inteiro />
-      <Campo id="corr-cep" rotulo="CEP" valor={v.clienteCep} onChange={x => onChange({ clienteCep: x })} inputMode="numeric" />
-      <Campo id="corr-numero" rotulo="Número" valor={v.clienteNumero} onChange={x => onChange({ clienteNumero: x })} />
-      <Campo id="corr-rua" rotulo="Rua" valor={v.clienteLogradouro} onChange={x => onChange({ clienteLogradouro: x })} inteiro />
-      <Campo id="corr-bairro" rotulo="Bairro" valor={v.clienteBairro} onChange={x => onChange({ clienteBairro: x })} />
-      <Campo id="corr-complemento" rotulo="Complemento" valor={v.clienteComplemento} onChange={x => onChange({ clienteComplemento: x })} />
-      <Campo id="corr-cidade" rotulo="Cidade" valor={v.clienteCidade} onChange={x => onChange({ clienteCidade: x })} />
-      <Campo id="corr-uf" rotulo="UF" valor={v.clienteEstado} onChange={x => onChange({ clienteEstado: x.toUpperCase().slice(0, 2) })} />
+      <fieldset disabled={!podeAdministrar} className="contents">
+        <Campo id="corr-doc" rotulo="CPF ou CNPJ" valor={v.clienteCpf} onChange={x => onChange({ clienteCpf: x })} inteiro inputMode="numeric" />
+        <Campo id="corr-nome" rotulo="Nome" valor={v.clienteNome} onChange={x => onChange({ clienteNome: x })} inteiro />
+        <Campo id="corr-cep" rotulo="CEP" valor={v.clienteCep} onChange={x => onChange({ clienteCep: x })} inputMode="numeric" />
+        <Campo id="corr-numero" rotulo="Número" valor={v.clienteNumero} onChange={x => onChange({ clienteNumero: x })} />
+        <Campo id="corr-rua" rotulo="Rua" valor={v.clienteLogradouro} onChange={x => onChange({ clienteLogradouro: x })} inteiro />
+        <Campo id="corr-bairro" rotulo="Bairro" valor={v.clienteBairro} onChange={x => onChange({ clienteBairro: x })} />
+        <Campo id="corr-complemento" rotulo="Complemento" valor={v.clienteComplemento} onChange={x => onChange({ clienteComplemento: x })} />
+        <Campo id="corr-cidade" rotulo="Cidade" valor={v.clienteCidade} onChange={x => onChange({ clienteCidade: x })} />
+        <Campo id="corr-uf" rotulo="UF" valor={v.clienteEstado} onChange={x => onChange({ clienteEstado: x.toUpperCase().slice(0, 2) })} />
+      </fieldset>
       {juridica && (
         <>
           <div className="space-y-1">
