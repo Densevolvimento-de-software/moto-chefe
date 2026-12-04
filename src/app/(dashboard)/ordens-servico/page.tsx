@@ -2,7 +2,7 @@ import { redirect } from 'next/navigation'
 import { getUsuarioLogado } from '@/lib/auth'
 import { usuarioPodeAcessar } from '@/lib/navegacao-servidor'
 import { listarTodasOS, mecanicosComOSNasLojas } from '@/lib/queries/ordens-servico'
-import { contaDoGrupoAtivo, getGrupoAtivo, listarLojasDaVisao, listarLojasDoGrupoAtivo } from '@/lib/grupo'
+import { getGrupoAtivo, listarLojasDaVisao, listarLojasDoGrupoAtivo } from '@/lib/grupo'
 import { listarPessoasSemRotuloDaVisao, listarUsuariosDoGrupo } from '@/lib/usuarios-do-grupo'
 import { escopoDeLojasVisiveis } from '@/lib/vendas-escopo'
 import { ehAdminDeLojas, listaDoParametro } from '@/lib/vendas-relatorio'
@@ -53,7 +53,7 @@ export default async function OrdensServicoPage({
   // grupo). O rótulo com o grupo sai das pessoas listadas. O botão e a consulta usam esta mesma escolha.
   const [mecanicosDaVisao, mecanicosComOS] = await Promise.all([
     listarPessoasSemRotuloDaVisao(usuario, { papeis: ['mecanico'] }),
-    contaDoGrupoAtivo(usuario).then(contaId => mecanicosComOSNasLojas(contaId, lojaScope)),
+    mecanicosComOSNasLojas(grupo.contaId, lojaScope),
   ])
   const mecanicosDoFiltro = listaDeMecanicosDoFiltro(mecanicosDasLojas(mecanicosDaVisao, lojaScope), mecanicosComOS)
   const mecanicosEscolhidos = escolhidasDaLista(mecanicoFiltro, mecanicosDoFiltro.map(m => m.id))
