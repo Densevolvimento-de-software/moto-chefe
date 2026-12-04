@@ -25,6 +25,7 @@ let lojasDaTelaDoShowroom: typeof import('@/lib/showroom-lojas')['lojasDaTelaDoS
 let filtrosDoShowroom: typeof import('@/lib/showroom-filtros')['filtrosDoShowroom']
 let listarMotos: typeof import('@/lib/queries/motos')['listarMotos']
 let contarCardsDoShowroom: typeof import('@/lib/showroom-contagem')['contarCardsDoShowroom']
+let contaDoGrupoAtivo: typeof import('@/lib/grupo')['contaDoGrupoAtivo']
 
 let a: Awaited<ReturnType<typeof semearContaComMotos>>
 let b: Awaited<ReturnType<typeof semearContaComMotos>>
@@ -38,6 +39,7 @@ before(async () => {
   ;({ filtrosDoShowroom } = await import('@/lib/showroom-filtros'))
   ;({ listarMotos } = await import('@/lib/queries/motos'))
   ;({ contarCardsDoShowroom } = await import('@/lib/showroom-contagem'))
+  ;({ contaDoGrupoAtivo } = await import('@/lib/grupo'))
 
   a = await semearContaComMotos(db, P, 'SA', '47400000000101', '47400000000202')
   b = await semearContaComMotos(db, P, 'SB', '47400000000303', '47400000000404')
@@ -57,29 +59,33 @@ after(async () => {
   await (globalThis as { __pgPool?: { end(): Promise<void> } }).__pgPool?.end()
 })
 
+// Mesma consulta da tela de Estoque: a Conta do grupo ativo e o grupo liberado do usuário entram no where.
+const motosDaTela = async (params: Parameters<typeof filtrosDoShowroom>[0], usuario: Parameters<typeof contaDoGrupoAtivo>[0] & { grupoLiberado?: string | null }, ids: string[]) =>
+  listarMotos({ ...filtrosDoShowroom(params, usuario, ids), contaId: await contaDoGrupoAtivo(usuario), grupoLiberado: usuario.grupoLiberado ?? null })
+
 test('Todas as lojas do sócio de A: motos dos dois grupos, nenhuma da Conta B; os cartões somam a lista', async () => {
   const { ids } = await lojasDaTelaDoShowroom(a.socio)
-  const motos = await listarMotos(filtrosDoShowroom({}, a.socio, ids))
+  const motos = await motosDaTela({}, a.socio, ids)
   assert.deepEqual(ordenado(motos.map(m => m.id)), ordenado([dA1, dA2, dA3]))
   assert.equal(contarCardsDoShowroom(motos).total, 3)
 })
 
 test('URL com loja da Conta B: o sócio de A cai no padrão, e nenhuma moto da B volta', async () => {
   const { ids } = await lojasDaTelaDoShowroom(a.socio)
-  const motos = await listarMotos(filtrosDoShowroom({ loja: b.base.lojaId }, a.socio, ids))
+  const motos = await motosDaTela({ loja: b.base.lojaId }, a.socio, ids)
   assert.ok(!motos.some(m => m.id === dB1))
   assert.deepEqual(ordenado(motos.map(m => m.id)), ordenado([dA1, dA2, dA3]))
 })
 
 test('loja do segundo grupo do sócio, na URL: só as motos dessa loja', async () => {
   const { ids } = await lojasDaTelaDoShowroom(a.socio)
-  const motos = await listarMotos(filtrosDoShowroom({ loja: a.outro.lojaId }, a.socio, ids))
+  const motos = await motosDaTela({ loja: a.outro.lojaId }, a.socio, ids)
   assert.deepEqual(motos.map(m => m.id), [dA2])
 })
 
 test('admin_geral de A: segue no grupo ativo (a loja do segundo grupo não entra)', async () => {
   const { ids } = await lojasDaTelaDoShowroom(adminA)
-  const motos = await listarMotos(filtrosDoShowroom({}, adminA, ids))
+  const motos = await motosDaTela({}, adminA, ids)
   assert.deepEqual(ordenado(motos.map(m => m.id)), ordenado([dA1, dA3]))
 })
 
