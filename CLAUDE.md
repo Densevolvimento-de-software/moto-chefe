@@ -35,6 +35,18 @@ mais se erra:
   emissão; fechar pelo `Refs` daria a NF pelo grupo de entrada como pronta.
 - Não ligue "apagar branch após o merge" no repo: sem proteção de branch, isso apaga a `dev`.
 
+## Pausa e rodadas de revisão (token semanal)
+
+O limite semanal de tokens é restrição real: em 04/12/2026, três floors em paralelo gastaram mais da
+metade da semana até sexta, boa parte em rodadas de revisão por título de teste (#549 chegou à 27ª).
+
+- **Pedido de pausa do Luis vale para tudo**: todos os floors, agentes e vigias param na hora. Na
+  dúvida sobre o alcance, pare tudo e pergunte.
+- **Título e comentário de teste são nit**, salvo quando afirmam algo falso sobre isolamento ou
+  segurança. Nit não abre rodada nova: vai listado no corpo do PR.
+- **A partir da 3ª rodada sem bloqueio, o PR vai ao Luis** com os nits listados no corpo, em vez de
+  abrir outra rodada. Regra completa em `AGENTS.md` ("Rodadas de revisão").
+
 ## Sem co-autoria de IA
 
 - **Nenhum commit, mensagem de squash ou PR leva autoria de IA**: sem `Co-Authored-By: Claude`,
