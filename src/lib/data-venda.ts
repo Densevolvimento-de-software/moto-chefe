@@ -124,7 +124,7 @@ export function diaCurtoBrt(iso: string): string {
 }
 
 /** "09:20", no horário de Brasília. */
-function horaBrt(iso: string): string {
+export function horaBrt(iso: string): string {
   return new Date(iso).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' })
 }
 
