@@ -4,8 +4,7 @@ import { getUsuarioLogado } from '@/lib/auth'
 import { usuarioPodeAcessar } from '@/lib/navegacao-servidor'
 import { podeEditarVendaDaLoja } from '@/lib/acesso-registro'
 import { podeForcarNoGrupo } from '@/lib/conciliacao-forcar-opcao'
-import { lojasComNfLiberada, vendasComNfDoUsuario, vendasComNfVivaDoUsuario } from '@/lib/nf-saida-vendedor-lista'
-import { temPermissaoDeNfSaida } from '@/lib/nf-saida-vendedor'
+import { lojasLiberadasParaConcluir, vendasComNfDoUsuario, vendasComNfVivaDoUsuario } from '@/lib/nf-saida-vendedor-lista'
 import { listarLojasDoGrupoAtivo, podeAprovarVendaBaixoValor, podeAprovarPagamentoSensivelNoGrupoAtivo, getGrupoAtivo, contaDoGrupoAtivo } from '@/lib/grupo'
 import { listarUsuariosDoGrupo } from '@/lib/usuarios-do-grupo'
 import { PAPEIS_VENDE } from '@/lib/papeis-vende'
@@ -137,10 +136,8 @@ export default async function VendasPage({
   const vendasList = await checklistDasVendas(usuario, vendasDoBanco)
   // Só o vendedor com a permissão consulta a liberação e o grupo que emite, venda por venda (#535).
   const vendasComNf = await vendasComNfDoUsuario(usuario, vendasDoBanco)
-  // Uma consulta por loja da lista (lojasOndeVale), não por pedido. Só o vendedor depende da liberação.
-  const lojasLiberadasParaEfetivar = temPermissaoDeNfSaida(usuario)
-    ? await lojasComNfLiberada(pedidos.map(p => p.lojaId))
-    : new Set<string>()
+  // Uma consulta por loja da lista, não por pedido. Só o vendedor depende da liberação.
+  const lojasLiberadasParaEfetivar = await lojasLiberadasParaConcluir(usuario, pedidos.map(p => p.lojaId))
   const efetivaveis = pedidosEfetivaveisIds(usuario, pedidos, lojasLiberadasParaEfetivar)
   const vendasComNfViva = await vendasComNfVivaDoUsuario(usuario, vendasDoBanco)
 

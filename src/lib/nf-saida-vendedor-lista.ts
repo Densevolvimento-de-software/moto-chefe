@@ -1,4 +1,4 @@
-import { liberadaParaGrupo, liberadaParaLoja } from '@/lib/liberacao-gradual'
+import { liberadaParaGrupo, lojasOndeChaveVale } from '@/lib/liberacao-gradual'
 import { CHAVE_NF_SAIDA_VENDEDOR } from '@/lib/liberacao-gradual-lista'
 import { lojasOndeVale } from '@/lib/lojas-onde-vale'
 import { grupoEmissorDasMotos } from '@/lib/notagateway/grupo-emissor'
@@ -36,9 +36,14 @@ export async function vendasComNfVivaDoUsuario(usuario: UsuarioDaLista & { conta
   return [...new Set(linhas.map(l => l.vendaId).filter((id): id is string => id !== null))]
 }
 
-/** Lojas em que a liberação de NF de saída do vendedor vale: uma consulta por loja distinta (#535). */
-export async function lojasComNfLiberada(lojaIds: string[]): Promise<Set<string>> {
-  return lojasOndeVale(lojaIds, l => liberadaParaLoja(CHAVE_NF_SAIDA_VENDEDOR, l))
+/** Lojas em que a liberação de NF de saída do vendedor vale (#535). */
+export function lojasComNfLiberada(lojaIds: string[]): Promise<Set<string>> {
+  return lojasOndeChaveVale(CHAVE_NF_SAIDA_VENDEDOR, lojaIds)
+}
+
+/** Lojas em que o usuário pode concluir pedido pela liberação de NF: vazio para quem não é vendedor com a permissão (#545). */
+export async function lojasLiberadasParaConcluir(usuario: UsuarioDaLista, lojaIds: string[]): Promise<Set<string>> {
+  return temPermissaoDeNfSaida(usuario) ? lojasComNfLiberada(lojaIds) : new Set()
 }
 
 /**

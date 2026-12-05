@@ -42,8 +42,7 @@ import { travaDoValorVenda, travaDoVendedorVenda } from '@/lib/valor-venda'
 import { acao, RecusaUsuario } from '@/lib/resultado-action'
 import { pedidoDoUsuario } from '@/lib/pedido-do-usuario'
 import { podeEntrarNaConclusao, podeEfetivarPedido } from '@/lib/efetivar-pedido-permissao'
-import { temPermissaoDeNfSaida } from '@/lib/nf-saida-vendedor'
-import { lojasComNfLiberada } from '@/lib/nf-saida-vendedor-lista'
+import { lojasLiberadasParaConcluir } from '@/lib/nf-saida-vendedor-lista'
 import { daContaDo, motoDoUsuario, travarMotoNaoArquivada } from '@/lib/moto-do-usuario'
 import { aprovacaoDoUsuario } from '@/lib/aprovacao-do-usuario'
 import { voltarMotoAoEstoque } from '@/lib/motos-vendidas-sem-venda'
@@ -217,7 +216,7 @@ async function efetivarVenda(
   const pedido = await pedidoDoUsuario(usuario, pedidoId)
   if (!pedido) throw new RecusaUsuario('Pedido não encontrado')
   // Vendedor só conclui com a liberação do grupo da loja do pedido (#545), lida no banco.
-  const lojasLiberadas = temPermissaoDeNfSaida(usuario) ? await lojasComNfLiberada([pedido.lojaId]) : new Set<string>()
+  const lojasLiberadas = await lojasLiberadasParaConcluir(usuario, [pedido.lojaId])
   if (!podeEfetivarPedido(usuario, pedido.lojaId, lojasLiberadas)) throw new RecusaUsuario(MENSAGEM_SEM_PERMISSAO_EFETIVAR)
 
   const valorNum = parseFloat(valor)
