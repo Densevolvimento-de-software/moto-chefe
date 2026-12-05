@@ -1,7 +1,7 @@
 'use server'
 import { db } from '@/lib/db'
 import { motos, modelos, motosFiscal, vendas, regrasFiscaisSaida, notasFiscaisSaida, usuarios } from '@/lib/db/schema'
-import { and, desc, eq, notInArray, sql, type SQL } from 'drizzle-orm'
+import { and, desc, eq, sql, type SQL } from 'drizzle-orm'
 import { revalidatePath } from 'next/cache'
 import { getUsuarioLogado } from '@/lib/auth'
 import { registrarAcaoSensivelSemFalhar } from '@/lib/log-acoes'
@@ -24,9 +24,9 @@ import { formaPagamentoNfe, idExternoNfe, pendenciasDaVenda, tipoPessoa, type Pa
 import { escolherTentativa, gravarEnvio, registrarEnvio } from '@/lib/notagateway/tentativa'
 import { cancelarNfe, configNotaGateway, consultarNfe, enviarNfe, ufDaEmpresa, CancelamentoRecusado, NfeRecusada, type ConfigNotaGateway, type NfeConsultada } from '@/lib/notagateway/client'
 import { podeConfigurarFiscal, podeOperarNfSaida } from './papeis-nf-saida'
-import { notaDaConta } from '@/lib/notagateway/nf-viva'
+import { condicoesDeNfVivaDeProducao, notaDaConta } from '@/lib/notagateway/nf-viva'
 import { indiceDeUnicidade } from '@/lib/erro-pg'
-import { STATUS_MORTOS, cancelamentoConcluido, efeitoNaVenda, ehFinal, ehRecusada, emCancelamento, recusaParaAbrir, limiteCancelamento, MINUTOS_PARA_DESCARTAR, motivoDoStatus, normalizarContador, podeCancelarExtemporaneo, podeDescartarTentativa, situacaoCancelamento, travaDoCancelamentoDaVenda, type SituacaoCancelamento, type TravaDoCancelamento } from '@/lib/notagateway/status'
+import { cancelamentoConcluido, efeitoNaVenda, ehFinal, ehRecusada, emCancelamento, recusaParaAbrir, limiteCancelamento, MINUTOS_PARA_DESCARTAR, motivoDoStatus, normalizarContador, podeCancelarExtemporaneo, podeDescartarTentativa, situacaoCancelamento, travaDoCancelamentoDaVenda, type SituacaoCancelamento, type TravaDoCancelamento } from '@/lib/notagateway/status'
 import { anoBrt, diaEHoraBrt } from '@/lib/data-venda'
 import { espera } from '@/lib/espera'
 import { divergenciaDeAmbiente, mensagemDeErroDaNg } from '@/lib/notagateway/ambiente'
@@ -750,8 +750,7 @@ export async function transmitirNfePropriaAction(
       // Nota viva de produção: não emite outra, acompanha a que existe na Conta do usuário (#536).
       const [viva] = await db.select().from(notasFiscaisSaida).where(and(
         eq(notasFiscaisSaida.vendaId, e.venda.id),
-        eq(notasFiscaisSaida.ambiente, 'Producao'),
-        notInArray(notasFiscaisSaida.status, STATUS_MORTOS),
+        ...condicoesDeNfVivaDeProducao(),
         filtroDaConta,
       )).limit(1)
       if (viva) {
