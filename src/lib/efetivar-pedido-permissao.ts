@@ -11,13 +11,12 @@ export function papelPodeEfetivar(usuario: Pick<Usuario, 'papel' | 'emiteNfSaida
 }
 
 /**
- * Pode concluir este pedido? Sócio e admin geral: qualquer pedido que a consulta já trouxe (escopo da Conta).
- * aux_adm: só o da própria loja. Vendedor: o da própria loja, com a permissão e a liberação do grupo dessa loja.
+ * Pode concluir este pedido? Sócio, admin geral e aux_adm: qualquer pedido que a consulta já trouxe (escopo da Conta
+ * e do grupo, como na dev). Vendedor: só o da própria loja, com a permissão e a liberação do grupo dessa loja.
  */
 export function podeEfetivarPedido(usuario: Usuario, lojaDoPedido: string, liberadaNaLojaDoPedido: boolean): boolean {
-  if (ehAdminDeLojas(usuario.papel)) return true
+  if (ehAdminDeLojas(usuario.papel) || usuario.papel === 'aux_adm') return true
   if (usuario.lojaId !== lojaDoPedido) return false
-  if (usuario.papel === 'aux_adm') return true
   return temPermissaoDeNfSaida(usuario) && liberadaNaLojaDoPedido
 }
 

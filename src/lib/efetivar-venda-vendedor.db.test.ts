@@ -207,11 +207,12 @@ test('aux_adm conclui o pedido da própria loja, sem depender da liberação do 
   assert.deepEqual(await estadoDo(pedidoId, motoId), { pedido: 'efetivado', vendas: 1 })
 })
 
-test('aux_adm de outra loja do mesmo grupo: recusa o pedido da loja irmã; pedido segue pendente', async () => {
+test('aux_adm conclui o pedido de loja irmã do mesmo grupo: efetivado e venda gravada', async () => {
   idDaSessao = w.aux
   const { motoId, pedidoId } = await pedidoDaLoja(w.lojaIrma, w.vendedorCom)
-  assert.deepEqual(await efetivar(pedidoId), { ok: false, erro: MSG_SEM_PERMISSAO })
-  assert.deepEqual(await estadoDo(pedidoId, motoId), { pedido: 'pendente', vendas: 0 })
+  const r = await efetivar(pedidoId)
+  assert.equal(r.ok, true, JSON.stringify(r))
+  assert.deepEqual(await estadoDo(pedidoId, motoId), { pedido: 'efetivado', vendas: 1 })
 })
 
 test('mecânico não conclui a venda, mesmo com o grupo liberado; pedido segue pendente', async () => {

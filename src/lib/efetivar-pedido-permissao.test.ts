@@ -14,9 +14,9 @@ test('sócio e admin geral concluem pedido de qualquer loja, sem liberação', (
   }
 })
 
-test('aux_adm conclui só o pedido da própria loja', () => {
+test('aux_adm conclui pedido de qualquer loja que a consulta trouxe, como na dev (a Conta e o grupo limitam)', () => {
   assert.equal(podeEfetivarPedido(auxDaLojaA, LOJA_A, false), true)
-  assert.equal(podeEfetivarPedido(auxDaLojaA, LOJA_B, false), false)
+  assert.equal(podeEfetivarPedido(auxDaLojaA, LOJA_B, false), true)
 })
 
 test('vendedor com a permissão conclui o pedido da própria loja só com a liberação do grupo dela', () => {
@@ -52,5 +52,5 @@ test('pedidosEfetivaveisIds: só pendente, e para o vendedor só o da própria l
   const liberadas = new Set([LOJA_A, LOJA_B])
   assert.deepEqual([...pedidosEfetivaveisIds(vendedorComPermissao, pedidos, liberadas)], ['pendente-a'])
   assert.deepEqual([...pedidosEfetivaveisIds(vendedorComPermissao, pedidos, new Set())], [])
-  assert.deepEqual([...pedidosEfetivaveisIds(auxDaLojaA, pedidos, new Set())], ['pendente-a'])
+  assert.deepEqual([...pedidosEfetivaveisIds(auxDaLojaA, pedidos, new Set())], ['pendente-a', 'pendente-b'])
 })
