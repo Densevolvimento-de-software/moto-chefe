@@ -7,6 +7,8 @@ import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
 import { idDoInsert, semearContaBase, semearGrupo, semearLoja, semearModelo, semearUsuario, type Base } from '@/test/semear-conta'
 import { paginaPorConta } from '@/test/pagina-por-conta'
+import { cabecalhoDaImpressao } from '@/test/cabecalho-impressao'
+import { nomeDaLoja, nomeDoGrupo } from '@/test/nomes-de-loja-e-grupo'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) throw new Error('Use somente Postgres descartável local')
@@ -14,13 +16,12 @@ process.env.DATABASE_URL = url
 
 type Db = typeof import('@/lib/db')
 let db: Db['db']
-let execRows: Db['execRows']
 let Pagina: typeof import('./page')['default']
 let usuarioDaRede: typeof import('@/lib/grupos-liberados')['usuarioDaRede']
 let gruposLiberadosVivos: typeof import('@/lib/grupos-liberados')['gruposLiberadosVivos']
 
 before(async () => {
-  ;({ db, execRows } = await import('@/lib/db'))
+  ;({ db } = await import('@/lib/db'))
   ;({ default: Pagina } = await import('./page'))
   ;({ usuarioDaRede, gruposLiberadosVivos } = await import('@/lib/grupos-liberados'))
 })
@@ -37,9 +38,6 @@ after(async () => {
 const PREFIXO = 'IMP505'
 const pagina = paginaPorConta(PREFIXO)
 const reais = (n: number) => n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
-// Nome cru da loja: a Conta de teste tem um grupo só, então a tela imprime o nome sem o grupo.
-const nomeDaLoja = async (lojaId: string): Promise<string> => (await execRows(sql`select nome from lojas where id = ${lojaId}`))[0].nome
-const nomeDoGrupo = async (grupoId: string): Promise<string> => (await execRows(sql`select nome from grupos where id = ${grupoId}`))[0].nome
 
 // Uma venda efetivada numa loja, com cliente de nome conhecido e status de conciliação.
 async function venda(lojaId: string, vendedorId: string, o: { cliente: string; valor: number; conciliacao?: string; diasAtras?: number }) {
@@ -80,6 +78,7 @@ async function cenario() {
   await venda(c.lojaId, vendedorA, { cliente: 'Cliente C1 da rede', valor: 300 })
   await db.execute(sql`insert into grupos_liberados (usuario_id, grupo_id, liberado_por) values (${redeC}, ${a.grupoId}, ${socioA})`)
 
+  // Nome cru da loja, sem o grupo: a Conta de teste tem um grupo só, então a tela imprime só o nome.
   const nomes = {
     lojaA1: await nomeDaLoja(a.lojaId), lojaA2: await nomeDaLoja(a2Id), lojaB: await nomeDaLoja(b.lojaId),
     grupoA: await nomeDoGrupo(a.grupoId), lojaG2: await nomeDaLoja(g2.lojaId), grupoG2: await nomeDoGrupo(g2.grupoId),
@@ -196,4 +195,11 @@ test('o total bate com a soma das vendas que cada papel vê', async () => {
   pagina.entrar(usuarioDaRede({ id: c.redeC, nome: 'rede-teste', email: `rede-${c.redeC}@teste.invalid`, papel: 'admin_rede', lojaId: null, contaId: c.c.contaId, gruposAcesso: [], gruposAprovacao: [] }, liberados, c.a.grupoId) as unknown as Record<string, unknown>, c.a.grupoId)
   const rede = await abrir({})
   assert.ok(typeof rede === 'string' && totalNaPagina(3000).test(rede))
+})
+
+test('sócio de dois grupos com a loja do segundo na URL: o cabeçalho traz o grupo dessa loja, não o grupo ativo', async () => {
+  const c = await cenario()
+  pagina.entrar({ ...sessao(c.socioA, c.a, 'admin_socio', null), gruposAcesso: [c.a.grupoId, c.g2.grupoId] }, c.a.grupoId)
+  const html = await abrir({ loja: c.g2.lojaId })
+  assert.equal(cabecalhoDaImpressao(html), `${c.nomes.grupoG2} · ${c.nomes.lojaG2} (${c.nomes.grupoG2})`)
 })

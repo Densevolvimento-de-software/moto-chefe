@@ -1,7 +1,7 @@
 // Filtros do Showroom (/estoque) a partir da URL. A tela e a impressão (#512) usam os
 // mesmos, para o papel sair igual ao que está filtrado na tela.
 
-const ADMINS = ['admin_geral', 'admin_socio']
+import { ehAdminDeLojas } from '@/lib/vendas-relatorio'
 
 export type ParamsShowroom = {
   status?: string; disponibilidade?: string; loja?: string; modelo?: string; cor?: string
@@ -16,17 +16,17 @@ function parseParam(v?: string): string[] {
   return v.split(',').filter(Boolean)
 }
 
-export function filtrosDoShowroom(params: ParamsShowroom, quem: { papel: string; lojaId: string | null }, lojaIdsGrupo: string[]) {
-  const isAdmin = ADMINS.includes(quem.papel)
+// Escolha de lojas da tela (lojasDaTelaDoShowroom): o escopo que a pessoa vê e a escolha da URL, já validada
+// por filtroDeLoja (só lojas ativas do escopo). Quem chama não passa o parâmetro cru.
+export type EscolhaDeLojas = { escopo: string[]; escolhidas: string[] }
+
+export function filtrosDoShowroom(params: ParamsShowroom, quem: { papel: string; lojaId: string | null }, escolha: EscolhaDeLojas) {
+  const isAdmin = ehAdminDeLojas(quem.papel)
   const dispValues = parseParam(params.disponibilidade)
 
-  // params.loja é validado contra as lojas do grupo ativo (nunca vaza loja de
-  // outro grupo/CNPJ). Se a seleção for válida, vale tanto pra admin quanto
-  // pra não-admin — vendedor/mecânico/aux_adm podem consultar o estoque de
-  // outra loja da MESMA rede (filtro "Loja" já é exibido pra todo mundo).
-  // Sem seleção válida: admin cai pro grupo inteiro, não-admin cai pra própria loja.
-  const validos = parseParam(params.loja).filter(id => lojaIdsGrupo.includes(id))
-  const lojaId = validos.length > 0 ? validos : isAdmin ? lojaIdsGrupo : (quem.lojaId ? [quem.lojaId] : [])
+  // Escolha válida vale para admin e não-admin: vendedor, mecânico e aux_adm consultam outra loja da MESMA rede.
+  // Sem escolha: admin vê o escopo inteiro; não-admin, a própria loja.
+  const lojaId = escolha.escolhidas.length > 0 ? escolha.escolhidas : isAdmin ? escolha.escopo : (quem.lojaId ? [quem.lojaId] : [])
 
   return {
     status:          parseParam(params.status),

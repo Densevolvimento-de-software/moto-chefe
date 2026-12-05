@@ -29,9 +29,10 @@ test('prefixo vazio é recusado', () => {
 
 // Teste de banco roda em transação desfeita: dois arquivos com o mesmo prefixo não dão erro de
 // UNIQUE, o 2º INSERT só espera o rollback do 1º. A trava tem que ser aqui, na leitura dos fontes.
-const PREFIXO = /prefixo:\s*'([^']+)'/g
+// Lê o prefixo literal (`prefixo: 'X'`) e a constante (`const P = 'X'`, `const PREFIXO = 'X'`) que os testes passam ao semear.
+const PREFIXO = /(?:prefixo:\s*|const (?:P|PREFIXO) = )'([^']+)'/g
 
-const arquivosDeBanco = (dir: string) => listarArquivos(dir, f => f.endsWith('.db.test.ts'))
+const arquivosDeBanco = (dir: string) => listarArquivos(dir, f => /\.db\.test\.tsx?$/.test(f))
 
 type Uso = readonly [prefixo: string, arquivo: string]
 

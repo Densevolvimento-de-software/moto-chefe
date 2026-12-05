@@ -57,12 +57,18 @@ after(async () => {
 const socio = { papel: 'admin_socio', lojaId: null }
 const chassis = (motos: { chassi: string }[]) => motos.map(m => m.chassi.slice(P.length)).sort()
 
-/** O Showroom como a página monta: filtros da URL contra as lojas do grupo, e os cards contados da lista. */
-async function showroom(params: Record<string, string>, lojasDoGrupo: string[]) {
-  const { listarMotos } = await import('@/lib/queries/motos')
-  const { filtrosDoShowroom } = await import('@/lib/showroom-filtros')
+/** Filtros da URL e cards contados, com as lojas do grupo montadas à mão: não chama a página. */
+async function showroom(params: Record<string, string>, lojasDoGrupo: string[], contaId = semente.contaA) {
+  const { montarListaDoShowroom } = await import('@/lib/showroom-motos')
+  const { telaDoShowroom } = await import('@/lib/showroom-lojas')
   const { contarCardsDoShowroom } = await import('@/lib/showroom-contagem')
-  const motos = await listarMotos(filtrosDoShowroom(params, socio, lojasDoGrupo))
+  // Só as linhas do grupo são montadas à mão (buscar no banco fica de fora). A escolha da URL sai de telaDoShowroom, a mesma
+  // função que lojasDaTelaDoShowroom usa. A tela lê o grupo ativo do cookie (getGrupoAtivo): este teste não simula a
+  // sessão, e a tela com montarShowroom fica em showroom-lojas.db.test.ts.
+  const linhas = lojasDoGrupo.map(id => ({ id, nome: id, cidade: '', grupoId: 'grupo-da-tela', grupoNome: 'Grupo', ativa: true }))
+  const { listaDoParametro } = await import('@/lib/vendas-relatorio')
+  const tela = telaDoShowroom(linhas, lojasDoGrupo, listaDoParametro(params.loja))
+  const { lista: motos } = await montarListaDoShowroom(socio, params, tela, contaId)
   return { motos: chassis(motos), cards: contarCardsDoShowroom(motos) }
 }
 
@@ -98,7 +104,7 @@ test('Conta B: não vê nem soma as motos da Conta A no Showroom, no Dashboard e
   const { listarDadosCompras } = await import('@/lib/queries/compras')
   const lojasDaB = [semente.lojaB]
 
-  const tela = await showroom({ loja: semente.lojaA }, lojasDaB)
+  const tela = await showroom({ loja: semente.lojaA }, lojasDaB, semente.contaB)
   assert.deepEqual(tela.motos, ['ETB'])
   assert.equal(tela.cards.em_transporte, 1)
 

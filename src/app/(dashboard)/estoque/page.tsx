@@ -1,17 +1,16 @@
 import { redirect } from 'next/navigation'
 // src/app/(dashboard)/estoque/page.tsx
 import Link from 'next/link'
-import { db } from '@/lib/db'
-import { motos } from '@/lib/db/schema'
 import { StatusCards } from './components/status-cards'
 import { MotoTable } from './components/moto-table'
 import { EstoqueFiltros } from './components/filtros'
-import { listarMotos } from '@/lib/queries/motos'
+import { listarCoresDoShowroom, montarListaDoShowroom } from '@/lib/showroom-motos'
+import { ehAdminDeLojas, listaDoParametro } from '@/lib/vendas-relatorio'
 import { listarDemandasComSinalAbertas } from '@/lib/queries/demandas'
 import { getUsuarioLogado, temPapel } from '@/lib/auth'
 import { usuarioPodeAcessar } from '@/lib/navegacao-servidor'
 import { listarLojasAtivasDaConta } from '@/lib/conta'
-import { listarLojasDoGrupoAtivo, listarLojaIdsDoGrupoAtivo, podeTransferirEntreGrupos, podeAprovarPagamentoSensivelNoGrupoAtivo, getGrupoAtivo, contaDoGrupoAtivo } from '@/lib/grupo'
+import { listarLojasDoGrupoAtivo, podeTransferirEntreGrupos, podeAprovarPagamentoSensivelNoGrupoAtivo, getGrupoAtivo, contaDoGrupoAtivo, visaoSoDoGrupoAtivo } from '@/lib/grupo'
 import { listarUsuariosDoGrupo } from '@/lib/usuarios-do-grupo'
 import { listarModelosDaConta } from '@/lib/modelos-da-conta'
 import { listarOrigensAtivasDoGrupo } from '@/lib/queries/origens-venda'
@@ -19,10 +18,9 @@ import { PrintButton } from '../relatorio-fabrica/print-button'
 import { MaisAcoesShowroom } from './components/mais-acoes-showroom'
 import { podeArquivarMotos, podeRemoverMotos } from '@/lib/arquivar-moto-regras'
 import { motoVendidaSemVendaPorChassi } from '@/lib/motos-vendidas-sem-venda'
-import { filtrosDoShowroom, paramsDoShowroom, type ParamsShowroom } from '@/lib/showroom-filtros'
+import { paramsDoShowroom, type ParamsShowroom } from '@/lib/showroom-filtros'
 import { contarCardsDoShowroom } from '@/lib/showroom-contagem'
-
-const ADMINS = ['admin_geral', 'admin_socio']
+import { lojasDaTelaDoShowroom } from '@/lib/showroom-lojas'
 
 // Falha rápido em vez de pendurar até o timeout de 300s da Vercel quando o banco
 // está sem conexão livre. O throw cai no error boundary de (dashboard)/error.tsx,
@@ -43,28 +41,28 @@ export default async function EstoquePage({
   const usuario = await getUsuarioLogado()
   if (!usuarioPodeAcessar(usuario, '/estoque')) redirect('/dashboard')
 
-  const isAdmin = ADMINS.includes(usuario.papel)
+  const isAdmin = ehAdminDeLojas(usuario.papel)
 
-  const lojaIdsGrupo = await withTimeout(listarLojaIdsDoGrupoAtivo(usuario), 20000)
+  // Lojas da tela e da impressão (showroom-lojas): a lista e a escolha da URL saem de filtroDeLoja (#463).
+  const tela = await withTimeout(lojasDaTelaDoShowroom(usuario, listaDoParametro(params.loja)), 20000)
+  const { opcoes: lojasOpts, escopo: lojaIdsDaTela, idsDoGrupoAtivo } = tela
   const acessoMultiGrupo = isAdmin && await podeTransferirEntreGrupos(usuario)
   const podeAprovarSensivel = await podeAprovarPagamentoSensivelNoGrupoAtivo(usuario)
 
-  const filtros = filtrosDoShowroom(params, usuario, lojaIdsGrupo)
-  const { lojaId: lojaValues, ord, dir } = filtros
-
+  // Mesma consulta da impressão: a lista fica dentro da Conta, além da validação do lojaId (AGENTS, Multi-grupo).
+  const contaId = await withTimeout(contaDoGrupoAtivo(usuario), 8000)
   const grupo = await withTimeout(getGrupoAtivo(usuario), 8000)
-  const [motosList, lojasOpts, lojasTransferencia, modelosOpts, coresOpts, usuariosOpts, mecanicosOpts] = await withTimeout(Promise.all([
-    listarMotos(filtros),
-    listarLojasDoGrupoAtivo(usuario),
+  const [{ filtros, lista: motosList }, lojasTransferencia, modelosOpts, coresOpts, usuariosOpts, mecanicosOpts] = await withTimeout(Promise.all([
+    montarListaDoShowroom(usuario, params, tela, contaId),
     // Lojas oferecidas como destino no botão "Transferir" — igual a /transferencias,
-    // o usuário com a exceção multi-grupo vê lojas de todos os grupos aqui; o filtro
-    // "Loja" acima (lojasOpts) continua escopado ao grupo ativo pra todo mundo.
+    // o usuário com a exceção multi-grupo vê lojas de todos os grupos aqui. O filtro "Loja" é lojasOpts.
     acessoMultiGrupo ? listarLojasAtivasDaConta(usuario) : listarLojasDoGrupoAtivo(usuario),
-    contaDoGrupoAtivo(usuario).then(c => listarModelosDaConta(c)),
-    db.selectDistinct({ cor: motos.cor }).from(motos).orderBy(motos.cor),
+    listarModelosDaConta(contaId),
+    listarCoresDoShowroom(contaId, usuario.grupoLiberado, lojaIdsDaTela),
     listarUsuariosDoGrupo(grupo.id),
     listarUsuariosDoGrupo(grupo.id, { papeis: ['mecanico'] }),
   ]), 20000)
+  const { lojaId: lojaValues, ord, dir } = filtros
 
   // Demandas abertas com sinal — candidatas a vínculo ao vender/reservar (casadas por modelo no MotoTable)
   const demandasComSinal = await withTimeout(listarDemandasComSinalAbertas(lojaValues), 20000)
@@ -74,7 +72,7 @@ export default async function EstoquePage({
 
   // Moto marcada como vendida sem venda não volta para a lista; a busca pelo chassi só avisa (#544).
   const vendidaSemVenda = params.q?.trim()
-    ? await motoVendidaSemVendaPorChassi(await contaDoGrupoAtivo(usuario), lojaIdsGrupo, params.q)
+    ? await motoVendidaSemVendaPorChassi(contaId, lojaIdsDaTela, params.q)
     : null
 
   return (
@@ -86,7 +84,9 @@ export default async function EstoquePage({
         <p className="text-muted-foreground text-sm">
           {!isAdmin && usuario.lojaId
             ? `Motos da loja ${lojasOpts.find(l => l.id === usuario.lojaId)?.nome ?? ''}`
-            : 'Todas as motos do grupo'}
+            : visaoSoDoGrupoAtivo(usuario)
+              ? `Motos do grupo ${grupo.nome}`
+              : 'Motos das lojas dos grupos que você vê.'}
         </p>
       </div>
         {/* Imprime o que está filtrado: os mesmos parâmetros da URL (#512). */}
@@ -102,7 +102,8 @@ export default async function EstoquePage({
       <EstoqueFiltros
         lojas={lojasOpts}
         modelos={modelosOpts}
-        cores={coresOpts.map(c => c.cor)}
+        cores={coresOpts}
+        lojasEscolhidas={tela.escolhidas}
         lojaIdDefault={!isAdmin ? (usuario.lojaId ?? null) : null}
         chassiInicial={params.q ?? ''}
       />
@@ -124,6 +125,7 @@ export default async function EstoquePage({
           lojas={lojasTransferencia}
           mecanicos={mecanicosOpts}
           lojaUsuarioId={usuario.lojaId ?? null}
+          idsDoGrupoAtivo={idsDoGrupoAtivo}
           podeAprovarPagamentoSensivel={podeAprovarSensivel}
           origens={origens}
           ord={ord}

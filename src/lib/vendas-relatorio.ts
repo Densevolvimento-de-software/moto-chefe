@@ -51,7 +51,7 @@ export function dataPadraoDoRelatorio(agora: Date): string {
 }
 
 // Escopo de lojas da lista de vendas e da impressão (#505): admin vê todas as lojas do grupo
-// ativo; os outros, só a própria loja. Única regra, usada pelas duas telas.
+// ativo; os outros, só a própria loja. Única regra, usada pelas três telas (vendas, impressão de vendas e Estoque).
 const PAPEIS_DE_TODAS_AS_LOJAS = ['admin_geral', 'admin_socio']
 
 export function ehAdminDeLojas(papel: string): boolean {

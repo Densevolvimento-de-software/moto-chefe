@@ -2,7 +2,7 @@ import Link from 'next/link'
 import { Badge } from '@/components/ui/badge'
 import { buttonVariants } from '@/components/ui/button'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { Eye, ArrowUp, ArrowDown, ArrowUpDown, ArrowLeftRight, Printer } from 'lucide-react'
+import { ArrowUp, ArrowDown, ArrowUpDown, ArrowLeftRight, Printer } from 'lucide-react'
 import { MotoStatusIcon } from '@/components/moto-status-icon'
 import { VenderButton } from './vender-button'
 import { GarantiaButton } from './garantia-button'
@@ -12,6 +12,10 @@ import { MontarButton } from './montar-button'
 import { ChegouButton } from './chegou-button'
 import { CancelarReservaButton } from './cancelar-reserva-button'
 import { podeVendedorReservarForaDaLoja } from '@/lib/loja-galpao'
+import { estaForaDoGrupoAtivo } from '@/lib/showroom-selo-grupo'
+import { AREA_DE_TOQUE_NO_CELULAR } from '@/components/area-de-toque'
+import { cn } from '@/lib/utils'
+import { ehAdminDeLojas } from '@/lib/vendas-relatorio'
 import { motivoParaNaoAbrirGarantia, motivoParaNaoMarcarChegada, motivoParaNaoTransferir, motivoParaNaoVender, soPodeReservar } from '@/lib/estado-moto'
 import type { PapelDoBanco } from '@/lib/rotulo-do-papel'
 import type { MotoComDetalhes } from '@/lib/queries/motos'
@@ -32,7 +36,6 @@ const podeMontar    = new Set(['admin_geral', 'admin_socio', 'aux_adm'])
 // Cancelar reserva mexe em sinal já recebido — fica com o administrativo, não
 // com quem vende.
 const podeCancelarReserva = new Set(['admin_geral', 'admin_socio', 'aux_adm'])
-const ADMINS        = new Set(['admin_geral', 'admin_socio'])
 
 type Campo = 'modelo' | 'cor' | 'loja' | 'status' | 'disponibilidade'
 type Loja  = { id: string; nome: string }
@@ -51,6 +54,7 @@ type Props = {
   mecanicos: Mecanico[]
   lojas: Loja[]
   lojaUsuarioId: string | null
+  idsDoGrupoAtivo: string[]
   podeAprovarPagamentoSensivel: boolean
   ord: string
   dir: string
@@ -73,8 +77,8 @@ function sortHref(campo: Campo, ord: string, dir: string, baseParams: string): s
   return `/estoque?${p.toString()}`
 }
 
-export function MotoTable({ motos, demandasComSinal, papel, isVendedor, vendedorId, vendedorNome, usuarios, mecanicos, lojas, lojaUsuarioId, podeAprovarPagamentoSensivel, ord, dir, baseParams, origens }: Props) {
-  const isAdmin = ADMINS.has(papel)
+export function MotoTable({ motos, demandasComSinal, papel, isVendedor, vendedorId, vendedorNome, usuarios, mecanicos, lojas, lojaUsuarioId, idsDoGrupoAtivo, podeAprovarPagamentoSensivel, ord, dir, baseParams, origens }: Props) {
+  const isAdmin = ehAdminDeLojas(papel)
 
   function th(campo: Campo, label: string) {
     return (
@@ -111,7 +115,10 @@ export function MotoTable({ motos, demandasComSinal, papel, isVendedor, vendedor
             <TableCell className="font-medium">{moto.modelo}</TableCell>
             <TableCell className="font-mono text-xs text-muted-foreground">{moto.chassi}</TableCell>
             <TableCell>{moto.cor}</TableCell>
-            <TableCell>{moto.lojaNome}</TableCell>
+            <TableCell>
+              {moto.lojaNome}
+              {estaForaDoGrupoAtivo(moto.lojaId, idsDoGrupoAtivo) && <Badge variant="outline" className="ml-2">Outro grupo</Badge>}
+            </TableCell>
             <TableCell>
               <MotoStatusIcon status={moto.status} />
             </TableCell>
@@ -292,10 +299,9 @@ export function MotoTable({ motos, demandasComSinal, papel, isVendedor, vendedor
                 <Link
                   href={`/estoque/${moto.id}`}
                   prefetch={false}
-                  title="Ver detalhes"
-                  className={buttonVariants({ variant: 'ghost', size: 'icon' }) + ' h-8 w-8 text-muted-foreground hover:text-foreground'}
+                  className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }), 'h-8 text-muted-foreground hover:text-foreground', AREA_DE_TOQUE_NO_CELULAR)}
                 >
-                  <Eye size={16} />
+                  Ver moto
                 </Link>
               </div>
             </TableCell>

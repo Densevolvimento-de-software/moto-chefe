@@ -10,6 +10,11 @@ import { contaDaLoja, lojasDoEscopo, usuarioOuLojaDaConta } from '@/lib/conta'
 import { daContaDo } from '@/lib/moto-do-usuario'
 import { ehUuid } from '@/lib/uuid'
 
+// Motos das lojas da Conta (ou do grupo liberado, ADR-0019): a condição da lista e do filtro de cores do Showroom.
+export function motosDoEscopoDaConta(contaId: string, grupoLiberado?: string | null) {
+  return inArray(motos.lojaId, lojasDoEscopo({ contaId, grupoLiberado }))
+}
+
 // Quem ficou com a reserva ativa, só se for da Conta da moto: o critério de usuarioOuLojaDaConta em SQL,
 // porque a lista lê muitas motos de Contas diferentes e não cabe uma consulta por linha.
 const nomeDoVendedorDaReservaAtiva = () => sql<string | null>`(
@@ -204,7 +209,7 @@ export async function listarMotos(filtros?: {
           ? ilike(motos.chassi, `%${filtros.chassiBusca.trim()}%`)
           : undefined,
         filtros?.lojaId !== undefined    ? inArray(motos.lojaId, filtros.lojaId)                            : undefined,
-        filtros?.contaId                 ? inArray(motos.lojaId, lojasDoEscopo({ contaId: filtros.contaId, grupoLiberado: filtros.grupoLiberado })) : undefined,
+        filtros?.contaId                 ? motosDoEscopoDaConta(filtros.contaId, filtros.grupoLiberado) : undefined,
         filtros?.modeloId?.length        ? inArray(motos.modeloId, filtros.modeloId)                        : undefined,
         filtros?.cor?.length             ? inArray(motos.cor, filtros.cor)                                  : undefined,
         filtros?.apenasTransferencia

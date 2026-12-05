@@ -12,7 +12,7 @@ export function rotularPorGrupo<L extends LinhaComGrupo>(linhas: L[]) {
   return linhas.map(l => ({ ...l, nome: variosGrupos ? `${l.nome} (${l.grupoNome})` : l.nome }))
 }
 
-export function rotularLojasDosGrupos(linhas: LinhaDaLoja[]) {
+export function rotularLojasDosGrupos<L extends LinhaComGrupo & { id: string }>(linhas: L[]) {
   return rotularPorGrupo(linhas).map(l => ({ id: l.id, grupoId: l.grupoId, nome: l.nome }))
 }
 
@@ -31,13 +31,26 @@ export function gruposDasLojasImpressas(lojas: { id: string; grupoId: string; gr
   return [...porGrupo.values()].join(', ')
 }
 
+// Cabeçalho da impressão: "grupo · lojas". Sem nome de loja, sai só o grupo; semLoja (texto da tela) entra no lugar.
+export function cabecalhoDasLojasImpresso(grupos: string, nomesLojas: string[], semLoja?: string): string {
+  if (nomesLojas.length === 0 && !semLoja) return grupos
+  return `${grupos} · ${nomesLojas.length > 0 ? nomesLojas.join(', ') : semLoja}`
+}
+
+// Grupo do cabeçalho do estoque: o das lojas impressas; sem nenhuma, o grupo ativo.
+export function gruposDoCabecalhoImpresso(lojas: { id: string; grupoId: string; grupoNome: string }[], lojaIds: string[], grupoAtivoNome: string): string {
+  return gruposDasLojasImpressas(lojas, lojaIds) || grupoAtivoNome
+}
+
 // Filtro de loja das telas com grupo (spec #463): as opções, a escolha da URL e as lojas da consulta saem daqui.
 // Opções: só as ativas do escopo; o grupo entra no nome quando a lista tem lojas de mais de um grupo (história 38).
-// A URL só escolhe entre as opções. Escolha inválida vira [] (a tela mostra o padrão) e a consulta usa o escopo,
-// que inclui as inativas ("Todas as lojas").
+// A URL só escolhe entre as opções: uma loja fora da lista invalida a escolha inteira (tudo ou nada). Escolha inválida
+// vira [] (a tela mostra o padrão), e "Todas as lojas" são as opções: loja inativa nunca entra (decisão do Luis, 04/12).
 export function filtroDeLoja(linhas: LinhaDaLoja[], escopo: string[], pedidas: string[]) {
   const opcoes = rotularLojasDosGrupos(linhas.filter(l => l.ativa && escopo.includes(l.id)))
   const idsOpcoes = opcoes.map(l => l.id)
-  const escolhidas = pedidas.length && pedidas.every(id => idsOpcoes.includes(id)) ? pedidas : []
-  return { opcoes, escolhidas, lojaIds: escolhidas.length ? escolhidas : escopo }
+  // Repetida na URL (?loja=l1,l1) conta uma vez: senão o campo mostra dois selecionados.
+  const unicas = [...new Set(pedidas)]
+  const escolhidas = unicas.length && unicas.every(id => idsOpcoes.includes(id)) ? unicas : []
+  return { opcoes, escolhidas, lojaIds: escolhidas.length ? escolhidas : idsOpcoes }
 }
