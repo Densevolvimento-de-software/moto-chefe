@@ -317,7 +317,7 @@ const transporteRecuperado = async (f: Awaited<ReturnType<typeof fixture>>) => {
 
 test('recuperar o transporte ignora recusa de outro ambiente', async () => {
   const f = await fixture()
-  await inserirNota(f, { idExterno: 'mova-prod-1', status: 'Negada', ambiente: 'Producao', motivo: '478 - x' })
+  await inserirNota(f, { idExterno: `mova-prod-${randomUUID()}`, status: 'Negada', ambiente: 'Producao', motivo: '478 - x' })
   assert.equal(await transporteRecuperado(f), null)
 })
 
@@ -329,7 +329,7 @@ test('recuperar o transporte ignora recusa antiga quando a última tentativa foi
 
 test('recuperar o transporte também vale para nota denegada, que abre a mesma tela de recusa', async () => {
   const f = await fixture()
-  await inserirNota(f, { idExterno: 'mova-homolog-den-1', status: 'Denegada', motivo: '302 - destinatário irregular' })
+  await inserirNota(f, { idExterno: `mova-homolog-den-1-${randomUUID()}`, status: 'Denegada', motivo: '302 - destinatário irregular' })
   assert.deepEqual(await transporteRecuperado(f), transport)
 })
 
