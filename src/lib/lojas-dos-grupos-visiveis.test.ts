@@ -132,3 +132,8 @@ test('dois grupos diferentes com o mesmo nome: cada grupo aparece no cabeçalho'
 test('nenhuma loja impressa: o cabeçalho fica sem grupo', () => {
   assert.equal(gruposDasLojasImpressas(lojasDeGrupos, []), '')
 })
+
+test('loja repetida na URL conta uma vez só (?loja=l1,l1 não vira dois selecionados)', () => {
+  const linhas = [loja('l1', 'Loja A', 'g1', 'A'), loja('l2', 'Loja B', 'g1', 'A')]
+  assert.deepEqual(filtroDeLoja(linhas, ['l1', 'l2'], ['l1', 'l1']).escolhidas, ['l1'])
+})

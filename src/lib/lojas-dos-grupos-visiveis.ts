@@ -39,7 +39,9 @@ export function filtroDeLoja(linhas: LinhaDaLoja[], escopo: string[], pedidas: s
   const doEscopo = linhas.filter(l => escopo.includes(l.id))
   const opcoes = rotularLojasDosGrupos(doEscopo.filter(l => l.ativa || l.id === padrao))
   const idsOpcoes = opcoes.map(l => l.id)
-  const escolhidas = pedidas.length && pedidas.every(id => idsOpcoes.includes(id)) ? pedidas : []
+  // Repetida na URL (?loja=l1,l1) conta uma vez: senão o campo mostra dois selecionados.
+  const unicas = [...new Set(pedidas)]
+  const escolhidas = unicas.length && unicas.every(id => idsOpcoes.includes(id)) ? unicas : []
   const ativas = doEscopo.filter(l => l.ativa).map(l => l.id)
   return { opcoes, escolhidas, lojaIds: escolhidas.length ? escolhidas : ativas }
 }
