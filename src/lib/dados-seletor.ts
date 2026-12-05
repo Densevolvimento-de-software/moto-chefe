@@ -2,7 +2,7 @@
 // (listarGruposVisiveis). Nenhuma consulta daqui alcança grupo fora dessa lista.
 import { db } from '@/lib/db'
 import type { GrupoDoSeletor } from '@/lib/blocos-seletor'
-import { lojasAtivasDosGrupos } from '@/lib/queries/lojas-dos-grupos'
+import { lojasDosGrupos } from '@/lib/queries/lojas-dos-grupos'
 
 type Executor = Pick<typeof db, 'select'>
 type GrupoVisivel = { id: string; nome: string; cor: string | null; contaId: string; cnpj: string; cidadeSede: string | null }
@@ -16,7 +16,7 @@ export async function gruposParaOSeletor(
   // Lojas ativas, para a busca; sem cidade da sede, vale a da primeira loja (em ordem de nome).
   const cidades = new Map<string, string>()
   const nomesLojas = new Map<string, string[]>()
-  const linhas = await lojasAtivasDosGrupos(ids, exec)
+  const linhas = await lojasDosGrupos(ids, {}, exec)
   for (const l of linhas) {
     if (!cidades.has(l.grupoId)) cidades.set(l.grupoId, l.cidade)
     nomesLojas.set(l.grupoId, [...(nomesLojas.get(l.grupoId) ?? []), l.nome])

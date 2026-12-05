@@ -3,6 +3,7 @@ import { db } from '@/lib/db'
 import { grupos, lojas } from '@/lib/db/schema'
 import { podeVerGrupo } from '@/lib/acesso-grupo'
 import { podeVendedorReservarForaDaLoja } from '@/lib/loja-galpao'
+import { auxRespeitaALoja } from '@/lib/aux-propria-loja'
 
 type Executor = Pick<typeof db, 'select'>
 
@@ -46,6 +47,7 @@ export async function podeAgirNaLoja(
   if (usuario.papel === 'admin_geral' || usuario.papel === 'admin_socio') {
     return podeAbrirRegistroDaLoja(usuario, lojaId, exec)
   }
+  if (usuario.papel === 'aux_adm') return auxRespeitaALoja(usuario, lojaId)
   return usuario.lojaId === lojaId
 }
 
@@ -59,7 +61,7 @@ export async function podeEditarVendaDaLoja(
   exec: Executor = db,
 ): Promise<boolean> {
   if (!PAPEIS_EDITAM_VENDA.has(usuario.papel)) return false
-  if (usuario.papel === 'aux_adm' && usuario.lojaId) return usuario.lojaId === lojaId
+  if (usuario.papel === 'aux_adm' && usuario.lojaId) return auxRespeitaALoja(usuario, lojaId)
   return podeAbrirRegistroDaLoja(usuario, lojaId, exec)
 }
 

@@ -16,11 +16,11 @@ type Db = typeof import('@/lib/db')
 type Usuarios = typeof import('@/lib/usuarios-do-grupo')
 let db: Db['db']
 let listarUsuariosDoGrupo: Usuarios['listarUsuariosDoGrupo']
-let listarUsuariosDosGruposVisiveis: Usuarios['listarUsuariosDosGruposVisiveis']
+let listarUsuariosDaVisao: Usuarios['listarUsuariosDaVisao']
 
 before(async () => {
   ;({ db } = await import('@/lib/db'))
-  ;({ listarUsuariosDoGrupo, listarUsuariosDosGruposVisiveis } = await import('@/lib/usuarios-do-grupo'))
+  ;({ listarUsuariosDoGrupo, listarUsuariosDaVisao } = await import('@/lib/usuarios-do-grupo'))
 })
 
 after(async () => {
@@ -133,13 +133,13 @@ test('pessoas dos grupos visíveis (#471): um grupo igual à lista de hoje; dois
     await pessoa('Fábio de outra Conta com acesso ao Sul', 'vendedor', lojaX.id, { acesso: [grupoSul.id], contaId: outraConta.id })
     await pessoa('Gil Centro mecânico', 'mecanico', lojaCentro.id)
 
-    type Usuario = Parameters<Usuarios['listarUsuariosDosGruposVisiveis']>[0]
+    type Usuario = Parameters<Usuarios['listarUsuariosDaVisao']>[0]
     const socioSul: Usuario = { papel: 'admin_socio', contaId: conta.id, lojaId: lojaSul.id, gruposAcesso: [] }
     const socioCentro: Usuario = { papel: 'admin_socio', contaId: conta.id, lojaId: lojaCentro.id, gruposAcesso: [] }
     const socioSulECentro: Usuario = { papel: 'admin_socio', contaId: conta.id, lojaId: lojaSul.id, gruposAcesso: [grupoCentro.id] }
     const socioSemGrupo: Usuario = { papel: 'admin_socio', contaId: conta.id, lojaId: null, gruposAcesso: [] }
     const nomes = async (usuario: Usuario, papeis?: ('mecanico' | 'vendedor')[]) =>
-      (await listarUsuariosDosGruposVisiveis(usuario, { papeis }, tx)).map(u => u.nome).sort()
+      (await listarUsuariosDaVisao(usuario, { papeis }, tx)).map(u => u.nome).sort()
 
     const daListaDeHoje = (await listarUsuariosDoGrupo(grupoSul.id, { papeis: ['vendedor'] }, tx)).map(u => u.nome).sort()
     assert.deepEqual(await nomes(socioSul, ['vendedor']), daListaDeHoje, 'um grupo visível: igual à lista de hoje')

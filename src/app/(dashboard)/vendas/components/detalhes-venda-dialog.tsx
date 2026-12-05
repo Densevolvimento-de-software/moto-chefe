@@ -16,7 +16,6 @@ import { CustosDaVenda } from './custos-da-venda'
 import { PainelAssinatura } from './painel-assinatura'
 import { rotuloDocumento, tipoPessoaDoDocumento } from '@/lib/documento'
 import { NfSaidaButton } from '../../estoque/components/nf-saida-button'
-import { podeOperarNfSaida } from '../papeis-nf-saida'
 import { rotuloDoStatus } from '@/lib/status-moto'
 
 const formatCurrency = (v: string | number) =>
@@ -58,6 +57,8 @@ const ABAS: [Tab, string][] = [['resumo', 'Resumo'], ['pagamento', 'Pagamento'],
 type Props = {
   venda: VendaComDetalhes
   papel: string
+  /** Decidido pela tabela (papel e loja da venda): sem ele, o rodapé não tem "Emitir NF de saída". */
+  podeEmitirNf: boolean
   podeForcar: boolean
   desconto?: DescontoDaVenda
   /** Troca o botão padrão por outro (ex.: os botões do painel da venda). */
@@ -75,7 +76,7 @@ function Par({ rotulo, children, mono }: { rotulo: string; children: React.React
 
 const link = 'text-primary-text underline-offset-2 hover:underline'
 
-export function DetalhesVendaDialog({ venda: v, papel, podeForcar, desconto, gatilho }: Props) {
+export function DetalhesVendaDialog({ venda: v, papel, podeEmitirNf, podeForcar, desconto, gatilho }: Props) {
   const [open, setOpen]        = useState(false)
   const [tab, setTab]          = useState<Tab>('resumo')
   const [hist, setHist]        = useState<Hist[] | null>(null)
@@ -84,7 +85,6 @@ export function DetalhesVendaDialog({ venda: v, papel, podeForcar, desconto, gat
   const pagamentos = (v.pagamentos as Pgto[]) ?? []
   const temCartao  = pagamentos.some(p => TIPOS_CARTAO.has(p.tipo))
   const temPix     = pagamentos.some(p => p.tipo === 'pix')
-  const podeEmitirNf = !v.notaFiscalSaida && podeOperarNfSaida(papel)
 
   // Só carrega lançamentos quando há algo a conciliar — venda em dinheiro não
   // precisa bater com nada. Ver src/components/pagamentos-conciliacao.tsx.

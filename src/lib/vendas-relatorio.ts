@@ -8,13 +8,6 @@ export function podeImprimirRelatorioVendas(papel: string): boolean {
   return PAPEIS_QUE_IMPRIMEM.includes(papel)
 }
 
-// Mesma regra da lista: a loja da URL só vale se estiver entre as que a pessoa pode ver;
-// senão, cai nas permitidas. A URL nunca abre loja de outra Conta.
-export function lojasDoFiltro(loja: string | undefined, permitidas: string[]): string[] {
-  const pedidas = listaDoParametro(loja)
-  return pedidas.length && pedidas.every(id => permitidas.includes(id)) ? pedidas : permitidas
-}
-
 export function listaDoParametro(valor?: string): string[] {
   return (valor ?? '').split(',').filter(Boolean)
 }
@@ -57,27 +50,56 @@ export function dataPadraoDoRelatorio(agora: Date): string {
   return d.toISOString().split('T')[0]
 }
 
-// Escopo de lojas da lista de vendas e da impressão (#505): admin vê todas as lojas do grupo
-// ativo; os outros, só a própria loja. Única regra, usada pelas duas telas.
+// Regras de loja de Vendas, sem banco. O escopo e o filtro das duas telas (lista e impressão) saem de vendas-escopo.ts.
 const PAPEIS_DE_TODAS_AS_LOJAS = ['admin_geral', 'admin_socio']
+const PAPEIS_DO_GRUPO_INTEIRO = ['aux_adm']
 
 export function ehAdminDeLojas(papel: string): boolean {
   return PAPEIS_DE_TODAS_AS_LOJAS.includes(papel)
 }
 
 export function lojasPermitidas(usuario: { papel: string; lojaId: string | null }, lojaIdsGrupo: string[]): string[] {
-  if (ehAdminDeLojas(usuario.papel)) return lojaIdsGrupo
+  if (veTodasAsLojas(usuario.papel)) return lojaIdsGrupo
   return usuario.lojaId ? [usuario.lojaId] : []
+}
+
+// aux_adm vê e escolhe as lojas do grupo ativo (459, 02/12). Uma regra só: escopo da lista, impressão e chip.
+export function ehAuxDoGrupoInteiro(papel: string): boolean {
+  return PAPEIS_DO_GRUPO_INTEIRO.includes(papel)
+}
+
+// Quem vê as lojas do escopo inteiro: sócio, admin e aux_adm. A página, o escopo e a impressão usam esta função.
+export function veTodasAsLojas(papel: string): boolean {
+  return ehAdminDeLojas(papel) || ehAuxDoGrupoInteiro(papel)
+}
+
+// Valor da URL e do chip que quer dizer "todas as lojas do escopo" (o aux_adm escolhe no chip).
+export const TODAS_AS_LOJAS = 'todas'
+
+// Lojas que a lista de Vendas e os contadores usam: a escolha do chip ("todas" é o escopo inteiro); sem ela,
+// o padrão do chip (a própria loja, para quem vê um grupo só); sem esse, o escopo.
+export function lojasDaListaDeVendas(escolhidas: string[], lojaIdPadrao: string | null, escopo: string[]): string[] {
+  if (escolhidas.includes(TODAS_AS_LOJAS)) return escopo
+  if (escolhidas.length) return escolhidas
+  if (lojaIdPadrao) return [lojaIdPadrao]
+  return escopo
+}
+
+// Chip de loja: "Todas as lojas" fica sozinha, e escolher uma loja tira "Todas". `anterior` é o que o chip mostrava.
+export function escolhaDoChipDeLojas(anterior: string[], nova: string[]): string[] {
+  const ganhouTodas = nova.includes(TODAS_AS_LOJAS) && !anterior.includes(TODAS_AS_LOJAS)
+  return ganhouTodas ? [TODAS_AS_LOJAS] : nova.filter(id => id !== TODAS_AS_LOJAS)
 }
 
 // Filtros que a lista e a impressão mandam para listarVendas. A URL é a mesma nas duas telas.
 export type ParamsDaLista = {
-  loja?: string; modelo?: string; vendedor?: string; q?: string; nf?: string; de?: string; ate?: string; conc?: string
+  modelo?: string; vendedor?: string; q?: string; nf?: string; de?: string; ate?: string; conc?: string
 }
 
-export function filtrosDaLista(params: ParamsDaLista, permitidas: string[], agora: Date) {
+// A loja vem de filtroDeLoja (lojas-dos-grupos-visiveis): uma só regra para opções e para a URL.
+export function filtrosDaLista(params: ParamsDaLista, lojaIds: string[], agora: Date) {
   return {
-    lojaId: lojasDoFiltro(params.loja, permitidas),
+    lojaId: lojaIds,
     modeloId: listaDoParametro(params.modelo),
     vendedorId: listaDoParametro(params.vendedor),
     chassiBusca: params.q,

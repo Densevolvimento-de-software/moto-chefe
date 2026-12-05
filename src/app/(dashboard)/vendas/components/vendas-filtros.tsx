@@ -7,7 +7,7 @@ import { MultiSelectFiltro } from '../../estoque/components/multi-select-filtro'
 import { Search, FileText, CalendarRange, Filter, X } from 'lucide-react'
 import { SheetTitle } from '@/components/ui/sheet'
 import { GavetaDeBaixo } from '@/components/gaveta-de-baixo'
-import { listaDoParametro } from '@/lib/vendas-relatorio'
+import { TODAS_AS_LOJAS, escolhaDoChipDeLojas, listaDoParametro, lojasDaListaDeVendas } from '@/lib/vendas-relatorio'
 
 type Loja      = { id: string; nome: string }
 type Modelo    = { id: string; modelo: string }
@@ -18,6 +18,10 @@ type Props = {
   modelos:           Modelo[]
   vendedores:        Vendedor[]
   lojaIdDefault:     string | null
+  // Lojas que a URL escolheu (filtroDeLoja, no servidor); vazio quer dizer o padrão do escopo. A tela não lê o parâmetro cru.
+  lojasEscolhidas:   string[]
+  // "Todas as lojas" no chip (aux_adm): escolhe o escopo inteiro, do grupo ou dos grupos visíveis.
+  comTodasAsLojas:   boolean
   chassiInicial:     string
   nfInicial:         string
   dataInicioInicial: string
@@ -48,7 +52,7 @@ function useDebounce(key: string, value: string, searchParams: URLSearchParams, 
   }, [value])
 }
 
-export function VendasFiltros({ lojas, modelos, vendedores, lojaIdDefault, chassiInicial, nfInicial, dataInicioInicial, dataFimInicial, podeConciliacao }: Props) {
+export function VendasFiltros({ lojas, modelos, vendedores, lojaIdDefault, lojasEscolhidas, comTodasAsLojas, chassiInicial, nfInicial, dataInicioInicial, dataFimInicial, podeConciliacao }: Props) {
   const router       = useRouter()
   const pathname     = usePathname()
   const searchParams = useSearchParams()
@@ -62,8 +66,8 @@ export function VendasFiltros({ lojas, modelos, vendedores, lojaIdDefault, chass
   useDebounce('q',  chassi, searchParams, router, pathname)
   useDebounce('nf', nf,     searchParams, router, pathname)
 
-  const lojaParam     = searchParams.get('loja')
-  const lojasSel      = lojaParam !== null ? parse(lojaParam) : (lojaIdDefault ? [lojaIdDefault] : [])
+  // Mesma regra da lista (lojasDaListaDeVendas, em vendas/page.tsx): o chip mostra o que a lista usa.
+  const lojasSel      = lojasEscolhidas.includes(TODAS_AS_LOJAS) ? [TODAS_AS_LOJAS] : lojasDaListaDeVendas(lojasEscolhidas, lojaIdDefault, [])
   const modelosSel    = parse(searchParams.get('modelo'))
   const vendedoresSel = parse(searchParams.get('vendedor'))
   const concSel       = parse(searchParams.get('conc'))
@@ -91,11 +95,12 @@ export function VendasFiltros({ lojas, modelos, vendedores, lojaIdDefault, chass
   const temFiltro = searchParams.toString() !== ''
 
   // Conta o que a pessoa escolheu; o período padrão (últimos 30 dias) não conta.
-  const ativos = [modelosSel, vendedoresSel, lojaParam !== null ? lojasSel : [], concSel].filter(l => l.length > 0).length
+  const ativos = [modelosSel, vendedoresSel, lojasEscolhidas, concSel].filter(l => l.length > 0).length
     + (nf ? 1 : 0) + (searchParams.get('de') || searchParams.get('ate') ? 1 : 0)
 
   const filtroModelo = (
     <MultiSelectFiltro
+      toque
       placeholder="Modelo"
       opcoes={modelos.map(m => ({ value: m.id, label: m.modelo }))}
       selecionados={modelosSel}
@@ -106,6 +111,7 @@ export function VendasFiltros({ lojas, modelos, vendedores, lojaIdDefault, chass
   )
   const filtroVendedor = (
     <MultiSelectFiltro
+      toque
       placeholder="Vendedor"
       opcoes={vendedores.map(v => ({ value: v.id, label: v.nome }))}
       selecionados={vendedoresSel}
@@ -116,15 +122,20 @@ export function VendasFiltros({ lojas, modelos, vendedores, lojaIdDefault, chass
   )
   const filtroLoja = lojas.length > 0 && (
     <MultiSelectFiltro
+      toque
       placeholder="Loja"
-      opcoes={lojas.map(l => ({ value: l.id, label: l.nome }))}
+      opcoes={[
+        ...(comTodasAsLojas ? [{ value: TODAS_AS_LOJAS, label: 'Todas as lojas' }] : []),
+        ...lojas.map(l => ({ value: l.id, label: l.nome })),
+      ]}
       selecionados={lojasSel}
-      onChange={v => atualizar('loja', v)}
+      onChange={v => atualizar('loja', escolhaDoChipDeLojas(lojasSel, v))}
       className="w-full lg:w-auto lg:min-w-[11rem]"
     />
   )
   const filtroConc = podeConciliacao && (
     <MultiSelectFiltro
+      toque
       placeholder="Conciliação"
       opcoes={CONC_OPCOES}
       selecionados={concSel}
@@ -140,7 +151,7 @@ export function VendasFiltros({ lojas, modelos, vendedores, lojaIdDefault, chass
         aria-label="Buscar chassi"
         value={chassi}
         onChange={e => setChassi(e.target.value)}
-        className="h-10 pr-9 pl-8 md:text-base lg:h-9 lg:text-sm"
+        className="h-11 pr-9 pl-8 md:text-base lg:text-sm"
       />
       {chassi && (
         <button type="button" onClick={() => setChassi('')} aria-label="Limpar busca"
@@ -158,7 +169,7 @@ export function VendasFiltros({ lojas, modelos, vendedores, lojaIdDefault, chass
         aria-label="Buscar NF"
         value={nf}
         onChange={e => setNf(e.target.value)}
-        className="h-10 pl-8 md:text-base lg:h-9 lg:text-sm"
+        className="h-11 pl-8 md:text-base lg:text-sm"
       />
     </div>
   )
@@ -170,7 +181,7 @@ export function VendasFiltros({ lojas, modelos, vendedores, lojaIdDefault, chass
         aria-label="De"
         value={dataInicio}
         onChange={e => { setDataInicio(e.target.value); atualizarData('de', e.target.value) }}
-        className="h-10 min-w-0 flex-1 md:text-base lg:h-9 lg:w-36 lg:flex-none lg:text-sm"
+        className="h-11 min-w-0 flex-1 md:text-base lg:w-36 lg:flex-none lg:text-sm"
       />
       <span className="text-xs text-muted-foreground">até</span>
       <Input
@@ -178,7 +189,7 @@ export function VendasFiltros({ lojas, modelos, vendedores, lojaIdDefault, chass
         aria-label="Até"
         value={dataFim}
         onChange={e => { setDataFim(e.target.value); atualizarData('ate', e.target.value) }}
-        className="h-10 min-w-0 flex-1 md:text-base lg:h-9 lg:w-36 lg:flex-none lg:text-sm"
+        className="h-11 min-w-0 flex-1 md:text-base lg:w-36 lg:flex-none lg:text-sm"
       />
     </div>
   )
@@ -188,7 +199,7 @@ export function VendasFiltros({ lojas, modelos, vendedores, lojaIdDefault, chass
       {/* Celular/tablet: busca à vista e um botão "Filtros" com o resto numa gaveta. */}
       <div className="flex gap-2 lg:hidden">
         {buscaChassi('min-w-0 flex-1')}
-        <Button type="button" variant="outline" onClick={() => setGaveta(true)} className="h-10 gap-1.5">
+        <Button type="button" variant="outline" onClick={() => setGaveta(true)} className="h-11 gap-1.5">
           <Filter className="size-4" /> Filtros
           {ativos > 0 && <span className="rounded-full bg-primary px-1.5 text-[11px] text-primary-foreground">{ativos}</span>}
         </Button>

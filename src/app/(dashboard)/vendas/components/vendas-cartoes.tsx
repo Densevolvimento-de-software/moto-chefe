@@ -124,6 +124,8 @@ type PainelProps = {
   acoes: React.ReactNode
   /** Ausente = sem permissão de operar NF: o número aparece como texto. */
   onAbrirNf?: (nf: NfDaVenda) => void
+  /** Loja da venda que o usuário age: fora dela, o número aparece como texto (mesma regra do aux_adm na tela). */
+  podeAgirNaLoja: (lojaId: string) => boolean
   podeConciliacao: boolean
   desconto?: DescontoDaVenda
   /** Título acessível vem de fora: SheetTitle na gaveta, h2 no painel do desktop. */
@@ -158,7 +160,7 @@ function AvisoChecklist({ sinal }: { sinal: SinalChecklist }) {
 }
 
 /** Detalhe da venda: na gaveta do celular e no painel lateral do desktop. */
-export function PainelVenda({ item, acoes, onAbrirNf, podeConciliacao, desconto: d, titulo, onFechar }: PainelProps) {
+export function PainelVenda({ item, acoes, onAbrirNf, podeAgirNaLoja, podeConciliacao, desconto: d, titulo, onFechar }: PainelProps) {
   const { venda: v, status } = item
   return (
     <div className="space-y-4">
@@ -189,7 +191,7 @@ export function PainelVenda({ item, acoes, onAbrirNf, podeConciliacao, desconto:
         </LinhaDeDetalhe>
         <AvisoChecklist sinal={v.checklistSinal} />
         <LinhaDeDetalhe rotulo="NF saída">
-          {v.notaFiscalSaida && onAbrirNf ? (
+          {v.notaFiscalSaida && onAbrirNf && podeAgirNaLoja(v.lojaId) ? (
             <button
               type="button"
               onClick={() => onAbrirNf({ vendaId: v.id, vendaNumero: v.numero, numeroNf: v.notaFiscalSaida!, descricao: descricaoMoto(v) })}
@@ -210,6 +212,7 @@ type Props = {
   itens: ItemVenda[]
   acoes: (v: VendaComDetalhes) => React.ReactNode
   onAbrirNf?: (nf: NfDaVenda) => void
+  podeAgirNaLoja: (lojaId: string) => boolean
   podeConciliacao: boolean
   descontos?: Map<string, DescontoDaVenda>
 }
@@ -234,7 +237,7 @@ function TopoDoCartao({ venda: v }: { venda: VendaComDetalhes }) {
 }
 
 /** Vendas no celular/tablet: cartão com as etapas; o toque abre a gaveta com o painel da venda. */
-export function CartoesVendas({ itens, acoes, onAbrirNf, podeConciliacao, descontos }: Props) {
+export function CartoesVendas({ itens, acoes, onAbrirNf, podeAgirNaLoja, podeConciliacao, descontos }: Props) {
   // Guarda só o id: depois de uma action, o revalidatePath traz a venda nova e a gaveta mostra ela.
   const [abertaId, setAbertaId] = useState<string | null>(null)
   const aberta = itens.find(i => i.venda.id === abertaId)
@@ -273,6 +276,7 @@ export function CartoesVendas({ itens, acoes, onAbrirNf, podeConciliacao, descon
             item={aberta}
             acoes={acoes(aberta.venda)}
             onAbrirNf={onAbrirNf}
+            podeAgirNaLoja={podeAgirNaLoja}
             podeConciliacao={podeConciliacao}
             desconto={descontos?.get(aberta.venda.id)}
             titulo={<SheetTitle className="text-lg">{aberta.venda.modelo} <span className="font-normal text-muted-foreground">· {aberta.venda.cor}</span></SheetTitle>}

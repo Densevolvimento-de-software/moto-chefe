@@ -1,7 +1,7 @@
-// Lista de lojas dos grupos visíveis (#463): só a regra do rótulo, sem banco. A consulta
-// fica em @/lib/queries/lojas-dos-grupos.
+// Regras puras das lojas dos grupos visíveis (#463): o rótulo com o grupo e o filtro de loja. Sem banco;
+// a consulta fica em @/lib/queries/lojas-dos-grupos.
 
-export type LinhaDaLoja = { id: string; nome: string; cidade: string; grupoId: string; grupoNome: string }
+export type LinhaDaLoja = { id: string; nome: string; cidade: string; grupoId: string; grupoNome: string; ativa: boolean }
 
 export type LinhaComGrupo = { nome: string; grupoId: string; grupoNome: string }
 
@@ -14,4 +14,34 @@ export function rotularPorGrupo<L extends LinhaComGrupo>(linhas: L[]) {
 
 export function rotularLojasDosGrupos(linhas: LinhaDaLoja[]) {
   return rotularPorGrupo(linhas).map(l => ({ id: l.id, grupoId: l.grupoId, nome: l.nome }))
+}
+
+// Nome que a impressão mostra para cada loja escolhida: o mesmo da tela (histórias 38 e 39 da #463), com o grupo
+// quando a tela rotula com grupo. Loja fora das opções sai com o nome cru: a tela não a rotula.
+export function nomesDasLojasImpressas(lojas: { id: string; nome: string }[], lojaIds: string[], opcoesDaTela: { id: string; nome: string }[]): string[] {
+  const daTela = new Map(opcoesDaTela.map(o => [o.id, o.nome]))
+  return lojas.filter(l => lojaIds.includes(l.id)).map(l => daTela.get(l.id) ?? l.nome)
+}
+
+// Grupos das lojas que saem na impressão (não o grupo ativo): o cabeçalho diz o que está no papel.
+// Um nome por grupo (pelo id): dois grupos com o mesmo nome aparecem os dois.
+export function gruposDasLojasImpressas(lojas: { id: string; grupoId: string; grupoNome: string }[], lojaIds: string[]): string {
+  const porGrupo = new Map(lojas.filter(l => lojaIds.includes(l.id)).map(l => [l.grupoId, l.grupoNome]))
+  return [...porGrupo.values()].join(', ')
+}
+
+// Filtro de loja das telas com grupo (spec #463): as opções, a escolha da URL e as lojas da consulta saem daqui.
+// Opções: as ativas do escopo, mais a loja padrão mesmo inativa (o padrão do aux é a própria loja; sem ela o chip
+// mostra o id). O grupo entra no nome quando a lista tem lojas de mais de um grupo (história 38).
+// A URL só escolhe entre as opções; escolha inválida vira [] (a tela mostra o padrão). Sem escolha, a consulta usa
+// só as ativas do escopo: "Todas as lojas" nunca traz loja inativa (decisão do Luis, 04/12).
+export function filtroDeLoja(linhas: LinhaDaLoja[], escopo: string[], pedidas: string[], padrao: string | null = null) {
+  const doEscopo = linhas.filter(l => escopo.includes(l.id))
+  const opcoes = rotularLojasDosGrupos(doEscopo.filter(l => l.ativa || l.id === padrao))
+  const idsOpcoes = opcoes.map(l => l.id)
+  // Repetida na URL (?loja=l1,l1) conta uma vez: senão o campo mostra dois selecionados.
+  const unicas = [...new Set(pedidas)]
+  const escolhidas = unicas.length && unicas.every(id => idsOpcoes.includes(id)) ? unicas : []
+  const ativas = doEscopo.filter(l => l.ativa).map(l => l.id)
+  return { opcoes, escolhidas, lojaIds: escolhidas.length ? escolhidas : ativas }
 }

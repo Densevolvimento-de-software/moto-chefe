@@ -5,10 +5,13 @@ import {
   filtrosDaLista,
   filtrarPorConciliacao,
   listaDoParametro,
-  lojasDoFiltro,
+  lojasDaListaDeVendas,
+  escolhaDoChipDeLojas,
   lojasPermitidas,
   podeImprimirRelatorioVendas,
+  TODAS_AS_LOJAS,
   totalDoRelatorio,
+  veTodasAsLojas,
 } from './vendas-relatorio'
 
 describe('podeImprimirRelatorioVendas', () => {
@@ -22,25 +25,6 @@ describe('podeImprimirRelatorioVendas', () => {
     assert.equal(podeImprimirRelatorioVendas('vendedor'), false)
     assert.equal(podeImprimirRelatorioVendas('mecanico'), false)
     assert.equal(podeImprimirRelatorioVendas(''), false)
-  })
-})
-
-describe('lojasDoFiltro', () => {
-  const permitidas = ['loja-a', 'loja-b']
-
-  test('sem loja na URL ou com loja vazia, vale tudo o que a pessoa pode ver', () => {
-    assert.deepEqual(lojasDoFiltro(undefined, permitidas), permitidas)
-    assert.deepEqual(lojasDoFiltro('', permitidas), permitidas)
-  })
-
-  test('loja permitida na URL restringe a consulta; várias lojas permitidas valem juntas', () => {
-    assert.deepEqual(lojasDoFiltro('loja-a', permitidas), ['loja-a'])
-    assert.deepEqual(lojasDoFiltro('loja-a,loja-b', permitidas), ['loja-a', 'loja-b'])
-  })
-
-  test('loja fora das permitidas, sozinha ou misturada, cai nas permitidas: a URL não abre outra loja', () => {
-    assert.deepEqual(lojasDoFiltro('loja-de-outra-conta', permitidas), permitidas)
-    assert.deepEqual(lojasDoFiltro('loja-a,loja-de-outra-conta', permitidas), permitidas)
   })
 })
 
@@ -87,12 +71,16 @@ describe('lojasPermitidas', () => {
     assert.deepEqual(lojasPermitidas({ papel: 'admin_socio', lojaId: null }, doGrupo), doGrupo)
   })
 
-  test('aux_adm vê só a própria loja, mesmo com o grupo inteiro na lista', () => {
-    assert.deepEqual(lojasPermitidas({ papel: 'aux_adm', lojaId: 'loja-b' }, doGrupo), ['loja-b'])
+  test('aux_adm escolhe qualquer loja da lista do próprio grupo, como o estoque (459, 02/12)', () => {
+    assert.deepEqual(lojasPermitidas({ papel: 'aux_adm', lojaId: 'loja-b' }, doGrupo), doGrupo)
   })
 
-  test('usuário sem loja e sem papel de admin não vê nenhuma loja', () => {
-    assert.deepEqual(lojasPermitidas({ papel: 'aux_adm', lojaId: null }, doGrupo), [])
+  test('vendedor vê só a própria loja, mesmo com o grupo inteiro na lista', () => {
+    assert.deepEqual(lojasPermitidas({ papel: 'vendedor', lojaId: 'loja-b' }, doGrupo), ['loja-b'])
+  })
+
+  test('usuário sem loja e sem papel de admin nem aux_adm não vê nenhuma loja', () => {
+    assert.deepEqual(lojasPermitidas({ papel: 'vendedor', lojaId: null }, doGrupo), [])
   })
 })
 
@@ -110,10 +98,52 @@ describe('filtrosDaLista', () => {
     assert.equal(f.dataFim, '2026-10-31')
   })
 
-  test('loja, modelo e vendedor saem da URL com a mesma regra da lista', () => {
-    const f = filtrosDaLista({ loja: 'loja-z', modelo: 'm1,m2', vendedor: 'v1' }, permitidas, agora)
+  test('a loja vem da lista já escolhida; modelo e vendedor saem da URL', () => {
+    const f = filtrosDaLista({ modelo: 'm1,m2', vendedor: 'v1' }, permitidas, agora)
     assert.deepEqual(f.lojaId, permitidas)
     assert.deepEqual(f.modeloId, ['m1', 'm2'])
     assert.deepEqual(f.vendedorId, ['v1'])
+  })
+})
+
+describe('lojasDaListaDeVendas', () => {
+  test('a escolha do chip vale', () => {
+    assert.deepEqual(lojasDaListaDeVendas(['loja-irma'], 'loja-propria', ['loja-propria', 'loja-irma']), ['loja-irma'])
+  })
+  test('sem escolha, o padrão do chip é a própria loja: a lista não traz o grupo inteiro', () => {
+    assert.deepEqual(lojasDaListaDeVendas([], 'loja-propria', ['loja-propria', 'loja-irma']), ['loja-propria'])
+  })
+  test('"Todas as lojas" na escolha é o escopo inteiro, mesmo com a própria loja como padrão', () => {
+    assert.deepEqual(lojasDaListaDeVendas([TODAS_AS_LOJAS], 'loja-propria', ['loja-propria', 'loja-irma']), ['loja-propria', 'loja-irma'])
+  })
+  test('sem escolha e sem padrão (admin), vale o escopo inteiro', () => {
+    assert.deepEqual(lojasDaListaDeVendas([], null, ['loja-a', 'loja-b']), ['loja-a', 'loja-b'])
+  })
+  test('"todas" junto de uma loja escolhida vence: a lista é o escopo inteiro', () => {
+    assert.deepEqual(lojasDaListaDeVendas([TODAS_AS_LOJAS, 'loja-irma'], 'loja-propria', ['loja-propria', 'loja-irma']), ['loja-propria', 'loja-irma'])
+  })
+})
+
+describe('veTodasAsLojas', () => {
+  test('sócio, admin e aux_adm veem as lojas do escopo inteiro', () => {
+    assert.equal(veTodasAsLojas('admin_geral'), true)
+    assert.equal(veTodasAsLojas('admin_socio'), true)
+    assert.equal(veTodasAsLojas('aux_adm'), true)
+  })
+  test('vendedor e mecânico ficam na própria loja', () => {
+    assert.equal(veTodasAsLojas('vendedor'), false)
+    assert.equal(veTodasAsLojas('mecanico'), false)
+  })
+})
+
+describe('escolhaDoChipDeLojas', () => {
+  test('escolher "Todas as lojas" deixa só ela, mesmo com uma loja marcada', () => {
+    assert.deepEqual(escolhaDoChipDeLojas(['loja-propria'], ['loja-propria', TODAS_AS_LOJAS]), [TODAS_AS_LOJAS])
+  })
+  test('escolher uma loja com "Todas" marcada tira "Todas"', () => {
+    assert.deepEqual(escolhaDoChipDeLojas([TODAS_AS_LOJAS], [TODAS_AS_LOJAS, 'loja-irma']), ['loja-irma'])
+  })
+  test('desmarcar tudo volta a vazio', () => {
+    assert.deepEqual(escolhaDoChipDeLojas([TODAS_AS_LOJAS], []), [])
   })
 })

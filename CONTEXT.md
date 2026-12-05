@@ -25,7 +25,7 @@ _Evitar_: bandeira (no sentido de grupo; "bandeira" do cartão é outra coisa), 
 
 **Grupo visível**:
 Grupo que a pessoa vê e pode escolher: o da loja fixa dela e os que foram marcados para ela, todos
-da mesma Conta. Quem vê mais de um troca de grupo pelo seletor, e a tela mostra um por vez.
+da mesma Conta. Quem vê mais de um troca de grupo pelo seletor. Na lista de Vendas, o filtro de loja mostra as lojas de todos os grupos visíveis (459).
 _Evitar_: grupo que opera (quem vê um grupo nem sempre age nele), grupo liberado (é o de outra Conta,
 para o `admin_rede`, ADR-0019)
 
@@ -55,6 +55,13 @@ _Evitar_: galpão (sozinho), que se confunde com o galpão da fábrica
 
 **Galpão da fábrica**:
 Depósito da fábrica onde a loja retira peças compradas.
+
+**Todas as lojas**:
+Opção do filtro de loja das telas com grupo (Vendas, Estoque, OS) que soma as lojas **ativas** da visão de quem
+usa a tela: sócio e aux_adm, as lojas dos grupos visíveis; admin_geral, as do grupo ativo. Sem URL, sócio e
+admin_geral começam nela; o aux_adm começa na própria loja (padrão, mesmo se inativa). Loja inativa não entra em
+"Todas as lojas", nem quando a URL a pede (cai nela). Decisão do Luis, 04/12. Teste de banco em cada tela (#541, #546, #549).
+_Evitar_: todas (sozinho), a visão inteira (a visão inclui as inativas, para ler registro antigo)
 
 ## Integrações
 

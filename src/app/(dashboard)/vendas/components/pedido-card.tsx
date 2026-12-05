@@ -9,6 +9,7 @@ import { EfetivarDialog } from './efetivar-dialog'
 import type { OrigemParaEscolher } from '@/lib/queries/origens-venda'
 import { cancelarPedidoAction } from '../actions'
 import { podeCancelarPedido } from '@/lib/pedido-venda-regras'
+import { auxRespeitaALoja } from '@/lib/aux-propria-loja'
 import type { PedidoComDetalhes } from '@/lib/queries/vendas'
 import { format } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
@@ -34,10 +35,9 @@ export function PedidoCard({ pedido: p, papel, usuarioId, lojaIdUsuario, origens
   const [observacao, setObservacao] = useState('')
   const [loading, setLoading] = useState(false)
 
-  const isAdmin = ['admin_geral', 'admin_socio'].includes(papel)
-
+  // Tela: o aux age só na própria loja (auxRespeitaALoja). O servidor da efetivação confere só o grupo da loja da moto.
   const podeEfetivar = p.status === 'pendente' && ['admin_geral', 'admin_socio', 'aux_adm'].includes(papel) &&
-    (isAdmin || lojaIdUsuario === p.lojaId)
+    auxRespeitaALoja({ papel, lojaId: lojaIdUsuario }, p.lojaId)
 
   const podeCancelar = podeCancelarPedido({ id: usuarioId, papel, lojaId: lojaIdUsuario }, p)
 

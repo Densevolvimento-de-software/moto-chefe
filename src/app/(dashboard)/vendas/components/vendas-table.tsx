@@ -16,6 +16,7 @@ import { moeda } from '@/lib/moeda'
 import type { OrigemParaEscolher } from '@/lib/queries/origens-venda'
 import type { VendaComDetalhes } from '@/lib/queries/vendas'
 import { listaDoParametro, statusDaVenda } from '@/lib/vendas-relatorio'
+import { auxRespeitaALoja } from '@/lib/aux-propria-loja'
 import type { DescontoDaVenda } from '@/lib/queries/descontos'
 import { PAPEIS_QUE_CANCELAM_VENDA } from '@/lib/cancelar-venda'
 import { podeGerirConciliacao } from '@/lib/conciliacao-papeis'
@@ -26,14 +27,16 @@ const podeGarantia = new Set(['admin_geral', 'admin_socio', 'aux_adm'])
 type Props = {
   vendas: VendaComDetalhes[]
   papel: string
+  /** Loja do usuário: o aux_adm age só nela (garantia e cancelar de outra loja não aparecem). */
+  usuarioLojaId: string | null
   /** Forçar e desfazer forçada (#220), decidido pela página com a opção do grupo. */
   podeForcar: boolean
   /** Lojas cujas vendas o usuário edita, pela regra do servidor (podeEditarVendaDaLoja). */
   lojasEditaveis: ReadonlySet<string>
   /** Quem pode ser escolhido (ativos). A pessoa gravada em cada venda entra só na edição dela. */
   vendedores: { id: string; nome: string }[]
-  /** Origens ativas do grupo, para corrigir a origem na edição. */
-  origens: OrigemParaEscolher[]
+  /** Origens ativas de cada loja (as do grupo dela), para corrigir a origem na edição. */
+  origensPorLoja: Record<string, OrigemParaEscolher[]>
   /** Desconto por venda. Ausente = sem permissão pra ver, e o desconto não aparece. */
   descontos?: Map<string, DescontoDaVenda>
 }
@@ -45,10 +48,15 @@ const botaoGrade = 'flex h-16 w-full flex-col items-center justify-center gap-1 
  * larga no topo e as outras numa grade igual, com o cancelar em vermelho no fim. Permissões
  * iguais às da antiga coluna de ações da tabela.
  */
-function AcoesVenda({ v, papel, podeForcar, lojasEditaveis, vendedores, origens, descontos }: Omit<Props, 'vendas'> & { v: VendaComDetalhes }) {
+function AcoesVenda({ v, papel, usuarioLojaId, podeForcar, lojasEditaveis, vendedores, origensPorLoja, descontos }: Omit<Props, 'vendas'> & { v: VendaComDetalhes }) {
   const podeEditarVenda = lojasEditaveis.has(v.lojaId)
-  const podeEmitirNf    = !v.notaFiscalSaida && podeOperarNfSaida(papel)
-  const blocos = 1 + (podeEditarVenda ? 1 : 0) + (podeGarantia.has(papel) ? 1 : 0) + (PAPEIS_QUE_CANCELAM_VENDA.has(papel) ? 1 : 0)
+  // Na tela, o aux_adm não vê botão de registro de loja irmã (auxRespeitaALoja). Garantia e cancelar o servidor
+  // também confere a loja; Emitir NF e efetivar pedido não: decisão do Maestro (541, rodadas 5 e 7).
+  const podeAgirAqui = auxRespeitaALoja({ papel, lojaId: usuarioLojaId }, v.lojaId)
+  const podeEmitirNf    = !v.notaFiscalSaida && podeOperarNfSaida(papel) && podeAgirAqui
+  const mostraGarantia = podeGarantia.has(papel) && podeAgirAqui
+  const mostraCancelar = PAPEIS_QUE_CANCELAM_VENDA.has(papel) && podeAgirAqui
+  const blocos = 1 + (podeEditarVenda ? 1 : 0) + (mostraGarantia ? 1 : 0) + (mostraCancelar ? 1 : 0)
   return (
     <div className="space-y-2">
       {podeEmitirNf && (
@@ -66,6 +74,7 @@ function AcoesVenda({ v, papel, podeForcar, lojasEditaveis, vendedores, origens,
         <DetalhesVendaDialog
           venda={v}
           papel={papel}
+          podeEmitirNf={podeEmitirNf}
           podeForcar={podeForcar}
           desconto={descontos?.get(v.id)}
           gatilho={abrir => <button type="button" onClick={abrir} className={botaoGrade}><Eye className="size-4 text-muted-foreground" /> Detalhes</button>}
@@ -75,18 +84,18 @@ function AcoesVenda({ v, papel, podeForcar, lojasEditaveis, vendedores, origens,
             venda={v}
             papel={papel}
             vendedores={comPessoaGravada(vendedores, { id: v.vendedorId, nome: v.vendedorNome })}
-            origens={origens}
+            origens={origensPorLoja[v.lojaId] ?? []}
             gatilho={abrir => <button type="button" onClick={abrir} className={botaoGrade}><Pencil className="size-4 text-muted-foreground" /> Editar</button>}
           />
         )}
-        {podeGarantia.has(papel) && (
+        {mostraGarantia && (
           <GarantiaButton
             motoId={v.motoId}
             descricao={`${v.modelo} · ${v.cor} (${v.lojaNome})`}
             gatilho={abrir => <button type="button" onClick={abrir} className={botaoGrade}><ShieldAlert className="size-4 text-muted-foreground" /> Garantia</button>}
           />
         )}
-        {PAPEIS_QUE_CANCELAM_VENDA.has(papel) && (
+        {mostraCancelar && (
           <CancelarVendaButton
             vendaId={v.id}
             descricao={`${descricaoMoto(v)} · ${v.clienteNome}`}
@@ -105,12 +114,14 @@ function AcoesVenda({ v, papel, podeForcar, lojasEditaveis, vendedores, origens,
 }
 
 export function VendasTable(props: Props) {
-  const { vendas, papel, podeForcar, descontos } = props
+  const { vendas, papel, usuarioLojaId, podeForcar, descontos } = props
   const [nfAberta, setNfAberta] = useState<NfDaVenda | null>(null)
   // Guarda só o id: depois de uma action, o revalidatePath traz a venda nova e o painel mostra ela.
   const [selecionadaId, setSelecionadaId] = useState<string | null>(null)
   const podeConciliacao = podeGerirConciliacao(papel)
   const onAbrirNf = podeOperarNfSaida(papel) ? setNfAberta : undefined
+  // O número da NF só abre na loja que o usuário age; na loja irmã (aux_adm) aparece como texto, sem o Cancelar NF.
+  const podeAgirNaLoja = (lojaId: string) => auxRespeitaALoja({ papel, lojaId: usuarioLojaId }, lojaId)
 
   const searchParams = useSearchParams()
   const concFiltro = listaDoParametro(searchParams.get('conc') ?? undefined)
@@ -126,7 +137,7 @@ export function VendasTable(props: Props) {
   return (
     <>
       <div className="lg:hidden">
-        <CartoesVendas itens={itens} acoes={acoes} onAbrirNf={onAbrirNf} podeConciliacao={podeConciliacao} descontos={descontos} />
+        <CartoesVendas itens={itens} acoes={acoes} onAbrirNf={onAbrirNf} podeAgirNaLoja={podeAgirNaLoja} podeConciliacao={podeConciliacao} descontos={descontos} />
       </div>
 
       {/* Desktop: tabela enxuta; clicar na linha abre o painel à direita. */}
@@ -194,6 +205,7 @@ export function VendasTable(props: Props) {
               item={selecionada}
               acoes={acoes(selecionada.venda)}
               onAbrirNf={onAbrirNf}
+              podeAgirNaLoja={podeAgirNaLoja}
               podeConciliacao={podeConciliacao}
               desconto={descontos?.get(selecionada.venda.id)}
               titulo={<h2 className="text-lg font-semibold">{selecionada.venda.modelo} <span className="font-normal text-muted-foreground">· {selecionada.venda.cor}</span></h2>}

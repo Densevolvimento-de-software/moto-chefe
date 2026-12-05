@@ -12,6 +12,8 @@ import {
 } from '@/lib/aprovacao-permissao'
 import { grupoNoEscopo } from '@/lib/conta'
 import { escolherGrupoPadrao, gruposVisiveis, podeVerGrupo, UsuarioSemGrupo, type UsuarioAcessoGrupo } from '@/lib/acesso-grupo'
+import { lojasDosGrupos } from '@/lib/queries/lojas-dos-grupos'
+import type { LinhaDaLoja } from '@/lib/lojas-dos-grupos-visiveis'
 
 // Usuário com o campo de acesso OBRIGATÓRIO (mesmo que null) — diferente de
 // UsuarioAcessoGrupo (regra pura em @/lib/acesso-grupo, campo opcional de
@@ -190,14 +192,13 @@ export async function listarGruposVisiveis(
 
 export async function listarLojasDoGrupoAtivo(
   usuario: { papel: string; lojaId: string | null } & UsuarioComAcessoObrigatorio,
-  opts?: { somenteAtivas?: boolean },
+  opts?: { incluirInativas?: boolean },
 ): Promise<{ id: string; nome: string; endereco: string; grupoId: string }[]> {
   const grupo = await getGrupoAtivo(usuario)
-  const somenteAtivas = opts?.somenteAtivas ?? true
   return db
     .select({ id: lojas.id, nome: lojas.nome, endereco: lojas.endereco, grupoId: lojas.grupoId })
     .from(lojas)
-    .where(somenteAtivas ? and(eq(lojas.grupoId, grupo.id), eq(lojas.ativa, true)) : eq(lojas.grupoId, grupo.id))
+    .where(opts?.incluirInativas ? eq(lojas.grupoId, grupo.id) : and(eq(lojas.grupoId, grupo.id), eq(lojas.ativa, true)))
     .orderBy(lojas.nome)
 }
 
@@ -207,6 +208,25 @@ export async function listarLojaIdsDoGrupoAtivo(
   const grupo = await getGrupoAtivo(usuario)
   const rows = await db.select({ id: lojas.id }).from(lojas).where(eq(lojas.grupoId, grupo.id))
   return rows.map(r => r.id)
+}
+
+// Telas com filtro de grupo (#473, #474). admin_geral fica no grupo ativo, como antes desta frente
+// (decisão do Luis, 02/12): a regra de grupos visíveis dá a ele todas as Contas.
+export function visaoSoDoGrupoAtivo(usuario: { papel: string }): boolean {
+  return usuario.papel === 'admin_geral'
+}
+
+// Lojas das telas com filtro de grupo. Quem chama não escolhe os grupos: a Conta fica na regra de
+// listarGruposVisiveis. Sem `incluirInativas`, só as ativas (opções do filtro).
+export async function listarLojasDaVisao(
+  usuario: UsuarioComConta,
+  opts: { incluirInativas?: boolean } = {},
+  exec: Leitor = db,
+): Promise<LinhaDaLoja[]> {
+  const gruposIds = visaoSoDoGrupoAtivo(usuario)
+    ? [(await getGrupoAtivo(usuario)).id]
+    : (await listarGruposVisiveis(usuario, undefined, exec)).map(g => g.id)
+  return lojasDosGrupos(gruposIds, opts, exec)
 }
 
 // ─── Transferência entre grupos ──────────────────────────────────────────────

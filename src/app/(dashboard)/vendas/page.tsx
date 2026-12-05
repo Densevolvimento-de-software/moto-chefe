@@ -4,18 +4,15 @@ import { getUsuarioLogado } from '@/lib/auth'
 import { usuarioPodeAcessar } from '@/lib/navegacao-servidor'
 import { podeEditarVendaDaLoja } from '@/lib/acesso-registro'
 import { podeForcarNoGrupo } from '@/lib/conciliacao-forcar-opcao'
-import { listarLojasDoGrupoAtivo, podeAprovarVendaBaixoValor, podeAprovarPagamentoSensivelNoGrupoAtivo, getGrupoAtivo, contaDoGrupoAtivo } from '@/lib/grupo'
-import { listarUsuariosDoGrupo } from '@/lib/usuarios-do-grupo'
+import { listarLojaIdsDoGrupoAtivo, listarLojasDaVisao, podeAprovarVendaBaixoValor, podeAprovarPagamentoSensivelNoGrupoAtivo, getGrupoAtivo, getGrupoIdDaLoja, contaDoGrupoAtivo } from '@/lib/grupo'
+import { listarUsuariosDaVisao } from '@/lib/usuarios-do-grupo'
 import { PAPEIS_VENDE } from '@/lib/papeis-vende'
-import { listarModelosDaConta, nomeDoModeloNaLoja } from '@/lib/modelos-da-conta'
-import { listarOrigensAtivasDoGrupo } from '@/lib/queries/origens-venda'
+import { listarModelosDaConta } from '@/lib/modelos-da-conta'
+import { origensPorLojaDaVisao } from '@/lib/queries/origens-venda'
 import { listarPedidosPorLoja, listarTodosPedidos, listarVendas } from '@/lib/queries/vendas'
 import { checklistDasVendas } from '@/lib/checklist-vendas'
 import { lojasOndeVale } from '@/lib/lojas-onde-vale'
-import { listarAprovacoesPendentes } from '@/lib/queries/motos'
-import { db } from '@/lib/db'
-import { motos, modelos, lojas } from '@/lib/db/schema'
-import { eq, inArray, and } from 'drizzle-orm'
+import { listarAprovacoesPendentes, listarMotosDisponiveisDasLojas } from '@/lib/queries/motos'
 import { PedidoCard } from './components/pedido-card'
 import { CriarPedidoDialog } from './components/criar-pedido-dialog'
 import { VendasFiltros } from './components/vendas-filtros'
@@ -27,10 +24,9 @@ import type { VendaComDetalhes } from '@/lib/queries/vendas'
 import { TIPOS_CARTAO, valorConciliadoManual } from '@/lib/conciliacao-status'
 import { descontosDasVendas } from '@/lib/queries/descontos'
 import { percentualDesconto, periodoAnteriorAoRegistro } from '@/lib/desconto'
-import { motoNaoArquivada } from '@/lib/queries/showroom'
 import { podeGerirConciliacao } from '@/lib/conciliacao-papeis'
-import { ehAdminDeLojas, filtrosDaLista, podeImprimirRelatorioVendas } from '@/lib/vendas-relatorio'
-import { escopoDeLojas } from '@/lib/vendas-escopo'
+import { ehAdminDeLojas, ehAuxDoGrupoInteiro, filtrosDaLista, listaDoParametro, podeImprimirRelatorioVendas, veTodasAsLojas } from '@/lib/vendas-relatorio'
+import { filtroDaLojaDeVendas, lojaIdPadraoDaLista } from '@/lib/vendas-escopo'
 import { PrintButton } from '../relatorio-fabrica/print-button'
 
 function calcConcStats(vendas: VendaComDetalhes[]) {
@@ -92,45 +88,47 @@ export default async function VendasPage({
   const isAdmin = ehAdminDeLojas(usuario.papel)
   const podeConciliacao = podeGerirConciliacao(usuario.papel)
 
-  const { lojaIdsGrupo, permitidas: lojaIdsPermitidos } = await escopoDeLojas(usuario)
-
-  // Origem da venda, para efetivar pedido: catálogo do grupo ativo.
+  // Lojas da visão, lidas uma vez: o escopo da lista e o filtro de loja saem daqui.
+  const usaVisao = veTodasAsLojas(usuario.papel)
+  const lojasDaVisao = usaVisao ? await listarLojasDaVisao(usuario, { incluirInativas: true }) : []
   const grupoAtivo = await getGrupoAtivo(usuario)
-  const podeForcar = await podeForcarNoGrupo(usuario.papel, grupoAtivo.id)
-  const origens = await listarOrigensAtivasDoGrupo(grupoAtivo.id)
-  const filtros = filtrosDaLista(params, lojaIdsPermitidos, new Date())
-  const { lojaId: lojaValues, dataInicio } = filtros
+  // Aprovações e pagamento sensível seguem o grupo ativo (#473), não a lista de grupos visíveis.
+  const lojaIdsGrupoAtivo = isAdmin ? await listarLojaIdsDoGrupoAtivo(usuario) : []
+  // Filtro de loja (a mesma função da impressão, em vendas-escopo.ts): a URL escolhe entre as opções, "todas" é o escopo.
+  const filtroLoja = filtroDaLojaDeVendas(usuario, lojasDaVisao, listaDoParametro(params.loja))
+  const lojasOpts = usaVisao ? filtroLoja.opcoes : []
+  const lojaIdPadrao = lojaIdPadraoDaLista(usuario)
+  const lojasDaLista = filtroLoja.lojaIds
 
-  const [pedidos, vendasDoBanco, motosDisponiveis, lojasOpts, modelosOpts, vendedoresOpts, aprovacoesPendentes, podeAprovarValorMinimo] = await Promise.all([
-    isAdmin ? listarTodosPedidos(lojaIdsGrupo) : listarPedidosPorLoja(usuario.lojaId!),
+  const podeForcar = await podeForcarNoGrupo(usuario.papel, grupoAtivo.id)
+  // Origem da venda: cada linha recebe o catálogo do grupo da SUA loja (a gravação confere contra a loja da moto).
+  // A própria loja usa o grupo dela, não o ativo: com mais de um grupo marcado, podem ser diferentes.
+  const lojasDasOrigens = usaVisao ? lojasDaVisao : usuario.lojaId ? [{ id: usuario.lojaId, grupoId: await getGrupoIdDaLoja(usuario.lojaId) }] : []
+  const origensPorLojaDaTela = await origensPorLojaDaVisao(lojasDasOrigens, await contaDoGrupoAtivo(usuario))
+  const filtros = filtrosDaLista(params, lojasDaLista, new Date())
+  const { lojaId: lojaIdsDaConsulta, dataInicio } = filtros
+  // Lista do diálogo Criar pedido: admin vê as motos do grupo ativo (spec #463, "Escopo de ações"), sem cair nas
+  // lojas de outros grupos da visão; sem loja no grupo ativo, a lista fica vazia. aux_adm vê só a própria loja: o
+  // servidor recusa moto de outra. Os demais seguem a loja do chip.
+  const lojasDoDialogo = isAdmin ? lojaIdsGrupoAtivo : ehAuxDoGrupoInteiro(usuario.papel) ? (usuario.lojaId ? [usuario.lojaId] : []) : lojasDaLista
+
+  const [pedidos, vendasDoBanco, motosDisponiveis, modelosOpts, vendedoresOpts, aprovacoesPendentes, podeAprovarValorMinimo] = await Promise.all([
+    // Contador de pedidos pendentes segue a loja escolhida (spec #463, "Os números da tela seguem a loja escolhida").
+    usaVisao ? listarTodosPedidos(lojasDaLista) : listarPedidosPorLoja(usuario.lojaId!),
     listarVendas(filtros),
-    db
-      .select({
-        id:       motos.id,
-        chassi:   motos.chassi,
-        cor:      motos.cor,
-        marca:    modelos.marca,
-        modelo:   nomeDoModeloNaLoja(motos.lojaId),
-        lojaNome: lojas.nome,
-        lojaId:   motos.lojaId,
-      })
-      .from(motos)
-      .innerJoin(modelos, eq(motos.modeloId, modelos.id))
-      .innerJoin(lojas,   eq(motos.lojaId,   lojas.id))
-      .where(and(eq(motos.disponibilidade, 'disponivel'), motoNaoArquivada(), inArray(motos.lojaId, lojaIdsGrupo.length ? lojaIdsGrupo : lojaValues.length ? lojaValues : [usuario.lojaId ?? '']))),
-    listarLojasDoGrupoAtivo(usuario),
+    contaDoGrupoAtivo(usuario).then(c => listarMotosDisponiveisDasLojas(c, lojasDoDialogo)),
     contaDoGrupoAtivo(usuario).then(c => listarModelosDaConta(c)),
-    listarUsuariosDoGrupo(grupoAtivo.id, { papeis: PAPEIS_VENDE }),
-    isAdmin ? listarAprovacoesPendentes(lojaIdsGrupo) : Promise.resolve([]),
-    // Todas as linhas de aprovacoesPendentes pertencem ao mesmo grupo ativo (lojaIdsGrupo),
-    // então uma checagem com qualquer loja do grupo já vale pra todas — ver podeAprovarVendaBaixoValor.
-    isAdmin && lojaIdsGrupo.length > 0 ? podeAprovarVendaBaixoValor(usuario, lojaIdsGrupo[0]) : Promise.resolve(false),
+    listarUsuariosDaVisao(usuario, { papeis: PAPEIS_VENDE }),
+    isAdmin ? listarAprovacoesPendentes(lojaIdsGrupoAtivo) : Promise.resolve([]),
+    // Todas as linhas de aprovacoesPendentes pertencem ao grupo ativo (lojaIdsGrupoAtivo),
+    // então uma checagem com qualquer loja dele já vale pra todas — ver podeAprovarVendaBaixoValor.
+    isAdmin && lojaIdsGrupoAtivo.length > 0 ? podeAprovarVendaBaixoValor(usuario, lojaIdsGrupoAtivo[0]) : Promise.resolve(false),
   ])
   // Mesma lógica do podeAprovarValorMinimo acima: a lista já vem filtrada pelo
   // grupo ativo, então uma checagem no grupo ativo vale pra todas as linhas.
   const podeAprovarSensivel = await podeAprovarPagamentoSensivelNoGrupoAtivo(usuario)
   // Só quem pode desfazer vê o quadro: o Editar moto que marca a venda é só de sócio e admin (#544).
-  const vendidasSemVenda = isAdmin ? await listarMotosVendidasSemVenda(await contaDoGrupoAtivo(usuario), lojaIdsGrupo) : []
+  const vendidasSemVenda = isAdmin ? await listarMotosVendidasSemVenda(await contaDoGrupoAtivo(usuario), filtroLoja.lojaIds) : []
   const vendasList = await checklistDasVendas(usuario, vendasDoBanco)
 
   const pendentes   = pedidos.filter(p => p.status === 'pendente')
@@ -196,7 +194,7 @@ export default async function VendasPage({
               papel={usuario.papel}
               usuarioId={usuario.id}
               lojaIdUsuario={usuario.lojaId ?? null}
-              origens={origens}
+              origens={origensPorLojaDaTela[p.lojaId] ?? []}
             />
           ))}
         </section>
@@ -242,17 +240,19 @@ export default async function VendasPage({
         )}
 
         <VendasFiltros
-          lojas={isAdmin || usuario.papel === 'aux_adm' ? lojasOpts : []}
+          lojas={lojasOpts}
           modelos={modelosOpts}
           vendedores={vendedoresOpts}
-          lojaIdDefault={!isAdmin ? (usuario.lojaId ?? null) : null}
+          lojaIdDefault={lojaIdPadrao}
+          lojasEscolhidas={filtroLoja.escolhidas}
+          comTodasAsLojas={ehAuxDoGrupoInteiro(usuario.papel)}
           chassiInicial={params.q ?? ''}
           nfInicial={params.nf ?? ''}
           dataInicioInicial={dataInicio}
           dataFimInicial={params.ate ?? ''}
           podeConciliacao={podeConciliacao}
         />
-        <VendasTable vendas={vendasList} papel={usuario.papel} podeForcar={podeForcar} lojasEditaveis={lojasEditaveis} vendedores={vendedoresOpts} origens={origens} descontos={descontos} />
+        <VendasTable vendas={vendasList} papel={usuario.papel} usuarioLojaId={usuario.lojaId ?? null} podeForcar={podeForcar} lojasEditaveis={lojasEditaveis} vendedores={vendedoresOpts} origensPorLoja={origensPorLojaDaTela} descontos={descontos} />
         {resumoDesconto && resumoDesconto.estimados > 0 && (
           <p className="text-[11px] text-muted-foreground">
             * {resumoDesconto.estimados} desconto{resumoDesconto.estimados === 1 ? '' : 's'} reconstruído{resumoDesconto.estimados === 1 ? '' : 's'} com a

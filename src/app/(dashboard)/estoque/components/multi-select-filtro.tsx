@@ -12,9 +12,11 @@ type Props = {
   onChange: (valores: string[]) => void
   className?: string
   comBusca?: boolean
+  // Alvo de toque de 44 px. Desligado, fica em 36 px; cada tela liga no próprio PR, com protótipo.
+  toque?: boolean
 }
 
-export function MultiSelectFiltro({ placeholder, opcoes, selecionados, onChange, className, comBusca }: Props) {
+export function MultiSelectFiltro({ placeholder, opcoes, selecionados, onChange, className, comBusca, toque }: Props) {
   const [aberto, setAberto] = useState(false)
   const [busca, setBusca] = useState('')
   const ref = useRef<HTMLDivElement>(null)
@@ -64,7 +66,8 @@ export function MultiSelectFiltro({ placeholder, opcoes, selecionados, onChange,
         type="button"
         onClick={() => setAberto(v => !v)}
         className={cn(
-          'flex w-full items-center justify-between gap-2 h-9 px-3 rounded-md border text-sm whitespace-nowrap',
+          'flex w-full items-center justify-between gap-2 px-3 rounded-md border text-sm whitespace-nowrap',
+          toque ? 'h-11' : 'h-9',
           ativo
             ? 'border-foreground bg-muted text-foreground font-medium'
             : 'border-input bg-card text-muted-foreground hover:border-ring'
@@ -99,7 +102,7 @@ export function MultiSelectFiltro({ placeholder, opcoes, selecionados, onChange,
                   key={o.value}
                   type="button"
                   onClick={() => toggle(o.value)}
-                  className="flex items-center gap-2.5 w-full px-3 py-1.5 text-sm hover:bg-muted text-left text-foreground"
+                  className={cn('flex items-center gap-2.5 w-full px-3 py-1.5 text-sm hover:bg-muted text-left text-foreground', toque && 'min-h-11')}
                 >
                   <span className={cn(
                     'w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors',

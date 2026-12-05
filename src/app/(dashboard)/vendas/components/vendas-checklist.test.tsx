@@ -70,7 +70,7 @@ async function montarLista(vendas: VendaComDetalhes[]) {
   document.body.appendChild(container)
   const root = createRoot(container)
   await act(async () => {
-    root.render(React.createElement(VendasTable, { vendas, papel: 'admin_socio', podeForcar: false, lojasEditaveis: new Set(['loja-1']), vendedores: [], origens: [] }))
+    root.render(React.createElement(VendasTable, { vendas, papel: 'admin_socio', podeForcar: false, lojasEditaveis: new Set(['loja-1']), vendedores: [], origensPorLoja: {}, usuarioLojaId: 'loja-1' }))
   })
   const clicarNaPrimeiraLinha = () => act(async () => {
     document.querySelector('tbody tr')!.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }))
