@@ -2,6 +2,7 @@ import { AdminGuard, exigirAcessoPagina } from '../components/admin-guard'
 import { getUsuarioLogado } from '@/lib/auth'
 import { getGrupoAtivo } from '@/lib/grupo'
 import { buscarSaldosBancarios } from '@/lib/mcpai'
+import { diaCurtoBrt, horaBrt } from '@/lib/data-venda'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 
 function fmt(v: string) {
@@ -25,7 +26,8 @@ async function BancosConteudo({ grupo }: { grupo: { nome: string; cnpj: string }
 
   const comSaldo = resultado.contas.filter(c => c.saldo != null)
   const algumIndisponivel = comSaldo.length < resultado.contas.length
-  const total = comSaldo.reduce((s, c) => s + Number(c.saldo), 0)
+  // Saldo da última sincronização entra no total: é valor real da conta, e o aviso no card já diz a data.
+  const total = comSaldo.reduce((s, c) => s + Number(c.saldo?.valor), 0)
 
   return (
     <div className="space-y-4">
@@ -49,7 +51,14 @@ async function BancosConteudo({ grupo }: { grupo: { nome: string; cnpj: string }
             </CardHeader>
             <CardContent>
               {c.saldo != null ? (
-                <p className="text-xl font-bold">{fmt(c.saldo)}</p>
+                <>
+                  <p className="text-xl font-bold">{fmt(c.saldo.valor)}</p>
+                  {!c.saldo.tempoReal && (
+                    <p className="text-xs text-muted-foreground">
+                      Saldo da última sincronização em {diaCurtoBrt(c.saldo.atualizadoEm)} {horaBrt(c.saldo.atualizadoEm)}
+                    </p>
+                  )}
+                </>
               ) : (
                 <p className="text-sm text-warning">Saldo indisponível no momento — tente recarregar.</p>
               )}
