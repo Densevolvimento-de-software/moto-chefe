@@ -26,12 +26,17 @@ export function grupoDoAtribuido(
 
 // Pessoa com o grupo dela e o nome sem rótulo: quem lista decide o rótulo (rotularPessoas).
 type PessoaComGrupo = { id: string; lojaId: string | null } & LinhaComGrupo
+// gruposIds são todos os grupos visíveis dela: quem não tem loja pode ser escolhido por qualquer um deles no filtro de loja.
+type PessoaComGruposIds = PessoaComGrupo & { gruposIds: string[] }
 
-export function pessoasComGrupoSemRotulo(pessoas: PessoaDaLista[], grupos: GrupoVisivel[]): PessoaComGrupo[] {
+export function pessoasComGrupoSemRotulo(pessoas: PessoaDaLista[], grupos: GrupoVisivel[]): PessoaComGruposIds[] {
   const gruposEmOrdem = [...grupos].sort((a, b) => a.nome.localeCompare(b.nome))
   return pessoas.flatMap(pessoa => {
     const grupo = grupoDaPessoa(pessoa, gruposEmOrdem)
-    return grupo ? [{ id: pessoa.id, nome: pessoa.nome, lojaId: pessoa.lojaId, grupoId: grupo.id, grupoNome: grupo.nome }] : []
+    const gruposIds = gruposEmOrdem
+      .filter(g => g.id === pessoa.grupoDaLoja || pessoa.gruposAcesso.includes(g.id))
+      .map(g => g.id)
+    return grupo ? [{ id: pessoa.id, nome: pessoa.nome, lojaId: pessoa.lojaId, gruposIds, grupoId: grupo.id, grupoNome: grupo.nome }] : []
   })
 }
 

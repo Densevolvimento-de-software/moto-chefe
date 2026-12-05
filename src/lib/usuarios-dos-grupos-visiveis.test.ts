@@ -14,7 +14,12 @@ const linhaDe = (id: string, nome: string, grupo: { id: string; nome: string }) 
 
 test('um grupo visível: o nome da pessoa sai sem o grupo, e a linha leva o grupo dela', () => {
   assert.deepEqual(pessoasComGrupoSemRotulo([pessoa('p1', 'Ana', 'gSul')], [sul]),
-    [{ id: 'p1', nome: 'Ana', lojaId: 'loja-p1', grupoId: 'gSul', grupoNome: 'Sul' }])
+    [{ id: 'p1', nome: 'Ana', lojaId: 'loja-p1', gruposIds: ['gSul'], grupoId: 'gSul', grupoNome: 'Sul' }])
+})
+
+test('pessoa sem loja com dois grupos visíveis em grupos_acesso guarda os dois, para a escolha de loja', () => {
+  const [linha] = pessoasComGrupoSemRotulo([pessoa('p1', 'Dan', null, ['gSul', 'gCentro'])], [sul, centro])
+  assert.deepEqual(linha.gruposIds, ['gCentro', 'gSul'], 'na ordem de nome dos grupos, como o resto da função')
 })
 
 test('dois grupos na lista: o rótulo leva o grupo de cada pessoa', () => {

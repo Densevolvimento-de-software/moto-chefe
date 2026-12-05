@@ -7,16 +7,16 @@ type MecanicoDoFiltro = { id: string } & LinhaComGrupo
 
 type LojaDoEscopo = { id: string; grupoId: string }
 
-// Quem tem loja entra pela loja do escopo; quem não tem loja (só grupos_acesso) entra pelo grupo de uma loja do escopo.
-export function mecanicosDasLojas<M extends { lojaId: string | null; grupoId: string }>(mecanicos: M[], lojas: LojaDoEscopo[]): M[] {
+// Quem tem loja entra pela loja do escopo; quem não tem loja (só grupos_acesso) entra por qualquer grupo dele no escopo.
+export function mecanicosDasLojas<M extends { lojaId: string | null; gruposIds: string[] }>(mecanicos: M[], lojas: LojaDoEscopo[]): M[] {
   return mecanicos.filter(m => m.lojaId !== null
     ? lojas.some(l => l.id === m.lojaId)
-    : lojas.some(l => l.grupoId === m.grupoId))
+    : lojas.some(l => m.gruposIds.includes(l.grupoId)))
 }
 
 // Sem loja escolhida (grupo inteiro), a consulta já trouxe quem é do grupo pela regra da dev: loja do grupo ou grupo em
 // grupos_acesso, dentro da Conta. Refiltrar pela loja do cadastro tirava quem tem loja em outro grupo. Com loja escolhida, vale a loja.
-export function cadastradosDoFiltro<M extends { lojaId: string | null; grupoId: string }>(
+export function cadastradosDoFiltro<M extends { lojaId: string | null; gruposIds: string[] }>(
   cadastrados: M[],
   lojasEscolhidas: LojaDoEscopo[] | null,
 ): M[] {
