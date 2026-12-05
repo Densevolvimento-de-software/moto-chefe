@@ -6,6 +6,7 @@ import { revalidatePath } from 'next/cache'
 import { getUsuarioLogado } from '@/lib/auth'
 import { registrarAcaoSensivelSemFalhar } from '@/lib/log-acoes'
 import { getGrupoIdDaLoja, podeUsuarioVerGrupo } from '@/lib/grupo'
+import { RecusaUsuario } from '@/lib/resultado-action'
 import { faltasParaEmitir, grupoEmissorDaVenda } from '@/lib/notagateway/grupo-emissor'
 import { grupoEmissorIdDaVenda, recusaDaVendaNf } from './nf-saida-vendedor-acesso'
 import { liberadaParaGrupo } from '@/lib/liberacao-gradual'
@@ -199,9 +200,6 @@ function pendenciasDaVendaNaNf(v: typeof vendas.$inferSelect, temFicha: boolean,
 
 /** Frase para o vendedor quando a venda tem NF viva de outra Conta: não diz que a NF existe nem de quem é (#536). */
 const MENSAGEM_NAO_EMITE_NA_VENDA = 'Não foi possível emitir a NF desta venda. Peça à administração.'
-
-/** RENAVE recusado dentro da transação da NF: desfaz a linha da NF e devolve a frase do RENAVE (#536). */
-class RenaveRecusado extends Error {}
 
 /** Colisões de unicidade da NF que o vendedor não vê: a NF viva da venda (migração 0114) e o id de envio, único no banco inteiro. */
 const INDICES_DE_COLISAO_DA_NF: readonly string[] = ['notas_fiscais_saida_uma_viva_idx', 'notas_fiscais_saida_id_externo_key']
@@ -820,7 +818,8 @@ export async function transmitirNfePropriaAction(
         })
         if (e.renaveExigido && renaveValidado) {
           const g = await gravarRenaveDaMoto(usuario, motoId, renaveValidado, usuario.id, tx)
-          if (!g.ok) throw new RenaveRecusado(g.erro)
+          // Lança dentro da transação: a recusa do RENAVE desfaz a linha da NF junto.
+          if (!g.ok) throw new RecusaUsuario(g.erro)
         }
         return id
       })
@@ -829,7 +828,7 @@ export async function transmitirNfePropriaAction(
       // o banco barra o INSERT antes de qualquer envio à Nota Gateway. A frase é a genérica; o erro cru do banco não sai (#536).
       const indice = indiceDeUnicidade(err)
       if (filtroDaConta && indice && INDICES_DE_COLISAO_DA_NF.includes(indice)) return { ok: false, error: MENSAGEM_NAO_EMITE_NA_VENDA }
-      if (err instanceof RenaveRecusado) return { ok: false, error: err.message }
+      if (err instanceof RecusaUsuario) return { ok: false, error: err.message }
       throw err
     }
     const envio = { usuarioId: usuario.id, grupoId: e.grupoId, vendaId: e.venda.id, numeroVenda: e.venda.numero, ambiente: e.cfg.ambiente }
