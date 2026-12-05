@@ -54,6 +54,17 @@ function logTempo(campos: Record<string, string | number | boolean>) {
   console.log('[mcpai-tempo]', Object.entries(campos).map(([k, v]) => `${k}=${v}`).join(' '))
 }
 
+// Tempos limite só da tela Bancos (#586): sem eles, uma chamada presa travava a página inteira.
+// Medidas do [mcpai-tempo] em 05/12: initialize ~0,2 s, list_accounts ~1,8 s, force_sync até ~48 s.
+// get_account_balance ainda não tem medida, então 15 s é folga. O force_sync roda depois da resposta,
+// então não entra no tempo da tela; o limite dele cobre o maior tempo visto.
+const TEMPO_LIMITE_BANCOS = {
+  initialize: 5_000,
+  listarContas: 10_000,
+  saldo: 15_000,
+  forcarSync: 50_000,
+} as const
+
 function parseSse(texto: string): RespostaMcp['json'] {
   const linha = texto.split('\n').find(l => l.startsWith('data:'))
   if (!linha) throw new Error('Resposta do mcp.ai sem payload SSE')
@@ -65,14 +76,15 @@ function parseSse(texto: string): RespostaMcp['json'] {
 // dentro: com uma conta do mcp.ai por empresa, deixar a origem da credencial
 // escondida no fundo do módulo faria toda chamada falar com a conta do primeiro
 // lojista, independentemente de qual grupo a tela está mostrando.
-async function chamarMcp(url: string, sessionId: string | null, body: Record<string, unknown>): Promise<RespostaMcp> {
+async function chamarMcp(url: string, sessionId: string | null, body: Record<string, unknown>, tempoLimiteMs?: number): Promise<RespostaMcp> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     'Accept': 'application/json, text/event-stream',
   }
   if (sessionId) headers['Mcp-Session-Id'] = sessionId
 
-  const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body) })
+  const signal = tempoLimiteMs ? AbortSignal.timeout(tempoLimiteMs) : undefined
+  const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal })
   const texto = await res.text()
   const json = parseSse(texto)
   return { json, sessionId: res.headers.get('mcp-session-id'), bytes: texto.length }
@@ -81,7 +93,7 @@ async function chamarMcp(url: string, sessionId: string | null, body: Record<str
 type SessaoMcp = { ok: true; sessionId: string } | { ok: false; erro: string }
 
 /** Abre a sessão MCP (initialize). Devolve a frase de erro pronta para quem chama repassar. */
-async function abrirSessaoMcp(url: string): Promise<SessaoMcp> {
+async function abrirSessaoMcp(url: string, tempoLimiteMs?: number): Promise<SessaoMcp> {
   const init = await chamarMcp(url, null, {
     jsonrpc: '2.0',
     id: 1,
@@ -91,20 +103,20 @@ async function abrirSessaoMcp(url: string): Promise<SessaoMcp> {
       capabilities: {},
       clientInfo: { name: 'moto-chefe', version: '1.0' },
     },
-  })
+  }, tempoLimiteMs)
   if (init.json.error) return { ok: false, erro: init.json.error.message ?? 'Erro ao iniciar sessão com mcp.ai' }
   if (!init.sessionId) return { ok: false, erro: 'mcp.ai não retornou identificador de sessão' }
   return { ok: true, sessionId: init.sessionId }
 }
 
 /** `openfinance_list_accounts` de um tipo, cru: cada leitor trata o erro e o formato do seu jeito. */
-function listarContasMcp(url: string, sessionId: string, tipo: 'BANK' | 'CREDIT'): Promise<RespostaMcp> {
+function listarContasMcp(url: string, sessionId: string, tipo: 'BANK' | 'CREDIT', tempoLimiteMs?: number): Promise<RespostaMcp> {
   return chamarMcp(url, sessionId, {
     jsonrpc: '2.0',
     id: tipo === 'BANK' ? 2 : 3,
     method: 'tools/call',
     params: { name: 'openfinance_list_accounts', arguments: { type: tipo } },
-  })
+  }, tempoLimiteMs)
 }
 
 async function forcarSyncContas(url: string, sessionId: string, ids: string[]): Promise<void> {
@@ -114,7 +126,7 @@ async function forcarSyncContas(url: string, sessionId: string, ids: string[]): 
       id: 4,
       method: 'tools/call',
       params: { name: 'openfinance_force_sync', arguments: { account_id: id } },
-    }).catch(() => {}),
+    }, TEMPO_LIMITE_BANCOS.forcarSync).catch(() => {}),
   ))
 }
 
@@ -139,14 +151,16 @@ function lerSaldo(r: BalanceDaConta): SaldoConta | null {
 }
 
 // Busca o saldo ao vivo (openfinance_get_account_balance) — única fonte confiável
-// do saldo. Se algum id não voltar na 1ª tentativa, força o sync dessas contas e
-// tenta mais uma vez. Contas que ainda assim não vierem ficam de fora do Map
+// do saldo, numa chamada só. Contas que não vierem ficam de fora do Map
 // (→ saldo "indisponível" na UI, nunca o valor lixo do list_accounts).
-async function buscarSaldosAoVivo(url: string, sessionId: string | null, ids: string[]): Promise<Map<string, SaldoConta>> {
+// O force_sync dessas contas vai para depois da resposta (`agendar`), e a releitura
+// só acontece na próxima carga. Se a própria leitura estoura, não há force_sync:
+// o provedor está lento, e a conta não está faltando.
+async function buscarSaldosAoVivo(url: string, sessionId: string | null, ids: string[], agendar: Agendar): Promise<Map<string, SaldoConta>> {
   const saldos = new Map<string, SaldoConta>()
   if (!sessionId || ids.length === 0) return saldos
 
-  const chamar = async (): Promise<void> => {
+  try {
     const chamada = await chamarMcp(url, sessionId, {
       jsonrpc: '2.0',
       id: 3,
@@ -155,28 +169,28 @@ async function buscarSaldosAoVivo(url: string, sessionId: string | null, ids: st
         name: 'openfinance_get_account_balance',
         arguments: { account_ids: ids },
       },
-    })
-    if (chamada.json.error) return
+    }, TEMPO_LIMITE_BANCOS.saldo)
 
     const result = chamada.json.result as { content?: { text?: string }[] } | undefined
     const conteudo = result?.content?.[0]?.text
-    if (!conteudo) return
-
-    const payload = JSON.parse(conteudo) as { results?: BalanceDaConta[] }
-    for (const r of payload.results ?? []) {
-      const saldo = lerSaldo(r)
-      if (saldo) saldos.set(r.account_id, saldo)
+    if (!chamada.json.error && conteudo) {
+      const payload = JSON.parse(conteudo) as { results?: BalanceDaConta[] }
+      for (const r of payload.results ?? []) {
+        const saldo = lerSaldo(r)
+        if (saldo) saldos.set(r.account_id, saldo)
+      }
     }
+  } catch {
+    return saldos
   }
-
-  try { await chamar() } catch { /* tenta o retry abaixo */ }
 
   const faltando = ids.filter(id => !saldos.has(id))
   if (faltando.length > 0) {
-    try {
+    agendar(async () => {
+      const tSync = agora()
       await forcarSyncContas(url, sessionId, faltando)
-      await chamar()
-    } catch { /* mantém o que já veio; faltantes ficam indisponíveis */ }
+      logTempo({ origem: 'bancos', etapa: 'force_sync', ms: decorrido(tSync), contas: faltando.length })
+    })
   }
 
   return saldos
@@ -574,14 +588,23 @@ export async function buscarSaidasOpenFinance(dataInicio: Date, dataFim: Date, c
  * O filtro por CNPJ não é detalhe: sem ele a página somava a Sicredi da BH
  * (00030201-7) no total do Sul de Minas.
  */
-export async function buscarSaldosBancarios(cnpjGrupo: string): Promise<ResultadoSaldos> {
+// Quem chama numa requisição passa o `after` do Next; fora dela ele lança.
+type Agendar = (tarefa: () => Promise<void>) => void
+
+export async function buscarSaldosBancarios(cnpjGrupo: string, agendar: Agendar): Promise<ResultadoSaldos> {
+  const t0 = agora()
+  logTempo({ origem: 'bancos', etapa: 'inicio' })
   try {
     const url = await endpointMcpDoGrupo(cnpjGrupo)
-    const sessao = await abrirSessaoMcp(url)
+    const tInit = agora()
+    const sessao = await abrirSessaoMcp(url, TEMPO_LIMITE_BANCOS.initialize)
+    logTempo({ origem: 'bancos', etapa: 'initialize', ms: decorrido(tInit) })
     if (!sessao.ok) return sessao
     const sessionId = sessao.sessionId
 
-    const chamada = await listarContasMcp(url, sessionId, 'BANK')
+    const tContas = agora()
+    const chamada = await listarContasMcp(url, sessionId, 'BANK', TEMPO_LIMITE_BANCOS.listarContas)
+    logTempo({ origem: 'bancos', etapa: 'listar_contas', ms: decorrido(tContas), bytes: chamada.bytes })
     if (chamada.json.error) {
       return { ok: false, erro: chamada.json.error.message ?? 'Erro ao buscar contas no mcp.ai' }
     }
@@ -604,7 +627,9 @@ export async function buscarSaldosBancarios(cnpjGrupo: string): Promise<Resultad
       r => r.subtype !== 'SAVINGS_ACCOUNT' && mesmoCnpj(r.taxNumber, cnpjGrupo),
     )
 
-    const saldosAoVivo = await buscarSaldosAoVivo(url, sessionId, resultados.map(r => r.id))
+    const tSaldo = agora()
+    const saldosAoVivo = await buscarSaldosAoVivo(url, sessionId, resultados.map(r => r.id), agendar)
+    logTempo({ origem: 'bancos', etapa: 'saldo_ao_vivo', ms: decorrido(tSaldo), contas: resultados.length, com_saldo: saldosAoVivo.size })
 
     const contas: ContaBancaria[] = resultados.map(r => ({
       id: r.id,
@@ -615,8 +640,13 @@ export async function buscarSaldosBancarios(cnpjGrupo: string): Promise<Resultad
       saldo: saldosAoVivo.get(r.id) ?? null,
     }))
 
+    logTempo({ origem: 'bancos', etapa: 'fim', total_ms: decorrido(t0), contas: contas.length })
     return { ok: true, contas }
   } catch (e) {
+    logTempo({ origem: 'bancos', etapa: 'falhou', total_ms: decorrido(t0), erro: e instanceof Error ? e.name : 'desconhecido' })
+    if (e instanceof Error && e.name === 'TimeoutError') {
+      return { ok: false, erro: 'O mcp.ai não respondeu a tempo. Tente recarregar a tela.' }
+    }
     return { ok: false, erro: e instanceof Error ? e.message : 'Erro ao conectar com o mcp.ai' }
   }
 }

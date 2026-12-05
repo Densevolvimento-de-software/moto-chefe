@@ -34,7 +34,7 @@ let mcpai: typeof import('./mcpai')
 before(async () => { mcpai = await import('./mcpai') })
 
 const LEITORES = [
-  ['saldos', () => mcpai.buscarSaldosBancarios(CNPJ)],
+  ['saldos', () => mcpai.buscarSaldosBancarios(CNPJ, () => {})],
   ['cartões', () => mcpai.buscarFaturasCartao(CNPJ)],
 ] as const
 
@@ -53,7 +53,7 @@ for (const [nome, ler] of LEITORES) {
 
 test('saldos pedem só a lista BANK; cartões pedem BANK (para o CNPJ) e depois CREDIT', async () => {
   falso(id => json({ jsonrpc: '2.0', id, result: {} }, 's1'))
-  await mcpai.buscarSaldosBancarios(CNPJ)
+  await mcpai.buscarSaldosBancarios(CNPJ, () => {})
   assert.deepEqual(chamadas.filter(c => c.tipo).map(c => c.tipo), ['BANK'])
   chamadas = []
   await mcpai.buscarFaturasCartao(CNPJ)

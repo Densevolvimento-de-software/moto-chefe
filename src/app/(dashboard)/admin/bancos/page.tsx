@@ -1,16 +1,37 @@
+import { Suspense } from 'react'
+import { after } from 'next/server'
 import { AdminGuard, exigirAcessoPagina } from '../components/admin-guard'
 import { getUsuarioLogado } from '@/lib/auth'
 import { getGrupoAtivo } from '@/lib/grupo'
 import { buscarSaldosBancarios } from '@/lib/mcpai'
 import { diaCurtoBrt, horaBrt } from '@/lib/data-venda'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Skeleton } from '@/components/ui/skeleton'
+
+// Pior caso da busca na tela: soma de initialize, list_accounts e get_account_balance (TEMPO_LIMITE_BANCOS,
+// mcpai.ts), ~30 s. O force_sync das contas sem saldo roda depois da resposta, com o `after`.
+export const maxDuration = 300
 
 function fmt(v: string) {
   return Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 }
 
+// Mesmas formas dos cards de BancosConteudo, para a tela não pular quando os saldos chegarem.
+function BancosEsqueleto() {
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-muted-foreground">Buscando os saldos no banco…</p>
+      <Skeleton className="h-24 w-full" />
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <Skeleton className="h-24" />
+        <Skeleton className="h-24" />
+      </div>
+    </div>
+  )
+}
+
 async function BancosConteudo({ grupo }: { grupo: { nome: string; cnpj: string } }) {
-  const resultado = await buscarSaldosBancarios(grupo.cnpj)
+  const resultado = await buscarSaldosBancarios(grupo.cnpj, after)
 
   if (!resultado.ok) {
     return <p className="text-sm text-destructive">Não foi possível buscar os saldos: {resultado.erro}</p>
@@ -95,7 +116,10 @@ export default async function BancosPage() {
           </p>
         </div>
 
-        <BancosConteudo grupo={grupo} />
+        {/* Os saldos são consulta ao vivo no mcp.ai, que leva segundos. Fora do Suspense a página inteira esperava por eles. */}
+        <Suspense fallback={<BancosEsqueleto />}>
+          <BancosConteudo grupo={grupo} />
+        </Suspense>
       </div>
     </AdminGuard>
   )
