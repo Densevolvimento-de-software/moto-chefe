@@ -67,19 +67,14 @@ export async function gravarEnvio(
     .returning({ id: notasFiscaisSaida.id })
   if (!reenvio) throw new Error('A nota recusada mudou enquanto o reenvio era preparado. Atualize a tela e tente de novo.')
   // O UPDATE apagou o motivo: a recusa de antes do deploy, sem log, se perderia (#347).
-  // Depois do UPDATE, para a corrida perdida não deixar reenvio fantasma. O catch
-  // supõe o db solto (como a action passa): numa tx, o erro do log a abortaria.
-  try {
-    await registrarAcaoSensivel({
-      tipo: 'nf_emitida', usuarioId: v.emitidaPor, grupoId: v.grupoId,
-      detalhe: {
-        origem: 'mova', etapa: 'reenvio', notaId: tentativa.notaId, vendaId: v.vendaId, numeroVenda: v.vendaNumero, numeroNf: anterior.numero,
-        ambiente: v.ambiente, statusAnterior: anterior.status, motivoAnterior: anterior.motivoStatus,
-      },
-    }, tx)
-  } catch (e) {
-    console.error('[log-acoes] falha ao registrar o reenvio:', e instanceof Error ? e.message : e)
-  }
+  // Na transação de quem chama: se o log falhar, o reenvio cai antes do envio à Nota Gateway.
+  await registrarAcaoSensivel({
+    tipo: 'nf_emitida', usuarioId: v.emitidaPor, grupoId: v.grupoId,
+    detalhe: {
+      origem: 'mova', etapa: 'reenvio', notaId: tentativa.notaId, vendaId: v.vendaId, numeroVenda: v.vendaNumero, numeroNf: anterior.numero,
+      ambiente: v.ambiente, statusAnterior: anterior.status, motivoAnterior: anterior.motivoStatus,
+    },
+  }, tx)
   return reenvio.id
 }
 

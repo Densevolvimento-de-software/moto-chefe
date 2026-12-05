@@ -1136,6 +1136,43 @@ test('#536 prévia e emitir: aux_adm e sócio não veem NF de outra Conta na ven
   }
 })
 
+/** Faz o INSERT na tabela falhar quando a condição (sobre `new`) vale: falha real do banco, no meio da transação. Devolve quem desfaz. */
+async function falharInsertQuando(tabela: string, condicao: string) {
+  const nome = `falha_${randomUUID().replace(/-/g, '')}`
+  await db.execute(sql.raw(`create function ${nome}() returns trigger language plpgsql as $f$
+    begin if ${condicao} then raise exception 'falha forçada para o teste'; end if; return new; end $f$`))
+  await db.execute(sql.raw(`create trigger ${nome} before insert on ${tabela} for each row execute function ${nome}()`))
+  return async () => {
+    await db.execute(sql.raw(`drop trigger if exists ${nome} on ${tabela}`))
+    await db.execute(sql.raw(`drop function if exists ${nome}()`))
+  }
+}
+
+// Se o log do reenvio falha, o reenvio inteiro cai antes do envio: a NF recusada fica como estava.
+test('reenvio com o log da ação falhando: a NF recusada segue Negada, nada sai para a Nota Gateway e a ação recusa', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  logado(f.vendedorId)
+  network()
+  assert.equal((await emitir(f.motoId)).ok, true)
+  const recusada = await notaDaVenda(f.saleId)
+  await recusarNota(recusada, 'Negada', '539 - Duplicidade')
+  // Rede nova, sem o id já enviado: a consulta não confirma a nota e o reenvio tem de mandar de novo.
+  const { payloads } = network()
+  const desfazer = await falharInsertQuando('log_acoes', `new.detalhe->>'etapa' = 'reenvio' and new.detalhe->>'vendaId' = '${f.saleId}'`)
+  try {
+    const r = await actions.corrigirEReenviarNfAction(f.motoId, { comprador: compradorDoCenario() } as CorrecaoNf)
+    assert.equal(r.ok, false, `a ação recusa o reenvio: ${JSON.stringify(r)}`)
+  } finally {
+    await desfazer()
+  }
+  const [aindaNegada] = await execRows(sql`select status, motivo_status from notas_fiscais_saida where id = ${recusada}`)
+  assert.equal(aindaNegada.status, 'Negada')
+  assert.equal(aindaNegada.motivo_status, '539 - Duplicidade')
+  assert.equal(payloads.length, 0, 'nada foi enviado à Nota Gateway')
+  assert.equal(await notasGravadas(f.saleId), 1, 'não cria linha nova')
+})
+
 // Rodada 3 da revisão: a guarda da venda não pode mostrar o número de NF de outra Conta.
 test('#536 emitir: venda com número de NF autorizada de outra Conta responde a frase genérica, sem o número, e nada é enviado', async () => {
   const f = await cenario()
