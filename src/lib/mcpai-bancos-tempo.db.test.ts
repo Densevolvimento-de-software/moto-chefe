@@ -37,12 +37,12 @@ after(async () => {
 const cnpjNovo = () => String(Math.floor(Math.random() * 1e14)).padStart(14, '0')
 
 // Conta real no banco, com a chave do mcp.ai do grupo cifrada na linha dele.
-async function semearConta(): Promise<string> {
+async function semearConta(): Promise<{ id: string; cnpj: string }> {
   const cnpj = cnpjNovo()
   const base = await semearContaBase(db, { prefixo: PREFIXO, nome: randomUUID(), cnpj })
   contaIds.push(base.contaId)
   await db.execute(sql`update grupos set mcpai_endpoint_url = ${cifrar(URL_MCP)} where id = ${base.grupoId}`)
-  return cnpj
+  return { id: base.grupoId, cnpj }
 }
 
 const json = (corpo: unknown, sessao?: string) => new Response(
@@ -73,10 +73,11 @@ function mcpFalso(cnpj: string, travar: (nome: string) => boolean) {
 }
 
 test('initialize que não responde: a busca devolve a frase de tempo esgotado em poucos segundos', { timeout: 20_000 }, async () => {
-  const cnpj = await semearConta()
+  const g = await semearConta()
+  const cnpj = g.cnpj
   mcpFalso(cnpj, nome => nome === 'initialize')
   const inicio = Date.now()
-  const r = await buscarSaldosBancarios(cnpj, () => {})
+  const r = await buscarSaldosBancarios(g, () => {})
   const ms = Date.now() - inicio
   assert.equal(r.ok, false)
   assert.match(r.ok ? '' : r.erro, /não respondeu a tempo/)
@@ -84,10 +85,11 @@ test('initialize que não responde: a busca devolve a frase de tempo esgotado em
 })
 
 test('1ª leitura do saldo estoura o tempo: a conta fica indisponível e não há force_sync', { timeout: 45_000 }, async () => {
-  const cnpj = await semearConta()
+  const g = await semearConta()
+  const cnpj = g.cnpj
   const nomes = mcpFalso(cnpj, nome => nome === 'openfinance_get_account_balance')
   const tarefas: Array<() => Promise<void>> = []
-  const r = await buscarSaldosBancarios(cnpj, tarefa => tarefas.push(tarefa))
+  const r = await buscarSaldosBancarios(g, tarefa => tarefas.push(tarefa))
   assert.equal(r.ok, true, r.ok ? '' : r.erro)
   if (!r.ok) return
   assert.deepEqual(r.contas.map(c => [c.id, c.saldo]), [['conta-1', null]])
@@ -97,10 +99,11 @@ test('1ª leitura do saldo estoura o tempo: a conta fica indisponível e não h�
 })
 
 test('conta sem saldo na resposta: a busca volta sem o force_sync, que roda depois da resposta', { timeout: 20_000 }, async () => {
-  const cnpj = await semearConta()
+  const g = await semearConta()
+  const cnpj = g.cnpj
   const nomes = mcpFalso(cnpj, () => false)
   const tarefas: Array<() => Promise<void>> = []
-  const r = await buscarSaldosBancarios(cnpj, tarefa => tarefas.push(tarefa))
+  const r = await buscarSaldosBancarios(g, tarefa => tarefas.push(tarefa))
   assert.equal(r.ok, true, r.ok ? '' : r.erro)
   if (!r.ok) return
   assert.deepEqual(r.contas.map(c => [c.id, c.saldo]), [['conta-1', null]])

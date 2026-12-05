@@ -13,6 +13,7 @@ const URL_FALSA = 'https://mcp.invalido.test/mcp'
 mock.module('./mcpai-credencial', {
   namedExports: {
     credencialMcpDoGrupo: async () => ({ url: URL_FALSA, chavePropria: true, contasPixIds: [] }),
+    credencialMcpPeloGrupoId: async () => ({ url: URL_FALSA, chavePropria: true, contasPixIds: [] }),
     endpointMcpDoGrupo: async () => URL_FALSA,
   },
 })

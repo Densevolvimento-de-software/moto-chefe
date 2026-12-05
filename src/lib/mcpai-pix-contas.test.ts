@@ -11,6 +11,7 @@ let credencial = { url: URL_FALSA, chavePropria: true, contasPixIds: [] as strin
 mock.module('./mcpai-credencial', {
   namedExports: {
     credencialMcpDoGrupo: async () => credencial,
+    credencialMcpPeloGrupoId: async () => credencial,
     endpointMcpDoGrupo: async () => URL_FALSA,
   },
 })

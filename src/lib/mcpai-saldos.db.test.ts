@@ -37,12 +37,12 @@ after(async () => {
 const cnpjNovo = () => String(Math.floor(Math.random() * 1e14)).padStart(14, '0')
 
 // Conta real no banco, com a chave do mcp.ai do grupo cifrada na linha dele.
-async function semearConta(chave: string): Promise<string> {
+async function semearConta(chave: string): Promise<{ id: string; cnpj: string }> {
   const cnpj = cnpjNovo()
   const base = await semearContaBase(db, { prefixo: PREFIXO, nome: randomUUID(), cnpj })
   contaIds.push(base.contaId)
   await db.execute(sql`update grupos set mcpai_endpoint_url = ${cifrar(chave)} where id = ${base.grupoId}`)
-  return cnpj
+  return { id: base.grupoId, cnpj }
 }
 
 let contasDoProvedor: unknown[] = []
@@ -87,7 +87,8 @@ globalThis.fetch = (async (alvo: string | URL | Request, init?: RequestInit) => 
 }) as typeof fetch
 
 test('Conta com credencial: lê o saldo em objeto (tempo real) e o saldo em texto com realtime false e data', async () => {
-  const cnpjA = await semearConta(URL_DA_CONTA_A)
+  const gA = await semearConta(URL_DA_CONTA_A)
+  const cnpjA = gA.cnpj
   provedorCom(
     [conta('conta-tempo-real', cnpjA), conta('conta-api-classica', cnpjA)],
     [
@@ -101,7 +102,7 @@ test('Conta com credencial: lê o saldo em objeto (tempo real) e o saldo em text
       },
     ],
   )
-  const r = await buscarSaldosBancarios(cnpjA, () => {})
+  const r = await buscarSaldosBancarios(gA, () => {})
   assert.equal(r.ok, true, r.ok ? '' : r.erro)
   if (!r.ok) return
   const porId = Object.fromEntries(r.contas.map(c => [c.id, c.saldo]))
@@ -110,8 +111,10 @@ test('Conta com credencial: lê o saldo em objeto (tempo real) e o saldo em text
 })
 
 test('conta de outro CNPJ (outra Conta) na lista do mcp.ai não entra no resultado da Conta A e o saldo dela não é pedido', async () => {
-  const cnpjA = await semearConta(URL_DA_CONTA_A)
-  const cnpjB = await semearConta(URL_DA_CONTA_B)
+  const gA = await semearConta(URL_DA_CONTA_A)
+  const cnpjA = gA.cnpj
+  const gB = await semearConta(URL_DA_CONTA_B)
+  const cnpjB = gB.cnpj
   provedorCom(
     [conta('conta-a', cnpjA), conta('conta-b', cnpjB)],
     [
@@ -119,7 +122,7 @@ test('conta de outro CNPJ (outra Conta) na lista do mcp.ai não entra no resulta
       { account_id: 'conta-b', balance: '555.55', realtime: false, updatedAt: '2026-12-04T17:30:00.000Z' },
     ],
   )
-  const r = await buscarSaldosBancarios(cnpjA, () => {})
+  const r = await buscarSaldosBancarios(gA, () => {})
   assert.equal(r.ok, true, r.ok ? '' : r.erro)
   if (!r.ok) return
   assert.deepEqual(r.contas.map(c => c.id), ['conta-a'])
@@ -127,12 +130,13 @@ test('conta de outro CNPJ (outra Conta) na lista do mcp.ai não entra no resulta
 })
 
 test('saldo em texto sem realtime false fica indisponível (null), não vira saldo de tempo real', async () => {
-  const cnpjA = await semearConta(URL_DA_CONTA_A)
+  const gA = await semearConta(URL_DA_CONTA_A)
+  const cnpjA = gA.cnpj
   provedorCom(
     [conta('conta-classica-sem-marca', cnpjA)],
     [{ account_id: 'conta-classica-sem-marca', balance: '987.65' }],
   )
-  const r = await buscarSaldosBancarios(cnpjA, () => {})
+  const r = await buscarSaldosBancarios(gA, () => {})
   assert.equal(r.ok, true, r.ok ? '' : r.erro)
   if (!r.ok) return
   assert.deepEqual(r.contas.map(c => [c.id, c.saldo]), [['conta-classica-sem-marca', null]])
