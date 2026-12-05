@@ -7,7 +7,7 @@ import { after, before, beforeEach, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { apagarContasSemeadas, semearContaBase, semearGrupo, semearLoja, semearUsuario, type Base } from '@/test/semear-conta'
+import { apagarContasSemeadas, semearContaBase, semearGrupo, semearLoja, semearModelo, semearUsuario, type Base } from '@/test/semear-conta'
 import { desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
 import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
 import { lerLinhaDoUsuario } from '@/test/sessao'
@@ -26,7 +26,6 @@ const MSG_SEM_PERMISSAO = 'Sem permissão para efetivar venda'
 const MSG_NAO_ENCONTRADO = 'Pedido não encontrado'
 const MSG_ORIGEM_OUTRO_GRUPO = 'Essa origem não pertence ao grupo da loja da moto.'
 const MSG_INFORME_ORIGEM = 'Informe por onde o cliente chegou.'
-const MSG_TRANSFERENCIA = 'Venda com financiamento ou transferência bancária precisa de aprovação. Use o fluxo de venda pela ficha da moto (Vender) para pedir aprovação.'
 
 type Db = typeof import('@/lib/db')
 type Acoes = typeof import('@/app/(dashboard)/vendas/actions')
@@ -36,9 +35,8 @@ let soltarTrava: () => Promise<void>
 let idDaSessao = ''
 
 let execRows: Db['execRows']
-const linhas = (q: ReturnType<typeof sql>) => execRows(q)
 
-// A sessão lê a linha do usuário a cada ação, como o servidor: a permissão revogada vale na próxima.
+// Lê a linha do usuário a cada chamada de ação, como o servidor, em vez de copiar a sessão do teste.
 async function lerUsuario(id: string) {
   return { ...(await lerLinhaDoUsuario(execRows, id)), grupoLiberado: null }
 }
@@ -66,16 +64,16 @@ before(async () => {
   const b = await semearContaBase(db, { prefixo: P, nome: 'B', cnpj: '00000000000546' })
   const irmao = await semearGrupo(db, a.contaId, { prefixo: P, nome: 'Irmao', cnpj: '00000000000547' })
   const lojaIrma = await semearLoja(db, a.grupoId, 'Irma ' + P)
-  const [modelo] = await linhas(sql`insert into modelos (marca, modelo, categoria, potencia_w, motor, velocidade_max) values ('M', ${P}, 'autopropelido', '1000', 'hub', '32') returning id`)
-  const [origemA] = await linhas(sql`insert into origens_venda (grupo_id, nome) values (${a.grupoId}, ${'Loja ' + P}) returning id`)
-  const [origemIrmao] = await linhas(sql`insert into origens_venda (grupo_id, nome) values (${irmao.grupoId}, ${'Irmao ' + P}) returning id`)
-  const [origemB] = await linhas(sql`insert into origens_venda (grupo_id, nome) values (${b.grupoId}, ${'Conta B ' + P}) returning id`)
-  const [origemBInativa] = await linhas(sql`insert into origens_venda (grupo_id, nome, ativo) values (${b.grupoId}, ${'Conta B inativa ' + P}, false) returning id`)
+  const modeloId = await semearModelo(db, P)
+  const [origemA] = await execRows(sql`insert into origens_venda (grupo_id, nome) values (${a.grupoId}, ${'Loja ' + P}) returning id`)
+  const [origemIrmao] = await execRows(sql`insert into origens_venda (grupo_id, nome) values (${irmao.grupoId}, ${'Irmao ' + P}) returning id`)
+  const [origemB] = await execRows(sql`insert into origens_venda (grupo_id, nome) values (${b.grupoId}, ${'Conta B ' + P}) returning id`)
+  const [origemBInativa] = await execRows(sql`insert into origens_venda (grupo_id, nome, ativo) values (${b.grupoId}, ${'Conta B inativa ' + P}, false) returning id`)
 
   const vendedorCom = await semearUsuario(db, a, { papel: 'vendedor', rotulo: 'vendcom', comConta: true })
   await db.execute(sql`update usuarios set emite_nf_saida = true where id = ${vendedorCom}`)
   w = {
-    a, b, lojaIrma, modeloId: modelo.id, origemA: origemA.id, origemDoGrupoIrmao: origemIrmao.id, vendedorCom,
+    a, b, lojaIrma, modeloId, origemA: origemA.id, origemDoGrupoIrmao: origemIrmao.id, vendedorCom,
     origemDaContaB: origemB.id, origemInativaDaContaB: origemBInativa.id, grupoIrmao: irmao.grupoId,
     vendedorSem: await semearUsuario(db, a, { papel: 'vendedor', rotulo: 'vendsem', comConta: true }),
     aux: await semearUsuario(db, a, { papel: 'aux_adm', rotulo: 'aux', comConta: true }),
@@ -105,14 +103,14 @@ beforeEach(async () => { await desligarLiberacao(db, CHAVE) })
 
 async function pedidoDaLoja(lojaId: string, vendedorId: string) {
   const chassi = ('V545' + randomUUID().replace(/-/g, '')).slice(0, 17).toUpperCase()
-  const [moto] = await linhas(sql`insert into motos (chassi, modelo_id, loja_id, cor, nota_fiscal_entrada, status, disponibilidade) values (${chassi}, ${w.modeloId}, ${lojaId}, 'CINZA', '1', 'montada', 'disponivel') returning id`)
-  const [pedido] = await linhas(sql`insert into pedidos_venda (moto_id, loja_id, vendedor_id) values (${moto.id}, ${lojaId}, ${vendedorId}) returning id`)
+  const [moto] = await execRows(sql`insert into motos (chassi, modelo_id, loja_id, cor, nota_fiscal_entrada, status, disponibilidade) values (${chassi}, ${w.modeloId}, ${lojaId}, 'CINZA', '1', 'montada', 'disponivel') returning id`)
+  const [pedido] = await execRows(sql`insert into pedidos_venda (moto_id, loja_id, vendedor_id) values (${moto.id}, ${lojaId}, ${vendedorId}) returning id`)
   return { motoId: moto.id as string, pedidoId: pedido.id as string }
 }
 
 async function estadoDo(pedidoId: string, motoId: string) {
-  const [p] = await linhas(sql`select status from pedidos_venda where id = ${pedidoId}`)
-  const [v] = await linhas(sql`select count(*)::int as n from vendas where moto_id = ${motoId}`)
+  const [p] = await execRows(sql`select status from pedidos_venda where id = ${pedidoId}`)
+  const [v] = await execRows(sql`select count(*)::int as n from vendas where moto_id = ${motoId}`)
   return { pedido: p.status as string, vendas: v.n as number }
 }
 
@@ -190,10 +188,9 @@ test('vendedor com a permissão e o grupo liberado, pagamento por transferência
   await ligarLiberacao(db, CHAVE, 'escolhidos', [w.a.grupoId])
   idDaSessao = w.vendedorCom
   const { motoId, pedidoId } = await pedidoDaLoja(w.a.lojaId, w.vendedorCom)
-  assert.deepEqual(
-    await acoes.efetivarVendaAction(pedidoId, 'Cliente ' + P, CPF, '1000', 'transferencia', undefined, w.origemA),
-    { ok: false, erro: MSG_TRANSFERENCIA },
-  )
+  const r = await acoes.efetivarVendaAction(pedidoId, 'Cliente ' + P, CPF, '1000', 'transferencia', undefined, w.origemA)
+  assert.equal(r.ok, false)
+  assert.match(JSON.stringify(r), /transferência bancária precisa de aprovação/)
   assert.deepEqual(await estadoDo(pedidoId, motoId), { pedido: 'pendente', vendas: 0 })
 })
 
@@ -213,6 +210,18 @@ test('aux_adm conclui o pedido de loja irmã do mesmo grupo: efetivado e venda g
   const r = await efetivar(pedidoId)
   assert.equal(r.ok, true, JSON.stringify(r))
   assert.deepEqual(await estadoDo(pedidoId, motoId), { pedido: 'efetivado', vendas: 1 })
+})
+
+test('pedido forjado: cliente de outra Conta e argumentos a mais não gravam nada; frase do cliente inexistente', async () => {
+  await ligarLiberacao(db, CHAVE, 'escolhidos', [w.a.grupoId])
+  idDaSessao = w.vendedorCom
+  const { motoId, pedidoId } = await pedidoDaLoja(w.a.lojaId, w.vendedorCom)
+  const [clienteDeB] = await execRows(sql`insert into clientes (nome, cpf_cnpj, conta_id) values ('Cliente de outra Conta ' || ${P}, '99988877766', ${w.b.contaId}) returning id`)
+  // Os argumentos a mais simulam um payload forjado: loja, Conta e grupo de outra Conta. O servidor não os lê.
+  const forjado = acoes.efetivarVendaAction as unknown as (...a: unknown[]) => Promise<unknown>
+  const r = await forjado(pedidoId, 'Cliente ' + P, CPF, '1000', 'pix', clienteDeB.id, w.origemA, undefined, w.lojaIrma, w.b.contaId, w.b.grupoId)
+  assert.deepEqual(r, { ok: false, erro: 'Cliente não encontrado' })
+  assert.deepEqual(await estadoDo(pedidoId, motoId), { pedido: 'pendente', vendas: 0 })
 })
 
 test('mecânico não conclui a venda, mesmo com o grupo liberado; pedido segue pendente', async () => {

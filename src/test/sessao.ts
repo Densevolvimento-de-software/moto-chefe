@@ -19,7 +19,7 @@ export type LinhaDoUsuario = {
   id: string; papel: string; lojaId: string | null; contaId: string | null; gruposAcesso: string[]; emiteNfSaida: boolean
 }
 
-/** Linha do usuário como o servidor lê a sessão a cada ação: permissão revogada vale na próxima. */
+/** Linha do usuário como o servidor lê a sessão a cada ação, sem copiar a sessão do teste. */
 export async function lerLinhaDoUsuario(execRows: (q: SQL) => Promise<LinhaDoUsuario[]>, id: string): Promise<LinhaDoUsuario> {
   const [u] = await execRows(sql`select id, papel, loja_id as "lojaId", conta_id as "contaId", coalesce(grupos_acesso, '{}') as "gruposAcesso", emite_nf_saida as "emiteNfSaida" from usuarios where id = ${id}`)
   if (!u) throw new Error(`Usuário ${id} não existe no banco de teste`)
