@@ -36,6 +36,8 @@ export function paginaPorConta(prefixo: string) {
 
   let sessao: Record<string, unknown> = {}
   let grupoNoCookie: string | undefined
+  // Query da URL que os componentes de cliente leem (useSearchParams); a página recebe a mesma por `searchParams`.
+  let queryDaUrl = new URLSearchParams()
   const mocks = [
     mock.module('@/lib/auth', { namedExports: { getUsuarioLogado: async () => sessao } }),
     mock.module('next/headers', { namedExports: { cookies: async () => ({ get: (nome: string) => (nome === 'grupoAtivo' && grupoNoCookie ? { value: grupoNoCookie } : undefined) }) } }),
@@ -45,7 +47,7 @@ export function paginaPorConta(prefixo: string) {
       // Componentes de cliente da página pedem o roteador ao renderizar; o teste não navega, então são falsos.
       useRouter: () => ({ push() {}, replace() {}, refresh() {}, prefetch() {}, back() {} }),
       usePathname: () => '/',
-      useSearchParams: () => new URLSearchParams(),
+      useSearchParams: () => queryDaUrl,
       useParams: () => ({}),
     } }),
   ]
@@ -65,6 +67,10 @@ export function paginaPorConta(prefixo: string) {
   return {
     db: () => db,
     entrar(usuario: Record<string, unknown>, grupoAtivo?: string) { sessao = usuario; grupoNoCookie = grupoAtivo },
+    /** Põe na URL (useSearchParams) a mesma query que a página recebe por `searchParams`. Sem chamada, a URL é vazia. */
+    definirUrl(query: Record<string, string | undefined>) {
+      queryDaUrl = new URLSearchParams(Object.entries(query).filter((par): par is [string, string] => par[1] !== undefined))
+    },
     async conta(nome: string, cnpj: string) {
       const base = await semearContaBase(db, { prefixo, nome, cnpj })
       contas.push(base)

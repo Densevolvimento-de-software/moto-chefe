@@ -5,7 +5,7 @@ import { cargos, lojas, usuarios } from '@/lib/db/schema'
 import { lojasDoGrupo, usuarioOuLojaDaConta } from '@/lib/conta'
 import { getGrupoAtivo, listarGruposVisiveis, visaoSoDoGrupoAtivo } from '@/lib/grupo'
 import { papelEfetivoSql } from '@/lib/papel-efetivo'
-import { pessoasComGrupo } from '@/lib/usuarios-dos-grupos-visiveis'
+import { pessoasComGrupoSemRotulo, rotularPessoas } from '@/lib/usuarios-dos-grupos-visiveis'
 
 type Executor = Pick<typeof db, 'select'>
 type Papel = (typeof usuarios.papel.enumValues)[number]
@@ -31,7 +31,7 @@ export const usuarioDoEscopo = ({ contaId, grupoLiberado }: { contaId: string; g
 export const papelExtraEm = (papeis: readonly string[], u: { papeisExtras: AnyPgColumn } = usuarios) => sql`${u.papeisExtras} && ${sql.param([...papeis])}::text[]`
 
 // Cargo conta pelo papel base e papel extra conta como o principal: senão o filtro esconde quem vende de fato.
-const filtroDePapeis = (papeis?: readonly Papel[]) => papeis
+export const filtroDePapeis = (papeis?: readonly Papel[]) => papeis
   ? or(sql`(${papelEfetivoSql()})::text = any(${sql.param([...papeis])}::text[])`, papelExtraEm(papeis))
   : undefined
 
@@ -58,6 +58,15 @@ export async function listarUsuariosDaVisao(
   filtro: { papeis?: readonly Papel[] } = {},
   exec: Executor = db,
 ) {
+  return rotularPessoas(await listarPessoasSemRotuloDaVisao(usuario, filtro, exec))
+}
+
+// As mesmas pessoas, com o grupo de cada uma e o nome sem rótulo: quem lista decide o rótulo (rotularPessoas).
+export async function listarPessoasSemRotuloDaVisao(
+  usuario: UsuarioDosGrupos,
+  filtro: { papeis?: readonly Papel[] } = {},
+  exec: Executor = db,
+) {
   const grupos = visaoSoDoGrupoAtivo(usuario)
     ? [await getGrupoAtivo(usuario)]
     : await listarGruposVisiveis(usuario, undefined, exec)
@@ -75,5 +84,5 @@ async function usuariosDosGrupos(grupos: Grupo[], filtro: { papeis?: readonly Pa
     .leftJoin(lojas, eq(lojas.id, usuarios.lojaId))
     .where(and(or(...grupos.map(g => usuarioDoGrupo(g.id))), eq(usuarios.ativo, true), filtroDePapeis(filtro.papeis)))
     .orderBy(usuarios.nome)
-  return pessoasComGrupo(linhas.map(l => ({ ...l, gruposAcesso: l.gruposAcesso ?? [] })), grupos)
+  return pessoasComGrupoSemRotulo(linhas.map(l => ({ ...l, gruposAcesso: l.gruposAcesso ?? [] })), grupos)
 }

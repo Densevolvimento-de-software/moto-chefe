@@ -13,6 +13,9 @@ import { STATUS_OS } from '../status-os'
 type Props = {
   lojas: { id: string; nome: string }[]
   mecanicos: { id: string; nome: string }[]
+  /** Escolhas já validadas pela página: a URL pode trazer loja inativa ou de outra Conta. */
+  lojasEscolhidas: string[]
+  mecanicosEscolhidos: string[]
   dataInicioInicial: string
   dataFimInicial: string
   /** Quantas OS de cada status há no recorte, para o número no botão. */
@@ -24,16 +27,14 @@ type Props = {
  * ficam sempre à vista, rolando para o lado no celular. A busca também fica à vista; loja,
  * mecânico e período vão para a gaveta "Filtros" abaixo do desktop.
  */
-export function OSFiltros({ lojas, mecanicos, dataInicioInicial, dataFimInicial, contagem }: Props) {
+export function OSFiltros({ lojas, mecanicos, lojasEscolhidas, mecanicosEscolhidos, dataInicioInicial, dataFimInicial, contagem }: Props) {
   const router       = useRouter()
   const searchParams = useSearchParams()
   const [gaveta, setGaveta] = useState(false)
 
   const status  = searchParams.get('status')?.split(',').filter(Boolean) ?? []
   const busca   = searchParams.get('q') ?? ''
-  const lojaSel = searchParams.get('loja')?.split(',').filter(Boolean) ?? []
-  const mecSel  = searchParams.get('mecanico')?.split(',').filter(Boolean) ?? []
-  const ativos  = (lojaSel.length ? 1 : 0) + (mecSel.length ? 1 : 0) + (searchParams.get('de') || searchParams.get('ate') ? 1 : 0)
+  const ativos  = (lojasEscolhidas.length ? 1 : 0) + (mecanicosEscolhidos.length ? 1 : 0) + (searchParams.get('de') || searchParams.get('ate') ? 1 : 0)
   const temFiltro = Boolean(busca) || status.length > 0 || ativos > 0
 
   const update = useCallback((key: string, value: string) => {
@@ -63,7 +64,7 @@ export function OSFiltros({ lojas, mecanicos, dataInicioInicial, dataFimInicial,
     <MultiSelectFiltro
       placeholder="Loja"
       opcoes={lojas.map(l => ({ value: l.id, label: l.nome }))}
-      selecionados={lojaSel}
+      selecionados={lojasEscolhidas}
       onChange={v => update('loja', v.join(','))}
       className="w-full lg:w-auto lg:min-w-[11rem]"
     />
@@ -72,7 +73,7 @@ export function OSFiltros({ lojas, mecanicos, dataInicioInicial, dataFimInicial,
     <MultiSelectFiltro
       placeholder="Mecânico"
       opcoes={mecanicos.map(m => ({ value: m.id, label: m.nome }))}
-      selecionados={mecSel}
+      selecionados={mecanicosEscolhidos}
       onChange={v => update('mecanico', v.join(','))}
       className="w-full lg:w-auto lg:min-w-[11rem]"
     />

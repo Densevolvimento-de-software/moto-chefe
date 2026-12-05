@@ -1,9 +1,15 @@
 import { redirect } from 'next/navigation'
 import { getUsuarioLogado } from '@/lib/auth'
 import { usuarioPodeAcessar } from '@/lib/navegacao-servidor'
-import { listarTodasOS } from '@/lib/queries/ordens-servico'
-import { getGrupoAtivo, listarLojasDoGrupoAtivo, listarLojaIdsDoGrupoAtivo } from '@/lib/grupo'
-import { listarUsuariosDoGrupo } from '@/lib/usuarios-do-grupo'
+import { listarTodasOS, mecanicosComOSNasLojas } from '@/lib/queries/ordens-servico'
+import { getGrupoAtivo, listarGruposVisiveis, listarLojasDaVisao, listarLojasDoGrupoAtivo } from '@/lib/grupo'
+import { listarPessoasSemRotuloDaVisao, listarUsuariosDoGrupo } from '@/lib/usuarios-do-grupo'
+import { listaDoParametro } from '@/lib/vendas-relatorio'
+import { lojasDaListaDeOS, temFiltroDeLoja } from '@/lib/os-escopo-do-filtro'
+import { primeiroDiaDoMesBrt } from '@/lib/data-venda'
+import { filtroDeLoja } from '@/lib/lojas-dos-grupos-visiveis'
+import { escolhidasDaLista } from '@/lib/escolha-na-lista'
+import { atribuidosComGrupo, cadastradosDoFiltro, listaDeMecanicosDoFiltro } from '@/lib/mecanicos-das-lojas'
 import { OSLista } from './components/os-lista'
 import { STATUS_OS } from './status-os'
 import { Kpi } from '@/components/kpi'
@@ -11,18 +17,6 @@ import { AbrirOSDialog } from './components/abrir-os-dialog'
 import { OSFiltros } from './components/os-filtros'
 import { calcStatusMultiPagamento, pagamentosEfetivosOS } from '@/lib/conciliacao-status'
 import { TIPO_PAGAMENTO_CUPOM } from '@/lib/cupom-revisao'
-
-const ADMINS = ['admin_geral', 'admin_socio']
-
-function parseParam(v?: string): string[] {
-  if (!v) return []
-  return v.split(',').filter(Boolean)
-}
-
-function dataDefaultMesAtual() {
-  const d = new Date()
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`
-}
 
 export default async function OrdensServicoPage({
   searchParams,
@@ -32,28 +26,48 @@ export default async function OrdensServicoPage({
   const params  = await searchParams
   const usuario = await getUsuarioLogado()
   if (!usuarioPodeAcessar(usuario, '/ordens-servico')) redirect('/dashboard')
-  const isAdmin = ADMINS.includes(usuario.papel)
 
-  const statusFiltro   = parseParam(params.status)
-  const mecanicoFiltro = parseParam(params.mecanico)
+  const statusFiltro   = listaDoParametro(params.status)
+  const mecanicoFiltro = listaDoParametro(params.mecanico)
 
-  const lojaIdsGrupo = isAdmin ? await listarLojaIdsDoGrupoAtivo(usuario) : []
-  const lojaParamBruto = parseParam(params.loja)
-  const lojaValues = lojaParamBruto.length && lojaParamBruto.every(id => lojaIdsGrupo.includes(id))
-    ? lojaParamBruto
-    : lojaIdsGrupo
+  // Lojas visíveis (#475): as dos grupos que a pessoa vê; admin_geral segue o grupo ativo (visão da Conta).
+  const lojasVisiveis = await listarLojasDaVisao(usuario, { incluirInativas: true })
+  // admin_geral lê os grupos de todas as Contas; o filtro de loja depende do papel e de quantos grupos a pessoa vê. O rótulo do mecânico usa só os grupos da Conta do grupo ativo (abaixo).
+  const gruposVisiveis = await listarGruposVisiveis(usuario)
+  // Quem vê mais de um grupo, ou é sócio/admin, tem o filtro de loja com as lojas desses grupos (459, 02/12).
+  const temFiltro = temFiltroDeLoja(usuario.papel, gruposVisiveis.length)
+  const lojasDoFiltro = temFiltro ? lojasVisiveis : []
+  // Mesma regra de Vendas (filtroDeLoja): o filtro só escolhe entre as lojas da lista; a URL fora dela cai no padrão.
+  const filtroLoja = filtroDeLoja(lojasDoFiltro, lojasDoFiltro.map(l => l.id), listaDoParametro(params.loja))
 
-  // Escopo de loja da consulta: admin usa a seleção do filtro (ou todas do grupo);
-  // não-admin fica na própria loja. Antes o não-admin caía em listarOSPorLoja, que
-  // ignorava data e loja — por isso os valores não acompanhavam os filtros.
-  const lojaScope = isAdmin ? lojaValues : (usuario.lojaId ? [usuario.lojaId] : [])
+  // Escopo de loja da consulta: a escolha do filtro; quem vê um grupo só fica na própria loja. Antes o não-admin caía em
+  // listarOSPorLoja, que ignorava data e loja — por isso os valores não acompanhavam os filtros.
+  const lojaScope = lojasDaListaDeOS(temFiltro, filtroLoja.lojaIds, usuario.lojaId ?? null)
 
-  const dataInicio = params.de  ?? dataDefaultMesAtual()
+  const dataInicio = params.de  ?? primeiroDiaDoMesBrt()
   const dataFim    = params.ate ?? undefined
 
   const grupo = await getGrupoAtivo(usuario)
-  const [recorte, mecanicos, lojasOpts] = await Promise.all([
-    listarTodasOS({ busca: params.q, lojaId: lojaScope, dataInicio, dataFim, mecanicoId: mecanicoFiltro }),
+  // Mecânico da URL vale só se estiver na lista do filtro, tudo ou nada, como a loja. A lista é a da OS: os cadastrados
+  // (papel de mecânico) do grupo, ou nas lojas escolhidas (abaixo), mais os atribuídos a OS das lojas que a lista de OS mostra (a OS pode
+  // ter mecânico de outro grupo). O rótulo com o grupo sai das pessoas listadas. O botão e a consulta usam esta mesma escolha.
+  // Cadastrados: sem loja escolhida, vale o grupo inteiro (a consulta da visão); com loja escolhida, vale a loja.
+  const lojasEscolhidasDosMecanicos = temFiltro && filtroLoja.escolhidas.length > 0
+    ? lojasVisiveis.filter(l => filtroLoja.escolhidas.includes(l.id))
+    : null
+  const [mecanicosDaVisao, mecanicosComOS] = await Promise.all([
+    listarPessoasSemRotuloDaVisao(usuario, { papeis: ['mecanico'] }),
+    mecanicosComOSNasLojas(grupo.contaId, lojaScope),
+  ])
+  // admin_geral lê grupos de todas as Contas: o nome do grupo no rótulo sai só dos grupos da Conta do grupo ativo.
+  const mecanicosDoFiltro = listaDeMecanicosDoFiltro(
+    cadastradosDoFiltro(mecanicosDaVisao, lojasEscolhidasDosMecanicos),
+    atribuidosComGrupo(mecanicosComOS, gruposVisiveis.filter(g => g.contaId === grupo.contaId)),
+  )
+  const mecanicosEscolhidos = escolhidasDaLista(mecanicoFiltro, mecanicosDoFiltro.map(m => m.id))
+  // O diálogo "Abrir OS" segue o grupo ativo: lojas e mecânicos vêm dele.
+  const [recorte, mecanicosDoDialogo, lojasDoDialogo] = await Promise.all([
+    listarTodasOS({ busca: params.q, lojaId: lojaScope, dataInicio, dataFim, mecanicoId: mecanicosEscolhidos }),
     listarUsuariosDoGrupo(grupo.id, { papeis: ['mecanico'] }),
     listarLojasDoGrupoAtivo(usuario),
   ])
@@ -126,7 +140,7 @@ export default async function OrdensServicoPage({
           <h1 className="text-2xl font-bold">Ordens de Serviço</h1>
           <p className="text-sm text-muted-foreground">Pós-venda e oficina</p>
         </div>
-        <AbrirOSDialog mecanicos={mecanicos} lojas={lojasOpts} papel={usuario.papel} lojaIdUsuario={usuario.lojaId ?? null} />
+        <AbrirOSDialog mecanicos={mecanicosDoDialogo} lojas={lojasDoDialogo} papel={usuario.papel} lojaIdUsuario={usuario.lojaId ?? null} />
       </div>
 
       {/* Celular: faixa que rola para o lado, sem barra à vista. Desktop: grade (padrão de Vendas). */}
@@ -154,8 +168,10 @@ export default async function OrdensServicoPage({
       </div>
 
       <OSFiltros
-        lojas={isAdmin ? lojasOpts : []}
-        mecanicos={mecanicos}
+        lojas={filtroLoja.opcoes}
+        mecanicos={mecanicosDoFiltro}
+        lojasEscolhidas={filtroLoja.escolhidas}
+        mecanicosEscolhidos={mecanicosEscolhidos}
         dataInicioInicial={dataInicio}
         dataFimInicial={params.ate ?? ""}
         contagem={contagem}

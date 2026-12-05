@@ -1,6 +1,8 @@
 import { db } from '@/lib/db'
+import { filtroDePapeis } from '@/lib/usuarios-do-grupo'
 import { nomeDoModeloNaLoja } from '@/lib/modelos-da-conta'
-import { ordensServico, osItens, motos, lojas, grupos, usuarios, modelos, clientes } from '@/lib/db/schema'
+import { lojasDaContaComGrupo } from '@/lib/conta'
+import { ordensServico, osItens, motos, lojas, grupos, usuarios, modelos, clientes, cargos } from '@/lib/db/schema'
 import { eq, desc, and, or, ilike, inArray, sql, gte, lte } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 import { inicioDoDiaBrt, fimDoDiaBrt } from '@/lib/data-venda'
@@ -176,4 +178,40 @@ export async function listarOSPorMoto(motoId: string) {
     .leftJoin(mecanico,  eq(ordensServico.mecanicoId, mecanico.id))
     .where(eq(ordensServico.motoId, motoId))
     .orderBy(desc(ordensServico.dataAbertura))
+}
+
+// Mecânicos atribuídos a OS destas lojas, da Conta, só ativos e com papel de mecânico (a lista de mecânicos da visão
+// também é). Devolve as colunas para o grupo sair em atribuidosComGrupo (src/lib/mecanicos-das-lojas.ts): grupo da loja
+// do cadastro, depois grupos_acesso, depois a loja da OS (a OS pode ter mecânico de outro grupo). A subconsulta de
+// lojas já vem restrita à Conta, então a loja de outra Conta nem entra na junção. O orderBy dá ordem estável à consulta;
+// quem escolhe a linha de um mecânico repetido é listaDeMecanicosDoFiltro.
+export async function mecanicosComOSNasLojas(contaId: string, lojaIds: string[]) {
+  if (lojaIds.length === 0) return []
+  const grupoDoCadastro = alias(grupos, 'grupo_do_cadastro')
+  const lojasDaConta = lojasDaContaComGrupo(contaId).as('lojas_da_conta')
+  return db
+    .selectDistinct({
+      id: usuarios.id,
+      nome: usuarios.nome,
+      grupoDaLoja: grupoDoCadastro.id,
+      grupoDaLojaNome: grupoDoCadastro.nome,
+      gruposAcesso: usuarios.gruposAcesso,
+      grupoDaOSId: grupos.id,
+      grupoDaOSNome: grupos.nome,
+    })
+    .from(ordensServico)
+    .innerJoin(lojas,    eq(ordensServico.lojaId,   lojas.id))
+    .innerJoin(grupos,   eq(lojas.grupoId,          grupos.id))
+    .innerJoin(usuarios, eq(ordensServico.mecanicoId, usuarios.id))
+    .leftJoin(lojasDaConta,    eq(usuarios.lojaId, lojasDaConta.id))
+    .leftJoin(grupoDoCadastro, eq(lojasDaConta.grupoId, grupoDoCadastro.id))
+    .leftJoin(cargos, eq(cargos.id, usuarios.cargoId))
+    .where(and(
+      inArray(ordensServico.lojaId, lojaIds),
+      eq(grupos.contaId, contaId),
+      eq(usuarios.contaId, contaId),
+      eq(usuarios.ativo, true),
+      filtroDePapeis(['mecanico']),
+    ))
+    .orderBy(usuarios.nome, usuarios.id)
 }
