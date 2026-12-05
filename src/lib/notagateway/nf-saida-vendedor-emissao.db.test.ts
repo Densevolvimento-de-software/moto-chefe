@@ -1141,6 +1141,25 @@ test('#536 prévia e emitir: aux_adm e sócio não veem NF de outra Conta na ven
   }
 })
 
+// A trava do "Cancelar venda" bloqueia por qualquer NF viva da venda, mas só o admin geral vê o número e o prazo dela.
+test('#536 trava do cancelamento: aux_adm e sócio recebem o bloqueio sem o número nem o prazo de NF de outra Conta; o admin geral vê o número', async () => {
+  const f = await cenario()
+  const socioId = await semearUsuario(db, f, { papel: 'admin_socio', rotulo: 'socio', comGrupo: true, comConta: true })
+  const geralId = await semearUsuario(db, f, { papel: 'admin_geral', rotulo: 'geral', comConta: true })
+  const outra = await semearContaBase(db, { prefixo: 'NF535', nome: randomUUID(), cnpj: cnpjSintetico() })
+  await db.execute(sql`insert into notas_fiscais_saida (venda_id, venda_numero, grupo_id, id_externo, ambiente, status, numero, data_autorizacao, payload, criado_em)
+    values (${f.saleId}, (select numero from vendas where id = ${f.saleId}), ${outra.grupoId}, ${randomUUID()}, 'Producao', 'Autorizada', '777400', now(), '{}'::jsonb, now())`)
+  await db.execute(sql`update vendas set nota_fiscal_saida = '777400' where id = ${f.saleId}`)
+  const semNumero = 'Esta venda tem NF registrada. Cancelar venda com nota fiscal fica com os administradores; fale com o Cesar.'
+  for (const [rotulo, id] of [['aux_adm', f.operadorId], ['admin_socio', socioId]] as const) {
+    logado(id)
+    assert.deepEqual(await actions.travaDoCancelamentoDaVendaAction(f.saleId), { ok: true, trava: semNumero }, `[${rotulo}] bloqueia sem o número nem o prazo da NF alheia`)
+  }
+  logado(geralId)
+  const doGeral = await actions.travaDoCancelamentoDaVendaAction(f.saleId)
+  assert.ok(doGeral.ok && doGeral.trava?.includes('777400'), `o admin geral vê o número da NF: ${JSON.stringify(doGeral)}`)
+})
+
 /** Faz o INSERT na tabela falhar quando a condição (sobre `new`) vale: falha real do banco, no meio da transação. Devolve quem desfaz. */
 async function falharInsertQuando(tabela: string, condicao: string) {
   const nome = `falha_${randomUUID().replace(/-/g, '')}`

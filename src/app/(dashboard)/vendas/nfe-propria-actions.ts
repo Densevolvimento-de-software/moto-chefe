@@ -30,7 +30,7 @@ import { cancelamentoConcluido, efeitoNaVenda, ehFinal, ehRecusada, emCancelamen
 import { anoBrt, diaEHoraBrt } from '@/lib/data-venda'
 import { espera } from '@/lib/espera'
 import { divergenciaDeAmbiente, mensagemDeErroDaNg } from '@/lib/notagateway/ambiente'
-import { travaDoPapel } from '@/lib/cancelar-venda'
+import { mensagemVendaComNf, travaDoPapel } from '@/lib/cancelar-venda'
 import { disponibilidadeDoGrupo, SEM_EMISSAO, type DisponibilidadeNf } from '@/lib/notagateway/disponibilidade'
 import { formatarCpfCnpj, isIndicadorIe } from '@/lib/documento'
 import { conferirRenave, exigeRenave, montarVeiculoNovo, operacaoExigeEntrega, validarAnosDaNota, type AnosDaNota, type DadosRenave, type OrigemRenave } from '@/lib/notagateway/veiculo'
@@ -971,13 +971,20 @@ export async function travaDoCancelamentoDaVendaAction(vendaId: string): Promise
     const venda = await exigirGrupoDaVenda(vendaId, usuario)
     let r = travaDoCancelamentoDaVenda(await notasDaVenda(vendaId), new Date())
     if (r?.trava === 'sem_data') {
-      // Sem a data de autorização, o prazo não se calcula: a consulta traz e grava.
+      // Sem a data de autorização, o prazo não se calcula: a consulta traz e grava. Nota de outra Conta não passa daqui (#536).
       await carregarNota(r.nota.id, usuario).then(reconsultar).catch(() => null)
       r = travaDoCancelamentoDaVenda(await notasDaVenda(vendaId), new Date())
     }
+    // O bloqueio vale com a NF de qualquer Conta (ADR-0014). Número e prazo só saem das notas da Conta de quem pergunta (#536).
+    const daConta = await notasDaVenda(vendaId, await filtroDaContaDoUsuario(usuario))
+    const numeroDaConta = venda.notaFiscalSaida !== null && daConta.some(n => n.numero === venda.notaFiscalSaida)
     // A NF do MOVA autorizada também preenche notaFiscalSaida; a orientação dela
     // (cancelar a NF) vem antes da recusa pelo papel.
-    return { ok: true, trava: r ? ORIENTACAO_CANCELAR_VENDA[r.trava](r.nota) : travaDoPapel(usuario.papel, venda.notaFiscalSaida) }
+    const travada = r
+    const trava = travada
+      ? (daConta.some(n => n.id === travada.nota.id) ? ORIENTACAO_CANCELAR_VENDA[travada.trava](travada.nota) : mensagemVendaComNf(null))
+      : travaDoPapel(usuario.papel, venda.notaFiscalSaida, numeroDaConta)
+    return { ok: true, trava }
   } catch (err) {
     return { ok: false, error: erroParaTela(err, papel) }
   }
