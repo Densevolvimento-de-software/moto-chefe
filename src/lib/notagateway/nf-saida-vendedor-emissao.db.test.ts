@@ -40,6 +40,8 @@ const logado = (id: string) => { idDaSessao = id }
 // A sessão lê a linha do usuário a cada ação, como o servidor: a permissão revogada vale na próxima.
 const authMock = mock.module('@/lib/auth', { namedExports: { getUsuarioLogado: async () => lerUsuario(idDaSessao) } })
 const cacheMock = mock.module('next/cache', { namedExports: { revalidatePath: () => {} } })
+// Sem cookie de grupo: o sócio com grupo cai no grupo da loja, como no primeiro acesso.
+const cookiesMock = mock.module('next/headers', { namedExports: { cookies: async () => ({ get: () => undefined }) } })
 before(async () => {
   ;({ db, execRows } = await import('@/lib/db'))
   actions = await import('@/app/(dashboard)/vendas/nfe-propria-actions')
@@ -60,6 +62,7 @@ after(async () => {
   await soltarTrava()
   authMock.restore()
   cacheMock.restore()
+  cookiesMock.restore()
   await (globalThis as { __pgPool?: { end(): Promise<void> } }).__pgPool?.end()
 })
 
@@ -1096,6 +1099,40 @@ test('#536 prévia: NF de outra Conta em qualquer status não aparece ao vendedo
     assert.equal(previa.jaFaturada, null, `[${status}] a prévia não mostra o número da NF alheia`)
     assert.deepEqual(lista.notas, [], `[${status}] a lista não traz nota de outra Conta`)
     assert.equal(JSON.stringify([previa, lista]).includes('777100'), false, `[${status}] o número da NF alheia não volta`)
+  }
+})
+
+// Quem opera a loja (aux_adm, sócio) vê só as notas da própria Conta; o admin geral vê todas, como antes.
+test('#536 prévia e emitir: aux_adm e sócio não veem NF de outra Conta na venda; o admin geral vê o número, como antes', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  await db.execute(sql`update notagateway_config set ambiente = 'Producao' where grupo_id = ${f.grupoId}`)
+  const socioId = await semearUsuario(db, f, { papel: 'admin_socio', rotulo: 'socio', comGrupo: true, comConta: true })
+  const geralId = await semearUsuario(db, f, { papel: 'admin_geral', rotulo: 'geral', comConta: true })
+  const outra = await semearContaBase(db, { prefixo: 'NF535', nome: randomUUID(), cnpj: cnpjSintetico() })
+  await db.execute(sql`insert into notas_fiscais_saida (venda_id, venda_numero, grupo_id, id_externo, ambiente, status, numero, payload, criado_em)
+    values (${f.saleId}, (select numero from vendas where id = ${f.saleId}), ${outra.grupoId}, ${randomUUID()}, 'Producao', 'Autorizada', '777400', '{}'::jsonb, now())`)
+  await db.execute(sql`update vendas set nota_fiscal_saida = '777400' where id = ${f.saleId}`)
+  const { payloads } = network()
+  const vercelEnvAntes = process.env.VERCEL_ENV
+  process.env.VERCEL_ENV = 'production'
+  try {
+    for (const [rotulo, id] of [['aux_adm', f.operadorId], ['admin_socio', socioId]] as const) {
+      logado(id)
+      const previa = await actions.previsualizarNfePropriaAction(f.motoId)
+      assert.ok(previa.ok, `[${rotulo}] a prévia responde: ${JSON.stringify(previa)}`)
+      assert.deepEqual(previa.notas, [], `[${rotulo}] a prévia não traz nota de outra Conta`)
+      assert.equal(previa.jaFaturada, null, `[${rotulo}] a prévia não mostra o número da NF alheia`)
+      assert.equal(erroDe(await emitir(f.motoId)), 'Não foi possível emitir a NF desta venda. Peça à administração.', `[${rotulo}] a guarda usa a frase genérica`)
+    }
+    logado(geralId)
+    const previaDoGeral = await actions.previsualizarNfePropriaAction(f.motoId)
+    assert.equal(previaDoGeral.ok && previaDoGeral.jaFaturada, '777400', 'o admin geral vê o número da NF, como antes')
+    assert.equal(erroDe(await emitir(f.motoId)), 'Esta venda já tem a NF 777400')
+    assert.equal(payloads.length, 0, 'nada segue para a Nota Gateway')
+  } finally {
+    if (vercelEnvAntes === undefined) delete process.env.VERCEL_ENV
+    else process.env.VERCEL_ENV = vercelEnvAntes
   }
 })
 

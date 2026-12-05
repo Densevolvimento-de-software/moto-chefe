@@ -206,9 +206,9 @@ class RenaveRecusado extends Error {}
 /** Índice único da NF viva por venda (migração 0114). Pelo nome, para não confundir com a colisão do id_externo. */
 const INDICE_NF_VIVA = 'notas_fiscais_saida_uma_viva_idx'
 
-/** Admin vê as NF de todas as Contas da venda; o vendedor só as da própria Conta (#536). */
+/** Só o admin geral vê as NF de todas as Contas da venda; os demais, inclusive aux_adm e sócio, só as da própria Conta (#536). */
 const filtroDaContaDoUsuario = async (usuario: Parameters<typeof contaDoGrupoAtivo>[0]) =>
-  podeOperarNfSaida(usuario.papel) ? undefined : notaDaConta(await contaDoGrupoAtivo(usuario))
+  usuario.papel === 'admin_geral' ? undefined : notaDaConta(await contaDoGrupoAtivo(usuario))
 
 /** Junta tudo o que a nota precisa. Pré-visualização e transmissão usam a MESMA montagem. */
 async function montarEmissao(motoId: string, usuario: Usuario) {
