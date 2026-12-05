@@ -2,6 +2,7 @@ import { AdminGuard, exigirAcessoPagina } from '../components/admin-guard'
 import { getUsuarioLogado } from '@/lib/auth'
 import { getGrupoAtivo } from '@/lib/grupo'
 import { buscarSaldosBancarios } from '@/lib/mcpai'
+import { diaCurtoBrt, horaBrt } from '@/lib/data-venda'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 
 function fmt(v: string) {
@@ -25,7 +26,9 @@ async function BancosConteudo({ grupo }: { grupo: { nome: string; cnpj: string }
 
   const comSaldo = resultado.contas.filter(c => c.saldo != null)
   const algumIndisponivel = comSaldo.length < resultado.contas.length
-  const total = comSaldo.reduce((s, c) => s + Number(c.saldo), 0)
+  const algumDaUltimaSincronizacao = comSaldo.some(c => !c.saldo?.tempoReal)
+  // Saldo da última sincronização entra no total (decisão do Luis, #578), com aviso abaixo do total.
+  const total = comSaldo.reduce((s, c) => s + Number(c.saldo?.valor), 0)
 
   return (
     <div className="space-y-4">
@@ -36,6 +39,11 @@ async function BancosConteudo({ grupo }: { grupo: { nome: string; cnpj: string }
           {algumIndisponivel && (
             <p className="text-xs text-warning mt-1">
               Total parcial — uma ou mais contas estão com saldo indisponível no momento.
+            </p>
+          )}
+          {algumDaUltimaSincronizacao && (
+            <p className="text-xs text-muted-foreground mt-1">
+              Inclui saldo da última sincronização de uma ou mais contas.
             </p>
           )}
         </CardContent>
@@ -49,7 +57,14 @@ async function BancosConteudo({ grupo }: { grupo: { nome: string; cnpj: string }
             </CardHeader>
             <CardContent>
               {c.saldo != null ? (
-                <p className="text-xl font-bold">{fmt(c.saldo)}</p>
+                <>
+                  <p className="text-xl font-bold">{fmt(c.saldo.valor)}</p>
+                  {!c.saldo.tempoReal && (
+                    <p className="text-xs text-muted-foreground">
+                      Saldo da última sincronização em {diaCurtoBrt(c.saldo.atualizadoEm)} {horaBrt(c.saldo.atualizadoEm)}
+                    </p>
+                  )}
+                </>
               ) : (
                 <p className="text-sm text-warning">Saldo indisponível no momento — tente recarregar.</p>
               )}
