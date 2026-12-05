@@ -9,6 +9,7 @@ import { MENSAGEM_LIBERACAO_DESLIGADA } from '@/lib/liberacao-gradual-regra'
 import { SEM_VENDA } from '@/lib/renave-da-moto'
 import { RENAVE_COMPLETO_FATURAMENTO_DIRETO } from '@/test/renave-completo'
 import { falharInsertQuando, MENSAGEM_DA_FALHA } from '@/test/falhar-insert'
+import { comDeployDeProducao } from '@/test/deploy-de-producao'
 import type { CorrecaoNf } from '@/lib/notagateway/correcao'
 import type { DadosRenave } from '@/lib/notagateway/veiculo'
 import { transporteDoComprador, type DadosTransporte } from '@/lib/notagateway/transporte'
@@ -486,9 +487,7 @@ test('transmitir com NF viva em produção: o envio acompanha a nota que existe 
   logado(f.vendedorId)
   const { payloads } = network()
   // O gate do client recusa produção fora do deploy de produção; a fronteira continua o fetch mockado.
-  const vercelEnvAntes = process.env.VERCEL_ENV
-  process.env.VERCEL_ENV = 'production'
-  try {
+  await comDeployDeProducao(async () => {
     const primeira = await emitir(f.motoId)
     assert.equal(primeira.ok, true, JSON.stringify(primeira))
     const enviadasAntes = payloads.length
@@ -497,10 +496,7 @@ test('transmitir com NF viva em produção: o envio acompanha a nota que existe 
     const segunda = await emitir(f.motoId)
     assert.equal(segunda.ok, true, JSON.stringify(segunda))
     assert.equal(payloads.length, enviadasAntes, 'nenhum pedido novo à Nota Gateway')
-  } finally {
-    if (vercelEnvAntes === undefined) delete process.env.VERCEL_ENV
-    else process.env.VERCEL_ENV = vercelEnvAntes
-  }
+  })
   assert.equal(await notasGravadas(f.saleId), 1)
 })
 
@@ -1011,19 +1007,14 @@ test('#536 emitir: o vendedor com NF viva de outra Conta na venda recebe recusa 
     values (${f.saleId}, (select numero from vendas where id = ${f.saleId}), ${outra.grupoId}, ${randomUUID()}, 'Producao', 'Autorizada', '777001', '{}'::jsonb, now())`)
   logado(f.vendedorId)
   const { payloads } = network()
-  const vercelEnvAntes = process.env.VERCEL_ENV
-  process.env.VERCEL_ENV = 'production'
-  try {
+  await comDeployDeProducao(async () => {
     const r = await emitir(f.motoId)
     assert.equal(r.ok, false)
     assert.equal(erroDe(r), 'Não foi possível emitir a NF desta venda. Peça à administração.')
     assert.equal(JSON.stringify(r).includes('777001'), false, 'o número da NF alheia não volta na resposta')
     assert.equal(payloads.length, 0, 'nada segue para a Nota Gateway')
     assert.equal(await notasGravadas(f.saleId), 1, 'só a NF alheia existe: a ação não grava nova')
-  } finally {
-    if (vercelEnvAntes === undefined) delete process.env.VERCEL_ENV
-    else process.env.VERCEL_ENV = vercelEnvAntes
-  }
+  })
 })
 
 test('#536 lista: com a função ligada, NF em emissão (Enviando, Processando) da própria Conta também torna a venda viva', async () => {
@@ -1048,19 +1039,14 @@ test('#536 emitir: NF Descartada de outra Conta na venda: nenhuma consulta nem e
     values (${f.saleId}, (select numero from vendas where id = ${f.saleId}), ${outra.grupoId}, ${idAlheio}, 'Producao', 'Descartada', '777002', '{}'::jsonb, now())`)
   logado(f.vendedorId)
   const { payloads, consultas } = network()
-  const vercelEnvAntes = process.env.VERCEL_ENV
-  process.env.VERCEL_ENV = 'production'
-  try {
+  await comDeployDeProducao(async () => {
     const r = await emitir(f.motoId)
     assert.equal(consultas.includes(idAlheio), false, 'nenhuma consulta na Nota Gateway com o id da NF alheia')
     assert.equal(payloads.some(p => p.id === idAlheio), false, 'nenhum envio com o id da NF alheia')
     const [linhaAlheia] = await execRows(sql`select status, numero from notas_fiscais_saida where id_externo = ${idAlheio}`)
     assert.deepEqual({ status: linhaAlheia.status, numero: linhaAlheia.numero }, { status: 'Descartada', numero: '777002' })
     assert.equal(JSON.stringify(r).includes('777002'), false, 'a resposta não traz o número da NF alheia')
-  } finally {
-    if (vercelEnvAntes === undefined) delete process.env.VERCEL_ENV
-    else process.env.VERCEL_ENV = vercelEnvAntes
-  }
+  })
 })
 
 test('#536 emitir: NF viva de outra Conta que entra entre a leitura da própria Conta e o INSERT: o índice barra, a frase é a genérica, e nenhum envio sai para a Nota Gateway', async () => {
@@ -1073,17 +1059,12 @@ test('#536 emitir: NF viva de outra Conta que entra entre a leitura da própria 
     await db.execute(sql`insert into notas_fiscais_saida (venda_id, venda_numero, grupo_id, id_externo, ambiente, status, numero, payload, criado_em)
       values (${f.saleId}, (select numero from vendas where id = ${f.saleId}), ${outra.grupoId}, ${randomUUID()}, 'Producao', 'Enviando', '777003', '{}'::jsonb, now())`)
   })
-  const vercelEnvAntes = process.env.VERCEL_ENV
-  process.env.VERCEL_ENV = 'production'
-  try {
+  await comDeployDeProducao(async () => {
     const r = await emitir(f.motoId)
     assert.equal(erroDe(r), 'Não foi possível emitir a NF desta venda. Peça à administração.')
     assert.equal(JSON.stringify(r).includes('777003'), false, 'o número da NF alheia não volta na resposta')
     assert.equal(payloads.length, 0, 'nada segue para a Nota Gateway')
-  } finally {
-    if (vercelEnvAntes === undefined) delete process.env.VERCEL_ENV
-    else process.env.VERCEL_ENV = vercelEnvAntes
-  }
+  })
 })
 
 // Rodada 3 da revisão: a prévia e a lista de notas do vendedor só mostram as NF da própria Conta.
@@ -1120,9 +1101,7 @@ test('#536 prévia e emitir: aux_adm e sócio não veem NF de outra Conta na ven
     values (${f.saleId}, (select numero from vendas where id = ${f.saleId}), ${outra.grupoId}, ${randomUUID()}, 'Producao', 'Autorizada', '777400', '{}'::jsonb, now())`)
   await db.execute(sql`update vendas set nota_fiscal_saida = '777400' where id = ${f.saleId}`)
   const { payloads } = network()
-  const vercelEnvAntes = process.env.VERCEL_ENV
-  process.env.VERCEL_ENV = 'production'
-  try {
+  await comDeployDeProducao(async () => {
     for (const [rotulo, id] of [['aux_adm', f.operadorId], ['admin_socio', socioId]] as const) {
       logado(id)
       const previa = await actions.previsualizarNfePropriaAction(f.motoId)
@@ -1136,10 +1115,7 @@ test('#536 prévia e emitir: aux_adm e sócio não veem NF de outra Conta na ven
     assert.equal(previaDoGeral.ok && previaDoGeral.jaFaturada, '777400', 'o admin geral vê o número da NF, como antes')
     assert.equal(erroDe(await emitir(f.motoId)), 'Esta venda já tem a NF 777400')
     assert.equal(payloads.length, 0, 'nada segue para a Nota Gateway')
-  } finally {
-    if (vercelEnvAntes === undefined) delete process.env.VERCEL_ENV
-    else process.env.VERCEL_ENV = vercelEnvAntes
-  }
+  })
 })
 
 // A trava do "Cancelar venda" bloqueia por qualquer NF viva da venda, mas só o admin geral vê o número e o prazo dela.
@@ -1207,15 +1183,10 @@ test('#536 emitir: NF de outra Conta com o id de envio da tentativa 1 na venda: 
     values (${f.saleId}, ${venda.numero}, ${outra.grupoId}, ${idExternoNfe(Number(venda.numero), 1, 'Producao')}, 'Producao', 'Negada', '{}'::jsonb, now())`)
   logado(f.vendedorId)
   const { payloads } = network()
-  const vercelEnvAntes = process.env.VERCEL_ENV
-  process.env.VERCEL_ENV = 'production'
-  try {
+  await comDeployDeProducao(async () => {
     assert.equal(erroDe(await emitir(f.motoId)), 'Não foi possível emitir a NF desta venda. Peça à administração.')
     assert.equal(payloads.length, 0, 'nada segue para a Nota Gateway')
-  } finally {
-    if (vercelEnvAntes === undefined) delete process.env.VERCEL_ENV
-    else process.env.VERCEL_ENV = vercelEnvAntes
-  }
+  })
 })
 
 // Caminho feliz com o mesmo RENAVE do teste de falha: prova que a validação deixa a ação chegar à gravação.
@@ -1263,15 +1234,10 @@ test('#536 emitir: vendedor com NF própria, fora da viva, cujo número é o da 
   await db.execute(sql`update vendas set nota_fiscal_saida = '777500' where id = ${f.saleId}`)
   logado(f.vendedorId)
   const { payloads } = network()
-  const vercelEnvAntes = process.env.VERCEL_ENV
-  process.env.VERCEL_ENV = 'production'
-  try {
+  await comDeployDeProducao(async () => {
     assert.equal(erroDe(await emitir(f.motoId)), 'Esta venda já tem a NF 777500')
     assert.equal(payloads.length, 0, 'nada segue para a Nota Gateway')
-  } finally {
-    if (vercelEnvAntes === undefined) delete process.env.VERCEL_ENV
-    else process.env.VERCEL_ENV = vercelEnvAntes
-  }
+  })
 })
 
 // Número legado: a venda traz um número que nenhuma NF da Conta tem. Não dá para provar que é da Conta, então a frase é a genérica.
@@ -1282,17 +1248,12 @@ test('#536 emitir: vendedor com número legado na venda, sem NF nenhuma da Conta
   await db.execute(sql`update vendas set nota_fiscal_saida = '777550' where id = ${f.saleId}`)
   logado(f.vendedorId)
   const { payloads } = network()
-  const vercelEnvAntes = process.env.VERCEL_ENV
-  process.env.VERCEL_ENV = 'production'
-  try {
+  await comDeployDeProducao(async () => {
     const r = await emitir(f.motoId)
     assert.equal(erroDe(r), 'Não foi possível emitir a NF desta venda. Peça à administração.')
     assert.equal(JSON.stringify(r).includes('777550'), false, 'o número legado não volta')
     assert.equal(payloads.length, 0, 'nada segue para a Nota Gateway')
-  } finally {
-    if (vercelEnvAntes === undefined) delete process.env.VERCEL_ENV
-    else process.env.VERCEL_ENV = vercelEnvAntes
-  }
+  })
 })
 
 // Rodada 3 da revisão: a guarda da venda não pode mostrar o número de NF de outra Conta.
@@ -1306,17 +1267,12 @@ test('#536 emitir: venda com número de NF autorizada de outra Conta responde a 
   await db.execute(sql`update vendas set nota_fiscal_saida = '777200' where id = ${f.saleId}`)
   logado(f.vendedorId)
   const { payloads } = network()
-  const vercelEnvAntes = process.env.VERCEL_ENV
-  process.env.VERCEL_ENV = 'production'
-  try {
+  await comDeployDeProducao(async () => {
     const r = await emitir(f.motoId)
     assert.equal(erroDe(r), 'Não foi possível emitir a NF desta venda. Peça à administração.')
     assert.equal(JSON.stringify(r).includes('777200'), false, 'o número da NF alheia não volta')
     assert.equal(payloads.length, 0, 'nada segue para a Nota Gateway')
-  } finally {
-    if (vercelEnvAntes === undefined) delete process.env.VERCEL_ENV
-    else process.env.VERCEL_ENV = vercelEnvAntes
-  }
+  })
 })
 
 // Rodada 4 da revisão: a NF e o RENAVE gravam juntos, depois do INSERT. A recusa do índice não grava o RENAVE.
@@ -1331,18 +1287,13 @@ test('#536 emitir: ciclomotor com RENAVE válido e NF viva alheia que barra o IN
     values (${f.saleId}, (select numero from vendas where id = ${f.saleId}), ${outra.grupoId}, ${randomUUID()}, 'Producao', 'Enviando', '777300', '{}'::jsonb, now())`)
   logado(f.vendedorId)
   const { payloads } = network()
-  const vercelEnvAntes = process.env.VERCEL_ENV
-  process.env.VERCEL_ENV = 'production'
-  try {
+  await comDeployDeProducao(async () => {
     const r = await actions.transmitirNfePropriaAction(f.motoId, RENAVE_DE_TESTE, undefined, null, null, null)
     assert.equal(erroDe(r), 'Não foi possível emitir a NF desta venda. Peça à administração.')
     assert.equal(payloads.length, 0, 'nada segue para a Nota Gateway')
     const renaves = await execRows(sql`select moto_id from motos_renave where moto_id = ${f.motoId}`)
     assert.equal(renaves.length, 0, 'a moto não ganha RENAVE')
-  } finally {
-    if (vercelEnvAntes === undefined) delete process.env.VERCEL_ENV
-    else process.env.VERCEL_ENV = vercelEnvAntes
-  }
+  })
 })
 
 test('#536 vendedor sem a permissão de NF: transmitir e prévia recusam com a mesma frase, a disponibilidade responde indisponível, e nada é gravado', async () => {
