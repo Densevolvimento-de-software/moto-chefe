@@ -6,6 +6,7 @@ import { getGrupoAtivo } from '@/lib/grupo'
 import { buscarSaldosBancarios, type ContaBancaria, type ContaDeOutroCnpj } from '@/lib/mcpai'
 import { liberadaNaSessao } from '@/lib/liberacao-gradual-uso'
 import { diaCurtoBrt, horaBrt } from '@/lib/data-venda'
+import { formatarCpfCnpj } from '@/lib/documento'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 
@@ -31,19 +32,14 @@ function BancosEsqueleto() {
   )
 }
 
-// Um card por conta. Na conta de outro CNPJ (#577), o titular e o CNPJ como o mcp.ai devolve.
+// Um card por conta. Na conta de outro CNPJ (#577), o CNPJ do titular (o mcp.ai não devolve o nome).
 function CardConta({ c }: { c: ContaBancaria | ContaDeOutroCnpj }) {
   return (
     <Card>
       <CardHeader className="pb-2">
         <CardTitle className="text-base">{c.banco}</CardTitle>
         <p className="text-xs text-muted-foreground">Conta Corrente — {c.numero}</p>
-        {'cnpj' in c && (
-          <>
-            <p className="text-xs text-muted-foreground">Titular: {c.titular ?? 'não informado pelo mcp.ai'}</p>
-            <p className="text-xs text-muted-foreground">CNPJ {c.cnpj}</p>
-          </>
-        )}
+        {'cnpj' in c && <p className="text-xs text-muted-foreground">CNPJ {formatarCpfCnpj(c.cnpj)}</p>}
       </CardHeader>
       <CardContent>
         {c.saldo != null ? (

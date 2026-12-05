@@ -76,7 +76,7 @@ const conexoes = new Map<string, Conexao>()
 const pedidosDeSaldo: string[] = []
 
 const conta = (id: string, cnpj: string, itemId: string, subtype = 'CHECKING_ACCOUNT') => ({
-  id, item_id: itemId, bank: 'Banco de teste', subtype, taxNumber: cnpj, number: '1', name: id, owner: 'Titular ficticio',
+  id, item_id: itemId, bank: 'Banco de teste', subtype, taxNumber: cnpj, number: '1', name: id,
 })
 const saldo = (id: string) => ({ account_id: id, balance: { balance: '1234.56' } })
 
@@ -144,7 +144,7 @@ test('conta do CNPJ do grupo entra só no bloco normal, mesmo com a liberação 
   assert.deepEqual(r.contasDeOutroCnpj, [])
 })
 
-test('conta de outro CNPJ cadastrada pelo item_id (liberação ligada) vai ao bloco à parte, com saldo, CNPJ e titular; fora de contas (o total)', async () => {
+test('conta de outro CNPJ cadastrada pelo item_id (liberação ligada) vai ao bloco à parte, com saldo e CNPJ; fora de contas (o total)', async () => {
   const g = await semearGrupo(URL_A, ['item-outro'])
   await ligarLiberacao(db, CHAVE, 'escolhidos', [g.grupoId])
   const cnpjOutro = cnpjNovo()
@@ -161,8 +161,8 @@ test('conta de outro CNPJ cadastrada pelo item_id (liberação ligada) vai ao bl
   assert.equal(r.ok, true, r.ok ? '' : r.erro)
   if (!r.ok) return
   assert.deepEqual(ids(r.contas), ['c-grupo'])
-  assert.deepEqual(r.contasDeOutroCnpj.map(c => ({ id: c.id, cnpj: c.cnpj, titular: c.titular, numero: c.numero, saldo: c.saldo })), [
-    { id: 'c-outra', cnpj: cnpjOutro, titular: 'Titular ficticio', numero: '1', saldo: { valor: '1234.56', tempoReal: true, atualizadoEm: null } },
+  assert.deepEqual(r.contasDeOutroCnpj.map(c => ({ id: c.id, cnpj: c.cnpj, numero: c.numero, saldo: c.saldo })), [
+    { id: 'c-outra', cnpj: cnpjOutro, numero: '1', saldo: { valor: '1234.56', tempoReal: true, atualizadoEm: null } },
   ])
   // Poupança fica de fora mesmo cadastrada: o bloco é de conta corrente.
   assert.equal(pedidosDeSaldo.includes('c-poupanca'), false)

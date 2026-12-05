@@ -23,9 +23,8 @@ export type ContaBancaria = {
   saldo: SaldoConta | null
 }
 
-// Conta de outro CNPJ cadastrada no grupo (#577): fora do total. `titular` é o campo `owner` do list_accounts,
-// não conferido contra resposta real do mcp.ai; sem ele, null.
-export type ContaDeOutroCnpj = ContaBancaria & { cnpj: string; titular: string | null }
+// Conta de outro CNPJ cadastrada no grupo (#577): fora do total. O list_accounts não traz o nome do titular, só o CNPJ.
+export type ContaDeOutroCnpj = ContaBancaria & { cnpj: string }
 
 type ResultadoSaldos =
   | { ok: true; contas: ContaBancaria[]; contasDeOutroCnpj: ContaDeOutroCnpj[] }
@@ -627,7 +626,6 @@ export async function buscarSaldosBancarios(cnpjGrupo: string, agendar: Agendar,
       bank?: string | null
       marketingName?: string | null
       name?: string | null
-      owner?: string | null
       subtype: string
       number: string
       balance: string
@@ -663,7 +661,6 @@ export async function buscarSaldosBancarios(cnpjGrupo: string, agendar: Agendar,
       numero: r.number,
       saldo: saldosAoVivo.get(r.id) ?? null,
       cnpj: r.taxNumber,
-      titular: r.owner ?? null,
     }))
 
     logTempo({ origem: 'bancos', etapa: 'fim', total_ms: decorrido(t0), contas: contas.length, outro_cnpj: contasDeOutroCnpjLidas.length })
