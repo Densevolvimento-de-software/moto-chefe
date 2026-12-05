@@ -1,7 +1,7 @@
 import { and, eq, sql } from 'drizzle-orm'
 import type { db } from '@/lib/db'
 import { notasFiscaisSaida } from '@/lib/db/schema'
-import { motivoDoErro } from '@/lib/erro-pg'
+import { motivoDoErro } from '@/lib/erro-motivo'
 import { registrarAcaoSensivel } from '@/lib/log-acoes'
 import { reenviaMesmoNumero } from '@/lib/notagateway/status'
 import { idExternoNfe, proximaTentativa } from '@/lib/notagateway/venda'
