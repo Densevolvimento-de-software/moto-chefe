@@ -4,7 +4,7 @@ import { getUsuarioLogado } from '@/lib/auth'
 import { usuarioPodeAcessar } from '@/lib/navegacao-servidor'
 import { podeEditarVendaDaLoja } from '@/lib/acesso-registro'
 import { podeForcarNoGrupo } from '@/lib/conciliacao-forcar-opcao'
-import { vendasComNfDoUsuario } from '@/lib/nf-saida-vendedor-lista'
+import { vendasComNfDoUsuario, vendasComNfVivaDoUsuario } from '@/lib/nf-saida-vendedor-lista'
 import { listarLojasDoGrupoAtivo, podeAprovarVendaBaixoValor, podeAprovarPagamentoSensivelNoGrupoAtivo, getGrupoAtivo, contaDoGrupoAtivo } from '@/lib/grupo'
 import { listarUsuariosDoGrupo } from '@/lib/usuarios-do-grupo'
 import { PAPEIS_VENDE } from '@/lib/papeis-vende'
@@ -135,6 +135,7 @@ export default async function VendasPage({
   const vendasList = await checklistDasVendas(usuario, vendasDoBanco)
   // Só o vendedor com a permissão consulta a liberação e o grupo que emite, venda por venda (#535).
   const vendasComNf = await vendasComNfDoUsuario(usuario, vendasDoBanco)
+  const vendasComNfViva = await vendasComNfVivaDoUsuario(usuario, vendasDoBanco)
 
   const pendentes   = pedidos.filter(p => p.status === 'pendente')
   const concStats   = podeConciliacao ? calcConcStats(vendasList) : null
@@ -255,7 +256,7 @@ export default async function VendasPage({
           dataFimInicial={params.ate ?? ''}
           podeConciliacao={podeConciliacao}
         />
-        <VendasTable vendas={vendasList} papel={usuario.papel} podeForcar={podeForcar} lojasEditaveis={lojasEditaveis} vendedores={vendedoresOpts} origens={origens} descontos={descontos} vendasComNf={vendasComNf} />
+        <VendasTable vendas={vendasList} papel={usuario.papel} podeForcar={podeForcar} lojasEditaveis={lojasEditaveis} vendedores={vendedoresOpts} origens={origens} descontos={descontos} vendasComNf={vendasComNf} vendasComNfViva={vendasComNfViva} />
         {resumoDesconto && resumoDesconto.estimados > 0 && (
           <p className="text-[11px] text-muted-foreground">
             * {resumoDesconto.estimados} desconto{resumoDesconto.estimados === 1 ? '' : 's'} reconstruído{resumoDesconto.estimados === 1 ? '' : 's'} com a

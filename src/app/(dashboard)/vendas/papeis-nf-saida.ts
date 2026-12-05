@@ -14,6 +14,15 @@ export function podeNfSaidaNaVenda(papel: string, vendaId: string, vendasComNf: 
   return podeOperarNfSaida(papel) || vendasComNf.includes(vendaId)
 }
 
+/**
+ * Botão de emitir NF na venda (#536). Admin pelo papel, como antes. Vendedor só na venda da lista
+ * que não tem NF viva da própria Conta: a NF em emissão ainda não preenche o número da venda.
+ */
+export function podeEmitirNfNaVenda(papel: string, vendaId: string, vendasComNf: readonly string[], vendasComNfViva: readonly string[]): boolean {
+  if (podeOperarNfSaida(papel)) return true
+  return vendasComNf.includes(vendaId) && !vendasComNfViva.includes(vendaId)
+}
+
 /** Grava a configuração fiscal do grupo (Admin → Notas fiscais): só sócios. */
 const PAPEIS_CONFIG_FISCAL = ['admin_geral', 'admin_socio'] as const
 
