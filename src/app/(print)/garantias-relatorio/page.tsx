@@ -60,7 +60,7 @@ export default async function GarantiasRelatorioPage({
       dataInicio:    params.dataInicio    || undefined,
       dataFim:       params.dataFim       || undefined,
     }),
-    isAdmin ? listarLojasDoGrupoAtivo(usuario, { somenteAtivas: false }) : Promise.resolve([]),
+    isAdmin ? listarLojasDoGrupoAtivo(usuario, { incluirInativas: true }) : Promise.resolve([]),
   ])
 
   const agora = new Date().toLocaleString('pt-BR', {

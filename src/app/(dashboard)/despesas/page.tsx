@@ -69,7 +69,7 @@ export default async function DespesasPage({
   ] = await Promise.all([
     despesasManuaisDoPeriodo(grupo, { inicio: inicioMes, fim: ultimoDia }),
 
-    listarLojasDoGrupoAtivo(usuario, { somenteAtivas: false }),
+    listarLojasDoGrupoAtivo(usuario, { incluirInativas: true }),
 
     categoriasDespesaDoGrupo(db, grupo.id),
 
