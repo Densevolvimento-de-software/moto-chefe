@@ -1140,7 +1140,8 @@ test('#536 trava do cancelamento: aux_adm e sócio recebem o bloqueio sem o núm
   assert.ok(doGeral.ok && doGeral.trava?.includes('777400'), `o admin geral vê o número da NF: ${JSON.stringify(doGeral)}`)
 })
 
-test('#536 trava do cancelamento: sócio com o grupo liberado de outra Conta, com o cookie dela, não vê o número nem o prazo da NF de lá', async () => {
+// Estado que o servidor não monta: o admin_rede troca a Conta antes, em usuarioDaRede. O teste fixa só que o filtro não lê o grupo ativo.
+test('#536 trava do cancelamento: o filtro lê a Conta do usuário, não o cookie de grupo de outra Conta', async () => {
   const f = await cenario()
   const socioId = await semearUsuario(db, f, { papel: 'admin_socio', rotulo: 'socio', comGrupo: true, comConta: true })
   const geralId = await semearUsuario(db, f, { papel: 'admin_geral', rotulo: 'geral', comConta: true })
