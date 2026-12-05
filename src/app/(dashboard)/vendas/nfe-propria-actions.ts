@@ -24,7 +24,7 @@ import { formaPagamentoNfe, idExternoNfe, pendenciasDaVenda, tipoPessoa, type Pa
 import { escolherTentativa, gravarEnvio, registrarEnvio } from '@/lib/notagateway/tentativa'
 import { cancelarNfe, configNotaGateway, consultarNfe, enviarNfe, ufDaEmpresa, CancelamentoRecusado, NfeRecusada, type ConfigNotaGateway, type NfeConsultada } from '@/lib/notagateway/client'
 import { podeConfigurarFiscal, podeOperarNfSaida } from './papeis-nf-saida'
-import { notaDaConta, vendaTemNfViva } from '@/lib/notagateway/nf-viva'
+import { notaDaConta } from '@/lib/notagateway/nf-viva'
 import { STATUS_MORTOS, cancelamentoConcluido, efeitoNaVenda, ehFinal, ehRecusada, emCancelamento, recusaParaAbrir, limiteCancelamento, MINUTOS_PARA_DESCARTAR, motivoDoStatus, normalizarContador, podeCancelarExtemporaneo, podeDescartarTentativa, situacaoCancelamento, travaDoCancelamentoDaVenda, type SituacaoCancelamento, type TravaDoCancelamento } from '@/lib/notagateway/status'
 import { anoBrt, diaEHoraBrt } from '@/lib/data-venda'
 import { espera } from '@/lib/espera'
@@ -196,10 +196,15 @@ function pendenciasDaVendaNaNf(v: typeof vendas.$inferSelect, temFicha: boolean,
   return pendencias
 }
 
-/** Junta tudo o que a nota precisa. Pré-visualização e transmissão usam a MESMA montagem. */
 /** Frase para o vendedor quando a venda tem NF viva de outra Conta: não diz que a NF existe nem de quem é (#536). */
 const MENSAGEM_NAO_EMITE_NA_VENDA = 'Não foi possível emitir a NF desta venda. Peça à administração.'
 
+/** Índice único da NF viva por venda (migração 0111). Pelo nome, para não confundir com a colisão do id_externo. */
+const INDICE_NF_VIVA = 'notas_fiscais_saida_uma_viva_idx'
+const violaIndiceNfViva = (err: unknown) =>
+  ((err as { cause?: { constraint?: string } }).cause ?? (err as { constraint?: string })).constraint === INDICE_NF_VIVA
+
+/** Junta tudo o que a nota precisa. Pré-visualização e transmissão usam a MESMA montagem. */
 async function montarEmissao(motoId: string, usuario: Usuario) {
   const venda = await vendaDoUsuarioParaNf(usuario, eq(vendas.motoId, motoId))
   if (!venda) throw new Error(SEM_VENDA)
@@ -744,14 +749,14 @@ export async function transmitirNfePropriaAction(
         if (n) await aplicarRetorno(viva.id, n, viva.ambiente, e.venda.id, motoId)
         return { ok: true, nota: await resumoDaNota(viva.id) }
       }
-      // NF viva de outra Conta na venda: o vendedor não emite outra e não recebe nada dela (#536).
-      if (filtroDaConta && await vendaTemNfViva(db, e.venda.id)) return { ok: false, error: MENSAGEM_NAO_EMITE_NA_VENDA }
       // Tentativa descartada que aparece depois na Nota Gateway volta a valer
-      // (#88): emitir outra seria a segunda NF da venda.
+      // (#88): emitir outra seria a segunda NF da venda. O vendedor só consulta as da
+      // própria Conta, com a credencial dela (#536); a de outra Conta não entra aqui.
       const descartadas = await db.select().from(notasFiscaisSaida).where(and(
         eq(notasFiscaisSaida.vendaId, e.venda.id),
         eq(notasFiscaisSaida.ambiente, 'Producao'),
         eq(notasFiscaisSaida.status, 'Descartada'),
+        filtroDaConta,
       ))
       for (const d of descartadas) {
         const n = await consultarNfe(await cfgDaNota(d.grupoId, e, complementoDeConfiguracao(podeConfigurarFiscal(usuario.papel))), d.idExterno)
@@ -796,9 +801,16 @@ export async function transmitirNfePropriaAction(
 
     const payload = montarNfeVendaMoto({ ...dados, ...(d.difal ? { difal: d.difal } : {}) }, e.regra)
 
-    notaId = await gravarEnvio(db, escolha, {
-      vendaId: e.venda.id, vendaNumero: e.venda.numero, grupoId: e.grupoId, ambiente: e.cfg.ambiente, payload, emitidaPor: usuario.id,
-    })
+    try {
+      notaId = await gravarEnvio(db, escolha, {
+        vendaId: e.venda.id, vendaNumero: e.venda.numero, grupoId: e.grupoId, ambiente: e.cfg.ambiente, payload, emitidaPor: usuario.id,
+      })
+    } catch (err) {
+      // Outra NF viva na venda (de outra Conta, que chegou depois da leitura): o índice barra o INSERT
+      // antes de qualquer envio à Nota Gateway. A frase é a genérica; o erro cru do banco não sai (#536).
+      if (filtroDaConta && violaIndiceNfViva(err)) return { ok: false, error: MENSAGEM_NAO_EMITE_NA_VENDA }
+      throw err
+    }
     const envio = { usuarioId: usuario.id, grupoId: e.grupoId, vendaId: e.venda.id, numeroVenda: e.venda.numero, ambiente: e.cfg.ambiente }
 
     try {

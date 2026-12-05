@@ -126,11 +126,13 @@ async function cenario(): Promise<Cenario> {
 }
 
 /** Nota Gateway mockada na fronteira: registra o que o MOVA enviaria; a consulta só acha o id já enviado. */
-function network(recusa?: { status: number; corpo: string }) {
+function network(recusa?: { status: number; corpo: string }, aoConsultarIdLivre?: () => Promise<void>) {
   const payloads: { id: string; cliente?: { inscricaoEstadual?: string }; informacoesAdicionais?: string }[] = []
   const empresas: string[] = []
   const enviados = new Set<string>()
   const consultas: string[] = []
+  // Corrida simulada: roda uma vez, na primeira consulta de id ainda não enviado (a ação confere o número livre antes de gravar).
+  let pendente = aoConsultarIdLivre
   mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit) => {
     const endereco = new URL(String(input))
     assert.equal(endereco.origin, 'https://api.notagateway.com.br')
@@ -146,7 +148,10 @@ function network(recusa?: { status: number; corpo: string }) {
     const consulta = /^\/v2\/empresas\/[^/]+\/nf-e\/([^/]+)$/.exec(endereco.pathname)
     if (method === 'GET' && consulta) {
       consultas.push(decodeURIComponent(consulta[1]))
-      if (!enviados.has(decodeURIComponent(consulta[1]))) return Response.json([{ codigo: 'NFe0001' }], { status: 400 })
+      if (!enviados.has(decodeURIComponent(consulta[1]))) {
+        if (pendente) { const corrida = pendente; pendente = undefined; await corrida() }
+        return Response.json([{ codigo: 'NFe0001' }], { status: 400 })
+      }
       return Response.json({ status: 'Autorizada', numero: '535', serie: '1', motivoStatus: null, dataAutorizacao: '2026-12-04T12:00:00Z', linkDanfe: 'https://exemplo.invalid/danfe.pdf' })
     }
     if (method === 'GET' && /^\/v2\/empresas\/[^/]+$/.test(endereco.pathname)) return Response.json({ endereco: { uf: 'MG' } })
@@ -966,9 +971,9 @@ async function vendaNaLoja(f: Cenario, lojaId: string) {
 
 const cnpjSintetico = () => randomUUID().replace(/\D/g, '').padEnd(14, '0').slice(0, 14)
 
-test('#536 lista: uma consulta traz as vendas com NF viva de produção da própria Conta, em duas lojas; deixa de fora a venda sem NF e a NF cancelada', async () => {
+test('#536 lista: traz as vendas com NF viva de produção da própria Conta, em duas lojas; deixa de fora a venda sem NF e a NF cancelada', async () => {
   const f = await cenario()
-  const lojaDois = await semearLoja(db, f.grupoId, `NF535 Loja 2 ${f.suffix}`)
+  const lojaDois = await semearLoja(db, f.grupoId, `NF536 Loja 2 ${f.suffix}`)
   const comNf = { id: f.saleId, lojaId: f.lojaId, motoId: f.motoId }
   const comNfNaOutraLoja = await vendaNaLoja(f, lojaDois)
   const semNf = await vendaNaLoja(f, f.lojaId)
@@ -982,7 +987,7 @@ test('#536 lista: uma consulta traz as vendas com NF viva de produção da próp
 
 test('#536 lista: NF viva de produção de outra Conta, ligada a uma venda da lista, não entra no conjunto', async () => {
   const f = await cenario()
-  const outra = await semearContaBase(db, { prefixo: 'NF535', nome: randomUUID(), cnpj: cnpjSintetico() })
+  const outra = await semearContaBase(db, { prefixo: 'NF536', nome: randomUUID(), cnpj: cnpjSintetico() })
   await notaDeProducao(f.saleId, outra.grupoId, 'Autorizada')
   const achadas = await lista.vendasComNfVivaDoUsuario(await lerUsuario(f.vendedorId), [{ id: f.saleId, lojaId: f.lojaId, motoId: f.motoId }])
   assert.deepEqual(achadas, [])
@@ -992,7 +997,7 @@ test('#536 emitir: o vendedor com NF viva de outra Conta na venda recebe recusa 
   const f = await cenario()
   await ligarChave(f.grupoId)
   await db.execute(sql`update notagateway_config set ambiente = 'Producao' where grupo_id = ${f.grupoId}`)
-  const outra = await semearContaBase(db, { prefixo: 'NF535', nome: randomUUID(), cnpj: cnpjSintetico() })
+  const outra = await semearContaBase(db, { prefixo: 'NF536', nome: randomUUID(), cnpj: cnpjSintetico() })
   await db.execute(sql`insert into notas_fiscais_saida (venda_id, venda_numero, grupo_id, id_externo, ambiente, status, numero, payload, criado_em)
     values (${f.saleId}, (select numero from vendas where id = ${f.saleId}), ${outra.grupoId}, ${randomUUID()}, 'Producao', 'Autorizada', '777001', '{}'::jsonb, now())`)
   logado(f.vendedorId)
@@ -1006,6 +1011,65 @@ test('#536 emitir: o vendedor com NF viva de outra Conta na venda recebe recusa 
     assert.equal(JSON.stringify(r).includes('777001'), false, 'o número da NF alheia não volta na resposta')
     assert.equal(payloads.length, 0, 'nada segue para a Nota Gateway')
     assert.equal(await notasGravadas(f.saleId), 1, 'só a NF alheia existe: a ação não grava nova')
+  } finally {
+    if (vercelEnvAntes === undefined) delete process.env.VERCEL_ENV
+    else process.env.VERCEL_ENV = vercelEnvAntes
+  }
+})
+
+test('#536 lista: NF em emissão (Enviando, Processando) da própria Conta também torna a venda viva', async () => {
+  const f = await cenario()
+  const emitindo = await vendaNaLoja(f, f.lojaId)
+  const processando = await vendaNaLoja(f, f.lojaId)
+  await notaDeProducao(emitindo.id, f.grupoId, 'Enviando')
+  await notaDeProducao(processando.id, f.grupoId, 'Processando')
+  const achadas = await lista.vendasComNfVivaDoUsuario(await lerUsuario(f.vendedorId), [emitindo, processando])
+  assert.deepEqual([...achadas].sort(), [emitindo.id, processando.id].sort())
+})
+
+test('#536 emitir: NF Descartada de outra Conta na venda: nenhuma consulta nem envio com o id alheio, a linha alheia fica como estava, e a resposta não traz o número dela', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  await db.execute(sql`update notagateway_config set ambiente = 'Producao' where grupo_id = ${f.grupoId}`)
+  const outra = await semearContaBase(db, { prefixo: 'NF536', nome: randomUUID(), cnpj: cnpjSintetico() })
+  await prontoParaEmitir(outra.grupoId, `empresa-sintetica-${randomUUID()}`)
+  const idAlheio = randomUUID()
+  await db.execute(sql`insert into notas_fiscais_saida (venda_id, venda_numero, grupo_id, id_externo, ambiente, status, numero, payload, criado_em)
+    values (${f.saleId}, (select numero from vendas where id = ${f.saleId}), ${outra.grupoId}, ${idAlheio}, 'Producao', 'Descartada', '777002', '{}'::jsonb, now())`)
+  logado(f.vendedorId)
+  const { payloads, consultas } = network()
+  const vercelEnvAntes = process.env.VERCEL_ENV
+  process.env.VERCEL_ENV = 'production'
+  try {
+    const r = await emitir(f.motoId)
+    assert.equal(consultas.includes(idAlheio), false, 'nenhuma consulta na Nota Gateway com o id da NF alheia')
+    assert.equal(payloads.some(p => p.id === idAlheio), false, 'nenhum envio com o id da NF alheia')
+    const [linhaAlheia] = await execRows(sql`select status, numero from notas_fiscais_saida where id_externo = ${idAlheio}`)
+    assert.deepEqual({ status: linhaAlheia.status, numero: linhaAlheia.numero }, { status: 'Descartada', numero: '777002' })
+    assert.equal(JSON.stringify(r).includes('777002'), false, 'a resposta não traz o número da NF alheia')
+  } finally {
+    if (vercelEnvAntes === undefined) delete process.env.VERCEL_ENV
+    else process.env.VERCEL_ENV = vercelEnvAntes
+  }
+})
+
+test('#536 emitir: NF viva de outra Conta que entra entre a checagem e a gravação: o índice barra, a frase é a genérica, e nenhum envio sai para a Nota Gateway', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  await db.execute(sql`update notagateway_config set ambiente = 'Producao' where grupo_id = ${f.grupoId}`)
+  const outra = await semearContaBase(db, { prefixo: 'NF536', nome: randomUUID(), cnpj: cnpjSintetico() })
+  logado(f.vendedorId)
+  const { payloads } = network(undefined, async () => {
+    await db.execute(sql`insert into notas_fiscais_saida (venda_id, venda_numero, grupo_id, id_externo, ambiente, status, numero, payload, criado_em)
+      values (${f.saleId}, (select numero from vendas where id = ${f.saleId}), ${outra.grupoId}, ${randomUUID()}, 'Producao', 'Enviando', '777003', '{}'::jsonb, now())`)
+  })
+  const vercelEnvAntes = process.env.VERCEL_ENV
+  process.env.VERCEL_ENV = 'production'
+  try {
+    const r = await emitir(f.motoId)
+    assert.equal(erroDe(r), 'Não foi possível emitir a NF desta venda. Peça à administração.')
+    assert.equal(JSON.stringify(r).includes('777003'), false, 'o número da NF alheia não volta na resposta')
+    assert.equal(payloads.length, 0, 'nada segue para a Nota Gateway')
   } finally {
     if (vercelEnvAntes === undefined) delete process.env.VERCEL_ENV
     else process.env.VERCEL_ENV = vercelEnvAntes
