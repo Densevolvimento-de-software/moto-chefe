@@ -92,8 +92,10 @@ test('admin_rede em casa não lista nem gerencia usuário do grupo liberado nem 
     const irmao = await linha(tx, sql`insert into grupos (nome, cnpj, conta_id) values ('Irmão', '00000000000434', ${c.dona}) returning id`)
     const loja = async (g: string, nome: string) => (await linha(tx, sql`insert into lojas (nome, cidade, endereco, grupo_id) values (${nome}, 'C', 'R', ${g}) returning id`)).id
     const [lojaCasa, lojaLiberado, lojaIrmao] = [await loja(c.casa, 'L casa'), await loja(c.liberado, 'L liberado'), await loja(irmao.id, 'L irmão')]
+    // Conta do vendedor = Conta do grupo da loja, como o cadastro real grava.
     const vendedor = (lojaId: string, email: string) =>
-      linha(tx, sql`insert into usuarios (id, nome, email, papel, loja_id) values (gen_random_uuid(), ${email}, ${email + '@teste.invalid'}, 'vendedor', ${lojaId}) returning id`)
+      linha(tx, sql`insert into usuarios (id, nome, email, papel, loja_id, conta_id) values (gen_random_uuid(), ${email}, ${email + '@teste.invalid'}, 'vendedor', ${lojaId},
+        (select g.conta_id from lojas l join grupos g on g.id = l.grupo_id where l.id = ${lojaId})) returning id`)
     const daCasa = (await vendedor(lojaCasa, 'v-casa-517')).id
     const doLiberado = (await vendedor(lojaLiberado, 'v-liberado-517')).id
     const doIrmao = (await vendedor(lojaIrmao, 'v-irmao-517')).id
@@ -107,7 +109,7 @@ test('admin_rede em casa não lista nem gerencia usuário do grupo liberado nem 
     const todos = [{ id: c.casa, contaId: emCasa.contaId! }, { id: c.liberado, contaId: c.dona }, { id: irmao.id, contaId: c.dona }]
     const visiveis = gruposVisiveis({ ...emCasa, gruposLiberados: [] }, c.casa, todos)
     assert.deepEqual(visiveis, [c.casa])
-    const lista = (await listarUsuariosGerenciaveis({ papel: emCasa.papel, gruposVisiveis: visiveis }, tx)).map(u => u.id)
+    const lista = (await listarUsuariosGerenciaveis({ papel: emCasa.papel, gruposVisiveis: visiveis }, emCasa.contaId!, tx)).map(u => u.id)
     assert.ok(lista.includes(daCasa))
     assert.ok(!lista.includes(doLiberado), 'usuário do grupo liberado')
     assert.ok(!lista.includes(doIrmao), 'usuário de outro grupo da Conta dona')

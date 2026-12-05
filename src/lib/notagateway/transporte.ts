@@ -44,16 +44,20 @@ const CAMPOS_ENDERECO: [keyof EnderecoEntrega, string][] = [
   ['numero', 'número'], ['bairro', 'bairro'], ['cidade', 'código IBGE do município'], ['uf', 'UF'],
 ]
 
+/** Campo ausente vale vazio: o que chega do navegador pode vir parcial. */
+const texto = (valor: string | undefined): string => (valor ?? '').trim()
+
 export function normalizarDadosTransporte(dados: DadosTransporte): DadosTransporte {
+  const e = dados.enderecoEntrega
   return {
     modalidade: dados.modalidade,
-    ...(dados.enderecoEntrega ? { enderecoEntrega: {
-      ...dados.enderecoEntrega,
-      cpfCnpjDestinatario: soDigitosDoc(dados.enderecoEntrega.cpfCnpjDestinatario),
-      tipoPessoaDestinatario: tipoPessoa(dados.enderecoEntrega.cpfCnpjDestinatario),
-      logradouro: dados.enderecoEntrega.logradouro.trim(), numero: dados.enderecoEntrega.numero.trim(),
-      bairro: dados.enderecoEntrega.bairro.trim(), cidade: dados.enderecoEntrega.cidade.trim(),
-      uf: dados.enderecoEntrega.uf.trim().toUpperCase(),
+    ...(e ? { enderecoEntrega: {
+      ...e,
+      cpfCnpjDestinatario: soDigitosDoc(texto(e.cpfCnpjDestinatario)),
+      tipoPessoaDestinatario: tipoPessoa(texto(e.cpfCnpjDestinatario)),
+      logradouro: texto(e.logradouro), numero: texto(e.numero),
+      bairro: texto(e.bairro), cidade: texto(e.cidade),
+      uf: texto(e.uf).toUpperCase(),
     } } : {}),
   }
 }
@@ -95,4 +99,41 @@ export function transporteDoPayload(payload: unknown): DadosTransporte | null {
       bairro: texto('bairro'), cidade: texto('cidade'), uf: texto('uf'),
     },
   }
+}
+
+/** Ponto de partida da entrega: o endereço do comprador, sem modalidade. O município só entra se já for código IBGE. */
+export function transporteDoComprador(c: Partial<Record<'clienteCpf' | 'clienteLogradouro' | 'clienteNumero' | 'clienteBairro' | 'clienteCidade' | 'clienteEstado', string | null>>): DadosTransporte {
+  const cidade = c.clienteCidade ?? ''
+  return {
+    ...DADOS_TRANSPORTE_VAZIOS,
+    enderecoEntrega: {
+      ...DADOS_TRANSPORTE_VAZIOS.enderecoEntrega,
+      tipoPessoaDestinatario: tipoPessoa(c.clienteCpf ?? ''),
+      cpfCnpjDestinatario: c.clienteCpf ?? '',
+      logradouro: c.clienteLogradouro ?? '',
+      numero: c.clienteNumero ?? '',
+      bairro: c.clienteBairro ?? '',
+      cidade: /^\d{7}$/.test(cidade) ? cidade : '',
+      uf: c.clienteEstado ?? '',
+    },
+  }
+}
+
+const CAMPOS_DO_ENDERECO_COMPARADOS = ['cpfCnpjDestinatario', 'logradouro', 'numero', 'bairro', 'cidade', 'uf'] as const
+
+/** Compara como a NF lê os campos: o que a normalização ajusta (espaços, CPF só com dígitos, UF maiúscula). */
+const iguaisTransporte = (a: DadosTransporte, b: DadosTransporte): boolean => {
+  const na = normalizarDadosTransporte(a)
+  const nb = normalizarDadosTransporte(b)
+  return na.modalidade === nb.modalidade
+    && CAMPOS_DO_ENDERECO_COMPARADOS.every(campo => String(na.enderecoEntrega?.[campo] ?? '') === String(nb.enderecoEntrega?.[campo] ?? ''))
+}
+
+/**
+ * O transporte que o vendedor mudou. O que a tela já mostra (o endereço do comprador ou o formulário em branco)
+ * não é mudança: a tela devolve isso no envio, e recusar seria recusar a própria tela.
+ */
+export function transporteMudado(enviado: DadosTransporte | undefined, base: DadosTransporte): DadosTransporte | undefined {
+  if (!enviado || iguaisTransporte(enviado, base) || iguaisTransporte(enviado, DADOS_TRANSPORTE_VAZIOS)) return undefined
+  return enviado
 }

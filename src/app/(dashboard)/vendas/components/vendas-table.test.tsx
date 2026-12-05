@@ -45,11 +45,14 @@ mock.module('../nfe-propria-actions', {
 // Os botões de ação da linha importam server actions com banco; o teste não passa por eles.
 const BOTOES_DA_LINHA: [string, string][] = [
   ['../../estoque/components/garantia-button', 'GarantiaButton'],
-  ['../../estoque/components/nf-saida-button', 'NfSaidaButton'],
   ['./cancelar-venda-button', 'CancelarVendaButton'],
   ['./detalhes-venda-dialog', 'DetalhesVendaDialog'],
 ]
 for (const [caminho, nome] of BOTOES_DA_LINHA) mock.module(caminho, { namedExports: { [nome]: () => null } })
+// O botão de emitir mostra o gatilho, como o real: o teste acha o texto "Emitir NF de saída" na tela (#536).
+mock.module('../../estoque/components/nf-saida-button', {
+  namedExports: { NfSaidaButton: ({ gatilho }: { gatilho: (abrir: () => void) => unknown }) => gatilho(() => {}) },
+})
 // Como o diálogo real, guarda a venda no useState da primeira montagem.
 mock.module('./editar-venda-dialog', {
   namedExports: {
@@ -74,8 +77,8 @@ async function montarTabela(papel: string, lojasEditaveis: ReadonlySet<string> =
   const container = document.createElement('div')
   document.body.appendChild(container)
   const root = createRoot(container)
-  const desenhar = (vendas: VendaComDetalhes[], vendedores: { id: string; nome: string }[] = []) => act(async () => {
-    root.render(React.createElement(VendasTable, { vendas, papel, podeForcar: false, lojasEditaveis, vendedores, origens: [] }))
+  const desenhar = (vendas: VendaComDetalhes[], vendedores: { id: string; nome: string }[] = [], nf: { vendasComNf?: string[]; vendasComNfViva?: string[] } = {}) => act(async () => {
+    root.render(React.createElement(VendasTable, { vendas, papel, podeForcar: false, lojasEditaveis, vendedores, origens: [], ...nf }))
   })
   // No desktop a NF fica no painel da venda: abre clicando na linha da tabela.
   const abrirVenda = () => act(async () => {
@@ -181,3 +184,53 @@ test('editar venda: o select traz os ativos mais a pessoa gravada nessa venda, n
   assert.equal(idsNoEditar(), 'ativa-1,desat-2')
   await t.desmontar()
 })
+
+// #536: o botão de emitir da lista usa a NF viva da própria Conta (vendasComNfViva); o admin segue como antes.
+const botaoEmitir = () => [...document.querySelectorAll('button')].find(b => b.textContent?.includes('Emitir NF de saída'))
+const VENDA_SEM_NUMERO_DE_NF = { ...VENDA, notaFiscalSaida: null } as unknown as VendaComDetalhes
+
+test('#536: com a venda na lista de NF viva do vendedor, o botão Emitir NF de saída não aparece (a consulta por Conta está no teste de banco)', async () => {
+  const t = await montarTabela('vendedor')
+  await t.desenhar([VENDA_SEM_NUMERO_DE_NF], [], { vendasComNf: ['venda-1'], vendasComNfViva: ['venda-1'] })
+  await t.abrirVenda()
+  assert.equal(botaoEmitir(), undefined)
+  await t.desmontar()
+})
+
+test('#536: o vendedor sem NF viva na venda vê Emitir NF de saída', async () => {
+  const t = await montarTabela('vendedor')
+  await t.desenhar([VENDA_SEM_NUMERO_DE_NF], [], { vendasComNf: ['venda-1'] })
+  await t.abrirVenda()
+  assert.ok(botaoEmitir(), 'o botão aparece na venda da lista do vendedor, sem NF viva')
+  await t.desmontar()
+})
+
+test('#536: a administração (aux_adm) vê Emitir NF de saída mesmo com NF viva na venda, como antes', async () => {
+  const t = await montarTabela('aux_adm')
+  await t.desenhar([VENDA_SEM_NUMERO_DE_NF], [], { vendasComNfViva: ['venda-1'] })
+  await t.abrirVenda()
+  assert.ok(botaoEmitir())
+  await t.desmontar()
+})
+
+// #567: NF de produção em andamento (viva, sem número ainda) na venda: o vendedor ainda abre o diálogo para acompanhar.
+const botaoAcompanhar = () => [...document.querySelectorAll('button')].find(b => b.textContent?.includes('Acompanhar NF de saída'))
+
+test('#567: com a NF de produção em andamento na venda, o vendedor vê Acompanhar NF de saída e não vê Emitir', async () => {
+  const t = await montarTabela('vendedor')
+  await t.desenhar([VENDA_SEM_NUMERO_DE_NF], [], { vendasComNf: ['venda-1'], vendasComNfViva: ['venda-1'] })
+  await t.abrirVenda()
+  assert.ok(botaoAcompanhar(), 'o botão de acompanhar aparece com a NF em andamento')
+  assert.equal(botaoEmitir(), undefined)
+  await t.desmontar()
+})
+
+test('#567: venda sem NF viva (ex.: NF recusada) mostra Emitir NF de saída ao vendedor e não mostra Acompanhar', async () => {
+  const t = await montarTabela('vendedor')
+  await t.desenhar([VENDA_SEM_NUMERO_DE_NF], [], { vendasComNf: ['venda-1'], vendasComNfViva: [] })
+  await t.abrirVenda()
+  assert.ok(botaoEmitir(), 'o vendedor emite quando a NF anterior não trava a venda')
+  assert.equal(botaoAcompanhar(), undefined)
+  await t.desmontar()
+})
+

@@ -353,6 +353,20 @@ dependia de uma configuração que não existe em nenhum banco, e nenhum teste a
 - Função SQL não depende de configuração do banco (`current_setting('app.*')`): ela não
   vem com as migrações e quebra calada onde faltar.
 
+## Rodadas de revisão
+
+Cada rodada custa implementador, revisor e quem coordena, e o limite semanal de tokens é curto
+(04/12/2026: o #549 chegou à 27ª rodada e o #546 à 21ª, quase só por título e comentário de teste).
+
+- **Bloqueio e "deveria" só para defeito real do PR**: isolamento, segurança, fiscal, regra deste
+  arquivo ou do `docs/agents/review.md`, critério da issue não cumprido, ou comportamento diferente
+  da `dev` sem pedido. O resto é nit ou issue de seguimento.
+- **Título e comentário de teste são nit**, salvo quando afirmam algo falso sobre isolamento ou
+  segurança. Corrija todos de uma vez, varrendo o diff inteiro, não só os apontados.
+- **3 rodadas sem bloqueio bastam**: da 3ª em diante, o PR vai ao Luis com os nits restantes
+  listados no corpo, sem nova rodada.
+- **Pausa pedida pelo Luis para tudo**: nenhuma rodada nova, push ou PR até ele retomar.
+
 ## Antes de dar por pronto
 
 `npm run type-check` → `npm test` → `npm run build`. Mexeu em gravação de venda, pedido,

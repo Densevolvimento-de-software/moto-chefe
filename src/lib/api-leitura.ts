@@ -1,6 +1,7 @@
 // Regra da API de leitura da MotoChefe Brasil (#315, ADR-0021). Puro: sem banco e sem relógio.
 // Quem chama passa o instante (`agora`) e as linhas lidas do banco.
 import type { Origem } from '@/lib/log-acoes'
+import { indiceDeUnicidade } from '@/lib/erro-pg'
 
 /** Tempo que a chave trocada continua valendo depois da troca (ADR-0021). */
 export const CARENCIA_MS = 24 * 60 * 60 * 1000
@@ -126,8 +127,7 @@ const INDICE_CHAVE_ATUAL = 'api_chaves_atual_key'
 
 /** Corrida de troca: o banco barrou a segunda chave atual. Outro erro, mesmo de unicidade, não é corrida. */
 export function ehCorridaDeTroca(erro: unknown): boolean {
-  const causa = (erro as { cause?: { code?: unknown; constraint?: unknown } } | null)?.cause
-  return causa?.code === '23505' && causa?.constraint === INDICE_CHAVE_ATUAL
+  return indiceDeUnicidade(erro) === INDICE_CHAVE_ATUAL
 }
 
 /** Frase da tela quando gerar ou trocar falha: a corrida tem a sua; qualquer outro erro, a genérica da ação. */

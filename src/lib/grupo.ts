@@ -286,7 +286,8 @@ export const grupoAtivoDaRequisicao = cache(getGrupoAtivo)
 
 /**
  * Grupo ativo da sessão, ou null quando o usuário não tem grupo (login da fábrica, sócio sem loja nem grupos de
- * acesso). Outra falha estoura: não vira "sem grupo". Único ponto que trata UsuarioSemGrupo.
+ * acesso). Outra falha estoura: não vira "sem grupo". Este é o ponto que converte UsuarioSemGrupo em null; as actions
+ * de /admin/usuarios tratam a mesma classe na própria contaDoGestorLogado, porque null ali quer dizer admin_geral.
  */
 export function grupoAtivoOuNulo(usuario: Parameters<typeof getGrupoAtivo>[0]) {
   return grupoAtivoDaRequisicao(usuario).catch(e => {

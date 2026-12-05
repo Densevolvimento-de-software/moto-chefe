@@ -5,6 +5,7 @@ import { VenderButton } from '../../components/vender-button'
 import { GarantiaButton } from '../../components/garantia-button'
 import { LogisticaButton } from '../../components/logistica-button'
 import { NfSaidaButton } from '../../components/nf-saida-button'
+import { podeOperarNfSaida } from '../../../vendas/papeis-nf-saida'
 import { MontarButton } from '../../components/montar-button'
 import { CancelarReservaButton } from '../../components/cancelar-reserva-button'
 import { ResolverGarantiaButton } from './resolver-garantia-button'
@@ -109,7 +110,7 @@ export function MotoActions({ moto, papel, isVendedor, vendedorId, vendedorNome,
     if (podeAlterar && podeGarantia.has(papel)) {
       acoes.push(
         <GarantiaButton key="garantia" motoId={moto.id} descricao={descricao} showLabel />,
-        <NfSaidaButton key="nf" motoId={moto.id} descricao={descricao} />,
+        <NfSaidaButton key="nf" motoId={moto.id} descricao={descricao} podeAdministrar={podeOperarNfSaida(papel)} />,
       )
     }
   } else {

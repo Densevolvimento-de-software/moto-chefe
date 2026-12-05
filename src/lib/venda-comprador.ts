@@ -103,7 +103,7 @@ async function clientesDaVenda(lojaId: string, grupoLiberado: string | null, tx:
   return clientesDoEscopo(contaId, { contaId, grupoLiberado })
 }
 
-export async function gravarCompradorDaVenda(tx: Executor, venda: { id: string; lojaId: string }, grupoLiberado: string | null, c: CompradorConferido) {
+export async function gravarCompradorDaVenda(tx: Executor, venda: { id: string; lojaId: string }, grupoLiberado: string | null, c: CompradorConferido, gravaCadastro: boolean) {
   const { dados, comprador, icms } = c
   const campo = (k: keyof CompradorVenda) => (dados[k] === undefined ? {} : { [k]: dados[k] || null })
   await tx.update(vendas)
@@ -124,8 +124,8 @@ export async function gravarCompradorDaVenda(tx: Executor, venda: { id: string; 
     })
     .where(eq(vendas.id, venda.id))
 
-  // A IE é da empresa: a correção vale também para a próxima venda a ela.
-  if (c.gravaIcms && icms.indicadorIe) {
+  // A IE é da empresa: a correção vale também para a próxima venda a ela. Quem não administra só grava na venda (a confirmar com o Luis, #535).
+  if (gravaCadastro && c.gravaIcms && icms.indicadorIe) {
     await tx.update(clientes)
       .set({ indicadorIe: icms.indicadorIe, inscricaoEstadual: icms.inscricaoEstadual, atualizadoEm: sql`now()` })
       .where(and(eq(clientes.cpfCnpj, soDigitosDoc(comprador.clienteCpf)), await clientesDaVenda(venda.lojaId, grupoLiberado, tx)))

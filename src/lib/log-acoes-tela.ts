@@ -108,6 +108,7 @@ const ROTULO_CAMPO_PERMISSAO: Record<string, string> = {
 }
 const ROTULO_ACAO_PERMISSAO: Record<string, string> = {
   excluido: 'excluído', grupo_liberado: 'grupo de outra Conta liberado', grupo_revogado: 'grupo de outra Conta revogado',
+  nf_saida_concedida: 'NF de saída concedida', nf_saida_revogada: 'NF de saída revogada',
 }
 
 // Papel gravado no detalhe vem de JSON: só texto vira rótulo, o resto fica como veio.
@@ -156,9 +157,10 @@ export function resumoDoEvento(e: EventoLog): string {
         .filter(Boolean).join(' · ')
     case 'permissao_alterada': {
       const campos = Array.isArray(d.campos) ? `: ${d.campos.map(c => ROTULO_CAMPO_PERMISSAO[c] ?? c).join(', ')}` : ''
-      // Quem tem cargo aparece como "cargo X", não como o papel interno "cargo".
-      const de = d.cargoAntes ? `cargo ${d.cargoAntes}` : rotuloSeForPapel(d.papelAntes)
-      const para = d.cargo ? `cargo ${d.cargo}` : rotuloSeForPapel(d.papel)
+      // Quem tem cargo aparece como "cargo X", não como o papel interno "cargo". Cargo de outra Conta
+      // não tem nome neste lado (#616): diz "outro cargo", nunca undefined.
+      const de = d.cargoAntes ? `cargo ${d.cargoAntes}` : d.papelAntes === 'cargo' ? 'outro cargo' : rotuloSeForPapel(d.papelAntes)
+      const para = d.cargo ? `cargo ${d.cargo}` : d.papel === 'cargo' || d.papel === undefined ? 'outro cargo' : rotuloSeForPapel(d.papel)
       const papel = d.papelAntes || d.cargoAntes ? ` (${de} → ${para})` : d.acao === 'criado' && d.cargo ? ` (cargo ${d.cargo})` : ''
       const acao = d.acao == null ? '?' : ROTULO_ACAO_PERMISSAO[String(d.acao)] ?? d.acao
       return `${v('alvoNome')} · ${acao}${campos}${papel}`
