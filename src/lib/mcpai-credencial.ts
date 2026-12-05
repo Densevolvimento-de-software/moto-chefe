@@ -117,12 +117,21 @@ function montarCredencial(grupo: { nome: string; url: string | null; contasPixId
  */
 export async function credencialMcpPeloGrupoId(grupoId: string): Promise<CredencialMcp> {
   const [grupo] = await db
-    .select({ nome: grupos.nome, url: grupos.mcpaiEndpointUrl, contasPixIds: grupos.mcpaiContasPixIds })
+    .select({ nome: grupos.nome, cnpj: grupos.cnpj, url: grupos.mcpaiEndpointUrl, contasPixIds: grupos.mcpaiContasPixIds })
     .from(grupos)
     .where(and(eq(grupos.id, grupoId), eq(grupos.ativo, true)))
     .limit(1)
   if (!grupo) throw new Error('Grupo ativo não encontrado: não sei com qual conta do mcp.ai falar.')
-  return montarCredencial(grupo)
+  const credencial = montarCredencial(grupo)
+  if (credencial.chavePropria) return credencial
+  // Sem chave própria vale a conexão global, que é de uma empresa só e separa as contas pelo CNPJ. Se outro grupo
+  // ativo tem o mesmo CNPJ, o CNPJ não separa mais nada: sem a chave do grupo, recusa em vez de mostrar contas alheias.
+  const digitos = somenteDigitos(grupo.cnpj)
+  const ativos = await db.select({ id: grupos.id, cnpj: grupos.cnpj }).from(grupos).where(eq(grupos.ativo, true))
+  if (ativos.some(g => g.id !== grupoId && somenteDigitos(g.cnpj) === digitos)) {
+    throw new Error(`O grupo ${grupo.nome} não tem chave própria do mcp.ai. Cadastre a chave em /admin/grupos.`)
+  }
+  return credencial
 }
 
 /** Endpoint do mcp.ai do grupo dono deste CNPJ. Lança se não houver nenhum. */
