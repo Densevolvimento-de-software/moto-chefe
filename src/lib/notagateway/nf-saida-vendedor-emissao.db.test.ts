@@ -98,7 +98,7 @@ async function prontoParaEmitir(grupoId: string, empresa: string) {
 async function outroGrupo(contaId: string, pronto = true) {
   const empresa = `empresa-sintetica-${randomUUID()}`
   const cnpj = randomUUID().replace(/\D/g, '').padEnd(14, '0').slice(0, 14)
-  const { grupoId } = await semearGrupo(db, contaId, { prefixo: 'NF536', nome: randomUUID(), cnpj })
+  const { grupoId } = await semearGrupo(db, contaId, { prefixo: 'NF535', nome: randomUUID(), cnpj })
   if (pronto) await prontoParaEmitir(grupoId, empresa)
   return { grupoId, empresa }
 }
@@ -109,7 +109,7 @@ type Cenario = Base & { suffix: string; empresa: string; motoId: string; saleId:
 async function cenario(): Promise<Cenario> {
   const suffix = randomUUID()
   const empresa = `empresa-sintetica-${suffix}`
-  const base = await semearContaBase(db, { prefixo: 'NF536', nome: suffix, cnpj: suffix })
+  const base = await semearContaBase(db, { prefixo: 'NF535', nome: suffix, cnpj: suffix })
   const vendedorId = await semearUsuario(db, base, { papel: 'vendedor', comConta: true })
   const operadorId = await semearUsuario(db, base, { papel: 'aux_adm', rotulo: 'operador', comConta: true })
   await db.execute(sql`update usuarios set emite_nf_saida = true where id = ${vendedorId}`)
@@ -979,7 +979,7 @@ const cnpjSintetico = () => randomUUID().replace(/\D/g, '').padEnd(14, '0').slic
 
 test('#536 lista: traz as vendas com NF viva de produção da própria Conta, em duas lojas; deixa de fora a venda sem NF e a NF cancelada', async () => {
   const f = await cenario()
-  const lojaDois = await semearLoja(db, f.grupoId, `NF536 Loja 2 ${f.suffix}`)
+  const lojaDois = await semearLoja(db, f.grupoId, `NF535 Loja 2 ${f.suffix}`)
   const comNf = { id: f.saleId, lojaId: f.lojaId, motoId: f.motoId }
   const comNfNaOutraLoja = await vendaNaLoja(f, lojaDois)
   const semNf = await vendaNaLoja(f, f.lojaId)
@@ -993,7 +993,7 @@ test('#536 lista: traz as vendas com NF viva de produção da própria Conta, em
 
 test('#536 lista: NF viva de produção de outra Conta, ligada a uma venda da lista, não entra no conjunto', async () => {
   const f = await cenario()
-  const outra = await semearContaBase(db, { prefixo: 'NF536', nome: randomUUID(), cnpj: cnpjSintetico() })
+  const outra = await semearContaBase(db, { prefixo: 'NF535', nome: randomUUID(), cnpj: cnpjSintetico() })
   await notaDeProducao(f.saleId, outra.grupoId, 'Autorizada')
   const achadas = await lista.vendasComNfVivaDoUsuario(await lerUsuario(f.vendedorId), [{ id: f.saleId, lojaId: f.lojaId, motoId: f.motoId }])
   assert.deepEqual(achadas, [])
@@ -1003,7 +1003,7 @@ test('#536 emitir: o vendedor com NF viva de outra Conta na venda recebe recusa 
   const f = await cenario()
   await ligarChave(f.grupoId)
   await db.execute(sql`update notagateway_config set ambiente = 'Producao' where grupo_id = ${f.grupoId}`)
-  const outra = await semearContaBase(db, { prefixo: 'NF536', nome: randomUUID(), cnpj: cnpjSintetico() })
+  const outra = await semearContaBase(db, { prefixo: 'NF535', nome: randomUUID(), cnpj: cnpjSintetico() })
   await db.execute(sql`insert into notas_fiscais_saida (venda_id, venda_numero, grupo_id, id_externo, ambiente, status, numero, payload, criado_em)
     values (${f.saleId}, (select numero from vendas where id = ${f.saleId}), ${outra.grupoId}, ${randomUUID()}, 'Producao', 'Autorizada', '777001', '{}'::jsonb, now())`)
   logado(f.vendedorId)
@@ -1037,7 +1037,7 @@ test('#536 emitir: NF Descartada de outra Conta na venda: nenhuma consulta nem e
   const f = await cenario()
   await ligarChave(f.grupoId)
   await db.execute(sql`update notagateway_config set ambiente = 'Producao' where grupo_id = ${f.grupoId}`)
-  const outra = await semearContaBase(db, { prefixo: 'NF536', nome: randomUUID(), cnpj: cnpjSintetico() })
+  const outra = await semearContaBase(db, { prefixo: 'NF535', nome: randomUUID(), cnpj: cnpjSintetico() })
   await prontoParaEmitir(outra.grupoId, `empresa-sintetica-${randomUUID()}`)
   const idAlheio = randomUUID()
   await db.execute(sql`insert into notas_fiscais_saida (venda_id, venda_numero, grupo_id, id_externo, ambiente, status, numero, payload, criado_em)
@@ -1063,7 +1063,7 @@ test('#536 emitir: NF viva de outra Conta que entra entre a leitura da própria 
   const f = await cenario()
   await ligarChave(f.grupoId)
   await db.execute(sql`update notagateway_config set ambiente = 'Producao' where grupo_id = ${f.grupoId}`)
-  const outra = await semearContaBase(db, { prefixo: 'NF536', nome: randomUUID(), cnpj: cnpjSintetico() })
+  const outra = await semearContaBase(db, { prefixo: 'NF535', nome: randomUUID(), cnpj: cnpjSintetico() })
   logado(f.vendedorId)
   const { payloads } = network(undefined, async () => {
     await db.execute(sql`insert into notas_fiscais_saida (venda_id, venda_numero, grupo_id, id_externo, ambiente, status, numero, payload, criado_em)
@@ -1087,7 +1087,7 @@ test('#536 prévia: NF de outra Conta em Enviando, Negada, Cancelada ou Descarta
   for (const status of ['Enviando', 'Negada', 'Cancelada', 'Descartada']) {
     const f = await cenario()
     await ligarChave(f.grupoId)
-    const outra = await semearContaBase(db, { prefixo: 'NF536', nome: randomUUID(), cnpj: cnpjSintetico() })
+    const outra = await semearContaBase(db, { prefixo: 'NF535', nome: randomUUID(), cnpj: cnpjSintetico() })
     await db.execute(sql`insert into notas_fiscais_saida (venda_id, venda_numero, grupo_id, id_externo, ambiente, status, numero, payload, criado_em)
       values (${f.saleId}, (select numero from vendas where id = ${f.saleId}), ${outra.grupoId}, ${randomUUID()}, 'Producao', ${status}, '777100', '{}'::jsonb, now())`)
     await db.execute(sql`update vendas set nota_fiscal_saida = '777100' where id = ${f.saleId}`)
@@ -1215,7 +1215,7 @@ test('#536 emitir: venda com número de NF autorizada de outra Conta responde a 
   const f = await cenario()
   await ligarChave(f.grupoId)
   await db.execute(sql`update notagateway_config set ambiente = 'Producao' where grupo_id = ${f.grupoId}`)
-  const outra = await semearContaBase(db, { prefixo: 'NF536', nome: randomUUID(), cnpj: cnpjSintetico() })
+  const outra = await semearContaBase(db, { prefixo: 'NF535', nome: randomUUID(), cnpj: cnpjSintetico() })
   await db.execute(sql`insert into notas_fiscais_saida (venda_id, venda_numero, grupo_id, id_externo, ambiente, status, numero, payload, criado_em)
     values (${f.saleId}, (select numero from vendas where id = ${f.saleId}), ${outra.grupoId}, ${randomUUID()}, 'Producao', 'Autorizada', '777200', '{}'::jsonb, now())`)
   await db.execute(sql`update vendas set nota_fiscal_saida = '777200' where id = ${f.saleId}`)
@@ -1240,7 +1240,7 @@ test('#536 emitir: ciclomotor com RENAVE válido e NF viva alheia que barra o IN
   await ligarChave(f.grupoId)
   await db.execute(sql`update modelos set categoria = 'ciclomotor' where id = (select modelo_id from motos where id = ${f.motoId})`)
   await db.execute(sql`update notagateway_config set ambiente = 'Producao' where grupo_id = ${f.grupoId}`)
-  const outra = await semearContaBase(db, { prefixo: 'NF536', nome: randomUUID(), cnpj: cnpjSintetico() })
+  const outra = await semearContaBase(db, { prefixo: 'NF535', nome: randomUUID(), cnpj: cnpjSintetico() })
   // A NF alheia não está na coluna da venda: a recusa vem do índice, não da guarda.
   await db.execute(sql`insert into notas_fiscais_saida (venda_id, venda_numero, grupo_id, id_externo, ambiente, status, numero, payload, criado_em)
     values (${f.saleId}, (select numero from vendas where id = ${f.saleId}), ${outra.grupoId}, ${randomUUID()}, 'Producao', 'Enviando', '777300', '{}'::jsonb, now())`)
