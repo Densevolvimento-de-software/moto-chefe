@@ -1,6 +1,4 @@
-// Teste de banco: Postgres descartável. Permissão de NF de saída por vendedor (ADR-0024, #533): concessão e revogação
-// pela ação própria, só com o grupo liberado e só para vendedor; quem não alcança o vendedor recebe a mesma frase de
-// id inexistente; pedido forjado não muda a linha do vendedor além da permissão; editar o cadastro não mexe nela.
+// Teste de banco: Postgres descartável. Permissão de NF de saída por vendedor (ADR-0024, #533 e #534). Cada teste diz o que prova.
 // Fronteira mockada: sessão do Supabase, cabeçalhos e redirect do Next, next/cache, Supabase admin.
 import { after, before, beforeEach, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -71,9 +69,15 @@ const concede = (id: string, ligado: boolean) => acoes.concederNfSaidaAction(id,
 // Pedido de edição como o formulário manda: o que o teste não diz fica com o valor neutro (sem grupo, sem módulo).
 const pedidoEdicao = (campos: { nome?: string; email: string; papel: string; lojaId: string | null; gruposAcesso: string[] }) => ({
   nome: `Trocado ${u()}`, conecta: null, gruposAprovacao: [], aprovaPagamentoSensivel: false,
-  modulosExtras: [], modulosBloqueados: [], emiteNfSaida: false,
+  modulosExtras: [], modulosBloqueados: [],
   ...campos,
 })
+// Pedido de edição como o formulário manda: a linha atual, com o que o teste troca por cima.
+const pedidoDe = (atual: { nome: string; email: string; papel: string; loja_id: string | null }, troca: { papel?: string; lojaId?: string | null } = {}) =>
+  pedidoEdicao({
+    nome: atual.nome, email: atual.email, papel: troca.papel ?? atual.papel,
+    lojaId: 'lojaId' in troca ? (troca.lojaId ?? null) : atual.loja_id, gruposAcesso: [],
+  }) as Parameters<Acoes['editarUsuarioAction']>[1]
 
 before(async () => {
   ;({ db, execRows } = await import('@/lib/db'))
@@ -103,6 +107,11 @@ after(async () => {
     await db.execute(sql`delete from log_acoes where grupo_id in (select id from grupos where conta_id = any(${contas}::uuid[]))`)
     // Liberação de grupo de outra Conta referencia o usuário sem cascata: sai antes de apagar os usuários.
     await db.execute(sql`delete from grupos_liberados where grupo_id in (select id from grupos where conta_id = any(${contas}::uuid[]))`)
+    // Cargo do teste de troca de Conta: usuarios.cargo_id prende o cargo, e o check usuarios_cargo_papel_check
+    // exige papel 'cargo' só com cargo_id (migração 0151). Sai o cargo e volta a papel comum; depois apaga o cargo,
+    // que a FK de cargos para contas exige fora da Conta.
+    await db.execute(sql`update usuarios set papel = 'vendedor', cargo_id = null where cargo_id is not null and conta_id = any(${contas}::uuid[])`)
+    await db.execute(sql`delete from cargos where conta_id = any(${contas}::uuid[])`)
     await apagarContasSemeadas(db, { contaIds: contasSemeadas, prefixo: PREFIXO })
     if (criouAuthUsers) await db.execute(sql.raw('drop table auth.users'))
   } finally {
@@ -215,17 +224,22 @@ test('sócio de outra Conta: vendedor de outra Conta recebe "Usuário não encon
   assert.equal((await logsDe(socioB)).length, 0)
 })
 
-test('editar e alternar não alcançam usuário de outra Conta: recebem "Usuário não encontrado" e nada muda', async () => {
+test('sócio de outra Conta não troca a loja, o papel nem o ativo de vendedor com permissão: "Usuário não encontrado" e a permissão continua ligada', async () => {
   const socioB = await socioDe(contaB)
-  const alvoA = await semearUsuario(db, contaA, { papel: 'admin_socio', rotulo: `alvo-a-${u()}`, semLoja: true, comConta: true })
-  await db.execute(sql`update usuarios set grupos_acesso = array[${contaB.grupoId}]::uuid[] where id = ${alvoA}`)
+  const alvoA = await vendedorDe(contaA)
+  await db.execute(sql`update usuarios set emite_nf_saida = true where id = ${alvoA}`)
   const antes = await linha(alvoA)
-  const dados = pedidoEdicao({ email: antes.email as string, papel: 'admin_socio', lojaId: null, gruposAcesso: [contaB.grupoId] })
   logado(socioB)
-  assert.deepEqual(await acoes.editarUsuarioAction(alvoA, dados as Parameters<Acoes['editarUsuarioAction']>[1]), { ok: false, erro: ERRO_NAO_ENCONTRADO })
-  assert.equal((await linha(alvoA)).nome, antes.nome)
+  for (const troca of [{ lojaId: contaB.lojaId }, { papel: 'mecanico' }]) {
+    assert.deepEqual(await acoes.editarUsuarioAction(alvoA, pedidoDe(antes, troca)), { ok: false, erro: ERRO_NAO_ENCONTRADO }, JSON.stringify(troca))
+  }
   assert.deepEqual(await acoes.alternarAtivoUsuarioAction(alvoA, false), { ok: false, erro: ERRO_NAO_ENCONTRADO })
+  const depois = await linha(alvoA)
+  assert.equal(depois.emite_nf_saida, true)
+  assert.equal(depois.loja_id, antes.loja_id)
+  assert.equal(depois.papel, 'vendedor')
   assert.equal((await execRows(sql`select ativo from usuarios where id = ${alvoA}`))[0].ativo, true)
+  assert.equal((await logsDe(socioB)).length, 0)
 })
 
 test('sócio sem grupo nem loja: editar e alternar um usuário da Conta recebem "Usuário não encontrado" e nada muda', async () => {
@@ -252,6 +266,7 @@ test('sócio sem grupo nem loja: conceder a permissão recebe "Usuário não enc
 test('sócio de outro grupo da mesma Conta: concede, edita e alterna um vendedor de loja que ele não vê recebem "Usuário não encontrado" e nada muda', async () => {
   const irmao = await semearGrupo(db, contaA.contaId, { prefixo: PREFIXO, nome: `irmao-${u()}`, cnpj: cnpj() })
   const vendIrmao = await semearUsuario(db, { ...contaA, lojaId: irmao.lojaId }, { papel: 'vendedor', rotulo: `vend-irmao-${u()}`, comConta: true })
+  await db.execute(sql`update usuarios set emite_nf_saida = true where id = ${vendIrmao}`)
   const socio = await socioDe(contaA)
   const antes = await linha(vendIrmao)
   const dados = pedidoEdicao({ email: antes.email as string, papel: 'vendedor', lojaId: irmao.lojaId, gruposAcesso: [] })
@@ -259,7 +274,7 @@ test('sócio de outro grupo da mesma Conta: concede, edita e alterna um vendedor
   assert.deepEqual(await concede(vendIrmao, true), { ok: false, erro: ERRO_NAO_ENCONTRADO })
   assert.deepEqual(await acoes.editarUsuarioAction(vendIrmao, dados as Parameters<Acoes['editarUsuarioAction']>[1]), { ok: false, erro: ERRO_NAO_ENCONTRADO })
   assert.deepEqual(await acoes.alternarAtivoUsuarioAction(vendIrmao, false), { ok: false, erro: ERRO_NAO_ENCONTRADO })
-  assert.equal(await flag(vendIrmao), false)
+  assert.equal(await flag(vendIrmao), true)
   assert.equal((await linha(vendIrmao)).nome, antes.nome)
   assert.equal((await execRows(sql`select ativo from usuarios where id = ${vendIrmao}`))[0].ativo, true)
 })
@@ -272,6 +287,122 @@ test('admin_rede sem grupo liberado não alcança o vendedor: conceder recebe "U
   assert.deepEqual(await concede(vend, true), { ok: false, erro: ERRO_NAO_ENCONTRADO })
   assert.equal(await flag(vend), false)
   assert.equal((await logsDe(rede)).length, 0)
+})
+
+test('trocar a loja do vendedor zera a permissão de NF', async () => {
+  await liberadaSo([contaA.grupoId])
+  const socio = await socioDe(contaA)
+  const vend = await vendedorDe(contaA)
+  const outraLoja = await semearLoja(db, contaA.grupoId, `Loja outra ${u()}`)
+  logado(socio)
+  assert.deepEqual(await concede(vend, true), { ok: true })
+  assert.equal(await flag(vend), true)
+  assert.deepEqual(await acoes.editarUsuarioAction(vend, pedidoDe(await linha(vend), { lojaId: outraLoja })), { ok: true })
+  assert.equal(await flag(vend), false)
+})
+
+test('trocar o papel do vendedor zera a permissão de NF', async () => {
+  await liberadaSo([contaA.grupoId])
+  const socio = await socioDe(contaA)
+  const vend = await vendedorDe(contaA)
+  logado(socio)
+  assert.deepEqual(await concede(vend, true), { ok: true })
+  assert.equal(await flag(vend), true)
+  assert.deepEqual(await acoes.editarUsuarioAction(vend, pedidoDe(await linha(vend), { papel: 'mecanico' })), { ok: true })
+  assert.equal(await flag(vend), false)
+})
+
+test('desativar não zera a permissão de NF; reativar mantém a permissão', async () => {
+  await liberadaSo([contaA.grupoId])
+  const socio = await socioDe(contaA)
+  const vend = await vendedorDe(contaA)
+  logado(socio)
+  assert.deepEqual(await concede(vend, true), { ok: true })
+  assert.deepEqual(await acoes.alternarAtivoUsuarioAction(vend, false), { ok: true })
+  assert.equal(await flag(vend), true)
+  assert.deepEqual(await acoes.alternarAtivoUsuarioAction(vend, true), { ok: true })
+  assert.equal(await flag(vend), true)
+})
+
+test('salvar o cadastro sem trocar loja nem papel mantém a permissão de NF', async () => {
+  await liberadaSo([contaA.grupoId])
+  const socio = await socioDe(contaA)
+  const vend = await vendedorDe(contaA)
+  logado(socio)
+  assert.deepEqual(await concede(vend, true), { ok: true })
+  assert.equal(await flag(vend), true)
+  const atual = await linha(vend)
+  assert.deepEqual(await acoes.editarUsuarioAction(vend, { ...pedidoDe(atual), nome: `Nome novo ${u()}` }), { ok: true })
+  assert.equal(await flag(vend), true)
+})
+
+test('pedido que manda a permissão junto com a troca de loja não a mantém', async () => {
+  await liberadaSo([contaA.grupoId])
+  const socio = await socioDe(contaA)
+  const vend = await vendedorDe(contaA)
+  const outraLoja = await semearLoja(db, contaA.grupoId, `Loja outra ${u()}`)
+  logado(socio)
+  assert.deepEqual(await concede(vend, true), { ok: true })
+  assert.equal(await flag(vend), true)
+  const pedido = { ...pedidoDe(await linha(vend), { lojaId: outraLoja }), emiteNfSaida: true }
+  assert.deepEqual(await acoes.editarUsuarioAction(vend, pedido), { ok: true })
+  assert.equal(await flag(vend), false)
+})
+
+test('trocar a loja que zera a permissão grava nf_saida_revogada no log de permissão', async () => {
+  await liberadaSo([contaA.grupoId])
+  const socio = await socioDe(contaA)
+  const vend = await vendedorDe(contaA)
+  const outraLoja = await semearLoja(db, contaA.grupoId, `Loja outra ${u()}`)
+  logado(socio)
+  assert.deepEqual(await concede(vend, true), { ok: true })
+  assert.deepEqual(await acoes.editarUsuarioAction(vend, pedidoDe(await linha(vend), { lojaId: outraLoja })), { ok: true })
+  const gravadas = (await logsDe(socio)).map(l => (l.detalhe as { acao?: string }).acao)
+  assert.ok(gravadas.includes('nf_saida_revogada'), `ações gravadas no log: ${gravadas.join(', ')}`)
+})
+
+test('trocar o papel que zera a permissão grava nf_saida_revogada no log de permissão', async () => {
+  await liberadaSo([contaA.grupoId])
+  const socio = await socioDe(contaA)
+  const vend = await vendedorDe(contaA)
+  logado(socio)
+  assert.deepEqual(await concede(vend, true), { ok: true })
+  assert.deepEqual(await acoes.editarUsuarioAction(vend, pedidoDe(await linha(vend), { papel: 'mecanico' })), { ok: true })
+  const gravadas = (await logsDe(socio)).map(l => (l.detalhe as { acao?: string }).acao)
+  assert.ok(gravadas.includes('nf_saida_revogada'), `ações gravadas no log: ${gravadas.join(', ')}`)
+})
+
+test('troca de Conta com a permissão ligada: grava o código nf_saida_revogada também no log da Conta antiga', async () => {
+  const geral = await semearUsuario(db, contaA, { papel: 'admin_geral', rotulo: `geral-${u()}`, comConta: true })
+  const vend = await vendedorDe(contaA)
+  await db.execute(sql`update usuarios set emite_nf_saida = true where id = ${vend}`)
+  logado(geral)
+  assert.deepEqual(await acoes.editarUsuarioAction(vend, pedidoDe(await linha(vend), { lojaId: contaB.lojaId })), { ok: true })
+  assert.equal(await flag(vend), false)
+  const logDaContaAntiga = await execRows(sql`select detalhe->>'acao' as acao from log_acoes
+    where conta_id = ${contaA.contaId} and tipo = 'permissao_alterada' and detalhe->>'alvoId' = ${vend}`)
+  assert.ok(logDaContaAntiga.some(l => l.acao === 'nf_saida_revogada'), `log da Conta antiga: ${logDaContaAntiga.map(l => l.acao).join(', ')}`)
+})
+
+test('troca de Conta com cargo: o log de cada Conta leva só o nome do cargo dela, nunca o da outra (#616)', async () => {
+  const geral = await semearUsuario(db, contaA, { papel: 'admin_geral', rotulo: `geral-${u()}`, comConta: true })
+  const caixa = `Caixa ${u()}`
+  const gerente = `Gerente ${u()}`
+  const [cargoA] = await execRows(sql`insert into cargos (conta_id, nome, papel_base) values (${contaA.contaId}, ${caixa}, 'aux_adm') returning id`)
+  const [cargoB] = await execRows(sql`insert into cargos (conta_id, nome, papel_base) values (${contaB.contaId}, ${gerente}, 'aux_adm') returning id`)
+  const vend = await vendedorDe(contaA)
+  await db.execute(sql`update usuarios set papel = 'cargo', cargo_id = ${cargoA.id} where id = ${vend}`)
+  logado(geral)
+  const pedido = { ...pedidoDe(await linha(vend), { papel: 'cargo', lojaId: contaB.lojaId }), cargoId: cargoB.id }
+  assert.deepEqual(await acoes.editarUsuarioAction(vend, pedido as Parameters<Acoes['editarUsuarioAction']>[1]), { ok: true })
+  const logDe = async (conta: string) => JSON.stringify(await execRows(sql`select detalhe from log_acoes
+    where conta_id = ${conta} and tipo = 'permissao_alterada' and detalhe->>'alvoId' = ${vend}`))
+  const daAntiga = await logDe(contaA.contaId)
+  const daNova = await logDe(contaB.contaId)
+  assert.ok(daAntiga.includes(caixa), 'o log da Conta antiga leva o cargo dela')
+  assert.ok(daNova.includes(gerente), 'o log da Conta nova leva o cargo dela')
+  assert.ok(!daAntiga.includes(gerente), 'o log da Conta antiga não leva o cargo da nova')
+  assert.ok(!daNova.includes(caixa), 'o log da Conta nova não leva o cargo da antiga')
 })
 
 test('pedido com "ligado" que não é booleano recebe "Pedido inválido" e nada é gravado', async () => {
@@ -308,16 +439,17 @@ test('id que não é UUID recebe "Usuário não encontrado", igual a id inexiste
   assert.equal((await logsDe(socio)).length, 0)
 })
 
-test('editar o cadastro do vendedor não altera a permissão, mesmo com o campo mandado no formulário', async () => {
+test('editar o cadastro sem trocar loja nem papel mantém a permissão de NF, mesmo que o pedido mande o valor oposto', async () => {
   await liberadaSo([contaA.grupoId])
   const socio = await socioDe(contaA)
   const vend = await vendedorDe(contaA)
   logado(socio)
-  assert.deepEqual(await concede(vend, true), { ok: true })
-  const atual = await linha(vend)
-  const dados = pedidoEdicao({ nome: `Nome novo ${u()}`, email: atual.email as string, papel: 'vendedor', lojaId: contaA.lojaId, gruposAcesso: [] })
-  assert.deepEqual(await acoes.editarUsuarioAction(vend, dados as Parameters<Acoes['editarUsuarioAction']>[1]), { ok: true })
-  assert.equal(await flag(vend), true)
+  for (const ligada of [true, false]) {
+    await db.execute(sql`update usuarios set emite_nf_saida = ${ligada} where id = ${vend}`)
+    const forjado = { ...pedidoDe(await linha(vend)), nome: `Nome novo ${u()}`, emiteNfSaida: !ligada }
+    assert.deepEqual(await acoes.editarUsuarioAction(vend, forjado as Parameters<Acoes['editarUsuarioAction']>[1]), { ok: true }, `permissão gravada ${ligada}`)
+    assert.equal(await flag(vend), ligada, `permissão gravada ${ligada}; o pedido mandou ${!ligada}`)
+  }
 })
 
 test('sem login, a ação redireciona para o login e nada é gravado', async () => {
