@@ -2,7 +2,7 @@ import { and, eq, sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { grupos, lojas, notasFiscaisSaida } from '@/lib/db/schema'
 import { podeVerGrupo } from '@/lib/acesso-grupo'
-import { notaDaConta } from '@/lib/notagateway/nf-viva'
+import { filtroDeNfDaConta } from '@/lib/notagateway/nf-viva'
 
 type Executor = Pick<typeof db, 'select'>
 
@@ -20,11 +20,7 @@ export async function notaSaidaDoUsuario(
   notaId: string,
   exec: Executor = db,
 ) {
-  const daConta = usuario.papel === 'admin_geral' ? undefined
-    : usuario.contaId
-      ? notaDaConta(usuario.contaId)
-      : null
-  if (daConta === null) return null
+  const daConta = filtroDeNfDaConta(usuario)
   const [linha] = await exec.select({
     nota: notasFiscaisSaida, grupoContaId: grupos.contaId,
     // Grupo da loja da venda só se for da mesma Conta da nota; senão, o da nota.

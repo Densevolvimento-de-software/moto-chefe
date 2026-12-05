@@ -11,6 +11,15 @@ export function notaDaConta(contaId: string): SQL {
 }
 
 /**
+ * Filtro de NF da Conta de quem pergunta (`usuario.contaId`): admin geral vê todas; sem Conta, nenhuma.
+ * O grupo ativo não entra: o admin_rede já sai de usuarioDaRede com a Conta do grupo liberado ativo.
+ */
+export function filtroDeNfDaConta(usuario: { papel: string; contaId: string | null }): SQL | undefined {
+  if (usuario.papel === 'admin_geral') return undefined
+  return usuario.contaId ? notaDaConta(usuario.contaId) : sql`false`
+}
+
+/**
  * Predicado de NF de saída de produção viva (ADR-0014): autorizada, em emissão ou em cancelamento, ou seja,
  * produção com status fora de STATUS_MORTOS. A trava da venda e a API de vendas (#323) usam esta peça.
  */
