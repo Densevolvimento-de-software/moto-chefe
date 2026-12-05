@@ -1184,12 +1184,22 @@ test('reenvio com o log da ação falhando: a NF recusada segue Negada, nada sai
   // Rede nova, sem o id já enviado: a consulta não confirma a nota e o reenvio tem de mandar de novo.
   const { payloads } = network()
   const desfazer = await falharInsertQuando('log_acoes', `new.detalhe->>'etapa' = 'reenvio' and new.detalhe->>'vendaId' = '${f.saleId}'`)
-  try {
-    const r = await actions.corrigirEReenviarNfAction(f.motoId, { comprador: compradorDoCenario() } as CorrecaoNf)
-    assert.equal(r.ok, false, `a ação recusa o reenvio: ${JSON.stringify(r)}`)
-  } finally {
-    await desfazer()
-  }
+  // Correção de comprador é da administração: o vendedor só corrige a IE, e só na nota negada por 302/303.
+  logado(f.operadorId)
+  const erros = mock.method(console, 'error', () => {})
+  const r = await actions.corrigirEReenviarNfAction(f.motoId, { comprador: compradorDoCenario({ clienteNome: 'Comprador corrigido antes do envio' }) } as CorrecaoNf)
+    .finally(async () => {
+      erros.mock.restore()
+      await desfazer()
+    })
+  assert.equal(erroDe(r), 'Não foi possível registrar o reenvio. Tente de novo.', 'a tela recebe a frase genérica, sem o SQL nem os params')
+  // A falha é o INSERT do log: o motivo do trigger chega ao log do servidor, sem o SQL do Drizzle.
+  const registrado = erros.mock.calls.map(c => c.arguments.join(' ')).join('\n')
+  assert.ok(registrado.includes('falha forçada para o teste'), 'o motivo do INSERT do log vai para o log do servidor')
+  assert.ok(!registrado.includes('Failed query'), 'o log do servidor não traz o SQL')
+  // A correção roda numa transação própria, antes do envio: o reenvio cair não a desfaz.
+  const [venda] = await execRows(sql`select cliente_nome from vendas where id = ${f.saleId}`)
+  assert.equal(venda.cliente_nome, 'Comprador corrigido antes do envio', 'a correção gravada antes do envio segue')
   const [aindaNegada] = await execRows(sql`select status, motivo_status from notas_fiscais_saida where id = ${recusada}`)
   assert.equal(aindaNegada.status, 'Negada')
   assert.equal(aindaNegada.motivo_status, '539 - Duplicidade')

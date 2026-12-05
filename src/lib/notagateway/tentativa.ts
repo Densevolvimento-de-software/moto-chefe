@@ -11,6 +11,19 @@ type Ambiente = 'Homologacao' | 'Producao'
 /** notaId preenchido: reenvio da tentativa recusada, na mesma linha. */
 export type Tentativa = { notaId: string | null; idExterno: string }
 
+/** O log do reenvio não gravou: a tela recebe só esta frase, e o motivo vai ao log do servidor. */
+class ReenvioSemLog extends Error {
+  constructor() {
+    super('Não foi possível registrar o reenvio. Tente de novo.')
+  }
+}
+
+/** A mensagem que o Postgres deu. A do Drizzle traz o SQL e os params, e não sai do servidor. */
+const mensagemDaCausa = (err: unknown): string => {
+  const causa = (err as { cause?: unknown } | null)?.cause
+  return causa instanceof Error ? causa.message : 'erro sem causa do banco'
+}
+
 /**
  * Id do próximo envio da venda (#347). A última tentativa recusada que não foi
  * denegada se reenvia com o mesmo id, e a Nota Gateway mantém o número da nota;
@@ -74,7 +87,10 @@ export async function gravarEnvio(
       origem: 'mova', etapa: 'reenvio', notaId: tentativa.notaId, vendaId: v.vendaId, numeroVenda: v.vendaNumero, numeroNf: anterior.numero,
       ambiente: v.ambiente, statusAnterior: anterior.status, motivoAnterior: anterior.motivoStatus,
     },
-  }, tx)
+  }, tx).catch(err => {
+    console.error('[nf-reenvio] o log não gravou; o reenvio foi cancelado:', mensagemDaCausa(err))
+    throw new ReenvioSemLog()
+  })
   return reenvio.id
 }
 
