@@ -72,8 +72,8 @@ export async function listarPecasAction(params?: { apenasAtivos?: boolean }) {
 }
 
 // Vendedor também cria: a peça nova aparece no balcão antes de alguém do escritório
-// cadastrar, e sem isso a venda não sai. Editar preço/estoque e inativar seguem só
-// com gestor — ver atualizarPecaAction abaixo.
+// cadastrar, e sem isso a venda não sai. Editar pelo lápis só com a administração
+// (podeEditarLapis) e inativar só com gestor — ver atualizarPecaAction abaixo.
 export async function criarPecaAction(...a: Parameters<typeof criarPeca>) {
   return acao(() => criarPeca(...a))
 }

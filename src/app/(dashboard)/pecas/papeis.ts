@@ -22,6 +22,7 @@ export function podeVenderPeca(papel: string): boolean {
 }
 
 // aux_adm opera a loja e não edita o catálogo pelo lápis (#575); o resto segue em podeGerirPecas.
+// admin_rede chega à action como admin_socio (usuarioDaRede); fica na lista para a regra bater com o #575.
 const EDITAM_LAPIS = ['admin_geral', 'admin_socio', 'admin_rede'] as const
 
 export function podeEditarLapis(papel: string): boolean {
