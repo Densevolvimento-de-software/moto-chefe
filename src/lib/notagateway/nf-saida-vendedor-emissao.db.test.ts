@@ -1207,6 +1207,28 @@ test('reenvio com o log da ação falhando: a NF recusada segue Negada, nada sai
   assert.equal(await notasGravadas(f.saleId), 1, 'não cria linha nova')
 })
 
+// O id de envio é único no banco inteiro: a tentativa 1 do vendedor colide com a NF de outra Conta na mesma venda.
+test('#536 emitir: NF de outra Conta com o id de envio da tentativa 1 na venda: a frase é a genérica e nada sai para a Nota Gateway', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  await db.execute(sql`update notagateway_config set ambiente = 'Producao' where grupo_id = ${f.grupoId}`)
+  const outra = await semearContaBase(db, { prefixo: 'NF535', nome: randomUUID(), cnpj: cnpjSintetico() })
+  const [venda] = await execRows(sql`select numero from vendas where id = ${f.saleId}`)
+  await db.execute(sql`insert into notas_fiscais_saida (venda_id, venda_numero, grupo_id, id_externo, ambiente, status, payload, criado_em)
+    values (${f.saleId}, ${venda.numero}, ${outra.grupoId}, ${idExternoNfe(Number(venda.numero), 1, 'Producao')}, 'Producao', 'Negada', '{}'::jsonb, now())`)
+  logado(f.vendedorId)
+  const { payloads } = network()
+  const vercelEnvAntes = process.env.VERCEL_ENV
+  process.env.VERCEL_ENV = 'production'
+  try {
+    assert.equal(erroDe(await emitir(f.motoId)), 'Não foi possível emitir a NF desta venda. Peça à administração.')
+    assert.equal(payloads.length, 0, 'nada segue para a Nota Gateway')
+  } finally {
+    if (vercelEnvAntes === undefined) delete process.env.VERCEL_ENV
+    else process.env.VERCEL_ENV = vercelEnvAntes
+  }
+})
+
 // Caminho feliz com o mesmo RENAVE do teste de falha: prova que a validação deixa a ação chegar à gravação.
 test('RENAVE válido na emissão de ciclomotor: a NF vai à Nota Gateway e a moto ganha o RENAVE', async () => {
   const f = await cenario()

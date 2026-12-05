@@ -203,8 +203,8 @@ const MENSAGEM_NAO_EMITE_NA_VENDA = 'Não foi possível emitir a NF desta venda.
 /** RENAVE recusado dentro da transação da NF: desfaz a linha da NF e devolve a frase do RENAVE (#536). */
 class RenaveRecusado extends Error {}
 
-/** Índice único da NF viva por venda (migração 0114). Pelo nome, para não confundir com a colisão do id_externo. */
-const INDICE_NF_VIVA = 'notas_fiscais_saida_uma_viva_idx'
+/** Colisões de unicidade da NF que o vendedor não vê: a NF viva da venda (migração 0114) e o id de envio, único no banco inteiro. */
+const INDICES_DE_COLISAO_DA_NF: readonly string[] = ['notas_fiscais_saida_uma_viva_idx', 'notas_fiscais_saida_id_externo_key']
 
 /** Só o admin geral vê as NF de todas as Contas da venda; os demais, inclusive aux_adm e sócio, só as da própria Conta (#536). */
 const filtroDaContaDoUsuario = async (usuario: Parameters<typeof contaDoGrupoAtivo>[0]) =>
@@ -823,9 +823,10 @@ export async function transmitirNfePropriaAction(
         return id
       })
     } catch (err) {
-      // Outra NF viva na venda (de outra Conta, que chegou depois da leitura): o índice barra o INSERT
-      // antes de qualquer envio à Nota Gateway. A frase é a genérica; o erro cru do banco não sai (#536).
-      if (filtroDaConta && indiceDeUnicidade(err) === INDICE_NF_VIVA) return { ok: false, error: MENSAGEM_NAO_EMITE_NA_VENDA }
+      // Colisão com uma NF que o vendedor não vê (de outra Conta, viva que chegou depois da leitura, ou com o mesmo id de envio):
+      // o banco barra o INSERT antes de qualquer envio à Nota Gateway. A frase é a genérica; o erro cru do banco não sai (#536).
+      const indice = indiceDeUnicidade(err)
+      if (filtroDaConta && indice && INDICES_DE_COLISAO_DA_NF.includes(indice)) return { ok: false, error: MENSAGEM_NAO_EMITE_NA_VENDA }
       if (err instanceof RenaveRecusado) return { ok: false, error: err.message }
       throw err
     }
