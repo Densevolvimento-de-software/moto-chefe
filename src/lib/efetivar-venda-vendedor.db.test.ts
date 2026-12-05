@@ -1,6 +1,7 @@
 // Teste de banco: Postgres descartável. Vendedor com a permissão de NF de saída conclui (efetiva) o pedido da própria
 // loja, com o grupo liberado (#545). Decide o servidor: papel e permissão, liberação do grupo da loja do pedido, loja
-// do vendedor, origem do grupo do pedido, pagamento sensível. Conta B e id inexistente recebem a mesma frase.
+// do vendedor, origem do grupo do pedido, pagamento sensível. Pedido e origem de outra Conta recebem a mesma frase
+// que o id inexistente, no caminho do vendedor.
 // Fronteira de fora mockada: sessão (lida da linha do usuário a cada ação), next/cache, Kommo e WhatsApp.
 import { after, before, beforeEach, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -9,6 +10,7 @@ import { sql } from 'drizzle-orm'
 import { apagarContasSemeadas, semearContaBase, semearGrupo, semearLoja, semearUsuario, type Base } from '@/test/semear-conta'
 import { desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
 import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
+import { lerLinhaDoUsuario } from '@/test/sessao'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -33,13 +35,12 @@ let acoes: Acoes
 let soltarTrava: () => Promise<void>
 let idDaSessao = ''
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const linhas = async (q: ReturnType<typeof sql>) => ((await db.execute(q)) as unknown as { rows: any[] }).rows
+let execRows: Db['execRows']
+const linhas = (q: ReturnType<typeof sql>) => execRows(q)
 
 // A sessão lê a linha do usuário a cada ação, como o servidor: a permissão revogada vale na próxima.
 async function lerUsuario(id: string) {
-  const [u] = await linhas(sql`select id, papel, loja_id as "lojaId", conta_id as "contaId", coalesce(grupos_acesso, '{}') as "gruposAcesso", emite_nf_saida as "emiteNfSaida" from usuarios where id = ${id}`)
-  return { ...u, grupoLiberado: null }
+  return { ...(await lerLinhaDoUsuario(execRows, id)), grupoLiberado: null }
 }
 
 const mocks = [
@@ -51,13 +52,13 @@ const mocks = [
 
 type Mundo = {
   a: Base; b: Base; lojaIrma: string; origemA: string; origemDoGrupoIrmao: string; modeloId: string
-  origemDaContaB: string; origemInativaDaContaB: string
+  origemDaContaB: string; origemInativaDaContaB: string; grupoIrmao: string
   vendedorCom: string; vendedorSem: string; aux: string; mecanico: string; auxB: string
 }
 let w: Mundo
 
 before(async () => {
-  ;({ db } = await import('@/lib/db'))
+  ;({ db, execRows } = await import('@/lib/db'))
   acoes = await import('@/app/(dashboard)/vendas/actions')
   soltarTrava = await travarChaveDeTeste()
 
@@ -75,7 +76,7 @@ before(async () => {
   await db.execute(sql`update usuarios set emite_nf_saida = true where id = ${vendedorCom}`)
   w = {
     a, b, lojaIrma, modeloId: modelo.id, origemA: origemA.id, origemDoGrupoIrmao: origemIrmao.id, vendedorCom,
-    origemDaContaB: origemB.id, origemInativaDaContaB: origemBInativa.id,
+    origemDaContaB: origemB.id, origemInativaDaContaB: origemBInativa.id, grupoIrmao: irmao.grupoId,
     vendedorSem: await semearUsuario(db, a, { papel: 'vendedor', rotulo: 'vendsem', comConta: true }),
     aux: await semearUsuario(db, a, { papel: 'aux_adm', rotulo: 'aux', comConta: true }),
     mecanico: await semearUsuario(db, a, { papel: 'mecanico', rotulo: 'mec', comConta: true }),
@@ -150,6 +151,14 @@ test('vendedor com a permissão e o grupo liberado, pedido de outra loja do mesm
   assert.deepEqual(await estadoDo(pedidoId, motoId), { pedido: 'pendente', vendas: 0 })
 })
 
+test('liberado só o grupo irmão da mesma Conta: pedido da loja A recusado; pedido segue pendente', async () => {
+  await ligarLiberacao(db, CHAVE, 'escolhidos', [w.grupoIrmao])
+  idDaSessao = w.vendedorCom
+  const { motoId, pedidoId } = await pedidoDaLoja(w.a.lojaId, w.vendedorCom)
+  assert.deepEqual(await efetivar(pedidoId), { ok: false, erro: MSG_SEM_PERMISSAO })
+  assert.deepEqual(await estadoDo(pedidoId, motoId), { pedido: 'pendente', vendas: 0 })
+})
+
 test('pedido de outra Conta para o vendedor da permissão: "Pedido não encontrado", igual ao id inexistente; nada gravado', async () => {
   await ligarLiberacao(db, CHAVE, 'escolhidos', [w.a.grupoId])
   idDaSessao = w.vendedorCom
@@ -196,6 +205,13 @@ test('aux_adm conclui o pedido da própria loja, sem depender da liberação do 
   const r = await efetivar(pedidoId)
   assert.equal(r.ok, true, JSON.stringify(r))
   assert.deepEqual(await estadoDo(pedidoId, motoId), { pedido: 'efetivado', vendas: 1 })
+})
+
+test('aux_adm de outra loja do mesmo grupo: recusa o pedido da loja irmã; pedido segue pendente', async () => {
+  idDaSessao = w.aux
+  const { motoId, pedidoId } = await pedidoDaLoja(w.lojaIrma, w.vendedorCom)
+  assert.deepEqual(await efetivar(pedidoId), { ok: false, erro: MSG_SEM_PERMISSAO })
+  assert.deepEqual(await estadoDo(pedidoId, motoId), { pedido: 'pendente', vendas: 0 })
 })
 
 test('mecânico não conclui a venda, mesmo com o grupo liberado; pedido segue pendente', async () => {

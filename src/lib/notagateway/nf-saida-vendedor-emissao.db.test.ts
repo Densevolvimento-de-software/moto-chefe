@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
 import { semearContaBase, semearGrupo, semearLoja, semearUsuario, type Base } from '@/test/semear-conta'
+import { lerLinhaDoUsuario } from '@/test/sessao'
 import { desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
 import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
 import { MENSAGEM_LIBERACAO_DESLIGADA } from '@/lib/liberacao-gradual-regra'
@@ -74,10 +75,7 @@ after(async () => {
 const insertId = async (query: ReturnType<typeof sql>) => (await execRows(query))[0].id as string
 
 async function lerUsuario(id: string) {
-  const [u] = await execRows(sql`
-    select id, papel, loja_id as "lojaId", conta_id as "contaId", coalesce(grupos_acesso, '{}') as "gruposAcesso", emite_nf_saida as "emiteNfSaida"
-    from usuarios where id = ${id}`)
-  if (!u) return u
+  const u = await lerLinhaDoUsuario(execRows, id)
   const liberados = await execRows(sql`select grupo_id as "grupoId" from grupos_liberados where usuario_id = ${id} and revogado_em is null`)
   return { ...u, gruposLiberados: liberados }
 }
