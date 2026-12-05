@@ -57,9 +57,10 @@ _Evitar_: galpão (sozinho), que se confunde com o galpão da fábrica
 Depósito da fábrica onde a loja retira peças compradas.
 
 **Todas as lojas**:
-Opção padrão do filtro de loja das telas com grupo (Vendas, Estoque, OS): soma as lojas **ativas** que a
-visão do usuário alcança, em todos os grupos visíveis. Loja inativa não entra, nem quando a URL a pede
-(cai em "Todas as lojas"). Decisão do Luis, 04/12. Teste de banco em cada tela (#541, #546, #549).
+Opção do filtro de loja das telas com grupo (Vendas, Estoque, OS) que soma as lojas **ativas** da visão de quem
+usa a tela: sócio e aux_adm, as lojas dos grupos visíveis; admin_geral, as do grupo ativo. Sem URL, sócio e
+admin_geral começam nela; o aux_adm começa na própria loja (padrão, mesmo se inativa). Loja inativa não entra em
+"Todas as lojas", nem quando a URL a pede (cai nela). Decisão do Luis, 04/12. Teste de banco em cada tela (#541, #546, #549).
 _Evitar_: todas (sozinho), a visão inteira (a visão inclui as inativas, para ler registro antigo)
 
 ## Integrações

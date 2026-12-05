@@ -35,7 +35,7 @@ export function PedidoCard({ pedido: p, papel, usuarioId, lojaIdUsuario, origens
   const [observacao, setObservacao] = useState('')
   const [loading, setLoading] = useState(false)
 
-  // Tela: o aux age só na própria loja (auxRespeitaALoja). O servidor da efetivação confere só o grupo (decisão do Maestro, 541 rodadas 5 e 7).
+  // Tela: o aux age só na própria loja (auxRespeitaALoja). O servidor da efetivação confere só o grupo da loja da moto.
   const podeEfetivar = p.status === 'pendente' && ['admin_geral', 'admin_socio', 'aux_adm'].includes(papel) &&
     auxRespeitaALoja({ papel, lojaId: lojaIdUsuario }, p.lojaId)
 

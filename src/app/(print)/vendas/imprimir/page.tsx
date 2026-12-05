@@ -21,7 +21,7 @@ export default async function VendasImprimirPage({ searchParams }: { searchParam
   if (!usuarioPodeAcessar(usuario, '/vendas') || !podeImprimirRelatorioVendas(usuario.papel)) redirect('/dashboard')
 
   const params = await searchParams
-  // Mesmo escopo da lista (#473): o papel sai com as lojas que a tela mostrou, inclusive inativas.
+  // Mesmo escopo da lista (#473): as inativas vêm da consulta só para o padrão da própria loja; "Todas" não as traz.
   const lojasDaTela = await listarLojasDaVisao(usuario, { incluirInativas: true })
   const filtroLoja = filtroDaLojaDeVendas(usuario, lojasDaTela, listaDoParametro(params.loja))
   const filtros = filtrosDaLista(params, filtroLoja.lojaIds, new Date())
