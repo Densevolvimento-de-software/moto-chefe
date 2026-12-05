@@ -107,6 +107,14 @@ export function recusaDoAlvoNfSaida(papel: string): string | null {
   return podeReceberPermissaoNfSaida(papel) ? null : MENSAGEM_SO_VENDEDOR
 }
 
+/** Troca de loja ou de papel do cadastro: nesse caso a permissão de NF de saída cai (#534). */
+export function trocouLojaOuPapel(
+  antes: { papel: string; lojaId: string | null },
+  depois: { papel: string; lojaId: string | null },
+): boolean {
+  return antes.papel !== depois.papel || antes.lojaId !== depois.lojaId
+}
+
 /** Por que o vendedor não emite nem vê a NF desta venda (#535). */
 export type RecusaDaVendaNf = 'fora_da_loja' | 'sem_permissao' | 'liberacao_desligada'
 

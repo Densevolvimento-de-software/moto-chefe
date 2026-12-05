@@ -2,10 +2,17 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { PAPEIS_QUE_CANCELAM_VENDA, travaDoPapel } from './cancelar-venda'
 
-test('aux_adm é recusado em venda com número de NF preenchido, com o número na mensagem', () => {
+test('aux_adm é recusado em venda com número de NF preenchido, com o número na mensagem quando ele é visível', () => {
+  assert.equal(
+    travaDoPapel('aux_adm', '1234', true),
+    'Esta venda tem NF registrada (nº 1234). Cancelar venda com nota fiscal fica com os administradores; fale com o Cesar.',
+  )
+})
+
+test('aux_adm é recusado sem o número quando ele não é visível, o padrão', () => {
   assert.equal(
     travaDoPapel('aux_adm', '1234'),
-    'Esta venda tem NF registrada (nº 1234). Cancelar venda com nota fiscal fica com os administradores; fale com o Cesar.',
+    'Esta venda tem NF registrada. Cancelar venda com nota fiscal fica com os administradores; fale com o Cesar.',
   )
 })
 

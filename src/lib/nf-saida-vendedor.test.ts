@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { MENSAGEM_PEDIDO_INVALIDO } from './liberacao-gradual-mudanca'
-import { MENSAGEM_SO_VENDEDOR, podeReceberPermissaoNfSaida, temPermissaoDeNfSaida, recusaCorrecaoDoVendedor, recusaDaVendaParaVendedor, recusaDoAlvoNfSaida, recusaDoPedidoNfSaida, vendasComNfDoVendedor } from './nf-saida-vendedor'
+import { MENSAGEM_SO_VENDEDOR, podeReceberPermissaoNfSaida, temPermissaoDeNfSaida, recusaCorrecaoDoVendedor, recusaDaVendaParaVendedor, recusaDoAlvoNfSaida, recusaDoPedidoNfSaida, trocouLojaOuPapel, vendasComNfDoVendedor } from './nf-saida-vendedor'
 import type { CorrecaoNf } from './notagateway/correcao'
 
 // Reenvio do vendedor: só a IE do comprador muda; NCM e CEST e o resto do comprador são da administração (a confirmar com o Luis).
@@ -45,6 +45,13 @@ test('reenvio do vendedor: e-mail ou celular vazio, valor diferente e campo que 
 
 test('reenvio do vendedor: vazio e nulo contam como igual, para a tela não recusar o que não mudou', () => {
   assert.equal(recusaCorrecaoDoVendedor({ comprador: { ...atuais.comprador, clienteComplemento: '' }, moto: atuais.moto }, atuais), null)
+})
+
+test('trocar a loja ou o papel conta como troca; salvar com os mesmos valores não conta', () => {
+  const atual = { papel: 'vendedor', lojaId: 'a' }
+  assert.equal(trocouLojaOuPapel(atual, { papel: 'vendedor', lojaId: 'b' }), true, 'troca de loja')
+  assert.equal(trocouLojaOuPapel(atual, { papel: 'mecanico', lojaId: 'a' }), true, 'troca de papel')
+  assert.equal(trocouLojaOuPapel(atual, { papel: 'vendedor', lojaId: 'a' }), false, 'sem troca')
 })
 
 test('pedido sim ou não passa; qualquer outro valor recebe "Pedido inválido"', () => {

@@ -51,7 +51,8 @@ papel principal, então um papel extra não dá a permissão.
 - Resíduo aceito pelo Maestro (04/12/2026): notas gravadas antes do corte seguem com o texto cru da NG (prefixo `Nota Gateway recusou a nota:`) e são lidas como estão. Sem máscara de leitura e sem migração. Conferido na produção: 5 notas, todas Negadas; nenhuma linha de `notas_fiscais_saida` nem de `log_acoes` com `empresa_id` de `notagateway_config`; nenhuma com UUID ou token longo.
 - Consulta com resposta 200 grava o motivo como a NG devolve, sem o prefixo (A3, a confirmar com o Luis).
 - Com o grupo desligado na liberação, o vendedor não emite nem vê a NF das vendas, mesmo com a permissão. Admin segue igual.
-- Trocar de loja ou de papel zera a permissão. Esta regra é da #534: até ela entrar, a permissão não é zerada na troca. Revogar vale na próxima ação, sem a janela de 30 segundos.
+- Trocar de loja ou de papel zera a permissão na mesma gravação do cadastro e, se o usuário tinha a permissão, grava `nf_saida_revogada` no log de permissão: na Conta nova e, se o usuário saiu de outra Conta, também na antiga (#534; decisão do Luis, 04/12). Revogar vale na próxima ação, sem a janela de 30 segundos.
+- Mover o grupo para outra Conta zera a permissão de NF de quem está nas lojas dele (#534; decisão do Luis, 04/12). O log do movimento (`grupo_movido_de_conta`) grava na Conta de destino, com a contagem `nfSaidaZeradas`; não há log por pessoa.
 - Concessão e revogação gravam `permissao_alterada` no log. A NF já guarda quem emitiu (`emitida_por`).
 - O botão "Emitir NF" é decidido no servidor, por venda, e a action confere de novo.
 

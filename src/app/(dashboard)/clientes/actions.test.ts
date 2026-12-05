@@ -68,7 +68,7 @@ test('campo fora do formulário mandado pela tela (Conta, id, data) não chega �
 
 test('criar com CPF repetido na Conta devolve a frase e não revalida', async () => {
   const { criarClienteAction } = await import('./actions')
-  erroNoInsert = Object.assign(new Error('duplicate key'), { cause: { constraint: 'clientes_conta_cpf_cnpj_key' } })
+  erroNoInsert = Object.assign(new Error('duplicate key'), { cause: { code: '23505', constraint: 'clientes_conta_cpf_cnpj_key' } })
   assert.deepEqual(await criarClienteAction(NOVO), { ok: false, erro: 'CPF/CNPJ já cadastrado' })
   assert.deepEqual(revalidados, [])
 })

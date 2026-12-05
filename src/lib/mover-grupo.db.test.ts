@@ -132,6 +132,31 @@ test('move: tudo da origem vai para a destino, a origem fica desativada e vazia,
   }), Desfazer)
 })
 
+test('mover o grupo zera a permissão de NF de quem está nas lojas dele; a de outro grupo e a da terceira Conta, mesmo numa loja movida, ficam', async () => {
+  await assert.rejects(db.transaction(async tx => {
+    const c = await cenario(tx)
+    await tx.execute(sql`update usuarios set emite_nf_saida = true where id = ${c.vendedor}`)
+    const deOutroGrupo = await linha(tx, sql`insert into usuarios (id, nome, email, papel, loja_id, conta_id, emite_nf_saida)
+      values (gen_random_uuid(), 'De outro grupo', 'outro-554-nf@teste.invalid', 'vendedor', ${c.gt.loja}, ${c.t}, true) returning id`)
+    // Já estava na Conta de destino, numa loja de outro grupo dela: só o filtro de loja (não o de Conta) o protege.
+    const daDestino = await linha(tx, sql`insert into usuarios (id, nome, email, papel, loja_id, conta_id, emite_nf_saida)
+      values (gen_random_uuid(), 'Da destino', 'destino-554-nf@teste.invalid', 'vendedor', ${c.gd.loja}, ${c.d}, true) returning id`)
+    // Estado fora do normal: usuário de outra Conta numa loja do grupo movido. Sem o filtro de Conta ele zera.
+    const daTerceira = await linha(tx, sql`insert into usuarios (id, nome, email, papel, loja_id, conta_id, emite_nf_saida)
+      values (gen_random_uuid(), 'Da terceira na loja movida', 'terceira-554-nf@teste.invalid', 'vendedor', ${c.go.loja}, ${c.t}, true) returning id`)
+
+    const r = await moverGrupo(tx, c.geral, c.go.id, c.d)
+    assert.equal(r.ok, true, r.ok ? '' : r.erro)
+    assert.equal((await linha(tx, sql`select emite_nf_saida from usuarios where id = ${c.vendedor}`)).emite_nf_saida, false, 'usuário do grupo movido (papel cargo) perde a permissão')
+    assert.equal((await linha(tx, sql`select emite_nf_saida from usuarios where id = ${deOutroGrupo.id}`)).emite_nf_saida, true, 'quem está em outro grupo não muda')
+    assert.equal((await linha(tx, sql`select emite_nf_saida from usuarios where id = ${daDestino.id}`)).emite_nf_saida, true, 'quem já estava na Conta de destino, em outro grupo, não muda')
+    assert.equal((await linha(tx, sql`select emite_nf_saida from usuarios where id = ${daTerceira.id}`)).emite_nf_saida, true, 'quem é de outra Conta, mesmo numa loja do grupo movido, não muda')
+    const log = await linha(tx, sql`select detalhe->>'nfSaidaZeradas' n from log_acoes where tipo = 'grupo_movido_de_conta' and grupo_id = ${c.go.id}`)
+    assert.equal(log.n, '1', 'o log do movimento diz quantas permissões foram zeradas')
+    throw new Desfazer()
+  }), Desfazer)
+})
+
 test('prévia conta os serviços que vão junto e serviço de mesmo nome na destino não é conflito', async () => {
   await assert.rejects(db.transaction(async tx => {
     const c = await cenario(tx)
