@@ -1,6 +1,7 @@
 import { and, eq, sql } from 'drizzle-orm'
 import type { db } from '@/lib/db'
 import { notasFiscaisSaida } from '@/lib/db/schema'
+import { motivoDoErro } from '@/lib/erro-pg'
 import { registrarAcaoSensivel } from '@/lib/log-acoes'
 import { reenviaMesmoNumero } from '@/lib/notagateway/status'
 import { idExternoNfe, proximaTentativa } from '@/lib/notagateway/venda'
@@ -16,12 +17,6 @@ class ReenvioSemLog extends Error {
   constructor() {
     super('Não foi possível registrar o reenvio. Tente de novo.')
   }
-}
-
-/** A mensagem que o Postgres deu. A do Drizzle traz o SQL e os params, e não sai do servidor. */
-const mensagemDaCausa = (err: unknown): string => {
-  const causa = (err as { cause?: unknown } | null)?.cause
-  return causa instanceof Error ? causa.message : 'erro sem causa do banco'
 }
 
 /**
@@ -88,7 +83,7 @@ export async function gravarEnvio(
       ambiente: v.ambiente, statusAnterior: anterior.status, motivoAnterior: anterior.motivoStatus,
     },
   }, tx).catch(err => {
-    console.error('[nf-reenvio] o log não gravou; o reenvio foi cancelado:', mensagemDaCausa(err))
+    console.error('[nf-reenvio] o log não gravou; o reenvio foi cancelado:', motivoDoErro(err))
     throw new ReenvioSemLog()
   })
   return reenvio.id

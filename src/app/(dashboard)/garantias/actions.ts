@@ -8,7 +8,8 @@ import { motoDaContaPorChassi } from '@/lib/busca-chassi'
 import { revalidatePath } from 'next/cache'
 import { db } from '@/lib/db'
 import { motos, garantias } from '@/lib/db/schema'
-import { and, DrizzleQueryError, eq, ilike, inArray, isNotNull, sql } from 'drizzle-orm'
+import { and, eq, ilike, inArray, isNotNull, sql } from 'drizzle-orm'
+import { motivoDoErro } from '@/lib/erro-pg'
 import { loginFabrica, buscarStatusGarantiaFabrica, listarPedidosGarantiaFabrica, buscarDetalhePedidoGarantia } from '@/lib/fabrica-scraper'
 import { escolherMotoPorChassi, garantiaEmAndamento, normalizarNumeroPedido, MIN_DIGITOS_SUFIXO_CHASSI } from '@/lib/garantia-importacao'
 import { exportarRelatorioGarantias } from '@/lib/queries/garantias'
@@ -161,12 +162,6 @@ export async function sincronizarFabricaAction(): Promise<{
 
   revalidatePath('/garantias')
   return { porLoja, semCredencial }
-}
-
-// Erro do banco vem embrulhado com a consulta e os ids; para a tela, só o motivo.
-function motivoDoErro(e: unknown): string {
-  if (e instanceof DrizzleQueryError && e.cause instanceof Error) return e.cause.message
-  return e instanceof Error ? e.message : String(e)
 }
 
 export type ResultadoImportacaoFabrica = {
