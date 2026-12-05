@@ -11,7 +11,7 @@ type SaldoConta =
   | { valor: string; tempoReal: true; atualizadoEm: null }
   | { valor: string; tempoReal: false; atualizadoEm: string }
 
-type ContaBancaria = {
+export type ContaBancaria = {
   id: string
   banco: string
   tipo: 'corrente'
@@ -23,8 +23,12 @@ type ContaBancaria = {
   saldo: SaldoConta | null
 }
 
+// Conta de outro CNPJ cadastrada no grupo (#577): fora do total. `titular` é o campo `owner` do list_accounts,
+// não conferido contra resposta real do mcp.ai; sem ele, null.
+export type ContaDeOutroCnpj = ContaBancaria & { cnpj: string; titular: string | null }
+
 type ResultadoSaldos =
-  | { ok: true; contas: ContaBancaria[] }
+  | { ok: true; contas: ContaBancaria[]; contasDeOutroCnpj: ContaDeOutroCnpj[] }
   | { ok: false; erro: string }
 
 /**
@@ -587,15 +591,19 @@ export async function buscarSaidasOpenFinance(dataInicio: Date, dataFim: Date, c
  *
  * O filtro por CNPJ não é detalhe: sem ele a página somava a Sicredi da BH
  * (00030201-7) no total do Sul de Minas.
+ *
+ * `comOutroCnpj` (#577): a tela manda o resultado da Liberação gradual `bancos_conta_outro_cnpj`. Ligada, entra
+ * em `contasDeOutroCnpj` a conta corrente de outro CNPJ cujo item_id está em `mcpai_contas_pix_ids` do grupo; a
+ * credencial só devolve essa lista com chave própria. Nunca entra no total.
  */
 // Quem chama numa requisição passa o `after` do Next; fora dela ele lança.
 type Agendar = (tarefa: () => Promise<void>) => void
 
-export async function buscarSaldosBancarios(cnpjGrupo: string, agendar: Agendar): Promise<ResultadoSaldos> {
+export async function buscarSaldosBancarios(cnpjGrupo: string, agendar: Agendar, comOutroCnpj = false): Promise<ResultadoSaldos> {
   const t0 = agora()
   logTempo({ origem: 'bancos', etapa: 'inicio' })
   try {
-    const url = await endpointMcpDoGrupo(cnpjGrupo)
+    const { url, contasPixIds } = await credencialMcpDoGrupo(cnpjGrupo)
     const tInit = agora()
     const sessao = await abrirSessaoMcp(url, TEMPO_LIMITE_BANCOS.initialize)
     logTempo({ origem: 'bancos', etapa: 'initialize', ms: decorrido(tInit) })
@@ -615,21 +623,30 @@ export async function buscarSaldosBancarios(cnpjGrupo: string, agendar: Agendar)
 
     const payload = JSON.parse(conteudo) as { results?: Array<{
       id: string
+      item_id?: string
       bank?: string | null
       marketingName?: string | null
       name?: string | null
+      owner?: string | null
       subtype: string
       number: string
       balance: string
       taxNumber: string
     }> }
-    const resultados = (payload.results ?? []).filter(
+    const todas = payload.results ?? []
+    const resultados = todas.filter(
       r => r.subtype !== 'SAVINGS_ACCOUNT' && mesmoCnpj(r.taxNumber, cnpjGrupo),
     )
+    const deOutroCnpj = comOutroCnpj
+      ? todas.filter(r => r.subtype === 'CHECKING_ACCOUNT'
+        && !mesmoCnpj(r.taxNumber, cnpjGrupo)
+        && r.item_id !== undefined
+        && contasPixIds.includes(r.item_id))
+      : []
 
     const tSaldo = agora()
-    const saldosAoVivo = await buscarSaldosAoVivo(url, sessionId, resultados.map(r => r.id), agendar)
-    logTempo({ origem: 'bancos', etapa: 'saldo_ao_vivo', ms: decorrido(tSaldo), contas: resultados.length, com_saldo: saldosAoVivo.size })
+    const saldosAoVivo = await buscarSaldosAoVivo(url, sessionId, [...resultados, ...deOutroCnpj].map(r => r.id), agendar)
+    logTempo({ origem: 'bancos', etapa: 'saldo_ao_vivo', ms: decorrido(tSaldo), contas: resultados.length + deOutroCnpj.length, com_saldo: saldosAoVivo.size })
 
     const contas: ContaBancaria[] = resultados.map(r => ({
       id: r.id,
@@ -639,9 +656,18 @@ export async function buscarSaldosBancarios(cnpjGrupo: string, agendar: Agendar)
       // Só o saldo que o provedor deu — sem fallback pro balance do list_accounts (lixo no Sicoob)
       saldo: saldosAoVivo.get(r.id) ?? null,
     }))
+    const contasDeOutroCnpjLidas: ContaDeOutroCnpj[] = deOutroCnpj.map(r => ({
+      id: r.id,
+      banco: nomeDaConta(r),
+      tipo: 'corrente',
+      numero: r.number,
+      saldo: saldosAoVivo.get(r.id) ?? null,
+      cnpj: r.taxNumber,
+      titular: r.owner ?? null,
+    }))
 
-    logTempo({ origem: 'bancos', etapa: 'fim', total_ms: decorrido(t0), contas: contas.length })
-    return { ok: true, contas }
+    logTempo({ origem: 'bancos', etapa: 'fim', total_ms: decorrido(t0), contas: contas.length, outro_cnpj: contasDeOutroCnpjLidas.length })
+    return { ok: true, contas, contasDeOutroCnpj: contasDeOutroCnpjLidas }
   } catch (e) {
     logTempo({ origem: 'bancos', etapa: 'falhou', total_ms: decorrido(t0), erro: e instanceof Error ? e.name : 'desconhecido' })
     if (e instanceof Error && e.name === 'TimeoutError') {

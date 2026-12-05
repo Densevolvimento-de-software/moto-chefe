@@ -8,6 +8,7 @@ export const CHAVE_NF_SAIDA_VENDEDOR = 'nf_saida_vendedor' as const
 // perde o estado dela. Tirar uma chave daqui é o passo de remoção (#365).
 export const LIBERACOES_GRADUAIS = [
   { chave: 'despesas_conta_outro_cnpj', nome: 'Despesas: conta de outro CNPJ' },
+  { chave: 'bancos_conta_outro_cnpj', nome: 'Bancos: conta de outro CNPJ' },
   { chave: 'orcamento_pecas', nome: 'Orçamento de peças' },
   { chave: CHAVE_PENDENCIAS_CHECKLIST, nome: 'Pendências de checklist' },
   { chave: 'nf_ano_revisao', nome: 'NF de moto: revisão e ano na observação' },
