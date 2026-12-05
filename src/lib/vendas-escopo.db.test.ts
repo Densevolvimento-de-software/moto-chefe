@@ -29,7 +29,7 @@ let listarLojasDaVisao: typeof import('@/lib/grupo')['listarLojasDaVisao']
 let listarTodosPedidos: typeof import('@/lib/queries/vendas')['listarTodosPedidos']
 let listarVendas: typeof import('@/lib/queries/vendas')['listarVendas']
 let listarMotosDisponiveisDasLojas: typeof import('@/lib/queries/motos')['listarMotosDisponiveisDasLojas']
-let escopoDeLojasVisiveis: typeof import('@/lib/vendas-escopo')['escopoDeLojasVisiveis']
+let permitidasDaVisao: typeof import('@/lib/vendas-escopo')['permitidasDaVisao']
 let lojaIdPadraoDaLista: typeof import('@/lib/vendas-escopo')['lojaIdPadraoDaLista']
 let listarUsuariosDaVisao: typeof import('@/lib/usuarios-do-grupo')['listarUsuariosDaVisao']
 let filtroDeLoja: typeof import('@/lib/lojas-dos-grupos-visiveis')['filtroDeLoja']
@@ -51,7 +51,7 @@ before(async () => {
   ;({ listarLojasDaVisao } = await import('@/lib/grupo'))
   ;({ listarTodosPedidos, listarVendas } = await import('@/lib/queries/vendas'))
   ;({ listarMotosDisponiveisDasLojas } = await import('@/lib/queries/motos'))
-  ;({ escopoDeLojasVisiveis, lojaIdPadraoDaLista } = await import('@/lib/vendas-escopo'))
+  ;({ permitidasDaVisao, lojaIdPadraoDaLista } = await import('@/lib/vendas-escopo'))
   ;({ listarUsuariosDaVisao } = await import('@/lib/usuarios-do-grupo'))
   ;({ filtroDeLoja } = await import('@/lib/lojas-dos-grupos-visiveis'))
   ;({ listarMotosVendidasSemVenda } = await import('@/lib/motos-vendidas-sem-venda'))
@@ -133,13 +133,13 @@ test('listarMotosDisponiveisDasLojas: a Conta A não recebe moto disponível da 
 test('escopo da lista: aux_adm escolhe qualquer loja do próprio grupo (459, 02/12), sem a da Conta B; sócio vê as lojas dos grupos visíveis', async () => {
   const lojaIrma = await semearLoja(db, a.base.grupoId, `${P} loja irmã do aux`)
   try {
-    const doAux = escopoDeLojasVisiveis(a.aux, await listarLojasDaVisao(a.aux, { incluirInativas: true }))
-    assert.deepEqual(ordenado(doAux.permitidas), ordenado([a.base.lojaId, lojaIrma]))
-    assert.ok(!doAux.permitidas.includes(b.base.lojaId), 'a loja da Conta B fica fora do escopo do aux de A')
-    const doAuxB = escopoDeLojasVisiveis(b.aux, await listarLojasDaVisao(b.aux, { incluirInativas: true }))
-    assert.deepEqual(doAuxB.permitidas, [b.base.lojaId], 'o aux da Conta B não recebe a loja irmã da A')
-    const doSocio = escopoDeLojasVisiveis(a.socio, await listarLojasDaVisao(a.socio, { incluirInativas: true }))
-    assert.deepEqual(ordenado(doSocio.permitidas), ordenado([a.base.lojaId, a.outro.lojaId, lojaIrma]))
+    const doAux = permitidasDaVisao(a.aux, await listarLojasDaVisao(a.aux, { incluirInativas: true }))
+    assert.deepEqual(ordenado(doAux), ordenado([a.base.lojaId, lojaIrma]))
+    assert.ok(!doAux.includes(b.base.lojaId), 'a loja da Conta B fica fora do escopo do aux de A')
+    const doAuxB = permitidasDaVisao(b.aux, await listarLojasDaVisao(b.aux, { incluirInativas: true }))
+    assert.deepEqual(doAuxB, [b.base.lojaId], 'o aux da Conta B não recebe a loja irmã da A')
+    const doSocio = permitidasDaVisao(a.socio, await listarLojasDaVisao(a.socio, { incluirInativas: true }))
+    assert.deepEqual(ordenado(doSocio), ordenado([a.base.lojaId, a.outro.lojaId, lojaIrma]))
   } finally {
     await db.execute(sql`delete from lojas where id = ${lojaIrma}`)
   }
@@ -148,7 +148,7 @@ test('escopo da lista: aux_adm escolhe qualquer loja do próprio grupo (459, 02/
 test('aux_adm com grupo marcado (459): o escopo traz as lojas dos grupos visíveis, sem a da Conta B; sem URL, o padrão é a própria loja', async () => {
   const auxMarcado = { ...a.socio, papel: 'aux_adm', lojaId: a.base.lojaId }
   const lojas = await listarLojasDaVisao(auxMarcado, { incluirInativas: true })
-  const { permitidas } = escopoDeLojasVisiveis(auxMarcado, lojas)
+  const permitidas = permitidasDaVisao(auxMarcado, lojas)
   assert.ok(permitidas.includes(a.base.lojaId) && permitidas.includes(a.outro.lojaId), 'as lojas dos dois grupos que ele vê')
   assert.ok(!permitidas.includes(b.base.lojaId), 'a loja da Conta B fica fora')
   assert.equal(lojaIdPadraoDaLista(auxMarcado), a.base.lojaId)
@@ -156,7 +156,7 @@ test('aux_adm com grupo marcado (459): o escopo traz as lojas dos grupos visíve
 
 test('admin_geral da Conta A: lista de Vendas só com o grupo ativo; nenhuma loja, pedido, venda, moto nem vendedor da Conta B', async () => {
   const adminA = { id: adminGeralA, papel: 'admin_geral', lojaId: a.base.lojaId, gruposAcesso: [], contaId: a.base.contaId }
-  const { lojaIdsVisiveis } = escopoDeLojasVisiveis(adminA, await listarLojasDaVisao(adminA, { incluirInativas: true }))
+  const lojaIdsVisiveis = permitidasDaVisao(adminA, await listarLojasDaVisao(adminA, { incluirInativas: true }))
   assert.deepEqual(lojaIdsVisiveis, [a.base.lojaId])
   assert.deepEqual(ordenado((await listarTodosPedidos(lojaIdsVisiveis)).map(p => p.id)), ordenado([pedidoA1, pedidoV1]))
   assert.deepEqual((await listarVendas({ lojaId: lojaIdsVisiveis })).map(v => v.id), [vendaA1])
@@ -169,7 +169,7 @@ test('admin_geral da Conta A: lista de Vendas só com o grupo ativo; nenhuma loj
 
 test('URL com loja da Conta B: o sócio de A cai na lista padrão; pedidos, vendas, motos e vendidas sem venda da loja B não voltam; a loja do segundo grupo continua valendo', async () => {
   const lojas = await listarLojasDaVisao(a.socio, { incluirInativas: true })
-  const { permitidas } = escopoDeLojasVisiveis(a.socio, lojas)
+  const permitidas = permitidasDaVisao(a.socio, lojas)
   const { lojaIds } = filtroDeLoja(lojas, permitidas, [b.base.lojaId])
   assert.deepEqual(ordenado(lojaIds), ordenado(permitidas))
   // Com o id da loja B na URL, a lista de A: pedidos, vendas, motos e vendidas sem venda só de A.
@@ -183,7 +183,7 @@ test('URL com loja da Conta B: o sócio de A cai na lista padrão; pedidos, vend
 
 test('loja de grupo que o sócio não vê (mesma Conta): a URL cai no padrão e as consultas não devolvem dado dessa loja', async () => {
   const lojas = await listarLojasDaVisao(a.socioParcial, { incluirInativas: true })
-  const { permitidas } = escopoDeLojasVisiveis(a.socioParcial, lojas)
+  const permitidas = permitidasDaVisao(a.socioParcial, lojas)
   const { lojaIds } = filtroDeLoja(lojas, permitidas, [a.outro.lojaId])
   assert.deepEqual(lojaIds, [a.base.lojaId])
   assert.deepEqual(ordenado((await listarTodosPedidos(lojaIds)).map(p => p.id)), ordenado([pedidoA1, pedidoV1]))
@@ -196,7 +196,7 @@ test('grupo liberado de outra Conta fora da lista: a URL com a loja dele cai no 
   const comLiberado = { ...a.socio, gruposLiberados: [{ grupoId: b.base.grupoId, contaId: b.base.contaId }] }
   const lojas = await listarLojasDaVisao(comLiberado, { incluirInativas: true })
   assert.ok(!lojas.some(l => l.id === b.base.lojaId), 'a lista não traz a loja do grupo liberado')
-  const { permitidas } = escopoDeLojasVisiveis(comLiberado, lojas)
+  const permitidas = permitidasDaVisao(comLiberado, lojas)
   const { lojaIds } = filtroDeLoja(lojas, permitidas, [b.base.lojaId])
   assert.ok(!lojaIds.includes(b.base.lojaId), 'a URL não abre a loja do grupo liberado')
   assert.ok(!(await listarMotosDisponiveisDasLojas(a.base.contaId, lojaIds)).some(m => m.id === dispB), 'nenhuma moto da loja liberada volta')
@@ -205,7 +205,7 @@ test('grupo liberado de outra Conta fora da lista: a URL com a loja dele cai no 
 test('contadores de pedidos e de vendidas sem venda seguem a loja escolhida na URL: só essa loja entra', async () => {
   const motoSemVenda = await a.novaMoto('S1', a.outro.lojaId, 'vendida')
   const lojas = await listarLojasDaVisao(a.socio, { incluirInativas: true })
-  const { permitidas } = escopoDeLojasVisiveis(a.socio, lojas)
+  const permitidas = permitidasDaVisao(a.socio, lojas)
   const { lojaIds } = filtroDeLoja(lojas, permitidas, [a.outro.lojaId])
   assert.deepEqual(ordenado((await listarTodosPedidos(lojaIds)).map(p => p.id)), ordenado([pedidoA2, pedidoV2]))
   assert.deepEqual((await listarMotosVendidasSemVenda(a.base.contaId, lojaIds)).map(m => m.id), [motoSemVenda])
@@ -213,7 +213,7 @@ test('contadores de pedidos e de vendidas sem venda seguem a loja escolhida na U
 
 test('origens: cada loja da lista recebe o catálogo do grupo dela; a regra da gravação aceita a origem do grupo da loja e recusa a do outro', async () => {
   const lojas = await listarLojasDaVisao(a.socio, { incluirInativas: true })
-  const porLoja = await origensPorLojaDaVisao(lojas)
+  const porLoja = await origensPorLojaDaVisao(lojas, a.base.contaId)
   assert.deepEqual(porLoja[a.base.lojaId].map(o => o.id), [origemBase])
   assert.deepEqual(porLoja[a.outro.lojaId].map(o => o.id), [origemOutro])
   // A regra da gravação (grupo da loja da moto) aceita a origem entregue à loja do segundo grupo e recusa a do primeiro.
@@ -222,4 +222,16 @@ test('origens: cada loja da lista recebe o catálogo do grupo dela; a regra da g
   const recusada = validarOrigemVenda(await buscarOrigemParaValidar(origemBase, a.base.contaId), null, a.outro.grupoId)
   assert.equal(aceita.ok, true)
   assert.equal(recusada.ok, false)
+})
+
+test('origens: o catálogo do grupo da Conta B não aparece na lista da Conta A, mesmo com o grupo na visão', async () => {
+  const origemDaContaB = await idDoInsert(db, sql`insert into origens_venda (grupo_id, nome) values (${b.base.grupoId}, 'Origem da Conta B (catálogo)') returning id`)
+  try {
+    const deOutraConta = await origensPorLojaDaVisao([{ id: a.base.lojaId, grupoId: b.base.grupoId }], a.base.contaId)
+    assert.deepEqual(deOutraConta[a.base.lojaId] ?? [], [], 'a consulta da Conta A não lê o catálogo do grupo da B')
+    const doMesmoGrupo = await origensPorLojaDaVisao([{ id: a.base.lojaId, grupoId: a.base.grupoId }], a.base.contaId)
+    assert.deepEqual(doMesmoGrupo[a.base.lojaId].map(o => o.id), [origemBase], 'controle: o catálogo do grupo da própria Conta entra')
+  } finally {
+    await db.execute(sql`delete from origens_venda where id = ${origemDaContaB}`)
+  }
 })

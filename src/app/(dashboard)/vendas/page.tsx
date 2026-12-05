@@ -104,7 +104,7 @@ export default async function VendasPage({
   // Origem da venda: cada linha recebe o catálogo do grupo da SUA loja (a gravação confere contra a loja da moto).
   // A própria loja usa o grupo dela, não o ativo: com mais de um grupo marcado, podem ser diferentes.
   const lojasDasOrigens = usaVisao ? lojasDaVisao : usuario.lojaId ? [{ id: usuario.lojaId, grupoId: await getGrupoIdDaLoja(usuario.lojaId) }] : []
-  const origensPorLojaDaTela = await origensPorLojaDaVisao(lojasDasOrigens)
+  const origensPorLojaDaTela = await origensPorLojaDaVisao(lojasDasOrigens, await contaDoGrupoAtivo(usuario))
   const filtros = filtrosDaLista(params, lojasDaLista, new Date())
   const { lojaId: lojaIdsDaConsulta, dataInicio } = filtros
   // Lista do diálogo Criar pedido: admin vê as motos do grupo ativo (spec #463, "Escopo de ações"), sem cair nas

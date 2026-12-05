@@ -12,9 +12,14 @@ export type OrigemParaEscolher = {
   grupoId: string
 }
 
-/** O que o select da venda mostra: só as ativas do grupo, agrupáveis por tipo. */
-export async function listarOrigensAtivasDoGrupo(grupoId: string): Promise<OrigemParaEscolher[]> {
-  return db
+/** Ativas dos grupos dados, só da Conta: origem de grupo de outra Conta não entra, mesmo com o id na visão. */
+export async function listarOrigensAtivasDeGrupos(
+  gruposIds: string[],
+  contaId: string,
+  exec: Pick<typeof db, 'select'> = db,
+): Promise<OrigemParaEscolher[]> {
+  if (gruposIds.length === 0) return []
+  return exec
     .select({
       id: origensVenda.id,
       nome: origensVenda.nome,
@@ -23,8 +28,15 @@ export async function listarOrigensAtivasDoGrupo(grupoId: string): Promise<Orige
       grupoId: origensVenda.grupoId,
     })
     .from(origensVenda)
-    .where(and(eq(origensVenda.grupoId, grupoId), eq(origensVenda.ativo, true)))
+    .innerJoin(grupos, eq(grupos.id, origensVenda.grupoId))
+    .where(and(inArray(origensVenda.grupoId, gruposIds), eq(grupos.contaId, contaId), eq(origensVenda.ativo, true)))
     .orderBy(asc(origensVenda.tipo), asc(origensVenda.ordem), asc(origensVenda.nome))
+}
+
+/** O que o select da venda mostra: só as ativas do grupo, agrupáveis por tipo. */
+export async function listarOrigensAtivasDoGrupo(grupoId: string): Promise<OrigemParaEscolher[]> {
+  const [grupo] = await db.select({ contaId: grupos.contaId }).from(grupos).where(eq(grupos.id, grupoId)).limit(1)
+  return grupo ? listarOrigensAtivasDeGrupos([grupoId], grupo.contaId) : []
 }
 
 /**
@@ -50,23 +62,14 @@ export async function buscarOrigemParaValidar(
   return origem
 }
 
-/** Catálogo de cada loja da lista: o do grupo dela (ver origensPorLoja). Uma consulta só para todos os grupos. */
+/** Catálogo de cada loja da lista: o do grupo dela (ver origensPorLoja). Uma consulta só, dentro da Conta. */
 export async function origensPorLojaDaVisao(
   lojas: { id: string; grupoId: string }[],
+  contaId: string,
   exec: Pick<typeof db, 'select'> = db,
 ): Promise<Record<string, OrigemParaEscolher[]>> {
   const gruposIds = [...new Set(lojas.map(l => l.grupoId))]
-  const origens = gruposIds.length === 0 ? [] : await exec
-    .select({
-      id: origensVenda.id,
-      nome: origensVenda.nome,
-      tipo: origensVenda.tipo,
-      pedeDetalhe: origensVenda.pedeDetalhe,
-      grupoId: origensVenda.grupoId,
-    })
-    .from(origensVenda)
-    .where(and(inArray(origensVenda.grupoId, gruposIds), eq(origensVenda.ativo, true)))
-    .orderBy(asc(origensVenda.tipo), asc(origensVenda.ordem), asc(origensVenda.nome))
+  const origens = await listarOrigensAtivasDeGrupos(gruposIds, contaId, exec)
   return origensPorLoja(origens, lojas)
 }
 
