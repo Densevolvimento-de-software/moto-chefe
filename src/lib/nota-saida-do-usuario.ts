@@ -1,7 +1,8 @@
-import { and, eq, inArray, sql } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { grupos, lojas, notasFiscaisSaida } from '@/lib/db/schema'
 import { podeVerGrupo } from '@/lib/acesso-grupo'
+import { notaDaConta } from '@/lib/notagateway/nf-viva'
 
 type Executor = Pick<typeof db, 'select'>
 
@@ -21,7 +22,7 @@ export async function notaSaidaDoUsuario(
 ) {
   const daConta = usuario.papel === 'admin_geral' ? undefined
     : usuario.contaId
-      ? inArray(notasFiscaisSaida.grupoId, exec.select({ id: grupos.id }).from(grupos).where(eq(grupos.contaId, usuario.contaId)))
+      ? notaDaConta(usuario.contaId)
       : null
   if (daConta === null) return null
   const [linha] = await exec.select({
