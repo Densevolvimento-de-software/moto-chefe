@@ -111,8 +111,7 @@ globalThis.fetch = (async (alvo: string | URL | Request, init?: RequestInit) => 
 type Grupo = { cnpj: string; grupoId: string; usuario: ReturnType<typeof sessaoDe> & { email: string } }
 
 // Conta real no banco. `chave` nula = sem chave própria; `pixIds` = os item_id cadastrados no grupo.
-async function semearGrupo(chave: string | null, pixIds: string[] = []): Promise<Grupo> {
-  const cnpj = cnpjNovo()
+async function semearGrupo(chave: string | null, pixIds: string[] = [], cnpj = cnpjNovo()): Promise<Grupo> {
   const base: Base = await semearContaBase(db, { prefixo: PREFIXO, nome: randomUUID(), cnpj })
   contaIds.push(base.contaId)
   if (chave) await db.execute(sql`update grupos set mcpai_endpoint_url = ${cifrar(chave)} where id = ${base.grupoId}`)
@@ -123,7 +122,7 @@ async function semearGrupo(chave: string | null, pixIds: string[] = []): Promise
 // Como a página Bancos, com o grupo ativo da sessão no cookie.
 async function lerBancos(g: Grupo) {
   cookieGrupo = g.grupoId
-  return saldosDaTelaBancos(g.usuario, g.cnpj, () => {})
+  return saldosDaTelaBancos(g.usuario, { id: g.grupoId, cnpj: g.cnpj }, () => {})
 }
 
 const ids = (contas: { id: string }[]) => contas.map(c => c.id)
@@ -234,4 +233,26 @@ test('dois grupos com a liberação ligada: cada um vê só as contas da própri
   assert.deepEqual(ids(rA.contasDeOutroCnpj), ['c-x'])
   assert.deepEqual(ids(rB.contas), ['c-b'])
   assert.deepEqual(ids(rB.contasDeOutroCnpj), ['c-y'])
+})
+
+test('dois grupos de Contas diferentes com o mesmo CNPJ: cada um usa a própria chave e as próprias contas cadastradas', async () => {
+  // O CNPJ não é único em `grupos`. Pelo CNPJ, B leria a chave e os item_id de A e mostraria as contas de A.
+  const a = await semearGrupo(URL_A, ['item-x'])
+  const b = await semearGrupo(URL_B, [], a.cnpj)
+  await ligarLiberacao(db, CHAVE, 'escolhidos', [a.grupoId, b.grupoId])
+  conexoes.set(URL_A, {
+    contas: [conta('c-a', a.cnpj, 'item-a'), conta('c-x', cnpjNovo(), 'item-x')],
+    saldos: [saldo('c-a'), saldo('c-x')],
+  })
+  conexoes.set(URL_B, { contas: [conta('c-b', b.cnpj, 'item-b')], saldos: [saldo('c-b')] })
+
+  const rB = await lerBancos(b)
+  const rA = await lerBancos(a)
+  assert.equal(rB.ok, true, rB.ok ? '' : rB.erro)
+  assert.equal(rA.ok, true, rA.ok ? '' : rA.erro)
+  if (!rA.ok || !rB.ok) return
+  assert.deepEqual(ids(rB.contas), ['c-b'])
+  assert.deepEqual(ids(rB.contasDeOutroCnpj), [])
+  assert.deepEqual(ids(rA.contas), ['c-a'])
+  assert.deepEqual(ids(rA.contasDeOutroCnpj), ['c-x'])
 })

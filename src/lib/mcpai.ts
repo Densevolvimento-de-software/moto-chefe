@@ -1,5 +1,5 @@
 import { agruparEmFaturas, type Fatura, type FaturaBruta, type LancamentoBruto } from './cartao-fatura'
-import { credencialMcpDoGrupo, endpointMcpDoGrupo } from './mcpai-credencial'
+import { credencialMcpDoGrupo, credencialMcpPeloGrupoId, endpointMcpDoGrupo } from './mcpai-credencial'
 import { contaEntraNoPix } from './pix-contas-liberadas'
 import { FALHA_AO_ROTULAR, montarRotulos, type ContaDaChave, type RotuloConta } from './rotulos-contas-mcp'
 import { idsContasLiberadas, saidaEntraNaDespesa, type ContaLiberadaDespesa } from './despesa-contas-liberadas'
@@ -598,11 +598,13 @@ export async function buscarSaidasOpenFinance(dataInicio: Date, dataFim: Date, c
 // Quem chama numa requisição passa o `after` do Next; fora dela ele lança.
 type Agendar = (tarefa: () => Promise<void>) => void
 
-export async function buscarSaldosBancarios(cnpjGrupo: string, agendar: Agendar, comOutroCnpj = false): Promise<ResultadoSaldos> {
+// O grupo vem por id e CNPJ: a credencial sai do id (o CNPJ se repete entre Contas) e o CNPJ separa as contas próprias.
+export async function buscarSaldosBancarios(grupo: { id: string; cnpj: string }, agendar: Agendar, comOutroCnpj = false): Promise<ResultadoSaldos> {
+  const cnpjGrupo = grupo.cnpj
   const t0 = agora()
   logTempo({ origem: 'bancos', etapa: 'inicio' })
   try {
-    const { url, contasPixIds } = await credencialMcpDoGrupo(cnpjGrupo)
+    const { url, contasPixIds } = await credencialMcpPeloGrupoId(grupo.id)
     const tInit = agora()
     const sessao = await abrirSessaoMcp(url, TEMPO_LIMITE_BANCOS.initialize)
     logTempo({ origem: 'bancos', etapa: 'initialize', ms: decorrido(tInit) })

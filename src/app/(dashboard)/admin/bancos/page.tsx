@@ -61,9 +61,9 @@ function CardConta({ c }: { c: ContaBancaria | ContaDeOutroCnpj }) {
 
 type UsuarioDaSessao = Parameters<typeof saldosDaTelaBancos>[0]
 
-async function BancosConteudo({ grupo, usuario }: { grupo: { nome: string; cnpj: string }; usuario: UsuarioDaSessao }) {
+async function BancosConteudo({ grupo, usuario }: { grupo: { id: string; nome: string; cnpj: string }; usuario: UsuarioDaSessao }) {
   // Liberação gradual (#577) decidida dentro de saldosDaTelaBancos: desligada, a tela fica como era.
-  const resultado = await saldosDaTelaBancos(usuario, grupo.cnpj, after)
+  const resultado = await saldosDaTelaBancos(usuario, grupo, after)
 
   if (!resultado.ok) {
     return <p className="text-sm text-destructive">Não foi possível buscar os saldos: {resultado.erro}</p>

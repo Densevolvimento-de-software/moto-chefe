@@ -12,7 +12,7 @@
 
 import { db } from '@/lib/db'
 import { grupos } from '@/lib/db/schema'
-import { eq } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import { decifrar } from '@/lib/cripto'
 import { somenteDigitos } from '@/lib/grupo-cnpj'
 
@@ -97,8 +97,11 @@ export async function credencialMcpDoGrupo(cnpjGrupo: string): Promise<Credencia
     throw new Error(`Nenhum grupo ativo cadastrado com o CNPJ ${cnpjGrupo} — não sei com qual conta do mcp.ai falar.`)
   }
 
-  const doGrupo = chaveDecifradaDoGrupo(grupo)
+  return montarCredencial(grupo)
+}
 
+function montarCredencial(grupo: { nome: string; url: string | null; contasPixIds: string[] }): CredencialMcp {
+  const doGrupo = chaveDecifradaDoGrupo(grupo)
   const url = escolherEndpointMcp({
     grupoNome: grupo.nome,
     doGrupo,
@@ -106,6 +109,20 @@ export async function credencialMcpDoGrupo(cnpjGrupo: string): Promise<Credencia
   })
   const chavePropria = !!doGrupo?.trim()
   return { url, chavePropria, contasPixIds: chavePropria ? grupo.contasPixIds : [] }
+}
+
+/**
+ * Credencial do mcp.ai do grupo ativo com este id (Bancos, #577). Pelo id, não pelo CNPJ: o CNPJ não é único em
+ * `grupos`, e por ele a chave e as contas liberadas de um grupo de outra Conta com o mesmo CNPJ seriam as usadas.
+ */
+export async function credencialMcpPeloGrupoId(grupoId: string): Promise<CredencialMcp> {
+  const [grupo] = await db
+    .select({ nome: grupos.nome, url: grupos.mcpaiEndpointUrl, contasPixIds: grupos.mcpaiContasPixIds })
+    .from(grupos)
+    .where(and(eq(grupos.id, grupoId), eq(grupos.ativo, true)))
+    .limit(1)
+  if (!grupo) throw new Error('Grupo ativo não encontrado: não sei com qual conta do mcp.ai falar.')
+  return montarCredencial(grupo)
 }
 
 /** Endpoint do mcp.ai do grupo dono deste CNPJ. Lança se não houver nenhum. */
