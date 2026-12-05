@@ -1,4 +1,5 @@
 import { Suspense } from 'react'
+import { after } from 'next/server'
 import { AdminGuard, exigirAcessoPagina } from '../components/admin-guard'
 import { getUsuarioLogado } from '@/lib/auth'
 import { getGrupoAtivo } from '@/lib/grupo'
@@ -7,7 +8,8 @@ import { diaCurtoBrt, horaBrt } from '@/lib/data-venda'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 
-// Pior caso da busca: soma dos tempos limite de TEMPO_LIMITE_BANCOS (mcpai.ts), ~95 s.
+// Pior caso da busca na tela: soma de initialize, list_accounts e get_account_balance (TEMPO_LIMITE_BANCOS,
+// mcpai.ts), ~30 s. O force_sync das contas sem saldo roda depois da resposta, com o `after`.
 export const maxDuration = 300
 
 function fmt(v: string) {
@@ -29,7 +31,7 @@ function BancosEsqueleto() {
 }
 
 async function BancosConteudo({ grupo }: { grupo: { nome: string; cnpj: string } }) {
-  const resultado = await buscarSaldosBancarios(grupo.cnpj)
+  const resultado = await buscarSaldosBancarios(grupo.cnpj, after)
 
   if (!resultado.ok) {
     return <p className="text-sm text-destructive">Não foi possível buscar os saldos: {resultado.erro}</p>

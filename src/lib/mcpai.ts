@@ -56,8 +56,8 @@ function logTempo(campos: Record<string, string | number | boolean>) {
 
 // Tempos limite só da tela Bancos (#586): sem eles, uma chamada presa travava a página inteira.
 // Medidas do [mcpai-tempo] em 05/12: initialize ~0,2 s, list_accounts ~1,8 s, force_sync até ~48 s.
-// get_account_balance ainda não tem medida, então 15 s é folga. O force_sync cobre o maior tempo visto,
-// porque a releitura do saldo depende dele.
+// get_account_balance ainda não tem medida, então 15 s é folga. O force_sync roda depois da resposta,
+// então não entra no tempo da tela; o limite dele cobre o maior tempo visto.
 const TEMPO_LIMITE_BANCOS = {
   initialize: 5_000,
   listarContas: 10_000,
@@ -151,14 +151,16 @@ function lerSaldo(r: BalanceDaConta): SaldoConta | null {
 }
 
 // Busca o saldo ao vivo (openfinance_get_account_balance) — única fonte confiável
-// do saldo. Se algum id não voltar na 1ª tentativa, força o sync dessas contas e
-// tenta mais uma vez. Contas que ainda assim não vierem ficam de fora do Map
+// do saldo, numa chamada só. Contas que não vierem ficam de fora do Map
 // (→ saldo "indisponível" na UI, nunca o valor lixo do list_accounts).
-async function buscarSaldosAoVivo(url: string, sessionId: string | null, ids: string[]): Promise<Map<string, SaldoConta>> {
+// O force_sync dessas contas vai para depois da resposta (`agendar`), e a releitura
+// só acontece na próxima carga. Se a própria leitura estoura, não há force_sync:
+// o provedor está lento, e a conta não está faltando.
+async function buscarSaldosAoVivo(url: string, sessionId: string | null, ids: string[], agendar: Agendar): Promise<Map<string, SaldoConta>> {
   const saldos = new Map<string, SaldoConta>()
   if (!sessionId || ids.length === 0) return saldos
 
-  const chamar = async (): Promise<void> => {
+  try {
     const chamada = await chamarMcp(url, sessionId, {
       jsonrpc: '2.0',
       id: 3,
@@ -168,28 +170,22 @@ async function buscarSaldosAoVivo(url: string, sessionId: string | null, ids: st
         arguments: { account_ids: ids },
       },
     }, TEMPO_LIMITE_BANCOS.saldo)
-    if (chamada.json.error) return
 
     const result = chamada.json.result as { content?: { text?: string }[] } | undefined
     const conteudo = result?.content?.[0]?.text
-    if (!conteudo) return
-
-    const payload = JSON.parse(conteudo) as { results?: BalanceDaConta[] }
-    for (const r of payload.results ?? []) {
-      const saldo = lerSaldo(r)
-      if (saldo) saldos.set(r.account_id, saldo)
+    if (!chamada.json.error && conteudo) {
+      const payload = JSON.parse(conteudo) as { results?: BalanceDaConta[] }
+      for (const r of payload.results ?? []) {
+        const saldo = lerSaldo(r)
+        if (saldo) saldos.set(r.account_id, saldo)
+      }
     }
+  } catch {
+    return saldos
   }
-
-  try { await chamar() } catch { /* tenta o retry abaixo */ }
 
   const faltando = ids.filter(id => !saldos.has(id))
-  if (faltando.length > 0) {
-    try {
-      await forcarSyncContas(url, sessionId, faltando)
-      await chamar()
-    } catch { /* mantém o que já veio; faltantes ficam indisponíveis */ }
-  }
+  if (faltando.length > 0) agendar(() => forcarSyncContas(url, sessionId, faltando))
 
   return saldos
 }
@@ -586,7 +582,10 @@ export async function buscarSaidasOpenFinance(dataInicio: Date, dataFim: Date, c
  * O filtro por CNPJ não é detalhe: sem ele a página somava a Sicredi da BH
  * (00030201-7) no total do Sul de Minas.
  */
-export async function buscarSaldosBancarios(cnpjGrupo: string): Promise<ResultadoSaldos> {
+// Quem chama numa requisição passa o `after` do Next; fora dela ele lança.
+type Agendar = (tarefa: () => Promise<void>) => void
+
+export async function buscarSaldosBancarios(cnpjGrupo: string, agendar: Agendar): Promise<ResultadoSaldos> {
   const t0 = agora()
   logTempo({ origem: 'bancos', etapa: 'inicio' })
   try {
@@ -623,7 +622,7 @@ export async function buscarSaldosBancarios(cnpjGrupo: string): Promise<Resultad
     )
 
     const tSaldo = agora()
-    const saldosAoVivo = await buscarSaldosAoVivo(url, sessionId, resultados.map(r => r.id))
+    const saldosAoVivo = await buscarSaldosAoVivo(url, sessionId, resultados.map(r => r.id), agendar)
     logTempo({ origem: 'bancos', etapa: 'saldo_ao_vivo', ms: decorrido(tSaldo), contas: resultados.length, com_saldo: saldosAoVivo.size })
 
     const contas: ContaBancaria[] = resultados.map(r => ({

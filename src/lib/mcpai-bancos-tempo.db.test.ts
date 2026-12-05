@@ -76,19 +76,37 @@ test('initialize que não responde: a busca devolve a frase de tempo esgotado em
   const cnpj = await semearConta()
   mcpFalso(cnpj, nome => nome === 'initialize')
   const inicio = Date.now()
-  const r = await buscarSaldosBancarios(cnpj)
+  const r = await buscarSaldosBancarios(cnpj, () => {})
   const ms = Date.now() - inicio
   assert.equal(r.ok, false)
   assert.match(r.ok ? '' : r.erro, /não respondeu a tempo/)
   assert.ok(ms < 8_000, `demorou ${ms} ms`)
 })
 
-test('saldo que não responde nem depois do force_sync: a conta fica indisponível e a busca termina', { timeout: 45_000 }, async () => {
+test('1ª leitura do saldo estoura o tempo: a conta fica indisponível e não há force_sync', { timeout: 45_000 }, async () => {
   const cnpj = await semearConta()
   const nomes = mcpFalso(cnpj, nome => nome === 'openfinance_get_account_balance')
-  const r = await buscarSaldosBancarios(cnpj)
+  const tarefas: Array<() => Promise<void>> = []
+  const r = await buscarSaldosBancarios(cnpj, tarefa => tarefas.push(tarefa))
   assert.equal(r.ok, true, r.ok ? '' : r.erro)
   if (!r.ok) return
   assert.deepEqual(r.contas.map(c => [c.id, c.saldo]), [['conta-1', null]])
-  assert.equal(nomes.filter(n => n === 'openfinance_get_account_balance').length, 2)
+  assert.equal(nomes.filter(n => n === 'openfinance_get_account_balance').length, 1)
+  assert.equal(nomes.includes('openfinance_force_sync'), false)
+  assert.equal(tarefas.length, 0)
+})
+
+test('conta sem saldo na resposta: a busca volta sem o force_sync, que roda depois da resposta', { timeout: 20_000 }, async () => {
+  const cnpj = await semearConta()
+  const nomes = mcpFalso(cnpj, () => false)
+  const tarefas: Array<() => Promise<void>> = []
+  const r = await buscarSaldosBancarios(cnpj, tarefa => tarefas.push(tarefa))
+  assert.equal(r.ok, true, r.ok ? '' : r.erro)
+  if (!r.ok) return
+  assert.deepEqual(r.contas.map(c => [c.id, c.saldo]), [['conta-1', null]])
+  assert.equal(nomes.includes('openfinance_force_sync'), false, 'force_sync rodou antes da resposta')
+  assert.equal(tarefas.length, 1)
+  await tarefas[0]()
+  assert.equal(nomes.filter(n => n === 'openfinance_force_sync').length, 1)
+  assert.equal(nomes.filter(n => n === 'openfinance_get_account_balance').length, 1, 'releitura na mesma carga')
 })

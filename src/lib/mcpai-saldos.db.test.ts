@@ -101,7 +101,7 @@ test('Conta com credencial: lê o saldo em objeto (tempo real) e o saldo em text
       },
     ],
   )
-  const r = await buscarSaldosBancarios(cnpjA)
+  const r = await buscarSaldosBancarios(cnpjA, () => {})
   assert.equal(r.ok, true, r.ok ? '' : r.erro)
   if (!r.ok) return
   const porId = Object.fromEntries(r.contas.map(c => [c.id, c.saldo]))
@@ -119,7 +119,7 @@ test('conta de outro CNPJ (outra Conta) na lista do mcp.ai não entra no resulta
       { account_id: 'conta-b', balance: '555.55', realtime: false, updatedAt: '2026-12-04T17:30:00.000Z' },
     ],
   )
-  const r = await buscarSaldosBancarios(cnpjA)
+  const r = await buscarSaldosBancarios(cnpjA, () => {})
   assert.equal(r.ok, true, r.ok ? '' : r.erro)
   if (!r.ok) return
   assert.deepEqual(r.contas.map(c => c.id), ['conta-a'])
@@ -132,7 +132,7 @@ test('saldo em texto sem realtime false fica indisponível (null), não vira sal
     [conta('conta-classica-sem-marca', cnpjA)],
     [{ account_id: 'conta-classica-sem-marca', balance: '987.65' }],
   )
-  const r = await buscarSaldosBancarios(cnpjA)
+  const r = await buscarSaldosBancarios(cnpjA, () => {})
   assert.equal(r.ok, true, r.ok ? '' : r.erro)
   if (!r.ok) return
   assert.deepEqual(r.contas.map(c => [c.id, c.saldo]), [['conta-classica-sem-marca', null]])
