@@ -95,10 +95,12 @@ async function prontoParaEmitir(grupoId: string, empresa: string) {
     values (${grupoId}, 'Venda', '5102', '00', '6102', '00', '49', '49')`)
 }
 
+const cnpjSintetico = () => randomUUID().replace(/\D/g, '').padEnd(14, '0').slice(0, 14)
+
 /** Outro grupo da mesma Conta: o que comprou a moto (#552), pronto para emitir. */
 async function outroGrupo(contaId: string, pronto = true) {
   const empresa = `empresa-sintetica-${randomUUID()}`
-  const cnpj = randomUUID().replace(/\D/g, '').padEnd(14, '0').slice(0, 14)
+  const cnpj = cnpjSintetico()
   const { grupoId } = await semearGrupo(db, contaId, { prefixo: 'NF535', nome: randomUUID(), cnpj })
   if (pronto) await prontoParaEmitir(grupoId, empresa)
   return { grupoId, empresa }
@@ -159,7 +161,7 @@ function network(recusa?: { status: number; corpo: string }, aoConsultarIdLivre?
         if (pendente) { const corrida = pendente; pendente = undefined; await corrida() }
         return Response.json([{ codigo: 'NFe0001' }], { status: 400 })
       }
-      return Response.json({ status: 'Autorizada', numero: '535', serie: '1', motivoStatus: null, dataAutorizacao: '2026-12-04T12:00:00Z', linkDanfe: 'https://exemplo.invalid/danfe.pdf' })
+      return Response.json({ status: 'Autorizada', numero: '9001', serie: '1', motivoStatus: null, dataAutorizacao: '2026-12-04T12:00:00Z', linkDanfe: 'https://exemplo.invalid/danfe.pdf' })
     }
     if (method === 'GET' && /^\/v2\/empresas\/[^/]+$/.test(endereco.pathname)) return Response.json({ endereco: { uf: 'MG' } })
     throw new Error('Requisição externa não prevista no teste')
@@ -207,7 +209,7 @@ test('vendedor vê a NF da venda da própria loja: status, número, ambiente, li
   const nota = r.ok ? r.notas[0] : null
   assert.ok(nota)
   assert.equal(nota.status, 'Autorizada')
-  assert.equal(nota.numero, '535')
+  assert.equal(nota.numero, '9001')
   assert.equal(nota.ambiente, 'Homologacao')
   assert.equal(nota.linkDanfe, 'https://exemplo.invalid/danfe.pdf')
   await recusarNota(nota.id, 'Negada', 'Rejeição sintética: CEST inválido')
@@ -976,8 +978,6 @@ async function vendaNaLoja(f: Cenario, lojaId: string) {
   return { id, lojaId, motoId }
 }
 
-const cnpjSintetico = () => randomUUID().replace(/\D/g, '').padEnd(14, '0').slice(0, 14)
-
 test('#536 lista: com a função ligada, traz as vendas com NF viva de produção da própria Conta, em duas lojas; deixa de fora a venda sem NF e a NF cancelada', async () => {
   const f = await cenario()
   await ligarChave(f.grupoId)
@@ -1234,7 +1234,7 @@ test('RENAVE válido na emissão de ciclomotor: a NF vai à Nota Gateway e a mot
 })
 
 // A NF e o RENAVE gravam na mesma transação: falha do RENAVE depois do INSERT não deixa NF pendente nem envia.
-test('RENAVE que falha depois do INSERT: nenhuma NF fica pendente, nada sai para a Nota Gateway e a moto não ganha RENAVE', async () => {
+test('RENAVE que falha depois do INSERT: a linha da NF desfaz junto (atômico), nada fica pendente e nada sai para a Nota Gateway', async () => {
   const f = await cenario()
   await ligarChave(f.grupoId)
   await db.execute(sql`update modelos set categoria = 'ciclomotor' where id = (select modelo_id from motos where id = ${f.motoId})`)
@@ -1345,7 +1345,7 @@ test('#536 emitir: ciclomotor com RENAVE válido e NF viva alheia que barra o IN
   }
 })
 
-test('#536 C7: vendedor sem a permissão de NF: transmitir e prévia recusam com a mesma frase, a disponibilidade responde indisponível, e nada é gravado', async () => {
+test('#536 vendedor sem a permissão de NF: transmitir e prévia recusam com a mesma frase, a disponibilidade responde indisponível, e nada é gravado', async () => {
   const f = await cenario()
   await ligarChave(f.grupoId)
   await db.execute(sql`update usuarios set emite_nf_saida = false where id = ${f.vendedorId}`)
