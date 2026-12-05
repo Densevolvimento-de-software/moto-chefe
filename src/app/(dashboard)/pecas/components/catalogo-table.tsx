@@ -33,9 +33,12 @@ function fmtBRL(v: string) {
  * prefixo primeiro.
  */
 /** `quantidadeEstoque` é o saldo de `lojaEstoque`, a loja que o form de edição ajusta (#195). */
-export function CatalogoTable({ pecas, isGestor, lojaEstoque }: {
+export function CatalogoTable({ pecas, isGestor, podeEditar, lojaEstoque }: {
   pecas: Peca[]
+  /** Gestor da loja: vê o interruptor de ativo. */
   isGestor: boolean
+  /** Lápis (editar nome, valor e estoque): só administração (podeEditarLapis). */
+  podeEditar: boolean
   lojaEstoque: { id: string; nome: string } | null
 }) {
   const [busca, setBusca] = useState('')
@@ -52,7 +55,7 @@ export function CatalogoTable({ pecas, isGestor, lojaEstoque }: {
     [base, busca, temCriterio],
   )
   const visiveis = encontradas.slice(0, LIMITE)
-  const colunas = isGestor ? 5 : 4
+  const colunas = podeEditar ? 5 : 4
 
   const editar = (p: Peca) => (
     <PecaForm
@@ -127,7 +130,7 @@ export function CatalogoTable({ pecas, isGestor, lojaEstoque }: {
                 </p>
               </div>
               {status(p)}
-              {isGestor && editar(p)}
+              {podeEditar && editar(p)}
             </li>
           ))}
         </ul>
@@ -141,7 +144,7 @@ export function CatalogoTable({ pecas, isGestor, lojaEstoque }: {
               <TableHead>Valor</TableHead>
               <TableHead>Estoque</TableHead>
               <TableHead>Status</TableHead>
-              {isGestor && <TableHead />}
+              {podeEditar && <TableHead />}
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -151,7 +154,7 @@ export function CatalogoTable({ pecas, isGestor, lojaEstoque }: {
                 <TableCell>{fmtBRL(p.valor)}</TableCell>
                 <TableCell className={estoqueCls(p)}>{p.quantidadeEstoque}</TableCell>
                 <TableCell>{status(p)}</TableCell>
-                {isGestor && <TableCell>{editar(p)}</TableCell>}
+                {podeEditar && <TableCell>{editar(p)}</TableCell>}
               </TableRow>
             ))}
             {vazio && (
