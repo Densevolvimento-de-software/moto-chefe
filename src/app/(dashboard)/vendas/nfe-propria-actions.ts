@@ -5,7 +5,7 @@ import { and, desc, eq, sql, type SQL } from 'drizzle-orm'
 import { revalidatePath } from 'next/cache'
 import { getUsuarioLogado } from '@/lib/auth'
 import { registrarAcaoSensivelSemFalhar } from '@/lib/log-acoes'
-import { contaDoGrupoAtivo, getGrupoIdDaLoja, podeUsuarioVerGrupo } from '@/lib/grupo'
+import { contaDoEditor, getGrupoIdDaLoja, podeUsuarioVerGrupo } from '@/lib/grupo'
 import { faltasParaEmitir, grupoEmissorDaVenda } from '@/lib/notagateway/grupo-emissor'
 import { grupoEmissorIdDaVenda, recusaDaVendaNf } from './nf-saida-vendedor-acesso'
 import { liberadaParaGrupo } from '@/lib/liberacao-gradual'
@@ -207,8 +207,10 @@ class RenaveRecusado extends Error {}
 const INDICES_DE_COLISAO_DA_NF: readonly string[] = ['notas_fiscais_saida_uma_viva_idx', 'notas_fiscais_saida_id_externo_key']
 
 /** Só o admin geral vê as NF de todas as Contas da venda; os demais, inclusive aux_adm e sócio, só as da própria Conta (#536). */
-const filtroDaContaDoUsuario = async (usuario: Parameters<typeof contaDoGrupoAtivo>[0]) =>
-  usuario.papel === 'admin_geral' ? undefined : notaDaConta(await contaDoGrupoAtivo(usuario))
+const filtroDaContaDoUsuario = async (usuario: Parameters<typeof contaDoEditor>[0]) => {
+  const conta = await contaDoEditor(usuario)
+  return conta === null ? undefined : notaDaConta(conta)
+}
 
 /** Junta tudo o que a nota precisa. Pré-visualização e transmissão usam a MESMA montagem. */
 async function montarEmissao(motoId: string, usuario: Usuario) {
