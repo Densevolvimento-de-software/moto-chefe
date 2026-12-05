@@ -26,7 +26,8 @@ async function BancosConteudo({ grupo }: { grupo: { nome: string; cnpj: string }
 
   const comSaldo = resultado.contas.filter(c => c.saldo != null)
   const algumIndisponivel = comSaldo.length < resultado.contas.length
-  // Saldo da última sincronização entra no total: é valor real da conta, e o aviso no card já diz a data.
+  const algumDaUltimaSincronizacao = comSaldo.some(c => !c.saldo?.tempoReal)
+  // Saldo da última sincronização entra no total (decisão do Luis, #578), com aviso abaixo do total.
   const total = comSaldo.reduce((s, c) => s + Number(c.saldo?.valor), 0)
 
   return (
@@ -38,6 +39,11 @@ async function BancosConteudo({ grupo }: { grupo: { nome: string; cnpj: string }
           {algumIndisponivel && (
             <p className="text-xs text-warning mt-1">
               Total parcial — uma ou mais contas estão com saldo indisponível no momento.
+            </p>
+          )}
+          {algumDaUltimaSincronizacao && (
+            <p className="text-xs text-muted-foreground mt-1">
+              Inclui saldo da última sincronização de uma ou mais contas.
             </p>
           )}
         </CardContent>
