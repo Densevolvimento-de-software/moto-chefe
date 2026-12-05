@@ -5,16 +5,22 @@ import { FALHA_AO_ROTULAR, montarRotulos, type ContaDaChave, type RotuloConta } 
 import { idsContasLiberadas, saidaEntraNaDespesa, type ContaLiberadaDespesa } from './despesa-contas-liberadas'
 import { lerTodasAsPaginas, vaziaSuspeita, type BuscaPagina } from './paginacao-mcpai'
 
+// Saldo "não tempo real" é o da última sincronização da API clássica do Open Finance:
+// o provedor o marca com realtime: false e diz quando foi atualizado.
+type SaldoConta =
+  | { valor: string; tempoReal: true; atualizadoEm: null }
+  | { valor: string; tempoReal: false; atualizadoEm: string }
+
 type ContaBancaria = {
   id: string
   banco: string
   tipo: 'corrente'
   numero: string
-  // null = saldo ao vivo indisponível no momento. NUNCA usamos o balance do
+  // null = saldo indisponível no momento. NUNCA usamos o balance do
   // list_accounts como fallback: para o Sicoob ele oscila para um valor lixo
   // negativo (líquido de aplicação automática), então preferimos "indisponível"
   // a mostrar um número errado.
-  saldo: string | null
+  saldo: SaldoConta | null
 }
 
 type ResultadoSaldos =
@@ -112,12 +118,32 @@ async function forcarSyncContas(url: string, sessionId: string, ids: string[]): 
   ))
 }
 
+type BalanceDaConta = {
+  account_id: string
+  balance?: { balance?: string | null } | string | null
+  realtime?: boolean
+  updatedAt?: string | null
+}
+
+// Dois formatos: objeto com balance (Open Finance normal) e texto (API clássica).
+// Texto só vale com realtime: false explícito, e precisa dizer quando foi atualizado;
+// sem isso não há como mostrar a data do aviso, então fica indisponível.
+function lerSaldo(r: BalanceDaConta): SaldoConta | null {
+  if (typeof r.balance === 'string' && r.realtime !== false) return null
+  const valor = typeof r.balance === 'string' ? r.balance : r.balance?.balance
+  if (valor == null || valor.trim() === '' || !Number.isFinite(Number(valor))) return null
+
+  if (r.realtime !== false) return { valor, tempoReal: true, atualizadoEm: null }
+  if (!r.updatedAt || Number.isNaN(Date.parse(r.updatedAt))) return null
+  return { valor, tempoReal: false, atualizadoEm: r.updatedAt }
+}
+
 // Busca o saldo ao vivo (openfinance_get_account_balance) — única fonte confiável
 // do saldo. Se algum id não voltar na 1ª tentativa, força o sync dessas contas e
 // tenta mais uma vez. Contas que ainda assim não vierem ficam de fora do Map
 // (→ saldo "indisponível" na UI, nunca o valor lixo do list_accounts).
-async function buscarSaldosAoVivo(url: string, sessionId: string | null, ids: string[]): Promise<Map<string, string>> {
-  const saldos = new Map<string, string>()
+async function buscarSaldosAoVivo(url: string, sessionId: string | null, ids: string[]): Promise<Map<string, SaldoConta>> {
+  const saldos = new Map<string, SaldoConta>()
   if (!sessionId || ids.length === 0) return saldos
 
   const chamar = async (): Promise<void> => {
@@ -136,13 +162,10 @@ async function buscarSaldosAoVivo(url: string, sessionId: string | null, ids: st
     const conteudo = result?.content?.[0]?.text
     if (!conteudo) return
 
-    const payload = JSON.parse(conteudo) as { results?: Array<{
-      account_id: string
-      balance?: { balance?: string | null }
-    }> }
+    const payload = JSON.parse(conteudo) as { results?: BalanceDaConta[] }
     for (const r of payload.results ?? []) {
-      const v = r.balance?.balance
-      if (v != null && v !== '') saldos.set(r.account_id, v)
+      const saldo = lerSaldo(r)
+      if (saldo) saldos.set(r.account_id, saldo)
     }
   }
 
@@ -588,7 +611,7 @@ export async function buscarSaldosBancarios(cnpjGrupo: string): Promise<Resultad
       banco: nomeDaConta(r),
       tipo: 'corrente',
       numero: r.number,
-      // Só o saldo ao vivo — sem fallback pro balance do list_accounts (lixo no Sicoob)
+      // Só o saldo que o provedor deu — sem fallback pro balance do list_accounts (lixo no Sicoob)
       saldo: saldosAoVivo.get(r.id) ?? null,
     }))
 
