@@ -1413,7 +1413,7 @@ async function editarVenda(vendaId: string, dados: {
         clienteBairro: dados.clienteBairro ?? null, clienteCidade: dados.clienteCidade ?? null,
         clienteEstado: dados.clienteEstado ?? null,
       },
-    })
+    }, true)
 
     // Os cards de pedido leem o vendedor do pedido; sem isso, a correção só aparece na venda.
     if (dados.vendedorId) {

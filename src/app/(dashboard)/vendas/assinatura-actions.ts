@@ -5,10 +5,13 @@ import { revalidatePath } from 'next/cache'
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { documentosAssinatura, assinaturaEventos, assinaturaCodigos, vendas, lojas, grupos, usuarios } from '@/lib/db/schema'
-import { vendaEmQueAge } from '@/lib/venda-do-usuario'
+import { vendaEmQueAge, vendasDoEscopo } from '@/lib/venda-do-usuario'
 import { STATUS_AGUARDANDO_CLIENTE } from '@/lib/assinatura/status'
 import { podeVerDossieNaLoja } from '@/lib/dossie-do-usuario'
 import { getUsuarioLogado } from '@/lib/auth'
+import { temPermissaoDeNfSaida } from '@/lib/nf-saida-vendedor'
+import { podeOperarNfSaida } from './papeis-nf-saida'
+import { grupoEmissorIdDaVenda, recusaDaVendaNf } from './nf-saida-vendedor-acesso'
 import { buscarVenda } from '@/lib/queries/vendas'
 import {
   montarHtmlDocumento, dadosVendedoraCompletos, LABEL_TIPO,
@@ -224,10 +227,15 @@ export async function verificarBloqueioNfAction(motoId: string): Promise<{
   podeLiberar: boolean
 }> {
   const usuario = await getUsuarioLogado()
-  const [venda] = await db
-    .select({ id: vendas.id })
+  // Papel antes de ler (#891): sem NF de saída (administração, ou vendedor com a permissão), a resposta é de moto sem venda.
+  const verNf = podeOperarNfSaida(usuario.papel) || temPermissaoDeNfSaida(usuario)
+  if (!verNf) return { vendaId: null, bloqueio: null, podeLiberar: false }
+  // A Conta entra no where: venda de outra Conta não aparece para quem pergunta, nem como "a última da moto".
+  const daConta = vendasDoEscopo(usuario)
+  const [venda] = daConta === null ? [] : await db
+    .select({ id: vendas.id, lojaId: vendas.lojaId })
     .from(vendas)
-    .where(and(eq(vendas.motoId, motoId), isNull(vendas.notaFiscalSaida)))
+    .where(and(eq(vendas.motoId, motoId), isNull(vendas.notaFiscalSaida), daConta))
     .orderBy(desc(vendas.dataVenda))
     .limit(1)
 
@@ -235,6 +243,10 @@ export async function verificarBloqueioNfAction(motoId: string): Promise<{
   if (!venda) return { vendaId: null, bloqueio: null, podeLiberar }
   // Moto de outra loja: responde como se não houvesse venda pendente.
   if (!await vendaNoEscopo(venda.id)) return { vendaId: null, bloqueio: null, podeLiberar }
+  // A função liberada na loja da venda e no grupo que emite decide, como na emissão (#535).
+  if (!podeOperarNfSaida(usuario.papel) && await recusaDaVendaNf(usuario, venda, await grupoEmissorIdDaVenda(motoId, venda.lojaId))) {
+    return { vendaId: null, bloqueio: null, podeLiberar }
+  }
 
   return {
     vendaId: venda.id,

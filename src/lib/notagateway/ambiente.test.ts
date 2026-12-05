@@ -1,6 +1,21 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { ambienteDaNg, ambienteLiberado, divergenciaDeAmbiente } from './ambiente'
+import { ambienteDaNg, ambienteLiberado, divergenciaDeAmbiente, ForaDaProducao, mensagemDeErroDaNg } from './ambiente'
+
+const ABRA_ADMIN = 'Fora da produção, a Nota Gateway só roda em homologação: troque o ambiente do grupo em Admin → Notas fiscais'
+const PECA_ADMIN = 'Fora da produção, a Nota Gateway só roda em homologação. Peça à administração.'
+
+test('erro de ambiente: quem administra a NF vê onde trocar o ambiente; quem só opera a venda recebe a frase da administração', () => {
+  const erro = new ForaDaProducao()
+  assert.equal(erro.message, ABRA_ADMIN)
+  assert.equal(mensagemDeErroDaNg(erro, true), ABRA_ADMIN)
+  assert.equal(mensagemDeErroDaNg(erro, false), PECA_ADMIN)
+})
+
+test('outro erro segue com a mensagem dele, sem a frase de ambiente, para quem for', () => {
+  assert.equal(mensagemDeErroDaNg(new Error('Consultar Empresa: falhou'), false), 'Consultar Empresa: falhou')
+  assert.equal(mensagemDeErroDaNg(new Error('Consultar Empresa: falhou'), true), 'Consultar Empresa: falhou')
+})
 
 test('homologação passa em qualquer lugar: produção, preview e máquina de dev', () => {
   for (const vercelEnv of ['production', 'preview', 'development', undefined]) {

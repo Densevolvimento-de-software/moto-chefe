@@ -6,17 +6,20 @@ import type { ConfigNotaGateway } from './client'
 const cfg = (empresaId: string): ConfigNotaGateway => ({ token: 't', empresaId, ambiente: 'Producao' })
 const emissor = { grupoId: 'entrada', cfg: cfg('E') }
 
+const ADMIN = 'Veja Admin → Notas fiscais'
+
 test('nota do próprio emissor usa a config dele', async () => {
-  assert.equal((await configDaNotaExistente('entrada', emissor, async () => { throw new Error('não consulta') })).empresaId, 'E')
+  assert.equal((await configDaNotaExistente('entrada', emissor, async () => { throw new Error('não consulta') }, ADMIN)).empresaId, 'E')
 })
 
 test('nota de outro grupo da Conta usa a config do grupo da nota, não a do emissor (#552)', async () => {
   const lidos: string[] = []
-  const r = await configDaNotaExistente('loja', emissor, async g => { lidos.push(g); return cfg('L') })
+  const r = await configDaNotaExistente('loja', emissor, async g => { lidos.push(g); return cfg('L') }, ADMIN)
   assert.equal(r.empresaId, 'L')
   assert.deepEqual(lidos, ['loja'])
 })
 
-test('grupo da nota sem config: recusa em vez de seguir para uma 2ª NF', async () => {
-  await assert.rejects(configDaNotaExistente('loja', emissor, async () => null), /NF anterior por outro CNPJ/)
+test('grupo da nota sem config: recusa com o aviso de quem pode configurar, sem mandar o vendedor à tela de Notas fiscais', async () => {
+  await assert.rejects(configDaNotaExistente('loja', emissor, async () => null, 'Peça à administração'), /NF anterior por outro CNPJ.* Peça à administração$/)
+  await assert.rejects(configDaNotaExistente('loja', emissor, async () => null, ADMIN), /NF anterior por outro CNPJ.* Veja Admin → Notas fiscais$/)
 })
