@@ -3,8 +3,8 @@ import { after } from 'next/server'
 import { AdminGuard, exigirAcessoPagina } from '../components/admin-guard'
 import { getUsuarioLogado } from '@/lib/auth'
 import { getGrupoAtivo } from '@/lib/grupo'
-import { buscarSaldosBancarios, type ContaBancaria, type ContaDeOutroCnpj } from '@/lib/mcpai'
-import { liberadaNaSessao } from '@/lib/liberacao-gradual-uso'
+import { type ContaBancaria, type ContaDeOutroCnpj } from '@/lib/mcpai'
+import { saldosDaTelaBancos } from '@/lib/bancos-saldos'
 import { diaCurtoBrt, horaBrt } from '@/lib/data-venda'
 import { formatarCpfCnpj } from '@/lib/documento'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -59,12 +59,11 @@ function CardConta({ c }: { c: ContaBancaria | ContaDeOutroCnpj }) {
   )
 }
 
-type UsuarioDaSessao = Parameters<typeof liberadaNaSessao>[0]
+type UsuarioDaSessao = Parameters<typeof saldosDaTelaBancos>[0]
 
 async function BancosConteudo({ grupo, usuario }: { grupo: { nome: string; cnpj: string }; usuario: UsuarioDaSessao }) {
-  // Liberação gradual (#577): desligada, a tela fica como era, sem o bloco de outro CNPJ.
-  const comOutroCnpj = await liberadaNaSessao(usuario, 'bancos_conta_outro_cnpj')
-  const resultado = await buscarSaldosBancarios(grupo.cnpj, after, comOutroCnpj)
+  // Liberação gradual (#577) decidida dentro de saldosDaTelaBancos: desligada, a tela fica como era.
+  const resultado = await saldosDaTelaBancos(usuario, grupo.cnpj, after)
 
   if (!resultado.ok) {
     return <p className="text-sm text-destructive">Não foi possível buscar os saldos: {resultado.erro}</p>
@@ -89,7 +88,7 @@ async function BancosConteudo({ grupo, usuario }: { grupo: { nome: string; cnpj:
     <div className="space-y-4">
       {contas.length === 0 ? (
         <p className="text-sm text-muted-foreground">
-          Nenhuma conta do {grupo.nome} conectada ao Open Finance.
+          Nenhuma conta do CNPJ do {grupo.nome} conectada ao Open Finance.
         </p>
       ) : (
         <>

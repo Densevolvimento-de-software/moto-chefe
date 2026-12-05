@@ -1,7 +1,7 @@
 // Bancos com conta de outro CNPJ (#577, ADR-0023): a conta cadastrada no grupo pelo item_id aparece no bloco à parte,
 // só com a Liberação gradual `bancos_conta_outro_cnpj` ligada, e a conta que a conexão enxerga sem cadastro fica de fora.
-// Só o `fetch` (o mcp.ai) é falso. Credencial, banco e Liberação são os de verdade. A tela decide o bloco com
-// liberadaNaSessao e passa o resultado a buscarSaldosBancarios: o teste faz o mesmo, na ordem da página.
+// Só o `fetch` (o mcp.ai) é falso. Credencial, banco e Liberação são os de verdade. O teste chama saldosDaTelaBancos,
+// a mesma função que a página usa.
 import { after, before, beforeEach, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -30,21 +30,18 @@ const CHAVE = 'bancos_conta_outro_cnpj'
 type Db = typeof import('@/lib/db')['db']
 type Schema = typeof import('@/lib/db/schema')
 type Cripto = typeof import('@/lib/cripto')
-type Mcpai = typeof import('./mcpai')
-type Uso = typeof import('./liberacao-gradual-uso')
+type BancosSaldos = typeof import('./bancos-saldos')
 let db: Db
 let schema: Schema
 let cifrar: Cripto['cifrar']
-let buscarSaldosBancarios: Mcpai['buscarSaldosBancarios']
-let liberadaNaSessao: Uso['liberadaNaSessao']
+let saldosDaTelaBancos: BancosSaldos['saldosDaTelaBancos']
 let soltarTrava: () => Promise<void>
 
 before(async () => {
   ;({ db } = await import('@/lib/db'))
   schema = await import('@/lib/db/schema')
   ;({ cifrar } = await import('@/lib/cripto'))
-  ;({ buscarSaldosBancarios } = await import('./mcpai'))
-  ;({ liberadaNaSessao } = await import('./liberacao-gradual-uso'))
+  ;({ saldosDaTelaBancos } = await import('./bancos-saldos'))
   // A chave é compartilhada com os outros arquivos da liberação: esperar a vez, não apagar a linha deles.
   soltarTrava = await travarChaveDeTeste()
 })
@@ -123,11 +120,10 @@ async function semearGrupo(chave: string | null, pixIds: string[] = []): Promise
   return { cnpj, grupoId: base.grupoId, usuario: { ...sessaoDe(base, 'aux_adm', randomUUID()), email: `${randomUUID()}@teste.invalid` } }
 }
 
-// Como a página Bancos: a liberação decide na sessão do grupo ativo e o resultado vai à busca.
+// Como a página Bancos, com o grupo ativo da sessão no cookie.
 async function lerBancos(g: Grupo) {
   cookieGrupo = g.grupoId
-  const comOutroCnpj = await liberadaNaSessao(g.usuario, CHAVE)
-  return buscarSaldosBancarios(g.cnpj, () => {}, comOutroCnpj)
+  return saldosDaTelaBancos(g.usuario, g.cnpj, () => {})
 }
 
 const ids = (contas: { id: string }[]) => contas.map(c => c.id)
@@ -215,8 +211,8 @@ test('sem chave própria do mcp.ai, a conta cadastrada de outro CNPJ não entra 
   assert.equal(pedidosDeSaldo.includes('c-outra'), false)
 })
 
-test('grupo de outra Conta não vê a conta de outro CNPJ do primeiro, mesmo com o item cadastrado nos dois grupos', async () => {
-  // O grupo B cadastra também o item de A (erro de cadastro), mas a conexão de B não enxerga esse item.
+test('dois grupos com a liberação ligada: cada um vê só as contas da própria conexão', async () => {
+  // B cadastra também o item de A, mas a conexão de B não enxerga esse item: cada grupo lê só a própria conexão.
   const a = await semearGrupo(URL_A, ['item-x'])
   const b = await semearGrupo(URL_B, ['item-y', 'item-x'])
   await ligarLiberacao(db, CHAVE, 'escolhidos', [a.grupoId, b.grupoId])
