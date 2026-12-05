@@ -88,7 +88,7 @@ async function BancosConteudo({ grupo, usuario }: { grupo: { nome: string; cnpj:
     <div className="space-y-4">
       {contas.length === 0 ? (
         <p className="text-sm text-muted-foreground">
-          Nenhuma conta do CNPJ do {grupo.nome} conectada ao Open Finance.
+          Nenhuma conta própria do {grupo.nome} conectada ao Open Finance.
         </p>
       ) : (
         <>
