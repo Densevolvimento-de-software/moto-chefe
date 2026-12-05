@@ -124,11 +124,11 @@ export async function credencialMcpPeloGrupoId(grupoId: string): Promise<Credenc
   if (!grupo) throw new Error('Grupo ativo não encontrado: não sei com qual conta do mcp.ai falar.')
   const credencial = montarCredencial(grupo)
   if (credencial.chavePropria) return credencial
-  // Sem chave própria vale a conexão global, que é de uma empresa só e separa as contas pelo CNPJ. Se outro grupo
-  // ativo tem o mesmo CNPJ, o CNPJ não separa mais nada: sem a chave do grupo, recusa em vez de mostrar contas alheias.
+  // Sem chave própria vale a conexão global, que é de uma empresa só e separa as contas pelo CNPJ. Se outro grupo,
+  // ativo ou não (a conexão não sabe de ativo), tem o mesmo CNPJ, o CNPJ não separa mais nada: recusa.
   const digitos = somenteDigitos(grupo.cnpj)
-  const ativos = await db.select({ id: grupos.id, cnpj: grupos.cnpj }).from(grupos).where(eq(grupos.ativo, true))
-  if (ativos.some(g => g.id !== grupoId && somenteDigitos(g.cnpj) === digitos)) {
+  const todos = await db.select({ id: grupos.id, cnpj: grupos.cnpj }).from(grupos)
+  if (todos.some(g => g.id !== grupoId && somenteDigitos(g.cnpj) === digitos)) {
     throw new Error(`O grupo ${grupo.nome} não tem chave própria do mcp.ai. Cadastre a chave em /admin/grupos.`)
   }
   return credencial

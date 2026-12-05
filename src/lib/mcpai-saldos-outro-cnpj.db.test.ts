@@ -257,9 +257,10 @@ test('dois grupos de Contas diferentes com o mesmo CNPJ: cada um usa a própria 
   assert.deepEqual(ids(rA.contasDeOutroCnpj), ['c-x'])
 })
 
-test('grupo sem chave própria com o CNPJ de um grupo de outra Conta: recusa, sem ler a conexão global', async () => {
+for (const aAtivo of [true, false]) test(`grupo sem chave própria com o CNPJ de um grupo ${aAtivo ? 'ativo' : 'desativado'} de outra Conta: recusa, sem ler a conexão global`, async () => {
   // A conexão global separa as contas pelo CNPJ. Com o CNPJ repetido entre Contas, B veria as contas de A por ela.
   const a = await semearGrupo(URL_A)
+  if (!aAtivo) await db.update(schema.grupos).set({ ativo: false }).where(eq(schema.grupos.id, a.grupoId))
   const b = await semearGrupo(null, [], a.cnpj)
   process.env.MCPAI_ENDPOINT_URL = URL_GLOBAL
   conexoes.set(URL_GLOBAL, { contas: [conta('c-a-global', a.cnpj, 'item-a')], saldos: [saldo('c-a-global')] })
