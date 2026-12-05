@@ -324,10 +324,11 @@ test('sem o dado digitado o payload não inventa DIFAL (quem barra é a action)'
 
 test('difalDaVenda: só a interestadual a não contribuinte exige e devolve o DIFAL lido', () => {
   const entrada = { aliquotaInterna: '12', fcp: '' }
-  assert.deepEqual(difalDaVenda(PARA_SP, REGRA_DIFAL, entrada), { ok: true, difal: { aliquotaInterna: 12, percentualFcp: 0 } })
-  assert.equal(difalDaVenda(PARA_SP, REGRA_DIFAL, undefined).ok, false)
+  const complemento = 'Veja Admin → Notas fiscais'
+  assert.deepEqual(difalDaVenda(PARA_SP, REGRA_DIFAL, entrada, complemento), { ok: true, difal: { aliquotaInterna: 12, percentualFcp: 0 } })
+  assert.equal(difalDaVenda(PARA_SP, REGRA_DIFAL, undefined, complemento).ok, false)
   // Dentro do estado: nada a exigir e nada a levar, mesmo com entrada.
   const interna = { ...PARA_SP, cliente: { ...PARA_SP.cliente, endereco: { ...PARA_SP.cliente.endereco, uf: 'MG' } } }
-  assert.deepEqual(difalDaVenda(interna, REGRA_DIFAL, entrada), { ok: true })
-  assert.deepEqual(difalDaVenda(interna, REGRA_DIFAL, undefined), { ok: true })
+  assert.deepEqual(difalDaVenda(interna, REGRA_DIFAL, entrada, complemento), { ok: true })
+  assert.deepEqual(difalDaVenda(interna, REGRA_DIFAL, undefined, complemento), { ok: true })
 })

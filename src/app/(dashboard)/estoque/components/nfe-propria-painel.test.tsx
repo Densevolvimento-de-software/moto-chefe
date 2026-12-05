@@ -83,13 +83,13 @@ before(() => {
 })
 after(() => modulos.forEach(m => m.restore()))
 
-async function abrirPainel() {
+async function abrirPainel(podeAdministrar = true) {
   const { createRoot } = await import('react-dom/client')
   const { NfePropriaPainel } = await import('./nfe-propria-painel')
   const container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
-  await act(async () => root!.render(createElement(NfePropriaPainel, { motoId: 'moto-teste', onVoltar: () => {} })))
+  await act(async () => root!.render(createElement(NfePropriaPainel, { motoId: 'moto-teste', onVoltar: () => {}, podeAdministrar })))
   const click = async (name: RegExp) => {
     const button = [...container.querySelectorAll('button')].find(element => name.test(element.textContent ?? ''))
     assert.ok(button, `Botão ${name} deve estar disponível`)
@@ -152,6 +152,12 @@ test('o envio inicial leva a modalidade escolhida e a entrega que veio do compra
 
   // O ano vai sempre (vazio sem a opção do grupo); o servidor só o usa com ela ligada (#439).
   assert.deepEqual(chamadas, [['moto-teste', RENAVE_COMPLETO_FATURAMENTO_DIRETO, { modalidade: modalidade4, enderecoEntrega: entregaDoComprador }, null, null, { anoFabricacao: '', anoModelo: '' }]])
+})
+
+test('recusa aberta, vendedor: o formulário de transporte não aparece, porque o reenvio dele não manda transporte (#535)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => ({ ...preview, notas: [recusa478] }) }
+  const { container } = await abrirPainel(false)
+  assert.ok(!container.querySelector('select#modalidade-frete'), 'o formulário de transporte não devia estar na tela do vendedor')
 })
 
 test('reabrir a recusa mostra o transporte do envio anterior e o reenvio leva o que o operador deixar', async () => {
@@ -379,6 +385,55 @@ test('recusa 697 de venda que exige DIFAL: os campos aparecem, o salvar e reenvi
   await click(/^Salvar e reenviar/)
   assert.equal(chamadas.length, 1)
   assert.deepEqual(chamadas[0][5], { aliquotaInterna: '12,5', fcp: '' })
+})
+
+test('ambiente de teste: quem opera a NF mas não configura (aux_adm) vê "peça à administração", sem o caminho da tela de Admin (#535)', async () => {
+  const { container, click, escolherFrete } = await abrirPainel()
+  await click(/^Avançar/)
+  await click(/^Avançar/)
+  await click(/^Avançar/)
+  await escolherFrete(modalidade4)
+  await click(/^Conferir nota$/)
+  assert.match(container.textContent ?? '', /Ambiente de teste \(homologação\)/)
+  assert.match(container.textContent ?? '', /peça à administração para trocar o ambiente/)
+  assert.doesNotMatch(container.textContent ?? '', /Admin → Notas fiscais/)
+})
+
+test('recusa 697 de venda com ano da nota (nf_ano_revisao), vendedor: o reenvio fica desabilitado e a tela manda pedir à administração (#535)', async () => {
+  const recusa697: NotaResumo = { ...recusa478, motivoStatus: '697 - Rejeição: alíquota interestadual inválida' }
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => ({ ...previaSemRenave, nfAnoRevisao: true, notas: [recusa697] }) }
+  const { container } = await abrirPainel(false)
+  assert.equal(botao(container, /^Salvar e reenviar/)?.disabled, true)
+  assert.match(container.textContent ?? '', /peça à administração/)
+})
+
+// Reenvio pela tela da recusa: quem não administra não preenche RENAVE, ano nem DIFAL, então o botão espera a administração (#535).
+for (const [quem, motivo] of [['empresa', '209 - Rejeição: dado da empresa'], ['duplicidade', '539 - Duplicidade de NF-e']] as const) {
+  for (const [venda, extra] of [['exige DIFAL', { exigeDifal: true, correcao: compradorEm('SP') }], ['tem ano da nota', { nfAnoRevisao: true }]] as const) {
+    test(`reenvio de ${quem}, vendedor, venda que ${venda}: o botão de reenviar fica desabilitado e a tela manda pedir à administração (#535)`, async () => {
+      const nota: NotaResumo = { ...recusa478, motivoStatus: motivo }
+      acoes = { ...acoes, previsualizarNfePropriaAction: async () => ({ ...previaSemRenave, ...extra, notas: [nota] }) }
+      const { container } = await abrirPainel(false)
+      assert.equal(botao(container, /^Reenviar/)?.disabled, true)
+      assert.match(container.textContent ?? '', /Para o veículo, o ano da nota ou o DIFAL, peça à administração\./)
+    })
+  }
+}
+
+test('recusa 697 de venda que exige DIFAL, vendedor: o reenvio fica desabilitado e a tela manda pedir à administração (#247, #535)', async () => {
+  const recusa697: NotaResumo = { ...recusa478, motivoStatus: '697 - Rejeição: alíquota interestadual inválida' }
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => ({ ...previaSemRenave, exigeDifal: true, notas: [recusa697], correcao: compradorEm('SP') }) }
+  const { container } = await abrirPainel(false)
+  assert.equal(botao(container, /^Salvar e reenviar/)?.disabled, true)
+  assert.match(container.textContent ?? '', /peça à administração/)
+})
+
+test('reenvio de denegada do cliente, vendedor, venda que exige DIFAL: o rodapé mostra a frase para pedir à administração e o botão fica desabilitado (#535)', async () => {
+  const denegada: NotaResumo = { ...recusa478, status: 'Denegada', motivoStatus: '302 - Uso denegado: IE do destinatário' }
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => ({ ...previaSemRenave, exigeDifal: true, correcao: compradorEm('SP'), notas: [denegada] }) }
+  const { container } = await abrirPainel(false)
+  assert.equal(botao(container, /Salvar e emitir a nova nota/)?.disabled, true)
+  assert.match(container.textContent ?? '', /Para o veículo, o ano da nota ou o DIFAL, peça à administração\./)
 })
 
 test('correção que leva o comprador para outro estado: os campos do DIFAL aparecem antes do reenvio (#247)', async () => {

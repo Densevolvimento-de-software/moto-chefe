@@ -1,4 +1,5 @@
 'use client'
+import { MENSAGEM_ANO_DA_ADMINISTRACAO } from '@/lib/nf-saida-vendedor'
 import { useState } from 'react'
 import Link from 'next/link'
 import { ChevronRight } from 'lucide-react'
@@ -24,6 +25,8 @@ type Props = {
   nota: NotaResumo
   previa: Previa
   pending: boolean
+  /** Administração corrige NCM, CEST e o comprador; o vendedor corrige só a IE do comprador (#535). */
+  podeAdministrar: boolean
   /** Erro da última correção (o envio em si volta como outro resultado). */
   erro: string | null
   /** Dados do veículo (ciclomotor) como estão no painel; o reenvio leva o que ficar aqui. */
@@ -47,7 +50,7 @@ type Props = {
  * "E o número N?", "O que fazer" quando couber, e o código só em "Detalhes técnicos".
  * A correção grava no cadastro de origem e a nota é remontada dele.
  */
-export function NfeRecusa({ nota, previa, pending, erro, renave, renaveOrigem, onRenave, anoDaNota, difal, onDifal, onSalvarEReenviar, onEmitirDeNovo, onVoltar }: Props) {
+export function NfeRecusa({ nota, previa, pending, podeAdministrar, erro, renave, renaveOrigem, onRenave, anoDaNota, difal, onDifal, onSalvarEReenviar, onEmitirDeNovo, onVoltar }: Props) {
   const tela = telaDaRecusa(nota, previa.exigeRenave)
   const bloqueada = tela.tipo === 'denegada_cliente' || tela.tipo === 'denegada_empresa' || tela.tipo === 'denegada'
   const n = nota.numero
@@ -72,14 +75,20 @@ export function NfeRecusa({ nota, previa, pending, erro, renave, renaveOrigem, o
   const exigeDifal = previa.ufEmitente
     ? vendaExigeDifal({ ufEmitente: previa.ufEmitente, cliente: { indicadorIe: corrigido.indicadorIe, endereco: { uf: corrigido.uf } } })
     : previa.exigeDifal
-  const pedeDifal = exigeDifal && (tela.tipo === 'corrigir' || tela.tipo === 'denegada_cliente')
+  // RENAVE, ano e DIFAL são da administração no reenvio: quem não administra não preenche (#535).
+  const pedeDifal = podeAdministrar && exigeDifal && (tela.tipo === 'corrigir' || tela.tipo === 'denegada_cliente')
   const faltaDifal = pedeDifal && !difal.aliquotaInterna.trim()
+  // Venda que pede RENAVE, ano ou DIFAL e quem não administra: não há campo para preencher, então o reenvio espera a administração.
+  const vendedorSemCampos = !podeAdministrar && (exigeDifal || previa.nfAnoRevisao || previa.exigeRenave)
+  const semQuemPreenche = vendedorSemCampos && (tela.tipo === 'corrigir' || tela.tipo === 'denegada_cliente')
+  // Empresa, duplicidade e denegadas reenviam sem formulário de correção: o mesmo bloqueio vale para o botão.
+  const reenviaSemCorrecao = tela.tipo === 'empresa' || tela.tipo === 'duplicidade' || tela.tipo === 'denegada_empresa' || tela.tipo === 'denegada'
   const reenviar = (c: CorrecaoNf) => onSalvarEReenviar(c, pedeDifal ? difal : null)
   const corrigidos = emLista([
     `a venda nº ${previa.vendaNumero}`,
-    ...(previa.ficha ? ['a ficha fiscal da moto'] : []),
-    ...(previa.exigeRenave ? ['os dados do veículo'] : []),
-    ...(previa.nfAnoRevisao && !previa.exigeRenave ? ['o ano do veículo'] : []),
+    ...(previa.ficha && podeAdministrar ? ['a ficha fiscal da moto'] : []),
+    ...(previa.exigeRenave && podeAdministrar ? ['os dados do veículo'] : []),
+    ...(previa.nfAnoRevisao && !previa.exigeRenave && podeAdministrar ? ['o ano do veículo'] : []),
   ])
   const apontados = tela.tipo === 'corrigir' ? tela.abertos : []
   // Moto sem ficha não se corrige aqui: a ficha nasce na conferência.
@@ -129,7 +138,7 @@ export function NfeRecusa({ nota, previa, pending, erro, renave, renaveOrigem, o
             aberto={abertos.includes('comprador')}
             onAbrir={() => setAbertos(a => [...a, 'comprador'])}
           >
-            <CamposComprador valor={comprador} onChange={patch => setComprador(prev => ({ ...prev, ...patch }))} />
+            <CamposComprador valor={comprador} onChange={patch => setComprador(prev => ({ ...prev, ...patch }))} podeAdministrar={podeAdministrar} />
           </Grupo>
           {previa.ficha && (
             <Grupo
@@ -139,11 +148,14 @@ export function NfeRecusa({ nota, previa, pending, erro, renave, renaveOrigem, o
               aberto={abertos.includes('moto')}
               onAbrir={() => setAbertos(a => [...a, 'moto'])}
             >
-              <Campo id="corr-ncm" rotulo="NCM" valor={moto.ncm} onChange={v => setMoto(m => ({ ...m, ncm: v }))} inputMode="numeric" />
-              <Campo id="corr-cest" rotulo="CEST" valor={moto.cest} onChange={v => setMoto(m => ({ ...m, cest: v }))} inputMode="numeric" />
+              {/* NCM e CEST são do cadastro do produto: quem não é administração só lê (a confirmar com o Luis, #535). */}
+              <fieldset disabled={!podeAdministrar} className="contents">
+                <Campo id="corr-ncm" rotulo="NCM" valor={moto.ncm} onChange={v => setMoto(m => ({ ...m, ncm: v }))} inputMode="numeric" />
+                <Campo id="corr-cest" rotulo="CEST" valor={moto.cest} onChange={v => setMoto(m => ({ ...m, cest: v }))} inputMode="numeric" />
+              </fieldset>
             </Grupo>
           )}
-          {previa.exigeRenave && renave && (
+          {previa.exigeRenave && renave && podeAdministrar && (
             <Grupo
               titulo="Veículo"
               resumo={`Tipo ${renave.tipoVeiculo || 'vazio'} · Combustível ${renave.tipoCombustivel || 'vazio'}${faltamRenave ? ` · faltam ${faltamRenave}` : ''}`}
@@ -154,14 +166,19 @@ export function NfeRecusa({ nota, previa, pending, erro, renave, renaveOrigem, o
               <div className="col-span-2"><RenaveForm dados={renave} origem={renaveOrigem} onChange={onRenave} /></div>
             </Grupo>
           )}
-          {previa.nfAnoRevisao && !previa.exigeRenave && (
+          {previa.nfAnoRevisao && !previa.exigeRenave && podeAdministrar && (
             <div className="rounded-md border border-border p-3"><AnoDaMotoForm anoDaNota={anoDaNota} /></div>
+          )}
+          {!podeAdministrar && (previa.exigeRenave || previa.nfAnoRevisao || exigeDifal) && (
+            <p className="border-l-2 border-border pl-2.5 text-sm text-muted-foreground">
+              {MENSAGEM_ANO_DA_ADMINISTRACAO}
+            </p>
           )}
           {tela.empresa && <OQueFazerEmpresa podeConfigurar={previa.podeConfigurarFiscal} />}
           <p className="border-l-2 border-border pl-2.5 text-sm text-muted-foreground">
             Salvar corrige também {corrigidos}.
           </p>
-          {faltamRenave > 0 && (
+          {podeAdministrar && faltamRenave > 0 && (
             <p className="border-l-2 border-l-destructive pl-2.5 text-sm text-destructive">
               {faltamRenave === 1 ? 'Falta 1 campo' : `Faltam ${faltamRenave} campos`} nos dados do veículo. Abra o grupo Veículo e preencha.
             </p>
@@ -217,22 +234,25 @@ export function NfeRecusa({ nota, previa, pending, erro, renave, renaveOrigem, o
         <p className="mt-1 whitespace-pre-line">{nota.motivoStatus ?? 'Sem motivo informado.'}</p>
       </details>
 
+      {vendedorSemCampos && tela.tipo !== 'corrigir' && (
+        <p className="border-l-2 border-border pl-2.5 text-sm text-muted-foreground">{MENSAGEM_ANO_DA_ADMINISTRACAO}</p>
+      )}
       <div className="space-y-2">
         {tela.tipo === 'corrigir' && (
           <>
-            <Button onClick={() => reenviar(correcao())} disabled={pending || faltamRenave > 0 || faltaDifal || anoDaNota.falta} className="h-11 w-full">Salvar e reenviar{n ? ` nº ${n}` : ''}</Button>
+            <Button onClick={() => reenviar(correcao())} disabled={pending || (podeAdministrar && (faltamRenave > 0 || anoDaNota.falta)) || faltaDifal || semQuemPreenche} className="h-11 w-full">Salvar e reenviar{n ? ` nº ${n}` : ''}</Button>
             <Button variant="outline" onClick={onVoltar} className="h-11 w-full">Fechar</Button>
           </>
         )}
         {tela.tipo === 'denegada_cliente' && (
           <>
-            <Button onClick={() => reenviar(correcaoIe())} disabled={pending || !ie.indicador || faltaDifal} className="h-11 w-full">Salvar e emitir a nova nota</Button>
+            <Button onClick={() => reenviar(correcaoIe())} disabled={pending || !ie.indicador || faltaDifal || semQuemPreenche} className="h-11 w-full">Salvar e emitir a nova nota</Button>
             <Button variant="outline" onClick={onVoltar} className="h-11 w-full">Fechar</Button>
           </>
         )}
-        {(tela.tipo === 'empresa' || tela.tipo === 'duplicidade' || tela.tipo === 'denegada_empresa' || tela.tipo === 'denegada') && (
+        {reenviaSemCorrecao && (
           <>
-            <Button onClick={onEmitirDeNovo} disabled={pending} className="h-11 w-full">
+            <Button onClick={onEmitirDeNovo} disabled={pending || vendedorSemCampos} className="h-11 w-full">
               {tela.tipo === 'empresa' || tela.tipo === 'duplicidade' ? `Reenviar${n ? ` nº ${n}` : ''}` : 'Emitir a nova nota'}
             </Button>
             <Button variant="outline" onClick={onVoltar} className="h-11 w-full">Fechar</Button>
@@ -279,19 +299,22 @@ function Campo({ id, rotulo, valor, onChange, inteiro, inputMode }: {
   )
 }
 
-function CamposComprador({ valor: v, onChange }: { valor: Comprador; onChange: (patch: Partial<Comprador>) => void }) {
+/** Quem não é administração corrige só a IE do comprador: o resto do cadastro fica só para leitura (a confirmar com o Luis, #535). */
+function CamposComprador({ valor: v, onChange, podeAdministrar }: { valor: Comprador; onChange: (patch: Partial<Comprador>) => void; podeAdministrar: boolean }) {
   const juridica = tipoPessoaDoDocumento(v.clienteCpf) === 'juridica'
   return (
     <>
-      <Campo id="corr-doc" rotulo="CPF ou CNPJ" valor={v.clienteCpf} onChange={x => onChange({ clienteCpf: x })} inteiro inputMode="numeric" />
-      <Campo id="corr-nome" rotulo="Nome" valor={v.clienteNome} onChange={x => onChange({ clienteNome: x })} inteiro />
-      <Campo id="corr-cep" rotulo="CEP" valor={v.clienteCep} onChange={x => onChange({ clienteCep: x })} inputMode="numeric" />
-      <Campo id="corr-numero" rotulo="Número" valor={v.clienteNumero} onChange={x => onChange({ clienteNumero: x })} />
-      <Campo id="corr-rua" rotulo="Rua" valor={v.clienteLogradouro} onChange={x => onChange({ clienteLogradouro: x })} inteiro />
-      <Campo id="corr-bairro" rotulo="Bairro" valor={v.clienteBairro} onChange={x => onChange({ clienteBairro: x })} />
-      <Campo id="corr-complemento" rotulo="Complemento" valor={v.clienteComplemento} onChange={x => onChange({ clienteComplemento: x })} />
-      <Campo id="corr-cidade" rotulo="Cidade" valor={v.clienteCidade} onChange={x => onChange({ clienteCidade: x })} />
-      <Campo id="corr-uf" rotulo="UF" valor={v.clienteEstado} onChange={x => onChange({ clienteEstado: x.toUpperCase().slice(0, 2) })} />
+      <fieldset disabled={!podeAdministrar} className="contents">
+        <Campo id="corr-doc" rotulo="CPF ou CNPJ" valor={v.clienteCpf} onChange={x => onChange({ clienteCpf: x })} inteiro inputMode="numeric" />
+        <Campo id="corr-nome" rotulo="Nome" valor={v.clienteNome} onChange={x => onChange({ clienteNome: x })} inteiro />
+        <Campo id="corr-cep" rotulo="CEP" valor={v.clienteCep} onChange={x => onChange({ clienteCep: x })} inputMode="numeric" />
+        <Campo id="corr-numero" rotulo="Número" valor={v.clienteNumero} onChange={x => onChange({ clienteNumero: x })} />
+        <Campo id="corr-rua" rotulo="Rua" valor={v.clienteLogradouro} onChange={x => onChange({ clienteLogradouro: x })} inteiro />
+        <Campo id="corr-bairro" rotulo="Bairro" valor={v.clienteBairro} onChange={x => onChange({ clienteBairro: x })} />
+        <Campo id="corr-complemento" rotulo="Complemento" valor={v.clienteComplemento} onChange={x => onChange({ clienteComplemento: x })} />
+        <Campo id="corr-cidade" rotulo="Cidade" valor={v.clienteCidade} onChange={x => onChange({ clienteCidade: x })} />
+        <Campo id="corr-uf" rotulo="UF" valor={v.clienteEstado} onChange={x => onChange({ clienteEstado: x.toUpperCase().slice(0, 2) })} />
+      </fieldset>
       {juridica && (
         <>
           <div className="space-y-1">

@@ -18,8 +18,7 @@ import { NfeRecusa } from './nfe-recusa'
 import { TransporteForm } from './transporte-form'
 import { DifalForm } from './difal-form'
 import type { EntradaDifal } from '@/lib/notagateway/difal'
-import { DADOS_TRANSPORTE_VAZIOS, validarDadosTransporte, type DadosTransporte } from '@/lib/notagateway/transporte'
-import { tipoPessoa } from '@/lib/notagateway/venda'
+import { DADOS_TRANSPORTE_VAZIOS, transporteDoComprador, validarDadosTransporte, type DadosTransporte } from '@/lib/notagateway/transporte'
 import type { CorrecaoNf } from '@/lib/notagateway/correcao'
 import {
   previsualizarNfePropriaAction, transmitirNfePropriaAction, corrigirEReenviarNfAction, consultarNfePropriaAction, salvarFichaMotoAction, salvarCestMotoAction,
@@ -55,6 +54,8 @@ type Props = {
   outrasFormas?: React.ReactNode
   /** Avisa quem abriu o diálogo que há envio em curso (não deixa fechar). */
   onOcupado?: (ocupado: boolean) => void
+  /** Cancelar, descartar e carta só para a administração; quem não é, vê as notas sem essas ações (#535). */
+  podeAdministrar: boolean
 }
 
 type Previa = Extract<PreviaNfe, { ok: true }>
@@ -66,7 +67,7 @@ type Previa = Extract<PreviaNfe, { ok: true }>
  * painel (o botão só existe para venda sem NF). Por isso o DANFE, o checklist
  * e o certificado abrem logo que a action volta — antes do desmonte.
  */
-export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado }: Props) {
+export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, podeAdministrar }: Props) {
   const [previa, setPrevia] = useState<Previa | null>(null)
   const [erro, setErro] = useState('')
   const [resultado, setResultado] = useState<{ nota: NotaResumo; erro?: string } | null>(null)
@@ -179,7 +180,10 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado }: 
     setErroCorrecao(null)
     setTransmitindo(true)
     startTransition(async () => {
-      const r = await corrigirEReenviarNfAction(motoId, c, renave, transporte, observacao, difalDaRecusa, anoNota)
+      // O vendedor reenvia só a IE do comprador: os campos fiscais da administração nem saem da tela (#535).
+      const r = podeAdministrar
+        ? await corrigirEReenviarNfAction(motoId, c, renave, transporte, observacao, difalDaRecusa, anoNota)
+        : await corrigirEReenviarNfAction(motoId, c)
       setTransmitindo(false)
       if (r.nota) setResultado({ nota: r.nota, erro: r.ok ? undefined : r.error })
       else if (!r.ok) setErroCorrecao(r.error)
@@ -227,7 +231,10 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado }: 
   const bloqueadaProducao = !teste && !!previa.jaFaturada
   const validacaoAno = validarAnosDaNota(anoNota, anoBrt())
   const anoPreenchido = anoNota.anoFabricacao.trim() !== '' || anoNota.anoModelo.trim() !== ''
-  const comAno = !!previa.nfAnoRevisao && !renave && !bloqueadaProducao
+  // Quem não administra, com recusa aberta, não edita RENAVE, ano, observação nem DIFAL: quem corrige é a administração (#535).
+  const pedeAdministracao = !podeAdministrar && recusaParaAbrir(previa.notas, previa.ambiente) !== null
+  const bloqueiaPelaAdministracao = pedeAdministracao && !!(previa.exigeRenave || previa.nfAnoRevisao || previa.exigeDifal)
+  const comAno = !!previa.nfAnoRevisao && !renave && !bloqueadaProducao && !pedeAdministracao
   const faltaAno = comAno && !validacaoAno.ok
   const erroAno = anoPreenchido && !validacaoAno.ok ? validacaoAno.error : null
   const anoDaNota: AnoDaNota = {
@@ -258,10 +265,12 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado }: 
   if (resultado) {
     return (
       <>
-      {ehRecusada(resultado.nota.status) && exigeEntrega && (
+      {/* O reenvio do vendedor não manda transporte: o formulário só existe para quem administra (#535). */}
+      {podeAdministrar && ehRecusada(resultado.nota.status) && exigeEntrega && (
         <TransporteForm dados={transporte} onChange={atualizar => setTransporte(prev => atualizar(prev))} />
       )}
       <Resultado
+        podeAdministrar={podeAdministrar}
         r={resultado} teste={teste} previa={previa} erroCorrecao={erroCorrecao} pending={pending}
         difal={difal} onDifal={atualizar => setDifal(prev => atualizar(prev))}
         renave={renave} renaveOrigem={renaveOrigem} onRenave={atualizarRenave} anoDaNota={anoDaNota}
@@ -275,7 +284,7 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado }: 
   const faltamRenave = renave ? camposFaltando(renave).length : 0
   const faltamTransporte = exigeEntrega && !validarDadosTransporte(transporte).ok
   const porParte = renave ? faltandoPorParte(renave) : null
-  const comEtapas = !!(r && renave && porParte && !bloqueadaProducao)
+  const comEtapas = !!(r && renave && porParte && !bloqueadaProducao && !pedeAdministracao)
   const passos = comEtapas && porParte && (
     <Passos
       nomes={[...PARTES_RENAVE.map(p => p.nome), ...(exigeEntrega ? ['Entrega'] : []), 'Conferir']}
@@ -344,7 +353,7 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado }: 
           <p className="font-medium">Ambiente de teste (homologação)</p>
           <p className="text-muted-foreground">
             A nota vai para a SEFAZ de teste, sai sem valor fiscal e a venda <b>não</b> é faturada. Para valer,
-            troque o ambiente em Admin → Notas fiscais.
+            {previa.podeConfigurarFiscal ? ' troque o ambiente em Admin → Notas fiscais.' : ' peça à administração para trocar o ambiente.'}
           </p>
         </div>
       )}
@@ -366,7 +375,10 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado }: 
         </div>
       )}
 
-      {ficha && (
+      {ficha && !podeAdministrar && (
+        <p className="text-sm text-muted-foreground">Esta moto está sem ficha fiscal. Peça à administração.</p>
+      )}
+      {ficha && podeAdministrar && (
         <div className="space-y-3 rounded-lg border border-border p-4">
           <div>
             <p className="font-medium">Esta moto está sem ficha fiscal</p>
@@ -429,7 +441,7 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado }: 
               {r.produto.origemEntrada !== r.produto.origemSaida && ` (entrou como ${r.produto.origemEntrada})`}
               {r.interestadual && ' · venda para fora do estado'}
             </p>
-            {previa.ficha && cestEdicao == null && (
+            {podeAdministrar && previa.ficha && cestEdicao == null && (
               <Button type="button" size="sm" variant="outline" className="mt-2 h-11" onClick={() => setCestEdicao(previa.ficha?.cest ?? '')}>
                 Editar CEST
               </Button>
@@ -458,7 +470,7 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado }: 
               </p>
             ))}
           </Bloco>
-          <ObservacaoEditavel padrao={padraoTela} editada={observacao} onMudar={setObservacao} aviso={avisoAno}>
+          <ObservacaoEditavel padrao={padraoTela} editada={observacao} onMudar={setObservacao} aviso={avisoAno} editavel={!pedeAdministracao}>
             <p className="text-muted-foreground">PIS {r.tributos.pis} · COFINS {r.tributos.cofins}</p>
             {r.tributos.aproximado != null && <p className="text-muted-foreground">Aprox. (IBPT): {brl(r.tributos.aproximado)}</p>}
           </ObservacaoEditavel>
@@ -487,10 +499,10 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado }: 
         </p>
       )}
 
-      {r && !bloqueadaProducao && previa.exigeDifal && (
+      {r && !bloqueadaProducao && previa.exigeDifal && !pedeAdministracao && (
         <DifalForm dados={difal} onChange={atualizar => setDifal(prev => atualizar(prev))} />
       )}
-      {faltaDifal && !bloqueadaProducao && (
+      {faltaDifal && !bloqueadaProducao && !pedeAdministracao && (
         <p className="border-l-2 border-l-destructive pl-3 text-sm text-destructive">
           Informe a alíquota interna do estado do comprador antes de transmitir.
         </p>
@@ -499,6 +511,11 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado }: 
       {comAno && faltaAno && (
         <p className="border-l-2 border-l-destructive pl-3 text-sm text-destructive">
           Informe o ano de fabricação e do modelo no passo Ano do veículo antes de transmitir.
+        </p>
+      )}
+      {bloqueiaPelaAdministracao && (
+        <p className="border-l-2 border-l-destructive pl-3 text-sm text-destructive">
+          Peça à administração para o RENAVE, o ano ou o DIFAL desta nota.
         </p>
       )}
 
@@ -513,37 +530,20 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado }: 
 
       {outrasFormas}
 
-      {previa.notas.length > 0 && <Historico notas={previa.notas} onAtualizada={atualizarNota} />}
+      {previa.notas.length > 0 && <Historico notas={previa.notas} onAtualizada={atualizarNota} podeAdministrar={podeAdministrar} />}
 
       {/* Fica preso no rodapé: com os blocos abertos a conferência passa da tela no celular. */}
       <div className="sticky bottom-0 -mx-4 flex gap-2 border-t border-border bg-background px-4 py-3">
         {!r || bloqueadaProducao ? (
           <Button variant="outline" onClick={onVoltar} disabled={pending} className="h-11 flex-1">Voltar</Button>
         ) : (
-          <Button onClick={transmitir} disabled={pending || !conferido || faltamRenave > 0 || faltamTransporte || faltaDifal || faltaAno} className="h-12 flex-1 gap-2 text-base">
+          <Button onClick={transmitir} disabled={pending || !conferido || faltamRenave > 0 || faltamTransporte || faltaDifal || faltaAno || bloqueiaPelaAdministracao} className="h-12 flex-1 gap-2 text-base">
             <Send className="size-4" /> {teste ? 'Transmitir teste' : 'Emitir pelo MOVA'} · {brl(r.valor)}
           </Button>
         )}
       </div>
     </div>
   )
-}
-
-/** Ponto de partida da entrega: o endereço do comprador (Hermes: pode espelhá-lo). O município só entra se já for código IBGE. */
-function transporteDoComprador(c: Previa['correcao']['comprador']): DadosTransporte {
-  return {
-    ...DADOS_TRANSPORTE_VAZIOS,
-    enderecoEntrega: {
-      ...DADOS_TRANSPORTE_VAZIOS.enderecoEntrega,
-      tipoPessoaDestinatario: tipoPessoa(c.clienteCpf ?? ''),
-      cpfCnpjDestinatario: c.clienteCpf ?? '',
-      logradouro: c.clienteLogradouro ?? '',
-      numero: c.clienteNumero ?? '',
-      bairro: c.clienteBairro ?? '',
-      cidade: /^\d{7}$/.test(c.clienteCidade ?? '') ? c.clienteCidade! : '',
-      uf: c.clienteEstado ?? '',
-    },
-  }
 }
 
 /** As etapas do ciclomotor, com quantos campos faltam em cada uma. Clicar leva à etapa. */
@@ -598,11 +598,12 @@ const Seta = ({ aberto }: { aberto: boolean }) => (
  * Bloco Tributos com a observação da nota (#849): o lápis abre o texto para
  * editar. O texto vale só para esta nota; o padrão não muda.
  */
-function ObservacaoEditavel({ padrao, editada, onMudar, aviso, children }: {
+function ObservacaoEditavel({ padrao, editada, onMudar, aviso, editavel, children }: {
   padrao: string
   editada: string | null
   onMudar: (texto: string | null) => void
   aviso: string | null
+  editavel: boolean
   children: React.ReactNode
 }) {
   const [edicao, setEdicao] = useState<string | null>(null)
@@ -613,7 +614,7 @@ function ObservacaoEditavel({ padrao, editada, onMudar, aviso, children }: {
     const r = observacaoDaNota(edicao, padrao)
     if (r.ok) fechar(r.texto === padrao ? null : r.texto)
   }
-  const lapis = edicao == null && (
+  const lapis = editavel && edicao == null && (
     <Button type="button" variant="ghost" size="icon" aria-label="Editar observação da nota" onClick={() => setEdicao(editada ?? padrao)}>
       <Pencil size={14} />
     </Button>
@@ -621,6 +622,7 @@ function ObservacaoEditavel({ padrao, editada, onMudar, aviso, children }: {
   return (
     <Bloco titulo="Tributos" resumo={editada == null ? 'e observação da nota' : 'e observação editada'} acao={lapis} abertoFixo={edicao != null || editada != null}>
       {children}
+      {!editavel && <p className="pt-1 text-xs text-muted-foreground">Para mudar a observação, peça à administração.</p>}
       {edicao == null ? (
         <>
           {editada != null && <p className="pt-1 text-xs font-medium text-foreground">Texto editado para esta nota</p>}
@@ -663,7 +665,7 @@ function Links({ nota }: { nota: NotaResumo }) {
 }
 
 /** Recolhido: a conferência da nota nova vem antes das tentativas antigas. */
-function Historico({ notas, onAtualizada }: { notas: NotaResumo[]; onAtualizada: (nota: NotaResumo) => void }) {
+function Historico({ notas, onAtualizada, podeAdministrar }: { notas: NotaResumo[]; onAtualizada: (nota: NotaResumo) => void; podeAdministrar: boolean }) {
   const [aberto, setAberto] = useState(false)
   return (
     <div className="border-t border-border">
@@ -671,13 +673,14 @@ function Historico({ notas, onAtualizada }: { notas: NotaResumo[]; onAtualizada:
         Tentativas anteriores ({notas.length})
         <ChevronDown className={cn('size-4 transition-transform', !aberto && '-rotate-90')} />
       </button>
-      {aberto && <div className="space-y-2 pb-3">{notas.map(n => <NfSaidaCard key={n.id} nota={n} onAtualizada={onAtualizada} />)}</div>}
+      {aberto && <div className="space-y-2 pb-3">{notas.map(n => <NfSaidaCard key={n.id} nota={n} podeAdministrar={podeAdministrar} onAtualizada={onAtualizada} />)}</div>}
     </div>
   )
 }
 
-function Resultado({ r, teste, previa, erroCorrecao, pending, difal, onDifal, renave, renaveOrigem, onRenave, anoDaNota, onReconsultar, onAtualizada, onTentarDeNovo, onSalvarEReenviar, onVoltar }: {
+function Resultado({ r, teste, previa, erroCorrecao, pending, difal, onDifal, renave, renaveOrigem, onRenave, anoDaNota, onReconsultar, onAtualizada, onTentarDeNovo, onSalvarEReenviar, onVoltar, podeAdministrar }: {
   r: { nota: NotaResumo; erro?: string }
+  podeAdministrar: boolean
   teste: boolean
   previa: Previa | null
   erroCorrecao: string | null
@@ -733,7 +736,7 @@ function Resultado({ r, teste, previa, erroCorrecao, pending, difal, onDifal, re
     // descartada: o card mostra o que dá para fazer.
     return (
       <div className="space-y-4 py-2">
-        <NfSaidaCard nota={nota} onAtualizada={onAtualizada} />
+        <NfSaidaCard nota={nota} podeAdministrar={podeAdministrar} onAtualizada={onAtualizada} />
         {nota.status === 'Descartada' && <Button onClick={onTentarDeNovo} className="h-11 w-full">Tentar de novo</Button>}
         <Button variant="outline" onClick={onVoltar} className="h-11 w-full">Fechar</Button>
       </div>
@@ -745,7 +748,7 @@ function Resultado({ r, teste, previa, erroCorrecao, pending, difal, onDifal, re
     <NfeRecusa
       // Recusa nova depois do reenvio: os campos partem do cadastro de novo.
       key={`${nota.id}-${nota.motivoStatus}`}
-      nota={nota} previa={previa!} pending={pending} erro={erroCorrecao}
+      nota={nota} previa={previa!} pending={pending} erro={erroCorrecao} podeAdministrar={podeAdministrar}
       renave={renave} renaveOrigem={renaveOrigem} onRenave={onRenave} anoDaNota={anoDaNota} difal={difal} onDifal={onDifal}
       onSalvarEReenviar={onSalvarEReenviar} onEmitirDeNovo={onTentarDeNovo} onVoltar={onVoltar}
     />

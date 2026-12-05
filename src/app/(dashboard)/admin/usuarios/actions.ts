@@ -4,10 +4,16 @@ import { usuarios, grupos, gruposLiberados } from '@/lib/db/schema'
 import { and, eq, sql, inArray, ne, or } from 'drizzle-orm'
 import { clienteSupabaseAdmin } from '@/lib/supabase/admin'
 import { LOGIN_NAO_CRIADO, criarLoginComCadastro } from '@/lib/supabase/criar-login'
-import { getGrupoIdDaLoja } from '@/lib/grupo'
+import { contaDoEditor, getGrupoIdDaLoja, UsuarioSemGrupo } from '@/lib/grupo'
 import { gestorDaSessao } from '@/lib/gestor-da-sessao'
-import { COM_HISTORICO, categorizaParaGravar, podeExcluir, recusaDaGravacao } from '@/lib/gestao-usuarios'
-import { cadastroAtual, cadastroPedido } from '@/lib/usuarios-gerenciaveis'
+import { COM_HISTORICO, MENSAGEM_NAO_ENCONTRADO, categorizaParaGravar, ehGestorDeUsuarios, podeExcluir, podeGerenciar, recusaDaGravacao } from '@/lib/gestao-usuarios'
+import { getUsuarioLogado } from '@/lib/auth'
+import { liberadaParaLoja } from '@/lib/liberacao-gradual'
+import { MENSAGEM_LIBERACAO_DESLIGADA } from '@/lib/liberacao-gradual-regra'
+import { CHAVE_NF_SAIDA_VENDEDOR } from '@/lib/liberacao-gradual-lista'
+import { recusaDoAlvoNfSaida, recusaDoPedidoNfSaida, trocouLojaOuPapel } from '@/lib/nf-saida-vendedor'
+import { ehUuid } from '@/lib/uuid'
+import { cadastroAtual, cadastroPedido, porIdDaConta } from '@/lib/usuarios-gerenciaveis'
 import { cargoParaGravar, nomesDosCargos } from '@/lib/cargos'
 import { guardaAcessoAGrupos, guardaAprovacao, papelDasListas } from '@/lib/listas-do-cadastro'
 import { aprovacoesForaDoAlcance, sincronizarGruposLiberados, type MudancaLiberacao } from '@/lib/grupos-liberados-admin'
@@ -60,6 +66,15 @@ async function registrarPermissao(adminId: string, alvo: Alvo, detalhe: Record<s
   })
 }
 
+/**
+ * Saiu de uma Conta para outra: o admin da Conta antiga também precisa ver a mudança (#534).
+ * Cada Conta recebe o detalhe do próprio lado: nome de cargo de outra Conta não entra no log (#616).
+ */
+async function registrarNasContas(adminId: string, antes: Alvo, depois: Alvo, detalheDe: (lado: Alvo) => Promise<Record<string, unknown>>) {
+  await registrarPermissao(adminId, depois, await detalheDe(depois))
+  if (antes.contaId !== depois.contaId) await registrarPermissao(adminId, antes, await detalheDe(antes))
+}
+
 const colunasAlvo = { id: usuarios.id, nome: usuarios.nome, lojaId: usuarios.lojaId, contaId: usuarios.contaId }
 
 const colunasPermissao = {
@@ -67,6 +82,7 @@ const colunasPermissao = {
   papel: usuarios.papel, gruposAcesso: usuarios.gruposAcesso, gruposAprovacao: usuarios.gruposAprovacao,
   aprovaPagamentoSensivel: usuarios.aprovaPagamentoSensivel,
   categorizaDespesaBanco: usuarios.categorizaDespesaBanco,
+  emiteNfSaida: usuarios.emiteNfSaida,
   modulosExtras: usuarios.modulosExtras, modulosBloqueados: usuarios.modulosBloqueados,
   cargoId: usuarios.cargoId,
 }
@@ -224,6 +240,19 @@ export async function criarUsuarioAction(dados: {
   return r.ok ? { ok: true, id } : r
 }
 
+// Conta do gestor logado para ler e gravar um usuário por id. null só para admin_geral (vê todas as Contas).
+// Sócio sem grupo nenhum não alcança ninguém: recebe a mesma frase de id inexistente.
+async function contaDoGestorLogado(): Promise<string | null> {
+  const usuario = await getUsuarioLogado()
+  if (!ehGestorDeUsuarios(usuario)) throw new Recusa('Sem permissão para gerenciar usuários')
+  try {
+    return await contaDoEditor(usuario)
+  } catch (e) {
+    if (e instanceof UsuarioSemGrupo) throw new Recusa(MENSAGEM_NAO_ENCONTRADO)
+    throw e
+  }
+}
+
 export async function editarUsuarioAction(id: string, dados: {
   nome: string
   email: string
@@ -243,10 +272,11 @@ export async function editarUsuarioAction(id: string, dados: {
 }): Promise<Resultado> {
   const admin = await gestorDaSessao()
   return recusando(async () => {
-    const atual = await cadastroAtual(id)
-    if (!atual) throw new Recusa('Usuário não encontrado')
+    const conta = await contaDoGestorLogado()
+    const atual = await cadastroAtual(id, db, conta)
+    if (!atual) throw new Recusa(MENSAGEM_NAO_ENCONTRADO)
     exigir(recusaDaGravacao(admin, atual, await cadastroPedido(dados, atual.ativo)))
-    const [antes] = await db.select(colunasPermissao).from(usuarios).where(eq(usuarios.id, id)).limit(1)
+    const [antes] = await db.select(colunasPermissao).from(usuarios).where(porIdDaConta(id, conta)).limit(1)
     const cargo = await cargoDoCadastro(dados)
     const aprovacao = await validarAprovacao(cargo.papelDasListas, dados.gruposAprovacao, dados.aprovaPagamentoSensivel)
     const acesso = await validarAcesso(cargo.papelDasListas, dados.gruposAcesso)
@@ -256,6 +286,7 @@ export async function editarUsuarioAction(id: string, dados: {
     // Senha trocada pelo sócio vale como a inicial: o usuário troca no próximo login. Na
     // mesma transação da senha, para não sobrar senha nova sem a troca obrigatória.
     const forcarTroca = admin.papel === 'admin_socio' && id !== admin.id
+    const trocou = trocouLojaOuPapel(atual, { papel: dados.papel, lojaId: dados.lojaId })
     let liberacao: MudancaLiberacao | null = null
     // Cadastro, liberações e conferência da aprovação numa transação: recusa em qualquer um
     // desfaz tudo, sem liberação gravada pela metade.
@@ -275,7 +306,10 @@ export async function editarUsuarioAction(id: string, dados: {
         modulosExtras:     filtrarIdsValidos(dados.modulosExtras),
         modulosBloqueados: filtrarIdsValidos(dados.modulosBloqueados),
         cargoId: cargo.cargoId,
-      }).where(eq(usuarios.id, id))
+        // Troca de loja ou papel zera a permissão de NF de saída; o pedido não consegue mantê-la (#534).
+        // Sem troca, a coluna não entra no set: concessão ou revogação feita depois da leitura de `atual` fica.
+        ...(trocou ? { emiteNfSaida: false } : {}),
+      }).where(porIdDaConta(id, conta))
 
       if (dados.novaSenha?.trim()) {
         await tx.execute(sql`
@@ -305,16 +339,18 @@ export async function editarUsuarioAction(id: string, dados: {
       // admin_rede aprova também nos grupos liberados (não revogados) para ele (ADR-0019).
       if ((await aprovacoesForaDoAlcance(tx, { id, papel: dados.papel, contaId }, aprovacao.gruposAprovacao)).length) throw new Recusa(GRUPO_INVALIDO)
     })
-    if (liberacao) await registrarLiberacoes(admin.id, id, liberacao)
+    if (liberacao) await registrarLiberacoes(admin.id, id, conta, liberacao)
 
-    const [depois] = await db.select(colunasPermissao).from(usuarios).where(eq(usuarios.id, id)).limit(1)
+    const [depois] = await db.select(colunasPermissao).from(usuarios).where(porIdDaConta(id, conta)).limit(1)
     const campos = antes && depois ? camposDePermissaoAlterados(permissoesDe(antes), permissoesDe(depois)) : []
     if (campos.length) {
-      const detalhe = detalheDaMudancaDePermissao(permissoesDe(antes), permissoesDe(depois), campos, await nomesDosCargos(db, [antes.contaId, depois.contaId], [antes.cargoId, depois.cargoId]))
-      await registrarPermissao(admin.id, depois, detalhe)
-      // Saiu de uma Conta para outra: o admin da Conta antiga também precisa ver.
-      if (antes.contaId !== depois.contaId) await registrarPermissao(admin.id, antes, detalhe)
+      // `nomesDosCargos` filtra pela Conta do lado: o cargo da outra Conta fica de fora do detalhe.
+      const detalheDe = async (lado: Alvo) => detalheDaMudancaDePermissao(permissoesDe(antes), permissoesDe(depois), campos,
+        await nomesDosCargos(db, [lado.contaId], [antes.cargoId, depois.cargoId]))
+      await registrarNasContas(admin.id, antes, depois, detalheDe)
     }
+    // Perda da permissão de NF de saída pela troca: rastro próprio, além da troca em si.
+    if (trocou && antes && depois && antes.emiteNfSaida) await registrarNasContas(admin.id, antes, depois, async () => ({ acao: 'nf_saida_revogada' }))
 
     revalidatePath('/admin/usuarios')
   })
@@ -323,10 +359,12 @@ export async function editarUsuarioAction(id: string, dados: {
 export async function alternarAtivoUsuarioAction(id: string, ativo: boolean): Promise<Resultado> {
   const admin = await gestorDaSessao()
   return recusando(async () => {
-    const atual = await cadastroAtual(id)
-    if (!atual) throw new Recusa('Usuário não encontrado')
+    const conta = await contaDoGestorLogado()
+    const atual = await cadastroAtual(id, db, conta)
+    if (!atual) throw new Recusa(MENSAGEM_NAO_ENCONTRADO)
     exigir(recusaDaGravacao(admin, atual, { ...atual, ativo }))
-    const [alvo] = await db.update(usuarios).set({ ativo }).where(eq(usuarios.id, id))
+    const [alvo] = await db.update(usuarios).set({ ativo })
+      .where(porIdDaConta(id, conta))
       .returning(colunasAlvo)
     if (alvo) await registrarPermissao(admin.id, alvo, { acao: ativo ? 'ativado' : 'desativado' })
     revalidatePath('/admin/usuarios')
@@ -354,7 +392,7 @@ export async function excluirUsuarioAction(id: string): Promise<Resultado> {
         ;[alvo] = await tx.delete(usuarios)
           // Login da fábrica só se cuida na tela de acessos dela: aqui, mesma frase de id inexistente.
           .where(and(eq(usuarios.id, id), ne(usuarios.papel, PAPEL_FABRICA))).returning(colunasAlvo)
-        if (!alvo) throw new Recusa('Usuário não encontrado')
+        if (!alvo) throw new Recusa(MENSAGEM_NAO_ENCONTRADO)
         const { error } = await clienteSupabaseAdmin().auth.admin.deleteUser(id)
         if (error) throw new Error(error.message)
       })
@@ -369,8 +407,9 @@ export async function excluirUsuarioAction(id: string): Promise<Resultado> {
 
 // Grupos de outras Contas para o admin_rede (#517, ADR-0019): só o admin_geral, e cada
 // liberação ou revogação vai para o log no grupo liberado, que é onde a Conta dona vê.
-async function registrarLiberacoes(adminId: string, id: string, r: MudancaLiberacao) {
-  const [alvo] = await db.select(colunasAlvo).from(usuarios).where(eq(usuarios.id, id)).limit(1)
+// A Conta do gestor entra no `where` como em toda leitura por id; só o admin_geral chega aqui (conta null).
+async function registrarLiberacoes(adminId: string, id: string, conta: string | null, r: MudancaLiberacao) {
+  const [alvo] = await db.select(colunasAlvo).from(usuarios).where(porIdDaConta(id, conta)).limit(1)
   const registros = [...r.liberados.map(g => ['grupo_liberado', g] as const), ...r.revogados.map(g => ['grupo_revogado', g] as const)]
   for (const [acao, grupoId] of registros) {
     await registrarAcaoSensivelSemFalhar({
@@ -380,3 +419,30 @@ async function registrarLiberacoes(adminId: string, id: string, r: MudancaLibera
   }
 }
 
+
+// Concede ou revoga a permissão de NF de saída (ADR-0024, #533). Ação própria: a edição do cadastro só zera esta
+// coluna numa troca de loja ou papel (#534). Login e papel são conferidos antes de ler o alvo.
+export async function concederNfSaidaAction(id: string, ligado: boolean): Promise<Resultado> {
+  return recusando(async () => {
+    // Checagem de gestor primeiro: gestorDaSessao lança erro cru para quem não é gestor.
+    // A Conta do gestor entra na consulta (admin_geral vê todas): o alvo de outra Conta nem é lido.
+    const conta = await contaDoGestorLogado()
+    const admin = await gestorDaSessao()
+    exigir(recusaDoPedidoNfSaida(ligado))
+    // Id que não é UUID vira "não encontrado", não erro do Postgres na consulta.
+    if (!ehUuid(id)) throw new Recusa(MENSAGEM_NAO_ENCONTRADO)
+    const atual = await cadastroAtual(id, db, conta)
+    // Fora do alcance do sócio e id inexistente recebem a mesma frase: a recusa não revela o outro.
+    if (!atual || !podeGerenciar(admin, atual)) throw new Recusa(MENSAGEM_NAO_ENCONTRADO)
+    exigir(recusaDoAlvoNfSaida(atual.papel))
+    // Mesma função da tela (page.tsx, lojasOndeVale): a liberação vale pelo grupo da loja do alvo.
+    const liberada = atual.lojaId !== null && (await liberadaParaLoja(CHAVE_NF_SAIDA_VENDEDOR, atual.lojaId))
+    if (!liberada) throw new Recusa(MENSAGEM_LIBERACAO_DESLIGADA)
+    if (atual.emiteNfSaida === ligado) return
+    const [alvo] = await db.update(usuarios).set({ emiteNfSaida: ligado })
+      .where(porIdDaConta(id, conta))
+      .returning(colunasAlvo)
+    if (alvo) await registrarPermissao(admin.id, alvo, { acao: ligado ? 'nf_saida_concedida' : 'nf_saida_revogada' })
+    revalidatePath('/admin/usuarios')
+  })
+}

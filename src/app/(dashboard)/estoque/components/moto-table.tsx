@@ -8,6 +8,7 @@ import { VenderButton } from './vender-button'
 import { GarantiaButton } from './garantia-button'
 import { LogisticaButton } from './logistica-button'
 import { NfSaidaProvider, NfSaidaGatilhoLinha } from './nf-saida-contexto'
+import { podeOperarNfSaida } from '../../vendas/papeis-nf-saida'
 import { MontarButton } from './montar-button'
 import { ChegouButton } from './chegou-button'
 import { CancelarReservaButton } from './cancelar-reserva-button'
@@ -92,7 +93,7 @@ export function MotoTable({ motos, demandasComSinal, papel, isVendedor, vendedor
 
   return (
     // O diálogo da NF fica no provider, fora das linhas (ver nf-saida-contexto).
-    <NfSaidaProvider>
+    <NfSaidaProvider podeAdministrar={podeOperarNfSaida(papel)}>
     <Table>
       <TableHeader>
         <TableRow>

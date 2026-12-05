@@ -1,17 +1,22 @@
 import { db } from '@/lib/db'
+import { usuarioOuLojaDaConta } from '@/lib/conta'
 import { usuarios, lojas, grupos } from '@/lib/db/schema'
-import { and, asc, eq, inArray } from 'drizzle-orm'
+import { and, asc, eq, inArray, type SQL } from 'drizzle-orm'
 import { ehGestorDeUsuarios, podeGerenciar, type CadastroGestao, type Gestor } from '@/lib/gestao-usuarios'
 
 type Exec = Pick<typeof db, 'select'>
 
-// Lista de /admin/usuarios recortada pela regra de @/lib/gestao-usuarios (#322). Filtra
-// em memória para não ter uma segunda cópia da regra em SQL: são dezenas de usuários.
+// Lista de /admin/usuarios recortada pela regra de @/lib/gestao-usuarios (#322). A Conta do gestor entra
+// na consulta (AGENTS.md, "Multi-grupo e permissões"); o filtro por grupo segue em memória, para não ter
+// uma segunda cópia da regra em SQL. `conta` null só vale para admin_geral, que vê todas as Contas.
 export async function listarUsuariosGerenciaveis(
   gestor: Pick<Gestor, 'papel' | 'gruposVisiveis'>,
+  conta: string | null,
   exec: Exec = db,
 ) {
   if (!ehGestorDeUsuarios(gestor)) return []
+  // Gestor sem Conta não tem lista: sem o filtro da consulta, veria usuários de qualquer Conta.
+  if (conta === null && gestor.papel !== 'admin_geral') return []
   const todos = await exec
     .select({
       id:       usuarios.id,
@@ -25,6 +30,7 @@ export async function listarUsuariosGerenciaveis(
       gruposAprovacao:         usuarios.gruposAprovacao,
       aprovaPagamentoSensivel: usuarios.aprovaPagamentoSensivel,
       categorizaDespesaBanco:  usuarios.categorizaDespesaBanco,
+      emiteNfSaida:            usuarios.emiteNfSaida,
       gruposAcesso:            usuarios.gruposAcesso,
       ativo:                   usuarios.ativo,
       modulosExtras:           usuarios.modulosExtras,
@@ -37,21 +43,32 @@ export async function listarUsuariosGerenciaveis(
     })
     .from(usuarios)
     .leftJoin(lojas, eq(usuarios.lojaId, lojas.id))
+    .where(conta ? usuarioOuLojaDaConta(conta) : undefined)
     .orderBy(asc(usuarios.nome))
   return todos.filter(u => podeGerenciar(gestor, {
     papel: u.papel, grupoDaLoja: u.grupoDaLojaId, gruposAcesso: u.gruposAcesso ?? [], gruposAprovacao: u.gruposAprovacao ?? [],
   }))
 }
 
+// Registro por id dentro da Conta do gestor: filtro de toda leitura e gravação por id (AGENTS.md, "Multi-grupo").
+// `conta` null só para admin_geral, que vê todas as Contas.
+export function porIdDaConta(id: string, conta: string | null): SQL | undefined {
+  return conta ? and(eq(usuarios.id, id), usuarioOuLojaDaConta(conta)) : eq(usuarios.id, id)
+}
+
 // Estado gravado do alvo, lido no servidor: a tela não decide quem está no alcance.
-export async function cadastroAtual(id: string, exec: Exec = db): Promise<(CadastroGestao & { id: string }) | null> {
+// A Conta do gestor entra no `where`: o registro de outra Conta nem é lido (AGENTS.md, "Multi-grupo").
+// `null` só para admin_geral, que vê todas as Contas.
+export async function cadastroAtual(id: string, exec: Exec, contaId: string | null): Promise<(CadastroGestao & { id: string; emiteNfSaida: boolean; lojaId: string | null }) | null> {
   const [u] = await exec
     .select({
-      id: usuarios.id, papel: usuarios.papel, grupoDaLoja: lojas.grupoId, ativo: usuarios.ativo,
+      id: usuarios.id, papel: usuarios.papel, lojaId: usuarios.lojaId, grupoDaLoja: lojas.grupoId, ativo: usuarios.ativo,
       gruposAcesso: usuarios.gruposAcesso, gruposAprovacao: usuarios.gruposAprovacao, modulosExtras: usuarios.modulosExtras, modulosBloqueados: usuarios.modulosBloqueados,
-      aprovaPagamentoSensivel: usuarios.aprovaPagamentoSensivel, cargoId: usuarios.cargoId,
+      aprovaPagamentoSensivel: usuarios.aprovaPagamentoSensivel, cargoId: usuarios.cargoId, emiteNfSaida: usuarios.emiteNfSaida,
     })
-    .from(usuarios).leftJoin(lojas, eq(usuarios.lojaId, lojas.id)).where(eq(usuarios.id, id)).limit(1)
+    .from(usuarios).leftJoin(lojas, eq(usuarios.lojaId, lojas.id))
+    .where(porIdDaConta(id, contaId))
+    .limit(1)
   if (!u) return null
   return { ...u, gruposAcesso: u.gruposAcesso ?? [], gruposAprovacao: u.gruposAprovacao ?? [], modulosExtras: u.modulosExtras ?? [], modulosBloqueados: u.modulosBloqueados ?? [] }
 }

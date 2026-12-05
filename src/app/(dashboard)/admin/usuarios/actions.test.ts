@@ -29,9 +29,11 @@ let usuariosCriados = 0
 
 mock.module('@/lib/db', { namedExports: { db } })
 mock.module('@/lib/gestor-da-sessao', { namedExports: { gestorDaSessao: async () => ({ id: 'adm', papel: 'admin_socio' }) } })
-mock.module('@/lib/gestao-usuarios', { namedExports: { recusaDaGravacao: () => recusa, podeExcluir: () => geral, categorizaParaGravar: () => false, COM_HISTORICO: 'Este usuário tem histórico no sistema. Desative em vez de excluir.' } })
-mock.module('@/lib/usuarios-gerenciaveis', { namedExports: { cadastroPedido: async () => ({}), cadastroAtual: async () => atual } })
-mock.module('@/lib/grupo', { namedExports: { getGrupoIdDaLoja: async () => 'grupo-a' } })
+mock.module('@/lib/gestao-usuarios', { namedExports: { recusaDaGravacao: () => recusa, podeExcluir: () => geral, categorizaParaGravar: () => false, ehGestorDeUsuarios: () => true, podeGerenciar: () => true, MENSAGEM_NAO_ENCONTRADO: 'Usuário não encontrado', COM_HISTORICO: 'Este usuário tem histórico no sistema. Desative em vez de excluir.' } })
+mock.module('@/lib/usuarios-gerenciaveis', { namedExports: { cadastroPedido: async () => ({}), cadastroAtual: async () => atual, porIdDaConta: () => undefined } })
+mock.module('@/lib/grupo', { namedExports: { getGrupoIdDaLoja: async () => 'grupo-a', contaDoEditor: async () => 'conta-a', UsuarioSemGrupo: class extends Error {} } })
+// Leitura da sessão, só para a Conta do gestor (contaDoGestorLogado): a sessão em si já está no mock do gestor.
+mock.module('@/lib/auth', { namedExports: { getUsuarioLogado: async () => ({ id: 'adm', papel: 'admin_socio', contaId: 'conta-a' }) } })
 let cargoDoCadastro: object = { ok: true, cargoId: null, papelBase: null }
 mock.module('@/lib/cargos', { namedExports: { cargoParaGravar: async () => cargoDoCadastro, nomesDosCargos: async () => ({}) } })
 mock.module('@/lib/log-acoes', { namedExports: { camposDePermissaoAlterados: () => [], registrarAcaoSensivelSemFalhar: async () => {} } })

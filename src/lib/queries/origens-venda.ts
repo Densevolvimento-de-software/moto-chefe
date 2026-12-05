@@ -1,5 +1,5 @@
 import { db } from '@/lib/db'
-import { origensVenda } from '@/lib/db/schema'
+import { grupos, origensVenda } from '@/lib/db/schema'
 import { and, asc, eq } from 'drizzle-orm'
 import type { OrigemParaValidar } from '@/lib/origem-venda'
 
@@ -24,9 +24,13 @@ export async function listarOrigensAtivasDoGrupo(grupoId: string): Promise<Orige
     .orderBy(asc(origensVenda.tipo), asc(origensVenda.ordem), asc(origensVenda.nome))
 }
 
-/** Tudo que `validarOrigemVenda` precisa saber sobre a origem que o formulário mandou. */
+/**
+ * Tudo que `validarOrigemVenda` precisa saber sobre a origem que o formulário mandou. Só enxerga origem da
+ * Conta: origem de outra Conta responde igual a id inexistente (isolamento).
+ */
 export async function buscarOrigemParaValidar(
   origemId: string | null | undefined,
+  contaId: string,
 ): Promise<OrigemParaValidar | undefined> {
   if (!origemId) return undefined
   const [origem] = await db
@@ -37,7 +41,8 @@ export async function buscarOrigemParaValidar(
       pedeDetalhe: origensVenda.pedeDetalhe,
     })
     .from(origensVenda)
-    .where(eq(origensVenda.id, origemId))
+    .innerJoin(grupos, eq(grupos.id, origensVenda.grupoId))
+    .where(and(eq(origensVenda.id, origemId), eq(grupos.contaId, contaId)))
     .limit(1)
   return origem
 }

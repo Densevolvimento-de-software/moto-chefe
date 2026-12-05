@@ -96,14 +96,14 @@ export function recusaDaGravacao(
   depois: CadastroGestao,
 ): string | null {
   // Nem dar nem tirar o papel fabrica por aqui; mesma frase de id inexistente.
-  if (antes?.papel === PAPEL_FABRICA || depois.papel === PAPEL_FABRICA) return 'Usuário não encontrado'
+  if (antes?.papel === PAPEL_FABRICA || depois.papel === PAPEL_FABRICA) return MENSAGEM_NAO_ENCONTRADO
   // Tela liberável só para certos papéis (Entrada: só aux_adm, #488): vale até para o admin_geral.
   const naoLiberavel = depois.modulosExtras.map(id => ITENS.find(i => i.id === id)).find(i => i && !liberavelPara(i, depois.papel))
   if (naoLiberavel) return `${naoLiberavel.label} não pode ser liberada para esta função`
   if (gestor.papel === 'admin_geral') return null
   if (gestor.papel !== 'admin_socio') return 'Sem permissão para gerenciar usuários'
   // Mesma frase de id inexistente: a recusa não revela que o usuário existe fora do alcance.
-  if (antes && !podeGerenciar(gestor, antes)) return 'Usuário não encontrado'
+  if (antes && !podeGerenciar(gestor, antes)) return MENSAGEM_NAO_ENCONTRADO
   // Para a Conta não ficar sem sócio.
   if (antes?.id === gestor.id && (depois.papel !== antes.papel || !depois.ativo)) {
     return 'Você não pode desativar nem trocar o papel de si mesmo'
@@ -191,6 +191,8 @@ export type LimitesDaTela = ReturnType<typeof limitesDaTela>
 
 /** Excluir recusado porque algo aponta para o usuário (venda, estoque, OS, liberação...). */
 export const COM_HISTORICO = 'Este usuário tem histórico no sistema. Desative em vez de excluir.'
+// Mesma frase para id de outra Conta e id inexistente: não revela que o registro existe (AGENTS.md, "Multi-grupo").
+export const MENSAGEM_NAO_ENCONTRADO = 'Usuário não encontrado'
 
 // Excluir apaga o login e esbarra no histórico (vendas, OS) que aponta para o usuário.
 export function podeExcluir(gestor: { papel: string }): boolean {

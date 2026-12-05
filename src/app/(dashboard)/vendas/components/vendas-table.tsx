@@ -10,7 +10,7 @@ import { CancelarVendaButton } from './cancelar-venda-button'
 import { DetalhesVendaDialog } from './detalhes-venda-dialog'
 import { EditarVendaDialog } from './editar-venda-dialog'
 import { NfSaidaVendaDialog, type NfDaVenda } from './nf-saida-venda-dialog'
-import { podeOperarNfSaida } from '../papeis-nf-saida'
+import { podeAcompanharNfNaVenda, podeEmitirNfNaVenda, podeNfSaidaNaVenda, podeOperarNfSaida } from '../papeis-nf-saida'
 import { CartoesVendas, EtapasMini, PainelVenda, SeloChecklist, data, descricaoMoto, type ItemVenda } from './vendas-cartoes'
 import { moeda } from '@/lib/moeda'
 import type { OrigemParaEscolher } from '@/lib/queries/origens-venda'
@@ -36,7 +36,13 @@ type Props = {
   origens: OrigemParaEscolher[]
   /** Desconto por venda. Ausente = sem permissão pra ver, e o desconto não aparece. */
   descontos?: Map<string, DescontoDaVenda>
+  /** Vendas em que o vendedor vê e emite a NF (#535), decididas pela página. Admin não precisa: vê todas. */
+  vendasComNf?: readonly string[]
+  /** Vendas com NF viva de produção da própria Conta (#536): o vendedor não emite outra. Decididas pela página, em lote. */
+  vendasComNfViva?: readonly string[]
 }
+
+const SEM_NF: readonly string[] = []
 
 const botaoGrade = 'flex h-16 w-full flex-col items-center justify-center gap-1 rounded-lg border border-border text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50'
 
@@ -45,19 +51,21 @@ const botaoGrade = 'flex h-16 w-full flex-col items-center justify-center gap-1 
  * larga no topo e as outras numa grade igual, com o cancelar em vermelho no fim. Permissões
  * iguais às da antiga coluna de ações da tabela.
  */
-function AcoesVenda({ v, papel, podeForcar, lojasEditaveis, vendedores, origens, descontos }: Omit<Props, 'vendas'> & { v: VendaComDetalhes }) {
+function AcoesVenda({ v, papel, podeForcar, lojasEditaveis, vendedores, origens, descontos, vendasComNf = SEM_NF, vendasComNfViva = SEM_NF }: Omit<Props, 'vendas'> & { v: VendaComDetalhes }) {
   const podeEditarVenda = lojasEditaveis.has(v.lojaId)
-  const podeEmitirNf    = !v.notaFiscalSaida && podeOperarNfSaida(papel)
+  const podeEmitirNf    = !v.notaFiscalSaida && podeEmitirNfNaVenda(papel, v.id, vendasComNf, vendasComNfViva)
+  const podeAcompanharNf = !v.notaFiscalSaida && podeAcompanharNfNaVenda(papel, v.id, vendasComNf, vendasComNfViva)
   const blocos = 1 + (podeEditarVenda ? 1 : 0) + (podeGarantia.has(papel) ? 1 : 0) + (PAPEIS_QUE_CANCELAM_VENDA.has(papel) ? 1 : 0)
   return (
     <div className="space-y-2">
-      {podeEmitirNf && (
+      {(podeEmitirNf || podeAcompanharNf) && (
         <NfSaidaButton
           motoId={v.motoId}
           descricao={descricaoMoto(v)}
+          podeAdministrar={podeOperarNfSaida(papel)}
           gatilho={abrir => (
             <button type="button" onClick={abrir} className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-primary text-sm font-medium text-primary-foreground hover:bg-primary-hover">
-              <FileText className="size-4" /> Emitir NF de saída
+              <FileText className="size-4" /> {podeEmitirNf ? 'Emitir NF de saída' : 'Acompanhar NF de saída'}
             </button>
           )}
         />
@@ -68,6 +76,8 @@ function AcoesVenda({ v, papel, podeForcar, lojasEditaveis, vendedores, origens,
           papel={papel}
           podeForcar={podeForcar}
           desconto={descontos?.get(v.id)}
+          vendasComNf={vendasComNf}
+          vendasComNfViva={vendasComNfViva}
           gatilho={abrir => <button type="button" onClick={abrir} className={botaoGrade}><Eye className="size-4 text-muted-foreground" /> Detalhes</button>}
         />
         {podeEditarVenda && (
@@ -105,12 +115,11 @@ function AcoesVenda({ v, papel, podeForcar, lojasEditaveis, vendedores, origens,
 }
 
 export function VendasTable(props: Props) {
-  const { vendas, papel, podeForcar, descontos } = props
+  const { vendas, papel, podeForcar, descontos, vendasComNf = SEM_NF } = props
   const [nfAberta, setNfAberta] = useState<NfDaVenda | null>(null)
   // Guarda só o id: depois de uma action, o revalidatePath traz a venda nova e o painel mostra ela.
   const [selecionadaId, setSelecionadaId] = useState<string | null>(null)
   const podeConciliacao = podeGerirConciliacao(papel)
-  const onAbrirNf = podeOperarNfSaida(papel) ? setNfAberta : undefined
 
   const searchParams = useSearchParams()
   const concFiltro = listaDoParametro(searchParams.get('conc') ?? undefined)
@@ -118,6 +127,7 @@ export function VendasTable(props: Props) {
     .map(v => ({
       venda: v,
       status: statusDaVenda(v),
+      podeVerNf: podeNfSaidaNaVenda(papel, v.id, vendasComNf),
     }))
     .filter(({ status }) => concFiltro.length === 0 || concFiltro.includes(status))
   const selecionada = itens.find(i => i.venda.id === selecionadaId)
@@ -126,7 +136,7 @@ export function VendasTable(props: Props) {
   return (
     <>
       <div className="lg:hidden">
-        <CartoesVendas itens={itens} acoes={acoes} onAbrirNf={onAbrirNf} podeConciliacao={podeConciliacao} descontos={descontos} />
+        <CartoesVendas itens={itens} acoes={acoes} onAbrirNf={setNfAberta} podeConciliacao={podeConciliacao} descontos={descontos} />
       </div>
 
       {/* Desktop: tabela enxuta; clicar na linha abre o painel à direita. */}
@@ -193,7 +203,7 @@ export function VendasTable(props: Props) {
               key={selecionada.venda.id}
               item={selecionada}
               acoes={acoes(selecionada.venda)}
-              onAbrirNf={onAbrirNf}
+              onAbrirNf={setNfAberta}
               podeConciliacao={podeConciliacao}
               desconto={descontos?.get(selecionada.venda.id)}
               titulo={<h2 className="text-lg font-semibold">{selecionada.venda.modelo} <span className="font-normal text-muted-foreground">· {selecionada.venda.cor}</span></h2>}
@@ -205,7 +215,7 @@ export function VendasTable(props: Props) {
 
       {/* Fora das linhas: cancelar a NF em produção tira o número da venda, e o
           revalidatePath redesenha a linha sem o botão que abriu o diálogo. */}
-      {nfAberta && <NfSaidaVendaDialog nf={nfAberta} onFechar={() => setNfAberta(null)} />}
+      {nfAberta && <NfSaidaVendaDialog nf={nfAberta} onFechar={() => setNfAberta(null)} podeAdministrar={podeOperarNfSaida(papel)} />}
     </>
   )
 }

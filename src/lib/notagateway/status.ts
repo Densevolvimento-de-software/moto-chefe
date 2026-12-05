@@ -85,6 +85,7 @@ export function reenviaMesmoNumero(n: NotaComMotivo): boolean {
 /**
  * Ao abrir o painel, a última tentativa do ambiente, se recusada: a tela da
  * recusa aparece sem enviar nem consultar de novo (#347). Lista do mais recente.
+ * É a recusa aberta da venda: o servidor do vendedor usa esta mesma função (#535).
  */
 export function recusaParaAbrir<N extends NotaComMotivo & { ambiente: string }>(notas: N[], ambiente: string): N | null {
   const ultima = notas.find(n => n.ambiente === ambiente)

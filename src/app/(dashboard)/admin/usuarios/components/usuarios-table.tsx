@@ -9,7 +9,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { criarUsuarioAction, editarUsuarioAction, excluirUsuarioAction, alternarAtivoUsuarioAction } from '../actions'
+import { criarUsuarioAction, editarUsuarioAction, excluirUsuarioAction, alternarAtivoUsuarioAction, concederNfSaidaAction } from '../actions'
+import { podeReceberPermissaoNfSaida } from '@/lib/nf-saida-vendedor'
+import { mensagemDeFalhaDeChamada } from '@/lib/falha-sem-resposta'
 import { ModulosPicker } from './modulos-picker'
 import { CargosDialog, type CargoDaConta } from './cargos-dialog'
 import { cargosDoAlvo } from '@/lib/cargos-opcoes'
@@ -48,6 +50,9 @@ type Usuario = {
   modulosBloqueados: string[]
   cargoId: string | null
   contaId: string | null
+  emiteNfSaida: boolean
+  /** O grupo da loja do usuário liberou a permissão de NF de saída (ADR-0024). */
+  nfSaidaLiberada: boolean
 }
 
 type DadosForm = {
@@ -149,6 +154,25 @@ function FormUsuario({
   const [modulosBloqueados, setModulosBloqueados] = useState<string[]>(inicial?.modulosBloqueados ?? [])
   const [cargoId, setCargoId] = useState(inicial?.cargoId ?? '')
   const [gruposLiberados, setGruposLiberados] = useState<string[]>(liberadosIniciais)
+  const [emiteNf, setEmiteNf] = useState(inicial?.emiteNfSaida ?? false)
+  const [enviandoNf, setEnviandoNf] = useState(false)
+  const [erroNf, setErroNf] = useState<string | null>(null)
+  // Concessão grava na hora (ação própria, #533). Em recusa ou falha o estado fica como estava e o aviso aparece no diálogo.
+  async function alternarNfSaida() {
+    if (!inicial?.id) return
+    const ligado = !emiteNf
+    setEnviandoNf(true)
+    setErroNf(null)
+    try {
+      const r = await concederNfSaidaAction(inicial.id, ligado)
+      if (r.ok) setEmiteNf(ligado)
+      else setErroNf(r.erro)
+    } catch (e) {
+      setErroNf(mensagemDeFalhaDeChamada(e))
+    } finally {
+      setEnviandoNf(false)
+    }
+  }
   const cargos = cargosDoAlvo(todosCargos, inicial?.contaId ?? null, contaAtiva)
   const diferenca = diferencaDaFuncao(papel, inicial?.papeisExtras ?? [], modulosExtras, modulosBloqueados, IDS_MODULOS)
 
@@ -217,7 +241,20 @@ function FormUsuario({
     })
   }
 
-  const caixa = (marcado: boolean, onChange: () => void, rotulo: React.ReactNode, travado = false) => (
+  // `bloco`: o label inteiro vira o destaque com descrição e aviso de erro (NF de saída, #533). O bloco é a área de toque (44 px no celular).
+  const caixa = (marcado: boolean, onChange: () => void, rotulo: React.ReactNode, travado = false,
+    bloco?: { descricao: string; erro?: string | null }) => bloco ? (
+    <>
+      <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-md border border-border bg-muted p-3 text-sm">
+        <input type="checkbox" className="mt-0.5 size-4 accent-primary" checked={marcado} disabled={travado} onChange={onChange} />
+        <span>
+          <span className="font-semibold">{rotulo}</span>
+          <span className="block text-xs text-muted-foreground">{bloco.descricao}</span>
+        </span>
+      </label>
+      {bloco.erro && <p role="alert" className="mt-2 text-sm text-destructive">{bloco.erro}</p>}
+    </>
+  ) : (
     <label className="flex items-center gap-2 py-1 text-sm">
       <input type="checkbox" className="size-4 accent-primary" checked={marcado} disabled={travado} onChange={onChange} />
       <span className={travado ? 'text-muted-foreground' : ''}>{rotulo}</span>
@@ -275,6 +312,15 @@ function FormUsuario({
                 <option value="">{cargos.length ? 'Selecione o cargo' : 'Crie um cargo no botão Cargos'}</option>
                 {cargos.map(c => <option key={c.id} value={c.id}>{c.nome}</option>)}
               </select>
+            </div>
+          )}
+          {/* Pelo papel gravado: é ele que a action confere; a função trocada no formulário ainda não vale. */}
+          {podeReceberPermissaoNfSaida(inicial?.papel ?? '') && inicial?.nfSaidaLiberada && (
+            <div className="sm:col-span-2">
+              {caixa(emiteNf, alternarNfSaida, 'Pode emitir a NF de saída', enviandoNf, {
+                descricao: 'Conclui a venda e emite a NF, como a administração da loja. Cancelar, carta de correção e inutilizar continuam com a administração.',
+                erro: erroNf,
+              })}
             </div>
           )}
           <div className="space-y-1.5 sm:col-span-2">

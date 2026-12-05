@@ -222,6 +222,8 @@ export const usuarios = pgTable('usuarios', {
   aprovaPagamentoSensivel: boolean('aprova_pagamento_sensivel').notNull().default(false),
   // Categoriza as saídas do banco em /despesas (#149). Só o admin_geral liga, em /admin/usuarios.
   categorizaDespesaBanco: boolean('categoriza_despesa_banco').notNull().default(false),
+  // Permissão de NF de saída por vendedor (ADR-0024, #533). Só a ação de concessão grava; o cadastro não.
+  emiteNfSaida: boolean('emite_nf_saida').notNull().default(false),
   // Grupos EXTRAS que este usuário pode ESCOLHER no seletor de empresa (além do
   // grupo da própria loja). Coluna separada de grupos_aprovacao de propósito:
   // aprovar pagamento num grupo e enxergar/trocar para aquele grupo são coisas

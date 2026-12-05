@@ -2,6 +2,7 @@ import { eq } from 'drizzle-orm'
 import { db } from './db'
 import { liberacoesGradual, liberacoesGradualGrupos, lojas } from './db/schema'
 import type { ChaveLiberacao } from './liberacao-gradual-lista'
+import { lojasOndeVale } from './lojas-onde-vale'
 import { JANELA_LIBERACOES_MS, liberadaNoGrupo, montarLinhas, type LinhaDoBanco, type LinhaLiberacao } from './liberacao-gradual-regra'
 
 export { JANELA_LIBERACOES_MS }
@@ -63,4 +64,9 @@ export async function liberadaParaLoja(chave: ChaveLiberacao, lojaId: string, ag
 export function zerarMemoriaDasLiberacoes(): void {
   memoria.geracao += 1
   memoria.foto = null
+}
+
+/** Lojas (das dadas) em que a liberação da chave vale: uma consulta por loja distinta. */
+export function lojasOndeChaveVale(chave: ChaveLiberacao, lojaIds: string[]): Promise<Set<string>> {
+  return lojasOndeVale(lojaIds, id => liberadaParaLoja(chave, id))
 }
