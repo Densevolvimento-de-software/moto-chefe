@@ -11,7 +11,7 @@ import { getUsuarioLogado } from '@/lib/auth'
 import { liberadaParaLoja } from '@/lib/liberacao-gradual'
 import { MENSAGEM_LIBERACAO_DESLIGADA } from '@/lib/liberacao-gradual-regra'
 import { CHAVE_NF_SAIDA_VENDEDOR } from '@/lib/liberacao-gradual-lista'
-import { recusaDoAlvoNfSaida, recusaDoPedidoNfSaida } from '@/lib/nf-saida-vendedor'
+import { recusaDoAlvoNfSaida, recusaDoPedidoNfSaida, trocouLojaOuPapel } from '@/lib/nf-saida-vendedor'
 import { ehUuid } from '@/lib/uuid'
 import { cadastroAtual, cadastroPedido, porIdDaConta } from '@/lib/usuarios-gerenciaveis'
 import { cargoParaGravar, nomesDosCargos } from '@/lib/cargos'
@@ -66,6 +66,15 @@ async function registrarPermissao(adminId: string, alvo: Alvo, detalhe: Record<s
   })
 }
 
+/**
+ * Saiu de uma Conta para outra: o admin da Conta antiga também precisa ver a mudança (#534).
+ * Cada Conta recebe o detalhe do próprio lado: nome de cargo de outra Conta não entra no log (#616).
+ */
+async function registrarNasContas(adminId: string, antes: Alvo, depois: Alvo, detalheDe: (lado: Alvo) => Promise<Record<string, unknown>>) {
+  await registrarPermissao(adminId, depois, await detalheDe(depois))
+  if (antes.contaId !== depois.contaId) await registrarPermissao(adminId, antes, await detalheDe(antes))
+}
+
 const colunasAlvo = { id: usuarios.id, nome: usuarios.nome, lojaId: usuarios.lojaId, contaId: usuarios.contaId }
 
 const colunasPermissao = {
@@ -73,6 +82,7 @@ const colunasPermissao = {
   papel: usuarios.papel, gruposAcesso: usuarios.gruposAcesso, gruposAprovacao: usuarios.gruposAprovacao,
   aprovaPagamentoSensivel: usuarios.aprovaPagamentoSensivel,
   categorizaDespesaBanco: usuarios.categorizaDespesaBanco,
+  emiteNfSaida: usuarios.emiteNfSaida,
   modulosExtras: usuarios.modulosExtras, modulosBloqueados: usuarios.modulosBloqueados,
   cargoId: usuarios.cargoId,
 }
@@ -276,6 +286,7 @@ export async function editarUsuarioAction(id: string, dados: {
     // Senha trocada pelo sócio vale como a inicial: o usuário troca no próximo login. Na
     // mesma transação da senha, para não sobrar senha nova sem a troca obrigatória.
     const forcarTroca = admin.papel === 'admin_socio' && id !== admin.id
+    const trocou = trocouLojaOuPapel(atual, { papel: dados.papel, lojaId: dados.lojaId })
     let liberacao: MudancaLiberacao | null = null
     // Cadastro, liberações e conferência da aprovação numa transação: recusa em qualquer um
     // desfaz tudo, sem liberação gravada pela metade.
@@ -295,6 +306,9 @@ export async function editarUsuarioAction(id: string, dados: {
         modulosExtras:     filtrarIdsValidos(dados.modulosExtras),
         modulosBloqueados: filtrarIdsValidos(dados.modulosBloqueados),
         cargoId: cargo.cargoId,
+        // Troca de loja ou papel zera a permissão de NF de saída; o pedido não consegue mantê-la (#534).
+        // Sem troca, a coluna não entra no set: concessão ou revogação feita depois da leitura de `atual` fica.
+        ...(trocou ? { emiteNfSaida: false } : {}),
       }).where(porIdDaConta(id, conta))
 
       if (dados.novaSenha?.trim()) {
@@ -330,11 +344,13 @@ export async function editarUsuarioAction(id: string, dados: {
     const [depois] = await db.select(colunasPermissao).from(usuarios).where(porIdDaConta(id, conta)).limit(1)
     const campos = antes && depois ? camposDePermissaoAlterados(permissoesDe(antes), permissoesDe(depois)) : []
     if (campos.length) {
-      const detalhe = detalheDaMudancaDePermissao(permissoesDe(antes), permissoesDe(depois), campos, await nomesDosCargos(db, [antes.contaId, depois.contaId], [antes.cargoId, depois.cargoId]))
-      await registrarPermissao(admin.id, depois, detalhe)
-      // Saiu de uma Conta para outra: o admin da Conta antiga também precisa ver.
-      if (antes.contaId !== depois.contaId) await registrarPermissao(admin.id, antes, detalhe)
+      // `nomesDosCargos` filtra pela Conta do lado: o cargo da outra Conta fica de fora do detalhe.
+      const detalheDe = async (lado: Alvo) => detalheDaMudancaDePermissao(permissoesDe(antes), permissoesDe(depois), campos,
+        await nomesDosCargos(db, [lado.contaId], [antes.cargoId, depois.cargoId]))
+      await registrarNasContas(admin.id, antes, depois, detalheDe)
     }
+    // Perda da permissão de NF de saída pela troca: rastro próprio, além da troca em si.
+    if (trocou && antes && depois && antes.emiteNfSaida) await registrarNasContas(admin.id, antes, depois, async () => ({ acao: 'nf_saida_revogada' }))
 
     revalidatePath('/admin/usuarios')
   })
@@ -404,8 +420,8 @@ async function registrarLiberacoes(adminId: string, id: string, conta: string | 
 }
 
 
-// Concede ou revoga a permissão de NF de saída (ADR-0024, #533). Ação própria: a edição do cadastro não grava esta
-// coluna. Login e papel são conferidos antes de ler o alvo.
+// Concede ou revoga a permissão de NF de saída (ADR-0024, #533). Ação própria: a edição do cadastro só zera esta
+// coluna numa troca de loja ou papel (#534). Login e papel são conferidos antes de ler o alvo.
 export async function concederNfSaidaAction(id: string, ligado: boolean): Promise<Resultado> {
   return recusando(async () => {
     // Checagem de gestor primeiro: gestorDaSessao lança erro cru para quem não é gestor.
