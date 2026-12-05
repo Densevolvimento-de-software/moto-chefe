@@ -7,7 +7,7 @@ import { desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
 import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
 import { MENSAGEM_LIBERACAO_DESLIGADA } from '@/lib/liberacao-gradual-regra'
 import { SEM_VENDA } from '@/lib/renave-da-moto'
-import { RENAVE_VALIDO } from '@/test/renave-valido'
+import { RENAVE_COMPLETO_FATURAMENTO_DIRETO } from '@/test/renave-completo'
 import type { CorrecaoNf } from '@/lib/notagateway/correcao'
 import type { DadosRenave } from '@/lib/notagateway/veiculo'
 import { transporteDoComprador, type DadosTransporte } from '@/lib/notagateway/transporte'
@@ -16,6 +16,8 @@ import { telaDaRecusa } from '@/lib/notagateway/recusa'
 import { idExternoNfe } from '@/lib/notagateway/venda'
 
 const CHAVE = 'nf_saida_vendedor'
+/** O RENAVE de teste: o de faturamento direto troca só a operação, que a venda concessionária não pede transporte para gravar. */
+const RENAVE_DE_TESTE: DadosRenave = { ...RENAVE_COMPLETO_FATURAMENTO_DIRETO, tipoOperacao: 'VendaConcessionaria' }
 /** Grupos com a função liberada neste arquivo: `ligarLiberacao` troca a lista inteira, então ela acumula aqui. */
 const gruposComChave = new Set<string>()
 
@@ -1081,7 +1083,7 @@ test('#536 emitir: NF viva de outra Conta que entra entre a leitura da própria 
 })
 
 // Rodada 3 da revisão: a prévia e a lista de notas do vendedor só mostram as NF da própria Conta.
-test('#536 prévia: NF de outra Conta em qualquer status não aparece ao vendedor, nem na prévia nem na lista de notas', async () => {
+test('#536 prévia: NF de outra Conta em Enviando, Negada, Cancelada ou Descartada não aparece ao vendedor, nem na prévia nem na lista de notas', async () => {
   for (const status of ['Enviando', 'Negada', 'Cancelada', 'Descartada']) {
     const f = await cenario()
     await ligarChave(f.grupoId)
@@ -1173,6 +1175,21 @@ test('reenvio com o log da ação falhando: a NF recusada segue Negada, nada sai
   assert.equal(await notasGravadas(f.saleId), 1, 'não cria linha nova')
 })
 
+// Caminho feliz com o mesmo RENAVE do teste de falha: prova que a validação deixa a ação chegar à gravação.
+test('RENAVE válido na emissão de ciclomotor: a NF vai à Nota Gateway e a moto ganha o RENAVE', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  await db.execute(sql`update modelos set categoria = 'ciclomotor' where id = (select modelo_id from motos where id = ${f.motoId})`)
+  logado(f.vendedorId)
+  const { payloads } = network()
+  const r = await actions.transmitirNfePropriaAction(f.motoId, RENAVE_DE_TESTE, undefined, null, null, null)
+  assert.equal(r.ok, true, JSON.stringify(r))
+  assert.equal(payloads.length, 1, 'a NF vai à Nota Gateway')
+  assert.equal(await notasGravadas(f.saleId), 1, 'a NF fica gravada')
+  const renaves = await execRows(sql`select moto_id from motos_renave where moto_id = ${f.motoId}`)
+  assert.equal(renaves.length, 1, 'a moto ganha o RENAVE')
+})
+
 // A NF e o RENAVE gravam na mesma transação: falha do RENAVE depois do INSERT não deixa NF pendente nem envia.
 test('RENAVE que falha depois do INSERT: nenhuma NF fica pendente, nada sai para a Nota Gateway e a moto não ganha RENAVE', async () => {
   const f = await cenario()
@@ -1182,7 +1199,7 @@ test('RENAVE que falha depois do INSERT: nenhuma NF fica pendente, nada sai para
   const { payloads } = network()
   const desfazer = await falharInsertQuando('motos_renave', `new.moto_id = '${f.motoId}'`)
   try {
-    const r = await actions.transmitirNfePropriaAction(f.motoId, RENAVE_VALIDO, undefined, null, null, null)
+    const r = await actions.transmitirNfePropriaAction(f.motoId, RENAVE_DE_TESTE, undefined, null, null, null)
     assert.equal(r.ok, false, `a ação recusa: ${JSON.stringify(r)}`)
   } finally {
     await desfazer()
@@ -1232,7 +1249,7 @@ test('#536 emitir: ciclomotor com RENAVE válido e NF viva alheia que barra o IN
   const vercelEnvAntes = process.env.VERCEL_ENV
   process.env.VERCEL_ENV = 'production'
   try {
-    const r = await actions.transmitirNfePropriaAction(f.motoId, RENAVE_VALIDO, undefined, null, null, null)
+    const r = await actions.transmitirNfePropriaAction(f.motoId, RENAVE_DE_TESTE, undefined, null, null, null)
     assert.equal(erroDe(r), 'Não foi possível emitir a NF desta venda. Peça à administração.')
     assert.equal(payloads.length, 0, 'nada segue para a Nota Gateway')
     const renaves = await execRows(sql`select moto_id from motos_renave where moto_id = ${f.motoId}`)
