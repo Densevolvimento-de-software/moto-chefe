@@ -819,7 +819,7 @@ export async function transmitirNfePropriaAction(
       })
     } catch (err) {
       // Colisão com uma NF que o vendedor não vê (de outra Conta, viva que chegou depois da leitura, ou com o mesmo id de envio):
-      // o banco barra o INSERT antes de qualquer envio à Nota Gateway. A frase é a genérica; o erro cru do banco não sai (#536).
+      // o banco barra o INSERT antes de qualquer envio à Nota Gateway. Nessa colisão a frase é a genérica (#536); outro erro segue para o throw, como antes.
       const indice = indiceDeUnicidade(err)
       if (filtroDaConta && indice && INDICES_DE_COLISAO_DA_NF.includes(indice)) return { ok: false, error: MENSAGEM_NAO_EMITE_NA_VENDA }
       if (err instanceof RecusaUsuario) return { ok: false, error: err.message }
