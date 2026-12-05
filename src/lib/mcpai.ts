@@ -185,7 +185,13 @@ async function buscarSaldosAoVivo(url: string, sessionId: string | null, ids: st
   }
 
   const faltando = ids.filter(id => !saldos.has(id))
-  if (faltando.length > 0) agendar(() => forcarSyncContas(url, sessionId, faltando))
+  if (faltando.length > 0) {
+    agendar(async () => {
+      const tSync = agora()
+      await forcarSyncContas(url, sessionId, faltando)
+      logTempo({ origem: 'bancos', etapa: 'force_sync', ms: decorrido(tSync), contas: faltando.length })
+    })
+  }
 
   return saldos
 }
