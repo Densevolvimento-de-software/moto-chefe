@@ -227,6 +227,41 @@ test('pedido forjado: cliente de outra Conta e argumentos a mais não gravam nad
   assert.deepEqual(await estadoDo(pedidoId, motoId), { pedido: 'pendente', vendas: 0 })
 })
 
+// Preço mínimo PIX do modelo da moto no grupo, com a tabela de taxas que a precificação exige. Limpo no fim do teste.
+async function comPrecoMinimo(grupoId: string, minimo: string, teste: () => Promise<void>) {
+  await execRows(sql`insert into configuracao_taxas (grupo_id, taxas_cartao) values (${grupoId}, '{}')`)
+  await execRows(sql`insert into precificacao (grupo_id, nome, valor_minimo, ativo) values (${grupoId}, ${P}, ${minimo}, true)`)
+  try {
+    await teste()
+  } finally {
+    await execRows(sql`delete from precificacao where grupo_id = ${grupoId} and nome = ${P}`)
+    await execRows(sql`delete from configuracao_taxas where grupo_id = ${grupoId}`)
+  }
+}
+
+test('vendedor com a permissão e o grupo liberado, PIX de R$ 0,01 abaixo do mínimo: recusa com a frase de pedir aprovação; pedido pendente e sem venda', async () => {
+  await ligarLiberacao(db, CHAVE_NF_SAIDA_VENDEDOR, 'escolhidos', [w.a.grupoId])
+  idDaSessao = w.vendedorCom
+  const { motoId, pedidoId } = await pedidoDaLoja(w.a.lojaId, w.vendedorCom)
+  await comPrecoMinimo(w.a.grupoId, '5000', async () => {
+    const r = await acoes.efetivarVendaAction(pedidoId, 'Cliente ' + P, CPF, '0.01', 'pix', undefined, w.origemA)
+    assert.equal(r.ok, false)
+    assert.match(JSON.stringify(r), /Valor abaixo do mínimo: líquido estimado R\$\s0,01, mínimo PIX R\$\s5\.000,00\. Peça aprovação/)
+    assert.deepEqual(await estadoDo(pedidoId, motoId), { pedido: 'pendente', vendas: 0 })
+  })
+})
+
+test('vendedor com a permissão e o grupo liberado, PIX acima do mínimo: conclui (guarda da regra de mínimo)', async () => {
+  await ligarLiberacao(db, CHAVE_NF_SAIDA_VENDEDOR, 'escolhidos', [w.a.grupoId])
+  idDaSessao = w.vendedorCom
+  const { motoId, pedidoId } = await pedidoDaLoja(w.a.lojaId, w.vendedorCom)
+  await comPrecoMinimo(w.a.grupoId, '5000', async () => {
+    const r = await acoes.efetivarVendaAction(pedidoId, 'Cliente ' + P, CPF, '6000', 'pix', undefined, w.origemA)
+    assert.equal(r.ok, true, JSON.stringify(r))
+    assert.deepEqual(await estadoDo(pedidoId, motoId), { pedido: 'efetivado', vendas: 1 })
+  })
+})
+
 test('mecânico não conclui a venda, mesmo com o grupo liberado; pedido segue pendente', async () => {
   await ligarLiberacao(db, CHAVE_NF_SAIDA_VENDEDOR, 'escolhidos', [w.a.grupoId])
   idDaSessao = w.mecanico
