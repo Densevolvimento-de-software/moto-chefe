@@ -2,7 +2,7 @@
 // loja, com o grupo liberado (#545). Decide o servidor: papel e permissão, liberação do grupo da loja do pedido, loja
 // do vendedor, origem do grupo do pedido, pagamento sensível. Pedido e origem de outra Conta recebem a mesma frase
 // que o id inexistente, no caminho do vendedor.
-// Fronteira de fora mockada: sessão (lida da linha do usuário a cada ação), next/cache, Kommo e WhatsApp.
+// Fronteira de fora mockada: getUsuarioLogado (lê a linha do usuário no banco a cada chamada), next/cache, Kommo e WhatsApp.
 import { after, before, beforeEach, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -10,6 +10,7 @@ import { sql } from 'drizzle-orm'
 import { apagarContasSemeadas, semearContaBase, semearGrupo, semearLoja, semearModelo, semearUsuario, type Base } from '@/test/semear-conta'
 import { desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
 import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
+import { CHAVE_NF_SAIDA_VENDEDOR } from '@/lib/liberacao-gradual-lista'
 import { lerLinhaDoUsuario } from '@/test/sessao'
 
 const url = process.env.TEST_DATABASE_URL
@@ -20,7 +21,6 @@ if (!['localhost', '127.0.0.1'].includes(new URL(url).hostname)) {
 process.env.DATABASE_URL = url
 
 const P = 'VEN545'
-const CHAVE = 'nf_saida_vendedor'
 const CPF = '52998224725'
 const MSG_SEM_PERMISSAO = 'Sem permissão para efetivar venda'
 const MSG_NAO_ENCONTRADO = 'Pedido não encontrado'
@@ -36,7 +36,8 @@ let idDaSessao = ''
 
 let execRows: Db['execRows']
 
-// Lê a linha do usuário a cada chamada de ação, como o servidor, em vez de copiar a sessão do teste.
+// getUsuarioLogado mockado: cada chamada lê no banco as colunas de permissão e de Conta e devolve grupoLiberado nulo.
+// Não reproduz a sessão real.
 async function lerUsuario(id: string) {
   return { ...(await lerLinhaDoUsuario(execRows, id)), grupoLiberado: null }
 }
@@ -83,7 +84,7 @@ before(async () => {
 })
 
 after(async () => {
-  await desligarLiberacao(db, CHAVE)
+  await desligarLiberacao(db, CHAVE_NF_SAIDA_VENDEDOR)
   await soltarTrava()
   const daSemente = sql`(select id from motos where chassi like ${'V545%'})`
   for (const t of ['vendas', 'historico_estoque', 'aprovacoes_venda', 'pedidos_venda']) {
@@ -99,7 +100,7 @@ after(async () => {
 })
 
 // Liberação zerada antes de cada teste: cada um liga só o que precisa.
-beforeEach(async () => { await desligarLiberacao(db, CHAVE) })
+beforeEach(async () => { await desligarLiberacao(db, CHAVE_NF_SAIDA_VENDEDOR) })
 
 async function pedidoDaLoja(lojaId: string, vendedorId: string) {
   const chassi = ('V545' + randomUUID().replace(/-/g, '')).slice(0, 17).toUpperCase()
@@ -118,7 +119,7 @@ const efetivar = (pedidoId: string, origemId = w.origemA) =>
   acoes.efetivarVendaAction(pedidoId, 'Cliente ' + P, CPF, '1000', 'pix', undefined, origemId)
 
 test('vendedor com a permissão e o grupo liberado conclui o pedido da própria loja: pedido efetivado e venda gravada', async () => {
-  await ligarLiberacao(db, CHAVE, 'escolhidos', [w.a.grupoId])
+  await ligarLiberacao(db, CHAVE_NF_SAIDA_VENDEDOR, 'escolhidos', [w.a.grupoId])
   idDaSessao = w.vendedorCom
   const { motoId, pedidoId } = await pedidoDaLoja(w.a.lojaId, w.vendedorCom)
   const r = await efetivar(pedidoId)
@@ -127,7 +128,7 @@ test('vendedor com a permissão e o grupo liberado conclui o pedido da própria 
 })
 
 test('vendedor sem a permissão recusa, mesmo com o grupo liberado; pedido segue pendente e sem venda', async () => {
-  await ligarLiberacao(db, CHAVE, 'escolhidos', [w.a.grupoId])
+  await ligarLiberacao(db, CHAVE_NF_SAIDA_VENDEDOR, 'escolhidos', [w.a.grupoId])
   idDaSessao = w.vendedorSem
   const { motoId, pedidoId } = await pedidoDaLoja(w.a.lojaId, w.vendedorSem)
   assert.deepEqual(await efetivar(pedidoId), { ok: false, erro: MSG_SEM_PERMISSAO })
@@ -142,7 +143,7 @@ test('vendedor com a permissão, grupo sem a liberação: recusa; pedido segue p
 })
 
 test('vendedor com a permissão e o grupo liberado, pedido de outra loja do mesmo grupo: recusa; pedido segue pendente', async () => {
-  await ligarLiberacao(db, CHAVE, 'escolhidos', [w.a.grupoId])
+  await ligarLiberacao(db, CHAVE_NF_SAIDA_VENDEDOR, 'escolhidos', [w.a.grupoId])
   idDaSessao = w.vendedorCom
   const { motoId, pedidoId } = await pedidoDaLoja(w.lojaIrma, w.vendedorCom)
   assert.deepEqual(await efetivar(pedidoId), { ok: false, erro: MSG_SEM_PERMISSAO })
@@ -150,7 +151,7 @@ test('vendedor com a permissão e o grupo liberado, pedido de outra loja do mesm
 })
 
 test('liberado só o grupo irmão da mesma Conta: pedido da loja A recusado; pedido segue pendente', async () => {
-  await ligarLiberacao(db, CHAVE, 'escolhidos', [w.grupoIrmao])
+  await ligarLiberacao(db, CHAVE_NF_SAIDA_VENDEDOR, 'escolhidos', [w.grupoIrmao])
   idDaSessao = w.vendedorCom
   const { motoId, pedidoId } = await pedidoDaLoja(w.a.lojaId, w.vendedorCom)
   assert.deepEqual(await efetivar(pedidoId), { ok: false, erro: MSG_SEM_PERMISSAO })
@@ -158,7 +159,7 @@ test('liberado só o grupo irmão da mesma Conta: pedido da loja A recusado; ped
 })
 
 test('pedido de outra Conta para o vendedor da permissão: "Pedido não encontrado", igual ao id inexistente; nada gravado', async () => {
-  await ligarLiberacao(db, CHAVE, 'escolhidos', [w.a.grupoId])
+  await ligarLiberacao(db, CHAVE_NF_SAIDA_VENDEDOR, 'escolhidos', [w.a.grupoId])
   idDaSessao = w.vendedorCom
   const deOutra = await pedidoDaLoja(w.b.lojaId, w.auxB)
   assert.deepEqual(await efetivar(deOutra.pedidoId), { ok: false, erro: MSG_NAO_ENCONTRADO })
@@ -167,7 +168,7 @@ test('pedido de outra Conta para o vendedor da permissão: "Pedido não encontra
 })
 
 test('vendedor com a permissão e o grupo liberado, origem de outro grupo da Conta: recusa pela origem; pedido segue pendente', async () => {
-  await ligarLiberacao(db, CHAVE, 'escolhidos', [w.a.grupoId])
+  await ligarLiberacao(db, CHAVE_NF_SAIDA_VENDEDOR, 'escolhidos', [w.a.grupoId])
   idDaSessao = w.vendedorCom
   const { motoId, pedidoId } = await pedidoDaLoja(w.a.lojaId, w.vendedorCom)
   assert.deepEqual(await efetivar(pedidoId, w.origemDoGrupoIrmao), { ok: false, erro: MSG_ORIGEM_OUTRO_GRUPO })
@@ -175,7 +176,7 @@ test('vendedor com a permissão e o grupo liberado, origem de outro grupo da Con
 })
 
 test('origem de outra Conta, ativa ou não, e id inexistente recebem a mesma frase; nada gravado', async () => {
-  await ligarLiberacao(db, CHAVE, 'escolhidos', [w.a.grupoId])
+  await ligarLiberacao(db, CHAVE_NF_SAIDA_VENDEDOR, 'escolhidos', [w.a.grupoId])
   idDaSessao = w.vendedorCom
   const { motoId, pedidoId } = await pedidoDaLoja(w.a.lojaId, w.vendedorCom)
   for (const origemId of [w.origemDaContaB, w.origemInativaDaContaB, randomUUID()]) {
@@ -185,7 +186,7 @@ test('origem de outra Conta, ativa ou não, e id inexistente recebem a mesma fra
 })
 
 test('vendedor com a permissão e o grupo liberado, pagamento por transferência: segue pedindo aprovação; pedido pendente', async () => {
-  await ligarLiberacao(db, CHAVE, 'escolhidos', [w.a.grupoId])
+  await ligarLiberacao(db, CHAVE_NF_SAIDA_VENDEDOR, 'escolhidos', [w.a.grupoId])
   idDaSessao = w.vendedorCom
   const { motoId, pedidoId } = await pedidoDaLoja(w.a.lojaId, w.vendedorCom)
   const r = await acoes.efetivarVendaAction(pedidoId, 'Cliente ' + P, CPF, '1000', 'transferencia', undefined, w.origemA)
@@ -212,8 +213,8 @@ test('aux_adm conclui o pedido de loja irmã do mesmo grupo: efetivado e venda g
   assert.deepEqual(await estadoDo(pedidoId, motoId), { pedido: 'efetivado', vendas: 1 })
 })
 
-test('pedido forjado: cliente de outra Conta e argumentos a mais não gravam nada; frase do cliente inexistente', async () => {
-  await ligarLiberacao(db, CHAVE, 'escolhidos', [w.a.grupoId])
+test('pedido forjado: cliente de outra Conta e argumentos a mais não gravam nada; cliente inexistente recebe a mesma frase', async () => {
+  await ligarLiberacao(db, CHAVE_NF_SAIDA_VENDEDOR, 'escolhidos', [w.a.grupoId])
   idDaSessao = w.vendedorCom
   const { motoId, pedidoId } = await pedidoDaLoja(w.a.lojaId, w.vendedorCom)
   const [clienteDeB] = await execRows(sql`insert into clientes (nome, cpf_cnpj, conta_id) values ('Cliente de outra Conta ' || ${P}, '99988877766', ${w.b.contaId}) returning id`)
@@ -221,11 +222,13 @@ test('pedido forjado: cliente de outra Conta e argumentos a mais não gravam nad
   const forjado = acoes.efetivarVendaAction as unknown as (...a: unknown[]) => Promise<unknown>
   const r = await forjado(pedidoId, 'Cliente ' + P, CPF, '1000', 'pix', clienteDeB.id, w.origemA, undefined, w.lojaIrma, w.b.contaId, w.b.grupoId)
   assert.deepEqual(r, { ok: false, erro: 'Cliente não encontrado' })
+  const inexistente = await forjado(pedidoId, 'Cliente ' + P, CPF, '1000', 'pix', randomUUID(), w.origemA)
+  assert.deepEqual(inexistente, { ok: false, erro: 'Cliente não encontrado' })
   assert.deepEqual(await estadoDo(pedidoId, motoId), { pedido: 'pendente', vendas: 0 })
 })
 
 test('mecânico não conclui a venda, mesmo com o grupo liberado; pedido segue pendente', async () => {
-  await ligarLiberacao(db, CHAVE, 'escolhidos', [w.a.grupoId])
+  await ligarLiberacao(db, CHAVE_NF_SAIDA_VENDEDOR, 'escolhidos', [w.a.grupoId])
   idDaSessao = w.mecanico
   const { motoId, pedidoId } = await pedidoDaLoja(w.a.lojaId, w.vendedorCom)
   assert.deepEqual(await efetivar(pedidoId), { ok: false, erro: MSG_SEM_PERMISSAO })

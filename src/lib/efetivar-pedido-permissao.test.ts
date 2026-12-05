@@ -16,7 +16,7 @@ test('sócio e admin geral concluem pedido de qualquer loja, sem liberação', (
   }
 })
 
-test('aux_adm conclui pedido de qualquer loja que a consulta trouxe, como na dev (a Conta e o grupo limitam)', () => {
+test('aux_adm: a regra aceita a loja do pedido sem comparar com a do usuário', () => {
   assert.equal(podeEfetivarPedido(auxDaLojaA, LOJA_A, NENHUMA), true)
   assert.equal(podeEfetivarPedido(auxDaLojaA, LOJA_B, NENHUMA), true)
 })
