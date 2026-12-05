@@ -251,6 +251,17 @@ test('vendedor com a permissão e o grupo liberado, PIX de R$ 0,01 abaixo do mí
   })
 })
 
+test('vendedor com a permissão e o grupo liberado, cartão de crédito sem parcelas com mínimo: recusa com a frase de a administração concluir; pedido pendente', async () => {
+  await ligarLiberacao(db, CHAVE_NF_SAIDA_VENDEDOR, 'escolhidos', [w.a.grupoId])
+  idDaSessao = w.vendedorCom
+  const { motoId, pedidoId } = await pedidoDaLoja(w.a.lojaId, w.vendedorCom)
+  await comPrecoMinimo(w.a.grupoId, '5000', async () => {
+    const r = await acoes.efetivarVendaAction(pedidoId, 'Cliente ' + P, CPF, '6000', 'cartao_credito', undefined, w.origemA)
+    assert.deepEqual(r, { ok: false, erro: 'Venda no cartão de crédito: a administração conclui esta venda. Peça a ela.' })
+    assert.deepEqual(await estadoDo(pedidoId, motoId), { pedido: 'pendente', vendas: 0 })
+  })
+})
+
 test('vendedor com a permissão e o grupo liberado, PIX acima do mínimo: conclui (guarda da regra de mínimo)', async () => {
   await ligarLiberacao(db, CHAVE_NF_SAIDA_VENDEDOR, 'escolhidos', [w.a.grupoId])
   idDaSessao = w.vendedorCom

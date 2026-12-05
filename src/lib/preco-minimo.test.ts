@@ -169,7 +169,12 @@ test('PIX igual ao mínimo passa, com a tolerância de 1 centavo; 1 centavo abai
   assert.notEqual(mensagemAbaixoDoMinimo({ valorMinimoPix: 5000, taxas: TAXAS }, [{ tipo: 'pix', valor: 4999.98 }]), null)
 })
 
-test('cartão de crédito sem parcelas não tem líquido calculável: vira zero e recusa, como no registro', () => {
+test('cartão de crédito sem parcelas: a recusa diz que a administração conclui, sem cifra de líquido', () => {
   const msg = mensagemAbaixoDoMinimo({ valorMinimoPix: 5000, taxas: TAXAS }, [{ tipo: 'cartao_credito', valor: 6000 }])
-  assert.match(msg ?? '', /líquido estimado R\$\s0,00/)
+  assert.equal(msg, 'Venda no cartão de crédito: a administração conclui esta venda. Peça a ela.')
+})
+
+test('cartão de crédito com parcelas calcula o líquido e recusa com a cifra', () => {
+  const msg = mensagemAbaixoDoMinimo({ valorMinimoPix: 5000, taxas: TAXAS }, [{ tipo: 'cartao_credito', valor: 5000, parcelas: 12 }])
+  assert.match(msg ?? '', /líquido estimado R\$\s4\.550,00/)
 })
