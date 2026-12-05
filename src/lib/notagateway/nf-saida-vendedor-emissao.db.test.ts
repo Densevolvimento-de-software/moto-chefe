@@ -1173,6 +1173,26 @@ test('reenvio com o log da ação falhando: a NF recusada segue Negada, nada sai
   assert.equal(await notasGravadas(f.saleId), 1, 'não cria linha nova')
 })
 
+// A NF e o RENAVE gravam na mesma transação: falha do RENAVE depois do INSERT não deixa NF pendente nem envia.
+test('RENAVE que falha depois do INSERT: nenhuma NF fica pendente, nada sai para a Nota Gateway e a moto não ganha RENAVE', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  await db.execute(sql`update modelos set categoria = 'ciclomotor' where id = (select modelo_id from motos where id = ${f.motoId})`)
+  logado(f.vendedorId)
+  const { payloads } = network()
+  const desfazer = await falharInsertQuando('motos_renave', `new.moto_id = '${f.motoId}'`)
+  try {
+    const r = await actions.transmitirNfePropriaAction(f.motoId, RENAVE_VALIDO, undefined, null, null, null)
+    assert.equal(r.ok, false, `a ação recusa: ${JSON.stringify(r)}`)
+  } finally {
+    await desfazer()
+  }
+  assert.equal(await notasGravadas(f.saleId), 0, 'nenhuma NF fica pendente')
+  assert.equal(payloads.length, 0, 'nada segue para a Nota Gateway')
+  const renaves = await execRows(sql`select moto_id from motos_renave where moto_id = ${f.motoId}`)
+  assert.equal(renaves.length, 0, 'a moto não ganha RENAVE')
+})
+
 // Rodada 3 da revisão: a guarda da venda não pode mostrar o número de NF de outra Conta.
 test('#536 emitir: venda com número de NF autorizada de outra Conta responde a frase genérica, sem o número, e nada é enviado', async () => {
   const f = await cenario()
