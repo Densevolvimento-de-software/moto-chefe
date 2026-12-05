@@ -25,6 +25,8 @@ type Props = {
    */
   abrirAoMontar?: boolean
   onFechado?: () => void
+  /** Quem administra a NF de saída (cancelar, descartar, carta): vem da página, pelo papel (#535). */
+  podeAdministrar: boolean
 }
 
 /** O botão da linha que abre a NF de saída. */
@@ -45,7 +47,7 @@ export function NfSaidaGatilho({ blingNfeId, onClick }: { blingNfeId?: string | 
 
 type Etapa = 'verificando' | 'inicial' | 'aguardando' | 'manual' | 'bloqueado' | 'propria'
 
-export function NfSaidaButton({ motoId, descricao, blingNfeId, gatilho, abrirAoMontar, onFechado }: Props) {
+export function NfSaidaButton({ motoId, descricao, blingNfeId, gatilho, abrirAoMontar, onFechado, podeAdministrar }: Props) {
   const urlExistente = blingNfeId ? `https://www.bling.com.br/notas.fiscais.php#edit/${blingNfeId}` : ''
 
   const [aberto, setAberto] = useState(false)
@@ -213,16 +215,27 @@ export function NfSaidaButton({ motoId, descricao, blingNfeId, gatilho, abrirAoM
             <div className="space-y-2 pb-4">
               <p className="mb-3 font-medium">Como registrar esta nota?</p>
               {propria.aviso && <p className="border-l-2 border-l-warning pl-3 text-sm">{propria.aviso}</p>}
+              {!podeAdministrar && !propria.disponivel && !propria.aviso && (
+                <p className="text-sm text-muted-foreground">Esta nota não sai pelo MOVA aqui. Peça à administração.</p>
+              )}
               {propria.disponivel && (
                 <Opcao titulo={`Emitir pelo MOVA${propria.ambiente === 'Homologacao' ? ' (teste)' : ''}`} descricao="Confere a nota aqui e transmite direto para a SEFAZ" onClick={() => { setErro(''); setEtapa('propria') }} disabled={pending} />
               )}
-              <Opcao titulo={pending ? 'Criando no Bling…' : 'Gerar rascunho no Bling'} descricao="O MOVA cria a NF no Bling para você revisar e transmitir" onClick={criarNoBling} disabled={pending} />
-              <Opcao titulo="Nota já emitida" descricao="NF gerada fora do MOVA: informe o número para registrar" onClick={() => setEtapa('manual')} disabled={pending} />
+              {/* Bling e registro manual são da administração: o servidor recusa ao vendedor (vendas/actions.ts). */}
+              {podeAdministrar && (
+                <>
+                  <Opcao titulo={pending ? 'Criando no Bling…' : 'Gerar rascunho no Bling'} descricao="O MOVA cria a NF no Bling para você revisar e transmitir" onClick={criarNoBling} disabled={pending} />
+                  <Opcao titulo="Nota já emitida" descricao="NF gerada fora do MOVA: informe o número para registrar" onClick={() => setEtapa('manual')} disabled={pending} />
+                </>
+              )}
               {erro && <p className="text-sm text-destructive">{erro}</p>}
             </div>
           )}
 
-          {etapa === 'aguardando' && (
+          {etapa === 'aguardando' && !podeAdministrar && (
+            <p className="pb-4 text-sm text-muted-foreground">Esta venda já tem um rascunho no Bling. Peça à administração para concluir.</p>
+          )}
+          {etapa === 'aguardando' && podeAdministrar && (
             <div className="space-y-4 pb-4">
               <p className="border-l-2 border-l-warning pl-3 text-sm">
                 {blingNfeId
@@ -275,9 +288,10 @@ export function NfSaidaButton({ motoId, descricao, blingNfeId, gatilho, abrirAoM
           {etapa === 'propria' && (
             <NfePropriaPainel
               motoId={motoId}
+              podeAdministrar={podeAdministrar}
               onOcupado={setOcupado}
               onVoltar={() => (blingUrl ? setEtapa('aguardando') : fechar())}
-              outrasFormas={!blingUrl && (
+              outrasFormas={podeAdministrar && !blingUrl && (
                 <div className="border-t border-border">
                   <button type="button" onClick={() => setOutras(!outras)} aria-expanded={outras} className="flex w-full items-center justify-between py-3 text-sm text-muted-foreground">
                     Emitir de outro jeito (Bling ou nota já emitida)
@@ -297,7 +311,7 @@ export function NfSaidaButton({ motoId, descricao, blingNfeId, gatilho, abrirAoM
             />
           )}
 
-          {etapa === 'manual' && (
+          {etapa === 'manual' && podeAdministrar && (
             <div className="space-y-4 pb-4">
               <p className="text-sm text-muted-foreground">
                 Para nota emitida fora do MOVA. Ela fica só registrada: o MOVA não acompanha o status nem cancela.

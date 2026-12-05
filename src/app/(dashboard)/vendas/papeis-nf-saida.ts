@@ -9,6 +9,11 @@ export function podeOperarNfSaida(papel: string): boolean {
   return (PAPEIS_NF_SAIDA as readonly string[]).includes(papel)
 }
 
+/** NF de saída numa venda da tela (emitir ou abrir): admin pelo papel; vendedor só nas vendas que a lista dele marca (#535). O servidor confere de novo. */
+export function podeNfSaidaNaVenda(papel: string, vendaId: string, vendasComNf: readonly string[]): boolean {
+  return podeOperarNfSaida(papel) || vendasComNf.includes(vendaId)
+}
+
 /** Grava a configuração fiscal do grupo (Admin → Notas fiscais): só sócios. */
 const PAPEIS_CONFIG_FISCAL = ['admin_geral', 'admin_socio'] as const
 

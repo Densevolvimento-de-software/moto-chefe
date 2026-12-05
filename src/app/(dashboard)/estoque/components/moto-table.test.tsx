@@ -179,7 +179,7 @@ test('a tabela é Server Component: as demandas (com dados de cliente) não vão
   assert.doesNotMatch(tabela, /^\s*['"]use client['"]/, 'moto-table.tsx sem use client')
   // O pedaço client do diálogo só recebe a moto aberta: nem demandas nem a lista de motos.
   const contexto = readFileSync(join(dir, 'nf-saida-contexto.tsx'), 'utf8')
-  assert.match(contexto, /export function NfSaidaProvider\(\{ children \}: \{ children: React\.ReactNode \}\)/)
+  assert.match(contexto, /export function NfSaidaProvider\(\{ children, podeAdministrar \}: \{ children: React\.ReactNode; podeAdministrar: boolean \}\)/)
   assert.match(contexto, /type MotoDaNf = \{ motoId: string; descricao: string; blingNfeId: string \| null \}/)
 })
 

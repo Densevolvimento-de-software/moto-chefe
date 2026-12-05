@@ -9,9 +9,10 @@ export async function configDaNotaExistente(
   grupoIdDaNota: string,
   emissor: { grupoId: string; cfg: ConfigNotaGateway },
   configDoGrupo: (grupoId: string) => Promise<ConfigNotaGateway | null>,
+  complemento: string,
 ): Promise<ConfigNotaGateway> {
   if (grupoIdDaNota === emissor.grupoId) return emissor.cfg
   const cfg = await configDoGrupo(grupoIdDaNota)
-  if (!cfg) throw new Error('Esta venda tem uma NF anterior por outro CNPJ da Conta, sem emissão configurada para consultá-la. Veja Admin → Notas fiscais')
+  if (!cfg) throw new Error(`Esta venda tem uma NF anterior por outro CNPJ da Conta, sem emissão configurada para consultá-la. ${complemento}`)
   return cfg
 }

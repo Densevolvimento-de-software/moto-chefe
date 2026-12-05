@@ -64,6 +64,9 @@ async function fixture(rejected = false, rejectedPayload: unknown = {}, categori
   const { cifrar } = await import('@/lib/cripto')
   await db.execute(sql`insert into notagateway_config (grupo_id, token, empresa_id, ambiente)
     values (${base.grupoId}, ${cifrar('credencial-sintetica')}, 'empresa-sintetica-650', 'Homologacao')`)
+  // Grupo pronto para emitir: sem o A1 a checagem de faltas (#535, critério 8) recusa antes do que este teste quer provar.
+  await db.execute(sql`insert into certificados_digitais (grupo_id, arquivo, senha, cnpj, titular, uf, valido_ate)
+    values (${base.grupoId}, 'x', 'x', '0', 'T', 'MG', now() + interval '30 days')`)
   await db.execute(sql`insert into regras_fiscais_saida (grupo_id, natureza_operacao, cfop_interno, cst_icms_interno,
     cfop_interestadual, cst_icms_interestadual, aliquota_icms_interestadual, cst_pis, cst_cofins)
     values (${base.grupoId}, 'Venda', '5102', '00', '6102', '00', ${opcoes.aliquotaInterestadual ?? null}, '49', '49')`)

@@ -31,6 +31,7 @@ export async function gravarCorrecaoDaNf(
   motoId: string,
   ambiente: 'Homologacao' | 'Producao',
   correcao: CorrecaoNf,
+  gravaCadastro: boolean,
 ): Promise<void> {
   // Mesma regra da emissão e da prévia (#17): quem emite corrige. Outra Conta responde como inexistente.
   const venda = await vendaDoUsuarioParaNf(usuario, eq(vendas.motoId, motoId), tx)
@@ -48,9 +49,11 @@ export async function gravarCorrecaoDaNf(
     if (correcao.comprador || correcao.moto || !correcao.ieComprador) {
       throw new Error('Nesta nota só a Inscrição Estadual do cliente se corrige aqui')
     }
-    const ie = conferirCompradorDaVenda({ clienteNome: venda.clienteNome, clienteCpf: venda.clienteCpf, ...correcao.ieComprador }, venda.clienteCpf)
+    // Só a IE do pedido sai daqui: nome e CPF do comprador ficam como estão na venda (#891).
+    const so = { clienteIndicadorIe: correcao.ieComprador.clienteIndicadorIe, clienteInscricaoEstadual: correcao.ieComprador.clienteInscricaoEstadual }
+    const ie = conferirCompradorDaVenda({ clienteNome: venda.clienteNome, clienteCpf: venda.clienteCpf, ...so }, venda.clienteCpf)
     if (ie.comprador.tipoPessoa !== 'juridica') throw new Error('O cliente é pessoa física: Inscrição Estadual não se aplica. Corrija o documento em Editar venda.')
-    await gravarCompradorDaVenda(tx, venda, usuario.grupoLiberado ?? null, ie)
+    await gravarCompradorDaVenda(tx, venda, usuario.grupoLiberado ?? null, ie, gravaCadastro)
     return
   }
 
@@ -68,8 +71,9 @@ export async function gravarCorrecaoDaNf(
   // Documento inválido barra antes de gravar qualquer coisa (ADR-0015).
   const comprador = correcao.comprador ? conferirCompradorDaVenda(correcao.comprador, venda.clienteCpf) : null
 
-  if (comprador) await gravarCompradorDaVenda(tx, venda, usuario.grupoLiberado ?? null, comprador)
-  if (ficha) {
+  if (comprador) await gravarCompradorDaVenda(tx, venda, usuario.grupoLiberado ?? null, comprador, gravaCadastro)
+  // A ficha fiscal segue o mesmo corte do cadastro: o vendedor não grava, mesmo mandando NCM igual ao atual.
+  if (ficha && gravaCadastro) {
     const atualizadas = await tx.update(motosFiscal).set(ficha)
       .where(eq(motosFiscal.motoId, venda.motoId)).returning({ id: motosFiscal.motoId })
     if (!atualizadas.length) throw new Error('Moto sem ficha fiscal')

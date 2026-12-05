@@ -13,7 +13,8 @@ import type { DescontoDaVenda } from '@/lib/queries/descontos'
 import type { NfDaVenda } from './nf-saida-venda-dialog'
 import { LinhaDeDetalhe } from '@/components/linha-de-detalhe'
 
-export type ItemVenda = { venda: VendaComDetalhes; status: StatusConc }
+/** `podeVerNf`: a NF desta venda abre como link (admin sempre; vendedor só nas vendas que a lista dele marca, #535). */
+export type ItemVenda = { venda: VendaComDetalhes; status: StatusConc; podeVerNf: boolean }
 type Estado = 'ok' | 'andamento' | 'nada'
 
 export function data(d: Date) {
@@ -122,7 +123,7 @@ type PainelProps = {
   item: ItemVenda
   /** Ações da venda, já no layout do painel. */
   acoes: React.ReactNode
-  /** Ausente = sem permissão de operar NF: o número aparece como texto. */
+  /** Sem `item.podeVerNf` a venda mostra o número como texto, mesmo com este handler. */
   onAbrirNf?: (nf: NfDaVenda) => void
   podeConciliacao: boolean
   desconto?: DescontoDaVenda
@@ -189,7 +190,7 @@ export function PainelVenda({ item, acoes, onAbrirNf, podeConciliacao, desconto:
         </LinhaDeDetalhe>
         <AvisoChecklist sinal={v.checklistSinal} />
         <LinhaDeDetalhe rotulo="NF saída">
-          {v.notaFiscalSaida && onAbrirNf ? (
+          {v.notaFiscalSaida && onAbrirNf && item.podeVerNf ? (
             <button
               type="button"
               onClick={() => onAbrirNf({ vendaId: v.id, vendaNumero: v.numero, numeroNf: v.notaFiscalSaida!, descricao: descricaoMoto(v) })}

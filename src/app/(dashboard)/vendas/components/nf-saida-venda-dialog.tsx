@@ -10,7 +10,7 @@ export type NfDaVenda = { vendaId: string; vendaNumero: number; numeroNf: string
 
 const comNota = (nota: NotaResumo) => (notas: NotaResumo[] | null) => notas && notas.map(n => (n.id === nota.id ? nota : n))
 
-export function NfSaidaVendaDialog({ nf, onFechar }: { nf: NfDaVenda; onFechar: () => void }) {
+export function NfSaidaVendaDialog({ nf, onFechar, podeAdministrar }: { nf: NfDaVenda; onFechar: () => void; podeAdministrar: boolean }) {
   const [notas, setNotas] = useState<NotaResumo[] | null>(null)
   const [erro, setErro] = useState('')
 
@@ -55,7 +55,7 @@ export function NfSaidaVendaDialog({ nf, onFechar }: { nf: NfDaVenda; onFechar: 
           <div className="space-y-3">
             {daNf.length ? (
               <div className="space-y-2">
-                {daNf.map(n => <NfSaidaCard key={n.id} nota={n} onAtualizada={nota => setNotas(comNota(nota))} />)}
+                {daNf.map(n => <NfSaidaCard key={n.id} nota={n} podeAdministrar={podeAdministrar} onAtualizada={nota => setNotas(comNota(nota))} />)}
               </div>
             ) : (
               <p className="rounded-md border border-border bg-muted p-3 text-sm text-foreground">
@@ -66,7 +66,7 @@ export function NfSaidaVendaDialog({ nf, onFechar }: { nf: NfDaVenda; onFechar: 
             {outras.length > 0 && (
               <div className="space-y-2">
                 <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Outras notas do MOVA desta venda</p>
-                {outras.map(n => <NfSaidaCard key={n.id} nota={n} onAtualizada={nota => setNotas(comNota(nota))} />)}
+                {outras.map(n => <NfSaidaCard key={n.id} nota={n} podeAdministrar={podeAdministrar} onAtualizada={nota => setNotas(comNota(nota))} />)}
               </div>
             )}
           </div>
