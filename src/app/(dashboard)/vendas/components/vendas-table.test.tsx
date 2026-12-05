@@ -205,7 +205,7 @@ test('#536: o vendedor sem NF viva na venda vê Emitir NF de saída', async () =
   await t.desmontar()
 })
 
-test('#536: o admin vê Emitir NF de saída mesmo com NF viva na venda, como antes', async () => {
+test('#536: a administração (aux_adm) vê Emitir NF de saída mesmo com NF viva na venda, como antes', async () => {
   const t = await montarTabela('aux_adm')
   await t.desenhar([VENDA_SEM_NUMERO_DE_NF], [], { vendasComNfViva: ['venda-1'] })
   await t.abrirVenda()
