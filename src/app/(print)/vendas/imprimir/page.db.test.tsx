@@ -217,3 +217,24 @@ test('o total bate com a soma das vendas que cada papel vê', async () => {
   const rede = await abrir({})
   assert.ok(typeof rede === 'string' && totalNaPagina(3000).test(rede))
 })
+
+test('impressão: "Todas as lojas" do sócio deixa a loja inativa de fora, também com ela na URL; a ativa continua', async () => {
+  const c = await cenario()
+  const lojaFechada = await semearLoja(db, c.a.grupoId, `${PREFIXO} loja fechada da impressão`)
+  await venda(lojaFechada, c.auxA, { cliente: 'Cliente loja fechada', valor: 400 })
+  await db.execute(sql`update lojas set ativa = false where id = ${lojaFechada}`)
+  pagina.entrar(sessao(c.socioA, c.a, 'admin_socio', null), undefined)
+  try {
+    const semUrl = await abrir({})
+    const daFechada = await abrir({ loja: lojaFechada })
+    assert.ok(semUrl.includes('Cliente A1 pendente'), 'controle: a loja ativa entra em "Todas as lojas"')
+    assert.ok(!semUrl.includes('Cliente loja fechada'), 'sem URL, "Todas as lojas" deixa a loja inativa de fora')
+    assert.ok(!daFechada.includes('Cliente loja fechada'), 'loja inativa na URL cai em "Todas as lojas": a venda dela fica de fora')
+    assert.ok(daFechada.includes('Cliente A1 pendente'), 'loja inativa na URL cai em "Todas as lojas": a ativa continua')
+  } finally {
+    await db.execute(sql`delete from vendas where loja_id = ${lojaFechada}`)
+    await db.execute(sql`delete from pedidos_venda where loja_id = ${lojaFechada}`)
+    await db.execute(sql`delete from motos where loja_id = ${lojaFechada}`)
+    await db.execute(sql`delete from lojas where id = ${lojaFechada}`)
+  }
+})
