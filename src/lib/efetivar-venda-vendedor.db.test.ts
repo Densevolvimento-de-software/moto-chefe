@@ -23,6 +23,7 @@ const CPF = '52998224725'
 const MSG_SEM_PERMISSAO = 'Sem permissão para efetivar venda'
 const MSG_NAO_ENCONTRADO = 'Pedido não encontrado'
 const MSG_ORIGEM_OUTRO_GRUPO = 'Essa origem não pertence ao grupo da loja da moto.'
+const MSG_INFORME_ORIGEM = 'Informe por onde o cliente chegou.'
 const MSG_TRANSFERENCIA = 'Venda com financiamento ou transferência bancária precisa de aprovação. Use o fluxo de venda pela ficha da moto (Vender) para pedir aprovação.'
 
 type Db = typeof import('@/lib/db')
@@ -50,6 +51,7 @@ const mocks = [
 
 type Mundo = {
   a: Base; b: Base; lojaIrma: string; origemA: string; origemDoGrupoIrmao: string; modeloId: string
+  origemDaContaB: string; origemInativaDaContaB: string
   vendedorCom: string; vendedorSem: string; aux: string; mecanico: string; auxB: string
 }
 let w: Mundo
@@ -66,11 +68,14 @@ before(async () => {
   const [modelo] = await linhas(sql`insert into modelos (marca, modelo, categoria, potencia_w, motor, velocidade_max) values ('M', ${P}, 'autopropelido', '1000', 'hub', '32') returning id`)
   const [origemA] = await linhas(sql`insert into origens_venda (grupo_id, nome) values (${a.grupoId}, ${'Loja ' + P}) returning id`)
   const [origemIrmao] = await linhas(sql`insert into origens_venda (grupo_id, nome) values (${irmao.grupoId}, ${'Irmao ' + P}) returning id`)
+  const [origemB] = await linhas(sql`insert into origens_venda (grupo_id, nome) values (${b.grupoId}, ${'Conta B ' + P}) returning id`)
+  const [origemBInativa] = await linhas(sql`insert into origens_venda (grupo_id, nome, ativo) values (${b.grupoId}, ${'Conta B inativa ' + P}, false) returning id`)
 
   const vendedorCom = await semearUsuario(db, a, { papel: 'vendedor', rotulo: 'vendcom', comConta: true })
   await db.execute(sql`update usuarios set emite_nf_saida = true where id = ${vendedorCom}`)
   w = {
     a, b, lojaIrma, modeloId: modelo.id, origemA: origemA.id, origemDoGrupoIrmao: origemIrmao.id, vendedorCom,
+    origemDaContaB: origemB.id, origemInativaDaContaB: origemBInativa.id,
     vendedorSem: await semearUsuario(db, a, { papel: 'vendedor', rotulo: 'vendsem', comConta: true }),
     aux: await semearUsuario(db, a, { papel: 'aux_adm', rotulo: 'aux', comConta: true }),
     mecanico: await semearUsuario(db, a, { papel: 'mecanico', rotulo: 'mec', comConta: true }),
@@ -159,6 +164,16 @@ test('vendedor com a permissão e o grupo liberado, origem de outro grupo da Con
   idDaSessao = w.vendedorCom
   const { motoId, pedidoId } = await pedidoDaLoja(w.a.lojaId, w.vendedorCom)
   assert.deepEqual(await efetivar(pedidoId, w.origemDoGrupoIrmao), { ok: false, erro: MSG_ORIGEM_OUTRO_GRUPO })
+  assert.deepEqual(await estadoDo(pedidoId, motoId), { pedido: 'pendente', vendas: 0 })
+})
+
+test('origem de outra Conta, ativa ou não, e id inexistente recebem a mesma frase; nada gravado', async () => {
+  await ligarLiberacao(db, CHAVE, 'escolhidos', [w.a.grupoId])
+  idDaSessao = w.vendedorCom
+  const { motoId, pedidoId } = await pedidoDaLoja(w.a.lojaId, w.vendedorCom)
+  for (const origemId of [w.origemDaContaB, w.origemInativaDaContaB, randomUUID()]) {
+    assert.deepEqual(await efetivar(pedidoId, origemId), { ok: false, erro: MSG_INFORME_ORIGEM })
+  }
   assert.deepEqual(await estadoDo(pedidoId, motoId), { pedido: 'pendente', vendas: 0 })
 })
 
