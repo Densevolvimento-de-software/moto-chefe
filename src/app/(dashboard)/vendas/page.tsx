@@ -4,7 +4,7 @@ import { getUsuarioLogado } from '@/lib/auth'
 import { usuarioPodeAcessar } from '@/lib/navegacao-servidor'
 import { podeEditarVendaDaLoja } from '@/lib/acesso-registro'
 import { podeForcarNoGrupo } from '@/lib/conciliacao-forcar-opcao'
-import { vendasComNfDoUsuario, vendasComNfVivaDoUsuario } from '@/lib/nf-saida-vendedor-lista'
+import { lojasLiberadasParaConcluir, vendasComNfDoUsuario, vendasComNfVivaDoUsuario } from '@/lib/nf-saida-vendedor-lista'
 import { listarLojasDoGrupoAtivo, podeAprovarVendaBaixoValor, podeAprovarPagamentoSensivelNoGrupoAtivo, getGrupoAtivo, contaDoGrupoAtivo } from '@/lib/grupo'
 import { listarUsuariosDoGrupo } from '@/lib/usuarios-do-grupo'
 import { PAPEIS_VENDE } from '@/lib/papeis-vende'
@@ -13,6 +13,7 @@ import { listarOrigensAtivasDoGrupo } from '@/lib/queries/origens-venda'
 import { listarPedidosPorLoja, listarTodosPedidos, listarVendas } from '@/lib/queries/vendas'
 import { checklistDasVendas } from '@/lib/checklist-vendas'
 import { lojasOndeVale } from '@/lib/lojas-onde-vale'
+import { pedidosEfetivaveisIds } from '@/lib/efetivar-pedido-permissao'
 import { listarAprovacoesPendentes } from '@/lib/queries/motos'
 import { db } from '@/lib/db'
 import { motos, modelos, lojas } from '@/lib/db/schema'
@@ -135,6 +136,9 @@ export default async function VendasPage({
   const vendasList = await checklistDasVendas(usuario, vendasDoBanco)
   // Só o vendedor com a permissão consulta a liberação e o grupo que emite, venda por venda (#535).
   const vendasComNf = await vendasComNfDoUsuario(usuario, vendasDoBanco)
+  // Uma consulta por loja da lista, não por pedido. Só o vendedor depende da liberação.
+  const lojasLiberadasParaEfetivar = await lojasLiberadasParaConcluir(usuario, pedidos.map(p => p.lojaId))
+  const efetivaveis = pedidosEfetivaveisIds(usuario, pedidos, lojasLiberadasParaEfetivar)
   const vendasComNfViva = await vendasComNfVivaDoUsuario(usuario, vendasDoBanco)
 
   const pendentes   = pedidos.filter(p => p.status === 'pendente')
@@ -201,6 +205,7 @@ export default async function VendasPage({
               usuarioId={usuario.id}
               lojaIdUsuario={usuario.lojaId ?? null}
               origens={origens}
+              podeEfetivar={efetivaveis.has(p.id)}
             />
           ))}
         </section>

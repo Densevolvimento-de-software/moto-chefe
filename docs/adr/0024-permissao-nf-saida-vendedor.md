@@ -22,6 +22,7 @@ papel principal, então um papel extra não dá a permissão.
 - Libera emitir e ver a NF (PDF e status) das vendas da loja do vendedor. Continuam só com `admin_geral`,
   `admin_socio` e `aux_adm`: cancelar, carta de correção, inutilizar, descartar tentativa, salvar a ficha
   fiscal, editar o CEST, a opção de Bling e o registro de "nota já emitida".
+- Libera também concluir (efetivar) o pedido pendente da própria loja, com o grupo liberado (#545). A regra de loja e de liberação vale no servidor, e a tela só mostra o botão que o servidor marcou. Pagamento por transferência segue pedindo aprovação, que o vendedor não tem.
 - O reenvio da NF recusada, pelo vendedor, muda só a inscrição estadual do comprador (conservador; a confirmar com
   o Luis, #535). Na denegada (302/303), a IE é o único campo que muda: nome e CPF ficam como estão. NCM e CEST ficam
   com a administração. O servidor recusa antes de gravar qualquer coisa:

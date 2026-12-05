@@ -11,7 +11,7 @@ import { conferirMaquininhas, operadorasGravadas } from '@/lib/maquininhas'
 import { motos, modelos, modeloBlingCodigos, pedidosVenda, vendas, reservas, historicoEstoque, lancamentosCaixa, precificacao, configuracaoTaxas, usuarios, clientes, aprovacoesVenda, demandas, notasFiscaisSaida, nfeBlingArquivo } from '@/lib/db/schema'
 import { eq, and, isNull, isNotNull, notInArray, inArray, desc, sql } from 'drizzle-orm'
 import { revalidatePath } from 'next/cache'
-import { calcLiquidoRecebido } from '@/lib/preco-minimo'
+import { calcLiquidoRecebido, mensagemAbaixoDoMinimo, type PgtoCalc, type TaxasVenda } from '@/lib/preco-minimo'
 import { fraseEntradaMinimaServidor, validarReserva } from '@/lib/entrada-minima-reserva'
 import { pagamentosFecham, somaPagamentos, descreverPagamentos, type PagamentoEntrada } from '@/lib/pagamentos-entrada'
 import { podeAbrirRegistroDaLoja, podeEditarVendaDaLoja, podeVenderMotoDaLoja } from '@/lib/acesso-registro'
@@ -41,6 +41,8 @@ import { cancelarPedidoTx, criarPedidoTx } from '@/lib/pedido-venda'
 import { travaDoValorVenda, travaDoVendedorVenda } from '@/lib/valor-venda'
 import { acao, RecusaUsuario } from '@/lib/resultado-action'
 import { pedidoDoUsuario } from '@/lib/pedido-do-usuario'
+import { podeEntrarNaConclusao, podeEfetivarPedido } from '@/lib/efetivar-pedido-permissao'
+import { lojasLiberadasParaConcluir } from '@/lib/nf-saida-vendedor-lista'
 import { daContaDo, motoDoUsuario, travarMotoNaoArquivada } from '@/lib/moto-do-usuario'
 import { aprovacaoDoUsuario } from '@/lib/aprovacao-do-usuario'
 import { voltarMotoAoEstoque } from '@/lib/motos-vendidas-sem-venda'
@@ -75,10 +77,8 @@ async function garantirOrigemValida(
   origemId: string | null | undefined,
   origemDetalhe: string | null | undefined,
 ): Promise<{ origemId: string; origemDetalhe: string | null }> {
-  const [grupoId, origem] = await Promise.all([
-    getGrupoIdDaLoja(lojaIdDaMoto),
-    buscarOrigemParaValidar(origemId),
-  ])
+  const [grupoId, contaId] = await Promise.all([getGrupoIdDaLoja(lojaIdDaMoto), contaDaLoja(lojaIdDaMoto)])
+  const origem = await buscarOrigemParaValidar(origemId, contaId)
   const resultado = validarOrigemVenda(origem, origemDetalhe, grupoId)
   if (!resultado.ok) throw new RecusaUsuario(resultado.erro)
   return {
@@ -119,6 +119,12 @@ export async function buscarPrecoMinimoAction(motoId: string): Promise<PrecoMini
   const [moto] = await db.select({ modeloId: motos.modeloId, lojaId: motos.lojaId }).from(motos).where(and(eq(motos.id, motoId), daConta)).limit(1)
   if (!moto || !(await podeVenderMotoDaLoja(usuario, moto.lojaId))) return null
   return buscarPrecificacao(usuario, moto.modeloId, moto.lojaId)
+}
+
+/** Recusa a venda abaixo do mínimo (CONTEXT.md, "Aprovação de valor mínimo"). Registro e conclusão usam esta função. */
+function exigirPrecoMinimo(prec: { valorMinimoPix: number; taxas: TaxasVenda } | null, pagamentos: PgtoCalc[]) {
+  const recusa = mensagemAbaixoDoMinimo(prec, pagamentos)
+  if (recusa) throw new RecusaUsuario(recusa)
 }
 
 async function buscarPrecificacao(usuario: Parameters<typeof lojaDoEscopo>[0], modeloId: string, lojaId: string) {
@@ -196,6 +202,8 @@ export async function efetivarVendaAction(...a: Parameters<typeof efetivarVenda>
   return acao(() => efetivarVenda(...a))
 }
 
+const MENSAGEM_SEM_PERMISSAO_EFETIVAR = 'Sem permissão para efetivar venda'
+
 async function efetivarVenda(
   pedidoId: string,
   clienteNome: string,
@@ -207,20 +215,29 @@ async function efetivarVenda(
   origemDetalhe?: string,
 ) {
   const usuario = await getUsuarioLogado()
-  if (!['admin_geral', 'admin_socio', 'aux_adm'].includes(usuario.papel)) {
-    throw new RecusaUsuario('Sem permissão para efetivar venda')
-  }
+  if (!podeEntrarNaConclusao(usuario)) throw new RecusaUsuario(MENSAGEM_SEM_PERMISSAO_EFETIVAR)
 
   // A loja sai do pedido, não do usuário: é a loja da moto que define de qual
   // grupo a origem tem de ser — e em qual grupo a aprovação é avaliada.
   const pedido = await pedidoDoUsuario(usuario, pedidoId)
   if (!pedido) throw new RecusaUsuario('Pedido não encontrado')
+  // Vendedor só conclui com a liberação do grupo da loja do pedido (#545), lida no banco.
+  const lojasLiberadas = await lojasLiberadasParaConcluir(usuario, [pedido.lojaId])
+  if (!podeEfetivarPedido(usuario, pedido.lojaId, lojasLiberadas)) throw new RecusaUsuario(MENSAGEM_SEM_PERMISSAO_EFETIVAR)
 
   const valorNum = parseFloat(valor)
   if (isNaN(valorNum) || valorNum <= 0) throw new RecusaUsuario('Valor inválido')
 
   if (TIPOS_PAGAMENTO_SENSIVEL.has(formaPagamento) && !(await podeAprovarPagamentoSensivelNaLoja(usuario, pedido.lojaId))) {
     throw new RecusaUsuario('Venda com financiamento ou transferência bancária precisa de aprovação. Use o fluxo de venda pela ficha da moto (Vender) para pedir aprovação.')
+  }
+
+  // Vendedor concluindo o próprio pedido não contorna o mínimo: a mesma checagem do registro.
+  if (usuario.papel === 'vendedor') {
+    const [motoDoPedido] = await db.select({ modeloId: motos.modeloId }).from(pedidosVenda)
+      .innerJoin(motos, eq(motos.id, pedidosVenda.motoId)).where(eq(pedidosVenda.id, pedidoId)).limit(1)
+    const prec = await buscarPrecificacao(usuario, motoDoPedido.modeloId, pedido.lojaId)
+    exigirPrecoMinimo(prec, [{ tipo: formaPagamento, valor: valorNum }])
   }
 
   const origem = await garantirOrigemValida(pedido.lojaId, origemId, origemDetalhe)
@@ -506,15 +523,7 @@ async function registrarVendaCompleta(data: DadosVendaCompleta) {
   // os demais papéis devem usar solicitarAprovacaoVendaAction nesse caso.
   const podeVenderAbaixoDoMinimo = ['admin_geral', 'admin_socio'].includes(usuario.papel)
   const prec = await buscarPrecificacao(usuario, moto.modeloId, moto.lojaId)
-  if (prec && !podeVenderAbaixoDoMinimo) {
-    const liquido = calcLiquidoRecebido(data.pagamentos, prec.taxas)
-    if (liquido < prec.valorMinimoPix - 0.01) {
-      const fmt = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
-      throw new RecusaUsuario(
-        `Valor abaixo do mínimo: líquido estimado ${fmt(liquido)}, mínimo PIX ${fmt(prec.valorMinimoPix)}. Peça aprovação em vez de salvar direto.`
-      )
-    }
-  }
+  if (!podeVenderAbaixoDoMinimo) exigirPrecoMinimo(prec, data.pagamentos)
 
   const vendedorId = vendedorDaVenda(usuario, data.vendedorId)
   if (vendedorId !== usuario.id && !(await vendedorDaConta(vendedorId, moto.lojaId, usuario.grupoLiberado))) {
