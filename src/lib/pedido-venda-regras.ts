@@ -2,7 +2,6 @@
 // cartão do pedido (cliente), para a tela e o servidor não divergirem de novo (#181:
 // a tela mostrava "Cancelar" ao sócio e o banco recusava).
 import { motivoParaNaoVender } from './estado-moto'
-import { ehAdminDeLojas } from './vendas-relatorio'
 
 const PAPEIS_QUE_CRIAM_PEDIDO = ['admin_geral', 'admin_socio', 'aux_adm', 'vendedor']
 
@@ -16,7 +15,7 @@ export type PedidoParaCancelar = { status: string; lojaId: string; vendedorId: s
 
 export function podeCancelarPedido(usuario: QuemCancela, pedido: PedidoParaCancelar): boolean {
   if (pedido.status !== 'pendente') return false
-  if (ehAdminDeLojas(usuario.papel)) return true
+  if (usuario.papel === 'admin_geral' || usuario.papel === 'admin_socio') return true
   if (usuario.papel === 'aux_adm') return usuario.lojaId === pedido.lojaId
   if (usuario.papel === 'vendedor') return usuario.id === pedido.vendedorId && usuario.lojaId === pedido.lojaId
   return false
