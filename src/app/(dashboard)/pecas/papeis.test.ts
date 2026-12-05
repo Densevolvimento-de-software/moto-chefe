@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert'
-import { lojaDoEstoque, podeGerirPecas, podeVenderPeca, recusaDaQuantidadeVendida, recusaDoEstoque } from './papeis'
+import { lojaDoEstoque, podeEditarLapis, podeGerirPecas, podeVenderPeca, recusaDaQuantidadeVendida, recusaDoEstoque } from './papeis'
 
 // Estas listas viviam duplicadas em page.tsx e actions.ts. A cópia desalinhada
 // foi o que derrubou a página de Peças para o mecânico: a guarda deixava entrar
@@ -65,4 +65,14 @@ test('estoque aceita só unidades inteiras e não negativas', () => {
 test('venda de peça aceita só quantidade inteira', () => {
   assert.equal(recusaDaQuantidadeVendida([{ quantidade: 1 }, { quantidade: 3 }]), null)
   assert.equal(recusaDaQuantidadeVendida([{ quantidade: 1 }, { quantidade: 1.5 }]), 'Quantidade é em unidades inteiras, sem vírgula.')
+})
+
+// Lápis do catálogo (#575): nome, valor e estoque só pela administração. aux_adm continua gerindo o resto.
+test('lápis do catálogo: admin_geral, admin_socio e admin_rede editam; aux_adm e quem não é gestor ficam de fora', () => {
+  for (const papel of ['admin_geral', 'admin_socio', 'admin_rede']) {
+    assert.equal(podeEditarLapis(papel), true, `${papel} deveria editar pelo lápis`)
+  }
+  for (const papel of ['aux_adm', 'vendedor', 'mecanico', 'fabrica', 'papel-inexistente']) {
+    assert.equal(podeEditarLapis(papel), false, `${papel} não deveria editar pelo lápis`)
+  }
 })
