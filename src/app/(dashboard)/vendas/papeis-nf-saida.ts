@@ -22,6 +22,14 @@ export function podeEmitirNfNaVenda(papel: string, vendaId: string, vendasComNf:
   return podeOperarNfSaida(papel) || (vendasComNf.includes(vendaId) && !vendasComNfViva.includes(vendaId))
 }
 
+/**
+ * Acompanha a NF da venda (o diálogo mostra o bloqueio e a consulta) quando a emissão nova está barrada: a NF viva
+ * em andamento segue visível ao vendedor; a emissão continua recusada pelo servidor (#567).
+ */
+export function podeAcompanharNfNaVenda(papel: string, vendaId: string, vendasComNf: readonly string[]): boolean {
+  return podeOperarNfSaida(papel) || vendasComNf.includes(vendaId)
+}
+
 /** Grava a configuração fiscal do grupo (Admin → Notas fiscais): só sócios. */
 const PAPEIS_CONFIG_FISCAL = ['admin_geral', 'admin_socio'] as const
 

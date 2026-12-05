@@ -212,3 +212,15 @@ test('#536: a administração (aux_adm) vê Emitir NF de saída mesmo com NF viv
   assert.ok(botaoEmitir())
   await t.desmontar()
 })
+
+// #567: NF de produção em andamento (viva, sem número ainda) na venda: o vendedor ainda abre o diálogo para acompanhar.
+const botaoAcompanhar = () => [...document.querySelectorAll('button')].find(b => b.textContent?.includes('Acompanhar NF de saída'))
+
+test('#567: com a NF de produção em andamento na venda, o vendedor vê Acompanhar NF de saída e não vê Emitir', async () => {
+  const t = await montarTabela('vendedor')
+  await t.desenhar([VENDA_SEM_NUMERO_DE_NF], [], { vendasComNf: ['venda-1'], vendasComNfViva: ['venda-1'] })
+  await t.abrirVenda()
+  assert.ok(botaoAcompanhar(), 'o botão de acompanhar aparece com a NF em andamento')
+  assert.equal(botaoEmitir(), undefined)
+  await t.desmontar()
+})

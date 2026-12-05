@@ -16,7 +16,7 @@ import { CustosDaVenda } from './custos-da-venda'
 import { PainelAssinatura } from './painel-assinatura'
 import { rotuloDocumento, tipoPessoaDoDocumento } from '@/lib/documento'
 import { NfSaidaButton } from '../../estoque/components/nf-saida-button'
-import { podeEmitirNfNaVenda, podeOperarNfSaida } from '../papeis-nf-saida'
+import { podeAcompanharNfNaVenda, podeEmitirNfNaVenda, podeOperarNfSaida } from '../papeis-nf-saida'
 import { rotuloDoStatus } from '@/lib/status-moto'
 
 const formatCurrency = (v: string | number) =>
@@ -89,6 +89,7 @@ export function DetalhesVendaDialog({ venda: v, papel, podeForcar, desconto, gat
   const temCartao  = pagamentos.some(p => TIPOS_CARTAO.has(p.tipo))
   const temPix     = pagamentos.some(p => p.tipo === 'pix')
   const podeEmitirNf = !v.notaFiscalSaida && podeEmitirNfNaVenda(papel, v.id, vendasComNf, vendasComNfViva)
+  const podeAcompanharNf = !v.notaFiscalSaida && !podeEmitirNf && podeAcompanharNfNaVenda(papel, v.id, vendasComNf)
 
   // Só carrega lançamentos quando há algo a conciliar — venda em dinheiro não
   // precisa bater com nada. Ver src/components/pagamentos-conciliacao.tsx.
@@ -264,7 +265,7 @@ export function DetalhesVendaDialog({ venda: v, papel, podeForcar, desconto, gat
             </div>
           </div>
 
-          {podeEmitirNf && (
+          {(podeEmitirNf || podeAcompanharNf) && (
             <footer className="shrink-0 border-t border-border p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
               <NfSaidaButton
                 motoId={v.motoId}
@@ -272,7 +273,7 @@ export function DetalhesVendaDialog({ venda: v, papel, podeForcar, desconto, gat
                 podeAdministrar={podeOperarNfSaida(papel)}
                 gatilho={abrir => (
                   <button type="button" onClick={abrir} className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-primary text-sm font-semibold text-primary-foreground hover:bg-primary-hover">
-                    <FileText className="size-4" /> Emitir NF de saída
+                    <FileText className="size-4" /> {podeEmitirNf ? 'Emitir NF de saída' : 'Acompanhar NF de saída'}
                   </button>
                 )}
               />

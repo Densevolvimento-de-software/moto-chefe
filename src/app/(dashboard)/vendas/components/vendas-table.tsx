@@ -10,7 +10,7 @@ import { CancelarVendaButton } from './cancelar-venda-button'
 import { DetalhesVendaDialog } from './detalhes-venda-dialog'
 import { EditarVendaDialog } from './editar-venda-dialog'
 import { NfSaidaVendaDialog, type NfDaVenda } from './nf-saida-venda-dialog'
-import { podeEmitirNfNaVenda, podeNfSaidaNaVenda, podeOperarNfSaida } from '../papeis-nf-saida'
+import { podeAcompanharNfNaVenda, podeEmitirNfNaVenda, podeNfSaidaNaVenda, podeOperarNfSaida } from '../papeis-nf-saida'
 import { CartoesVendas, EtapasMini, PainelVenda, SeloChecklist, data, descricaoMoto, type ItemVenda } from './vendas-cartoes'
 import { moeda } from '@/lib/moeda'
 import type { OrigemParaEscolher } from '@/lib/queries/origens-venda'
@@ -54,17 +54,18 @@ const botaoGrade = 'flex h-16 w-full flex-col items-center justify-center gap-1 
 function AcoesVenda({ v, papel, podeForcar, lojasEditaveis, vendedores, origens, descontos, vendasComNf = SEM_NF, vendasComNfViva = SEM_NF }: Omit<Props, 'vendas'> & { v: VendaComDetalhes }) {
   const podeEditarVenda = lojasEditaveis.has(v.lojaId)
   const podeEmitirNf    = !v.notaFiscalSaida && podeEmitirNfNaVenda(papel, v.id, vendasComNf, vendasComNfViva)
+  const podeAcompanharNf = !v.notaFiscalSaida && !podeEmitirNf && podeAcompanharNfNaVenda(papel, v.id, vendasComNf)
   const blocos = 1 + (podeEditarVenda ? 1 : 0) + (podeGarantia.has(papel) ? 1 : 0) + (PAPEIS_QUE_CANCELAM_VENDA.has(papel) ? 1 : 0)
   return (
     <div className="space-y-2">
-      {podeEmitirNf && (
+      {(podeEmitirNf || podeAcompanharNf) && (
         <NfSaidaButton
           motoId={v.motoId}
           descricao={descricaoMoto(v)}
           podeAdministrar={podeOperarNfSaida(papel)}
           gatilho={abrir => (
             <button type="button" onClick={abrir} className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-primary text-sm font-medium text-primary-foreground hover:bg-primary-hover">
-              <FileText className="size-4" /> Emitir NF de saída
+              <FileText className="size-4" /> {podeEmitirNf ? 'Emitir NF de saída' : 'Acompanhar NF de saída'}
             </button>
           )}
         />
