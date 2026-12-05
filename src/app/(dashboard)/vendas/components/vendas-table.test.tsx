@@ -189,7 +189,7 @@ test('editar venda: o select traz os ativos mais a pessoa gravada nessa venda, n
 const botaoEmitir = () => [...document.querySelectorAll('button')].find(b => b.textContent?.includes('Emitir NF de saída'))
 const VENDA_SEM_NUMERO_DE_NF = { ...VENDA, notaFiscalSaida: null } as unknown as VendaComDetalhes
 
-test('#536: o vendedor com NF viva da Conta na venda não vê Emitir NF de saída', async () => {
+test('#536: com a venda na lista de NF viva do vendedor, o botão Emitir NF de saída não aparece (a consulta por Conta está no teste de banco)', async () => {
   const t = await montarTabela('vendedor')
   await t.desenhar([VENDA_SEM_NUMERO_DE_NF], [], { vendasComNf: ['venda-1'], vendasComNfViva: ['venda-1'] })
   await t.abrirVenda()
