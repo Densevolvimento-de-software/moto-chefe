@@ -88,10 +88,18 @@ test('nomes impressos: o nome segue a tela, não o papel: só uma loja impressa 
   assert.deepEqual(nomesDasLojasImpressas(linhas, ['l1'], opcoes), ['Loja A1 (A1)'])
 })
 
-test('nomes impressos: loja que não é opção da tela (inativa, que a URL leva ao padrão) sai com o nome cru', () => {
+test('nomes impressos: a loja própria inativa do aux é o padrão do filtro: sai com o nome da tela, com o grupo', () => {
   const linhas = [loja('l1', 'Loja A1', 'g1', 'A1'), lojaInativa('l2', 'Loja fechada', 'g2', 'A2')]
-  const opcoes = filtroDeLoja(linhas, ['l1', 'l2'], []).opcoes
-  assert.deepEqual(nomesDasLojasImpressas(linhas, ['l1', 'l2'], opcoes), ['Loja A1', 'Loja fechada'])
+  const f = filtroDeLoja(linhas, ['l1', 'l2'], ['l2'], 'l2')
+  assert.deepEqual(f.lojaIds, ['l2'])
+  assert.deepEqual(nomesDasLojasImpressas(linhas, f.lojaIds, f.opcoes), ['Loja fechada (A2)'])
+})
+
+test('padrão inativo fica nas opções, mas "Todas as lojas" sem URL não traz ele', () => {
+  const linhas = [loja('l1', 'Loja A1', 'g1', 'A1'), lojaInativa('l2', 'Loja fechada', 'g2', 'A2')]
+  const f = filtroDeLoja(linhas, ['l1', 'l2'], [], 'l2')
+  assert.deepEqual(f.opcoes.map(o => o.id), ['l1', 'l2'])
+  assert.deepEqual(f.lojaIds, ['l1'])
 })
 
 // O cabeçalho da impressão diz o grupo das lojas que saem no papel, não o grupo ativo (decisão do Luis, 04/12).

@@ -169,7 +169,7 @@ test('aux_adm sem URL: o chip e o diálogo Criar pedido são da própria loja, m
   assert.ok(ids.includes(dispBase), 'controle: a moto da própria loja entra no diálogo')
 })
 
-test('aux_adm com a loja irmã na URL: o chip mostra a irmã e o diálogo continua na própria loja', async () => {
+test('aux_adm com a loja irmã na URL: o chip recebe a irmã como escolha, e o diálogo fica na própria loja', async () => {
   const lojaIrma = await semearLoja(db, a.base.grupoId, `${P} loja irmã do aux 2`)
   const motoIrma = await a.novaMoto('IRMA2', lojaIrma)
   pagina.entrar(auxDeA(), a.base.grupoId)
@@ -321,5 +321,64 @@ test('"Todas as lojas" não traz loja inativa: nem pedido dela; a inativa escolh
     await db.execute(sql`delete from historico_estoque where moto_id = any(${sql.param([motoFechada, motoControle])}::uuid[])`)
     await db.execute(sql`delete from motos where id = any(${sql.param([motoFechada, motoControle])}::uuid[])`)
     await db.execute(sql`delete from lojas where id = ${lojaFechada}`)
+  }
+})
+
+test('aux_adm com "todas" na URL: a loja inativa do grupo fica de fora da lista; a própria loja entra', async () => {
+  const lojaFechada = await semearLoja(db, a.base.grupoId, `${P} loja inativa do aux com todas`)
+  const motoFechada = await a.novaMoto('PAT', lojaFechada, 'reservada')
+  const pedidoFechada = await idDoInsert(db, sql`insert into pedidos_venda (moto_id, loja_id, vendedor_id) values (${motoFechada}, ${lojaFechada}, ${a.auxId}) returning id`)
+  const motoControle = await a.novaMoto('PAK', a.base.lojaId, 'reservada')
+  const pedidoControle = await idDoInsert(db, sql`insert into pedidos_venda (moto_id, loja_id, vendedor_id) values (${motoControle}, ${a.base.lojaId}, ${a.auxId}) returning id`)
+  await db.execute(sql`update lojas set ativa = false where id = ${lojaFechada}`)
+  pagina.entrar(auxDeA(), a.base.grupoId)
+  try {
+    const comTodas = await pagina.arvoreDe(() => Pagina({ searchParams: Promise.resolve({ loja: 'todas' }) }))
+    const pedidos = todosDe(comTodas, PedidoCard).map(p => (p.pedido as { id: string }).id)
+    assert.ok(pedidos.includes(pedidoControle), 'controle: a própria loja entra em "todas"')
+    assert.ok(!pedidos.includes(pedidoFechada), '"todas" do aux deixa a loja inativa de fora')
+  } finally {
+    await db.execute(sql`delete from pedidos_venda where id = any(${sql.param([pedidoFechada, pedidoControle])}::uuid[])`)
+    await db.execute(sql`delete from historico_estoque where moto_id = any(${sql.param([motoFechada, motoControle])}::uuid[])`)
+    await db.execute(sql`delete from motos where id = any(${sql.param([motoFechada, motoControle])}::uuid[])`)
+    await db.execute(sql`delete from lojas where id = ${lojaFechada}`)
+  }
+})
+
+test('aux_adm com a própria loja inativa: o padrão do chip é ela, com o nome da loja (não o id)', async () => {
+  const lojaPropria = await semearLoja(db, a.base.grupoId, `${P} loja própria fechada do aux`)
+  const auxFechado = await semearUsuario(db, { ...a.base, lojaId: lojaPropria }, { papel: 'aux_adm', rotulo: 'auxFechado', comConta: true })
+  await db.execute(sql`update lojas set ativa = false where id = ${lojaPropria}`)
+  pagina.entrar({
+    id: auxFechado, nome: 'Aux fechado', email: `aux-fechado-${auxFechado}@teste.invalid`, papel: 'aux_adm',
+    lojaId: lojaPropria, contaId: a.base.contaId, gruposAcesso: [], gruposAprovacao: [],
+  }, a.base.grupoId)
+  try {
+    const filtro = propsDe(await pagina.arvoreDe(() => Pagina({ searchParams: Promise.resolve({}) })), VendasFiltros)
+    assert.equal(filtro?.lojaIdDefault, lojaPropria, 'o padrão é a própria loja, mesmo inativa')
+    const opcao = (filtro?.lojas as { id: string; nome: string }[]).find(l => l.id === lojaPropria)
+    assert.equal(opcao?.nome, `${P} loja própria fechada do aux`, 'a opção leva o nome da loja: o chip não mostra o id')
+  } finally {
+    await db.execute(sql`delete from usuarios where id = ${auxFechado}`)
+    await db.execute(sql`delete from lojas where id = ${lojaPropria}`)
+  }
+})
+
+test('aux_adm: efetivar com origem do próprio grupo grava a venda (controle da recusa da origem de outro grupo)', async () => {
+  const moto = await a.novaMoto('PEP', a.base.lojaId, 'reservada')
+  const pedido = await idDoInsert(db, sql`insert into pedidos_venda (moto_id, loja_id, vendedor_id) values (${moto}, ${a.base.lojaId}, ${a.auxId}) returning id`)
+  const origemPropria = await idDoInsert(db, sql`insert into origens_venda (grupo_id, nome) values (${a.base.grupoId}, 'Origem do próprio grupo (efetivar)') returning id`)
+  pagina.entrar(auxDeA(), a.base.grupoId)
+  try {
+    const r = await efetivarVendaAction(pedido, 'Cliente de teste', '52998224725', '1000', 'dinheiro', undefined, origemPropria)
+    assert.equal(r.ok, true, JSON.stringify(r))
+    assert.equal((await execRows(sql`select count(*)::int as n from vendas where moto_id = ${moto}`))[0].n, 1, 'a venda entrou')
+  } finally {
+    await db.execute(sql`delete from lancamentos_caixa where venda_id in (select id from vendas where moto_id = ${moto})`)
+    await db.execute(sql`delete from vendas where moto_id = ${moto}`)
+    await db.execute(sql`delete from historico_estoque where moto_id = ${moto}`)
+    await db.execute(sql`delete from pedidos_venda where id = ${pedido}`)
+    await db.execute(sql`delete from motos where id = ${moto}`)
+    await db.execute(sql`delete from origens_venda where id = ${origemPropria}`)
   }
 })

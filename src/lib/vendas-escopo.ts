@@ -5,32 +5,30 @@ import { filtroDeLoja } from '@/lib/lojas-dos-grupos-visiveis'
 import { TODAS_AS_LOJAS, ehAdminDeLojas, lojasDaListaDeVendas, lojasPermitidas, veTodasAsLojas } from '@/lib/vendas-relatorio'
 
 type Usuario = { papel: string; lojaId: string | null }
-type LojaDaVisao = { id: string; grupoId: string }
 type LinhaDaVisao = Parameters<typeof filtroDeLoja>[0][number]
 
-// Sócio, admin e aux_adm veem as lojas dos grupos visíveis: o aux com grupo marcado vê todos eles (459, como na OS).
-export function escopoDeLojasVisiveis(usuario: Usuario, lojasDaVisao: LojaDaVisao[]): { lojaIdsVisiveis: string[]; permitidas: string[] } {
-  const veTodas = veTodasAsLojas(usuario.papel)
-  const lojaIdsVisiveis = veTodas ? lojasDaVisao.map(l => l.id) : []
-  return { lojaIdsVisiveis, permitidas: lojasPermitidas(usuario, lojaIdsVisiveis) }
-}
-
-// Padrão do chip sem URL: o aux_adm começa na própria loja, com ou sem grupo marcado; ampliar é escolha no chip
-// (Maestro, 470.md). Sócio e admin não têm padrão: vale o escopo inteiro.
+// Padrão do chip sem URL: o aux_adm começa na própria loja, com ou sem grupo marcado; ampliar é escolha no chip (459).
+// Sócio e admin não têm padrão: vale o escopo inteiro.
 export function lojaIdPadraoDaLista(usuario: Usuario): string | null {
   return ehAdminDeLojas(usuario.papel) ? null : usuario.lojaId
 }
 
-// Filtro de loja das duas telas: a URL escolhe entre as opções; "todas" é o escopo inteiro; sem escolha, vale o padrão.
-// Lista e impressão chamam esta mesma função, para o papel impresso sair com o que a lista mostra.
+// Lojas que a pessoa pode ver na lista: as da visão para quem vê o escopo inteiro; a própria loja para os outros.
+export function permitidasDaVisao(usuario: Usuario, lojasDaVisao: LinhaDaVisao[]): string[] {
+  return lojasPermitidas(usuario, lojasDaVisao.map(l => l.id))
+}
+
+// Filtro de loja das duas telas: a URL escolhe entre as opções; "todas" só vale para quem vê o escopo inteiro
+// (veTodasAsLojas); sem escolha, vale o padrão. Lista e impressão chamam esta mesma função.
 export function filtroDaLojaDeVendas(usuario: Usuario, lojasDaVisao: LinhaDaVisao[], pedidasDaUrl: string[]) {
-  const { permitidas } = escopoDeLojasVisiveis(usuario, lojasDaVisao)
-  const todas = pedidasDaUrl.includes(TODAS_AS_LOJAS)
-  const filtro = filtroDeLoja(lojasDaVisao, permitidas, pedidasDaUrl.filter(id => id !== TODAS_AS_LOJAS))
+  const padrao = lojaIdPadraoDaLista(usuario)
+  const permitidas = permitidasDaVisao(usuario, lojasDaVisao)
+  const todas = veTodasAsLojas(usuario.papel) && pedidasDaUrl.includes(TODAS_AS_LOJAS)
+  const filtro = filtroDeLoja(lojasDaVisao, permitidas, pedidasDaUrl.filter(id => id !== TODAS_AS_LOJAS), padrao)
   const escolhidas = todas ? [TODAS_AS_LOJAS] : filtro.escolhidas
   return {
     opcoes: filtro.opcoes,
     escolhidas,
-    lojaIds: lojasDaListaDeVendas(escolhidas, lojaIdPadraoDaLista(usuario), filtro.lojaIds),
+    lojaIds: lojasDaListaDeVendas(escolhidas, padrao, filtro.lojaIds),
   }
 }
