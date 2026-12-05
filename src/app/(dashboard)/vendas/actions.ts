@@ -11,7 +11,7 @@ import { conferirMaquininhas, operadorasGravadas } from '@/lib/maquininhas'
 import { motos, modelos, modeloBlingCodigos, pedidosVenda, vendas, reservas, historicoEstoque, lancamentosCaixa, precificacao, configuracaoTaxas, usuarios, clientes, aprovacoesVenda, demandas, notasFiscaisSaida, nfeBlingArquivo } from '@/lib/db/schema'
 import { eq, and, isNull, isNotNull, notInArray, inArray, desc, sql } from 'drizzle-orm'
 import { revalidatePath } from 'next/cache'
-import { calcLiquidoRecebido } from '@/lib/preco-minimo'
+import { calcLiquidoRecebido, mensagemAbaixoDoMinimo, type PgtoCalc, type TaxasVenda } from '@/lib/preco-minimo'
 import { fraseEntradaMinimaServidor, validarReserva } from '@/lib/entrada-minima-reserva'
 import { pagamentosFecham, somaPagamentos, descreverPagamentos, type PagamentoEntrada } from '@/lib/pagamentos-entrada'
 import { podeAbrirRegistroDaLoja, podeEditarVendaDaLoja, podeVenderMotoDaLoja } from '@/lib/acesso-registro'
@@ -119,6 +119,12 @@ export async function buscarPrecoMinimoAction(motoId: string): Promise<PrecoMini
   const [moto] = await db.select({ modeloId: motos.modeloId, lojaId: motos.lojaId }).from(motos).where(and(eq(motos.id, motoId), daConta)).limit(1)
   if (!moto || !(await podeVenderMotoDaLoja(usuario, moto.lojaId))) return null
   return buscarPrecificacao(usuario, moto.modeloId, moto.lojaId)
+}
+
+/** Recusa a venda abaixo do mínimo (CONTEXT.md, "Aprovação de valor mínimo"). Registro e conclusão usam esta função. */
+function exigirPrecoMinimo(prec: { valorMinimoPix: number; taxas: TaxasVenda } | null, pagamentos: PgtoCalc[]) {
+  const recusa = mensagemAbaixoDoMinimo(prec, pagamentos)
+  if (recusa) throw new RecusaUsuario(recusa)
 }
 
 async function buscarPrecificacao(usuario: Parameters<typeof lojaDoEscopo>[0], modeloId: string, lojaId: string) {
@@ -509,15 +515,7 @@ async function registrarVendaCompleta(data: DadosVendaCompleta) {
   // os demais papéis devem usar solicitarAprovacaoVendaAction nesse caso.
   const podeVenderAbaixoDoMinimo = ['admin_geral', 'admin_socio'].includes(usuario.papel)
   const prec = await buscarPrecificacao(usuario, moto.modeloId, moto.lojaId)
-  if (prec && !podeVenderAbaixoDoMinimo) {
-    const liquido = calcLiquidoRecebido(data.pagamentos, prec.taxas)
-    if (liquido < prec.valorMinimoPix - 0.01) {
-      const fmt = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
-      throw new RecusaUsuario(
-        `Valor abaixo do mínimo: líquido estimado ${fmt(liquido)}, mínimo PIX ${fmt(prec.valorMinimoPix)}. Peça aprovação em vez de salvar direto.`
-      )
-    }
-  }
+  if (!podeVenderAbaixoDoMinimo) exigirPrecoMinimo(prec, data.pagamentos)
 
   const vendedorId = vendedorDaVenda(usuario, data.vendedorId)
   if (vendedorId !== usuario.id && !(await vendedorDaConta(vendedorId, moto.lojaId, usuario.grupoLiberado))) {

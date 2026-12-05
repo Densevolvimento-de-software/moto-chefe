@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  brutoParaReceber, calcLiquidoRecebido, liquidoDoBruto, parcelasComTaxa, validarPrecoVenda, type TaxasVenda,
+  brutoParaReceber, calcLiquidoRecebido, liquidoDoBruto, mensagemAbaixoDoMinimo, parcelasComTaxa, validarPrecoVenda, type TaxasVenda,
 } from './preco-minimo'
 
 // Taxas no formato do banco (configuracao_taxas): fração, não percentual.
@@ -152,4 +152,24 @@ test('taxa zero, negativa ou inválida não mexe no valor', () => {
     assert.equal(brutoParaReceber(1000, taxa), 1000)
     assert.equal(liquidoDoBruto(1000, taxa), 1000)
   }
+})
+
+test('sem precificação não há mínimo: nunca recusa', () => {
+  assert.equal(mensagemAbaixoDoMinimo(null, [{ tipo: 'pix', valor: 1 }]), null)
+})
+
+test('PIX de R$ 0,01 abaixo do mínimo recusa, com a frase de pedir aprovação', () => {
+  const msg = mensagemAbaixoDoMinimo({ valorMinimoPix: 5000, taxas: TAXAS }, [{ tipo: 'pix', valor: 0.01 }])
+  assert.match(msg ?? '', /^Valor abaixo do mínimo: líquido estimado R\$\s0,01, mínimo PIX R\$\s5\.000,00\. Peça aprovação em vez de salvar direto\.$/)
+})
+
+test('PIX igual ao mínimo passa, com a tolerância de 1 centavo; 1 centavo abaixo da tolerância recusa', () => {
+  assert.equal(mensagemAbaixoDoMinimo({ valorMinimoPix: 5000, taxas: TAXAS }, [{ tipo: 'pix', valor: 5000 }]), null)
+  assert.equal(mensagemAbaixoDoMinimo({ valorMinimoPix: 5000, taxas: TAXAS }, [{ tipo: 'pix', valor: 4999.99 }]), null)
+  assert.notEqual(mensagemAbaixoDoMinimo({ valorMinimoPix: 5000, taxas: TAXAS }, [{ tipo: 'pix', valor: 4999.98 }]), null)
+})
+
+test('cartão de crédito sem parcelas não tem líquido calculável: vira zero e recusa, como no registro', () => {
+  const msg = mensagemAbaixoDoMinimo({ valorMinimoPix: 5000, taxas: TAXAS }, [{ tipo: 'cartao_credito', valor: 6000 }])
+  assert.match(msg ?? '', /líquido estimado R\$\s0,00/)
 })

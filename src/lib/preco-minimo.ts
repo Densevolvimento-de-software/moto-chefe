@@ -80,3 +80,17 @@ export function validarPrecoVenda(
 export function fmtBRL(v: number) {
   return v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 }
+
+/**
+ * Recusa de venda abaixo do mínimo PIX (CONTEXT.md, "Aprovação de valor mínimo"), ou null. Sem precificação não há
+ * mínimo. Cartão de crédito sem parcelas não tem líquido calculável (vira zero) e recusa: é o que o registro já faz.
+ */
+export function mensagemAbaixoDoMinimo(
+  prec: { valorMinimoPix: number; taxas: TaxasVenda } | null,
+  pagamentos: PgtoCalc[],
+): string | null {
+  if (!prec) return null
+  const liquido = calcLiquidoRecebido(pagamentos, prec.taxas)
+  if (liquido >= prec.valorMinimoPix - 0.01) return null
+  return `Valor abaixo do mínimo: líquido estimado ${fmtBRL(liquido)}, mínimo PIX ${fmtBRL(prec.valorMinimoPix)}. Peça aprovação em vez de salvar direto.`
+}
