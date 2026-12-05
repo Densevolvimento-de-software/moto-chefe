@@ -1,6 +1,7 @@
 // Quem conclui (efetiva) uma venda pedida (#545). Regra pura: a tela e o servidor perguntam aqui, para não decidir de
 // jeitos diferentes. A liberação do grupo e a lista de pedidos entram de fora.
 import { temPermissaoDeNfSaida } from './nf-saida-vendedor'
+import { ehAdminDeLojas } from './vendas-relatorio'
 
 type Usuario = { papel: string; emiteNfSaida: boolean; lojaId: string | null }
 
@@ -14,7 +15,7 @@ export function papelPodeEfetivar(usuario: Pick<Usuario, 'papel' | 'emiteNfSaida
  * aux_adm: só o da própria loja. Vendedor: o da própria loja, com a permissão e a liberação do grupo dessa loja.
  */
 export function podeEfetivarPedido(usuario: Usuario, lojaDoPedido: string, liberadaNaLojaDoPedido: boolean): boolean {
-  if (usuario.papel === 'admin_geral' || usuario.papel === 'admin_socio') return true
+  if (ehAdminDeLojas(usuario.papel)) return true
   if (usuario.lojaId !== lojaDoPedido) return false
   if (usuario.papel === 'aux_adm') return true
   return temPermissaoDeNfSaida(usuario) && liberadaNaLojaDoPedido

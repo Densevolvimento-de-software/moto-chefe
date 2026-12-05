@@ -4,7 +4,8 @@ import { getUsuarioLogado } from '@/lib/auth'
 import { usuarioPodeAcessar } from '@/lib/navegacao-servidor'
 import { podeEditarVendaDaLoja } from '@/lib/acesso-registro'
 import { podeForcarNoGrupo } from '@/lib/conciliacao-forcar-opcao'
-import { vendasComNfDoUsuario, vendasComNfVivaDoUsuario } from '@/lib/nf-saida-vendedor-lista'
+import { lojasComNfLiberada, vendasComNfDoUsuario, vendasComNfVivaDoUsuario } from '@/lib/nf-saida-vendedor-lista'
+import { temPermissaoDeNfSaida } from '@/lib/nf-saida-vendedor'
 import { listarLojasDoGrupoAtivo, podeAprovarVendaBaixoValor, podeAprovarPagamentoSensivelNoGrupoAtivo, getGrupoAtivo, contaDoGrupoAtivo } from '@/lib/grupo'
 import { listarUsuariosDoGrupo } from '@/lib/usuarios-do-grupo'
 import { PAPEIS_VENDE } from '@/lib/papeis-vende'
@@ -14,8 +15,6 @@ import { listarPedidosPorLoja, listarTodosPedidos, listarVendas } from '@/lib/qu
 import { checklistDasVendas } from '@/lib/checklist-vendas'
 import { lojasOndeVale } from '@/lib/lojas-onde-vale'
 import { pedidosEfetivaveisIds } from '@/lib/efetivar-pedido-permissao'
-import { liberadaParaLoja } from '@/lib/liberacao-gradual'
-import { CHAVE_NF_SAIDA_VENDEDOR } from '@/lib/liberacao-gradual-lista'
 import { listarAprovacoesPendentes } from '@/lib/queries/motos'
 import { db } from '@/lib/db'
 import { motos, modelos, lojas } from '@/lib/db/schema'
@@ -139,8 +138,8 @@ export default async function VendasPage({
   // Só o vendedor com a permissão consulta a liberação e o grupo que emite, venda por venda (#535).
   const vendasComNf = await vendasComNfDoUsuario(usuario, vendasDoBanco)
   // Uma consulta por loja da lista (lojasOndeVale), não por pedido. Só o vendedor depende da liberação.
-  const lojasLiberadasParaEfetivar = usuario.papel === 'vendedor'
-    ? await lojasOndeVale(pedidos.map(p => p.lojaId), lojaId => liberadaParaLoja(CHAVE_NF_SAIDA_VENDEDOR, lojaId))
+  const lojasLiberadasParaEfetivar = temPermissaoDeNfSaida(usuario)
+    ? await lojasComNfLiberada(pedidos.map(p => p.lojaId))
     : new Set<string>()
   const efetivaveis = pedidosEfetivaveisIds(usuario, pedidos, lojasLiberadasParaEfetivar)
   const vendasComNfViva = await vendasComNfVivaDoUsuario(usuario, vendasDoBanco)

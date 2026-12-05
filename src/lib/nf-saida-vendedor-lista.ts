@@ -36,6 +36,11 @@ export async function vendasComNfVivaDoUsuario(usuario: UsuarioDaLista & { conta
   return [...new Set(linhas.map(l => l.vendaId).filter((id): id is string => id !== null))]
 }
 
+/** Lojas em que a liberação de NF de saída do vendedor vale: uma consulta por loja distinta (#535). */
+export async function lojasComNfLiberada(lojaIds: string[]): Promise<Set<string>> {
+  return lojasOndeVale(lojaIds, l => liberadaParaLoja(CHAVE_NF_SAIDA_VENDEDOR, l))
+}
+
 /**
  * Ids das vendas da lista em que o vendedor com a permissão vê e emite a NF (#535). Quem não é
  * vendedor com a permissão não faz consulta nenhuma e recebe lista vazia.
@@ -43,7 +48,7 @@ export async function vendasComNfVivaDoUsuario(usuario: UsuarioDaLista & { conta
 export async function vendasComNfDoUsuario(usuario: UsuarioDaLista, vendas: VendaDaLista[]): Promise<string[]> {
   if (!temPermissaoDeNfSaida(usuario) || vendas.length === 0) return []
   const emissorPorVenda = await grupoQueEmitePorVenda(vendas)
-  const naLoja = await lojasOndeVale(vendas.map(v => v.lojaId), l => liberadaParaLoja(CHAVE_NF_SAIDA_VENDEDOR, l))
+  const naLoja = await lojasComNfLiberada(vendas.map(v => v.lojaId))
   const emissores = [...new Set(emissorPorVenda.values())].filter((g): g is string => g !== null)
   const noGrupo = await lojasOndeVale(emissores, g => liberadaParaGrupo(CHAVE_NF_SAIDA_VENDEDOR, g))
   return [...vendasComNfDoVendedor({
