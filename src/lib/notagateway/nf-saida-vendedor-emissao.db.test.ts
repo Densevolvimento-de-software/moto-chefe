@@ -44,8 +44,9 @@ const logado = (id: string) => { idDaSessao = id }
 // A sessão lê a linha do usuário a cada ação, como o servidor: a permissão revogada vale na próxima.
 const authMock = mock.module('@/lib/auth', { namedExports: { getUsuarioLogado: async () => lerUsuario(idDaSessao) } })
 const cacheMock = mock.module('next/cache', { namedExports: { revalidatePath: () => {} } })
-// Sem cookie de grupo: o sócio com grupo cai no grupo da loja, como no primeiro acesso.
-const cookiesMock = mock.module('next/headers', { namedExports: { cookies: async () => ({ get: () => undefined }) } })
+// Sem cookie de grupo por padrão: o sócio cai no grupo da loja, como no primeiro acesso. O teste do grupo liberado põe o cookie.
+let grupoDoCookie: string | undefined
+const cookiesMock = mock.module('next/headers', { namedExports: { cookies: async () => ({ get: () => (grupoDoCookie ? { value: grupoDoCookie } : undefined) }) } })
 before(async () => {
   ;({ db, execRows } = await import('@/lib/db'))
   actions = await import('@/app/(dashboard)/vendas/nfe-propria-actions')
@@ -76,7 +77,9 @@ async function lerUsuario(id: string) {
   const [u] = await execRows(sql`
     select id, papel, loja_id as "lojaId", conta_id as "contaId", coalesce(grupos_acesso, '{}') as "gruposAcesso", emite_nf_saida as "emiteNfSaida"
     from usuarios where id = ${id}`)
-  return u
+  if (!u) return u
+  const liberados = await execRows(sql`select grupo_id as "grupoId" from grupos_liberados where usuario_id = ${id} and revogado_em is null`)
+  return { ...u, gruposLiberados: liberados }
 }
 
 async function ligarChave(grupoId: string) {
@@ -1067,7 +1070,7 @@ test('#536 emitir: NF viva de outra Conta que entra entre a leitura da própria 
   })
 })
 
-// Rodada 3 da revisão: a prévia e a lista de notas do vendedor só mostram as NF da própria Conta.
+// A prévia e a lista de notas do vendedor só mostram as NF da própria Conta.
 test('#536 prévia: NF de outra Conta em Enviando, Negada, Cancelada ou Descartada não aparece ao vendedor, nem na prévia nem na lista de notas', async () => {
   for (const status of ['Enviando', 'Negada', 'Cancelada', 'Descartada']) {
     const f = await cenario()
@@ -1135,6 +1138,28 @@ test('#536 trava do cancelamento: aux_adm e sócio recebem o bloqueio sem o núm
   logado(geralId)
   const doGeral = await actions.travaDoCancelamentoDaVendaAction(f.saleId)
   assert.ok(doGeral.ok && doGeral.trava?.includes('777400'), `o admin geral vê o número da NF: ${JSON.stringify(doGeral)}`)
+})
+
+test('#536 trava do cancelamento: sócio com o grupo liberado de outra Conta, com o cookie dela, não vê o número nem o prazo da NF de lá', async () => {
+  const f = await cenario()
+  const socioId = await semearUsuario(db, f, { papel: 'admin_socio', rotulo: 'socio', comGrupo: true, comConta: true })
+  const geralId = await semearUsuario(db, f, { papel: 'admin_geral', rotulo: 'geral', comConta: true })
+  const outra = await semearContaBase(db, { prefixo: 'NF535', nome: randomUUID(), cnpj: cnpjSintetico() })
+  await db.execute(sql`insert into grupos_liberados (usuario_id, grupo_id, liberado_por) values (${socioId}, ${outra.grupoId}, ${geralId})`)
+  await db.execute(sql`insert into notas_fiscais_saida (venda_id, venda_numero, grupo_id, id_externo, ambiente, status, numero, data_autorizacao, payload, criado_em)
+    values (${f.saleId}, (select numero from vendas where id = ${f.saleId}), ${outra.grupoId}, ${randomUUID()}, 'Producao', 'Autorizada', '777400', now(), '{}'::jsonb, now())`)
+  await db.execute(sql`update vendas set nota_fiscal_saida = '777400' where id = ${f.saleId}`)
+  logado(socioId)
+  grupoDoCookie = outra.grupoId
+  try {
+    assert.deepEqual(
+      await actions.travaDoCancelamentoDaVendaAction(f.saleId),
+      { ok: true, trava: 'Esta venda tem NF registrada. Cancelar venda com nota fiscal fica com os administradores; fale com o Cesar.' },
+      'a Conta de quem pergunta é a da casa: a NF de outra Conta não aparece, mesmo com o grupo dela ativo',
+    )
+  } finally {
+    grupoDoCookie = undefined
+  }
 })
 
 // Se o log do reenvio falha, o reenvio inteiro cai antes do envio: a NF recusada fica como estava.
@@ -1256,7 +1281,7 @@ test('#536 emitir: vendedor com número legado na venda, sem NF nenhuma da Conta
   })
 })
 
-// Rodada 3 da revisão: a guarda da venda não pode mostrar o número de NF de outra Conta.
+// A guarda da venda não pode mostrar o número de NF de outra Conta.
 test('#536 emitir: venda com número de NF autorizada de outra Conta responde a frase genérica, sem o número, e nada é enviado', async () => {
   const f = await cenario()
   await ligarChave(f.grupoId)
@@ -1275,7 +1300,7 @@ test('#536 emitir: venda com número de NF autorizada de outra Conta responde a 
   })
 })
 
-// Rodada 4 da revisão: a NF e o RENAVE gravam juntos, depois do INSERT. A recusa do índice não grava o RENAVE.
+// A NF e o RENAVE gravam juntos, depois do INSERT. A recusa do índice não grava o RENAVE.
 test('#536 emitir: ciclomotor com RENAVE válido e NF viva alheia que barra o INSERT: a frase é a genérica, a moto não ganha RENAVE, e nada segue para a Nota Gateway', async () => {
   const f = await cenario()
   await ligarChave(f.grupoId)

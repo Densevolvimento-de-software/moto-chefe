@@ -5,7 +5,7 @@ import { and, desc, eq, sql, type SQL } from 'drizzle-orm'
 import { revalidatePath } from 'next/cache'
 import { getUsuarioLogado } from '@/lib/auth'
 import { registrarAcaoSensivelSemFalhar } from '@/lib/log-acoes'
-import { contaDoEditor, getGrupoIdDaLoja, podeUsuarioVerGrupo } from '@/lib/grupo'
+import { getGrupoIdDaLoja, podeUsuarioVerGrupo } from '@/lib/grupo'
 import { faltasParaEmitir, grupoEmissorDaVenda } from '@/lib/notagateway/grupo-emissor'
 import { grupoEmissorIdDaVenda, recusaDaVendaNf } from './nf-saida-vendedor-acesso'
 import { liberadaParaGrupo } from '@/lib/liberacao-gradual'
@@ -206,10 +206,10 @@ class RenaveRecusado extends Error {}
 /** Colisões de unicidade da NF que o vendedor não vê: a NF viva da venda (migração 0114) e o id de envio, único no banco inteiro. */
 const INDICES_DE_COLISAO_DA_NF: readonly string[] = ['notas_fiscais_saida_uma_viva_idx', 'notas_fiscais_saida_id_externo_key']
 
-/** Só o admin geral vê as NF de todas as Contas da venda; os demais, inclusive aux_adm e sócio, só as da própria Conta (#536). */
-const filtroDaContaDoUsuario = async (usuario: Parameters<typeof contaDoEditor>[0]) => {
-  const conta = await contaDoEditor(usuario)
-  return conta === null ? undefined : notaDaConta(conta)
+/** NF da Conta de quem pergunta (`usuario.contaId`), a mesma de `nota-saida-do-usuario`: o grupo ativo pode ser de outra Conta por liberação. Admin geral vê todas; sem Conta, nenhuma (#536). */
+function filtroDaContaDoUsuario(usuario: { papel: string; contaId: string | null }): SQL | undefined {
+  if (usuario.papel === 'admin_geral') return undefined
+  return usuario.contaId ? notaDaConta(usuario.contaId) : sql`false`
 }
 
 /** Junta tudo o que a nota precisa. Pré-visualização e transmissão usam a MESMA montagem. */
@@ -440,7 +440,7 @@ export async function previsualizarNfePropriaAction(motoId: string): Promise<Pre
     const usuario = await exigirPapelEmissao()
     papel = usuario.papel
     const e = await montarEmissao(motoId, usuario)
-    const filtroDaConta = await filtroDaContaDoUsuario(usuario)
+    const filtroDaConta = filtroDaContaDoUsuario(usuario)
     const notas = await notasDaVenda(e.venda.id, filtroDaConta)
     const recusa = await payloadDaRecusa(e.venda.id, e.grupoId, e.cfg.ambiente)
 
@@ -715,7 +715,7 @@ export async function transmitirNfePropriaAction(
     papel = usuario.papel
     const e = await montarEmissao(motoId, usuario)
     // O vendedor só decide pelas notas da própria Conta (#536); o admin segue como antes.
-    const filtroDaConta = await filtroDaContaDoUsuario(usuario)
+    const filtroDaConta = filtroDaContaDoUsuario(usuario)
 
     const bloqueio = motivoBloqueioNf(await situacaoNfDaVenda(e.venda.id))
     if (bloqueio) return { ok: false, error: bloqueio }
@@ -948,7 +948,7 @@ export async function notasDaVendaAction(vendaId: string): Promise<{ ok: true; n
     const usuario = await exigirPapelEmissao('consultar')
     const venda = await exigirGrupoDaVenda(vendaId, usuario)
     await exigirVendaDoVendedor(usuario, venda, await grupoEmissorIdDaVenda(venda.motoId, venda.lojaId), 'Venda não encontrada', 'consultar')
-    return { ok: true, notas: await notasDaVenda(vendaId, await filtroDaContaDoUsuario(usuario)) }
+    return { ok: true, notas: await notasDaVenda(vendaId, filtroDaContaDoUsuario(usuario)) }
   } catch (err) {
     return { ok: false, error: (err as Error).message }
   }
@@ -979,7 +979,7 @@ export async function travaDoCancelamentoDaVendaAction(vendaId: string): Promise
       r = travaDoCancelamentoDaVenda(await notasDaVenda(vendaId), new Date())
     }
     // O bloqueio vale com a NF de qualquer Conta (ADR-0014). Número e prazo só saem das notas da Conta de quem pergunta (#536).
-    const daConta = await notasDaVenda(vendaId, await filtroDaContaDoUsuario(usuario))
+    const daConta = await notasDaVenda(vendaId, filtroDaContaDoUsuario(usuario))
     const numeroDaConta = venda.notaFiscalSaida !== null && daConta.some(n => n.numero === venda.notaFiscalSaida)
     // A NF do MOVA autorizada também preenche notaFiscalSaida; a orientação dela
     // (cancelar a NF) vem antes da recusa pelo papel.

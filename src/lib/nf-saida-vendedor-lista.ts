@@ -3,7 +3,6 @@ import { CHAVE_NF_SAIDA_VENDEDOR } from '@/lib/liberacao-gradual-lista'
 import { lojasOndeVale } from '@/lib/lojas-onde-vale'
 import { grupoEmissorDasMotos } from '@/lib/notagateway/grupo-emissor'
 import { temPermissaoDeNfSaida, vendasComNfDoVendedor } from '@/lib/nf-saida-vendedor'
-import { contaDoGrupoAtivo } from '@/lib/grupo'
 import { db } from '@/lib/db'
 import { notasFiscaisSaida } from '@/lib/db/schema'
 import { condicoesDeNfVivaDeProducao, notaDaConta } from '@/lib/notagateway/nf-viva'
@@ -28,11 +27,10 @@ async function grupoQueEmitePorVenda(vendas: VendaDaLista[]): Promise<Map<string
  * lista inteira. Quem não é vendedor com a permissão não consulta nada.
  */
 export async function vendasComNfVivaDoUsuario(usuario: UsuarioDaLista & { contaId: string | null }, vendas: VendaDaLista[]): Promise<string[]> {
-  if (!temPermissaoDeNfSaida(usuario) || vendas.length === 0) return []
-  const contaId = await contaDoGrupoAtivo(usuario)
+  if (!temPermissaoDeNfSaida(usuario) || vendas.length === 0 || !usuario.contaId) return []
   const linhas = await db.select({ vendaId: notasFiscaisSaida.vendaId }).from(notasFiscaisSaida).where(and(
     inArray(notasFiscaisSaida.vendaId, vendas.map(v => v.id)),
-    notaDaConta(contaId),
+    notaDaConta(usuario.contaId),
     ...condicoesDeNfVivaDeProducao(),
   ))
   return [...new Set(linhas.map(l => l.vendaId).filter((id): id is string => id !== null))]
