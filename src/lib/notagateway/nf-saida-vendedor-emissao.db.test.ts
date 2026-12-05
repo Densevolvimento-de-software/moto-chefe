@@ -8,6 +8,7 @@ import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
 import { MENSAGEM_LIBERACAO_DESLIGADA } from '@/lib/liberacao-gradual-regra'
 import { SEM_VENDA } from '@/lib/renave-da-moto'
 import { RENAVE_COMPLETO_FATURAMENTO_DIRETO } from '@/test/renave-completo'
+import { falharInsertQuando, MENSAGEM_DA_FALHA } from '@/test/falhar-insert'
 import type { CorrecaoNf } from '@/lib/notagateway/correcao'
 import type { DadosRenave } from '@/lib/notagateway/veiculo'
 import { transporteDoComprador, type DadosTransporte } from '@/lib/notagateway/transporte'
@@ -1160,18 +1161,6 @@ test('#536 trava do cancelamento: aux_adm e sócio recebem o bloqueio sem o núm
   assert.ok(doGeral.ok && doGeral.trava?.includes('777400'), `o admin geral vê o número da NF: ${JSON.stringify(doGeral)}`)
 })
 
-/** Faz o INSERT na tabela falhar quando a condição (sobre `new`) vale: falha real do banco, no meio da transação. Devolve quem desfaz. */
-async function falharInsertQuando(tabela: string, condicao: string) {
-  const nome = `falha_${randomUUID().replace(/-/g, '')}`
-  await db.execute(sql.raw(`create function ${nome}() returns trigger language plpgsql as $f$
-    begin if ${condicao} then raise exception 'falha forçada para o teste'; end if; return new; end $f$`))
-  await db.execute(sql.raw(`create trigger ${nome} before insert on ${tabela} for each row execute function ${nome}()`))
-  return async () => {
-    await db.execute(sql.raw(`drop trigger if exists ${nome} on ${tabela}`))
-    await db.execute(sql.raw(`drop function if exists ${nome}()`))
-  }
-}
-
 // Se o log do reenvio falha, o reenvio inteiro cai antes do envio: a NF recusada fica como estava.
 test('reenvio com o log da ação falhando: a NF recusada segue Negada, nada sai para a Nota Gateway e a ação recusa', async () => {
   const f = await cenario()
@@ -1183,7 +1172,7 @@ test('reenvio com o log da ação falhando: a NF recusada segue Negada, nada sai
   await recusarNota(recusada, 'Negada', '539 - Duplicidade')
   // Rede nova, sem o id já enviado: a consulta não confirma a nota e o reenvio tem de mandar de novo.
   const { payloads } = network()
-  const desfazer = await falharInsertQuando('log_acoes', `new.detalhe->>'etapa' = 'reenvio' and new.detalhe->>'vendaId' = '${f.saleId}'`)
+  const desfazer = await falharInsertQuando(db, 'log_acoes', `new.detalhe->>'etapa' = 'reenvio' and new.detalhe->>'vendaId' = '${f.saleId}'`)
   // Correção de comprador é da administração: o vendedor só corrige a IE, e só na nota negada por 302/303.
   logado(f.operadorId)
   const erros = mock.method(console, 'error', () => {})
@@ -1195,7 +1184,7 @@ test('reenvio com o log da ação falhando: a NF recusada segue Negada, nada sai
   assert.equal(erroDe(r), 'Não foi possível registrar o reenvio. Tente de novo.', 'a tela recebe a frase genérica, sem o SQL nem os params')
   // A falha é o INSERT do log: o motivo do trigger chega ao log do servidor, sem o SQL do Drizzle.
   const registrado = erros.mock.calls.map(c => c.arguments.join(' ')).join('\n')
-  assert.ok(registrado.includes('falha forçada para o teste'), 'o motivo do INSERT do log vai para o log do servidor')
+  assert.ok(registrado.includes(MENSAGEM_DA_FALHA), 'o motivo do INSERT do log vai para o log do servidor')
   assert.ok(!registrado.includes('Failed query'), 'o log do servidor não traz o SQL')
   // A correção roda numa transação própria, antes do envio: o reenvio cair não a desfaz.
   const [venda] = await execRows(sql`select cliente_nome from vendas where id = ${f.saleId}`)
@@ -1251,7 +1240,7 @@ test('RENAVE que falha depois do INSERT: nenhuma NF fica pendente, nada sai para
   await db.execute(sql`update modelos set categoria = 'ciclomotor' where id = (select modelo_id from motos where id = ${f.motoId})`)
   logado(f.vendedorId)
   const { payloads } = network()
-  const desfazer = await falharInsertQuando('motos_renave', `new.moto_id = '${f.motoId}'`)
+  const desfazer = await falharInsertQuando(db, 'motos_renave', `new.moto_id = '${f.motoId}'`)
   try {
     const r = await actions.transmitirNfePropriaAction(f.motoId, RENAVE_DE_TESTE, undefined, null, null, null)
     assert.equal(r.ok, false, `a ação recusa: ${JSON.stringify(r)}`)
