@@ -5,9 +5,12 @@ import { temPermissaoDeNfSaida } from './nf-saida-vendedor'
 
 type Usuario = { papel: string; emiteNfSaida: boolean; lojaId: string | null }
 
+// Quem opera a venda: os papéis que cancelam (cancelar-venda.ts). Nome de conceito: concluir não é cancelar.
+const PAPEIS_QUE_OPERAM_VENDA = PAPEIS_QUE_CANCELAM_VENDA
+
 /** Entra na ação de concluir, antes de ler o pedido: quem opera a venda, ou vendedor com a permissão de NF de saída. */
 export function podeEntrarNaConclusao(usuario: Pick<Usuario, 'papel' | 'emiteNfSaida'>): boolean {
-  return PAPEIS_QUE_CANCELAM_VENDA.has(usuario.papel) || temPermissaoDeNfSaida(usuario)
+  return PAPEIS_QUE_OPERAM_VENDA.has(usuario.papel) || temPermissaoDeNfSaida(usuario)
 }
 
 /**
@@ -16,8 +19,10 @@ export function podeEntrarNaConclusao(usuario: Pick<Usuario, 'papel' | 'emiteNfS
  * (`lojasLiberadas`, lida no banco por quem chama).
  */
 export function podeEfetivarPedido(usuario: Usuario, lojaDoPedido: string, lojasLiberadas: ReadonlySet<string>): boolean {
-  if (PAPEIS_QUE_CANCELAM_VENDA.has(usuario.papel)) return true
+  if (PAPEIS_QUE_OPERAM_VENDA.has(usuario.papel)) return true
   if (usuario.lojaId !== lojaDoPedido) return false
+  // Não usa recusaDaVendaParaVendedor (nf-saida-vendedor.ts): ela exige também a liberação no grupo emissor, que vale
+  // para emitir a NF. Concluir o pedido não emite nota; só a loja e a liberação dela entram aqui.
   return temPermissaoDeNfSaida(usuario) && lojasLiberadas.has(lojaDoPedido)
 }
 
