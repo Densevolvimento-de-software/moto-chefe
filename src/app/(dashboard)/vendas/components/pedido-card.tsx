@@ -27,17 +27,14 @@ type Props = {
   lojaIdUsuario: string | null
   /** Origens ativas do grupo — a venda só efetiva com uma escolhida. */
   origens: OrigemParaEscolher[]
+  /** Decidido no servidor (pedidosEfetivaveisIds): a tela não olha papel nem loja para mostrar o botão. */
+  podeEfetivar: boolean
 }
 
-export function PedidoCard({ pedido: p, papel, usuarioId, lojaIdUsuario, origens }: Props) {
+export function PedidoCard({ pedido: p, papel, usuarioId, lojaIdUsuario, origens, podeEfetivar }: Props) {
   const [cancelarOpen, setCancelarOpen] = useState(false)
   const [observacao, setObservacao] = useState('')
   const [loading, setLoading] = useState(false)
-
-  const isAdmin = ['admin_geral', 'admin_socio'].includes(papel)
-
-  const podeEfetivar = p.status === 'pendente' && ['admin_geral', 'admin_socio', 'aux_adm'].includes(papel) &&
-    (isAdmin || lojaIdUsuario === p.lojaId)
 
   const podeCancelar = podeCancelarPedido({ id: usuarioId, papel, lojaId: lojaIdUsuario }, p)
 

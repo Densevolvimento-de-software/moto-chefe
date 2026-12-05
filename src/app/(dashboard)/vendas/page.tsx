@@ -13,6 +13,9 @@ import { listarOrigensAtivasDoGrupo } from '@/lib/queries/origens-venda'
 import { listarPedidosPorLoja, listarTodosPedidos, listarVendas } from '@/lib/queries/vendas'
 import { checklistDasVendas } from '@/lib/checklist-vendas'
 import { lojasOndeVale } from '@/lib/lojas-onde-vale'
+import { pedidosEfetivaveisIds } from '@/lib/efetivar-pedido-permissao'
+import { liberadaParaLoja } from '@/lib/liberacao-gradual'
+import { CHAVE_NF_SAIDA_VENDEDOR } from '@/lib/liberacao-gradual-lista'
 import { listarAprovacoesPendentes } from '@/lib/queries/motos'
 import { db } from '@/lib/db'
 import { motos, modelos, lojas } from '@/lib/db/schema'
@@ -135,6 +138,11 @@ export default async function VendasPage({
   const vendasList = await checklistDasVendas(usuario, vendasDoBanco)
   // Só o vendedor com a permissão consulta a liberação e o grupo que emite, venda por venda (#535).
   const vendasComNf = await vendasComNfDoUsuario(usuario, vendasDoBanco)
+  // Uma consulta por loja da lista (lojasOndeVale), não por pedido. Só o vendedor depende da liberação.
+  const lojasLiberadasParaEfetivar = usuario.papel === 'vendedor'
+    ? await lojasOndeVale(pedidos.map(p => p.lojaId), lojaId => liberadaParaLoja(CHAVE_NF_SAIDA_VENDEDOR, lojaId))
+    : new Set<string>()
+  const efetivaveis = pedidosEfetivaveisIds(usuario, pedidos, lojasLiberadasParaEfetivar)
 
   const pendentes   = pedidos.filter(p => p.status === 'pendente')
   const concStats   = podeConciliacao ? calcConcStats(vendasList) : null
@@ -200,6 +208,7 @@ export default async function VendasPage({
               usuarioId={usuario.id}
               lojaIdUsuario={usuario.lojaId ?? null}
               origens={origens}
+              podeEfetivar={efetivaveis.has(p.id)}
             />
           ))}
         </section>

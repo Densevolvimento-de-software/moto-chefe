@@ -41,6 +41,9 @@ import { cancelarPedidoTx, criarPedidoTx } from '@/lib/pedido-venda'
 import { travaDoValorVenda, travaDoVendedorVenda } from '@/lib/valor-venda'
 import { acao, RecusaUsuario } from '@/lib/resultado-action'
 import { pedidoDoUsuario } from '@/lib/pedido-do-usuario'
+import { papelPodeEfetivar, podeEfetivarPedido } from '@/lib/efetivar-pedido-permissao'
+import { liberadaParaLoja } from '@/lib/liberacao-gradual'
+import { CHAVE_NF_SAIDA_VENDEDOR } from '@/lib/liberacao-gradual-lista'
 import { daContaDo, motoDoUsuario, travarMotoNaoArquivada } from '@/lib/moto-do-usuario'
 import { aprovacaoDoUsuario } from '@/lib/aprovacao-do-usuario'
 import { voltarMotoAoEstoque } from '@/lib/motos-vendidas-sem-venda'
@@ -196,6 +199,8 @@ export async function efetivarVendaAction(...a: Parameters<typeof efetivarVenda>
   return acao(() => efetivarVenda(...a))
 }
 
+const MENSAGEM_SEM_PERMISSAO_EFETIVAR = 'Sem permissão para efetivar venda'
+
 async function efetivarVenda(
   pedidoId: string,
   clienteNome: string,
@@ -207,14 +212,15 @@ async function efetivarVenda(
   origemDetalhe?: string,
 ) {
   const usuario = await getUsuarioLogado()
-  if (!['admin_geral', 'admin_socio', 'aux_adm'].includes(usuario.papel)) {
-    throw new RecusaUsuario('Sem permissão para efetivar venda')
-  }
+  if (!papelPodeEfetivar(usuario)) throw new RecusaUsuario(MENSAGEM_SEM_PERMISSAO_EFETIVAR)
 
   // A loja sai do pedido, não do usuário: é a loja da moto que define de qual
   // grupo a origem tem de ser — e em qual grupo a aprovação é avaliada.
   const pedido = await pedidoDoUsuario(usuario, pedidoId)
   if (!pedido) throw new RecusaUsuario('Pedido não encontrado')
+  // Vendedor só conclui com a liberação do grupo da loja do pedido (#545), lida no banco.
+  const liberada = usuario.papel === 'vendedor' && (await liberadaParaLoja(CHAVE_NF_SAIDA_VENDEDOR, pedido.lojaId))
+  if (!podeEfetivarPedido(usuario, pedido.lojaId, liberada)) throw new RecusaUsuario(MENSAGEM_SEM_PERMISSAO_EFETIVAR)
 
   const valorNum = parseFloat(valor)
   if (isNaN(valorNum) || valorNum <= 0) throw new RecusaUsuario('Valor inválido')
