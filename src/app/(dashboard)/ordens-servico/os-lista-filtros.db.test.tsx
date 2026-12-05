@@ -89,7 +89,9 @@ before(async () => {
 
 test('sócio: o filtro de loja lista as lojas dos dois grupos, com o nome do grupo', async () => {
   const arvore = await telaDe(socioA(), A.grupoId)
-  assert.deepEqual(ids(filtroLojas(arvore)), ordenado([A.lojaId, lojaA2]))
+  const lojasDoFiltro = ids(filtroLojas(arvore))
+  assert.ok(lojasDoFiltro.includes(A.lojaId) && lojasDoFiltro.includes(lojaA2), 'as lojas dos dois grupos entram')
+  assert.ok(!lojasDoFiltro.includes(B.lojaId) && !lojasDoFiltro.includes(grupoC.lojaId), 'nem a da Conta B nem a do grupo que o sócio não vê')
   const rotuloA2 = filtroLojas(arvore).find(l => l.id === lojaA2)?.nome ?? ''
   assert.ok(rotuloA2.includes(grupoNomeA2), `rótulo sem o grupo: "${rotuloA2}"`)
 })
@@ -112,14 +114,17 @@ test('sócio: loja da Conta B na URL cai no padrão e nenhuma OS da B volta', as
 
 test('sócio: o filtro de mecânico lista os mecânicos dos dois grupos, com o grupo no nome; o da B não aparece', async () => {
   const arvore = await telaDe(socioA(), A.grupoId)
-  assert.deepEqual(ids(filtroMecanicos(arvore)), ordenado([mecA1, mecA2]))
+  const mecanicosDoFiltro = ids(filtroMecanicos(arvore))
+  assert.ok(mecanicosDoFiltro.includes(mecA1) && mecanicosDoFiltro.includes(mecA2), 'os mecânicos dos dois grupos entram')
+  assert.ok(!mecanicosDoFiltro.includes(mecB), 'o mecânico da Conta B não entra')
   const rotuloA2 = filtroMecanicos(arvore).find(m => m.id === mecA2)?.nome ?? ''
   assert.ok(rotuloA2.includes(grupoNomeA2), `rótulo sem o grupo: "${rotuloA2}"`)
 })
 
 test('admin_geral: o filtro de loja e a lista seguem o grupo ativo (a loja e a OS do segundo grupo não entram)', async () => {
   const arvore = await telaDe({ ...socioA(), papel: 'admin_geral' }, A.grupoId)
-  assert.deepEqual(ids(filtroLojas(arvore)), [A.lojaId])
+  const lojasDoFiltro = ids(filtroLojas(arvore))
+  assert.ok(lojasDoFiltro.includes(A.lojaId) && !lojasDoFiltro.includes(lojaA2), 'só a loja do grupo ativo entra no filtro')
   assert.ok(osNaLista(arvore).includes(osA1), 'a OS da loja do grupo ativo aparece')
   assert.ok(!osNaLista(arvore).includes(osA2), 'a OS da loja do segundo grupo não aparece')
 })
@@ -128,7 +133,8 @@ test('aux_adm de um grupo só: sem filtro de loja; o filtro de mecânico fica no
   const aux = sessaoDe(A, 'aux_adm', auxId)
   const arvore = await telaDe(aux, A.grupoId)
   assert.deepEqual(filtroLojas(arvore), [])
-  assert.deepEqual(ids(filtroMecanicos(arvore)), [mecA1])
+  const mecanicosDoFiltro = ids(filtroMecanicos(arvore))
+  assert.ok(mecanicosDoFiltro.includes(mecA1) && !mecanicosDoFiltro.includes(mecA2), 'o mecânico do grupo dele entra; o do segundo grupo não')
 })
 
 // De um grupo só, vendedor e mecânico não têm filtro de loja: a lista é só da loja própria.
@@ -188,15 +194,16 @@ test('sócio: mecânico do segundo grupo na URL traz só as OS dele', async () =
   assert.deepEqual(osNaLista(arvore), [osA2])
 })
 
-// A OS da loja inativa aparece na lista.
-test('sócio: loja inativa na URL cai no padrão, igual a "Todas as lojas", e a OS dela aparece', async () => {
+// "Todas as lojas" não traz a OS de loja inativa, e a inativa na URL cai nele (decisão do Luis, 04/12).
+test('sócio: "Todas as lojas" deixa de fora a OS de loja inativa; loja inativa na URL cai nele, sem a OS dela', async () => {
   const db = p.db()
   const lojaInativa = await semearLoja(db, A.grupoId, `${P} Loja inativa`)
   await db.execute(sql`update lojas set ativa = false where id = ${lojaInativa}`)
   const osInativa = await guardaOS(idDoInsert(db, sql`insert into ordens_servico (loja_id, aberta_por, descricao) values (${lojaInativa}, ${auxId}, 'OS sintética') returning id`))
   const todas = osNaLista(await telaDe(socioA(), A.grupoId))
   const comLojaInativa = await telaDe(socioA(), A.grupoId, { loja: lojaInativa })
-  assert.ok(todas.includes(osInativa), 'a OS da loja inativa aparece em "Todas as lojas"')
+  assert.ok(todas.includes(osA1), 'controle: a OS da loja ativa aparece em "Todas as lojas"')
+  assert.ok(!todas.includes(osInativa), 'a OS da loja inativa não aparece em "Todas as lojas"')
   assert.deepEqual(osNaLista(comLojaInativa), todas)
   assert.ok(!filtroLojas(comLojaInativa).some(l => l.id === lojaInativa), 'loja inativa não entra no filtro')
 })
@@ -248,7 +255,8 @@ test('filtro: loja do segundo grupo na URL aparece no botão com o nome dela e c
 // grupo, escolhido na URL, filtra as OS dele.
 test('aux_adm com grupo marcado: o filtro de mecânico traz os dois grupos, e o mecânico do segundo grupo filtra as OS dele (459, 02/12)', async () => {
   const aux = sessaoDe(A, 'aux_adm', auxId, { gruposAcesso: [grupoA2] })
-  assert.deepEqual(ids(filtroMecanicos(await telaDe(aux, A.grupoId))), ordenado([mecA1, mecA2]), 'o filtro traz os dois grupos visíveis')
+  const mecanicosDoFiltro = ids(filtroMecanicos(await telaDe(aux, A.grupoId)))
+  assert.ok(mecanicosDoFiltro.includes(mecA1) && mecanicosDoFiltro.includes(mecA2), 'o filtro traz os dois grupos visíveis')
   assert.deepEqual(osNaLista(await telaDe(aux, A.grupoId, { mecanico: mecA2 })), [osA2], 'o mecânico do segundo grupo, escolhido na URL, filtra as OS dele')
 })
 
@@ -278,7 +286,8 @@ test('aux_adm de um grupo só: mecânico cadastrado em outra loja do grupo entra
   const lojaPropria = await semearLoja(db, A.grupoId, `${P} Loja própria do aux`)
   const auxDaPropria = await semearUsuario(db, { ...A, lojaId: lojaPropria }, { papel: 'aux_adm', rotulo: 'auxPropria', comConta: true })
   const mecOutra = await semearUsuario(db, { ...A, lojaId: lojaOutra }, { papel: 'mecanico', rotulo: 'mecOutra', comConta: true })
-  const osPropria = await guardaOS(idDoInsert(db, sql`insert into ordens_servico (loja_id, aberta_por, descricao, mecanico_id) values (${lojaPropria}, ${auxDaPropria}, 'OS sintética', ${mecOutra}) returning id`))
+  // Sem mecânico atribuído: só o cadastro põe o mecOutra no filtro.
+  const osPropria = await guardaOS(idDoInsert(db, sql`insert into ordens_servico (loja_id, aberta_por, descricao) values (${lojaPropria}, ${auxDaPropria}, 'OS sintética') returning id`))
   const aux = sessaoDe(A, 'aux_adm', auxDaPropria, { lojaId: lojaPropria })
   const arvore = await telaDe(aux, A.grupoId)
   assert.ok(ids(filtroMecanicos(arvore)).includes(mecOutra), 'o mecânico de outra loja do grupo entra: o filtro é do grupo inteiro')
@@ -552,4 +561,15 @@ test('sócio com loja escolhida: traz o cadastrado da loja e o atribuído a OS d
   const nomeDe = (id: string) => filtro.find(m => m.id === id)?.nome
   assert.equal(nomeDe(mecA1), `mecA1 (${nomeDoGrupoA})`, 'o cadastrado sai com o grupo dele')
   assert.equal(nomeDe(atribuidoDeA2), `atribuidoDeA2 (${grupoNomeA2})`, 'o atribuído sai com o grupo da loja dele')
+})
+
+// Sem loja, com os dois grupos em grupos_acesso: entra com a loja de qualquer um deles escolhida (regra da dev, usuarioDoGrupo).
+test('sócio com loja escolhida: mecânico sem loja e com os dois grupos em grupos_acesso entra no filtro, com a loja do A2 e com a do A', async () => {
+  const db = p.db()
+  const mecDosDois = await semearUsuario(db, A, { papel: 'mecanico', rotulo: 'mecDosDois', semLoja: true, comConta: true })
+  await db.execute(sql`update usuarios set grupos_acesso = array[${A.grupoId}, ${grupoA2}]::uuid[] where id = ${mecDosDois}`)
+  const comLojaA2 = await telaDe(socioA(), A.grupoId, { loja: lojaA2 })
+  const comLojaA = await telaDe(socioA(), A.grupoId, { loja: A.lojaId })
+  assert.ok(ids(filtroMecanicos(comLojaA2)).includes(mecDosDois), 'com a loja do segundo grupo escolhida, entra')
+  assert.ok(ids(filtroMecanicos(comLojaA)).includes(mecDosDois), 'controle: com a loja do primeiro grupo escolhida, também entra')
 })

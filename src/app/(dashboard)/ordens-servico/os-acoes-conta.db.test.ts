@@ -64,10 +64,14 @@ test('sócio edita OS de outra Conta: recusa com a mesma frase de OS inexistente
 
 test('sócio abre OS em loja do segundo grupo que ele vê: a OS entra nessa loja', async () => {
   p.entrar(socioA(), A.grupoId)
-  const r = await abrirOSAction({ lojaId: lojaA2, descricao: 'aberta pelo sócio' })
-  assert.equal(r.ok, true, JSON.stringify(r))
-  const n = await execRows(sql`select count(*)::int as n from ordens_servico where loja_id = ${lojaA2} and descricao = 'aberta pelo sócio'`)
-  assert.equal(n[0].n, 1)
+  try {
+    const r = await abrirOSAction({ lojaId: lojaA2, descricao: 'aberta pelo sócio' })
+    assert.equal(r.ok, true, JSON.stringify(r))
+    const n = await execRows(sql`select count(*)::int as n from ordens_servico where loja_id = ${lojaA2} and descricao = 'aberta pelo sócio'`)
+    assert.equal(n[0].n, 1)
+  } finally {
+    await p.db().execute(sql`delete from ordens_servico where loja_id = ${lojaA2} and descricao = 'aberta pelo sócio'`)
+  }
 })
 
 test('sócio abre OS em loja de outra Conta: recusa com a mesma frase de loja inexistente, e nenhuma OS com essa descrição entra', async () => {
