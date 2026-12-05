@@ -11,7 +11,7 @@ import { acao, RecusaUsuario } from '@/lib/resultado-action'
 import { contaDoGrupoAtivo, getGrupoIdDaLoja, listarLojaIdsDoGrupoAtivo, podeAprovarPagamentoSensivelNaLoja } from '@/lib/grupo'
 import { listarUsuariosDoGrupo } from '@/lib/usuarios-do-grupo'
 import { vendedorDaVenda } from '@/lib/vendedor-escolhido'
-import { lojaDoEstoque, PAPEIS_VENDA_PECA, podeGerirPecas, podeVenderPeca, recusaDaQuantidadeVendida, recusaDoEstoque } from './papeis'
+import { lojaDoEstoque, PAPEIS_VENDA_PECA, podeEditarLapis, podeGerirPecas, podeVenderPeca, recusaDaQuantidadeVendida, recusaDoEstoque } from './papeis'
 import { avisosDaEdicao } from '@/lib/edicao-venda-peca'
 import { vendaPecaEditavel } from '@/lib/venda-peca-editavel'
 import { editarClienteVendaPecaTx } from '@/lib/editar-cliente-venda-peca'
@@ -26,25 +26,23 @@ import { MAIOR_NUMERO_DO_CURSOR } from '@/lib/api-leitura-pagina'
 import { CAMPOS_PAGAMENTO_VENDA, pagamentosParaGravar } from '@/lib/pagamentos-gravacao'
 
 
-async function verificarAcesso() {
+// Cada guarda é só um predicado sobre o papel; a frase de recusa é a mesma em todos.
+async function exigirPapel(permite: (papel: string) => boolean) {
   const usuario = await getUsuarioLogado()
-  if (!podeGerirPecas(usuario.papel)) {
+  if (!permite(usuario.papel)) {
     throw new RecusaUsuario('Sem permissão')
   }
   return usuario
 }
+
+const verificarAcesso = () => exigirPapel(podeGerirPecas)
+const verificarAcessoLapis = () => exigirPapel(podeEditarLapis)
 
 async function quemVePecas(usuario: Awaited<ReturnType<typeof getUsuarioLogado>>): Promise<QuemVePecas> {
   return { papel: usuario.papel, contaId: await contaDoGrupoAtivo(usuario) }
 }
 
-async function verificarAcessoVenda() {
-  const usuario = await getUsuarioLogado()
-  if (!podeVenderPeca(usuario.papel)) {
-    throw new RecusaUsuario('Sem permissão')
-  }
-  return usuario
-}
+const verificarAcessoVenda = () => exigirPapel(podeVenderPeca)
 
 export type PecaInput = {
   nome: string
@@ -107,7 +105,7 @@ export async function atualizarPecaAction(...a: Parameters<typeof atualizarPeca>
   return acao(() => atualizarPeca(...a))
 }
 async function atualizarPeca(id: string, input: PecaInput) {
-  const usuario = await verificarAcesso()
+  const usuario = await verificarAcessoLapis()
   const nome = input.nome.trim()
   if (!nome) throw new RecusaUsuario('Nome é obrigatório')
   if (input.valor < 0) throw new RecusaUsuario('Valor não pode ser negativo')

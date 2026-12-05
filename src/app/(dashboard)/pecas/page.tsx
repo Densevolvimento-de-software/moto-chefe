@@ -11,7 +11,7 @@ import { hojeBrt, primeiroDiaDoMesBrt } from '@/lib/data-venda'
 import { opcoesDeResponsavel, podeEscolherVendedor } from '@/lib/vendedor-escolhido'
 import { calcStatusMultiPagamento } from '@/lib/conciliacao-status'
 import { listarVendasPecasAction } from './actions'
-import { lojaDoEstoque, PAPEIS_VENDA_PECA, podeGerirPecas, podeVenderPeca } from './papeis'
+import { lojaDoEstoque, PAPEIS_VENDA_PECA, podeEditarLapis, podeGerirPecas, podeVenderPeca } from './papeis'
 import { orcamentoVisivel } from './orcamento-visivel'
 import { nomeDoEmitente } from '@/lib/orcamento-pecas'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
@@ -163,7 +163,7 @@ export default async function PecasPage({
             </div>
           )}
 
-          <CatalogoTable pecas={pecas} isGestor={isGestor} lojaEstoque={lojaEstoque} />
+          <CatalogoTable pecas={pecas} isGestor={isGestor} podeEditar={podeEditarLapis(usuario.papel)} lojaEstoque={lojaEstoque} />
 
         </TabsContent>
 
