@@ -50,9 +50,9 @@ test('dois grupos: a opção leva o grupo no nome', () => {
   assert.deepEqual(filtroDeLoja(linhas, ['l1', 'l2'], []).opcoes.map(o => o.nome), ['Loja A1 (A1)', 'Loja A2 (A2)'])
 })
 
-test('sem loja na URL, vale o escopo inteiro, inclusive a inativa ("Todas as lojas")', () => {
+test('sem loja na URL, "Todas as lojas" são só as ativas do escopo: a inativa não entra (decisão do Luis, 04/12)', () => {
   const linhas = [loja('l1', 'Loja A', 'g1', 'A'), lojaInativa('l2', 'Loja fechada', 'g1', 'A')]
-  assert.deepEqual(filtroDeLoja(linhas, ['l1', 'l2'], []).lojaIds, ['l1', 'l2'])
+  assert.deepEqual(filtroDeLoja(linhas, ['l1', 'l2'], []).lojaIds, ['l1'])
 })
 
 test('loja ativa do escopo na URL restringe a consulta', () => {
@@ -65,9 +65,9 @@ test('loja repetida na URL conta uma vez só (?loja=l1,l1 não vira dois selecio
   assert.deepEqual(filtroDeLoja(linhas, ['l1', 'l2'], ['l1', 'l1']).escolhidas, ['l1'])
 })
 
-test('loja inativa na URL não abre: cai no escopo, que tem as inativas', () => {
+test('loja inativa na URL não abre: cai em "Todas as lojas", sem a inativa', () => {
   const linhas = [loja('l1', 'Loja A', 'g1', 'A'), lojaInativa('l2', 'Loja fechada', 'g1', 'A')]
-  assert.deepEqual(filtroDeLoja(linhas, ['l1', 'l2'], ['l2']).lojaIds, ['l1', 'l2'])
+  assert.deepEqual(filtroDeLoja(linhas, ['l1', 'l2'], ['l2']).lojaIds, ['l1'])
 })
 
 test('loja fora do escopo, sozinha ou misturada, cai no escopo: a URL não abre outra loja', () => {
