@@ -758,8 +758,11 @@ export async function transmitirNfePropriaAction(
         if (n) await aplicarRetorno(viva.id, n, viva.ambiente, e.venda.id, motoId)
         return { ok: true, nota: await resumoDaNota(viva.id) }
       }
-      // Vendedor com número de NF na venda e sem NF viva da própria Conta: frase genérica, sem o número (#536).
-      if (e.venda.notaFiscalSaida) return { ok: false, error: MENSAGEM_NAO_EMITE_NA_VENDA }
+      // Sem NF viva da própria Conta: o número da venda só aparece se for de uma NF dela. Número legado, sem linha na Conta, cai na genérica (#536).
+      if (e.venda.notaFiscalSaida) {
+        const daConta = (await notasDaVenda(e.venda.id, filtroDaConta)).some(n => n.numero === e.venda.notaFiscalSaida)
+        return { ok: false, error: daConta ? `Esta venda já tem a NF ${e.venda.notaFiscalSaida}` : MENSAGEM_NAO_EMITE_NA_VENDA }
+      }
       // Tentativa descartada que aparece depois na Nota Gateway volta a valer
       // (#88): emitir outra seria a segunda NF da venda. O vendedor só consulta as da
       // própria Conta, com a credencial dela (#536); a de outra Conta não entra aqui.

@@ -977,8 +977,9 @@ async function vendaNaLoja(f: Cenario, lojaId: string) {
 
 const cnpjSintetico = () => randomUUID().replace(/\D/g, '').padEnd(14, '0').slice(0, 14)
 
-test('#536 lista: traz as vendas com NF viva de produção da própria Conta, em duas lojas; deixa de fora a venda sem NF e a NF cancelada', async () => {
+test('#536 lista: com a função ligada, traz as vendas com NF viva de produção da própria Conta, em duas lojas; deixa de fora a venda sem NF e a NF cancelada', async () => {
   const f = await cenario()
+  await ligarChave(f.grupoId)
   const lojaDois = await semearLoja(db, f.grupoId, `NF535 Loja 2 ${f.suffix}`)
   const comNf = { id: f.saleId, lojaId: f.lojaId, motoId: f.motoId }
   const comNfNaOutraLoja = await vendaNaLoja(f, lojaDois)
@@ -991,8 +992,9 @@ test('#536 lista: traz as vendas com NF viva de produção da própria Conta, em
   assert.deepEqual([...achadas].sort(), [comNf.id, comNfNaOutraLoja.id].sort())
 })
 
-test('#536 lista: NF viva de produção de outra Conta, ligada a uma venda da lista, não entra no conjunto', async () => {
+test('#536 lista: com a função ligada, NF viva de produção de outra Conta, ligada a uma venda da lista, não entra no conjunto', async () => {
   const f = await cenario()
+  await ligarChave(f.grupoId)
   const outra = await semearContaBase(db, { prefixo: 'NF535', nome: randomUUID(), cnpj: cnpjSintetico() })
   await notaDeProducao(f.saleId, outra.grupoId, 'Autorizada')
   const achadas = await lista.vendasComNfVivaDoUsuario(await lerUsuario(f.vendedorId), [{ id: f.saleId, lojaId: f.lojaId, motoId: f.motoId }])
@@ -1023,8 +1025,9 @@ test('#536 emitir: o vendedor com NF viva de outra Conta na venda recebe recusa 
   }
 })
 
-test('#536 lista: NF em emissão (Enviando, Processando) da própria Conta também torna a venda viva', async () => {
+test('#536 lista: com a função ligada, NF em emissão (Enviando, Processando) da própria Conta também torna a venda viva', async () => {
   const f = await cenario()
+  await ligarChave(f.grupoId)
   const emitindo = await vendaNaLoja(f, f.lojaId)
   const processando = await vendaNaLoja(f, f.lojaId)
   await notaDeProducao(emitindo.id, f.grupoId, 'Enviando')
@@ -1208,6 +1211,48 @@ test('RENAVE que falha depois do INSERT: nenhuma NF fica pendente, nada sai para
   assert.equal(payloads.length, 0, 'nada segue para a Nota Gateway')
   const renaves = await execRows(sql`select moto_id from motos_renave where moto_id = ${f.motoId}`)
   assert.equal(renaves.length, 0, 'a moto não ganha RENAVE')
+})
+
+// O número da venda só aparece na guarda quando é de NF da própria Conta: a NF própria, mesmo fora da viva, mostra o número.
+test('#536 emitir: vendedor com NF própria, fora da viva, cujo número é o da venda recebe "Esta venda já tem a NF X"; nada é enviado', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  await db.execute(sql`update notagateway_config set ambiente = 'Producao' where grupo_id = ${f.grupoId}`)
+  await db.execute(sql`insert into notas_fiscais_saida (venda_id, venda_numero, grupo_id, id_externo, ambiente, status, numero, payload, criado_em)
+    values (${f.saleId}, (select numero from vendas where id = ${f.saleId}), ${f.grupoId}, ${randomUUID()}, 'Producao', 'Cancelada', '777500', '{}'::jsonb, now())`)
+  await db.execute(sql`update vendas set nota_fiscal_saida = '777500' where id = ${f.saleId}`)
+  logado(f.vendedorId)
+  const { payloads } = network()
+  const vercelEnvAntes = process.env.VERCEL_ENV
+  process.env.VERCEL_ENV = 'production'
+  try {
+    assert.equal(erroDe(await emitir(f.motoId)), 'Esta venda já tem a NF 777500')
+    assert.equal(payloads.length, 0, 'nada segue para a Nota Gateway')
+  } finally {
+    if (vercelEnvAntes === undefined) delete process.env.VERCEL_ENV
+    else process.env.VERCEL_ENV = vercelEnvAntes
+  }
+})
+
+// Número legado: a venda traz um número que nenhuma NF da Conta tem. Não dá para provar que é da Conta, então a frase é a genérica.
+test('#536 emitir: vendedor com número legado na venda, sem NF nenhuma da Conta, recebe a frase genérica; nada é enviado', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  await db.execute(sql`update notagateway_config set ambiente = 'Producao' where grupo_id = ${f.grupoId}`)
+  await db.execute(sql`update vendas set nota_fiscal_saida = '777550' where id = ${f.saleId}`)
+  logado(f.vendedorId)
+  const { payloads } = network()
+  const vercelEnvAntes = process.env.VERCEL_ENV
+  process.env.VERCEL_ENV = 'production'
+  try {
+    const r = await emitir(f.motoId)
+    assert.equal(erroDe(r), 'Não foi possível emitir a NF desta venda. Peça à administração.')
+    assert.equal(JSON.stringify(r).includes('777550'), false, 'o número legado não volta')
+    assert.equal(payloads.length, 0, 'nada segue para a Nota Gateway')
+  } finally {
+    if (vercelEnvAntes === undefined) delete process.env.VERCEL_ENV
+    else process.env.VERCEL_ENV = vercelEnvAntes
+  }
 })
 
 // Rodada 3 da revisão: a guarda da venda não pode mostrar o número de NF de outra Conta.
