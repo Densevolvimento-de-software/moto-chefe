@@ -81,15 +81,19 @@ export function fmtBRL(v: number) {
   return v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 }
 
+const MENSAGEM_CARTAO_SEM_PARCELAS = 'Venda no cartão de crédito: a administração conclui esta venda. Peça a ela.'
+
 /**
  * Recusa de venda abaixo do mínimo PIX (CONTEXT.md, "Aprovação de valor mínimo"), ou null. Sem precificação não há
- * mínimo. Cartão de crédito sem parcelas não tem líquido calculável (vira zero) e recusa: é o que o registro já faz.
+ * mínimo. Crédito sem parcelas não tem taxa para calcular: a conclusão do vendedor não traz as parcelas, então a
+ * venda vai à administração (decisão do Maestro, 05/12).
  */
 export function mensagemAbaixoDoMinimo(
   prec: { valorMinimoPix: number; taxas: TaxasVenda } | null,
   pagamentos: PgtoCalc[],
 ): string | null {
   if (!prec) return null
+  if (pagamentos.some(p => p.tipo === 'cartao_credito' && !p.parcelas)) return MENSAGEM_CARTAO_SEM_PARCELAS
   const liquido = calcLiquidoRecebido(pagamentos, prec.taxas)
   if (liquido >= prec.valorMinimoPix - 0.01) return null
   return `Valor abaixo do mínimo: líquido estimado ${fmtBRL(liquido)}, mínimo PIX ${fmtBRL(prec.valorMinimoPix)}. Peça aprovação em vez de salvar direto.`
