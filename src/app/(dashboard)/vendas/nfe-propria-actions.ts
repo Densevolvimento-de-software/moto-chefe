@@ -5,7 +5,7 @@ import { and, desc, eq, notInArray, sql, type SQL } from 'drizzle-orm'
 import { revalidatePath } from 'next/cache'
 import { getUsuarioLogado } from '@/lib/auth'
 import { registrarAcaoSensivelSemFalhar } from '@/lib/log-acoes'
-import { getGrupoIdDaLoja, podeUsuarioVerGrupo } from '@/lib/grupo'
+import { contaDoGrupoAtivo, getGrupoIdDaLoja, podeUsuarioVerGrupo } from '@/lib/grupo'
 import { faltasParaEmitir, grupoEmissorDaVenda } from '@/lib/notagateway/grupo-emissor'
 import { grupoEmissorIdDaVenda, recusaDaVendaNf } from './nf-saida-vendedor-acesso'
 import { liberadaParaGrupo } from '@/lib/liberacao-gradual'
@@ -24,6 +24,7 @@ import { formaPagamentoNfe, idExternoNfe, pendenciasDaVenda, tipoPessoa, type Pa
 import { escolherTentativa, gravarEnvio, registrarEnvio } from '@/lib/notagateway/tentativa'
 import { cancelarNfe, configNotaGateway, consultarNfe, enviarNfe, ufDaEmpresa, CancelamentoRecusado, NfeRecusada, type ConfigNotaGateway, type NfeConsultada } from '@/lib/notagateway/client'
 import { podeConfigurarFiscal, podeOperarNfSaida } from './papeis-nf-saida'
+import { notaDaConta, vendaTemNfViva } from '@/lib/notagateway/nf-viva'
 import { STATUS_MORTOS, cancelamentoConcluido, efeitoNaVenda, ehFinal, ehRecusada, emCancelamento, recusaParaAbrir, limiteCancelamento, MINUTOS_PARA_DESCARTAR, motivoDoStatus, normalizarContador, podeCancelarExtemporaneo, podeDescartarTentativa, situacaoCancelamento, travaDoCancelamentoDaVenda, type SituacaoCancelamento, type TravaDoCancelamento } from '@/lib/notagateway/status'
 import { anoBrt, diaEHoraBrt } from '@/lib/data-venda'
 import { espera } from '@/lib/espera'
@@ -196,6 +197,9 @@ function pendenciasDaVendaNaNf(v: typeof vendas.$inferSelect, temFicha: boolean,
 }
 
 /** Junta tudo o que a nota precisa. Pré-visualização e transmissão usam a MESMA montagem. */
+/** Frase para o vendedor quando a venda tem NF viva de outra Conta: não diz que a NF existe nem de quem é (#536). */
+const MENSAGEM_NAO_EMITE_NA_VENDA = 'Não foi possível emitir a NF desta venda. Peça à administração.'
+
 async function montarEmissao(motoId: string, usuario: Usuario) {
   const venda = await vendaDoUsuarioParaNf(usuario, eq(vendas.motoId, motoId))
   if (!venda) throw new Error(SEM_VENDA)
@@ -694,6 +698,8 @@ export async function transmitirNfePropriaAction(
     const usuario = await exigirPapelEmissao()
     papel = usuario.papel
     const e = await montarEmissao(motoId, usuario)
+    // O vendedor só decide pelas notas da própria Conta (#536); o admin segue como antes.
+    const filtroDaConta = podeOperarNfSaida(usuario.papel) ? undefined : notaDaConta(await contaDoGrupoAtivo(usuario))
 
     const bloqueio = motivoBloqueioNf(await situacaoNfDaVenda(e.venda.id))
     if (bloqueio) return { ok: false, error: bloqueio }
@@ -716,7 +722,7 @@ export async function transmitirNfePropriaAction(
     if (!podeOperarNfSaida(usuario.papel)) {
       const notas = await db.select({ status: notasFiscaisSaida.status, motivoStatus: notasFiscaisSaida.motivoStatus, ambiente: notasFiscaisSaida.ambiente })
         .from(notasFiscaisSaida).where(and(
-          eq(notasFiscaisSaida.vendaId, e.venda.id), eq(notasFiscaisSaida.ambiente, e.cfg.ambiente)))
+          eq(notasFiscaisSaida.vendaId, e.venda.id), eq(notasFiscaisSaida.ambiente, e.cfg.ambiente), filtroDaConta))
         .orderBy(desc(notasFiscaisSaida.criadoEm))
       const recusa = recusaParaAbrir(notas, e.cfg.ambiente)
         ? await recusaDaTelaDoVendedor(e, { renave, transporte, observacao, difal, anoNota })
@@ -726,17 +732,20 @@ export async function transmitirNfePropriaAction(
 
     if (e.cfg.ambiente === 'Producao') {
       if (e.venda.notaFiscalSaida) return { ok: false, error: `Esta venda já tem a NF ${e.venda.notaFiscalSaida}` }
-      // Nota viva de produção: não emite outra, acompanha a que existe.
+      // Nota viva de produção: não emite outra, acompanha a que existe na Conta do usuário (#536).
       const [viva] = await db.select().from(notasFiscaisSaida).where(and(
         eq(notasFiscaisSaida.vendaId, e.venda.id),
         eq(notasFiscaisSaida.ambiente, 'Producao'),
         notInArray(notasFiscaisSaida.status, STATUS_MORTOS),
+        filtroDaConta,
       )).limit(1)
       if (viva) {
         const n = await acompanhar(await cfgDaNota(viva.grupoId, e, complementoDeConfiguracao(podeConfigurarFiscal(usuario.papel))), viva.idExterno, 3)
         if (n) await aplicarRetorno(viva.id, n, viva.ambiente, e.venda.id, motoId)
         return { ok: true, nota: await resumoDaNota(viva.id) }
       }
+      // NF viva de outra Conta na venda: o vendedor não emite outra e não recebe nada dela (#536).
+      if (filtroDaConta && await vendaTemNfViva(db, e.venda.id)) return { ok: false, error: MENSAGEM_NAO_EMITE_NA_VENDA }
       // Tentativa descartada que aparece depois na Nota Gateway volta a valer
       // (#88): emitir outra seria a segunda NF da venda.
       const descartadas = await db.select().from(notasFiscaisSaida).where(and(
