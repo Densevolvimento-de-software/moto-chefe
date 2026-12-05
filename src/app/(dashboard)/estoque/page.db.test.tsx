@@ -4,7 +4,7 @@ import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { semearContaBase, semearUsuario } from '@/test/semear-conta'
+import { semearContaBase, semearLoja, semearUsuario } from '@/test/semear-conta'
 import { paginaPorConta } from '@/test/pagina-por-conta'
 import { semearMotoNaLoja } from '@/test/semear-motos'
 
@@ -53,4 +53,19 @@ test('admin de rede no grupo liberado: a página do estoque mostra as motos do g
   const html = await pagina.renderizarSessao(() => Pagina({ searchParams: Promise.resolve({}) }))
   assert.ok(html.includes(c.chassiA), 'a moto do grupo liberado aparece na lista')
   assert.ok(!html.includes(c.chassiC), 'a moto da Conta de quem entrou não aparece')
+})
+
+test('"Todas as lojas" do estoque não traz a moto de loja inativa; a inativa escolhida na URL também cai em "Todas"', async () => {
+  const c = await cenario()
+  const lojaFechada = await semearLoja(db, c.a.grupoId, `${PREFIXO} loja inativa do estoque`)
+  const chassiFechada = await semearMotoNaLoja(db, PREFIXO, lojaFechada, 'F')
+  await db.execute(sql`update lojas set ativa = false where id = ${lojaFechada}`)
+  const idSocio = await semearUsuario(db, c.a, { papel: 'admin_socio', rotulo: 'socio-fechada', semLoja: true, comGrupo: true })
+  pagina.entrar({ id: idSocio, nome: 'Sócio', email: `socio-fechada-${idSocio}@teste.invalid`, papel: 'admin_socio', lojaId: null, contaId: c.a.contaId, gruposAcesso: [c.a.grupoId], gruposAprovacao: [] }, c.a.grupoId)
+  const semUrl = await pagina.renderizarSessao(() => Pagina({ searchParams: Promise.resolve({}) }))
+  const daFechada = await pagina.renderizarSessao(() => Pagina({ searchParams: Promise.resolve({ loja: lojaFechada }) }))
+  assert.ok(semUrl.includes(c.chassiA), 'controle: a moto da loja ativa aparece em "Todas as lojas"')
+  assert.ok(!semUrl.includes(chassiFechada), '"Todas as lojas" deixa de fora a moto da loja inativa')
+  assert.ok(!daFechada.includes(chassiFechada), 'loja inativa na URL cai em "Todas as lojas": a moto dela fica de fora')
+  assert.ok(daFechada.includes(c.chassiA), 'loja inativa na URL cai em "Todas as lojas": a moto da ativa continua')
 })

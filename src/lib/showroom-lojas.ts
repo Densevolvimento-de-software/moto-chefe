@@ -6,10 +6,11 @@ import { ehAdminDeLojas } from '@/lib/vendas-relatorio'
 type Usuario = { papel: string; lojaId: string | null; gruposAcesso: string[] | null; contaId: string | null }
 
 // Tela de lojas a partir das linhas visíveis e do escopo: a escolha da URL passa por filtroDeLoja (#463). Pura: a
-// tela e os testes que montam a lista chamam esta mesma função.
+// tela e os testes que montam a lista chamam esta mesma função. O escopo da tela são só as opções ativas: é ele que
+// "Todas as lojas" usa na lista, na busca e nas cores (loja inativa não entra, decisão do Luis, 04/12).
 export function telaDoShowroom(linhas: LinhaDaLoja[], escopo: string[], pedidas: string[]) {
   const filtro = filtroDeLoja(linhas, escopo, pedidas)
-  return { lojas: linhas, opcoes: filtro.opcoes, escopo, escolhidas: filtro.escolhidas }
+  return { lojas: linhas, opcoes: filtro.opcoes, escopo: filtro.opcoes.map(o => o.id), escolhidas: filtro.escolhidas }
 }
 
 // Lojas da tela de Estoque e da sua impressão: uma regra só (filtroDeLoja, #463), para o papel sair com o que a
