@@ -89,7 +89,7 @@ export function DetalhesVendaDialog({ venda: v, papel, podeForcar, desconto, gat
   const temCartao  = pagamentos.some(p => TIPOS_CARTAO.has(p.tipo))
   const temPix     = pagamentos.some(p => p.tipo === 'pix')
   const podeEmitirNf = !v.notaFiscalSaida && podeEmitirNfNaVenda(papel, v.id, vendasComNf, vendasComNfViva)
-  const podeAcompanharNf = !v.notaFiscalSaida && !podeEmitirNf && podeAcompanharNfNaVenda(papel, v.id, vendasComNf)
+  const podeAcompanharNf = !v.notaFiscalSaida && podeAcompanharNfNaVenda(papel, v.id, vendasComNf, vendasComNfViva)
 
   // Só carrega lançamentos quando há algo a conciliar — venda em dinheiro não
   // precisa bater com nada. Ver src/components/pagamentos-conciliacao.tsx.

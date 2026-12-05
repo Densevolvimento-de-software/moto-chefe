@@ -17,7 +17,16 @@ test('emite a NF de saída (e preenche o RENAVE): admin_geral, admin_socio e aux
 })
 
 test('#567: com a NF viva em andamento, o vendedor acompanha a venda da lista e não emite outra', () => {
-  assert.equal(podeAcompanharNfNaVenda('vendedor', 'v1', ['v1']), true)
+  assert.equal(podeAcompanharNfNaVenda('vendedor', 'v1', ['v1'], ['v1']), true)
   assert.equal(podeEmitirNfNaVenda('vendedor', 'v1', ['v1'], ['v1']), false)
-  assert.equal(podeAcompanharNfNaVenda('vendedor', 'v2', ['v1']), false)
+  assert.equal(podeAcompanharNfNaVenda('vendedor', 'v2', ['v1'], ['v1']), false)
+})
+
+test('#567: NF que não é viva (ex.: Negada) não vira acompanhamento: o vendedor emite', () => {
+  assert.equal(podeAcompanharNfNaVenda('vendedor', 'v1', ['v1'], []), false)
+  assert.equal(podeEmitirNfNaVenda('vendedor', 'v1', ['v1'], []), true)
+})
+
+test('#567: operador não recebe o acompanhamento, com ou sem NF viva', () => {
+  assert.equal(podeAcompanharNfNaVenda('aux_adm', 'v1', ['v1'], ['v1']), false)
 })

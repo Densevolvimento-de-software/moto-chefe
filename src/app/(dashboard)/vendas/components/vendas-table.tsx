@@ -54,7 +54,7 @@ const botaoGrade = 'flex h-16 w-full flex-col items-center justify-center gap-1 
 function AcoesVenda({ v, papel, podeForcar, lojasEditaveis, vendedores, origens, descontos, vendasComNf = SEM_NF, vendasComNfViva = SEM_NF }: Omit<Props, 'vendas'> & { v: VendaComDetalhes }) {
   const podeEditarVenda = lojasEditaveis.has(v.lojaId)
   const podeEmitirNf    = !v.notaFiscalSaida && podeEmitirNfNaVenda(papel, v.id, vendasComNf, vendasComNfViva)
-  const podeAcompanharNf = !v.notaFiscalSaida && !podeEmitirNf && podeAcompanharNfNaVenda(papel, v.id, vendasComNf)
+  const podeAcompanharNf = !v.notaFiscalSaida && podeAcompanharNfNaVenda(papel, v.id, vendasComNf, vendasComNfViva)
   const blocos = 1 + (podeEditarVenda ? 1 : 0) + (podeGarantia.has(papel) ? 1 : 0) + (PAPEIS_QUE_CANCELAM_VENDA.has(papel) ? 1 : 0)
   return (
     <div className="space-y-2">

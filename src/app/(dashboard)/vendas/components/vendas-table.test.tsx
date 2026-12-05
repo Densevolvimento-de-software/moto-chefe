@@ -224,3 +224,13 @@ test('#567: com a NF de produção em andamento na venda, o vendedor vê Acompan
   assert.equal(botaoEmitir(), undefined)
   await t.desmontar()
 })
+
+test('#567: venda sem NF viva (ex.: NF recusada) mostra Emitir NF de saída ao vendedor e não mostra Acompanhar', async () => {
+  const t = await montarTabela('vendedor')
+  await t.desenhar([VENDA_SEM_NUMERO_DE_NF], [], { vendasComNf: ['venda-1'], vendasComNfViva: [] })
+  await t.abrirVenda()
+  assert.ok(botaoEmitir(), 'o vendedor emite quando a NF anterior não trava a venda')
+  assert.equal(botaoAcompanhar(), undefined)
+  await t.desmontar()
+})
+
