@@ -22,6 +22,8 @@ let soltarTrava: () => Promise<void>
 let user: { id: string; papel: string; lojaId: string; contaId: string; gruposAcesso: string[] }
 const authMock = mock.module('@/lib/auth', { namedExports: { getUsuarioLogado: async () => user } })
 const cacheMock = mock.module('next/cache', { namedExports: { revalidatePath: () => {} } })
+// Sem cookie de grupo: o sócio com a Conta lê o grupo ativo do cookie, e o teste roda fora de requisição.
+const cookiesMock = mock.module('next/headers', { namedExports: { cookies: async () => ({ get: () => undefined }) } })
 before(async () => {
   ;({ db } = await import('@/lib/db'))
   actions = await import('@/app/(dashboard)/vendas/nfe-propria-actions')
@@ -33,6 +35,7 @@ afterEach(() => mock.restoreAll())
 after(async () => {
   authMock.restore()
   cacheMock.restore()
+  cookiesMock.restore()
   await soltarTrava()
   await (globalThis as { __pgPool?: { end(): Promise<void> } }).__pgPool?.end()
 })
@@ -314,7 +317,7 @@ const transporteRecuperado = async (f: Awaited<ReturnType<typeof fixture>>) => {
 
 test('recuperar o transporte ignora recusa de outro ambiente', async () => {
   const f = await fixture()
-  await inserirNota(f, { idExterno: 'mova-prod-1', status: 'Negada', ambiente: 'Producao', motivo: '478 - x' })
+  await inserirNota(f, { idExterno: `mova-prod-${randomUUID()}`, status: 'Negada', ambiente: 'Producao', motivo: '478 - x' })
   assert.equal(await transporteRecuperado(f), null)
 })
 
@@ -326,7 +329,7 @@ test('recuperar o transporte ignora recusa antiga quando a última tentativa foi
 
 test('recuperar o transporte também vale para nota denegada, que abre a mesma tela de recusa', async () => {
   const f = await fixture()
-  await inserirNota(f, { idExterno: 'mova-homolog-den-1', status: 'Denegada', motivo: '302 - destinatário irregular' })
+  await inserirNota(f, { idExterno: `mova-homolog-den-1-${randomUUID()}`, status: 'Denegada', motivo: '302 - destinatário irregular' })
   assert.deepEqual(await transporteRecuperado(f), transport)
 })
 

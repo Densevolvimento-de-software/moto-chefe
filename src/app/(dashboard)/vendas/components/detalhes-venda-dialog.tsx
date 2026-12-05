@@ -16,7 +16,7 @@ import { CustosDaVenda } from './custos-da-venda'
 import { PainelAssinatura } from './painel-assinatura'
 import { rotuloDocumento, tipoPessoaDoDocumento } from '@/lib/documento'
 import { NfSaidaButton } from '../../estoque/components/nf-saida-button'
-import { podeNfSaidaNaVenda, podeOperarNfSaida } from '../papeis-nf-saida'
+import { podeAcompanharNfNaVenda, podeEmitirNfNaVenda, podeOperarNfSaida } from '../papeis-nf-saida'
 import { rotuloDoStatus } from '@/lib/status-moto'
 
 const formatCurrency = (v: string | number) =>
@@ -64,6 +64,8 @@ type Props = {
   gatilho?: (abrir: () => void) => React.ReactNode
   /** Vendas em que o vendedor vê e emite a NF (#535). Ausente = só admin vê. */
   vendasComNf?: readonly string[]
+  /** Vendas com NF viva de produção da própria Conta (#536). Decididas pela página, em lote. */
+  vendasComNfViva?: readonly string[]
 }
 
 function Par({ rotulo, children, mono }: { rotulo: string; children: React.ReactNode; mono?: boolean }) {
@@ -77,7 +79,7 @@ function Par({ rotulo, children, mono }: { rotulo: string; children: React.React
 
 const link = 'text-primary-text underline-offset-2 hover:underline'
 
-export function DetalhesVendaDialog({ venda: v, papel, podeForcar, desconto, gatilho, vendasComNf = [] }: Props) {
+export function DetalhesVendaDialog({ venda: v, papel, podeForcar, desconto, gatilho, vendasComNf = [], vendasComNfViva = [] }: Props) {
   const [open, setOpen]        = useState(false)
   const [tab, setTab]          = useState<Tab>('resumo')
   const [hist, setHist]        = useState<Hist[] | null>(null)
@@ -86,7 +88,8 @@ export function DetalhesVendaDialog({ venda: v, papel, podeForcar, desconto, gat
   const pagamentos = (v.pagamentos as Pgto[]) ?? []
   const temCartao  = pagamentos.some(p => TIPOS_CARTAO.has(p.tipo))
   const temPix     = pagamentos.some(p => p.tipo === 'pix')
-  const podeEmitirNf = !v.notaFiscalSaida && podeNfSaidaNaVenda(papel, v.id, vendasComNf)
+  const podeEmitirNf = !v.notaFiscalSaida && podeEmitirNfNaVenda(papel, v.id, vendasComNf, vendasComNfViva)
+  const podeAcompanharNf = !v.notaFiscalSaida && podeAcompanharNfNaVenda(papel, v.id, vendasComNf, vendasComNfViva)
 
   // Só carrega lançamentos quando há algo a conciliar — venda em dinheiro não
   // precisa bater com nada. Ver src/components/pagamentos-conciliacao.tsx.
@@ -262,7 +265,7 @@ export function DetalhesVendaDialog({ venda: v, papel, podeForcar, desconto, gat
             </div>
           </div>
 
-          {podeEmitirNf && (
+          {(podeEmitirNf || podeAcompanharNf) && (
             <footer className="shrink-0 border-t border-border p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
               <NfSaidaButton
                 motoId={v.motoId}
@@ -270,7 +273,7 @@ export function DetalhesVendaDialog({ venda: v, papel, podeForcar, desconto, gat
                 podeAdministrar={podeOperarNfSaida(papel)}
                 gatilho={abrir => (
                   <button type="button" onClick={abrir} className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-primary text-sm font-semibold text-primary-foreground hover:bg-primary-hover">
-                    <FileText className="size-4" /> Emitir NF de saída
+                    <FileText className="size-4" /> {podeEmitirNf ? 'Emitir NF de saída' : 'Acompanhar NF de saída'}
                   </button>
                 )}
               />

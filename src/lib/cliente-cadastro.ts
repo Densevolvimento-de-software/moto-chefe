@@ -7,6 +7,7 @@ import { db } from '@/lib/db'
 import { clientes } from '@/lib/db/schema'
 import { clientesDoEscopo } from '@/lib/conta'
 import { RecusaUsuario } from '@/lib/resultado-action'
+import { indiceDeUnicidade } from '@/lib/erro-pg'
 
 type Executor = Pick<typeof db, 'insert'>
 type Escopo = { contaId: string; grupoLiberado?: string | null }
@@ -28,7 +29,7 @@ export const CPF_RECUSADO_NA_PERSONA = 'Não foi possível cadastrar este client
 // Só a trava de CPF por Conta vira "já cadastrado": o texto do erro do Drizzle traz a
 // query inteira, então procurar "cpf_cnpj" nele pegava qualquer falha do insert.
 export function cpfRepetido(e: unknown): boolean {
-  return (e as { cause?: { constraint?: string } })?.cause?.constraint === 'clientes_conta_cpf_cnpj_key'
+  return indiceDeUnicidade(e) === 'clientes_conta_cpf_cnpj_key'
 }
 
 export function mensagemCpfRepetido(escopo: { grupoLiberado?: string | null }): string {

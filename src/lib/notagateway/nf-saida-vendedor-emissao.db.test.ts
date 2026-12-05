@@ -7,6 +7,9 @@ import { desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
 import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
 import { MENSAGEM_LIBERACAO_DESLIGADA } from '@/lib/liberacao-gradual-regra'
 import { SEM_VENDA } from '@/lib/renave-da-moto'
+import { RENAVE_COMPLETO_FATURAMENTO_DIRETO } from '@/test/renave-completo'
+import { falharInsertQuando, MENSAGEM_DA_FALHA } from '@/test/falhar-insert'
+import { comDeployDeProducao } from '@/test/deploy-de-producao'
 import type { CorrecaoNf } from '@/lib/notagateway/correcao'
 import type { DadosRenave } from '@/lib/notagateway/veiculo'
 import { transporteDoComprador, type DadosTransporte } from '@/lib/notagateway/transporte'
@@ -15,6 +18,8 @@ import { telaDaRecusa } from '@/lib/notagateway/recusa'
 import { idExternoNfe } from '@/lib/notagateway/venda'
 
 const CHAVE = 'nf_saida_vendedor'
+/** O RENAVE de teste: o de faturamento direto troca só a operação, que a venda concessionária não pede transporte para gravar. */
+const RENAVE_DE_TESTE: DadosRenave = { ...RENAVE_COMPLETO_FATURAMENTO_DIRETO, tipoOperacao: 'VendaConcessionaria' }
 /** Grupos com a função liberada neste arquivo: `ligarLiberacao` troca a lista inteira, então ela acumula aqui. */
 const gruposComChave = new Set<string>()
 
@@ -39,6 +44,9 @@ const logado = (id: string) => { idDaSessao = id }
 // A sessão lê a linha do usuário a cada ação, como o servidor: a permissão revogada vale na próxima.
 const authMock = mock.module('@/lib/auth', { namedExports: { getUsuarioLogado: async () => lerUsuario(idDaSessao) } })
 const cacheMock = mock.module('next/cache', { namedExports: { revalidatePath: () => {} } })
+// Sem cookie de grupo por padrão: o sócio cai no grupo da loja, como no primeiro acesso. O teste do grupo liberado põe o cookie.
+let grupoDoCookie: string | undefined
+const cookiesMock = mock.module('next/headers', { namedExports: { cookies: async () => ({ get: () => (grupoDoCookie ? { value: grupoDoCookie } : undefined) }) } })
 before(async () => {
   ;({ db, execRows } = await import('@/lib/db'))
   actions = await import('@/app/(dashboard)/vendas/nfe-propria-actions')
@@ -59,6 +67,7 @@ after(async () => {
   await soltarTrava()
   authMock.restore()
   cacheMock.restore()
+  cookiesMock.restore()
   await (globalThis as { __pgPool?: { end(): Promise<void> } }).__pgPool?.end()
 })
 
@@ -68,7 +77,9 @@ async function lerUsuario(id: string) {
   const [u] = await execRows(sql`
     select id, papel, loja_id as "lojaId", conta_id as "contaId", coalesce(grupos_acesso, '{}') as "gruposAcesso", emite_nf_saida as "emiteNfSaida"
     from usuarios where id = ${id}`)
-  return u
+  if (!u) return u
+  const liberados = await execRows(sql`select grupo_id as "grupoId" from grupos_liberados where usuario_id = ${id} and revogado_em is null`)
+  return { ...u, gruposLiberados: liberados }
 }
 
 async function ligarChave(grupoId: string) {
@@ -88,10 +99,12 @@ async function prontoParaEmitir(grupoId: string, empresa: string) {
     values (${grupoId}, 'Venda', '5102', '00', '6102', '00', '49', '49')`)
 }
 
+const cnpjSintetico = () => randomUUID().replace(/\D/g, '').padEnd(14, '0').slice(0, 14)
+
 /** Outro grupo da mesma Conta: o que comprou a moto (#552), pronto para emitir. */
 async function outroGrupo(contaId: string, pronto = true) {
   const empresa = `empresa-sintetica-${randomUUID()}`
-  const cnpj = randomUUID().replace(/\D/g, '').padEnd(14, '0').slice(0, 14)
+  const cnpj = cnpjSintetico()
   const { grupoId } = await semearGrupo(db, contaId, { prefixo: 'NF535', nome: randomUUID(), cnpj })
   if (pronto) await prontoParaEmitir(grupoId, empresa)
   return { grupoId, empresa }
@@ -126,11 +139,13 @@ async function cenario(): Promise<Cenario> {
 }
 
 /** Nota Gateway mockada na fronteira: registra o que o MOVA enviaria; a consulta só acha o id já enviado. */
-function network(recusa?: { status: number; corpo: string }) {
+function network(recusa?: { status: number; corpo: string }, aoConsultarIdLivre?: () => Promise<void>) {
   const payloads: { id: string; cliente?: { inscricaoEstadual?: string }; informacoesAdicionais?: string }[] = []
   const empresas: string[] = []
   const enviados = new Set<string>()
   const consultas: string[] = []
+  // Corrida simulada: roda uma vez, na primeira consulta de id ainda não enviado (a ação confere o número livre antes de gravar).
+  let pendente = aoConsultarIdLivre
   mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit) => {
     const endereco = new URL(String(input))
     assert.equal(endereco.origin, 'https://api.notagateway.com.br')
@@ -146,8 +161,11 @@ function network(recusa?: { status: number; corpo: string }) {
     const consulta = /^\/v2\/empresas\/[^/]+\/nf-e\/([^/]+)$/.exec(endereco.pathname)
     if (method === 'GET' && consulta) {
       consultas.push(decodeURIComponent(consulta[1]))
-      if (!enviados.has(decodeURIComponent(consulta[1]))) return Response.json([{ codigo: 'NFe0001' }], { status: 400 })
-      return Response.json({ status: 'Autorizada', numero: '535', serie: '1', motivoStatus: null, dataAutorizacao: '2026-12-04T12:00:00Z', linkDanfe: 'https://exemplo.invalid/danfe.pdf' })
+      if (!enviados.has(decodeURIComponent(consulta[1]))) {
+        if (pendente) { const corrida = pendente; pendente = undefined; await corrida() }
+        return Response.json([{ codigo: 'NFe0001' }], { status: 400 })
+      }
+      return Response.json({ status: 'Autorizada', numero: '9001', serie: '1', motivoStatus: null, dataAutorizacao: '2026-12-04T12:00:00Z', linkDanfe: 'https://exemplo.invalid/danfe.pdf' })
     }
     if (method === 'GET' && /^\/v2\/empresas\/[^/]+$/.test(endereco.pathname)) return Response.json({ endereco: { uf: 'MG' } })
     throw new Error('Requisição externa não prevista no teste')
@@ -195,7 +213,7 @@ test('vendedor vê a NF da venda da própria loja: status, número, ambiente, li
   const nota = r.ok ? r.notas[0] : null
   assert.ok(nota)
   assert.equal(nota.status, 'Autorizada')
-  assert.equal(nota.numero, '535')
+  assert.equal(nota.numero, '9001')
   assert.equal(nota.ambiente, 'Homologacao')
   assert.equal(nota.linkDanfe, 'https://exemplo.invalid/danfe.pdf')
   await recusarNota(nota.id, 'Negada', 'Rejeição sintética: CEST inválido')
@@ -472,9 +490,7 @@ test('transmitir com NF viva em produção: o envio acompanha a nota que existe 
   logado(f.vendedorId)
   const { payloads } = network()
   // O gate do client recusa produção fora do deploy de produção; a fronteira continua o fetch mockado.
-  const vercelEnvAntes = process.env.VERCEL_ENV
-  process.env.VERCEL_ENV = 'production'
-  try {
+  await comDeployDeProducao(async () => {
     const primeira = await emitir(f.motoId)
     assert.equal(primeira.ok, true, JSON.stringify(primeira))
     const enviadasAntes = payloads.length
@@ -483,10 +499,7 @@ test('transmitir com NF viva em produção: o envio acompanha a nota que existe 
     const segunda = await emitir(f.motoId)
     assert.equal(segunda.ok, true, JSON.stringify(segunda))
     assert.equal(payloads.length, enviadasAntes, 'nenhum pedido novo à Nota Gateway')
-  } finally {
-    if (vercelEnvAntes === undefined) delete process.env.VERCEL_ENV
-    else process.env.VERCEL_ENV = vercelEnvAntes
-  }
+  })
   assert.equal(await notasGravadas(f.saleId), 1)
 })
 
@@ -942,4 +955,382 @@ test('carta, lista de cartas e ficha seguem com a administração: o vendedor re
   assert.equal(inutilizou.ok ? '' : inutilizou.erro, 'NF não encontrada')
   assert.match(erroDe(await actions.salvarFichaMotoAction(f.motoId, { xProd: 'DESCRICAO LITERAL TESTE', ncm: '87116000', cest: '', unidade: 'UN', origem: '0' })), /^Sem permissão/)
   assert.equal(payloads.length, enviadasAntes)
+})
+
+// #536: a lista do vendedor e a emissão decidem pela NF viva da própria Conta.
+const notaDeProducao = (vendaId: string, grupoId: string, status: string) => db.execute(sql`insert into notas_fiscais_saida
+  (venda_id, venda_numero, grupo_id, id_externo, ambiente, status, payload, criado_em)
+  values (${vendaId}, (select numero from vendas where id = ${vendaId}), ${grupoId}, ${randomUUID()}, 'Producao', ${status}, '{}'::jsonb, now())`)
+
+/** Outra venda da mesma Conta, numa loja dada, com moto e pedido próprios. */
+async function vendaNaLoja(f: Cenario, lojaId: string) {
+  const motoId = await insertId(sql`insert into motos (chassi, modelo_id, loja_id, cor, nota_fiscal_entrada, status)
+    values (${randomUUID()}, (select modelo_id from motos where id = ${f.motoId}), ${lojaId}, 'PRETA', '1', 'vendida') returning id`)
+  const pedidoId = await insertId(sql`insert into pedidos_venda (moto_id, loja_id, vendedor_id) values (${motoId}, ${lojaId}, ${f.operadorId}) returning id`)
+  const id = await insertId(sql`insert into vendas
+    (pedido_venda_id, moto_id, loja_id, vendedor_id, efetivado_por, cliente_nome, cliente_cpf,
+      cliente_logradouro, cliente_numero, cliente_bairro, cliente_cidade, cliente_estado, cliente_cep,
+      valor, forma_pagamento, pagamentos, nf_liberada_em)
+    values (${pedidoId}, ${motoId}, ${lojaId}, ${f.operadorId}, ${f.operadorId}, 'Comprador sintético', '35281765043',
+      'Rua Comprador', '10', 'Centro', 'Varginha', 'MG', '37000000', 1000, 'dinheiro',
+      '[{"tipo":"dinheiro","valor":1000}]'::jsonb, now()) returning id`)
+  return { id, lojaId, motoId }
+}
+
+test('#536 lista: com a função ligada, traz as vendas com NF viva de produção da própria Conta, em duas lojas; deixa de fora a venda sem NF e a NF cancelada', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  const lojaDois = await semearLoja(db, f.grupoId, `NF535 Loja 2 ${f.suffix}`)
+  const comNf = { id: f.saleId, lojaId: f.lojaId, motoId: f.motoId }
+  const comNfNaOutraLoja = await vendaNaLoja(f, lojaDois)
+  const semNf = await vendaNaLoja(f, f.lojaId)
+  const canceladaNaLoja = await vendaNaLoja(f, f.lojaId)
+  await notaDeProducao(comNf.id, f.grupoId, 'Autorizada')
+  await notaDeProducao(comNfNaOutraLoja.id, f.grupoId, 'Autorizada')
+  await notaDeProducao(canceladaNaLoja.id, f.grupoId, 'Cancelada')
+  const achadas = await lista.vendasComNfVivaDoUsuario(await lerUsuario(f.vendedorId), [comNf, comNfNaOutraLoja, semNf, canceladaNaLoja])
+  assert.deepEqual([...achadas].sort(), [comNf.id, comNfNaOutraLoja.id].sort())
+})
+
+test('#536 lista: com a função ligada, NF viva de produção de outra Conta, ligada a uma venda da lista, não entra no conjunto', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  const outra = await semearContaBase(db, { prefixo: 'NF535', nome: randomUUID(), cnpj: cnpjSintetico() })
+  await notaDeProducao(f.saleId, outra.grupoId, 'Autorizada')
+  const achadas = await lista.vendasComNfVivaDoUsuario(await lerUsuario(f.vendedorId), [{ id: f.saleId, lojaId: f.lojaId, motoId: f.motoId }])
+  assert.deepEqual(achadas, [])
+})
+
+test('#536 emitir: o vendedor com NF viva de outra Conta na venda recebe recusa genérica, sem o resumo da NF alheia, e nada segue para a Nota Gateway', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  await db.execute(sql`update notagateway_config set ambiente = 'Producao' where grupo_id = ${f.grupoId}`)
+  const outra = await semearContaBase(db, { prefixo: 'NF535', nome: randomUUID(), cnpj: cnpjSintetico() })
+  await db.execute(sql`insert into notas_fiscais_saida (venda_id, venda_numero, grupo_id, id_externo, ambiente, status, numero, payload, criado_em)
+    values (${f.saleId}, (select numero from vendas where id = ${f.saleId}), ${outra.grupoId}, ${randomUUID()}, 'Producao', 'Autorizada', '777001', '{}'::jsonb, now())`)
+  logado(f.vendedorId)
+  const { payloads } = network()
+  await comDeployDeProducao(async () => {
+    const r = await emitir(f.motoId)
+    assert.equal(r.ok, false)
+    assert.equal(erroDe(r), 'Não foi possível emitir a NF desta venda. Peça à administração.')
+    assert.equal(JSON.stringify(r).includes('777001'), false, 'o número da NF alheia não volta na resposta')
+    assert.equal(payloads.length, 0, 'nada segue para a Nota Gateway')
+    assert.equal(await notasGravadas(f.saleId), 1, 'só a NF alheia existe: a ação não grava nova')
+  })
+})
+
+test('#536 lista: com a função ligada, NF em emissão (Enviando, Processando) da própria Conta também torna a venda viva', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  const emitindo = await vendaNaLoja(f, f.lojaId)
+  const processando = await vendaNaLoja(f, f.lojaId)
+  await notaDeProducao(emitindo.id, f.grupoId, 'Enviando')
+  await notaDeProducao(processando.id, f.grupoId, 'Processando')
+  const achadas = await lista.vendasComNfVivaDoUsuario(await lerUsuario(f.vendedorId), [emitindo, processando])
+  assert.deepEqual([...achadas].sort(), [emitindo.id, processando.id].sort())
+})
+
+test('#536 emitir: NF Descartada de outra Conta na venda: nenhuma consulta nem envio com o id alheio, a linha alheia fica como estava, e a resposta não traz o número dela', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  await db.execute(sql`update notagateway_config set ambiente = 'Producao' where grupo_id = ${f.grupoId}`)
+  const outra = await semearContaBase(db, { prefixo: 'NF535', nome: randomUUID(), cnpj: cnpjSintetico() })
+  await prontoParaEmitir(outra.grupoId, `empresa-sintetica-${randomUUID()}`)
+  const idAlheio = randomUUID()
+  await db.execute(sql`insert into notas_fiscais_saida (venda_id, venda_numero, grupo_id, id_externo, ambiente, status, numero, payload, criado_em)
+    values (${f.saleId}, (select numero from vendas where id = ${f.saleId}), ${outra.grupoId}, ${idAlheio}, 'Producao', 'Descartada', '777002', '{}'::jsonb, now())`)
+  logado(f.vendedorId)
+  const { payloads, consultas } = network()
+  await comDeployDeProducao(async () => {
+    const r = await emitir(f.motoId)
+    assert.equal(consultas.includes(idAlheio), false, 'nenhuma consulta na Nota Gateway com o id da NF alheia')
+    assert.equal(payloads.some(p => p.id === idAlheio), false, 'nenhum envio com o id da NF alheia')
+    const [linhaAlheia] = await execRows(sql`select status, numero from notas_fiscais_saida where id_externo = ${idAlheio}`)
+    assert.deepEqual({ status: linhaAlheia.status, numero: linhaAlheia.numero }, { status: 'Descartada', numero: '777002' })
+    assert.equal(JSON.stringify(r).includes('777002'), false, 'a resposta não traz o número da NF alheia')
+  })
+})
+
+test('#536 emitir: NF viva de outra Conta que entra entre a leitura da própria Conta e o INSERT: o índice barra, a frase é a genérica, e nenhum envio sai para a Nota Gateway', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  await db.execute(sql`update notagateway_config set ambiente = 'Producao' where grupo_id = ${f.grupoId}`)
+  const outra = await semearContaBase(db, { prefixo: 'NF535', nome: randomUUID(), cnpj: cnpjSintetico() })
+  logado(f.vendedorId)
+  const { payloads } = network(undefined, async () => {
+    await db.execute(sql`insert into notas_fiscais_saida (venda_id, venda_numero, grupo_id, id_externo, ambiente, status, numero, payload, criado_em)
+      values (${f.saleId}, (select numero from vendas where id = ${f.saleId}), ${outra.grupoId}, ${randomUUID()}, 'Producao', 'Enviando', '777003', '{}'::jsonb, now())`)
+  })
+  await comDeployDeProducao(async () => {
+    const r = await emitir(f.motoId)
+    assert.equal(erroDe(r), 'Não foi possível emitir a NF desta venda. Peça à administração.')
+    assert.equal(JSON.stringify(r).includes('777003'), false, 'o número da NF alheia não volta na resposta')
+    assert.equal(payloads.length, 0, 'nada segue para a Nota Gateway')
+  })
+})
+
+// A prévia e a lista de notas do vendedor só mostram as NF da própria Conta.
+test('#536 prévia: NF de outra Conta em Enviando, Negada, Cancelada ou Descartada não aparece ao vendedor, nem na prévia nem na lista de notas', async () => {
+  for (const status of ['Enviando', 'Negada', 'Cancelada', 'Descartada']) {
+    const f = await cenario()
+    await ligarChave(f.grupoId)
+    const outra = await semearContaBase(db, { prefixo: 'NF535', nome: randomUUID(), cnpj: cnpjSintetico() })
+    await db.execute(sql`insert into notas_fiscais_saida (venda_id, venda_numero, grupo_id, id_externo, ambiente, status, numero, payload, criado_em)
+      values (${f.saleId}, (select numero from vendas where id = ${f.saleId}), ${outra.grupoId}, ${randomUUID()}, 'Producao', ${status}, '777100', '{}'::jsonb, now())`)
+    await db.execute(sql`update vendas set nota_fiscal_saida = '777100' where id = ${f.saleId}`)
+    logado(f.vendedorId)
+    network()
+    const previa = await actions.previsualizarNfePropriaAction(f.motoId)
+    const lista = await actions.notasDaVendaAction(f.saleId)
+    assert.ok(previa.ok, `[${status}] a prévia responde`)
+    assert.ok(lista.ok, `[${status}] a lista responde`)
+    assert.deepEqual(previa.notas, [], `[${status}] a prévia não traz nota de outra Conta`)
+    assert.equal(previa.jaFaturada, null, `[${status}] a prévia não mostra o número da NF alheia`)
+    assert.deepEqual(lista.notas, [], `[${status}] a lista não traz nota de outra Conta`)
+    assert.equal(JSON.stringify([previa, lista]).includes('777100'), false, `[${status}] o número da NF alheia não volta`)
+  }
+})
+
+// Quem opera a loja (aux_adm, sócio) vê só as notas da própria Conta; o admin geral vê todas, como antes.
+test('#536 prévia e emitir: aux_adm e sócio não veem NF de outra Conta na venda; o admin geral vê o número, como antes', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  await db.execute(sql`update notagateway_config set ambiente = 'Producao' where grupo_id = ${f.grupoId}`)
+  const socioId = await semearUsuario(db, f, { papel: 'admin_socio', rotulo: 'socio', comGrupo: true, comConta: true })
+  const geralId = await semearUsuario(db, f, { papel: 'admin_geral', rotulo: 'geral', comConta: true })
+  const outra = await semearContaBase(db, { prefixo: 'NF535', nome: randomUUID(), cnpj: cnpjSintetico() })
+  await db.execute(sql`insert into notas_fiscais_saida (venda_id, venda_numero, grupo_id, id_externo, ambiente, status, numero, payload, criado_em)
+    values (${f.saleId}, (select numero from vendas where id = ${f.saleId}), ${outra.grupoId}, ${randomUUID()}, 'Producao', 'Autorizada', '777400', '{}'::jsonb, now())`)
+  await db.execute(sql`update vendas set nota_fiscal_saida = '777400' where id = ${f.saleId}`)
+  const { payloads } = network()
+  await comDeployDeProducao(async () => {
+    for (const [rotulo, id] of [['aux_adm', f.operadorId], ['admin_socio', socioId]] as const) {
+      logado(id)
+      const previa = await actions.previsualizarNfePropriaAction(f.motoId)
+      assert.ok(previa.ok, `[${rotulo}] a prévia responde: ${JSON.stringify(previa)}`)
+      assert.deepEqual(previa.notas, [], `[${rotulo}] a prévia não traz nota de outra Conta`)
+      assert.equal(previa.jaFaturada, null, `[${rotulo}] a prévia não mostra o número da NF alheia`)
+      assert.equal(erroDe(await emitir(f.motoId)), 'Não foi possível emitir a NF desta venda. Peça à administração.', `[${rotulo}] a guarda usa a frase genérica`)
+    }
+    logado(geralId)
+    const previaDoGeral = await actions.previsualizarNfePropriaAction(f.motoId)
+    assert.equal(previaDoGeral.ok && previaDoGeral.jaFaturada, '777400', 'o admin geral vê o número da NF, como antes')
+    assert.equal(erroDe(await emitir(f.motoId)), 'Esta venda já tem a NF 777400')
+    assert.equal(payloads.length, 0, 'nada segue para a Nota Gateway')
+  })
+})
+
+// A trava do "Cancelar venda" bloqueia por qualquer NF viva da venda, mas só o admin geral vê o número e o prazo dela.
+test('#536 trava do cancelamento: aux_adm e sócio recebem o bloqueio sem o número nem o prazo de NF de outra Conta; o admin geral vê o número', async () => {
+  const f = await cenario()
+  const socioId = await semearUsuario(db, f, { papel: 'admin_socio', rotulo: 'socio', comGrupo: true, comConta: true })
+  const geralId = await semearUsuario(db, f, { papel: 'admin_geral', rotulo: 'geral', comConta: true })
+  const outra = await semearContaBase(db, { prefixo: 'NF535', nome: randomUUID(), cnpj: cnpjSintetico() })
+  await db.execute(sql`insert into notas_fiscais_saida (venda_id, venda_numero, grupo_id, id_externo, ambiente, status, numero, data_autorizacao, payload, criado_em)
+    values (${f.saleId}, (select numero from vendas where id = ${f.saleId}), ${outra.grupoId}, ${randomUUID()}, 'Producao', 'Autorizada', '777400', now(), '{}'::jsonb, now())`)
+  await db.execute(sql`update vendas set nota_fiscal_saida = '777400' where id = ${f.saleId}`)
+  const semNumero = 'Esta venda tem NF registrada. Cancelar venda com nota fiscal fica com os administradores; fale com o Cesar.'
+  for (const [rotulo, id] of [['aux_adm', f.operadorId], ['admin_socio', socioId]] as const) {
+    logado(id)
+    assert.deepEqual(await actions.travaDoCancelamentoDaVendaAction(f.saleId), { ok: true, trava: semNumero }, `[${rotulo}] bloqueia sem o número nem o prazo da NF alheia`)
+  }
+  logado(geralId)
+  const doGeral = await actions.travaDoCancelamentoDaVendaAction(f.saleId)
+  assert.ok(doGeral.ok && doGeral.trava?.includes('777400'), `o admin geral vê o número da NF: ${JSON.stringify(doGeral)}`)
+})
+
+// Estado que o servidor não monta: o admin_rede troca a Conta antes, em usuarioDaRede. O teste fixa só que o filtro não lê o grupo ativo.
+test('#536 trava do cancelamento: o filtro lê a Conta do usuário, não o cookie de grupo de outra Conta', async () => {
+  const f = await cenario()
+  const socioId = await semearUsuario(db, f, { papel: 'admin_socio', rotulo: 'socio', comGrupo: true, comConta: true })
+  const geralId = await semearUsuario(db, f, { papel: 'admin_geral', rotulo: 'geral', comConta: true })
+  const outra = await semearContaBase(db, { prefixo: 'NF535', nome: randomUUID(), cnpj: cnpjSintetico() })
+  await db.execute(sql`insert into grupos_liberados (usuario_id, grupo_id, liberado_por) values (${socioId}, ${outra.grupoId}, ${geralId})`)
+  await db.execute(sql`insert into notas_fiscais_saida (venda_id, venda_numero, grupo_id, id_externo, ambiente, status, numero, data_autorizacao, payload, criado_em)
+    values (${f.saleId}, (select numero from vendas where id = ${f.saleId}), ${outra.grupoId}, ${randomUUID()}, 'Producao', 'Autorizada', '777400', now(), '{}'::jsonb, now())`)
+  await db.execute(sql`update vendas set nota_fiscal_saida = '777400' where id = ${f.saleId}`)
+  logado(socioId)
+  grupoDoCookie = outra.grupoId
+  try {
+    assert.deepEqual(
+      await actions.travaDoCancelamentoDaVendaAction(f.saleId),
+      { ok: true, trava: 'Esta venda tem NF registrada. Cancelar venda com nota fiscal fica com os administradores; fale com o Cesar.' },
+      'a Conta de quem pergunta é a da casa: a NF de outra Conta não aparece, mesmo com o grupo dela ativo',
+    )
+  } finally {
+    grupoDoCookie = undefined
+  }
+})
+
+// Se o log do reenvio falha, o reenvio inteiro cai antes do envio: a NF recusada fica como estava.
+test('reenvio com o log da ação falhando: a NF recusada segue Negada, nada sai para a Nota Gateway e a ação recusa', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  logado(f.vendedorId)
+  network()
+  assert.equal((await emitir(f.motoId)).ok, true)
+  const recusada = await notaDaVenda(f.saleId)
+  await recusarNota(recusada, 'Negada', '539 - Duplicidade')
+  // Rede nova, sem o id já enviado: a consulta não confirma a nota e o reenvio tem de mandar de novo.
+  const { payloads } = network()
+  const desfazer = await falharInsertQuando(db, 'log_acoes', `new.detalhe->>'etapa' = 'reenvio' and new.detalhe->>'vendaId' = '${f.saleId}'`)
+  // Correção de comprador é da administração: o vendedor só corrige a IE, e só na nota negada por 302/303.
+  logado(f.operadorId)
+  const erros = mock.method(console, 'error', () => {})
+  const r = await actions.corrigirEReenviarNfAction(f.motoId, { comprador: compradorDoCenario({ clienteNome: 'Comprador corrigido antes do envio' }) } as CorrecaoNf)
+    .finally(async () => {
+      erros.mock.restore()
+      await desfazer()
+    })
+  assert.equal(erroDe(r), 'Não foi possível registrar o reenvio. Tente de novo.', 'a tela recebe a frase genérica, sem o SQL nem os params')
+  // A falha é o INSERT do log: o motivo do trigger chega ao log do servidor, sem o SQL do Drizzle.
+  const registrado = erros.mock.calls.map(c => c.arguments.join(' ')).join('\n')
+  assert.ok(registrado.includes(MENSAGEM_DA_FALHA), 'o motivo do INSERT do log vai para o log do servidor')
+  assert.ok(!registrado.includes('Failed query'), 'o log do servidor não traz o SQL')
+  // A correção roda numa transação própria, antes do envio: o reenvio cair não a desfaz.
+  const [venda] = await execRows(sql`select cliente_nome from vendas where id = ${f.saleId}`)
+  assert.equal(venda.cliente_nome, 'Comprador corrigido antes do envio', 'a correção gravada antes do envio segue')
+  const [aindaNegada] = await execRows(sql`select status, motivo_status from notas_fiscais_saida where id = ${recusada}`)
+  assert.equal(aindaNegada.status, 'Negada')
+  assert.equal(aindaNegada.motivo_status, '539 - Duplicidade')
+  assert.equal(payloads.length, 0, 'nada foi enviado à Nota Gateway')
+  assert.equal(await notasGravadas(f.saleId), 1, 'não cria linha nova')
+})
+
+// O id de envio é único no banco inteiro: a tentativa 1 do vendedor colide com a NF de outra Conta na mesma venda.
+test('#536 emitir: NF de outra Conta com o id de envio da tentativa 1 na venda: a frase é a genérica e nada sai para a Nota Gateway', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  await db.execute(sql`update notagateway_config set ambiente = 'Producao' where grupo_id = ${f.grupoId}`)
+  const outra = await semearContaBase(db, { prefixo: 'NF535', nome: randomUUID(), cnpj: cnpjSintetico() })
+  const [venda] = await execRows(sql`select numero from vendas where id = ${f.saleId}`)
+  await db.execute(sql`insert into notas_fiscais_saida (venda_id, venda_numero, grupo_id, id_externo, ambiente, status, payload, criado_em)
+    values (${f.saleId}, ${venda.numero}, ${outra.grupoId}, ${idExternoNfe(Number(venda.numero), 1, 'Producao')}, 'Producao', 'Negada', '{}'::jsonb, now())`)
+  logado(f.vendedorId)
+  const { payloads } = network()
+  await comDeployDeProducao(async () => {
+    assert.equal(erroDe(await emitir(f.motoId)), 'Não foi possível emitir a NF desta venda. Peça à administração.')
+    assert.equal(payloads.length, 0, 'nada segue para a Nota Gateway')
+  })
+})
+
+// Caminho feliz com o mesmo RENAVE do teste de falha: prova que a validação deixa a ação chegar à gravação.
+test('RENAVE válido na emissão de ciclomotor: a NF vai à Nota Gateway e a moto ganha o RENAVE', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  await db.execute(sql`update modelos set categoria = 'ciclomotor' where id = (select modelo_id from motos where id = ${f.motoId})`)
+  logado(f.vendedorId)
+  const { payloads } = network()
+  const r = await actions.transmitirNfePropriaAction(f.motoId, RENAVE_DE_TESTE, undefined, null, null, null)
+  assert.equal(r.ok, true, JSON.stringify(r))
+  assert.equal(payloads.length, 1, 'a NF vai à Nota Gateway')
+  assert.equal(await notasGravadas(f.saleId), 1, 'a NF fica gravada')
+  const renaves = await execRows(sql`select moto_id from motos_renave where moto_id = ${f.motoId}`)
+  assert.equal(renaves.length, 1, 'a moto ganha o RENAVE')
+})
+
+// A NF e o RENAVE gravam na mesma transação: falha do RENAVE depois do INSERT não deixa NF pendente nem envia.
+test('RENAVE que falha depois do INSERT: a linha da NF desfaz junto (atômico), nada fica pendente e nada sai para a Nota Gateway', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  await db.execute(sql`update modelos set categoria = 'ciclomotor' where id = (select modelo_id from motos where id = ${f.motoId})`)
+  logado(f.vendedorId)
+  const { payloads } = network()
+  const desfazer = await falharInsertQuando(db, 'motos_renave', `new.moto_id = '${f.motoId}'`)
+  try {
+    const r = await actions.transmitirNfePropriaAction(f.motoId, RENAVE_DE_TESTE, undefined, null, null, null)
+    assert.equal(r.ok, false, `a ação recusa: ${JSON.stringify(r)}`)
+  } finally {
+    await desfazer()
+  }
+  assert.equal(await notasGravadas(f.saleId), 0, 'nenhuma NF fica pendente')
+  assert.equal(payloads.length, 0, 'nada segue para a Nota Gateway')
+  const renaves = await execRows(sql`select moto_id from motos_renave where moto_id = ${f.motoId}`)
+  assert.equal(renaves.length, 0, 'a moto não ganha RENAVE')
+})
+
+// O número da venda só aparece na guarda quando é de NF da própria Conta: a NF própria, mesmo fora da viva, mostra o número.
+test('#536 emitir: vendedor com NF própria, fora da viva, cujo número é o da venda recebe "Esta venda já tem a NF X"; nada é enviado', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  await db.execute(sql`update notagateway_config set ambiente = 'Producao' where grupo_id = ${f.grupoId}`)
+  await db.execute(sql`insert into notas_fiscais_saida (venda_id, venda_numero, grupo_id, id_externo, ambiente, status, numero, payload, criado_em)
+    values (${f.saleId}, (select numero from vendas where id = ${f.saleId}), ${f.grupoId}, ${randomUUID()}, 'Producao', 'Cancelada', '777500', '{}'::jsonb, now())`)
+  await db.execute(sql`update vendas set nota_fiscal_saida = '777500' where id = ${f.saleId}`)
+  logado(f.vendedorId)
+  const { payloads } = network()
+  await comDeployDeProducao(async () => {
+    assert.equal(erroDe(await emitir(f.motoId)), 'Esta venda já tem a NF 777500')
+    assert.equal(payloads.length, 0, 'nada segue para a Nota Gateway')
+  })
+})
+
+// Número legado: a venda traz um número que nenhuma NF da Conta tem. Não dá para provar que é da Conta, então a frase é a genérica.
+test('#536 emitir: vendedor com número legado na venda, sem NF nenhuma da Conta, recebe a frase genérica; nada é enviado', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  await db.execute(sql`update notagateway_config set ambiente = 'Producao' where grupo_id = ${f.grupoId}`)
+  await db.execute(sql`update vendas set nota_fiscal_saida = '777550' where id = ${f.saleId}`)
+  logado(f.vendedorId)
+  const { payloads } = network()
+  await comDeployDeProducao(async () => {
+    const r = await emitir(f.motoId)
+    assert.equal(erroDe(r), 'Não foi possível emitir a NF desta venda. Peça à administração.')
+    assert.equal(JSON.stringify(r).includes('777550'), false, 'o número legado não volta')
+    assert.equal(payloads.length, 0, 'nada segue para a Nota Gateway')
+  })
+})
+
+// A guarda da venda não pode mostrar o número de NF de outra Conta.
+test('#536 emitir: venda com número de NF autorizada de outra Conta responde a frase genérica, sem o número, e nada é enviado', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  await db.execute(sql`update notagateway_config set ambiente = 'Producao' where grupo_id = ${f.grupoId}`)
+  const outra = await semearContaBase(db, { prefixo: 'NF535', nome: randomUUID(), cnpj: cnpjSintetico() })
+  await db.execute(sql`insert into notas_fiscais_saida (venda_id, venda_numero, grupo_id, id_externo, ambiente, status, numero, payload, criado_em)
+    values (${f.saleId}, (select numero from vendas where id = ${f.saleId}), ${outra.grupoId}, ${randomUUID()}, 'Producao', 'Autorizada', '777200', '{}'::jsonb, now())`)
+  await db.execute(sql`update vendas set nota_fiscal_saida = '777200' where id = ${f.saleId}`)
+  logado(f.vendedorId)
+  const { payloads } = network()
+  await comDeployDeProducao(async () => {
+    const r = await emitir(f.motoId)
+    assert.equal(erroDe(r), 'Não foi possível emitir a NF desta venda. Peça à administração.')
+    assert.equal(JSON.stringify(r).includes('777200'), false, 'o número da NF alheia não volta')
+    assert.equal(payloads.length, 0, 'nada segue para a Nota Gateway')
+  })
+})
+
+// A NF e o RENAVE gravam juntos, depois do INSERT. A recusa do índice não grava o RENAVE.
+test('#536 emitir: ciclomotor com RENAVE válido e NF viva alheia que barra o INSERT: a frase é a genérica, a moto não ganha RENAVE, e nada segue para a Nota Gateway', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  await db.execute(sql`update modelos set categoria = 'ciclomotor' where id = (select modelo_id from motos where id = ${f.motoId})`)
+  await db.execute(sql`update notagateway_config set ambiente = 'Producao' where grupo_id = ${f.grupoId}`)
+  const outra = await semearContaBase(db, { prefixo: 'NF535', nome: randomUUID(), cnpj: cnpjSintetico() })
+  // A NF alheia não está na coluna da venda: a recusa vem do índice, não da guarda.
+  await db.execute(sql`insert into notas_fiscais_saida (venda_id, venda_numero, grupo_id, id_externo, ambiente, status, numero, payload, criado_em)
+    values (${f.saleId}, (select numero from vendas where id = ${f.saleId}), ${outra.grupoId}, ${randomUUID()}, 'Producao', 'Enviando', '777300', '{}'::jsonb, now())`)
+  logado(f.vendedorId)
+  const { payloads } = network()
+  await comDeployDeProducao(async () => {
+    const r = await actions.transmitirNfePropriaAction(f.motoId, RENAVE_DE_TESTE, undefined, null, null, null)
+    assert.equal(erroDe(r), 'Não foi possível emitir a NF desta venda. Peça à administração.')
+    assert.equal(payloads.length, 0, 'nada segue para a Nota Gateway')
+    const renaves = await execRows(sql`select moto_id from motos_renave where moto_id = ${f.motoId}`)
+    assert.equal(renaves.length, 0, 'a moto não ganha RENAVE')
+  })
+})
+
+test('#536 vendedor sem a permissão de NF: transmitir e prévia recusam com a mesma frase, a disponibilidade responde indisponível, e nada é gravado', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  await db.execute(sql`update usuarios set emite_nf_saida = false where id = ${f.vendedorId}`)
+  logado(f.vendedorId)
+  const { payloads } = network()
+  assert.equal(erroDe(await emitir(f.motoId)), 'Sem permissão para emitir NF de saída')
+  assert.equal(erroDe(await actions.previsualizarNfePropriaAction(f.motoId)), 'Sem permissão para emitir NF de saída')
+  assert.deepEqual(await actions.nfePropriaDisponivelAction(f.motoId), { disponivel: false, ambiente: null, aviso: null })
+  assert.equal(payloads.length, 0, 'nada segue para a Nota Gateway')
+  assert.equal(await notasGravadas(f.saleId), 0, 'nenhuma NF gravada')
 })
