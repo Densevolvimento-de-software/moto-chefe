@@ -232,6 +232,14 @@ async function efetivarVenda(
     throw new RecusaUsuario('Venda com financiamento ou transferência bancária precisa de aprovação. Use o fluxo de venda pela ficha da moto (Vender) para pedir aprovação.')
   }
 
+  // Vendedor concluindo o próprio pedido não contorna o mínimo: a mesma checagem do registro.
+  if (usuario.papel === 'vendedor') {
+    const [motoDoPedido] = await db.select({ modeloId: motos.modeloId }).from(pedidosVenda)
+      .innerJoin(motos, eq(motos.id, pedidosVenda.motoId)).where(eq(pedidosVenda.id, pedidoId)).limit(1)
+    const prec = await buscarPrecificacao(usuario, motoDoPedido.modeloId, pedido.lojaId)
+    exigirPrecoMinimo(prec, [{ tipo: formaPagamento, valor: valorNum }])
+  }
+
   const origem = await garantirOrigemValida(pedido.lojaId, origemId, origemDetalhe)
   const comprador = conferirComprador(clienteCpf)
 
