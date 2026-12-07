@@ -286,7 +286,7 @@ export function EntradaForm({ modelos, lojas, apelidos = [] }: { modelos: Modelo
       try {
         const xml = await file.text()
         const { nNF, infCpl } = extrairDaNfe(xml)
-        const motos = parseMotosInfCpl(infCpl)
+        const motos = parseMotosInfCpl(infCpl, [...nomesMova, ...apelidos.map(a => a.nome)])
         const itensPeca = extrairItensDePeca(xml)
 
         // Ficha fiscal por CHASSI, não por modelo: o mesmo X12 vem da LAIOUNS
