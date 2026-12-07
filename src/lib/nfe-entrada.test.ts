@@ -508,3 +508,48 @@ test('trecho com duas motos: cor de duas palavras não é cortada', () => {
     { modelo: 'BOB', chassi: 'MC172922511892002', motor: '', cor: 'PRETO' },
   ])
 })
+
+// NF 178: a JET MAX e a X12 estão no mesmo trecho, sem "#" entre elas. Modelos diferentes não
+// repetem o nome antes do chassi, então só o catálogo de modelos diz onde a X12 começa.
+const NF_178 = 'JET 1000W LA2025SA120000945 CINZA JET 1000W MCBRJET2601270044 PRETO #JET MAX 1000W LYDAE3939T1202714 AZUL JET MAX 1000W LYDAE3934T1203107 PRETO #JET MAX 1000W LYDAE3934T1205472 PRETO JET MAX 1000W LYDAE3934T1201888 VERMELHO #JET MAX 1000W LYDAE393XT1200177 VERMELHO X12 1000W HL5TCAH38S9W77873 CINZA #X12 1000W HL5TCAH31S9W77892 CINZA X12 1000W HL5TCAH3XS9W76529 VERMELHO #X12 1000W HL5TCAH30S9W76376 VERMELHO'
+const MOTOS_NF_178 = [
+  { modelo: 'JET', chassi: 'LA2025SA120000945', motor: '', cor: 'CINZA' },
+  { modelo: 'JET', chassi: 'MCBRJET2601270044', motor: '', cor: 'PRETO' },
+  { modelo: 'JET MAX', chassi: 'LYDAE3939T1202714', motor: '', cor: 'AZUL' },
+  { modelo: 'JET MAX', chassi: 'LYDAE3934T1203107', motor: '', cor: 'PRETO' },
+  { modelo: 'JET MAX', chassi: 'LYDAE3934T1205472', motor: '', cor: 'PRETO' },
+  { modelo: 'JET MAX', chassi: 'LYDAE3934T1201888', motor: '', cor: 'VERMELHO' },
+  { modelo: 'JET MAX', chassi: 'LYDAE393XT1200177', motor: '', cor: 'VERMELHO' },
+  { modelo: 'X12', chassi: 'HL5TCAH38S9W77873', motor: '', cor: 'CINZA' },
+  { modelo: 'X12', chassi: 'HL5TCAH31S9W77892', motor: '', cor: 'CINZA' },
+  { modelo: 'X12', chassi: 'HL5TCAH3XS9W76529', motor: '', cor: 'VERMELHO' },
+  { modelo: 'X12', chassi: 'HL5TCAH30S9W76376', motor: '', cor: 'VERMELHO' },
+]
+
+test('NF 178: a X12 colada à JET MAX no mesmo trecho vira moto própria (11 motos, com o catálogo)', () => {
+  assert.deepEqual(parseMotosInfCpl(NF_178, ['JET', 'JET MAX', 'X12']), MOTOS_NF_178)
+})
+
+test('NF 178: modelo do catálogo sem espaço (JETMAX) separa a X12 do mesmo jeito', () => {
+  assert.deepEqual(parseMotosInfCpl(NF_178, ['JET', 'JETMAX', 'X12']), MOTOS_NF_178)
+})
+
+test('NF 178: sem catálogo, o trecho misto segue inteiro e a conferência acusa 10 de 11', () => {
+  assert.equal(parseMotosInfCpl(NF_178).length, 10)
+})
+
+// Emissor que põe "#" a cada 2 motos, sem olhar o modelo. Com contagem ímpar por modelo, um par
+// mistura dois modelos (o 5º JET MAX com a 1ª X12 da NF 178). Na NF 169 as contagens eram pares.
+const MOTOS_PARES = [
+  ['ALFA', 'TSTA000000000001', 'AZUL'], ['ALFA', 'TSTA000000000002', 'PRETO'], ['ALFA', 'TSTA000000000003', 'CINZA'],
+  ['BETA', 'TSTB000000000001', 'VERMELHO'], ['BETA', 'TSTB000000000002', 'BRANCO'],
+  ['GAMA', 'TSTG000000000001', 'PRETO'],
+  ['DELTA', 'TSTD000000000001', 'AZUL'], ['DELTA', 'TSTD000000000002', 'AZUL'], ['DELTA', 'TSTD000000000003', 'VERDE'], ['DELTA', 'TSTD000000000004', 'PRETO'],
+] as const
+const INFCPL_PARES = '#' + Array.from({ length: MOTOS_PARES.length / 2 }, (_, i) =>
+  MOTOS_PARES.slice(2 * i, 2 * i + 2).map(([modelo, chassi, cor]) => `${modelo} 1000W ${chassi} ${cor}`).join(' ')).join('#') + '#'
+
+test('emissor com "#" a cada 2 motos: modelos de contagem ímpar saem certos com o catálogo', () => {
+  const esperadas = MOTOS_PARES.map(([modelo, chassi, cor]) => ({ modelo, chassi, motor: '', cor }))
+  assert.deepEqual(parseMotosInfCpl(INFCPL_PARES, ['ALFA', 'BETA', 'GAMA', 'DELTA']), esperadas)
+})

@@ -64,7 +64,7 @@ export function planejarEntradaDeXmls(
   for (const xml of xmls) {
     const { nNF, infCpl } = extrairDaNfe(xml)
     // O infCpl vem com as entidades do XML: o `;` de um &quot; cortaria a moto ao meio.
-    const motos = parseMotosInfCpl(decodificarEntidadesXml(infCpl))
+    const motos = parseMotosInfCpl(decodificarEntidadesXml(infCpl), [...modelos.map(m => m.modelo), ...apelidos.map(a => a.nome)])
     const emitente = extrairEmitenteDaNfe(xml)
     const comprador = extrairCnpjDoDestinatario(xml)
     const fichas = ligarFichasAosChassis(motos, extrairFiscalDaNfe(xml), [...modelos.map(m => m.modelo), ...apelidos])

@@ -53,17 +53,25 @@ export function normalizarModelo(s: string): string {
  * Quebra o infCpl em motos. Puro — é o que os testes cobrem com notas reais.
  * O chassi é a âncora: antes dele vem o modelo, depois o motor (opcional) e a
  * cor. Linha sem chassi não é moto (ex.: a linha de ICMS no fim da nota).
+ * `modelosConhecidos` (catálogo da Conta) ajuda quando dois modelos diferentes
+ * estão no mesmo trecho sem "#" entre eles (NF 178).
  */
-export function parseMotosInfCpl(infCpl: string): MotoNfe[] {
+export function parseMotosInfCpl(infCpl: string, modelosConhecidos: string[] = []): MotoNfe[] {
+  const conhecidos = new Set(modelosConhecidos.map(compactarModelo))
   return (infCpl ?? '')
     .split(/[;#]/)
     .map(s => s.trim())
     .filter(Boolean)
     .flatMap(entrada => {
       const t = entrada.split(/\s+/).filter(x => !RE_VARIANTE.test(x))
-      return separarMotos(t).map(lerMoto)
+      return separarMotos(t, conhecidos).map(lerMoto)
     })
     .filter((m): m is MotoNfe => m !== null)
+}
+
+// Sem espaços, para "JETMAX" e "JET MAX" caírem no mesmo modelo.
+function compactarModelo(s: string): string {
+  return normalizarModelo(s).replace(/ /g, '')
 }
 
 /** Uma moto a partir dos tokens de um trecho (ver parseMotosInfCpl). */
@@ -90,10 +98,11 @@ function lerMoto(t: string[]): MotoNfe | null {
 /**
  * Um trecho pode ter mais de uma moto (NF 169: "#BOB 1000W <chassi> BRANCO BOB 1000W <chassi> BRANCO #").
  * Cada chassi é uma moto, e a seguinte começa no modelo. O modelo da anterior, repetido
- * logo antes do chassi, é o que marca onde ela começa. Sem essa repetição (dois modelos
- * no mesmo trecho) o trecho segue inteiro, e a prévia acusa a diferença na contagem.
+ * logo antes do chassi, é o que marca onde ela começa. Com modelos diferentes no mesmo
+ * trecho, só o catálogo diz onde a próxima começa; sem ele, o trecho segue inteiro e a
+ * prévia acusa a diferença na contagem.
  */
-function separarMotos(t: string[]): string[][] {
+function separarMotos(t: string[], conhecidos: Set<string>): string[][] {
   const chassis = indicesDeChassi(t)
   if (chassis.length < 2 || chassis[0] < 1) return [t]
   const modelo = t.slice(0, chassis[0]).filter(x => !RE_POTENCIA.test(x))
@@ -106,9 +115,21 @@ function separarMotos(t: string[]): string[][] {
     const inicio = fim - modelo.length
     const repete = inicio >= fimAnterior &&
       modelo.every((x, j) => x.toUpperCase() === t[inicio + j].toUpperCase())
-    if (repete) inicios.push(inicio)
+    const comeco = repete ? inicio : inicioDoModeloConhecido(t, fimAnterior, fim, conhecidos)
+    if (comeco !== null) inicios.push(comeco)
   }
   return inicios.map((inicio, j) => t.slice(inicio, inicios[j + 1] ?? t.length))
+}
+
+/**
+ * Onde começa o modelo que fecha `t[de..ate)` (o que vem antes da potência ou do chassi), se o
+ * catálogo o conhece. O primeiro início que casa é o maior sufixo: "VERMELHO X12" → "X12".
+ */
+function inicioDoModeloConhecido(t: string[], de: number, ate: number, conhecidos: Set<string>): number | null {
+  for (let ini = de; ini < ate; ini++) {
+    if (conhecidos.has(compactarModelo(t.slice(ini, ate).join(' ')))) return ini
+  }
+  return null
 }
 
 /** Posição de cada chassi do trecho. O token logo depois de um chassi pode ser o motor, e não conta. */
