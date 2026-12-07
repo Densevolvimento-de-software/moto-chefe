@@ -71,6 +71,15 @@ test('Conta B não lista peça da Conta A; admin_geral vê as duas (#195)', asyn
   })
 })
 
+test('pecaComNome acha a peça de mesmo nome na Conta de quem pergunta, e só nela (#603)', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await semearConta(tx, 'A', '11111111000191')
+    const b = await semearConta(tx, 'B', '22222222000191')
+    assert.equal((await mod.pecaComNome(tx, mod.daContaDaLoja(a.lojaId), '  retrovisor a '))?.id, a.pecaId)
+    assert.equal(await mod.pecaComNome(tx, mod.daContaDaLoja(b.lojaId), 'Retrovisor A'), undefined)
+  })
+})
+
 test('Conta B não altera peça da Conta A: mesma resposta de peça inexistente (#195)', async () => {
   await emTransacaoDesfeita(async tx => {
     const a = await semearConta(tx, 'A', '11111111000191')

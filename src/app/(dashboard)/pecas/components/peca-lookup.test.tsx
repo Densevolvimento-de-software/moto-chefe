@@ -38,6 +38,14 @@ test('com onPecaCriada a lista oferece "Cadastrar nova peça"', async () => {
   assert.match(textoDaLista(), /Cadastrar «zzz»/)
 })
 
+test('nome que já está na lista, com outra caixa, não oferece "Cadastrar"', async () => {
+  const t = await montar({ onPecaCriada: () => {} })
+  await t.act(async () => { clicar(campo()); campo().focus(); await esperar(20) })
+  await digitar(campo(), 'retrovisor')
+  assert.match(textoDaLista(), /Retrovisor/)
+  assert.doesNotMatch(textoDaLista(), /Cadastrar/)
+})
+
 test('sem onPecaCriada a lista não oferece cadastro e continua achando as peças', async () => {
   const t = await montar({})
   await t.act(async () => { campo().focus(); await esperar(20) })

@@ -6,7 +6,8 @@
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm'
 import type { db } from '@/lib/db'
 import { grupos, historicoEstoque, lojas, motos, notasEntrada, pecasCatalogo, pecasVinculoFornecedor, usuarios } from '@/lib/db/schema'
-import { daContaDaLoja, inserirPeca, pecaUsavelNaLoja } from '@/lib/pecas-da-conta'
+import { daContaDaLoja, inserirPeca, MENSAGEM_NOME_REPETIDO, pecaComNome, pecaUsavelNaLoja } from '@/lib/pecas-da-conta'
+import { nomeComparavel } from '@/lib/pecas-nome'
 import { moverSaldo } from '@/lib/estoque-pecas-loja'
 import { podeAbrirRegistroDaLoja } from '@/lib/acesso-registro'
 import { cnpjValido } from '@/lib/documento'
@@ -44,6 +45,8 @@ export async function conferirLinhasPecas(exec: Executor, lojaId: string, linhas
       erros.push(`${linha.nomeXml}: a quantidade precisa ser um número inteiro maior que zero`)
     } else if ('nova' in linha && !(linha.nova.valor > 0)) {
       erros.push(`${linha.nomeXml}: peça nova precisa de preço de venda`)
+    } else if ('nova' in linha && await pecaComNome(exec, daContaDaLoja(lojaId), linha.nova.nome)) {
+      erros.push(`${linha.nomeXml}: ${MENSAGEM_NOME_REPETIDO}`)
     } else if ('pecaId' in linha && !(await pecaUsavelNaLoja(exec, lojaId, linha.pecaId))) {
       erros.push(`${linha.nomeXml}: peça não encontrada`)
     }
@@ -200,8 +203,11 @@ export async function carregarConferencia(
         inArray(pecasVinculoFornecedor.codigo, nota.itens.map(i => i.codigo)),
       ))
     : []
+  // Sem vínculo, a peça de mesmo nome da Conta: a planilha já faz isso (carregarConferenciaPlanilha).
   const sugestoes = nota.itens.map(i =>
-    vinculos.find(v => v.codigo === i.codigo && v.nomeXml === i.nomeXml)?.pecaId ?? null)
+    vinculos.find(v => v.codigo === i.codigo && v.nomeXml === i.nomeXml)?.pecaId
+    ?? pecas.find(p => nomeComparavel(p.nome) === nomeComparavel(i.nomeXml))?.id
+    ?? null)
 
   return { pecas, sugestoes, notaJaLancada: await notaJaLancadaNaConta(exec, contaId, nota) }
 }
@@ -230,8 +236,6 @@ export type ConferenciaPlanilha = Omit<Conferencia, 'notaJaLancada'> & {
   /** Quando e por quem a mesma planilha já entrou nesta loja. Aviso, não bloqueio. */
   planilhaJaLancada: { em: Date; por: string } | null
 }
-
-const nomeComparavel = (s: string) => s.trim().replace(/\s+/g, ' ').toUpperCase()
 
 /**
  * Conferência da planilha (#519), só da Conta da loja de destino. Sugestão pelo vínculo

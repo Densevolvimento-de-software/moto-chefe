@@ -160,7 +160,7 @@ export function ConferenciaPecas({ linhas, onChange, pecas, sugestoes, lojaNome,
                         {atual.pecaId && (
                           <p className="text-xs text-muted-foreground">
                             Preço de venda atual: {real(pecas.find(p => p.id === atual.pecaId)?.valor ?? 0)}
-                            {sugestoes[sel] === atual.pecaId ? (origem === 'nota' ? '. Sugerida pelo fornecedor.' : '. Sugerida pelo nome ou pelo fornecedor.') : ''}
+                            {sugestoes[sel] === atual.pecaId ? '. Sugerida pelo nome ou pelo fornecedor.' : ''}
                           </p>
                         )}
                       </div>

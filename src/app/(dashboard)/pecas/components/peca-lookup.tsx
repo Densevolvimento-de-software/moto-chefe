@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Search, X, Plus } from 'lucide-react'
 import { filtrarPecas } from '@/lib/busca-peca'
+import { nomeComparavel } from '@/lib/pecas-nome'
 import { PecaForm } from './peca-form'
 
 export type PecaOpcao = { id: string; nome: string; valor: string; quantidadeEstoque: number }
@@ -38,6 +39,8 @@ export function PecaLookup({ pecas, selecionada, onSelecionar, onPecaCriada }: P
   const inputRef = useRef<HTMLInputElement>(null)
 
   const resultados = useMemo(() => filtrarPecas(pecas, busca), [pecas, busca])
+  // Nome igual a uma peça que já está na lista: "Cadastrar" criaria a repetida.
+  const jaCadastrada = busca.trim() !== '' && pecas.some(p => nomeComparavel(p.nome) === nomeComparavel(busca))
 
   // Com o dialog de cadastro aberto o "clique fora" fica suspenso: o dialog vive num
   // portal, então clicar nos campos dele conta como fora daqui e fechava a lista.
@@ -148,7 +151,7 @@ export function PecaLookup({ pecas, selecionada, onSelecionar, onPecaCriada }: P
             </p>
           )}
 
-          {onPecaCriada && (
+          {onPecaCriada && !jaCadastrada && (
             <div className="border-t border-border sticky bottom-0 bg-popover">
               <button
                 type="button"

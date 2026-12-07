@@ -241,6 +241,37 @@ test('mesmo item ligado a outra peça da Conta: o vínculo passa a apontar para 
   })
 })
 
+test('linha nova com nome que a Conta já tem é recusada; a Conta B pode ter o mesmo nome (#603)', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await semearConta(tx, 'A', '11111111000191')
+    const b = await semearConta(tx, 'B', '22222222000191')
+    await assert.rejects(
+      entrada.gravarEntradaPecas(tx, {
+        lojaId: a.lojaId, usuario: a.usuario, nota: NOTA,
+        linhas: [{ ...CAPACETE, nova: { nome: 'capacete  a', valor: 79.9 } }],
+      }),
+      (e: unknown) => e instanceof entrada.EntradaPecasRecusada && /Já existe peça com esse nome/.test(e.message),
+    )
+    const notaB = { ...NOTA, chaveAcesso: '6'.repeat(44), numero: '43838' }
+    await entrada.gravarEntradaPecas(tx, {
+      lojaId: b.lojaId, usuario: b.usuario, nota: notaB,
+      linhas: [{ ...CAPACETE, nova: { nome: 'Capacete A', valor: 79.9 } }],
+    })
+  })
+})
+
+test('conferência: item sem vínculo sugere a peça de mesmo nome da Conta, sem trazer a da outra (#603)', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await semearConta(tx, 'A', '11111111000191')
+    const b = await semearConta(tx, 'B', '22222222000191')
+    const itens = [{ codigo: 'X', nomeXml: 'capacete a' }]
+    const daA = await entrada.carregarConferencia(tx, a.usuario, a.lojaId, { ...NOTA, itens })
+    assert.deepEqual(daA?.sugestoes, [a.pecaId])
+    const daB = await entrada.carregarConferencia(tx, b.usuario, b.lojaId, { ...NOTA, itens })
+    assert.deepEqual(daB?.sugestoes, [null])
+  })
+})
+
 // --- Leituras da conferência (#427) ---
 
 test('conferência: a Conta A vê só as peças dela, com a sugestão do vínculo e o aviso de nota já lançada', async () => {
