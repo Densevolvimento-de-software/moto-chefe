@@ -453,6 +453,25 @@ test('sem cor, chassi de 17 com letra e dígito continua entrando', () => {
   ])
 })
 
+// NF 635 (Q.P.A, 07/12/2026): o fornecedor separa as motos com "|", sem ";" nem "#". Lida só com
+// ";" e "#", a nota virava 1 moto com a cor de ~300 caracteres, e a tela acusava 1 de 7.
+const NF_635 = 'GIGA 1000W LA2025SA110008045 PRETO|JET MAX 1000W LYDAE3934T1207464 AZUL|' +
+  'JET MAX 1000W LYDAE3932T1205373 AZUL|JET MAX 1000W LYDAE3937T1204042 BRANCO|' +
+  'JET MAX 1000W LYDAE3939T1207539 BRANCO|X12 1000W HL5TCAH33S9W76257 PRETO|' +
+  'X12 1000W HL5TCAH33S9W77764 PRETO|| |ENDERERECO DE COLETA:'
+
+test('NF 635: "|" separa as 7 motos, cada uma com o seu modelo, chassi e cor', () => {
+  assert.deepEqual(parseMotosInfCpl(NF_635, ['GIGA', 'JET MAX', 'X12']), [
+    { modelo: 'GIGA', chassi: 'LA2025SA110008045', motor: '', cor: 'PRETO' },
+    { modelo: 'JET MAX', chassi: 'LYDAE3934T1207464', motor: '', cor: 'AZUL' },
+    { modelo: 'JET MAX', chassi: 'LYDAE3932T1205373', motor: '', cor: 'AZUL' },
+    { modelo: 'JET MAX', chassi: 'LYDAE3937T1204042', motor: '', cor: 'BRANCO' },
+    { modelo: 'JET MAX', chassi: 'LYDAE3939T1207539', motor: '', cor: 'BRANCO' },
+    { modelo: 'X12', chassi: 'HL5TCAH33S9W76257', motor: '', cor: 'PRETO' },
+    { modelo: 'X12', chassi: 'HL5TCAH33S9W77764', motor: '', cor: 'PRETO' },
+  ])
+})
+
 // NF 169 (Caruaru): duas motos em cada trecho entre "#", com o mesmo modelo repetido (#556).
 const NF_169 = 'Mercadoria comercializada por estabelecimento beneficiario do PRODEPE, conforme Lei n 11.675/1999 e Decreto n 21.959/1999, nos termos do Decreto Concessivo n 60.252, de 15 de janeiro de 2026.#BOB 1000W MC172922511892098 BRANCO BOB 1000W MC172922511892140 BRANCO #BOB 1000W MC172922511892375 CINZA BOB 1000W MC172922511892321 CINZA #BOB 1000W MC172922511890516 PRETO BOB 1000W MC172922511890668 PRETO #JET 1000W MCBRJET2601220180 BRANCO JET 1000W LA2025SA110009848 Branco #JET 1000W LA2025SA120000878 CINZA JET 1000W LA2025SA120000975 CINZA #JET 1000W LA2025SA110005740 Preto JET 1000W LA2025SA110006103 PRETO #JET MAX 1000W LYDAE3930T1205341 PRETO JET MAX 1000W LYDAE3932T1205079 PRETO #JOY SUPER 800W 172922506230208 BRANCO JOY SUPER 800W 172922506230101 BRANCO #JOY SUPER 800W 172922507010945 PRETO JOY SUPER 800W 172922506230176 PRETO#Trib aprox R$: 28.247,50 Federal, R$: 23.108,22 Estadual e R$: 0,00 Municipal Fonte: IBPT/empresometro.com.br   AA45DF'
 
