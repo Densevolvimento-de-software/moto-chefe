@@ -52,7 +52,7 @@ const RESPONSAVEIS = [
 async function montar(props: Record<string, unknown> = {}) {
   const { VendaPecaDialog } = await import('./venda-peca-dialog')
   const t = await montarDialogo(VendaPecaDialog as never, {
-    pecas: PECAS, lojas: LOJAS, lojaUsuarioId: 'l-centro', isAdmin: false, podeDefinirPreco: false, ...props,
+    pecas: PECAS, saldos: [{ lojaId: 'l-centro', pecaId: 'p-1', quantidade: 5 }], lojas: LOJAS, lojaUsuarioId: 'l-centro', isAdmin: false, podeDefinirPreco: false, ...props,
   } as never)
   montados.push(t.desmontar)
   return t

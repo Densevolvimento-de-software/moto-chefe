@@ -53,3 +53,24 @@ export function precoAjustado(item: ItemLinha, peca: PecaDaLinha | undefined): b
 export function linhasValidas(itens: readonly ItemLinha[]): ItemLinha[] {
   return itens.filter(i => i.pecaId && quantidadeDaLinha(i) > 0)
 }
+
+/** Saldo de uma peça numa loja (linha de `pecas_estoque_loja`). Sem linha, o saldo é zero. */
+export type SaldoDaLoja = { lojaId: string; pecaId: string; quantidade: number }
+
+/**
+ * Peças com o saldo da loja da venda, que é a loja escolhida no diálogo e não a do filtro da página.
+ * A mesma peça vem uma vez só: a cadastrada no diálogo pode chegar também pela lista da página.
+ */
+export function pecasComSaldoDaLoja<P extends { id: string }>(
+  pecas: readonly P[],
+  saldos: readonly SaldoDaLoja[],
+  lojaId: string,
+): (P & { quantidadeEstoque: number })[] {
+  const daVenda = new Map(saldos.filter(s => s.lojaId === lojaId).map(s => [s.pecaId, s.quantidade]))
+  const vistas = new Set<string>()
+  return pecas.flatMap(p => {
+    if (vistas.has(p.id)) return []
+    vistas.add(p.id)
+    return [{ ...p, quantidadeEstoque: daVenda.get(p.id) ?? 0 }]
+  })
+}

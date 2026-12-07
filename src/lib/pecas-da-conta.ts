@@ -3,10 +3,11 @@
  * outras Contas não leem nem alteram. O admin_geral vê e altera todas (decisão do Luis).
  * Venda e OS valem na Conta da LOJA do registro, não na de quem está logado.
  */
-import { and, asc, eq, type SQL, sql } from 'drizzle-orm'
+import { and, asc, eq, inArray, type SQL, sql } from 'drizzle-orm'
 import type { db } from '@/lib/db'
 import { contaDaLojaNaColuna } from '@/lib/conta'
 import { pecasCatalogo, pecasEstoqueLoja } from '@/lib/db/schema'
+import type { SaldoDaLoja } from '@/lib/itens-peca'
 
 type Executor = Pick<typeof db, 'select' | 'insert' | 'update'>
 
@@ -47,6 +48,18 @@ export async function listarPecas(
   return comSaldoDaLoja(exec, opcoes?.lojaId ?? null)
     .where(and(daConta(quem), opcoes?.apenasAtivos ? eq(pecasCatalogo.ativo, true) : undefined))
     .orderBy(asc(pecasCatalogo.nome))
+}
+
+/** Saldo de cada peça nas lojas pedidas, só das peças da Conta de quem pede. O diálogo de venda escolhe o da loja da venda. */
+export async function saldosDasLojas(exec: Executor, quem: QuemVePecas, lojaIds: readonly string[]): Promise<SaldoDaLoja[]> {
+  if (lojaIds.length === 0) return []
+  return exec.select({
+    lojaId: pecasEstoqueLoja.lojaId,
+    pecaId: pecasEstoqueLoja.pecaId,
+    quantidade: pecasEstoqueLoja.quantidade,
+  }).from(pecasEstoqueLoja)
+    .innerJoin(pecasCatalogo, eq(pecasCatalogo.id, pecasEstoqueLoja.pecaId))
+    .where(and(inArray(pecasEstoqueLoja.lojaId, [...lojaIds]), daConta(quem)))
 }
 
 export async function listarPecasDaLoja(exec: Executor, lojaId: string) {

@@ -3,7 +3,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  estoqueInsuficiente, linhasValidas, novaLinha, lerReaisDigitados, precoAjustado, precoDaLinha,
+  estoqueInsuficiente, linhasValidas, novaLinha, lerReaisDigitados, pecasComSaldoDaLoja, precoAjustado, precoDaLinha,
   subtotalDaLinha, totalDosItens, type ItemLinha,
 } from './itens-peca'
 
@@ -63,4 +63,21 @@ test('linha nova nasce vazia, com quantidade 1 e id próprio', () => {
   assert.deepEqual({ ...a, id: '' }, { id: '', pecaId: '', quantidade: '1', valor: '' })
   assert.notEqual(a.id, novaLinha().id)
   assert.equal(novaLinha('fixo').id, 'fixo')
+})
+
+test('saldo mostrado é o da loja da venda, mesmo com saldo maior em outra loja', () => {
+  const pecas = [{ id: 'p-1', nome: 'Retrovisor', valor: '50.00' }]
+  const saldos = [{ lojaId: 'l-londrina', pecaId: 'p-1', quantidade: 6 }, { lojaId: 'l-maringa', pecaId: 'p-1', quantidade: 2 }]
+  assert.equal(pecasComSaldoDaLoja(pecas, saldos, 'l-maringa')[0].quantidadeEstoque, 2)
+})
+
+test('peça sem linha de saldo na loja da venda fica com zero, mesmo com saldo em outra loja', () => {
+  const pecas = [{ id: 'p-1', nome: 'Retrovisor', valor: '50.00' }]
+  const saldos = [{ lojaId: 'l-londrina', pecaId: 'p-1', quantidade: 6 }]
+  assert.equal(pecasComSaldoDaLoja(pecas, saldos, 'l-maringa')[0].quantidadeEstoque, 0)
+})
+
+test('a mesma peça aparece uma vez, mesmo vinda duas vezes (página e cadastro no diálogo)', () => {
+  const pecas = [{ id: 'p-1', nome: 'Retrovisor', valor: '50.00' }, { id: 'p-1', nome: 'Retrovisor', valor: '50.00' }]
+  assert.deepEqual(pecasComSaldoDaLoja(pecas, [], 'l-maringa').map(p => p.id), ['p-1'])
 })

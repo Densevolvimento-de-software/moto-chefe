@@ -34,10 +34,12 @@ const PECAS = [
   { id: 'p-2', nome: 'Pedal', valor: '20.00', quantidadeEstoque: 1 },
 ]
 
-async function montar(podeDefinirPreco: boolean) {
+const SALDOS_DA_CENTRO = PECAS.map(p => ({ lojaId: 'l-centro', pecaId: p.id, quantidade: p.quantidadeEstoque }))
+
+async function montar(podeDefinirPreco: boolean, saldos: { lojaId: string; pecaId: string; quantidade: number }[] = SALDOS_DA_CENTRO) {
   const { VendaPecaDialog } = await import('./venda-peca-dialog')
   const t = await montarDialogo(VendaPecaDialog as never, {
-    pecas: PECAS, lojas: [{ id: 'l-centro', nome: 'Loja Centro' }], lojaUsuarioId: 'l-centro', isAdmin: false, podeDefinirPreco,
+    pecas: PECAS, saldos, lojas: [{ id: 'l-centro', nome: 'Loja Centro' }], lojaUsuarioId: 'l-centro', isAdmin: false, podeDefinirPreco,
   } as never)
   montados.push(t.desmontar)
   await t.act(async () => { clicar(botao('Nova venda')); await esperar(50) })
@@ -69,6 +71,12 @@ test('quantidade acima do saldo avisa o estoque disponível', async () => {
   await escolherPeca(t, 'Pedal', 'Pedal')
   await digitar(campoDe('Qtd'), '3')
   assert.match(tela(), /estoque insuficiente \(disponível: 1\)/)
+})
+
+test('peça com saldo só em outra loja avisa disponível 0 na loja da venda', async () => {
+  const t = await montar(false, [{ lojaId: 'l-norte', pecaId: 'p-2', quantidade: 9 }])
+  await escolherPeca(t, 'Pedal', 'Pedal')
+  assert.match(tela(), /estoque insuficiente \(disponível: 0\)/)
 })
 
 test('gestor muda o valor: subtotal usa o valor novo e o aviso lembra o preço do catálogo', async () => {

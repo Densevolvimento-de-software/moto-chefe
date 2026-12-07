@@ -3,7 +3,7 @@ import { acessaModulo } from '@/lib/navegacao'
 import { usuarioPodeAcessar } from '@/lib/navegacao-servidor'
 import { redirect } from 'next/navigation'
 import { db } from '@/lib/db'
-import { listarPecas } from '@/lib/pecas-da-conta'
+import { listarPecas, saldosDasLojas } from '@/lib/pecas-da-conta'
 import { podeForcarNoGrupo } from '@/lib/conciliacao-forcar-opcao'
 import { contaDoGrupoAtivo, getGrupoAtivo, listarLojasDoGrupoAtivo, listarLojaIdsDoGrupoAtivo } from '@/lib/grupo'
 import { listarUsuariosDoGrupo } from '@/lib/usuarios-do-grupo'
@@ -57,7 +57,7 @@ export default async function PecasPage({
   const lojaIdsGrupo = await listarLojaIdsDoGrupoAtivo(usuario)
   const lojaEstoqueId = lojaDoEstoque(usuario, lojaIdsGrupo, params.estoque)
 
-  const [pecas, lojasOpts, vendas] = await Promise.all([
+  const [pecas, lojasOpts, vendas, saldos] = await Promise.all([
     contaDoGrupoAtivo(usuario).then(contaId => listarPecas(db, { papel: usuario.papel, contaId }, { lojaId: lojaEstoqueId })),
     listarLojasDoGrupoAtivo(usuario),
     podeVender
@@ -69,6 +69,7 @@ export default async function PecasPage({
           q: params.q,
         })
       : Promise.resolve([]),
+    contaDoGrupoAtivo(usuario).then(contaId => saldosDasLojas(db, { papel: usuario.papel, contaId }, lojaIdsGrupo)),
   ])
 
   const lojaDaFolha = lojasOpts.find(l => l.id === lojaEstoqueId)
@@ -136,6 +137,7 @@ export default async function PecasPage({
               <VendaPecaDialog
                 pecas={pecas.filter(p => p.ativo)}
                 lojas={lojasOpts}
+                saldos={saldos}
                 lojaUsuarioId={usuario.lojaId}
                 isAdmin={isAdmin}
                 podeDefinirPreco={isGestor}
@@ -146,7 +148,7 @@ export default async function PecasPage({
               </div>
             </div>
 
-            <VendasPecasTable vendas={vendas} papel={usuario.papel} podeForcar={podeForcar} pecas={pecas.filter(p => p.ativo)} />
+            <VendasPecasTable vendas={vendas} papel={usuario.papel} podeForcar={podeForcar} pecas={pecas.filter(p => p.ativo)} saldos={saldos} />
           </TabsContent>
         )}
 
