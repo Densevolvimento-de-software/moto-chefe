@@ -1,5 +1,5 @@
 import { PASTA_COMPROVANTES_SINAL } from '@/lib/comprovante-sinal'
-import { PAGINA, listarTudo, type Armazem } from '@/lib/armazem-listagem'
+import { PAGINA, listarTudo, type Armazem, type Objeto } from '@/lib/armazem-listagem'
 
 // O comprovante do sinal nasce no upload e só entra em demandas.comprovantesSinal ao fechar a demanda.
 // Arquivo de upload abandonado fica sem referência: este módulo apaga o que passou de 1 hora.
@@ -20,7 +20,7 @@ export async function apagarComprovantesSinalOrfaos(
   const limite = agora.getTime() - IDADE_MINIMA_ORFAO_MS
   const candidatos: string[] = []
   let falhas = 0
-  let grupos
+  let grupos: Objeto[]
   try {
     grupos = await listarTudo(a, RAIZ)
   } catch {
@@ -39,9 +39,23 @@ export async function apagarComprovantesSinalOrfaos(
   const orfaos: string[] = []
   for (let i = 0; i < candidatos.length; i += PAGINA) {
     const lote = candidatos.slice(i, i + PAGINA)
-    const usados = await referenciados(lote)
-    orfaos.push(...lote.filter(c => !usados.has(c)))
+    try {
+      const usados = await referenciados(lote)
+      orfaos.push(...lote.filter(c => !usados.has(c)))
+    } catch {
+      // Sem saber o que é referenciado, o lote inteiro fica: apagar no escuro perderia comprovante de demanda.
+      falhas++
+    }
   }
-  for (let i = 0; i < orfaos.length; i += PAGINA) await a.remover(orfaos.slice(i, i + PAGINA))
-  return { apagados: orfaos.length, falhas }
+  let apagados = 0
+  for (let i = 0; i < orfaos.length; i += PAGINA) {
+    const lote = orfaos.slice(i, i + PAGINA)
+    try {
+      await a.remover(lote)
+      apagados += lote.length
+    } catch {
+      falhas++
+    }
+  }
+  return { apagados, falhas }
 }

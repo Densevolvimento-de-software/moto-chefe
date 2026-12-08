@@ -82,3 +82,18 @@ test('nunca lista nem apaga fora de demandas/', async () => {
   assert.deepEqual(a.removidos, ['demandas/g1/a.jpg'])
   assert.ok(a.listadas.every(p => p === 'demandas' || p.startsWith('demandas/')))
 })
+
+test('referenciados que lança: lote não é apagado e conta falha', async () => {
+  const a = armazem({ 'demandas/g1/a.jpg': minutos(500) })
+  const quebra = async (): Promise<Set<string>> => { throw new Error('banco fora') }
+  const r = await apagarComprovantesSinalOrfaos(a, quebra, AGORA)
+  assert.equal(r.apagados, 0)
+  assert.ok(r.falhas >= 1)
+  assert.deepEqual(a.removidos, [])
+})
+
+test('remover que lança: conta falha e não conta como apagado', async () => {
+  const a = armazem({ 'demandas/g1/a.jpg': minutos(500) })
+  a.remover = async () => { throw new Error('storage fora') }
+  assert.deepEqual(await apagarComprovantesSinalOrfaos(a, nenhum, AGORA), { apagados: 0, falhas: 1 })
+})
