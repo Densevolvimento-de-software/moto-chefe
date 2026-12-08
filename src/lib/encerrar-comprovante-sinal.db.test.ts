@@ -8,6 +8,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
 import { semearContaBase, semearModelo, semearUsuario, type Base } from '@/test/semear-conta'
+import { caminhoDoComprovanteSinal } from '@/lib/comprovante-sinal'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) throw new Error('Use somente Postgres descartável local')
@@ -74,7 +75,10 @@ async function novaMoto(c: Conta) {
 
 /** Demanda aberta com dois comprovantes do sinal gravados (caminhos sintéticos; o Storage não entra aqui). */
 async function demandaComComprovante(c: Conta) {
-  const caminhos = [`${c.grupoId}/demandas/${randomUUID()}.pdf`, `${c.grupoId}/demandas/${randomUUID()}.jpg`]
+  const caminhos = [
+    caminhoDoComprovanteSinal(c.grupoId, 'application/pdf', randomUUID()),
+    caminhoDoComprovanteSinal(c.grupoId, 'image/jpeg', randomUUID()),
+  ]
   const [d] = await execRows(sql`insert into demandas (modelo, cor, loja_id, solicitante_id, sinal_recebido, comprovantes_sinal)
     values ('CSD224 modelo', 'PRETA', ${c.lojaId}, ${c.vendedorId}, true, ${sql.param(caminhos)}::text[]) returning id`)
   return { id: d.id as string, caminhos }
