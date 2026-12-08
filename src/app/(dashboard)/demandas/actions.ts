@@ -21,6 +21,7 @@ const PODE = ['admin_geral', 'admin_socio', 'aux_adm', 'vendedor']
 // Outra Conta, loja em que ele não age e id inexistente recebem a mesma frase.
 const NAO_ENCONTRADA = 'Demanda não encontrada'
 const BUCKET = 'comprovantes'
+const ERRO_NO_UPLOAD = 'Erro no upload'
 
 /** Arquivos do sinal já conferidos (quantidade, formato, tamanho), ou a recusa lançada. Nada sobe aqui. */
 function exigirComprovantesSinal(fd: FormData | undefined): File[] {
@@ -32,7 +33,8 @@ function exigirComprovantesSinal(fd: FormData | undefined): File[] {
 
 /**
  * Sobe os comprovantes para a pasta do grupo da loja (caminho montado aqui, nunca vindo do navegador).
- * Se um falhar, remove os que já subiram e lança `Erro no upload`.
+ * Se um falhar, remove os que já subiram e lança `Erro no upload`. O detalhe do Storage vai só para o log do
+ * servidor, nunca para a tela.
  */
 async function subirComprovantesSinal(lojaId: string, arquivos: File[]): Promise<string[]> {
   const grupoId = await getGrupoIdDaLoja(lojaId)
@@ -40,16 +42,17 @@ async function subirComprovantesSinal(lojaId: string, arquivos: File[]): Promise
   const subidos: string[] = []
   for (const arquivo of arquivos) {
     const caminho = caminhoDoComprovanteSinal(grupoId, arquivo.type, `${Date.now()}-${crypto.randomUUID()}`)
-    let falha: string | null = null
+    let falha: unknown = null
     try {
       const { error } = await storage.upload(caminho, arquivo, { contentType: arquivo.type })
-      if (error) falha = error.message
+      if (error) falha = error
     } catch (e) {
-      falha = e instanceof Error ? e.message : String(e)
+      falha = e ?? 'exceção sem detalhe'
     }
     if (falha !== null) {
+      console.error('[demandas] upload do comprovante do sinal falhou', falha)
       await removerComprovantesSinal(subidos)
-      throw new Error(`Erro no upload: ${falha}`)
+      throw new Error(ERRO_NO_UPLOAD)
     }
     subidos.push(caminho)
   }
@@ -59,7 +62,12 @@ async function subirComprovantesSinal(lojaId: string, arquivos: File[]): Promise
 /** Sem a linha gravada, os arquivos ficariam órfãos no bucket. Falha aqui não esconde o erro original. */
 async function removerComprovantesSinal(caminhos: string[]) {
   if (caminhos.length === 0) return
-  await clienteSupabaseAdmin().storage.from(BUCKET).remove(caminhos).catch(() => {})
+  try {
+    const { error } = await clienteSupabaseAdmin().storage.from(BUCKET).remove(caminhos)
+    if (error) console.error('[demandas] remoção de comprovantes do sinal falhou', caminhos.length, error)
+  } catch (e) {
+    console.error('[demandas] remoção de comprovantes do sinal falhou', caminhos.length, e)
+  }
 }
 
 export type ClienteSnapshot = {

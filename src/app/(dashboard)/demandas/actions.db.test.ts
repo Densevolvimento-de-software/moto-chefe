@@ -7,6 +7,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
 import { semearContaBase, semearUsuario, type Base } from '@/test/semear-conta'
+import { falharInsertQuando, MENSAGEM_DA_FALHA } from '@/test/falhar-insert'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -21,6 +22,9 @@ const subidos: string[] = []
 const apagados: string[] = []
 // Efeito colateral do upload, para forçar a falha da gravação depois que o arquivo subiu.
 let aoSubir: (() => Promise<void>) | null = null
+// Número da chamada de upload (1, 2, ...) que o Storage recusa; null = nenhuma.
+let uploadFalhaNa: number | null = null
+let chamadasDeUpload = 0
 const mocks = [
   mock.module('@/lib/supabase/server', { namedExports: { createClient: async () => ({ auth: {
     getClaims: async () => ({ data: { claims: { sub: idDaSessao, app_metadata: {} } } }),
@@ -30,7 +34,13 @@ const mocks = [
   mock.module('next/cache', { namedExports: { revalidatePath: () => {} } }),
   mock.module('@/lib/supabase/admin', { namedExports: { clienteSupabaseAdmin: () => ({ storage: { from: () => ({
     createSignedUrl: async (caminho: string) => { linksPedidos.push(caminho); return { data: { signedUrl: `https://teste.invalid/${caminho}` }, error: null } },
-    upload: async (caminho: string) => { subidos.push(caminho); if (aoSubir) await aoSubir(); return { error: null } },
+    upload: async (caminho: string) => {
+      chamadasDeUpload++
+      if (chamadasDeUpload === uploadFalhaNa) return { error: { message: 'x' } }
+      subidos.push(caminho)
+      if (aoSubir) await aoSubir()
+      return { error: null }
+    },
     remove: async (caminhos: string[]) => { apagados.push(...caminhos); return { error: null } },
   }) } }) } }),
 ]
@@ -81,6 +91,8 @@ beforeEach(() => {
   apagados.length = 0
   linksPedidos.length = 0
   aoSubir = null
+  uploadFalhaNa = null
+  chamadasDeUpload = 0
 })
 
 after(async () => {
@@ -210,5 +222,46 @@ test('criar demanda com sinal na loja de outra Conta: recusa antes de subir', as
   idDaSessao = b.socio
   await assert.rejects(demandas.criarDemandaAction({ ...novaDemanda(a), sinal }, pdfs(1)), /Sem permissão para esta loja/)
   assert.deepEqual(subidos, [])
+  assert.deepEqual(await demandasDaLoja(a), [])
+})
+
+test('recusa que não é de permissão nem de arquivo também vem antes do upload', async () => {
+  const a = await semearConta('A')
+  const id = await demandaSemSinal(a)
+  idDaSessao = a.vendedor
+  const naoFecha = { ...sinal, pagamentos: [{ tipo: 'pix', valor: 60 }] }
+  await assert.rejects(demandas.marcarSinalDemandaAction(id, naoFecha, pdfs(1)), /^Error: A soma das formas de pagamento \(60\.00\) não bate com o sinal \(100\.00\)$/)
+  const cpfErrado = { ...sinal, clienteCpf: '52998224700' }
+  await assert.rejects(demandas.criarDemandaAction({ ...novaDemanda(a), sinal: cpfErrado }, pdfs(1)), /^Error: CPF inválido\. Confira os números\.$/)
+  await assert.rejects(demandas.marcarSinalDemandaAction(id, cpfErrado, pdfs(1)), /^Error: CPF inválido\. Confira os números\.$/)
+  assert.deepEqual(subidos, [])
+  assert.deepEqual(await estado(id), { s: false, c: null })
+  assert.deepEqual(await demandasDaLoja(a), [{ s: false, cs: null }])
+})
+
+test('o 2º upload falha: recusa com "Erro no upload" (sem o detalhe do Storage) e o 1º caminho é removido', async () => {
+  const a = await semearConta('A')
+  const id = await demandaSemSinal(a)
+  idDaSessao = a.vendedor
+  uploadFalhaNa = 2
+  await assert.rejects(demandas.marcarSinalDemandaAction(id, sinal, pdfs(3)), /^Error: Erro no upload$/)
+  assert.equal(subidos.length, 1)
+  assert.deepEqual(apagados, subidos)
+  assert.deepEqual(await estado(id), { s: false, c: null })
+})
+
+// Falha real do banco no insert do criar: trigger before insert só para a cor única deste teste (falhar-insert.ts).
+test('criar com sinal: se o insert falha, os caminhos subidos são removidos', async () => {
+  const a = await semearConta('A')
+  idDaSessao = a.vendedor
+  const cor = `FALHA-${randomUUID()}`
+  const desfazer = await falharInsertQuando(db, 'demandas', `new.cor = '${cor}'`)
+  try {
+    await assert.rejects(demandas.criarDemandaAction({ ...novaDemanda(a), cor, sinal }, pdfs(2)), (e: Error) => e.message.includes(MENSAGEM_DA_FALHA) || String((e as { cause?: unknown }).cause).includes(MENSAGEM_DA_FALHA))
+  } finally {
+    await desfazer()
+  }
+  assert.equal(subidos.length, 2, 'os arquivos chegaram a subir')
+  assert.deepEqual([...apagados].sort(), [...subidos].sort())
   assert.deepEqual(await demandasDaLoja(a), [])
 })
