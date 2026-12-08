@@ -41,7 +41,7 @@ como são antes de "consertar" algo que foi escolhido de propósito.
 | [0004](0004-migracoes-versionadas.md) | Migrações SQL à mão, versionadas em `schema_migrations` | Aceita |
 | [0005](0005-zero-dado-real-fora-de-producao.md) | Zero dado real fora de produção | Aceita |
 | [0006](0006-revisao-por-ia-com-assinatura.md) | Revisão por IA no PR, com a assinatura do Claude | Aceita |
-| [0007](0007-multi-tenant-por-cnpj.md) | Multi-tenant por CNPJ (`grupo_id`) | Revisada por 0018 |
+| [0007](0007-multi-tenant-por-cnpj.md) | Multi-tenant por CNPJ (`grupo_id`) | Revisada por 0018 e 0026 |
 | [0008](0008-nome-fiscal-literal-da-entrada.md) | Nome do produto na NF de saída = literal da nota de entrada | Aceita |
 | [0009](0009-driver-pg-com-attach-database-pool.md) | Driver `pg` com `attachDatabasePool` | Aceita |
 | [0010](0010-credencial-de-integracao-no-banco-cifrada.md) | Credencial de integração no banco, por grupo, cifrada | Aceita |
@@ -57,6 +57,7 @@ como são antes de "consertar" algo que foi escolhido de propósito.
 | [0020](0020-remover-moto-apaga-dependentes.md) | Remover moto apaga a moto e tudo o que depende dela | Aceita |
 | [0021](0021-leitura-entre-contas-api-motochefe.md) | API de leitura entre Contas: só lojas MotoChefe marcadas pelo admin_geral | Aceita |
 | [0022](0022-liberacao-gradual-por-grupo.md) | Liberação gradual por grupo, guardada no banco do MOVA | Aceita |
-| [0023](0023-conta-de-outro-cnpj-do-mesmo-dono.md) | Conta de outro CNPJ do mesmo dono: leitura do extrato liberada conta a conta | Aceita |
+| [0023](0023-conta-de-outro-cnpj-do-mesmo-dono.md) | Conta de outro CNPJ do mesmo dono: leitura do extrato liberada conta a conta | Revisada por 0026 |
 | [0024](0024-permissao-nf-saida-vendedor.md) | Permissão de NF de saída por vendedor: atrás da liberação gradual, em coluna | Aceita |
 | [0025](0025-forma-da-comissao-por-grupo.md) | Forma da comissão por grupo: painel e Folha podem diferir até a conciliação | Aceita |
+| [0026](0026-grupo-com-varios-cnpjs-e-cd.md) | Grupo com vários CNPJs, e CD como espaço do grupo sem CNPJ | Aceita |

@@ -1,6 +1,7 @@
 # 0007. Multi-tenant por CNPJ (`grupo_id`)
 
-- **Status:** Revisada por [0018](0018-conta-acima-do-grupo.md) (nível Conta acima do grupo)
+- **Status:** Revisada por [0018](0018-conta-acima-do-grupo.md) (nível Conta acima do grupo) e
+  [0026](0026-grupo-com-varios-cnpjs-e-cd.md) (grupo com um ou mais CNPJs)
 - **Data da decisão:** 2026-07-01
 - **Fontes:** `docs/superpowers/specs/2026-07-01-multi-grupo-design.md`,
   `docs/superpowers/specs/2026-07-01-integracoes-por-grupo-pix-conciliacao-design.md`,
