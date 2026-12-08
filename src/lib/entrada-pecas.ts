@@ -8,7 +8,7 @@ import type { db } from '@/lib/db'
 import { grupos, historicoEstoque, lojas, motos, notasEntrada, pecasCatalogo, pecasVinculoFornecedor, usuarios } from '@/lib/db/schema'
 import { daContaDaLoja, inserirPeca, pecaUsavelNaLoja } from '@/lib/pecas-da-conta'
 import { moverSaldo } from '@/lib/estoque-pecas-loja'
-import { podeAbrirRegistroDaLoja } from '@/lib/acesso-registro'
+import { podeAbrirRegistroDaLoja, podeAgirNaLoja } from '@/lib/acesso-registro'
 import { cnpjValido } from '@/lib/documento'
 import { somenteDigitos } from '@/lib/grupo-cnpj'
 import { createHash } from 'node:crypto'
@@ -25,7 +25,7 @@ export type LinhaEntradaPeca = {
 
 export type EntradaPecas = {
   lojaId: string
-  usuario: Parameters<typeof podeAbrirRegistroDaLoja>[0] & { id: string }
+  usuario: Parameters<typeof podeAgirNaLoja>[0] & { id: string }
   nota: { chaveAcesso: string; numero: string; fornecedorCnpj: string }
   linhas: LinhaEntradaPeca[]
 }
@@ -64,6 +64,8 @@ async function lojaDeDestino(exec: Executor, usuario: EntradaPecas['usuario'], l
   return loja
 }
 
+const MENSAGEM_PECA_SO_NA_PROPRIA_LOJA = 'Peças só entram na própria loja'
+
 /** Sem fornecedor (planilha sem CNPJ) não há vínculo: '' juntaria fornecedores diferentes. */
 async function gravarLinhas(
   exec: Executor, contaId: string, lojaId: string, linhas: LinhaEntradaPeca[], fornecedorCnpj: string | null,
@@ -99,6 +101,10 @@ async function gravarLinhas(
 
 export async function gravarEntradaPecas(exec: Executor, entrada: EntradaPecas): Promise<void> {
   const { contaId, grupoId } = await lojaDeDestino(exec, entrada.usuario, entrada.lojaId)
+  // Nota só de motos passa com linhas vazias: a regra de peça não se aplica a ela.
+  if (entrada.linhas.length && !(await podeAgirNaLoja(entrada.usuario, entrada.lojaId, exec, 'grupo'))) {
+    throw new EntradaPecasRecusada(MENSAGEM_PECA_SO_NA_PROPRIA_LOJA)
+  }
   await gravarLinhas(exec, contaId, entrada.lojaId, entrada.linhas, entrada.nota.fornecedorCnpj)
   // Da nota só os campos do formulário; Conta, grupo, loja e o resto são do servidor.
   await exec.insert(notasEntrada).values({
@@ -144,6 +150,7 @@ function cnpjDoFornecedor(cnpj: string | null): string | null {
 export async function gravarEntradaPlanilhaPecas(exec: Executor, entrada: EntradaPlanilhaPecas): Promise<void> {
   const { contaId, grupoId } = await lojaDeDestino(exec, entrada.usuario, entrada.lojaId)
   if (!entrada.linhas.length) throw new EntradaPecasRecusada('A planilha não tem itens')
+  if (!(await podeAgirNaLoja(entrada.usuario, entrada.lojaId, exec, 'grupo'))) throw new EntradaPecasRecusada(MENSAGEM_PECA_SO_NA_PROPRIA_LOJA)
   const fornecedorCnpj = cnpjDoFornecedor(entrada.fornecedorCnpj)
   await gravarLinhas(exec, contaId, entrada.lojaId, entrada.linhas, fornecedorCnpj)
   await exec.insert(notasEntrada).values({
@@ -185,6 +192,7 @@ export async function carregarConferencia(
   nota: EntradaPecas['nota'] & { itens: { codigo: string; nomeXml: string }[] },
 ): Promise<Conferencia | null> {
   if (!(await podeAbrirRegistroDaLoja(usuario, lojaId, exec))) return null
+  if (!(await podeAgirNaLoja(usuario, lojaId, exec, 'grupo'))) return null
   const [loja] = await exec.select({ contaId: grupos.contaId }).from(lojas)
     .innerJoin(grupos, eq(grupos.id, lojas.grupoId)).where(eq(lojas.id, lojaId))
   const contaId = loja.contaId
@@ -245,6 +253,7 @@ export async function carregarConferenciaPlanilha(
   planilha: { fornecedorCnpj: string | null; itens: ItemDaPlanilha[] },
 ): Promise<ConferenciaPlanilha | null> {
   if (!(await podeAbrirRegistroDaLoja(usuario, lojaId, exec))) return null
+  if (!(await podeAgirNaLoja(usuario, lojaId, exec, 'grupo'))) return null
   const [loja] = await exec.select({ contaId: grupos.contaId }).from(lojas)
     .innerJoin(grupos, eq(grupos.id, lojas.grupoId)).where(eq(lojas.id, lojaId))
   const pecas = await catalogoAtivoDaLoja(exec, lojaId)

@@ -2,7 +2,7 @@ import { notFound } from 'next/navigation'
 import { buscarOS, listarItensOS } from '@/lib/queries/ordens-servico'
 import { pagamentosEfetivosOS } from '@/lib/conciliacao-status'
 import { getUsuarioLogado } from '@/lib/auth'
-import { podeAgirNaLoja } from '@/lib/acesso-registro'
+import { podeLerNaLoja } from '@/lib/acesso-registro'
 import { format } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
 import { PrintTrigger } from '@/components/print-trigger'
@@ -26,7 +26,7 @@ export default async function ImprimirOSPage({ params }: { params: Promise<{ id:
   const [os, itens, usuario] = await Promise.all([buscarOS(id), listarItensOS(id), getUsuarioLogado()])
   if (!os) notFound()
 
-  if (!(await podeAgirNaLoja(usuario, os.lojaId))) notFound()
+  if (!(await podeLerNaLoja(usuario, os.lojaId))) notFound()
 
   const servicos     = itens.filter(i => i.tipo === 'servico')
   const pecas        = itens.filter(i => i.tipo === 'peca')

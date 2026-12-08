@@ -98,7 +98,7 @@ export async function getComprovanteUrlAction(filePath: string): Promise<string>
   }
 
   // O caminho só abre se for o comprovante gravado num lançamento que ele pode ver (#153).
-  if (!(await lancamentoCaixaDoUsuario(usuario, { comprovante: filePath }))) throw new RecusaUsuario('Comprovante não encontrado')
+  if (!(await lancamentoCaixaDoUsuario(usuario, { comprovante: filePath }, db, 'ler'))) throw new RecusaUsuario('Comprovante não encontrado')
 
   const supabaseAdmin = clienteSupabaseAdmin()
   const { data, error } = await supabaseAdmin.storage
