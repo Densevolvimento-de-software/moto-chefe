@@ -3,6 +3,8 @@ export const CHAVE_PENDENCIAS_CHECKLIST = 'pendencias_checklist' as const
 
 // Liberação da permissão de NF de saída por vendedor (ADR-0024). A concessão por pessoa fica em usuarios.emite_nf_saida.
 export const CHAVE_NF_SAIDA_VENDEDOR = 'nf_saida_vendedor' as const
+// Painel do mecânico sem o faturamento da loja (dashboard; só o papel mecanico).
+export const CHAVE_DASHBOARD_MECANICO_SEM_FATURAMENTO = 'dashboard_mecanico_sem_faturamento' as const
 
 // Lista única das Liberações gradual (ADR-0022). A chave fica gravada no banco: renomear uma chave
 // perde o estado dela. Tirar uma chave daqui é o passo de remoção (#365).
@@ -13,6 +15,7 @@ export const LIBERACOES_GRADUAIS = [
   { chave: CHAVE_PENDENCIAS_CHECKLIST, nome: 'Pendências de checklist' },
   { chave: 'nf_ano_revisao', nome: 'NF de moto: revisão e ano na observação' },
   { chave: CHAVE_NF_SAIDA_VENDEDOR, nome: 'NF de saída pelo vendedor' },
+  { chave: CHAVE_DASHBOARD_MECANICO_SEM_FATURAMENTO, nome: 'Dashboard do mecânico: sem faturamento da loja' },
 ] as const
 
 export type ChaveLiberacao = (typeof LIBERACOES_GRADUAIS)[number]['chave']

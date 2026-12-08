@@ -59,13 +59,13 @@ const osStatusLabel: Record<string, string> = {
 const chassi = (c: string) => <span className="font-mono text-xs text-muted-foreground">{c}</span>
 const chassiDetalhe = (c: string) => <span className="font-mono">{c}</span>
 
-export function TabelaUltimasVendas({ vendas }: { vendas: Venda[] }) {
+export function TabelaUltimasVendas({ vendas, semValor = false }: { vendas: Venda[]; semValor?: boolean }) {
   const colunas: Coluna<Venda>[] = [
     { titulo: 'Modelo', valor: v => <span className="font-medium text-foreground">{v.modelo}</span> },
     { titulo: 'Chassi', valor: v => chassi(v.chassi), secundaria: true },
     { titulo: 'Loja', valor: v => v.loja, secundaria: true },
     { titulo: 'Vendedor', valor: v => v.vendedor, secundaria: true },
-    { titulo: 'Valor', valor: v => <span className="font-semibold">{formatCurrency(v.valor)}</span>, direita: true },
+    ...(semValor ? [] : [{ titulo: 'Valor', valor: (v: Venda) => <span className="font-semibold">{formatCurrency(v.valor)}</span>, direita: true }]),
     { titulo: 'Data', valor: v => <span className="text-muted-foreground">{formatDate(v.dataVenda)}</span>, direita: true },
   ]
   return (
@@ -115,7 +115,7 @@ type ModeloVendido = {
   faturamento: string | null
 }
 
-export function TabelaModelosMaisVendidos({ modelos }: { modelos: ModeloVendido[] }) {
+export function TabelaModelosMaisVendidos({ modelos, semFaturamento = false }: { modelos: ModeloVendido[]; semFaturamento?: boolean }) {
   const totalUnidades = modelos.reduce((s, m) => s + m.totalVendas, 0)
   const pct = (m: ModeloVendido) => totalUnidades > 0 ? Math.round((m.totalVendas / totalUnidades) * 100) : 0
   const colunas: Coluna<ModeloVendido & { posicao: number }>[] = [
@@ -131,7 +131,7 @@ export function TabelaModelosMaisVendidos({ modelos }: { modelos: ModeloVendido[
         </span>
       ),
     },
-    { titulo: 'Total de vendas', valor: m => formatCurrency(m.faturamento ?? 0), direita: true },
+    ...(semFaturamento ? [] : [{ titulo: 'Total de vendas', valor: (m: ModeloVendido & { posicao: number }) => formatCurrency(m.faturamento ?? 0), direita: true }]),
   ]
   return (
     <Secao titulo="Modelos mais vendidos">
@@ -161,10 +161,11 @@ export type DescontosRanking = {
 
 type LinhaRanking = RankingVendedor & { posicao: number }
 
-export function TabelaRankingVendedores({ ranking, vendedorAtualId, descontos }: {
+export function TabelaRankingVendedores({ ranking, vendedorAtualId, descontos, semFaturamento = false }: {
   ranking: RankingVendedor[]
   vendedorAtualId?: string
   descontos?: DescontosRanking
+  semFaturamento?: boolean
 }) {
   const temEstimativa = descontos
     ? [...descontos.porVendedor.values()].some(d => d.estimados > 0)
@@ -174,7 +175,7 @@ export function TabelaRankingVendedores({ ranking, vendedorAtualId, descontos }:
     { titulo: 'Vendedor', valor: r => <span className="text-foreground">{r.nome}{r.vendedorId === vendedorAtualId ? ' (você)' : ''}</span>, principal: true },
     { titulo: 'Loja', valor: r => <span className="text-muted-foreground">{r.loja}</span>, secundaria: true },
     { titulo: 'Vendas', valor: r => r.totalVendas, direita: true },
-    { titulo: 'Total de vendas', valor: r => formatCurrency(r.faturamento ?? 0), direita: true },
+    ...(semFaturamento ? [] : [{ titulo: 'Total de vendas', valor: (r: LinhaRanking) => formatCurrency(r.faturamento ?? 0), direita: true }]),
   ]
   if (descontos) {
     colunas.push(
