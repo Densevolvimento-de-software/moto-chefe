@@ -2,7 +2,7 @@ import { after, afterEach, before, beforeEach, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { semearContaBase, semearGrupo, semearUsuario } from '@/test/semear-conta'
+import { cnpjDeTeste, semearContaBase, semearGrupo, semearUsuario } from '@/test/semear-conta'
 import { RENAVE_COMPLETO_FATURAMENTO_DIRETO } from '@/test/renave-completo'
 import type { DadosTransporte } from './transporte'
 import { observacoesVendaMoto } from '@/lib/nfe-observacoes'
@@ -90,7 +90,7 @@ async function outroGrupo(contaId: string, chaveLigada: boolean) {
 async function fixture(opcoes: { chaveLigada: boolean; colunaLegada?: boolean; categoria?: string }) {
   const suffix = randomUUID()
   const empresa = `empresa-sintetica-${suffix}`
-  const base = await semearContaBase(db, { prefixo: 'AR439', nome: suffix, cnpj: suffix })
+  const base = await semearContaBase(db, { prefixo: 'AR439', nome: suffix, cnpj: cnpjDeTeste() })
   const id = await semearUsuario(db, base, { papel: 'aux_adm', comConta: true })
   await prontoParaEmitir(base.grupoId, empresa, { chaveLigada: opcoes.chaveLigada, colunaLegada: opcoes.colunaLegada })
   const categoria = opcoes.categoria ?? 'autopropelido'
@@ -254,7 +254,7 @@ test('#552, moto comprada pelo grupo com a opção e vendida por loja de outro g
   const f = await fixture({ chaveLigada: false })
   const entrada = await outroGrupo(f.contaId, true)
   await db.execute(sql`update contas set transferencia_entre_grupos = true where id = ${f.contaId}`)
-  await db.execute(sql`update motos set grupo_entrada_id = ${entrada.grupoId} where id = ${f.motoId}`)
+  await db.execute(sql`update motos set grupo_entrada_id = ${entrada.grupoId}, cnpj_entrada_id = (select id from cnpjs_grupo where grupo_id = ${entrada.grupoId}) where id = ${f.motoId}`)
   user = f.user
   const { payloads, empresas } = network()
   const r = await actions.transmitirNfePropriaAction(f.motoId, null, undefined, null, null, ANOS)
