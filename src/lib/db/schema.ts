@@ -198,6 +198,8 @@ export const fabricaDocumentos = pgTable('fabrica_documentos', {
   index('fabrica_documentos_grupo_loja_idx').on(t.grupoId, t.lojaId),
 ])
 
+// Sem grupo_id de propósito: tabela filha (FK em cascata); sempre alcançá-la por fabrica_documentos
+// filtrada por grupo/loja, nunca direto.
 export const fabricaDocumentoItens = pgTable('fabrica_documento_itens', {
   id:            uuid('id').primaryKey().defaultRandom(),
   documentoId:   uuid('documento_id').notNull().references(() => fabricaDocumentos.id, { onDelete: 'cascade' }),

@@ -46,6 +46,8 @@ create table fabrica_documentos (
 
 create index fabrica_documentos_grupo_loja_idx on fabrica_documentos (grupo_id, loja_id);
 
+-- Sem grupo_id de propósito: tabela filha (FK em cascata); sempre alcançá-la por fabrica_documentos
+-- filtrada por grupo/loja, nunca direto.
 create table fabrica_documento_itens (
   id              uuid primary key default gen_random_uuid(),
   documento_id    uuid not null references fabrica_documentos(id) on delete cascade,
