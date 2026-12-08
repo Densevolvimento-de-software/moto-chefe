@@ -162,6 +162,56 @@ export const fabricaSyncLoja = pgTable('fabrica_sync_loja', {
   executadoEm: timestamp('executado_em', { withTimezone: true }).notNull().defaultNow(),
 })
 
+// Leitura da API da fábrica, por loja. Não reusa fabrica_sync_loja: aquela é a leitura do site pelo robô
+// e alimenta o card do dashboard; as duas convivem até o PR 4, que apaga a antiga (ver a migração 0224).
+export const fabricaApiSyncLoja = pgTable('fabrica_api_sync_loja', {
+  lojaId:        uuid('loja_id').primaryKey().references(() => lojas.id, { onDelete: 'cascade' }),
+  grupoId:       uuid('grupo_id').notNull().references(() => grupos.id),
+  status:        text('status').notNull(),
+  erro:          text('erro'),
+  documentos:    integer('documentos').notNull().default(0),
+  linhaDeBaseEm: timestamp('linha_de_base_em', { withTimezone: true }),
+  executadoEm:   timestamp('executado_em', { withTimezone: true }).notNull().defaultNow(),
+}, t => [check('fabrica_api_sync_loja_status_check', sql`${t.status} in ('ok', 'erro')`)])
+
+// Compras e garantias da fábrica, uma linha por documento e loja.
+export const fabricaDocumentos = pgTable('fabrica_documentos', {
+  id:                   uuid('id').primaryKey().defaultRandom(),
+  grupoId:              uuid('grupo_id').notNull().references(() => grupos.id),
+  lojaId:               uuid('loja_id').notNull().references(() => lojas.id),
+  tipo:                 text('tipo').notNull(),
+  numero:               integer('numero').notNull(),
+  status:               text('status').notNull(),
+  statusPagamento:      text('status_pagamento'),
+  tipoEntrega:          text('tipo_entrega'),
+  codigoRastreio:       text('codigo_rastreio'),
+  valorTotal:           numeric('valor_total', { precision: 12, scale: 2 }),
+  // Horário de Brasília, sem fuso, como a API devolve.
+  criadoNaFabrica:      timestamp('criado_na_fabrica'),
+  anteriorAIntegracao:  boolean('anterior_a_integracao').notNull().default(false),
+  detalheLidoEm:        timestamp('detalhe_lido_em', { withTimezone: true }),
+  vistoEm:              timestamp('visto_em', { withTimezone: true }).notNull().defaultNow(),
+  atualizadoEm:         timestamp('atualizado_em', { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  unique('fabrica_documentos_loja_tipo_numero_key').on(t.lojaId, t.tipo, t.numero),
+  check('fabrica_documentos_tipo_check', sql`${t.tipo} in ('compra', 'garantia')`),
+  index('fabrica_documentos_grupo_loja_idx').on(t.grupoId, t.lojaId),
+])
+
+export const fabricaDocumentoItens = pgTable('fabrica_documento_itens', {
+  id:            uuid('id').primaryKey().defaultRandom(),
+  documentoId:   uuid('documento_id').notNull().references(() => fabricaDocumentos.id, { onDelete: 'cascade' }),
+  posicao:       integer('posicao').notNull(),
+  produtoId:     integer('produto_id').notNull(),
+  produtoNome:   text('produto_nome').notNull(),
+  quantidade:    integer('quantidade').notNull(),
+  precoUnitario: numeric('preco_unitario', { precision: 12, scale: 2 }),
+  status:        text('status'),
+  chassi:        text('chassi'),
+  notaFiscal:    text('nota_fiscal'),
+  descricao:     text('descricao'),
+}, t => [unique('fabrica_documento_itens_documento_posicao_key').on(t.documentoId, t.posicao)])
+
 // ─── lojas ───────────────────────────────────────────────────────────────────
 export const lojas = pgTable('lojas', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -182,6 +232,9 @@ export const lojas = pgTable('lojas', {
   entradaMinimaReservaPct: integer('entrada_minima_reserva_pct').notNull().default(30),
   // Loja que a API de leitura da MotoChefe (#317) devolve. Só o admin_geral liga (#321).
   lojaMotochefe: boolean('loja_motochefe').notNull().default(false),
+  // Chave da API da Motochefe desta loja: pacote de cifrar(), lido por @/lib/fabrica-api/chave.
+  fabricaApiChave: text('fabrica_api_chave'),
+  fabricaApiChaveEm: timestamp('fabrica_api_chave_em', { withTimezone: true }),
 })
 
 // ─── maquininhas ─────────────────────────────────────────────────────────────
