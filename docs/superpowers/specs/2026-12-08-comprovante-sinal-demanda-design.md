@@ -8,8 +8,9 @@ Hoje o sinal só gera o recibo impresso pelo próprio MOVA, sem prova de que o d
 
 ## Objetivos
 
-- Todo sinal novo exige de 1 a 5 arquivos (JPG, PNG, WebP ou PDF, até 10MB cada), qualquer que
-  seja a forma de pagamento (dinheiro inclusive).
+- Todo sinal novo exige de 1 a 5 arquivos (JPG, PNG, WebP ou PDF, até 10MB cada e até 4MB somados),
+  qualquer que seja a forma de pagamento (dinheiro inclusive). O teto da soma vem do limite do corpo
+  do pedido na Vercel (~4,5MB); as fotos são comprimidas no navegador para caber.
 - Vale nos dois pontos que marcam o sinal: "Já recebi um sinal" no Nova demanda e o botão
   "Marcar sinal" da lista.
 - Quem vê a demanda (vendedor, aux_adm, sócios da loja) abre os comprovantes por link assinado
@@ -28,25 +29,26 @@ diário, que apaga todo arquivo de `demandas/` com mais de 1 hora sem demanda qu
 os três caminhos da venda (`criarVendaTx`, `efetivarPedidoTx`, `cancelarReserva`) só mexem no banco.
 Os itens abaixo dizem *quando* a referência sai.
 
-O comprovante só vale enquanto a demanda está aberta. Ele é apagado (arquivo no Storage e
-referência na coluna) quando a demanda sai de cena:
+O comprovante só vale enquanto a demanda está aberta. A referência (coluna `comprovantes_sinal`)
+sai do banco na mesma gravação que encerra a demanda; o arquivo no Storage fica para o cron:
 
-- **Dar baixa** (`darBaixaAction`, apaga a demanda): remove os arquivos logo depois de apagar a linha.
-- **Venda efetivada com a demanda vinculada** (`vendas/actions.ts`, demanda vira `atendida` com
-  `vendaId`): remove os arquivos e zera a coluna logo depois do commit da venda. Falha ao remover
-  não derruba a venda.
-- **Rede de segurança (cron diário, todos os grupos)**: apaga os arquivos de demanda que não está
-  mais aberta e ainda tem comprovante, e arquivos sob `demandas/` sem demanda que os aponte. Atende
-  a regra do AGENTS.md de Storage com expiração e limpeza por cron.
+- **Dar baixa** (`darBaixaAction`): apaga a linha da demanda, e a referência vai junto.
+- **Venda efetivada com a demanda vinculada** (`criarVendaTx`, demanda vira `atendida` com
+  `vendaId`): zera a coluna na mesma transação da venda. Só a demanda que a venda de fato atendeu.
 - **Demanda vinculada a uma reserva** (vira `atendida` sem venda): o comprovante **fica até a venda**
-  (decisão do Cesar). Hoje nada liga a demanda à reserva (a reserva só muda o status da demanda),
-  então a migração cria também `demandas.reserva_id` (FK nula para `reservas`), gravado no mesmo
-  `update` que a marca `atendida` na reserva. Quando a venda converte a reserva (`status
-  'convertida'`), os comprovantes das demandas com aquele `reserva_id` são apagados como na venda
-  direta. Reserva **cancelada**: não haverá venda; o comprovante é apagado (chamada minha).
+  (decisão do Cesar). A migração cria `demandas.reserva_id` (FK nula para `reservas`), gravado no
+  mesmo `update` que a marca `atendida` na reserva. Quando a venda converte a reserva (`criarVendaTx`
+  ou `efetivarPedidoTx`, reserva `convertida`), a coluna das demandas com aquele `reserva_id` é
+  zerada na mesma transação. Reserva **cancelada** (`cancelarReserva`): não haverá venda; a coluna é
+  zerada no cancelamento (chamada minha).
+- **Desmarcar o sinal** (admin): zera a coluna junto com `sinal_recebido`.
+- **Marcar sinal** só vale em demanda `aberta` e ainda sem sinal (leitura e `update` conferem os
+  dois): demanda encerrada não ganha comprovante, e trocar um sinal existente passa pelo desmarcar.
+- **Cron diário (todos os grupos)**: lista `demandas/<grupo>/` no bucket e apaga todo arquivo com
+  mais de 1 hora que nenhuma demanda aponta. Não olha status de demanda: o que decide é a
+  referência. A folga de 1 hora protege o upload que ainda vai ser gravado. Atende a regra do
+  AGENTS.md de Storage com expiração e limpeza por cron.
 - Cancelar a venda depois não traz o comprovante de volta.
-- O cron só apaga de demanda encerrada: baixa (linha já não existe), com `venda_id`, ou com
-  `reserva_id` de reserva convertida ou cancelada. Demanda `atendida` por reserva ativa fica.
 
 ## Abordagens
 
@@ -63,7 +65,11 @@ referência na coluna) quando a demanda sai de cena:
 - Bucket privado `comprovantes` (o do caixa), caminho montado no servidor:
   `demandas/<grupoId da loja da demanda>/<timestamp>-<uuid>.<ext>`. Validação de formato e
   tamanho reusa `recusaDoComprovante` (`src/lib/comprovante-caixa.ts`); o montador de caminho e a
-  regra "1 a 5" viram função pura testada.
+  regra "1 a 5, até 4MB somados" (`recusaDosComprovantesSinal`) viram função pura testada.
+- Compressão no navegador (`src/lib/comprimir-imagem.ts`, sem dependência): JPG, PNG e WebP
+  escolhidos são reduzidos (lado maior até 1600px) e regravados em JPEG 0,8 antes de entrar na
+  lista; PDF passa intacto. Sem canvas, com falha ou resultado maior, fica o original. O campo trava
+  enquanto comprime.
 - `criarDemandaAction` e `marcarSinalDemandaAction` recebem os arquivos por `FormData`, conferem
   tudo (permissão, loja, cliente, pagamentos, arquivos) **antes** de subir, sobem e gravam; se a
   gravação falhar, removem os arquivos subidos. Marcar de novo depois de desmarcar substitui a lista.
