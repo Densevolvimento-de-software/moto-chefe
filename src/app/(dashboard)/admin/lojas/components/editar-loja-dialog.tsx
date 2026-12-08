@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input'
 import { CepInput } from '@/components/ui/cep-input'
 import { Pencil } from 'lucide-react'
 import { toast } from 'sonner'
+import { diaBrt } from '@/lib/data-venda'
 import { editarLojaAction } from '../actions'
 
 type Loja = {
@@ -18,6 +19,9 @@ type Loja = {
   cep: string | null
   fabricaEmail: string | null
   temFabricaSenha: boolean
+  /** ISO de quando a chave da API foi cadastrada; nulo se não há chave. A chave em si nunca chega aqui. */
+  fabricaApiChaveEm: string | null
+  fabricaApiFinal: string | null
 }
 
 export function EditarLojaDialog({ loja }: { loja: Loja }) {
@@ -30,6 +34,8 @@ export function EditarLojaDialog({ loja }: { loja: Loja }) {
   const [cep, setCep] = useState(loja.cep ?? '')
   const [fabricaEmail, setFabricaEmail] = useState(loja.fabricaEmail ?? '')
   const [fabricaSenha, setFabricaSenha] = useState('')
+  const [fabricaApiChave, setFabricaApiChave] = useState('')
+  const [removerChave, setRemoverChave] = useState(false)
 
   function handleOpen() {
     setNome(loja.nome)
@@ -38,6 +44,8 @@ export function EditarLojaDialog({ loja }: { loja: Loja }) {
     setCep(loja.cep ?? '')
     setFabricaEmail(loja.fabricaEmail ?? '')
     setFabricaSenha('')
+    setFabricaApiChave('')
+    setRemoverChave(false)
     setOpen(true)
   }
 
@@ -55,6 +63,8 @@ export function EditarLojaDialog({ loja }: { loja: Loja }) {
       formData.set('cep', cep)
       formData.set('fabricaEmail', fabricaEmail)
       formData.set('fabricaSenha', fabricaSenha)
+      formData.set('fabricaApiChave', fabricaApiChave)
+      formData.set('removerFabricaApiChave', String(removerChave))
       const { geocodificado } = await editarLojaAction(loja.id, formData)
       if (cep.trim() && !geocodificado) {
         toast.warning('Loja atualizada, mas não foi possível localizar o CEP no mapa. O frete não poderá ser calculado até ajustar o endereço.')
@@ -112,6 +122,28 @@ export function EditarLojaDialog({ loja }: { loja: Loja }) {
                   placeholder={loja.temFabricaSenha ? '•••••• (deixe vazio para manter)' : 'senha do portal'}
                   className="h-9 text-sm"
                 />
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs">Chave da API da fábrica</Label>
+                <Input
+                  type="password"
+                  autoComplete="new-password"
+                  value={fabricaApiChave}
+                  onChange={e => setFabricaApiChave(e.target.value)}
+                  placeholder={loja.fabricaApiChaveEm ? '•••••• (deixe vazio para manter)' : 'mcb_live_...'}
+                  className="h-9 text-sm"
+                />
+                {loja.fabricaApiChaveEm && (
+                  <>
+                    <p className="text-[11px] text-muted-foreground">
+                      Cadastrada em {diaBrt(loja.fabricaApiChaveEm)}{loja.fabricaApiFinal ? ` · final ${loja.fabricaApiFinal}` : ''}
+                    </p>
+                    <label className="flex items-center gap-2 text-[11px] text-muted-foreground">
+                      <input type="checkbox" checked={removerChave} onChange={e => setRemoverChave(e.target.checked)} />
+                      remover chave
+                    </label>
+                  </>
+                )}
               </div>
               <p className="text-[11px] text-muted-foreground">
                 Cada loja tem o cadastro dela no portal. Em branco, esta loja fica

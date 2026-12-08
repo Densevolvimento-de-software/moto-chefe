@@ -24,7 +24,14 @@ export type EscopoFabrica = {
   semCredencial: string[]
 }
 
-const PAPEIS_GRUPO_INTEIRO = ['admin_geral', 'admin_socio']
+export const PAPEIS_GRUPO_INTEIRO = ['admin_geral', 'admin_socio']
+/** Quem usa as telas da fábrica: sócios e quem opera a loja. */
+export const PAPEIS_FABRICA = [...PAPEIS_GRUPO_INTEIRO, 'aux_adm']
+
+/** Das lojas do grupo, as que o usuário enxerga: admin e sócio todas; os demais só a própria. */
+export function lojasDoEscopo<T extends { id: string }>(usuario: { papel: string; lojaId: string | null }, lojasDoGrupo: T[]): T[] {
+  return PAPEIS_GRUPO_INTEIRO.includes(usuario.papel) ? lojasDoGrupo : lojasDoGrupo.filter(l => l.id === usuario.lojaId)
+}
 
 /**
  * Quais contas do portal da fábrica o usuário pode usar.
@@ -44,9 +51,7 @@ export function filtrarContasDoUsuario(
   usuario: { papel: string; lojaId: string | null },
   lojasDoGrupo: LojaCredencial[],
 ): EscopoFabrica {
-  const noEscopo = PAPEIS_GRUPO_INTEIRO.includes(usuario.papel)
-    ? lojasDoGrupo
-    : lojasDoGrupo.filter(l => l.id === usuario.lojaId)
+  const noEscopo = lojasDoEscopo(usuario, lojasDoGrupo)
 
   const contas: ContaFabrica[] = []
   const semCredencial: string[] = []

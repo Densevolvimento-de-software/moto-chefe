@@ -1,5 +1,6 @@
 'use server'
 import { getUsuarioLogado } from '@/lib/auth'
+import { PAPEIS_FABRICA } from '@/lib/fabrica-contas'
 import { paraCadaLojaNaFabrica, type ResultadoLojaFabrica } from '@/lib/fabrica-por-loja'
 import {
   listarPedidosCompraFabrica,
@@ -8,8 +9,6 @@ import {
   STATUS_PRONTOS_RETIRADA,
   type PedidoCompraFabrica,
 } from '@/lib/fabrica-scraper'
-
-const PAPEIS_PERMITIDOS = ['admin_geral', 'admin_socio', 'aux_adm']
 
 export type PecaSeparada = {
   peca: string
@@ -37,7 +36,7 @@ export type LojaPecasSeparadas = ResultadoLojaFabrica<PecaSeparada> & { pecas: P
  */
 export async function listarPecasSeparadasAction(): Promise<LojaPecasSeparadas[]> {
   const u = await getUsuarioLogado()
-  if (!PAPEIS_PERMITIDOS.includes(u.papel)) throw new Error('Sem permissão')
+  if (!PAPEIS_FABRICA.includes(u.papel)) throw new Error('Sem permissão')
 
   const resultado = await paraCadaLojaNaFabrica<PecaSeparada>(u, async session => {
     const aceitos = new Set(STATUS_PRONTOS_RETIRADA.map(s => s.toLowerCase()))

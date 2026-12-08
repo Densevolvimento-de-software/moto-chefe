@@ -1,5 +1,6 @@
 // Regras puras da importação de garantias do portal da fábrica
 // (importarGarantiasFabricaAction). Ficam aqui pra o teste cobrir sem banco.
+import { normalizar } from './texto'
 
 /**
  * "#38780" e "38780" são o mesmo pedido: a importação grava só os dígitos, mas
@@ -52,11 +53,7 @@ const EM_ANDAMENTO = new Set([
   'em separacao', 'pedido enviado', 'separado',
 ])
 
-function normalizarSituacao(s: string): string {
-  return s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase().replace(/\s+/g, ' ')
-}
-
 /** A garantia do portal ainda está andando? Só essas entram na importação. */
 export function garantiaEmAndamento(situacao: string | null | undefined): boolean {
-  return !!situacao && EM_ANDAMENTO.has(normalizarSituacao(situacao))
+  return !!situacao && EM_ANDAMENTO.has(normalizar(situacao))
 }

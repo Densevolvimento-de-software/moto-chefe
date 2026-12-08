@@ -1,5 +1,6 @@
 'use server'
 import { getUsuarioLogado } from '@/lib/auth'
+import { PAPEIS_FABRICA } from '@/lib/fabrica-contas'
 import { paraCadaLojaNaFabrica, type ResultadoLojaFabrica } from '@/lib/fabrica-por-loja'
 import {
   listarPedidosCompraFabrica,
@@ -7,8 +8,6 @@ import {
   listarStatusCompraAbertos,
   ehStatusFinalizado,
 } from '@/lib/fabrica-scraper'
-
-const PAPEIS_PERMITIDOS = ['admin_geral', 'admin_socio', 'aux_adm']
 
 /** Uma linha por ITEM do pedido — é a peça que o balcão quer conferir, não o pedido. */
 export type ItemCompraFabrica = {
@@ -39,7 +38,7 @@ export type LojaPedidosFabrica = ResultadoLojaFabrica<ItemCompraFabrica> & { ite
  */
 export async function listarPedidosCompraFabricaAction(): Promise<LojaPedidosFabrica[]> {
   const u = await getUsuarioLogado()
-  if (!PAPEIS_PERMITIDOS.includes(u.papel)) throw new Error('Sem permissão')
+  if (!PAPEIS_FABRICA.includes(u.papel)) throw new Error('Sem permissão')
 
   const resultado = await paraCadaLojaNaFabrica<ItemCompraFabrica>(u, async session => {
     const statusAbertos = await listarStatusCompraAbertos(session)
