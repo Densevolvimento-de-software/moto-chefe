@@ -1,7 +1,7 @@
 import { notFound } from 'next/navigation'
 import { buscarDemandaParaRecibo } from '@/lib/queries/demandas'
 import { getUsuarioLogado } from '@/lib/auth'
-import { podeAgirNaLoja } from '@/lib/acesso-registro'
+import { podeLerNaLoja } from '@/lib/acesso-registro'
 import { format } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
 import { PrintTrigger } from '@/components/print-trigger'
@@ -22,7 +22,7 @@ export default async function ImprimirDemandaPage({ params }: { params: Promise<
   const [demanda, usuario] = await Promise.all([buscarDemandaParaRecibo(id), getUsuarioLogado()])
   if (!demanda || !demanda.sinalRecebido) notFound()
 
-  if (!(await podeAgirNaLoja(usuario, demanda.lojaId))) notFound()
+  if (!(await podeLerNaLoja(usuario, demanda.lojaId))) notFound()
 
   // Demanda anterior à migração 0089 tem `pagamentos` nulo e vira uma linha só.
   const pagamentos = normalizarPagamentos({ ...demanda, valorTotal: demanda.valorSinal })

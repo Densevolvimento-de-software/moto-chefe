@@ -1,7 +1,7 @@
 import { notFound } from 'next/navigation'
 import { buscarReserva } from '@/lib/queries/reservas'
 import { getUsuarioLogado } from '@/lib/auth'
-import { podeAgirNaLoja } from '@/lib/acesso-registro'
+import { podeLerNaLoja } from '@/lib/acesso-registro'
 import { format } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
 import { PrintTrigger } from '@/components/print-trigger'
@@ -23,7 +23,7 @@ export default async function ImprimirReservaPage({ params }: { params: Promise<
   const [reserva, usuario] = await Promise.all([buscarReserva(id), getUsuarioLogado()])
   if (!reserva) notFound()
 
-  if (!(await podeAgirNaLoja(usuario, reserva.lojaId))) notFound()
+  if (!(await podeLerNaLoja(usuario, reserva.lojaId))) notFound()
 
   // Reserva anterior à migração 0088 tem `pagamentos` nulo e vira uma linha só.
   const pagamentos = normalizarPagamentos({ ...reserva, valorTotal: reserva.valorReserva })

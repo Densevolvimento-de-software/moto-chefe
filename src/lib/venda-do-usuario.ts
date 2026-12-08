@@ -1,7 +1,7 @@
 import { and, desc, eq, type SQL } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { grupos, lojas, vendas } from '@/lib/db/schema'
-import { podeAbrirRegistroDaLoja, podeAgirNaLoja } from '@/lib/acesso-registro'
+import { podeAbrirRegistroDaLoja, podeAgirNaLoja, podeLerNaLoja, type Acesso } from '@/lib/acesso-registro'
 import { podeVerGrupo } from '@/lib/acesso-grupo'
 import { lojaNoEscopo, type EscopoDoUsuario } from '@/lib/conta'
 
@@ -76,6 +76,7 @@ export async function vendaEmQueAge(
   usuario: Parameters<typeof podeAgirNaLoja>[0],
   vendaId: string,
   exec: Executor = db,
+  acesso: Acesso = 'agir',
 ) {
   const daConta = vendasDoEscopo(usuario)
   if (daConta === null) return null
@@ -83,6 +84,7 @@ export async function vendaEmQueAge(
     .from(vendas)
     .where(and(eq(vendas.id, vendaId), daConta))
     .limit(1)
-  if (!venda || !(await podeAgirNaLoja(usuario, venda.lojaId, exec))) return null
+  const pode = acesso === 'ler' ? podeLerNaLoja : podeAgirNaLoja
+  if (!venda || !(await pode(usuario, venda.lojaId, exec))) return null
   return venda
 }
