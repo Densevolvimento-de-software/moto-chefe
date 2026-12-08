@@ -1,0 +1,70 @@
+'use client'
+import { FileCheck, X } from 'lucide-react'
+import { Label } from '@/components/ui/label'
+import { MAX_COMPROVANTES_SINAL, recusaDosComprovantesSinal } from '@/lib/comprovante-sinal'
+import { recusaDoComprovante } from '@/lib/comprovante-caixa'
+
+type Props = { arquivos: File[]; onChange: (arquivos: File[]) => void }
+
+/**
+ * Comprovantes do sinal da demanda (controlado). Cada escolha soma à lista; o servidor confere de novo com a
+ * mesma regra (recusaDosComprovantesSinal). Visual do campo de comprovante do Novo lançamento de caixa.
+ */
+export function ComprovantesSinalCampo({ arquivos, onChange }: Props) {
+  const recusa = arquivos.length > 0 ? recusaDosComprovantesSinal(arquivos) : null
+
+  function escolher(e: React.ChangeEvent<HTMLInputElement>) {
+    const novos = Array.from(e.target.files ?? [])
+    // Limpa o campo para a mesma foto poder ser escolhida de novo depois de removida.
+    e.target.value = ''
+    if (novos.length > 0) onChange([...arquivos, ...novos])
+  }
+
+  return (
+    <div className="space-y-2">
+      <Label>Comprovante do sinal <span className="text-destructive">*</span></Label>
+      <p className="text-xs text-muted-foreground">
+        1 a {MAX_COMPROVANTES_SINAL} arquivos: foto ou PDF do comprovante (no dinheiro, o recibo assinado)
+      </p>
+      {arquivos.map((arquivo, i) => {
+        const ruim = recusaDoComprovante(arquivo) !== null
+        const cor = ruim ? 'text-destructive' : 'text-success'
+        return (
+          <div
+            key={`${i}-${arquivo.name}`}
+            className={`flex items-center gap-2 border rounded-md px-3 py-2 ${ruim ? 'bg-destructive/10 border-destructive/30' : 'bg-success/10 border-success/30'}`}
+          >
+            <FileCheck size={16} className={`${cor} shrink-0`} />
+            <span className={`text-sm ${cor} truncate flex-1`}>{arquivo.name}</span>
+            <span className={`text-xs ${cor}`}>{(arquivo.size / 1024).toFixed(0)} KB</span>
+            <button
+              type="button"
+              aria-label={`Remover ${arquivo.name}`}
+              onClick={() => onChange(arquivos.filter((_, j) => j !== i))}
+              className={`${cor} hover:text-destructive p-0.5`}
+            >
+              <X size={14} />
+            </button>
+          </div>
+        )
+      })}
+      {arquivos.length < MAX_COMPROVANTES_SINAL && (
+        <input
+          type="file"
+          multiple
+          accept="image/jpeg,image/png,image/webp,application/pdf"
+          onChange={escolher}
+          className="block w-full text-sm text-muted-foreground file:mr-4 file:py-2 file:px-4 file:rounded-md file:border-0 file:text-sm file:font-medium file:bg-muted file:text-foreground hover:file:bg-border cursor-pointer"
+        />
+      )}
+      {recusa && <p className="text-sm text-destructive">{recusa}</p>}
+    </div>
+  )
+}
+
+/** FormData que as actions do sinal leem: um `file` por comprovante. */
+export function formDataDosComprovantes(arquivos: File[]): FormData {
+  const fd = new FormData()
+  for (const arquivo of arquivos) fd.append('file', arquivo)
+  return fd
+}

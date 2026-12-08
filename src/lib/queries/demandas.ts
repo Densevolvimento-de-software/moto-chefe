@@ -1,6 +1,9 @@
 import { db } from '@/lib/db'
 import { demandas, grupos, lojas, usuarios } from '@/lib/db/schema'
-import { and, eq, inArray } from 'drizzle-orm'
+import { and, eq, inArray, sql } from 'drizzle-orm'
+
+/** Quantos comprovantes do sinal a demanda tem. A tela recebe só a contagem; os caminhos ficam no servidor. */
+export const qtdComprovantesSinal = sql<number>`coalesce(cardinality(${demandas.comprovantesSinal}), 0)`.mapWith(Number)
 
 export type DemandaRecibo = Awaited<ReturnType<typeof buscarDemandaParaRecibo>>
 
@@ -17,6 +20,7 @@ export async function buscarDemandaParaRecibo(id: string) {
       pagamentos: demandas.pagamentos,
       sinalRecebido: demandas.sinalRecebido,
       sinalRecebidoEm: demandas.sinalRecebidoEm,
+      qtdComprovantes: qtdComprovantesSinal,
       criadoEm: demandas.criadoEm,
       lojaId: demandas.lojaId,
       lojaNome: lojas.nome,

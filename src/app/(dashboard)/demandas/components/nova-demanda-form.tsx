@@ -9,6 +9,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { CurrencyInput } from '@/components/ui/currency-input'
 import { CheckCircle2 } from 'lucide-react'
 import { criarDemandaAction } from '../actions'
+import { recusaDosComprovantesSinal } from '@/lib/comprovante-sinal'
+import { ComprovantesSinalCampo, formDataDosComprovantes } from './comprovantes-sinal-campo'
 import { ClienteCampos, CLIENTE_VAZIO, clienteCompleto, type ClienteForm } from './cliente-campos'
 import { PagamentosFields, pgtoIncompleto, type Pgto } from '../../estoque/components/pagamentos-fields'
 
@@ -26,6 +28,7 @@ export function NovaDemandaForm({ lojas, lojaIdFixa, modelos, cores }: Props) {
   // O sinal pode ser dividido em mais de uma forma — mesmas linhas da venda.
   const [pgtosSinal, setPgtosSinal] = useState<Pgto[]>([{ id: '1', tipo: '', valor: '' }])
   const [cliente, setCliente] = useState<ClienteForm>(CLIENTE_VAZIO)
+  const [comprovantes, setComprovantes] = useState<File[]>([])
   const [loading, setLoading] = useState(false)
   const [reciboId, setReciboId] = useState<string | null>(null)
 
@@ -36,13 +39,15 @@ export function NovaDemandaForm({ lojas, lojaIdFixa, modelos, cores }: Props) {
   const somaSinal = pgtosSinal.reduce((a, p) => a + (parseFloat(p.valor) || 0), 0)
   const somaSinalOk = valorSinalNum > 0 && Math.abs(somaSinal - valorSinalNum) < 0.01
   const pgtosSinalOk = pgtosSinal.every(p => p.tipo && p.valor && !pgtoIncompleto(p, null, maquininhas))
-  const sinalValido = !sinalRecebido || (clienteCompleto(cliente) && somaSinalOk && pgtosSinalOk)
+  const sinalValido = !sinalRecebido
+    || (clienteCompleto(cliente) && somaSinalOk && pgtosSinalOk && recusaDosComprovantesSinal(comprovantes) === null)
   const formValido = !!modeloId && !!cor.trim() && !!lojaId && sinalValido
 
   function reset() {
     setModeloId(''); setCor(''); setSinalRecebido(false); setValorSinal('')
     setPgtosSinal([{ id: '1', tipo: '', valor: '' }])
     setCliente(CLIENTE_VAZIO)
+    setComprovantes([])
     if (!lojaIdFixa) setLojaId('')
   }
 
@@ -68,7 +73,7 @@ export function NovaDemandaForm({ lojas, lojaIdFixa, modelos, cores }: Props) {
               })),
             }
           : null,
-      })
+      }, sinalRecebido ? formDataDosComprovantes(comprovantes) : undefined)
       if (sinalRecebido) {
         setReciboId(res.id)
       } else {
@@ -198,6 +203,7 @@ export function NovaDemandaForm({ lojas, lojaIdFixa, modelos, cores }: Props) {
             </div>
           )}
           <ClienteCampos value={cliente} onChange={setCliente} />
+          <ComprovantesSinalCampo arquivos={comprovantes} onChange={setComprovantes} />
         </div>
       )}
 
