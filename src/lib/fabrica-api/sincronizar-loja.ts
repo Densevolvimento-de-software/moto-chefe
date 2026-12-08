@@ -39,6 +39,11 @@ export function decidirLeitura(gravado: EstadoGravado | null, status: string, li
   return { anteriorAIntegracao: false, lerDetalhe: gravado.status !== status || gravado.detalheLidoEm === null || aberto }
 }
 
+/** Só a mensagem do ErroFabricaApi (já sem chave nem texto do driver); qualquer outro erro vira texto fixo. */
+export function mensagemDeErroSync(e: unknown): string {
+  return e instanceof ErroFabricaApi ? e.message : ERRO_GRAVAR
+}
+
 const chave = (tipo: string, numero: number) => `${tipo}:${numero}`
 const dinheiro = (v: number | null) => (v === null || v === undefined ? null : String(v))
 
@@ -107,7 +112,7 @@ async function registrarResultado(
 /**
  * Lê pedidos e garantias da loja na fábrica e grava. Erro de leitura ou de gravação não lança: fica em
  * fabrica_api_sync_loja (só a mensagem do ErroFabricaApi; qualquer outro erro vira texto fixo) e o que já
- * foi gravado permanece. Só lança se nem o registro do erro puder ser gravado.
+ * foi gravado permanece. Erro num documento não interrompe os demais. Só lança se nem o registro do erro puder ser gravado.
  */
 export async function sincronizarLojaFabricaApi(exec: Exec, lojaId: string, cliente: ClienteFabricaApi): Promise<ResultadoSyncLoja> {
   const [loja] = await exec.select({ grupoId: lojas.grupoId }).from(lojas).where(eq(lojas.id, lojaId))
@@ -120,23 +125,37 @@ export async function sincronizarLojaFabricaApi(exec: Exec, lojaId: string, clie
 
   let documentos = 0
   let detalhesLidos = 0
+  let primeiroErro: string | null = null
+  let upsertsCompletos = true
+  let lidos: { doc: DocumentoFabrica; id: number }[]
+  let gravados: Map<string, EstadoGravado>
   try {
-    const gravados = new Map((await exec.select({
+    gravados = new Map((await exec.select({
       tipo: fabricaDocumentos.tipo, numero: fabricaDocumentos.numero, status: fabricaDocumentos.status,
       anteriorAIntegracao: fabricaDocumentos.anteriorAIntegracao, detalheLidoEm: fabricaDocumentos.detalheLidoEm,
     }).from(fabricaDocumentos).where(and(eq(fabricaDocumentos.lojaId, lojaId), eq(fabricaDocumentos.grupoId, grupoId))))
       .map(g => [chave(g.tipo, g.numero), g]))
-
     const pedidos = await cliente.listarPedidos()
     const garantias = await cliente.listarGarantias()
-    const lidos: { doc: DocumentoFabrica; id: number }[] = [
+    lidos = [
       ...pedidos.map(p => ({ doc: docDePedido(p), id: p.id })),
       ...garantias.map(g => ({ doc: docDeGarantia(g), id: g.id })),
     ]
+  } catch (e) {
+    // Sem as duas listagens nada pôde ser classificado: a linha de base continua aberta.
+    const erro = mensagemDeErroSync(e)
+    await registrarResultado(exec, grupoId, lojaId, { status: 'erro', erro, documentos, gravaLinhaDeBase: false })
+    return { status: 'erro', documentos, detalhesLidos, linhaDeBase, erro }
+  }
 
-    for (const { doc, id } of lidos) {
+  // Cada documento tem o seu try/catch: um detalhe que falha (404, 500, resposta inesperada) ou uma
+  // gravação que falha não impede os demais. O primeiro erro fica registrado.
+  for (const { doc, id } of lidos) {
+    let gravouDocumento = false
+    try {
       const decisao = decidirLeitura(gravados.get(chave(doc.tipo, doc.numero)) ?? null, doc.status, linhaDeBase)
       const documentoId = await gravarDocumento(exec, grupoId, lojaId, doc, decisao.anteriorAIntegracao, decisao.lerDetalhe)
+      gravouDocumento = true
       if (!documentoId) continue
       documentos++
       if (decisao.lerDetalhe) {
@@ -144,12 +163,18 @@ export async function sincronizarLojaFabricaApi(exec: Exec, lojaId: string, clie
         await substituirItens(exec, grupoId, lojaId, documentoId, itens)
         detalhesLidos++
       }
+    } catch (e) {
+      if (!gravouDocumento) upsertsCompletos = false
+      primeiroErro ??= mensagemDeErroSync(e)
     }
-    await registrarResultado(exec, grupoId, lojaId, { status: 'ok', erro: null, documentos, gravaLinhaDeBase: linhaDeBase })
-    return { status: 'ok', documentos, detalhesLidos, linhaDeBase }
-  } catch (e) {
-    const erro = e instanceof ErroFabricaApi ? e.message : ERRO_GRAVAR
-    await registrarResultado(exec, grupoId, lojaId, { status: 'erro', erro, documentos, gravaLinhaDeBase: false })
-    return { status: 'erro', documentos, detalhesLidos, linhaDeBase, erro }
   }
+
+  // A linha de base fecha quando as duas listagens foram lidas e todo documento listado foi gravado
+  // (já classificado como anterior ou não), mesmo que algum detalhe tenha falhado: a releitura cuida dele.
+  const fechouLinhaDeBase = linhaDeBase && upsertsCompletos
+  const status = primeiroErro ? 'erro' : 'ok'
+  await registrarResultado(exec, grupoId, lojaId, { status, erro: primeiroErro, documentos, gravaLinhaDeBase: fechouLinhaDeBase })
+  return primeiroErro
+    ? { status, documentos, detalhesLidos, linhaDeBase, erro: primeiroErro }
+    : { status, documentos, detalhesLidos, linhaDeBase }
 }

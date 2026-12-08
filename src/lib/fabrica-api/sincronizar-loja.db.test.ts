@@ -231,7 +231,8 @@ test('erro no meio não lança: grava o erro sem a chave e mantém o que já ent
     const [sync] = await linhas(tx, sql`select status, erro, linha_de_base_em from fabrica_api_sync_loja where loja_id = ${s.x}`)
     assert.equal(sync.status, 'erro')
     assert.equal(sync.erro, 'Limite de chamadas da fábrica (429)')
-    assert.equal(sync.linha_de_base_em, null)
+    // Todas as listagens foram lidas e todo documento foi gravado: a linha de base fecha mesmo com o erro.
+    assert.notEqual(sync.linha_de_base_em, null)
     assert.ok(!String(sync.erro).includes(CHAVE_FALSA))
   })
 })
@@ -243,9 +244,46 @@ test('erro que não é da fábrica vira texto fixo, sem texto do driver', async 
     const r = await sincronizarLojaFabricaApi(tx, s.x, cliente)
     assert.equal(r.status, 'erro')
     assert.equal(r.erro, 'Erro ao gravar a leitura da fábrica')
+    // Listagem falhou: nada foi classificado, a linha de base continua aberta.
+    assert.equal((await docs(tx, [s.x])).length, 0)
+    const [aberta] = await linhas(tx, sql`select linha_de_base_em from fabrica_api_sync_loja where loja_id = ${s.x}`)
+    assert.equal(aberta.linha_de_base_em, null)
     const [sync] = await linhas(tx, sql`select erro from fabrica_api_sync_loja where loja_id = ${s.x}`)
     assert.equal(sync.erro, 'Erro ao gravar a leitura da fábrica')
     assert.doesNotMatch(String(sync.erro), new RegExp(CHAVE_FALSA))
     assert.doesNotMatch(String(r.erro), new RegExp(CHAVE_FALSA))
+  })
+})
+
+test('detalhe de um documento no meio falha: os seguintes entram com itens e a linha de base fecha', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const s = await semear(tx)
+    // Ordem lida: 34059 (chegou, anterior), 36798 (aberto), garantias 47391 (anterior) e 50315 (aberta).
+    // O detalhe do pedido 36798 (no meio) falha; a garantia 50315, depois dele, precisa entrar.
+    const base = clienteFalso()
+    const cliente: ClienteFabricaApi = {
+      ...base,
+      detalhePedido: async id => { if (id === 36798) throw new ErroFabricaApi(500, 'Erro na fábrica (500)'); return base.detalhePedido(id) },
+    }
+    const r = await sincronizarLojaFabricaApi(tx, s.x, cliente)
+    assert.equal(r.status, 'erro')
+    assert.equal(r.erro, 'Erro na fábrica (500)')
+    assert.equal(r.documentos, 4)
+    assert.equal(r.detalhesLidos, 1)
+    const rows = await docs(tx, [s.x])
+    assert.equal(rows.length, 4)
+    assert.equal(doc(rows, s.x, 'compra', 36798).itens, 0)
+    assert.equal(doc(rows, s.x, 'garantia', 50315).itens, 1)
+    assert.equal(doc(rows, s.x, 'compra', 34059).anterior, true)
+    const [sync] = await linhas(tx, sql`select status, erro, linha_de_base_em is not null as base from fabrica_api_sync_loja where loja_id = ${s.x}`)
+    assert.deepEqual({ ...sync }, { status: 'erro', erro: 'Erro na fábrica (500)', base: true })
+    // O detalhe que falhou fica com detalhe_lido_em nulo e é relido na volta seguinte.
+    const [{ lido }] = await linhas(tx, sql`select detalhe_lido_em is not null as lido from fabrica_documentos where loja_id = ${s.x} and numero = 36798`)
+    assert.equal(lido, false)
+    const volta = clienteFalso()
+    const r2 = await sincronizarLojaFabricaApi(tx, s.x, volta)
+    assert.equal(r2.status, 'ok')
+    assert.equal(r2.linhaDeBase, false)
+    assert.equal(doc(await docs(tx, [s.x]), s.x, 'compra', 36798).itens, 1)
   })
 })

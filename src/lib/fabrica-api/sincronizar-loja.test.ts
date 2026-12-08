@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { decidirLeitura, type EstadoGravado } from './sincronizar-loja'
+import { decidirLeitura, mensagemDeErroSync, type EstadoGravado } from './sincronizar-loja'
+import { ErroFabricaApi } from './cliente'
 
 const lido = new Date('2026-12-01T10:00:00Z')
 const gravado = (o: Partial<EstadoGravado> = {}): EstadoGravado =>
@@ -52,4 +53,10 @@ test('anterior continua anterior e nunca relê, mesmo com status novo ou detalhe
 
 test('repetir a linha de base não marca como anterior o que já estava gravado em aberto', () => {
   assert.deepEqual(decidirLeitura(gravado(), 'Entregue', true), { anteriorAIntegracao: false, lerDetalhe: true })
+})
+
+test('mensagem de erro: ErroFabricaApi passa a mensagem; qualquer outro erro vira o texto fixo', () => {
+  assert.equal(mensagemDeErroSync(new ErroFabricaApi(404, 'Pedido não encontrado (404)')), 'Pedido não encontrado (404)')
+  assert.equal(mensagemDeErroSync(new Error('connect ECONNREFUSED 10.0.0.1 chave=segredo')), 'Erro ao gravar a leitura da fábrica')
+  assert.equal(mensagemDeErroSync('texto solto'), 'Erro ao gravar a leitura da fábrica')
 })
