@@ -298,7 +298,15 @@ test('o 2º upload falha: recusa com "Erro no upload" (sem o detalhe do Storage)
   const id = await demandaSemSinal(a)
   idDaSessao = a.vendedor
   uploadFalhaNa = 2
-  await assert.rejects(demandas.marcarSinalDemandaAction(id, sinal, pdfs(3)), /^Error: Erro no upload$/)
+  // O detalhe do Storage vai só para o log do servidor: silenciado aqui e conferido.
+  const log = mock.method(console, 'error', () => {})
+  try {
+    await assert.rejects(demandas.marcarSinalDemandaAction(id, sinal, pdfs(3)), /^Error: Erro no upload$/)
+  } finally {
+    log.mock.restore()
+  }
+  assert.equal(log.mock.callCount(), 1)
+  assert.equal(log.mock.calls[0].arguments[0], '[demandas] upload do comprovante do sinal falhou')
   assert.equal(subidos.length, 1)
   assert.deepEqual(apagados, subidos)
   assert.deepEqual(await estado(id), { s: false, c: null })
