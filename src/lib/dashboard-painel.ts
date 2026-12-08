@@ -30,6 +30,8 @@ export type EntradaPainel = {
   faixasOTE: { valorMinimoVendas: string; premiacao: string }[]
   // Liga/desliga do simulador do grupo (#559): o card Premiação OTE segue o mesmo valor.
   simuladorLigado: boolean
+  // Mecânico com a Liberação gradual do painel sem faturamento: nenhum valor em R$ de venda ou de OS da loja.
+  ocultaFaturamento?: boolean
   descontos?: SomaDescontos
   // Vendedor com meta (#444): o faturamento cheio do período, para a faixa do topo. Ausente = painel de hoje.
   faturamentoCheio?: { atual: number; anterior: number }
@@ -137,14 +139,22 @@ export function montarPainel(e: EntradaPainel): { manchete: Manchete[]; indicado
     { rotulo: 'Transferências pendentes', valor: qtd(kpis.transferenciasPendentes), alerta: false },
     { rotulo: 'Garantias ativas', valor: qtd(kpis.garantiasAtivas), alerta: false },
     { rotulo: 'OS abertas', valor: qtd(kpis.osAbertas), alerta: false },
-    { rotulo: 'OS · serviços', valor: brl(e.faturamentoOS.servicos), alerta: false },
-    { rotulo: 'OS · peças', valor: brl(e.faturamentoOS.pecas), alerta: false },
   )
+  if (!e.ocultaFaturamento) {
+    indicadores.push(
+      { rotulo: 'OS · serviços', valor: brl(e.faturamentoOS.servicos), alerta: false },
+      { rotulo: 'OS · peças', valor: brl(e.faturamentoOS.pecas), alerta: false },
+    )
+  }
   if (admin) {
     const n = e.conciliacaoPendentes
     indicadores.push({ rotulo: 'Conciliação cartão', valor: n > 0 ? plural(n, 'pendente', 'pendentes') : 'Em dia', alerta: n > 0, href: '/conciliacao' })
   }
-  if (e.descontos) indicadores.push(indicadorDesconto(e.descontos, kpis.faturamento))
+  // O % de desconto é sobre o faturamento: sai junto com ele.
+  if (e.descontos && !e.ocultaFaturamento) indicadores.push(indicadorDesconto(e.descontos, kpis.faturamento))
+  if (e.ocultaFaturamento) {
+    return { manchete: [manchete('Motos vendidas', kpis.totalVendas, kpisAnt.totalVendas, qtd, 'quantidade')], indicadores }
+  }
   return {
     manchete: [
       manchete('Faturamento', kpis.faturamento, kpisAnt.faturamento, brl, 'valor'),

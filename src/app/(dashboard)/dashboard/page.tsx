@@ -4,6 +4,8 @@ import { db } from '@/lib/db'
 import { usuarios, premiacaoFaixas, funcionariosConfig, vendas } from '@/lib/db/schema'
 import { eq, or, sql, count, lt, inArray } from 'drizzle-orm'
 import { getUsuarioLogado, temPapel } from '@/lib/auth'
+import { CHAVE_DASHBOARD_MECANICO_SEM_FATURAMENTO } from '@/lib/liberacao-gradual-lista'
+import { liberadaNaSessao } from '@/lib/liberacao-gradual-uso'
 import { listarLojasDoGrupoAtivo, listarLojaIdsDoGrupoAtivo, getGrupoAtivo } from '@/lib/grupo'
 import { contarPendenciasCartao } from '@/lib/queries/conciliacao-pendentes'
 import { listarUsuariosDoGrupo } from '@/lib/usuarios-do-grupo'
@@ -76,8 +78,8 @@ const vendasPorDia = cache((filtros: Filtros, liquido: boolean) =>
 // ── Seções async ──────────────────────────────────────────────────────────────
 
 async function KpiSection({
-  filtros, filtrosAnt, usuario, abaixoDaManchete, visao,
-}: { filtros: Filtros; filtrosAnt: Filtros; abaixoDaManchete?: React.ReactNode; visao: VisaoPainel; usuario: { id: string; papel: string; papeisExtras?: string[] | null; lojaId: string | null; contaId: string | null } }) {
+  filtros, filtrosAnt, usuario, abaixoDaManchete, visao, ocultaFaturamento,
+}: { filtros: Filtros; filtrosAnt: Filtros; abaixoDaManchete?: React.ReactNode; visao: VisaoPainel; ocultaFaturamento: boolean; usuario: { id: string; papel: string; papeisExtras?: string[] | null; lojaId: string | null; contaId: string | null } }) {
   const papel = usuario.papel
   const isAdmin = ADMINS.includes(papel)
   const isAuxAdm = papel === 'aux_adm'
@@ -115,7 +117,7 @@ async function KpiSection({
           // Só o grupo ativo, como a tela /conciliacao: sem isso o card somava todas as Contas.
           ? getGrupoAtivo(usuario).then(g => contarPendenciasCartao(g.id))
           : Promise.resolve(0),
-        isVendedor ? Promise.resolve({ servicos: 0, pecas: 0 }) : getFaturamentoOS(filtros),
+        (isVendedor || ocultaFaturamento) ? Promise.resolve({ servicos: 0, pecas: 0 }) : getFaturamentoOS(filtros),
         isVendedor ? getGrupoAtivo(usuario).then(g => db.select().from(premiacaoFaixas).where(eq(premiacaoFaixas.grupoId, g.id))) : Promise.resolve([]),
         isVendedor ? db.select().from(funcionariosConfig).where(eq(funcionariosConfig.usuarioId, usuario.id)).then(r => r[0]) : Promise.resolve(undefined),
         // O vendedor vê só o próprio desconto porque filtros.vendedorId já é o id dele.
@@ -124,7 +126,8 @@ async function KpiSection({
           ? totalDescontos({ ...filtros, vendedorId: filtros.vendedorId ? [filtros.vendedorId] : undefined })
           : Promise.resolve(undefined),
         // A bruta roda com o card ou fora do vendedor: é a base da tendência quando o cheio aparece.
-        cardP.then(c => (c || !isVendedor) ? vendasPorDia(filtros, false) : null),
+        // Sem faturamento na tela, a série diária nem é consultada.
+        ocultaFaturamento ? Promise.resolve(null) : cardP.then(c => (c || !isVendedor) ? vendasPorDia(filtros, false) : null),
         // Só o vendedor tem a série líquida; sem ela, a bruta serve (sócio e admin).
         isVendedor ? vendasPorDia(filtros, true) : Promise.resolve(null),
         // Meta individual (#444): só o vendedor, com a opção do grupo ligada e meta no mês; senão, nulo.
@@ -171,6 +174,7 @@ async function KpiSection({
           entrada={{
             kpis, kpisAnt, papel, isVendedor, motoMaisVendida, conciliacaoPendentes, faturamentoOS, faixasOTE, descontos,
             simuladorLigado,
+            ocultaFaturamento,
             faturamentoCheio,
             liquidoDoVendedor: liquidoVend && liquidoVendAnt ? { atual: liquidoVend.faturamento, anterior: liquidoVendAnt.faturamento } : undefined,
             estimativaComissao: estimativa ? { atual: estimativa, anterior: estimativaAnt ?? { desconto: 0, vendasPendentes: 0, semTaxa: [] } } : undefined,
@@ -249,8 +253,10 @@ async function PendenciasDocumentosSection({
 }
 
 async function GraficosSection({
-  filtros, filtrosAnt, isAdmin, isVendedor,
-}: { filtros: Filtros; filtrosAnt: Filtros; isAdmin: boolean; isVendedor: boolean }) {
+  filtros, filtrosAnt, isAdmin, isVendedor, ocultaFaturamento,
+}: { filtros: Filtros; filtrosAnt: Filtros; isAdmin: boolean; isVendedor: boolean; ocultaFaturamento: boolean }) {
+  // Os dois gráficos são o faturamento por dia: sem liberar a série, ela não sai do servidor.
+  if (ocultaFaturamento) return null
   let vendasDia: Awaited<ReturnType<typeof getVendasPorDia>>,
       vendasDiaAnt: Awaited<ReturnType<typeof getVendasPorDia>>,
       saldoCaixaLoja: Awaited<ReturnType<typeof getSaldoCaixaPorLoja>>
@@ -285,13 +291,14 @@ async function GraficosSection({
 }
 
 async function RankingSection({
-  filtros, filtrosRanking, podeVerTodosDescontos, vendedorAtualId, nomeOriginal,
+  filtros, filtrosRanking, podeVerTodosDescontos, vendedorAtualId, nomeOriginal, ocultaFaturamento,
 }: {
   filtros: Filtros
   nomeOriginal: boolean
   filtrosRanking: { dataInicio: string; dataFim: string; lojaId?: string[] }
   podeVerTodosDescontos: boolean
   vendedorAtualId?: string
+  ocultaFaturamento: boolean
 }) {
   let rankingVendedores: Awaited<ReturnType<typeof getRankingVendedores>>,
       modelosMaisVendidos: Awaited<ReturnType<typeof getModelosMaisVendidos>>,
@@ -323,15 +330,15 @@ async function RankingSection({
     // O ranking tem até 7 colunas (descontos): lado a lado só a partir de telas bem largas.
     <div className="grid grid-cols-1 gap-8 xl:grid-cols-[2fr_3fr]">
       {/* "Ranking de lojas" oculto para a apresentação de 06/10/2026. */}
-      <TabelaModelosMaisVendidos modelos={modelosMaisVendidos} />
-      <TabelaRankingVendedores ranking={rankingVendedores} vendedorAtualId={vendedorAtualId} descontos={descontosRanking} />
+      <TabelaModelosMaisVendidos modelos={modelosMaisVendidos} semFaturamento={ocultaFaturamento} />
+      <TabelaRankingVendedores ranking={rankingVendedores} vendedorAtualId={vendedorAtualId} descontos={descontosRanking} semFaturamento={ocultaFaturamento} />
     </div>
   )
 }
 
 async function TabelasSection({
-  filtros, lojaId, mecanicoId, isVendedor,
-}: { filtros: Filtros; lojaId?: string[]; mecanicoId?: string; isVendedor: boolean }) {
+  filtros, lojaId, mecanicoId, isVendedor, ocultaFaturamento,
+}: { filtros: Filtros; lojaId?: string[]; mecanicoId?: string; isVendedor: boolean; ocultaFaturamento: boolean }) {
   let ultimasVendas: Awaited<ReturnType<typeof getUltimasVendas>>,
       transfPendentes: Awaited<ReturnType<typeof getTransferenciasPendentes>>,
       garantiasVencendo: Awaited<ReturnType<typeof getGarantiasProxVencimento>>,
@@ -353,7 +360,7 @@ async function TabelasSection({
   return (
     <>
       {/* Últimas vendas tem 6 colunas: na largura toda. As outras cabem em pares. */}
-      <TabelaUltimasVendas vendas={ultimasVendas} />
+      <TabelaUltimasVendas vendas={ultimasVendas} semValor={ocultaFaturamento} />
       <div className="grid grid-cols-1 gap-8 lg:grid-cols-2">
         <TabelaTransferenciasPendentes transferencias={transfPendentes} />
         {!isVendedor && <TabelaGarantiasVencendo garantias={garantiasVencendo} />}
@@ -489,6 +496,8 @@ export default async function DashboardPage({
   contasDoMes?.catch(() => {})
   const isVendedor = temPapel(usuario, 'vendedor')
   const isAuxAdm = usuario.papel === 'aux_adm'
+  // Liberação gradual (ADR-0022): o mecânico de um grupo liberado não recebe o faturamento da loja no painel.
+  const ocultaFaturamento = usuario.papel === 'mecanico' && await liberadaNaSessao(usuario, CHAVE_DASHBOARD_MECANICO_SEM_FATURAMENTO)
 
   const deDefault = primeiroDiaDoMesBrt()
   const ateDefault = hoje
@@ -558,6 +567,7 @@ export default async function DashboardPage({
             filtrosAnt={filtrosAnt}
             usuario={usuario}
             visao={visao}
+            ocultaFaturamento={ocultaFaturamento}
             // Logo abaixo da manchete: é a primeira coisa que o Cesar quer ver ao abrir.
             abaixoDaManchete={contasDoMes && (
               <SectionErrorBoundary label="as contas a pagar">
@@ -618,7 +628,7 @@ export default async function DashboardPage({
 
       <SectionErrorBoundary key={`graficos-${filtroKey}`} label="os gráficos">
         <Suspense fallback={<SectionSkeleton rows={2} />}>
-          <GraficosSection filtros={filtros} filtrosAnt={filtrosAnt} isAdmin={isAdmin} isVendedor={vendedorNaTela} />
+          <GraficosSection filtros={filtros} filtrosAnt={filtrosAnt} isAdmin={isAdmin} isVendedor={vendedorNaTela} ocultaFaturamento={ocultaFaturamento} />
         </Suspense>
       </SectionErrorBoundary>
 
@@ -630,13 +640,14 @@ export default async function DashboardPage({
             filtrosRanking={filtrosRanking}
             podeVerTodosDescontos={isAdmin || isAuxAdm}
             vendedorAtualId={vendedorNaTela ? usuario.id : undefined}
+            ocultaFaturamento={ocultaFaturamento}
           />
         </Suspense>
       </SectionErrorBoundary>
 
       <SectionErrorBoundary key={`tabelas-${filtroKey}`} label="as tabelas">
         <Suspense fallback={<SectionSkeleton rows={2} />}>
-          <TabelasSection filtros={filtros} lojaId={filtros.lojaId} mecanicoId={mecanicoId} isVendedor={vendedorNaTela} />
+          <TabelasSection filtros={filtros} lojaId={filtros.lojaId} mecanicoId={mecanicoId} isVendedor={vendedorNaTela} ocultaFaturamento={ocultaFaturamento} />
         </Suspense>
       </SectionErrorBoundary>
     </div>
