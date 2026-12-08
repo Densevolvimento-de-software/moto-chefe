@@ -25,7 +25,7 @@ test('CNPJ de cadastro tem 14 números, com ou sem pontuação', () => {
   assert.equal(cnpjTem14Digitos('CNPJ principal'), false)
 })
 
-// Busca na Conta: zero ou dois candidatos não escolhem ninguém (ambíguo não tem dono).
+// Desempate da busca na Conta, função pura (o caso com banco fica em grupo-cnpjs-leitura.db.test.ts): zero ou dois candidatos não escolhem ninguém.
 test('só um candidato é escolhido; zero ou dois devolvem nada', () => {
   assert.equal(unicoOuNada(['a']), 'a')
   assert.equal(unicoOuNada([]), null)

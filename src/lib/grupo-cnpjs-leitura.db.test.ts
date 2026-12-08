@@ -1,5 +1,5 @@
 // Teste de banco: roda contra o Postgres descartável do CI (job `banco` do ci.yml).
-// Como montar local: `npm run test:db:local -- --manter`, depois `TEST_DATABASE_URL=<url> npm run test:db`.
+// Como montar local: `npm run test:db:local -- --manter`, depois `DATABASE_URL=<url> TEST_DATABASE_URL=<url> npm run test:db`.
 // Leituras de CNPJ do grupo por Conta (#626, ADR-0026): a Conta B nunca acha o que é da Conta A.
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -104,8 +104,8 @@ test('cnpjsDoGrupo: lista o CNPJ do grupo da Conta; grupo de outra Conta e grupo
   assert.deepEqual(await mod.cnpjsDoGrupo(base.contaId, randomUUID(), tx), [])
 }))
 
-// Só leitura: a chave nova não tem linha em liberacoes_gradual; um grupo sem linha a vê desligada.
-test('a Liberação gradual grupo_varios_cnpjs está na lista e nasce desligada para qualquer grupo', async () => {
+// Só leitura: a chave não tem linha em liberacoes_gradual, e um grupo sem linha vê a chave desligada.
+test('a Liberação gradual grupo_varios_cnpjs está na lista e um grupo sem linha a vê desligada', async () => {
   const { LIBERACOES_GRADUAIS } = await import('@/lib/liberacao-gradual-lista')
   const { liberadaParaGrupo } = await import('@/lib/liberacao-gradual')
   assert.ok(LIBERACOES_GRADUAIS.some(l => l.chave === 'grupo_varios_cnpjs'))

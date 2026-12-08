@@ -1,5 +1,5 @@
 // Teste de banco: roda contra o Postgres descartável do CI (job `banco` do ci.yml).
-// Como montar local: `npm run test:db:local -- --manter`, depois `TEST_DATABASE_URL=<url> npm run test:db`.
+// Como montar local: `npm run test:db:local -- --manter`, depois `DATABASE_URL=<url> TEST_DATABASE_URL=<url> npm run test:db`.
 // CNPJs do grupo (#626, ADR-0026): triggers de preenchimento e travas do banco. As leituras por Conta
 // ficam em grupo-cnpjs-leitura.db.test.ts.
 import { after, before, test } from 'node:test'

@@ -37,8 +37,9 @@ async function linhas<T>(q: ReturnType<typeof sql>): Promise<T[]> {
 
 async function grupoNovo() {
   const suf = randomUUID()
-  const base = await semearContaBase(db, { prefixo: 'PX861', nome: suf, cnpj: cnpjDeTeste() })
-  return { id: base.grupoId, cnpj: cnpjDeTeste() }
+  const cnpj = cnpjDeTeste()
+  const base = await semearContaBase(db, { prefixo: 'PX861', nome: suf, cnpj })
+  return { id: base.grupoId, cnpj }
 }
 
 const pix = (transacaoId: string, extra: Partial<Pix> = {}): Pix => ({
