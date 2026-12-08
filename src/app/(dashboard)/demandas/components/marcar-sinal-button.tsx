@@ -32,13 +32,14 @@ export function MarcarSinalButton({ demandaId, sinalRecebido, valorSinal, qtdCom
   const [pgtos, setPgtos] = useState<Pgto[]>([{ id: '1', tipo: '', valor: '' }])
   const [cliente, setCliente] = useState<ClienteForm>(CLIENTE_VAZIO)
   const [comprovantes, setComprovantes] = useState<File[]>([])
+  const [comprimindo, setComprimindo] = useState(false)
   const [pending, startTransition] = useTransition()
 
   const valorNum = parseFloat(valor) || 0
   const soma = pgtos.reduce((a, p) => a + (parseFloat(p.valor) || 0), 0)
   const somaOk = valorNum > 0 && Math.abs(soma - valorNum) < 0.01
   const pgtosOk = pgtos.every(p => p.tipo && p.valor && !pgtoIncompleto(p, null, maquininhas))
-  const valido = clienteCompleto(cliente) && somaOk && pgtosOk && recusaDosComprovantesSinal(comprovantes) === null
+  const valido = clienteCompleto(cliente) && somaOk && pgtosOk && !comprimindo && recusaDosComprovantesSinal(comprovantes) === null
 
   function marcar() {
     if (!valido) return
@@ -148,7 +149,7 @@ export function MarcarSinalButton({ demandaId, sinalRecebido, valorSinal, qtdCom
               </div>
             )}
             <ClienteCampos value={cliente} onChange={setCliente} />
-            <ComprovantesSinalCampo arquivos={comprovantes} onChange={setComprovantes} />
+            <ComprovantesSinalCampo arquivos={comprovantes} onChange={setComprovantes} onComprimindo={setComprimindo} />
             <Button onClick={marcar} disabled={pending || !valido} className="w-full">
               {pending ? 'Salvando…' : 'Confirmar sinal + gerar recibo'}
             </Button>

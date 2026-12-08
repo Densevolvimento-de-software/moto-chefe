@@ -198,3 +198,57 @@ test('Nova demanda: desmarcar "Já recebi um sinal" descarta os comprovantes esc
   await t.act(async () => { clicar(caixaDoSinal()) })
   assert.equal(document.querySelector('button[aria-label="Remover pix.pdf"]'), null)
 })
+
+// Leitura da foto pendente até `soltar`; quando falha, a compressão devolve o original.
+function compressaoPendente() {
+  const g = globalThis as Record<string, unknown>
+  let soltar: (e: Error) => void = () => {}
+  g.createImageBitmap = () => new Promise((_, rejeitar) => { soltar = rejeitar })
+  montados.push(async () => { delete g.createImageBitmap })
+  return { soltar: (e: Error) => soltar(e) }
+}
+const png = (nome: string) => new File([new Uint8Array(2000)], nome, { type: 'image/png' })
+
+test('Marcar sinal: confirmar espera a compressão da foto e só então envia com ela', async () => {
+  const { MarcarSinalButton } = await import('./marcar-sinal-button')
+  const t = await montarDialogo(MarcarSinalButton, { demandaId: 'dem-1', sinalRecebido: false, valorSinal: null, qtdComprovantes: 0, isAdmin: false })
+  montados.push(t.desmontar)
+  await t.act(async () => { await clicar(botaoQueComeca('Marcar sinal')); await esperar(30) })
+  await preencherSinal(t.act)
+  await anexar([pdf('pix.pdf')])
+  const confirmar = () => botaoQueComeca('Confirmar sinal')
+  assert.ok(!confirmar().disabled)
+
+  const c = compressaoPendente()
+  await anexar([png('recibo.png')])
+  assert.ok(confirmar().disabled, 'enquanto a foto comprime o confirmar fica desabilitado')
+  await t.act(async () => { await clicar(confirmar()); await esperar(10) })
+  assert.equal(marcarSinal.mock.calls.length, 0, 'clique durante a compressão não envia')
+
+  await t.act(async () => { c.soltar(new Error('imagem corrompida')); await esperar(10) })
+  assert.ok(!confirmar().disabled)
+  await t.act(async () => { await clicar(confirmar()); await esperar(30) })
+  assert.equal(marcarSinal.mock.calls.length, 1)
+  assert.deepEqual(nomesDosArquivos(marcarSinal.mock.calls[0].arguments[2]), ['pix.pdf', 'recibo.png'])
+})
+
+test('Nova demanda: registrar espera a compressão; desmarcar o sinal no meio descarta a foto que chega depois', async () => {
+  const t = await montarNovaDemanda()
+  const caixaDoSinal = () => document.querySelector('input[type="checkbox"]')
+  await t.act(async () => { await clicar(caixaDoSinal()) })
+  await preencherSinal(t.act)
+  await anexar([pdf('pix.pdf')])
+  const registrar = () => botaoQueComeca('Registrar demanda')
+  assert.ok(!registrar().disabled)
+
+  const c = compressaoPendente()
+  await anexar([png('recibo.png')])
+  assert.ok(registrar().disabled, 'enquanto a foto comprime o registrar fica desabilitado')
+
+  await t.act(async () => { await clicar(caixaDoSinal()) })
+  assert.ok(!registrar().disabled, 'sem sinal, a compressão abandonada não trava o registrar')
+  await t.act(async () => { c.soltar(new Error('imagem corrompida')); await esperar(10) })
+  await t.act(async () => { await clicar(caixaDoSinal()) })
+  assert.equal(document.querySelector('button[aria-label="Remover recibo.png"]'), null, 'a foto tardia não volta')
+  assert.equal(document.querySelector('button[aria-label="Remover pix.pdf"]'), null)
+})

@@ -29,6 +29,7 @@ export function NovaDemandaForm({ lojas, lojaIdFixa, modelos, cores }: Props) {
   const [pgtosSinal, setPgtosSinal] = useState<Pgto[]>([{ id: '1', tipo: '', valor: '' }])
   const [cliente, setCliente] = useState<ClienteForm>(CLIENTE_VAZIO)
   const [comprovantes, setComprovantes] = useState<File[]>([])
+  const [comprimindo, setComprimindo] = useState(false)
   const [loading, setLoading] = useState(false)
   const [reciboId, setReciboId] = useState<string | null>(null)
 
@@ -40,7 +41,7 @@ export function NovaDemandaForm({ lojas, lojaIdFixa, modelos, cores }: Props) {
   const somaSinalOk = valorSinalNum > 0 && Math.abs(somaSinal - valorSinalNum) < 0.01
   const pgtosSinalOk = pgtosSinal.every(p => p.tipo && p.valor && !pgtoIncompleto(p, null, maquininhas))
   const sinalValido = !sinalRecebido
-    || (clienteCompleto(cliente) && somaSinalOk && pgtosSinalOk && recusaDosComprovantesSinal(comprovantes) === null)
+    || (clienteCompleto(cliente) && somaSinalOk && pgtosSinalOk && !comprimindo && recusaDosComprovantesSinal(comprovantes) === null)
   const formValido = !!modeloId && !!cor.trim() && !!lojaId && sinalValido
 
   function reset() {
@@ -203,7 +204,7 @@ export function NovaDemandaForm({ lojas, lojaIdFixa, modelos, cores }: Props) {
             </div>
           )}
           <ClienteCampos value={cliente} onChange={setCliente} />
-          <ComprovantesSinalCampo arquivos={comprovantes} onChange={setComprovantes} />
+          <ComprovantesSinalCampo arquivos={comprovantes} onChange={setComprovantes} onComprimindo={setComprimindo} />
         </div>
       )}
 

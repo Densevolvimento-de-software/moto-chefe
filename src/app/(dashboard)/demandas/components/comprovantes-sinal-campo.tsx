@@ -1,20 +1,40 @@
 'use client'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { FileCheck, X } from 'lucide-react'
 import { Label } from '@/components/ui/label'
 import { MAX_COMPROVANTES_SINAL, recusaDosComprovantesSinal } from '@/lib/comprovante-sinal'
 import { recusaDoComprovante } from '@/lib/comprovante-caixa'
 import { comprimirImagem } from '@/lib/comprimir-imagem'
 
-type Props = { arquivos: File[]; onChange: (arquivos: File[]) => void }
+type Props = {
+  arquivos: File[]
+  onChange: (arquivos: File[]) => void
+  /** Avisa o formulário enquanto as fotos são comprimidas: o confirmar espera, senão a foto não vai junto. */
+  onComprimindo?: (comprimindo: boolean) => void
+}
 
 /**
  * Comprovantes do sinal da demanda (controlado). Cada escolha soma à lista; o servidor confere de novo com a
  * mesma regra (recusaDosComprovantesSinal). Visual do campo de comprovante do Novo lançamento de caixa.
- * Fotos são comprimidas antes de entrar na lista (a soma tem teto de 4MB); enquanto isso o campo fica travado.
+ * Fotos são comprimidas antes de entrar na lista (a soma tem teto de 4MB); enquanto isso o campo fica travado
+ * e `onComprimindo` avisa o formulário para travar o confirmar.
  */
-export function ComprovantesSinalCampo({ arquivos, onChange }: Props) {
-  const [comprimindo, setComprimindo] = useState(false)
+export function ComprovantesSinalCampo({ arquivos, onChange, onComprimindo }: Props) {
+  const [comprimindo, setComprimindoLocal] = useState(false)
+  // Campo desmontado no meio da compressão (desmarcou "Já recebi um sinal"): o resultado é descartado,
+  // senão os arquivos voltariam para a lista já limpa.
+  const montado = useRef(true)
+  const avisar = useRef(onComprimindo)
+  useEffect(() => { avisar.current = onComprimindo })
+  useEffect(() => {
+    montado.current = true
+    return () => { montado.current = false; avisar.current?.(false) }
+  }, [])
+
+  function setComprimindo(v: boolean) {
+    setComprimindoLocal(v)
+    avisar.current?.(v)
+  }
   const recusa = arquivos.length > 0 ? recusaDosComprovantesSinal(arquivos) : null
 
   async function escolher(e: React.ChangeEvent<HTMLInputElement>) {
@@ -26,9 +46,9 @@ export function ComprovantesSinalCampo({ arquivos, onChange }: Props) {
     try {
       // comprimirImagem não lança: na falha, devolve o original.
       const novos = await Promise.all(escolhidos.map(comprimirImagem))
-      onChange([...arquivos, ...novos])
+      if (montado.current) onChange([...arquivos, ...novos])
     } finally {
-      setComprimindo(false)
+      if (montado.current) setComprimindo(false)
     }
   }
 
