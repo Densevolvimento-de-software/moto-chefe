@@ -4,7 +4,7 @@ import { opcoesComGravada, textoSemOperadora } from '@/lib/maquininhas-opcoes'
 
 import { cnpjValido, soDigitosDoc } from '@/lib/documento'
 import { gerarId } from '@/lib/id-de-linha'
-import { estoqueInsuficiente, linhasValidas, lerReaisDigitados, precoAjustado, subtotalDaLinha, totalDosItens } from '@/lib/itens-peca'
+import { estoqueInsuficiente, linhasValidas, lerReaisDigitados, pecasComSaldoDaLoja, precoAjustado, subtotalDaLinha, totalDosItens, type SaldoDaLoja } from '@/lib/itens-peca'
 import { useItensPeca } from '@/components/use-itens-peca'
 import { useMemo, useState, useTransition } from 'react'
 import { toast } from 'sonner'
@@ -48,6 +48,8 @@ function fmtBRL(v: number) {
 
 type Props = {
   pecas: Peca[]
+  /** Saldo de cada peça em cada loja do grupo: o diálogo mostra o da loja escolhida na venda. */
+  saldos: SaldoDaLoja[]
   lojas: Loja[]
   lojaUsuarioId: string | null
   isAdmin: boolean
@@ -66,7 +68,7 @@ type Props = {
   edicao?: { vendaId: string; numero: number }
 }
 
-export function VendaPecaDialog({ pecas, lojas, lojaUsuarioId, isAdmin, podeDefinirPreco, escolhaDoResponsavel, edicao }: Props) {
+export function VendaPecaDialog({ pecas, saldos, lojas, lojaUsuarioId, isAdmin, podeDefinirPreco, escolhaDoResponsavel, edicao }: Props) {
   const responsaveis = escolhaDoResponsavel?.opcoes
   const usuarioId = escolhaDoResponsavel?.usuarioId ?? ''
   const [open, setOpen] = useState(false)
@@ -89,8 +91,8 @@ export function VendaPecaDialog({ pecas, lojas, lojaUsuarioId, isAdmin, podeDefi
   const [pecasNovas, setPecasNovas] = useState<Peca[]>([])
 
   const pecasDisponiveis = useMemo(
-    () => (pecasNovas.length === 0 ? pecas : [...pecas, ...pecasNovas]),
-    [pecas, pecasNovas],
+    () => pecasComSaldoDaLoja([...pecas, ...pecasNovas], saldos, lojaId),
+    [pecas, pecasNovas, saldos, lojaId],
   )
   const pecaById = useMemo(() => new Map(pecasDisponiveis.map(p => [p.id, p])), [pecasDisponiveis])
 

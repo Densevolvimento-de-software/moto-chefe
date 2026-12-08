@@ -3,7 +3,7 @@
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
-import { semearContaBase, semearUsuario } from '@/test/semear-conta'
+import { semearContaBase, semearLoja, semearUsuario } from '@/test/semear-conta'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -68,6 +68,21 @@ test('Conta B não lista peça da Conta A; admin_geral vê as duas (#195)', asyn
 
     const doAdmin = await nomes({ papel: 'admin_geral', contaId: b.contaId })
     assert.ok(doAdmin.includes(a.pecaId) && doAdmin.includes(b.pecaId))
+  })
+})
+
+test('saldosDasLojas devolve só as lojas pedidas e só as peças da Conta de quem pede (#601)', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await semearConta(tx, 'A', '11111111000191')
+    const b = await semearConta(tx, 'B', '22222222000191')
+    const lojaA2 = await semearLoja(tx, a.grupoId, 'A2')
+    assert.equal(await saldos.definirSaldo(tx, a.pecaId, lojaA2, 3), true)
+
+    const daA = { papel: 'aux_adm', contaId: a.contaId }
+    assert.deepEqual(await mod.saldosDasLojas(tx, daA, [a.lojaId]), [{ lojaId: a.lojaId, pecaId: a.pecaId, quantidade: 8 }])
+    assert.deepEqual(await mod.saldosDasLojas(tx, daA, [lojaA2]), [{ lojaId: lojaA2, pecaId: a.pecaId, quantidade: 3 }])
+    assert.deepEqual(await mod.saldosDasLojas(tx, daA, []), [])
+    assert.deepEqual(await mod.saldosDasLojas(tx, { papel: 'aux_adm', contaId: b.contaId }, [a.lojaId]), [])
   })
 })
 
