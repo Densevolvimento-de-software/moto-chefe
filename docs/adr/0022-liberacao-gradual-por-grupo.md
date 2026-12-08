@@ -53,6 +53,8 @@ liga primeiro para alguns grupos e depois para todos.
   Liberação gradual. Exceção só com decisão do Luis, caso a caso.
   Exceção decidida pelo Luis em 03/12/2026: `nf_ano_revisao` (texto da observação da NF de moto, #488, #490,
   #497). Para ela, o grupo que decide é o que emite a NF (`grupoEmissorDaVenda`, #552): o grupo de entrada da moto, quando a transferência entre grupos da Conta está ligada e esse grupo é da mesma Conta; senão, o da loja.
+  Exceção decidida pelo Luis em 08/12/2026: grupo com vários CNPJs (ADR-0026), que muda de onde sai
+  o CNPJ emissor sem mudar o CNPJ que emite cada moto.
 - **As opções permanentes do cliente ficam como estão.** Não migram para este mecanismo.
 
 ## Por quê

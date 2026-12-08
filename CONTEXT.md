@@ -1,7 +1,7 @@
 # MOVA
 
 Sistema de gestão das lojas MotoChefe (motos elétricas): estoque, vendas, oficina, financeiro,
-fiscal e RH de vários grupos (CNPJs) no mesmo sistema. Este arquivo é o glossário: um nome por
+fiscal e RH de vários grupos, cada um com um ou mais CNPJs, no mesmo sistema. Este arquivo é o glossário: um nome por
 conceito, como o negócio fala. Decisões de arquitetura ficam em `docs/adr/`.
 
 ## Organização
@@ -19,12 +19,35 @@ papel. Vale até ser revogada.
 _Evitar_: termo (sozinho), compartilhamento
 
 **Grupo**:
-Um CNPJ com suas lojas, contas bancárias e integrações próprias. Pertence a uma Conta. Hoje: Sul
-de Minas, BH e Vale. Os dados de um grupo não aparecem para outro.
-_Evitar_: bandeira (no sentido de grupo; "bandeira" do cartão é outra coisa), tenant
+A operação de um cliente, com nome: um ou mais CNPJs do grupo, as lojas e os CDs deles, o estoque, a
+equipe e as listas. Pertence a uma Conta. Os dados de um grupo não aparecem para outro. Grupo com
+mais de um CNPJ só com a Liberação gradual ligada (ADR-0026, a construir); sem ela, cada grupo tem
+um CNPJ só. Hoje: Sul de Minas, BH e Vale.
+_Evitar_: bandeira (no sentido de grupo; "bandeira" do cartão é outra coisa), tenant, CNPJ (no
+sentido de grupo)
+
+**CNPJ do grupo**:
+Uma empresa dentro de um grupo (CNPJ, razão social, endereço). É dela o que o fisco e o banco
+enxergam: certificado A1, Nota Gateway, regras fiscais, notas recebidas, maquininha e credencial do
+banco. Cada loja fica em nome de um CNPJ do grupo (ADR-0026).
+_Evitar_: grupo (no sentido de CNPJ), empresa (sozinho)
+
+**CNPJ de entrada**:
+O CNPJ do grupo que comprou a moto: o destinatário da nota de entrada. A NF de saída da moto sai
+por ele, mesmo vendida em loja de outro CNPJ (#552). A nota de entrada cujo destinatário não é um
+CNPJ do grupo é recusada (ADR-0026).
+_Evitar_: grupo de entrada (nome do modelo em que grupo e CNPJ eram a mesma coisa), CNPJ emissor
+(é o resultado da regra, não o dado da moto)
 
 **Loja**:
-Ponto físico de um grupo. Toda moto está em uma loja, e todo funcionário de loja pertence a uma.
+Ponto de venda de um grupo, em nome de um CNPJ do grupo. Toda moto está em uma loja ou num CD, e
+todo funcionário de loja pertence a uma.
+
+**CD** (centro de distribuição):
+Espaço do grupo, sem CNPJ, que recebe a entrada de motos e transfere para as lojas. Vendedor não
+reserva nem vende moto do CD, e não é lotado nele; mecânico e `aux_adm` podem ser. Quem cria é o
+`admin_geral` (ADR-0026, a construir).
+_Evitar_: galpão, Galpão Matriz (é loja, e lá qualquer vendedor vende), depósito
 
 **Loja MotoChefe**:
 Loja que o `admin_geral` marca para a API de leitura da MotoChefe Brasil (ADR-0021; a construir,
@@ -321,11 +344,13 @@ _Evitar_: caixa, para o status da moto (use "na caixa")
 
 **Despesa**:
 Saída de dinheiro do grupo, com categoria. Pode ou não contar como custo operacional (compra de
-moto e retirada de sócio não contam).
+moto e retirada de sócio não contam). Em grupo com vários CNPJs, despesas e caixa são do grupo ou de
+cada CNPJ, conforme o `admin_geral` escolheu ao criar o grupo (ADR-0026).
 
 **Mensalidade**:
-Cobrança mensal que o MOVA faz a cada grupo (CNPJ) contratado, paga por PIX ou boleto num link do
-Mercado Pago. Sem pagamento, o grupo é bloqueado no 6º dia após o vencimento.
+Cobrança mensal que o MOVA faz a cada grupo contratado, uma por grupo mesmo com vários CNPJs (valor
+combinado com o cliente), paga por PIX ou boleto num link do Mercado Pago. Sem pagamento, o grupo
+inteiro é bloqueado no 6º dia após o vencimento.
 _Evitar_: assinatura (é a assinatura eletrônica de documento), conta a pagar (é despesa do grupo)
 
 **Conta a pagar**:
@@ -351,9 +376,10 @@ Não confundir com a tarifa do PIX na maquininha: PIX pago na maquininha, com a 
 extrato da operadora (#51, #88).
 
 **Conta de outro CNPJ**:
-Conta bancária (não é a **Conta**, cliente do MOVA) lida pelo Open Finance cujo titular é outro
-CNPJ, de uma empresa do mesmo dono do grupo, liberada conta a conta para esse grupo (ADR-0023). Sem
-liberação, o grupo só lê as contas do próprio CNPJ.
+Conta bancária (não é a **Conta**, cliente do MOVA) lida pelo Open Finance cujo titular é um CNPJ
+fora do grupo, de uma empresa do mesmo dono, liberada conta a conta para esse grupo (ADR-0023). Sem
+liberação, o grupo só lê as contas dos seus CNPJs; conta de outro CNPJ do mesmo grupo não é este
+caso (ADR-0026).
 _Evitar_: conta de terceiro (o dono é o mesmo), conta compartilhada
 
 ## Fiscal
@@ -409,14 +435,16 @@ Código de procedência da mercadoria na nota (nacional, importada…), que vem 
 _Evitar_: origem (sozinho)
 
 **Certificado A1**:
-Certificado digital do grupo que autoriza emitir nota e consultar a SEFAZ em nome do CNPJ.
+Certificado digital de um CNPJ do grupo que autoriza emitir nota e consultar a SEFAZ em nome dele.
+A filial pode usar o da matriz (mesma raiz de CNPJ).
 
 **Notas recebidas**:
-NF-e emitidas por terceiros contra o CNPJ do grupo, lidas da SEFAZ (tela "Notas Recebidas").
+NF-e emitidas por terceiros contra um CNPJ do grupo, lidas da SEFAZ (tela "Notas Recebidas").
 _Evitar_: Radar, que é a busca de moto pelo chassi
 
 **Contrato de venda**:
-Documento que o cliente assina, digitalmente ou no papel. A NF de saída só sai com o contrato
+Documento que o cliente assina, digitalmente ou no papel. Sai no nome do CNPJ da loja que vendeu,
+mesmo quando a NF sai pelo CNPJ de entrada (ADR-0026). A NF de saída só sai com o contrato
 assinado ou com liberação justificada.
 
 ## RH
