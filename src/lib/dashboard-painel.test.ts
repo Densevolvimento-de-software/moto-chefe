@@ -94,6 +94,26 @@ test('sócio sem vendedor escolhido: continua com o ticket médio', () => {
   assert.equal(montarPainel(base).manchete[2].rotulo, 'Ticket médio')
 })
 
+const mecanico: EntradaPainel = { ...base, descontos: undefined, papel: 'mecanico', isVendedor: false, faturamentoOS: { servicos: 1500, pecas: 800 } }
+
+test('mecânico com o faturamento oculto: só a contagem de motos, e nenhum valor em R$ no painel', () => {
+  const p = montarPainel({ ...mecanico, ocultaFaturamento: true })
+  assert.deepEqual(rotulos(p), {
+    manchete: ['Motos vendidas'],
+    indicadores: ['Showroom', 'Transferências pendentes', 'Garantias ativas', 'OS abertas'],
+  })
+  assert.ok(!JSON.stringify(p).includes('R$'), JSON.stringify(p))
+})
+
+test('mecânico sem o faturamento oculto: a manchete e as OS seguem com valor em R$', () => {
+  const p = montarPainel(mecanico)
+  assert.deepEqual(rotulos(p), {
+    manchete: ['Faturamento', 'Motos vendidas', 'Ticket médio'],
+    indicadores: ['Showroom', 'Transferências pendentes', 'Garantias ativas', 'OS abertas', 'OS · serviços', 'OS · peças'],
+  })
+  assert.equal(p.indicadores.find(i => i.rotulo === 'OS · peças')?.valor, 'R$ 800,00')
+})
+
 test('visão do painel: vendedor comum vê a própria tela; sócio com papel extra vendedor vê a do grupo sem filtro, a do vendedor só com o próprio nome', () => {
   const usuarioId = 'u-socio'
   assert.equal(visaoDoPainel({ isVendedor: true, isAdmin: false, filtroVendedor: usuarioId, usuarioId }), 'vendedor')

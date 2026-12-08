@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { TabelaGarantiasVencendo, TabelaOsAbertas, TabelaRankingVendedores, TabelaUltimasVendas } from './tabelas-resumo'
+import { TabelaGarantiasVencendo, TabelaModelosMaisVendidos, TabelaOsAbertas, TabelaRankingVendedores, TabelaUltimasVendas } from './tabelas-resumo'
 
 const ocorrencias = (html: string, texto: string) => html.split(texto).length - 1
 
@@ -51,4 +51,24 @@ test('ranking: o detalhe do celular traz o que as colunas de desconto mostram', 
   // Quantidade de vendas com desconto e os dois percentuais, também no detalhe.
   assert.ok(texto.includes('desconto na margem R$ 800,00 (2 vendas · 0.8%)'), texto)
   assert.ok(texto.includes('no preço R$ 500,00 (0.5%)'))
+})
+
+test('últimas vendas sem faturamento: sem a coluna Valor e sem nenhum R$; com faturamento, o valor aparece', () => {
+  const vendas = [{ id: 'v1', clienteNome: 'C', valor: '9990', dataVenda: new Date('2026-11-01T01:30:00Z'), loja: 'Loja Centro', modelo: 'JET', chassi: 'CH123', vendedor: 'Ana' }]
+  const oculto = renderToStaticMarkup(createElement(TabelaUltimasVendas, { vendas, semValor: true }))
+  assert.ok(oculto.includes('CH123'))
+  assert.ok(!oculto.includes('R$'))
+  assert.ok(renderToStaticMarkup(createElement(TabelaUltimasVendas, { vendas })).includes('R$'))
+})
+
+test('modelos e ranking sem faturamento: sem a coluna Total de vendas e sem R$; a contagem de vendas fica', () => {
+  const modelos = [{ modelo: 'JET', marca: 'M', totalVendas: 3, faturamento: '30000' }]
+  const ranking = [{ vendedorId: 'a', nome: 'Ana', loja: 'L', totalVendas: 3, faturamento: '30000' }]
+  const m = renderToStaticMarkup(createElement(TabelaModelosMaisVendidos, { modelos, semFaturamento: true }))
+  const r = renderToStaticMarkup(createElement(TabelaRankingVendedores, { ranking, semFaturamento: true }))
+  for (const html of [m, r]) {
+    assert.ok(!html.includes('Total de vendas'))
+    assert.ok(!html.includes('R$'))
+  }
+  assert.ok(m.includes('JET') && r.includes('Ana'))
 })
