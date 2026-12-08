@@ -10,6 +10,7 @@ import { NovaDemandaForm } from './components/nova-demanda-form'
 import { DemandasTable } from './components/demandas-table'
 import { DemandasFiltros } from './components/demandas-filtros'
 import { ehUuid } from '@/lib/uuid'
+import { qtdComprovantesSinal } from '@/lib/queries/demandas'
 
 const ADMINS = ['admin_geral', 'admin_socio']
 
@@ -75,6 +76,7 @@ export default async function DemandasPage({
         criadoEm: demandas.criadoEm,
         sinalRecebido: demandas.sinalRecebido,
         valorSinal: demandas.valorSinal,
+        qtdComprovantes: qtdComprovantesSinal,
       })
       .from(demandas)
       .innerJoin(lojas, eq(demandas.lojaId, lojas.id))

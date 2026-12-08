@@ -2,7 +2,7 @@
 // contra o Postgres descartável. Cada pagamento gravado tem só os campos da tela do alvo, e os
 // campos que só o servidor grava vêm do registro já gravado, nunca do pedido. Também as aprovações
 // guardadas com campos a mais. Só a fronteira de fora é simulada: sessão, cookie do grupo ativo,
-// revalidatePath, Kommo e WhatsApp.
+// revalidatePath, Kommo, WhatsApp e o Storage (comprovante do sinal da demanda).
 import { after, afterEach, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -38,6 +38,10 @@ const mocks = [
   }),
   mock.module('@/lib/kommo', { namedExports: { virarLeadKommo: async () => ({ resultado: 'sem_lead' }) } }),
   mock.module('@/lib/whatsapp/venda', { namedExports: { notificarVendaWhatsapp: async () => ({ resultado: 'desligado' }) } }),
+  mock.module('@/lib/supabase/admin', { namedExports: { clienteSupabaseAdmin: () => ({ storage: { from: () => ({
+    upload: async () => ({ error: null }),
+    remove: async () => ({ error: null }),
+  }) } }) } }),
 ]
 
 before(async () => {
@@ -155,6 +159,12 @@ test('pagamento da OS: pedido com campos a mais grava só os campos da tela', as
 const ENTRADA = [PIX, { tipo: 'cartao_credito', valor: 500, operadora: OPERADORA, parcelas: 3 }]
 const demandaSemSinal = (c: Conta) => ({ modelo: 'Modelo', modeloId: null, cor: 'Preta', lojaId: c.lojaId }) as Parameters<typeof demandas.criarDemandaAction>[0]
 const sinal = { ...cliente, valorSinal: 1500, pagamentos: PEDIDO } as Parameters<typeof demandas.marcarSinalDemandaAction>[1]
+// O sinal da demanda exige o comprovante do pagamento.
+const comprovanteDoSinal = () => {
+  const fd = new FormData()
+  fd.append('file', new File(['%PDF-1.4 teste'], 'recibo.pdf', { type: 'application/pdf' }))
+  return fd
+}
 
 test('entrada da reserva: pedido com campos a mais grava só tipo, valor, operadora e parcelas', async () => {
   const c = await novaConta()
@@ -169,7 +179,7 @@ test('entrada da reserva: pedido com campos a mais grava só tipo, valor, operad
 test('criar demanda com sinal: pedido com campos a mais grava só tipo, valor, operadora e parcelas', async () => {
   const c = await novaConta()
   entrarComo(c, 'vendedor')
-  const { id } = await demandas.criarDemandaAction({ ...demandaSemSinal(c), sinal })
+  const { id } = await demandas.criarDemandaAction({ ...demandaSemSinal(c), sinal }, comprovanteDoSinal())
   assert.deepEqual(await pagamentosDe('demandas', sql`id = ${id}`), [ENTRADA])
 })
 
@@ -177,7 +187,7 @@ test('marcar o sinal da demanda: pedido com campos a mais grava só tipo, valor,
   const c = await novaConta()
   entrarComo(c, 'vendedor')
   const { id } = await demandas.criarDemandaAction(demandaSemSinal(c))
-  await demandas.marcarSinalDemandaAction(id, sinal)
+  await demandas.marcarSinalDemandaAction(id, sinal, comprovanteDoSinal())
   assert.deepEqual(await pagamentosDe('demandas', sql`id = ${id}`), [ENTRADA])
 })
 

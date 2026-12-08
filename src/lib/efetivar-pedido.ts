@@ -5,6 +5,7 @@ import { hojeBrt } from '@/lib/data-venda'
 import { clientesDoEscopo, contaDaLoja } from '@/lib/conta'
 import { RecusaUsuario } from '@/lib/resultado-action'
 import { motivoParaNaoVender } from '@/lib/estado-moto'
+import { soltarComprovantesDaReservaTx } from '@/lib/encerrar-comprovante-sinal'
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0]
 
@@ -105,6 +106,7 @@ export async function efetivarPedidoTx(tx: Tx, d: DadosEfetivarPedido): Promise<
 
   if (reservaAtiva) {
     await tx.update(reservas).set({ status: 'convertida' }).where(eq(reservas.id, reservaAtiva.id))
+    await soltarComprovantesDaReservaTx(tx, reservaAtiva.id)
   }
 
   await tx.update(pedidosVenda)

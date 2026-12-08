@@ -7,7 +7,9 @@ import { Label } from '@/components/ui/label'
 import { CurrencyInput } from '@/components/ui/currency-input'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Printer } from 'lucide-react'
-import { marcarSinalDemandaAction, desmarcarSinalDemandaAction } from '../actions'
+import { marcarSinalDemandaAction, desmarcarSinalDemandaAction, linkComprovanteSinalAction } from '../actions'
+import { recusaDosComprovantesSinal } from '@/lib/comprovante-sinal'
+import { ComprovantesSinalCampo, formDataDosComprovantes } from './comprovantes-sinal-campo'
 import { ClienteCampos, CLIENTE_VAZIO, clienteCompleto, type ClienteForm } from './cliente-campos'
 import { PagamentosFields, pgtoIncompleto, type Pgto } from '../../estoque/components/pagamentos-fields'
 
@@ -15,25 +17,29 @@ type Props = {
   demandaId: string
   sinalRecebido: boolean
   valorSinal: string | null
+  /** Quantos comprovantes do sinal a demanda tem (só a contagem; os caminhos ficam no servidor). */
+  qtdComprovantes: number
   isAdmin: boolean
 }
 
 const fmt = (v: string) => parseFloat(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 
-export function MarcarSinalButton({ demandaId, sinalRecebido, valorSinal, isAdmin }: Props) {
+export function MarcarSinalButton({ demandaId, sinalRecebido, valorSinal, qtdComprovantes, isAdmin }: Props) {
   const maquininhas = useMaquininhas({ demanda: demandaId })
   const [open, setOpen] = useState(false)
   const [valor, setValor] = useState('')
   // O sinal pode ser dividido em mais de uma forma — mesmas linhas da venda.
   const [pgtos, setPgtos] = useState<Pgto[]>([{ id: '1', tipo: '', valor: '' }])
   const [cliente, setCliente] = useState<ClienteForm>(CLIENTE_VAZIO)
+  const [comprovantes, setComprovantes] = useState<File[]>([])
+  const [comprimindo, setComprimindo] = useState(false)
   const [pending, startTransition] = useTransition()
 
   const valorNum = parseFloat(valor) || 0
   const soma = pgtos.reduce((a, p) => a + (parseFloat(p.valor) || 0), 0)
   const somaOk = valorNum > 0 && Math.abs(soma - valorNum) < 0.01
   const pgtosOk = pgtos.every(p => p.tipo && p.valor && !pgtoIncompleto(p, null, maquininhas))
-  const valido = clienteCompleto(cliente) && somaOk && pgtosOk
+  const valido = clienteCompleto(cliente) && somaOk && pgtosOk && !comprimindo && recusaDosComprovantesSinal(comprovantes) === null
 
   function marcar() {
     if (!valido) return
@@ -48,10 +54,10 @@ export function MarcarSinalButton({ demandaId, sinalRecebido, valorSinal, isAdmi
             ...(p.operadora ? { operadora: p.operadora } : {}),
             ...(p.parcelas ? { parcelas: parseInt(p.parcelas) } : {}),
           })),
-        })
+        }, formDataDosComprovantes(comprovantes))
         toast.success('Sinal registrado — recibo disponível')
         setOpen(false)
-        setValor(''); setPgtos([{ id: '1', tipo: '', valor: '' }]); setCliente(CLIENTE_VAZIO)
+        setValor(''); setPgtos([{ id: '1', tipo: '', valor: '' }]); setCliente(CLIENTE_VAZIO); setComprovantes([])
       } catch (e: unknown) {
         toast.error(e instanceof Error ? e.message : 'Erro ao registrar sinal')
       }
@@ -84,6 +90,7 @@ export function MarcarSinalButton({ demandaId, sinalRecebido, valorSinal, isAdmi
         >
           <Printer size={12} /> Recibo
         </a>
+        <ComprovantesSinalLinks demandaId={demandaId} qtd={qtdComprovantes} />
         {isAdmin && (
           <button
             onClick={desmarcar}
@@ -142,6 +149,7 @@ export function MarcarSinalButton({ demandaId, sinalRecebido, valorSinal, isAdmi
               </div>
             )}
             <ClienteCampos value={cliente} onChange={setCliente} />
+            <ComprovantesSinalCampo arquivos={comprovantes} onChange={setComprovantes} onComprimindo={setComprimindo} />
             <Button onClick={marcar} disabled={pending || !valido} className="w-full">
               {pending ? 'Salvando…' : 'Confirmar sinal + gerar recibo'}
             </Button>
@@ -149,5 +157,62 @@ export function MarcarSinalButton({ demandaId, sinalRecebido, valorSinal, isAdmi
         </DialogContent>
       </Dialog>
     </>
+  )
+}
+
+const CLASSE_LINK = 'text-xs text-muted-foreground hover:text-foreground underline disabled:opacity-50'
+
+/** "Comprovante" (1) ou "Comprovantes (n)" com a lista 1..n; nada quando a demanda não tem comprovante. */
+function ComprovantesSinalLinks({ demandaId, qtd }: { demandaId: string; qtd: number }) {
+  const [aberta, setAberta] = useState(false)
+  const [abrindo, setAbrindo] = useState<number | null>(null)
+
+  async function abrir(indice: number) {
+    setAbrindo(indice)
+    // A aba abre ANTES do await (padrão de meus-holerites.tsx): window.open depois da promise já não é
+    // gesto do usuário e o bloqueador de pop-up (Safari/iOS) barra.
+    const aba = window.open('', '_blank')
+    try {
+      const url = await linkComprovanteSinalAction(demandaId, indice)
+      if (aba) {
+        aba.opener = null
+        aba.location.href = url
+      } else {
+        window.location.href = url
+      }
+    } catch (e: unknown) {
+      aba?.close()
+      toast.error(e instanceof Error ? e.message : 'Erro ao abrir o comprovante')
+    } finally {
+      setAbrindo(null)
+    }
+  }
+
+  if (qtd <= 0) return null
+  if (qtd === 1) {
+    return (
+      <button type="button" onClick={() => abrir(0)} disabled={abrindo !== null} className={CLASSE_LINK}>
+        Comprovante
+      </button>
+    )
+  }
+  return (
+    <span className="inline-flex items-center gap-1">
+      <button type="button" onClick={() => setAberta(a => !a)} className={CLASSE_LINK} aria-expanded={aberta}>
+        Comprovantes ({qtd})
+      </button>
+      {aberta && Array.from({ length: qtd }, (_, i) => (
+        <button
+          key={i}
+          type="button"
+          onClick={() => abrir(i)}
+          disabled={abrindo !== null}
+          className={CLASSE_LINK}
+          title={`Abrir o comprovante ${i + 1}`}
+        >
+          {i + 1}
+        </button>
+      ))}
+    </span>
   )
 }

@@ -3,6 +3,10 @@
 const EXTENSAO: Record<string, string> = {
   'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'application/pdf': 'pdf',
 }
+/** Extensão do arquivo no bucket pelo tipo; 'bin' para tipo desconhecido. */
+export function extensaoDoComprovante(tipo: string): string {
+  return EXTENSAO[tipo] ?? 'bin'
+}
 const LIMITE_BYTES = 10 * 1024 * 1024
 
 /** Recusa do arquivo, ou null se ele serve de comprovante. */
@@ -18,7 +22,7 @@ export function recusaDoComprovante(arquivo: { type: string; size: number }): st
  * AGENTS.md). Os antigos (`caixa/<arquivo>`) seguem abrindo pelo caminho gravado na linha.
  */
 export function caminhoDoComprovanteCaixa(grupoId: string, tipoArquivo: string, sufixo: string): string {
-  return `caixa/${grupoId}/${sufixo}.${EXTENSAO[tipoArquivo] ?? 'bin'}`
+  return `caixa/${grupoId}/${sufixo}.${extensaoDoComprovante(tipoArquivo)}`
 }
 
 /** Loja do lançamento: o sócio escolhe; os demais lançam só na própria loja. */

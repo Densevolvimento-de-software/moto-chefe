@@ -29,6 +29,10 @@
     {
       "path": "/api/cron/conciliacao-mercadopago",
       "schedule": "0 9 * * *"
+    },
+    {
+      "path": "/api/cron/comprovantes-sinal",
+      "schedule": "30 8 * * *"
     }
   ]
 }
