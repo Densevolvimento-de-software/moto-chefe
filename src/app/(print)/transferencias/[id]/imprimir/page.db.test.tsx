@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { sql } from 'drizzle-orm'
-import { semearContaBase, semearGrupo, semearUsuario, type Base } from '@/test/semear-conta'
+import { type Base, cnpjDeTeste, semearContaBase, semearGrupo, semearUsuario } from '@/test/semear-conta'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) throw new Error('Use somente Postgres descartável local')
@@ -48,9 +48,9 @@ const idDe = async (q: ReturnType<typeof sql>) => ((await db.execute(q)) as unkn
 // Conta A: grupo de origem e grupo de destino, uma transferência aceita entre eles. Conta B à parte.
 async function cenario() {
   const suf = randomUUID()
-  const origem = await semearContaBase(db, { prefixo: PREFIXO, nome: `${suf}-origem`, cnpj: suf.slice(0, 14) })
-  const destino: Base = { ...origem, nome: `${suf}-destino`, ...(await semearGrupo(db, origem.contaId, { prefixo: PREFIXO, nome: `${suf}-destino`, cnpj: suf.slice(-14) })) }
-  const contaB = await semearContaBase(db, { prefixo: PREFIXO, nome: `${suf}-b`, cnpj: suf.slice(4, 18) })
+  const origem = await semearContaBase(db, { prefixo: PREFIXO, nome: `${suf}-origem`, cnpj: cnpjDeTeste() })
+  const destino: Base = { ...origem, nome: `${suf}-destino`, ...(await semearGrupo(db, origem.contaId, { prefixo: PREFIXO, nome: `${suf}-destino`, cnpj: cnpjDeTeste() })) }
+  const contaB = await semearContaBase(db, { prefixo: PREFIXO, nome: `${suf}-b`, cnpj: cnpjDeTeste() })
   const ana = await semearUsuario(db, origem, { papel: 'vendedor', rotulo: 'ana' })
   const modelo = await idDe(sql`insert into modelos (marca, modelo, categoria, potencia_w, motor, velocidade_max) values ('TESTE-877', 'T877', 'autopropelido', '1000', '', '') returning id`)
   const chassi = `IMP877${suf.replace(/-/g, '').slice(0, 11).toUpperCase()}`

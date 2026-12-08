@@ -5,7 +5,7 @@ import { before, after, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { semearContaBase, semearUsuario } from '@/test/semear-conta'
+import { cnpjDeTeste, semearContaBase, semearUsuario } from '@/test/semear-conta'
 import { semearPixRecebido } from '@/test/semear-alvos-conciliacao'
 
 const url = process.env.TEST_DATABASE_URL
@@ -30,7 +30,7 @@ const linhas = async (q: ReturnType<typeof sql>) => ((await db.execute(q)) as un
 
 async function semearConta() {
   const suf = randomUUID()
-  const base = await semearContaBase(db, { prefixo: 'TARPIX', nome: suf, cnpj: suf })
+  const base = await semearContaBase(db, { prefixo: 'TARPIX', nome: suf, cnpj: cnpjDeTeste() })
   const usuarioId = await semearUsuario(db, base, { papel: 'aux_adm' })
   const [modelo] = await linhas(sql`insert into modelos (marca, modelo, categoria, potencia_w, motor, velocidade_max)
     values ('M', ${'TARPIX ' + suf}, 'autopropelido', '1000', 'hub', '32') returning id`)

@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { sql } from 'drizzle-orm'
-import { idDoInsert, semearContaBase, semearLoja, semearModelo, semearUsuario, type Base } from '@/test/semear-conta'
+import { type Base, cnpjDeTeste, idDoInsert, semearContaBase, semearLoja, semearModelo, semearUsuario } from '@/test/semear-conta'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) throw new Error('Use somente Postgres descartável local')
@@ -68,10 +68,10 @@ async function venda(lojaId: string, vendedorId: string, o: { cliente: string; v
 // recebe o grupo da Conta A como liberado.
 async function cenario() {
   const suf = randomUUID()
-  const a = await semearContaBase(db, { prefixo: PREFIXO, nome: `${suf}-a`, cnpj: suf.slice(0, 14) })
+  const a = await semearContaBase(db, { prefixo: PREFIXO, nome: `${suf}-a`, cnpj: cnpjDeTeste() })
   const a2Id = await semearLoja(db, a.grupoId, `${PREFIXO} ${suf} Loja A2`)
-  const b = await semearContaBase(db, { prefixo: PREFIXO, nome: `${suf}-b`, cnpj: suf.slice(4, 18) })
-  const c = await semearContaBase(db, { prefixo: PREFIXO, nome: `${suf}-c`, cnpj: suf.slice(8, 22) })
+  const b = await semearContaBase(db, { prefixo: PREFIXO, nome: `${suf}-b`, cnpj: cnpjDeTeste() })
+  const c = await semearContaBase(db, { prefixo: PREFIXO, nome: `${suf}-c`, cnpj: cnpjDeTeste() })
 
   const socioA = await semearUsuario(db, a, { papel: 'admin_socio', rotulo: 'socio', semLoja: true, comGrupo: true })
   const auxA = await semearUsuario(db, a, { papel: 'aux_adm', rotulo: 'aux' })

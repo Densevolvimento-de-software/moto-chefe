@@ -5,7 +5,7 @@ import { after, afterEach, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { semearGrupo, semearLoja, semearUsuario, type Base } from '@/test/semear-conta'
+import { type Base, cnpjDeTeste, semearGrupo, semearLoja, semearUsuario } from '@/test/semear-conta'
 import { semearContaComAlvos, semearCustoPixDoGrupo, semearPixRecebido, semearVendaMoto } from '@/test/semear-alvos-conciliacao'
 import { ALVO_TIPOS, type AlvoConciliacao } from '@/lib/conciliacao-alvo'
 import { sessaoDe, type Sessao } from '@/test/sessao'
@@ -106,7 +106,7 @@ test('Conta B: PIX da Conta A e PIX inexistente recebem a mesma frase, no vincul
 test('mesma Conta, outro grupo: PIX do grupo ativo não se liga à venda do outro grupo', async () => {
   const a = await contaComAlvos()
   const suf = randomUUID()
-  const outro = await semearGrupo(db, a.contaId, { prefixo: 'VP90', nome: suf, cnpj: suf })
+  const outro = await semearGrupo(db, a.contaId, { prefixo: 'VP90', nome: suf, cnpj: cnpjDeTeste() })
   const lojaOutro = await semearLoja(db, outro.grupoId, 'VP90 loja ' + suf)
   const vendaOutro = await semearVendaMoto(db, { ...a.balcao, lojaId: lojaOutro }, PAGAMENTOS)
   usuario = await sessao(a, 'admin_socio', { lojaId: null, gruposAcesso: [a.grupoId, outro.grupoId] })
@@ -323,7 +323,7 @@ test('busca de PIX para o alvo: o PIX pelo esperado sem o custo, a TED e a linha
 test('busca de PIX para o alvo: alvo de outro grupo da mesma Conta, de outra Conta, inexistente ou forjado não é do grupo ativo e não lista PIX', async () => {
   const a = await contaComAlvos()
   const suf = randomUUID()
-  const outro = await semearGrupo(db, a.contaId, { prefixo: 'VP90', nome: suf, cnpj: suf })
+  const outro = await semearGrupo(db, a.contaId, { prefixo: 'VP90', nome: suf, cnpj: cnpjDeTeste() })
   const lojaOutro = await semearLoja(db, outro.grupoId, 'VP90 loja ' + suf)
   const vendaOutro = await semearVendaMoto(db, { ...a.balcao, lojaId: lojaOutro }, PAGAMENTOS)
   const b = await contaComAlvos()

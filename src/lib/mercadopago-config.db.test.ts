@@ -4,7 +4,7 @@ import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { semearContaBase } from '@/test/semear-conta'
+import { cnpjDeTeste, semearContaBase } from '@/test/semear-conta'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) throw new Error('Use somente Postgres descartável local')
@@ -28,7 +28,7 @@ async function emTransacaoDesfeita(fn: (tx: Tx) => Promise<void>) {
 
 async function grupo(tx: Tx) {
   const suf = randomUUID()
-  return (await semearContaBase(tx, { prefixo: 'MPCFG', nome: suf, cnpj: suf })).grupoId
+  return (await semearContaBase(tx, { prefixo: 'MPCFG', nome: suf, cnpj: cnpjDeTeste() })).grupoId
 }
 
 const gravar = (tx: Tx, grupoId: string, userId: string) =>

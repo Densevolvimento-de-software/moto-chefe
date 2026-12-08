@@ -122,7 +122,8 @@ async function main() {
     await rodar('node', ['--import', 'tsx', 'scripts/migrate.ts', '--baseline-ate', '110'], { env })
     await rodar('node', ['--import', 'tsx', 'scripts/migrate.ts', '--aplicar'], { env })
 
-    codigo = await executar('npm', ['run', 'test:db'], { env: { ...process.env, TEST_DATABASE_URL: url } })
+    // Como o job `banco` do ci.yml: sem DATABASE_URL, o pool de `@/lib/db` importado cedo cai na 5432.
+    codigo = await executar('npm', ['run', 'test:db'], { env: { ...process.env, DATABASE_URL: url, TEST_DATABASE_URL: url } })
   } catch (e) {
     console.error(e instanceof Error ? e.message : e)
     if (!subiu) {
@@ -133,7 +134,7 @@ async function main() {
     }
   } finally {
     if (manter && subiu) {
-      console.log(`\nPostgres mantido de pé. Repetir só os testes:\n  TEST_DATABASE_URL=${url} npm run test:db`)
+      console.log(`\nPostgres mantido de pé. Repetir só os testes:\n  DATABASE_URL=${url} TEST_DATABASE_URL=${url} npm run test:db`)
       console.log(`Derrubar e apagar:\n  pg_ctl -D '${dir}' -m fast stop && rm -rf '${dir}'`)
     } else {
       parar()

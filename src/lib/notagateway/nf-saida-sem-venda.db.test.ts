@@ -4,7 +4,7 @@ import { after, afterEach, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { semearContaBase, semearUsuario } from '@/test/semear-conta'
+import { cnpjDeTeste, semearContaBase, semearUsuario } from '@/test/semear-conta'
 import { recusaSemVenda } from '@/lib/notas-emitidas'
 
 const url = process.env.TEST_DATABASE_URL
@@ -37,7 +37,7 @@ const insertId = async (query: ReturnType<typeof sql>) => (await rows<{ id: stri
 // Fora de transação, porque as actions usam o db: o sufixo aleatório isola as linhas de cada rodada.
 async function contaComOperador() {
   const suffix = randomUUID()
-  const base = await semearContaBase(db, { prefixo: 'SV690', nome: suffix, cnpj: suffix })
+  const base = await semearContaBase(db, { prefixo: 'SV690', nome: suffix, cnpj: cnpjDeTeste() })
   const id = await semearUsuario(db, base, { papel: 'aux_adm', comConta: true })
   return { ...base, suffix, user: { id, papel: 'aux_adm', lojaId: base.lojaId, contaId: base.contaId, gruposAcesso: [] } }
 }

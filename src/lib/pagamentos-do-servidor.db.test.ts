@@ -8,7 +8,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
 import { ate, sessaoQueSegura } from '@/test/corrida'
-import { semearContaBase, semearModelo, semearUsuario, type Base } from '@/test/semear-conta'
+import { type Base, cnpjDeTeste, semearContaBase, semearModelo, semearUsuario } from '@/test/semear-conta'
 import { semearOs, semearVendaMoto, semearVendaPeca } from '@/test/semear-alvos-conciliacao'
 import { TIPO_PAGAMENTO_CUPOM } from '@/lib/cupom-revisao'
 
@@ -73,7 +73,7 @@ type Conta = Base & { vendedorId: string; auxId: string; socioId: string; modelo
 // Conta nova por teste: o que o teste lê é só dele.
 async function novaConta(): Promise<Conta> {
   const suf = randomUUID()
-  const base = await semearContaBase(db, { prefixo: 'PG151', nome: suf, cnpj: suf })
+  const base = await semearContaBase(db, { prefixo: 'PG151', nome: suf, cnpj: cnpjDeTeste() })
   const vendedorId = await semearUsuario(db, base, { papel: 'vendedor', comGrupo: true })
   const auxId = await semearUsuario(db, base, { papel: 'aux_adm', comGrupo: true })
   const socioId = await semearUsuario(db, base, { papel: 'admin_socio', rotulo: 'socio', comGrupo: true })

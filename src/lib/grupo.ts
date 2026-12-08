@@ -1,7 +1,7 @@
 import { cache } from 'react'
 import { cookies } from 'next/headers'
 import { db } from '@/lib/db'
-import { grupos, lojas } from '@/lib/db/schema'
+import { cnpjsGrupo, grupos, lojas } from '@/lib/db/schema'
 import { eq, and } from 'drizzle-orm'
 import { transferenciaEntreGruposLigada } from '@/lib/transferencia-grupos'
 import {
@@ -11,6 +11,8 @@ import {
   type UsuarioAprovador,
 } from '@/lib/aprovacao-permissao'
 import { grupoNoEscopo } from '@/lib/conta'
+import { cnpjTem14Digitos, somenteDigitos, unicoOuNada } from '@/lib/grupo-cnpj'
+import { ehUuid } from '@/lib/uuid'
 import { escolherGrupoPadrao, gruposVisiveis, podeVerGrupo, UsuarioSemGrupo, type UsuarioAcessoGrupo } from '@/lib/acesso-grupo'
 
 // Usuário com o campo de acesso OBRIGATÓRIO (mesmo que null) — diferente de
@@ -301,3 +303,36 @@ export const gruposVisiveisDaRequisicao = cache(listarGruposVisiveis)
 
 /** Os grupos do seletor de empresa, com os liberados de outras Contas (#517). */
 export const gruposDoSeletorDaRequisicao = cache((usuario: UsuarioComConta) => listarGruposVisiveis(usuario, { comLiberados: true }))
+
+// CNPJs do grupo (#626, ADR-0026). A Conta entra na consulta: grupo de outra Conta responde igual a inexistente.
+export async function cnpjsDoGrupo(contaId: string, grupoId: string, exec: Leitor = db) {
+  if (!ehUuid(grupoId)) return []
+  return exec.select({ id: cnpjsGrupo.id, cnpj: cnpjsGrupo.cnpj, ativo: cnpjsGrupo.ativo })
+    .from(cnpjsGrupo)
+    .innerJoin(grupos, eq(grupos.id, cnpjsGrupo.grupoId))
+    .where(and(eq(grupos.id, grupoId), eq(grupos.contaId, contaId)))
+}
+
+// CNPJ e tipo da loja (#626, ADR-0026). Loja de outra Conta e loja inexistente devolvem o mesmo: nada.
+export async function cnpjDaLoja(contaId: string, lojaId: string, exec: Leitor = db) {
+  if (!ehUuid(lojaId)) return null
+  const [linha] = await exec.select({ cnpj: cnpjsGrupo.cnpj, tipo: lojas.tipo })
+    .from(lojas)
+    .innerJoin(grupos, eq(grupos.id, lojas.grupoId))
+    .leftJoin(cnpjsGrupo, eq(cnpjsGrupo.id, lojas.cnpjGrupoId))
+    .where(and(eq(lojas.id, lojaId), eq(grupos.contaId, contaId)))
+    .limit(1)
+  return linha ?? null
+}
+
+// Grupo ativo da Conta com este CNPJ (#626, ADR-0026). Com 13 ou 15 números, com dois grupos ativos iguais
+// na Conta ou sem grupo, devolve nada: a busca nunca escolhe um por sorteio.
+export async function grupoDoCnpjNaConta(contaId: string, cnpj: string, exec: Leitor = db) {
+  if (!cnpjTem14Digitos(cnpj)) return null
+  const linhas = await exec.select({ grupoId: grupos.id, cnpjGrupoId: cnpjsGrupo.id, cnpj: cnpjsGrupo.cnpj })
+    .from(cnpjsGrupo)
+    .innerJoin(grupos, eq(grupos.id, cnpjsGrupo.grupoId))
+    .where(and(eq(grupos.contaId, contaId), eq(grupos.ativo, true), eq(cnpjsGrupo.cnpj, somenteDigitos(cnpj))))
+    .limit(2)
+  return unicoOuNada(linhas)
+}

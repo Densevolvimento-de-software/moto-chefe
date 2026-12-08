@@ -5,7 +5,7 @@ import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { idDoInsert, semearContaBase, semearGrupo, semearModelo, semearUsuario, type Base } from '@/test/semear-conta'
+import { type Base, cnpjDeTeste, idDoInsert, semearContaBase, semearGrupo, semearModelo, semearUsuario } from '@/test/semear-conta'
 import { semearOs, semearVendaMoto, semearVendaPeca } from '@/test/semear-alvos-conciliacao'
 
 const url = process.env.TEST_DATABASE_URL
@@ -52,7 +52,7 @@ async function semearAlvos(tx: Tx, b: Pick<Base, 'lojaId'> & { prefixo: string }
 }
 
 async function semearConta(tx: Tx, nome: string) {
-  const base = await semearContaBase(tx, { prefixo: 'ROT128', nome: `${nome}-${randomUUID()}`, cnpj: randomUUID() })
+  const base = await semearContaBase(tx, { prefixo: 'ROT128', nome: `${nome}-${randomUUID()}`, cnpj: cnpjDeTeste() })
   const vendedor = await semearUsuario(tx, base, { papel: 'vendedor', rotulo: `vend-${randomUUID()}`, nomeDoUsuario: `Vendedor ${nome}`, comConta: true })
   return { base, vendedor, alvos: await semearAlvos(tx, base, vendedor) }
 }
@@ -98,7 +98,7 @@ test('Conta B não lê rótulo de venda, pedido, peça nem OS da A: igual a id i
 test('outro grupo da mesma Conta também não lê: o vínculo só aceita alvo das lojas do grupo', async () => {
   await emTransacaoDesfeita(async tx => {
     const a = await semearConta(tx, 'A')
-    const outro = await semearGrupo(tx, a.base.contaId, { prefixo: 'ROT128', nome: `A2-${randomUUID()}`, cnpj: randomUUID() })
+    const outro = await semearGrupo(tx, a.base.contaId, { prefixo: 'ROT128', nome: `A2-${randomUUID()}`, cnpj: cnpjDeTeste() })
     const g2 = { id: outro.grupoId, contaId: a.base.contaId }
     assert.deepEqual(chavesPix(await rotulos.rotulosDoVinculoPix(g2, idsPix(a.alvos), tx)), NADA_PIX)
     assert.deepEqual(chavesCartao(await rotulos.resumosDoAlvoCartao(g2, idsCartao(a.alvos), tx)), NADA_CARTAO)
@@ -154,7 +154,7 @@ async function redesLiberados(tx: Tx) {
   const geral = await semearUsuario(tx, a.base, { papel: 'admin_geral', rotulo: `geral-${randomUUID()}`, semLoja: true })
   const rede = (rotulo: string) => semearUsuario(tx, b.base, { papel: 'admin_rede', rotulo: `${rotulo}-${randomUUID()}`, nomeDoUsuario: rotulo, semLoja: true, comConta: true })
   const [vivo, revogado, deOutroGrupo] = [await rede('Vivo'), await rede('Revogado'), await rede('Outro grupo')]
-  const outro = await semearGrupo(tx, a.base.contaId, { prefixo: 'ROT128', nome: `A2-${randomUUID()}`, cnpj: randomUUID() })
+  const outro = await semearGrupo(tx, a.base.contaId, { prefixo: 'ROT128', nome: `A2-${randomUUID()}`, cnpj: cnpjDeTeste() })
   const liberar = (usuario: string, grupo: string, revogadoEm: string | null) => tx.execute(sql`
     insert into grupos_liberados (usuario_id, grupo_id, liberado_por, revogado_em) values (${usuario}, ${grupo}, ${geral}, ${revogadoEm}::timestamptz)`)
   await liberar(vivo, a.base.grupoId, null)

@@ -2,7 +2,7 @@ import { after, afterEach, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { nomeDeTeste, semearContaBase, semearLoja, semearUsuario } from '@/test/semear-conta'
+import { cnpjDeTeste, nomeDeTeste, semearContaBase, semearLoja, semearUsuario } from '@/test/semear-conta'
 import { RENAVE_COMPLETO_FATURAMENTO_DIRETO } from '@/test/renave-completo'
 import { desligarLiberacao } from '@/test/semear-liberacao'
 import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
@@ -61,7 +61,7 @@ type OpcoesFixture = { uf?: string; aliquotaInterestadual?: string | null }
 
 async function fixture(rejected = false, rejectedPayload: unknown = {}, categoria = 'ciclomotor', opcoes: OpcoesFixture = {}) {
   const suffix = randomUUID()
-  const base = await semearContaBase(db, { prefixo: 'TR650', nome: suffix, cnpj: suffix })
+  const base = await semearContaBase(db, { prefixo: 'TR650', nome: suffix, cnpj: cnpjDeTeste() })
   const id = await semearUsuario(db, base, { papel: 'aux_adm', comConta: true })
   const accountUser = { id, papel: 'aux_adm', lojaId: base.lojaId, contaId: base.contaId, gruposAcesso: [] }
   const { cifrar } = await import('@/lib/cripto')

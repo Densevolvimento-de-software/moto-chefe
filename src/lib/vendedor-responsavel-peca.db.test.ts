@@ -6,7 +6,7 @@ import { after, afterEach, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { semearContaBase, semearGrupo, semearUsuario, type Base } from '@/test/semear-conta'
+import { type Base, cnpjDeTeste, semearContaBase, semearGrupo, semearUsuario } from '@/test/semear-conta'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) throw new Error('Use somente Postgres descartável local')
@@ -61,8 +61,8 @@ type Conta = Base & {
 // Conta nova por teste: o que o teste lê é só dele. Dois grupos na mesma Conta.
 async function novaConta(): Promise<Conta> {
   const suf = randomUUID()
-  const base = await semearContaBase(db, { prefixo: 'RP308', nome: suf, cnpj: suf })
-  const outro = await semearGrupo(db, base.contaId, { prefixo: 'RP308', nome: `${suf} outro`, cnpj: `${suf}-2` })
+  const base = await semearContaBase(db, { prefixo: 'RP308', nome: suf, cnpj: cnpjDeTeste() })
+  const outro = await semearGrupo(db, base.contaId, { prefixo: 'RP308', nome: `${suf} outro`, cnpj: cnpjDeTeste() })
   const baseOutro: Base = { ...base, ...outro }
   const peca = await pecasDaConta.inserirPeca(db, base.contaId, { nome: 'Retrovisor', valor: 50 })
   assert.equal(await saldos.definirSaldo(db, peca.id, base.lojaId, 10), true)

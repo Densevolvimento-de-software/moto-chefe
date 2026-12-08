@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { inArray, sql } from 'drizzle-orm'
 import { NextRequest } from 'next/server'
-import { apagarContasSemeadas, semearUsuario } from '@/test/semear-conta'
+import { apagarContasSemeadas, cnpjDeTeste, semearUsuario } from '@/test/semear-conta'
 import { mockAfterDaResposta } from '@/test/after-resposta'
 import { semearChaveDaApi, semearContaDaApi, semearLojaDaApi } from '@/test/api-leitura-semear'
 
@@ -414,38 +414,33 @@ test('mesmo CNPJ numa Conta não autorizada ou num grupo sem loja marcada: não 
   assert.ok(!texto.includes(q.grupoId) && !texto.includes(r.grupoId))
 })
 
-// Virada de página exatamente numa linha de empresa geral, com CNPJ vazio, curto e com letra. 498 linhas de loja
-// mais 3 gerais: a 500ª linha é a 2ª geral; a página seguinte começa na 3ª.
-const FORMAS_DE_CNPJ: [string, string, string][] = [
-  ['vazio', '', '2041-05'],
-  ['curto', '326', '2042-05'],
-  ['com letra', 'AB-12', '2043-05'],
-]
-for (const [nome, cnpj, mes] of FORMAS_DE_CNPJ) {
-  test(`CNPJ ${nome}: a linha da empresa geral sai e a página seguinte funciona na virada exatamente nela`, async () => {
-    const g = await grupoExtra(`V${mes.replace('-', '')}`, cnpj)
-    await db.insert(despesas).values([
-      ...Array.from({ length: 498 }, (_, i) => ({
-        grupoId: G.A.grupoId, lojaId: L.a1, usuarioId: G.A.usuarioId, categoria: `Cat${mes} ${String(i).padStart(3, '0')}`,
-        valor: '1', data: `${mes}-10`, formaPagamento: 'PIX', banco: 'Banco Sintético 326',
-      })),
-      ...['Geral 1', 'Geral 2', 'Geral 3'].map(categoriaGeral => ({
-        grupoId: g.grupoId, lojaId: null, usuarioId: g.usuarioId, categoria: `${categoriaGeral} ${mes}`,
-        valor: '2', data: `${mes}-10`, formaPagamento: 'PIX', banco: 'Banco Sintético 326',
-      })),
-    ])
-    const esperado = cnpj === '' ? null : cnpj
-    const primeira = await chamar(`?de=${mes}&ate=${mes}`)
-    assert.equal(primeira.status, 200)
-    assert.equal(primeira.corpo.despesas?.length, 500)
-    const ultima = primeira.corpo.despesas?.at(-1)
-    assert.equal(ultima?.loja, null)
-    assert.equal(ultima?.cnpj, esperado)
-    assert.equal(ultima?.categoria, `Geral 2 ${mes}`)
-    assert.ok(primeira.corpo.proximaPagina)
-    const segunda = await chamar(`?de=${mes}&ate=${mes}&cursor=${primeira.corpo.proximaPagina}`)
-    assert.equal(segunda.status, 200)
-    assert.deepEqual((segunda.corpo.despesas ?? []).map(l => [l.loja, l.cnpj, l.categoria]), [[null, esperado, `Geral 3 ${mes}`]])
-    assert.equal(segunda.corpo.proximaPagina, null)
-  })
-}
+// Virada de página exatamente numa linha de empresa geral, com CNPJ de 14 números. 498 linhas de loja
+// mais 3 gerais: a 500ª linha é a 2ª geral; a página seguinte começa na 3ª. Antes da 0227 o grupo também
+// podia ter CNPJ vazio, curto ou com letra; o banco recusa isso agora, então esses casos saíram.
+test('a linha da empresa geral sai e a página seguinte funciona na virada exatamente nela', async () => {
+  const mes = '2041-05'
+  const esperado = cnpjDeTeste()
+  const g = await grupoExtra(`V${mes.replace('-', '')}`, esperado)
+  await db.insert(despesas).values([
+    ...Array.from({ length: 498 }, (_, i) => ({
+      grupoId: G.A.grupoId, lojaId: L.a1, usuarioId: G.A.usuarioId, categoria: `Cat${mes} ${String(i).padStart(3, '0')}`,
+      valor: '1', data: `${mes}-10`, formaPagamento: 'PIX', banco: 'Banco Sintético 326',
+    })),
+    ...['Geral 1', 'Geral 2', 'Geral 3'].map(categoriaGeral => ({
+      grupoId: g.grupoId, lojaId: null, usuarioId: g.usuarioId, categoria: `${categoriaGeral} ${mes}`,
+      valor: '2', data: `${mes}-10`, formaPagamento: 'PIX', banco: 'Banco Sintético 326',
+    })),
+  ])
+  const primeira = await chamar(`?de=${mes}&ate=${mes}`)
+  assert.equal(primeira.status, 200)
+  assert.equal(primeira.corpo.despesas?.length, 500)
+  const ultima = primeira.corpo.despesas?.at(-1)
+  assert.equal(ultima?.loja, null)
+  assert.equal(ultima?.cnpj, esperado)
+  assert.equal(ultima?.categoria, `Geral 2 ${mes}`)
+  assert.ok(primeira.corpo.proximaPagina)
+  const segunda = await chamar(`?de=${mes}&ate=${mes}&cursor=${primeira.corpo.proximaPagina}`)
+  assert.equal(segunda.status, 200)
+  assert.deepEqual((segunda.corpo.despesas ?? []).map(l => [l.loja, l.cnpj, l.categoria]), [[null, esperado, `Geral 3 ${mes}`]])
+  assert.equal(segunda.corpo.proximaPagina, null)
+})
