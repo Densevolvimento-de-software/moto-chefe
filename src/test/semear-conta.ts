@@ -1,4 +1,5 @@
 import { sql } from 'drizzle-orm'
+import { randomInt } from 'node:crypto'
 
 /**
  * Parte comum da semente dos testes de banco: Conta, grupo, loja e usuários.
@@ -10,6 +11,9 @@ import { sql } from 'drizzle-orm'
  * tipado pelo que o helper usa (`execute`), que serve ao `Tx` de qualquer arquivo.
  */
 export type Executor = { execute(q: ReturnType<typeof sql>): Promise<unknown> }
+
+/** CNPJ de 14 números, único na prática; o banco recusa grupo com CNPJ fora de 14 números (0227). */
+export const cnpjDeTeste = (): string => String(randomInt(10 ** 13, 10 ** 14))
 
 export type Base = { prefixo: string; nome: string; contaId: string; grupoId: string; lojaId: string }
 

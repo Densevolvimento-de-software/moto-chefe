@@ -3,7 +3,7 @@
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { semearContaBase, type Base } from '@/test/semear-conta'
+import { type Base, cnpjDeTeste, semearContaBase } from '@/test/semear-conta'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -38,7 +38,7 @@ const BANCO_A = 'Banco A Empresas'
 const INICIO = new Date('2026-09-01T03:00:00.000Z')
 
 async function semearGrupo(tx: Tx, nome: string): Promise<Base> {
-  return semearContaBase(tx, { prefixo: 'OFD209', nome: `${nome}-${randomUUID()}`, cnpj: randomUUID() })
+  return semearContaBase(tx, { prefixo: 'OFD209', nome: `${nome}-${randomUUID()}`, cnpj: cnpjDeTeste() })
 }
 
 test('liberação do grupo A volta com banco e início; o grupo B não vê nada disso', async () => {

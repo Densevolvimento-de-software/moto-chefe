@@ -5,7 +5,7 @@ import { after, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { semearContaBase, semearGrupo, semearUsuario } from '@/test/semear-conta'
+import { cnpjDeTeste, semearContaBase, semearGrupo, semearUsuario } from '@/test/semear-conta'
 import { semearContaComAlvos, semearOs, semearVendaMoto, semearVendaPeca } from '@/test/semear-alvos-conciliacao'
 import { ALVO_TIPOS, type AlvoTipo } from '@/lib/conciliacao-alvo'
 import { VENDA_SEM_PIX_PARA_SALDO } from '@/lib/conciliacao-cartao'
@@ -49,7 +49,7 @@ const linhas = async (q: ReturnType<typeof sql>) => ((await db.execute(q)) as un
 
 async function semear() {
   const suf = randomUUID()
-  const base = await semearContaBase(db, { prefixo: 'CARTST', nome: suf, cnpj: suf })
+  const base = await semearContaBase(db, { prefixo: 'CARTST', nome: suf, cnpj: cnpjDeTeste() })
   const usuarioId = await semearUsuario(db, base, { papel: 'aux_adm' })
   const [modelo] = await linhas(sql`insert into modelos (marca, modelo, categoria, potencia_w, motor, velocidade_max)
     values ('M', ${'CARTST ' + suf}, 'autopropelido', '1000', 'hub', '32') returning id`)
@@ -213,7 +213,7 @@ test('guarda: vincular venda de moto, peça e OS da própria Conta grava só a c
 test('vincular alvo de outra Conta, de outro grupo da mesma Conta ou inexistente: a mesma frase por tipo e a linha não muda', async () => {
   const b = await semearContaComAlvos(db, 'CART129', PAGAMENTOS)
   const { a, linha } = await contaComLinha()
-  const g2 = await semearGrupo(db, a.contaId, { prefixo: 'CART129', nome: randomUUID(), cnpj: randomUUID() })
+  const g2 = await semearGrupo(db, a.contaId, { prefixo: 'CART129', nome: randomUUID(), cnpj: cnpjDeTeste() })
   const balcao2 = { ...a.balcao, lojaId: g2.lojaId }
   const doOutroGrupo: Record<AlvoTipo, string> = {
     moto: await semearVendaMoto(db, balcao2, PAGAMENTOS),

@@ -3,7 +3,7 @@ import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { apagarContasSemeadas, semearContaBase, semearGrupo, semearUsuario, type Base, type Executor } from '@/test/semear-conta'
+import { apagarContasSemeadas, type Base, cnpjDeTeste, type Executor, semearContaBase, semearGrupo, semearUsuario } from '@/test/semear-conta'
 import { desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
 import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
 
@@ -47,7 +47,7 @@ const PREFIXO = 'DOS840'
 const CHAVE = 'pendencias_checklist'
 
 async function semearConta(tx: Executor, nome: string) {
-  const base = await semearContaBase(tx, { prefixo: PREFIXO, nome, cnpj: randomUUID() })
+  const base = await semearContaBase(tx, { prefixo: PREFIXO, nome, cnpj: cnpjDeTeste() })
   const auxId = await semearUsuario(tx, base, { papel: 'aux_adm', rotulo: 'aux' })
   const modeloId = await idDe(tx, sql`insert into modelos (marca, modelo, categoria, potencia_w, motor, velocidade_max)
     values ('M', ${`${PREFIXO} ${randomUUID()}`}, 'autopropelido', '1000', 'hub', '32') returning id`)
@@ -112,7 +112,7 @@ test('admin_geral abre o dossiê de qualquer Conta', async () => {
 test('sócio de Conta com dois grupos abre o dossiê do outro grupo da mesma Conta', async () => {
   await emTransacaoDesfeita(async tx => {
     const a = await semearConta(tx, 'A')
-    const outro = await semearGrupo(tx, a.base.contaId, { prefixo: PREFIXO, nome: 'A2', cnpj: randomUUID() })
+    const outro = await semearGrupo(tx, a.base.contaId, { prefixo: PREFIXO, nome: 'A2', cnpj: cnpjDeTeste() })
     const docId = await semearDocumento(tx, a, outro)
     assert.equal((await dossieDoUsuario(socio(a, [a.base.grupoId, outro.grupoId]), docId, tx))?.doc.id, docId)
   })
@@ -145,7 +145,7 @@ test('aux_adm da própria loja não abre o dossiê com a liberação desligada, 
 
 test('aux_adm com sessão em grupo ligado não abre venda de loja de grupo desligado (vale a loja da venda)', async () => {
   const a = await contaGravada()
-  const outro = await semearGrupo(db, a.base.contaId, { prefixo: PREFIXO, nome: randomUUID(), cnpj: randomUUID() })
+  const outro = await semearGrupo(db, a.base.contaId, { prefixo: PREFIXO, nome: randomUUID(), cnpj: cnpjDeTeste() })
   await ligarLiberacao(db, CHAVE, 'escolhidos', [a.base.grupoId])
   const docId = await semearDocumento(db, a, outro)
   const aux = auxDaLoja(outro.lojaId, a.base.contaId, [a.base.grupoId])
@@ -154,7 +154,7 @@ test('aux_adm com sessão em grupo ligado não abre venda de loja de grupo desli
 
 test('aux_adm com sessão em grupo desligado abre venda de loja de grupo ligado (vale a loja da venda)', async () => {
   const a = await contaGravada()
-  const outro = await semearGrupo(db, a.base.contaId, { prefixo: PREFIXO, nome: randomUUID(), cnpj: randomUUID() })
+  const outro = await semearGrupo(db, a.base.contaId, { prefixo: PREFIXO, nome: randomUUID(), cnpj: cnpjDeTeste() })
   await ligarLiberacao(db, CHAVE, 'escolhidos', [a.base.grupoId])
   const docId = await semearDocumento(db, a)
   const aux = auxDaLoja(a.base.lojaId, a.base.contaId, [outro.grupoId])

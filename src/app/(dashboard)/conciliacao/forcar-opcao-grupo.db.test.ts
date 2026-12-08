@@ -5,7 +5,7 @@ import { after, afterEach, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { semearGrupo } from '@/test/semear-conta'
+import { cnpjDeTeste, semearGrupo } from '@/test/semear-conta'
 import { semearContaComAlvos, semearLinhaDaMaquininha, semearPixRecebido } from '@/test/semear-alvos-conciliacao'
 import { sessaoDe, type Sessao } from '@/test/sessao'
 import { COMPLETA_FORCADA, COMPLETA_FORCADA_PEDIR_A_GESTOR } from '@/lib/conciliacao-status'
@@ -96,7 +96,7 @@ async function linhaQueCompletaForcada(a: Awaited<ReturnType<typeof contaComOpca
 test('B1: grupo criado sem informar a opção fica com ela ligada (default true)', async () => {
   const suf = randomUUID()
   const a = await contaComOpcao(true)
-  const novo = await semearGrupo(db, a.contaId, { prefixo: 'FC220', nome: suf, cnpj: suf })
+  const novo = await semearGrupo(db, a.contaId, { prefixo: 'FC220', nome: suf, cnpj: cnpjDeTeste() })
   const [linha] = await execRows(sql`select aux_adm_pode_forcar_conciliacao as v from grupos where id = ${novo.grupoId}`) as { v: boolean }[]
   assert.equal(linha.v, true)
 })
@@ -194,7 +194,7 @@ test('B6d: aux_adm de grupo ligado recebe a frase que manda desfazer a forçada 
 test('B7 (guarda): aux_adm do grupo ligado não força registro do grupo desligado da mesma Conta: recusa como inexistente', async () => {
   const a = await contaComOpcao(false)
   const suf = randomUUID()
-  const ligado = await semearGrupo(db, a.contaId, { prefixo: 'FC220', nome: suf, cnpj: suf })
+  const ligado = await semearGrupo(db, a.contaId, { prefixo: 'FC220', nome: suf, cnpj: cnpjDeTeste() })
   await db.execute(sql`update grupos set aux_adm_pode_forcar_conciliacao = true where id = ${ligado.grupoId}`)
   usuario = sessao({ lojaId: ligado.lojaId, contaId: a.contaId }, 'aux_adm')
   for (const tipo of ALVOS) {

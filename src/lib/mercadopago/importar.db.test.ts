@@ -6,7 +6,7 @@ import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomInt, randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { semearContaBase, semearModelo, semearUsuario } from '@/test/semear-conta'
+import { cnpjDeTeste, semearContaBase, semearModelo, semearUsuario } from '@/test/semear-conta'
 import { semearVendaMoto, type Pagamentos } from '@/test/semear-alvos-conciliacao'
 import type { PagamentoMp } from './point'
 import credito3x from '@/test/mercadopago-sintetico/credito-3x.json'
@@ -42,7 +42,7 @@ const NO_DIA = '2026-11-10 12:00:00-03'
 
 async function semearConta(nome: string, { comCredencial = true } = {}) {
   const suf = randomUUID()
-  const base = await semearContaBase(db, { prefixo: 'MPIMP', nome: `${nome} ${suf}`, cnpj: suf })
+  const base = await semearContaBase(db, { prefixo: 'MPIMP', nome: `${nome} ${suf}`, cnpj: cnpjDeTeste() })
   const usuarioId = await semearUsuario(db, base, { papel: 'aux_adm' })
   const modeloId = await semearModelo(db, 'MPIMP ' + suf)
   const token = `TEST-token-${suf}`

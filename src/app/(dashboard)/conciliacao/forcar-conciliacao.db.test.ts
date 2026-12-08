@@ -5,7 +5,7 @@ import { after, afterEach, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { semearGrupo, semearLoja, type Base } from '@/test/semear-conta'
+import { type Base, cnpjDeTeste, semearGrupo, semearLoja } from '@/test/semear-conta'
 import { semearContaComAlvos, semearLinhaDaMaquininha, semearPixRecebido, semearVendaPeca, semearCustoPixDoGrupo } from '@/test/semear-alvos-conciliacao'
 import { ALVO_TIPOS } from '@/lib/conciliacao-alvo'
 import type { AlvoConciliacao } from './actions'
@@ -202,7 +202,7 @@ test('aux_adm força a venda de outra loja do mesmo grupo', async () => {
 test('admin_socio da mesma Conta com outro grupo ativo recebe a frase do inexistente e não grava', async () => {
   const { a, comoFicou } = await forcadoNaContaA()
   const suf = randomUUID()
-  const outroGrupo = await semearGrupo(db, a.contaId, { prefixo: 'FC79', nome: suf, cnpj: suf })
+  const outroGrupo = await semearGrupo(db, a.contaId, { prefixo: 'FC79', nome: suf, cnpj: cnpjDeTeste() })
   usuario = sessao(a, 'admin_socio', { lojaId: null, gruposAcesso: [a.grupoId, outroGrupo.grupoId] })
   grupoAtivoNoCookie = outroGrupo.grupoId
   await recusaComoInexistente('admin_socio no outro grupo da Conta', a, comoFicou)

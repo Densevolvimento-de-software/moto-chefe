@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
 import { extractText } from 'unpdf'
-import { semearContaBase, semearGrupo, semearUsuario } from '@/test/semear-conta'
+import { cnpjDeTeste, semearContaBase, semearGrupo, semearUsuario } from '@/test/semear-conta'
 import { CHAVE, XML } from '@/test/carta-pdf-sintetica'
 import { semearNotaDeCartas } from '@/test/semear-carta-correcao'
 
@@ -63,7 +63,7 @@ beforeEach(() => {
 
 async function conta(nome: string, { ambienteDoGrupo = 'Homologacao' } = {}) {
   const suf = randomUUID()
-  const base = await semearContaBase(db, { prefixo: 'CARTAPDF396', nome: `${nome} ${suf}`, cnpj: suf })
+  const base = await semearContaBase(db, { prefixo: 'CARTAPDF396', nome: `${nome} ${suf}`, cnpj: cnpjDeTeste() })
   const aux = await semearUsuario(db, base, { papel: 'aux_adm' })
   const vendedor = await semearUsuario(db, base, { papel: 'vendedor' })
   const socio = await semearUsuario(db, base, { papel: 'admin_socio' })
@@ -134,7 +134,7 @@ test('admin_socio com o cookie apontando o grupo da outra Conta continua sem ver
 // Aqui só a conferência de grupo decide: a Conta é a mesma, então o filtro de Conta da leitura deixa passar.
 test('aux_adm do grupo Y pede a carta do grupo X da MESMA Conta: 404 igual ao de id inexistente, sem chamar a NG', async () => {
   const a = await conta('A')
-  const y = await semearGrupo(db, a.contaId, { prefixo: 'CARTAPDF396', nome: `Y ${randomUUID()}`, cnpj: randomUUID() })
+  const y = await semearGrupo(db, a.contaId, { prefixo: 'CARTAPDF396', nome: `Y ${randomUUID()}`, cnpj: cnpjDeTeste() })
   const auxY = await semearUsuario(db, { ...a, grupoId: y.grupoId, lojaId: y.lojaId }, { papel: 'aux_adm', rotulo: 'auxY' })
   sessao = { id: auxY, papel: 'aux_adm', lojaId: y.lojaId, contaId: a.contaId, gruposAcesso: [], papeisExtras: [], modulosExtras: [] }
   const alheia = await baixar(await a.carta('autorizada'))

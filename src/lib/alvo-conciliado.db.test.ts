@@ -4,7 +4,7 @@ import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { semearContaBase, semearUsuario } from '@/test/semear-conta'
+import { cnpjDeTeste, semearContaBase, semearUsuario } from '@/test/semear-conta'
 import { semearOs } from '@/test/semear-alvos-conciliacao'
 
 const url = process.env.TEST_DATABASE_URL
@@ -24,7 +24,7 @@ const linhas = async (q: ReturnType<typeof sql>) => ((await db.execute(q)) as un
 
 async function vendaComLinha(status: string | null) {
   const suf = randomUUID()
-  const base = await semearContaBase(db, { prefixo: 'VPCONC', nome: suf, cnpj: suf })
+  const base = await semearContaBase(db, { prefixo: 'VPCONC', nome: suf, cnpj: cnpjDeTeste() })
   const usuarioId = await semearUsuario(db, base, { papel: 'aux_adm' })
   const [v] = await linhas(sql`insert into vendas_pecas (loja_id, vendedor_id, forma_pagamento, pagamentos, valor_total, data_venda)
     values (${base.lojaId}, ${usuarioId}, 'cartao_credito', '[]'::jsonb, 100, now()) returning id`)
