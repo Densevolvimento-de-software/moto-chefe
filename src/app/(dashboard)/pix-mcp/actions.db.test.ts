@@ -537,3 +537,17 @@ test('lançar no pedido um PIX com custo não mexe nas forçadas e diz quantas t
   assert.deepEqual(await pixDaVenda(), marca)
   assert.equal(Number((await custoDe(comCusto)).custo_pix), 6)
 })
+
+// A checagem de papel da action não é a única barreira: a função, chamada direto com o id (como faz a conciliação),
+// recusa a interna sem a permissão e a deixa como estava; com a permissão, solta.
+test('desvincular a interna pela função sem permissão: recusa e a marca fica; com permissão, solta', async () => {
+  const { desvincularPix } = await import('@/lib/pix-vinculo')
+  const a = await contaComNumeros()
+  usuario = await sessao(a, 'aux_adm')
+  const pix = await semearPixRecebido(db, a.grupoId, { valor: 300 })
+  assert.equal((await actions.lancarCorrespondenciaAction(pix, 'interna', '')).ok, true)
+  await assert.rejects(desvincularPix(pix, a.grupoId), { message: 'PIX não encontrado no grupo ativo' })
+  assert.equal((await vinculoDe(pix)).tipo_correspondencia, 'interna')
+  await desvincularPix(pix, a.grupoId, undefined, true)
+  assert.deepEqual(await vinculoDe(pix), LIVRE)
+})

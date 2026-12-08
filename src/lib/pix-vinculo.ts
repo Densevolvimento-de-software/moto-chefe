@@ -1,6 +1,6 @@
 // Ligar e soltar um PIX recebido do seu alvo (venda, OS, pedido ou venda de peça). As duas telas que
 // fazem isso, a conciliação da venda e a /pix-mcp, gravam por aqui: o PIX só no grupo dado, nunca por cima.
-import { and, eq, isNull } from 'drizzle-orm'
+import { and, eq, isNull, ne, or } from 'drizzle-orm'
 import { custoDoPixVinculado } from './custo-pix'
 import { custoPixTaxaDoGrupo } from './custo-pix-grupo'
 import { db } from './db'
@@ -71,14 +71,19 @@ export async function ehPixMarcadoComoInterno(pixId: string, grupoId: string): P
   return pix?.tipo === 'interna'
 }
 
-/** Desvincula o PIX do banco com a forçada parcial conferida na trava do alvo (vinculo-na-trava). */
-export async function desvincularPix(pixId: string, grupoId: string, fraseSeCompleta = COMPLETA_FORCADA): Promise<void> {
-  await desvincularNaTrava(pixDoBanco(pixId, grupoId), grupoId, fraseSeCompleta)
+// Interna não tem alvo, então alvo nulo não basta para dizer que o PIX está livre: sem a condição no `where`, quem
+// desvincula um PIX livre (com a checagem feita antes) solta a interna que o admin marcou no meio. Sem isto, a
+// função recusa a interna mesmo que a action não tenha checado.
+const naoInterna = or(isNull(pixRecebimentosMcp.tipoCorrespondencia), ne(pixRecebimentosMcp.tipoCorrespondencia, 'interna'))!
+
+/** Desvincula o PIX do banco com a forçada parcial conferida na trava do alvo (vinculo-na-trava). Interna só sai com `podeDesmarcarInterna`. */
+export async function desvincularPix(pixId: string, grupoId: string, fraseSeCompleta = COMPLETA_FORCADA, podeDesmarcarInterna = false): Promise<void> {
+  await desvincularNaTrava(pixDoBanco(pixId, grupoId, podeDesmarcarInterna ? undefined : naoInterna), grupoId, fraseSeCompleta)
 }
 
-/** Desfaz as forçadas parciais que este PIX completa e o solta (B2 da #92). Devolve o alvo, para revalidar as telas. */
+/** Desfaz as forçadas parciais que este PIX completa e o solta (B2 da #92). Devolve o alvo, para revalidar as telas. Interna não tem forçada. */
 export const desfazerForcadaEDesvincularPix = (pixId: string, grupoId: string, resumoVisto: unknown): Promise<AlvoConciliacao | null> =>
-  desfazerForcadaEDesvincular(pixDoBanco(pixId, grupoId), grupoId, resumoVisto)
+  desfazerForcadaEDesvincular(pixDoBanco(pixId, grupoId, naoInterna), grupoId, resumoVisto)
 
 /** O que a caixa da /pix-mcp mostra das forçadas parciais que este PIX completa; null se nenhuma (ou outra Conta). */
 export const forcadaQueOPixCompleta = (pixId: string, grupoId: string): Promise<ForcadaQueOPixCompleta | null> =>

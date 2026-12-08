@@ -55,9 +55,9 @@ function item(t: typeof pixRecebimentosMcp | typeof conciliacoesCartao, id: stri
   }
 }
 
-/** O PIX recebido do banco, no grupo. */
-export const pixDoBanco = (pixId: string, grupoId: string): ItemDoAlvo =>
-  item(pixRecebimentosMcp, pixId, pixDoGrupo(pixId, grupoId), PIX_NAO_ENCONTRADO, PIX_SOLTO)
+/** O PIX recebido do banco, no grupo. `extra` entra no mesmo `where` da leitura e da gravação. */
+export const pixDoBanco = (pixId: string, grupoId: string, extra?: SQL): ItemDoAlvo =>
+  item(pixRecebimentosMcp, pixId, and(pixDoGrupo(pixId, grupoId), extra)!, PIX_NAO_ENCONTRADO, PIX_SOLTO)
 
 /** A linha da conciliação de cartão, no grupo; estornada mantém o vínculo e recebe a frase de inexistente. */
 export const linhaDoCartao = (conciliacaoId: string, grupoId: string): ItemDoAlvo =>

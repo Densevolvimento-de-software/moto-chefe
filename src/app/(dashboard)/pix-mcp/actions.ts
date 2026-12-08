@@ -78,7 +78,7 @@ async function removerCorrespondencia(id: string) {
   // Desmarcar a transação interna devolve o PIX às vendas: mesma regra de quem marca. PIX de outra Conta não é lido aqui
   // e cai no "não encontrado" do desvincular.
   if (!podeMarcarTransacaoInterna(usuario.papel) && await ehPixMarcadoComoInterno(id, grupo.id)) throw new RecusaUsuario('Sem permissão')
-  await desvincularPix(id, grupo.id, await fraseCompletaForcadaDoGrupo(usuario.papel, grupo.id))
+  await desvincularPix(id, grupo.id, await fraseCompletaForcadaDoGrupo(usuario.papel, grupo.id), podeMarcarTransacaoInterna(usuario.papel))
   revalidatePath('/pix-mcp')
 }
 
