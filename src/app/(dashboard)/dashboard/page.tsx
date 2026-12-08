@@ -4,8 +4,7 @@ import { db } from '@/lib/db'
 import { usuarios, premiacaoFaixas, funcionariosConfig, vendas } from '@/lib/db/schema'
 import { eq, or, sql, count, lt, inArray } from 'drizzle-orm'
 import { getUsuarioLogado, temPapel } from '@/lib/auth'
-import { CHAVE_DASHBOARD_MECANICO_SEM_FATURAMENTO } from '@/lib/liberacao-gradual-lista'
-import { liberadaNaSessao } from '@/lib/liberacao-gradual-uso'
+import { ocultaFaturamentoDoMecanico } from './oculta-faturamento'
 import { listarLojasDoGrupoAtivo, listarLojaIdsDoGrupoAtivo, getGrupoAtivo } from '@/lib/grupo'
 import { contarPendenciasCartao } from '@/lib/queries/conciliacao-pendentes'
 import { listarUsuariosDoGrupo } from '@/lib/usuarios-do-grupo'
@@ -497,7 +496,7 @@ export default async function DashboardPage({
   const isVendedor = temPapel(usuario, 'vendedor')
   const isAuxAdm = usuario.papel === 'aux_adm'
   // Liberação gradual (ADR-0022): o mecânico de um grupo liberado não recebe o faturamento da loja no painel.
-  const ocultaFaturamento = usuario.papel === 'mecanico' && await liberadaNaSessao(usuario, CHAVE_DASHBOARD_MECANICO_SEM_FATURAMENTO)
+  const ocultaFaturamento = await ocultaFaturamentoDoMecanico(usuario)
 
   const deDefault = primeiroDiaDoMesBrt()
   const ateDefault = hoje
