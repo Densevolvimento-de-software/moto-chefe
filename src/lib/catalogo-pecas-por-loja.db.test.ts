@@ -50,7 +50,7 @@ type Cenario = {
   A: Base
   M: Base
   B: Base
-  auxL: string; auxM: string; socioM: string; geral: string; redeDeB: string
+  auxL: string; auxM: string; auxSemLoja: string; socioM: string; geral: string; redeDeB: string
   pecaSoL: string; pecaSoM: string; pecaDuas: string; pecaB: string
   pecaInativavelL: string; pecaInativavelDesligada: string
 }
@@ -72,6 +72,7 @@ async function semearCenario(): Promise<Cenario> {
       A, M, B,
       auxL: await semearUsuario(tx, A, { papel: 'aux_adm', rotulo: 'auxL' }),
       auxM: await semearUsuario(tx, M, { papel: 'aux_adm', rotulo: 'auxM' }),
+      auxSemLoja: await semearUsuario(tx, M, { papel: 'aux_adm', rotulo: 'auxSemLoja', semLoja: true, comGrupo: true }),
       socioM: await semearUsuario(tx, M, { papel: 'admin_socio', rotulo: 'socioM' }),
       geral: await semearUsuario(tx, A, { papel: 'admin_geral', rotulo: 'geral', semLoja: true, comGrupo: true }),
       redeDeB: await semearUsuario(tx, B, { papel: 'admin_rede', rotulo: 'redeB', semLoja: true, comConta: true }),
@@ -259,6 +260,21 @@ describe('catálogo por loja ligado (#641)', () => {
     comoDaLoja(c.A, 'aux_adm', c.auxL)
     assert.equal((await acoes.inativarPecaAction(c.pecaInativavelL)).ok, true, 'a própria loja L inativa o seu item')
     assert.equal(await ativoDaPeca(c.pecaInativavelL), false)
+  })
+
+  test('admin_socio de M, com loja pedida fora do grupo, não altera item só de L', async () => {
+    await ligarAsDuasLojas()
+    comoDaLoja(c.M, 'admin_socio', c.socioM)
+    assert.deepEqual(await acoes.atualizarPecaAction(c.pecaSoL, { nome: 'Pela loja de L', valor: 1, quantidadeEstoque: 0, lojaId: c.A.lojaId }),
+      { ok: false, erro: MENSAGEM_INEXISTENTE })
+    assert.equal(await nomeDaPeca(c.pecaSoL), 'Só L')
+  })
+
+  test('aux_adm sem loja não inativa item só de L', async () => {
+    await ligarAsDuasLojas()
+    sessao = sessaoDe(c.M, 'aux_adm', c.auxSemLoja, { lojaId: null, gruposAcesso: [c.M.grupoId] })
+    await assert.rejects(acoes.inativarPecaAction(c.pecaSoL), /Usuário sem loja associada/)
+    assert.equal(await ativoDaPeca(c.pecaSoL), true)
   })
 
   test('admin_geral e admin_rede alteram item com saldo no grupo ativo; item só de outro grupo recusa', async () => {

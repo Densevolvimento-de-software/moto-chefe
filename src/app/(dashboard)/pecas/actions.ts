@@ -71,8 +71,9 @@ async function donosDaPecaParaAlterar(usuario: Awaited<ReturnType<typeof getUsua
   if (usuario.papel === 'admin_geral' || usuario.papelReal === 'admin_rede') {
     return escopoDoCatalogo(await listarLojaIdsDoGrupoAtivo(usuario))
   }
+  // Sem loja do estoque (loja pedida fora do grupo, por exemplo), o escopo é o grupo ativo: sem isso, a Conta inteira.
   const lojaDoUsuario = await lojaDoEstoqueDoUsuario(usuario, pedida)
-  return escopoDoCatalogo(lojaDoUsuario ? [lojaDoUsuario] : [])
+  return escopoDoCatalogo(lojaDoUsuario ? [lojaDoUsuario] : await listarLojaIdsDoGrupoAtivo(usuario))
 }
 
 export async function listarPecasAction(params?: { apenasAtivos?: boolean }) {
