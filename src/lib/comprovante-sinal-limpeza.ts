@@ -1,8 +1,9 @@
 import { PASTA_COMPROVANTES_SINAL } from '@/lib/comprovante-sinal'
 import { PAGINA, listarTudo, type Armazem, type Objeto } from '@/lib/armazem-listagem'
 
-// O comprovante do sinal nasce no upload e só entra em demandas.comprovantesSinal ao fechar a demanda.
-// Arquivo de upload abandonado fica sem referência: este módulo apaga o que passou de 1 hora.
+// O comprovante do sinal entra em demandas.comprovantesSinal quando o sinal é marcado e sai quando a demanda
+// fecha (baixa, venda, reserva convertida ou cancelada) ou o sinal é desmarcado. O arquivo fica no bucket sem
+// referência; o mesmo vale para upload cuja gravação falhou. Este módulo apaga o órfão com mais de 1 hora.
 export const IDADE_MINIMA_ORFAO_MS = 60 * 60 * 1000
 
 const RAIZ = PASTA_COMPROVANTES_SINAL.replace(/\/$/, '')
