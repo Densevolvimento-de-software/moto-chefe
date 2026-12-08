@@ -2,6 +2,7 @@
  * Normaliza as respostas da API da fábrica para o formato de documento/item do MOVA e classifica
  * status. Funções puras: quem grava no banco é a sincronização por loja.
  */
+import { normalizar } from '../texto'
 import type { GarantiaApi, GarantiaResumoApi, PedidoApi, PedidoResumoApi } from './cliente'
 
 export type TipoDocumentoFabrica = 'compra' | 'garantia'
@@ -15,10 +16,8 @@ export type ItemDocumentoFabrica = {
   notaFiscal: string | null; descricao: string | null
 }
 
-// Minúsculo, sem acento, espaços simples. Acento quebrado da API (U+FFFD) passa como veio.
-export function statusChaveado(status: string): string {
-  return status.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim().replace(/\s+/g, ' ')
-}
+// Minúsculo, sem acento, espaços simples (mesma regra de @/lib/texto). Acento quebrado da API (U+FFFD) passa como veio.
+export const statusChaveado = normalizar
 
 export const chegou = (status: string): boolean => ['retirado', 'entregue'].includes(statusChaveado(status))
 export const cancelado = (status: string): boolean => ['cancelado', 'cancelada'].includes(statusChaveado(status))
