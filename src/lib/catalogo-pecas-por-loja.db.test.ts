@@ -50,7 +50,7 @@ type Cenario = {
   A: Base
   M: Base
   B: Base
-  auxL: string; auxM: string; auxSemLoja: string; socioM: string; geral: string; redeDeB: string
+  auxL: string; auxM: string; auxSemLoja: string; auxB: string; socioM: string; geral: string; redeDeB: string
   pecaSoL: string; pecaSoM: string; pecaDuas: string; pecaB: string
   pecaInativavelL: string; pecaInativavelDesligada: string
 }
@@ -73,6 +73,7 @@ async function semearCenario(): Promise<Cenario> {
       auxL: await semearUsuario(tx, A, { papel: 'aux_adm', rotulo: 'auxL' }),
       auxM: await semearUsuario(tx, M, { papel: 'aux_adm', rotulo: 'auxM' }),
       auxSemLoja: await semearUsuario(tx, M, { papel: 'aux_adm', rotulo: 'auxSemLoja', semLoja: true, comGrupo: true }),
+      auxB: await semearUsuario(tx, B, { papel: 'aux_adm', rotulo: 'auxB' }),
       socioM: await semearUsuario(tx, M, { papel: 'admin_socio', rotulo: 'socioM' }),
       geral: await semearUsuario(tx, A, { papel: 'admin_geral', rotulo: 'geral', semLoja: true, comGrupo: true }),
       redeDeB: await semearUsuario(tx, B, { papel: 'admin_rede', rotulo: 'redeB', semLoja: true, comConta: true }),
@@ -205,6 +206,7 @@ describe('catálogo por loja ligado (#641)', () => {
         linhas: [{ codigo: 'C1', nomeXml: 'SO L', quantidade: 1, custoUnitario: null, pecaId: c.pecaSoL }],
       })).then(() => null, (e: unknown) => e)
       assert.ok(erro instanceof entrada.EntradaPecasRecusada, 'entrada de item só de L é recusada')
+      assert.equal((erro as Error).message, 'SO L: peça não encontrada')
 
       await tx.transaction(t => entrada.gravarEntradaPecas(t, {
         lojaId: c.M.lojaId, usuario, nota: { ...NOTA, numero: '64101' },
@@ -313,7 +315,7 @@ describe('catálogo por loja ligado (#641)', () => {
     assert.ok(daB.includes(c.pecaB) && !daB.includes(c.pecaSoL) && !daB.includes(c.pecaDuas))
     const daLojaDeA = await idsDa(catalogo.listarPecas(db, quemDe('aux_adm', c.B.contaId), { lojaId: c.A.lojaId }))
     assert.ok(!daLojaDeA.includes(c.pecaSoL), 'loja da A não aparece para a Conta B')
-    comoDaLoja(c.B, 'aux_adm', c.auxM)
+    comoDaLoja(c.B, 'aux_adm', c.auxB)
     assert.deepEqual(await acoes.inativarPecaAction(c.pecaSoL), { ok: false, erro: MENSAGEM_INEXISTENTE })
   })
 })
