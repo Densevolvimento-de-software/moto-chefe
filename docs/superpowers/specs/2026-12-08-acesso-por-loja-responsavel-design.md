@@ -1,7 +1,7 @@
 # Acesso por loja responsável (admin_socio) e por grupo (admin_rede)
 
 **Data:** 2026-12-08
-**Status:** aprovada pelo Luis em 08/12/2026; F0 verificada (seção no fim). F1 parte 1 feita, sem commit: gate em `podeAgirNaLoja` e `podeEditarVendaDaLoja`, chave `acesso_loja_responsavel`, entrada de peça no helper único; testes em `src/lib/acesso-loja-responsavel.db.test.ts`. Pendente: gravações da decisão 9 (cada uma com teste vermelho antes), F2, F3, F4.
+**Status:** aprovada pelo Luis em 08/12/2026; F0 verificada (seção no fim). F1 parte 1 mesclada na `dev` (PR #618): gate em `podeAgirNaLoja` e `podeEditarVendaDaLoja`, chave `acesso_loja_responsavel`, entrada de peça no helper único; testes em `src/lib/acesso-loja-responsavel.db.test.ts`. Issue-mãe: #619 (milestone "Acesso por loja responsável"). Pendente: gravações da decisão 9 (cada uma com teste vermelho antes), F2, F3, F4.
 **Chave de liberação:** `acesso_loja_responsavel` (substitui `entrada_pecas_loja_propria`, que ainda não foi publicada)
 **Relacionado:** ADR-0018 (Conta acima do grupo), ADR-0019 (admin_rede, linha 20 atualizada em 07/12/2026), ADR-0022 (liberação gradual), `docs/superpowers/specs/2026-08-28-estoque-pecas-design.md`
 
@@ -99,7 +99,7 @@ Navegador (`webapp-testing`): seletor da tela de estoque por persona e entrada d
 - **F3:** entrada de moto, com a regra do Matriz e os testes.
 - **F4:** navegador ponta a ponta com as personas nos grupos de teste. Adendo ao ADR se o Luis aprovar.
 
-Cada PR cita `Refs #N`. Nenhuma issue é criada até aprovação.
+Cada PR cita `Refs #N`, com a issue da entrega ou #619 (issue-mãe). Issues das fases seguintes são criadas quando a spec for quebrada em tickets (`/to-tickets`).
 
 ## Fora de escopo
 
