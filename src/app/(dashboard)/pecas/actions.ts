@@ -78,9 +78,11 @@ async function donosDaPecaParaAlterar(usuario: Awaited<ReturnType<typeof getUsua
 
 export async function listarPecasAction(params?: { apenasAtivos?: boolean }) {
   const usuario = await verificarAcessoVenda()
+  const lojaIds = await listarLojaIdsDoGrupoAtivo(usuario)
   return listarPecas(db, await quemVePecas(usuario), {
     apenasAtivos: params?.apenasAtivos,
-    lojaId: await lojaDoEstoqueDoUsuario(usuario),
+    lojaId: lojaDoEstoque(usuario, lojaIds),
+    escopo: lojaIds,
   })
 }
 

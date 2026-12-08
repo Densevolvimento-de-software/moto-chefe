@@ -277,6 +277,13 @@ describe('catálogo por loja ligado (#641)', () => {
     assert.equal(await ativoDaPeca(c.pecaSoL), true)
   })
 
+  test('sem loja na tela (?estoque= de loja fora do grupo), lista só itens com saldo no grupo ativo', async () => {
+    await ligarAsDuasLojas()
+    const doGrupoM = await idsDa(catalogo.listarPecas(db, quemDe('admin_socio', c.A.contaId), { lojaId: null, escopo: [c.M.lojaId] }))
+    assert.ok(!doGrupoM.includes(c.pecaSoL), 'item só de L fica de fora da lista do grupo M')
+    assert.ok(doGrupoM.includes(c.pecaSoM) && doGrupoM.includes(c.pecaDuas), 'item com saldo na M aparece')
+  })
+
   test('admin_geral e admin_rede alteram item com saldo no grupo ativo; item só de outro grupo recusa', async () => {
     await ligarAsDuasLojas()
     grupoAtivo = c.A.grupoId

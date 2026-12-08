@@ -53,16 +53,25 @@ export async function daLoja(lojaId: string): Promise<SQL> {
   return sql`(${daContaDaLoja(lojaId)}) and (${comSaldoEm([lojaId])})`
 }
 
-/** `lojaId` é a loja cujo saldo aparece; sem loja, o saldo sai zero. */
+/**
+ * `lojaId` é a loja cujo saldo aparece; sem loja, o saldo sai zero. Sem loja, `escopo` (as lojas do grupo ativo) limita a
+ * lista às peças com saldo nelas, quando o catálogo por loja vale (#641); senão, a Conta inteira, como antes.
+ */
 export async function listarPecas(
   exec: Executor,
   quem: QuemVePecas,
-  opcoes?: { apenasAtivos?: boolean; lojaId?: string | null },
+  opcoes?: { apenasAtivos?: boolean; lojaId?: string | null; escopo?: readonly string[] },
 ) {
   const lojaId = opcoes?.lojaId ?? null
   const soDaLoja = lojaId && (await liberadaParaLoja(CHAVE_CATALOGO_PECAS_POR_LOJA, lojaId)) ? comSaldoEm([lojaId]) : undefined
+  const escopoDoGrupo = !lojaId && opcoes?.escopo ? await escopoDoCatalogo(opcoes.escopo) : null
   return comSaldoDaLoja(exec, lojaId)
-    .where(and(daConta(quem), soDaLoja, opcoes?.apenasAtivos ? eq(pecasCatalogo.ativo, true) : undefined))
+    .where(and(
+      daConta(quem),
+      soDaLoja,
+      escopoDoGrupo ? comSaldoEm(escopoDoGrupo) : undefined,
+      opcoes?.apenasAtivos ? eq(pecasCatalogo.ativo, true) : undefined,
+    ))
     .orderBy(asc(pecasCatalogo.nome))
 }
 

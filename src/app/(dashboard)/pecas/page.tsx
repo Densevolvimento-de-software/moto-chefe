@@ -58,7 +58,7 @@ export default async function PecasPage({
   const lojaEstoqueId = lojaDoEstoque(usuario, lojaIdsGrupo, params.estoque)
 
   const [pecas, lojasOpts, vendas] = await Promise.all([
-    contaDoGrupoAtivo(usuario).then(contaId => listarPecas(db, { papel: usuario.papel, contaId }, { lojaId: lojaEstoqueId })),
+    contaDoGrupoAtivo(usuario).then(contaId => listarPecas(db, { papel: usuario.papel, contaId }, { lojaId: lojaEstoqueId, escopo: lojaIdsGrupo })),
     listarLojasDoGrupoAtivo(usuario),
     podeVender
       ? listarVendasPecasAction({
