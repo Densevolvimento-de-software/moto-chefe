@@ -7,6 +7,7 @@ import { getUsuarioLogado } from '@/lib/auth'
 import { registrarAcaoSensivelSemFalhar } from '@/lib/log-acoes'
 import { registrarTrocaDeVendedor } from '@/lib/troca-vendedor-venda'
 import { db } from '@/lib/db'
+import { soltarComprovantesDaDemandaTx, soltarComprovantesDaReservaTx } from '@/lib/encerrar-comprovante-sinal'
 import { conferirMaquininhas, operadorasGravadas } from '@/lib/maquininhas'
 import { motos, modelos, modeloBlingCodigos, pedidosVenda, vendas, reservas, historicoEstoque, lancamentosCaixa, precificacao, configuracaoTaxas, usuarios, clientes, aprovacoesVenda, demandas, notasFiscaisSaida, nfeBlingArquivo } from '@/lib/db/schema'
 import { eq, and, isNull, isNotNull, notInArray, inArray, desc, sql } from 'drizzle-orm'
@@ -426,6 +427,7 @@ async function criarVendaTx(
     await tx.update(reservas)
       .set({ status: 'convertida' })
       .where(eq(reservas.id, reservaAtiva.id))
+    await soltarComprovantesDaReservaTx(tx, reservaAtiva.id)
   }
 
   // Vincular demanda (fluxo "vincular a demanda existente") → marca como atendida.
@@ -439,6 +441,7 @@ async function criarVendaTx(
         eq(demandas.status, 'aberta'),
         eq(demandas.lojaId, moto.lojaId),
       ))
+    await soltarComprovantesDaDemandaTx(tx, data.demandaVinculadaId, moto.lojaId)
   }
 
   // Moto fica em estoque com status 'vendida' até a NF de saída ser confirmada
@@ -1176,8 +1179,9 @@ async function registrarReserva(data: DadosReserva) {
     // Vincular demanda (fluxo "vincular a demanda existente") → marca como atendida.
     // Restringe à loja da moto e a demandas abertas — evita IDOR/corrida.
     if (data.demandaVinculadaId) {
+      // reservaId: o comprovante do sinal fica até a reserva virar venda ou ser cancelada.
       await tx.update(demandas)
-        .set({ status: 'atendida' })
+        .set({ status: 'atendida', reservaId })
         .where(and(
           eq(demandas.id, data.demandaVinculadaId),
           eq(demandas.status, 'aberta'),
@@ -1264,6 +1268,7 @@ async function cancelarReserva(reservaId: string, motivo: string) {
       .where(and(eq(reservas.id, reservaId), eq(reservas.status, 'ativa')))
       .returning({ id: reservas.id })
     if (cancelada.length === 0) throw new RecusaUsuario('A reserva mudou de estado. Recarregue a página.')
+    await soltarComprovantesDaReservaTx(tx, reservaId)
 
     // Uma moto não deveria ter duas reservas ativas, mas tem na base (o buraco
     // que este botão fecha). Enquanto sobrar outra, a moto continua reservada.
