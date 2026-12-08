@@ -33,8 +33,11 @@ after(async () => {
 // Chaves só de teste: o cliente falso decide pelo texto.
 const CHAVE_BOA = 'chave-falsa-boa-0123456789'
 const CHAVE_RECUSADA = 'chave-falsa-recusada-0123456789'
+const CHAVE_QUE_EXPLODE = 'chave-falsa-explode-0123456789'
 
 function criarClienteFalso(chave: string): ClienteFabricaApi {
+  // Falha que não é ErroFabricaApi, com a chave dentro da mensagem: o resultado não pode repeti-la.
+  if (chave === CHAVE_QUE_EXPLODE) throw new Error(`falha inesperada com ${chave}`)
   if (chave === CHAVE_RECUSADA) {
     return {
       listarPedidos: async () => { throw new ErroFabricaApi(401, 'Chave recusada pela fábrica (401)') },
@@ -97,6 +100,31 @@ test('loja inativa não é lida, mesmo com chave', async () => {
     await db.execute(sql`update lojas set ativa = false where id = ${conta.lojaId}`)
     assert.deepEqual(await sincronizarLojasFabricaApi([conta.lojaId], criarClienteFalso), [])
   } finally {
+    await apagarContasSemeadas(db, { contaIds: [conta.contaId], prefixo: 'FAPI5' })
+  }
+})
+
+test('loja que lança não para as outras e o erro é texto fixo, sem a chave', async () => {
+  const conta = await semearContaBase(db, { prefixo: 'FAPI5', nome: 'C', cnpj: '77777777000191' })
+  try {
+    const explode = await semearLoja(db, conta.grupoId, 'C1 explode FAPI5')
+    const seguinte = await semearLoja(db, conta.grupoId, 'C2 segue FAPI5')
+    await definirChave(explode, cifrarChave(CHAVE_QUE_EXPLODE))
+    await definirChave(seguinte, cifrarChave(CHAVE_BOA))
+    await definirChave(conta.lojaId, null)
+
+    const r = await sincronizarLojasFabricaApi([explode, seguinte], criarClienteFalso)
+    assert.equal(r.length, 2)
+    assert.equal(r[0].lojaId, explode)
+    assert.equal(r[0].status, 'erro')
+    assert.equal(r[0].erro, 'Erro ao ler a fábrica nesta loja')
+    assert.ok(!JSON.stringify(r).includes(CHAVE_QUE_EXPLODE))
+    assert.equal(r[1].lojaId, seguinte)
+    assert.equal(r[1].status, 'ok')
+  } finally {
+    await db.execute(sql`delete from fabrica_documento_itens where documento_id in (select id from fabrica_documentos where grupo_id = ${conta.grupoId})`)
+    await db.execute(sql`delete from fabrica_documentos where grupo_id = ${conta.grupoId}`)
+    await db.execute(sql`delete from fabrica_api_sync_loja where grupo_id = ${conta.grupoId}`)
     await apagarContasSemeadas(db, { contaIds: [conta.contaId], prefixo: 'FAPI5' })
   }
 })

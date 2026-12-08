@@ -19,6 +19,7 @@ export type ResultadoFabricaApiLoja = {
 }
 
 // Texto fixo: o erro de decifrar não pode levar o pacote da chave para a tela nem para o log.
+const ERRO_LER_LOJA = 'Erro ao ler a fábrica nesta loja'
 const ERRO_CHAVE_ILEGIVEL = 'Chave da API ilegível; cadastre de novo'
 
 export async function sincronizarLojasFabricaApi(
@@ -43,7 +44,6 @@ export async function sincronizarLojasFabricaApi(
     try {
       chave = lerChave(l.chave)
     } catch {
-      console.error(`fábrica API: chave ilegível em ${l.nome}`)
       resultado.push({ ...base, status: 'erro', erro: ERRO_CHAVE_ILEGIVEL, documentos: 0 })
       continue
     }
@@ -51,9 +51,15 @@ export async function sincronizarLojasFabricaApi(
       resultado.push({ ...base, status: 'sem_chave', documentos: 0 })
       continue
     }
-    const r = await sincronizarLojaFabricaApi(db, l.id, criarCliente(chave))
-    if (r.status === 'erro') console.error(`fábrica API: falha ao ler ${l.nome}:`, r.erro)
-    resultado.push({ ...base, status: r.status, ...(r.erro ? { erro: r.erro } : {}), documentos: r.documentos })
+    try {
+      const r = await sincronizarLojaFabricaApi(db, l.id, criarCliente(chave))
+      if (r.status === 'erro') console.error(`fábrica API: falha ao ler ${l.nome}:`, r.erro)
+      resultado.push({ ...base, status: r.status, ...(r.erro ? { erro: r.erro } : {}), documentos: r.documentos })
+    } catch {
+      // Uma loja que lança (banco, cliente) não pode parar as outras; texto fixo, nunca a mensagem do erro.
+      console.error(`fábrica API: falha ao ler ${l.nome}`)
+      resultado.push({ ...base, status: 'erro', erro: ERRO_LER_LOJA, documentos: 0 })
+    }
   }
   return resultado
 }
