@@ -1,23 +1,35 @@
 'use client'
+import { useState } from 'react'
 import { FileCheck, X } from 'lucide-react'
 import { Label } from '@/components/ui/label'
 import { MAX_COMPROVANTES_SINAL, recusaDosComprovantesSinal } from '@/lib/comprovante-sinal'
 import { recusaDoComprovante } from '@/lib/comprovante-caixa'
+import { comprimirImagem } from '@/lib/comprimir-imagem'
 
 type Props = { arquivos: File[]; onChange: (arquivos: File[]) => void }
 
 /**
  * Comprovantes do sinal da demanda (controlado). Cada escolha soma à lista; o servidor confere de novo com a
  * mesma regra (recusaDosComprovantesSinal). Visual do campo de comprovante do Novo lançamento de caixa.
+ * Fotos são comprimidas antes de entrar na lista (a soma tem teto de 4MB); enquanto isso o campo fica travado.
  */
 export function ComprovantesSinalCampo({ arquivos, onChange }: Props) {
+  const [comprimindo, setComprimindo] = useState(false)
   const recusa = arquivos.length > 0 ? recusaDosComprovantesSinal(arquivos) : null
 
-  function escolher(e: React.ChangeEvent<HTMLInputElement>) {
-    const novos = Array.from(e.target.files ?? [])
+  async function escolher(e: React.ChangeEvent<HTMLInputElement>) {
+    const escolhidos = Array.from(e.target.files ?? [])
     // Limpa o campo para a mesma foto poder ser escolhida de novo depois de removida.
     e.target.value = ''
-    if (novos.length > 0) onChange([...arquivos, ...novos])
+    if (escolhidos.length === 0) return
+    setComprimindo(true)
+    try {
+      // comprimirImagem não lança: na falha, devolve o original.
+      const novos = await Promise.all(escolhidos.map(comprimirImagem))
+      onChange([...arquivos, ...novos])
+    } finally {
+      setComprimindo(false)
+    }
   }
 
   return (
@@ -40,6 +52,7 @@ export function ComprovantesSinalCampo({ arquivos, onChange }: Props) {
             <button
               type="button"
               aria-label={`Remover ${arquivo.name}`}
+              disabled={comprimindo}
               onClick={() => onChange(arquivos.filter((_, j) => j !== i))}
               className={`${cor} hover:text-destructive p-0.5`}
             >
@@ -54,9 +67,11 @@ export function ComprovantesSinalCampo({ arquivos, onChange }: Props) {
           multiple
           accept="image/jpeg,image/png,image/webp,application/pdf"
           onChange={escolher}
-          className="block w-full text-sm text-muted-foreground file:mr-4 file:py-2 file:px-4 file:rounded-md file:border-0 file:text-sm file:font-medium file:bg-muted file:text-foreground hover:file:bg-border cursor-pointer"
+          disabled={comprimindo}
+          className="block w-full text-sm text-muted-foreground file:mr-4 file:py-2 file:px-4 file:rounded-md file:border-0 file:text-sm file:font-medium file:bg-muted file:text-foreground hover:file:bg-border cursor-pointer disabled:cursor-wait disabled:opacity-50"
         />
       )}
+      {comprimindo && <p className="text-xs text-muted-foreground">Preparando as fotos...</p>}
       {recusa && <p className="text-sm text-destructive">{recusa}</p>}
     </div>
   )

@@ -75,3 +75,36 @@ test('arquivo de tipo não aceito mostra a recusa do arquivo', async () => {
   assert.match(textoDaTela(), /nota\.txt/)
   assert.match(textoDaTela(), /Formato não suportado/)
 })
+
+test('foto escolhida sem canvas (jsdom): entra o original, sem compressão', async () => {
+  const { estado, escolher } = await montar()
+  const png = new File([new Uint8Array(2000)], 'pix.png', { type: 'image/png' })
+  await escolher([png])
+  assert.equal(estado.arquivos.length, 1)
+  assert.equal(estado.arquivos[0], png)
+})
+
+test('enquanto comprime: campo e remover travados; ao terminar, a foto entra e o campo destrava', async () => {
+  const { act } = await import('react')
+  const g = globalThis as Record<string, unknown>
+  let soltar: (e: Error) => void = () => {}
+  // A leitura da foto fica pendente; quando falha, a compressão devolve o original.
+  g.createImageBitmap = () => new Promise((_, rejeitar) => { soltar = rejeitar })
+  try {
+    const { estado, escolher, container } = await montar([pdf('a.pdf')])
+    const png = new File([new Uint8Array(2000)], 'pix.png', { type: 'image/png' })
+    await escolher([png])
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement
+    assert.equal(input.disabled, true)
+    assert.equal((container.querySelector('button[aria-label="Remover a.pdf"]') as HTMLButtonElement).disabled, true)
+    assert.match(textoDaTela(), /Preparando as fotos/)
+    assert.deepEqual(estado.arquivos.map(a => a.name), ['a.pdf'])
+
+    await act(async () => { soltar(new Error('imagem corrompida')) })
+    assert.deepEqual(estado.arquivos.map(a => a.name), ['a.pdf', 'pix.png'])
+    assert.equal(input.disabled, false)
+    assert.doesNotMatch(textoDaTela(), /Preparando as fotos/)
+  } finally {
+    delete g.createImageBitmap
+  }
+})
