@@ -8,6 +8,8 @@ import type { db } from '@/lib/db'
 import { grupos, historicoEstoque, lojas, motos, notasEntrada, pecasCatalogo, pecasVinculoFornecedor, usuarios } from '@/lib/db/schema'
 import { daLoja, inserirPeca, pecaUsavelNaLoja } from '@/lib/pecas-da-conta'
 import { moverSaldo } from '@/lib/estoque-pecas-loja'
+import { liberadaParaLoja } from '@/lib/liberacao-gradual'
+import { CHAVE_CATALOGO_PECAS_POR_LOJA } from '@/lib/liberacao-gradual-lista'
 import { podeAbrirRegistroDaLoja, podeAgirNaLoja } from '@/lib/acesso-registro'
 import { cnpjValido } from '@/lib/documento'
 import { somenteDigitos } from '@/lib/grupo-cnpj'
@@ -176,16 +178,24 @@ export type Conferencia = {
 }
 
 /**
- * Peça vinculada ao código do fornecedor, só se está na lista da loja. O vínculo é da Conta: com o catálogo
- * por loja (#641), pode apontar para peça de outra loja, que a gravação recusaria.
+ * Peças dos vínculos que a loja pode receber (#641). `null`: chave desligada, o vínculo vale como sempre. Ligada,
+ * só peça com saldo na loja (o critério de daLoja), e não só peça ativa: a gravação aceita peça inativa com saldo.
  */
+async function vinculosUsaveis(exec: Pick<typeof db, 'select'>, lojaId: string, pecaIds: string[]): Promise<Set<string> | null> {
+  if (!(await liberadaParaLoja(CHAVE_CATALOGO_PECAS_POR_LOJA, lojaId))) return null
+  if (!pecaIds.length) return new Set()
+  const linhas = await exec.select({ id: pecasCatalogo.id }).from(pecasCatalogo)
+    .where(and(inArray(pecasCatalogo.id, pecaIds), await daLoja(lojaId)))
+  return new Set(linhas.map(l => l.id))
+}
+
 function vinculoNaLista(
   vinculos: { codigo: string; nomeXml: string; pecaId: string }[],
-  pecas: { id: string }[],
+  usaveis: Set<string> | null,
   item: { codigo: string; nomeXml: string },
 ): string | undefined {
   const pecaId = vinculos.find(v => v.codigo === item.codigo && v.nomeXml === item.nomeXml)?.pecaId
-  return pecaId && pecas.some(p => p.id === pecaId) ? pecaId : undefined
+  return pecaId && (usaveis === null || usaveis.has(pecaId)) ? pecaId : undefined
 }
 
 const catalogoAtivoDaLoja = async (exec: Pick<typeof db, 'select'>, lojaId: string) =>
@@ -221,7 +231,8 @@ export async function carregarConferencia(
         inArray(pecasVinculoFornecedor.codigo, nota.itens.map(i => i.codigo)),
       ))
     : []
-  const sugestoes = nota.itens.map(i => vinculoNaLista(vinculos, pecas, i) ?? null)
+  const usaveis = await vinculosUsaveis(exec, lojaId, vinculos.map(v => v.pecaId))
+  const sugestoes = nota.itens.map(i => vinculoNaLista(vinculos, usaveis, i) ?? null)
 
   return { pecas, sugestoes, notaJaLancada: await notaJaLancadaNaConta(exec, contaId, nota) }
 }
@@ -280,8 +291,9 @@ export async function carregarConferenciaPlanilha(
         inArray(pecasVinculoFornecedor.codigo, planilha.itens.map(i => i.codigo)),
       ))
     : []
+  const usaveis = await vinculosUsaveis(exec, lojaId, vinculos.map(v => v.pecaId))
   const sugestoes = planilha.itens.map(i =>
-    vinculoNaLista(vinculos, pecas, i)
+    vinculoNaLista(vinculos, usaveis, i)
     ?? pecas.find(p => nomeComparavel(p.nome) === nomeComparavel(i.nomeXml))?.id
     ?? null)
 

@@ -3,8 +3,8 @@
 // grava e precisa desfazer roda em transação revertida. Cada loja fica no seu grupo (como no piloto): a liberação vale por grupo.
 import { after, before, beforeEach, describe, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { sql } from 'drizzle-orm'
-import { pecasVinculoFornecedor } from '@/lib/db/schema'
+import { eq, sql } from 'drizzle-orm'
+import { pecasCatalogo, pecasVinculoFornecedor } from '@/lib/db/schema'
 import { apagarContasSemeadas, semearContaBase, semearGrupo, semearUsuario, type Base } from '@/test/semear-conta'
 import { sessaoDe, type Sessao } from '@/test/sessao'
 import { desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
@@ -18,6 +18,8 @@ const CHAVE = 'catalogo_pecas_por_loja'
 const PREFIXO = 'CPL641'
 const MENSAGEM_INEXISTENTE = 'Peça não encontrada'
 const NOTA = { chaveAcesso: '6'.repeat(44), numero: '64100', fornecedorCnpj: '12345678000199' }
+// CNPJ com dígitos verificadores certos: a planilha só sugere pelo vínculo com CNPJ válido.
+const CNPJ_VALIDO = '11222333000181'
 const cnpjNovo = () => String(Math.floor(Math.random() * 1e14)).padStart(14, '0')
 
 let sessao: Sessao
@@ -295,5 +297,25 @@ describe('catálogo por loja desligado (#641): nada muda', () => {
     comoDaLoja(c.M, 'aux_adm', c.auxM)
     assert.equal((await acoes.inativarPecaAction(c.pecaInativavelDesligada)).ok, true)
     assert.equal(await ativoDaPeca(c.pecaInativavelDesligada), false)
+  })
+
+  test('com a chave desligada, vínculo para peça inativa continua sugerido, na nota e na planilha', async () => {
+    const usuario = { id: c.auxL, papel: 'aux_adm', lojaId: c.A.lojaId, gruposAcesso: null, contaId: c.A.contaId }
+    await emTransacaoDesfeita(async tx => {
+      const { id: inativa } = await catalogo.inserirPeca(tx, c.A.contaId, { nome: 'Inativa vinculada', valor: 10 })
+      await tx.update(pecasCatalogo).set({ ativo: false }).where(eq(pecasCatalogo.id, inativa))
+      await saldos.definirSaldo(tx, inativa, c.A.lojaId, 1)
+      await tx.insert(pecasVinculoFornecedor).values({
+        contaId: c.A.contaId, fornecedorCnpj: CNPJ_VALIDO, codigo: 'VI1', nomeXml: 'VINC INATIVA', pecaId: inativa,
+      })
+      const nota = await entrada.carregarConferencia(tx, usuario, c.A.lojaId, {
+        ...NOTA, fornecedorCnpj: CNPJ_VALIDO, itens: [{ codigo: 'VI1', nomeXml: 'VINC INATIVA' }],
+      })
+      assert.deepEqual(nota?.sugestoes, [inativa])
+      const planilha = await entrada.carregarConferenciaPlanilha(tx, usuario, c.A.lojaId, {
+        fornecedorCnpj: CNPJ_VALIDO, itens: [{ codigo: 'VI1', nomeXml: 'VINC INATIVA', quantidade: 1, custoUnitario: null }],
+      })
+      assert.deepEqual(planilha?.sugestoes, [inativa])
+    })
   })
 })
