@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  arquivosDoFormData, caminhoDoComprovanteSinal, MAX_COMPROVANTES_SINAL, PASTA_COMPROVANTES_SINAL,
+  arquivosDoFormData, caminhoDoComprovanteSinal, LIMITE_TOTAL_COMPROVANTES_SINAL, MAX_COMPROVANTES_SINAL, PASTA_COMPROVANTES_SINAL,
   recusaDosComprovantesSinal,
 } from './comprovante-sinal'
 
@@ -25,6 +25,16 @@ test('arquivo de formato inválido: devolve a recusa do comprovante', () => {
 
 test('dois válidos: sem recusa', () => {
   assert.equal(recusaDosComprovantesSinal([ok, { type: 'application/pdf', size: 5 }]), null)
+})
+
+test('soma dos arquivos acima de 4MB: recusa pelo total; exatamente 4MB passa', () => {
+  assert.equal(LIMITE_TOTAL_COMPROVANTES_SINAL, 4 * 1024 * 1024)
+  const metade = { type: 'image/jpeg', size: LIMITE_TOTAL_COMPROVANTES_SINAL / 2 }
+  assert.equal(recusaDosComprovantesSinal([metade, metade]), null)
+  assert.equal(
+    recusaDosComprovantesSinal([metade, metade, { type: 'application/pdf', size: 1 }]),
+    'Os comprovantes somam mais de 4MB. Envie menos arquivos ou fotos menores.',
+  )
 })
 
 test('caminho leva pasta de demandas, grupo e extensão', () => {
