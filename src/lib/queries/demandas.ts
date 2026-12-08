@@ -20,7 +20,6 @@ export async function buscarDemandaParaRecibo(id: string) {
       pagamentos: demandas.pagamentos,
       sinalRecebido: demandas.sinalRecebido,
       sinalRecebidoEm: demandas.sinalRecebidoEm,
-      qtdComprovantes: qtdComprovantesSinal,
       criadoEm: demandas.criadoEm,
       lojaId: demandas.lojaId,
       lojaNome: lojas.nome,
