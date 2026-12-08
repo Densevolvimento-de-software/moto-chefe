@@ -16,6 +16,7 @@ import { alterarTransferenciaEntreGrupos } from '@/lib/transferencia-grupos'
 import { count } from 'drizzle-orm'
 import { acao, RecusaUsuario, type ResultadoAction } from '@/lib/resultado-action'
 import { ehUuid } from '@/lib/uuid'
+import { cnpjTem14Digitos } from '@/lib/grupo-cnpj'
 import {
   aplicarCredencialMp, conferirCredencialMp, credencialMpParaTela, DEPENDENCIAS_CREDENCIAL_MP,
 } from '@/lib/mercadopago/credencial'
@@ -113,6 +114,8 @@ function cifrarChaveMcp(dados: GrupoInput): string | null | undefined {
 function exigirNomeECnpj(dados: Pick<GrupoInput, 'nome' | 'cnpj'>) {
   if (!dados.nome.trim()) throw new RecusaUsuario('Nome obrigatório')
   if (!dados.cnpj.trim()) throw new RecusaUsuario('CNPJ obrigatório')
+  // O banco também recusa (0227); a frase aqui é a que a tela mostra, com o motivo.
+  if (!cnpjTem14Digitos(dados.cnpj)) throw new RecusaUsuario('CNPJ precisa ter 14 números (com ou sem pontos, barra e traço).')
 }
 
 // Sem o Mercado Pago: o campo só existe no Editar Grupo (decisão do Luis, #51).
