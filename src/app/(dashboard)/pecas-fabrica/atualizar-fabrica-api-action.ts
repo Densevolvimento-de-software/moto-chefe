@@ -4,7 +4,7 @@ import { getUsuarioLogado } from '@/lib/auth'
 import { db } from '@/lib/db'
 import { lojas } from '@/lib/db/schema'
 import { getGrupoAtivo } from '@/lib/grupo'
-import { lojasDoEscopoDoUsuario, podeAtualizarFabricaApi } from '@/lib/fabrica-api/escopo-e-formulario'
+import { lojasDoEscopo, PAPEIS_FABRICA } from '@/lib/fabrica-contas'
 import { sincronizarLojasFabricaApi, type ResultadoFabricaApiLoja } from '@/lib/fabrica-api/por-loja'
 
 /**
@@ -13,10 +13,10 @@ import { sincronizarLojasFabricaApi, type ResultadoFabricaApiLoja } from '@/lib/
  */
 export async function atualizarFabricaApiAction(): Promise<ResultadoFabricaApiLoja[]> {
   const u = await getUsuarioLogado()
-  if (!podeAtualizarFabricaApi(u.papel)) throw new Error('Sem permissão')
+  if (!PAPEIS_FABRICA.includes(u.papel)) throw new Error('Sem permissão')
 
   const grupo = await getGrupoAtivo(u)
   const doGrupo = await db.select({ id: lojas.id }).from(lojas)
     .where(and(eq(lojas.grupoId, grupo.id), eq(lojas.ativa, true)))
-  return sincronizarLojasFabricaApi(lojasDoEscopoDoUsuario(u, doGrupo))
+  return sincronizarLojasFabricaApi(lojasDoEscopo(u, doGrupo).map(l => l.id))
 }

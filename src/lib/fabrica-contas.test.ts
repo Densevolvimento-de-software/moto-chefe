@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { filtrarContasDoUsuario, lojaDaContaDaGarantia, type LojaCredencial } from './fabrica-contas'
+import { filtrarContasDoUsuario, lojasDoEscopo, PAPEIS_FABRICA, lojaDaContaDaGarantia, type LojaCredencial } from './fabrica-contas'
 
 const LOJAS: LojaCredencial[] = [
   { id: 'l1', nome: 'Pouso Alegre', fabricaEmail: 'pouso@x.com',    fabricaSenha: 's' },
@@ -75,4 +75,17 @@ test('garantia sem conta marcada sincroniza pela conta da própria loja', () => 
 
 test('pedido antigo de Varginha sincroniza pela conta velha, não pela de Varginha', () => {
   assert.equal(lojaDaContaDaGarantia({ lojaId: 'l2', fabricaContaLojaId: 'l1' }), 'l1')
+})
+
+test('lojasDoEscopo: admin e sócio ficam com o grupo todo; aux_adm só com a própria loja', () => {
+  const l = [{ id: 'l1' }, { id: 'l2' }, { id: 'l3' }]
+  assert.deepEqual(lojasDoEscopo({ papel: 'admin_geral', lojaId: null }, l).map(x => x.id), ['l1', 'l2', 'l3'])
+  assert.deepEqual(lojasDoEscopo({ papel: 'admin_socio', lojaId: 'l1' }, l).map(x => x.id), ['l1', 'l2', 'l3'])
+  assert.deepEqual(lojasDoEscopo({ papel: 'aux_adm', lojaId: 'l2' }, l).map(x => x.id), ['l2'])
+  assert.deepEqual(lojasDoEscopo({ papel: 'aux_adm', lojaId: null }, l), [])
+  assert.deepEqual(lojasDoEscopo({ papel: 'aux_adm', lojaId: 'outra' }, l), [])
+})
+
+test('PAPEIS_FABRICA: sócios e quem opera a loja', () => {
+  assert.deepEqual(PAPEIS_FABRICA, ['admin_geral', 'admin_socio', 'aux_adm'])
 })
