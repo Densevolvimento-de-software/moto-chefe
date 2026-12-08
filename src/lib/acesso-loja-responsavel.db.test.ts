@@ -142,3 +142,10 @@ test('liberação ligada: sócio lê OS, comprovante e impressão de outra loja 
   assert.equal(await osDoUsuario(c.aux, osId, db, 'ler'), null, 'aux não lê a OS da outra loja')
   assert.equal(await lancamentoCaixaDoUsuario(c.aux, { id: lancamentoId }, db, 'ler'), null, 'aux não lê o lançamento da outra loja')
 })
+
+test('liberação ligada: sócio não age na própria loja se o grupo dela está desativado (como hoje)', async () => {
+  const c = await cenario()
+  await db.execute(sql`update grupos set ativo = false where id = ${c.a.grupoId}`)
+  await ligarLiberacao(db, CHAVE, 'escolhidos', [c.a.grupoId])
+  assert.equal(await acesso.podeAgirNaLoja(c.socio, c.a.lojaId), false, 'sócio na própria loja de grupo desativado não age')
+})

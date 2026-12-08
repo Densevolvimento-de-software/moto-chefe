@@ -53,10 +53,13 @@ export type UsuarioDeAcesso = {
 export type RegraDeHoje = 'agir' | 'grupo'
 
 // Regra nova (acesso_loja_responsavel): admin_rede e admin_geral no grupo que veem; os demais só na própria loja.
-// Sócio sem loja não age em nenhuma (spec, decisão 3).
+// Sócio sem loja não age em nenhuma (spec, decisão 3). O sócio na própria loja mantém a recusa de grupo inativo
+// que a regra de hoje já tem (podeAbrirRegistroDaLoja).
 async function agirPelaResponsabilidade(usuario: UsuarioDeAcesso, lojaId: string, exec: Executor): Promise<boolean> {
   const respondePeloGrupo = (usuario.papelReal ?? usuario.papel) === 'admin_rede' || usuario.papel === 'admin_geral'
-  return respondePeloGrupo ? podeAbrirRegistroDaLoja(usuario, lojaId, exec) : usuario.lojaId === lojaId
+  if (respondePeloGrupo) return podeAbrirRegistroDaLoja(usuario, lojaId, exec)
+  if (usuario.lojaId !== lojaId) return false
+  return usuario.papel === 'admin_socio' ? podeAbrirRegistroDaLoja(usuario, lojaId, exec) : true
 }
 
 async function agirPelaRegraDeHoje(usuario: UsuarioDeAcesso, lojaId: string, exec: Executor, hoje: RegraDeHoje): Promise<boolean> {
