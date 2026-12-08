@@ -168,10 +168,19 @@ function ComprovantesSinalLinks({ demandaId, qtd }: { demandaId: string; qtd: nu
 
   async function abrir(indice: number) {
     setAbrindo(indice)
+    // A aba abre ANTES do await (padrão de meus-holerites.tsx): window.open depois da promise já não é
+    // gesto do usuário e o bloqueador de pop-up (Safari/iOS) barra.
+    const aba = window.open('', '_blank')
     try {
       const url = await linkComprovanteSinalAction(demandaId, indice)
-      window.open(url, '_blank', 'noopener,noreferrer')
+      if (aba) {
+        aba.opener = null
+        aba.location.href = url
+      } else {
+        window.location.href = url
+      }
     } catch (e: unknown) {
+      aba?.close()
       toast.error(e instanceof Error ? e.message : 'Erro ao abrir o comprovante')
     } finally {
       setAbrindo(null)

@@ -163,7 +163,7 @@ export function NovaDemandaForm({ lojas, lojaIdFixa, modelos, cores }: Props) {
         <input
           type="checkbox"
           checked={sinalRecebido}
-          onChange={e => setSinalRecebido(e.target.checked)}
+          onChange={e => { setSinalRecebido(e.target.checked); if (!e.target.checked) setComprovantes([]) }}
           className="rounded border-input"
         />
         Já recebi um sinal / recebimento prévio do cliente

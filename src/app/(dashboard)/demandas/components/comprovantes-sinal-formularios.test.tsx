@@ -133,12 +133,17 @@ async function montarLinha(qtdComprovantes: number) {
   const { MarcarSinalButton } = await import('./marcar-sinal-button')
   const t = await montarDialogo(MarcarSinalButton, { demandaId: 'dem-1', sinalRecebido: true, valorSinal: '100.00', qtdComprovantes, isAdmin: false })
   montados.push(t.desmontar)
-  const abertas: unknown[] = []
-  const g = window as unknown as { open: (u: string) => void }
+  // Aba falsa: registra com que argumentos abriu, para onde foi depois e se fechou.
+  const abas: { args: unknown[]; opener: unknown; location: { href: string }; fechada: boolean; close: () => void }[] = []
+  const g = window as unknown as { open: (...a: unknown[]) => unknown }
   const antes = g.open
-  g.open = (u: string) => { abertas.push(u) }
+  g.open = (...args: unknown[]) => {
+    const aba = { args, opener: window as unknown, location: { href: '' }, fechada: false, close() { aba.fechada = true } }
+    abas.push(aba)
+    return aba
+  }
   montados.push(async () => { g.open = antes })
-  return { ...t, abertas }
+  return { ...t, abas }
 }
 
 test('linha com sinal e 1 comprovante: "Comprovante" abre o link assinado do índice 0', async () => {
@@ -148,7 +153,11 @@ test('linha com sinal e 1 comprovante: "Comprovante" abre o link assinado do ín
   assert.equal((link.textContent ?? '').trim(), 'Comprovante')
   await t.act(async () => { await clicar(link); await esperar(20) })
   assert.deepEqual(linkComprovante.mock.calls.map(c => c.arguments), [['dem-1', 0]])
-  assert.deepEqual(t.abertas, ['https://storage.invalid/assinado-0'])
+  assert.equal(t.abas.length, 1)
+  assert.deepEqual(t.abas[0].args, ['', '_blank'], 'a aba abre vazia, no clique, antes do await')
+  assert.equal(t.abas[0].location.href, 'https://storage.invalid/assinado-0', 'o link assinado vai para a aba já aberta')
+  assert.equal(t.abas[0].opener, null)
+  assert.equal(t.abas[0].fechada, false)
 })
 
 test('linha com 3 comprovantes: "Comprovantes (3)" mostra 1, 2, 3 e cada um abre o seu', async () => {
@@ -158,7 +167,8 @@ test('linha com 3 comprovantes: "Comprovantes (3)" mostra 1, 2, 3 e cada um abre
   assert.ok(dois, 'link do 2º comprovante')
   await t.act(async () => { await clicar(dois); await esperar(20) })
   assert.deepEqual(linkComprovante.mock.calls.map(c => c.arguments), [['dem-1', 1]])
-  assert.deepEqual(t.abertas, ['https://storage.invalid/assinado-1'])
+  assert.equal(t.abas.length, 1)
+  assert.equal(t.abas[0].location.href, 'https://storage.invalid/assinado-1')
 })
 
 test('linha sem comprovante (sinal antigo): não mostra link de comprovante', async () => {
@@ -167,11 +177,24 @@ test('linha sem comprovante (sinal antigo): não mostra link de comprovante', as
   assert.doesNotMatch(textoDaTela(), /Comprovante/)
 })
 
-test('erro ao gerar o link vira toast.error e não abre janela', async () => {
+test('erro ao gerar o link fecha a aba aberta no clique e vira toast.error', async () => {
   const t = await montarLinha(1)
   linkComprovante.mock.mockImplementationOnce(async () => { throw new Error('Comprovante não encontrado') })
   await t.act(async () => { await clicar(botaoQueComeca('Comprovante')); await esperar(20) })
   assert.equal(linkComprovante.mock.calls.length, 1)
-  assert.deepEqual(t.abertas, [])
+  assert.equal(t.abas.length, 1)
+  assert.equal(t.abas[0].fechada, true, 'a aba pré-aberta fecha')
+  assert.equal(t.abas[0].location.href, '')
   assert.deepEqual(erros, ['Comprovante não encontrado'])
+})
+
+test('Nova demanda: desmarcar "Já recebi um sinal" descarta os comprovantes escolhidos', async () => {
+  const t = await montarNovaDemanda()
+  const caixaDoSinal = () => document.querySelector('input[type="checkbox"]')
+  await t.act(async () => { clicar(caixaDoSinal()) })
+  await anexar([pdf('pix.pdf')])
+  assert.ok(document.querySelector('button[aria-label="Remover pix.pdf"]'))
+  await t.act(async () => { clicar(caixaDoSinal()) })
+  await t.act(async () => { clicar(caixaDoSinal()) })
+  assert.equal(document.querySelector('button[aria-label="Remover pix.pdf"]'), null)
 })
