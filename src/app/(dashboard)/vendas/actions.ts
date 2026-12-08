@@ -434,14 +434,16 @@ async function criarVendaTx(
   // Restringe à loja da moto e a demandas ainda abertas — evita IDOR (marcar
   // demanda de outra loja) e corrida (revincular uma já atendida).
   if (data.demandaVinculadaId) {
-    await tx.update(demandas)
+    const vinculada = await tx.update(demandas)
       .set({ status: 'atendida', vendaId: venda.id })
       .where(and(
         eq(demandas.id, data.demandaVinculadaId),
         eq(demandas.status, 'aberta'),
         eq(demandas.lojaId, moto.lojaId),
       ))
-    await soltarComprovantesDaDemandaTx(tx, data.demandaVinculadaId, moto.lojaId)
+      .returning({ id: demandas.id })
+    // Só a demanda que esta venda de fato atendeu: uma já atendida por reserva guarda o comprovante até a venda dela.
+    if (vinculada.length > 0) await soltarComprovantesDaDemandaTx(tx, data.demandaVinculadaId, moto.lojaId)
   }
 
   // Moto fica em estoque com status 'vendida' até a NF de saída ser confirmada

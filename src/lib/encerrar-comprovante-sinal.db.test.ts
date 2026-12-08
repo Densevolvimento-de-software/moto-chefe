@@ -124,6 +124,20 @@ test('reserva com a demanda vinculada: grava reserva_id e mantém os comprovante
   assert.deepEqual(await demanda(d.id), { status: 'atendida', comprovantes: d.caminhos, reservaId, vendaId: null })
 })
 
+test('venda de outra moto com o id de demanda já atendida por reserva ativa: a demanda guarda comprovantes e reserva_id', async () => {
+  const c = await novaConta()
+  const motoReservada = await novaMoto(c)
+  const outraMoto = await novaMoto(c)
+  const d = await demandaComComprovante(c)
+  entrarComo(c, 'vendedor')
+  ok(await reservar(motoReservada, d.id), 'reserva')
+  const reservaId = await reservaDa(motoReservada)
+  // Aba velha ou pedido forjado: a venda manda o id da demanda que a reserva já atendeu.
+  ok(await vender(c, outraMoto, d.id), 'venda da outra moto')
+  assert.deepEqual(await demanda(d.id), { status: 'atendida', comprovantes: d.caminhos, reservaId, vendaId: null })
+  assert.equal(await reservaDa(motoReservada), reservaId)
+})
+
 test('venda direta converte a reserva (criarVendaTx): os comprovantes da demanda da reserva saem', async () => {
   const c = await novaConta()
   const moto = await novaMoto(c)
