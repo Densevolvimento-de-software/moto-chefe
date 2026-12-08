@@ -107,7 +107,7 @@ test('linha de base marca o que já chegou e não lê o detalhe', async () => {
   })
 })
 
-test('segunda leitura não refaz a linha de base nem duplica', async () => {
+test('segunda leitura não refaz a linha de base, relê só os abertos e não duplica', async () => {
   await emTransacaoDesfeita(async tx => {
     const s = await semear(tx)
     await sincronizarLojaFabricaApi(tx, s.x, clienteFalso())
@@ -117,8 +117,9 @@ test('segunda leitura não refaz a linha de base nem duplica', async () => {
     const r = await sincronizarLojaFabricaApi(tx, s.x, cliente)
     assert.equal(r.status, 'ok')
     assert.equal(r.linhaDeBase, false)
-    assert.equal(r.detalhesLidos, 0)
-    assert.deepEqual(cliente.chamadas, [])
+    // Só os documentos em aberto são relidos; os que já chegaram não.
+    assert.equal(r.detalhesLidos, 2)
+    assert.deepEqual(cliente.chamadas.sort(), ['garantia:50315', 'pedido:36798'])
     const depois = await docs(tx, [s.x])
     assert.deepEqual(depois.map(d => ({ ...d })), antes.map(d => ({ ...d })))
     const [{ visto: vistoDepois }] = await linhas(tx, sql`select visto_em as visto from fabrica_documentos where loja_id = ${s.x} and numero = 34059`)
@@ -139,7 +140,8 @@ test('documento que chega depois da linha de base entra com itens', async () => 
     const cliente = clienteFalso(novo)
     const r = await sincronizarLojaFabricaApi(tx, s.x, cliente)
     assert.equal(r.linhaDeBase, false)
-    assert.deepEqual(cliente.chamadas, ['pedido:36798'])
+    // 36798 mudou de status; 50315 segue aberta e também é relida. 34059 e 47391 (anteriores) não.
+    assert.deepEqual(cliente.chamadas.sort(), ['garantia:50315', 'pedido:36798'])
     const rows = await docs(tx, [s.x])
     const d = doc(rows, s.x, 'compra', 36798)
     assert.equal(d.status, 'Retirado')

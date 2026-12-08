@@ -21,8 +21,18 @@ test('depois da linha de base: documento novo lê o detalhe, mesmo já entregue'
   assert.deepEqual(decidirLeitura(null, 'Entregue', false), { anteriorAIntegracao: false, lerDetalhe: true })
 })
 
-test('status igual e detalhe já lido: não lê de novo', () => {
-  assert.deepEqual(decidirLeitura(gravado(), 'Aguardando Pagamento', false), { anteriorAIntegracao: false, lerDetalhe: false })
+test('documento em aberto, status igual e detalhe já lido: relê o detalhe', () => {
+  assert.deepEqual(decidirLeitura(gravado(), 'Aguardando Pagamento', false), { anteriorAIntegracao: false, lerDetalhe: true })
+})
+
+test('documento que chegou ou foi cancelado, status igual e detalhe já lido: não relê', () => {
+  for (const s of ['Entregue', 'Retirado', 'Cancelado', 'cancelada']) {
+    assert.deepEqual(decidirLeitura(gravado({ status: s }), s, false), { anteriorAIntegracao: false, lerDetalhe: false }, s)
+  }
+})
+
+test('documento que chegou, status igual mas detalhe nunca lido: lê', () => {
+  assert.equal(decidirLeitura(gravado({ status: 'Entregue', detalheLidoEm: null }), 'Entregue', false).lerDetalhe, true)
 })
 
 test('status igual mas detalhe nunca lido: lê', () => {

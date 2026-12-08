@@ -25,7 +25,9 @@ export type EstadoGravado = { status: string; anteriorAIntegracao: boolean; deta
  * precisa ser lido. `gravado` é o que já está no banco (null se o documento é novo).
  * - Anterior fica anterior para sempre e nunca relê o detalhe.
  * - Na linha de base, documento novo que já chegou ou foi cancelado vira anterior, sem detalhe.
- * - Fora isso, lê o detalhe se o documento é novo, mudou de status ou ainda não teve o detalhe lido.
+ * - Fora isso, lê o detalhe se o documento é novo, mudou de status, ainda não teve o detalhe lido ou segue
+ *   aberto (nem chegou nem foi cancelado: os itens podem mudar). Chegou/cancelado sem mudança e com o
+ *   detalhe já lido não é relido.
  */
 export function decidirLeitura(gravado: EstadoGravado | null, status: string, linhaDeBase: boolean): { anteriorAIntegracao: boolean; lerDetalhe: boolean } {
   if (gravado?.anteriorAIntegracao) return { anteriorAIntegracao: true, lerDetalhe: false }
@@ -33,7 +35,8 @@ export function decidirLeitura(gravado: EstadoGravado | null, status: string, li
     if (linhaDeBase && (chegou(status) || cancelado(status))) return { anteriorAIntegracao: true, lerDetalhe: false }
     return { anteriorAIntegracao: false, lerDetalhe: true }
   }
-  return { anteriorAIntegracao: false, lerDetalhe: gravado.status !== status || gravado.detalheLidoEm === null }
+  const aberto = !chegou(status) && !cancelado(status)
+  return { anteriorAIntegracao: false, lerDetalhe: gravado.status !== status || gravado.detalheLidoEm === null || aberto }
 }
 
 const chave = (tipo: string, numero: number) => `${tipo}:${numero}`
