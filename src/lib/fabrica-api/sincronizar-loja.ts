@@ -46,36 +46,41 @@ function criadoNaFabrica(s: string): Date | null {
   return Number.isNaN(d.getTime()) ? null : d
 }
 
+// Devolve o id só se a linha entrou ou foi atualizada; se o setWhere a barrou (linha da loja com outro
+// grupo), devolve null e nada mais é gravado nem contado. Quando o detalhe vai ser relido, zera
+// detalhe_lido_em: se a leitura do detalhe falhar, a próxima volta relê (o status novo já estaria gravado).
 async function gravarDocumento(
-  exec: Exec, grupoId: string, lojaId: string, doc: DocumentoFabrica,
-  anteriorAIntegracao: boolean, itens: ItemDocumentoFabrica[] | null,
-) {
-  await exec.transaction(async tx => {
-    const [linha] = await tx.insert(fabricaDocumentos).values({
-      grupoId, lojaId, tipo: doc.tipo, numero: doc.numero, status: doc.status,
-      statusPagamento: doc.statusPagamento, tipoEntrega: doc.tipoEntrega, codigoRastreio: doc.codigoRastreio,
-      valorTotal: dinheiro(doc.valorTotal), criadoNaFabrica: criadoNaFabrica(doc.criadoNaFabrica), anteriorAIntegracao,
-    }).onConflictDoUpdate({
-      target: [fabricaDocumentos.lojaId, fabricaDocumentos.tipo, fabricaDocumentos.numero],
-      // Nunca reescreve visto_em nem anterior_a_integracao.
-      set: {
-        status: doc.status, statusPagamento: doc.statusPagamento, codigoRastreio: doc.codigoRastreio,
-        valorTotal: dinheiro(doc.valorTotal), atualizadoEm: new Date(),
-      },
-      setWhere: and(eq(fabricaDocumentos.lojaId, lojaId), eq(fabricaDocumentos.grupoId, grupoId)),
-    }).returning({ id: fabricaDocumentos.id })
-    if (!linha || !itens) return
+  exec: Exec, grupoId: string, lojaId: string, doc: DocumentoFabrica, anteriorAIntegracao: boolean, lerDetalhe: boolean,
+): Promise<string | null> {
+  const [linha] = await exec.insert(fabricaDocumentos).values({
+    grupoId, lojaId, tipo: doc.tipo, numero: doc.numero, status: doc.status,
+    statusPagamento: doc.statusPagamento, tipoEntrega: doc.tipoEntrega, codigoRastreio: doc.codigoRastreio,
+    valorTotal: dinheiro(doc.valorTotal), criadoNaFabrica: criadoNaFabrica(doc.criadoNaFabrica), anteriorAIntegracao,
+  }).onConflictDoUpdate({
+    target: [fabricaDocumentos.lojaId, fabricaDocumentos.tipo, fabricaDocumentos.numero],
+    // Nunca reescreve visto_em nem anterior_a_integracao.
+    set: {
+      status: doc.status, statusPagamento: doc.statusPagamento, codigoRastreio: doc.codigoRastreio,
+      valorTotal: dinheiro(doc.valorTotal), atualizadoEm: new Date(),
+      ...(lerDetalhe ? { detalheLidoEm: null } : {}),
+    },
+    setWhere: and(eq(fabricaDocumentos.lojaId, lojaId), eq(fabricaDocumentos.grupoId, grupoId)),
+  }).returning({ id: fabricaDocumentos.id })
+  return linha?.id ?? null
+}
 
-    await tx.delete(fabricaDocumentoItens).where(eq(fabricaDocumentoItens.documentoId, linha.id))
+async function substituirItens(exec: Exec, grupoId: string, lojaId: string, documentoId: string, itens: ItemDocumentoFabrica[]) {
+  await exec.transaction(async tx => {
+    await tx.delete(fabricaDocumentoItens).where(eq(fabricaDocumentoItens.documentoId, documentoId))
     if (itens.length > 0) {
       await tx.insert(fabricaDocumentoItens).values(itens.map(i => ({
-        documentoId: linha.id, posicao: i.posicao, produtoId: i.produtoId, produtoNome: i.produtoNome,
+        documentoId, posicao: i.posicao, produtoId: i.produtoId, produtoNome: i.produtoNome,
         quantidade: i.quantidade, precoUnitario: dinheiro(i.precoUnitario), status: i.status,
         chassi: i.chassi, notaFiscal: i.notaFiscal, descricao: i.descricao,
       })))
     }
     await tx.update(fabricaDocumentos).set({ detalheLidoEm: new Date() }).where(and(
-      eq(fabricaDocumentos.id, linha.id), eq(fabricaDocumentos.lojaId, lojaId), eq(fabricaDocumentos.grupoId, grupoId),
+      eq(fabricaDocumentos.id, documentoId), eq(fabricaDocumentos.lojaId, lojaId), eq(fabricaDocumentos.grupoId, grupoId),
     ))
   })
 }
@@ -128,13 +133,14 @@ export async function sincronizarLojaFabricaApi(exec: Exec, lojaId: string, clie
 
     for (const { doc, id } of lidos) {
       const decisao = decidirLeitura(gravados.get(chave(doc.tipo, doc.numero)) ?? null, doc.status, linhaDeBase)
-      let itens: ItemDocumentoFabrica[] | null = null
+      const documentoId = await gravarDocumento(exec, grupoId, lojaId, doc, decisao.anteriorAIntegracao, decisao.lerDetalhe)
+      if (!documentoId) continue
+      documentos++
       if (decisao.lerDetalhe) {
-        itens = doc.tipo === 'compra' ? itensDePedido(await cliente.detalhePedido(id)) : itensDeGarantia(await cliente.detalheGarantia(id))
+        const itens = doc.tipo === 'compra' ? itensDePedido(await cliente.detalhePedido(id)) : itensDeGarantia(await cliente.detalheGarantia(id))
+        await substituirItens(exec, grupoId, lojaId, documentoId, itens)
         detalhesLidos++
       }
-      await gravarDocumento(exec, grupoId, lojaId, doc, decisao.anteriorAIntegracao, itens)
-      documentos++
     }
     await registrarResultado(exec, grupoId, lojaId, { status: 'ok', erro: null, documentos, gravaLinhaDeBase: linhaDeBase })
     return { status: 'ok', documentos, detalhesLidos, linhaDeBase }

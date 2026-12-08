@@ -41,6 +41,8 @@ async function emTransacaoDesfeita(fn: (tx: Tx) => Promise<void>) {
 const linhas = async (tx: Tx, q: ReturnType<typeof sql>) => ((await tx.execute(q)) as unknown as { rows: any[] }).rows
 
 const PREFIXO = 'FAPI4'
+// Chave só de teste: nada que fica gravado pode conter este texto.
+const CHAVE_FALSA = 'chave-falsa-fapi4-0123456789'
 
 // Conta A (lojas X e Y, no mesmo grupo) e Conta B (loja Z).
 async function semear(tx: Tx) {
@@ -182,6 +184,27 @@ test('isolamento: ler a loja X não cria nem altera linha da Y nem da Z', async 
   })
 })
 
+test('linha forjada (loja X, grupo da Conta B) não é alterada, não ganha itens e não é contada', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const s = await semear(tx)
+    await tx.execute(sql`insert into fabrica_documentos (grupo_id, loja_id, tipo, numero, status)
+      values (${s.grupoB}, ${s.x}, 'compra', 36798, 'Forjado')`)
+    const cliente = clienteFalso()
+    const r = await sincronizarLojaFabricaApi(tx, s.x, cliente)
+    assert.equal(r.status, 'ok')
+    assert.equal(r.documentos, 3)
+    assert.equal(r.detalhesLidos, 1)
+    assert.ok(!cliente.chamadas.includes('pedido:36798'))
+    const rows = await docs(tx, [s.x])
+    const forjada = doc(rows, s.x, 'compra', 36798)
+    assert.equal(forjada.status, 'Forjado')
+    assert.equal(forjada.grupo_id, s.grupoB)
+    assert.equal(forjada.itens, 0)
+    const [{ n }] = await linhas(tx, sql`select count(*)::int as n from fabrica_documentos where loja_id = ${s.x} and grupo_id = ${s.grupoA}`)
+    assert.equal(n, 3)
+  })
+})
+
 test('loja inexistente não grava nada', async () => {
   await emTransacaoDesfeita(async tx => {
     const s = await semear(tx)
@@ -207,17 +230,20 @@ test('erro no meio não lança: grava o erro sem a chave e mantém o que já ent
     assert.equal(sync.status, 'erro')
     assert.equal(sync.erro, 'Limite de chamadas da fábrica (429)')
     assert.equal(sync.linha_de_base_em, null)
+    assert.ok(!String(sync.erro).includes(CHAVE_FALSA))
   })
 })
 
 test('erro que não é da fábrica vira texto fixo, sem texto do driver', async () => {
   await emTransacaoDesfeita(async tx => {
     const s = await semear(tx)
-    const cliente: ClienteFabricaApi = { ...clienteFalso(), listarPedidos: async () => { throw new Error('connect ECONNREFUSED 10.0.0.1 chave=segredo') } }
+    const cliente: ClienteFabricaApi = { ...clienteFalso(), listarPedidos: async () => { throw new Error(`connect ECONNREFUSED 10.0.0.1 chave=${CHAVE_FALSA}`) } }
     const r = await sincronizarLojaFabricaApi(tx, s.x, cliente)
     assert.equal(r.status, 'erro')
     assert.equal(r.erro, 'Erro ao gravar a leitura da fábrica')
     const [sync] = await linhas(tx, sql`select erro from fabrica_api_sync_loja where loja_id = ${s.x}`)
     assert.equal(sync.erro, 'Erro ao gravar a leitura da fábrica')
+    assert.doesNotMatch(String(sync.erro), new RegExp(CHAVE_FALSA))
+    assert.doesNotMatch(String(r.erro), new RegExp(CHAVE_FALSA))
   })
 })
