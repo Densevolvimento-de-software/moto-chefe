@@ -20,6 +20,8 @@ const ADMINS = ['admin_geral', 'admin_socio']
 const PODE = ['admin_geral', 'admin_socio', 'aux_adm', 'vendedor']
 // Outra Conta, loja em que ele não age e id inexistente recebem a mesma frase.
 const NAO_ENCONTRADA = 'Demanda não encontrada'
+const DEMANDA_ENCERRADA = 'Esta demanda não está mais aberta'
+const SINAL_JA_REGISTRADO = 'Esta demanda já tem sinal registrado'
 const BUCKET = 'comprovantes'
 const ERRO_NO_UPLOAD = 'Erro no upload'
 
@@ -215,14 +217,20 @@ export async function darBaixaAction(demandaId: string) {
 
 // Registrar o sinal numa demanda existente — passa a exigir o cadastro completo do cliente e os comprovantes
 // do pagamento (1 a 5, campo `file` do FormData). Conferir tudo → subir → update; se o update não gravar, remove
-// os subidos. Marcar de novo substitui a lista de caminhos.
+// os subidos. Só vale para demanda aberta e ainda sem sinal: encerrada não pode ganhar comprovante (a referência
+// nunca mais sairia e o arquivo não expiraria), e trocar um sinal existente passa pelo desmarcar (só admin).
+// Marcar de novo depois de desmarcar substitui a lista de caminhos.
 export async function marcarSinalDemandaAction(demandaId: string, sinal: DadosSinal, comprovantes?: FormData): Promise<{ id: string }> {
   const usuario = await getUsuarioLogado()
   if (!PODE.includes(usuario.papel)) throw new Error('Sem permissão')
 
-  const [demanda] = await db.select({ lojaId: demandas.lojaId, sinalRecebido: demandas.sinalRecebido, numero: demandas.numero })
-    .from(demandas).where(eq(demandas.id, demandaId)).limit(1)
+  const [demanda] = await db.select({
+    lojaId: demandas.lojaId, status: demandas.status, sinalRecebido: demandas.sinalRecebido, numero: demandas.numero,
+  }).from(demandas).where(eq(demandas.id, demandaId)).limit(1)
+  // Escopo primeiro: demanda de outra Conta recebe a mesma frase de id inexistente, seja qual for o estado dela.
   if (!demanda || !(await podeAgirNaLoja(usuario, demanda.lojaId))) throw new Error(NAO_ENCONTRADA)
+  if (demanda.status !== 'aberta') throw new Error(DEMANDA_ENCERRADA)
+  if (demanda.sinalRecebido) throw new Error(SINAL_JA_REGISTRADO)
 
   validarSnapshot(sinal)
   const pagamentos = pagamentosParaGravar(sinal.pagamentos ?? [], CAMPOS_PAGAMENTO_ENTRADA, [])
@@ -242,9 +250,11 @@ export async function marcarSinalDemandaAction(demandaId: string, sinal: DadosSi
       sinalRecebidoEm: new Date(),
       comprovantesSinal: caminhos,
       ...snapshotCols(sinal),
-    }).where(and(eq(demandas.id, demandaId), eq(demandas.lojaId, demanda.lojaId)))
-      .returning({ id: demandas.id })
-    // A demanda saiu (baixa) entre a leitura e o update: nada gravou.
+    }).where(and(
+      eq(demandas.id, demandaId), eq(demandas.lojaId, demanda.lojaId),
+      eq(demandas.status, 'aberta'), eq(demandas.sinalRecebido, false),
+    )).returning({ id: demandas.id })
+    // Entre a leitura e o update a demanda saiu (baixa), foi encerrada (venda/reserva) ou ganhou sinal: nada gravou.
     if (gravadas.length === 0) throw new Error(NAO_ENCONTRADA)
   } catch (e) {
     await removerComprovantesSinal(caminhos)

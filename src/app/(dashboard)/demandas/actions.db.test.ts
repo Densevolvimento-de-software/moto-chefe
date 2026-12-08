@@ -187,6 +187,60 @@ test('desmarcar e marcar de novo: a coluna fica só com os caminhos novos', asyn
   assert.deepEqual(await estado(id), { s: true, c: subidos })
 })
 
+test('marcar sinal em demanda atendida: recusa antes de subir e a demanda não muda', async () => {
+  const a = await semearConta('A')
+  const b = await semearConta('B')
+  const id = await demandaSemSinal(a)
+  await linhas(sql`update demandas set status = 'atendida' where id = ${id}`)
+  idDaSessao = a.vendedor
+  await assert.rejects(demandas.marcarSinalDemandaAction(id, sinal, pdfs(1)), /^Error: Esta demanda não está mais aberta$/)
+  // Outra Conta não descobre que a demanda existe nem que está encerrada.
+  idDaSessao = b.vendedor
+  await assert.rejects(demandas.marcarSinalDemandaAction(id, sinal, pdfs(1)), /^Error: Demanda não encontrada$/)
+  assert.deepEqual(subidos, [])
+  assert.deepEqual(await estado(id), { s: false, c: null })
+})
+
+test('demanda encerrada entre a leitura e o update: nada grava e os caminhos subidos são removidos', async () => {
+  const a = await semearConta('A')
+  const id = await demandaSemSinal(a)
+  idDaSessao = a.vendedor
+  aoSubir = async () => { await linhas(sql`update demandas set status = 'atendida' where id = ${id}`) }
+  await assert.rejects(demandas.marcarSinalDemandaAction(id, sinal, pdfs(2)), /^Error: Demanda não encontrada$/)
+  assert.equal(subidos.length, 2, 'os arquivos chegaram a subir')
+  assert.deepEqual([...apagados].sort(), [...subidos].sort())
+  assert.deepEqual(await estado(id), { s: false, c: null })
+})
+
+test('marcar de novo uma demanda que já tem sinal: recusa e os comprovantes e valores ficam os de antes', async () => {
+  const a = await semearConta('A')
+  const id = await demandaSemSinal(a)
+  idDaSessao = a.vendedor
+  await demandas.marcarSinalDemandaAction(id, sinal, pdfs(2))
+  const antes = (await linhas(sql`select comprovantes_sinal as c, valor_sinal as v, numero as n from demandas where id = ${id}`))[0]
+  subidos.length = 0
+  for (const quem of [a.vendedor, a.socio]) {
+    idDaSessao = quem
+    await assert.rejects(
+      demandas.marcarSinalDemandaAction(id, { ...sinal, valorSinal: 50, pagamentos: [{ tipo: 'pix', valor: 50 }] }, pdfs(1)),
+      /^Error: Esta demanda já tem sinal registrado$/,
+    )
+  }
+  assert.deepEqual(subidos, [])
+  assert.deepEqual((await linhas(sql`select comprovantes_sinal as c, valor_sinal as v, numero as n from demandas where id = ${id}`))[0], antes)
+})
+
+test('sinal registrado entre a leitura e o update: o update não sobrescreve e os caminhos subidos são removidos', async () => {
+  const a = await semearConta('A')
+  const id = await demandaSemSinal(a)
+  idDaSessao = a.vendedor
+  aoSubir = async () => { await linhas(sql`update demandas set sinal_recebido = true where id = ${id}`) }
+  await assert.rejects(demandas.marcarSinalDemandaAction(id, sinal, pdfs(1)), /^Error: Demanda não encontrada$/)
+  assert.equal(subidos.length, 1)
+  assert.deepEqual(apagados, subidos)
+  assert.deepEqual(await estado(id), { s: true, c: null })
+})
+
 const novaDemanda = (c: Conta) => ({ modelo: 'DSINAL modelo', modeloId: null, cor: 'PRETA', lojaId: c.base.lojaId })
 const demandasDaLoja = async (c: Conta) =>
   linhas(sql`select sinal_recebido as s, comprovantes_sinal as cs from demandas where loja_id = ${c.base.lojaId}`)
