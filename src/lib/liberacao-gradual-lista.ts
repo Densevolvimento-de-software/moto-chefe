@@ -21,6 +21,7 @@ export const LIBERACOES_GRADUAIS = [
   { chave: CHAVE_NF_SAIDA_VENDEDOR, nome: 'NF de saída pelo vendedor' },
   { chave: CHAVE_DASHBOARD_MECANICO_SEM_FATURAMENTO, nome: 'Dashboard do mecânico: sem faturamento da loja' },
   { chave: CHAVE_ACESSO_LOJA_RESPONSAVEL, nome: 'Acesso por loja responsável' },
+  { chave: 'grupo_varios_cnpjs', nome: 'Grupo com vários CNPJs' },
 ] as const
 
 export type ChaveLiberacao = (typeof LIBERACOES_GRADUAIS)[number]['chave']
