@@ -17,7 +17,7 @@ import { vendaPecaEditavel } from '@/lib/venda-peca-editavel'
 import { editarClienteVendaPecaTx } from '@/lib/editar-cliente-venda-peca'
 import { editarVendaPecaTx, type EdicaoPendente } from '@/lib/editar-venda-peca'
 import { excluirVendaPecaTx } from '@/lib/excluir-venda-peca'
-import { alterarPeca, inserirPeca, listarPecas, type QuemVePecas } from '@/lib/pecas-da-conta'
+import { alterarPeca, inserirPeca, listarPecas, MENSAGEM_NOME_REPETIDO, pecaComNome, type QuemVePecas } from '@/lib/pecas-da-conta'
 import { definirSaldo } from '@/lib/estoque-pecas-loja'
 import { aplicarVendaPeca, type DadosVendaPeca, type ItemVendaPecaInput, type PagamentoVendaPecaInput } from '@/lib/venda-peca'
 import { pixCobertoSql } from '@/lib/queries/pix-coberto'
@@ -90,6 +90,7 @@ async function criarPeca(input: PecaInput) {
 
   const contaId = await contaDoGrupoAtivo(usuario)
   const nova = await db.transaction(async tx => {
+    if (await pecaComNome(tx, eq(pecasCatalogo.contaId, contaId), nome)) throw new RecusaUsuario(MENSAGEM_NOME_REPETIDO)
     const peca = await inserirPeca(tx, contaId, { nome, valor: input.valor })
     if (lojaId && !(await definirSaldo(tx, peca.id, lojaId, input.quantidadeEstoque))) {
       throw new RecusaUsuario('Escolha a loja do estoque')

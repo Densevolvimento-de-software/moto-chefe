@@ -7,8 +7,11 @@ import { and, asc, eq, type SQL, sql } from 'drizzle-orm'
 import type { db } from '@/lib/db'
 import { contaDaLojaNaColuna } from '@/lib/conta'
 import { pecasCatalogo, pecasEstoqueLoja } from '@/lib/db/schema'
+import { nomeComparavel } from '@/lib/pecas-nome'
 
 type Executor = Pick<typeof db, 'select' | 'insert' | 'update'>
+
+export const MENSAGEM_NOME_REPETIDO = 'Já existe peça com esse nome no catálogo. Escolha a existente, ou reative-a se estiver inativa.'
 
 // Peça com o saldo de UMA loja no lugar do número único antigo (#195). Linha de saldo só
 // existe com peça e loja da mesma Conta (estoque-pecas-loja.ts); a loja vem conferida
@@ -47,6 +50,14 @@ export async function listarPecas(
   return comSaldoDaLoja(exec, opcoes?.lojaId ?? null)
     .where(and(daConta(quem), opcoes?.apenasAtivos ? eq(pecasCatalogo.ativo, true) : undefined))
     .orderBy(asc(pecasCatalogo.nome))
+}
+
+/** Peça de `conta` com o mesmo nome, ativa ou não. Quem cria confere antes, para não repetir o nome. */
+export async function pecaComNome(exec: Executor, conta: SQL, nome: string) {
+  const alvo = nomeComparavel(nome)
+  const pecas = await exec.select({ id: pecasCatalogo.id, nome: pecasCatalogo.nome, ativo: pecasCatalogo.ativo })
+    .from(pecasCatalogo).where(conta)
+  return pecas.find(p => nomeComparavel(p.nome) === alvo)
 }
 
 export async function listarPecasDaLoja(exec: Executor, lojaId: string) {
