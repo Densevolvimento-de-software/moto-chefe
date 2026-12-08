@@ -347,4 +347,29 @@ describe('catálogo por loja desligado (#641): nada muda', () => {
       assert.deepEqual(planilha?.sugestoes, [inativa])
     })
   })
+
+  test('venda na M de item só de L passa e baixa o saldo da M', async () => {
+    await emTransacaoDesfeita(async tx => {
+      await vendaPeca.aplicarVendaPeca(tx, c.auxM, venda(c.M.lojaId, c.pecaSoL))
+      assert.equal(await saldos.saldoNaLoja(tx, c.pecaSoL, c.M.lojaId), -1)
+    })
+  })
+
+  test('orçamento na M com item só de L passa', async () => {
+    comoDaLoja(c.M, 'aux_adm', c.auxM)
+    const gravado = await gravarOrcamentoPecas(sessao as never, { cliente: 'Maria', itens: [{ pecaId: c.pecaSoL, quantidade: 1 }] } as never)
+    assert.ok(gravado.id)
+  })
+
+  test('criar peça sem loja não grava linha de saldo', async () => {
+    comoDaLoja(c.M, 'aux_adm', c.auxM)
+    assert.equal((await acoes.criarPecaAction({ nome: 'Sem loja 641', valor: 10, quantidadeEstoque: 0 })).ok, true)
+    const [criada] = await execRows(sql`select id from pecas_catalogo where nome = 'Sem loja 641' and conta_id = ${c.A.contaId}`)
+    assert.equal((await execRows(sql`select 1 from pecas_estoque_loja where peca_id = ${criada.id}`)).length, 0)
+  })
+
+  test('sem loja na tela, lista a Conta inteira, como hoje', async () => {
+    const daConta = await idsDa(catalogo.listarPecas(db, quemDe('admin_socio', c.A.contaId), { lojaId: null, escopo: [c.M.lojaId] }))
+    assert.ok(daConta.includes(c.pecaSoL) && daConta.includes(c.pecaSoM))
+  })
 })
