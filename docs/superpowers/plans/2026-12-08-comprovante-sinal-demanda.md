@@ -16,7 +16,7 @@
 - Caminho só do servidor: `demandas/<grupoId da loja da demanda>/<Date.now()>-<uuid>.<ext>`.
 - Link assinado de 600 s. Outra Conta e id inexistente recebem a mesma frase: `Demanda não encontrada`.
 - Gravação campo a campo (nada de spread de objeto do navegador). Sem cor hardcoded. Sem co-autoria de IA em commit/PR.
-- Nunca `db:generate`/`db:migrate`; SQL à mão. Migração `0224_demandas_comprovante_sinal.sql` — confirmar que 0224 está livre na `dev`, nos PRs abertos e no staging (`migrate.ts --status`) antes do commit.
+- Nunca `db:generate`/`db:migrate`; SQL à mão. Migração `0228_demandas_comprovante_sinal.sql` — confirmar que 0228 está livre na `dev`, nos PRs abertos e no staging (`migrate.ts --status`) antes do commit.
 - Teste novo entra na lista `test` (ou `test:db`) do `package.json`. No Windows rodar a lista via `spawnSync(process.execPath, args)`.
 
 ## Review Focus
@@ -32,7 +32,7 @@
 ### Task 1: Migração e schema
 
 **Files:**
-- Create: `src/lib/db/migrations/0224_demandas_comprovante_sinal.sql`
+- Create: `src/lib/db/migrations/0228_demandas_comprovante_sinal.sql`
 - Modify: `src/lib/db/schema.ts` (tabela `demandas`, ~1273)
 
 **Interfaces:**
@@ -127,4 +127,4 @@
 
 - [ ] `npm run type-check`, `npm test` (via spawnSync), `npm run build`.
 - [ ] Teste no navegador contra o **staging** com vendedor: criar demanda com sinal + 2 arquivos, marcar sinal em demanda existente, abrir comprovante, dar baixa.
-- [ ] Abrir PR para `dev` com `Refs #<issue>` (issue aberta pelo navegador, responsável `LuisCarlos-SE`); aviso no PR: migração 0224 a aplicar no staging/produção e criar cron na Vercel.
+- [ ] Abrir PR para `dev` com `Refs #<issue>` (issue aberta pelo navegador, responsável `LuisCarlos-SE`); aviso no PR: migração 0228 a aplicar no staging/produção e criar cron na Vercel.
