@@ -24,7 +24,7 @@ export type EscopoFabrica = {
   semCredencial: string[]
 }
 
-const PAPEIS_GRUPO_INTEIRO = ['admin_geral', 'admin_socio']
+export const PAPEIS_GRUPO_INTEIRO = ['admin_geral', 'admin_socio']
 
 /**
  * Quais contas do portal da fábrica o usuário pode usar.

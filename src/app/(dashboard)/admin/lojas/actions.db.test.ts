@@ -12,6 +12,7 @@ if (!['localhost', '127.0.0.1'].includes(new URL(url).hostname)) {
   throw new Error('TEST_DATABASE_URL precisa ser loopback (Postgres descartável)')
 }
 process.env.DATABASE_URL = url
+process.env.CERT_MASTER_KEY ??= 'c'.repeat(64)
 
 // Quem está logado: o id do usuário no token (fronteira do Supabase). O papel vem do banco, como em produção.
 let logadoComo: string | null = null
@@ -29,10 +30,12 @@ mock.module('@/lib/frete', { namedExports: {
 let actions: typeof import('./actions')
 let db: typeof import('@/lib/db')['db']
 let execRows: typeof import('@/lib/db')['execRows']
+let lerChave: typeof import('@/lib/fabrica-api/chave')['lerChave']
 
 before(async () => {
   ;({ db, execRows } = await import('@/lib/db'))
   actions = await import('./actions')
+  ;({ lerChave } = await import('@/lib/fabrica-api/chave'))
 })
 after(async () => { await (globalThis as { __pgPool?: { end(): Promise<void> } }).__pgPool?.end() })
 
@@ -68,4 +71,73 @@ test('criar loja nova nasce desmarcada, mesmo com lojaMotochefe no formulário',
   assert.equal(r.geocodificado, true)
   const [nova] = await execRows(sql`select loja_motochefe from lojas where nome = ${nome}`)
   assert.equal(nova.loja_motochefe, false)
+})
+
+// Chave da API da fábrica (PR 1 da leitura pela API). Valor sintético: nenhuma chave real entra no repo.
+const CHAVE = 'mcb_live_' + 'b2'.repeat(20)
+const OUTRA_CHAVE = 'mcb_live_' + 'c3'.repeat(20)
+const campos = { nome: 'Loja MCL3', cidade: 'C', endereco: 'R' }
+const chaveDaLoja = async (id: string) =>
+  (await execRows(sql`select fabrica_api_chave as chave, fabrica_api_chave_em as em from lojas where id = ${id}`))[0] as { chave: string | null; em: Date | null }
+
+async function entrarComoAdminGeral() {
+  logadoComo = await semearUsuario(db, await semearContaBase(db, { prefixo: 'MCL3adm', nome: 'Adm', cnpj: cnpj() }), { papel: 'admin_geral', rotulo: `admin-lojas3-${u()}`, semLoja: true })
+}
+
+test('chave válida, com espaços e quebra de linha, grava cifrada e marca a data', async () => {
+  await entrarComoAdminGeral()
+  const conta = await semearContaBase(db, { prefixo: 'MCL3', nome: 'A', cnpj: cnpj() })
+  await actions.editarLojaAction(conta.lojaId, formulario({ ...campos, fabricaApiChave: `  ${CHAVE}
+` }))
+  const { chave, em } = await chaveDaLoja(conta.lojaId)
+  assert.ok(chave)
+  assert.notEqual(chave, CHAVE, 'no banco a chave não fica em claro')
+  assert.ok(!chave.includes(CHAVE))
+  assert.equal(lerChave(chave), CHAVE)
+  assert.ok(em, 'fabrica_api_chave_em preenchida')
+})
+
+test('chave inválida lança e não grava nada da loja', async () => {
+  await entrarComoAdminGeral()
+  const conta = await semearContaBase(db, { prefixo: 'MCL3b', nome: 'A', cnpj: cnpj() })
+  await actions.editarLojaAction(conta.lojaId, formulario({ ...campos, fabricaApiChave: CHAVE }))
+  const antes = await chaveDaLoja(conta.lojaId)
+  await assert.rejects(
+    actions.editarLojaAction(conta.lojaId, formulario({ nome: 'Nome que não pode gravar', cidade: 'C', endereco: 'R', fabricaApiChave: 'mcb_test_' + 'a'.repeat(40) })),
+    { message: 'Chave da API inválida: começa com mcb_live_ e tem 40 letras e números depois' },
+  )
+  assert.deepEqual(await chaveDaLoja(conta.lojaId), antes)
+  const [l] = await execRows(sql`select nome from lojas where id = ${conta.lojaId}`)
+  assert.notEqual(l.nome, 'Nome que não pode gravar', 'a recusa vem antes de qualquer gravação')
+})
+
+test('campo vazio mantém a chave anterior e a data', async () => {
+  await entrarComoAdminGeral()
+  const conta = await semearContaBase(db, { prefixo: 'MCL3c', nome: 'A', cnpj: cnpj() })
+  await actions.editarLojaAction(conta.lojaId, formulario({ ...campos, fabricaApiChave: CHAVE }))
+  const antes = await chaveDaLoja(conta.lojaId)
+  await actions.editarLojaAction(conta.lojaId, formulario({ ...campos, fabricaApiChave: '   ' }))
+  await actions.editarLojaAction(conta.lojaId, formulario({ ...campos }))
+  assert.deepEqual(await chaveDaLoja(conta.lojaId), antes)
+  assert.equal(lerChave(antes.chave), CHAVE)
+})
+
+test('chave nova troca a anterior; remover apaga a chave e a data', async () => {
+  await entrarComoAdminGeral()
+  const conta = await semearContaBase(db, { prefixo: 'MCL3d', nome: 'A', cnpj: cnpj() })
+  await actions.editarLojaAction(conta.lojaId, formulario({ ...campos, fabricaApiChave: CHAVE }))
+  await actions.editarLojaAction(conta.lojaId, formulario({ ...campos, fabricaApiChave: OUTRA_CHAVE }))
+  assert.equal(lerChave((await chaveDaLoja(conta.lojaId)).chave), OUTRA_CHAVE)
+  await actions.editarLojaAction(conta.lojaId, formulario({ ...campos, removerFabricaApiChave: 'true' }))
+  assert.deepEqual(await chaveDaLoja(conta.lojaId), { chave: null, em: null })
+})
+
+test('quem não é admin_geral não grava a chave', async () => {
+  const conta = await semearContaBase(db, { prefixo: 'MCL3e', nome: 'A', cnpj: cnpj() })
+  logadoComo = await semearUsuario(db, conta, { papel: 'admin_socio', rotulo: `socio-lojas3-${u()}`, semLoja: true })
+  await assert.rejects(
+    actions.editarLojaAction(conta.lojaId, formulario({ ...campos, fabricaApiChave: CHAVE })),
+    { message: 'Acesso restrito ao Admin Geral' },
+  )
+  assert.deepEqual(await chaveDaLoja(conta.lojaId), { chave: null, em: null })
 })
