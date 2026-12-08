@@ -2,7 +2,7 @@ import { db } from '@/lib/db'
 import { pecasCatalogo, vendasPecas, vendasPecasItens } from '@/lib/db/schema'
 import { and, inArray } from 'drizzle-orm'
 import { RecusaUsuario } from '@/lib/resultado-action'
-import { daContaDaLoja } from '@/lib/pecas-da-conta'
+import { daLoja } from '@/lib/pecas-da-conta'
 import { moverSaldo } from '@/lib/estoque-pecas-loja'
 import { recusaDaQuantidadeVendida } from '@/lib/quantidade-vendida'
 import { conferirMaquininhas } from '@/lib/maquininhas'
@@ -39,11 +39,12 @@ export async function aplicarVendaPeca(
   const valorTotal = pagamentos.reduce((s, p) => s + p.valor, 0)
 
   const pecaIds = input.itens.map(i => i.pecaId)
+  const daDaLoja = await daLoja(input.lojaId)
   const pecas = await tx
     .select({ id: pecasCatalogo.id, nome: pecasCatalogo.nome, valor: pecasCatalogo.valor })
     .from(pecasCatalogo)
-    // Peça de outra Conta fica de fora e cai no "Peça não encontrada" abaixo (#195).
-    .where(and(inArray(pecasCatalogo.id, pecaIds), daContaDaLoja(input.lojaId)))
+    // Peça de outra Conta (ou de outra loja, com o catálogo por loja, #641) fica de fora e cai no "Peça não encontrada" abaixo (#195).
+    .where(and(inArray(pecasCatalogo.id, pecaIds), daDaLoja))
     .for('update')
   const pecaById = new Map(pecas.map(p => [p.id, p]))
 

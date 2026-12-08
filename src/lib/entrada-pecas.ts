@@ -6,7 +6,7 @@
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm'
 import type { db } from '@/lib/db'
 import { grupos, historicoEstoque, lojas, motos, notasEntrada, pecasCatalogo, pecasVinculoFornecedor, usuarios } from '@/lib/db/schema'
-import { daContaDaLoja, inserirPeca, pecaUsavelNaLoja } from '@/lib/pecas-da-conta'
+import { daLoja, inserirPeca, pecaUsavelNaLoja } from '@/lib/pecas-da-conta'
 import { moverSaldo } from '@/lib/estoque-pecas-loja'
 import { podeAbrirRegistroDaLoja, podeAgirNaLoja } from '@/lib/acesso-registro'
 import { cnpjValido } from '@/lib/documento'
@@ -175,10 +175,23 @@ export type Conferencia = {
   notaJaLancada: { em: Date; por: string; soPeloNumero: boolean } | null
 }
 
-const catalogoAtivoDaLoja = (exec: Pick<typeof db, 'select'>, lojaId: string) =>
+/**
+ * Peça vinculada ao código do fornecedor, só se está na lista da loja. O vínculo é da Conta: com o catálogo
+ * por loja (#641), pode apontar para peça de outra loja, que a gravação recusaria.
+ */
+function vinculoNaLista(
+  vinculos: { codigo: string; nomeXml: string; pecaId: string }[],
+  pecas: { id: string }[],
+  item: { codigo: string; nomeXml: string },
+): string | undefined {
+  const pecaId = vinculos.find(v => v.codigo === item.codigo && v.nomeXml === item.nomeXml)?.pecaId
+  return pecaId && pecas.some(p => p.id === pecaId) ? pecaId : undefined
+}
+
+const catalogoAtivoDaLoja = async (exec: Pick<typeof db, 'select'>, lojaId: string) =>
   exec.select({ id: pecasCatalogo.id, nome: pecasCatalogo.nome, valor: pecasCatalogo.valor })
     .from(pecasCatalogo)
-    .where(and(daContaDaLoja(lojaId), eq(pecasCatalogo.ativo, true)))
+    .where(and(await daLoja(lojaId), eq(pecasCatalogo.ativo, true)))
     .orderBy(asc(pecasCatalogo.nome))
 
 /**
@@ -208,8 +221,7 @@ export async function carregarConferencia(
         inArray(pecasVinculoFornecedor.codigo, nota.itens.map(i => i.codigo)),
       ))
     : []
-  const sugestoes = nota.itens.map(i =>
-    vinculos.find(v => v.codigo === i.codigo && v.nomeXml === i.nomeXml)?.pecaId ?? null)
+  const sugestoes = nota.itens.map(i => vinculoNaLista(vinculos, pecas, i) ?? null)
 
   return { pecas, sugestoes, notaJaLancada: await notaJaLancadaNaConta(exec, contaId, nota) }
 }
@@ -269,7 +281,7 @@ export async function carregarConferenciaPlanilha(
       ))
     : []
   const sugestoes = planilha.itens.map(i =>
-    vinculos.find(v => v.codigo === i.codigo && v.nomeXml === i.nomeXml)?.pecaId
+    vinculoNaLista(vinculos, pecas, i)
     ?? pecas.find(p => nomeComparavel(p.nome) === nomeComparavel(i.nomeXml))?.id
     ?? null)
 

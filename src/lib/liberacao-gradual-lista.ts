@@ -10,6 +10,9 @@ export const CHAVE_DASHBOARD_MECANICO_SEM_FATURAMENTO = 'dashboard_mecanico_sem_
 // vale a regra nova; desligada, cada gravação segue a regra que já tinha (acesso-registro.ts). Renomear perde o estado gravado.
 export const CHAVE_ACESSO_LOJA_RESPONSAVEL = 'acesso_loja_responsavel' as const
 
+// Catálogo de peças por loja (#641): o dono do item é a loja com linha em pecas_estoque_loja. Renomear perde o estado gravado.
+export const CHAVE_CATALOGO_PECAS_POR_LOJA = 'catalogo_pecas_por_loja' as const
+
 // Lista única das Liberações gradual (ADR-0022). A chave fica gravada no banco: renomear uma chave
 // perde o estado dela. Tirar uma chave daqui é o passo de remoção (#365).
 export const LIBERACOES_GRADUAIS = [
@@ -21,6 +24,7 @@ export const LIBERACOES_GRADUAIS = [
   { chave: CHAVE_NF_SAIDA_VENDEDOR, nome: 'NF de saída pelo vendedor' },
   { chave: CHAVE_DASHBOARD_MECANICO_SEM_FATURAMENTO, nome: 'Dashboard do mecânico: sem faturamento da loja' },
   { chave: CHAVE_ACESSO_LOJA_RESPONSAVEL, nome: 'Acesso por loja responsável' },
+  { chave: CHAVE_CATALOGO_PECAS_POR_LOJA, nome: 'Peças: catálogo por loja' },
 ] as const
 
 export type ChaveLiberacao = (typeof LIBERACOES_GRADUAIS)[number]['chave']

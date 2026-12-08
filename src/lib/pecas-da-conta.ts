@@ -2,11 +2,14 @@
  * Catálogo de peças por Conta (#195): as lojas da Conta compartilham o catálogo, as
  * outras Contas não leem nem alteram. O admin_geral vê e altera todas (decisão do Luis).
  * Venda e OS valem na Conta da LOJA do registro, não na de quem está logado.
+ * Catálogo por loja (#641, atrás da liberação): o dono do item é a loja com linha de saldo nele.
  */
-import { and, asc, eq, type SQL, sql } from 'drizzle-orm'
+import { and, asc, eq, inArray, type SQL, sql } from 'drizzle-orm'
 import type { db } from '@/lib/db'
 import { contaDaLojaNaColuna } from '@/lib/conta'
 import { pecasCatalogo, pecasEstoqueLoja } from '@/lib/db/schema'
+import { liberadaParaLoja, lojasOndeChaveVale } from '@/lib/liberacao-gradual'
+import { CHAVE_CATALOGO_PECAS_POR_LOJA } from '@/lib/liberacao-gradual-lista'
 
 type Executor = Pick<typeof db, 'select' | 'insert' | 'update'>
 
@@ -27,6 +30,12 @@ function comSaldoDaLoja(exec: Executor, lojaId: string | null) {
     ))
 }
 
+// Peça com linha de saldo em alguma destas lojas (#641). A subconsulta correlaciona com a peça de fora pelo nome
+// qualificado, porque a query de fora não tem join que o Drizzle qualifique sozinho.
+function comSaldoEm(lojaIds: readonly string[]): SQL {
+  return sql`exists (select 1 from ${pecasEstoqueLoja} where ${pecasEstoqueLoja.pecaId} = ${sql.raw('"pecas_catalogo"."id"')} and ${inArray(pecasEstoqueLoja.lojaId, [...lojaIds])})`
+}
+
 /** `contaId` é a Conta do grupo ativo da sessão. */
 export type QuemVePecas = { papel: string; contaId: string }
 
@@ -38,28 +47,45 @@ export function daContaDaLoja(lojaId: string): SQL {
   return contaDaLojaNaColuna(pecasCatalogo.contaId, lojaId)
 }
 
+/** Peças que a loja usa (venda, orçamento, OS, entrada): as da Conta da loja e, com o catálogo por loja ligado, só as com saldo nela. */
+export async function daLoja(lojaId: string): Promise<SQL> {
+  if (!(await liberadaParaLoja(CHAVE_CATALOGO_PECAS_POR_LOJA, lojaId))) return daContaDaLoja(lojaId)
+  return sql`(${daContaDaLoja(lojaId)}) and (${comSaldoEm([lojaId])})`
+}
+
 /** `lojaId` é a loja cujo saldo aparece; sem loja, o saldo sai zero. */
 export async function listarPecas(
   exec: Executor,
   quem: QuemVePecas,
   opcoes?: { apenasAtivos?: boolean; lojaId?: string | null },
 ) {
-  return comSaldoDaLoja(exec, opcoes?.lojaId ?? null)
-    .where(and(daConta(quem), opcoes?.apenasAtivos ? eq(pecasCatalogo.ativo, true) : undefined))
+  const lojaId = opcoes?.lojaId ?? null
+  const soDaLoja = lojaId && (await liberadaParaLoja(CHAVE_CATALOGO_PECAS_POR_LOJA, lojaId)) ? comSaldoEm([lojaId]) : undefined
+  return comSaldoDaLoja(exec, lojaId)
+    .where(and(daConta(quem), soDaLoja, opcoes?.apenasAtivos ? eq(pecasCatalogo.ativo, true) : undefined))
     .orderBy(asc(pecasCatalogo.nome))
 }
 
 export async function listarPecasDaLoja(exec: Executor, lojaId: string) {
   return comSaldoDaLoja(exec, lojaId)
-    .where(and(daContaDaLoja(lojaId), eq(pecasCatalogo.ativo, true)))
+    .where(and(await daLoja(lojaId), eq(pecasCatalogo.ativo, true)))
     .orderBy(asc(pecasCatalogo.nome))
 }
 
 export async function pecaUsavelNaLoja(exec: Executor, lojaId: string, pecaId: string): Promise<boolean> {
   const [peca] = await exec.select({ id: pecasCatalogo.id }).from(pecasCatalogo)
-    .where(and(eq(pecasCatalogo.id, pecaId), daContaDaLoja(lojaId)))
+    .where(and(eq(pecasCatalogo.id, pecaId), await daLoja(lojaId)))
     .limit(1)
   return !!peca
+}
+
+/**
+ * Lojas (das dadas) em que o catálogo por loja vale (#641): com ela ligada, a peça só se altera com saldo em alguma.
+ * `null` = nenhuma ligada, regra de hoje.
+ */
+export async function lojasDonasDaPeca(lojaIds: readonly string[]): Promise<string[] | null> {
+  const ligadas = [...(await lojasOndeChaveVale(CHAVE_CATALOGO_PECAS_POR_LOJA, [...lojaIds]))]
+  return ligadas.length > 0 ? ligadas : null
 }
 
 export async function inserirPeca(
@@ -80,18 +106,19 @@ export async function inserirPeca(
 }
 
 /**
- * Altera a peça só se ela é da Conta de quem pede. `false` tanto para peça de outra
- * Conta quanto para id inexistente: quem chama responde a mesma frase nos dois casos.
+ * Altera a peça só se ela é da Conta de quem pede e, com `donos` (catálogo por loja ligado, #641), só se tem saldo
+ * em uma dessas lojas. `false` para peça de outra Conta, de outra loja ou id inexistente: quem chama responde a mesma frase.
  */
 export async function alterarPeca(
   exec: Executor,
   quem: QuemVePecas,
   id: string,
   campos: { nome?: string; valor?: string; ativo?: boolean },
+  donos?: readonly string[] | null,
 ): Promise<boolean> {
   const alteradas = await exec.update(pecasCatalogo)
     .set({ ...campos, atualizadoEm: new Date() })
-    .where(and(eq(pecasCatalogo.id, id), daConta(quem)))
+    .where(and(eq(pecasCatalogo.id, id), daConta(quem), donos ? comSaldoEm(donos) : undefined))
     .returning({ id: pecasCatalogo.id })
   return alteradas.length > 0
 }
