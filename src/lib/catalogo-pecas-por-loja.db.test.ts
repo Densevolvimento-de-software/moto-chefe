@@ -5,7 +5,7 @@ import { after, before, beforeEach, describe, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { eq, sql } from 'drizzle-orm'
 import { pecasCatalogo, pecasVinculoFornecedor } from '@/lib/db/schema'
-import { apagarContasSemeadas, semearContaBase, semearGrupo, semearUsuario, type Base } from '@/test/semear-conta'
+import { apagarContasSemeadas, semearContaBase, semearGrupo, semearUsuario, semearLoja, nomeDeTeste, type Base } from '@/test/semear-conta'
 import { sessaoDe, type Sessao } from '@/test/sessao'
 import { desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
 import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
@@ -317,6 +317,20 @@ describe('catálogo por loja ligado (#641)', () => {
     assert.ok(!daLojaDeA.includes(c.pecaSoL), 'loja da A não aparece para a Conta B')
     comoDaLoja(c.B, 'aux_adm', c.auxB)
     assert.deepEqual(await acoes.inativarPecaAction(c.pecaSoL), { ok: false, erro: MENSAGEM_INEXISTENTE })
+  })
+})
+
+describe('catálogo por loja ligado, grupo com duas lojas (#641)', () => {
+  test('admin_socio inativa e reativa item só da outra loja do grupo, não só o da loja padrão', async () => {
+    await ligarAsDuasLojas()
+    const m2 = await semearLoja(db, c.M.grupoId, nomeDeTeste(PREFIXO, 'M2'))
+    const { id } = await catalogo.inserirPeca(db, c.A.contaId, { nome: 'Só M2', valor: 50 })
+    await saldos.definirSaldo(db, id, m2, 1)
+    comoDaLoja(c.M, 'admin_socio', c.socioM)
+    assert.equal((await acoes.inativarPecaAction(id)).ok, true)
+    assert.equal(await ativoDaPeca(id), false)
+    assert.equal((await acoes.reativarPecaAction(id)).ok, true)
+    assert.equal(await ativoDaPeca(id), true)
   })
 })
 

@@ -11,7 +11,7 @@ import { acao, RecusaUsuario } from '@/lib/resultado-action'
 import { contaDoGrupoAtivo, getGrupoIdDaLoja, listarLojaIdsDoGrupoAtivo, podeAprovarPagamentoSensivelNaLoja } from '@/lib/grupo'
 import { listarUsuariosDoGrupo } from '@/lib/usuarios-do-grupo'
 import { vendedorDaVenda } from '@/lib/vendedor-escolhido'
-import { lojaDoEstoque, PAPEIS_VENDA_PECA, podeEditarLapis, podeGerirPecas, podeVenderPeca, recusaDaQuantidadeVendida, recusaDoEstoque } from './papeis'
+import { escolheLojaDoEstoque, lojaDoEstoque, PAPEIS_VENDA_PECA, podeEditarLapis, podeGerirPecas, podeVenderPeca, recusaDaQuantidadeVendida, recusaDoEstoque } from './papeis'
 import { avisosDaEdicao } from '@/lib/edicao-venda-peca'
 import { vendaPecaEditavel } from '@/lib/venda-peca-editavel'
 import { editarClienteVendaPecaTx } from '@/lib/editar-cliente-venda-peca'
@@ -65,15 +65,13 @@ async function lojaPedidaNoForm(usuario: Awaited<ReturnType<typeof getUsuarioLog
   return pedida ? lojaDoEstoqueDoUsuario(usuario, pedida) : null
 }
 
-// Quem responde pelo grupo (admin_geral, admin_rede) altera peça com saldo numa loja do grupo ativo onde o catálogo por
-// loja vale; os demais, só peça com saldo na própria loja do estoque (#641). `null`: nenhuma ligada, regra de hoje.
-async function donosDaPecaParaAlterar(usuario: Awaited<ReturnType<typeof getUsuarioLogado>>, pedida?: string | null) {
-  if (usuario.papel === 'admin_geral' || usuario.papelReal === 'admin_rede') {
-    return escopoDoCatalogo(await listarLojaIdsDoGrupoAtivo(usuario))
-  }
-  // Sem loja do estoque (loja pedida fora do grupo, por exemplo), o escopo é o grupo ativo: sem isso, a Conta inteira.
-  const lojaDoUsuario = await lojaDoEstoqueDoUsuario(usuario, pedida)
-  return escopoDoCatalogo(lojaDoUsuario ? [lojaDoUsuario] : await listarLojaIdsDoGrupoAtivo(usuario))
+// Quem escolhe a loja do estoque na tela (admins) altera peça com saldo em qualquer loja do grupo ativo: inativar e
+// reativar não levam a loja da tela. Os demais, só peça com saldo na própria loja (#641). `null`: regra de hoje.
+async function donosDaPecaParaAlterar(usuario: Awaited<ReturnType<typeof getUsuarioLogado>>) {
+  const lojasDoGrupo = await listarLojaIdsDoGrupoAtivo(usuario)
+  if (escolheLojaDoEstoque(usuario.papel)) return escopoDoCatalogo(lojasDoGrupo)
+  const lojaDoUsuario = lojaDoEstoque(usuario, lojasDoGrupo)
+  return escopoDoCatalogo(lojaDoUsuario ? [lojaDoUsuario] : lojasDoGrupo)
 }
 
 export async function listarPecasAction(params?: { apenasAtivos?: boolean }) {
@@ -133,7 +131,7 @@ async function atualizarPeca(id: string, input: PecaInput) {
   // Sem loja, grava só nome e valor: usuário sem loja vinculada, ou estoque que não mudou no form.
   const lojaId = await lojaPedidaNoForm(usuario, input.lojaId)
   const quem = await quemVePecas(usuario)
-  const donos = await donosDaPecaParaAlterar(usuario, input.lojaId)
+  const donos = await donosDaPecaParaAlterar(usuario)
   await db.transaction(async tx => {
     if (!(await alterarPeca(tx, quem, id, { nome, valor: String(input.valor) }, donos))) throw new RecusaUsuario('Peça não encontrada')
     // admin_geral altera peça de qualquer Conta, mas o saldo só grava em loja da Conta da peça.
