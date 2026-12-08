@@ -48,6 +48,19 @@ function esperaDoRetryAfter(valor: string | null): number {
   return valor !== null && Number.isFinite(s) && s >= 0 ? s * 1000 : ESPERA_PADRAO_MS
 }
 
+const RESPOSTA_INESPERADA = 'Resposta inesperada da fábrica'
+
+// Só a lista documentada da API chega ao operador (#607); fora dela, HTTP <status>. O 422 traz a
+// mensagem da API, que a doc manda mostrar, mascarada com a chave e cortada.
+function mensagemDoErro(status: number, corpo: Record<string, unknown> | null): string {
+  if (status === 401) return 'Chave recusada pela fábrica (401)'
+  if (status === 403) return 'Chave sem acesso ou loja bloqueada na fábrica (403)'
+  if (status === 404) return 'Não encontrado na fábrica (404)'
+  if (status === 429) return 'Limite de chamadas da fábrica (429)'
+  if (status === 422 && typeof corpo?.message === 'string' && corpo.message.trim()) return corpo.message
+  return `HTTP ${status}`
+}
+
 export function criarClienteFabricaApi(chave: string, opcoes: Opcoes = {}): ClienteFabricaApi {
   const buscar = opcoes.fetch ?? fetch
   const esperar = opcoes.esperar ?? esperaPadrao
@@ -55,26 +68,42 @@ export function criarClienteFabricaApi(chave: string, opcoes: Opcoes = {}): Clie
   async function pedir(caminho: string): Promise<Record<string, unknown>> {
     let resposta: Response | null = null
     for (let tentativa = 0; tentativa < 2; tentativa++) {
-      resposta = await buscar(`${BASE}${caminho}`, { headers: { 'X-API-KEY': chave, Accept: 'application/json' } })
+      try {
+        resposta = await buscar(`${BASE}${caminho}`, { headers: { 'X-API-KEY': chave, Accept: 'application/json' } })
+      } catch {
+        // Texto cru do erro de rede pode ecoar URL ou cabeçalho: não passa.
+        throw new ErroFabricaApi(0, 'Sem conexão com a fábrica')
+      }
       if (resposta.status !== 429 || tentativa === 1) break
       await esperar(esperaDoRetryAfter(resposta.headers.get('Retry-After')))
     }
     const r = resposta as Response
-    if (r.status === 401) throw new ErroFabricaApi(401, 'Chave recusada pela fábrica (401)')
     let corpo: unknown = null
     try { corpo = await r.json() } catch { /* corpo não é JSON */ }
     const obj = corpo && typeof corpo === 'object' ? (corpo as Record<string, unknown>) : null
     if (!r.ok || !obj || obj.status === 'error') {
-      const msg = typeof obj?.message === 'string' && obj.message.trim() ? obj.message : `HTTP ${r.status}`
-      throw new ErroFabricaApi(r.status, mascararTexto(msg, [chave]).slice(0, LIMITE_MENSAGEM))
+      throw new ErroFabricaApi(r.status, mascararTexto(mensagemDoErro(r.status, obj), [chave]).slice(0, LIMITE_MENSAGEM))
     }
     return obj
   }
 
+  const lista = async <T>(caminho: string, campo: string): Promise<T[]> => {
+    const v = (await pedir(caminho))[campo]
+    if (!Array.isArray(v)) throw new ErroFabricaApi(200, RESPOSTA_INESPERADA)
+    return v as T[]
+  }
+  const detalhe = async <T>(caminho: string, campo: string): Promise<T> => {
+    const v = (await pedir(caminho))[campo]
+    if (!v || typeof v !== 'object' || !Array.isArray((v as { itens?: unknown }).itens)) {
+      throw new ErroFabricaApi(200, RESPOSTA_INESPERADA)
+    }
+    return v as T
+  }
+
   return {
-    listarPedidos: async () => (await pedir('/pedidos')).pedidos as PedidoResumoApi[],
-    detalhePedido: async id => (await pedir(`/pedidos/${id}`)).pedido as PedidoApi,
-    listarGarantias: async () => (await pedir('/garantias')).garantias as GarantiaResumoApi[],
-    detalheGarantia: async id => (await pedir(`/garantias/${id}`)).garantia as GarantiaApi,
+    listarPedidos: () => lista<PedidoResumoApi>('/pedidos', 'pedidos'),
+    detalhePedido: id => detalhe<PedidoApi>(`/pedidos/${id}`, 'pedido'),
+    listarGarantias: () => lista<GarantiaResumoApi>('/garantias', 'garantias'),
+    detalheGarantia: id => detalhe<GarantiaApi>(`/garantias/${id}`, 'garantia'),
   }
 }

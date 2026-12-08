@@ -82,7 +82,7 @@ test('a chave no corpo do erro não chega à mensagem', async () => {
 })
 
 test('mensagem é cortada em 200 caracteres', async () => {
-  const { f } = fetchFalso([json({ status: 'error', message: 'a'.repeat(500) }, 400)])
+  const { f } = fetchFalso([json({ status: 'error', message: 'a'.repeat(500) }, 422)])
   await assert.rejects(criarClienteFabricaApi(CHAVE, { fetch: f }).listarPedidos(), (e: unknown) =>
     e instanceof ErroFabricaApi && e.message.length === 200)
 })
@@ -91,4 +91,47 @@ test('resposta não-JSON vira HTTP <status>', async () => {
   const { f } = fetchFalso([new Response('<html>erro</html>', { status: 500 })])
   await assert.rejects(criarClienteFabricaApi(CHAVE, { fetch: f }).listarPedidos(), (e: unknown) =>
     e instanceof ErroFabricaApi && e.status === 500 && e.message === 'HTTP 500')
+})
+
+test('403, 404 e 429 usam a mensagem da lista documentada, nunca a do corpo', async () => {
+  const caso = async (status: number, esperada: string) => {
+    const respostas = [json({ status: 'error', message: 'GET /api/v1/pedidos/9 nao existe' }, status)]
+    if (status === 429) respostas.push(json({ status: 'error', message: 'x' }, 429))
+    const { f } = fetchFalso(respostas)
+    const c = criarClienteFabricaApi(CHAVE, { fetch: f, esperar: async () => {} })
+    await assert.rejects(c.detalhePedido(9), (e: unknown) => e instanceof ErroFabricaApi && e.status === status && e.message === esperada)
+  }
+  await caso(403, 'Chave sem acesso ou loja bloqueada na fábrica (403)')
+  await caso(404, 'Não encontrado na fábrica (404)')
+  await caso(429, 'Limite de chamadas da fábrica (429)')
+})
+
+test('500 com message no JSON vira HTTP 500; 422 sem message vira HTTP 422', async () => {
+  const a = fetchFalso([json({ status: 'error', message: 'detalhe interno' }, 500)])
+  await assert.rejects(criarClienteFabricaApi(CHAVE, { fetch: a.f }).listarPedidos(), (e: unknown) =>
+    e instanceof ErroFabricaApi && e.message === 'HTTP 500')
+  const b = fetchFalso([json({ status: 'error' }, 422)])
+  await assert.rejects(criarClienteFabricaApi(CHAVE, { fetch: b.f }).listarPedidos(), (e: unknown) =>
+    e instanceof ErroFabricaApi && e.message === 'HTTP 422')
+})
+
+test('200 sem a chave esperada lança Resposta inesperada', async () => {
+  const casos: Array<[unknown, (c: ReturnType<typeof criarClienteFabricaApi>) => Promise<unknown>]> = [
+    [{ status: 'ok' }, c => c.listarPedidos()],
+    [{ status: 'ok', garantias: {} }, c => c.listarGarantias()],
+    [{ status: 'ok' }, c => c.detalhePedido(1)],
+    [{ status: 'ok', pedido: { id: 1 } }, c => c.detalhePedido(1)],
+    [{ status: 'ok', garantia: { id: 1, itens: 'x' } }, c => c.detalheGarantia(1)],
+  ]
+  for (const [corpo, chamar] of casos) {
+    const { f } = fetchFalso([json(corpo)])
+    await assert.rejects(chamar(criarClienteFabricaApi(CHAVE, { fetch: f })), (e: unknown) =>
+      e instanceof ErroFabricaApi && e.status === 200 && e.message === 'Resposta inesperada da fábrica')
+  }
+})
+
+test('fetch que falha vira Sem conexão, sem o texto cru', async () => {
+  const f = (async () => { throw new Error(`ECONNRESET ${CHAVE}`) }) as typeof fetch
+  await assert.rejects(criarClienteFabricaApi(CHAVE, { fetch: f }).listarPedidos(), (e: unknown) =>
+    e instanceof ErroFabricaApi && e.status === 0 && e.message === 'Sem conexão com a fábrica')
 })
