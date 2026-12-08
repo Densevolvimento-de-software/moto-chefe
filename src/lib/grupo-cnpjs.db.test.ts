@@ -68,11 +68,17 @@ test('grupo novo nasce com 1 CNPJ do grupo: só dígitos e os dados do cadastro'
   })
 }))
 
-test('editar CNPJ, razão e situação do grupo acompanha a linha do CNPJ do grupo', () => emTransacaoDesfeita(async tx => {
+test('editar CNPJ, razão, sede, comarca, e-mail e situação do grupo, num UPDATE, acompanha a linha do CNPJ do grupo', () => emTransacaoDesfeita(async tx => {
   const base = await semearContaBase(tx, { prefixo: PREFIXO, nome: 'Edita', cnpj: CNPJ_A })
-  await tx.execute(sql`update grupos set cnpj = '22.222.222/0001-22', razao_social = 'Nova', ativo = false where id = ${base.grupoId}`)
-  const [linha] = await linhas(tx, sql`select cnpj, razao_social, ativo from cnpjs_grupo where grupo_id = ${base.grupoId}`)
-  assert.deepEqual(linha, { cnpj: DIGITOS_B, razao_social: 'Nova', ativo: false })
+  await tx.execute(sql`update grupos set cnpj = '22.222.222/0001-22', razao_social = 'Nova', endereco_sede = 'Rua 2',
+    cidade_sede = 'Nova Cidade', comarca_foro = 'Nova Comarca', email_contador = 'novo@teste.invalid', ativo = false
+    where id = ${base.grupoId}`)
+  const [linha] = await linhas(tx, sql`select cnpj, razao_social, endereco_sede, cidade_sede, comarca_foro, email_contador, ativo
+    from cnpjs_grupo where grupo_id = ${base.grupoId}`)
+  assert.deepEqual(linha, {
+    cnpj: DIGITOS_B, razao_social: 'Nova', endereco_sede: 'Rua 2', cidade_sede: 'Nova Cidade',
+    comarca_foro: 'Nova Comarca', email_contador: 'novo@teste.invalid', ativo: false,
+  })
 }))
 
 test('mesmo CNPJ duas vezes no mesmo grupo é recusado pelo banco', () => emTransacaoDesfeita(async tx => {
