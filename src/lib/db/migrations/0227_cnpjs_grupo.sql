@@ -33,7 +33,8 @@ create table cnpjs_grupo (
   constraint cnpjs_grupo_id_grupo_key unique (id, grupo_id)
 );
 
--- Sem GRANT nem policy: o app lê e grava pelo Drizzle, e a 0187 confere que anon e authenticated ficam sem acesso.
+-- Sem GRANT nem policy: o app lê e grava pelo Drizzle. Quem confere que anon e authenticated não acessam o public
+-- é src/lib/acesso-direto-banco.db.test.ts, que varre todas as tabelas; a 0187 só cobre as que existiam antes dela.
 alter table cnpjs_grupo enable row level security;
 
 -- Grupo existente: 1 linha com o CNPJ de hoje (só dígitos) e os dados do cadastro. Insert direto, antes
