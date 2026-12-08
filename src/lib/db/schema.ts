@@ -1338,6 +1338,10 @@ export const demandas = pgTable('demandas', {
   sinalRecebidoEm: timestamp('sinal_recebido_em', { withTimezone: true }),
   status: demandaStatusEnum('status').notNull().default('aberta'),
   vendaId: uuid('venda_id').references(() => vendas.id),
+  // Caminhos (1 a 5) dos comprovantes do sinal no bucket privado `comprovantes` (migração 0224). Nulo em demanda antiga.
+  comprovantesSinal: text('comprovantes_sinal').array(),
+  // Reserva que atendeu a demanda (migração 0224): o comprovante fica até a venda converter ou cancelar a reserva.
+  reservaId: uuid('reserva_id').references(() => reservas.id),
   // Snapshot do cliente (mirror da reservas) — preenchido só quando há sinal
   clienteNome: text('cliente_nome'),
   clienteCpf: text('cliente_cpf'),
