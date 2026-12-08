@@ -17,7 +17,7 @@ import { vendaPecaEditavel } from '@/lib/venda-peca-editavel'
 import { editarClienteVendaPecaTx } from '@/lib/editar-cliente-venda-peca'
 import { editarVendaPecaTx, type EdicaoPendente } from '@/lib/editar-venda-peca'
 import { excluirVendaPecaTx } from '@/lib/excluir-venda-peca'
-import { alterarPeca, inserirPeca, listarPecas, lojasDonasDaPeca, type QuemVePecas } from '@/lib/pecas-da-conta'
+import { alterarPeca, escopoDoCatalogo, inserirPeca, listarPecas, type QuemVePecas } from '@/lib/pecas-da-conta'
 import { definirSaldo } from '@/lib/estoque-pecas-loja'
 import { liberadaParaLoja } from '@/lib/liberacao-gradual'
 import { CHAVE_CATALOGO_PECAS_POR_LOJA } from '@/lib/liberacao-gradual-lista'
@@ -69,10 +69,10 @@ async function lojaPedidaNoForm(usuario: Awaited<ReturnType<typeof getUsuarioLog
 // loja vale; os demais, só peça com saldo na própria loja do estoque (#641). `null`: nenhuma ligada, regra de hoje.
 async function donosDaPecaParaAlterar(usuario: Awaited<ReturnType<typeof getUsuarioLogado>>, pedida?: string | null) {
   if (usuario.papel === 'admin_geral' || usuario.papelReal === 'admin_rede') {
-    return lojasDonasDaPeca(await listarLojaIdsDoGrupoAtivo(usuario))
+    return escopoDoCatalogo(await listarLojaIdsDoGrupoAtivo(usuario))
   }
   const lojaDoUsuario = await lojaDoEstoqueDoUsuario(usuario, pedida)
-  return lojasDonasDaPeca(lojaDoUsuario ? [lojaDoUsuario] : [])
+  return escopoDoCatalogo(lojaDoUsuario ? [lojaDoUsuario] : [])
 }
 
 export async function listarPecasAction(params?: { apenasAtivos?: boolean }) {

@@ -278,6 +278,12 @@ describe('catálogo por loja ligado (#641)', () => {
       { ok: false, erro: MENSAGEM_INEXISTENTE })
   })
 
+  test('escopo do catálogo: com a chave ligada em uma das lojas dadas, vale para todas; sem nenhuma, null', async () => {
+    assert.equal(await catalogo.escopoDoCatalogo([c.A.lojaId, c.M.lojaId]), null)
+    await ligarLiberacao(db, CHAVE, 'escolhidos', [c.A.grupoId])
+    assert.deepEqual(await catalogo.escopoDoCatalogo([c.A.lojaId, c.M.lojaId]), [c.A.lojaId, c.M.lojaId])
+  })
+
   test('Conta B não lista, não altera e não vê item da Conta A, mesmo com a liberação ligada', async () => {
     await ligarAsDuasLojas()
     const daB = await idsDa(catalogo.listarPecas(db, quemDe('aux_adm', c.B.contaId), { lojaId: c.B.lojaId }))

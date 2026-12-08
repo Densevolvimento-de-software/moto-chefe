@@ -80,12 +80,12 @@ export async function pecaUsavelNaLoja(exec: Executor, lojaId: string, pecaId: s
 }
 
 /**
- * Lojas (das dadas) em que o catálogo por loja vale (#641): com ela ligada, a peça só se altera com saldo em alguma.
- * `null` = nenhuma ligada, regra de hoje.
+ * Escopo de alteração e listagem (#641): com o catálogo por loja ligado em alguma das lojas dadas, vale para TODAS.
+ * Se valesse só na ligada, a peça com saldo só na desligada ficaria sem quem a altere. `null` = nenhuma ligada, regra de hoje.
  */
-export async function lojasDonasDaPeca(lojaIds: readonly string[]): Promise<string[] | null> {
-  const ligadas = [...(await lojasOndeChaveVale(CHAVE_CATALOGO_PECAS_POR_LOJA, [...lojaIds]))]
-  return ligadas.length > 0 ? ligadas : null
+export async function escopoDoCatalogo(lojaIds: readonly string[]): Promise<string[] | null> {
+  const ligadas = await lojasOndeChaveVale(CHAVE_CATALOGO_PECAS_POR_LOJA, [...lojaIds])
+  return ligadas.size > 0 ? [...lojaIds] : null
 }
 
 export async function inserirPeca(
