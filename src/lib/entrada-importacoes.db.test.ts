@@ -43,18 +43,28 @@ async function cenario(tx: Tx, prefixo: string, nome: string, cnpj: string) {
   const origemId = await semearLoja(tx, base.grupoId, nomeDeTeste(prefixo, nome, 'Origem'))
   const modeloId = await semearModelo(tx, nomeDeTeste(prefixo, nome, 'Modelo'))
   const usuarioId = await semearUsuario(tx, base, { papel: 'aux_adm', rotulo: 'aux', nomeDoUsuario: 'Ana Aux' })
+  const outroId = await semearUsuario(tx, base, { papel: 'aux_adm', rotulo: 'outro', nomeDoUsuario: 'Caio Aux' })
   const usuario = { id: usuarioId, papel: 'aux_adm', lojaId: base.lojaId, gruposAcesso: null, contaId: base.contaId, modulosExtras: ['entrada'] }
 
   // Uma linha de histórico por moto, como a gravação da entrada faz.
-  async function gravar(nf: string, data: string, origem: string | null, chassi: string = randomUUID()) {
+  async function gravar(nf: string, data: string, origem: string | null, chassi: string = randomUUID(), quem = usuarioId) {
     const [moto] = await tx.insert(schema.motos).values({
       chassi, modeloId, lojaId: base.lojaId, cor: 'PRETA', notaFiscalEntrada: nf,
     }).returning({ id: schema.motos.id })
     await tx.insert(schema.historicoEstoque).values({
-      motoId: moto.id, lojaDestinoId: base.lojaId, lojaOrigemId: origem, usuarioId, tipo: 'entrada', data: new Date(data),
+      motoId: moto.id, lojaDestinoId: base.lojaId, lojaOrigemId: origem, usuarioId: quem, tipo: 'entrada', data: new Date(data),
     })
   }
-  return { base, usuario, origemId, modelo: nomeDeTeste(prefixo, nome, 'Modelo'), gravar }
+  return { base, usuario, origemId, outroId, modelo: nomeDeTeste(prefixo, nome, 'Modelo'), gravar }
+}
+
+// NF 9902: Ana registra uma moto em 01/12; Caio complementa em 05/12 com uma nova e uma movida.
+async function nfComplementada(tx: Tx, prefixo: string) {
+  const a = await cenario(tx, prefixo, 'C', '11111111000191')
+  await a.gravar('9902', '2026-12-01T13:00:00.000Z', null)
+  await a.gravar('9902', '2026-12-05T13:00:00.000Z', null, randomUUID(), a.outroId)
+  await a.gravar('9902', '2026-12-05T13:05:00.000Z', a.origemId, randomUUID(), a.outroId)
+  return a
 }
 
 const parametros = (c: { base: Base }, lojaId: string) => ({ lojaId, ...PERIODO, contaId: c.base.contaId })
@@ -103,6 +113,33 @@ test('usuário sem a Entrada recebe "Sem permissão", sem linha, mesmo com a loj
     const vendedor = { ...a.usuario, papel: 'vendedor', modulosExtras: [] }
     const r = await importacoes.listarImportacoesDaLoja(vendedor, parametros(a, a.base.lojaId), tx)
     assert.deepEqual(r, { error: 'Sem permissão' })
+  })
+})
+
+// O período vale pela primeira gravação da NF; a contagem é o total da NF na loja.
+test('NF com primeira gravação em 01/12 não aparece no período de 02/12 a 08/12, mesmo com complemento em 05/12', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await nfComplementada(tx, 'IMP654R1')
+    const r = await importacoes.listarImportacoesDaLoja(a.usuario, { lojaId: a.base.lojaId, de: '2026-12-02', ate: '2026-12-08', contaId: a.base.contaId }, tx)
+    assert.deepEqual(r, { importacoes: [] })
+  })
+})
+
+test('no dia da primeira gravação (01/12) a NF aparece com data e quem registrou da primeira, e o total da NF', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await nfComplementada(tx, 'IMP654R2')
+    const r = await importacoes.listarImportacoesDaLoja(a.usuario, { lojaId: a.base.lojaId, de: '2026-12-01', ate: '2026-12-01', contaId: a.base.contaId }, tx)
+    assert.deepEqual(r, {
+      importacoes: [{ nf: '9902', data: '2026-12-01T13:00:00.000Z', quemRegistrou: 'Ana Aux', entradas: 2, movidas: 1 }],
+    })
+  })
+})
+
+test('no dia do complemento (05/12) a NF não aparece, porque a primeira gravação é de 01/12', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await nfComplementada(tx, 'IMP654R3')
+    const r = await importacoes.listarImportacoesDaLoja(a.usuario, { lojaId: a.base.lojaId, de: '2026-12-05', ate: '2026-12-05', contaId: a.base.contaId }, tx)
+    assert.deepEqual(r, { importacoes: [] })
   })
 })
 
