@@ -4,7 +4,7 @@ import { after, before, beforeEach, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { semearContaBase, semearUsuario } from '@/test/semear-conta'
+import { cnpjDeTeste, semearContaBase, semearUsuario } from '@/test/semear-conta'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) throw new Error('Use somente Postgres descartável local')
@@ -47,7 +47,7 @@ beforeEach(() => { sessao = null; cookieGrupo = undefined })
 
 async function conta(nome: string, { credencial = 200 as number | null } = {}) {
   const suf = randomUUID()
-  const base = await semearContaBase(db, { prefixo: 'MPROTA', nome: `${nome} ${suf}`, cnpj: suf })
+  const base = await semearContaBase(db, { prefixo: 'MPROTA', nome: `${nome} ${suf}`, cnpj: cnpjDeTeste() })
   const aux = await semearUsuario(db, base, { papel: 'aux_adm' })
   const vendedor = await semearUsuario(db, base, { papel: 'vendedor' })
   const socio = await semearUsuario(db, base, { papel: 'admin_socio' })

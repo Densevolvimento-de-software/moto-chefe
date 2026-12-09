@@ -4,7 +4,7 @@ import { before, after, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { semearContaBase, semearModelo, semearUsuario } from '@/test/semear-conta'
+import { cnpjDeTeste, semearContaBase, semearModelo, semearUsuario } from '@/test/semear-conta'
 import { semearVendaMoto } from '@/test/semear-alvos-conciliacao'
 
 const url = process.env.TEST_DATABASE_URL
@@ -38,7 +38,7 @@ type Forma = 'sem_forma' | 'forma_1' | 'forma_2'
 /** Conta com um vendedor (venda de 100 mil conciliada, líquido 80 mil, e 20 mil pendente), regra de 1% e a conta automática. */
 async function semearConta(prefixo: string, forma: Forma) {
   const suf = randomUUID()
-  const base = await semearContaBase(db, { prefixo, nome: suf, cnpj: suf })
+  const base = await semearContaBase(db, { prefixo, nome: suf, cnpj: cnpjDeTeste() })
   const adminId = await semearUsuario(db, base, { papel: 'admin_geral', rotulo: 'admin' })
   const vendedorId = await semearUsuario(db, base, { papel: 'vendedor' })
   const modeloId = await semearModelo(db, `${prefixo} ${suf}`)

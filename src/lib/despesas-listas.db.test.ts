@@ -4,7 +4,7 @@
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { semearContaBase, semearGrupo, semearUsuario, type Base } from '@/test/semear-conta'
+import { type Base, cnpjDeTeste, semearContaBase, semearGrupo, semearUsuario } from '@/test/semear-conta'
 import { semearDespesa, semearLancamentoCaixa, semearSaidaDoExtrato } from '@/test/semear-despesas'
 
 const url = process.env.TEST_DATABASE_URL
@@ -42,7 +42,7 @@ const PERIODO = { inicio: '2026-09-01', fim: '2026-09-30' }
 const grupoDe = (b: Pick<Base, 'grupoId' | 'contaId'>) => ({ id: b.grupoId, contaId: b.contaId })
 
 async function semearConta(tx: Tx, nome: string) {
-  const base = await semearContaBase(tx, { prefixo: 'DESP132', nome: `${nome}-${randomUUID()}`, cnpj: randomUUID() })
+  const base = await semearContaBase(tx, { prefixo: 'DESP132', nome: `${nome}-${randomUUID()}`, cnpj: cnpjDeTeste() })
   const aux = await semearUsuario(tx, base, { papel: 'aux_adm', rotulo: `aux-${randomUUID()}`, nomeDoUsuario: `Aux ${nome}`, comConta: true })
   return { base, aux }
 }
@@ -103,7 +103,7 @@ test('Conta B não lê loja, beneficiário nem quem lançou das saídas da A; ig
 test('loja e despesa de outro grupo da mesma Conta não aparecem; quem é de outro grupo da Conta aparece', async () => {
   await emTransacaoDesfeita(async tx => {
     const a = await semearConta(tx, 'A')
-    const a2 = await semearGrupo(tx, a.base.contaId, { prefixo: 'DESP132', nome: `A2-${randomUUID()}`, cnpj: randomUUID() })
+    const a2 = await semearGrupo(tx, a.base.contaId, { prefixo: 'DESP132', nome: `A2-${randomUUID()}`, cnpj: cnpjDeTeste() })
     const deA2 = await semearUsuario(tx, { ...a.base, ...a2, nome: `A2-${randomUUID()}` }, { papel: 'aux_adm', nomeDoUsuario: 'Aux A2', comConta: true })
     await semearDespesa(tx, { grupoId: a.base.grupoId, usuarioId: deA2, lojaId: a2.lojaId })
     assert.deepEqual((await nomesDasListas(tx, a.base)).manuais, [[null, 'Aux A2']])

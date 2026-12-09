@@ -5,7 +5,7 @@ import { after, afterEach, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { semearContaBase, semearUsuario } from '@/test/semear-conta'
+import { cnpjDeTeste, semearContaBase, semearUsuario } from '@/test/semear-conta'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) throw new Error('Use somente Postgres descartável local')
@@ -60,7 +60,7 @@ const idDe = async (q: ReturnType<typeof sql>) => (await execRows(q))[0].id as s
 
 async function semearConta() {
   const sufixo = randomUUID()
-  const base = await semearContaBase(db, { prefixo: 'AV689', nome: sufixo, cnpj: sufixo })
+  const base = await semearContaBase(db, { prefixo: 'AV689', nome: sufixo, cnpj: cnpjDeTeste() })
   const id = await semearUsuario(db, base, { papel: 'aux_adm', comConta: true })
   const modeloId = await idDe(sql`insert into modelos (marca, modelo, categoria, potencia_w, motor, velocidade_max)
     values ('M', ${'AV689 ' + sufixo}, 'autopropelido', '1000', 'hub', '32') returning id`)

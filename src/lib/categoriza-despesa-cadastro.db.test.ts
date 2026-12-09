@@ -5,7 +5,7 @@ import { after, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { semearContaBase, semearUsuario, type Base } from '@/test/semear-conta'
+import { type Base, cnpjDeTeste, semearContaBase, semearUsuario } from '@/test/semear-conta'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -63,7 +63,7 @@ before(async () => {
   criouAuthUsers = r.falta === true
   if (criouAuthUsers) await db.execute(sql.raw(`create schema if not exists auth;
     create table auth.users (id uuid primary key, email text, email_confirmed_at timestamptz, updated_at timestamptz)`))
-  base = await semearContaBase(db, { prefixo: 'CAT149', nome: randomUUID(), cnpj: randomUUID() })
+  base = await semearContaBase(db, { prefixo: 'CAT149', nome: randomUUID(), cnpj: cnpjDeTeste() })
   geralId = await semearUsuario(db, base, { papel: 'admin_geral', rotulo: 'geral', semLoja: true })
   socioId = await semearUsuario(db, base, { papel: 'admin_socio', rotulo: 'socio', semLoja: true, comGrupo: true, comConta: true })
 })

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { idDoInsert, semearContaBase, semearModelo, semearUsuario, type Base, type Executor } from '@/test/semear-conta'
+import { type Base, cnpjDeTeste, type Executor, idDoInsert, semearContaBase, semearModelo, semearUsuario } from '@/test/semear-conta'
 import { colunasDoAlvo, type AlvoConciliacao, type AlvoTipo } from '@/lib/conciliacao-alvo'
 
 /**
@@ -86,7 +86,7 @@ export function semearLinhaDaMaquininha(tx: Executor, grupoId: string, o: { valo
 /** Conta nova com uma venda de moto, uma OS e uma venda de peça, todas com os mesmos `pagamentos`. */
 export async function semearContaComAlvos(tx: Executor, prefixo: string, pagamentos: Pagamentos): Promise<Base & { alvos: Record<AlvoTipo, string>; balcao: Balcao }> {
   const suf = randomUUID()
-  const base = await semearContaBase(tx, { prefixo, nome: suf, cnpj: suf })
+  const base = await semearContaBase(tx, { prefixo, nome: suf, cnpj: cnpjDeTeste() })
   const balcao = { lojaId: base.lojaId, usuarioId: await semearUsuario(tx, base, { papel: 'vendedor' }), modeloId: await semearModelo(tx, `${prefixo} ${suf}`) }
   return {
     ...base,

@@ -4,7 +4,7 @@ import { after, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { semearContaBase } from '@/test/semear-conta'
+import { cnpjDeTeste, semearContaBase } from '@/test/semear-conta'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) throw new Error('Use somente Postgres descartável local')
@@ -37,8 +37,9 @@ async function linhas<T>(q: ReturnType<typeof sql>): Promise<T[]> {
 
 async function grupoNovo() {
   const suf = randomUUID()
-  const base = await semearContaBase(db, { prefixo: 'PX861', nome: suf, cnpj: suf })
-  return { id: base.grupoId, cnpj: suf }
+  const cnpj = cnpjDeTeste()
+  const base = await semearContaBase(db, { prefixo: 'PX861', nome: suf, cnpj })
+  return { id: base.grupoId, cnpj }
 }
 
 const pix = (transacaoId: string, extra: Partial<Pix> = {}): Pix => ({

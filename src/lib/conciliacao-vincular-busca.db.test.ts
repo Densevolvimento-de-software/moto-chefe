@@ -5,7 +5,7 @@ import { after, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { semearContaBase, semearUsuario } from '@/test/semear-conta'
+import { cnpjDeTeste, semearContaBase, semearUsuario } from '@/test/semear-conta'
 import { semearOs } from '@/test/semear-alvos-conciliacao'
 import { sessaoDe, type Sessao } from '@/test/sessao'
 
@@ -35,7 +35,7 @@ const linhas = async (q: ReturnType<typeof sql>) => ((await db.execute(q)) as un
 
 async function semearConta() {
   const suf = randomUUID()
-  const base = await semearContaBase(db, { prefixo: 'VINCBUSCA', nome: suf, cnpj: suf })
+  const base = await semearContaBase(db, { prefixo: 'VINCBUSCA', nome: suf, cnpj: cnpjDeTeste() })
   const usuarioId = await semearUsuario(db, base, { papel: 'aux_adm' })
   return { ...base, usuarioId }
 }

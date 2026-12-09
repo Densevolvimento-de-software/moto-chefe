@@ -5,7 +5,7 @@ import { after, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { semearContaBase, semearLoja, semearModelo, semearUsuario, type Base } from '@/test/semear-conta'
+import { type Base, cnpjDeTeste, semearContaBase, semearLoja, semearModelo, semearUsuario } from '@/test/semear-conta'
 import { espacoComum } from '@/test/espaco-comum'
 
 const url = process.env.TEST_DATABASE_URL
@@ -48,7 +48,7 @@ type Cenario = { base: Base; socioId: string; vendedorId: string; modeloId: stri
 /** Conta nova com uma loja para cada porcentagem pedida (a do padrão é a loja da base, que não é tocada). */
 async function novaConta(porcentagens: number[]): Promise<Cenario> {
   const suf = randomUUID()
-  const base = await semearContaBase(db, { prefixo: 'EM283', nome: suf, cnpj: suf })
+  const base = await semearContaBase(db, { prefixo: 'EM283', nome: suf, cnpj: cnpjDeTeste() })
   const socioId = await semearUsuario(db, base, { papel: 'admin_socio', rotulo: 'socio', comGrupo: true })
   const vendedorId = await semearUsuario(db, base, { papel: 'vendedor', comGrupo: true })
   const modelo = 'EM283 ' + suf

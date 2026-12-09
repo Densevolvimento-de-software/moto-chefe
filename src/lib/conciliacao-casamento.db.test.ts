@@ -4,7 +4,7 @@ import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { semearContaBase, semearModelo, semearUsuario } from '@/test/semear-conta'
+import { cnpjDeTeste, semearContaBase, semearModelo, semearUsuario } from '@/test/semear-conta'
 import { semearOs, semearVendaMoto, semearVendaPeca, type Pagamentos } from '@/test/semear-alvos-conciliacao'
 
 const url = process.env.TEST_DATABASE_URL
@@ -35,7 +35,7 @@ const noDia = `${DIA} 12:00:00-03`
 // Vendas e OS da Conta nascem no DIA: o casamento procura pela data da transação.
 async function semearConta(tx: Tx, nome: string) {
   const suf = randomUUID()
-  const base = await semearContaBase(tx, { prefixo: 'CM2MP', nome: `${nome} ${suf}`, cnpj: suf })
+  const base = await semearContaBase(tx, { prefixo: 'CM2MP', nome: `${nome} ${suf}`, cnpj: cnpjDeTeste() })
   const usuarioId = await semearUsuario(tx, base, { papel: 'aux_adm' })
   const modeloId = await semearModelo(tx, 'CM2MP ' + suf)
   return { ...base, usuarioId, modeloId, em: noDia }

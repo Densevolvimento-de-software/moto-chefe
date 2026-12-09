@@ -2,7 +2,7 @@ import { after, afterEach, before, beforeEach, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { semearContaBase, semearGrupo, semearLoja, semearUsuario, type Base } from '@/test/semear-conta'
+import { type Base, cnpjDeTeste, semearContaBase, semearGrupo, semearLoja, semearUsuario } from '@/test/semear-conta'
 import { lerLinhaDoUsuario } from '@/test/sessao'
 import { desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
 import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
@@ -114,7 +114,7 @@ type Cenario = Base & { suffix: string; empresa: string; motoId: string; saleId:
 async function cenario(): Promise<Cenario> {
   const suffix = randomUUID()
   const empresa = `empresa-sintetica-${suffix}`
-  const base = await semearContaBase(db, { prefixo: 'NF535', nome: suffix, cnpj: suffix })
+  const base = await semearContaBase(db, { prefixo: 'NF535', nome: suffix, cnpj: cnpjDeTeste() })
   const vendedorId = await semearUsuario(db, base, { papel: 'vendedor', comConta: true })
   const operadorId = await semearUsuario(db, base, { papel: 'aux_adm', rotulo: 'operador', comConta: true })
   await db.execute(sql`update usuarios set emite_nf_saida = true where id = ${vendedorId}`)
@@ -281,7 +281,7 @@ test('moto comprada por outro CNPJ: a função liberada só na loja não basta; 
   const f = await cenario()
   const entrada = await outroGrupo(f.contaId)
   await db.execute(sql`update contas set transferencia_entre_grupos = true where id = ${f.contaId}`)
-  await db.execute(sql`update motos set grupo_entrada_id = ${entrada.grupoId} where id = ${f.motoId}`)
+  await db.execute(sql`update motos set grupo_entrada_id = ${entrada.grupoId}, cnpj_entrada_id = (select id from cnpjs_grupo where grupo_id = ${entrada.grupoId}) where id = ${f.motoId}`)
   await ligarChave(f.grupoId)
   logado(f.vendedorId)
   const { payloads, empresas } = network()
@@ -297,7 +297,7 @@ test('grupo que comprou a moto e ainda não emite: vendedor e aux_adm recebem "P
   const f = await cenario()
   const entrada = await outroGrupo(f.contaId, false)
   await db.execute(sql`update contas set transferencia_entre_grupos = true where id = ${f.contaId}`)
-  await db.execute(sql`update motos set grupo_entrada_id = ${entrada.grupoId} where id = ${f.motoId}`)
+  await db.execute(sql`update motos set grupo_entrada_id = ${entrada.grupoId}, cnpj_entrada_id = (select id from cnpjs_grupo where grupo_id = ${entrada.grupoId}) where id = ${f.motoId}`)
   await ligarChave(f.grupoId)
   await ligarChave(entrada.grupoId)
   logado(f.vendedorId)
@@ -316,7 +316,7 @@ test('lista do vendedor: a venda da moto de outro CNPJ só ganha o botão com a 
   const f = await cenario()
   const entrada = await outroGrupo(f.contaId)
   await db.execute(sql`update contas set transferencia_entre_grupos = true where id = ${f.contaId}`)
-  await db.execute(sql`update motos set grupo_entrada_id = ${entrada.grupoId} where id = ${f.motoId}`)
+  await db.execute(sql`update motos set grupo_entrada_id = ${entrada.grupoId}, cnpj_entrada_id = (select id from cnpjs_grupo where grupo_id = ${entrada.grupoId}) where id = ${f.motoId}`)
   await ligarChave(f.grupoId)
   const venda = { id: f.saleId, lojaId: f.lojaId, motoId: f.motoId }
   assert.deepEqual(await lista.vendasComNfDoUsuario(await lerUsuario(f.vendedorId), [venda]), [], 'sem a função no grupo que comprou, não há botão')

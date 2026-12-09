@@ -3,7 +3,7 @@ import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { apagarContasSemeadas, semearGrupo } from '@/test/semear-conta'
+import { apagarContasSemeadas, cnpjDeTeste, semearGrupo } from '@/test/semear-conta'
 import { apagarVendasDasContas, semearContaComVendas, semearVendaComChecklists } from '@/test/semear-checklist'
 
 const url = process.env.TEST_DATABASE_URL
@@ -44,7 +44,7 @@ const ASSINADA = '2026-09-02T16:00:00Z'
 
 const contasSemeadas: string[] = []
 const semearConta = async () => {
-  const c = await semearContaComVendas(db, { prefixo: PREFIXO, nome: randomUUID(), cnpj: randomUUID() })
+  const c = await semearContaComVendas(db, { prefixo: PREFIXO, nome: randomUUID(), cnpj: cnpjDeTeste() })
   contasSemeadas.push(c.base.contaId)
   return c
 }
@@ -116,7 +116,7 @@ test('C6: checklist em papel mais recente tira a venda da lista; a venda com só
 
 test('C11: aux_adm vê só a própria loja; admin do mesmo grupo vê as duas', async () => {
   const c = await semearConta()
-  const outra = await semearGrupo(db, c.base.contaId, { prefixo: PREFIXO, nome: randomUUID(), cnpj: randomUUID() })
+  const outra = await semearGrupo(db, c.base.contaId, { prefixo: PREFIXO, nome: randomUUID(), cnpj: cnpjDeTeste() })
   const daLojaA = await semearVendaComChecklists(db, c, { vendedorId: c.vendedorA, dataVenda: DEPOIS, docs: [{ respostas: COM_NAO, assinadoEm: ASSINADA }] })
   const daOutra = await semearVendaComChecklists(db, c, { vendedorId: c.vendedorA, dataVenda: DEPOIS, docs: [{ respostas: COM_NAO, assinadoEm: ASSINADA }], alvo: outra })
   const doAux = await listarPendenciasChecklist(c.base.contaId, escopoDeLojas({ papel: 'aux_adm', lojaId: c.base.lojaId }, []))
