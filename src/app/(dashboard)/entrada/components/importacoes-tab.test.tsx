@@ -1,0 +1,113 @@
+// Aba Importações (#654): trocar loja ou período não deixa o resultado anterior sob os filtros novos.
+import test, { after, afterEach, mock } from 'node:test'
+import assert from 'node:assert/strict'
+import { montarDom } from '@/test/montar-dom'
+
+const { dom, desmontar } = montarDom()
+after(desmontar)
+
+type Resposta = { importacoes: { nf: string; data: string; quemRegistrou: string; entradas: number; movidas: number }[] } | { error: string }
+type Consulta = { lojaId: string; de: string; ate: string; resolver: (r: Resposta) => void }
+
+// Cada consulta fica pendente até o teste responder: o teste vê a tela entre a troca de filtro e a resposta.
+const consultas: Consulta[] = []
+const listarImportacoesEntrada = (parametros: { lojaId: string; de: string; ate: string }) =>
+  new Promise<Resposta>(resolver => { consultas.push({ ...parametros, resolver }) })
+const acoesMock = mock.module('../importacoes-actions', { namedExports: { listarImportacoesEntrada } })
+after(() => acoesMock.restore())
+
+const raizes: { unmount(): void }[] = []
+afterEach(async () => {
+  const { act } = await import('react')
+  await act(async () => { for (const r of raizes.splice(0)) r.unmount() })
+  document.body.innerHTML = ''
+  consultas.length = 0
+})
+
+const LOJAS = [{ id: 'loja-a', nome: 'Loja Centro' }, { id: 'loja-b', nome: 'Loja Norte' }]
+const PERIODO = { de: '2026-12-01', ate: '2026-12-07' }
+
+async function montar() {
+  const React = (await import('react')).default
+  const { act } = await import('react')
+  const { createRoot } = await import('react-dom/client')
+  const { ImportacoesTab } = await import('./importacoes-tab')
+  const container = document.createElement('div')
+  document.body.appendChild(container)
+  const raiz = createRoot(container)
+  raizes.push(raiz)
+  await act(async () => {
+    raiz.render(React.createElement(ImportacoesTab, { lojas: LOJAS, lojaInicial: 'loja-a', periodoInicial: PERIODO }))
+  })
+}
+
+async function responderUltima(resposta: Resposta) {
+  const { act } = await import('react')
+  const consulta = consultas.at(-1)
+  assert.ok(consulta, 'a tela não chamou a consulta')
+  await act(async () => {
+    consulta.resolver(resposta)
+    await new Promise(r => setTimeout(r, 0))
+  })
+}
+
+async function escolherLoja(id: string) {
+  const { act } = await import('react')
+  const select = document.querySelector('select') as HTMLSelectElement
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(dom.window.HTMLSelectElement.prototype, 'value')!.set!.call(select, id)
+    select.dispatchEvent(new dom.window.Event('change', { bubbles: true }))
+  })
+}
+
+async function mudarDe(data: string) {
+  const { act } = await import('react')
+  const de = document.querySelectorAll('input[type=date]')[0] as HTMLInputElement
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value')!.set!.call(de, data)
+    de.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
+  })
+}
+
+const texto = () => document.body.textContent ?? ''
+const NF_A = { nf: 'NF-A', data: '2026-12-05T13:00:00.000Z', quemRegistrou: 'Ana', entradas: 1, movidas: 0 }
+const NF_B = { nf: 'NF-B', data: '2026-12-06T13:00:00.000Z', quemRegistrou: 'Caio', entradas: 2, movidas: 0 }
+
+test('trocar de loja tira o resultado da loja anterior e mostra o carregamento até a resposta da nova', async () => {
+  await montar()
+  await responderUltima({ importacoes: [NF_A] })
+  assert.ok(texto().includes('NF-A'))
+
+  await escolherLoja('loja-b')
+  assert.ok(!texto().includes('NF-A'), 'a tabela da loja A ficou sob a loja B')
+  assert.ok(texto().includes('Carregando'))
+
+  await responderUltima({ importacoes: [NF_B] })
+  assert.ok(texto().includes('NF-B'))
+  assert.ok(!texto().includes('NF-A'))
+})
+
+test('trocar o período tira o resultado anterior até a resposta do novo período', async () => {
+  await montar()
+  await responderUltima({ importacoes: [NF_A] })
+
+  await mudarDe('2026-12-03')
+  assert.ok(!texto().includes('NF-A'), 'a tabela do período anterior ficou sob o período novo')
+  assert.equal(consultas.at(-1)?.de, '2026-12-03')
+  assert.ok(texto().includes('Carregando'))
+})
+
+test('loja vazia e volta à mesma loja não reapresentam o resultado antigo', async () => {
+  await montar()
+  await responderUltima({ importacoes: [NF_A] })
+
+  await escolherLoja('')
+  assert.ok(!texto().includes('NF-A'))
+
+  await escolherLoja('loja-a')
+  assert.ok(!texto().includes('NF-A'), 'a volta à loja mostrou o resultado de antes')
+  assert.ok(texto().includes('Carregando'))
+
+  await responderUltima({ importacoes: [NF_A, NF_B] })
+  assert.ok(texto().includes('NF-B'))
+})
