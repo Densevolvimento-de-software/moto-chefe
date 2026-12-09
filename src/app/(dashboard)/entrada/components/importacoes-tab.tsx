@@ -16,6 +16,17 @@ export function ImportacoesTab({ lojas, lojaInicial, periodoInicial }: { lojas: 
   const [periodo, setPeriodo] = useState(periodoInicial)
   const [resultado, setResultado] = useState<Resultado | null>(null)
 
+  // Sai junto com a troca do filtro: a próxima renderização já mostra o carregamento, não a tabela antiga.
+  function trocarLoja(id: string) {
+    setLojaId(id)
+    setResultado(null)
+  }
+
+  function trocarPeriodo(campo: keyof Periodo, valor: string) {
+    setPeriodo(p => ({ ...p, [campo]: valor }))
+    setResultado(null)
+  }
+
   useEffect(() => {
     if (!lojaId) return
     // Resposta de uma escolha antiga não pode sobrescrever a atual.
@@ -29,22 +40,23 @@ export function ImportacoesTab({ lojas, lojaInicial, periodoInicial }: { lojas: 
       <div className="flex flex-wrap items-end gap-4">
         <label className="grid gap-1 text-sm">
           Loja
-          <select value={lojaId} onChange={e => setLojaId(e.target.value)} className="w-56 border rounded-md px-3 py-2 text-sm">
+          <select value={lojaId} onChange={e => trocarLoja(e.target.value)} className="w-56 border rounded-md px-3 py-2 text-sm">
             <option value="">Selecione a loja...</option>
             {lojas.map(l => <option key={l.id} value={l.id}>{l.nome}</option>)}
           </select>
         </label>
         <label className="grid gap-1 text-sm">
           De
-          <Input type="date" value={periodo.de} onChange={e => setPeriodo(p => ({ ...p, de: e.target.value }))} className="w-44" />
+          <Input type="date" value={periodo.de} onChange={e => trocarPeriodo('de', e.target.value)} className="w-44" />
         </label>
         <label className="grid gap-1 text-sm">
           Até
-          <Input type="date" value={periodo.ate} onChange={e => setPeriodo(p => ({ ...p, ate: e.target.value }))} className="w-44" />
+          <Input type="date" value={periodo.ate} onChange={e => trocarPeriodo('ate', e.target.value)} className="w-44" />
         </label>
       </div>
 
       {!lojaId && <p className="text-sm text-muted-foreground">Escolha a loja para ver as entradas.</p>}
+      {lojaId && !resultado && <p className="text-sm text-muted-foreground">Carregando…</p>}
       {lojaId && resultado && 'error' in resultado && <p className="text-sm text-destructive">{resultado.error}</p>}
       {lojaId && resultado && 'importacoes' in resultado && (resultado.importacoes.length === 0
         ? <p className="text-sm text-muted-foreground">Nenhuma entrada no período</p>
