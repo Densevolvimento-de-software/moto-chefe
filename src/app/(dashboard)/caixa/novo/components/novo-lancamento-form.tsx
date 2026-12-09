@@ -84,8 +84,9 @@ export function NovoLancamentoForm({
       if (!r.ok) { toast.error(r.erro); return }
       toast.success('Lançamento registrado!')
       router.push('/caixa')
-    } catch (e: unknown) {
-      toast.error(e instanceof Error ? e.message : 'Erro ao registrar')
+    } catch {
+      // 413 da Vercel chega como exceção com o texto cru do Next; a frase diz o que fazer (#679).
+      toast.error('Não deu para registrar o lançamento. Tente de novo; se o comprovante for grande, tire a foto em resolução menor.')
     } finally {
       setLoading(false)
     }
