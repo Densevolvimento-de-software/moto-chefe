@@ -26,7 +26,8 @@ import { motivoBloqueioNf } from '@/lib/assinatura/nf'
 import { situacaoNfDaVenda } from '@/lib/assinatura/consulta'
 import { urlBase } from '@/lib/assinatura/url'
 import { clienteSupabaseAdmin } from '@/lib/supabase/admin'
-import { LIMITE_VIA_BYTES, MENSAGEM_TIPO_VIA, TIPOS_VIA, mensagemViaGrande } from '@/lib/via-papel'
+import { recusaDoAnexoNoServidor } from '@/lib/anexo-upload'
+import { REGRA_VIA } from '@/lib/via-papel'
 
 const DIAS_VALIDADE = 7
 const PAPEIS_ENVIO = ['admin_geral', 'admin_socio', 'aux_adm', 'vendedor']
@@ -379,15 +380,9 @@ export async function registrarAssinaturaPapelAction(
   if (!PAPEIS_ENVIO.includes(usuario.papel)) return { ok: false, error: 'Sem permissão' }
   // Arquivo antes da venda: a checagem é só do próprio arquivo e não precisa de banco.
   const arquivo = form.get('via') as File | null
-  if (!arquivo || arquivo.size === 0) {
-    return { ok: false, error: 'Anexe a foto ou o PDF do documento assinado' }
-  }
-  if (arquivo.size > LIMITE_VIA_BYTES) {
-    return { ok: false, error: mensagemViaGrande(arquivo.size) }
-  }
-  if (!(TIPOS_VIA as readonly string[]).includes(arquivo.type)) {
-    return { ok: false, error: MENSAGEM_TIPO_VIA }
-  }
+  if (!arquivo) return { ok: false, error: REGRA_VIA.mensagemVazio }
+  const recusa = recusaDoAnexoNoServidor(arquivo, REGRA_VIA)
+  if (recusa) return { ok: false, error: recusa }
 
   if (!await vendaNoEscopo(vendaId)) return { ok: false, error: 'Venda não encontrada' }
 
