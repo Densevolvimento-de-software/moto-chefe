@@ -572,3 +572,27 @@ test('emissor com "#" a cada 2 motos: modelos de contagem ímpar saem certos com
   const esperadas = MOTOS_PARES.map(([modelo, chassi, cor]) => ({ modelo, chassi, motor: '', cor }))
   assert.deepEqual(parseMotosInfCpl(INFCPL_PARES, ['ALFA', 'BETA', 'GAMA', 'DELTA']), esperadas)
 })
+
+// Notas com rótulos ("Chassi: …; Motor: …"): o número do motor tem cara de chassi e não pode virar moto.
+const INFCPL_ROTULOS = 'Marca: TESTE;Modelo: ALFA;Chassi: TSTR0000000000001;Motor: TSTM0000000000001;Categoria: autopropelido;Potencia: 1000 W;Cor: AZUL'
+
+test('nota com rótulos: uma moto com o motor do rótulo Motor, e o número do motor não vira moto', () => {
+  assert.deepEqual(parseMotosInfCpl(INFCPL_ROTULOS), [
+    { modelo: 'ALFA', chassi: 'TSTR0000000000001', motor: 'TSTM0000000000001', cor: 'AZUL' },
+  ])
+})
+
+test('nota com rótulos e duas motos: cada "Chassi:" abre uma moto', () => {
+  const infCpl = 'Modelo: ALFA;Chassi: TSTR0000000000001;Motor: TSTM0000000000001;Cor: AZUL;' +
+    'Modelo: BETA;Chassi: TSTR0000000000002;Motor: TSTM0000000000002;Cor: PRETO'
+  assert.deepEqual(parseMotosInfCpl(infCpl), [
+    { modelo: 'ALFA', chassi: 'TSTR0000000000001', motor: 'TSTM0000000000001', cor: 'AZUL' },
+    { modelo: 'BETA', chassi: 'TSTR0000000000002', motor: 'TSTM0000000000002', cor: 'PRETO' },
+  ])
+})
+
+test('nota com rótulos sem Motor: a moto sai com motor vazio', () => {
+  assert.deepEqual(parseMotosInfCpl('Modelo: ALFA;Chassi: TSTR0000000000001;Cor: AZUL'), [
+    { modelo: 'ALFA', chassi: 'TSTR0000000000001', motor: '', cor: 'AZUL' },
+  ])
+})
