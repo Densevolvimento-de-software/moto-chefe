@@ -3,7 +3,7 @@
 import test, { after, afterEach, mock } from 'node:test'
 import assert from 'node:assert/strict'
 import { montarDom } from '@/test/montar-dom'
-import { digitar } from '@/test/eventos-dom'
+import { clicar, digitar } from '@/test/eventos-dom'
 import { apertarEscape, botao, dialogoAberto, esperar, montarDialogo, textoDaTela } from '@/test/dialogo-em-tela'
 import type { ResultadoAction } from '@/lib/resultado-action'
 import type { Correspondencia } from './correspondencia-form'
@@ -238,4 +238,43 @@ test('lançar no pedido avisa quando o pedido tem forçadas de PIX com custo', a
   lancar.mock.mockImplementation(async () => ({ ok: true, dados: { forcadasComCusto: 1 } }))
   await salvar('124')
   assert.deepEqual(sucessos.slice(1), ['Correspondência lançada. O custo do PIX de 1 forçada deste pedido deixa de contar na parte que este PIX cobre.'])
+})
+
+// Transação interna: só quem pode (podeMarcarTransacaoInterna) vê a opção; ela não pede número.
+// Um teste só abre o select: o do base-ui aberto num teste não abre de novo no seguinte do mesmo arquivo.
+test('quem pode marcar: "Transação interna" é a última opção, some com o número e salva sem ele', async () => {
+  const { CorrespondenciaForm } = await import('./correspondencia-form')
+  const t = await montarDialogo(CorrespondenciaForm, { id: 'pix-1', correspondencia: LIVRE, podeDesfazerForcada: false, podeMarcarInterna: true })
+  desmontagens.push(t.desmontar)
+  await clicar(document.querySelector('[data-slot="select-trigger"]'))
+  await t.act(() => esperar(30))
+  const opcoes = [...document.querySelectorAll('[role="option"]')]
+  assert.deepEqual(opcoes.map(o => o.textContent?.trim()), ['NF', 'OS', 'Pedido', 'PA', 'Transação interna'])
+  const interna = opcoes.find(o => o.textContent?.trim() === 'Transação interna')!
+  // Como no navegador: o pressionar vem antes do clique.
+  await t.act(async () => { interna.dispatchEvent(new dom.window.Event('pointerdown', { bubbles: true })) })
+  await clicar(interna)
+  assert.equal(document.querySelector('input[placeholder="Nº"]'), null)
+  await t.clique('Salvar', 80)
+  assert.deepEqual(lancar.mock.calls.map(c => c.arguments), [['pix-1', 'interna', '']])
+  assert.deepEqual(sucessos, ['Marcado como transação interna'])
+})
+
+test('quem pode marcar vê "Transação interna" e desvincula', async () => {
+  const { CorrespondenciaForm } = await import('./correspondencia-form')
+  const t = await montarDialogo(CorrespondenciaForm, { id: 'pix-1', correspondencia: { ...LIVRE, tipo: 'interna', lancadoPorNome: 'Ana' }, podeDesfazerForcada: false, podeMarcarInterna: true })
+  desmontagens.push(t.desmontar)
+  const { act } = t
+  assert.ok(textoDaTela().includes('Transação interna'), textoDaTela())
+  await act(async () => {
+    document.querySelector('button[aria-label="Desvincular Transação interna"]')!.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+    await esperar(80)
+  })
+  assert.deepEqual(remover.mock.calls.map(c => c.arguments), [['pix-1']])
+})
+
+test('quem não pode marcar vê a transação interna sem o botão de desvincular', async () => {
+  await montar({ ...LIVRE, tipo: 'interna' })
+  assert.ok(textoDaTela().includes('Transação interna'), textoDaTela())
+  assert.equal(document.querySelector('button[aria-label="Desvincular Transação interna"]'), null)
 })

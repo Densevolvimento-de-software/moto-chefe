@@ -10,3 +10,11 @@ export function ehTransferenciaInterna(pagadorNome: string | null): boolean {
   const nome = pagadorNome.toLowerCase()
   return PADROES_TRANSFERENCIA_INTERNA.some(p => nome.includes(p))
 }
+
+// Marcar à mão um PIX como transação interna (tipo 'interna') tira o dinheiro das vendas: é rotina
+// administrativa, não de balcão. Vendedor continua vinculando NF, OS, pedido e PA.
+const PAPEIS_TRANSACAO_INTERNA = ['admin_geral', 'admin_socio', 'aux_adm']
+
+export function podeMarcarTransacaoInterna(papel: string): boolean {
+  return PAPEIS_TRANSACAO_INTERNA.includes(papel)
+}

@@ -9,7 +9,8 @@ import { getGrupoAtivo, listarLojaIdsDoGrupoAtivo } from '@/lib/grupo'
 import { acao, RecusaUsuario } from '@/lib/resultado-action'
 import { fraseCompletaForcadaDoGrupo, podeForcarNoGrupo } from '@/lib/conciliacao-forcar-opcao'
 import { revalidarTelasDaConciliacao } from '@/lib/revalidar-conciliacao'
-import { desfazerForcadaEDesvincularPix, desvincularPix, forcadaQueOPixCompleta, vincularPix, type VinculoPix } from '@/lib/pix-vinculo'
+import { podeMarcarTransacaoInterna } from '@/lib/pix-internos'
+import { desfazerForcadaEDesvincularPix, desvincularPix, ehPixMarcadoComoInterno, forcadaQueOPixCompleta, vincularPix, type VinculoPix } from '@/lib/pix-vinculo'
 
 const PAPEIS_PERMITIDOS = ['admin_geral', 'admin_socio', 'aux_adm', 'vendedor']
 type Tipo = typeof tipoCorrespondenciaPixEnum.enumValues[number]
@@ -23,10 +24,13 @@ async function lancarCorrespondencia(id: string, tipo: Tipo, numero: string) {
   if (!PAPEIS_PERMITIDOS.includes(usuario.papel)) throw new RecusaUsuario('Sem permissão')
   // O tipo vem do navegador: fora do enum não pode cair num ramo por exclusão.
   if (!(tipoCorrespondenciaPixEnum.enumValues as readonly unknown[]).includes(tipo)) throw new RecusaUsuario('Tipo inválido')
+  if (tipo === 'interna' && !podeMarcarTransacaoInterna(usuario.papel)) throw new RecusaUsuario('Sem permissão')
   const grupo = await getGrupoAtivo(usuario)
-  const lojaIdsGrupo = await listarLojaIdsDoGrupoAtivo(usuario)
 
-  const vinculo = await vinculoPeloNumero(tipo, String(numero), lojaIdsGrupo, grupo.nome)
+  // Interna não tem número nem alvo: o número que vier do navegador é ignorado.
+  const vinculo: VinculoPix = tipo === 'interna'
+    ? { tipo }
+    : await vinculoPeloNumero(tipo, String(numero), await listarLojaIdsDoGrupoAtivo(usuario), grupo.nome)
   const r = await vincularPix(id, grupo.id, vinculo, usuario.id)
   // Com forçadas de custo no pedido, o líquido das vendas dele muda: as telas da conciliação revalidam juntas.
   if (r.forcadasComCusto > 0) revalidarTelasDaConciliacao(null)
@@ -35,7 +39,7 @@ async function lancarCorrespondencia(id: string, tipo: Tipo, numero: string) {
 }
 
 // O número só é procurado nas lojas do grupo ativo: NF e OS se repetem entre Contas.
-async function vinculoPeloNumero(tipo: Tipo, numero: string, lojaIdsGrupo: string[], nomeGrupo: string): Promise<VinculoPix> {
+async function vinculoPeloNumero(tipo: Exclude<Tipo, 'interna'>, numero: string, lojaIdsGrupo: string[], nomeGrupo: string): Promise<VinculoPix> {
   if (tipo === 'venda') {
     const [venda] = await db.select({ id: vendas.id }).from(vendas)
       .where(and(eq(vendas.notaFiscalSaida, numero), inArray(vendas.lojaId, lojaIdsGrupo))).limit(1)
@@ -71,7 +75,10 @@ async function removerCorrespondencia(id: string) {
   const usuario = await getUsuarioLogado()
   if (!PAPEIS_PERMITIDOS.includes(usuario.papel)) throw new RecusaUsuario('Sem permissão')
   const grupo = await getGrupoAtivo(usuario)
-  await desvincularPix(id, grupo.id, await fraseCompletaForcadaDoGrupo(usuario.papel, grupo.id))
+  // Desmarcar a transação interna devolve o PIX às vendas: mesma regra de quem marca. PIX de outra Conta não é lido aqui
+  // e cai no "não encontrado" do desvincular.
+  if (!podeMarcarTransacaoInterna(usuario.papel) && await ehPixMarcadoComoInterno(id, grupo.id)) throw new RecusaUsuario('Sem permissão')
+  await desvincularPix(id, grupo.id, await fraseCompletaForcadaDoGrupo(usuario.papel, grupo.id), podeMarcarTransacaoInterna(usuario.papel))
   revalidatePath('/pix-mcp')
 }
 
