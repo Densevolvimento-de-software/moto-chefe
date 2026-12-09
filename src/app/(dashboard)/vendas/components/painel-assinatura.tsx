@@ -12,6 +12,8 @@ import {
   liberarNfSemContratoAction, type DocumentoResumo, type LiberacaoNf,
 } from '../assinatura-actions'
 import type { TipoDocumento } from '@/lib/assinatura/documento'
+import { prepararViaPapel } from '@/lib/via-papel-navegador'
+import { TIPOS_VIA } from '@/lib/via-papel'
 
 const TIPOS: { tipo: TipoDocumento; label: string }[] = [
   { tipo: 'contrato_venda', label: 'Contrato de venda' },
@@ -157,13 +159,21 @@ export function PainelAssinatura(
     })
   }
 
-  function registrarPapel(tipo: TipoDocumento, arquivo: File) {
+  // A folha de opções já fechou: o aviso sai por toast, e a tela segue de pé mesmo se a action falhar
+  // (413 da Vercel chega como exceção, não como `{ ok: false }`).
+  function registrarPapel(tipo: TipoDocumento, original: File) {
     startTransition(async () => {
-      const form = new FormData()
-      form.append('via', arquivo)
-      const r = await registrarAssinaturaPapelAction(vendaId, tipo, form)
-      if (r.ok) toast.success('Assinatura em papel registrada — documento consta como assinado')
-      else toast.error(r.error)
+      const pronta = await prepararViaPapel(original)
+      if (!pronta.ok) { toast.error(pronta.erro); return }
+      try {
+        const form = new FormData()
+        form.append('via', pronta.arquivo)
+        const r = await registrarAssinaturaPapelAction(vendaId, tipo, form)
+        if (r.ok) toast.success('Assinatura em papel registrada — documento consta como assinado')
+        else toast.error(r.error)
+      } catch {
+        toast.error('Não deu para enviar a via. Tente de novo; se o arquivo for grande, tire a foto em resolução menor.')
+      }
       recarregar()
     })
   }
@@ -304,7 +314,7 @@ export function PainelAssinatura(
                   <ItemMenu icone={<Upload className="size-4" />} titulo="Anexar via assinada em papel" descricao="Foto ou PDF. O documento passa a constar como assinado" />
                   <input
                     type="file"
-                    accept="image/jpeg,image/png,image/webp,application/pdf"
+                    accept={TIPOS_VIA.join(',')}
                     className="hidden"
                     disabled={pending}
                     onChange={e => {
