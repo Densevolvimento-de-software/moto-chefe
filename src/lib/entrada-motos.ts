@@ -22,7 +22,7 @@ import { CHASSI_ARQUIVADO } from '@/lib/arquivar-moto-regras'
 import { separarMotosDaEntrada, type StatusNaEntrada } from '@/lib/entrada-motos-regras'
 import { type FichaFiscal, type EmitenteNfe, type FichaDaMoto } from '@/lib/nfe-fiscal'
 
-type Executor = Pick<typeof db, 'insert' | 'update'>
+type Executor = Pick<typeof db, 'select' | 'insert' | 'update'>
 
 /**
  * Loja de destino que o usuário pode usar, pela mesma regra da entrada de peças. Loja de
@@ -168,6 +168,17 @@ async function motoDaConta(exec: Pick<typeof db, 'select'>, escopo: EscopoDoUsua
   return m ?? null
 }
 
+/** Reserva ativa, pedido pendente e a venda mais recente da moto: o que decide se ela pode mudar de CNPJ. */
+async function impedimentosDaMoto(exec: Pick<typeof db, 'select'>, motoId: string) {
+  const [reserva] = await exec.select({ id: reservas.id }).from(reservas)
+    .where(and(eq(reservas.motoId, motoId), eq(reservas.status, 'ativa'))).limit(1)
+  const [pedidoAberto] = await exec.select({ id: pedidosVenda.id }).from(pedidosVenda)
+    .where(and(eq(pedidosVenda.motoId, motoId), eq(pedidosVenda.status, 'pendente'))).limit(1)
+  const [venda] = await exec.select({ nfSaida: vendas.notaFiscalSaida, pedidoId: vendas.pedidoVendaId }).from(vendas)
+    .where(eq(vendas.motoId, motoId)).orderBy(desc(vendas.numero)).limit(1)
+  return { temReservaOuPedidoAtivo: !!reserva || !!pedidoAberto, venda: venda ?? null }
+}
+
 /**
  * Motos desta entrada que já estão no escopo de quem dá a entrada: move, se entrada-mover-regras.ts deixa,
  * ou recusa com o motivo. Só entram as que trazem dado de XML (emitente e destinatário); planilha e entrada
@@ -191,19 +202,14 @@ async function planejarMovimentos(exec: Pick<typeof db, 'select'>, lojaId: strin
     if (!emitenteCnpj || !destinatarioCnpj) continue
     const atual = await motoDaConta(exec, escopo, m.chassi)
     if (!atual || atual.arquivadaEm) continue
-    const [reserva] = await exec.select({ id: reservas.id }).from(reservas)
-      .where(and(eq(reservas.motoId, atual.id), eq(reservas.status, 'ativa'))).limit(1)
-    const [pedidoAberto] = await exec.select({ id: pedidosVenda.id }).from(pedidosVenda)
-      .where(and(eq(pedidosVenda.motoId, atual.id), eq(pedidosVenda.status, 'pendente'))).limit(1)
-    const [venda] = await exec.select({ nfSaida: vendas.notaFiscalSaida, pedidoId: vendas.pedidoVendaId }).from(vendas)
-      .where(eq(vendas.motoId, atual.id)).orderBy(desc(vendas.numero)).limit(1)
+    const { temReservaOuPedidoAtivo, venda } = await impedimentosDaMoto(exec, atual.id)
     const motivo = motivoParaMoverMoto(
       {
         arquivada: false,
         modeloId: atual.modeloId,
         nfEntradaAtual: atual.nfEntradaAtual,
         cnpjEntradaAtual: atual.cnpjEntrada,
-        temReservaOuPedidoAtivo: !!reserva || !!pedidoAberto,
+        temReservaOuPedidoAtivo,
         vendaAtual: venda ? { nfSaida: venda.nfSaida } : null,
       },
       { numero: m.moto.notaFiscal.trim(), modeloId: m.moto.modeloId, emitenteCnpj, destinatarioCnpj },
@@ -239,6 +245,16 @@ async function moverMotoDaEntrada(
 ): Promise<string> {
   const nf = m.moto.notaFiscal.trim()
   const { movimento } = m
+  // O planejamento leu a moto sem travá-la. Trava aqui e reconfere o que ele viu: entre conferir e gravar, outra
+  // sessão pode ter reservado, vendido, arquivado ou já movido a moto (duas importações do mesmo XML).
+  const [travada] = await exec.select({ lojaId: motos.lojaId, status: motos.status, arquivadaEm: motos.arquivadaEm }).from(motos)
+    .where(eq(motos.id, movimento.motoId)).for('update')
+  const agora = await impedimentosDaMoto(exec, movimento.motoId)
+  if (
+    !travada || travada.arquivadaEm
+    || travada.lojaId !== movimento.lojaAnteriorId || travada.status !== movimento.statusAnterior
+    || agora.temReservaOuPedidoAtivo || (agora.venda?.pedidoId ?? null) !== movimento.pedidoVendaId
+  ) throw new MotoMudouNaEntrada(m.chassi)
   await exec.update(motos).set({
     lojaId: movimento.lojaId,
     grupoEntradaId: movimento.grupoId,
@@ -263,6 +279,13 @@ async function moverMotoDaEntrada(
     observacao: `Entrada NF ${nf}: moto movida de outro CNPJ do grupo`,
   })
   return movimento.motoId
+}
+
+/** Recusa da gravação que encontra a moto diferente do que a conferência viu. A frase já leva o chassi. */
+class MotoMudouNaEntrada extends Error {
+  constructor(chassi: string) {
+    super(`${chassi}: a moto mudou durante a importação. Confira o estoque e importe de novo.`)
+  }
 }
 
 /** Uma moto da entrada já conferida: move a que a Conta já tem, insere a nova. */
@@ -343,6 +366,7 @@ export async function recusasDeChassiCadastrado(exec: Pick<typeof db, 'select'>,
  * recebe a mesma recusa da conferência da nota (#456, #691); outro erro vai com a mensagem.
  */
 async function recusaDoInsertDaMoto(exec: Pick<typeof db, 'select'>, destino: { lojaId: string; usuario: QuemDaEntrada }, chassi: string, erro: unknown): Promise<string> {
+  if (erro instanceof MotoMudouNaEntrada) return erro.message
   const e = (erro ?? {}) as { code?: string; cause?: { code?: string }; message?: string }
   if (!ehChaveDuplicada(e)) return `${chassi}: ${e.message}`
   const escopo = { contaId: await contaDaLoja(destino.lojaId, exec), grupoLiberado: destino.usuario.grupoLiberado }

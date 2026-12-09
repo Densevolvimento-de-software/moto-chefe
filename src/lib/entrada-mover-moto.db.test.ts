@@ -277,3 +277,66 @@ test('liberação ligada só no grupo de origem: não move para a loja de outro 
   assert.deepEqual(erros, [`${chassi}: chassi já existe no sistema`])
   assert.deepEqual(await estadoDaMoto(tx, motoId), antes)
 }))
+
+// Achados da revisão da release v1.58.0 (#662), sobre o código do #648.
+
+test('moto que volta ao CNPJ de origem (A→B→A): nenhuma venda dos ciclos encerrados trava a venda nova', () => emTransacaoDesfeita(async tx => {
+  const c = await cenario(tx, 'EMOV12')
+  const chassi = 'EMOVCHASSI0012'
+  const motoId = await c.moto(chassi, c.origem.lojaId, '596', 'vendida', 'vendida')
+  await c.vender(motoId, c.origem.lojaId, '40697')
+  const usuario = { id: c.socioId, grupoLiberado: null }
+
+  // A → B pela NF 40697.
+  const ida = c.entradaDoXml(chassi)
+  const r1 = await entrada.inserirMotosUmaAUma(tx, { lojaId: c.destino.lojaId, usuario, status: 'caixa', motos: [{ chassi, moto: ida, precoCompra: ida.precoCompra }] })
+  assert.deepEqual(r1.erros, [])
+  // B vende pela NF 40800 e a moto volta para A.
+  await c.vender(motoId, c.destino.lojaId, '40800')
+  const volta = c.entradaDoXml(chassi, { nf: '40800', emitente: c.cnpjB, destinatario: c.cnpjA })
+  const r2 = await entrada.inserirMotosUmaAUma(tx, { lojaId: c.origem.lojaId, usuario, status: 'caixa', motos: [{ chassi, moto: volta, precoCompra: volta.precoCompra }] })
+  assert.deepEqual(r2.erros, [])
+  assert.equal((await estadoDaMoto(tx, motoId)).loja_id, c.origem.lojaId)
+
+  const vigente = await vendaDoCicloAtual(tx, motoId)
+  assert.equal(vigente, null)
+  assert.equal(motivoBloqueioPorVenda(vigente, { status: 'montada' }), null)
+
+  await c.vender(motoId, c.origem.lojaId, '40900')
+  assert.equal((await vendaDoCicloAtual(tx, motoId))?.notaFiscalSaida, '40900')
+}))
+
+test('a mesma NF importada duas vezes depois de planejada: a segunda gravação recusa e não duplica o histórico', () => emTransacaoDesfeita(async tx => {
+  const c = await cenario(tx, 'EMOV13')
+  const chassi = 'EMOVCHASSI0013'
+  const motoId = await c.moto(chassi, c.origem.lojaId, '596', 'vendida', 'vendida')
+  await c.vender(motoId, c.origem.lojaId, '40697')
+  const opcoes = { lojaId: c.destino.lojaId, usuarioId: c.socioId, status: 'caixa' as const, fiscais: [] }
+
+  // As duas importações conferem antes de qualquer uma gravar: as duas planejam o mesmo movimento.
+  const a = await entrada.conferirMotosDaEntrada(tx, c.destino.lojaId, [c.entradaDoXml(chassi)], { grupoLiberado: null })
+  const b = await entrada.conferirMotosDaEntrada(tx, c.destino.lojaId, [c.entradaDoXml(chassi)], { grupoLiberado: null })
+  assert.deepEqual([a.erros, b.erros], [[], []])
+
+  await entrada.gravarMotosConferidas(tx, { ...opcoes, prontas: a.prontas })
+  await assert.rejects(entrada.gravarMotosConferidas(tx, { ...opcoes, prontas: b.prontas }), /mudou/)
+  assert.equal((await linhas(tx, sql`select count(*)::int as n from historico_estoque where moto_id = ${motoId} and tipo = 'entrada'`))[0].n, 1)
+}))
+
+test('venda ou reserva criada entre a conferência e a gravação: a moto não é movida', () => emTransacaoDesfeita(async tx => {
+  const c = await cenario(tx, 'EMOV14')
+  const chassi = 'EMOVCHASSI0014'
+  const motoId = await c.moto(chassi, c.origem.lojaId, '596', 'vendida', 'vendida')
+  await c.vender(motoId, c.origem.lojaId, '40697')
+  const opcoes = { lojaId: c.destino.lojaId, usuarioId: c.socioId, status: 'caixa' as const, fiscais: [] }
+
+  const conferida = await entrada.conferirMotosDaEntrada(tx, c.destino.lojaId, [c.entradaDoXml(chassi)], { grupoLiberado: null })
+  assert.deepEqual(conferida.erros, [])
+  await tx.execute(sql`insert into reservas (moto_id, loja_id, vendedor_id, valor_reserva, meio_pagamento, data_prevista_finalizacao, status)
+    values (${motoId}, ${c.origem.lojaId}, ${c.socioId}, 100, 'pix', '2026-12-31', 'ativa')`)
+  const antes = await estadoDaMoto(tx, motoId)
+
+  await assert.rejects(entrada.gravarMotosConferidas(tx, { ...opcoes, prontas: conferida.prontas }), /mudou/)
+  assert.deepEqual(await estadoDaMoto(tx, motoId), antes)
+  assert.equal((await linhas(tx, sql`select count(*)::int as n from historico_estoque where moto_id = ${motoId} and tipo = 'entrada'`))[0].n, 0)
+}))
