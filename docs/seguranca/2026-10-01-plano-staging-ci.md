@@ -34,7 +34,8 @@ Cada item vira ADR curto em `docs/adr/` na fase 11; aqui é o registro de refer�
 **Ambiente**
 - D1. Staging = projeto Supabase `mova-staging` na org "Motochefe Sul de Minas", Free, `sa-east-1`, PG 17. Criado pelo Luis após ser promovido a Administrator. Pausa por inatividade aceita; runbook de reativação. Vira Pro quando o backup da Etapa 1 for comprado.
 - D2. Schema nasce de **dump schema-only da produção**, congelado em `supabase/schema-baseline.sql`. Nunca re-dumpado; tudo depois é migração. `rls.sql`, `rpcs.sql`, `supabase-extras.sql` ficam com cabeçalho "histórico; a verdade é baseline + migrações". Função SQL nova só nasce em migração.
-- D3. **Zero dado real fora de produção.** `scripts/seed-staging.ts` espelha a estrutura (3 grupos, 8 lojas, modelos do catálogo) com nomes fictícios, 1 usuário por papel por grupo, ~30 motos, ~10 vendas, ~5 OS, categorias. Usuários `@teste.meumova.com`, senha única no cofre. Anonimização de dump real só se um bug exigir, com script revisado.
+- D3. **Zero dado real fora de produção.** (Superada em 08/12/2026: ver a revisão logo abaixo.) `scripts/seed-staging.ts` espelha a estrutura (3 grupos, 8 lojas, modelos do catálogo) com nomes fictícios, 1 usuário por papel por grupo, ~30 motos, ~10 vendas, ~5 OS, categorias. Usuários `@teste.meumova.com`, senha única no cofre. Anonimização de dump real só se um bug exigir, com script revisado.
+  - **Revisada em 08/12/2026 (decisão do Luis):** o staging pode ser uma réplica da produção, igual em estrutura e volume, com dado de pessoa física, segredos e anexos trocados ou apagados por `scripts/anonimizar-replica.ts` (inventário e plano em `docs/infra/staging-replica-inventario.md`). Dado de empresa (CNPJ, razão social e endereço de grupo, loja e fornecedor) fica real, porque a NF-e em homologação exige CNPJ igual ao do A1. Por quê: o seed sintético não reproduz os fluxos que o Luis precisa testar (ex.: emissão por CNPJ, #628). Aplicar no staging só com OK do Luis, na janela do plano do inventário; o `seed-staging.ts` continua sendo o caminho de volta.
 - D4. Tabela `schema_migrations` + `scripts/migrate.ts`: aplica em ordem só os arquivos pendentes, registra, baseline marcado como 0000–0110 aplicadas. Automático no staging a cada push em `dev`; produção manual com `--prod`.
 - D5. `.env.local` → staging nas máquinas do Luis **e do Cesar**. Produção só via `.env.production.local` explícito. `scripts/sql.ts` imprime o host e exige `--prod` quando for produção.
 - D6. Vercel: Preview = staging. Variáveis de Preview apontam para `mova-staging`. Domínio `dev.meumova.com` atribuído à branch `dev`. Deployment Protection **desligada** nos previews (o app tem login próprio; no Hobby só o Cesar veria previews protegidos). *Revisto em 2026-10-07: proteção mantida (ADR 0003, "Situação em 2026-10-07").* Node 24 via `engines`. Cesar configura com checklist do Luis; Vercel Pro vai como item separado (uso comercial no Hobby).
@@ -65,7 +66,7 @@ Cada item vira ADR curto em `docs/adr/` na fase 11; aqui é o registro de refer�
 ## 4. Arquitetura resultante
 
 ```
-máquina do dev ──.env.local──────────────▶ Supabase mova-staging (dado sintético)
+máquina do dev ──.env.local──────────────▶ Supabase mova-staging (réplica anonimizada, D3 revisada)
       │  .env.production.local (explícito, --prod)  ──▶ Supabase Estoque Chassi (produção)
       │
       ├─ feat/* ──PR squash──▶ dev ──PR merge commit (≥ semanal)──▶ main
@@ -267,7 +268,7 @@ Mensagem pronta para colar:
 
 - `npm run dev` em qualquer máquina do time bate no staging por padrão; produção exige `.env.production.local` e `--prod`.
 - PR aberto roda CI e revisão IA; `dev` e `main` só recebem merge de PR com `ci` e Vercel verdes.
-- Preview de PR abre em `dev.meumova.com`, logado com usuário sintético, sem dado real.
+- Preview de PR abre em `dev.meumova.com`, logado com usuário `@teste.meumova.com`; o staging tem réplica anonimizada (D3 revisada), sem pessoa física real.
 - Migração nova passa pelo job de CI e pelo staging antes de produção; `schema_migrations` igual nos dois bancos; `schema-diff.sh` sem diferença antes do release.
 - Bypass zero no primeiro mês, ou todos com issue.
 
