@@ -1,7 +1,7 @@
 import { notFound } from 'next/navigation'
 import { buscarVenda } from '@/lib/queries/vendas'
 import { getUsuarioLogado } from '@/lib/auth'
-import { podeAgirNaLoja } from '@/lib/acesso-registro'
+import { podeLerNaLoja } from '@/lib/acesso-registro'
 import { format } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
 import { PrintTrigger } from '@/components/print-trigger'
@@ -16,7 +16,7 @@ export default async function ChecklistEntregaPage({ params }: { params: Promise
   const [venda, usuario] = await Promise.all([buscarVenda(id), getUsuarioLogado()])
   if (!venda) notFound()
 
-  if (!(await podeAgirNaLoja(usuario, venda.lojaId))) notFound()
+  if (!(await podeLerNaLoja(usuario, venda.lojaId))) notFound()
 
   const data = format(new Date(venda.dataVenda), 'dd/MM/yyyy', { locale: ptBR })
   const endereco = [

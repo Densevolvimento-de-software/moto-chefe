@@ -205,7 +205,7 @@ leitura e gravação:
   escrito no código é dado de cliente fora do lugar: trate como vazamento e abra issue. As
   maquininhas da MotoChefe em lista fixa apareciam para todas as Contas (#460).
 
-- O sistema é **multi-tenant por CNPJ** (grupos Sul de Minas, BH e Vale). **Toda
+- O sistema é **multi-tenant por grupo** (grupos Sul de Minas, BH e Vale); um grupo pode ter mais de um CNPJ (ADR-0026). **Toda
   funcionalidade nova nasce separada por grupo**: tabela com
   `grupo_id not null references grupos(id)`, consulta filtrada por
   `getGrupoAtivo()` / `listarLojaIdsDoGrupoAtivo()` (`src/lib/grupo.ts`),

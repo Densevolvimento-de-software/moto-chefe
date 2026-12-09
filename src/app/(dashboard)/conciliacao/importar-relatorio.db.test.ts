@@ -5,7 +5,7 @@ import { after, afterEach, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { semearContaBase, semearGrupo, semearUsuario, type Base } from '@/test/semear-conta'
+import { type Base, cnpjDeTeste, semearContaBase, semearGrupo, semearUsuario } from '@/test/semear-conta'
 import { semearVendaPeca } from '@/test/semear-alvos-conciliacao'
 import { montarRelatorioCielo, vendaCielo, type LinhaCielo } from '@/test/relatorio-cielo-sintetico'
 import { montarRelatorioRede, parcelaRede, vendaParceladaRede, type LinhaRede } from '@/test/relatorio-rede-sintetico'
@@ -46,7 +46,7 @@ async function linhas<T>(q: ReturnType<typeof sql>): Promise<T[]> {
 // Conta nova com grupo, loja e maquininha Cielo cadastrada (a Cielo só importa com ela).
 async function contaComCielo() {
   const suf = randomUUID()
-  const base = await semearContaBase(db, { prefixo: 'CC656', nome: suf, cnpj: suf })
+  const base = await semearContaBase(db, { prefixo: 'CC656', nome: suf, cnpj: cnpjDeTeste() })
   await db.execute(sql`insert into maquininhas (grupo_id, nome, operadora) values (${base.grupoId}, 'Cielo', 'cielo')`)
   return base
 }
@@ -165,7 +165,7 @@ test('serial da Conta A importado na Conta B: importa como serial desconhecido, 
 
 test('serial de outro grupo da MESMA Conta: recusa e nada grava', async () => {
   const a1 = await contaComCielo()
-  const { grupoId: a2 } = await semearGrupo(db, a1.contaId, { prefixo: 'CC656', nome: `segundo-${randomUUID()}`, cnpj: randomUUID() })
+  const { grupoId: a2 } = await semearGrupo(db, a1.contaId, { prefixo: 'CC656', nome: `segundo-${randomUUID()}`, cnpj: cnpjDeTeste() })
   await db.execute(sql`insert into maquininhas (grupo_id, nome, operadora) values (${a2}, 'Cielo', 'cielo')`)
   const cod = codigos()
   const serial = String(Math.floor(10000000 + Math.random() * 89999999))
@@ -182,7 +182,7 @@ test('serial de outro grupo da MESMA Conta: recusa e nada grava', async () => {
 
 test('a trava da Cielo olha só o serial: Código da venda de outro grupo que CONTÉM o número não conta', async () => {
   const a1 = await contaComCielo()
-  const { grupoId: a2 } = await semearGrupo(db, a1.contaId, { prefixo: 'CC656', nome: `segundo-${randomUUID()}`, cnpj: randomUUID() })
+  const { grupoId: a2 } = await semearGrupo(db, a1.contaId, { prefixo: 'CC656', nome: `segundo-${randomUUID()}`, cnpj: cnpjDeTeste() })
   await db.execute(sql`insert into maquininhas (grupo_id, nome, operadora) values (${a2}, 'Cielo', 'cielo')`)
   const serial = String(Math.floor(10000000 + Math.random() * 89999999))
   // Venda do grupo a1 cujo código tem o número do outro aparelho no meio, por acaso.
@@ -200,7 +200,7 @@ test('a trava da Cielo olha só o serial: Código da venda de outro grupo que CO
 
 async function contaComRede() {
   const suf = randomUUID()
-  const base = await semearContaBase(db, { prefixo: 'CR857', nome: suf, cnpj: suf })
+  const base = await semearContaBase(db, { prefixo: 'CR857', nome: suf, cnpj: cnpjDeTeste() })
   await db.execute(sql`insert into maquininhas (grupo_id, nome, operadora) values (${base.grupoId}, 'Rede', 'rede')`)
   return base
 }
@@ -244,7 +244,7 @@ test('Rede, Conta A e Conta B: o mesmo NSU grava nas duas; estabelecimento de A 
 
 test('Rede: estabelecimento de outro grupo da MESMA Conta recusa e nada grava', async () => {
   const a1 = await contaComRede()
-  const { grupoId: a2 } = await semearGrupo(db, a1.contaId, { prefixo: 'CR857', nome: `segundo-${randomUUID()}`, cnpj: randomUUID() })
+  const { grupoId: a2 } = await semearGrupo(db, a1.contaId, { prefixo: 'CR857', nome: `segundo-${randomUUID()}`, cnpj: cnpjDeTeste() })
   await db.execute(sql`insert into maquininhas (grupo_id, nome, operadora) values (${a2}, 'Rede', 'rede')`)
   const estabelecimento = nsuUnico()
   usuario = socio(a1)
@@ -262,7 +262,7 @@ test('Rede: estabelecimento de outro grupo da MESMA Conta recusa e nada grava', 
 
 async function contaComRendimento() {
   const suf = randomUUID()
-  const base = await semearContaBase(db, { prefixo: 'CR870', nome: suf, cnpj: suf })
+  const base = await semearContaBase(db, { prefixo: 'CR870', nome: suf, cnpj: cnpjDeTeste() })
   await db.execute(sql`insert into maquininhas (grupo_id, nome, operadora) values (${base.grupoId}, 'Rendimento', 'rendimento')`)
   return base
 }
@@ -341,7 +341,7 @@ test('Rendimento, Conta A e Conta B: o mesmo Código grava nas duas; conta da Re
 
 test('Rendimento: conta da Rendimento já vista em outro grupo da MESMA Conta recusa e nada grava', async () => {
   const a1 = await contaComRendimento()
-  const { grupoId: a2 } = await semearGrupo(db, a1.contaId, { prefixo: 'CR870', nome: `segundo-${randomUUID()}`, cnpj: randomUUID() })
+  const { grupoId: a2 } = await semearGrupo(db, a1.contaId, { prefixo: 'CR870', nome: `segundo-${randomUUID()}`, cnpj: cnpjDeTeste() })
   await db.execute(sql`insert into maquininhas (grupo_id, nome, operadora) values (${a2}, 'Rendimento', 'rendimento')`)
   const conta = contaRendimento()
   usuario = socio(a1)
@@ -375,7 +375,7 @@ test('Rendimento: grupo sem maquininha da Rendimento não importa e nada grava',
 
 async function contaComInfinitePay() {
   const suf = randomUUID()
-  const base = await semearContaBase(db, { prefixo: 'CI237', nome: suf, cnpj: suf })
+  const base = await semearContaBase(db, { prefixo: 'CI237', nome: suf, cnpj: cnpjDeTeste() })
   await db.execute(sql`insert into maquininhas (grupo_id, nome, operadora) values (${base.grupoId}, 'InfinitePay', 'infinitypay')`)
   return base
 }

@@ -6,9 +6,11 @@
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm'
 import type { db } from '@/lib/db'
 import { grupos, historicoEstoque, lojas, motos, notasEntrada, pecasCatalogo, pecasVinculoFornecedor, usuarios } from '@/lib/db/schema'
-import { daContaDaLoja, inserirPeca, pecaUsavelNaLoja } from '@/lib/pecas-da-conta'
+import { daLoja, inserirPeca, pecaUsavelNaLoja } from '@/lib/pecas-da-conta'
 import { moverSaldo } from '@/lib/estoque-pecas-loja'
-import { podeAbrirRegistroDaLoja } from '@/lib/acesso-registro'
+import { liberadaParaLoja } from '@/lib/liberacao-gradual'
+import { CHAVE_CATALOGO_PECAS_POR_LOJA } from '@/lib/liberacao-gradual-lista'
+import { podeAbrirRegistroDaLoja, podeAgirNaLoja } from '@/lib/acesso-registro'
 import { cnpjValido } from '@/lib/documento'
 import { somenteDigitos } from '@/lib/grupo-cnpj'
 import { createHash } from 'node:crypto'
@@ -25,7 +27,7 @@ export type LinhaEntradaPeca = {
 
 export type EntradaPecas = {
   lojaId: string
-  usuario: Parameters<typeof podeAbrirRegistroDaLoja>[0] & { id: string }
+  usuario: Parameters<typeof podeAgirNaLoja>[0] & { id: string }
   nota: { chaveAcesso: string; numero: string; fornecedorCnpj: string }
   linhas: LinhaEntradaPeca[]
 }
@@ -64,6 +66,8 @@ async function lojaDeDestino(exec: Executor, usuario: EntradaPecas['usuario'], l
   return loja
 }
 
+const MENSAGEM_PECA_SO_NA_PROPRIA_LOJA = 'Peças só entram na própria loja'
+
 /** Sem fornecedor (planilha sem CNPJ) não há vínculo: '' juntaria fornecedores diferentes. */
 async function gravarLinhas(
   exec: Executor, contaId: string, lojaId: string, linhas: LinhaEntradaPeca[], fornecedorCnpj: string | null,
@@ -99,6 +103,10 @@ async function gravarLinhas(
 
 export async function gravarEntradaPecas(exec: Executor, entrada: EntradaPecas): Promise<void> {
   const { contaId, grupoId } = await lojaDeDestino(exec, entrada.usuario, entrada.lojaId)
+  // Nota só de motos passa com linhas vazias: a regra de peça não se aplica a ela.
+  if (entrada.linhas.length && !(await podeAgirNaLoja(entrada.usuario, entrada.lojaId, exec, 'grupo'))) {
+    throw new EntradaPecasRecusada(MENSAGEM_PECA_SO_NA_PROPRIA_LOJA)
+  }
   await gravarLinhas(exec, contaId, entrada.lojaId, entrada.linhas, entrada.nota.fornecedorCnpj)
   // Da nota só os campos do formulário; Conta, grupo, loja e o resto são do servidor.
   await exec.insert(notasEntrada).values({
@@ -144,6 +152,7 @@ function cnpjDoFornecedor(cnpj: string | null): string | null {
 export async function gravarEntradaPlanilhaPecas(exec: Executor, entrada: EntradaPlanilhaPecas): Promise<void> {
   const { contaId, grupoId } = await lojaDeDestino(exec, entrada.usuario, entrada.lojaId)
   if (!entrada.linhas.length) throw new EntradaPecasRecusada('A planilha não tem itens')
+  if (!(await podeAgirNaLoja(entrada.usuario, entrada.lojaId, exec, 'grupo'))) throw new EntradaPecasRecusada(MENSAGEM_PECA_SO_NA_PROPRIA_LOJA)
   const fornecedorCnpj = cnpjDoFornecedor(entrada.fornecedorCnpj)
   await gravarLinhas(exec, contaId, entrada.lojaId, entrada.linhas, fornecedorCnpj)
   await exec.insert(notasEntrada).values({
@@ -168,10 +177,31 @@ export type Conferencia = {
   notaJaLancada: { em: Date; por: string; soPeloNumero: boolean } | null
 }
 
-const catalogoAtivoDaLoja = (exec: Pick<typeof db, 'select'>, lojaId: string) =>
+/**
+ * Peças dos vínculos que a loja pode receber (#641). `null`: chave desligada, o vínculo vale como sempre. Ligada,
+ * só peça com saldo na loja (o critério de daLoja), e não só peça ativa: a gravação aceita peça inativa com saldo.
+ */
+async function vinculosUsaveis(exec: Pick<typeof db, 'select'>, lojaId: string, pecaIds: string[]): Promise<Set<string> | null> {
+  if (!(await liberadaParaLoja(CHAVE_CATALOGO_PECAS_POR_LOJA, lojaId))) return null
+  if (!pecaIds.length) return new Set()
+  const linhas = await exec.select({ id: pecasCatalogo.id }).from(pecasCatalogo)
+    .where(and(inArray(pecasCatalogo.id, pecaIds), await daLoja(lojaId)))
+  return new Set(linhas.map(l => l.id))
+}
+
+function vinculoNaLista(
+  vinculos: { codigo: string; nomeXml: string; pecaId: string }[],
+  usaveis: Set<string> | null,
+  item: { codigo: string; nomeXml: string },
+): string | undefined {
+  const pecaId = vinculos.find(v => v.codigo === item.codigo && v.nomeXml === item.nomeXml)?.pecaId
+  return pecaId && (usaveis === null || usaveis.has(pecaId)) ? pecaId : undefined
+}
+
+const catalogoAtivoDaLoja = async (exec: Pick<typeof db, 'select'>, lojaId: string) =>
   exec.select({ id: pecasCatalogo.id, nome: pecasCatalogo.nome, valor: pecasCatalogo.valor })
     .from(pecasCatalogo)
-    .where(and(daContaDaLoja(lojaId), eq(pecasCatalogo.ativo, true)))
+    .where(and(await daLoja(lojaId), eq(pecasCatalogo.ativo, true)))
     .orderBy(asc(pecasCatalogo.nome))
 
 /**
@@ -185,6 +215,7 @@ export async function carregarConferencia(
   nota: EntradaPecas['nota'] & { itens: { codigo: string; nomeXml: string }[] },
 ): Promise<Conferencia | null> {
   if (!(await podeAbrirRegistroDaLoja(usuario, lojaId, exec))) return null
+  if (!(await podeAgirNaLoja(usuario, lojaId, exec, 'grupo'))) return null
   const [loja] = await exec.select({ contaId: grupos.contaId }).from(lojas)
     .innerJoin(grupos, eq(grupos.id, lojas.grupoId)).where(eq(lojas.id, lojaId))
   const contaId = loja.contaId
@@ -200,8 +231,8 @@ export async function carregarConferencia(
         inArray(pecasVinculoFornecedor.codigo, nota.itens.map(i => i.codigo)),
       ))
     : []
-  const sugestoes = nota.itens.map(i =>
-    vinculos.find(v => v.codigo === i.codigo && v.nomeXml === i.nomeXml)?.pecaId ?? null)
+  const usaveis = await vinculosUsaveis(exec, lojaId, vinculos.map(v => v.pecaId))
+  const sugestoes = nota.itens.map(i => vinculoNaLista(vinculos, usaveis, i) ?? null)
 
   return { pecas, sugestoes, notaJaLancada: await notaJaLancadaNaConta(exec, contaId, nota) }
 }
@@ -245,6 +276,7 @@ export async function carregarConferenciaPlanilha(
   planilha: { fornecedorCnpj: string | null; itens: ItemDaPlanilha[] },
 ): Promise<ConferenciaPlanilha | null> {
   if (!(await podeAbrirRegistroDaLoja(usuario, lojaId, exec))) return null
+  if (!(await podeAgirNaLoja(usuario, lojaId, exec, 'grupo'))) return null
   const [loja] = await exec.select({ contaId: grupos.contaId }).from(lojas)
     .innerJoin(grupos, eq(grupos.id, lojas.grupoId)).where(eq(lojas.id, lojaId))
   const pecas = await catalogoAtivoDaLoja(exec, lojaId)
@@ -259,8 +291,9 @@ export async function carregarConferenciaPlanilha(
         inArray(pecasVinculoFornecedor.codigo, planilha.itens.map(i => i.codigo)),
       ))
     : []
+  const usaveis = await vinculosUsaveis(exec, lojaId, vinculos.map(v => v.pecaId))
   const sugestoes = planilha.itens.map(i =>
-    vinculos.find(v => v.codigo === i.codigo && v.nomeXml === i.nomeXml)?.pecaId
+    vinculoNaLista(vinculos, usaveis, i)
     ?? pecas.find(p => nomeComparavel(p.nome) === nomeComparavel(i.nomeXml))?.id
     ?? null)
 

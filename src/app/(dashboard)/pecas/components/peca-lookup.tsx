@@ -15,6 +15,10 @@ type Props = {
    * não oferece cadastro: quem só consulta o catálogo (o orçamento) não grava peça sem querer.
    */
   onPecaCriada?: (peca: PecaOpcao) => void
+  /** Loja do saldo da peça cadastrada aqui: o form manda o id dela ao servidor (sem ele, cai na loja padrão de quem cadastra). */
+  lojaEstoque?: { id: string; nome: string } | null
+  /** Repassa ao cadastro: `false` esconde o campo de estoque inicial (balcão). */
+  estoqueInicial?: boolean
 }
 
 function fmtBRL(v: number) {
@@ -29,7 +33,7 @@ function fmtBRL(v: number) {
  * input + lista absoluta, fecha ao clicar fora, teclado navega. O filtro roda no
  * cliente porque o catálogo já vem inteiro como prop — sem ida ao servidor.
  */
-export function PecaLookup({ pecas, selecionada, onSelecionar, onPecaCriada }: Props) {
+export function PecaLookup({ pecas, selecionada, onSelecionar, onPecaCriada, lojaEstoque, estoqueInicial }: Props) {
   const [busca, setBusca] = useState('')
   const [aberta, setAberta] = useState(false)
   const [cadastroAberto, setCadastroAberto] = useState(false)
@@ -170,6 +174,8 @@ export function PecaLookup({ pecas, selecionada, onSelecionar, onPecaCriada }: P
           open={cadastroAberto}
           onOpenChange={setCadastroAberto}
           nomeInicial={busca.trim()}
+          lojaEstoque={lojaEstoque}
+          estoqueInicial={estoqueInicial}
           onCriada={peca => { onPecaCriada(peca); escolher(peca) }}
         />
       )}

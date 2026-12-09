@@ -4,6 +4,7 @@ import { randomBytes } from 'node:crypto'
 import { revalidatePath } from 'next/cache'
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
+import type { Acesso } from '@/lib/acesso-registro'
 import { documentosAssinatura, assinaturaEventos, assinaturaCodigos, vendas, lojas, grupos, usuarios } from '@/lib/db/schema'
 import { vendaEmQueAge, vendasDoEscopo } from '@/lib/venda-do-usuario'
 import { STATUS_AGUARDANDO_CLIENTE } from '@/lib/assinatura/status'
@@ -38,8 +39,8 @@ export async function baseUrl(): Promise<string> {
 // Escopo de loja — mesmo padrão das páginas de impressão: admin só no grupo que
 // vê; os demais só a própria loja. Sem isso, alguém de outra loja listaria o TOKEN
 // dos documentos alheios, e o token é a credencial que assina o documento.
-async function vendaNoEscopo(vendaId: string) {
-  return vendaEmQueAge(await getUsuarioLogado(), vendaId)
+async function vendaNoEscopo(vendaId: string, acesso: Acesso = 'agir') {
+  return vendaEmQueAge(await getUsuarioLogado(), vendaId, db, acesso)
 }
 
 async function registrarEvento(documentoId: string, tipo: string, detalhe?: unknown) {
@@ -161,7 +162,7 @@ export async function listarDocumentosDaVendaAction(vendaId: string): Promise<{
 }> {
   const vazio = { liberadaEm: null, motivo: null, por: null }
   const usuario = await getUsuarioLogado()
-  const venda = await vendaEmQueAge(usuario, vendaId)
+  const venda = await vendaEmQueAge(usuario, vendaId, db, 'ler')
   if (!venda) {
     return { baseUrl: await baseUrl(), documentos: [], liberacao: vazio, avisoContrato: null, podeVerDossie: false }
   }
@@ -242,7 +243,7 @@ export async function verificarBloqueioNfAction(motoId: string): Promise<{
   const podeLiberar = ['admin_geral', 'admin_socio'].includes(usuario.papel)
   if (!venda) return { vendaId: null, bloqueio: null, podeLiberar }
   // Moto de outra loja: responde como se não houvesse venda pendente.
-  if (!await vendaNoEscopo(venda.id)) return { vendaId: null, bloqueio: null, podeLiberar }
+  if (!await vendaNoEscopo(venda.id, 'ler')) return { vendaId: null, bloqueio: null, podeLiberar }
   // A função liberada na loja da venda e no grupo que emite decide, como na emissão (#535).
   if (!podeOperarNfSaida(usuario.papel) && await recusaDaVendaNf(usuario, venda, await grupoEmissorIdDaVenda(motoId, venda.lojaId))) {
     return { vendaId: null, bloqueio: null, podeLiberar }

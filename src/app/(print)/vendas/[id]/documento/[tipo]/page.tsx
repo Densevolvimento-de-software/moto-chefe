@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { vendas, lojas, grupos } from '@/lib/db/schema'
 import { getUsuarioLogado } from '@/lib/auth'
-import { podeAgirNaLoja } from '@/lib/acesso-registro'
+import { podeLerNaLoja } from '@/lib/acesso-registro'
 import { buscarVenda } from '@/lib/queries/vendas'
 import { formatarCpfCnpj, rotuloDocumento } from '@/lib/documento'
 import {
@@ -36,7 +36,7 @@ export default async function DocumentoImpressoPage({
   const venda = await buscarVenda(id)
   if (!venda) notFound()
 
-  if (!(await podeAgirNaLoja(usuario, venda.lojaId))) notFound()
+  if (!(await podeLerNaLoja(usuario, venda.lojaId))) notFound()
 
   const [extra] = await db
     .select({

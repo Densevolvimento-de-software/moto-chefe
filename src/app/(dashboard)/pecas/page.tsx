@@ -58,7 +58,7 @@ export default async function PecasPage({
   const lojaEstoqueId = lojaDoEstoque(usuario, lojaIdsGrupo, params.estoque)
 
   const [pecas, lojasOpts, vendas] = await Promise.all([
-    contaDoGrupoAtivo(usuario).then(contaId => listarPecas(db, { papel: usuario.papel, contaId }, { lojaId: lojaEstoqueId })),
+    contaDoGrupoAtivo(usuario).then(contaId => listarPecas(db, { papel: usuario.papel, contaId }, { lojaId: lojaEstoqueId, escopo: lojaIdsGrupo })),
     listarLojasDoGrupoAtivo(usuario),
     podeVender
       ? listarVendasPecasAction({
@@ -138,6 +138,7 @@ export default async function PecasPage({
                 lojas={lojasOpts}
                 lojaUsuarioId={usuario.lojaId}
                 isAdmin={isAdmin}
+                lojaDaLista={lojaEstoqueId}
                 podeDefinirPreco={isGestor}
                 escolhaDoResponsavel={podeEscolherVendedor(usuario.papel)
                   ? { opcoes: opcoesDeResponsavel(vendedoresOpts, lojasOpts, usuario), usuarioId: usuario.id }
@@ -146,7 +147,7 @@ export default async function PecasPage({
               </div>
             </div>
 
-            <VendasPecasTable vendas={vendas} papel={usuario.papel} podeForcar={podeForcar} pecas={pecas.filter(p => p.ativo)} />
+            <VendasPecasTable vendas={vendas} papel={usuario.papel} podeForcar={podeForcar} pecas={pecas.filter(p => p.ativo)} lojaDaLista={lojaEstoqueId} />
           </TabsContent>
         )}
 

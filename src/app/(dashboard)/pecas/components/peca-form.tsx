@@ -37,6 +37,11 @@ type Props = {
   onOpenChange?: (aberto: boolean) => void
   /** Loja onde o estoque grava (#195). Sem ela o campo de estoque não aparece. */
   lojaEstoque?: { id: string; nome: string } | null
+  /**
+   * Quem cadastra no balcão não informa estoque: a peça nasce zerada na loja da venda, e o estoque entra pela
+   * entrada. Sem isso, a venda ganharia um jeito de criar unidade sem nota.
+   */
+  estoqueInicial?: boolean
 }
 
 type FormState = { nome: string; valor: string; quantidadeEstoque: string }
@@ -58,6 +63,7 @@ export function PecaForm({
   open,
   onOpenChange,
   lojaEstoque,
+  estoqueInicial = true,
 }: Props) {
   const [openInterno, setOpenInterno] = useState(false)
   const [loading, setLoading] = useState(false)
@@ -89,7 +95,7 @@ export function PecaForm({
     }
     // Unidades inteiras: o servidor recusa decimal. Na edição só vai se mudou: regravar o
     // número lido na abertura apagaria uma venda feita nesse meio-tempo.
-    const quantidadeEstoque = lojaEstoque && form.quantidadeEstoque ? Number(form.quantidadeEstoque) : 0
+    const quantidadeEstoque = estoqueInicial && lojaEstoque && form.quantidadeEstoque ? Number(form.quantidadeEstoque) : 0
     const estoqueMudou = !pecaInicial || quantidadeEstoque !== pecaInicial.quantidadeEstoque
     const input: PecaInput = {
       nome: form.nome,
@@ -148,7 +154,7 @@ export function PecaForm({
                 placeholder="0,00"
               />
             </div>
-            {lojaEstoque && <div className="space-y-1">
+            {estoqueInicial && lojaEstoque && <div className="space-y-1">
               <Label>Estoque em {lojaEstoque.nome} (unidades)</Label>
               <Input
                 type="number"

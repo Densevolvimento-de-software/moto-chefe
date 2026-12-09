@@ -4,7 +4,7 @@ import { pedidosVenda, vendas, motos, lojas, grupos, usuarios, modelos, origensV
 import { eq, and, ilike, inArray, desc, sql, gte, lte } from 'drizzle-orm'
 import { inicioDoDiaBrt, fimDoDiaBrt } from '@/lib/data-venda'
 import { pixCobertoSql } from '@/lib/queries/pix-coberto'
-import { podeAgirNaLoja } from '@/lib/acesso-registro'
+import { podeAgirNaLoja, podeLerNaLoja } from '@/lib/acesso-registro'
 import { vendasComCertificadoBateria } from '@/lib/queries/certificado-bateria'
 import { assinadasComData, sinalDoChecklist } from '@/lib/checklist-pendencia'
 import { checklistAssinadasDaVenda } from '@/lib/queries/checklist-assinadas'
@@ -254,6 +254,6 @@ type UsuarioDoCertificado = Parameters<typeof podeAgirNaLoja>[0]
 /** A venda do certificado de bateria, ou null: de outra Conta, de outra loja, fora da regra e inexistente dão o mesmo null. */
 export async function buscarVendaDoCertificado(id: string, usuario: UsuarioDoCertificado) {
   const venda = await buscarVenda(id)
-  if (!venda || !(await podeAgirNaLoja(usuario, venda.lojaId))) return null
+  if (!venda || !(await podeLerNaLoja(usuario, venda.lojaId))) return null
   return (await vendasComCertificadoBateria([id])).has(id) ? venda : null
 }

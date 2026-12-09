@@ -37,7 +37,8 @@ export const tipoLancamentoEnum = pgEnum('tipo_lancamento', ['entrada', 'saida']
 export const tipoPessoaEnum = pgEnum('tipo_pessoa', ['fisica', 'juridica'])
 export const sexoEnum = pgEnum('sexo', ['masculino', 'feminino', 'nao_identificado'])
 export const demandaStatusEnum = pgEnum('demanda_status', ['aberta', 'atendida'])
-export const tipoCorrespondenciaPixEnum = pgEnum('tipo_correspondencia_pix', ['venda', 'os', 'pedido', 'peca'])
+// 'interna': transação interna marcada à mão (migração 0224); não liga a nenhum alvo.
+export const tipoCorrespondenciaPixEnum = pgEnum('tipo_correspondencia_pix', ['venda', 'os', 'pedido', 'peca', 'interna'])
 
 // ─── contas ──────────────────────────────────────────────────────────────────
 // O cliente do MOVA, acima do grupo (ADR-0018): uma Conta tem um ou mais grupos.
@@ -115,6 +116,25 @@ export const grupos = pgTable('grupos', {
   contaId:            uuid('conta_id').notNull().references(() => contas.id),
 })
 
+// ─── cnpjs_grupo (#626, ADR-0026) ─────────────────────────────────────────────
+// CNPJs do grupo: um grupo pode ter mais de um. Hoje cada grupo tem 1, espelhado de `grupos` pelo banco (0227).
+export const cnpjsGrupo = pgTable('cnpjs_grupo', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  grupoId: uuid('grupo_id').notNull().references(() => grupos.id, { onDelete: 'cascade' }),
+  cnpj: text('cnpj').notNull(),
+  razaoSocial: text('razao_social'),
+  enderecoSede: text('endereco_sede'),
+  cidadeSede: text('cidade_sede'),
+  comarcaForo: text('comarca_foro'),
+  emailContador: text('email_contador'),
+  ativo: boolean('ativo').notNull().default(true),
+  criadoEm: timestamp('criado_em', { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  unique('cnpjs_grupo_grupo_cnpj_key').on(t.grupoId, t.cnpj),
+  unique('cnpjs_grupo_id_grupo_key').on(t.id, t.grupoId),
+  check('cnpjs_grupo_cnpj_14_digitos', sql`${t.cnpj} ~ '^[0-9]{14}$'`),
+])
+
 // ─── log_acoes ────────────────────────────────────────────────────────────────
 // Acessos e ações sensíveis, 12 meses (#198). Gravar só por src/lib/log-acoes.ts.
 export const logAcoes = pgTable('log_acoes', {
@@ -182,7 +202,14 @@ export const lojas = pgTable('lojas', {
   entradaMinimaReservaPct: integer('entrada_minima_reserva_pct').notNull().default(30),
   // Loja que a API de leitura da MotoChefe (#317) devolve. Só o admin_geral liga (#321).
   lojaMotochefe: boolean('loja_motochefe').notNull().default(false),
-})
+  // CNPJ do grupo em que a loja fica (ADR-0026). Nulo só no CD; o trigger de 0227 preenche na criação.
+  cnpjGrupoId: uuid('cnpj_grupo_id'),
+  tipo: text('tipo').notNull().default('loja'),
+}, t => [
+  foreignKey({ name: 'lojas_cnpj_grupo_fkey', columns: [t.cnpjGrupoId, t.grupoId], foreignColumns: [cnpjsGrupo.id, cnpjsGrupo.grupoId] }),
+  check('lojas_tipo_check', sql`${t.tipo} in ('loja', 'cd')`),
+  check('lojas_cnpj_por_tipo_check', sql`(${t.tipo} = 'cd') = (${t.cnpjGrupoId} is null)`),
+])
 
 // ─── maquininhas ─────────────────────────────────────────────────────────────
 // Maquininhas de cartão do grupo (#460). Ler e conferir via @/lib/maquininhas.
@@ -555,6 +582,8 @@ export const motos = pgTable('motos', {
   // loja no insert (migração 0168); a NF de saída sai por ele com a chave da Conta (#552).
   // O `.default` só torna o campo opcional no insert do Drizzle: quem preenche é o trigger.
   grupoEntradaId: uuid('grupo_entrada_id').notNull().default(sql`null`).references(() => grupos.id),
+  // CNPJ do grupo de entrada (0227, ADR-0026). Trigger do banco preenche no insert, como o grupo de entrada.
+  cnpjEntradaId: uuid('cnpj_entrada_id').notNull().default(sql`null`),
   status: motoStatusEnum('status').notNull().default('caixa'),
   disponibilidade: disponibilidadeEnum('disponibilidade'),
   cor: text('cor').notNull(),
@@ -572,7 +601,9 @@ export const motos = pgTable('motos', {
   arquivadaEm: timestamp('arquivada_em', { withTimezone: true }),
   arquivadaPor: uuid('arquivada_por').references(() => usuarios.id),
   motivoArquivo: text('motivo_arquivo'),
-})
+}, t => [
+  foreignKey({ name: 'motos_cnpj_entrada_fkey', columns: [t.cnpjEntradaId, t.grupoEntradaId], foreignColumns: [cnpjsGrupo.id, cnpjsGrupo.grupoId] }),
+])
 
 // ─── reservas ────────────────────────────────────────────────────────────────
 export const reservas = pgTable('reservas', {

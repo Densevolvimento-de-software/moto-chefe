@@ -39,7 +39,7 @@ export default async function OSDetalhePage({ params }: { params: Promise<{ id: 
   const { id } = await params
   const usuario = await getUsuarioLogado()
   if (!usuarioPodeAcessar(usuario, '/ordens-servico')) redirect('/dashboard')
-  const osPermitida = await osDoUsuario(usuario, id)
+  const osPermitida = await osDoUsuario(usuario, id, db, 'ler')
   if (!osPermitida) notFound()
 
   const [os, itens, servicos, aprovacaoPendente] = await Promise.all([

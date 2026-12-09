@@ -2,7 +2,7 @@
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { semearGrupo } from '@/test/semear-conta'
+import { cnpjDeTeste, semearGrupo } from '@/test/semear-conta'
 import { semearContaComVendas, semearVendaComChecklists, type AlvoVenda, type DocumentoChecklist } from '@/test/semear-checklist'
 import { desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
 import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
@@ -43,7 +43,7 @@ const APOS_O_CORTE = '2026-08-13T15:00:00Z'
 const ANTES_DO_CORTE = '2026-08-11T15:00:00Z'
 const ASSINADA_EM = '2026-08-13T16:00:00Z'
 
-const semearConta = () => semearContaComVendas(db, { prefixo: PREFIXO, nome: randomUUID(), cnpj: randomUUID() })
+const semearConta = () => semearContaComVendas(db, { prefixo: PREFIXO, nome: randomUUID(), cnpj: cnpjDeTeste() })
 type Conta = Awaited<ReturnType<typeof semearConta>>
 
 // Venda com as checklists dadas, na loja do `alvo` (padrão: a loja da Conta).
@@ -122,7 +122,7 @@ test('com a liberação desligada, nenhum papel vê o sinal, nem o vendedor da p
 
 test('venda de loja de outro grupo, sem a chave ligada nele, fica sem sinal', async () => {
   const c = await semearConta()
-  const outro = await semearGrupo(db, c.base.contaId, { prefixo: PREFIXO, nome: randomUUID(), cnpj: randomUUID() })
+  const outro = await semearGrupo(db, c.base.contaId, { prefixo: PREFIXO, nome: randomUUID(), cnpj: cnpjDeTeste() })
   await ligarLiberacao(db, CHAVE, 'escolhidos', [c.base.grupoId])
   const vendaDoOutro = await semearVenda(c, { vendedorId: c.vendedorA, dataVenda: APOS_O_CORTE, docs: [{ respostas: COM_NAO, assinadoEm: ASSINADA_EM }], alvo: outro })
   assert.equal(await sinalDaVenda({ id: c.socio, papel: 'admin_socio' }, outro.lojaId, vendaDoOutro), null)
@@ -130,7 +130,7 @@ test('venda de loja de outro grupo, sem a chave ligada nele, fica sem sinal', as
 
 test('lista com duas lojas: a pendência aparece só na loja em que a chave está ligada', async () => {
   const c = await semearConta()
-  const outro = await semearGrupo(db, c.base.contaId, { prefixo: PREFIXO, nome: randomUUID(), cnpj: randomUUID() })
+  const outro = await semearGrupo(db, c.base.contaId, { prefixo: PREFIXO, nome: randomUUID(), cnpj: cnpjDeTeste() })
   await ligarLiberacao(db, CHAVE, 'escolhidos', [c.base.grupoId])
   const daLojaLiberada = await semearVenda(c, { vendedorId: c.vendedorA, dataVenda: APOS_O_CORTE, docs: [{ respostas: COM_NAO, assinadoEm: ASSINADA_EM }] })
   const daLojaFechada = await semearVenda(c, { vendedorId: c.vendedorA, dataVenda: APOS_O_CORTE, docs: [{ respostas: COM_NAO, assinadoEm: ASSINADA_EM }], alvo: outro })

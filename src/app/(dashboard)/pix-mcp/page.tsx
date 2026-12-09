@@ -12,7 +12,7 @@ import { rotulosDoVinculoPix } from '@/lib/rotulos-alvo'
 import { nomesDeUsuariosVisiveis } from '@/lib/conta'
 import { PixTopo } from './components/pix-topo'
 import { PixLista, type LinhaPix } from './components/pix-lista'
-import { ehTransferenciaInterna } from '@/lib/pix-internos'
+import { ehTransferenciaInterna, podeMarcarTransacaoInterna } from '@/lib/pix-internos'
 import { hojeBrt, primeiroDiaDoMesBrt } from '@/lib/data-venda'
 import { INICIO_CONCILIACAO, INICIO_CONCILIACAO_EM } from '@/lib/conciliacao-periodo'
 
@@ -96,13 +96,18 @@ export default async function PixMcpPage({
   // balcão: só sócio vê. Para o resto da equipe a linha some da tabela E dos
   // totais — deixar no total com a linha escondida faria a soma não fechar com o
   // que está na tela.
-  const ehInterna = (l: typeof linhas[number]) =>
+  // A reconhecida pelo nome do pagador (só alguns grupos) fica sem vínculo e sem formulário.
+  const ehInternaPeloNome = (l: typeof linhas[number]) =>
     !l.tipoCorrespondencia && ehTransferenciaInterna(l.pagadorNome)
+  // A marcada à mão como "Transação interna" (qualquer grupo) continua visível para quem a marcou poder desvincular.
+  const ehInterna = (l: typeof linhas[number]) => l.tipoCorrespondencia === 'interna' || ehInternaPeloNome(l)
+  const ehVinculado = (l: typeof linhas[number]) => !!l.tipoCorrespondencia && l.tipoCorrespondencia !== 'interna'
   const ehSocio = ['admin_geral', 'admin_socio'].includes(usuario.papel)
-  const linhasVisiveis = ehSocio ? linhas : linhas.filter(l => !ehInterna(l))
+  const linhasVisiveis = ehSocio ? linhas : linhas.filter(l => !ehInternaPeloNome(l))
 
   const total = linhasVisiveis.reduce((s, l) => s + Number(l.valor), 0)
-  const totalVinculado = linhasVisiveis.filter(l => l.tipoCorrespondencia).reduce((s, l) => s + Number(l.valor), 0)
+  const linhasVinculadas = linhasVisiveis.filter(ehVinculado)
+  const totalVinculado = linhasVinculadas.reduce((s, l) => s + Number(l.valor), 0)
   const linhasInternas = linhasVisiveis.filter(ehInterna)
   const totalInterno = linhasInternas.reduce((s, l) => s + Number(l.valor), 0)
   const totalSemCorrespondencia = total - totalVinculado - totalInterno
@@ -110,9 +115,10 @@ export default async function PixMcpPage({
 
   const itens = [
     { rotulo: 'Total recebido', valor: formatValor(String(total)), nota: `${linhasVisiveis.length} transações` },
-    { rotulo: 'Vinculados', valor: formatValor(String(totalVinculado)), nota: `${linhasVisiveis.filter(l => l.tipoCorrespondencia).length} transações`, tom: 'text-primary-text' },
+    { rotulo: 'Vinculados', valor: formatValor(String(totalVinculado)), nota: `${linhasVinculadas.length} transações`, tom: 'text-primary-text' },
     { rotulo: 'Sem correspondência', valor: formatValor(String(totalSemCorrespondencia)), nota: `${qtdSemCorrespondencia} transações`, tom: 'text-warning' },
-    ...(ehSocio ? [{ rotulo: 'Transferências internas', valor: formatValor(String(totalInterno)), nota: `${linhasInternas.length} transações · conta própria`, tom: 'text-muted-foreground' }] : []),
+    // Sem o cartão, a soma dos cartões não fecharia com o total quando há interna marcada à mão.
+    ...(ehSocio || linhasInternas.length > 0 ? [{ rotulo: 'Transferências internas', valor: formatValor(String(totalInterno)), nota: `${linhasInternas.length} transações · conta própria`, tom: 'text-muted-foreground' }] : []),
   ]
 
   // Só o necessário para a lista cruza para o cliente: texto já formatado, sem Date.
@@ -123,7 +129,7 @@ export default async function PixMcpPage({
     pagador: l.pagadorNome || null,
     descricao: l.descricao ?? null,
     valor: formatValor(l.valor),
-    interna: ehInterna(l),
+    interna: ehInternaPeloNome(l),
     correspondencia: {
       tipo: l.tipoCorrespondencia,
       vendaNf: l.vendaId ? rotulos.nfDaVenda.get(l.vendaId) ?? null : null,
@@ -152,7 +158,7 @@ export default async function PixMcpPage({
         rotuloSync={ultimaSync ? rotuloSyncBrt(ultimaSync) : 'Ainda não sincronizado'}
         sincronizarAoAbrir={sincronizarAoAbrir}
       />
-      <PixLista linhas={linhasLista} podeDesfazerForcada={podeDesfazerForcada} />
+      <PixLista linhas={linhasLista} podeDesfazerForcada={podeDesfazerForcada} podeMarcarInterna={podeMarcarTransacaoInterna(usuario.papel)} />
     </div>
   )
 }

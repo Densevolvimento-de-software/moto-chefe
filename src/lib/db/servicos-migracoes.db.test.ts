@@ -56,6 +56,8 @@ async function criarEspelho() {
   await db.execute(sql.raw(`drop index if exists ${espelho}.servicos_catalogo_conta_id_idx`))
   await db.execute(sql.raw(`alter table ${espelho}.servicos_catalogo drop column if exists migracao_273_origem`))
   await db.execute(sql.raw(`alter table ${espelho}.servicos_catalogo alter column conta_id drop not null`))
+  // Sem os triggers de CNPJ do grupo (0227) a cópia não preenche cnpj_grupo_id; este teste não lê CNPJ.
+  await db.execute(sql.raw(`alter table ${espelho}.lojas drop constraint if exists lojas_cnpj_por_tipo_check`))
 }
 const noEspelho = (tx: Tx) => tx.execute(sql.raw(`set local search_path = ${espelho}, pg_catalog`))
 
@@ -191,7 +193,8 @@ async function desisteDoLock(sqlDaMigracao: string, tabelaDoLeitor: string) {
     await leitor.execute(sql`select 1 from ${sql.raw(tabelaDoLeitor)} limit 1`)
     await assert.rejects(
       db.transaction(async tx => { await noEspelho(tx); await tx.execute(sql.raw(comLimiteCurto)) }),
-      (e: unknown) => /lock timeout/.test((e as { cause?: { message?: string } }).cause?.message ?? ''),
+      // 55P03 (lock_not_available) não muda com o idioma do servidor; a mensagem muda (aqui sai em português).
+      (e: unknown) => (e as { cause?: { code?: string } }).cause?.code === '55P03',
     )
   })
 }

@@ -11,14 +11,16 @@ import { acao, RecusaUsuario } from '@/lib/resultado-action'
 import { contaDoGrupoAtivo, getGrupoIdDaLoja, listarLojaIdsDoGrupoAtivo, podeAprovarPagamentoSensivelNaLoja } from '@/lib/grupo'
 import { listarUsuariosDoGrupo } from '@/lib/usuarios-do-grupo'
 import { vendedorDaVenda } from '@/lib/vendedor-escolhido'
-import { lojaDoEstoque, PAPEIS_VENDA_PECA, podeEditarLapis, podeGerirPecas, podeVenderPeca, recusaDaQuantidadeVendida, recusaDoEstoque } from './papeis'
+import { escolheLojaDoEstoque, lojaDoEstoque, PAPEIS_VENDA_PECA, podeEditarLapis, podeGerirPecas, podeVenderPeca, recusaDaQuantidadeVendida, recusaDoEstoque } from './papeis'
 import { avisosDaEdicao } from '@/lib/edicao-venda-peca'
 import { vendaPecaEditavel } from '@/lib/venda-peca-editavel'
 import { editarClienteVendaPecaTx } from '@/lib/editar-cliente-venda-peca'
 import { editarVendaPecaTx, type EdicaoPendente } from '@/lib/editar-venda-peca'
 import { excluirVendaPecaTx } from '@/lib/excluir-venda-peca'
-import { alterarPeca, inserirPeca, listarPecas, type QuemVePecas } from '@/lib/pecas-da-conta'
+import { alterarPeca, escopoDoCatalogo, inserirPeca, listarPecas, listarPecasDaLoja, type QuemVePecas } from '@/lib/pecas-da-conta'
 import { definirSaldo } from '@/lib/estoque-pecas-loja'
+import { liberadaParaLoja } from '@/lib/liberacao-gradual'
+import { CHAVE_CATALOGO_PECAS_POR_LOJA } from '@/lib/liberacao-gradual-lista'
 import { aplicarVendaPeca, type DadosVendaPeca, type ItemVendaPecaInput, type PagamentoVendaPecaInput } from '@/lib/venda-peca'
 import { pixCobertoSql } from '@/lib/queries/pix-coberto'
 import { alvoConciliado } from '@/lib/alvo-conciliado'
@@ -63,12 +65,32 @@ async function lojaPedidaNoForm(usuario: Awaited<ReturnType<typeof getUsuarioLog
   return pedida ? lojaDoEstoqueDoUsuario(usuario, pedida) : null
 }
 
+// Quem escolhe a loja do estoque na tela (admins) altera peça com saldo em qualquer loja do grupo ativo: inativar e
+// reativar não levam a loja da tela. Os demais, só peça com saldo na própria loja (#641). `null`: regra de hoje.
+async function donosDaPecaParaAlterar(usuario: Awaited<ReturnType<typeof getUsuarioLogado>>) {
+  const lojasDoGrupo = await listarLojaIdsDoGrupoAtivo(usuario)
+  if (escolheLojaDoEstoque(usuario.papel)) return escopoDoCatalogo(lojasDoGrupo)
+  const lojaDoUsuario = lojaDoEstoque(usuario, lojasDoGrupo)
+  return escopoDoCatalogo(lojaDoUsuario ? [lojaDoUsuario] : lojasDoGrupo)
+}
+
 export async function listarPecasAction(params?: { apenasAtivos?: boolean }) {
   const usuario = await verificarAcessoVenda()
+  const lojaIds = await listarLojaIdsDoGrupoAtivo(usuario)
   return listarPecas(db, await quemVePecas(usuario), {
     apenasAtivos: params?.apenasAtivos,
-    lojaId: await lojaDoEstoqueDoUsuario(usuario),
+    lojaId: lojaDoEstoque(usuario, lojaIds),
+    escopo: lojaIds,
   })
+}
+
+// Balcão com a loja escolhida diferente da lista da tela (admin troca de loja): as peças dessa loja. A loja tem de
+// estar no grupo ativo; para os demais papéis, só a própria (lojaDoEstoque devolve a própria e não a pedida).
+export async function listarPecasDaLojaAction(lojaId: string) {
+  const usuario = await verificarAcessoVenda()
+  const lojaIds = await listarLojaIdsDoGrupoAtivo(usuario)
+  if (lojaDoEstoque(usuario, lojaIds, lojaId) !== lojaId) throw new RecusaUsuario('Sem permissão para esta loja')
+  return listarPecasDaLoja(db, lojaId)
 }
 
 // Vendedor também cria: a peça nova aparece no balcão antes de alguém do escritório
@@ -85,7 +107,10 @@ async function criarPeca(input: PecaInput) {
   const recusaEstoque = recusaDoEstoque(input.quantidadeEstoque)
   if (recusaEstoque) throw new RecusaUsuario(recusaEstoque)
 
-  const lojaId = await lojaPedidaNoForm(usuario, input.lojaId)
+  // Com o catálogo por loja ligado (#641), a peça nova nasce com linha de saldo na loja de quem cadastra, mesmo zero.
+  const lojaDoUsuario = await lojaDoEstoqueDoUsuario(usuario, input.lojaId)
+  const porLoja = !!lojaDoUsuario && (await liberadaParaLoja(CHAVE_CATALOGO_PECAS_POR_LOJA, lojaDoUsuario))
+  const lojaId = porLoja ? lojaDoUsuario : await lojaPedidaNoForm(usuario, input.lojaId)
   if (input.quantidadeEstoque !== 0 && !lojaId) throw new RecusaUsuario('Escolha a loja do estoque')
 
   const contaId = await contaDoGrupoAtivo(usuario)
@@ -115,8 +140,9 @@ async function atualizarPeca(id: string, input: PecaInput) {
   // Sem loja, grava só nome e valor: usuário sem loja vinculada, ou estoque que não mudou no form.
   const lojaId = await lojaPedidaNoForm(usuario, input.lojaId)
   const quem = await quemVePecas(usuario)
+  const donos = await donosDaPecaParaAlterar(usuario)
   await db.transaction(async tx => {
-    if (!(await alterarPeca(tx, quem, id, { nome, valor: String(input.valor) }))) throw new RecusaUsuario('Peça não encontrada')
+    if (!(await alterarPeca(tx, quem, id, { nome, valor: String(input.valor) }, donos))) throw new RecusaUsuario('Peça não encontrada')
     // admin_geral altera peça de qualquer Conta, mas o saldo só grava em loja da Conta da peça.
     if (lojaId && !(await definirSaldo(tx, id, lojaId, input.quantidadeEstoque))) throw new RecusaUsuario('Peça não encontrada')
   })
@@ -129,7 +155,8 @@ export async function inativarPecaAction(...a: Parameters<typeof inativarPeca>) 
 }
 async function inativarPeca(id: string) {
   const usuario = await verificarAcesso()
-  if (!(await alterarPeca(db, await quemVePecas(usuario), id, { ativo: false }))) throw new RecusaUsuario('Peça não encontrada')
+  const donos = await donosDaPecaParaAlterar(usuario)
+  if (!(await alterarPeca(db, await quemVePecas(usuario), id, { ativo: false }, donos))) throw new RecusaUsuario('Peça não encontrada')
   revalidatePath('/pecas')
 }
 
@@ -138,7 +165,8 @@ export async function reativarPecaAction(...a: Parameters<typeof reativarPeca>) 
 }
 async function reativarPeca(id: string) {
   const usuario = await verificarAcesso()
-  if (!(await alterarPeca(db, await quemVePecas(usuario), id, { ativo: true }))) throw new RecusaUsuario('Peça não encontrada')
+  const donos = await donosDaPecaParaAlterar(usuario)
+  if (!(await alterarPeca(db, await quemVePecas(usuario), id, { ativo: true }, donos))) throw new RecusaUsuario('Peça não encontrada')
   revalidatePath('/pecas')
 }
 

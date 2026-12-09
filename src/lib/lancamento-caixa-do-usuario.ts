@@ -1,7 +1,7 @@
 import { and, eq } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { lancamentosCaixa } from '@/lib/db/schema'
-import { podeAgirNaLoja } from '@/lib/acesso-registro'
+import { podeAgirNaLoja, podeLerNaLoja, type Acesso } from '@/lib/acesso-registro'
 import { lojaNoEscopo } from '@/lib/conta'
 import { ehUuid } from '@/lib/uuid'
 
@@ -16,6 +16,7 @@ export async function lancamentoCaixaDoUsuario(
   usuario: Parameters<typeof podeAgirNaLoja>[0],
   alvo: { id: string } | { comprovante: string },
   exec: Executor = db,
+  acesso: Acesso = 'agir',
 ) {
   const daConta = lojaNoEscopo(usuario, lancamentosCaixa.lojaId)
   if (daConta === null) return null
@@ -27,8 +28,9 @@ export async function lancamentoCaixaDoUsuario(
     .select({ id: lancamentosCaixa.id, tipo: lancamentosCaixa.tipo, status: lancamentosCaixa.statusAprovacao, lojaId: lancamentosCaixa.lojaId })
     .from(lancamentosCaixa)
     .where(and(chave, daConta))
+  const pode = acesso === 'ler' ? podeLerNaLoja : podeAgirNaLoja
   for (const lancamento of candidatos) {
-    if (await podeAgirNaLoja(usuario, lancamento.lojaId, exec)) return lancamento
+    if (await pode(usuario, lancamento.lojaId, exec)) return lancamento
   }
   return null
 }

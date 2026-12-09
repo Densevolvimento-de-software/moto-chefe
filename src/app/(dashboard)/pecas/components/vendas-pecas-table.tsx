@@ -48,13 +48,13 @@ const data = (d: Date) => new Date(d).toLocaleDateString('pt-BR', { day: '2-digi
 const dataHora = (d: Date) => new Date(d).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' })
 const bonificada = (v: VendaPeca) => parseFloat(v.valorTotal) < 0.01
 
-type Props = { vendas: VendaPeca[]; papel: string; podeForcar: boolean; pecas: PecaCatalogo[] }
+type Props = { vendas: VendaPeca[]; papel: string; podeForcar: boolean; pecas: PecaCatalogo[]; lojaDaLista: string | null }
 
 /**
  * Vendas de peças no padrão de Vendas (#247): celular/tablet em cartões, e o toque abre a gaveta com o
  * detalhe; no desktop, tabela enxuta e o painel à direita. Recibo, editar e excluir ficam no detalhe.
  */
-export function VendasPecasTable({ vendas, papel, podeForcar, pecas }: Props) {
+export function VendasPecasTable({ vendas, papel, podeForcar, pecas, lojaDaLista }: Props) {
   // Só o id: depois de editar, o revalidatePath traz a venda nova e o detalhe mostra ela.
   const [selId, setSelId] = useState<string | null>(null)
   const [gavetaId, setGavetaId] = useState<string | null>(null)
@@ -93,7 +93,7 @@ export function VendasPecasTable({ vendas, papel, podeForcar, pecas }: Props) {
         {gaveta && (
           <>
             <SheetTitle className="text-lg">Venda de peças #{gaveta.v.numero}</SheetTitle>
-            <DetalheVendaPeca v={gaveta.v} status={gaveta.status} papel={papel} podeForcar={podeForcar} pecas={pecas} />
+            <DetalheVendaPeca v={gaveta.v} status={gaveta.status} papel={papel} podeForcar={podeForcar} pecas={pecas} lojaDaLista={lojaDaLista} />
           </>
         )}
       </GavetaDeBaixo>
@@ -148,7 +148,7 @@ export function VendasPecasTable({ vendas, papel, podeForcar, pecas }: Props) {
         </div>
         {sel && (
           <PainelLateral key={sel.v.id} legenda={`Venda de peças #${sel.v.numero}`} onFechar={() => setSelId(null)}>
-            <DetalheVendaPeca v={sel.v} status={sel.status} papel={papel} podeForcar={podeForcar} pecas={pecas} />
+            <DetalheVendaPeca v={sel.v} status={sel.status} papel={papel} podeForcar={podeForcar} pecas={pecas} lojaDaLista={lojaDaLista} />
           </PainelLateral>
         )}
       </div>
@@ -156,7 +156,7 @@ export function VendasPecasTable({ vendas, papel, podeForcar, pecas }: Props) {
   )
 }
 
-function DetalheVendaPeca({ v, status, papel, podeForcar, pecas }: { v: VendaPeca; status: StatusConc; papel: string; podeForcar: boolean; pecas: PecaCatalogo[] }) {
+function DetalheVendaPeca({ v, status, papel, podeForcar, pecas, lojaDaLista }: { v: VendaPeca; status: StatusConc; papel: string; podeForcar: boolean; pecas: PecaCatalogo[]; lojaDaLista: string | null }) {
   // Apagar venda é o mesmo nível de quem define preço no catálogo — vendedor não mexe.
   const gestor = podeGerirPecas(papel)
   return (
@@ -199,6 +199,7 @@ function DetalheVendaPeca({ v, status, papel, podeForcar, pecas }: { v: VendaPec
           lojas={[]}
           lojaUsuarioId={null}
           isAdmin={false}
+          lojaDaLista={lojaDaLista}
           podeDefinirPreco={gestor}
           edicao={{ vendaId: v.id, numero: v.numero }}
         />

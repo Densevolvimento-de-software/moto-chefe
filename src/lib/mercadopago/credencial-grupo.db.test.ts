@@ -4,7 +4,7 @@ import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { semearContaBase } from '@/test/semear-conta'
+import { cnpjDeTeste, semearContaBase } from '@/test/semear-conta'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) throw new Error('Use somente Postgres descartável local')
@@ -24,7 +24,7 @@ after(async () => {
 
 async function semearGrupo(comCredencial: boolean) {
   const suf = randomUUID()
-  const base = await semearContaBase(db, { prefixo: 'MPCTELA', nome: `MPCTELA ${suf}`, cnpj: suf })
+  const base = await semearContaBase(db, { prefixo: 'MPCTELA', nome: `MPCTELA ${suf}`, cnpj: cnpjDeTeste() })
   if (comCredencial) {
     await db.execute(sql`insert into mercadopago_config (grupo_id, token, user_id) values (${base.grupoId}, ${'x'}, ${'mp-' + suf})`)
   }

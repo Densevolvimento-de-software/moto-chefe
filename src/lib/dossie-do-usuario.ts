@@ -35,7 +35,7 @@ export async function dossieDoUsuario(
     .where(and(eq(documentosAssinatura.id, documentoId), daConta)).limit(1)
   if (!linha) return null
   const { doc } = linha
-  const venda = await vendaEmQueAge(usuario, doc.vendaId, exec)
+  const venda = await vendaEmQueAge(usuario, doc.vendaId, exec, 'ler')
   if (!venda || !(await podeVerDossieNaLoja(usuario, venda.lojaId))) return null
   return { doc, venda }
 }

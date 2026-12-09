@@ -6,7 +6,10 @@ import { after, before, beforeEach, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { semearContaBase, semearUsuario, type Base } from '@/test/semear-conta'
+import { cnpjDeTeste, semearContaBase, semearUsuario, type Base } from '@/test/semear-conta'
+
+const CNPJ_VALIDO = '11111111000111'
+const valor = <T,>(p: Promise<T>) => p.catch((e: Error) => ({ lancou: e.message }))
 
 const url = process.env.TEST_DATABASE_URL
 if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) throw new Error('Use somente Postgres descartável local')
@@ -80,7 +83,7 @@ function tokenDeConta(o: { tags?: string[]; documento?: string } = {}) {
 
 async function conta(nome: string): Promise<Base & { adminId: string; auxId: string }> {
   const suf = randomUUID()
-  const base = await semearContaBase(db, { prefixo: 'MPCRED', nome: `${nome} ${suf}`, cnpj: suf })
+  const base = await semearContaBase(db, { prefixo: 'MPCRED', nome: `${nome} ${suf}`, cnpj: cnpjDeTeste() })
   const adminId = await semearUsuario(db, base, { papel: 'admin_geral' })
   const auxId = await semearUsuario(db, base, { papel: 'aux_adm' })
   return { ...base, adminId, auxId }
@@ -172,19 +175,33 @@ test('token recusado pelo Mercado Pago volta como frase (não como erro lançado
 })
 
 // #404: com throw, o build de produção troca a frase por "Minified React error #441".
+// #626: CNPJ do grupo com 13 ou 15 números: a action responde com a frase e nenhum grupo grava esse CNPJ.
+test('CNPJ do grupo com 13 ou 15 números: a action recusa com a frase, na criação e na edição, e nada grava', async () => {
+  const a = await conta('A')
+  comoAdmin(a)
+  const antes = (await dadosDoGrupo(a.grupoId)).cnpj
+  const frase = { ok: false, erro: 'CNPJ precisa ter 14 números (com ou sem pontos, barra e traço).' }
+  const treze = CNPJ_VALIDO.slice(0, 13)
+  const quinze = `${CNPJ_VALIDO}2`
+  assert.deepEqual(await valor(acoes.criarGrupoAction({ nome: 'X', cnpj: treze, ativo: true })), frase)
+  assert.deepEqual(await valor(acoes.criarGrupoAction({ nome: 'X', cnpj: quinze, ativo: true })), frase)
+  assert.deepEqual(await valor(acoes.editarGrupoAction(a.grupoId, { nome: 'X', cnpj: treze, ativo: true })), frase)
+  assert.equal((await dadosDoGrupo(a.grupoId)).cnpj, antes)
+  assert.equal((await execRows(sql`select id from grupos where cnpj in (${treze}, ${quinze})`)).length, 0)
+})
+
 test('recusas de criar e editar voltam como valor: nome vazio, Conta inexistente, grupo inexistente', async () => {
   const a = await conta('A')
   comoAdmin(a)
-  const valor = <T,>(p: Promise<T>) => p.catch((e: Error) => ({ lancou: e.message }))
-  assert.deepEqual(await valor(acoes.criarGrupoAction({ nome: ' ', cnpj: '1', ativo: true })), { ok: false, erro: 'Nome obrigatório' })
-  assert.deepEqual(await valor(acoes.criarGrupoAction({ nome: 'X', cnpj: '1', ativo: true, contaId: randomUUID() })), { ok: false, erro: 'Conta não encontrada' })
+  assert.deepEqual(await valor(acoes.criarGrupoAction({ nome: ' ', cnpj: CNPJ_VALIDO, ativo: true })), { ok: false, erro: 'Nome obrigatório' })
+  assert.deepEqual(await valor(acoes.criarGrupoAction({ nome: 'X', cnpj: CNPJ_VALIDO, ativo: true, contaId: randomUUID() })), { ok: false, erro: 'Conta não encontrada' })
   assert.deepEqual(await valor(acoes.editarGrupoAction(a.grupoId, { nome: 'X', cnpj: '', ativo: true })), { ok: false, erro: 'CNPJ obrigatório' })
   chamadasMp = 0
   for (const id of [randomUUID(), 'nao-e-uuid']) {
-    assert.deepEqual(await valor(acoes.editarGrupoAction(id, { nome: 'X', cnpj: '1', ativo: true, mpToken: tokenDeConta().token })), { ok: false, erro: 'Grupo não encontrado' })
+    assert.deepEqual(await valor(acoes.editarGrupoAction(id, { nome: 'X', cnpj: CNPJ_VALIDO, ativo: true, mpToken: tokenDeConta().token })), { ok: false, erro: 'Grupo não encontrado' })
   }
   assert.equal(chamadasMp, 0)
-  assert.deepEqual(await valor(acoes.editarGrupoAction(a.grupoId, { nome: 'X', cnpj: '1', ativo: true, mcpaiEndpointUrl: 'http://x' })),
+  assert.deepEqual(await valor(acoes.editarGrupoAction(a.grupoId, { nome: 'X', cnpj: CNPJ_VALIDO, ativo: true, mcpaiEndpointUrl: 'http://x' })),
     { ok: false, erro: 'A chave do mcp.ai precisa ser a URL do endpoint, começando com https://' })
 })
 
@@ -341,7 +358,6 @@ test('pedido forjado: ids que não são texto (número, nulo, objeto, lista) vol
   comoAdmin(a)
   await comChavePropria(a.grupoId)
   await editar(a.grupoId, { mcpaiContasPix: 'conta-1' })
-  const valor = <T,>(p: Promise<T>) => p.catch((e: Error) => ({ lancou: e.message }))
   for (const forjado of [42, null, { a: 1 }, ['conta-9']]) {
     const r = await valor(editar(a.grupoId, { mcpaiContasPix: forjado }))
     assert.equal((r as { ok?: boolean }).ok, false, `valor ${JSON.stringify(forjado)}: ${JSON.stringify(r)}`)

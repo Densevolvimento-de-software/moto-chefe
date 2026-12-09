@@ -12,12 +12,14 @@ export type LinhaPix = {
   pagador: string | null
   descricao: string | null
   valor: string
+  /** Reconhecida como interna pelo nome do pagador: sem formulário. A marcada à mão vem em `correspondencia.tipo`. */
   interna: boolean
   correspondencia: Correspondencia
 }
 
 type Estado = 'interna' | 'vinculado' | 'sem'
-const estadoDe = (l: LinhaPix): Estado => (l.interna ? 'interna' : l.correspondencia.tipo ? 'vinculado' : 'sem')
+const estadoDe = (l: LinhaPix): Estado =>
+  (l.interna || l.correspondencia.tipo === 'interna' ? 'interna' : l.correspondencia.tipo ? 'vinculado' : 'sem')
 
 // Status só por borda esquerda e texto, sem caixa colorida.
 const BORDA: Record<Estado, string> = { sem: 'border-l-warning', vinculado: 'border-l-primary', interna: 'border-l-border' }
@@ -43,9 +45,10 @@ function Vazio() {
 
 /** Celular: um cartão por transação, com o vínculo na própria linha. */
 // `podeDesfazerForcada`: quem gere a conciliação desfaz a forçada parcial que o PIX completa (#92).
-type Props = { linhas: LinhaPix[]; podeDesfazerForcada: boolean }
+// `podeMarcarInterna`: quem pode marcar "Transação interna" (podeMarcarTransacaoInterna); a action confere de novo.
+type Props = { linhas: LinhaPix[]; podeDesfazerForcada: boolean; podeMarcarInterna: boolean }
 
-function Cartoes({ linhas, podeDesfazerForcada }: Props) {
+function Cartoes({ linhas, podeDesfazerForcada, podeMarcarInterna }: Props) {
   return (
     <ul className="space-y-3 lg:hidden">
       {linhas.map(l => (
@@ -56,7 +59,7 @@ function Cartoes({ linhas, podeDesfazerForcada }: Props) {
           </div>
           <p className="text-xs text-muted-foreground">{l.data} · {l.tipo}</p>
           <div className="mt-2">
-            {l.interna ? <EstadoTexto l={l} /> : <CorrespondenciaForm id={l.id} correspondencia={l.correspondencia} podeDesfazerForcada={podeDesfazerForcada} />}
+            {l.interna ? <EstadoTexto l={l} /> : <CorrespondenciaForm id={l.id} correspondencia={l.correspondencia} podeDesfazerForcada={podeDesfazerForcada} podeMarcarInterna={podeMarcarInterna} />}
           </div>
         </li>
       ))}
@@ -65,7 +68,7 @@ function Cartoes({ linhas, podeDesfazerForcada }: Props) {
 }
 
 /** Desktop (lg+), no padrão de Vendas: lista num cartão e, ao clicar numa linha, o painel flutuante à direita. */
-function ListaComPainel({ linhas, podeDesfazerForcada }: Props) {
+function ListaComPainel({ linhas, podeDesfazerForcada, podeMarcarInterna }: Props) {
   const [sel, setSel] = useState<string | null>(null)
   // Se a seleção some (mudou o período), o painel fecha.
   const atual = linhas.find(l => l.id === sel)
@@ -98,15 +101,15 @@ function ListaComPainel({ linhas, podeDesfazerForcada }: Props) {
             <p className="text-sm text-muted-foreground">{atual.pagador ?? 'Remetente não informado pelo banco'}</p>
             {atual.descricao && <p className="mt-1 break-words text-xs text-muted-foreground">{atual.descricao}</p>}
           </div>
-          <div className={cn('border-l-2 pl-3', atual.correspondencia.tipo ? 'border-primary' : atual.interna ? 'border-border' : 'border-warning')}>
+          <div className={cn('border-l-2 pl-3', estadoDe(atual) === 'interna' ? 'border-border' : atual.correspondencia.tipo ? 'border-primary' : 'border-warning')}>
             {/* Vinculada: o rótulo (NF, OS...) e o botão "Desvincular" já aparecem no formulário abaixo. */}
-            {atual.correspondencia.tipo ? <span className="text-xs font-medium text-primary-text">Vinculado</span> : <EstadoTexto l={atual} />}
+            {estadoDe(atual) === 'vinculado' ? <span className="text-xs font-medium text-primary-text">Vinculado</span> : <EstadoTexto l={atual} />}
           </div>
           {!atual.interna && (
             <div className="space-y-1.5 border-t border-border pt-4">
               <p className="text-sm font-medium">{atual.correspondencia.tipo ? 'Correspondência' : 'Vincular a'}</p>
               {/* key: o estado do formulário (tipo e número digitados) não pode vazar de uma transação para outra. */}
-              <CorrespondenciaForm key={atual.id} id={atual.id} correspondencia={atual.correspondencia} podeDesfazerForcada={podeDesfazerForcada} />
+              <CorrespondenciaForm key={atual.id} id={atual.id} correspondencia={atual.correspondencia} podeDesfazerForcada={podeDesfazerForcada} podeMarcarInterna={podeMarcarInterna} />
             </div>
           )}
         </PainelLateral>
@@ -115,12 +118,12 @@ function ListaComPainel({ linhas, podeDesfazerForcada }: Props) {
   )
 }
 
-export function PixLista({ linhas, podeDesfazerForcada }: Props) {
-  if (linhas.length === 0) return <Vazio />
+export function PixLista(props: Props) {
+  if (props.linhas.length === 0) return <Vazio />
   return (
     <>
-      <Cartoes linhas={linhas} podeDesfazerForcada={podeDesfazerForcada} />
-      <ListaComPainel linhas={linhas} podeDesfazerForcada={podeDesfazerForcada} />
+      <Cartoes {...props} />
+      <ListaComPainel {...props} />
     </>
   )
 }

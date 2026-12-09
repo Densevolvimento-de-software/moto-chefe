@@ -3,7 +3,7 @@
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { semearContaBase } from '@/test/semear-conta'
+import { cnpjDeTeste, semearContaBase } from '@/test/semear-conta'
 import { semearNotaDeCartas } from '@/test/semear-carta-correcao'
 
 const url = process.env.TEST_DATABASE_URL
@@ -22,7 +22,7 @@ after(async () => {
 
 async function conta(nome: string) {
   const suf = randomUUID()
-  const base = await semearContaBase(db, { prefixo: 'CARTALEIT396', nome: `${nome} ${suf}`, cnpj: suf })
+  const base = await semearContaBase(db, { prefixo: 'CARTALEIT396', nome: `${nome} ${suf}`, cnpj: cnpjDeTeste() })
   const { carta } = await semearNotaDeCartas(db, base.grupoId, { sufixo: suf, chave: '35261011111111000191550010000001231123456780', cliente: {} })
   return { contaId: base.contaId, grupoId: base.grupoId, carta }
 }

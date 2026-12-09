@@ -131,6 +131,90 @@ test('PIX de transferência interna do próprio grupo é recusado e nada grava',
   assert.deepEqual(await vinculoDe(interno), LIVRE)
 })
 
+// ─── Transação interna: PIX entre contas do próprio grupo, marcado à mão; não liga a alvo nenhum ─────────────
+
+const INTERNA = { tipo_correspondencia: 'interna', venda_id: null, os_id: null, pedido_id: null, peca_venda_id: null, lancado: true }
+
+test('aux_adm e sócio marcam transação interna sem número (o que vier é ignorado), sem alvo e sem custo; desvincular solta', async () => {
+  const a = await contaComNumeros()
+  await custoDoGrupo(a.grupoId, 0.002)
+  for (const papel of ['aux_adm', 'admin_socio']) {
+    usuario = await sessao(a, papel)
+    const pix = await semearPixRecebido(db, a.grupoId, { valor: 9980 })
+    // Um número de venda forjado não liga o PIX à venda.
+    assert.deepEqual(await actions.lancarCorrespondenciaAction(pix, 'interna', a.numeros.venda), { ok: true, dados: { forcadasComCusto: 0 } }, papel)
+    assert.deepEqual(await vinculoDe(pix), INTERNA, papel)
+    assert.deepEqual(await custoDe(pix), { valor_bruto: null, custo_pix: null, custo_pix_taxa: null }, papel)
+    assert.deepEqual(await actions.removerCorrespondenciaAction(pix), { ok: true, dados: undefined }, papel)
+    assert.deepEqual(await vinculoDe(pix), LIVRE, papel)
+  }
+})
+
+test('transação interna não conta como PIX conciliado da venda de mesmo valor', async () => {
+  const a = await contaComNumeros()
+  usuario = await sessao(a, 'aux_adm')
+  const pix = await semearPixRecebido(db, a.grupoId, { valor: 1000 })
+  assert.equal((await actions.lancarCorrespondenciaAction(pix, 'interna', '')).ok, true)
+  const n = await um<{ n: number }>(sql`select count(*)::int as n from pix_recebimentos_mcp
+    where venda_id = ${a.ids.venda} or os_id = ${a.ids.os} or pedido_id = ${a.ids.pedido} or peca_venda_id = ${a.ids.peca}`)
+  assert.equal(n.n, 0)
+})
+
+test('vendedor não marca nem desmarca transação interna (Sem permissão) e nada muda; segue vinculando e desvinculando NF', async () => {
+  const a = await contaComNumeros()
+  usuario = await sessao(a, 'aux_adm')
+  const marcado = await semearPixRecebido(db, a.grupoId, { valor: 1000 })
+  assert.equal((await actions.lancarCorrespondenciaAction(marcado, 'interna', '')).ok, true)
+  usuario = await sessao(a, 'vendedor')
+  const pix = await semearPixRecebido(db, a.grupoId, { valor: 1000 })
+  assert.deepEqual(await actions.lancarCorrespondenciaAction(pix, 'interna', ''), { ok: false, erro: 'Sem permissão' })
+  assert.deepEqual(await vinculoDe(pix), LIVRE)
+  assert.deepEqual(await actions.removerCorrespondenciaAction(marcado), { ok: false, erro: 'Sem permissão' })
+  assert.deepEqual(await vinculoDe(marcado), INTERNA)
+  assert.equal((await actions.lancarCorrespondenciaAction(pix, 'venda', a.numeros.venda)).ok, true)
+  assert.deepEqual(await actions.removerCorrespondenciaAction(pix), { ok: true, dados: undefined })
+})
+
+test('Conta B: marcar como interna o PIX da Conta A ou inexistente recebe a frase do não encontrado, e a A fica intacta', async () => {
+  const a = await contaComNumeros()
+  const pixA = await semearPixRecebido(db, a.grupoId, { valor: 1000 })
+  const b = await contaComNumeros()
+  usuario = await sessao(b, 'aux_adm')
+  for (const id of [pixA, randomUUID(), 'nao-e-uuid']) {
+    assert.deepEqual(await actions.lancarCorrespondenciaAction(id, 'interna', ''), PIX_NAO_ENCONTRADO, id)
+  }
+  assert.deepEqual(await vinculoDe(pixA), LIVRE)
+  // E a B não desvincula a interna da A.
+  usuario = await sessao(a, 'aux_adm')
+  assert.equal((await actions.lancarCorrespondenciaAction(pixA, 'interna', '')).ok, true)
+  usuario = await sessao(b, 'aux_adm')
+  assert.deepEqual(await actions.removerCorrespondenciaAction(pixA), PIX_NAO_ENCONTRADO)
+  assert.deepEqual(await vinculoDe(pixA), INTERNA)
+})
+
+test('PIX já reconhecido como interno pelo nome do pagador não é marcado de novo', async () => {
+  const a = await contaComNumeros()
+  usuario = await sessao(a, 'aux_adm')
+  const interno = await semearPixRecebido(db, a.grupoId, { valor: 1000, pagadorNome: 'MOTOCHEFE LTDA' })
+  assert.deepEqual(await actions.lancarCorrespondenciaAction(interno, 'interna', ''),
+    { ok: false, erro: 'Este PIX já é reconhecido como transferência interna' })
+  assert.deepEqual(await vinculoDe(interno), LIVRE)
+})
+
+test('PIX marcado como interno não recebe NF por cima, e PIX vinculado não vira interno', async () => {
+  const a = await contaComNumeros()
+  usuario = await sessao(a, 'aux_adm')
+  const interno = await semearPixRecebido(db, a.grupoId, { valor: 1000 })
+  assert.equal((await actions.lancarCorrespondenciaAction(interno, 'interna', '')).ok, true)
+  const ligado = await semearPixRecebido(db, a.grupoId, { valor: 1000 })
+  assert.equal((await actions.lancarCorrespondenciaAction(ligado, 'os', a.numeros.os)).ok, true)
+  const JA = { ok: false, erro: 'Este PIX já está vinculado. Desvincule antes de vincular de novo.' }
+  assert.deepEqual(await actions.lancarCorrespondenciaAction(interno, 'venda', a.numeros.venda), JA)
+  assert.deepEqual(await actions.lancarCorrespondenciaAction(ligado, 'interna', ''), JA)
+  assert.deepEqual(await vinculoDe(interno), INTERNA)
+  assert.equal((await vinculoDe(ligado)).tipo_correspondencia, 'os')
+})
+
 test('tipo de correspondência fora da lista é recusado e nada grava', async () => {
   const a = await contaComNumeros()
   usuario = await sessao(a, 'aux_adm')
@@ -452,4 +536,18 @@ test('lançar no pedido um PIX com custo não mexe nas forçadas e diz quantas t
   assert.deepEqual(await actions.lancarCorrespondenciaAction(comCusto, 'pedido', a.numeros.pedido), { ok: true, dados: { forcadasComCusto: 1 } })
   assert.deepEqual(await pixDaVenda(), marca)
   assert.equal(Number((await custoDe(comCusto)).custo_pix), 6)
+})
+
+// A checagem de papel da action não é a única barreira: a função, chamada direto com o id (como faz a conciliação),
+// recusa a interna sem a permissão e a deixa como estava; com a permissão, solta.
+test('desvincular a interna pela função sem permissão: recusa e a marca fica; com permissão, solta', async () => {
+  const { desvincularPix } = await import('@/lib/pix-vinculo')
+  const a = await contaComNumeros()
+  usuario = await sessao(a, 'aux_adm')
+  const pix = await semearPixRecebido(db, a.grupoId, { valor: 300 })
+  assert.equal((await actions.lancarCorrespondenciaAction(pix, 'interna', '')).ok, true)
+  await assert.rejects(desvincularPix(pix, a.grupoId), { message: 'PIX não encontrado no grupo ativo' })
+  assert.equal((await vinculoDe(pix)).tipo_correspondencia, 'interna')
+  await desvincularPix(pix, a.grupoId, undefined, true)
+  assert.deepEqual(await vinculoDe(pix), LIVRE)
 })

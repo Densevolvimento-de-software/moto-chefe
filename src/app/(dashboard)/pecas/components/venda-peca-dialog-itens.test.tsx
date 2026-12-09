@@ -17,6 +17,7 @@ const mocks = [
     carregarVendaPecaParaEdicaoAction: async () => ({ ok: false, erro: 'não usado' }),
     criarPecaAction: async () => ({ ok: false, erro: 'não usado' }),
     atualizarPecaAction: async () => ({ ok: false, erro: 'não usado' }),
+    listarPecasDaLojaAction: async () => [],
   } }),
   mock.module('@/components/use-maquininhas', { namedExports: { useMaquininhas: () => [] } }),
   mock.module('sonner', { namedExports: { toast: { success: () => {}, error: () => {} } } }),
@@ -37,7 +38,7 @@ const PECAS = [
 async function montar(podeDefinirPreco: boolean) {
   const { VendaPecaDialog } = await import('./venda-peca-dialog')
   const t = await montarDialogo(VendaPecaDialog as never, {
-    pecas: PECAS, lojas: [{ id: 'l-centro', nome: 'Loja Centro' }], lojaUsuarioId: 'l-centro', isAdmin: false, podeDefinirPreco,
+    pecas: PECAS, lojas: [{ id: 'l-centro', nome: 'Loja Centro' }], lojaUsuarioId: 'l-centro', lojaDaLista: 'l-centro', isAdmin: false, podeDefinirPreco,
   } as never)
   montados.push(t.desmontar)
   await t.act(async () => { clicar(botao('Nova venda')); await esperar(50) })

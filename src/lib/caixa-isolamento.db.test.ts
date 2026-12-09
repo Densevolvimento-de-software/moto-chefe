@@ -5,7 +5,7 @@ import { after, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { semearContaBase, semearLoja, semearUsuario, type Base } from '@/test/semear-conta'
+import { type Base, cnpjDeTeste, semearContaBase, semearLoja, semearUsuario } from '@/test/semear-conta'
 import { semearVendaMoto } from '@/test/semear-alvos-conciliacao'
 import { semearLancamentoCaixa } from '@/test/semear-despesas'
 import { semearModelo } from '@/test/semear-conta'
@@ -47,7 +47,7 @@ const linhas = async (q: ReturnType<typeof sql>) => ((await db.execute(q)) as un
 
 type Conta = { base: Base; socio: string; aux: string; categoria: string }
 async function semearConta(nome: string): Promise<Conta> {
-  const base = await semearContaBase(db, { prefixo: 'CX153', nome: `${nome}-${randomUUID()}`, cnpj: randomUUID() })
+  const base = await semearContaBase(db, { prefixo: 'CX153', nome: `${nome}-${randomUUID()}`, cnpj: cnpjDeTeste() })
   const socio = await semearUsuario(db, base, { papel: 'admin_socio', rotulo: `socio-${randomUUID()}`, semLoja: true, comGrupo: true, comConta: true })
   const aux = await semearUsuario(db, base, { papel: 'aux_adm', rotulo: `aux-${randomUUID()}`, comConta: true })
   const categoria = `CX153 ${randomUUID()}`

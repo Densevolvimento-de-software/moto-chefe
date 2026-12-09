@@ -23,14 +23,19 @@ type Correspondencia = {
 }
 
 // `podeDesfazerForcada`: quem pode forçar (podeForcarConciliacao, com a opção do grupo, #220); a action confere de novo.
-type Props = { id: string; correspondencia: Correspondencia; podeDesfazerForcada: boolean }
+// `podeMarcarInterna`: mostra a opção "Transação interna" (podeMarcarTransacaoInterna); a action confere de novo.
+type Props = { id: string; correspondencia: Correspondencia; podeDesfazerForcada: boolean; podeMarcarInterna?: boolean }
 
 const labelPorTipo = {
   venda: (c: Correspondencia) => `NF ${c.vendaNf}`,
   os: (c: Correspondencia) => `OS #${c.osNumero}`,
   pedido: (c: Correspondencia) => `Pedido #${c.pedidoNumero}`,
   peca: (c: Correspondencia) => `PA #${c.pecaNumero}`,
+  interna: () => 'Transação interna',
 }
+
+// Texto curto do tipo no seletor fechado.
+const SIGLA_DO_TIPO: Record<VinculoPix['tipo'], string> = { venda: 'NF', os: 'OS', pedido: 'Pedido', peca: 'PA', interna: 'Interna' }
 
 /** Texto da correspondência já lançada (NF 123, OS #4...). */
 export function rotuloCorrespondencia(c: Correspondencia) {
@@ -39,7 +44,7 @@ export function rotuloCorrespondencia(c: Correspondencia) {
 
 export type { Correspondencia }
 
-export function CorrespondenciaForm({ id, correspondencia, podeDesfazerForcada }: Props) {
+export function CorrespondenciaForm({ id, correspondencia, podeDesfazerForcada, podeMarcarInterna = false }: Props) {
   const [pending, start] = useTransition()
   const [tipo, setTipo] = useState<VinculoPix['tipo']>('venda')
   const [numero, setNumero] = useState('')
@@ -80,8 +85,9 @@ export function CorrespondenciaForm({ id, correspondencia, podeDesfazerForcada }
           </span>
           {quemQuando && <p className="text-[11px] text-muted-foreground mt-0.5">{quemQuando}</p>}
         </div>
-        {/* Botão com texto, não um X: no painel já existe um X no canto que fecha o card, e os dois se confundiam. */}
-        <Button
+        {/* Botão com texto, não um X: no painel já existe um X no canto que fecha o card, e os dois se confundiam.
+            Transação interna só desmarca quem pode marcar (a action confere de novo). */}
+        {(correspondencia.tipo !== 'interna' || podeMarcarInterna) && <Button
           type="button"
           variant="outline"
           size="sm"
@@ -92,23 +98,27 @@ export function CorrespondenciaForm({ id, correspondencia, podeDesfazerForcada }
         >
           <Unlink size={14} />
           {pending ? 'Desvinculando…' : 'Desvincular'}
-        </Button>
+        </Button>}
         {forcada && <ForcadaDoPix id={id} rotulo={label} forcada={forcada} podeDesfazer={podeDesfazerForcada} onDesfeito={() => setForcada(null)} />}
       </div>
     )
   }
 
+  // Transação interna não liga a nenhum alvo: não pede número.
+  const interna = tipo === 'interna'
+  const podeSalvar = interna || !!numero.trim()
+
   function salvar() {
-    if (!numero.trim()) return
+    if (!podeSalvar) return
     start(async () => {
       try {
-        const r = await lancarCorrespondenciaAction(id, tipo, numero.trim())
+        const r = await lancarCorrespondenciaAction(id, tipo, interna ? '' : numero.trim())
         if (!r.ok) { toast.error(r.erro); return }
         // Ligado ao pedido com custo: a parte coberta das forçadas de PIX do pedido deixa de contar (#93).
         const n = r.dados?.forcadasComCusto ?? 0
         toast.success(n > 0
           ? `Correspondência lançada. O custo do PIX de ${plural(n, 'forçada', 'forçadas')} deste pedido deixa de contar na parte que este PIX cobre.`
-          : 'Correspondência lançada')
+          : interna ? 'Marcado como transação interna' : 'Correspondência lançada')
         setNumero('')
       } catch {
         toast.error('Erro ao lançar correspondência')
@@ -120,23 +130,26 @@ export function CorrespondenciaForm({ id, correspondencia, podeDesfazerForcada }
     <div className="flex items-center gap-1.5">
       <Select value={tipo} onValueChange={v => setTipo(v as VinculoPix['tipo'])}>
         <SelectTrigger className="h-11 w-24 text-base md:h-8 md:w-20 md:text-xs">
-          <span>{{ venda: 'NF', os: 'OS', pedido: 'Pedido', peca: 'PA' }[tipo]}</span>
+          <span>{SIGLA_DO_TIPO[tipo]}</span>
         </SelectTrigger>
         <SelectContent>
           <SelectItem value="venda">NF</SelectItem>
           <SelectItem value="os">OS</SelectItem>
           <SelectItem value="pedido">Pedido</SelectItem>
           <SelectItem value="peca">PA</SelectItem>
+          {podeMarcarInterna && <SelectItem value="interna">Transação interna</SelectItem>}
         </SelectContent>
       </Select>
-      <Input
-        value={numero}
-        onChange={e => setNumero(e.target.value)}
-        placeholder="Nº"
-        className="h-11 w-20 text-base md:h-8 md:w-16 md:text-xs"
-        inputMode="numeric"
-      />
-      <Button size="sm" className="h-11 text-base md:h-8 md:text-xs" disabled={pending || !numero.trim()} onClick={salvar}>
+      {!interna && (
+        <Input
+          value={numero}
+          onChange={e => setNumero(e.target.value)}
+          placeholder="Nº"
+          className="h-11 w-20 text-base md:h-8 md:w-16 md:text-xs"
+          inputMode="numeric"
+        />
+      )}
+      <Button size="sm" className="h-11 text-base md:h-8 md:text-xs" disabled={pending || !podeSalvar} onClick={salvar}>
         {pending ? 'Salvando…' : 'Salvar'}
       </Button>
     </div>
