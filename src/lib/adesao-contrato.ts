@@ -27,6 +27,8 @@ export type EntradaContrato = Partial<Record<CampoContrato, string | null | unde
   franqueadoMotochefe?: boolean
   /** Endereço da sede em campos (#292). Ausente: vale só o texto de `enderecoSede`. */
   sede?: Partial<EnderecoSede>
+  /** Isenção da taxa de implantação (#672). Só com ela a taxa zero é gravada; sem ela, zero segue recusado. */
+  isentarTaxa?: boolean
 }
 
 export function lerDadosContrato(
@@ -48,7 +50,8 @@ export function lerDadosContrato(
 
   const valor = lerValor(texto('valorMensal'))
   if (valor === 'invalido') erros.valorMensal = 'Informe um valor maior que zero'
-  const taxa = lerValor(texto('taxaImplantacao'))
+  // Com a isenção, o que foi digitado na taxa não vale: o campo fica desabilitado na tela.
+  const taxa = entrada.isentarTaxa === true ? '0.00' : lerValor(texto('taxaImplantacao'))
   if (taxa === 'invalido') erros.taxaImplantacao = 'Informe um valor maior que zero'
 
   const sede = entrada.sede ? limparEnderecoSede(entrada.sede) : null
@@ -73,11 +76,16 @@ export function lerDadosContrato(
   }
 }
 
-/** Valor em reais digitado no formato brasileiro → decimal com ponto. Vazio = null. */
+/**
+ * Valor em reais digitado no formato brasileiro → decimal com ponto. Vazio = null. A checagem é depois
+ * de arredondar a centavos: 0,004 gravado como 0.00 seria zero sem a isenção.
+ */
 function lerValor(bruto: string | null): string | null | 'invalido' {
   if (!bruto) return null
   const v = parseNumeroBR(bruto)
-  return v === null || v <= 0 ? 'invalido' : v.toFixed(2)
+  if (v === null) return 'invalido'
+  const decimal = v.toFixed(2)
+  return Number(decimal) > 0 ? decimal : 'invalido'
 }
 
 /** Status depois de salvar os dados. A recusa sai por outro caminho e não passa por aqui. */

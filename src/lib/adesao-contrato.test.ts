@@ -112,3 +112,48 @@ test('lerDadosContrato sem campos de endereço (tela antiga) mantém só o texto
   assert.equal(r.dados.enderecoSede, completo.enderecoSede)
   assert.equal(r.dados.sede, undefined)
 })
+
+test('isenção ligada: a taxa grava 0.00 e o valor digitado não vale', () => {
+  const r = lerDadosContrato({ ...completo, taxaImplantacao: '0,00', isentarTaxa: true })
+  assert.ok(r.ok)
+  assert.equal(r.dados.taxaImplantacao, '0.00')
+
+  const digitado = lerDadosContrato({ ...completo, taxaImplantacao: '799,00', isentarTaxa: true })
+  assert.ok(digitado.ok)
+  assert.equal(digitado.dados.taxaImplantacao, '0.00')
+})
+
+test('sem a isenção, taxa zero e negativa são recusadas; taxa vazia fica pendente', () => {
+  for (const taxa of ['0,00', '0', '-1']) {
+    const r = lerDadosContrato({ ...completo, taxaImplantacao: taxa })
+    assert.equal(r.ok, false, taxa)
+    if (!r.ok) assert.equal(r.erros.taxaImplantacao, 'Informe um valor maior que zero', taxa)
+  }
+
+  const vazia = lerDadosContrato({ ...completo, taxaImplantacao: '' })
+  assert.ok(vazia.ok)
+  assert.equal(vazia.dados.taxaImplantacao, null)
+  assert.equal(statusDaAdesao(vazia.dados), 'pendente')
+})
+
+test('sem a isenção, taxa que arredonda a zero em centavos (0,001 e 0,004) é recusada como 0,00', () => {
+  for (const taxa of ['0,001', '0,004']) {
+    const r = lerDadosContrato({ ...completo, taxaImplantacao: taxa })
+    assert.equal(r.ok, false, taxa)
+    if (!r.ok) assert.equal(r.erros.taxaImplantacao, 'Informe um valor maior que zero', taxa)
+  }
+})
+
+test('a isenção só zera a taxa: mensalidade zero continua recusada', () => {
+  const r = lerDadosContrato({ ...completo, valorMensal: '0', taxaImplantacao: '0,00', isentarTaxa: true })
+  assert.equal(r.ok, false)
+  if (r.ok) return
+  assert.ok(r.erros.valorMensal)
+  assert.equal(r.erros.taxaImplantacao, undefined)
+})
+
+test('taxa zero gravada conta como preenchida: sai da lista de faltas e a adesão fica completa', () => {
+  const dados = { ...lerOk(completo), taxaImplantacao: '0.00' }
+  assert.equal(camposFaltando(dados).includes('Implantação (R$)'), false)
+  assert.equal(statusDaAdesao(dados), 'dados_completos')
+})
