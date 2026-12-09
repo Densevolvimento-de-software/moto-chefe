@@ -6,8 +6,8 @@ import { getUsuarioLogado } from '@/lib/auth'
 import { lojaDaMotoParaGravar, travarMotoNaoArquivada } from '@/lib/moto-do-usuario'
 import { podeAbrirRegistroDaLoja } from '@/lib/acesso-registro'
 import { db } from '@/lib/db'
-import { motos, reservas, vendas } from '@/lib/db/schema'
-import { eq, and, desc } from 'drizzle-orm'
+import { motos, reservas } from '@/lib/db/schema'
+import { eq, and } from 'drizzle-orm'
 import {
   getTransicoesStatusPermitidas,
   getTransicoesDisponibilidadePermitidas,
@@ -26,19 +26,14 @@ import { garantias, historicoEstoque } from '@/lib/db/schema'
 import { normalizarCor } from '@/lib/cores-moto'
 import { corrigirPrecoCompra } from '@/lib/preco-compra-moto'
 import { MECANICO_NAO_ENCONTRADO, mecanicoDaConta } from '@/lib/vinculos-da-conta'
+import { vendaDoCicloAtual } from '@/lib/venda-do-ciclo'
 
 /**
- * A venda não cancelada desta moto, se houver. Cancelar venda apaga a linha
- * (ver cancelarVendaCompletaAction), então qualquer linha aqui é venda de pé.
+ * A venda desta moto que ainda trava o estoque (venda-do-ciclo.ts). Cancelar venda apaga a linha
+ * (ver cancelarVendaCompletaAction), então qualquer linha aqui é venda de pé ou do ciclo atual.
  */
 async function vendaDaMoto(motoId: string): Promise<VendaVinculada | null> {
-  const [venda] = await db
-    .select({ numero: vendas.numero, notaFiscalSaida: vendas.notaFiscalSaida })
-    .from(vendas)
-    .where(eq(vendas.motoId, motoId))
-    .orderBy(desc(vendas.dataVenda))
-    .limit(1)
-  return venda ?? null
+  return vendaDoCicloAtual(db, motoId)
 }
 
 export async function alterarStatusAction(

@@ -313,6 +313,19 @@ export async function cnpjsDoGrupo(contaId: string, grupoId: string, exec: Leito
     .where(and(eq(grupos.id, grupoId), eq(grupos.contaId, contaId)))
 }
 
+// Grupo e linha do CNPJ da loja, para gravar a moto no CNPJ que a comprou (ADR-0026). Loja de outra Conta,
+// CD (sem CNPJ) e loja inexistente devolvem nada.
+export async function cnpjGrupoDaLoja(contaId: string, lojaId: string, exec: Leitor = db) {
+  if (!ehUuid(lojaId)) return null
+  const [linha] = await exec.select({ grupoId: lojas.grupoId, cnpjGrupoId: lojas.cnpjGrupoId, cnpj: cnpjsGrupo.cnpj })
+    .from(lojas)
+    .innerJoin(grupos, eq(grupos.id, lojas.grupoId))
+    .innerJoin(cnpjsGrupo, eq(cnpjsGrupo.id, lojas.cnpjGrupoId))
+    .where(and(eq(lojas.id, lojaId), eq(grupos.contaId, contaId)))
+    .limit(1)
+  return linha && linha.cnpjGrupoId ? { grupoId: linha.grupoId, cnpjGrupoId: linha.cnpjGrupoId, cnpj: linha.cnpj } : null
+}
+
 // CNPJ e tipo da loja (#626, ADR-0026). Loja de outra Conta e loja inexistente devolvem o mesmo: nada.
 export async function cnpjDaLoja(contaId: string, lojaId: string, exec: Leitor = db) {
   if (!ehUuid(lojaId)) return null
