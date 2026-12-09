@@ -11,6 +11,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
 import { cnpjDeTeste, semearAdesao, semearContaBase, semearUsuario, type Base } from '@/test/semear-conta'
 import { emailValido } from '@/lib/email-valido'
+import type { EntradaContrato } from '@/lib/adesao-contrato'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -191,4 +192,26 @@ test('isenção na Conta A não toca a Conta B: B mantém a taxa de 399 e, no 1�
     [{ grupo_id: b.grupoId, tipo: 'adesao', valor: '399.00', status: 'aberta' }])
   assert.equal((await situacaoMensalidade(a.grupoId, [], ACESSO)).bloqueado, false)
   assert.equal((await situacaoMensalidade(b.grupoId, [], ACESSO)).bloqueado, true)
+})
+
+test('isentarTaxa como texto "true" não isenta: taxa 0,00 é recusada como sem a flag e a ficha não muda', async () => {
+  const a = await adesaoPendente('FlagTexto')
+  const forjado = { ...FICHA, taxaImplantacao: '0,00', isentarTaxa: 'true' } as unknown as EntradaContrato
+  const r = await salvarDadosContratoAction(a.adesaoId, forjado)
+  assert.ok(!r.ok)
+  assert.match(r.erros?.taxaImplantacao ?? '', /maior que zero/)
+  assert.deepEqual(await linhas(sql`select status, taxa_implantacao::text as taxa, razao_social from adesoes_mova where id = ${a.adesaoId}`),
+    [{ status: 'pendente', taxa: '399.00', razao_social: null }])
+})
+
+test('campos fora do formulário não são gravados: grupo, recusa e autor não mudam', async () => {
+  const a = await adesaoPendente('Extras')
+  const outra = await semearContaBase(db, { prefixo: P, nome: 'ExtrasOutra', cnpj: cnpjDeTeste() })
+  const forjado = {
+    ...FICHA, taxaImplantacao: '799,00', status: 'processada', grupoId: outra.grupoId,
+    motivoRecusa: 'forjado', recusadaEm: '2026-01-01T00:00:00Z', atualizadoPor: randomUUID(),
+  } as unknown as EntradaContrato
+  assert.deepEqual(await salvarDadosContratoAction(a.adesaoId, forjado), { ok: true, status: 'dados_completos' })
+  assert.deepEqual(await linhas(sql`select grupo_id, status, taxa_implantacao::text as taxa, motivo_recusa, recusada_em, atualizado_por from adesoes_mova where id = ${a.adesaoId}`),
+    [{ grupo_id: a.grupoId, status: 'dados_completos', taxa: '799.00', motivo_recusa: null, recusada_em: null, atualizado_por: geral.id }])
 })
