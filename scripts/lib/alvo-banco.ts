@@ -8,6 +8,9 @@
 export const REF_PRODUCAO = 'bzlaradpofaecqzawyym'
 // `mova-staging`. Usado como lista de permissão por quem apaga dado (seed).
 export const REF_STAGING = 'pulsqeymzsheasxsdnnk'
+// Host do Session pooler do mova-staging. É hostname, não credencial (o ref já é público). O pooler
+// da produção é outro host; só o host + o usuário com o ref do staging passam na trava de staging.
+export const HOST_STAGING_POOLER = 'aws-0-sa-east-1.pooler.supabase.com'
 
 export type AlvoBanco = {
   host: string
@@ -35,9 +38,11 @@ export function descreverAlvo(databaseUrl: string, emCi = false): AlvoBanco {
     throw new Error('DATABASE_URL não é uma URL válida')
   }
   // Pooler: usuário "postgres.<ref>". Conexão direta: host "db.<ref>.supabase.co".
-  const refDoUsuario = decodeURIComponent(url.username).split('.')[1] ?? null
+  const refDoUsuario = refDoUsuarioDe(url)
   const refDoHost = url.hostname.match(/^db\.([a-z0-9]+)\.supabase\.co$/)?.[1] ?? null
-  const ref = refDoUsuario || refDoHost
+  // Usuário e host de projetos diferentes: não dá para saber qual é; tratado como desconhecido (produção).
+  const refs = [refDoUsuario, refDoHost].filter((r): r is string => r !== null)
+  const ref = refs.length > 0 && refs.every(r => r === refs[0]) ? refs[0] : null
   const ehLocalDoCi = emCi && HOSTS_LOOPBACK.has(url.hostname) && ref === null
   return {
     host: `${url.hostname}:${url.port || '5432'}`,
@@ -79,12 +84,36 @@ export function exigirAlvoPermitido(databaseUrl: string, temFlagProd: boolean, e
   return alvo
 }
 
+/** Ref no usuário do pooler (`postgres.<ref>`); conexão direta usa o usuário `postgres`, sem ref. */
+function refDoUsuarioDe(url: URL): string | null {
+  return decodeURIComponent(url.username).split('.')[1] ?? null
+}
+
 /**
- * Para quem apaga ou usa dado como se fosse de teste (seed, dev:staging): banco
- * E Supabase precisam ser o mova-staging. Uma ponta só no staging não basta — a
- * URL do Supabase da prod com o banco do staging apagaria usuário real do Auth.
+ * Banco do staging pelo host E pelo ref: o pooler do staging com o usuário do staging, ou a conexão
+ * direta do staging (usuário `postgres`, ou com o ref do staging). Host da produção com usuário do
+ * staging não passa, e vice-versa.
+ */
+function ehBancoDoStaging(databaseUrl: string): boolean {
+  let url: URL
+  try {
+    url = new URL(databaseUrl)
+  } catch {
+    return false
+  }
+  const ref = refDoUsuarioDe(url)
+  if (url.hostname === HOST_STAGING_POOLER) return ref === REF_STAGING
+  if (url.hostname === `db.${REF_STAGING}.supabase.co`) return ref === null || ref === REF_STAGING
+  return false
+}
+
+/**
+ * Para quem apaga ou usa dado como se fosse de teste (seed, dev:staging, conferir-alvo): banco
+ * E Supabase precisam ser o mova-staging. Uma ponta só no staging não basta — a URL do Supabase
+ * da prod com o banco do staging apagaria usuário real do Auth.
  */
 export function motivoRecusaForaDoStaging(databaseUrl: string | undefined, supabaseUrl: string | undefined): string | null {
+  const bancoOk = databaseUrl !== undefined && ehBancoDoStaging(databaseUrl)
   const refBanco = databaseUrl ? descreverAlvo(databaseUrl).ref : null
   let refSupabase: string | null = null
   try {
@@ -92,6 +121,6 @@ export function motivoRecusaForaDoStaging(databaseUrl: string | undefined, supab
   } catch {
     refSupabase = null
   }
-  if (refBanco === REF_STAGING && refSupabase === REF_STAGING) return null
+  if (bancoOk && refSupabase === REF_STAGING) return null
   return `Só roda no mova-staging (${REF_STAGING}). Banco: ${refBanco ?? '?'}, Supabase: ${refSupabase ?? '?'}.`
 }
