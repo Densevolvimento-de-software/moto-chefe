@@ -277,3 +277,31 @@ test('liberação ligada só no grupo de origem: não move para a loja de outro 
   assert.deepEqual(erros, [`${chassi}: chassi já existe no sistema`])
   assert.deepEqual(await estadoDaMoto(tx, motoId), antes)
 }))
+
+// Achados da revisão da release v1.58.0 (#662), sobre o código do #648.
+
+test('moto que volta ao CNPJ de origem (A→B→A): nenhuma venda dos ciclos encerrados trava a venda nova', () => emTransacaoDesfeita(async tx => {
+  const c = await cenario(tx, 'EMOV12')
+  const chassi = 'EMOVCHASSI0012'
+  const motoId = await c.moto(chassi, c.origem.lojaId, '596', 'vendida', 'vendida')
+  await c.vender(motoId, c.origem.lojaId, '40697')
+  const usuario = { id: c.socioId, grupoLiberado: null }
+
+  // A → B pela NF 40697.
+  const ida = c.entradaDoXml(chassi)
+  const r1 = await entrada.inserirMotosUmaAUma(tx, { lojaId: c.destino.lojaId, usuario, status: 'caixa', motos: [{ chassi, moto: ida, precoCompra: ida.precoCompra }] })
+  assert.deepEqual(r1.erros, [])
+  // B vende pela NF 40800 e a moto volta para A.
+  await c.vender(motoId, c.destino.lojaId, '40800')
+  const volta = c.entradaDoXml(chassi, { nf: '40800', emitente: c.cnpjB, destinatario: c.cnpjA })
+  const r2 = await entrada.inserirMotosUmaAUma(tx, { lojaId: c.origem.lojaId, usuario, status: 'caixa', motos: [{ chassi, moto: volta, precoCompra: volta.precoCompra }] })
+  assert.deepEqual(r2.erros, [])
+  assert.equal((await estadoDaMoto(tx, motoId)).loja_id, c.origem.lojaId)
+
+  const vigente = await vendaDoCicloAtual(tx, motoId)
+  assert.equal(vigente, null)
+  assert.equal(motivoBloqueioPorVenda(vigente, { status: 'montada' }), null)
+
+  await c.vender(motoId, c.origem.lojaId, '40900')
+  assert.equal((await vendaDoCicloAtual(tx, motoId))?.notaFiscalSaida, '40900')
+}))
