@@ -106,8 +106,20 @@ test('taxa de R$ 0,10 sai no contrato como R$ 0,10', () => {
   assert.match(montarContratoAdesao({ ...DADOS, taxaImplantacao: '0.10' }), /3\.4\. Taxa de implantação: R\$ 0,10, paga no primeiro acesso/)
 })
 
-test('taxa ou mensalidade zero (só por SQL; a tela recusa) não envia: o contrato prometeria pagar R$ 0,00 no 1º acesso', () => {
-  for (const zero of [{ taxaImplantacao: '0.00' }, { valorMensal: '0' }]) {
-    assert.match(motivoBloqueioEnvio({ ...ENVIO, dados: { ...DADOS, ...zero } })!, /dados do contrato/, JSON.stringify(zero))
-  }
+test('dadosContratoCompletos aceita taxa zero (isenção na ficha); taxa negativa e mensalidade zero seguem fora', () => {
+  assert.equal(dadosContratoCompletos({ ...DADOS, taxaImplantacao: '0.00' }), true)
+  assert.equal(dadosContratoCompletos({ ...DADOS, taxaImplantacao: '-0.01' }), false)
+  assert.equal(dadosContratoCompletos({ ...DADOS, valorMensal: '0.00' }), false)
+})
+
+test('taxa zero: 3.4 diz que não há taxa, 4.1 conta a 1ª mensalidade do 1º acesso, e o contrato não traz "Taxa de implantação: R$"', () => {
+  const html = montarContratoAdesao({ ...DADOS, taxaImplantacao: '0.00' })
+  assert.ok(html.includes('<p>3.4. Não há taxa de implantação. O acesso ao sistema é liberado ao fim da implantação.</p>'))
+  assert.ok(html.includes('<p>4.1. O CLIENTE paga mensalidade de R$ 499,00 por CNPJ. A primeira mensalidade vence 30 (trinta) dias corridos após o primeiro acesso do CLIENTE ao sistema, e as seguintes no mesmo dia dos meses subsequentes. Quando esse dia for 29, 30 ou 31, o vencimento passa a ser o dia 28.</p>'))
+  assert.doesNotMatch(html, /Taxa de implantação: R\$/)
+})
+
+test('envio: taxa zero libera (isenção na ficha); mensalidade zero continua bloqueando', () => {
+  assert.equal(motivoBloqueioEnvio({ ...ENVIO, dados: { ...DADOS, taxaImplantacao: '0.00' } }), null)
+  assert.match(motivoBloqueioEnvio({ ...ENVIO, dados: { ...DADOS, valorMensal: '0' } })!, /dados do contrato/)
 })

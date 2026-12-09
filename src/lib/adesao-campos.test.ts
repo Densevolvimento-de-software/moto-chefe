@@ -1,6 +1,13 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { situacaoContrato } from './adesao-campos'
+import { situacaoContrato, taxaIsentaGravada } from './adesao-campos'
+
+test('taxaIsentaGravada: a taxa gravada zero é a isenção; vazia ou com valor não é', () => {
+  assert.equal(taxaIsentaGravada('0.00'), true)
+  assert.equal(taxaIsentaGravada('0'), true)
+  assert.equal(taxaIsentaGravada(null), false)
+  assert.equal(taxaIsentaGravada('399.00'), false)
+})
 
 const AGORA = new Date('2026-10-16T12:00:00Z')
 const AMANHA = '2026-10-17T12:00:00Z'

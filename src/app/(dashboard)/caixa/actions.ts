@@ -37,6 +37,12 @@ async function criarLancamento(dados: LancamentoInput, arquivo: FormDataEntryVal
     throw new Error('Sem permissão')
   }
 
+  // Arquivo conferido antes do banco: a checagem é só do próprio arquivo (#679).
+  const file = arquivo instanceof File ? arquivo : null
+  if (dados.tipo === 'saida' && !file) throw new RecusaUsuario('Comprovante obrigatório para saídas')
+  const recusa = file ? recusaDoComprovante(file) : null
+  if (recusa) throw new RecusaUsuario(recusa)
+
   const loja = lojaEfetivaDoLancamento(usuario, dados.lojaId)
   if ('erro' in loja) throw new Error(loja.erro)
   if (!(await podeAgirNaLoja(usuario, loja.lojaId))) throw new Error('Sem permissão para esta loja')
@@ -46,13 +52,6 @@ async function criarLancamento(dados: LancamentoInput, arquivo: FormDataEntryVal
   if (isNaN(valorNum) || valorNum <= 0) {
     throw new Error('Valor inválido')
   }
-
-  const file = arquivo instanceof File ? arquivo : null
-  if (dados.tipo === 'saida' && !file) {
-    throw new Error('Comprovante obrigatório para saídas')
-  }
-  const recusa = file ? recusaDoComprovante(file) : null
-  if (recusa) throw new Error(recusa)
 
   const comprovanteUrl = file
     ? caminhoDoComprovanteCaixa(await getGrupoIdDaLoja(loja.lojaId), file.type, `${Date.now()}-${crypto.randomUUID()}`)

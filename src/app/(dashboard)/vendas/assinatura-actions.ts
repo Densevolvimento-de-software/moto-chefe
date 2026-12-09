@@ -26,6 +26,8 @@ import { motivoBloqueioNf } from '@/lib/assinatura/nf'
 import { situacaoNfDaVenda } from '@/lib/assinatura/consulta'
 import { urlBase } from '@/lib/assinatura/url'
 import { clienteSupabaseAdmin } from '@/lib/supabase/admin'
+import { recusaDoAnexoNoServidor } from '@/lib/anexo-upload'
+import { REGRA_VIA } from '@/lib/via-papel'
 
 const DIAS_VALIDADE = 7
 const PAPEIS_ENVIO = ['admin_geral', 'admin_socio', 'aux_adm', 'vendedor']
@@ -361,9 +363,6 @@ export async function enviarDocumentoAssinaturaAction(
   return { ok: true, url }
 }
 
-const TAMANHO_MAX_VIA = 10 * 1024 * 1024
-const TIPOS_VIA = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf']
-
 /**
  * Cliente sem acesso digital: assinou o papel na loja e o vendedor anexa a via
  * digitalizada. O documento entra como assinado, modo 'papel' — daí em diante a
@@ -379,18 +378,13 @@ export async function registrarAssinaturaPapelAction(
 ): Promise<Resultado> {
   const usuario = await getUsuarioLogado()
   if (!PAPEIS_ENVIO.includes(usuario.papel)) return { ok: false, error: 'Sem permissão' }
-  if (!await vendaNoEscopo(vendaId)) return { ok: false, error: 'Venda não encontrada' }
-
+  // Arquivo antes da venda: a checagem é só do próprio arquivo e não precisa de banco.
   const arquivo = form.get('via') as File | null
-  if (!arquivo || arquivo.size === 0) {
-    return { ok: false, error: 'Anexe a foto ou o PDF do documento assinado' }
-  }
-  if (arquivo.size > TAMANHO_MAX_VIA) {
-    return { ok: false, error: 'Arquivo acima de 10 MB. Tire a foto em resolução menor.' }
-  }
-  if (!TIPOS_VIA.includes(arquivo.type)) {
-    return { ok: false, error: 'Envie uma imagem (JPG, PNG, WEBP) ou um PDF' }
-  }
+  if (!arquivo) return { ok: false, error: REGRA_VIA.mensagemVazio }
+  const recusa = recusaDoAnexoNoServidor(arquivo, REGRA_VIA)
+  if (recusa) return { ok: false, error: recusa }
+
+  if (!await vendaNoEscopo(vendaId)) return { ok: false, error: 'Venda não encontrada' }
 
   const montado = await montarDados(vendaId)
   if (!montado) return { ok: false, error: 'Venda não encontrada' }
