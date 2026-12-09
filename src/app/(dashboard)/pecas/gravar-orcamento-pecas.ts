@@ -8,7 +8,7 @@ import { listarLojaIdsDoGrupoAtivo } from '@/lib/grupo'
 import type { ItemLinha } from '@/lib/itens-peca'
 import { dadosDaFolhaGravada, linhasDoOrcamento, nomeDoEmitente, type DadosDaFolha } from '@/lib/orcamento-pecas'
 import { VALOR_MAXIMO, validarPedidoOrcamento, type PedidoOrcamento } from '@/lib/orcamento-pecas-pedido'
-import { daContaDaLoja } from '@/lib/pecas-da-conta'
+import { daLoja } from '@/lib/pecas-da-conta'
 import { RecusaUsuario } from '@/lib/resultado-action'
 import { escolheLojaDoEstoque, lojaDoEstoque, podeGerirPecas, podeVenderPeca } from './papeis'
 
@@ -46,8 +46,9 @@ export async function gravarOrcamentoPecas(usuario: Gravador, pedido: PedidoOrca
   return db.transaction(async tx => {
     // Peça de outra Conta e id inexistente caem na mesma frase.
     const ids = [...new Set(itens.map(i => i.pecaId))]
+    const daDaLoja = await daLoja(lojaId)
     const pecas = await tx.select({ id: pecasCatalogo.id, nome: pecasCatalogo.nome, valor: pecasCatalogo.valor })
-      .from(pecasCatalogo).where(and(inArray(pecasCatalogo.id, ids), daContaDaLoja(lojaId)))
+      .from(pecasCatalogo).where(and(inArray(pecasCatalogo.id, ids), daDaLoja))
     if (pecas.length !== ids.length) throw new RecusaUsuario('Peça não encontrada')
 
     const [emitente] = await tx.select({

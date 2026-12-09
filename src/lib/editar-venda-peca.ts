@@ -9,7 +9,7 @@ import type { db } from '@/lib/db'
 import { lojas, pecasCatalogo, vendasPecas, vendasPecasEdicoes, vendasPecasItens } from '@/lib/db/schema'
 import { diferencaDeEstoque, resumoDaEdicao } from './edicao-venda-peca'
 import { RecusaUsuario } from '@/lib/resultado-action'
-import { daContaDaLoja } from '@/lib/pecas-da-conta'
+import { daLoja } from '@/lib/pecas-da-conta'
 import { moverSaldo } from '@/lib/estoque-pecas-loja'
 import { recusaDaQuantidadeVendida } from '@/lib/quantidade-vendida'
 import { sincronizarCaixaDaVendaPeca } from '@/lib/caixa-venda-peca'
@@ -41,13 +41,14 @@ export async function editarVendaPecaTx(tx: Tx, e: EdicaoVendaPeca) {
   const antigos = await tx.select().from(vendasPecasItens).where(eq(vendasPecasItens.vendaPecaId, e.vendaId))
   const precoAnterior = new Map(antigos.map(i => [i.pecaId, i.valorUnitario]))
 
+  const daDaLoja = await daLoja(venda.lojaId)
   const pecas = await tx
     .select({ id: pecasCatalogo.id, nome: pecasCatalogo.nome, valor: pecasCatalogo.valor })
     .from(pecasCatalogo)
-    // Só da Conta da loja da venda: peça de outra Conta cai no "Peça não encontrada" (#195).
+    // Só da Conta da loja da venda (e, com o catálogo por loja, da loja): o resto cai no "Peça não encontrada" (#195, #641).
     .where(and(
       inArray(pecasCatalogo.id, [...new Set([...e.itens.map(i => i.pecaId), ...antigos.map(i => i.pecaId)])]),
-      daContaDaLoja(venda.lojaId),
+      daDaLoja,
     ))
     .for('update')
   const pecaById = new Map(pecas.map(p => [p.id, p]))

@@ -45,6 +45,10 @@ const RE_VARIANTE = /^\(/
 // quem manda é o cadastro. Colada ("X12-1000W") fica, e o de-para resolve.
 const RE_POTENCIA = /^\d+w($|\()/i
 
+// Nota com rótulos ("Modelo: JET; Chassi: …; Motor: …; Cor: …"): ver lerMotosRotuladas.
+const RE_ROTULO_CHASSI = /^chassi\s*:/i
+const RE_ROTULO = /^(modelo|chassi|motor|cor)\s*:\s*(.*)$/i
+
 export function normalizarModelo(s: string): string {
   return (s ?? '').toUpperCase().replace(/[-_]/g, ' ').replace(/\s+/g, ' ').trim()
 }
@@ -57,16 +61,42 @@ export function normalizarModelo(s: string): string {
  * estão no mesmo trecho sem "#" entre eles (NF 178).
  */
 export function parseMotosInfCpl(infCpl: string, modelosConhecidos: string[] = []): MotoNfe[] {
+  const partes = (infCpl ?? '').split(/[;#|]/).map(s => s.trim()).filter(Boolean)
+  if (partes.some(p => RE_ROTULO_CHASSI.test(p))) return lerMotosRotuladas(partes)
   const conhecidos = new Set(modelosConhecidos.map(compactarModelo))
-  return (infCpl ?? '')
-    .split(/[;#|]/)
-    .map(s => s.trim())
-    .filter(Boolean)
+  return partes
     .flatMap(entrada => {
       const t = entrada.split(/\s+/).filter(x => !RE_VARIANTE.test(x))
       return separarMotos(t, conhecidos).map(lerMoto)
     })
     .filter((m): m is MotoNfe => m !== null)
+}
+
+type CamposRotulados = { modelo?: string; chassi?: string; motor?: string; cor?: string }
+
+/**
+ * Nota com rótulos. O rótulo diz o que é cada número, então não valem a regra de posição nem a de cara de
+ * VIN: o número do motor com rótulo não vira moto. Um campo que já veio nesta moto abre outra; rótulos
+ * que não são da moto (Categoria, Potência, Marca) são ignorados.
+ */
+function lerMotosRotuladas(partes: string[]): MotoNfe[] {
+  const motos: CamposRotulados[] = []
+  let atual: CamposRotulados = {}
+  for (const parte of partes) {
+    const m = RE_ROTULO.exec(parte)
+    if (!m) continue
+    const campo = m[1].toLowerCase() as keyof CamposRotulados
+    if (atual[campo] !== undefined) {
+      motos.push(atual)
+      atual = {}
+    }
+    atual[campo] = m[2].trim()
+  }
+  if (Object.keys(atual).length) motos.push(atual)
+  return motos.flatMap(({ modelo = '', chassi = '', motor = '', cor = '' }) =>
+    modelo && chassi
+      ? [{ modelo: modelo.replace(/\s+/g, ' '), chassi: chassi.replace(/\s+/g, ''), motor: motor.replace(/\s+/g, ''), cor }]
+      : [])
 }
 
 // Sem espaços, para "JETMAX" e "JET MAX" caírem no mesmo modelo.

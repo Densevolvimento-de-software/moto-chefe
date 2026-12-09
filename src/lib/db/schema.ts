@@ -37,7 +37,8 @@ export const tipoLancamentoEnum = pgEnum('tipo_lancamento', ['entrada', 'saida']
 export const tipoPessoaEnum = pgEnum('tipo_pessoa', ['fisica', 'juridica'])
 export const sexoEnum = pgEnum('sexo', ['masculino', 'feminino', 'nao_identificado'])
 export const demandaStatusEnum = pgEnum('demanda_status', ['aberta', 'atendida'])
-export const tipoCorrespondenciaPixEnum = pgEnum('tipo_correspondencia_pix', ['venda', 'os', 'pedido', 'peca'])
+// 'interna': transação interna marcada à mão (migração 0224); não liga a nenhum alvo.
+export const tipoCorrespondenciaPixEnum = pgEnum('tipo_correspondencia_pix', ['venda', 'os', 'pedido', 'peca', 'interna'])
 
 // ─── contas ──────────────────────────────────────────────────────────────────
 // O cliente do MOVA, acima do grupo (ADR-0018): uma Conta tem um ou mais grupos.

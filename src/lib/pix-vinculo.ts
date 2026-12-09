@@ -1,6 +1,6 @@
 // Ligar e soltar um PIX recebido do seu alvo (venda, OS, pedido ou venda de peça). As duas telas que
 // fazem isso, a conciliação da venda e a /pix-mcp, gravam por aqui: o PIX só no grupo dado, nunca por cima.
-import { and, eq, isNull } from 'drizzle-orm'
+import { and, eq, isNull, ne, or } from 'drizzle-orm'
 import { custoDoPixVinculado } from './custo-pix'
 import { custoPixTaxaDoGrupo } from './custo-pix-grupo'
 import { db } from './db'
@@ -15,6 +15,7 @@ import { desfazerForcadaEDesvincular, desvincularNaTrava, forcadaQueOItemComplet
 
 // Decisão do Luis (18/11/2026): trocar o vínculo é desvincular e vincular de novo.
 const PIX_JA_VINCULADO = 'Este PIX já está vinculado. Desvincule antes de vincular de novo.'
+const PIX_JA_INTERNO = 'Este PIX já é reconhecido como transferência interna'
 const PIX_INTERNO = 'Essa transferência é interna (maquininha/conta do próprio grupo) e não pode ser conciliada com uma venda'
 
 /** Um alvo só: os outros ids ficam nulos. */
@@ -23,6 +24,8 @@ export type VinculoPix =
   | { tipo: 'os'; osId: string }
   | { tipo: 'pedido'; pedidoId: string }
   | { tipo: 'peca'; pecaVendaId: string }
+  // Transferência entre contas do próprio grupo: não é venda, não liga a nenhum alvo e não tem custo de PIX.
+  | { tipo: 'interna' }
 
 
 // `forcadasComCusto`: forçadas de PIX com custo do pedido, cuja parte coberta deixa de contar (#93), para a tela avisar.
@@ -33,10 +36,13 @@ export async function vincularPix(pixId: string, grupoId: string, vinculo: Vincu
     : []
   if (!pix) throw new RecusaUsuario(PIX_NAO_ENCONTRADO)
   if (pix.tipo) throw new RecusaUsuario(PIX_JA_VINCULADO)
-  if (ehTransferenciaInterna(pix.pagadorNome)) throw new RecusaUsuario(PIX_INTERNO)
+  // O reconhecido pelo nome já conta como interno sem vínculo; marcá-lo à mão não muda nada.
+  if (ehTransferenciaInterna(pix.pagadorNome)) throw new RecusaUsuario(vinculo.tipo === 'interna' ? PIX_JA_INTERNO : PIX_INTERNO)
 
-  // A taxa é a do grupo do PIX agora; o que se grava não muda se ela mudar depois.
-  const custo = custoDoPixVinculado(pix.tipoOperacao, Number(pix.valor), await custoPixTaxaDoGrupo(grupoId))
+  // A taxa é a do grupo do PIX agora; o que se grava não muda se ela mudar depois. Interna não é venda: sem custo.
+  const custo = vinculo.tipo === 'interna'
+    ? { valorBruto: null, custoPix: null, custoPixTaxa: null }
+    : custoDoPixVinculado(pix.tipoOperacao, Number(pix.valor), await custoPixTaxaDoGrupo(grupoId))
   const ligados = await db.update(pixRecebimentosMcp)
     .set({
       tipoCorrespondencia: vinculo.tipo,
@@ -46,26 +52,38 @@ export async function vincularPix(pixId: string, grupoId: string, vinculo: Vincu
       pecaVendaId:  vinculo.tipo === 'peca'   ? vinculo.pecaVendaId : null,
       lancadoPorId: porId,
       lancadoEm:    new Date(),
-      valorBruto:   String(custo.valorBruto),
-      custoPix:     String(custo.custoPix),
-      custoPixTaxa: String(custo.custoPixTaxa),
+      valorBruto:   custo.valorBruto === null ? null : String(custo.valorBruto),
+      custoPix:     custo.custoPix === null ? null : String(custo.custoPix),
+      custoPixTaxa: custo.custoPixTaxa === null ? null : String(custo.custoPixTaxa),
     })
     .where(and(pixDoGrupo(pixId, grupoId), isNull(pixRecebimentosMcp.tipoCorrespondencia)))
     .returning({ id: pixRecebimentosMcp.id })
   // Outro clique ligou o PIX entre a leitura e a gravação.
   if (ligados.length === 0) throw new RecusaUsuario(PIX_JA_VINCULADO)
-  const comCustoNoPedido = vinculo.tipo === 'pedido' && custo.custoPix > 0
+  const comCustoNoPedido = vinculo.tipo === 'pedido' && (custo.custoPix ?? 0) > 0
   return { forcadasComCusto: comCustoNoPedido ? await forcadasPixComCustoDoPedido(vinculo.pedidoId, grupoId) : 0 }
 }
 
-/** Desvincula o PIX do banco com a forçada parcial conferida na trava do alvo (vinculo-na-trava). */
-export async function desvincularPix(pixId: string, grupoId: string, fraseSeCompleta = COMPLETA_FORCADA): Promise<void> {
-  await desvincularNaTrava(pixDoBanco(pixId, grupoId), grupoId, fraseSeCompleta)
+/** O PIX, só no grupo, está marcado à mão como transação interna. */
+export async function ehPixMarcadoComoInterno(pixId: string, grupoId: string): Promise<boolean> {
+  if (!ehUuid(pixId)) return false
+  const [pix] = await db.select({ tipo: pixRecebimentosMcp.tipoCorrespondencia }).from(pixRecebimentosMcp).where(pixDoGrupo(pixId, grupoId)).limit(1)
+  return pix?.tipo === 'interna'
 }
 
-/** Desfaz as forçadas parciais que este PIX completa e o solta (B2 da #92). Devolve o alvo, para revalidar as telas. */
+// Interna não tem alvo, então alvo nulo não basta para dizer que o PIX está livre: sem a condição no `where`, quem
+// desvincula um PIX livre (com a checagem feita antes) solta a interna que o admin marcou no meio. Sem isto, a
+// função recusa a interna mesmo que a action não tenha checado.
+const naoInterna = or(isNull(pixRecebimentosMcp.tipoCorrespondencia), ne(pixRecebimentosMcp.tipoCorrespondencia, 'interna'))!
+
+/** Desvincula o PIX do banco com a forçada parcial conferida na trava do alvo (vinculo-na-trava). Interna só sai com `podeDesmarcarInterna`. */
+export async function desvincularPix(pixId: string, grupoId: string, fraseSeCompleta = COMPLETA_FORCADA, podeDesmarcarInterna = false): Promise<void> {
+  await desvincularNaTrava(pixDoBanco(pixId, grupoId, podeDesmarcarInterna ? undefined : naoInterna), grupoId, fraseSeCompleta)
+}
+
+/** Desfaz as forçadas parciais que este PIX completa e o solta (B2 da #92). Devolve o alvo, para revalidar as telas. Interna não tem forçada. */
 export const desfazerForcadaEDesvincularPix = (pixId: string, grupoId: string, resumoVisto: unknown): Promise<AlvoConciliacao | null> =>
-  desfazerForcadaEDesvincular(pixDoBanco(pixId, grupoId), grupoId, resumoVisto)
+  desfazerForcadaEDesvincular(pixDoBanco(pixId, grupoId, naoInterna), grupoId, resumoVisto)
 
 /** O que a caixa da /pix-mcp mostra das forçadas parciais que este PIX completa; null se nenhuma (ou outra Conta). */
 export const forcadaQueOPixCompleta = (pixId: string, grupoId: string): Promise<ForcadaQueOPixCompleta | null> =>
