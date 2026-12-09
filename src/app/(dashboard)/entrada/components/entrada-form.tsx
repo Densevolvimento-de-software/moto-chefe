@@ -18,7 +18,7 @@ import { acrescentarDoXml, chaveDoChassi, devolverTiradas, fichasDoEnvio, tirarM
 import { marcarVarias } from '@/lib/selecao'
 import { plural } from '@/lib/texto'
 import { casarModelo, precoDaPlanilha } from '@/lib/entrada-preco'
-import { extrairFiscalDaNfe, extrairEmitenteDaNfe, ligarFichasAosChassis, resolvedorDeModelo, type NomeDeModelo } from '@/lib/nfe-fiscal'
+import { extrairCnpjDoDestinatario, extrairFiscalDaNfe, extrairEmitenteDaNfe, ligarFichasAosChassis, resolvedorDeModelo, type NomeDeModelo } from '@/lib/nfe-fiscal'
 
 type Modelo = {
   id: string
@@ -293,6 +293,7 @@ export function EntradaForm({ modelos, lojas, apelidos = [] }: { modelos: Modelo
         // e da Q.P.A com CEST, origem e CST diferentes, e cada moto tem de sair
         // com a classificação da nota que a trouxe.
         const emitente = extrairEmitenteDaNfe(xml)
+        const destinatarioCnpj = extrairCnpjDoDestinatario(xml)
         if (itensPeca.length) {
           if (pecasNovas || notaPecas) {
             avisos.push(`NF ${nNF || file.name}: já há uma nota com peças nesta entrada. Lance uma nota com peças por vez.`)
@@ -326,6 +327,8 @@ export function EntradaForm({ modelos, lojas, apelidos = [] }: { modelos: Modelo
             // vUnCom do item desta moto na própria nota (#513).
             ...sugerirModelo(modelo, ficha?.valorUnitario ?? ''),
             ...(ficha ? { fiscal: { emitente, ficha } } : {}),
+            emitenteCnpj: emitente.cnpj,
+            destinatarioCnpj,
           })
         }
       } catch {
@@ -442,6 +445,7 @@ export function EntradaForm({ modelos, lojas, apelidos = [] }: { modelos: Modelo
           nota,
           motos: linhasPlanilha.map(l => ({
             chassi: l.chassi, cor: l.cor, motor: l.motor, modeloId: l.modeloId, precoCompra: l.preco, notaFiscal: l.nf,
+            emitenteCnpj: l.emitenteCnpj, destinatarioCnpj: l.destinatarioCnpj,
           })),
           fiscais: fichasDoEnvio(linhasPlanilha),
           pecas: paraGravacao(linhasPecas),
@@ -474,6 +478,8 @@ export function EntradaForm({ modelos, lojas, apelidos = [] }: { modelos: Modelo
           modeloId: l.modeloId,
           precoCompra: l.preco,
           notaFiscal: l.nf,
+          emitenteCnpj: l.emitenteCnpj,
+          destinatarioCnpj: l.destinatarioCnpj,
         })),
         fiscais: fichasDoEnvio(linhasPlanilha),
         statusNaEntrada,
