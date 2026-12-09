@@ -2,12 +2,15 @@
 // enviado sai com o texto novo e a versão 2 da cobrança; o que já foi enviado ou assinado guarda
 // versão, texto e hash (o texto antigo vive só no snapshot); reenviar um convite antigo gera um
 // contrato novo na versão 2; assinado na versão 2, o 1º acesso cria a adesão.
+// Isenção da taxa na ficha (#672): só a ficha com a isenção grava zero; o contrato sai sem taxa, o 1º
+// acesso não cria adesão nem bloqueia; a isenção de uma Conta não muda a taxa da outra.
 // Fronteira mockada: sessão, e-mail e next/cache.
 import { after, before, beforeEach, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { semearAdesao, semearContaBase, semearUsuario, type Base } from '@/test/semear-conta'
+import { cnpjDeTeste, semearAdesao, semearContaBase, semearUsuario, type Base } from '@/test/semear-conta'
+import { emailValido } from '@/lib/email-valido'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -21,19 +24,32 @@ let usuarioDaSessao: Record<string, unknown> = {}
 const mocks = [
   mock.module('@/lib/auth', { namedExports: { getUsuarioLogado: async () => usuarioDaSessao } }),
   mock.module('next/cache', { namedExports: { revalidatePath: () => {} } }),
-  mock.module('@/lib/email', { namedExports: { enviarEmail: async () => ({ status: 'enviado', id: 'x' }) } }),
+  // emailValido vai junto: lerDadosContrato o usa, e a checagem é pura (só o envio é fronteira).
+  mock.module('@/lib/email', { namedExports: { enviarEmail: async () => ({ status: 'enviado', id: 'x' }), emailValido } }),
 ]
 
 type Db = typeof import('@/lib/db')
 let db: Db['db']
 let enviarContratoAction: typeof import('./actions')['enviarContratoAction']
+let salvarDadosContratoAction: typeof import('./actions')['salvarDadosContratoAction']
 let registrarPrimeiroAcesso: typeof import('@/lib/primeiro-acesso')['registrarPrimeiroAcesso']
+let situacaoMensalidade: typeof import('@/lib/mensalidade/bloqueio')['situacaoMensalidade']
 let geral: Record<string, unknown> = {}
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const linhas = async (q: ReturnType<typeof sql>) => ((await db.execute(q)) as unknown as { rows: any[] }).rows
 const sha256 = (texto: string) => createHash('sha256').update(texto).digest('hex')
 const CLAUSULA_34_NOVA = '3.4. Taxa de implantação: R$ 399,00, paga no primeiro acesso do CLIENTE ao sistema.'
+const CLAUSULA_34_ZERO = '<p>3.4. Não há taxa de implantação. O acesso ao sistema é liberado ao fim da implantação.</p>'
+const ACESSO = new Date('2026-11-09T15:00:00Z')
+const FICHA = {
+  razaoSocial: 'ISENTA LTDA',
+  cnpj: '11.222.333/0001-81',
+  enderecoSede: 'Rua A, 100, Centro, Lavras/MG',
+  email: 'contato@teste.com.br',
+  responsavelCpf: '529.982.247-25',
+  valorMensal: '499,00',
+}
 
 let cnpjSeq = 0
 async function adesaoCompleta(nome: string): Promise<Base & { adesaoId: string }> {
@@ -54,10 +70,17 @@ async function contratoAntigo(adesaoId: string, status: string) {
 const contratosDa = (adesaoId: string) => linhas(sql`
   select id, status, versao_cobranca, html_snapshot, snapshot_hash, evidencias_json from contratos_adesao where adesao_id = ${adesaoId} order by criado_em`)
 
+/** Adesão com a taxa gravada e a ficha ainda vazia: a ficha entra só pela action, nunca por SQL. */
+async function adesaoPendente(nome: string, taxa = '399.00', o: Parameters<typeof semearAdesao>[2] = {}): Promise<Base & { adesaoId: string }> {
+  const g = await semearContaBase(db, { prefixo: P, nome, cnpj: cnpjDeTeste() })
+  return { ...g, adesaoId: await semearAdesao(db, g, { taxa, ...o }) }
+}
+
 before(async () => {
   ;({ db } = await import('@/lib/db'))
-  ;({ enviarContratoAction } = await import('./actions'))
+  ;({ enviarContratoAction, salvarDadosContratoAction } = await import('./actions'))
   ;({ registrarPrimeiroAcesso } = await import('@/lib/primeiro-acesso'))
+  ;({ situacaoMensalidade } = await import('@/lib/mensalidade/bloqueio'))
   const base = await semearContaBase(db, { prefixo: P, nome: 'Admin', cnpj: '00000000869999' })
   geral = { id: await semearUsuario(db, base, { papel: 'admin_geral', rotulo: 'geral', semLoja: true }), papel: 'admin_geral' }
 })
@@ -114,4 +137,58 @@ test('quem não é admin_geral não envia contrato', async () => {
   usuarioDaSessao = { ...geral, papel: 'admin_socio' }
   await assert.rejects(enviarContratoAction(a.adesaoId), /Acesso restrito ao Admin Geral/)
   assert.deepEqual(await contratosDa(a.adesaoId), [])
+})
+
+test('ficha com a isenção ligada grava taxa 0.00 e deixa a adesão com dados completos', async () => {
+  const a = await adesaoPendente('Isenta')
+  assert.deepEqual(await salvarDadosContratoAction(a.adesaoId, { ...FICHA, taxaImplantacao: '0,00', isentarTaxa: true }),
+    { ok: true, status: 'dados_completos' })
+  assert.deepEqual(await linhas(sql`select status, taxa_implantacao::text as taxa from adesoes_mova where id = ${a.adesaoId}`),
+    [{ status: 'dados_completos', taxa: '0.00' }])
+})
+
+test('sem a isenção, a ficha recusa taxa 0,00 e não grava nada: a taxa de 399 e a ficha vazia seguem', async () => {
+  const a = await adesaoPendente('SemIsencao')
+  const r = await salvarDadosContratoAction(a.adesaoId, { ...FICHA, taxaImplantacao: '0,00' })
+  assert.ok(!r.ok)
+  assert.match(r.erros?.taxaImplantacao ?? '', /maior que zero/)
+  assert.deepEqual(await linhas(sql`select status, taxa_implantacao::text as taxa, razao_social from adesoes_mova where id = ${a.adesaoId}`),
+    [{ status: 'pendente', taxa: '399.00', razao_social: null }])
+})
+
+test('só admin_geral isenta: aux_adm e admin_socio são recusados e a taxa não muda', async () => {
+  const a = await adesaoPendente('SoGeral')
+  for (const papel of ['aux_adm', 'admin_socio']) {
+    usuarioDaSessao = { ...geral, papel }
+    await assert.rejects(salvarDadosContratoAction(a.adesaoId, { ...FICHA, taxaImplantacao: '0,00', isentarTaxa: true }), /Acesso restrito ao Admin Geral/, papel)
+  }
+  assert.deepEqual(await linhas(sql`select taxa_implantacao::text as taxa from adesoes_mova where id = ${a.adesaoId}`), [{ taxa: '399.00' }])
+})
+
+test('taxa zero com contrato assinado: o contrato sai sem taxa, o 1º acesso não cria adesão e não bloqueia', async () => {
+  const a = await adesaoPendente('SemTaxa')
+  assert.deepEqual(await salvarDadosContratoAction(a.adesaoId, { ...FICHA, taxaImplantacao: '0,00', isentarTaxa: true }),
+    { ok: true, status: 'dados_completos' })
+  assert.deepEqual(await enviarContratoAction(a.adesaoId), { ok: true })
+  const [c] = await contratosDa(a.adesaoId)
+  assert.equal(c.versao_cobranca, 2)
+  assert.ok(c.html_snapshot.includes(CLAUSULA_34_ZERO))
+  await db.execute(sql`update contratos_adesao set status = 'assinado', assinado_em = now() where adesao_id = ${a.adesaoId}`)
+  assert.deepEqual(await registrarPrimeiroAcesso(a.grupoId, ACESSO), { adesaoId: null })
+  assert.deepEqual(await linhas(sql`select tipo from mensalidades where grupo_id = ${a.grupoId}`), [])
+  assert.equal((await situacaoMensalidade(a.grupoId, [], ACESSO)).bloqueado, false)
+})
+
+test('isenção na Conta A não toca a Conta B: B mantém a taxa de 399 e, no 1º acesso, ganha a adesão aberta que bloqueia', async () => {
+  const a = await adesaoPendente('IsentaA')
+  const b = await adesaoPendente('CobraB', '399.00', { versao: 2, statusContrato: 'assinado' })
+  assert.deepEqual(await salvarDadosContratoAction(a.adesaoId, { ...FICHA, taxaImplantacao: '0,00', isentarTaxa: true }),
+    { ok: true, status: 'dados_completos' })
+  assert.deepEqual(await registrarPrimeiroAcesso(a.grupoId, ACESSO), { adesaoId: null })
+  assert.ok((await registrarPrimeiroAcesso(b.grupoId, ACESSO)).adesaoId)
+  assert.deepEqual(await linhas(sql`select taxa_implantacao::text as taxa from adesoes_mova where id = ${b.adesaoId}`), [{ taxa: '399.00' }])
+  assert.deepEqual(await linhas(sql`select grupo_id, tipo, valor::text as valor, status from mensalidades where grupo_id in (${a.grupoId}, ${b.grupoId})`),
+    [{ grupo_id: b.grupoId, tipo: 'adesao', valor: '399.00', status: 'aberta' }])
+  assert.equal((await situacaoMensalidade(a.grupoId, [], ACESSO)).bloqueado, false)
+  assert.equal((await situacaoMensalidade(b.grupoId, [], ACESSO)).bloqueado, true)
 })

@@ -55,6 +55,7 @@ type Db = typeof import('@/lib/db')
 let db: Db['db']
 let gerarCobrancas: typeof import('@/lib/mensalidade/gerar')['gerarCobrancas']
 let avisarVencimentos: typeof import('@/lib/mensalidade/gerar')['avisarVencimentos']
+let recuperarAdesoes: typeof import('@/lib/mensalidade/adesao')['recuperarAdesoes']
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const linhas = async (q: ReturnType<typeof sql>) => ((await db.execute(q)) as unknown as { rows: any[] }).rows
@@ -80,6 +81,7 @@ const cobrancasDo = (grupoId: string) => linhas(sql`
 before(async () => {
   ;({ db } = await import('@/lib/db'))
   ;({ gerarCobrancas, avisarVencimentos } = await import('@/lib/mensalidade/gerar'))
+  ;({ recuperarAdesoes } = await import('@/lib/mensalidade/adesao'))
 })
 
 beforeEach(() => { emails = []; durantePedido = null; emailsQueFalham = []; adesoesSemMercadoPago = [] })
@@ -235,6 +237,9 @@ test('regime novo sem cobrança de adesão (taxa da ficha zero): 1ª mensalidade
   await gerarCobrancas(CRON)
   assert.deepEqual(await cobrancasDoGrupo(g.grupoId),
     [{ tipo: 'mensalidade', competencia: '2026-12', valor: '499.00', taxa: '0.00', vencimento: '2026-12-09' }])
+  // Sem taxa não há adesão a recuperar: o cron de recuperação não devolve o grupo nem cria a linha.
+  assert.equal((await recuperarAdesoes(CRON)).some(r => r.grupo.includes('NovoTaxaZero')), false)
+  assert.deepEqual(await adesoesDo(g.grupoId), [])
 })
 
 test('regime novo com taxa, adesão ainda não criada: o cron cria a adesão e não gera mensalidade do 1º acesso', async () => {
