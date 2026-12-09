@@ -142,6 +142,8 @@ export type Movimento = {
   lojaId: string
   grupoId: string
   cnpjGrupoId: string
+  /** Pedido da venda que trouxe a moto (a venda de NF igual à que chega), para o histórico marcar o ciclo. */
+  pedidoVendaId: string | null
 }
 
 type Planejamento = { movimentos: Map<string, Movimento>; recusas: Map<string, string> }
@@ -193,7 +195,7 @@ async function planejarMovimentos(exec: Pick<typeof db, 'select'>, lojaId: strin
       .where(and(eq(reservas.motoId, atual.id), eq(reservas.status, 'ativa'))).limit(1)
     const [pedidoAberto] = await exec.select({ id: pedidosVenda.id }).from(pedidosVenda)
       .where(and(eq(pedidosVenda.motoId, atual.id), eq(pedidosVenda.status, 'pendente'))).limit(1)
-    const [venda] = await exec.select({ nfSaida: vendas.notaFiscalSaida }).from(vendas)
+    const [venda] = await exec.select({ nfSaida: vendas.notaFiscalSaida, pedidoId: vendas.pedidoVendaId }).from(vendas)
       .where(eq(vendas.motoId, atual.id)).orderBy(desc(vendas.numero)).limit(1)
     const motivo = motivoParaMoverMoto(
       {
@@ -217,6 +219,7 @@ async function planejarMovimentos(exec: Pick<typeof db, 'select'>, lojaId: strin
         lojaId,
         grupoId: destino.grupoId,
         cnpjGrupoId: destino.cnpjGrupoId,
+        pedidoVendaId: venda?.pedidoId ?? null,
       })
     }
   }
@@ -255,6 +258,8 @@ async function moverMotoDaEntrada(
     tipo: 'entrada',
     statusAnterior: movimento.statusAnterior,
     statusNovo: e.status,
+    referenciaTipo: movimento.pedidoVendaId ? 'pedido_venda' : null,
+    referenciaId: movimento.pedidoVendaId,
     observacao: `Entrada NF ${nf}: moto movida de outro CNPJ do grupo`,
   })
   return movimento.motoId

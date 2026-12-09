@@ -8,6 +8,8 @@ import { cnpjDeTeste, idDoInsert, semearContaBase, semearGrupo, semearModelo, se
 import { desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
 import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
 import { CHAVE_MOVER_MOTO_OUTRO_CNPJ } from '@/lib/liberacao-gradual-lista'
+import { motivoBloqueioPorVenda } from '@/lib/estado-moto'
+import { vendaDoCicloAtual } from '@/lib/venda-do-ciclo'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -165,6 +167,32 @@ test('admin_rede na persona de um grupo: moto de outro grupo da mesma Conta não
   assert.deepEqual(tela.erros, [`${chassi}: ${entrada.CHASSI_RECUSADO}`])
   assert.equal(tela.idPorChassi.size, 0)
   assert.deepEqual(await estadoDaMoto(tx, motoId), antes)
+}))
+
+test('depois da entrada, a venda que trouxe a moto não conta para a trava de estoque; a venda nova conta', () => emTransacaoDesfeita(async tx => {
+  const c = await cenario(tx, 'EMOV11')
+  const chassi = 'EMOVCHASSI0011'
+  const motoId = await c.moto(chassi, c.origem.lojaId, '596', 'vendida', 'vendida')
+  await c.vender(motoId, c.origem.lojaId, '40697')
+  const moto = c.entradaDoXml(chassi)
+  const { idPorChassi, erros } = await entrada.inserirMotosUmaAUma(tx, {
+    lojaId: c.destino.lojaId,
+    usuario: { id: c.socioId, grupoLiberado: null },
+    status: 'caixa',
+    motos: [{ chassi, moto, precoCompra: moto.precoCompra }],
+  })
+  assert.deepEqual(erros, [])
+  assert.equal(idPorChassi.get(chassi), motoId)
+
+  const anterior = await vendaDoCicloAtual(tx, motoId)
+  assert.equal(anterior, null)
+  assert.equal(motivoBloqueioPorVenda(anterior, { status: 'montada' }), null)
+
+  await c.vender(motoId, c.destino.lojaId, '40800')
+  const nova = await vendaDoCicloAtual(tx, motoId)
+  assert.equal(nova?.notaFiscalSaida, '40800')
+  assert.notEqual(motivoBloqueioPorVenda(nova, { status: 'montada' }), null)
+  assert.equal((await linhas(tx, sql`select count(*)::int as n from vendas where moto_id = ${motoId}`))[0].n, 2)
 }))
 
 test('mesma NF que a moto já tem: recusa e a moto não muda', () => emTransacaoDesfeita(async tx => {
