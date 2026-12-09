@@ -1,47 +1,52 @@
 # MOVA
 
 Sistema de gestão das lojas MotoChefe (motos elétricas): estoque, vendas, oficina, financeiro,
-fiscal e RH de vários grupos, cada um com um ou mais CNPJs, no mesmo sistema. Este arquivo é o glossário: um nome por
+fiscal e RH de vários grupos, cada um com lojas de um ou mais CNPJs, no mesmo sistema. Este arquivo é o glossário: um nome por
 conceito, como o negócio fala. Decisões de arquitetura ficam em `docs/adr/`.
 
 ## Organização
 
-**Conta**:
+**Rede**:
 Cliente do MOVA: a empresa que contrata o sistema, com um ou mais grupos. Todo usuário, menos o
-`admin_geral` (da plataforma), tem uma Conta de origem; ver grupo de outra Conta só por autorização
-de acesso (ADR-0018). Hoje: a Conta dos grupos do Cesar e uma por adesão.
-_Evitar_: cliente (é o comprador), tenant, assinante. Conta bancária e conta a pagar são outra
-coisa: diga o nome inteiro.
+`admin_geral` (da plataforma), tem uma Rede de origem; ver grupo de outra Rede só por autorização de
+acesso, que só o `admin_geral` dá (ADR-0019). No código e no banco, o nome antigo continua: Conta
+(`contas`, `conta_id`) (ADR-0027).
+_Evitar_: Conta (nome antigo, que se confunde com conta bancária e conta a pagar), cliente (é o
+comprador), tenant, assinante. "Rede", a operadora de cartão, é outra coisa: em texto, escreva
+"operadora Rede".
 
 **Autorização de acesso**:
-Permissão que o administrador de uma Conta dá a um usuário de outra Conta para ver um grupo com um
-papel. Vale até ser revogada.
+Permissão que o `admin_geral` dá a um `admin_rede` para ver e operar um grupo de outra Rede, com as
+permissões de `admin_socio` (ADR-0019). Vale até ser revogada.
 _Evitar_: termo (sozinho), compartilhamento
 
 **Grupo**:
-A operação de um cliente, com nome: um ou mais CNPJs do grupo, as lojas e os CDs deles, o estoque, a
-equipe e as listas. Pertence a uma Conta. Os dados de um grupo não aparecem para outro. Grupo com
-mais de um CNPJ só com a Liberação gradual ligada (ADR-0026, a construir); sem ela, cada grupo tem
-um CNPJ só. Hoje: Sul de Minas, BH e Vale.
+Uma operação, com nome, dentro de uma Rede: as lojas e os CDs, o estoque, a equipe e as listas. Não
+tem CNPJ: cada loja tem o seu, e as lojas de um grupo podem ter CNPJs de raízes diferentes
+(ADR-0027). Os dados de um grupo não aparecem para outro. Lojas de mais de um CNPJ no mesmo grupo só
+com a Liberação gradual ligada (ADR-0026, a construir); sem ela, as lojas do grupo têm um CNPJ só.
 _Evitar_: bandeira (no sentido de grupo; "bandeira" do cartão é outra coisa), tenant, CNPJ (no
 sentido de grupo)
 
-**CNPJ do grupo**:
-Uma empresa dentro de um grupo (CNPJ, razão social, endereço). É dela o que o fisco e o banco
-enxergam: certificado A1, Nota Gateway, regras fiscais, notas recebidas, maquininha e credencial do
-banco. Cada loja fica em nome de um CNPJ do grupo (ADR-0026).
-_Evitar_: grupo (no sentido de CNPJ), empresa (sozinho)
+**CNPJ da loja**:
+A empresa no fisco em nome da qual a loja opera (CNPJ, razão social, endereço). É dela o que o fisco
+e o banco enxergam: certificado A1, Nota Gateway, regras fiscais, notas recebidas, maquininha e
+credencial do banco. Cada loja tem um; lojas do mesmo grupo podem dividir o mesmo; o mesmo CNPJ não
+está em dois grupos. O CD não tem (ADR-0027). No banco, a tabela continua `cnpjs_grupo`.
+_Evitar_: CNPJ do grupo (o grupo não tem CNPJ), grupo (no sentido de CNPJ), entidade fiscal, empresa
+(sozinho)
 
 **CNPJ de entrada**:
-O CNPJ do grupo que comprou a moto: o destinatário da nota de entrada. A NF de saída da moto sai
-por ele, mesmo vendida em loja de outro CNPJ (#552). A nota de entrada cujo destinatário não é um
-CNPJ do grupo é recusada (ADR-0026).
+O CNPJ, entre os das lojas do grupo, que comprou a moto: o destinatário da nota de entrada. A NF de
+saída da moto sai por ele, mesmo vendida em loja de outro CNPJ (#552). A nota de entrada cujo
+destinatário não é o CNPJ de uma loja do grupo é recusada (ADR-0026).
 _Evitar_: grupo de entrada (nome do modelo em que grupo e CNPJ eram a mesma coisa), CNPJ emissor
 (é o resultado da regra, não o dado da moto)
 
 **Loja**:
-Ponto de venda de um grupo, em nome de um CNPJ do grupo. Toda moto está em uma loja ou num CD, e
-todo funcionário de loja pertence a uma.
+Ponto de venda de um grupo, com um CNPJ, que pode dividir com outras lojas do grupo (ADR-0027).
+Toda moto está em uma loja ou num CD, e todo funcionário de loja pertence a uma. Fica em um grupo
+só.
 
 **CD** (centro de distribuição):
 Espaço do grupo, sem CNPJ, que recebe a entrada de motos e transfere para as lojas. Vendedor não
@@ -62,7 +67,7 @@ Funcionalidade nova que o `admin_geral` liga primeiro para alguns grupos e depoi
 três estados: desligada, ligada para os grupos escolhidos e ligada para todos. É temporária e da
 plataforma: quando vale para todos, deixa de existir. Para o grupo sem ela, a funcionalidade não
 aparece e o servidor recusa. Não é **opção** do cliente (maquininha, categoria, quem pode forçar
-conciliação), que é permanente e de cada grupo ou Conta.
+conciliação), que é permanente e de cada grupo ou Rede.
 _Evitar_: flag, feature flag, canary, opção
 
 **Galpão Matriz**:
@@ -91,14 +96,14 @@ A função de quem usa o sistema, que define o que ele pode fazer: `admin_geral`
 Permissão que o admin responsável do grupo dá a um vendedor, pessoa por pessoa, para emitir e ver a
 NF de saída das vendas da loja dele. Ninguém a tem por padrão. Só vale com a Liberação gradual ligada
 para o grupo: a liberação sozinha não dá acesso a ninguém (ADR-0024).
-_Evitar_: autorização (é a Autorização de acesso entre Contas), habilitação
+_Evitar_: autorização (é a Autorização de acesso entre Redes), habilitação
 
 **Administrador geral** (`admin_geral`):
-Administrador do sistema: o único que mexe em grupos e certificados e em usuários de qualquer Conta.
+Administrador do sistema: o único que mexe em grupos e certificados e em usuários de qualquer Rede.
 
 **Sócio** (`admin_socio`):
 Sócio. Acompanha e aprova, mas não opera a rotina da loja. Gerencia os usuários dos grupos que vê
-e os modelos próprios da Conta.
+e os modelos próprios da Rede.
 _Evitar_: adm, para se referir a ele
 
 **Auxiliar administrativo** (`aux_adm`):
@@ -114,7 +119,7 @@ do usuário que faz login.
 
 **Cliente**:
 Quem compra (pessoa física ou jurídica). O cadastro é único por CPF ou CNPJ e não pertence a um
-grupo. Hoje vale para o sistema inteiro; com o ADR-0018 passa a ser único dentro de cada Conta.
+grupo. Hoje vale para o sistema inteiro; com o ADR-0018 passa a ser único dentro de cada Rede.
 
 **Representante legal**:
 A pessoa que assina o contrato de venda em nome de um cliente pessoa jurídica. É da venda, não do
@@ -124,7 +129,7 @@ cliente: a mesma empresa pode mandar pessoas diferentes em cada compra.
 
 **Modelo**:
 Produto do catálogo (ex.: X12, GIGA), com marca e categoria (autopropelido, ciclomotor,
-triciclo, bike, brinquedo, patinete). O catálogo é da plataforma; cada Conta pode acrescentar
+triciclo, bike, brinquedo, patinete). O catálogo é da plataforma; cada Rede pode acrescentar
 modelos que só ela vê.
 
 **Moto**:
@@ -285,7 +290,7 @@ _Evitar_: origem
 Aviso do grupo para os funcionários, filtrado por papel, com controle de leitura.
 
 **Novidades da versão**:
-Texto para as lojas sobre o que mudou numa versão do MOVA, igual para todas as Contas. Aparece numa
+Texto para as lojas sobre o que mudou numa versão do MOVA, igual para todas as Redes. Aparece numa
 janela para `admin_geral`, `admin_socio`, `admin_rede` e `aux_adm` ao entrar, uma vez por pessoa
 em cada navegador. Não é **Comunicado** (recado de um grupo) nem as **notas da release** (escritas
 para o Cesar, na GitHub Release).
@@ -308,7 +313,7 @@ Período de cobertura de uma moto vendida, ativo ou encerrado. A peça trocada n
 ser solicitada à fábrica.
 
 **Serviço**:
-Mão de obra do catálogo de uma Conta, cobrada numa OS. Grupos e lojas da mesma Conta compartilham
+Mão de obra do catálogo de uma Rede, cobrada numa OS. Grupos e lojas da mesma Rede compartilham
 o catálogo e o preço de cada serviço. O nome e o valor registrados numa OS preservam seu histórico.
 
 **Peça**:
@@ -376,10 +381,10 @@ Não confundir com a tarifa do PIX na maquininha: PIX pago na maquininha, com a 
 extrato da operadora (#51, #88).
 
 **Conta de outro CNPJ**:
-Conta bancária (não é a **Conta**, cliente do MOVA) lida pelo Open Finance cujo titular é um CNPJ
-fora do grupo, de uma empresa do mesmo dono, liberada conta a conta para esse grupo (ADR-0023). Sem
-liberação, o grupo só lê as contas dos seus CNPJs; conta de outro CNPJ do mesmo grupo não é este
-caso (ADR-0026).
+Conta bancária (não é a **Rede**, cliente do MOVA, que no código se chama Conta) lida pelo Open
+Finance cujo titular é um CNPJ fora do grupo, de uma empresa do mesmo dono, liberada conta a conta
+para esse grupo (ADR-0023). Sem liberação, o grupo só lê as contas dos CNPJs das suas lojas; conta
+de outro CNPJ de loja do mesmo grupo não é este caso (ADR-0026).
 _Evitar_: conta de terceiro (o dono é o mesmo), conta compartilhada
 
 ## Fiscal
@@ -435,11 +440,11 @@ Código de procedência da mercadoria na nota (nacional, importada…), que vem 
 _Evitar_: origem (sozinho)
 
 **Certificado A1**:
-Certificado digital de um CNPJ do grupo que autoriza emitir nota e consultar a SEFAZ em nome dele.
+Certificado digital do CNPJ de uma loja, que autoriza emitir nota e consultar a SEFAZ em nome dele.
 A filial pode usar o da matriz (mesma raiz de CNPJ).
 
 **Notas recebidas**:
-NF-e emitidas por terceiros contra um CNPJ do grupo, lidas da SEFAZ (tela "Notas Recebidas").
+NF-e emitidas por terceiros contra o CNPJ de uma loja do grupo, lidas da SEFAZ (tela "Notas Recebidas").
 _Evitar_: Radar, que é a busca de moto pelo chassi
 
 **Contrato de venda**:
