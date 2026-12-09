@@ -21,7 +21,7 @@ ao Cesar antes de contornar. Erro real corrigido vira regra nova aqui pela skill
 
 ## ⚠️ Local é staging; produção só explícita
 
-O `.env.local` aponta para o **staging** (`mova-staging`, só dado sintético). A
+O `.env.local` aponta para o **staging** (`mova-staging`, dado sintético ou réplica anonimizada, D3). A
 **produção** fica em `.env.prod.local`, que só existe na máquina de quem
 opera a produção. Máquina que ainda tenha a produção no `.env.local`: troque antes
 de qualquer coisa (passo a passo em `docs/infra/segredos.md`).

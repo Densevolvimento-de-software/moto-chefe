@@ -1,7 +1,8 @@
 # Runbook — staging (`mova-staging`)
 
 Banco de staging do MOVA: projeto Supabase separado da produção, com o mesmo schema `public` e
-**nenhum dado real** (D3 do plano; dado só por seed sintético). Plano completo:
+dado sintético (seed) ou réplica anonimizada da produção (D3 do plano, revisada em 08/12/2026:
+dado de empresa fica real, pessoa física e segredos não; ver `docs/infra/staging-replica-inventario.md`). Plano completo:
 `docs/seguranca/2026-10-01-plano-staging-ci.md`.
 
 | | |

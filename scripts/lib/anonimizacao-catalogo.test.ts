@@ -1,0 +1,73 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  CAMINHOS_DE_EMPRESA_JSON, CEP_NO_LUGAR_DE_CIDADE, COLUNAS, JSON_COLUNAS, tipoFalsoDaChavePix,
+} from './anonimizacao-catalogo'
+import { dividirCaminhoLista } from './anonimizacao-lista'
+
+test('tipoFalsoDaChavePix: tipo conhecido vira o falso do tipo; o resto vira chave aleatória', () => {
+  assert.equal(tipoFalsoDaChavePix('email'), 'email')
+  assert.equal(tipoFalsoDaChavePix('cpf'), 'doc')
+  assert.equal(tipoFalsoDaChavePix('cnpj'), 'doc')
+  assert.equal(tipoFalsoDaChavePix('celular'), 'tel')
+  assert.equal(tipoFalsoDaChavePix('telefone'), 'tel')
+  assert.equal(tipoFalsoDaChavePix('aleatoria'), 'pix_aleatoria')
+  assert.equal(tipoFalsoDaChavePix('evp'), 'pix_aleatoria')
+  assert.equal(tipoFalsoDaChavePix(null), 'pix_aleatoria')
+})
+
+test('cnpjs_grupo.email_contador tem a mesma regra de grupos.email_contador (0227 copia uma na outra)', () => {
+  assert.deepEqual(COLUNAS['cnpjs_grupo.email_contador'], COLUNAS['grupos.email_contador'])
+})
+
+test('chassi da OS e do cupom ficam mantidos por decisão, com motivo', () => {
+  for (const chave of ['ordens_servico.chassi_os', 'cupons_revisao.chassi']) {
+    const regra = COLUNAS[chave]
+    assert.equal(regra.k, 'manter')
+    assert.ok(regra.k === 'manter' && regra.motivo.length > 0)
+  }
+})
+
+test('todo caminho de JSON usa uma ação conhecida', () => {
+  const conhecidas = new Set(['mapa', 'fixo', 'texto', 'remover'])
+  for (const [chave, acoes] of Object.entries(JSON_COLUNAS)) {
+    for (const a of acoes) assert.ok(conhecidas.has(a.acao.k), `${chave} ${a.caminho.join('.')}`)
+  }
+})
+
+test('cidade: o nome do município fica; só valor com forma de CEP é trocado', () => {
+  for (const chave of ['clientes.cidade', 'vendas.cliente_cidade']) {
+    const regra = COLUNAS[chave]
+    assert.ok(regra.k === 'mapa_se' && regra.tipo === 'cep', chave)
+  }
+  const re = new RegExp(CEP_NO_LUGAR_DE_CIDADE)
+  for (const v of ['30140000', '30140-000']) assert.match(v, re)
+  for (const v of ['Nova Lima', 'Belo Horizonte', '3014000', '301400001']) assert.doesNotMatch(v, re)
+})
+
+test('listas de pagamento: porNome é removido de cada item nas quatro colunas', () => {
+  const caminhos: [string, string[]][] = [
+    ['vendas.pagamentos', ['*', 'conciliadoManual', 'porNome']],
+    ['ordens_servico.pagamentos', ['*', 'conciliadoManual', 'porNome']],
+    ['vendas_pecas.pagamentos', ['*', 'conciliadoManual', 'porNome']],
+    ['documentos_assinatura.dados_json', ['pagamentos', '*', 'conciliadoManual', 'porNome']],
+  ]
+  for (const [chave, caminho] of caminhos) {
+    assert.ok(JSON_COLUNAS[chave].some(a => a.acao.k === 'remover' && a.caminho.join('.') === caminho.join('.')), chave)
+  }
+})
+
+test('caminho com lista só aceita remover (o motor não troca valor dentro de lista)', () => {
+  for (const [chave, acoes] of Object.entries(JSON_COLUNAS)) {
+    for (const a of acoes) {
+      if (dividirCaminhoLista(a.caminho)) assert.equal(a.acao.k, 'remover', `${chave} ${a.caminho.join('.')}`)
+    }
+  }
+})
+
+test('lojaNome e vendedoraRazaoSocial (empresa) não têm regra: ficam como estão', () => {
+  const caminhosComRegra = (JSON_COLUNAS['documentos_assinatura.dados_json'] ?? []).map(a => a.caminho[0])
+  assert.ok(!caminhosComRegra.includes('lojaNome'))
+  assert.ok(!caminhosComRegra.includes('vendedoraRazaoSocial'))
+  assert.deepEqual(CAMINHOS_DE_EMPRESA_JSON.map(([, c]) => c[0]).sort(), ['lojaNome', 'vendedoraRazaoSocial'])
+})
