@@ -12,7 +12,6 @@ import { opcoesDeResponsavel, podeEscolherVendedor } from '@/lib/vendedor-escolh
 import { calcStatusMultiPagamento } from '@/lib/conciliacao-status'
 import { listarVendasPecasAction } from './actions'
 import { lojaDoEstoque, PAPEIS_VENDA_PECA, podeEditarLapis, podeGerirPecas, podeVenderPeca } from './papeis'
-import { orcamentoVisivel } from './orcamento-visivel'
 import { nomeDoEmitente } from '@/lib/orcamento-pecas'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
 import { buttonVariants } from '@/components/ui/button'
@@ -42,7 +41,6 @@ export default async function PecasPage({
   const podeVender = podeVenderPeca(usuario.papel)
   const grupo = await getGrupoAtivo(usuario)
   const podeForcar = await podeForcarNoGrupo(usuario.papel, grupo.id)
-  const mostrarOrcamento = await orcamentoVisivel(usuario)
   // Mesma regra da Entrada: o servidor das actions também confere.
   const podeImportar = acessaModulo(usuario, 'entrada')
 
@@ -125,7 +123,7 @@ export default async function PecasPage({
                 ate={ate}
               />
               <div className="flex flex-col gap-2 lg:flex-row">
-              {mostrarOrcamento && (
+              {podeVender && (
                 <OrcamentoPecasDialog
                   pecas={pecas.filter(p => p.ativo)}
                   podeDefinirPreco={isGestor}
