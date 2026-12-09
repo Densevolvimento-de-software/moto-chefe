@@ -3,7 +3,7 @@ import { formatarCpfCnpj } from '@/lib/documento'
 import { formatarNumeroBR } from '@/lib/numero-br'
 import { envolverDocumento } from '@/lib/assinatura/documento'
 import { esc } from '@/lib/html'
-import type { StatusAdesao } from '@/lib/adesao-campos'
+import { taxaIsentaGravada, type StatusAdesao } from '@/lib/adesao-campos'
 
 // Contrato de Licença de Uso do MOVA (#165). Texto: minuta do Cesar de
 // 30/09/2026 ajustada em 16/10/2026 (v2), sem testemunhas e com aceite
@@ -74,7 +74,7 @@ export function montarContratoAdesao(d: DadosContratoAdesao): string {
   const t = TERMOS
   const c = CONTRATADA
   // Sem taxa não há adesão paga para marcar a 1ª mensalidade: ela conta do 1º acesso.
-  const semTaxa = Number(d.taxaImplantacao) === 0
+  const semTaxa = taxaIsentaGravada(d.taxaImplantacao)
   const clausulaTaxa = semTaxa
     ? 'Não há taxa de implantação. O acesso ao sistema é liberado ao fim da implantação.'
     : `Taxa de implantação: ${reais(d.taxaImplantacao!)}, paga no primeiro acesso do CLIENTE ao sistema. O acesso ao sistema é liberado depois da confirmação desse pagamento.`
