@@ -305,3 +305,38 @@ test('moto que volta ao CNPJ de origem (A→B→A): nenhuma venda dos ciclos enc
   await c.vender(motoId, c.origem.lojaId, '40900')
   assert.equal((await vendaDoCicloAtual(tx, motoId))?.notaFiscalSaida, '40900')
 }))
+
+test('a mesma NF importada duas vezes depois de planejada: a segunda gravação recusa e não duplica o histórico', () => emTransacaoDesfeita(async tx => {
+  const c = await cenario(tx, 'EMOV13')
+  const chassi = 'EMOVCHASSI0013'
+  const motoId = await c.moto(chassi, c.origem.lojaId, '596', 'vendida', 'vendida')
+  await c.vender(motoId, c.origem.lojaId, '40697')
+  const opcoes = { lojaId: c.destino.lojaId, usuarioId: c.socioId, status: 'caixa' as const, fiscais: [] }
+
+  // As duas importações conferem antes de qualquer uma gravar: as duas planejam o mesmo movimento.
+  const a = await entrada.conferirMotosDaEntrada(tx, c.destino.lojaId, [c.entradaDoXml(chassi)], { grupoLiberado: null })
+  const b = await entrada.conferirMotosDaEntrada(tx, c.destino.lojaId, [c.entradaDoXml(chassi)], { grupoLiberado: null })
+  assert.deepEqual([a.erros, b.erros], [[], []])
+
+  await entrada.gravarMotosConferidas(tx, { ...opcoes, prontas: a.prontas })
+  await assert.rejects(entrada.gravarMotosConferidas(tx, { ...opcoes, prontas: b.prontas }), /mudou/)
+  assert.equal((await linhas(tx, sql`select count(*)::int as n from historico_estoque where moto_id = ${motoId} and tipo = 'entrada'`))[0].n, 1)
+}))
+
+test('venda ou reserva criada entre a conferência e a gravação: a moto não é movida', () => emTransacaoDesfeita(async tx => {
+  const c = await cenario(tx, 'EMOV14')
+  const chassi = 'EMOVCHASSI0014'
+  const motoId = await c.moto(chassi, c.origem.lojaId, '596', 'vendida', 'vendida')
+  await c.vender(motoId, c.origem.lojaId, '40697')
+  const opcoes = { lojaId: c.destino.lojaId, usuarioId: c.socioId, status: 'caixa' as const, fiscais: [] }
+
+  const conferida = await entrada.conferirMotosDaEntrada(tx, c.destino.lojaId, [c.entradaDoXml(chassi)], { grupoLiberado: null })
+  assert.deepEqual(conferida.erros, [])
+  await tx.execute(sql`insert into reservas (moto_id, loja_id, vendedor_id, valor_reserva, meio_pagamento, data_prevista_finalizacao, status)
+    values (${motoId}, ${c.origem.lojaId}, ${c.socioId}, 100, 'pix', '2026-12-31', 'ativa')`)
+  const antes = await estadoDaMoto(tx, motoId)
+
+  await assert.rejects(entrada.gravarMotosConferidas(tx, { ...opcoes, prontas: conferida.prontas }), /mudou/)
+  assert.deepEqual(await estadoDaMoto(tx, motoId), antes)
+  assert.equal((await linhas(tx, sql`select count(*)::int as n from historico_estoque where moto_id = ${motoId} and tipo = 'entrada'`))[0].n, 0)
+}))
