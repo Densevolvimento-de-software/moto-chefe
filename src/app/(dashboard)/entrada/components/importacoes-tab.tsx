@@ -88,7 +88,17 @@ export function ImportacoesTab({ lojas, lojaInicial, periodoInicial }: { lojas: 
                     <TableCell>{diaBrt(i.data)}</TableCell>
                     <TableCell>{horaBrt(i.data)}</TableCell>
                     <TableCell>{i.quemRegistrou}</TableCell>
-                    <TableCell>{i.nf}</TableCell>
+                    {/* Botão para o teclado (Enter e Espaço); a linha inteira continua clicável com o mouse. */}
+                    <TableCell>
+                      <button
+                        type="button"
+                        onClick={() => setNfSelecionada(i.nf)}
+                        aria-expanded={i.nf === nfSelecionada}
+                        className="rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        {i.nf}
+                      </button>
+                    </TableCell>
                     <TableCell className="text-right">{i.entradas}</TableCell>
                     <TableCell className="text-right">{i.movidas}</TableCell>
                   </TableRow>
