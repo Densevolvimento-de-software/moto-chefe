@@ -45,17 +45,17 @@ const linhas = async (tx: Tx, q: ReturnType<typeof sql>) => ((await tx.execute(q
 
 const FICHA = { codigo: 'GIGA', descricao: 'GIGA MOTO CHEFE', ncm: '87116000', cest: '2600100', cfopEntrada: '5405', unidade: 'UN', origem: '4', cstIcmsEntrada: '60', cstPis: '01', cstCofins: '01', classTribIbsCbs: '', tpPint: '', valorUnitario: '6400.00' }
 
-// Ipatinga (CNPJ A) e Caratinga (CNPJ B) são grupos diferentes da mesma Conta; Outra é de outra Conta.
+// Origem (CNPJ A) e destino (CNPJ B) são grupos diferentes da mesma Conta; outra é de outra Conta.
 async function cenario(tx: Tx, prefixo: string) {
   // Ligada para todos os grupos; os testes de desligada e de grupo escolhido mudam isso dentro da própria transação.
   await ligarLiberacao(tx, CHAVE_MOVER_MOTO_OUTRO_CNPJ, 'todos')
   const cnpjA = cnpjDeTeste()
   const cnpjB = cnpjDeTeste()
   const cnpjC = cnpjDeTeste()
-  const ipatinga = await semearContaBase(tx, { prefixo, nome: 'Ipa', cnpj: cnpjA })
-  const caratinga = await semearGrupo(tx, ipatinga.contaId, { prefixo, nome: 'Car', cnpj: cnpjB })
+  const origem = await semearContaBase(tx, { prefixo, nome: 'Origem', cnpj: cnpjA })
+  const destino = await semearGrupo(tx, origem.contaId, { prefixo, nome: 'Destino', cnpj: cnpjB })
   const outra = await semearContaBase(tx, { prefixo, nome: 'Outra', cnpj: cnpjC })
-  const socioId = await semearUsuario(tx, ipatinga, { papel: 'admin_socio', rotulo: 'socio', semLoja: true, comConta: true })
+  const socioId = await semearUsuario(tx, origem, { papel: 'admin_socio', rotulo: 'socio', semLoja: true, comConta: true })
   const modeloId = await semearModelo(tx, prefixo + ' MODELO')
 
   const moto = (chassi: string, lojaId: string, nf: string, status: string, disponibilidade: string | null, conta = modeloId) =>
@@ -80,7 +80,7 @@ async function cenario(tx: Tx, prefixo: string) {
     destinatarioCnpj: o.destinatario ?? cnpjB,
   })
 
-  return { cnpjA, cnpjB, cnpjC, ipatinga, caratinga, outra, socioId, modeloId, moto, vender, entradaDoXml }
+  return { cnpjA, cnpjB, cnpjC, origem, destino, outra, socioId, modeloId, moto, vender, entradaDoXml }
 }
 
 const estadoDaMoto = async (tx: Tx, motoId: string) => (await linhas(tx, sql`
@@ -90,21 +90,21 @@ const estadoDaMoto = async (tx: Tx, motoId: string) => (await linhas(tx, sql`
 test('moto vendida pela NF que chega sai do CNPJ de origem e entra no CNPJ da compra, sem duplicar', () => emTransacaoDesfeita(async tx => {
   const c = await cenario(tx, 'EMOV1')
   const chassi = 'EMOVCHASSI0001'
-  const motoId = await c.moto(chassi, c.ipatinga.lojaId, '596', 'vendida', 'vendida')
-  await c.vender(motoId, c.ipatinga.lojaId, '40697')
+  const motoId = await c.moto(chassi, c.origem.lojaId, '596', 'vendida', 'vendida')
+  await c.vender(motoId, c.origem.lojaId, '40697')
   const usuarioId = c.socioId
 
-  const { prontas, erros } = await entrada.conferirMotosDaEntrada(tx, c.caratinga.lojaId, [c.entradaDoXml(chassi)], { grupoLiberado: null })
+  const { prontas, erros } = await entrada.conferirMotosDaEntrada(tx, c.destino.lojaId, [c.entradaDoXml(chassi)], { grupoLiberado: null })
   assert.deepEqual(erros, [])
   assert.equal(prontas[0].movimento?.motoId, motoId)
 
-  const fichas = [{ chassi, emitente: { cnpj: c.cnpjA, nome: 'Ipa', nfNumero: '40697', nfChave: 'CHAVE40697' }, ficha: FICHA }]
-  assert.equal(await entrada.gravarMotosConferidas(tx, { lojaId: c.caratinga.lojaId, usuarioId, status: 'caixa', prontas, fiscais: fichas }), 1)
+  const fichas = [{ chassi, emitente: { cnpj: c.cnpjA, nome: 'Origem', nfNumero: '40697', nfChave: 'CHAVE40697' }, ficha: FICHA }]
+  assert.equal(await entrada.gravarMotosConferidas(tx, { lojaId: c.destino.lojaId, usuarioId, status: 'caixa', prontas, fiscais: fichas }), 1)
 
   const [cnpjDeB] = await linhas(tx, sql`select id from cnpjs_grupo where cnpj = ${c.cnpjB}`)
   assert.deepEqual(await estadoDaMoto(tx, motoId), {
-    loja_id: c.caratinga.lojaId,
-    grupo_entrada_id: c.caratinga.grupoId,
+    loja_id: c.destino.lojaId,
+    grupo_entrada_id: c.destino.grupoId,
     cnpj_entrada_id: cnpjDeB.id,
     nota_fiscal_entrada: '40697',
     status: 'caixa',
@@ -114,8 +114,8 @@ test('moto vendida pela NF que chega sai do CNPJ de origem e entra no CNPJ da co
   assert.equal((await linhas(tx, sql`select count(*)::int as n from vendas where moto_id = ${motoId} and nota_fiscal_saida = '40697'`))[0].n, 1)
   assert.deepEqual(await linhas(tx, sql`select loja_origem_id, loja_destino_id, status_anterior, status_novo from historico_estoque
     where moto_id = ${motoId} and tipo = 'entrada'`), [{
-    loja_origem_id: c.ipatinga.lojaId,
-    loja_destino_id: c.caratinga.lojaId,
+    loja_origem_id: c.origem.lojaId,
+    loja_destino_id: c.destino.lojaId,
     status_anterior: 'vendida',
     status_novo: 'caixa',
   }])
@@ -128,27 +128,27 @@ test('moto vendida pela NF que chega sai do CNPJ de origem e entra no CNPJ da co
 test('o lote da tela também move a moto, pelo mesmo caminho', () => emTransacaoDesfeita(async tx => {
   const c = await cenario(tx, 'EMOV2')
   const chassi = 'EMOVCHASSI0002'
-  const motoId = await c.moto(chassi, c.ipatinga.lojaId, '596', 'vendida', 'vendida')
-  await c.vender(motoId, c.ipatinga.lojaId, '40697')
+  const motoId = await c.moto(chassi, c.origem.lojaId, '596', 'vendida', 'vendida')
+  await c.vender(motoId, c.origem.lojaId, '40697')
   const moto = c.entradaDoXml(chassi)
   const { idPorChassi, erros } = await entrada.inserirMotosUmaAUma(tx, {
-    lojaId: c.caratinga.lojaId,
+    lojaId: c.destino.lojaId,
     usuario: { id: c.socioId, grupoLiberado: null },
     status: 'caixa',
     motos: [{ chassi, moto, precoCompra: moto.precoCompra }],
   })
   assert.deepEqual(erros, [])
   assert.equal(idPorChassi.get(chassi), motoId)
-  assert.equal((await estadoDaMoto(tx, motoId)).loja_id, c.caratinga.lojaId)
+  assert.equal((await estadoDaMoto(tx, motoId)).loja_id, c.destino.lojaId)
 }))
 
 test('mesma NF que a moto já tem: recusa e a moto não muda', () => emTransacaoDesfeita(async tx => {
   const c = await cenario(tx, 'EMOV3')
   const chassi = 'EMOVCHASSI0003'
-  const motoId = await c.moto(chassi, c.ipatinga.lojaId, '40697', 'caixa', 'disponivel')
+  const motoId = await c.moto(chassi, c.origem.lojaId, '40697', 'caixa', 'disponivel')
   const antes = await estadoDaMoto(tx, motoId)
 
-  const { erros } = await entrada.conferirMotosDaEntrada(tx, c.caratinga.lojaId, [c.entradaDoXml(chassi)], { grupoLiberado: null })
+  const { erros } = await entrada.conferirMotosDaEntrada(tx, c.destino.lojaId, [c.entradaDoXml(chassi)], { grupoLiberado: null })
   assert.deepEqual(erros, [`${chassi}: chassi já existe no sistema (a moto já tem entrada com esta NF)`])
   assert.deepEqual(await estadoDaMoto(tx, motoId), antes)
 }))
@@ -156,11 +156,11 @@ test('mesma NF que a moto já tem: recusa e a moto não muda', () => emTransacao
 test('venda vigente em outra NF de saída: recusa e a moto não muda', () => emTransacaoDesfeita(async tx => {
   const c = await cenario(tx, 'EMOV4')
   const chassi = 'EMOVCHASSI0004'
-  const motoId = await c.moto(chassi, c.ipatinga.lojaId, '596', 'vendida', 'vendida')
-  await c.vender(motoId, c.ipatinga.lojaId, '351')
+  const motoId = await c.moto(chassi, c.origem.lojaId, '596', 'vendida', 'vendida')
+  await c.vender(motoId, c.origem.lojaId, '351')
   const antes = await estadoDaMoto(tx, motoId)
 
-  const { erros } = await entrada.conferirMotosDaEntrada(tx, c.caratinga.lojaId, [c.entradaDoXml(chassi)], { grupoLiberado: null })
+  const { erros } = await entrada.conferirMotosDaEntrada(tx, c.destino.lojaId, [c.entradaDoXml(chassi)], { grupoLiberado: null })
   assert.deepEqual(erros, [`${chassi}: chassi já existe no sistema (a moto foi vendida em outra NF (351))`])
   assert.deepEqual(await estadoDaMoto(tx, motoId), antes)
 }))
@@ -168,10 +168,10 @@ test('venda vigente em outra NF de saída: recusa e a moto não muda', () => emT
 test('NF destinada a outro CNPJ, que não é o da loja: recusa e a moto não muda', () => emTransacaoDesfeita(async tx => {
   const c = await cenario(tx, 'EMOV5')
   const chassi = 'EMOVCHASSI0005'
-  const motoId = await c.moto(chassi, c.ipatinga.lojaId, '596', 'caixa', 'disponivel')
+  const motoId = await c.moto(chassi, c.origem.lojaId, '596', 'caixa', 'disponivel')
   const antes = await estadoDaMoto(tx, motoId)
 
-  const { erros } = await entrada.conferirMotosDaEntrada(tx, c.caratinga.lojaId, [c.entradaDoXml(chassi, { destinatario: c.cnpjC })], { grupoLiberado: null })
+  const { erros } = await entrada.conferirMotosDaEntrada(tx, c.destino.lojaId, [c.entradaDoXml(chassi, { destinatario: c.cnpjC })], { grupoLiberado: null })
   assert.deepEqual(erros, [`${chassi}: chassi já existe no sistema (a NF não é do CNPJ da loja de destino)`])
   assert.deepEqual(await estadoDaMoto(tx, motoId), antes)
 }))
@@ -179,11 +179,11 @@ test('NF destinada a outro CNPJ, que não é o da loja: recusa e a moto não mud
 test('XML sem destinatário não move: a recusa é a de chassi já cadastrado', () => emTransacaoDesfeita(async tx => {
   const c = await cenario(tx, 'EMOV6')
   const chassi = 'EMOVCHASSI0006'
-  const motoId = await c.moto(chassi, c.ipatinga.lojaId, '596', 'vendida', 'vendida')
-  await c.vender(motoId, c.ipatinga.lojaId, '40697')
+  const motoId = await c.moto(chassi, c.origem.lojaId, '596', 'vendida', 'vendida')
+  await c.vender(motoId, c.origem.lojaId, '40697')
   const antes = await estadoDaMoto(tx, motoId)
 
-  const { erros } = await entrada.conferirMotosDaEntrada(tx, c.caratinga.lojaId, [c.entradaDoXml(chassi, { destinatario: '' })], { grupoLiberado: null })
+  const { erros } = await entrada.conferirMotosDaEntrada(tx, c.destino.lojaId, [c.entradaDoXml(chassi, { destinatario: '' })], { grupoLiberado: null })
   assert.deepEqual(erros, [`${chassi}: chassi já existe no sistema`])
   assert.deepEqual(await estadoDaMoto(tx, motoId), antes)
 }))
@@ -194,7 +194,7 @@ test('moto de outra Conta: recusa com a frase neutra e não muda', () => emTrans
   const motoId = await c.moto(chassi, c.outra.lojaId, '596', 'caixa', 'disponivel')
   const antes = await estadoDaMoto(tx, motoId)
 
-  const { erros } = await entrada.conferirMotosDaEntrada(tx, c.caratinga.lojaId, [c.entradaDoXml(chassi)], { grupoLiberado: null })
+  const { erros } = await entrada.conferirMotosDaEntrada(tx, c.destino.lojaId, [c.entradaDoXml(chassi)], { grupoLiberado: null })
   assert.deepEqual(erros, [`${chassi}: ${entrada.CHASSI_RECUSADO}`])
   assert.deepEqual(await estadoDaMoto(tx, motoId), antes)
 }))
@@ -203,24 +203,24 @@ test('liberação desligada: a mesma NF que moveria a moto vira a recusa de chas
   const c = await cenario(tx, 'EMOV8')
   await desligarLiberacao(tx, CHAVE_MOVER_MOTO_OUTRO_CNPJ)
   const chassi = 'EMOVCHASSI0008'
-  const motoId = await c.moto(chassi, c.ipatinga.lojaId, '596', 'vendida', 'vendida')
-  await c.vender(motoId, c.ipatinga.lojaId, '40697')
+  const motoId = await c.moto(chassi, c.origem.lojaId, '596', 'vendida', 'vendida')
+  await c.vender(motoId, c.origem.lojaId, '40697')
   const antes = await estadoDaMoto(tx, motoId)
 
-  const { erros } = await entrada.conferirMotosDaEntrada(tx, c.caratinga.lojaId, [c.entradaDoXml(chassi)], { grupoLiberado: null })
+  const { erros } = await entrada.conferirMotosDaEntrada(tx, c.destino.lojaId, [c.entradaDoXml(chassi)], { grupoLiberado: null })
   assert.deepEqual(erros, [`${chassi}: chassi já existe no sistema`])
   assert.deepEqual(await estadoDaMoto(tx, motoId), antes)
 }))
 
 test('liberação ligada só no grupo de origem: não move para a loja de outro grupo', () => emTransacaoDesfeita(async tx => {
   const c = await cenario(tx, 'EMOV9')
-  await ligarLiberacao(tx, CHAVE_MOVER_MOTO_OUTRO_CNPJ, 'escolhidos', [c.ipatinga.grupoId])
+  await ligarLiberacao(tx, CHAVE_MOVER_MOTO_OUTRO_CNPJ, 'escolhidos', [c.origem.grupoId])
   const chassi = 'EMOVCHASSI0009'
-  const motoId = await c.moto(chassi, c.ipatinga.lojaId, '596', 'vendida', 'vendida')
-  await c.vender(motoId, c.ipatinga.lojaId, '40697')
+  const motoId = await c.moto(chassi, c.origem.lojaId, '596', 'vendida', 'vendida')
+  await c.vender(motoId, c.origem.lojaId, '40697')
   const antes = await estadoDaMoto(tx, motoId)
 
-  const { erros } = await entrada.conferirMotosDaEntrada(tx, c.caratinga.lojaId, [c.entradaDoXml(chassi)], { grupoLiberado: null })
+  const { erros } = await entrada.conferirMotosDaEntrada(tx, c.destino.lojaId, [c.entradaDoXml(chassi)], { grupoLiberado: null })
   assert.deepEqual(erros, [`${chassi}: chassi já existe no sistema`])
   assert.deepEqual(await estadoDaMoto(tx, motoId), antes)
 }))
