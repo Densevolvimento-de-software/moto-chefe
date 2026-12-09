@@ -109,8 +109,8 @@ test('moto vendida pela NF que chega sai do CNPJ de origem e entra no CNPJ da co
     grupo_entrada_id: c.destino.grupoId,
     cnpj_entrada_id: cnpjDeB.id,
     nota_fiscal_entrada: '40697',
-    status: 'montada',
-    disponibilidade: 'disponivel',
+    status: 'caixa',
+    disponibilidade: null,
   })
   assert.equal((await linhas(tx, sql`select count(*)::int as n from motos where chassi = ${chassi}`))[0].n, 1)
   assert.equal((await linhas(tx, sql`select count(*)::int as n from vendas where moto_id = ${motoId} and nota_fiscal_saida = '40697'`))[0].n, 1)
@@ -119,29 +119,12 @@ test('moto vendida pela NF que chega sai do CNPJ de origem e entra no CNPJ da co
     loja_origem_id: c.origem.lojaId,
     loja_destino_id: c.destino.lojaId,
     status_anterior: 'vendida',
-    status_novo: 'montada',
+    status_novo: 'caixa',
   }])
   assert.deepEqual(await linhas(tx, sql`select emitente_cnpj, nf_numero from motos_fiscal where moto_id = ${motoId}`), [{
     emitente_cnpj: c.cnpjA,
     nf_numero: '40697',
   }])
-}))
-
-test('moto que volta de venda com a entrada em transporte fica em transporte, sem disponibilidade', () => emTransacaoDesfeita(async tx => {
-  const c = await cenario(tx, 'EMOV12')
-  const chassi = 'EMOVCHASSI0012'
-  const motoId = await c.moto(chassi, c.origem.lojaId, '596', 'vendida', 'vendida')
-  await c.vender(motoId, c.origem.lojaId, '40697')
-
-  const { prontas, erros } = await entrada.conferirMotosDaEntrada(tx, c.destino.lojaId, [c.entradaDoXml(chassi)], { grupoLiberado: null })
-  assert.deepEqual(erros, [])
-  const fichas = [{ chassi, emitente: { cnpj: c.cnpjA, nome: 'Origem', nfNumero: '40697', nfChave: 'CHAVE40697' }, ficha: FICHA }]
-  assert.equal(await entrada.gravarMotosConferidas(tx, { lojaId: c.destino.lojaId, usuarioId: c.socioId, status: 'em_transporte', prontas, fiscais: fichas }), 1)
-
-  const estado = await estadoDaMoto(tx, motoId)
-  assert.equal(estado.loja_id, c.destino.lojaId)
-  assert.equal(estado.status, 'em_transporte')
-  assert.equal(estado.disponibilidade, null)
 }))
 
 test('o lote da tela também move a moto, pelo mesmo caminho', () => emTransacaoDesfeita(async tx => {

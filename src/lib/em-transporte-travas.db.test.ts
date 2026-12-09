@@ -339,7 +339,7 @@ test('aux_adm da loja e sócio marcam a chegada: a moto vai para Caixa e o hist�
   for (const [rotulo, sessao] of [['CHGAUX', sessoes.auxA], ['CHGSOC', sessoes.socioA]] as const) {
     usuarioDaSessao = sessao
     const moto = await novaMoto(rotulo, 'em_transporte')
-    assert.deepEqual(await marcarChegadaAction(moto), { ok: true, dados: 'caixa' }, rotulo)
+    assert.deepEqual(await marcarChegadaAction(moto), { ok: true, dados: undefined }, rotulo)
     assert.deepEqual(await estadoDa(moto), intacta('caixa', null), rotulo)
     assert.deepEqual(await historicoDa(moto), chegada(sessao), rotulo)
   }
@@ -360,26 +360,9 @@ test('marcar a chegada de moto reservada: vai para Caixa e a reserva continua', 
   usuarioDaSessao = sessoes.auxA
   const moto = await novaMoto('CHGRES', 'em_transporte')
   assert.equal((await (await vendas()).registrarReservaAction(reserva(moto))).ok, true)
-  assert.deepEqual(await (await estoque()).marcarChegadaAction(moto), { ok: true, dados: 'caixa' })
+  assert.deepEqual(await (await estoque()).marcarChegadaAction(moto), { ok: true, dados: undefined })
   const [{ ativas }] = await linhas(sql`select count(*)::int as ativas from reservas where moto_id = ${moto} and status = 'ativa'`)
   assert.deepEqual({ ativas, ...(await estadoDa(moto)) }, { ativas: 1, ...intacta('caixa', 'reservada') })
-})
-
-// Moto que voltou de venda: o mesmo registro de venda que a entrada grava (a venda não se faz em trânsito).
-async function vendaDaMoto(moto: string) {
-  const vendedor = sessoes.vendedorA.id as string
-  const [pedido] = await linhas(sql`insert into pedidos_venda (moto_id, loja_id, vendedor_id) values (${moto}, ${semente.lojaA}, ${vendedor}) returning id`)
-  await db.execute(sql`insert into vendas (pedido_venda_id, moto_id, loja_id, vendedor_id, efetivado_por, cliente_nome, cliente_cpf, valor, forma_pagamento, pagamentos, data_venda)
-    values (${pedido.id}, ${moto}, ${semente.lojaA}, ${vendedor}, ${vendedor}, 'Cliente sintético', '52998224725', 1000, 'dinheiro', '[{"tipo":"dinheiro","valor":1000}]'::jsonb, now())`)
-}
-
-test('moto que voltou de venda chega montada e disponível, não em caixa; o histórico guarda quem marcou', async () => {
-  usuarioDaSessao = sessoes.auxA
-  const moto = await novaMoto('CHGVOLTA', 'em_transporte')
-  await vendaDaMoto(moto)
-  assert.deepEqual(await (await estoque()).marcarChegadaAction(moto), { ok: true, dados: 'montada' })
-  assert.deepEqual(await estadoDa(moto), { status: 'montada', disponibilidade: 'disponivel', vendas: 1, aprovacoes: 0, pedidos: 1, transferencias: 0 })
-  assert.deepEqual(await historicoDa(moto), [{ ...chegada(sessoes.auxA)[0], status_novo: 'montada' }])
 })
 
 test('marcar de novo a chegada (clique duplo, ou outra pessoa já marcou): recusa; nada muda', async () => {
@@ -407,7 +390,7 @@ test('admin_rede marca a chegada na própria Conta e no grupo liberado: Caixa, e
   for (const [rotulo, sessao, lojaId] of casos) {
     usuarioDaSessao = sessao
     const moto = await novaMoto(rotulo, 'em_transporte', null, lojaId)
-    assert.deepEqual(await marcarChegadaAction(moto), { ok: true, dados: 'caixa' }, rotulo)
+    assert.deepEqual(await marcarChegadaAction(moto), { ok: true, dados: undefined }, rotulo)
     assert.deepEqual(await estadoDa(moto), intacta('caixa', null), rotulo)
     assert.deepEqual(await historicoDa(moto), chegada(sessao), rotulo)
   }
@@ -463,7 +446,7 @@ test('pedido forjado com argumentos a mais: a chegada só leva para Caixa', asyn
   usuarioDaSessao = sessoes.auxA
   const moto = await novaMoto('CHGFRJ', 'em_transporte')
   const forjada = (await estoque()).marcarChegadaAction as unknown as (...a: unknown[]) => Promise<unknown>
-  assert.deepEqual(await forjada(moto, 'montada', { status: 'vendida', usuarioId: sessoes.socioA.id }), { ok: true, dados: 'caixa' })
+  assert.deepEqual(await forjada(moto, 'montada', { status: 'vendida', usuarioId: sessoes.socioA.id }), { ok: true, dados: undefined })
   assert.deepEqual(await estadoDa(moto), intacta('caixa', null))
   assert.deepEqual(await historicoDa(moto), chegada(sessoes.auxA))
 })

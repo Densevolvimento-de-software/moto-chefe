@@ -12,7 +12,7 @@ import { podeAbrirRegistroDaLoja } from '@/lib/acesso-registro'
 import { contaDaLoja, lojasDoEscopo, type EscopoDoUsuario } from '@/lib/conta'
 import { modelosUsaveisPelaConta } from '@/lib/modelos-da-conta'
 import { cnpjGrupoDaLoja } from '@/lib/grupo'
-import { estadoDaMotoMovida, motivoParaMoverMoto } from '@/lib/entrada-mover-regras'
+import { motivoParaMoverMoto } from '@/lib/entrada-mover-regras'
 import { CHAVE_MOVER_MOTO_OUTRO_CNPJ } from '@/lib/liberacao-gradual-lista'
 import { lerLinhas } from '@/lib/liberacao-gradual'
 import { liberadaNoGrupo } from '@/lib/liberacao-gradual-regra'
@@ -133,7 +133,7 @@ type StatusDaMoto = (typeof motos.$inferSelect)['status']
 
 /**
  * Moto já cadastrada que esta entrada move para o CNPJ que a comprou (ADR-0026, Cesar 08/12). A venda
- * anterior fica no histórico; a moto volta no estado de estadoDaMotoMovida.
+ * anterior fica no histórico; a moto volta com o status da entrada.
  */
 export type Movimento = {
   motoId: string
@@ -144,8 +144,6 @@ export type Movimento = {
   cnpjGrupoId: string
   /** Pedido da venda que trouxe a moto (a venda de NF igual à que chega), para o histórico marcar o ciclo. */
   pedidoVendaId: string | null
-  /** A moto tinha venda (a de NF igual à que chega). Com a entrada em caixa, volta montada. */
-  voltaDeVenda: boolean
 }
 
 type Planejamento = { movimentos: Map<string, Movimento>; recusas: Map<string, string> }
@@ -222,7 +220,6 @@ async function planejarMovimentos(exec: Pick<typeof db, 'select'>, lojaId: strin
         grupoId: destino.grupoId,
         cnpjGrupoId: destino.cnpjGrupoId,
         pedidoVendaId: venda?.pedidoId ?? null,
-        voltaDeVenda: !!venda,
       })
     }
   }
@@ -232,8 +229,8 @@ async function planejarMovimentos(exec: Pick<typeof db, 'select'>, lojaId: strin
 /**
  * Move a moto para o CNPJ desta entrada. Passa por cima da regra de venda vigente que não volta ao
  * estoque (estado-moto.ts) só neste caso: quem chama já conferiu motivoParaMoverMoto, que deixa passar
- * apenas a venda cuja NF de saída é a própria NF que chega. A venda fica no histórico; a moto volta no
- * estado de estadoDaMotoMovida (montada, se voltou de venda com a entrada em caixa).
+ * apenas a venda cuja NF de saída é a própria NF que chega. A venda fica no histórico; a moto volta com
+ * o status da entrada, então a venda nova espera a montagem (caixa e em transporte não vendem).
  */
 async function moverMotoDaEntrada(
   exec: Executor,
@@ -242,14 +239,13 @@ async function moverMotoDaEntrada(
 ): Promise<string> {
   const nf = m.moto.notaFiscal.trim()
   const { movimento } = m
-  const estado = estadoDaMotoMovida(e.status, movimento.voltaDeVenda)
   await exec.update(motos).set({
     lojaId: movimento.lojaId,
     grupoEntradaId: movimento.grupoId,
     cnpjEntradaId: movimento.cnpjGrupoId,
     notaFiscalEntrada: nf,
-    status: estado.status,
-    disponibilidade: estado.disponibilidade,
+    status: e.status,
+    disponibilidade: null,
     cor: normalizarCor(m.moto.cor),
     motor: m.moto.motor?.trim() || null,
     precoCompra: m.precoCompra,
@@ -261,7 +257,7 @@ async function moverMotoDaEntrada(
     usuarioId: e.usuarioId,
     tipo: 'entrada',
     statusAnterior: movimento.statusAnterior,
-    statusNovo: estado.status,
+    statusNovo: e.status,
     referenciaTipo: movimento.pedidoVendaId ? 'pedido_venda' : null,
     referenciaId: movimento.pedidoVendaId,
     observacao: `Entrada NF ${nf}: moto movida de outro CNPJ do grupo`,

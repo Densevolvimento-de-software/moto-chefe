@@ -27,7 +27,7 @@ export function FaixaEmTransporte({ moto, podeMarcar }: Props) {
     try {
       const r = await marcarChegadaAction(moto.id)
       if (!r.ok) { setErro(r.erro); return }
-      toast.success(`Chegada marcada. A moto agora está em ${r.dados === 'montada' ? 'Montada' : 'Caixa'}.`)
+      toast.success('Chegada marcada. A moto agora está em Caixa.')
       setAberto(false)
     } finally {
       setEnviando(false)

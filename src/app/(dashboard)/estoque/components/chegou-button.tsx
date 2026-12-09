@@ -19,7 +19,7 @@ export function ChegouButton({ motoId, descricao }: Props) {
     try {
       const r = await marcarChegadaAction(motoId)
       if (r.ok) {
-        toast.success('Chegada marcada', { description: `${descricao} foi para ${r.dados === 'montada' ? 'Montada' : 'Caixa'}.` })
+        toast.success('Chegada marcada', { description: `${descricao} foi para Caixa.` })
       } else {
         toast.error(r.erro)
         // A recusa não revalida a lista (a action lança antes): sem isto a linha velha fica com o botão.
