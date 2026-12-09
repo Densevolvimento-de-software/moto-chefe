@@ -73,7 +73,7 @@ test('Imprimir chama a impressão do navegador uma vez, sem abrir janela nem bai
   assert.equal(document.querySelectorAll('a[download]').length, 0)
 })
 
-test('a área impressa é só a tabela do período: seis colunas na ordem e uma linha por nota, sem controles', async () => {
+test('a área impressa é só a tabela do período: seis colunas na ordem, uma linha por nota, sem filtros e com um botão só, o da NF', async () => {
   await montar()
   const area = areaImpressa()
   assert.ok(area, 'área de impressão')
@@ -83,7 +83,10 @@ test('a área impressa é só a tabela do período: seis colunas na ordem e uma 
     ['08/12/2026', '10:05', 'Ana', '9902', '2', '1'],
     ['05/12/2026', '10:00', 'Bruno', '9901', '1', '0'],
   ])
-  assert.equal(area.querySelectorAll('select, input, button').length, 0)
+  assert.equal(area.querySelectorAll('select, input').length, 0)
+  const botoes = [...area.querySelectorAll('button')]
+  assert.equal(botoes.length, 2)
+  assert.ok(botoes.every(b => b.closest('td')?.cellIndex === 3), 'botão fora da coluna NF')
 })
 
 test('Loja, De, Até e o botão Imprimir têm a marcação print:hidden', async () => {

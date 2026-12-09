@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { diaBrt, horaBrt } from '@/lib/data-venda'
 import type { Importacao } from '@/lib/entrada-importacoes-regras'
+import { MotosDaNota } from './importacoes-motos'
 
 type Loja = { id: string; nome: string }
 type Periodo = { de: string; ate: string }
@@ -27,16 +28,20 @@ export function ImportacoesTab({ lojas, lojaInicial, periodoInicial }: { lojas: 
   const [lojaId, setLojaId] = useState(lojaInicial)
   const [periodo, setPeriodo] = useState(periodoInicial)
   const [resultado, setResultado] = useState<Resultado | null>(null)
+  // A NF escolhida some quando a loja ou o período muda: ela pode não estar na lista nova.
+  const [nfSelecionada, setNfSelecionada] = useState<string | null>(null)
 
   // Sai junto com a troca do filtro: a próxima renderização já mostra o carregamento, não a tabela antiga.
   function trocarLoja(id: string) {
     setLojaId(id)
     setResultado(null)
+    setNfSelecionada(null)
   }
 
   function trocarPeriodo(campo: keyof Periodo, valor: string) {
     setPeriodo(p => ({ ...p, [campo]: valor }))
     setResultado(null)
+    setNfSelecionada(null)
   }
 
   useEffect(() => {
@@ -94,11 +99,25 @@ export function ImportacoesTab({ lojas, lojaInicial, periodoInicial }: { lojas: 
               </TableHeader>
               <TableBody>
                 {resultado.importacoes.map(i => (
-                  <TableRow key={i.nf}>
+                  <TableRow
+                    key={i.nf}
+                    onClick={() => setNfSelecionada(i.nf)}
+                    className={`cursor-pointer hover:bg-muted ${i.nf === nfSelecionada ? 'bg-muted' : ''}`}
+                  >
                     <TableCell>{diaBrt(i.data)}</TableCell>
                     <TableCell>{horaBrt(i.data)}</TableCell>
                     <TableCell>{i.quemRegistrou}</TableCell>
-                    <TableCell>{i.nf}</TableCell>
+                    {/* Botão para o teclado (Enter e Espaço); a linha inteira continua clicável com o mouse. */}
+                    <TableCell>
+                      <button
+                        type="button"
+                        onClick={() => setNfSelecionada(i.nf)}
+                        aria-expanded={i.nf === nfSelecionada}
+                        className="rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        {i.nf}
+                      </button>
+                    </TableCell>
                     <TableCell className="text-right">{i.entradas}</TableCell>
                     <TableCell className="text-right">{i.movidas}</TableCell>
                   </TableRow>
@@ -107,6 +126,9 @@ export function ImportacoesTab({ lojas, lojaInicial, periodoInicial }: { lojas: 
             </Table>
           </div>
         )
+      )}
+      {lojaId && resultado && 'importacoes' in resultado && nfSelecionada !== null && (
+        <MotosDaNota key={nfSelecionada} lojaId={lojaId} nf={nfSelecionada} />
       )}
     </div>
   )

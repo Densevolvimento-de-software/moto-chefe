@@ -1,7 +1,7 @@
 // Relatório de importações da Entrada (#654): uma linha por NF, com a primeira gravação e as contagens.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { agruparImportacoes, periodoPadrao, type LinhaDeEntrada } from './entrada-importacoes-regras'
+import { agruparImportacoes, motosDaImportacao, periodoPadrao, type LinhaDeEntrada } from './entrada-importacoes-regras'
 
 const linha = (nf: string, data: string, usuarioNome: string, lojaOrigemId: string | null = null): LinhaDeEntrada =>
   ({ nf, data, usuarioNome, lojaOrigemId })
@@ -40,4 +40,22 @@ test('sem linha, não há importação', () => {
 test('padrão é hoje e os 6 dias anteriores, 7 dias de Brasília contando hoje', () => {
   assert.deepEqual(periodoPadrao('2026-12-08'), { de: '2026-12-02', ate: '2026-12-08' })
   assert.deepEqual(periodoPadrao('2026-12-03'), { de: '2026-11-27', ate: '2026-12-03' })
+})
+
+// Detalhe da NF (#655): as motos saem com o rótulo da situação, na ordem do chassi.
+test('situação: moto sem loja de origem sai "Entrada"; com loja de origem, "Movida de outro CNPJ"', () => {
+  const r = motosDaImportacao([
+    { chassi: 'CH1', modelo: 'M', lojaOrigemId: null },
+    { chassi: 'CH2', modelo: 'M', lojaOrigemId: 'loja-b' },
+  ])
+  assert.deepEqual(r.map(m => m.situacao), ['Entrada', 'Movida de outro CNPJ'])
+})
+
+test('motos saem em ordem de chassi, para conferir moto a moto, qualquer que seja a ordem de entrada', () => {
+  const r = motosDaImportacao([
+    { chassi: 'CH3', modelo: 'M', lojaOrigemId: null },
+    { chassi: 'CH1', modelo: 'M', lojaOrigemId: null },
+    { chassi: 'CH2', modelo: 'M', lojaOrigemId: 'loja-b' },
+  ])
+  assert.deepEqual(r.map(m => m.chassi), ['CH1', 'CH2', 'CH3'])
 })

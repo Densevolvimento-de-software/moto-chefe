@@ -13,7 +13,13 @@ type Consulta = { lojaId: string; de: string; ate: string; resolver: (r: Respost
 const consultas: Consulta[] = []
 const listarImportacoesEntrada = (parametros: { lojaId: string; de: string; ate: string }) =>
   new Promise<Resposta>(resolver => { consultas.push({ ...parametros, resolver }) })
-const acoesMock = mock.module('../importacoes-actions', { namedExports: { listarImportacoesEntrada } })
+// O detalhe fica pendente: o teste só prova que a consulta saiu com a NF clicada.
+const motosConsultas: { lojaId: string; nf: string }[] = []
+const listarMotosDaImportacaoEntrada = (parametros: { lojaId: string; nf: string }) => {
+  motosConsultas.push(parametros)
+  return new Promise<never>(() => {})
+}
+const acoesMock = mock.module('../importacoes-actions', { namedExports: { listarImportacoesEntrada, listarMotosDaImportacaoEntrada } })
 after(() => acoesMock.restore())
 
 const raizes: { unmount(): void }[] = []
@@ -22,6 +28,7 @@ afterEach(async () => {
   await act(async () => { for (const r of raizes.splice(0)) r.unmount() })
   document.body.innerHTML = ''
   consultas.length = 0
+  motosConsultas.length = 0
 })
 
 const LOJAS = [{ id: 'loja-a', nome: 'Loja Centro' }, { id: 'loja-b', nome: 'Loja Norte' }]
@@ -67,6 +74,11 @@ async function mudarDe(data: string) {
     Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value')!.set!.call(de, data)
     de.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
   })
+}
+
+async function clicar(elemento: Element) {
+  const { act } = await import('react')
+  await act(async () => { elemento.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
 }
 
 const texto = () => document.body.textContent ?? ''
@@ -116,4 +128,20 @@ test('loja vazia e volta à mesma loja não reapresentam o resultado antigo', as
 
   await responderUltima({ importacoes: [NF_A, NF_B] })
   assert.ok(texto().includes('NF-B'))
+})
+
+// A NF é um botão nativo: Enter e Espaço disparam o clique no navegador, que este teste não exercita.
+// O teste prova o botão e o clique que ele dispara: o detalhe abre com a NF clicada.
+test('a NF da linha é um botão, e o clique nele abre o detalhe daquela NF', async () => {
+  await montar()
+  await responderUltima({ importacoes: [NF_A] })
+
+  const botao = document.querySelector('tbody button')
+  assert.ok(botao, 'a NF não é um botão: sem ele o teclado não abre o detalhe')
+  assert.equal(botao.textContent, 'NF-A')
+  assert.equal(botao.getAttribute('aria-expanded'), 'false')
+
+  await clicar(botao)
+  assert.equal(botao.getAttribute('aria-expanded'), 'true')
+  assert.deepEqual(motosConsultas, [{ lojaId: 'loja-a', nf: 'NF-A' }])
 })
