@@ -60,3 +60,11 @@ export function estadoDaMotoMovida(statusDaEntrada: StatusNaEntrada, voltaDeVend
   if (voltaDeVenda && statusDaEntrada === 'caixa') return { status: 'montada', disponibilidade: 'disponivel' }
   return { status: statusDaEntrada, disponibilidade: null }
 }
+
+/**
+ * Status ao marcar a chegada. Moto que voltou de venda já foi montada: chega montada, como ao entrar,
+ * e não em caixa (decisão do Luis, 08/12). A chegada não ocorre com venda nova, pois venda não se faz em trânsito.
+ */
+export function statusDaChegada(voltouDeVenda: boolean): 'montada' | 'caixa' {
+  return voltouDeVenda ? 'montada' : 'caixa'
+}

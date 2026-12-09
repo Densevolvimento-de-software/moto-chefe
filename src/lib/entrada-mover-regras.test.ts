@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { estadoDaMotoMovida, motivoParaMoverMoto, type EntradaQueChega, type MotoParaMover } from './entrada-mover-regras'
+import { estadoDaMotoMovida, motivoParaMoverMoto, statusDaChegada, type EntradaQueChega, type MotoParaMover } from './entrada-mover-regras'
 
 const CNPJ_ORIGEM = '11.111.111/0001-11'
 const CNPJ_DESTINO = '22.222.222/0001-22'
@@ -96,4 +96,9 @@ test('moto que volta de venda com a entrada em transporte fica em transporte, se
 
 test('moto movida que não tinha venda segue o status da entrada', () => {
   assert.deepEqual(estadoDaMotoMovida('caixa', false), { status: 'caixa', disponibilidade: null })
+})
+
+test('chegada de moto que voltou de venda vai para montada; sem venda, para caixa', () => {
+  assert.equal(statusDaChegada(true), 'montada')
+  assert.equal(statusDaChegada(false), 'caixa')
 })

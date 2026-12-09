@@ -6,7 +6,8 @@ import { getUsuarioLogado } from '@/lib/auth'
 import { lojaDaMotoParaGravar, travarMotoNaoArquivada } from '@/lib/moto-do-usuario'
 import { podeAbrirRegistroDaLoja } from '@/lib/acesso-registro'
 import { db } from '@/lib/db'
-import { motos, reservas } from '@/lib/db/schema'
+import { motos, reservas, vendas } from '@/lib/db/schema'
+import { statusDaChegada } from '@/lib/entrada-mover-regras'
 import { eq, and } from 'drizzle-orm'
 import {
   getTransicoesStatusPermitidas,
@@ -113,14 +114,25 @@ async function marcarChegada(motoId: string) {
   // Conta no where: moto de outra Conta recebe a mesma frase do id inexistente.
   if (!(await lojaDaMotoParaGravar(usuario, motoId))) throw new RecusaUsuario('Moto não encontrada')
   // Status e loja vêm da linha travada, a mesma que a função do banco vai mudar: dois cliques não marcam duas vezes.
-  await db.transaction(async tx => {
+  const novoStatus = await db.transaction(async tx => {
     const { status, lojaId, arquivadaEm } = await travarMotoNaoArquivada(tx, motoId)
     const motivo = motivoParaNaoMarcarChegada({ status, arquivada: arquivadaEm !== null }, usuario, usuario.lojaId === lojaId)
     if (motivo) throw new RecusaUsuario(motivo)
-    await mudarStatusMoto({ motoId, novoStatus: 'caixa', usuarioId: usuario.id, observacao: 'Chegada marcada' }, tx)
+    // Moto com venda anterior é a que voltou de venda: a mesma regra da entrada decide o status (venda não se faz em trânsito).
+    const [venda] = await tx.select({ id: vendas.id }).from(vendas).where(eq(vendas.motoId, motoId)).limit(1)
+    const destino = statusDaChegada(!!venda)
+    await mudarStatusMoto({ motoId, novoStatus: destino, usuarioId: usuario.id, observacao: 'Chegada marcada' }, tx)
+    if (destino === 'montada') {
+      // Mesma regra de Montar: com reserva ativa, a disponibilidade fica 'reservada' e não é forçada para 'disponivel'.
+      const [reservaAtiva] = await tx.select({ id: reservas.id }).from(reservas)
+        .where(and(eq(reservas.motoId, motoId), eq(reservas.status, 'ativa'))).limit(1)
+      await tx.update(motos).set({ disponibilidade: reservaAtiva ? 'reservada' : 'disponivel' }).where(eq(motos.id, motoId))
+    }
+    return destino
   })
   revalidatePath(`/estoque/${motoId}`)
   revalidatePath('/estoque')
+  return novoStatus
 }
 
 export async function editarMotoAction(
