@@ -5,6 +5,7 @@
  * a venda entre CNPJs do mesmo dono fica no histórico (decisão do Luis, 08/12).
  */
 import { soDigitosDoc } from '@/lib/documento'
+import type { StatusNaEntrada } from '@/lib/entrada-motos-regras'
 
 export type MotoParaMover = {
   arquivada: boolean
@@ -46,4 +47,16 @@ export function motivoParaMoverMoto(
     if (moto.vendaAtual.nfSaida !== entrada.numero) return `a moto foi vendida em outra NF (${moto.vendaAtual.nfSaida})`
   }
   return null
+}
+
+export type EstadoDaMotoMovida = { status: StatusNaEntrada | 'montada'; disponibilidade: 'disponivel' | null }
+
+/**
+ * Estado com que a moto movida entra. Moto que volta de venda já foi montada antes da saída: entra
+ * montada e disponível, como ao cancelar a venda (vendas/actions.ts). Em transporte fica como está,
+ * porque a moto ainda não chegou à loja e a trava de venda não deixa vender.
+ */
+export function estadoDaMotoMovida(statusDaEntrada: StatusNaEntrada, voltaDeVenda: boolean): EstadoDaMotoMovida {
+  if (voltaDeVenda && statusDaEntrada === 'caixa') return { status: 'montada', disponibilidade: 'disponivel' }
+  return { status: statusDaEntrada, disponibilidade: null }
 }
