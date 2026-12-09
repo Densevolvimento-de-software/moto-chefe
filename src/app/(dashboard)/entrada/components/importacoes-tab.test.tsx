@@ -70,31 +70,37 @@ async function mudarDe(data: string) {
 }
 
 const texto = () => document.body.textContent ?? ''
+const botaoImprimir = () => [...document.querySelectorAll('button')].find(b => b.textContent?.trim() === 'Imprimir')
 const NF_A = { nf: 'NF-A', data: '2026-12-05T13:00:00.000Z', quemRegistrou: 'Ana', entradas: 1, movidas: 0 }
 const NF_B = { nf: 'NF-B', data: '2026-12-06T13:00:00.000Z', quemRegistrou: 'Caio', entradas: 2, movidas: 0 }
 
-test('trocar de loja tira o resultado da loja anterior e mostra o carregamento até a resposta da nova', async () => {
+test('trocar de loja tira o resultado da loja anterior, desabilita Imprimir e mostra o carregamento até a resposta da nova', async () => {
   await montar()
   await responderUltima({ importacoes: [NF_A] })
   assert.ok(texto().includes('NF-A'))
+  assert.equal(botaoImprimir()?.disabled, false)
 
   await escolherLoja('loja-b')
   assert.ok(!texto().includes('NF-A'), 'a tabela da loja A ficou sob a loja B')
   assert.ok(texto().includes('Carregando'))
+  assert.equal(botaoImprimir()?.disabled, true, 'Imprimir habilitado com a consulta da loja B pendente')
 
   await responderUltima({ importacoes: [NF_B] })
   assert.ok(texto().includes('NF-B'))
   assert.ok(!texto().includes('NF-A'))
+  assert.equal(botaoImprimir()?.disabled, false)
 })
 
-test('trocar o período tira o resultado anterior até a resposta do novo período', async () => {
+test('trocar o período tira o resultado anterior, desabilita Imprimir até a resposta do novo período', async () => {
   await montar()
   await responderUltima({ importacoes: [NF_A] })
+  assert.equal(botaoImprimir()?.disabled, false)
 
   await mudarDe('2026-12-03')
   assert.ok(!texto().includes('NF-A'), 'a tabela do período anterior ficou sob o período novo')
   assert.equal(consultas.at(-1)?.de, '2026-12-03')
   assert.ok(texto().includes('Carregando'))
+  assert.equal(botaoImprimir()?.disabled, true, 'Imprimir habilitado com o período novo pendente')
 })
 
 test('loja vazia e volta à mesma loja não reapresentam o resultado antigo', async () => {
