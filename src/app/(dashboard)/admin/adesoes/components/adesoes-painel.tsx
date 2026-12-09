@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { Badge } from '@/components/ui/badge'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
@@ -13,7 +14,7 @@ import { formatarNumeroBR } from '@/lib/numero-br'
 import { precoSugerido } from '@/lib/mova-empresa'
 import { mensagemRecusa } from '@/lib/adesao-recusa'
 import {
-  CAMPOS_CONTRATO, ROTULO_STATUS_ADESAO, ROTULO_SITUACAO_CONTRATO, camposFaltando, situacaoContrato,
+  CAMPOS_CONTRATO, ROTULO_STATUS_ADESAO, ROTULO_SITUACAO_CONTRATO, camposFaltando, situacaoContrato, taxaIsentaGravada,
   type CampoContrato, type StatusAdesao, type SituacaoContrato,
 } from '@/lib/adesao-campos'
 import {
@@ -159,6 +160,7 @@ function Detalhe({ adesao: a, grupos, envioTravado, onFechar }: { adesao: Adesao
   const [sede, setSede] = useState(() => sedeInicial(a))
 
   const [franqueado, setFranqueado] = useState(a.franqueadoMotochefe)
+  const [isenta, setIsenta] = useState(() => taxaIsentaGravada(a.taxaImplantacao))
   const [erros, setErros] = useState<Partial<Record<CampoContrato, string>>>({})
   const [recusando, setRecusando] = useState(false)
   const [motivo, setMotivo] = useState('')
@@ -173,9 +175,16 @@ function Detalhe({ adesao: a, grupos, envioTravado, onFechar }: { adesao: Adesao
   const alterado = JSON.stringify(valores) !== JSON.stringify(valoresIniciais(a)) || franqueado !== a.franqueadoMotochefe
     || JSON.stringify(sede) !== JSON.stringify(sedeInicial(a))
 
+  // Desligar volta à tabela do franqueado atual, não ao valor digitado antes de ligar (pedido da issue).
+  function mudarIsencao(ligada: boolean) {
+    setIsenta(ligada)
+    setValores(prev => ({ ...prev, taxaImplantacao: ligada ? '0,00' : precoFormatado(franqueado).taxaImplantacao }))
+    setErros(prev => ({ ...prev, taxaImplantacao: undefined }))
+  }
+
   function salvar() {
     iniciar(async () => {
-      const r = await salvarDadosContratoAction(a.id, { ...valores, franqueadoMotochefe: franqueado, sede })
+      const r = await salvarDadosContratoAction(a.id, { ...valores, franqueadoMotochefe: franqueado, sede, isentarTaxa: isenta })
       if (!r.ok) {
         setErros(r.erros ?? {})
         toast.error(r.erro ?? 'Corrija os campos marcados')
@@ -318,7 +327,7 @@ function Detalhe({ adesao: a, grupos, envioTravado, onFechar }: { adesao: Adesao
                   <Input
                     id={`${a.id}-${c.chave}`}
                     value={valores[c.chave]}
-                    disabled={travada || pendente}
+                    disabled={travada || pendente || (c.chave === 'taxaImplantacao' && isenta)}
                     inputMode={'inputMode' in c ? c.inputMode : undefined}
                     aria-invalid={!!erros[c.chave]}
                     onChange={e => {
@@ -327,6 +336,17 @@ function Detalhe({ adesao: a, grupos, envioTravado, onFechar }: { adesao: Adesao
                     }}
                   />
                   {erros[c.chave] && <p className="text-xs text-destructive">{erros[c.chave]}</p>}
+                  {c.chave === 'taxaImplantacao' && (
+                    <div className="flex items-center gap-2 pt-1">
+                      <Switch
+                        id={`${a.id}-isenta`}
+                        checked={isenta}
+                        disabled={travada || pendente}
+                        onCheckedChange={mudarIsencao}
+                      />
+                      <Label htmlFor={`${a.id}-isenta`} className="font-normal">Isentar taxa de implantação</Label>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
