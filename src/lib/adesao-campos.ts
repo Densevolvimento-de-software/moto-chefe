@@ -38,7 +38,7 @@ export function camposFaltando(dados: Partial<Record<CampoContrato, unknown>>): 
     .map(c => c.rotulo)
 }
 
-/** Zero gravado só vem da isenção da ficha (#672): é por ele que a tela reabre a chave ligada. */
+/** Não há coluna de isenção: taxa gravada zero é lida como isenta (#672), e é por ela que a tela reabre a chave ligada. */
 export function taxaIsentaGravada(taxa: string | null): boolean {
   return !!taxa && Number(taxa) === 0
 }

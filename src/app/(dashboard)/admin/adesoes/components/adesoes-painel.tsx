@@ -175,7 +175,7 @@ function Detalhe({ adesao: a, grupos, envioTravado, onFechar }: { adesao: Adesao
   const alterado = JSON.stringify(valores) !== JSON.stringify(valoresIniciais(a)) || franqueado !== a.franqueadoMotochefe
     || JSON.stringify(sede) !== JSON.stringify(sedeInicial(a))
 
-  // Desligar volta à tabela do franqueado atual, não ao valor digitado antes de ligar (pedido da issue).
+  // Desligar restaura a tabela do franqueado atual, não o valor de antes de ligar: com a chave ligada, o franqueado pode ter trocado.
   function mudarIsencao(ligada: boolean) {
     setIsenta(ligada)
     setValores(prev => ({ ...prev, taxaImplantacao: ligada ? '0,00' : precoFormatado(franqueado).taxaImplantacao }))

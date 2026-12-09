@@ -2,7 +2,7 @@
 // enviado sai com o texto novo e a versão 2 da cobrança; o que já foi enviado ou assinado guarda
 // versão, texto e hash (o texto antigo vive só no snapshot); reenviar um convite antigo gera um
 // contrato novo na versão 2; assinado na versão 2, o 1º acesso cria a adesão.
-// Isenção da taxa na ficha (#672): só a ficha com a isenção grava zero; o contrato sai sem taxa, o 1º
+// Isenção da taxa na ficha (#672), pela action: com a flag, grava taxa zero; o contrato sai sem taxa, o 1º
 // acesso não cria adesão nem bloqueia; a isenção de uma Conta não muda a taxa da outra.
 // Fronteira mockada: sessão, e-mail e next/cache.
 import { after, before, beforeEach, mock, test } from 'node:test'
@@ -70,7 +70,7 @@ async function contratoAntigo(adesaoId: string, status: string) {
 const contratosDa = (adesaoId: string) => linhas(sql`
   select id, status, versao_cobranca, html_snapshot, snapshot_hash, evidencias_json from contratos_adesao where adesao_id = ${adesaoId} order by criado_em`)
 
-/** Adesão com a taxa gravada e a ficha ainda vazia: a ficha entra só pela action, nunca por SQL. */
+/** Adesão com a taxa gravada e sem a ficha (razão social, CNPJ, sede, CPF). E-mail e mensalidade vêm do semeador, por SQL; a ficha entra pela action, nos testes que a usam. */
 async function adesaoPendente(nome: string, taxa = '399.00', o: Parameters<typeof semearAdesao>[2] = {}): Promise<Base & { adesaoId: string }> {
   const g = await semearContaBase(db, { prefixo: P, nome, cnpj: cnpjDeTeste() })
   return { ...g, adesaoId: await semearAdesao(db, g, { taxa, ...o }) }
