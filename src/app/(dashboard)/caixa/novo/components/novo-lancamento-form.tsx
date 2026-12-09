@@ -10,7 +10,8 @@ import { FileCheck, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { useRouter } from 'next/navigation'
 import { criarLancamentoAction } from '../../actions'
-import { recusaDoComprovante } from '@/lib/comprovante-caixa'
+import { REGRA_COMPROVANTE } from '@/lib/comprovante-caixa'
+import { prepararAnexo } from '@/lib/anexo-upload-navegador'
 import Link from 'next/link'
 
 type Loja = { id: string; nome: string }
@@ -38,15 +39,18 @@ export function NovoLancamentoForm({
   const [data, setData] = useState(hojeBrt())
   const [lojaId, setLojaId] = useState(lojaUsuarioId ?? lojas[0]?.id ?? '')
   const [arquivo, setArquivo] = useState<File | null>(null)
+  const [preparando, setPreparando] = useState(false)
 
-  function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+  // Foto grande é comprimida aqui; PDF grande vira aviso antes de qualquer envio (#679).
+  async function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
-    if (!file) return
-    // Mesma regra que o servidor confere antes de subir (#153).
-    const recusa = recusaDoComprovante(file)
-    if (recusa) { toast.error(recusa); return }
-    setArquivo(file)
     e.target.value = ''
+    if (!file) return
+    setPreparando(true)
+    const pronto = await prepararAnexo(file, REGRA_COMPROVANTE)
+    setPreparando(false)
+    if (!pronto.ok) { toast.error(pronto.erro); return }
+    setArquivo(pronto.arquivo)
   }
 
   const categorias = tipo === 'entrada' ? categoriasEntrada : categoriasSaida
@@ -176,18 +180,20 @@ export function NovoLancamentoForm({
         ) : (
           <input
             type="file"
-            accept="image/jpeg,image/png,image/webp,application/pdf"
+            accept={REGRA_COMPROVANTE.tipos.join(',')}
             onChange={handleFileChange}
+            disabled={preparando}
             className="block w-full text-sm text-muted-foreground file:mr-4 file:py-2 file:px-4 file:rounded-md file:border-0 file:text-sm file:font-medium file:bg-muted file:text-foreground hover:file:bg-border cursor-pointer"
           />
         )}
+        {preparando && <p className="text-sm text-muted-foreground">Preparando o arquivo...</p>}
       </div>
 
       <div className="flex justify-end gap-3 pt-2">
         <Link href="/caixa">
           <Button variant="outline">Cancelar</Button>
         </Link>
-        <Button onClick={handleSalvar} disabled={loading || !comprovanteOk}>
+        <Button onClick={handleSalvar} disabled={loading || preparando || !comprovanteOk}>
           {loading ? 'Salvando...' : 'Salvar Lançamento'}
         </Button>
       </div>

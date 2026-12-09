@@ -1,16 +1,19 @@
 // Regras puras do comprovante e da loja de um lançamento de caixa (#153). Sem banco, Storage nem sessão.
+import { recusaDoAnexoNoServidor, type RegraAnexo } from './anexo-upload'
 
 const EXTENSAO: Record<string, string> = {
   'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'application/pdf': 'pdf',
 }
-const LIMITE_BYTES = 10 * 1024 * 1024
+
+export const REGRA_COMPROVANTE: RegraAnexo = {
+  tipos: Object.keys(EXTENSAO),
+  mensagemTipo: 'Formato não suportado. Envie JPG, PNG, WebP ou PDF.',
+  mensagemVazio: 'Arquivo não enviado',
+}
 
 /** Recusa do arquivo, ou null se ele serve de comprovante. */
 export function recusaDoComprovante(arquivo: { type: string; size: number }): string | null {
-  if (arquivo.size === 0) return 'Arquivo não enviado'
-  if (!EXTENSAO[arquivo.type]) return 'Formato não suportado. Envie JPG, PNG, WebP ou PDF.'
-  if (arquivo.size > LIMITE_BYTES) return 'Arquivo muito grande. Máximo: 10MB.'
-  return null
+  return recusaDoAnexoNoServidor(arquivo, REGRA_COMPROVANTE)
 }
 
 /**
