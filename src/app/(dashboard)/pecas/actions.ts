@@ -17,7 +17,7 @@ import { vendaPecaEditavel } from '@/lib/venda-peca-editavel'
 import { editarClienteVendaPecaTx } from '@/lib/editar-cliente-venda-peca'
 import { editarVendaPecaTx, type EdicaoPendente } from '@/lib/editar-venda-peca'
 import { excluirVendaPecaTx } from '@/lib/excluir-venda-peca'
-import { alterarPeca, escopoDoCatalogo, inserirPeca, listarPecas, type QuemVePecas } from '@/lib/pecas-da-conta'
+import { alterarPeca, escopoDoCatalogo, inserirPeca, listarPecas, listarPecasDaLoja, type QuemVePecas } from '@/lib/pecas-da-conta'
 import { definirSaldo } from '@/lib/estoque-pecas-loja'
 import { liberadaParaLoja } from '@/lib/liberacao-gradual'
 import { CHAVE_CATALOGO_PECAS_POR_LOJA } from '@/lib/liberacao-gradual-lista'
@@ -82,6 +82,15 @@ export async function listarPecasAction(params?: { apenasAtivos?: boolean }) {
     lojaId: lojaDoEstoque(usuario, lojaIds),
     escopo: lojaIds,
   })
+}
+
+// Balcão com a loja escolhida diferente da lista da tela (admin troca de loja): as peças dessa loja. A loja tem de
+// estar no grupo ativo; para os demais papéis, só a própria (lojaDoEstoque devolve a própria e não a pedida).
+export async function listarPecasDaLojaAction(lojaId: string) {
+  const usuario = await verificarAcessoVenda()
+  const lojaIds = await listarLojaIdsDoGrupoAtivo(usuario)
+  if (lojaDoEstoque(usuario, lojaIds, lojaId) !== lojaId) throw new RecusaUsuario('Sem permissão para esta loja')
+  return listarPecasDaLoja(db, lojaId)
 }
 
 // Vendedor também cria: a peça nova aparece no balcão antes de alguém do escritório

@@ -6,7 +6,7 @@ import { cnpjValido, soDigitosDoc } from '@/lib/documento'
 import { gerarId } from '@/lib/id-de-linha'
 import { estoqueInsuficiente, linhasValidas, lerReaisDigitados, precoAjustado, subtotalDaLinha, totalDosItens } from '@/lib/itens-peca'
 import { useItensPeca } from '@/components/use-itens-peca'
-import { useMemo, useState, useTransition } from 'react'
+import { useEffect, useMemo, useState, useTransition } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
@@ -15,7 +15,7 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select'
 import { CurrencyInput } from '@/components/ui/currency-input'
 import { Pencil, Plus, Trash2, ShoppingCart } from 'lucide-react'
-import { carregarVendaPecaParaEdicaoAction, editarVendaPecaAction, registrarVendaPecaAction } from '../actions'
+import { carregarVendaPecaParaEdicaoAction, editarVendaPecaAction, listarPecasDaLojaAction, registrarVendaPecaAction } from '../actions'
 import { PecaLookup } from './peca-lookup'
 import type { ResponsavelOpcao } from '@/lib/vendedor-escolhido'
 
@@ -51,6 +51,8 @@ type Props = {
   lojas: Loja[]
   lojaUsuarioId: string | null
   isAdmin: boolean
+  /** Loja de `pecas` (a da tela). Trocar de loja no diálogo busca a lista da loja escolhida. */
+  lojaDaLista: string | null
   /** Gestor pode sobrepor o preço do catálogo naquela venda. O servidor revalida. */
   podeDefinirPreco: boolean
   /**
@@ -66,7 +68,7 @@ type Props = {
   edicao?: { vendaId: string; numero: number }
 }
 
-export function VendaPecaDialog({ pecas, lojas, lojaUsuarioId, isAdmin, podeDefinirPreco, escolhaDoResponsavel, edicao }: Props) {
+export function VendaPecaDialog({ pecas, lojas, lojaUsuarioId, isAdmin, lojaDaLista, podeDefinirPreco, escolhaDoResponsavel, edicao }: Props) {
   const responsaveis = escolhaDoResponsavel?.opcoes
   const usuarioId = escolhaDoResponsavel?.usuarioId ?? ''
   const [open, setOpen] = useState(false)
@@ -85,13 +87,34 @@ export function VendaPecaDialog({ pecas, lojas, lojaUsuarioId, isAdmin, podeDefi
   const { itens, substituir: substituirItens, adicionar: addItem, atualizar: updateItem, escolherPeca, remover: removeItem, limpar: limparItens } = useItensPeca()
   const [pgtos, setPgtos] = useState<Pgto[]>([{ id: gerarId(), tipo: 'pix', valor: '' }])
   // Peça cadastrada aqui dentro precisa aparecer na busca das outras linhas antes do
-  // revalidatePath chegar com a lista nova do servidor.
-  const [pecasNovas, setPecasNovas] = useState<Peca[]>([])
+  // revalidatePath chegar com a lista nova do servidor. Marcada com a loja do cadastro: só aparece nela.
+  const [pecasNovas, setPecasNovas] = useState<{ lojaId: string; peca: Peca }[]>([])
+  // Peças da loja escolhida quando ela não é a da lista (`pecas`). Guardada com a loja para não valer em outra.
+  const [pecasDaLoja, setPecasDaLoja] = useState<{ lojaId: string; pecas: Peca[] } | null>(null)
 
-  const pecasDisponiveis = useMemo(
-    () => (pecasNovas.length === 0 ? pecas : [...pecas, ...pecasNovas]),
-    [pecas, pecasNovas],
-  )
+  useEffect(() => {
+    if (!lojaId || lojaId === lojaDaLista) return
+    let vigente = true
+    listarPecasDaLojaAction(lojaId)
+      .then(lista => { if (vigente) setPecasDaLoja({ lojaId, pecas: lista }) })
+      .catch(() => { if (vigente) toast.error('Não foi possível carregar as peças desta loja') })
+    return () => { vigente = false }
+  }, [lojaId, lojaDaLista])
+
+  const pecasDaLojaEscolhida = useMemo(() => {
+    if (lojaId === lojaDaLista) return pecas
+    return pecasDaLoja?.lojaId === lojaId ? pecasDaLoja.pecas : []
+  }, [lojaId, lojaDaLista, pecas, pecasDaLoja])
+
+  const pecasDisponiveis = useMemo(() => {
+    const ids = new Set(pecasDaLojaEscolhida.map(p => p.id))
+    const novas = pecasNovas.filter(n => n.lojaId === lojaId && !ids.has(n.peca.id)).map(n => n.peca)
+    return [...pecasDaLojaEscolhida, ...novas]
+  }, [pecasDaLojaEscolhida, pecasNovas, lojaId])
+
+  // Estoque do cadastro de peça é da loja escolhida. Na edição a lista de lojas vem vazia: o nome cai no genérico.
+  const lojaEscolhida = lojaId ? { id: lojaId, nome: lojas.find(l => l.id === lojaId)?.nome ?? 'loja da venda' } : null
+
   const pecaById = useMemo(() => new Map(pecasDisponiveis.map(p => [p.id, p])), [pecasDisponiveis])
 
   const totalItens = totalDosItens(itens, pecaById)
@@ -111,6 +134,13 @@ export function VendaPecaDialog({ pecas, lojas, lojaUsuarioId, isAdmin, podeDefi
   }
   function removePgto(id: string) {
     setPgtos(prev => prev.filter(p => p.id !== id))
+  }
+
+  // A venda é de uma loja só: trocar de loja tira as linhas já escolhidas, que eram peças da loja anterior.
+  function trocarLoja(novaLoja: string) {
+    if (novaLoja === lojaId) return
+    setLojaId(novaLoja)
+    limparItens()
   }
 
   function resetForm() {
@@ -162,7 +192,7 @@ export function VendaPecaDialog({ pecas, lojas, lojaUsuarioId, isAdmin, podeDefi
         setClienteNome(v.clienteNome ?? '')
         setLojaId(v.lojaId)
         setGravadas(v.pagamentos.map(p => p.operadora ?? ''))
-        setPecasNovas(prev => [...prev, ...v.pecas.filter(p => !pecas.some(x => x.id === p.id))])
+        setPecasNovas(prev => [...prev, ...v.pecas.filter(p => !pecas.some(x => x.id === p.id)).map(peca => ({ lojaId: v.lojaId, peca }))])
         // O preço gravado vai na linha: é ele que vale, não o do catálogo de hoje.
         substituirItens(v.itens.map(i => ({ id: gerarId(), pecaId: i.pecaId, quantidade: String(i.quantidade), valor: i.valorUnitario.toFixed(2).replace('.', ',') })))
         setPgtos(v.pagamentos.map(p => ({
@@ -257,7 +287,7 @@ export function VendaPecaDialog({ pecas, lojas, lojaUsuarioId, isAdmin, podeDefi
               {isAdmin && (
                 <div className="space-y-1.5">
                   <Label>Loja *</Label>
-                  <Select value={lojaId} onValueChange={v => setLojaId(v ?? '')}>
+                  <Select value={lojaId} onValueChange={v => trocarLoja(v ?? '')}>
                     <SelectTrigger>
                       <span className={lojaId ? 'text-foreground' : 'text-muted-foreground'}>
                         {lojas.find(l => l.id === lojaId)?.nome ?? 'Selecione a loja'}
@@ -346,7 +376,9 @@ export function VendaPecaDialog({ pecas, lojas, lojaUsuarioId, isAdmin, podeDefi
                           pecas={pecasDisponiveis}
                           selecionada={peca ?? null}
                           onSelecionar={p => escolherPeca(item.id, p?.id ?? null)}
-                          onPecaCriada={p => setPecasNovas(prev => [...prev, p])}
+                          onPecaCriada={lojaId ? p => setPecasNovas(prev => [...prev, { lojaId, peca: p }]) : undefined}
+                          lojaEstoque={lojaEscolhida}
+                          estoqueInicial={false}
                         />
                       </div>
                       {podeDefinirPreco && (
