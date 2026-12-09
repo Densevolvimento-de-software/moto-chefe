@@ -9,7 +9,7 @@ import { ehChaveDuplicada } from '@/lib/erro-pg'
 import { and, desc, eq, inArray, sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { podeAbrirRegistroDaLoja } from '@/lib/acesso-registro'
-import { contaDaLoja, lojasDaConta, lojasDoEscopo, type EscopoDoUsuario } from '@/lib/conta'
+import { contaDaLoja, lojasDoEscopo, type EscopoDoUsuario } from '@/lib/conta'
 import { modelosUsaveisPelaConta } from '@/lib/modelos-da-conta'
 import { cnpjGrupoDaLoja } from '@/lib/grupo'
 import { motivoParaMoverMoto } from '@/lib/entrada-mover-regras'
@@ -146,8 +146,11 @@ export type Movimento = {
 
 type Planejamento = { movimentos: Map<string, Movimento>; recusas: Map<string, string> }
 
-/** Moto pelo chassi, só se for da Conta: chassi de outra Conta e chassi livre dão o mesmo `null`. */
-async function motoDaConta(exec: Pick<typeof db, 'select'>, contaId: string, chassi: string) {
+/**
+ * Moto pelo chassi, só se estiver no escopo de quem dá a entrada: chassi de outra Conta, de grupo fora da
+ * persona do admin_rede e chassi livre dão o mesmo `null`.
+ */
+async function motoDaConta(exec: Pick<typeof db, 'select'>, escopo: EscopoDoUsuario, chassi: string) {
   const [m] = await exec.select({
     id: motos.id,
     lojaId: motos.lojaId,
@@ -158,20 +161,22 @@ async function motoDaConta(exec: Pick<typeof db, 'select'>, contaId: string, cha
     cnpjEntrada: cnpjsGrupo.cnpj,
   }).from(motos)
     .leftJoin(cnpjsGrupo, eq(cnpjsGrupo.id, motos.cnpjEntradaId))
-    .where(and(eq(motos.chassi, chassi), inArray(motos.lojaId, lojasDaConta(contaId))))
+    .where(and(eq(motos.chassi, chassi), inArray(motos.lojaId, lojasDoEscopo(escopo))))
     .limit(1)
   return m ?? null
 }
 
 /**
- * Motos desta entrada que já estão na Conta: move, se entrada-mover-regras.ts deixa, ou recusa com o
- * motivo. Só entram as que trazem dado de XML (emitente e destinatário); planilha e entrada manual
- * seguem pela recusa de sempre. Chassi de outra Conta e moto arquivada também seguem por ela.
+ * Motos desta entrada que já estão no escopo de quem dá a entrada: move, se entrada-mover-regras.ts deixa,
+ * ou recusa com o motivo. Só entram as que trazem dado de XML (emitente e destinatário); planilha e entrada
+ * manual seguem pela recusa de sempre. Chassi de outra Conta, de grupo fora da persona e moto arquivada
+ * também seguem por ela.
  */
-async function planejarMovimentos(exec: Pick<typeof db, 'select'>, lojaId: string, lista: MotoConferida[]): Promise<Planejamento> {
+async function planejarMovimentos(exec: Pick<typeof db, 'select'>, lojaId: string, lista: MotoConferida[], usuario: QuemDaEntrada): Promise<Planejamento> {
   const planejamento: Planejamento = { movimentos: new Map(), recusas: new Map() }
   if (!lista.some(m => m.moto.emitenteCnpj && m.moto.destinatarioCnpj)) return planejamento
   const contaId = await contaDaLoja(lojaId, exec)
+  const escopo: EscopoDoUsuario = { contaId, grupoLiberado: usuario.grupoLiberado }
   const destino = await cnpjGrupoDaLoja(contaId, lojaId, exec)
   if (!destino) return planejamento
   // Liberação gradual (ADR-0022), decidida pelo grupo da loja de destino. Lida no mesmo executor da gravação, para que a
@@ -182,7 +187,7 @@ async function planejarMovimentos(exec: Pick<typeof db, 'select'>, lojaId: strin
     const emitenteCnpj = m.moto.emitenteCnpj
     const destinatarioCnpj = m.moto.destinatarioCnpj
     if (!emitenteCnpj || !destinatarioCnpj) continue
-    const atual = await motoDaConta(exec, contaId, m.chassi)
+    const atual = await motoDaConta(exec, escopo, m.chassi)
     if (!atual || atual.arquivadaEm) continue
     const [reserva] = await exec.select({ id: reservas.id }).from(reservas)
       .where(and(eq(reservas.motoId, atual.id), eq(reservas.status, 'ativa'))).limit(1)
@@ -292,7 +297,7 @@ export async function conferirMotosDaEntrada(
   const { prontas, erros } = separarMotosDaEntrada(motosDaNota, modelosValidos)
   if (!prontas.length) return { prontas, erros }
 
-  const { movimentos, recusas } = await planejarMovimentos(exec, lojaId, prontas)
+  const { movimentos, recusas } = await planejarMovimentos(exec, lojaId, prontas, usuario)
   const restantes = prontas.filter(p => !movimentos.has(p.chassi) && !recusas.has(p.chassi))
   const jaCadastrados = await recusasDeChassiCadastrado(exec, { contaId, grupoLiberado: usuario.grupoLiberado }, restantes.map(p => p.chassi))
   return {
@@ -351,7 +356,7 @@ export async function inserirMotosUmaAUma(
 ): Promise<{ idPorChassi: Map<string, string>; erros: string[] }> {
   const idPorChassi = new Map<string, string>()
   const erros: string[] = []
-  const { movimentos, recusas } = await planejarMovimentos(exec, e.lojaId, e.motos)
+  const { movimentos, recusas } = await planejarMovimentos(exec, e.lojaId, e.motos, e.usuario)
   for (const m of e.motos) {
     const recusa = recusas.get(m.chassi)
     if (recusa) {

@@ -142,6 +142,31 @@ test('o lote da tela também move a moto, pelo mesmo caminho', () => emTransacao
   assert.equal((await estadoDaMoto(tx, motoId)).loja_id, c.destino.lojaId)
 }))
 
+test('admin_rede na persona de um grupo: moto de outro grupo da mesma Conta não move e recebe a frase neutra', () => emTransacaoDesfeita(async tx => {
+  const c = await cenario(tx, 'EMOV10')
+  const chassi = 'EMOVCHASSI0010'
+  const motoId = await c.moto(chassi, c.origem.lojaId, '596', 'vendida', 'vendida')
+  await c.vender(motoId, c.origem.lojaId, '40697')
+  const antes = await estadoDaMoto(tx, motoId)
+  // A persona está no grupo de destino; a moto está no grupo de origem, da mesma Conta, fora do escopo.
+  const persona = { grupoLiberado: c.destino.grupoId }
+
+  const { erros } = await entrada.conferirMotosDaEntrada(tx, c.destino.lojaId, [c.entradaDoXml(chassi)], persona)
+  assert.deepEqual(erros, [`${chassi}: ${entrada.CHASSI_RECUSADO}`])
+  assert.deepEqual(await estadoDaMoto(tx, motoId), antes)
+
+  const moto = c.entradaDoXml(chassi)
+  const tela = await entrada.inserirMotosUmaAUma(tx, {
+    lojaId: c.destino.lojaId,
+    usuario: { id: c.socioId, ...persona },
+    status: 'caixa',
+    motos: [{ chassi, moto, precoCompra: moto.precoCompra }],
+  })
+  assert.deepEqual(tela.erros, [`${chassi}: ${entrada.CHASSI_RECUSADO}`])
+  assert.equal(tela.idPorChassi.size, 0)
+  assert.deepEqual(await estadoDaMoto(tx, motoId), antes)
+}))
+
 test('mesma NF que a moto já tem: recusa e a moto não muda', () => emTransacaoDesfeita(async tx => {
   const c = await cenario(tx, 'EMOV3')
   const chassi = 'EMOVCHASSI0003'
