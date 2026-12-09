@@ -195,3 +195,25 @@ test('moto só aparece na NF que a gravou: a NF nova não lista um chassi que j�
     assert.deepEqual(naNfAntiga, { motos: [{ chassi: 'IMP655R-1', modelo: a.modelo, situacao: 'Entrada' }] })
   })
 })
+
+// O detalhe é a NF inteira na loja: a lista conta a NF pela primeira gravação, então o detalhe não pode cortar por data.
+test('detalhe da NF mostra as motos das duas datas com período que só pega o complemento; Conta B recebe "Loja não encontrada"', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await cenario(tx, 'IMP655P', 'P', '11111111000191')
+    const b = await cenario(tx, 'IMP655Q', 'Q', '22222222000191')
+    await a.gravar('9902', '2026-12-01T13:00:00.000Z', null, 'IMP655P-01')
+    await a.gravar('9902', '2026-12-05T13:00:00.000Z', null, 'IMP655P-05', a.outroId)
+    await a.gravar('9902', '2026-12-05T13:05:00.000Z', a.origemId, 'IMP655P-MOV', a.outroId)
+    const periodoSoDoComplemento = { de: '2026-12-05', ate: '2026-12-05' }
+    const r = await importacoes.listarMotosDaImportacao(a.usuario, { lojaId: a.base.lojaId, nf: '9902', ...periodoSoDoComplemento, contaId: a.base.contaId }, tx)
+    assert.deepEqual(r, {
+      motos: [
+        { chassi: 'IMP655P-01', modelo: a.modelo, situacao: 'Entrada' },
+        { chassi: 'IMP655P-05', modelo: a.modelo, situacao: 'Entrada' },
+        { chassi: 'IMP655P-MOV', modelo: a.modelo, situacao: 'Movida de outro CNPJ' },
+      ],
+    })
+    const daOutraConta = await importacoes.listarMotosDaImportacao(b.usuario, { lojaId: a.base.lojaId, nf: '9902', ...periodoSoDoComplemento, contaId: b.base.contaId }, tx)
+    assert.deepEqual(daOutraConta, { error: 'Loja não encontrada' })
+  })
+})
