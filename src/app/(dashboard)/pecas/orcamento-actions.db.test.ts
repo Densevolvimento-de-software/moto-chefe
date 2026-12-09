@@ -1,13 +1,10 @@
-// A Server Action de gravar o orçamento de peças (#424, parte B): login, Liberação gradual `orcamento_pecas` e papel, nesta
-// ordem, e a loja sempre do grupo ativo. Fronteira mockada: o login e o cookie do grupo. A liberação é gravada só por
-// semear-liberacao, com a trava da chave. Contagem filtrada pelo grupo que o teste criou.
-import { after, before, beforeEach, describe, mock, test } from 'node:test'
+// A Server Action de gravar o orçamento de peças (#424, parte B): login e papel, nesta ordem, e a loja sempre do grupo
+// ativo. Fronteira mockada: o login e o cookie do grupo. Contagem filtrada pelo grupo que o teste criou.
+import { after, before, describe, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
 import { apagarContasSemeadas, idDoInsert, semearContaBase, semearLoja, semearUsuario, type Base } from '@/test/semear-conta'
-import { desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
 import { sessaoDe, type Sessao } from '@/test/sessao'
-import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -26,9 +23,7 @@ const mocks = [
 type Db = typeof import('@/lib/db')
 let db: Db['db']
 let gravarOrcamentoPecasAction: typeof import('./orcamento-actions')['gravarOrcamentoPecasAction']
-let soltarTrava: () => Promise<void>
 
-const CHAVE = 'orcamento_pecas'
 const PREFIXO = 'ORCACAO424'
 type Cenario = Base & { aux: string; vendedor: string; mecanico: string; socio: string; peca: string; outraLoja: string }
 let A: Cenario
@@ -53,20 +48,15 @@ const como = (c: Cenario, papel: 'aux_adm' | 'vendedor' | 'mecanico' | 'admin_so
 const pedido = (c: Cenario, lojaId?: string) => ({ lojaId, cliente: 'Maria', itens: [{ pecaId: c.peca, quantidade: 1 }] })
 const quantos = async (grupoId: string) =>
   Number(((await db.execute(sql`select count(*) as n from orcamentos_pecas where grupo_id = ${grupoId}`)) as unknown as { rows: { n: string }[] }).rows[0].n)
-const DESLIGADA = 'Esta função não está disponível'
 
 before(async () => {
   ;({ db } = await import('@/lib/db'))
-  soltarTrava = await travarChaveDeTeste()
   ;({ gravarOrcamentoPecasAction } = await import('./orcamento-actions'))
   A = await semear('A', '00000000000701')
   B = await semear('B', '00000000000702')
 })
 
-beforeEach(() => desligarLiberacao(db, CHAVE))
-
 after(async () => {
-  await desligarLiberacao(db, CHAVE)
   const contaIds = [A.contaId, B.contaId]
   const grupos = sql`(select id from grupos where conta_id = any(${sql.param(contaIds)}::uuid[]))`
   await db.execute(sql`delete from orcamentos_pecas_itens where grupo_id in ${grupos}`)
@@ -75,41 +65,26 @@ after(async () => {
   await db.execute(sql`delete from pecas_catalogo where conta_id = any(${sql.param(contaIds)}::uuid[])`)
   await db.transaction(tx => apagarContasSemeadas(tx, { contaIds, prefixo: PREFIXO }))
   mocks.forEach(m => m.restore())
-  await soltarTrava()
 })
 
 describe('gravarOrcamentoPecasAction', () => {
-  test('liberação desligada: recusa com a frase única, para qualquer papel, e nada é gravado', async () => {
-    const antes = await quantos(A.grupoId)
-    for (const papel of ['aux_adm', 'vendedor', 'admin_socio'] as const) {
-      como(A, papel)
-      assert.deepEqual(await gravarOrcamentoPecasAction(pedido(A, A.lojaId)), { ok: false, erro: DESLIGADA }, papel)
-    }
-    assert.equal(await quantos(A.grupoId), antes)
-  })
-
-  test('ligada só para o grupo A: grava na A (com número e folha); a Conta B, não ligada, recebe a frase única', async () => {
-    await ligarLiberacao(db, CHAVE, 'escolhidos', [A.grupoId])
+  test('grava no grupo do usuário, com número e folha, para aux_adm e vendedor', async () => {
     como(A, 'aux_adm')
     const r = await gravarOrcamentoPecasAction(pedido(A))
     assert.ok(r.ok && r.dados.numero >= 1 && r.dados.folha.numero === r.dados.numero)
     como(A, 'vendedor')
     assert.equal((await gravarOrcamentoPecasAction(pedido(A))).ok, true)
-    como(B, 'aux_adm')
-    assert.deepEqual(await gravarOrcamentoPecasAction(pedido(B)), { ok: false, erro: DESLIGADA })
     assert.equal(await quantos(B.grupoId), 0)
   })
 
-  test('com a chave ligada, o mecânico continua sem permissão', async () => {
-    await ligarLiberacao(db, CHAVE, 'escolhidos', [A.grupoId])
+  test('o mecânico não tem permissão', async () => {
     como(A, 'mecanico')
     const antes = await quantos(A.grupoId)
     assert.deepEqual(await gravarOrcamentoPecasAction(pedido(A)), { ok: false, erro: 'Sem permissão' })
     assert.equal(await quantos(A.grupoId), antes)
   })
 
-  test('admin com a loja de OUTRO grupo, mesmo com a chave ligada nos dois: recusa e não grava em nenhum', async () => {
-    await ligarLiberacao(db, CHAVE, 'escolhidos', [A.grupoId, B.grupoId])
+  test('admin com a loja de OUTRO grupo: recusa e não grava em nenhum', async () => {
     como(A, 'admin_socio')
     assert.deepEqual(await gravarOrcamentoPecasAction(pedido(A, B.lojaId)), { ok: false, erro: 'Sem permissão para esta loja' })
     assert.equal(await quantos(B.grupoId), 0)
@@ -121,8 +96,7 @@ describe('gravarOrcamentoPecasAction', () => {
     assert.equal(o.loja_id, A.outraLoja)
   })
 
-  test('peça de outra Conta pela ação: a mesma frase de peça inexistente, e a liberação da loja não a salva', async () => {
-    await ligarLiberacao(db, CHAVE, 'escolhidos', [A.grupoId, B.grupoId])
+  test('peça de outra Conta pela ação: a mesma frase de peça inexistente', async () => {
     como(A, 'aux_adm')
     const antes = await quantos(A.grupoId)
     assert.deepEqual(await gravarOrcamentoPecasAction({ cliente: '', itens: [{ pecaId: B.peca, quantidade: 1 }] }), { ok: false, erro: 'Peça não encontrada' })
@@ -130,7 +104,6 @@ describe('gravarOrcamentoPecasAction', () => {
   })
 
   test('pedido forjado pela ação: vendedor com valor e campos a mais grava o preço do catálogo e os dados do servidor', async () => {
-    await ligarLiberacao(db, CHAVE, 'escolhidos', [A.grupoId, B.grupoId])
     como(A, 'vendedor')
     const forjado = { cliente: 'Maria', itens: [{ pecaId: A.peca, quantidade: 1, valorUnitario: 0.01, grupoId: B.grupoId }], grupoId: B.grupoId, lojaId: B.lojaId, numero: 999, criadoPor: B.aux, alteradoEm: '2000-01-01' }
     const r = await gravarOrcamentoPecasAction(forjado as never)
@@ -146,7 +119,6 @@ describe('gravarOrcamentoPecasAction', () => {
   })
 
   test('sem login a ação não grava: o erro do login sobe, nada é gravado', async () => {
-    await ligarLiberacao(db, CHAVE, 'escolhidos', [A.grupoId])
     const antes = await quantos(A.grupoId)
     semLogin = true
     try {
