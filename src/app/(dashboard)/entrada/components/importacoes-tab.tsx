@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { diaBrt, horaBrt } from '@/lib/data-venda'
 import type { Importacao } from '@/lib/entrada-importacoes-regras'
+import { MotosDaNota } from './importacoes-motos'
 
 type Loja = { id: string; nome: string }
 type Periodo = { de: string; ate: string }
@@ -15,6 +16,11 @@ export function ImportacoesTab({ lojas, lojaInicial, periodoInicial }: { lojas: 
   const [lojaId, setLojaId] = useState(lojaInicial)
   const [periodo, setPeriodo] = useState(periodoInicial)
   const [resultado, setResultado] = useState<Resultado | null>(null)
+  // A NF escolhida some quando a loja ou o período muda: ela pode não estar na lista nova.
+  const [nfSelecionada, setNfSelecionada] = useState<string | null>(null)
+
+  const escolherLoja = (id: string) => { setLojaId(id); setNfSelecionada(null) }
+  const mudarPeriodo = (patch: Partial<Periodo>) => { setPeriodo(p => ({ ...p, ...patch })); setNfSelecionada(null) }
 
   useEffect(() => {
     if (!lojaId) return
@@ -29,18 +35,18 @@ export function ImportacoesTab({ lojas, lojaInicial, periodoInicial }: { lojas: 
       <div className="flex flex-wrap items-end gap-4">
         <label className="grid gap-1 text-sm">
           Loja
-          <select value={lojaId} onChange={e => setLojaId(e.target.value)} className="w-56 border rounded-md px-3 py-2 text-sm">
+          <select value={lojaId} onChange={e => escolherLoja(e.target.value)} className="w-56 border rounded-md px-3 py-2 text-sm">
             <option value="">Selecione a loja...</option>
             {lojas.map(l => <option key={l.id} value={l.id}>{l.nome}</option>)}
           </select>
         </label>
         <label className="grid gap-1 text-sm">
           De
-          <Input type="date" value={periodo.de} onChange={e => setPeriodo(p => ({ ...p, de: e.target.value }))} className="w-44" />
+          <Input type="date" value={periodo.de} onChange={e => mudarPeriodo({ de: e.target.value })} className="w-44" />
         </label>
         <label className="grid gap-1 text-sm">
           Até
-          <Input type="date" value={periodo.ate} onChange={e => setPeriodo(p => ({ ...p, ate: e.target.value }))} className="w-44" />
+          <Input type="date" value={periodo.ate} onChange={e => mudarPeriodo({ ate: e.target.value })} className="w-44" />
         </label>
       </div>
 
@@ -63,7 +69,11 @@ export function ImportacoesTab({ lojas, lojaInicial, periodoInicial }: { lojas: 
               </TableHeader>
               <TableBody>
                 {resultado.importacoes.map(i => (
-                  <TableRow key={i.nf}>
+                  <TableRow
+                    key={i.nf}
+                    onClick={() => setNfSelecionada(i.nf)}
+                    className={`cursor-pointer hover:bg-muted ${i.nf === nfSelecionada ? 'bg-muted' : ''}`}
+                  >
                     <TableCell>{diaBrt(i.data)}</TableCell>
                     <TableCell>{horaBrt(i.data)}</TableCell>
                     <TableCell>{i.quemRegistrou}</TableCell>
@@ -76,6 +86,9 @@ export function ImportacoesTab({ lojas, lojaInicial, periodoInicial }: { lojas: 
             </Table>
           </div>
         )
+      )}
+      {lojaId && resultado && 'importacoes' in resultado && nfSelecionada !== null && (
+        <MotosDaNota key={nfSelecionada} lojaId={lojaId} nf={nfSelecionada} periodo={periodo} />
       )}
     </div>
   )

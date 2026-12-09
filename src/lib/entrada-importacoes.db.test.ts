@@ -46,18 +46,19 @@ async function cenario(tx: Tx, prefixo: string, nome: string, cnpj: string) {
   const usuario = { id: usuarioId, papel: 'aux_adm', lojaId: base.lojaId, gruposAcesso: null, contaId: base.contaId, modulosExtras: ['entrada'] }
 
   // Uma linha de histórico por moto, como a gravação da entrada faz.
-  async function gravar(nf: string, data: string, origem: string | null) {
+  async function gravar(nf: string, data: string, origem: string | null, chassi: string = randomUUID()) {
     const [moto] = await tx.insert(schema.motos).values({
-      chassi: randomUUID(), modeloId, lojaId: base.lojaId, cor: 'PRETA', notaFiscalEntrada: nf,
+      chassi, modeloId, lojaId: base.lojaId, cor: 'PRETA', notaFiscalEntrada: nf,
     }).returning({ id: schema.motos.id })
     await tx.insert(schema.historicoEstoque).values({
       motoId: moto.id, lojaDestinoId: base.lojaId, lojaOrigemId: origem, usuarioId, tipo: 'entrada', data: new Date(data),
     })
   }
-  return { base, usuario, origemId, gravar }
+  return { base, usuario, origemId, modelo: nomeDeTeste(prefixo, nome, 'Modelo'), gravar }
 }
 
 const parametros = (c: { base: Base }, lojaId: string) => ({ lojaId, ...PERIODO, contaId: c.base.contaId })
+const daNf = (c: { base: Base }, lojaId: string, nf = '9901') => ({ lojaId, nf, ...PERIODO, contaId: c.base.contaId })
 
 test('a loja da própria Conta mostra as NFs do período: entradas novas e movidas por NF', async () => {
   await emTransacaoDesfeita(async tx => {
@@ -110,5 +111,50 @@ test('data de início depois da data de fim é recusada', async () => {
     const a = await cenario(tx, 'IMP654P', 'P', '11111111000191')
     const r = await importacoes.listarImportacoesDaLoja(a.usuario, { lojaId: a.base.lojaId, de: '2026-12-08', ate: '2026-12-02', contaId: a.base.contaId }, tx)
     assert.deepEqual(r, { error: 'Período inválido' })
+  })
+})
+
+// Detalhe da NF (#655): as motos que a lista contou para a NF, com chassi, modelo e situação.
+test('motos da NF na loja escolhida: chassi, modelo e situação, em ordem de chassi; gravação fora do período não entra', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await cenario(tx, 'IMP655A', 'A', '11111111000191')
+    await a.gravar('9901', '2026-12-05T13:00:00.000Z', null, 'IMP655A-C')
+    await a.gravar('9901', '2026-12-05T13:00:00.000Z', null, 'IMP655A-A')
+    await a.gravar('9901', '2026-12-05T13:05:00.000Z', a.origemId, 'IMP655A-B')
+    await a.gravar('9901', '2026-11-20T13:00:00.000Z', null, 'IMP655A-FORA')
+    const r = await importacoes.listarMotosDaImportacao(a.usuario, daNf(a, a.base.lojaId), tx)
+    assert.deepEqual(r, {
+      motos: [
+        { chassi: 'IMP655A-A', modelo: a.modelo, situacao: 'Entrada' },
+        { chassi: 'IMP655A-B', modelo: a.modelo, situacao: 'Movida de outro CNPJ' },
+        { chassi: 'IMP655A-C', modelo: a.modelo, situacao: 'Entrada' },
+      ],
+    })
+  })
+})
+
+test('mesmo número de NF em outra Conta: a Conta B vê só as próprias motos; a loja da Conta A é "Loja não encontrada", sem moto', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await cenario(tx, 'IMP655X', 'X', '11111111000191')
+    const b = await cenario(tx, 'IMP655Y', 'Y', '22222222000191')
+    await a.gravar('9901', '2026-12-05T13:00:00.000Z', null, 'IMP655X-1')
+    await b.gravar('9901', '2026-12-05T13:00:00.000Z', null, 'IMP655Y-1')
+    const daPropria = await importacoes.listarMotosDaImportacao(b.usuario, daNf(b, b.base.lojaId), tx)
+    const daOutraConta = await importacoes.listarMotosDaImportacao(b.usuario, daNf(b, a.base.lojaId), tx)
+    const inexistente = await importacoes.listarMotosDaImportacao(b.usuario, daNf(b, '00000000-0000-0000-0000-000000000000'), tx)
+    assert.deepEqual(daPropria, { motos: [{ chassi: 'IMP655Y-1', modelo: b.modelo, situacao: 'Entrada' }] })
+    assert.deepEqual(daOutraConta, { error: 'Loja não encontrada' })
+    assert.deepEqual(daOutraConta, inexistente)
+  })
+})
+
+test('moto só aparece na NF que a gravou: a NF nova não lista um chassi que já está na NF antiga', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await cenario(tx, 'IMP655R', 'R', '11111111000191')
+    await a.gravar('9900', '2026-12-05T13:00:00.000Z', null, 'IMP655R-1')
+    const naNfNova = await importacoes.listarMotosDaImportacao(a.usuario, daNf(a, a.base.lojaId, '9901'), tx)
+    const naNfAntiga = await importacoes.listarMotosDaImportacao(a.usuario, daNf(a, a.base.lojaId, '9900'), tx)
+    assert.deepEqual(naNfNova, { motos: [] })
+    assert.deepEqual(naNfAntiga, { motos: [{ chassi: 'IMP655R-1', modelo: a.modelo, situacao: 'Entrada' }] })
   })
 })
