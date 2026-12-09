@@ -144,6 +144,13 @@ test('sem a isenção, taxa que arredonda a zero em centavos (0,001 e 0,004) é 
   }
 })
 
+test('mensalidade 0,004 (arredonda a zero em centavos) é recusada com a mesma mensagem da taxa', () => {
+  const r = lerDadosContrato({ ...completo, valorMensal: '0,004' })
+  assert.equal(r.ok, false)
+  if (r.ok) return
+  assert.equal(r.erros.valorMensal, 'Informe um valor maior que zero')
+})
+
 test('a isenção só zera a taxa: mensalidade zero continua recusada', () => {
   const r = lerDadosContrato({ ...completo, valorMensal: '0', taxaImplantacao: '0,00', isentarTaxa: true })
   assert.equal(r.ok, false)
