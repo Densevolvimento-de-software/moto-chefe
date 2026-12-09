@@ -4,7 +4,7 @@ import type { NextConfig } from 'next'
 const nextConfig: NextConfig = {
   experimental: {
     serverActions: {
-      // Teto da Vercel para corpo de Function (4,5 MB). O anexo da via fica em 4 MB (src/lib/via-papel.ts);
+      // Teto da Vercel para corpo de Function (4,5 MB). O anexo fica em 4 MB (src/lib/anexo-upload.ts);
       // a folga até 4,5 MB cobre o envelope do multipart.
       bodySizeLimit: '4.5mb',
     },

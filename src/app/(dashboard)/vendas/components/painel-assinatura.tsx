@@ -12,8 +12,8 @@ import {
   liberarNfSemContratoAction, type DocumentoResumo, type LiberacaoNf,
 } from '../assinatura-actions'
 import type { TipoDocumento } from '@/lib/assinatura/documento'
-import { prepararViaPapel } from '@/lib/via-papel-navegador'
-import { TIPOS_VIA } from '@/lib/via-papel'
+import { prepararAnexo } from '@/lib/anexo-upload-navegador'
+import { REGRA_VIA, TIPOS_VIA } from '@/lib/via-papel'
 
 const TIPOS: { tipo: TipoDocumento; label: string }[] = [
   { tipo: 'contrato_venda', label: 'Contrato de venda' },
@@ -163,7 +163,7 @@ export function PainelAssinatura(
   // (413 da Vercel chega como exceção, não como `{ ok: false }`).
   function registrarPapel(tipo: TipoDocumento, original: File) {
     startTransition(async () => {
-      const pronta = await prepararViaPapel(original)
+      const pronta = await prepararAnexo(original, REGRA_VIA)
       if (!pronta.ok) { toast.error(pronta.erro); return }
       try {
         const form = new FormData()

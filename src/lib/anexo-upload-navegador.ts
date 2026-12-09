@@ -1,16 +1,16 @@
-// Preparo da via assinada no navegador, antes do envio (#675). Só roda no cliente (canvas).
-import { LIMITE_VIA_BYTES, MENSAGEM_VIA_NAO_COUBE, TENTATIVAS_COMPRESSAO, decidirViaPapel, dimensoesReduzidas } from './via-papel'
+// Preparo do anexo no navegador, antes do envio (#675, #679). Só roda no cliente (canvas).
+import { MENSAGEM_ANEXO_NAO_COUBE, LIMITE_ANEXO_BYTES, TENTATIVAS_COMPRESSAO, decidirAnexo, dimensoesReduzidas, type RegraAnexo } from './anexo-upload'
 
-export type ViaPreparada = { ok: true; arquivo: File } | { ok: false; erro: string }
+export type PreparoAnexo = { ok: true; arquivo: File } | { ok: false; erro: string }
 
 /** Imagem grande vira JPEG menor; PDF ou foto que não couber numa recompressão volta como erro, sem envio. */
-export async function prepararViaPapel(original: File): Promise<ViaPreparada> {
-  const decisao = decidirViaPapel(original)
+export async function prepararAnexo(original: File, regra: RegraAnexo): Promise<PreparoAnexo> {
+  const decisao = decidirAnexo(original, regra)
   if (decisao.acao === 'recusar') return { ok: false, erro: decisao.motivo }
   if (decisao.acao === 'enviar') return { ok: true, arquivo: original }
 
   const comprimido = await comprimirFoto(original)
-  if (!comprimido) return { ok: false, erro: MENSAGEM_VIA_NAO_COUBE }
+  if (!comprimido) return { ok: false, erro: MENSAGEM_ANEXO_NAO_COUBE }
   return { ok: true, arquivo: comprimido }
 }
 
@@ -34,7 +34,7 @@ async function comprimirFoto(original: File): Promise<File | null> {
       ctx.fillRect(0, 0, largura, altura)
       ctx.drawImage(foto, 0, 0, largura, altura)
       const blob = await new Promise<Blob | null>(resolver => canvas.toBlob(resolver, 'image/jpeg', qualidade))
-      if (blob && blob.size <= LIMITE_VIA_BYTES) {
+      if (blob && blob.size <= LIMITE_ANEXO_BYTES) {
         return new File([blob], nomeJpeg(original.name), { type: 'image/jpeg' })
       }
     }
