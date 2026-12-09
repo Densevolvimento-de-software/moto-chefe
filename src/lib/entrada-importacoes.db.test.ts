@@ -68,7 +68,7 @@ async function nfComplementada(tx: Tx, prefixo: string) {
 }
 
 const parametros = (c: { base: Base }, lojaId: string) => ({ lojaId, ...PERIODO, contaId: c.base.contaId })
-const daNf = (c: { base: Base }, lojaId: string, nf = '9901') => ({ lojaId, nf, ...PERIODO, contaId: c.base.contaId })
+const daNf = (c: { base: Base }, lojaId: string, nf = '9901') => ({ lojaId, nf, contaId: c.base.contaId })
 
 test('a loja da própria Conta mostra as NFs do período: entradas novas e movidas por NF', async () => {
   await emTransacaoDesfeita(async tx => {
@@ -151,8 +151,8 @@ test('data de início depois da data de fim é recusada', async () => {
   })
 })
 
-// Detalhe da NF (#655): as motos que a lista contou para a NF, com chassi, modelo e situação.
-test('motos da NF na loja escolhida: chassi, modelo e situação, em ordem de chassi; gravação fora do período não entra', async () => {
+// Detalhe da NF (#655): as motos que a lista conta para a NF, com chassi, modelo e situação.
+test('motos da NF na loja escolhida: chassi, modelo e situação, em ordem de chassi; a gravação de 20/11 também entra, porque o detalhe é a NF inteira', async () => {
   await emTransacaoDesfeita(async tx => {
     const a = await cenario(tx, 'IMP655A', 'A', '11111111000191')
     await a.gravar('9901', '2026-12-05T13:00:00.000Z', null, 'IMP655A-C')
@@ -165,6 +165,7 @@ test('motos da NF na loja escolhida: chassi, modelo e situação, em ordem de ch
         { chassi: 'IMP655A-A', modelo: a.modelo, situacao: 'Entrada' },
         { chassi: 'IMP655A-B', modelo: a.modelo, situacao: 'Movida de outro CNPJ' },
         { chassi: 'IMP655A-C', modelo: a.modelo, situacao: 'Entrada' },
+        { chassi: 'IMP655A-FORA', modelo: a.modelo, situacao: 'Entrada' },
       ],
     })
   })
@@ -196,16 +197,15 @@ test('moto só aparece na NF que a gravou: a NF nova não lista um chassi que j�
   })
 })
 
-// O detalhe é a NF inteira na loja: a lista conta a NF pela primeira gravação, então o detalhe não pode cortar por data.
-test('detalhe da NF mostra as motos das duas datas com período que só pega o complemento; Conta B recebe "Loja não encontrada"', async () => {
+// O detalhe é a NF inteira na loja: a NF tem primeira gravação em 01/12 e complemento em 05/12.
+test('detalhe da NF mostra as motos das duas datas, a de 01/12 e a complementada em 05/12; Conta B recebe "Loja não encontrada"', async () => {
   await emTransacaoDesfeita(async tx => {
     const a = await cenario(tx, 'IMP655P', 'P', '11111111000191')
     const b = await cenario(tx, 'IMP655Q', 'Q', '22222222000191')
     await a.gravar('9902', '2026-12-01T13:00:00.000Z', null, 'IMP655P-01')
     await a.gravar('9902', '2026-12-05T13:00:00.000Z', null, 'IMP655P-05', a.outroId)
     await a.gravar('9902', '2026-12-05T13:05:00.000Z', a.origemId, 'IMP655P-MOV', a.outroId)
-    const periodoSoDoComplemento = { de: '2026-12-05', ate: '2026-12-05' }
-    const r = await importacoes.listarMotosDaImportacao(a.usuario, { lojaId: a.base.lojaId, nf: '9902', ...periodoSoDoComplemento, contaId: a.base.contaId }, tx)
+    const r = await importacoes.listarMotosDaImportacao(a.usuario, { lojaId: a.base.lojaId, nf: '9902', contaId: a.base.contaId }, tx)
     assert.deepEqual(r, {
       motos: [
         { chassi: 'IMP655P-01', modelo: a.modelo, situacao: 'Entrada' },
@@ -213,7 +213,7 @@ test('detalhe da NF mostra as motos das duas datas com período que só pega o c
         { chassi: 'IMP655P-MOV', modelo: a.modelo, situacao: 'Movida de outro CNPJ' },
       ],
     })
-    const daOutraConta = await importacoes.listarMotosDaImportacao(b.usuario, { lojaId: a.base.lojaId, nf: '9902', ...periodoSoDoComplemento, contaId: b.base.contaId }, tx)
+    const daOutraConta = await importacoes.listarMotosDaImportacao(b.usuario, { lojaId: a.base.lojaId, nf: '9902', contaId: b.base.contaId }, tx)
     assert.deepEqual(daOutraConta, { error: 'Loja não encontrada' })
   })
 })

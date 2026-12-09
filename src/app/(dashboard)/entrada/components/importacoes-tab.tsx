@@ -99,7 +99,7 @@ export function ImportacoesTab({ lojas, lojaInicial, periodoInicial }: { lojas: 
         )
       )}
       {lojaId && resultado && 'importacoes' in resultado && nfSelecionada !== null && (
-        <MotosDaNota key={nfSelecionada} lojaId={lojaId} nf={nfSelecionada} periodo={periodo} />
+        <MotosDaNota key={nfSelecionada} lojaId={lojaId} nf={nfSelecionada} />
       )}
     </div>
   )

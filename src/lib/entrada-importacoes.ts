@@ -12,22 +12,21 @@ type Usuario = UsuarioNav & Parameters<typeof lojaDestinoDaEntrada>[0]
 type Periodo = { de: string; ate: string }
 
 // Mesma ordem para a lista e para o detalhe. Loja de outra Conta e loja inexistente recebem a mesma frase.
-async function recusaDaLoja(usuario: Usuario, lojaId: string, { de, ate }: Periodo, exec: Executor): Promise<string | null> {
+// Só a lista tem período; por isso ele entra como parâmetro opcional.
+async function recusaDaLoja(usuario: Usuario, lojaId: string, exec: Executor, periodo?: Periodo): Promise<string | null> {
   if (!acessaModulo(usuario, 'entrada')) return 'Sem permissão'
   if (!ehUuid(lojaId)) return 'Loja não encontrada'
-  if (!diaValido(de) || !diaValido(ate) || de > ate) return 'Período inválido'
+  if (periodo && (!diaValido(periodo.de) || !diaValido(periodo.ate) || periodo.de > periodo.ate)) return 'Período inválido'
   const destino = await lojaDestinoDaEntrada(usuario, lojaId, exec)
   return destino.error ?? null
 }
 
 // Conta no where, não depois no JS. Lista e detalhe usam esta condição: o detalhe abre as linhas que a lista contou.
-function condicaoDasEntradas(contaId: string, lojaId: string, { de, ate }: Periodo): SQL | undefined {
+function condicaoDaLoja(contaId: string, lojaId: string): SQL | undefined {
   return and(
     eq(grupos.contaId, contaId),
     eq(historicoEstoque.lojaDestinoId, lojaId),
     eq(historicoEstoque.tipo, 'entrada'),
-    gte(historicoEstoque.data, inicioDoDiaBrt(de)),
-    lte(historicoEstoque.data, fimDoDiaBrt(ate)),
   )
 }
 
@@ -36,15 +35,11 @@ export async function listarImportacoesDaLoja(
   { lojaId, de, ate, contaId }: { lojaId: string; de: string; ate: string; contaId: string },
   exec: Executor = db,
 ): Promise<{ importacoes: Importacao[] } | { error: string }> {
-  const recusa = await recusaDaLoja(usuario, lojaId, { de, ate }, exec)
+  const recusa = await recusaDaLoja(usuario, lojaId, exec, { de, ate })
   if (recusa) return { error: recusa }
 
   // O histórico não guarda a NF: ela vem de motos.notaFiscalEntrada, a NF atual da moto.
-  const daLoja = and(
-    eq(grupos.contaId, contaId),
-    eq(historicoEstoque.lojaDestinoId, lojaId),
-    eq(historicoEstoque.tipo, 'entrada'),
-  )
+  const daLoja = condicaoDaLoja(contaId, lojaId)
 
   // O período vale pela primeira gravação da NF: filtrar as linhas por data cortaria a NF
   // complementada depois e mudaria a data e a contagem. Por isso o filtro fica no having.
@@ -75,13 +70,14 @@ export async function listarImportacoesDaLoja(
   return { importacoes: agruparImportacoes(linhas.map(l => ({ ...l, data: l.data.toISOString() }))) }
 }
 
-// Motos da NF que a lista contou para a loja no período: a mesma chave (a NF atual da moto).
+// Motos da NF na loja, sem período: a lista escolhe a NF pela primeira gravação, e o detalhe tem que
+// bater com Entradas + Movidas, que contam a NF inteira.
 export async function listarMotosDaImportacao(
   usuario: Usuario,
-  { lojaId, nf, de, ate, contaId }: { lojaId: string; nf: string; de: string; ate: string; contaId: string },
+  { lojaId, nf, contaId }: { lojaId: string; nf: string; contaId: string },
   exec: Executor = db,
 ): Promise<{ motos: MotoDaImportacao[] } | { error: string }> {
-  const recusa = await recusaDaLoja(usuario, lojaId, { de, ate }, exec)
+  const recusa = await recusaDaLoja(usuario, lojaId, exec)
   if (recusa) return { error: recusa }
 
   const linhas = await exec
@@ -91,7 +87,7 @@ export async function listarMotosDaImportacao(
     .innerJoin(modelos, eq(modelos.id, motos.modeloId))
     .innerJoin(lojas, eq(lojas.id, historicoEstoque.lojaDestinoId))
     .innerJoin(grupos, eq(grupos.id, lojas.grupoId))
-    .where(and(condicaoDasEntradas(contaId, lojaId, { de, ate }), eq(motos.notaFiscalEntrada, nf)))
+    .where(and(condicaoDaLoja(contaId, lojaId), eq(motos.notaFiscalEntrada, nf)))
 
   return { motos: motosDaImportacao(linhas) }
 }

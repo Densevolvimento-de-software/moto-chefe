@@ -8,15 +8,14 @@ import type { MotoDaImportacao } from '@/lib/entrada-importacoes-regras'
 type Resultado = { motos: MotoDaImportacao[] } | { error: string }
 
 // A aba monta este componente com key = NF: a resposta de outra NF nunca aparece sob o título desta.
-export function MotosDaNota({ lojaId, nf, periodo }: { lojaId: string; nf: string; periodo: { de: string; ate: string } }) {
+export function MotosDaNota({ lojaId, nf }: { lojaId: string; nf: string }) {
   const [resultado, setResultado] = useState<Resultado | null>(null)
-  const { de, ate } = periodo
 
   useEffect(() => {
     let atual = true
-    listarMotosDaImportacaoEntrada({ lojaId, nf, de, ate }).then(r => { if (atual) setResultado(r) })
+    listarMotosDaImportacaoEntrada({ lojaId, nf }).then(r => { if (atual) setResultado(r) })
     return () => { atual = false }
-  }, [lojaId, nf, de, ate])
+  }, [lojaId, nf])
 
   return (
     <section className="rounded-lg border p-4 space-y-3">

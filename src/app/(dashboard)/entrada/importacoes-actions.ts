@@ -11,8 +11,8 @@ export async function listarImportacoesEntrada(parametros: { lojaId: string; de:
   return listarImportacoesDaLoja(usuario, { ...parametros, contaId })
 }
 
-// Casca fina do detalhe (#655): as mesmas checagens da lista, em listarMotosDaImportacao.
-export async function listarMotosDaImportacaoEntrada(parametros: { lojaId: string; nf: string; de: string; ate: string }) {
+// Casca fina do detalhe (#655): as mesmas checagens da lista, em listarMotosDaImportacao. Sem período.
+export async function listarMotosDaImportacaoEntrada(parametros: { lojaId: string; nf: string }) {
   const usuario = await getUsuarioLogado()
   const contaId = await contaDoGrupoAtivo(usuario)
   return listarMotosDaImportacao(usuario, { ...parametros, contaId })
