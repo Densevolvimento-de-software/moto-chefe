@@ -1,0 +1,114 @@
+// Teste de banco: Postgres descartável, como src/lib/entrada-motos.db.test.ts.
+// Relatório de importações (#654): a loja da própria Conta mostra as NFs do período; loja de outra
+// Conta e usuário sem a Entrada não devolvem nenhuma linha.
+import { after, before, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { nomeDeTeste, semearContaBase, semearLoja, semearModelo, semearUsuario, type Base } from '@/test/semear-conta'
+
+const url = process.env.TEST_DATABASE_URL
+if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
+if (!['localhost', '127.0.0.1'].includes(new URL(url).hostname)) {
+  throw new Error('TEST_DATABASE_URL precisa ser loopback (Postgres descartável)')
+}
+process.env.DATABASE_URL = url
+
+type Db = typeof import('@/lib/db')
+type Tx = Parameters<Parameters<Db['db']['transaction']>[0]>[0]
+let db: Db['db']
+let importacoes: typeof import('@/lib/entrada-importacoes')
+let schema: typeof import('@/lib/db/schema')
+
+before(async () => {
+  ;({ db } = await import('@/lib/db'))
+  importacoes = await import('@/lib/entrada-importacoes')
+  schema = await import('@/lib/db/schema')
+})
+
+after(async () => {
+  await (globalThis as { __pgPool?: { end(): Promise<void> } }).__pgPool?.end()
+})
+
+class Desfazer extends Error {}
+
+async function emTransacaoDesfeita(fn: (tx: Tx) => Promise<void>) {
+  await assert.rejects(db.transaction(async tx => { await fn(tx); throw new Desfazer() }), Desfazer)
+}
+
+const PERIODO = { de: '2026-12-02', ate: '2026-12-08' }
+
+// Conta com uma loja de origem (para a moto movida) e um aux_adm com a Entrada liberada.
+async function cenario(tx: Tx, prefixo: string, nome: string, cnpj: string) {
+  const base: Base = await semearContaBase(tx, { prefixo, nome, cnpj })
+  const origemId = await semearLoja(tx, base.grupoId, nomeDeTeste(prefixo, nome, 'Origem'))
+  const modeloId = await semearModelo(tx, nomeDeTeste(prefixo, nome, 'Modelo'))
+  const usuarioId = await semearUsuario(tx, base, { papel: 'aux_adm', rotulo: 'aux', nomeDoUsuario: 'Ana Aux' })
+  const usuario = { id: usuarioId, papel: 'aux_adm', lojaId: base.lojaId, gruposAcesso: null, contaId: base.contaId, modulosExtras: ['entrada'] }
+
+  // Uma linha de histórico por moto, como a gravação da entrada faz.
+  async function gravar(nf: string, data: string, origem: string | null) {
+    const [moto] = await tx.insert(schema.motos).values({
+      chassi: randomUUID(), modeloId, lojaId: base.lojaId, cor: 'PRETA', notaFiscalEntrada: nf,
+    }).returning({ id: schema.motos.id })
+    await tx.insert(schema.historicoEstoque).values({
+      motoId: moto.id, lojaDestinoId: base.lojaId, lojaOrigemId: origem, usuarioId, tipo: 'entrada', data: new Date(data),
+    })
+  }
+  return { base, usuario, origemId, gravar }
+}
+
+const parametros = (c: { base: Base }, lojaId: string) => ({ lojaId, ...PERIODO, contaId: c.base.contaId })
+
+test('a loja da própria Conta mostra as NFs do período: entradas novas e movidas por NF', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await cenario(tx, 'IMP654A', 'A', '11111111000191')
+    await a.gravar('9901', '2026-12-05T13:00:00.000Z', null)
+    await a.gravar('9901', '2026-12-05T13:00:00.000Z', null)
+    await a.gravar('9901', '2026-12-05T13:05:00.000Z', a.origemId)
+    const r = await importacoes.listarImportacoesDaLoja(a.usuario, parametros(a, a.base.lojaId), tx)
+    assert.deepEqual(r, {
+      importacoes: [{ nf: '9901', data: '2026-12-05T13:00:00.000Z', quemRegistrou: 'Ana Aux', entradas: 2, movidas: 1 }],
+    })
+  })
+})
+
+test('NF com gravação fora do período não aparece; a que está dentro aparece', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await cenario(tx, 'IMP654F', 'F', '11111111000191')
+    await a.gravar('9900', '2026-11-20T13:00:00.000Z', null)
+    await a.gravar('9901', '2026-12-05T13:00:00.000Z', null)
+    const r = await importacoes.listarImportacoesDaLoja(a.usuario, parametros(a, a.base.lojaId), tx)
+    assert.ok('importacoes' in r)
+    assert.deepEqual(r.importacoes.map(i => i.nf), ['9901'])
+  })
+})
+
+test('Conta B pedindo a loja da Conta A recebe "Loja não encontrada", igual a loja inexistente, sem linha', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await cenario(tx, 'IMP654X', 'X', '11111111000191')
+    const b = await cenario(tx, 'IMP654Y', 'Y', '22222222000191')
+    await a.gravar('9901', '2026-12-05T13:00:00.000Z', null)
+    const daOutraConta = await importacoes.listarImportacoesDaLoja(b.usuario, parametros(b, a.base.lojaId), tx)
+    const inexistente = await importacoes.listarImportacoesDaLoja(b.usuario, parametros(b, '00000000-0000-0000-0000-000000000000'), tx)
+    assert.deepEqual(daOutraConta, { error: 'Loja não encontrada' })
+    assert.deepEqual(daOutraConta, inexistente)
+  })
+})
+
+test('usuário sem a Entrada recebe "Sem permissão", sem linha, mesmo com a loja da própria Conta', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await cenario(tx, 'IMP654V', 'V', '11111111000191')
+    await a.gravar('9901', '2026-12-05T13:00:00.000Z', null)
+    const vendedor = { ...a.usuario, papel: 'vendedor', modulosExtras: [] }
+    const r = await importacoes.listarImportacoesDaLoja(vendedor, parametros(a, a.base.lojaId), tx)
+    assert.deepEqual(r, { error: 'Sem permissão' })
+  })
+})
+
+test('data de início depois da data de fim é recusada', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await cenario(tx, 'IMP654P', 'P', '11111111000191')
+    const r = await importacoes.listarImportacoesDaLoja(a.usuario, { lojaId: a.base.lojaId, de: '2026-12-08', ate: '2026-12-02', contaId: a.base.contaId }, tx)
+    assert.deepEqual(r, { error: 'Período inválido' })
+  })
+})
