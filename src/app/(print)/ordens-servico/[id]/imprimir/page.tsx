@@ -8,6 +8,7 @@ import { ptBR } from 'date-fns/locale'
 import { PrintTrigger } from '@/components/print-trigger'
 import { formatarCpfCnpj } from '@/lib/documento'
 import { somarItensOS } from '@/lib/os-total'
+import { diaBrt, horaBrt } from '@/lib/data-venda'
 
 const fmtR = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 
@@ -42,6 +43,7 @@ export default async function ImprimirOSPage({ params }: { params: Promise<{ id:
   const clienteTipo  = os.clienteTipo ?? os.clienteTipoExterno ?? 'fisica'
   const abertura     = format(new Date(os.dataAbertura), "dd/MM/yyyy 'às' HH:mm", { locale: ptBR })
   const geradoEm     = format(new Date(), "dd/MM/yyyy 'às' HH:mm", { locale: ptBR })
+  const previsao     = os.dataPrevisao ? new Date(os.dataPrevisao).toISOString() : null
   const pagamentosOS = pagamentosEfetivosOS(os.formaPagamento, os.pagamentos, os.valorTotal)
   const TIPO_LABEL: Record<string, string> = {
     pix: 'PIX', dinheiro: 'Dinheiro', cartao_credito: 'Cartão de Crédito',
@@ -112,9 +114,9 @@ export default async function ImprimirOSPage({ params }: { params: Promise<{ id:
             </span>
           </div>
           <p style={{ fontSize: 10, color: 'var(--muted-foreground)', marginTop: 4 }}>Abertura: {abertura}</p>
-          {os.dataPrevisao && (
+          {previsao && (
             <p style={{ fontSize: 10, color: 'var(--warning)', marginTop: 2 }}>
-              Previsão: {format(new Date(os.dataPrevisao), "dd/MM/yyyy 'às' HH:mm", { locale: ptBR })}
+              Previsão: {diaBrt(previsao)} às {horaBrt(previsao)}
             </p>
           )}
         </div>

@@ -14,7 +14,7 @@ import type { PgtoOS } from '@/lib/conciliacao-status'
 import { PAPEIS_CANCELAM_OS, motivoBloqueioCancelamento } from '@/lib/os-cancelamento'
 import { GESTORES, podeAvancarOS } from '@/lib/os-transicao'
 import { validarDocumento, isTipoPessoa } from '@/lib/documento'
-import { hojeBrt } from '@/lib/data-venda'
+import { hojeBrt, parseDateTimeInputBrt } from '@/lib/data-venda'
 import { aplicarPagamentoOS, conferirMaquininhasDaOS, totaisDosItensDaOS, type DadosPagamentoOS } from '@/lib/pagamento-os'
 import { recusaPagamentoOS } from '@/lib/os-total'
 import { CAMPOS_PAGAMENTO_OS, pagamentosParaGravar } from '@/lib/pagamentos-gravacao'
@@ -124,7 +124,7 @@ async function abrirOS(input: AbrirOSInput) {
     mecanicoId:         input.mecanicoId  || null,
     clienteId:          input.clienteId   || null,
     descricao:          input.descricao,
-    dataPrevisao:       input.dataPrevisao ? new Date(input.dataPrevisao) : null,
+    dataPrevisao:       input.dataPrevisao ? parseDateTimeInputBrt(input.dataPrevisao) : null,
     marcaExterna:       input.marcaExterna  || null,
     modeloExterno:      input.modeloExterno || null,
     km:                 input.km     || null,
@@ -198,7 +198,7 @@ async function atualizarOS(osId: string, dados: {
     diagnostico:        dados.diagnostico !== undefined ? dados.diagnostico         : undefined,
     observacoesFinais:  dados.observacoesFinais !== undefined ? dados.observacoesFinais : undefined,
     dataPrevisao:       dados.dataPrevisao !== undefined
-      ? (dados.dataPrevisao ? new Date(dados.dataPrevisao) : null) : undefined,
+      ? (dados.dataPrevisao ? parseDateTimeInputBrt(dados.dataPrevisao) : null) : undefined,
     km:                 dados.km   !== undefined ? (dados.km   || null)             : undefined,
     clienteNomeExterno: dados.clienteNomeExterno !== undefined ? (dados.clienteNomeExterno || null) : undefined,
     clienteFoneExterno: dados.clienteFoneExterno !== undefined ? (dados.clienteFoneExterno || null) : undefined,
