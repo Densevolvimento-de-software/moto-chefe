@@ -29,5 +29,6 @@ import v1_56_1 from './versoes/1.56.1'
 import v1_58_0 from './versoes/1.58.0'
 import v1_58_1 from './versoes/1.58.1'
 import v1_59_0 from './versoes/1.59.0'
+import v1_60_0 from './versoes/1.60.0'
 
-export const NOVIDADES_DA_VERSAO: readonly NovidadeDaVersao[] = [v1_36_0, v1_37_0, v1_37_1, v1_38_0, v1_38_1, v1_39_0, v1_40_0, v1_41_0, v1_41_1, v1_42_0, v1_42_1, v1_42_2, v1_43_0, v1_44_0, v1_45_0, v1_46_0, v1_49_0, v1_51_0, v1_52_0, v1_53_0, v1_54_0, v1_55_1, v1_55_2, v1_55_3, v1_56_1, v1_58_0, v1_58_1, v1_59_0]
+export const NOVIDADES_DA_VERSAO: readonly NovidadeDaVersao[] = [v1_36_0, v1_37_0, v1_37_1, v1_38_0, v1_38_1, v1_39_0, v1_40_0, v1_41_0, v1_41_1, v1_42_0, v1_42_1, v1_42_2, v1_43_0, v1_44_0, v1_45_0, v1_46_0, v1_49_0, v1_51_0, v1_52_0, v1_53_0, v1_54_0, v1_55_1, v1_55_2, v1_55_3, v1_56_1, v1_58_0, v1_58_1, v1_59_0, v1_60_0]
