@@ -1,16 +1,17 @@
 'use server'
-import { and, DrizzleQueryError, eq, notInArray, sql } from 'drizzle-orm'
+import { and, eq, notInArray, sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { grupos, motos, notasFiscaisDevolucao, vendas } from '@/lib/db/schema'
 import { getUsuarioLogado } from '@/lib/auth'
 import { registrarAcaoSensivel, registrarAcaoSensivelSemFalhar } from '@/lib/log-acoes'
 import { motivoDoErro } from '@/lib/erro-motivo'
+import { RecusaUsuario } from '@/lib/resultado-action'
 import { ehUuid } from '@/lib/uuid'
 import { diaBrt } from '@/lib/data-venda'
 import { notaSaidaDoUsuario } from '@/lib/nota-saida-do-usuario'
 import { complementoDeConfiguracao } from '@/lib/nf-saida-vendedor'
 import { acompanhar } from '@/lib/notagateway/acompanhar'
-import { ambienteDaNg, divergenciaDeAmbiente, mensagemDeErroDaNg } from '@/lib/notagateway/ambiente'
+import { ambienteDaNg, divergenciaDeAmbiente, ForaDaProducao, mensagemDeErroDaNg } from '@/lib/notagateway/ambiente'
 import { configNotaGateway, consultarNfe, enviarNfe, NfeRecusada, type ConfigNotaGateway } from '@/lib/notagateway/client'
 import {
   camposIniciais, montarNfeDevolucao, payloadDaVenda, podeDevolver, validarCampos, validarMotivo,
@@ -59,7 +60,7 @@ const ERRO_GENERICO = 'Não foi possível concluir. Tente de novo.'
 
 async function exigirPapel(acao: string): Promise<Usuario> {
   const u = await getUsuarioLogado()
-  if (!podeOperarNfSaida(u.papel)) throw new Error(`Sem permissão para ${acao} NF de devolução`)
+  if (!podeOperarNfSaida(u.papel)) throw new RecusaUsuario(`Sem permissão para ${acao} NF de devolução`)
   return u
 }
 
@@ -67,32 +68,39 @@ const idValido = (id: unknown): id is string => typeof id === 'string' && ehUuid
 
 /** A nota do usuário; id inválido, inexistente e de outra Conta recebem a mesma frase. */
 async function notaDoUsuario(usuario: Usuario, notaId: unknown) {
-  if (!idValido(notaId)) throw new Error(NAO_ACHOU_NOTA)
+  if (!idValido(notaId)) throw new RecusaUsuario(NAO_ACHOU_NOTA)
   const nota = await notaSaidaDoUsuario(usuario, notaId)
-  if (!nota) throw new Error(NAO_ACHOU_NOTA)
+  if (!nota) throw new RecusaUsuario(NAO_ACHOU_NOTA)
   return nota
 }
 
 async function devolucaoDoUsuarioOuErro(usuario: Usuario, devolucaoId: unknown): Promise<Linha> {
-  if (!idValido(devolucaoId)) throw new Error(NAO_ACHOU_DEVOLUCAO)
+  if (!idValido(devolucaoId)) throw new RecusaUsuario(NAO_ACHOU_DEVOLUCAO)
   const d = await devolucaoDoUsuario(usuario, devolucaoId)
-  if (!d) throw new Error(NAO_ACHOU_DEVOLUCAO)
+  if (!d) throw new RecusaUsuario(NAO_ACHOU_DEVOLUCAO)
   return d
 }
 
-/** Erro do banco nunca vai cru (leva SQL e parâmetros); o da Nota Gateway já vem só com as mensagens documentadas. */
+/** Começos das frases que o cliente da Nota Gateway monta só com as mensagens documentadas (client.ts); o resto do erro de lá pode ecoar dado interno. */
+const FRASES_DA_NG = ['Falha ao consultar a nota: ', 'Nota Gateway com erro interno (']
+
+/**
+ * Só chega à tela o que é nosso (RecusaUsuario), a recusa da Nota Gateway (NfeRecusada), a frase de ambiente e as
+ * frases documentadas do cliente. Qualquer outro erro (banco, pool, rede) vira a frase genérica, e o motivo vai ao log.
+ */
 function erroParaTela(err: unknown, papel: string | null): string {
-  if (err instanceof DrizzleQueryError) {
+  const conhecido = err instanceof RecusaUsuario || err instanceof ForaDaProducao || err instanceof NfeRecusada
+    || (err instanceof Error && FRASES_DA_NG.some(f => err.message.startsWith(f)))
+  if (!conhecido) {
     console.error('[nf-devolucao]', motivoDoErro(err))
     return ERRO_GENERICO
   }
-  if (!(err instanceof Error)) return ERRO_GENERICO
   return mensagemDeErroDaNg(err, papel !== null && podeOperarNfSaida(papel))
 }
 
 async function configDoGrupo(grupoId: string, papel: string): Promise<ConfigNotaGateway> {
   const cfg = await configNotaGateway(grupoId)
-  if (!cfg) throw new Error(`Emissão pelo MOVA não configurada para este grupo. ${complementoDeConfiguracao(podeConfigurarFiscal(papel))}`)
+  if (!cfg) throw new RecusaUsuario(`Emissão pelo MOVA não configurada para este grupo. ${complementoDeConfiguracao(podeConfigurarFiscal(papel))}`)
   return cfg
 }
 
@@ -255,7 +263,7 @@ export async function transmitirDevolucaoAction(notaId: string, motivo: string, 
             },
           }, tx).catch(e => {
             console.error('[nf-devolucao] o log do reenvio não gravou; o reenvio foi cancelado:', motivoDoErro(e))
-            throw new Error('Não foi possível registrar o reenvio. Tente de novo.')
+            throw new RecusaUsuario('Não foi possível registrar o reenvio. Tente de novo.')
           })
         }
         return g

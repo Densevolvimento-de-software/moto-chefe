@@ -82,7 +82,7 @@ async function cenario(payload?: unknown, ambienteDaNota: 'Homologacao' | 'Produ
 }
 
 type Rede = { posts: { id: string; [k: string]: any }[]; gets: string[]; enviados: Set<string>; opcoes: Opcoes }
-type Opcoes = { original: string; post: number; devolucao: string }
+type Opcoes = { original: string; post: number; devolucao: string; postRejeita?: boolean; originalRejeita?: boolean }
 
 /** Nota Gateway simulada no fetch: o POST guarda o corpo; a consulta da original e da devolução respondem o que `opcoes` disser. */
 function rede(c: Cenario, inicial: Partial<Opcoes> = {}): Rede {
@@ -94,6 +94,7 @@ function rede(c: Cenario, inicial: Partial<Opcoes> = {}): Rede {
     if (method === 'POST' && /^\/v2\/empresas\/[^/]+\/nf-e$/.test(endereco.pathname)) {
       const corpo = JSON.parse(String(init?.body))
       r.posts.push(corpo)
+      if (r.opcoes.postRejeita) throw new TypeError('fetch failed')
       if (r.opcoes.post >= 400) return Response.json([{ codigo: 'GW1', mensagem: 'recusada no teste' }], { status: r.opcoes.post })
       r.enviados.add(corpo.id)
       return new Response(null, { status: r.opcoes.post })
@@ -102,6 +103,7 @@ function rede(c: Cenario, inicial: Partial<Opcoes> = {}): Rede {
     if (method === 'GET' && consulta) {
       const id = decodeURIComponent(consulta[1])
       r.gets.push(id)
+      if (id === c.notaIdExterno && r.opcoes.originalRejeita) throw new TypeError('fetch failed')
       if (id === c.notaIdExterno) return Response.json({ status: r.opcoes.original, numero: '1234', serie: '1', chaveAcesso: c.chave, dataAutorizacao: '2026-12-01T12:00:00Z' })
       if (r.enviados.has(id)) {
         return Response.json({ status: r.opcoes.devolucao, numero: '9001', serie: '1', chaveAcesso: '4'.repeat(44), dataAutorizacao: '2026-12-10T12:00:00Z', linkDanfe: 'https://exemplo.invalid/danfe.pdf' })
@@ -387,4 +389,26 @@ test('descartar conta a idade do último envio, não da criação: reenvio de li
   const [l] = await linhasDaNota(f.notaId)
   assert.equal(l.status, 'Enviando')
   assert.ok(new Date(cedo.ok === false && cedo.devolucao ? cedo.devolucao.enviandoDesde : 0).getTime() > Date.now() - 60_000, 'enviandoDesde é o do reenvio')
+})
+
+test('erro de rede no POST: a linha fica Enviando e a tela recebe a frase genérica, sem o erro cru', async () => {
+  const f = await cenario()
+  logado(f.admId)
+  const r = rede(f, { postRejeita: true })
+  const res = await devolver(f.notaId)
+  assert.equal(res.ok, false)
+  assert.equal(erroDe(res), 'Não foi possível concluir. Tente de novo.')
+  assert.equal(res.ok === false && res.devolucao?.status, 'Enviando')
+  assert.equal(r.posts.length, 1)
+  assert.equal((await linhasDaNota(f.notaId))[0].status, 'Enviando')
+})
+
+test('rede cai na consulta da original: sem linha e sem POST', async () => {
+  const f = await cenario()
+  logado(f.admId)
+  const r = rede(f, { originalRejeita: true })
+  const res = await devolver(f.notaId)
+  assert.deepEqual([res.ok, erroDe(res)], [false, 'Não foi possível concluir. Tente de novo.'])
+  assert.equal(r.posts.length, 0)
+  assert.equal((await linhasDaNota(f.notaId)).length, 0)
 })
