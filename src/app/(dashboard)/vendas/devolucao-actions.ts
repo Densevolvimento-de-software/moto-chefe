@@ -1,7 +1,7 @@
 'use server'
 import { and, eq, notInArray, sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
-import { grupos, motos, notasFiscaisDevolucao, vendas } from '@/lib/db/schema'
+import { grupos, motos, notasFiscaisDevolucao, notasFiscaisSaida, vendas } from '@/lib/db/schema'
 import { getUsuarioLogado } from '@/lib/auth'
 import { registrarAcaoSensivel, registrarAcaoSensivelSemFalhar } from '@/lib/log-acoes'
 import { motivoDoErro } from '@/lib/erro-motivo'
@@ -12,7 +12,7 @@ import { notaSaidaDoUsuario } from '@/lib/nota-saida-do-usuario'
 import { complementoDeConfiguracao } from '@/lib/nf-saida-vendedor'
 import { acompanhar } from '@/lib/notagateway/acompanhar'
 import { ambienteDaNg, divergenciaDeAmbiente, ForaDaProducao, mensagemDeErroDaNg } from '@/lib/notagateway/ambiente'
-import { configNotaGateway, consultarNfe, enviarNfe, NfeRecusada, type ConfigNotaGateway } from '@/lib/notagateway/client'
+import { configNotaGateway, consultarNfe, enviarNfe, NfeRecusada, type ConfigNotaGateway, type NfeConsultada } from '@/lib/notagateway/client'
 import {
   camposIniciais, montarNfeDevolucao, payloadDaVenda, podeDevolver, validarCampos, validarMotivo,
   type CamposFiscaisTela, type NfeVendaPayload,
@@ -131,10 +131,39 @@ function desfecho(devolucao: DevolucaoResumo): ResultadoDevolucao {
   return { ok: true, devolucao }
 }
 
+/**
+ * Uma linha no log nf_devolucao com o estado atual da devolução. Lê a linha e o número da nota original do banco, e nunca
+ * falha: o que já aconteceu na Nota Gateway não pode virar erro por causa do log. `etapa` marca o que não é o envio.
+ */
+async function registrarDevolucao(usuarioId: string, devolucaoId: string, etapa?: 'consulta' | 'descarte') {
+  try {
+    const t = notasFiscaisDevolucao
+    const [l] = await db.select({ d: t, notaNumero: notasFiscaisSaida.numero }).from(t)
+      .innerJoin(notasFiscaisSaida, eq(notasFiscaisSaida.id, t.notaOriginalId)).where(eq(t.id, devolucaoId)).limit(1)
+    if (!l) return
+    await registrarAcaoSensivelSemFalhar({
+      tipo: 'nf_devolucao', usuarioId, grupoId: l.d.grupoId,
+      detalhe: {
+        origem: 'mova', ...(etapa ? { etapa } : {}), devolucaoId, notaId: l.d.notaOriginalId, notaOriginalNumero: l.notaNumero,
+        vendaId: l.d.vendaId, numeroVenda: l.d.vendaNumero, numeroNf: l.d.numero, ambiente: l.d.ambiente,
+        status: l.d.status, motivoStatus: l.d.motivoStatus,
+      },
+    })
+  } catch (e) {
+    console.error('[log-acoes] falha ao registrar nf_devolucao:', motivoDoErro(e))
+  }
+}
+
+/** Grava o que a Nota Gateway disse. A devolução que passa a Autorizada ganha a sua linha no log (só na troca de status). */
+async function aplicarConsultada(l: Pick<Linha, 'id' | 'status'>, n: NfeConsultada, usuarioId: string) {
+  await aplicarRetornoDevolucao(db, l.id, n)
+  if (n.status === 'Autorizada' && l.status !== 'Autorizada') await registrarDevolucao(usuarioId, l.id, 'consulta')
+}
+
 /** Consulta a Nota Gateway pelo id da devolução e grava o que ela disser. */
-async function reconsultar(l: Linha, cfg: ConfigNotaGateway, opcoes: { estrito?: boolean } = {}) {
+async function reconsultar(l: Linha, cfg: ConfigNotaGateway, usuarioId: string, opcoes: { estrito?: boolean } = {}) {
   const n = await consultarNfe(cfg, l.idExterno, opcoes)
-  if (n) await aplicarRetornoDevolucao(db, l.id, n)
+  if (n) await aplicarConsultada(l, n, usuarioId)
   return n
 }
 
@@ -220,7 +249,7 @@ export async function transmitirDevolucaoAction(notaId: string, motivo: string, 
     const viva = await devolucaoViva(nota.id, nota.ambiente)
     if (viva) {
       if (ehFinal(viva.status)) return { ok: false, error: JA_EXISTE, devolucao: resumoDe(viva) }
-      await reconsultar(viva, cfg)
+      await reconsultar(viva, cfg, usuario.id)
       return desfecho(await resumoPorId(viva.id))
     }
     // Tentativa descartada que aparece depois na Nota Gateway volta a valer: emitir outra seria a segunda devolução.
@@ -228,7 +257,7 @@ export async function transmitirDevolucaoAction(notaId: string, motivo: string, 
       eq(notasFiscaisDevolucao.notaOriginalId, nota.id), eq(notasFiscaisDevolucao.ambiente, nota.ambiente), eq(notasFiscaisDevolucao.status, 'Descartada')))
     for (const d of descartadas) {
       // Estrito: só o "não encontrada" da Nota Gateway prova que a tentativa não chegou; um 404 solto não.
-      if (await reconsultar(d, cfg, { estrito: true })) return desfecho(await resumoPorId(d.id))
+      if (await reconsultar(d, cfg, usuario.id, { estrito: true })) return desfecho(await resumoPorId(d.id))
     }
 
     // A original tem de seguir valendo na Nota Gateway: cancelada lá, não há o que devolver.
@@ -256,7 +285,7 @@ export async function transmitirDevolucaoAction(notaId: string, motivo: string, 
         // Reenvio de uma recusa que lá ainda está recusada: segue. Se lá a nota já não está recusada (um Negada velho
         // pode ter coberto o Enviando enquanto o POST real autorizava), vale o que a Nota Gateway diz, e não há POST.
         if (ehRecusada(conhecida.status)) break
-        await aplicarRetornoDevolucao(db, escolha.reenvia.id, conhecida)
+        await aplicarConsultada(escolha.reenvia, conhecida, usuario.id)
         return desfecho(await resumoPorId(escolha.reenvia.id))
       }
       // Id novo que a Nota Gateway já conhece (bancos que dividem a conta dela): não se reusa, passa para o próximo.
@@ -298,15 +327,8 @@ export async function transmitirDevolucaoAction(notaId: string, motivo: string, 
     devolucaoId = gravada.id
 
     const registrar = async () => {
-      const r = await resumoPorId(gravada.id)
-      await registrarAcaoSensivelSemFalhar({
-        tipo: 'nf_devolucao', usuarioId: usuario.id, grupoId: nota.grupoId,
-        detalhe: {
-          origem: 'mova', devolucaoId: gravada.id, notaId: nota.id, notaOriginalNumero: nota.numero, vendaId: nota.vendaId,
-          numeroVenda: nota.vendaNumero, numeroNf: r.numero, ambiente, status: r.status, motivoStatus: r.motivoStatus,
-        },
-      })
-      return r
+      await registrarDevolucao(usuario.id, gravada.id)
+      return resumoPorId(gravada.id)
     }
 
     try {
@@ -345,7 +367,7 @@ export async function consultarDevolucaoAction(devolucaoId: string): Promise<Res
     const cfg = await configDoGrupo(d.grupoId, usuario.papel)
     const divergencia = divergenciaDeAmbiente(d.ambiente, cfg.ambiente, 'consultá-la')
     if (divergencia) return { ok: false, error: divergencia, devolucao: resumoDe(d) }
-    await reconsultar(d, cfg)
+    await reconsultar(d, cfg, usuario.id)
     return { ok: true, devolucao: await resumoPorId(d.id) }
   } catch (err) {
     return { ok: false, error: erroParaTela(err, papel) }
@@ -369,7 +391,7 @@ export async function descartarDevolucaoAction(devolucaoId: string): Promise<Res
     // Consultar com a configuração de outro ambiente pode dar um "não encontrada" falso.
     const divergencia = divergenciaDeAmbiente(d.ambiente, cfg.ambiente, 'descartá-la')
     if (divergencia) return { ok: false, error: divergencia, devolucao: resumoDe(d) }
-    if (await reconsultar(d, cfg, { estrito: true })) {
+    if (await reconsultar(d, cfg, usuario.id, { estrito: true })) {
       return { ok: false, error: 'A Nota Gateway tem esta devolução: nada foi descartado, e o status foi atualizado', devolucao: await resumoPorId(d.id) }
     }
     const t = notasFiscaisDevolucao
@@ -381,6 +403,7 @@ export async function descartarDevolucaoAction(devolucaoId: string): Promise<Res
     if (!descartada.length) {
       return { ok: false, error: 'A devolução mudou de status enquanto era conferida — consulte de novo', devolucao: await resumoPorId(d.id) }
     }
+    await registrarDevolucao(usuario.id, d.id, 'descarte')
     return { ok: true, devolucao: await resumoPorId(d.id) }
   } catch (err) {
     return { ok: false, error: erroParaTela(err, papel) }

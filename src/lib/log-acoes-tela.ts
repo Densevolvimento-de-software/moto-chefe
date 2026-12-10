@@ -159,6 +159,7 @@ export function resumoDoEvento(e: EventoLog): string {
     case 'nf_devolucao': {
       const partes = [`Devolução da NF ${v('notaOriginalNumero')} da venda #${v('numeroVenda')}`]
       if (d.etapa === 'reenvio') partes.push(`reenvio após ${v('statusAnterior')}`)
+      else if (d.etapa === 'descarte') partes.push('tentativa descartada')
       else {
         if (d.numeroNf) partes.push(`NF ${d.numeroNf}`)
         if (d.status) partes.push(String(d.status))

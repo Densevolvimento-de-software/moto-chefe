@@ -443,3 +443,34 @@ test('id novo que a Nota Gateway já conhece não se reusa: o POST sai com o pr�
   assert.equal(r.posts[0].id, `mova-homolog-dev-${f.vendaNumero}-2`)
   assert.equal((await linhasDaNota(f.notaId))[0].id_externo, `mova-homolog-dev-${f.vendaNumero}-2`)
 })
+
+test('log: o descarte e a primeira consulta que acha Autorizada ganham linha; consultar de novo não repete', async () => {
+  const f = await cenario()
+  logado(f.admId)
+  const r = rede(f, { post: 500 })
+  await devolver(f.notaId)
+  const [d] = await linhasDaNota(f.notaId)
+  const etapas = async () => (await logs(f.grupoId)).map(l => l.detalhe.etapa ?? 'envio').sort()
+  assert.deepEqual(await etapas(), [], 'o 500 não registra: a linha só ficou Enviando')
+
+  r.enviados.add(d.id_externo)
+  assert.equal((await actions.consultarDevolucaoAction(d.id)).ok, true)
+  assert.deepEqual(await etapas(), ['consulta'])
+  const consulta = (await logs(f.grupoId))[0].detalhe
+  assert.deepEqual([consulta.status, consulta.numeroNf, consulta.notaOriginalNumero, consulta.origem], ['Autorizada', '9001', '1234', 'mova'])
+  await actions.consultarDevolucaoAction(d.id)
+  assert.deepEqual(await etapas(), ['consulta'], 'sem troca de status, sem nova linha')
+
+  // Descarte: de outra devolução (outra venda), com o autor no log.
+  const g = await cenario()
+  logado(g.admId)
+  const rg = rede(g, { post: 500 })
+  await devolver(g.notaId)
+  const [dg] = await linhasDaNota(g.notaId)
+  await db.execute(sql`update notas_fiscais_devolucao set atualizado_em = now() - interval '20 minutes' where id = ${dg.id}`)
+  assert.equal((await actions.descartarDevolucaoAction(dg.id)).ok, true)
+  const log = (await execRows(sql`select usuario_id, detalhe from log_acoes where tipo = 'nf_devolucao' and grupo_id = ${g.grupoId}`))
+  assert.equal(log.length, 1)
+  assert.deepEqual([log[0].usuario_id, log[0].detalhe.etapa, log[0].detalhe.status], [g.admId, 'descarte', 'Descartada'])
+  assert.equal(rg.posts.length, 1)
+})
