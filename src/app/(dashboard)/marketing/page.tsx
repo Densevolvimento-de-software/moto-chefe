@@ -18,6 +18,7 @@ import { VendasOrigemTab } from './components/vendas-origem-tab'
 import { Megaphone, RefreshCw, AlertTriangle, TriangleAlert, ExternalLink, Settings2 } from 'lucide-react'
 import { format } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
+import { diaEHoraBrt } from '@/lib/data-venda'
 
 const fmtBRL = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 })
 const fmtBRLc = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
@@ -124,7 +125,7 @@ export default async function MarketingPage({ searchParams }: { searchParams: Pr
         <div className="flex items-center gap-3">
           {ultimaSync && (
             <span className="text-xs text-muted-foreground">
-              Atualizado {format(new Date(ultimaSync), "dd/MM 'às' HH:mm", { locale: ptBR })}
+              Atualizado {diaEHoraBrt(ultimaSync)}
             </span>
           )}
           <Link href="/admin/canais" className="inline-flex items-center gap-1.5 rounded-md border px-3 h-9 text-sm hover:bg-muted">

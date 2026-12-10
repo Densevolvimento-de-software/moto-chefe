@@ -8,6 +8,7 @@ import { ptBR } from 'date-fns/locale'
 import { PrintTrigger } from '@/components/print-trigger'
 import { formatarCpfCnpj } from '@/lib/documento'
 import { somarItensOS } from '@/lib/os-total'
+import { dataEAsHoraBrt } from '@/lib/data-venda'
 
 const fmtR = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 
@@ -40,8 +41,8 @@ export default async function ImprimirOSPage({ params }: { params: Promise<{ id:
   // OS traz os campos "externos". OS para empresa sai com CNPJ no papel.
   const clienteDoc   = os.clienteDoc ?? os.clienteDocExterno ?? null
   const clienteTipo  = os.clienteTipo ?? os.clienteTipoExterno ?? 'fisica'
-  const abertura     = format(new Date(os.dataAbertura), "dd/MM/yyyy 'às' HH:mm", { locale: ptBR })
-  const geradoEm     = format(new Date(), "dd/MM/yyyy 'às' HH:mm", { locale: ptBR })
+  const abertura     = dataEAsHoraBrt(os.dataAbertura)
+  const geradoEm     = dataEAsHoraBrt(new Date())
   const pagamentosOS = pagamentosEfetivosOS(os.formaPagamento, os.pagamentos, os.valorTotal)
   const TIPO_LABEL: Record<string, string> = {
     pix: 'PIX', dinheiro: 'Dinheiro', cartao_credito: 'Cartão de Crédito',

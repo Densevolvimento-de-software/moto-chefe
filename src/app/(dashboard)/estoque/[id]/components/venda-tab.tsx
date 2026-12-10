@@ -1,11 +1,10 @@
 import { db } from '@/lib/db'
 import { vendas, pedidosVenda, usuarios } from '@/lib/db/schema'
 import { eq, desc } from 'drizzle-orm'
-import { format } from 'date-fns'
-import { ptBR } from 'date-fns/locale'
 import { DanfeButton } from './danfe-button'
 import { rotuloDocumento } from '@/lib/documento'
 import { vendasComCertificadoBateria } from '@/lib/queries/certificado-bateria'
+import { dataEHoraBrt } from '@/lib/data-venda'
 
 const formatCurrency = (v: string | number) =>
   Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
@@ -70,7 +69,7 @@ export async function VendaTab({ motoId, papel }: { motoId: string; papel: strin
           <p className="font-semibold text-foreground">Pedido de Venda</p>
           <div className="grid grid-cols-2 gap-1 text-muted-foreground">
             <p>Status: <span className="font-medium text-foreground">{pedido.status}</span></p>
-            <p>Data: <span className="text-foreground">{pedido.dataPedido ? format(new Date(pedido.dataPedido), "dd/MM/yyyy HH:mm", { locale: ptBR }) : '—'}</span></p>
+            <p>Data: <span className="text-foreground">{pedido.dataPedido ? dataEHoraBrt(pedido.dataPedido) : '—'}</span></p>
           </div>
         </div>
       )}
@@ -82,7 +81,7 @@ export async function VendaTab({ motoId, papel }: { motoId: string; papel: strin
           <div className="space-y-1.5">
             <p className="font-semibold text-foreground">Venda</p>
             <div className="grid grid-cols-2 gap-1.5 text-muted-foreground">
-              <p>Data: <span className="text-foreground">{format(new Date(venda.dataVenda), "dd/MM/yyyy HH:mm", { locale: ptBR })}</span></p>
+              <p>Data: <span className="text-foreground">{dataEHoraBrt(venda.dataVenda)}</span></p>
               <p>Vendedor: <span className="text-foreground">{venda.vendedorNome}</span></p>
               <p className="flex items-center gap-2 flex-wrap">
                 NF Saída: <span className="text-foreground">{venda.notaFiscalSaida ?? '—'}</span>

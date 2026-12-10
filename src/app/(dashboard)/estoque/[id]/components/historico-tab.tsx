@@ -1,7 +1,6 @@
 // src/app/(dashboard)/estoque/[id]/components/historico-tab.tsx
 import { buscarHistoricoMoto } from '@/lib/queries/motos'
-import { format } from 'date-fns'
-import { ptBR } from 'date-fns/locale'
+import { dataEHoraBrt } from '@/lib/data-venda'
 import { FileText } from 'lucide-react'
 import { rotuloDoStatus } from '@/lib/status-moto'
 
@@ -51,7 +50,7 @@ export async function HistoricoTab({ motoId, notaFiscalEntrada }: Props) {
             <p className="text-xs text-muted-foreground">por {h.usuarioNome ?? 'Usuário removido'}</p>
           </div>
           <span className="text-xs text-muted-foreground whitespace-nowrap ml-4">
-            {h.data ? format(new Date(h.data), "dd/MM/yy HH:mm", { locale: ptBR }) : '—'}
+            {h.data ? dataEHoraBrt(h.data) : '—'}
           </span>
         </div>
       ))}
