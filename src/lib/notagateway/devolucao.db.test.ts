@@ -12,13 +12,23 @@ if (!['localhost', '127.0.0.1'].includes(new URL(url).hostname)) {
   throw new Error('TEST_DATABASE_URL precisa ser loopback (Postgres descartável)')
 }
 process.env.DATABASE_URL = url
+// Chave descartável só para o cifrar() da credencial da NG no teste da faixa.
+process.env.CERT_MASTER_KEY ??= 'a'.repeat(64)
 
 type Db = typeof import('@/lib/db')
 type Tx = Parameters<Parameters<Db['db']['transaction']>[0]>[0]
+type Banco = typeof import('@/lib/notagateway/devolucao-banco')
+type DepsFaixa = import('@/lib/notagateway/inutilizar-faixa').DependenciasFaixa
 let db: Db['db']
+let bd: Banco
+let mf: typeof import('@/lib/notagateway/inutilizar-faixa')
+let mi: typeof import('@/lib/notagateway/inutilizar')
 
 before(async () => {
   ;({ db } = await import('@/lib/db'))
+  bd = await import('@/lib/notagateway/devolucao-banco')
+  mf = await import('@/lib/notagateway/inutilizar-faixa')
+  mi = await import('@/lib/notagateway/inutilizar')
 })
 
 after(async () => {
@@ -39,7 +49,9 @@ async function semearConta(tx: Tx, nome: string, cnpj: string) {
   const vendId = await semearUsuario(tx, base, { papel: 'vendedor', rotulo: 'vend' })
   const [modelo] = await linhas(tx, sql`insert into modelos (marca, modelo, categoria, potencia_w, motor, velocidade_max)
     values ('M', ${'NFDEV' + nome}, 'autopropelido', '1000', 'hub', '32') returning id`)
-  return { grupoId: base.grupoId, lojaId: base.lojaId, vendId, modeloId: modelo.id as string }
+  const socioId = await semearUsuario(tx, base, { papel: 'admin_socio', rotulo: 'socio' })
+  const socio = { id: socioId, papel: 'admin_socio', lojaId: base.lojaId, gruposAcesso: null, contaId: base.contaId }
+  return { grupoId: base.grupoId, lojaId: base.lojaId, contaId: base.contaId, vendId, socio, modeloId: modelo.id as string }
 }
 
 async function semearVenda(tx: Tx, c: Awaited<ReturnType<typeof semearConta>>, chassi: string) {
@@ -59,12 +71,12 @@ async function semearNota(tx: Tx, venda: { id: string, numero: number }, grupoId
 
 function inserirDevolucao(tx: Tx, o: {
   notaId: string, grupoId: string, vendaId: string | null, vendaNumero: number, idExterno: string, ambiente: string, status: string,
-  chassi?: string | null,
+  chassi?: string | null, numero?: string | null, serie?: string | null,
 }) {
   return tx.execute(sql`insert into notas_fiscais_devolucao
-      (nota_original_id, grupo_id, venda_id, venda_numero, cliente_nome, chassi, id_externo, ambiente, status, motivo, payload)
+      (nota_original_id, grupo_id, venda_id, venda_numero, cliente_nome, chassi, id_externo, ambiente, status, numero, serie, motivo, payload)
     values (${o.notaId}, ${o.grupoId}, ${o.vendaId}, ${o.vendaNumero}, 'Cliente', ${o.chassi ?? null}, ${o.idExterno}, ${o.ambiente}, ${o.status},
-      'devolução do cliente', '{}'::jsonb)`)
+      ${o.numero ?? null}, ${o.serie ?? null}, 'devolução do cliente', '{}'::jsonb)`)
 }
 
 test('uma devolução viva por nota e ambiente', async () => {
@@ -122,5 +134,177 @@ test('a devolução sobrevive à venda', async () => {
     assert.equal(d.venda_numero, venda.numero)
     assert.equal(d.cliente_nome, 'Cliente')
     assert.equal(d.chassi, 'NFDEVSOBREV')
+  })
+})
+
+// --- Gravação (devolucao-banco.ts, #task 3) ---
+
+type ContaSemeada = Awaited<ReturnType<typeof semearConta>>
+
+/** Conta com uma venda, a NF de saída autorizada e os dados que a gravação da devolução pede. */
+async function semearParaDevolver(tx: Tx, nome: string, cnpj: string, chassi: string) {
+  const conta = await semearConta(tx, nome, cnpj)
+  const venda = await semearVenda(tx, conta, chassi)
+  const nota = await semearNota(tx, venda, conta.grupoId, `NFDEV-ORIG-${chassi}`, 'Autorizada')
+  const entrada = (extra: Partial<Parameters<Banco['gravarDevolucao']>[1]> = {}): Parameters<Banco['gravarDevolucao']>[1] => ({
+    notaOriginalId: nota, grupoId: conta.grupoId, vendaId: venda.id, vendaNumero: venda.numero, clienteNome: 'Cliente', chassi,
+    ambiente: 'Producao', motivo: 'devolução do cliente', emitidaPor: conta.vendId,
+    montar: idExterno => ({ idExterno }), ...extra,
+  })
+  return { conta, venda, nota, entrada }
+}
+
+const devolucaoPorId = async (tx: Tx, id: string) => (await linhas(tx, sql`select * from notas_fiscais_devolucao where id = ${id}`))[0]
+
+test('segunda devolução viva é barrada', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const { nota, entrada } = await semearParaDevolver(tx, 'V', '00000000230011', 'NFDEVBARRA')
+    const primeira = await bd.gravarDevolucao(tx, entrada())
+    assert.deepEqual(primeira.payload, { idExterno: primeira.idExterno })
+    await assert.rejects(bd.gravarDevolucao(tx, entrada()), (e: unknown) => e instanceof bd.DevolucaoJaExiste && e.message === 'Já existe uma devolução desta nota')
+    // O savepoint segurou a recusa: a transação segue de pé e só a primeira linha existe.
+    const [r] = await linhas(tx, sql`select count(*)::int as n from notas_fiscais_devolucao where nota_original_id = ${nota}`)
+    assert.equal(r.n, 1)
+  })
+})
+
+test('recusada comum reenvia o mesmo id; denegada ganha id novo', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const { venda, entrada } = await semearParaDevolver(tx, 'R', '00000000230012', 'NFDEVREENVIA')
+    const primeira = await bd.gravarDevolucao(tx, entrada())
+    assert.equal(primeira.idExterno, `mova-dev-${venda.numero}-1`)
+
+    // 539: recusa comum, volta a Enviando na mesma linha, com o motivo e o payload novos e o resultado anterior limpo.
+    await tx.execute(sql`update notas_fiscais_devolucao set status = 'Negada', motivo_status = '539 - Duplicidade de NF-e', numero = '77', serie = '1',
+      chave = 'C', protocolo = 'P', link_danfe = 'D', link_xml = 'X', data_autorizacao = now() where id = ${primeira.id}`)
+    const reenvio = await bd.gravarDevolucao(tx, entrada({ motivo: 'motivo corrigido', montar: id => ({ id, v: 2 }) }))
+    assert.equal(reenvio.id, primeira.id)
+    assert.equal(reenvio.idExterno, primeira.idExterno)
+    const l = await devolucaoPorId(tx, primeira.id)
+    assert.equal(l.status, 'Enviando')
+    assert.equal(l.motivo, 'motivo corrigido')
+    assert.deepEqual(l.payload, { id: primeira.idExterno, v: 2 })
+    assert.deepEqual([l.motivo_status, l.numero, l.serie, l.chave, l.protocolo, l.link_danfe, l.link_xml, l.data_autorizacao], Array(8).fill(null))
+
+    // 302: denegada, o número fica na SEFAZ; id novo, linha nova.
+    await tx.execute(sql`update notas_fiscais_devolucao set status = 'Negada', motivo_status = '302 - Irregularidade fiscal do destinatário' where id = ${primeira.id}`)
+    const nova = await bd.gravarDevolucao(tx, entrada())
+    assert.notEqual(nova.id, primeira.id)
+    assert.equal(nova.idExterno, `mova-dev-${venda.numero}-2`)
+    const [r] = await linhas(tx, sql`select count(*)::int as n from notas_fiscais_devolucao where venda_numero = ${venda.numero}`)
+    assert.equal(r.n, 2)
+  })
+})
+
+test('o reenvio só vale para a linha ainda recusada (a outra aba não reenvia de novo)', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const { entrada } = await semearParaDevolver(tx, 'G', '00000000230013', 'NFDEVGUARDA')
+    const primeira = await bd.gravarDevolucao(tx, entrada())
+    await tx.execute(sql`update notas_fiscais_devolucao set status = 'Negada', motivo_status = '539 - Duplicidade' where id = ${primeira.id}`)
+    await bd.gravarDevolucao(tx, entrada())
+    // A linha já voltou a Enviando: nova gravação não é reenvio (id novo) e esbarra na devolução viva.
+    await assert.rejects(bd.gravarDevolucao(tx, entrada()), bd.DevolucaoJaExiste)
+  })
+})
+
+test('Conta B não acha devolução da Conta A', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await semearParaDevolver(tx, 'A', '00000000230021', 'NFDEVISOLA')
+    const b = await semearConta(tx, 'B', '00000000230022')
+    const gravada = await bd.gravarDevolucao(tx, a.entrada())
+
+    assert.equal((await bd.devolucaoDoUsuario(a.conta.socio, gravada.id, tx))?.id, gravada.id)
+    const deB = await bd.devolucaoDoUsuario(b.socio, gravada.id, tx)
+    const inexistente = await bd.devolucaoDoUsuario(b.socio, '00000000-0000-0000-0000-000000000000', tx)
+    assert.equal(deB, null)
+    assert.equal(inexistente, null)
+    // O vendedor da Conta B também não.
+    assert.equal(await bd.devolucaoDoUsuario({ papel: 'vendedor', lojaId: b.lojaId, gruposAcesso: null, contaId: b.contaId }, gravada.id, tx), null)
+  })
+})
+
+test('admin acha a devolução de venda apagada', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const { conta, venda, entrada } = await semearParaDevolver(tx, 'D', '00000000230031', 'NFDEVAPAGADA')
+    const gravada = await bd.gravarDevolucao(tx, entrada())
+    await tx.execute(sql`delete from vendas where id = ${venda.id}`)
+    assert.equal((await devolucaoPorId(tx, gravada.id)).venda_id, null)
+
+    const admin = { papel: 'admin_geral', lojaId: null, gruposAcesso: null, contaId: null }
+    assert.equal((await bd.devolucaoDoUsuario(admin, gravada.id, tx))?.id, gravada.id)
+    // O sócio da própria Conta também: a nota original guarda o grupo.
+    assert.equal((await bd.devolucaoDoUsuario(conta.socio, gravada.id, tx))?.id, gravada.id)
+    const outra = await semearConta(tx, 'O', '00000000230032')
+    assert.equal(await bd.devolucaoDoUsuario(outra.socio, gravada.id, tx), null)
+  })
+})
+
+test('devolucoesDaNota lista só as devoluções da nota', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await semearParaDevolver(tx, 'L', '00000000230041', 'NFDEVLISTA1')
+    const b = await semearParaDevolver(tx, 'M', '00000000230042', 'NFDEVLISTA2')
+    const da = await bd.gravarDevolucao(tx, a.entrada())
+    await bd.gravarDevolucao(tx, b.entrada())
+    assert.deepEqual((await bd.devolucoesDaNota(tx, a.nota)).map(l => l.id), [da.id])
+  })
+})
+
+test('retorno grava número e chave sem mexer na venda', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const { venda, entrada } = await semearParaDevolver(tx, 'T', '00000000230051', 'NFDEVRETORNO')
+    await tx.execute(sql`update vendas set nota_fiscal_saida = '555' where id = ${venda.id}`)
+    const estado = async () => (await linhas(tx, sql`select v.nota_fiscal_saida, m.disponibilidade, m.status, p.status as pedido
+      from vendas v join motos m on m.id = v.moto_id join pedidos_venda p on p.id = v.pedido_venda_id where v.id = ${venda.id}`))[0]
+    const antes = await estado()
+    const gravada = await bd.gravarDevolucao(tx, entrada())
+
+    await bd.aplicarRetornoDevolucao(tx, gravada.id, {
+      status: 'Autorizada', motivoStatus: null, statusSefaz: '100 - Autorizado o uso da NF-e', numero: '901', serie: '1',
+      chave: '3'.repeat(44), protocolo: 'PROT-1', linkDanfe: 'https://exemplo.invalid/danfe', linkXml: 'https://exemplo.invalid/xml',
+      dataAutorizacao: '2026-12-01T15:00:00.000Z', dataUltimaAlteracao: null,
+    })
+    const l = await devolucaoPorId(tx, gravada.id)
+    assert.deepEqual([l.status, l.numero, l.serie, l.chave, l.protocolo], ['Autorizada', '901', '1', '3'.repeat(44), 'PROT-1'])
+    assert.equal(new Date(l.data_autorizacao).toISOString(), '2026-12-01T15:00:00.000Z')
+    assert.deepEqual(await estado(), antes)
+
+    // Resposta sem data não apaga a data gravada.
+    await bd.aplicarRetornoDevolucao(tx, gravada.id, {
+      status: 'Autorizada', motivoStatus: null, statusSefaz: null, numero: '901', serie: '1', chave: '3'.repeat(44), protocolo: 'PROT-1',
+      linkDanfe: null, linkXml: null, dataAutorizacao: null, dataUltimaAlteracao: null,
+    })
+    assert.equal(new Date((await devolucaoPorId(tx, gravada.id)).data_autorizacao).toISOString(), '2026-12-01T15:00:00.000Z')
+    assert.deepEqual(await estado(), antes)
+  })
+})
+
+test('número de devolução autorizada aparece no aviso da faixa', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const { cifrar } = await import('@/lib/cripto')
+    const a = await semearParaDevolver(tx, 'F', '00000000230061', 'NFDEVFAIXA')
+    const b = await semearParaDevolver(tx, 'FB', '00000000230062', 'NFDEVFAIXB')
+    for (const g of [a.conta.grupoId, b.conta.grupoId]) {
+      await tx.execute(sql`insert into notagateway_config (grupo_id, token, empresa_id, ambiente) values (${g}, ${cifrar('tok-cifrado')}, 'emp-1', 'Homologacao')`)
+    }
+    // Notas originais sem venda: a nota viva única por venda não deixa várias na mesma venda.
+    const origem = async (n: string) => (await linhas(tx, sql`insert into notas_fiscais_saida (venda_id, venda_numero, grupo_id, id_externo, ambiente, status, payload)
+      values (null, ${a.venda.numero}, ${a.conta.grupoId}, ${`NFDEV-FAIXA-${n}`}, 'Producao', 'Autorizada', '{}'::jsonb) returning id`))[0].id as string
+    const base = { grupoId: a.conta.grupoId, vendaId: a.venda.id, vendaNumero: a.venda.numero, serie: '1' }
+    // Conta no aviso: autorizada na faixa, no grupo e no ambiente.
+    await inserirDevolucao(tx, { ...base, notaId: await origem('17'), idExterno: 'NFDEV-F17', ambiente: 'Homologacao', status: 'Autorizada', numero: '17' })
+    // Fora do aviso: recusada comum (número livre), produção, fora da faixa e série diferente.
+    await inserirDevolucao(tx, { ...base, notaId: await origem('19'), idExterno: 'NFDEV-F19', ambiente: 'Homologacao', status: 'Negada', numero: '19' })
+    await inserirDevolucao(tx, { ...base, notaId: await origem('20'), idExterno: 'NFDEV-F20', ambiente: 'Producao', status: 'Autorizada', numero: '20' })
+    await inserirDevolucao(tx, { ...base, notaId: await origem('30'), idExterno: 'NFDEV-F30', ambiente: 'Homologacao', status: 'Autorizada', numero: '30' })
+    await inserirDevolucao(tx, { ...base, notaId: await origem('21'), idExterno: 'NFDEV-F21', ambiente: 'Homologacao', status: 'Autorizada', numero: '21', serie: '2' })
+    // Devolução de outro grupo, mesmo número e ambiente: não aparece.
+    const notaB = await semearNota(tx, b.venda, b.conta.grupoId, 'NFDEV-FAIXA-B', 'Autorizada')
+    await inserirDevolucao(tx, { notaId: notaB, grupoId: b.conta.grupoId, vendaId: b.venda.id, vendaNumero: b.venda.numero, idExterno: 'NFDEV-F18B', ambiente: 'Homologacao', status: 'Autorizada', numero: '18', serie: '1' })
+
+    const deps: DepsFaixa = { exec: tx, enviar: async () => {}, vercelEnv: undefined, config: mi.configDoAmbiente, empresa: async () => ({ serie: '1', uf: 'MG' }) }
+    const r = await mf.conferirFaixa(a.conta.socio, a.conta.grupoId,
+      { ambiente: 'Homologacao', numeroInicial: '16', numeroFinal: '24', justificativa: 'Quebra na sequência da numeração' }, deps)
+    assert.ok(r.ok)
+    assert.deepEqual(r.conflitos.numerosDeNotas, [17])
   })
 })
