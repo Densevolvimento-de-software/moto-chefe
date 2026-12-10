@@ -286,8 +286,7 @@ export function montarNfeDevolucao(d: {
     finalidade: 'DevolucaoMercadoria',
     consumidorFinal: venda.consumidorFinal,
     enviarPorEmail: enviarPorEmailAoCliente(d.ambiente, venda.cliente.email),
-    // Nomes da API para "sem pagamento" e a forma da lista nfeReferenciada não estão fechados na documentação:
-    // a homologação confirma os dois.
+    // Nomes da API para "sem pagamento" e a forma de nfeReferenciada não estão na documentação: ver docs/fiscal/ng-nf-devolucao.md.
     nfeReferenciada: [{ chaveAcesso: original.chave }],
     pedido: {
       presencaConsumidor: venda.pedido.presencaConsumidor,

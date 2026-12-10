@@ -42,7 +42,7 @@ O exemplo #3 (devolução) não tem bloco `pedido`: a NG não mostra forma de pa
 3. **`pedido.pagamento` sem `tipo`**: confirmar se a NG aceita sem `PagamentoAVista`/`PagamentoAPrazo`.
 4. **`pedido.presencaConsumidor` x `indicadorPresencaConsumidor`**: confirmar qual chave a NG lê, pelo `indPres` do XML.
 5. **`tipoOperacao: 'Entrada'` → `tpNF=0`**: a NG não diz o mapeamento; conferir no XML gerado (MOC p. 9: "0=Entrada").
-6. **`enviarPorEmail: false`**: a NG não diz nada sobre devolução (o exemplo usa `true`). Efeito a confirmar: a nota não deve sair por e-mail ao cliente.
+6. **`enviarPorEmail`**: a NG não diz nada sobre devolução (o exemplo usa `true`). Decidido em 10/12/2026 (Luis, #706): a devolução segue a venda, `enviarPorEmail` só em produção e com e-mail do cliente (`enviarPorEmailAoCliente`, `payload.ts`). Homologação nunca envia.
 
 ## Risco no código (não depende da NG)
 
@@ -53,10 +53,14 @@ O exemplo #3 (devolução) não tem bloco `pedido`: a NG não mostra forma de pa
 
 - Se a NG exige `pedido` numa devolução (o exemplo #3 não manda).
 - Valor de `formas.valor` para "sem pagamento" (o código manda `0`).
-- Se `enviarPorEmail: false` tem algum efeito específico na devolução.
+- Se a NG aceita `enviarPorEmail: true` na devolução de produção (o código passa a mandar, #706; confirmar na primeira devolução real).
 - Se o mapeamento `tipoOperacao` x `tpNF` e `finalidade` x `finNFe` é feito pela NG ou exige algum campo a mais.
 
 ## Onde vive no MOVA
 
 - `src/lib/notagateway/devolucao.ts` (branch `feature/nf-devolucao-2-montagem`): `montarNfeDevolucao` (tipoOperacao, finalidade, nfeReferenciada, pedido.pagamento, enviarPorEmail), `validarCampos` (CFOP), `idExternoDevolucao`.
 - O comentário sobre "sem pagamento" e `nfeReferenciada` no `montarNfeDevolucao` aponta esta mesma dúvida; esta página é a referência para resolver.
+
+## Partilha do DIFAL na devolução
+
+Quando a devolução leva DIFAL (um campo digitado preenchido), o `icms` sai com `percentualPartilhaInterestadualDifal: 100`, como a venda (`camposDifalIcms`, `difal.ts`, `PARTILHA_DESTINO_DIFAL`). O campo não é digitado: a tela e o pedido forjado não o alteram (`validarCampos` lê só os campos do DIFAL). Fonte: a mesma de `ng-difal.md` (suporte da NG e JSON de nota consultada; não está no manual). Decisão do Luis em 10/12/2026 (#706).
