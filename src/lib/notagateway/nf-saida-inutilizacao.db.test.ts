@@ -1186,3 +1186,91 @@ test('isolamento: aviso com id da Conta A e grupo/empresa da B no corpo muda só
     assert.deepEqual(escrito(), linhasDoAviso('situação: autorizada'))
   })
 })
+
+// Devolução (#706): a NF de devolução é nota de entrada na série do emitente e ocupa o número como a nota de saída.
+let cnpjSeq = 700000
+const cnpjNovo = () => `00000000${++cnpjSeq}`
+const MENSAGEM_NUMERO = (n: string) => `O número ${n} está em outra nota deste grupo (autorizada, cancelada, denegada ou em andamento). Não há o que inutilizar.`
+
+async function semearDevolucao(tx: Tx, origemId: string, grupoId: string, vendaNumero: number,
+  { status = 'Autorizada', numero = '77', serie = '1', ambiente = 'Homologacao', motivo = null }: { status?: string; numero?: string; serie?: string; ambiente?: string; motivo?: string | null } = {}) {
+  await tx.execute(sql`insert into notas_fiscais_devolucao (nota_original_id, grupo_id, venda_numero, cliente_nome, id_externo, ambiente, status, motivo_status, numero, serie, motivo, payload)
+    values (${origemId}, ${grupoId}, ${vendaNumero}, 'Cliente', ${`in706-dev-${vendaNumero}`}, ${ambiente}, ${status}, ${motivo}, ${numero}, ${serie}, 'devolução do cliente', '{}'::jsonb)`)
+}
+
+test('devolução autorizada com o número da nota recusada: o pedido recusa, e a lista mostra o mesmo bloqueio (#706 C6)', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const { anexarSituacaoDeInutilizacao, listarNotasEmitidas } = await import('@/lib/queries/notas-emitidas')
+    const { hojeBrt } = await import('@/lib/data-venda')
+    const a = await semearConta(tx, 'D1', cnpjNovo())
+    const recusada = await semearNotaNegada(tx, a.grupoId, 950500, '77')
+    const origem = await semearNota(tx, a.grupoId, 950501, { status: 'Autorizada', numero: '900' })
+    await semearDevolucao(tx, origem, a.grupoId, 950502, { status: 'Autorizada' })
+
+    assert.deepEqual(await m.prepararInutilizacao(tx, a.socio, recusada, JUSTIFICATIVA), { ok: false, erro: MENSAGEM_NUMERO('77') })
+    assert.equal((await inutilizacoes(tx, recusada)).length, 0, 'nada gravado')
+
+    const filtro = { grupoId: a.grupoId, contaId: a.socio.contaId, ambiente: 'Homologacao' as const, de: '2000-01-01', ate: hojeBrt() }
+    const notas = await listarNotasEmitidas(filtro, tx)
+    const lista = await anexarSituacaoDeInutilizacao(notas, filtro, tx)
+    assert.equal(lista.find(n => n.id === recusada)!.inutilizacao.tipo, 'numero_usado')
+  })
+})
+
+test('devolução com o número da recusada: Cancelada e Denegada ocupam; Negada comum e Descartada não (#706 C6)', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const casos = [
+      { status: 'Cancelada', motivo: null, ocupa: true },
+      { status: 'Denegada', motivo: '301 - Uso Denegado', ocupa: true },
+      { status: 'Negada', motivo: '225 - Falha no schema', ocupa: false },
+      { status: 'Descartada', motivo: null, ocupa: false },
+    ]
+    for (const [i, caso] of casos.entries()) {
+      const a = await semearConta(tx, `D2${i}`, cnpjNovo())
+      const recusada = await semearNotaNegada(tx, a.grupoId, 950510 + i * 10, '77')
+      const origem = await semearNota(tx, a.grupoId, 950511 + i * 10, { status: 'Autorizada', numero: '900' })
+      await semearDevolucao(tx, origem, a.grupoId, 950512 + i * 10, { status: caso.status, motivo: caso.motivo })
+      const r = await m.prepararInutilizacao(tx, a.socio, recusada, JUSTIFICATIVA)
+      assert.deepEqual(r.ok ? 'pode' : r.erro, caso.ocupa ? MENSAGEM_NUMERO('77') : 'pode', caso.status)
+    }
+  })
+})
+
+test('devolução de outro grupo da mesma Conta, de outra Conta, de outra série ou de produção não ocupa o número (#706 C6, C4)', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const cenarios = ['grupo irmão', 'outra Conta', 'outra série', 'produção'] as const
+    for (const [i, nome] of cenarios.entries()) {
+      const a = await semearConta(tx, `D3${i}`, cnpjNovo())
+      const recusada = await semearNotaNegada(tx, a.grupoId, 950600 + i * 10, '77')
+      const origem = await semearNota(tx, a.grupoId, 950601 + i * 10, { status: 'Autorizada', numero: '900' })
+      let grupoDaDevolucao = a.grupoId
+      let serie = '1'
+      let ambiente = 'Homologacao'
+      if (nome === 'grupo irmão') {
+        const [irmao] = await linhas(tx, sql`insert into grupos (nome, cnpj, conta_id) values ('IN706 irmão', ${cnpjNovo()}, ${a.socio.contaId}) returning id`)
+        grupoDaDevolucao = irmao.id as string
+      } else if (nome === 'outra Conta') {
+        grupoDaDevolucao = (await semearConta(tx, 'D3B', cnpjNovo())).grupoId
+      } else if (nome === 'outra série') {
+        serie = '2'
+      } else {
+        ambiente = 'Producao'
+      }
+      const origemDaOutra = nome === 'grupo irmão' || nome === 'outra Conta' ? await semearNota(tx, grupoDaDevolucao, 950602 + i * 10, { status: 'Autorizada', numero: '900' }) : origem
+      await semearDevolucao(tx, origemDaOutra, grupoDaDevolucao, 950603 + i * 10, { status: 'Autorizada', serie, ambiente })
+      const r = await m.prepararInutilizacao(tx, a.socio, recusada, JUSTIFICATIVA)
+      assert.equal(r.ok, true, nome)
+    }
+  })
+})
+
+test('série "001" da devolução e "1" da nota: é a mesma série, e o número ocupado recusa (#706 C6)', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await semearConta(tx, 'D4', cnpjNovo())
+    const recusada = await semearNotaNegada(tx, a.grupoId, 950700, '77')
+    const origem = await semearNota(tx, a.grupoId, 950701, { status: 'Autorizada', numero: '900' })
+    await semearDevolucao(tx, origem, a.grupoId, 950702, { status: 'Autorizada', numero: '077', serie: '001' })
+    assert.deepEqual(await m.prepararInutilizacao(tx, a.socio, recusada, JUSTIFICATIVA), { ok: false, erro: MENSAGEM_NUMERO('77') })
+  })
+})
+

@@ -1,4 +1,4 @@
-import { and, desc, eq, sql } from 'drizzle-orm'
+import { and, desc, eq, sql, type SQL } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { notasFiscaisDevolucao, notasFiscaisSaida } from '@/lib/db/schema'
 import { indiceDeUnicidade } from '@/lib/erro-pg'
@@ -170,6 +170,16 @@ export async function devolucaoDoUsuario(
     .where(and(eq(notasFiscaisDevolucao.id, devolucaoId), filtroDeNfDaConta(usuario))).limit(1)
   if (!linha) return null
   return (await notaSaidaDoUsuario(usuario, linha.devolucao.notaOriginalId, exec)) ? linha.devolucao : null
+}
+
+/**
+ * NF de devolução do grupo e do ambiente que cumprem as condições (o número, na consulta de inutilização e de faixa).
+ * A série fica com a regra pura de quem chama: a mesma que vale para as notas de saída.
+ */
+export function devolucoesDoGrupo(exec: Pick<typeof db, 'select'>, grupoId: string, ambiente: string, ...condicoes: SQL[]) {
+  const t = notasFiscaisDevolucao
+  return exec.select({ id: t.id, numero: t.numero, serie: t.serie, status: t.status, motivoStatus: t.motivoStatus }).from(t)
+    .where(and(eq(t.grupoId, grupoId), eq(t.ambiente, ambiente), ...condicoes))
 }
 
 /**
