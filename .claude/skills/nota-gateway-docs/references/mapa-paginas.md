@@ -61,7 +61,19 @@ As páginas da base de conhecimento abrem, mas o WebFetch não extrai o texto: l
 | 302: uso denegado, irregularidade fiscal do destinatário | https://atendimento.notagateway.com.br/kb/pt-br/article/251476/rejeicao-sefaz-302-uso-denegado-irregularidade-fiscal-do-destina | sem resumo ainda | Mesma família da 301, do lado do destinatário |
 | 806: operação com ICMS-ST sem informação do CEST | https://atendimento.notagateway.com.br/kb/pt-br/article/223093/rejeicao-ao-emitir-na-sefaz-806-rejeicao-operacao-com-icms-st-se | sem resumo ainda | "faltou ser enviada a informação do Código Especificador da Substituição Tributária - CEST"; vem quando o CST/CSOSN é de ST (10, 30, 60, 70, 90, 201, 202, 203, 500, 900) e o CEST não foi informado. Não está na tabela B.1.2 do manual da NF-e. No MOVA abre a ficha da moto (`recusa.ts`, #17) |
 
+| 321: NF-e de devolução sem documento referenciado | https://atendimento.notagateway.com.br/kb/pt-br/article/213800 | `docs/fiscal/ng-nf-devolucao.md` | Manda `"nfeReferenciada": [{ "chaveAcesso": "..." }]` (array) |
+| 547: chave referenciada com DV inválido | https://atendimento.notagateway.com.br/kb/pt-br/article/240886 | `docs/fiscal/ng-nf-devolucao.md` | Mesma forma em array; conferir a chave da nota devolvida |
+
 Outras rejeições: a barra lateral desses artigos lista as demais (232, 733, 926 etc.).
+
+## Base de conhecimento: como informar no JSON
+
+| Assunto | Página | Arquivo local | O que diz |
+|---|---|---|---|
+| `indPag`, `tPag`, `vPag` | https://atendimento.notagateway.com.br/kb/pt-br/article/170276 | `docs/fiscal/ng-nf-devolucao.md` | Tabela XML x JSON de `pagamento.tipo` e `formas[].tipo`; `90` = `"SemPagamento"` (não vale em NFC-e) |
+| `indPres` | https://atendimento.notagateway.com.br/kb/pt-br/article/169805 | `docs/fiscal/ng-nf-devolucao.md` | `presencaConsumidor` x `indPres`; sem o campo, `NaoSeAplica` |
+| `finNFe` | https://atendimento.notagateway.com.br/kb/pt-br/article/169801 | `docs/fiscal/ng-nf-devolucao.md` | `finalidade` x `finNFe`; `DevolucaoMercadoria` = 4 |
+| `enviarPorEmail` | https://atendimento.notagateway.com.br/kb/pt-br/article/170286 | `docs/fiscal/ng-nf-devolucao.md` | `enviarEmailCliente: true` no cadastro da empresa força o e-mail mesmo com `enviarPorEmail: false` |
 
 ## Distribuição DF-e
 
