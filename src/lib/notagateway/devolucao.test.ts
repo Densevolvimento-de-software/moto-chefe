@@ -241,10 +241,13 @@ test('payloadDaVenda: o payload da venda passa; nota antiga ou importada vira nu
   assert.ok(payloadDaVenda(original.payload))
   // Mesmo o que sobrou depois de uma ida e volta pelo jsonb.
   assert.ok(payloadDaVenda(JSON.parse(JSON.stringify(original.payload))))
+  assert.ok(payloadDaVenda({ ...original.payload, informacoesAdicionais: undefined }), 'sem observação passa')
   for (const ruim of [null, undefined, 'texto', 7, [], {}, { itens: [] }, { itens: [null] }, { itens: [{}] },
     { ...original.payload, itens: [{ ...original.payload.itens[0], impostos: {} }] },
     { ...original.payload, itens: [{ ...original.payload.itens[0], valorUnitario: '12390' }] },
     { ...original.payload, cliente: undefined }, { ...original.payload, pedido: null },
+    // A ficha da moto sai da observação com split: observação que não é texto quebraria a montagem.
+    { ...original.payload, informacoesAdicionais: { texto: 'x' } }, { ...original.payload, informacoesAdicionais: 7 },
   ]) {
     assert.equal(payloadDaVenda(ruim), null, JSON.stringify(ruim)?.slice(0, 60))
   }

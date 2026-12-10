@@ -109,6 +109,7 @@ export function payloadDaVenda(payload: unknown): NfeVendaPayload | null {
   if (!ehObjeto(payload.cliente) || typeof payload.cliente.nome !== 'string' || !ehObjeto(payload.pedido)) return null
   if (typeof item.valorUnitario !== 'number' || typeof item.quantidade !== 'number') return null
   if (typeof item.descricao !== 'string' || typeof item.ncm !== 'string') return null
+  if (payload.informacoesAdicionais != null && typeof payload.informacoesAdicionais !== 'string') return null
   return payload as unknown as NfeVendaPayload
 }
 
