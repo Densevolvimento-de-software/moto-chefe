@@ -1,11 +1,12 @@
 import { and, desc, eq, sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
-import { notasFiscaisDevolucao } from '@/lib/db/schema'
+import { notasFiscaisDevolucao, notasFiscaisSaida } from '@/lib/db/schema'
 import { indiceDeUnicidade } from '@/lib/erro-pg'
 import { notaSaidaDoUsuario } from '@/lib/nota-saida-do-usuario'
 import type { NfeConsultada } from '@/lib/notagateway/client'
 import { idExternoDevolucao } from '@/lib/notagateway/devolucao'
 import { motivoDoStatus, reenviaMesmoNumero } from '@/lib/notagateway/status'
+import { proximoSufixo } from '@/lib/notagateway/venda'
 
 type Executor = Pick<typeof db, 'select' | 'insert' | 'update' | 'delete' | 'transaction'>
 type Ambiente = 'Homologacao' | 'Producao'
@@ -18,17 +19,12 @@ export class DevolucaoJaExiste extends Error {
   }
 }
 
-/**
- * Prefixo do id externo da devolução desta venda e ambiente, para achar o maior sufixo já usado.
- * Mesma regra de proximaTentativa (venda.ts): contar linhas repetiria um id que já existe.
- */
-function proximaTentativaDaDevolucao(idsExistentes: string[], vendaNumero: number, ambiente: Ambiente): number {
-  const prefixo = idExternoDevolucao(vendaNumero, 0, ambiente).slice(0, -1)
-  const usados = idsExistentes
-    .filter(id => id.startsWith(prefixo))
-    .map(id => Number(id.slice(prefixo.length)))
-    .filter(n => Number.isInteger(n) && n > 0)
-  return (usados.length ? Math.max(...usados) : 0) + 1
+export type ResultadoGravacao = {
+  id: string
+  idExterno: string
+  payload: unknown
+  /** Dados da tentativa recusada que o reenvio apagou (para o log de quem chama); null na linha nova. */
+  anterior: { status: string; motivoStatus: string | null; numero: string | null } | null
 }
 
 export type EntradaDevolucao = {
@@ -53,16 +49,25 @@ export type EntradaDevolucao = {
  * mesma linha e com o mesmo id (reenviaMesmoNumero, status.ts); nos demais casos, id novo. O reenvio é um
  * UPDATE com o status lido no WHERE: em duas abas ao mesmo tempo só uma vence, e a outra recebe DevolucaoJaExiste.
  *
+ * O histórico lido é só o do grupo informado. Precisa rodar numa transação de verdade: o FOR UPDATE da nota original só
+ * segura a outra aba até o commit. O motivo da recusa anterior se perde no UPDATE: quem chama o registra no log a partir de `anterior`
+ * (como gravarEnvio, #347). Número e série da tentativa anterior ficam, como no reenvio da NF de saída.
+ *
  * O histórico lido é só o do grupo informado. A violação do índice de devolução viva vira DevolucaoJaExiste;
  * qualquer outro erro sobe. O Postgres aborta a transação inteira numa violação, por isso a escrita roda num
  * savepoint (transação aninhada): a transação de quem chama segue utilizável depois da recusa.
  */
-export async function gravarDevolucao(tx: Executor, d: EntradaDevolucao): Promise<{ id: string; idExterno: string; payload: unknown }> {
+export async function gravarDevolucao(tx: Executor, d: EntradaDevolucao): Promise<ResultadoGravacao> {
   const t = notasFiscaisDevolucao
-  const historico = await tx.select({ id: t.id, idExterno: t.idExterno, status: t.status, motivoStatus: t.motivoStatus, notaOriginalId: t.notaOriginalId })
+  // Trava a NF original: duas abas na mesma nota se enfileiram aqui, e a segunda relê o histórico já com a primeira
+  // linha, esbarrando no índice de devolução viva (e não no id_externo único, que daria erro cru).
+  const [original] = await tx.select({ id: notasFiscaisSaida.id }).from(notasFiscaisSaida)
+    .where(and(eq(notasFiscaisSaida.id, d.notaOriginalId), eq(notasFiscaisSaida.grupoId, d.grupoId))).for('update')
+  if (!original) throw new Error('Nota não encontrada')
+  const historico = await tx.select({ id: t.id, idExterno: t.idExterno, status: t.status, motivoStatus: t.motivoStatus, numero: t.numero, notaOriginalId: t.notaOriginalId })
     .from(t)
     .where(and(eq(t.grupoId, d.grupoId), eq(t.vendaNumero, d.vendaNumero), eq(t.ambiente, d.ambiente)))
-  const proxima = proximaTentativaDaDevolucao(historico.map(h => h.idExterno), d.vendaNumero, d.ambiente)
+  const proxima = proximoSufixo(historico.map(h => h.idExterno), idExternoDevolucao(d.vendaNumero, 0, d.ambiente))
   const ultima = proxima > 1
     ? historico.find(h => h.idExterno === idExternoDevolucao(d.vendaNumero, proxima - 1, d.ambiente))
     : undefined
@@ -75,14 +80,14 @@ export async function gravarDevolucao(tx: Executor, d: EntradaDevolucao): Promis
         const [linha] = await sp.update(t)
           .set({
             status: 'Enviando', motivoStatus: null, motivo: d.motivo, payload, emitidaPor: d.emitidaPor,
-            numero: null, serie: null, chave: null, protocolo: null, linkDanfe: null, linkXml: null, dataAutorizacao: null,
+            chave: null, protocolo: null, linkDanfe: null, linkXml: null, dataAutorizacao: null,
             atualizadoEm: sql`now()` as unknown as Date,
           })
           // O status lido vai no WHERE: a outra aba já reenviou, e a linha deixou de ser recusada.
           .where(and(eq(t.id, reenvia.id), eq(t.grupoId, d.grupoId), eq(t.notaOriginalId, d.notaOriginalId), eq(t.status, reenvia.status)))
           .returning({ id: t.id })
         if (!linha) throw new DevolucaoJaExiste()
-        return { id: linha.id, idExterno: reenvia.idExterno, payload }
+        return { id: linha.id, idExterno: reenvia.idExterno, payload, anterior: { status: reenvia.status, motivoStatus: reenvia.motivoStatus, numero: reenvia.numero } }
       }
       const idExterno = idExternoDevolucao(d.vendaNumero, proxima, d.ambiente)
       const payload = d.montar(idExterno)
@@ -91,7 +96,7 @@ export async function gravarDevolucao(tx: Executor, d: EntradaDevolucao): Promis
         clienteNome: d.clienteNome, chassi: d.chassi, idExterno, ambiente: d.ambiente, status: 'Enviando',
         motivo: d.motivo, payload, emitidaPor: d.emitidaPor,
       }).returning({ id: t.id })
-      return { id: nova.id, idExterno, payload }
+      return { id: nova.id, idExterno, payload, anterior: null }
     })
   } catch (err) {
     if (err instanceof DevolucaoJaExiste) throw err

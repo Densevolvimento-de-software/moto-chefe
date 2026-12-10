@@ -184,7 +184,11 @@ test('recusada comum reenvia o mesmo id; denegada ganha id novo', async () => {
     assert.equal(l.status, 'Enviando')
     assert.equal(l.motivo, 'motivo corrigido')
     assert.deepEqual(l.payload, { id: primeira.idExterno, v: 2 })
-    assert.deepEqual([l.motivo_status, l.numero, l.serie, l.chave, l.protocolo, l.link_danfe, l.link_xml, l.data_autorizacao], Array(8).fill(null))
+    // Como gravarEnvio: o resultado da tentativa some, mas número e série ficam.
+    assert.deepEqual([l.motivo_status, l.chave, l.protocolo, l.link_danfe, l.link_xml, l.data_autorizacao], Array(6).fill(null))
+    assert.deepEqual([l.numero, l.serie], ['77', '1'])
+    assert.deepEqual(reenvio.anterior, { status: 'Negada', motivoStatus: '539 - Duplicidade de NF-e', numero: '77' })
+    assert.equal(primeira.anterior, null)
 
     // 302: denegada, o número fica na SEFAZ; id novo, linha nova.
     await tx.execute(sql`update notas_fiscais_devolucao set status = 'Negada', motivo_status = '302 - Irregularidade fiscal do destinatário' where id = ${primeira.id}`)
@@ -196,14 +200,31 @@ test('recusada comum reenvia o mesmo id; denegada ganha id novo', async () => {
   })
 })
 
-test('o reenvio só vale para a linha ainda recusada (a outra aba não reenvia de novo)', async () => {
+test('segunda chamada seguida ao reenvio é recusada e deixa a linha como está', async () => {
   await emTransacaoDesfeita(async tx => {
-    const { entrada } = await semearParaDevolver(tx, 'G', '00000000230013', 'NFDEVGUARDA')
+    const { nota, entrada } = await semearParaDevolver(tx, 'G', '00000000230013', 'NFDEVGUARDA')
     const primeira = await bd.gravarDevolucao(tx, entrada())
     await tx.execute(sql`update notas_fiscais_devolucao set status = 'Negada', motivo_status = '539 - Duplicidade' where id = ${primeira.id}`)
-    await bd.gravarDevolucao(tx, entrada())
-    // A linha já voltou a Enviando: nova gravação não é reenvio (id novo) e esbarra na devolução viva.
-    await assert.rejects(bd.gravarDevolucao(tx, entrada()), bd.DevolucaoJaExiste)
+    await bd.gravarDevolucao(tx, entrada({ motivo: 'primeiro reenvio' }))
+    // A linha já voltou a Enviando: a segunda chamada vai para o insert e esbarra na devolução viva.
+    await assert.rejects(bd.gravarDevolucao(tx, entrada({ motivo: 'segundo reenvio' })), bd.DevolucaoJaExiste)
+    const l = await devolucaoPorId(tx, primeira.id)
+    assert.deepEqual([l.status, l.motivo], ['Enviando', 'primeiro reenvio'])
+    const [r] = await linhas(tx, sql`select count(*)::int as n from notas_fiscais_devolucao where nota_original_id = ${nota}`)
+    assert.equal(r.n, 1)
+  })
+})
+
+test('nota de outro grupo não grava devolução (a Conta B não devolve a nota da A)', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await semearParaDevolver(tx, 'NA', '00000000230071', 'NFDEVOUTROA')
+    const b = await semearConta(tx, 'NB', '00000000230072')
+    await assert.rejects(
+      bd.gravarDevolucao(tx, a.entrada({ grupoId: b.grupoId, emitidaPor: b.vendId })),
+      (e: unknown) => e instanceof Error && e.message === 'Nota não encontrada',
+    )
+    const [r] = await linhas(tx, sql`select count(*)::int as n from notas_fiscais_devolucao where nota_original_id = ${a.nota}`)
+    assert.equal(r.n, 0)
   })
 })
 
