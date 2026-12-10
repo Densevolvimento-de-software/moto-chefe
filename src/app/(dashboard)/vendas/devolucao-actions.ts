@@ -218,7 +218,8 @@ export async function transmitirDevolucaoAction(notaId: string, motivo: string, 
     const descartadas = await db.select().from(notasFiscaisDevolucao).where(and(
       eq(notasFiscaisDevolucao.notaOriginalId, nota.id), eq(notasFiscaisDevolucao.ambiente, nota.ambiente), eq(notasFiscaisDevolucao.status, 'Descartada')))
     for (const d of descartadas) {
-      if (await reconsultar(d, cfg)) return desfecho(await resumoPorId(d.id))
+      // Estrito: só o "não encontrada" da Nota Gateway prova que a tentativa não chegou; um 404 solto não.
+      if (await reconsultar(d, cfg, { estrito: true })) return desfecho(await resumoPorId(d.id))
     }
 
     // A original tem de seguir valendo na Nota Gateway: cancelada lá, não há o que devolver.
