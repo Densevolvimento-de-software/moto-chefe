@@ -49,12 +49,12 @@ test('iniciais: duas palavras; uma palavra, duas letras; número no fim entra', 
   assert.equal(iniciaisDoGrupo('Grupo Teste 292'), 'GT', 'número longo fica de fora')
 })
 
-// #691: com sigla, a linha cinza é só a sigla; sem, segue como antes.
-test('linha cinza: com sigla mostra só a sigla; sem sigla, a Conta de fora, a loja achada e a cidade', () => {
+// #691: com sigla, a linha cinza é a sigla (mais a loja achada pela busca); sem, segue como antes.
+test('linha cinza: com sigla mostra a sigla; sem sigla, a Conta de fora, a loja achada e a cidade', () => {
   const comSigla = { ...g('Sul de Minas', 'S', { sigla: 'SM', cidade: 'Pouso Alegre', lojas: ['Varginha'] }), mostrarConta: true }
   const semSigla = { ...g('Loop', 'L', { cidade: 'Teófilo Otoni', lojas: ['Caratinga'], contaNome: 'Rede' }), mostrarConta: true }
   assert.equal(linhaCinzaDoGrupo(comSigla, ''), 'SM')
-  assert.equal(linhaCinzaDoGrupo(comSigla, 'varg'), 'SM', 'com sigla, a loja achada não entra na linha')
+  assert.equal(linhaCinzaDoGrupo(comSigla, 'varg'), 'SM, Loja Varginha', 'com sigla, a loja achada pela busca segue')
   assert.equal(linhaCinzaDoGrupo(semSigla, ''), 'Rede, Teófilo Otoni', 'sem sigla: Conta de fora e cidade, como hoje')
   assert.equal(linhaCinzaDoGrupo(semSigla, 'cara'), 'Rede, Loja Caratinga', 'sem sigla: a loja achada pela busca segue')
 })
