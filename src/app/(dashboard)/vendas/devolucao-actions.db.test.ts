@@ -106,7 +106,7 @@ function rede(c: Cenario, inicial: Partial<Opcoes> = {}): Rede {
       if (id === c.notaIdExterno && r.opcoes.originalRejeita) throw new TypeError('fetch failed')
       if (id === c.notaIdExterno) return Response.json({ status: r.opcoes.original, numero: '1234', serie: '1', chaveAcesso: c.chave, dataAutorizacao: '2026-12-01T12:00:00Z' })
       if (r.enviados.has(id)) {
-        return Response.json({ status: r.opcoes.devolucao, numero: '9001', serie: '1', chaveAcesso: '4'.repeat(44), dataAutorizacao: '2026-12-10T12:00:00Z', linkDanfe: 'https://exemplo.invalid/danfe.pdf' })
+        return Response.json({ status: r.opcoes.devolucao, numero: '9001', serie: '1', chaveAcesso: '4'.repeat(44), dataAutorizacao: '2026-12-10T12:00:00Z', linkDanfe: 'https://exemplo.invalid/danfe.pdf', linkDownloadXml: 'https://exemplo.invalid/xml' })
       }
       return Response.json([{ codigo: 'NFe0001' }], { status: 400 })
     }
@@ -474,3 +474,14 @@ test('log: o descarte e a primeira consulta que acha Autorizada ganham linha; co
   assert.deepEqual([log[0].usuario_id, log[0].detalhe.etapa, log[0].detalhe.status], [g.admId, 'descarte', 'Descartada'])
   assert.equal(rg.posts.length, 1)
 })
+
+test('devolução autorizada: a consulta devolve o link do PDF e o do XML, que a NG manda em linkDownloadXml (#706 C9)', async () => {
+  const f = await cenario()
+  logado(f.admId)
+  rede(f)
+  const enviada = await devolver(f.notaId)
+  assert.equal(enviada.ok, true)
+  const consulta = await actions.consultarDevolucaoAction(enviada.ok ? enviada.devolucao.id : naoExiste)
+  assert.deepEqual(consulta.ok ? [consulta.devolucao.linkDanfe, consulta.devolucao.linkXml] : [], ['https://exemplo.invalid/danfe.pdf', 'https://exemplo.invalid/xml'])
+})
+
