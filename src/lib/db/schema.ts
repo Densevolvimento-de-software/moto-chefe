@@ -101,6 +101,8 @@ export const grupos = pgTable('grupos', {
   // Cidade da sede: é o local do fecho do contrato ("Pouso Alegre, 11/08/2026").
   // Não é a cidade da loja que vendeu, nem se deriva da comarca.
   cidadeSede:         text('cidade_sede'),
+  // Sigla que o seletor de empresa mostra no lugar do texto da cidade (#691). Não é a cidade da sede.
+  sigla:              text('sigla'),
   comarcaForo:        text('comarca_foro'),
   // A 1ª mensalidade vence 30 dias depois disto (contrato 4.1). Gravado uma vez,
   // no primeiro acesso de quem não é admin_geral: a implantação não conta.

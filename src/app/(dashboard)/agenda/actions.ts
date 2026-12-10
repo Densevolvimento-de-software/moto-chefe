@@ -9,6 +9,7 @@ import { acao, RecusaUsuario } from '@/lib/resultado-action'
 import { agendamentoDoUsuario } from '@/lib/agendamento-do-usuario'
 import { validarDocumento, isTipoPessoa } from '@/lib/documento'
 import { conferirVinculosDaConta } from '@/lib/vinculos-da-conta'
+import { parseDateTimeInputBrt } from '@/lib/data-venda'
 
 const GESTORES = ['admin_geral', 'admin_socio', 'aux_adm'] as const
 
@@ -146,7 +147,7 @@ async function agendamentoVirarOS(agendamentoId: string, input: VirarOSInput = {
     chassiOs:     input.chassiOs?.trim().toUpperCase() || null,
     motoId:       input.motoId || null,
     clienteId,
-    dataPrevisao: input.dataPrevisao ? new Date(input.dataPrevisao) : null,
+    dataPrevisao: input.dataPrevisao ? parseDateTimeInputBrt(input.dataPrevisao) : null,
     marcaExterna:  input.marcaExterna  || null,
     modeloExterno: input.modeloExterno || null,
     km:            input.km || null,

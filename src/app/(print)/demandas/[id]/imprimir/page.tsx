@@ -2,11 +2,10 @@ import { notFound } from 'next/navigation'
 import { buscarDemandaParaRecibo } from '@/lib/queries/demandas'
 import { getUsuarioLogado } from '@/lib/auth'
 import { podeLerNaLoja } from '@/lib/acesso-registro'
-import { format } from 'date-fns'
-import { ptBR } from 'date-fns/locale'
 import { PrintTrigger } from '@/components/print-trigger'
 import { normalizarPagamentos } from '@/lib/pagamentos-entrada'
 import { rotuloDocumento } from '@/lib/documento'
+import { dataEAsHoraBrt } from '@/lib/data-venda'
 
 const fmtR = (v: string | null) =>
   v ? parseFloat(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }) : '—'
@@ -27,8 +26,8 @@ export default async function ImprimirDemandaPage({ params }: { params: Promise<
   // Demanda anterior à migração 0089 tem `pagamentos` nulo e vira uma linha só.
   const pagamentos = normalizarPagamentos({ ...demanda, valorTotal: demanda.valorSinal })
 
-  const recebidoEm = format(new Date(demanda.sinalRecebidoEm ?? demanda.criadoEm), "dd/MM/yyyy 'às' HH:mm", { locale: ptBR })
-  const geradoEm = format(new Date(), "dd/MM/yyyy 'às' HH:mm", { locale: ptBR })
+  const recebidoEm = dataEAsHoraBrt(demanda.sinalRecebidoEm ?? demanda.criadoEm)
+  const geradoEm = dataEAsHoraBrt(new Date())
   const endereco = [
     demanda.clienteLogradouro,
     demanda.clienteNumero && `nº ${demanda.clienteNumero}`,
