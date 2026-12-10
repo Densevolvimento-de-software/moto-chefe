@@ -187,6 +187,9 @@ export function difalDaVenda(
   return v.ok ? { ok: true, difal: v.dados } : v
 }
 
+/** Nota de teste nunca vai para o e-mail do cliente: o destinatário é real só em produção. Venda e devolução usam esta regra. */
+export const enviarPorEmailAoCliente = (ambiente: string, email: string | undefined) => ambiente === 'Producao' && !!email
+
 export function montarNfeVendaMoto(venda: DadosVendaMoto, regra: RegraSaida) {
   const { moto, cliente } = venda
 
@@ -275,8 +278,7 @@ export function montarNfeVendaMoto(venda: DadosVendaMoto, regra: RegraSaida) {
     tipoOperacao: 'Saida' as const,
     finalidade: 'Normal' as const,
     consumidorFinal: true,
-    // Nota de teste nunca vai para o e-mail do cliente — o destinatário é real.
-    enviarPorEmail: venda.ambiente === 'Producao' && !!cliente.email,
+    enviarPorEmail: enviarPorEmailAoCliente(venda.ambiente, cliente.email),
     pedido: {
       presencaConsumidor: 'OperacaoPresencial',
       pagamento: {

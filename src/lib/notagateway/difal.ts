@@ -79,9 +79,12 @@ export function validarDifalDigitado(
   return { ok: true, dados: { aliquotaInterna: interna, percentualFcp: fcp } }
 }
 
+/** Partilha do DIFAL para o destino: 100% (valor da origem 0). Venda e devolução leem daqui (#706). */
+export const PARTILHA_DESTINO_DIFAL = 100
+
 /**
  * Base única: a base do destino é o valor da operação, e o DIFAL é a diferença entre a
- * alíquota interna e a interestadual. Partilha de 100% para o destino (valor da origem 0).
+ * alíquota interna e a interestadual.
  */
 export function camposDifalIcms(p: { valor: number; aliquotaInterestadual: number; difal: DifalDigitado }): CamposDifalIcms {
   const { valor, aliquotaInterestadual, difal } = p
@@ -91,7 +94,7 @@ export function camposDifalIcms(p: { valor: number; aliquotaInterestadual: numbe
     valorUFDestinoDifal: centavos((valor * (difal.aliquotaInterna - aliquotaInterestadual)) / 100),
     valorUFOrigemDifal: 0,
     aliquotaInterestadualDifal: aliquotaInterestadual,
-    percentualPartilhaInterestadualDifal: 100,
+    percentualPartilhaInterestadualDifal: PARTILHA_DESTINO_DIFAL,
     baseCalculoFundoCombatePobrezaDifal: valor,
     percentualFCPDifal: difal.percentualFcp,
     valorFCPDifal: centavos((valor * difal.percentualFcp) / 100),
