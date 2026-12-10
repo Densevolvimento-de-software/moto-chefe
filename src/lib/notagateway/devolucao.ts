@@ -6,7 +6,8 @@
  * preenchidos de forma válida (CFOP de entrada com 4 números, números legíveis). Nenhum imposto é inventado.
  */
 
-import { montarNfeVendaMoto, type ImpostosItem, type TributoPorAliquota } from './payload'
+import { montarNfeVendaMoto, num, porAliquota, type ImpostosItem, type TributoPorAliquota } from './payload'
+import { parseNumeroBR } from '@/lib/numero-br'
 import { situacaoCancelamento, STATUS_MORTOS } from './status'
 import { diaBrt } from '@/lib/data-venda'
 
@@ -61,7 +62,9 @@ export function podeDevolver(
   return { ok: true }
 }
 
-const texto = (n: number | undefined): string => (n === undefined ? '' : String(n))
+// Vírgula decimal: o parseNumeroBR lê '12.345' como milhar, então o que a tela já traz preenchido
+// tem de voltar igual quando o admin não mexe.
+const texto = (n: number | undefined): string => (n === undefined ? '' : String(n).replace('.', ','))
 
 /** O que a venda levou, como ponto de partida da tela. O CFOP nunca vem: o admin escolhe o de entrada. */
 export function camposIniciais(payload: NfeVendaPayload): CamposFiscaisTela {
@@ -69,7 +72,7 @@ export function camposIniciais(payload: NfeVendaPayload): CamposFiscaisTela {
   const difal: CamposFiscaisTela['difal'] = {}
   for (const k of CHAVES_DIFAL) {
     const v = imp.icms[k]
-    if (v !== undefined) difal[k] = String(v)
+    if (v !== undefined) difal[k] = texto(v)
   }
   return {
     natureza: NATUREZA_PADRAO,
@@ -101,12 +104,12 @@ function lerTexto(o: Record<string, unknown>, chave: string, rotulo: string): Re
   return { ok: true, valor: v.trim() }
 }
 
-/** '12,5' → '12.5'; '1.234,56' → '1234.56'. Vazio passa. Sem sinal e sem notação científica. */
+/** Número no padrão brasileiro ('12,5', '1.234,56') → texto com ponto ('12.5', '1234.56'). Vazio passa; negativo não. */
 function normalizarNumero(v: string, rotulo: string): Resultado<{ valor: string }> {
   if (!v) return { ok: true, valor: '' }
-  const n = v.includes(',') ? v.replace(/\./g, '').replace(',', '.') : v
-  if (!/^\d+(\.\d+)?$/.test(n)) return { ok: false, erro: `${rotulo}: use só números, como 12,5` }
-  return { ok: true, valor: n }
+  const n = parseNumeroBR(v)
+  if (n === null || n < 0) return { ok: false, erro: `${rotulo}: use só números, como 12,5` }
+  return { ok: true, valor: String(n) }
 }
 
 const CST = /^\d{2,3}$/
@@ -194,16 +197,9 @@ export function idExternoDevolucao(vendaNumero: number, tentativa: number, ambie
   return `${ambiente === 'Homologacao' ? 'mova-homolog-dev' : 'mova-dev'}-${vendaNumero}-${tentativa}`
 }
 
-const num = (v: string): number | undefined => {
-  if (!v) return undefined
-  const n = Number(v)
-  return Number.isFinite(n) ? n : undefined
-}
-
 function tributo(cst: string, aliquota: string): TributoPorAliquota | undefined {
   if (!cst) return undefined
-  const a = num(aliquota)
-  return { situacaoTributaria: cst, ...(a !== undefined ? { porAliquota: { aliquota: a } } : {}) }
+  return porAliquota(cst, aliquota)
 }
 
 /** Da primeira linha "Marca:" em diante: a ficha da moto, sem o termo de garantia que vem antes. */

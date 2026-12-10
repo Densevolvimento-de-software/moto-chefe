@@ -72,7 +72,7 @@ test('camposIniciais: CFOP vazio e os CST da venda', () => {
   assert.equal(c.natureza, 'Devolução de venda')
   assert.equal(c.cstIcms, '00')
   assert.equal(c.cstPis, '01')
-  assert.equal(c.aliquotaPis, '0.65')
+  assert.equal(c.aliquotaPis, '0,65')
   assert.equal(c.cstCofins, '01')
   assert.equal(c.cstIpi, '99')
   assert.equal(c.cstIbsCbs, '000')
@@ -200,4 +200,39 @@ test('podeDevolver', () => {
 test('idExternoDevolucao', () => {
   assert.equal(idExternoDevolucao(10, 2, 'Producao'), 'mova-dev-10-2')
   assert.equal(idExternoDevolucao(10, 2, 'Homologacao'), 'mova-homolog-dev-10-2')
+})
+
+test('ida e volta: o que a tela traz preenchido volta igual (3 casas, DIFAL, interestadual)', () => {
+  const o = notaOriginal({
+    cliente: { ...venda().cliente, endereco: { ...venda().cliente.endereco, uf: 'SP' } },
+    difal: { aliquotaInterna: 18, percentualFcp: 2 } as any,
+  })
+  const regra3 = { ...REGRA, aliquotaIcmsInterestadual: '12.345', aliquotaPis: '1.65' }
+  const payload = montarNfeVendaMoto({ ...venda({ cliente: { ...venda().cliente, endereco: { ...venda().cliente.endereco, uf: 'SP' } }, difal: { aliquotaInterna: 18, percentualFcp: 2 } as any }) }, regra3)
+  const nota = { ...o, payload }
+  const inicial = camposIniciais(payload)
+  assert.equal(inicial.aliquotaIcms, '12,345')
+  assert.equal(inicial.aliquotaPis, '1,65')
+  assert.ok(Object.keys(inicial.difal).length > 0)
+  const v = validarCampos({ ...inicial, cfop: '1411' })
+  assert.ok(v.ok)
+  const p = devolucao(v.campos, nota)
+  const i = payload.itens[0].impostos
+  assert.equal(p.itens[0].impostos.icms.aliquota, i.icms.aliquota)
+  assert.equal(p.itens[0].impostos.icms.baseCalculo, i.icms.baseCalculo)
+  assert.equal(p.itens[0].impostos.pis.porAliquota.aliquota, i.pis.porAliquota!.aliquota)
+  for (const k of Object.keys(inicial.difal)) assert.equal(p.itens[0].impostos.icms[k], (i.icms as any)[k], k)
+})
+
+test('CST do ICMS esvaziado some do JSON e a origem do original fica', () => {
+  const p = devolucao(comCfop({ cstIcms: '' }))
+  assert.equal('situacaoTributaria' in p.itens[0].impostos.icms, false)
+  assert.equal(p.itens[0].impostos.icms.origem, original.payload.itens[0].impostos.icms.origem)
+})
+
+test('validarCampos: milhar e decimal no padrão brasileiro, sem negativo', () => {
+  const ok = validarCampos({ ...comCfop(), baseIcms: '1.234,56', aliquotaIcms: '1.234' })
+  assert.ok(ok.ok && ok.campos.baseIcms === '1234.56' && ok.campos.aliquotaIcms === '1234')
+  const neg = validarCampos({ ...comCfop(), aliquotaIcms: '-5' })
+  assert.ok(!neg.ok && /Alíquota do ICMS/.test(neg.erro))
 })

@@ -151,7 +151,7 @@ const INDICADOR_NOTA_GATEWAY: Record<IndicadorIe, string> = {
   nao_contribuinte: 'NaoContribuinte',
 }
 
-const num = (v: string | null | undefined): number | undefined => {
+export const num = (v: string | null | undefined): number | undefined => {
   if (v === null || v === undefined || v === '') return undefined
   const n = Number(v)
   return Number.isFinite(n) ? n : undefined
@@ -170,7 +170,7 @@ export function origemDeSaida(origemEntrada: string | null | undefined): string 
   return o === '1' ? '2' : o
 }
 
-function porAliquota(cst: string, aliquota: string | null): TributoPorAliquota {
+export function porAliquota(cst: string, aliquota: string | null): TributoPorAliquota {
   const a = num(aliquota)
   return { situacaoTributaria: cst, ...(a !== undefined ? { porAliquota: { aliquota: a } } : {}) }
 }
