@@ -27,6 +27,52 @@ export type ResultadoGravacao = {
   anterior: { status: string; motivoStatus: string | null; numero: string | null } | null
 }
 
+type LinhaDoHistorico = { id: string; idExterno: string; status: string; motivoStatus: string | null; numero: string | null; notaOriginalId: string }
+
+/** O id do próximo envio: `reenvia` preenchido quando a última tentativa recusada da MESMA nota se reenvia na mesma linha. */
+export type EscolhaDevolucao = { idExterno: string; sufixo: number; reenvia: LinhaDoHistorico | null }
+
+type ChaveDaEscolha = { grupoId: string; vendaNumero: number; ambiente: Ambiente; notaOriginalId: string }
+
+/**
+ * A escolha pura, sobre o histórico lido: reenvia a última tentativa recusada (e não denegada) da mesma nota original, ou
+ * pega o próximo sufixo livre. `aPartirDe` empurra o sufixo de um id novo (quem chama descobriu que a Nota Gateway já conhece
+ * o id); no reenvio ele não vale.
+ */
+export function escolherDeHistorico(historico: LinhaDoHistorico[], d: Omit<ChaveDaEscolha, 'grupoId'>, aPartirDe = 1): EscolhaDevolucao {
+  const proxima = proximoSufixo(historico.map(h => h.idExterno), idExternoDevolucao(d.vendaNumero, 0, d.ambiente))
+  const ultima = proxima > 1
+    ? historico.find(h => h.idExterno === idExternoDevolucao(d.vendaNumero, proxima - 1, d.ambiente))
+    : undefined
+  if (ultima && ultima.notaOriginalId === d.notaOriginalId && reenviaMesmoNumero(ultima)) {
+    return { idExterno: ultima.idExterno, sufixo: proxima - 1, reenvia: ultima }
+  }
+  const sufixo = Math.max(proxima, aPartirDe)
+  return { idExterno: idExternoDevolucao(d.vendaNumero, sufixo, d.ambiente), sufixo, reenvia: null }
+}
+
+function lerHistorico(exec: Pick<typeof db, 'select'>, d: ChaveDaEscolha): Promise<LinhaDoHistorico[]> {
+  const t = notasFiscaisDevolucao
+  return exec.select({ id: t.id, idExterno: t.idExterno, status: t.status, motivoStatus: t.motivoStatus, numero: t.numero, notaOriginalId: t.notaOriginalId })
+    .from(t)
+    .where(and(eq(t.grupoId, d.grupoId), eq(t.vendaNumero, d.vendaNumero), eq(t.ambiente, d.ambiente)))
+}
+
+/**
+ * Qual id o próximo envio usaria, sem gravar nada: serve para perguntar à Nota Gateway pelo id ANTES da transação.
+ * O histórico lido é só o do grupo informado.
+ */
+export async function escolherDevolucao(exec: Pick<typeof db, 'select'>, d: ChaveDaEscolha, aPartirDe = 1): Promise<EscolhaDevolucao> {
+  return escolherDeHistorico(await lerHistorico(exec, d), d, aPartirDe)
+}
+
+/** A escolha feita antes da transação já não vale: outra aba gravou ou reenviou no meio. Nada foi gravado. */
+export class DevolucaoMudou extends Error {
+  constructor() {
+    super('Esta devolução mudou enquanto era preparada. Atualize a tela e tente de novo.')
+  }
+}
+
 export type EntradaDevolucao = {
   notaOriginalId: string
   grupoId: string
@@ -37,6 +83,13 @@ export type EntradaDevolucao = {
   ambiente: Ambiente
   motivo: string
   emitidaPor: string
+  /** Empurra o sufixo de um id novo (a Nota Gateway já conhece o anterior); ver escolherDeHistorico. */
+  aPartirDe?: number
+  /**
+   * A escolha que quem chama já conferiu na Nota Gateway. Depois da trava da nota, se a escolha de agora for outra,
+   * lança DevolucaoMudou e não grava nada.
+   */
+  esperado?: { idExterno: string; reenviaId: string | null }
   /** Monta o payload com o id externo escolhido aqui (o id novo ou o da tentativa recusada que se reenvia). */
   montar: (idExterno: string) => unknown
 }
@@ -64,14 +117,11 @@ export async function gravarDevolucao(tx: Executor, d: EntradaDevolucao): Promis
   const [original] = await tx.select({ id: notasFiscaisSaida.id }).from(notasFiscaisSaida)
     .where(and(eq(notasFiscaisSaida.id, d.notaOriginalId), eq(notasFiscaisSaida.grupoId, d.grupoId))).for('update')
   if (!original) throw new Error('Nota não encontrada')
-  const historico = await tx.select({ id: t.id, idExterno: t.idExterno, status: t.status, motivoStatus: t.motivoStatus, numero: t.numero, notaOriginalId: t.notaOriginalId })
-    .from(t)
-    .where(and(eq(t.grupoId, d.grupoId), eq(t.vendaNumero, d.vendaNumero), eq(t.ambiente, d.ambiente)))
-  const proxima = proximoSufixo(historico.map(h => h.idExterno), idExternoDevolucao(d.vendaNumero, 0, d.ambiente))
-  const ultima = proxima > 1
-    ? historico.find(h => h.idExterno === idExternoDevolucao(d.vendaNumero, proxima - 1, d.ambiente))
-    : undefined
-  const reenvia = ultima && ultima.notaOriginalId === d.notaOriginalId && reenviaMesmoNumero(ultima) ? ultima : undefined
+  const escolha = escolherDeHistorico(await lerHistorico(tx, d), d, d.aPartirDe)
+  if (d.esperado && (escolha.idExterno !== d.esperado.idExterno || (escolha.reenvia?.id ?? null) !== d.esperado.reenviaId)) {
+    throw new DevolucaoMudou()
+  }
+  const reenvia = escolha.reenvia
 
   try {
     return await tx.transaction(async sp => {
@@ -89,7 +139,7 @@ export async function gravarDevolucao(tx: Executor, d: EntradaDevolucao): Promis
         if (!linha) throw new DevolucaoJaExiste()
         return { id: linha.id, idExterno: reenvia.idExterno, payload, anterior: { status: reenvia.status, motivoStatus: reenvia.motivoStatus, numero: reenvia.numero } }
       }
-      const idExterno = idExternoDevolucao(d.vendaNumero, proxima, d.ambiente)
+      const idExterno = escolha.idExterno
       const payload = d.montar(idExterno)
       const [nova] = await sp.insert(t).values({
         notaOriginalId: d.notaOriginalId, grupoId: d.grupoId, vendaId: d.vendaId, vendaNumero: d.vendaNumero,
@@ -99,7 +149,7 @@ export async function gravarDevolucao(tx: Executor, d: EntradaDevolucao): Promis
       return { id: nova.id, idExterno, payload, anterior: null }
     })
   } catch (err) {
-    if (err instanceof DevolucaoJaExiste) throw err
+    if (err instanceof DevolucaoJaExiste || err instanceof DevolucaoMudou) throw err
     if (indiceDeUnicidade(err) === INDICE_UMA_VIVA) throw new DevolucaoJaExiste()
     throw err
   }

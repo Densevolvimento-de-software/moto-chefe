@@ -18,7 +18,8 @@ import {
   type CamposFiscaisTela, type NfeVendaPayload,
 } from '@/lib/notagateway/devolucao'
 import {
-  aplicarRetornoDevolucao, DevolucaoJaExiste, devolucaoDoUsuario, devolucoesDaNota, gravarDevolucao, type ResultadoGravacao,
+  aplicarRetornoDevolucao, DevolucaoJaExiste, DevolucaoMudou, devolucaoDoUsuario, devolucoesDaNota, escolherDevolucao, gravarDevolucao,
+  type ResultadoGravacao,
 } from '@/lib/notagateway/devolucao-banco'
 import { ehFinal, ehRecusada, MINUTOS_PARA_DESCARTAR, podeDescartarTentativa, STATUS_MORTOS } from '@/lib/notagateway/status'
 import { podeConfigurarFiscal, podeOperarNfSaida } from './papeis-nf-saida'
@@ -243,12 +244,34 @@ export async function transmitirDevolucaoAction(notaId: string, motivo: string, 
     }
     const chassi = await chassiDaNota(nota, payloadOriginal)
 
+    // Antes de gravar e de enviar, pergunta à Nota Gateway pelo id que vai sair (como a NF de saída), fora da transação.
+    // Falha de rede aqui recusa sem linha e sem POST.
+    const chaveDaEscolha = { grupoId: nota.grupoId, vendaNumero: nota.vendaNumero, ambiente, notaOriginalId: nota.id }
+    let aPartirDe = 1
+    let escolha = await escolherDevolucao(db, chaveDaEscolha, aPartirDe)
+    for (;;) {
+      const conhecida = await consultarNfe(cfg, escolha.idExterno)
+      if (!conhecida) break
+      if (escolha.reenvia) {
+        // Reenvio de uma recusa que lá ainda está recusada: segue. Se lá a nota já não está recusada (um Negada velho
+        // pode ter coberto o Enviando enquanto o POST real autorizava), vale o que a Nota Gateway diz, e não há POST.
+        if (ehRecusada(conhecida.status)) break
+        await aplicarRetornoDevolucao(db, escolha.reenvia.id, conhecida)
+        return desfecho(await resumoPorId(escolha.reenvia.id))
+      }
+      // Id novo que a Nota Gateway já conhece (bancos que dividem a conta dela): não se reusa, passa para o próximo.
+      aPartirDe = escolha.sufixo + 1
+      if (aPartirDe > 50) throw new RecusaUsuario('Não achei um número de controle livre para esta devolução')
+      escolha = await escolherDevolucao(db, chaveDaEscolha, aPartirDe)
+    }
+
     let gravada: ResultadoGravacao
     try {
       gravada = await db.transaction(async tx => {
         const g = await gravarDevolucao(tx, {
           notaOriginalId: nota.id, grupoId: nota.grupoId, vendaId: nota.vendaId, vendaNumero: nota.vendaNumero,
-          clienteNome: payloadOriginal.cliente.nome, chassi, ambiente, motivo: m.motivo, emitidaPor: usuario.id,
+          clienteNome: payloadOriginal.cliente.nome, chassi, ambiente, motivo: m.motivo, emitidaPor: usuario.id, aPartirDe,
+          esperado: { idExterno: escolha.idExterno, reenviaId: escolha.reenvia?.id ?? null },
           montar: idExterno => montarNfeDevolucao({ idExterno, ambiente, original, campos: c.campos, motivo: m.motivo }),
         })
         // O reenvio apagou o motivo da recusa anterior: ele fica no log, na mesma transação (como gravarEnvio, #347).
@@ -269,7 +292,7 @@ export async function transmitirDevolucaoAction(notaId: string, motivo: string, 
         return g
       })
     } catch (err) {
-      if (err instanceof DevolucaoJaExiste) return { ok: false, error: err.message }
+      if (err instanceof DevolucaoJaExiste || err instanceof DevolucaoMudou) return { ok: false, error: err.message }
       throw err
     }
     devolucaoId = gravada.id

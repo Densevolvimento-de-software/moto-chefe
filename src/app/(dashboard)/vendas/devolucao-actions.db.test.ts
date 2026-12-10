@@ -412,3 +412,34 @@ test('rede cai na consulta da original: sem linha e sem POST', async () => {
   assert.equal(r.posts.length, 0)
   assert.equal((await linhasDaNota(f.notaId)).length, 0)
 })
+
+test('reenvio que a Nota Gateway já tem autorizado: grava o que ela diz e não faz outro POST', async () => {
+  const f = await cenario()
+  logado(f.admId)
+  const r = rede(f, { post: 400 })
+  await devolver(f.notaId)
+  const [d] = await linhasDaNota(f.notaId)
+  assert.equal(d.status, 'Negada')
+  // Lá o POST de verdade foi autorizado, e o Negada local é velho.
+  r.opcoes.post = 200
+  r.enviados.add(d.id_externo)
+  const res = await devolver(f.notaId)
+  assert.equal(res.ok, true, JSON.stringify(res))
+  assert.equal(res.ok && res.devolucao.status, 'Autorizada')
+  assert.equal(r.posts.length, 1, 'sem novo POST')
+  const linhas = await linhasDaNota(f.notaId)
+  assert.equal(linhas.length, 1)
+  assert.deepEqual([linhas[0].status, linhas[0].numero], ['Autorizada', '9001'])
+})
+
+test('id novo que a Nota Gateway já conhece não se reusa: o POST sai com o próximo sufixo', async () => {
+  const f = await cenario()
+  logado(f.admId)
+  const r = rede(f)
+  r.enviados.add(`mova-homolog-dev-${f.vendaNumero}-1`)
+  const res = await devolver(f.notaId)
+  assert.equal(res.ok, true, JSON.stringify(res))
+  assert.equal(r.posts.length, 1)
+  assert.equal(r.posts[0].id, `mova-homolog-dev-${f.vendaNumero}-2`)
+  assert.equal((await linhasDaNota(f.notaId))[0].id_externo, `mova-homolog-dev-${f.vendaNumero}-2`)
+})

@@ -215,6 +215,37 @@ test('segunda chamada seguida ao reenvio é recusada e deixa a linha como está'
   })
 })
 
+test('escolha conferida antes da transação: se mudou, DevolucaoMudou e nada grava; aPartirDe empurra o id novo', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const { conta, venda, nota, entrada } = await semearParaDevolver(tx, 'E', '00000000230081', 'NFDEVESCOLHA')
+    const chave = { grupoId: conta.grupoId, vendaNumero: venda.numero, ambiente: 'Producao' as const, notaOriginalId: nota }
+    const livre = await bd.escolherDevolucao(tx, chave)
+    assert.deepEqual([livre.idExterno, livre.reenvia], [`mova-dev-${venda.numero}-1`, null])
+    const g = await bd.gravarDevolucao(tx, entrada({ esperado: { idExterno: livre.idExterno, reenviaId: null } }))
+    assert.equal(g.idExterno, livre.idExterno)
+
+    // Recusada comum: a escolha agora é o reenvio da linha. Quem conferiu o id livre (reenviaId nulo) perdeu a vez.
+    await tx.execute(sql`update notas_fiscais_devolucao set status = 'Negada', motivo_status = '539 - Duplicidade' where id = ${g.id}`)
+    const reenvio = await bd.escolherDevolucao(tx, chave)
+    assert.equal(reenvio.reenvia?.id, g.id)
+    await assert.rejects(
+      bd.gravarDevolucao(tx, entrada({ esperado: { idExterno: livre.idExterno, reenviaId: null } })),
+      (e: unknown) => e instanceof bd.DevolucaoMudou,
+    )
+    assert.equal((await devolucaoPorId(tx, g.id)).status, 'Negada', 'nada foi gravado')
+    const certo = await bd.gravarDevolucao(tx, entrada({ esperado: { idExterno: reenvio.idExterno, reenviaId: g.id } }))
+    assert.equal(certo.id, g.id)
+
+    // aPartirDe só vale para id novo: com a vez de outra nota livre, o sufixo sobe.
+    const b = await semearParaDevolver(tx, 'F', '00000000230082', 'NFDEVESCOLHAB')
+    const chaveB = { grupoId: b.conta.grupoId, vendaNumero: b.venda.numero, ambiente: 'Producao' as const, notaOriginalId: b.nota }
+    const pulado = await bd.escolherDevolucao(tx, chaveB, 3)
+    assert.equal(pulado.idExterno, `mova-dev-${b.venda.numero}-3`)
+    const gb = await bd.gravarDevolucao(tx, b.entrada({ aPartirDe: 3, esperado: { idExterno: pulado.idExterno, reenviaId: null } }))
+    assert.equal(gb.idExterno, pulado.idExterno)
+  })
+})
+
 test('nota de outro grupo não grava devolução (a Conta B não devolve a nota da A)', async () => {
   await emTransacaoDesfeita(async tx => {
     const a = await semearParaDevolver(tx, 'NA', '00000000230071', 'NFDEVOUTROA')
