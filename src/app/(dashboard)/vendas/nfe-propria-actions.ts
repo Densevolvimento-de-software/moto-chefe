@@ -1,7 +1,7 @@
 'use server'
 import { db } from '@/lib/db'
-import { motos, modelos, motosFiscal, vendas, regrasFiscaisSaida, notasFiscaisSaida, usuarios } from '@/lib/db/schema'
-import { and, desc, eq, sql, type SQL } from 'drizzle-orm'
+import { motos, modelos, motosFiscal, vendas, regrasFiscaisSaida, notasFiscaisDevolucao, notasFiscaisSaida, usuarios } from '@/lib/db/schema'
+import { and, desc, eq, inArray, sql, type SQL } from 'drizzle-orm'
 import { revalidatePath } from 'next/cache'
 import { getUsuarioLogado } from '@/lib/auth'
 import { registrarAcaoSensivelSemFalhar } from '@/lib/log-acoes'
@@ -92,6 +92,8 @@ export type NotaResumo = {
   dataAutorizacao: string | null
   /** O último pedido de cancelamento, ou o descarte da tentativa: nosso motivo, quem pediu e quando. */
   cancelamento: { motivo: string; por: string | null; em: string; contador: string | null } | null
+  /** Tem NF de devolução que ainda vale: a NF de venda não se cancela (#706). */
+  devolucaoViva: boolean
 }
 
 export type FichaMoto = { xProd: string; ncm: string; cest: string; unidade: string; origem: string }
@@ -384,6 +386,9 @@ async function resumos(filtro: SQL | undefined): Promise<NotaResumo[]> {
     .leftJoin(usuarios, eq(usuarios.id, notasFiscaisSaida.cancelamentoPor))
     .where(filtro)
     .orderBy(desc(notasFiscaisSaida.criadoEm))
+  // As devoluções são só das notas já lidas acima, da mesma Conta.
+  const devolucoes = rows.length === 0 ? [] : await db.select({ notaId: notasFiscaisDevolucao.notaOriginalId, status: notasFiscaisDevolucao.status })
+    .from(notasFiscaisDevolucao).where(inArray(notasFiscaisDevolucao.notaOriginalId, rows.map(({ r }) => r.id)))
   return rows.map(({ r, pedidoPor }) => ({
     id: r.id, ambiente: r.ambiente, status: r.status, motivoStatus: r.motivoStatus,
     numero: r.numero, serie: r.serie, linkDanfe: r.linkDanfe, linkXml: r.linkXml,
@@ -392,6 +397,7 @@ async function resumos(filtro: SQL | undefined): Promise<NotaResumo[]> {
     cancelamento: r.cancelamentoEm
       ? { motivo: r.cancelamentoMotivo ?? '', por: pedidoPor, em: r.cancelamentoEm.toISOString(), contador: r.cancelamentoContador }
       : null,
+    devolucaoViva: temDevolucaoViva(devolucoes.filter(d => d.notaId === r.id)),
   }))
 }
 

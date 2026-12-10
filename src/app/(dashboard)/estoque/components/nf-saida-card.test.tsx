@@ -15,7 +15,7 @@ before(async () => { ({ NfSaidaCard } = await import('./nf-saida-card')) })
 const agora = new Date().toISOString()
 const nota: NotaResumo = {
   id: 'nota-teste', ambiente: 'producao', status: 'Autorizada', motivoStatus: null, numero: '10', serie: '1',
-  linkDanfe: null, linkXml: null, criadoEm: agora, dataAutorizacao: agora, cancelamento: null,
+  linkDanfe: null, linkXml: null, criadoEm: agora, dataAutorizacao: agora, cancelamento: null, devolucaoViva: false,
 }
 
 /** Texto que a pessoa lê: sem as tags, espaço fixo vira espaço. */
@@ -36,4 +36,29 @@ test('administração vê o prazo, o botão de cancelar e a carta de correção 
   assert.match(texto, /Dá para cancelar até/)
   assert.match(texto, /Cancelar NF/)
   assert.match(texto, /Carta de correção/)
+})
+
+const FRASE_DEVOLUCAO = 'Esta NF tem NF de devolução: não dá para cancelar'
+const textoComDevolucao = (extra: Partial<NotaResumo>) =>
+  textoVisivel(renderToStaticMarkup(createElement(NfSaidaCard, { nota: { ...nota, devolucaoViva: true, ...extra }, podeAdministrar: true, onAtualizada: () => {} })))
+
+test('NF autorizada no prazo com devolução viva: a frase no lugar do botão de cancelar (#706 C5)', () => {
+  const texto = textoComDevolucao({})
+  assert.match(texto, new RegExp(FRASE_DEVOLUCAO))
+  assert.doesNotMatch(texto, /Cancelar NF/)
+  assert.doesNotMatch(texto, /Dá para cancelar até/)
+})
+
+test('NF fora do prazo com devolução viva: a frase, sem o cancelamento liberado pela SEFAZ (#706 C5)', () => {
+  const doisDias = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString()
+  const texto = textoComDevolucao({ dataAutorizacao: doisDias })
+  assert.match(texto, new RegExp(FRASE_DEVOLUCAO))
+  assert.doesNotMatch(texto, /Cancelar NF liberada/)
+  assert.doesNotMatch(texto, /Registrar o cancelamento/)
+})
+
+test('cancelamento negado com devolução viva: a frase, sem o botão de tentar de novo (#706 C5)', () => {
+  const texto = textoComDevolucao({ status: 'CancelamentoNegado', motivoStatus: '215 - Rejeição' })
+  assert.match(texto, new RegExp(FRASE_DEVOLUCAO))
+  assert.doesNotMatch(texto, /Tentar de novo/)
 })

@@ -6,7 +6,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { diaEHoraBrt } from '@/lib/data-venda'
-import { MINUTOS_PARA_DESCARTAR, deveDesfazerFaturamento, ehFinal, ehRecusada, limiteCancelamento, normalizarContador, podeDescartarTentativa, situacaoCancelamento } from '@/lib/notagateway/status'
+import { MENSAGEM_CANCELAMENTO_COM_DEVOLUCAO, MINUTOS_PARA_DESCARTAR, deveDesfazerFaturamento, ehFinal, ehRecusada, limiteCancelamento, normalizarContador, podeDescartarTentativa, situacaoCancelamento } from '@/lib/notagateway/status'
 import { cancelarNfePropriaAction, consultarNfePropriaAction, cancelarNfeExtemporaneaAction, descartarTentativaAction, type NotaResumo, type ResultadoTransmissao } from '../../vendas/nfe-propria-actions'
 import { NfSaidaCartas } from './nf-saida-cartas'
 
@@ -55,6 +55,9 @@ export function NfSaidaCard({ nota, onAtualizada, podeAdministrar }: Props) {
   const producao = nota.ambiente === 'Producao'
   const situacao = situacaoCancelamento(nota, new Date())
   const limite = nota.dataAutorizacao ? limiteCancelamento(nota.dataAutorizacao) : null
+  // Com devolução viva, a NF não se cancela: a frase toma o lugar dos botões de cancelar (#706).
+  const comDevolucao = nota.devolucaoViva && (nota.status === 'Autorizada' || nota.status === 'CancelamentoNegado')
+  const fraseDevolucao = <p className="rounded-md border border-border bg-muted p-3 text-xs text-foreground">{MENSAGEM_CANCELAMENTO_COM_DEVOLUCAO}</p>
 
   function executar(tipo: Acao) {
     setErro('')
@@ -222,7 +225,7 @@ export function NfSaidaCard({ nota, onAtualizada, podeAdministrar }: Props) {
         <p className="text-xs text-destructive">{nota.motivoStatus ?? 'Sem motivo informado.'}</p>
         <p className="text-xs text-destructive">A NF {nota.numero} continua autorizada{producao ? ' e a venda continua faturada' : ''}.</p>
         {registro}
-        {situacao === 'disponivel' && limite && podeAdministrar ? (
+        {comDevolucao ? fraseDevolucao : situacao === 'disponivel' && limite && podeAdministrar ? (
           <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
             <p className="text-xs text-muted-foreground">Ainda dá para pedir de novo até {diaEHoraBrt(limite.toISOString())} (faltam {falta(limite)}).</p>
             <Button variant="outline" size="sm" onClick={() => abrirForm(nota.cancelamento?.motivo)} className="gap-1 border-destructive/50 text-destructive hover:bg-destructive/10">
@@ -232,6 +235,8 @@ export function NfSaidaCard({ nota, onAtualizada, podeAdministrar }: Props) {
         ) : situacao === 'fora_do_prazo' && podeAdministrar && <AvisoForaDoPrazo producao={producao} limite={limite} onRegistrar={abrirExtemporaneo} />}
       </div>
     )
+  } else if (comDevolucao) {
+    corpo = fraseDevolucao
   } else if (situacao === 'em_andamento') {
     corpo = (
       <div className="space-y-1.5 rounded-md border border-warning/30 bg-warning/10 p-3">

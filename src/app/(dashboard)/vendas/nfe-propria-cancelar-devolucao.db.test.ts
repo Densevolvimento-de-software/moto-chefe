@@ -51,10 +51,12 @@ async function notaComDevolucoes(
 ) {
   const { cifrar } = await import('@/lib/cripto')
   await db.execute(sql`insert into notagateway_config (grupo_id, token, empresa_id, ambiente)
-    values (${conta.grupoId}, ${cifrar('credencial-sintetica')}, ${`empresa-706-${conta.suffix}`}, ${ambiente})`)
-  const modeloId = await insertId(sql`insert into modelos (marca, modelo, categoria, potencia_w, motor, velocidade_max) values ('Teste', ${conta.suffix}, 'ciclomotor', '1000W', 'Brushless', '45') returning id`)
+    values (${conta.grupoId}, ${cifrar('credencial-sintetica')}, ${`empresa-706-${conta.suffix}`}, ${ambiente})
+    on conflict (grupo_id) do nothing`)
+  const sufixo = randomUUID()
+  const modeloId = await insertId(sql`insert into modelos (marca, modelo, categoria, potencia_w, motor, velocidade_max) values ('Teste', ${sufixo}, 'ciclomotor', '1000W', 'Brushless', '45') returning id`)
   const motoId = await insertId(sql`insert into motos (chassi, modelo_id, loja_id, cor, nota_fiscal_entrada, status)
-    values (${conta.suffix}, ${modeloId}, ${conta.lojaId}, 'PRETA', '1', 'vendida') returning id`)
+    values (${sufixo}, ${modeloId}, ${conta.lojaId}, 'PRETA', '1', 'vendida') returning id`)
   const pedidoId = await insertId(sql`insert into pedidos_venda (moto_id, loja_id, vendedor_id) values (${motoId}, ${conta.lojaId}, ${conta.user.id}) returning id`)
   const [venda] = await rows<{ id: string; numero: number }>(sql`insert into vendas (pedido_venda_id, moto_id, loja_id, vendedor_id, efetivado_por, cliente_nome, cliente_cpf, valor, forma_pagamento)
     values (${pedidoId}, ${motoId}, ${conta.lojaId}, ${conta.user.id}, ${conta.user.id}, 'Comprador sintético', '35281765043', 1000, 'dinheiro') returning id, numero`)
@@ -65,7 +67,7 @@ async function notaComDevolucoes(
     await db.execute(sql`insert into notas_fiscais_devolucao (nota_original_id, grupo_id, venda_id, venda_numero, cliente_nome, id_externo, ambiente, status, motivo, payload)
       values (${notaId}, ${conta.grupoId}, ${venda.id}, ${venda.numero}, 'Comprador sintético', ${randomUUID()}, ${ambiente}, ${status}, 'devolução do cliente', '{}'::jsonb)`)
   }
-  return { notaId, grupoId: conta.grupoId }
+  return { notaId, grupoId: conta.grupoId, vendaId: venda.id }
 }
 
 /** Nota Gateway simulada: o DELETE responde 200 e a consulta diz Cancelada. Qualquer chamada entra na lista. */
@@ -161,4 +163,15 @@ test('vendedor não cancela, com ou sem devolução viva: frase de permissão e 
   const res = await actions.cancelarNfePropriaAction(f.notaId, 'devolvida')
   assert.deepEqual([res.ok, res.ok ? '' : res.error], [false, 'Sem permissão para cancelar NF de saída'])
   assert.deepEqual(chamadas, [])
+})
+
+test('lista da venda: a NF com devolução viva vem marcada; com devolução Negada, não (#706 C5)', async () => {
+  const conta = await contaComOperador()
+  const comViva = await notaComDevolucoes(conta, 'Homologacao', 0, ['Enviando'])
+  const comNegada = await notaComDevolucoes(conta, 'Homologacao', 0, ['Negada'])
+  user = conta.user
+  const viva = await actions.notasDaVendaAction(comViva.vendaId)
+  const negada = await actions.notasDaVendaAction(comNegada.vendaId)
+  assert.equal(viva.ok && viva.notas[0].devolucaoViva, true)
+  assert.equal(negada.ok && negada.notas[0].devolucaoViva, false)
 })
