@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { and, desc, eq, gte, isNull, lte, sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
-import { grupos, notasFiscaisSaida, notasFiscaisSaidaInutilizacoes } from '@/lib/db/schema'
+import { grupos, notasFiscaisDevolucao, notasFiscaisSaida, notasFiscaisSaidaInutilizacoes } from '@/lib/db/schema'
 import { semZerosAEsquerda } from '@/lib/texto'
 import { ambienteLiberado, FORA_DA_PRODUCAO } from './ambiente'
 import { pedirInutilizacao, serieEUfDaEmpresaNaNg, type ConfigNotaGateway } from './client'
@@ -84,7 +84,7 @@ export async function contextoDaFaixa(usuario: UsuarioInutilizacao, grupoId: str
 
 /** Conflitos que o MOVA conhece na faixa: o SQL traz os candidatos do grupo e do ambiente, a regra pura decide. */
 async function conflitosNoBanco(exec: Pick<typeof db, 'select'>, grupoId: string, ambiente: ConfigNotaGateway['ambiente'], faixa: FaixaInutilizacao) {
-  const [notas, pedidos] = await Promise.all([
+  const [notasDeVenda, devolucoes, pedidos] = await Promise.all([
     exec.select({
       id: notasFiscaisSaida.id, numero: notasFiscaisSaida.numero, serie: notasFiscaisSaida.serie,
       status: notasFiscaisSaida.status, motivoStatus: notasFiscaisSaida.motivoStatus,
@@ -93,6 +93,15 @@ async function conflitosNoBanco(exec: Pick<typeof db, 'select'>, grupoId: string
       sql`ltrim(${notasFiscaisSaida.serie}, '0') = ${semZerosAEsquerda(faixa.serie)}`,
       // CASE: o Postgres não garante a ordem do AND, e o cast quebraria com número não numérico.
       sql`CASE WHEN ${notasFiscaisSaida.numero} ~ '^[0-9]+$' THEN ${notasFiscaisSaida.numero}::numeric BETWEEN ${faixa.numeroInicial} AND ${faixa.numeroFinal} ELSE false END`,
+    )),
+    // A NF de devolução é nota de entrada nossa, na mesma série do emitente: o número dela também ocupa a faixa.
+    exec.select({
+      id: notasFiscaisDevolucao.id, numero: notasFiscaisDevolucao.numero, serie: notasFiscaisDevolucao.serie,
+      status: notasFiscaisDevolucao.status, motivoStatus: notasFiscaisDevolucao.motivoStatus,
+    }).from(notasFiscaisDevolucao).where(and(
+      eq(notasFiscaisDevolucao.grupoId, grupoId), eq(notasFiscaisDevolucao.ambiente, ambiente),
+      sql`ltrim(${notasFiscaisDevolucao.serie}, '0') = ${semZerosAEsquerda(faixa.serie)}`,
+      sql`CASE WHEN ${notasFiscaisDevolucao.numero} ~ '^[0-9]+$' THEN ${notasFiscaisDevolucao.numero}::numeric BETWEEN ${faixa.numeroInicial} AND ${faixa.numeroFinal} ELSE false END`,
     )),
     exec.select({
       situacao: notasFiscaisSaidaInutilizacoes.situacao, motivoStatus: notasFiscaisSaidaInutilizacoes.motivoStatus, serie: notasFiscaisSaidaInutilizacoes.serie,
@@ -103,7 +112,7 @@ async function conflitosNoBanco(exec: Pick<typeof db, 'select'>, grupoId: string
       lte(notasFiscaisSaidaInutilizacoes.numeroInicial, faixa.numeroFinal), gte(notasFiscaisSaidaInutilizacoes.numeroFinal, faixa.numeroInicial),
     )),
   ])
-  return conflitosDaFaixa(faixa, notas, pedidos)
+  return conflitosDaFaixa(faixa, [...notasDeVenda, ...devolucoes], pedidos)
 }
 
 /** Valida a faixa e avisa dos conflitos locais, sem gravar nem enviar; o pedido repete a validação. */
