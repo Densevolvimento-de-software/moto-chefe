@@ -26,6 +26,9 @@ export async function fecharAvisosDoAcesso(pagina: Page, esperaMs = 5_000) {
       (el) => !el!.isConnected || el!.textContent?.trim() !== 'LIDO' && el!.textContent?.trim() !== 'Entendi',
       elemento,
     )
+    // Gravar pode levar mais que `esperaMs`: sem esperar o "Registrando..." sair, a próxima volta
+    // tomaria a gravação pendente por "não há mais aviso" e devolveria com a janela ainda aberta.
+    await pagina.getByRole('button', { name: 'Registrando...' }).waitFor({ state: 'hidden' })
   }
   throw new Error(`Mais de ${MAX_AVISOS} avisos de acesso seguidos: confira os comunicados do usuário de teste.`)
 }
