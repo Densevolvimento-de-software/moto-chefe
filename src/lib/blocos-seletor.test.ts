@@ -1,8 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { blocosDoSeletor, filtrarBlocos, iniciaisDoGrupo } from './blocos-seletor'
+import { blocosDoSeletor, filtrarBlocos, iniciaisDoGrupo, linhaCinzaDoGrupo } from './blocos-seletor'
 
-const g = (id: string, contaId: string, extra = {}) => ({ id, nome: id, cor: null, contaId, contaNome: 'Conta ' + contaId, cidade: null, cnpj: '00000000000191', lojas: [] as string[], ...extra })
+const g = (id: string, contaId: string, extra = {}) => ({ id, nome: id, cor: null, contaId, contaNome: 'Conta ' + contaId, cidade: null, sigla: null, cnpj: '00000000000191', lojas: [] as string[], ...extra })
 
 test('só a própria Conta: um bloco sem título', () => {
   const blocos = blocosDoSeletor([g('a', 'X'), g('b', 'X')], 'X')
@@ -47,4 +47,24 @@ test('iniciais: duas palavras; uma palavra, duas letras; número no fim entra', 
   assert.equal(iniciaisDoGrupo('Coronel Fabriciano 2'), 'CF2')
   assert.equal(iniciaisDoGrupo('Grupo Teste BH'), 'GB')
   assert.equal(iniciaisDoGrupo('Grupo Teste 292'), 'GT', 'número longo fica de fora')
+})
+
+// #691: com sigla, a linha cinza é a sigla (mais a loja achada pela busca); sem, segue como antes.
+test('linha cinza: com sigla mostra a sigla; sem sigla, a Conta de fora, a loja achada e a cidade', () => {
+  const comSigla = { ...g('Sul de Minas', 'S', { sigla: 'SM', cidade: 'Pouso Alegre', lojas: ['Varginha'] }), mostrarConta: true }
+  const semSigla = { ...g('Loop', 'L', { cidade: 'Teófilo Otoni', lojas: ['Caratinga'], contaNome: 'Rede' }), mostrarConta: true }
+  assert.equal(linhaCinzaDoGrupo(comSigla, ''), 'SM')
+  assert.equal(linhaCinzaDoGrupo(comSigla, 'varg'), 'SM, Loja Varginha', 'com sigla, a loja achada pela busca segue')
+  const lojaIgualAoGrupo = { ...g('MotoChefe Recife', 'M', { sigla: 'REC', lojas: ['MotoChefe Recife'] }), mostrarConta: false }
+  assert.equal(linhaCinzaDoGrupo(lojaIgualAoGrupo, 'rec'), 'REC', 'loja com o nome do grupo não repete na linha')
+  assert.equal(linhaCinzaDoGrupo(semSigla, ''), 'Rede, Teófilo Otoni', 'sem sigla: Conta de fora e cidade, como hoje')
+  assert.equal(linhaCinzaDoGrupo(semSigla, 'cara'), 'Rede, Loja Caratinga', 'sem sigla: a loja achada pela busca segue')
+})
+
+test('busca acha o grupo pela sigla, sem acento nem maiúscula', () => {
+  const blocos = blocosDoSeletor([g('Sul de Minas', 'S', { sigla: 'SM' }), g('Loop', 'L')], null)
+  const ids = (q: string) => filtrarBlocos(blocos, q).flatMap(b => b.grupos.map(x => x.id))
+  assert.deepEqual(ids('sm'), ['Sul de Minas'])
+  assert.deepEqual(ids('Sm'), ['Sul de Minas'])
+  assert.deepEqual(ids('loo'), ['Loop'], 'sem sigla, a busca segue pelo nome')
 })

@@ -91,6 +91,7 @@ async function conta(nome: string): Promise<Base & { adminId: string; auxId: str
 const comoAdmin = (c: { adminId: string }) => { sessao = { id: c.adminId, papel: 'admin_geral' } }
 
 const dadosDoGrupo = async (grupoId: string) => (await execRows(sql`select nome, cnpj from grupos where id = ${grupoId}`))[0] as { nome: string; cnpj: string }
+const siglaDo = async (grupoId: string) => (await execRows(sql`select sigla from grupos where id = ${grupoId}`))[0].sigla as string | null
 const editar = async (grupoId: string, extra: Record<string, unknown>) => {
   const g = await dadosDoGrupo(grupoId)
   return acoes.editarGrupoAction(grupoId, { nome: g.nome, cnpj: g.cnpj, ativo: true, ...extra })
@@ -442,4 +443,38 @@ test('erro do mcp.ai vira a frase genérica, sem a chave nem o corpo do erro', a
   const r = await acoes.rotulosDosIdsAction(a.grupoId)
   assert.deepEqual(r, { ok: false, erro: 'Não foi possível consultar o mcp.ai agora.' })
   assert.equal(JSON.stringify(r).includes('recusou'), false)
+})
+
+// #691: a sigla sai aparada e em maiúsculas; vazia vira null; mais de 6 recusa com a frase e nada grava.
+test('sigla do grupo: grava normalizada na criação e na edição, e recusa mais de 6 caracteres', async () => {
+  const a = await conta('A')
+  comoAdmin(a)
+  assert.equal((await editar(a.grupoId, { sigla: '  bh ' })).ok, true)
+  assert.equal(await siglaDo(a.grupoId), 'BH')
+  assert.equal((await editar(a.grupoId, { sigla: '   ' })).ok, true)
+  assert.equal(await siglaDo(a.grupoId), null)
+  assert.deepEqual(await editar(a.grupoId, { sigla: 'ABCDEFG' }), { ok: false, erro: 'A sigla tem no máximo 6 caracteres.' })
+  assert.equal(await siglaDo(a.grupoId), null)
+
+  const nome = `SIGLA novo ${randomUUID()}`
+  assert.deepEqual(await valor(acoes.criarGrupoAction({ nome, cnpj: cnpjDeTeste(), ativo: true, sigla: 'nv' })), { ok: true, dados: undefined })
+  const [novo] = await execRows(sql`select sigla from grupos where nome = ${nome}`)
+  assert.equal(novo.sigla, 'NV')
+  assert.deepEqual(await valor(acoes.criarGrupoAction({ nome: `${nome} 2`, cnpj: cnpjDeTeste(), ativo: true, sigla: 'SETEEEE' })),
+    { ok: false, erro: 'A sigla tem no máximo 6 caracteres.' })
+  assert.equal((await execRows(sql`select id from grupos where nome = ${nome + ' 2'}`)).length, 0)
+})
+
+// #691: a sigla do grupo da Conta A não muda por quem é de outra Conta. Só admin_geral edita (assertAdmin),
+// então aux_adm e admin_socio da Conta B recebem a frase da página, sem gravar.
+test('sigla do grupo da Conta A: aux_adm e admin_socio da Conta B são recusados e a sigla segue', async () => {
+  const a = await conta('A')
+  const b = await conta('B')
+  comoAdmin(a)
+  assert.equal((await editar(a.grupoId, { sigla: 'AA' })).ok, true)
+  for (const papel of ['aux_adm', 'admin_socio']) {
+    sessao = { id: b.auxId, papel }
+    assert.deepEqual(await editar(a.grupoId, { sigla: 'XX' }), { ok: false, erro: 'Acesso restrito ao Admin Geral' })
+  }
+  assert.equal(await siglaDo(a.grupoId), 'AA')
 })

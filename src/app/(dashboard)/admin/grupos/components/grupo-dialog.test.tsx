@@ -43,7 +43,7 @@ afterEach(async () => {
 
 const GRUPO = {
   id: 'g-1', nome: 'Grupo Exemplo', cnpj: '11.222.333/0001-81', ativo: true, blingClientId: null, blingClientSecret: null,
-  mcpaiConfigurado: false, mcpaiResumo: null, mcpaiContasPixIds: [] as string[], razaoSocial: null, enderecoSede: null, cidadeSede: null, comarcaForo: null,
+  mcpaiConfigurado: false, mcpaiResumo: null, mcpaiContasPixIds: [] as string[], razaoSocial: null, enderecoSede: null, cidadeSede: null, comarcaForo: null, sigla: null,
   mpConectado: true, mpFinal: '482', mpOutroCnpj: false,
 }
 
@@ -389,4 +389,22 @@ test('se a action lança em vez de devolver a recusa, a tela mostra uma frase e 
   await montar({ modo: 'editar', inicial: COM_CHAVE })
   assert.match(textoDaTela(), /Não foi possível consultar o mcp\.ai agora\./)
   assert.deepEqual(camposPix().map(c => c.disabled), [false, false])
+})
+
+// #691: a sigla sai pelos dois caminhos; o limite de 6 é o da tela, e o servidor recusa o que passar disso.
+test('Sigla vai à action no Editar, e o campo aceita até 6 caracteres', async () => {
+  const t = await montar({ modo: 'editar', inicial: GRUPO })
+  assert.equal(document.getElementById('grupo-sigla')?.getAttribute('maxlength'), '6')
+  await t.preencher('grupo-sigla', 'BH')
+  await t.clique('Salvar')
+  assert.equal(api.editar.mock.calls[0].arguments[1].sigla, 'BH')
+})
+
+test('Novo Grupo também envia a sigla digitada', async () => {
+  const t = await montar({ modo: 'criar', contas: [] })
+  await t.preencher('grupo-nome', 'Novo')
+  await t.preencher('grupo-cnpj', '00.000.000/0001-91')
+  await t.preencher('grupo-sigla', 'NV')
+  await t.clique('Criar')
+  assert.equal(api.criar.mock.calls[0].arguments[0].sigla, 'NV')
 })

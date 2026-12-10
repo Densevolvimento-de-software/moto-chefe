@@ -6,7 +6,7 @@ import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { corDoGrupo } from '@/lib/grupo-cores'
 import { BotaoTema } from '@/components/theme-provider'
 import { trocarGrupoAtivoAction } from './group-selector-actions'
-import { contem, filtrarBlocos, iniciaisDoGrupo, mesmoNome, type BlocoDoSeletor } from '@/lib/blocos-seletor'
+import { filtrarBlocos, iniciaisDoGrupo, linhaCinzaDoGrupo, type BlocoDoSeletor } from '@/lib/blocos-seletor'
 
 const CHAVE_RECENTES = 'mova:grupos-recentes'
 // Abaixo disso a lista inteira cabe na tela e "Usados por último" só repetiria linhas.
@@ -153,9 +153,7 @@ export function GroupSwitcher({ blocos, ativoId }: { blocos: BlocoDoSeletor[]; a
                   const i = indice++
                   const atalho = atalhos.indexOf(g.id)
                   const isAtivo = g.id === ativoId
-                  // Achou pela loja: mostra qual, senão a pessoa não entende por que o grupo apareceu.
-                  const loja = busca.trim() && !mesmoNome(g.nome, busca) ? g.lojas.find(l => contem(l, busca)) : undefined
-                  const meta = [g.mostrarConta && !mesmoNome(g.contaNome, g.nome) && g.contaNome, loja ? `Loja ${loja}` : g.cidade].filter(Boolean).join(', ')
+                  const meta = linhaCinzaDoGrupo(g, busca)
                   return (
                     <button
                       key={`${g.id}-${i}`}

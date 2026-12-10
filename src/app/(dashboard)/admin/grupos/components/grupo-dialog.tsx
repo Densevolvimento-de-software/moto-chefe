@@ -35,6 +35,7 @@ type Grupo = {
   enderecoSede: string | null
   cidadeSede: string | null
   comarcaForo: string | null
+  sigla: string | null
 }
 
 export type ContaOpcao = { id: string; nome: string; grupos: string[] }
@@ -59,6 +60,7 @@ export function GrupoDialog({ modo, inicial, contas = [], open, onOpenChange }: 
   // Vazio = Conta nova com o nome do grupo (padrão).
   const [contaId, setContaId] = useState('')
   const contaEscolhida = contas.find(c => c.id === contaId)
+  const [sigla, setSigla] = useState(inicial?.sigla ?? '')
   const [cnpj, setCnpj] = useState(inicial?.cnpj ?? '')
   const [ativo, setAtivo] = useState(inicial?.ativo ?? true)
   const [blingClientId, setBlingClientId] = useState(inicial?.blingClientId ?? '')
@@ -138,7 +140,7 @@ export function GrupoDialog({ modo, inicial, contas = [], open, onOpenChange }: 
       const dados = {
         nome, cnpj, ativo, blingClientId, blingClientSecret,
         mcpaiEndpointUrl, mcpaiRemover,
-        razaoSocial, enderecoSede, cidadeSede, comarcaForo,
+        razaoSocial, enderecoSede, cidadeSede, comarcaForo, sigla,
       }
       // As actions devolvem a recusa como valor: lançada, ela some no build de produção (#404).
       const r = modo === 'criar'
@@ -175,6 +177,18 @@ export function GrupoDialog({ modo, inicial, contas = [], open, onOpenChange }: 
             <div className="space-y-1.5">
               <Label htmlFor="grupo-nome" className="text-xs">Nome *</Label>
               <Input id="grupo-nome" value={nome} onChange={e => setNome(e.target.value)} placeholder="Ex: BH" className="h-9 text-sm" />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="grupo-sigla" className="text-xs">Sigla</Label>
+              <Input
+                id="grupo-sigla"
+                value={sigla}
+                onChange={e => setSigla(e.target.value)}
+                maxLength={6}
+                placeholder="Ex: BH"
+                className="h-9 text-sm"
+              />
+              <p className="text-[11px] text-muted-foreground">No seletor de empresa, no lugar da cidade. Até 6 caracteres.</p>
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="grupo-cnpj" className="text-xs">CNPJ *</Label>
