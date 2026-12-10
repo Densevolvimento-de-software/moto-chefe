@@ -96,6 +96,22 @@ export function camposIniciais(payload: NfeVendaPayload): CamposFiscaisTela {
 const temPropria = (o: object, k: string) => Object.prototype.hasOwnProperty.call(o, k)
 const ehObjeto = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 
+/**
+ * O payload gravado da NF de venda, se tem o que a devolução lê (item com impostos, cliente e pedido); senão null.
+ * A coluna é jsonb: nota antiga ou importada pode ter `{}` ou outra forma, e a tela não pode quebrar nela.
+ */
+export function payloadDaVenda(payload: unknown): NfeVendaPayload | null {
+  if (!ehObjeto(payload) || !Array.isArray(payload.itens) || !ehObjeto(payload.itens[0])) return null
+  const item = payload.itens[0]
+  const imp = item.impostos
+  if (!ehObjeto(imp) || !ehObjeto(imp.icms) || !ehObjeto(imp.pis) || !ehObjeto(imp.cofins)) return null
+  if (typeof imp.pis.situacaoTributaria !== 'string' || typeof imp.cofins.situacaoTributaria !== 'string') return null
+  if (!ehObjeto(payload.cliente) || typeof payload.cliente.nome !== 'string' || !ehObjeto(payload.pedido)) return null
+  if (typeof item.valorUnitario !== 'number' || typeof item.quantidade !== 'number') return null
+  if (typeof item.descricao !== 'string' || typeof item.ncm !== 'string') return null
+  return payload as unknown as NfeVendaPayload
+}
+
 /** Lê um campo de texto: ausente vale vazio; o que não é texto é erro (o tipo da Server Action não vale em runtime). */
 function lerTexto(o: Record<string, unknown>, chave: string, rotulo: string): Resultado<{ valor: string }> {
   if (!temPropria(o, chave) || o[chave] === undefined) return { ok: true, valor: '' }

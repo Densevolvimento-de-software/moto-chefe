@@ -156,6 +156,16 @@ export function resumoDoEvento(e: EventoLog): string {
     case 'nf_cancelada':
       return [`NF ${v('numeroNf')}`, `“${v('motivo')}”`, d.extemporaneo ? 'extemporâneo' : null, d.ambiente === 'Homologacao' ? 'homologação' : null]
         .filter(Boolean).join(' · ')
+    case 'nf_devolucao': {
+      const partes = [`Devolução da NF ${v('notaOriginalNumero')} da venda #${v('numeroVenda')}`]
+      if (d.etapa === 'reenvio') partes.push(`reenvio após ${v('statusAnterior')}`)
+      else {
+        if (d.numeroNf) partes.push(`NF ${d.numeroNf}`)
+        if (d.status) partes.push(String(d.status))
+      }
+      if (d.ambiente === 'Homologacao') partes.push('homologação')
+      return partes.join(' · ')
+    }
     case 'permissao_alterada': {
       const campos = Array.isArray(d.campos) ? `: ${d.campos.map(c => ROTULO_CAMPO_PERMISSAO[c] ?? c).join(', ')}` : ''
       // Quem tem cargo aparece como "cargo X", não como o papel interno "cargo". Cargo de outra Conta

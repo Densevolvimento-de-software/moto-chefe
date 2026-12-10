@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { montarNfeVendaMoto, type DadosVendaMoto, type RegraSaida } from './payload'
 import { observacoesVendaMoto } from '../nfe-observacoes'
 import {
-  camposIniciais, idExternoDevolucao, montarNfeDevolucao, podeDevolver, validarCampos, validarMotivo,
+  camposIniciais, idExternoDevolucao, montarNfeDevolucao, payloadDaVenda, podeDevolver, validarCampos, validarMotivo,
   type CamposFiscaisTela, type NotaOriginal,
 } from './devolucao'
 
@@ -235,4 +235,17 @@ test('validarCampos: milhar e decimal no padrão brasileiro, sem negativo', () =
   assert.ok(ok.ok && ok.campos.baseIcms === '1234.56' && ok.campos.aliquotaIcms === '1234')
   const neg = validarCampos({ ...comCfop(), aliquotaIcms: '-5' })
   assert.ok(!neg.ok && /Alíquota do ICMS/.test(neg.erro))
+})
+
+test('payloadDaVenda: o payload da venda passa; nota antiga ou importada vira null, sem lançar', () => {
+  assert.ok(payloadDaVenda(original.payload))
+  // Mesmo o que sobrou depois de uma ida e volta pelo jsonb.
+  assert.ok(payloadDaVenda(JSON.parse(JSON.stringify(original.payload))))
+  for (const ruim of [null, undefined, 'texto', 7, [], {}, { itens: [] }, { itens: [null] }, { itens: [{}] },
+    { ...original.payload, itens: [{ ...original.payload.itens[0], impostos: {} }] },
+    { ...original.payload, itens: [{ ...original.payload.itens[0], valorUnitario: '12390' }] },
+    { ...original.payload, cliente: undefined }, { ...original.payload, pedido: null },
+  ]) {
+    assert.equal(payloadDaVenda(ruim), null, JSON.stringify(ruim)?.slice(0, 60))
+  }
 })
