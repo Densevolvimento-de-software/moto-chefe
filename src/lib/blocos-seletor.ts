@@ -44,7 +44,8 @@ export const contem = (texto: string, busca: string) => semAcento(texto).include
 /** Linha cinza do grupo: com sigla, a sigla (#691); sem, a Conta (se for de fora) e a cidade. Achou pela loja: mostra qual, nos dois casos. */
 export function linhaCinzaDoGrupo(g: Grupo, busca: string): string {
   // Achou pela loja: mostra qual, senão a pessoa não entende por que o grupo apareceu.
-  const loja = busca.trim() && !mesmoNome(g.nome, busca) ? g.lojas.find(l => contem(l, busca)) : undefined
+  // Loja com o nome do grupo não explica nada: não entra.
+  const loja = busca.trim() && !mesmoNome(g.nome, busca) ? g.lojas.find(l => contem(l, busca) && !mesmoNome(l, g.nome)) : undefined
   const lojaAchada = loja ? `Loja ${loja}` : null
   if (g.sigla) return [g.sigla, lojaAchada].filter(Boolean).join(', ')
   return [g.mostrarConta && !mesmoNome(g.contaNome, g.nome) && g.contaNome, lojaAchada ?? g.cidade].filter(Boolean).join(', ')

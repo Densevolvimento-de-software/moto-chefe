@@ -55,6 +55,8 @@ test('linha cinza: com sigla mostra a sigla; sem sigla, a Conta de fora, a loja 
   const semSigla = { ...g('Loop', 'L', { cidade: 'Teófilo Otoni', lojas: ['Caratinga'], contaNome: 'Rede' }), mostrarConta: true }
   assert.equal(linhaCinzaDoGrupo(comSigla, ''), 'SM')
   assert.equal(linhaCinzaDoGrupo(comSigla, 'varg'), 'SM, Loja Varginha', 'com sigla, a loja achada pela busca segue')
+  const lojaIgualAoGrupo = { ...g('MotoChefe Recife', 'M', { sigla: 'REC', lojas: ['MotoChefe Recife'] }), mostrarConta: false }
+  assert.equal(linhaCinzaDoGrupo(lojaIgualAoGrupo, 'rec'), 'REC', 'loja com o nome do grupo não repete na linha')
   assert.equal(linhaCinzaDoGrupo(semSigla, ''), 'Rede, Teófilo Otoni', 'sem sigla: Conta de fora e cidade, como hoje')
   assert.equal(linhaCinzaDoGrupo(semSigla, 'cara'), 'Rede, Loja Caratinga', 'sem sigla: a loja achada pela busca segue')
 })
