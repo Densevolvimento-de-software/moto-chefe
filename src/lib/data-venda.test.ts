@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { dataBrParaIso, dataPuraBr, dataEHoraBrt, dataEHoraComSegundosBrt, diaBrt, diaMesBr, diaCurtoBrt, anoBrt, diaEHoraBrt, fimDoDiaBrt, hojeBrt, inicioDoDiaBrt, mesBrt, parseDataInput, parseDateTimeInputBrt, periodoDoMesBrt, primeiroDiaDoMesBrt, rotuloMesCurto, rotuloMesCurtoAA, toDateTimeInputBrt } from './data-venda'
+import { dataBrParaIso, dataPuraBr, dataEAsHoraBrt, dataEHoraBrt, dataEHoraComSegundosBrt, diaPorExtensoBrt, diaBrt, diaMesBr, diaCurtoBrt, anoBrt, diaEHoraBrt, fimDoDiaBrt, hojeBrt, inicioDoDiaBrt, mesBrt, parseDataInput, parseDateTimeInputBrt, periodoDoMesBrt, primeiroDiaDoMesBrt, rotuloMesCurto, rotuloMesCurtoAA, toDateTimeInputBrt } from './data-venda'
 
 test('mesBrt: virada de mês à noite NÃO pula pro mês seguinte', () => {
   // 01/08 02:00Z = 31/07 23:00 em Brasília — ainda é julho.
@@ -196,6 +196,17 @@ test('dataEHoraComSegundosBrt mostra os segundos, em Brasília, e a meia-noite c
 test('anoBrt: 31/12 à noite em Brasília ainda é o ano de 31/12, mesmo com UTC já no ano seguinte', () => {
   assert.equal(anoBrt(new Date('2027-01-01T02:30:00Z')), 2026)
   assert.equal(anoBrt(new Date('2026-07-01T12:00:00Z')), 2026)
+})
+
+test('dataEAsHoraBrt: instante em UTC sai no horário de Brasília', () => {
+  // 16:12Z é 13:12 em Brasília (caso da Maria Eduarda, histórico da moto)
+  assert.equal(dataEAsHoraBrt('2026-12-10T16:12:00.000Z'), '10/12/2026 às 13:12')
+  assert.equal(dataEAsHoraBrt(new Date('2026-12-10T16:12:00.000Z')), '10/12/2026 às 13:12')
+})
+
+test('diaPorExtensoBrt: depois das 21h de Brasília o dia não pula pro seguinte', () => {
+  // 02:00Z de 11/12 ainda é 10/12 às 23:00 em Brasília
+  assert.equal(diaPorExtensoBrt('2026-12-11T02:00:00.000Z'), '10 de dezembro de 2026')
 })
 
 // ─── campo datetime-local: horário de Brasília ────────────────────────────────

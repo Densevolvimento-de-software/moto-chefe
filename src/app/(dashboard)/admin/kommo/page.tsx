@@ -5,8 +5,7 @@ import { KommoCredenciaisForm } from './components/kommo-credenciais-form'
 import { KommoTokenForm } from './components/kommo-token-form'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { CheckCircle2, XCircle, Headset } from 'lucide-react'
-import { format } from 'date-fns'
-import { ptBR } from 'date-fns/locale'
+import { dataEAsHoraBrt } from '@/lib/data-venda'
 
 const ERROS: Record<string, string> = {
   sem_permissao: 'Acesso restrito ao Admin Geral.',
@@ -54,7 +53,7 @@ export default async function KommoPage({ searchParams }: { searchParams: Promis
                 </p>
                 {status.atualizadoEm && (
                   <p className="text-xs text-muted-foreground">
-                    Última atualização: {format(new Date(status.atualizadoEm), "dd/MM/yyyy 'às' HH:mm", { locale: ptBR })}
+                    Última atualização: {dataEAsHoraBrt(status.atualizadoEm)}
                   </p>
                 )}
               </div>

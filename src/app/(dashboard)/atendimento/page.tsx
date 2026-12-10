@@ -8,8 +8,7 @@ import { metricasAtendimento, slaAtendimento, motivosDePerda, fechamentoSemTaref
 import { AtendimentoChart } from './components/atendimento-chart'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Headset, RefreshCw, AlertTriangle, TriangleAlert, CheckCircle2, ExternalLink } from 'lucide-react'
-import { format } from 'date-fns'
-import { ptBR } from 'date-fns/locale'
+import { diaEHoraBrt } from '@/lib/data-venda'
 
 const fmtBRL = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 const fmtDur = (s: number | null) => {
@@ -87,7 +86,7 @@ export default async function AtendimentoPage({ searchParams }: { searchParams: 
         <div className="flex items-center gap-3">
           {ultimaSync && (
             <span className="text-xs text-muted-foreground">
-              Atualizado {format(new Date(ultimaSync), "dd/MM 'às' HH:mm", { locale: ptBR })}
+              Atualizado {diaEHoraBrt(ultimaSync)}
             </span>
           )}
           <Link

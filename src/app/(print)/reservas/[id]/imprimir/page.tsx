@@ -2,12 +2,10 @@ import { notFound } from 'next/navigation'
 import { buscarReserva } from '@/lib/queries/reservas'
 import { getUsuarioLogado } from '@/lib/auth'
 import { podeLerNaLoja } from '@/lib/acesso-registro'
-import { format } from 'date-fns'
-import { ptBR } from 'date-fns/locale'
 import { PrintTrigger } from '@/components/print-trigger'
 import { normalizarPagamentos } from '@/lib/pagamentos-entrada'
 import { rotuloDocumento } from '@/lib/documento'
-import { dataPuraBr } from '@/lib/data-venda'
+import { dataEAsHoraBrt, dataPuraBr } from '@/lib/data-venda'
 
 const fmtR = (v: string | null) =>
   v ? parseFloat(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }) : '—'
@@ -28,8 +26,8 @@ export default async function ImprimirReservaPage({ params }: { params: Promise<
   // Reserva anterior à migração 0088 tem `pagamentos` nulo e vira uma linha só.
   const pagamentos = normalizarPagamentos({ ...reserva, valorTotal: reserva.valorReserva })
 
-  const criadoEm = format(new Date(reserva.criadoEm), "dd/MM/yyyy 'às' HH:mm", { locale: ptBR })
-  const geradoEm = format(new Date(), "dd/MM/yyyy 'às' HH:mm", { locale: ptBR })
+  const criadoEm = dataEAsHoraBrt(reserva.criadoEm)
+  const geradoEm = dataEAsHoraBrt(new Date())
   const dataPrevista = dataPuraBr(reserva.dataPrevistaFinalizacao)
   const endereco = [
     reserva.clienteLogradouro,
@@ -98,7 +96,7 @@ export default async function ImprimirReservaPage({ params }: { params: Promise<
           RESERVA CANCELADA
           {reserva.canceladaEm && (
             <span style={{ display: 'block', fontWeight: 600, fontSize: 11, marginTop: 3 }}>
-              em {format(new Date(reserva.canceladaEm), "dd/MM/yyyy 'às' HH:mm", { locale: ptBR })}
+              em {dataEAsHoraBrt(reserva.canceladaEm)}
               {reserva.cancelamentoMotivo ? ` — ${reserva.cancelamentoMotivo}` : ''}
             </span>
           )}
