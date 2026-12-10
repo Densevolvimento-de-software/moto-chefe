@@ -168,3 +168,25 @@ export function dataPuraBr(texto: string): string {
 export function diaMesBr(texto: string): string {
   return `${texto.slice(8, 10)}/${texto.slice(5, 7)}`
 }
+
+// Brasília é UTC−3 o ano inteiro (sem horário de verão desde 2019). O campo datetime-local não traz fuso,
+// então o fuso vai explícito no texto: `new Date(texto)` leria no fuso do processo, que na Vercel é UTC.
+const DATETIME_LOCAL_FORMAT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/
+const BRT_OFFSET_MS = 3 * 60 * 60 * 1000
+
+/**
+ * "AAAA-MM-DDTHH:mm" digitado no horário de Brasília → instante. Recusa texto fora do formato e data ou
+ * hora que não existe: o round trip pega 30/02 e 24:00, que o Date aceitaria com outro dia.
+ */
+export function parseDateTimeInputBrt(valor: string): Date {
+  const instante = DATETIME_LOCAL_FORMAT.test(valor) ? new Date(`${valor}:00.000-03:00`) : null
+  if (!instante || Number.isNaN(instante.getTime()) || toDateTimeInputBrt(instante) !== valor) {
+    throw new Error(`Data e hora inválidas: ${valor}`)
+  }
+  return instante
+}
+
+/** Instante → "AAAA-MM-DDTHH:mm" no horário de Brasília: valor inicial do <input type="datetime-local">. */
+export function toDateTimeInputBrt(instante: Date): string {
+  return new Date(instante.getTime() - BRT_OFFSET_MS).toISOString().slice(0, 16)
+}
