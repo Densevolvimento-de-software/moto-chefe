@@ -1,5 +1,5 @@
 'use server'
-import { and, eq, notInArray, sql } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { grupos, motos, notasFiscaisDevolucao, notasFiscaisSaida, vendas } from '@/lib/db/schema'
 import { getUsuarioLogado } from '@/lib/auth'
@@ -21,7 +21,7 @@ import {
   aplicarRetornoDevolucao, DevolucaoJaExiste, DevolucaoMudou, devolucaoDoUsuario, devolucoesDaNota, escolherDevolucao, gravarDevolucao,
   type ResultadoGravacao,
 } from '@/lib/notagateway/devolucao-banco'
-import { ehFinal, ehRecusada, MINUTOS_PARA_DESCARTAR, podeDescartarTentativa, STATUS_MORTOS } from '@/lib/notagateway/status'
+import { ehDevolucaoViva, ehFinal, ehRecusada, MINUTOS_PARA_DESCARTAR, podeDescartarTentativa } from '@/lib/notagateway/status'
 import { podeConfigurarFiscal, podeOperarNfSaida } from './papeis-nf-saida'
 
 /**
@@ -117,10 +117,7 @@ async function resumoPorId(id: string): Promise<DevolucaoResumo> {
 
 /** A devolução que ainda vale para a nota (a mesma condição do índice de uma viva por nota e ambiente). */
 async function devolucaoViva(notaId: string, ambiente: string): Promise<Linha | null> {
-  const t = notasFiscaisDevolucao
-  const [l] = await db.select().from(t)
-    .where(and(eq(t.notaOriginalId, notaId), eq(t.ambiente, ambiente), notInArray(t.status, STATUS_MORTOS))).limit(1)
-  return l ?? null
+  return (await devolucoesDaNota(db, notaId)).find(d => d.ambiente === ambiente && ehDevolucaoViva(d.status)) ?? null
 }
 
 /** Resposta de uma devolução já gravada: recusada pela SEFAZ é erro com a linha; o resto é a situação atual. */
