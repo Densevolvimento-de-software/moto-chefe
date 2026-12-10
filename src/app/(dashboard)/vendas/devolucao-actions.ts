@@ -1,6 +1,5 @@
 'use server'
-import { and, eq, notInArray } from 'drizzle-orm'
-import { DrizzleQueryError } from 'drizzle-orm'
+import { and, DrizzleQueryError, eq, notInArray, sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { grupos, motos, notasFiscaisDevolucao, vendas } from '@/lib/db/schema'
 import { getUsuarioLogado } from '@/lib/auth'
@@ -32,6 +31,8 @@ import { podeConfigurarFiscal, podeOperarNfSaida } from './papeis-nf-saida'
 export type DevolucaoResumo = {
   id: string; ambiente: string; status: string; motivoStatus: string | null; numero: string | null; serie: string | null
   linkDanfe: string | null; linkXml: string | null; criadoEm: string
+  /** Desde quando está nesta tentativa (ISO): o reenvio renova; é daqui que se conta o descarte. */
+  enviandoDesde: string
 }
 export type PreviaDevolucao =
   | {
@@ -97,7 +98,7 @@ async function configDoGrupo(grupoId: string, papel: string): Promise<ConfigNota
 
 const resumoDe = (l: Linha): DevolucaoResumo => ({
   id: l.id, ambiente: l.ambiente, status: l.status, motivoStatus: l.motivoStatus, numero: l.numero, serie: l.serie,
-  linkDanfe: l.linkDanfe, linkXml: l.linkXml, criadoEm: l.criadoEm.toISOString(),
+  linkDanfe: l.linkDanfe, linkXml: l.linkXml, criadoEm: l.criadoEm.toISOString(), enviandoDesde: l.atualizadoEm.toISOString(),
 })
 
 async function resumoPorId(id: string): Promise<DevolucaoResumo> {
@@ -329,7 +330,7 @@ export async function descartarDevolucaoAction(devolucaoId: string): Promise<Res
     const usuario = await exigirPapel('descartar')
     papel = usuario.papel
     const d = await devolucaoDoUsuarioOuErro(usuario, devolucaoId)
-    if (!podeDescartarTentativa({ status: d.status, criadoEm: d.criadoEm.toISOString() }, new Date())) {
+    if (!podeDescartarTentativa({ status: d.status, criadoEm: d.atualizadoEm.toISOString() }, new Date())) {
       return { ok: false, error: `Só a tentativa parada em "Enviando" há ${MINUTOS_PARA_DESCARTAR} minutos ou mais pode ser descartada`, devolucao: resumoDe(d) }
     }
     const cfg = await configDoGrupo(d.grupoId, usuario.papel)
@@ -342,7 +343,9 @@ export async function descartarDevolucaoAction(devolucaoId: string): Promise<Res
     const t = notasFiscaisDevolucao
     const descartada = await db.update(t)
       .set({ status: 'Descartada', motivoStatus: 'Tentativa descartada: não chegou à Nota Gateway', atualizadoEm: new Date() })
-      .where(and(eq(t.id, d.id), eq(t.status, d.status))).returning({ id: t.id })
+      // A idade é conferida de novo no banco: um reenvio entre a leitura e aqui renova atualizado_em, e a tentativa nova não se descarta.
+      .where(and(eq(t.id, d.id), eq(t.status, 'Enviando'), sql`${t.atualizadoEm} <= now() - make_interval(mins => ${MINUTOS_PARA_DESCARTAR}::int)`))
+      .returning({ id: t.id })
     if (!descartada.length) {
       return { ok: false, error: 'A devolução mudou de status enquanto era conferida — consulte de novo', devolucao: await resumoPorId(d.id) }
     }

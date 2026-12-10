@@ -344,14 +344,15 @@ test('descartar: só Enviando há 15 minutos e com a NG sem conhecer o id; se el
   assert.equal(cedo.ok, false)
   assert.match(erroDe(cedo), /15 minutos/)
 
-  await db.execute(sql`update notas_fiscais_devolucao set criado_em = now() - interval '20 minutes' where id = ${d.id}`)
+  await db.execute(sql`update notas_fiscais_devolucao set atualizado_em = now() - interval '20 minutes' where id = ${d.id}`)
   r.enviados.add(d.id_externo)
   const conhecida = await actions.descartarDevolucaoAction(d.id)
   assert.equal(conhecida.ok, false)
   assert.match(erroDe(conhecida), /tem esta devolução/)
   assert.equal((await linhasDaNota(f.notaId))[0].status, 'Autorizada', 'o status da NG foi gravado')
 
-  await db.execute(sql`update notas_fiscais_devolucao set status = 'Enviando' where id = ${d.id}`)
+  // A consulta que achou a nota renovou atualizado_em: volta a ficar velha para o descarte valer.
+  await db.execute(sql`update notas_fiscais_devolucao set status = 'Enviando', atualizado_em = now() - interval '20 minutes' where id = ${d.id}`)
   r.enviados.delete(d.id_externo)
   const ok = await actions.descartarDevolucaoAction(d.id)
   assert.equal(ok.ok && ok.devolucao.status, 'Descartada')
@@ -362,4 +363,28 @@ test('descartar: só Enviando há 15 minutos e com a NG sem conhecer o id; se el
   assert.equal(nova.ok, true, JSON.stringify(nova))
   assert.equal((await linhasDaNota(f.notaId)).length, 2)
   assert.notEqual(r.posts[r.posts.length - 1].id, d.id_externo)
+})
+
+test('descartar conta a idade do último envio, não da criação: reenvio de linha velha não se descarta', async () => {
+  const f = await cenario()
+  logado(f.admId)
+  const r = rede(f, { post: 400 })
+  await devolver(f.notaId)
+  const [d] = await linhasDaNota(f.notaId)
+  assert.equal(d.status, 'Negada')
+  // A linha nasceu e foi recusada há um dia; o reenvio de agora volta a Enviando só renovando atualizado_em.
+  await db.execute(sql`update notas_fiscais_devolucao set criado_em = now() - interval '1 day', atualizado_em = now() - interval '1 day' where id = ${d.id}`)
+  r.opcoes.post = 500
+  const reenvio = await devolver(f.notaId)
+  assert.equal(reenvio.ok === false && reenvio.devolucao?.status, 'Enviando')
+  assert.equal(r.posts[1].id, r.posts[0].id, 'reenvio na mesma linha')
+
+  const gets = r.gets.length
+  const cedo = await actions.descartarDevolucaoAction(d.id)
+  assert.equal(cedo.ok, false)
+  assert.match(erroDe(cedo), /15 minutos/)
+  assert.equal(r.gets.length, gets, 'recusou antes de consultar a NG')
+  const [l] = await linhasDaNota(f.notaId)
+  assert.equal(l.status, 'Enviando')
+  assert.ok(new Date(cedo.ok === false && cedo.devolucao ? cedo.devolucao.enviandoDesde : 0).getTime() > Date.now() - 60_000, 'enviandoDesde é o do reenvio')
 })
