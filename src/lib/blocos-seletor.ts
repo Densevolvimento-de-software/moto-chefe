@@ -4,11 +4,15 @@
 export type GrupoDoSeletor = {
   id: string; nome: string; cor: string | null; contaId: string; contaNome: string
   cidade: string | null; cnpj: string
+  /** Sigla do grupo (#691): quando existe, é o que a linha cinza mostra. */
+  sigla: string | null
   /** Lojas do grupo: a pessoa pensa na loja ("Varginha"), não no grupo. */
   lojas: string[]
 }
 
-export type BlocoDoSeletor = { titulo: string | null; grupos: (GrupoDoSeletor & { mostrarConta: boolean })[] }
+type Grupo = GrupoDoSeletor & { mostrarConta: boolean }
+
+export type BlocoDoSeletor = { titulo: string | null; grupos: Grupo[] }
 
 /**
  * admin_geral (sem Conta de origem): um bloco por Conta. Quem tem grupo de outra Conta
@@ -37,7 +41,15 @@ const semAcento = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, 
 export const mesmoNome = (a: string, b: string) => semAcento(a.trim()) === semAcento(b.trim())
 export const contem = (texto: string, busca: string) => semAcento(texto).includes(semAcento(busca.trim()))
 
-/** Busca por nome, Conta, cidade, loja ou parte do CNPJ (só os dígitos). Bloco que fica vazio sai. */
+/** Linha cinza do grupo: com sigla, só a sigla (#691); sem, a Conta (se for de fora), a loja achada pela busca ou a cidade. */
+export function linhaCinzaDoGrupo(g: Grupo, busca: string): string {
+  if (g.sigla) return g.sigla
+  // Achou pela loja: mostra qual, senão a pessoa não entende por que o grupo apareceu.
+  const loja = busca.trim() && !mesmoNome(g.nome, busca) ? g.lojas.find(l => contem(l, busca)) : undefined
+  return [g.mostrarConta && !mesmoNome(g.contaNome, g.nome) && g.contaNome, loja ? `Loja ${loja}` : g.cidade].filter(Boolean).join(', ')
+}
+
+/** Busca por nome, sigla, Conta, cidade, loja ou parte do CNPJ (só os dígitos). Bloco que fica vazio sai. */
 export function filtrarBlocos(blocos: BlocoDoSeletor[], busca: string): BlocoDoSeletor[] {
   const q = semAcento(busca.trim())
   if (!q) return blocos
@@ -46,7 +58,7 @@ export function filtrarBlocos(blocos: BlocoDoSeletor[], busca: string): BlocoDoS
     .map(b => ({
       ...b,
       grupos: b.grupos.filter(g =>
-        semAcento([g.nome, g.contaNome, g.cidade ?? '', b.titulo ?? '', ...g.lojas].join(' ')).includes(q)
+        semAcento([g.nome, g.sigla ?? '', g.contaNome, g.cidade ?? '', b.titulo ?? '', ...g.lojas].join(' ')).includes(q)
         || (digitos.length >= 3 && g.cnpj.replace(/\D/g, '').includes(digitos))),
     }))
     .filter(b => b.grupos.length)
