@@ -5,6 +5,7 @@ import { indiceDeUnicidade } from '@/lib/erro-pg'
 import { notaSaidaDoUsuario } from '@/lib/nota-saida-do-usuario'
 import type { NfeConsultada } from '@/lib/notagateway/client'
 import { idExternoDevolucao } from '@/lib/notagateway/devolucao'
+import { filtroDeNfDaConta } from '@/lib/notagateway/nf-viva'
 import { motivoDoStatus, reenviaMesmoNumero } from '@/lib/notagateway/status'
 import { proximoSufixo } from '@/lib/notagateway/venda'
 
@@ -106,7 +107,7 @@ export type EntradaDevolucao = {
  * segura a outra aba até o commit. O motivo da recusa anterior se perde no UPDATE: quem chama o registra no log a partir de `anterior`
  * (como gravarEnvio, #347). Número e série da tentativa anterior ficam, como no reenvio da NF de saída.
  *
- * O histórico lido é só o do grupo informado. A violação do índice de devolução viva vira DevolucaoJaExiste;
+ * A violação do índice de devolução viva vira DevolucaoJaExiste;
  * qualquer outro erro sobe. O Postgres aborta a transação inteira numa violação, por isso a escrita roda num
  * savepoint (transação aninhada): a transação de quem chama segue utilizável depois da recusa.
  */
@@ -156,16 +157,19 @@ export async function gravarDevolucao(tx: Executor, d: EntradaDevolucao): Promis
 }
 
 /**
- * Devolução que o usuário pode ver, ou null. A permissão é a da NF de saída original (notaSaidaDoUsuario):
- * Conta no where e grupo da venda. Devolução de outra Conta volta null, igual a id inexistente. A devolução
+ * Devolução que o usuário pode ver, ou null. A Conta da NF original entra já no where desta leitura
+ * (a linha de outra Conta nem é carregada); o grupo da venda vem depois, em notaSaidaDoUsuario.
+ * Devolução de outra Conta volta null, igual a id inexistente. A devolução
  * de venda apagada continua achável, porque a nota original guarda o seu próprio grupo.
  */
 export async function devolucaoDoUsuario(
   usuario: Parameters<typeof notaSaidaDoUsuario>[0], devolucaoId: string, exec: Pick<typeof db, 'select'> = db,
 ): Promise<typeof notasFiscaisDevolucao.$inferSelect | null> {
-  const [linha] = await exec.select().from(notasFiscaisDevolucao).where(eq(notasFiscaisDevolucao.id, devolucaoId)).limit(1)
+  const [linha] = await exec.select({ devolucao: notasFiscaisDevolucao }).from(notasFiscaisDevolucao)
+    .innerJoin(notasFiscaisSaida, eq(notasFiscaisSaida.id, notasFiscaisDevolucao.notaOriginalId))
+    .where(and(eq(notasFiscaisDevolucao.id, devolucaoId), filtroDeNfDaConta(usuario))).limit(1)
   if (!linha) return null
-  return (await notaSaidaDoUsuario(usuario, linha.notaOriginalId, exec)) ? linha : null
+  return (await notaSaidaDoUsuario(usuario, linha.devolucao.notaOriginalId, exec)) ? linha.devolucao : null
 }
 
 /**
