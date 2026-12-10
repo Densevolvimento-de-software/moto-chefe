@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { dataBrParaIso, dataPuraBr, dataEHoraBrt, dataEHoraComSegundosBrt, diaBrt, diaMesBr, diaCurtoBrt, anoBrt, diaEHoraBrt, fimDoDiaBrt, hojeBrt, inicioDoDiaBrt, mesBrt, parseDataInput, periodoDoMesBrt, primeiroDiaDoMesBrt, rotuloMesCurto, rotuloMesCurtoAA } from './data-venda'
+import { dataBrParaIso, dataPuraBr, dataEHoraBrt, dataEHoraComSegundosBrt, diaBrt, diaMesBr, diaCurtoBrt, anoBrt, diaEHoraBrt, fimDoDiaBrt, hojeBrt, inicioDoDiaBrt, mesBrt, parseDataInput, parseDateTimeInputBrt, periodoDoMesBrt, primeiroDiaDoMesBrt, rotuloMesCurto, rotuloMesCurtoAA, toDateTimeInputBrt } from './data-venda'
 
 test('mesBrt: virada de mês à noite NÃO pula pro mês seguinte', () => {
   // 01/08 02:00Z = 31/07 23:00 em Brasília — ainda é julho.
@@ -196,4 +196,46 @@ test('dataEHoraComSegundosBrt mostra os segundos, em Brasília, e a meia-noite c
 test('anoBrt: 31/12 à noite em Brasília ainda é o ano de 31/12, mesmo com UTC já no ano seguinte', () => {
   assert.equal(anoBrt(new Date('2027-01-01T02:30:00Z')), 2026)
   assert.equal(anoBrt(new Date('2026-07-01T12:00:00Z')), 2026)
+})
+
+// ─── campo datetime-local: horário de Brasília ────────────────────────────────
+// O input manda "AAAA-MM-DDTHH:mm" sem fuso, no horário que o usuário digitou em Brasília. Lido com
+// `new Date(texto)`, o texto cai no fuso do processo: na Vercel (UTC), 14:00 virava 14:00Z, que é 11:00 (#684).
+
+test('campo datetime-local: 14:00 digitado em Brasília é 17:00Z', () => {
+  assert.equal(parseDateTimeInputBrt('2026-12-10T14:00').toISOString(), '2026-12-10T17:00:00.000Z')
+})
+
+test('campo datetime-local: o mesmo instante com o processo em UTC, em Brasília e em Tóquio', () => {
+  const tzOriginal = process.env.TZ
+  try {
+    for (const tz of ['UTC', 'America/Sao_Paulo', 'Asia/Tokyo']) {
+      process.env.TZ = tz
+      assert.equal(parseDateTimeInputBrt('2026-12-10T14:00').toISOString(), '2026-12-10T17:00:00.000Z', tz)
+    }
+  } finally {
+    if (tzOriginal === undefined) delete process.env.TZ
+    else process.env.TZ = tzOriginal
+  }
+})
+
+test('campo datetime-local: 23:30 de Brasília é 02:30Z do dia seguinte', () => {
+  assert.equal(parseDateTimeInputBrt('2026-12-10T23:30').toISOString(), '2026-12-11T02:30:00.000Z')
+})
+
+test('campo datetime-local: o instante volta para o texto de Brasília, inclusive na virada do dia', () => {
+  assert.equal(toDateTimeInputBrt(new Date('2026-12-11T02:30:00.000Z')), '2026-12-10T23:30')
+  assert.equal(toDateTimeInputBrt(new Date('2026-12-10T17:00:00.000Z')), '2026-12-10T14:00')
+})
+
+test('campo datetime-local: ida e volta devolvem o mesmo texto', () => {
+  for (const texto of ['2026-12-10T14:00', '2026-12-10T23:30', '2026-01-01T00:00', '2026-12-31T23:59', '2028-02-29T08:15']) {
+    assert.equal(toDateTimeInputBrt(parseDateTimeInputBrt(texto)), texto)
+  }
+})
+
+test('campo datetime-local: rejeita formato fora de AAAA-MM-DDTHH:mm e data ou hora que não existe', () => {
+  for (const ruim of ['', '2026-12-10', '10/12/2026 14:00', '2026-12-10 14:00', '2026-12-10T14', '2026-02-30T10:00', '2026-12-10T24:00', '2026-12-10T14:60']) {
+    assert.throws(() => parseDateTimeInputBrt(ruim), Error, ruim)
+  }
 })

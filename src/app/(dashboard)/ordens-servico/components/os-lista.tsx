@@ -13,6 +13,7 @@ import { ConcBadge } from '@/components/conciliacao-badge'
 import { calcStatusMultiPagamento, pagamentosEfetivosOS, type StatusConc } from '@/lib/conciliacao-status'
 import type { OSComDetalhes } from '@/lib/queries/ordens-servico'
 import { cn } from '@/lib/utils'
+import { diaCurtoBrt, horaBrt } from '@/lib/data-venda'
 import { rotuloStatusOS, tomStatusOS } from '../status-os'
 import { LinhaDeDetalhe } from '@/components/linha-de-detalhe'
 
@@ -29,9 +30,10 @@ const previsaoAtiva = (os: OSComDetalhes) => !['concluida', 'cancelada'].include
 
 function Previsao({ os, className }: { os: OSComDetalhes; className?: string }) {
   if (!os.dataPrevisao) return null
+  const previsao = new Date(os.dataPrevisao).toISOString()
   return (
     <span className={cn('inline-flex items-center gap-1', previsaoAtiva(os) ? 'text-warning' : 'text-muted-foreground', className)}>
-      <Clock className="size-3.5" />{format(new Date(os.dataPrevisao), 'dd/MM HH:mm', { locale: ptBR })}
+      <Clock className="size-3.5" />{diaCurtoBrt(previsao)} {horaBrt(previsao)}
     </span>
   )
 }
