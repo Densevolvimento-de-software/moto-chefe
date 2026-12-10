@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { STATUS_MORTOS, cancelamentoConcluido, codigoRecusa, ehDenegada, numeroLivre, recusaParaAbrir, ehDuplicidade, reenviaMesmoNumero, deveDesfazerFaturamento, efeitoNaVenda, ehFinal, ehRecusada, limiteCancelamento, motivoDoStatus, podeDescartarTentativa, podeCancelarExtemporaneo, normalizarContador, situacaoCancelamento, travaDoCancelamentoDaVenda } from './status'
+import { STATUS_MORTOS, ehDevolucaoViva, temDevolucaoViva, cancelamentoConcluido, codigoRecusa, ehDenegada, numeroLivre, recusaParaAbrir, ehDuplicidade, reenviaMesmoNumero, deveDesfazerFaturamento, efeitoNaVenda, ehFinal, ehRecusada, limiteCancelamento, motivoDoStatus, podeDescartarTentativa, podeCancelarExtemporaneo, normalizarContador, situacaoCancelamento, travaDoCancelamentoDaVenda } from './status'
 
 // Os status não finais da doc "Status da nota fiscal" da Nota Gateway.
 const INTERMEDIARIOS = [
@@ -320,4 +320,12 @@ test('número livre: só a recusada não denegada e a descartada deixam o númer
   for (const codigo of [301, 302, 303]) {
     assert.equal(numeroLivre({ status: 'Negada', motivoStatus: `${codigo} - Uso Denegado` }), false, String(codigo))
   }
+})
+
+test('devolução viva é a que não está na lista de mortas: a NF de venda com ela não cancela (#706)', () => {
+  for (const status of ['Enviando', 'Processando', 'Autorizada', 'CancelamentoNegado']) assert.equal(ehDevolucaoViva(status), true, status)
+  for (const status of ['Negada', 'Denegada', 'Cancelada', 'Descartada']) assert.equal(ehDevolucaoViva(status), false, status)
+  assert.equal(temDevolucaoViva([{ status: 'Negada' }, { status: 'Autorizada' }]), true)
+  assert.equal(temDevolucaoViva([{ status: 'Negada' }, { status: 'Cancelada' }, { status: 'Descartada' }]), false)
+  assert.equal(temDevolucaoViva([]), false)
 })

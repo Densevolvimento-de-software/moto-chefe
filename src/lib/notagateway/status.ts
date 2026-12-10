@@ -16,6 +16,18 @@ export const STATUS_MORTOS = ['Negada', 'Denegada', 'Cancelada', 'Descartada']
 
 const STATUS_FINAIS = [...STATUS_MORTOS, 'Autorizada', 'CancelamentoNegado']
 
+/** Devolução que ainda vale na SEFAZ: trava o cancelamento da NF de venda (índice 0230, mesma lista). */
+export function ehDevolucaoViva(status: string): boolean {
+  return !STATUS_MORTOS.includes(status)
+}
+
+export function temDevolucaoViva(devolucoes: { status: string }[]): boolean {
+  return devolucoes.some(d => ehDevolucaoViva(d.status))
+}
+
+/** Frase da recusa do cancelamento da NF de venda com devolução viva (servidor e tela). */
+export const MENSAGEM_CANCELAMENTO_COM_DEVOLUCAO = 'Esta NF tem NF de devolução: não dá para cancelar'
+
 /** Final: a nota não muda mais sozinha. Nos demais a tela oferece "Consultar". */
 export function ehFinal(status: string): boolean {
   return STATUS_FINAIS.includes(status)
