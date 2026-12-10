@@ -207,6 +207,8 @@ test('forma da comissão e simulador do grupo têm resumo próprio, com o nome d
 
 test('metas individuais ligadas ou desligadas no grupo: rótulo próprio, sensível, resumo com o nome do grupo', () => {
   assert.equal(ROTULO_TIPO.opcao_grupo_alterada, 'Mudou opção do grupo')
+  assert.equal(ROTULO_TIPO.nf_devolucao, 'Emitiu NF de devolução')
+  assert.equal(ehSensivel('nf_devolucao'), true)
   assert.equal(ehSensivel('opcao_grupo_alterada'), true)
   assert.equal(resumoDoEvento(ev({ tipo: 'opcao_grupo_alterada', grupoNome: 'Grupo Sul', detalhe: { para: true } })), 'Metas individuais ligadas no grupo Grupo Sul')
   assert.equal(resumoDoEvento(ev({ tipo: 'opcao_grupo_alterada', grupoNome: 'Grupo Sul', detalhe: { para: false } })), 'Metas individuais desligadas no grupo Grupo Sul')
