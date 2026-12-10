@@ -115,7 +115,12 @@ export function idExternoNfe(numeroVenda: number, tentativa: number, ambiente: '
  * linha apagada faz a contagem repetir um id que já existe (29/09/2026).
  */
 export function proximaTentativa(idsExistentes: string[], numeroVenda: number, ambiente: 'Homologacao' | 'Producao') {
-  const prefixo = idExternoNfe(numeroVenda, 0, ambiente).slice(0, -1)
+  return proximoSufixo(idsExistentes, idExternoNfe(numeroVenda, 0, ambiente))
+}
+
+/** Maior sufixo numérico já usado depois do prefixo do id (o id de exemplo termina em 0) + 1. Serve à NF de saída e à de devolução. */
+export function proximoSufixo(idsExistentes: string[], idComSufixoZero: string): number {
+  const prefixo = idComSufixoZero.slice(0, -1)
   const usados = idsExistentes
     .filter(id => id.startsWith(prefixo))
     .map(id => Number(id.slice(prefixo.length)))

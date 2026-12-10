@@ -40,6 +40,13 @@ test('resumo de cada ação sensível', () => {
   assert.equal(resumoDoEvento(ev({ tipo: 'venda_cancelada', detalhe: { numeroVenda: 30035, cliente: 'Fulano', valor: '7990.00', motivo: 'desistiu' } })), 'Venda #30035 · Fulano · R$ 7.990,00 · “desistiu”')
   assert.equal(resumoDoEvento(ev({ tipo: 'nf_emitida', detalhe: { origem: 'mova', numeroNf: '415', numeroVenda: 30041, ambiente: 'Homologacao', status: 'Autorizada' } })), 'NF 415 da venda #30041 · Autorizada · homologação')
   assert.equal(resumoDoEvento(ev({ tipo: 'nf_cancelada', detalhe: { numeroNf: '415', motivo: 'erro', extemporaneo: true, ambiente: 'Producao' } })), 'NF 415 · “erro” · extemporâneo')
+  assert.equal(resumoDoEvento(ev({ tipo: 'nf_devolucao', detalhe: { notaOriginalNumero: '415', numeroVenda: 30041, numeroNf: '77', status: 'Autorizada', ambiente: 'Homologacao' } })),
+    'Devolução da NF 415 da venda #30041 · NF 77 · Autorizada · homologação')
+  assert.equal(resumoDoEvento(ev({ tipo: 'nf_devolucao', detalhe: { etapa: 'reenvio', notaOriginalNumero: '415', numeroVenda: 30041, statusAnterior: 'Negada', motivoAnterior: 'x' } })),
+    'Devolução da NF 415 da venda #30041 · reenvio após Negada')
+  assert.equal(resumoDoEvento(ev({ tipo: 'nf_devolucao', detalhe: { etapa: 'descarte', notaOriginalNumero: '415', numeroVenda: 30041, status: 'Descartada' } })),
+    'Devolução da NF 415 da venda #30041 · tentativa descartada')
+  assert.equal(resumoDoEvento(ev({ tipo: 'nf_devolucao', detalhe: {} })), 'Devolução da NF ? da venda #?', 'linha sem os campos não mostra undefined')
   assert.equal(resumoDoEvento(ev({ tipo: 'permissao_alterada', detalhe: { alvoNome: 'Bruno', acao: 'alterado', campos: ['papel'], papelAntes: 'vendedor', papel: 'aux_adm' } })), 'Bruno · alterado: função (Vendedor → Aux. Administrativo)')
   assert.equal(resumoDoEvento(ev({ tipo: 'permissao_alterada', detalhe: { alvoNome: 'Marina', acao: 'alterado', campos: ['papel', 'cargoId'], papelAntes: 'vendedor', papel: 'cargo', cargo: 'Gerente' } })),
     'Marina · alterado: função, cargo (Vendedor → cargo Gerente)', 'atribuir cargo diz qual')
@@ -207,6 +214,8 @@ test('forma da comissão e simulador do grupo têm resumo próprio, com o nome d
 
 test('metas individuais ligadas ou desligadas no grupo: rótulo próprio, sensível, resumo com o nome do grupo', () => {
   assert.equal(ROTULO_TIPO.opcao_grupo_alterada, 'Mudou opção do grupo')
+  assert.equal(ROTULO_TIPO.nf_devolucao, 'Emitiu NF de devolução')
+  assert.equal(ehSensivel('nf_devolucao'), true)
   assert.equal(ehSensivel('opcao_grupo_alterada'), true)
   assert.equal(resumoDoEvento(ev({ tipo: 'opcao_grupo_alterada', grupoNome: 'Grupo Sul', detalhe: { para: true } })), 'Metas individuais ligadas no grupo Grupo Sul')
   assert.equal(resumoDoEvento(ev({ tipo: 'opcao_grupo_alterada', grupoNome: 'Grupo Sul', detalhe: { para: false } })), 'Metas individuais desligadas no grupo Grupo Sul')
