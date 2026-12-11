@@ -1326,9 +1326,8 @@ export const conciliacoesCartao = pgTable('conciliacoes_cartao', {
 })
 
 // ─── importacoes_cartao ──────────────────────────────────────────────────────
-// Fila entre o botão no dashboard (Vercel) e o agente que roda no PC da loja.
-// O botão não consegue falar com o PC; ele deixa um pedido aqui e o agente
-// pergunta de tempos em tempos se tem serviço.
+// Sem uso no código desde a remoção do agente da conciliação de cartão (#639).
+// A tabela fica até uma migração de contração, em outro ticket, removê-la.
 export const importacoesCartao = pgTable('importacoes_cartao', {
   id: uuid('id').primaryKey().defaultRandom(),
   grupoId: uuid('grupo_id').notNull().references(() => grupos.id),

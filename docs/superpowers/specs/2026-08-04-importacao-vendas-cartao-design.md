@@ -1,5 +1,7 @@
 # Importação automática de vendas de cartão (3 operadoras, por botão)
 
+> **Histórico.** O agente do PC da loja e o botão deste documento saíram do MOVA em 11/12/2026 (#639). As vendas de cartão entram pelo relatório da operadora na Conciliação ou pela integração com o Mercado Pago.
+
 **Data:** 2026-08-04
 **Status:** aprovado
 
