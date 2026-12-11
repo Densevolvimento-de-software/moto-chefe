@@ -39,7 +39,7 @@ test('devolução: quem opera a NF de saída devolve; vendedor e mecânico não'
 
 const agora = new Date('2026-12-11T12:00:00Z')
 const nota = {
-  status: 'Autorizada', ambiente: 'Producao', chave: '3'.repeat(44), numero: '1234',
+  status: 'Autorizada', ambiente: 'Producao', chave: '3'.repeat(44), numero: '1234', temDadosDaVenda: true,
   dataAutorizacao: new Date(agora.getTime() - 3 * 24 * 3600 * 1000).toISOString(),
 }
 

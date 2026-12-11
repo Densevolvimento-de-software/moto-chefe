@@ -44,8 +44,11 @@ const CHAVES_DIFAL = Object.keys(CAMPOS_DIFAL) as CamposDifal[]
 
 type Resultado<T> = ({ ok: true } & T) | { ok: false; erro: string }
 
+/** Sem o payload da venda a devolução não se monta: a tela e o servidor mostram esta frase. */
+export const SEM_DADOS_DA_VENDA = 'Esta NF não tem os dados da venda guardados (nota antiga ou importada): não dá para montar a devolução'
+
 export function podeDevolver(
-  nota: { status: string; ambiente: string; dataAutorizacao: string | null; chave: string | null; numero: string | null },
+  nota: { status: string; ambiente: string; dataAutorizacao: string | null; chave: string | null; numero: string | null; temDadosDaVenda: boolean },
   agora: Date,
 ): { ok: true } | { ok: false; erro: string } {
   if (STATUS_MORTOS.includes(nota.status)) return { ok: false, erro: 'Esta NF foi cancelada ou recusada: não há o que devolver' }
@@ -60,6 +63,7 @@ export function podeDevolver(
   if (situacao === 'disponivel' && nota.ambiente === 'Producao') {
     return { ok: false, erro: 'Dentro das 24h, cancele a NF em vez de devolver' }
   }
+  if (!nota.temDadosDaVenda) return { ok: false, erro: SEM_DADOS_DA_VENDA }
   return { ok: true }
 }
 

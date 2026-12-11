@@ -184,7 +184,7 @@ test('validarMotivo', () => {
 
 test('podeDevolver', () => {
   const agora = new Date('2026-07-21T20:00:00.000Z')
-  const base = { status: 'Autorizada', ambiente: 'Producao', dataAutorizacao: '2026-07-20T19:00:00.000Z', chave: 'c', numero: '1' }
+  const base = { status: 'Autorizada', ambiente: 'Producao', dataAutorizacao: '2026-07-20T19:00:00.000Z', chave: 'c', numero: '1', temDadosDaVenda: true }
   assert.deepEqual(podeDevolver(base, agora), { ok: true })
   assert.deepEqual(podeDevolver({ ...base, status: 'CancelamentoNegado' }, agora), { ok: true })
   const recente = { ...base, dataAutorizacao: '2026-07-21T18:00:00.000Z' }
@@ -195,6 +195,8 @@ test('podeDevolver', () => {
   assert.equal(podeDevolver({ ...base, numero: null }, agora).ok, false)
   assert.equal(podeDevolver({ ...base, dataAutorizacao: null }, agora).ok, false)
   assert.equal(podeDevolver({ ...base, dataAutorizacao: 'lixo' }, agora).ok, false)
+  assert.deepEqual(podeDevolver({ ...base, temDadosDaVenda: false }, agora), { ok: false, erro: 'Esta NF não tem os dados da venda guardados (nota antiga ou importada): não dá para montar a devolução' })
+  assert.deepEqual(podeDevolver({ ...recente, temDadosDaVenda: false }, agora), { ok: false, erro: 'Dentro das 24h, cancele a NF em vez de devolver' })
 })
 
 test('idExternoDevolucao', () => {

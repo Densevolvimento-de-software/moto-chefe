@@ -28,7 +28,7 @@ before(async () => { ({ DevolucaoNfDialog } = await import('./devolucao-nf-dialo
 const agora = new Date().toISOString()
 const nota: NotaResumo = {
   id: 'nota-1', ambiente: 'Producao', status: 'Autorizada', motivoStatus: null, numero: '1234', serie: '1', linkDanfe: null, linkXml: null,
-  criadoEm: agora, dataAutorizacao: agora, chave: '3'.repeat(44), cancelamento: null, devolucaoViva: false,
+  criadoEm: agora, dataAutorizacao: agora, chave: '3'.repeat(44), cancelamento: null, devolucaoViva: false, temDadosDaVenda: true,
 }
 const campos: CamposFiscaisTela = {
   natureza: 'Devolução de venda', cfop: '', cstIcms: '60', aliquotaIcms: '0', baseIcms: '', cstPis: '98', aliquotaPis: '0',

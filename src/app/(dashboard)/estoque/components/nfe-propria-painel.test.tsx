@@ -115,7 +115,7 @@ const entregaDoComprador = {
 const recusa478: NotaResumo = {
   id: 'nota-recusada', ambiente: 'Homologacao', status: 'Negada', motivoStatus: '478 - UF de entrega ausente',
   numero: '650', serie: '1', linkDanfe: null, linkXml: null, criadoEm: '2026-11-04T12:00:00.000Z',
-  dataAutorizacao: null, cancelamento: null, chave: null, devolucaoViva: false,
+  dataAutorizacao: null, cancelamento: null, chave: null, devolucaoViva: false, temDadosDaVenda: true,
 }
 
 test('Avançar abre a escolha do frete e exige seleção somente nessa etapa', async () => {

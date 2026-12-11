@@ -16,7 +16,7 @@ before(async () => { ({ NfSaidaCard } = await import('./nf-saida-card')) })
 const agora = new Date().toISOString()
 const nota: NotaResumo = {
   id: 'nota-teste', ambiente: 'producao', status: 'Autorizada', motivoStatus: null, numero: '10', serie: '1',
-  linkDanfe: null, linkXml: null, criadoEm: agora, dataAutorizacao: agora, cancelamento: null, chave: null, devolucaoViva: false,
+  linkDanfe: null, linkXml: null, criadoEm: agora, dataAutorizacao: agora, cancelamento: null, chave: null, devolucaoViva: false, temDadosDaVenda: true,
 }
 
 /** Texto que a pessoa lê: sem as tags, espaço fixo vira espaço. */
@@ -73,6 +73,12 @@ const cartaoDe = (papel: string, n: NotaResumo) =>
 
 test('devolução: aux_adm vê Devolver NF na NF de produção autorizada há mais de 24h', () => {
   assert.match(cartaoDe('aux_adm', notaDeProducao()), /Devolver NF/)
+})
+
+test('devolução: sem os dados da venda na NF, o cartão não mostra o botão e diz o porquê, a frase do servidor (#711 B1)', () => {
+  const texto = cartaoDe('aux_adm', notaDeProducao({ temDadosDaVenda: false }))
+  assert.doesNotMatch(texto, /Devolver NF/)
+  assert.ok(texto.includes('Esta NF não tem os dados da venda guardados (nota antiga ou importada): não dá para montar a devolução'))
 })
 
 test('devolução: o vendedor vê a NF, mas não o botão nem a frase do porquê', () => {
