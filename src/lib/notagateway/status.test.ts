@@ -428,6 +428,10 @@ test('a marca não refatura a venda quando a Nota Gateway volta Autorizada, e de
   assert.equal(efeitoNaVenda(MARCA_DO_CANCELAMENTO, { status: 'Cancelada', ambiente: 'Producao', dataAutorizacao: AUTORIZADA_EM }), 'desfazer')
 })
 
+test('marca posta sobre CancelamentoNegado: a NG que ainda diz CancelamentoNegado não mexe na venda (#720)', () => {
+  assert.equal(efeitoNaVenda(MARCA_DO_CANCELAMENTO, { status: 'CancelamentoNegado', ambiente: 'Producao', dataAutorizacao: AUTORIZADA_EM }), null)
+})
+
 const MARCADA_EM = new Date('2026-12-11T12:00:00.000Z')
 const depois = (minutos: number) => new Date(MARCADA_EM.getTime() + minutos * 60 * 1000)
 
