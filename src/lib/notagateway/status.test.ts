@@ -165,7 +165,9 @@ test('nota de homologação e cancelamento lógico de nota negada não mexem na 
 const DENTRO_DO_PRAZO = new Date('2026-10-08T16:00:00.000Z')
 const FORA_DO_PRAZO = new Date('2026-10-09T16:00:00.000Z')
 const notaDaVenda = (status: string, extra: { ambiente?: string; dataAutorizacao?: string | null; numero?: string } = {}) =>
-  ({ ambiente: 'Producao', status, dataAutorizacao: AUTORIZADA_EM, numero: '4512', ...extra })
+  ({ id: 'nota-viva', ambiente: 'Producao', status, dataAutorizacao: AUTORIZADA_EM, numero: '4512', ...extra })
+const devolucaoDa = (status: string, extra: { notaOriginalId?: string; numero?: string | null } = {}) =>
+  ({ notaOriginalId: 'nota-viva', status, numero: '1250', ...extra })
 
 test('venda sem nota de produção viva do MOVA pode ser cancelada', () => {
   assert.equal(travaDoCancelamentoDaVenda([], DENTRO_DO_PRAZO), null)
@@ -204,6 +206,36 @@ test('fora do prazo, nota autorizada ou com cancelamento recusado trava como for
 
 test('nota autorizada sem data de autorização trava como sem data', () => {
   assert.equal(travaDoCancelamentoDaVenda([notaDaVenda('Autorizada', { dataAutorizacao: null })], DENTRO_DO_PRAZO)?.trava, 'sem_data')
+})
+
+test('devolução Autorizada da NF viva libera o cancelamento da venda, dentro ou fora do prazo (#713)', () => {
+  for (const agora of [DENTRO_DO_PRAZO, FORA_DO_PRAZO]) {
+    for (const status of ['Autorizada', 'CancelamentoNegado']) {
+      assert.equal(travaDoCancelamentoDaVenda([notaDaVenda(status)], agora, [devolucaoDa('Autorizada')]), null, `${status} ${agora.toISOString()}`)
+    }
+  }
+})
+
+test('devolução viva que não é Autorizada (Enviando, Processando, status novo) trava como devolução em andamento (#713)', () => {
+  for (const status of ['Enviando', 'Processando', 'CancelamentoNegado', 'StatusQueAApiAindaNaoTem']) {
+    const r = travaDoCancelamentoDaVenda([notaDaVenda('Autorizada')], DENTRO_DO_PRAZO, [devolucaoDa(status)])
+    assert.equal(r?.trava, 'devolucao_em_andamento', status)
+    assert.equal(r?.nota.numero, '4512', status)
+  }
+})
+
+test('devolução morta não muda a trava da NF: cancelar a NF, como antes (ADR-0014)', () => {
+  for (const status of ['Negada', 'Denegada', 'Cancelada', 'Descartada']) {
+    assert.equal(travaDoCancelamentoDaVenda([notaDaVenda('Autorizada')], DENTRO_DO_PRAZO, [devolucaoDa(status)])?.trava, 'cancelar_nf', status)
+  }
+})
+
+test('devolução de outra NF não libera a NF viva da venda', () => {
+  assert.equal(travaDoCancelamentoDaVenda([notaDaVenda('Autorizada')], DENTRO_DO_PRAZO, [devolucaoDa('Autorizada', { notaOriginalId: 'outra-nota' })])?.trava, 'cancelar_nf')
+})
+
+test('NF em emissão com devolução Autorizada segue travada como emissão em andamento', () => {
+  assert.equal(travaDoCancelamentoDaVenda([notaDaVenda('Processando', { dataAutorizacao: null })], DENTRO_DO_PRAZO, [devolucaoDa('Autorizada')])?.trava, 'emissao_em_andamento')
 })
 
 const AGORA = new Date('2026-10-09T18:00:00.000Z')

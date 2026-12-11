@@ -200,19 +200,47 @@ export function efeitoNaVenda(
 }
 
 export type TravaDoCancelamento =
-  'emissao_em_andamento' | 'cancelar_nf' | 'cancelamento_em_andamento' | 'tentar_de_novo' | 'fora_do_prazo' | 'sem_data'
+  'emissao_em_andamento' | 'devolucao_em_andamento' | 'cancelar_nf' | 'cancelamento_em_andamento' | 'tentar_de_novo' | 'fora_do_prazo' | 'sem_data'
+
+/** O que a trava lê de uma NF de devolução: a NF que ela devolve, o status e o número. */
+export type DevolucaoDaNota = { notaOriginalId: string; status: string; numero: string | null }
+
+/** Vale na SEFAZ e não está em cancelamento: a NF devolvida que pode ser cancelada pela venda (#713). */
+const VALENDO = ['Autorizada', 'CancelamentoNegado']
+
+/** NF de produção viva: a que trava a venda. O índice de nota única deixa no máximo uma por venda. */
+function notaVivaDeProducao<N extends { ambiente: string; status: string }>(notas: N[]): N | undefined {
+  return notas.find(n => n.ambiente === 'Producao' && !STATUS_MORTOS.includes(n.status))
+}
+
+/**
+ * A NF de produção viva que vale, com a devolução Autorizada dela (#713): o "Cancelar venda" libera.
+ * Só conta a devolução da própria NF; a de outra Conta não chega aqui (quem lê filtra pela Conta).
+ */
+export function devolucaoLiberadora<N extends { id: string; ambiente: string; status: string }, D extends DevolucaoDaNota>(
+  notas: N[],
+  devolucoes: D[],
+): { nota: N; devolucao: D } | null {
+  const nota = notaVivaDeProducao(notas)
+  if (!nota || !VALENDO.includes(nota.status)) return null
+  const devolucao = devolucoes.find(d => d.notaOriginalId === nota.id && ehDevolucaoViva(d.status))
+  return devolucao?.status === 'Autorizada' ? { nota, devolucao } : null
+}
 
 /**
  * Trava do "Cancelar venda" (ADR-0014), com a nota que trava. Só a nota de
  * produção viva trava: a de homologação nunca valeu na SEFAZ, e a morta não vale
- * mais. O índice de nota única deixa no máximo uma viva por venda.
+ * mais. Devolução Autorizada da nota libera (#713); devolução viva em andamento trava antes da NF.
  */
-export function travaDoCancelamentoDaVenda<N extends { ambiente: string; status: string; dataAutorizacao: string | null }>(
+export function travaDoCancelamentoDaVenda<N extends { id: string; ambiente: string; status: string; dataAutorizacao: string | null }>(
   notas: N[],
   agora: Date,
+  devolucoes: DevolucaoDaNota[] = [],
 ): { trava: TravaDoCancelamento; nota: N } | null {
-  const nota = notas.find(n => n.ambiente === 'Producao' && !STATUS_MORTOS.includes(n.status))
-  if (!nota) return null
+  const nota = notaVivaDeProducao(notas)
+  if (!nota || devolucaoLiberadora(notas, devolucoes)) return null
+  const emAndamento = devolucoes.some(d => d.notaOriginalId === nota.id && ehDevolucaoViva(d.status) && d.status !== 'Autorizada')
+  if (emAndamento) return { trava: 'devolucao_em_andamento', nota }
   const situacao = situacaoCancelamento(nota, agora)
   const trava: TravaDoCancelamento =
     situacao === 'disponivel' ? (nota.status === 'CancelamentoNegado' ? 'tentar_de_novo' : 'cancelar_nf')
@@ -220,4 +248,9 @@ export function travaDoCancelamentoDaVenda<N extends { ambiente: string; status:
     : situacao === 'indisponivel' ? 'emissao_em_andamento'
     : situacao
   return { trava, nota }
+}
+
+/** A NF de saída da venda é a NF de produção devolvida que liberou o cancelamento: o aux_adm pode cancelar (#713). */
+export function nfDaVendaEhDevolvida(notaFiscalSaida: string | null, liberadora: { nota: { numero: string | null } } | null): boolean {
+  return !!notaFiscalSaida && liberadora?.nota.numero === notaFiscalSaida
 }
