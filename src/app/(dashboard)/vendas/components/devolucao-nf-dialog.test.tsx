@@ -272,6 +272,23 @@ test('NF bloqueada por outro motivo, com devolução em andamento: Consultar que
   assert.equal(botao('Corrigir e transmitir de novo')?.disabled, true)
 })
 
+test('enquanto a consulta confere com a Nota Gateway, os botões ficam travados, Escape não fecha e um segundo clique não manda outra consulta', async () => {
+  let liberar!: (r: Resultado) => void
+  consulta = () => new Promise(r => { liberar = r })
+  const fechou: boolean[] = []
+  const { clique, act } = await abrir(previaDaNota({ devolucoes: [devolucao({ status: 'Processando' })] }), () => fechou.push(true))
+  await clique('Consultar')
+  await clique('Consultar')
+  assert.equal(botao('Consultar')?.disabled, true)
+  assert.equal(botao('Fechar')?.disabled, true)
+  apertarEscape()
+  await act(async () => {})
+  assert.equal(dialogoAberto(), true)
+  assert.equal(fechou.length, 0, 'Escape não chama o fechamento')
+  assert.equal(chamadas.consultar.length, 1, 'o segundo clique não chega à action')
+  await act(async () => { liberar({ ok: true, devolucao: devolucao({ status: 'Processando' }) }) })
+})
+
 const ha20Minutos = new Date(Date.now() - 20 * 60 * 1000).toISOString()
 const haUmMinuto = new Date(Date.now() - 60 * 1000).toISOString()
 
