@@ -14,7 +14,7 @@ type MotoDaNf = { motoId: string; descricao: string; blingNfeId: string | null }
 
 const AbrirNf = createContext<((m: MotoDaNf) => void) | null>(null)
 
-export function NfSaidaProvider({ children, podeAdministrar }: { children: React.ReactNode; podeAdministrar: boolean }) {
+export function NfSaidaProvider({ children, podeAdministrar, papel }: { children: React.ReactNode; podeAdministrar: boolean; papel: string }) {
   const [nf, setNf] = useState<MotoDaNf | null>(null)
   return (
     <AbrirNf.Provider value={setNf}>
@@ -29,6 +29,7 @@ export function NfSaidaProvider({ children, podeAdministrar }: { children: React
           abrirAoMontar
           onFechado={() => setNf(null)}
           podeAdministrar={podeAdministrar}
+          papel={papel}
         />
       )}
     </AbrirNf.Provider>

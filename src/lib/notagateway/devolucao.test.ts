@@ -138,9 +138,9 @@ test('sem a linha Marca: na observação original, a ficha da moto não vai', ()
 test('validarCampos: CFOP', () => {
   const ok = validarCampos({ ...comCfop(), cfop: '1.411' })
   assert.ok(ok.ok && ok.campos.cfop === '1411')
-  assert.deepEqual(validarCampos({ ...comCfop(), cfop: '' }), { ok: false, erro: 'Informe o CFOP da devolução, com 4 números' })
+  assert.deepEqual(validarCampos({ ...comCfop(), cfop: '' }), { ok: false, erro: 'Informe o CFOP da devolução, com 4 números', campo: 'cfop' })
   for (const c of ['5202', '6202', '7202']) {
-    assert.deepEqual(validarCampos({ ...comCfop(), cfop: c }), { ok: false, erro: 'O CFOP da devolução é de entrada: começa com 1, 2 ou 3' })
+    assert.deepEqual(validarCampos({ ...comCfop(), cfop: c }), { ok: false, erro: 'O CFOP da devolução é de entrada: começa com 1, 2 ou 3', campo: 'cfop' })
   }
   assert.equal(validarCampos({ ...comCfop(), cfop: '14' }).ok, false)
 })
@@ -175,16 +175,16 @@ test('validarCampos: tipos errados e chave desconhecida', () => {
 
 test('validarMotivo', () => {
   assert.deepEqual(validarMotivo('  Troca  '), { ok: true, motivo: 'Troca' })
-  assert.deepEqual(validarMotivo('   '), { ok: false, erro: 'Informe o motivo da devolução' })
-  assert.deepEqual(validarMotivo(undefined), { ok: false, erro: 'Informe o motivo da devolução' })
-  assert.deepEqual(validarMotivo(7), { ok: false, erro: 'Informe o motivo da devolução' })
+  assert.deepEqual(validarMotivo('   '), { ok: false, erro: 'Informe o motivo da devolução', campo: 'motivo' })
+  assert.deepEqual(validarMotivo(undefined), { ok: false, erro: 'Informe o motivo da devolução', campo: 'motivo' })
+  assert.deepEqual(validarMotivo(7), { ok: false, erro: 'Informe o motivo da devolução', campo: 'motivo' })
   assert.equal(validarMotivo('a'.repeat(500)).ok, true)
   assert.equal(validarMotivo('a'.repeat(501)).ok, false)
 })
 
 test('podeDevolver', () => {
   const agora = new Date('2026-07-21T20:00:00.000Z')
-  const base = { status: 'Autorizada', ambiente: 'Producao', dataAutorizacao: '2026-07-20T19:00:00.000Z', chave: 'c', numero: '1' }
+  const base = { status: 'Autorizada', ambiente: 'Producao', dataAutorizacao: '2026-07-20T19:00:00.000Z', chave: 'c', numero: '1', temDadosDaVenda: true }
   assert.deepEqual(podeDevolver(base, agora), { ok: true })
   assert.deepEqual(podeDevolver({ ...base, status: 'CancelamentoNegado' }, agora), { ok: true })
   const recente = { ...base, dataAutorizacao: '2026-07-21T18:00:00.000Z' }
@@ -195,6 +195,8 @@ test('podeDevolver', () => {
   assert.equal(podeDevolver({ ...base, numero: null }, agora).ok, false)
   assert.equal(podeDevolver({ ...base, dataAutorizacao: null }, agora).ok, false)
   assert.equal(podeDevolver({ ...base, dataAutorizacao: 'lixo' }, agora).ok, false)
+  assert.deepEqual(podeDevolver({ ...base, temDadosDaVenda: false }, agora), { ok: false, erro: 'Esta NF não tem os dados da venda guardados (nota antiga ou importada): não dá para montar a devolução' })
+  assert.deepEqual(podeDevolver({ ...recente, temDadosDaVenda: false }, agora), { ok: false, erro: 'Dentro das 24h, cancele a NF em vez de devolver' })
 })
 
 test('idExternoDevolucao', () => {

@@ -21,13 +21,19 @@ let execRows: Db['execRows']
 let actions: typeof import('./devolucao-actions')
 let cancelar: typeof import('./nfe-propria-actions')
 let idDaSessao = ''
-const logado = (id: string) => { idDaSessao = id }
-// A sessão lê a linha do usuário a cada ação, como o servidor.
-const authMock = mock.module('@/lib/auth', { namedExports: { getUsuarioLogado: async () => lerLinhaDoUsuario(execRows, idDaSessao) } })
+let redeNaSessao = false
+let usuarioDaRede: typeof import('@/lib/grupos-liberados')['usuarioDaRede']
+const logado = (id: string, admRede = false) => { idDaSessao = id; redeNaSessao = admRede }
+// A sessão lê a linha do usuário a cada ação, como o servidor; o admin_rede passa por usuarioDaRede, como em auth.ts.
+const authMock = mock.module('@/lib/auth', { namedExports: { getUsuarioLogado: async () => {
+  const u = await lerLinhaDoUsuario(execRows, idDaSessao)
+  return redeNaSessao ? usuarioDaRede({ ...u, gruposAprovacao: [] }, [], null) : u
+} } })
 
 before(async () => {
   ;({ db, execRows } = await import('@/lib/db'))
   actions = await import('./devolucao-actions')
+  ;({ usuarioDaRede } = await import('@/lib/grupos-liberados'))
   cancelar = await import('./nfe-propria-actions')
 })
 afterEach(() => mock.restoreAll())
@@ -90,7 +96,7 @@ type Rede = {
   /** Os DELETEs de cancelamento que chegaram à NG, e o status que a NF tinha no banco nesse instante. */
   deletes: string[]; statusNoDelete: string[]
 }
-type Opcoes = { original: string; post: number; devolucao: string; postRejeita?: boolean; originalRejeita?: boolean }
+type Opcoes = { original: string; post: number; devolucao: string; postRejeita?: boolean; originalRejeita?: boolean; postCorpo?: string }
 
 /** Nota Gateway simulada no fetch: o POST guarda o corpo; a consulta da original e da devolução respondem o que `opcoes` disser. */
 function rede(c: Cenario, inicial: Partial<Opcoes> = {}): Rede {
@@ -103,6 +109,7 @@ function rede(c: Cenario, inicial: Partial<Opcoes> = {}): Rede {
       const corpo = JSON.parse(String(init?.body))
       r.posts.push(corpo)
       if (r.opcoes.postRejeita) throw new TypeError('fetch failed')
+      if (r.opcoes.post >= 400 && r.opcoes.postCorpo !== undefined) return new Response(r.opcoes.postCorpo, { status: r.opcoes.post })
       if (r.opcoes.post >= 400) return Response.json([{ codigo: 'GW1', mensagem: 'recusada no teste' }], { status: r.opcoes.post })
       r.enviados.add(corpo.id)
       return new Response(null, { status: r.opcoes.post })
@@ -156,6 +163,33 @@ test('vendedor não emite: frase de permissão e nenhuma chamada à Nota Gateway
     assert.equal(p.ok, false)
     assert.match(erroDe(p), /^Sem permissão para (emitir|consultar|descartar) NF de devolução$/)
   }
+})
+
+test('mecânico não prevê, não emite, não consulta nem descarta: frase de permissão e nenhuma chamada à Nota Gateway', async () => {
+  const f = await cenario()
+  logado(await semearUsuario(db, f, { papel: 'mecanico', comConta: true }))
+  const r = rede(f)
+  const res = await devolver(f.notaId)
+  assert.deepEqual([res.ok, erroDe(res)], [false, 'Sem permissão para emitir NF de devolução'])
+  for (const p of [await actions.previsualizarDevolucaoAction(f.notaId), await actions.consultarDevolucaoAction(naoExiste), await actions.descartarDevolucaoAction(naoExiste)]) {
+    assert.equal(p.ok, false)
+    assert.match(erroDe(p), /^Sem permissão para (emitir|consultar|descartar) NF de devolução$/)
+  }
+  assert.equal(r.gets.length + r.posts.length, 0)
+  assert.equal((await linhasDaNota(f.notaId)).length, 0)
+})
+
+test('admin_rede (persona real, por usuarioDaRede) transmite na própria Conta; nota da Conta B recebe a frase de inexistente', async () => {
+  const f = await cenario()
+  const outra = await cenario()
+  logado(await semearUsuario(db, f, { papel: 'admin_rede', rotulo: 'rede', comConta: true }), true)
+  const r = rede(f)
+  const res = await devolver(f.notaId)
+  assert.equal(res.ok, true, erroDe(res))
+  assert.equal(r.posts.length, 1)
+  const deOutra = await devolver(outra.notaId)
+  assert.deepEqual([deOutra.ok, erroDe(deOutra)], [false, 'Nota não encontrada'])
+  assert.equal((await linhasDaNota(outra.notaId)).length, 0)
 })
 
 test('nota da Conta B, id inexistente e id que não é uuid recebem a mesma frase, sem linha gravada', async () => {
@@ -246,6 +280,30 @@ test('POST 400 vira Negada com o motivo; o reenvio usa o mesmo id e a recusa ant
   assert.ok(reenvio, 'o motivo da recusa que o reenvio apagou fica no log')
   assert.equal(reenvio.statusAnterior, 'Negada')
   assert.match(reenvio.motivoAnterior, /recusada no teste/)
+})
+
+test('4xx da Nota Gateway com corpo fora da lista documentada: o texto ecoado não vai à tela, à linha nem ao log', async () => {
+  const f = await cenario()
+  logado(f.admId)
+  const eco = `ECO-${randomUUID()}`
+  rede(f, { post: 404, postCorpo: JSON.stringify({ erro: `empresa ${eco} não encontrada em /v2/empresas/${eco}/nf-e` }) })
+  const res = await devolver(f.notaId)
+  assert.equal(res.ok, false)
+  assert.equal(erroDe(res), 'Nota Gateway recusou a nota: HTTP 404')
+  const [negada] = await linhasDaNota(f.notaId)
+  assert.equal(negada.status, 'Negada')
+  assert.equal(negada.motivo_status, 'Nota Gateway recusou a nota: HTTP 404')
+  assert.equal(JSON.stringify(await logs(f.grupoId)).includes(eco), false)
+})
+
+test('envio aceito e a NG devolve Negada depois: a frase diz que a devolução não foi autorizada, sem atribuir à SEFAZ (#711 D2)', async () => {
+  const f = await cenario()
+  logado(f.admId)
+  rede(f, { devolucao: 'Negada' })
+  const res = await devolver(f.notaId)
+  assert.equal(res.ok, false)
+  assert.match(erroDe(res), /^A devolução não foi autorizada: /)
+  assert.doesNotMatch(erroDe(res), /SEFAZ/)
 })
 
 test('POST 500 deixa Enviando, e nova transmissão consulta sem fazer outro POST', async () => {

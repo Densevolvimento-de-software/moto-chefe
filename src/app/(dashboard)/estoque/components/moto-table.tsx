@@ -93,7 +93,7 @@ export function MotoTable({ motos, demandasComSinal, papel, isVendedor, vendedor
 
   return (
     // O diálogo da NF fica no provider, fora das linhas (ver nf-saida-contexto).
-    <NfSaidaProvider podeAdministrar={podeOperarNfSaida(papel)}>
+    <NfSaidaProvider podeAdministrar={podeOperarNfSaida(papel)} papel={papel}>
     <Table>
       <TableHeader>
         <TableRow>

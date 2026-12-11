@@ -110,7 +110,7 @@ export function MotoActions({ moto, papel, isVendedor, vendedorId, vendedorNome,
     if (podeAlterar && podeGarantia.has(papel)) {
       acoes.push(
         <GarantiaButton key="garantia" motoId={moto.id} descricao={descricao} showLabel />,
-        <NfSaidaButton key="nf" motoId={moto.id} descricao={descricao} podeAdministrar={podeOperarNfSaida(papel)} />,
+        <NfSaidaButton key="nf" motoId={moto.id} descricao={descricao} podeAdministrar={podeOperarNfSaida(papel)} papel={papel} />,
       )
     }
   } else {

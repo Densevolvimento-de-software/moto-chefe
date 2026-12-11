@@ -1,3 +1,5 @@
+import { podeDevolver } from '@/lib/notagateway/devolucao'
+
 // Em arquivo próprio, e não em `nfe-propria-actions.ts`: lá o 'use server' só
 // deixa exportar função async. A tela e as actions leem a mesma lista, como em
 // `pecas/papeis.ts` (uma cópia desalinhada já derrubou a página de Peças).
@@ -42,4 +44,18 @@ const PAPEIS_CONFIG_FISCAL = ['admin_geral', 'admin_socio'] as const
 
 export function podeConfigurarFiscal(papel: string): boolean {
   return (PAPEIS_CONFIG_FISCAL as readonly string[]).includes(papel)
+}
+
+/**
+ * Pede a devolução da NF de saída. É a mesma lista de operar a NF: admin_rede não tem literal aqui porque
+ * `usuarioDaRede` troca o papel por admin_socio na sessão, antes de a tela e a action lerem o papel.
+ */
+export function podeDevolverNf(papel: string): boolean {
+  return podeOperarNfSaida(papel)
+}
+
+/** Tela e action decidem com esta função: a permissão primeiro, depois a regra da nota (`podeDevolver`). */
+export function podeDevolverNota(papel: string, nota: Parameters<typeof podeDevolver>[0], agora: Date): ReturnType<typeof podeDevolver> {
+  if (!podeDevolverNf(papel)) return { ok: false, erro: 'Sem permissão para emitir NF de devolução' }
+  return podeDevolver(nota, agora)
 }

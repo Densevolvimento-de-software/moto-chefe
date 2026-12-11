@@ -1,0 +1,242 @@
+// Diálogo da devolução: a tela manda à action o que o formulário tem, e trava enquanto a Nota Gateway responde.
+import { after, afterEach, beforeEach, before, mock, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { montarDom } from '@/test/montar-dom'
+import { apertarEscape, botao, dialogoAberto, montarDialogo, textoDaTela } from '@/test/dialogo-em-tela'
+import type { CamposFiscaisTela } from '@/lib/notagateway/devolucao'
+import type { NotaResumo } from '../nfe-propria-actions'
+
+const { desmontar: desmontarDom } = montarDom()
+after(desmontarDom)
+
+type Previa = { ok: true; original: object; campos: CamposFiscaisTela; interestadual: boolean; ciclomotor: boolean; devolucoes: object[]; podeEmitir: string | null } | { ok: false; error: string }
+type Resultado = { ok: boolean; error?: string; devolucao?: Record<string, unknown> }
+const chamadas = { transmitir: [] as unknown[][] }
+let previa: Previa
+let resposta: () => Promise<Resultado>
+mock.module('../devolucao-actions', { namedExports: {
+  previsualizarDevolucaoAction: async () => previa,
+  transmitirDevolucaoAction: (...args: unknown[]) => { chamadas.transmitir.push(args); return resposta() },
+  consultarDevolucaoAction: async () => { throw new Error('Teste de tela: consulta não é desta etapa') },
+  descartarDevolucaoAction: async () => { throw new Error('Teste de tela: descarte não é desta etapa') },
+} })
+
+type Tela = typeof import('./devolucao-nf-dialog')
+let DevolucaoNfDialog: Tela['DevolucaoNfDialog']
+before(async () => { ({ DevolucaoNfDialog } = await import('./devolucao-nf-dialog')) })
+
+const agora = new Date().toISOString()
+const nota: NotaResumo = {
+  id: 'nota-1', ambiente: 'Producao', status: 'Autorizada', motivoStatus: null, numero: '1234', serie: '1', linkDanfe: null, linkXml: null,
+  criadoEm: agora, dataAutorizacao: agora, chave: '3'.repeat(44), cancelamento: null, devolucaoViva: false, temDadosDaVenda: true,
+}
+const campos: CamposFiscaisTela = {
+  natureza: 'Devolução de venda', cfop: '', cstIcms: '60', aliquotaIcms: '0', baseIcms: '', cstPis: '98', aliquotaPis: '0',
+  cstCofins: '98', aliquotaCofins: '0', cstIpi: '', aliquotaIpi: '', cstIbsCbs: '', classTribIbsCbs: '', difal: {}, levarVeiculo: false,
+}
+const original = { numero: '1234', serie: '1', data: '10/12/2026', cliente: 'Comprador Sintético', chassi: 'CHASSI-SINTETICO-0001', valor: 9990, emitente: 'Grupo Exemplo' }
+const previaDaNota = (extra: Partial<Extract<Previa, { ok: true }>> = {}): Previa => ({ ok: true, original, campos, interestadual: false, ciclomotor: false, devolucoes: [], podeEmitir: null, ...extra })
+const devolucao = (extra: Record<string, unknown>) => ({
+  id: 'dev-1', ambiente: 'Producao', status: 'Negada', motivoStatus: null, numero: null, serie: null, linkDanfe: null, linkXml: null,
+  criadoEm: agora, enviandoDesde: agora, ...extra,
+})
+
+const montados: (() => Promise<void>)[] = []
+afterEach(async () => { for (const d of montados.splice(0)) await d() })
+beforeEach(() => { chamadas.transmitir.length = 0 })
+
+/** Espera a tela chegar ao estado pedido, sem tempo fixo: repete uma passada do act até a condição valer, com limite. */
+async function esperarQue(act: (f: () => Promise<void>) => Promise<void>, condicao: () => boolean) {
+  for (let i = 0; i < 100 && !condicao(); i++) await act(() => new Promise(r => setImmediate(r)))
+  assert.ok(condicao(), 'a tela não chegou ao estado esperado')
+}
+
+/** Abre o diálogo com a previa dada, e espera a tela carregar a NF (o bloco "NF original"). */
+async function abrir(p: Previa, onFechar = () => {}) {
+  previa = p
+  const { desmontar, preencher, clique, act } = await montarDialogo(DevolucaoNfDialog, { nota, onFechar })
+  montados.push(desmontar)
+  await esperarQue(act, () => textoDaTela().includes('NF original'))
+  return { preencher, clique, act }
+}
+
+test('transmitir manda à action o id da nota, o motivo e cada campo fiscal como está no formulário', async () => {
+  resposta = async () => ({ ok: true, devolucao: devolucao({ status: 'Processando' }) })
+  const { preencher, clique } = await abrir(previaDaNota())
+  await preencher('devolucao-motivo', 'Cliente desistiu')
+  await preencher('devolucao-cfop', '1411')
+  await clique('Transmitir devolução')
+  assert.deepEqual(chamadas.transmitir, [['nota-1', 'Cliente desistiu', { ...campos, cfop: '1411' }]])
+})
+
+test('CFOP vazio: o erro aparece na tela e a action não é chamada', async () => {
+  resposta = async () => ({ ok: true, devolucao: devolucao({ status: 'Processando' }) })
+  const { preencher, clique } = await abrir(previaDaNota())
+  await preencher('devolucao-motivo', 'Cliente desistiu')
+  await clique('Transmitir devolução')
+  assert.match(textoDaTela(), /Informe o CFOP da devolução, com 4 números/)
+  assert.equal(chamadas.transmitir.length, 0)
+})
+
+test('CFOP vazio: o campo fica inválido e a mensagem é o elemento logo abaixo dele, apontada por aria-describedby', async () => {
+  resposta = async () => ({ ok: true, devolucao: devolucao({ status: 'Processando' }) })
+  const { preencher, clique } = await abrir(previaDaNota())
+  await preencher('devolucao-motivo', 'Cliente desistiu')
+  await clique('Transmitir devolução')
+  const cfop = document.getElementById('devolucao-cfop')!
+  const mensagem = document.getElementById(cfop.getAttribute('aria-describedby') ?? '')
+  assert.equal(cfop.getAttribute('aria-invalid'), 'true')
+  assert.equal(cfop.nextElementSibling, mensagem)
+  assert.equal(mensagem?.textContent, 'Informe o CFOP da devolução, com 4 números')
+})
+
+test('motivo vazio: o campo fica inválido e a mensagem está no mesmo bloco, apontada por aria-describedby', async () => {
+  resposta = async () => ({ ok: true, devolucao: devolucao({ status: 'Processando' }) })
+  const { preencher, clique } = await abrir(previaDaNota())
+  await preencher('devolucao-cfop', '1411')
+  await clique('Transmitir devolução')
+  const motivo = document.getElementById('devolucao-motivo')!
+  const mensagem = document.getElementById(motivo.getAttribute('aria-describedby')?.split(' ').find(id => id.endsWith('-erro')) ?? '')
+  assert.equal(motivo.getAttribute('aria-invalid'), 'true')
+  assert.equal(mensagem?.textContent, 'Informe o motivo da devolução')
+  assert.equal(mensagem?.parentElement, motivo.parentElement)
+  assert.equal(chamadas.transmitir.length, 0)
+})
+
+test('motivo e CFOP vazios: cada campo fica inválido com a própria mensagem ao mesmo tempo, e a action não é chamada', async () => {
+  resposta = async () => ({ ok: true, devolucao: devolucao({ status: 'Processando' }) })
+  const { clique } = await abrir(previaDaNota())
+  await clique('Transmitir devolução')
+  const mensagemDe = (campo: HTMLElement) => document.getElementById(campo.getAttribute('aria-describedby')?.split(' ').find(id => id.endsWith('-erro')) ?? '')
+  const motivo = document.getElementById('devolucao-motivo')!
+  const cfop = document.getElementById('devolucao-cfop')!
+  assert.equal(motivo.getAttribute('aria-invalid'), 'true')
+  assert.equal(mensagemDe(motivo)?.textContent, 'Informe o motivo da devolução')
+  assert.equal(cfop.getAttribute('aria-invalid'), 'true')
+  assert.equal(mensagemDe(cfop)?.textContent, 'Informe o CFOP da devolução, com 4 números')
+  assert.equal(chamadas.transmitir.length, 0)
+})
+
+test('editar o motivo apaga o erro do motivo e mantém o do CFOP; editar o CFOP apaga o erro do CFOP', async () => {
+  resposta = async () => ({ ok: true, devolucao: devolucao({ status: 'Processando' }) })
+  const { preencher, clique } = await abrir(previaDaNota())
+  await clique('Transmitir devolução')
+  await preencher('devolucao-motivo', 'Cliente desistiu')
+  assert.equal(document.getElementById('devolucao-motivo')!.getAttribute('aria-invalid'), null)
+  assert.doesNotMatch(textoDaTela(), /Informe o motivo da devolução/)
+  assert.equal(document.getElementById('devolucao-cfop')!.getAttribute('aria-invalid'), 'true')
+  assert.match(textoDaTela(), /Informe o CFOP da devolução, com 4 números/)
+  await preencher('devolucao-cfop', '1411')
+  assert.equal(document.getElementById('devolucao-cfop')!.getAttribute('aria-invalid'), null)
+  assert.doesNotMatch(textoDaTela(), /Informe o CFOP da devolução/)
+  assert.equal(chamadas.transmitir.length, 0)
+})
+
+test('enquanto a Nota Gateway responde, Transmitir e Voltar ficam travados e Escape não fecha o diálogo', async () => {
+  let liberar!: (r: Resultado) => void
+  resposta = () => new Promise(r => { liberar = r })
+  const fechou: boolean[] = []
+  const { preencher, clique, act } = await abrir(previaDaNota(), () => fechou.push(true))
+  await preencher('devolucao-motivo', 'Cliente desistiu')
+  await preencher('devolucao-cfop', '1411')
+  await clique('Transmitir devolução')
+  const enviando = botao('Transmitindo…')
+  assert.ok(enviando, 'o botão de transmitir mostra o andamento')
+  assert.equal(enviando.disabled, true)
+  assert.equal(botao('Voltar')?.disabled, true)
+  apertarEscape()
+  await act(async () => {})
+  assert.equal(dialogoAberto(), true)
+  assert.equal(fechou.length, 0, 'Escape não chama o fechamento')
+  await act(async () => { liberar({ ok: true, devolucao: devolucao({ status: 'Processando' }) }) })
+})
+
+test('recusa: mostra o motivo, oferece corrigir e transmitir de novo, e não oferece descartar', async () => {
+  resposta = async () => ({ ok: false, error: 'A devolução não foi autorizada: 539: Duplicidade', devolucao: devolucao({ motivoStatus: '539: Duplicidade' }) })
+  const { preencher, clique } = await abrir(previaDaNota())
+  await preencher('devolucao-motivo', 'Cliente desistiu')
+  await preencher('devolucao-cfop', '1411')
+  await clique('Transmitir devolução')
+  const texto = textoDaTela()
+  assert.match(texto, /A devolução não foi autorizada\./)
+  assert.match(texto, /539: Duplicidade/)
+  assert.ok(botao('Corrigir e transmitir de novo'))
+  assert.equal(botao('Descartar tentativa'), undefined)
+})
+
+test('recusa pela Nota Gateway (POST 4xx): o título não diz que foi a SEFAZ, e o motivo da NG aparece', async () => {
+  const motivo = 'Nota Gateway recusou a nota: Campo obrigatório ausente'
+  resposta = async () => ({ ok: false, error: motivo, devolucao: devolucao({ motivoStatus: motivo }) })
+  const { preencher, clique } = await abrir(previaDaNota())
+  await preencher('devolucao-motivo', 'Cliente desistiu')
+  await preencher('devolucao-cfop', '1411')
+  await clique('Transmitir devolução')
+  const texto = textoDaTela()
+  assert.match(texto, /A devolução não foi autorizada\./)
+  assert.doesNotMatch(texto, /SEFAZ/)
+  assert.match(texto, /Campo obrigatório ausente/)
+})
+
+test('autorizada: mostra o número e a série da devolução e não oferece transmitir de novo', async () => {
+  resposta = async () => ({ ok: true, devolucao: devolucao({ status: 'Autorizada', numero: '9001', serie: '1' }) })
+  const { preencher, clique } = await abrir(previaDaNota())
+  await preencher('devolucao-motivo', 'Cliente desistiu')
+  await preencher('devolucao-cfop', '1411')
+  await clique('Transmitir devolução')
+  assert.match(textoDaTela(), /Devolução NF 9001 · série 1/)
+  assert.equal(botao('Transmitir devolução'), undefined)
+})
+
+test('devolução já autorizada na NF: abre no resultado, sem formulário', async () => {
+  const autorizada = devolucao({ status: 'Autorizada', numero: '9001', serie: '1' })
+  await abrir(previaDaNota({ devolucoes: [autorizada] }))
+  assert.match(textoDaTela(), /Devolução NF 9001 · série 1/)
+  assert.equal(botao('Transmitir devolução'), undefined)
+})
+
+test('andamento na Nota Gateway: diz que ainda não respondeu e não oferece transmitir de novo', async () => {
+  resposta = async () => ({ ok: true, devolucao: devolucao({ status: 'Processando' }) })
+  const { preencher, clique } = await abrir(previaDaNota())
+  await preencher('devolucao-motivo', 'Cliente desistiu')
+  await preencher('devolucao-cfop', '1411')
+  await clique('Transmitir devolução')
+  assert.match(textoDaTela(), /A Nota Gateway ainda não respondeu/)
+  assert.equal(botao('Transmitir devolução'), undefined)
+  assert.equal(botao('Corrigir e transmitir de novo'), undefined)
+})
+
+test('5xx ou rede no servidor com a devolução já Enviando: diz que a NG ainda não respondeu, sem "Tente de novo"', async () => {
+  resposta = async () => ({ ok: false, error: 'Não foi possível concluir. Tente de novo.', devolucao: devolucao({ status: 'Enviando' }) })
+  const { preencher, clique } = await abrir(previaDaNota())
+  await preencher('devolucao-motivo', 'Cliente desistiu')
+  await preencher('devolucao-cfop', '1411')
+  await clique('Transmitir devolução')
+  const texto = textoDaTela()
+  assert.match(texto, /A Nota Gateway ainda não respondeu/)
+  assert.doesNotMatch(texto, /Tente de novo/)
+  assert.equal(botao('Transmitir devolução'), undefined)
+})
+
+test('a action não responde (o envio pode ter ido): não mostra "Tente de novo" nem oferece transmitir', async () => {
+  resposta = async () => { throw new Error('conexão caiu') }
+  const { preencher, clique } = await abrir(previaDaNota())
+  await preencher('devolucao-motivo', 'Cliente desistiu')
+  await preencher('devolucao-cfop', '1411')
+  await clique('Transmitir devolução')
+  const texto = textoDaTela()
+  assert.match(texto, /Não foi possível confirmar o envio\. Feche e abra de novo para ver a situação da devolução\./)
+  assert.doesNotMatch(texto, /Tente de novo/)
+  assert.equal(botao('Transmitir devolução'), undefined)
+  assert.equal(botao('Corrigir e transmitir de novo'), undefined)
+})
+
+test('o servidor recusa a devolução agora (frase dele): o botão de transmitir fica desabilitado e nada é enviado', async () => {
+  const frase = 'Esta NF foi cancelada ou recusada: não há o que devolver'
+  const { preencher, clique } = await abrir(previaDaNota({ podeEmitir: frase }))
+  assert.match(textoDaTela(), new RegExp(frase))
+  assert.equal(botao('Transmitir devolução')?.disabled, true)
+  await preencher('devolucao-motivo', 'Cliente desistiu')
+  await preencher('devolucao-cfop', '1411')
+  await clique('Transmitir devolução')
+  assert.equal(chamadas.transmitir.length, 0)
+})
