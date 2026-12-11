@@ -61,3 +61,4 @@ como são antes de "consertar" algo que foi escolhido de propósito.
 | [0024](0024-permissao-nf-saida-vendedor.md) | Permissão de NF de saída por vendedor: atrás da liberação gradual, em coluna | Aceita |
 | [0025](0025-forma-da-comissao-por-grupo.md) | Forma da comissão por grupo: painel e Folha podem diferir até a conciliação | Aceita |
 | [0026](0026-grupo-com-varios-cnpjs-e-cd.md) | Grupo com vários CNPJs, e CD como espaço do grupo sem CNPJ | Aceita |
+| [0029](0029-contrato-unico-autopropelido-bike-patinete.md) | Autopropelido, bike e patinete usam um contrato de venda só | Aceita |
