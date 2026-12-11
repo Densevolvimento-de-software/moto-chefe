@@ -107,6 +107,17 @@ test('aux_adm cancela a venda com NF de produção autorizada e devolução Auto
   assert.deepEqual(await execRows(sql`select venda_id, venda_numero from notas_fiscais_devolucao where id = ${v.devolucaoId}`), [{ venda_id: null, venda_numero: v.numero }])
 })
 
+test('NF em CancelamentoNegado com devolução Autorizada: o cancelamento funciona com a liberação ligada; moto volta a montada e disponível (#713)', async () => {
+  await ligarLiberacao(db, CHAVE, 'todos')
+  const c = await semearConta()
+  const v = await semearVenda(c, { notaStatus: 'CancelamentoNegado', devolucaoStatus: 'Autorizada', notaFiscalSaida: '1234' })
+  usuario = c.operador
+
+  assert.equal((await actions.cancelarVendaCompletaAction(v.id, 'Cliente desistiu')).ok, true)
+  assert.equal(await vendaExiste(v.id), false)
+  assert.deepEqual(await execRows(sql`select status, disponibilidade from motos where id = ${v.motoId}`), [{ status: 'montada', disponibilidade: 'disponivel' }])
+})
+
 test('admin_geral, admin_socio e admin_rede (persona real, na própria Conta) cancelam a venda com devolução Autorizada (#713 C1)', async () => {
   await ligarLiberacao(db, CHAVE, 'todos')
   for (const papel of ['admin_geral', 'admin_socio', 'admin_rede'] as const) {
