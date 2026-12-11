@@ -98,10 +98,23 @@ test('recusa: mostra a mensagem da SEFAZ e oferece corrigir e transmitir de novo
   await preencher('devolucao-cfop', '1411')
   await clique('Transmitir devolução')
   const texto = textoDaTela()
-  assert.match(texto, /A SEFAZ não autorizou esta devolução/)
+  assert.match(texto, /A devolução não foi autorizada\./)
   assert.match(texto, /539: Duplicidade/)
   assert.ok(botao('Corrigir e transmitir de novo'))
   assert.equal(botao('Descartar tentativa'), undefined)
+})
+
+test('recusa pela Nota Gateway (POST 4xx): o título não diz que foi a SEFAZ, e o motivo da NG aparece', async () => {
+  const motivo = 'Nota Gateway recusou a nota: Campo obrigatório ausente'
+  resposta = async () => ({ ok: false, error: motivo, devolucao: devolucao({ motivoStatus: motivo }) })
+  const { preencher, clique } = await abrir(previaDaNota())
+  await preencher('devolucao-motivo', 'Cliente desistiu')
+  await preencher('devolucao-cfop', '1411')
+  await clique('Transmitir devolução')
+  const texto = textoDaTela()
+  assert.match(texto, /A devolução não foi autorizada\./)
+  assert.doesNotMatch(texto, /SEFAZ/)
+  assert.match(texto, /Campo obrigatório ausente/)
 })
 
 test('autorizada: mostra o número e a série da devolução e não oferece transmitir de novo', async () => {

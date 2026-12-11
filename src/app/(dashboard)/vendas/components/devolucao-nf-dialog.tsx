@@ -97,7 +97,7 @@ export function DevolucaoNfDialog({ nota, onFechar }: { nota: NotaResumo; onFech
 
             {recusada && (
               <div className="space-y-1 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm">
-                <p className="font-medium text-destructive">A SEFAZ não autorizou esta devolução.</p>
+                <p className="font-medium text-destructive">A devolução não foi autorizada.</p>
                 <p className="text-xs text-destructive">{ultima.motivoStatus ?? 'Sem motivo informado.'}</p>
                 <p className="text-xs text-foreground">Corrija os campos e transmita de novo.</p>
               </div>
