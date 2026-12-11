@@ -10,6 +10,7 @@ import { desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
 import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
 import { capturarErros } from '@/test/capturar-erros'
 import { GENERICA } from '@/test/nota-gateway-rede'
+import { notaVivaDeProducao } from '@/lib/notagateway/status'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) throw new Error('Use somente Postgres descartável local')
@@ -36,6 +37,7 @@ let actions: typeof import('@/app/(dashboard)/vendas/actions')
 let nfe: typeof import('@/app/(dashboard)/vendas/nfe-propria-actions')
 let usuarioDaRede: typeof import('@/lib/grupos-liberados')['usuarioDaRede']
 let listarVendas: typeof import('@/lib/queries/vendas')['listarVendas']
+let notasDaVendaParaTrava: typeof import('@/lib/notagateway/nf-viva')['notasDaVendaParaTrava']
 let soltarTrava: (() => Promise<void>) | undefined
 
 before(async () => {
@@ -44,6 +46,7 @@ before(async () => {
   nfe = await import('@/app/(dashboard)/vendas/nfe-propria-actions')
   ;({ usuarioDaRede } = await import('@/lib/grupos-liberados'))
   ;({ listarVendas } = await import('@/lib/queries/vendas'))
+  ;({ notasDaVendaParaTrava } = await import('@/lib/notagateway/nf-viva'))
   soltarTrava = await travarChaveDeTeste()
 })
 // A liberação nasce desligada em cada teste; cada teste liga o que precisa.
@@ -459,6 +462,29 @@ test('#746 listarVendas marca a venda com NF do MOVA viva de produção, e só e
   assert.equal(marca(viva.id), true)
   assert.equal(marca(morta.id), false)
   assert.equal(marca(doBling.id), false)
+})
+
+test('#746 paridade: a NF viva que a lista marca (SQL) é a que a trava lê (notaVivaDeProducao), nos status da regra e numa NF de homologação', async () => {
+  const c = await semearConta()
+  // A regra é STATUS_MORTOS fora de Producao. Cada caso põe uma NF e confere a lista e o servidor contra o mesmo valor.
+  const casos: [status: string, ambiente: string, viva: boolean][] = [
+    ['Autorizada', 'Producao', true], ['Enviando', 'Producao', true], ['Processando', 'Producao', true], ['CancelamentoNegado', 'Producao', true],
+    ['Negada', 'Producao', false], ['Denegada', 'Producao', false], ['Cancelada', 'Producao', false], ['Descartada', 'Producao', false],
+    ['Autorizada', 'Homologacao', false],
+  ]
+  const feitas: { id: string; status: string; ambiente: string; viva: boolean }[] = []
+  for (const [status, ambiente, viva] of casos) {
+    const v = await semearVenda(c, { notaStatus: status, ambiente, notaFiscalSaida: '1234' })
+    feitas.push({ id: v.id, status, ambiente, viva })
+  }
+
+  const linhas = await listarVendas({ lojaId: [c.lojaId] })
+  for (const { id, status, ambiente, viva } of feitas) {
+    const naLista = linhas.find(l => l.id === id)?.nfVivaDeProducao
+    const noServidor = notaVivaDeProducao(await notasDaVendaParaTrava(db, id)) !== undefined
+    assert.equal(naLista, viva, `lista: ${status} ${ambiente}`)
+    assert.equal(noServidor, viva, `servidor: ${status} ${ambiente}`)
+  }
 })
 
 test('liberação ligada só para o grupo de outra Conta: a venda desta recebe a frase de hoje; venda, moto e NFs ficam como estão (#713)', async () => {
