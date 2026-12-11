@@ -363,7 +363,7 @@ test('liberação ligada só para o grupo de outra Conta: a venda desta recebe a
 })
 
 const GENERICA = 'Não foi possível concluir. Tente de novo.'
-test('conferência do cancelar venda com erro inesperado (sessão sem usuário): a tela recebe a frase genérica, e a causa vai ao log (#728)', async () => {
+test('conferência do cancelar venda com erro inesperado: a tela recebe a frase genérica, e a causa vai ao log (#728)', async () => {
   usuario = null as unknown as Usuario
   const erros = capturarErros()
   try {
