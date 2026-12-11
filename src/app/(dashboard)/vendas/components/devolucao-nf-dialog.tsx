@@ -20,7 +20,8 @@ export function DevolucaoNfDialog({ nota, onFechar }: { nota: NotaResumo; onFech
   const [previa, setPrevia] = useState<PreviaDevolucao | null>(null)
   const [form, setForm] = useState<CamposFiscaisTela | null>(null)
   const [motivo, setMotivo] = useState('')
-  const [erro, setErro] = useState('')
+  // `campo` só vem nos erros de motivo e de CFOP: esses aparecem junto do campo; o resto, no fim do formulário.
+  const [erro, setErro] = useState<{ texto: string; campo?: 'motivo' | 'cfop' } | null>(null)
   const [enviando, setEnviando] = useState(false)
   const [resultado, setResultado] = useState<DevolucaoResumo | null>(null)
   // Sem resposta da action, não se sabe se a Nota Gateway recebeu: a tela não oferece transmitir de novo.
@@ -50,29 +51,35 @@ export function DevolucaoNfDialog({ nota, onFechar }: { nota: NotaResumo; onFech
   async function transmitir() {
     if (!form) return
     const m = validarMotivo(motivo)
-    if (!m.ok) return setErro(m.erro)
+    if (!m.ok) return setErro({ texto: m.erro, campo: m.campo })
     const c = validarCampos(form)
-    if (!c.ok) return setErro(c.erro)
-    setErro('')
+    if (!c.ok) return setErro({ texto: c.erro, campo: c.campo })
+    setErro(null)
     setEnviando(true)
     try {
       const r = await transmitirDevolucaoAction(nota.id, motivo, form)
       if (r.devolucao) setResultado(r.devolucao)
       // A recusa e a devolução ainda em andamento já têm bloco próprio na tela; só o resto vira mensagem de erro.
       const bloco = !!r.devolucao && (ehRecusada(r.devolucao.status) || !ehFinal(r.devolucao.status))
-      if (!r.ok && !bloco) setErro(r.error)
+      if (!r.ok && !bloco) setErro({ texto: r.error })
     } catch {
       setEnvioIncerto(true)
-      setErro('Não foi possível confirmar o envio. Feche e abra de novo para ver a situação da devolução.')
+      setErro({ texto: 'Não foi possível confirmar o envio. Feche e abra de novo para ver a situação da devolução.' })
     } finally {
       setEnviando(false)
     }
   }
 
-  const campo = (id: string, rotulo: string, valor: string, onChange: (v: string) => void, obrigatorio = false) => (
+  const erroDoCampo = (c: 'motivo' | 'cfop') => (erro?.campo === c ? erro.texto : undefined)
+  const erroMotivo = erroDoCampo('motivo')
+  const erroCfop = erroDoCampo('cfop')
+
+  const campo = (id: string, rotulo: string, valor: string, onChange: (v: string) => void, obrigatorio = false, erroCampo?: string) => (
     <div className="space-y-1">
       <Label htmlFor={id}>{rotulo}{obrigatorio && <span className="text-destructive"> *</span>}</Label>
-      <Input id={id} value={valor} onChange={e => onChange(e.target.value)} />
+      <Input id={id} value={valor} onChange={e => onChange(e.target.value)}
+        aria-invalid={erroCampo ? true : undefined} aria-describedby={erroCampo ? `${id}-erro` : undefined} />
+      {erroCampo && <p id={`${id}-erro`} role="alert" className="text-xs text-destructive">{erroCampo}</p>}
     </div>
   )
 
@@ -122,12 +129,15 @@ export function DevolucaoNfDialog({ nota, onFechar }: { nota: NotaResumo; onFech
               <div className="space-y-3">
                 <div className="space-y-1">
                   <Label htmlFor="devolucao-motivo">Motivo da devolução <span className="text-destructive">*</span></Label>
-                  <Textarea id="devolucao-motivo" rows={2} value={motivo} onChange={e => setMotivo(e.target.value)} />
-                  <p className="text-xs text-muted-foreground">Até {LIMITE_MOTIVO} caracteres. Sai na observação da nota de devolução.</p>
+                  <Textarea id="devolucao-motivo" rows={2} value={motivo} onChange={e => setMotivo(e.target.value)}
+                    aria-invalid={erroMotivo ? true : undefined}
+                    aria-describedby={erroMotivo ? 'devolucao-motivo-ajuda devolucao-motivo-erro' : 'devolucao-motivo-ajuda'} />
+                  {erroMotivo && <p id="devolucao-motivo-erro" role="alert" className="text-xs text-destructive">{erroMotivo}</p>}
+                  <p id="devolucao-motivo-ajuda" className="text-xs text-muted-foreground">Até {LIMITE_MOTIVO} caracteres. Sai na observação da nota de devolução.</p>
                 </div>
                 <div className="grid gap-3 sm:grid-cols-2">
                   {campo('devolucao-natureza', 'Natureza da operação', form.natureza, v => mudar({ natureza: v }))}
-                  {campo('devolucao-cfop', 'CFOP da devolução', form.cfop, v => mudar({ cfop: v }), true)}
+                  {campo('devolucao-cfop', 'CFOP da devolução', form.cfop, v => mudar({ cfop: v }), true, erroCfop)}
                   {campo('devolucao-cst-icms', 'CST do ICMS', form.cstIcms, v => mudar({ cstIcms: v }))}
                   {campo('devolucao-aliq-icms', 'Alíquota do ICMS (%)', form.aliquotaIcms, v => mudar({ aliquotaIcms: v }))}
                   {campo('devolucao-cst-pis', 'CST do PIS', form.cstPis, v => mudar({ cstPis: v }))}
@@ -149,7 +159,7 @@ export function DevolucaoNfDialog({ nota, onFechar }: { nota: NotaResumo; onFech
                 <Loader2 size={14} className="animate-spin text-info motion-reduce:animate-none" /> Enviando a devolução à Nota Gateway. Costuma levar poucos segundos. Não feche esta janela.
               </p>
             )}
-            {erro && <p role="alert" className="text-sm text-destructive">{erro}</p>}
+            {erro && !erro.campo && <p role="alert" className="text-sm text-destructive">{erro.texto}</p>}
           </div>
         )}
 

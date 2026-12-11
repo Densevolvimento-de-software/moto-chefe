@@ -72,6 +72,31 @@ test('CFOP vazio: o erro aparece na tela e a action não é chamada', async () =
   assert.equal(chamadas.transmitir.length, 0)
 })
 
+test('CFOP vazio: o campo fica inválido e a mensagem é o elemento logo abaixo dele, apontada por aria-describedby', async () => {
+  resposta = async () => ({ ok: true, devolucao: devolucao({ status: 'Processando' }) })
+  const { preencher, clique } = await abrir(previaDaNota())
+  await preencher('devolucao-motivo', 'Cliente desistiu')
+  await clique('Transmitir devolução')
+  const cfop = document.getElementById('devolucao-cfop')!
+  const mensagem = document.getElementById(cfop.getAttribute('aria-describedby') ?? '')
+  assert.equal(cfop.getAttribute('aria-invalid'), 'true')
+  assert.equal(cfop.nextElementSibling, mensagem)
+  assert.equal(mensagem?.textContent, 'Informe o CFOP da devolução, com 4 números')
+})
+
+test('motivo vazio: o campo fica inválido e a mensagem está no mesmo bloco, apontada por aria-describedby', async () => {
+  resposta = async () => ({ ok: true, devolucao: devolucao({ status: 'Processando' }) })
+  const { preencher, clique } = await abrir(previaDaNota())
+  await preencher('devolucao-cfop', '1411')
+  await clique('Transmitir devolução')
+  const motivo = document.getElementById('devolucao-motivo')!
+  const mensagem = document.getElementById(motivo.getAttribute('aria-describedby')?.split(' ').find(id => id.endsWith('-erro')) ?? '')
+  assert.equal(motivo.getAttribute('aria-invalid'), 'true')
+  assert.equal(mensagem?.textContent, 'Informe o motivo da devolução')
+  assert.equal(mensagem?.parentElement, motivo.parentElement)
+  assert.equal(chamadas.transmitir.length, 0)
+})
+
 test('enquanto a Nota Gateway responde, Transmitir e Voltar ficam travados e Escape não fecha o diálogo', async () => {
   let liberar!: (r: Resultado) => void
   resposta = () => new Promise(r => { liberar = r })

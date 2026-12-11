@@ -132,7 +132,8 @@ function normalizarNumero(v: string, rotulo: string): Resultado<{ valor: string 
 
 const CST = /^\d{2,3}$/
 
-export function validarCampos(entrada: unknown): { ok: true; campos: CamposFiscaisTela } | { ok: false; erro: string } {
+/** `campo` diz a qual campo da tela a frase se refere; só os erros que a tela mostra junto do campo trazem. */
+export function validarCampos(entrada: unknown): { ok: true; campos: CamposFiscaisTela } | { ok: false; erro: string; campo?: 'cfop' } {
   if (!ehObjeto(entrada)) return { ok: false, erro: 'Dados fiscais inválidos' }
 
   const lido = (chave: string, rotulo: string, modo: 'texto' | 'numero' | 'cst' = 'texto'): Resultado<{ valor: string }> => {
@@ -149,8 +150,8 @@ export function validarCampos(entrada: unknown): { ok: true; campos: CamposFisca
   const cfopBruto = lerTexto(entrada, 'cfop', 'CFOP da devolução')
   if (!cfopBruto.ok) return cfopBruto
   const cfop = cfopBruto.valor.replace(/[.\s]/g, '')
-  if (!/^\d{4}$/.test(cfop)) return { ok: false, erro: 'Informe o CFOP da devolução, com 4 números' }
-  if (!'123'.includes(cfop[0])) return { ok: false, erro: 'O CFOP da devolução é de entrada: começa com 1, 2 ou 3' }
+  if (!/^\d{4}$/.test(cfop)) return { ok: false, erro: 'Informe o CFOP da devolução, com 4 números', campo: 'cfop' }
+  if (!'123'.includes(cfop[0])) return { ok: false, erro: 'O CFOP da devolução é de entrada: começa com 1, 2 ou 3', campo: 'cfop' }
 
   const cstIcms = lido('cstIcms', 'CST do ICMS', 'cst')
   const aliquotaIcms = lido('aliquotaIcms', 'Alíquota do ICMS', 'numero')
@@ -204,10 +205,10 @@ export function validarCampos(entrada: unknown): { ok: true; campos: CamposFisca
   }
 }
 
-export function validarMotivo(entrada: unknown): { ok: true; motivo: string } | { ok: false; erro: string } {
+export function validarMotivo(entrada: unknown): { ok: true; motivo: string } | { ok: false; erro: string; campo: 'motivo' } {
   const motivo = typeof entrada === 'string' ? entrada.trim() : ''
-  if (!motivo) return { ok: false, erro: 'Informe o motivo da devolução' }
-  if (motivo.length > LIMITE_MOTIVO) return { ok: false, erro: `O motivo da devolução aceita no máximo ${LIMITE_MOTIVO} caracteres` }
+  if (!motivo) return { ok: false, erro: 'Informe o motivo da devolução', campo: 'motivo' }
+  if (motivo.length > LIMITE_MOTIVO) return { ok: false, erro: `O motivo da devolução aceita no máximo ${LIMITE_MOTIVO} caracteres`, campo: 'motivo' }
   return { ok: true, motivo }
 }
 

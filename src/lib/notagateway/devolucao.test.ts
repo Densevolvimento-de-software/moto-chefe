@@ -138,9 +138,9 @@ test('sem a linha Marca: na observação original, a ficha da moto não vai', ()
 test('validarCampos: CFOP', () => {
   const ok = validarCampos({ ...comCfop(), cfop: '1.411' })
   assert.ok(ok.ok && ok.campos.cfop === '1411')
-  assert.deepEqual(validarCampos({ ...comCfop(), cfop: '' }), { ok: false, erro: 'Informe o CFOP da devolução, com 4 números' })
+  assert.deepEqual(validarCampos({ ...comCfop(), cfop: '' }), { ok: false, erro: 'Informe o CFOP da devolução, com 4 números', campo: 'cfop' })
   for (const c of ['5202', '6202', '7202']) {
-    assert.deepEqual(validarCampos({ ...comCfop(), cfop: c }), { ok: false, erro: 'O CFOP da devolução é de entrada: começa com 1, 2 ou 3' })
+    assert.deepEqual(validarCampos({ ...comCfop(), cfop: c }), { ok: false, erro: 'O CFOP da devolução é de entrada: começa com 1, 2 ou 3', campo: 'cfop' })
   }
   assert.equal(validarCampos({ ...comCfop(), cfop: '14' }).ok, false)
 })
@@ -175,9 +175,9 @@ test('validarCampos: tipos errados e chave desconhecida', () => {
 
 test('validarMotivo', () => {
   assert.deepEqual(validarMotivo('  Troca  '), { ok: true, motivo: 'Troca' })
-  assert.deepEqual(validarMotivo('   '), { ok: false, erro: 'Informe o motivo da devolução' })
-  assert.deepEqual(validarMotivo(undefined), { ok: false, erro: 'Informe o motivo da devolução' })
-  assert.deepEqual(validarMotivo(7), { ok: false, erro: 'Informe o motivo da devolução' })
+  assert.deepEqual(validarMotivo('   '), { ok: false, erro: 'Informe o motivo da devolução', campo: 'motivo' })
+  assert.deepEqual(validarMotivo(undefined), { ok: false, erro: 'Informe o motivo da devolução', campo: 'motivo' })
+  assert.deepEqual(validarMotivo(7), { ok: false, erro: 'Informe o motivo da devolução', campo: 'motivo' })
   assert.equal(validarMotivo('a'.repeat(500)).ok, true)
   assert.equal(validarMotivo('a'.repeat(501)).ok, false)
 })
