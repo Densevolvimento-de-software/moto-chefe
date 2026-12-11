@@ -40,7 +40,7 @@ async function abrir(notaFiscalSaida: string | null) {
   return tela
 }
 
-test('devolução Autorizada libera: a linha da devolução aparece, sem o aviso do Bling para a NF do MOVA, e cancela', async () => {
+test('devolução Autorizada libera: a linha da devolução aparece, sem o aviso do Bling para a NF do MOVA, e o botão envia o cancelamento com o motivo', async () => {
   conferencia = { ok: true, trava: null, liberada: DEVOLVIDA }
   const tela = await abrir('1234')
 

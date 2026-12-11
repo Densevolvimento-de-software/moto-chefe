@@ -183,7 +183,7 @@ test('devolução Negada, Denegada, Cancelada ou Descartada: a trava segue a da 
   }
 })
 
-test('Conta B não cancela venda da Conta A com devolução Autorizada: mesma frase de id inexistente, nada gravado (#713 C6)', async () => {
+test('Conta B não cancela venda da Conta A com devolução Autorizada: mesma frase de id inexistente; venda e moto ficam como estão (#713 C6)', async () => {
   await ligarLiberacao(db, CHAVE, 'todos')
   const a = await semearConta()
   const b = await semearConta()
@@ -239,7 +239,7 @@ test('vendedor não cancela venda com devolução Autorizada: frase de permissã
   assert.equal(await vendaExiste(v.id), true)
 })
 
-test('a leitura das devoluções da trava não devolve a NF de outra Conta, nem para a Conta que a conferiria (#713 C6)', async () => {
+test('devoluções lidas para a trava: a Conta B não recebe a devolução da NF da Conta A; a Conta A recebe uma (#713 C6)', async () => {
   const a = await semearConta()
   const b = await semearConta()
   const v = await semearVenda(a, { devolucaoStatus: 'Autorizada', notaFiscalSaida: '1234' })
@@ -286,7 +286,7 @@ test('liberação desligada: devolução Enviando trava com a orientação da NF
   assert.notEqual(t.trava, DEVOLVIDA_NA_TRAVA)
 })
 
-test('liberação ligada para o grupo de outra Conta não libera a venda desta: decide pelo grupo da loja da venda (#713)', async () => {
+test('liberação ligada só para o grupo de outra Conta: a venda desta recebe a frase de hoje; venda, moto e NFs ficam como estão (#713)', async () => {
   const a = await semearConta()
   const b = await semearConta()
   const v = await semearVenda(a, { devolucaoStatus: 'Autorizada', notaFiscalSaida: '1234' })
