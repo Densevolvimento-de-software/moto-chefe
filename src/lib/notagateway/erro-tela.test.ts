@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { redirect } from 'next/navigation'
 import { DrizzleQueryError } from 'drizzle-orm'
 import { RecusaUsuario } from '@/lib/resultado-action'
 import { ForaDaProducao } from './ambiente'
@@ -30,6 +31,14 @@ test('erro do Drizzle vai ao log só com a causa do Postgres, sem o SQL nem os p
   const erros = t.mock.method(console, 'error', () => {})
   assert.equal(fraseParaTela(new DrizzleQueryError('select segredo from x', ['segredo'], new Error('uuid inválido')), false, '[teste]'), null)
   assert.deepEqual(erros.mock.calls.map(c => c.arguments), [['[teste]', 'uuid inválido']])
+})
+
+test('o redirect do Next (sessão expirada) sai do tratamento: não vira frase nem log', (t) => {
+  const erros = t.mock.method(console, 'error', () => {})
+  const desvio = (() => { try { redirect('/login') } catch (e) { return e } throw new Error('redirect não lançou') })()
+  assert.match((desvio as { digest?: string }).digest ?? '', /^NEXT_REDIRECT;/)
+  assert.throws(() => fraseParaTela(desvio, true, '[teste]'), (e: unknown) => e === desvio)
+  assert.equal(erros.mock.callCount(), 0)
 })
 
 test('a frase genérica é a mesma de sempre', () => {
