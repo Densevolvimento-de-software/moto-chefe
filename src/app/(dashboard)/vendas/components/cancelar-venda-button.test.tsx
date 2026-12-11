@@ -9,10 +9,12 @@ import type { DevolucaoLiberada } from '../nfe-propria-actions'
 const { desmontar: desmontarDom } = montarDom()
 after(desmontarDom)
 
-type Conferencia = { ok: true; trava: string | null; devolucaoQueLibera: DevolucaoLiberada | null } | { ok: false; error: string }
-const LIVRE: Conferencia = { ok: true, trava: null, devolucaoQueLibera: null }
+type Conferencia = { ok: true; trava: string | null; devolucaoQueLibera: DevolucaoLiberada | null; nfDoBling: boolean } | { ok: false; error: string }
+const LIVRE: Conferencia = { ok: true, trava: null, devolucaoQueLibera: null, nfDoBling: false }
 const DEVOLVIDA = { notaNumero: '1234', devolucaoNumero: '1250' }
+const TRAVA_DO_PAPEL = 'Esta venda tem NF registrada (nº 1234). Cancelar venda com nota fiscal fica com os administradores; fale com o Cesar.'
 const ORIENTACAO_EM_ANDAMENTO = 'A devolução da NF 1234 está em andamento. Consulte a devolução; quando ela for autorizada, cancele a venda.'
+const ORIENTACAO_DA_NF = 'A NF 1234 está autorizada na SEFAZ. Cancele a NF antes'
 const AVISO_BLING = 'precisa ser feito no Bling'
 const LINHA_DEVOLVIDA = 'A NF 1234 foi devolvida pela NF 1250: a venda pode ser cancelada'
 
@@ -41,7 +43,7 @@ async function abrir(notaFiscalSaida: string | null) {
 }
 
 test('devolução Autorizada libera: a linha da devolução aparece, sem o aviso do Bling para a NF do MOVA, e o botão envia o cancelamento com o motivo', async () => {
-  conferencia = { ok: true, trava: null, devolucaoQueLibera: DEVOLVIDA }
+  conferencia = { ok: true, trava: null, devolucaoQueLibera: DEVOLVIDA, nfDoBling: false }
   const tela = await abrir('1234')
 
   assert.ok(textoDaTela().includes(LINHA_DEVOLVIDA))
@@ -51,16 +53,16 @@ test('devolução Autorizada libera: a linha da devolução aparece, sem o aviso
   assert.deepEqual(cancelarAction.mock.calls.map(c => c.arguments), [['venda-1', 'Cliente devolveu a moto']])
 })
 
-test('devolução Autorizada com NF do Bling na venda: a linha da devolução e o aviso do Bling aparecem juntos', async () => {
-  conferencia = { ok: true, trava: null, devolucaoQueLibera: DEVOLVIDA }
+test('NF do Bling com a devolução de outra NF do MOVA: o servidor não manda a linha da devolução, e o aviso do Bling aparece (#746)', async () => {
+  conferencia = { ok: true, trava: null, devolucaoQueLibera: null, nfDoBling: true }
   await abrir('9999')
 
-  assert.ok(textoDaTela().includes(LINHA_DEVOLVIDA))
+  assert.equal(textoDaTela().includes(LINHA_DEVOLVIDA), false)
   assert.ok(textoDaTela().includes(AVISO_BLING))
 })
 
 test('devolução em andamento: a orientação aparece no lugar do botão Cancelar venda', async () => {
-  conferencia = { ok: true, trava: ORIENTACAO_EM_ANDAMENTO, devolucaoQueLibera: null }
+  conferencia = { ok: true, trava: ORIENTACAO_EM_ANDAMENTO, devolucaoQueLibera: null, nfDoBling: false }
   await abrir('1234')
 
   assert.ok(textoDaTela().includes(ORIENTACAO_EM_ANDAMENTO))
@@ -69,9 +71,35 @@ test('devolução em andamento: a orientação aparece no lugar do botão Cancel
 })
 
 test('sem devolução liberada, a NF do Bling segue com o aviso de sempre e sem a linha da devolução', async () => {
-  conferencia = LIVRE
+  conferencia = { ...LIVRE, nfDoBling: true }
   await abrir('9999')
 
   assert.ok(textoDaTela().includes(AVISO_BLING))
   assert.equal(textoDaTela().includes('foi devolvida pela NF'), false)
+})
+
+test('NF do Bling com a trava do papel: a trava e o aviso do Bling aparecem juntos, sem botão Cancelar venda (#746)', async () => {
+  conferencia = { ok: true, trava: TRAVA_DO_PAPEL, devolucaoQueLibera: null, nfDoBling: true }
+  await abrir('1234')
+
+  assert.ok(textoDaTela().includes(TRAVA_DO_PAPEL))
+  assert.ok(textoDaTela().includes(AVISO_BLING))
+  assert.equal(botao('Cancelar venda'), undefined)
+  assert.ok(botao('Fechar'))
+})
+
+test('NF do MOVA viva sem devolução: a trava com a orientação da NF e sem o aviso do Bling (#746)', async () => {
+  conferencia = { ok: true, trava: ORIENTACAO_DA_NF, devolucaoQueLibera: null, nfDoBling: false }
+  await abrir('1234')
+
+  assert.ok(textoDaTela().includes(ORIENTACAO_DA_NF))
+  assert.equal(textoDaTela().includes(AVISO_BLING), false)
+})
+
+test('servidor diz que a NF não é do Bling: a tela livre não mostra o aviso, mesmo com o número da NF na venda (#746)', async () => {
+  conferencia = LIVRE
+  await abrir('1234')
+
+  assert.equal(textoDaTela().includes(AVISO_BLING), false)
+  assert.ok(botao('Cancelar venda'))
 })

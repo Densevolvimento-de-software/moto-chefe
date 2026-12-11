@@ -73,15 +73,15 @@ async function socioDaConta(c: Conta): Promise<Usuario> {
 }
 
 /** Venda com NF de produção (`notaStatus`) e, se vier, uma NF de devolução da nota com `devolucaoStatus`. */
-async function semearVenda(c: Conta, o: { notaStatus?: string; devolucaoStatus?: string | null; devolucaoNumero?: string | null; notaFiscalSaida?: string | null; ambiente?: string } = {}) {
+async function semearVenda(c: Conta, o: { notaStatus?: string; devolucaoStatus?: string | null; devolucaoNumero?: string | null; notaFiscalSaida?: string | null; ambiente?: string; blingNfeId?: string | null } = {}) {
   const sufixo = randomUUID()
   const modeloId = await idDe(sql`insert into modelos (marca, modelo, categoria, potencia_w, motor, velocidade_max)
     values ('M', ${'CV713 ' + sufixo}, 'autopropelido', '1000', 'hub', '32') returning id`)
   const motoId = await idDe(sql`insert into motos (chassi, modelo_id, loja_id, cor, nota_fiscal_entrada, status, disponibilidade)
     values (${sufixo}, ${modeloId}, ${c.lojaId}, 'CINZA', '1', 'vendida', 'vendida') returning id`)
   const pedidoId = await idDe(sql`insert into pedidos_venda (moto_id, loja_id, vendedor_id) values (${motoId}, ${c.lojaId}, ${c.operador.id}) returning id`)
-  const [venda] = await execRows(sql`insert into vendas (pedido_venda_id, moto_id, loja_id, vendedor_id, efetivado_por, cliente_nome, cliente_cpf, valor, forma_pagamento, nota_fiscal_saida)
-    values (${pedidoId}, ${motoId}, ${c.lojaId}, ${c.operador.id}, ${c.operador.id}, 'Cliente sintético', '52998224725', 1000, 'pix', ${o.notaFiscalSaida ?? null}) returning id, numero`)
+  const [venda] = await execRows(sql`insert into vendas (pedido_venda_id, moto_id, loja_id, vendedor_id, efetivado_por, cliente_nome, cliente_cpf, valor, forma_pagamento, nota_fiscal_saida, bling_nfe_id)
+    values (${pedidoId}, ${motoId}, ${c.lojaId}, ${c.operador.id}, ${c.operador.id}, 'Cliente sintético', '52998224725', 1000, 'pix', ${o.notaFiscalSaida ?? null}, ${o.blingNfeId ?? null}) returning id, numero`)
   const notaId = await idDe(sql`insert into notas_fiscais_saida (venda_id, venda_numero, grupo_id, id_externo, ambiente, status, numero, serie, payload, data_autorizacao)
     values (${venda.id}, ${venda.numero}, ${c.grupoId}, ${randomUUID()}, ${o.ambiente ?? 'Producao'}, ${o.notaStatus ?? 'Autorizada'}, '1234', '1', '{}'::jsonb, now() - interval '1 hour') returning id`)
   const devolucaoId = o.devolucaoStatus
@@ -96,6 +96,8 @@ const estadoDaVenda = (v: Awaited<ReturnType<typeof semearVenda>>) => execRows(s
   from motos m join pedidos_venda p on p.id = ${v.pedidoId} join notas_fiscais_saida n on n.id = ${v.notaId} where m.id = ${v.motoId}`)
 const DEVOLVIDA_NA_TRAVA = 'A devolução da NF 1234 está em andamento. Consulte a devolução; quando ela for autorizada, cancele a venda.'
 const MENSAGEM_DO_PAPEL = 'Esta venda tem NF registrada. Cancelar venda com nota fiscal fica com os administradores; fale com o Cesar.'
+// Com o número da NF do MOVA visível: a NF é da própria Conta, então o número sai na frase (#536).
+const MENSAGEM_DO_PAPEL_COM_NUMERO = 'Esta venda tem NF registrada (nº 1234). Cancelar venda com nota fiscal fica com os administradores; fale com o Cesar.'
 // A orientação de antes da #713 (ADR-0014): a NF de produção viva trava, mesmo com a devolução Autorizada.
 const TRAVA_DA_NF_ANTIGA = 'A NF 1234 está autorizada na SEFAZ. Cancele a NF antes'
 const ORIENTACAO_DE_EMISSAO = 'Há uma NF de saída em emissão para esta venda.'
@@ -153,9 +155,52 @@ test('aux_adm com NF do Bling (ou digitada) em vendas.nota_fiscal_saida segue tr
 
     const r = await actions.cancelarVendaCompletaAction(v.id, 'Teste')
 
-    assert.deepEqual(r, { ok: false, error: MENSAGEM_DO_PAPEL, travada: true }, nf)
+    assert.deepEqual(r, { ok: false, error: MENSAGEM_DO_PAPEL, travada: true, nfDoBling: true }, nf)
     assert.equal(await vendaExiste(v.id), true, nf)
   }
+})
+
+test('#746 colisão com rascunho do Bling: NF do Bling com o número da NF do MOVA devolvida segue travada para o aux_adm, com o aviso do Bling; nada é apagado', async () => {
+  await ligarLiberacao(db, CHAVE, 'todos')
+  const c = await semearConta()
+  const v = await semearVenda(c, { devolucaoStatus: 'Autorizada', notaFiscalSaida: '1234', blingNfeId: '987654321' })
+  usuario = c.operador
+  const antes = await estadoDaVenda(v)
+
+  const t = await nfe.travaDoCancelamentoDaVendaComLiberacao(v.id)
+  assert.ok(t.ok)
+  assert.equal(t.trava, MENSAGEM_DO_PAPEL_COM_NUMERO)
+  assert.equal(t.devolucaoQueLibera, null)
+  assert.equal(t.nfDoBling, true)
+
+  assert.deepEqual(await actions.cancelarVendaCompletaAction(v.id, 'Teste'), { ok: false, error: MENSAGEM_DO_PAPEL_COM_NUMERO, travada: true, nfDoBling: true })
+  assert.equal(await vendaExiste(v.id), true)
+  assert.deepEqual(await estadoDaVenda(v), antes)
+})
+
+test('#746 colisão com rascunho do Bling: admin_socio da mesma Conta cancela como hoje, porque o papel não trava', async () => {
+  await ligarLiberacao(db, CHAVE, 'todos')
+  const c = await semearConta()
+  const v = await semearVenda(c, { devolucaoStatus: 'Autorizada', notaFiscalSaida: '1234', blingNfeId: '987654321' })
+  usuario = await socioDaConta(c)
+
+  assert.equal((await actions.cancelarVendaCompletaAction(v.id, 'Teste')).ok, true)
+  assert.equal(await vendaExiste(v.id), false)
+})
+
+test('#746 limitação aceita (ADR-0014): NF do Bling com o número da NF do MOVA devolvida e sem rascunho registrado libera como o caso feliz', async () => {
+  await ligarLiberacao(db, CHAVE, 'todos')
+  const c = await semearConta()
+  const v = await semearVenda(c, { devolucaoStatus: 'Autorizada', notaFiscalSaida: '1234' })
+  usuario = c.operador
+
+  const t = await nfe.travaDoCancelamentoDaVendaComLiberacao(v.id)
+  assert.ok(t.ok)
+  assert.equal(t.trava, null)
+  assert.deepEqual(t.devolucaoQueLibera, { notaNumero: '1234', devolucaoNumero: '1250' })
+  assert.equal(t.nfDoBling, false)
+  assert.equal((await actions.cancelarVendaCompletaAction(v.id, 'Teste')).ok, true)
+  assert.equal(await vendaExiste(v.id), false)
 })
 
 test('chave ligada, NF viva autorizada e sem devolução: o Cancelar venda segue recusado com a orientação de hoje e nada é apagado (#713)', async () => {
@@ -204,7 +249,7 @@ test('devolução Enviando ou Processando: a trava é a orientação da devoluç
     const t = await nfe.travaDoCancelamentoDaVendaAction(v.id)
     assert.equal(t.ok && t.trava, DEVOLVIDA_NA_TRAVA, devolucaoStatus)
     const r = await actions.cancelarVendaCompletaAction(v.id, 'Teste')
-    assert.deepEqual(r, { ok: false, error: DEVOLVIDA_NA_TRAVA, travada: true }, devolucaoStatus)
+    assert.deepEqual(r, { ok: false, error: DEVOLVIDA_NA_TRAVA, travada: true, nfDoBling: false }, devolucaoStatus)
     assert.equal(await vendaExiste(v.id), true, devolucaoStatus)
   }
 })

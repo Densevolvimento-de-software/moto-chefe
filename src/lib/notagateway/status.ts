@@ -298,9 +298,20 @@ export function travaDoCancelamentoDaVenda<N extends { id: string; ambiente: str
   return { trava, nota }
 }
 
-/** A NF de saída da venda é a NF de produção devolvida que liberou o cancelamento: o aux_adm pode cancelar (#713). */
-export function nfDaVendaEhDevolvida(notaFiscalSaida: string | null, numeroDaNotaDevolvida: string | null): boolean {
-  return !!notaFiscalSaida && numeroDaNotaDevolvida === notaFiscalSaida
+/**
+ * A NF da venda é a de produção devolvida que libera o cancelamento (#713). Com rascunho do Bling (`blingNfeId`) não libera:
+ * o número pode repetir o da NF do MOVA, e a NF da venda é a do Bling (#746, ADR-0014).
+ */
+export function nfDaVendaEhDevolvida(notaFiscalSaida: string | null, numeroDaNotaDevolvida: string | null, blingNfeId: string | null): boolean {
+  return !!notaFiscalSaida && numeroDaNotaDevolvida === notaFiscalSaida && !blingNfeId
+}
+
+/**
+ * A NF da venda não é a do MOVA: veio do Bling ou foi digitada (#746). Com rascunho do Bling, vale mesmo com o número de
+ * uma NF do MOVA da venda. `numerosDasNotas`: os números das NFs de saída da venda.
+ */
+export function nfDaVendaEhDoBling(notaFiscalSaida: string | null, blingNfeId: string | null, numerosDasNotas: (string | null)[]): boolean {
+  return !!notaFiscalSaida && (!!blingNfeId || !numerosDasNotas.includes(notaFiscalSaida))
 }
 
 /** Forma do selo da NF; a cor vem de seloDoStatus (ou do selo próprio do cartão). */
