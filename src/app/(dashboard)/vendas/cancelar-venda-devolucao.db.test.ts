@@ -315,6 +315,32 @@ test('Conta B não cancela venda da Conta A com devolução Autorizada: mesma fr
   assert.deepEqual(await execRows(sql`select status from motos where id = ${v.motoId}`), [{ status: 'vendida' }])
 })
 
+test('#746 NF de outra Conta com o número da venda, devolvida e Autorizada, com a liberação ligada para todos: nada libera o aux_adm e nada da outra Conta sai na resposta', async () => {
+  await ligarLiberacao(db, CHAVE, 'todos')
+  const a = await semearConta()
+  const b = await semearConta()
+  // A NF morta de A só fixa o número da venda; a NF viva com esse número é de B, anexada à venda (#536).
+  const v = await semearVenda(a, { notaStatus: 'Cancelada', notaFiscalSaida: '1234' })
+  const nfDeB = await idDe(sql`insert into notas_fiscais_saida (venda_id, venda_numero, grupo_id, id_externo, ambiente, status, numero, serie, payload, data_autorizacao)
+    values (${v.id}, ${v.numero}, ${b.grupoId}, ${randomUUID()}, 'Producao', 'Autorizada', '1234', '1', '{}'::jsonb, now() - interval '1 hour') returning id`)
+  const devolucaoDeB = await idDe(sql`insert into notas_fiscais_devolucao (nota_original_id, grupo_id, venda_id, venda_numero, cliente_nome, id_externo, ambiente, status, numero, motivo, payload)
+    values (${nfDeB}, ${b.grupoId}, ${v.id}, ${v.numero}, 'Cliente sintético', ${randomUUID()}, 'Producao', 'Autorizada', '1250', 'devolução do cliente', '{}'::jsonb) returning id`)
+  usuario = a.operador
+  const antes = await estadoDaVenda(v)
+  const semNumero = 'Esta venda tem NF registrada. Cancelar venda com nota fiscal fica com os administradores; fale com o Cesar.'
+
+  const trava = await nfe.travaDoCancelamentoDaVendaAction(v.id)
+  const r = await actions.cancelarVendaCompletaAction(v.id, 'Teste')
+
+  assert.deepEqual(trava, { ok: true, trava: semNumero, devolucaoQueLibera: null, nfDoBling: true })
+  assert.deepEqual(r, { ok: false, error: semNumero, travada: true, nfDoBling: true })
+  const visivel = JSON.stringify([trava, r])
+  for (const alheio of [b.grupoId, b.contaId, nfDeB, devolucaoDeB, '1250']) assert.equal(visivel.includes(alheio), false, alheio)
+  assert.equal(await vendaExiste(v.id), true)
+  assert.deepEqual(await estadoDaVenda(v), antes)
+  assert.deepEqual(await execRows(sql`select status from notas_fiscais_devolucao where id = ${devolucaoDeB}`), [{ status: 'Autorizada' }])
+})
+
 test('vendaId que não é UUID (pedido forjado): a trava e as notas respondem "Venda não encontrada", igual ao id inexistente (#715)', async () => {
   const c = await semearConta()
   await semearVenda(c, { devolucaoStatus: 'Autorizada', notaFiscalSaida: '1234' })
