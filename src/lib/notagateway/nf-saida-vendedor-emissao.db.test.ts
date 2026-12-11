@@ -19,6 +19,7 @@ import { recusaParaAbrir } from '@/lib/notagateway/status'
 import { telaDaRecusa } from '@/lib/notagateway/recusa'
 import { idExternoNfe } from '@/lib/notagateway/venda'
 import { SEM_ALIQUOTA_INTERNA } from '@/lib/notagateway/difal'
+import { RecusaUsuario } from '@/lib/resultado-action'
 
 const CHAVE = 'nf_saida_vendedor'
 /** O RENAVE de teste: o de faturamento direto troca só a operação, que a venda concessionária não pede transporte para gravar. */
@@ -41,6 +42,7 @@ let notasEmitidas: typeof import('@/app/(dashboard)/notas-emitidas/actions')
 let actions: typeof import('@/app/(dashboard)/vendas/nfe-propria-actions')
 let assinatura: typeof import('@/app/(dashboard)/vendas/assinatura-actions')
 let grupoEmissor: typeof import('@/lib/notagateway/grupo-emissor')
+let correcaoNf: typeof import('@/lib/notagateway/correcao')
 let soltarTrava: () => Promise<void>
 let idDaSessao = ''
 const logado = (id: string) => { idDaSessao = id }
@@ -55,6 +57,7 @@ before(async () => {
   actions = await import('@/app/(dashboard)/vendas/nfe-propria-actions')
   assinatura = await import('@/app/(dashboard)/vendas/assinatura-actions')
   grupoEmissor = await import('@/lib/notagateway/grupo-emissor')
+  correcaoNf = await import('@/lib/notagateway/correcao')
   lista = await import('@/lib/nf-saida-vendedor-lista')
   cartas = await import('@/app/(dashboard)/vendas/cartas-correcao-actions')
   notasEmitidas = await import('@/app/(dashboard)/notas-emitidas/actions')
@@ -1615,4 +1618,19 @@ test('correção de CEST com 8 dígitos pela administração: a tela recebe a fr
   assert.equal(erroDe(await actions.corrigirEReenviarNfAction(f.motoId, { moto: { ncm: '87116000', cest: '12345678' } })), 'CEST precisa ter 7 dígitos (ou ficar vazio)')
   const [ficha] = await execRows(sql`select cest from motos_fiscal where moto_id = ${f.motoId}`)
   assert.equal(ficha.cest, null)
+})
+
+// A action barra antes com `!e.ficha` (mesma linha de motos_fiscal); a recusa só dispara se a linha some depois da leitura.
+test('correção com a ficha da moto sumida depois da leitura: a função recusa com "Moto sem ficha fiscal", como RecusaUsuario', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  logado(f.vendedorId)
+  network()
+  assert.equal((await emitir(f.motoId)).ok, true)
+  await recusarNota(await notaDaVenda(f.saleId), 'Negada', '539 - Duplicidade')
+  await db.execute(sql`delete from motos_fiscal where moto_id = ${f.motoId}`)
+  const usuario = await lerUsuario(f.operadorId) as Parameters<typeof correcaoNf.gravarCorrecaoDaNf>[1]
+  const erro = await correcaoNf.gravarCorrecaoDaNf(db, usuario, f.motoId, 'Homologacao', { moto: { ncm: '87116000', cest: '' } }, true).then(() => null, (e: unknown) => e)
+  assert.ok(erro instanceof RecusaUsuario)
+  assert.equal(erro.message, 'Moto sem ficha fiscal')
 })
