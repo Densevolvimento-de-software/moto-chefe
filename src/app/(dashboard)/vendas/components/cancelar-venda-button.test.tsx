@@ -53,7 +53,7 @@ test('devolução Autorizada libera: a linha da devolução aparece, sem o aviso
   assert.deepEqual(cancelarAction.mock.calls.map(c => c.arguments), [['venda-1', 'Cliente devolveu a moto']])
 })
 
-test('NF do Bling com a devolução de outra NF do MOVA: o servidor não manda a linha da devolução, e o aviso do Bling aparece (#746)', async () => {
+test('NF do Bling com a conferência sem devolução liberada: a tela não mostra a linha da devolução, e mostra o aviso do Bling (#746)', async () => {
   conferencia = { ok: true, trava: null, devolucaoQueLibera: null, nfDoBling: true }
   await abrir('9999')
 
@@ -96,7 +96,7 @@ test('NF do MOVA viva sem devolução: a trava com a orientação da NF e sem o 
   assert.equal(textoDaTela().includes(AVISO_BLING), false)
 })
 
-test('servidor diz que a NF não é do Bling: a tela livre não mostra o aviso, mesmo com o número da NF na venda (#746)', async () => {
+test('conferência com nfDoBling falso: a tela livre não mostra o aviso, mesmo com o número da NF na venda (#746)', async () => {
   conferencia = LIVRE
   await abrir('1234')
 
