@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
 import { cnpjDeTeste, semearContaBase, semearUsuario } from '@/test/semear-conta'
 import { comDeployDeProducao } from '@/test/deploy-de-producao'
+import { capturarErros } from '@/test/capturar-erros'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) throw new Error('Use somente Postgres descartável local')
@@ -95,13 +96,6 @@ function redeNg() {
     return Response.json({ status: ng.consulta, numero: '1234', serie: '1', dataAutorizacao: '2026-12-07T12:00:00Z' })
   })
   return ng
-}
-
-/** Os argumentos de cada console.error da action: o que vai ao log, sem ir à tela. */
-function capturarErros() {
-  const linhas: unknown[][] = []
-  mock.method(console, 'error', (...args: unknown[]) => { linhas.push(args) })
-  return linhas
 }
 
 const motivoGravado = (notaId: string) => rows<{ cancelamento_motivo: string | null; status: string }>(
