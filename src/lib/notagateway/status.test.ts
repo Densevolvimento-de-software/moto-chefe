@@ -422,6 +422,11 @@ test('pedido extemporâneo: só nota de produção fora do prazo marca; no prazo
   assert.equal(motivoQueImpedeMarcar(notaDaVenda('Autorizada'), [devolucaoDa('Enviando')], true, FORA_DO_PRAZO), 'devolucao_viva')
 })
 
+test('NF já em cancelamento: um segundo pedido extemporâneo recusa como em andamento, não como extemporâneo (#720 B)', () => {
+  assert.equal(motivoQueImpedeMarcar(notaDaVenda(MARCA_DO_CANCELAMENTO), [], true, FORA_DO_PRAZO), 'em_andamento')
+  assert.equal(motivoQueImpedeMarcar(notaDaVenda('CancelamentoSolicitado'), [], true, FORA_DO_PRAZO), 'em_andamento')
+})
+
 test('a marca não refatura a venda quando a Nota Gateway volta Autorizada, e desfaz quando volta Cancelada (#720)', () => {
   assert.equal(efeitoNaVenda(MARCA_DO_CANCELAMENTO, { status: 'Autorizada', ambiente: 'Producao', dataAutorizacao: AUTORIZADA_EM }), null)
   assert.equal(efeitoNaVenda(MARCA_DO_CANCELAMENTO, { status: 'CancelamentoNegado', ambiente: 'Producao', dataAutorizacao: AUTORIZADA_EM }), null)

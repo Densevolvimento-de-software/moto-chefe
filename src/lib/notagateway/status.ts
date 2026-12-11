@@ -192,6 +192,7 @@ export function motivoQueImpedeMarcar(
   agora: Date,
 ): RecusaDoCancelamento | null {
   if (temDevolucaoViva(devolucoes)) return 'devolucao_viva'
+  if (emCancelamento(nota.status)) return 'em_andamento'
   if (extemporaneo) return podeCancelarExtemporaneo(nota, agora) ? null : 'extemporaneo'
   const situacao = situacaoCancelamento(nota, agora)
   return situacao === 'disponivel' ? null : situacao

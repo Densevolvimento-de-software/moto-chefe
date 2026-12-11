@@ -363,3 +363,14 @@ test('extemporâneo com devolução viva e ambiente divergente: a frase da devol
   assert.deepEqual([res.ok, res.ok ? '' : res.error], [false, FRASE])
   assert.deepEqual(ng.chamadas, [])
 })
+
+test('segundo pedido extemporâneo com a NF já em cancelamento: recusa com a frase de em andamento, sem chamar a NG (#720 B)', async () => {
+  const conta = await contaComOperador()
+  const f = await notaComDevolucoes(conta, 'Producao', 3)
+  await db.execute(sql`update notas_fiscais_saida set status = 'SolicitandoCancelamento' where id = ${f.notaId}`)
+  user = conta.user
+  const ng = redeNg()
+  const res = await actions.cancelarNfeExtemporaneaAction(f.notaId, 'venda desfeita', 'Contador sintético')
+  assert.deepEqual([res.ok, res.ok ? '' : res.error], [false, 'O cancelamento desta nota já está em andamento — consulte em instantes'])
+  assert.deepEqual(ng.chamadas, [])
+})
