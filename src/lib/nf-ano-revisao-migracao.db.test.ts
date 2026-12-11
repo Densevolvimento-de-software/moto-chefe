@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { sql } from 'drizzle-orm'
 import { semearContaBase, semearGrupo } from '@/test/semear-conta'
+import { desligarLiberacao, desmarcarGrupoDaLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
 import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
 import type { EstadoLiberacao } from '@/lib/liberacao-gradual-lista'
 import type { LinhaLiberacao } from '@/lib/liberacao-gradual-regra'
@@ -73,7 +74,7 @@ async function cenario(tx: Tx) {
   return g
 }
 
-const apagarChave = (tx: Tx) => tx.execute(sql`delete from liberacoes_gradual where chave = ${CHAVE}`)
+const apagarChave = (tx: Tx) => desligarLiberacao(tx, CHAVE)
 const rodarMigracao = (tx: Tx) => tx.execute(sql.raw(MIGRACAO))
 
 async function estadoDaChave(tx: Tx): Promise<string | undefined> {
@@ -150,7 +151,7 @@ test('estado que a tela já mexeu não é sobrescrito pela cópia', async () => 
   await emTransacaoDesfeita(async tx => {
     await apagarChave(tx)
     const g = await cenario(tx)
-    await tx.execute(sql`insert into liberacoes_gradual (chave, estado) values (${CHAVE}, 'desligada')`)
+    await ligarLiberacao(tx, CHAVE, 'desligada')
     await rodarMigracao(tx)
     assert.equal(await estadoDaChave(tx), 'desligada')
     assert.deepEqual(await gruposDaChave(tx), [])
@@ -163,7 +164,7 @@ test('rodar de novo depois que a tela desmarcou um grupo não o marca outra vez'
     await apagarChave(tx)
     const g = await cenario(tx)
     await rodarMigracao(tx)
-    await tx.execute(sql`delete from liberacoes_gradual_grupos where chave = ${CHAVE} and grupo_id = ${g.a}`)
+    await desmarcarGrupoDaLiberacao(tx, CHAVE, g.a)
     await rodarMigracao(tx)
     assert.equal((await gruposDaChave(tx)).includes(g.a), false)
     assert.equal(await liberada(tx, g.a), false)
