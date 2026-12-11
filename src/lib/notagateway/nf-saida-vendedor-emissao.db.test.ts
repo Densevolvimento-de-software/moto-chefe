@@ -1335,7 +1335,7 @@ test('#536 vendedor sem a permissão de NF: transmitir e prévia recusam com a m
 })
 
 const FICHA_DE_TESTE = { xProd: 'DESCRICAO FISCAL TESTE', ncm: '87116000', cest: '', unidade: 'UN', origem: '0' }
-/** Redes de teste de erro: a frase de quem recusa sai só se o erro for nosso; estas falhas são da rede. */
+/** Nota Gateway que devolve a empresa sem UF; qualquer outra chamada externa falha o teste. */
 function redeSemUf() {
   mock.method(globalThis, 'fetch', async (input: string | URL | Request) => {
     if (/\/v2\/empresas\/[^/]+$/.test(new URL(String(input)).pathname)) return Response.json({ endereco: {} })
