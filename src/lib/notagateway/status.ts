@@ -123,7 +123,13 @@ export function motivoDoStatus(n: { status: string; motivoStatus: string | null;
 /** Regra geral da SEFAZ: 24h contadas da autorização; depois disso ela recusa com 220. */
 const PRAZO_CANCELAMENTO_MS = 24 * 60 * 60 * 1000
 
-const EM_CANCELAMENTO = ['SolicitandoCancelamento', 'CancelamentoSolicitado', 'EmProcessoDeCancelamento', 'CanceladaAguardandoAtualizacaoPDF']
+/**
+ * A marca do pedido (#720): o cancelamento a grava sob a trava da NF, antes do DELETE. Usa o nome do status da
+ * Nota Gateway de propósito: a trava de venda, a devolução e a tela já leem esta lista, e nenhuma precisa de regra nova.
+ */
+export const MARCA_DO_CANCELAMENTO = 'SolicitandoCancelamento'
+
+const EM_CANCELAMENTO = [MARCA_DO_CANCELAMENTO, 'CancelamentoSolicitado', 'EmProcessoDeCancelamento', 'CanceladaAguardandoAtualizacaoPDF']
 
 /** Cancelamento pedido, à espera da SEFAZ. */
 export function emCancelamento(status: string): boolean {
@@ -157,6 +163,46 @@ export function situacaoCancelamento(nota: { status: string; dataAutorizacao: st
   if (nota.status !== 'Autorizada' && nota.status !== 'CancelamentoNegado') return 'indisponivel'
   if (!nota.dataAutorizacao) return 'sem_data'
   return agora < limiteCancelamento(nota.dataAutorizacao) ? 'disponivel' : 'fora_do_prazo'
+}
+
+/** Por que o pedido não marca a NF (#720), na ordem em que o cancelamento confere: devolução viva, cancelamento em andamento, pedido extemporâneo, situação. */
+export type RecusaDoCancelamento = 'devolucao_viva' | 'extemporaneo' | Exclude<SituacaoCancelamento, 'disponivel'>
+
+/**
+ * Status que a NF fica depois de uma consulta com a marca do pedido (#720). A marca sai quando a Nota Gateway mostra o
+ * cancelamento ou quando tem MINUTOS_PARA_DESCARTAR ou mais. Até lá, Autorizada (o estado de antes do pedido) não a apaga.
+ * CancelamentoNegado é ambíguo (pode ser o de antes do pedido): a data da última alteração da NG decide, como em `cancelamentoConcluido`;
+ * sem data, segura: a marca só sai pelo prazo ou pela NG mostrar o cancelamento. Com o status de antes do pedido (`pedido`),
+ * a conclusão de `cancelamentoConcluido` vale: a recusa que o pedido trouxe sai da marca.
+ */
+export function statusQueFica(
+  n: { status: string; dataUltimaAlteracao: string | null },
+  cancelamentoEm: Date | null,
+  agora: Date,
+  pedido?: { statusAntes: string; em: Date },
+): string {
+  if (cancelamentoEm === null || agora.getTime() - cancelamentoEm.getTime() >= MINUTOS_PARA_DESCARTAR * 60 * 1000) return n.status
+  if (pedido && cancelamentoConcluido(n, pedido)) return n.status
+  if (n.status === 'Autorizada') return MARCA_DO_CANCELAMENTO
+  if (n.status === 'CancelamentoNegado' && (!n.dataUltimaAlteracao || new Date(n.dataUltimaAlteracao) < cancelamentoEm)) return MARCA_DO_CANCELAMENTO
+  return n.status
+}
+
+/**
+ * O que impede a marca, lido sob o FOR UPDATE da NF: null = pode marcar. A devolução viva vem antes da situação, como
+ * a frase que o servidor e a tela mostram; o cancelamento em andamento vem antes do extemporâneo, que diria outro motivo. No pedido extemporâneo, a situação vale só se for `fora_do_prazo` de produção.
+ */
+export function motivoQueImpedeMarcar(
+  nota: { status: string; ambiente: string; dataAutorizacao: string | null },
+  devolucoes: { status: string }[],
+  extemporaneo: boolean,
+  agora: Date,
+): RecusaDoCancelamento | null {
+  if (temDevolucaoViva(devolucoes)) return 'devolucao_viva'
+  if (emCancelamento(nota.status)) return 'em_andamento'
+  if (extemporaneo) return podeCancelarExtemporaneo(nota, agora) ? null : 'extemporaneo'
+  const situacao = situacaoCancelamento(nota, agora)
+  return situacao === 'disponivel' ? null : situacao
 }
 
 /**
@@ -197,7 +243,9 @@ export function efeitoNaVenda(
   statusAntes: string | null,
   nota: { status: string; ambiente: string; dataAutorizacao: string | null },
 ): 'faturar' | 'desfazer' | null {
-  if (nota.status === statusAntes || nota.ambiente !== 'Producao') return null
+  // A marca só se põe sobre Autorizada ou CancelamentoNegado, que já faturaram a venda: a volta para Autorizada não refatura (#720).
+  const antes = statusAntes === MARCA_DO_CANCELAMENTO ? 'Autorizada' : statusAntes
+  if (nota.status === antes || nota.ambiente !== 'Producao') return null
   if (nota.status === 'Autorizada') return 'faturar'
   return deveDesfazerFaturamento(nota) ? 'desfazer' : null
 }

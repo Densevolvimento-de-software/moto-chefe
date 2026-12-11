@@ -6,7 +6,7 @@ import { notaSaidaDoUsuario } from '@/lib/nota-saida-do-usuario'
 import type { NfeConsultada } from '@/lib/notagateway/client'
 import { idExternoDevolucao } from '@/lib/notagateway/devolucao'
 import { filtroDeNfDaConta } from '@/lib/notagateway/nf-viva'
-import { motivoDoStatus, reenviaMesmoNumero } from '@/lib/notagateway/status'
+import { emCancelamento, motivoDoStatus, reenviaMesmoNumero } from '@/lib/notagateway/status'
 import { proximoSufixo } from '@/lib/notagateway/venda'
 
 type Executor = Pick<typeof db, 'select' | 'insert' | 'update' | 'delete' | 'transaction'>
@@ -67,6 +67,16 @@ export async function escolherDevolucao(exec: Pick<typeof db, 'select'>, d: Chav
   return escolherDeHistorico(await lerHistorico(exec, d), d, aPartirDe)
 }
 
+/**
+ * A NF tem cancelamento pedido (a marca, ou o que a Nota Gateway já diz). A devolução que chega sob a trava recusa aqui,
+ * em vez de enviar uma segunda venda desfeita à Nota Gateway (#720).
+ */
+export class CancelamentoEmAndamento extends Error {
+  constructor() {
+    super('Esta NF tem um cancelamento em andamento. Consulte o resultado antes de emitir a devolução.')
+  }
+}
+
 /** A escolha feita antes da transação já não vale: outra aba gravou ou reenviou no meio. Nada foi gravado. */
 export class DevolucaoMudou extends Error {
   constructor() {
@@ -86,6 +96,8 @@ export type EntradaDevolucao = {
   emitidaPor: string
   /** Empurra o sufixo de um id novo (a Nota Gateway já conhece o anterior); ver escolherDeHistorico. */
   aPartirDe?: number
+  /** A Conta de quem devolve, no where da trava: a NF de outra Conta não entra (#720). */
+  filtroDaConta: SQL | undefined
   /**
    * A escolha que quem chama já conferiu na Nota Gateway. Depois da trava da nota, se a escolha de agora for outra,
    * lança DevolucaoMudou e não grava nada.
@@ -115,9 +127,11 @@ export async function gravarDevolucao(tx: Executor, d: EntradaDevolucao): Promis
   const t = notasFiscaisDevolucao
   // Trava a NF original: duas abas na mesma nota se enfileiram aqui, e a segunda relê o histórico já com a primeira
   // linha, esbarrando no índice de devolução viva (e não no id_externo único, que daria erro cru).
-  const [original] = await tx.select({ id: notasFiscaisSaida.id }).from(notasFiscaisSaida)
-    .where(and(eq(notasFiscaisSaida.id, d.notaOriginalId), eq(notasFiscaisSaida.grupoId, d.grupoId))).for('update')
+  const [original] = await tx.select({ id: notasFiscaisSaida.id, status: notasFiscaisSaida.status }).from(notasFiscaisSaida)
+    .where(and(eq(notasFiscaisSaida.id, d.notaOriginalId), eq(notasFiscaisSaida.grupoId, d.grupoId), d.filtroDaConta)).for('update')
   if (!original) throw new Error('Nota não encontrada')
+  // Lido na mesma linha travada: o cancelamento que gravou a marca antes desta devolução a recusa aqui (#720).
+  if (emCancelamento(original.status)) throw new CancelamentoEmAndamento()
   const escolha = escolherDeHistorico(await lerHistorico(tx, d), d, d.aPartirDe)
   if (d.esperado && (escolha.idExterno !== d.esperado.idExterno || (escolha.reenvia?.id ?? null) !== d.esperado.reenviaId)) {
     throw new DevolucaoMudou()

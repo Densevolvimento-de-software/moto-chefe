@@ -61,3 +61,11 @@ test('cancelamento negado com devolução viva: a frase, sem o botão de tentar 
   assert.match(texto, new RegExp(FRASE_DEVOLUCAO))
   assert.doesNotMatch(texto, /Tentar de novo/)
 })
+
+test('NF com a marca de cancelamento: o selo diz Cancelando…, oferece Consultar e não tem cancelar nem carta de correção (#720)', () => {
+  const texto = textoVisivel(renderToStaticMarkup(createElement(NfSaidaCard, { nota: { ...nota, status: 'SolicitandoCancelamento' }, podeAdministrar: true, onAtualizada: () => {} })))
+  assert.match(texto, /Cancelando…/)
+  assert.match(texto, /Consultar/)
+  assert.doesNotMatch(texto, /Cancelar NF/)
+  assert.doesNotMatch(texto, /Carta de correção/)
+})

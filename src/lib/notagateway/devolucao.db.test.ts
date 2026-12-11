@@ -5,6 +5,7 @@ import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
 import { semearContaBase, semearUsuario } from '@/test/semear-conta'
+import { filtroDeNfDaConta } from '@/lib/notagateway/nf-viva'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -149,7 +150,7 @@ async function semearParaDevolver(tx: Tx, nome: string, cnpj: string, chassi: st
   const entrada = (extra: Partial<Parameters<Banco['gravarDevolucao']>[1]> = {}): Parameters<Banco['gravarDevolucao']>[1] => ({
     notaOriginalId: nota, grupoId: conta.grupoId, vendaId: venda.id, vendaNumero: venda.numero, clienteNome: 'Cliente', chassi,
     ambiente: 'Producao', motivo: 'devolução do cliente', emitidaPor: conta.vendId,
-    montar: idExterno => ({ idExterno }), ...extra,
+    montar: idExterno => ({ idExterno }), filtroDaConta: filtroDeNfDaConta({ papel: 'aux_adm', contaId: conta.contaId }), ...extra,
   })
   return { conta, venda, nota, entrada }
 }

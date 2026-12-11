@@ -11,7 +11,7 @@ import { ALVO_TIPOS } from '@/lib/conciliacao-alvo'
 import type { AlvoConciliacao } from './actions'
 import type { PgtoOS } from '@/lib/conciliacao-status'
 import { sessaoDe, type Sessao } from '@/test/sessao'
-import { ate, sessaoQueSegura } from '@/test/corrida'
+import { novoEsperando, sessaoQueSegura } from '@/test/corrida'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) throw new Error('Use somente Postgres descartável local')
@@ -298,13 +298,6 @@ const comPagamentos = (tipo: AlvoConciliacao['tipo'], id: string, pgtos: PgtoOS[
   db.execute(sql`update ${sql.raw(TABELA[tipo])} set pagamentos = ${JSON.stringify(pgtos)}::jsonb where id = ${id}`)
 const marcaParcial = (base: number) => ({ motivo: 'Resto caiu na conta pessoal', porId: usuario.id, porNome: usuario.nome ?? '',
   em: '2026-11-19T12:00:00.000Z', pix: { valorRecebido: base, valorBruto: base, custoPix: 0, custoPixTaxa: 0 } })
-/** Pid da sessão que espera por uma das dadas (e não é nenhuma das já conhecidas). */
-const novoEsperando = async (s: Awaited<ReturnType<typeof sessaoQueSegura>>, por: number[], conhecidos: number[] = []) => {
-  let pid = 0
-  await ate(async () => { pid = (await s.esperandoPor(por)).find(p => !conhecidos.includes(p)) ?? 0; return pid > 0 }, `alguém esperando ${por.join(',')}`)
-  return pid
-}
-
 for (const tipo of ALVO_TIPOS) {
   test(`${tipo}: dois desvincular, cada PIX bastaria para a forçada parcial: o 2º espera a trava do alvo e recusa`, async () => {
     const a = await contaComAlvos()
