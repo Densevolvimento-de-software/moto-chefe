@@ -1,6 +1,7 @@
 # 0026. Grupo com vários CNPJs, e CD como espaço do grupo sem CNPJ
 
-- **Status:** Aceita
+- **Status:** Revisada por [0027](0027-rede-grupo-loja-e-cnpj.md) e
+  [0028](0028-open-finance-conta-a-conta-e-mensalidade-por-loja.md)
 - **Data da decisão:** 2026-12-08
 - **Fontes:** grilling com o Luis em 08/12/2026 (issue-mãe a abrir pelo `/to-spec`); ADRs
   [0007](0007-multi-tenant-por-cnpj.md), [0018](0018-conta-acima-do-grupo.md),

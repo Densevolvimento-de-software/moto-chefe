@@ -1,7 +1,8 @@
 # 0023. Conta de outro CNPJ do mesmo dono: leitura do extrato liberada conta a conta
 
 - **Status:** Revisada por [0026](0026-grupo-com-varios-cnpjs-e-cd.md) (CNPJ do mesmo grupo não é
-  "outro CNPJ")
+  "outro CNPJ") e [0028](0028-open-finance-conta-a-conta-e-mensalidade-por-loja.md) (toda conta
+  da URL do grupo é respondida, qualquer que seja o titular, menos a de loja de outra Rede)
 - **Data da decisão:** 2026-12-01
 - **Fontes:** issue #236 (decisões do Luis de 24/11/2026; saiu na v1.42.0, PR #238); issue #357
   (spec e decisões do Luis de 01/12/2026); issue #399; ADRs
