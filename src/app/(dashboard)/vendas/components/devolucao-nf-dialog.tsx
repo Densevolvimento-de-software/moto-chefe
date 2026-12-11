@@ -150,7 +150,7 @@ export function DevolucaoNfDialog({ nota, onFechar }: { nota: NotaResumo; onFech
           <div className="space-y-3">
             {/* A NF original só importa para quem vai transmitir: a grade segue o formulário. */}
             {mostraForm && !enviando && (
-              <dl className="grid grid-cols-2 gap-2 rounded-md bg-muted p-3 text-sm sm:grid-cols-3">
+              <dl className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,8rem),1fr))] gap-2 rounded-md bg-muted p-3 text-sm wrap-anywhere sm:grid-cols-3">
                 <div><dt className="text-xs text-muted-foreground">NF original</dt><dd className="font-medium">{ok.original.numero} · série {ok.original.serie}</dd></div>
                 <div><dt className="text-xs text-muted-foreground">Autorizada em</dt><dd className="font-medium">{ok.original.data}</dd></div>
                 <div><dt className="text-xs text-muted-foreground">Valor</dt><dd className="font-medium">{moeda(ok.original.valor)}</dd></div>
