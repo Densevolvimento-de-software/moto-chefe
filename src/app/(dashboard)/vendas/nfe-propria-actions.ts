@@ -26,9 +26,9 @@ import { escolherTentativa, gravarEnvio, registrarEnvio } from '@/lib/notagatewa
 import { cancelarNfe, configNotaGateway, consultarNfe, enviarNfe, ufDaEmpresa, CancelamentoRecusado, NfeRecusada, type NfeConsultada } from '@/lib/notagateway/client'
 import { podeConfigurarFiscal, podeOperarNfSaida } from './papeis-nf-saida'
 import { condicoesDeNfVivaDeProducao, filtroDeNfDaConta } from '@/lib/notagateway/nf-viva'
-import { devolucoesDaNota } from '@/lib/notagateway/devolucao-banco'
+import { devolucoesDaNota, devolucoesDasNotas } from '@/lib/notagateway/devolucao-banco'
 import { indiceDeUnicidade } from '@/lib/erro-pg'
-import { cancelamentoConcluido, efeitoNaVenda, ehRecusada, emCancelamento, recusaParaAbrir, limiteCancelamento, MENSAGEM_CANCELAMENTO_COM_DEVOLUCAO, MINUTOS_PARA_DESCARTAR, motivoDoStatus, normalizarContador, podeCancelarExtemporaneo, podeDescartarTentativa, situacaoCancelamento, temDevolucaoViva, travaDoCancelamentoDaVenda, type SituacaoCancelamento, type TravaDoCancelamento } from '@/lib/notagateway/status'
+import { devolucaoLiberadora, nfDaVendaEhDevolvida, cancelamentoConcluido, efeitoNaVenda, ehRecusada, emCancelamento, recusaParaAbrir, limiteCancelamento, MENSAGEM_CANCELAMENTO_COM_DEVOLUCAO, MINUTOS_PARA_DESCARTAR, motivoDoStatus, normalizarContador, podeCancelarExtemporaneo, podeDescartarTentativa, situacaoCancelamento, temDevolucaoViva, travaDoCancelamentoDaVenda, type SituacaoCancelamento, type TravaDoCancelamento } from '@/lib/notagateway/status'
 import { anoBrt, diaEHoraBrt } from '@/lib/data-venda'
 import { acompanhar } from '@/lib/notagateway/acompanhar'
 import { divergenciaDeAmbiente, mensagemDeErroDaNg } from '@/lib/notagateway/ambiente'
@@ -955,19 +955,29 @@ const ORIENTACAO_CANCELAR_VENDA: Record<TravaDoCancelamento, (n: NotaResumo) => 
   sem_data: n => `Não deu para confirmar o prazo de cancelamento da NF ${n.numero}. Abra a NF pelo número dela, consulte e tente de novo.`,
 }
 
-/** A orientação da trava do "Cancelar venda" (ADR-0014 e, para o aux_adm, #191), ou null se a venda pode ser cancelada. */
-export async function travaDoCancelamentoDaVendaAction(vendaId: string): Promise<{ ok: true; trava: string | null } | { ok: false; error: string }> {
+/** A NF devolvida e a NF de devolução que liberam o "Cancelar venda" (#713), com o número de cada uma. */
+export type DevolucaoLiberada = { notaNumero: string | null; devolucaoNumero: string | null }
+
+/**
+ * A orientação da trava do "Cancelar venda" (ADR-0014 e, para o aux_adm, #191), ou null se a venda pode ser cancelada.
+ * `liberada` vem com a NF devolvida Autorizada que libera a venda (#713), para a tela dizer por quê.
+ */
+export async function travaDoCancelamentoDaVendaAction(vendaId: string): Promise<{ ok: true; trava: string | null; liberada: DevolucaoLiberada | null } | { ok: false; error: string }> {
   let papel: string | null = null
   try {
     const usuario = await exigirPapel('consultar')
     papel = usuario.papel
     const venda = await exigirGrupoDaVenda(vendaId, usuario)
-    let r = travaDoCancelamentoDaVenda(await notasDaVenda(vendaId), new Date())
+    let notas = await notasDaVenda(vendaId)
+    const devolucoes = await devolucoesDasNotas(db, usuario, notas.map(n => n.id))
+    let r = travaDoCancelamentoDaVenda(notas, new Date(), devolucoes)
     if (r?.trava === 'sem_data') {
       // Sem a data de autorização, o prazo não se calcula: a consulta traz e grava. Nota de outra Conta não passa daqui (#536).
       await carregarNota(r.nota.id, usuario).then(reconsultar).catch(() => null)
-      r = travaDoCancelamentoDaVenda(await notasDaVenda(vendaId), new Date())
+      notas = await notasDaVenda(vendaId)
+      r = travaDoCancelamentoDaVenda(notas, new Date(), devolucoes)
     }
+    const liberadora = devolucaoLiberadora(notas, devolucoes)
     // O bloqueio vale com a NF de qualquer Conta (ADR-0014). Número e prazo só saem das notas da Conta de quem pergunta (#536).
     const daConta = await notasDaVenda(vendaId, filtroDeNfDaConta(usuario))
     const numeroDaConta = venda.notaFiscalSaida !== null && daConta.some(n => n.numero === venda.notaFiscalSaida)
@@ -976,8 +986,8 @@ export async function travaDoCancelamentoDaVendaAction(vendaId: string): Promise
     const travada = r
     const trava = travada
       ? (daConta.some(n => n.id === travada.nota.id) ? ORIENTACAO_CANCELAR_VENDA[travada.trava](travada.nota) : mensagemVendaComNf(null))
-      : travaDoPapel(usuario.papel, venda.notaFiscalSaida, numeroDaConta)
-    return { ok: true, trava }
+      : travaDoPapel(usuario.papel, venda.notaFiscalSaida, numeroDaConta, nfDaVendaEhDevolvida(venda.notaFiscalSaida, liberadora))
+    return { ok: true, trava, liberada: liberadora && { notaNumero: liberadora.nota.numero, devolucaoNumero: liberadora.devolucao.numero } }
   } catch (err) {
     return { ok: false, error: erroParaTela(err, papel) }
   }

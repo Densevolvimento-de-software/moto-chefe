@@ -15,12 +15,17 @@ process.env.DATABASE_URL = url
 type Db = typeof import('@/lib/db')
 type Tx = Parameters<Parameters<Db['db']['transaction']>[0]>[0]
 let db: Db['db']
-let vendaTemNfViva: typeof import('@/lib/notagateway/nf-viva')['vendaTemNfViva']
+let notasDaVendaParaTrava: typeof import('@/lib/notagateway/nf-viva')['notasDaVendaParaTrava']
+let travaDoCancelamentoDaVenda: typeof import('@/lib/notagateway/status')['travaDoCancelamentoDaVenda']
 
 before(async () => {
   ;({ db } = await import('@/lib/db'))
-  ;({ vendaTemNfViva } = await import('@/lib/notagateway/nf-viva'))
+  ;({ notasDaVendaParaTrava } = await import('@/lib/notagateway/nf-viva'))
+  ;({ travaDoCancelamentoDaVenda } = await import('@/lib/notagateway/status'))
 })
+
+/** A trava do cancelamento da venda, lida como a transação a lê (#713). */
+const temTrava = async (tx: Tx, vendaId: string) => travaDoCancelamentoDaVenda(await notasDaVendaParaTrava(tx, vendaId), new Date()) !== null
 
 after(async () => {
   await (globalThis as { __pgPool?: { end(): Promise<void> } }).__pgPool?.end()
@@ -68,7 +73,7 @@ test('apagar a venda mantém a NF Negada e a Cancelada, com o número da venda (
     await linhas(tx, sql`insert into notas_fiscais_saida_cartas (nota_id, grupo_id, id_externo, ambiente, numero, correcao)
       values (${cancelada}, ${conta.grupoId}, 'NF347-CCE', 'Producao', 1, 'texto da correção com mais de quinze')`)
 
-    assert.equal(await vendaTemNfViva(tx, venda.id), false, 'Negada e Cancelada não travam o cancelamento')
+    assert.equal(await temTrava(tx, venda.id), false, 'Negada e Cancelada não travam o cancelamento')
     await tx.execute(sql`delete from vendas where id = ${venda.id}`)
 
     const restantes = await linhas(tx, sql`select id, venda_id, venda_numero, grupo_id from notas_fiscais_saida where id in (${negada}, ${cancelada}) order by id_externo`)
@@ -89,8 +94,8 @@ test('NF viva em produção trava o cancelamento só da própria venda (#347, AD
     const vendaB = await semearVenda(tx, contaB, 'NF347VIVB')
     await semearNota(tx, vendaA, contaA.grupoId, 'NF347-AUT', 'Autorizada')
 
-    assert.equal(await vendaTemNfViva(tx, vendaA.id), true)
-    assert.equal(await vendaTemNfViva(tx, vendaB.id), false, 'a NF da Conta A não trava venda da Conta B')
+    assert.equal(await temTrava(tx, vendaA.id), true)
+    assert.equal(await temTrava(tx, vendaB.id), false, 'a NF da Conta A não trava venda da Conta B')
 
     // Apagar a venda da B não toca na NF da A.
     await tx.execute(sql`delete from vendas where id = ${vendaB.id}`)

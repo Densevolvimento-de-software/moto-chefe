@@ -31,8 +31,9 @@ import { vendasComCertificadoBateria } from '@/lib/queries/certificado-bateria'
 import { situacaoNfDaVenda } from '@/lib/assinatura/consulta'
 import { motivoBloqueioNf } from '@/lib/assinatura/nf'
 import { lerContribuinteIcms, tipoPessoaDoDocumento } from '@/lib/documento'
-import { STATUS_MORTOS } from '@/lib/notagateway/status'
-import { vendaTemNfViva } from '@/lib/notagateway/nf-viva'
+import { STATUS_MORTOS, devolucaoLiberadora, nfDaVendaEhDevolvida, travaDoCancelamentoDaVenda } from '@/lib/notagateway/status'
+import { notasDaVendaParaTrava } from '@/lib/notagateway/nf-viva'
+import { devolucoesDasNotas } from '@/lib/notagateway/devolucao-banco'
 import { travaDoCancelamentoDaVendaAction } from './nfe-propria-actions'
 import { podeCriarPedido } from '@/lib/pedido-venda-regras'
 import { PAPEIS_QUE_CANCELAM_VENDA, travaDoPapel } from '@/lib/cancelar-venda'
@@ -980,9 +981,13 @@ export async function cancelarVendaCompletaAction(vendaId: string, motivo: strin
     // venda a deixaria órfã e viva. Com a linha da venda travada, a emissão
     // espera e falha na chave; a que chegou antes aparece na conferência abaixo.
     const [travada] = await tx.select({ notaFiscalSaida: vendas.notaFiscalSaida }).from(vendas).where(eq(vendas.id, vendaId)).for('update')
-    // Um "Confirmar NF" entre a conferência e aqui também trava o aux_adm (#191).
-    if (travada && travaDoPapel(usuario.papel, travada.notaFiscalSaida)) return null
-    if (await vendaTemNfViva(tx, vendaId)) return null
+    // A mesma regra da tela e da action, com as NFs e as devoluções lidas aqui dentro (#713).
+    const notasTx = await notasDaVendaParaTrava(tx, vendaId)
+    const devolucoesTx = await devolucoesDasNotas(tx, usuario, notasTx.map(n => n.id))
+    if (travaDoCancelamentoDaVenda(notasTx, new Date(), devolucoesTx)) return null
+    const liberadora = devolucaoLiberadora(notasTx, devolucoesTx)
+    // Um "Confirmar NF" entre a conferência e aqui também trava o aux_adm (#191); a NF devolvida que liberou a venda não trava (#713).
+    if (travada && travaDoPapel(usuario.papel, travada.notaFiscalSaida, false, nfDaVendaEhDevolvida(travada.notaFiscalSaida, liberadora))) return null
 
     // Reverter moto para montada/disponível
     await tx.update(motos)

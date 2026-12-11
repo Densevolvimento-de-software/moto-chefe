@@ -1,0 +1,155 @@
+// Teste de banco (#713): Cancelar venda com a NF de devolução Autorizada. Postgres descartável; mock só do login e do next/cache.
+// Cada cenário cria a própria Conta; o `where` das leituras é que separa a Conta A da B.
+import { after, before, mock, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { sql } from 'drizzle-orm'
+import { cnpjDeTeste, semearContaBase, semearUsuario } from '@/test/semear-conta'
+
+const url = process.env.TEST_DATABASE_URL
+if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) throw new Error('Use somente Postgres descartável local')
+process.env.DATABASE_URL = url
+
+type Usuario = { id: string; papel: string; lojaId: string | null; contaId: string; gruposAcesso: string[] }
+
+let usuario: Usuario
+const authMock = mock.module('@/lib/auth', { namedExports: { getUsuarioLogado: async () => usuario } })
+const cacheMock = mock.module('next/cache', { namedExports: { revalidatePath: () => {} } })
+
+type Db = typeof import('@/lib/db')
+let db: Db['db']
+let execRows: Db['execRows']
+let actions: typeof import('@/app/(dashboard)/vendas/actions')
+let nfe: typeof import('@/app/(dashboard)/vendas/nfe-propria-actions')
+let usuarioDaRede: typeof import('@/lib/grupos-liberados')['usuarioDaRede']
+
+before(async () => {
+  ;({ db, execRows } = await import('@/lib/db'))
+  actions = await import('@/app/(dashboard)/vendas/actions')
+  nfe = await import('@/app/(dashboard)/vendas/nfe-propria-actions')
+  ;({ usuarioDaRede } = await import('@/lib/grupos-liberados'))
+})
+after(async () => {
+  authMock.restore()
+  cacheMock.restore()
+  await (globalThis as { __pgPool?: { end(): Promise<void> } }).__pgPool?.end()
+})
+
+const idDe = async (q: ReturnType<typeof sql>) => (await execRows(q))[0].id as string
+
+async function semearConta() {
+  const base = await semearContaBase(db, { prefixo: 'CV713', nome: randomUUID(), cnpj: cnpjDeTeste() })
+  const operadorId = await semearUsuario(db, base, { papel: 'aux_adm', comConta: true })
+  return { ...base, operador: { id: operadorId, papel: 'aux_adm', lojaId: base.lojaId, contaId: base.contaId, gruposAcesso: [] as string[] } }
+}
+type Conta = Awaited<ReturnType<typeof semearConta>>
+
+/** Venda com NF de produção (`notaStatus`) e, se vier, uma NF de devolução da nota com `devolucaoStatus`. */
+async function semearVenda(c: Conta, o: { notaStatus?: string; devolucaoStatus?: string | null; notaFiscalSaida?: string | null; ambiente?: string } = {}) {
+  const sufixo = randomUUID()
+  const modeloId = await idDe(sql`insert into modelos (marca, modelo, categoria, potencia_w, motor, velocidade_max)
+    values ('M', ${'CV713 ' + sufixo}, 'autopropelido', '1000', 'hub', '32') returning id`)
+  const motoId = await idDe(sql`insert into motos (chassi, modelo_id, loja_id, cor, nota_fiscal_entrada, status, disponibilidade)
+    values (${sufixo}, ${modeloId}, ${c.lojaId}, 'CINZA', '1', 'vendida', 'vendida') returning id`)
+  const pedidoId = await idDe(sql`insert into pedidos_venda (moto_id, loja_id, vendedor_id) values (${motoId}, ${c.lojaId}, ${c.operador.id}) returning id`)
+  const [venda] = await execRows(sql`insert into vendas (pedido_venda_id, moto_id, loja_id, vendedor_id, efetivado_por, cliente_nome, cliente_cpf, valor, forma_pagamento, nota_fiscal_saida)
+    values (${pedidoId}, ${motoId}, ${c.lojaId}, ${c.operador.id}, ${c.operador.id}, 'Cliente sintético', '52998224725', 1000, 'pix', ${o.notaFiscalSaida ?? null}) returning id, numero`)
+  const notaId = await idDe(sql`insert into notas_fiscais_saida (venda_id, venda_numero, grupo_id, id_externo, ambiente, status, numero, serie, payload, data_autorizacao)
+    values (${venda.id}, ${venda.numero}, ${c.grupoId}, ${randomUUID()}, ${o.ambiente ?? 'Producao'}, ${o.notaStatus ?? 'Autorizada'}, '1234', '1', '{}'::jsonb, now() - interval '1 hour') returning id`)
+  const devolucaoId = o.devolucaoStatus
+    ? await idDe(sql`insert into notas_fiscais_devolucao (nota_original_id, grupo_id, venda_id, venda_numero, cliente_nome, id_externo, ambiente, status, numero, motivo, payload)
+      values (${notaId}, ${c.grupoId}, ${venda.id}, ${venda.numero}, 'Cliente sintético', ${randomUUID()}, 'Producao', ${o.devolucaoStatus}, '1250', 'devolução do cliente', '{}'::jsonb) returning id`)
+    : null
+  return { id: venda.id as string, numero: venda.numero as number, motoId, pedidoId, notaId, devolucaoId }
+}
+
+const vendaExiste = async (id: string) => (await execRows(sql`select 1 from vendas where id = ${id}`)).length === 1
+const DEVOLVIDA_NA_TRAVA = 'A devolução da NF 1234 está em andamento. Consulte a devolução; quando ela for autorizada, cancele a venda.'
+const MENSAGEM_DO_PAPEL = 'Esta venda tem NF registrada. Cancelar venda com nota fiscal fica com os administradores; fale com o Cesar.'
+
+test('aux_adm cancela a venda com NF de produção autorizada e devolução Autorizada: moto volta, pedido cancelado, NFs ficam como histórico (#713 C1)', async () => {
+  const c = await semearConta()
+  const v = await semearVenda(c, { devolucaoStatus: 'Autorizada', notaFiscalSaida: '1234' })
+  usuario = c.operador
+
+  const r = await actions.cancelarVendaCompletaAction(v.id, 'Cliente desistiu')
+
+  assert.equal(r.ok, true)
+  assert.equal(await vendaExiste(v.id), false)
+  assert.deepEqual(await execRows(sql`select status, disponibilidade from motos where id = ${v.motoId}`), [{ status: 'montada', disponibilidade: 'disponivel' }])
+  assert.deepEqual(await execRows(sql`select status from pedidos_venda where id = ${v.pedidoId}`), [{ status: 'cancelado' }])
+  assert.deepEqual(await execRows(sql`select venda_id, venda_numero from notas_fiscais_saida where id = ${v.notaId}`), [{ venda_id: null, venda_numero: v.numero }])
+  assert.deepEqual(await execRows(sql`select venda_id, venda_numero from notas_fiscais_devolucao where id = ${v.devolucaoId}`), [{ venda_id: null, venda_numero: v.numero }])
+})
+
+test('admin_geral, admin_socio e admin_rede (persona real, na própria Conta) cancelam a venda com devolução Autorizada (#713 C1)', async () => {
+  for (const papel of ['admin_geral', 'admin_socio', 'admin_rede'] as const) {
+    const c = await semearConta()
+    const v = await semearVenda(c, { devolucaoStatus: 'Autorizada', notaFiscalSaida: '1234' })
+    const id = await semearUsuario(db, c, { papel, rotulo: papel, semLoja: true, comGrupo: true })
+    const sessao = { id, papel, lojaId: null, contaId: c.contaId, gruposAcesso: [c.grupoId] }
+    // O admin_rede chega à action como admin_socio, por usuarioDaRede (sem grupo liberado de outra Conta).
+    usuario = papel === 'admin_rede' ? usuarioDaRede({ ...sessao, gruposAprovacao: [] }, [], null) : sessao
+
+    const r = await actions.cancelarVendaCompletaAction(v.id, papel)
+
+    assert.equal(r.ok, true, papel)
+    assert.equal(await vendaExiste(v.id), false, papel)
+  }
+})
+
+test('aux_adm com NF do Bling (ou digitada) em vendas.nota_fiscal_saida segue travado pelo papel, mesmo com a devolução Autorizada (#713 C2)', async () => {
+  for (const nf of ['9999', '1235']) {
+    const c = await semearConta()
+    const v = await semearVenda(c, { devolucaoStatus: 'Autorizada', notaFiscalSaida: nf })
+    usuario = c.operador
+
+    const r = await actions.cancelarVendaCompletaAction(v.id, 'Teste')
+
+    assert.deepEqual(r, { ok: false, error: MENSAGEM_DO_PAPEL, travada: true }, nf)
+    assert.equal(await vendaExiste(v.id), true, nf)
+  }
+})
+
+test('devolução Enviando ou Processando: a trava é a orientação da devolução em andamento; nada apagado (#713 C3)', async () => {
+  for (const devolucaoStatus of ['Enviando', 'Processando']) {
+    const c = await semearConta()
+    const v = await semearVenda(c, { devolucaoStatus })
+    usuario = c.operador
+
+    const t = await nfe.travaDoCancelamentoDaVendaAction(v.id)
+    assert.equal(t.ok && t.trava, DEVOLVIDA_NA_TRAVA, devolucaoStatus)
+    const r = await actions.cancelarVendaCompletaAction(v.id, 'Teste')
+    assert.deepEqual(r, { ok: false, error: DEVOLVIDA_NA_TRAVA, travada: true }, devolucaoStatus)
+    assert.equal(await vendaExiste(v.id), true, devolucaoStatus)
+  }
+})
+
+test('devolução Negada, Denegada, Cancelada ou Descartada: a trava segue a da NF, como no ADR-0014 (#713 C4)', async () => {
+  for (const devolucaoStatus of ['Negada', 'Denegada', 'Cancelada', 'Descartada']) {
+    const c = await semearConta()
+    const v = await semearVenda(c, { devolucaoStatus })
+    usuario = { ...c.operador, papel: 'admin_socio', lojaId: null, gruposAcesso: [c.grupoId] }
+
+    const t = await nfe.travaDoCancelamentoDaVendaAction(v.id)
+    assert.equal(t.ok && t.trava?.startsWith('A NF 1234 está autorizada na SEFAZ. Cancele a NF antes'), true, devolucaoStatus)
+  }
+})
+
+test('Conta B não cancela venda da Conta A com devolução Autorizada: mesma frase de id inexistente, nada gravado (#713 C6)', async () => {
+  const a = await semearConta()
+  const b = await semearConta()
+  const v = await semearVenda(a, { devolucaoStatus: 'Autorizada', notaFiscalSaida: '1234' })
+  usuario = b.operador
+
+  const daOutraConta = await actions.cancelarVendaCompletaAction(v.id, 'Teste')
+  const inexistente = await actions.cancelarVendaCompletaAction(randomUUID(), 'Teste')
+  const travaDaOutra = await nfe.travaDoCancelamentoDaVendaAction(v.id)
+  const travaDoInexistente = await nfe.travaDoCancelamentoDaVendaAction(randomUUID())
+
+  assert.deepEqual(daOutraConta, { ok: false, error: 'Venda não encontrada' })
+  assert.deepEqual(inexistente, daOutraConta)
+  assert.deepEqual(travaDaOutra, travaDoInexistente)
+  assert.equal(await vendaExiste(v.id), true)
+  assert.deepEqual(await execRows(sql`select status from motos where id = ${v.motoId}`), [{ status: 'vendida' }])
+})

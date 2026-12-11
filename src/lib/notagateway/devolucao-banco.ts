@@ -1,4 +1,4 @@
-import { and, desc, eq, getTableColumns, sql, type SQL } from 'drizzle-orm'
+import { and, desc, eq, getTableColumns, inArray, sql, type SQL } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { notasFiscaisDevolucao, notasFiscaisSaida } from '@/lib/db/schema'
 import { indiceDeUnicidade } from '@/lib/erro-pg'
@@ -191,6 +191,18 @@ export function devolucoesDaNota(exec: Pick<typeof db, 'select'>, usuario: Param
     .innerJoin(notasFiscaisSaida, eq(notasFiscaisSaida.id, notasFiscaisDevolucao.notaOriginalId))
     .where(and(eq(notasFiscaisDevolucao.notaOriginalId, notaOriginalId), filtroDeNfDaConta(usuario)))
     .orderBy(desc(notasFiscaisDevolucao.criadoEm))
+}
+
+/**
+ * Devoluções das NFs dadas, da Conta de quem pergunta: a NF de outra Conta volta sem nenhuma, como NF inexistente.
+ * Só o que a trava do "Cancelar venda" lê (#713).
+ */
+export async function devolucoesDasNotas(exec: Pick<typeof db, 'select'>, usuario: Parameters<typeof filtroDeNfDaConta>[0], notaIds: string[]) {
+  if (!notaIds.length) return []
+  const t = notasFiscaisDevolucao
+  return exec.select({ id: t.id, notaOriginalId: t.notaOriginalId, status: t.status, numero: t.numero }).from(t)
+    .innerJoin(notasFiscaisSaida, eq(notasFiscaisSaida.id, t.notaOriginalId))
+    .where(and(inArray(t.notaOriginalId, notaIds), filtroDeNfDaConta(usuario)))
 }
 
 /**

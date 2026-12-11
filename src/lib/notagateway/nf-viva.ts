@@ -27,10 +27,14 @@ export function condicoesDeNfVivaDeProducao(): SQL[] {
   return [eq(notasFiscaisSaida.ambiente, 'Producao'), notInArray(notasFiscaisSaida.status, STATUS_MORTOS)]
 }
 
-/** NF de saída de produção que ainda trava a venda (ADR-0014). */
-export async function vendaTemNfViva(tx: Executor, vendaId: string): Promise<boolean> {
-  const [viva] = await tx.select({ id: notasFiscaisSaida.id }).from(notasFiscaisSaida)
-    .where(and(eq(notasFiscaisSaida.vendaId, vendaId), ...condicoesDeNfVivaDeProducao()))
-    .limit(1)
-  return !!viva
+/**
+ * As NFs de saída da venda, de qualquer Conta, na forma que a trava do cancelamento lê (ADR-0014). Dentro da
+ * transação do cancelamento, depois do FOR UPDATE da venda; a regra fica em travaDoCancelamentoDaVenda (status.ts).
+ */
+export async function notasDaVendaParaTrava(tx: Executor, vendaId: string) {
+  const linhas = await tx.select({
+    id: notasFiscaisSaida.id, ambiente: notasFiscaisSaida.ambiente, status: notasFiscaisSaida.status,
+    numero: notasFiscaisSaida.numero, dataAutorizacao: notasFiscaisSaida.dataAutorizacao,
+  }).from(notasFiscaisSaida).where(eq(notasFiscaisSaida.vendaId, vendaId))
+  return linhas.map(n => ({ ...n, dataAutorizacao: n.dataAutorizacao?.toISOString() ?? null }))
 }
