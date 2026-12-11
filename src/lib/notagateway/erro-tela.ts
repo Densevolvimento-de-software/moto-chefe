@@ -4,7 +4,7 @@ import { RecusaUsuario } from '@/lib/resultado-action'
 import { ForaDaProducao, mensagemDeErroDaNg } from './ambiente'
 import { NfeRecusada } from './client'
 
-export const ERRO_GENERICO = 'Não foi possível concluir. Tente de novo.'
+export { ERRO_GENERICO } from '@/lib/erro-generico'
 
 /** Começos das frases que o cliente da Nota Gateway monta só com as mensagens documentadas (client.ts); o resto do erro de lá pode ecoar dado interno. */
 const FRASES_DA_NG = ['Falha ao consultar a nota: ', 'Falha ao consultar a carta de correção: ', 'Nota Gateway com erro interno (']

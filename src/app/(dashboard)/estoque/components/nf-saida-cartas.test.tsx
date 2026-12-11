@@ -13,6 +13,7 @@ afterEach(async () => {
   if (root) await act(async () => root!.unmount())
   root = undefined
   falhaDaLista = null
+  semResposta = false
   document.body.replaceChildren()
 })
 
@@ -23,13 +24,18 @@ const carta = (id: string, numero: number, situacao: CartaResumo['situacao']): C
 let cartas: CartaResumo[] = []
 // Quando põe texto aqui, a lista de cartas responde com esta frase de erro (a action recusou).
 let falhaDaLista: string | null = null
+// Liga o caso em que a chamada nem chega ao servidor: o fetch do navegador rejeita com TypeError.
+let semResposta = false
 
 const nota = { id: 'nota-1', ambiente: 'Homologacao', status: 'Autorizada' } as NotaResumo
 const naoDeveChamar = async () => { throw new Error('Este cenário só lê a lista de cartas.') }
 const modulos: { restore(): void }[] = []
 before(() => {
   modulos.push(mock.module('../../vendas/cartas-correcao-actions', { namedExports: {
-    cartasDaNotaAction: async () => (falhaDaLista ? { ok: false, error: falhaDaLista } : { ok: true, cartas }),
+    cartasDaNotaAction: async () => {
+      if (semResposta) throw new TypeError('Failed to fetch')
+      return falhaDaLista ? { ok: false, error: falhaDaLista } : { ok: true, cartas }
+    },
     descartarCartaAction: naoDeveChamar, emitirCartaCorrecaoAction: naoDeveChamar, reconsultarCartasAction: naoDeveChamar,
   } }))
 })
@@ -69,4 +75,12 @@ test('a lista que falha mostra "Não deu para carregar as cartas." seguido da fr
   const c = await abrir(true)
   const textos = [...c.querySelectorAll('p')].map(p => p.textContent)
   assert.ok(textos.includes('Não deu para carregar as cartas. Nota não encontrada'), `textos na tela: ${JSON.stringify(textos)}`)
+})
+
+test('a lista sem resposta do servidor mostra a frase genérica, sem o recado do navegador', async () => {
+  semResposta = true
+  const c = await abrir(true)
+  const textos = [...c.querySelectorAll('p')].map(p => p.textContent)
+  assert.ok(textos.includes('Não deu para carregar as cartas. Não foi possível concluir. Tente de novo.'), `textos na tela: ${JSON.stringify(textos)}`)
+  assert.ok(!textos.some(t => t?.includes('Failed to fetch')), `textos na tela: ${JSON.stringify(textos)}`)
 })
