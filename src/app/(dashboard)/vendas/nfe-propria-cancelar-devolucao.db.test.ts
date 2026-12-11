@@ -391,7 +391,8 @@ test('segundo pedido extemporâneo com a NF já em cancelamento: recusa com a fr
   await db.execute(sql`update notas_fiscais_saida set status = 'SolicitandoCancelamento' where id = ${f.notaId}`)
   user = conta.user
   const ng = redeNg()
-  const res = await actions.cancelarNfeExtemporaneaAction(f.notaId, 'venda desfeita', 'Contador sintético')
+  // Como deploy de produção: fora dele o gate do ambiente recusa antes da checagem de "em andamento" (#715 item 2).
+  const res = await comDeployDeProducao(() => actions.cancelarNfeExtemporaneaAction(f.notaId, 'venda desfeita', 'Contador sintético'))
   assert.deepEqual([res.ok, res.ok ? '' : res.error], [false, 'O cancelamento desta nota já está em andamento — consulte em instantes'])
   assert.deepEqual(ng.chamadas, [])
 })
@@ -420,14 +421,27 @@ test('queda de rede no DELETE (homologação): a tela recebe a orientação sem 
   assert.ok(erros.some(args => args.includes('fetch failed')), 'a causa da queda vai ao log')
 })
 
-test('NF de produção fora do deploy de produção: aux_adm recebe a frase de administração e a NG não recebe o DELETE (#715 item 2)', async () => {
+const FRASE_FORA_DA_PRODUCAO_ADMIN = 'Fora da produção, a Nota Gateway só roda em homologação: troque o ambiente do grupo em Admin → Notas fiscais'
+
+test('NF de produção fora do deploy de produção: aux_adm recebe a frase de administração, a NF segue Autorizada sem marca e a NG não recebe o DELETE (#715 item 2)', async () => {
   const conta = await contaComOperador()
   const f = await notaComDevolucoes(conta, 'Producao', 0)
   user = conta.user
   const ng = redeNg()
   const res = await actions.cancelarNfePropriaAction(f.notaId, 'venda desfeita')
-  assert.equal(res.ok, false)
-  assert.ok((res.ok ? '' : res.error).includes('troque o ambiente do grupo em Admin → Notas fiscais'), JSON.stringify(res))
+  assert.deepEqual([res.ok, res.ok ? '' : res.error], [false, FRASE_FORA_DA_PRODUCAO_ADMIN])
+  assert.deepEqual(await motivoGravado(f.notaId), [{ cancelamento_motivo: null, status: 'Autorizada' }])
+  assert.equal(ng.chamadas.filter(c => c.startsWith('DELETE ')).length, 0)
+})
+
+test('cancelamento extemporâneo de NF de produção fora do deploy de produção: a mesma frase, sem marca e sem DELETE (#715 item 2)', async () => {
+  const conta = await contaComOperador()
+  const f = await notaComDevolucoes(conta, 'Producao', 3)
+  user = conta.user
+  const ng = redeNg()
+  const res = await actions.cancelarNfeExtemporaneaAction(f.notaId, 'venda desfeita', 'Contador sintético')
+  assert.deepEqual([res.ok, res.ok ? '' : res.error], [false, FRASE_FORA_DA_PRODUCAO_ADMIN])
+  assert.deepEqual(await motivoGravado(f.notaId), [{ cancelamento_motivo: null, status: 'Autorizada' }])
   assert.equal(ng.chamadas.filter(c => c.startsWith('DELETE ')).length, 0)
 })
 

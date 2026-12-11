@@ -33,7 +33,7 @@ import { motivoDoErro } from '@/lib/erro-motivo'
 import { devolucaoLiberadora, nfDaVendaEhDevolvida, cancelamentoConcluido, efeitoNaVenda, ehRecusada, emCancelamento, recusaParaAbrir, limiteCancelamento, MARCA_DO_CANCELAMENTO, MENSAGEM_CANCELAMENTO_COM_DEVOLUCAO, MINUTOS_PARA_DESCARTAR, motivoDoStatus, motivoQueImpedeMarcar, normalizarContador, podeDescartarTentativa, statusQueFica, temDevolucaoViva, travaDoCancelamentoDaVenda, type RecusaDoCancelamento, type SituacaoCancelamento, type TravaDoCancelamento } from '@/lib/notagateway/status'
 import { anoBrt, diaEHoraBrt } from '@/lib/data-venda'
 import { acompanhar } from '@/lib/notagateway/acompanhar'
-import { divergenciaDeAmbiente, mensagemDeErroDaNg } from '@/lib/notagateway/ambiente'
+import { ambienteLiberado, divergenciaDeAmbiente, ForaDaProducao, mensagemDeErroDaNg } from '@/lib/notagateway/ambiente'
 import { mensagemVendaComNf, travaDoPapel } from '@/lib/cancelar-venda'
 import { disponibilidadeDoGrupo, SEM_EMISSAO, type DisponibilidadeNf } from '@/lib/notagateway/disponibilidade'
 import { formatarCpfCnpj, isIndicadorIe } from '@/lib/documento'
@@ -1108,6 +1108,8 @@ export async function cancelarNfePropriaAction(notaId: string, motivo: string): 
  */
 async function pedirCancelamento(usuario: Usuario, carregada: NotaCarregada, registro: RegistroDoPedido, extemporaneo: boolean): Promise<ResultadoTransmissao> {
   const { r, cfg } = carregada
+  // Antes da marca: o gate do client barra o DELETE fora da produção, e a marca gravada sem ele prenderia a NF sem pedido (#715).
+  if (!ambienteLiberado(cfg.ambiente, process.env.VERCEL_ENV)) throw new ForaDaProducao()
   const marca = await marcarCancelamento(usuario, r.id, registro, extemporaneo)
   if (!marca.ok) return { ok: false, error: marca.error, nota: await resumoDaNota(r.id) }
   const statusAntes = marca.statusAntes
