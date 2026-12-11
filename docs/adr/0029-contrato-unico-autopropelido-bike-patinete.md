@@ -49,7 +49,7 @@ próprio de bike, 1 de patinete e nenhum de autopropelido.
 ## Situação em 2026-12-10
 
 - Na `dev` pelo PR #716; não está na produção.
-- O texto revisado do contrato padrão espera o OK do Cesar antes da release.
+- O texto revisado do contrato padrão sobe sem esperar o OK do Cesar (decisão do Luis, 2026-12-10).
 - O aviso de que o contrato antigo deixou de valer aparece só na tela de Contratos, não no painel da
   venda. Os grupos afetados precisam do aviso nas notas da release.
 - Reimprimir uma venda já assinada gera o texto vigente, como já acontecia ao editar o contrato; o
