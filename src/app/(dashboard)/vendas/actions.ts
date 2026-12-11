@@ -34,7 +34,7 @@ import { lerContribuinteIcms, tipoPessoaDoDocumento } from '@/lib/documento'
 import { STATUS_MORTOS, devolucaoLiberadora, nfDaVendaEhDevolvida, travaDoCancelamentoDaVenda } from '@/lib/notagateway/status'
 import { notasDaVendaParaTrava } from '@/lib/notagateway/nf-viva'
 import { devolucoesDaTravaDaVenda } from '@/lib/notagateway/devolucao-banco'
-import { travaDoCancelamentoDaVendaAction } from './nfe-propria-actions'
+import { travaDoCancelamentoDaVendaAction, travaDoCancelamentoDaVendaComLiberacao } from './nfe-propria-actions'
 import { podeCriarPedido } from '@/lib/pedido-venda-regras'
 import { PAPEIS_QUE_CANCELAM_VENDA, travaDoPapel } from '@/lib/cancelar-venda'
 import { efetivarPedidoTx } from '@/lib/efetivar-pedido'
@@ -971,7 +971,7 @@ export async function cancelarVendaCompletaAction(vendaId: string, motivo: strin
 
   // ADR-0014. A recusa volta como valor porque, em produção, o Next não leva ao
   // cliente a mensagem de um erro lançado na action.
-  const t = await travaDoCancelamentoDaVendaAction(vendaId)
+  const t = await travaDoCancelamentoDaVendaComLiberacao(vendaId)
   if (!t.ok) return { ok: false as const, error: t.error }
   if (t.trava) return { ok: false as const, error: t.trava, travada: true }
 

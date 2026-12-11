@@ -960,11 +960,10 @@ const ORIENTACAO_CANCELAR_VENDA: Record<TravaDoCancelamento, (n: NotaResumo) => 
 export type DevolucaoLiberada = { notaNumero: string | null; devolucaoNumero: string | null }
 
 /**
- * A orientação da trava do "Cancelar venda" (ADR-0014 e, para o aux_adm, #191), ou null se a venda pode ser cancelada.
- * `devolucaoQueLibera` vem com a NF de devolução Autorizada que libera a venda (#713), para a tela dizer por quê.
- * `liberacaoGradualLigada` é a liberação lida agora: o cancelamento recebe esse valor, em vez de lê-la de novo.
+ * A trava com a liberação que a leu. O cancelamento recebe `liberacaoGradualLigada` daqui, em vez de lê-la de novo.
+ * É export porque o `cancelarVendaCompletaAction` (outro arquivo 'use server') a usa; a tela usa `travaDoCancelamentoDaVendaAction`.
  */
-export async function travaDoCancelamentoDaVendaAction(vendaId: string): Promise<{ ok: true; trava: string | null; devolucaoQueLibera: DevolucaoLiberada | null; liberacaoGradualLigada: boolean } | { ok: false; error: string }> {
+export async function travaDoCancelamentoDaVendaComLiberacao(vendaId: string): Promise<{ ok: true; trava: string | null; devolucaoQueLibera: DevolucaoLiberada | null; liberacaoGradualLigada: boolean } | { ok: false; error: string }> {
   let papel: string | null = null
   try {
     const usuario = await exigirPapel('consultar')
@@ -994,6 +993,13 @@ export async function travaDoCancelamentoDaVendaAction(vendaId: string): Promise
   } catch (err) {
     return { ok: false, error: erroParaTela(err, papel) }
   }
+}
+
+/** A orientação da trava do "Cancelar venda" (ADR-0014 e, para o aux_adm, #191), ou null se a venda pode ser cancelada, para a tela. */
+export async function travaDoCancelamentoDaVendaAction(vendaId: string): Promise<{ ok: true; trava: string | null; devolucaoQueLibera: DevolucaoLiberada | null } | { ok: false; error: string }> {
+  const t = await travaDoCancelamentoDaVendaComLiberacao(vendaId)
+  if (!t.ok) return t
+  return { ok: true, trava: t.trava, devolucaoQueLibera: t.devolucaoQueLibera }
 }
 
 const SEM_CANCELAMENTO: Record<Exclude<SituacaoCancelamento, 'disponivel'>, string> = {

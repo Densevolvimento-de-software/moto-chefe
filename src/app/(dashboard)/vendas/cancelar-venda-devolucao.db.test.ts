@@ -256,7 +256,7 @@ test('liberação desligada: venda com devolução Autorizada segue travada com 
     const v = await semearVenda(c, { devolucaoStatus: 'Autorizada', notaFiscalSaida: '1234' })
     usuario = quem === 'aux_adm' ? c.operador : await socioDaConta(c)
 
-    const t = await nfe.travaDoCancelamentoDaVendaAction(v.id)
+    const t = await nfe.travaDoCancelamentoDaVendaComLiberacao(v.id)
     assert.ok(t.ok, quem)
     assert.equal(t.liberacaoGradualLigada, false, quem)
     assert.equal(t.devolucaoQueLibera, null, quem)
@@ -266,7 +266,7 @@ test('liberação desligada: venda com devolução Autorizada segue travada com 
     assert.equal(await vendaExiste(v.id), true, quem)
 
     await ligarLiberacao(db, CHAVE, 'todos')
-    const comLiberacao = await nfe.travaDoCancelamentoDaVendaAction(v.id)
+    const comLiberacao = await nfe.travaDoCancelamentoDaVendaComLiberacao(v.id)
     assert.ok(comLiberacao.ok, quem)
     assert.equal(comLiberacao.liberacaoGradualLigada, true, quem)
     assert.equal(comLiberacao.trava, null, quem)
