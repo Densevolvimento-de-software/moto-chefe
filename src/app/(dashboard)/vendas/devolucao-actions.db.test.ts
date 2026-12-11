@@ -18,13 +18,19 @@ let db: Db['db']
 let execRows: Db['execRows']
 let actions: typeof import('./devolucao-actions')
 let idDaSessao = ''
-const logado = (id: string) => { idDaSessao = id }
-// A sessão lê a linha do usuário a cada ação, como o servidor.
-const authMock = mock.module('@/lib/auth', { namedExports: { getUsuarioLogado: async () => lerLinhaDoUsuario(execRows, idDaSessao) } })
+let redeNaSessao = false
+let usuarioDaRede: typeof import('@/lib/grupos-liberados')['usuarioDaRede']
+const logado = (id: string, admRede = false) => { idDaSessao = id; redeNaSessao = admRede }
+// A sessão lê a linha do usuário a cada ação, como o servidor; o admin_rede passa por usuarioDaRede, como em auth.ts.
+const authMock = mock.module('@/lib/auth', { namedExports: { getUsuarioLogado: async () => {
+  const u = await lerLinhaDoUsuario(execRows, idDaSessao)
+  return redeNaSessao ? usuarioDaRede({ ...u, gruposAprovacao: [] }, [], null) : u
+} } })
 
 before(async () => {
   ;({ db, execRows } = await import('@/lib/db'))
   actions = await import('./devolucao-actions')
+  ;({ usuarioDaRede } = await import('@/lib/grupos-liberados'))
 })
 afterEach(() => mock.restoreAll())
 after(async () => {
@@ -140,6 +146,29 @@ test('vendedor não emite: frase de permissão e nenhuma chamada à Nota Gateway
     assert.equal(p.ok, false)
     assert.match(erroDe(p), /^Sem permissão para (emitir|consultar|descartar) NF de devolução$/)
   }
+})
+
+test('mecânico não emite nem consulta: frase de permissão e nenhuma chamada à Nota Gateway', async () => {
+  const f = await cenario()
+  logado(await semearUsuario(db, f, { papel: 'mecanico', comConta: true }))
+  const r = rede(f)
+  const res = await devolver(f.notaId)
+  assert.deepEqual([res.ok, erroDe(res)], [false, 'Sem permissão para emitir NF de devolução'])
+  assert.equal(r.gets.length + r.posts.length, 0)
+  assert.equal((await linhasDaNota(f.notaId)).length, 0)
+})
+
+test('admin_rede (persona real, por usuarioDaRede) transmite na própria Conta; nota da Conta B recebe a frase de inexistente', async () => {
+  const f = await cenario()
+  const outra = await cenario()
+  logado(await semearUsuario(db, f, { papel: 'admin_rede', rotulo: 'rede', comConta: true }), true)
+  const r = rede(f)
+  const res = await devolver(f.notaId)
+  assert.equal(res.ok, true, erroDe(res))
+  assert.equal(r.posts.length, 1)
+  const deOutra = await devolver(outra.notaId)
+  assert.deepEqual([deOutra.ok, erroDe(deOutra)], [false, 'Nota não encontrada'])
+  assert.equal((await linhasDaNota(outra.notaId)).length, 0)
 })
 
 test('nota da Conta B, id inexistente e id que não é uuid recebem a mesma frase, sem linha gravada', async () => {
