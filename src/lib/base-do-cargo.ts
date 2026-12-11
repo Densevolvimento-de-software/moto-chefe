@@ -7,7 +7,7 @@ import { podeOperarNfSaida } from '@/app/(dashboard)/vendas/papeis-nf-saida'
 export type OQueABaseFaz = {
   /** O papel pode aprovar; onde aprova (grupos de aprovação) vem do cadastro do usuário. */
   aprovaVenda: boolean
-  /** 'sem-nf': cancela, mas não a venda que já tem NF registrada. */
+  /** 'sem-nf': cancela, mas não a venda que já tem NF registrada, salvo a NF de produção devolvida Autorizada (#713). */
   cancelaVenda: 'sim' | 'sem-nf' | 'nao'
   operaCaixa: boolean
   emiteNF: boolean
