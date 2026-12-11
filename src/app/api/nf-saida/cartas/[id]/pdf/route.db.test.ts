@@ -1,7 +1,7 @@
 // Teste de banco: PDF da carta de correção (#396). Fronteira simulada: sessão, cookie do grupo ativo e a rede da
 // Nota Gateway (fetch). Leitura da carta na Conta, papel, ambiente, montagem e PDF rodam de verdade.
 // Tudo sintético: tokens, empresaId, chave, CNPJ e nomes inventados.
-import { after, before, beforeEach, mock, test } from 'node:test'
+import { after, afterEach, before, beforeEach, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
@@ -9,6 +9,7 @@ import { extractText } from 'unpdf'
 import { cnpjDeTeste, semearContaBase, semearGrupo, semearUsuario } from '@/test/semear-conta'
 import { CHAVE, XML } from '@/test/carta-pdf-sintetica'
 import { semearNotaDeCartas } from '@/test/semear-carta-correcao'
+import { capturarErros } from '@/test/capturar-erros'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) throw new Error('Use somente Postgres descartável local')
@@ -50,6 +51,7 @@ after(async () => {
   for (const m of mocks) m.restore()
   await (globalThis as { __pgPool?: { end(): Promise<void> } }).__pgPool?.end()
 })
+afterEach(() => mock.restoreAll())
 beforeEach(() => {
   sessao = null
   cookieGrupo = undefined
@@ -84,12 +86,6 @@ const baixar = async (id: string) => {
   return { r, status: r.status, tipo: r.headers.get('content-type'), buffer: Buffer.from(await r.arrayBuffer()) }
 }
 const corpoJson = (b: Buffer) => JSON.parse(b.toString('utf8'))
-/** Guarda o que a rota manda para `console.error`, para provar o que ela registra (e o que não). */
-const capturarErros = (t: { mock: { method: typeof mock.method } }) => {
-  const chamadas: unknown[][] = []
-  t.mock.method(console, 'error', (...args: unknown[]) => { chamadas.push(args) })
-  return chamadas
-}
 
 test('aux_adm da Conta baixa o PDF da carta autorizada; a NG é chamada com a empresa do grupo da carta', async () => {
   const a = await conta('A')
@@ -195,8 +191,8 @@ test('ambiente do grupo diferente do da carta: 409 com a orientação, sem chama
 })
 
 for (const [nome, qual, statusDaNg] of [['XML', 'xml', 500], ['consulta da carta', 'carta', 400], ['cadastro da empresa', 'empresa', 404]] as const) {
-  test(`NG com erro (${statusDaNg}) na ${nome}: 502 com frase do MOVA, sem o corpo da NG, o token nem o empresaId`, async t => {
-    const registros = capturarErros(t)
+  test(`NG com erro (${statusDaNg}) na ${nome}: 502 com frase do MOVA, sem o corpo da NG, o token nem o empresaId`, async () => {
+    const registros = capturarErros()
     const a = await conta('A')
     sessao = a.comoAux
     respostas[qual] = { status: statusDaNg, corpo: `Rota /empresas/${a.empresaId} recusou o token ${a.token}` }

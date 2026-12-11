@@ -302,3 +302,17 @@ export function travaDoCancelamentoDaVenda<N extends { id: string; ambiente: str
 export function nfDaVendaEhDevolvida(notaFiscalSaida: string | null, numeroDaNotaDevolvida: string | null): boolean {
   return !!notaFiscalSaida && numeroDaNotaDevolvida === notaFiscalSaida
 }
+
+/** Forma do selo da NF; a cor vem de seloDoStatus (ou do selo próprio do cartão). */
+export const CLASSE_BASE_DO_SELO = 'inline-flex h-5 items-center rounded-full border px-2 text-xs font-medium'
+
+/**
+ * Selo da NF de saída pelo status (texto e cor). Status fora da lista cai em "Em processamento", nunca em
+ * "Autorizada": uma NF que a tela não sabe ler não pode parecer válida (#80).
+ */
+export function seloDoStatus(status: string): { rotulo: string; classes: string } {
+  if (status === 'Autorizada') return { rotulo: 'Autorizada', classes: 'border-success/30 bg-success/10 text-success' }
+  if (ehRecusada(status)) return { rotulo: 'Não autorizada', classes: 'border-destructive/30 bg-destructive/10 text-destructive' }
+  if (status === 'Descartada') return { rotulo: 'Descartada', classes: 'border-input bg-muted text-muted-foreground' }
+  return { rotulo: 'Em processamento', classes: 'border-border bg-muted text-foreground' }
+}
