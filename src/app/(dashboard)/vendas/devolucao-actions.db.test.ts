@@ -580,7 +580,7 @@ test('cancelamento gravado primeiro: a devolução espera a trava, recusa com a 
   }
 })
 
-test('Conta B: NF da Conta A não é cancelada nem devolvida, sem esperar a trava dela; recebe a mesma frase de id inexistente (#720 C5)', async () => {
+test('Conta B: a NF da Conta A responde "Nota não encontrada" sem entrar na trava dela, porque a Conta barra antes do lock; id inexistente recebe a mesma frase (#720 C5)', async () => {
   const a = await cenario()
   const b = await cenario()
   await comPrazoAberto(a.notaId)
