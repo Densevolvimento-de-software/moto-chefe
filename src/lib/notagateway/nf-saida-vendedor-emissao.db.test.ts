@@ -1131,7 +1131,7 @@ test('#536 trava do cancelamento: aux_adm e sócio recebem o bloqueio sem o núm
   const semNumero = 'Esta venda tem NF registrada. Cancelar venda com nota fiscal fica com os administradores; fale com o Cesar.'
   for (const [rotulo, id] of [['aux_adm', f.operadorId], ['admin_socio', socioId]] as const) {
     logado(id)
-    assert.deepEqual(await actions.travaDoCancelamentoDaVendaAction(f.saleId), { ok: true, trava: semNumero }, `[${rotulo}] bloqueia sem o número nem o prazo da NF alheia`)
+    assert.deepEqual(await actions.travaDoCancelamentoDaVendaAction(f.saleId), { ok: true, trava: semNumero, liberada: null }, `[${rotulo}] bloqueia sem o número nem o prazo da NF alheia`)
   }
   logado(geralId)
   const doGeral = await actions.travaDoCancelamentoDaVendaAction(f.saleId)
@@ -1153,7 +1153,7 @@ test('#536 trava do cancelamento: o filtro lê a Conta do usuário, não o cooki
   try {
     assert.deepEqual(
       await actions.travaDoCancelamentoDaVendaAction(f.saleId),
-      { ok: true, trava: 'Esta venda tem NF registrada. Cancelar venda com nota fiscal fica com os administradores; fale com o Cesar.' },
+      { ok: true, trava: 'Esta venda tem NF registrada. Cancelar venda com nota fiscal fica com os administradores; fale com o Cesar.', liberada: null },
       'a Conta de quem pergunta é a da casa: a NF de outra Conta não aparece, mesmo com o grupo dela ativo',
     )
   } finally {
