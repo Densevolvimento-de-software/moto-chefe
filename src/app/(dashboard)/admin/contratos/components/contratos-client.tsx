@@ -5,7 +5,7 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import {
-  CAMPOS_CONTRATO, colarNoTexto, renderizarContratoGrupo, validarTextoContrato,
+  CAMPOS_CONTRATO, categoriaDoContrato, colarNoTexto, renderizarContratoGrupo, validarTextoContrato,
 } from '@/lib/assinatura/contrato-grupo'
 import { envolverDocumento, type DadosDocumento } from '@/lib/assinatura/documento'
 import type { Categoria, VersaoContrato } from '@/lib/contratos-grupo'
@@ -13,8 +13,9 @@ import { salvarContratoAction } from '../actions'
 
 type Versao = Omit<VersaoContrato, 'criadoEm'> & { criadoEm: string }
 
+// Bike e patinete não têm linha própria: o rótulo delas só aparece no histórico, como versão antiga.
 const ROTULO: Record<Categoria, string> = {
-  autopropelido: 'Autopropelido', ciclomotor: 'Ciclomotor', triciclo: 'Triciclo',
+  autopropelido: 'Autopropelido, bike e patinete', ciclomotor: 'Ciclomotor', triciclo: 'Triciclo',
   bike: 'Bike', brinquedo: 'Brinquedo', patinete: 'Patinete',
 }
 
@@ -45,6 +46,7 @@ export function ContratosClient({ categorias, versoes, podeEditar }: {
   const area = useRef<HTMLTextAreaElement>(null)
 
   const ativa = (c: Categoria) => versoes.find(v => v.categoria === c) ?? null
+  const temAntigas = versoes.some(v => categoriaDoContrato(v.categoria) !== v.categoria)
   const validacao = useMemo(() => validarTextoContrato(texto), [texto])
   const previa = useMemo(() => envolverDocumento(renderizarContratoGrupo(texto, VENDA_EXEMPLO)), [texto])
 
@@ -96,6 +98,11 @@ export function ContratosClient({ categorias, versoes, podeEditar }: {
                         : c === 'autopropelido'
                           ? <span className="text-muted-foreground">Não cadastrado: usa o contrato padrão do MOVA</span>
                           : <span className="text-warning">Não cadastrado: a venda mostra aviso e não gera contrato</span>}
+                      {c === 'autopropelido' && temAntigas && (
+                        <p className="mt-1 text-xs text-warning">
+                          Há contrato antigo de bike ou patinete. Ele não vale para vendas novas; fica no histórico, só para consulta.
+                        </p>
+                      )}
                     </td>
                     <td className="text-muted-foreground">{v ? `${fmtData(v.criadoEm)}${v.criadoPorNome ? ` por ${v.criadoPorNome}` : ''}` : ''}</td>
                     <td className="text-right">
@@ -177,7 +184,7 @@ export function ContratosClient({ categorias, versoes, podeEditar }: {
               </div>
             )}
 
-            <Versoes versoes={versoes.filter(v => v.categoria === editando)} vendo={vendoVersao} onVer={setVendoVersao} />
+            <Versoes versoes={versoes.filter(v => categoriaDoContrato(v.categoria) === editando)} vendo={vendoVersao} onVer={setVendoVersao} />
           </CardContent>
         </Card>
       )}
@@ -185,7 +192,10 @@ export function ContratosClient({ categorias, versoes, podeEditar }: {
   )
 }
 
-/** Versões antigas só para consulta: o contrato já enviado aponta para a dele. */
+/**
+ * Versões antigas só para consulta: o contrato já enviado aponta para a dele. As de bike e patinete
+ * entram aqui, marcadas como antigas, porque o contrato delas agora é o de autopropelido.
+ */
 function Versoes({ versoes, vendo, onVer }: { versoes: Versao[]; vendo: Versao | null; onVer: (v: Versao | null) => void }) {
   if (versoes.length === 0) return null
   return (
@@ -194,7 +204,10 @@ function Versoes({ versoes, vendo, onVer }: { versoes: Versao[]; vendo: Versao |
       <ul className="space-y-1 text-sm">
         {versoes.map(v => (
           <li key={v.id} className="flex items-center gap-2">
-            <span>Versão {v.versao} · {fmtData(v.criadoEm)}{v.criadoPorNome ? ` por ${v.criadoPorNome}` : ''}</span>
+            <span>
+              {categoriaDoContrato(v.categoria) !== v.categoria && `${ROTULO[v.categoria]} (antiga) · `}
+              Versão {v.versao} · {fmtData(v.criadoEm)}{v.criadoPorNome ? ` por ${v.criadoPorNome}` : ''}
+            </span>
             <Button size="sm" variant="ghost" onClick={() => onVer(vendo?.id === v.id ? null : v)}>
               {vendo?.id === v.id ? 'Esconder' : 'Ver texto'}
             </Button>
