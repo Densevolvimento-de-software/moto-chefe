@@ -167,3 +167,22 @@ test('histórico da moto e log venda_cancelada citam a NF devolvida e a NF de de
   assert.equal(log.detalhe.nfVenda, '1234')
   assert.equal(log.detalhe.nfDevolucao, '1250')
 })
+
+test('vendedor não cancela venda com devolução Autorizada: frase de permissão, nada apagado (#713 C1)', async () => {
+  const c = await semearConta()
+  const v = await semearVenda(c, { devolucaoStatus: 'Autorizada', notaFiscalSaida: '1234' })
+  usuario = { ...c.operador, papel: 'vendedor' }
+
+  assert.deepEqual(await actions.cancelarVendaCompletaAction(v.id, 'Teste'), { ok: false, error: 'Apenas administradores, sócios e auxiliares administrativos podem cancelar vendas' })
+  assert.equal(await vendaExiste(v.id), true)
+})
+
+test('a leitura das devoluções da trava não devolve a NF de outra Conta, nem para a Conta que a conferiria (#713 C6)', async () => {
+  const a = await semearConta()
+  const b = await semearConta()
+  const v = await semearVenda(a, { devolucaoStatus: 'Autorizada', notaFiscalSaida: '1234' })
+  const { devolucoesDasNotas } = await import('@/lib/notagateway/devolucao-banco')
+
+  assert.deepEqual(await devolucoesDasNotas(db, b.operador, [v.notaId]), [])
+  assert.equal((await devolucoesDasNotas(db, a.operador, [v.notaId])).length, 1)
+})

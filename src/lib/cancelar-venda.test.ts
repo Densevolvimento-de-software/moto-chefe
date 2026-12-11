@@ -30,3 +30,8 @@ test('cancelam venda: admin_geral, admin_socio e aux_adm; vendedor e mecânico n
   for (const p of ['admin_geral', 'admin_socio', 'aux_adm']) assert.equal(PAPEIS_QUE_CANCELAM_VENDA.has(p), true, p)
   for (const p of ['vendedor', 'mecanico']) assert.equal(PAPEIS_QUE_CANCELAM_VENDA.has(p), false, p)
 })
+
+test('aux_adm com a NF devolvida Autorizada da venda não é recusado pelo papel; outra NF segue recusada (#713)', () => {
+  assert.equal(travaDoPapel('aux_adm', '1234', false, true), null)
+  assert.notEqual(travaDoPapel('aux_adm', '9999', false, false), null)
+})
