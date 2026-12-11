@@ -27,7 +27,7 @@ after(async () => {
 })
 
 const PREFIXO = 'GC626'
-// Sorteados por teste: o índice único de cnpjs_grupo vale entre os arquivos do test:db, que rodam em paralelo.
+// Sorteados uma vez por arquivo: o índice único de cnpjs_grupo vale entre os arquivos do test:db, que rodam em paralelo.
 const DIGITOS_A = cnpjDeTeste()
 const DIGITOS_B = cnpjDeTeste()
 const DIGITOS_C = cnpjDeTeste()
@@ -169,7 +169,7 @@ test('moto com CNPJ de entrada de outro grupo ou de outra Conta é recusada (ped
 // Conta só as linhas com este CNPJ: o banco é compartilhado pelos arquivos do test:db.
 const quantosComCnpj = async (tx: Tx, cnpj: string) => (await linhas(tx, sql`select count(*)::int as n from cnpjs_grupo where cnpj = ${cnpj}`))[0].n as number
 
-test('índice único de CNPJ em cnpjs_grupo (cnpj), sem WHERE: vale também para grupo inativo', () => emTransacaoDesfeita(async tx => {
+test('índice único de CNPJ em cnpjs_grupo (cnpj), sem WHERE', () => emTransacaoDesfeita(async tx => {
   const [indice] = await linhas(tx, sql`select indexdef from pg_indexes where indexname = 'cnpjs_grupo_cnpj_unico'`)
   assert.match(indice.indexdef, /^CREATE UNIQUE INDEX cnpjs_grupo_cnpj_unico ON (public\.)?cnpjs_grupo USING btree \(cnpj\)$/)
 }))
