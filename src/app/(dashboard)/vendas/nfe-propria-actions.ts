@@ -1158,6 +1158,8 @@ export async function cancelarNfeExtemporaneaAction(notaId: string, motivo: stri
 
     const carregada = await carregarNota(notaId, usuario)
     const { r, cfg } = carregada
+    const recusa = await recusaSeTemDevolucaoViva(usuario, r.id)
+    if (recusa) return recusa
     const divergencia = divergenciaDeAmbiente(r.ambiente, cfg.ambiente, 'cancelá-la')
     if (divergencia) return { ok: false, error: divergencia }
     return await pedirCancelamento(usuario, carregada, { motivo: texto, por: usuario.id, contador: c.contador }, true)

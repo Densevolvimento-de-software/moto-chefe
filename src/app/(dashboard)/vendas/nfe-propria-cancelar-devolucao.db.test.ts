@@ -340,3 +340,14 @@ test('DELETE aceito e a NG ainda Autorizada depois de acompanhar: a NF fica em c
   assert.equal(ng.chamadas.filter(c => c.startsWith('DELETE ')).length, 1)
   assert.equal(await statusDaNota(f.notaId), 'SolicitandoCancelamento')
 })
+
+test('extemporâneo com devolução viva e ambiente divergente: a frase da devolução vem antes da divergência, sem chamar a NG (#706)', async () => {
+  const conta = await contaComOperador()
+  const f = await notaComDevolucoes(conta, 'Producao', 3, ['Autorizada'])
+  await db.execute(sql`update notagateway_config set ambiente = 'Homologacao' where grupo_id = ${conta.grupoId}`)
+  user = conta.user
+  const ng = redeNg()
+  const res = await actions.cancelarNfeExtemporaneaAction(f.notaId, 'venda desfeita', 'Contador sintético')
+  assert.deepEqual([res.ok, res.ok ? '' : res.error], [false, FRASE])
+  assert.deepEqual(ng.chamadas, [])
+})
