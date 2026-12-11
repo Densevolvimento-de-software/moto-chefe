@@ -166,8 +166,8 @@ const DENTRO_DO_PRAZO = new Date('2026-10-08T16:00:00.000Z')
 const FORA_DO_PRAZO = new Date('2026-10-09T16:00:00.000Z')
 const notaDaVenda = (status: string, extra: { ambiente?: string; dataAutorizacao?: string | null; numero?: string } = {}) =>
   ({ id: 'nota-viva', ambiente: 'Producao', status, dataAutorizacao: AUTORIZADA_EM, numero: '4512', ...extra })
-const devolucaoDa = (status: string, extra: { notaOriginalId?: string; numero?: string | null } = {}) =>
-  ({ notaOriginalId: 'nota-viva', status, numero: '1250', ...extra })
+const devolucaoDa = (status: string, extra: { notaOriginalId?: string; numero?: string | null; ambiente?: string } = {}) =>
+  ({ notaOriginalId: 'nota-viva', status, numero: '1250', ambiente: 'Producao', ...extra })
 
 test('venda sem nota de produção viva do MOVA pode ser cancelada', () => {
   assert.equal(travaDoCancelamentoDaVenda([], DENTRO_DO_PRAZO), null)
@@ -379,6 +379,10 @@ test('devolucaoLiberadora: a NF viva que vale com devolução Autorizada; em and
   assert.equal(devolucaoLiberadora([notaDaVenda('Autorizada')], [devolucaoDa('Enviando')]), null)
   assert.equal(devolucaoLiberadora([notaDaVenda('Processando', { dataAutorizacao: null })], [devolucaoDa('Autorizada')]), null)
   assert.equal(devolucaoLiberadora([notaDaVenda('Autorizada', { ambiente: 'Homologacao' })], [devolucaoDa('Autorizada')]), null)
+})
+
+test('devolucaoLiberadora: devolução de outro ambiente que a da NF viva não libera (#713)', () => {
+  assert.equal(devolucaoLiberadora([notaDaVenda('Autorizada')], [devolucaoDa('Autorizada', { ambiente: 'Homologacao' })]), null)
 })
 
 test('nfDaVendaEhDevolvida: só a NF de produção devolvida (o número exato) conta', () => {

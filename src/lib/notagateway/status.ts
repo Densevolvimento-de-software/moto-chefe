@@ -205,8 +205,8 @@ export function efeitoNaVenda(
 export type TravaDoCancelamento =
   'emissao_em_andamento' | 'devolucao_em_andamento' | 'cancelar_nf' | 'cancelamento_em_andamento' | 'tentar_de_novo' | 'fora_do_prazo' | 'sem_data'
 
-/** O que a trava lê de uma NF de devolução: a NF que ela devolve, o status e o número. */
-export type DevolucaoDaNota = { notaOriginalId: string; status: string; numero: string | null }
+/** O que a trava lê de uma NF de devolução: a NF que ela devolve, o status, o número e o ambiente. */
+export type DevolucaoDaNota = { notaOriginalId: string; status: string; numero: string | null; ambiente: string }
 
 /** NF de produção viva: a que trava a venda. O índice de nota única deixa no máximo uma por venda. */
 function notaVivaDeProducao<N extends { ambiente: string; status: string }>(notas: N[]): N | undefined {
@@ -215,7 +215,7 @@ function notaVivaDeProducao<N extends { ambiente: string; status: string }>(nota
 
 /**
  * A NF de produção viva que vale, com a devolução Autorizada dela (#713): o "Cancelar venda" libera.
- * Só conta a devolução da própria NF; a de outra Conta não chega aqui (quem lê filtra pela Conta).
+ * Só conta a devolução da própria NF e do mesmo ambiente; a de outra Conta não chega aqui (quem lê filtra pela Conta).
  */
 export function devolucaoLiberadora<N extends { id: string; ambiente: string; status: string }, D extends DevolucaoDaNota>(
   notas: N[],
@@ -223,7 +223,7 @@ export function devolucaoLiberadora<N extends { id: string; ambiente: string; st
 ): { nota: N; devolucao: D } | null {
   const nota = notaVivaDeProducao(notas)
   if (!nota || !VALENDO.includes(nota.status)) return null
-  const devolucao = devolucoes.find(d => d.notaOriginalId === nota.id && ehDevolucaoViva(d.status))
+  const devolucao = devolucoes.find(d => d.notaOriginalId === nota.id && d.ambiente === nota.ambiente && ehDevolucaoViva(d.status))
   return devolucao?.status === 'Autorizada' ? { nota, devolucao } : null
 }
 

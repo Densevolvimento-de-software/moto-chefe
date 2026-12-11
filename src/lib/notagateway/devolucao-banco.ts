@@ -206,7 +206,7 @@ export function devolucoesDaNota(exec: Pick<typeof db, 'select'>, usuario: Param
 export async function devolucoesDasNotas(exec: Pick<typeof db, 'select'>, usuario: Parameters<typeof filtroDeNfDaConta>[0], notaIds: string[]) {
   if (!notaIds.length) return []
   const linhas = await devolucoesDaContaOnde(exec, usuario, inArray(notasFiscaisDevolucao.notaOriginalId, notaIds))
-  return linhas.map(({ id, notaOriginalId, status, numero }) => ({ id, notaOriginalId, status, numero }))
+  return linhas.map(({ id, notaOriginalId, status, numero, ambiente }) => ({ id, notaOriginalId, status, numero, ambiente }))
 }
 
 /** Devoluções que a trava do "Cancelar venda" lê (#713). Desligada a liberação, nenhuma entra: a trava fica como era antes. */
