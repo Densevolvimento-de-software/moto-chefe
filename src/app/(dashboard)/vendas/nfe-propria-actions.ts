@@ -29,6 +29,7 @@ import { podeConfigurarFiscal, podeOperarNfSaida } from './papeis-nf-saida'
 import { condicoesDeNfVivaDeProducao, filtroDeNfDaConta, notasDaVendaOnde } from '@/lib/notagateway/nf-viva'
 import { devolucoesDaNota, devolucoesDaTravaDaVenda } from '@/lib/notagateway/devolucao-banco'
 import { indiceDeUnicidade } from '@/lib/erro-pg'
+import { motivoDoErro } from '@/lib/erro-motivo'
 import { devolucaoLiberadora, nfDaVendaEhDevolvida, cancelamentoConcluido, efeitoNaVenda, ehRecusada, emCancelamento, recusaParaAbrir, limiteCancelamento, MARCA_DO_CANCELAMENTO, MENSAGEM_CANCELAMENTO_COM_DEVOLUCAO, MINUTOS_PARA_DESCARTAR, motivoDoStatus, motivoQueImpedeMarcar, normalizarContador, podeDescartarTentativa, statusQueFica, temDevolucaoViva, travaDoCancelamentoDaVenda, type RecusaDoCancelamento, type SituacaoCancelamento, type TravaDoCancelamento } from '@/lib/notagateway/status'
 import { anoBrt, diaEHoraBrt } from '@/lib/data-venda'
 import { acompanhar } from '@/lib/notagateway/acompanhar'
@@ -1146,8 +1147,13 @@ async function pedirCancelamento(usuario: Usuario, carregada: NotaCarregada, reg
     return { ok: false, error: msg, nota: atual }
   }
 
-  const n = await acompanhar(cfg, r.idExterno, 8, c => cancelamentoConcluido(c, pedido))
-  if (n) await aplicarRetorno(r.id, n, r.ambiente, r.vendaId, carregada.motoId, pedido)
+  // Depois do DELETE aceito, a queda na consulta não vira erro na tela: sem consulta, a marca segura a NF (#715).
+  try {
+    const n = await acompanhar(cfg, r.idExterno, 8, c => cancelamentoConcluido(c, pedido))
+    if (n) await aplicarRetorno(r.id, n, r.ambiente, r.vendaId, carregada.motoId, pedido)
+  } catch (err) {
+    console.error('[nf-cancelar]', motivoDoErro(err))
+  }
   const atual = await resumoDaNota(r.id)
   // DELETE aceito e a NG ainda sem o cancelamento: a marca segura a NF até a consulta, e não há o que pedir de novo (#720 B2).
   if (atual.status === MARCA_DO_CANCELAMENTO) {

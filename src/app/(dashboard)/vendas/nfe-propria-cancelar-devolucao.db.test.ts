@@ -503,3 +503,17 @@ test('contador com byte nulo (pedido forjado) no extemporâneo: o banco recusa a
   assert.equal(ng.chamadas.some(c => c.startsWith('DELETE ')), false)
   assert.ok(erros.length > 0, 'a causa do banco vai ao log')
 })
+
+test('DELETE aceito e a consulta cai na rede: a tela recebe o pedido enviado, a NF fica com a marca e a causa vai ao log (#715 item 1)', async () => {
+  const conta = await contaComOperador()
+  const f = await notaComDevolucoes(conta, 'Homologacao', 0)
+  user = conta.user
+  const ng = redeNg()
+  ng.consultaRejeita = true
+  const erros = capturarErros()
+  const res = await actions.cancelarNfePropriaAction(f.notaId, 'venda desfeita')
+  assert.deepEqual([res.ok, res.ok ? '' : res.error], [false, 'Pedido de cancelamento enviado. A NF fica em cancelamento até a consulta confirmar.'])
+  assert.equal(ng.chamadas.filter(c => c.startsWith('DELETE ')).length, 1)
+  assert.equal(await statusDaNota(f.notaId), 'SolicitandoCancelamento')
+  assert.ok(erros.some(args => args.includes('fetch failed')), 'a causa da queda vai ao log')
+})
