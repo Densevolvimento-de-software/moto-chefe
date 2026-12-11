@@ -93,6 +93,8 @@ export const grupos = pgTable('grupos', {
   // Cor da bandeira (chave da paleta em @/lib/grupo-cores). Deixa a barra de grupo
   // ativo inconfundível, pra não lançar entrada/saída na empresa errada.
   cor:                text('cor'),
+  // Logo no topo do contrato da venda, em data URI (png ou jpeg). Nula = contrato sem logo.
+  logoContrato:       text('logo_contrato'),
   // Qualificação da pessoa jurídica no contrato de compra e venda. Cada grupo é
   // uma empresa distinta — sem isso o contrato sairia com o CNPJ da errada.
   // Editável em /admin/grupos.
@@ -206,6 +208,9 @@ export const lojas = pgTable('lojas', {
   lojaMotochefe: boolean('loja_motochefe').notNull().default(false),
   // CNPJ do grupo em que a loja fica (ADR-0026). Nulo só no CD; o trigger de 0227 preenche na criação.
   cnpjGrupoId: uuid('cnpj_grupo_id'),
+  // Empresa que assina o contrato desta loja (paliativo até o #627 e a junção). Nula = o grupo da própria loja.
+  // Só vale da mesma Conta: a casca de src/lib/empresa-da-venda.ts confere no join.
+  grupoContratoId: uuid('grupo_contrato_id').references(() => grupos.id),
   tipo: text('tipo').notNull().default('loja'),
 }, t => [
   foreignKey({ name: 'lojas_cnpj_grupo_fkey', columns: [t.cnpjGrupoId, t.grupoId], foreignColumns: [cnpjsGrupo.id, cnpjsGrupo.grupoId] }),
