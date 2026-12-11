@@ -512,7 +512,7 @@ test('contador com byte nulo (pedido forjado) no extemporâneo: o banco recusa a
   const res = await comDeployDeProducao(() => actions.cancelarNfeExtemporaneaAction(f.notaId, 'venda desfeita', 'Contador\u0000sintético'))
   assert.deepEqual(res, { ok: false, error: 'Não foi possível concluir. Tente de novo.' })
   assert.equal(ng.chamadas.some(c => c.startsWith('DELETE ')), false)
-  assert.ok(erros.length > 0, 'a causa do banco vai ao log')
+  assert.ok(erros.some(args => args[0] === '[nf-cancelar]' && String(args[1]).includes('0x00')), JSON.stringify(erros))
 })
 
 test('DELETE aceito e a consulta cai na rede: a tela recebe o pedido enviado, a NF fica com a marca e a causa vai ao log (#715 item 1)', async () => {
