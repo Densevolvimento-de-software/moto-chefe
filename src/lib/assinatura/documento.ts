@@ -180,11 +180,14 @@ export function qualificacaoCompradorEmLinha(d: DadosDocumento): string {
 // ATENÇÃO: transcrito do modelo "Compra e Venda Motochefe.docx". Os desvios em
 // relação ao original são três, todos decididos com o Cesar e registrados no
 // spec: qualificação do comprador sem estado civil/profissão/RG, sem
-// testemunhas, e vendedora + comarca vindas do grupo.
+// testemunhas, e vendedora + comarca vindas do grupo. Além deles, texto revisado
+// pela #708, a validar com o Cesar: o objeto não é mais "autopropelido" (bike e
+// patinete usam este texto), e a dispensa de registro e de CNH só vale com as
+// quatro características de fábrica, não pela categoria do catálogo.
 function contrato(d: DadosDocumento): string {
   const cartilha = ITENS_CARTILHA_BATERIA.map(i => `<li>${esc(i)}</li>`).join('')
   return `
-    <h1>CONTRATO DE COMPRA E VENDA DE EQUIPAMENTO DE MOBILIDADE INDIVIDUAL AUTOPROPELIDO</h1>
+    <h1>CONTRATO DE COMPRA E VENDA DE EQUIPAMENTO ELÉTRICO DE MOBILIDADE INDIVIDUAL</h1>
 
     <p>Na qualidade de <b>VENDEDORA</b>: ${esc(d.vendedoraRazaoSocial)}, pessoa jurídica, inscrita
     no CNPJ sob o nº ${esc(formatarCpfCnpj(d.vendedoraCnpj))}, com endereço à ${esc(d.vendedoraEndereco)}, neste ato
@@ -193,11 +196,11 @@ function contrato(d: DadosDocumento): string {
     ${qualificacaoComprador(d)}
 
     <p>Doravante denominadas, em conjunto, Partes, têm entre si, justo e acertado o presente
-    Contrato de Compra e Venda de Equipamento de Mobilidade Individual Autopropelido, que se regerá
+    Contrato de Compra e Venda de Equipamento Elétrico de Mobilidade Individual, que se regerá
     pelas cláusulas seguintes:</p>
 
     <p><b>CLÁUSULA PRIMEIRA</b> – O objeto do presente instrumento contratual é a aquisição pelo(a)
-    COMPRADOR(A) do veículo autopropelido elétrico da marca ${esc(d.marca)}, modelo
+    COMPRADOR(A) do equipamento elétrico de mobilidade individual da marca ${esc(d.marca)}, modelo
     ${esc(d.modelo)}, cor ${esc(d.cor)}, número de série ${esc(d.chassi)}, possuindo as demais
     características e especificações constantes da nota fiscal.</p>
 
@@ -208,17 +211,18 @@ function contrato(d: DadosDocumento): string {
     EQUIPAMENTO se presta perfeitamente à destinação que lhe será dada;</p>
 
     <p><b>CLÁUSULA TERCEIRA</b> – O COMPRADOR declara ter ciência de que a circulação do objeto
-    deste contrato é regulamentada pela Resolução CONTRAN nº 996, de 15 de junho de 2023,
-    enquadrando-se juridicamente como Equipamento de Mobilidade Individual Autopropelido, por
-    atender cumulativamente às seguintes características de fábrica:</p>
+    deste contrato é regulamentada pela Resolução CONTRAN nº 996, de 15 de junho de 2023. O
+    enquadramento do equipamento depende de suas características de fábrica, constantes da nota
+    fiscal e do manual do fabricante, e não da categoria em que o modelo foi cadastrado. Para isso, o
+    equipamento deve atender cumulativamente às seguintes características:</p>
     <p>a) Potência nominal máxima do motor de propulsão de até 1.000 W (mil watts);<br/>
     b) Velocidade máxima de fabricação de até 32 km/h (trinta e dois quilômetros por hora);<br/>
     c) Largura máxima de até 70 cm (setenta centímetros); e<br/>
     d) Distância entre eixos de até 130 cm (cento e trinta centímetros).</p>
     <p>3.1. Nos termos do Art. 12 da referida Resolução e do Art. 134-A do Código de Trânsito
-    Brasileiro (CTB), o equipamento não está sujeito a registro, licenciamento, emplacamento ou
-    exigência de Carteira Nacional de Habilitação (CNH) para sua circulação em vias públicas e
-    espaços autorizados.</p>
+    Brasileiro (CTB), a dispensa de registro, licenciamento, emplacamento ou exigência de Carteira
+    Nacional de Habilitação (CNH) para circulação em vias públicas e espaços autorizados vale somente
+    se o equipamento atender cumulativamente às quatro características acima.</p>
     <p>3.2. O COMPRADOR assume integral responsabilidade pela observância das regras de circulação
     locais e pela manutenção/uso dos equipamentos obrigatórios previstos na legislação (como
     campainha, sinalização noturna e indicador de velocidade).</p>
