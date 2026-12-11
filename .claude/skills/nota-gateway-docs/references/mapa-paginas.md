@@ -25,7 +25,7 @@ Base da API: `https://api.notagateway.com.br`. Os caminhos abaixo vêm das pági
 |---|---|---|---|
 | Emitir | https://docs.notagateway.com.br/v2/reference/emitir-nota-fiscal-nfe | `docs/fiscal/ng-informacoes-adicionais.md` (só `informacoesAdicionais`); `docs/fiscal/ng-difal.md` (DIFAL no `icms`) | `POST /v2/empresas/{empresaId}/nf-e` |
 | Consultar | https://docs.notagateway.com.br/v2/reference/consultar-nota-fiscal-1 | `docs/fiscal/ng-consulta-status.md` | `GET /v2/empresas/{empresaId}/nf-e/{id}` |
-| Cancelar | https://docs.notagateway.com.br/v2/reference/cancelar-nota-fiscal | sem resumo ainda | `DELETE /v2/empresas/{empresaId}/nf-e/{id}`; a página não documenta prazo nem regra de cancelamento |
+| Cancelar | https://docs.notagateway.com.br/v2/reference/cancelar-nota-fiscal | `docs/fiscal/ng-cancelamento.md` | `DELETE /v2/empresas/{empresaId}/nf-e/{id}`; a página não documenta prazo nem regra de cancelamento |
 | XML do cancelamento | https://docs.notagateway.com.br/v2/reference/consultar-xml-de-cancelamento-1 | sem resumo ainda | `GET /v2/empresas/{empresaId}/nf-e/{id}/xmlCancelamento` |
 | Emitir carta de correção | https://docs.notagateway.com.br/v2/reference/emitir-carta-de-corre%C3%A7%C3%A3o | `docs/fiscal/ng-carta-correcao.md` | `POST /v2/empresas/{empresaId}/nf-e/cartaCorrecao` (pela chave da NF-e) |
 | Consultar carta de correção | https://docs.notagateway.com.br/v2/reference/consultar-carta-de-corre%C3%A7%C3%A3o | `docs/fiscal/ng-carta-correcao.md` | `GET /v2/empresas/{empresaId}/nf-e/cartaCorrecao/{id}` |
