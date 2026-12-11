@@ -16,6 +16,9 @@ export const STATUS_MORTOS = ['Negada', 'Denegada', 'Cancelada', 'Descartada']
 
 const STATUS_FINAIS = [...STATUS_MORTOS, 'Autorizada', 'CancelamentoNegado']
 
+/** Vale na SEFAZ e não está em cancelamento: a frase da devolução no cartão (#706) e a NF que a devolução libera (#713). */
+const VALENDO = ['Autorizada', 'CancelamentoNegado']
+
 /** Devolução viva (fora de STATUS_MORTOS, inclusive Enviando e Processando): trava o cancelamento da NF de venda (índice 0230, mesma lista). */
 export function ehDevolucaoViva(status: string): boolean {
   return !STATUS_MORTOS.includes(status)
@@ -30,7 +33,7 @@ export const MENSAGEM_CANCELAMENTO_COM_DEVOLUCAO = 'Esta NF tem NF de devoluçã
 
 /** O cartão troca os botões de cancelar pela frase só na NF que ofereceria cancelar (#706). */
 export function mostraFraseDaDevolucao(nota: { status: string; devolucaoViva: boolean }): boolean {
-  return nota.devolucaoViva && (nota.status === 'Autorizada' || nota.status === 'CancelamentoNegado')
+  return nota.devolucaoViva && VALENDO.includes(nota.status)
 }
 
 /** Final: a nota não muda mais sozinha. Nos demais a tela oferece "Consultar". */
@@ -204,9 +207,6 @@ export type TravaDoCancelamento =
 
 /** O que a trava lê de uma NF de devolução: a NF que ela devolve, o status e o número. */
 export type DevolucaoDaNota = { notaOriginalId: string; status: string; numero: string | null }
-
-/** Vale na SEFAZ e não está em cancelamento: a NF devolvida que pode ser cancelada pela venda (#713). */
-const VALENDO = ['Autorizada', 'CancelamentoNegado']
 
 /** NF de produção viva: a que trava a venda. O índice de nota única deixa no máximo uma por venda. */
 function notaVivaDeProducao<N extends { ambiente: string; status: string }>(notas: N[]): N | undefined {
