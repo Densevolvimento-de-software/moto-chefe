@@ -11,7 +11,7 @@ export function ambienteLiberado(ambiente: 'Homologacao' | 'Producao', vercelEnv
 /** Começo da frase de quem recusa produção fora do deploy de produção; cada fluxo completa com o que o usuário faz. */
 export const FORA_DA_PRODUCAO = 'Fora da produção, a Nota Gateway só roda em homologação'
 
-/** Quem administra a NF vê onde trocar o ambiente; quem só opera a venda é mandado à administração. */
+/** Quem opera a NF vê onde trocar o ambiente; quem só opera a venda é mandado à administração. */
 export function mensagemForaDaProducao(podeOperarNf: boolean): string {
   return podeOperarNf
     ? `${FORA_DA_PRODUCAO}: troque o ambiente do grupo em Admin → Notas fiscais`
