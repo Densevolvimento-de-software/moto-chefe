@@ -34,7 +34,7 @@ import { motivoDoErro } from '@/lib/erro-motivo'
 import { devolucaoLiberadora, nfDaVendaEhDevolvida, cancelamentoConcluido, efeitoNaVenda, ehRecusada, emCancelamento, recusaParaAbrir, limiteCancelamento, MARCA_DO_CANCELAMENTO, MENSAGEM_CANCELAMENTO_COM_DEVOLUCAO, MINUTOS_PARA_DESCARTAR, motivoDoStatus, motivoQueImpedeMarcar, normalizarContador, podeDescartarTentativa, statusQueFica, temDevolucaoViva, travaDoCancelamentoDaVenda, type RecusaDoCancelamento, type SituacaoCancelamento, type TravaDoCancelamento } from '@/lib/notagateway/status'
 import { anoBrt, diaEHoraBrt } from '@/lib/data-venda'
 import { acompanhar } from '@/lib/notagateway/acompanhar'
-import { ambienteLiberado, divergenciaDeAmbiente, ForaDaProducao, mensagemDeErroDaNg } from '@/lib/notagateway/ambiente'
+import { ambienteLiberado, divergenciaDeAmbiente, ForaDaProducao } from '@/lib/notagateway/ambiente'
 import { mensagemVendaComNf, travaDoPapel } from '@/lib/cancelar-venda'
 import { disponibilidadeDoGrupo, SEM_EMISSAO, type DisponibilidadeNf } from '@/lib/notagateway/disponibilidade'
 import { formatarCpfCnpj, isIndicadorIe } from '@/lib/documento'
@@ -69,7 +69,7 @@ async function exigirPapel(acao = 'emitir') {
 /** Quem entra nas ações de emitir e ver a NF: o admin como antes, e o vendedor (#535), que passa pela checagem da venda. */
 async function exigirPapelEmissao(acao = 'emitir') {
   const u = await getUsuarioLogado()
-  if (!podeOperarNfSaida(u.papel) && !podeReceberPermissaoNfSaida(u.papel)) throw new Error(`Sem permissão para ${acao} NF de saída`)
+  if (!podeOperarNfSaida(u.papel) && !podeReceberPermissaoNfSaida(u.papel)) throw new RecusaUsuario(`Sem permissão para ${acao} NF de saída`)
   return u
 }
 
@@ -189,9 +189,6 @@ const avisoEmissor = (e: { nome: string; cnpj: string }) => `A NF desta moto sai
 
 const numOuNulo = (v: string | null) => (v == null ? null : v)
 
-/** Erro para a tela: a frase de ambiente segue o papel de quem chamou; sem papel conhecido, a neutra. */
-const erroParaTela = (err: unknown, papel: string | null) => mensagemDeErroDaNg(err, papel !== null && podeOperarNfSaida(papel))
-
 const mensagemFichaFaltando = (papel: string) =>
   podeOperarNfSaida(papel) ? 'Moto sem ficha fiscal. Preencha a ficha antes de transmitir.' : 'Moto sem ficha fiscal. Peça à administração.'
 
@@ -218,11 +215,13 @@ const INDICES_DE_COLISAO_DA_NF: readonly string[] = ['notas_fiscais_saida_uma_vi
 
 /** Junta tudo o que a nota precisa. Pré-visualização e transmissão usam a MESMA montagem. */
 async function montarEmissao(motoId: string, usuario: Usuario) {
+  // Id que não é UUID só chega forjado: a mesma frase da moto de outra Conta, antes do erro do Postgres com o SQL (#728).
+  if (!ehUuid(motoId)) throw new RecusaUsuario(SEM_VENDA)
   const venda = await vendaDoUsuarioParaNf(usuario, eq(vendas.motoId, motoId))
-  if (!venda) throw new Error(SEM_VENDA)
+  if (!venda) throw new RecusaUsuario(SEM_VENDA)
 
   const emissor = await grupoEmissorDaVenda(motoId, venda.lojaId)
-  if (!emissor) throw new Error(SEM_VENDA)
+  if (!emissor) throw new RecusaUsuario(SEM_VENDA)
   await exigirVendaDoVendedor(usuario, venda, emissor.grupoId, SEM_VENDA, 'emitir')
   // A permissão é na loja da venda; o grupo que emite é o que comprou a moto (#552).
   await exigirGrupo(usuario, emissor.grupoDaLojaId)
@@ -231,12 +230,12 @@ async function montarEmissao(motoId: string, usuario: Usuario) {
   const faltas = await faltasParaEmitir(grupoId)
   if (faltas.length) {
     const complemento = complementoDeConfiguracao(podeConfigurarFiscal(usuario.papel))
-    throw new Error(emissor.outroCnpj
+    throw new RecusaUsuario(emissor.outroCnpj
       ? `${avisoEmissor(emissor)}, que ainda não está pronto para emitir: ${faltas.join(' e ')}. ${complemento}`
       : `A emissão pelo MOVA deste grupo não está pronta: ${faltas.join(' e ')}. ${complemento}`)
   }
   const cfg = await configNotaGateway(grupoId)
-  if (!cfg) throw new Error(`Emissão pelo MOVA não configurada para este grupo. ${complementoDeConfiguracao(podeConfigurarFiscal(usuario.papel))}`)
+  if (!cfg) throw new RecusaUsuario(`Emissão pelo MOVA não configurada para este grupo. ${complementoDeConfiguracao(podeConfigurarFiscal(usuario.papel))}`)
 
   const [moto] = await db
     .select({ chassi: motos.chassi, cor: motos.cor, motor: motos.motor, modeloId: motos.modeloId })
@@ -531,7 +530,7 @@ export async function previsualizarNfePropriaAction(motoId: string): Promise<Pre
       observacaoDados: e.dadosObservacao,
     }
   } catch (err) {
-    return { ok: false, error: erroParaTela(err, papel) }
+    return { ok: false, error: fraseDeErroNf(err, papel, '[nf-previa]') }
   }
 }
 
@@ -540,8 +539,11 @@ export async function previsualizarNfePropriaAction(motoId: string): Promise<Pre
  * entrada nunca foi importada. Não bloqueia a venda: preenche e segue.
  */
 export async function salvarFichaMotoAction(motoId: string, f: FichaMoto): Promise<{ ok: true } | { ok: false; error: string }> {
+  let papel: string | null = null
   try {
-    await exigirGrupoDaMoto(motoId, await exigirPapel())
+    const usuario = await exigirPapel()
+    papel = usuario.papel
+    await exigirGrupoDaMoto(motoId, usuario)
     const ncm = f.ncm.replace(/\D/g, '')
     if (ncm.length !== 8) return { ok: false, error: 'NCM precisa ter 8 dígitos' }
     const c = normalizarCest(f.cest)
@@ -561,7 +563,7 @@ export async function salvarFichaMotoAction(motoId: string, f: FichaMoto): Promi
       .onConflictDoUpdate({ target: motosFiscal.motoId, set: valores })
     return { ok: true }
   } catch (err) {
-    return { ok: false, error: (err as Error).message }
+    return { ok: false, error: fraseDeErroNf(err, papel, '[nf-ficha]') }
   }
 }
 
@@ -570,15 +572,18 @@ export async function salvarFichaMotoAction(motoId: string, f: FichaMoto): Promi
  * motos vem sem ele e a SEFAZ recusa a saída com ICMS-ST (806).
  */
 export async function salvarCestMotoAction(motoId: string, cestBruto: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  let papel: string | null = null
   try {
-    await exigirGrupoDaMoto(motoId, await exigirPapel())
+    const usuario = await exigirPapel()
+    papel = usuario.papel
+    await exigirGrupoDaMoto(motoId, usuario)
     const c = normalizarCest(cestBruto)
     if (!c.ok) return c
     const atualizadas = await db.update(motosFiscal).set({ cest: c.cest }).where(eq(motosFiscal.motoId, motoId)).returning({ id: motosFiscal.motoId })
     if (!atualizadas.length) return { ok: false, error: 'Moto sem ficha fiscal' }
     return { ok: true }
   } catch (err) {
-    return { ok: false, error: (err as Error).message }
+    return { ok: false, error: fraseDeErroNf(err, papel, '[nf-cest]') }
   }
 }
 
@@ -623,15 +628,15 @@ export async function corrigirEReenviarNfAction(
       // conferidos com o cadastro já corrigido. Qualquer recusa desfaz a correção inteira (#247).
       const [depois] = await tx.select().from(vendas).where(eq(vendas.id, e.venda.id)).limit(1)
       const pendenciasDepois = pendenciasDaVendaNaNf(depois, !!e.ficha, !!e.regra, complemento)
-      if (pendenciasDepois.length) throw new Error(pendenciasDepois.join('\n'))
+      if (pendenciasDepois.length) throw new RecusaUsuario(pendenciasDepois.join('\n'))
       if (!e.regra) return
       const { indicadorIe, uf } = compradorParaDifal(depois)
       const d = difalDaVenda({ ufEmitente, cliente: { indicadorIe, endereco: { uf } } }, e.regra, difal, complemento)
-      if (!d.ok) throw new Error(d.erro)
+      if (!d.ok) throw new RecusaUsuario(d.erro)
     })
     return transmitirNfePropriaAction(motoId, r.dados, t?.ok ? t.dados : undefined, obs, difal, anoNota)
   } catch (err) {
-    return { ok: false, error: erroParaTela(err, papel) }
+    return { ok: false, error: fraseDeErroNf(err, papel, '[nf-corrigir]') }
   }
 }
 
@@ -873,7 +878,7 @@ export async function transmitirNfePropriaAction(
     return { ok: true, nota }
   } catch (err) {
     const nota = notaId ? await resumoDaNota(notaId).catch(() => undefined) : undefined
-    return { ok: false, error: erroParaTela(err, papel), nota }
+    return { ok: false, error: fraseDeErroNf(err, papel, '[nf-emitir]'), nota }
   }
 }
 
@@ -890,17 +895,18 @@ type Usuario = Awaited<ReturnType<typeof exigirPapel>>
 
 /** O grupo é o do CNPJ do registro; o grupo ativo da sessão não conta. */
 async function exigirGrupo(usuario: Usuario, grupoId: string) {
-  if (!(await podeUsuarioVerGrupo(usuario, grupoId))) throw new Error('Sem permissão para NF de saída deste grupo')
+  if (!(await podeUsuarioVerGrupo(usuario, grupoId))) throw new RecusaUsuario('Sem permissão para NF de saída deste grupo')
 }
 
 async function exigirGrupoDaMoto(motoId: string, usuario: Usuario) {
-  // Moto de outra Conta responde como inexistente (#404).
+  // Moto de outra Conta responde como inexistente (#404); id que não é UUID só chega forjado, e recebe a mesma frase (#728).
+  if (!ehUuid(motoId)) throw new RecusaUsuario('Moto não encontrada')
   const daConta = lojaNoEscopo(usuario, motos.lojaId)
-  if (daConta === null) throw new Error('Moto não encontrada')
+  if (daConta === null) throw new RecusaUsuario('Moto não encontrada')
   const [moto] = await db.select({ lojaId: motos.lojaId }).from(motos)
     .where(and(eq(motos.id, motoId), daConta))
     .limit(1)
-  if (!moto || !(await podeUsuarioVerGrupo(usuario, await getGrupoIdDaLoja(moto.lojaId)))) throw new Error('Moto não encontrada')
+  if (!moto || !(await podeUsuarioVerGrupo(usuario, await getGrupoIdDaLoja(moto.lojaId)))) throw new RecusaUsuario('Moto não encontrada')
 }
 
 /** A nota, a configuração do grupo dela e a moto da venda, com a permissão no grupo da nota. */
@@ -938,28 +944,30 @@ export async function consultarNfePropriaAction(notaId: string): Promise<Resulta
     await reconsultar(nota)
     return { ok: true, nota: await resumoDaNota(nota.r.id) }
   } catch (err) {
-    return { ok: false, error: erroParaTela(err, papel) }
+    return { ok: false, error: fraseDeErroNf(err, papel, '[nf-consultar]') }
   }
 }
 
 /** A permissão é no grupo da loja da venda. */
 async function exigirGrupoDaVenda(vendaId: string, usuario: Usuario) {
   // Id que não é UUID só chega forjado: a mesma frase da venda de outra Conta, antes do erro do Postgres com o SQL.
-  if (!ehUuid(vendaId)) throw new Error('Venda não encontrada')
+  if (!ehUuid(vendaId)) throw new RecusaUsuario('Venda não encontrada')
   const venda = await vendaDoUsuarioParaNf(usuario, eq(vendas.id, vendaId))
-  if (!venda) throw new Error('Venda não encontrada')
+  if (!venda) throw new RecusaUsuario('Venda não encontrada')
   return venda
 }
 
 /** As notas do MOVA de uma venda, para o diálogo aberto pelo número da NF. */
 export async function notasDaVendaAction(vendaId: string): Promise<{ ok: true; notas: NotaResumo[] } | { ok: false; error: string }> {
+  let papel: string | null = null
   try {
     const usuario = await exigirPapelEmissao('consultar')
+    papel = usuario.papel
     const venda = await exigirGrupoDaVenda(vendaId, usuario)
     await exigirVendaDoVendedor(usuario, venda, await grupoEmissorIdDaVenda(venda.motoId, venda.lojaId), 'Venda não encontrada', 'consultar')
     return { ok: true, notas: await notasDaVenda(vendaId, filtroDeNfDaConta(usuario)) }
   } catch (err) {
-    return { ok: false, error: (err as Error).message }
+    return { ok: false, error: fraseDeErroNf(err, papel, '[nf-notas]') }
   }
 }
 
@@ -1010,7 +1018,7 @@ export async function travaDoCancelamentoDaVendaComLiberacao(vendaId: string): P
       : travaDoPapel(usuario.papel, venda.notaFiscalSaida, numeroDaConta, nfDaVendaEhDevolvida(venda.notaFiscalSaida, liberadora?.nota.numero ?? null))
     return { ok: true, trava, devolucaoQueLibera: liberadora && { notaNumero: liberadora.nota.numero, devolucaoNumero: liberadora.devolucao.numero }, liberacaoGradualLigada }
   } catch (err) {
-    return { ok: false, error: erroParaTela(err, papel) }
+    return { ok: false, error: fraseDeErroNf(err, papel, '[nf-cancelar-venda]') }
   }
 }
 
@@ -1202,8 +1210,10 @@ export async function cancelarNfeExtemporaneaAction(notaId: string, motivo: stri
  * nada é descartado: emitir de novo duplicaria a NF.
  */
 export async function descartarTentativaAction(notaId: string): Promise<ResultadoTransmissao> {
+  let papel: string | null = null
   try {
     const usuario = await exigirPapel('descartar')
+    papel = usuario.papel
     const carregada = await carregarNota(notaId, usuario)
     const { r, cfg } = carregada
     if (!podeDescartarTentativa({ status: r.status, criadoEm: r.criadoEm.toISOString() }, new Date())) {
@@ -1228,12 +1238,14 @@ export async function descartarTentativaAction(notaId: string): Promise<Resultad
     }
     return { ok: true, nota: await resumoDaNota(r.id) }
   } catch (err) {
-    return { ok: false, error: (err as Error).message }
+    return { ok: false, error: fraseDeErroNf(err, papel, '[nf-descartar]') }
   }
 }
 
 /** Para o diálogo de NF decidir se mostra a opção — sem montar a nota. */
 export async function nfePropriaDisponivelAction(motoId: string): Promise<DisponibilidadeNf> {
+  // Antes do try: id que não é UUID viraria erro do banco e o aviso de falha, em vez do "não é de ninguém".
+  if (!ehUuid(motoId)) return SEM_EMISSAO
   try {
     const usuario = await getUsuarioLogado()
     // Papel sem NF de saída nem vê o botão: não há o que avisar.
@@ -1245,7 +1257,8 @@ export async function nfePropriaDisponivelAction(motoId: string): Promise<Dispon
     if (!emissor || !(await podeUsuarioVerGrupo(usuario, emissor.grupoDaLojaId))) return SEM_EMISSAO
     if (await recusaDaVendaNf(usuario, v, emissor.grupoId)) return SEM_EMISSAO
     return await disponibilidadeDoGrupo(emissor.nome, () => configNotaGateway(emissor.grupoId), podeConfigurarFiscal(usuario.papel), podeReceberPermissaoNfSaida(usuario.papel), emissor.outroCnpj)
-  } catch {
+  } catch (err) {
+    console.error('[nf-disponivel]', motivoDoErro(err))
     return { ...SEM_EMISSAO, aviso: 'Não deu para conferir a emissão pelo MOVA agora. Feche e abra de novo.' }
   }
 }

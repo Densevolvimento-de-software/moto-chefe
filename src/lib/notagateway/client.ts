@@ -8,6 +8,7 @@ import type { EmitenteDanfe } from './emitente-danfe'
 import { credencialCompleta } from './credencial-tela'
 import { serieEUfDaEmpresa } from './inutilizacao'
 import { codigoDocumentado, codigosDaRecusa } from './recusa'
+import { RecusaUsuario } from '@/lib/resultado-action'
 
 /**
  * Cliente HTTP da Nota Gateway (API v2). A credencial é do GRUPO, porque o MOVA
@@ -165,7 +166,7 @@ async function consultarEmpresa(cfg: ConfigNotaGateway): Promise<unknown> {
 /** UF do emitente como a API tem cadastrada — decide operação interna x interestadual. */
 export async function ufDaEmpresa(cfg: ConfigNotaGateway): Promise<string> {
   const uf = ((await consultarEmpresa(cfg)) as { endereco?: { uf?: unknown } } | null)?.endereco?.uf
-  if (!uf) throw new Error('A empresa na Nota Gateway está sem UF no endereço')
+  if (!uf) throw new RecusaUsuario('A empresa na Nota Gateway está sem UF no endereço')
   return String(uf)
 }
 

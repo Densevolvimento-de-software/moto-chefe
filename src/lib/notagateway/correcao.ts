@@ -7,6 +7,7 @@ import { escolherTentativa } from '@/lib/notagateway/tentativa'
 import { grupoEmissorDaVenda } from '@/lib/notagateway/grupo-emissor'
 import { conferirCompradorDaVenda, gravarCompradorDaVenda, type CompradorVenda } from '@/lib/venda-comprador'
 import { vendaDoUsuarioParaNf } from '@/lib/venda-do-usuario'
+import { RecusaUsuario } from '@/lib/resultado-action'
 
 /**
  * Correção da nota recusada (#347): grava no cadastro de origem (comprador na
@@ -37,7 +38,7 @@ export async function gravarCorrecaoDaNf(
   const venda = await vendaDoUsuarioParaNf(usuario, eq(vendas.motoId, motoId), tx)
   // Mesmo grupo da montagem da nota: o que comprou a moto, quando é o caso (#552).
   const emissor = venda && await grupoEmissorDaVenda(venda.motoId, venda.lojaId, tx)
-  if (!venda || !emissor) throw new Error('Venda não encontrada')
+  if (!venda || !emissor) throw new RecusaUsuario('Venda não encontrada')
   const grupoId = emissor.grupoId
 
   const [ultima] = await tx.select({ status: notasFiscaisSaida.status, motivoStatus: notasFiscaisSaida.motivoStatus }).from(notasFiscaisSaida)
@@ -47,25 +48,25 @@ export async function gravarCorrecaoDaNf(
   if (ultima && ehDenegada(ultima) && (codigo === 302 || codigo === 303)) {
     // O número já ficou na SEFAZ: corrige o cadastro e a próxima nota sai com outro.
     if (correcao.comprador || correcao.moto || !correcao.ieComprador) {
-      throw new Error('Nesta nota só a Inscrição Estadual do cliente se corrige aqui')
+      throw new RecusaUsuario('Nesta nota só a Inscrição Estadual do cliente se corrige aqui')
     }
     // Só a IE do pedido sai daqui: nome e CPF do comprador ficam como estão na venda (#891).
     const so = { clienteIndicadorIe: correcao.ieComprador.clienteIndicadorIe, clienteInscricaoEstadual: correcao.ieComprador.clienteInscricaoEstadual }
     const ie = conferirCompradorDaVenda({ clienteNome: venda.clienteNome, clienteCpf: venda.clienteCpf, ...so }, venda.clienteCpf)
-    if (ie.comprador.tipoPessoa !== 'juridica') throw new Error('O cliente é pessoa física: Inscrição Estadual não se aplica. Corrija o documento em Editar venda.')
+    if (ie.comprador.tipoPessoa !== 'juridica') throw new RecusaUsuario('O cliente é pessoa física: Inscrição Estadual não se aplica. Corrija o documento em Editar venda.')
     await gravarCompradorDaVenda(tx, venda, usuario.grupoLiberado ?? null, ie, gravaCadastro)
     return
   }
 
   const tentativa = await escolherTentativa(tx, { vendaId: venda.id, grupoId, numeroVenda: venda.numero, ambiente })
-  if (!tentativa.notaId || correcao.ieComprador) throw new Error('A última nota desta venda não está recusada: não há o que corrigir')
+  if (!tentativa.notaId || correcao.ieComprador) throw new RecusaUsuario('A última nota desta venda não está recusada: não há o que corrigir')
 
   let ficha: { ncm: string; cest: string | null } | null = null
   if (correcao.moto) {
     const ncm = correcao.moto.ncm.replace(/\D/g, '')
-    if (ncm.length !== 8) throw new Error('NCM precisa ter 8 dígitos')
+    if (ncm.length !== 8) throw new RecusaUsuario('NCM precisa ter 8 dígitos')
     const c = normalizarCest(correcao.moto.cest)
-    if (!c.ok) throw new Error(c.error)
+    if (!c.ok) throw new RecusaUsuario(c.error)
     ficha = { ncm, cest: c.cest }
   }
   // Documento inválido barra antes de gravar qualquer coisa (ADR-0015).
@@ -76,6 +77,6 @@ export async function gravarCorrecaoDaNf(
   if (ficha && gravaCadastro) {
     const atualizadas = await tx.update(motosFiscal).set(ficha)
       .where(eq(motosFiscal.motoId, venda.motoId)).returning({ id: motosFiscal.motoId })
-    if (!atualizadas.length) throw new Error('Moto sem ficha fiscal')
+    if (!atualizadas.length) throw new RecusaUsuario('Moto sem ficha fiscal')
   }
 }

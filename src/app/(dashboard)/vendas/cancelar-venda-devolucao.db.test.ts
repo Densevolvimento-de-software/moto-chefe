@@ -8,6 +8,7 @@ import { cnpjDeTeste, semearContaBase, semearUsuario } from '@/test/semear-conta
 import { CHAVE_CANCELAR_VENDA_DEVOLVIDA } from '@/lib/liberacao-gradual-lista'
 import { desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
 import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
+import { capturarErros } from '@/test/capturar-erros'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) throw new Error('Use somente Postgres descartável local')
@@ -17,7 +18,14 @@ type Usuario = { id: string; papel: string; lojaId: string | null; contaId: stri
 const CHAVE = CHAVE_CANCELAR_VENDA_DEVOLVIDA
 
 let usuario: Usuario
-const authMock = mock.module('@/lib/auth', { namedExports: { getUsuarioLogado: async () => usuario } })
+// Sessão que cai numa leitura: a partir da `sessaoCaiNaLeitura`-ésima, getUsuarioLogado falha (erro inesperado, não recusa).
+let sessaoCaiNaLeitura: number | null = null
+let leituras = 0
+const authMock = mock.module('@/lib/auth', { namedExports: { getUsuarioLogado: async () => {
+  leituras++
+  if (sessaoCaiNaLeitura !== null && leituras >= sessaoCaiNaLeitura) throw new Error('sessão sem resposta do Supabase')
+  return usuario
+} } })
 const cacheMock = mock.module('next/cache', { namedExports: { revalidatePath: () => {} } })
 
 type Db = typeof import('@/lib/db')
@@ -352,4 +360,36 @@ test('liberação ligada só para o grupo de outra Conta: a venda desta recebe a
   await ligarLiberacao(db, CHAVE, 'escolhidos', [a.grupoId])
   assert.equal((await actions.cancelarVendaCompletaAction(v.id, 'Teste')).ok, true)
   assert.equal(await vendaExiste(v.id), false)
+})
+
+const GENERICA = 'Não foi possível concluir. Tente de novo.'
+test('conferência do cancelar venda com erro inesperado: a tela recebe a frase genérica, e a causa vai ao log (#728)', async () => {
+  usuario = null as unknown as Usuario
+  const erros = capturarErros()
+  try {
+    const t = await nfe.travaDoCancelamentoDaVendaAction(randomUUID())
+    assert.deepEqual(t, { ok: false, error: GENERICA })
+    assert.ok(erros.some(args => args.some(a => String(a).includes("reading 'papel'"))), 'a causa vai ao log')
+  } finally {
+    // O console.error mockado por capturarErros() volta ao normal; sem isto o resto do arquivo fica mudo.
+    mock.restoreAll()
+  }
+})
+
+test('cancelar venda com a sessão que cai dentro da trava: cancelarVendaCompletaAction responde a frase genérica, e a causa vai ao log (#728)', async () => {
+  await ligarLiberacao(db, CHAVE, 'todos')
+  const c = await semearConta()
+  const v = await semearVenda(c, { devolucaoStatus: 'Autorizada', notaFiscalSaida: '1234' })
+  usuario = c.operador
+  // A 1ª leitura é a da action; a 2ª é a de exigirPapel, dentro da trava.
+  leituras = 0
+  sessaoCaiNaLeitura = 2
+  const erros = capturarErros()
+  try {
+    assert.deepEqual(await actions.cancelarVendaCompletaAction(v.id, 'Teste'), { ok: false, error: GENERICA })
+    assert.ok(erros.some(args => args.some(a => String(a).includes('sessão sem resposta do Supabase'))), 'a causa vai ao log')
+  } finally {
+    sessaoCaiNaLeitura = null
+    mock.restoreAll()
+  }
 })
