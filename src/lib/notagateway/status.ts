@@ -17,7 +17,7 @@ export const STATUS_MORTOS = ['Negada', 'Denegada', 'Cancelada', 'Descartada']
 const STATUS_FINAIS = [...STATUS_MORTOS, 'Autorizada', 'CancelamentoNegado']
 
 /** Vale na SEFAZ e não está em cancelamento: a frase da devolução no cartão (#706) e a NF que a devolução libera (#713). */
-const VALENDO = ['Autorizada', 'CancelamentoNegado']
+export const STATUS_QUE_VALEM_NA_SEFAZ = ['Autorizada', 'CancelamentoNegado']
 
 /** Devolução viva (fora de STATUS_MORTOS, inclusive Enviando e Processando): trava o cancelamento da NF de venda (índice 0230, mesma lista). */
 export function ehDevolucaoViva(status: string): boolean {
@@ -33,7 +33,7 @@ export const MENSAGEM_CANCELAMENTO_COM_DEVOLUCAO = 'Esta NF tem NF de devoluçã
 
 /** O cartão troca os botões de cancelar pela frase só na NF que ofereceria cancelar (#706). */
 export function mostraFraseDaDevolucao(nota: { status: string; devolucaoViva: boolean }): boolean {
-  return nota.devolucaoViva && VALENDO.includes(nota.status)
+  return nota.devolucaoViva && STATUS_QUE_VALEM_NA_SEFAZ.includes(nota.status)
 }
 
 /** Final: a nota não muda mais sozinha. Nos demais a tela oferece "Consultar". */
@@ -222,7 +222,7 @@ export function devolucaoLiberadora<N extends { id: string; ambiente: string; st
   devolucoes: D[],
 ): { nota: N; devolucao: D } | null {
   const nota = notaVivaDeProducao(notas)
-  if (!nota || !VALENDO.includes(nota.status)) return null
+  if (!nota || !STATUS_QUE_VALEM_NA_SEFAZ.includes(nota.status)) return null
   const devolucao = devolucoes.find(d => d.notaOriginalId === nota.id && d.ambiente === nota.ambiente && ehDevolucaoViva(d.status))
   return devolucao?.status === 'Autorizada' ? { nota, devolucao } : null
 }
