@@ -156,6 +156,17 @@ test('cancelamento extemporâneo com devolução Negada cancela normal: a NG rec
   assert.ok(ng.chamadas.some(c => c.startsWith('DELETE ')), 'o DELETE da NG sai')
 })
 
+test('devolução viva com a NF sem data de autorização: a recusa sai antes de qualquer chamada à NG, nem a consulta (#706 D3)', async () => {
+  const conta = await contaComOperador()
+  const f = await notaComDevolucoes(conta, 'Homologacao', 0, ['Autorizada'])
+  await db.execute(sql`update notas_fiscais_saida set data_autorizacao = null where id = ${f.notaId}`)
+  user = conta.user
+  const ng = redeNg()
+  const res = await actions.cancelarNfePropriaAction(f.notaId, 'devolvida')
+  assert.deepEqual([res.ok, res.ok ? '' : res.error], [false, FRASE])
+  assert.deepEqual(ng.chamadas, [])
+})
+
 test('devolução viva de outra Conta não trava a NF desta; a Conta B não cancela a nota da A, nem chama a NG nem grava (#706 C4)', async () => {
   const contaA = await contaComOperador()
   const contaB = await contaComOperador()

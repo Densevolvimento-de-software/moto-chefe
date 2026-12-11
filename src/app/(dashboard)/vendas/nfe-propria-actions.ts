@@ -1059,6 +1059,15 @@ async function marcarCancelamento(usuario: Usuario, notaId: string, registro: Re
 }
 
 /**
+ * NF de venda com devolução viva da Conta não se cancela: recusa antes de qualquer chamada à Nota Gateway, nem a consulta (#706).
+ * Volta com a nota, como as outras recusas, para o cartão trocar o botão pela frase sem recarregar.
+ */
+async function recusaSeTemDevolucaoViva(usuario: Usuario, notaId: string): Promise<ResultadoTransmissao | null> {
+  if (!temDevolucaoViva(await devolucoesDaNota(db, usuario, notaId))) return null
+  return { ok: false, error: MENSAGEM_CANCELAMENTO_COM_DEVOLUCAO, nota: await resumoDaNota(notaId) }
+}
+
+/**
  * Pede o cancelamento de uma NF autorizada. O motivo fica só no nosso registro:
  * a Nota Gateway manda à SEFAZ sempre "Pedido cancelado". A recusa da SEFAZ volta
  * com ok, porque o bloco da nota mostra o motivo; o erro fica para o que ele não
@@ -1072,6 +1081,8 @@ export async function cancelarNfePropriaAction(notaId: string, motivo: string): 
 
     const carregada = await carregarNota(notaId, usuario)
     const { r, cfg } = carregada
+    const recusa = await recusaSeTemDevolucaoViva(usuario, r.id)
+    if (recusa) return recusa
     const divergencia = divergenciaDeAmbiente(r.ambiente, cfg.ambiente, 'cancelá-la')
     if (divergencia) return { ok: false, error: divergencia }
     // Nota de antes de a data ser gravada: a consulta traz e grava antes da trava (a Nota Gateway não entra na transação).
