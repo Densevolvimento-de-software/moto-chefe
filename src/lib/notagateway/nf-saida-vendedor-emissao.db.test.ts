@@ -1579,6 +1579,55 @@ test('correção pela administração que deixa pendência de cadastro: a tela r
   assert.equal(payloads.length, enviadasAntes)
 })
 
+test('pagamentos que não fecham com o valor da venda: a prévia lista a soma como pendência, e nada sai', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  await db.execute(sql`update vendas set pagamentos = '[{"tipo":"dinheiro","valor":900}]'::jsonb where id = ${f.saleId}`)
+  logado(f.operadorId)
+  const rede = network()
+  const previa = await actions.previsualizarNfePropriaAction(f.motoId)
+  assert.ok(previa.ok, JSON.stringify(previa))
+  assert.deepEqual(previa.pendencias, ['Os pagamentos somam R$ 900.00 e a venda é R$ 1000.00 — edite a venda'])
+  assert.equal(rede.payloads.length, 0)
+})
+
+test('ambiente de produção fora do deploy na prévia: quem administra a NF (aux_adm) vê onde trocar o ambiente, e nada sai', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  await db.execute(sql`update notagateway_config set ambiente = 'Producao' where grupo_id = ${f.grupoId}`)
+  logado(f.operadorId)
+  const rede = network()
+  assert.match(erroDe(await actions.previsualizarNfePropriaAction(f.motoId)), /Fora da produção, a Nota Gateway só roda em homologação: troque o ambiente do grupo em Admin → Notas fiscais/)
+  assert.equal(rede.chamadas, 0)
+})
+
+test('ambiente de produção fora do deploy na prévia: o vendedor recebe a frase neutra, sem o caminho da tela de Admin, e nada sai', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  await db.execute(sql`update notagateway_config set ambiente = 'Producao' where grupo_id = ${f.grupoId}`)
+  logado(f.vendedorId)
+  const rede = network()
+  const erro = erroDe(await actions.previsualizarNfePropriaAction(f.motoId))
+  assert.match(erro, /Fora da produção, a Nota Gateway só roda em homologação\. Peça à administração\./)
+  assert.doesNotMatch(erro, /Admin/)
+  assert.equal(rede.chamadas, 0)
+})
+
+// `montarEmissao` nunca responde "não configurada" com as faltas ditas antes: faltasParaEmitir e configNotaGateway
+// leem a mesma linha com o mesmo critério (token e empresa preenchidos). Aqui, a tela recebe a frase das faltas.
+test('grupo sem configuração de emissão, ou com o token vazio: a prévia recebe a frase de "sem empresa", e nada sai', async () => {
+  for (const apagar of [true, false]) {
+    const f = await cenario()
+    await ligarChave(f.grupoId)
+    if (apagar) await db.execute(sql`delete from notagateway_config where grupo_id = ${f.grupoId}`)
+    else await db.execute(sql`update notagateway_config set token = '' where grupo_id = ${f.grupoId}`)
+    logado(f.vendedorId)
+    const rede = network()
+    assert.equal(erroDe(await actions.previsualizarNfePropriaAction(f.motoId)), 'A emissão pelo MOVA deste grupo não está pronta: sem empresa na Nota Gateway. Peça à administração', `apagar=${apagar}`)
+    assert.equal(rede.chamadas, 0, `apagar=${apagar}`)
+  }
+})
+
 test('correção pela administração de venda interestadual a não contribuinte sem alíquota interna: a tela recebe a frase do DIFAL, e nada sai', async () => {
   const f = await cenario()
   await ligarChave(f.grupoId)
