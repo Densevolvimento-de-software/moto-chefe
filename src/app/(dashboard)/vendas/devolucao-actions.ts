@@ -33,7 +33,7 @@ import { podeConfigurarFiscal, podeDevolverNf, podeDevolverNota } from './papeis
 
 export type DevolucaoResumo = {
   id: string; ambiente: string; status: string; motivoStatus: string | null; numero: string | null; serie: string | null
-  linkDanfe: string | null; linkXml: string | null; criadoEm: string
+  linkDanfe: string | null; linkXml: string | null; criadoEm: string; dataAutorizacao: string | null
   /** Desde quando está nesta tentativa (ISO): o reenvio renova; é daqui que se conta o descarte. */
   enviandoDesde: string
   /** Pode descartar agora: a mesma regra de descartarDevolucaoAction, calculada no servidor. */
@@ -108,7 +108,8 @@ async function configDoGrupo(grupoId: string, papel: string): Promise<ConfigNota
 
 const resumoDe = (l: Linha): DevolucaoResumo => ({
   id: l.id, ambiente: l.ambiente, status: l.status, motivoStatus: l.motivoStatus, numero: l.numero, serie: l.serie,
-  linkDanfe: l.linkDanfe, linkXml: l.linkXml, criadoEm: l.criadoEm.toISOString(), enviandoDesde: l.atualizadoEm.toISOString(),
+  linkDanfe: l.linkDanfe, linkXml: l.linkXml, criadoEm: l.criadoEm.toISOString(), dataAutorizacao: l.dataAutorizacao?.toISOString() ?? null,
+  enviandoDesde: l.atualizadoEm.toISOString(),
   podeDescartar: podeDescartarTentativa({ status: l.status, criadoEm: l.atualizadoEm.toISOString() }, new Date()),
 })
 
