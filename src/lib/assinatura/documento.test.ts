@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import {
   montarHtmlDocumento, CLAUSULA_ACEITE, LABEL_TIPO, ITENS_CARTILHA_BATERIA,
-  dadosVendedoraCompletos, checklistCompleto, descreverPagamentos, ITENS_CHECKLIST,
+  dadosVendedoraCompletos, avisoEmpresaIncompleta, checklistCompleto, descreverPagamentos, ITENS_CHECKLIST,
   type DadosDocumento, type RespostasChecklist,
 } from './documento'
 
@@ -206,6 +206,14 @@ test('grupo sem qualificação cadastrada não pode emitir contrato', () => {
   assert.equal(dadosVendedoraCompletos({ ...DADOS, comarcaForo: '  ' }), false)
   assert.equal(dadosVendedoraCompletos({ ...DADOS, cidadeSede: '' }), false)
   assert.equal(dadosVendedoraCompletos(DADOS), true)
+})
+
+test('aviso de cadastro incompleto nomeia a empresa do contrato, não "este grupo"', () => {
+  const comNome = avisoEmpresaIncompleta('VOE MOBILIDADE ELETRICA LTDA')
+  assert.ok(comNome.startsWith('A empresa do contrato (VOE MOBILIDADE ELETRICA LTDA) ainda não tem'))
+  assert.ok(comNome.includes('Admin → Grupos'))
+  assert.ok(!/este grupo/i.test(comNome))
+  assert.ok(avisoEmpresaIncompleta('  ').startsWith('A empresa do contrato ainda não tem'))
 })
 
 test('rótulos existem para os dois tipos', () => {

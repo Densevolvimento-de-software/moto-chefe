@@ -16,7 +16,7 @@ import { grupoEmissorIdDaVenda, recusaDaVendaNf } from './nf-saida-vendedor-aces
 import { buscarVenda } from '@/lib/queries/vendas'
 import { empresaDaVenda, vendedoraDoDocumento } from '@/lib/empresa-da-venda'
 import {
-  montarHtmlDocumento, dadosVendedoraCompletos, LABEL_TIPO,
+  montarHtmlDocumento, dadosVendedoraCompletos, avisoEmpresaIncompleta, LABEL_TIPO,
   type TipoDocumento, type DadosDocumento, type PagamentoVenda,
 } from '@/lib/assinatura/documento'
 import { sha256 } from '@/lib/assinatura/hash'
@@ -294,7 +294,7 @@ export async function enviarDocumentoAssinaturaAction(
   if (tipo === 'contrato_venda' && !dadosVendedoraCompletos(montado.dados)) {
     return {
       ok: false,
-      error: 'Este grupo ainda não tem razão social, endereço da sede e comarca do foro cadastrados. Preencha em Admin → Grupos antes de enviar o contrato.',
+      error: `${avisoEmpresaIncompleta(montado.dados.vendedoraRazaoSocial)} Preencha antes de enviar o contrato.`,
     }
   }
 
@@ -388,7 +388,7 @@ export async function registrarAssinaturaPapelAction(
   if (tipo === 'contrato_venda' && !dadosVendedoraCompletos(montado.dados)) {
     return {
       ok: false,
-      error: 'Este grupo ainda não tem razão social, endereço da sede, cidade e comarca cadastrados. Preencha em Admin → Grupos.',
+      error: `${avisoEmpresaIncompleta(montado.dados.vendedoraRazaoSocial)} Preencha antes de registrar o contrato.`,
     }
   }
 

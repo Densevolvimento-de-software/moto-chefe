@@ -101,6 +101,12 @@ export function dadosVendedoraCompletos(d: DadosDocumento): boolean {
     && d.vendedoraEndereco?.trim() && d.cidadeSede?.trim() && d.comarcaForo?.trim())
 }
 
+// Com a empresa do contrato marcada na loja (#750), "este grupo" mandaria completar o grupo errado.
+export function avisoEmpresaIncompleta(razaoSocial: string | null | undefined): string {
+  const nome = razaoSocial?.trim() ? ` (${razaoSocial.trim()})` : ''
+  return `A empresa do contrato${nome} ainda não tem todos os dados (razão social, CNPJ, endereço da sede, cidade e comarca) cadastrados em Admin → Grupos.`
+}
+
 // Cláusula Décima Quinta do modelo do advogado, palavra por palavra. É ela que
 // aciona o art. 10, §2º da MP 2.200-2/2001 — a assinatura eletrônica não-ICP
 // vale porque as partes declaram aceitá-la. NÃO reescrever este texto.

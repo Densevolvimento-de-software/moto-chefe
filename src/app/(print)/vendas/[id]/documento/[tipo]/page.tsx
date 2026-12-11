@@ -7,7 +7,7 @@ import { podeLerNaLoja } from '@/lib/acesso-registro'
 import { buscarVenda } from '@/lib/queries/vendas'
 import { formatarCpfCnpj, rotuloDocumento } from '@/lib/documento'
 import {
-  montarHtmlDocumento, dadosVendedoraCompletos, LABEL_TIPO,
+  montarHtmlDocumento, dadosVendedoraCompletos, avisoEmpresaIncompleta, LABEL_TIPO,
   type TipoDocumento, type PagamentoVenda,
 } from '@/lib/assinatura/documento'
 import { contratoDaVenda } from '@/lib/contratos-grupo'
@@ -112,9 +112,7 @@ export default async function DocumentoImpressoPage({
 
       {faltaCadastro && (
         <p className="aviso no-print">
-          A empresa do contrato{empresa.empresa.razaoSocial ? ` (${empresa.empresa.razaoSocial})` : ''} ainda não
-          tem todos os dados (razão social, endereço da sede, cidade e comarca) cadastrados em Admin → Grupos.
-          O contrato vai sair com esses campos em branco.
+          {avisoEmpresaIncompleta(empresa.empresa.razaoSocial)} O contrato vai sair com esses campos em branco.
         </p>
       )}
 
