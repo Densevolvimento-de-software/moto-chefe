@@ -180,10 +180,10 @@ export function qualificacaoCompradorEmLinha(d: DadosDocumento): string {
 // ATENÇÃO: transcrito do modelo "Compra e Venda Motochefe.docx". Os desvios em
 // relação ao original são três, todos decididos com o Cesar e registrados no
 // spec: qualificação do comprador sem estado civil/profissão/RG, sem
-// testemunhas, e vendedora + comarca vindas do grupo. Além deles, texto revisado
-// pela #708, a validar com o Cesar: o objeto não é mais "autopropelido" (bike e
-// patinete usam este texto), e a dispensa de registro e de CNH só vale com as
-// quatro características de fábrica, não pela categoria do catálogo.
+// testemunhas, e vendedora + comarca vindas do grupo. Além deles, o objeto não
+// se chama "autopropelido" (bike e patinete também usam este texto) e a dispensa
+// de registro e de CNH só vale com as quatro características de fábrica, não pela
+// categoria do catálogo.
 function contrato(d: DadosDocumento): string {
   const cartilha = ITENS_CARTILHA_BATERIA.map(i => `<li>${esc(i)}</li>`).join('')
   return `
