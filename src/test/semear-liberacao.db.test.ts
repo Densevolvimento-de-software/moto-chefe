@@ -4,7 +4,7 @@ import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
 import { apagarContasSemeadas, semearContaBase } from '@/test/semear-conta'
-import { CHAVE_DOS_TESTES, desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
+import { CHAVE_DOS_TESTES, desligarLiberacao, desmarcarGrupoDaLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
 import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
 
 const url = process.env.TEST_DATABASE_URL
@@ -42,6 +42,7 @@ after(async () => {
 test('sem a trava segura, recusa gravar e apagar e não deixa linha no banco', async () => {
   await assert.rejects(ligarLiberacao(db, SOBRA, 'todos'), /travarChaveDeTeste/)
   await assert.rejects(desligarLiberacao(db, SOBRA), /travarChaveDeTeste/)
+  await assert.rejects(desmarcarGrupoDaLiberacao(db, SOBRA, contaA.grupoId), /travarChaveDeTeste/)
   assert.equal((await execRows(sql`select 1 from liberacoes_gradual where chave = ${SOBRA}`)).length, 0)
   soltarTrava = await travarChaveDeTeste()
 })
@@ -60,6 +61,17 @@ test('o que liga ou desliga vale na hora, mesmo com a leitura anterior na memór
 
   await desligarLiberacao(db, CHAVE_DOS_TESTES)
   assert.equal(await liberada(CHAVE_DOS_TESTES, contaA.grupoId), false)
+})
+
+test('desmarcar um grupo tira só ele, e a leitura anterior na memória não o mantém marcado', async () => {
+  await ligarLiberacao(db, CHAVE_DOS_TESTES, 'escolhidos', [contaA.grupoId, contaB.grupoId])
+  assert.equal(await liberada(CHAVE_DOS_TESTES, contaA.grupoId), true)
+
+  await desmarcarGrupoDaLiberacao(db, CHAVE_DOS_TESTES, contaA.grupoId)
+  assert.equal(await liberada(CHAVE_DOS_TESTES, contaA.grupoId), false)
+  assert.equal(await liberada(CHAVE_DOS_TESTES, contaB.grupoId), true)
+
+  await desligarLiberacao(db, CHAVE_DOS_TESTES)
 })
 
 test('chave de sobra e "desde" antigo: grava como pedido e apagar leva os grupos junto', async () => {
