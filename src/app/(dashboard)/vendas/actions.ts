@@ -988,10 +988,9 @@ export async function cancelarVendaCompletaAction(vendaId: string, motivo: strin
     const notasTx = await notasDaVendaParaTrava(tx, vendaId)
     const devolucoesTx = await devolucoesDaTravaDaVenda(tx, usuario, notasTx.map(n => n.id), t.liberacaoGradualLigada)
     if (travaDoCancelamentoDaVenda(notasTx, new Date(), devolucoesTx)) return null
-    // A devolução libera só a NF da venda (#713, #746): a NF do Bling com o número igual não passa.
-    const devolucao = devolucaoLiberadora(notasTx, devolucoesTx)
-    const nfEhDevolvida = nfDaVendaEhDevolvida(travada?.notaFiscalSaida ?? null, devolucao?.nota.numero ?? null, travada?.blingNfeId ?? null)
-    const liberadora = nfEhDevolvida ? devolucao : null
+    // O registro cita a devolução liberadora mesmo quando a NF da venda é a do Bling: só a trava do papel depende de nfEhDevolvida (#746).
+    const liberadora = devolucaoLiberadora(notasTx, devolucoesTx)
+    const nfEhDevolvida = nfDaVendaEhDevolvida(travada?.notaFiscalSaida ?? null, liberadora?.nota.numero ?? null, travada?.blingNfeId ?? null)
     // Um "Confirmar NF" entre a conferência e aqui também trava o aux_adm (#191); a NF devolvida que liberou a venda não trava (#713).
     if (travada && travaDoPapel(usuario.papel, travada.notaFiscalSaida, false, nfEhDevolvida)) return null
 
