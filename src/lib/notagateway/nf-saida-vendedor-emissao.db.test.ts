@@ -10,6 +10,7 @@ import { MENSAGEM_LIBERACAO_DESLIGADA } from '@/lib/liberacao-gradual-regra'
 import { SEM_VENDA } from '@/lib/renave-da-moto'
 import { RENAVE_COMPLETO_FATURAMENTO_DIRETO } from '@/test/renave-completo'
 import { falharInsertQuando, MENSAGEM_DA_FALHA } from '@/test/falhar-insert'
+import { capturarErros } from '@/test/capturar-erros'
 import { comDeployDeProducao } from '@/test/deploy-de-producao'
 import type { CorrecaoNf } from '@/lib/notagateway/correcao'
 import type { DadosRenave } from '@/lib/notagateway/veiculo'
@@ -1331,4 +1332,223 @@ test('#536 vendedor sem a permissão de NF: transmitir e prévia recusam com a m
   assert.deepEqual(await actions.nfePropriaDisponivelAction(f.motoId), { disponivel: false, ambiente: null, aviso: null })
   assert.equal(payloads.length, 0, 'nada segue para a Nota Gateway')
   assert.equal(await notasGravadas(f.saleId), 0, 'nenhuma NF gravada')
+})
+
+const FICHA_DE_TESTE = { xProd: 'DESCRICAO FISCAL TESTE', ncm: '87116000', cest: '', unidade: 'UN', origem: '0' }
+/** Redes de teste de erro: a frase de quem recusa sai só se o erro for nosso; estas falhas são da rede. */
+function redeSemUf() {
+  mock.method(globalThis, 'fetch', async (input: string | URL | Request) => {
+    if (/\/v2\/empresas\/[^/]+$/.test(new URL(String(input)).pathname)) return Response.json({ endereco: {} })
+    throw new Error('Requisição externa não prevista no teste')
+  })
+}
+
+test('consultar NF com a configuração do grupo apagada: recebe a frase da configuração com o pedido à administração, e nada muda', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  logado(f.vendedorId)
+  network()
+  assert.equal((await emitir(f.motoId)).ok, true)
+  await db.execute(sql`delete from notagateway_config where grupo_id = ${f.grupoId}`)
+  assert.equal(erroDe(await actions.consultarNfePropriaAction(await notaDaVenda(f.saleId))), 'Emissão pelo MOVA não configurada para este grupo. Peça à administração')
+})
+
+test('moto com NCM vazio na ficha: a prévia recusa com a frase da ficha, e nada sai da Nota Gateway', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  await db.execute(sql`update motos_fiscal set ncm = '' where moto_id = ${f.motoId}`)
+  logado(f.operadorId)
+  const { payloads } = network()
+  assert.equal(erroDe(await actions.previsualizarNfePropriaAction(f.motoId)), 'Moto sem ficha fiscal (NCM) — confira a nota de entrada antes de emitir')
+  assert.equal(payloads.length, 0)
+})
+
+test('correção do comprador junto com a IE na nota denegada 302: aux_adm recebe a frase de só a IE, e nada sai', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  logado(f.vendedorId)
+  const { payloads } = network()
+  assert.equal((await emitir(f.motoId)).ok, true)
+  await recusarNota(await notaDaVenda(f.saleId), 'Denegada', '302 - Uso Denegado')
+  logado(f.operadorId)
+  const enviadasAntes = payloads.length
+  const correcao = { comprador: compradorDoCenario({ clienteNome: 'Outra Pessoa' }), ieComprador: { clienteIndicadorIe: 'contribuinte', clienteInscricaoEstadual: '123456789' } } as CorrecaoNf
+  assert.equal(erroDe(await actions.corrigirEReenviarNfAction(f.motoId, correcao)), 'Nesta nota só a Inscrição Estadual do cliente se corrige aqui')
+  assert.equal(payloads.length, enviadasAntes)
+})
+
+test('IE de cliente pessoa física na nota denegada 302: aux_adm recebe a frase de pessoa física, e nada sai', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  logado(f.vendedorId)
+  const { payloads } = network()
+  assert.equal((await emitir(f.motoId)).ok, true)
+  await recusarNota(await notaDaVenda(f.saleId), 'Denegada', '302 - Uso Denegado')
+  logado(f.operadorId)
+  const enviadasAntes = payloads.length
+  const correcao = { ieComprador: { clienteIndicadorIe: 'contribuinte', clienteInscricaoEstadual: '123456789' } } as CorrecaoNf
+  assert.equal(erroDe(await actions.corrigirEReenviarNfAction(f.motoId, correcao)), 'O cliente é pessoa física: Inscrição Estadual não se aplica. Corrija o documento em Editar venda.')
+  assert.equal(payloads.length, enviadasAntes)
+})
+
+test('salvar ficha: moto de outra Conta recebe "Moto não encontrada" e nada é gravado na ficha dela', async () => {
+  const f = await cenario()
+  const g = await cenario()
+  logado(f.operadorId)
+  assert.equal(erroDe(await actions.salvarFichaMotoAction(g.motoId, FICHA_DE_TESTE)), 'Moto não encontrada')
+  const [ficha] = await execRows(sql`select x_prod from motos_fiscal where moto_id = ${g.motoId}`)
+  assert.equal(ficha.x_prod, 'DESCRICAO LITERAL TESTE')
+})
+
+test('empresa na Nota Gateway sem UF: a prévia recebe a frase da empresa, e nada sai', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  logado(f.operadorId)
+  redeSemUf()
+  assert.equal(erroDe(await actions.previsualizarNfePropriaAction(f.motoId)), 'A empresa na Nota Gateway está sem UF no endereço')
+})
+
+test('reenvio com a nota recusada mudada antes da gravação: gravarEnvio recusa com a frase de atualizar a tela, e não grava linha', async () => {
+  const f = await cenario()
+  const { gravarEnvio } = await import('@/lib/notagateway/tentativa')
+  const escolha = { notaId: naoExiste, idExterno: idExternoNfe(1, 1, 'Homologacao'), tentativa: 1 }
+  const v = { vendaId: f.saleId, vendaNumero: 1, grupoId: f.grupoId, ambiente: 'Homologacao' as const, payload: {}, emitidaPor: f.operadorId }
+  const erro = await gravarEnvio(db, escolha, v).then(() => null, (e: Error) => e)
+  assert.equal(erro?.message, 'A nota recusada mudou enquanto o reenvio era preparado. Atualize a tela e tente de novo.')
+  assert.equal(await notasGravadas(f.saleId), 0)
+})
+
+const GENERICA = 'Não foi possível concluir. Tente de novo.'
+/** Nota Gateway que acha só o que foi enviado. `caida` faz toda chamada falhar, como sem rede; `enviosCaidos`, só o envio; `achaTudo`, a consulta sempre acha id livre. `chamadas` conta o que chegou a ela. */
+function redeNg() {
+  const rede = { caida: false, enviosCaidos: false, achaTudo: false, chamadas: 0 }
+  const enviados = new Set<string>()
+  mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit) => {
+    rede.chamadas++
+    const endereco = new URL(String(input))
+    const method = init?.method ?? 'GET'
+    if (rede.caida || (method === 'POST' && rede.enviosCaidos)) throw new TypeError('fetch failed')
+    if (method === 'POST' && /^\/v2\/empresas\/[^/]+\/nf-e$/.test(endereco.pathname)) {
+      enviados.add(JSON.parse(String(init?.body)).id)
+      return new Response(null, { status: 202 })
+    }
+    const consulta = /^\/v2\/empresas\/[^/]+\/nf-e\/([^/]+)$/.exec(endereco.pathname)
+    if (method === 'GET' && consulta) {
+      if (rede.achaTudo || enviados.has(decodeURIComponent(consulta[1]))) {
+        return Response.json({ status: 'Autorizada', numero: '9001', serie: '1', motivoStatus: null, dataAutorizacao: '2026-12-04T12:00:00Z', linkDanfe: 'https://exemplo.invalid/danfe.pdf' })
+      }
+      return Response.json([{ codigo: 'NFe0001' }], { status: 400 })
+    }
+    if (method === 'GET' && /^\/v2\/empresas\/[^/]+$/.test(endereco.pathname)) return Response.json({ endereco: { uf: 'MG' } })
+    throw new Error('Requisição externa não prevista no teste')
+  })
+  return rede
+}
+const foiAoLog = (erros: unknown[][], causa: string) => erros.some(args => args.some(a => String(a).includes(causa)))
+
+test('consultar NF com a rede caída: a tela recebe a frase genérica, e a causa vai ao log', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  logado(f.vendedorId)
+  const rede = redeNg()
+  assert.equal((await emitir(f.motoId)).ok, true)
+  rede.caida = true
+  const erros = capturarErros()
+  assert.equal(erroDe(await actions.consultarNfePropriaAction(await notaDaVenda(f.saleId))), GENERICA)
+  assert.ok(foiAoLog(erros, 'fetch failed'), 'a causa da rede vai ao log')
+})
+
+test('transmitir com a rede caindo no envio: a tela recebe a frase genérica, a causa vai ao log, e a NF fica em Enviando', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  logado(f.vendedorId)
+  const rede = redeNg()
+  rede.enviosCaidos = true
+  const erros = capturarErros()
+  assert.equal(erroDe(await emitir(f.motoId)), GENERICA)
+  assert.ok(foiAoLog(erros, 'fetch failed'), 'a causa da rede vai ao log')
+  const [nota] = await execRows(sql`select status from notas_fiscais_saida where venda_id = ${f.saleId}`)
+  assert.equal(nota.status, 'Enviando')
+})
+
+test('prévia com a rede caída ao ler a empresa na Nota Gateway: a tela recebe a frase genérica, e a causa vai ao log', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  logado(f.operadorId)
+  const rede = redeNg()
+  rede.caida = true
+  const erros = capturarErros()
+  assert.equal(erroDe(await actions.previsualizarNfePropriaAction(f.motoId)), GENERICA)
+  assert.ok(foiAoLog(erros, 'fetch failed'), 'a causa da rede vai ao log')
+})
+
+test('descartar tentativa com a rede caída na reconsulta: a frase genérica, a causa no log, e nada é descartado', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  logado(f.vendedorId)
+  const rede = redeNg()
+  rede.enviosCaidos = true
+  await emitir(f.motoId)
+  const notaId = await notaDaVenda(f.saleId)
+  await db.execute(sql`update notas_fiscais_saida set criado_em = now() - interval '1 hour' where id = ${notaId}`)
+  rede.enviosCaidos = false
+  rede.caida = true
+  logado(f.operadorId)
+  const erros = capturarErros()
+  assert.equal(erroDe(await actions.descartarTentativaAction(notaId)), GENERICA)
+  assert.ok(foiAoLog(erros, 'fetch failed'), 'a causa da rede vai ao log')
+  const [nota] = await execRows(sql`select status from notas_fiscais_saida where id = ${notaId}`)
+  assert.equal(nota.status, 'Enviando')
+})
+
+test('salvar ficha com falha do banco: a tela recebe a frase genérica, a causa do banco vai ao log, e o SQL não vai à tela', async () => {
+  const f = await cenario()
+  logado(f.operadorId)
+  const desfazer = await falharInsertQuando(db, 'motos_fiscal', `new.moto_id = '${f.motoId}'`)
+  try {
+    const erros = capturarErros()
+    const resposta = await actions.salvarFichaMotoAction(f.motoId, FICHA_DE_TESTE)
+    assert.deepEqual(resposta, { ok: false, error: GENERICA })
+    assert.ok(foiAoLog(erros, MENSAGEM_DA_FALHA), 'a causa do banco vai ao log')
+  } finally {
+    await desfazer()
+  }
+})
+
+test('sem número de controle livre em 50 tentativas: a tela recebe a frase genérica, e a causa vai ao log', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  logado(f.vendedorId)
+  const rede = redeNg()
+  rede.achaTudo = true
+  const erros = capturarErros()
+  const r = await emitir(f.motoId)
+  assert.equal(r.ok, false)
+  assert.equal(erroDe(r), GENERICA)
+  assert.ok(foiAoLog(erros, 'Não achei um número de controle livre para esta nota'), 'a causa vai ao log')
+  assert.equal(await notasGravadas(f.saleId), 0)
+})
+
+test('nota de outra Conta com a rede caída, e id de nota que não é UUID: a Conta B recebe "Nota não encontrada", nunca a genérica', async () => {
+  const f = await cenario()
+  const g = await cenario()
+  await ligarChave(f.grupoId)
+  logado(f.vendedorId)
+  const rede = redeNg()
+  assert.equal((await emitir(f.motoId)).ok, true)
+  const notaDeA = await notaDaVenda(f.saleId)
+  rede.caida = true
+  logado(g.vendedorId)
+  assert.equal(erroDe(await actions.consultarNfePropriaAction(notaDeA)), 'Nota não encontrada')
+  assert.equal(erroDe(await actions.consultarNfePropriaAction('nao-e-um-uuid')), 'Nota não encontrada')
+})
+
+test('disponibilidade com a sessão que o banco não reconhece: o aviso fixo vai à tela, e a causa do banco vai ao log', async () => {
+  const f = await cenario()
+  logado('')
+  const erros = capturarErros()
+  const r = await actions.nfePropriaDisponivelAction(f.motoId)
+  assert.equal(r.aviso, 'Não deu para conferir a emissão pelo MOVA agora. Feche e abra de novo.')
+  // A causa vem no idioma do Postgres do teste; o que importa é o log ter a etiqueta e o motivo do banco (uuid).
+  assert.ok(erros.some(args => args[0] === '[nf-disponivel]' && String(args[1]).includes('uuid')), 'a causa do banco vai ao log')
 })

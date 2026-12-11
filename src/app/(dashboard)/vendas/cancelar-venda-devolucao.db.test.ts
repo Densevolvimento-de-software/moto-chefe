@@ -8,6 +8,7 @@ import { cnpjDeTeste, semearContaBase, semearUsuario } from '@/test/semear-conta
 import { CHAVE_CANCELAR_VENDA_DEVOLVIDA } from '@/lib/liberacao-gradual-lista'
 import { desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
 import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
+import { capturarErros } from '@/test/capturar-erros'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) throw new Error('Use somente Postgres descartável local')
@@ -352,4 +353,13 @@ test('liberação ligada só para o grupo de outra Conta: a venda desta recebe a
   await ligarLiberacao(db, CHAVE, 'escolhidos', [a.grupoId])
   assert.equal((await actions.cancelarVendaCompletaAction(v.id, 'Teste')).ok, true)
   assert.equal(await vendaExiste(v.id), false)
+})
+
+const GENERICA = 'Não foi possível concluir. Tente de novo.'
+test('conferência do cancelar venda com erro inesperado (sessão sem usuário): a tela recebe a frase genérica, e a causa vai ao log (#728)', async () => {
+  usuario = null as unknown as Usuario
+  const erros = capturarErros()
+  const t = await nfe.travaDoCancelamentoDaVendaAction(randomUUID())
+  assert.deepEqual(t, { ok: false, error: GENERICA })
+  assert.ok(erros.some(args => args.some(a => String(a).includes("reading 'papel'"))), 'a causa vai ao log')
 })
