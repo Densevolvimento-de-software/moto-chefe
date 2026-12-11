@@ -43,9 +43,10 @@ const nota = {
   dataAutorizacao: new Date(agora.getTime() - 3 * 24 * 3600 * 1000).toISOString(),
 }
 
-test('decisão única: a permissão da devolução vem antes da regra da nota, e a tela e a action usam a mesma função', () => {
+test('podeDevolverNota: a permissão vem antes da regra da nota; aux_adm recebe a regra de podeDevolver', () => {
   assert.deepEqual(podeDevolverNota('aux_adm', nota, agora), { ok: true })
   assert.equal(podeDevolverNota('vendedor', nota, agora).ok, false)
   const recente = { ...nota, dataAutorizacao: new Date(agora.getTime() - 3600 * 1000).toISOString() }
   assert.deepEqual(podeDevolverNota('aux_adm', recente, agora), podeDevolver(recente, agora))
+  assert.deepEqual(podeDevolverNota('vendedor', recente, agora), { ok: false, erro: 'Sem permissão para emitir NF de devolução' })
 })

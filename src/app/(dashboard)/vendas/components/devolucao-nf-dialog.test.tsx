@@ -2,7 +2,7 @@
 import { after, afterEach, beforeEach, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { montarDom } from '@/test/montar-dom'
-import { apertarEscape, botao, dialogoAberto, esperar, montarDialogo, textoDaTela } from '@/test/dialogo-em-tela'
+import { apertarEscape, botao, dialogoAberto, montarDialogo, textoDaTela } from '@/test/dialogo-em-tela'
 import type { CamposFiscaisTela } from '@/lib/notagateway/devolucao'
 import type { NotaResumo } from '../nfe-propria-actions'
 
@@ -45,12 +45,18 @@ const montados: (() => Promise<void>)[] = []
 afterEach(async () => { for (const d of montados.splice(0)) await d() })
 beforeEach(() => { chamadas.transmitir.length = 0 })
 
-/** Abre o diálogo com a previa dada, e espera a tela carregar o formulário. */
+/** Espera a tela chegar ao estado pedido, sem tempo fixo: repete uma passada do act até a condição valer, com limite. */
+async function esperarQue(act: (f: () => Promise<void>) => Promise<void>, condicao: () => boolean) {
+  for (let i = 0; i < 100 && !condicao(); i++) await act(() => new Promise(r => setImmediate(r)))
+  assert.ok(condicao(), 'a tela não chegou ao estado esperado')
+}
+
+/** Abre o diálogo com a previa dada, e espera a tela carregar a NF (o bloco "NF original"). */
 async function abrir(p: Previa, onFechar = () => {}) {
   previa = p
   const { desmontar, preencher, clique, act } = await montarDialogo(DevolucaoNfDialog, { nota, onFechar })
   montados.push(desmontar)
-  await act(async () => { await esperar(20) })
+  await esperarQue(act, () => textoDaTela().includes('NF original'))
   return { preencher, clique, act }
 }
 
@@ -110,13 +116,13 @@ test('enquanto a Nota Gateway responde, Transmitir e Voltar ficam travados e Esc
   assert.equal(enviando.disabled, true)
   assert.equal(botao('Voltar')?.disabled, true)
   apertarEscape()
-  await act(async () => { await esperar(20) })
+  await act(async () => {})
   assert.equal(dialogoAberto(), true)
   assert.equal(fechou.length, 0, 'Escape não chama o fechamento')
   await act(async () => { liberar({ ok: true, devolucao: devolucao({ status: 'Processando' }) }) })
 })
 
-test('recusa: mostra a mensagem da SEFAZ e oferece corrigir e transmitir de novo, sem descartar', async () => {
+test('recusa: mostra o motivo, oferece corrigir e transmitir de novo, e não oferece descartar', async () => {
   resposta = async () => ({ ok: false, error: 'A SEFAZ não autorizou: 539: Duplicidade', devolucao: devolucao({ motivoStatus: '539: Duplicidade' }) })
   const { preencher, clique } = await abrir(previaDaNota())
   await preencher('devolucao-motivo', 'Cliente desistiu')
@@ -199,6 +205,7 @@ test('o servidor recusa a devolução agora (frase dele): o botão de transmitir
   const frase = 'Esta NF foi cancelada ou recusada: não há o que devolver'
   const { preencher, clique } = await abrir(previaDaNota({ podeEmitir: frase }))
   assert.match(textoDaTela(), new RegExp(frase))
+  assert.equal(botao('Transmitir devolução')?.disabled, true)
   await preencher('devolucao-motivo', 'Cliente desistiu')
   await preencher('devolucao-cfop', '1411')
   await clique('Transmitir devolução')

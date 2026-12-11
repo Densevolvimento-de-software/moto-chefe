@@ -71,7 +71,7 @@ const notaDeProducao = (extra: Partial<NotaResumo> = {}): NotaResumo => ({
 const cartaoDe = (papel: string, n: NotaResumo) =>
   textoVisivel(renderToStaticMarkup(createElement(NfSaidaCard, { nota: n, papel, podeAdministrar: papel === 'aux_adm', onAtualizada: () => {} })))
 
-test('devolução: quem opera a NF vê Devolver NF na NF de produção autorizada há mais de 24h', () => {
+test('devolução: aux_adm vê Devolver NF na NF de produção autorizada há mais de 24h', () => {
   assert.match(cartaoDe('aux_adm', notaDeProducao()), /Devolver NF/)
 })
 
