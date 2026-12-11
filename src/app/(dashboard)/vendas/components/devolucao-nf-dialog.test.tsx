@@ -40,7 +40,7 @@ const original = { numero: '1234', serie: '1', data: '10/12/2026', cliente: 'Com
 const previaDaNota = (extra: Partial<Extract<Previa, { ok: true }>> = {}): Previa => ({ ok: true, original, campos, interestadual: false, ciclomotor: false, devolucoes: [], podeEmitir: null, ...extra })
 const devolucao = (extra: Record<string, unknown>) => ({
   id: 'dev-1', ambiente: 'Producao', status: 'Negada', motivoStatus: null, numero: null, serie: null, linkDanfe: null, linkXml: null,
-  criadoEm: agora, enviandoDesde: agora, podeDescartar: false, ...extra,
+  criadoEm: agora, enviandoDesde: agora, dataAutorizacao: null, podeDescartar: false, ...extra,
 })
 
 const montados: (() => Promise<void>)[] = []
@@ -367,4 +367,35 @@ test('autorizada sem link (devolução antiga): mostra o número e a série, sem
   assert.match(textoDaTela(), /Devolução NF 9001 · série 1/)
   assert.equal(linkDeBaixar('Baixar PDF (DANFE)'), undefined)
   assert.equal(linkDeBaixar('Baixar XML'), undefined)
+})
+
+test('formulário da primeira devolução: mostra o bloco NF original e o título Devolver NF', async () => {
+  await abrir(previaDaNota())
+  assert.match(textoDaTela(), /NF original/)
+  assert.match(textoDaTela(), /Devolver NF 1234/)
+})
+
+test('recusada: selo Não autorizada e a linha Nota Gateway com o status que a NG devolveu', async () => {
+  await abrir(previaDaNota({ devolucoes: [devolucao({ status: 'Denegada', motivoStatus: '301: Uso denegado' })] }))
+  assert.match(textoDaTela(), /Não autorizada/)
+  assert.match(textoDaTela(), /Nota Gateway: Denegada/)
+})
+
+test('recusada: Tentativa de com o início da tentativa no dia e hora de Brasília (23:30 de 11/12 é 02:30 de 12/12 em UTC)', async () => {
+  await abrir(previaDaNota({ devolucoes: [devolucao({ status: 'Negada', motivoStatus: '539: Duplicidade', enviandoDesde: '2026-12-12T02:30:00.000Z' })] }))
+  assert.match(textoDaTela(), /Tentativa de 11\/12 às 23:30/)
+})
+
+test('autorizada: selo Autorizada, Autorizada em no dia e hora de Brasília (23:30 de 11/12) e a linha Nota Gateway', async () => {
+  await abrir(previaDaNota({ devolucoes: [devolucao({ status: 'Autorizada', numero: '9001', serie: '1', dataAutorizacao: '2026-12-12T02:30:00.000Z' })] }))
+  const selo = [...document.querySelectorAll('span')].find(s => s.textContent === 'Autorizada')
+  assert.ok(selo, 'o selo Autorizada aparece')
+  assert.match(textoDaTela(), /Autorizada em 11\/12 às 23:30/)
+  assert.match(textoDaTela(), /Nota Gateway: Autorizada/)
+})
+
+test('descartada com novo formulário: o bloco NF original volta junto com o formulário', async () => {
+  await abrir(previaDaNota({ devolucoes: [devolucao({ status: 'Descartada', motivoStatus: 'Tentativa descartada: não chegou à Nota Gateway' })] }))
+  assert.match(textoDaTela(), /NF original/)
+  assert.ok(botao('Transmitir devolução'), 'o formulário para nova tentativa está na tela')
 })

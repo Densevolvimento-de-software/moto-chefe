@@ -7,7 +7,8 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { CAMPOS_DIFAL, JA_EXISTE_DEVOLUCAO, LIMITE_MOTIVO, validarCampos, validarMotivo, type CamposFiscaisTela } from '@/lib/notagateway/devolucao'
-import { ehDevolucaoViva, ehFinal, ehRecusada } from '@/lib/notagateway/status'
+import { diaEHoraBrt } from '@/lib/data-venda'
+import { CLASSE_BASE_DO_SELO, ehDevolucaoViva, ehFinal, ehRecusada, seloDoStatus } from '@/lib/notagateway/status'
 import { moeda } from '@/lib/moeda'
 import { consultarDevolucaoAction, descartarDevolucaoAction, previsualizarDevolucaoAction, transmitirDevolucaoAction, type DevolucaoResumo, type PreviaDevolucao } from '../devolucao-actions'
 import type { NotaResumo } from '../nfe-propria-actions'
@@ -48,6 +49,7 @@ export function DevolucaoNfDialog({ nota, onFechar }: { nota: NotaResumo; onFech
   const bloqueioDaAbertura = ok?.podeEmitir ?? null
   const bloqueio = resultado && bloqueioDaAbertura === JA_EXISTE_DEVOLUCAO && !ehDevolucaoViva(resultado.status) ? null : bloqueioDaAbertura
   const descartada = ultima?.status === 'Descartada'
+  const selo = seloDoStatus(ultima?.status ?? '')
   const mostraForm = !!form && !autorizada && !andamento && !envioIncerto
   const ocupado = enviando || agindo !== null
 
@@ -156,14 +158,26 @@ export function DevolucaoNfDialog({ nota, onFechar }: { nota: NotaResumo; onFech
 
             {recusada && (
               <div className="space-y-1 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className={`${CLASSE_BASE_DO_SELO} ${selo.classes}`}>{selo.rotulo}</span>
+                  <span className="text-xs text-muted-foreground">Nota Gateway: {ultima.status}</span>
+                </div>
                 <p className="font-medium text-destructive">A devolução não foi autorizada.</p>
                 <p className="text-xs text-destructive">{ultima.motivoStatus ?? 'Sem motivo informado.'}</p>
                 <p className="text-xs text-foreground">Corrija os campos e transmita de novo.</p>
+                <p className="text-xs text-muted-foreground">Tentativa de {diaEHoraBrt(ultima.enviandoDesde)}</p>
               </div>
             )}
             {autorizada && (
               <div className="space-y-2 rounded-md border border-success/30 bg-success/10 p-3 text-sm">
-                <p className="font-medium text-success">Devolução NF {ultima.numero} · série {ultima.serie}</p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className={`${CLASSE_BASE_DO_SELO} ${selo.classes}`}>{selo.rotulo}</span>
+                  <p className="font-medium text-success">Devolução NF {ultima.numero} · série {ultima.serie}</p>
+                </div>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                  {ultima.dataAutorizacao && <span>Autorizada em {diaEHoraBrt(ultima.dataAutorizacao)}</span>}
+                  <span>Nota Gateway: {ultima.status}</span>
+                </div>
                 <LinksDaNf linkDanfe={ultima.linkDanfe} linkXml={ultima.linkXml} rotuloDanfe="Baixar PDF (DANFE)" IconeDanfe={FileDown} classeExtra="sm:h-8 sm:w-auto" />
               </div>
             )}
