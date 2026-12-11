@@ -49,9 +49,10 @@ Toda moto está em uma loja ou num CD, e todo funcionário de loja pertence a um
 só.
 
 **CD** (centro de distribuição):
-Espaço do grupo, sem CNPJ, que recebe a entrada de motos e transfere para as lojas. Vendedor não
-reserva nem vende moto do CD, e não é lotado nele; mecânico e `aux_adm` podem ser. Quem cria é o
-`admin_geral` (ADR-0026, a construir).
+Espaço do grupo, sem CNPJ, que só recebe, monta e transfere motos. Ninguém reserva nem vende moto do
+CD, em nenhum papel: para vender, a moto vai antes para uma loja. Garantia, OS, caixa, despesa e
+peças ficam nas lojas. Qualquer papel pode ter o CD como loja no cadastro. Quem cria é o
+`admin_geral` (ADR-0026 e ADR-0030, a construir).
 _Evitar_: galpão, Galpão Matriz (é loja, e lá qualquer vendedor vende), depósito
 
 **Loja MotoChefe**:
