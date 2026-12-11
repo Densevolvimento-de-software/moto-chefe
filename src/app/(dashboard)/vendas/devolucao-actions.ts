@@ -11,8 +11,9 @@ import { diaBrt } from '@/lib/data-venda'
 import { notaSaidaDoUsuario } from '@/lib/nota-saida-do-usuario'
 import { complementoDeConfiguracao } from '@/lib/nf-saida-vendedor'
 import { acompanhar } from '@/lib/notagateway/acompanhar'
-import { ambienteDaNg, divergenciaDeAmbiente, ForaDaProducao, mensagemDeErroDaNg } from '@/lib/notagateway/ambiente'
+import { ambienteDaNg, divergenciaDeAmbiente } from '@/lib/notagateway/ambiente'
 import { configNotaGateway, consultarNfe, enviarNfe, NfeRecusada, type ConfigNotaGateway, type NfeConsultada } from '@/lib/notagateway/client'
+import { ERRO_GENERICO, fraseParaTela } from '@/lib/notagateway/erro-tela'
 import {
   camposIniciais, montarNfeDevolucao, payloadDaVenda, podeDevolver, validarCampos, validarMotivo,
   type CamposFiscaisTela, type NfeVendaPayload,
@@ -58,7 +59,6 @@ const NAO_ACHOU_NOTA = 'Nota não encontrada'
 const NAO_ACHOU_DEVOLUCAO = 'Devolução não encontrada'
 const JA_EXISTE = 'Já existe uma devolução desta nota'
 const SEM_DADOS_DA_VENDA = 'Esta NF não tem os dados da venda guardados (nota antiga ou importada): não dá para montar a devolução'
-const ERRO_GENERICO = 'Não foi possível concluir. Tente de novo.'
 
 async function exigirPapel(acao: string): Promise<Usuario> {
   const u = await getUsuarioLogado()
@@ -83,21 +83,8 @@ async function devolucaoDoUsuarioOuErro(usuario: Usuario, devolucaoId: unknown):
   return d
 }
 
-/** Começos das frases que o cliente da Nota Gateway monta só com as mensagens documentadas (client.ts); o resto do erro de lá pode ecoar dado interno. */
-const FRASES_DA_NG = ['Falha ao consultar a nota: ', 'Nota Gateway com erro interno (']
-
-/**
- * Só chega à tela o que é nosso (RecusaUsuario), a recusa da Nota Gateway (NfeRecusada), a frase de ambiente e as
- * frases documentadas do cliente. Qualquer outro erro (banco, pool, rede) vira a frase genérica, e o motivo vai ao log.
- */
 function erroParaTela(err: unknown, papel: string | null): string {
-  const conhecido = err instanceof RecusaUsuario || err instanceof ForaDaProducao || err instanceof NfeRecusada
-    || (err instanceof Error && FRASES_DA_NG.some(f => err.message.startsWith(f)))
-  if (!conhecido) {
-    console.error('[nf-devolucao]', motivoDoErro(err))
-    return ERRO_GENERICO
-  }
-  return mensagemDeErroDaNg(err, papel !== null && podeOperarNfSaida(papel))
+  return fraseParaTela(err, papel !== null && podeOperarNfSaida(papel), '[nf-devolucao]') ?? ERRO_GENERICO
 }
 
 async function configDoGrupo(grupoId: string, papel: string): Promise<ConfigNotaGateway> {
