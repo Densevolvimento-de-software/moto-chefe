@@ -93,6 +93,8 @@ test('NF autorizada no prazo com devolução Autorizada: cancelar recusa com a f
   const res = await actions.cancelarNfePropriaAction(f.notaId, 'devolvida')
   assert.deepEqual([res.ok, res.ok ? '' : res.error], [false, FRASE])
   assert.deepEqual(chamadas, [])
+  // A recusa devolve a nota marcada, para o cartão trocar o botão pela frase sem recarregar.
+  assert.equal(res.ok ? null : res.nota?.devolucaoViva, true)
   assert.deepEqual(await motivoGravado(f.notaId), [{ cancelamento_motivo: null, status: 'Autorizada' }])
 })
 
@@ -151,7 +153,8 @@ test('devolução viva de outra Conta não trava a NF desta; a Conta B não canc
 
   user = contaB.user
   assert.deepEqual(await actions.cancelarNfePropriaAction(notaA.notaId, 'venda desfeita'), { ok: false, error: 'Nota não encontrada' })
-  assert.deepEqual(await actions.cancelarNfePropriaAction(notaB.notaId, 'venda desfeita'), { ok: false, error: FRASE })
+  const recusaB = await actions.cancelarNfePropriaAction(notaB.notaId, 'venda desfeita')
+  assert.deepEqual([recusaB.ok, recusaB.ok ? '' : recusaB.error], [false, FRASE])
   assert.equal(chamadas.length, 0, 'a Conta B não chega à Nota Gateway')
   assert.deepEqual(await motivoGravado(notaA.notaId), [{ cancelamento_motivo: null, status: 'Autorizada' }])
   assert.deepEqual(await motivoGravado(notaB.notaId), [{ cancelamento_motivo: null, status: 'Autorizada' }])

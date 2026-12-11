@@ -989,9 +989,13 @@ const SEM_CANCELAMENTO: Record<Exclude<SituacaoCancelamento, 'disponivel'>, stri
   sem_data: 'Não deu para confirmar a data de autorização desta nota — consulte e tente de novo',
 }
 
-/** NF de venda com devolução viva da Conta não se cancela: recusa antes de qualquer chamada à Nota Gateway (#706). */
+/**
+ * NF de venda com devolução viva da Conta não se cancela: recusa antes de qualquer chamada à Nota Gateway (#706).
+ * Volta com a nota, como as outras recusas, para o cartão trocar o botão pela frase sem recarregar.
+ */
 async function recusaSeTemDevolucaoViva(usuario: Usuario, notaId: string): Promise<ResultadoTransmissao | null> {
-  return temDevolucaoViva(await devolucoesDaNota(db, usuario, notaId)) ? { ok: false, error: MENSAGEM_CANCELAMENTO_COM_DEVOLUCAO } : null
+  if (!temDevolucaoViva(await devolucoesDaNota(db, usuario, notaId))) return null
+  return { ok: false, error: MENSAGEM_CANCELAMENTO_COM_DEVOLUCAO, nota: await resumoDaNota(notaId) }
 }
 
 /**
