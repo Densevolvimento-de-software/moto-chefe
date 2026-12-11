@@ -17,6 +17,9 @@ export type OQueABaseFaz = {
   soOBasico: boolean
 }
 
+/** Rótulo do 'sem-nf' na tela de cargos: a NF do MOVA devolvida só vale onde a liberação está ligada (#713). */
+export const ROTULO_CANCELA_SEM_NF = 'sem NF; NF do MOVA devolvida, se liberado'
+
 // Lido das listas de papel que as telas e as actions consultam (aprovar, cancelar venda, caixa,
 // NF), para a descrição acompanhar a regra de papel. Não substitui as conferências de grupo e de
 // loja que essas actions fazem depois.
