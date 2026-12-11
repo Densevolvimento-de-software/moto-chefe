@@ -16,7 +16,7 @@ import { alterarTransferenciaEntreGrupos } from '@/lib/transferencia-grupos'
 import { count } from 'drizzle-orm'
 import { acao, RecusaUsuario, type ResultadoAction } from '@/lib/resultado-action'
 import { ehUuid } from '@/lib/uuid'
-import { cnpjTem14Digitos } from '@/lib/grupo-cnpj'
+import { cnpjTem14Digitos, ehCnpjEmOutroGrupo, FRASE_CNPJ_EM_OUTRO_GRUPO } from '@/lib/grupo-cnpj'
 import { LIMITE_SIGLA, normalizarSigla } from '@/lib/grupo-sigla'
 import {
   aplicarCredencialMp, conferirCredencialMp, credencialMpParaTela, DEPENDENCIAS_CREDENCIAL_MP,
@@ -125,6 +125,12 @@ function exigirSigla(dados: Pick<GrupoInput, 'sigla'>) {
   if ((normalizarSigla(dados.sigla)?.length ?? 0) > LIMITE_SIGLA) throw new RecusaUsuario(`A sigla tem no máximo ${LIMITE_SIGLA} caracteres.`)
 }
 
+// O banco recusa CNPJ que já está em outro grupo (0232): a frase vai para a tela; o resto do erro segue.
+function recusarSeCnpjRepetido(e: unknown): never {
+  if (ehCnpjEmOutroGrupo(e)) throw new RecusaUsuario(FRASE_CNPJ_EM_OUTRO_GRUPO)
+  throw e
+}
+
 // Sem o Mercado Pago: o campo só existe no Editar Grupo (decisão do Luis, #51).
 type NovoGrupoInput = Omit<GrupoInput, 'mpToken' | 'mpRemover'> & { contaId?: string | null }
 
@@ -151,7 +157,7 @@ async function gravarNovoGrupo(dados: NovoGrupoInput) {
       comarcaForo: dados.comarcaForo?.trim() || null,
       sigla: normalizarSigla(dados.sigla),
     }, dados.contaId || null)
-  })
+  }).catch(recusarSeCnpjRepetido)
   revalidatePath('/admin/grupos')
   revalidatePath('/', 'layout')
 }
@@ -200,7 +206,7 @@ async function editarGrupo(id: string, dados: GrupoInput) {
       sigla: normalizarSigla(dados.sigla),
     }).where(eq(grupos.id, id))
     await aplicarCredencialMp(tx, id, usuario.id, mp.plano)
-  })
+  }).catch(recusarSeCnpjRepetido)
   revalidatePath('/admin/grupos')
   revalidatePath('/', 'layout')
   return { aviso: mp.plano.acao === 'gravar' ? mp.plano.aviso : null }

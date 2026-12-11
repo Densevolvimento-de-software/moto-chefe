@@ -1,3 +1,5 @@
+import { indiceDeUnicidade } from '@/lib/erro-pg'
+
 // O agente local manda o CNPJ do grupo com a pontuação que está escrita no
 // próprio script ("57.113.017/0001-72"). Comparar isso como string exata com
 // `grupos.cnpj` faz o grupo inteiro deixar de funcionar se o cadastro tiver sido
@@ -19,4 +21,13 @@ export function cnpjTem14Digitos(cnpj: string): boolean {
 // Busca na Conta com dois candidatos é ambígua: sem dono certo, devolve nada.
 export function unicoOuNada<T>(linhas: readonly T[]): T | null {
   return linhas.length === 1 ? linhas[0] : null
+}
+
+// Frase da tela quando o banco recusa o CNPJ (0232). Não diz qual grupo já tem o CNPJ.
+export const FRASE_CNPJ_EM_OUTRO_GRUPO = 'Este CNPJ já está em outro grupo. Cada CNPJ fica em um grupo só.'
+
+const INDICE_CNPJ_UNICO = 'cnpjs_grupo_cnpj_unico'
+
+export function ehCnpjEmOutroGrupo(e: unknown): boolean {
+  return indiceDeUnicidade(e) === INDICE_CNPJ_UNICO
 }

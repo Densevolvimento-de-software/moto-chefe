@@ -6,9 +6,10 @@ import { after, before, beforeEach, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { cnpjDeTeste, semearContaBase, semearUsuario, type Base } from '@/test/semear-conta'
+import { cnpjDeTeste, semearContaBase, semearGrupo, semearUsuario, type Base } from '@/test/semear-conta'
 
 const CNPJ_VALIDO = '11111111000111'
+const FRASE_CNPJ_REPETIDO = 'Este CNPJ já está em outro grupo. Cada CNPJ fica em um grupo só.'
 const valor = <T,>(p: Promise<T>) => p.catch((e: Error) => ({ lancou: e.message }))
 
 const url = process.env.TEST_DATABASE_URL
@@ -476,4 +477,57 @@ test('sigla do grupo da Conta A: aux_adm e admin_socio da Conta B são recusados
     assert.deepEqual(await editar(a.grupoId, { sigla: 'XX' }), { ok: false, erro: 'Acesso restrito ao Admin Geral' })
   }
   assert.equal(await siglaDo(a.grupoId), 'AA')
+})
+
+// #626: o banco recusa CNPJ que já está em outro grupo (0232); a action devolve a frase, sem dizer de qual grupo.
+test('criar grupo com CNPJ de outro grupo: a frase volta como valor, e nem grupo nem Conta nova grava', async () => {
+  const a = await conta('A')
+  comoAdmin(a)
+  const nome = `MPCRED repetido ${randomUUID()}`
+  const cnpjDoOutro = (await dadosDoGrupo(a.grupoId)).cnpj
+  assert.deepEqual(await valor(acoes.criarGrupoAction({ nome, cnpj: cnpjDoOutro, ativo: true })), { ok: false, erro: FRASE_CNPJ_REPETIDO })
+  assert.deepEqual(await execRows(sql`select id from grupos where nome = ${nome}`), [])
+  assert.deepEqual(await execRows(sql`select id from contas where nome = ${nome}`), [])
+})
+
+test('a frase do CNPJ repetido é a mesma para a mesma Conta e para outra Conta', async () => {
+  const a = await conta('A')
+  const b = await conta('B')
+  const irmao = await semearGrupo(db, a.contaId, { prefixo: 'MPCRED', nome: `Irmao ${randomUUID()}`, cnpj: cnpjDeTeste() })
+  comoAdmin(a)
+  const cnpjDoIrmao = (await dadosDoGrupo(irmao.grupoId)).cnpj
+  assert.deepEqual(await valor(acoes.criarGrupoAction({ nome: `Novo ${randomUUID()}`, cnpj: cnpjDoIrmao, ativo: true, contaId: a.contaId })),
+    { ok: false, erro: FRASE_CNPJ_REPETIDO })
+  assert.deepEqual(await valor(acoes.criarGrupoAction({ nome: `Novo ${randomUUID()}`, cnpj: cnpjDoIrmao, ativo: true, contaId: b.contaId })),
+    { ok: false, erro: FRASE_CNPJ_REPETIDO })
+})
+
+test('editar grupo com CNPJ de outro grupo: a frase volta, e o grupo mantém nome e CNPJ', async () => {
+  const a = await conta('A')
+  const b = await conta('B')
+  comoAdmin(a)
+  const antes = await dadosDoGrupo(a.grupoId)
+  const r = await valor(acoes.editarGrupoAction(a.grupoId, { nome: 'Nome que não grava', cnpj: (await dadosDoGrupo(b.grupoId)).cnpj, ativo: true }))
+  assert.deepEqual(r, { ok: false, erro: FRASE_CNPJ_REPETIDO })
+  assert.deepEqual(await dadosDoGrupo(a.grupoId), antes)
+})
+
+test('editar grupo com CNPJ livre grava o novo CNPJ', async () => {
+  const a = await conta('A')
+  comoAdmin(a)
+  const novo = cnpjDeTeste()
+  assert.deepEqual(await valor(acoes.editarGrupoAction(a.grupoId, { nome: 'Nome livre', cnpj: novo, ativo: true })), { ok: true, dados: { aviso: null } })
+  assert.equal((await dadosDoGrupo(a.grupoId)).cnpj, novo)
+})
+
+test('pedido forjado: aux_adm e admin_socio da Conta B não trocam o CNPJ do grupo da Conta A', async () => {
+  const a = await conta('A')
+  const b = await conta('B')
+  const antes = await dadosDoGrupo(a.grupoId)
+  for (const papel of ['aux_adm', 'admin_socio']) {
+    sessao = { id: b.auxId, papel }
+    assert.deepEqual(await valor(acoes.editarGrupoAction(a.grupoId, { nome: antes.nome, cnpj: cnpjDeTeste(), ativo: true })),
+      { ok: false, erro: 'Acesso restrito ao Admin Geral' })
+  }
+  assert.deepEqual(await dadosDoGrupo(a.grupoId), antes)
 })
