@@ -22,6 +22,21 @@ test('logo jpeg válida sai como <img>', () => {
   assert.equal(cabecalhoLogoContrato(JPEG).includes(`<img src="${JPEG}"`), true)
 })
 
+const PREFIXO_PNG = 'data:image/png;base64,'
+const TETO_CARACTERES = 200 * 1024
+
+test('logo de até 200 KB de data URI sai como <img>', () => {
+  const payload = 'A'.repeat(Math.floor((TETO_CARACTERES - PREFIXO_PNG.length) / 4) * 4)
+  const logo = PREFIXO_PNG + payload
+  assert.ok(logo.length <= TETO_CARACTERES)
+  assert.equal(cabecalhoLogoContrato(logo).includes('<img'), true)
+})
+
+test('logo acima de 200 KB de data URI, base64 válido, não gera <img>', () => {
+  const logo = PREFIXO_PNG + 'A'.repeat(TETO_CARACTERES)
+  assert.equal(cabecalhoLogoContrato(logo), '')
+})
+
 for (const [nome, valor] of [
   ['nula', null],
   ['vazia', ''],
