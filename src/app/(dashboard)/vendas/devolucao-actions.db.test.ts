@@ -475,6 +475,20 @@ test('log: o descarte e a primeira consulta que acha Autorizada ganham linha; co
   assert.equal(rg.posts.length, 1)
 })
 
+test('devolução que fica Enviando e é autorizada depois pela consulta: o PDF e o XML (linkDownloadXml da NG) voltam e ficam gravados (#706 C9)', async () => {
+  const f = await cenario()
+  logado(f.admId)
+  const r = rede(f, { post: 500 })
+  await devolver(f.notaId)
+  const [d] = await linhasDaNota(f.notaId)
+  assert.deepEqual([d.status, d.link_danfe, d.link_xml], ['Enviando', null, null])
+  r.enviados.add(d.id_externo)
+  const consultada = await actions.consultarDevolucaoAction(d.id)
+  assert.deepEqual(consultada.ok ? [consultada.devolucao.linkDanfe, consultada.devolucao.linkXml] : [], ['https://exemplo.invalid/danfe.pdf', 'https://exemplo.invalid/xml'])
+  const [linha] = await linhasDaNota(f.notaId)
+  assert.deepEqual([linha.status, linha.link_danfe, linha.link_xml], ['Autorizada', 'https://exemplo.invalid/danfe.pdf', 'https://exemplo.invalid/xml'])
+})
+
 test('devolução autorizada pelo acompanhamento do envio: o PDF e o XML (linkDownloadXml da NG) saem gravados, sem consultar (#706 C9)', async () => {
   const f = await cenario()
   logado(f.admId)
