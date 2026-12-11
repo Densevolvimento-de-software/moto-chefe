@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { configDaNotaExistente } from './emissor-da-nota'
 import type { ConfigNotaGateway } from './client'
+import { RecusaUsuario } from '@/lib/resultado-action'
 
 const cfg = (empresaId: string): ConfigNotaGateway => ({ token: 't', empresaId, ambiente: 'Producao' })
 const emissor = { grupoId: 'entrada', cfg: cfg('E') }
@@ -25,5 +26,8 @@ test('grupo da nota sem config: recusa com o aviso de quem pode configurar, sem 
 })
 
 test('NF anterior por outro CNPJ sem configuração: a frase de consultar a nota vai à tela', async () => {
-  await assert.rejects(configDaNotaExistente('outro', emissor, async () => null, ADMIN), /Esta venda tem uma NF anterior por outro CNPJ da Conta, sem emissão configurada para consultá-la\. Veja Admin/)
+  await assert.rejects(
+    configDaNotaExistente('outro', emissor, async () => null, ADMIN),
+    (e: unknown) => e instanceof RecusaUsuario && /Esta venda tem uma NF anterior por outro CNPJ da Conta, sem emissão configurada para consultá-la\. Veja Admin/.test(e.message),
+  )
 })
