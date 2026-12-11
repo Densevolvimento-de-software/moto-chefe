@@ -137,39 +137,55 @@ async function cenario(): Promise<Cenario> {
   return { ...base, suffix, empresa, motoId, saleId, vendedorId, operadorId }
 }
 
-/** Nota Gateway mockada na fronteira: registra o que o MOVA enviaria; a consulta só acha o id já enviado. */
+/**
+ * Nota Gateway mockada na fronteira: registra o que o MOVA enviaria; a consulta só acha o id já enviado. As flags da
+ * rede valem na chamada seguinte: `caida` (toda chamada falha, sem rede), `enviosCaidos` (só o envio), `achaTudo`
+ * (a consulta acha id livre sempre), `semUf` (a empresa volta sem UF). `chamadas` conta o que chegou a ela.
+ */
 function network(recusa?: { status: number; corpo: string }, aoConsultarIdLivre?: () => Promise<void>) {
-  const payloads: { id: string; cliente?: { inscricaoEstadual?: string }; informacoesAdicionais?: string }[] = []
-  const empresas: string[] = []
+  const rede = {
+    payloads: [] as { id: string; cliente?: { inscricaoEstadual?: string }; informacoesAdicionais?: string }[],
+    empresas: [] as string[],
+    consultas: [] as string[],
+    chamadas: 0,
+    caida: false,
+    enviosCaidos: false,
+    achaTudo: false,
+    semUf: false,
+  }
   const enviados = new Set<string>()
-  const consultas: string[] = []
   // Corrida simulada: roda uma vez, na primeira consulta de id ainda não enviado (a ação confere o número livre antes de gravar).
   let pendente = aoConsultarIdLivre
   mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit) => {
+    rede.chamadas++
     const endereco = new URL(String(input))
     assert.equal(endereco.origin, 'https://api.notagateway.com.br')
     const method = init?.method ?? 'GET'
+    if (rede.caida || (method === 'POST' && rede.enviosCaidos)) throw new TypeError('fetch failed')
     if (method === 'POST' && /^\/v2\/empresas\/[^/]+\/nf-e$/.test(endereco.pathname)) {
       const corpo = JSON.parse(String(init?.body))
       enviados.add(corpo.id)
-      payloads.push(corpo)
-      empresas.push(endereco.pathname.split('/')[3])
+      rede.payloads.push(corpo)
+      rede.empresas.push(endereco.pathname.split('/')[3])
       if (recusa) return new Response(recusa.corpo, { status: recusa.status })
       return new Response(null, { status: 202 })
     }
     const consulta = /^\/v2\/empresas\/[^/]+\/nf-e\/([^/]+)$/.exec(endereco.pathname)
     if (method === 'GET' && consulta) {
-      consultas.push(decodeURIComponent(consulta[1]))
-      if (!enviados.has(decodeURIComponent(consulta[1]))) {
+      const id = decodeURIComponent(consulta[1])
+      rede.consultas.push(id)
+      if (!rede.achaTudo && !enviados.has(id)) {
         if (pendente) { const corrida = pendente; pendente = undefined; await corrida() }
         return Response.json([{ codigo: 'NFe0001' }], { status: 400 })
       }
       return Response.json({ status: 'Autorizada', numero: '9001', serie: '1', motivoStatus: null, dataAutorizacao: '2026-12-04T12:00:00Z', linkDanfe: 'https://exemplo.invalid/danfe.pdf' })
     }
-    if (method === 'GET' && /^\/v2\/empresas\/[^/]+$/.test(endereco.pathname)) return Response.json({ endereco: { uf: 'MG' } })
+    if (method === 'GET' && /^\/v2\/empresas\/[^/]+$/.test(endereco.pathname)) {
+      return Response.json({ endereco: rede.semUf ? {} : { uf: 'MG' } })
+    }
     throw new Error('Requisição externa não prevista no teste')
   })
-  return { payloads, empresas, consultas }
+  return rede
 }
 
 const emitir = (motoId: string) => actions.transmitirNfePropriaAction(motoId, null, undefined, null, null, null)
@@ -1335,14 +1351,6 @@ test('#536 vendedor sem a permissão de NF: transmitir e prévia recusam com a m
 })
 
 const FICHA_DE_TESTE = { xProd: 'DESCRICAO FISCAL TESTE', ncm: '87116000', cest: '', unidade: 'UN', origem: '0' }
-/** Nota Gateway que devolve a empresa sem UF; qualquer outra chamada externa falha o teste. */
-function redeSemUf() {
-  mock.method(globalThis, 'fetch', async (input: string | URL | Request) => {
-    if (/\/v2\/empresas\/[^/]+$/.test(new URL(String(input)).pathname)) return Response.json({ endereco: {} })
-    throw new Error('Requisição externa não prevista no teste')
-  })
-}
-
 test('consultar NF com a configuração do grupo apagada: recebe a frase da configuração com o pedido à administração, e nada muda', async () => {
   const f = await cenario()
   await ligarChave(f.grupoId)
@@ -1404,8 +1412,10 @@ test('empresa na Nota Gateway sem UF: a prévia recebe a frase da empresa, e nad
   const f = await cenario()
   await ligarChave(f.grupoId)
   logado(f.operadorId)
-  redeSemUf()
+  const rede = network()
+  rede.semUf = true
   assert.equal(erroDe(await actions.previsualizarNfePropriaAction(f.motoId)), 'A empresa na Nota Gateway está sem UF no endereço')
+  assert.equal(rede.payloads.length, 0)
 })
 
 test('reenvio com a nota recusada mudada antes da gravação: gravarEnvio recusa com a frase de atualizar a tela, e não grava linha', async () => {
@@ -1420,38 +1430,13 @@ test('reenvio com a nota recusada mudada antes da gravação: gravarEnvio recusa
 
 const GENERICA = 'Não foi possível concluir. Tente de novo.'
 const FRASE_DE_ID_FORJADO = 'Moto não encontrada'
-/** Nota Gateway que acha só o que foi enviado. `caida` faz toda chamada falhar, como sem rede; `enviosCaidos`, só o envio; `achaTudo`, a consulta sempre acha id livre. `chamadas` conta o que chegou a ela. */
-function redeNg() {
-  const rede = { caida: false, enviosCaidos: false, achaTudo: false, chamadas: 0 }
-  const enviados = new Set<string>()
-  mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit) => {
-    rede.chamadas++
-    const endereco = new URL(String(input))
-    const method = init?.method ?? 'GET'
-    if (rede.caida || (method === 'POST' && rede.enviosCaidos)) throw new TypeError('fetch failed')
-    if (method === 'POST' && /^\/v2\/empresas\/[^/]+\/nf-e$/.test(endereco.pathname)) {
-      enviados.add(JSON.parse(String(init?.body)).id)
-      return new Response(null, { status: 202 })
-    }
-    const consulta = /^\/v2\/empresas\/[^/]+\/nf-e\/([^/]+)$/.exec(endereco.pathname)
-    if (method === 'GET' && consulta) {
-      if (rede.achaTudo || enviados.has(decodeURIComponent(consulta[1]))) {
-        return Response.json({ status: 'Autorizada', numero: '9001', serie: '1', motivoStatus: null, dataAutorizacao: '2026-12-04T12:00:00Z', linkDanfe: 'https://exemplo.invalid/danfe.pdf' })
-      }
-      return Response.json([{ codigo: 'NFe0001' }], { status: 400 })
-    }
-    if (method === 'GET' && /^\/v2\/empresas\/[^/]+$/.test(endereco.pathname)) return Response.json({ endereco: { uf: 'MG' } })
-    throw new Error('Requisição externa não prevista no teste')
-  })
-  return rede
-}
 const foiAoLog = (erros: unknown[][], causa: string) => erros.some(args => args.some(a => String(a).includes(causa)))
 
 test('consultar NF com a rede caída: a tela recebe a frase genérica, e a causa vai ao log', async () => {
   const f = await cenario()
   await ligarChave(f.grupoId)
   logado(f.vendedorId)
-  const rede = redeNg()
+  const rede = network()
   assert.equal((await emitir(f.motoId)).ok, true)
   rede.caida = true
   const erros = capturarErros()
@@ -1463,7 +1448,7 @@ test('transmitir com a rede caindo no envio: a tela recebe a frase genérica, a 
   const f = await cenario()
   await ligarChave(f.grupoId)
   logado(f.vendedorId)
-  const rede = redeNg()
+  const rede = network()
   rede.enviosCaidos = true
   const erros = capturarErros()
   assert.equal(erroDe(await emitir(f.motoId)), GENERICA)
@@ -1476,7 +1461,7 @@ test('prévia com a rede caída ao ler a empresa na Nota Gateway: a tela recebe 
   const f = await cenario()
   await ligarChave(f.grupoId)
   logado(f.operadorId)
-  const rede = redeNg()
+  const rede = network()
   rede.caida = true
   const erros = capturarErros()
   assert.equal(erroDe(await actions.previsualizarNfePropriaAction(f.motoId)), GENERICA)
@@ -1487,7 +1472,7 @@ test('descartar tentativa com a rede caída na reconsulta: a frase genérica, a 
   const f = await cenario()
   await ligarChave(f.grupoId)
   logado(f.vendedorId)
-  const rede = redeNg()
+  const rede = network()
   rede.enviosCaidos = true
   await emitir(f.motoId)
   const notaId = await notaDaVenda(f.saleId)
@@ -1520,7 +1505,7 @@ test('sem número de controle livre em 50 tentativas: a tela recebe a frase gen�
   const f = await cenario()
   await ligarChave(f.grupoId)
   logado(f.vendedorId)
-  const rede = redeNg()
+  const rede = network()
   rede.achaTudo = true
   const erros = capturarErros()
   const r = await emitir(f.motoId)
@@ -1535,7 +1520,7 @@ test('moto com id que não é UUID recebe a mesma frase da moto de outra Conta, 
   const g = await cenario()
   await ligarChave(f.grupoId)
   logado(f.operadorId)
-  const rede = redeNg()
+  const rede = network()
   for (const id of ['nao-e-um-uuid', naoExiste, g.motoId]) {
     assert.equal(erroDe(await actions.previsualizarNfePropriaAction(id)), SEM_VENDA, `prévia: ${id}`)
     assert.equal(erroDe(await actions.transmitirNfePropriaAction(id, null, undefined, null, null, null)), SEM_VENDA, `transmitir: ${id}`)
@@ -1551,7 +1536,7 @@ test('nota de outra Conta com a rede caída, e id de nota que não é UUID: a Co
   const g = await cenario()
   await ligarChave(f.grupoId)
   logado(f.vendedorId)
-  const rede = redeNg()
+  const rede = network()
   assert.equal((await emitir(f.motoId)).ok, true)
   const notaDeA = await notaDaVenda(f.saleId)
   rede.caida = true
