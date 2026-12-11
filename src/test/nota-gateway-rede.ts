@@ -6,9 +6,11 @@ import assert from 'node:assert/strict'
  * rede valem na chamada seguinte: `caida` (toda chamada falha, sem rede), `enviosCaidos` (só o envio), `achaTudo`
  * (a consulta acha id livre sempre), `semUf` (a empresa volta sem UF). `chamadas` conta o que chegou a ela.
  */
-export function network(recusa?: { status: number; corpo: string }, aoConsultarIdLivre?: () => Promise<void>) {
+export function network<P = { id: string; cliente?: { inscricaoEstadual?: string }; informacoesAdicionais?: string }>(
+  recusa?: { status: number; corpo: string }, aoConsultarIdLivre?: () => Promise<void>,
+) {
   const rede = {
-    payloads: [] as { id: string; cliente?: { inscricaoEstadual?: string }; informacoesAdicionais?: string }[],
+    payloads: [] as P[],
     empresas: [] as string[],
     consultas: [] as string[],
     chamadas: 0,
