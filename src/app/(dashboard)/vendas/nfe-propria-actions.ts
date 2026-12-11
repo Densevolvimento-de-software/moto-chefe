@@ -1116,11 +1116,12 @@ async function pedirCancelamento(usuario: Usuario, carregada: NotaCarregada, reg
     // Pedido recusado ou sem resposta: a consulta diz em que pé a nota ficou
     // (a nota que já estava cancelada, por exemplo, volta como Cancelada).
     const n = await reconsultar(carregada).catch(() => null)
+    // A NG mostra o cancelamento: a marca tem o mesmo nome, então não se desfaz o que a consulta já gravou.
+    const ngMostraCancelamento = !!n && (n.status === 'Cancelada' || emCancelamento(n.status))
     // A 4xx é a NG dizendo não: a marca sai, com ou sem a consulta. Em 5xx ou rede a NG pode ter aceito, então a marca fica para a consulta.
-    if (err instanceof CancelamentoRecusado) await desfazerMarca(usuario, r.id, statusAntes)
+    if (err instanceof CancelamentoRecusado && !ngMostraCancelamento) await desfazerMarca(usuario, r.id, statusAntes)
     const atual = await resumoDaNota(r.id)
-    // A marca também conta como em cancelamento: sem a NG mostrar o cancelamento, ela não confirma nada.
-    if (n && atual.status !== MARCA_DO_CANCELAMENTO && (atual.status === 'Cancelada' || emCancelamento(atual.status))) {
+    if (ngMostraCancelamento) {
       await registrar(atual.status)
       return { ok: true, nota: atual }
     }

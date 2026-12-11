@@ -262,6 +262,18 @@ test('Nota Gateway recusa o pedido (4xx) e a consulta falha: a NF não fica pres
   assert.equal(await statusDaNota(f.notaId), 'Autorizada')
 })
 
+test('Nota Gateway recusa o pedido (4xx) e a consulta mostra SolicitandoCancelamento: a NF fica com o status que a NG mostrou, sem desfazer a marca (#720 A)', async () => {
+  const conta = await contaComOperador()
+  const f = await notaComDevolucoes(conta, 'Homologacao', 0)
+  user = conta.user
+  const ng = redeNg()
+  ng.apagar = 400
+  ng.consulta = 'SolicitandoCancelamento'
+  const res = await actions.cancelarNfePropriaAction(f.notaId, 'venda desfeita')
+  assert.equal(res.ok, true, JSON.stringify(res))
+  assert.equal(await statusDaNota(f.notaId), 'SolicitandoCancelamento')
+})
+
 test('falha de rede (5xx) depois da marca e a consulta falha: a NF fica em cancelamento, e a consulta que mostra o cancelamento a resolve (#720 C3)', async () => {
   const conta = await contaComOperador()
   const f = await notaComDevolucoes(conta, 'Homologacao', 0)
