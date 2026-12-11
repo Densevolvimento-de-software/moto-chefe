@@ -30,7 +30,7 @@ import { podeConfigurarFiscal, podeOperarNfSaida } from './papeis-nf-saida'
 import { condicoesDeNfVivaDeProducao, filtroDeNfDaConta, notasDaVendaOnde } from '@/lib/notagateway/nf-viva'
 import { devolucoesDaNota, devolucoesDaTravaDaVenda } from '@/lib/notagateway/devolucao-banco'
 import { indiceDeUnicidade } from '@/lib/erro-pg'
-import { devolucaoLiberadora, nfDaVendaEhDevolvida, cancelamentoConcluido, efeitoNaVenda, ehRecusada, emCancelamento, recusaParaAbrir, limiteCancelamento, MENSAGEM_CANCELAMENTO_COM_DEVOLUCAO, MINUTOS_PARA_DESCARTAR, motivoDoStatus, normalizarContador, podeCancelarExtemporaneo, podeDescartarTentativa, situacaoCancelamento, temDevolucaoViva, travaDoCancelamentoDaVenda, type SituacaoCancelamento, type TravaDoCancelamento } from '@/lib/notagateway/status'
+import { devolucaoLiberadora, nfDaVendaEhDevolvida, cancelamentoConcluido, efeitoNaVenda, ehRecusada, emCancelamento, recusaParaAbrir, limiteCancelamento, MARCA_DO_CANCELAMENTO, MENSAGEM_CANCELAMENTO_COM_DEVOLUCAO, MINUTOS_PARA_DESCARTAR, motivoDoStatus, motivoQueImpedeMarcar, normalizarContador, podeDescartarTentativa, statusQueFica, temDevolucaoViva, travaDoCancelamentoDaVenda, type RecusaDoCancelamento, type SituacaoCancelamento, type TravaDoCancelamento } from '@/lib/notagateway/status'
 import { anoBrt, diaEHoraBrt } from '@/lib/data-venda'
 import { acompanhar } from '@/lib/notagateway/acompanhar'
 import { divergenciaDeAmbiente, mensagemDeErroDaNg } from '@/lib/notagateway/ambiente'
@@ -653,13 +653,18 @@ async function desfazerFaturamento(tx: Tx, vendaId: string, motoId: string, nume
  * cancelada na SEFAZ desfaz o faturamento, na mesma transação: a nota nunca
  * fica num status final com a venda pela metade.
  */
-async function aplicarRetorno(notaId: string, n: NfeConsultada, ambiente: string, vendaId: string, motoId: string) {
+async function aplicarRetorno(notaId: string, n: NfeConsultada, ambiente: string, vendaId: string, motoId: string, pedido?: { statusAntes: string; em: Date }) {
   const mexeuNaVenda = await db.transaction(async tx => {
-    const [antes] = await tx.select({ status: notasFiscaisSaida.status, numero: notasFiscaisSaida.numero, dataAutorizacao: notasFiscaisSaida.dataAutorizacao })
-      .from(notasFiscaisSaida).where(eq(notasFiscaisSaida.id, notaId)).limit(1)
+    // Trava a NF: sem ela, a consulta leria o status de antes e apagaria a marca que o pedido grava no meio (#720).
+    const [antes] = await tx.select({
+      status: notasFiscaisSaida.status, numero: notasFiscaisSaida.numero, dataAutorizacao: notasFiscaisSaida.dataAutorizacao,
+      cancelamentoEm: notasFiscaisSaida.cancelamentoEm,
+    }).from(notasFiscaisSaida).where(eq(notasFiscaisSaida.id, notaId)).limit(1).for('update')
+    // Com a marca, a NG ainda pode dizer o estado de antes do pedido: a marca só sai quando ela mostra o cancelamento (#720).
+    const status = antes?.status === MARCA_DO_CANCELAMENTO ? statusQueFica(n, antes.cancelamentoEm ?? null, new Date(), pedido) : n.status
 
     await tx.update(notasFiscaisSaida).set({
-      status: n.status,
+      status,
       motivoStatus: motivoDoStatus(n),
       numero: n.numero, serie: n.serie, chave: n.chave, protocolo: n.protocolo,
       linkDanfe: n.linkDanfe, linkXml: n.linkXml,
@@ -669,7 +674,7 @@ async function aplicarRetorno(notaId: string, n: NfeConsultada, ambiente: string
     }).where(eq(notasFiscaisSaida.id, notaId))
 
     const dataAutorizacao = n.dataAutorizacao ?? antes?.dataAutorizacao?.toISOString() ?? null
-    const efeito = efeitoNaVenda(antes?.status ?? null, { status: n.status, ambiente, dataAutorizacao })
+    const efeito = efeitoNaVenda(antes?.status ?? null, { status, ambiente, dataAutorizacao })
     if (efeito === 'faturar' && n.numero) {
       // O mesmo efeito do "Confirmar NF" manual: número na venda, moto vendida.
       await tx.update(vendas).set({ notaFiscalSaida: n.numero }).where(eq(vendas.id, vendaId))
@@ -1015,8 +1020,52 @@ const SEM_CANCELAMENTO: Record<Exclude<SituacaoCancelamento, 'disponivel'>, stri
   sem_data: 'Não deu para confirmar a data de autorização desta nota — consulte e tente de novo',
 }
 
+type RegistroDoPedido = { motivo: string; por: string; contador: string | null }
+
+const PEDIDO_ENVIADO = 'Pedido de cancelamento enviado. A NF fica em cancelamento até a consulta confirmar.'
+
+/** Frase de cada recusa do pedido (#706 para a devolução viva, #720 para a marca). */
+const RECUSA_DO_CANCELAMENTO: Record<RecusaDoCancelamento, string> = {
+  devolucao_viva: MENSAGEM_CANCELAMENTO_COM_DEVOLUCAO,
+  extemporaneo: 'Só nota de produção autorizada, depois do prazo de 24h, cancela por pedido extemporâneo',
+  ...SEM_CANCELAMENTO,
+}
+
+/** Tira a marca, só se ela ainda está na NF: a consulta que chegou antes já pode ter gravado outro status (#720). */
+async function desfazerMarca(usuario: Usuario, notaId: string, statusAntes: string) {
+  await db.update(notasFiscaisSaida).set({ status: statusAntes, atualizadoEm: sql`now()` as unknown as Date })
+    .where(and(eq(notasFiscaisSaida.id, notaId), eq(notasFiscaisSaida.status, MARCA_DO_CANCELAMENTO), filtroDeNfDaConta(usuario)))
+}
+
 /**
- * NF de venda com devolução viva da Conta não se cancela: recusa antes de qualquer chamada à Nota Gateway (#706).
+ * A marca do pedido de cancelamento (#720). Sob o FOR UPDATE da NF, confere a devolução viva e a situação com o que o banco
+ * tem agora, e grava `SolicitandoCancelamento` junto do motivo. A devolução que entrar depois espera a trava e vê a marca;
+ * a que já gravou aparece aqui e recusa o pedido. O commit sai antes do DELETE, que fica fora desta transação.
+ */
+async function marcarCancelamento(usuario: Usuario, notaId: string, registro: RegistroDoPedido, extemporaneo: boolean): Promise<{ ok: true; statusAntes: string } | { ok: false; error: string }> {
+  return db.transaction(async tx => {
+    const [nota] = await tx.select({ status: notasFiscaisSaida.status, ambiente: notasFiscaisSaida.ambiente, dataAutorizacao: notasFiscaisSaida.dataAutorizacao })
+      .from(notasFiscaisSaida).where(and(eq(notasFiscaisSaida.id, notaId), filtroDeNfDaConta(usuario))).for('update')
+    if (!nota) return { ok: false, error: 'Nota não encontrada' }
+    const recusa = motivoQueImpedeMarcar(
+      { status: nota.status, ambiente: nota.ambiente, dataAutorizacao: nota.dataAutorizacao?.toISOString() ?? null },
+      await devolucoesDaNota(tx, usuario, notaId), extemporaneo, new Date(),
+    )
+    if (recusa) return { ok: false, error: RECUSA_DO_CANCELAMENTO[recusa] }
+    await tx.update(notasFiscaisSaida).set({
+      status: MARCA_DO_CANCELAMENTO,
+      cancelamentoMotivo: registro.motivo,
+      cancelamentoPor: registro.por,
+      cancelamentoContador: registro.contador,
+      cancelamentoEm: sql`now()` as unknown as Date,
+      atualizadoEm: sql`now()` as unknown as Date,
+    }).where(and(eq(notasFiscaisSaida.id, notaId), filtroDeNfDaConta(usuario)))
+    return { ok: true, statusAntes: nota.status }
+  })
+}
+
+/**
+ * NF de venda com devolução viva da Conta não se cancela: recusa antes de qualquer chamada à Nota Gateway, nem a consulta (#706).
  * Volta com a nota, como as outras recusas, para o cartão trocar o botão pela frase sem recarregar.
  */
 async function recusaSeTemDevolucaoViva(usuario: Usuario, notaId: string): Promise<ResultadoTransmissao | null> {
@@ -1042,39 +1091,24 @@ export async function cancelarNfePropriaAction(notaId: string, motivo: string): 
     if (recusa) return recusa
     const divergencia = divergenciaDeAmbiente(r.ambiente, cfg.ambiente, 'cancelá-la')
     if (divergencia) return { ok: false, error: divergencia }
+    // Nota de antes de a data ser gravada: a consulta traz e grava antes da trava (a Nota Gateway não entra na transação).
+    if (!r.dataAutorizacao) await reconsultar(carregada)
 
-    let nota = { status: r.status, dataAutorizacao: r.dataAutorizacao?.toISOString() ?? null }
-    if (!nota.dataAutorizacao) {
-      // Nota de antes de a data ser gravada: a consulta traz e grava.
-      const n = await reconsultar(carregada)
-      if (n) nota = { status: n.status, dataAutorizacao: n.dataAutorizacao }
-    }
-    const situacao = situacaoCancelamento(nota, new Date())
-    if (situacao !== 'disponivel') return { ok: false, error: SEM_CANCELAMENTO[situacao], nota: await resumoDaNota(r.id) }
-
-    return await pedirCancelamento(carregada, nota.status, { motivo: texto, por: usuario.id, contador: null })
+    return await pedirCancelamento(usuario, carregada, { motivo: texto, por: usuario.id, contador: null }, false)
   } catch (err) {
     return { ok: false, error: (err as Error).message }
   }
 }
 
 /**
- * Grava quem pediu e por quê, manda o DELETE e acompanha até a SEFAZ responder.
+ * Marca a NF (#720), manda o DELETE e acompanha até a SEFAZ responder.
  * Recusa da SEFAZ volta com ok: o card da nota mostra o motivo.
  */
-async function pedirCancelamento(
-  carregada: NotaCarregada,
-  statusAntes: string,
-  registro: { motivo: string; por: string; contador: string | null },
-): Promise<ResultadoTransmissao> {
+async function pedirCancelamento(usuario: Usuario, carregada: NotaCarregada, registro: RegistroDoPedido, extemporaneo: boolean): Promise<ResultadoTransmissao> {
   const { r, cfg } = carregada
-  await db.update(notasFiscaisSaida).set({
-    cancelamentoMotivo: registro.motivo,
-    cancelamentoPor: registro.por,
-    cancelamentoContador: registro.contador,
-    cancelamentoEm: sql`now()` as unknown as Date,
-    atualizadoEm: sql`now()` as unknown as Date,
-  }).where(eq(notasFiscaisSaida.id, r.id))
+  const marca = await marcarCancelamento(usuario, r.id, registro, extemporaneo)
+  if (!marca.ok) return { ok: false, error: marca.error, nota: await resumoDaNota(r.id) }
+  const statusAntes = marca.statusAntes
   // Só depois de a Nota Gateway aceitar o pedido (cancelada ou em cancelamento).
   const registrar = (status: string) => registrarAcaoSensivelSemFalhar({
     tipo: 'nf_cancelada', usuarioId: registro.por, grupoId: r.grupoId,
@@ -1087,23 +1121,31 @@ async function pedirCancelamento(
   } catch (err) {
     // Pedido recusado ou sem resposta: a consulta diz em que pé a nota ficou
     // (a nota que já estava cancelada, por exemplo, volta como Cancelada).
-    await reconsultar(carregada).catch(() => null)
+    const n = await reconsultar(carregada).catch(() => null)
+    // A NG mostra o cancelamento: a marca tem o mesmo nome, então não se desfaz o que a consulta já gravou.
+    const ngMostraCancelamento = !!n && (n.status === 'Cancelada' || emCancelamento(n.status))
+    // A 4xx é a NG dizendo não: a marca sai, com ou sem a consulta. Em 5xx ou rede a NG pode ter aceito, então a marca fica para a consulta.
+    if (err instanceof CancelamentoRecusado && !ngMostraCancelamento) await desfazerMarca(usuario, r.id, statusAntes)
     const atual = await resumoDaNota(r.id)
-    if (atual.status === 'Cancelada' || emCancelamento(atual.status)) {
+    if (ngMostraCancelamento) {
       await registrar(atual.status)
       return { ok: true, nota: atual }
     }
+    const naoConfirmado = `Não deu para confirmar o pedido de cancelamento (${(err as Error).message})`
     const msg = err instanceof CancelamentoRecusado
       ? `A Nota Gateway não aceitou o pedido: ${err.message}`
-      : `Não deu para confirmar o pedido de cancelamento (${(err as Error).message}) — consulte e, se a nota continuar autorizada, peça de novo`
+      : atual.status === MARCA_DO_CANCELAMENTO
+        ? `${naoConfirmado} — a NF fica em cancelamento até a consulta confirmar`
+        : `${naoConfirmado} — consulte e, se a nota continuar autorizada, peça de novo`
     return { ok: false, error: msg, nota: atual }
   }
 
   const n = await acompanhar(cfg, r.idExterno, 8, c => cancelamentoConcluido(c, pedido))
-  if (n) await aplicarRetorno(r.id, n, r.ambiente, r.vendaId, carregada.motoId)
+  if (n) await aplicarRetorno(r.id, n, r.ambiente, r.vendaId, carregada.motoId, pedido)
   const atual = await resumoDaNota(r.id)
-  if (atual.status === 'Autorizada') {
-    return { ok: false, error: 'A Nota Gateway ainda não registrou o pedido: peça de novo em instantes', nota: atual }
+  // DELETE aceito e a NG ainda sem o cancelamento: a marca segura a NF até a consulta, e não há o que pedir de novo (#720 B2).
+  if (atual.status === MARCA_DO_CANCELAMENTO) {
+    return { ok: false, error: PEDIDO_ENVIADO, nota: atual }
   }
   await registrar(atual.status)
   return { ok: true, nota: atual }
@@ -1127,11 +1169,7 @@ export async function cancelarNfeExtemporaneaAction(notaId: string, motivo: stri
     if (recusa) return recusa
     const divergencia = divergenciaDeAmbiente(r.ambiente, cfg.ambiente, 'cancelá-la')
     if (divergencia) return { ok: false, error: divergencia }
-    const nota = { status: r.status, ambiente: r.ambiente, dataAutorizacao: r.dataAutorizacao?.toISOString() ?? null }
-    if (!podeCancelarExtemporaneo(nota, new Date())) {
-      return { ok: false, error: 'Só nota de produção autorizada, depois do prazo de 24h, cancela por pedido extemporâneo', nota: await resumoDaNota(r.id) }
-    }
-    return await pedirCancelamento(carregada, r.status, { motivo: texto, por: usuario.id, contador: c.contador })
+    return await pedirCancelamento(usuario, carregada, { motivo: texto, por: usuario.id, contador: c.contador }, true)
   } catch (err) {
     return { ok: false, error: (err as Error).message }
   }

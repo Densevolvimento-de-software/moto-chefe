@@ -27,3 +27,12 @@ export async function sessaoQueSegura(url: string) {
     fim: () => c.end(),
   }
 }
+
+export type SessaoDeCorrida = Awaited<ReturnType<typeof sessaoQueSegura>>
+
+/** Pid de uma sessão que espera por uma das `por` e ainda não estava em `conhecidos`: a fila vem do que já espera. */
+export async function novoEsperando(s: SessaoDeCorrida, por: number[], conhecidos: number[] = []): Promise<number> {
+  let pid = 0
+  await ate(async () => { pid = (await s.esperandoPor(por)).find(p => !conhecidos.includes(p)) ?? 0; return pid > 0 }, `alguém esperando ${por.join(',')}`)
+  return pid
+}

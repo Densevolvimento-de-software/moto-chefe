@@ -164,3 +164,11 @@ test('fechar a devolução sem mudança não avisa a NF', async () => {
   await clique('Voltar')
   assert.equal(avisos.length, 0)
 })
+
+test('NF com a marca de cancelamento: o selo diz Cancelando…, oferece Consultar e não tem cancelar nem carta de correção (#720)', () => {
+  const texto = textoVisivel(renderToStaticMarkup(createElement(NfSaidaCard, { nota: { ...nota, status: 'SolicitandoCancelamento' }, podeAdministrar: true, papel: 'aux_adm', onAtualizada: () => {} })))
+  assert.match(texto, /Cancelando…/)
+  assert.match(texto, /Consultar/)
+  assert.doesNotMatch(texto, /Cancelar NF/)
+  assert.doesNotMatch(texto, /Carta de correção/)
+})

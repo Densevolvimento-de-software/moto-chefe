@@ -7,16 +7,19 @@ import { sql } from 'drizzle-orm'
 import { cnpjDeTeste, semearContaBase, semearUsuario, type Base } from '@/test/semear-conta'
 import { lerLinhaDoUsuario } from '@/test/sessao'
 import { montarNfeVendaMoto, type DadosVendaMoto, type RegraSaida } from '@/lib/notagateway/payload'
+import { novoEsperando, sessaoQueSegura } from '@/test/corrida'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) throw new Error('Use somente Postgres descartável local')
-process.env.DATABASE_URL = url
+// Pool do app com teto de espera por trava: a espera vira falha (lock_timeout), não teste pendurado (#720). A sessão que segura a trava usa a URL pura.
+process.env.DATABASE_URL = `${url}?options=-c%20lock_timeout%3D3000`
 process.env.CERT_MASTER_KEY = 'a'.repeat(64)
 
 type Db = typeof import('@/lib/db')
 let db: Db['db']
 let execRows: Db['execRows']
 let actions: typeof import('./devolucao-actions')
+let cancelar: typeof import('./nfe-propria-actions')
 let idDaSessao = ''
 let redeNaSessao = false
 let usuarioDaRede: typeof import('@/lib/grupos-liberados')['usuarioDaRede']
@@ -31,6 +34,7 @@ before(async () => {
   ;({ db, execRows } = await import('@/lib/db'))
   actions = await import('./devolucao-actions')
   ;({ usuarioDaRede } = await import('@/lib/grupos-liberados'))
+  cancelar = await import('./nfe-propria-actions')
 })
 afterEach(() => mock.restoreAll())
 after(async () => {
@@ -87,12 +91,16 @@ async function cenario(payload?: unknown, ambienteDaNota: 'Homologacao' | 'Produ
   return { ...base, suffix, notaId, notaIdExterno, chave, vendaId: venda.id, vendaNumero: venda.numero, motoId, admId, vendedorId }
 }
 
-type Rede = { posts: { id: string; [k: string]: any }[]; gets: string[]; enviados: Set<string>; opcoes: Opcoes }
+type Rede = {
+  posts: { id: string; [k: string]: any }[]; gets: string[]; enviados: Set<string>; opcoes: Opcoes
+  /** Os DELETEs de cancelamento que chegaram à NG, e o status que a NF tinha no banco nesse instante. */
+  deletes: string[]; statusNoDelete: string[]
+}
 type Opcoes = { original: string; post: number; devolucao: string; postRejeita?: boolean; originalRejeita?: boolean; postCorpo?: string }
 
 /** Nota Gateway simulada no fetch: o POST guarda o corpo; a consulta da original e da devolução respondem o que `opcoes` disser. */
 function rede(c: Cenario, inicial: Partial<Opcoes> = {}): Rede {
-  const r: Rede = { posts: [], gets: [], enviados: new Set(), opcoes: { original: 'Autorizada', post: 200, devolucao: 'Autorizada', ...inicial } }
+  const r: Rede = { posts: [], gets: [], enviados: new Set(), opcoes: { original: 'Autorizada', post: 200, devolucao: 'Autorizada', ...inicial }, deletes: [], statusNoDelete: [] }
   mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit) => {
     const endereco = new URL(String(input))
     assert.equal(endereco.origin, 'https://api.notagateway.com.br')
@@ -106,9 +114,17 @@ function rede(c: Cenario, inicial: Partial<Opcoes> = {}): Rede {
       r.enviados.add(corpo.id)
       return new Response(null, { status: r.opcoes.post })
     }
-    const consulta = /^\/v2\/empresas\/[^/]+\/nf-e\/([^/]+)$/.exec(endereco.pathname)
-    if (method === 'GET' && consulta) {
-      const id = decodeURIComponent(consulta[1])
+    const caminhoDaNota = /^\/v2\/empresas\/[^/]+\/nf-e\/([^/]+)$/.exec(endereco.pathname)
+    if (method === 'DELETE' && caminhoDaNota) {
+      const id = decodeURIComponent(caminhoDaNota[1])
+      r.deletes.push(id)
+      r.statusNoDelete.push(...(await execRows(sql`select status from notas_fiscais_saida where id_externo = ${id}`)).map(l => String(l.status)))
+      // Depois do pedido, a consulta da original já diz Cancelada: o acompanhamento para na primeira volta.
+      r.opcoes.original = 'Cancelada'
+      return new Response(null, { status: 200 })
+    }
+    if (method === 'GET' && caminhoDaNota) {
+      const id = decodeURIComponent(caminhoDaNota[1])
       r.gets.push(id)
       if (id === c.notaIdExterno && r.opcoes.originalRejeita) throw new TypeError('fetch failed')
       if (id === c.notaIdExterno) return Response.json({ status: r.opcoes.original, numero: '1234', serie: '1', chaveAcesso: c.chave, dataAutorizacao: '2026-12-01T12:00:00Z' })
@@ -558,3 +574,196 @@ test('devolução autorizada pelo acompanhamento do envio: o PDF e o XML (linkDo
   assert.deepEqual([linha.status, linha.link_danfe, linha.link_xml], ['Autorizada', 'https://exemplo.invalid/danfe.pdf', 'https://exemplo.invalid/xml'])
 })
 
+
+// Cancelamento x devolução na mesma NF (#720): a fila da linha da NF decide quem chega à Nota Gateway.
+const comPrazoAberto = (notaId: string) => db.execute(sql`update notas_fiscais_saida set data_autorizacao = now() where id = ${notaId}`)
+const linhasDeDevolucao = (notaId: string) => execRows(sql`select id from notas_fiscais_devolucao where nota_original_id = ${notaId}`)
+const FRASE_CANCELAMENTO_COM_DEVOLUCAO = 'Esta NF tem NF de devolução: não dá para cancelar'
+const FRASE_DEVOLUCAO_COM_CANCELAMENTO = 'Esta NF tem um cancelamento em andamento. Consulte o resultado antes de emitir a devolução.'
+
+test('devolução gravada primeiro: o cancelamento espera a trava, recusa com a frase e não chama a NG (#720 C1, C4)', async () => {
+  const c = await cenario()
+  await comPrazoAberto(c.notaId)
+  logado(c.admId)
+  const ng = rede(c)
+  const s = await sessaoQueSegura(url!)
+  const pendentes: Promise<unknown>[] = []
+  try {
+    await s.travar('select id from notas_fiscais_saida where id = $1 for update', [c.notaId])
+    const devolve = devolver(c.notaId)
+    pendentes.push(devolve)
+    const devolvendo = await novoEsperando(s, [s.pid])
+    const cancela = cancelar.cancelarNfePropriaAction(c.notaId, 'venda desfeita')
+    pendentes.push(cancela)
+    await novoEsperando(s, [devolvendo])
+    await s.soltar()
+    const [rd, rc] = await Promise.all([devolve, cancela])
+    assert.equal(rd.ok, true, erroDe(rd))
+    assert.deepEqual([rc.ok, rc.ok ? '' : rc.error], [false, FRASE_CANCELAMENTO_COM_DEVOLUCAO])
+    assert.deepEqual(ng.deletes, [])
+    assert.equal(ng.posts.length, 1)
+    assert.equal((await linhasDeDevolucao(c.notaId)).length, 1)
+  } finally {
+    await s.fim()
+    await Promise.allSettled(pendentes)
+  }
+})
+
+test('cancelamento gravado primeiro: a devolução espera a trava, recusa com a frase e não faz POST (#720 C2, C4)', async () => {
+  const c = await cenario()
+  await comPrazoAberto(c.notaId)
+  logado(c.admId)
+  const ng = rede(c)
+  const s = await sessaoQueSegura(url!)
+  const pendentes: Promise<unknown>[] = []
+  try {
+    await s.travar('select id from notas_fiscais_saida where id = $1 for update', [c.notaId])
+    const cancela = cancelar.cancelarNfePropriaAction(c.notaId, 'venda desfeita')
+    pendentes.push(cancela)
+    const cancelando = await novoEsperando(s, [s.pid])
+    const devolve = devolver(c.notaId)
+    pendentes.push(devolve)
+    await novoEsperando(s, [cancelando])
+    await s.soltar()
+    const [rc, rd] = await Promise.all([cancela, devolve])
+    assert.equal(rc.ok, true, erroDe(rc))
+    assert.deepEqual([rd.ok, rd.ok ? '' : rd.error], [false, FRASE_DEVOLUCAO_COM_CANCELAMENTO])
+    assert.equal(ng.deletes.length, 1)
+    assert.deepEqual(ng.statusNoDelete, ['SolicitandoCancelamento'], 'a marca já estava gravada quando o DELETE saiu')
+    assert.deepEqual(ng.posts, [])
+    assert.deepEqual(await linhasDeDevolucao(c.notaId), [])
+  } finally {
+    await s.fim()
+    await Promise.allSettled(pendentes)
+  }
+})
+
+test('Conta B: a NF da Conta A responde "Nota não encontrada" sem entrar na trava dela, porque a Conta barra antes do lock; id inexistente recebe a mesma frase (#720 C5)', async () => {
+  const a = await cenario()
+  const b = await cenario()
+  await comPrazoAberto(a.notaId)
+  const ng = rede(a)
+  const s = await sessaoQueSegura(url!)
+  try {
+    await s.travar('select id from notas_fiscais_saida where id = $1 for update', [a.notaId])
+    logado(b.admId)
+    const cancelou = await cancelar.cancelarNfePropriaAction(a.notaId, 'venda desfeita')
+    const devolveu = await devolver(a.notaId)
+    const inexistente = await cancelar.cancelarNfePropriaAction(randomUUID(), 'venda desfeita')
+    assert.deepEqual(cancelou, { ok: false, error: 'Nota não encontrada' })
+    assert.deepEqual(devolveu, { ok: false, error: 'Nota não encontrada' })
+    assert.deepEqual(inexistente, cancelou)
+    assert.deepEqual([ng.deletes, ng.posts], [[], []])
+  } finally {
+    await s.fim()
+  }
+})
+
+test('NF já marcada com cancelamento em andamento: a devolução recusa antes de qualquer chamada à NG (#720 C2, 6a)', async () => {
+  const c = await cenario()
+  await comPrazoAberto(c.notaId)
+  await db.execute(sql`update notas_fiscais_saida set status = 'SolicitandoCancelamento' where id = ${c.notaId}`)
+  logado(c.admId)
+  const ng = rede(c)
+  assert.deepEqual(await devolver(c.notaId), { ok: false, error: 'Esta NF está com cancelamento em andamento: aguarde o resultado' })
+  assert.deepEqual([ng.posts, ng.gets], [[], []])
+  assert.deepEqual(await linhasDeDevolucao(c.notaId), [])
+})
+
+test('marca gravada enquanto a devolução espera a trava: ela recusa com a frase de cancelamento em andamento, sem POST (#720 C2, 6b)', async () => {
+  const c = await cenario()
+  await comPrazoAberto(c.notaId)
+  logado(c.admId)
+  const ng = rede(c)
+  const s = await sessaoQueSegura(url!)
+  const pendentes: Promise<unknown>[] = []
+  try {
+    await s.travar('select id from notas_fiscais_saida where id = $1 for update', [c.notaId])
+    const devolve = devolver(c.notaId)
+    pendentes.push(devolve)
+    await novoEsperando(s, [s.pid])
+    // A pré-checagem da devolução já passou: a marca entra agora, pela outra sessão, e a trava da devolução é que tem de recusar.
+    await s.travar("update notas_fiscais_saida set status = 'SolicitandoCancelamento' where id = $1", [c.notaId])
+    await s.soltar()
+    const rd = await devolve
+    assert.deepEqual([rd.ok, rd.ok ? '' : rd.error], [false, FRASE_DEVOLUCAO_COM_CANCELAMENTO])
+    assert.deepEqual([ng.posts, ng.deletes], [[], []])
+    assert.deepEqual(await linhasDeDevolucao(c.notaId), [])
+  } finally {
+    await s.fim()
+    await Promise.allSettled(pendentes)
+  }
+})
+
+test('CancelamentoNegado não trava a devolução: a NF que a NG recusou o cancelamento ainda devolve (#720 C2, 7)', async () => {
+  const c = await cenario()
+  await db.execute(sql`update notas_fiscais_saida set status = 'CancelamentoNegado' where id = ${c.notaId}`)
+  logado(c.admId)
+  const ng = rede(c, { original: 'CancelamentoNegado' })
+  const rd = await devolver(c.notaId)
+  assert.equal(rd.ok, true, erroDe(rd))
+  assert.equal(ng.posts.length, 1)
+})
+
+const statusDaNota = (notaId: string) => execRows(sql`select status from notas_fiscais_saida where id = ${notaId}`).then(l => String(l[0].status))
+/** A marca como o commit de `marcarCancelamento` a deixa: `minutos` atrás. */
+const marcarComo = (notaId: string, minutos: number) => db.execute(sql`update notas_fiscais_saida
+  set status = 'SolicitandoCancelamento', cancelamento_em = now() - make_interval(mins => ${minutos}) where id = ${notaId}`)
+
+test('B1: a consulta com a NF marcada e a NG ainda Autorizada não apaga a marca, e a devolução segue recusada (#720 B1)', async () => {
+  const c = await cenario()
+  await comPrazoAberto(c.notaId)
+  await marcarComo(c.notaId, 0)
+  logado(c.admId)
+  const ng = rede(c)
+  assert.equal((await cancelar.consultarNfePropriaAction(c.notaId)).ok, true)
+  assert.equal(ng.gets.length, 1, 'a consulta chegou à NG')
+  assert.equal(await statusDaNota(c.notaId), 'SolicitandoCancelamento')
+  assert.deepEqual(await devolver(c.notaId), { ok: false, error: 'Esta NF está com cancelamento em andamento: aguarde o resultado' })
+  assert.deepEqual(ng.posts, [])
+})
+
+test('consulta com a marca na trava: espera a outra sessão, e depois do commit a marca não é apagada (#720 B1, D1)', async () => {
+  const c = await cenario()
+  await comPrazoAberto(c.notaId)
+  logado(c.admId)
+  const ng = rede(c)
+  const s = await sessaoQueSegura(url!)
+  const pendentes: Promise<unknown>[] = []
+  try {
+    await s.travar("update notas_fiscais_saida set status = 'SolicitandoCancelamento', cancelamento_em = now() where id = $1", [c.notaId])
+    const consulta = cancelar.consultarNfePropriaAction(c.notaId)
+    pendentes.push(consulta)
+    await novoEsperando(s, [s.pid])
+    await s.soltar()
+    assert.equal((await consulta).ok, true)
+    assert.equal(await statusDaNota(c.notaId), 'SolicitandoCancelamento')
+    assert.equal(ng.gets.length, 1, 'a consulta chegou à NG antes de esperar a trava')
+  } finally {
+    await s.fim()
+    await Promise.allSettled(pendentes)
+  }
+})
+
+test('marca de 14 minutos: a consulta que diz Autorizada ainda segura a NF em cancelamento (#720)', async () => {
+  const c = await cenario()
+  await comPrazoAberto(c.notaId)
+  await marcarComo(c.notaId, 14)
+  logado(c.admId)
+  rede(c)
+  assert.equal((await cancelar.consultarNfePropriaAction(c.notaId)).ok, true)
+  assert.equal(await statusDaNota(c.notaId), 'SolicitandoCancelamento')
+})
+
+test('marca de 15 minutos: a consulta que diz Autorizada devolve a NF, e a devolução passa (#720)', async () => {
+  const c = await cenario()
+  await comPrazoAberto(c.notaId)
+  await marcarComo(c.notaId, 15)
+  logado(c.admId)
+  const ng = rede(c)
+  assert.equal((await cancelar.consultarNfePropriaAction(c.notaId)).ok, true)
+  assert.equal(await statusDaNota(c.notaId), 'Autorizada')
+  const rd = await devolver(c.notaId)
+  assert.equal(rd.ok, true, erroDe(rd))
+  assert.equal(ng.posts.length, 1)
+})

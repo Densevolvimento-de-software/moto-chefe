@@ -365,7 +365,7 @@ export const notasFiscaisSaida = pgTable('notas_fiscais_saida', {
   grupoId:      uuid('grupo_id').notNull(),
   idExterno:    text('id_externo').notNull().unique(),
   ambiente:     text('ambiente').notNull(),
-  /** Enviando, Processando e Descartada são nossos; o resto vem da API. Classifique por notagateway/status.ts. */
+  /** Enviando, Processando e Descartada são nossos; SolicitandoCancelamento é a marca do pedido de cancelamento (#720), com o nome que a API usa; o resto vem da API. Classifique por notagateway/status.ts. */
   status:       text('status').notNull().default('Enviando'),
   motivoStatus: text('motivo_status'),
   numero:       text('numero'),

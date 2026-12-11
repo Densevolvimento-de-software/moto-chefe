@@ -18,9 +18,10 @@ import {
   type CamposFiscaisTela, type NfeVendaPayload,
 } from '@/lib/notagateway/devolucao'
 import {
-  aplicarRetornoDevolucao, DevolucaoJaExiste, DevolucaoMudou, devolucaoDoUsuario, devolucoesDaNota, escolherDevolucao, gravarDevolucao,
-  type ResultadoGravacao,
+  aplicarRetornoDevolucao, CancelamentoEmAndamento, DevolucaoJaExiste, DevolucaoMudou, devolucaoDoUsuario, devolucoesDaNota, escolherDevolucao,
+  gravarDevolucao, type ResultadoGravacao,
 } from '@/lib/notagateway/devolucao-banco'
+import { filtroDeNfDaConta } from '@/lib/notagateway/nf-viva'
 import { ehDevolucaoViva, ehFinal, ehRecusada, MINUTOS_PARA_DESCARTAR, podeDescartarTentativa, STATUS_QUE_VALEM_NA_SEFAZ } from '@/lib/notagateway/status'
 import { podeConfigurarFiscal, podeDevolverNf, podeDevolverNota } from './papeis-nf-saida'
 
@@ -297,6 +298,7 @@ export async function transmitirDevolucaoAction(notaId: string, motivo: string, 
         const g = await gravarDevolucao(tx, {
           notaOriginalId: nota.id, grupoId: nota.grupoId, vendaId: nota.vendaId, vendaNumero: nota.vendaNumero,
           clienteNome: payloadOriginal.cliente.nome, chassi, ambiente, motivo: m.motivo, emitidaPor: usuario.id, aPartirDe,
+          filtroDaConta: filtroDeNfDaConta(usuario),
           esperado: { idExterno: escolha.idExterno, reenviaId: escolha.reenvia?.id ?? null },
           montar: idExterno => montarNfeDevolucao({ idExterno, ambiente, original, campos: c.campos, motivo: m.motivo }),
         })
@@ -318,7 +320,7 @@ export async function transmitirDevolucaoAction(notaId: string, motivo: string, 
         return g
       })
     } catch (err) {
-      if (err instanceof DevolucaoJaExiste || err instanceof DevolucaoMudou) return { ok: false, error: err.message }
+      if (err instanceof DevolucaoJaExiste || err instanceof DevolucaoMudou || err instanceof CancelamentoEmAndamento) return { ok: false, error: err.message }
       throw err
     }
     devolucaoId = gravada.id
