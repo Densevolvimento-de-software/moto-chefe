@@ -12,8 +12,8 @@ export function ambienteLiberado(ambiente: 'Homologacao' | 'Producao', vercelEnv
 export const FORA_DA_PRODUCAO = 'Fora da produção, a Nota Gateway só roda em homologação'
 
 /** Quem administra a NF vê onde trocar o ambiente; quem só opera a venda é mandado à administração. */
-export function mensagemForaDaProducao(podeAdministrarNf: boolean): string {
-  return podeAdministrarNf
+export function mensagemForaDaProducao(podeOperarNf: boolean): string {
+  return podeOperarNf
     ? `${FORA_DA_PRODUCAO}: troque o ambiente do grupo em Admin → Notas fiscais`
     : `${FORA_DA_PRODUCAO}. Peça à administração.`
 }
@@ -26,8 +26,8 @@ export class ForaDaProducao extends Error {
 }
 
 /** Texto do erro para a tela de quem chamou: só a frase de ambiente depende do papel. */
-export function mensagemDeErroDaNg(err: unknown, podeAdministrarNf: boolean): string {
-  return err instanceof ForaDaProducao ? mensagemForaDaProducao(podeAdministrarNf) : (err as Error).message
+export function mensagemDeErroDaNg(err: unknown, podeOperarNf: boolean): string {
+  return err instanceof ForaDaProducao ? mensagemForaDaProducao(podeOperarNf) : (err as Error).message
 }
 
 const NOME_AMBIENTE = { Producao: 'produção', Homologacao: 'homologação' } as const

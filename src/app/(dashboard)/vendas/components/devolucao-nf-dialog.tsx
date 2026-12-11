@@ -122,7 +122,7 @@ export function DevolucaoNfDialog({ nota, onFechar }: { nota: NotaResumo; onFech
             )}
             {andamento && (
               <p className="rounded-md border border-border bg-muted p-3 text-sm text-foreground">
-                A Nota Gateway ainda não respondeu. Não transmita de novo: a devolução já foi enviada.
+                A Nota Gateway ainda não respondeu. Não transmita de novo: a devolução segue em andamento.
               </p>
             )}
             {bloqueio && !autorizada && <p className="rounded-md border border-border bg-muted p-3 text-sm text-foreground">{bloqueio}</p>}
