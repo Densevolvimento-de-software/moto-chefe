@@ -1539,6 +1539,17 @@ test('moto com id que não é UUID recebe a mesma frase da moto de outra Conta, 
   assert.equal(rede.chamadas, 0, 'nada chega à Nota Gateway')
 })
 
+test('descartar com id de nota que não é UUID: a tela recebe "Nota não encontrada", igual à do id inexistente, sem chegar à Nota Gateway', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  logado(f.operadorId)
+  const rede = network()
+  const forjado = await actions.descartarTentativaAction('nao-e-um-uuid')
+  assert.equal(erroDe(forjado), 'Nota não encontrada')
+  assert.deepEqual(forjado, await actions.descartarTentativaAction(naoExiste))
+  assert.equal(rede.chamadas, 0)
+})
+
 test('nota de outra Conta com a rede caída, e id de nota que não é UUID: a Conta B recebe "Nota não encontrada", nunca a genérica', async () => {
   const f = await cenario()
   const g = await cenario()
