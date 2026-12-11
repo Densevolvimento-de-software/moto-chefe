@@ -349,13 +349,14 @@ _Evitar_: caixa, para o status da moto (use "na caixa")
 
 **Despesa**:
 Saída de dinheiro do grupo, com categoria. Pode ou não contar como custo operacional (compra de
-moto e retirada de sócio não contam). Em grupo com vários CNPJs, despesas e caixa são do grupo ou de
-cada CNPJ, conforme o `admin_geral` escolheu ao criar o grupo (ADR-0026).
+moto e retirada de sócio não contam). Despesas e caixa são do grupo, abertos por loja e "Geral"
+(despesa sem loja), sem CNPJ, também quando as lojas do grupo têm CNPJs diferentes (ADR-0028).
 
 **Mensalidade**:
-Cobrança mensal que o MOVA faz a cada grupo contratado, uma por grupo mesmo com vários CNPJs (valor
-combinado com o cliente), paga por PIX ou boleto num link do Mercado Pago. Sem pagamento, o grupo
-inteiro é bloqueado no 6º dia após o vencimento.
+Cobrança mensal que o MOVA faz por loja contratada (o CD não paga), paga por PIX ou boleto num
+link do Mercado Pago. Sem pagamento, a loja é bloqueada no 6º dia após o vencimento, e as outras
+lojas do grupo seguem (ADR-0028, a construir; hoje cobrança e bloqueio são do grupo, e cada grupo
+que paga tem uma loja só).
 _Evitar_: assinatura (é a assinatura eletrônica de documento), conta a pagar (é despesa do grupo)
 
 **Conta a pagar**:
@@ -373,8 +374,9 @@ PIX ou TED que entrou na conta do grupo (via Open Finance), ligado à venda, OS 
 O valor é o que o banco creditou: no PIX, já sem o custo do PIX.
 
 **Custo do PIX**:
-Tarifa que o banco cobra sobre cada PIX recebido, em porcentagem, cadastrada pelo grupo na
-Precificação. O banco credita o valor do PIX menos essa tarifa. Cada PIX conciliado guarda o
+Tarifa que o banco cobra sobre cada PIX recebido, em porcentagem, cadastrada para cada conta do
+Open Finance do grupo (ADR-0028; até a conversão do grupo, uma por grupo, na Precificação). O
+banco credita o valor do PIX menos essa tarifa. Cada PIX conciliado guarda o
 custo da época; mudar a tarifa não muda o que já foi conciliado. TED não tem custo do PIX.
 _Evitar_: taxa do PIX (confunde com as taxas de cartão, que vêm do extrato da operadora)
 Não confundir com a tarifa do PIX na maquininha: PIX pago na maquininha, com a tarifa vinda do
@@ -384,7 +386,9 @@ extrato da operadora (#51, #88).
 Conta bancária (não é a **Rede**, cliente do MOVA, que no código se chama Conta) lida pelo Open
 Finance cujo titular é um CNPJ fora do grupo, de uma empresa do mesmo dono, liberada conta a conta
 para esse grupo (ADR-0023). Sem liberação, o grupo só lê as contas dos CNPJs das suas lojas; conta
-de outro CNPJ de loja do mesmo grupo não é este caso (ADR-0026).
+de outro CNPJ de loja do mesmo grupo não é este caso (ADR-0026). Com o Open Finance do grupo
+(ADR-0028), toda conta que a URL traz é respondida, qualquer que seja o titular, menos a de loja de
+outra Rede, que fica travada; o termo sai com a chave do fluxo novo.
 _Evitar_: conta de terceiro (o dono é o mesmo), conta compartilhada
 
 ## Fiscal
