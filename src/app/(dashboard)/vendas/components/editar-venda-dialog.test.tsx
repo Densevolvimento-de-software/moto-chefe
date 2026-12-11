@@ -23,7 +23,10 @@ const VENDA = {
   clienteNome: 'Mariana Alves', clienteCpf: '52998224725', clienteCelular: null, clienteEmail: null, clienteCep: null,
   clienteLogradouro: null, clienteNumero: null, clienteComplemento: null, clienteBairro: null, clienteCidade: null,
   clienteEstado: null, representanteNome: null, representanteCpf: null, clienteIndicadorIe: null, clienteInscricaoEstadual: null,
-} as unknown as VendaComDetalhes
+  cor: 'Cinza', modeloId: 'modelo-1', motoId: 'moto-1', blingNfeId: null, statusConciliacao: 'pendente', nfLiberadaEm: null,
+  lojaNome: 'Loja Centro', conciliadoValor: 0, pixConciliadoValor: 0, contratoStatus: null, checklistStatus: null, origemNome: null,
+  certificadoBateria: false, checklistSinal: null, checklistLiberada: false,
+} satisfies VendaComDetalhes
 
 const desmontagens: (() => Promise<void>)[] = []
 afterEach(async () => {
@@ -48,7 +51,7 @@ test('NF do MOVA viva: o campo do número da NF fica desabilitado, com a frase d
 })
 
 test('sem NF do MOVA viva, o campo do número da NF segue editável e sem a frase (#746)', async () => {
-  const { campo } = await abrir({ ...VENDA, nfVivaDeProducao: false } as VendaComDetalhes)
+  const { campo } = await abrir({ ...VENDA, nfVivaDeProducao: false })
 
   assert.equal(campo.disabled, false)
   assert.equal(textoDaTela().includes(FRASE_TRAVADA), false)
