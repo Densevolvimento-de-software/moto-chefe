@@ -4,7 +4,7 @@ import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { semearContaVazia, semearGrupo, semearLoja, semearModelo, semearUsuario } from '@/test/semear-conta'
+import { semearContaVazia, semearGrupo, semearModelo, semearUsuario } from '@/test/semear-conta'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -53,14 +53,15 @@ async function semearContas(tx: Tx) {
   const contaA = await semearContaVazia(tx, { prefixo: 'EV750', nome: 'A' })
   const contaB = await semearContaVazia(tx, { prefixo: 'EV750', nome: 'B' })
   const g1 = await semearGrupo(tx, contaA, { prefixo: 'EV750', nome: 'A1', cnpj: cnpj() })
-  const g2 = await semearGrupo(tx, contaA, { prefixo: 'EV750', nome: 'A2', cnpj: cnpj() })
+  const cnpjA2 = cnpj()
+  const g2 = await semearGrupo(tx, contaA, { prefixo: 'EV750', nome: 'A2', cnpj: cnpjA2 })
   const g3 = await semearGrupo(tx, contaB, { prefixo: 'EV750', nome: 'B1', cnpj: cnpj() })
   await cadastrar(tx, g1.grupoId, 'EMPRESA A1', null)
   await cadastrar(tx, g2.grupoId, 'EMPRESA A2', LOGO)
   await cadastrar(tx, g3.grupoId, 'EMPRESA B1', LOGO)
   const base = { prefixo: 'EV750', nome: 'A', contaId: contaA, grupoId: g1.grupoId, lojaId: g1.lojaId }
   const usuarioId = await semearUsuario(tx, base, { papel: 'aux_adm', rotulo: 'aux', comConta: true })
-  return { contaA, contaB, g1, g2, g3, usuarioId }
+  return { contaA, contaB, g1, g2, g3, usuarioId, cnpjA2 }
 }
 
 const cnpj = () => String(Math.floor(10 ** 13 + Math.random() * 9 * 10 ** 13))
@@ -99,7 +100,11 @@ test('loja marcada com grupo da mesma Conta: contrato sai com razão, CNPJ, sede
     assert.equal(e?.empresa.grupoId, s.g2.grupoId)
     assert.equal(e?.empresa.razaoSocial, 'EMPRESA A2')
     assert.equal(e?.empresa.cidadeSede, 'Cidade EMPRESA A2')
-    const html = documento.montarHtmlDocumento('contrato_venda', { ...DADOS_BASE, ...mod.vendedoraDoDocumento(e!.empresa) })
+    const campos = mod.vendedoraDoDocumento(e!.empresa)
+    assert.equal(campos.vendedoraCnpj, s.cnpjA2)
+    assert.equal(campos.vendedoraEndereco, 'Sede EMPRESA A2')
+    assert.equal(campos.comarcaForo, 'Comarca EMPRESA A2')
+    const html = documento.montarHtmlDocumento('contrato_venda', { ...DADOS_BASE, ...campos })
     assert.ok(html.includes('EMPRESA A2'))
     assert.ok(html.includes(`<img src="${LOGO}"`))
   })
@@ -142,6 +147,35 @@ test('modelo do contrato continua o do grupo da loja, mesmo com empresa marcada'
     const escolha = await contratos.escolherContrato(v, e!.grupoDaLojaId, tx)
     assert.equal(escolha.ok && escolha.contratoGrupo?.id, do1.id)
     assert.equal(escolha.ok && escolha.contratoGrupo?.texto, 'MODELO DO GRUPO UM {chassi}')
+  })
+})
+
+test('modelo do grupo da loja com empresa marcada: a logo da marcada sai antes do texto; sem logo na marcada, sem <img>', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const s = await semearContas(tx)
+    const v = await venda(tx, s.g1.lojaId, s.usuarioId)
+    await marcar(tx, s.g1.lojaId, s.g2.grupoId)
+    const [do1] = await linhas(tx, sql`insert into contratos_grupo (grupo_id, categoria, versao, texto)
+      values (${s.g1.grupoId}, 'autopropelido', 1, 'MODELO DO GRUPO UM {chassi}') returning id`)
+    const gerar = async () => {
+      const e = await mod.empresaDaVenda(v, tx)
+      return contratos.contratoDaVenda(v, e!.grupoDaLojaId, { ...DADOS_BASE, ...mod.vendedoraDoDocumento(e!.empresa) }, tx)
+    }
+
+    const comLogo = await gerar()
+    assert.ok(comLogo.ok)
+    if (!comLogo.ok) return
+    assert.equal(comLogo.contratoGrupoId, do1.id)
+    const posLogo = comLogo.html.indexOf(`<img src="${LOGO}"`)
+    assert.ok(posLogo > -1)
+    assert.ok(posLogo < comLogo.html.indexOf('MODELO DO GRUPO UM'))
+
+    await linhas(tx, sql`update grupos set logo_contrato = null where id = ${s.g2.grupoId}`)
+    const semLogo = await gerar()
+    assert.ok(semLogo.ok)
+    if (!semLogo.ok) return
+    assert.ok(semLogo.html.includes('MODELO DO GRUPO UM'))
+    assert.equal(semLogo.html.includes('<img'), false)
   })
 })
 
