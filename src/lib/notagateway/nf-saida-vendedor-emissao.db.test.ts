@@ -1351,14 +1351,18 @@ test('#536 vendedor sem a permissão de NF: transmitir e prévia recusam com a m
 })
 
 const FICHA_DE_TESTE = { xProd: 'DESCRICAO FISCAL TESTE', ncm: '87116000', cest: '', unidade: 'UN', origem: '0' }
-test('consultar NF com a configuração do grupo apagada: recebe a frase da configuração com o pedido à administração, e nada muda', async () => {
+test('consultar NF com a configuração do grupo apagada: recebe a frase da configuração com o pedido à administração, e o status da nota não muda', async () => {
   const f = await cenario()
   await ligarChave(f.grupoId)
   logado(f.vendedorId)
   network()
   assert.equal((await emitir(f.motoId)).ok, true)
+  const notaId = await notaDaVenda(f.saleId)
+  const statusDaNota = async () => (await execRows(sql`select status from notas_fiscais_saida where id = ${notaId}`))[0].status
+  const statusAntes = await statusDaNota()
   await db.execute(sql`delete from notagateway_config where grupo_id = ${f.grupoId}`)
-  assert.equal(erroDe(await actions.consultarNfePropriaAction(await notaDaVenda(f.saleId))), 'Emissão pelo MOVA não configurada para este grupo. Peça à administração')
+  assert.equal(erroDe(await actions.consultarNfePropriaAction(notaId)), 'Emissão pelo MOVA não configurada para este grupo. Peça à administração')
+  assert.equal(await statusDaNota(), statusAntes)
 })
 
 test('moto com NCM vazio na ficha: a prévia recusa com a frase da ficha, e nada sai da Nota Gateway', async () => {
