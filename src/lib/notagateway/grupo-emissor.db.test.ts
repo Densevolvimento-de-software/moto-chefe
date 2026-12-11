@@ -3,7 +3,7 @@
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
-import { semearContaVazia, semearGrupo } from '@/test/semear-conta'
+import { cnpjDeTeste, semearContaVazia, semearGrupo } from '@/test/semear-conta'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -38,7 +38,7 @@ const linhas = async (tx: Tx, q: ReturnType<typeof sql>) => ((await tx.execute(q
 async function semearConta(tx: Tx, nome: string, ligada: boolean) {
   const contaId = await semearContaVazia(tx, { prefixo: 'GE552', nome })
   await linhas(tx, sql`update contas set transferencia_entre_grupos = ${ligada} where id = ${contaId}`)
-  const grupo = (sufixo: string) => semearGrupo(tx, contaId, { prefixo: 'GE552', nome: nome + sufixo, cnpj: '00000000000000' })
+  const grupo = (sufixo: string) => semearGrupo(tx, contaId, { prefixo: 'GE552', nome: nome + sufixo, cnpj: cnpjDeTeste() })
   return { contaId, g1: await grupo('1'), g2: await grupo('2') }
 }
 

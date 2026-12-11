@@ -4,7 +4,7 @@ import { after, before, describe, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { apagarContasSemeadas, idDoInsert, semearContaBase, semearLoja, semearUsuario, type Base } from '@/test/semear-conta'
+import { apagarContasSemeadas, cnpjDeTeste, idDoInsert, semearContaBase, semearLoja, semearUsuario, type Base } from '@/test/semear-conta'
 import { sessaoDe } from '@/test/sessao'
 
 const url = process.env.TEST_DATABASE_URL
@@ -176,7 +176,7 @@ describe('gravar orçamento de peças', () => {
   })
 
   test('gravação que falha depois de pegar o número não consome número', async () => {
-    const A = await semear('A11', '00000000000617')
+    const A = await semear('A11', cnpjDeTeste())
     const falha = await idDoInsert(db as never, sql`insert into pecas_catalogo (nome, valor, conta_id) values ('FALHA424', 10, ${A.contaId}) returning id`)
     // A falha acontece no insert dos itens, já com o número tirado do contador (a validação e a peça passaram).
     await db.execute(sql`create or replace function falha_item_424() returns trigger language plpgsql as $$

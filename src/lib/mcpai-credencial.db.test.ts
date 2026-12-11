@@ -52,12 +52,10 @@ test('grupo na chave global ignora ids que estejam gravados', async () => {
   assert.deepEqual(await credencialMcpDoGrupo(g.cnpj), { url: GLOBAL, chavePropria: false, contasPixIds: [] })
 })
 
-// #253: o rótulo dos ids lê a chave pelo id do grupo. O CNPJ não é único em `grupos`: por ele, a chave de outro
-// grupo de mesmo CNPJ poderia ser a lida.
-test('por id do grupo, dois grupos de mesmo CNPJ devolvem cada um a sua chave', async () => {
-  const cnpj = cnpjNovo()
-  const a = await grupo({ chave: 'https://api.mcp.ai/a/token-a-ficticio', ids: [], cnpj })
-  const b = await grupo({ chave: 'https://api.mcp.ai/b/token-b-ficticio', ids: [], cnpj })
+// #253: o rótulo dos ids lê a chave pelo id do grupo.
+test('por id do grupo, cada grupo devolve a própria chave, com outro grupo com chave cadastrada', async () => {
+  const a = await grupo({ chave: 'https://api.mcp.ai/a/token-a-ficticio', ids: [] })
+  const b = await grupo({ chave: 'https://api.mcp.ai/b/token-b-ficticio', ids: [] })
   assert.deepEqual(await credencialMcpDoGrupoPorId(a.grupoId), { url: 'https://api.mcp.ai/a/token-a-ficticio' })
   assert.deepEqual(await credencialMcpDoGrupoPorId(b.grupoId), { url: 'https://api.mcp.ai/b/token-b-ficticio' })
 })

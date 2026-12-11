@@ -4,7 +4,7 @@ import { after, before, beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
 import { nomeDaLiberacao } from './liberacao-gradual-lista'
-import { apagarContasSemeadas, semearContaBase } from '@/test/semear-conta'
+import { apagarContasSemeadas, cnpjDeTeste, semearContaBase } from '@/test/semear-conta'
 import { CHAVE_DOS_TESTES, desligarLiberacao, desligarLiberacoesComPrefixo, ligarLiberacao } from '@/test/semear-liberacao'
 import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
 
@@ -36,10 +36,10 @@ before(async () => {
   leitura = await import('./liberacao-gradual-leitura')
   casca = await import('./liberacao-gradual')
   const semear = (nome: string, cnpj: string) => db.transaction(tx => semearContaBase(tx, { prefixo: PREFIXO, nome, cnpj }))
-  ativo = await semear('Ativo', '00000000000333')
-  outraContaAtiva = await semear('OutraConta', '00000000000666')
-  inativo = await semear('Inativo', '00000000000444')
-  contaDesativada = await semear('Desativada', '00000000000555')
+  ativo = await semear('Ativo', cnpjDeTeste())
+  outraContaAtiva = await semear('OutraConta', cnpjDeTeste())
+  inativo = await semear('Inativo', cnpjDeTeste())
+  contaDesativada = await semear('Desativada', cnpjDeTeste())
   await db.execute(sql`update grupos set ativo = false where id = ${inativo.grupoId}`)
   await db.execute(sql`update contas set desativada_em = now() where id = ${contaDesativada.contaId}`)
 })

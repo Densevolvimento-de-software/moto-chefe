@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { cnpjTem14Digitos, somenteDigitos, unicoOuNada } from './grupo-cnpj'
+import { cnpjTem14Digitos, ehCnpjEmOutroGrupo, somenteDigitos, unicoOuNada } from './grupo-cnpj'
 
 // O CNPJ recebido pode vir com máscara diferente da do cadastro do grupo.
 // Comparar por dígitos faz os dois se encontrarem em qualquer das duas grafias.
@@ -29,4 +29,16 @@ test('só um candidato é escolhido; zero ou dois devolvem nada', () => {
   assert.equal(unicoOuNada(['a']), 'a')
   assert.equal(unicoOuNada([]), null)
   assert.equal(unicoOuNada(['a', 'b']), null)
+})
+
+// O índice único de cnpjs_grupo (0232) diz de quem é a violação; o Drizzle embrulha o erro do banco em cause.
+test('reconhece a violação do índice de CNPJ único do grupo', () => {
+  assert.equal(ehCnpjEmOutroGrupo({ cause: { code: '23505', constraint: 'cnpjs_grupo_cnpj_unico' } }), true)
+})
+
+test('outro índice, outro código ou erro sem causa não são CNPJ em outro grupo', () => {
+  assert.equal(ehCnpjEmOutroGrupo({ cause: { code: '23505', constraint: 'cnpjs_grupo_grupo_cnpj_key' } }), false)
+  assert.equal(ehCnpjEmOutroGrupo({ cause: { code: '23514', constraint: 'cnpjs_grupo_cnpj_unico' } }), false)
+  assert.equal(ehCnpjEmOutroGrupo(new Error('cnpjs_grupo_cnpj_unico')), false)
+  assert.equal(ehCnpjEmOutroGrupo(null), false)
 })

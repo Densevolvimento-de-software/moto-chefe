@@ -5,7 +5,7 @@ import { EventEmitter } from 'node:events'
 import { gzipSync } from 'node:zlib'
 import { randomUUID } from 'node:crypto'
 import { eq, inArray } from 'drizzle-orm'
-import { semearContaBase, semearGrupo } from '@/test/semear-conta'
+import { cnpjDeTeste, semearContaBase, semearGrupo } from '@/test/semear-conta'
 import { createTestPfx } from '@/test/certificado-pfx'
 import { nfeRecebidas, nfeDfeSync } from '@/lib/db/schema'
 
@@ -56,9 +56,9 @@ async function fixture(kind: 'parent' | 'own' | 'foreign' | 'absent' | 'differen
   const parentCnpj = `${root}000195`
   const branchCnpj = `${root}000276`
   const target = await semearContaBase(db, { prefixo: 'RAD819', nome: `filial-${runId}-${sequence}`, cnpj: branchCnpj })
-  const other = await semearContaBase(db, { prefixo: 'RAD819', nome: `outra-${runId}-${sequence}`, cnpj: kind === 'foreign' ? parentCnpj : '88888888000191' })
+  const other = await semearContaBase(db, { prefixo: 'RAD819', nome: `outra-${runId}-${sequence}`, cnpj: kind === 'foreign' ? parentCnpj : cnpjDeTeste() })
   const parent = kind === 'parent' ? await semearGrupo(db, target.contaId, { prefixo: 'RAD819', nome: `matriz-${runId}-${sequence}`, cnpj: parentCnpj }) : null
-  if (kind === 'different') await semearGrupo(db, target.contaId, { prefixo: 'RAD819', nome: `matriz-outra-raiz-${runId}-${sequence}`, cnpj: '77777777000191' })
+  if (kind === 'different') await semearGrupo(db, target.contaId, { prefixo: 'RAD819', nome: `matriz-outra-raiz-${runId}-${sequence}`, cnpj: cnpjDeTeste() })
   const key = `${sequence}`.padStart(44, '0')
   documents.clear()
   documents.set(branchCnpj, key)

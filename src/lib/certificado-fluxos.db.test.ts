@@ -2,7 +2,7 @@ import { after, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { eq, inArray } from 'drizzle-orm'
-import { semearContaBase, semearGrupo, semearUsuario, semearAdesao } from '@/test/semear-conta'
+import { cnpjDeTeste, semearContaBase, semearGrupo, semearUsuario, semearAdesao } from '@/test/semear-conta'
 import { createTestPfx } from '@/test/certificado-pfx'
 import { adesoesMova, certificadosDigitais, grupos, usuarios } from '@/lib/db/schema'
 
@@ -40,9 +40,11 @@ let sequence = 0
 async function fixture(kind: 'same' | 'other' | 'absent' | 'different' | 'equal') {
   const root = `8190${String(++sequence).padStart(4, '0')}`
   const parentCnpj = `${root}000195`
-  const branchCnpj = kind === 'equal' ? parentCnpj : kind === 'different' ? '99999999000276' : `${root}000276`
+  const branchCnpj = kind === 'equal' ? parentCnpj : kind === 'different' ? cnpjDeTeste() : `${root}000276`
   const target = await semearContaBase(db, { prefixo: 'CERT819', nome: `filial-${runId}-${sequence}`, cnpj: branchCnpj })
-  const foreign = await semearContaBase(db, { prefixo: 'CERT819', nome: `outra-${runId}-${sequence}`, cnpj: kind === 'other' ? parentCnpj : '88888888000191' })
+  // CNPJ sorteado: o banco não aceita dois grupos com o mesmo. No caso 'other' o cadastro é o da matriz.
+  const cnpjDaOutra = cnpjDeTeste()
+  const foreign = await semearContaBase(db, { prefixo: 'CERT819', nome: `outra-${runId}-${sequence}`, cnpj: kind === 'other' ? parentCnpj : cnpjDaOutra })
   const parent = kind === 'same' || kind === 'different'
     ? await semearGrupo(db, target.contaId, { prefixo: 'CERT819', nome: `matriz-${runId}-${sequence}`, cnpj: parentCnpj })
     : null
@@ -54,7 +56,7 @@ async function fixture(kind: 'same' | 'other' | 'absent' | 'different' | 'equal'
   await db.update(adesoesMova).set({ certArquivo: encrypt(pfx), certSenha: encrypt('senha-a1') }).where(eq(adesoesMova.id, enrollmentId))
   if (parent) await save(parent.grupoId, createTestPfx(parentCnpj), 'senha-a1', 'MG')
   await save(target.grupoId, createTestPfx(branchCnpj), 'senha-a1', 'MG')
-  await save(foreign.grupoId, createTestPfx('88888888000191'), 'senha-a1', 'MG')
+  await save(foreign.grupoId, createTestPfx(kind === 'other' ? '88888888000191' : cnpjDaOutra), 'senha-a1', 'MG')
   return { target, foreign, parent, parentCnpj, branchCnpj, pfx, enrollmentId }
 }
 function form(pfx: Buffer, password = 'senha-a1', uf = 'MG') {
