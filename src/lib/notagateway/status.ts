@@ -172,10 +172,17 @@ export type RecusaDoCancelamento = 'devolucao_viva' | 'extemporaneo' | Exclude<S
  * Status que a NF fica depois de uma consulta com a marca do pedido (#720). A marca sai quando a Nota Gateway mostra o
  * cancelamento ou quando tem MINUTOS_PARA_DESCARTAR ou mais. Até lá, Autorizada (o estado de antes do pedido) não a apaga.
  * CancelamentoNegado é ambíguo (pode ser o de antes do pedido): a data da última alteração da NG decide, como em `cancelamentoConcluido`;
- * sem data, segura: a marca só sai pelo prazo ou pela NG mostrar o cancelamento.
+ * sem data, segura: a marca só sai pelo prazo ou pela NG mostrar o cancelamento. Com o status de antes do pedido (`pedido`),
+ * a conclusão de `cancelamentoConcluido` vale: a recusa que o pedido trouxe sai da marca.
  */
-export function statusQueFica(n: { status: string; dataUltimaAlteracao: string | null }, cancelamentoEm: Date | null, agora: Date): string {
+export function statusQueFica(
+  n: { status: string; dataUltimaAlteracao: string | null },
+  cancelamentoEm: Date | null,
+  agora: Date,
+  pedido?: { statusAntes: string; em: Date },
+): string {
   if (cancelamentoEm === null || agora.getTime() - cancelamentoEm.getTime() >= MINUTOS_PARA_DESCARTAR * 60 * 1000) return n.status
+  if (pedido && cancelamentoConcluido(n, pedido)) return n.status
   if (n.status === 'Autorizada') return MARCA_DO_CANCELAMENTO
   if (n.status === 'CancelamentoNegado' && (!n.dataUltimaAlteracao || new Date(n.dataUltimaAlteracao) < cancelamentoEm)) return MARCA_DO_CANCELAMENTO
   return n.status

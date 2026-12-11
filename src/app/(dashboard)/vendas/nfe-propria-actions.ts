@@ -647,7 +647,7 @@ async function desfazerFaturamento(tx: Tx, vendaId: string, motoId: string, nume
  * cancelada na SEFAZ desfaz o faturamento, na mesma transação: a nota nunca
  * fica num status final com a venda pela metade.
  */
-async function aplicarRetorno(notaId: string, n: NfeConsultada, ambiente: string, vendaId: string, motoId: string) {
+async function aplicarRetorno(notaId: string, n: NfeConsultada, ambiente: string, vendaId: string, motoId: string, pedido?: { statusAntes: string; em: Date }) {
   const mexeuNaVenda = await db.transaction(async tx => {
     // Trava a NF: sem ela, a consulta leria o status de antes e apagaria a marca que o pedido grava no meio (#720).
     const [antes] = await tx.select({
@@ -655,7 +655,7 @@ async function aplicarRetorno(notaId: string, n: NfeConsultada, ambiente: string
       cancelamentoEm: notasFiscaisSaida.cancelamentoEm,
     }).from(notasFiscaisSaida).where(eq(notasFiscaisSaida.id, notaId)).limit(1).for('update')
     // Com a marca, a NG ainda pode dizer o estado de antes do pedido: a marca só sai quando ela mostra o cancelamento (#720).
-    const status = antes?.status === MARCA_DO_CANCELAMENTO ? statusQueFica(n, antes.cancelamentoEm ?? null, new Date()) : n.status
+    const status = antes?.status === MARCA_DO_CANCELAMENTO ? statusQueFica(n, antes.cancelamentoEm ?? null, new Date(), pedido) : n.status
 
     await tx.update(notasFiscaisSaida).set({
       status,
@@ -1135,7 +1135,7 @@ async function pedirCancelamento(usuario: Usuario, carregada: NotaCarregada, reg
   }
 
   const n = await acompanhar(cfg, r.idExterno, 8, c => cancelamentoConcluido(c, pedido))
-  if (n) await aplicarRetorno(r.id, n, r.ambiente, r.vendaId, carregada.motoId)
+  if (n) await aplicarRetorno(r.id, n, r.ambiente, r.vendaId, carregada.motoId, pedido)
   const atual = await resumoDaNota(r.id)
   // DELETE aceito e a NG ainda sem o cancelamento: a marca segura a NF até a consulta, e não há o que pedir de novo (#720 B2).
   if (atual.status === MARCA_DO_CANCELAMENTO) {

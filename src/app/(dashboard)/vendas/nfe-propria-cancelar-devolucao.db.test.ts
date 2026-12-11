@@ -341,6 +341,18 @@ test('cancelar a venda com a NF em cancelamento (marca) é recusado com a orient
   assert.deepEqual(await rows<{ id: string }>(sql`select id from vendas where id = ${f.vendaId}`), [{ id: f.vendaId }])
 })
 
+test('DELETE aceito e o acompanhar vê CancelamentoNegado sem data, sobre Autorizada: a NF sai da marca com o negado, sem o "pedido enviado" (#720 C)', async () => {
+  const conta = await contaComOperador()
+  const f = await notaComDevolucoes(conta, 'Homologacao', 0)
+  user = conta.user
+  const ng = redeNg()
+  ng.consulta = 'CancelamentoNegado'
+  const res = await actions.cancelarNfePropriaAction(f.notaId, 'venda desfeita')
+  assert.equal(res.ok, true, JSON.stringify(res))
+  assert.equal(res.ok ? res.nota?.status : '', 'CancelamentoNegado')
+  assert.equal(await statusDaNota(f.notaId), 'CancelamentoNegado')
+})
+
 test('DELETE aceito e a NG ainda Autorizada depois de acompanhar: a NF fica em cancelamento e a frase não pede "peça de novo" (#720 B2)', async () => {
   const conta = await contaComOperador()
   const f = await notaComDevolucoes(conta, 'Homologacao', 0)

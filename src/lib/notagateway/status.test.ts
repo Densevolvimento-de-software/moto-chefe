@@ -461,6 +461,15 @@ test('CancelamentoNegado sem data ou com data de antes do pedido segura a marca;
   assert.equal(statusQueFica({ status: 'CancelamentoNegado', dataUltimaAlteracao: null }, MARCADA_EM, depois(1)), MARCA_DO_CANCELAMENTO)
 })
 
+test('com o status de antes do pedido, CancelamentoNegado sem data é o resultado do pedido e sai da marca; sem ele, segura (#720 C)', () => {
+  const pedido = { statusAntes: 'Autorizada', em: MARCADA_EM }
+  const negadoSemData = { status: 'CancelamentoNegado', dataUltimaAlteracao: null }
+  assert.equal(statusQueFica(negadoSemData, MARCADA_EM, depois(1), pedido), 'CancelamentoNegado')
+  assert.equal(statusQueFica(negadoSemData, MARCADA_EM, depois(1)), MARCA_DO_CANCELAMENTO)
+  assert.equal(statusQueFica(negadoSemData, MARCADA_EM, depois(1), { statusAntes: 'CancelamentoNegado', em: MARCADA_EM }), MARCA_DO_CANCELAMENTO)
+  assert.equal(statusQueFica({ status: 'Autorizada', dataUltimaAlteracao: null }, MARCADA_EM, depois(1), pedido), MARCA_DO_CANCELAMENTO)
+})
+
 test('marca sem data de gravação: a consulta decide, a NF não fica presa (#720)', () => {
   assert.equal(statusQueFica({ status: 'Autorizada', dataUltimaAlteracao: null }, null, depois(1)), 'Autorizada')
 })
