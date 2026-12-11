@@ -163,9 +163,9 @@ export function DevolucaoNfDialog({ nota, onFechar }: { nota: NotaResumo; onFech
         )}
 
         <div className="flex justify-end gap-2 border-t border-border pt-3">
-          <Button variant="outline" onClick={onFechar} disabled={enviando}>{autorizada || andamento || envioIncerto ? 'Fechar' : 'Voltar'}</Button>
+          <Button variant="outline" onClick={onFechar} disabled={enviando} className="h-11 sm:h-8">{autorizada || andamento || envioIncerto ? 'Fechar' : 'Voltar'}</Button>
           {ok && form && !autorizada && !andamento && !envioIncerto && (
-            <Button onClick={transmitir} disabled={enviando || !!bloqueio}>
+            <Button onClick={transmitir} disabled={enviando || !!bloqueio} className="h-11 sm:h-8">
               {enviando ? 'Transmitindo…' : recusada ? 'Corrigir e transmitir de novo' : 'Transmitir devolução'}
             </Button>
           )}

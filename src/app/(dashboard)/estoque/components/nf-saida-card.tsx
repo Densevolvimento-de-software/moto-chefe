@@ -319,7 +319,7 @@ export function NfSaidaCard({ nota, onAtualizada, podeAdministrar, papel }: Prop
           {devolucao.ok ? (
             <>
               <p className="text-xs text-foreground">Para desfazer a venda, peça a devolução.</p>
-              <Button variant="outline" size="sm" onClick={() => setDevolvendo(true)} className="gap-1"><Undo2 size={13} /> Devolver NF</Button>
+              <Button variant="outline" size="sm" onClick={() => setDevolvendo(true)} className="h-11 gap-1 sm:h-7"><Undo2 size={13} /> Devolver NF</Button>
             </>
           ) : (
             <p className="text-xs text-foreground">{devolucao.erro}</p>
