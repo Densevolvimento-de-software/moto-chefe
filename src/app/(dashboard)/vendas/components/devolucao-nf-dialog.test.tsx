@@ -117,6 +117,21 @@ test('motivo e CFOP vazios: cada campo fica inválido com a própria mensagem ao
   assert.equal(chamadas.transmitir.length, 0)
 })
 
+test('editar o motivo apaga o erro do motivo e mantém o do CFOP; editar o CFOP apaga o erro do CFOP', async () => {
+  resposta = async () => ({ ok: true, devolucao: devolucao({ status: 'Processando' }) })
+  const { preencher, clique } = await abrir(previaDaNota())
+  await clique('Transmitir devolução')
+  await preencher('devolucao-motivo', 'Cliente desistiu')
+  assert.equal(document.getElementById('devolucao-motivo')!.getAttribute('aria-invalid'), null)
+  assert.doesNotMatch(textoDaTela(), /Informe o motivo da devolução/)
+  assert.equal(document.getElementById('devolucao-cfop')!.getAttribute('aria-invalid'), 'true')
+  assert.match(textoDaTela(), /Informe o CFOP da devolução, com 4 números/)
+  await preencher('devolucao-cfop', '1411')
+  assert.equal(document.getElementById('devolucao-cfop')!.getAttribute('aria-invalid'), null)
+  assert.doesNotMatch(textoDaTela(), /Informe o CFOP da devolução/)
+  assert.equal(chamadas.transmitir.length, 0)
+})
+
 test('enquanto a Nota Gateway responde, Transmitir e Voltar ficam travados e Escape não fecha o diálogo', async () => {
   let liberar!: (r: Resultado) => void
   resposta = () => new Promise(r => { liberar = r })

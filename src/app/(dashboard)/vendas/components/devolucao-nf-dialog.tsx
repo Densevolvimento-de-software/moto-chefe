@@ -79,6 +79,7 @@ export function DevolucaoNfDialog({ nota, onFechar }: { nota: NotaResumo; onFech
 
   const erroMotivo = erros.motivo
   const erroCfop = erros.cfop
+  const apagarErro = (c: 'motivo' | 'cfop') => setErros(prev => ({ ...prev, [c]: undefined }))
 
   const campo = (id: string, rotulo: string, valor: string, onChange: (v: string) => void, obrigatorio = false, erroCampo?: string) => (
     <div className="space-y-1">
@@ -135,7 +136,7 @@ export function DevolucaoNfDialog({ nota, onFechar }: { nota: NotaResumo; onFech
               <div className="space-y-3">
                 <div className="space-y-1">
                   <Label htmlFor="devolucao-motivo">Motivo da devolução <span className="text-destructive">*</span></Label>
-                  <Textarea id="devolucao-motivo" rows={2} value={motivo} onChange={e => setMotivo(e.target.value)}
+                  <Textarea id="devolucao-motivo" rows={2} value={motivo} onChange={e => { setMotivo(e.target.value); apagarErro('motivo') }}
                     aria-invalid={erroMotivo ? true : undefined}
                     aria-describedby={erroMotivo ? 'devolucao-motivo-ajuda devolucao-motivo-erro' : 'devolucao-motivo-ajuda'} />
                   {erroMotivo && <p id="devolucao-motivo-erro" role="alert" className="text-xs text-destructive">{erroMotivo}</p>}
@@ -143,7 +144,7 @@ export function DevolucaoNfDialog({ nota, onFechar }: { nota: NotaResumo; onFech
                 </div>
                 <div className="grid gap-3 sm:grid-cols-2">
                   {campo('devolucao-natureza', 'Natureza da operação', form.natureza, v => mudar({ natureza: v }))}
-                  {campo('devolucao-cfop', 'CFOP da devolução', form.cfop, v => mudar({ cfop: v }), true, erroCfop)}
+                  {campo('devolucao-cfop', 'CFOP da devolução', form.cfop, v => { mudar({ cfop: v }); apagarErro('cfop') }, true, erroCfop)}
                   {campo('devolucao-cst-icms', 'CST do ICMS', form.cstIcms, v => mudar({ cstIcms: v }))}
                   {campo('devolucao-aliq-icms', 'Alíquota do ICMS (%)', form.aliquotaIcms, v => mudar({ aliquotaIcms: v }))}
                   {campo('devolucao-cst-pis', 'CST do PIS', form.cstPis, v => mudar({ cstPis: v }))}
