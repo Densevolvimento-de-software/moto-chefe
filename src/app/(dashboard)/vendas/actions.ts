@@ -11,6 +11,7 @@ import { conferirMaquininhas, operadorasGravadas } from '@/lib/maquininhas'
 import { motos, modelos, modeloBlingCodigos, pedidosVenda, vendas, reservas, historicoEstoque, lancamentosCaixa, precificacao, configuracaoTaxas, usuarios, clientes, aprovacoesVenda, demandas, notasFiscaisSaida, nfeBlingArquivo } from '@/lib/db/schema'
 import { eq, and, isNull, isNotNull, notInArray, inArray, desc, sql } from 'drizzle-orm'
 import { revalidatePath } from 'next/cache'
+import { unstable_rethrow } from 'next/navigation'
 import { calcLiquidoRecebido, mensagemAbaixoDoMinimo, type PgtoCalc, type TaxasVenda } from '@/lib/preco-minimo'
 import { fraseEntradaMinimaServidor, validarReserva } from '@/lib/entrada-minima-reserva'
 import { pagamentosFecham, somaPagamentos, descreverPagamentos, type PagamentoEntrada } from '@/lib/pagamentos-entrada'
@@ -734,6 +735,7 @@ export async function criarRascunhoBlingAction(motoId: string): Promise<{ ok: tr
 
   return { ok: true, ...resultado }
   } catch (e) {
+    unstable_rethrow(e)
     return { ok: false, error: (e as Error).message ?? 'Erro ao criar rascunho no Bling' }
   }
 }
@@ -844,6 +846,7 @@ export async function atualizarRascunhoBlingAction(motoId: string): Promise<{ ok
   })
   return { ok: true, ...resultado }
   } catch (e) {
+    unstable_rethrow(e)
     return { ok: false, error: (e as Error).message ?? 'Erro ao atualizar rascunho no Bling' }
   }
 }
