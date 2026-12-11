@@ -136,7 +136,7 @@ aqui fica a lista curta de conferência.
   porque a fila do staging cancelava a matriz do PR ao lado (#594).
 - **Tela que abre janela ao entrar: o mesmo PR fecha a janela em todo script Playwright com login**
   (#885: a janela de Novidades cobria a tela e a navegação ficou vermelha na 1ª rodada). Conferir:
-  `git grep -l "fecharNovidadesSeAbrir" scripts/` contra os scripts que fazem login; janela nova ganha o seu `fechar...SeAbrir`.
+  `git grep -l "fecharAvisosDoAcesso" scripts/` contra os scripts que fazem login; janela nova entra em `scripts/lib/avisos-do-acesso.ts`, não ganha helper próprio.
 - **No teste no navegador, use usuário que já entrou e feche as janelas depois de cada `page.goto`**, não só no login
   (#277: usuário sem `usuarios_dados` caía em `/completar-cadastro`, e Novidades e o comunicado do admin voltavam a
   cobrir a lista a cada navegação; custou 3 rodadas). Conferir: todo `goto` do script é seguido do `fechar...SeAbrir`.

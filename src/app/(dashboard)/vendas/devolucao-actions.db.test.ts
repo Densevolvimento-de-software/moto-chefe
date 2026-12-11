@@ -1,0 +1,502 @@
+// Teste de banco: roda contra o Postgres descartável do CI (job `banco` do ci.yml).
+// Só o fetch (Nota Gateway) é simulado; as actions rodam no banco de verdade, com a sessão lida do banco.
+import { after, afterEach, before, mock, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { sql } from 'drizzle-orm'
+import { cnpjDeTeste, semearContaBase, semearUsuario, type Base } from '@/test/semear-conta'
+import { lerLinhaDoUsuario } from '@/test/sessao'
+import { montarNfeVendaMoto, type DadosVendaMoto, type RegraSaida } from '@/lib/notagateway/payload'
+
+const url = process.env.TEST_DATABASE_URL
+if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) throw new Error('Use somente Postgres descartável local')
+process.env.DATABASE_URL = url
+process.env.CERT_MASTER_KEY = 'a'.repeat(64)
+
+type Db = typeof import('@/lib/db')
+let db: Db['db']
+let execRows: Db['execRows']
+let actions: typeof import('./devolucao-actions')
+let idDaSessao = ''
+const logado = (id: string) => { idDaSessao = id }
+// A sessão lê a linha do usuário a cada ação, como o servidor.
+const authMock = mock.module('@/lib/auth', { namedExports: { getUsuarioLogado: async () => lerLinhaDoUsuario(execRows, idDaSessao) } })
+
+before(async () => {
+  ;({ db, execRows } = await import('@/lib/db'))
+  actions = await import('./devolucao-actions')
+})
+afterEach(() => mock.restoreAll())
+after(async () => {
+  authMock.restore()
+  await (globalThis as { __pgPool?: { end(): Promise<void> } }).__pgPool?.end()
+})
+
+const REGRA: RegraSaida = {
+  naturezaOperacao: 'Venda de mercadoria', cfopInterno: '5102', cstIcmsInterno: '00', cfopInterestadual: '6102', cstIcmsInterestadual: '00',
+  aliquotaIcmsInterestadual: '12.00', cstPis: '01', aliquotaPis: '0.6500', cstCofins: '01', aliquotaCofins: '3.0000',
+  cstIpi: '99', cstIbsCbs: '000', classTribIbsCbs: '000001', crt: 3, origemFixa: '0',
+}
+const VALOR = 1000
+const dadosDaVenda = (idExterno: string): DadosVendaMoto => ({
+  idExterno, ambiente: 'Homologacao', ufEmitente: 'MG',
+  cliente: {
+    tipoPessoa: 'F', nome: 'COMPRADOR SINTETICO', cpfCnpj: '35281765043',
+    endereco: { uf: 'MG', cidade: 'Varginha', logradouro: 'Rua Comprador', numero: '10', bairro: 'Centro', cep: '37000000' },
+  },
+  moto: { xProd: 'MOTO SINTETICA', codigo: 'MS1', ncm: '87116000', cest: '2600100', unidade: 'UN', origem: '0' },
+  valor: VALOR, pagamentos: [{ tipo: 'PagamentoInstantaneoPix', valor: VALOR }], informacoesAdicionais: 'Marca: X\nChassi: Y',
+})
+
+const insertId = async (q: ReturnType<typeof sql>) => (await execRows(q))[0].id as string
+
+type Cenario = Base & {
+  suffix: string; notaId: string; notaIdExterno: string; chave: string; vendaId: string; vendaNumero: number; motoId: string
+  admId: string; vendedorId: string
+}
+
+/** Uma Conta com credencial da NG em homologação, uma venda e a NF de saída autorizada há 3 dias. `payload` troca o da nota. */
+async function cenario(payload?: unknown, ambienteDaNota: 'Homologacao' | 'Producao' = 'Homologacao'): Promise<Cenario> {
+  const suffix = randomUUID()
+  const base = await semearContaBase(db, { prefixo: 'NFDEVACAO', nome: suffix, cnpj: cnpjDeTeste() })
+  const admId = await semearUsuario(db, base, { papel: 'aux_adm', comConta: true })
+  const vendedorId = await semearUsuario(db, base, { papel: 'vendedor', comConta: true })
+  const { cifrar } = await import('@/lib/cripto')
+  await db.execute(sql`insert into notagateway_config (grupo_id, token, empresa_id, ambiente)
+    values (${base.grupoId}, ${cifrar('credencial-sintetica')}, ${`empresa-sintetica-${suffix}`}, 'Homologacao')`)
+  const modeloId = await insertId(sql`insert into modelos (marca, modelo, categoria, potencia_w, motor, velocidade_max)
+    values ('Teste', ${suffix}, 'autopropelido', '1000W', 'Brushless', '45') returning id`)
+  const motoId = await insertId(sql`insert into motos (chassi, modelo_id, loja_id, cor, nota_fiscal_entrada, status, disponibilidade)
+    values (${suffix}, ${modeloId}, ${base.lojaId}, 'PRETA', '1', 'vendida', 'vendida') returning id`)
+  const pedidoId = await insertId(sql`insert into pedidos_venda (moto_id, loja_id, vendedor_id) values (${motoId}, ${base.lojaId}, ${admId}) returning id`)
+  const [venda] = await execRows(sql`insert into vendas (pedido_venda_id, moto_id, loja_id, vendedor_id, efetivado_por, cliente_nome, cliente_cpf, valor, forma_pagamento, nota_fiscal_saida)
+    values (${pedidoId}, ${motoId}, ${base.lojaId}, ${admId}, ${admId}, 'Comprador sintético', '35281765043', ${VALOR}, 'pix', '1234') returning id, numero`)
+  const notaIdExterno = `mova-orig-${suffix}`
+  const chave = '3'.repeat(44)
+  const corpo = payload ?? montarNfeVendaMoto(dadosDaVenda(notaIdExterno), REGRA)
+  const notaId = await insertId(sql`insert into notas_fiscais_saida
+      (venda_id, venda_numero, grupo_id, id_externo, ambiente, status, numero, serie, chave, data_autorizacao, payload)
+    values (${venda.id}, ${venda.numero}, ${base.grupoId}, ${notaIdExterno}, ${ambienteDaNota}, 'Autorizada', '1234', '1', ${chave},
+      now() - interval '3 days', ${JSON.stringify(corpo)}::jsonb) returning id`)
+  return { ...base, suffix, notaId, notaIdExterno, chave, vendaId: venda.id, vendaNumero: venda.numero, motoId, admId, vendedorId }
+}
+
+type Rede = { posts: { id: string; [k: string]: any }[]; gets: string[]; enviados: Set<string>; opcoes: Opcoes }
+type Opcoes = { original: string; post: number; devolucao: string; postRejeita?: boolean; originalRejeita?: boolean }
+
+/** Nota Gateway simulada no fetch: o POST guarda o corpo; a consulta da original e da devolução respondem o que `opcoes` disser. */
+function rede(c: Cenario, inicial: Partial<Opcoes> = {}): Rede {
+  const r: Rede = { posts: [], gets: [], enviados: new Set(), opcoes: { original: 'Autorizada', post: 200, devolucao: 'Autorizada', ...inicial } }
+  mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit) => {
+    const endereco = new URL(String(input))
+    assert.equal(endereco.origin, 'https://api.notagateway.com.br')
+    const method = init?.method ?? 'GET'
+    if (method === 'POST' && /^\/v2\/empresas\/[^/]+\/nf-e$/.test(endereco.pathname)) {
+      const corpo = JSON.parse(String(init?.body))
+      r.posts.push(corpo)
+      if (r.opcoes.postRejeita) throw new TypeError('fetch failed')
+      if (r.opcoes.post >= 400) return Response.json([{ codigo: 'GW1', mensagem: 'recusada no teste' }], { status: r.opcoes.post })
+      r.enviados.add(corpo.id)
+      return new Response(null, { status: r.opcoes.post })
+    }
+    const consulta = /^\/v2\/empresas\/[^/]+\/nf-e\/([^/]+)$/.exec(endereco.pathname)
+    if (method === 'GET' && consulta) {
+      const id = decodeURIComponent(consulta[1])
+      r.gets.push(id)
+      if (id === c.notaIdExterno && r.opcoes.originalRejeita) throw new TypeError('fetch failed')
+      if (id === c.notaIdExterno) return Response.json({ status: r.opcoes.original, numero: '1234', serie: '1', chaveAcesso: c.chave, dataAutorizacao: '2026-12-01T12:00:00Z' })
+      if (r.enviados.has(id)) {
+        return Response.json({ status: r.opcoes.devolucao, numero: '9001', serie: '1', chaveAcesso: '4'.repeat(44), dataAutorizacao: '2026-12-10T12:00:00Z', linkDanfe: 'https://exemplo.invalid/danfe.pdf', linkDownloadXml: 'https://exemplo.invalid/xml' })
+      }
+      return Response.json([{ codigo: 'NFe0001' }], { status: 400 })
+    }
+    throw new Error('Requisição externa não prevista no teste')
+  })
+  return r
+}
+
+/** O que a tela manda: os campos fiscais como texto. */
+const camposDaTela = (extra: Record<string, unknown> = {}) => ({
+  natureza: 'Devolução de venda', cfop: '1411', cstIcms: '60', aliquotaIcms: '', baseIcms: '',
+  cstPis: '01', aliquotaPis: '0,65', cstCofins: '01', aliquotaCofins: '3', cstIpi: '', aliquotaIpi: '',
+  cstIbsCbs: '', classTribIbsCbs: '', difal: {}, levarVeiculo: false, ...extra,
+}) as unknown as import('@/lib/notagateway/devolucao').CamposFiscaisTela
+
+const devolver = (notaId: string, motivo = 'Cliente devolveu a moto') => actions.transmitirDevolucaoAction(notaId, motivo, camposDaTela())
+const linhasDaNota = (notaId: string) => execRows(sql`select * from notas_fiscais_devolucao where nota_original_id = ${notaId} order by criado_em`)
+const erroDe = (r: { ok: boolean } & { error?: string }) => (r.ok ? '' : (r.error ?? ''))
+const logs = (grupoId: string) => execRows(sql`select detalhe from log_acoes where tipo = 'nf_devolucao' and grupo_id = ${grupoId}`)
+const naoExiste = randomUUID()
+
+test('vendedor não emite: frase de permissão e nenhuma chamada à Nota Gateway', async () => {
+  const f = await cenario()
+  logado(f.vendedorId)
+  const r = rede(f)
+  const res = await devolver(f.notaId)
+  assert.deepEqual([res.ok, erroDe(res)], [false, 'Sem permissão para emitir NF de devolução'])
+  assert.equal(r.gets.length + r.posts.length, 0)
+  assert.equal((await linhasDaNota(f.notaId)).length, 0)
+  for (const p of [await actions.previsualizarDevolucaoAction(f.notaId), await actions.consultarDevolucaoAction(naoExiste), await actions.descartarDevolucaoAction(naoExiste)]) {
+    assert.equal(p.ok, false)
+    assert.match(erroDe(p), /^Sem permissão para (emitir|consultar|descartar) NF de devolução$/)
+  }
+})
+
+test('nota da Conta B, id inexistente e id que não é uuid recebem a mesma frase, sem linha gravada', async () => {
+  const a = await cenario()
+  const b = await cenario()
+  logado(b.admId)
+  const r = rede(b)
+  const deOutra = await devolver(a.notaId)
+  const inexistente = await devolver(naoExiste)
+  const invalido = await devolver('não é uuid')
+  const naoTexto = await actions.transmitirDevolucaoAction({ x: 1 } as unknown as string, 'm', camposDaTela())
+  for (const res of [deOutra, inexistente, invalido, naoTexto]) assert.deepEqual([res.ok, erroDe(res)], [false, 'Nota não encontrada'])
+  const previa = await actions.previsualizarDevolucaoAction(a.notaId)
+  assert.deepEqual([previa.ok, erroDe(previa)], [false, 'Nota não encontrada'])
+  assert.equal(r.gets.length + r.posts.length, 0)
+  assert.equal((await linhasDaNota(a.notaId)).length, 0)
+
+  // Devolução da A: a B recebe a mesma frase de um id inexistente, na consulta e no descarte.
+  logado(a.admId)
+  rede(a)
+  assert.equal((await devolver(a.notaId)).ok, true)
+  const [d] = await linhasDaNota(a.notaId)
+  logado(b.admId)
+  for (const id of [d.id, naoExiste, 'x', 42 as unknown as string]) {
+    for (const acao of [actions.consultarDevolucaoAction, actions.descartarDevolucaoAction]) {
+      const res = await acao(id)
+      assert.deepEqual([res.ok, erroDe(res)], [false, 'Devolução não encontrada'])
+    }
+  }
+  assert.equal((await linhasDaNota(a.notaId))[0].status, 'Autorizada', 'a Conta B não mexeu na linha da A')
+})
+
+test('pedido forjado: chave, valor, cliente e grupo vêm do banco, não dos campos', async () => {
+  const f = await cenario()
+  const outra = await cenario()
+  logado(f.admId)
+  const r = rede(f)
+  const forjado = camposDaTela({
+    chave: '9'.repeat(44), valor: 1, grupoId: outra.grupoId, notaOriginalId: outra.notaId, idExterno: 'forjado', ambiente: 'Producao',
+    cliente: { nome: 'OUTRO' }, itens: [{ valorUnitario: 1 }], nfeReferenciada: [{ chaveAcesso: '9'.repeat(44) }],
+  })
+  const res = await actions.transmitirDevolucaoAction(f.notaId, 'motivo qualquer', forjado)
+  assert.equal(res.ok, true, JSON.stringify(res))
+  assert.equal(r.posts.length, 1)
+  const corpo = r.posts[0]
+  assert.deepEqual(corpo.nfeReferenciada, [{ chaveAcesso: f.chave }])
+  assert.equal(corpo.itens[0].valorUnitario, VALOR)
+  assert.equal(corpo.cliente.nome, 'COMPRADOR SINTETICO')
+  assert.equal(corpo.ambienteEmissao, 'Homologacao')
+  assert.match(corpo.id, /^mova-homolog-dev-/)
+  assert.equal(corpo.enviarPorEmail, false)
+  const linhas = await linhasDaNota(f.notaId)
+  assert.equal(linhas.length, 1)
+  assert.deepEqual([linhas[0].grupo_id, linhas[0].ambiente, linhas[0].emitida_por], [f.grupoId, 'Homologacao', f.admId])
+  assert.equal((await linhasDaNota(outra.notaId)).length, 0)
+})
+
+test('GET da original responde Cancelada: recusa, sem POST nem linha', async () => {
+  const f = await cenario()
+  logado(f.admId)
+  const r = rede(f, { original: 'Cancelada' })
+  const res = await devolver(f.notaId)
+  assert.equal(res.ok, false)
+  assert.match(erroDe(res), /cancelada/)
+  assert.equal(r.posts.length, 0)
+  assert.equal((await linhasDaNota(f.notaId)).length, 0)
+})
+
+test('POST 400 vira Negada com o motivo; o reenvio usa o mesmo id e a recusa anterior fica no log', async () => {
+  const f = await cenario()
+  logado(f.admId)
+  const r = rede(f, { post: 400 })
+  const res = await devolver(f.notaId)
+  assert.equal(res.ok, false)
+  assert.match(erroDe(res), /recusada no teste/)
+  const [negada] = await linhasDaNota(f.notaId)
+  assert.equal(negada.status, 'Negada')
+  assert.match(negada.motivo_status, /recusada no teste/)
+  assert.equal((await logs(f.grupoId)).length, 1, 'o envio recusado é registrado')
+
+  r.opcoes.post = 200
+  const de = await devolver(f.notaId)
+  assert.equal(de.ok, true, JSON.stringify(de))
+  const linhas = await linhasDaNota(f.notaId)
+  assert.equal(linhas.length, 1, 'reenvio na mesma linha')
+  assert.equal(r.posts[1].id, r.posts[0].id)
+  const reenvio = (await logs(f.grupoId)).map(l => l.detalhe).find(d => d.etapa === 'reenvio')
+  assert.ok(reenvio, 'o motivo da recusa que o reenvio apagou fica no log')
+  assert.equal(reenvio.statusAnterior, 'Negada')
+  assert.match(reenvio.motivoAnterior, /recusada no teste/)
+})
+
+test('POST 500 deixa Enviando, e nova transmissão consulta sem fazer outro POST', async () => {
+  const f = await cenario()
+  logado(f.admId)
+  const r = rede(f, { post: 500 })
+  const res = await devolver(f.notaId)
+  assert.equal(res.ok, false)
+  assert.equal(res.ok === false && res.devolucao?.status, 'Enviando')
+  assert.equal(r.posts.length, 1)
+  assert.equal((await linhasDaNota(f.notaId))[0].status, 'Enviando')
+
+  const de = await devolver(f.notaId)
+  assert.equal(r.posts.length, 1, 'sem segundo POST')
+  assert.equal(de.ok, true)
+  assert.equal(de.ok && de.devolucao.status, 'Enviando')
+  assert.equal((await linhasDaNota(f.notaId)).length, 1)
+
+  // A NG recebeu a nota depois: a consulta traz o status dela.
+  r.enviados.add((await linhasDaNota(f.notaId))[0].id_externo)
+  const ultima = await devolver(f.notaId)
+  assert.equal(ultima.ok && ultima.devolucao.status, 'Autorizada')
+  assert.equal(r.posts.length, 1)
+})
+
+test('POST 200 e GET Autorizada: devolução autorizada, log nf_devolucao e a venda não muda', async () => {
+  const f = await cenario()
+  logado(f.admId)
+  const estado = async () => (await execRows(sql`select v.nota_fiscal_saida, m.disponibilidade, m.status, p.status as pedido, n.status as nota
+    from vendas v join motos m on m.id = v.moto_id join pedidos_venda p on p.id = v.pedido_venda_id
+    join notas_fiscais_saida n on n.venda_id = v.id where v.id = ${f.vendaId}`))[0]
+  const antes = await estado()
+  const r = rede(f)
+  const res = await devolver(f.notaId)
+  assert.equal(res.ok, true, JSON.stringify(res))
+  assert.equal(res.ok && res.devolucao.status, 'Autorizada')
+  assert.equal(res.ok && res.devolucao.numero, '9001')
+  assert.equal(r.posts.length, 1)
+  const [l] = await linhasDaNota(f.notaId)
+  assert.deepEqual([l.status, l.numero, l.chave], ['Autorizada', '9001', '4'.repeat(44)])
+  const log = await logs(f.grupoId)
+  assert.equal(log.length, 1)
+  assert.deepEqual([log[0].detalhe.status, log[0].detalhe.numeroNf, log[0].detalhe.notaOriginalNumero], ['Autorizada', '9001', '1234'])
+  assert.deepEqual(await estado(), antes)
+
+  // Autorizada é final: outra devolução da mesma nota é recusada, sem POST.
+  const outra = await devolver(f.notaId)
+  assert.deepEqual([outra.ok, erroDe(outra)], [false, 'Já existe uma devolução desta nota'])
+  assert.equal(r.posts.length, 1)
+})
+
+test('ambiente da credencial diferente do da nota: recusa sem POST nem linha', async () => {
+  const f = await cenario(undefined, 'Producao')
+  logado(f.admId)
+  const r = rede(f)
+  const res = await devolver(f.notaId)
+  assert.equal(res.ok, false)
+  assert.match(erroDe(res), /Esta nota é de produção e o grupo está em homologação/)
+  assert.equal(r.posts.length, 0)
+  assert.equal((await linhasDaNota(f.notaId)).length, 0)
+})
+
+test('motivo e campos inválidos recusam antes de qualquer chamada', async () => {
+  const f = await cenario()
+  logado(f.admId)
+  const r = rede(f)
+  assert.match(erroDe(await devolver(f.notaId, '   ')), /motivo/)
+  assert.match(erroDe(await actions.transmitirDevolucaoAction(f.notaId, 'm', camposDaTela({ cfop: '' }))), /CFOP/)
+  assert.match(erroDe(await actions.transmitirDevolucaoAction(f.notaId, 'm', camposDaTela({ cfop: '5101' }))), /entrada/)
+  assert.equal(r.gets.length + r.posts.length, 0)
+})
+
+test('nota sem os dados da venda no payload: prévia e envio respondem com erro claro, sem lançar', async () => {
+  const f = await cenario({})
+  logado(f.admId)
+  const r = rede(f)
+  const previa = await actions.previsualizarDevolucaoAction(f.notaId)
+  assert.equal(previa.ok, false)
+  assert.match(erroDe(previa), /não tem os dados da venda/)
+  const res = await devolver(f.notaId)
+  assert.match(erroDe(res), /não tem os dados da venda/)
+  assert.equal(r.posts.length, 0)
+  assert.equal((await linhasDaNota(f.notaId)).length, 0)
+})
+
+test('prévia: dados da original, campos iniciais com CFOP vazio e podeEmitir fechado com devolução viva', async () => {
+  const f = await cenario()
+  logado(f.admId)
+  rede(f)
+  const previa = await actions.previsualizarDevolucaoAction(f.notaId)
+  assert.equal(previa.ok, true, JSON.stringify(previa))
+  if (!previa.ok) return
+  assert.deepEqual([previa.original.numero, previa.original.serie, previa.original.cliente, previa.original.valor], ['1234', '1', 'COMPRADOR SINTETICO', VALOR])
+  assert.equal(previa.original.chassi, f.suffix, 'o chassi sai da moto da venda')
+  assert.equal(previa.campos.cfop, '')
+  assert.deepEqual([previa.interestadual, previa.ciclomotor, previa.podeEmitir, previa.devolucoes.length], [false, false, null, 0])
+
+  // Enviando fica viva: a tela não oferece a segunda.
+  rede(f, { post: 500 })
+  await devolver(f.notaId)
+  const depois = await actions.previsualizarDevolucaoAction(f.notaId)
+  assert.equal(depois.ok && depois.podeEmitir, 'Já existe uma devolução desta nota')
+  assert.equal(depois.ok && depois.devolucoes.length, 1)
+})
+
+test('descartar: só Enviando há 15 minutos e com a NG sem conhecer o id; se ela conhece, atualiza e não descarta', async () => {
+  const f = await cenario()
+  logado(f.admId)
+  const r = rede(f, { post: 500 })
+  await devolver(f.notaId)
+  const [d] = await linhasDaNota(f.notaId)
+
+  const cedo = await actions.descartarDevolucaoAction(d.id)
+  assert.equal(cedo.ok, false)
+  assert.match(erroDe(cedo), /15 minutos/)
+
+  await db.execute(sql`update notas_fiscais_devolucao set atualizado_em = now() - interval '20 minutes' where id = ${d.id}`)
+  r.enviados.add(d.id_externo)
+  const conhecida = await actions.descartarDevolucaoAction(d.id)
+  assert.equal(conhecida.ok, false)
+  assert.match(erroDe(conhecida), /tem esta devolução/)
+  assert.equal((await linhasDaNota(f.notaId))[0].status, 'Autorizada', 'o status da NG foi gravado')
+
+  // A consulta que achou a nota renovou atualizado_em: volta a ficar velha para o descarte valer.
+  await db.execute(sql`update notas_fiscais_devolucao set status = 'Enviando', atualizado_em = now() - interval '20 minutes' where id = ${d.id}`)
+  r.enviados.delete(d.id_externo)
+  const ok = await actions.descartarDevolucaoAction(d.id)
+  assert.equal(ok.ok && ok.devolucao.status, 'Descartada')
+
+  // A vez liberou: nova devolução, com id novo.
+  r.opcoes.post = 200
+  const nova = await devolver(f.notaId)
+  assert.equal(nova.ok, true, JSON.stringify(nova))
+  assert.equal((await linhasDaNota(f.notaId)).length, 2)
+  assert.notEqual(r.posts[r.posts.length - 1].id, d.id_externo)
+})
+
+test('descartar conta a idade do último envio, não da criação: reenvio de linha velha não se descarta', async () => {
+  const f = await cenario()
+  logado(f.admId)
+  const r = rede(f, { post: 400 })
+  await devolver(f.notaId)
+  const [d] = await linhasDaNota(f.notaId)
+  assert.equal(d.status, 'Negada')
+  // A linha nasceu e foi recusada há um dia; o reenvio de agora volta a Enviando só renovando atualizado_em.
+  await db.execute(sql`update notas_fiscais_devolucao set criado_em = now() - interval '1 day', atualizado_em = now() - interval '1 day' where id = ${d.id}`)
+  r.opcoes.post = 500
+  const reenvio = await devolver(f.notaId)
+  assert.equal(reenvio.ok === false && reenvio.devolucao?.status, 'Enviando')
+  assert.equal(r.posts[1].id, r.posts[0].id, 'reenvio na mesma linha')
+
+  const gets = r.gets.length
+  const cedo = await actions.descartarDevolucaoAction(d.id)
+  assert.equal(cedo.ok, false)
+  assert.match(erroDe(cedo), /15 minutos/)
+  assert.equal(r.gets.length, gets, 'recusou antes de consultar a NG')
+  const [l] = await linhasDaNota(f.notaId)
+  assert.equal(l.status, 'Enviando')
+  assert.ok(new Date(cedo.ok === false && cedo.devolucao ? cedo.devolucao.enviandoDesde : 0).getTime() > Date.now() - 60_000, 'enviandoDesde é o do reenvio')
+})
+
+test('erro de rede no POST: a linha fica Enviando e a tela recebe a frase genérica, sem o erro cru', async () => {
+  const f = await cenario()
+  logado(f.admId)
+  const r = rede(f, { postRejeita: true })
+  const res = await devolver(f.notaId)
+  assert.equal(res.ok, false)
+  assert.equal(erroDe(res), 'Não foi possível concluir. Tente de novo.')
+  assert.equal(res.ok === false && res.devolucao?.status, 'Enviando')
+  assert.equal(r.posts.length, 1)
+  assert.equal((await linhasDaNota(f.notaId))[0].status, 'Enviando')
+})
+
+test('rede cai na consulta da original: sem linha e sem POST', async () => {
+  const f = await cenario()
+  logado(f.admId)
+  const r = rede(f, { originalRejeita: true })
+  const res = await devolver(f.notaId)
+  assert.deepEqual([res.ok, erroDe(res)], [false, 'Não foi possível concluir. Tente de novo.'])
+  assert.equal(r.posts.length, 0)
+  assert.equal((await linhasDaNota(f.notaId)).length, 0)
+})
+
+test('reenvio que a Nota Gateway já tem autorizado: grava o que ela diz e não faz outro POST', async () => {
+  const f = await cenario()
+  logado(f.admId)
+  const r = rede(f, { post: 400 })
+  await devolver(f.notaId)
+  const [d] = await linhasDaNota(f.notaId)
+  assert.equal(d.status, 'Negada')
+  // Lá o POST de verdade foi autorizado, e o Negada local é velho.
+  r.opcoes.post = 200
+  r.enviados.add(d.id_externo)
+  const res = await devolver(f.notaId)
+  assert.equal(res.ok, true, JSON.stringify(res))
+  assert.equal(res.ok && res.devolucao.status, 'Autorizada')
+  assert.equal(r.posts.length, 1, 'sem novo POST')
+  const linhas = await linhasDaNota(f.notaId)
+  assert.equal(linhas.length, 1)
+  assert.deepEqual([linhas[0].status, linhas[0].numero], ['Autorizada', '9001'])
+})
+
+test('id novo que a Nota Gateway já conhece não se reusa: o POST sai com o próximo sufixo', async () => {
+  const f = await cenario()
+  logado(f.admId)
+  const r = rede(f)
+  r.enviados.add(`mova-homolog-dev-${f.vendaNumero}-1`)
+  const res = await devolver(f.notaId)
+  assert.equal(res.ok, true, JSON.stringify(res))
+  assert.equal(r.posts.length, 1)
+  assert.equal(r.posts[0].id, `mova-homolog-dev-${f.vendaNumero}-2`)
+  assert.equal((await linhasDaNota(f.notaId))[0].id_externo, `mova-homolog-dev-${f.vendaNumero}-2`)
+})
+
+test('log: o descarte e a primeira consulta que acha Autorizada ganham linha; consultar de novo não repete', async () => {
+  const f = await cenario()
+  logado(f.admId)
+  const r = rede(f, { post: 500 })
+  await devolver(f.notaId)
+  const [d] = await linhasDaNota(f.notaId)
+  const etapas = async () => (await logs(f.grupoId)).map(l => l.detalhe.etapa ?? 'envio').sort()
+  assert.deepEqual(await etapas(), [], 'o 500 não registra: a linha só ficou Enviando')
+
+  r.enviados.add(d.id_externo)
+  assert.equal((await actions.consultarDevolucaoAction(d.id)).ok, true)
+  assert.deepEqual(await etapas(), ['consulta'])
+  const consulta = (await logs(f.grupoId))[0].detalhe
+  assert.deepEqual([consulta.status, consulta.numeroNf, consulta.notaOriginalNumero, consulta.origem], ['Autorizada', '9001', '1234', 'mova'])
+  await actions.consultarDevolucaoAction(d.id)
+  assert.deepEqual(await etapas(), ['consulta'], 'sem troca de status, sem nova linha')
+
+  // Descarte: de outra devolução (outra venda), com o autor no log.
+  const g = await cenario()
+  logado(g.admId)
+  const rg = rede(g, { post: 500 })
+  await devolver(g.notaId)
+  const [dg] = await linhasDaNota(g.notaId)
+  await db.execute(sql`update notas_fiscais_devolucao set atualizado_em = now() - interval '20 minutes' where id = ${dg.id}`)
+  assert.equal((await actions.descartarDevolucaoAction(dg.id)).ok, true)
+  const log = (await execRows(sql`select usuario_id, detalhe from log_acoes where tipo = 'nf_devolucao' and grupo_id = ${g.grupoId}`))
+  assert.equal(log.length, 1)
+  assert.deepEqual([log[0].usuario_id, log[0].detalhe.etapa, log[0].detalhe.status], [g.admId, 'descarte', 'Descartada'])
+  assert.equal(rg.posts.length, 1)
+})
+
+test('devolução que fica Enviando e é autorizada depois pela consulta: o PDF e o XML (linkDownloadXml da NG) voltam e ficam gravados (#706 C9)', async () => {
+  const f = await cenario()
+  logado(f.admId)
+  const r = rede(f, { post: 500 })
+  await devolver(f.notaId)
+  const [d] = await linhasDaNota(f.notaId)
+  assert.deepEqual([d.status, d.link_danfe, d.link_xml], ['Enviando', null, null])
+  r.enviados.add(d.id_externo)
+  const consultada = await actions.consultarDevolucaoAction(d.id)
+  assert.deepEqual(consultada.ok ? [consultada.devolucao.linkDanfe, consultada.devolucao.linkXml] : [], ['https://exemplo.invalid/danfe.pdf', 'https://exemplo.invalid/xml'])
+  const [linha] = await linhasDaNota(f.notaId)
+  assert.deepEqual([linha.status, linha.link_danfe, linha.link_xml], ['Autorizada', 'https://exemplo.invalid/danfe.pdf', 'https://exemplo.invalid/xml'])
+})
+
+test('devolução autorizada pelo acompanhamento do envio: o PDF e o XML (linkDownloadXml da NG) saem gravados, sem consultar (#706 C9)', async () => {
+  const f = await cenario()
+  logado(f.admId)
+  rede(f)
+  const enviada = await devolver(f.notaId)
+  assert.equal(enviada.ok, true, JSON.stringify(enviada))
+  assert.deepEqual(enviada.ok ? [enviada.devolucao.linkDanfe, enviada.devolucao.linkXml] : [], ['https://exemplo.invalid/danfe.pdf', 'https://exemplo.invalid/xml'])
+  const [linha] = await linhasDaNota(f.notaId)
+  assert.deepEqual([linha.status, linha.link_danfe, linha.link_xml], ['Autorizada', 'https://exemplo.invalid/danfe.pdf', 'https://exemplo.invalid/xml'])
+})
+

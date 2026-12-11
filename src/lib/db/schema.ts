@@ -101,6 +101,8 @@ export const grupos = pgTable('grupos', {
   // Cidade da sede: é o local do fecho do contrato ("Pouso Alegre, 11/08/2026").
   // Não é a cidade da loja que vendeu, nem se deriva da comarca.
   cidadeSede:         text('cidade_sede'),
+  // Sigla que o seletor de empresa mostra no lugar do texto da cidade (#691). Não é a cidade da sede.
+  sigla:              text('sigla'),
   comarcaForo:        text('comarca_foro'),
   // A 1ª mensalidade vence 30 dias depois disto (contrato 4.1). Gravado uma vez,
   // no primeiro acesso de quem não é admin_geral: a implantação não conta.
@@ -385,6 +387,38 @@ export const notasFiscaisSaida = pgTable('notas_fiscais_saida', {
   cancelamentoProtocolo: text('cancelamento_protocolo'),
   /** Contador que pediu à SEFAZ a liberação do cancelamento extemporâneo (#176). */
   cancelamentoContador: text('cancelamento_contador'),
+})
+
+// NF de devolução (migração 0230): devolve ao cliente uma NF de saída autorizada. Tabela própria: reusar
+// notas_fiscais_saida afrouxaria a nota única por venda. Uma viva por nota original e ambiente (índice parcial).
+// Sobrevive à venda: venda_id vira nulo e venda_numero, cliente_nome e chassi ficam.
+export const notasFiscaisDevolucao = pgTable('notas_fiscais_devolucao', {
+  id:             uuid('id').primaryKey().defaultRandom(),
+  notaOriginalId: uuid('nota_original_id').notNull().references(() => notasFiscaisSaida.id),
+  grupoId:        uuid('grupo_id').notNull().references(() => grupos.id),
+  /** Nulo depois que a venda é apagada; a devolução fica como histórico. */
+  vendaId:        uuid('venda_id').references(() => vendas.id, { onDelete: 'set null' }),
+  vendaNumero:    integer('venda_numero').notNull(),
+  clienteNome:    text('cliente_nome').notNull(),
+  chassi:         text('chassi'),
+  idExterno:      text('id_externo').notNull().unique(),
+  /** Homologacao | Producao (check no banco). */
+  ambiente:       text('ambiente').notNull(),
+  /** Enviando, Processando e Descartada são nossos; o resto vem da API. Classifique por notagateway/status.ts. */
+  status:         text('status').notNull().default('Enviando'),
+  motivoStatus:   text('motivo_status'),
+  numero:         text('numero'),
+  serie:          text('serie'),
+  chave:          text('chave'),
+  protocolo:      text('protocolo'),
+  linkDanfe:      text('link_danfe'),
+  linkXml:        text('link_xml'),
+  dataAutorizacao: timestamp('data_autorizacao', { withTimezone: true }),
+  motivo:         text('motivo').notNull(),
+  payload:        jsonb('payload').notNull(),
+  emitidaPor:     uuid('emitida_por').references(() => usuarios.id),
+  criadoEm:       timestamp('criado_em', { withTimezone: true }).notNull().defaultNow(),
+  atualizadoEm:   timestamp('atualizado_em', { withTimezone: true }).notNull().defaultNow(),
 })
 
 // Cartas de correção da NF de saída (#187). Recusada fica como histórico e libera o número.

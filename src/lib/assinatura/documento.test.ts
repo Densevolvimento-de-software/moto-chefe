@@ -213,19 +213,19 @@ test('rótulos existem para os dois tipos', () => {
   assert.equal(LABEL_TIPO.checklist_entrega, 'checklist de entrega')
 })
 
-// Hashes capturados em 15/10/2026, antes de o contrato aceitar comprador pessoa
-// jurídica (#65): o documento de pessoa física tem de sair igual byte a byte.
-// Se o texto de pessoa física mudar de propósito, recalcule com
-// sha256(montarHtmlDocumento(...)) e troque os valores abaixo.
+// Checklist: hash de 15/10/2026, antes de o contrato aceitar pessoa jurídica (#65). Não muda.
+// Contrato: refeito na #708, porque o texto revisado mudou de propósito (título, preâmbulo,
+// cláusulas primeira e terceira, 3.1). Só recalcular com o texto revisado aprovado.
+// Para recalcular: sha256(montarHtmlDocumento(...)).
 const sha256 = (s: string) => createHash('sha256').update(s).digest('hex')
 const RESPOSTAS_MISTAS = {
   itens: Object.fromEntries(ITENS_CHECKLIST.map((i, n) => [i, (['ok', 'nao', 'na'] as const)[n % 3]])),
   observacoes: 'Riscado no para-lama',
 }
 
-test('comprador pessoa física: contrato e checklist idênticos aos de antes da #65', () => {
+test('comprador pessoa física: checklist idêntico ao de antes da #65; contrato com o texto revisado pela #708', () => {
   assert.equal(sha256(montarHtmlDocumento('contrato_venda', DADOS)),
-    '2156dff20ce516989acc5c909bdf65a2b318c3db0084469fbadea4ef480443f3')
+    '34ce5f6c6fd03c6693bdf231b5a22dc3c2ffcbc196b71a537eab5723cf754919')
   assert.equal(sha256(montarHtmlDocumento('checklist_entrega', DADOS)),
     '3a2efe857cff9b4e5b17d673e368ffda24229587d3516225019d5d77b153b386')
   assert.equal(sha256(montarHtmlDocumento('checklist_entrega', DADOS, RESPOSTAS_MISTAS)),
@@ -252,9 +252,9 @@ test('comprador pessoa jurídica: o contrato qualifica a empresa e quem a repres
   assert.ok(!html.includes('inscrito no CPF'))
 })
 
-test('contrato do MOVA de pessoa jurídica: HTML idêntico ao de antes do contrato por grupo', () => {
+test('contrato do MOVA de pessoa jurídica: HTML fixado no texto revisado pela #708', () => {
   assert.equal(sha256(montarHtmlDocumento('contrato_venda', DADOS_PJ)),
-    '0decb449a38387b35cfffb615254bc26db1baf94713f799f123c2ecfd57c4d7a')
+    '1362318022ab06ce64d4c86cf299c0c3d5aa8931ab1bdd539d3085b515370055')
 })
 
 test('pessoa jurídica sem representante: nome e CPF saem em linha em branco, para completar à mão', () => {
@@ -284,4 +284,36 @@ test('CPF e CNPJ gravados só com números saem formatados no contrato', () => {
   assert.ok(html.includes('inscrita\n    no CNPJ sob o nº 11.111.111/0001-91'))
   assert.ok(html.includes('inscrita no CNPJ sob o nº 11.222.333/0001-81'))
   assert.ok(html.includes('CPF 529.982.247-25.'))
+})
+
+// Texto revisado pela #708 (decisão 4). As quebras de linha do HTML não fazem parte do texto: normaliza antes.
+const semQuebras = (html: string) => html.replace(/\s+/g, ' ')
+
+test('contrato do MOVA: título e cláusula primeira falam em equipamento elétrico, não em autopropelido', () => {
+  const html = semQuebras(montarHtmlDocumento('contrato_venda', DADOS))
+  assert.ok(html.includes('<h1>CONTRATO DE COMPRA E VENDA DE EQUIPAMENTO ELÉTRICO DE MOBILIDADE INDIVIDUAL</h1>'))
+  assert.ok(html.includes('CLÁUSULA PRIMEIRA</b> – O objeto do presente instrumento contratual é a aquisição pelo(a) COMPRADOR(A) do equipamento elétrico de mobilidade individual da marca'))
+})
+
+test('contrato do MOVA: a cláusula terceira condiciona o enquadramento às características de fábrica', () => {
+  const html = semQuebras(montarHtmlDocumento('contrato_venda', DADOS))
+  assert.ok(html.includes('O enquadramento do equipamento depende de suas características de fábrica, constantes da nota fiscal e do manual do fabricante, e não da categoria em que o modelo foi cadastrado.'))
+  for (const alinea of [
+    'a) Potência nominal máxima do motor de propulsão de até 1.000 W (mil watts);',
+    'b) Velocidade máxima de fabricação de até 32 km/h (trinta e dois quilômetros por hora);',
+    'c) Largura máxima de até 70 cm (setenta centímetros); e',
+    'd) Distância entre eixos de até 130 cm (cento e trinta centímetros).',
+  ]) assert.ok(html.includes(alinea), alinea)
+})
+
+test('contrato do MOVA: a dispensa de registro e de CNH vale só com as quatro características', () => {
+  const html = semQuebras(montarHtmlDocumento('contrato_venda', DADOS))
+  assert.ok(html.includes('3.1. Nos termos do Art. 12 da referida Resolução e do Art. 134-A do Código de Trânsito Brasileiro (CTB), a dispensa de registro, licenciamento, emplacamento ou exigência de Carteira Nacional de Habilitação (CNH) para circulação em vias públicas e espaços autorizados vale somente se o equipamento atender cumulativamente às quatro características acima.'))
+  assert.ok(!html.includes('o equipamento não está sujeito a registro'))
+})
+
+test('contrato do MOVA não diz autopropelido em lugar nenhum, e o preâmbulo fala em equipamento elétrico', () => {
+  const html = montarHtmlDocumento('contrato_venda', DADOS)
+  assert.equal(html.toLowerCase().includes('autopropelido'), false)
+  assert.ok(semQuebras(html).includes('Contrato de Compra e Venda de Equipamento Elétrico de Mobilidade Individual, que se regerá'))
 })

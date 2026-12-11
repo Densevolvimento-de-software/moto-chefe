@@ -3,8 +3,7 @@ import { getBlingStatusAction } from './actions'
 import { BlingConnectButton } from './components/bling-connect-button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { CheckCircle2, XCircle, FileText } from 'lucide-react'
-import { format } from 'date-fns'
-import { ptBR } from 'date-fns/locale'
+import { dataEAsHoraBrt } from '@/lib/data-venda'
 
 export default async function BlingPage({ searchParams }: { searchParams: Promise<{ ok?: string; erro?: string }> }) {
   await exigirAcessoPagina('/admin/bling')
@@ -52,7 +51,7 @@ export default async function BlingPage({ searchParams }: { searchParams: Promis
                 </p>
                 {status.atualizadoEm && (
                   <p className="text-xs text-muted-foreground">
-                    Última atualização: {format(new Date(status.atualizadoEm), "dd/MM/yyyy 'às' HH:mm", { locale: ptBR })}
+                    Última atualização: {dataEAsHoraBrt(status.atualizadoEm)}
                   </p>
                 )}
               </div>

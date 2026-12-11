@@ -14,8 +14,6 @@ import { maquininhasDaLoja } from '@/lib/maquininhas'
 import { aprovacoesVenda } from '@/lib/db/schema'
 import { listarPecasDaLoja } from '@/lib/pecas-da-conta'
 import { eq, and } from 'drizzle-orm'
-import { format } from 'date-fns'
-import { ptBR } from 'date-fns/locale'
 import Link from 'next/link'
 import { Printer, Ban } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -30,6 +28,7 @@ import { OSTemposPanel } from './components/os-tempos-panel'
 import { motivoBloqueioCancelamento, podeCancelarOS } from '@/lib/os-cancelamento'
 import { somarItensOS } from '@/lib/os-total'
 import { podeGerirConciliacao } from '@/lib/conciliacao-papeis'
+import { dataEAsHoraBrt, dataEHoraBrt, diaPorExtensoBrt, toDateTimeInputBrt } from '@/lib/data-venda'
 
 const statusLabel: Record<string, string> = {
   aberta: 'Aberta', em_andamento: 'Em Andamento', concluida: 'Concluída',
@@ -98,7 +97,7 @@ export default async function OSDetalhePage({ params }: { params: Promise<{ id: 
               <h1 className="text-2xl font-bold">OS #{os.numero}</h1>
             </div>
             <p className="text-sm text-muted-foreground mt-0.5">
-              Aberta em {format(new Date(os.dataAbertura), "dd 'de' MMMM 'de' yyyy", { locale: ptBR })} · {os.lojaNome}
+              Aberta em {diaPorExtensoBrt(os.dataAbertura)} · {os.lojaNome}
             </p>
           </div>
         </div>
@@ -126,7 +125,7 @@ export default async function OSDetalhePage({ params }: { params: Promise<{ id: 
             <p className="text-warning">{os.motivoCancelamento}</p>
             <p className="mt-0.5 text-xs text-warning">
               {os.canceladaPorNome ?? '—'}
-              {os.canceladaEm && ` · ${format(new Date(os.canceladaEm), "dd/MM/yyyy 'às' HH:mm", { locale: ptBR })}`}
+              {os.canceladaEm && ` · ${dataEAsHoraBrt(os.canceladaEm)}`}
             </p>
           </div>
         </div>
@@ -181,7 +180,7 @@ export default async function OSDetalhePage({ params }: { params: Promise<{ id: 
                 {os.mecanicoNome && <p>Mecânico: <span className="font-medium">{os.mecanicoNome}</span></p>}
                 {os.dataPrevisao && (
                   <p>Previsão: <span className="font-medium text-warning">
-                    {format(new Date(os.dataPrevisao), "dd/MM/yyyy HH:mm", { locale: ptBR })}
+                    {dataEHoraBrt(new Date(os.dataPrevisao).toISOString())}
                   </span></p>
                 )}
               </CardContent>
@@ -196,7 +195,7 @@ export default async function OSDetalhePage({ params }: { params: Promise<{ id: 
             observacoesFinais={os.observacoesFinais ?? ''}
             mecanicos={comPessoaGravada(mecanicos, { id: os.mecanicoId, nome: os.mecanicoNome })}
             mecanicoId={os.mecanicoId ?? ''}
-            dataPrevisao={os.dataPrevisao ? new Date(os.dataPrevisao).toISOString().slice(0, 16) : ''}
+            dataPrevisao={os.dataPrevisao ? toDateTimeInputBrt(new Date(os.dataPrevisao)) : ''}
             km={os.km ?? undefined}
             clienteNomeExterno={os.clienteNomeExterno ?? ''}
             clienteFoneExterno={os.clienteFoneExterno ?? ''}

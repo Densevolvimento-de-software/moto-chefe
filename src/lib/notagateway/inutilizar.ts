@@ -1,6 +1,6 @@
 import { and, asc, count, eq, gte, inArray, lt, lte, notInArray, sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
-import { grupos, lojas, notagatewayConfig, notasFiscaisSaida, notasFiscaisSaidaInutilizacoes } from '@/lib/db/schema'
+import { grupos, lojas, notagatewayConfig, notasFiscaisDevolucao, notasFiscaisSaida, notasFiscaisSaidaInutilizacoes } from '@/lib/db/schema'
 import { podeVerGrupo } from '@/lib/acesso-grupo'
 import { registrarAcaoSensivelSemFalhar } from '@/lib/log-acoes'
 import { semZerosAEsquerda } from '@/lib/texto'
@@ -12,6 +12,7 @@ import {
   podePedirInutilizacao, situacaoInutilizacao, type SituacaoInutilizacao,
   STATUS_NAO_ENVIADA, STATUS_SEM_CONFIGURACAO, validarJustificativa,
 } from './inutilizacao'
+import { devolucoesDoGrupo } from './devolucao-banco'
 import { STATUS_MORTOS } from './status'
 
 type Executor = Pick<typeof db, 'select' | 'insert' | 'update'>
@@ -73,6 +74,9 @@ export async function contextoDeInutilizacao(
     id: notasFiscaisSaida.id, numero: notasFiscaisSaida.numero, serie: notasFiscaisSaida.serie,
     status: notasFiscaisSaida.status, motivoStatus: notasFiscaisSaida.motivoStatus,
   }).from(notasFiscaisSaida).where(and(doEscopo, inArray(sql`ltrim(${notasFiscaisSaida.numero}, '0')`, numeros)))
+  // A NF de devolução é nota de entrada na mesma série do emitente: o número dela também ocupa (#706).
+  const devolucoesComMesmoNumero = numeros.length === 0 ? [] : await devolucoesDoGrupo(tx, escopo.grupoId, escopo.ambiente,
+    inArray(sql`ltrim(${notasFiscaisDevolucao.numero}, '0')`, numeros))
   const vivasDasVendas = vendas.length === 0 ? [] : await tx.select({
     id: notasFiscaisSaida.id, vendaId: notasFiscaisSaida.vendaId, numero: notasFiscaisSaida.numero,
   }).from(notasFiscaisSaida).where(and(doEscopo, inArray(notasFiscaisSaida.vendaId, vendas), notInArray(notasFiscaisSaida.status, STATUS_MORTOS)))
@@ -92,7 +96,7 @@ export async function contextoDeInutilizacao(
   return new Map(notas.map(n => [n.id, {
     nota: n,
     outraNotaVivaDaVenda: vivasDasVendas.find(v => v.vendaId === n.vendaId && v.id !== n.id) ?? null,
-    outrasNotas: comMesmoNumero,
+    outrasNotas: [...comMesmoNumero, ...devolucoesComMesmoNumero],
     pedidos,
     ambienteDoGrupo,
   }]))

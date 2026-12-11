@@ -114,27 +114,37 @@ export function fimDoDiaBrt(yyyyMmDd: string): Date {
 }
 
 /** "09/10/2026", no dia de Brasília. */
-export function diaBrt(iso: string): string {
+export function diaBrt(iso: string | Date): string {
   return new Date(iso).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })
 }
 
 /** "09/10", no dia de Brasília. */
-export function diaCurtoBrt(iso: string): string {
+export function diaCurtoBrt(iso: string | Date): string {
   return new Date(iso).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit' })
 }
 
 /** "09:20", no horário de Brasília. */
-export function horaBrt(iso: string): string {
+export function horaBrt(iso: string | Date): string {
   return new Date(iso).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' })
 }
 
 /** "09/10 às 09:20", no horário de Brasília. */
-export function diaEHoraBrt(iso: string): string {
+export function diaEHoraBrt(iso: string | Date): string {
   return `${diaCurtoBrt(iso)} às ${horaBrt(iso)}`
 }
 
+/** "13/11/2026 às 09:12", no horário de Brasília. */
+export function dataEAsHoraBrt(iso: string | Date): string {
+  return `${diaBrt(iso)} às ${horaBrt(iso)}`
+}
+
+/** "09 de outubro de 2026", no dia de Brasília. */
+export function diaPorExtensoBrt(iso: string | Date): string {
+  return new Date(iso).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: 'long', year: 'numeric' })
+}
+
 /** "13/11/2026 09:12", no horário de Brasília. */
-export function dataEHoraBrt(iso: string): string {
+export function dataEHoraBrt(iso: string | Date): string {
   return `${diaBrt(iso)} ${horaBrt(iso)}`
 }
 
@@ -157,4 +167,26 @@ export function dataPuraBr(texto: string): string {
 /** Data pura do banco sem o ano: 'AAAA-MM-DD' → "09/10". Só reordena o texto, como `dataPuraBr`. */
 export function diaMesBr(texto: string): string {
   return `${texto.slice(8, 10)}/${texto.slice(5, 7)}`
+}
+
+// Brasília é UTC−3 o ano inteiro (sem horário de verão desde 2019). O campo datetime-local não traz fuso,
+// então o fuso vai explícito no texto: `new Date(texto)` leria no fuso do processo, que na Vercel é UTC.
+const DATETIME_LOCAL_FORMAT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/
+const BRT_OFFSET_MS = 3 * 60 * 60 * 1000
+
+/**
+ * "AAAA-MM-DDTHH:mm" digitado no horário de Brasília → instante. Recusa texto fora do formato e data ou
+ * hora que não existe: o round trip pega 30/02 e 24:00, que o Date aceitaria com outro dia.
+ */
+export function parseDateTimeInputBrt(valor: string): Date {
+  const instante = DATETIME_LOCAL_FORMAT.test(valor) ? new Date(`${valor}:00.000-03:00`) : null
+  if (!instante || Number.isNaN(instante.getTime()) || toDateTimeInputBrt(instante) !== valor) {
+    throw new Error(`Data e hora inválidas: ${valor}`)
+  }
+  return instante
+}
+
+/** Instante → "AAAA-MM-DDTHH:mm" no horário de Brasília: valor inicial do <input type="datetime-local">. */
+export function toDateTimeInputBrt(instante: Date): string {
+  return new Date(instante.getTime() - BRT_OFFSET_MS).toISOString().slice(0, 16)
 }

@@ -20,7 +20,7 @@ import { fimDoDiaBrt, hojeBrt, inicioDoDiaBrt, mesBrt, parseDataInput } from '@/
 import { classificarNota, type CategoriaNota } from '@/lib/notas-emitidas'
 import { motivoRecusaForaDoStaging } from './lib/alvo-banco'
 import { motivoRecusa } from './lib/e2e-mensalidade'
-import { fecharNovidadesSeAbrir } from './lib/janela-novidades'
+import { fecharAvisosDoAcesso } from './lib/avisos-do-acesso'
 
 const base = (process.env.E2E_URL ?? 'http://localhost:3348').replace(/\/$/, '')
 const recusa = motivoRecusa({ url: base, supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL, databaseUrl: process.env.DATABASE_URL })
@@ -106,7 +106,7 @@ async function entrar(navegador: Browser, email: string, grupoAtivo?: string, ce
     pagina.click('button[type="submit"]'),
   ])
   if (new URL(pagina.url()).pathname.startsWith('/login')) throw new Error(`login falhou para ${email}`)
-  await fecharNovidadesSeAbrir(pagina)
+  await fecharAvisosDoAcesso(pagina)
   return pagina
 }
 

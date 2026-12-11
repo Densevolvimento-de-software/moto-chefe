@@ -17,6 +17,7 @@ import { count } from 'drizzle-orm'
 import { acao, RecusaUsuario, type ResultadoAction } from '@/lib/resultado-action'
 import { ehUuid } from '@/lib/uuid'
 import { cnpjTem14Digitos } from '@/lib/grupo-cnpj'
+import { LIMITE_SIGLA, normalizarSigla } from '@/lib/grupo-sigla'
 import {
   aplicarCredencialMp, conferirCredencialMp, credencialMpParaTela, DEPENDENCIAS_CREDENCIAL_MP,
 } from '@/lib/mercadopago/credencial'
@@ -94,6 +95,8 @@ type GrupoInput = {
   enderecoSede?: string
   cidadeSede?: string
   comarcaForo?: string
+  /** Sigla do seletor de empresa (#691). Vazia grava null. */
+  sigla?: string
 }
 
 /**
@@ -118,6 +121,10 @@ function exigirNomeECnpj(dados: Pick<GrupoInput, 'nome' | 'cnpj'>) {
   if (!cnpjTem14Digitos(dados.cnpj)) throw new RecusaUsuario('CNPJ precisa ter 14 números (com ou sem pontos, barra e traço).')
 }
 
+function exigirSigla(dados: Pick<GrupoInput, 'sigla'>) {
+  if ((normalizarSigla(dados.sigla)?.length ?? 0) > LIMITE_SIGLA) throw new RecusaUsuario(`A sigla tem no máximo ${LIMITE_SIGLA} caracteres.`)
+}
+
 // Sem o Mercado Pago: o campo só existe no Editar Grupo (decisão do Luis, #51).
 type NovoGrupoInput = Omit<GrupoInput, 'mpToken' | 'mpRemover'> & { contaId?: string | null }
 
@@ -127,6 +134,7 @@ export async function criarGrupoAction(dados: NovoGrupoInput): Promise<Resultado
 async function gravarNovoGrupo(dados: NovoGrupoInput) {
   await assertAdmin()
   exigirNomeECnpj(dados)
+  exigirSigla(dados)
 
   // Conta nova (padrão) ou uma existente escolhida pelo admin_geral (#199, ADR-0018).
   await db.transaction(async tx => {
@@ -141,6 +149,7 @@ async function gravarNovoGrupo(dados: NovoGrupoInput) {
       enderecoSede: dados.enderecoSede?.trim() || null,
       cidadeSede: dados.cidadeSede?.trim() || null,
       comarcaForo: dados.comarcaForo?.trim() || null,
+      sigla: normalizarSigla(dados.sigla),
     }, dados.contaId || null)
   })
   revalidatePath('/admin/grupos')
@@ -159,6 +168,7 @@ export async function editarGrupoAction(id: string, dados: GrupoInput): Promise<
 async function editarGrupo(id: string, dados: GrupoInput) {
   const usuario = await assertAdmin()
   exigirNomeECnpj(dados)
+  exigirSigla(dados)
   const [existe] = ehUuid(id) ? await db.select({ id: grupos.id, chave: grupos.mcpaiEndpointUrl }).from(grupos).where(eq(grupos.id, id)).limit(1) : []
   if (!existe) throw new RecusaUsuario('Grupo não encontrado')
 
@@ -187,6 +197,7 @@ async function editarGrupo(id: string, dados: GrupoInput) {
       enderecoSede: dados.enderecoSede?.trim() || null,
       cidadeSede: dados.cidadeSede?.trim() || null,
       comarcaForo: dados.comarcaForo?.trim() || null,
+      sigla: normalizarSigla(dados.sigla),
     }).where(eq(grupos.id, id))
     await aplicarCredencialMp(tx, id, usuario.id, mp.plano)
   })

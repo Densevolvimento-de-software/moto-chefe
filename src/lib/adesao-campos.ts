@@ -38,6 +38,11 @@ export function camposFaltando(dados: Partial<Record<CampoContrato, unknown>>): 
     .map(c => c.rotulo)
 }
 
+/** Não há coluna de isenção: taxa gravada zero é lida como isenta (#672), e é por ela que a tela reabre a chave ligada. */
+export function taxaIsentaGravada(taxa: string | null): boolean {
+  return !!taxa && Number(taxa) === 0
+}
+
 /**
  * Situação do contrato mais recente da adesão, calculada na hora: `adesoes_mova.status`
  * não muda com o envio. Expirado não depende de job: vem do `expira_em`.
