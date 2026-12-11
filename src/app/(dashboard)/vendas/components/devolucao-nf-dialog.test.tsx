@@ -123,7 +123,7 @@ test('enquanto a Nota Gateway responde, Transmitir e Voltar ficam travados e Esc
 })
 
 test('recusa: mostra o motivo, oferece corrigir e transmitir de novo, e não oferece descartar', async () => {
-  resposta = async () => ({ ok: false, error: 'A SEFAZ não autorizou: 539: Duplicidade', devolucao: devolucao({ motivoStatus: '539: Duplicidade' }) })
+  resposta = async () => ({ ok: false, error: 'A devolução não foi autorizada: 539: Duplicidade', devolucao: devolucao({ motivoStatus: '539: Duplicidade' }) })
   const { preencher, clique } = await abrir(previaDaNota())
   await preencher('devolucao-motivo', 'Cliente desistiu')
   await preencher('devolucao-cfop', '1411')

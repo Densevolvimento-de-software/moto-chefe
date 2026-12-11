@@ -122,7 +122,7 @@ async function devolucaoViva(usuario: Usuario, notaId: string, ambiente: string)
 /** Resposta de uma devolução já gravada: recusada pela SEFAZ é erro com a linha; o resto é a situação atual. */
 function desfecho(devolucao: DevolucaoResumo): ResultadoDevolucao {
   if (ehRecusada(devolucao.status)) {
-    return { ok: false, error: `A SEFAZ não autorizou: ${devolucao.motivoStatus ?? 'sem motivo informado'}`, devolucao }
+    return { ok: false, error: `A devolução não foi autorizada: ${devolucao.motivoStatus ?? 'sem motivo informado'}`, devolucao }
   }
   return { ok: true, devolucao }
 }

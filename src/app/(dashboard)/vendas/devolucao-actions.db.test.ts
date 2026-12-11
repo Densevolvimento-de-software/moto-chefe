@@ -280,6 +280,16 @@ test('4xx da Nota Gateway com corpo fora da lista documentada: o texto ecoado n�
   assert.equal(JSON.stringify(await logs(f.grupoId)).includes(eco), false)
 })
 
+test('envio aceito e a NG devolve Negada depois: a frase diz que a devolução não foi autorizada, sem atribuir à SEFAZ (#711 D2)', async () => {
+  const f = await cenario()
+  logado(f.admId)
+  rede(f, { devolucao: 'Negada' })
+  const res = await devolver(f.notaId)
+  assert.equal(res.ok, false)
+  assert.match(erroDe(res), /^A devolução não foi autorizada: /)
+  assert.doesNotMatch(erroDe(res), /SEFAZ/)
+})
+
 test('POST 500 deixa Enviando, e nova transmissão consulta sem fazer outro POST', async () => {
   const f = await cenario()
   logado(f.admId)
