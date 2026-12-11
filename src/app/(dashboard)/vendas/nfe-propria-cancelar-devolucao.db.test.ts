@@ -137,7 +137,7 @@ test('devolução Negada, Denegada, Cancelada ou Descartada não trava: a NF can
   }
 })
 
-test('devolução viva de outra Conta não trava a NF desta; a Conta B não cancela a nota da A (#706 C4)', async () => {
+test('devolução viva de outra Conta não trava a NF desta; a Conta B não cancela a nota da A, nem chama a NG nem grava (#706 C4)', async () => {
   const contaA = await contaComOperador()
   const contaB = await contaComOperador()
   const notaA = await notaComDevolucoes(contaA, 'Homologacao', 0)
@@ -147,6 +147,9 @@ test('devolução viva de outra Conta não trava a NF desta; a Conta B não canc
   user = contaB.user
   assert.deepEqual(await actions.cancelarNfePropriaAction(notaA.notaId, 'venda desfeita'), { ok: false, error: 'Nota não encontrada' })
   assert.deepEqual(await actions.cancelarNfePropriaAction(notaB.notaId, 'venda desfeita'), { ok: false, error: FRASE })
+  assert.deepEqual(chamadas, [], 'a Conta B não chega à Nota Gateway')
+  assert.deepEqual(await motivoGravado(notaA.notaId), [{ cancelamento_motivo: null, status: 'Autorizada' }])
+  assert.deepEqual(await motivoGravado(notaB.notaId), [{ cancelamento_motivo: null, status: 'Autorizada' }])
 
   user = contaA.user
   const res = await actions.cancelarNfePropriaAction(notaA.notaId, 'venda desfeita')
