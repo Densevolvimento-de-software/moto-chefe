@@ -28,9 +28,9 @@ export type NfeVendaPayload = ReturnType<typeof montarNfeVendaMoto>
 export type NotaOriginal = { numero: string; chave: string; dataAutorizacao: string; payload: NfeVendaPayload }
 
 const NATUREZA_PADRAO = 'Devolução de venda'
-const LIMITE_MOTIVO = 500
+export const LIMITE_MOTIVO = 500
 
-const CAMPOS_DIFAL: Record<CamposDifal, string> = {
+export const CAMPOS_DIFAL: Record<CamposDifal, string> = {
   baseCalculoUFDestinoDifal: 'Base de cálculo do DIFAL (UF de destino)',
   aliquotaUFDestinoDifal: 'Alíquota do DIFAL (UF de destino)',
   valorUFDestinoDifal: 'Valor do DIFAL (UF de destino)',
