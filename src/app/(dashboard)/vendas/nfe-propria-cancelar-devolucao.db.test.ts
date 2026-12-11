@@ -251,7 +251,7 @@ test('Nota Gateway recusa o pedido (4xx) e a consulta falha: a NF não fica pres
   assert.equal(await statusDaNota(f.notaId), 'Autorizada')
 })
 
-test('falha de rede (5xx) depois da marca e a consulta falha: a NF fica em cancelamento, e a consulta depois a resolve (#720 C3)', async () => {
+test('falha de rede (5xx) depois da marca e a consulta falha: a NF fica em cancelamento, e a consulta que mostra o cancelamento a resolve (#720 C3)', async () => {
   const conta = await contaComOperador()
   const f = await notaComDevolucoes(conta, 'Homologacao', 0)
   user = conta.user
@@ -261,10 +261,10 @@ test('falha de rede (5xx) depois da marca e a consulta falha: a NF fica em cance
   const res = await actions.cancelarNfePropriaAction(f.notaId, 'venda desfeita')
   assert.equal(res.ok, false)
   assert.equal(await statusDaNota(f.notaId), 'SolicitandoCancelamento')
-  ng.consulta = 'Autorizada'
+  ng.consulta = 'Cancelada'
   const consultada = await actions.consultarNfePropriaAction(f.notaId)
   assert.equal(consultada.ok, true)
-  assert.equal(await statusDaNota(f.notaId), 'Autorizada')
+  assert.equal(await statusDaNota(f.notaId), 'Cancelada')
 })
 
 test('NG diz Autorizada depois de o DELETE falhar: a venda e a moto não são regravadas (#720 efeito na venda)', async () => {
@@ -315,4 +315,16 @@ test('cancelar a venda com a NF em cancelamento (marca) é recusado com a orient
   assert.equal(res.ok, false)
   assert.equal(res.ok ? '' : res.error.startsWith('O cancelamento da NF 1234 está em andamento'), true)
   assert.deepEqual(await rows<{ id: string }>(sql`select id from vendas where id = ${f.vendaId}`), [{ id: f.vendaId }])
+})
+
+test('DELETE aceito e a NG ainda Autorizada depois de acompanhar: a NF fica em cancelamento e a frase não pede "peça de novo" (#720 B2)', async () => {
+  const conta = await contaComOperador()
+  const f = await notaComDevolucoes(conta, 'Homologacao', 0)
+  user = conta.user
+  const ng = redeNg()
+  ng.consulta = 'Autorizada'
+  const res = await actions.cancelarNfePropriaAction(f.notaId, 'venda desfeita')
+  assert.deepEqual([res.ok, res.ok ? '' : res.error], [false, 'Pedido de cancelamento enviado. A NF fica em cancelamento até a consulta confirmar.'])
+  assert.equal(ng.chamadas.filter(c => c.startsWith('DELETE ')).length, 1)
+  assert.equal(await statusDaNota(f.notaId), 'SolicitandoCancelamento')
 })

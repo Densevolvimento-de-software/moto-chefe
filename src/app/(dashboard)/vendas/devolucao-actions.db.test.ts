@@ -645,3 +645,44 @@ test('CancelamentoNegado não trava a devolução: a NF que a NG recusou o cance
   assert.equal(rd.ok, true, erroDe(rd))
   assert.equal(ng.posts.length, 1)
 })
+
+const statusDaNota = (notaId: string) => execRows(sql`select status from notas_fiscais_saida where id = ${notaId}`).then(l => String(l[0].status))
+/** A marca como o commit de `marcarCancelamento` a deixa: `minutos` atrás. */
+const marcarComo = (notaId: string, minutos: number) => db.execute(sql`update notas_fiscais_saida
+  set status = 'SolicitandoCancelamento', cancelamento_em = now() - make_interval(mins => ${minutos}) where id = ${notaId}`)
+
+test('B1: a consulta com a NF marcada e a NG ainda Autorizada não apaga a marca, e a devolução segue recusada (#720 B1)', async () => {
+  const c = await cenario()
+  await comPrazoAberto(c.notaId)
+  await marcarComo(c.notaId, 0)
+  logado(c.admId)
+  const ng = rede(c)
+  assert.equal((await cancelar.consultarNfePropriaAction(c.notaId)).ok, true)
+  assert.equal(ng.gets.length, 1, 'a consulta chegou à NG')
+  assert.equal(await statusDaNota(c.notaId), 'SolicitandoCancelamento')
+  assert.deepEqual(await devolver(c.notaId), { ok: false, error: 'Esta NF está com cancelamento em andamento: aguarde o resultado' })
+  assert.deepEqual(ng.posts, [])
+})
+
+test('marca de 14 minutos: a consulta que diz Autorizada ainda segura a NF em cancelamento (#720)', async () => {
+  const c = await cenario()
+  await comPrazoAberto(c.notaId)
+  await marcarComo(c.notaId, 14)
+  logado(c.admId)
+  rede(c)
+  assert.equal((await cancelar.consultarNfePropriaAction(c.notaId)).ok, true)
+  assert.equal(await statusDaNota(c.notaId), 'SolicitandoCancelamento')
+})
+
+test('marca de 15 minutos: a consulta que diz Autorizada devolve a NF, e a devolução passa (#720)', async () => {
+  const c = await cenario()
+  await comPrazoAberto(c.notaId)
+  await marcarComo(c.notaId, 15)
+  logado(c.admId)
+  const ng = rede(c)
+  assert.equal((await cancelar.consultarNfePropriaAction(c.notaId)).ok, true)
+  assert.equal(await statusDaNota(c.notaId), 'Autorizada')
+  const rd = await devolver(c.notaId)
+  assert.equal(rd.ok, true, erroDe(rd))
+  assert.equal(ng.posts.length, 1)
+})

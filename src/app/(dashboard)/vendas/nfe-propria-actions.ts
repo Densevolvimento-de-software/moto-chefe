@@ -29,7 +29,7 @@ import { podeConfigurarFiscal, podeOperarNfSaida } from './papeis-nf-saida'
 import { condicoesDeNfVivaDeProducao, filtroDeNfDaConta, notasDaVendaOnde } from '@/lib/notagateway/nf-viva'
 import { devolucoesDaNota, devolucoesDaTravaDaVenda } from '@/lib/notagateway/devolucao-banco'
 import { indiceDeUnicidade } from '@/lib/erro-pg'
-import { devolucaoLiberadora, nfDaVendaEhDevolvida, cancelamentoConcluido, efeitoNaVenda, ehRecusada, emCancelamento, recusaParaAbrir, limiteCancelamento, MARCA_DO_CANCELAMENTO, MENSAGEM_CANCELAMENTO_COM_DEVOLUCAO, MINUTOS_PARA_DESCARTAR, motivoDoStatus, motivoQueImpedeMarcar, normalizarContador, podeDescartarTentativa, temDevolucaoViva, travaDoCancelamentoDaVenda, type RecusaDoCancelamento, type SituacaoCancelamento, type TravaDoCancelamento } from '@/lib/notagateway/status'
+import { devolucaoLiberadora, nfDaVendaEhDevolvida, cancelamentoConcluido, efeitoNaVenda, ehRecusada, emCancelamento, recusaParaAbrir, limiteCancelamento, MARCA_DO_CANCELAMENTO, MENSAGEM_CANCELAMENTO_COM_DEVOLUCAO, MINUTOS_PARA_DESCARTAR, motivoDoStatus, motivoQueImpedeMarcar, normalizarContador, podeDescartarTentativa, statusQueFica, temDevolucaoViva, travaDoCancelamentoDaVenda, type RecusaDoCancelamento, type SituacaoCancelamento, type TravaDoCancelamento } from '@/lib/notagateway/status'
 import { anoBrt, diaEHoraBrt } from '@/lib/data-venda'
 import { acompanhar } from '@/lib/notagateway/acompanhar'
 import { divergenciaDeAmbiente, mensagemDeErroDaNg } from '@/lib/notagateway/ambiente'
@@ -649,11 +649,16 @@ async function desfazerFaturamento(tx: Tx, vendaId: string, motoId: string, nume
  */
 async function aplicarRetorno(notaId: string, n: NfeConsultada, ambiente: string, vendaId: string, motoId: string) {
   const mexeuNaVenda = await db.transaction(async tx => {
-    const [antes] = await tx.select({ status: notasFiscaisSaida.status, numero: notasFiscaisSaida.numero, dataAutorizacao: notasFiscaisSaida.dataAutorizacao })
-      .from(notasFiscaisSaida).where(eq(notasFiscaisSaida.id, notaId)).limit(1)
+    // Trava a NF: sem ela, a consulta leria o status de antes e apagaria a marca que o pedido grava no meio (#720).
+    const [antes] = await tx.select({
+      status: notasFiscaisSaida.status, numero: notasFiscaisSaida.numero, dataAutorizacao: notasFiscaisSaida.dataAutorizacao,
+      cancelamentoEm: notasFiscaisSaida.cancelamentoEm,
+    }).from(notasFiscaisSaida).where(eq(notasFiscaisSaida.id, notaId)).limit(1).for('update')
+    // Com a marca, a NG ainda pode dizer o estado de antes do pedido: a marca só sai quando ela mostra o cancelamento (#720).
+    const status = antes?.status === MARCA_DO_CANCELAMENTO ? statusQueFica(n, antes.cancelamentoEm ?? null, new Date()) : n.status
 
     await tx.update(notasFiscaisSaida).set({
-      status: n.status,
+      status,
       motivoStatus: motivoDoStatus(n),
       numero: n.numero, serie: n.serie, chave: n.chave, protocolo: n.protocolo,
       linkDanfe: n.linkDanfe, linkXml: n.linkXml,
@@ -663,7 +668,7 @@ async function aplicarRetorno(notaId: string, n: NfeConsultada, ambiente: string
     }).where(eq(notasFiscaisSaida.id, notaId))
 
     const dataAutorizacao = n.dataAutorizacao ?? antes?.dataAutorizacao?.toISOString() ?? null
-    const efeito = efeitoNaVenda(antes?.status ?? null, { status: n.status, ambiente, dataAutorizacao })
+    const efeito = efeitoNaVenda(antes?.status ?? null, { status, ambiente, dataAutorizacao })
     if (efeito === 'faturar' && n.numero) {
       // O mesmo efeito do "Confirmar NF" manual: número na venda, moto vendida.
       await tx.update(vendas).set({ notaFiscalSaida: n.numero }).where(eq(vendas.id, vendaId))
@@ -1011,6 +1016,8 @@ const SEM_CANCELAMENTO: Record<Exclude<SituacaoCancelamento, 'disponivel'>, stri
 
 type RegistroDoPedido = { motivo: string; por: string; contador: string | null }
 
+const PEDIDO_ENVIADO = 'Pedido de cancelamento enviado. A NF fica em cancelamento até a consulta confirmar.'
+
 /** Frase de cada recusa do pedido (#706 para a devolução viva, #720 para a marca). */
 const RECUSA_DO_CANCELAMENTO: Record<RecusaDoCancelamento, string> = {
   devolucao_viva: MENSAGEM_CANCELAMENTO_COM_DEVOLUCAO,
@@ -1098,10 +1105,11 @@ async function pedirCancelamento(usuario: Usuario, carregada: NotaCarregada, reg
     // Pedido recusado ou sem resposta: a consulta diz em que pé a nota ficou
     // (a nota que já estava cancelada, por exemplo, volta como Cancelada).
     const n = await reconsultar(carregada).catch(() => null)
-    // A 4xx é a NG dizendo não: sem consulta, a marca sai. Em 5xx ou rede a NG pode ter aceito, então a marca fica para a consulta.
-    if (!n && err instanceof CancelamentoRecusado) await desfazerMarca(usuario, r.id, statusAntes)
+    // A 4xx é a NG dizendo não: a marca sai, com ou sem a consulta. Em 5xx ou rede a NG pode ter aceito, então a marca fica para a consulta.
+    if (err instanceof CancelamentoRecusado) await desfazerMarca(usuario, r.id, statusAntes)
     const atual = await resumoDaNota(r.id)
-    if (n && (atual.status === 'Cancelada' || emCancelamento(atual.status))) {
+    // A marca também conta como em cancelamento: sem a NG mostrar o cancelamento, ela não confirma nada.
+    if (n && atual.status !== MARCA_DO_CANCELAMENTO && (atual.status === 'Cancelada' || emCancelamento(atual.status))) {
       await registrar(atual.status)
       return { ok: true, nota: atual }
     }
@@ -1117,8 +1125,9 @@ async function pedirCancelamento(usuario: Usuario, carregada: NotaCarregada, reg
   const n = await acompanhar(cfg, r.idExterno, 8, c => cancelamentoConcluido(c, pedido))
   if (n) await aplicarRetorno(r.id, n, r.ambiente, r.vendaId, carregada.motoId)
   const atual = await resumoDaNota(r.id)
-  if (atual.status === 'Autorizada') {
-    return { ok: false, error: 'A Nota Gateway ainda não registrou o pedido: peça de novo em instantes', nota: atual }
+  // DELETE aceito e a NG ainda sem o cancelamento: a marca segura a NF até a consulta, e não há o que pedir de novo (#720 B2).
+  if (atual.status === MARCA_DO_CANCELAMENTO) {
+    return { ok: false, error: PEDIDO_ENVIADO, nota: atual }
   }
   await registrar(atual.status)
   return { ok: true, nota: atual }
