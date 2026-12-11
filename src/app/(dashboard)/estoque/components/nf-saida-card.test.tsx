@@ -199,7 +199,7 @@ test('devolução em Processando: fechar o diálogo avisa a NF de que a devoluç
   assert.equal(avisos[0].devolucaoViva, true)
 })
 
-test('devolução descartada na janela: fechar avisa a NF de que não há mais devolução viva, e o cartão volta a oferecer Devolver NF (#711 D4)', async () => {
+test('devolução descartada na janela: fechar avisa a NF com devolucaoViva false (#711 D4)', async () => {
   const ha20Minutos = new Date(Date.now() - 20 * 60 * 1000).toISOString()
   previa = { ...previaDaNota, devolucoes: [devolucaoNa('Enviando', ha20Minutos)], podeEmitir: 'Já existe uma devolução desta nota' }
   descarte = { ok: true, devolucao: devolucaoNa('Descartada') }
