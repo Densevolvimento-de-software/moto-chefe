@@ -156,7 +156,8 @@ after(async () => {
   await (globalThis as { __pgPool?: { end(): Promise<void> } }).__pgPool?.end()
 })
 
-// Grupos extras deste arquivo: CNPJ com pontuação, vazio, curto e com letra, e repetido entre grupos.
+// Grupos extras deste arquivo, cada um numa Conta própria: o teste escolhe a autorização da Conta e a marcação
+// da loja sem mexer nos grupos de `G`.
 type Grupo = { contaId: string; grupoId: string; lojaId: string; usuarioId: string }
 const extras: Grupo[] = []
 async function grupoExtra(rotulo: string, cnpj: string, { autorizada = true, marcada = true }: { autorizada?: boolean; marcada?: boolean } = {}): Promise<Grupo> {
