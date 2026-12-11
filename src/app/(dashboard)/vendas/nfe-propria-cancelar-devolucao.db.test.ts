@@ -404,3 +404,44 @@ test('id de nota que não é UUID (pedido forjado) recebe a frase de nota inexis
   assert.deepEqual(res, { ok: false, error: 'Nota não encontrada' })
   assert.deepEqual(ng.chamadas, [])
 })
+
+const NAO_CONFIRMADO_COM_MARCA = 'Não deu para confirmar o pedido de cancelamento — a NF fica em cancelamento até a consulta confirmar'
+
+test('queda de rede no DELETE (homologação): a tela recebe a orientação sem a causa, e a causa vai ao log (#715 C2)', async () => {
+  const conta = await contaComOperador()
+  const f = await notaComDevolucoes(conta, 'Homologacao', 0)
+  user = conta.user
+  const ng = redeNg()
+  ng.deleteRejeita = true
+  ng.consulta = 'Autorizada'
+  const erros = capturarErros()
+  const res = await actions.cancelarNfePropriaAction(f.notaId, 'venda desfeita')
+  assert.equal(res.ok ? '' : res.error, NAO_CONFIRMADO_COM_MARCA)
+  assert.ok(erros.some(args => args.includes('fetch failed')), 'a causa da queda vai ao log')
+})
+
+test('queda de rede no DELETE (extemporâneo, produção): a mesma orientação, sem a causa na tela (#715 C2)', async () => {
+  const conta = await contaComOperador()
+  const f = await notaComDevolucoes(conta, 'Producao', 3)
+  user = conta.user
+  const ng = redeNg()
+  ng.deleteRejeita = true
+  ng.consulta = 'Autorizada'
+  const erros = capturarErros()
+  const res = await comDeployDeProducao(() => actions.cancelarNfeExtemporaneaAction(f.notaId, 'venda desfeita', 'Contador sintético'))
+  assert.equal(res.ok ? '' : res.error, NAO_CONFIRMADO_COM_MARCA)
+  assert.ok(erros.some(args => args.includes('fetch failed')), 'a causa da queda vai ao log')
+})
+
+test('NG responde 500 ao pedido: a frase documentada aparece na tela e a NF fica em cancelamento até a consulta (#715 D1)', async () => {
+  const conta = await contaComOperador()
+  const f = await notaComDevolucoes(conta, 'Homologacao', 0)
+  user = conta.user
+  const ng = redeNg()
+  ng.apagar = 500
+  ng.consulta = 'erro'
+  const res = await actions.cancelarNfePropriaAction(f.notaId, 'venda desfeita')
+  assert.equal(res.ok, false)
+  assert.ok((res.ok ? '' : res.error).startsWith('Não deu para confirmar o pedido de cancelamento (Nota Gateway com erro interno (500)'), JSON.stringify(res))
+  assert.equal(await statusDaNota(f.notaId), 'SolicitandoCancelamento')
+})

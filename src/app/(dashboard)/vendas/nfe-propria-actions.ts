@@ -41,6 +41,7 @@ import { gravarRenaveDaMoto, renaveComOrigem, SEM_VENDA } from '@/lib/renave-da-
 import { gravarCorrecaoDaNf, type CorrecaoNf } from '@/lib/notagateway/correcao'
 import { notaSaidaDoUsuario } from '@/lib/nota-saida-do-usuario'
 import { ehUuid } from '@/lib/uuid'
+import { fraseParaTela } from '@/lib/notagateway/erro-tela'
 import { recusaSemVenda } from '@/lib/notas-emitidas'
 import { vendaDoUsuarioParaNf } from '@/lib/venda-do-usuario'
 import { transporteDoComprador, transporteDoPayload, validarDadosTransporte, type DadosTransporte } from '@/lib/notagateway/transporte'
@@ -1128,7 +1129,9 @@ async function pedirCancelamento(usuario: Usuario, carregada: NotaCarregada, reg
       await registrar(atual.status)
       return { ok: true, nota: atual }
     }
-    const naoConfirmado = `Não deu para confirmar o pedido de cancelamento (${(err as Error).message})`
+    // Só a frase documentada (5xx, ambiente) vai entre parênteses; a causa de rede ou de banco fica no log.
+    const detalhe = err instanceof CancelamentoRecusado ? null : fraseParaTela(err, podeOperarNfSaida(usuario.papel), '[nf-cancelar]')
+    const naoConfirmado = `Não deu para confirmar o pedido de cancelamento${detalhe ? ` (${detalhe})` : ''}`
     const msg = err instanceof CancelamentoRecusado
       ? `A Nota Gateway não aceitou o pedido: ${err.message}`
       : atual.status === MARCA_DO_CANCELAMENTO
