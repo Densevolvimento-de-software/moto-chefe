@@ -14,7 +14,7 @@ import { acompanhar } from '@/lib/notagateway/acompanhar'
 import { ambienteDaNg, divergenciaDeAmbiente, ForaDaProducao, mensagemDeErroDaNg } from '@/lib/notagateway/ambiente'
 import { configNotaGateway, consultarNfe, enviarNfe, NfeRecusada, type ConfigNotaGateway, type NfeConsultada } from '@/lib/notagateway/client'
 import {
-  camposIniciais, montarNfeDevolucao, payloadDaVenda, podeDevolver, validarCampos, validarMotivo,
+  camposIniciais, montarNfeDevolucao, payloadDaVenda, validarCampos, validarMotivo,
   type CamposFiscaisTela, type NfeVendaPayload,
 } from '@/lib/notagateway/devolucao'
 import {
@@ -22,7 +22,7 @@ import {
   type ResultadoGravacao,
 } from '@/lib/notagateway/devolucao-banco'
 import { ehDevolucaoViva, ehFinal, ehRecusada, MINUTOS_PARA_DESCARTAR, podeDescartarTentativa, STATUS_QUE_VALEM_NA_SEFAZ } from '@/lib/notagateway/status'
-import { podeConfigurarFiscal, podeOperarNfSaida } from './papeis-nf-saida'
+import { podeConfigurarFiscal, podeDevolverNf, podeDevolverNota } from './papeis-nf-saida'
 
 /**
  * NF de devolução de uma NF de saída do MOVA. Só quem opera a NF de saída (admin_geral, admin_socio, aux_adm).
@@ -61,7 +61,7 @@ const ERRO_GENERICO = 'Não foi possível concluir. Tente de novo.'
 
 async function exigirPapel(acao: string): Promise<Usuario> {
   const u = await getUsuarioLogado()
-  if (!podeOperarNfSaida(u.papel)) throw new RecusaUsuario(`Sem permissão para ${acao} NF de devolução`)
+  if (!podeDevolverNf(u.papel)) throw new RecusaUsuario(`Sem permissão para ${acao} NF de devolução`)
   return u
 }
 
@@ -96,7 +96,7 @@ function erroParaTela(err: unknown, papel: string | null): string {
     console.error('[nf-devolucao]', motivoDoErro(err))
     return ERRO_GENERICO
   }
-  return mensagemDeErroDaNg(err, papel !== null && podeOperarNfSaida(papel))
+  return mensagemDeErroDaNg(err, papel !== null && podeDevolverNf(papel))
 }
 
 async function configDoGrupo(grupoId: string, papel: string): Promise<ConfigNotaGateway> {
@@ -175,8 +175,8 @@ async function chassiDaNota(nota: { vendaId: string | null }, payload: NfeVendaP
 
 type NotaDaDevolucao = Awaited<ReturnType<typeof notaDoUsuario>>
 
-/** A regra de "pode devolver" sobre o que o banco guarda da nota; a mesma na tela e no servidor. */
-const podeDevolverANota = (nota: NotaDaDevolucao) => podeDevolver({
+/** A decisão de "pode devolver" sobre o que o banco guarda da nota; a mesma função que a tela usa (papeis-nf-saida.ts). */
+const podeDevolverANota = (papel: string, nota: NotaDaDevolucao) => podeDevolverNota(papel, {
   status: nota.status, ambiente: nota.ambiente, numero: nota.numero, chave: nota.chave,
   dataAutorizacao: nota.dataAutorizacao ? nota.dataAutorizacao.toISOString() : null,
 }, new Date())
@@ -195,7 +195,7 @@ export async function previsualizarDevolucaoAction(notaId: string): Promise<Prev
     const [grupo] = await db.select({ nome: grupos.nome }).from(grupos).where(eq(grupos.id, nota.grupoId)).limit(1)
     const devolucoes = (await devolucoesDaNota(db, usuario, nota.id)).map(resumoDe)
 
-    const pode = podeDevolverANota(nota)
+    const pode = podeDevolverANota(usuario.papel, nota)
     let podeEmitir: string | null = pode.ok ? null : pode.erro
     if (!podeEmitir && (await devolucaoViva(usuario, nota.id, nota.ambiente))) podeEmitir = JA_EXISTE
 
@@ -228,7 +228,7 @@ export async function transmitirDevolucaoAction(notaId: string, motivo: string, 
     papel = usuario.papel
     const nota = await notaDoUsuario(usuario, notaId)
 
-    const pode = podeDevolverANota(nota)
+    const pode = podeDevolverANota(usuario.papel, nota)
     if (!pode.ok) return { ok: false, error: pode.erro }
     const m = validarMotivo(motivo)
     if (!m.ok) return { ok: false, error: m.erro }

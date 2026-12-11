@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { podeAcompanharNfNaVenda, podeConfigurarFiscal, podeEmitirNfNaVenda, podeOperarNfSaida } from './papeis-nf-saida'
+import { podeAcompanharNfNaVenda, podeConfigurarFiscal, podeDevolverNf, podeDevolverNota, podeEmitirNfNaVenda, podeOperarNfSaida } from './papeis-nf-saida'
+import { podeDevolver } from '@/lib/notagateway/devolucao'
 
 test('#536 botão de emitir: admin como antes, com ou sem NF viva; vendedor só na venda da lista sem NF viva', () => {
   assert.equal(podeEmitirNfNaVenda('admin_geral', 'v1', [], ['v1']), true)
@@ -29,4 +30,22 @@ test('#567: NF que não é viva (ex.: Negada) não vira acompanhamento: o vended
 
 test('#567: operador não recebe o acompanhamento, com ou sem NF viva', () => {
   assert.equal(podeAcompanharNfNaVenda('aux_adm', 'v1', ['v1'], ['v1']), false)
+})
+
+test('devolução: quem opera a NF de saída devolve; vendedor e mecânico não', () => {
+  for (const papel of ['admin_geral', 'admin_socio', 'aux_adm']) assert.equal(podeDevolverNf(papel), true, papel)
+  for (const papel of ['vendedor', 'mecanico', 'motorista', 'cargo']) assert.equal(podeDevolverNf(papel), false, papel)
+})
+
+const agora = new Date('2026-12-11T12:00:00Z')
+const nota = {
+  status: 'Autorizada', ambiente: 'Producao', chave: '3'.repeat(44), numero: '1234',
+  dataAutorizacao: new Date(agora.getTime() - 3 * 24 * 3600 * 1000).toISOString(),
+}
+
+test('decisão única: a permissão da devolução vem antes da regra da nota, e a tela e a action usam a mesma função', () => {
+  assert.deepEqual(podeDevolverNota('aux_adm', nota, agora), { ok: true })
+  assert.equal(podeDevolverNota('vendedor', nota, agora).ok, false)
+  const recente = { ...nota, dataAutorizacao: new Date(agora.getTime() - 3600 * 1000).toISOString() }
+  assert.deepEqual(podeDevolverNota('aux_adm', recente, agora), podeDevolver(recente, agora))
 })
