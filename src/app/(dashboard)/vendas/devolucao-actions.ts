@@ -13,7 +13,7 @@ import { complementoDeConfiguracao } from '@/lib/nf-saida-vendedor'
 import { acompanhar } from '@/lib/notagateway/acompanhar'
 import { ambienteDaNg, divergenciaDeAmbiente } from '@/lib/notagateway/ambiente'
 import { configNotaGateway, consultarNfe, enviarNfe, NfeRecusada, type ConfigNotaGateway, type NfeConsultada } from '@/lib/notagateway/client'
-import { ERRO_GENERICO, fraseParaTela } from '@/lib/notagateway/erro-tela'
+import { fraseDeErroNf } from './erro-nf-tela'
 import {
   camposIniciais, montarNfeDevolucao, payloadDaVenda, podeDevolver, validarCampos, validarMotivo,
   type CamposFiscaisTela, type NfeVendaPayload,
@@ -81,10 +81,6 @@ async function devolucaoDoUsuarioOuErro(usuario: Usuario, devolucaoId: unknown):
   const d = await devolucaoDoUsuario(usuario, devolucaoId)
   if (!d) throw new RecusaUsuario(NAO_ACHOU_DEVOLUCAO)
   return d
-}
-
-function erroParaTela(err: unknown, papel: string | null): string {
-  return fraseParaTela(err, papel !== null && podeOperarNfSaida(papel), '[nf-devolucao]') ?? ERRO_GENERICO
 }
 
 async function configDoGrupo(grupoId: string, papel: string): Promise<ConfigNotaGateway> {
@@ -204,7 +200,7 @@ export async function previsualizarDevolucaoAction(notaId: string): Promise<Prev
       podeEmitir,
     }
   } catch (err) {
-    return { ok: false, error: erroParaTela(err, papel) }
+    return { ok: false, error: fraseDeErroNf(err, papel, '[nf-devolucao]') }
   }
 }
 
@@ -339,7 +335,7 @@ export async function transmitirDevolucaoAction(notaId: string, motivo: string, 
     return desfecho(await registrar())
   } catch (err) {
     const devolucao = devolucaoId ? await resumoPorId(devolucaoId).catch(() => undefined) : undefined
-    return { ok: false, error: erroParaTela(err, papel), ...(devolucao ? { devolucao } : {}) }
+    return { ok: false, error: fraseDeErroNf(err, papel, '[nf-devolucao]'), ...(devolucao ? { devolucao } : {}) }
   }
 }
 
@@ -356,7 +352,7 @@ export async function consultarDevolucaoAction(devolucaoId: string): Promise<Res
     await reconsultar(d, cfg, usuario.id)
     return { ok: true, devolucao: await resumoPorId(d.id) }
   } catch (err) {
-    return { ok: false, error: erroParaTela(err, papel) }
+    return { ok: false, error: fraseDeErroNf(err, papel, '[nf-devolucao]') }
   }
 }
 
@@ -392,6 +388,6 @@ export async function descartarDevolucaoAction(devolucaoId: string): Promise<Res
     await registrarDevolucao(usuario.id, d.id, 'descarte')
     return { ok: true, devolucao: await resumoPorId(d.id) }
   } catch (err) {
-    return { ok: false, error: erroParaTela(err, papel) }
+    return { ok: false, error: fraseDeErroNf(err, papel, '[nf-devolucao]') }
   }
 }

@@ -42,7 +42,8 @@ import { gravarRenaveDaMoto, renaveComOrigem, SEM_VENDA } from '@/lib/renave-da-
 import { gravarCorrecaoDaNf, type CorrecaoNf } from '@/lib/notagateway/correcao'
 import { notaSaidaDoUsuario } from '@/lib/nota-saida-do-usuario'
 import { ehUuid } from '@/lib/uuid'
-import { ERRO_GENERICO, fraseParaTela } from '@/lib/notagateway/erro-tela'
+import { fraseParaTela } from '@/lib/notagateway/erro-tela'
+import { fraseDeErroNf } from './erro-nf-tela'
 import { recusaSemVenda } from '@/lib/notas-emitidas'
 import { vendaDoUsuarioParaNf } from '@/lib/venda-do-usuario'
 import { transporteDoComprador, transporteDoPayload, validarDadosTransporte, type DadosTransporte } from '@/lib/notagateway/transporte'
@@ -1021,10 +1022,6 @@ const SEM_CANCELAMENTO: Record<Exclude<SituacaoCancelamento, 'disponivel'>, stri
 
 type RegistroDoPedido = { motivo: string; por: string; contador: string | null }
 
-/** Frase de erro de cancelar: recusa e frase documentada da NG passam; o resto vira a genérica, com a causa no log. */
-const erroDoCancelamento = (err: unknown, papel: string | null) =>
-  fraseParaTela(err, papel !== null && podeOperarNfSaida(papel), '[nf-cancelar]') ?? ERRO_GENERICO
-
 const PEDIDO_ENVIADO = 'Pedido de cancelamento enviado. A NF fica em cancelamento até a consulta confirmar.'
 
 /** Frase de cada recusa do pedido (#706 para a devolução viva, #720 para a marca). */
@@ -1101,7 +1098,7 @@ export async function cancelarNfePropriaAction(notaId: string, motivo: string): 
 
     return await pedirCancelamento(usuario, carregada, { motivo: texto, por: usuario.id, contador: null }, false)
   } catch (err) {
-    return { ok: false, error: erroDoCancelamento(err, papel) }
+    return { ok: false, error: fraseDeErroNf(err, papel, '[nf-cancelar]') }
   }
 }
 
@@ -1185,7 +1182,7 @@ export async function cancelarNfeExtemporaneaAction(notaId: string, motivo: stri
     if (divergencia) return { ok: false, error: divergencia }
     return await pedirCancelamento(usuario, carregada, { motivo: texto, por: usuario.id, contador: c.contador }, true)
   } catch (err) {
-    return { ok: false, error: erroDoCancelamento(err, papel) }
+    return { ok: false, error: fraseDeErroNf(err, papel, '[nf-cancelar]') }
   }
 }
 
