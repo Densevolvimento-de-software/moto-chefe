@@ -218,7 +218,7 @@ test('#746 NF do MOVA morta com o número da venda: a NF da venda é do Bling ou
   assert.equal(t.nfDoBling, true)
 })
 
-test('#746 limitação aceita (ADR-0014): NF do Bling com o número da NF do MOVA devolvida e sem rascunho registrado libera como o caso feliz', async () => {
+test('#746 limitação aceita (ADR-0014): venda sem bling_nfe_id e com o número da NF do MOVA devolvida libera como o caso feliz', async () => {
   await ligarLiberacao(db, CHAVE, 'todos')
   const c = await semearConta()
   const v = await semearVenda(c, { devolucaoStatus: 'Autorizada', notaFiscalSaida: '1234' })
