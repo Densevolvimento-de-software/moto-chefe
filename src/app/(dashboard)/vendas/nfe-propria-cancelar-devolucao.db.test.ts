@@ -76,22 +76,31 @@ async function notaComDevolucoes(
 /**
  * Nota Gateway simulada. `apagar` é o status do DELETE (200 por padrão) e `consulta` o status que a consulta devolve, ou
  * 'erro' para um 500. Cada chamada entra em `chamadas`. `statusNoDelete` guarda o status da NF no banco no instante do DELETE:
- * é o que prova que a marca saiu antes da Nota Gateway.
+ * é o que prova que a marca saiu antes da Nota Gateway. `deleteRejeita` e `consultaRejeita` simulam a queda de rede (fetch rejeita).
  */
 function redeNg() {
-  const ng = { chamadas: [] as string[], statusNoDelete: [] as string[], apagar: 200, consulta: 'Cancelada' as string }
+  const ng = { chamadas: [] as string[], statusNoDelete: [] as string[], apagar: 200, consulta: 'Cancelada' as string, deleteRejeita: false, consultaRejeita: false }
   mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit) => {
     ng.chamadas.push(`${init?.method ?? 'GET'} ${String(input)}`)
     if (init?.method === 'DELETE') {
       const idExterno = decodeURIComponent(new URL(String(input)).pathname.split('/').pop() ?? '')
       ng.statusNoDelete.push(...(await rows<{ status: string }>(sql`select status from notas_fiscais_saida where id_externo = ${idExterno}`)).map(l => l.status))
+      if (ng.deleteRejeita) throw new TypeError('fetch failed')
       if (ng.apagar >= 400) return Response.json([{ codigo: 'NG0001', mensagem: 'resposta de teste' }], { status: ng.apagar })
       return new Response(null, { status: ng.apagar })
     }
+    if (ng.consultaRejeita) throw new TypeError('fetch failed')
     if (ng.consulta === 'erro') return Response.json([{ codigo: 'NG0002', mensagem: 'erro de teste' }], { status: 500 })
     return Response.json({ status: ng.consulta, numero: '1234', serie: '1', dataAutorizacao: '2026-12-07T12:00:00Z' })
   })
   return ng
+}
+
+/** Os argumentos de cada console.error da action: o que vai ao log, sem ir à tela. */
+function capturarErros() {
+  const linhas: unknown[][] = []
+  mock.method(console, 'error', (...args: unknown[]) => { linhas.push(args) })
+  return linhas
 }
 
 const motivoGravado = (notaId: string) => rows<{ cancelamento_motivo: string | null; status: string }>(
@@ -384,5 +393,14 @@ test('segundo pedido extemporâneo com a NF já em cancelamento: recusa com a fr
   const ng = redeNg()
   const res = await actions.cancelarNfeExtemporaneaAction(f.notaId, 'venda desfeita', 'Contador sintético')
   assert.deepEqual([res.ok, res.ok ? '' : res.error], [false, 'O cancelamento desta nota já está em andamento — consulte em instantes'])
+  assert.deepEqual(ng.chamadas, [])
+})
+
+test('id de nota que não é UUID (pedido forjado) recebe a frase de nota inexistente, sem o SQL do banco na tela (#715 D3)', async () => {
+  const conta = await contaComOperador()
+  user = conta.user
+  const ng = redeNg()
+  const res = await actions.cancelarNfePropriaAction('nao-e-um-uuid', 'venda desfeita')
+  assert.deepEqual(res, { ok: false, error: 'Nota não encontrada' })
   assert.deepEqual(ng.chamadas, [])
 })

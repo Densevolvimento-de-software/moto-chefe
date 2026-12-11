@@ -40,6 +40,7 @@ import { conferirRenave, exigeRenave, montarVeiculoNovo, operacaoExigeEntrega, v
 import { gravarRenaveDaMoto, renaveComOrigem, SEM_VENDA } from '@/lib/renave-da-moto'
 import { gravarCorrecaoDaNf, type CorrecaoNf } from '@/lib/notagateway/correcao'
 import { notaSaidaDoUsuario } from '@/lib/nota-saida-do-usuario'
+import { ehUuid } from '@/lib/uuid'
 import { recusaSemVenda } from '@/lib/notas-emitidas'
 import { vendaDoUsuarioParaNf } from '@/lib/venda-do-usuario'
 import { transporteDoComprador, transporteDoPayload, validarDadosTransporte, type DadosTransporte } from '@/lib/notagateway/transporte'
@@ -895,6 +896,8 @@ async function exigirGrupoDaMoto(motoId: string, usuario: Usuario) {
 
 /** A nota, a configuração do grupo dela e a moto da venda, com a permissão no grupo da nota. */
 async function carregarNota(notaId: string, usuario: Usuario) {
+  // Id que não é UUID só chega forjado: a mesma frase da nota de outra Conta, em vez do erro do Postgres com o SQL.
+  if (!ehUuid(notaId)) throw new RecusaUsuario('Nota não encontrada')
   const r = await notaSaidaDoUsuario(usuario, notaId)
   if (!r) throw new Error('Nota não encontrada')
   // Sem venda: cancelada ou removida (venda_id nulo), ou apagada entre a leitura da nota e esta.
