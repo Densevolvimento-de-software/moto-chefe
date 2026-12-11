@@ -18,6 +18,7 @@ import { transporteDoComprador, type DadosTransporte } from '@/lib/notagateway/t
 import { recusaParaAbrir } from '@/lib/notagateway/status'
 import { telaDaRecusa } from '@/lib/notagateway/recusa'
 import { idExternoNfe } from '@/lib/notagateway/venda'
+import { SEM_ALIQUOTA_INTERNA } from '@/lib/notagateway/difal'
 
 const CHAVE = 'nf_saida_vendedor'
 /** O RENAVE de teste: o de faturamento direto troca só a operação, que a venda concessionária não pede transporte para gravar. */
@@ -1557,4 +1558,35 @@ test('disponibilidade com a sessão que o banco não reconhece: o aviso fixo vai
   assert.equal(r.aviso, 'Não deu para conferir a emissão pelo MOVA agora. Feche e abra de novo.')
   // A causa vem no idioma do Postgres do teste; o que importa é o log ter a etiqueta e o motivo do banco (uuid).
   assert.ok(erros.some(args => args[0] === '[nf-disponivel]' && String(args[1]).includes('uuid')), 'a causa do banco vai ao log')
+})
+
+test('correção pela administração que deixa pendência de cadastro: a tela recebe a frase da pendência, e o NCM da correção não fica gravado', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  logado(f.vendedorId)
+  const { payloads } = network()
+  assert.equal((await emitir(f.motoId)).ok, true)
+  await recusarNota(await notaDaVenda(f.saleId), 'Negada', '539 - Duplicidade')
+  await db.execute(sql`update vendas set cliente_nome = '' where id = ${f.saleId}`)
+  logado(f.operadorId)
+  const enviadasAntes = payloads.length
+  assert.equal(erroDe(await actions.corrigirEReenviarNfAction(f.motoId, { moto: { ncm: '12345678', cest: '' } })), 'Nome do cliente — edite a venda')
+  const [ficha] = await execRows(sql`select ncm from motos_fiscal where moto_id = ${f.motoId}`)
+  assert.equal(ficha.ncm, '87116000')
+  assert.equal(payloads.length, enviadasAntes)
+})
+
+test('correção pela administração de venda interestadual a não contribuinte sem alíquota interna: a tela recebe a frase do DIFAL, e nada sai', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  logado(f.vendedorId)
+  const { payloads } = network()
+  assert.equal((await emitir(f.motoId)).ok, true)
+  await recusarNota(await notaDaVenda(f.saleId), 'Negada', '539 - Duplicidade')
+  await db.execute(sql`update vendas set cliente_estado = 'SP' where id = ${f.saleId}`)
+  await db.execute(sql`update regras_fiscais_saida set aliquota_icms_interestadual = '4.00' where grupo_id = ${f.grupoId}`)
+  logado(f.operadorId)
+  const enviadasAntes = payloads.length
+  assert.equal(erroDe(await actions.corrigirEReenviarNfAction(f.motoId, {} as CorrecaoNf)), SEM_ALIQUOTA_INTERNA)
+  assert.equal(payloads.length, enviadasAntes)
 })
