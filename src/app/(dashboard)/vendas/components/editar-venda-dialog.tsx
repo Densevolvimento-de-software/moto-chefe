@@ -9,6 +9,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '
 import { Input } from '@/components/ui/input'
 import { CurrencyInput } from '@/components/ui/currency-input'
 import { podeAlterarValorVenda, podeTrocarVendedorVenda } from '@/lib/valor-venda'
+import { MENSAGEM_NUMERO_DA_NF_TRAVADO, numeroDaNfTravadoNaEdicao } from '@/lib/notagateway/status'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Pencil, Plus, Trash2 } from 'lucide-react'
@@ -78,6 +79,8 @@ export function EditarVendaDialog({ venda: v, papel, vendedores, origens, gatilh
   const [valor,      setValor]      = useState(Number(v.valor).toFixed(2))
   const [dataVenda,  setDataVenda]  = useState(new Date(v.dataVenda).toISOString().split('T')[0])
   const [nf,         setNf]         = useState(v.notaFiscalSaida ?? '')
+  // Mesma regra do servidor (#746): com NF do MOVA viva, o número não troca aqui.
+  const numeroTravado = numeroDaNfTravadoNaEdicao(v.nfVivaDeProducao, v.notaFiscalSaida)
   const [vendedorId, setVendedorId] = useState(v.vendedorId)
   const [origemId,   setOrigemId]   = useState(v.origemId ?? '')
   const [origemDetalhe, setOrigemDetalhe] = useState(v.origemDetalhe ?? '')
@@ -248,7 +251,10 @@ export function EditarVendaDialog({ venda: v, papel, vendedores, origens, gatilh
                 <div className="space-y-1.5">
                   <Label>NF de Saída</Label>
                   {v.notaFiscalSaida ? (
-                    <Input value={nf} onChange={e => setNf(e.target.value)} placeholder="Número da NF" />
+                    <>
+                      <Input value={nf} onChange={e => setNf(e.target.value)} placeholder="Número da NF" disabled={numeroTravado} />
+                      {numeroTravado && <p className="text-xs text-muted-foreground">{MENSAGEM_NUMERO_DA_NF_TRAVADO}</p>}
+                    </>
                   ) : (
                     <p className="text-xs text-muted-foreground pt-1.5">Use o botão de NF para emitir</p>
                   )}

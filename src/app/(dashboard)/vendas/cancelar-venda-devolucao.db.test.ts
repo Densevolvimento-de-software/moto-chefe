@@ -35,6 +35,7 @@ let execRows: Db['execRows']
 let actions: typeof import('@/app/(dashboard)/vendas/actions')
 let nfe: typeof import('@/app/(dashboard)/vendas/nfe-propria-actions')
 let usuarioDaRede: typeof import('@/lib/grupos-liberados')['usuarioDaRede']
+let listarVendas: typeof import('@/lib/queries/vendas')['listarVendas']
 let soltarTrava: (() => Promise<void>) | undefined
 
 before(async () => {
@@ -42,6 +43,7 @@ before(async () => {
   actions = await import('@/app/(dashboard)/vendas/actions')
   nfe = await import('@/app/(dashboard)/vendas/nfe-propria-actions')
   ;({ usuarioDaRede } = await import('@/lib/grupos-liberados'))
+  ;({ listarVendas } = await import('@/lib/queries/vendas'))
   soltarTrava = await travarChaveDeTeste()
 })
 // A liberação nasce desligada em cada teste; cada teste liga o que precisa.
@@ -383,6 +385,70 @@ test('liberação desligada: devolução Enviando trava com a orientação da NF
   assert.ok(t.ok)
   assert.equal(t.trava?.startsWith(TRAVA_DA_NF_ANTIGA), true)
   assert.notEqual(t.trava, DEVOLVIDA_NA_TRAVA)
+})
+
+// Editar venda (#746): com NF do MOVA viva de produção, o número não troca; o resto da venda segue editável.
+const FRASE_NF_TRAVADA = 'Esta NF foi emitida pelo MOVA: o número não muda aqui.'
+const edicao = (notaFiscalSaida: string | null, extra: Record<string, unknown> = {}) => ({
+  valor: '1000.00', dataVenda: '2026-12-10', pagamentos: [{ tipo: 'pix', valor: 1000 }], clienteNome: 'Cliente sintético', clienteCpf: '52998224725', notaFiscalSaida, ...extra,
+}) as Parameters<typeof actions.editarVendaAction>[1]
+const numeroDaVenda = async (id: string) => (await execRows(sql`select nota_fiscal_saida from vendas where id = ${id}`))[0].nota_fiscal_saida
+
+test('#746 Editar venda com NF do MOVA viva de produção não troca o número: recusa com a frase e a venda fica como estava', async () => {
+  const c = await semearConta()
+  const v = await semearVenda(c, { notaFiscalSaida: '1234' })
+  usuario = c.operador
+
+  assert.deepEqual(await actions.editarVendaAction(v.id, edicao('9999')), { ok: false, erro: FRASE_NF_TRAVADA })
+  assert.equal(await numeroDaVenda(v.id), '1234')
+})
+
+test('#746 Editar venda com NF do MOVA viva: manter o número e mudar outros campos segue permitido', async () => {
+  const c = await semearConta()
+  const v = await semearVenda(c, { notaFiscalSaida: '1234' })
+  usuario = c.operador
+
+  assert.equal((await actions.editarVendaAction(v.id, edicao('1234', { clienteNome: 'Cliente trocado' }))).ok, true)
+  assert.equal(await numeroDaVenda(v.id), '1234')
+  assert.deepEqual(await execRows(sql`select cliente_nome from vendas where id = ${v.id}`), [{ cliente_nome: 'Cliente trocado' }])
+})
+
+test('#746 Editar venda sem NF do MOVA viva (cancelada, ou só de homologação) troca o número', async () => {
+  const c = await semearConta()
+  const cancelada = await semearVenda(c, { notaStatus: 'Cancelada', notaFiscalSaida: '1234' })
+  const homologacao = await semearVenda(c, { ambiente: 'Homologacao', notaFiscalSaida: '1234' })
+  usuario = c.operador
+
+  assert.equal((await actions.editarVendaAction(cancelada.id, edicao('9999'))).ok, true)
+  assert.equal(await numeroDaVenda(cancelada.id), '9999')
+  assert.equal((await actions.editarVendaAction(homologacao.id, edicao('9999'))).ok, true)
+  assert.equal(await numeroDaVenda(homologacao.id), '9999')
+})
+
+test('#746 Conta B não edita a venda da Conta A com NF viva: "Venda não encontrada", igual a id inexistente, e o número não muda', async () => {
+  const a = await semearConta()
+  const b = await semearConta()
+  const v = await semearVenda(a, { notaFiscalSaida: '1234' })
+  usuario = b.operador
+
+  const daOutraConta = await actions.editarVendaAction(v.id, edicao('9999'))
+  assert.deepEqual(daOutraConta, { ok: false, erro: 'Venda não encontrada' })
+  assert.deepEqual(await actions.editarVendaAction(randomUUID(), edicao('9999')), daOutraConta)
+  assert.equal(await numeroDaVenda(v.id), '1234')
+})
+
+test('#746 listarVendas marca a venda com NF do MOVA viva de produção, e só ela: a tela trava o número pela mesma regra', async () => {
+  const c = await semearConta()
+  const viva = await semearVenda(c, { notaFiscalSaida: '1234' })
+  const morta = await semearVenda(c, { notaStatus: 'Cancelada', notaFiscalSaida: '1234' })
+  const doBling = await semearVenda(c, { notaStatus: 'Cancelada', notaFiscalSaida: '9999' })
+
+  const linhas = await listarVendas({ lojaId: [c.lojaId] })
+  const marca = (id: string) => linhas.find(l => l.id === id)?.nfVivaDeProducao
+
+  assert.equal(marca(viva.id), true)
+  assert.equal(marca(morta.id), false)
+  assert.equal(marca(doBling.id), false)
 })
 
 test('liberação ligada só para o grupo de outra Conta: a venda desta recebe a frase de hoje; venda, moto e NFs ficam como estão (#713)', async () => {

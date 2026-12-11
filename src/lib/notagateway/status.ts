@@ -257,7 +257,7 @@ export type TravaDoCancelamento =
 export type DevolucaoDaNota = { notaOriginalId: string; status: string; numero: string | null; ambiente: string }
 
 /** NF de produção viva: a que trava a venda. O índice de nota única deixa no máximo uma por venda. */
-function notaVivaDeProducao<N extends { ambiente: string; status: string }>(notas: N[]): N | undefined {
+export function notaVivaDeProducao<N extends { ambiente: string; status: string }>(notas: N[]): N | undefined {
   return notas.find(n => n.ambiente === 'Producao' && !STATUS_MORTOS.includes(n.status))
 }
 
@@ -312,6 +312,17 @@ export function nfDaVendaEhDevolvida(notaFiscalSaida: string | null, numeroDaNot
  */
 export function nfDaVendaEhDoBling(notaFiscalSaida: string | null, blingNfeId: string | null, numerosDasNotas: (string | null)[]): boolean {
   return !!notaFiscalSaida && (!!blingNfeId || !numerosDasNotas.includes(notaFiscalSaida))
+}
+
+/** Frase do número da NF no Editar venda quando a NF do MOVA viva trava a troca (#746). Tela e servidor usam o mesmo texto. */
+export const MENSAGEM_NUMERO_DA_NF_TRAVADO = 'Esta NF foi emitida pelo MOVA: o número não muda aqui.'
+
+/**
+ * Editar venda não troca o número da NF de saída enquanto a NF do MOVA viva de produção existir: a emissão do MOVA recusa
+ * venda com NF, então com NF viva o número da venda é a prova de que a NF é a do MOVA (#746).
+ */
+export function numeroDaNfTravadoNaEdicao(temNfVivaDeProducao: boolean, numeroAtual: string | null): boolean {
+  return temNfVivaDeProducao && !!numeroAtual
 }
 
 /** Forma do selo da NF; a cor vem de seloDoStatus (ou do selo próprio do cartão). */

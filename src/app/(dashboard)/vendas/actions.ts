@@ -32,7 +32,7 @@ import { vendasComCertificadoBateria } from '@/lib/queries/certificado-bateria'
 import { situacaoNfDaVenda } from '@/lib/assinatura/consulta'
 import { motivoBloqueioNf } from '@/lib/assinatura/nf'
 import { lerContribuinteIcms, tipoPessoaDoDocumento } from '@/lib/documento'
-import { STATUS_MORTOS, devolucaoLiberadora, nfDaVendaEhDevolvida, travaDoCancelamentoDaVenda } from '@/lib/notagateway/status'
+import { MENSAGEM_NUMERO_DA_NF_TRAVADO, STATUS_MORTOS, devolucaoLiberadora, nfDaVendaEhDevolvida, notaVivaDeProducao, numeroDaNfTravadoNaEdicao, travaDoCancelamentoDaVenda } from '@/lib/notagateway/status'
 import { notasDaVendaParaTrava } from '@/lib/notagateway/nf-viva'
 import { devolucoesDaTravaDaVenda } from '@/lib/notagateway/devolucao-banco'
 import { travaDoCancelamentoDaVendaAction, travaDoCancelamentoDaVendaComLiberacao } from './nfe-propria-actions'
@@ -1403,8 +1403,11 @@ async function editarVenda(vendaId: string, dados: {
 
   const vendedorAnterior = await db.transaction(async tx => {
     const daVenda = and(eq(vendas.id, vendaId), eq(vendas.lojaId, vendaAtual.lojaId))
-    const [gravada] = await tx.select({ pagamentos: vendas.pagamentos, vendedorId: vendas.vendedorId }).from(vendas).where(daVenda).for('update')
+    const [gravada] = await tx.select({ pagamentos: vendas.pagamentos, vendedorId: vendas.vendedorId, notaFiscalSaida: vendas.notaFiscalSaida }).from(vendas).where(daVenda).for('update')
     if (!gravada) throw new RecusaUsuario('Venda não encontrada')
+    // NF do MOVA viva de produção: o número não troca aqui, e a tela trava o campo pela mesma regra (#746). Lida com a venda travada, de qualquer Conta (ADR-0014).
+    const temNfViva = notaVivaDeProducao(await notasDaVendaParaTrava(tx, vendaId)) !== undefined
+    if (numeroDaNfTravadoNaEdicao(temNfViva, gravada.notaFiscalSaida) && nfFinal !== gravada.notaFiscalSaida) throw new RecusaUsuario(MENSAGEM_NUMERO_DA_NF_TRAVADO)
     // O vendedor pode ter mudado depois que o diálogo carregou; revalide o dado protegido pelo lock.
     const travaVendedorGravado = travaDoVendedorVenda(usuario.papel, gravada.vendedorId, dados.vendedorId)
     if (travaVendedorGravado) throw new RecusaUsuario(travaVendedorGravado)
