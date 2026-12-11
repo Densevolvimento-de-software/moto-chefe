@@ -989,6 +989,11 @@ const SEM_CANCELAMENTO: Record<Exclude<SituacaoCancelamento, 'disponivel'>, stri
   sem_data: 'Não deu para confirmar a data de autorização desta nota — consulte e tente de novo',
 }
 
+/** NF de venda com devolução viva da Conta não se cancela: recusa antes de qualquer chamada à Nota Gateway (#706). */
+async function recusaSeTemDevolucaoViva(usuario: Usuario, notaId: string): Promise<ResultadoTransmissao | null> {
+  return temDevolucaoViva(await devolucoesDaNota(db, usuario, notaId)) ? { ok: false, error: MENSAGEM_CANCELAMENTO_COM_DEVOLUCAO } : null
+}
+
 /**
  * Pede o cancelamento de uma NF autorizada. O motivo fica só no nosso registro:
  * a Nota Gateway manda à SEFAZ sempre "Pedido cancelado". A recusa da SEFAZ volta
@@ -1003,8 +1008,8 @@ export async function cancelarNfePropriaAction(notaId: string, motivo: string): 
 
     const carregada = await carregarNota(notaId, usuario)
     const { r, cfg } = carregada
-    // Antes de qualquer chamada à NG: NF com devolução viva não se cancela (#706).
-    if (temDevolucaoViva(await devolucoesDaNota(db, usuario, r.id))) return { ok: false, error: MENSAGEM_CANCELAMENTO_COM_DEVOLUCAO }
+    const recusa = await recusaSeTemDevolucaoViva(usuario, r.id)
+    if (recusa) return recusa
     const divergencia = divergenciaDeAmbiente(r.ambiente, cfg.ambiente, 'cancelá-la')
     if (divergencia) return { ok: false, error: divergencia }
 
@@ -1088,8 +1093,8 @@ export async function cancelarNfeExtemporaneaAction(notaId: string, motivo: stri
 
     const carregada = await carregarNota(notaId, usuario)
     const { r, cfg } = carregada
-    // Antes de qualquer chamada à NG: NF com devolução viva não se cancela (#706).
-    if (temDevolucaoViva(await devolucoesDaNota(db, usuario, r.id))) return { ok: false, error: MENSAGEM_CANCELAMENTO_COM_DEVOLUCAO }
+    const recusa = await recusaSeTemDevolucaoViva(usuario, r.id)
+    if (recusa) return recusa
     const divergencia = divergenciaDeAmbiente(r.ambiente, cfg.ambiente, 'cancelá-la')
     if (divergencia) return { ok: false, error: divergencia }
     const nota = { status: r.status, ambiente: r.ambiente, dataAutorizacao: r.dataAutorizacao?.toISOString() ?? null }
