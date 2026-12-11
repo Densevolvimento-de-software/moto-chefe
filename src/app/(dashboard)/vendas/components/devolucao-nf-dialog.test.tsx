@@ -145,6 +145,31 @@ test('andamento na Nota Gateway: diz que ainda não respondeu e não oferece tra
   assert.equal(botao('Corrigir e transmitir de novo'), undefined)
 })
 
+test('5xx ou rede no servidor com a devolução já Enviando: diz que a NG ainda não respondeu, sem "Tente de novo"', async () => {
+  resposta = async () => ({ ok: false, error: 'Não foi possível concluir. Tente de novo.', devolucao: devolucao({ status: 'Enviando' }) })
+  const { preencher, clique } = await abrir(previaDaNota())
+  await preencher('devolucao-motivo', 'Cliente desistiu')
+  await preencher('devolucao-cfop', '1411')
+  await clique('Transmitir devolução')
+  const texto = textoDaTela()
+  assert.match(texto, /A Nota Gateway ainda não respondeu/)
+  assert.doesNotMatch(texto, /Tente de novo/)
+  assert.equal(botao('Transmitir devolução'), undefined)
+})
+
+test('a action não responde (o envio pode ter ido): não mostra "Tente de novo" nem oferece transmitir', async () => {
+  resposta = async () => { throw new Error('conexão caiu') }
+  const { preencher, clique } = await abrir(previaDaNota())
+  await preencher('devolucao-motivo', 'Cliente desistiu')
+  await preencher('devolucao-cfop', '1411')
+  await clique('Transmitir devolução')
+  const texto = textoDaTela()
+  assert.match(texto, /Não foi possível confirmar o envio\. Feche e abra de novo para ver a situação da devolução\./)
+  assert.doesNotMatch(texto, /Tente de novo/)
+  assert.equal(botao('Transmitir devolução'), undefined)
+  assert.equal(botao('Corrigir e transmitir de novo'), undefined)
+})
+
 test('o servidor recusa a devolução agora (frase dele): o botão de transmitir fica desabilitado e nada é enviado', async () => {
   const frase = 'Esta NF foi cancelada ou recusada: não há o que devolver'
   const { preencher, clique } = await abrir(previaDaNota({ podeEmitir: frase }))

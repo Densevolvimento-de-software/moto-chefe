@@ -23,6 +23,8 @@ export function DevolucaoNfDialog({ nota, onFechar }: { nota: NotaResumo; onFech
   const [erro, setErro] = useState('')
   const [enviando, setEnviando] = useState(false)
   const [resultado, setResultado] = useState<DevolucaoResumo | null>(null)
+  // Sem resposta da action, não se sabe se a Nota Gateway recebeu: a tela não oferece transmitir de novo.
+  const [envioIncerto, setEnvioIncerto] = useState(false)
 
   useEffect(() => {
     let ativo = true
@@ -38,7 +40,7 @@ export function DevolucaoNfDialog({ nota, onFechar }: { nota: NotaResumo; onFech
   const recusada = !!ultima && ehRecusada(ultima.status)
   const andamento = !!ultima && !ehFinal(ultima.status)
   const bloqueio = ok?.podeEmitir ?? null
-  const mostraForm = !!form && !autorizada && !andamento
+  const mostraForm = !!form && !autorizada && !andamento && !envioIncerto
 
   const mudar = (patch: Partial<CamposFiscaisTela>) => setForm(prev => (prev ? { ...prev, ...patch } : prev))
   const mudarDifal = (chave: keyof typeof CAMPOS_DIFAL, valor: string) =>
@@ -56,10 +58,12 @@ export function DevolucaoNfDialog({ nota, onFechar }: { nota: NotaResumo; onFech
     try {
       const r = await transmitirDevolucaoAction(nota.id, motivo, form)
       if (r.devolucao) setResultado(r.devolucao)
-      // A recusa aparece com o motivo no bloco; só o resto vira mensagem de erro.
-      if (!r.ok && !(r.devolucao && ehRecusada(r.devolucao.status))) setErro(r.error)
+      // A recusa e a devolução ainda em andamento já têm bloco próprio na tela; só o resto vira mensagem de erro.
+      const bloco = !!r.devolucao && (ehRecusada(r.devolucao.status) || !ehFinal(r.devolucao.status))
+      if (!r.ok && !bloco) setErro(r.error)
     } catch {
-      setErro('Não foi possível concluir. Tente de novo.')
+      setEnvioIncerto(true)
+      setErro('Não foi possível confirmar o envio. Feche e abra de novo para ver a situação da devolução.')
     } finally {
       setEnviando(false)
     }
@@ -150,8 +154,8 @@ export function DevolucaoNfDialog({ nota, onFechar }: { nota: NotaResumo; onFech
         )}
 
         <div className="flex justify-end gap-2 border-t border-border pt-3">
-          <Button variant="outline" onClick={onFechar} disabled={enviando}>{autorizada || andamento ? 'Fechar' : 'Voltar'}</Button>
-          {ok && form && !autorizada && !andamento && (
+          <Button variant="outline" onClick={onFechar} disabled={enviando}>{autorizada || andamento || envioIncerto ? 'Fechar' : 'Voltar'}</Button>
+          {ok && form && !autorizada && !andamento && !envioIncerto && (
             <Button onClick={transmitir} disabled={enviando || !!bloqueio}>
               {enviando ? 'Transmitindo…' : recusada ? 'Corrigir e transmitir de novo' : 'Transmitir devolução'}
             </Button>
