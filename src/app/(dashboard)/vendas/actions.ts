@@ -1008,6 +1008,7 @@ export async function cancelarVendaCompletaAction(vendaId: string, motivo: strin
     const assinaturas = desvinculados.documentosAssinados > 0
       ? ` — ${desvinculados.documentosAssinados} documento(s) ASSINADO(S) removido(s) com a venda`
       : ''
+    const devolvida = liberadora ? ` — NF ${liberadora.nota.numero} devolvida pela NF ${liberadora.devolucao.numero}` : ''
     await tx.insert(historicoEstoque).values({
       motoId: vendaRecord.motoId,
       lojaDestinoId: vendaRecord.lojaId,
@@ -1015,9 +1016,9 @@ export async function cancelarVendaCompletaAction(vendaId: string, motivo: strin
       tipo: 'mudanca_status',
       statusAnterior: 'vendida',
       statusNovo: 'montada',
-      observacao: `Venda cancelada — Cliente: ${vendaRecord.clienteNome} — Valor: R$ ${Number(vendaRecord.valor).toFixed(2)}${recebido}${assinaturas} — Motivo: ${motivo}`,
+      observacao: `Venda cancelada — Cliente: ${vendaRecord.clienteNome} — Valor: R$ ${Number(vendaRecord.valor).toFixed(2)}${recebido}${assinaturas}${devolvida} — Motivo: ${motivo}`,
     })
-    return { desvinculados, arquivosAssinatura }
+    return { desvinculados, arquivosAssinatura, liberadora }
   })
   if (!apagada) {
     const agora = await travaDoCancelamentoDaVendaAction(vendaId)
@@ -1027,10 +1028,14 @@ export async function cancelarVendaCompletaAction(vendaId: string, motivo: strin
 
   await apagarArquivosAssinatura(apagada.arquivosAssinatura)
 
-  // A venda foi apagada: o detalhe precisa bastar sozinho.
+  // A venda foi apagada: o detalhe precisa bastar sozinho, inclusive a NF devolvida que liberou o cancelamento (#713).
+  const { liberadora } = apagada
   await registrarAcaoSensivelSemFalhar({
     tipo: 'venda_cancelada', usuarioId: usuario.id, lojaId: vendaRecord.lojaId,
-    detalhe: { vendaId, numeroVenda: vendaRecord.numero, cliente: vendaRecord.clienteNome, valor: vendaRecord.valor, motivo: motivo.trim() },
+    detalhe: {
+      vendaId, numeroVenda: vendaRecord.numero, cliente: vendaRecord.clienteNome, valor: vendaRecord.valor, motivo: motivo.trim(),
+      ...(liberadora ? { nfVenda: liberadora.nota.numero, nfDevolucao: liberadora.devolucao.numero } : {}),
+    },
   })
 
   revalidatePath('/vendas')

@@ -153,3 +153,17 @@ test('Conta B não cancela venda da Conta A com devolução Autorizada: mesma fr
   assert.equal(await vendaExiste(v.id), true)
   assert.deepEqual(await execRows(sql`select status from motos where id = ${v.motoId}`), [{ status: 'vendida' }])
 })
+
+test('histórico da moto e log venda_cancelada citam a NF devolvida e a NF de devolução (#713 C5)', async () => {
+  const c = await semearConta()
+  const v = await semearVenda(c, { devolucaoStatus: 'Autorizada', notaFiscalSaida: '1234' })
+  usuario = c.operador
+
+  assert.equal((await actions.cancelarVendaCompletaAction(v.id, 'Cliente desistiu')).ok, true)
+
+  const [historico] = await execRows(sql`select observacao from historico_estoque where moto_id = ${v.motoId}`)
+  assert.match(historico.observacao, / — NF 1234 devolvida pela NF 1250 — /)
+  const [log] = await execRows(sql`select detalhe from log_acoes where tipo = 'venda_cancelada' and detalhe->>'vendaId' = ${v.id}`)
+  assert.equal(log.detalhe.nfVenda, '1234')
+  assert.equal(log.detalhe.nfDevolucao, '1250')
+})
