@@ -147,7 +147,7 @@ test('devolução viva de outra Conta não trava a NF desta; a Conta B não canc
   user = contaB.user
   assert.deepEqual(await actions.cancelarNfePropriaAction(notaA.notaId, 'venda desfeita'), { ok: false, error: 'Nota não encontrada' })
   assert.deepEqual(await actions.cancelarNfePropriaAction(notaB.notaId, 'venda desfeita'), { ok: false, error: FRASE })
-  assert.deepEqual(chamadas, [], 'a Conta B não chega à Nota Gateway')
+  assert.equal(chamadas.length, 0, 'a Conta B não chega à Nota Gateway')
   assert.deepEqual(await motivoGravado(notaA.notaId), [{ cancelamento_motivo: null, status: 'Autorizada' }])
   assert.deepEqual(await motivoGravado(notaB.notaId), [{ cancelamento_motivo: null, status: 'Autorizada' }])
 
