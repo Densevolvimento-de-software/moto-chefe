@@ -40,7 +40,7 @@ const original = { numero: '1234', serie: '1', data: '10/12/2026', cliente: 'Com
 const previaDaNota = (extra: Partial<Extract<Previa, { ok: true }>> = {}): Previa => ({ ok: true, original, campos, interestadual: false, ciclomotor: false, devolucoes: [], podeEmitir: null, ...extra })
 const devolucao = (extra: Record<string, unknown>) => ({
   id: 'dev-1', ambiente: 'Producao', status: 'Negada', motivoStatus: null, numero: null, serie: null, linkDanfe: null, linkXml: null,
-  criadoEm: agora, enviandoDesde: agora, ...extra,
+  criadoEm: agora, enviandoDesde: agora, podeDescartar: false, ...extra,
 })
 
 const montados: (() => Promise<void>)[] = []
@@ -267,7 +267,7 @@ const haUmMinuto = new Date(Date.now() - 60 * 1000).toISOString()
 
 test('Enviando há mais de 15 min: descartar pede confirmação, e só a confirmação manda o id à action', async () => {
   descarte = async () => ({ ok: true, devolucao: devolucao({ status: 'Descartada' }) })
-  const { clique } = await abrir(previaDaNota({ devolucoes: [devolucao({ status: 'Enviando', enviandoDesde: ha20Minutos })] }))
+  const { clique } = await abrir(previaDaNota({ devolucoes: [devolucao({ status: 'Enviando', enviandoDesde: ha20Minutos, podeDescartar: true })] }))
   await clique('Descartar tentativa')
   assert.deepEqual(chamadas.descartar, [], 'antes da confirmação, nada é descartado')
   await clique('Descartar tentativa')
@@ -280,11 +280,23 @@ test('Enviando há menos de 15 min: sem descartar, só Consultar', async () => {
   assert.ok(botao('Consultar'))
 })
 
+test('o botão de descartar segue o podeDescartar do servidor: com ele verdadeiro, o botão aparece mesmo com envio recém-feito', async () => {
+  await abrir(previaDaNota({ devolucoes: [devolucao({ status: 'Enviando', enviandoDesde: agora, podeDescartar: true })] }))
+  assert.ok(botao('Descartar tentativa'))
+})
+
+test('o botão de descartar segue o podeDescartar do servidor: com ele falso, some mesmo com envio de 20 minutos', async () => {
+  await abrir(previaDaNota({ devolucoes: [devolucao({ status: 'Enviando', enviandoDesde: ha20Minutos, podeDescartar: false })] }))
+  // assert.ok e não equal: a falha de equal tenta imprimir o elemento do jsdom e trava por minutos.
+  assert.ok(!botao('Descartar tentativa'), 'com podeDescartar falso o botão não aparece')
+  assert.ok(botao('Consultar'))
+})
+
 test('enquanto o descarte confere com a Nota Gateway, os botões ficam travados e Escape não fecha o diálogo', async () => {
   let liberar!: (r: Resultado) => void
   descarte = () => new Promise(r => { liberar = r })
   const fechou: boolean[] = []
-  const { clique, act } = await abrir(previaDaNota({ devolucoes: [devolucao({ status: 'Enviando', enviandoDesde: ha20Minutos })] }), () => fechou.push(true))
+  const { clique, act } = await abrir(previaDaNota({ devolucoes: [devolucao({ status: 'Enviando', enviandoDesde: ha20Minutos, podeDescartar: true })] }), () => fechou.push(true))
   await clique('Descartar tentativa')
   await clique('Descartar tentativa')
   assert.equal(botao('Descartar tentativa')?.disabled, true)
@@ -300,7 +312,7 @@ test('descartada: a tela diz que a tentativa foi descartada, sem o aviso de devo
   descarte = async () => ({ ok: true, devolucao: devolucao({ status: 'Descartada', motivoStatus: 'Tentativa descartada: não chegou à Nota Gateway' }) })
   resposta = async () => ({ ok: true, devolucao: devolucao({ status: 'Processando' }) })
   const { clique, preencher } = await abrir(previaDaNota({
-    podeEmitir: 'Já existe uma devolução desta nota', devolucoes: [devolucao({ status: 'Enviando', enviandoDesde: ha20Minutos })],
+    podeEmitir: 'Já existe uma devolução desta nota', devolucoes: [devolucao({ status: 'Enviando', enviandoDesde: ha20Minutos, podeDescartar: true })],
   }))
   await clique('Descartar tentativa')
   await clique('Descartar tentativa')

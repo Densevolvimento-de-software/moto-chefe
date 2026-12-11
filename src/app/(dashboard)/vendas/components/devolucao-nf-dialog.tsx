@@ -7,7 +7,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { CAMPOS_DIFAL, LIMITE_MOTIVO, validarCampos, validarMotivo, type CamposFiscaisTela } from '@/lib/notagateway/devolucao'
-import { ehFinal, ehRecusada, podeDescartarTentativa } from '@/lib/notagateway/status'
+import { ehFinal, ehRecusada } from '@/lib/notagateway/status'
 import { moeda } from '@/lib/moeda'
 import { cn } from '@/lib/utils'
 import { consultarDevolucaoAction, descartarDevolucaoAction, previsualizarDevolucaoAction, transmitirDevolucaoAction, type DevolucaoResumo, type PreviaDevolucao } from '../devolucao-actions'
@@ -51,8 +51,8 @@ export function DevolucaoNfDialog({ nota, onFechar }: { nota: NotaResumo; onFech
   const ocupado = enviando || agindo !== null
 
   const fechar = () => onFechar(resultado)
-  // Só a tentativa presa em Enviando há 15 min ou mais: a regra é a do servidor (devolucao-actions.ts, descartarDevolucaoAction).
-  const podeDescartar = !!ultima && podeDescartarTentativa({ status: ultima.status, criadoEm: ultima.enviandoDesde }, new Date())
+  // A regra e a data são do servidor (resumoDe em devolucao-actions.ts): a tela não compara com o relógio do navegador.
+  const podeDescartar = !!ultima && ultima.podeDescartar
 
   async function descartar() {
     if (!ultima) return

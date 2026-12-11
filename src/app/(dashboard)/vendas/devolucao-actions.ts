@@ -36,6 +36,8 @@ export type DevolucaoResumo = {
   linkDanfe: string | null; linkXml: string | null; criadoEm: string
   /** Desde quando está nesta tentativa (ISO): o reenvio renova; é daqui que se conta o descarte. */
   enviandoDesde: string
+  /** Pode descartar agora: a mesma regra de descartarDevolucaoAction, calculada no servidor. */
+  podeDescartar: boolean
 }
 export type PreviaDevolucao =
   | {
@@ -108,6 +110,7 @@ async function configDoGrupo(grupoId: string, papel: string): Promise<ConfigNota
 const resumoDe = (l: Linha): DevolucaoResumo => ({
   id: l.id, ambiente: l.ambiente, status: l.status, motivoStatus: l.motivoStatus, numero: l.numero, serie: l.serie,
   linkDanfe: l.linkDanfe, linkXml: l.linkXml, criadoEm: l.criadoEm.toISOString(), enviandoDesde: l.atualizadoEm.toISOString(),
+  podeDescartar: podeDescartarTentativa({ status: l.status, criadoEm: l.atualizadoEm.toISOString() }, new Date()),
 })
 
 async function resumoPorId(id: string): Promise<DevolucaoResumo> {

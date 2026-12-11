@@ -154,7 +154,7 @@ async function abrirDevolucao(onAtualizada: (n: NotaResumo) => void) {
 
 test('fechar a devolução que a Nota Gateway autorizou avisa a NF: o cartão passa a ter a devolução viva (#711 D4)', async () => {
   previa = previaDaNota
-  resposta = { ok: true, devolucao: { id: 'dev-1', ambiente: 'Producao', status: 'Autorizada', motivoStatus: null, numero: '9001', serie: '1', linkDanfe: null, linkXml: null, criadoEm: agora, enviandoDesde: agora } }
+  resposta = { ok: true, devolucao: { id: 'dev-1', ambiente: 'Producao', status: 'Autorizada', motivoStatus: null, numero: '9001', serie: '1', linkDanfe: null, linkXml: null, criadoEm: agora, enviandoDesde: agora, podeDescartar: false } }
   const avisos: NotaResumo[] = []
   const { clique, preencher } = await abrirDevolucao(n => avisos.push(n))
   await preencher('devolucao-motivo', 'Cliente desistiu')
@@ -182,8 +182,8 @@ test('NF com a marca de cancelamento: o selo diz Cancelando…, oferece Consulta
   assert.doesNotMatch(texto, /Carta de correção/)
 })
 
-const devolucaoNa = (status: string, enviandoDesde = agora) => ({
-  id: 'dev-1', ambiente: 'Producao', status, motivoStatus: null, numero: null, serie: null, linkDanfe: null, linkXml: null, criadoEm: agora, enviandoDesde,
+const devolucaoNa = (status: string, enviandoDesde = agora, podeDescartar = false) => ({
+  id: 'dev-1', ambiente: 'Producao', status, motivoStatus: null, numero: null, serie: null, linkDanfe: null, linkXml: null, criadoEm: agora, enviandoDesde, podeDescartar,
 })
 
 test('devolução em Processando: fechar o diálogo avisa a NF de que a devolução está viva (#711 D4)', async () => {
@@ -201,7 +201,7 @@ test('devolução em Processando: fechar o diálogo avisa a NF de que a devoluç
 
 test('devolução descartada na janela: fechar avisa a NF com devolucaoViva false (#711 D4)', async () => {
   const ha20Minutos = new Date(Date.now() - 20 * 60 * 1000).toISOString()
-  previa = { ...previaDaNota, devolucoes: [devolucaoNa('Enviando', ha20Minutos)], podeEmitir: 'Já existe uma devolução desta nota' }
+  previa = { ...previaDaNota, devolucoes: [devolucaoNa('Enviando', ha20Minutos, true)], podeEmitir: 'Já existe uma devolução desta nota' }
   descarte = { ok: true, devolucao: devolucaoNa('Descartada') }
   const avisos: NotaResumo[] = []
   const { act, clique, desmontar } = await montarDialogo(NfSaidaCard, { nota: notaDeProducao({ devolucaoViva: true }), onAtualizada: n => avisos.push(n), podeAdministrar: true, papel: 'aux_adm' })
