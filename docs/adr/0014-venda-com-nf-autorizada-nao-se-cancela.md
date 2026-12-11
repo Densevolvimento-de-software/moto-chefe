@@ -77,6 +77,9 @@ Quando `vendas.nota_fiscal_saida` tem o número de uma NF do MOVA, duas regras v
   troca segue como antes.
 - **A devolução libera só a NF da venda.** Com `vendas.bling_nfe_id` preenchido, a NF é a do Bling, mesmo com o
   número igual: não libera, e o aux_adm segue travado com o aviso do Bling. Admin segue como antes, sem trava de papel.
+- **Número igual ao de NF do MOVA morta ou de homologação conta como Bling ou digitada.** Sem NF viva de produção da
+  Conta com esse número, a NF da venda não é a do MOVA: o aux_adm segue travado e o aviso do Bling aparece. Por quê: a
+  NF morta ou de homologação não trava nada, e o número pode ter vindo do Bling (`nfDaVendaEhDoBling`, `src/lib/notagateway/status.ts`).
 
 Limitação aceita: venda antiga com número do Bling igual ao da NF do MOVA devolvida e sem `bling_nfe_id` gravado
 não se distingue da NF do MOVA, e libera. A regra não ganha coluna nova nem migração para isso.
