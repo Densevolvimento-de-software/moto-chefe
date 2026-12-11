@@ -77,7 +77,7 @@ export function DevolucaoNfDialog({ nota, onFechar }: { nota: NotaResumo; onFech
       <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{autorizada ? `Devolução da NF ${nota.numero}` : `Devolver NF ${nota.numero}`}</DialogTitle>
-          <DialogDescription>{ok ? `${ok.original.cliente} · chassi ${ok.original.chassi ?? '—'}` : 'Carregando a nota…'}</DialogDescription>
+          <DialogDescription>{ok ? `${ok.original.cliente} · chassi ${ok.original.chassi ?? 'não informado'}` : 'Carregando a nota…'}</DialogDescription>
         </DialogHeader>
 
         {previa === null ? (
@@ -91,7 +91,7 @@ export function DevolucaoNfDialog({ nota, onFechar }: { nota: NotaResumo; onFech
               <div><dt className="text-xs text-muted-foreground">Autorizada em</dt><dd className="font-medium">{ok.original.data}</dd></div>
               <div><dt className="text-xs text-muted-foreground">Valor</dt><dd className="font-medium">{moeda(ok.original.valor)}</dd></div>
               <div><dt className="text-xs text-muted-foreground">Cliente</dt><dd className="font-medium">{ok.original.cliente}</dd></div>
-              <div><dt className="text-xs text-muted-foreground">Chassi</dt><dd className="font-medium">{ok.original.chassi ?? '—'}</dd></div>
+              <div><dt className="text-xs text-muted-foreground">Chassi</dt><dd className="font-medium">{ok.original.chassi ?? 'não informado'}</dd></div>
               <div><dt className="text-xs text-muted-foreground">Emitente</dt><dd className="font-medium">{ok.original.emitente}</dd></div>
             </dl>
 
