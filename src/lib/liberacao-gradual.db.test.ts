@@ -4,7 +4,7 @@ import { after, before, beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { apagarContasSemeadas, semearContaBase, semearGrupo } from '@/test/semear-conta'
+import { apagarContasSemeadas, cnpjDeTeste, semearContaBase, semearGrupo } from '@/test/semear-conta'
 import { CHAVE_DOS_TESTES, desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
 import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
 import type { EstadoLiberacao } from './liberacao-gradual-lista'
@@ -69,7 +69,7 @@ test('escolhidos: o grupo da lista vê; o grupo de outra Conta, fora da lista, n
 test('todos: vale para o grupo de hoje e para o grupo criado depois', async () => {
   await gravar('todos')
   assert.equal(await casca.liberadaParaGrupo(CHAVE, contaA.grupoId, T0), true)
-  const novo = await db.transaction(tx => semearGrupo(tx, contaA.contaId, { prefixo: PREFIXO, nome: 'Novo', cnpj: '00000000000333' }))
+  const novo = await db.transaction(tx => semearGrupo(tx, contaA.contaId, { prefixo: PREFIXO, nome: 'Novo', cnpj: cnpjDeTeste() }))
   assert.equal(await casca.liberadaParaGrupo(CHAVE, novo.grupoId, T0), true)
 })
 
@@ -134,7 +134,7 @@ test('migração 0214: RLS ligado nas duas tabelas, sem policy e sem privilégio
 })
 
 test('grupo apagado sai da lista de escolhidos; a liberação segue com o estado', async () => {
-  const sai = await db.transaction(tx => semearGrupo(tx, contaA.contaId, { prefixo: PREFIXO, nome: 'Sai', cnpj: '00000000000444' }))
+  const sai = await db.transaction(tx => semearGrupo(tx, contaA.contaId, { prefixo: PREFIXO, nome: 'Sai', cnpj: cnpjDeTeste() }))
   await gravar('escolhidos', [contaA.grupoId, sai.grupoId])
   await db.execute(sql`delete from lojas where grupo_id = ${sai.grupoId}`)
   await db.execute(sql`delete from grupos where id = ${sai.grupoId}`)

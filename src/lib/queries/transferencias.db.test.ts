@@ -3,6 +3,7 @@
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
+import { cnpjDeTeste } from '@/test/semear-conta'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -34,8 +35,8 @@ test('transferências: a lista de motos só traz as lojas pedidas, nunca as de o
     const linha = async (q: ReturnType<typeof sql>) => ((await tx.execute(q)) as unknown as { rows: { id: string }[] }).rows[0]
     const contaA = await linha(sql`insert into contas (nome) values ('Transf 328 A') returning id`)
     const contaB = await linha(sql`insert into contas (nome) values ('Transf 328 B') returning id`)
-    const grupoA = await linha(sql`insert into grupos (nome, cnpj, conta_id) values ('Transf 328 A', '00000000032801', ${contaA.id}) returning id`)
-    const grupoB = await linha(sql`insert into grupos (nome, cnpj, conta_id) values ('Transf 328 B', '00000000032802', ${contaB.id}) returning id`)
+    const grupoA = await linha(sql`insert into grupos (nome, cnpj, conta_id) values ('Transf 328 A', ${cnpjDeTeste()}, ${contaA.id}) returning id`)
+    const grupoB = await linha(sql`insert into grupos (nome, cnpj, conta_id) values ('Transf 328 B', ${cnpjDeTeste()}, ${contaB.id}) returning id`)
     const lojaA = await linha(sql`insert into lojas (nome, cidade, endereco, grupo_id) values ('Loja 328 A', 'C', 'R', ${grupoA.id}) returning id`)
     const lojaB = await linha(sql`insert into lojas (nome, cidade, endereco, grupo_id) values ('Loja 328 B', 'C', 'R', ${grupoB.id}) returning id`)
     const modelo = await linha(sql`insert into modelos (marca, modelo, categoria, potencia_w, motor, velocidade_max) values ('TESTE-328', 'T328', 'autopropelido', '1000', '', '') returning id`)
