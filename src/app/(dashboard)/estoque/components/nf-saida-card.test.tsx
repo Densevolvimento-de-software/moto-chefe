@@ -213,7 +213,7 @@ test('devolução descartada na janela: fechar avisa a NF com devolucaoViva fals
   const { act, clique, desmontar } = await montarDialogo(NfSaidaCard, { nota: notaDeProducao({ devolucaoViva: true }), onAtualizada: n => avisos.push(n), podeAdministrar: true, papel: 'aux_adm' })
   montados.push(desmontar)
   await clique('Ver devolução')
-  await esperarQue(act, () => textoDaTela().includes('NF original'))
+  await esperarQue(act, () => textoDaTela().includes('A Nota Gateway ainda não respondeu'))
   await clique('Descartar tentativa')
   await clique('Descartar tentativa')
   await clique('Voltar')
