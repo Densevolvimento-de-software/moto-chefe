@@ -80,6 +80,9 @@ Quando `vendas.nota_fiscal_saida` tem o número de uma NF do MOVA, duas regras v
 - **Número igual ao de NF do MOVA morta ou de homologação conta como Bling ou digitada.** Sem NF viva de produção da
   Conta com esse número, a NF da venda não é a do MOVA: o aux_adm segue travado e o aviso do Bling aparece. Por quê: a
   NF morta ou de homologação não trava nada, e o número pode ter vindo do Bling (`nfDaVendaEhDoBling`, `src/lib/notagateway/status.ts`).
+- **Com a NF viva de produção da própria Conta travando a venda, o aviso do Bling não aparece.** A orientação da NF
+  (cancelar a NF, cancelamento ou emissão em andamento, devolução em andamento) vem antes, e o aviso só aparece sem essa
+  trava. NF de outra Conta não muda o aviso (#536).
 
 Limitação aceita: venda antiga com número do Bling igual ao da NF do MOVA devolvida e sem `bling_nfe_id` gravado
 não se distingue da NF do MOVA, e libera. A regra não ganha coluna nova nem migração para isso.

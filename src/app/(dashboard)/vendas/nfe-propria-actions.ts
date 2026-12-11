@@ -1014,12 +1014,14 @@ export async function travaDoCancelamentoDaVendaComLiberacao(vendaId: string): P
     // A NF do MOVA autorizada também preenche notaFiscalSaida; a orientação dela
     // (cancelar a NF) vem antes da recusa pelo papel.
     const travada = r
+    // NF viva da própria Conta trava com a orientação dela, e aí o aviso do Bling não entra junto (#746). NF de outra Conta não muda o aviso (#536).
+    const travadaPelaNfDaConta = !!travada && daConta.some(n => n.id === travada.nota.id)
     // A devolução só libera a NF que é a da venda (#746). Com a NF do Bling, o aviso do Bling vale com ou sem a liberação.
     const devolvida = nfDaVendaEhDevolvida(venda.notaFiscalSaida, liberadora?.nota.numero ?? null, venda.blingNfeId)
     const trava = travada
-      ? (daConta.some(n => n.id === travada.nota.id) ? ORIENTACAO_CANCELAR_VENDA[travada.trava](travada.nota) : mensagemVendaComNf(null))
+      ? (travadaPelaNfDaConta ? ORIENTACAO_CANCELAR_VENDA[travada.trava](travada.nota) : mensagemVendaComNf(null))
       : travaDoPapel(usuario.papel, venda.notaFiscalSaida, numeroDaConta, devolvida)
-    const nfDoBling = nfDaVendaEhDoBling(venda.notaFiscalSaida, venda.blingNfeId, daConta)
+    const nfDoBling = !travadaPelaNfDaConta && nfDaVendaEhDoBling(venda.notaFiscalSaida, venda.blingNfeId, daConta)
     return {
       ok: true, trava, nfDoBling, liberacaoGradualLigada,
       devolucaoQueLibera: devolvida && liberadora ? { notaNumero: liberadora.nota.numero, devolucaoNumero: liberadora.devolucao.numero } : null,

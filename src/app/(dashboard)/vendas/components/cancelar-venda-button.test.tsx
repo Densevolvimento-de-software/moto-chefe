@@ -88,7 +88,7 @@ test('NF do Bling com a trava do papel: a trava e o aviso do Bling aparecem junt
   assert.ok(botao('Fechar'))
 })
 
-test('NF do MOVA viva sem devolução: a trava com a orientação da NF e sem o aviso do Bling (#746)', async () => {
+test('estado misto (rascunho do Bling com NF do MOVA viva sem devolução): com nfDoBling falso, que o servidor manda, a tela mostra a orientação da NF sem o aviso do Bling (#746)', async () => {
   conferencia = { ok: true, trava: ORIENTACAO_DA_NF, devolucaoQueLibera: null, nfDoBling: false }
   await abrir('1234')
 

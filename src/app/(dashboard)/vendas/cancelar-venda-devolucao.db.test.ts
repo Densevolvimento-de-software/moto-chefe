@@ -528,9 +528,10 @@ test('#746 paridade: a NF viva que a lista marca (SQL) é a que a trava lê (not
   }
 })
 
-test('#746 aviso do Bling com a liberação desligada: NF do Bling (9999) mostra o aviso e a venda segue travada, como antes da liberação (ADR-0014)', async () => {
+test('#746 aviso do Bling com a liberação desligada: NF do Bling (9999) sem NF do MOVA viva mostra o aviso, e o papel segue travando (ADR-0014)', async () => {
   const c = await semearConta()
-  const v = await semearVenda(c, { devolucaoStatus: 'Autorizada', notaFiscalSaida: '9999' })
+  // A NF do MOVA morta não trava: sobra o aviso do Bling e a trava do papel.
+  const v = await semearVenda(c, { notaStatus: 'Cancelada', notaFiscalSaida: '9999' })
   usuario = c.operador
 
   const t = await nfe.travaDoCancelamentoDaVendaComLiberacao(v.id)
@@ -538,7 +539,26 @@ test('#746 aviso do Bling com a liberação desligada: NF do Bling (9999) mostra
   assert.equal(t.liberacaoGradualLigada, false)
   assert.equal(t.nfDoBling, true)
   assert.equal(t.devolucaoQueLibera, null)
-  assert.ok(t.trava?.startsWith(TRAVA_DA_NF_ANTIGA))
+  assert.equal(t.trava, MENSAGEM_DO_PAPEL)
+})
+
+test('#746 estado misto, rascunho do Bling com NF do MOVA viva sem devolução: a orientação da NF vem antes e o aviso do Bling não aparece, para aux_adm e sócio', async () => {
+  for (const quem of ['aux_adm', 'admin_socio'] as const) {
+    const c = await semearConta()
+    const v = await semearVenda(c, { notaFiscalSaida: '1234', blingNfeId: '987654321' })
+    usuario = quem === 'aux_adm' ? c.operador : await socioDaConta(c)
+    const antes = await estadoDaVenda(v)
+
+    const t = await nfe.travaDoCancelamentoDaVendaComLiberacao(v.id)
+    assert.ok(t.ok, quem)
+    assert.equal(t.trava?.startsWith(TRAVA_DA_NF_ANTIGA), true, quem)
+    assert.equal(t.nfDoBling, false, quem)
+    const r = await actions.cancelarVendaCompletaAction(v.id, 'Teste')
+    assert.ok(!r.ok && r.error.startsWith(TRAVA_DA_NF_ANTIGA), quem)
+    assert.equal(!r.ok && r.nfDoBling, false, quem)
+    assert.equal(await vendaExiste(v.id), true, quem)
+    assert.deepEqual(await estadoDaVenda(v), antes, quem)
+  }
 })
 
 test('liberação ligada só para o grupo de outra Conta: a venda desta recebe a frase de hoje; venda, moto e NFs ficam como estão (#713)', async () => {
