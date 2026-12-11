@@ -165,7 +165,7 @@ export function situacaoCancelamento(nota: { status: string; dataAutorizacao: st
   return agora < limiteCancelamento(nota.dataAutorizacao) ? 'disponivel' : 'fora_do_prazo'
 }
 
-/** Por que o pedido não marca a NF (#720), na ordem em que o cancelamento confere: devolução viva, situação, pedido extemporâneo. */
+/** Por que o pedido não marca a NF (#720), na ordem em que o cancelamento confere: devolução viva, cancelamento em andamento, pedido extemporâneo, situação. */
 export type RecusaDoCancelamento = 'devolucao_viva' | 'extemporaneo' | Exclude<SituacaoCancelamento, 'disponivel'>
 
 /**
@@ -190,7 +190,7 @@ export function statusQueFica(
 
 /**
  * O que impede a marca, lido sob o FOR UPDATE da NF: null = pode marcar. A devolução viva vem antes da situação, como
- * a frase que o servidor e a tela mostram. No pedido extemporâneo, a situação vale só se for `fora_do_prazo` de produção.
+ * a frase que o servidor e a tela mostram; o cancelamento em andamento vem antes do extemporâneo, que diria outro motivo. No pedido extemporâneo, a situação vale só se for `fora_do_prazo` de produção.
  */
 export function motivoQueImpedeMarcar(
   nota: { status: string; ambiente: string; dataAutorizacao: string | null },
