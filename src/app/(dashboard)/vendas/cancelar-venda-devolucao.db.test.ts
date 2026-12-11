@@ -292,10 +292,17 @@ test('liberação ligada para o grupo de outra Conta não libera a venda desta: 
   const v = await semearVenda(a, { devolucaoStatus: 'Autorizada', notaFiscalSaida: '1234' })
   usuario = a.operador
 
+  // A venda é da Conta de quem pergunta, então não é "Venda não encontrada": a frase é a de liberação desligada.
+  await desligarLiberacao(db, CHAVE)
+  const semLiberacao = await actions.cancelarVendaCompletaAction(v.id, 'Teste')
   await ligarLiberacao(db, CHAVE, 'escolhidos', [b.grupoId])
   const deOutroGrupo = await actions.cancelarVendaCompletaAction(v.id, 'Teste')
-  assert.equal(deOutroGrupo.ok, false)
+  assert.deepEqual(deOutroGrupo, semLiberacao)
+  assert.ok(!deOutroGrupo.ok && deOutroGrupo.error.startsWith(TRAVA_DA_NF_ANTIGA))
   assert.equal(await vendaExiste(v.id), true)
+  assert.deepEqual(await execRows(sql`select status, disponibilidade from motos where id = ${v.motoId}`), [{ status: 'vendida', disponibilidade: 'vendida' }])
+  assert.deepEqual(await execRows(sql`select venda_id, status from notas_fiscais_saida where id = ${v.notaId}`), [{ venda_id: v.id, status: 'Autorizada' }])
+  assert.deepEqual(await execRows(sql`select venda_id, status from notas_fiscais_devolucao where id = ${v.devolucaoId}`), [{ venda_id: v.id, status: 'Autorizada' }])
 
   await ligarLiberacao(db, CHAVE, 'escolhidos', [a.grupoId])
   assert.equal((await actions.cancelarVendaCompletaAction(v.id, 'Teste')).ok, true)
