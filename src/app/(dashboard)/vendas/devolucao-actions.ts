@@ -21,7 +21,7 @@ import {
   aplicarRetornoDevolucao, DevolucaoJaExiste, DevolucaoMudou, devolucaoDoUsuario, devolucoesDaNota, escolherDevolucao, gravarDevolucao,
   type ResultadoGravacao,
 } from '@/lib/notagateway/devolucao-banco'
-import { ehDevolucaoViva, ehFinal, ehRecusada, MINUTOS_PARA_DESCARTAR, podeDescartarTentativa } from '@/lib/notagateway/status'
+import { ehDevolucaoViva, ehFinal, ehRecusada, MINUTOS_PARA_DESCARTAR, podeDescartarTentativa, STATUS_QUE_VALEM_NA_SEFAZ } from '@/lib/notagateway/status'
 import { podeConfigurarFiscal, podeOperarNfSaida } from './papeis-nf-saida'
 
 /**
@@ -260,7 +260,7 @@ export async function transmitirDevolucaoAction(notaId: string, motivo: string, 
     // A original tem de seguir valendo na Nota Gateway: cancelada lá, não há o que devolver.
     const naNg = await consultarNfe(cfg, nota.idExterno)
     if (!naNg) return { ok: false, error: 'A Nota Gateway não encontrou a NF original: não dá para devolver' }
-    if (naNg.status !== 'Autorizada' && naNg.status !== 'CancelamentoNegado') {
+    if (!STATUS_QUE_VALEM_NA_SEFAZ.includes(naNg.status)) {
       return { ok: false, error: naNg.status === 'Cancelada' ? 'Esta NF foi cancelada: não há o que devolver' : 'Só se devolve NF autorizada. Consulte a NF e tente de novo' }
     }
 

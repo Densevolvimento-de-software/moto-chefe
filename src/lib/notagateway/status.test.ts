@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { STATUS_MORTOS, ehDevolucaoViva, mostraFraseDaDevolucao, temDevolucaoViva, cancelamentoConcluido, codigoRecusa, ehDenegada, numeroLivre, recusaParaAbrir, ehDuplicidade, reenviaMesmoNumero, deveDesfazerFaturamento, efeitoNaVenda, ehFinal, ehRecusada, limiteCancelamento, motivoDoStatus, podeDescartarTentativa, podeCancelarExtemporaneo, normalizarContador, situacaoCancelamento, travaDoCancelamentoDaVenda } from './status'
+import { STATUS_MORTOS, ehDevolucaoViva, mostraFraseDaDevolucao, temDevolucaoViva, cancelamentoConcluido, codigoRecusa, ehDenegada, numeroLivre, recusaParaAbrir, ehDuplicidade, reenviaMesmoNumero, deveDesfazerFaturamento, efeitoNaVenda, ehFinal, ehRecusada, limiteCancelamento, motivoDoStatus, podeDescartarTentativa, podeCancelarExtemporaneo, normalizarContador, situacaoCancelamento, travaDoCancelamentoDaVenda, devolucaoLiberadora, nfDaVendaEhDevolvida } from './status'
 
 // Os status não finais da doc "Status da nota fiscal" da Nota Gateway.
 const INTERMEDIARIOS = [
@@ -165,7 +165,9 @@ test('nota de homologação e cancelamento lógico de nota negada não mexem na 
 const DENTRO_DO_PRAZO = new Date('2026-10-08T16:00:00.000Z')
 const FORA_DO_PRAZO = new Date('2026-10-09T16:00:00.000Z')
 const notaDaVenda = (status: string, extra: { ambiente?: string; dataAutorizacao?: string | null; numero?: string } = {}) =>
-  ({ ambiente: 'Producao', status, dataAutorizacao: AUTORIZADA_EM, numero: '4512', ...extra })
+  ({ id: 'nota-viva', ambiente: 'Producao', status, dataAutorizacao: AUTORIZADA_EM, numero: '4512', ...extra })
+const devolucaoDa = (status: string, extra: { notaOriginalId?: string; numero?: string | null; ambiente?: string } = {}) =>
+  ({ notaOriginalId: 'nota-viva', status, numero: '1250', ambiente: 'Producao', ...extra })
 
 test('venda sem nota de produção viva do MOVA pode ser cancelada', () => {
   assert.equal(travaDoCancelamentoDaVenda([], DENTRO_DO_PRAZO), null)
@@ -204,6 +206,36 @@ test('fora do prazo, nota autorizada ou com cancelamento recusado trava como for
 
 test('nota autorizada sem data de autorização trava como sem data', () => {
   assert.equal(travaDoCancelamentoDaVenda([notaDaVenda('Autorizada', { dataAutorizacao: null })], DENTRO_DO_PRAZO)?.trava, 'sem_data')
+})
+
+test('devolução Autorizada da NF viva libera o cancelamento da venda, dentro ou fora do prazo (#713)', () => {
+  for (const agora of [DENTRO_DO_PRAZO, FORA_DO_PRAZO]) {
+    for (const status of ['Autorizada', 'CancelamentoNegado']) {
+      assert.equal(travaDoCancelamentoDaVenda([notaDaVenda(status)], agora, [devolucaoDa('Autorizada')]), null, `${status} ${agora.toISOString()}`)
+    }
+  }
+})
+
+test('devolução viva que não é Autorizada (Enviando, Processando, status novo) trava como devolução em andamento (#713)', () => {
+  for (const status of ['Enviando', 'Processando', 'CancelamentoNegado', 'StatusQueAApiAindaNaoTem']) {
+    const r = travaDoCancelamentoDaVenda([notaDaVenda('Autorizada')], DENTRO_DO_PRAZO, [devolucaoDa(status)])
+    assert.equal(r?.trava, 'devolucao_em_andamento', status)
+    assert.equal(r?.nota.numero, '4512', status)
+  }
+})
+
+test('devolução morta não muda a trava da NF: cancelar a NF, como antes (ADR-0014)', () => {
+  for (const status of ['Negada', 'Denegada', 'Cancelada', 'Descartada']) {
+    assert.equal(travaDoCancelamentoDaVenda([notaDaVenda('Autorizada')], DENTRO_DO_PRAZO, [devolucaoDa(status)])?.trava, 'cancelar_nf', status)
+  }
+})
+
+test('devolução de outra NF não libera a NF viva da venda', () => {
+  assert.equal(travaDoCancelamentoDaVenda([notaDaVenda('Autorizada')], DENTRO_DO_PRAZO, [devolucaoDa('Autorizada', { notaOriginalId: 'outra-nota' })])?.trava, 'cancelar_nf')
+})
+
+test('NF em emissão com devolução Autorizada segue travada como emissão em andamento', () => {
+  assert.equal(travaDoCancelamentoDaVenda([notaDaVenda('Processando', { dataAutorizacao: null })], DENTRO_DO_PRAZO, [devolucaoDa('Autorizada')])?.trava, 'emissao_em_andamento')
 })
 
 const AGORA = new Date('2026-10-09T18:00:00.000Z')
@@ -337,4 +369,25 @@ test('o cartão mostra a frase da devolução viva só na NF autorizada ou com c
     assert.equal(mostraFraseDaDevolucao({ status, devolucaoViva: true }), false, status)
   }
   assert.equal(mostraFraseDaDevolucao({ status: 'Autorizada', devolucaoViva: false }), false)
+})
+
+test('devolucaoLiberadora: a NF viva que vale com devolução Autorizada; em andamento ou fora dela, nada (#713)', () => {
+  const r = devolucaoLiberadora([notaDaVenda('Autorizada')], [devolucaoDa('Autorizada')])
+  assert.equal(r?.nota.numero, '4512')
+  assert.equal(r?.devolucao.numero, '1250')
+  assert.equal(devolucaoLiberadora([notaDaVenda('CancelamentoNegado')], [devolucaoDa('Autorizada')])?.nota.id, 'nota-viva')
+  assert.equal(devolucaoLiberadora([notaDaVenda('Autorizada')], [devolucaoDa('Enviando')]), null)
+  assert.equal(devolucaoLiberadora([notaDaVenda('Processando', { dataAutorizacao: null })], [devolucaoDa('Autorizada')]), null)
+  assert.equal(devolucaoLiberadora([notaDaVenda('Autorizada', { ambiente: 'Homologacao' })], [devolucaoDa('Autorizada')]), null)
+})
+
+test('devolucaoLiberadora: devolução de outro ambiente que a da NF viva não libera (#713)', () => {
+  assert.equal(devolucaoLiberadora([notaDaVenda('Autorizada')], [devolucaoDa('Autorizada', { ambiente: 'Homologacao' })]), null)
+})
+
+test('nfDaVendaEhDevolvida: só a NF de produção devolvida (o número exato) conta', () => {
+  assert.equal(nfDaVendaEhDevolvida('1234', '1234'), true)
+  assert.equal(nfDaVendaEhDevolvida('9999', '1234'), false)
+  assert.equal(nfDaVendaEhDevolvida(null, '1234'), false)
+  assert.equal(nfDaVendaEhDevolvida('1234', null), false)
 })

@@ -187,7 +187,7 @@ test('diálogo de cargos: a escolha da base mostra o que cada base faz e grava n
   await clicar(botao('Novo cargo'))
   const linha = (rotulo: string) => [...document.querySelectorAll('[role=dialog] tbody tr')].find(tr => tr.querySelector('label')?.textContent?.trim() === rotulo)
   assert.equal(document.querySelectorAll('[role=dialog] tbody tr').length, 5, 'uma linha por base')
-  assert.ok(linha('Aux. Administrativo')?.textContent?.includes('sem NF'), 'aux_adm cancela só venda sem NF')
+  assert.ok(linha('Aux. Administrativo')?.textContent?.includes('sem NF; NF do MOVA devolvida, se liberado'), 'aux_adm cancela só venda sem NF, ou com a NF do MOVA devolvida se liberado')
   assert.equal(linha('Vendedor')?.textContent?.match(/não/g)?.length, 4, 'vendedor não faz nenhuma das quatro')
   assert.ok(document.body.textContent?.includes('Escolha uma base'))
   assert.ok(document.body.textContent?.includes('Aprovar venda vale só nos grupos marcados'), 'aprovar depende dos grupos de aprovação do cadastro')

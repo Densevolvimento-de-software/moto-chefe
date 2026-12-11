@@ -24,7 +24,7 @@ const somaValores = (linhas: { valor: string | number }[]) => linhas.reduce((a, 
 /**
  * Apaga a venda dentro da transação recebida. Não confere nada; quem chama TEM de, antes:
  * - buscar a venda com a Conta e o alcance do usuário no where (como `vendaDoUsuario`);
- * - no MESMO tx, travar a linha da venda (`for update`) e recusar NF viva (`vendaTemNfViva`),
+ * - no MESMO tx, travar a linha da venda (`for update`) e recusar NF viva (a trava de `travaDoCancelamentoDaVenda`),
  *   senão uma emissão simultânea deixa a nota órfã e viva na SEFAZ.
  * Moto, pedido e histórico ficam com quem chama: cancelar e remover tratam cada um de um jeito.
  */

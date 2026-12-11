@@ -1,4 +1,4 @@
-import { and, desc, eq, getTableColumns, sql, type SQL } from 'drizzle-orm'
+import { and, desc, eq, getTableColumns, inArray, sql, type SQL } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { notasFiscaisDevolucao, notasFiscaisSaida } from '@/lib/db/schema'
 import { indiceDeUnicidade } from '@/lib/erro-pg'
@@ -157,6 +157,16 @@ export async function gravarDevolucao(tx: Executor, d: EntradaDevolucao): Promis
 }
 
 /**
+ * Devoluções com a NF original no join e a Conta de quem pergunta no where (filtroDeNfDaConta): a devolução
+ * de NF de outra Conta nem entra, como NF inexistente. É o único lugar com esse join; as leituras abaixo usam este.
+ */
+function devolucoesDaContaOnde(exec: Pick<typeof db, 'select'>, usuario: Parameters<typeof filtroDeNfDaConta>[0], ...condicoes: SQL[]) {
+  return exec.select(getTableColumns(notasFiscaisDevolucao)).from(notasFiscaisDevolucao)
+    .innerJoin(notasFiscaisSaida, eq(notasFiscaisSaida.id, notasFiscaisDevolucao.notaOriginalId))
+    .where(and(filtroDeNfDaConta(usuario), ...condicoes))
+}
+
+/**
  * Devolução que o usuário pode ver, ou null. A Conta da NF original entra já no where desta leitura
  * (a linha de outra Conta nem é carregada); o grupo da venda vem depois, em notaSaidaDoUsuario.
  * Devolução de outra Conta volta null, igual a id inexistente. A devolução
@@ -165,11 +175,9 @@ export async function gravarDevolucao(tx: Executor, d: EntradaDevolucao): Promis
 export async function devolucaoDoUsuario(
   usuario: Parameters<typeof notaSaidaDoUsuario>[0], devolucaoId: string, exec: Pick<typeof db, 'select'> = db,
 ): Promise<typeof notasFiscaisDevolucao.$inferSelect | null> {
-  const [linha] = await exec.select({ devolucao: notasFiscaisDevolucao }).from(notasFiscaisDevolucao)
-    .innerJoin(notasFiscaisSaida, eq(notasFiscaisSaida.id, notasFiscaisDevolucao.notaOriginalId))
-    .where(and(eq(notasFiscaisDevolucao.id, devolucaoId), filtroDeNfDaConta(usuario))).limit(1)
-  if (!linha) return null
-  return (await notaSaidaDoUsuario(usuario, linha.devolucao.notaOriginalId, exec)) ? linha.devolucao : null
+  const [devolucao] = await devolucoesDaContaOnde(exec, usuario, eq(notasFiscaisDevolucao.id, devolucaoId)).limit(1)
+  if (!devolucao) return null
+  return (await notaSaidaDoUsuario(usuario, devolucao.notaOriginalId, exec)) ? devolucao : null
 }
 
 /**
@@ -187,10 +195,23 @@ export function devolucoesDoGrupo(exec: Pick<typeof db, 'select'>, grupoId: stri
  * (o mesmo filtro de devolucaoDoUsuario): nota de outra Conta volta vazia, como nota inexistente.
  */
 export function devolucoesDaNota(exec: Pick<typeof db, 'select'>, usuario: Parameters<typeof filtroDeNfDaConta>[0], notaOriginalId: string) {
-  return exec.select(getTableColumns(notasFiscaisDevolucao)).from(notasFiscaisDevolucao)
-    .innerJoin(notasFiscaisSaida, eq(notasFiscaisSaida.id, notasFiscaisDevolucao.notaOriginalId))
-    .where(and(eq(notasFiscaisDevolucao.notaOriginalId, notaOriginalId), filtroDeNfDaConta(usuario)))
+  return devolucoesDaContaOnde(exec, usuario, eq(notasFiscaisDevolucao.notaOriginalId, notaOriginalId))
     .orderBy(desc(notasFiscaisDevolucao.criadoEm))
+}
+
+/**
+ * Devoluções das NFs dadas, da Conta de quem pergunta: a NF de outra Conta volta sem nenhuma, como NF inexistente.
+ * Só o que a trava do "Cancelar venda" lê (#713).
+ */
+export async function devolucoesDasNotas(exec: Pick<typeof db, 'select'>, usuario: Parameters<typeof filtroDeNfDaConta>[0], notaIds: string[]) {
+  if (!notaIds.length) return []
+  const linhas = await devolucoesDaContaOnde(exec, usuario, inArray(notasFiscaisDevolucao.notaOriginalId, notaIds))
+  return linhas.map(({ id, notaOriginalId, status, numero, ambiente }) => ({ id, notaOriginalId, status, numero, ambiente }))
+}
+
+/** Devoluções que a trava do "Cancelar venda" lê (#713). Desligada a liberação, nenhuma entra: a trava fica como era antes. */
+export async function devolucoesDaTravaDaVenda(exec: Pick<typeof db, 'select'>, usuario: Parameters<typeof filtroDeNfDaConta>[0], notaIds: string[], ligada: boolean) {
+  return ligada ? devolucoesDasNotas(exec, usuario, notaIds) : []
 }
 
 /**

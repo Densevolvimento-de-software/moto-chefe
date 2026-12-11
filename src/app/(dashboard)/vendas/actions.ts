@@ -31,9 +31,10 @@ import { vendasComCertificadoBateria } from '@/lib/queries/certificado-bateria'
 import { situacaoNfDaVenda } from '@/lib/assinatura/consulta'
 import { motivoBloqueioNf } from '@/lib/assinatura/nf'
 import { lerContribuinteIcms, tipoPessoaDoDocumento } from '@/lib/documento'
-import { STATUS_MORTOS } from '@/lib/notagateway/status'
-import { vendaTemNfViva } from '@/lib/notagateway/nf-viva'
-import { travaDoCancelamentoDaVendaAction } from './nfe-propria-actions'
+import { STATUS_MORTOS, devolucaoLiberadora, nfDaVendaEhDevolvida, travaDoCancelamentoDaVenda } from '@/lib/notagateway/status'
+import { notasDaVendaParaTrava } from '@/lib/notagateway/nf-viva'
+import { devolucoesDaTravaDaVenda } from '@/lib/notagateway/devolucao-banco'
+import { travaDoCancelamentoDaVendaAction, travaDoCancelamentoDaVendaComLiberacao } from './nfe-propria-actions'
 import { podeCriarPedido } from '@/lib/pedido-venda-regras'
 import { PAPEIS_QUE_CANCELAM_VENDA, travaDoPapel } from '@/lib/cancelar-venda'
 import { efetivarPedidoTx } from '@/lib/efetivar-pedido'
@@ -970,7 +971,7 @@ export async function cancelarVendaCompletaAction(vendaId: string, motivo: strin
 
   // ADR-0014. A recusa volta como valor porque, em produção, o Next não leva ao
   // cliente a mensagem de um erro lançado na action.
-  const t = await travaDoCancelamentoDaVendaAction(vendaId)
+  const t = await travaDoCancelamentoDaVendaComLiberacao(vendaId)
   if (!t.ok) return { ok: false as const, error: t.error }
   if (t.trava) return { ok: false as const, error: t.trava, travada: true }
 
@@ -980,9 +981,13 @@ export async function cancelarVendaCompletaAction(vendaId: string, motivo: strin
     // venda a deixaria órfã e viva. Com a linha da venda travada, a emissão
     // espera e falha na chave; a que chegou antes aparece na conferência abaixo.
     const [travada] = await tx.select({ notaFiscalSaida: vendas.notaFiscalSaida }).from(vendas).where(eq(vendas.id, vendaId)).for('update')
-    // Um "Confirmar NF" entre a conferência e aqui também trava o aux_adm (#191).
-    if (travada && travaDoPapel(usuario.papel, travada.notaFiscalSaida)) return null
-    if (await vendaTemNfViva(tx, vendaId)) return null
+    // A mesma regra da tela e da action (#713). A liberação é a que a conferência acima leu (`t.liberacaoGradualLigada`), sem nova leitura.
+    const notasTx = await notasDaVendaParaTrava(tx, vendaId)
+    const devolucoesTx = await devolucoesDaTravaDaVenda(tx, usuario, notasTx.map(n => n.id), t.liberacaoGradualLigada)
+    if (travaDoCancelamentoDaVenda(notasTx, new Date(), devolucoesTx)) return null
+    const liberadora = devolucaoLiberadora(notasTx, devolucoesTx)
+    // Um "Confirmar NF" entre a conferência e aqui também trava o aux_adm (#191); a NF devolvida que liberou a venda não trava (#713).
+    if (travada && travaDoPapel(usuario.papel, travada.notaFiscalSaida, false, nfDaVendaEhDevolvida(travada.notaFiscalSaida, liberadora?.nota.numero ?? null))) return null
 
     // Reverter moto para montada/disponível
     await tx.update(motos)
@@ -1003,6 +1008,7 @@ export async function cancelarVendaCompletaAction(vendaId: string, motivo: strin
     const assinaturas = desvinculados.documentosAssinados > 0
       ? ` — ${desvinculados.documentosAssinados} documento(s) ASSINADO(S) removido(s) com a venda`
       : ''
+    const devolvida = liberadora ? ` — NF ${liberadora.nota.numero ?? '?'} devolvida pela NF ${liberadora.devolucao.numero ?? '?'}` : ''
     await tx.insert(historicoEstoque).values({
       motoId: vendaRecord.motoId,
       lojaDestinoId: vendaRecord.lojaId,
@@ -1010,9 +1016,9 @@ export async function cancelarVendaCompletaAction(vendaId: string, motivo: strin
       tipo: 'mudanca_status',
       statusAnterior: 'vendida',
       statusNovo: 'montada',
-      observacao: `Venda cancelada — Cliente: ${vendaRecord.clienteNome} — Valor: R$ ${Number(vendaRecord.valor).toFixed(2)}${recebido}${assinaturas} — Motivo: ${motivo}`,
+      observacao: `Venda cancelada — Cliente: ${vendaRecord.clienteNome} — Valor: R$ ${Number(vendaRecord.valor).toFixed(2)}${recebido}${assinaturas}${devolvida} — Motivo: ${motivo}`,
     })
-    return { desvinculados, arquivosAssinatura }
+    return { desvinculados, arquivosAssinatura, liberadora }
   })
   if (!apagada) {
     const agora = await travaDoCancelamentoDaVendaAction(vendaId)
@@ -1022,10 +1028,14 @@ export async function cancelarVendaCompletaAction(vendaId: string, motivo: strin
 
   await apagarArquivosAssinatura(apagada.arquivosAssinatura)
 
-  // A venda foi apagada: o detalhe precisa bastar sozinho.
+  // A venda foi apagada: o detalhe precisa bastar sozinho, inclusive a NF devolvida que liberou o cancelamento (#713).
+  const { liberadora } = apagada
   await registrarAcaoSensivelSemFalhar({
     tipo: 'venda_cancelada', usuarioId: usuario.id, lojaId: vendaRecord.lojaId,
-    detalhe: { vendaId, numeroVenda: vendaRecord.numero, cliente: vendaRecord.clienteNome, valor: vendaRecord.valor, motivo: motivo.trim() },
+    detalhe: {
+      vendaId, numeroVenda: vendaRecord.numero, cliente: vendaRecord.clienteNome, valor: vendaRecord.valor, motivo: motivo.trim(),
+      ...(liberadora ? { nfVenda: liberadora.nota.numero, nfDevolucao: liberadora.devolucao.numero } : {}),
+    },
   })
 
   revalidatePath('/vendas')
