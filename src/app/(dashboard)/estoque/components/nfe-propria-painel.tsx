@@ -56,6 +56,7 @@ type Props = {
   onOcupado?: (ocupado: boolean) => void
   /** Cancelar, descartar e carta só para a administração; quem não é, vê as notas sem essas ações (#535). */
   podeAdministrar: boolean
+  papel: string
 }
 
 type Previa = Extract<PreviaNfe, { ok: true }>
@@ -67,7 +68,7 @@ type Previa = Extract<PreviaNfe, { ok: true }>
  * painel (o botão só existe para venda sem NF). Por isso o DANFE, o checklist
  * e o certificado abrem logo que a action volta — antes do desmonte.
  */
-export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, podeAdministrar }: Props) {
+export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, podeAdministrar, papel }: Props) {
   const [previa, setPrevia] = useState<Previa | null>(null)
   const [erro, setErro] = useState('')
   const [resultado, setResultado] = useState<{ nota: NotaResumo; erro?: string } | null>(null)
@@ -271,6 +272,7 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
       )}
       <Resultado
         podeAdministrar={podeAdministrar}
+        papel={papel}
         r={resultado} teste={teste} previa={previa} erroCorrecao={erroCorrecao} pending={pending}
         difal={difal} onDifal={atualizar => setDifal(prev => atualizar(prev))}
         renave={renave} renaveOrigem={renaveOrigem} onRenave={atualizarRenave} anoDaNota={anoDaNota}
@@ -530,7 +532,7 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
 
       {outrasFormas}
 
-      {previa.notas.length > 0 && <Historico notas={previa.notas} onAtualizada={atualizarNota} podeAdministrar={podeAdministrar} />}
+      {previa.notas.length > 0 && <Historico notas={previa.notas} onAtualizada={atualizarNota} podeAdministrar={podeAdministrar} papel={papel} />}
 
       {/* Fica preso no rodapé: com os blocos abertos a conferência passa da tela no celular. */}
       <div className="sticky bottom-0 -mx-4 flex gap-2 border-t border-border bg-background px-4 py-3">
@@ -665,7 +667,7 @@ function Links({ nota }: { nota: NotaResumo }) {
 }
 
 /** Recolhido: a conferência da nota nova vem antes das tentativas antigas. */
-function Historico({ notas, onAtualizada, podeAdministrar }: { notas: NotaResumo[]; onAtualizada: (nota: NotaResumo) => void; podeAdministrar: boolean }) {
+function Historico({ notas, onAtualizada, podeAdministrar, papel }: { notas: NotaResumo[]; onAtualizada: (nota: NotaResumo) => void; podeAdministrar: boolean; papel: string }) {
   const [aberto, setAberto] = useState(false)
   return (
     <div className="border-t border-border">
@@ -673,14 +675,15 @@ function Historico({ notas, onAtualizada, podeAdministrar }: { notas: NotaResumo
         Tentativas anteriores ({notas.length})
         <ChevronDown className={cn('size-4 transition-transform', !aberto && '-rotate-90')} />
       </button>
-      {aberto && <div className="space-y-2 pb-3">{notas.map(n => <NfSaidaCard key={n.id} nota={n} podeAdministrar={podeAdministrar} onAtualizada={onAtualizada} />)}</div>}
+      {aberto && <div className="space-y-2 pb-3">{notas.map(n => <NfSaidaCard key={n.id} nota={n} podeAdministrar={podeAdministrar} papel={papel} onAtualizada={onAtualizada} />)}</div>}
     </div>
   )
 }
 
-function Resultado({ r, teste, previa, erroCorrecao, pending, difal, onDifal, renave, renaveOrigem, onRenave, anoDaNota, onReconsultar, onAtualizada, onTentarDeNovo, onSalvarEReenviar, onVoltar, podeAdministrar }: {
+function Resultado({ r, teste, previa, erroCorrecao, pending, difal, onDifal, renave, renaveOrigem, onRenave, anoDaNota, onReconsultar, onAtualizada, onTentarDeNovo, onSalvarEReenviar, onVoltar, podeAdministrar, papel }: {
   r: { nota: NotaResumo; erro?: string }
   podeAdministrar: boolean
+  papel: string
   teste: boolean
   previa: Previa | null
   erroCorrecao: string | null
@@ -736,7 +739,7 @@ function Resultado({ r, teste, previa, erroCorrecao, pending, difal, onDifal, re
     // descartada: o card mostra o que dá para fazer.
     return (
       <div className="space-y-4 py-2">
-        <NfSaidaCard nota={nota} podeAdministrar={podeAdministrar} onAtualizada={onAtualizada} />
+        <NfSaidaCard nota={nota} podeAdministrar={podeAdministrar} papel={papel} onAtualizada={onAtualizada} />
         {nota.status === 'Descartada' && <Button onClick={onTentarDeNovo} className="h-11 w-full">Tentar de novo</Button>}
         <Button variant="outline" onClick={onVoltar} className="h-11 w-full">Fechar</Button>
       </div>

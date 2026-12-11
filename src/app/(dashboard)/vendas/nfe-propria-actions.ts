@@ -21,6 +21,7 @@ import { motivoBloqueioNf } from '@/lib/assinatura/nf'
 import { normalizarCest } from '@/lib/nfe-fiscal'
 import { anosDaObservacao, observacaoDaNota, observacaoDoPayload, observacoesVendaMoto, tentativaEditada, type DadosObservacaoMoto } from '@/lib/nfe-observacoes'
 import { difalDaVenda, montarNfeVendaMoto, type DadosVendaMoto, type RegraSaida } from '@/lib/notagateway/payload'
+import { payloadDaVenda } from '@/lib/notagateway/devolucao'
 import { compradorParaDifal, vendaExigeDifal, type EntradaDifal } from '@/lib/notagateway/difal'
 import { formaPagamentoNfe, idExternoNfe, pendenciasDaVenda, tipoPessoa, type PagamentoMova } from '@/lib/notagateway/venda'
 import { escolherTentativa, gravarEnvio, registrarEnvio } from '@/lib/notagateway/tentativa'
@@ -95,6 +96,9 @@ export type NotaResumo = {
   linkXml: string | null
   criadoEm: string
   dataAutorizacao: string | null
+  chave: string | null
+  /** A NF tem o payload da venda, sem o qual a devolução não se monta. O payload não vai à tela. */
+  temDadosDaVenda: boolean
   /** O último pedido de cancelamento, ou o descarte da tentativa: nosso motivo, quem pediu e quando. */
   cancelamento: { motivo: string; por: string | null; em: string; contador: string | null } | null
   /** Tem NF de devolução que ainda vale: a NF de venda não se cancela (#706). */
@@ -399,6 +403,8 @@ async function resumos(filtro: SQL | undefined): Promise<NotaResumo[]> {
     numero: r.numero, serie: r.serie, linkDanfe: r.linkDanfe, linkXml: r.linkXml,
     criadoEm: r.criadoEm.toISOString(),
     dataAutorizacao: r.dataAutorizacao?.toISOString() ?? null,
+    chave: r.chave,
+    temDadosDaVenda: payloadDaVenda(r.payload) !== null,
     cancelamento: r.cancelamentoEm
       ? { motivo: r.cancelamentoMotivo ?? '', por: pedidoPor, em: r.cancelamentoEm.toISOString(), contador: r.cancelamentoContador }
       : null,

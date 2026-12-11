@@ -51,6 +51,7 @@ async function notaComDevolucoes(
   ambiente: 'Homologacao' | 'Producao',
   autorizadaHaDias: number,
   devolucoes: string[] = [],
+  payload: unknown = {},
 ) {
   const { cifrar } = await import('@/lib/cripto')
   await db.execute(sql`insert into notagateway_config (grupo_id, token, empresa_id, ambiente)
@@ -64,7 +65,7 @@ async function notaComDevolucoes(
   const [venda] = await rows<{ id: string; numero: number }>(sql`insert into vendas (pedido_venda_id, moto_id, loja_id, vendedor_id, efetivado_por, cliente_nome, cliente_cpf, valor, forma_pagamento)
     values (${pedidoId}, ${motoId}, ${conta.lojaId}, ${conta.user.id}, ${conta.user.id}, 'Comprador sintético', '35281765043', 1000, 'dinheiro') returning id, numero`)
   const notaId = await insertId(sql`insert into notas_fiscais_saida (venda_id, venda_numero, grupo_id, id_externo, ambiente, status, numero, serie, payload, data_autorizacao)
-    values (${venda.id}, ${venda.numero}, ${conta.grupoId}, ${randomUUID()}, ${ambiente}, 'Autorizada', '1234', '1', '{}'::jsonb,
+    values (${venda.id}, ${venda.numero}, ${conta.grupoId}, ${randomUUID()}, ${ambiente}, 'Autorizada', '1234', '1', ${JSON.stringify(payload)}::jsonb,
       now() - make_interval(days => ${autorizadaHaDias})) returning id`)
   for (const status of devolucoes) {
     await db.execute(sql`insert into notas_fiscais_devolucao (nota_original_id, grupo_id, venda_id, venda_numero, cliente_nome, id_externo, ambiente, status, motivo, payload)
@@ -206,6 +207,21 @@ test('vendedor não cancela com devolução viva: frase de permissão e nenhuma 
   const res = await actions.cancelarNfePropriaAction(f.notaId, 'devolvida')
   assert.deepEqual([res.ok, res.ok ? '' : res.error], [false, 'Sem permissão para cancelar NF de saída'])
   assert.deepEqual(ng.chamadas, [])
+})
+
+// Payload mínimo que a devolução aceita (payloadDaVenda): o que a lista precisa saber, sem os dados de uma venda de verdade.
+const PAYLOAD_DA_VENDA = { itens: [{ descricao: 'Moto sintética', ncm: '8711', valorUnitario: 1000, quantidade: 1, impostos: { icms: {}, pis: { situacaoTributaria: '49' }, cofins: { situacaoTributaria: '49' } } }], cliente: { nome: 'Comprador sintético' }, pedido: {} }
+
+test('lista da venda: diz se a NF tem os dados da venda, sem mandar o payload à tela (#711 B1)', async () => {
+  const conta = await contaComOperador()
+  const semDados = await notaComDevolucoes(conta, 'Homologacao', 3, [])
+  const comDados = await notaComDevolucoes(conta, 'Homologacao', 3, [], PAYLOAD_DA_VENDA)
+  user = conta.user
+  const sem = await actions.notasDaVendaAction(semDados.vendaId)
+  const com = await actions.notasDaVendaAction(comDados.vendaId)
+  assert.equal(sem.ok && sem.notas[0].temDadosDaVenda, false)
+  assert.equal(com.ok && com.notas[0].temDadosDaVenda, true)
+  assert.equal(com.ok && 'payload' in com.notas[0], false)
 })
 
 test('lista da venda: a NF com devolução viva vem marcada; com devolução Negada, não (#706 C5)', async () => {
