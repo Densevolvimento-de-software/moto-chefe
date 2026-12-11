@@ -388,9 +388,10 @@ test('recusada: selo Não autorizada e a linha Nota Gateway com o status que a N
   assert.match(textoDaTela(), /Nota Gateway: Denegada/)
 })
 
-test('recusada: Tentativa de com o início da tentativa no dia e hora de Brasília (23:30 de 11/12 é 02:30 de 12/12 em UTC)', async () => {
+test('recusada: Recusada em com enviandoDesde no dia e hora de Brasília (23:30 de 11/12 é 02:30 de 12/12 em UTC)', async () => {
   await abrir(previaDaNota({ devolucoes: [devolucao({ status: 'Negada', motivoStatus: '539: Duplicidade', enviandoDesde: '2026-12-12T02:30:00.000Z' })] }))
-  assert.match(textoDaTela(), /Tentativa de 11\/12 às 23:30/)
+  assert.match(textoDaTela(), /Recusada em 11\/12 às 23:30/)
+  assert.doesNotMatch(textoDaTela(), /Tentativa de/)
 })
 
 test('autorizada: título Devolução da NF e sem o bloco NF original', async () => {

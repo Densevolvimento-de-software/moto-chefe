@@ -168,7 +168,7 @@ export function DevolucaoNfDialog({ nota, onFechar }: { nota: NotaResumo; onFech
                 <p className="font-medium text-destructive">A devolução não foi autorizada.</p>
                 <p className="text-xs text-destructive">{ultima.motivoStatus ?? 'Sem motivo informado.'}</p>
                 <p className="text-xs text-foreground">Corrija os campos e transmita de novo.</p>
-                <p className="text-xs text-muted-foreground">Tentativa de {diaEHoraBrt(ultima.enviandoDesde)}</p>
+                <p className="text-xs text-muted-foreground">Recusada em {diaEHoraBrt(ultima.enviandoDesde)}</p>
               </div>
             )}
             {autorizada && (
