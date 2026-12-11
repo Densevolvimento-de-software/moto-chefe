@@ -279,3 +279,36 @@ test('Enviando há menos de 15 min: sem descartar, só Consultar', async () => {
   assert.equal(botao('Descartar tentativa'), undefined)
   assert.ok(botao('Consultar'))
 })
+
+test('enquanto o descarte confere com a Nota Gateway, os botões ficam travados e Escape não fecha o diálogo', async () => {
+  let liberar!: (r: Resultado) => void
+  descarte = () => new Promise(r => { liberar = r })
+  const fechou: boolean[] = []
+  const { clique, act } = await abrir(previaDaNota({ devolucoes: [devolucao({ status: 'Enviando', enviandoDesde: ha20Minutos })] }), () => fechou.push(true))
+  await clique('Descartar tentativa')
+  await clique('Descartar tentativa')
+  assert.equal(botao('Descartar tentativa')?.disabled, true)
+  assert.equal(botao('Fechar')?.disabled, true)
+  apertarEscape()
+  await act(async () => {})
+  assert.equal(dialogoAberto(), true)
+  assert.equal(fechou.length, 0, 'Escape não chama o fechamento')
+  await act(async () => { liberar({ ok: true, devolucao: devolucao({ status: 'Descartada' }) }) })
+})
+
+test('descartada: a tela diz que a tentativa foi descartada, sem o aviso de devolução existente, e Transmitir volta a valer', async () => {
+  descarte = async () => ({ ok: true, devolucao: devolucao({ status: 'Descartada', motivoStatus: 'Tentativa descartada: não chegou à Nota Gateway' }) })
+  resposta = async () => ({ ok: true, devolucao: devolucao({ status: 'Processando' }) })
+  const { clique, preencher } = await abrir(previaDaNota({
+    podeEmitir: 'Já existe uma devolução desta nota', devolucoes: [devolucao({ status: 'Enviando', enviandoDesde: ha20Minutos })],
+  }))
+  await clique('Descartar tentativa')
+  await clique('Descartar tentativa')
+  assert.match(textoDaTela(), /A tentativa foi descartada/)
+  assert.doesNotMatch(textoDaTela(), /Já existe uma devolução desta nota/)
+  await preencher('devolucao-motivo', 'Cliente desistiu')
+  await preencher('devolucao-cfop', '1411')
+  assert.equal(botao('Transmitir devolução')?.disabled, false)
+  await clique('Transmitir devolução')
+  assert.equal(chamadas.transmitir.length, 1)
+})

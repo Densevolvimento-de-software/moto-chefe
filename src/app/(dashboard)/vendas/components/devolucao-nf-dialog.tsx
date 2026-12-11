@@ -43,7 +43,9 @@ export function DevolucaoNfDialog({ nota, onFechar }: { nota: NotaResumo; onFech
   const autorizada = ultima?.status === 'Autorizada'
   const recusada = !!ultima && ehRecusada(ultima.status)
   const andamento = !!ultima && !ehFinal(ultima.status)
-  const bloqueio = ok?.podeEmitir ?? null
+  // Depois de uma ação, a situação é a da devolução que ela devolveu; o bloqueio da abertura já não vale.
+  const bloqueio = resultado ? null : (ok?.podeEmitir ?? null)
+  const descartada = ultima?.status === 'Descartada'
   const mostraForm = !!form && !autorizada && !andamento && !envioIncerto
   const ocupado = enviando || agindo !== null
 
@@ -161,6 +163,11 @@ export function DevolucaoNfDialog({ nota, onFechar }: { nota: NotaResumo; onFech
               <div className="space-y-1 rounded-md border border-success/30 bg-success/10 p-3 text-sm">
                 <p className="font-medium text-success">Devolução NF {ultima.numero} · série {ultima.serie}</p>
               </div>
+            )}
+            {descartada && (
+              <p className="rounded-md border border-border bg-muted p-3 text-sm text-foreground">
+                A tentativa foi descartada: a Nota Gateway não a tem. Dá para transmitir de novo.
+              </p>
             )}
             {andamento && (
               <div className="space-y-2 rounded-md border border-border bg-muted p-3 text-sm text-foreground">
