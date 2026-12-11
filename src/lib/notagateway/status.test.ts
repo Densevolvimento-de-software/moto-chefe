@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { STATUS_MORTOS, ehDevolucaoViva, mostraFraseDaDevolucao, temDevolucaoViva, cancelamentoConcluido, codigoRecusa, ehDenegada, numeroLivre, recusaParaAbrir, ehDuplicidade, reenviaMesmoNumero, deveDesfazerFaturamento, efeitoNaVenda, ehFinal, ehRecusada, limiteCancelamento, motivoDoStatus, podeDescartarTentativa, podeCancelarExtemporaneo, normalizarContador, situacaoCancelamento, travaDoCancelamentoDaVenda, devolucaoLiberadora, nfDaVendaEhDevolvida, MARCA_DO_CANCELAMENTO, motivoQueImpedeMarcar, emCancelamento } from './status'
+import { STATUS_MORTOS, ehDevolucaoViva, mostraFraseDaDevolucao, temDevolucaoViva, cancelamentoConcluido, codigoRecusa, ehDenegada, numeroLivre, recusaParaAbrir, ehDuplicidade, reenviaMesmoNumero, deveDesfazerFaturamento, efeitoNaVenda, ehFinal, ehRecusada, limiteCancelamento, motivoDoStatus, podeDescartarTentativa, podeCancelarExtemporaneo, normalizarContador, situacaoCancelamento, travaDoCancelamentoDaVenda, devolucaoLiberadora, nfDaVendaEhDevolvida, MARCA_DO_CANCELAMENTO, motivoQueImpedeMarcar, emCancelamento, statusQueFica } from './status'
 
 // Os status não finais da doc "Status da nota fiscal" da Nota Gateway.
 const INTERMEDIARIOS = [
@@ -426,4 +426,32 @@ test('a marca não refatura a venda quando a Nota Gateway volta Autorizada, e de
   assert.equal(efeitoNaVenda(MARCA_DO_CANCELAMENTO, { status: 'Autorizada', ambiente: 'Producao', dataAutorizacao: AUTORIZADA_EM }), null)
   assert.equal(efeitoNaVenda(MARCA_DO_CANCELAMENTO, { status: 'CancelamentoNegado', ambiente: 'Producao', dataAutorizacao: AUTORIZADA_EM }), null)
   assert.equal(efeitoNaVenda(MARCA_DO_CANCELAMENTO, { status: 'Cancelada', ambiente: 'Producao', dataAutorizacao: AUTORIZADA_EM }), 'desfazer')
+})
+
+const MARCADA_EM = new Date('2026-12-11T12:00:00.000Z')
+const depois = (minutos: number) => new Date(MARCADA_EM.getTime() + minutos * 60 * 1000)
+
+test('marca recente: a Nota Gateway ainda dizendo Autorizada não apaga a marca (#720 B1, B2)', () => {
+  assert.equal(statusQueFica({ status: 'Autorizada', dataUltimaAlteracao: null }, MARCADA_EM, depois(1)), MARCA_DO_CANCELAMENTO)
+})
+
+test('marca de 14 minutos ainda segura a NF; com 15, a consulta que diz Autorizada devolve a NF (#720)', () => {
+  assert.equal(statusQueFica({ status: 'Autorizada', dataUltimaAlteracao: null }, MARCADA_EM, depois(14)), MARCA_DO_CANCELAMENTO)
+  assert.equal(statusQueFica({ status: 'Autorizada', dataUltimaAlteracao: null }, MARCADA_EM, depois(15)), 'Autorizada')
+})
+
+test('a Nota Gateway mostrando o cancelamento solta a marca na hora (#720)', () => {
+  for (const status of ['Cancelada', 'CancelamentoSolicitado']) {
+    assert.equal(statusQueFica({ status, dataUltimaAlteracao: null }, MARCADA_EM, depois(1)), status)
+  }
+})
+
+test('CancelamentoNegado que a Nota Gateway alterou antes do pedido segura a marca; sem data ou depois do pedido, solta (#720)', () => {
+  assert.equal(statusQueFica({ status: 'CancelamentoNegado', dataUltimaAlteracao: depois(-5).toISOString() }, MARCADA_EM, depois(1)), MARCA_DO_CANCELAMENTO)
+  assert.equal(statusQueFica({ status: 'CancelamentoNegado', dataUltimaAlteracao: depois(1).toISOString() }, MARCADA_EM, depois(1)), 'CancelamentoNegado')
+  assert.equal(statusQueFica({ status: 'CancelamentoNegado', dataUltimaAlteracao: null }, MARCADA_EM, depois(1)), 'CancelamentoNegado')
+})
+
+test('marca sem data de gravação: a consulta decide, a NF não fica presa (#720)', () => {
+  assert.equal(statusQueFica({ status: 'Autorizada', dataUltimaAlteracao: null }, null, depois(1)), 'Autorizada')
 })
