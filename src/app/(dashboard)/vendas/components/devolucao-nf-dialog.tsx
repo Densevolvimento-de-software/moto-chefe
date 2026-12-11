@@ -16,8 +16,8 @@ import type { NotaResumo } from '../nfe-propria-actions'
 /** A última devolução da NF, a que a tela mostra (a tentativa mais nova). */
 const ultimaDe = (devolucoes: DevolucaoResumo[]) => [...devolucoes].sort((a, b) => b.criadoEm.localeCompare(a.criadoEm))[0] ?? null
 
-/** `onFechar` diz se a devolução ficou autorizada nesta janela: só então a NF precisa de outro estado no cartão. */
-export function DevolucaoNfDialog({ nota, onFechar }: { nota: NotaResumo; onFechar: (devolveu: boolean) => void }) {
+/** `onFechar` devolve a devolução que esta janela deixou (null se nada mudou): só então o cartão precisa de outro estado. */
+export function DevolucaoNfDialog({ nota, onFechar }: { nota: NotaResumo; onFechar: (devolucao: DevolucaoResumo | null) => void }) {
   const [previa, setPrevia] = useState<PreviaDevolucao | null>(null)
   const [form, setForm] = useState<CamposFiscaisTela | null>(null)
   const [motivo, setMotivo] = useState('')
@@ -50,7 +50,7 @@ export function DevolucaoNfDialog({ nota, onFechar }: { nota: NotaResumo; onFech
   const mostraForm = !!form && !autorizada && !andamento && !envioIncerto
   const ocupado = enviando || agindo !== null
 
-  const fechar = () => onFechar(resultado?.status === 'Autorizada')
+  const fechar = () => onFechar(resultado)
   // Só a tentativa presa em Enviando há 15 min ou mais: a regra é a do servidor (devolucao-actions.ts, descartarDevolucaoAction).
   const podeDescartar = !!ultima && podeDescartarTentativa({ status: ultima.status, criadoEm: ultima.enviandoDesde }, new Date())
 

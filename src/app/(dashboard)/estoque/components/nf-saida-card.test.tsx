@@ -15,11 +15,13 @@ mock.module('../../vendas/nfe-propria-actions', { namedExports: { cancelarNfePro
 // A devolução roda de verdade no diálogo (DOM); só a action, que é a fronteira com o servidor, responde o que o teste manda.
 let previa: unknown = null
 let resposta: unknown = null
+let consulta: unknown = null
+let descarte: unknown = null
 mock.module('../../vendas/devolucao-actions', { namedExports: {
   previsualizarDevolucaoAction: async () => previa,
   transmitirDevolucaoAction: async () => resposta,
-  consultarDevolucaoAction: naoChamada,
-  descartarDevolucaoAction: naoChamada,
+  consultarDevolucaoAction: async () => consulta,
+  descartarDevolucaoAction: async () => descarte,
 } })
 mock.module('../../vendas/cartas-correcao-actions', { namedExports: { cartasDaNotaAction: naoChamada, descartarCartaAction: naoChamada, emitirCartaCorrecaoAction: naoChamada, reconsultarCartasAction: naoChamada } })
 let NfSaidaCard: typeof import('./nf-saida-card').NfSaidaCard
@@ -178,4 +180,37 @@ test('NF com a marca de cancelamento: o selo diz Cancelando…, oferece Consulta
   assert.match(texto, /Consultar/)
   assert.doesNotMatch(texto, /Cancelar NF/)
   assert.doesNotMatch(texto, /Carta de correção/)
+})
+
+const devolucaoNa = (status: string, enviandoDesde = agora) => ({
+  id: 'dev-1', ambiente: 'Producao', status, motivoStatus: null, numero: null, serie: null, linkDanfe: null, linkXml: null, criadoEm: agora, enviandoDesde,
+})
+
+test('devolução em Processando: fechar o diálogo avisa a NF de que a devolução está viva (#711 D4)', async () => {
+  previa = previaDaNota
+  resposta = { ok: true, devolucao: devolucaoNa('Processando') }
+  const avisos: NotaResumo[] = []
+  const { clique, preencher } = await abrirDevolucao(n => avisos.push(n))
+  await preencher('devolucao-motivo', 'Cliente desistiu')
+  await preencher('devolucao-cfop', '1411')
+  await clique('Transmitir devolução')
+  await clique('Fechar')
+  assert.equal(avisos.length, 1)
+  assert.equal(avisos[0].devolucaoViva, true)
+})
+
+test('devolução descartada na janela: fechar avisa a NF de que não há mais devolução viva, e o cartão volta a oferecer Devolver NF (#711 D4)', async () => {
+  const ha20Minutos = new Date(Date.now() - 20 * 60 * 1000).toISOString()
+  previa = { ...previaDaNota, devolucoes: [devolucaoNa('Enviando', ha20Minutos)], podeEmitir: 'Já existe uma devolução desta nota' }
+  descarte = { ok: true, devolucao: devolucaoNa('Descartada') }
+  const avisos: NotaResumo[] = []
+  const { act, clique, desmontar } = await montarDialogo(NfSaidaCard, { nota: notaDeProducao({ devolucaoViva: true }), onAtualizada: n => avisos.push(n), podeAdministrar: true, papel: 'aux_adm' })
+  montados.push(desmontar)
+  await clique('Ver devolução')
+  await esperarQue(act, () => textoDaTela().includes('NF original'))
+  await clique('Descartar tentativa')
+  await clique('Descartar tentativa')
+  await clique('Voltar')
+  assert.equal(avisos.length, 1)
+  assert.equal(avisos[0].devolucaoViva, false)
 })
