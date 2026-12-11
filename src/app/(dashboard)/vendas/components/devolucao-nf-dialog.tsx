@@ -15,7 +15,8 @@ import type { NotaResumo } from '../nfe-propria-actions'
 /** A última devolução da NF, a que a tela mostra (a tentativa mais nova). */
 const ultimaDe = (devolucoes: DevolucaoResumo[]) => [...devolucoes].sort((a, b) => b.criadoEm.localeCompare(a.criadoEm))[0] ?? null
 
-export function DevolucaoNfDialog({ nota, onFechar }: { nota: NotaResumo; onFechar: () => void }) {
+/** `onFechar` diz se a devolução ficou autorizada nesta janela: só então a NF precisa de outro estado no cartão. */
+export function DevolucaoNfDialog({ nota, onFechar }: { nota: NotaResumo; onFechar: (devolveu: boolean) => void }) {
   const [previa, setPrevia] = useState<PreviaDevolucao | null>(null)
   const [form, setForm] = useState<CamposFiscaisTela | null>(null)
   const [motivo, setMotivo] = useState('')
@@ -41,6 +42,8 @@ export function DevolucaoNfDialog({ nota, onFechar }: { nota: NotaResumo; onFech
   const andamento = !!ultima && !ehFinal(ultima.status)
   const bloqueio = ok?.podeEmitir ?? null
   const mostraForm = !!form && !autorizada && !andamento && !envioIncerto
+
+  const fechar = () => onFechar(resultado?.status === 'Autorizada')
 
   const mudar = (patch: Partial<CamposFiscaisTela>) => setForm(prev => (prev ? { ...prev, ...patch } : prev))
   const mudarDifal = (chave: keyof typeof CAMPOS_DIFAL, valor: string) =>
@@ -83,7 +86,7 @@ export function DevolucaoNfDialog({ nota, onFechar }: { nota: NotaResumo; onFech
   )
 
   return (
-    <Dialog open onOpenChange={aberto => { if (!aberto && !enviando) onFechar() }}>
+    <Dialog open onOpenChange={aberto => { if (!aberto && !enviando) fechar() }}>
       <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{autorizada ? `Devolução da NF ${nota.numero}` : `Devolver NF ${nota.numero}`}</DialogTitle>
@@ -163,7 +166,7 @@ export function DevolucaoNfDialog({ nota, onFechar }: { nota: NotaResumo; onFech
         )}
 
         <div className="flex justify-end gap-2 border-t border-border pt-3">
-          <Button variant="outline" onClick={onFechar} disabled={enviando} className="h-11 sm:h-8">{autorizada || andamento || envioIncerto ? 'Fechar' : 'Voltar'}</Button>
+          <Button variant="outline" onClick={fechar} disabled={enviando} className="h-11 sm:h-8">{autorizada || andamento || envioIncerto ? 'Fechar' : 'Voltar'}</Button>
           {ok && form && !autorizada && !andamento && !envioIncerto && (
             <Button onClick={transmitir} disabled={enviando || !!bloqueio} className="h-11 sm:h-8">
               {enviando ? 'Transmitindo…' : recusada ? 'Corrigir e transmitir de novo' : 'Transmitir devolução'}

@@ -331,7 +331,7 @@ export function NfSaidaCard({ nota, onAtualizada, podeAdministrar, papel }: Prop
       )}
       {corpo}
       {erro && <p className="whitespace-pre-line text-xs text-destructive">{erro}</p>}
-      {devolvendo && <DevolucaoNfDialog nota={nota} onFechar={() => setDevolvendo(false)} />}
+      {devolvendo && <DevolucaoNfDialog nota={nota} onFechar={devolveu => { setDevolvendo(false); if (devolveu) onAtualizada({ ...nota, devolucaoViva: true }) }} />}
     </div>
   )
 }

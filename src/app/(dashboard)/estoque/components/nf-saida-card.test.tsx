@@ -1,13 +1,26 @@
-import { before, mock, test } from 'node:test'
+import { after, afterEach, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import type { NotaResumo } from '../../vendas/nfe-propria-actions'
+import { montarDom } from '@/test/montar-dom'
+import { botao, montarDialogo, textoDaTela } from '@/test/dialogo-em-tela'
+
+const { desmontar: desmontarDom } = montarDom()
+after(desmontarDom)
 
 // Os módulos de ação importam o banco: o teste de tela os troca por funções que não rodam.
 const naoChamada = async () => { throw new Error('Teste de tela: nenhuma ação de servidor deve rodar') }
 mock.module('../../vendas/nfe-propria-actions', { namedExports: { cancelarNfePropriaAction: naoChamada, consultarNfePropriaAction: naoChamada, cancelarNfeExtemporaneaAction: naoChamada, descartarTentativaAction: naoChamada } })
-mock.module('../../vendas/devolucao-actions', { namedExports: { previsualizarDevolucaoAction: naoChamada, transmitirDevolucaoAction: naoChamada, consultarDevolucaoAction: naoChamada, descartarDevolucaoAction: naoChamada } })
+// A devolução roda de verdade no diálogo (DOM); só a action, que é a fronteira com o servidor, responde o que o teste manda.
+let previa: unknown = null
+let resposta: unknown = null
+mock.module('../../vendas/devolucao-actions', { namedExports: {
+  previsualizarDevolucaoAction: async () => previa,
+  transmitirDevolucaoAction: async () => resposta,
+  consultarDevolucaoAction: naoChamada,
+  descartarDevolucaoAction: naoChamada,
+} })
 mock.module('../../vendas/cartas-correcao-actions', { namedExports: { cartasDaNotaAction: naoChamada, descartarCartaAction: naoChamada, emitirCartaCorrecaoAction: naoChamada, reconsultarCartasAction: naoChamada } })
 let NfSaidaCard: typeof import('./nf-saida-card').NfSaidaCard
 before(async () => { ({ NfSaidaCard } = await import('./nf-saida-card')) })
@@ -101,4 +114,53 @@ test('devolução: NF cancelada e NF sem chave de acesso mostram a frase do serv
   const semChave = cartaoDe('aux_adm', notaDeProducao({ chave: null }))
   assert.match(semChave, /A NF ainda não tem número e chave de acesso: não dá para devolver/)
   assert.doesNotMatch(semChave, /Devolver NF/)
+})
+
+// Devolução na tela: o cartão avisa a NF só quando a devolução foi autorizada nesta janela (#711 D4).
+const montados: (() => Promise<void>)[] = []
+afterEach(async () => { for (const d of montados.splice(0)) await d() })
+
+async function esperarQue(act: (f: () => Promise<void>) => Promise<void>, condicao: () => boolean) {
+  for (let i = 0; i < 100 && !condicao(); i++) await act(() => new Promise(r => setImmediate(r)))
+  assert.ok(condicao(), 'a tela não chegou ao estado esperado')
+}
+
+const previaDaNota = {
+  ok: true,
+  original: { numero: '1234', serie: '1', data: '10/12/2026', cliente: 'Comprador sintético', chassi: 'CHASSI-SINTETICO-0001', valor: 9990, emitente: 'Grupo Exemplo' },
+  campos: {
+    natureza: 'Devolução de venda', cfop: '', cstIcms: '60', aliquotaIcms: '0', baseIcms: '', cstPis: '98', aliquotaPis: '0',
+    cstCofins: '98', aliquotaCofins: '0', cstIpi: '', aliquotaIpi: '', cstIbsCbs: '', classTribIbsCbs: '', difal: {}, levarVeiculo: false,
+  },
+  interestadual: false, ciclomotor: false, devolucoes: [], podeEmitir: null,
+}
+
+async function abrirDevolucao(onAtualizada: (n: NotaResumo) => void) {
+  const { act, clique, preencher, desmontar } = await montarDialogo(NfSaidaCard, { nota: notaDeProducao(), onAtualizada, podeAdministrar: true, papel: 'aux_adm' })
+  montados.push(desmontar)
+  await clique('Devolver NF')
+  await esperarQue(act, () => textoDaTela().includes('NF original'))
+  return { clique, preencher }
+}
+
+test('fechar a devolução que a Nota Gateway autorizou avisa a NF: o cartão passa a ter a devolução viva (#711 D4)', async () => {
+  previa = previaDaNota
+  resposta = { ok: true, devolucao: { id: 'dev-1', ambiente: 'Producao', status: 'Autorizada', motivoStatus: null, numero: '9001', serie: '1', linkDanfe: null, linkXml: null, criadoEm: agora, enviandoDesde: agora } }
+  const avisos: NotaResumo[] = []
+  const { clique, preencher } = await abrirDevolucao(n => avisos.push(n))
+  await preencher('devolucao-motivo', 'Cliente desistiu')
+  await preencher('devolucao-cfop', '1411')
+  await clique('Transmitir devolução')
+  await clique('Fechar')
+  assert.equal(avisos.length, 1)
+  assert.equal(avisos[0].devolucaoViva, true)
+})
+
+test('fechar a devolução sem mudança não avisa a NF', async () => {
+  previa = previaDaNota
+  const avisos: NotaResumo[] = []
+  const { clique } = await abrirDevolucao(n => avisos.push(n))
+  assert.ok(botao('Voltar'))
+  await clique('Voltar')
+  assert.equal(avisos.length, 0)
 })
