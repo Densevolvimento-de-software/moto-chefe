@@ -77,22 +77,31 @@ async function notaComDevolucoes(
 /**
  * Nota Gateway simulada. `apagar` é o status do DELETE (200 por padrão) e `consulta` o status que a consulta devolve, ou
  * 'erro' para um 500. Cada chamada entra em `chamadas`. `statusNoDelete` guarda o status da NF no banco no instante do DELETE:
- * é o que prova que a marca saiu antes da Nota Gateway.
+ * é o que prova que a marca saiu antes da Nota Gateway. `deleteRejeita` e `consultaRejeita` simulam a queda de rede (fetch rejeita).
  */
 function redeNg() {
-  const ng = { chamadas: [] as string[], statusNoDelete: [] as string[], apagar: 200, consulta: 'Cancelada' as string }
+  const ng = { chamadas: [] as string[], statusNoDelete: [] as string[], apagar: 200, consulta: 'Cancelada' as string, deleteRejeita: false, consultaRejeita: false }
   mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit) => {
     ng.chamadas.push(`${init?.method ?? 'GET'} ${String(input)}`)
     if (init?.method === 'DELETE') {
       const idExterno = decodeURIComponent(new URL(String(input)).pathname.split('/').pop() ?? '')
       ng.statusNoDelete.push(...(await rows<{ status: string }>(sql`select status from notas_fiscais_saida where id_externo = ${idExterno}`)).map(l => l.status))
+      if (ng.deleteRejeita) throw new TypeError('fetch failed')
       if (ng.apagar >= 400) return Response.json([{ codigo: 'NG0001', mensagem: 'resposta de teste' }], { status: ng.apagar })
       return new Response(null, { status: ng.apagar })
     }
+    if (ng.consultaRejeita) throw new TypeError('fetch failed')
     if (ng.consulta === 'erro') return Response.json([{ codigo: 'NG0002', mensagem: 'erro de teste' }], { status: 500 })
     return Response.json({ status: ng.consulta, numero: '1234', serie: '1', dataAutorizacao: '2026-12-07T12:00:00Z' })
   })
   return ng
+}
+
+/** Os argumentos de cada console.error da action: o que vai ao log, sem ir à tela. */
+function capturarErros() {
+  const linhas: unknown[][] = []
+  mock.method(console, 'error', (...args: unknown[]) => { linhas.push(args) })
+  return linhas
 }
 
 const motivoGravado = (notaId: string) => rows<{ cancelamento_motivo: string | null; status: string }>(
@@ -398,7 +407,154 @@ test('segundo pedido extemporâneo com a NF já em cancelamento: recusa com a fr
   await db.execute(sql`update notas_fiscais_saida set status = 'SolicitandoCancelamento' where id = ${f.notaId}`)
   user = conta.user
   const ng = redeNg()
-  const res = await actions.cancelarNfeExtemporaneaAction(f.notaId, 'venda desfeita', 'Contador sintético')
+  // Como deploy de produção: fora dele o gate do ambiente recusa antes da checagem de "em andamento" (#715 item 2).
+  const res = await comDeployDeProducao(() => actions.cancelarNfeExtemporaneaAction(f.notaId, 'venda desfeita', 'Contador sintético'))
   assert.deepEqual([res.ok, res.ok ? '' : res.error], [false, 'O cancelamento desta nota já está em andamento — consulte em instantes'])
   assert.deepEqual(ng.chamadas, [])
+})
+
+test('id de nota que não é UUID (pedido forjado) recebe a frase de nota inexistente, sem o SQL do banco na tela (#715 D3)', async () => {
+  const conta = await contaComOperador()
+  user = conta.user
+  const ng = redeNg()
+  const res = await actions.cancelarNfePropriaAction('nao-e-um-uuid', 'venda desfeita')
+  assert.deepEqual(res, { ok: false, error: 'Nota não encontrada' })
+  assert.deepEqual(ng.chamadas, [])
+})
+
+const NAO_CONFIRMADO_COM_MARCA = 'Não deu para confirmar o pedido de cancelamento — a NF fica em cancelamento até a consulta confirmar'
+
+test('queda de rede no DELETE (homologação): a tela recebe a orientação sem a causa, e a causa vai ao log (#715 C2)', async () => {
+  const conta = await contaComOperador()
+  const f = await notaComDevolucoes(conta, 'Homologacao', 0)
+  user = conta.user
+  const ng = redeNg()
+  ng.deleteRejeita = true
+  ng.consulta = 'Autorizada'
+  const erros = capturarErros()
+  const res = await actions.cancelarNfePropriaAction(f.notaId, 'venda desfeita')
+  assert.equal(res.ok ? '' : res.error, NAO_CONFIRMADO_COM_MARCA)
+  assert.ok(erros.some(args => args.includes('fetch failed')), 'a causa da queda vai ao log')
+})
+
+const FRASE_FORA_DA_PRODUCAO_ADMIN = 'Fora da produção, a Nota Gateway só roda em homologação: troque o ambiente do grupo em Admin → Notas fiscais'
+
+test('NF de produção fora do deploy de produção: aux_adm recebe a frase de administração, a NF segue Autorizada sem marca e a NG não recebe o DELETE (#715 item 2)', async () => {
+  const conta = await contaComOperador()
+  const f = await notaComDevolucoes(conta, 'Producao', 0)
+  user = conta.user
+  const ng = redeNg()
+  const res = await actions.cancelarNfePropriaAction(f.notaId, 'venda desfeita')
+  assert.deepEqual([res.ok, res.ok ? '' : res.error], [false, FRASE_FORA_DA_PRODUCAO_ADMIN])
+  assert.deepEqual(await motivoGravado(f.notaId), [{ cancelamento_motivo: null, status: 'Autorizada' }])
+  assert.equal(ng.chamadas.filter(c => c.startsWith('DELETE ')).length, 0)
+})
+
+test('cancelamento extemporâneo de NF de produção fora do deploy de produção: a mesma frase, sem marca e sem DELETE (#715 item 2)', async () => {
+  const conta = await contaComOperador()
+  const f = await notaComDevolucoes(conta, 'Producao', 3)
+  user = conta.user
+  const ng = redeNg()
+  const res = await actions.cancelarNfeExtemporaneaAction(f.notaId, 'venda desfeita', 'Contador sintético')
+  assert.deepEqual([res.ok, res.ok ? '' : res.error], [false, FRASE_FORA_DA_PRODUCAO_ADMIN])
+  assert.deepEqual(await motivoGravado(f.notaId), [{ cancelamento_motivo: null, status: 'Autorizada' }])
+  assert.equal(ng.chamadas.filter(c => c.startsWith('DELETE ')).length, 0)
+})
+
+test('queda de rede no DELETE (extemporâneo, produção): a mesma orientação, sem a causa na tela (#715 C2)', async () => {
+  const conta = await contaComOperador()
+  const f = await notaComDevolucoes(conta, 'Producao', 3)
+  user = conta.user
+  const ng = redeNg()
+  ng.deleteRejeita = true
+  ng.consulta = 'Autorizada'
+  const erros = capturarErros()
+  const res = await comDeployDeProducao(() => actions.cancelarNfeExtemporaneaAction(f.notaId, 'venda desfeita', 'Contador sintético'))
+  assert.equal(res.ok ? '' : res.error, NAO_CONFIRMADO_COM_MARCA)
+  assert.ok(erros.some(args => args.includes('fetch failed')), 'a causa da queda vai ao log')
+})
+
+test('NG responde 500 ao pedido: a frase documentada aparece na tela e a NF fica em cancelamento até a consulta (#715 D1)', async () => {
+  const conta = await contaComOperador()
+  const f = await notaComDevolucoes(conta, 'Homologacao', 0)
+  user = conta.user
+  const ng = redeNg()
+  ng.apagar = 500
+  ng.consulta = 'erro'
+  const res = await actions.cancelarNfePropriaAction(f.notaId, 'venda desfeita')
+  assert.equal(res.ok, false)
+  assert.ok((res.ok ? '' : res.error).startsWith('Não deu para confirmar o pedido de cancelamento (Nota Gateway com erro interno (500)'), JSON.stringify(res))
+  assert.equal(await statusDaNota(f.notaId), 'SolicitandoCancelamento')
+})
+
+test('grupo sem configuração da NG: a frase de configuração aparece e a NG não é chamada (#715 recusas previstas)', async () => {
+  const conta = await contaComOperador()
+  const f = await notaComDevolucoes(conta, 'Homologacao', 0)
+  await db.execute(sql`delete from notagateway_config where grupo_id = ${conta.grupoId}`)
+  user = conta.user
+  const ng = redeNg()
+  const res = await actions.cancelarNfePropriaAction(f.notaId, 'venda desfeita')
+  assert.match(res.ok ? '' : res.error, /^Emissão pelo MOVA não configurada para este grupo\. /)
+  assert.deepEqual(ng.chamadas, [])
+})
+
+test('motivo em branco: a frase de motivo, sem chamar a NG (#715 recusas previstas)', async () => {
+  const conta = await contaComOperador()
+  const f = await notaComDevolucoes(conta, 'Homologacao', 0)
+  user = conta.user
+  const ng = redeNg()
+  assert.deepEqual(await actions.cancelarNfePropriaAction(f.notaId, '   '), { ok: false, error: 'Informe o motivo do cancelamento' })
+  assert.deepEqual(ng.chamadas, [])
+})
+
+test('Conta B com id da NF da Conta A e a rede falhando: a frase de nota inexistente, sem chamar a NG (#715 Conta B)', async () => {
+  const contaA = await contaComOperador()
+  const contaB = await contaComOperador()
+  const notaA = await notaComDevolucoes(contaA, 'Homologacao', 0)
+  user = contaB.user
+  const ng = redeNg()
+  ng.deleteRejeita = true
+  ng.consultaRejeita = true
+  assert.deepEqual(await actions.cancelarNfePropriaAction(notaA.notaId, 'venda desfeita'), { ok: false, error: 'Nota não encontrada' })
+  assert.deepEqual(ng.chamadas, [])
+})
+
+test('queda de rede na consulta antes do pedido: a tela recebe a frase genérica, a causa vai ao log e a NG não recebe o DELETE (#715 C2)', async () => {
+  const conta = await contaComOperador()
+  const f = await notaComDevolucoes(conta, 'Homologacao', 0)
+  await db.execute(sql`update notas_fiscais_saida set data_autorizacao = null where id = ${f.notaId}`)
+  user = conta.user
+  const ng = redeNg()
+  ng.consultaRejeita = true
+  const erros = capturarErros()
+  const res = await actions.cancelarNfePropriaAction(f.notaId, 'venda desfeita')
+  assert.deepEqual(res, { ok: false, error: 'Não foi possível concluir. Tente de novo.' })
+  assert.equal(ng.chamadas.some(c => c.startsWith('DELETE ')), false)
+  assert.ok(erros.some(args => args.includes('fetch failed')), 'a causa da queda vai ao log')
+})
+
+test('contador com byte nulo (pedido forjado) no extemporâneo: o banco recusa a gravação, a tela recebe a frase genérica, a causa vai ao log e a NG não recebe o DELETE (#715 C2)', async () => {
+  const conta = await contaComOperador()
+  const f = await notaComDevolucoes(conta, 'Producao', 3)
+  user = conta.user
+  const ng = redeNg()
+  const erros = capturarErros()
+  const res = await comDeployDeProducao(() => actions.cancelarNfeExtemporaneaAction(f.notaId, 'venda desfeita', 'Contador\u0000sintético'))
+  assert.deepEqual(res, { ok: false, error: 'Não foi possível concluir. Tente de novo.' })
+  assert.equal(ng.chamadas.some(c => c.startsWith('DELETE ')), false)
+  assert.ok(erros.some(args => args[0] === '[nf-cancelar]' && String(args[1]).includes('0x00')), JSON.stringify(erros))
+})
+
+test('DELETE aceito e a consulta cai na rede: a tela recebe o pedido enviado, a NF fica com a marca e a causa vai ao log (#715 item 1)', async () => {
+  const conta = await contaComOperador()
+  const f = await notaComDevolucoes(conta, 'Homologacao', 0)
+  user = conta.user
+  const ng = redeNg()
+  ng.consultaRejeita = true
+  const erros = capturarErros()
+  const res = await actions.cancelarNfePropriaAction(f.notaId, 'venda desfeita')
+  assert.deepEqual([res.ok, res.ok ? '' : res.error], [false, 'Pedido de cancelamento enviado. A NF fica em cancelamento até a consulta confirmar.'])
+  assert.equal(ng.chamadas.filter(c => c.startsWith('DELETE ')).length, 1)
+  assert.equal(await statusDaNota(f.notaId), 'SolicitandoCancelamento')
+  assert.ok(erros.some(args => args.includes('fetch failed')), 'a causa da queda vai ao log')
 })

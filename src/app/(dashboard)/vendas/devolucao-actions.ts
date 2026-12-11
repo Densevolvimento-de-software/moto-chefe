@@ -11,8 +11,9 @@ import { diaBrt } from '@/lib/data-venda'
 import { notaSaidaDoUsuario } from '@/lib/nota-saida-do-usuario'
 import { complementoDeConfiguracao } from '@/lib/nf-saida-vendedor'
 import { acompanhar } from '@/lib/notagateway/acompanhar'
-import { ambienteDaNg, divergenciaDeAmbiente, ForaDaProducao, mensagemDeErroDaNg } from '@/lib/notagateway/ambiente'
+import { ambienteDaNg, divergenciaDeAmbiente } from '@/lib/notagateway/ambiente'
 import { configNotaGateway, consultarNfe, enviarNfe, NfeRecusada, type ConfigNotaGateway, type NfeConsultada } from '@/lib/notagateway/client'
+import { fraseDeErroNf } from './erro-nf-tela'
 import {
   camposIniciais, JA_EXISTE_DEVOLUCAO, montarNfeDevolucao, payloadDaVenda, SEM_DADOS_DA_VENDA, validarCampos, validarMotivo,
   type CamposFiscaisTela, type NfeVendaPayload,
@@ -58,7 +59,6 @@ type Linha = typeof notasFiscaisDevolucao.$inferSelect
 
 const NAO_ACHOU_NOTA = 'Nota não encontrada'
 const NAO_ACHOU_DEVOLUCAO = 'Devolução não encontrada'
-const ERRO_GENERICO = 'Não foi possível concluir. Tente de novo.'
 
 async function exigirPapel(acao: string): Promise<Usuario> {
   const u = await getUsuarioLogado()
@@ -81,23 +81,6 @@ async function devolucaoDoUsuarioOuErro(usuario: Usuario, devolucaoId: unknown):
   const d = await devolucaoDoUsuario(usuario, devolucaoId)
   if (!d) throw new RecusaUsuario(NAO_ACHOU_DEVOLUCAO)
   return d
-}
-
-/** Começos das frases que o cliente da Nota Gateway monta só com as mensagens documentadas (client.ts); o resto do erro de lá pode ecoar dado interno. */
-const FRASES_DA_NG = ['Falha ao consultar a nota: ', 'Nota Gateway com erro interno (']
-
-/**
- * Só chega à tela o que é nosso (RecusaUsuario), a recusa da Nota Gateway (NfeRecusada), a frase de ambiente e as
- * frases documentadas do cliente. Qualquer outro erro (banco, pool, rede) vira a frase genérica, e o motivo vai ao log.
- */
-function erroParaTela(err: unknown, papel: string | null): string {
-  const conhecido = err instanceof RecusaUsuario || err instanceof ForaDaProducao || err instanceof NfeRecusada
-    || (err instanceof Error && FRASES_DA_NG.some(f => err.message.startsWith(f)))
-  if (!conhecido) {
-    console.error('[nf-devolucao]', motivoDoErro(err))
-    return ERRO_GENERICO
-  }
-  return mensagemDeErroDaNg(err, papel !== null && podeDevolverNf(papel))
 }
 
 async function configDoGrupo(grupoId: string, papel: string): Promise<ConfigNotaGateway> {
@@ -219,7 +202,7 @@ export async function previsualizarDevolucaoAction(notaId: string): Promise<Prev
       podeEmitir,
     }
   } catch (err) {
-    return { ok: false, error: erroParaTela(err, papel) }
+    return { ok: false, error: fraseDeErroNf(err, papel, '[nf-devolucao]') }
   }
 }
 
@@ -354,7 +337,7 @@ export async function transmitirDevolucaoAction(notaId: string, motivo: string, 
     return desfecho(await registrar())
   } catch (err) {
     const devolucao = devolucaoId ? await resumoPorId(devolucaoId).catch(() => undefined) : undefined
-    return { ok: false, error: erroParaTela(err, papel), ...(devolucao ? { devolucao } : {}) }
+    return { ok: false, error: fraseDeErroNf(err, papel, '[nf-devolucao]'), ...(devolucao ? { devolucao } : {}) }
   }
 }
 
@@ -371,7 +354,7 @@ export async function consultarDevolucaoAction(devolucaoId: string): Promise<Res
     await reconsultar(d, cfg, usuario.id)
     return { ok: true, devolucao: await resumoPorId(d.id) }
   } catch (err) {
-    return { ok: false, error: erroParaTela(err, papel) }
+    return { ok: false, error: fraseDeErroNf(err, papel, '[nf-devolucao]') }
   }
 }
 
@@ -407,6 +390,6 @@ export async function descartarDevolucaoAction(devolucaoId: string): Promise<Res
     await registrarDevolucao(usuario.id, d.id, 'descarte')
     return { ok: true, devolucao: await resumoPorId(d.id) }
   } catch (err) {
-    return { ok: false, error: erroParaTela(err, papel) }
+    return { ok: false, error: fraseDeErroNf(err, papel, '[nf-devolucao]') }
   }
 }

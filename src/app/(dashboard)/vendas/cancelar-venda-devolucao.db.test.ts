@@ -231,6 +231,22 @@ test('Conta B não cancela venda da Conta A com devolução Autorizada: mesma fr
   assert.deepEqual(await execRows(sql`select status from motos where id = ${v.motoId}`), [{ status: 'vendida' }])
 })
 
+test('vendaId que não é UUID (pedido forjado): a trava e as notas respondem "Venda não encontrada", igual ao id inexistente (#715)', async () => {
+  const c = await semearConta()
+  await semearVenda(c, { devolucaoStatus: 'Autorizada', notaFiscalSaida: '1234' })
+  usuario = c.operador
+
+  const trava = await nfe.travaDoCancelamentoDaVendaAction('nao-uuid')
+  const notas = await nfe.notasDaVendaAction('nao-uuid')
+  const travaDoInexistente = await nfe.travaDoCancelamentoDaVendaAction(randomUUID())
+  const notasDoInexistente = await nfe.notasDaVendaAction(randomUUID())
+
+  assert.deepEqual(trava, { ok: false, error: 'Venda não encontrada' })
+  assert.deepEqual(notas, { ok: false, error: 'Venda não encontrada' })
+  assert.deepEqual(travaDoInexistente, trava)
+  assert.deepEqual(notasDoInexistente, notas)
+})
+
 test('histórico da moto e log venda_cancelada citam a NF devolvida e a NF de devolução (#713 C5)', async () => {
   await ligarLiberacao(db, CHAVE, 'todos')
   const c = await semearConta()

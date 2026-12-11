@@ -30,10 +30,11 @@ import { podeConfigurarFiscal, podeOperarNfSaida } from './papeis-nf-saida'
 import { condicoesDeNfVivaDeProducao, filtroDeNfDaConta, notasDaVendaOnde } from '@/lib/notagateway/nf-viva'
 import { devolucoesDaNota, devolucoesDaTravaDaVenda } from '@/lib/notagateway/devolucao-banco'
 import { indiceDeUnicidade } from '@/lib/erro-pg'
+import { motivoDoErro } from '@/lib/erro-motivo'
 import { devolucaoLiberadora, nfDaVendaEhDevolvida, cancelamentoConcluido, efeitoNaVenda, ehRecusada, emCancelamento, recusaParaAbrir, limiteCancelamento, MARCA_DO_CANCELAMENTO, MENSAGEM_CANCELAMENTO_COM_DEVOLUCAO, MINUTOS_PARA_DESCARTAR, motivoDoStatus, motivoQueImpedeMarcar, normalizarContador, podeDescartarTentativa, statusQueFica, temDevolucaoViva, travaDoCancelamentoDaVenda, type RecusaDoCancelamento, type SituacaoCancelamento, type TravaDoCancelamento } from '@/lib/notagateway/status'
 import { anoBrt, diaEHoraBrt } from '@/lib/data-venda'
 import { acompanhar } from '@/lib/notagateway/acompanhar'
-import { divergenciaDeAmbiente, mensagemDeErroDaNg } from '@/lib/notagateway/ambiente'
+import { ambienteLiberado, divergenciaDeAmbiente, ForaDaProducao, mensagemDeErroDaNg } from '@/lib/notagateway/ambiente'
 import { mensagemVendaComNf, travaDoPapel } from '@/lib/cancelar-venda'
 import { disponibilidadeDoGrupo, SEM_EMISSAO, type DisponibilidadeNf } from '@/lib/notagateway/disponibilidade'
 import { formatarCpfCnpj, isIndicadorIe } from '@/lib/documento'
@@ -41,6 +42,9 @@ import { conferirRenave, exigeRenave, montarVeiculoNovo, operacaoExigeEntrega, v
 import { gravarRenaveDaMoto, renaveComOrigem, SEM_VENDA } from '@/lib/renave-da-moto'
 import { gravarCorrecaoDaNf, type CorrecaoNf } from '@/lib/notagateway/correcao'
 import { notaSaidaDoUsuario } from '@/lib/nota-saida-do-usuario'
+import { ehUuid } from '@/lib/uuid'
+import { fraseParaTela } from '@/lib/notagateway/erro-tela'
+import { fraseDeErroNf } from './erro-nf-tela'
 import { recusaSemVenda } from '@/lib/notas-emitidas'
 import { vendaDoUsuarioParaNf } from '@/lib/venda-do-usuario'
 import { transporteDoComprador, transporteDoPayload, validarDadosTransporte, type DadosTransporte } from '@/lib/notagateway/transporte'
@@ -58,7 +62,7 @@ import { transporteDoComprador, transporteDoPayload, validarDadosTransporte, typ
 
 async function exigirPapel(acao = 'emitir') {
   const u = await getUsuarioLogado()
-  if (!podeOperarNfSaida(u.papel)) throw new Error(`Sem permissão para ${acao} NF de saída`)
+  if (!podeOperarNfSaida(u.papel)) throw new RecusaUsuario(`Sem permissão para ${acao} NF de saída`)
   return u
 }
 
@@ -78,7 +82,7 @@ async function exigirVendaDoVendedor(usuario: Usuario, venda: { lojaId: string }
     sem_permissao: `Sem permissão para ${acao} NF de saída`,
     liberacao_desligada: MENSAGEM_LIBERACAO_DESLIGADA,
   }
-  throw new Error(mensagem[recusa])
+  throw new RecusaUsuario(mensagem[recusa])
 }
 
 export type NotaResumo = {
@@ -901,15 +905,17 @@ async function exigirGrupoDaMoto(motoId: string, usuario: Usuario) {
 
 /** A nota, a configuração do grupo dela e a moto da venda, com a permissão no grupo da nota. */
 async function carregarNota(notaId: string, usuario: Usuario) {
+  // Id que não é UUID só chega forjado: a mesma frase da nota de outra Conta, em vez do erro do Postgres com o SQL.
+  if (!ehUuid(notaId)) throw new RecusaUsuario('Nota não encontrada')
   const r = await notaSaidaDoUsuario(usuario, notaId)
-  if (!r) throw new Error('Nota não encontrada')
+  if (!r) throw new RecusaUsuario('Nota não encontrada')
   // Sem venda: cancelada ou removida (venda_id nulo), ou apagada entre a leitura da nota e esta.
   const [v] = r.vendaId ? await db.select({ id: vendas.id, motoId: vendas.motoId, lojaId: vendas.lojaId }).from(vendas).where(eq(vendas.id, r.vendaId)).limit(1) : []
-  if (!v) throw new Error(recusaSemVenda(r.vendaNumero))
+  if (!v) throw new RecusaUsuario(recusaSemVenda(r.vendaNumero))
   // A permissão vem antes da configuração: nota de outra loja responde como inexistente (#535).
   await exigirVendaDoVendedor(usuario, v, await grupoEmissorIdDaVenda(v.motoId, v.lojaId), 'Nota não encontrada', 'consultar')
   const cfg = await configNotaGateway(r.grupoId)
-  if (!cfg) throw new Error(`Emissão pelo MOVA não configurada para este grupo. ${complementoDeConfiguracao(podeConfigurarFiscal(usuario.papel))}`)
+  if (!cfg) throw new RecusaUsuario(`Emissão pelo MOVA não configurada para este grupo. ${complementoDeConfiguracao(podeConfigurarFiscal(usuario.papel))}`)
   return { r: { ...r, vendaId: v.id }, cfg, motoId: v.motoId }
 }
 
@@ -938,6 +944,8 @@ export async function consultarNfePropriaAction(notaId: string): Promise<Resulta
 
 /** A permissão é no grupo da loja da venda. */
 async function exigirGrupoDaVenda(vendaId: string, usuario: Usuario) {
+  // Id que não é UUID só chega forjado: a mesma frase da venda de outra Conta, antes do erro do Postgres com o SQL.
+  if (!ehUuid(vendaId)) throw new Error('Venda não encontrada')
   const venda = await vendaDoUsuarioParaNf(usuario, eq(vendas.id, vendaId))
   if (!venda) throw new Error('Venda não encontrada')
   return venda
@@ -1080,8 +1088,10 @@ async function recusaSeTemDevolucaoViva(usuario: Usuario, notaId: string): Promi
  * mostra (pedido não aceito, prazo, falta de resposta).
  */
 export async function cancelarNfePropriaAction(notaId: string, motivo: string): Promise<ResultadoTransmissao> {
+  let papel: string | null = null
   try {
     const usuario = await exigirPapel('cancelar')
+    papel = usuario.papel
     const texto = motivo.trim()
     if (!texto) return { ok: false, error: 'Informe o motivo do cancelamento' }
 
@@ -1096,7 +1106,7 @@ export async function cancelarNfePropriaAction(notaId: string, motivo: string): 
 
     return await pedirCancelamento(usuario, carregada, { motivo: texto, por: usuario.id, contador: null }, false)
   } catch (err) {
-    return { ok: false, error: (err as Error).message }
+    return { ok: false, error: fraseDeErroNf(err, papel, '[nf-cancelar]') }
   }
 }
 
@@ -1106,6 +1116,8 @@ export async function cancelarNfePropriaAction(notaId: string, motivo: string): 
  */
 async function pedirCancelamento(usuario: Usuario, carregada: NotaCarregada, registro: RegistroDoPedido, extemporaneo: boolean): Promise<ResultadoTransmissao> {
   const { r, cfg } = carregada
+  // Antes da marca: o gate do client barra o DELETE fora da produção, e a marca gravada sem ele prenderia a NF sem pedido (#715).
+  if (!ambienteLiberado(cfg.ambiente, process.env.VERCEL_ENV)) throw new ForaDaProducao()
   const marca = await marcarCancelamento(usuario, r.id, registro, extemporaneo)
   if (!marca.ok) return { ok: false, error: marca.error, nota: await resumoDaNota(r.id) }
   const statusAntes = marca.statusAntes
@@ -1131,7 +1143,9 @@ async function pedirCancelamento(usuario: Usuario, carregada: NotaCarregada, reg
       await registrar(atual.status)
       return { ok: true, nota: atual }
     }
-    const naoConfirmado = `Não deu para confirmar o pedido de cancelamento (${(err as Error).message})`
+    // Só a frase documentada (5xx, ambiente) vai entre parênteses; a causa de rede ou de banco fica no log.
+    const detalhe = err instanceof CancelamentoRecusado ? null : fraseParaTela(err, podeOperarNfSaida(usuario.papel), '[nf-cancelar]')
+    const naoConfirmado = `Não deu para confirmar o pedido de cancelamento${detalhe ? ` (${detalhe})` : ''}`
     const msg = err instanceof CancelamentoRecusado
       ? `A Nota Gateway não aceitou o pedido: ${err.message}`
       : atual.status === MARCA_DO_CANCELAMENTO
@@ -1140,8 +1154,13 @@ async function pedirCancelamento(usuario: Usuario, carregada: NotaCarregada, reg
     return { ok: false, error: msg, nota: atual }
   }
 
-  const n = await acompanhar(cfg, r.idExterno, 8, c => cancelamentoConcluido(c, pedido))
-  if (n) await aplicarRetorno(r.id, n, r.ambiente, r.vendaId, carregada.motoId, pedido)
+  // Depois do DELETE aceito, a queda na consulta não vira erro na tela: sem consulta, a marca segura a NF (#715).
+  try {
+    const n = await acompanhar(cfg, r.idExterno, 8, c => cancelamentoConcluido(c, pedido))
+    if (n) await aplicarRetorno(r.id, n, r.ambiente, r.vendaId, carregada.motoId, pedido)
+  } catch (err) {
+    console.error('[nf-cancelar]', motivoDoErro(err))
+  }
   const atual = await resumoDaNota(r.id)
   // DELETE aceito e a NG ainda sem o cancelamento: a marca segura a NF até a consulta, e não há o que pedir de novo (#720 B2).
   if (atual.status === MARCA_DO_CANCELAMENTO) {
@@ -1156,8 +1175,10 @@ async function pedirCancelamento(usuario: Usuario, carregada: NotaCarregada, reg
  * libere o cancelamento; liberado, o pedido segue pela Nota Gateway como no prazo.
  */
 export async function cancelarNfeExtemporaneaAction(notaId: string, motivo: string, contadorBruto: string): Promise<ResultadoTransmissao> {
+  let papel: string | null = null
   try {
     const usuario = await exigirPapel('cancelar')
+    papel = usuario.papel
     const c = normalizarContador(contadorBruto)
     if (!c.ok) return c
     const texto = motivo.trim()
@@ -1171,7 +1192,7 @@ export async function cancelarNfeExtemporaneaAction(notaId: string, motivo: stri
     if (divergencia) return { ok: false, error: divergencia }
     return await pedirCancelamento(usuario, carregada, { motivo: texto, por: usuario.id, contador: c.contador }, true)
   } catch (err) {
-    return { ok: false, error: (err as Error).message }
+    return { ok: false, error: fraseDeErroNf(err, papel, '[nf-cancelar]') }
   }
 }
 
