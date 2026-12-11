@@ -413,7 +413,7 @@ test('autorizada sem data gravada: nenhuma linha Autorizada em vazia, e a linha 
   assert.match(textoDaTela(), /Nota Gateway: Autorizada/)
 })
 
-test('andamento: sem o bloco NF original, só a situação da devolução', async () => {
+test('andamento: sem o bloco NF original e com a frase de que a Nota Gateway ainda não respondeu', async () => {
   await abrir(previaDaNota({ devolucoes: [devolucao({ status: 'Processando' })] }))
   assert.match(textoDaTela(), /A Nota Gateway ainda não respondeu/)
   assert.doesNotMatch(textoDaTela(), /NF original/)
