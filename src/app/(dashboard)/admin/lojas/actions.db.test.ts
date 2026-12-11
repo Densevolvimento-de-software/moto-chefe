@@ -4,7 +4,7 @@ import { after, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { semearContaBase, semearLoja, semearUsuario } from '@/test/semear-conta'
+import { idDoInsert, semearContaBase, semearLoja, semearUsuario } from '@/test/semear-conta'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -68,4 +68,26 @@ test('criar loja nova nasce desmarcada, mesmo com lojaMotochefe no formulário',
   assert.equal(r.geocodificado, true)
   const [nova] = await execRows(sql`select loja_motochefe from lojas where nome = ${nome}`)
   assert.equal(nova.loja_motochefe, false)
+})
+
+// #626, critério 5: criar, editar e desativar loja são ações só do admin_geral. O pedido forjado da Conta B,
+// com o grupo, a loja ou o CD da Conta A, recebe a recusa, e as lojas da A seguem iguais.
+test('pedido forjado: aux_adm, admin_socio e admin_rede da Conta B não criam, não editam e não desativam loja nem CD da Conta A', async () => {
+  const a = await semearContaBase(db, { prefixo: 'MCL3', nome: 'A', cnpj: cnpj() })
+  const cdDeA = await idDoInsert(db, sql`insert into lojas (nome, cidade, endereco, grupo_id, tipo)
+    values (${`CD MCL3 ${randomUUID()}`}, 'C', 'R', ${a.grupoId}, 'cd') returning id`)
+  const b = await semearContaBase(db, { prefixo: 'MCL4', nome: 'B', cnpj: cnpj() })
+  const lojasDeA = sql`select id, nome, cidade, endereco, ativa, tipo from lojas where grupo_id = ${a.grupoId} order by id`
+  const antes = await execRows(lojasDeA)
+  const forjado = formulario({ grupoId: a.grupoId, nome: `Loja MCL4 Forjada ${randomUUID()}`, cidade: 'X', endereco: 'X' })
+  for (const papel of ['aux_adm', 'admin_socio', 'admin_rede']) {
+    logadoComo = await semearUsuario(db, b, { papel, rotulo: `forjado-${papel}-${u()}` })
+    await assert.rejects(actions.criarLojaAction(forjado), /Acesso restrito ao Admin Geral/, papel)
+    for (const id of [a.lojaId, cdDeA]) {
+      await assert.rejects(actions.editarLojaAction(id, forjado), /Acesso restrito ao Admin Geral/, papel)
+      await assert.rejects(actions.desativarLojaAction(id), /Acesso restrito ao Admin Geral/, papel)
+    }
+  }
+  assert.equal(antes.length, 2)
+  assert.deepEqual(await execRows(lojasDeA), antes)
 })
