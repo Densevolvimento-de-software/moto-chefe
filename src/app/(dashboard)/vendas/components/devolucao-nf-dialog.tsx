@@ -8,13 +8,11 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { CAMPOS_DIFAL, JA_EXISTE_DEVOLUCAO, LIMITE_MOTIVO, validarCampos, validarMotivo, type CamposFiscaisTela } from '@/lib/notagateway/devolucao'
 import { diaEHoraBrt } from '@/lib/data-venda'
-import { ehDevolucaoViva, ehFinal, ehRecusada, seloDoStatus } from '@/lib/notagateway/status'
+import { CLASSE_BASE_DO_SELO, ehDevolucaoViva, ehFinal, ehRecusada, seloDoStatus } from '@/lib/notagateway/status'
 import { moeda } from '@/lib/moeda'
 import { consultarDevolucaoAction, descartarDevolucaoAction, previsualizarDevolucaoAction, transmitirDevolucaoAction, type DevolucaoResumo, type PreviaDevolucao } from '../devolucao-actions'
 import type { NotaResumo } from '../nfe-propria-actions'
 import { LinksDaNf } from './links-da-nf'
-
-const CLASSE_SELO = 'inline-flex h-5 items-center rounded-full border px-2 text-xs font-medium'
 
 /** A última devolução da NF, a que a tela mostra (a tentativa mais nova). */
 const ultimaDe = (devolucoes: DevolucaoResumo[]) => [...devolucoes].sort((a, b) => b.criadoEm.localeCompare(a.criadoEm))[0] ?? null
@@ -164,7 +162,7 @@ export function DevolucaoNfDialog({ nota, onFechar }: { nota: NotaResumo; onFech
             {recusada && (
               <div className="space-y-1 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className={`${CLASSE_SELO} ${selo.classes}`}>{selo.rotulo}</span>
+                  <span className={`${CLASSE_BASE_DO_SELO} ${selo.classes}`}>{selo.rotulo}</span>
                   <span className="text-xs text-muted-foreground">Nota Gateway: {ultima.status}</span>
                 </div>
                 <p className="font-medium text-destructive">A devolução não foi autorizada.</p>
@@ -176,7 +174,7 @@ export function DevolucaoNfDialog({ nota, onFechar }: { nota: NotaResumo; onFech
             {autorizada && (
               <div className="space-y-2 rounded-md border border-success/30 bg-success/10 p-3 text-sm">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className={`${CLASSE_SELO} ${selo.classes}`}>{selo.rotulo}</span>
+                  <span className={`${CLASSE_BASE_DO_SELO} ${selo.classes}`}>{selo.rotulo}</span>
                   <p className="font-medium text-success">Devolução NF {ultima.numero} · série {ultima.serie}</p>
                 </div>
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
