@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { STATUS_MORTOS, ehDevolucaoViva, mostraFraseDaDevolucao, temDevolucaoViva, cancelamentoConcluido, codigoRecusa, ehDenegada, numeroLivre, recusaParaAbrir, ehDuplicidade, reenviaMesmoNumero, deveDesfazerFaturamento, efeitoNaVenda, ehFinal, ehRecusada, limiteCancelamento, motivoDoStatus, podeDescartarTentativa, podeCancelarExtemporaneo, normalizarContador, situacaoCancelamento, travaDoCancelamentoDaVenda, devolucaoLiberadora, nfDaVendaEhDevolvida, MARCA_DO_CANCELAMENTO, motivoQueImpedeMarcar, emCancelamento, statusQueFica } from './status'
+import { seloDoStatus, STATUS_MORTOS, ehDevolucaoViva, mostraFraseDaDevolucao, temDevolucaoViva, cancelamentoConcluido, codigoRecusa, ehDenegada, numeroLivre, recusaParaAbrir, ehDuplicidade, reenviaMesmoNumero, deveDesfazerFaturamento, efeitoNaVenda, ehFinal, ehRecusada, limiteCancelamento, motivoDoStatus, podeDescartarTentativa, podeCancelarExtemporaneo, normalizarContador, situacaoCancelamento, travaDoCancelamentoDaVenda, devolucaoLiberadora, nfDaVendaEhDevolvida, MARCA_DO_CANCELAMENTO, motivoQueImpedeMarcar, emCancelamento, statusQueFica } from './status'
 
 // Os status não finais da doc "Status da nota fiscal" da Nota Gateway.
 const INTERMEDIARIOS = [
@@ -472,4 +472,19 @@ test('com o status de antes do pedido, CancelamentoNegado sem data é o resultad
 
 test('marca sem data de gravação: a consulta decide, a NF não fica presa (#720)', () => {
   assert.equal(statusQueFica({ status: 'Autorizada', dataUltimaAlteracao: null }, null, depois(1)), 'Autorizada')
+})
+
+test('selo da NF: Autorizada; Negada e Denegada viram Não autorizada; Descartada; Enviando e Processando viram Em processamento', () => {
+  assert.deepEqual(seloDoStatus('Autorizada'), { rotulo: 'Autorizada', classes: 'border-success/30 bg-success/10 text-success' })
+  for (const status of ['Negada', 'Denegada']) {
+    assert.deepEqual(seloDoStatus(status), { rotulo: 'Não autorizada', classes: 'border-destructive/30 bg-destructive/10 text-destructive' }, status)
+  }
+  assert.deepEqual(seloDoStatus('Descartada'), { rotulo: 'Descartada', classes: 'border-input bg-muted text-muted-foreground' })
+  for (const status of ['Enviando', 'Processando']) {
+    assert.deepEqual(seloDoStatus(status), { rotulo: 'Em processamento', classes: 'border-border bg-muted text-foreground' }, status)
+  }
+})
+
+test('status que a lista não conhece (um novo da API) vira Em processamento e nunca Autorizada', () => {
+  assert.deepEqual(seloDoStatus('StatusNovoDaApi'), { rotulo: 'Em processamento', classes: 'border-border bg-muted text-foreground' })
 })
