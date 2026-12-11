@@ -388,6 +388,19 @@ test('recusada: selo Não autorizada e a linha Nota Gateway com o status que a N
   assert.match(textoDaTela(), /Nota Gateway: Denegada/)
 })
 
+/** A linha "Nota Gateway: <status>" da tela; o status vai dentro do próprio elemento, como no cartão. */
+const linhaDaNotaGateway = (texto: string) => [...document.querySelectorAll('span')].find(s => s.textContent === texto)
+
+test('recusada: o status da Nota Gateway sai em font-mono, como no cartão', async () => {
+  await abrir(previaDaNota({ devolucoes: [devolucao({ status: 'Denegada', motivoStatus: '301: Uso denegado' })] }))
+  assert.equal(linhaDaNotaGateway('Nota Gateway: Denegada')?.querySelector('.font-mono')?.textContent, 'Denegada')
+})
+
+test('autorizada: o status da Nota Gateway sai em font-mono, como no cartão', async () => {
+  await abrir(previaDaNota({ devolucoes: [devolucao({ status: 'Autorizada', numero: '9001', serie: '1' })] }))
+  assert.equal(linhaDaNotaGateway('Nota Gateway: Autorizada')?.querySelector('.font-mono')?.textContent, 'Autorizada')
+})
+
 test('recusada: Recusada em com enviandoDesde no dia e hora de Brasília (23:30 de 11/12 é 02:30 de 12/12 em UTC)', async () => {
   await abrir(previaDaNota({ devolucoes: [devolucao({ status: 'Negada', motivoStatus: '539: Duplicidade', enviandoDesde: '2026-12-12T02:30:00.000Z' })] }))
   assert.match(textoDaTela(), /Recusada em 11\/12 às 23:30/)
