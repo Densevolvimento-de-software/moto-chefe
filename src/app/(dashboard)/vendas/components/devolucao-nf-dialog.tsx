@@ -1,7 +1,7 @@
 'use client'
 import { useEffect, useState } from 'react'
-import { Loader2, RefreshCw, Trash2 } from 'lucide-react'
-import { Button } from '@/components/ui/button'
+import { FileDown, Loader2, RefreshCw, Trash2 } from 'lucide-react'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -9,6 +9,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { CAMPOS_DIFAL, LIMITE_MOTIVO, validarCampos, validarMotivo, type CamposFiscaisTela } from '@/lib/notagateway/devolucao'
 import { ehFinal, ehRecusada, podeDescartarTentativa } from '@/lib/notagateway/status'
 import { moeda } from '@/lib/moeda'
+import { cn } from '@/lib/utils'
 import { consultarDevolucaoAction, descartarDevolucaoAction, previsualizarDevolucaoAction, transmitirDevolucaoAction, type DevolucaoResumo, type PreviaDevolucao } from '../devolucao-actions'
 import type { NotaResumo } from '../nfe-propria-actions'
 
@@ -160,8 +161,18 @@ export function DevolucaoNfDialog({ nota, onFechar }: { nota: NotaResumo; onFech
               </div>
             )}
             {autorizada && (
-              <div className="space-y-1 rounded-md border border-success/30 bg-success/10 p-3 text-sm">
+              <div className="space-y-2 rounded-md border border-success/30 bg-success/10 p-3 text-sm">
                 <p className="font-medium text-success">Devolução NF {ultima.numero} · série {ultima.serie}</p>
+                {ultima.linkDanfe && (
+                  <a href={ultima.linkDanfe} target="_blank" rel="noopener noreferrer" className={cn(buttonVariants(), 'h-11 w-full gap-2 sm:h-8 sm:w-auto')}>
+                    <FileDown className="size-4" /> Baixar PDF (DANFE)
+                  </a>
+                )}
+                {ultima.linkXml && (
+                  <a href={ultima.linkXml} target="_blank" rel="noopener noreferrer" className={cn(buttonVariants({ variant: 'outline' }), 'h-11 w-full gap-2 sm:h-8 sm:w-auto')}>
+                    <FileDown className="size-4" /> Baixar XML
+                  </a>
+                )}
               </div>
             )}
             {descartada && (

@@ -312,3 +312,20 @@ test('descartada: a tela diz que a tentativa foi descartada, sem o aviso de devo
   await clique('Transmitir devolução')
   assert.equal(chamadas.transmitir.length, 1)
 })
+
+const linkDeBaixar = (texto: string) => [...document.querySelectorAll('a')].find(a => (a.textContent ?? '').trim() === texto)
+
+test('autorizada com os links do servidor: Baixar PDF (DANFE) e Baixar XML apontam para eles', async () => {
+  await abrir(previaDaNota({ devolucoes: [devolucao({
+    status: 'Autorizada', numero: '9001', serie: '1', linkDanfe: 'https://nf.exemplo/danfe.pdf', linkXml: 'https://nf.exemplo/nota.xml',
+  })] }))
+  assert.equal(linkDeBaixar('Baixar PDF (DANFE)')?.getAttribute('href'), 'https://nf.exemplo/danfe.pdf')
+  assert.equal(linkDeBaixar('Baixar XML')?.getAttribute('href'), 'https://nf.exemplo/nota.xml')
+})
+
+test('autorizada sem link (devolução antiga): mostra o número e a série, sem botão de baixar', async () => {
+  await abrir(previaDaNota({ devolucoes: [devolucao({ status: 'Autorizada', numero: '9001', serie: '1' })] }))
+  assert.match(textoDaTela(), /Devolução NF 9001 · série 1/)
+  assert.equal(linkDeBaixar('Baixar PDF (DANFE)'), undefined)
+  assert.equal(linkDeBaixar('Baixar XML'), undefined)
+})
