@@ -450,10 +450,10 @@ test('a Nota Gateway mostrando o cancelamento solta a marca na hora (#720)', () 
   }
 })
 
-test('CancelamentoNegado que a Nota Gateway alterou antes do pedido segura a marca; sem data ou depois do pedido, solta (#720)', () => {
+test('CancelamentoNegado sem data ou com data de antes do pedido segura a marca; depois do pedido, solta (#720)', () => {
   assert.equal(statusQueFica({ status: 'CancelamentoNegado', dataUltimaAlteracao: depois(-5).toISOString() }, MARCADA_EM, depois(1)), MARCA_DO_CANCELAMENTO)
   assert.equal(statusQueFica({ status: 'CancelamentoNegado', dataUltimaAlteracao: depois(1).toISOString() }, MARCADA_EM, depois(1)), 'CancelamentoNegado')
-  assert.equal(statusQueFica({ status: 'CancelamentoNegado', dataUltimaAlteracao: null }, MARCADA_EM, depois(1)), 'CancelamentoNegado')
+  assert.equal(statusQueFica({ status: 'CancelamentoNegado', dataUltimaAlteracao: null }, MARCADA_EM, depois(1)), MARCA_DO_CANCELAMENTO)
 })
 
 test('marca sem data de gravação: a consulta decide, a NF não fica presa (#720)', () => {
