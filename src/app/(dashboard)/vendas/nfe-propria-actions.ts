@@ -59,7 +59,7 @@ import { transporteDoComprador, transporteDoPayload, validarDadosTransporte, typ
 
 async function exigirPapel(acao = 'emitir') {
   const u = await getUsuarioLogado()
-  if (!podeOperarNfSaida(u.papel)) throw new Error(`Sem permissão para ${acao} NF de saída`)
+  if (!podeOperarNfSaida(u.papel)) throw new RecusaUsuario(`Sem permissão para ${acao} NF de saída`)
   return u
 }
 
@@ -79,7 +79,7 @@ async function exigirVendaDoVendedor(usuario: Usuario, venda: { lojaId: string }
     sem_permissao: `Sem permissão para ${acao} NF de saída`,
     liberacao_desligada: MENSAGEM_LIBERACAO_DESLIGADA,
   }
-  throw new Error(mensagem[recusa])
+  throw new RecusaUsuario(mensagem[recusa])
 }
 
 export type NotaResumo = {
@@ -900,14 +900,14 @@ async function carregarNota(notaId: string, usuario: Usuario) {
   // Id que não é UUID só chega forjado: a mesma frase da nota de outra Conta, em vez do erro do Postgres com o SQL.
   if (!ehUuid(notaId)) throw new RecusaUsuario('Nota não encontrada')
   const r = await notaSaidaDoUsuario(usuario, notaId)
-  if (!r) throw new Error('Nota não encontrada')
+  if (!r) throw new RecusaUsuario('Nota não encontrada')
   // Sem venda: cancelada ou removida (venda_id nulo), ou apagada entre a leitura da nota e esta.
   const [v] = r.vendaId ? await db.select({ id: vendas.id, motoId: vendas.motoId, lojaId: vendas.lojaId }).from(vendas).where(eq(vendas.id, r.vendaId)).limit(1) : []
-  if (!v) throw new Error(recusaSemVenda(r.vendaNumero))
+  if (!v) throw new RecusaUsuario(recusaSemVenda(r.vendaNumero))
   // A permissão vem antes da configuração: nota de outra loja responde como inexistente (#535).
   await exigirVendaDoVendedor(usuario, v, await grupoEmissorIdDaVenda(v.motoId, v.lojaId), 'Nota não encontrada', 'consultar')
   const cfg = await configNotaGateway(r.grupoId)
-  if (!cfg) throw new Error(`Emissão pelo MOVA não configurada para este grupo. ${complementoDeConfiguracao(podeConfigurarFiscal(usuario.papel))}`)
+  if (!cfg) throw new RecusaUsuario(`Emissão pelo MOVA não configurada para este grupo. ${complementoDeConfiguracao(podeConfigurarFiscal(usuario.papel))}`)
   return { r: { ...r, vendaId: v.id }, cfg, motoId: v.motoId }
 }
 

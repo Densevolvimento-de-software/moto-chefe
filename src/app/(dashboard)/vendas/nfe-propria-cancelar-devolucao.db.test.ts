@@ -445,3 +445,35 @@ test('NG responde 500 ao pedido: a frase documentada aparece na tela e a NF fica
   assert.ok((res.ok ? '' : res.error).startsWith('Não deu para confirmar o pedido de cancelamento (Nota Gateway com erro interno (500)'), JSON.stringify(res))
   assert.equal(await statusDaNota(f.notaId), 'SolicitandoCancelamento')
 })
+
+test('grupo sem configuração da NG: a frase de configuração aparece e a NG não é chamada (#715 recusas previstas)', async () => {
+  const conta = await contaComOperador()
+  const f = await notaComDevolucoes(conta, 'Homologacao', 0)
+  await db.execute(sql`delete from notagateway_config where grupo_id = ${conta.grupoId}`)
+  user = conta.user
+  const ng = redeNg()
+  const res = await actions.cancelarNfePropriaAction(f.notaId, 'venda desfeita')
+  assert.match(res.ok ? '' : res.error, /^Emissão pelo MOVA não configurada para este grupo\. /)
+  assert.deepEqual(ng.chamadas, [])
+})
+
+test('motivo em branco: a frase de motivo, sem chamar a NG (#715 recusas previstas)', async () => {
+  const conta = await contaComOperador()
+  const f = await notaComDevolucoes(conta, 'Homologacao', 0)
+  user = conta.user
+  const ng = redeNg()
+  assert.deepEqual(await actions.cancelarNfePropriaAction(f.notaId, '   '), { ok: false, error: 'Informe o motivo do cancelamento' })
+  assert.deepEqual(ng.chamadas, [])
+})
+
+test('Conta B com id da NF da Conta A e a rede falhando: a frase de nota inexistente, sem chamar a NG (#715 Conta B)', async () => {
+  const contaA = await contaComOperador()
+  const contaB = await contaComOperador()
+  const notaA = await notaComDevolucoes(contaA, 'Homologacao', 0)
+  user = contaB.user
+  const ng = redeNg()
+  ng.deleteRejeita = true
+  ng.consultaRejeita = true
+  assert.deepEqual(await actions.cancelarNfePropriaAction(notaA.notaId, 'venda desfeita'), { ok: false, error: 'Nota não encontrada' })
+  assert.deepEqual(ng.chamadas, [])
+})
