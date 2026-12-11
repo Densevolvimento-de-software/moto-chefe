@@ -3,6 +3,7 @@ import { db } from '@/lib/db'
 import { motos, modelos, motosFiscal, vendas, regrasFiscaisSaida, notasFiscaisDevolucao, notasFiscaisSaida, usuarios } from '@/lib/db/schema'
 import { and, desc, eq, inArray, sql, type SQL } from 'drizzle-orm'
 import { revalidatePath } from 'next/cache'
+import { unstable_rethrow } from 'next/navigation'
 import { getUsuarioLogado } from '@/lib/auth'
 import { registrarAcaoSensivelSemFalhar } from '@/lib/log-acoes'
 import { getGrupoIdDaLoja, podeUsuarioVerGrupo } from '@/lib/grupo'
@@ -1258,6 +1259,7 @@ export async function nfePropriaDisponivelAction(motoId: string): Promise<Dispon
     if (await recusaDaVendaNf(usuario, v, emissor.grupoId)) return SEM_EMISSAO
     return await disponibilidadeDoGrupo(emissor.nome, () => configNotaGateway(emissor.grupoId), podeConfigurarFiscal(usuario.papel), podeReceberPermissaoNfSaida(usuario.papel), emissor.outroCnpj)
   } catch (err) {
+    unstable_rethrow(err)
     console.error('[nf-disponivel]', motivoDoErro(err))
     return { ...SEM_EMISSAO, aviso: 'Não deu para conferir a emissão pelo MOVA agora. Feche e abra de novo.' }
   }
