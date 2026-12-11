@@ -16,7 +16,7 @@ export const STATUS_MORTOS = ['Negada', 'Denegada', 'Cancelada', 'Descartada']
 
 const STATUS_FINAIS = [...STATUS_MORTOS, 'Autorizada', 'CancelamentoNegado']
 
-/** Devolução que ainda vale na SEFAZ: trava o cancelamento da NF de venda (índice 0230, mesma lista). */
+/** Devolução viva (fora de STATUS_MORTOS, inclusive Enviando e Processando): trava o cancelamento da NF de venda (índice 0230, mesma lista). */
 export function ehDevolucaoViva(status: string): boolean {
   return !STATUS_MORTOS.includes(status)
 }
