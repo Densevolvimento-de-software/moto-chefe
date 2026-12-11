@@ -132,6 +132,16 @@ test('devolução Negada, Denegada, Cancelada ou Descartada não trava: a NF can
   }
 })
 
+test('cancelamento extemporâneo com devolução Negada cancela normal: a NG recebe o DELETE (#706 3b)', async () => {
+  const conta = await contaComOperador()
+  const f = await notaComDevolucoes(conta, 'Producao', 3, ['Negada'])
+  user = conta.user
+  const chamadas = redeNg()
+  const res = await comDeployDeProducao(() => actions.cancelarNfeExtemporaneaAction(f.notaId, 'venda desfeita', 'Contador sintético'))
+  assert.equal(res.ok, true, JSON.stringify(res))
+  assert.ok(chamadas.some(c => c.startsWith('DELETE ')), 'o DELETE da NG sai')
+})
+
 test('devolução viva de outra Conta não trava a NF desta; a Conta B não cancela a nota da A, nem chama a NG nem grava (#706 C4)', async () => {
   const contaA = await contaComOperador()
   const contaB = await contaComOperador()
@@ -152,7 +162,7 @@ test('devolução viva de outra Conta não trava a NF desta; a Conta B não canc
   assert.ok(chamadas.some(c => c.startsWith('DELETE ')))
 })
 
-test('vendedor não cancela, com ou sem devolução viva: frase de permissão e nenhuma chamada à NG (#706 9)', async () => {
+test('vendedor não cancela com devolução viva: frase de permissão e nenhuma chamada à NG (#706 9)', async () => {
   const conta = await contaComOperador()
   const f = await notaComDevolucoes(conta, 'Homologacao', 0, ['Autorizada'])
   const vendedorId = await semearUsuario(db, conta, { papel: 'vendedor', rotulo: 'vend706' })

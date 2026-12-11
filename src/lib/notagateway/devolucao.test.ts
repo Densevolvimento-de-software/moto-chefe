@@ -258,7 +258,7 @@ test('DIFAL na devolução leva a partilha de 100% para o destino, como a venda;
   assert.equal('percentualPartilhaInterestadualDifal' in devolucao(comCfop()).itens[0].impostos.icms, false)
 })
 
-test('pedido forjado com partilha 50 no DIFAL: a validação descarta o campo, e a nota sai com 100 (#706 C7, #891)', () => {
+test('pedido forjado com partilha 50 no DIFAL: a nota sai com partilha 100 (#706 C7, #891)', () => {
   const r = validarCampos({ ...camposIniciais(original.payload), cfop: '1411', difal: { valorUFDestinoDifal: '10,5', percentualPartilhaInterestadualDifal: '50' } })
   assert.equal(r.ok, true)
   assert.equal(devolucao(r.ok ? r.campos : comCfop()).itens[0].impostos.icms.percentualPartilhaInterestadualDifal, 100)

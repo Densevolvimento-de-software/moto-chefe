@@ -322,7 +322,7 @@ test('número livre: só a recusada não denegada e a descartada deixam o númer
   }
 })
 
-test('devolução viva é a que não está na lista de mortas: a NF de venda com ela não cancela (#706)', () => {
+test('devolução viva é a que não está na lista de mortas (#706)', () => {
   for (const status of ['Enviando', 'Processando', 'Autorizada', 'CancelamentoNegado']) assert.equal(ehDevolucaoViva(status), true, status)
   for (const status of ['Negada', 'Denegada', 'Cancelada', 'Descartada']) assert.equal(ehDevolucaoViva(status), false, status)
   assert.equal(temDevolucaoViva([{ status: 'Negada' }, { status: 'Autorizada' }]), true)
