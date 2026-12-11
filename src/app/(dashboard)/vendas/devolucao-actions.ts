@@ -116,8 +116,8 @@ async function resumoPorId(id: string): Promise<DevolucaoResumo> {
 }
 
 /** A devolução que ainda vale para a nota (a mesma condição do índice de uma viva por nota e ambiente). */
-async function devolucaoViva(notaId: string, ambiente: string): Promise<Linha | null> {
-  return (await devolucoesDaNota(db, notaId)).find(d => d.ambiente === ambiente && ehDevolucaoViva(d.status)) ?? null
+async function devolucaoViva(usuario: Usuario, notaId: string, ambiente: string): Promise<Linha | null> {
+  return (await devolucoesDaNota(db, usuario, notaId)).find(d => d.ambiente === ambiente && ehDevolucaoViva(d.status)) ?? null
 }
 
 /** Resposta de uma devolução já gravada: recusada pela SEFAZ é erro com a linha; o resto é a situação atual. */
@@ -193,11 +193,11 @@ export async function previsualizarDevolucaoAction(notaId: string): Promise<Prev
     const campos = camposIniciais(payload)
     const item = payload.itens[0]
     const [grupo] = await db.select({ nome: grupos.nome }).from(grupos).where(eq(grupos.id, nota.grupoId)).limit(1)
-    const devolucoes = (await devolucoesDaNota(db, nota.id)).map(resumoDe)
+    const devolucoes = (await devolucoesDaNota(db, usuario, nota.id)).map(resumoDe)
 
     const pode = podeDevolverANota(nota)
     let podeEmitir: string | null = pode.ok ? null : pode.erro
-    if (!podeEmitir && (await devolucaoViva(nota.id, nota.ambiente))) podeEmitir = JA_EXISTE
+    if (!podeEmitir && (await devolucaoViva(usuario, nota.id, nota.ambiente))) podeEmitir = JA_EXISTE
 
     return {
       ok: true,
@@ -243,7 +243,7 @@ export async function transmitirDevolucaoAction(notaId: string, motivo: string, 
     if (divergencia) return { ok: false, error: divergencia }
 
     // Devolução que ainda vale: nunca um segundo POST. Em andamento, consulta e responde; final, recusa.
-    const viva = await devolucaoViva(nota.id, nota.ambiente)
+    const viva = await devolucaoViva(usuario, nota.id, nota.ambiente)
     if (viva) {
       if (ehFinal(viva.status)) return { ok: false, error: JA_EXISTE, devolucao: resumoDe(viva) }
       await reconsultar(viva, cfg, usuario.id)

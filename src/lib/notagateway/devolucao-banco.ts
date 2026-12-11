@@ -1,4 +1,4 @@
-import { and, desc, eq, sql, type SQL } from 'drizzle-orm'
+import { and, desc, eq, getTableColumns, sql, type SQL } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { notasFiscaisDevolucao, notasFiscaisSaida } from '@/lib/db/schema'
 import { indiceDeUnicidade } from '@/lib/erro-pg'
@@ -183,12 +183,13 @@ export function devolucoesDoGrupo(exec: Pick<typeof db, 'select'>, grupoId: stri
 }
 
 /**
- * Devoluções de uma NF de saída, da mais nova para a mais antiga. Quem chama já provou que a nota é do
- * usuário (notaSaidaDoUsuario); esta função não filtra Conta.
+ * Devoluções de uma NF de saída, da mais nova para a mais antiga. A Conta da nota original entra no where
+ * (o mesmo filtro de devolucaoDoUsuario): nota de outra Conta volta vazia, como nota inexistente.
  */
-export function devolucoesDaNota(exec: Pick<typeof db, 'select'>, notaOriginalId: string) {
-  return exec.select().from(notasFiscaisDevolucao)
-    .where(eq(notasFiscaisDevolucao.notaOriginalId, notaOriginalId))
+export function devolucoesDaNota(exec: Pick<typeof db, 'select'>, usuario: Parameters<typeof filtroDeNfDaConta>[0], notaOriginalId: string) {
+  return exec.select(getTableColumns(notasFiscaisDevolucao)).from(notasFiscaisDevolucao)
+    .innerJoin(notasFiscaisSaida, eq(notasFiscaisSaida.id, notasFiscaisDevolucao.notaOriginalId))
+    .where(and(eq(notasFiscaisDevolucao.notaOriginalId, notaOriginalId), filtroDeNfDaConta(usuario)))
     .orderBy(desc(notasFiscaisDevolucao.criadoEm))
 }
 

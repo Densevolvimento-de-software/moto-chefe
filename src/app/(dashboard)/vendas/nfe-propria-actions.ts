@@ -1004,7 +1004,7 @@ export async function cancelarNfePropriaAction(notaId: string, motivo: string): 
     const carregada = await carregarNota(notaId, usuario)
     const { r, cfg } = carregada
     // Antes de qualquer chamada à NG: NF com devolução viva não se cancela (#706).
-    if (temDevolucaoViva(await devolucoesDaNota(db, r.id))) return { ok: false, error: MENSAGEM_CANCELAMENTO_COM_DEVOLUCAO }
+    if (temDevolucaoViva(await devolucoesDaNota(db, usuario, r.id))) return { ok: false, error: MENSAGEM_CANCELAMENTO_COM_DEVOLUCAO }
     const divergencia = divergenciaDeAmbiente(r.ambiente, cfg.ambiente, 'cancelá-la')
     if (divergencia) return { ok: false, error: divergencia }
 
@@ -1089,7 +1089,7 @@ export async function cancelarNfeExtemporaneaAction(notaId: string, motivo: stri
     const carregada = await carregarNota(notaId, usuario)
     const { r, cfg } = carregada
     // Antes de qualquer chamada à NG: NF com devolução viva não se cancela (#706).
-    if (temDevolucaoViva(await devolucoesDaNota(db, r.id))) return { ok: false, error: MENSAGEM_CANCELAMENTO_COM_DEVOLUCAO }
+    if (temDevolucaoViva(await devolucoesDaNota(db, usuario, r.id))) return { ok: false, error: MENSAGEM_CANCELAMENTO_COM_DEVOLUCAO }
     const divergencia = divergenciaDeAmbiente(r.ambiente, cfg.ambiente, 'cancelá-la')
     if (divergencia) return { ok: false, error: divergencia }
     const nota = { status: r.status, ambiente: r.ambiente, dataAutorizacao: r.dataAutorizacao?.toISOString() ?? null }
