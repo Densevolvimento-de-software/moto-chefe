@@ -1,16 +1,20 @@
 // Teste de banco (#713): Cancelar venda com a NF de devolução Autorizada. Postgres descartável; mock só do login e do next/cache.
 // Cada cenário cria a própria Conta; o `where` das leituras é que separa a Conta A da B.
-import { after, before, mock, test } from 'node:test'
+import { after, before, beforeEach, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
 import { cnpjDeTeste, semearContaBase, semearUsuario } from '@/test/semear-conta'
+import { CHAVE_CANCELAR_VENDA_DEVOLVIDA } from '@/lib/liberacao-gradual-lista'
+import { desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
+import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) throw new Error('Use somente Postgres descartável local')
 process.env.DATABASE_URL = url
 
 type Usuario = { id: string; papel: string; lojaId: string | null; contaId: string; gruposAcesso: string[] }
+const CHAVE = CHAVE_CANCELAR_VENDA_DEVOLVIDA
 
 let usuario: Usuario
 const authMock = mock.module('@/lib/auth', { namedExports: { getUsuarioLogado: async () => usuario } })
@@ -22,17 +26,26 @@ let execRows: Db['execRows']
 let actions: typeof import('@/app/(dashboard)/vendas/actions')
 let nfe: typeof import('@/app/(dashboard)/vendas/nfe-propria-actions')
 let usuarioDaRede: typeof import('@/lib/grupos-liberados')['usuarioDaRede']
+let soltarTrava: (() => Promise<void>) | undefined
 
 before(async () => {
   ;({ db, execRows } = await import('@/lib/db'))
   actions = await import('@/app/(dashboard)/vendas/actions')
   nfe = await import('@/app/(dashboard)/vendas/nfe-propria-actions')
   ;({ usuarioDaRede } = await import('@/lib/grupos-liberados'))
+  soltarTrava = await travarChaveDeTeste()
 })
+// A liberação nasce desligada em cada teste; cada teste liga o que precisa.
+beforeEach(() => desligarLiberacao(db, CHAVE))
 after(async () => {
-  authMock.restore()
-  cacheMock.restore()
-  await (globalThis as { __pgPool?: { end(): Promise<void> } }).__pgPool?.end()
+  try {
+    await desligarLiberacao(db, CHAVE)
+  } finally {
+    authMock.restore()
+    cacheMock.restore()
+    await soltarTrava?.()
+    await (globalThis as { __pgPool?: { end(): Promise<void> } }).__pgPool?.end()
+  }
 })
 
 const idDe = async (q: ReturnType<typeof sql>) => (await execRows(q))[0].id as string
@@ -43,6 +56,12 @@ async function semearConta() {
   return { ...base, operador: { id: operadorId, papel: 'aux_adm', lojaId: base.lojaId, contaId: base.contaId, gruposAcesso: [] as string[] } }
 }
 type Conta = Awaited<ReturnType<typeof semearConta>>
+
+/** O admin_socio real da Conta, como o login o entrega à action. */
+async function socioDaConta(c: Conta): Promise<Usuario> {
+  const id = await semearUsuario(db, c, { papel: 'admin_socio', rotulo: 'admin_socio', semLoja: true, comGrupo: true })
+  return { id, papel: 'admin_socio', lojaId: null, contaId: c.contaId, gruposAcesso: [c.grupoId] }
+}
 
 /** Venda com NF de produção (`notaStatus`) e, se vier, uma NF de devolução da nota com `devolucaoStatus`. */
 async function semearVenda(c: Conta, o: { notaStatus?: string; devolucaoStatus?: string | null; notaFiscalSaida?: string | null; ambiente?: string } = {}) {
@@ -66,8 +85,11 @@ async function semearVenda(c: Conta, o: { notaStatus?: string; devolucaoStatus?:
 const vendaExiste = async (id: string) => (await execRows(sql`select 1 from vendas where id = ${id}`)).length === 1
 const DEVOLVIDA_NA_TRAVA = 'A devolução da NF 1234 está em andamento. Consulte a devolução; quando ela for autorizada, cancele a venda.'
 const MENSAGEM_DO_PAPEL = 'Esta venda tem NF registrada. Cancelar venda com nota fiscal fica com os administradores; fale com o Cesar.'
+// A orientação de antes da #713 (ADR-0014): a NF de produção viva trava, mesmo com a devolução Autorizada.
+const TRAVA_DA_NF_ANTIGA = 'A NF 1234 está autorizada na SEFAZ. Cancele a NF antes'
 
 test('aux_adm cancela a venda com NF de produção autorizada e devolução Autorizada: moto volta, pedido cancelado, NFs ficam como histórico (#713 C1)', async () => {
+  await ligarLiberacao(db, CHAVE, 'todos')
   const c = await semearConta()
   const v = await semearVenda(c, { devolucaoStatus: 'Autorizada', notaFiscalSaida: '1234' })
   usuario = c.operador
@@ -83,6 +105,7 @@ test('aux_adm cancela a venda com NF de produção autorizada e devolução Auto
 })
 
 test('admin_geral, admin_socio e admin_rede (persona real, na própria Conta) cancelam a venda com devolução Autorizada (#713 C1)', async () => {
+  await ligarLiberacao(db, CHAVE, 'todos')
   for (const papel of ['admin_geral', 'admin_socio', 'admin_rede'] as const) {
     const c = await semearConta()
     const v = await semearVenda(c, { devolucaoStatus: 'Autorizada', notaFiscalSaida: '1234' })
@@ -99,6 +122,7 @@ test('admin_geral, admin_socio e admin_rede (persona real, na própria Conta) ca
 })
 
 test('aux_adm com NF do Bling (ou digitada) em vendas.nota_fiscal_saida segue travado pelo papel, mesmo com a devolução Autorizada (#713 C2)', async () => {
+  await ligarLiberacao(db, CHAVE, 'todos')
   for (const nf of ['9999', '1235']) {
     const c = await semearConta()
     const v = await semearVenda(c, { devolucaoStatus: 'Autorizada', notaFiscalSaida: nf })
@@ -112,6 +136,7 @@ test('aux_adm com NF do Bling (ou digitada) em vendas.nota_fiscal_saida segue tr
 })
 
 test('devolução Enviando ou Processando: a trava é a orientação da devolução em andamento; nada apagado (#713 C3)', async () => {
+  await ligarLiberacao(db, CHAVE, 'todos')
   for (const devolucaoStatus of ['Enviando', 'Processando']) {
     const c = await semearConta()
     const v = await semearVenda(c, { devolucaoStatus })
@@ -126,6 +151,7 @@ test('devolução Enviando ou Processando: a trava é a orientação da devoluç
 })
 
 test('devolução Negada, Denegada, Cancelada ou Descartada: a trava segue a da NF, como no ADR-0014 (#713 C4)', async () => {
+  await ligarLiberacao(db, CHAVE, 'todos')
   for (const devolucaoStatus of ['Negada', 'Denegada', 'Cancelada', 'Descartada']) {
     const c = await semearConta()
     const v = await semearVenda(c, { devolucaoStatus })
@@ -137,6 +163,7 @@ test('devolução Negada, Denegada, Cancelada ou Descartada: a trava segue a da 
 })
 
 test('Conta B não cancela venda da Conta A com devolução Autorizada: mesma frase de id inexistente, nada gravado (#713 C6)', async () => {
+  await ligarLiberacao(db, CHAVE, 'todos')
   const a = await semearConta()
   const b = await semearConta()
   const v = await semearVenda(a, { devolucaoStatus: 'Autorizada', notaFiscalSaida: '1234' })
@@ -155,6 +182,7 @@ test('Conta B não cancela venda da Conta A com devolução Autorizada: mesma fr
 })
 
 test('histórico da moto e log venda_cancelada citam a NF devolvida e a NF de devolução (#713 C5)', async () => {
+  await ligarLiberacao(db, CHAVE, 'todos')
   const c = await semearConta()
   const v = await semearVenda(c, { devolucaoStatus: 'Autorizada', notaFiscalSaida: '1234' })
   usuario = c.operador
@@ -169,6 +197,7 @@ test('histórico da moto e log venda_cancelada citam a NF devolvida e a NF de de
 })
 
 test('vendedor não cancela venda com devolução Autorizada: frase de permissão, nada apagado (#713 C1)', async () => {
+  await ligarLiberacao(db, CHAVE, 'todos')
   const c = await semearConta()
   const v = await semearVenda(c, { devolucaoStatus: 'Autorizada', notaFiscalSaida: '1234' })
   usuario = { ...c.operador, papel: 'vendedor' }
@@ -185,4 +214,57 @@ test('a leitura das devoluções da trava não devolve a NF de outra Conta, nem 
 
   assert.deepEqual(await devolucoesDasNotas(db, b.operador, [v.notaId]), [])
   assert.equal((await devolucoesDasNotas(db, a.operador, [v.notaId])).length, 1)
+})
+
+test('liberação desligada: venda com devolução Autorizada segue travada com a orientação de antes; ligada, o mesmo pedido cancela (aux_adm e admin_socio, #713)', async () => {
+  for (const quem of ['aux_adm', 'admin_socio'] as const) {
+    await desligarLiberacao(db, CHAVE)
+    const c = await semearConta()
+    const v = await semearVenda(c, { devolucaoStatus: 'Autorizada', notaFiscalSaida: '1234' })
+    usuario = quem === 'aux_adm' ? c.operador : await socioDaConta(c)
+
+    const t = await nfe.travaDoCancelamentoDaVendaAction(v.id)
+    assert.ok(t.ok, quem)
+    assert.equal(t.ligada, false, quem)
+    assert.equal(t.liberada, null, quem)
+    assert.equal(t.trava?.startsWith(TRAVA_DA_NF_ANTIGA), true, quem)
+    const recusada = await actions.cancelarVendaCompletaAction(v.id, 'Teste')
+    assert.equal(recusada.ok ? '' : recusada.error.startsWith(TRAVA_DA_NF_ANTIGA), true, quem)
+    assert.equal(await vendaExiste(v.id), true, quem)
+
+    await ligarLiberacao(db, CHAVE, 'todos')
+    const liberada = await nfe.travaDoCancelamentoDaVendaAction(v.id)
+    assert.ok(liberada.ok, quem)
+    assert.equal(liberada.ligada, true, quem)
+    assert.equal(liberada.trava, null, quem)
+    assert.equal((await actions.cancelarVendaCompletaAction(v.id, 'Teste')).ok, true, quem)
+    assert.equal(await vendaExiste(v.id), false, quem)
+  }
+})
+
+test('liberação desligada: devolução Enviando trava com a orientação da NF, não com a da devolução (#713)', async () => {
+  const c = await semearConta()
+  const v = await semearVenda(c, { devolucaoStatus: 'Enviando', notaFiscalSaida: '1234' })
+  usuario = c.operador
+
+  const t = await nfe.travaDoCancelamentoDaVendaAction(v.id)
+  assert.ok(t.ok)
+  assert.equal(t.trava?.startsWith(TRAVA_DA_NF_ANTIGA), true)
+  assert.notEqual(t.trava, DEVOLVIDA_NA_TRAVA)
+})
+
+test('liberação ligada para o grupo de outra Conta não libera a venda desta: decide pelo grupo da loja da venda (#713)', async () => {
+  const a = await semearConta()
+  const b = await semearConta()
+  const v = await semearVenda(a, { devolucaoStatus: 'Autorizada', notaFiscalSaida: '1234' })
+  usuario = a.operador
+
+  await ligarLiberacao(db, CHAVE, 'escolhidos', [b.grupoId])
+  const deOutroGrupo = await actions.cancelarVendaCompletaAction(v.id, 'Teste')
+  assert.equal(deOutroGrupo.ok, false)
+  assert.equal(await vendaExiste(v.id), true)
+
+  await ligarLiberacao(db, CHAVE, 'escolhidos', [a.grupoId])
+  assert.equal((await actions.cancelarVendaCompletaAction(v.id, 'Teste')).ok, true)
+  assert.equal(await vendaExiste(v.id), false)
 })

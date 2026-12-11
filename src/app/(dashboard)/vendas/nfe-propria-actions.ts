@@ -9,7 +9,8 @@ import { getGrupoIdDaLoja, podeUsuarioVerGrupo } from '@/lib/grupo'
 import { RecusaUsuario } from '@/lib/resultado-action'
 import { faltasParaEmitir, grupoEmissorDaVenda } from '@/lib/notagateway/grupo-emissor'
 import { grupoEmissorIdDaVenda, recusaDaVendaNf } from './nf-saida-vendedor-acesso'
-import { liberadaParaGrupo } from '@/lib/liberacao-gradual'
+import { liberadaParaGrupo, liberadaParaLoja } from '@/lib/liberacao-gradual'
+import { CHAVE_CANCELAR_VENDA_DEVOLVIDA } from '@/lib/liberacao-gradual-lista'
 import { MENSAGEM_LIBERACAO_DESLIGADA } from '@/lib/liberacao-gradual-regra'
 import { complementoDeConfiguracao, mudancasDaTela, podeReceberPermissaoNfSaida, recusaCamposFiscaisDoVendedor, recusaCorrecaoDoVendedor, recusaDoAnoDoVendedor, type BaseDaTela, type CadastroDaVenda, type RecusaDaVendaNf } from '@/lib/nf-saida-vendedor'
 import { configDaNotaExistente } from '@/lib/notagateway/emissor-da-nota'
@@ -26,7 +27,7 @@ import { escolherTentativa, gravarEnvio, registrarEnvio } from '@/lib/notagatewa
 import { cancelarNfe, configNotaGateway, consultarNfe, enviarNfe, ufDaEmpresa, CancelamentoRecusado, NfeRecusada, type NfeConsultada } from '@/lib/notagateway/client'
 import { podeConfigurarFiscal, podeOperarNfSaida } from './papeis-nf-saida'
 import { condicoesDeNfVivaDeProducao, filtroDeNfDaConta } from '@/lib/notagateway/nf-viva'
-import { devolucoesDaNota, devolucoesDasNotas } from '@/lib/notagateway/devolucao-banco'
+import { devolucoesDaNota, devolucoesDaTravaDaVenda } from '@/lib/notagateway/devolucao-banco'
 import { indiceDeUnicidade } from '@/lib/erro-pg'
 import { devolucaoLiberadora, nfDaVendaEhDevolvida, cancelamentoConcluido, efeitoNaVenda, ehRecusada, emCancelamento, recusaParaAbrir, limiteCancelamento, MENSAGEM_CANCELAMENTO_COM_DEVOLUCAO, MINUTOS_PARA_DESCARTAR, motivoDoStatus, normalizarContador, podeCancelarExtemporaneo, podeDescartarTentativa, situacaoCancelamento, temDevolucaoViva, travaDoCancelamentoDaVenda, type SituacaoCancelamento, type TravaDoCancelamento } from '@/lib/notagateway/status'
 import { anoBrt, diaEHoraBrt } from '@/lib/data-venda'
@@ -961,15 +962,17 @@ export type DevolucaoLiberada = { notaNumero: string | null; devolucaoNumero: st
 /**
  * A orientação da trava do "Cancelar venda" (ADR-0014 e, para o aux_adm, #191), ou null se a venda pode ser cancelada.
  * `liberada` vem com a NF devolvida Autorizada que libera a venda (#713), para a tela dizer por quê.
+ * `ligada` é a liberação lida agora: o cancelamento recebe esse valor, em vez de lê-la de novo.
  */
-export async function travaDoCancelamentoDaVendaAction(vendaId: string): Promise<{ ok: true; trava: string | null; liberada: DevolucaoLiberada | null } | { ok: false; error: string }> {
+export async function travaDoCancelamentoDaVendaAction(vendaId: string): Promise<{ ok: true; trava: string | null; liberada: DevolucaoLiberada | null; ligada: boolean } | { ok: false; error: string }> {
   let papel: string | null = null
   try {
     const usuario = await exigirPapel('consultar')
     papel = usuario.papel
     const venda = await exigirGrupoDaVenda(vendaId, usuario)
+    const ligada = await liberadaParaLoja(CHAVE_CANCELAR_VENDA_DEVOLVIDA, venda.lojaId)
     let notas = await notasDaVenda(vendaId)
-    const devolucoes = await devolucoesDasNotas(db, usuario, notas.map(n => n.id))
+    const devolucoes = await devolucoesDaTravaDaVenda(db, usuario, notas.map(n => n.id), ligada)
     let r = travaDoCancelamentoDaVenda(notas, new Date(), devolucoes)
     if (r?.trava === 'sem_data') {
       // Sem a data de autorização, o prazo não se calcula: a consulta traz e grava. Nota de outra Conta não passa daqui (#536).
@@ -987,7 +990,7 @@ export async function travaDoCancelamentoDaVendaAction(vendaId: string): Promise
     const trava = travada
       ? (daConta.some(n => n.id === travada.nota.id) ? ORIENTACAO_CANCELAR_VENDA[travada.trava](travada.nota) : mensagemVendaComNf(null))
       : travaDoPapel(usuario.papel, venda.notaFiscalSaida, numeroDaConta, nfDaVendaEhDevolvida(venda.notaFiscalSaida, liberadora))
-    return { ok: true, trava, liberada: liberadora && { notaNumero: liberadora.nota.numero, devolucaoNumero: liberadora.devolucao.numero } }
+    return { ok: true, trava, liberada: liberadora && { notaNumero: liberadora.nota.numero, devolucaoNumero: liberadora.devolucao.numero }, ligada }
   } catch (err) {
     return { ok: false, error: erroParaTela(err, papel) }
   }

@@ -205,6 +205,11 @@ export async function devolucoesDasNotas(exec: Pick<typeof db, 'select'>, usuari
     .where(and(inArray(t.notaOriginalId, notaIds), filtroDeNfDaConta(usuario)))
 }
 
+/** Devoluções que a trava do "Cancelar venda" lê (#713). Desligada a liberação, nenhuma entra: a trava fica como era antes. */
+export async function devolucoesDaTravaDaVenda(exec: Pick<typeof db, 'select'>, usuario: Parameters<typeof filtroDeNfDaConta>[0], notaIds: string[], ligada: boolean) {
+  return ligada ? devolucoesDasNotas(exec, usuario, notaIds) : []
+}
+
 /**
  * Grava o retorno da Nota Gateway na devolução, e só nela: venda, moto e pedido ficam como estão.
  * Como o aplicarRetorno da NF de saída, não há trava contra resposta atrasada: o status que chega vale.
