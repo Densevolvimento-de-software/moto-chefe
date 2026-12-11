@@ -1,15 +1,15 @@
 'use client'
 import { useEffect, useState } from 'react'
-import { Loader2, RefreshCw } from 'lucide-react'
+import { Loader2, RefreshCw, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { CAMPOS_DIFAL, LIMITE_MOTIVO, validarCampos, validarMotivo, type CamposFiscaisTela } from '@/lib/notagateway/devolucao'
-import { ehFinal, ehRecusada } from '@/lib/notagateway/status'
+import { ehFinal, ehRecusada, podeDescartarTentativa } from '@/lib/notagateway/status'
 import { moeda } from '@/lib/moeda'
-import { consultarDevolucaoAction, previsualizarDevolucaoAction, transmitirDevolucaoAction, type DevolucaoResumo, type PreviaDevolucao } from '../devolucao-actions'
+import { consultarDevolucaoAction, descartarDevolucaoAction, previsualizarDevolucaoAction, transmitirDevolucaoAction, type DevolucaoResumo, type PreviaDevolucao } from '../devolucao-actions'
 import type { NotaResumo } from '../nfe-propria-actions'
 
 /** A última devolução da NF, a que a tela mostra (a tentativa mais nova). */
@@ -28,6 +28,7 @@ export function DevolucaoNfDialog({ nota, onFechar }: { nota: NotaResumo; onFech
   const [envioIncerto, setEnvioIncerto] = useState(false)
   // Consultar e descartar travam a janela como o envio: Escape e Voltar esperam a resposta da Nota Gateway.
   const [agindo, setAgindo] = useState<'consultar' | 'descartar' | null>(null)
+  const [confirmarDescarte, setConfirmarDescarte] = useState(false)
 
   useEffect(() => {
     let ativo = true
@@ -47,6 +48,24 @@ export function DevolucaoNfDialog({ nota, onFechar }: { nota: NotaResumo; onFech
   const ocupado = enviando || agindo !== null
 
   const fechar = () => onFechar(resultado?.status === 'Autorizada')
+  // Só a tentativa presa em Enviando há 15 min ou mais: a regra é a do servidor (devolucao-actions.ts, descartarDevolucaoAction).
+  const podeDescartar = !!ultima && podeDescartarTentativa({ status: ultima.status, criadoEm: ultima.enviandoDesde }, new Date())
+
+  async function descartar() {
+    if (!ultima) return
+    setErros({})
+    setAgindo('descartar')
+    try {
+      const r = await descartarDevolucaoAction(ultima.id)
+      if (r.devolucao) setResultado(r.devolucao)
+      if (!r.ok) setErros({ geral: r.error })
+    } catch {
+      setErros({ geral: 'Não deu para descartar agora. Consulte a devolução e tente de novo.' })
+    } finally {
+      setAgindo(null)
+      setConfirmarDescarte(false)
+    }
+  }
 
   async function consultar() {
     if (!ultima) return
@@ -146,11 +165,31 @@ export function DevolucaoNfDialog({ nota, onFechar }: { nota: NotaResumo; onFech
             {andamento && (
               <div className="space-y-2 rounded-md border border-border bg-muted p-3 text-sm text-foreground">
                 <p>A Nota Gateway ainda não respondeu. Não transmita de novo: a devolução segue em andamento.</p>
-                <div className="flex justify-end">
-                  <Button variant="outline" size="sm" onClick={consultar} disabled={ocupado} className="h-11 gap-1 sm:h-8">
-                    <RefreshCw size={13} /> Consultar
-                  </Button>
-                </div>
+                {confirmarDescarte ? (
+                  <div className="space-y-2 rounded-md border border-input bg-card p-3">
+                    <p className="text-xs text-foreground">
+                      O MOVA consulta a Nota Gateway antes. Se ela não tiver esta devolução, a tentativa é descartada e dá para transmitir de novo.
+                      Se tiver, nada é descartado e o status dela é atualizado.
+                    </p>
+                    <div className="flex justify-end gap-2">
+                      <Button variant="outline" size="sm" onClick={() => setConfirmarDescarte(false)} disabled={ocupado} className="h-11 sm:h-8">Manter tentativa</Button>
+                      <Button variant="destructive" size="sm" onClick={descartar} disabled={ocupado} className="h-11 gap-1 sm:h-8">
+                        <Trash2 size={13} /> Descartar tentativa
+                      </Button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap justify-end gap-2">
+                    {podeDescartar && (
+                      <Button variant="outline" size="sm" onClick={() => setConfirmarDescarte(true)} disabled={ocupado} className="h-11 gap-1 sm:h-8">
+                        <Trash2 size={13} /> Descartar tentativa
+                      </Button>
+                    )}
+                    <Button variant="outline" size="sm" onClick={consultar} disabled={ocupado} className="h-11 gap-1 sm:h-8">
+                      <RefreshCw size={13} /> Consultar
+                    </Button>
+                  </div>
+                )}
               </div>
             )}
             {bloqueio && !autorizada && <p className="rounded-md border border-border bg-muted p-3 text-sm text-foreground">{bloqueio}</p>}

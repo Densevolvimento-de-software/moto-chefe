@@ -261,3 +261,21 @@ test('andamento: Consultar que volta recusada mostra a recusa, oferece corrigir 
   assert.ok(botao('Corrigir e transmitir de novo'))
   assert.equal(botao('Descartar tentativa'), undefined)
 })
+
+const ha20Minutos = new Date(Date.now() - 20 * 60 * 1000).toISOString()
+const haUmMinuto = new Date(Date.now() - 60 * 1000).toISOString()
+
+test('Enviando há mais de 15 min: descartar pede confirmação, e só a confirmação manda o id à action', async () => {
+  descarte = async () => ({ ok: true, devolucao: devolucao({ status: 'Descartada' }) })
+  const { clique } = await abrir(previaDaNota({ devolucoes: [devolucao({ status: 'Enviando', enviandoDesde: ha20Minutos })] }))
+  await clique('Descartar tentativa')
+  assert.deepEqual(chamadas.descartar, [], 'antes da confirmação, nada é descartado')
+  await clique('Descartar tentativa')
+  assert.deepEqual(chamadas.descartar, [['dev-1']])
+})
+
+test('Enviando há menos de 15 min: sem descartar, só Consultar', async () => {
+  await abrir(previaDaNota({ devolucoes: [devolucao({ status: 'Enviando', enviandoDesde: haUmMinuto })] }))
+  assert.equal(botao('Descartar tentativa'), undefined)
+  assert.ok(botao('Consultar'))
+})
