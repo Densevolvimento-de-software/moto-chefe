@@ -6,6 +6,7 @@ import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
+import { formatarCpfCnpj } from '@/lib/documento'
 import { cnpjDeTeste, idDoInsert, semearContaBase, semearContaVazia, semearGrupo, semearLoja, semearModelo } from '@/test/semear-conta'
 
 const url = process.env.TEST_DATABASE_URL
@@ -30,7 +31,6 @@ const PREFIXO = 'GC626'
 const DIGITOS_A = cnpjDeTeste()
 const DIGITOS_B = cnpjDeTeste()
 const DIGITOS_C = cnpjDeTeste()
-const mascarado = (d: string) => `${d.slice(0, 2)}.${d.slice(2, 5)}.${d.slice(5, 8)}/${d.slice(8, 12)}-${d.slice(12)}`
 
 class Desfazer extends Error {}
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0]
@@ -60,7 +60,7 @@ async function semearMoto(tx: Tx, lojaId: string, modeloId: string, grupoEntrada
 test('grupo novo nasce com 1 CNPJ do grupo: só dígitos e os dados do cadastro', () => emTransacaoDesfeita(async tx => {
   const contaId = await semearContaVazia(tx, { prefixo: PREFIXO, nome: 'Cadastro' })
   const grupoId = await idDoInsert(tx, sql`insert into grupos (nome, cnpj, conta_id, razao_social, endereco_sede, cidade_sede, comarca_foro, email_contador)
-    values ('G', ${mascarado(DIGITOS_A)}, ${contaId}, 'Razão', 'Rua 1', 'Cidade', 'Comarca', 'contador@teste.invalid') returning id`)
+    values ('G', ${formatarCpfCnpj(DIGITOS_A)}, ${contaId}, 'Razão', 'Rua 1', 'Cidade', 'Comarca', 'contador@teste.invalid') returning id`)
   const [linha] = await linhas(tx, sql`select cnpj, razao_social, endereco_sede, cidade_sede, comarca_foro, email_contador, ativo
     from cnpjs_grupo where grupo_id = ${grupoId}`)
   assert.deepEqual(linha, {
@@ -71,7 +71,7 @@ test('grupo novo nasce com 1 CNPJ do grupo: só dígitos e os dados do cadastro'
 
 test('editar CNPJ, razão, sede, comarca, e-mail e situação do grupo, num UPDATE, acompanha a linha do CNPJ do grupo', () => emTransacaoDesfeita(async tx => {
   const base = await semearContaBase(tx, { prefixo: PREFIXO, nome: 'Edita', cnpj: DIGITOS_A })
-  await tx.execute(sql`update grupos set cnpj = ${mascarado(DIGITOS_B)}, razao_social = 'Nova', endereco_sede = 'Rua 2',
+  await tx.execute(sql`update grupos set cnpj = ${formatarCpfCnpj(DIGITOS_B)}, razao_social = 'Nova', endereco_sede = 'Rua 2',
     cidade_sede = 'Nova Cidade', comarca_foro = 'Nova Comarca', email_contador = 'novo@teste.invalid', ativo = false
     where id = ${base.grupoId}`)
   const [linha] = await linhas(tx, sql`select cnpj, razao_social, endereco_sede, cidade_sede, comarca_foro, email_contador, ativo
@@ -200,7 +200,7 @@ test('insert em cnpjs_grupo com CNPJ de grupo de outra Conta é recusado do mesm
 test('criar grupo com CNPJ de outro grupo: o gatilho recusa, e nem o grupo nem a linha do CNPJ entram', () => emTransacaoDesfeita(async tx => {
   const base = await semearContaBase(tx, { prefixo: PREFIXO, nome: 'Criar', cnpj: DIGITOS_A })
   const nome = `${PREFIXO} Criar nova`
-  await recusado(tx, sp => sp.execute(sql`insert into grupos (nome, cnpj, conta_id) values (${nome}, ${mascarado(DIGITOS_A)}, ${base.contaId})`),
+  await recusado(tx, sp => sp.execute(sql`insert into grupos (nome, cnpj, conta_id) values (${nome}, ${formatarCpfCnpj(DIGITOS_A)}, ${base.contaId})`),
     { codigo: '23505', constraint: 'cnpjs_grupo_cnpj_unico' })
   assert.equal((await linhas(tx, sql`select count(*)::int as n from grupos where nome = ${nome}`))[0].n, 0)
   assert.equal(await quantosComCnpj(tx, DIGITOS_A), 1)
@@ -209,7 +209,7 @@ test('criar grupo com CNPJ de outro grupo: o gatilho recusa, e nem o grupo nem a
 test('editar grupo para CNPJ de outro grupo: o banco recusa, e o CNPJ antigo segue em grupos e em cnpjs_grupo', () => emTransacaoDesfeita(async tx => {
   const base = await semearContaBase(tx, { prefixo: PREFIXO, nome: 'Trocar', cnpj: DIGITOS_A })
   await semearGrupo(tx, base.contaId, { prefixo: PREFIXO, nome: 'Trocar2', cnpj: DIGITOS_B })
-  await recusado(tx, sp => sp.execute(sql`update grupos set cnpj = ${mascarado(DIGITOS_B)} where id = ${base.grupoId}`),
+  await recusado(tx, sp => sp.execute(sql`update grupos set cnpj = ${formatarCpfCnpj(DIGITOS_B)} where id = ${base.grupoId}`),
     { codigo: '23505', constraint: 'cnpjs_grupo_cnpj_unico' })
   assert.deepEqual(await linhas(tx, sql`select g.cnpj as grupo, c.cnpj as linha from grupos g
     join cnpjs_grupo c on c.grupo_id = g.id where g.id = ${base.grupoId}`), [{ grupo: DIGITOS_A, linha: DIGITOS_A }])
@@ -217,13 +217,13 @@ test('editar grupo para CNPJ de outro grupo: o banco recusa, e o CNPJ antigo seg
 
 test('editar grupo mantendo o próprio CNPJ não conflita com a própria linha', () => emTransacaoDesfeita(async tx => {
   const base = await semearContaBase(tx, { prefixo: PREFIXO, nome: 'Propria', cnpj: DIGITOS_A })
-  await tx.execute(sql`update grupos set nome = ${`${PREFIXO} renomeado`}, cnpj = ${mascarado(DIGITOS_A)} where id = ${base.grupoId}`)
+  await tx.execute(sql`update grupos set nome = ${`${PREFIXO} renomeado`}, cnpj = ${formatarCpfCnpj(DIGITOS_A)} where id = ${base.grupoId}`)
   assert.equal(await quantosComCnpj(tx, DIGITOS_A), 1)
 }))
 
 test('CNPJ com pontuação igual ao de outro grupo é recusado: o espelho grava só os dígitos', () => emTransacaoDesfeita(async tx => {
   const base = await semearContaBase(tx, { prefixo: PREFIXO, nome: 'Pontuado', cnpj: DIGITOS_A })
-  await recusado(tx, sp => semearGrupo(sp, base.contaId, { prefixo: PREFIXO, nome: 'Pontuado2', cnpj: mascarado(DIGITOS_A) }),
+  await recusado(tx, sp => semearGrupo(sp, base.contaId, { prefixo: PREFIXO, nome: 'Pontuado2', cnpj: formatarCpfCnpj(DIGITOS_A) }),
     { codigo: '23505', constraint: 'cnpjs_grupo_cnpj_unico' })
 }))
 
