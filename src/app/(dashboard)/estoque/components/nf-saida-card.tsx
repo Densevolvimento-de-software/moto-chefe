@@ -316,7 +316,13 @@ export function NfSaidaCard({ nota, onAtualizada, podeAdministrar, papel }: Prop
       </div>
       {podeDevolverNf(papel) && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-muted p-3">
-          {devolucao.ok ? (
+          {/* A devolução viva já trava o cancelamento (frase acima); o diálogo abre na situação dela, sem pedir outra. */}
+          {nota.devolucaoViva ? (
+            <>
+              <p className="text-xs text-foreground">Esta NF já tem devolução.</p>
+              <Button variant="outline" size="sm" onClick={() => setDevolvendo(true)} className="h-11 gap-1 sm:h-7"><Undo2 size={13} /> Ver devolução</Button>
+            </>
+          ) : devolucao.ok ? (
             <>
               <p className="text-xs text-foreground">Para desfazer a venda, peça a devolução.</p>
               <Button variant="outline" size="sm" onClick={() => setDevolvendo(true)} className="h-11 gap-1 sm:h-7"><Undo2 size={13} /> Devolver NF</Button>

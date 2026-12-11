@@ -116,6 +116,13 @@ test('devolução: NF cancelada e NF sem chave de acesso mostram a frase do serv
   assert.doesNotMatch(semChave, /Devolver NF/)
 })
 
+test('devolução viva na NF: o cartão não pede outra devolução e oferece ver a que existe', () => {
+  const texto = cartaoDe('aux_adm', notaDeProducao({ devolucaoViva: true }))
+  assert.doesNotMatch(texto, /peça a devolução/)
+  assert.doesNotMatch(texto, /Devolver NF/)
+  assert.match(texto, /Ver devolução/)
+})
+
 // Devolução na tela: o cartão avisa a NF só quando a devolução foi autorizada nesta janela (#711 D4).
 const montados: (() => Promise<void>)[] = []
 afterEach(async () => { for (const d of montados.splice(0)) await d() })
