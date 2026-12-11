@@ -36,7 +36,7 @@ const MOTIVOS = ['Cliente desistiu', 'Financiamento negado', 'Lançada errada', 
 
 type Conferencia =
   | { estado: 'conferindo' }
-  | { estado: 'livre'; liberada: DevolucaoLiberada | null }
+  | { estado: 'livre'; devolucaoQueLibera: DevolucaoLiberada | null }
   | { estado: 'travada'; trava: string }
   | { estado: 'falhou'; erro: string }
 
@@ -49,8 +49,8 @@ export function CancelarVendaButton({ vendaId, descricao, valorRecebido = 0, not
 
   const temRecebimento = valorRecebido > 0.005
   // A NF devolvida Autorizada que libera a venda (#713): a linha nova, e o aviso do Bling sai só quando a NF da venda é ela.
-  const liberada = conferencia.estado === 'livre' ? conferencia.liberada : null
-  const nfEhDevolvida = nfDaVendaEhDevolvida(notaFiscalSaida ?? null, liberada && { nota: { numero: liberada.notaNumero } })
+  const devolucaoQueLibera = conferencia.estado === 'livre' ? conferencia.devolucaoQueLibera : null
+  const nfEhDevolvida = nfDaVendaEhDevolvida(notaFiscalSaida ?? null, devolucaoQueLibera && { nota: { numero: devolucaoQueLibera.notaNumero } })
   const fechar = () => { if (!loading) setOpen(false) }
   const detalhe = motivo.trim()
   // Sem opção marcada, o texto livre precisa dizer alguma coisa de verdade.
@@ -63,7 +63,7 @@ export function CancelarVendaButton({ vendaId, descricao, valorRecebido = 0, not
     setConferencia({ estado: 'conferindo' })
     try {
       const t = await travaDoCancelamentoDaVendaAction(vendaId)
-      setConferencia(!t.ok ? { estado: 'falhou', erro: t.error } : t.trava ? { estado: 'travada', trava: t.trava } : { estado: 'livre', liberada: t.liberada })
+      setConferencia(!t.ok ? { estado: 'falhou', erro: t.error } : t.trava ? { estado: 'travada', trava: t.trava } : { estado: 'livre', devolucaoQueLibera: t.devolucaoQueLibera })
     } catch {
       setConferencia({ estado: 'falhou', erro: 'sem resposta do servidor' })
     }
@@ -148,9 +148,9 @@ export function CancelarVendaButton({ vendaId, descricao, valorRecebido = 0, not
               </div>
             )}
 
-            {liberada && (
+            {devolucaoQueLibera && (
               <div className="border-l-2 border-l-primary pl-3 text-sm">
-                <p className="font-medium">{`A NF ${liberada.notaNumero ?? '?'} foi devolvida pela NF ${liberada.devolucaoNumero ?? '?'}: a venda pode ser cancelada`}</p>
+                <p className="font-medium">{`A NF ${devolucaoQueLibera.notaNumero ?? '?'} foi devolvida pela NF ${devolucaoQueLibera.devolucaoNumero ?? '?'}: a venda pode ser cancelada`}</p>
               </div>
             )}
 

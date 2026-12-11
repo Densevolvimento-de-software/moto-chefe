@@ -9,8 +9,8 @@ import type { DevolucaoLiberada } from '../nfe-propria-actions'
 const { desmontar: desmontarDom } = montarDom()
 after(desmontarDom)
 
-type Conferencia = { ok: true; trava: string | null; liberada: DevolucaoLiberada | null } | { ok: false; error: string }
-const LIVRE: Conferencia = { ok: true, trava: null, liberada: null }
+type Conferencia = { ok: true; trava: string | null; devolucaoQueLibera: DevolucaoLiberada | null } | { ok: false; error: string }
+const LIVRE: Conferencia = { ok: true, trava: null, devolucaoQueLibera: null }
 const DEVOLVIDA = { notaNumero: '1234', devolucaoNumero: '1250' }
 const ORIENTACAO_EM_ANDAMENTO = 'A devolução da NF 1234 está em andamento. Consulte a devolução; quando ela for autorizada, cancele a venda.'
 const AVISO_BLING = 'precisa ser feito no Bling'
@@ -41,7 +41,7 @@ async function abrir(notaFiscalSaida: string | null) {
 }
 
 test('devolução Autorizada libera: a linha da devolução aparece, sem o aviso do Bling para a NF do MOVA, e o botão envia o cancelamento com o motivo', async () => {
-  conferencia = { ok: true, trava: null, liberada: DEVOLVIDA }
+  conferencia = { ok: true, trava: null, devolucaoQueLibera: DEVOLVIDA }
   const tela = await abrir('1234')
 
   assert.ok(textoDaTela().includes(LINHA_DEVOLVIDA))
@@ -52,7 +52,7 @@ test('devolução Autorizada libera: a linha da devolução aparece, sem o aviso
 })
 
 test('devolução Autorizada com NF do Bling na venda: a linha da devolução e o aviso do Bling aparecem juntos', async () => {
-  conferencia = { ok: true, trava: null, liberada: DEVOLVIDA }
+  conferencia = { ok: true, trava: null, devolucaoQueLibera: DEVOLVIDA }
   await abrir('9999')
 
   assert.ok(textoDaTela().includes(LINHA_DEVOLVIDA))
@@ -60,7 +60,7 @@ test('devolução Autorizada com NF do Bling na venda: a linha da devolução e 
 })
 
 test('devolução em andamento: a orientação aparece no lugar do botão Cancelar venda', async () => {
-  conferencia = { ok: true, trava: ORIENTACAO_EM_ANDAMENTO, liberada: null }
+  conferencia = { ok: true, trava: ORIENTACAO_EM_ANDAMENTO, devolucaoQueLibera: null }
   await abrir('1234')
 
   assert.ok(textoDaTela().includes(ORIENTACAO_EM_ANDAMENTO))

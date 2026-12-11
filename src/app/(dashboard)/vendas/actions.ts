@@ -981,9 +981,9 @@ export async function cancelarVendaCompletaAction(vendaId: string, motivo: strin
     // venda a deixaria órfã e viva. Com a linha da venda travada, a emissão
     // espera e falha na chave; a que chegou antes aparece na conferência abaixo.
     const [travada] = await tx.select({ notaFiscalSaida: vendas.notaFiscalSaida }).from(vendas).where(eq(vendas.id, vendaId)).for('update')
-    // A mesma regra da tela e da action (#713). A liberação é a que a conferência acima leu (`t.ligada`), sem nova leitura.
+    // A mesma regra da tela e da action (#713). A liberação é a que a conferência acima leu (`t.liberacaoGradualLigada`), sem nova leitura.
     const notasTx = await notasDaVendaParaTrava(tx, vendaId)
-    const devolucoesTx = await devolucoesDaTravaDaVenda(tx, usuario, notasTx.map(n => n.id), t.ligada)
+    const devolucoesTx = await devolucoesDaTravaDaVenda(tx, usuario, notasTx.map(n => n.id), t.liberacaoGradualLigada)
     if (travaDoCancelamentoDaVenda(notasTx, new Date(), devolucoesTx)) return null
     const liberadora = devolucaoLiberadora(notasTx, devolucoesTx)
     // Um "Confirmar NF" entre a conferência e aqui também trava o aux_adm (#191); a NF devolvida que liberou a venda não trava (#713).

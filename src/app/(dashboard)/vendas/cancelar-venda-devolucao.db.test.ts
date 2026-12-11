@@ -147,7 +147,7 @@ test('chave ligada, NF viva autorizada e sem devolução: o Cancelar venda segue
 
     const t = await nfe.travaDoCancelamentoDaVendaAction(v.id)
     assert.ok(t.ok, quem)
-    assert.equal(t.liberada, null, quem)
+    assert.equal(t.devolucaoQueLibera, null, quem)
     assert.equal(t.trava?.startsWith(TRAVA_DA_NF_ANTIGA), true, quem)
     const r = await actions.cancelarVendaCompletaAction(v.id, 'Teste')
     assert.ok(!r.ok && r.error.startsWith(TRAVA_DA_NF_ANTIGA), quem)
@@ -258,18 +258,18 @@ test('liberação desligada: venda com devolução Autorizada segue travada com 
 
     const t = await nfe.travaDoCancelamentoDaVendaAction(v.id)
     assert.ok(t.ok, quem)
-    assert.equal(t.ligada, false, quem)
-    assert.equal(t.liberada, null, quem)
+    assert.equal(t.liberacaoGradualLigada, false, quem)
+    assert.equal(t.devolucaoQueLibera, null, quem)
     assert.equal(t.trava?.startsWith(TRAVA_DA_NF_ANTIGA), true, quem)
     const recusada = await actions.cancelarVendaCompletaAction(v.id, 'Teste')
     assert.equal(recusada.ok ? '' : recusada.error.startsWith(TRAVA_DA_NF_ANTIGA), true, quem)
     assert.equal(await vendaExiste(v.id), true, quem)
 
     await ligarLiberacao(db, CHAVE, 'todos')
-    const liberada = await nfe.travaDoCancelamentoDaVendaAction(v.id)
-    assert.ok(liberada.ok, quem)
-    assert.equal(liberada.ligada, true, quem)
-    assert.equal(liberada.trava, null, quem)
+    const comLiberacao = await nfe.travaDoCancelamentoDaVendaAction(v.id)
+    assert.ok(comLiberacao.ok, quem)
+    assert.equal(comLiberacao.liberacaoGradualLigada, true, quem)
+    assert.equal(comLiberacao.trava, null, quem)
     assert.equal((await actions.cancelarVendaCompletaAction(v.id, 'Teste')).ok, true, quem)
     assert.equal(await vendaExiste(v.id), false, quem)
   }

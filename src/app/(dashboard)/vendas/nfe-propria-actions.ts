@@ -961,18 +961,18 @@ export type DevolucaoLiberada = { notaNumero: string | null; devolucaoNumero: st
 
 /**
  * A orientação da trava do "Cancelar venda" (ADR-0014 e, para o aux_adm, #191), ou null se a venda pode ser cancelada.
- * `liberada` vem com a NF devolvida Autorizada que libera a venda (#713), para a tela dizer por quê.
- * `ligada` é a liberação lida agora: o cancelamento recebe esse valor, em vez de lê-la de novo.
+ * `devolucaoQueLibera` vem com a NF de devolução Autorizada que libera a venda (#713), para a tela dizer por quê.
+ * `liberacaoGradualLigada` é a liberação lida agora: o cancelamento recebe esse valor, em vez de lê-la de novo.
  */
-export async function travaDoCancelamentoDaVendaAction(vendaId: string): Promise<{ ok: true; trava: string | null; liberada: DevolucaoLiberada | null; ligada: boolean } | { ok: false; error: string }> {
+export async function travaDoCancelamentoDaVendaAction(vendaId: string): Promise<{ ok: true; trava: string | null; devolucaoQueLibera: DevolucaoLiberada | null; liberacaoGradualLigada: boolean } | { ok: false; error: string }> {
   let papel: string | null = null
   try {
     const usuario = await exigirPapel('consultar')
     papel = usuario.papel
     const venda = await exigirGrupoDaVenda(vendaId, usuario)
-    const ligada = await liberadaParaLoja(CHAVE_CANCELAR_VENDA_DEVOLVIDA, venda.lojaId)
+    const liberacaoGradualLigada = await liberadaParaLoja(CHAVE_CANCELAR_VENDA_DEVOLVIDA, venda.lojaId)
     let notas = await notasDaVenda(vendaId)
-    const devolucoes = await devolucoesDaTravaDaVenda(db, usuario, notas.map(n => n.id), ligada)
+    const devolucoes = await devolucoesDaTravaDaVenda(db, usuario, notas.map(n => n.id), liberacaoGradualLigada)
     let r = travaDoCancelamentoDaVenda(notas, new Date(), devolucoes)
     if (r?.trava === 'sem_data') {
       // Sem a data de autorização, o prazo não se calcula: a consulta traz e grava. Nota de outra Conta não passa daqui (#536).
@@ -990,7 +990,7 @@ export async function travaDoCancelamentoDaVendaAction(vendaId: string): Promise
     const trava = travada
       ? (daConta.some(n => n.id === travada.nota.id) ? ORIENTACAO_CANCELAR_VENDA[travada.trava](travada.nota) : mensagemVendaComNf(null))
       : travaDoPapel(usuario.papel, venda.notaFiscalSaida, numeroDaConta, nfDaVendaEhDevolvida(venda.notaFiscalSaida, liberadora))
-    return { ok: true, trava, liberada: liberadora && { notaNumero: liberadora.nota.numero, devolucaoNumero: liberadora.devolucao.numero }, ligada }
+    return { ok: true, trava, devolucaoQueLibera: liberadora && { notaNumero: liberadora.nota.numero, devolucaoNumero: liberadora.devolucao.numero }, liberacaoGradualLigada }
   } catch (err) {
     return { ok: false, error: erroParaTela(err, papel) }
   }
