@@ -302,7 +302,8 @@ função para todos por alguns minutos, com o código antigo ainda no ar.
   grupo da loja da venda, a venda cuja NF do MOVA tem devolução Autorizada pode ser
   cancelada, inclusive pelo `aux_adm` (adendo ao ADR-0014, #713).
   Para o `aux_adm`, também recusa venda com número de NF preenchido (Bling ou
-  "Confirmar NF"; adendo ao ADR-0014, #191). E CPF/CNPJ inválido do comprador bloqueia
+  "Confirmar NF"; adendo ao ADR-0014, #191), exceto a NF do MOVA devolvida com a
+  liberação ligada (#713). E CPF/CNPJ inválido do comprador bloqueia
   venda, reserva e demanda (ADR-0015).
   Também bloqueiam CPF/CNPJ com dígito errado digitado no balcão a venda de peças e
   a OS (inclusive agendamento → OS); documento que não mudou em registro antigo não
