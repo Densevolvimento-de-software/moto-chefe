@@ -60,6 +60,16 @@ test('sessão expirada: a disponibilidade da NF própria redireciona ao login', 
   await redirecionaPara(nfePropria.nfePropriaDisponivelAction(randomUUID()), '/login')
 })
 
+test('sessão expirada: a emissão da NF de saída redireciona ao login', async () => {
+  logadoComo = null
+  await redirecionaPara(nfePropria.transmitirNfePropriaAction(randomUUID()), '/login')
+})
+
+test('sessão expirada: o cancelamento da NF de saída redireciona ao login', async () => {
+  logadoComo = null
+  await redirecionaPara(nfePropria.cancelarNfePropriaAction(randomUUID(), 'motivo do cancelamento de teste'), '/login')
+})
+
 test('conta desativada: a consulta de devolução redireciona à tela de conta desativada', async () => {
   logadoComo = desativadoId
   await redirecionaPara(devolucao.consultarDevolucaoAction(randomUUID()), '/conta-desativada')
