@@ -64,7 +64,7 @@ async function socioDaConta(c: Conta): Promise<Usuario> {
 }
 
 /** Venda com NF de produção (`notaStatus`) e, se vier, uma NF de devolução da nota com `devolucaoStatus`. */
-async function semearVenda(c: Conta, o: { notaStatus?: string; devolucaoStatus?: string | null; notaFiscalSaida?: string | null; ambiente?: string } = {}) {
+async function semearVenda(c: Conta, o: { notaStatus?: string; devolucaoStatus?: string | null; devolucaoNumero?: string | null; notaFiscalSaida?: string | null; ambiente?: string } = {}) {
   const sufixo = randomUUID()
   const modeloId = await idDe(sql`insert into modelos (marca, modelo, categoria, potencia_w, motor, velocidade_max)
     values ('M', ${'CV713 ' + sufixo}, 'autopropelido', '1000', 'hub', '32') returning id`)
@@ -77,7 +77,7 @@ async function semearVenda(c: Conta, o: { notaStatus?: string; devolucaoStatus?:
     values (${venda.id}, ${venda.numero}, ${c.grupoId}, ${randomUUID()}, ${o.ambiente ?? 'Producao'}, ${o.notaStatus ?? 'Autorizada'}, '1234', '1', '{}'::jsonb, now() - interval '1 hour') returning id`)
   const devolucaoId = o.devolucaoStatus
     ? await idDe(sql`insert into notas_fiscais_devolucao (nota_original_id, grupo_id, venda_id, venda_numero, cliente_nome, id_externo, ambiente, status, numero, motivo, payload)
-      values (${notaId}, ${c.grupoId}, ${venda.id}, ${venda.numero}, 'Cliente sintético', ${randomUUID()}, 'Producao', ${o.devolucaoStatus}, '1250', 'devolução do cliente', '{}'::jsonb) returning id`)
+      values (${notaId}, ${c.grupoId}, ${venda.id}, ${venda.numero}, 'Cliente sintético', ${randomUUID()}, 'Producao', ${o.devolucaoStatus}, ${o.devolucaoNumero === undefined ? '1250' : o.devolucaoNumero}, 'devolução do cliente', '{}'::jsonb) returning id`)
     : null
   return { id: venda.id as string, numero: venda.numero as number, motoId, pedidoId, notaId, devolucaoId }
 }
@@ -215,6 +215,18 @@ test('histórico da moto e log venda_cancelada citam a NF devolvida e a NF de de
   const [log] = await execRows(sql`select detalhe from log_acoes where tipo = 'venda_cancelada' and detalhe->>'vendaId' = ${v.id}`)
   assert.equal(log.detalhe.nfVenda, '1234')
   assert.equal(log.detalhe.nfDevolucao, '1250')
+})
+
+test('devolução Autorizada sem número: a frase da NF devolvida sai com "?", nunca "NF null", no histórico (#713)', async () => {
+  await ligarLiberacao(db, CHAVE, 'todos')
+  const c = await semearConta()
+  const v = await semearVenda(c, { devolucaoStatus: 'Autorizada', devolucaoNumero: null, notaFiscalSaida: '1234' })
+  usuario = c.operador
+
+  assert.equal((await actions.cancelarVendaCompletaAction(v.id, 'Cliente desistiu')).ok, true)
+
+  const [historico] = await execRows(sql`select observacao from historico_estoque where moto_id = ${v.motoId}`)
+  assert.match(historico.observacao, / — NF 1234 devolvida pela NF \? — /)
 })
 
 test('vendedor não cancela venda com devolução Autorizada: frase de permissão, nada apagado (#713 C1)', async () => {

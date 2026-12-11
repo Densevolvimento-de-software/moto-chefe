@@ -1008,7 +1008,7 @@ export async function cancelarVendaCompletaAction(vendaId: string, motivo: strin
     const assinaturas = desvinculados.documentosAssinados > 0
       ? ` — ${desvinculados.documentosAssinados} documento(s) ASSINADO(S) removido(s) com a venda`
       : ''
-    const devolvida = liberadora ? ` — NF ${liberadora.nota.numero} devolvida pela NF ${liberadora.devolucao.numero}` : ''
+    const devolvida = liberadora ? ` — NF ${liberadora.nota.numero ?? '?'} devolvida pela NF ${liberadora.devolucao.numero ?? '?'}` : ''
     await tx.insert(historicoEstoque).values({
       motoId: vendaRecord.motoId,
       lojaDestinoId: vendaRecord.lojaId,
