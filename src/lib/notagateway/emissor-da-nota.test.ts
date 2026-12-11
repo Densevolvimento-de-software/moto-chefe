@@ -23,3 +23,7 @@ test('grupo da nota sem config: recusa com o aviso de quem pode configurar, sem 
   await assert.rejects(configDaNotaExistente('loja', emissor, async () => null, 'Peça à administração'), /NF anterior por outro CNPJ.* Peça à administração$/)
   await assert.rejects(configDaNotaExistente('loja', emissor, async () => null, ADMIN), /NF anterior por outro CNPJ.* Veja Admin → Notas fiscais$/)
 })
+
+test('NF anterior por outro CNPJ sem configuração: a frase de consultar a nota vai à tela', async () => {
+  await assert.rejects(configDaNotaExistente('outro', emissor, async () => null, ADMIN), /Esta venda tem uma NF anterior por outro CNPJ da Conta, sem emissão configurada para consultá-la\. Veja Admin/)
+})

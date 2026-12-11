@@ -332,3 +332,11 @@ test('difalDaVenda: só a interestadual a não contribuinte exige e devolve o DI
   assert.deepEqual(difalDaVenda(interna, REGRA_DIFAL, entrada, complemento), { ok: true })
   assert.deepEqual(difalDaVenda(interna, REGRA_DIFAL, undefined, complemento), { ok: true })
 })
+
+test('NCM vazio na ficha: a montagem recusa com a frase da ficha, que a tela mostra', () => {
+  assert.throws(() => montarNfeVendaMoto({ ...VENDA, moto: { ...VENDA.moto, ncm: '' } }, REGRA), /Moto sem ficha fiscal \(NCM\) — confira a nota de entrada antes de emitir/)
+})
+
+test('pagamentos que não fecham com o valor: a montagem recusa com a soma, que a tela mostra', () => {
+  assert.throws(() => montarNfeVendaMoto({ ...VENDA, pagamentos: [{ tipo: 'PagamentoInstantaneoPix', valor: 100 }] }, REGRA), /A soma dos pagamentos \(100\.00\) não fecha com o valor da venda \(8725\.85\)/)
+})
