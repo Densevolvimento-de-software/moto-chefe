@@ -359,7 +359,12 @@ const GENERICA = 'Não foi possível concluir. Tente de novo.'
 test('conferência do cancelar venda com erro inesperado (sessão sem usuário): a tela recebe a frase genérica, e a causa vai ao log (#728)', async () => {
   usuario = null as unknown as Usuario
   const erros = capturarErros()
-  const t = await nfe.travaDoCancelamentoDaVendaAction(randomUUID())
-  assert.deepEqual(t, { ok: false, error: GENERICA })
-  assert.ok(erros.some(args => args.some(a => String(a).includes("reading 'papel'"))), 'a causa vai ao log')
+  try {
+    const t = await nfe.travaDoCancelamentoDaVendaAction(randomUUID())
+    assert.deepEqual(t, { ok: false, error: GENERICA })
+    assert.ok(erros.some(args => args.some(a => String(a).includes("reading 'papel'"))), 'a causa vai ao log')
+  } finally {
+    // O console.error mockado por capturarErros() volta ao normal; sem isto o resto do arquivo fica mudo.
+    mock.restoreAll()
+  }
 })
