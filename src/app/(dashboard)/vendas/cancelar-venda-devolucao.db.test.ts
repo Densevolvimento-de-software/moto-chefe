@@ -83,10 +83,13 @@ async function semearVenda(c: Conta, o: { notaStatus?: string; devolucaoStatus?:
 }
 
 const vendaExiste = async (id: string) => (await execRows(sql`select 1 from vendas where id = ${id}`)).length === 1
+const estadoDaVenda = (v: Awaited<ReturnType<typeof semearVenda>>) => execRows(sql`select m.status as moto, m.disponibilidade, p.status as pedido, n.venda_id as nota_venda
+  from motos m join pedidos_venda p on p.id = ${v.pedidoId} join notas_fiscais_saida n on n.id = ${v.notaId} where m.id = ${v.motoId}`)
 const DEVOLVIDA_NA_TRAVA = 'A devolução da NF 1234 está em andamento. Consulte a devolução; quando ela for autorizada, cancele a venda.'
 const MENSAGEM_DO_PAPEL = 'Esta venda tem NF registrada. Cancelar venda com nota fiscal fica com os administradores; fale com o Cesar.'
 // A orientação de antes da #713 (ADR-0014): a NF de produção viva trava, mesmo com a devolução Autorizada.
 const TRAVA_DA_NF_ANTIGA = 'A NF 1234 está autorizada na SEFAZ. Cancele a NF antes'
+const ORIENTACAO_DE_EMISSAO = 'Há uma NF de saída em emissão para esta venda.'
 
 test('aux_adm cancela a venda com NF de produção autorizada e devolução Autorizada: moto volta, pedido cancelado, NFs ficam como histórico (#713 C1)', async () => {
   await ligarLiberacao(db, CHAVE, 'todos')
@@ -141,9 +144,7 @@ test('chave ligada, NF viva autorizada e sem devolução: o Cancelar venda segue
     const c = await semearConta()
     const v = await semearVenda(c, { notaFiscalSaida: '1234' })
     usuario = quem === 'aux_adm' ? c.operador : await socioDaConta(c)
-    const estado = () => execRows(sql`select m.status as moto, m.disponibilidade, p.status as pedido, n.venda_id as nota_venda
-      from motos m join pedidos_venda p on p.id = ${v.pedidoId} join notas_fiscais_saida n on n.id = ${v.notaId} where m.id = ${v.motoId}`)
-    const antes = await estado()
+    const antes = await estadoDaVenda(v)
 
     const t = await nfe.travaDoCancelamentoDaVendaAction(v.id)
     assert.ok(t.ok, quem)
@@ -152,7 +153,24 @@ test('chave ligada, NF viva autorizada e sem devolução: o Cancelar venda segue
     const r = await actions.cancelarVendaCompletaAction(v.id, 'Teste')
     assert.ok(!r.ok && r.error.startsWith(TRAVA_DA_NF_ANTIGA), quem)
     assert.equal(await vendaExiste(v.id), true, quem)
-    assert.deepEqual(await estado(), antes, quem)
+    assert.deepEqual(await estadoDaVenda(v), antes, quem)
+  }
+})
+
+test('chave ligada, NF de saída em emissão e sem devolução: o Cancelar venda segue recusado com a orientação de emissão; nada é apagado (#713)', async () => {
+  await ligarLiberacao(db, CHAVE, 'todos')
+  for (const notaStatus of ['Enviando', 'Processando']) {
+    const c = await semearConta()
+    const v = await semearVenda(c, { notaStatus, notaFiscalSaida: '1234' })
+    usuario = c.operador
+    const antes = await estadoDaVenda(v)
+
+    const t = await nfe.travaDoCancelamentoDaVendaAction(v.id)
+    assert.equal(t.ok && t.trava?.startsWith(ORIENTACAO_DE_EMISSAO), true, notaStatus)
+    const r = await actions.cancelarVendaCompletaAction(v.id, 'Teste')
+    assert.ok(!r.ok && r.error.startsWith(ORIENTACAO_DE_EMISSAO), notaStatus)
+    assert.equal(await vendaExiste(v.id), true, notaStatus)
+    assert.deepEqual(await estadoDaVenda(v), antes, notaStatus)
   }
 })
 
