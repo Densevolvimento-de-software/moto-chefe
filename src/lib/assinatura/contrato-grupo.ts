@@ -220,3 +220,9 @@ export function colarNoTexto(texto: string, ini: number, fim: number, colado: st
   const cursor = ini + antes.length + trecho.length
   return { texto: texto.slice(0, ini) + antes + trecho + depois + texto.slice(fim), cursor }
 }
+
+// Bike e patinete não têm contrato próprio: a venda usa o de autopropelido (#708).
+// Pura: a tela e o servidor decidem pela mesma função.
+export function categoriaDoContrato<C extends string>(categoria: C): C | 'autopropelido' {
+  return categoria === 'bike' || categoria === 'patinete' ? 'autopropelido' : categoria
+}
