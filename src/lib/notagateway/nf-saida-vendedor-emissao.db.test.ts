@@ -1624,8 +1624,8 @@ test('ambiente de produção fora do deploy na prévia: o vendedor recebe a fras
   assert.equal(rede.chamadas, 0)
 })
 
-// `montarEmissao` nunca responde "não configurada" com as faltas ditas antes: faltasParaEmitir e configNotaGateway
-// leem a mesma linha com o mesmo critério (token e empresa preenchidos). Aqui, a tela recebe a frase das faltas.
+// Sem configuração válida, a prévia mostra a frase das faltas (sem empresa): faltasParaEmitir barra antes de
+// configNotaGateway, e os dois usam o mesmo critério (token e empresa preenchidos).
 test('grupo sem configuração de emissão, ou com o token vazio: a prévia recebe a frase de "sem empresa", e nada sai', async () => {
   for (const apagar of [true, false]) {
     const f = await cenario()
