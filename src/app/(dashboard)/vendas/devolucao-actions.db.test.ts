@@ -88,7 +88,7 @@ async function cenario(payload?: unknown, ambienteDaNota: 'Homologacao' | 'Produ
 }
 
 type Rede = { posts: { id: string; [k: string]: any }[]; gets: string[]; enviados: Set<string>; opcoes: Opcoes }
-type Opcoes = { original: string; post: number; devolucao: string; postRejeita?: boolean; originalRejeita?: boolean }
+type Opcoes = { original: string; post: number; devolucao: string; postRejeita?: boolean; originalRejeita?: boolean; postCorpo?: string }
 
 /** Nota Gateway simulada no fetch: o POST guarda o corpo; a consulta da original e da devolução respondem o que `opcoes` disser. */
 function rede(c: Cenario, inicial: Partial<Opcoes> = {}): Rede {
@@ -101,6 +101,7 @@ function rede(c: Cenario, inicial: Partial<Opcoes> = {}): Rede {
       const corpo = JSON.parse(String(init?.body))
       r.posts.push(corpo)
       if (r.opcoes.postRejeita) throw new TypeError('fetch failed')
+      if (r.opcoes.post >= 400 && r.opcoes.postCorpo !== undefined) return new Response(r.opcoes.postCorpo, { status: r.opcoes.post })
       if (r.opcoes.post >= 400) return Response.json([{ codigo: 'GW1', mensagem: 'recusada no teste' }], { status: r.opcoes.post })
       r.enviados.add(corpo.id)
       return new Response(null, { status: r.opcoes.post })
@@ -263,6 +264,20 @@ test('POST 400 vira Negada com o motivo; o reenvio usa o mesmo id e a recusa ant
   assert.ok(reenvio, 'o motivo da recusa que o reenvio apagou fica no log')
   assert.equal(reenvio.statusAnterior, 'Negada')
   assert.match(reenvio.motivoAnterior, /recusada no teste/)
+})
+
+test('4xx da Nota Gateway com corpo fora da lista documentada: o texto ecoado não vai à tela, à linha nem ao log', async () => {
+  const f = await cenario()
+  logado(f.admId)
+  const eco = `ECO-${randomUUID()}`
+  rede(f, { post: 404, postCorpo: JSON.stringify({ erro: `empresa ${eco} não encontrada em /v2/empresas/${eco}/nf-e` }) })
+  const res = await devolver(f.notaId)
+  assert.equal(res.ok, false)
+  assert.equal(erroDe(res), 'Nota Gateway recusou a nota: HTTP 404')
+  const [negada] = await linhasDaNota(f.notaId)
+  assert.equal(negada.status, 'Negada')
+  assert.equal(negada.motivo_status, 'Nota Gateway recusou a nota: HTTP 404')
+  assert.equal(JSON.stringify(await logs(f.grupoId)).includes(eco), false)
 })
 
 test('POST 500 deixa Enviando, e nova transmissão consulta sem fazer outro POST', async () => {
