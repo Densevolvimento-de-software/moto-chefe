@@ -1244,6 +1244,8 @@ export async function descartarTentativaAction(notaId: string): Promise<Resultad
 
 /** Para o diálogo de NF decidir se mostra a opção — sem montar a nota. */
 export async function nfePropriaDisponivelAction(motoId: string): Promise<DisponibilidadeNf> {
+  // Antes do try: id que não é UUID viraria erro do banco e o aviso de falha, em vez do "não é de ninguém".
+  if (!ehUuid(motoId)) return SEM_EMISSAO
   try {
     const usuario = await getUsuarioLogado()
     // Papel sem NF de saída nem vê o botão: não há o que avisar.

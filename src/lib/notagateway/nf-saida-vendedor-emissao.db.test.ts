@@ -356,6 +356,14 @@ test('disponibilidade: a moto da Conta A não aparece para o vendedor da Conta B
   assert.equal((await actions.nfePropriaDisponivelAction(a.motoId)).disponivel, true)
 })
 
+test('disponibilidade com id de moto que não é UUID: a tela recebe o mesmo resultado da moto inexistente, sem aviso', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  logado(f.vendedorId)
+  assert.deepEqual(await actions.nfePropriaDisponivelAction('nao-e-um-uuid'), { disponivel: false, ambiente: null, aviso: null })
+  assert.deepEqual(await actions.nfePropriaDisponivelAction('nao-e-um-uuid'), await actions.nfePropriaDisponivelAction(naoExiste))
+})
+
 test('consultar nota: a nota da Conta A, para o vendedor da Conta B, responde igual a nota inexistente', async () => {
   const a = await cenario()
   const b = await cenario()
