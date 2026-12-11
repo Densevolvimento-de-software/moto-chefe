@@ -83,4 +83,4 @@ Emitida direto na NG (não pelo MOVA; o JSON enviado não está conosco). O XML 
 ## Onde vive no MOVA
 
 - `src/lib/notagateway/devolucao.ts`: `montarNfeDevolucao` (tipoOperacao, finalidade, nfeReferenciada, pedido.pagamento, enviarPorEmail), `validarCampos` (CFOP), `idExternoDevolucao`.
-- O comentário sobre "sem pagamento" e `nfeReferenciada` no `montarNfeDevolucao` ficou desatualizado: as duas dúvidas estão fechadas acima. Atualizar quando o arquivo for tocado (#706).
+- O comentário sobre "sem pagamento" e `nfeReferenciada` no `montarNfeDevolucao` aponta para esta página.
