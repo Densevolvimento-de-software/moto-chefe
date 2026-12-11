@@ -28,6 +28,14 @@ export function condicoesDeNfVivaDeProducao(): SQL[] {
 }
 
 /**
+ * O `where` das NFs de uma venda. A trava lê sem filtro (ADR-0014: o bloqueio vale com a NF de qualquer Conta);
+ * a tela passa o filtro da Conta de quem pergunta. Quem lê é que escolhe o executor e as colunas.
+ */
+export function notasDaVendaOnde(vendaId: string, filtroDaConta?: SQL): SQL | undefined {
+  return and(eq(notasFiscaisSaida.vendaId, vendaId), filtroDaConta)
+}
+
+/**
  * As NFs de saída da venda, de qualquer Conta, na forma que a trava do cancelamento lê (ADR-0014). Dentro da
  * transação do cancelamento, depois do FOR UPDATE da venda; a regra fica em travaDoCancelamentoDaVenda (status.ts).
  */
@@ -35,6 +43,6 @@ export async function notasDaVendaParaTrava(tx: Executor, vendaId: string) {
   const linhas = await tx.select({
     id: notasFiscaisSaida.id, ambiente: notasFiscaisSaida.ambiente, status: notasFiscaisSaida.status,
     numero: notasFiscaisSaida.numero, dataAutorizacao: notasFiscaisSaida.dataAutorizacao,
-  }).from(notasFiscaisSaida).where(eq(notasFiscaisSaida.vendaId, vendaId))
+  }).from(notasFiscaisSaida).where(notasDaVendaOnde(vendaId))
   return linhas.map(n => ({ ...n, dataAutorizacao: n.dataAutorizacao?.toISOString() ?? null }))
 }
