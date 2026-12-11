@@ -148,12 +148,16 @@ test('vendedor não emite: frase de permissão e nenhuma chamada à Nota Gateway
   }
 })
 
-test('mecânico não emite nem consulta: frase de permissão e nenhuma chamada à Nota Gateway', async () => {
+test('mecânico não prevê, não emite, não consulta nem descarta: frase de permissão e nenhuma chamada à Nota Gateway', async () => {
   const f = await cenario()
   logado(await semearUsuario(db, f, { papel: 'mecanico', comConta: true }))
   const r = rede(f)
   const res = await devolver(f.notaId)
   assert.deepEqual([res.ok, erroDe(res)], [false, 'Sem permissão para emitir NF de devolução'])
+  for (const p of [await actions.previsualizarDevolucaoAction(f.notaId), await actions.consultarDevolucaoAction(naoExiste), await actions.descartarDevolucaoAction(naoExiste)]) {
+    assert.equal(p.ok, false)
+    assert.match(erroDe(p), /^Sem permissão para (emitir|consultar|descartar) NF de devolução$/)
+  }
   assert.equal(r.gets.length + r.posts.length, 0)
   assert.equal((await linhasDaNota(f.notaId)).length, 0)
 })
