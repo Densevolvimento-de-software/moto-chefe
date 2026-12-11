@@ -112,8 +112,9 @@ export default async function DocumentoImpressoPage({
 
       {faltaCadastro && (
         <p className="aviso no-print">
-          Este grupo ainda não tem razão social, endereço da sede, cidade e comarca cadastrados
-          em Admin → Grupos. O contrato vai sair com esses campos em branco.
+          A empresa do contrato{empresa.empresa.razaoSocial ? ` (${empresa.empresa.razaoSocial})` : ''} ainda não
+          tem todos os dados (razão social, endereço da sede, cidade e comarca) cadastrados em Admin → Grupos.
+          O contrato vai sair com esses campos em branco.
         </p>
       )}
 
