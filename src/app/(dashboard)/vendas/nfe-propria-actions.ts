@@ -944,6 +944,8 @@ export async function consultarNfePropriaAction(notaId: string): Promise<Resulta
 
 /** A permissão é no grupo da loja da venda. */
 async function exigirGrupoDaVenda(vendaId: string, usuario: Usuario) {
+  // Id que não é UUID só chega forjado: a mesma frase da venda de outra Conta, antes do erro do Postgres com o SQL.
+  if (!ehUuid(vendaId)) throw new Error('Venda não encontrada')
   const venda = await vendaDoUsuarioParaNf(usuario, eq(vendas.id, vendaId))
   if (!venda) throw new Error('Venda não encontrada')
   return venda
