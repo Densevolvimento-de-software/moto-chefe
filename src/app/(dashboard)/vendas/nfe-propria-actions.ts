@@ -386,7 +386,7 @@ async function resumos(filtro: SQL | undefined): Promise<NotaResumo[]> {
     .leftJoin(usuarios, eq(usuarios.id, notasFiscaisSaida.cancelamentoPor))
     .where(filtro)
     .orderBy(desc(notasFiscaisSaida.criadoEm))
-  // Só as devoluções das notas já lidas acima: a Conta já veio do filtro da consulta.
+  // Lê só as devoluções das notas já carregadas acima, pelo id delas, e devolve só sim ou não por nota.
   const devolucoes = rows.length === 0 ? [] : await db.select({ notaId: notasFiscaisDevolucao.notaOriginalId, status: notasFiscaisDevolucao.status })
     .from(notasFiscaisDevolucao).where(inArray(notasFiscaisDevolucao.notaOriginalId, rows.map(({ r }) => r.id)))
   return rows.map(({ r, pedidoPor }) => ({
