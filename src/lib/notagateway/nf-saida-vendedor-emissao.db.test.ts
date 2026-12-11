@@ -1106,9 +1106,10 @@ test('#536 trava do cancelamento: aux_adm e sócio recebem o bloqueio sem o núm
     values (${f.saleId}, (select numero from vendas where id = ${f.saleId}), ${outra.grupoId}, ${randomUUID()}, 'Producao', 'Autorizada', '777400', now(), '{}'::jsonb, now())`)
   await db.execute(sql`update vendas set nota_fiscal_saida = '777400' where id = ${f.saleId}`)
   const semNumero = 'Esta venda tem NF registrada. Cancelar venda com nota fiscal fica com os administradores; fale com o Cesar.'
+  // A NF 777400 é de outra Conta: sem ela na lista de quem pergunta, o número da venda não casa com NF própria, e o aviso do Bling aparece. Número e prazo dela não saem (#536).
   for (const [rotulo, id] of [['aux_adm', f.operadorId], ['admin_socio', socioId]] as const) {
     logado(id)
-    assert.deepEqual(await actions.travaDoCancelamentoDaVendaAction(f.saleId), { ok: true, trava: semNumero, devolucaoQueLibera: null, nfDoBling: false }, `[${rotulo}] bloqueia sem o número nem o prazo da NF alheia`)
+    assert.deepEqual(await actions.travaDoCancelamentoDaVendaAction(f.saleId), { ok: true, trava: semNumero, devolucaoQueLibera: null, nfDoBling: true }, `[${rotulo}] bloqueia sem o número nem o prazo da NF alheia`)
   }
   logado(geralId)
   const doGeral = await actions.travaDoCancelamentoDaVendaAction(f.saleId)
@@ -1130,7 +1131,8 @@ test('#536 trava do cancelamento: o filtro lê a Conta do usuário, não o cooki
   try {
     assert.deepEqual(
       await actions.travaDoCancelamentoDaVendaAction(f.saleId),
-      { ok: true, trava: 'Esta venda tem NF registrada. Cancelar venda com nota fiscal fica com os administradores; fale com o Cesar.', devolucaoQueLibera: null, nfDoBling: false },
+      // Mesmo motivo do teste acima: a NF alheia não entra na conta do admin_socio, então o aviso do Bling aparece.
+      { ok: true, trava: 'Esta venda tem NF registrada. Cancelar venda com nota fiscal fica com os administradores; fale com o Cesar.', devolucaoQueLibera: null, nfDoBling: true },
       'a Conta de quem pergunta é a da casa: a NF de outra Conta não aparece, mesmo com o grupo dela ativo',
     )
   } finally {
