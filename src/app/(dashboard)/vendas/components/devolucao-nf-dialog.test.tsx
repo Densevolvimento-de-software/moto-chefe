@@ -11,14 +11,16 @@ after(desmontarDom)
 
 type Previa = { ok: true; original: object; campos: CamposFiscaisTela; interestadual: boolean; ciclomotor: boolean; devolucoes: object[]; podeEmitir: string | null } | { ok: false; error: string }
 type Resultado = { ok: boolean; error?: string; devolucao?: Record<string, unknown> }
-const chamadas = { transmitir: [] as unknown[][] }
+const chamadas = { transmitir: [] as unknown[][], consultar: [] as unknown[][], descartar: [] as unknown[][] }
 let previa: Previa
 let resposta: () => Promise<Resultado>
+let consulta: () => Promise<Resultado>
+let descarte: () => Promise<Resultado>
 mock.module('../devolucao-actions', { namedExports: {
   previsualizarDevolucaoAction: async () => previa,
   transmitirDevolucaoAction: (...args: unknown[]) => { chamadas.transmitir.push(args); return resposta() },
-  consultarDevolucaoAction: async () => { throw new Error('Teste de tela: consulta não é desta etapa') },
-  descartarDevolucaoAction: async () => { throw new Error('Teste de tela: descarte não é desta etapa') },
+  consultarDevolucaoAction: (...args: unknown[]) => { chamadas.consultar.push(args); return consulta() },
+  descartarDevolucaoAction: (...args: unknown[]) => { chamadas.descartar.push(args); return descarte() },
 } })
 
 type Tela = typeof import('./devolucao-nf-dialog')
@@ -38,12 +40,12 @@ const original = { numero: '1234', serie: '1', data: '10/12/2026', cliente: 'Com
 const previaDaNota = (extra: Partial<Extract<Previa, { ok: true }>> = {}): Previa => ({ ok: true, original, campos, interestadual: false, ciclomotor: false, devolucoes: [], podeEmitir: null, ...extra })
 const devolucao = (extra: Record<string, unknown>) => ({
   id: 'dev-1', ambiente: 'Producao', status: 'Negada', motivoStatus: null, numero: null, serie: null, linkDanfe: null, linkXml: null,
-  criadoEm: agora, enviandoDesde: agora, ...extra,
+  criadoEm: agora, enviandoDesde: agora, podeDescartar: false, ...extra,
 })
 
 const montados: (() => Promise<void>)[] = []
 afterEach(async () => { for (const d of montados.splice(0)) await d() })
-beforeEach(() => { chamadas.transmitir.length = 0 })
+beforeEach(() => { chamadas.transmitir.length = 0; chamadas.consultar.length = 0; chamadas.descartar.length = 0 })
 
 /** Espera a tela chegar ao estado pedido, sem tempo fixo: repete uma passada do act até a condição valer, com limite. */
 async function esperarQue(act: (f: () => Promise<void>) => Promise<void>, condicao: () => boolean) {
@@ -239,4 +241,130 @@ test('o servidor recusa a devolução agora (frase dele): o botão de transmitir
   await preencher('devolucao-cfop', '1411')
   await clique('Transmitir devolução')
   assert.equal(chamadas.transmitir.length, 0)
+})
+
+test('andamento: Consultar mostra o que a Nota Gateway respondeu agora (autorizada, com número e série)', async () => {
+  consulta = async () => ({ ok: true, devolucao: devolucao({ status: 'Autorizada', numero: '9001', serie: '1' }) })
+  const { clique } = await abrir(previaDaNota({ devolucoes: [devolucao({ status: 'Processando' })] }))
+  assert.match(textoDaTela(), /A Nota Gateway ainda não respondeu/)
+  await clique('Consultar')
+  assert.deepEqual(chamadas.consultar, [['dev-1']])
+  assert.match(textoDaTela(), /Devolução NF 9001 · série 1/)
+  assert.equal(botao('Consultar'), undefined)
+})
+
+test('andamento: Consultar que volta recusada mostra a recusa, oferece corrigir e não oferece descartar', async () => {
+  consulta = async () => ({ ok: true, devolucao: devolucao({ status: 'Negada', motivoStatus: '539: Duplicidade' }) })
+  const { clique } = await abrir(previaDaNota({ devolucoes: [devolucao({ status: 'Processando' })] }))
+  await clique('Consultar')
+  assert.match(textoDaTela(), /A devolução não foi autorizada\./)
+  assert.ok(botao('Corrigir e transmitir de novo'))
+  assert.equal(botao('Descartar tentativa'), undefined)
+})
+
+test('NF bloqueada por outro motivo, com devolução em andamento: Consultar que volta recusada mantém o bloqueio e Transmitir segue desabilitado', async () => {
+  consulta = async () => ({ ok: true, devolucao: devolucao({ status: 'Negada', motivoStatus: '539: Duplicidade' }) })
+  const frase = 'Esta NF está em cancelamento: não dá para devolver agora'
+  const { clique } = await abrir(previaDaNota({ podeEmitir: frase, devolucoes: [devolucao({ status: 'Processando' })] }))
+  await clique('Consultar')
+  assert.match(textoDaTela(), /A devolução não foi autorizada\./)
+  assert.match(textoDaTela(), new RegExp(frase))
+  assert.equal(botao('Corrigir e transmitir de novo')?.disabled, true)
+})
+
+test('enquanto a consulta confere com a Nota Gateway, os botões ficam travados, Escape não fecha e um segundo clique não manda outra consulta', async () => {
+  let liberar!: (r: Resultado) => void
+  consulta = () => new Promise(r => { liberar = r })
+  const fechou: boolean[] = []
+  const { clique, act } = await abrir(previaDaNota({ devolucoes: [devolucao({ status: 'Processando' })] }), () => fechou.push(true))
+  await clique('Consultar')
+  await clique('Consultar')
+  assert.equal(botao('Consultar')?.disabled, true)
+  assert.equal(botao('Fechar')?.disabled, true)
+  apertarEscape()
+  await act(async () => {})
+  assert.equal(dialogoAberto(), true)
+  assert.equal(fechou.length, 0, 'Escape não chama o fechamento')
+  assert.equal(chamadas.consultar.length, 1, 'o segundo clique não chega à action')
+  await act(async () => { liberar({ ok: true, devolucao: devolucao({ status: 'Processando' }) }) })
+})
+
+const ha20Minutos = new Date(Date.now() - 20 * 60 * 1000).toISOString()
+const haUmMinuto = new Date(Date.now() - 60 * 1000).toISOString()
+
+test('Enviando há mais de 15 min: descartar pede confirmação, e só a confirmação manda o id à action', async () => {
+  descarte = async () => ({ ok: true, devolucao: devolucao({ status: 'Descartada' }) })
+  const { clique } = await abrir(previaDaNota({ devolucoes: [devolucao({ status: 'Enviando', enviandoDesde: ha20Minutos, podeDescartar: true })] }))
+  await clique('Descartar tentativa')
+  assert.deepEqual(chamadas.descartar, [], 'antes da confirmação, nada é descartado')
+  await clique('Descartar tentativa')
+  assert.deepEqual(chamadas.descartar, [['dev-1']])
+})
+
+test('Enviando há menos de 15 min: sem descartar, só Consultar', async () => {
+  await abrir(previaDaNota({ devolucoes: [devolucao({ status: 'Enviando', enviandoDesde: haUmMinuto })] }))
+  assert.equal(botao('Descartar tentativa'), undefined)
+  assert.ok(botao('Consultar'))
+})
+
+test('o botão de descartar segue o podeDescartar do servidor: com ele verdadeiro, o botão aparece mesmo com envio recém-feito', async () => {
+  await abrir(previaDaNota({ devolucoes: [devolucao({ status: 'Enviando', enviandoDesde: agora, podeDescartar: true })] }))
+  assert.ok(botao('Descartar tentativa'))
+})
+
+test('o botão de descartar segue o podeDescartar do servidor: com ele falso, some mesmo com envio de 20 minutos', async () => {
+  await abrir(previaDaNota({ devolucoes: [devolucao({ status: 'Enviando', enviandoDesde: ha20Minutos, podeDescartar: false })] }))
+  // assert.ok e não equal: a falha de equal tenta imprimir o elemento do jsdom e trava por minutos.
+  assert.ok(!botao('Descartar tentativa'), 'com podeDescartar falso o botão não aparece')
+  assert.ok(botao('Consultar'))
+})
+
+test('enquanto o descarte confere com a Nota Gateway, os botões ficam travados e Escape não fecha o diálogo', async () => {
+  let liberar!: (r: Resultado) => void
+  descarte = () => new Promise(r => { liberar = r })
+  const fechou: boolean[] = []
+  const { clique, act } = await abrir(previaDaNota({ devolucoes: [devolucao({ status: 'Enviando', enviandoDesde: ha20Minutos, podeDescartar: true })] }), () => fechou.push(true))
+  await clique('Descartar tentativa')
+  await clique('Descartar tentativa')
+  assert.equal(botao('Descartar tentativa')?.disabled, true)
+  assert.equal(botao('Fechar')?.disabled, true)
+  apertarEscape()
+  await act(async () => {})
+  assert.equal(dialogoAberto(), true)
+  assert.equal(fechou.length, 0, 'Escape não chama o fechamento')
+  await act(async () => { liberar({ ok: true, devolucao: devolucao({ status: 'Descartada' }) }) })
+})
+
+test('descartada: a tela diz que a tentativa foi descartada, sem o aviso de devolução existente, e Transmitir volta a valer', async () => {
+  descarte = async () => ({ ok: true, devolucao: devolucao({ status: 'Descartada', motivoStatus: 'Tentativa descartada: não chegou à Nota Gateway' }) })
+  resposta = async () => ({ ok: true, devolucao: devolucao({ status: 'Processando' }) })
+  const { clique, preencher } = await abrir(previaDaNota({
+    podeEmitir: 'Já existe uma devolução desta nota', devolucoes: [devolucao({ status: 'Enviando', enviandoDesde: ha20Minutos, podeDescartar: true })],
+  }))
+  await clique('Descartar tentativa')
+  await clique('Descartar tentativa')
+  assert.match(textoDaTela(), /A tentativa foi descartada/)
+  assert.doesNotMatch(textoDaTela(), /Já existe uma devolução desta nota/)
+  await preencher('devolucao-motivo', 'Cliente desistiu')
+  await preencher('devolucao-cfop', '1411')
+  assert.equal(botao('Transmitir devolução')?.disabled, false)
+  await clique('Transmitir devolução')
+  assert.equal(chamadas.transmitir.length, 1)
+})
+
+const linkDeBaixar = (texto: string) => [...document.querySelectorAll('a')].find(a => (a.textContent ?? '').trim() === texto)
+
+test('autorizada com os links do servidor: Baixar PDF (DANFE) e Baixar XML apontam para eles', async () => {
+  await abrir(previaDaNota({ devolucoes: [devolucao({
+    status: 'Autorizada', numero: '9001', serie: '1', linkDanfe: 'https://nf.exemplo/danfe.pdf', linkXml: 'https://nf.exemplo/nota.xml',
+  })] }))
+  assert.equal(linkDeBaixar('Baixar PDF (DANFE)')?.getAttribute('href'), 'https://nf.exemplo/danfe.pdf')
+  assert.equal(linkDeBaixar('Baixar XML')?.getAttribute('href'), 'https://nf.exemplo/nota.xml')
+})
+
+test('autorizada sem link (devolução antiga): mostra o número e a série, sem botão de baixar', async () => {
+  await abrir(previaDaNota({ devolucoes: [devolucao({ status: 'Autorizada', numero: '9001', serie: '1' })] }))
+  assert.match(textoDaTela(), /Devolução NF 9001 · série 1/)
+  assert.equal(linkDeBaixar('Baixar PDF (DANFE)'), undefined)
+  assert.equal(linkDeBaixar('Baixar XML'), undefined)
 })

@@ -1,22 +1,23 @@
 'use client'
 import { useEffect, useState } from 'react'
-import { Loader2 } from 'lucide-react'
+import { FileDown, Loader2, RefreshCw, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import { CAMPOS_DIFAL, LIMITE_MOTIVO, validarCampos, validarMotivo, type CamposFiscaisTela } from '@/lib/notagateway/devolucao'
-import { ehFinal, ehRecusada } from '@/lib/notagateway/status'
+import { CAMPOS_DIFAL, JA_EXISTE_DEVOLUCAO, LIMITE_MOTIVO, validarCampos, validarMotivo, type CamposFiscaisTela } from '@/lib/notagateway/devolucao'
+import { ehDevolucaoViva, ehFinal, ehRecusada } from '@/lib/notagateway/status'
 import { moeda } from '@/lib/moeda'
-import { previsualizarDevolucaoAction, transmitirDevolucaoAction, type DevolucaoResumo, type PreviaDevolucao } from '../devolucao-actions'
+import { consultarDevolucaoAction, descartarDevolucaoAction, previsualizarDevolucaoAction, transmitirDevolucaoAction, type DevolucaoResumo, type PreviaDevolucao } from '../devolucao-actions'
 import type { NotaResumo } from '../nfe-propria-actions'
+import { LinksDaNf } from './links-da-nf'
 
 /** A última devolução da NF, a que a tela mostra (a tentativa mais nova). */
 const ultimaDe = (devolucoes: DevolucaoResumo[]) => [...devolucoes].sort((a, b) => b.criadoEm.localeCompare(a.criadoEm))[0] ?? null
 
-/** `onFechar` diz se a devolução ficou autorizada nesta janela: só então a NF precisa de outro estado no cartão. */
-export function DevolucaoNfDialog({ nota, onFechar }: { nota: NotaResumo; onFechar: (devolveu: boolean) => void }) {
+/** `onFechar` devolve a devolução que esta janela deixou (null se nada mudou): só então o cartão precisa de outro estado. */
+export function DevolucaoNfDialog({ nota, onFechar }: { nota: NotaResumo; onFechar: (devolucao: DevolucaoResumo | null) => void }) {
   const [previa, setPrevia] = useState<PreviaDevolucao | null>(null)
   const [form, setForm] = useState<CamposFiscaisTela | null>(null)
   const [motivo, setMotivo] = useState('')
@@ -26,6 +27,9 @@ export function DevolucaoNfDialog({ nota, onFechar }: { nota: NotaResumo; onFech
   const [resultado, setResultado] = useState<DevolucaoResumo | null>(null)
   // Sem resposta da action, não se sabe se a Nota Gateway recebeu: a tela não oferece transmitir de novo.
   const [envioIncerto, setEnvioIncerto] = useState(false)
+  // Consultar e descartar travam a janela como o envio: Escape e Voltar esperam a resposta da Nota Gateway.
+  const [agindo, setAgindo] = useState<'consultar' | 'descartar' | null>(null)
+  const [confirmarDescarte, setConfirmarDescarte] = useState(false)
 
   useEffect(() => {
     let ativo = true
@@ -40,10 +44,47 @@ export function DevolucaoNfDialog({ nota, onFechar }: { nota: NotaResumo; onFech
   const autorizada = ultima?.status === 'Autorizada'
   const recusada = !!ultima && ehRecusada(ultima.status)
   const andamento = !!ultima && !ehFinal(ultima.status)
-  const bloqueio = ok?.podeEmitir ?? null
+  // Depois de uma ação, a situação é a da devolução que ela devolveu. O bloqueio da NF segue valendo; só "já existe" cai quando a devolução deixa de ser viva.
+  const bloqueioDaAbertura = ok?.podeEmitir ?? null
+  const bloqueio = resultado && bloqueioDaAbertura === JA_EXISTE_DEVOLUCAO && !ehDevolucaoViva(resultado.status) ? null : bloqueioDaAbertura
+  const descartada = ultima?.status === 'Descartada'
   const mostraForm = !!form && !autorizada && !andamento && !envioIncerto
+  const ocupado = enviando || agindo !== null
 
-  const fechar = () => onFechar(resultado?.status === 'Autorizada')
+  const fechar = () => onFechar(resultado)
+  // A regra e a data são do servidor (resumoDe em devolucao-actions.ts): a tela não compara com o relógio do navegador.
+  const podeDescartar = !!ultima && ultima.podeDescartar
+
+  async function descartar() {
+    if (!ultima) return
+    setErros({})
+    setAgindo('descartar')
+    try {
+      const r = await descartarDevolucaoAction(ultima.id)
+      if (r.devolucao) setResultado(r.devolucao)
+      if (!r.ok) setErros({ geral: r.error })
+    } catch {
+      setErros({ geral: 'Não deu para descartar agora. Consulte a devolução e tente de novo.' })
+    } finally {
+      setAgindo(null)
+      setConfirmarDescarte(false)
+    }
+  }
+
+  async function consultar() {
+    if (!ultima) return
+    setErros({})
+    setAgindo('consultar')
+    try {
+      const r = await consultarDevolucaoAction(ultima.id)
+      if (r.devolucao) setResultado(r.devolucao)
+      if (!r.ok) setErros({ geral: r.error })
+    } catch {
+      setErros({ geral: 'Não deu para consultar a Nota Gateway agora. Consulte de novo em instantes.' })
+    } finally {
+      setAgindo(null)
+    }
+  }
 
   const mudar = (patch: Partial<CamposFiscaisTela>) => setForm(prev => (prev ? { ...prev, ...patch } : prev))
   const mudarDifal = (chave: keyof typeof CAMPOS_DIFAL, valor: string) =>
@@ -91,7 +132,7 @@ export function DevolucaoNfDialog({ nota, onFechar }: { nota: NotaResumo; onFech
   )
 
   return (
-    <Dialog open onOpenChange={aberto => { if (!aberto && !enviando) fechar() }}>
+    <Dialog open onOpenChange={aberto => { if (!aberto && !ocupado) fechar() }}>
       <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{autorizada ? `Devolução da NF ${nota.numero}` : `Devolver NF ${nota.numero}`}</DialogTitle>
@@ -121,14 +162,45 @@ export function DevolucaoNfDialog({ nota, onFechar }: { nota: NotaResumo; onFech
               </div>
             )}
             {autorizada && (
-              <div className="space-y-1 rounded-md border border-success/30 bg-success/10 p-3 text-sm">
+              <div className="space-y-2 rounded-md border border-success/30 bg-success/10 p-3 text-sm">
                 <p className="font-medium text-success">Devolução NF {ultima.numero} · série {ultima.serie}</p>
+                <LinksDaNf linkDanfe={ultima.linkDanfe} linkXml={ultima.linkXml} rotuloDanfe="Baixar PDF (DANFE)" IconeDanfe={FileDown} classeExtra="sm:h-8 sm:w-auto" />
               </div>
             )}
-            {andamento && (
+            {descartada && (
               <p className="rounded-md border border-border bg-muted p-3 text-sm text-foreground">
-                A Nota Gateway ainda não respondeu. Não transmita de novo: a devolução segue em andamento.
+                A tentativa foi descartada: a Nota Gateway não a tem. Dá para transmitir de novo.
               </p>
+            )}
+            {andamento && (
+              <div className="space-y-2 rounded-md border border-border bg-muted p-3 text-sm text-foreground">
+                <p>A Nota Gateway ainda não respondeu. Não transmita de novo: a devolução segue em andamento.</p>
+                {confirmarDescarte ? (
+                  <div className="space-y-2 rounded-md border border-input bg-card p-3">
+                    <p className="text-xs text-foreground">
+                      O MOVA consulta a Nota Gateway antes. Se ela não tiver esta devolução, a tentativa é descartada e dá para transmitir de novo.
+                      Se tiver, nada é descartado e o status dela é atualizado.
+                    </p>
+                    <div className="flex justify-end gap-2">
+                      <Button variant="outline" size="sm" onClick={() => setConfirmarDescarte(false)} disabled={ocupado} className="h-11 sm:h-8">Manter tentativa</Button>
+                      <Button variant="destructive" size="sm" onClick={descartar} disabled={ocupado} className="h-11 gap-1 sm:h-8">
+                        <Trash2 size={13} /> Descartar tentativa
+                      </Button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap justify-end gap-2">
+                    {podeDescartar && (
+                      <Button variant="outline" size="sm" onClick={() => setConfirmarDescarte(true)} disabled={ocupado} className="h-11 gap-1 sm:h-8">
+                        <Trash2 size={13} /> Descartar tentativa
+                      </Button>
+                    )}
+                    <Button variant="outline" size="sm" onClick={consultar} disabled={ocupado} className="h-11 gap-1 sm:h-8">
+                      <RefreshCw size={13} /> Consultar
+                    </Button>
+                  </div>
+                )}
+              </div>
             )}
             {bloqueio && !autorizada && <p className="rounded-md border border-border bg-muted p-3 text-sm text-foreground">{bloqueio}</p>}
 
@@ -161,9 +233,10 @@ export function DevolucaoNfDialog({ nota, onFechar }: { nota: NotaResumo; onFech
                 )}
               </div>
             )}
-            {enviando && (
+            {ocupado && (
               <p className="flex items-center gap-2 rounded-md border border-border bg-muted p-3 text-sm text-foreground">
-                <Loader2 size={14} className="animate-spin text-info motion-reduce:animate-none" /> Enviando a devolução à Nota Gateway. Costuma levar poucos segundos. Não feche esta janela.
+                <Loader2 size={14} className="animate-spin text-info motion-reduce:animate-none" />
+                {enviando ? 'Enviando a devolução à Nota Gateway' : 'Consultando a Nota Gateway'}. Costuma levar poucos segundos. Não feche esta janela.
               </p>
             )}
             {erros.geral && <p role="alert" className="text-sm text-destructive">{erros.geral}</p>}
@@ -171,7 +244,7 @@ export function DevolucaoNfDialog({ nota, onFechar }: { nota: NotaResumo; onFech
         )}
 
         <div className="flex justify-end gap-2 border-t border-border pt-3">
-          <Button variant="outline" onClick={fechar} disabled={enviando} className="h-11 sm:h-8">{autorizada || andamento || envioIncerto ? 'Fechar' : 'Voltar'}</Button>
+          <Button variant="outline" onClick={fechar} disabled={ocupado} className="h-11 sm:h-8">{autorizada || andamento || envioIncerto ? 'Fechar' : 'Voltar'}</Button>
           {ok && form && !autorizada && !andamento && !envioIncerto && (
             <Button onClick={transmitir} disabled={enviando || !!bloqueio} className="h-11 sm:h-8">
               {enviando ? 'Transmitindo…' : recusada ? 'Corrigir e transmitir de novo' : 'Transmitir devolução'}

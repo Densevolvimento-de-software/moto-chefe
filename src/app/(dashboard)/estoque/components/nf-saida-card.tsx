@@ -6,7 +6,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { diaEHoraBrt } from '@/lib/data-venda'
-import { MENSAGEM_CANCELAMENTO_COM_DEVOLUCAO, MINUTOS_PARA_DESCARTAR, deveDesfazerFaturamento, ehFinal, ehRecusada, limiteCancelamento, mostraFraseDaDevolucao, normalizarContador, podeDescartarTentativa, situacaoCancelamento } from '@/lib/notagateway/status'
+import { MENSAGEM_CANCELAMENTO_COM_DEVOLUCAO, MINUTOS_PARA_DESCARTAR, deveDesfazerFaturamento, ehDevolucaoViva, ehFinal, ehRecusada, limiteCancelamento, mostraFraseDaDevolucao, normalizarContador, podeDescartarTentativa, situacaoCancelamento } from '@/lib/notagateway/status'
 import { cancelarNfePropriaAction, consultarNfePropriaAction, cancelarNfeExtemporaneaAction, descartarTentativaAction, type NotaResumo, type ResultadoTransmissao } from '../../vendas/nfe-propria-actions'
 import { NfSaidaCartas } from './nf-saida-cartas'
 import { DevolucaoNfDialog } from '../../vendas/components/devolucao-nf-dialog'
@@ -337,7 +337,7 @@ export function NfSaidaCard({ nota, onAtualizada, podeAdministrar, papel }: Prop
       )}
       {corpo}
       {erro && <p className="whitespace-pre-line text-xs text-destructive">{erro}</p>}
-      {devolvendo && <DevolucaoNfDialog nota={nota} onFechar={devolveu => { setDevolvendo(false); if (devolveu) onAtualizada({ ...nota, devolucaoViva: true }) }} />}
+      {devolvendo && <DevolucaoNfDialog nota={nota} onFechar={r => { setDevolvendo(false); if (r) onAtualizada({ ...nota, devolucaoViva: ehDevolucaoViva(r.status) }) }} />}
     </div>
   )
 }

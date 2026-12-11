@@ -465,6 +465,23 @@ test('descartar conta a idade do último envio, não da criação: reenvio de li
   assert.ok(new Date(cedo.ok === false && cedo.devolucao ? cedo.devolucao.enviandoDesde : 0).getTime() > Date.now() - 60_000, 'enviandoDesde é o do reenvio')
 })
 
+test('podeDescartar da devolução na prévia: falso com Enviando recente, verdadeiro com Enviando há 20 minutos', async () => {
+  const f = await cenario()
+  logado(f.admId)
+  rede(f, { post: 500 })
+  await devolver(f.notaId)
+  const [d] = await linhasDaNota(f.notaId)
+
+  const recente = await actions.previsualizarDevolucaoAction(f.notaId)
+  assert.ok(recente.ok && recente.devolucoes.length === 1, JSON.stringify(recente))
+  assert.equal(recente.ok && recente.devolucoes[0].podeDescartar, false)
+
+  await db.execute(sql`update notas_fiscais_devolucao set atualizado_em = now() - interval '20 minutes' where id = ${d.id}`)
+  const presa = await actions.previsualizarDevolucaoAction(f.notaId)
+  assert.ok(presa.ok && presa.devolucoes.length === 1, JSON.stringify(presa))
+  assert.equal(presa.ok && presa.devolucoes[0].podeDescartar, true)
+})
+
 test('erro de rede no POST: a linha fica Enviando e a tela recebe a frase genérica, sem o erro cru', async () => {
   const f = await cenario()
   logado(f.admId)

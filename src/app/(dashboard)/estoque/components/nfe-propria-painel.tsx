@@ -1,9 +1,9 @@
 'use client'
 import { useEffect, useState, useTransition } from 'react'
-import { ChevronDown, ExternalLink, FileDown, Loader2, Pencil, RefreshCw, Send } from 'lucide-react'
+import { ChevronDown, ExternalLink, Loader2, Pencil, RefreshCw, Send } from 'lucide-react'
 import { MarcadorDePassos } from '@/components/marcador-de-passos'
 import { cn } from '@/lib/utils'
-import { Button, buttonVariants } from '@/components/ui/button'
+import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
@@ -24,6 +24,7 @@ import {
   previsualizarNfePropriaAction, transmitirNfePropriaAction, corrigirEReenviarNfAction, consultarNfePropriaAction, salvarFichaMotoAction, salvarCestMotoAction,
   type PreviaNfe, type NotaResumo, type FichaMoto,
 } from '../../vendas/nfe-propria-actions'
+import { LinksDaNf } from '../../vendas/components/links-da-nf'
 
 const brl = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 
@@ -652,16 +653,7 @@ function ObservacaoEditavel({ padrao, editada, onMudar, aviso, editavel, childre
 function Links({ nota }: { nota: NotaResumo }) {
   return (
     <div className="space-y-2">
-      {nota.linkDanfe && (
-        <a href={nota.linkDanfe} target="_blank" rel="noopener noreferrer" className={cn(buttonVariants(), 'h-11 w-full gap-2')}>
-          <ExternalLink className="size-4" /> Abrir DANFE
-        </a>
-      )}
-      {nota.linkXml && (
-        <a href={nota.linkXml} target="_blank" rel="noopener noreferrer" className={cn(buttonVariants({ variant: 'outline' }), 'h-11 w-full gap-2')}>
-          <FileDown className="size-4" /> Baixar XML
-        </a>
-      )}
+      <LinksDaNf linkDanfe={nota.linkDanfe} linkXml={nota.linkXml} rotuloDanfe="Abrir DANFE" IconeDanfe={ExternalLink} />
     </div>
   )
 }
