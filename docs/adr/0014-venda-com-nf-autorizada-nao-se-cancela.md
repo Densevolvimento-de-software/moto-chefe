@@ -56,7 +56,7 @@ a venda" vale para ele também. Os admins seguem só com a trava deste ADR. A re
 
 Com a NF de devolução Autorizada, a moto volta à loja e a venda não pode continuar no MOVA. O "Cancelar venda"
 é liberado quando a NF de produção viva tem devolução Autorizada, para admin_geral, admin_socio, admin_rede (que
-opera como admin_socio) e aux_adm. O aux_adm só libera quando `vendas.nota_fiscal_saida` é o número da NF devolvida;
+opera como admin_socio) e aux_adm. O aux_adm só libera quando `vendas.nota_fiscal_saida` é o número da NF devolvida (*substituído pelo adendo de 2026-12-11, #746: com `bling_nfe_id` preenchido, não libera*);
 NF do Bling ou digitada segue travada. A NF de produção que libera está em Autorizada ou em CancelamentoNegado (a
 SEFAZ recusou o cancelamento e a nota segue valendo); em emissão ou em cancelamento em andamento, a trava segue.
 Devolução viva em andamento (Enviando, Processando e os demais status que não são mortos nem Autorizada) trava com a
@@ -67,6 +67,28 @@ no MOVA para devolver a moto ao estoque. A devolução Autorizada é a contrapar
 a NF de venda continua válida na SEFAZ depois de a venda sair do MOVA, o risco que este ADR descreve. Esse risco
 fica aceito só com a devolução Autorizada. O cancelamento da devolução na Nota Gateway depois disso fica para a #714.
 A liberação está atrás da chave `cancelar_venda_devolvida` (ADR-0022), por decisão do Luis: decide pelo grupo da loja da venda.
+
+## Adendo de 2026-12-11: NF do Bling com o número da NF do MOVA (#746)
+
+Quando `vendas.nota_fiscal_saida` tem o número de uma NF do MOVA, duas regras valem:
+
+- **Editar venda não troca o número** enquanto a venda tem NF do MOVA viva de produção. O servidor recusa, e a
+  tela trava o campo com a mesma regra. Manter o número e mudar os outros campos segue permitido. Sem NF viva, a
+  troca segue como antes.
+- **A devolução libera só a NF da venda.** Com `vendas.bling_nfe_id` preenchido, a NF é a do Bling, mesmo com o
+  número igual: não libera, e o aux_adm segue travado com o aviso do Bling. Admin segue como antes, sem trava de papel.
+- **Número igual ao de NF do MOVA morta ou de homologação conta como Bling ou digitada.** Sem NF viva de produção da
+  Conta com esse número, a NF da venda não é a do MOVA: o aux_adm segue travado e o aviso do Bling aparece. Por quê: a
+  NF morta ou de homologação não trava nada, e o número pode ter vindo do Bling (`nfDaVendaEhDoBling`, `src/lib/notagateway/status.ts`).
+- **Com a NF viva de produção da própria Conta travando a venda, o aviso do Bling não aparece.** A orientação da NF
+  (cancelar a NF, cancelamento ou emissão em andamento, devolução em andamento) vem antes, e o aviso só aparece sem essa
+  trava. NF de outra Conta não muda o aviso (#536).
+
+Limitação aceita: venda antiga com número do Bling igual ao da NF do MOVA devolvida e sem `bling_nfe_id` gravado
+não se distingue da NF do MOVA, e libera. A regra não ganha coluna nova nem migração para isso.
+
+Por quê: sem essas regras, um número repetido liberava o cancelamento para o aux_adm e deixava a NF do Bling viva
+com a venda já fora do MOVA. Refs #746.
 
 ## Quando revisar
 
