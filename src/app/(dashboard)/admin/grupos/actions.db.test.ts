@@ -148,7 +148,7 @@ test('criar grupo com token forjado não grava credencial do Mercado Pago', asyn
   const a = await conta('A')
   comoAdmin(a)
   const nome = `MPCRED novo ${randomUUID()}`
-  const r = await acoes.criarGrupoAction({ nome, cnpj: '00000000000191', ativo: true, mpToken: tokenDeConta().token } as Parameters<typeof acoes.criarGrupoAction>[0])
+  const r = await acoes.criarGrupoAction({ nome, cnpj: cnpjDeTeste(), ativo: true, mpToken: tokenDeConta().token } as Parameters<typeof acoes.criarGrupoAction>[0])
   assert.deepEqual(r, { ok: true, dados: undefined })
   const [novo] = await execRows(sql`select g.id, c.grupo_id as cfg from grupos g left join mercadopago_config c on c.grupo_id = g.id where g.nome = ${nome}`)
   assert.equal(novo.cfg, null)
@@ -396,10 +396,9 @@ test('admin_geral recebe os rótulos do grupo com chave própria, sem a chave, o
   assert.deepEqual([...new Set(chavesUsadas)], [a.chave])
 })
 
-test('pelo id do grupo: cada grupo fala com a sua chave, mesmo com dois grupos de mesmo CNPJ', async () => {
+test('pelo id do grupo: os rótulos usam só a chave do grupo pedido, com outro grupo com chave na base', async () => {
   const a = await grupoComChave('A')
   const b = await grupoComChave('B')
-  await execRows(sql`update grupos set cnpj = (select cnpj from grupos where id = ${a.grupoId}) where id = ${b.grupoId}`)
   comoAdmin(a)
   chavesUsadas.length = 0
   await acoes.rotulosDosIdsAction(b.grupoId)

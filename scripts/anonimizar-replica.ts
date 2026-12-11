@@ -432,7 +432,7 @@ async function conferirEstadoFinal(tx: Tx, meta: Map<string, Meta>, hash: string
  * é dado de empresa, não vazamento; esses valores ficam fora da varredura.
  */
 const COLUNAS_DE_EMPRESA: [string, string][] = [
-  ['grupos', 'cnpj'], ['grupos', 'nome'], ['grupos', 'razao_social'],
+  ['grupos', 'cnpj'], ['grupos', 'nome'], ['grupos', 'razao_social'], ['cnpjs_grupo', 'cnpj'],
   ['lojas', 'cep'], ['lojas', 'nome'],
   ['adesoes_mova', 'cnpj'], ['adesoes_mova', 'sede_cep'], ['adesoes_mova', 'razao_social'], ['adesoes_mova', 'loja'],
   ['motos_fiscal', 'emitente_cnpj'], ['motos_fiscal', 'emitente_nome'],

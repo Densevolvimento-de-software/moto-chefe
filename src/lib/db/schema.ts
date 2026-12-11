@@ -134,6 +134,7 @@ export const cnpjsGrupo = pgTable('cnpjs_grupo', {
 }, t => [
   unique('cnpjs_grupo_grupo_cnpj_key').on(t.grupoId, t.cnpj),
   unique('cnpjs_grupo_id_grupo_key').on(t.id, t.grupoId),
+  uniqueIndex('cnpjs_grupo_cnpj_unico').on(t.cnpj),
   check('cnpjs_grupo_cnpj_14_digitos', sql`${t.cnpj} ~ '^[0-9]{14}$'`),
 ])
 

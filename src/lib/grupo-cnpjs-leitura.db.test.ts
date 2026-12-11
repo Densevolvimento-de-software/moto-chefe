@@ -5,7 +5,7 @@ import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { idDoInsert, semearContaBase, semearGrupo } from '@/test/semear-conta'
+import { idDoInsert, semearContaBase } from '@/test/semear-conta'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -66,18 +66,12 @@ test('busca com 13 números não acha nada, mesmo que exista um CNPJ parecido', 
   assert.equal(await mod.grupoDoCnpjNaConta(base.contaId, '1111111100011', tx), null)
 }))
 
-test('dois grupos ativos da mesma Conta com o mesmo CNPJ: ambíguo, devolve nada', () => emTransacaoDesfeita(async tx => {
-  const base = await semearContaBase(tx, { prefixo: PREFIXO, nome: 'Ambiguo', cnpj: CNPJ_A })
-  assert.equal((await mod.grupoDoCnpjNaConta(base.contaId, DIGITOS_A, tx))?.grupoId, base.grupoId)
-  await semearGrupo(tx, base.contaId, { prefixo: PREFIXO, nome: 'Ambiguo2', cnpj: CNPJ_A })
-  assert.equal(await mod.grupoDoCnpjNaConta(base.contaId, DIGITOS_A, tx), null)
-}))
-
-test('grupo inativo não entra na busca: com um inativo e um ativo com o mesmo CNPJ, acha o ativo', () => emTransacaoDesfeita(async tx => {
+test('grupo inativo não entra na busca: o CNPJ dele, depois de desativado, não acha grupo', () => emTransacaoDesfeita(async tx => {
   const base = await semearContaBase(tx, { prefixo: PREFIXO, nome: 'Inativo', cnpj: CNPJ_A })
-  const inativo = await semearGrupo(tx, base.contaId, { prefixo: PREFIXO, nome: 'Inativo2', cnpj: CNPJ_A })
-  await tx.execute(sql`update grupos set ativo = false where id = ${inativo.grupoId}`)
+  // Controle positivo: enquanto ativo, a busca acha o grupo; desativado, o mesmo CNPJ não acha nada.
   assert.equal((await mod.grupoDoCnpjNaConta(base.contaId, DIGITOS_A, tx))?.grupoId, base.grupoId)
+  await tx.execute(sql`update grupos set ativo = false where id = ${base.grupoId}`)
+  assert.equal(await mod.grupoDoCnpjNaConta(base.contaId, DIGITOS_A, tx), null)
 }))
 
 test('cnpjDaLoja: a loja da Conta devolve o CNPJ e o tipo; loja de outra Conta ou inexistente devolve nada', () => emTransacaoDesfeita(async tx => {

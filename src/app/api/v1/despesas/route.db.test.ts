@@ -383,33 +383,16 @@ test('categoria que só existe no catálogo de outra Conta: a despesa sai com o 
   assert.deepEqual(nossas.map(l => [l.categoria, l.grupoDre, l.valor]), [['Categoria Outra Conta DS326', 'outras', 61]])
 })
 
-test('dois grupos autorizados com o mesmo CNPJ: uma linha por grupo, cada uma com o seu valor e o seu grupo do DRE', async () => {
-  const y = await grupoExtra('Y', '32.600.000/0002-22')
-  const z = await grupoExtra('Z', '32.600.000/0002-22')
-  await categoria(y.grupoId, 'Seguro Mesmo326', 'comerciais')
-  await categoria(z.grupoId, 'Seguro Mesmo326', 'pessoal')
-  await lancarNoGrupo(y, { lojaId: null, categoria: 'Seguro Mesmo326', valor: 150, data: '2040-03-10' })
-  await lancarNoGrupo(z, { lojaId: null, categoria: 'Seguro Mesmo326', valor: 40, data: '2040-03-10' })
-  const { status, corpo } = await chamar('?de=2040-03&ate=2040-03')
-  assert.equal(status, 200)
-  const gerais = (corpo.despesas ?? []).filter(l => l.loja === null && l.cnpj === '32.600.000/0002-22')
-  assert.deepEqual(gerais.map(l => [l.categoria, l.grupoDre, l.valor]).sort(), [
-    ['Seguro Mesmo326', 'comerciais', 150],
-    ['Seguro Mesmo326', 'pessoal', 40],
-  ])
-})
-
-test('mesmo CNPJ numa Conta não autorizada ou num grupo sem loja marcada: não entra', async () => {
+test('grupo de Conta não autorizada ou grupo sem loja marcada não entra; só o autorizado e marcado aparece', async () => {
   // Período próprio (2044-03), com um só grupo autorizado: não depende das linhas de outros testes.
-  const cnpj = '32.600.000/0002-22'
-  const autorizado = await grupoExtra('Y2', cnpj)
-  const q = await grupoExtra('Q', cnpj, { autorizada: false })
-  const r = await grupoExtra('R', cnpj, { marcada: false })
+  const autorizado = await grupoExtra('Y2', cnpjDeTeste())
+  const q = await grupoExtra('Q', cnpjDeTeste(), { autorizada: false })
+  const r = await grupoExtra('R', cnpjDeTeste(), { marcada: false })
   await lancarNoGrupo(autorizado, { lojaId: null, categoria: 'Seguro Isolado326', valor: 40, data: '2044-03-10' })
   await lancarNoGrupo(q, { lojaId: null, categoria: 'Seguro Isolado326', valor: 999, data: '2044-03-10' })
   await lancarNoGrupo(r, { lojaId: null, categoria: 'Seguro Isolado326', valor: 777, data: '2044-03-10' })
   const { corpo, texto } = await chamar('?de=2044-03&ate=2044-03')
-  const gerais = (corpo.despesas ?? []).filter(l => l.loja === null && l.cnpj === cnpj)
+  const gerais = (corpo.despesas ?? []).filter(l => l.loja === null && l.categoria === 'Seguro Isolado326')
   assert.deepEqual(gerais.map(l => [l.categoria, l.valor]), [['Seguro Isolado326', 40]])
   assert.ok(!texto.includes(q.grupoId) && !texto.includes(r.grupoId))
 })
