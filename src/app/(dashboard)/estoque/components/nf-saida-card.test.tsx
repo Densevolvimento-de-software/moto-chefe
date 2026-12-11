@@ -188,6 +188,12 @@ test('selo da NF no cartão: Autorizada e Não autorizada com o texto e as class
   assert.ok(selo('Negada').includes('<span class="inline-flex h-5 items-center rounded-full border px-2 text-xs font-medium border-destructive/30 bg-destructive/10 text-destructive">Não autorizada</span>'))
 })
 
+test('linha da NF no cartão: Autorizada em com o dia e hora de Brasília, e Nota Gateway com o status em font-mono (o diálogo da devolução usa o mesmo markup)', () => {
+  const html = renderToStaticMarkup(createElement(NfSaidaCard, { nota, podeAdministrar: false, papel: 'vendedor', onAtualizada: () => {} }))
+  assert.match(textoVisivel(html), /Autorizada em \d{2}\/\d{2} às \d{2}:\d{2}/)
+  assert.ok(html.includes('<span class="text-[10px] text-muted-foreground" title="Status como a Nota Gateway devolve">Nota Gateway: <span class="font-mono">Autorizada</span></span>'))
+})
+
 const devolucaoNa = (status: string, enviandoDesde = agora, podeDescartar = false) => ({
   id: 'dev-1', ambiente: 'Producao', status, motivoStatus: null, numero: null, serie: null, linkDanfe: null, linkXml: null, criadoEm: agora, enviandoDesde, podeDescartar,
 })

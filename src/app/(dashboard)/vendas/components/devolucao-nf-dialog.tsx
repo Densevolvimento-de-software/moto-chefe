@@ -13,6 +13,7 @@ import { moeda } from '@/lib/moeda'
 import { consultarDevolucaoAction, descartarDevolucaoAction, previsualizarDevolucaoAction, transmitirDevolucaoAction, type DevolucaoResumo, type PreviaDevolucao } from '../devolucao-actions'
 import type { NotaResumo } from '../nfe-propria-actions'
 import { LinksDaNf } from './links-da-nf'
+import { AutorizadaEmDaNf, StatusNotaGatewayDaNf } from './status-da-nf'
 
 /** A última devolução da NF, a que a tela mostra (a tentativa mais nova). */
 const ultimaDe = (devolucoes: DevolucaoResumo[]) => [...devolucoes].sort((a, b) => b.criadoEm.localeCompare(a.criadoEm))[0] ?? null
@@ -163,7 +164,7 @@ export function DevolucaoNfDialog({ nota, onFechar }: { nota: NotaResumo; onFech
               <div className="space-y-1 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className={`${CLASSE_BASE_DO_SELO} ${selo.classes}`}>{selo.rotulo}</span>
-                  <span className="text-xs text-muted-foreground">Nota Gateway: <span className="font-mono">{ultima.status}</span></span>
+                  <StatusNotaGatewayDaNf status={ultima.status} />
                 </div>
                 <p className="font-medium text-destructive">A devolução não foi autorizada.</p>
                 <p className="text-xs text-destructive">{ultima.motivoStatus ?? 'Sem motivo informado.'}</p>
@@ -178,8 +179,8 @@ export function DevolucaoNfDialog({ nota, onFechar }: { nota: NotaResumo; onFech
                   <p className="font-medium text-success">Devolução NF {ultima.numero} · série {ultima.serie}</p>
                 </div>
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                  {ultima.dataAutorizacao && <span>Autorizada em {diaEHoraBrt(ultima.dataAutorizacao)}</span>}
-                  <span>Nota Gateway: <span className="font-mono">{ultima.status}</span></span>
+                  <AutorizadaEmDaNf dataAutorizacao={ultima.dataAutorizacao} />
+                  <StatusNotaGatewayDaNf status={ultima.status} />
                 </div>
                 <LinksDaNf linkDanfe={ultima.linkDanfe} linkXml={ultima.linkXml} rotuloDanfe="Baixar PDF (DANFE)" IconeDanfe={FileDown} classeExtra="sm:h-8 sm:w-auto" />
               </div>

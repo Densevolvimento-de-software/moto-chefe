@@ -10,6 +10,7 @@ import { CLASSE_BASE_DO_SELO, MENSAGEM_CANCELAMENTO_COM_DEVOLUCAO, MINUTOS_PARA_
 import { cancelarNfePropriaAction, consultarNfePropriaAction, cancelarNfeExtemporaneaAction, descartarTentativaAction, type NotaResumo, type ResultadoTransmissao } from '../../vendas/nfe-propria-actions'
 import { NfSaidaCartas } from './nf-saida-cartas'
 import { DevolucaoNfDialog } from '../../vendas/components/devolucao-nf-dialog'
+import { AutorizadaEmDaNf, StatusNotaGatewayDaNf } from '../../vendas/components/status-da-nf'
 import { podeDevolverNf, podeDevolverNota } from '../../vendas/papeis-nf-saida'
 
 /** `podeAdministrar`: cancelar, tentar de novo, descartar e carta são só da administração (o servidor recusa o resto, #535). `papel` decide a devolução (podeDevolverNota). */
@@ -298,7 +299,7 @@ export function NfSaidaCard({ nota, onAtualizada, podeAdministrar, papel }: Prop
         <span className="text-xs text-muted-foreground">· {producao ? 'produção' : 'homologação'} · {diaEHoraBrt(nota.criadoEm)}</span>
       </div>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-        {nota.dataAutorizacao && <span>Autorizada em {diaEHoraBrt(nota.dataAutorizacao)}</span>}
+        <AutorizadaEmDaNf dataAutorizacao={nota.dataAutorizacao} />
         {nota.linkDanfe && (
           <a href={nota.linkDanfe} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 text-info hover:underline">
             <ExternalLink size={12} /> DANFE
@@ -314,7 +315,7 @@ export function NfSaidaCard({ nota, onAtualizada, podeAdministrar, papel }: Prop
             <FilePen size={12} /> Carta de correção
           </button>
         )}
-        <span className="text-[10px] text-muted-foreground" title="Status como a Nota Gateway devolve">Nota Gateway: <span className="font-mono">{nota.status}</span></span>
+        <StatusNotaGatewayDaNf status={nota.status} />
       </div>
       {podeDevolverNf(papel) && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-muted p-3">
