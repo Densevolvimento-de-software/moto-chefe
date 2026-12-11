@@ -103,6 +103,20 @@ test('motivo vazio: o campo fica inválido e a mensagem está no mesmo bloco, ap
   assert.equal(chamadas.transmitir.length, 0)
 })
 
+test('motivo e CFOP vazios: cada campo fica inválido com a própria mensagem ao mesmo tempo, e a action não é chamada', async () => {
+  resposta = async () => ({ ok: true, devolucao: devolucao({ status: 'Processando' }) })
+  const { clique } = await abrir(previaDaNota())
+  await clique('Transmitir devolução')
+  const mensagemDe = (campo: HTMLElement) => document.getElementById(campo.getAttribute('aria-describedby')?.split(' ').find(id => id.endsWith('-erro')) ?? '')
+  const motivo = document.getElementById('devolucao-motivo')!
+  const cfop = document.getElementById('devolucao-cfop')!
+  assert.equal(motivo.getAttribute('aria-invalid'), 'true')
+  assert.equal(mensagemDe(motivo)?.textContent, 'Informe o motivo da devolução')
+  assert.equal(cfop.getAttribute('aria-invalid'), 'true')
+  assert.equal(mensagemDe(cfop)?.textContent, 'Informe o CFOP da devolução, com 4 números')
+  assert.equal(chamadas.transmitir.length, 0)
+})
+
 test('enquanto a Nota Gateway responde, Transmitir e Voltar ficam travados e Escape não fecha o diálogo', async () => {
   let liberar!: (r: Resultado) => void
   resposta = () => new Promise(r => { liberar = r })

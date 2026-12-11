@@ -20,8 +20,8 @@ export function DevolucaoNfDialog({ nota, onFechar }: { nota: NotaResumo; onFech
   const [previa, setPrevia] = useState<PreviaDevolucao | null>(null)
   const [form, setForm] = useState<CamposFiscaisTela | null>(null)
   const [motivo, setMotivo] = useState('')
-  // `campo` só vem nos erros de motivo e de CFOP: esses aparecem junto do campo; o resto, no fim do formulário.
-  const [erro, setErro] = useState<{ texto: string; campo?: 'motivo' | 'cfop' } | null>(null)
+  // Motivo e CFOP mostram o erro junto do campo; `geral` (o resto do formulário e a resposta do servidor) fica no fim.
+  const [erros, setErros] = useState<{ motivo?: string; cfop?: string; geral?: string }>({})
   const [enviando, setEnviando] = useState(false)
   const [resultado, setResultado] = useState<DevolucaoResumo | null>(null)
   // Sem resposta da action, não se sabe se a Nota Gateway recebeu: a tela não oferece transmitir de novo.
@@ -53,28 +53,32 @@ export function DevolucaoNfDialog({ nota, onFechar }: { nota: NotaResumo; onFech
   async function transmitir() {
     if (!form) return
     const m = validarMotivo(motivo)
-    if (!m.ok) return setErro({ texto: m.erro, campo: m.campo })
     const c = validarCampos(form)
-    if (!c.ok) return setErro({ texto: c.erro, campo: c.campo })
-    setErro(null)
+    if (!m.ok || !c.ok) {
+      return setErros({
+        motivo: m.ok ? undefined : m.erro,
+        cfop: !c.ok && c.campo === 'cfop' ? c.erro : undefined,
+        geral: !c.ok && !c.campo ? c.erro : undefined,
+      })
+    }
+    setErros({})
     setEnviando(true)
     try {
       const r = await transmitirDevolucaoAction(nota.id, motivo, form)
       if (r.devolucao) setResultado(r.devolucao)
       // A recusa e a devolução ainda em andamento já têm bloco próprio na tela; só o resto vira mensagem de erro.
       const bloco = !!r.devolucao && (ehRecusada(r.devolucao.status) || !ehFinal(r.devolucao.status))
-      if (!r.ok && !bloco) setErro({ texto: r.error })
+      if (!r.ok && !bloco) setErros({ geral: r.error })
     } catch {
       setEnvioIncerto(true)
-      setErro({ texto: 'Não foi possível confirmar o envio. Feche e abra de novo para ver a situação da devolução.' })
+      setErros({ geral: 'Não foi possível confirmar o envio. Feche e abra de novo para ver a situação da devolução.' })
     } finally {
       setEnviando(false)
     }
   }
 
-  const erroDoCampo = (c: 'motivo' | 'cfop') => (erro?.campo === c ? erro.texto : undefined)
-  const erroMotivo = erroDoCampo('motivo')
-  const erroCfop = erroDoCampo('cfop')
+  const erroMotivo = erros.motivo
+  const erroCfop = erros.cfop
 
   const campo = (id: string, rotulo: string, valor: string, onChange: (v: string) => void, obrigatorio = false, erroCampo?: string) => (
     <div className="space-y-1">
@@ -161,7 +165,7 @@ export function DevolucaoNfDialog({ nota, onFechar }: { nota: NotaResumo; onFech
                 <Loader2 size={14} className="animate-spin text-info motion-reduce:animate-none" /> Enviando a devolução à Nota Gateway. Costuma levar poucos segundos. Não feche esta janela.
               </p>
             )}
-            {erro && !erro.campo && <p role="alert" className="text-sm text-destructive">{erro.texto}</p>}
+            {erros.geral && <p role="alert" className="text-sm text-destructive">{erros.geral}</p>}
           </div>
         )}
 
