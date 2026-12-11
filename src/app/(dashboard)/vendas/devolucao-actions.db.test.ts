@@ -665,6 +665,28 @@ test('B1: a consulta com a NF marcada e a NG ainda Autorizada não apaga a marca
   assert.deepEqual(ng.posts, [])
 })
 
+test('consulta com a marca na trava: espera a outra sessão, e depois do commit a marca não é apagada (#720 B1, D1)', async () => {
+  const c = await cenario()
+  await comPrazoAberto(c.notaId)
+  logado(c.admId)
+  const ng = rede(c)
+  const s = await sessaoQueSegura(url!)
+  const pendentes: Promise<unknown>[] = []
+  try {
+    await s.travar("update notas_fiscais_saida set status = 'SolicitandoCancelamento', cancelamento_em = now() where id = $1", [c.notaId])
+    const consulta = cancelar.consultarNfePropriaAction(c.notaId)
+    pendentes.push(consulta)
+    await novoEsperando(s, [s.pid])
+    await s.soltar()
+    assert.equal((await consulta).ok, true)
+    assert.equal(await statusDaNota(c.notaId), 'SolicitandoCancelamento')
+    assert.equal(ng.gets.length, 1, 'a consulta chegou à NG antes de esperar a trava')
+  } finally {
+    await s.fim()
+    await Promise.allSettled(pendentes)
+  }
+})
+
 test('marca de 14 minutos: a consulta que diz Autorizada ainda segura a NF em cancelamento (#720)', async () => {
   const c = await cenario()
   await comPrazoAberto(c.notaId)
