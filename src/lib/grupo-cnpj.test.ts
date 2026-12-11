@@ -2,9 +2,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { cnpjTem14Digitos, ehCnpjEmOutroGrupo, somenteDigitos, unicoOuNada } from './grupo-cnpj'
 
-// O agente manda o CNPJ com a máscara escrita no script; o cadastro do grupo
-// pode ter sido digitado de outro jeito. Comparar por dígitos faz os dois se
-// encontrarem em qualquer das duas grafias.
+// O CNPJ recebido pode vir com máscara diferente da do cadastro do grupo.
+// Comparar por dígitos faz os dois se encontrarem em qualquer das duas grafias.
 test('máscaras diferentes do mesmo CNPJ viram a mesma chave', () => {
   assert.equal(somenteDigitos('57.113.017/0001-72'), '57113017000172')
   assert.equal(somenteDigitos('57113017000172'), '57113017000172')
