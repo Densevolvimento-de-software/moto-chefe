@@ -1,0 +1,188 @@
+// Teste de banco (#706): cancelar NF de venda com NF de devolução viva. Postgres descartável; mock só do login, do next/cache e da rede (Nota Gateway).
+import { after, afterEach, before, mock, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { sql } from 'drizzle-orm'
+import { cnpjDeTeste, semearContaBase, semearUsuario } from '@/test/semear-conta'
+import { comDeployDeProducao } from '@/test/deploy-de-producao'
+
+const url = process.env.TEST_DATABASE_URL
+if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) throw new Error('Use somente Postgres descartável local')
+process.env.DATABASE_URL = url
+process.env.CERT_MASTER_KEY = 'a'.repeat(64)
+
+const FRASE = 'Esta NF tem NF de devolução: não dá para cancelar'
+
+type Db = typeof import('@/lib/db')
+let db: Db['db']
+let actions: typeof import('@/app/(dashboard)/vendas/nfe-propria-actions')
+let user: { id: string; papel: string; lojaId: string; contaId: string; gruposAcesso: string[] }
+const authMock = mock.module('@/lib/auth', { namedExports: { getUsuarioLogado: async () => user } })
+const cacheMock = mock.module('next/cache', { namedExports: { revalidatePath: () => {} } })
+before(async () => {
+  ;({ db } = await import('@/lib/db'))
+  actions = await import('@/app/(dashboard)/vendas/nfe-propria-actions')
+})
+afterEach(() => mock.restoreAll())
+after(async () => {
+  authMock.restore()
+  cacheMock.restore()
+  await (globalThis as { __pgPool?: { end(): Promise<void> } }).__pgPool?.end()
+})
+
+async function rows<T>(query: ReturnType<typeof sql>): Promise<T[]> {
+  return ((await db.execute(query)) as unknown as { rows: T[] }).rows
+}
+const insertId = async (query: ReturnType<typeof sql>) => (await rows<{ id: string }>(query))[0].id
+
+// Fora de transação, porque as actions usam o db: o sufixo aleatório isola as linhas de cada teste.
+async function contaComOperador() {
+  const suffix = randomUUID()
+  const base = await semearContaBase(db, { prefixo: 'CD706', nome: suffix, cnpj: cnpjDeTeste() })
+  const id = await semearUsuario(db, base, { papel: 'aux_adm', comConta: true })
+  return { ...base, suffix, user: { id, papel: 'aux_adm', lojaId: base.lojaId, contaId: base.contaId, gruposAcesso: [] } }
+}
+
+/** Uma venda com NF autorizada (no prazo ou há 3 dias) e, se `devolucoes` vier, as NF de devolução dela. */
+async function notaComDevolucoes(
+  conta: Awaited<ReturnType<typeof contaComOperador>>,
+  ambiente: 'Homologacao' | 'Producao',
+  autorizadaHaDias: number,
+  devolucoes: string[] = [],
+) {
+  const { cifrar } = await import('@/lib/cripto')
+  await db.execute(sql`insert into notagateway_config (grupo_id, token, empresa_id, ambiente)
+    values (${conta.grupoId}, ${cifrar('credencial-sintetica')}, ${`empresa-706-${conta.suffix}`}, ${ambiente})
+    on conflict (grupo_id) do nothing`)
+  const sufixo = randomUUID()
+  const modeloId = await insertId(sql`insert into modelos (marca, modelo, categoria, potencia_w, motor, velocidade_max) values ('Teste', ${sufixo}, 'ciclomotor', '1000W', 'Brushless', '45') returning id`)
+  const motoId = await insertId(sql`insert into motos (chassi, modelo_id, loja_id, cor, nota_fiscal_entrada, status)
+    values (${sufixo}, ${modeloId}, ${conta.lojaId}, 'PRETA', '1', 'vendida') returning id`)
+  const pedidoId = await insertId(sql`insert into pedidos_venda (moto_id, loja_id, vendedor_id) values (${motoId}, ${conta.lojaId}, ${conta.user.id}) returning id`)
+  const [venda] = await rows<{ id: string; numero: number }>(sql`insert into vendas (pedido_venda_id, moto_id, loja_id, vendedor_id, efetivado_por, cliente_nome, cliente_cpf, valor, forma_pagamento)
+    values (${pedidoId}, ${motoId}, ${conta.lojaId}, ${conta.user.id}, ${conta.user.id}, 'Comprador sintético', '35281765043', 1000, 'dinheiro') returning id, numero`)
+  const notaId = await insertId(sql`insert into notas_fiscais_saida (venda_id, venda_numero, grupo_id, id_externo, ambiente, status, numero, serie, payload, data_autorizacao)
+    values (${venda.id}, ${venda.numero}, ${conta.grupoId}, ${randomUUID()}, ${ambiente}, 'Autorizada', '1234', '1', '{}'::jsonb,
+      now() - make_interval(days => ${autorizadaHaDias})) returning id`)
+  for (const status of devolucoes) {
+    await db.execute(sql`insert into notas_fiscais_devolucao (nota_original_id, grupo_id, venda_id, venda_numero, cliente_nome, id_externo, ambiente, status, motivo, payload)
+      values (${notaId}, ${conta.grupoId}, ${venda.id}, ${venda.numero}, 'Comprador sintético', ${randomUUID()}, ${ambiente}, ${status}, 'devolução do cliente', '{}'::jsonb)`)
+  }
+  return { notaId, grupoId: conta.grupoId, vendaId: venda.id }
+}
+
+/** Nota Gateway simulada: o DELETE responde 200 e a consulta diz Cancelada. Qualquer chamada entra na lista. */
+function redeNg() {
+  const chamadas: string[] = []
+  mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit) => {
+    chamadas.push(`${init?.method ?? 'GET'} ${String(input)}`)
+    if (init?.method === 'DELETE') return new Response(null, { status: 200 })
+    return Response.json({ status: 'Cancelada', numero: '1234', serie: '1', dataAutorizacao: '2026-12-07T12:00:00Z' })
+  })
+  return chamadas
+}
+
+const motivoGravado = (notaId: string) => rows<{ cancelamento_motivo: string | null; status: string }>(
+  sql`select cancelamento_motivo, status from notas_fiscais_saida where id = ${notaId}`)
+
+test('NF autorizada no prazo com devolução Autorizada: cancelar recusa com a frase, sem chamar a NG e sem gravar nada (#706 C1)', async () => {
+  const conta = await contaComOperador()
+  const f = await notaComDevolucoes(conta, 'Homologacao', 0, ['Autorizada'])
+  user = conta.user
+  const chamadas = redeNg()
+  const res = await actions.cancelarNfePropriaAction(f.notaId, 'devolvida')
+  assert.deepEqual([res.ok, res.ok ? '' : res.error], [false, FRASE])
+  assert.deepEqual(chamadas, [])
+  // A recusa devolve a nota marcada, para o cartão trocar o botão pela frase sem recarregar.
+  assert.equal(res.ok ? null : res.nota?.devolucaoViva, true)
+  assert.deepEqual(await motivoGravado(f.notaId), [{ cancelamento_motivo: null, status: 'Autorizada' }])
+})
+
+test('cancelamento extemporâneo com devolução Enviando: a mesma frase, sem chamar a NG (#706 C2)', async () => {
+  const conta = await contaComOperador()
+  const f = await notaComDevolucoes(conta, 'Producao', 3, ['Enviando'])
+  user = conta.user
+  const chamadas = redeNg()
+  // No deploy de produção, o gate da NG deixa o pedido sair: se a trava falhasse, o DELETE apareceria em `chamadas`. Fora dele, o gate barra antes do fetch e a lista ficaria vazia mesmo sem a trava.
+  const res = await comDeployDeProducao(() => actions.cancelarNfeExtemporaneaAction(f.notaId, 'devolvida', 'Contador sintético'))
+  assert.deepEqual([res.ok, res.ok ? '' : res.error], [false, FRASE])
+  assert.deepEqual(chamadas, [])
+  assert.deepEqual(await motivoGravado(f.notaId), [{ cancelamento_motivo: null, status: 'Autorizada' }])
+})
+
+test('devolução viva em qualquer destes status trava o cancelamento da NF (#706 3a)', async () => {
+  for (const status of ['Enviando', 'Autorizada', 'CancelamentoNegado']) {
+    const conta = await contaComOperador()
+    const f = await notaComDevolucoes(conta, 'Homologacao', 0, [status])
+    user = conta.user
+    const chamadas = redeNg()
+    const res = await actions.cancelarNfePropriaAction(f.notaId, 'devolvida')
+    assert.deepEqual([status, res.ok, res.ok ? '' : res.error], [status, false, FRASE])
+    assert.deepEqual(chamadas, [], status)
+  }
+})
+
+test('devolução Negada, Denegada, Cancelada ou Descartada não trava: a NF cancela pela NG (#706 3b)', async () => {
+  for (const status of ['Negada', 'Denegada', 'Cancelada', 'Descartada']) {
+    const conta = await contaComOperador()
+    const f = await notaComDevolucoes(conta, 'Homologacao', 0, [status])
+    user = conta.user
+    const chamadas = redeNg()
+    const res = await actions.cancelarNfePropriaAction(f.notaId, 'venda desfeita')
+    assert.equal(res.ok, true, status)
+    assert.ok(chamadas.some(c => c.startsWith('DELETE ')), `${status}: o DELETE da NG sai`)
+  }
+})
+
+test('cancelamento extemporâneo com devolução Negada cancela normal: a NG recebe o DELETE (#706 3b)', async () => {
+  const conta = await contaComOperador()
+  const f = await notaComDevolucoes(conta, 'Producao', 3, ['Negada'])
+  user = conta.user
+  const chamadas = redeNg()
+  const res = await comDeployDeProducao(() => actions.cancelarNfeExtemporaneaAction(f.notaId, 'venda desfeita', 'Contador sintético'))
+  assert.equal(res.ok, true, JSON.stringify(res))
+  assert.ok(chamadas.some(c => c.startsWith('DELETE ')), 'o DELETE da NG sai')
+})
+
+test('devolução viva de outra Conta não trava a NF desta; a Conta B não cancela a nota da A, nem chama a NG nem grava (#706 C4)', async () => {
+  const contaA = await contaComOperador()
+  const contaB = await contaComOperador()
+  const notaA = await notaComDevolucoes(contaA, 'Homologacao', 0)
+  const notaB = await notaComDevolucoes(contaB, 'Homologacao', 0, ['Autorizada'])
+  const chamadas = redeNg()
+
+  user = contaB.user
+  assert.deepEqual(await actions.cancelarNfePropriaAction(notaA.notaId, 'venda desfeita'), { ok: false, error: 'Nota não encontrada' })
+  const recusaB = await actions.cancelarNfePropriaAction(notaB.notaId, 'venda desfeita')
+  assert.deepEqual([recusaB.ok, recusaB.ok ? '' : recusaB.error], [false, FRASE])
+  assert.equal(chamadas.length, 0, 'a Conta B não chega à Nota Gateway')
+  assert.deepEqual(await motivoGravado(notaA.notaId), [{ cancelamento_motivo: null, status: 'Autorizada' }])
+  assert.deepEqual(await motivoGravado(notaB.notaId), [{ cancelamento_motivo: null, status: 'Autorizada' }])
+
+  user = contaA.user
+  const res = await actions.cancelarNfePropriaAction(notaA.notaId, 'venda desfeita')
+  assert.equal(res.ok, true, 'a devolução da Conta B não trava a NF da Conta A')
+  assert.ok(chamadas.some(c => c.startsWith('DELETE ')))
+})
+
+test('vendedor não cancela com devolução viva: frase de permissão e nenhuma chamada à NG (#706 9)', async () => {
+  const conta = await contaComOperador()
+  const f = await notaComDevolucoes(conta, 'Homologacao', 0, ['Autorizada'])
+  const vendedorId = await semearUsuario(db, conta, { papel: 'vendedor', rotulo: 'vend706' })
+  user = { ...conta.user, id: vendedorId, papel: 'vendedor' }
+  const chamadas = redeNg()
+  const res = await actions.cancelarNfePropriaAction(f.notaId, 'devolvida')
+  assert.deepEqual([res.ok, res.ok ? '' : res.error], [false, 'Sem permissão para cancelar NF de saída'])
+  assert.deepEqual(chamadas, [])
+})
+
+test('lista da venda: a NF com devolução viva vem marcada; com devolução Negada, não (#706 C5)', async () => {
+  const conta = await contaComOperador()
+  const comViva = await notaComDevolucoes(conta, 'Homologacao', 0, ['Enviando'])
+  const comNegada = await notaComDevolucoes(conta, 'Homologacao', 0, ['Negada'])
+  user = conta.user
+  const viva = await actions.notasDaVendaAction(comViva.vendaId)
+  const negada = await actions.notasDaVendaAction(comNegada.vendaId)
+  assert.equal(viva.ok && viva.notas[0].devolucaoViva, true)
+  assert.equal(negada.ok && negada.notas[0].devolucaoViva, false)
+})

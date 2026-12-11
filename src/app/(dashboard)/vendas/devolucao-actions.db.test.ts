@@ -106,7 +106,7 @@ function rede(c: Cenario, inicial: Partial<Opcoes> = {}): Rede {
       if (id === c.notaIdExterno && r.opcoes.originalRejeita) throw new TypeError('fetch failed')
       if (id === c.notaIdExterno) return Response.json({ status: r.opcoes.original, numero: '1234', serie: '1', chaveAcesso: c.chave, dataAutorizacao: '2026-12-01T12:00:00Z' })
       if (r.enviados.has(id)) {
-        return Response.json({ status: r.opcoes.devolucao, numero: '9001', serie: '1', chaveAcesso: '4'.repeat(44), dataAutorizacao: '2026-12-10T12:00:00Z', linkDanfe: 'https://exemplo.invalid/danfe.pdf' })
+        return Response.json({ status: r.opcoes.devolucao, numero: '9001', serie: '1', chaveAcesso: '4'.repeat(44), dataAutorizacao: '2026-12-10T12:00:00Z', linkDanfe: 'https://exemplo.invalid/danfe.pdf', linkDownloadXml: 'https://exemplo.invalid/xml' })
       }
       return Response.json([{ codigo: 'NFe0001' }], { status: 400 })
     }
@@ -474,3 +474,29 @@ test('log: o descarte e a primeira consulta que acha Autorizada ganham linha; co
   assert.deepEqual([log[0].usuario_id, log[0].detalhe.etapa, log[0].detalhe.status], [g.admId, 'descarte', 'Descartada'])
   assert.equal(rg.posts.length, 1)
 })
+
+test('devolução que fica Enviando e é autorizada depois pela consulta: o PDF e o XML (linkDownloadXml da NG) voltam e ficam gravados (#706 C9)', async () => {
+  const f = await cenario()
+  logado(f.admId)
+  const r = rede(f, { post: 500 })
+  await devolver(f.notaId)
+  const [d] = await linhasDaNota(f.notaId)
+  assert.deepEqual([d.status, d.link_danfe, d.link_xml], ['Enviando', null, null])
+  r.enviados.add(d.id_externo)
+  const consultada = await actions.consultarDevolucaoAction(d.id)
+  assert.deepEqual(consultada.ok ? [consultada.devolucao.linkDanfe, consultada.devolucao.linkXml] : [], ['https://exemplo.invalid/danfe.pdf', 'https://exemplo.invalid/xml'])
+  const [linha] = await linhasDaNota(f.notaId)
+  assert.deepEqual([linha.status, linha.link_danfe, linha.link_xml], ['Autorizada', 'https://exemplo.invalid/danfe.pdf', 'https://exemplo.invalid/xml'])
+})
+
+test('devolução autorizada pelo acompanhamento do envio: o PDF e o XML (linkDownloadXml da NG) saem gravados, sem consultar (#706 C9)', async () => {
+  const f = await cenario()
+  logado(f.admId)
+  rede(f)
+  const enviada = await devolver(f.notaId)
+  assert.equal(enviada.ok, true, JSON.stringify(enviada))
+  assert.deepEqual(enviada.ok ? [enviada.devolucao.linkDanfe, enviada.devolucao.linkXml] : [], ['https://exemplo.invalid/danfe.pdf', 'https://exemplo.invalid/xml'])
+  const [linha] = await linhasDaNota(f.notaId)
+  assert.deepEqual([linha.status, linha.link_danfe, linha.link_xml], ['Autorizada', 'https://exemplo.invalid/danfe.pdf', 'https://exemplo.invalid/xml'])
+})
+

@@ -297,7 +297,18 @@ test('devolucoesDaNota lista só as devoluções da nota', async () => {
     const b = await semearParaDevolver(tx, 'M', '00000000230042', 'NFDEVLISTA2')
     const da = await bd.gravarDevolucao(tx, a.entrada())
     await bd.gravarDevolucao(tx, b.entrada())
-    assert.deepEqual((await bd.devolucoesDaNota(tx, a.nota)).map(l => l.id), [da.id])
+    assert.deepEqual((await bd.devolucoesDaNota(tx, a.conta.socio, a.nota)).map(l => l.id), [da.id])
+  })
+})
+
+test('devolucoesDaNota: a Conta B não lê as devoluções da nota da Conta A; sem Conta, nada (#706)', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await semearParaDevolver(tx, 'V', '00000000230043', 'NFDEVCONTAVIVA')
+    const b = await semearConta(tx, 'W', '00000000230044')
+    const da = await bd.gravarDevolucao(tx, a.entrada())
+    assert.deepEqual((await bd.devolucoesDaNota(tx, a.conta.socio, a.nota)).map(l => l.id), [da.id])
+    assert.deepEqual(await bd.devolucoesDaNota(tx, b.socio, a.nota), [])
+    assert.deepEqual(await bd.devolucoesDaNota(tx, { papel: 'aux_adm', contaId: null }, a.nota), [])
   })
 })
 

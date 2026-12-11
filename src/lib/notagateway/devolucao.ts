@@ -6,7 +6,8 @@
  * preenchidos de forma válida (CFOP de entrada com 4 números, números legíveis). Nenhum imposto é inventado.
  */
 
-import { montarNfeVendaMoto, num, porAliquota, type ImpostosItem, type TributoPorAliquota } from './payload'
+import { enviarPorEmailAoCliente, montarNfeVendaMoto, num, porAliquota, type ImpostosItem, type TributoPorAliquota } from './payload'
+import { PARTILHA_DESTINO_DIFAL } from './difal'
 import { parseNumeroBR } from '@/lib/numero-br'
 import { situacaoCancelamento, STATUS_MORTOS } from './status'
 import { diaBrt } from '@/lib/data-venda'
@@ -244,6 +245,8 @@ export function montarNfeDevolucao(d: {
     const n = num(campos.difal[k] ?? '')
     if (n !== undefined) icms[k] = n
   }
+  // Partilha fixa, não digitada: a NG pede com DIFAL, e a venda leva 100 (#706).
+  if (CHAVES_DIFAL.some(k => icms[k] !== undefined)) icms.percentualPartilhaInterestadualDifal = PARTILHA_DESTINO_DIFAL
 
   const impostos: Partial<ImpostosItem> = { icms }
   const pis = tributo(campos.cstPis, campos.aliquotaPis)
@@ -282,8 +285,7 @@ export function montarNfeDevolucao(d: {
     tipoOperacao: 'Entrada',
     finalidade: 'DevolucaoMercadoria',
     consumidorFinal: venda.consumidorFinal,
-    // Devolução nunca vai por e-mail ao cliente.
-    enviarPorEmail: false,
+    enviarPorEmail: enviarPorEmailAoCliente(d.ambiente, venda.cliente.email),
     // "SemPagamento" e nfeReferenciada em lista vêm da base de conhecimento da NG, não da referência da API: ver docs/fiscal/ng-nf-devolucao.md.
     nfeReferenciada: [{ chaveAcesso: original.chave }],
     pedido: {

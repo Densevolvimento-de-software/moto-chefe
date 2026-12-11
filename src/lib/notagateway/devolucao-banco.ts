@@ -1,4 +1,4 @@
-import { and, desc, eq, sql } from 'drizzle-orm'
+import { and, desc, eq, getTableColumns, sql, type SQL } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { notasFiscaisDevolucao, notasFiscaisSaida } from '@/lib/db/schema'
 import { indiceDeUnicidade } from '@/lib/erro-pg'
@@ -173,12 +173,23 @@ export async function devolucaoDoUsuario(
 }
 
 /**
- * Devoluções de uma NF de saída, da mais nova para a mais antiga. Quem chama já provou que a nota é do
- * usuário (notaSaidaDoUsuario); esta função não filtra Conta.
+ * NF de devolução do grupo e do ambiente que cumprem as condições (o número, na consulta de inutilização e de faixa).
+ * A série fica com a regra pura de quem chama: a mesma que vale para as notas de saída.
  */
-export function devolucoesDaNota(exec: Pick<typeof db, 'select'>, notaOriginalId: string) {
-  return exec.select().from(notasFiscaisDevolucao)
-    .where(eq(notasFiscaisDevolucao.notaOriginalId, notaOriginalId))
+export function devolucoesDoGrupo(exec: Pick<typeof db, 'select'>, grupoId: string, ambiente: string, ...condicoes: SQL[]) {
+  const t = notasFiscaisDevolucao
+  return exec.select({ id: t.id, numero: t.numero, serie: t.serie, status: t.status, motivoStatus: t.motivoStatus }).from(t)
+    .where(and(eq(t.grupoId, grupoId), eq(t.ambiente, ambiente), ...condicoes))
+}
+
+/**
+ * Devoluções de uma NF de saída, da mais nova para a mais antiga. A Conta da nota original entra no where
+ * (o mesmo filtro de devolucaoDoUsuario): nota de outra Conta volta vazia, como nota inexistente.
+ */
+export function devolucoesDaNota(exec: Pick<typeof db, 'select'>, usuario: Parameters<typeof filtroDeNfDaConta>[0], notaOriginalId: string) {
+  return exec.select(getTableColumns(notasFiscaisDevolucao)).from(notasFiscaisDevolucao)
+    .innerJoin(notasFiscaisSaida, eq(notasFiscaisSaida.id, notasFiscaisDevolucao.notaOriginalId))
+    .where(and(eq(notasFiscaisDevolucao.notaOriginalId, notaOriginalId), filtroDeNfDaConta(usuario)))
     .orderBy(desc(notasFiscaisDevolucao.criadoEm))
 }
 

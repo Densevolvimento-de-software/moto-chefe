@@ -1,7 +1,7 @@
 'use server'
 import { db } from '@/lib/db'
-import { motos, modelos, motosFiscal, vendas, regrasFiscaisSaida, notasFiscaisSaida, usuarios } from '@/lib/db/schema'
-import { and, desc, eq, sql, type SQL } from 'drizzle-orm'
+import { motos, modelos, motosFiscal, vendas, regrasFiscaisSaida, notasFiscaisDevolucao, notasFiscaisSaida, usuarios } from '@/lib/db/schema'
+import { and, desc, eq, inArray, sql, type SQL } from 'drizzle-orm'
 import { revalidatePath } from 'next/cache'
 import { getUsuarioLogado } from '@/lib/auth'
 import { registrarAcaoSensivelSemFalhar } from '@/lib/log-acoes'
@@ -26,8 +26,9 @@ import { escolherTentativa, gravarEnvio, registrarEnvio } from '@/lib/notagatewa
 import { cancelarNfe, configNotaGateway, consultarNfe, enviarNfe, ufDaEmpresa, CancelamentoRecusado, NfeRecusada, type NfeConsultada } from '@/lib/notagateway/client'
 import { podeConfigurarFiscal, podeOperarNfSaida } from './papeis-nf-saida'
 import { condicoesDeNfVivaDeProducao, filtroDeNfDaConta } from '@/lib/notagateway/nf-viva'
+import { devolucoesDaNota } from '@/lib/notagateway/devolucao-banco'
 import { indiceDeUnicidade } from '@/lib/erro-pg'
-import { cancelamentoConcluido, efeitoNaVenda, ehRecusada, emCancelamento, recusaParaAbrir, limiteCancelamento, MINUTOS_PARA_DESCARTAR, motivoDoStatus, normalizarContador, podeCancelarExtemporaneo, podeDescartarTentativa, situacaoCancelamento, travaDoCancelamentoDaVenda, type SituacaoCancelamento, type TravaDoCancelamento } from '@/lib/notagateway/status'
+import { cancelamentoConcluido, efeitoNaVenda, ehRecusada, emCancelamento, recusaParaAbrir, limiteCancelamento, MENSAGEM_CANCELAMENTO_COM_DEVOLUCAO, MINUTOS_PARA_DESCARTAR, motivoDoStatus, normalizarContador, podeCancelarExtemporaneo, podeDescartarTentativa, situacaoCancelamento, temDevolucaoViva, travaDoCancelamentoDaVenda, type SituacaoCancelamento, type TravaDoCancelamento } from '@/lib/notagateway/status'
 import { anoBrt, diaEHoraBrt } from '@/lib/data-venda'
 import { acompanhar } from '@/lib/notagateway/acompanhar'
 import { divergenciaDeAmbiente, mensagemDeErroDaNg } from '@/lib/notagateway/ambiente'
@@ -91,6 +92,8 @@ export type NotaResumo = {
   dataAutorizacao: string | null
   /** O último pedido de cancelamento, ou o descarte da tentativa: nosso motivo, quem pediu e quando. */
   cancelamento: { motivo: string; por: string | null; em: string; contador: string | null } | null
+  /** Tem NF de devolução que ainda vale: a NF de venda não se cancela (#706). */
+  devolucaoViva: boolean
 }
 
 export type FichaMoto = { xProd: string; ncm: string; cest: string; unidade: string; origem: string }
@@ -383,6 +386,9 @@ async function resumos(filtro: SQL | undefined): Promise<NotaResumo[]> {
     .leftJoin(usuarios, eq(usuarios.id, notasFiscaisSaida.cancelamentoPor))
     .where(filtro)
     .orderBy(desc(notasFiscaisSaida.criadoEm))
+  // Lê só as devoluções das notas já carregadas acima, pelo id delas, e devolve só sim ou não por nota.
+  const devolucoes = rows.length === 0 ? [] : await db.select({ notaId: notasFiscaisDevolucao.notaOriginalId, status: notasFiscaisDevolucao.status })
+    .from(notasFiscaisDevolucao).where(inArray(notasFiscaisDevolucao.notaOriginalId, rows.map(({ r }) => r.id)))
   return rows.map(({ r, pedidoPor }) => ({
     id: r.id, ambiente: r.ambiente, status: r.status, motivoStatus: r.motivoStatus,
     numero: r.numero, serie: r.serie, linkDanfe: r.linkDanfe, linkXml: r.linkXml,
@@ -391,6 +397,7 @@ async function resumos(filtro: SQL | undefined): Promise<NotaResumo[]> {
     cancelamento: r.cancelamentoEm
       ? { motivo: r.cancelamentoMotivo ?? '', por: pedidoPor, em: r.cancelamentoEm.toISOString(), contador: r.cancelamentoContador }
       : null,
+    devolucaoViva: temDevolucaoViva(devolucoes.filter(d => d.notaId === r.id)),
   }))
 }
 
@@ -983,6 +990,15 @@ const SEM_CANCELAMENTO: Record<Exclude<SituacaoCancelamento, 'disponivel'>, stri
 }
 
 /**
+ * NF de venda com devolução viva da Conta não se cancela: recusa antes de qualquer chamada à Nota Gateway (#706).
+ * Volta com a nota, como as outras recusas, para o cartão trocar o botão pela frase sem recarregar.
+ */
+async function recusaSeTemDevolucaoViva(usuario: Usuario, notaId: string): Promise<ResultadoTransmissao | null> {
+  if (!temDevolucaoViva(await devolucoesDaNota(db, usuario, notaId))) return null
+  return { ok: false, error: MENSAGEM_CANCELAMENTO_COM_DEVOLUCAO, nota: await resumoDaNota(notaId) }
+}
+
+/**
  * Pede o cancelamento de uma NF autorizada. O motivo fica só no nosso registro:
  * a Nota Gateway manda à SEFAZ sempre "Pedido cancelado". A recusa da SEFAZ volta
  * com ok, porque o bloco da nota mostra o motivo; o erro fica para o que ele não
@@ -996,6 +1012,8 @@ export async function cancelarNfePropriaAction(notaId: string, motivo: string): 
 
     const carregada = await carregarNota(notaId, usuario)
     const { r, cfg } = carregada
+    const recusa = await recusaSeTemDevolucaoViva(usuario, r.id)
+    if (recusa) return recusa
     const divergencia = divergenciaDeAmbiente(r.ambiente, cfg.ambiente, 'cancelá-la')
     if (divergencia) return { ok: false, error: divergencia }
 
@@ -1079,6 +1097,8 @@ export async function cancelarNfeExtemporaneaAction(notaId: string, motivo: stri
 
     const carregada = await carregarNota(notaId, usuario)
     const { r, cfg } = carregada
+    const recusa = await recusaSeTemDevolucaoViva(usuario, r.id)
+    if (recusa) return recusa
     const divergencia = divergenciaDeAmbiente(r.ambiente, cfg.ambiente, 'cancelá-la')
     if (divergencia) return { ok: false, error: divergencia }
     const nota = { status: r.status, ambiente: r.ambiente, dataAutorizacao: r.dataAutorizacao?.toISOString() ?? null }

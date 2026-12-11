@@ -252,3 +252,27 @@ test('payloadDaVenda: o payload da venda passa; nota antiga ou importada vira nu
     assert.equal(payloadDaVenda(ruim), null, JSON.stringify(ruim)?.slice(0, 60))
   }
 })
+
+test('DIFAL na devolução leva a partilha de 100% para o destino, como a venda; sem DIFAL, o campo não vai (#706 C7)', () => {
+  assert.equal(devolucao(comCfop({ difal: { aliquotaUFDestinoDifal: '12', valorUFDestinoDifal: '10.5' } })).itens[0].impostos.icms.percentualPartilhaInterestadualDifal, 100)
+  assert.equal('percentualPartilhaInterestadualDifal' in devolucao(comCfop()).itens[0].impostos.icms, false)
+})
+
+test('pedido forjado com partilha 50 no DIFAL: a nota sai com partilha 100 (#706 C7, #891)', () => {
+  const r = validarCampos({ ...camposIniciais(original.payload), cfop: '1411', difal: { valorUFDestinoDifal: '10,5', percentualPartilhaInterestadualDifal: '50' } })
+  assert.equal(r.ok, true)
+  assert.equal(devolucao(r.ok ? r.campos : comCfop()).itens[0].impostos.icms.percentualPartilhaInterestadualDifal, 100)
+})
+
+const devolucaoEm = (ambiente: 'Homologacao' | 'Producao', o: NotaOriginal) =>
+  montarNfeDevolucao({ idExterno: 'mova-dev-10-1', ambiente, original: o, campos: comCfop(), motivo: 'Troca' }) as any
+
+test('e-mail da devolução segue a NF de venda: produção com e-mail do cliente envia; sem e-mail, ou em homologação, não (#706 C8)', () => {
+  const producao = notaOriginal({ ambiente: 'Producao' })
+  const semEmail = structuredClone(producao)
+  delete semEmail.payload.cliente.email
+  assert.equal(devolucaoEm('Producao', producao).enviarPorEmail, true)
+  assert.equal(devolucaoEm('Producao', semEmail).enviarPorEmail, false)
+  assert.equal(devolucaoEm('Homologacao', producao).enviarPorEmail, false)
+})
+
