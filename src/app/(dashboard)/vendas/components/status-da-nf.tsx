@@ -9,7 +9,7 @@ export function AutorizadaEmDaNf({ dataAutorizacao }: { dataAutorizacao: string 
 
 export function StatusNotaGatewayDaNf({ status }: { status: string }) {
   return (
-    <span className="text-[10px] text-muted-foreground" title="Status como a Nota Gateway devolve">
+    <span className="text-[0.625rem] text-muted-foreground" title="Status como a Nota Gateway devolve">
       Nota Gateway: <span className="font-mono">{status}</span>
     </span>
   )
