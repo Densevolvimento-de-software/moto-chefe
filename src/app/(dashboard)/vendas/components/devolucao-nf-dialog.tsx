@@ -7,11 +7,13 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { CAMPOS_DIFAL, JA_EXISTE_DEVOLUCAO, LIMITE_MOTIVO, validarCampos, validarMotivo, type CamposFiscaisTela } from '@/lib/notagateway/devolucao'
-import { ehDevolucaoViva, ehFinal, ehRecusada } from '@/lib/notagateway/status'
+import { diaEHoraBrt } from '@/lib/data-venda'
+import { CLASSE_BASE_DO_SELO, ehDevolucaoViva, ehFinal, ehRecusada, seloDoStatus } from '@/lib/notagateway/status'
 import { moeda } from '@/lib/moeda'
 import { consultarDevolucaoAction, descartarDevolucaoAction, previsualizarDevolucaoAction, transmitirDevolucaoAction, type DevolucaoResumo, type PreviaDevolucao } from '../devolucao-actions'
 import type { NotaResumo } from '../nfe-propria-actions'
 import { LinksDaNf } from './links-da-nf'
+import { AutorizadaEmDaNf, StatusNotaGatewayDaNf } from './status-da-nf'
 
 /** A última devolução da NF, a que a tela mostra (a tentativa mais nova). */
 const ultimaDe = (devolucoes: DevolucaoResumo[]) => [...devolucoes].sort((a, b) => b.criadoEm.localeCompare(a.criadoEm))[0] ?? null
@@ -48,6 +50,7 @@ export function DevolucaoNfDialog({ nota, onFechar }: { nota: NotaResumo; onFech
   const bloqueioDaAbertura = ok?.podeEmitir ?? null
   const bloqueio = resultado && bloqueioDaAbertura === JA_EXISTE_DEVOLUCAO && !ehDevolucaoViva(resultado.status) ? null : bloqueioDaAbertura
   const descartada = ultima?.status === 'Descartada'
+  const selo = seloDoStatus(ultima?.status ?? '')
   const mostraForm = !!form && !autorizada && !andamento && !envioIncerto
   const ocupado = enviando || agindo !== null
 
@@ -135,7 +138,7 @@ export function DevolucaoNfDialog({ nota, onFechar }: { nota: NotaResumo; onFech
     <Dialog open onOpenChange={aberto => { if (!aberto && !ocupado) fechar() }}>
       <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>{autorizada ? `Devolução da NF ${nota.numero}` : `Devolver NF ${nota.numero}`}</DialogTitle>
+          <DialogTitle>{autorizada || recusada ? `Devolução da NF ${nota.numero}` : `Devolver NF ${nota.numero}`}</DialogTitle>
           <DialogDescription>{ok ? `${ok.original.cliente} · chassi ${ok.original.chassi ?? 'não informado'}` : 'Carregando a nota…'}</DialogDescription>
         </DialogHeader>
 
@@ -145,25 +148,40 @@ export function DevolucaoNfDialog({ nota, onFechar }: { nota: NotaResumo; onFech
           <p className="text-sm text-destructive">{previa.ok ? '' : previa.error}</p>
         ) : (
           <div className="space-y-3">
-            <dl className="grid grid-cols-2 gap-2 rounded-md bg-muted p-3 text-sm sm:grid-cols-3">
-              <div><dt className="text-xs text-muted-foreground">NF original</dt><dd className="font-medium">{ok.original.numero} · série {ok.original.serie}</dd></div>
-              <div><dt className="text-xs text-muted-foreground">Autorizada em</dt><dd className="font-medium">{ok.original.data}</dd></div>
-              <div><dt className="text-xs text-muted-foreground">Valor</dt><dd className="font-medium">{moeda(ok.original.valor)}</dd></div>
-              <div><dt className="text-xs text-muted-foreground">Cliente</dt><dd className="font-medium">{ok.original.cliente}</dd></div>
-              <div><dt className="text-xs text-muted-foreground">Chassi</dt><dd className="font-medium">{ok.original.chassi ?? 'não informado'}</dd></div>
-              <div><dt className="text-xs text-muted-foreground">Emitente</dt><dd className="font-medium">{ok.original.emitente}</dd></div>
-            </dl>
+            {/* A NF original só importa para quem vai transmitir: a grade segue o formulário. */}
+            {mostraForm && !enviando && (
+              <dl className="grid grid-cols-2 gap-2 rounded-md bg-muted p-3 text-sm sm:grid-cols-3">
+                <div><dt className="text-xs text-muted-foreground">NF original</dt><dd className="font-medium">{ok.original.numero} · série {ok.original.serie}</dd></div>
+                <div><dt className="text-xs text-muted-foreground">Autorizada em</dt><dd className="font-medium">{ok.original.data}</dd></div>
+                <div><dt className="text-xs text-muted-foreground">Valor</dt><dd className="font-medium">{moeda(ok.original.valor)}</dd></div>
+                <div><dt className="text-xs text-muted-foreground">Cliente</dt><dd className="font-medium">{ok.original.cliente}</dd></div>
+                <div><dt className="text-xs text-muted-foreground">Chassi</dt><dd className="font-medium">{ok.original.chassi ?? 'não informado'}</dd></div>
+                <div><dt className="text-xs text-muted-foreground">Emitente</dt><dd className="font-medium">{ok.original.emitente}</dd></div>
+              </dl>
+            )}
 
             {recusada && (
               <div className="space-y-1 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className={`${CLASSE_BASE_DO_SELO} ${selo.classes}`}>{selo.rotulo}</span>
+                  <StatusNotaGatewayDaNf status={ultima.status} />
+                </div>
                 <p className="font-medium text-destructive">A devolução não foi autorizada.</p>
                 <p className="text-xs text-destructive">{ultima.motivoStatus ?? 'Sem motivo informado.'}</p>
                 <p className="text-xs text-foreground">Corrija os campos e transmita de novo.</p>
+                <p className="text-xs text-muted-foreground">Recusada em {diaEHoraBrt(ultima.enviandoDesde)}</p>
               </div>
             )}
             {autorizada && (
               <div className="space-y-2 rounded-md border border-success/30 bg-success/10 p-3 text-sm">
-                <p className="font-medium text-success">Devolução NF {ultima.numero} · série {ultima.serie}</p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className={`${CLASSE_BASE_DO_SELO} ${selo.classes}`}>{selo.rotulo}</span>
+                  <p className="font-medium text-success">Devolução NF {ultima.numero} · série {ultima.serie}</p>
+                </div>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                  <AutorizadaEmDaNf dataAutorizacao={ultima.dataAutorizacao} />
+                  <StatusNotaGatewayDaNf status={ultima.status} />
+                </div>
                 <LinksDaNf linkDanfe={ultima.linkDanfe} linkXml={ultima.linkXml} rotuloDanfe="Baixar PDF (DANFE)" IconeDanfe={FileDown} classeExtra="sm:h-8 sm:w-auto" />
               </div>
             )}

@@ -355,6 +355,36 @@ test('POST 200 e GET Autorizada: devolução autorizada, log nf_devolucao e a ve
   assert.equal(r.posts.length, 1)
 })
 
+test('devolução autorizada: a data de autorização vai à Conta A; a Conta B não acha a devolução pelo id', async () => {
+  const a = await cenario()
+  logado(a.admId)
+  rede(a)
+  const res = await devolver(a.notaId)
+  assert.equal(res.ok && res.devolucao.dataAutorizacao, '2026-12-10T12:00:00.000Z')
+
+  const b = await cenario()
+  logado(b.admId)
+  rede(b)
+  const [d] = await linhasDaNota(a.notaId)
+  const deOutra = await actions.consultarDevolucaoAction(d.id)
+  assert.deepEqual([deOutra.ok, erroDe(deOutra)], [false, 'Devolução não encontrada'])
+  assert.equal(deOutra.ok === false && deOutra.devolucao, undefined)
+})
+
+test('prévia: a Conta B pede a nota da A e recebe a frase de inexistente, sem a devolução nem a data de autorização dela', async () => {
+  const a = await cenario()
+  logado(a.admId)
+  rede(a)
+  assert.equal((await devolver(a.notaId)).ok, true)
+
+  const b = await cenario()
+  logado(b.admId)
+  rede(b)
+  const previa = await actions.previsualizarDevolucaoAction(a.notaId)
+  assert.deepEqual([previa.ok, erroDe(previa)], [false, 'Nota não encontrada'])
+  assert.doesNotMatch(JSON.stringify(previa), /devolucoes|dataAutorizacao|2026-12-10/)
+})
+
 test('ambiente da credencial diferente do da nota: recusa sem POST nem linha', async () => {
   const f = await cenario(undefined, 'Producao')
   logado(f.admId)

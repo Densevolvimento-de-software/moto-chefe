@@ -6,15 +6,21 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { diaEHoraBrt } from '@/lib/data-venda'
-import { MENSAGEM_CANCELAMENTO_COM_DEVOLUCAO, MINUTOS_PARA_DESCARTAR, deveDesfazerFaturamento, ehDevolucaoViva, ehFinal, ehRecusada, limiteCancelamento, mostraFraseDaDevolucao, normalizarContador, podeDescartarTentativa, situacaoCancelamento } from '@/lib/notagateway/status'
+import { CLASSE_BASE_DO_SELO, MENSAGEM_CANCELAMENTO_COM_DEVOLUCAO, MINUTOS_PARA_DESCARTAR, deveDesfazerFaturamento, ehDevolucaoViva, ehFinal, ehRecusada, limiteCancelamento, mostraFraseDaDevolucao, normalizarContador, podeDescartarTentativa, seloDoStatus, situacaoCancelamento } from '@/lib/notagateway/status'
 import { cancelarNfePropriaAction, consultarNfePropriaAction, cancelarNfeExtemporaneaAction, descartarTentativaAction, type NotaResumo, type ResultadoTransmissao } from '../../vendas/nfe-propria-actions'
 import { NfSaidaCartas } from './nf-saida-cartas'
 import { DevolucaoNfDialog } from '../../vendas/components/devolucao-nf-dialog'
+import { AutorizadaEmDaNf, StatusNotaGatewayDaNf } from '../../vendas/components/status-da-nf'
 import { podeDevolverNf, podeDevolverNota } from '../../vendas/papeis-nf-saida'
 
 /** `podeAdministrar`: cancelar, tentar de novo, descartar e carta são só da administração (o servidor recusa o resto, #535). `papel` decide a devolução (podeDevolverNota). */
 type Props = { nota: NotaResumo; onAtualizada: (nota: NotaResumo) => void; podeAdministrar: boolean; papel: string }
 type Acao = 'cancelar' | 'consultar' | 'descartar' | 'extemporaneo'
+
+// Selos que só o cartão mostra; o resto vem de seloDoStatus (o diálogo da devolução usa a mesma função).
+const SELO_CANCELADA = { rotulo: 'Cancelada', classes: 'border-input bg-muted text-muted-foreground' }
+const SELO_CANCELAMENTO_RECUSADO = { rotulo: 'Cancelamento recusado', classes: 'border-destructive/30 bg-destructive/10 text-destructive' }
+const SELO_CANCELANDO = { rotulo: 'Cancelando…', classes: 'border-warning/30 bg-warning/10 text-warning' }
 
 const ACOES: Record<Acao, (notaId: string, motivo: string, contador: string) => Promise<ResultadoTransmissao>> = {
   cancelar: cancelarNfePropriaAction,
@@ -91,14 +97,11 @@ export function NfSaidaCard({ nota, onAtualizada, podeAdministrar, papel }: Prop
     setFormAberto(true)
   }
 
-  const [rotulo, corRotulo] =
-    nota.status === 'Autorizada' ? ['Autorizada', 'border-success/30 bg-success/10 text-success']
-    : nota.status === 'Cancelada' ? ['Cancelada', 'border-input bg-muted text-muted-foreground']
-    : nota.status === 'Descartada' ? ['Descartada', 'border-input bg-muted text-muted-foreground']
-    : nota.status === 'CancelamentoNegado' ? ['Cancelamento recusado', 'border-destructive/30 bg-destructive/10 text-destructive']
-    : situacao === 'em_andamento' ? ['Cancelando…', 'border-warning/30 bg-warning/10 text-warning']
-    : ehRecusada(nota.status) ? ['Não autorizada', 'border-destructive/30 bg-destructive/10 text-destructive']
-    : ['Em processamento', 'border-border bg-muted text-foreground']
+  const selo =
+    nota.status === 'Cancelada' ? SELO_CANCELADA
+    : nota.status === 'CancelamentoNegado' ? SELO_CANCELAMENTO_RECUSADO
+    : situacao === 'em_andamento' ? SELO_CANCELANDO
+    : seloDoStatus(nota.status)
 
   const devolucao = podeDevolverNota(papel, nota, new Date())
   const registro = nota.cancelamento && (
@@ -289,14 +292,14 @@ export function NfSaidaCard({ nota, onAtualizada, podeAdministrar, papel }: Prop
   return (
     <div className="space-y-2 rounded-md border bg-card p-3 text-sm">
       <div className="flex flex-wrap items-center gap-2">
-        <span className={`inline-flex h-5 items-center rounded-full border px-2 text-xs font-medium ${corRotulo}`}>{rotulo}</span>
+        <span className={`${CLASSE_BASE_DO_SELO} ${selo.classes}`}>{selo.rotulo}</span>
         <span className={nota.status === 'Cancelada' ? 'font-medium text-muted-foreground line-through' : 'font-medium'}>
           {nota.numero ? `NF ${nota.numero} · série ${nota.serie}` : 'Sem número'}
         </span>
         <span className="text-xs text-muted-foreground">· {producao ? 'produção' : 'homologação'} · {diaEHoraBrt(nota.criadoEm)}</span>
       </div>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-        {nota.dataAutorizacao && <span>Autorizada em {diaEHoraBrt(nota.dataAutorizacao)}</span>}
+        <AutorizadaEmDaNf dataAutorizacao={nota.dataAutorizacao} />
         {nota.linkDanfe && (
           <a href={nota.linkDanfe} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 text-info hover:underline">
             <ExternalLink size={12} /> DANFE
@@ -312,7 +315,7 @@ export function NfSaidaCard({ nota, onAtualizada, podeAdministrar, papel }: Prop
             <FilePen size={12} /> Carta de correção
           </button>
         )}
-        <span className="text-[10px] text-muted-foreground" title="Status como a Nota Gateway devolve">Nota Gateway: <span className="font-mono">{nota.status}</span></span>
+        <StatusNotaGatewayDaNf status={nota.status} />
       </div>
       {podeDevolverNf(papel) && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-muted p-3">

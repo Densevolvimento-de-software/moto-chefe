@@ -5,6 +5,7 @@ import { motivoDoErro } from '@/lib/erro-motivo'
 import { registrarAcaoSensivel } from '@/lib/log-acoes'
 import { reenviaMesmoNumero } from '@/lib/notagateway/status'
 import { idExternoNfe, proximaTentativa } from '@/lib/notagateway/venda'
+import { RecusaUsuario } from '@/lib/resultado-action'
 
 type Executor = Pick<typeof db, 'select' | 'insert' | 'update' | 'delete'>
 type Ambiente = 'Homologacao' | 'Producao'
@@ -13,7 +14,7 @@ type Ambiente = 'Homologacao' | 'Producao'
 export type Tentativa = { notaId: string | null; idExterno: string }
 
 /** O log do reenvio não gravou: a tela recebe só esta frase, e o motivo vai ao log do servidor. */
-class ReenvioSemLog extends Error {
+class ReenvioSemLog extends RecusaUsuario {
   constructor() {
     super('Não foi possível registrar o reenvio. Tente de novo.')
   }
@@ -64,7 +65,7 @@ export async function gravarEnvio(
   )
   const [anterior] = await tx.select({ numero: notasFiscaisSaida.numero, status: notasFiscaisSaida.status, motivoStatus: notasFiscaisSaida.motivoStatus })
     .from(notasFiscaisSaida).where(mesmaLinha).limit(1)
-  if (!anterior) throw new Error('A nota recusada mudou enquanto o reenvio era preparado. Atualize a tela e tente de novo.')
+  if (!anterior) throw new RecusaUsuario('A nota recusada mudou enquanto o reenvio era preparado. Atualize a tela e tente de novo.')
   const [reenvio] = await tx.update(notasFiscaisSaida)
     .set({
       status: 'Enviando', motivoStatus: null, payload: v.payload, emitidaPor: v.emitidaPor,
@@ -73,7 +74,7 @@ export async function gravarEnvio(
     })
     .where(mesmaLinha)
     .returning({ id: notasFiscaisSaida.id })
-  if (!reenvio) throw new Error('A nota recusada mudou enquanto o reenvio era preparado. Atualize a tela e tente de novo.')
+  if (!reenvio) throw new RecusaUsuario('A nota recusada mudou enquanto o reenvio era preparado. Atualize a tela e tente de novo.')
   // O UPDATE apagou o motivo: a recusa de antes do deploy, sem log, se perderia (#347).
   // Na transação de quem chama: se o log falhar, o reenvio cai antes do envio à Nota Gateway.
   await registrarAcaoSensivel({

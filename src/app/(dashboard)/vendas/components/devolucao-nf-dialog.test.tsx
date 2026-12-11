@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { montarDom } from '@/test/montar-dom'
 import { apertarEscape, botao, dialogoAberto, montarDialogo, textoDaTela } from '@/test/dialogo-em-tela'
 import type { CamposFiscaisTela } from '@/lib/notagateway/devolucao'
+import { seloDoStatus } from '@/lib/notagateway/status'
 import type { NotaResumo } from '../nfe-propria-actions'
 
 const { desmontar: desmontarDom } = montarDom()
@@ -40,7 +41,7 @@ const original = { numero: '1234', serie: '1', data: '10/12/2026', cliente: 'Com
 const previaDaNota = (extra: Partial<Extract<Previa, { ok: true }>> = {}): Previa => ({ ok: true, original, campos, interestadual: false, ciclomotor: false, devolucoes: [], podeEmitir: null, ...extra })
 const devolucao = (extra: Record<string, unknown>) => ({
   id: 'dev-1', ambiente: 'Producao', status: 'Negada', motivoStatus: null, numero: null, serie: null, linkDanfe: null, linkXml: null,
-  criadoEm: agora, enviandoDesde: agora, podeDescartar: false, ...extra,
+  criadoEm: agora, enviandoDesde: agora, dataAutorizacao: null, podeDescartar: false, ...extra,
 })
 
 const montados: (() => Promise<void>)[] = []
@@ -53,12 +54,12 @@ async function esperarQue(act: (f: () => Promise<void>) => Promise<void>, condic
   assert.ok(condicao(), 'a tela não chegou ao estado esperado')
 }
 
-/** Abre o diálogo com a previa dada, e espera a tela carregar a NF (o bloco "NF original"). */
+/** Abre o diálogo com a previa dada, e espera a tela carregar a NF. O cliente da descrição marca a carga: o bloco "NF original" só existe no formulário. */
 async function abrir(p: Previa, onFechar = () => {}) {
   previa = p
   const { desmontar, preencher, clique, act } = await montarDialogo(DevolucaoNfDialog, { nota, onFechar })
   montados.push(desmontar)
-  await esperarQue(act, () => textoDaTela().includes('NF original'))
+  await esperarQue(act, () => textoDaTela().includes(original.cliente))
   return { preencher, clique, act }
 }
 
@@ -367,4 +368,88 @@ test('autorizada sem link (devolução antiga): mostra o número e a série, sem
   assert.match(textoDaTela(), /Devolução NF 9001 · série 1/)
   assert.equal(linkDeBaixar('Baixar PDF (DANFE)'), undefined)
   assert.equal(linkDeBaixar('Baixar XML'), undefined)
+})
+
+test('formulário da primeira devolução: mostra o bloco NF original e o título Devolver NF', async () => {
+  await abrir(previaDaNota())
+  assert.match(textoDaTela(), /NF original/)
+  assert.match(textoDaTela(), /Devolver NF 1234/)
+})
+
+test('recusada: título Devolução da NF, com o bloco NF original e a correção no formulário', async () => {
+  await abrir(previaDaNota({ devolucoes: [devolucao({ status: 'Negada', motivoStatus: '539: Duplicidade' })] }))
+  assert.match(textoDaTela(), /Devolução da NF 1234/)
+  assert.match(textoDaTela(), /NF original/)
+  assert.ok(botao('Corrigir e transmitir de novo'), 'a correção abre com o formulário')
+})
+
+test('recusada: selo Não autorizada e a linha Nota Gateway com o status que a NG devolveu', async () => {
+  await abrir(previaDaNota({ devolucoes: [devolucao({ status: 'Denegada', motivoStatus: '301: Uso denegado' })] }))
+  assert.match(textoDaTela(), /Não autorizada/)
+  assert.match(textoDaTela(), /Nota Gateway: Denegada/)
+})
+
+/** A linha "Nota Gateway: <status>" da tela; o status vai dentro do próprio elemento, como no cartão. */
+const linhaDaNotaGateway = (texto: string) => [...document.querySelectorAll('span')].find(s => s.textContent === texto)
+
+test('recusada: o status da Nota Gateway sai em font-mono, como no cartão', async () => {
+  await abrir(previaDaNota({ devolucoes: [devolucao({ status: 'Denegada', motivoStatus: '301: Uso denegado' })] }))
+  assert.equal(linhaDaNotaGateway('Nota Gateway: Denegada')?.querySelector('.font-mono')?.textContent, 'Denegada')
+})
+
+test('autorizada: o status da Nota Gateway sai em font-mono, como no cartão', async () => {
+  await abrir(previaDaNota({ devolucoes: [devolucao({ status: 'Autorizada', numero: '9001', serie: '1' })] }))
+  assert.equal(linhaDaNotaGateway('Nota Gateway: Autorizada')?.querySelector('.font-mono')?.textContent, 'Autorizada')
+})
+
+test('recusada: Recusada em com enviandoDesde no dia e hora de Brasília (23:30 de 11/12 é 02:30 de 12/12 em UTC)', async () => {
+  await abrir(previaDaNota({ devolucoes: [devolucao({ status: 'Negada', motivoStatus: '539: Duplicidade', enviandoDesde: '2026-12-12T02:30:00.000Z' })] }))
+  assert.match(textoDaTela(), /Recusada em 11\/12 às 23:30/)
+  assert.doesNotMatch(textoDaTela(), /Tentativa de/)
+})
+
+test('autorizada: título Devolução da NF e sem o bloco NF original', async () => {
+  await abrir(previaDaNota({ devolucoes: [devolucao({ status: 'Autorizada', numero: '9001', serie: '1' })] }))
+  assert.match(textoDaTela(), /Devolução da NF 1234/)
+  assert.doesNotMatch(textoDaTela(), /NF original/)
+})
+
+test('autorizada: selo Autorizada, Autorizada em no dia e hora de Brasília (23:30 de 11/12) e a linha Nota Gateway', async () => {
+  await abrir(previaDaNota({ devolucoes: [devolucao({ status: 'Autorizada', numero: '9001', serie: '1', dataAutorizacao: '2026-12-12T02:30:00.000Z' })] }))
+  // A linha "Nota Gateway" também tem um span "Autorizada"; o selo é o que leva as classes do selo.
+  const selo = [...document.querySelectorAll('span')]
+    .find(s => s.textContent === 'Autorizada' && s.className.includes(seloDoStatus('Autorizada').classes))
+  assert.ok(selo, 'o selo Autorizada aparece')
+  assert.match(textoDaTela(), /Autorizada em 11\/12 às 23:30/)
+  assert.match(textoDaTela(), /Nota Gateway: Autorizada/)
+})
+
+test('autorizada sem data gravada: nenhuma linha Autorizada em vazia, e a linha Nota Gateway segue', async () => {
+  await abrir(previaDaNota({ devolucoes: [devolucao({ status: 'Autorizada', numero: '9001', serie: '1', dataAutorizacao: null })] }))
+  assert.doesNotMatch(textoDaTela(), /Autorizada em/)
+  assert.match(textoDaTela(), /Nota Gateway: Autorizada/)
+})
+
+test('andamento: sem o bloco NF original e com a frase de que a Nota Gateway ainda não respondeu', async () => {
+  await abrir(previaDaNota({ devolucoes: [devolucao({ status: 'Processando' })] }))
+  assert.match(textoDaTela(), /A Nota Gateway ainda não respondeu/)
+  assert.doesNotMatch(textoDaTela(), /NF original/)
+})
+
+test('transmitindo: sem o bloco NF original enquanto a Nota Gateway responde', async () => {
+  let liberar!: (r: Resultado) => void
+  resposta = () => new Promise(r => { liberar = r })
+  const { preencher, clique, act } = await abrir(previaDaNota())
+  await preencher('devolucao-motivo', 'Cliente desistiu')
+  await preencher('devolucao-cfop', '1411')
+  await clique('Transmitir devolução')
+  assert.ok(botao('Transmitindo…'), 'o botão mostra o envio em andamento')
+  assert.doesNotMatch(textoDaTela(), /NF original/)
+  await act(async () => { liberar({ ok: true, devolucao: devolucao({ status: 'Processando' }) }) })
+})
+
+test('descartada com novo formulário: o bloco NF original volta junto com o formulário', async () => {
+  await abrir(previaDaNota({ devolucoes: [devolucao({ status: 'Descartada', motivoStatus: 'Tentativa descartada: não chegou à Nota Gateway' })] }))
+  assert.match(textoDaTela(), /NF original/)
+  assert.ok(botao('Transmitir devolução'), 'o formulário para nova tentativa está na tela')
 })
