@@ -68,6 +68,22 @@ a NF de venda continua válida na SEFAZ depois de a venda sair do MOVA, o risco 
 fica aceito só com a devolução Autorizada. O cancelamento da devolução na Nota Gateway depois disso fica para a #714.
 A liberação está atrás da chave `cancelar_venda_devolvida` (ADR-0022), por decisão do Luis: decide pelo grupo da loja da venda.
 
+## Adendo de 2026-12-11: NF do Bling com o número da NF do MOVA (#746)
+
+Quando `vendas.nota_fiscal_saida` tem o número de uma NF do MOVA, duas regras valem:
+
+- **Editar venda não troca o número** enquanto a venda tem NF do MOVA viva de produção. O servidor recusa, e a
+  tela trava o campo com a mesma regra. Manter o número e mudar os outros campos segue permitido. Sem NF viva, a
+  troca segue como antes.
+- **A devolução libera só a NF da venda.** Com `vendas.bling_nfe_id` preenchido, a NF é a do Bling, mesmo com o
+  número igual: não libera, e o aux_adm segue travado com o aviso do Bling. Admin segue como antes, sem trava de papel.
+
+Limitação aceita: venda antiga com número do Bling igual ao da NF do MOVA devolvida e sem `bling_nfe_id` gravado
+não se distingue da NF do MOVA, e libera. A regra não ganha coluna nova nem migração para isso.
+
+Por quê: sem essas regras, um número repetido liberava o cancelamento para o aux_adm e deixava a NF do Bling viva
+com a venda já fora do MOVA. Refs #746.
+
 ## Quando revisar
 
 Quando a #74 for decidida.
