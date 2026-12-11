@@ -138,7 +138,7 @@ export function resumoDoEvento(e: EventoLog): string {
   const v = (k: string) => d[k] ?? '?'
   switch (e.tipo) {
     case 'troca_grupo': return `Entrou em ${e.grupoNome ?? 'grupo excluído'}`
-    case 'venda_cancelada': return `Venda #${v('numeroVenda')} · ${v('cliente')} · ${d.valor == null ? '?' : brl(d.valor)} · “${v('motivo')}”`
+    case 'venda_cancelada': return `Venda #${v('numeroVenda')} · ${v('cliente')} · ${d.valor == null ? '?' : brl(d.valor)} · “${v('motivo')}”${d.nfVenda ? ` · NF ${v('nfVenda')} devolvida pela NF ${v('nfDevolucao')}` : ''}`
     case 'nf_emitida': {
       if (d.etapa === 'inutilizacao') {
         // Linha antiga (v1.15.0) só existia depois do envio aceito: sem `resultado`, foi pedida.

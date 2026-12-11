@@ -221,3 +221,10 @@ test('metas individuais ligadas ou desligadas no grupo: rótulo próprio, sensí
   assert.equal(resumoDoEvento(ev({ tipo: 'opcao_grupo_alterada', grupoNome: 'Grupo Sul', detalhe: { para: false } })), 'Metas individuais desligadas no grupo Grupo Sul')
   assert.equal(resumoDoEvento(ev({ tipo: 'opcao_grupo_alterada', grupoNome: null, detalhe: { para: true } })), 'Metas individuais ligadas · grupo excluído')
 })
+
+test('venda cancelada pela devolução mostra a NF devolvida e a NF de devolução (#713)', () => {
+  assert.equal(
+    resumoDoEvento(ev({ tipo: 'venda_cancelada', detalhe: { numeroVenda: 30035, cliente: 'Fulano', valor: '7990.00', motivo: 'desistiu', nfVenda: '1234', nfDevolucao: '1250' } })),
+    'Venda #30035 · Fulano · R$ 7.990,00 · “desistiu” · NF 1234 devolvida pela NF 1250',
+  )
+})
