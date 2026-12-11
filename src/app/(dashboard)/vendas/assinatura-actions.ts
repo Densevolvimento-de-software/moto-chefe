@@ -115,6 +115,11 @@ async function montarDados(vendaId: string): Promise<{ dados: DadosDocumento; gr
   }
 }
 
+// Logo só no contrato: o checklist não a desenha, e o dado a mais só infla dados_json.
+function dadosParaGravar(tipo: TipoDocumento, dados: DadosDocumento): DadosDocumento {
+  return tipo === 'checklist_entrega' ? { ...dados, vendedoraLogo: null } : dados
+}
+
 // Contrato pela categoria da moto e pelo grupo (contratos-grupo.ts); checklist é sempre o do MOVA.
 async function htmlDoDocumento(
   tipo: TipoDocumento,
@@ -322,7 +327,7 @@ export async function enviarDocumentoAssinaturaAction(
     snapshotHash: sha256(html),
     // Dados estruturados: o checklist é remontado na assinatura com as
     // marcações do comprador, e para isso o HTML em branco não basta.
-    dadosJson: montado.dados,
+    dadosJson: dadosParaGravar(tipo, montado.dados),
     contratoGrupoId: gerado.contratoGrupoId,
     celularDestino: numero ?? 'não informado',
     emailDestino: email,
@@ -415,7 +420,7 @@ export async function registrarAssinaturaPapelAction(
     snapshotHash: sha256(html),
     celularDestino: montado.celular ?? 'não informado',
     emailDestino: montado.email,
-    dadosJson: montado.dados,
+    dadosJson: dadosParaGravar(tipo, montado.dados),
     contratoGrupoId: gerado.contratoGrupoId,
     criadoPor: usuario.id,
     registradoPor: usuario.id,
