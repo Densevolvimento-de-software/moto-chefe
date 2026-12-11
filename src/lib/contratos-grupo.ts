@@ -6,7 +6,7 @@ import {
 import { grupoNoEscopo } from '@/lib/conta'
 import { listarModelosDaConta } from '@/lib/modelos-da-conta'
 import { montarHtmlDocumento, envolverDocumento, type DadosDocumento } from '@/lib/assinatura/documento'
-import { renderizarContratoGrupo, validarTextoContrato } from '@/lib/assinatura/contrato-grupo'
+import { categoriaDoContrato, renderizarContratoGrupo, validarTextoContrato } from '@/lib/assinatura/contrato-grupo'
 
 type Executor = Pick<typeof db, 'select' | 'insert' | 'update' | 'delete'>
 type Usuario = { id?: string; papel: string; contaId: string | null; grupoLiberado?: string | null }
@@ -55,16 +55,19 @@ export async function listarContratosDoGrupo(
 
 /**
  * Categorias que a tela mostra: as dos modelos que a Conta do grupo usa (com o ajuste dela),
- * e autopropelido sempre, porque é a que tem contrato padrão do MOVA.
+ * e autopropelido sempre, porque é a que tem contrato padrão do MOVA. Bike e patinete caem em
+ * autopropelido, que é o contrato delas.
  */
 export async function categoriasDoGrupo(grupoId: string, exec: Executor = db): Promise<Categoria[]> {
   const [g] = await exec.select({ contaId: grupos.contaId }).from(grupos).where(eq(grupos.id, grupoId)).limit(1)
   const daConta = g?.contaId ? (await listarModelosDaConta(g.contaId, exec)).map(m => m.categoria) : []
-  const usadas = new Set<Categoria>(['autopropelido', ...daConta])
+  const usadas = new Set<Categoria>(['autopropelido', ...daConta.map(c => categoriaDoContrato(c))])
   return CATEGORIAS.filter(c => usadas.has(c))
 }
 
 export type ResultadoSalvar = { ok: true; versao: number } | { ok: false; erro: string }
+
+const MENSAGEM_SEM_CONTRATO_PROPRIO = 'Bike e patinete usam o contrato de autopropelido. Edite o de autopropelido.'
 
 /** Salvar sempre cria versão nova: o que já foi enviado continua apontando para a sua. */
 export async function salvarContratoGrupo(
@@ -75,6 +78,8 @@ export async function salvarContratoGrupo(
   if (!podeEditarContratos(usuario.papel)) return { ok: false, erro: 'Sem permissão para editar o contrato' }
   const categoria = CATEGORIAS.find(c => c === entrada.categoria)
   if (!categoria) return { ok: false, erro: 'Categoria inválida' }
+  // Antes de checar o grupo: a resposta é a mesma para grupo de outra Conta e grupo inexistente.
+  if (categoriaDoContrato(categoria) !== categoria) return { ok: false, erro: MENSAGEM_SEM_CONTRATO_PROPRIO }
   const validacao = validarTextoContrato(entrada.texto)
   if (!validacao.ok) return { ok: false, erro: validacao.erro }
 
@@ -118,20 +123,21 @@ export type EscolhaContrato =
 
 /**
  * Qual contrato a venda usa, em todo lugar que o gera (envio, papel, impressão, painel):
- * 1. o do grupo para a categoria da moto, na versão mais nova;
- * 2. sem ele, autopropelido (ou venda sem modelo) usa o texto do MOVA, igual a antes;
+ * 1. o do grupo para a categoria do contrato (bike e patinete usam o de autopropelido), na versão mais nova;
+ * 2. sem ele, autopropelido, bike, patinete (ou venda sem modelo) usam o texto do MOVA, igual a antes;
  * 3. outra categoria sem contrato do grupo não gera nada: o texto do MOVA é de autopropelido.
  */
 export async function escolherContrato(vendaId: string, grupoId: string, exec: Executor = db): Promise<EscolhaContrato> {
   const categoria = await categoriaDaVenda(vendaId, grupoId, exec)
-  if (categoria) {
+  const categoriaContrato = categoria && categoriaDoContrato(categoria)
+  if (categoriaContrato) {
     const [ativo] = await exec.select({ id: contratosGrupo.id, texto: contratosGrupo.texto }).from(contratosGrupo)
-      .where(and(eq(contratosGrupo.grupoId, grupoId), eq(contratosGrupo.categoria, categoria)))
+      .where(and(eq(contratosGrupo.grupoId, grupoId), eq(contratosGrupo.categoria, categoriaContrato)))
       .orderBy(desc(contratosGrupo.versao)).limit(1)
     if (ativo) return { ok: true, contratoGrupo: ativo }
   }
-  if (!categoria || categoria === 'autopropelido') return { ok: true, contratoGrupo: null }
-  return { ok: false, aviso: `Esta empresa ainda não cadastrou o contrato de venda de ${categoria}. Fale com o administrador.` }
+  if (!categoriaContrato || categoriaContrato === 'autopropelido') return { ok: true, contratoGrupo: null }
+  return { ok: false, aviso: `Esta empresa ainda não cadastrou o contrato de venda de ${categoriaContrato}. Fale com o administrador.` }
 }
 
 export type ContratoDaVenda =

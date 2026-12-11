@@ -1,15 +1,17 @@
 'use server'
 import { db } from '@/lib/db'
-import { motos, modelos, motosFiscal, vendas, regrasFiscaisSaida, notasFiscaisSaida, usuarios } from '@/lib/db/schema'
-import { and, desc, eq, sql, type SQL } from 'drizzle-orm'
+import { motos, modelos, motosFiscal, vendas, regrasFiscaisSaida, notasFiscaisDevolucao, notasFiscaisSaida, usuarios } from '@/lib/db/schema'
+import { and, desc, eq, inArray, sql, type SQL } from 'drizzle-orm'
 import { revalidatePath } from 'next/cache'
+import { unstable_rethrow } from 'next/navigation'
 import { getUsuarioLogado } from '@/lib/auth'
 import { registrarAcaoSensivelSemFalhar } from '@/lib/log-acoes'
 import { getGrupoIdDaLoja, podeUsuarioVerGrupo } from '@/lib/grupo'
 import { RecusaUsuario } from '@/lib/resultado-action'
 import { faltasParaEmitir, grupoEmissorDaVenda } from '@/lib/notagateway/grupo-emissor'
 import { grupoEmissorIdDaVenda, recusaDaVendaNf } from './nf-saida-vendedor-acesso'
-import { liberadaParaGrupo } from '@/lib/liberacao-gradual'
+import { liberadaParaGrupo, liberadaParaLoja } from '@/lib/liberacao-gradual'
+import { CHAVE_CANCELAR_VENDA_DEVOLVIDA } from '@/lib/liberacao-gradual-lista'
 import { MENSAGEM_LIBERACAO_DESLIGADA } from '@/lib/liberacao-gradual-regra'
 import { complementoDeConfiguracao, mudancasDaTela, podeReceberPermissaoNfSaida, recusaCamposFiscaisDoVendedor, recusaCorrecaoDoVendedor, recusaDoAnoDoVendedor, type BaseDaTela, type CadastroDaVenda, type RecusaDaVendaNf } from '@/lib/nf-saida-vendedor'
 import { configDaNotaExistente } from '@/lib/notagateway/emissor-da-nota'
@@ -20,17 +22,20 @@ import { motivoBloqueioNf } from '@/lib/assinatura/nf'
 import { normalizarCest } from '@/lib/nfe-fiscal'
 import { anosDaObservacao, observacaoDaNota, observacaoDoPayload, observacoesVendaMoto, tentativaEditada, type DadosObservacaoMoto } from '@/lib/nfe-observacoes'
 import { difalDaVenda, montarNfeVendaMoto, type DadosVendaMoto, type RegraSaida } from '@/lib/notagateway/payload'
+import { payloadDaVenda } from '@/lib/notagateway/devolucao'
 import { compradorParaDifal, vendaExigeDifal, type EntradaDifal } from '@/lib/notagateway/difal'
 import { formaPagamentoNfe, idExternoNfe, pendenciasDaVenda, tipoPessoa, type PagamentoMova } from '@/lib/notagateway/venda'
 import { escolherTentativa, gravarEnvio, registrarEnvio } from '@/lib/notagateway/tentativa'
 import { cancelarNfe, configNotaGateway, consultarNfe, enviarNfe, ufDaEmpresa, CancelamentoRecusado, NfeRecusada, type NfeConsultada } from '@/lib/notagateway/client'
 import { podeConfigurarFiscal, podeOperarNfSaida } from './papeis-nf-saida'
-import { condicoesDeNfVivaDeProducao, filtroDeNfDaConta } from '@/lib/notagateway/nf-viva'
+import { condicoesDeNfVivaDeProducao, filtroDeNfDaConta, notasDaVendaOnde } from '@/lib/notagateway/nf-viva'
+import { devolucoesDaNota, devolucoesDaTravaDaVenda } from '@/lib/notagateway/devolucao-banco'
 import { indiceDeUnicidade } from '@/lib/erro-pg'
-import { cancelamentoConcluido, efeitoNaVenda, ehRecusada, emCancelamento, recusaParaAbrir, limiteCancelamento, MINUTOS_PARA_DESCARTAR, motivoDoStatus, normalizarContador, podeCancelarExtemporaneo, podeDescartarTentativa, situacaoCancelamento, travaDoCancelamentoDaVenda, type SituacaoCancelamento, type TravaDoCancelamento } from '@/lib/notagateway/status'
+import { motivoDoErro } from '@/lib/erro-motivo'
+import { devolucaoLiberadora, nfDaVendaEhDevolvida, cancelamentoConcluido, efeitoNaVenda, ehRecusada, emCancelamento, recusaParaAbrir, limiteCancelamento, MARCA_DO_CANCELAMENTO, MENSAGEM_CANCELAMENTO_COM_DEVOLUCAO, MINUTOS_PARA_DESCARTAR, motivoDoStatus, motivoQueImpedeMarcar, normalizarContador, podeDescartarTentativa, statusQueFica, temDevolucaoViva, travaDoCancelamentoDaVenda, type RecusaDoCancelamento, type SituacaoCancelamento, type TravaDoCancelamento } from '@/lib/notagateway/status'
 import { anoBrt, diaEHoraBrt } from '@/lib/data-venda'
 import { acompanhar } from '@/lib/notagateway/acompanhar'
-import { divergenciaDeAmbiente, mensagemDeErroDaNg } from '@/lib/notagateway/ambiente'
+import { ambienteLiberado, divergenciaDeAmbiente, ForaDaProducao } from '@/lib/notagateway/ambiente'
 import { mensagemVendaComNf, travaDoPapel } from '@/lib/cancelar-venda'
 import { disponibilidadeDoGrupo, SEM_EMISSAO, type DisponibilidadeNf } from '@/lib/notagateway/disponibilidade'
 import { formatarCpfCnpj, isIndicadorIe } from '@/lib/documento'
@@ -38,6 +43,9 @@ import { conferirRenave, exigeRenave, montarVeiculoNovo, operacaoExigeEntrega, v
 import { gravarRenaveDaMoto, renaveComOrigem, SEM_VENDA } from '@/lib/renave-da-moto'
 import { gravarCorrecaoDaNf, type CorrecaoNf } from '@/lib/notagateway/correcao'
 import { notaSaidaDoUsuario } from '@/lib/nota-saida-do-usuario'
+import { ehUuid } from '@/lib/uuid'
+import { fraseParaTela } from '@/lib/notagateway/erro-tela'
+import { fraseDeErroNf } from './erro-nf-tela'
 import { recusaSemVenda } from '@/lib/notas-emitidas'
 import { vendaDoUsuarioParaNf } from '@/lib/venda-do-usuario'
 import { transporteDoComprador, transporteDoPayload, validarDadosTransporte, type DadosTransporte } from '@/lib/notagateway/transporte'
@@ -55,14 +63,14 @@ import { transporteDoComprador, transporteDoPayload, validarDadosTransporte, typ
 
 async function exigirPapel(acao = 'emitir') {
   const u = await getUsuarioLogado()
-  if (!podeOperarNfSaida(u.papel)) throw new Error(`Sem permissão para ${acao} NF de saída`)
+  if (!podeOperarNfSaida(u.papel)) throw new RecusaUsuario(`Sem permissão para ${acao} NF de saída`)
   return u
 }
 
 /** Quem entra nas ações de emitir e ver a NF: o admin como antes, e o vendedor (#535), que passa pela checagem da venda. */
 async function exigirPapelEmissao(acao = 'emitir') {
   const u = await getUsuarioLogado()
-  if (!podeOperarNfSaida(u.papel) && !podeReceberPermissaoNfSaida(u.papel)) throw new Error(`Sem permissão para ${acao} NF de saída`)
+  if (!podeOperarNfSaida(u.papel) && !podeReceberPermissaoNfSaida(u.papel)) throw new RecusaUsuario(`Sem permissão para ${acao} NF de saída`)
   return u
 }
 
@@ -75,7 +83,7 @@ async function exigirVendaDoVendedor(usuario: Usuario, venda: { lojaId: string }
     sem_permissao: `Sem permissão para ${acao} NF de saída`,
     liberacao_desligada: MENSAGEM_LIBERACAO_DESLIGADA,
   }
-  throw new Error(mensagem[recusa])
+  throw new RecusaUsuario(mensagem[recusa])
 }
 
 export type NotaResumo = {
@@ -89,8 +97,13 @@ export type NotaResumo = {
   linkXml: string | null
   criadoEm: string
   dataAutorizacao: string | null
+  chave: string | null
+  /** A NF tem o payload da venda, sem o qual a devolução não se monta. O payload não vai à tela. */
+  temDadosDaVenda: boolean
   /** O último pedido de cancelamento, ou o descarte da tentativa: nosso motivo, quem pediu e quando. */
   cancelamento: { motivo: string; por: string | null; em: string; contador: string | null } | null
+  /** Tem NF de devolução que ainda vale: a NF de venda não se cancela (#706). */
+  devolucaoViva: boolean
 }
 
 export type FichaMoto = { xProd: string; ncm: string; cest: string; unidade: string; origem: string }
@@ -177,9 +190,6 @@ const avisoEmissor = (e: { nome: string; cnpj: string }) => `A NF desta moto sai
 
 const numOuNulo = (v: string | null) => (v == null ? null : v)
 
-/** Erro para a tela: a frase de ambiente segue o papel de quem chamou; sem papel conhecido, a neutra. */
-const erroParaTela = (err: unknown, papel: string | null) => mensagemDeErroDaNg(err, papel !== null && podeOperarNfSaida(papel))
-
 const mensagemFichaFaltando = (papel: string) =>
   podeOperarNfSaida(papel) ? 'Moto sem ficha fiscal. Preencha a ficha antes de transmitir.' : 'Moto sem ficha fiscal. Peça à administração.'
 
@@ -206,11 +216,13 @@ const INDICES_DE_COLISAO_DA_NF: readonly string[] = ['notas_fiscais_saida_uma_vi
 
 /** Junta tudo o que a nota precisa. Pré-visualização e transmissão usam a MESMA montagem. */
 async function montarEmissao(motoId: string, usuario: Usuario) {
+  // Id que não é UUID só chega forjado: a mesma frase da moto de outra Conta, antes do erro do Postgres com o SQL (#728).
+  if (!ehUuid(motoId)) throw new RecusaUsuario(SEM_VENDA)
   const venda = await vendaDoUsuarioParaNf(usuario, eq(vendas.motoId, motoId))
-  if (!venda) throw new Error(SEM_VENDA)
+  if (!venda) throw new RecusaUsuario(SEM_VENDA)
 
   const emissor = await grupoEmissorDaVenda(motoId, venda.lojaId)
-  if (!emissor) throw new Error(SEM_VENDA)
+  if (!emissor) throw new RecusaUsuario(SEM_VENDA)
   await exigirVendaDoVendedor(usuario, venda, emissor.grupoId, SEM_VENDA, 'emitir')
   // A permissão é na loja da venda; o grupo que emite é o que comprou a moto (#552).
   await exigirGrupo(usuario, emissor.grupoDaLojaId)
@@ -219,12 +231,12 @@ async function montarEmissao(motoId: string, usuario: Usuario) {
   const faltas = await faltasParaEmitir(grupoId)
   if (faltas.length) {
     const complemento = complementoDeConfiguracao(podeConfigurarFiscal(usuario.papel))
-    throw new Error(emissor.outroCnpj
+    throw new RecusaUsuario(emissor.outroCnpj
       ? `${avisoEmissor(emissor)}, que ainda não está pronto para emitir: ${faltas.join(' e ')}. ${complemento}`
       : `A emissão pelo MOVA deste grupo não está pronta: ${faltas.join(' e ')}. ${complemento}`)
   }
   const cfg = await configNotaGateway(grupoId)
-  if (!cfg) throw new Error(`Emissão pelo MOVA não configurada para este grupo. ${complementoDeConfiguracao(podeConfigurarFiscal(usuario.papel))}`)
+  if (!cfg) throw new RecusaUsuario(`Emissão pelo MOVA não configurada para este grupo. ${complementoDeConfiguracao(podeConfigurarFiscal(usuario.papel))}`)
 
   const [moto] = await db
     .select({ chassi: motos.chassi, cor: motos.cor, motor: motos.motor, modeloId: motos.modeloId })
@@ -383,18 +395,24 @@ async function resumos(filtro: SQL | undefined): Promise<NotaResumo[]> {
     .leftJoin(usuarios, eq(usuarios.id, notasFiscaisSaida.cancelamentoPor))
     .where(filtro)
     .orderBy(desc(notasFiscaisSaida.criadoEm))
+  // Lê só as devoluções das notas já carregadas acima, pelo id delas, e devolve só sim ou não por nota.
+  const devolucoes = rows.length === 0 ? [] : await db.select({ notaId: notasFiscaisDevolucao.notaOriginalId, status: notasFiscaisDevolucao.status })
+    .from(notasFiscaisDevolucao).where(inArray(notasFiscaisDevolucao.notaOriginalId, rows.map(({ r }) => r.id)))
   return rows.map(({ r, pedidoPor }) => ({
     id: r.id, ambiente: r.ambiente, status: r.status, motivoStatus: r.motivoStatus,
     numero: r.numero, serie: r.serie, linkDanfe: r.linkDanfe, linkXml: r.linkXml,
     criadoEm: r.criadoEm.toISOString(),
     dataAutorizacao: r.dataAutorizacao?.toISOString() ?? null,
+    chave: r.chave,
+    temDadosDaVenda: payloadDaVenda(r.payload) !== null,
     cancelamento: r.cancelamentoEm
       ? { motivo: r.cancelamentoMotivo ?? '', por: pedidoPor, em: r.cancelamentoEm.toISOString(), contador: r.cancelamentoContador }
       : null,
+    devolucaoViva: temDevolucaoViva(devolucoes.filter(d => d.notaId === r.id)),
   }))
 }
 
-const notasDaVenda = (vendaId: string, filtroDaConta?: SQL) => resumos(and(eq(notasFiscaisSaida.vendaId, vendaId), filtroDaConta))
+const notasDaVenda = (vendaId: string, filtroDaConta?: SQL) => resumos(notasDaVendaOnde(vendaId, filtroDaConta))
 
 /** Só a última tentativa, e só se ainda está recusada: é a que o reenvio reaproveita. */
 async function payloadDaRecusa(vendaId: string, grupoId: string, ambiente: 'Homologacao' | 'Producao'): Promise<unknown> {
@@ -513,7 +531,7 @@ export async function previsualizarNfePropriaAction(motoId: string): Promise<Pre
       observacaoDados: e.dadosObservacao,
     }
   } catch (err) {
-    return { ok: false, error: erroParaTela(err, papel) }
+    return { ok: false, error: fraseDeErroNf(err, papel, '[nf-previa]') }
   }
 }
 
@@ -522,8 +540,11 @@ export async function previsualizarNfePropriaAction(motoId: string): Promise<Pre
  * entrada nunca foi importada. Não bloqueia a venda: preenche e segue.
  */
 export async function salvarFichaMotoAction(motoId: string, f: FichaMoto): Promise<{ ok: true } | { ok: false; error: string }> {
+  let papel: string | null = null
   try {
-    await exigirGrupoDaMoto(motoId, await exigirPapel())
+    const usuario = await exigirPapel()
+    papel = usuario.papel
+    await exigirGrupoDaMoto(motoId, usuario)
     const ncm = f.ncm.replace(/\D/g, '')
     if (ncm.length !== 8) return { ok: false, error: 'NCM precisa ter 8 dígitos' }
     const c = normalizarCest(f.cest)
@@ -543,7 +564,7 @@ export async function salvarFichaMotoAction(motoId: string, f: FichaMoto): Promi
       .onConflictDoUpdate({ target: motosFiscal.motoId, set: valores })
     return { ok: true }
   } catch (err) {
-    return { ok: false, error: (err as Error).message }
+    return { ok: false, error: fraseDeErroNf(err, papel, '[nf-ficha]') }
   }
 }
 
@@ -552,15 +573,18 @@ export async function salvarFichaMotoAction(motoId: string, f: FichaMoto): Promi
  * motos vem sem ele e a SEFAZ recusa a saída com ICMS-ST (806).
  */
 export async function salvarCestMotoAction(motoId: string, cestBruto: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  let papel: string | null = null
   try {
-    await exigirGrupoDaMoto(motoId, await exigirPapel())
+    const usuario = await exigirPapel()
+    papel = usuario.papel
+    await exigirGrupoDaMoto(motoId, usuario)
     const c = normalizarCest(cestBruto)
     if (!c.ok) return c
     const atualizadas = await db.update(motosFiscal).set({ cest: c.cest }).where(eq(motosFiscal.motoId, motoId)).returning({ id: motosFiscal.motoId })
     if (!atualizadas.length) return { ok: false, error: 'Moto sem ficha fiscal' }
     return { ok: true }
   } catch (err) {
-    return { ok: false, error: (err as Error).message }
+    return { ok: false, error: fraseDeErroNf(err, papel, '[nf-cest]') }
   }
 }
 
@@ -605,15 +629,15 @@ export async function corrigirEReenviarNfAction(
       // conferidos com o cadastro já corrigido. Qualquer recusa desfaz a correção inteira (#247).
       const [depois] = await tx.select().from(vendas).where(eq(vendas.id, e.venda.id)).limit(1)
       const pendenciasDepois = pendenciasDaVendaNaNf(depois, !!e.ficha, !!e.regra, complemento)
-      if (pendenciasDepois.length) throw new Error(pendenciasDepois.join('\n'))
+      if (pendenciasDepois.length) throw new RecusaUsuario(pendenciasDepois.join('\n'))
       if (!e.regra) return
       const { indicadorIe, uf } = compradorParaDifal(depois)
       const d = difalDaVenda({ ufEmitente, cliente: { indicadorIe, endereco: { uf } } }, e.regra, difal, complemento)
-      if (!d.ok) throw new Error(d.erro)
+      if (!d.ok) throw new RecusaUsuario(d.erro)
     })
     return transmitirNfePropriaAction(motoId, r.dados, t?.ok ? t.dados : undefined, obs, difal, anoNota)
   } catch (err) {
-    return { ok: false, error: erroParaTela(err, papel) }
+    return { ok: false, error: fraseDeErroNf(err, papel, '[nf-corrigir]') }
   }
 }
 
@@ -639,13 +663,18 @@ async function desfazerFaturamento(tx: Tx, vendaId: string, motoId: string, nume
  * cancelada na SEFAZ desfaz o faturamento, na mesma transação: a nota nunca
  * fica num status final com a venda pela metade.
  */
-async function aplicarRetorno(notaId: string, n: NfeConsultada, ambiente: string, vendaId: string, motoId: string) {
+async function aplicarRetorno(notaId: string, n: NfeConsultada, ambiente: string, vendaId: string, motoId: string, pedido?: { statusAntes: string; em: Date }) {
   const mexeuNaVenda = await db.transaction(async tx => {
-    const [antes] = await tx.select({ status: notasFiscaisSaida.status, numero: notasFiscaisSaida.numero, dataAutorizacao: notasFiscaisSaida.dataAutorizacao })
-      .from(notasFiscaisSaida).where(eq(notasFiscaisSaida.id, notaId)).limit(1)
+    // Trava a NF: sem ela, a consulta leria o status de antes e apagaria a marca que o pedido grava no meio (#720).
+    const [antes] = await tx.select({
+      status: notasFiscaisSaida.status, numero: notasFiscaisSaida.numero, dataAutorizacao: notasFiscaisSaida.dataAutorizacao,
+      cancelamentoEm: notasFiscaisSaida.cancelamentoEm,
+    }).from(notasFiscaisSaida).where(eq(notasFiscaisSaida.id, notaId)).limit(1).for('update')
+    // Com a marca, a NG ainda pode dizer o estado de antes do pedido: a marca só sai quando ela mostra o cancelamento (#720).
+    const status = antes?.status === MARCA_DO_CANCELAMENTO ? statusQueFica(n, antes.cancelamentoEm ?? null, new Date(), pedido) : n.status
 
     await tx.update(notasFiscaisSaida).set({
-      status: n.status,
+      status,
       motivoStatus: motivoDoStatus(n),
       numero: n.numero, serie: n.serie, chave: n.chave, protocolo: n.protocolo,
       linkDanfe: n.linkDanfe, linkXml: n.linkXml,
@@ -655,7 +684,7 @@ async function aplicarRetorno(notaId: string, n: NfeConsultada, ambiente: string
     }).where(eq(notasFiscaisSaida.id, notaId))
 
     const dataAutorizacao = n.dataAutorizacao ?? antes?.dataAutorizacao?.toISOString() ?? null
-    const efeito = efeitoNaVenda(antes?.status ?? null, { status: n.status, ambiente, dataAutorizacao })
+    const efeito = efeitoNaVenda(antes?.status ?? null, { status, ambiente, dataAutorizacao })
     if (efeito === 'faturar' && n.numero) {
       // O mesmo efeito do "Confirmar NF" manual: número na venda, moto vendida.
       await tx.update(vendas).set({ notaFiscalSaida: n.numero }).where(eq(vendas.id, vendaId))
@@ -850,7 +879,7 @@ export async function transmitirNfePropriaAction(
     return { ok: true, nota }
   } catch (err) {
     const nota = notaId ? await resumoDaNota(notaId).catch(() => undefined) : undefined
-    return { ok: false, error: erroParaTela(err, papel), nota }
+    return { ok: false, error: fraseDeErroNf(err, papel, '[nf-emitir]'), nota }
   }
 }
 
@@ -867,30 +896,33 @@ type Usuario = Awaited<ReturnType<typeof exigirPapel>>
 
 /** O grupo é o do CNPJ do registro; o grupo ativo da sessão não conta. */
 async function exigirGrupo(usuario: Usuario, grupoId: string) {
-  if (!(await podeUsuarioVerGrupo(usuario, grupoId))) throw new Error('Sem permissão para NF de saída deste grupo')
+  if (!(await podeUsuarioVerGrupo(usuario, grupoId))) throw new RecusaUsuario('Sem permissão para NF de saída deste grupo')
 }
 
 async function exigirGrupoDaMoto(motoId: string, usuario: Usuario) {
-  // Moto de outra Conta responde como inexistente (#404).
+  // Moto de outra Conta responde como inexistente (#404); id que não é UUID só chega forjado, e recebe a mesma frase (#728).
+  if (!ehUuid(motoId)) throw new RecusaUsuario('Moto não encontrada')
   const daConta = lojaNoEscopo(usuario, motos.lojaId)
-  if (daConta === null) throw new Error('Moto não encontrada')
+  if (daConta === null) throw new RecusaUsuario('Moto não encontrada')
   const [moto] = await db.select({ lojaId: motos.lojaId }).from(motos)
     .where(and(eq(motos.id, motoId), daConta))
     .limit(1)
-  if (!moto || !(await podeUsuarioVerGrupo(usuario, await getGrupoIdDaLoja(moto.lojaId)))) throw new Error('Moto não encontrada')
+  if (!moto || !(await podeUsuarioVerGrupo(usuario, await getGrupoIdDaLoja(moto.lojaId)))) throw new RecusaUsuario('Moto não encontrada')
 }
 
 /** A nota, a configuração do grupo dela e a moto da venda, com a permissão no grupo da nota. */
 async function carregarNota(notaId: string, usuario: Usuario) {
+  // Id que não é UUID só chega forjado: a mesma frase da nota de outra Conta, em vez do erro do Postgres com o SQL.
+  if (!ehUuid(notaId)) throw new RecusaUsuario('Nota não encontrada')
   const r = await notaSaidaDoUsuario(usuario, notaId)
-  if (!r) throw new Error('Nota não encontrada')
+  if (!r) throw new RecusaUsuario('Nota não encontrada')
   // Sem venda: cancelada ou removida (venda_id nulo), ou apagada entre a leitura da nota e esta.
   const [v] = r.vendaId ? await db.select({ id: vendas.id, motoId: vendas.motoId, lojaId: vendas.lojaId }).from(vendas).where(eq(vendas.id, r.vendaId)).limit(1) : []
-  if (!v) throw new Error(recusaSemVenda(r.vendaNumero))
+  if (!v) throw new RecusaUsuario(recusaSemVenda(r.vendaNumero))
   // A permissão vem antes da configuração: nota de outra loja responde como inexistente (#535).
   await exigirVendaDoVendedor(usuario, v, await grupoEmissorIdDaVenda(v.motoId, v.lojaId), 'Nota não encontrada', 'consultar')
   const cfg = await configNotaGateway(r.grupoId)
-  if (!cfg) throw new Error(`Emissão pelo MOVA não configurada para este grupo. ${complementoDeConfiguracao(podeConfigurarFiscal(usuario.papel))}`)
+  if (!cfg) throw new RecusaUsuario(`Emissão pelo MOVA não configurada para este grupo. ${complementoDeConfiguracao(podeConfigurarFiscal(usuario.papel))}`)
   return { r: { ...r, vendaId: v.id }, cfg, motoId: v.motoId }
 }
 
@@ -913,26 +945,30 @@ export async function consultarNfePropriaAction(notaId: string): Promise<Resulta
     await reconsultar(nota)
     return { ok: true, nota: await resumoDaNota(nota.r.id) }
   } catch (err) {
-    return { ok: false, error: erroParaTela(err, papel) }
+    return { ok: false, error: fraseDeErroNf(err, papel, '[nf-consultar]') }
   }
 }
 
 /** A permissão é no grupo da loja da venda. */
 async function exigirGrupoDaVenda(vendaId: string, usuario: Usuario) {
+  // Id que não é UUID só chega forjado: a mesma frase da venda de outra Conta, antes do erro do Postgres com o SQL.
+  if (!ehUuid(vendaId)) throw new RecusaUsuario('Venda não encontrada')
   const venda = await vendaDoUsuarioParaNf(usuario, eq(vendas.id, vendaId))
-  if (!venda) throw new Error('Venda não encontrada')
+  if (!venda) throw new RecusaUsuario('Venda não encontrada')
   return venda
 }
 
 /** As notas do MOVA de uma venda, para o diálogo aberto pelo número da NF. */
 export async function notasDaVendaAction(vendaId: string): Promise<{ ok: true; notas: NotaResumo[] } | { ok: false; error: string }> {
+  let papel: string | null = null
   try {
     const usuario = await exigirPapelEmissao('consultar')
+    papel = usuario.papel
     const venda = await exigirGrupoDaVenda(vendaId, usuario)
     await exigirVendaDoVendedor(usuario, venda, await grupoEmissorIdDaVenda(venda.motoId, venda.lojaId), 'Venda não encontrada', 'consultar')
     return { ok: true, notas: await notasDaVenda(vendaId, filtroDeNfDaConta(usuario)) }
   } catch (err) {
-    return { ok: false, error: (err as Error).message }
+    return { ok: false, error: fraseDeErroNf(err, papel, '[nf-notas]') }
   }
 }
 
@@ -940,6 +976,7 @@ const prazo = (n: NotaResumo) => (n.dataAutorizacao ? diaEHoraBrt(limiteCancelam
 
 const ORIENTACAO_CANCELAR_VENDA: Record<TravaDoCancelamento, (n: NotaResumo) => string> = {
   emissao_em_andamento: () => `Há uma NF de saída em emissão para esta venda. Consulte pelo botão "NF Saída"; se ela estiver parada em "Enviando" há ${MINUTOS_PARA_DESCARTAR} minutos ou mais, dá para descartar a tentativa por lá. Depois, cancele a venda.`,
+  devolucao_em_andamento: n => `A devolução da NF ${n.numero} está em andamento. Consulte a devolução; quando ela for autorizada, cancele a venda.`,
   cancelar_nf: n => `A NF ${n.numero} está autorizada na SEFAZ. Cancele a NF antes, até ${prazo(n)}, pelo número dela na coluna "NF Saída"; depois, cancele a venda.`,
   cancelamento_em_andamento: n => `O cancelamento da NF ${n.numero} está em andamento na SEFAZ. Consulte pelo número da NF e cancele a venda depois que ele terminar.`,
   tentar_de_novo: n => `A SEFAZ recusou o cancelamento da NF ${n.numero}${n.motivoStatus ? ` (${n.motivoStatus})` : ''}, e a nota continua valendo. Peça de novo pelo número da NF, até ${prazo(n)}; com a nota cancelada, a venda fica livre.`,
@@ -947,19 +984,30 @@ const ORIENTACAO_CANCELAR_VENDA: Record<TravaDoCancelamento, (n: NotaResumo) => 
   sem_data: n => `Não deu para confirmar o prazo de cancelamento da NF ${n.numero}. Abra a NF pelo número dela, consulte e tente de novo.`,
 }
 
-/** A orientação da trava do "Cancelar venda" (ADR-0014 e, para o aux_adm, #191), ou null se a venda pode ser cancelada. */
-export async function travaDoCancelamentoDaVendaAction(vendaId: string): Promise<{ ok: true; trava: string | null } | { ok: false; error: string }> {
+/** A NF devolvida e a NF de devolução que liberam o "Cancelar venda" (#713), com o número de cada uma. */
+export type DevolucaoLiberada = { notaNumero: string | null; devolucaoNumero: string | null }
+
+/**
+ * A trava com a liberação que a leu. O cancelamento recebe `liberacaoGradualLigada` daqui, em vez de lê-la de novo.
+ * É export porque o `cancelarVendaCompletaAction` (outro arquivo 'use server') a usa; a tela usa `travaDoCancelamentoDaVendaAction`.
+ */
+export async function travaDoCancelamentoDaVendaComLiberacao(vendaId: string): Promise<{ ok: true; trava: string | null; devolucaoQueLibera: DevolucaoLiberada | null; liberacaoGradualLigada: boolean } | { ok: false; error: string }> {
   let papel: string | null = null
   try {
     const usuario = await exigirPapel('consultar')
     papel = usuario.papel
     const venda = await exigirGrupoDaVenda(vendaId, usuario)
-    let r = travaDoCancelamentoDaVenda(await notasDaVenda(vendaId), new Date())
+    const liberacaoGradualLigada = await liberadaParaLoja(CHAVE_CANCELAR_VENDA_DEVOLVIDA, venda.lojaId)
+    let notas = await notasDaVenda(vendaId)
+    const devolucoes = await devolucoesDaTravaDaVenda(db, usuario, notas.map(n => n.id), liberacaoGradualLigada)
+    let r = travaDoCancelamentoDaVenda(notas, new Date(), devolucoes)
     if (r?.trava === 'sem_data') {
       // Sem a data de autorização, o prazo não se calcula: a consulta traz e grava. Nota de outra Conta não passa daqui (#536).
       await carregarNota(r.nota.id, usuario).then(reconsultar).catch(() => null)
-      r = travaDoCancelamentoDaVenda(await notasDaVenda(vendaId), new Date())
+      notas = await notasDaVenda(vendaId)
+      r = travaDoCancelamentoDaVenda(notas, new Date(), devolucoes)
     }
+    const liberadora = devolucaoLiberadora(notas, devolucoes)
     // O bloqueio vale com a NF de qualquer Conta (ADR-0014). Número e prazo só saem das notas da Conta de quem pergunta (#536).
     const daConta = await notasDaVenda(vendaId, filtroDeNfDaConta(usuario))
     const numeroDaConta = venda.notaFiscalSaida !== null && daConta.some(n => n.numero === venda.notaFiscalSaida)
@@ -968,11 +1016,18 @@ export async function travaDoCancelamentoDaVendaAction(vendaId: string): Promise
     const travada = r
     const trava = travada
       ? (daConta.some(n => n.id === travada.nota.id) ? ORIENTACAO_CANCELAR_VENDA[travada.trava](travada.nota) : mensagemVendaComNf(null))
-      : travaDoPapel(usuario.papel, venda.notaFiscalSaida, numeroDaConta)
-    return { ok: true, trava }
+      : travaDoPapel(usuario.papel, venda.notaFiscalSaida, numeroDaConta, nfDaVendaEhDevolvida(venda.notaFiscalSaida, liberadora?.nota.numero ?? null))
+    return { ok: true, trava, devolucaoQueLibera: liberadora && { notaNumero: liberadora.nota.numero, devolucaoNumero: liberadora.devolucao.numero }, liberacaoGradualLigada }
   } catch (err) {
-    return { ok: false, error: erroParaTela(err, papel) }
+    return { ok: false, error: fraseDeErroNf(err, papel, '[nf-cancelar-venda]') }
   }
+}
+
+/** A orientação da trava do "Cancelar venda" (ADR-0014 e, para o aux_adm, #191), ou null se a venda pode ser cancelada, para a tela. */
+export async function travaDoCancelamentoDaVendaAction(vendaId: string): Promise<{ ok: true; trava: string | null; devolucaoQueLibera: DevolucaoLiberada | null } | { ok: false; error: string }> {
+  const t = await travaDoCancelamentoDaVendaComLiberacao(vendaId)
+  if (!t.ok) return t
+  return { ok: true, trava: t.trava, devolucaoQueLibera: t.devolucaoQueLibera }
 }
 
 const SEM_CANCELAMENTO: Record<Exclude<SituacaoCancelamento, 'disponivel'>, string> = {
@@ -982,6 +1037,59 @@ const SEM_CANCELAMENTO: Record<Exclude<SituacaoCancelamento, 'disponivel'>, stri
   sem_data: 'Não deu para confirmar a data de autorização desta nota — consulte e tente de novo',
 }
 
+type RegistroDoPedido = { motivo: string; por: string; contador: string | null }
+
+const PEDIDO_ENVIADO = 'Pedido de cancelamento enviado. A NF fica em cancelamento até a consulta confirmar.'
+
+/** Frase de cada recusa do pedido (#706 para a devolução viva, #720 para a marca). */
+const RECUSA_DO_CANCELAMENTO: Record<RecusaDoCancelamento, string> = {
+  devolucao_viva: MENSAGEM_CANCELAMENTO_COM_DEVOLUCAO,
+  extemporaneo: 'Só nota de produção autorizada, depois do prazo de 24h, cancela por pedido extemporâneo',
+  ...SEM_CANCELAMENTO,
+}
+
+/** Tira a marca, só se ela ainda está na NF: a consulta que chegou antes já pode ter gravado outro status (#720). */
+async function desfazerMarca(usuario: Usuario, notaId: string, statusAntes: string) {
+  await db.update(notasFiscaisSaida).set({ status: statusAntes, atualizadoEm: sql`now()` as unknown as Date })
+    .where(and(eq(notasFiscaisSaida.id, notaId), eq(notasFiscaisSaida.status, MARCA_DO_CANCELAMENTO), filtroDeNfDaConta(usuario)))
+}
+
+/**
+ * A marca do pedido de cancelamento (#720). Sob o FOR UPDATE da NF, confere a devolução viva e a situação com o que o banco
+ * tem agora, e grava `SolicitandoCancelamento` junto do motivo. A devolução que entrar depois espera a trava e vê a marca;
+ * a que já gravou aparece aqui e recusa o pedido. O commit sai antes do DELETE, que fica fora desta transação.
+ */
+async function marcarCancelamento(usuario: Usuario, notaId: string, registro: RegistroDoPedido, extemporaneo: boolean): Promise<{ ok: true; statusAntes: string } | { ok: false; error: string }> {
+  return db.transaction(async tx => {
+    const [nota] = await tx.select({ status: notasFiscaisSaida.status, ambiente: notasFiscaisSaida.ambiente, dataAutorizacao: notasFiscaisSaida.dataAutorizacao })
+      .from(notasFiscaisSaida).where(and(eq(notasFiscaisSaida.id, notaId), filtroDeNfDaConta(usuario))).for('update')
+    if (!nota) return { ok: false, error: 'Nota não encontrada' }
+    const recusa = motivoQueImpedeMarcar(
+      { status: nota.status, ambiente: nota.ambiente, dataAutorizacao: nota.dataAutorizacao?.toISOString() ?? null },
+      await devolucoesDaNota(tx, usuario, notaId), extemporaneo, new Date(),
+    )
+    if (recusa) return { ok: false, error: RECUSA_DO_CANCELAMENTO[recusa] }
+    await tx.update(notasFiscaisSaida).set({
+      status: MARCA_DO_CANCELAMENTO,
+      cancelamentoMotivo: registro.motivo,
+      cancelamentoPor: registro.por,
+      cancelamentoContador: registro.contador,
+      cancelamentoEm: sql`now()` as unknown as Date,
+      atualizadoEm: sql`now()` as unknown as Date,
+    }).where(and(eq(notasFiscaisSaida.id, notaId), filtroDeNfDaConta(usuario)))
+    return { ok: true, statusAntes: nota.status }
+  })
+}
+
+/**
+ * NF de venda com devolução viva da Conta não se cancela: recusa antes de qualquer chamada à Nota Gateway, nem a consulta (#706).
+ * Volta com a nota, como as outras recusas, para o cartão trocar o botão pela frase sem recarregar.
+ */
+async function recusaSeTemDevolucaoViva(usuario: Usuario, notaId: string): Promise<ResultadoTransmissao | null> {
+  if (!temDevolucaoViva(await devolucoesDaNota(db, usuario, notaId))) return null
+  return { ok: false, error: MENSAGEM_CANCELAMENTO_COM_DEVOLUCAO, nota: await resumoDaNota(notaId) }
+}
+
 /**
  * Pede o cancelamento de uma NF autorizada. O motivo fica só no nosso registro:
  * a Nota Gateway manda à SEFAZ sempre "Pedido cancelado". A recusa da SEFAZ volta
@@ -989,48 +1097,39 @@ const SEM_CANCELAMENTO: Record<Exclude<SituacaoCancelamento, 'disponivel'>, stri
  * mostra (pedido não aceito, prazo, falta de resposta).
  */
 export async function cancelarNfePropriaAction(notaId: string, motivo: string): Promise<ResultadoTransmissao> {
+  let papel: string | null = null
   try {
     const usuario = await exigirPapel('cancelar')
+    papel = usuario.papel
     const texto = motivo.trim()
     if (!texto) return { ok: false, error: 'Informe o motivo do cancelamento' }
 
     const carregada = await carregarNota(notaId, usuario)
     const { r, cfg } = carregada
+    const recusa = await recusaSeTemDevolucaoViva(usuario, r.id)
+    if (recusa) return recusa
     const divergencia = divergenciaDeAmbiente(r.ambiente, cfg.ambiente, 'cancelá-la')
     if (divergencia) return { ok: false, error: divergencia }
+    // Nota de antes de a data ser gravada: a consulta traz e grava antes da trava (a Nota Gateway não entra na transação).
+    if (!r.dataAutorizacao) await reconsultar(carregada)
 
-    let nota = { status: r.status, dataAutorizacao: r.dataAutorizacao?.toISOString() ?? null }
-    if (!nota.dataAutorizacao) {
-      // Nota de antes de a data ser gravada: a consulta traz e grava.
-      const n = await reconsultar(carregada)
-      if (n) nota = { status: n.status, dataAutorizacao: n.dataAutorizacao }
-    }
-    const situacao = situacaoCancelamento(nota, new Date())
-    if (situacao !== 'disponivel') return { ok: false, error: SEM_CANCELAMENTO[situacao], nota: await resumoDaNota(r.id) }
-
-    return await pedirCancelamento(carregada, nota.status, { motivo: texto, por: usuario.id, contador: null })
+    return await pedirCancelamento(usuario, carregada, { motivo: texto, por: usuario.id, contador: null }, false)
   } catch (err) {
-    return { ok: false, error: (err as Error).message }
+    return { ok: false, error: fraseDeErroNf(err, papel, '[nf-cancelar]') }
   }
 }
 
 /**
- * Grava quem pediu e por quê, manda o DELETE e acompanha até a SEFAZ responder.
+ * Marca a NF (#720), manda o DELETE e acompanha até a SEFAZ responder.
  * Recusa da SEFAZ volta com ok: o card da nota mostra o motivo.
  */
-async function pedirCancelamento(
-  carregada: NotaCarregada,
-  statusAntes: string,
-  registro: { motivo: string; por: string; contador: string | null },
-): Promise<ResultadoTransmissao> {
+async function pedirCancelamento(usuario: Usuario, carregada: NotaCarregada, registro: RegistroDoPedido, extemporaneo: boolean): Promise<ResultadoTransmissao> {
   const { r, cfg } = carregada
-  await db.update(notasFiscaisSaida).set({
-    cancelamentoMotivo: registro.motivo,
-    cancelamentoPor: registro.por,
-    cancelamentoContador: registro.contador,
-    cancelamentoEm: sql`now()` as unknown as Date,
-    atualizadoEm: sql`now()` as unknown as Date,
-  }).where(eq(notasFiscaisSaida.id, r.id))
+  // Antes da marca: o gate do client barra o DELETE fora da produção, e a marca gravada sem ele prenderia a NF sem pedido (#715).
+  if (!ambienteLiberado(cfg.ambiente, process.env.VERCEL_ENV)) throw new ForaDaProducao()
+  const marca = await marcarCancelamento(usuario, r.id, registro, extemporaneo)
+  if (!marca.ok) return { ok: false, error: marca.error, nota: await resumoDaNota(r.id) }
+  const statusAntes = marca.statusAntes
   // Só depois de a Nota Gateway aceitar o pedido (cancelada ou em cancelamento).
   const registrar = (status: string) => registrarAcaoSensivelSemFalhar({
     tipo: 'nf_cancelada', usuarioId: registro.por, grupoId: r.grupoId,
@@ -1043,23 +1142,38 @@ async function pedirCancelamento(
   } catch (err) {
     // Pedido recusado ou sem resposta: a consulta diz em que pé a nota ficou
     // (a nota que já estava cancelada, por exemplo, volta como Cancelada).
-    await reconsultar(carregada).catch(() => null)
+    const n = await reconsultar(carregada).catch(() => null)
+    // A NG mostra o cancelamento: a marca tem o mesmo nome, então não se desfaz o que a consulta já gravou.
+    const ngMostraCancelamento = !!n && (n.status === 'Cancelada' || emCancelamento(n.status))
+    // A 4xx é a NG dizendo não: a marca sai, com ou sem a consulta. Em 5xx ou rede a NG pode ter aceito, então a marca fica para a consulta.
+    if (err instanceof CancelamentoRecusado && !ngMostraCancelamento) await desfazerMarca(usuario, r.id, statusAntes)
     const atual = await resumoDaNota(r.id)
-    if (atual.status === 'Cancelada' || emCancelamento(atual.status)) {
+    if (ngMostraCancelamento) {
       await registrar(atual.status)
       return { ok: true, nota: atual }
     }
+    // Só a frase documentada (5xx, ambiente) vai entre parênteses; a causa de rede ou de banco fica no log.
+    const detalhe = err instanceof CancelamentoRecusado ? null : fraseParaTela(err, podeOperarNfSaida(usuario.papel), '[nf-cancelar]')
+    const naoConfirmado = `Não deu para confirmar o pedido de cancelamento${detalhe ? ` (${detalhe})` : ''}`
     const msg = err instanceof CancelamentoRecusado
       ? `A Nota Gateway não aceitou o pedido: ${err.message}`
-      : `Não deu para confirmar o pedido de cancelamento (${(err as Error).message}) — consulte e, se a nota continuar autorizada, peça de novo`
+      : atual.status === MARCA_DO_CANCELAMENTO
+        ? `${naoConfirmado} — a NF fica em cancelamento até a consulta confirmar`
+        : `${naoConfirmado} — consulte e, se a nota continuar autorizada, peça de novo`
     return { ok: false, error: msg, nota: atual }
   }
 
-  const n = await acompanhar(cfg, r.idExterno, 8, c => cancelamentoConcluido(c, pedido))
-  if (n) await aplicarRetorno(r.id, n, r.ambiente, r.vendaId, carregada.motoId)
+  // Depois do DELETE aceito, a queda na consulta não vira erro na tela: sem consulta, a marca segura a NF (#715).
+  try {
+    const n = await acompanhar(cfg, r.idExterno, 8, c => cancelamentoConcluido(c, pedido))
+    if (n) await aplicarRetorno(r.id, n, r.ambiente, r.vendaId, carregada.motoId, pedido)
+  } catch (err) {
+    console.error('[nf-cancelar]', motivoDoErro(err))
+  }
   const atual = await resumoDaNota(r.id)
-  if (atual.status === 'Autorizada') {
-    return { ok: false, error: 'A Nota Gateway ainda não registrou o pedido: peça de novo em instantes', nota: atual }
+  // DELETE aceito e a NG ainda sem o cancelamento: a marca segura a NF até a consulta, e não há o que pedir de novo (#720 B2).
+  if (atual.status === MARCA_DO_CANCELAMENTO) {
+    return { ok: false, error: PEDIDO_ENVIADO, nota: atual }
   }
   await registrar(atual.status)
   return { ok: true, nota: atual }
@@ -1070,8 +1184,10 @@ async function pedirCancelamento(
  * libere o cancelamento; liberado, o pedido segue pela Nota Gateway como no prazo.
  */
 export async function cancelarNfeExtemporaneaAction(notaId: string, motivo: string, contadorBruto: string): Promise<ResultadoTransmissao> {
+  let papel: string | null = null
   try {
     const usuario = await exigirPapel('cancelar')
+    papel = usuario.papel
     const c = normalizarContador(contadorBruto)
     if (!c.ok) return c
     const texto = motivo.trim()
@@ -1079,15 +1195,13 @@ export async function cancelarNfeExtemporaneaAction(notaId: string, motivo: stri
 
     const carregada = await carregarNota(notaId, usuario)
     const { r, cfg } = carregada
+    const recusa = await recusaSeTemDevolucaoViva(usuario, r.id)
+    if (recusa) return recusa
     const divergencia = divergenciaDeAmbiente(r.ambiente, cfg.ambiente, 'cancelá-la')
     if (divergencia) return { ok: false, error: divergencia }
-    const nota = { status: r.status, ambiente: r.ambiente, dataAutorizacao: r.dataAutorizacao?.toISOString() ?? null }
-    if (!podeCancelarExtemporaneo(nota, new Date())) {
-      return { ok: false, error: 'Só nota de produção autorizada, depois do prazo de 24h, cancela por pedido extemporâneo', nota: await resumoDaNota(r.id) }
-    }
-    return await pedirCancelamento(carregada, r.status, { motivo: texto, por: usuario.id, contador: c.contador })
+    return await pedirCancelamento(usuario, carregada, { motivo: texto, por: usuario.id, contador: c.contador }, true)
   } catch (err) {
-    return { ok: false, error: (err as Error).message }
+    return { ok: false, error: fraseDeErroNf(err, papel, '[nf-cancelar]') }
   }
 }
 
@@ -1097,8 +1211,10 @@ export async function cancelarNfeExtemporaneaAction(notaId: string, motivo: stri
  * nada é descartado: emitir de novo duplicaria a NF.
  */
 export async function descartarTentativaAction(notaId: string): Promise<ResultadoTransmissao> {
+  let papel: string | null = null
   try {
     const usuario = await exigirPapel('descartar')
+    papel = usuario.papel
     const carregada = await carregarNota(notaId, usuario)
     const { r, cfg } = carregada
     if (!podeDescartarTentativa({ status: r.status, criadoEm: r.criadoEm.toISOString() }, new Date())) {
@@ -1123,12 +1239,14 @@ export async function descartarTentativaAction(notaId: string): Promise<Resultad
     }
     return { ok: true, nota: await resumoDaNota(r.id) }
   } catch (err) {
-    return { ok: false, error: (err as Error).message }
+    return { ok: false, error: fraseDeErroNf(err, papel, '[nf-descartar]') }
   }
 }
 
 /** Para o diálogo de NF decidir se mostra a opção — sem montar a nota. */
 export async function nfePropriaDisponivelAction(motoId: string): Promise<DisponibilidadeNf> {
+  // Antes do try: id que não é UUID viraria erro do banco e o aviso de falha, em vez do "não é de ninguém".
+  if (!ehUuid(motoId)) return SEM_EMISSAO
   try {
     const usuario = await getUsuarioLogado()
     // Papel sem NF de saída nem vê o botão: não há o que avisar.
@@ -1140,7 +1258,9 @@ export async function nfePropriaDisponivelAction(motoId: string): Promise<Dispon
     if (!emissor || !(await podeUsuarioVerGrupo(usuario, emissor.grupoDaLojaId))) return SEM_EMISSAO
     if (await recusaDaVendaNf(usuario, v, emissor.grupoId)) return SEM_EMISSAO
     return await disponibilidadeDoGrupo(emissor.nome, () => configNotaGateway(emissor.grupoId), podeConfigurarFiscal(usuario.papel), podeReceberPermissaoNfSaida(usuario.papel), emissor.outroCnpj)
-  } catch {
+  } catch (err) {
+    unstable_rethrow(err)
+    console.error('[nf-disponivel]', motivoDoErro(err))
     return { ...SEM_EMISSAO, aviso: 'Não deu para conferir a emissão pelo MOVA agora. Feche e abra de novo.' }
   }
 }

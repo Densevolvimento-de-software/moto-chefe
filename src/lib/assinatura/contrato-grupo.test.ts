@@ -1,7 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  CAMPOS_CONTRATO, colarNoTexto, textoColadoParaMarcacao, validarTextoContrato, renderizarContratoGrupo, valorPorExtenso,
+  CAMPOS_CONTRATO, categoriaDoContrato, colarNoTexto, textoColadoParaMarcacao, validarTextoContrato, renderizarContratoGrupo,
+  valorPorExtenso,
 } from './contrato-grupo'
 import { ITENS_CARTILHA_BATERIA, type DadosDocumento } from './documento'
 
@@ -183,4 +184,11 @@ test('colar uma palavra em caixa alta no meio da frase não vira título', () =>
   assert.deepEqual(colarNoTexto('Cidade de Pouso Alegre, .', 24, 24, 'MG'), { texto: 'Cidade de Pouso Alegre, MG.', cursor: 26 })
   // Com mais de uma linha, a regra de título continua valendo.
   assert.equal(textoColadoParaMarcacao('ANEXO I\nTexto.'), '# ANEXO I\nTexto.')
+})
+
+test('categoriaDoContrato: bike e patinete usam o contrato de autopropelido; as outras categorias, o seu', () => {
+  assert.equal(categoriaDoContrato('bike'), 'autopropelido')
+  assert.equal(categoriaDoContrato('patinete'), 'autopropelido')
+  assert.equal(categoriaDoContrato('autopropelido'), 'autopropelido')
+  for (const c of ['ciclomotor', 'triciclo', 'brinquedo'] as const) assert.equal(categoriaDoContrato(c), c)
 })

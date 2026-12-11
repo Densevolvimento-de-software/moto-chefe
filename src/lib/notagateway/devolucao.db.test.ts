@@ -5,6 +5,7 @@ import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
 import { semearContaBase, semearUsuario } from '@/test/semear-conta'
+import { filtroDeNfDaConta } from '@/lib/notagateway/nf-viva'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -149,7 +150,7 @@ async function semearParaDevolver(tx: Tx, nome: string, cnpj: string, chassi: st
   const entrada = (extra: Partial<Parameters<Banco['gravarDevolucao']>[1]> = {}): Parameters<Banco['gravarDevolucao']>[1] => ({
     notaOriginalId: nota, grupoId: conta.grupoId, vendaId: venda.id, vendaNumero: venda.numero, clienteNome: 'Cliente', chassi,
     ambiente: 'Producao', motivo: 'devolução do cliente', emitidaPor: conta.vendId,
-    montar: idExterno => ({ idExterno }), ...extra,
+    montar: idExterno => ({ idExterno }), filtroDaConta: filtroDeNfDaConta({ papel: 'aux_adm', contaId: conta.contaId }), ...extra,
   })
   return { conta, venda, nota, entrada }
 }
@@ -297,7 +298,18 @@ test('devolucoesDaNota lista só as devoluções da nota', async () => {
     const b = await semearParaDevolver(tx, 'M', '00000000230042', 'NFDEVLISTA2')
     const da = await bd.gravarDevolucao(tx, a.entrada())
     await bd.gravarDevolucao(tx, b.entrada())
-    assert.deepEqual((await bd.devolucoesDaNota(tx, a.nota)).map(l => l.id), [da.id])
+    assert.deepEqual((await bd.devolucoesDaNota(tx, a.conta.socio, a.nota)).map(l => l.id), [da.id])
+  })
+})
+
+test('devolucoesDaNota: a Conta B não lê as devoluções da nota da Conta A; sem Conta, nada (#706)', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await semearParaDevolver(tx, 'V', '00000000230043', 'NFDEVCONTAVIVA')
+    const b = await semearConta(tx, 'W', '00000000230044')
+    const da = await bd.gravarDevolucao(tx, a.entrada())
+    assert.deepEqual((await bd.devolucoesDaNota(tx, a.conta.socio, a.nota)).map(l => l.id), [da.id])
+    assert.deepEqual(await bd.devolucoesDaNota(tx, b.socio, a.nota), [])
+    assert.deepEqual(await bd.devolucoesDaNota(tx, { papel: 'aux_adm', contaId: null }, a.nota), [])
   })
 })
 

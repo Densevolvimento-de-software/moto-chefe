@@ -9,7 +9,8 @@ import { Textarea } from '@/components/ui/textarea'
 import { Label } from '@/components/ui/label'
 import { Loader2, XCircle } from 'lucide-react'
 import { cancelarVendaCompletaAction } from '../actions'
-import { travaDoCancelamentoDaVendaAction } from '../nfe-propria-actions'
+import { travaDoCancelamentoDaVendaAction, type DevolucaoLiberada } from '../nfe-propria-actions'
+import { nfDaVendaEhDevolvida } from '@/lib/notagateway/status'
 
 type Props = {
   vendaId: string
@@ -35,7 +36,7 @@ const MOTIVOS = ['Cliente desistiu', 'Financiamento negado', 'Lançada errada', 
 
 type Conferencia =
   | { estado: 'conferindo' }
-  | { estado: 'livre' }
+  | { estado: 'livre'; devolucaoQueLibera: DevolucaoLiberada | null }
   | { estado: 'travada'; trava: string }
   | { estado: 'falhou'; erro: string }
 
@@ -47,6 +48,9 @@ export function CancelarVendaButton({ vendaId, descricao, valorRecebido = 0, not
   const [conferencia, setConferencia] = useState<Conferencia>({ estado: 'conferindo' })
 
   const temRecebimento = valorRecebido > 0.005
+  // A NF devolvida Autorizada que libera a venda (#713): a linha nova, e o aviso do Bling sai só quando a NF da venda é ela.
+  const devolucaoQueLibera = conferencia.estado === 'livre' ? conferencia.devolucaoQueLibera : null
+  const nfEhDevolvida = nfDaVendaEhDevolvida(notaFiscalSaida ?? null, devolucaoQueLibera?.notaNumero ?? null)
   const fechar = () => { if (!loading) setOpen(false) }
   const detalhe = motivo.trim()
   // Sem opção marcada, o texto livre precisa dizer alguma coisa de verdade.
@@ -59,7 +63,7 @@ export function CancelarVendaButton({ vendaId, descricao, valorRecebido = 0, not
     setConferencia({ estado: 'conferindo' })
     try {
       const t = await travaDoCancelamentoDaVendaAction(vendaId)
-      setConferencia(!t.ok ? { estado: 'falhou', erro: t.error } : t.trava ? { estado: 'travada', trava: t.trava } : { estado: 'livre' })
+      setConferencia(!t.ok ? { estado: 'falhou', erro: t.error } : t.trava ? { estado: 'travada', trava: t.trava } : { estado: 'livre', devolucaoQueLibera: t.devolucaoQueLibera })
     } catch {
       setConferencia({ estado: 'falhou', erro: 'sem resposta do servidor' })
     }
@@ -144,7 +148,13 @@ export function CancelarVendaButton({ vendaId, descricao, valorRecebido = 0, not
               </div>
             )}
 
-            {notaFiscalSaida && (
+            {devolucaoQueLibera && (
+              <div className="border-l-2 border-l-primary pl-3 text-sm">
+                <p className="font-medium">{`A NF ${devolucaoQueLibera.notaNumero ?? '?'} foi devolvida pela NF ${devolucaoQueLibera.devolucaoNumero ?? '?'}: a venda pode ser cancelada`}</p>
+              </div>
+            )}
+
+            {notaFiscalSaida && !nfEhDevolvida && (
               <div className="border-l-2 border-l-warning pl-3 text-sm">
                 <p className="font-medium">NF de saída {notaFiscalSaida} já emitida</p>
                 <p className="text-muted-foreground">Cancelar aqui não cancela a nota na SEFAZ — isso precisa ser feito no Bling.</p>

@@ -36,6 +36,13 @@ export async function ligarLiberacao(
   if (!semZerarMemoria) await zerarMemoria()
 }
 
+/** Desmarca um grupo, como a tela faz em 'escolhidos': os outros seguem e o `desde` não anda. Regravar a lista pelo `ligarLiberacao` mexeria no `desde` e apagaria os grupos marcados por outro arquivo do banco de teste. */
+export async function desmarcarGrupoDaLiberacao(tx: Executor, chave: string, grupoId: string) {
+  exigirTrava()
+  await tx.execute(sql`delete from liberacoes_gradual_grupos where chave = ${chave} and grupo_id = ${grupoId}`)
+  await zerarMemoria()
+}
+
 /** Sem linha vale desligada; os grupos marcados saem junto (cascade). */
 export async function desligarLiberacao(tx: Executor, ...chaves: string[]) {
   exigirTrava()

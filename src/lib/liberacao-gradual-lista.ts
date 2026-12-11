@@ -11,6 +11,8 @@ export const CHAVE_CATALOGO_PECAS_POR_LOJA = 'catalogo_pecas_por_loja' as const
 // Entrada de XML que move moto já cadastrada de outro CNPJ da Conta (ADR-0026; Cesar, 08/12). Decide pelo grupo da loja de
 // destino. Desligada, a moto volta a ser recusa de chassi já cadastrado, como antes.
 export const CHAVE_MOVER_MOTO_OUTRO_CNPJ = 'mover_moto_outro_cnpj' as const
+// "Cancelar venda" com a NF de devolução Autorizada (#713). Decide pelo grupo da loja da venda; desligada, é o comportamento de antes da #713.
+export const CHAVE_CANCELAR_VENDA_DEVOLVIDA = 'cancelar_venda_devolvida' as const
 
 // Lista única das Liberações gradual (ADR-0022). A chave fica gravada no banco: renomear uma chave
 // perde o estado dela. Tirar uma chave daqui é o passo de remoção (#365).
@@ -24,6 +26,7 @@ export const LIBERACOES_GRADUAIS = [
   { chave: CHAVE_CATALOGO_PECAS_POR_LOJA, nome: 'Peças: catálogo por loja' },
   { chave: 'grupo_varios_cnpjs', nome: 'Grupo com vários CNPJs' },
   { chave: CHAVE_MOVER_MOTO_OUTRO_CNPJ, nome: 'Entrada: moto de outro CNPJ do grupo' },
+  { chave: CHAVE_CANCELAR_VENDA_DEVOLVIDA, nome: 'Vendas: cancelar venda com NF devolvida' },
 ] as const
 
 export type ChaveLiberacao = (typeof LIBERACOES_GRADUAIS)[number]['chave']

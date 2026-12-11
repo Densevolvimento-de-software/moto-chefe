@@ -1,5 +1,5 @@
 'use server'
-import { and, eq, notInArray, sql } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { grupos, motos, notasFiscaisDevolucao, notasFiscaisSaida, vendas } from '@/lib/db/schema'
 import { getUsuarioLogado } from '@/lib/auth'
@@ -11,18 +11,20 @@ import { diaBrt } from '@/lib/data-venda'
 import { notaSaidaDoUsuario } from '@/lib/nota-saida-do-usuario'
 import { complementoDeConfiguracao } from '@/lib/nf-saida-vendedor'
 import { acompanhar } from '@/lib/notagateway/acompanhar'
-import { ambienteDaNg, divergenciaDeAmbiente, ForaDaProducao, mensagemDeErroDaNg } from '@/lib/notagateway/ambiente'
+import { ambienteDaNg, divergenciaDeAmbiente } from '@/lib/notagateway/ambiente'
 import { configNotaGateway, consultarNfe, enviarNfe, NfeRecusada, type ConfigNotaGateway, type NfeConsultada } from '@/lib/notagateway/client'
+import { fraseDeErroNf } from './erro-nf-tela'
 import {
-  camposIniciais, montarNfeDevolucao, payloadDaVenda, podeDevolver, validarCampos, validarMotivo,
+  camposIniciais, JA_EXISTE_DEVOLUCAO, montarNfeDevolucao, payloadDaVenda, SEM_DADOS_DA_VENDA, validarCampos, validarMotivo,
   type CamposFiscaisTela, type NfeVendaPayload,
 } from '@/lib/notagateway/devolucao'
 import {
-  aplicarRetornoDevolucao, DevolucaoJaExiste, DevolucaoMudou, devolucaoDoUsuario, devolucoesDaNota, escolherDevolucao, gravarDevolucao,
-  type ResultadoGravacao,
+  aplicarRetornoDevolucao, CancelamentoEmAndamento, DevolucaoJaExiste, DevolucaoMudou, devolucaoDoUsuario, devolucoesDaNota, escolherDevolucao,
+  gravarDevolucao, type ResultadoGravacao,
 } from '@/lib/notagateway/devolucao-banco'
-import { ehFinal, ehRecusada, MINUTOS_PARA_DESCARTAR, podeDescartarTentativa, STATUS_MORTOS } from '@/lib/notagateway/status'
-import { podeConfigurarFiscal, podeOperarNfSaida } from './papeis-nf-saida'
+import { filtroDeNfDaConta } from '@/lib/notagateway/nf-viva'
+import { ehDevolucaoViva, ehFinal, ehRecusada, MINUTOS_PARA_DESCARTAR, podeDescartarTentativa, STATUS_QUE_VALEM_NA_SEFAZ } from '@/lib/notagateway/status'
+import { podeConfigurarFiscal, podeDevolverNf, podeDevolverNota } from './papeis-nf-saida'
 
 /**
  * NF de devolução de uma NF de saída do MOVA. Só quem opera a NF de saída (admin_geral, admin_socio, aux_adm).
@@ -32,9 +34,11 @@ import { podeConfigurarFiscal, podeOperarNfSaida } from './papeis-nf-saida'
 
 export type DevolucaoResumo = {
   id: string; ambiente: string; status: string; motivoStatus: string | null; numero: string | null; serie: string | null
-  linkDanfe: string | null; linkXml: string | null; criadoEm: string
+  linkDanfe: string | null; linkXml: string | null; criadoEm: string; dataAutorizacao: string | null
   /** Desde quando está nesta tentativa (ISO): o reenvio renova; é daqui que se conta o descarte. */
   enviandoDesde: string
+  /** Pode descartar agora: a mesma regra de descartarDevolucaoAction, calculada no servidor. */
+  podeDescartar: boolean
 }
 export type PreviaDevolucao =
   | {
@@ -55,13 +59,10 @@ type Linha = typeof notasFiscaisDevolucao.$inferSelect
 
 const NAO_ACHOU_NOTA = 'Nota não encontrada'
 const NAO_ACHOU_DEVOLUCAO = 'Devolução não encontrada'
-const JA_EXISTE = 'Já existe uma devolução desta nota'
-const SEM_DADOS_DA_VENDA = 'Esta NF não tem os dados da venda guardados (nota antiga ou importada): não dá para montar a devolução'
-const ERRO_GENERICO = 'Não foi possível concluir. Tente de novo.'
 
 async function exigirPapel(acao: string): Promise<Usuario> {
   const u = await getUsuarioLogado()
-  if (!podeOperarNfSaida(u.papel)) throw new RecusaUsuario(`Sem permissão para ${acao} NF de devolução`)
+  if (!podeDevolverNf(u.papel)) throw new RecusaUsuario(`Sem permissão para ${acao} NF de devolução`)
   return u
 }
 
@@ -82,23 +83,6 @@ async function devolucaoDoUsuarioOuErro(usuario: Usuario, devolucaoId: unknown):
   return d
 }
 
-/** Começos das frases que o cliente da Nota Gateway monta só com as mensagens documentadas (client.ts); o resto do erro de lá pode ecoar dado interno. */
-const FRASES_DA_NG = ['Falha ao consultar a nota: ', 'Nota Gateway com erro interno (']
-
-/**
- * Só chega à tela o que é nosso (RecusaUsuario), a recusa da Nota Gateway (NfeRecusada), a frase de ambiente e as
- * frases documentadas do cliente. Qualquer outro erro (banco, pool, rede) vira a frase genérica, e o motivo vai ao log.
- */
-function erroParaTela(err: unknown, papel: string | null): string {
-  const conhecido = err instanceof RecusaUsuario || err instanceof ForaDaProducao || err instanceof NfeRecusada
-    || (err instanceof Error && FRASES_DA_NG.some(f => err.message.startsWith(f)))
-  if (!conhecido) {
-    console.error('[nf-devolucao]', motivoDoErro(err))
-    return ERRO_GENERICO
-  }
-  return mensagemDeErroDaNg(err, papel !== null && podeOperarNfSaida(papel))
-}
-
 async function configDoGrupo(grupoId: string, papel: string): Promise<ConfigNotaGateway> {
   const cfg = await configNotaGateway(grupoId)
   if (!cfg) throw new RecusaUsuario(`Emissão pelo MOVA não configurada para este grupo. ${complementoDeConfiguracao(podeConfigurarFiscal(papel))}`)
@@ -107,7 +91,9 @@ async function configDoGrupo(grupoId: string, papel: string): Promise<ConfigNota
 
 const resumoDe = (l: Linha): DevolucaoResumo => ({
   id: l.id, ambiente: l.ambiente, status: l.status, motivoStatus: l.motivoStatus, numero: l.numero, serie: l.serie,
-  linkDanfe: l.linkDanfe, linkXml: l.linkXml, criadoEm: l.criadoEm.toISOString(), enviandoDesde: l.atualizadoEm.toISOString(),
+  linkDanfe: l.linkDanfe, linkXml: l.linkXml, criadoEm: l.criadoEm.toISOString(), dataAutorizacao: l.dataAutorizacao?.toISOString() ?? null,
+  enviandoDesde: l.atualizadoEm.toISOString(),
+  podeDescartar: podeDescartarTentativa({ status: l.status, criadoEm: l.atualizadoEm.toISOString() }, new Date()),
 })
 
 async function resumoPorId(id: string): Promise<DevolucaoResumo> {
@@ -116,17 +102,14 @@ async function resumoPorId(id: string): Promise<DevolucaoResumo> {
 }
 
 /** A devolução que ainda vale para a nota (a mesma condição do índice de uma viva por nota e ambiente). */
-async function devolucaoViva(notaId: string, ambiente: string): Promise<Linha | null> {
-  const t = notasFiscaisDevolucao
-  const [l] = await db.select().from(t)
-    .where(and(eq(t.notaOriginalId, notaId), eq(t.ambiente, ambiente), notInArray(t.status, STATUS_MORTOS))).limit(1)
-  return l ?? null
+async function devolucaoViva(usuario: Usuario, notaId: string, ambiente: string): Promise<Linha | null> {
+  return (await devolucoesDaNota(db, usuario, notaId)).find(d => d.ambiente === ambiente && ehDevolucaoViva(d.status)) ?? null
 }
 
 /** Resposta de uma devolução já gravada: recusada pela SEFAZ é erro com a linha; o resto é a situação atual. */
 function desfecho(devolucao: DevolucaoResumo): ResultadoDevolucao {
   if (ehRecusada(devolucao.status)) {
-    return { ok: false, error: `A SEFAZ não autorizou: ${devolucao.motivoStatus ?? 'sem motivo informado'}`, devolucao }
+    return { ok: false, error: `A devolução não foi autorizada: ${devolucao.motivoStatus ?? 'sem motivo informado'}`, devolucao }
   }
   return { ok: true, devolucao }
 }
@@ -178,10 +161,11 @@ async function chassiDaNota(nota: { vendaId: string | null }, payload: NfeVendaP
 
 type NotaDaDevolucao = Awaited<ReturnType<typeof notaDoUsuario>>
 
-/** A regra de "pode devolver" sobre o que o banco guarda da nota; a mesma na tela e no servidor. */
-const podeDevolverANota = (nota: NotaDaDevolucao) => podeDevolver({
+/** A decisão de "pode devolver" sobre o que o banco guarda da nota; a mesma função que a tela usa (papeis-nf-saida.ts). */
+const podeDevolverANota = (papel: string, nota: NotaDaDevolucao) => podeDevolverNota(papel, {
   status: nota.status, ambiente: nota.ambiente, numero: nota.numero, chave: nota.chave,
   dataAutorizacao: nota.dataAutorizacao ? nota.dataAutorizacao.toISOString() : null,
+  temDadosDaVenda: payloadDaVenda(nota.payload) !== null,
 }, new Date())
 
 export async function previsualizarDevolucaoAction(notaId: string): Promise<PreviaDevolucao> {
@@ -196,11 +180,11 @@ export async function previsualizarDevolucaoAction(notaId: string): Promise<Prev
     const campos = camposIniciais(payload)
     const item = payload.itens[0]
     const [grupo] = await db.select({ nome: grupos.nome }).from(grupos).where(eq(grupos.id, nota.grupoId)).limit(1)
-    const devolucoes = (await devolucoesDaNota(db, nota.id)).map(resumoDe)
+    const devolucoes = (await devolucoesDaNota(db, usuario, nota.id)).map(resumoDe)
 
-    const pode = podeDevolverANota(nota)
+    const pode = podeDevolverANota(usuario.papel, nota)
     let podeEmitir: string | null = pode.ok ? null : pode.erro
-    if (!podeEmitir && (await devolucaoViva(nota.id, nota.ambiente))) podeEmitir = JA_EXISTE
+    if (!podeEmitir && (await devolucaoViva(usuario, nota.id, nota.ambiente))) podeEmitir = JA_EXISTE_DEVOLUCAO
 
     return {
       ok: true,
@@ -219,7 +203,7 @@ export async function previsualizarDevolucaoAction(notaId: string): Promise<Prev
       podeEmitir,
     }
   } catch (err) {
-    return { ok: false, error: erroParaTela(err, papel) }
+    return { ok: false, error: fraseDeErroNf(err, papel, '[nf-devolucao]') }
   }
 }
 
@@ -231,7 +215,7 @@ export async function transmitirDevolucaoAction(notaId: string, motivo: string, 
     papel = usuario.papel
     const nota = await notaDoUsuario(usuario, notaId)
 
-    const pode = podeDevolverANota(nota)
+    const pode = podeDevolverANota(usuario.papel, nota)
     if (!pode.ok) return { ok: false, error: pode.erro }
     const m = validarMotivo(motivo)
     if (!m.ok) return { ok: false, error: m.erro }
@@ -246,9 +230,9 @@ export async function transmitirDevolucaoAction(notaId: string, motivo: string, 
     if (divergencia) return { ok: false, error: divergencia }
 
     // Devolução que ainda vale: nunca um segundo POST. Em andamento, consulta e responde; final, recusa.
-    const viva = await devolucaoViva(nota.id, nota.ambiente)
+    const viva = await devolucaoViva(usuario, nota.id, nota.ambiente)
     if (viva) {
-      if (ehFinal(viva.status)) return { ok: false, error: JA_EXISTE, devolucao: resumoDe(viva) }
+      if (ehFinal(viva.status)) return { ok: false, error: JA_EXISTE_DEVOLUCAO, devolucao: resumoDe(viva) }
       await reconsultar(viva, cfg, usuario.id)
       return desfecho(await resumoPorId(viva.id))
     }
@@ -263,7 +247,7 @@ export async function transmitirDevolucaoAction(notaId: string, motivo: string, 
     // A original tem de seguir valendo na Nota Gateway: cancelada lá, não há o que devolver.
     const naNg = await consultarNfe(cfg, nota.idExterno)
     if (!naNg) return { ok: false, error: 'A Nota Gateway não encontrou a NF original: não dá para devolver' }
-    if (naNg.status !== 'Autorizada' && naNg.status !== 'CancelamentoNegado') {
+    if (!STATUS_QUE_VALEM_NA_SEFAZ.includes(naNg.status)) {
       return { ok: false, error: naNg.status === 'Cancelada' ? 'Esta NF foi cancelada: não há o que devolver' : 'Só se devolve NF autorizada. Consulte a NF e tente de novo' }
     }
 
@@ -300,6 +284,7 @@ export async function transmitirDevolucaoAction(notaId: string, motivo: string, 
         const g = await gravarDevolucao(tx, {
           notaOriginalId: nota.id, grupoId: nota.grupoId, vendaId: nota.vendaId, vendaNumero: nota.vendaNumero,
           clienteNome: payloadOriginal.cliente.nome, chassi, ambiente, motivo: m.motivo, emitidaPor: usuario.id, aPartirDe,
+          filtroDaConta: filtroDeNfDaConta(usuario),
           esperado: { idExterno: escolha.idExterno, reenviaId: escolha.reenvia?.id ?? null },
           montar: idExterno => montarNfeDevolucao({ idExterno, ambiente, original, campos: c.campos, motivo: m.motivo }),
         })
@@ -321,7 +306,7 @@ export async function transmitirDevolucaoAction(notaId: string, motivo: string, 
         return g
       })
     } catch (err) {
-      if (err instanceof DevolucaoJaExiste || err instanceof DevolucaoMudou) return { ok: false, error: err.message }
+      if (err instanceof DevolucaoJaExiste || err instanceof DevolucaoMudou || err instanceof CancelamentoEmAndamento) return { ok: false, error: err.message }
       throw err
     }
     devolucaoId = gravada.id
@@ -353,7 +338,7 @@ export async function transmitirDevolucaoAction(notaId: string, motivo: string, 
     return desfecho(await registrar())
   } catch (err) {
     const devolucao = devolucaoId ? await resumoPorId(devolucaoId).catch(() => undefined) : undefined
-    return { ok: false, error: erroParaTela(err, papel), ...(devolucao ? { devolucao } : {}) }
+    return { ok: false, error: fraseDeErroNf(err, papel, '[nf-devolucao]'), ...(devolucao ? { devolucao } : {}) }
   }
 }
 
@@ -370,7 +355,7 @@ export async function consultarDevolucaoAction(devolucaoId: string): Promise<Res
     await reconsultar(d, cfg, usuario.id)
     return { ok: true, devolucao: await resumoPorId(d.id) }
   } catch (err) {
-    return { ok: false, error: erroParaTela(err, papel) }
+    return { ok: false, error: fraseDeErroNf(err, papel, '[nf-devolucao]') }
   }
 }
 
@@ -406,6 +391,6 @@ export async function descartarDevolucaoAction(devolucaoId: string): Promise<Res
     await registrarDevolucao(usuario.id, d.id, 'descarte')
     return { ok: true, devolucao: await resumoPorId(d.id) }
   } catch (err) {
-    return { ok: false, error: erroParaTela(err, papel) }
+    return { ok: false, error: fraseDeErroNf(err, papel, '[nf-devolucao]') }
   }
 }

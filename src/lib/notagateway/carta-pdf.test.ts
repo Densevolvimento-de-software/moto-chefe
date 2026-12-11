@@ -1,9 +1,10 @@
-import { test } from 'node:test'
+import { mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { extractText } from 'unpdf'
 import { montarCartaPdf, type CartaPdf } from './carta-pdf-dados'
 import { gerarCartaPdf, posicoes } from './carta-pdf'
 import { CHAVE, XML, entrada } from '@/test/carta-pdf-sintetica'
+import { capturarErros } from '@/test/capturar-erros'
 
 function dadosDaCarta(sobrescrever: Partial<typeof entrada> = {}): CartaPdf {
   const r = montarCartaPdf({ ...entrada, ...sobrescrever })
@@ -96,13 +97,17 @@ test('falha ao gerar o código de barras não derruba o PDF: sai sem barras, com
   assert.ok(text.replace(/\s+/g, ' ').includes(carta.nota.chave), 'a chave em texto some junto com as barras')
 })
 
-test('falha das barras fica registrada só com o nome do erro, sem a chave nem a mensagem', async t => {
-  const registros: unknown[][] = []
-  t.mock.method(console, 'error', (...args: unknown[]) => { registros.push(args) })
-  const carta = dadosDaCarta()
-  await gerarCartaPdf(carta, async () => { throw new TypeError(`barras quebradas para ${carta.nota.chaveDigitos}`) })
-  assert.equal(registros.length, 1)
-  const log = JSON.stringify(registros)
-  assert.ok(log.includes('TypeError'))
-  assert.ok(!log.includes(String(carta.nota.chaveDigitos)) && !log.includes('barras quebradas'), `o log vazou: ${log}`)
+test('falha das barras fica registrada só com o nome do erro, sem a chave nem a mensagem', async () => {
+  const registros = capturarErros()
+  try {
+    const carta = dadosDaCarta()
+    await gerarCartaPdf(carta, async () => { throw new TypeError(`barras quebradas para ${carta.nota.chaveDigitos}`) })
+    assert.equal(registros.length, 1)
+    const log = JSON.stringify(registros)
+    assert.ok(log.includes('TypeError'))
+    assert.ok(!log.includes(String(carta.nota.chaveDigitos)) && !log.includes('barras quebradas'), `o log vazou: ${log}`)
+  } finally {
+    // O console.error mockado por capturarErros() volta ao normal; sem isto os próximos testes do arquivo ficam mudos.
+    mock.restoreAll()
+  }
 })

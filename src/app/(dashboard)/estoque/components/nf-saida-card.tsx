@@ -1,18 +1,26 @@
 'use client'
 import { useState, useTransition } from 'react'
-import { CheckCircle2, Clock, ExternalLink, FileDown, FilePen, FileX, Loader2, RefreshCw, Trash2, XCircle } from 'lucide-react'
+import { CheckCircle2, Clock, ExternalLink, FileDown, FilePen, FileX, Loader2, RefreshCw, Trash2, Undo2, XCircle } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { diaEHoraBrt } from '@/lib/data-venda'
-import { MINUTOS_PARA_DESCARTAR, deveDesfazerFaturamento, ehFinal, ehRecusada, limiteCancelamento, normalizarContador, podeDescartarTentativa, situacaoCancelamento } from '@/lib/notagateway/status'
+import { CLASSE_BASE_DO_SELO, MENSAGEM_CANCELAMENTO_COM_DEVOLUCAO, MINUTOS_PARA_DESCARTAR, deveDesfazerFaturamento, ehDevolucaoViva, ehFinal, ehRecusada, limiteCancelamento, mostraFraseDaDevolucao, normalizarContador, podeDescartarTentativa, seloDoStatus, situacaoCancelamento } from '@/lib/notagateway/status'
 import { cancelarNfePropriaAction, consultarNfePropriaAction, cancelarNfeExtemporaneaAction, descartarTentativaAction, type NotaResumo, type ResultadoTransmissao } from '../../vendas/nfe-propria-actions'
 import { NfSaidaCartas } from './nf-saida-cartas'
+import { DevolucaoNfDialog } from '../../vendas/components/devolucao-nf-dialog'
+import { AutorizadaEmDaNf, StatusNotaGatewayDaNf } from '../../vendas/components/status-da-nf'
+import { podeDevolverNf, podeDevolverNota } from '../../vendas/papeis-nf-saida'
 
-/** `podeAdministrar`: cancelar, tentar de novo, descartar e carta são só da administração (o servidor recusa o resto, #535). */
-type Props = { nota: NotaResumo; onAtualizada: (nota: NotaResumo) => void; podeAdministrar: boolean }
+/** `podeAdministrar`: cancelar, tentar de novo, descartar e carta são só da administração (o servidor recusa o resto, #535). `papel` decide a devolução (podeDevolverNota). */
+type Props = { nota: NotaResumo; onAtualizada: (nota: NotaResumo) => void; podeAdministrar: boolean; papel: string }
 type Acao = 'cancelar' | 'consultar' | 'descartar' | 'extemporaneo'
+
+// Selos que só o cartão mostra; o resto vem de seloDoStatus (o diálogo da devolução usa a mesma função).
+const SELO_CANCELADA = { rotulo: 'Cancelada', classes: 'border-input bg-muted text-muted-foreground' }
+const SELO_CANCELAMENTO_RECUSADO = { rotulo: 'Cancelamento recusado', classes: 'border-destructive/30 bg-destructive/10 text-destructive' }
+const SELO_CANCELANDO = { rotulo: 'Cancelando…', classes: 'border-warning/30 bg-warning/10 text-warning' }
 
 const ACOES: Record<Acao, (notaId: string, motivo: string, contador: string) => Promise<ResultadoTransmissao>> = {
   cancelar: cancelarNfePropriaAction,
@@ -34,7 +42,8 @@ function falta(ate: Date) {
   return horas > 0 ? `${horas}h ${String(minutos % 60).padStart(2, '0')}min` : `${minutos}min`
 }
 
-export function NfSaidaCard({ nota, onAtualizada, podeAdministrar }: Props) {
+export function NfSaidaCard({ nota, onAtualizada, podeAdministrar, papel }: Props) {
+  const [devolvendo, setDevolvendo] = useState(false)
   const [formAberto, setFormAberto] = useState(false)
   const [extAberto, setExtAberto] = useState(false)
   const [contador, setContador] = useState('')
@@ -55,6 +64,9 @@ export function NfSaidaCard({ nota, onAtualizada, podeAdministrar }: Props) {
   const producao = nota.ambiente === 'Producao'
   const situacao = situacaoCancelamento(nota, new Date())
   const limite = nota.dataAutorizacao ? limiteCancelamento(nota.dataAutorizacao) : null
+  // Com devolução viva, a NF não se cancela: a frase toma o lugar dos botões de cancelar (#706).
+  const comDevolucao = mostraFraseDaDevolucao(nota)
+  const fraseDevolucao = <p className="rounded-md border border-border bg-muted p-3 text-xs text-foreground">{MENSAGEM_CANCELAMENTO_COM_DEVOLUCAO}</p>
 
   function executar(tipo: Acao) {
     setErro('')
@@ -85,15 +97,13 @@ export function NfSaidaCard({ nota, onAtualizada, podeAdministrar }: Props) {
     setFormAberto(true)
   }
 
-  const [rotulo, corRotulo] =
-    nota.status === 'Autorizada' ? ['Autorizada', 'border-success/30 bg-success/10 text-success']
-    : nota.status === 'Cancelada' ? ['Cancelada', 'border-input bg-muted text-muted-foreground']
-    : nota.status === 'Descartada' ? ['Descartada', 'border-input bg-muted text-muted-foreground']
-    : nota.status === 'CancelamentoNegado' ? ['Cancelamento recusado', 'border-destructive/30 bg-destructive/10 text-destructive']
-    : situacao === 'em_andamento' ? ['Cancelando…', 'border-warning/30 bg-warning/10 text-warning']
-    : ehRecusada(nota.status) ? ['Não autorizada', 'border-destructive/30 bg-destructive/10 text-destructive']
-    : ['Em processamento', 'border-border bg-muted text-foreground']
+  const selo =
+    nota.status === 'Cancelada' ? SELO_CANCELADA
+    : nota.status === 'CancelamentoNegado' ? SELO_CANCELAMENTO_RECUSADO
+    : situacao === 'em_andamento' ? SELO_CANCELANDO
+    : seloDoStatus(nota.status)
 
+  const devolucao = podeDevolverNota(papel, nota, new Date())
   const registro = nota.cancelamento && (
     <p className="text-xs text-muted-foreground">
       Motivo: <b>{nota.cancelamento.motivo}</b> · pedido por {nota.cancelamento.por ?? '—'} em {diaEHoraBrt(nota.cancelamento.em)}
@@ -222,7 +232,7 @@ export function NfSaidaCard({ nota, onAtualizada, podeAdministrar }: Props) {
         <p className="text-xs text-destructive">{nota.motivoStatus ?? 'Sem motivo informado.'}</p>
         <p className="text-xs text-destructive">A NF {nota.numero} continua autorizada{producao ? ' e a venda continua faturada' : ''}.</p>
         {registro}
-        {situacao === 'disponivel' && limite && podeAdministrar ? (
+        {comDevolucao ? fraseDevolucao : situacao === 'disponivel' && limite && podeAdministrar ? (
           <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
             <p className="text-xs text-muted-foreground">Ainda dá para pedir de novo até {diaEHoraBrt(limite.toISOString())} (faltam {falta(limite)}).</p>
             <Button variant="outline" size="sm" onClick={() => abrirForm(nota.cancelamento?.motivo)} className="gap-1 border-destructive/50 text-destructive hover:bg-destructive/10">
@@ -232,6 +242,8 @@ export function NfSaidaCard({ nota, onAtualizada, podeAdministrar }: Props) {
         ) : situacao === 'fora_do_prazo' && podeAdministrar && <AvisoForaDoPrazo producao={producao} limite={limite} onRegistrar={abrirExtemporaneo} />}
       </div>
     )
+  } else if (comDevolucao) {
+    corpo = fraseDevolucao
   } else if (situacao === 'em_andamento') {
     corpo = (
       <div className="space-y-1.5 rounded-md border border-warning/30 bg-warning/10 p-3">
@@ -280,14 +292,14 @@ export function NfSaidaCard({ nota, onAtualizada, podeAdministrar }: Props) {
   return (
     <div className="space-y-2 rounded-md border bg-card p-3 text-sm">
       <div className="flex flex-wrap items-center gap-2">
-        <span className={`inline-flex h-5 items-center rounded-full border px-2 text-xs font-medium ${corRotulo}`}>{rotulo}</span>
+        <span className={`${CLASSE_BASE_DO_SELO} ${selo.classes}`}>{selo.rotulo}</span>
         <span className={nota.status === 'Cancelada' ? 'font-medium text-muted-foreground line-through' : 'font-medium'}>
           {nota.numero ? `NF ${nota.numero} · série ${nota.serie}` : 'Sem número'}
         </span>
         <span className="text-xs text-muted-foreground">· {producao ? 'produção' : 'homologação'} · {diaEHoraBrt(nota.criadoEm)}</span>
       </div>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-        {nota.dataAutorizacao && <span>Autorizada em {diaEHoraBrt(nota.dataAutorizacao)}</span>}
+        <AutorizadaEmDaNf dataAutorizacao={nota.dataAutorizacao} />
         {nota.linkDanfe && (
           <a href={nota.linkDanfe} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 text-info hover:underline">
             <ExternalLink size={12} /> DANFE
@@ -303,13 +315,32 @@ export function NfSaidaCard({ nota, onAtualizada, podeAdministrar }: Props) {
             <FilePen size={12} /> Carta de correção
           </button>
         )}
-        <span className="text-[10px] text-muted-foreground" title="Status como a Nota Gateway devolve">Nota Gateway: <span className="font-mono">{nota.status}</span></span>
+        <StatusNotaGatewayDaNf status={nota.status} />
       </div>
+      {podeDevolverNf(papel) && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-muted p-3">
+          {/* A devolução viva já trava o cancelamento (frase acima); o diálogo abre na situação dela, sem pedir outra. */}
+          {nota.devolucaoViva ? (
+            <>
+              <p className="text-xs text-foreground">Esta NF já tem devolução.</p>
+              <Button variant="outline" size="sm" onClick={() => setDevolvendo(true)} className="h-11 gap-1 sm:h-7"><Undo2 size={13} /> Ver devolução</Button>
+            </>
+          ) : devolucao.ok ? (
+            <>
+              <p className="text-xs text-foreground">Para desfazer a venda, peça a devolução.</p>
+              <Button variant="outline" size="sm" onClick={() => setDevolvendo(true)} className="h-11 gap-1 sm:h-7"><Undo2 size={13} /> Devolver NF</Button>
+            </>
+          ) : (
+            <p className="text-xs text-foreground">{devolucao.erro}</p>
+          )}
+        </div>
+      )}
       {(nota.status === 'Autorizada' || nota.status === 'Cancelada') && podeAdministrar && (
         <NfSaidaCartas nota={nota} formAberto={cartaAberta} onFecharForm={() => setCartaAberta(false)} />
       )}
       {corpo}
       {erro && <p className="whitespace-pre-line text-xs text-destructive">{erro}</p>}
+      {devolvendo && <DevolucaoNfDialog nota={nota} onFechar={r => { setDevolvendo(false); if (r) onAtualizada({ ...nota, devolucaoViva: ehDevolucaoViva(r.status) }) }} />}
     </div>
   )
 }

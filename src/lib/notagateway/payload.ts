@@ -26,6 +26,7 @@ import { operacaoExigeEntrega, type VeiculoNovo } from './veiculo'
 import { validarDadosTransporte, type DadosTransporte } from './transporte'
 import { centavos } from '@/lib/centavos'
 import { camposDifalIcms, ehInterestadual, validarDifalDigitado, vendaExigeDifal, type CamposDifalIcms, type DifalDigitado, type VendaParaDifal } from './difal'
+import { RecusaUsuario } from '@/lib/resultado-action'
 
 export type RegraSaida = {
   naturezaOperacao: string
@@ -187,25 +188,28 @@ export function difalDaVenda(
   return v.ok ? { ok: true, difal: v.dados } : v
 }
 
+/** Nota de teste nunca vai para o e-mail do cliente: o destinatário é real só em produção. Venda e devolução usam esta regra. */
+export const enviarPorEmailAoCliente = (ambiente: string, email: string | undefined) => ambiente === 'Producao' && !!email
+
 export function montarNfeVendaMoto(venda: DadosVendaMoto, regra: RegraSaida) {
   const { moto, cliente } = venda
 
   // Sem NCM não há nota. Falhar aqui é melhor que a SEFAZ rejeitar depois, e é
   // o que faz a tela pedir a conferência humana para moto sem ficha.
   if (!moto.ncm) {
-    throw new Error(`Moto sem ficha fiscal (NCM) — confira a nota de entrada antes de emitir`)
+    throw new RecusaUsuario(`Moto sem ficha fiscal (NCM) — confira a nota de entrada antes de emitir`)
   }
 
   const somaPagamentos = venda.pagamentos.reduce((s, p) => s + p.valor, 0)
   if (Math.abs(somaPagamentos - venda.valor) > 0.01) {
-    throw new Error(
+    throw new RecusaUsuario(
       `A soma dos pagamentos (${somaPagamentos.toFixed(2)}) não fecha com o valor da venda (${venda.valor.toFixed(2)})`,
     )
   }
 
   // Só o faturamento direto (tpOp 2) leva transporte: as outras operações seguem como antes (#650).
   const transporteValidado = operacaoExigeEntrega(moto.veiculo?.tipoOperacao) ? validarDadosTransporte(venda.transporte) : null
-  if (transporteValidado && !transporteValidado.ok) throw new Error(transporteValidado.erro)
+  if (transporteValidado && !transporteValidado.ok) throw new RecusaUsuario(transporteValidado.erro)
 
   const interestadual = ehInterestadual(venda)
 
@@ -275,8 +279,7 @@ export function montarNfeVendaMoto(venda: DadosVendaMoto, regra: RegraSaida) {
     tipoOperacao: 'Saida' as const,
     finalidade: 'Normal' as const,
     consumidorFinal: true,
-    // Nota de teste nunca vai para o e-mail do cliente — o destinatário é real.
-    enviarPorEmail: venda.ambiente === 'Producao' && !!cliente.email,
+    enviarPorEmail: enviarPorEmailAoCliente(venda.ambiente, cliente.email),
     pedido: {
       presencaConsumidor: 'OperacaoPresencial',
       pagamento: {

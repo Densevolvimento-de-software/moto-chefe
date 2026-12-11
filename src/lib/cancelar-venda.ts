@@ -6,8 +6,11 @@ export function mensagemVendaComNf(numero: string | null): string {
   return `Esta venda tem NF registrada${numero ? ` (nº ${numero})` : ''}. Cancelar venda com nota fiscal fica com os administradores; fale com o Cesar.`
 }
 
-/** A recusa do "Cancelar venda" que depende do papel (#191), ou null se o papel não trava. Sem `numeroVisivel`, o número fica de fora. */
-export function travaDoPapel(papel: string, notaFiscalSaida: string | null, numeroVisivel = false): string | null {
-  if (papel === 'aux_adm' && notaFiscalSaida) return mensagemVendaComNf(numeroVisivel ? notaFiscalSaida : null)
+/**
+ * A recusa do "Cancelar venda" que depende do papel (#191), ou null se o papel não trava. Sem `numeroVisivel`, o número fica de fora.
+ * `nfDevolvida`: a NF da venda é a de produção devolvida que liberou o cancelamento (#713), então não trava.
+ */
+export function travaDoPapel(papel: string, notaFiscalSaida: string | null, numeroVisivel = false, nfDevolvida = false): string | null {
+  if (papel === 'aux_adm' && notaFiscalSaida && !nfDevolvida) return mensagemVendaComNf(numeroVisivel ? notaFiscalSaida : null)
   return null
 }

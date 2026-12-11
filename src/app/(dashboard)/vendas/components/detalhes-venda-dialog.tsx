@@ -271,6 +271,7 @@ export function DetalhesVendaDialog({ venda: v, papel, podeForcar, desconto, gat
                 motoId={v.motoId}
                 descricao={`${v.modelo} · ${v.chassi}`}
                 podeAdministrar={podeOperarNfSaida(papel)}
+                papel={papel}
                 gatilho={abrir => (
                   <button type="button" onClick={abrir} className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-primary text-sm font-semibold text-primary-foreground hover:bg-primary-hover">
                     <FileText className="size-4" /> {podeEmitirNf ? 'Emitir NF de saída' : 'Acompanhar NF de saída'}

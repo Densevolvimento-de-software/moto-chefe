@@ -1,4 +1,5 @@
 import type { ConfigNotaGateway } from '@/lib/notagateway/client'
+import { RecusaUsuario } from '@/lib/resultado-action'
 
 /**
  * Nota já existente se consulta na empresa NG do grupo dela: a chave da Conta pode ter
@@ -13,6 +14,6 @@ export async function configDaNotaExistente(
 ): Promise<ConfigNotaGateway> {
   if (grupoIdDaNota === emissor.grupoId) return emissor.cfg
   const cfg = await configDoGrupo(grupoIdDaNota)
-  if (!cfg) throw new Error(`Esta venda tem uma NF anterior por outro CNPJ da Conta, sem emissão configurada para consultá-la. ${complemento}`)
+  if (!cfg) throw new RecusaUsuario(`Esta venda tem uma NF anterior por outro CNPJ da Conta, sem emissão configurada para consultá-la. ${complemento}`)
   return cfg
 }

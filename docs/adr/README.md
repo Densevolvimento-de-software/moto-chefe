@@ -52,12 +52,15 @@ como são antes de "consertar" algo que foi escolhido de propósito.
 | [0015](0015-documento-invalido-do-comprador-bloqueia.md) | CPF/CNPJ inválido do comprador bloqueia venda, reserva e demanda (exceção ao 0011) | Aceita |
 | [0016](0016-identidade-visual-e-tema-claro-escuro.md) | Identidade visual do MOVA, cores com nome e tema claro/escuro | Aceita |
 | [0017](0017-documento-da-plataforma-fora-das-tabelas-por-grupo.md) | Documento da plataforma fica fora das tabelas por grupo | Aceita |
-| [0018](0018-conta-acima-do-grupo.md) | Conta acima do grupo: isolamento por cliente do MOVA | Revisada por 0019 e 0021 |
+| [0018](0018-conta-acima-do-grupo.md) | Conta acima do grupo: isolamento por cliente do MOVA | Revisada por 0019, 0021 e 0027 |
 | [0019](0019-admin-rede-acesso-entre-contas.md) | admin_rede: acesso a grupos de outras Contas liberado pelo admin_geral | Aceita |
 | [0020](0020-remover-moto-apaga-dependentes.md) | Remover moto apaga a moto e tudo o que depende dela | Aceita |
 | [0021](0021-leitura-entre-contas-api-motochefe.md) | API de leitura entre Contas: só lojas MotoChefe marcadas pelo admin_geral | Aceita |
 | [0022](0022-liberacao-gradual-por-grupo.md) | Liberação gradual por grupo, guardada no banco do MOVA | Aceita |
-| [0023](0023-conta-de-outro-cnpj-do-mesmo-dono.md) | Conta de outro CNPJ do mesmo dono: leitura do extrato liberada conta a conta | Revisada por 0026 |
+| [0023](0023-conta-de-outro-cnpj-do-mesmo-dono.md) | Conta de outro CNPJ do mesmo dono: leitura do extrato liberada conta a conta | Revisada por 0026 e 0028 |
 | [0024](0024-permissao-nf-saida-vendedor.md) | Permissão de NF de saída por vendedor: atrás da liberação gradual, em coluna | Aceita |
 | [0025](0025-forma-da-comissao-por-grupo.md) | Forma da comissão por grupo: painel e Folha podem diferir até a conciliação | Aceita |
-| [0026](0026-grupo-com-varios-cnpjs-e-cd.md) | Grupo com vários CNPJs, e CD como espaço do grupo sem CNPJ | Aceita |
+| [0026](0026-grupo-com-varios-cnpjs-e-cd.md) | Grupo com vários CNPJs, e CD como espaço do grupo sem CNPJ | Revisada por 0027 e 0028 |
+| [0027](0027-rede-grupo-loja-e-cnpj.md) | Rede, grupo, loja e CNPJ: o grupo não tem CNPJ, a loja tem | Aceita |
+| [0028](0028-open-finance-conta-a-conta-e-mensalidade-por-loja.md) | Open Finance do grupo respondido conta a conta, despesas sem CNPJ e mensalidade por loja | Aceita |
+| [0029](0029-contrato-unico-autopropelido-bike-patinete.md) | Autopropelido, bike e patinete usam um contrato de venda só | Aceita |

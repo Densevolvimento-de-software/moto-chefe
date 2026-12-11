@@ -298,9 +298,13 @@ função para todos por alguns minutos, com o código antigo ainda no ar.
   gravar; só o efeito derivado (preencher um valor sozinho) é que não acontece.
   Exceções: venda com NF de saída do MOVA viva em produção (autorizada, em
   emissão ou em cancelamento) não se cancela; o "Cancelar venda" recusa e orienta
-  a cancelar a NF antes (ADR-0014). Para o `aux_adm`, também recusa venda com
-  número de NF preenchido (Bling ou "Confirmar NF"; adendo ao ADR-0014, #191). E
-  CPF/CNPJ inválido do comprador bloqueia venda, reserva e demanda (ADR-0015).
+  a cancelar a NF antes (ADR-0014). Com a liberação `cancelar_venda_devolvida` ligada no
+  grupo da loja da venda, a venda cuja NF do MOVA tem devolução Autorizada pode ser
+  cancelada, inclusive pelo `aux_adm` (adendo ao ADR-0014, #713).
+  Para o `aux_adm`, também recusa venda com número de NF preenchido (Bling ou
+  "Confirmar NF"; adendo ao ADR-0014, #191), exceto a NF do MOVA devolvida com a
+  liberação ligada (#713). E CPF/CNPJ inválido do comprador bloqueia
+  venda, reserva e demanda (ADR-0015).
   Também bloqueiam CPF/CNPJ com dígito errado digitado no balcão a venda de peças e
   a OS (inclusive agendamento → OS); documento que não mudou em registro antigo não
   é reconferido, e OS com cliente do cadastro não passa por essa regra (adendo ao

@@ -1,4 +1,4 @@
-import { and, desc, eq, sql } from 'drizzle-orm'
+import { and, desc, eq, getTableColumns, inArray, sql, type SQL } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { notasFiscaisDevolucao, notasFiscaisSaida } from '@/lib/db/schema'
 import { indiceDeUnicidade } from '@/lib/erro-pg'
@@ -6,7 +6,7 @@ import { notaSaidaDoUsuario } from '@/lib/nota-saida-do-usuario'
 import type { NfeConsultada } from '@/lib/notagateway/client'
 import { idExternoDevolucao } from '@/lib/notagateway/devolucao'
 import { filtroDeNfDaConta } from '@/lib/notagateway/nf-viva'
-import { motivoDoStatus, reenviaMesmoNumero } from '@/lib/notagateway/status'
+import { emCancelamento, motivoDoStatus, reenviaMesmoNumero } from '@/lib/notagateway/status'
 import { proximoSufixo } from '@/lib/notagateway/venda'
 
 type Executor = Pick<typeof db, 'select' | 'insert' | 'update' | 'delete' | 'transaction'>
@@ -67,6 +67,16 @@ export async function escolherDevolucao(exec: Pick<typeof db, 'select'>, d: Chav
   return escolherDeHistorico(await lerHistorico(exec, d), d, aPartirDe)
 }
 
+/**
+ * A NF tem cancelamento pedido (a marca, ou o que a Nota Gateway já diz). A devolução que chega sob a trava recusa aqui,
+ * em vez de enviar uma segunda venda desfeita à Nota Gateway (#720).
+ */
+export class CancelamentoEmAndamento extends Error {
+  constructor() {
+    super('Esta NF tem um cancelamento em andamento. Consulte o resultado antes de emitir a devolução.')
+  }
+}
+
 /** A escolha feita antes da transação já não vale: outra aba gravou ou reenviou no meio. Nada foi gravado. */
 export class DevolucaoMudou extends Error {
   constructor() {
@@ -86,6 +96,8 @@ export type EntradaDevolucao = {
   emitidaPor: string
   /** Empurra o sufixo de um id novo (a Nota Gateway já conhece o anterior); ver escolherDeHistorico. */
   aPartirDe?: number
+  /** A Conta de quem devolve, no where da trava: a NF de outra Conta não entra (#720). */
+  filtroDaConta: SQL | undefined
   /**
    * A escolha que quem chama já conferiu na Nota Gateway. Depois da trava da nota, se a escolha de agora for outra,
    * lança DevolucaoMudou e não grava nada.
@@ -115,9 +127,11 @@ export async function gravarDevolucao(tx: Executor, d: EntradaDevolucao): Promis
   const t = notasFiscaisDevolucao
   // Trava a NF original: duas abas na mesma nota se enfileiram aqui, e a segunda relê o histórico já com a primeira
   // linha, esbarrando no índice de devolução viva (e não no id_externo único, que daria erro cru).
-  const [original] = await tx.select({ id: notasFiscaisSaida.id }).from(notasFiscaisSaida)
-    .where(and(eq(notasFiscaisSaida.id, d.notaOriginalId), eq(notasFiscaisSaida.grupoId, d.grupoId))).for('update')
+  const [original] = await tx.select({ id: notasFiscaisSaida.id, status: notasFiscaisSaida.status }).from(notasFiscaisSaida)
+    .where(and(eq(notasFiscaisSaida.id, d.notaOriginalId), eq(notasFiscaisSaida.grupoId, d.grupoId), d.filtroDaConta)).for('update')
   if (!original) throw new Error('Nota não encontrada')
+  // Lido na mesma linha travada: o cancelamento que gravou a marca antes desta devolução a recusa aqui (#720).
+  if (emCancelamento(original.status)) throw new CancelamentoEmAndamento()
   const escolha = escolherDeHistorico(await lerHistorico(tx, d), d, d.aPartirDe)
   if (d.esperado && (escolha.idExterno !== d.esperado.idExterno || (escolha.reenvia?.id ?? null) !== d.esperado.reenviaId)) {
     throw new DevolucaoMudou()
@@ -157,6 +171,16 @@ export async function gravarDevolucao(tx: Executor, d: EntradaDevolucao): Promis
 }
 
 /**
+ * Devoluções com a NF original no join e a Conta de quem pergunta no where (filtroDeNfDaConta): a devolução
+ * de NF de outra Conta nem entra, como NF inexistente. É o único lugar com esse join; as leituras abaixo usam este.
+ */
+function devolucoesDaContaOnde(exec: Pick<typeof db, 'select'>, usuario: Parameters<typeof filtroDeNfDaConta>[0], ...condicoes: SQL[]) {
+  return exec.select(getTableColumns(notasFiscaisDevolucao)).from(notasFiscaisDevolucao)
+    .innerJoin(notasFiscaisSaida, eq(notasFiscaisSaida.id, notasFiscaisDevolucao.notaOriginalId))
+    .where(and(filtroDeNfDaConta(usuario), ...condicoes))
+}
+
+/**
  * Devolução que o usuário pode ver, ou null. A Conta da NF original entra já no where desta leitura
  * (a linha de outra Conta nem é carregada); o grupo da venda vem depois, em notaSaidaDoUsuario.
  * Devolução de outra Conta volta null, igual a id inexistente. A devolução
@@ -165,21 +189,43 @@ export async function gravarDevolucao(tx: Executor, d: EntradaDevolucao): Promis
 export async function devolucaoDoUsuario(
   usuario: Parameters<typeof notaSaidaDoUsuario>[0], devolucaoId: string, exec: Pick<typeof db, 'select'> = db,
 ): Promise<typeof notasFiscaisDevolucao.$inferSelect | null> {
-  const [linha] = await exec.select({ devolucao: notasFiscaisDevolucao }).from(notasFiscaisDevolucao)
-    .innerJoin(notasFiscaisSaida, eq(notasFiscaisSaida.id, notasFiscaisDevolucao.notaOriginalId))
-    .where(and(eq(notasFiscaisDevolucao.id, devolucaoId), filtroDeNfDaConta(usuario))).limit(1)
-  if (!linha) return null
-  return (await notaSaidaDoUsuario(usuario, linha.devolucao.notaOriginalId, exec)) ? linha.devolucao : null
+  const [devolucao] = await devolucoesDaContaOnde(exec, usuario, eq(notasFiscaisDevolucao.id, devolucaoId)).limit(1)
+  if (!devolucao) return null
+  return (await notaSaidaDoUsuario(usuario, devolucao.notaOriginalId, exec)) ? devolucao : null
 }
 
 /**
- * Devoluções de uma NF de saída, da mais nova para a mais antiga. Quem chama já provou que a nota é do
- * usuário (notaSaidaDoUsuario); esta função não filtra Conta.
+ * NF de devolução do grupo e do ambiente que cumprem as condições (o número, na consulta de inutilização e de faixa).
+ * A série fica com a regra pura de quem chama: a mesma que vale para as notas de saída.
  */
-export function devolucoesDaNota(exec: Pick<typeof db, 'select'>, notaOriginalId: string) {
-  return exec.select().from(notasFiscaisDevolucao)
-    .where(eq(notasFiscaisDevolucao.notaOriginalId, notaOriginalId))
+export function devolucoesDoGrupo(exec: Pick<typeof db, 'select'>, grupoId: string, ambiente: string, ...condicoes: SQL[]) {
+  const t = notasFiscaisDevolucao
+  return exec.select({ id: t.id, numero: t.numero, serie: t.serie, status: t.status, motivoStatus: t.motivoStatus }).from(t)
+    .where(and(eq(t.grupoId, grupoId), eq(t.ambiente, ambiente), ...condicoes))
+}
+
+/**
+ * Devoluções de uma NF de saída, da mais nova para a mais antiga. A Conta da nota original entra no where
+ * (o mesmo filtro de devolucaoDoUsuario): nota de outra Conta volta vazia, como nota inexistente.
+ */
+export function devolucoesDaNota(exec: Pick<typeof db, 'select'>, usuario: Parameters<typeof filtroDeNfDaConta>[0], notaOriginalId: string) {
+  return devolucoesDaContaOnde(exec, usuario, eq(notasFiscaisDevolucao.notaOriginalId, notaOriginalId))
     .orderBy(desc(notasFiscaisDevolucao.criadoEm))
+}
+
+/**
+ * Devoluções das NFs dadas, da Conta de quem pergunta: a NF de outra Conta volta sem nenhuma, como NF inexistente.
+ * Só o que a trava do "Cancelar venda" lê (#713).
+ */
+export async function devolucoesDasNotas(exec: Pick<typeof db, 'select'>, usuario: Parameters<typeof filtroDeNfDaConta>[0], notaIds: string[]) {
+  if (!notaIds.length) return []
+  const linhas = await devolucoesDaContaOnde(exec, usuario, inArray(notasFiscaisDevolucao.notaOriginalId, notaIds))
+  return linhas.map(({ id, notaOriginalId, status, numero, ambiente }) => ({ id, notaOriginalId, status, numero, ambiente }))
+}
+
+/** Devoluções que a trava do "Cancelar venda" lê (#713). Desligada a liberação, nenhuma entra: a trava fica como era antes. */
+export async function devolucoesDaTravaDaVenda(exec: Pick<typeof db, 'select'>, usuario: Parameters<typeof filtroDeNfDaConta>[0], notaIds: string[], ligada: boolean) {
+  return ligada ? devolucoesDasNotas(exec, usuario, notaIds) : []
 }
 
 /**

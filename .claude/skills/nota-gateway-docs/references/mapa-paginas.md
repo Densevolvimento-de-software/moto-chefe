@@ -25,7 +25,7 @@ Base da API: `https://api.notagateway.com.br`. Os caminhos abaixo vêm das pági
 |---|---|---|---|
 | Emitir | https://docs.notagateway.com.br/v2/reference/emitir-nota-fiscal-nfe | `docs/fiscal/ng-informacoes-adicionais.md` (só `informacoesAdicionais`); `docs/fiscal/ng-difal.md` (DIFAL no `icms`) | `POST /v2/empresas/{empresaId}/nf-e` |
 | Consultar | https://docs.notagateway.com.br/v2/reference/consultar-nota-fiscal-1 | `docs/fiscal/ng-consulta-status.md` | `GET /v2/empresas/{empresaId}/nf-e/{id}` |
-| Cancelar | https://docs.notagateway.com.br/v2/reference/cancelar-nota-fiscal | sem resumo ainda | `DELETE /v2/empresas/{empresaId}/nf-e/{id}`; a página não documenta prazo nem regra de cancelamento |
+| Cancelar | https://docs.notagateway.com.br/v2/reference/cancelar-nota-fiscal | `docs/fiscal/ng-cancelamento.md` | `DELETE /v2/empresas/{empresaId}/nf-e/{id}`; a página não documenta prazo nem regra de cancelamento |
 | XML do cancelamento | https://docs.notagateway.com.br/v2/reference/consultar-xml-de-cancelamento-1 | sem resumo ainda | `GET /v2/empresas/{empresaId}/nf-e/{id}/xmlCancelamento` |
 | Emitir carta de correção | https://docs.notagateway.com.br/v2/reference/emitir-carta-de-corre%C3%A7%C3%A3o | `docs/fiscal/ng-carta-correcao.md` | `POST /v2/empresas/{empresaId}/nf-e/cartaCorrecao` (pela chave da NF-e) |
 | Consultar carta de correção | https://docs.notagateway.com.br/v2/reference/consultar-carta-de-corre%C3%A7%C3%A3o | `docs/fiscal/ng-carta-correcao.md` | `GET /v2/empresas/{empresaId}/nf-e/cartaCorrecao/{id}` |
@@ -60,8 +60,19 @@ As páginas da base de conhecimento abrem, mas o WebFetch não extrai o texto: l
 | 301: uso denegado, irregularidade fiscal do emitente | https://atendimento.notagateway.com.br/kb/pt-br/article/227470/rejeicao-ao-emitir-sefaz-301-uso-denegado-irregularidade-fiscal- | sem resumo ainda | IE do emitente suspensa, baixada, cancelada ou em baixa; consultar no SINTEGRA ou no CCC. "Quando uma nota é denegada, seu número não pode ser mais utilizado, cancelado ou inutilizado" |
 | 302: uso denegado, irregularidade fiscal do destinatário | https://atendimento.notagateway.com.br/kb/pt-br/article/251476/rejeicao-sefaz-302-uso-denegado-irregularidade-fiscal-do-destina | sem resumo ainda | Mesma família da 301, do lado do destinatário |
 | 806: operação com ICMS-ST sem informação do CEST | https://atendimento.notagateway.com.br/kb/pt-br/article/223093/rejeicao-ao-emitir-na-sefaz-806-rejeicao-operacao-com-icms-st-se | sem resumo ainda | "faltou ser enviada a informação do Código Especificador da Substituição Tributária - CEST"; vem quando o CST/CSOSN é de ST (10, 30, 60, 70, 90, 201, 202, 203, 500, 900) e o CEST não foi informado. Não está na tabela B.1.2 do manual da NF-e. No MOVA abre a ficha da moto (`recusa.ts`, #17) |
+| 321: NF-e de devolução sem documento referenciado | https://atendimento.notagateway.com.br/kb/pt-br/article/213800 | `docs/fiscal/ng-nf-devolucao.md` | Manda `"nfeReferenciada": [{ "chaveAcesso": "..." }]` (array) |
+| 547: chave referenciada com DV inválido | https://atendimento.notagateway.com.br/kb/pt-br/article/240886 | `docs/fiscal/ng-nf-devolucao.md` | Mesma forma em array; conferir a chave da nota devolvida |
 
 Outras rejeições: a barra lateral desses artigos lista as demais (232, 733, 926 etc.).
+
+## Base de conhecimento: como informar no JSON
+
+| Assunto | Página | Arquivo local | O que diz |
+|---|---|---|---|
+| `indPag`, `tPag`, `vPag` | https://atendimento.notagateway.com.br/kb/pt-br/article/170276 | `docs/fiscal/ng-nf-devolucao.md` | Tabela XML x JSON de `pagamento.tipo` e `formas[].tipo`; `90` = `"SemPagamento"` (não vale em NFC-e) |
+| `indPres` | https://atendimento.notagateway.com.br/kb/pt-br/article/169805 | `docs/fiscal/ng-nf-devolucao.md` | `presencaConsumidor` x `indPres`; sem o campo, `NaoSeAplica` |
+| `finNFe` | https://atendimento.notagateway.com.br/kb/pt-br/article/169801 | `docs/fiscal/ng-nf-devolucao.md` | `finalidade` x `finNFe`; `DevolucaoMercadoria` = 4 |
+| `enviarPorEmail` | https://atendimento.notagateway.com.br/kb/pt-br/article/170286 | `docs/fiscal/ng-nf-devolucao.md` | `enviarEmailCliente: true` no cadastro da empresa força o e-mail mesmo com `enviarPorEmail: false` |
 
 ## Distribuição DF-e
 

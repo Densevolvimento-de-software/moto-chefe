@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
-import { oQueABaseFaz, type OQueABaseFaz } from '@/lib/base-do-cargo'
+import { oQueABaseFaz, ROTULO_CANCELA_SEM_NF, type OQueABaseFaz } from '@/lib/base-do-cargo'
 import { rotuloDoPapelGravado } from '@/lib/rotulo-do-papel'
 import { PAPEIS_BASE_DO_CARGO, type PapelBase } from '@/lib/gestao-usuarios'
 import { apagarCargoAction, criarCargoAction, editarCargoAction } from '../cargos-actions'
@@ -38,7 +38,7 @@ function Celulas({ faz }: { faz: OQueABaseFaz }) {
   return (
     <>
       <td className="px-1 py-2.5 text-center sm:px-2">{faz.aprovaVenda ? <Sim /> : nao}</td>
-      <td className="px-1 py-2.5 text-center sm:px-2">{faz.cancelaVenda === 'nao' ? nao : <Sim extra={faz.cancelaVenda === 'sem-nf' ? 'sem NF' : undefined} />}</td>
+      <td className="px-1 py-2.5 text-center sm:px-2">{faz.cancelaVenda === 'nao' ? nao : <Sim extra={faz.cancelaVenda === 'sem-nf' ? ROTULO_CANCELA_SEM_NF : undefined} />}</td>
       <td className="px-1 py-2.5 text-center sm:px-2">{faz.operaCaixa ? <Sim /> : nao}</td>
       <td className="px-1 py-2.5 text-center sm:px-2">{faz.emiteNF ? <Sim /> : nao}</td>
     </>

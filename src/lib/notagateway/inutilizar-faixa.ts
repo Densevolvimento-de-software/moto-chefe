@@ -4,6 +4,7 @@ import { db } from '@/lib/db'
 import { grupos, notasFiscaisDevolucao, notasFiscaisSaida, notasFiscaisSaidaInutilizacoes } from '@/lib/db/schema'
 import { semZerosAEsquerda } from '@/lib/texto'
 import { ambienteLiberado, FORA_DA_PRODUCAO } from './ambiente'
+import { devolucoesDoGrupo } from './devolucao-banco'
 import { pedirInutilizacao, serieEUfDaEmpresaNaNg, type ConfigNotaGateway } from './client'
 import { conflitosDaFaixa, FAIXAS_NO_HISTORICO, ufPermiteInutilizacao, validarFaixaInutilizacao, type FaixaInutilizacao } from './inutilizacao'
 import { configDoAmbiente, enviarPedido, grupoVisivel, lerConfigDoAmbiente, type DependenciasInutilizacao, type PedidoInutilizacao, type Resultado, type UsuarioInutilizacao } from './inutilizar'
@@ -95,14 +96,8 @@ async function conflitosNoBanco(exec: Pick<typeof db, 'select'>, grupoId: string
       sql`CASE WHEN ${notasFiscaisSaida.numero} ~ '^[0-9]+$' THEN ${notasFiscaisSaida.numero}::numeric BETWEEN ${faixa.numeroInicial} AND ${faixa.numeroFinal} ELSE false END`,
     )),
     // A NF de devolução é nota de entrada nossa, na mesma série do emitente: o número dela também ocupa a faixa.
-    exec.select({
-      id: notasFiscaisDevolucao.id, numero: notasFiscaisDevolucao.numero, serie: notasFiscaisDevolucao.serie,
-      status: notasFiscaisDevolucao.status, motivoStatus: notasFiscaisDevolucao.motivoStatus,
-    }).from(notasFiscaisDevolucao).where(and(
-      eq(notasFiscaisDevolucao.grupoId, grupoId), eq(notasFiscaisDevolucao.ambiente, ambiente),
-      sql`ltrim(${notasFiscaisDevolucao.serie}, '0') = ${semZerosAEsquerda(faixa.serie)}`,
-      sql`CASE WHEN ${notasFiscaisDevolucao.numero} ~ '^[0-9]+$' THEN ${notasFiscaisDevolucao.numero}::numeric BETWEEN ${faixa.numeroInicial} AND ${faixa.numeroFinal} ELSE false END`,
-    )),
+    devolucoesDoGrupo(exec, grupoId, ambiente, sql`ltrim(${notasFiscaisDevolucao.serie}, '0') = ${semZerosAEsquerda(faixa.serie)}`,
+      sql`CASE WHEN ${notasFiscaisDevolucao.numero} ~ '^[0-9]+$' THEN ${notasFiscaisDevolucao.numero}::numeric BETWEEN ${faixa.numeroInicial} AND ${faixa.numeroFinal} ELSE false END`),
     exec.select({
       situacao: notasFiscaisSaidaInutilizacoes.situacao, motivoStatus: notasFiscaisSaidaInutilizacoes.motivoStatus, serie: notasFiscaisSaidaInutilizacoes.serie,
       numeroInicial: notasFiscaisSaidaInutilizacoes.numeroInicial, numeroFinal: notasFiscaisSaidaInutilizacoes.numeroFinal, criadoEm: notasFiscaisSaidaInutilizacoes.criadoEm,
