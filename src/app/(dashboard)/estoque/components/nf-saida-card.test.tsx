@@ -182,6 +182,18 @@ test('NF com a marca de cancelamento: o selo diz Cancelando…, oferece Consulta
   assert.doesNotMatch(texto, /Carta de correção/)
 })
 
+test('selo da NF no cartão: Autorizada e Não autorizada com o texto e as classes de seloDoStatus', () => {
+  const selo = (status: string) => renderToStaticMarkup(createElement(NfSaidaCard, { nota: { ...nota, status }, podeAdministrar: false, papel: 'vendedor', onAtualizada: () => {} }))
+  assert.ok(selo('Autorizada').includes('<span class="inline-flex h-5 items-center rounded-full border px-2 text-xs font-medium border-success/30 bg-success/10 text-success">Autorizada</span>'))
+  assert.ok(selo('Negada').includes('<span class="inline-flex h-5 items-center rounded-full border px-2 text-xs font-medium border-destructive/30 bg-destructive/10 text-destructive">Não autorizada</span>'))
+})
+
+test('linha da NF no cartão: Autorizada em com o dia e hora de Brasília, e Nota Gateway com o status em font-mono (o diálogo da devolução usa o mesmo markup)', () => {
+  const html = renderToStaticMarkup(createElement(NfSaidaCard, { nota, podeAdministrar: false, papel: 'vendedor', onAtualizada: () => {} }))
+  assert.match(textoVisivel(html), /Autorizada em \d{2}\/\d{2} às \d{2}:\d{2}/)
+  assert.ok(html.includes('<span class="text-[0.625rem] text-muted-foreground" title="Status como a Nota Gateway devolve">Nota Gateway: <span class="font-mono">Autorizada</span></span>'))
+})
+
 const devolucaoNa = (status: string, enviandoDesde = agora, podeDescartar = false) => ({
   id: 'dev-1', ambiente: 'Producao', status, motivoStatus: null, numero: null, serie: null, linkDanfe: null, linkXml: null, criadoEm: agora, enviandoDesde, podeDescartar,
 })
@@ -207,7 +219,7 @@ test('devolução descartada na janela: fechar avisa a NF com devolucaoViva fals
   const { act, clique, desmontar } = await montarDialogo(NfSaidaCard, { nota: notaDeProducao({ devolucaoViva: true }), onAtualizada: n => avisos.push(n), podeAdministrar: true, papel: 'aux_adm' })
   montados.push(desmontar)
   await clique('Ver devolução')
-  await esperarQue(act, () => textoDaTela().includes('NF original'))
+  await esperarQue(act, () => textoDaTela().includes('A Nota Gateway ainda não respondeu'))
   await clique('Descartar tentativa')
   await clique('Descartar tentativa')
   await clique('Voltar')
