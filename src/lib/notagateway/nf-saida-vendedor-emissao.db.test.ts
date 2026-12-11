@@ -1419,6 +1419,7 @@ test('reenvio com a nota recusada mudada antes da gravação: gravarEnvio recusa
 })
 
 const GENERICA = 'Não foi possível concluir. Tente de novo.'
+const FRASE_DE_ID_FORJADO = 'Moto não encontrada'
 /** Nota Gateway que acha só o que foi enviado. `caida` faz toda chamada falhar, como sem rede; `enviosCaidos`, só o envio; `achaTudo`, a consulta sempre acha id livre. `chamadas` conta o que chegou a ela. */
 function redeNg() {
   const rede = { caida: false, enviosCaidos: false, achaTudo: false, chamadas: 0 }
@@ -1527,6 +1528,22 @@ test('sem número de controle livre em 50 tentativas: a tela recebe a frase gen�
   assert.equal(erroDe(r), GENERICA)
   assert.ok(foiAoLog(erros, 'Não achei um número de controle livre para esta nota'), 'a causa vai ao log')
   assert.equal(await notasGravadas(f.saleId), 0)
+})
+
+test('moto com id que não é UUID recebe a mesma frase da moto de outra Conta, nas ações de prévia, corrigir, transmitir, ficha e CEST', async () => {
+  const f = await cenario()
+  const g = await cenario()
+  await ligarChave(f.grupoId)
+  logado(f.operadorId)
+  const rede = redeNg()
+  for (const id of ['nao-e-um-uuid', naoExiste, g.motoId]) {
+    assert.equal(erroDe(await actions.previsualizarNfePropriaAction(id)), SEM_VENDA, `prévia: ${id}`)
+    assert.equal(erroDe(await actions.transmitirNfePropriaAction(id, null, undefined, null, null, null)), SEM_VENDA, `transmitir: ${id}`)
+    assert.equal(erroDe(await actions.corrigirEReenviarNfAction(id, {} as CorrecaoNf)), SEM_VENDA, `corrigir: ${id}`)
+    assert.equal(erroDe(await actions.salvarFichaMotoAction(id, FICHA_DE_TESTE)), FRASE_DE_ID_FORJADO, `ficha: ${id}`)
+    assert.equal(erroDe(await actions.salvarCestMotoAction(id, '2600100')), FRASE_DE_ID_FORJADO, `CEST: ${id}`)
+  }
+  assert.equal(rede.chamadas, 0, 'nada chega à Nota Gateway')
 })
 
 test('nota de outra Conta com a rede caída, e id de nota que não é UUID: a Conta B recebe "Nota não encontrada", nunca a genérica', async () => {

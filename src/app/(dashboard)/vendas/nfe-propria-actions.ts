@@ -215,6 +215,8 @@ const INDICES_DE_COLISAO_DA_NF: readonly string[] = ['notas_fiscais_saida_uma_vi
 
 /** Junta tudo o que a nota precisa. Pré-visualização e transmissão usam a MESMA montagem. */
 async function montarEmissao(motoId: string, usuario: Usuario) {
+  // Id que não é UUID só chega forjado: a mesma frase da moto de outra Conta, antes do erro do Postgres com o SQL (#728).
+  if (!ehUuid(motoId)) throw new RecusaUsuario(SEM_VENDA)
   const venda = await vendaDoUsuarioParaNf(usuario, eq(vendas.motoId, motoId))
   if (!venda) throw new RecusaUsuario(SEM_VENDA)
 
@@ -897,7 +899,8 @@ async function exigirGrupo(usuario: Usuario, grupoId: string) {
 }
 
 async function exigirGrupoDaMoto(motoId: string, usuario: Usuario) {
-  // Moto de outra Conta responde como inexistente (#404).
+  // Moto de outra Conta responde como inexistente (#404); id que não é UUID só chega forjado, e recebe a mesma frase (#728).
+  if (!ehUuid(motoId)) throw new RecusaUsuario('Moto não encontrada')
   const daConta = lojaNoEscopo(usuario, motos.lojaId)
   if (daConta === null) throw new RecusaUsuario('Moto não encontrada')
   const [moto] = await db.select({ lojaId: motos.lojaId }).from(motos)
