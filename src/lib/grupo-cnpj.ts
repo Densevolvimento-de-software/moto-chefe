@@ -23,7 +23,8 @@ export function unicoOuNada<T>(linhas: readonly T[]): T | null {
   return linhas.length === 1 ? linhas[0] : null
 }
 
-// Frase da tela quando o banco recusa o CNPJ (0232). Não diz qual grupo já tem o CNPJ.
+// Frase da tela quando o banco recusa o CNPJ (0232). Não diz qual grupo já tem o CNPJ, mas confirma que ele existe:
+// serve às actions do admin_geral, que vê todas as Contas. Tela de quem é de uma Conta só não pode reusá-la.
 export const FRASE_CNPJ_EM_OUTRO_GRUPO = 'Este CNPJ já está em outro grupo. Cada CNPJ fica em um grupo só.'
 
 const INDICE_CNPJ_UNICO = 'cnpjs_grupo_cnpj_unico'
