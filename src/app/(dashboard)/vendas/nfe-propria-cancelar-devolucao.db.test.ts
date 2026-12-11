@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
 import { cnpjDeTeste, semearContaBase, semearUsuario } from '@/test/semear-conta'
+import { comDeployDeProducao } from '@/test/deploy-de-producao'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) throw new Error('Use somente Postgres descartável local')
@@ -100,15 +101,9 @@ test('cancelamento extemporâneo com devolução Enviando: a mesma frase, sem ch
   const f = await notaComDevolucoes(conta, 'Producao', 3, ['Enviando'])
   user = conta.user
   const chamadas = redeNg()
-  const antes = process.env.VERCEL_ENV
-  process.env.VERCEL_ENV = 'production'
-  try {
-    const res = await actions.cancelarNfeExtemporaneaAction(f.notaId, 'devolvida', 'Contador sintético')
-    assert.deepEqual([res.ok, res.ok ? '' : res.error], [false, FRASE])
-  } finally {
-    if (antes === undefined) delete process.env.VERCEL_ENV
-    else process.env.VERCEL_ENV = antes
-  }
+  // No deploy de produção, o gate da NG deixa o pedido sair: se a trava falhasse, o DELETE apareceria em `chamadas`. Fora dele, o gate barra antes do fetch e a lista ficaria vazia mesmo sem a trava.
+  const res = await comDeployDeProducao(() => actions.cancelarNfeExtemporaneaAction(f.notaId, 'devolvida', 'Contador sintético'))
+  assert.deepEqual([res.ok, res.ok ? '' : res.error], [false, FRASE])
   assert.deepEqual(chamadas, [])
   assert.deepEqual(await motivoGravado(f.notaId), [{ cancelamento_motivo: null, status: 'Autorizada' }])
 })
