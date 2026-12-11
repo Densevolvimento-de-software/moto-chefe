@@ -8,13 +8,12 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { CAMPOS_DIFAL, LIMITE_MOTIVO, validarCampos, validarMotivo, type CamposFiscaisTela } from '@/lib/notagateway/devolucao'
 import { ehFinal, ehRecusada } from '@/lib/notagateway/status'
+import { moeda } from '@/lib/moeda'
 import { previsualizarDevolucaoAction, transmitirDevolucaoAction, type DevolucaoResumo, type PreviaDevolucao } from '../devolucao-actions'
 import type { NotaResumo } from '../nfe-propria-actions'
 
 /** A última devolução da NF, a que a tela mostra (a tentativa mais nova). */
 const ultimaDe = (devolucoes: DevolucaoResumo[]) => [...devolucoes].sort((a, b) => b.criadoEm.localeCompare(a.criadoEm))[0] ?? null
-
-const moeda = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 
 export function DevolucaoNfDialog({ nota, onFechar }: { nota: NotaResumo; onFechar: () => void }) {
   const [previa, setPrevia] = useState<PreviaDevolucao | null>(null)
