@@ -487,6 +487,19 @@ test('#746 paridade: a NF viva que a lista marca (SQL) é a que a trava lê (not
   }
 })
 
+test('#746 aviso do Bling com a liberação desligada: NF do Bling (9999) mostra o aviso e a venda segue travada, como antes da liberação (ADR-0014)', async () => {
+  const c = await semearConta()
+  const v = await semearVenda(c, { devolucaoStatus: 'Autorizada', notaFiscalSaida: '9999' })
+  usuario = c.operador
+
+  const t = await nfe.travaDoCancelamentoDaVendaComLiberacao(v.id)
+  assert.ok(t.ok)
+  assert.equal(t.liberacaoGradualLigada, false)
+  assert.equal(t.nfDoBling, true)
+  assert.equal(t.devolucaoQueLibera, null)
+  assert.ok(t.trava?.startsWith(TRAVA_DA_NF_ANTIGA))
+})
+
 test('liberação ligada só para o grupo de outra Conta: a venda desta recebe a frase de hoje; venda, moto e NFs ficam como estão (#713)', async () => {
   const a = await semearConta()
   const b = await semearConta()
