@@ -1432,6 +1432,7 @@ test('reenvio com a nota recusada mudada antes da gravação: gravarEnvio recusa
   const escolha = { notaId: naoExiste, idExterno: idExternoNfe(1, 1, 'Homologacao'), tentativa: 1 }
   const v = { vendaId: f.saleId, vendaNumero: 1, grupoId: f.grupoId, ambiente: 'Homologacao' as const, payload: {}, emitidaPor: f.operadorId }
   const erro = await gravarEnvio(db, escolha, v).then(() => null, (e: Error) => e)
+  assert.ok(erro instanceof RecusaUsuario, 'a frase vai à tela porque é RecusaUsuario')
   assert.equal(erro?.message, 'A nota recusada mudou enquanto o reenvio era preparado. Atualize a tela e tente de novo.')
   assert.equal(await notasGravadas(f.saleId), 0)
 })
