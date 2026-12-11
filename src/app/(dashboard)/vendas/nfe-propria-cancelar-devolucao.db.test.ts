@@ -477,3 +477,29 @@ test('Conta B com id da NF da Conta A e a rede falhando: a frase de nota inexist
   assert.deepEqual(await actions.cancelarNfePropriaAction(notaA.notaId, 'venda desfeita'), { ok: false, error: 'Nota não encontrada' })
   assert.deepEqual(ng.chamadas, [])
 })
+
+test('queda de rede na consulta antes do pedido: a tela recebe a frase genérica, a causa vai ao log e a NG não recebe o DELETE (#715 C2)', async () => {
+  const conta = await contaComOperador()
+  const f = await notaComDevolucoes(conta, 'Homologacao', 0)
+  await db.execute(sql`update notas_fiscais_saida set data_autorizacao = null where id = ${f.notaId}`)
+  user = conta.user
+  const ng = redeNg()
+  ng.consultaRejeita = true
+  const erros = capturarErros()
+  const res = await actions.cancelarNfePropriaAction(f.notaId, 'venda desfeita')
+  assert.deepEqual(res, { ok: false, error: 'Não foi possível concluir. Tente de novo.' })
+  assert.equal(ng.chamadas.some(c => c.startsWith('DELETE ')), false)
+  assert.ok(erros.some(args => args.includes('fetch failed')), 'a causa da queda vai ao log')
+})
+
+test('contador com byte nulo (pedido forjado) no extemporâneo: o banco recusa a gravação, a tela recebe a frase genérica, a causa vai ao log e a NG não recebe o DELETE (#715 C2)', async () => {
+  const conta = await contaComOperador()
+  const f = await notaComDevolucoes(conta, 'Producao', 3)
+  user = conta.user
+  const ng = redeNg()
+  const erros = capturarErros()
+  const res = await comDeployDeProducao(() => actions.cancelarNfeExtemporaneaAction(f.notaId, 'venda desfeita', 'Contador\u0000sintético'))
+  assert.deepEqual(res, { ok: false, error: 'Não foi possível concluir. Tente de novo.' })
+  assert.equal(ng.chamadas.some(c => c.startsWith('DELETE ')), false)
+  assert.ok(erros.length > 0, 'a causa do banco vai ao log')
+})
