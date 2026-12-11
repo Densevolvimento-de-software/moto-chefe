@@ -1,16 +1,17 @@
 import { notFound } from 'next/navigation'
 import { eq } from 'drizzle-orm'
 import { db } from '@/lib/db'
-import { vendas, lojas, grupos } from '@/lib/db/schema'
+import { vendas } from '@/lib/db/schema'
 import { getUsuarioLogado } from '@/lib/auth'
 import { podeLerNaLoja } from '@/lib/acesso-registro'
 import { buscarVenda } from '@/lib/queries/vendas'
 import { formatarCpfCnpj, rotuloDocumento } from '@/lib/documento'
 import {
-  montarHtmlDocumento, dadosVendedoraCompletos, LABEL_TIPO,
+  montarHtmlDocumento, dadosVendedoraCompletos, avisoEmpresaIncompleta, LABEL_TIPO,
   type TipoDocumento, type PagamentoVenda,
 } from '@/lib/assinatura/documento'
 import { contratoDaVenda } from '@/lib/contratos-grupo'
+import { empresaDaVenda, vendedoraDoDocumento } from '@/lib/empresa-da-venda'
 import { PrintTrigger } from '@/components/print-trigger'
 
 /**
@@ -38,6 +39,10 @@ export default async function DocumentoImpressoPage({
 
   if (!(await podeLerNaLoja(usuario, venda.lojaId))) notFound()
 
+  // Empresa que assina: a marcada na loja (mesma Conta) ou a da própria loja.
+  const empresa = await empresaDaVenda(id)
+  if (!empresa) notFound()
+
   const [extra] = await db
     .select({
       email: vendas.clienteEmail,
@@ -45,16 +50,8 @@ export default async function DocumentoImpressoPage({
       valor: vendas.valor,
       formaPagamento: vendas.formaPagamento,
       pagamentos: vendas.pagamentos,
-      grupoId: grupos.id,
-      razaoSocial: grupos.razaoSocial,
-      cnpj: grupos.cnpj,
-      enderecoSede: grupos.enderecoSede,
-      cidadeSede: grupos.cidadeSede,
-      comarcaForo: grupos.comarcaForo,
     })
     .from(vendas)
-    .innerJoin(lojas, eq(vendas.lojaId, lojas.id))
-    .innerJoin(grupos, eq(lojas.grupoId, grupos.id))
     .where(eq(vendas.id, id))
     .limit(1)
   if (!extra) notFound()
@@ -76,11 +73,7 @@ export default async function DocumentoImpressoPage({
         : venda.clienteCidade,
       extra.cep && `CEP ${extra.cep}`,
     ].filter(Boolean).join(', '),
-    vendedoraRazaoSocial: extra.razaoSocial ?? '',
-    vendedoraCnpj: extra.cnpj ?? '',
-    vendedoraEndereco: extra.enderecoSede ?? '',
-    cidadeSede: extra.cidadeSede ?? '',
-    comarcaForo: extra.comarcaForo ?? '',
+    ...vendedoraDoDocumento(empresa.empresa),
     lojaNome: venda.lojaNome ?? '',
     lojaCidade: venda.lojaCidade ?? '',
     marca: venda.marca ?? '',
@@ -100,7 +93,7 @@ export default async function DocumentoImpressoPage({
 
   // Mesma escolha do envio digital: contrato do grupo pela categoria, ou o do MOVA.
   const documento = tipo === 'contrato_venda'
-    ? await contratoDaVenda(id, extra.grupoId, dados)
+    ? await contratoDaVenda(id, empresa.grupoDaLojaId, dados)
     : { ok: true as const, html: montarHtmlDocumento(tipo as TipoDocumento, dados) }
 
   return (
@@ -119,8 +112,7 @@ export default async function DocumentoImpressoPage({
 
       {faltaCadastro && (
         <p className="aviso no-print">
-          Este grupo ainda não tem razão social, endereço da sede, cidade e comarca cadastrados
-          em Admin → Grupos. O contrato vai sair com esses campos em branco.
+          {avisoEmpresaIncompleta(empresa.empresa.razaoSocial)} O contrato vai sair com esses campos em branco.
         </p>
       )}
 

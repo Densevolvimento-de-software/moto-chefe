@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { seloDoStatus, STATUS_MORTOS, ehDevolucaoViva, mostraFraseDaDevolucao, temDevolucaoViva, cancelamentoConcluido, codigoRecusa, ehDenegada, numeroLivre, recusaParaAbrir, ehDuplicidade, reenviaMesmoNumero, deveDesfazerFaturamento, efeitoNaVenda, ehFinal, ehRecusada, limiteCancelamento, motivoDoStatus, podeDescartarTentativa, podeCancelarExtemporaneo, normalizarContador, situacaoCancelamento, travaDoCancelamentoDaVenda, devolucaoLiberadora, nfDaVendaEhDevolvida, MARCA_DO_CANCELAMENTO, motivoQueImpedeMarcar, emCancelamento, statusQueFica } from './status'
+import { seloDoStatus, STATUS_MORTOS, ehDevolucaoViva, mostraFraseDaDevolucao, temDevolucaoViva, cancelamentoConcluido, codigoRecusa, ehDenegada, numeroLivre, recusaParaAbrir, ehDuplicidade, reenviaMesmoNumero, deveDesfazerFaturamento, efeitoNaVenda, ehFinal, ehRecusada, limiteCancelamento, motivoDoStatus, podeDescartarTentativa, podeCancelarExtemporaneo, normalizarContador, situacaoCancelamento, travaDoCancelamentoDaVenda, devolucaoLiberadora, nfDaVendaEhDevolvida, nfDaVendaEhDoBling, numeroDaNfTravadoNaEdicao, MENSAGEM_NUMERO_DA_NF_TRAVADO, MARCA_DO_CANCELAMENTO, motivoQueImpedeMarcar, emCancelamento, statusQueFica } from './status'
 
 // Os status não finais da doc "Status da nota fiscal" da Nota Gateway.
 const INTERMEDIARIOS = [
@@ -386,10 +386,38 @@ test('devolucaoLiberadora: devolução de outro ambiente que a da NF viva não l
 })
 
 test('nfDaVendaEhDevolvida: só a NF de produção devolvida (o número exato) conta', () => {
-  assert.equal(nfDaVendaEhDevolvida('1234', '1234'), true)
-  assert.equal(nfDaVendaEhDevolvida('9999', '1234'), false)
-  assert.equal(nfDaVendaEhDevolvida(null, '1234'), false)
-  assert.equal(nfDaVendaEhDevolvida('1234', null), false)
+  assert.equal(nfDaVendaEhDevolvida('1234', '1234', null), true)
+  assert.equal(nfDaVendaEhDevolvida('9999', '1234', null), false)
+  assert.equal(nfDaVendaEhDevolvida(null, '1234', null), false)
+  assert.equal(nfDaVendaEhDevolvida('1234', null, null), false)
+})
+
+test('nfDaVendaEhDevolvida: com rascunho do Bling na venda não libera, mesmo com o número da NF devolvida (#746)', () => {
+  assert.equal(nfDaVendaEhDevolvida('1234', '1234', 'rascunho-do-bling'), false)
+})
+
+test('numeroDaNfTravadoNaEdicao: com NF do MOVA viva de produção e número na venda, o Editar não troca o número (#746)', () => {
+  assert.equal(numeroDaNfTravadoNaEdicao(true, '1234'), true)
+  assert.equal(numeroDaNfTravadoNaEdicao(false, '1234'), false)
+  assert.equal(numeroDaNfTravadoNaEdicao(true, null), false)
+  assert.equal(MENSAGEM_NUMERO_DA_NF_TRAVADO, 'Esta NF foi emitida pelo MOVA: o número não muda aqui.')
+})
+
+test('nfDaVendaEhDoBling: a NF da venda não é a do MOVA (Bling ou digitada), com rascunho do Bling mesmo com número igual (#746)', () => {
+  const viva = [{ numero: '1234', ambiente: 'Producao', status: 'Autorizada' }]
+  assert.equal(nfDaVendaEhDoBling('9999', null, viva), true)
+  assert.equal(nfDaVendaEhDoBling('01234', null, viva), true)
+  assert.equal(nfDaVendaEhDoBling('1234', null, viva), false)
+  assert.equal(nfDaVendaEhDoBling('1234', 'rascunho-do-bling', viva), true)
+  assert.equal(nfDaVendaEhDoBling('9999', 'rascunho-do-bling', []), true)
+  assert.equal(nfDaVendaEhDoBling(null, 'rascunho-do-bling', viva), false)
+})
+
+test('nfDaVendaEhDoBling: número igual ao de NF do MOVA morta ou de homologação não é a NF do MOVA (#746)', () => {
+  assert.equal(nfDaVendaEhDoBling('1234', null, [{ numero: '1234', ambiente: 'Producao', status: 'Cancelada' }]), true)
+  assert.equal(nfDaVendaEhDoBling('1234', null, [{ numero: '1234', ambiente: 'Producao', status: 'Negada' }]), true)
+  assert.equal(nfDaVendaEhDoBling('1234', null, [{ numero: '1234', ambiente: 'Homologacao', status: 'Autorizada' }]), true)
+  assert.equal(nfDaVendaEhDoBling('1234', null, [{ numero: '1234', ambiente: 'Producao', status: 'Cancelada' }, { numero: '1234', ambiente: 'Producao', status: 'Autorizada' }]), false)
 })
 
 test('a marca do pedido é cancelamento em andamento: não é final, não libera o número e não libera a devolução (#720)', () => {

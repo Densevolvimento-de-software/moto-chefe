@@ -2,6 +2,8 @@ import { notFound } from 'next/navigation'
 import { buscarVenda } from '@/lib/queries/vendas'
 import { getUsuarioLogado } from '@/lib/auth'
 import { podeLerNaLoja } from '@/lib/acesso-registro'
+import { empresaDaVenda } from '@/lib/empresa-da-venda'
+import { cabecalhoDoChecklist } from '@/lib/checklist-entrega-cabecalho'
 import { format } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
 import { PrintTrigger } from '@/components/print-trigger'
@@ -17,6 +19,10 @@ export default async function ChecklistEntregaPage({ params }: { params: Promise
   if (!venda) notFound()
 
   if (!(await podeLerNaLoja(usuario, venda.lojaId))) notFound()
+
+  const empresa = await empresaDaVenda(id)
+  if (!empresa) notFound()
+  const cabecalho = cabecalhoDoChecklist(empresa, venda.grupoNome)
 
   const data = format(new Date(venda.dataVenda), 'dd/MM/yyyy', { locale: ptBR })
   const endereco = [
@@ -60,10 +66,12 @@ export default async function ChecklistEntregaPage({ params }: { params: Promise
 
       <div className="hdr">
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/motochefe-logo.png" alt="MotoChefe" style={{ height: 40, width: 'auto' }} />
+          {cabecalho.logo && (
+            /* eslint-disable-next-line @next/next/no-img-element */
+            <img src={cabecalho.logo} alt={cabecalho.titulo ?? ''} style={{ height: 40, width: 'auto' }} />
+          )}
           <div>
-            <p style={{ fontWeight: 700, fontSize: 13, color: 'var(--foreground)' }}>MotoChefe {venda.grupoNome}</p>
+            {cabecalho.titulo && <p style={{ fontWeight: 700, fontSize: 13, color: 'var(--foreground)' }}>{cabecalho.titulo}</p>}
             <p style={{ fontSize: 10, color: 'var(--muted-foreground)', marginTop: 2 }}>{venda.lojaNome}</p>
           </div>
         </div>

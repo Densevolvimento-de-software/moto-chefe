@@ -1,5 +1,6 @@
 import { formatarCpfCnpj, rotuloDocumento, tipoPessoaDoDocumento } from '@/lib/documento'
 import { esc } from '@/lib/html'
+import { cabecalhoLogoContrato } from './logo-contrato'
 
 export type TipoDocumento = 'contrato_venda' | 'checklist_entrega'
 
@@ -49,6 +50,8 @@ export type DadosDocumento = {
    *  Cláusula Sexta: cada forma com o seu valor e as parcelas. */
   pagamentos: PagamentoVenda[]
   dataVenda: string
+  /** Logo da empresa vendedora (data URI). Só o contrato usa; o checklist e a adesão não a mostram. */
+  vendedoraLogo?: string | null
 }
 
 export type PagamentoVenda = {
@@ -96,6 +99,12 @@ export function descreverPagamentos(pagamentos: PagamentoVenda[] | null | undefi
 export function dadosVendedoraCompletos(d: DadosDocumento): boolean {
   return !!(d.vendedoraRazaoSocial?.trim() && d.vendedoraCnpj?.trim()
     && d.vendedoraEndereco?.trim() && d.cidadeSede?.trim() && d.comarcaForo?.trim())
+}
+
+// Com a empresa do contrato marcada na loja (#750), "este grupo" mandaria completar o grupo errado.
+export function avisoEmpresaIncompleta(razaoSocial: string | null | undefined): string {
+  const nome = razaoSocial?.trim() ? ` (${razaoSocial.trim()})` : ''
+  return `A empresa do contrato${nome} ainda não tem todos os dados (razão social, CNPJ, endereço da sede, cidade e comarca) cadastrados em Admin → Grupos.`
 }
 
 // Cláusula Décima Quinta do modelo do advogado, palavra por palavra. É ela que
@@ -186,7 +195,8 @@ export function qualificacaoCompradorEmLinha(d: DadosDocumento): string {
 // categoria do catálogo.
 function contrato(d: DadosDocumento): string {
   const cartilha = ITENS_CARTILHA_BATERIA.map(i => `<li>${esc(i)}</li>`).join('')
-  return `
+  // Sem logo, o texto sai byte a byte igual ao de antes: o hash fixado nos testes depende disso.
+  return `${cabecalhoLogoContrato(d.vendedoraLogo)}
     <h1>CONTRATO DE COMPRA E VENDA DE EQUIPAMENTO ELÉTRICO DE MOBILIDADE INDIVIDUAL</h1>
 
     <p>Na qualidade de <b>VENDEDORA</b>: ${esc(d.vendedoraRazaoSocial)}, pessoa jurídica, inscrita
