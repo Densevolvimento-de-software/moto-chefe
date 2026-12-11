@@ -28,6 +28,11 @@ export function temDevolucaoViva(devolucoes: { status: string }[]): boolean {
 /** Frase da recusa do cancelamento da NF de venda com devolução viva (servidor e tela). */
 export const MENSAGEM_CANCELAMENTO_COM_DEVOLUCAO = 'Esta NF tem NF de devolução: não dá para cancelar'
 
+/** O cartão troca os botões de cancelar pela frase só na NF que ofereceria cancelar (#706). */
+export function mostraFraseDaDevolucao(nota: { status: string; devolucaoViva: boolean }): boolean {
+  return nota.devolucaoViva && (nota.status === 'Autorizada' || nota.status === 'CancelamentoNegado')
+}
+
 /** Final: a nota não muda mais sozinha. Nos demais a tela oferece "Consultar". */
 export function ehFinal(status: string): boolean {
   return STATUS_FINAIS.includes(status)

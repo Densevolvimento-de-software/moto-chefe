@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { STATUS_MORTOS, ehDevolucaoViva, temDevolucaoViva, cancelamentoConcluido, codigoRecusa, ehDenegada, numeroLivre, recusaParaAbrir, ehDuplicidade, reenviaMesmoNumero, deveDesfazerFaturamento, efeitoNaVenda, ehFinal, ehRecusada, limiteCancelamento, motivoDoStatus, podeDescartarTentativa, podeCancelarExtemporaneo, normalizarContador, situacaoCancelamento, travaDoCancelamentoDaVenda } from './status'
+import { STATUS_MORTOS, ehDevolucaoViva, mostraFraseDaDevolucao, temDevolucaoViva, cancelamentoConcluido, codigoRecusa, ehDenegada, numeroLivre, recusaParaAbrir, ehDuplicidade, reenviaMesmoNumero, deveDesfazerFaturamento, efeitoNaVenda, ehFinal, ehRecusada, limiteCancelamento, motivoDoStatus, podeDescartarTentativa, podeCancelarExtemporaneo, normalizarContador, situacaoCancelamento, travaDoCancelamentoDaVenda } from './status'
 
 // Os status não finais da doc "Status da nota fiscal" da Nota Gateway.
 const INTERMEDIARIOS = [
@@ -328,4 +328,13 @@ test('devolução viva é a que não está na lista de mortas: a NF de venda com
   assert.equal(temDevolucaoViva([{ status: 'Negada' }, { status: 'Autorizada' }]), true)
   assert.equal(temDevolucaoViva([{ status: 'Negada' }, { status: 'Cancelada' }, { status: 'Descartada' }]), false)
   assert.equal(temDevolucaoViva([]), false)
+})
+
+test('o cartão mostra a frase da devolução viva só na NF autorizada ou com cancelamento negado (#706)', () => {
+  assert.equal(mostraFraseDaDevolucao({ status: 'Autorizada', devolucaoViva: true }), true)
+  assert.equal(mostraFraseDaDevolucao({ status: 'CancelamentoNegado', devolucaoViva: true }), true)
+  for (const status of ['Enviando', 'Processando', 'Cancelada', 'Negada', 'Descartada']) {
+    assert.equal(mostraFraseDaDevolucao({ status, devolucaoViva: true }), false, status)
+  }
+  assert.equal(mostraFraseDaDevolucao({ status: 'Autorizada', devolucaoViva: false }), false)
 })
