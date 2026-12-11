@@ -420,6 +420,17 @@ test('queda de rede no DELETE (homologação): a tela recebe a orientação sem 
   assert.ok(erros.some(args => args.includes('fetch failed')), 'a causa da queda vai ao log')
 })
 
+test('NF de produção fora do deploy de produção: aux_adm recebe a frase de administração e a NG não recebe o DELETE (#715 item 2)', async () => {
+  const conta = await contaComOperador()
+  const f = await notaComDevolucoes(conta, 'Producao', 0)
+  user = conta.user
+  const ng = redeNg()
+  const res = await actions.cancelarNfePropriaAction(f.notaId, 'venda desfeita')
+  assert.equal(res.ok, false)
+  assert.ok((res.ok ? '' : res.error).includes('troque o ambiente do grupo em Admin → Notas fiscais'), JSON.stringify(res))
+  assert.equal(ng.chamadas.filter(c => c.startsWith('DELETE ')).length, 0)
+})
+
 test('queda de rede no DELETE (extemporâneo, produção): a mesma orientação, sem a causa na tela (#715 C2)', async () => {
   const conta = await contaComOperador()
   const f = await notaComDevolucoes(conta, 'Producao', 3)
