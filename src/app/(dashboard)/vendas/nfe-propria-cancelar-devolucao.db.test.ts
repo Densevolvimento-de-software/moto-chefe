@@ -288,6 +288,7 @@ test('NG diz Autorizada depois de o DELETE falhar: a venda e a moto não são re
   ng.consulta = 'Autorizada'
   const res = await comDeployDeProducao(() => actions.cancelarNfePropriaAction(f.notaId, 'venda desfeita'))
   assert.equal(res.ok, false)
+  assert.equal(await statusDaNota(f.notaId), 'SolicitandoCancelamento')
   assert.deepEqual(await rows<{ nota: string | null; disp: string | null }>(sql`select v.nota_fiscal_saida as nota, m.disponibilidade as disp from vendas v join motos m on m.id = v.moto_id where v.id = ${f.vendaId}`), antes)
 })
 
