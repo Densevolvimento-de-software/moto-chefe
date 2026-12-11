@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { difalDaVenda, montarNfeVendaMoto, origemDeSaida, type DadosVendaMoto, type RegraSaida } from './payload'
+import { RecusaUsuario } from '@/lib/resultado-action'
 
 // Regra do Sul de Minas, extraída das 198 notas que ele já emitiu pelo Bling.
 const REGRA: RegraSaida = {
@@ -339,4 +340,12 @@ test('NCM vazio na ficha: a montagem recusa com a frase da ficha, que a tela mos
 
 test('pagamentos que não fecham com o valor: a montagem recusa com a soma, que a tela mostra', () => {
   assert.throws(() => montarNfeVendaMoto({ ...VENDA, pagamentos: [{ tipo: 'PagamentoInstantaneoPix', valor: 100 }] }, REGRA), /A soma dos pagamentos \(100\.00\) não fecha com o valor da venda \(8725\.85\)/)
+})
+
+test('faturamento direto com transporte sem modalidade: a montagem recusa com a frase do frete, como RecusaUsuario', () => {
+  const veiculo = { tipoOperacao: 'FaturamentoDiretoConsumidorFinal', chassi: '9C2ABC12345678901' } as DadosVendaMoto['moto']['veiculo']
+  assert.throws(
+    () => montarNfeVendaMoto({ ...VENDA, moto: { ...VENDA.moto, veiculo }, transporte: { modalidade: '' } as DadosVendaMoto['transporte'] }, REGRA),
+    (e: unknown) => e instanceof RecusaUsuario && e.message === 'Selecione a modalidade do frete.',
+  )
 })
