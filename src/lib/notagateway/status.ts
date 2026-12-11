@@ -303,6 +303,9 @@ export function nfDaVendaEhDevolvida(notaFiscalSaida: string | null, numeroDaNot
   return !!notaFiscalSaida && numeroDaNotaDevolvida === notaFiscalSaida
 }
 
+/** Forma do selo da NF; a cor vem de seloDoStatus (ou do selo próprio do cartão). */
+export const CLASSE_BASE_DO_SELO = 'inline-flex h-5 items-center rounded-full border px-2 text-xs font-medium'
+
 /**
  * Selo da NF de saída pelo status (texto e cor). Status fora da lista cai em "Em processamento", nunca em
  * "Autorizada": uma NF que a tela não sabe ler não pode parecer válida (#80).

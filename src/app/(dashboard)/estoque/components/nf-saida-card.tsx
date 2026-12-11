@@ -6,7 +6,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { diaEHoraBrt } from '@/lib/data-venda'
-import { MENSAGEM_CANCELAMENTO_COM_DEVOLUCAO, MINUTOS_PARA_DESCARTAR, deveDesfazerFaturamento, ehDevolucaoViva, ehFinal, ehRecusada, limiteCancelamento, mostraFraseDaDevolucao, normalizarContador, podeDescartarTentativa, seloDoStatus, situacaoCancelamento } from '@/lib/notagateway/status'
+import { CLASSE_BASE_DO_SELO, MENSAGEM_CANCELAMENTO_COM_DEVOLUCAO, MINUTOS_PARA_DESCARTAR, deveDesfazerFaturamento, ehDevolucaoViva, ehFinal, ehRecusada, limiteCancelamento, mostraFraseDaDevolucao, normalizarContador, podeDescartarTentativa, seloDoStatus, situacaoCancelamento } from '@/lib/notagateway/status'
 import { cancelarNfePropriaAction, consultarNfePropriaAction, cancelarNfeExtemporaneaAction, descartarTentativaAction, type NotaResumo, type ResultadoTransmissao } from '../../vendas/nfe-propria-actions'
 import { NfSaidaCartas } from './nf-saida-cartas'
 import { DevolucaoNfDialog } from '../../vendas/components/devolucao-nf-dialog'
@@ -291,7 +291,7 @@ export function NfSaidaCard({ nota, onAtualizada, podeAdministrar, papel }: Prop
   return (
     <div className="space-y-2 rounded-md border bg-card p-3 text-sm">
       <div className="flex flex-wrap items-center gap-2">
-        <span className={`inline-flex h-5 items-center rounded-full border px-2 text-xs font-medium ${selo.classes}`}>{selo.rotulo}</span>
+        <span className={`${CLASSE_BASE_DO_SELO} ${selo.classes}`}>{selo.rotulo}</span>
         <span className={nota.status === 'Cancelada' ? 'font-medium text-muted-foreground line-through' : 'font-medium'}>
           {nota.numero ? `NF ${nota.numero} · série ${nota.serie}` : 'Sem número'}
         </span>

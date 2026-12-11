@@ -182,6 +182,12 @@ test('NF com a marca de cancelamento: o selo diz Cancelando…, oferece Consulta
   assert.doesNotMatch(texto, /Carta de correção/)
 })
 
+test('selo da NF no cartão: Autorizada e Não autorizada com o texto e as classes de seloDoStatus', () => {
+  const selo = (status: string) => renderToStaticMarkup(createElement(NfSaidaCard, { nota: { ...nota, status }, podeAdministrar: false, papel: 'vendedor', onAtualizada: () => {} }))
+  assert.ok(selo('Autorizada').includes('<span class="inline-flex h-5 items-center rounded-full border px-2 text-xs font-medium border-success/30 bg-success/10 text-success">Autorizada</span>'))
+  assert.ok(selo('Negada').includes('<span class="inline-flex h-5 items-center rounded-full border px-2 text-xs font-medium border-destructive/30 bg-destructive/10 text-destructive">Não autorizada</span>'))
+})
+
 const devolucaoNa = (status: string, enviandoDesde = agora, podeDescartar = false) => ({
   id: 'dev-1', ambiente: 'Producao', status, motivoStatus: null, numero: null, serie: null, linkDanfe: null, linkXml: null, criadoEm: agora, enviandoDesde, podeDescartar,
 })
