@@ -57,8 +57,10 @@ a venda" vale para ele também. Os admins seguem só com a trava deste ADR. A re
 Com a NF de devolução Autorizada, a moto volta à loja e a venda não pode continuar no MOVA. O "Cancelar venda"
 é liberado quando a NF de produção viva tem devolução Autorizada, para admin_geral, admin_socio, admin_rede (que
 opera como admin_socio) e aux_adm. O aux_adm só libera quando `vendas.nota_fiscal_saida` é o número da NF devolvida;
-NF do Bling ou digitada segue travada. Devolução viva em andamento (Enviando, Processando e os demais status que
-não são mortos nem Autorizada) trava com a orientação de consultar a devolução. Devolução morta segue a trava acima.
+NF do Bling ou digitada segue travada. A NF de produção que libera está em Autorizada ou em CancelamentoNegado (a
+SEFAZ recusou o cancelamento e a nota segue valendo); em emissão ou em cancelamento em andamento, a trava segue.
+Devolução viva em andamento (Enviando, Processando e os demais status que não são mortos nem Autorizada) trava com a
+orientação de consultar a devolução. Devolução morta segue a trava acima.
 
 Por quê: a NF de venda não se cancela com devolução viva (#706), e sem o "Cancelar venda" a loja não tem caminho
 no MOVA para devolver a moto ao estoque. A devolução Autorizada é a contrapartida fiscal que o Luis aceitou (10/12):
