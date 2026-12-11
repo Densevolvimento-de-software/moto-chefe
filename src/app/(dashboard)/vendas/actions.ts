@@ -987,7 +987,7 @@ export async function cancelarVendaCompletaAction(vendaId: string, motivo: strin
     if (travaDoCancelamentoDaVenda(notasTx, new Date(), devolucoesTx)) return null
     const liberadora = devolucaoLiberadora(notasTx, devolucoesTx)
     // Um "Confirmar NF" entre a conferência e aqui também trava o aux_adm (#191); a NF devolvida que liberou a venda não trava (#713).
-    if (travada && travaDoPapel(usuario.papel, travada.notaFiscalSaida, false, nfDaVendaEhDevolvida(travada.notaFiscalSaida, liberadora))) return null
+    if (travada && travaDoPapel(usuario.papel, travada.notaFiscalSaida, false, nfDaVendaEhDevolvida(travada.notaFiscalSaida, liberadora?.nota.numero ?? null))) return null
 
     // Reverter moto para montada/disponível
     await tx.update(motos)

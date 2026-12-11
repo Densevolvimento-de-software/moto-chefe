@@ -989,7 +989,7 @@ export async function travaDoCancelamentoDaVendaAction(vendaId: string): Promise
     const travada = r
     const trava = travada
       ? (daConta.some(n => n.id === travada.nota.id) ? ORIENTACAO_CANCELAR_VENDA[travada.trava](travada.nota) : mensagemVendaComNf(null))
-      : travaDoPapel(usuario.papel, venda.notaFiscalSaida, numeroDaConta, nfDaVendaEhDevolvida(venda.notaFiscalSaida, liberadora))
+      : travaDoPapel(usuario.papel, venda.notaFiscalSaida, numeroDaConta, nfDaVendaEhDevolvida(venda.notaFiscalSaida, liberadora?.nota.numero ?? null))
     return { ok: true, trava, devolucaoQueLibera: liberadora && { notaNumero: liberadora.nota.numero, devolucaoNumero: liberadora.devolucao.numero }, liberacaoGradualLigada }
   } catch (err) {
     return { ok: false, error: erroParaTela(err, papel) }

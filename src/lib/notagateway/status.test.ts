@@ -386,9 +386,8 @@ test('devolucaoLiberadora: devolução de outro ambiente que a da NF viva não l
 })
 
 test('nfDaVendaEhDevolvida: só a NF de produção devolvida (o número exato) conta', () => {
-  const liberadora = { nota: { numero: '1234' } }
-  assert.equal(nfDaVendaEhDevolvida('1234', liberadora), true)
-  assert.equal(nfDaVendaEhDevolvida('9999', liberadora), false)
-  assert.equal(nfDaVendaEhDevolvida(null, liberadora), false)
+  assert.equal(nfDaVendaEhDevolvida('1234', '1234'), true)
+  assert.equal(nfDaVendaEhDevolvida('9999', '1234'), false)
+  assert.equal(nfDaVendaEhDevolvida(null, '1234'), false)
   assert.equal(nfDaVendaEhDevolvida('1234', null), false)
 })

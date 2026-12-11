@@ -50,7 +50,7 @@ export function CancelarVendaButton({ vendaId, descricao, valorRecebido = 0, not
   const temRecebimento = valorRecebido > 0.005
   // A NF devolvida Autorizada que libera a venda (#713): a linha nova, e o aviso do Bling sai só quando a NF da venda é ela.
   const devolucaoQueLibera = conferencia.estado === 'livre' ? conferencia.devolucaoQueLibera : null
-  const nfEhDevolvida = nfDaVendaEhDevolvida(notaFiscalSaida ?? null, devolucaoQueLibera && { nota: { numero: devolucaoQueLibera.notaNumero } })
+  const nfEhDevolvida = nfDaVendaEhDevolvida(notaFiscalSaida ?? null, devolucaoQueLibera?.notaNumero ?? null)
   const fechar = () => { if (!loading) setOpen(false) }
   const detalhe = motivo.trim()
   // Sem opção marcada, o texto livre precisa dizer alguma coisa de verdade.

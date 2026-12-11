@@ -251,6 +251,6 @@ export function travaDoCancelamentoDaVenda<N extends { id: string; ambiente: str
 }
 
 /** A NF de saída da venda é a NF de produção devolvida que liberou o cancelamento: o aux_adm pode cancelar (#713). */
-export function nfDaVendaEhDevolvida(notaFiscalSaida: string | null, liberadora: { nota: { numero: string | null } } | null): boolean {
-  return !!notaFiscalSaida && liberadora?.nota.numero === notaFiscalSaida
+export function nfDaVendaEhDevolvida(notaFiscalSaida: string | null, numeroDaNotaDevolvida: string | null): boolean {
+  return !!notaFiscalSaida && numeroDaNotaDevolvida === notaFiscalSaida
 }
