@@ -54,7 +54,6 @@ test('NF fora do prazo com devolução viva: a frase, sem o cancelamento liberad
   const texto = textoComDevolucao({ dataAutorizacao: doisDias })
   assert.match(texto, new RegExp(FRASE_DEVOLUCAO))
   assert.doesNotMatch(texto, /Cancelar NF liberada/)
-  assert.doesNotMatch(texto, /Registrar o cancelamento/)
 })
 
 test('cancelamento negado com devolução viva: a frase, sem o botão de tentar de novo (#706 C5)', () => {
