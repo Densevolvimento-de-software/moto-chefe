@@ -44,6 +44,9 @@ const CHAVES_DIFAL = Object.keys(CAMPOS_DIFAL) as CamposDifal[]
 
 type Resultado<T> = ({ ok: true } & T) | { ok: false; erro: string }
 
+/** A NF já tem devolução viva: o servidor recusa a segunda e a tela reconhece a frase para soltar o bloqueio quando ela deixa de valer. */
+export const JA_EXISTE_DEVOLUCAO = 'Já existe uma devolução desta nota'
+
 /** Sem o payload da venda a devolução não se monta: a tela e o servidor mostram esta frase. */
 export const SEM_DADOS_DA_VENDA = 'Esta NF não tem os dados da venda guardados (nota antiga ou importada): não dá para montar a devolução'
 

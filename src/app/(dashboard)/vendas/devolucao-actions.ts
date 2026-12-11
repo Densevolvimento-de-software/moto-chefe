@@ -14,7 +14,7 @@ import { acompanhar } from '@/lib/notagateway/acompanhar'
 import { ambienteDaNg, divergenciaDeAmbiente, ForaDaProducao, mensagemDeErroDaNg } from '@/lib/notagateway/ambiente'
 import { configNotaGateway, consultarNfe, enviarNfe, NfeRecusada, type ConfigNotaGateway, type NfeConsultada } from '@/lib/notagateway/client'
 import {
-  camposIniciais, montarNfeDevolucao, payloadDaVenda, SEM_DADOS_DA_VENDA, validarCampos, validarMotivo,
+  camposIniciais, JA_EXISTE_DEVOLUCAO, montarNfeDevolucao, payloadDaVenda, SEM_DADOS_DA_VENDA, validarCampos, validarMotivo,
   type CamposFiscaisTela, type NfeVendaPayload,
 } from '@/lib/notagateway/devolucao'
 import {
@@ -36,6 +36,8 @@ export type DevolucaoResumo = {
   linkDanfe: string | null; linkXml: string | null; criadoEm: string
   /** Desde quando está nesta tentativa (ISO): o reenvio renova; é daqui que se conta o descarte. */
   enviandoDesde: string
+  /** Pode descartar agora: a mesma regra de descartarDevolucaoAction, calculada no servidor. */
+  podeDescartar: boolean
 }
 export type PreviaDevolucao =
   | {
@@ -56,7 +58,6 @@ type Linha = typeof notasFiscaisDevolucao.$inferSelect
 
 const NAO_ACHOU_NOTA = 'Nota não encontrada'
 const NAO_ACHOU_DEVOLUCAO = 'Devolução não encontrada'
-const JA_EXISTE = 'Já existe uma devolução desta nota'
 const ERRO_GENERICO = 'Não foi possível concluir. Tente de novo.'
 
 async function exigirPapel(acao: string): Promise<Usuario> {
@@ -108,6 +109,7 @@ async function configDoGrupo(grupoId: string, papel: string): Promise<ConfigNota
 const resumoDe = (l: Linha): DevolucaoResumo => ({
   id: l.id, ambiente: l.ambiente, status: l.status, motivoStatus: l.motivoStatus, numero: l.numero, serie: l.serie,
   linkDanfe: l.linkDanfe, linkXml: l.linkXml, criadoEm: l.criadoEm.toISOString(), enviandoDesde: l.atualizadoEm.toISOString(),
+  podeDescartar: podeDescartarTentativa({ status: l.status, criadoEm: l.atualizadoEm.toISOString() }, new Date()),
 })
 
 async function resumoPorId(id: string): Promise<DevolucaoResumo> {
@@ -198,7 +200,7 @@ export async function previsualizarDevolucaoAction(notaId: string): Promise<Prev
 
     const pode = podeDevolverANota(usuario.papel, nota)
     let podeEmitir: string | null = pode.ok ? null : pode.erro
-    if (!podeEmitir && (await devolucaoViva(usuario, nota.id, nota.ambiente))) podeEmitir = JA_EXISTE
+    if (!podeEmitir && (await devolucaoViva(usuario, nota.id, nota.ambiente))) podeEmitir = JA_EXISTE_DEVOLUCAO
 
     return {
       ok: true,
@@ -246,7 +248,7 @@ export async function transmitirDevolucaoAction(notaId: string, motivo: string, 
     // Devolução que ainda vale: nunca um segundo POST. Em andamento, consulta e responde; final, recusa.
     const viva = await devolucaoViva(usuario, nota.id, nota.ambiente)
     if (viva) {
-      if (ehFinal(viva.status)) return { ok: false, error: JA_EXISTE, devolucao: resumoDe(viva) }
+      if (ehFinal(viva.status)) return { ok: false, error: JA_EXISTE_DEVOLUCAO, devolucao: resumoDe(viva) }
       await reconsultar(viva, cfg, usuario.id)
       return desfecho(await resumoPorId(viva.id))
     }
