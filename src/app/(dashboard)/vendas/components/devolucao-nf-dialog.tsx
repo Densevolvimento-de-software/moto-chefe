@@ -1,6 +1,6 @@
 'use client'
 import { useEffect, useState } from 'react'
-import { Loader2 } from 'lucide-react'
+import { Loader2, RefreshCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
@@ -9,7 +9,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { CAMPOS_DIFAL, LIMITE_MOTIVO, validarCampos, validarMotivo, type CamposFiscaisTela } from '@/lib/notagateway/devolucao'
 import { ehFinal, ehRecusada } from '@/lib/notagateway/status'
 import { moeda } from '@/lib/moeda'
-import { previsualizarDevolucaoAction, transmitirDevolucaoAction, type DevolucaoResumo, type PreviaDevolucao } from '../devolucao-actions'
+import { consultarDevolucaoAction, previsualizarDevolucaoAction, transmitirDevolucaoAction, type DevolucaoResumo, type PreviaDevolucao } from '../devolucao-actions'
 import type { NotaResumo } from '../nfe-propria-actions'
 
 /** A última devolução da NF, a que a tela mostra (a tentativa mais nova). */
@@ -26,6 +26,8 @@ export function DevolucaoNfDialog({ nota, onFechar }: { nota: NotaResumo; onFech
   const [resultado, setResultado] = useState<DevolucaoResumo | null>(null)
   // Sem resposta da action, não se sabe se a Nota Gateway recebeu: a tela não oferece transmitir de novo.
   const [envioIncerto, setEnvioIncerto] = useState(false)
+  // Consultar e descartar travam a janela como o envio: Escape e Voltar esperam a resposta da Nota Gateway.
+  const [agindo, setAgindo] = useState<'consultar' | 'descartar' | null>(null)
 
   useEffect(() => {
     let ativo = true
@@ -42,8 +44,24 @@ export function DevolucaoNfDialog({ nota, onFechar }: { nota: NotaResumo; onFech
   const andamento = !!ultima && !ehFinal(ultima.status)
   const bloqueio = ok?.podeEmitir ?? null
   const mostraForm = !!form && !autorizada && !andamento && !envioIncerto
+  const ocupado = enviando || agindo !== null
 
   const fechar = () => onFechar(resultado?.status === 'Autorizada')
+
+  async function consultar() {
+    if (!ultima) return
+    setErros({})
+    setAgindo('consultar')
+    try {
+      const r = await consultarDevolucaoAction(ultima.id)
+      if (r.devolucao) setResultado(r.devolucao)
+      if (!r.ok) setErros({ geral: r.error })
+    } catch {
+      setErros({ geral: 'Não deu para consultar a Nota Gateway agora. Consulte de novo em instantes.' })
+    } finally {
+      setAgindo(null)
+    }
+  }
 
   const mudar = (patch: Partial<CamposFiscaisTela>) => setForm(prev => (prev ? { ...prev, ...patch } : prev))
   const mudarDifal = (chave: keyof typeof CAMPOS_DIFAL, valor: string) =>
@@ -91,7 +109,7 @@ export function DevolucaoNfDialog({ nota, onFechar }: { nota: NotaResumo; onFech
   )
 
   return (
-    <Dialog open onOpenChange={aberto => { if (!aberto && !enviando) fechar() }}>
+    <Dialog open onOpenChange={aberto => { if (!aberto && !ocupado) fechar() }}>
       <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{autorizada ? `Devolução da NF ${nota.numero}` : `Devolver NF ${nota.numero}`}</DialogTitle>
@@ -126,9 +144,14 @@ export function DevolucaoNfDialog({ nota, onFechar }: { nota: NotaResumo; onFech
               </div>
             )}
             {andamento && (
-              <p className="rounded-md border border-border bg-muted p-3 text-sm text-foreground">
-                A Nota Gateway ainda não respondeu. Não transmita de novo: a devolução segue em andamento.
-              </p>
+              <div className="space-y-2 rounded-md border border-border bg-muted p-3 text-sm text-foreground">
+                <p>A Nota Gateway ainda não respondeu. Não transmita de novo: a devolução segue em andamento.</p>
+                <div className="flex justify-end">
+                  <Button variant="outline" size="sm" onClick={consultar} disabled={ocupado} className="h-11 gap-1 sm:h-8">
+                    <RefreshCw size={13} /> Consultar
+                  </Button>
+                </div>
+              </div>
             )}
             {bloqueio && !autorizada && <p className="rounded-md border border-border bg-muted p-3 text-sm text-foreground">{bloqueio}</p>}
 
@@ -161,9 +184,10 @@ export function DevolucaoNfDialog({ nota, onFechar }: { nota: NotaResumo; onFech
                 )}
               </div>
             )}
-            {enviando && (
+            {ocupado && (
               <p className="flex items-center gap-2 rounded-md border border-border bg-muted p-3 text-sm text-foreground">
-                <Loader2 size={14} className="animate-spin text-info motion-reduce:animate-none" /> Enviando a devolução à Nota Gateway. Costuma levar poucos segundos. Não feche esta janela.
+                <Loader2 size={14} className="animate-spin text-info motion-reduce:animate-none" />
+                {enviando ? 'Enviando a devolução à Nota Gateway' : 'Consultando a Nota Gateway'}. Costuma levar poucos segundos. Não feche esta janela.
               </p>
             )}
             {erros.geral && <p role="alert" className="text-sm text-destructive">{erros.geral}</p>}
@@ -171,7 +195,7 @@ export function DevolucaoNfDialog({ nota, onFechar }: { nota: NotaResumo; onFech
         )}
 
         <div className="flex justify-end gap-2 border-t border-border pt-3">
-          <Button variant="outline" onClick={fechar} disabled={enviando} className="h-11 sm:h-8">{autorizada || andamento || envioIncerto ? 'Fechar' : 'Voltar'}</Button>
+          <Button variant="outline" onClick={fechar} disabled={ocupado} className="h-11 sm:h-8">{autorizada || andamento || envioIncerto ? 'Fechar' : 'Voltar'}</Button>
           {ok && form && !autorizada && !andamento && !envioIncerto && (
             <Button onClick={transmitir} disabled={enviando || !!bloqueio} className="h-11 sm:h-8">
               {enviando ? 'Transmitindo…' : recusada ? 'Corrigir e transmitir de novo' : 'Transmitir devolução'}

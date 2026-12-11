@@ -11,14 +11,16 @@ after(desmontarDom)
 
 type Previa = { ok: true; original: object; campos: CamposFiscaisTela; interestadual: boolean; ciclomotor: boolean; devolucoes: object[]; podeEmitir: string | null } | { ok: false; error: string }
 type Resultado = { ok: boolean; error?: string; devolucao?: Record<string, unknown> }
-const chamadas = { transmitir: [] as unknown[][] }
+const chamadas = { transmitir: [] as unknown[][], consultar: [] as unknown[][], descartar: [] as unknown[][] }
 let previa: Previa
 let resposta: () => Promise<Resultado>
+let consulta: () => Promise<Resultado>
+let descarte: () => Promise<Resultado>
 mock.module('../devolucao-actions', { namedExports: {
   previsualizarDevolucaoAction: async () => previa,
   transmitirDevolucaoAction: (...args: unknown[]) => { chamadas.transmitir.push(args); return resposta() },
-  consultarDevolucaoAction: async () => { throw new Error('Teste de tela: consulta não é desta etapa') },
-  descartarDevolucaoAction: async () => { throw new Error('Teste de tela: descarte não é desta etapa') },
+  consultarDevolucaoAction: (...args: unknown[]) => { chamadas.consultar.push(args); return consulta() },
+  descartarDevolucaoAction: (...args: unknown[]) => { chamadas.descartar.push(args); return descarte() },
 } })
 
 type Tela = typeof import('./devolucao-nf-dialog')
@@ -43,7 +45,7 @@ const devolucao = (extra: Record<string, unknown>) => ({
 
 const montados: (() => Promise<void>)[] = []
 afterEach(async () => { for (const d of montados.splice(0)) await d() })
-beforeEach(() => { chamadas.transmitir.length = 0 })
+beforeEach(() => { chamadas.transmitir.length = 0; chamadas.consultar.length = 0; chamadas.descartar.length = 0 })
 
 /** Espera a tela chegar ao estado pedido, sem tempo fixo: repete uma passada do act até a condição valer, com limite. */
 async function esperarQue(act: (f: () => Promise<void>) => Promise<void>, condicao: () => boolean) {
@@ -239,4 +241,23 @@ test('o servidor recusa a devolução agora (frase dele): o botão de transmitir
   await preencher('devolucao-cfop', '1411')
   await clique('Transmitir devolução')
   assert.equal(chamadas.transmitir.length, 0)
+})
+
+test('andamento: Consultar mostra o que a Nota Gateway respondeu agora (autorizada, com número e série)', async () => {
+  consulta = async () => ({ ok: true, devolucao: devolucao({ status: 'Autorizada', numero: '9001', serie: '1' }) })
+  const { clique } = await abrir(previaDaNota({ devolucoes: [devolucao({ status: 'Processando' })] }))
+  assert.match(textoDaTela(), /A Nota Gateway ainda não respondeu/)
+  await clique('Consultar')
+  assert.deepEqual(chamadas.consultar, [['dev-1']])
+  assert.match(textoDaTela(), /Devolução NF 9001 · série 1/)
+  assert.equal(botao('Consultar'), undefined)
+})
+
+test('andamento: Consultar que volta recusada mostra a recusa, oferece corrigir e não oferece descartar', async () => {
+  consulta = async () => ({ ok: true, devolucao: devolucao({ status: 'Negada', motivoStatus: '539: Duplicidade' }) })
+  const { clique } = await abrir(previaDaNota({ devolucoes: [devolucao({ status: 'Processando' })] }))
+  await clique('Consultar')
+  assert.match(textoDaTela(), /A devolução não foi autorizada\./)
+  assert.ok(botao('Corrigir e transmitir de novo'))
+  assert.equal(botao('Descartar tentativa'), undefined)
 })
