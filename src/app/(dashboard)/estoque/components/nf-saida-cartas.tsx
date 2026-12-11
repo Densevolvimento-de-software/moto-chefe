@@ -98,7 +98,7 @@ export function NfSaidaCartas({ nota, formAberto, onFecharForm }: Props) {
             <p className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 size={14} className="animate-spin" /> Carregando as cartas desta nota…</p>
           ) : carga.estado === 'erro' ? (
             <div className="flex items-center justify-between gap-2">
-              <p className="text-xs text-destructive">Não deu para carregar as cartas ({carga.erro}).</p>
+              <p className="text-xs text-destructive">Não deu para carregar as cartas. {carga.erro}</p>
               <div className="flex gap-2">
                 <Button variant="outline" size="sm" onClick={carregar}>Tentar de novo</Button>
                 <Button variant="outline" size="sm" onClick={onFecharForm}>Voltar</Button>
