@@ -135,6 +135,27 @@ test('aux_adm com NF do Bling (ou digitada) em vendas.nota_fiscal_saida segue tr
   }
 })
 
+test('chave ligada, NF viva autorizada e sem devolução: o Cancelar venda segue recusado com a orientação de hoje e nada é apagado (#713)', async () => {
+  await ligarLiberacao(db, CHAVE, 'todos')
+  for (const quem of ['aux_adm', 'admin_socio'] as const) {
+    const c = await semearConta()
+    const v = await semearVenda(c, { notaFiscalSaida: '1234' })
+    usuario = quem === 'aux_adm' ? c.operador : await socioDaConta(c)
+    const estado = () => execRows(sql`select m.status as moto, m.disponibilidade, p.status as pedido, n.venda_id as nota_venda
+      from motos m join pedidos_venda p on p.id = ${v.pedidoId} join notas_fiscais_saida n on n.id = ${v.notaId} where m.id = ${v.motoId}`)
+    const antes = await estado()
+
+    const t = await nfe.travaDoCancelamentoDaVendaAction(v.id)
+    assert.ok(t.ok, quem)
+    assert.equal(t.liberada, null, quem)
+    assert.equal(t.trava?.startsWith(TRAVA_DA_NF_ANTIGA), true, quem)
+    const r = await actions.cancelarVendaCompletaAction(v.id, 'Teste')
+    assert.ok(!r.ok && r.error.startsWith(TRAVA_DA_NF_ANTIGA), quem)
+    assert.equal(await vendaExiste(v.id), true, quem)
+    assert.deepEqual(await estado(), antes, quem)
+  }
+})
+
 test('devolução Enviando ou Processando: a trava é a orientação da devolução em andamento; nada apagado (#713 C3)', async () => {
   await ligarLiberacao(db, CHAVE, 'todos')
   for (const devolucaoStatus of ['Enviando', 'Processando']) {
