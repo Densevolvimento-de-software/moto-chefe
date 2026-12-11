@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
 import { cnpjDeTeste, semearContaBase, semearUsuario, type Base } from '@/test/semear-conta'
 import { lerLinhaDoUsuario } from '@/test/sessao'
+import { erroDe } from '@/test/nota-gateway-rede'
 import { montarNfeVendaMoto, type DadosVendaMoto, type RegraSaida } from '@/lib/notagateway/payload'
 import { novoEsperando, sessaoQueSegura } from '@/test/corrida'
 
@@ -147,7 +148,6 @@ const camposDaTela = (extra: Record<string, unknown> = {}) => ({
 
 const devolver = (notaId: string, motivo = 'Cliente devolveu a moto') => actions.transmitirDevolucaoAction(notaId, motivo, camposDaTela())
 const linhasDaNota = (notaId: string) => execRows(sql`select * from notas_fiscais_devolucao where nota_original_id = ${notaId} order by criado_em`)
-const erroDe = (r: { ok: boolean } & { error?: string }) => (r.ok ? '' : (r.error ?? ''))
 const logs = (grupoId: string) => execRows(sql`select detalhe from log_acoes where tipo = 'nf_devolucao' and grupo_id = ${grupoId}`)
 const naoExiste = randomUUID()
 

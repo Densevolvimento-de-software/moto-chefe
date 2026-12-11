@@ -1,6 +1,7 @@
 import { db } from '@/lib/db'
 import { nomeDoModeloNaLoja } from '@/lib/modelos-da-conta'
-import { pedidosVenda, vendas, motos, lojas, grupos, usuarios, modelos, origensVenda } from '@/lib/db/schema'
+import { pedidosVenda, vendas, motos, lojas, grupos, usuarios, modelos, origensVenda, notasFiscaisSaida } from '@/lib/db/schema'
+import { condicoesDeNfVivaDeProducao } from '@/lib/notagateway/nf-viva'
 import { eq, and, ilike, inArray, desc, sql, gte, lte } from 'drizzle-orm'
 import { inicioDoDiaBrt, fimDoDiaBrt } from '@/lib/data-venda'
 import { pixCobertoSql } from '@/lib/queries/pix-coberto'
@@ -52,6 +53,8 @@ export async function listarVendas(filtros?: {
       clienteIndicadorIe:       vendas.clienteIndicadorIe,
       clienteInscricaoEstadual: vendas.clienteInscricaoEstadual,
       notaFiscalSaida:     vendas.notaFiscalSaida,
+      // Só o sim ou não: o Editar venda trava o número da NF por ela (#746). Vale para qualquer Conta, como a trava do cancelamento.
+      nfVivaDeProducao:    sql<boolean>`exists (select 1 from ${notasFiscaisSaida} where ${and(eq(notasFiscaisSaida.vendaId, vendas.id), ...condicoesDeNfVivaDeProducao())})`,
       blingNfeId:          vendas.blingNfeId,
       statusConciliacao:   vendas.statusConciliacao,
       conciliadoValor:  sql<number>`COALESCE((

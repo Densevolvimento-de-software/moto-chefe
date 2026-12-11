@@ -13,12 +13,12 @@ export function LinksDaNf({ linkDanfe, linkXml, rotuloDanfe, IconeDanfe, classeE
   return (
     <>
       {linkDanfe && (
-        <a href={linkDanfe} target="_blank" rel="noopener noreferrer" className={cn(buttonVariants(), 'h-11 w-full gap-2', classeExtra)}>
+        <a href={linkDanfe} target="_blank" rel="noopener noreferrer" className={cn(buttonVariants({ wrap: true }), 'min-h-11 w-full gap-2', classeExtra)}>
           <IconeDanfe className="size-4" /> {rotuloDanfe}
         </a>
       )}
       {linkXml && (
-        <a href={linkXml} target="_blank" rel="noopener noreferrer" className={cn(buttonVariants({ variant: 'outline' }), 'h-11 w-full gap-2', classeExtra)}>
+        <a href={linkXml} target="_blank" rel="noopener noreferrer" className={cn(buttonVariants({ variant: 'outline', wrap: true }), 'min-h-11 w-full gap-2', classeExtra)}>
           <FileDown className="size-4" /> Baixar XML
         </a>
       )}

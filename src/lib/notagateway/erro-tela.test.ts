@@ -21,6 +21,12 @@ test('frase de ambiente segue o papel de quem chamou', (t) => {
   assert.equal(fraseParaTela(new ForaDaProducao(), false, '[teste]'), 'Fora da produção, a Nota Gateway só roda em homologação. Peça à administração.')
 })
 
+test('a consulta da carta de correção que falhou vai à tela com a frase documentada da NG', (t) => {
+  const erros = t.mock.method(console, 'error', () => {})
+  assert.equal(fraseParaTela(new Error('Falha ao consultar a carta de correção: HTTP 500'), true, '[teste]'), 'Falha ao consultar a carta de correção: HTTP 500')
+  assert.equal(erros.mock.callCount(), 0)
+})
+
 test('erro sem frase (rede, banco) não vai à tela: a frase fica nula e o motivo vai ao log com a origem', (t) => {
   const erros = t.mock.method(console, 'error', () => {})
   assert.equal(fraseParaTela(new TypeError('fetch failed'), true, '[nf-teste]'), null)

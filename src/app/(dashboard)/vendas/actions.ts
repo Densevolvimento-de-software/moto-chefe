@@ -32,7 +32,7 @@ import { vendasComCertificadoBateria } from '@/lib/queries/certificado-bateria'
 import { situacaoNfDaVenda } from '@/lib/assinatura/consulta'
 import { motivoBloqueioNf } from '@/lib/assinatura/nf'
 import { lerContribuinteIcms, tipoPessoaDoDocumento } from '@/lib/documento'
-import { STATUS_MORTOS, devolucaoLiberadora, nfDaVendaEhDevolvida, travaDoCancelamentoDaVenda } from '@/lib/notagateway/status'
+import { MENSAGEM_NUMERO_DA_NF_TRAVADO, STATUS_MORTOS, devolucaoLiberadora, nfDaVendaEhDevolvida, notaVivaDeProducao, numeroDaNfTravadoNaEdicao, travaDoCancelamentoDaVenda } from '@/lib/notagateway/status'
 import { notasDaVendaParaTrava } from '@/lib/notagateway/nf-viva'
 import { devolucoesDaTravaDaVenda } from '@/lib/notagateway/devolucao-banco'
 import { travaDoCancelamentoDaVendaAction, travaDoCancelamentoDaVendaComLiberacao } from './nfe-propria-actions'
@@ -976,21 +976,23 @@ export async function cancelarVendaCompletaAction(vendaId: string, motivo: strin
   // cliente a mensagem de um erro lançado na action.
   const t = await travaDoCancelamentoDaVendaComLiberacao(vendaId)
   if (!t.ok) return { ok: false as const, error: t.error }
-  if (t.trava) return { ok: false as const, error: t.trava, travada: true }
+  if (t.trava) return { ok: false as const, error: t.trava, travada: true, nfDoBling: t.nfDoBling }
 
   // null: uma NF entrou na venda entre a conferência acima e a trava da linha.
   const apagada = await db.transaction(async (tx) => {
     // Uma emissão na mesma hora gravaria a nota e iria à SEFAZ, e o DELETE da
     // venda a deixaria órfã e viva. Com a linha da venda travada, a emissão
     // espera e falha na chave; a que chegou antes aparece na conferência abaixo.
-    const [travada] = await tx.select({ notaFiscalSaida: vendas.notaFiscalSaida }).from(vendas).where(eq(vendas.id, vendaId)).for('update')
+    const [travada] = await tx.select({ notaFiscalSaida: vendas.notaFiscalSaida, blingNfeId: vendas.blingNfeId }).from(vendas).where(eq(vendas.id, vendaId)).for('update')
     // A mesma regra da tela e da action (#713). A liberação é a que a conferência acima leu (`t.liberacaoGradualLigada`), sem nova leitura.
     const notasTx = await notasDaVendaParaTrava(tx, vendaId)
     const devolucoesTx = await devolucoesDaTravaDaVenda(tx, usuario, notasTx.map(n => n.id), t.liberacaoGradualLigada)
     if (travaDoCancelamentoDaVenda(notasTx, new Date(), devolucoesTx)) return null
+    // O registro cita a devolução liberadora mesmo quando a NF da venda é a do Bling: só a trava do papel depende de nfEhDevolvida (#746).
     const liberadora = devolucaoLiberadora(notasTx, devolucoesTx)
+    const nfEhDevolvida = nfDaVendaEhDevolvida(travada?.notaFiscalSaida ?? null, liberadora?.nota.numero ?? null, travada?.blingNfeId ?? null)
     // Um "Confirmar NF" entre a conferência e aqui também trava o aux_adm (#191); a NF devolvida que liberou a venda não trava (#713).
-    if (travada && travaDoPapel(usuario.papel, travada.notaFiscalSaida, false, nfDaVendaEhDevolvida(travada.notaFiscalSaida, liberadora?.nota.numero ?? null))) return null
+    if (travada && travaDoPapel(usuario.papel, travada.notaFiscalSaida, false, nfEhDevolvida)) return null
 
     // Reverter moto para montada/disponível
     await tx.update(motos)
@@ -1025,7 +1027,7 @@ export async function cancelarVendaCompletaAction(vendaId: string, motivo: strin
   })
   if (!apagada) {
     const agora = await travaDoCancelamentoDaVendaAction(vendaId)
-    if (agora.ok && agora.trava) return { ok: false as const, error: agora.trava, travada: true }
+    if (agora.ok && agora.trava) return { ok: false as const, error: agora.trava, travada: true, nfDoBling: agora.nfDoBling }
     return { ok: false as const, error: 'uma NF de saída entrou nesta venda agora' }
   }
 
@@ -1400,8 +1402,11 @@ async function editarVenda(vendaId: string, dados: {
 
   const vendedorAnterior = await db.transaction(async tx => {
     const daVenda = and(eq(vendas.id, vendaId), eq(vendas.lojaId, vendaAtual.lojaId))
-    const [gravada] = await tx.select({ pagamentos: vendas.pagamentos, vendedorId: vendas.vendedorId }).from(vendas).where(daVenda).for('update')
+    const [gravada] = await tx.select({ pagamentos: vendas.pagamentos, vendedorId: vendas.vendedorId, notaFiscalSaida: vendas.notaFiscalSaida }).from(vendas).where(daVenda).for('update')
     if (!gravada) throw new RecusaUsuario('Venda não encontrada')
+    // NF do MOVA viva de produção: o número não troca aqui, e a tela trava o campo pela mesma regra (#746). Lida com a venda travada, de qualquer Conta (ADR-0014).
+    const temNfViva = notaVivaDeProducao(await notasDaVendaParaTrava(tx, vendaId)) !== undefined
+    if (numeroDaNfTravadoNaEdicao(temNfViva, gravada.notaFiscalSaida) && nfFinal !== gravada.notaFiscalSaida) throw new RecusaUsuario(MENSAGEM_NUMERO_DA_NF_TRAVADO)
     // O vendedor pode ter mudado depois que o diálogo carregou; revalide o dado protegido pelo lock.
     const travaVendedorGravado = travaDoVendedorVenda(usuario.papel, gravada.vendedorId, dados.vendedorId)
     if (travaVendedorGravado) throw new RecusaUsuario(travaVendedorGravado)

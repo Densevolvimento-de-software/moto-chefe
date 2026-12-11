@@ -146,6 +146,10 @@ aqui fica a lista curta de conferência.
 - **Teste de tela monta o DOM com `montarDom()` de `src/test/montar-dom.ts`** (`const { dom, desmontar } = montarDom()` e
   `after(desmontar)`), nunca com `new JSDOM` e globais copiados à mão. A cópia foi parar em 8 arquivos e voltou
   em cada PR da folha (#628, #629) porque não havia helper para reusar. Cópia nova do boilerplate é achado "deveria" na revisão.
+- **Mexeu nas listas `test` ou `test:db` do `package.json`: compare com a `origin/dev`** (#751: um espaço
+  faltando colou dois caminhos e 2 arquivos de teste pararam de rodar sem erro; só a contagem caiu de 4188
+  para 4184). Conferir: separe as duas listas por espaço e confirme que nenhum caminho da `origin/dev` sumiu
+  e que os novos entraram; contagem de testes menor depois de acrescentar teste é sinal desse erro.
 - **`psql -c` não troca variável `:'x'`**: passe o SQL pela entrada padrão (`psql -v x=... <<EOF`).
   Para ler o `returning`, use `psql -q`: sem ele, a saída traz também a linha `INSERT 0 n`, que
   trocou um id por `undefined` e deu 3 falhas falsas na Etapa 6 do #773.
@@ -175,3 +179,7 @@ aqui fica a lista curta de conferência.
 
 - **Issue só fecha se tudo o que ela pede subiu** (regra em `CLAUDE.md`, "Issues, quadro e
   releases"). Parcial: comentar o que saiu e o que falta, e manter aberta.
+- **Hotfix com migração: aplique no staging antes do CI do preview e na produção antes do merge**
+  (#751: o CI só aplica migração no staging em push na `dev`; com a coluna nova no `schema.ts`, toda
+  consulta que lê a tabela inteira deu 500 no preview, em todas as páginas). Conferir:
+  `migrate.ts --status` no staging e com `--prod` mostra "Nada pendente" antes do squash.

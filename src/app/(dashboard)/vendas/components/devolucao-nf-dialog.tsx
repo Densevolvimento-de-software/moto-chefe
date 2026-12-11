@@ -139,7 +139,7 @@ export function DevolucaoNfDialog({ nota, onFechar }: { nota: NotaResumo; onFech
       <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{autorizada || recusada ? `Devolução da NF ${nota.numero}` : `Devolver NF ${nota.numero}`}</DialogTitle>
-          <DialogDescription>{ok ? `${ok.original.cliente} · chassi ${ok.original.chassi ?? 'não informado'}` : 'Carregando a nota…'}</DialogDescription>
+          <DialogDescription className="wrap-anywhere">{ok ? `${ok.original.cliente} · chassi ${ok.original.chassi ?? 'não informado'}` : 'Carregando a nota…'}</DialogDescription>
         </DialogHeader>
 
         {previa === null ? (
@@ -150,7 +150,7 @@ export function DevolucaoNfDialog({ nota, onFechar }: { nota: NotaResumo; onFech
           <div className="space-y-3">
             {/* A NF original só importa para quem vai transmitir: a grade segue o formulário. */}
             {mostraForm && !enviando && (
-              <dl className="grid grid-cols-2 gap-2 rounded-md bg-muted p-3 text-sm sm:grid-cols-3">
+              <dl className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,8rem),1fr))] gap-2 rounded-md bg-muted p-3 text-sm wrap-anywhere sm:grid-cols-3">
                 <div><dt className="text-xs text-muted-foreground">NF original</dt><dd className="font-medium">{ok.original.numero} · série {ok.original.serie}</dd></div>
                 <div><dt className="text-xs text-muted-foreground">Autorizada em</dt><dd className="font-medium">{ok.original.data}</dd></div>
                 <div><dt className="text-xs text-muted-foreground">Valor</dt><dd className="font-medium">{moeda(ok.original.valor)}</dd></div>
@@ -182,7 +182,7 @@ export function DevolucaoNfDialog({ nota, onFechar }: { nota: NotaResumo; onFech
                   <AutorizadaEmDaNf dataAutorizacao={ultima.dataAutorizacao} />
                   <StatusNotaGatewayDaNf status={ultima.status} />
                 </div>
-                <LinksDaNf linkDanfe={ultima.linkDanfe} linkXml={ultima.linkXml} rotuloDanfe="Baixar PDF (DANFE)" IconeDanfe={FileDown} classeExtra="sm:h-8 sm:w-auto" />
+                <LinksDaNf linkDanfe={ultima.linkDanfe} linkXml={ultima.linkXml} rotuloDanfe="Baixar PDF (DANFE)" IconeDanfe={FileDown} classeExtra="sm:min-h-8 sm:w-auto" />
               </div>
             )}
             {descartada && (
@@ -261,10 +261,10 @@ export function DevolucaoNfDialog({ nota, onFechar }: { nota: NotaResumo; onFech
           </div>
         )}
 
-        <div className="flex justify-end gap-2 border-t border-border pt-3">
-          <Button variant="outline" onClick={fechar} disabled={ocupado} className="h-11 sm:h-8">{autorizada || andamento || envioIncerto ? 'Fechar' : 'Voltar'}</Button>
+        <div className="flex flex-wrap justify-end gap-2 border-t border-border pt-3">
+          <Button variant="outline" wrap onClick={fechar} disabled={ocupado} className="min-h-11 sm:min-h-8">{autorizada || andamento || envioIncerto ? 'Fechar' : 'Voltar'}</Button>
           {ok && form && !autorizada && !andamento && !envioIncerto && (
-            <Button onClick={transmitir} disabled={enviando || !!bloqueio} className="h-11 sm:h-8">
+            <Button wrap onClick={transmitir} disabled={enviando || !!bloqueio} className="min-h-11 sm:min-h-8">
               {enviando ? 'Transmitindo…' : recusada ? 'Corrigir e transmitir de novo' : 'Transmitir devolução'}
             </Button>
           )}
