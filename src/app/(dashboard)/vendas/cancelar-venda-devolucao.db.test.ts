@@ -190,6 +190,16 @@ test('#746 colisão com rascunho do Bling: admin_socio da mesma Conta cancela co
   assert.equal(await vendaExiste(v.id), false)
 })
 
+test('#746 NF do MOVA morta com o número da venda: a NF da venda é do Bling ou digitada, e o aviso do Bling aparece (adendo de 11/12)', async () => {
+  const c = await semearConta()
+  const v = await semearVenda(c, { notaStatus: 'Cancelada', notaFiscalSaida: '1234' })
+  usuario = c.operador
+
+  const t = await nfe.travaDoCancelamentoDaVendaComLiberacao(v.id)
+  assert.ok(t.ok)
+  assert.equal(t.nfDoBling, true)
+})
+
 test('#746 limitação aceita (ADR-0014): NF do Bling com o número da NF do MOVA devolvida e sem rascunho registrado libera como o caso feliz', async () => {
   await ligarLiberacao(db, CHAVE, 'todos')
   const c = await semearConta()

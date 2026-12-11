@@ -1019,7 +1019,7 @@ export async function travaDoCancelamentoDaVendaComLiberacao(vendaId: string): P
     const trava = travada
       ? (daConta.some(n => n.id === travada.nota.id) ? ORIENTACAO_CANCELAR_VENDA[travada.trava](travada.nota) : mensagemVendaComNf(null))
       : travaDoPapel(usuario.papel, venda.notaFiscalSaida, numeroDaConta, devolvida)
-    const nfDoBling = nfDaVendaEhDoBling(venda.notaFiscalSaida, venda.blingNfeId, daConta.map(n => n.numero))
+    const nfDoBling = nfDaVendaEhDoBling(venda.notaFiscalSaida, venda.blingNfeId, daConta)
     return {
       ok: true, trava, nfDoBling, liberacaoGradualLigada,
       devolucaoQueLibera: devolvida && liberadora ? { notaNumero: liberadora.nota.numero, devolucaoNumero: liberadora.devolucao.numero } : null,

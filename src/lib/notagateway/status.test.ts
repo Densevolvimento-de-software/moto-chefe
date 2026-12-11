@@ -404,12 +404,20 @@ test('numeroDaNfTravadoNaEdicao: com NF do MOVA viva de produção e número na 
 })
 
 test('nfDaVendaEhDoBling: a NF da venda não é a do MOVA (Bling ou digitada), com rascunho do Bling mesmo com número igual (#746)', () => {
-  assert.equal(nfDaVendaEhDoBling('9999', null, ['1234']), true)
-  assert.equal(nfDaVendaEhDoBling('01234', null, ['1234']), true)
-  assert.equal(nfDaVendaEhDoBling('1234', null, ['1234']), false)
-  assert.equal(nfDaVendaEhDoBling('1234', 'rascunho-do-bling', ['1234']), true)
+  const viva = [{ numero: '1234', ambiente: 'Producao', status: 'Autorizada' }]
+  assert.equal(nfDaVendaEhDoBling('9999', null, viva), true)
+  assert.equal(nfDaVendaEhDoBling('01234', null, viva), true)
+  assert.equal(nfDaVendaEhDoBling('1234', null, viva), false)
+  assert.equal(nfDaVendaEhDoBling('1234', 'rascunho-do-bling', viva), true)
   assert.equal(nfDaVendaEhDoBling('9999', 'rascunho-do-bling', []), true)
-  assert.equal(nfDaVendaEhDoBling(null, 'rascunho-do-bling', ['1234']), false)
+  assert.equal(nfDaVendaEhDoBling(null, 'rascunho-do-bling', viva), false)
+})
+
+test('nfDaVendaEhDoBling: número igual ao de NF do MOVA morta ou de homologação não é a NF do MOVA (#746)', () => {
+  assert.equal(nfDaVendaEhDoBling('1234', null, [{ numero: '1234', ambiente: 'Producao', status: 'Cancelada' }]), true)
+  assert.equal(nfDaVendaEhDoBling('1234', null, [{ numero: '1234', ambiente: 'Producao', status: 'Negada' }]), true)
+  assert.equal(nfDaVendaEhDoBling('1234', null, [{ numero: '1234', ambiente: 'Homologacao', status: 'Autorizada' }]), true)
+  assert.equal(nfDaVendaEhDoBling('1234', null, [{ numero: '1234', ambiente: 'Producao', status: 'Cancelada' }, { numero: '1234', ambiente: 'Producao', status: 'Autorizada' }]), false)
 })
 
 test('a marca do pedido é cancelamento em andamento: não é final, não libera o número e não libera a devolução (#720)', () => {

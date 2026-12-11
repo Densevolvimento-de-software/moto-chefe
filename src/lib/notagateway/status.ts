@@ -307,11 +307,14 @@ export function nfDaVendaEhDevolvida(notaFiscalSaida: string | null, numeroDaNot
 }
 
 /**
- * A NF da venda não é a do MOVA: veio do Bling ou foi digitada (#746). Com rascunho do Bling, vale mesmo com o número de
- * uma NF do MOVA da venda. `numerosDasNotas`: os números das NFs de saída da venda.
+ * A NF da venda não é a do MOVA: veio do Bling ou foi digitada (#746). É a do MOVA só com o número da NF viva de produção
+ * da Conta e sem rascunho do Bling; número igual ao de NF morta ou de homologação não conta, porque a NF do MOVA morta
+ * não trava nada e o número pode ter vindo do Bling. `notasDaConta`: as NFs de saída da Conta de quem pergunta.
  */
-export function nfDaVendaEhDoBling(notaFiscalSaida: string | null, blingNfeId: string | null, numerosDasNotas: (string | null)[]): boolean {
-  return !!notaFiscalSaida && (!!blingNfeId || !numerosDasNotas.includes(notaFiscalSaida))
+export function nfDaVendaEhDoBling<N extends { numero: string | null; ambiente: string; status: string }>(
+  notaFiscalSaida: string | null, blingNfeId: string | null, notasDaConta: N[],
+): boolean {
+  return !!notaFiscalSaida && (!!blingNfeId || notaVivaDeProducao(notasDaConta)?.numero !== notaFiscalSaida)
 }
 
 /** Frase do número da NF no Editar venda quando a NF do MOVA viva trava a troca (#746). Tela e servidor usam o mesmo texto. */
