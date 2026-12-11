@@ -262,6 +262,16 @@ test('andamento: Consultar que volta recusada mostra a recusa, oferece corrigir 
   assert.equal(botao('Descartar tentativa'), undefined)
 })
 
+test('NF bloqueada por outro motivo, com devolução em andamento: Consultar que volta recusada mantém o bloqueio e Transmitir segue desabilitado', async () => {
+  consulta = async () => ({ ok: true, devolucao: devolucao({ status: 'Negada', motivoStatus: '539: Duplicidade' }) })
+  const frase = 'Esta NF está em cancelamento: não dá para devolver agora'
+  const { clique } = await abrir(previaDaNota({ podeEmitir: frase, devolucoes: [devolucao({ status: 'Processando' })] }))
+  await clique('Consultar')
+  assert.match(textoDaTela(), /A devolução não foi autorizada\./)
+  assert.match(textoDaTela(), new RegExp(frase))
+  assert.equal(botao('Corrigir e transmitir de novo')?.disabled, true)
+})
+
 const ha20Minutos = new Date(Date.now() - 20 * 60 * 1000).toISOString()
 const haUmMinuto = new Date(Date.now() - 60 * 1000).toISOString()
 

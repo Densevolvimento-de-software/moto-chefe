@@ -6,8 +6,8 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import { CAMPOS_DIFAL, LIMITE_MOTIVO, validarCampos, validarMotivo, type CamposFiscaisTela } from '@/lib/notagateway/devolucao'
-import { ehFinal, ehRecusada } from '@/lib/notagateway/status'
+import { CAMPOS_DIFAL, JA_EXISTE_DEVOLUCAO, LIMITE_MOTIVO, validarCampos, validarMotivo, type CamposFiscaisTela } from '@/lib/notagateway/devolucao'
+import { ehDevolucaoViva, ehFinal, ehRecusada } from '@/lib/notagateway/status'
 import { moeda } from '@/lib/moeda'
 import { cn } from '@/lib/utils'
 import { consultarDevolucaoAction, descartarDevolucaoAction, previsualizarDevolucaoAction, transmitirDevolucaoAction, type DevolucaoResumo, type PreviaDevolucao } from '../devolucao-actions'
@@ -44,8 +44,9 @@ export function DevolucaoNfDialog({ nota, onFechar }: { nota: NotaResumo; onFech
   const autorizada = ultima?.status === 'Autorizada'
   const recusada = !!ultima && ehRecusada(ultima.status)
   const andamento = !!ultima && !ehFinal(ultima.status)
-  // Depois de uma ação, a situação é a da devolução que ela devolveu; o bloqueio da abertura já não vale.
-  const bloqueio = resultado ? null : (ok?.podeEmitir ?? null)
+  // Depois de uma ação, a situação é a da devolução que ela devolveu. O bloqueio da NF segue valendo; só "já existe" cai quando a devolução deixa de ser viva.
+  const bloqueioDaAbertura = ok?.podeEmitir ?? null
+  const bloqueio = resultado && bloqueioDaAbertura === JA_EXISTE_DEVOLUCAO && !ehDevolucaoViva(resultado.status) ? null : bloqueioDaAbertura
   const descartada = ultima?.status === 'Descartada'
   const mostraForm = !!form && !autorizada && !andamento && !envioIncerto
   const ocupado = enviando || agindo !== null
