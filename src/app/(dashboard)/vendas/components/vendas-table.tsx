@@ -63,6 +63,7 @@ function AcoesVenda({ v, papel, podeForcar, lojasEditaveis, vendedores, origens,
           motoId={v.motoId}
           descricao={descricaoMoto(v)}
           podeAdministrar={podeOperarNfSaida(papel)}
+          papel={papel}
           gatilho={abrir => (
             <button type="button" onClick={abrir} className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-primary text-sm font-medium text-primary-foreground hover:bg-primary-hover">
               <FileText className="size-4" /> {podeEmitirNf ? 'Emitir NF de saída' : 'Acompanhar NF de saída'}
@@ -215,7 +216,7 @@ export function VendasTable(props: Props) {
 
       {/* Fora das linhas: cancelar a NF em produção tira o número da venda, e o
           revalidatePath redesenha a linha sem o botão que abriu o diálogo. */}
-      {nfAberta && <NfSaidaVendaDialog nf={nfAberta} onFechar={() => setNfAberta(null)} podeAdministrar={podeOperarNfSaida(papel)} />}
+      {nfAberta && <NfSaidaVendaDialog nf={nfAberta} onFechar={() => setNfAberta(null)} podeAdministrar={podeOperarNfSaida(papel)} papel={papel} />}
     </>
   )
 }

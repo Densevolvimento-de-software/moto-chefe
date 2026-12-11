@@ -1,6 +1,6 @@
 'use client'
 import { useState, useTransition } from 'react'
-import { CheckCircle2, Clock, ExternalLink, FileDown, FilePen, FileX, Loader2, RefreshCw, Trash2, XCircle } from 'lucide-react'
+import { CheckCircle2, Clock, ExternalLink, FileDown, FilePen, FileX, Loader2, RefreshCw, Trash2, Undo2, XCircle } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -9,9 +9,11 @@ import { diaEHoraBrt } from '@/lib/data-venda'
 import { MENSAGEM_CANCELAMENTO_COM_DEVOLUCAO, MINUTOS_PARA_DESCARTAR, deveDesfazerFaturamento, ehFinal, ehRecusada, limiteCancelamento, mostraFraseDaDevolucao, normalizarContador, podeDescartarTentativa, situacaoCancelamento } from '@/lib/notagateway/status'
 import { cancelarNfePropriaAction, consultarNfePropriaAction, cancelarNfeExtemporaneaAction, descartarTentativaAction, type NotaResumo, type ResultadoTransmissao } from '../../vendas/nfe-propria-actions'
 import { NfSaidaCartas } from './nf-saida-cartas'
+import { DevolucaoNfDialog } from '../../vendas/components/devolucao-nf-dialog'
+import { podeDevolverNf, podeDevolverNota } from '../../vendas/papeis-nf-saida'
 
-/** `podeAdministrar`: cancelar, tentar de novo, descartar e carta são só da administração (o servidor recusa o resto, #535). */
-type Props = { nota: NotaResumo; onAtualizada: (nota: NotaResumo) => void; podeAdministrar: boolean }
+/** `podeAdministrar`: cancelar, tentar de novo, descartar e carta são só da administração (o servidor recusa o resto, #535). `papel` decide a devolução (podeDevolverNota). */
+type Props = { nota: NotaResumo; onAtualizada: (nota: NotaResumo) => void; podeAdministrar: boolean; papel: string }
 type Acao = 'cancelar' | 'consultar' | 'descartar' | 'extemporaneo'
 
 const ACOES: Record<Acao, (notaId: string, motivo: string, contador: string) => Promise<ResultadoTransmissao>> = {
@@ -34,7 +36,8 @@ function falta(ate: Date) {
   return horas > 0 ? `${horas}h ${String(minutos % 60).padStart(2, '0')}min` : `${minutos}min`
 }
 
-export function NfSaidaCard({ nota, onAtualizada, podeAdministrar }: Props) {
+export function NfSaidaCard({ nota, onAtualizada, podeAdministrar, papel }: Props) {
+  const [devolvendo, setDevolvendo] = useState(false)
   const [formAberto, setFormAberto] = useState(false)
   const [extAberto, setExtAberto] = useState(false)
   const [contador, setContador] = useState('')
@@ -97,6 +100,7 @@ export function NfSaidaCard({ nota, onAtualizada, podeAdministrar }: Props) {
     : ehRecusada(nota.status) ? ['Não autorizada', 'border-destructive/30 bg-destructive/10 text-destructive']
     : ['Em processamento', 'border-border bg-muted text-foreground']
 
+  const devolucao = podeDevolverNota(papel, nota, new Date())
   const registro = nota.cancelamento && (
     <p className="text-xs text-muted-foreground">
       Motivo: <b>{nota.cancelamento.motivo}</b> · pedido por {nota.cancelamento.por ?? '—'} em {diaEHoraBrt(nota.cancelamento.em)}
@@ -310,11 +314,24 @@ export function NfSaidaCard({ nota, onAtualizada, podeAdministrar }: Props) {
         )}
         <span className="text-[10px] text-muted-foreground" title="Status como a Nota Gateway devolve">Nota Gateway: <span className="font-mono">{nota.status}</span></span>
       </div>
+      {podeDevolverNf(papel) && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-muted p-3">
+          {devolucao.ok ? (
+            <>
+              <p className="text-xs text-foreground">Para desfazer a venda, peça a devolução.</p>
+              <Button variant="outline" size="sm" onClick={() => setDevolvendo(true)} className="gap-1"><Undo2 size={13} /> Devolver NF</Button>
+            </>
+          ) : (
+            <p className="text-xs text-foreground">{devolucao.erro}</p>
+          )}
+        </div>
+      )}
       {(nota.status === 'Autorizada' || nota.status === 'Cancelada') && podeAdministrar && (
         <NfSaidaCartas nota={nota} formAberto={cartaAberta} onFecharForm={() => setCartaAberta(false)} />
       )}
       {corpo}
       {erro && <p className="whitespace-pre-line text-xs text-destructive">{erro}</p>}
+      {devolvendo && <DevolucaoNfDialog nota={nota} onFechar={() => setDevolvendo(false)} />}
     </div>
   )
 }

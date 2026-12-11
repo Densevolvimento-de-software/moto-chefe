@@ -14,7 +14,7 @@ after(desmontarDom)
 const NOTA: NotaResumo = {
   id: 'nota-1', ambiente: 'Producao', status: 'Autorizada', motivoStatus: null,
   numero: '4512', serie: '1', linkDanfe: null, linkXml: null,
-  criadoEm: new Date().toISOString(), dataAutorizacao: new Date().toISOString(), cancelamento: null, devolucaoViva: false,
+  criadoEm: new Date().toISOString(), dataAutorizacao: new Date().toISOString(), cancelamento: null, chave: null, devolucaoViva: false,
 }
 
 const VENDA = {

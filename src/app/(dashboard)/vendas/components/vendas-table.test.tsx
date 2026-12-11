@@ -16,7 +16,7 @@ const TRES_HORAS_ATRAS = new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString()
 const NOTA: NotaResumo = {
   id: 'nota-1', ambiente: 'Producao', status: 'Autorizada', motivoStatus: null,
   numero: '4512', serie: '1', linkDanfe: null, linkXml: null,
-  criadoEm: TRES_HORAS_ATRAS, dataAutorizacao: TRES_HORAS_ATRAS, cancelamento: null, devolucaoViva: false,
+  criadoEm: TRES_HORAS_ATRAS, dataAutorizacao: TRES_HORAS_ATRAS, cancelamento: null, chave: null, devolucaoViva: false,
 }
 
 const VENDA = {

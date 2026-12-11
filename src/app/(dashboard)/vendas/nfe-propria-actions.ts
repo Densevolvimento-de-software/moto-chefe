@@ -91,6 +91,7 @@ export type NotaResumo = {
   linkXml: string | null
   criadoEm: string
   dataAutorizacao: string | null
+  chave: string | null
   /** O último pedido de cancelamento, ou o descarte da tentativa: nosso motivo, quem pediu e quando. */
   cancelamento: { motivo: string; por: string | null; em: string; contador: string | null } | null
   /** Tem NF de devolução que ainda vale: a NF de venda não se cancela (#706). */
@@ -395,6 +396,7 @@ async function resumos(filtro: SQL | undefined): Promise<NotaResumo[]> {
     numero: r.numero, serie: r.serie, linkDanfe: r.linkDanfe, linkXml: r.linkXml,
     criadoEm: r.criadoEm.toISOString(),
     dataAutorizacao: r.dataAutorizacao?.toISOString() ?? null,
+    chave: r.chave,
     cancelamento: r.cancelamentoEm
       ? { motivo: r.cancelamentoMotivo ?? '', por: pedidoPor, em: r.cancelamentoEm.toISOString(), contador: r.cancelamentoContador }
       : null,
