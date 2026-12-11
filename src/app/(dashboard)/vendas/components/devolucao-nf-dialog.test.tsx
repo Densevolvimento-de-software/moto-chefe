@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { montarDom } from '@/test/montar-dom'
 import { apertarEscape, botao, dialogoAberto, montarDialogo, textoDaTela } from '@/test/dialogo-em-tela'
 import type { CamposFiscaisTela } from '@/lib/notagateway/devolucao'
+import { seloDoStatus } from '@/lib/notagateway/status'
 import type { NotaResumo } from '../nfe-propria-actions'
 
 const { desmontar: desmontarDom } = montarDom()
@@ -415,7 +416,9 @@ test('autorizada: título Devolução da NF e sem o bloco NF original', async ()
 
 test('autorizada: selo Autorizada, Autorizada em no dia e hora de Brasília (23:30 de 11/12) e a linha Nota Gateway', async () => {
   await abrir(previaDaNota({ devolucoes: [devolucao({ status: 'Autorizada', numero: '9001', serie: '1', dataAutorizacao: '2026-12-12T02:30:00.000Z' })] }))
-  const selo = [...document.querySelectorAll('span')].find(s => s.textContent === 'Autorizada')
+  // A linha "Nota Gateway" também tem um span "Autorizada"; o selo é o que leva as classes do selo.
+  const selo = [...document.querySelectorAll('span')]
+    .find(s => s.textContent === 'Autorizada' && s.className.includes(seloDoStatus('Autorizada').classes))
   assert.ok(selo, 'o selo Autorizada aparece')
   assert.match(textoDaTela(), /Autorizada em 11\/12 às 23:30/)
   assert.match(textoDaTela(), /Nota Gateway: Autorizada/)
