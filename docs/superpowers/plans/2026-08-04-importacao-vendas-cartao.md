@@ -1,5 +1,7 @@
 # Importação de vendas de cartão — Implementation Plan
 
+> **Histórico.** O agente do PC da loja e o botão deste documento saíram do MOVA em 11/12/2026 (#639). As vendas de cartão entram pelo relatório da operadora na Conciliação ou pela integração com o Mercado Pago.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Um botão no dashboard que importa as vendas de cartão das três operadoras (InfinitePay, Stone, PagueVeloz) e as concilia, sem ninguém baixar e subir CSV.
