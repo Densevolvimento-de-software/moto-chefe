@@ -2,7 +2,7 @@ import { after, afterEach, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { cnpjDeTeste, nomeDeTeste, semearContaBase, semearLoja, semearUsuario } from '@/test/semear-conta'
+import { cnpjDeTeste, nomeDeTeste, semearContaBase, semearGrupo, semearLoja, semearUsuario } from '@/test/semear-conta'
 import { RENAVE_COMPLETO_FATURAMENTO_DIRETO } from '@/test/renave-completo'
 import { desligarLiberacao } from '@/test/semear-liberacao'
 import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
@@ -422,6 +422,18 @@ test('recusa com observação editada: a prévia devolve o texto e o reenvio o l
   assert.equal(net.payloads[0].informacoesAdicionais, EDITADA)
   const notes = (await snapshot(f)).notes as { id: string; payload: Payload }[]
   assert.deepEqual(notes.map(n => [n.id, n.payload.informacoesAdicionais]), [[f.noteId, EDITADA]])
+})
+
+test('prévia com recusa em outro grupo da mesma Conta: devolve a observação editada dela (#628)', async () => {
+  const f = await fixture(false, {}, 'autopropelido')
+  const outro = await semearGrupo(db, f.contaId, { prefixo: 'TR650', nome: randomUUID(), cnpj: cnpjDeTeste() })
+  const [venda] = await rows<{ numero: number }>(sql`select numero from vendas where id = ${f.saleId}`)
+  await db.execute(sql`insert into notas_fiscais_saida (venda_id, venda_numero, grupo_id, id_externo, ambiente, status, motivo_status, payload)
+    values (${f.saleId}, ${venda.numero}, ${outro.grupoId}, ${f.externalId}, 'Homologacao', 'Negada', '478 - UF de entrega ausente',
+      ${JSON.stringify({ informacoesAdicionais: EDITADA })}::jsonb)`)
+  user = f.user
+  network(f)
+  assert.equal((await previaOk(f.motoId)).observacaoAnterior, EDITADA)
 })
 
 test('recusa que levou o texto padrão não aparece como observação editada (#849)', async () => {
