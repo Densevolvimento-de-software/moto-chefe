@@ -7,7 +7,7 @@ import {
 async function desfechoDaPendente(linha: InutilizacaoParaConsultar, deps: DependenciasConsulta): Promise<DesfechoDaRotina> {
   try {
     const desfecho = desfechoDaConsulta(await consultarResultadoDaLinha(linha, deps))
-    if (desfecho === 'falha') console.error('[rotina inutilizacao] falha numa pendente (sem credencial no ambiente)')
+    if (desfecho === 'falha') console.error('[rotina inutilizacao] falha numa pendente (sem credencial no ambiente ou sem CNPJ gravado)')
     return desfecho
   } catch (e) {
     console.error(`[rotina inutilizacao] falha numa pendente (${e instanceof Error ? e.name : 'erro'})`)
@@ -22,7 +22,7 @@ const DEPENDENCIAS_DA_ROTINA: DependenciasDaRotina = { ...DEPENDENCIAS_CONSULTA,
 
 /**
  * Rotina de hora em hora (#67): a pendente que passou do reenvio do aviso da NG, de todos os grupos, uma
- * por vez, pela mesma consulta do clique e do aviso (credencial do grupo da linha). A linha com falha segue
+ * por vez, pela mesma consulta do clique e do aviso (credencial do CNPJ da linha). A linha com falha segue
  * pendente para a próxima hora e não para as outras. Esgotado o orçamento de tempo, as que faltam ficam adiadas.
  */
 export async function resolverPendentesSemAviso(agora: Date, deps: DependenciasDaRotina = DEPENDENCIAS_DA_ROTINA) {

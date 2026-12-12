@@ -14,7 +14,8 @@ import { liberadaParaGrupo, liberadaParaLoja } from '@/lib/liberacao-gradual'
 import { CHAVE_CANCELAR_VENDA_DEVOLVIDA } from '@/lib/liberacao-gradual-lista'
 import { MENSAGEM_LIBERACAO_DESLIGADA } from '@/lib/liberacao-gradual-regra'
 import { complementoDeConfiguracao, mudancasDaTela, podeReceberPermissaoNfSaida, recusaCamposFiscaisDoVendedor, recusaCorrecaoDoVendedor, recusaDoAnoDoVendedor, type BaseDaTela, type CadastroDaVenda, type RecusaDaVendaNf } from '@/lib/nf-saida-vendedor'
-import { configDaNotaExistente, configDaNotaPorCnpj } from '@/lib/notagateway/emissor-da-nota'
+import { configDaNotaExistente } from '@/lib/notagateway/emissor-da-nota'
+import { configDaNotaDoPapel } from '@/lib/notagateway/config-da-nota'
 import { lojaNoEscopo } from '@/lib/conta'
 import { vendasComCertificadoBateria } from '@/lib/queries/certificado-bateria'
 import { situacaoNfDaVenda } from '@/lib/assinatura/consulta'
@@ -28,7 +29,7 @@ import { formaPagamentoNfe, idExternoNfe, pendenciasDaVenda, tipoPessoa, type Pa
 import { escolherTentativa, gravarEnvio, registrarEnvio } from '@/lib/notagateway/tentativa'
 import { cancelarNfe, configNotaGatewayDoCnpj, consultarNfe, enviarNfe, ufDaEmpresa, CancelamentoRecusado, NfeRecusada, type NfeConsultada } from '@/lib/notagateway/client'
 import { podeConfigurarFiscal, podeOperarNfSaida } from './papeis-nf-saida'
-import { condicoesDeNfVivaDeProducao, filtroDeNfDaConta, grupoDaMesmaConta, notasDaVendaOnde } from '@/lib/notagateway/nf-viva'
+import { condicoesDeNfVivaDeProducao, filtroDeNfDaConta, notasDaVendaOnde, ultimaNfDaVenda } from '@/lib/notagateway/nf-viva'
 import { devolucoesDaNota, devolucoesDaTravaDaVenda } from '@/lib/notagateway/devolucao-banco'
 import { indiceDeUnicidade } from '@/lib/erro-pg'
 import { motivoDoErro } from '@/lib/erro-motivo'
@@ -419,9 +420,7 @@ const notasDaVenda = (vendaId: string, filtroDaConta?: SQL) => resumos(notasDaVe
  * que emite: se o emissor mudou entre duas tentativas, a edição da recusada não se perde (#628). NF de outra Conta fica de fora (#536).
  */
 async function payloadDaRecusa(vendaId: string, grupoId: string, ambiente: 'Homologacao' | 'Producao'): Promise<unknown> {
-  const [ultima] = await db.select({ status: notasFiscaisSaida.status, payload: notasFiscaisSaida.payload }).from(notasFiscaisSaida)
-    .where(and(eq(notasFiscaisSaida.vendaId, vendaId), grupoDaMesmaConta(notasFiscaisSaida.grupoId, grupoId), eq(notasFiscaisSaida.ambiente, ambiente)))
-    .orderBy(desc(notasFiscaisSaida.criadoEm)).limit(1)
+  const ultima = await ultimaNfDaVenda(db, { vendaId, grupoId, ambiente })
   return ultima && ehRecusada(ultima.status) ? ultima.payload : null
 }
 
@@ -924,7 +923,7 @@ async function carregarNota(notaId: string, usuario: Usuario) {
   if (!v) throw new RecusaUsuario(recusaSemVenda(r.vendaNumero))
   // A permissão vem antes da configuração: nota de outra loja responde como inexistente (#535).
   await exigirVendaDoVendedor(usuario, v, await grupoEmissorIdDaVenda(v.motoId, v.lojaId), 'Nota não encontrada', 'consultar')
-  const cfg = await configDaNotaPorCnpj(r.cnpjGrupoId, configNotaGatewayDoCnpj, complementoDeConfiguracao(podeConfigurarFiscal(usuario.papel)))
+  const cfg = await configDaNotaDoPapel(r.cnpjGrupoId, usuario.papel)
   return { r: { ...r, vendaId: v.id }, cfg, motoId: v.motoId }
 }
 
