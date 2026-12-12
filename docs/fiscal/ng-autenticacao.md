@@ -6,7 +6,7 @@
 
 ## O que a doc NÃO diz
 
-- **Formato do token** (tamanho, caracteres aceitos): a página diz só "string segura e única". O MOVA tira espaço e quebra de linha da cópia e aceita só caracteres visíveis (token de API em header de autenticação é ASCII sem espaço, token68 da RFC 7235); não exige tamanho. Decisão: #126. A página aponta o artigo "como obter sua API Key" (https://atendimento.notagateway.com.br/kb/pt-br/article/222600); na tela do MOVA o campo se chama "Token Basic".
+- **Formato do token** (tamanho, caracteres aceitos): a página diz só "string segura e única". O MOVA tira espaço e quebra de linha da variável `NOTAGATEWAY_TOKEN` e não confere o formato nem o tamanho (desde o #628 não há checagem ao salvar; token de API em header de autenticação é ASCII sem espaço, token68 da RFC 7235). Decisão: #126. A página aponta o artigo "como obter sua API Key" (https://atendimento.notagateway.com.br/kb/pt-br/article/222600); na tela do MOVA o campo se chama "Token Basic".
 
 ## Onde vive no MOVA
 
