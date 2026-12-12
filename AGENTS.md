@@ -80,7 +80,15 @@ Os demais requisitos continuam valendo para todos:
   - tem regra de negócio nova que o Cesar precisa validar;
   - toca fiscal, isolamento entre Contas, venda/caixa/estoque ou migração, onde errar custa caro;
   - mais de uma dupla vai trabalhar nela.
+- **Entrega com PRs dependentes:** registre a spec na issue-mãe antes de delegar e crie
+  uma issue filha por PR, com escopo, critérios de aceite verificáveis e dependências explícitas.
+  Agrupe as issues da entrega em um milestone, conforme o `CONTRIBUTING.md`. Cada PR cita
+  sua issue filha com `Refs #N`, deve ser pequena o bastante para revisar, testar e reverter,
+  e passa pela própria revisão. Se a necessidade de dividir surgir durante o trabalho, registre
+  o recorte e as dependências antes de continuar; não aumente o PR para encaixar tudo.
+  Um merge em `dev` não conclui a entrega-mãe: acompanhe o que já saiu em produção e o que falta.
 - Sem nenhum desses: a issue com checklist basta (bug, ajuste de tela, feature de 1 PR).
+  Uma entrega de uma issue só não precisa de milestone, salvo pedido de acompanhamento do Cesar.
 - Decisão tomada em conversa fora da spec (o que fica de fora, limite escolhido) vai como
   comentário na issue antes de delegar; senão some com o histórico do agente.
 - **Procure antes de escrever.** Antes de criar função, tipo, constante ou helper, busque no
