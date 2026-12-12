@@ -2,8 +2,7 @@ import { and, desc, eq } from 'drizzle-orm'
 import type { db } from '@/lib/db'
 import { motosFiscal, notasFiscaisSaida, vendas } from '@/lib/db/schema'
 import { normalizarCest } from '@/lib/nfe-fiscal'
-import { codigoRecusa, ehDenegada } from '@/lib/notagateway/status'
-import { escolherTentativa } from '@/lib/notagateway/tentativa'
+import { codigoRecusa, ehDenegada, reenviaMesmoNumero } from '@/lib/notagateway/status'
 import { grupoEmissorDaVenda } from '@/lib/notagateway/grupo-emissor'
 import { conferirCompradorDaVenda, gravarCompradorDaVenda, type CompradorVenda } from '@/lib/venda-comprador'
 import { vendaDoUsuarioParaNf } from '@/lib/venda-do-usuario'
@@ -58,8 +57,8 @@ export async function gravarCorrecaoDaNf(
     return
   }
 
-  const tentativa = await escolherTentativa(tx, { vendaId: venda.id, grupoId, cnpjGrupoId: emissor.cnpjGrupoId, numeroVenda: venda.numero, ambiente })
-  if (!tentativa.notaId || correcao.ieComprador) throw new RecusaUsuario('A última nota desta venda não está recusada: não há o que corrigir')
+  // A última NF da venda, de qualquer CNPJ: a correção grava o cadastro, e o próximo envio sai pelo CNPJ que emite (#628).
+  if (!ultima || !reenviaMesmoNumero(ultima) || correcao.ieComprador) throw new RecusaUsuario('A última nota desta venda não está recusada: não há o que corrigir')
 
   let ficha: { ncm: string; cest: string | null } | null = null
   if (correcao.moto) {

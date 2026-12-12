@@ -3,7 +3,7 @@
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
-import { cnpjIdDoGrupo, nomeDeTeste, semearContaBase, semearGrupo, semearLoja, semearUsuario } from '@/test/semear-conta'
+import { cnpjIdDoGrupo, nomeDeTeste, semearContaBase, semearGrupo, semearLoja, semearSegundoCnpj, semearUsuario } from '@/test/semear-conta'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -391,5 +391,16 @@ test('persona do admin_rede no grupo liberado corrige ali e não alcança outro 
     await gravarCorrecaoDaNf(tx, persona, noLiberado.motoId, 'Producao', CORRECAO)
     await assert.rejects(gravarCorrecaoDaNf(tx, persona, foraDoLiberado.motoId, 'Producao', CORRECAO), { message: 'Venda não encontrada' })
     assert.deepEqual([await corrigida(tx, noLiberado), await corrigida(tx, foraDoLiberado)], [GRAVADA, INTACTA])
+  })
+})
+
+test('NF recusada de A com a moto que emite pelo 2º CNPJ (B): a correção grava o cadastro, sem "não há o que corrigir" (#628 S41b)', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await semearConta(tx, 'A', '00000000628041')
+    const venda = await semearVenda(tx, a, 'CO628B', 'Negada')
+    const cnpjB = await semearSegundoCnpj(tx, a.grupoId)
+    await linhas(tx, sql`update motos set cnpj_entrada_id = ${cnpjB} where id = ${venda.motoId}`)
+    await gravarCorrecaoDaNf(tx, a.usuario, venda.motoId, 'Producao', CORRECAO)
+    assert.deepEqual(await corrigida(tx, venda), GRAVADA)
   })
 })
