@@ -228,7 +228,7 @@ async function montarEmissao(motoId: string, usuario: Usuario) {
   await exigirGrupo(usuario, emissor.grupoDaLojaId)
   const grupoId = emissor.grupoId
   // O que falta (A1, empresa na Nota Gateway) é dito antes de qualquer gravação, para o grupo próprio também (#535, critério 8; #553).
-  const faltas = await faltasParaEmitir(grupoId)
+  const faltas = await faltasParaEmitir(grupoId, emissor.cnpjGrupoId)
   if (faltas.length) {
     const complemento = complementoDeConfiguracao(podeConfigurarFiscal(usuario.papel))
     throw new RecusaUsuario(emissor.outroCnpj

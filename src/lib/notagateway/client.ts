@@ -27,8 +27,9 @@ export type ConfigNotaGateway = {
   ambiente: 'Homologacao' | 'Producao'
 }
 
-export async function configNotaGateway(grupoId: string, exec: Pick<typeof db, 'select'> = db): Promise<ConfigNotaGateway | null> {
-  const [cfg] = await exec.select().from(notagatewayConfig).where(eq(notagatewayConfig.grupoId, grupoId)).limit(1)
+type LinhaDaConfig = typeof notagatewayConfig.$inferSelect
+
+function configDaLinha(cfg: LinhaDaConfig | undefined): ConfigNotaGateway | null {
   if (!cfg || !credencialCompleta(cfg)) return null
   return {
     // Gravado antes da #126, o token pode ter vindo com quebra de linha da cópia.
@@ -36,6 +37,20 @@ export async function configNotaGateway(grupoId: string, exec: Pick<typeof db, '
     empresaId: cfg.empresaId!,
     ambiente: ambienteDaNg(cfg.ambiente),
   }
+}
+
+export async function configNotaGateway(grupoId: string, exec: Pick<typeof db, 'select'> = db): Promise<ConfigNotaGateway | null> {
+  const [cfg] = await exec.select().from(notagatewayConfig).where(eq(notagatewayConfig.grupoId, grupoId)).limit(1)
+  return configDaLinha(cfg)
+}
+
+/**
+ * Config do CNPJ que emite. O id tem de sair de registro lido no servidor (moto pelo join com a
+ * Conta, ou NF lida com o filtro da Conta), como o grupoId de configNotaGateway.
+ */
+export async function configNotaGatewayDoCnpj(cnpjGrupoId: string, exec: Pick<typeof db, 'select'> = db): Promise<ConfigNotaGateway | null> {
+  const [cfg] = await exec.select().from(notagatewayConfig).where(eq(notagatewayConfig.cnpjGrupoId, cnpjGrupoId)).limit(1)
+  return configDaLinha(cfg)
 }
 
 async function chamar(cfg: ConfigNotaGateway, method: 'GET' | 'POST' | 'DELETE', caminho: string, corpo?: unknown, signal?: AbortSignal) {

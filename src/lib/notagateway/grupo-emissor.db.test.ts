@@ -220,14 +220,27 @@ test('moto sem CNPJ de entrada em grupo de 2 CNPJs: o banco recusa a gravação 
 test('faltas para emitir: A1 vencido e sem empresa na Nota Gateway', async () => {
   await emTransacaoDesfeita(async tx => {
     const a = await semearConta(tx, 'A', true)
-    assert.deepEqual(await mod.faltasParaEmitir(a.g1.grupoId, tx), ['sem certificado A1 válido', 'sem empresa na Nota Gateway'])
+    assert.deepEqual(await mod.faltasParaEmitir(a.g1.grupoId, a.g1.cnpjId, tx), ['sem certificado A1 válido', 'sem empresa na Nota Gateway'])
     await linhas(tx, sql`insert into certificados_digitais (grupo_id, arquivo, senha, cnpj, titular, uf, valido_ate)
       values (${a.g1.grupoId}, 'x', 'x', '0', 'T', 'MG', now() - interval '1 day')`)
     await linhas(tx, sql`insert into notagateway_config (grupo_id, token) values (${a.g1.grupoId}, 'x')`)
-    assert.deepEqual(await mod.faltasParaEmitir(a.g1.grupoId, tx), ['sem certificado A1 válido', 'sem empresa na Nota Gateway'])
+    assert.deepEqual(await mod.faltasParaEmitir(a.g1.grupoId, a.g1.cnpjId, tx), ['sem certificado A1 válido', 'sem empresa na Nota Gateway'])
     await linhas(tx, sql`update certificados_digitais set valido_ate = now() + interval '30 days' where grupo_id = ${a.g1.grupoId}`)
     await linhas(tx, sql`update notagateway_config set empresa_id = 'e' where grupo_id = ${a.g1.grupoId}`)
-    assert.deepEqual(await mod.faltasParaEmitir(a.g1.grupoId, tx), [])
-    assert.deepEqual(await mod.faltasParaEmitir(a.g2.grupoId, tx), ['sem certificado A1 válido', 'sem empresa na Nota Gateway'], 'o pronto de um grupo não vale para outro')
+    assert.deepEqual(await mod.faltasParaEmitir(a.g1.grupoId, a.g1.cnpjId, tx), [])
+    assert.deepEqual(await mod.faltasParaEmitir(a.g2.grupoId, a.g2.cnpjId, tx), ['sem certificado A1 válido', 'sem empresa na Nota Gateway'], 'o pronto de um grupo não vale para outro')
+  })
+})
+
+test('faltas do CNPJ emissor: a config do 1º CNPJ do grupo não vale para o 2º', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const contaId = await semearContaVazia(tx, { prefixo: 'GE552', nome: 'FA' })
+    const g = await grupoComDoisCnpjs(tx, contaId, 'FA')
+    await linhas(tx, sql`insert into certificados_digitais (grupo_id, arquivo, senha, cnpj, titular, uf, valido_ate)
+      values (${g.grupoId}, 'x', 'x', '0', 'T', 'MG', now() + interval '30 days')`)
+    await linhas(tx, sql`insert into notagateway_config (grupo_id, token, empresa_id, cnpj_grupo_id)
+      values (${g.grupoId}, 'x', 'e', ${g.cnpj1})`)
+    assert.deepEqual(await mod.faltasParaEmitir(g.grupoId, g.cnpj1, tx), [])
+    assert.deepEqual(await mod.faltasParaEmitir(g.grupoId, g.cnpj2, tx), ['sem empresa na Nota Gateway'])
   })
 })

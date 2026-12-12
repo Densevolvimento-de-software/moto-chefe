@@ -3,6 +3,7 @@
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
+import { cnpjIdDoGrupo, semearSegundoCnpj } from '@/test/semear-conta'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -315,6 +316,63 @@ test('token já gravado com quebra de linha chega à NG normalizado', async () =
     // Token novo vazio reconfere a empresa com o token gravado: normalizado também.
     const ng = ngFalsa({}, { cnpjPorToken: { [TOKEN_NG]: '49366097000140' } })
     assert.deepEqual(await salvarCredencial(c.geral, { grupoId: c.grupo, token: '', empresaId: EMPRESA_126, ambiente: 'Homologacao' }, ng.deps, tx), { ok: true })
+    throw new Desfazer()
+  }), Desfazer)
+})
+
+const EMPRESA_SINTETICA = 'empresa-sintetica'
+
+test('configNotaGatewayDoCnpj: acha a config gravada no CNPJ do grupo', async () => {
+  const { cifrar } = await import('@/lib/cripto')
+  const { configNotaGatewayDoCnpj } = await import('@/lib/notagateway/client')
+  await assert.rejects(db.transaction(async tx => {
+    const c = await cenario(tx)
+    const cnpj1 = await cnpjIdDoGrupo(tx, c.grupo)
+    await tx.execute(sql`insert into notagateway_config (grupo_id, token, empresa_id, ambiente)
+      values (${c.grupo}, ${cifrar('credencial-sintetica')}, ${EMPRESA_SINTETICA}, 'Homologacao')`)
+    assert.equal((await configNotaGatewayDoCnpj(cnpj1, tx))?.empresaId, EMPRESA_SINTETICA)
+    throw new Desfazer()
+  }), Desfazer)
+})
+
+test('configNotaGatewayDoCnpj: o 2º CNPJ do grupo, sem config própria, não acha a config do 1º', async () => {
+  const { cifrar } = await import('@/lib/cripto')
+  const { configNotaGatewayDoCnpj } = await import('@/lib/notagateway/client')
+  await assert.rejects(db.transaction(async tx => {
+    const c = await cenario(tx)
+    const cnpj1 = await cnpjIdDoGrupo(tx, c.grupo)
+    const cnpj2 = await semearSegundoCnpj(tx, c.grupo)
+    await tx.execute(sql`insert into notagateway_config (grupo_id, token, empresa_id, ambiente, cnpj_grupo_id)
+      values (${c.grupo}, ${cifrar('credencial-sintetica')}, ${EMPRESA_SINTETICA}, 'Homologacao', ${cnpj1})`)
+    assert.equal((await configNotaGatewayDoCnpj(cnpj1, tx))?.empresaId, EMPRESA_SINTETICA)
+    assert.equal(await configNotaGatewayDoCnpj(cnpj2, tx), null)
+    throw new Desfazer()
+  }), Desfazer)
+})
+
+test('configNotaGatewayDoCnpj: CNPJ de outra Conta, sem config gravada, devolve null', async () => {
+  const { cifrar } = await import('@/lib/cripto')
+  const { configNotaGatewayDoCnpj } = await import('@/lib/notagateway/client')
+  await assert.rejects(db.transaction(async tx => {
+    const c = await cenario(tx)
+    await tx.execute(sql`insert into notagateway_config (grupo_id, token, empresa_id, ambiente)
+      values (${c.grupo}, ${cifrar('credencial-sintetica')}, ${EMPRESA_SINTETICA}, 'Homologacao')`)
+    assert.equal(await configNotaGatewayDoCnpj(await cnpjIdDoGrupo(tx, c.grupoB), tx), null)
+    throw new Desfazer()
+  }), Desfazer)
+})
+
+test('configNotaGatewayDoCnpj: config sem CNPJ gravado (grupo com 2 CNPJs no insert) devolve null; configNotaGateway do grupo acha', async () => {
+  const { cifrar } = await import('@/lib/cripto')
+  const { configNotaGateway, configNotaGatewayDoCnpj } = await import('@/lib/notagateway/client')
+  await assert.rejects(db.transaction(async tx => {
+    const c = await cenario(tx)
+    const cnpj1 = await cnpjIdDoGrupo(tx, c.grupo)
+    await semearSegundoCnpj(tx, c.grupo)
+    await tx.execute(sql`insert into notagateway_config (grupo_id, token, empresa_id, ambiente)
+      values (${c.grupo}, ${cifrar('credencial-sintetica')}, ${EMPRESA_SINTETICA}, 'Homologacao')`)
+    assert.equal(await configNotaGatewayDoCnpj(cnpj1, tx), null)
+    assert.equal((await configNotaGateway(c.grupo, tx))?.empresaId, EMPRESA_SINTETICA)
     throw new Desfazer()
   }), Desfazer)
 })
