@@ -3,7 +3,7 @@
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
-import { semearContaBase, semearUsuario } from '@/test/semear-conta'
+import { cnpjIdDoGrupo, semearContaBase, semearUsuario } from '@/test/semear-conta'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -43,7 +43,7 @@ async function semearConta(tx: Tx, nome: string, cnpj: string) {
   const vendId = await semearUsuario(tx, base, { papel: 'vendedor', rotulo: 'vend' })
   const [modelo] = await linhas(tx, sql`insert into modelos (marca, modelo, categoria, potencia_w, motor, velocidade_max)
     values ('M', ${'RE347' + nome}, 'autopropelido', '1000', 'hub', '32') returning id`)
-  return { grupoId: base.grupoId, lojaId: base.lojaId, vendId, modeloId: modelo.id as string }
+  return { grupoId: base.grupoId, cnpjGrupoId: await cnpjIdDoGrupo(tx, base.grupoId), lojaId: base.lojaId, vendId, modeloId: modelo.id as string }
 }
 
 async function semearVenda(tx: Tx, c: Awaited<ReturnType<typeof semearConta>>, chassi: string) {
@@ -78,7 +78,7 @@ test('recusa comum: o reenvio usa o mesmo id e atualiza a mesma linha; a recusa 
         enderecoEntrega: { cidade: '3170701', uf: 'MG' },
       },
     }
-    const notaId = await gravarEnvio(tx, escolha, { vendaId: venda.id, vendaNumero: venda.numero, grupoId: c.grupoId, ambiente: 'Producao', payload, emitidaPor: c.vendId })
+    const notaId = await gravarEnvio(tx, escolha, { vendaId: venda.id, vendaNumero: venda.numero, grupoId: c.grupoId, cnpjGrupoId: c.cnpjGrupoId, ambiente: 'Producao', payload, emitidaPor: c.vendId })
 
     const notas = await linhas(tx, sql`select id, status, motivo_status, payload, numero from notas_fiscais_saida where venda_id = ${venda.id}`)
     assert.equal(notas.length, 1)
@@ -101,7 +101,7 @@ test('reenvio de Negada sem log anterior (antes do deploy) registra o status e o
     const notaId = await semearNota(tx, venda, c.grupoId, 1, 'Negada', 'Nota Gateway recusou a nota: GEN002')
 
     const escolha = await escolherTentativa(tx, { vendaId: venda.id, grupoId: c.grupoId, numeroVenda: venda.numero, ambiente: 'Producao' })
-    await gravarEnvio(tx, escolha, { vendaId: venda.id, vendaNumero: venda.numero, grupoId: c.grupoId, ambiente: 'Producao', payload: {}, emitidaPor: c.vendId })
+    await gravarEnvio(tx, escolha, { vendaId: venda.id, vendaNumero: venda.numero, grupoId: c.grupoId, cnpjGrupoId: c.cnpjGrupoId, ambiente: 'Producao', payload: {}, emitidaPor: c.vendId })
 
     const log = await linhas(tx, sql`select detalhe from log_acoes where tipo = 'nf_emitida' and grupo_id = ${c.grupoId}`)
     assert.equal(log.length, 1)
@@ -130,7 +130,7 @@ test('denegada: a próxima tentativa sai com id novo, numa linha nova (#347)', a
 
     const escolha = await escolherTentativa(tx, { vendaId: venda.id, grupoId: c.grupoId, numeroVenda: venda.numero, ambiente: 'Producao' })
     assert.equal(escolha.idExterno, `mova-${venda.numero}-2`)
-    const notaId = await gravarEnvio(tx, escolha, { vendaId: venda.id, vendaNumero: venda.numero, grupoId: c.grupoId, ambiente: 'Producao', payload: {}, emitidaPor: c.vendId })
+    const notaId = await gravarEnvio(tx, escolha, { vendaId: venda.id, vendaNumero: venda.numero, grupoId: c.grupoId, cnpjGrupoId: c.cnpjGrupoId, ambiente: 'Producao', payload: {}, emitidaPor: c.vendId })
     assert.notEqual(notaId, denegada)
     const [antiga] = await linhas(tx, sql`select status, motivo_status from notas_fiscais_saida where id = ${denegada}`)
     assert.equal(antiga.status, 'Negada', 'a denegada fica como estava')
@@ -160,7 +160,7 @@ test('a Conta B não reenvia nem sobrescreve a nota recusada da Conta A (#347)',
     assert.equal(escolha.notaId, null)
     // Reenvio forjado com a nota da A e o grupo da B não grava nada.
     await assert.rejects(gravarEnvio(tx, { notaId: notaA, idExterno: `mova-${vendaA.numero}-1` },
-      { vendaId: vendaA.id, vendaNumero: vendaA.numero, grupoId: b.grupoId, ambiente: 'Producao', payload: { b: true }, emitidaPor: b.vendId }))
+      { vendaId: vendaA.id, vendaNumero: vendaA.numero, grupoId: b.grupoId, cnpjGrupoId: b.cnpjGrupoId, ambiente: 'Producao', payload: { b: true }, emitidaPor: b.vendId }))
     const [n] = await linhas(tx, sql`select grupo_id, status, payload from notas_fiscais_saida where id = ${notaA}`)
     assert.equal(n.grupo_id, a.grupoId)
     assert.equal(n.status, 'Negada')
@@ -174,7 +174,7 @@ test('primeira emissão: id com sufixo 1, numa linha nova em Enviando com o núm
     const venda = await semearVenda(tx, c, 'RE347P')
     const escolha = await escolherTentativa(tx, { vendaId: venda.id, grupoId: c.grupoId, numeroVenda: venda.numero, ambiente: 'Producao' })
     assert.deepEqual(escolha, { notaId: null, idExterno: `mova-${venda.numero}-1`, tentativa: 1 })
-    const notaId = await gravarEnvio(tx, escolha, { vendaId: venda.id, vendaNumero: venda.numero, grupoId: c.grupoId, ambiente: 'Producao', payload: { a: 1 }, emitidaPor: c.vendId })
+    const notaId = await gravarEnvio(tx, escolha, { vendaId: venda.id, vendaNumero: venda.numero, grupoId: c.grupoId, cnpjGrupoId: c.cnpjGrupoId, ambiente: 'Producao', payload: { a: 1 }, emitidaPor: c.vendId })
     const [n] = await linhas(tx, sql`select id_externo, status, venda_numero, grupo_id from notas_fiscais_saida where id = ${notaId}`)
     assert.deepEqual({ ...n }, { id_externo: `mova-${venda.numero}-1`, status: 'Enviando', venda_numero: venda.numero, grupo_id: c.grupoId })
   })

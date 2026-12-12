@@ -47,11 +47,11 @@ export async function escolherTentativa(
 export async function gravarEnvio(
   tx: Executor,
   tentativa: Tentativa,
-  v: { vendaId: string; vendaNumero: number; grupoId: string; ambiente: Ambiente; payload: unknown; emitidaPor: string },
+  v: { vendaId: string; vendaNumero: number; grupoId: string; cnpjGrupoId: string; ambiente: Ambiente; payload: unknown; emitidaPor: string },
 ): Promise<string> {
   if (!tentativa.notaId) {
     const [nova] = await tx.insert(notasFiscaisSaida).values({
-      vendaId: v.vendaId, vendaNumero: v.vendaNumero, grupoId: v.grupoId, idExterno: tentativa.idExterno, ambiente: v.ambiente,
+      vendaId: v.vendaId, vendaNumero: v.vendaNumero, grupoId: v.grupoId, cnpjGrupoId: v.cnpjGrupoId, idExterno: tentativa.idExterno, ambiente: v.ambiente,
       status: 'Enviando', payload: v.payload, emitidaPor: v.emitidaPor,
     }).returning({ id: notasFiscaisSaida.id })
     return nova.id
@@ -61,6 +61,7 @@ export async function gravarEnvio(
     eq(notasFiscaisSaida.idExterno, tentativa.idExterno),
     eq(notasFiscaisSaida.vendaId, v.vendaId),
     eq(notasFiscaisSaida.grupoId, v.grupoId),
+    eq(notasFiscaisSaida.cnpjGrupoId, v.cnpjGrupoId),
     eq(notasFiscaisSaida.status, 'Negada'),
   )
   const [anterior] = await tx.select({ numero: notasFiscaisSaida.numero, status: notasFiscaisSaida.status, motivoStatus: notasFiscaisSaida.motivoStatus })
