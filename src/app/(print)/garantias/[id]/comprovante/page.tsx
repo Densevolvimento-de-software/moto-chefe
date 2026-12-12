@@ -118,7 +118,7 @@ export default async function ComprovanteGarantiaPage({ params }: { params: Prom
           <img src="/motochefe-logo.png" alt="MotoChefe" style={{ height: 44, width: 'auto' }} />
           <div>
             <p style={{ fontWeight: 700 }}>{razao}</p>
-            <p style={{ fontSize: 10, color: 'var(--muted-foreground)' }}>CNPJ {formatarCpfCnpj(empresa?.cnpj)}</p>
+            {empresa?.cnpj && <p style={{ fontSize: 10, color: 'var(--muted-foreground)' }}>CNPJ {formatarCpfCnpj(empresa.cnpj)}</p>}
             <p style={{ fontSize: 10, color: 'var(--muted-foreground)' }}>
               {g.lojaNome} — {g.lojaEndereco}, {g.lojaCidade}
             </p>

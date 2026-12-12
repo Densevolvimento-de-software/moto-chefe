@@ -73,3 +73,13 @@ test('loja de 2 CNPJs marcada com outro grupo: sai a empresa do CNPJ da loja, n�
   assert.ok(html.includes(formatarCpfCnpj(s.cnpjA)))
   assert.equal(html.includes('MARCA PEC'), false)
 })
+
+test('loja CD, sem CNPJ: o cabeçalho do recibo sai sem a linha de CNPJ, nunca com "CNPJ " vazio', async () => {
+  const base = await pagina.conta(randomUUID().slice(0, 8), cnpjDeTeste())
+  const cdId = await idDoInsert(pagina.db(), sql`insert into lojas (nome, cidade, endereco, grupo_id, tipo)
+    values (${`CD ${base.nome}`}, 'C', 'R', ${base.grupoId}, 'cd') returning id`)
+  const vendedorId = await semearUsuario(pagina.db(), base, { papel: 'aux_adm', rotulo: 'vend' })
+  const html = await renderizar({ ...base, lojaId: cdId }, await vendaDePecas(cdId, vendedorId))
+  assert.ok(html.includes(`${base.prefixo} ${base.nome}`), 'a razão cai no nome do grupo')
+  assert.equal(/CNPJ\s*<\/p>/.test(html), false)
+})
