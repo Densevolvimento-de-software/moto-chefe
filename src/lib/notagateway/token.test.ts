@@ -37,11 +37,19 @@ test('ao ler a variável, não escreve o valor dela no console', () => {
   assert.ok(escritos.every(linha => !linha.includes(VALOR)))
 })
 
-test('sem a variável ou com ela vazia, lança a frase de configuração do servidor', () => {
+test('sem a variável ou com ela vazia, lança a frase de configuração do servidor e loga só o nome dela', () => {
   for (const valor of [undefined, '  \n ']) {
-    assert.throws(
-      () => comVariavel(valor, tokenDaNotaGateway),
-      (e: unknown) => e instanceof RecusaUsuario && e.message === FRASE_SERVIDOR_INCOMPLETO,
-    )
+    const escritos: string[] = []
+    const original = console.error
+    console.error = (...args: unknown[]) => { escritos.push(args.map(String).join(' ')) }
+    try {
+      assert.throws(
+        () => comVariavel(valor, tokenDaNotaGateway),
+        (e: unknown) => e instanceof RecusaUsuario && e.message === FRASE_SERVIDOR_INCOMPLETO,
+      )
+    } finally {
+      console.error = original
+    }
+    assert.deepEqual(escritos, ['[notagateway] NOTAGATEWAY_TOKEN ausente ou vazia'])
   }
 })

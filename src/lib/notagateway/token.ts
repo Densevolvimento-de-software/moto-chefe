@@ -6,6 +6,10 @@ export const FRASE_SERVIDOR_INCOMPLETO = 'Não deu para falar com a Nota Gateway
 /** Lida na chamada, nunca no import: build e testes não podem depender da variável. */
 export function tokenDaNotaGateway(): string {
   const token = normalizarToken(process.env.NOTAGATEWAY_TOKEN)
-  if (!token) throw new RecusaUsuario(FRASE_SERVIDOR_INCOMPLETO)
+  if (!token) {
+    // Sem o log, a equipe só saberia pela frase que o cliente vê na tela.
+    console.error('[notagateway] NOTAGATEWAY_TOKEN ausente ou vazia')
+    throw new RecusaUsuario(FRASE_SERVIDOR_INCOMPLETO)
+  }
   return token
 }
