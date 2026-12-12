@@ -1030,10 +1030,6 @@ test('consulta (clique) de linha já resolvida: devolve o gravado sem ir à NG',
   })
 })
 
-// Rotina de hora em hora (#67): a pendente que passou das 4 h de reenvio do aviso, de todos os grupos.
-type RespostaDaNg = Awaited<ReturnType<Consultar>>
-
-/** NG trocada que responde por id externo (Error = NG fora); as chamadas ficam como na ngQueResponde. */
 test('consulta (clique) de linha pendente sem CNPJ gravado: devolve a frase de sem CNPJ e não vai à NG, mesmo com credencial', async () => {
   await emTransacaoDesfeita(async tx => {
     const a = await semearConta(tx, 'A', cnpjDeTeste())
@@ -1051,6 +1047,10 @@ test('consulta (clique) de linha pendente sem CNPJ gravado: devolve a frase de s
   })
 })
 
+// Rotina de hora em hora (#67): a pendente que passou das 4 h de reenvio do aviso, de todos os grupos.
+type RespostaDaNg = Awaited<ReturnType<Consultar>>
+
+/** NG trocada que responde por id externo (Error = NG fora); as chamadas ficam como na ngQueResponde. */
 function ngPorId(respostas: Record<string, RespostaDaNg | Error>) {
   const ng = ngQueResponde(null)
   const consultar: Consultar = async (cfg, idExterno) => {
