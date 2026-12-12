@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
 import { cnpjDeTeste, cnpjDoId, cnpjIdDoGrupo, semearGrupo, semearSegundoCnpj } from '@/test/semear-conta'
 import type { CredencialPayload } from '@/lib/notagateway/credencial'
+import { FRASE_CNPJ_NAO_ENCONTRADO } from '@/lib/grupo-cnpj'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -439,7 +440,7 @@ test('admin_geral com CNPJ de outra Conta: "CNPJ não encontrado neste grupo.", 
     const antes = await linhaDaConfig(tx, c.grupoB)
     const ng = ngFalsa({ [EMPRESA]: '49366097000140' })
     const r = await salvarCredencial(c.geral, { ...payload(c.grupo), empresaId: EMPRESA, cnpjGrupoId: cnpjDeB }, ng.deps, tx)
-    assert.deepEqual(r, { ok: false, erro: modCredencial.FRASE_CNPJ_NAO_ENCONTRADO })
+    assert.deepEqual(r, { ok: false, erro: FRASE_CNPJ_NAO_ENCONTRADO })
     assert.deepEqual(await linhaDaConfig(tx, c.grupoB), antes)
     assert.deepEqual(ng.chamadas, [])
     throw new Desfazer()
@@ -505,7 +506,7 @@ test('CNPJ de outro grupo da mesma Conta: "CNPJ não encontrado neste grupo.", s
     const antes = await linhaDaConfig(tx, irmao.grupoId)
     const ng = ngFalsa({ [EMPRESA]: '49366097000140' })
     const r = await salvarCredencial(c.geral, { ...payload(c.grupo), empresaId: EMPRESA, cnpjGrupoId: cnpjDoIrmao }, ng.deps, tx)
-    assert.deepEqual(r, { ok: false, erro: modCredencial.FRASE_CNPJ_NAO_ENCONTRADO })
+    assert.deepEqual(r, { ok: false, erro: FRASE_CNPJ_NAO_ENCONTRADO })
     assert.equal(await configDoGrupo(tx, c.grupo), null)
     assert.deepEqual(await linhaDaConfig(tx, irmao.grupoId), antes)
     assert.deepEqual(ng.chamadas, [])
@@ -518,7 +519,7 @@ test('cnpjGrupoId que não é uuid: "CNPJ não encontrado neste grupo.", sem gra
     const c = await cenario(tx)
     const ng = ngFalsa({ [EMPRESA]: '49366097000140' })
     const r = await salvarCredencial(c.geral, { ...payload(c.grupo), empresaId: EMPRESA, cnpjGrupoId: 'nao-e-uuid' }, ng.deps, tx)
-    assert.deepEqual(r, { ok: false, erro: modCredencial.FRASE_CNPJ_NAO_ENCONTRADO })
+    assert.deepEqual(r, { ok: false, erro: FRASE_CNPJ_NAO_ENCONTRADO })
     assert.equal(await configDoGrupo(tx, c.grupo), null)
     assert.deepEqual(ng.chamadas, [])
     throw new Desfazer()

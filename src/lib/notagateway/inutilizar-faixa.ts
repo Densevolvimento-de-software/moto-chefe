@@ -8,8 +8,7 @@ import { devolucoesDoCnpj } from './devolucao-banco'
 import { pedirInutilizacao, serieEUfDaEmpresaNaNg, type ConfigNotaGateway } from './client'
 import { conflitosDaFaixa, ERRO_SEM_CONFIGURACAO, FAIXAS_NO_HISTORICO, ufPermiteInutilizacao, validarFaixaInutilizacao, type FaixaInutilizacao } from './inutilizacao'
 import { configDoAmbiente, enviarPedido, grupoVisivel, lerConfigDoAmbiente, type DependenciasInutilizacao, type PedidoInutilizacao, type Resultado, type UsuarioInutilizacao } from './inutilizar'
-import { cnpjsDoGrupo } from '@/lib/grupo'
-import { unicoOuNada } from '@/lib/grupo-cnpj'
+import { cnpjDoGrupoEscolhido } from '@/lib/grupo'
 
 // Mesma frase para grupo de outra Conta, grupo inexistente e papel sem permissão: não revela que o grupo existe.
 const NAO_ENCONTRADO = 'Grupo não encontrado'
@@ -66,10 +65,9 @@ type ConfigDaFaixa = { cfg: ConfigNotaGateway; cnpjGrupoId: string; serie: strin
 async function cnpjDaFaixa(exec: DependenciasFaixa['exec'], grupoId: string): Promise<Resultado<{ cnpjGrupoId: string }>> {
   const [grupo] = await exec.select({ contaId: grupos.contaId }).from(grupos).where(eq(grupos.id, grupoId)).limit(1)
   if (!grupo) return { ok: false, erro: NAO_ENCONTRADO }
-  const cnpjs = await cnpjsDoGrupo(grupo.contaId, grupoId, exec)
-  const unico = unicoOuNada(cnpjs)
-  if (!unico) return { ok: false, erro: cnpjs.length === 0 ? ERRO_SEM_CONFIGURACAO : ERRO_MAIS_DE_UM_CNPJ }
-  return { ok: true, cnpjGrupoId: unico.id }
+  const escolhido = await cnpjDoGrupoEscolhido(grupo.contaId, grupoId, undefined, exec)
+  if (!escolhido.ok) return { ok: false, erro: { fora: NAO_ENCONTRADO, nenhum: ERRO_SEM_CONFIGURACAO, varios: ERRO_MAIS_DE_UM_CNPJ }[escolhido.motivo] }
+  return { ok: true, cnpjGrupoId: escolhido.cnpj.id }
 }
 
 /** O que todo passo da faixa precisa do servidor: grupo visível, CNPJ único, credencial do ambiente, série e UF da NG. */

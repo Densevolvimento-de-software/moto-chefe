@@ -313,6 +313,18 @@ export async function cnpjsDoGrupo(contaId: string, grupoId: string, exec: Leito
     .where(and(eq(grupos.id, grupoId), eq(grupos.contaId, contaId)))
 }
 
+// O CNPJ que o pedido escolheu, ou o único do grupo. Sem pedido e com 2 ou mais, não adivinha.
+export async function cnpjDoGrupoEscolhido(contaId: string, grupoId: string, cnpjGrupoId: string | undefined, exec: Leitor = db) {
+  const cnpjs = await cnpjsDoGrupo(contaId, grupoId, exec)
+  if (cnpjGrupoId !== undefined) {
+    const escolhido = cnpjs.find(c => c.id === cnpjGrupoId)
+    return escolhido ? { ok: true as const, cnpj: escolhido } : { ok: false as const, motivo: 'fora' as const }
+  }
+  if (cnpjs.length > 1) return { ok: false as const, motivo: 'varios' as const }
+  const unico = unicoOuNada(cnpjs)
+  return unico ? { ok: true as const, cnpj: unico } : { ok: false as const, motivo: 'nenhum' as const }
+}
+
 // Grupo e linha do CNPJ da loja, para gravar a moto no CNPJ que a comprou (ADR-0026). Loja de outra Conta,
 // CD (sem CNPJ) e loja inexistente devolvem nada.
 export async function cnpjGrupoDaLoja(contaId: string, lojaId: string, exec: Leitor = db) {
