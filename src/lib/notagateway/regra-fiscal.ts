@@ -7,7 +7,7 @@ import { ehUuid } from '@/lib/uuid'
 import { podeConfigurarFiscal } from '@/app/(dashboard)/vendas/papeis-nf-saida'
 
 /**
- * Regra de saída do grupo: o que a NOSSA nota leva e não vem do XML de entrada. A do Sul de Minas
+ * Regra de saída de cada CNPJ do grupo: o que a NOSSA nota leva e não vem do XML de entrada. A do Sul de Minas
  * nasceu das ~200 notas já aceitas pela SEFAZ; a de um lojista novo começa vazia e quem preenche é o
  * contador dele.
  */

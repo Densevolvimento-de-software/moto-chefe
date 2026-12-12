@@ -9,7 +9,7 @@ import { cnpjDaEmpresaNaNg, configNotaGateway, dadosDaEmpresaNaNg } from '@/lib/
 import { vincularLogoNaNg } from '@/lib/notagateway/logo-ng'
 
 /**
- * Configuração fiscal por grupo. Cada grupo é um CNPJ com contabilidade
+ * Configuração fiscal por CNPJ do grupo. Cada CNPJ tem contabilidade
  * própria, e o MOVA vai ser vendido para outros lojistas — então nada aqui é
  * global, nem a credencial nem a regra de saída.
  */
