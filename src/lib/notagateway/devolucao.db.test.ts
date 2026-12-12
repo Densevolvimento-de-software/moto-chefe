@@ -6,6 +6,7 @@ import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
 import { semearContaBase, semearUsuario } from '@/test/semear-conta'
 import { filtroDeNfDaConta } from '@/lib/notagateway/nf-viva'
+import { RecusaUsuario } from '@/lib/resultado-action'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -156,6 +157,16 @@ async function semearParaDevolver(tx: Tx, nome: string, cnpj: string, chassi: st
 }
 
 const devolucaoPorId = async (tx: Tx, id: string) => (await linhas(tx, sql`select * from notas_fiscais_devolucao where id = ${id}`))[0]
+
+test('original sem CNPJ gravado: gravarDevolucao recusa com a frase de NF sem CNPJ e não grava linha (#628 D5)', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const { nota, entrada } = await semearParaDevolver(tx, 'N', '00000000230021', 'NFDEVSEMCNPJ')
+    await tx.execute(sql`update notas_fiscais_saida set cnpj_grupo_id = null where id = ${nota}`)
+    await assert.rejects(bd.gravarDevolucao(tx, entrada()), (e: unknown) => e instanceof RecusaUsuario && e.message === 'Esta nota está sem o CNPJ gravado. Avise a equipe do MOVA.')
+    const [r] = await linhas(tx, sql`select count(*)::int as n from notas_fiscais_devolucao where nota_original_id = ${nota}`)
+    assert.equal(r.n, 0)
+  })
+})
 
 test('segunda devolução viva é barrada', async () => {
   await emTransacaoDesfeita(async tx => {
