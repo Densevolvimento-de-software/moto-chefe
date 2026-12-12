@@ -392,7 +392,10 @@ export const notasFiscaisSaida = pgTable('notas_fiscais_saida', {
   cancelamentoProtocolo: text('cancelamento_protocolo'),
   /** Contador que pediu à SEFAZ a liberação do cancelamento extemporâneo (#176). */
   cancelamentoContador: text('cancelamento_contador'),
-})
+  cnpjGrupoId: uuid('cnpj_grupo_id'),
+}, t => [
+  foreignKey({ name: 'notas_fiscais_saida_cnpj_grupo_fkey', columns: [t.cnpjGrupoId, t.grupoId], foreignColumns: [cnpjsGrupo.id, cnpjsGrupo.grupoId] }),
+])
 
 // NF de devolução (migração 0230): devolve ao cliente uma NF de saída autorizada. Tabela própria: reusar
 // notas_fiscais_saida afrouxaria a nota única por venda. Uma viva por nota original e ambiente (índice parcial).
@@ -424,7 +427,10 @@ export const notasFiscaisDevolucao = pgTable('notas_fiscais_devolucao', {
   emitidaPor:     uuid('emitida_por').references(() => usuarios.id),
   criadoEm:       timestamp('criado_em', { withTimezone: true }).notNull().defaultNow(),
   atualizadoEm:   timestamp('atualizado_em', { withTimezone: true }).notNull().defaultNow(),
-})
+  cnpjGrupoId:    uuid('cnpj_grupo_id'),
+}, t => [
+  foreignKey({ name: 'notas_fiscais_devolucao_cnpj_grupo_fkey', columns: [t.cnpjGrupoId, t.grupoId], foreignColumns: [cnpjsGrupo.id, cnpjsGrupo.grupoId] }),
+])
 
 // Cartas de correção da NF de saída (#187). Recusada fica como histórico e libera o número.
 export const notasFiscaisSaidaCartas = pgTable('notas_fiscais_saida_cartas', {
@@ -443,7 +449,10 @@ export const notasFiscaisSaidaCartas = pgTable('notas_fiscais_saida_cartas', {
   emitidaPor:   uuid('emitida_por').references(() => usuarios.id),
   criadoEm:     timestamp('criado_em', { withTimezone: true }).notNull().defaultNow(),
   atualizadoEm: timestamp('atualizado_em', { withTimezone: true }).notNull().defaultNow(),
-})
+  cnpjGrupoId:  uuid('cnpj_grupo_id'),
+}, t => [
+  foreignKey({ name: 'notas_fiscais_saida_cartas_cnpj_grupo_fkey', columns: [t.cnpjGrupoId, t.grupoId], foreignColumns: [cnpjsGrupo.id, cnpjsGrupo.grupoId] }),
+])
 
 // Inutilização do número de NF rejeitada que não vai ser reenviada (#504). Negada fica como histórico.
 export const notasFiscaisSaidaInutilizacoes = pgTable('notas_fiscais_saida_inutilizacoes', {
@@ -465,7 +474,10 @@ export const notasFiscaisSaidaInutilizacoes = pgTable('notas_fiscais_saida_inuti
   pedidaPor:     uuid('pedida_por').references(() => usuarios.id),
   criadoEm:      timestamp('criado_em', { withTimezone: true }).notNull().defaultNow(),
   atualizadoEm:  timestamp('atualizado_em', { withTimezone: true }).notNull().defaultNow(),
-})
+  cnpjGrupoId:   uuid('cnpj_grupo_id'),
+}, t => [
+  foreignKey({ name: 'notas_fiscais_saida_inutilizacoes_cnpj_grupo_fkey', columns: [t.cnpjGrupoId, t.grupoId], foreignColumns: [cnpjsGrupo.id, cnpjsGrupo.grupoId] }),
+])
 
 // Acervo das NF-e de saída do Bling no Storage (bucket nfe-bling, migração
 // 0116). O botão DANFE de venda antiga lê daqui, não do Bling.
@@ -514,7 +526,10 @@ export const notagatewayConfig = pgTable('notagateway_config', {
   logoEnviadaEm:        timestamp('logo_enviada_em', { withTimezone: true }),
   logoEnviadaPor:       uuid('logo_enviada_por').references(() => usuarios.id, { onDelete: 'set null' }),
   siteDanfe:            text('site_danfe'),
-})
+  cnpjGrupoId:          uuid('cnpj_grupo_id'),
+}, t => [
+  foreignKey({ name: 'notagateway_config_cnpj_grupo_fkey', columns: [t.cnpjGrupoId, t.grupoId], foreignColumns: [cnpjsGrupo.id, cnpjsGrupo.grupoId] }),
+])
 
 // ─── regras_fiscais_saida (o que a NOSSA nota leva, por grupo) ──────────
 // Nao vem do XML de entrada: 5405 e CFOP de entrada e a saida tem o seu. A do
@@ -543,7 +558,10 @@ export const regrasFiscaisSaida = pgTable('regras_fiscais_saida', {
   /** #439: informações adicionais com a revisão "o que acontecer primeiro" e o ano da moto. Desligado por padrão. */
   nfAnoRevisao:             boolean('nf_ano_revisao').notNull().default(false),
   atualizadoEm:             timestamp('atualizado_em', { withTimezone: true }).notNull().defaultNow(),
-})
+  cnpjGrupoId:              uuid('cnpj_grupo_id'),
+}, t => [
+  foreignKey({ name: 'regras_fiscais_saida_cnpj_grupo_fkey', columns: [t.cnpjGrupoId, t.grupoId], foreignColumns: [cnpjsGrupo.id, cnpjsGrupo.grupoId] }),
+])
 
 // ─── motos_fiscal (ficha fiscal da moto, copiada da NF-e de entrada) ─────────
 // A ficha e da MOTO, nao do modelo: o mesmo X12 vem da LAIOUNS como CEST
@@ -2065,7 +2083,10 @@ export const certificadosDigitais = pgTable('certificados_digitais', {
   uf:        text('uf').notNull(),
   validoAte: timestamp('valido_ate', { withTimezone: true }).notNull(),
   criadoEm:  timestamp('criado_em', { withTimezone: true }).notNull().defaultNow(),
-})
+  cnpjGrupoId: uuid('cnpj_grupo_id'),
+}, t => [
+  foreignKey({ name: 'certificados_digitais_cnpj_grupo_fkey', columns: [t.cnpjGrupoId, t.grupoId], foreignColumns: [cnpjsGrupo.id, cnpjsGrupo.grupoId] }),
+])
 
 
 // ─── nfe_recebidas / nfe_dfe_sync ────────────────────────────────────────────
