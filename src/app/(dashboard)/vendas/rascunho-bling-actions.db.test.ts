@@ -1,6 +1,6 @@
 // Teste de banco: criar e atualizar o rascunho da NF no Bling. Prova o que volta à tela e o que vai ao log: a resposta
-// crua do Bling e o SQL do banco não aparecem, e as frases do app aparecem. Só o fetch do Bling e a sessão são
-// simulados; o banco e src/lib/bling.ts rodam de verdade.
+// crua do Bling (corpo de erro, HTML, renovação do token) não aparece em nenhum dos dois, e as frases do app aparecem.
+// Só o fetch do Bling e a sessão são simulados; o banco e src/lib/bling.ts rodam de verdade.
 import { after, afterEach, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -81,14 +81,17 @@ async function prepararVenda(c: Cenario, modo: Modo, { liberada = true } = {}) {
     .where(eq(vendas.id, c.vendaId))
 }
 
-/** Bling conectado no grupo com token que não precisa de renovação; `comCredenciais` põe Client ID e Secret do grupo. */
-async function conectarBling(base: Base, comCredenciais = true) {
+/**
+ * Bling conectado no grupo. Por padrão o token não precisa de renovação; `expirado` põe o token vencido, e aí a
+ * ação tem que renová-lo antes de chamar a API. `comCredenciais` põe Client ID e Secret do grupo.
+ */
+async function conectarBling(base: Base, comCredenciais = true, expirado = false) {
   if (comCredenciais) {
     await db.update(grupos).set({ blingClientId: 'cliente-769', blingClientSecret: 'segredo-769' }).where(eq(grupos.id, base.grupoId))
   }
   await db.insert(blingConfig).values({
     grupoId: base.grupoId, accessToken: 'acesso-769', refreshToken: 'renovacao-769',
-    expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+    expiresAt: new Date(Date.now() + (expirado ? -60_000 : 60 * 60 * 1000)),
   })
 }
 
@@ -99,15 +102,21 @@ const blingIdNoBanco = async (vendaId: string) =>
 type Chamada = { metodo: string; caminho: string; corpo: unknown }
 
 /**
- * Fronteira do Bling: o fetch de api.bling.com.br. A escrita do rascunho devolve `escrita`; vendedores e a leitura
- * do rascunho têm resposta padrão. Outro host ou rota não prevista falha o teste.
+ * Fronteira do Bling: o fetch de api.bling.com.br e o endpoint de token. A escrita do rascunho devolve `escrita`;
+ * vendedores e a leitura do rascunho têm resposta padrão; `token` responde a renovação do token, se o teste precisar.
+ * Outro host ou rota não prevista falha o teste.
  */
-function bling(modo: Modo, escrita: () => Response): Chamada[] {
+function bling(modo: Modo, escrita: () => Response, token?: () => Response): Chamada[] {
   const chamadas: Chamada[] = []
   mock.method(globalThis, 'fetch', async (entrada: string | URL | Request, init?: RequestInit) => {
     const endereco = new URL(String(entrada))
-    if (endereco.hostname !== 'api.bling.com.br') throw new Error(`host não previsto no teste: ${endereco.hostname}`)
     const metodo = init?.method ?? 'GET'
+    if (endereco.hostname === 'www.bling.com.br' && endereco.pathname === '/Api/v3/oauth/token') {
+      chamadas.push({ metodo, caminho: '/oauth/token', corpo: undefined })
+      if (!token) throw new Error('renovação de token não prevista neste teste')
+      return token()
+    }
+    if (endereco.hostname !== 'api.bling.com.br') throw new Error(`host não previsto no teste: ${endereco.hostname}`)
     const caminho = endereco.pathname.replace('/Api/v3', '') + endereco.search
     chamadas.push({ metodo, caminho, corpo: init?.body ? JSON.parse(String(init.body)) : undefined })
     if (metodo === 'GET' && caminho.startsWith('/vendedores')) return Response.json({ data: [] })
@@ -123,7 +132,7 @@ const erroDoBling = (status: number, corpo: string, tipo = 'application/json') =
   new Response(corpo, { status, headers: { 'content-type': tipo } })
 
 for (const modo of MODOS) {
-  test(`${modo} E1: id de moto que não é UUID responde a frase de não encontrada, sem o erro do banco com o SQL`, async () => {
+  test(`${modo} E1: id de moto que não é UUID responde só a frase de não encontrada, e nada é enviado ao Bling`, async () => {
     const c = await cenario('RASC769E1')
     operador(c)
     await prepararVenda(c, modo)
@@ -195,6 +204,15 @@ for (const modo of MODOS) {
     await conectarBling(c.base)
     bling(modo, () => erroDoBling(400, JSON.stringify({ error: { fields: [{ msg: 'MARCADOR-4' }] } })))
     assert.equal(erroDe(await acao(modo, c.motoId)), 'MARCADOR-4')
+  })
+
+  test(`${modo} T4b: Bling recusa um campo de validação sem mensagem: a tela recebe a frase genérica, não uma frase vazia`, async () => {
+    const c = await cenario('RASC769T4B')
+    operador(c)
+    await prepararVenda(c, modo)
+    await conectarBling(c.base)
+    bling(modo, () => erroDoBling(400, JSON.stringify({ error: { fields: [{}] } })))
+    assert.equal(erroDe(await acao(modo, c.motoId)), GENERICA)
   })
 
   test(`${modo} G3: Bling não conectado: a frase de conexão, e nada é enviado`, async () => {
@@ -284,6 +302,20 @@ test('criar T5: Bling devolve criação sem id: a frase genérica, e a venda nã
   bling('criar', () => Response.json({ data: {} }))
   assert.equal(erroDe(await acoes.criarRascunhoBlingAction(c.motoId)), GENERICA)
   assert.equal(await blingIdNoBanco(c.vendaId), null)
+})
+
+test('criar T6: o token vencido e a renovação recusada: a tela recebe a frase genérica, o log não leva o corpo, e a API do Bling não é chamada', async () => {
+  const c = await cenario('RASC769T6')
+  operador(c)
+  await prepararVenda(c, 'criar')
+  await conectarBling(c.base, true, true)
+  const chamadas = bling('criar', criada, () => erroDoBling(400, JSON.stringify({ error: 'invalid_grant', detalhe: 'MARCADOR-TOKEN' })))
+  const erros = capturarErros()
+  assert.equal(erroDe(await acoes.criarRascunhoBlingAction(c.motoId)), GENERICA)
+  assert.equal(foiAoLog(erros, '[rascunho-bling]'), true)
+  assert.equal(foiAoLog(erros, 'MARCADOR-TOKEN'), false)
+  assert.equal(chamadas.some(x => x.caminho === '/oauth/token'), true)
+  assert.equal(chamadas.filter(x => x.caminho !== '/oauth/token').length, 0)
 })
 
 test('criar G1: CPF vazio na venda: a frase de CPF, e nada é enviado', async () => {

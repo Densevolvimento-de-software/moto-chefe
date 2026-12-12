@@ -205,6 +205,7 @@ export async function efetivarVendaAction(...a: Parameters<typeof efetivarVenda>
 }
 
 const MENSAGEM_SEM_PERMISSAO_EFETIVAR = 'Sem permissão para efetivar venda'
+const MENSAGEM_SEM_VENDA_PENDENTE_NF = 'Nenhuma venda pendente de NF encontrada'
 
 async function efetivarVenda(
   pedidoId: string,
@@ -620,8 +621,8 @@ export async function criarRascunhoBlingAction(motoId: string): Promise<{ ok: tr
   if (!['admin_geral', 'admin_socio', 'aux_adm'].includes(usuario.papel)) {
     return { ok: false, error: 'Sem permissão para emitir NF' }
   }
-  // Id que não é UUID daria o erro do banco com o SQL na consulta; responde como moto sem venda pendente.
-  if (!ehUuid(motoId)) return { ok: false, error: 'Nenhuma venda pendente de NF encontrada' }
+  // Id que não é UUID é recusado antes da consulta, como nas ações da carta de correção.
+  if (!ehUuid(motoId)) return { ok: false, error: MENSAGEM_SEM_VENDA_PENDENTE_NF }
 
   const [venda] = await db
     .select({
@@ -648,7 +649,7 @@ export async function criarRascunhoBlingAction(motoId: string): Promise<{ ok: tr
     .orderBy(desc(vendas.dataVenda))
     .limit(1)
 
-  if (!venda || !(await podeAbrirRegistroDaLoja(usuario, venda.lojaId))) return { ok: false, error: 'Nenhuma venda pendente de NF encontrada' }
+  if (!venda || !(await podeAbrirRegistroDaLoja(usuario, venda.lojaId))) return { ok: false, error: MENSAGEM_SEM_VENDA_PENDENTE_NF }
 
   // Trava: sem contrato assinado, nem rascunho no Bling.
   const bloqueioNf = motivoBloqueioNf(await situacaoNfDaVenda(venda.id))
@@ -753,7 +754,7 @@ export async function atualizarRascunhoBlingAction(motoId: string): Promise<{ ok
   if (!['admin_geral', 'admin_socio', 'aux_adm'].includes(usuario.papel)) {
     return { ok: false, error: 'Sem permissão para emitir NF' }
   }
-  if (!ehUuid(motoId)) return { ok: false, error: 'Nenhuma venda pendente de NF encontrada' }
+  if (!ehUuid(motoId)) return { ok: false, error: MENSAGEM_SEM_VENDA_PENDENTE_NF }
 
   const [venda] = await db
     .select({
@@ -780,7 +781,7 @@ export async function atualizarRascunhoBlingAction(motoId: string): Promise<{ ok
     .orderBy(desc(vendas.dataVenda))
     .limit(1)
 
-  if (!venda || !(await podeAbrirRegistroDaLoja(usuario, venda.lojaId))) return { ok: false, error: 'Nenhuma venda pendente de NF encontrada' }
+  if (!venda || !(await podeAbrirRegistroDaLoja(usuario, venda.lojaId))) return { ok: false, error: MENSAGEM_SEM_VENDA_PENDENTE_NF }
   if (!venda.blingNfeId) return { ok: false, error: 'Nenhum rascunho Bling encontrado para esta venda' }
 
   const [motoRow] = await db
@@ -869,7 +870,7 @@ async function emitirNFBling(motoId: string): Promise<void> {
   }
 
   const venda = await vendaDoUsuario(usuario, and(eq(vendas.motoId, motoId), isNull(vendas.notaFiscalSaida))!)
-  if (!venda) throw new RecusaUsuario('Nenhuma venda pendente de NF encontrada')
+  if (!venda) throw new RecusaUsuario(MENSAGEM_SEM_VENDA_PENDENTE_NF)
 
   const [motoRow] = await db
     .select({ chassi: motos.chassi, modeloId: motos.modeloId, cor: motos.cor, motor: motos.motor })

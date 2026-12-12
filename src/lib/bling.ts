@@ -107,10 +107,11 @@ async function blingRequest(grupoId: string, method: string, path: string, body?
     const texto = await res.text()
     // Sem o corpo da resposta na mensagem: o erro genérico vai ao log, e o corpo do Bling não sai por ele.
     let json: { error?: { fields?: { msg?: string }[] } } | null = null
-    try { json = JSON.parse(texto) } catch { json = null }
+    try { json = JSON.parse(texto) } catch { /* corpo não é JSON */ }
     const fields = json?.error?.fields ?? []
-    if (fields.length > 0) {
-      const msgs = fields.map((f) => f.msg).join('; ')
+    // Campo sem msg não pode virar frase vazia na tela: sem texto nenhum, cai no erro genérico.
+    const msgs = fields.map((f) => f.msg).filter(Boolean).join('; ')
+    if (msgs) {
       const municipioErro = fields.some((f) => /municipio|munic/i.test(f.msg ?? ''))
       if (municipioErro) {
         throw new RecusaUsuario(
