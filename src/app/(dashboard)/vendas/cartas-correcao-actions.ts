@@ -115,7 +115,7 @@ export async function emitirCartaCorrecaoAction(notaId: string, textoBruto: stri
     let cartaId: string
     try {
       const [nova] = await db.insert(notasFiscaisSaidaCartas).values({
-        notaId, grupoId: nota.grupoId, idExterno, ambiente: nota.ambiente, numero: proximo.numero,
+        notaId, grupoId: nota.grupoId, cnpjGrupoId: nota.cnpjGrupoId, idExterno, ambiente: nota.ambiente, numero: proximo.numero,
         correcao: texto.texto, emitidaPor: u.id,
       }).returning({ id: notasFiscaisSaidaCartas.id })
       cartaId = nova.id

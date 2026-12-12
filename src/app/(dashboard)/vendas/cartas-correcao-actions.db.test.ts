@@ -279,6 +279,17 @@ test('NF do 2º CNPJ com a configuração dele: emitir envia e a carta fica auto
   assert.deepEqual(r.cartas?.map(x => [x.numero, x.situacao]), [[1, 'autorizada']])
 })
 
+test('carta emitida de NF do 2º CNPJ grava na linha da carta o CNPJ da NF', async () => {
+  const c = await cenario('CARTA733CL')
+  const cnpjB = await semearSegundoCnpj(db, c.base.grupoId)
+  await db.update(notasFiscaisSaida).set({ cnpjGrupoId: cnpjB }).where(eq(notasFiscaisSaida.id, c.notaId))
+  await db.update(notagatewayConfig).set({ cnpjGrupoId: cnpjB }).where(eq(notagatewayConfig.grupoId, c.base.grupoId))
+  operador(c)
+  ngDasCartas(network())
+  assert.equal((await cartas.emitirCartaCorrecaoAction(c.notaId, TEXTO)).ok, true)
+  assert.equal((await cartasNoBanco(c.notaId))[0].cnpjGrupoId, cnpjB)
+})
+
 test('NF sem CNPJ gravado: as 4 ações recusam com a frase de nota sem CNPJ, e a Nota Gateway não recebe nada', async () => {
   const c = await cenario('CARTA733SC')
   await db.update(notasFiscaisSaida).set({ cnpjGrupoId: null }).where(eq(notasFiscaisSaida.id, c.notaId))
