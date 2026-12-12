@@ -874,3 +874,34 @@ test('NF sem CNPJ gravado num grupo de 2 CNPJs: a devolução recusa com a frase
   assert.equal(r.posts.length, 0)
   assert.equal((await linhasDaNota(f.notaId)).length, 0)
 })
+
+// Devolução de B em Enviando, com a única config do grupo de volta no CNPJ A: consultar e descartar leem pelo CNPJ da linha.
+async function devolucaoDeBComConfigSoDeA(f: Cenario): Promise<{ id: string; r: Rede }> {
+  const [cfgA] = await execRows(sql`select cnpj_grupo_id, empresa_id from notagateway_config where grupo_id = ${f.grupoId}`)
+  const cnpjB = await originalNoSegundoCnpj(f)
+  await configDoSegundoCnpj(f, cnpjB)
+  logado(f.admId)
+  const r = rede(f, { post: 500 })
+  await devolver(f.notaId)
+  await execRows(sql`update notagateway_config set cnpj_grupo_id = ${cfgA.cnpj_grupo_id}, empresa_id = ${cfgA.empresa_id} where grupo_id = ${f.grupoId}`)
+  const [d] = await linhasDaNota(f.notaId)
+  return { id: d.id, r }
+}
+
+test('consultar devolução de B com a config só de A: recusa com a frase de configuração, sem chamada à NG (#628)', async () => {
+  const f = await cenario()
+  const { id, r } = await devolucaoDeBComConfigSoDeA(f)
+  const gets = r.gets.length
+  assert.match(erroDe(await actions.consultarDevolucaoAction(id)), /^Emissão pelo MOVA não configurada para este grupo\. /)
+  assert.equal(r.gets.length, gets, 'nenhuma consulta saiu para a Nota Gateway')
+})
+
+test('descartar devolução de B com a config só de A: recusa com a frase de configuração, sem chamada à NG e sem descartar (#628)', async () => {
+  const f = await cenario()
+  const { id, r } = await devolucaoDeBComConfigSoDeA(f)
+  await db.execute(sql`update notas_fiscais_devolucao set atualizado_em = now() - interval '20 minutes' where id = ${id}`)
+  const gets = r.gets.length
+  assert.match(erroDe(await actions.descartarDevolucaoAction(id)), /^Emissão pelo MOVA não configurada para este grupo\. /)
+  assert.equal(r.gets.length, gets, 'nenhuma consulta saiu para a Nota Gateway')
+  assert.equal((await linhasDaNota(f.notaId))[0].status, 'Enviando', 'a linha não foi descartada')
+})
