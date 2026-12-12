@@ -32,10 +32,23 @@ const buttonVariants = cva(
           "size-7 rounded-[min(var(--radius-md),12px)] in-data-[slot=button-group]:rounded-lg",
         "icon-lg": "size-9",
       },
+      // Rótulo longo com texto do navegador grande fazia o diálogo rolar para o lado (#735).
+      // Desligado por padrão para não mudar os outros usos. min-h, não h, deixa a caixa crescer com o texto.
+      wrap: {
+        true: "h-auto shrink whitespace-normal text-center py-1",
+        false: "",
+      },
     },
+    compoundVariants: [
+      { wrap: true, size: "default", className: "min-h-8" },
+      { wrap: true, size: "xs", className: "min-h-6" },
+      { wrap: true, size: "sm", className: "min-h-7" },
+      { wrap: true, size: "lg", className: "min-h-9" },
+    ],
     defaultVariants: {
       variant: "default",
       size: "default",
+      wrap: false,
     },
   }
 )
@@ -44,12 +57,13 @@ function Button({
   className,
   variant = "default",
   size = "default",
+  wrap,
   ...props
 }: ButtonPrimitive.Props & VariantProps<typeof buttonVariants>) {
   return (
     <ButtonPrimitive
       data-slot="button"
-      className={cn(buttonVariants({ variant, size, className }))}
+      className={cn(buttonVariants({ variant, size, wrap, className }))}
       {...props}
     />
   )

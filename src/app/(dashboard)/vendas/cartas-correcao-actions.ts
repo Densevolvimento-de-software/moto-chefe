@@ -8,8 +8,12 @@ import { configNotaGateway, consultarCartaCorrecao, enviarCartaCorrecao, CartaRe
 import { podeDescartarCarta, proximoNumeroCarta, recusaNaGateway, situacaoCarta, validarTextoCarta, type SituacaoCarta } from '@/lib/notagateway/carta-correcao'
 import { podeOperarNfSaida } from './papeis-nf-saida'
 import { espera } from '@/lib/espera'
-import { divergenciaDeAmbiente } from '@/lib/notagateway/ambiente'
+import { ambienteLiberado, divergenciaDeAmbiente, ForaDaProducao } from '@/lib/notagateway/ambiente'
+import { fraseParaTela } from '@/lib/notagateway/erro-tela'
 import { notaSaidaDoUsuario } from '@/lib/nota-saida-do-usuario'
+import { RecusaUsuario } from '@/lib/resultado-action'
+import { ehUuid } from '@/lib/uuid'
+import { fraseDeErroNf } from './erro-nf-tela'
 
 /**
  * Carta de correção da NF de saída (#187). Mesma permissão do cancelamento, no
@@ -37,15 +41,18 @@ function aindaPendente(cartaId: string) {
 
 export type ResultadoCartas = { ok: true; cartas: CartaResumo[] } | { ok: false; error: string; cartas?: CartaResumo[] }
 
+type Usuario = Awaited<ReturnType<typeof getUsuarioLogado>>
+
 /** A nota e a configuração do grupo dela, com a permissão no grupo da nota. */
-async function carregarNotaDaCarta(notaId: string, acao: string) {
-  const u = await getUsuarioLogado()
-  if (!podeOperarNfSaida(u.papel)) throw new Error(`Sem permissão para ${acao} carta de correção`)
+async function carregarNotaDaCarta(u: Usuario, notaId: string, acao: string) {
+  if (!podeOperarNfSaida(u.papel)) throw new RecusaUsuario(`Sem permissão para ${acao} carta de correção`)
+  // Id que não é UUID só chega forjado: a mesma frase da nota de outra Conta, antes do erro do Postgres com o SQL.
+  if (!ehUuid(notaId)) throw new RecusaUsuario('Nota não encontrada')
   const nota = await notaSaidaDoUsuario(u, notaId)
-  if (!nota) throw new Error('Nota não encontrada')
+  if (!nota) throw new RecusaUsuario('Nota não encontrada')
   const cfg = await configNotaGateway(nota.grupoId)
-  if (!cfg) throw new Error('Emissão pelo MOVA não configurada para este grupo')
-  return { u, nota, cfg }
+  if (!cfg) throw new RecusaUsuario('Emissão pelo MOVA não configurada para este grupo')
+  return { nota, cfg }
 }
 
 async function cartasDaNota(notaId: string): Promise<CartaResumo[]> {
@@ -74,22 +81,30 @@ async function reconsultarCarta(cfg: ConfigNotaGateway, carta: { id: string; idE
 }
 
 export async function cartasDaNotaAction(notaId: string): Promise<ResultadoCartas> {
+  let papel: string | null = null
   try {
-    await carregarNotaDaCarta(notaId, 'consultar')
+    const u = await getUsuarioLogado()
+    papel = u.papel
+    await carregarNotaDaCarta(u, notaId, 'consultar')
     return { ok: true, cartas: await cartasDaNota(notaId) }
   } catch (err) {
-    return { ok: false, error: (err as Error).message }
+    return { ok: false, error: fraseDeErroNf(err, papel, '[carta-consultar]') }
   }
 }
 
 export async function emitirCartaCorrecaoAction(notaId: string, textoBruto: string): Promise<ResultadoCartas> {
+  let papel: string | null = null
   try {
-    const { u, nota, cfg } = await carregarNotaDaCarta(notaId, 'emitir')
+    const u = await getUsuarioLogado()
+    papel = u.papel
+    const { nota, cfg } = await carregarNotaDaCarta(u, notaId, 'emitir')
     const texto = validarTextoCarta(textoBruto)
     if (!texto.ok) return { ok: false, error: texto.erro }
     if (nota.status !== 'Autorizada' || !nota.chave) return { ok: false, error: 'Só nota autorizada recebe carta de correção' }
     const divergencia = divergenciaDeAmbiente(nota.ambiente, cfg.ambiente, 'corrigi-la')
     if (divergencia) return { ok: false, error: divergencia }
+    // Antes do insert: a trava de produção do envio só vê o envio, e a carta pendente sem envio travaria as próximas.
+    if (!ambienteLiberado(cfg.ambiente, process.env.VERCEL_ENV)) throw new ForaDaProducao()
 
     const existentes = await cartasDaNota(notaId)
     const proximo = proximoNumeroCarta(existentes)
@@ -119,8 +134,9 @@ export async function emitirCartaCorrecaoAction(notaId: string, textoBruto: stri
         }).where(aindaPendente(cartaId))
         return { ok: true, cartas: await cartasDaNota(notaId) }
       }
-      // Sem resposta clara: a carta fica pendente e a tela reconsulta.
-      return { ok: false, error: `Não deu para confirmar o envio (${(err as Error).message}) — reconsulte a carta em instantes`, cartas: await cartasDaNota(notaId) }
+      // Sem resposta clara: a carta fica pendente e a tela reconsulta. Só a frase documentada da NG vai entre parênteses; a causa de rede ou de banco fica no log.
+      const detalhe = fraseParaTela(err, podeOperarNfSaida(u.papel), '[carta-emitir]')
+      return { ok: false, error: `Não deu para confirmar o envio${detalhe ? ` (${detalhe})` : ''} — reconsulte a carta em instantes`, cartas: await cartasDaNota(notaId) }
     }
 
     try {
@@ -130,18 +146,22 @@ export async function emitirCartaCorrecaoAction(notaId: string, textoBruto: stri
       }
     } catch (err) {
       // A carta foi enviada: a falha é só da consulta, e a tela reconsulta.
-      return { ok: false, error: `Carta enviada, mas a consulta falhou (${(err as Error).message}) — reconsulte em instantes`, cartas: await cartasDaNota(notaId) }
+      const detalhe = fraseParaTela(err, podeOperarNfSaida(u.papel), '[carta-emitir]')
+      return { ok: false, error: `Carta enviada, mas a consulta falhou${detalhe ? ` (${detalhe})` : ''} — reconsulte em instantes`, cartas: await cartasDaNota(notaId) }
     }
     return { ok: true, cartas: await cartasDaNota(notaId) }
   } catch (err) {
-    return { ok: false, error: (err as Error).message }
+    return { ok: false, error: fraseDeErroNf(err, papel, '[carta-emitir]') }
   }
 }
 
 /** Reconsulta as cartas pendentes da nota. */
 export async function reconsultarCartasAction(notaId: string): Promise<ResultadoCartas> {
+  let papel: string | null = null
   try {
-    const { nota, cfg } = await carregarNotaDaCarta(notaId, 'consultar')
+    const u = await getUsuarioLogado()
+    papel = u.papel
+    const { nota, cfg } = await carregarNotaDaCarta(u, notaId, 'consultar')
     const divergencia = divergenciaDeAmbiente(nota.ambiente, cfg.ambiente, 'consultar as cartas')
     if (divergencia) return { ok: false, error: divergencia }
     const pendentes = await db.select({ id: notasFiscaisSaidaCartas.id, idExterno: notasFiscaisSaidaCartas.idExterno })
@@ -150,7 +170,7 @@ export async function reconsultarCartasAction(notaId: string): Promise<Resultado
     for (const p of pendentes) await reconsultarCarta(cfg, p)
     return { ok: true, cartas: await cartasDaNota(notaId) }
   } catch (err) {
-    return { ok: false, error: (err as Error).message }
+    return { ok: false, error: fraseDeErroNf(err, papel, '[carta-reconsultar]') }
   }
 }
 
@@ -160,10 +180,15 @@ export async function reconsultarCartasAction(notaId: string): Promise<Resultado
  * como recusada, e o número volta para a próxima tentativa.
  */
 export async function descartarCartaAction(notaId: string, cartaId: string): Promise<ResultadoCartas> {
+  let papel: string | null = null
   try {
-    const { nota, cfg } = await carregarNotaDaCarta(notaId, 'descartar')
+    const u = await getUsuarioLogado()
+    papel = u.papel
+    const { nota, cfg } = await carregarNotaDaCarta(u, notaId, 'descartar')
     const divergencia = divergenciaDeAmbiente(nota.ambiente, cfg.ambiente, 'descartar a carta')
     if (divergencia) return { ok: false, error: divergencia }
+    // Id que não é UUID só chega forjado: a mesma frase da carta de outra nota, antes do erro do Postgres com o SQL.
+    if (!ehUuid(cartaId)) return { ok: false, error: 'Carta não encontrada' }
     const [carta] = await db.select().from(notasFiscaisSaidaCartas)
       .where(and(eq(notasFiscaisSaidaCartas.id, cartaId), eq(notasFiscaisSaidaCartas.notaId, notaId))).limit(1)
     if (!carta) return { ok: false, error: 'Carta não encontrada' }
@@ -184,6 +209,6 @@ export async function descartarCartaAction(notaId: string, cartaId: string): Pro
     }).where(aindaPendente(cartaId))
     return { ok: true, cartas: await cartasDaNota(notaId) }
   } catch (err) {
-    return { ok: false, error: (err as Error).message }
+    return { ok: false, error: fraseDeErroNf(err, papel, '[carta-descartar]') }
   }
 }

@@ -3,6 +3,7 @@ import { db } from '@/lib/db'
 import { motos, modelos, motosFiscal, vendas, regrasFiscaisSaida, notasFiscaisDevolucao, notasFiscaisSaida, usuarios } from '@/lib/db/schema'
 import { and, desc, eq, inArray, sql, type SQL } from 'drizzle-orm'
 import { revalidatePath } from 'next/cache'
+import { unstable_rethrow } from 'next/navigation'
 import { getUsuarioLogado } from '@/lib/auth'
 import { registrarAcaoSensivelSemFalhar } from '@/lib/log-acoes'
 import { getGrupoIdDaLoja, podeUsuarioVerGrupo } from '@/lib/grupo'
@@ -31,7 +32,7 @@ import { condicoesDeNfVivaDeProducao, filtroDeNfDaConta, notasDaVendaOnde } from
 import { devolucoesDaNota, devolucoesDaTravaDaVenda } from '@/lib/notagateway/devolucao-banco'
 import { indiceDeUnicidade } from '@/lib/erro-pg'
 import { motivoDoErro } from '@/lib/erro-motivo'
-import { devolucaoLiberadora, nfDaVendaEhDevolvida, cancelamentoConcluido, efeitoNaVenda, ehRecusada, emCancelamento, recusaParaAbrir, limiteCancelamento, MARCA_DO_CANCELAMENTO, MENSAGEM_CANCELAMENTO_COM_DEVOLUCAO, MINUTOS_PARA_DESCARTAR, motivoDoStatus, motivoQueImpedeMarcar, normalizarContador, podeDescartarTentativa, statusQueFica, temDevolucaoViva, travaDoCancelamentoDaVenda, type RecusaDoCancelamento, type SituacaoCancelamento, type TravaDoCancelamento } from '@/lib/notagateway/status'
+import { devolucaoLiberadora, nfDaVendaEhDevolvida, nfDaVendaEhDoBling, cancelamentoConcluido, efeitoNaVenda, ehRecusada, emCancelamento, recusaParaAbrir, limiteCancelamento, MARCA_DO_CANCELAMENTO, MENSAGEM_CANCELAMENTO_COM_DEVOLUCAO, MINUTOS_PARA_DESCARTAR, motivoDoStatus, motivoQueImpedeMarcar, normalizarContador, podeDescartarTentativa, statusQueFica, temDevolucaoViva, travaDoCancelamentoDaVenda, type RecusaDoCancelamento, type SituacaoCancelamento, type TravaDoCancelamento } from '@/lib/notagateway/status'
 import { anoBrt, diaEHoraBrt } from '@/lib/data-venda'
 import { acompanhar } from '@/lib/notagateway/acompanhar'
 import { ambienteLiberado, divergenciaDeAmbiente, ForaDaProducao } from '@/lib/notagateway/ambiente'
@@ -990,7 +991,7 @@ export type DevolucaoLiberada = { notaNumero: string | null; devolucaoNumero: st
  * A trava com a liberação que a leu. O cancelamento recebe `liberacaoGradualLigada` daqui, em vez de lê-la de novo.
  * É export porque o `cancelarVendaCompletaAction` (outro arquivo 'use server') a usa; a tela usa `travaDoCancelamentoDaVendaAction`.
  */
-export async function travaDoCancelamentoDaVendaComLiberacao(vendaId: string): Promise<{ ok: true; trava: string | null; devolucaoQueLibera: DevolucaoLiberada | null; liberacaoGradualLigada: boolean } | { ok: false; error: string }> {
+export async function travaDoCancelamentoDaVendaComLiberacao(vendaId: string): Promise<{ ok: true; trava: string | null; devolucaoQueLibera: DevolucaoLiberada | null; liberacaoGradualLigada: boolean; nfDoBling: boolean } | { ok: false; error: string }> {
   let papel: string | null = null
   try {
     const usuario = await exigirPapel('consultar')
@@ -1013,20 +1014,28 @@ export async function travaDoCancelamentoDaVendaComLiberacao(vendaId: string): P
     // A NF do MOVA autorizada também preenche notaFiscalSaida; a orientação dela
     // (cancelar a NF) vem antes da recusa pelo papel.
     const travada = r
+    // NF viva da própria Conta trava com a orientação dela, e aí o aviso do Bling não entra junto (#746). NF de outra Conta não muda o aviso (#536).
+    const travadaPelaNfDaConta = !!travada && daConta.some(n => n.id === travada.nota.id)
+    // A devolução só libera a NF que é a da venda (#746). Com a NF do Bling, o aviso do Bling vale com ou sem a liberação.
+    const devolvida = nfDaVendaEhDevolvida(venda.notaFiscalSaida, liberadora?.nota.numero ?? null, venda.blingNfeId)
     const trava = travada
-      ? (daConta.some(n => n.id === travada.nota.id) ? ORIENTACAO_CANCELAR_VENDA[travada.trava](travada.nota) : mensagemVendaComNf(null))
-      : travaDoPapel(usuario.papel, venda.notaFiscalSaida, numeroDaConta, nfDaVendaEhDevolvida(venda.notaFiscalSaida, liberadora?.nota.numero ?? null))
-    return { ok: true, trava, devolucaoQueLibera: liberadora && { notaNumero: liberadora.nota.numero, devolucaoNumero: liberadora.devolucao.numero }, liberacaoGradualLigada }
+      ? (travadaPelaNfDaConta ? ORIENTACAO_CANCELAR_VENDA[travada.trava](travada.nota) : mensagemVendaComNf(null))
+      : travaDoPapel(usuario.papel, venda.notaFiscalSaida, numeroDaConta, devolvida)
+    const nfDoBling = !travadaPelaNfDaConta && nfDaVendaEhDoBling(venda.notaFiscalSaida, venda.blingNfeId, daConta)
+    return {
+      ok: true, trava, nfDoBling, liberacaoGradualLigada,
+      devolucaoQueLibera: devolvida && liberadora ? { notaNumero: liberadora.nota.numero, devolucaoNumero: liberadora.devolucao.numero } : null,
+    }
   } catch (err) {
     return { ok: false, error: fraseDeErroNf(err, papel, '[nf-cancelar-venda]') }
   }
 }
 
 /** A orientação da trava do "Cancelar venda" (ADR-0014 e, para o aux_adm, #191), ou null se a venda pode ser cancelada, para a tela. */
-export async function travaDoCancelamentoDaVendaAction(vendaId: string): Promise<{ ok: true; trava: string | null; devolucaoQueLibera: DevolucaoLiberada | null } | { ok: false; error: string }> {
+export async function travaDoCancelamentoDaVendaAction(vendaId: string): Promise<{ ok: true; trava: string | null; devolucaoQueLibera: DevolucaoLiberada | null; nfDoBling: boolean } | { ok: false; error: string }> {
   const t = await travaDoCancelamentoDaVendaComLiberacao(vendaId)
   if (!t.ok) return t
-  return { ok: true, trava: t.trava, devolucaoQueLibera: t.devolucaoQueLibera }
+  return { ok: true, trava: t.trava, devolucaoQueLibera: t.devolucaoQueLibera, nfDoBling: t.nfDoBling }
 }
 
 const SEM_CANCELAMENTO: Record<Exclude<SituacaoCancelamento, 'disponivel'>, string> = {
@@ -1258,6 +1267,7 @@ export async function nfePropriaDisponivelAction(motoId: string): Promise<Dispon
     if (await recusaDaVendaNf(usuario, v, emissor.grupoId)) return SEM_EMISSAO
     return await disponibilidadeDoGrupo(emissor.nome, () => configNotaGateway(emissor.grupoId), podeConfigurarFiscal(usuario.papel), podeReceberPermissaoNfSaida(usuario.papel), emissor.outroCnpj)
   } catch (err) {
+    unstable_rethrow(err)
     console.error('[nf-disponivel]', motivoDoErro(err))
     return { ...SEM_EMISSAO, aviso: 'Não deu para conferir a emissão pelo MOVA agora. Feche e abra de novo.' }
   }

@@ -7,10 +7,12 @@ import { revalidatePath } from 'next/cache'
 import { geoDaLoja } from '@/lib/frete'
 import { cifrarSenhaFabrica } from '@/lib/fabrica-senha'
 import { motoNaoArquivada } from '@/lib/queries/showroom'
+import { acao, RecusaUsuario, type ResultadoAction } from '@/lib/resultado-action'
 
+// RecusaUsuario + acao(): lançada, a frase vira "Minified React error #441" no build de produção (#404).
 async function assertAdmin() {
   const u = await getUsuarioLogado()
-  if (u.papel !== 'admin_geral') throw new Error('Acesso restrito ao Admin Geral')
+  if (u.papel !== 'admin_geral') throw new RecusaUsuario('Acesso restrito ao Admin Geral')
   return u
 }
 
@@ -19,10 +21,13 @@ async function geocodificarSeInformado(cep: string | null) {
   return { geo, geocodificado: !geo.cep || geo.latitude !== null }
 }
 
-export async function criarLojaAction(formData: FormData): Promise<{ geocodificado: boolean }> {
+export async function criarLojaAction(formData: FormData): Promise<ResultadoAction<{ geocodificado: boolean }>> {
+  return acao(() => criarLoja(formData))
+}
+async function criarLoja(formData: FormData) {
   await assertAdmin()
   const grupoId = formData.get('grupoId') as string
-  if (!grupoId) throw new Error('Selecione o grupo')
+  if (!grupoId) throw new RecusaUsuario('Selecione o grupo')
   const { geo, geocodificado } = await geocodificarSeInformado(formData.get('cep') as string | null)
   await db.insert(lojas).values({
     nome: formData.get('nome') as string,
@@ -35,7 +40,10 @@ export async function criarLojaAction(formData: FormData): Promise<{ geocodifica
   return { geocodificado }
 }
 
-export async function editarLojaAction(id: string, formData: FormData): Promise<{ geocodificado: boolean }> {
+export async function editarLojaAction(id: string, formData: FormData): Promise<ResultadoAction<{ geocodificado: boolean }>> {
+  return acao(() => editarLoja(id, formData))
+}
+async function editarLoja(id: string, formData: FormData) {
   await assertAdmin()
   const { geo, geocodificado } = await geocodificarSeInformado(formData.get('cep') as string | null)
   // Senha em branco mantém a atual: a tela nunca recebe a gravada (#292).
@@ -54,7 +62,10 @@ export async function editarLojaAction(id: string, formData: FormData): Promise<
   return { geocodificado }
 }
 
-export async function desativarLojaAction(id: string) {
+export async function desativarLojaAction(id: string): Promise<ResultadoAction> {
+  return acao(() => desativarLoja(id))
+}
+async function desativarLoja(id: string) {
   await assertAdmin()
 
   const [{ total: motosAtivas }] = await db
@@ -63,7 +74,7 @@ export async function desativarLojaAction(id: string) {
     .where(and(eq(motos.lojaId, id), ne(motos.status, 'vendida'), motoNaoArquivada()))
 
   if (motosAtivas > 0) {
-    throw new Error(`Loja possui ${motosAtivas} moto(s) ativa(s). Transfira-as antes de desativar.`)
+    throw new RecusaUsuario(`Loja possui ${motosAtivas} moto(s) ativa(s). Transfira-as antes de desativar.`)
   }
 
   const [{ total: usuariosAtivos }] = await db
@@ -72,7 +83,7 @@ export async function desativarLojaAction(id: string) {
     .where(eq(usuarios.lojaId, id))
 
   if (usuariosAtivos > 0) {
-    throw new Error(`Loja possui ${usuariosAtivos} usuário(s) associado(s). Reatribua-os antes de desativar.`)
+    throw new RecusaUsuario(`Loja possui ${usuariosAtivos} usuário(s) associado(s). Reatribua-os antes de desativar.`)
   }
 
   await db.update(lojas).set({ ativa: false }).where(eq(lojas.id, id))

@@ -5,7 +5,7 @@ import { revalidatePath } from 'next/cache'
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import type { Acesso } from '@/lib/acesso-registro'
-import { documentosAssinatura, assinaturaEventos, assinaturaCodigos, vendas, lojas, grupos, usuarios } from '@/lib/db/schema'
+import { documentosAssinatura, assinaturaEventos, assinaturaCodigos, vendas, lojas, usuarios } from '@/lib/db/schema'
 import { vendaEmQueAge, vendasDoEscopo } from '@/lib/venda-do-usuario'
 import { STATUS_AGUARDANDO_CLIENTE } from '@/lib/assinatura/status'
 import { podeVerDossieNaLoja } from '@/lib/dossie-do-usuario'
@@ -14,8 +14,9 @@ import { temPermissaoDeNfSaida } from '@/lib/nf-saida-vendedor'
 import { podeOperarNfSaida } from './papeis-nf-saida'
 import { grupoEmissorIdDaVenda, recusaDaVendaNf } from './nf-saida-vendedor-acesso'
 import { buscarVenda } from '@/lib/queries/vendas'
+import { empresaDaVenda, vendedoraDoDocumento } from '@/lib/empresa-da-venda'
 import {
-  montarHtmlDocumento, dadosVendedoraCompletos, LABEL_TIPO,
+  montarHtmlDocumento, dadosVendedoraCompletos, avisoEmpresaIncompleta, LABEL_TIPO,
   type TipoDocumento, type DadosDocumento, type PagamentoVenda,
 } from '@/lib/assinatura/documento'
 import { sha256 } from '@/lib/assinatura/hash'
@@ -51,11 +52,14 @@ async function registrarEvento(documentoId: string, tipo: string, detalhe?: unkn
   })
 }
 
-// Monta o snapshot com tudo que o documento precisa. A vendedora vem do GRUPO
-// (cada grupo é uma empresa distinta), não da loja nem de constante no código.
+// Monta o snapshot com tudo que o documento precisa. A vendedora é a empresa que assina
+// (empresaDaVenda: a marcada na loja ou a da loja); o grupo gravado é o da loja.
 async function montarDados(vendaId: string): Promise<{ dados: DadosDocumento; grupoId: string; lojaId: string | null; celular: string | null; email: string | null } | null> {
   const venda = await buscarVenda(vendaId)
   if (!venda) return null
+
+  const empresa = await empresaDaVenda(vendaId)
+  if (!empresa) return null
 
   const [extra] = await db
     .select({
@@ -65,16 +69,8 @@ async function montarDados(vendaId: string): Promise<{ dados: DadosDocumento; gr
       valor: vendas.valor,
       formaPagamento: vendas.formaPagamento,
       pagamentos: vendas.pagamentos,
-      grupoId: grupos.id,
-      razaoSocial: grupos.razaoSocial,
-      cnpj: grupos.cnpj,
-      enderecoSede: grupos.enderecoSede,
-      cidadeSede: grupos.cidadeSede,
-      comarcaForo: grupos.comarcaForo,
     })
     .from(vendas)
-    .innerJoin(lojas, eq(vendas.lojaId, lojas.id))
-    .innerJoin(grupos, eq(lojas.grupoId, grupos.id))
     .where(eq(vendas.id, vendaId))
     .limit(1)
   if (!extra) return null
@@ -91,7 +87,7 @@ async function montarDados(vendaId: string): Promise<{ dados: DadosDocumento; gr
   ].filter(Boolean).join(', ')
 
   return {
-    grupoId: extra.grupoId,
+    grupoId: empresa.grupoDaLojaId,
     lojaId: venda.lojaId ?? null,
     celular: extra.celular,
     email: extra.email,
@@ -103,11 +99,7 @@ async function montarDados(vendaId: string): Promise<{ dados: DadosDocumento; gr
       representanteCpf: venda.representanteCpf,
       clienteEmail: extra.email ?? 'não informado',
       clienteEndereco: endereco,
-      vendedoraRazaoSocial: extra.razaoSocial ?? '',
-      vendedoraCnpj: extra.cnpj ?? '',
-      vendedoraEndereco: extra.enderecoSede ?? '',
-      cidadeSede: extra.cidadeSede ?? '',
-      comarcaForo: extra.comarcaForo ?? '',
+      ...vendedoraDoDocumento(empresa.empresa),
       lojaNome: venda.lojaNome ?? '',
       lojaCidade: venda.lojaCidade ?? '',
       marca: venda.marca ?? '',
@@ -121,6 +113,11 @@ async function montarDados(vendaId: string): Promise<{ dados: DadosDocumento; gr
       dataVenda: new Date(venda.dataVenda).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }),
     },
   }
+}
+
+// Logo só no contrato: o checklist não a desenha, e o dado a mais só infla dados_json.
+function dadosParaGravar(tipo: TipoDocumento, dados: DadosDocumento): DadosDocumento {
+  return tipo === 'checklist_entrega' ? { ...dados, vendedoraLogo: null } : dados
 }
 
 // Contrato pela categoria da moto e pelo grupo (contratos-grupo.ts); checklist é sempre o do MOVA.
@@ -297,7 +294,7 @@ export async function enviarDocumentoAssinaturaAction(
   if (tipo === 'contrato_venda' && !dadosVendedoraCompletos(montado.dados)) {
     return {
       ok: false,
-      error: 'Este grupo ainda não tem razão social, endereço da sede e comarca do foro cadastrados. Preencha em Admin → Grupos antes de enviar o contrato.',
+      error: `${avisoEmpresaIncompleta(montado.dados.vendedoraRazaoSocial)} Preencha antes de enviar o contrato.`,
     }
   }
 
@@ -330,7 +327,7 @@ export async function enviarDocumentoAssinaturaAction(
     snapshotHash: sha256(html),
     // Dados estruturados: o checklist é remontado na assinatura com as
     // marcações do comprador, e para isso o HTML em branco não basta.
-    dadosJson: montado.dados,
+    dadosJson: dadosParaGravar(tipo, montado.dados),
     contratoGrupoId: gerado.contratoGrupoId,
     celularDestino: numero ?? 'não informado',
     emailDestino: email,
@@ -391,7 +388,7 @@ export async function registrarAssinaturaPapelAction(
   if (tipo === 'contrato_venda' && !dadosVendedoraCompletos(montado.dados)) {
     return {
       ok: false,
-      error: 'Este grupo ainda não tem razão social, endereço da sede, cidade e comarca cadastrados. Preencha em Admin → Grupos.',
+      error: `${avisoEmpresaIncompleta(montado.dados.vendedoraRazaoSocial)} Preencha antes de registrar o contrato.`,
     }
   }
 
@@ -423,7 +420,7 @@ export async function registrarAssinaturaPapelAction(
     snapshotHash: sha256(html),
     celularDestino: montado.celular ?? 'não informado',
     emailDestino: montado.email,
-    dadosJson: montado.dados,
+    dadosJson: dadosParaGravar(tipo, montado.dados),
     contratoGrupoId: gerado.contratoGrupoId,
     criadoPor: usuario.id,
     registradoPor: usuario.id,

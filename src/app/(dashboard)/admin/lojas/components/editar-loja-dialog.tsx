@@ -55,7 +55,13 @@ export function EditarLojaDialog({ loja }: { loja: Loja }) {
       formData.set('cep', cep)
       formData.set('fabricaEmail', fabricaEmail)
       formData.set('fabricaSenha', fabricaSenha)
-      const { geocodificado } = await editarLojaAction(loja.id, formData)
+      // A recusa volta como valor: lançada, a frase some no build de produção (#404).
+      const r = await editarLojaAction(loja.id, formData)
+      if (!r.ok) {
+        toast.error(r.erro)
+        return
+      }
+      const { geocodificado } = r.dados
       if (cep.trim() && !geocodificado) {
         toast.warning('Loja atualizada, mas não foi possível localizar o CEP no mapa. O frete não poderá ser calculado até ajustar o endereço.')
       } else {
@@ -63,8 +69,8 @@ export function EditarLojaDialog({ loja }: { loja: Loja }) {
       }
       setOpen(false)
       router.refresh()
-    } catch (e: unknown) {
-      toast.error(e instanceof Error ? e.message : 'Erro ao salvar')
+    } catch {
+      toast.error('Não deu para salvar agora. Tente de novo.')
     } finally {
       setLoading(false)
     }
