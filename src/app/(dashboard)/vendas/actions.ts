@@ -11,7 +11,6 @@ import { conferirMaquininhas, operadorasGravadas } from '@/lib/maquininhas'
 import { motos, modelos, modeloBlingCodigos, pedidosVenda, vendas, reservas, historicoEstoque, lancamentosCaixa, precificacao, configuracaoTaxas, usuarios, clientes, aprovacoesVenda, demandas, notasFiscaisSaida, nfeBlingArquivo } from '@/lib/db/schema'
 import { eq, and, isNull, isNotNull, notInArray, inArray, desc, sql } from 'drizzle-orm'
 import { revalidatePath } from 'next/cache'
-import { unstable_rethrow } from 'next/navigation'
 import { calcLiquidoRecebido, mensagemAbaixoDoMinimo, type PgtoCalc, type TaxasVenda } from '@/lib/preco-minimo'
 import { fraseEntradaMinimaServidor, validarReserva } from '@/lib/entrada-minima-reserva'
 import { pagamentosFecham, somaPagamentos, descreverPagamentos, type PagamentoEntrada } from '@/lib/pagamentos-entrada'
@@ -53,6 +52,7 @@ import { vendedorDaVenda } from '@/lib/vendedor-escolhido'
 import { reservaDoUsuario } from '@/lib/reserva-do-usuario'
 import { vendaDoUsuario, vendasDoEscopo } from '@/lib/venda-do-usuario'
 import { ehUuid } from '@/lib/uuid'
+import { fraseDeErroNf } from './erro-nf-tela'
 import { custosDaVenda } from '@/lib/queries/valor-liquido'
 import { apagarVendaTx } from '@/lib/apagar-venda'
 import { apagarArquivosAssinatura } from '@/lib/assinatura/infra'
@@ -613,11 +613,15 @@ async function confirmarNFSaida(motoId: string, notaFiscal: string): Promise<{ v
 // ─── Criar rascunho NF-e no Bling (sem transmitir) ──────────────────────────
 
 export async function criarRascunhoBlingAction(motoId: string): Promise<{ ok: true; blingId: number; url: string } | { ok: false; error: string }> {
+  let papel: string | null = null
   try {
   const usuario = await getUsuarioLogado()
+  papel = usuario.papel
   if (!['admin_geral', 'admin_socio', 'aux_adm'].includes(usuario.papel)) {
     return { ok: false, error: 'Sem permissão para emitir NF' }
   }
+  // Id que não é UUID daria o erro do banco com o SQL na consulta; responde como moto sem venda pendente.
+  if (!ehUuid(motoId)) return { ok: false, error: 'Nenhuma venda pendente de NF encontrada' }
 
   const [venda] = await db
     .select({
@@ -735,19 +739,21 @@ export async function criarRascunhoBlingAction(motoId: string): Promise<{ ok: tr
 
   return { ok: true, ...resultado }
   } catch (e) {
-    unstable_rethrow(e)
-    return { ok: false, error: (e as Error).message ?? 'Erro ao criar rascunho no Bling' }
+    return { ok: false, error: fraseDeErroNf(e, papel, '[rascunho-bling]') }
   }
 }
 
 // ─── Atualizar rascunho NF-e existente no Bling ─────────────────────────────
 
 export async function atualizarRascunhoBlingAction(motoId: string): Promise<{ ok: true; blingId: number; url: string } | { ok: false; error: string }> {
+  let papel: string | null = null
   try {
   const usuario = await getUsuarioLogado()
+  papel = usuario.papel
   if (!['admin_geral', 'admin_socio', 'aux_adm'].includes(usuario.papel)) {
     return { ok: false, error: 'Sem permissão para emitir NF' }
   }
+  if (!ehUuid(motoId)) return { ok: false, error: 'Nenhuma venda pendente de NF encontrada' }
 
   const [venda] = await db
     .select({
@@ -846,8 +852,7 @@ export async function atualizarRascunhoBlingAction(motoId: string): Promise<{ ok
   })
   return { ok: true, ...resultado }
   } catch (e) {
-    unstable_rethrow(e)
-    return { ok: false, error: (e as Error).message ?? 'Erro ao atualizar rascunho no Bling' }
+    return { ok: false, error: fraseDeErroNf(e, papel, '[atualizar-rascunho-bling]') }
   }
 }
 
