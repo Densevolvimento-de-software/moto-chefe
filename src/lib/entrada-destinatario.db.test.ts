@@ -98,7 +98,7 @@ const fraseSemCnpj = (chassi: string) =>
 const motosGravadas = (chassis: string[]) => linhas(sql`
   select m.chassi, m.loja_id from motos m where m.chassi in (${sql.join(chassis.map(c => sql`${c}`), sql`, `)}) order by m.chassi`)
 
-test('aux_adm da Conta B com destinatário de CNPJ da Conta A: o lote recusa a moto com a frase, e nada entra', async () => {
+test('admin_socio da Conta B com destinatário de CNPJ da Conta A: o lote recusa a moto com a frase, e nada entra', async () => {
   usuarioDaSessao = semente.socioB
   const r = await lote([motoDeXml(P + 'L1', CNPJ_A, semente.modeloB)], { lojaId: semente.lojaB })
   assert.deepEqual(r, { error: `Nenhuma moto inserida. Erros:\n${fraseFora(P + 'L1', CNPJ_A)}` })
