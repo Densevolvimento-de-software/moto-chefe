@@ -6,6 +6,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { recusaCorrecaoPix, TIPOS_CHAVE_PIX, type TipoChavePix } from '@/lib/dados-funcionario'
 import { EditarPixDialog } from './components/editar-pix-dialog'
 import { dataPuraBr } from '@/lib/data-venda'
+import { UsuariosAbas } from '../components/usuarios-abas'
 
 function formatCpf(cpf: string) {
   return cpf.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, '$1.$2.$3-$4')
@@ -23,6 +24,7 @@ export default async function DadosFuncionariosPage() {
   return (
     <AdminGuard href="/admin/dados-funcionarios">
       <div className="space-y-4">
+        <UsuariosAbas ativa="dados" usuario={usuario} />
         <div>
           <h1 className="text-2xl font-bold">Dados dos funcionários</h1>
           <p className="text-muted-foreground text-sm">
