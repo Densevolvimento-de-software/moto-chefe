@@ -1720,3 +1720,23 @@ test('S06 e S16: moto de B vendida na loja de A, com só a config de B pronta: s
   const [nf] = await execRows(sql`select cnpj_grupo_id from notas_fiscais_saida where venda_id = ${f.saleId}`)
   assert.equal(nf.cnpj_grupo_id, cnpjB, 'a NF grava o CNPJ que emitiu')
 })
+
+test('NF viva de A com o 2º CNPJ emitindo, sem config de A: a segunda emissão recusa e não consulta a NF na empresa de B (#628)', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  await db.execute(sql`update notagateway_config set ambiente = 'Producao' where grupo_id = ${f.grupoId}`)
+  logado(f.operadorId)
+  const rede = network()
+  await comDeployDeProducao(async () => {
+    const primeira = await emitir(f.motoId)
+    assert.equal(primeira.ok, true, JSON.stringify(primeira))
+    const cnpjB = await motoDoSegundoCnpj(f)
+    await db.execute(sql`update notagateway_config set cnpj_grupo_id = ${cnpjB} where grupo_id = ${f.grupoId}`)
+    await db.execute(sql`update vendas set nota_fiscal_saida = null where id = ${f.saleId}`)
+    const consultasAntes = rede.consultas.length
+    const segunda = erroDe(await emitir(f.motoId))
+    assert.equal(rede.consultas.length, consultasAntes, 'a NF de A não é consultada na empresa de B')
+    assert.ok(segunda.includes('NF anterior por outro CNPJ da Conta, sem emissão configurada para consultá-la'), segunda)
+  })
+  assert.equal(await notasGravadas(f.saleId), 1)
+})

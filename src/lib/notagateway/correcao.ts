@@ -58,7 +58,7 @@ export async function gravarCorrecaoDaNf(
     return
   }
 
-  const tentativa = await escolherTentativa(tx, { vendaId: venda.id, grupoId, numeroVenda: venda.numero, ambiente })
+  const tentativa = await escolherTentativa(tx, { vendaId: venda.id, grupoId, cnpjGrupoId: emissor.cnpjGrupoId, numeroVenda: venda.numero, ambiente })
   if (!tentativa.notaId || correcao.ieComprador) throw new RecusaUsuario('A última nota desta venda não está recusada: não há o que corrigir')
 
   let ficha: { ncm: string; cest: string | null } | null = null

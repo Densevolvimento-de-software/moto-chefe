@@ -5,7 +5,7 @@ import type { ConfigNotaGateway } from './client'
 import { RecusaUsuario } from '@/lib/resultado-action'
 
 const cfg = (empresaId: string): ConfigNotaGateway => ({ token: 't', empresaId, ambiente: 'Producao' })
-const emissor = { grupoId: 'entrada', cfg: cfg('E') }
+const emissor = { cnpjGrupoId: 'entrada', cfg: cfg('E') }
 
 const ADMIN = 'Veja Admin → Notas fiscais'
 
@@ -30,4 +30,8 @@ test('NF anterior por outro CNPJ sem configuração: a frase de consultar a nota
     configDaNotaExistente('outro', emissor, async () => null, ADMIN),
     (e: unknown) => e instanceof RecusaUsuario && /Esta venda tem uma NF anterior por outro CNPJ da Conta, sem emissão configurada para consultá-la\. Veja Admin/.test(e.message),
   )
+})
+
+test('NF sem CNPJ gravado: recusa com a frase de outro CNPJ, sem consultar config nenhuma', async () => {
+  await assert.rejects(configDaNotaExistente(null, emissor, async () => { throw new Error('não consulta') }, ADMIN), RecusaUsuario)
 })

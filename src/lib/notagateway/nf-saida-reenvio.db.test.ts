@@ -3,7 +3,7 @@
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
-import { cnpjIdDoGrupo, semearContaBase, semearUsuario } from '@/test/semear-conta'
+import { cnpjIdDoGrupo, semearContaBase, semearSegundoCnpj, semearUsuario } from '@/test/semear-conta'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -69,7 +69,7 @@ test('recusa comum: o reenvio usa o mesmo id e atualiza a mesma linha; a recusa 
     await registrarEnvio(tx, { usuarioId: c.vendId, grupoId: c.grupoId, vendaId: venda.id, numeroVenda: venda.numero, ambiente: 'Producao' },
       { id: 'x', numero: '1001', status: 'Negada', motivoStatus: '225 - Rejeição: Falha no Schema XML' })
 
-    const escolha = await escolherTentativa(tx, { vendaId: venda.id, grupoId: c.grupoId, numeroVenda: venda.numero, ambiente: 'Producao' })
+    const escolha = await escolherTentativa(tx, { vendaId: venda.id, grupoId: c.grupoId, cnpjGrupoId: c.cnpjGrupoId, numeroVenda: venda.numero, ambiente: 'Producao' })
     assert.equal(escolha.idExterno, `mova-${venda.numero}-1`)
     const payload = {
       novo: true,
@@ -100,7 +100,7 @@ test('reenvio de Negada sem log anterior (antes do deploy) registra o status e o
     const venda = await semearVenda(tx, c, 'RE347L')
     const notaId = await semearNota(tx, venda, c.grupoId, 1, 'Negada', 'Nota Gateway recusou a nota: GEN002')
 
-    const escolha = await escolherTentativa(tx, { vendaId: venda.id, grupoId: c.grupoId, numeroVenda: venda.numero, ambiente: 'Producao' })
+    const escolha = await escolherTentativa(tx, { vendaId: venda.id, grupoId: c.grupoId, cnpjGrupoId: c.cnpjGrupoId, numeroVenda: venda.numero, ambiente: 'Producao' })
     await gravarEnvio(tx, escolha, { vendaId: venda.id, vendaNumero: venda.numero, grupoId: c.grupoId, cnpjGrupoId: c.cnpjGrupoId, ambiente: 'Producao', payload: {}, emitidaPor: c.vendId })
 
     const log = await linhas(tx, sql`select detalhe from log_acoes where tipo = 'nf_emitida' and grupo_id = ${c.grupoId}`)
@@ -116,7 +116,7 @@ test('erro GW da Nota Gateway: o reenvio usa o mesmo id na mesma linha (#347)', 
     const c = await semearConta(tx, 'A', '00000000134707')
     const venda = await semearVenda(tx, c, 'RE347G')
     const notaId = await semearNota(tx, venda, c.grupoId, 1, 'Negada', 'Código: GW7324\r\nDescrição: O CFOP do produto deve conter apenas números.')
-    const escolha = await escolherTentativa(tx, { vendaId: venda.id, grupoId: c.grupoId, numeroVenda: venda.numero, ambiente: 'Producao' })
+    const escolha = await escolherTentativa(tx, { vendaId: venda.id, grupoId: c.grupoId, cnpjGrupoId: c.cnpjGrupoId, numeroVenda: venda.numero, ambiente: 'Producao' })
     assert.equal(escolha.notaId, notaId)
     assert.equal(escolha.idExterno, `mova-${venda.numero}-1`)
   })
@@ -128,7 +128,7 @@ test('denegada: a próxima tentativa sai com id novo, numa linha nova (#347)', a
     const venda = await semearVenda(tx, c, 'RE347D')
     const denegada = await semearNota(tx, venda, c.grupoId, 1, 'Negada', '301 - Uso Denegado: Irregularidade fiscal do emitente')
 
-    const escolha = await escolherTentativa(tx, { vendaId: venda.id, grupoId: c.grupoId, numeroVenda: venda.numero, ambiente: 'Producao' })
+    const escolha = await escolherTentativa(tx, { vendaId: venda.id, grupoId: c.grupoId, cnpjGrupoId: c.cnpjGrupoId, numeroVenda: venda.numero, ambiente: 'Producao' })
     assert.equal(escolha.idExterno, `mova-${venda.numero}-2`)
     const notaId = await gravarEnvio(tx, escolha, { vendaId: venda.id, vendaNumero: venda.numero, grupoId: c.grupoId, cnpjGrupoId: c.cnpjGrupoId, ambiente: 'Producao', payload: {}, emitidaPor: c.vendId })
     assert.notEqual(notaId, denegada)
@@ -143,7 +143,7 @@ test('só a última tentativa conta: recusa antiga seguida de cancelada não é 
     const venda = await semearVenda(tx, c, 'RE347U')
     await semearNota(tx, venda, c.grupoId, 1, 'Negada', '225 - Falha')
     await semearNota(tx, venda, c.grupoId, 2, 'Cancelada', null)
-    const escolha = await escolherTentativa(tx, { vendaId: venda.id, grupoId: c.grupoId, numeroVenda: venda.numero, ambiente: 'Producao' })
+    const escolha = await escolherTentativa(tx, { vendaId: venda.id, grupoId: c.grupoId, cnpjGrupoId: c.cnpjGrupoId, numeroVenda: venda.numero, ambiente: 'Producao' })
     assert.equal(escolha.idExterno, `mova-${venda.numero}-3`)
   })
 })
@@ -156,7 +156,7 @@ test('a Conta B não reenvia nem sobrescreve a nota recusada da Conta A (#347)',
     const notaA = await semearNota(tx, vendaA, a.grupoId, 1, 'Negada', '225 - Falha')
 
     // Venda da A pedida com o grupo da B: a nota da A não aparece como reenviável.
-    const escolha = await escolherTentativa(tx, { vendaId: vendaA.id, grupoId: b.grupoId, numeroVenda: vendaA.numero, ambiente: 'Producao' })
+    const escolha = await escolherTentativa(tx, { vendaId: vendaA.id, grupoId: b.grupoId, cnpjGrupoId: b.cnpjGrupoId, numeroVenda: vendaA.numero, ambiente: 'Producao' })
     assert.equal(escolha.notaId, null)
     // Reenvio forjado com a nota da A e o grupo da B não grava nada.
     await assert.rejects(gravarEnvio(tx, { notaId: notaA, idExterno: `mova-${vendaA.numero}-1` },
@@ -172,7 +172,7 @@ test('primeira emissão: id com sufixo 1, numa linha nova em Enviando com o núm
   await emTransacaoDesfeita(async tx => {
     const c = await semearConta(tx, 'A', '00000000134708')
     const venda = await semearVenda(tx, c, 'RE347P')
-    const escolha = await escolherTentativa(tx, { vendaId: venda.id, grupoId: c.grupoId, numeroVenda: venda.numero, ambiente: 'Producao' })
+    const escolha = await escolherTentativa(tx, { vendaId: venda.id, grupoId: c.grupoId, cnpjGrupoId: c.cnpjGrupoId, numeroVenda: venda.numero, ambiente: 'Producao' })
     assert.deepEqual(escolha, { notaId: null, idExterno: `mova-${venda.numero}-1`, tentativa: 1 })
     const notaId = await gravarEnvio(tx, escolha, { vendaId: venda.id, vendaNumero: venda.numero, grupoId: c.grupoId, cnpjGrupoId: c.cnpjGrupoId, ambiente: 'Producao', payload: { a: 1 }, emitidaPor: c.vendId })
     const [n] = await linhas(tx, sql`select id_externo, status, venda_numero, grupo_id from notas_fiscais_saida where id = ${notaId}`)
@@ -185,7 +185,7 @@ test('tentativa descartada não é reenviada: a próxima sai com id novo (regres
     const c = await semearConta(tx, 'A', '00000000134709')
     const venda = await semearVenda(tx, c, 'RE347X')
     await semearNota(tx, venda, c.grupoId, 1, 'Descartada', null)
-    const escolha = await escolherTentativa(tx, { vendaId: venda.id, grupoId: c.grupoId, numeroVenda: venda.numero, ambiente: 'Producao' })
+    const escolha = await escolherTentativa(tx, { vendaId: venda.id, grupoId: c.grupoId, cnpjGrupoId: c.cnpjGrupoId, numeroVenda: venda.numero, ambiente: 'Producao' })
     assert.deepEqual(escolha, { notaId: null, idExterno: `mova-${venda.numero}-2`, tentativa: 2 })
   })
 })
@@ -197,9 +197,24 @@ test('homologação e produção numeram separadas: a recusa de um ambiente não
     const [homolog] = await linhas(tx, sql`insert into notas_fiscais_saida (venda_id, venda_numero, grupo_id, id_externo, ambiente, status, motivo_status, payload)
       values (${venda.id}, ${venda.numero}, ${c.grupoId}, ${`mova-homolog-${venda.numero}-1`}, 'Homologacao', 'Negada', '225 - Falha', '{}'::jsonb) returning id`)
 
-    const producao = await escolherTentativa(tx, { vendaId: venda.id, grupoId: c.grupoId, numeroVenda: venda.numero, ambiente: 'Producao' })
+    const producao = await escolherTentativa(tx, { vendaId: venda.id, grupoId: c.grupoId, cnpjGrupoId: c.cnpjGrupoId, numeroVenda: venda.numero, ambiente: 'Producao' })
     assert.deepEqual(producao, { notaId: null, idExterno: `mova-${venda.numero}-1`, tentativa: 1 })
-    const homologacao = await escolherTentativa(tx, { vendaId: venda.id, grupoId: c.grupoId, numeroVenda: venda.numero, ambiente: 'Homologacao' })
+    const homologacao = await escolherTentativa(tx, { vendaId: venda.id, grupoId: c.grupoId, cnpjGrupoId: c.cnpjGrupoId, numeroVenda: venda.numero, ambiente: 'Homologacao' })
     assert.deepEqual(homologacao, { notaId: homolog.id, idExterno: `mova-homolog-${venda.numero}-1`, tentativa: 1 })
+  })
+})
+
+test('D-B: última recusada gravada no 1º CNPJ, com o 2º emitindo: não reusa a linha e o id novo não repete nenhum da venda (#628)', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const c = await semearConta(tx, 'A', '00000000134711')
+    const venda = await semearVenda(tx, c, 'RE628A')
+    const recusada = await semearNota(tx, venda, c.grupoId, 1, 'Negada', '225 - Falha')
+    const cnpjB = await semearSegundoCnpj(tx, c.grupoId)
+    const escolha = await escolherTentativa(tx, { vendaId: venda.id, grupoId: c.grupoId, cnpjGrupoId: cnpjB, numeroVenda: venda.numero, ambiente: 'Producao' })
+    assert.equal(escolha.notaId, null, 'a linha do 1º CNPJ não volta com o 2º emitindo')
+    assert.equal(escolha.idExterno, `mova-${venda.numero}-2`)
+    const ids = (await linhas(tx, sql`select id_externo from notas_fiscais_saida where venda_id = ${venda.id}`)).map(n => n.id_externo)
+    assert.equal(ids.includes(escolha.idExterno), false)
+    assert.notEqual(escolha.notaId, recusada)
   })
 })
