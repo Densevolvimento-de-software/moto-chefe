@@ -17,7 +17,7 @@ export type MotoImportada = {
   modeloId: string
   preco: string
   fiscal?: { emitente: EmitenteNfe; ficha: FichaFiscal }
-  // Só de XML: quem vendeu e quem comprou, para mover moto já cadastrada (ADR-0026).
+  // Só de XML: quem vendeu e quem comprou, para mover moto já cadastrada (ADR-0026) e conferir a entrada (#674).
   emitenteCnpj?: string
   destinatarioCnpj?: string
 }

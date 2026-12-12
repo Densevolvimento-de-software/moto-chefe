@@ -8,7 +8,8 @@ import { contaDaLoja } from '@/lib/conta'
 import { modeloUsavelNaLoja, modelosUsaveisPelaConta } from '@/lib/modelos-da-conta'
 import { revalidatePath } from 'next/cache'
 import { type FichaDaMoto } from '@/lib/nfe-fiscal'
-import { gravarFichaFiscalDasMotos, inserirMotosUmaAUma, lojaDestinoDaEntrada, type MotoEntradaLote } from '@/lib/entrada-motos'
+import { gravarFichaFiscalDasMotos, inserirMotosUmaAUma, lojaDestinoDaEntrada, motosForaDoGrupoDaLoja, type MotoEntradaLote } from '@/lib/entrada-motos'
+import { fraseDaMotoForaDoGrupo } from '@/lib/entrada-destinatario'
 import { comoEntraram, separarMotosDaEntrada, statusNaEntrada, type StatusNaEntrada } from '@/lib/entrada-motos-regras'
 import { registrarNotaComPecas, NotaRecusada, type NotaComPecas } from '@/lib/entrada-nota'
 import { preencherGruposComPrecoPadrao } from '@/lib/tabela-preco-padrao'
@@ -160,9 +161,18 @@ export async function registrarEntradaLote(formData: {
   }
 
   const { prontas, erros: naConferencia } = separarMotosDaEntrada(formData.motos, idsValidos)
+  // Moto de XML (#674) traz o destinatário da nota ou a ficha dela; planilha e manual não trazem nenhum dos dois.
+  // O grupo da loja sai daqui, no servidor, nunca do pedido.
+  const chassisComFicha = new Set((formData.fiscais ?? []).map(f => f.chassi.trim().toUpperCase()))
+  const deXml = prontas.filter(p => typeof p.moto.destinatarioCnpj === 'string' || chassisComFicha.has(p.chassi))
+  const foraDoGrupo = await motosForaDoGrupoDaLoja(db, loja.id, usuario, deXml.map(p => ({ chassi: p.chassi, destinatarioCnpj: p.moto.destinatarioCnpj })))
+  const recusadas = new Set(foraDoGrupo.map(f => f.chassi))
+  const doDestinatario = foraDoGrupo.map(f => fraseDaMotoForaDoGrupo(f.chassi, f.destinatarioCnpj))
   // idPorChassi: id da moto recém-inserida, para casar com a ficha fiscal do XML
-  const { idPorChassi, erros: noInsert } = await inserirMotosUmaAUma(db, { lojaId: loja.id, usuario, status, motos: prontas })
-  const erros = [...naConferencia, ...noInsert]
+  const { idPorChassi, erros: noInsert } = await inserirMotosUmaAUma(db, {
+    lojaId: loja.id, usuario, status, motos: prontas.filter(p => !recusadas.has(p.chassi)),
+  })
+  const erros = [...naConferencia, ...doDestinatario, ...noInsert]
   const inseridos = idPorChassi.size
 
   // Só as motos que de fato entraram: chassi recusado (duplicado, sem modelo)
