@@ -130,12 +130,15 @@ test('insert sem cnpj_grupo_id em grupo de 2 CNPJs: nas 7 tabelas, a linha fica 
   assert.deepEqual(await cnpjsDasTabelas(tx, base.grupoId), Object.fromEntries(SEMEADORES.map(s => [s.tabela, [null]])))
 }))
 
-test('linha com CNPJ de outro grupo da mesma Conta é recusada nas 7 tabelas pela FK composta', () => emTransacaoDesfeita(async tx => {
+test('linha com CNPJ de outro grupo da mesma Conta ou de outra Conta é recusada nas 7 tabelas pela FK composta', () => emTransacaoDesfeita(async tx => {
   const base = await semearContaBase(tx, { prefixo: PREFIXO, nome: 'Alheio', cnpj: cnpjDeTeste() })
   const outro = await semearGrupo(tx, base.contaId, { prefixo: PREFIXO, nome: 'Outro', cnpj: cnpjDeTeste() })
-  const cnpjDoOutro = await cnpjIdDoGrupo(tx, outro.grupoId)
-  for (const s of SEMEADORES) {
-    await recusado(tx, sp => s.inserir(sp, base.grupoId, cnpjDoOutro), { codigo: '23503', constraint: `${s.tabela}_cnpj_grupo_fkey` })
+  const outraConta = await semearContaBase(tx, { prefixo: PREFIXO, nome: 'Outra Conta', cnpj: cnpjDeTeste() })
+  for (const grupoAlheio of [outro.grupoId, outraConta.grupoId]) {
+    const cnpjAlheio = await cnpjIdDoGrupo(tx, grupoAlheio)
+    for (const s of SEMEADORES) {
+      await recusado(tx, sp => s.inserir(sp, base.grupoId, cnpjAlheio), { codigo: '23503', constraint: `${s.tabela}_cnpj_grupo_fkey` })
+    }
   }
 }))
 
