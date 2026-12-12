@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm'
 import { randomInt } from 'node:crypto'
+import assert from 'node:assert/strict'
 
 /**
  * Parte comum da semente dos testes de banco: Conta, grupo, loja e usuários.
@@ -43,6 +44,21 @@ export const semearModelo = (tx: Executor, rotulo: string) =>
 
 export const semearLoja = (tx: Executor, grupoId: string, nome: string) =>
   idDoInsert(tx, sql`insert into lojas (nome, cidade, endereco, grupo_id) values (${nome}, 'C', 'R', ${grupoId}) returning id`)
+
+/** Id da primeira linha de `cnpjs_grupo` do grupo: só diz qual é o CNPJ quando o grupo tem 1. */
+export const cnpjIdDoGrupo = async (tx: Executor, grupoId: string) =>
+  ((await tx.execute(sql`select id from cnpjs_grupo where grupo_id = ${grupoId}`)) as unknown as { rows: { id: string }[] }).rows[0].id
+
+/** O `Tx` do drizzle: serve de executor e abre savepoint. */
+export type ExecutorComSavepoint = Executor & { transaction(fn: (sp: Executor) => Promise<unknown>): Promise<unknown> }
+
+// Savepoint: a recusa do banco fica dentro dele e a transação externa segue usável.
+export async function recusado(tx: ExecutorComSavepoint, fn: (sp: Executor) => Promise<unknown>, esperado: { codigo: string; constraint: string }) {
+  await assert.rejects(tx.transaction(fn), (e: unknown) => {
+    const causa = (e as { cause?: { code?: string; constraint?: string } }).cause
+    return causa?.code === esperado.codigo && causa?.constraint === esperado.constraint
+  })
+}
 
 export const semearContaVazia = (tx: Executor, { prefixo, nome }: { prefixo: string; nome: string }) =>
   idDoInsert(tx, sql`insert into contas (nome) values (${nomeDeTeste(prefixo, nome)}) returning id`)
