@@ -45,12 +45,6 @@ test('falha ao ler a configuração segue bloqueando em grupo de outro CNPJ', as
   assert.equal(r.aviso, AVISO_FALHA_LEITURA)
 })
 
-test('quem não configura a NF recebe a mesma frase da falha de leitura', async t => {
-  t.mock.method(console, 'error', () => {})
-  const r = await disponibilidadeDoGrupo('Grupo X', async () => { throw new Error('x') }, false, false)
-  assert.equal(r.aviso, AVISO_FALHA_LEITURA)
-})
-
 test('variável NOTAGATEWAY_TOKEN ausente: aviso é a frase do servidor, sem pedir para salvar de novo (#628)', async () => {
   const antes = process.env.NOTAGATEWAY_TOKEN
   delete process.env.NOTAGATEWAY_TOKEN
@@ -62,7 +56,7 @@ test('variável NOTAGATEWAY_TOKEN ausente: aviso é a frase do servidor, sem ped
   }
 })
 
-test('falha ao ler a configuração: mesma frase para qualquer papel, sem o texto do erro (D8)', async t => {
+test('falha ao ler a configuração: a mesma frase com ou sem vendedor, e o log leva só o nome do erro', async t => {
   const log = t.mock.method(console, 'error', () => {})
   for (const ehVendedor of [false, true]) {
     assert.deepEqual(await disponibilidadeDoGrupo('Grupo X', async () => { throw new Error('connection refused SEGREDO-789') }, ehVendedor, false), {
