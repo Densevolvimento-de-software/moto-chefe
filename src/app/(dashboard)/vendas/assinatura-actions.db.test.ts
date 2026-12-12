@@ -1,23 +1,19 @@
 // Teste de banco da cópia assinada pela action de envio (#627): a empresa do contrato é a do CNPJ da loja.
-// Só a fronteira de fora é simulada: sessão, cookies e o cache do Next. Escopo, empresa e gravação rodam de verdade.
+// Só a fronteira de fora é simulada: sessão, cookies e o cache do Next (`acaoPorSessao`). Escopo, empresa e gravação rodam de verdade.
 // Sem `enviarConviteEmail`: o convite não sai, e o documento e o link são gravados como qualquer envio.
-import { after, before, mock, test } from 'node:test'
+import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
 import { semearDoisCnpjs, semearUsuario, semearVenda } from '@/test/semear-conta'
+import { acaoPorSessao } from '@/test/acao-por-sessao'
 import { formatarCpfCnpj } from '@/lib/documento'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) throw new Error('Use somente Postgres descartável local')
 process.env.DATABASE_URL = url
 
-type Sessao = { id: string; email: string; papel: string; lojaId: string | null; contaId: string | null; gruposAcesso: string[] }
-let usuario: Sessao
-
-const authMock = mock.module('@/lib/auth', { namedExports: { getUsuarioLogado: async () => usuario } })
-const headersMock = mock.module('next/headers', { namedExports: { cookies: async () => ({ get: () => undefined }) } })
-const cacheMock = mock.module('next/cache', { namedExports: { revalidatePath: () => {} } })
+const acao = acaoPorSessao()
 
 type Db = typeof import('@/lib/db')
 let db: Db['db']
@@ -28,7 +24,7 @@ before(async () => {
   ;({ enviarDocumentoAssinaturaAction: enviar } = await import('./assinatura-actions'))
 })
 after(async () => {
-  authMock.restore(); headersMock.restore(); cacheMock.restore()
+  acao.restaurar()
   await (globalThis as { __pgPool?: { end(): Promise<void> } }).__pgPool?.end()
 })
 
@@ -41,7 +37,7 @@ test('contrato enviado de loja do CNPJ A sai com a razão e o CNPJ de A, mesmo c
   const usuarioId = await semearUsuario(db, s, { papel: 'aux_adm', rotulo: 'aux', comConta: true })
   const vendaId = await semearVenda(db, s.lojaId, usuarioId, s.cnpjBId)
   await db.execute(sql`insert into contratos_grupo (grupo_id, categoria, versao, texto) values (${s.grupoId}, 'autopropelido', 1, 'CONTRATO {chassi}, VENDEDORA {loja_razao_social}, CNPJ {loja_cnpj}')`)
-  usuario = { id: usuarioId, email: 'aux@teste.invalid', papel: 'aux_adm', lojaId: s.lojaId, contaId: s.contaId, gruposAcesso: [s.grupoId] }
+  acao.entrar({ id: usuarioId, email: 'aux@teste.invalid', papel: 'aux_adm', lojaId: s.lojaId, contaId: s.contaId, gruposAcesso: [s.grupoId] })
 
   const r = await enviar(vendaId, 'contrato_venda', false)
   assert.equal(r.ok, true, r.ok ? undefined : r.error)
