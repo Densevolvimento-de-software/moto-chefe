@@ -106,7 +106,8 @@ export type Elegibilidade = { ok: true; serie: string; numero: number } | { ok: 
  * (o número vem da resposta dela). A denegada também chega como "Negada" e já
  * usou o número, como a 539. Recusada de venda ativa ainda vai ser reenviada com
  * o mesmo número, salvo se a venda já tem outra nota viva noutro CNPJ (o número vale
- * por CNPJ e série, MOC decisão 5) ou com número diferente.
+ * por CNPJ emitente e série: MOC 7.0, Anexo I, regras 2B08-10 e 3B08-100;
+ * ver `docs/fiscal/ng-inutilizar-numeracao.md`) ou com número diferente.
  */
 export function elegivelParaInutilizar(nota: NotaParaInutilizar, outraNotaVivaDaVenda: { numero: string | null; cnpjGrupoId: string | null } | null): Elegibilidade {
   if (!ehRecusada(nota.status)) return { ok: false, erro: 'Só se inutiliza o número de nota rejeitada pela SEFAZ.' }
