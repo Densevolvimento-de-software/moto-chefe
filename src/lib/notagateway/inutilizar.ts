@@ -125,13 +125,13 @@ export async function prepararInutilizacao(
   }).from(notasFiscaisSaida).innerJoin(grupos, eq(grupos.id, notasFiscaisSaida.grupoId))
     .where(and(eq(notasFiscaisSaida.id, notaId), filtroConta)).limit(1)
   if (!nota || !(await grupoVisivel(tx, usuario, nota.grupoId))) return { ok: false, erro: NAO_ENCONTRADA }
-  // Sem CNPJ não há escopo para o pedido: a mesma frase da decisão, sem consultar nada.
+  // O escopo vem do registro, nunca da tela: o CNPJ e o ambiente da própria nota. Sem CNPJ, o contexto sai vazio e a
+  // decisão recusa antes, pela mesma ordem da lista.
+  const decisao = decidirInutilizacao((await contextoDeInutilizacao(tx, { cnpjGrupoId: nota.cnpjGrupoId, ambiente: nota.ambiente }, [nota])).get(nota.id)!)
+  if (decisao.tipo !== 'pode') return { ok: false, erro: decisao.erro }
+  // Só 'pode' chega com CNPJ (decidirInutilizacao recusa a nota sem ele): este if estreita o tipo para o pedido.
   const cnpjGrupoId = nota.cnpjGrupoId
   if (!cnpjGrupoId) return { ok: false, erro: SEM_CNPJ_GRAVADO }
-
-  // O escopo vem do registro, nunca da tela: o CNPJ e o ambiente da própria nota.
-  const decisao = decidirInutilizacao((await contextoDeInutilizacao(tx, { cnpjGrupoId, ambiente: nota.ambiente }, [nota])).get(nota.id)!)
-  if (decisao.tipo !== 'pode') return { ok: false, erro: decisao.erro }
   const j = validarJustificativa(justificativaBruta)
   if (!j.ok) return { ok: false, erro: j.erro }
 

@@ -319,6 +319,17 @@ test('a única outra NF viva da venda é de grupo de outra Conta: não conta, e 
   })
 })
 
+test('NF autorizada sem CNPJ gravado: o preparo recusa com a frase de só nota rejeitada, a mesma da lista, sem linha de pedido', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await semearConta(tx, 'A', cnpjDeTeste())
+    const nota = await semearNota(tx, a.grupoId, 950701, { status: 'Autorizada', numero: '16' })
+    await semearSegundoCnpj(tx, a.grupoId)
+    await tx.execute(sql`update notas_fiscais_saida set cnpj_grupo_id = null where id = ${nota}`)
+    assert.deepEqual(await m.prepararInutilizacao(tx, a.socio, nota, JUSTIFICATIVA), { ok: false, erro: 'Só se inutiliza o número de nota rejeitada pela SEFAZ.' })
+    assert.equal((await inutilizacoes(tx, nota)).length, 0)
+  })
+})
+
 test('série "001" e "1" são a mesma série: recusa o número ocupado e grava o pedido com a série sem zeros (C4)', async () => {
   await emTransacaoDesfeita(async tx => {
     const a = await semearConta(tx, 'A', '00000000050401')
