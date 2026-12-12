@@ -136,7 +136,7 @@ test('moto de XML com destinatário do CNPJ do grupo da loja entra como antes', 
 
 test('planilha, sem destinatário e sem ficha da nota: a moto entra como antes', async () => {
   usuarioDaSessao = semente.socioA
-  const planilha = { chassi: P + 'L6', cor: 'CINZA', motor: '', modeloId: semente.modeloA, precoCompra: '6400', notaFiscal: NF }
+  const planilha = { chassi: P + 'L6', cor: 'CINZA', motor: '', modeloId: semente.modeloA, precoCompra: '6400', notaFiscal: NF, destinatarioCnpj: undefined }
   const r = await lote([planilha], { fiscais: [] })
   assert.match(r.success ?? '', /^1 moto\(s\) inserida\(s\) com sucesso!/)
   assert.deepEqual(await motosGravadas([P + 'L6']), [{ chassi: P + 'L6', loja_id: semente.lojaA }])
