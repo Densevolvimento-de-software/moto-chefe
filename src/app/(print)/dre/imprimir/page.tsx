@@ -14,6 +14,7 @@ export default async function DreImprimirPage({
   searchParams,
 }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const usuario = await getUsuarioLogado()
+  // Mesma função da tela: rota de impressão sem gate é rota aberta.
   if (!usuarioPodeAcessar(usuario, '/admin/dre')) redirect('/dashboard')
 
   const params = await searchParams

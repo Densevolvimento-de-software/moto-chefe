@@ -171,7 +171,7 @@ export async function dreDoMes(opts: {
   ])
 
   const num = (v: unknown) => Number(v ?? 0)
-  const idx =<T extends { lojaId: string }>(linhas: T[]) => new Map(linhas.map(l => [l.lojaId, l]))
+  const idx = <T extends { lojaId: string }>(linhas: T[]) => new Map(linhas.map(l => [l.lojaId, l]))
   const vendasPorLoja = idx(porLojaVendas)
   const osPorLoja = idx(porLojaOS)
   const pecasPorLoja = idx(porLojaPecas)
@@ -328,7 +328,7 @@ export async function dreEvolucao(opts: {
   ])
 
   const num = (v: unknown) => Number(v ?? 0)
-  const porChave =<T extends { mes: string }>(linhas: T[]) => new Map(linhas.map(l => [l.mes, l]))
+  const porChave = <T extends { mes: string }>(linhas: T[]) => new Map(linhas.map(l => [l.mes, l]))
   const v = porChave(vendasMes)
   const os = porChave(osMes)
   const pc = porChave(pecasMes)
