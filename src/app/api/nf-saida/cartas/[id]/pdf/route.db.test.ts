@@ -81,7 +81,7 @@ async function conta(nome: string, { ambienteDoGrupo = 'Homologacao' } = {}) {
     cliente: { nome: 'COMPRADOR TESTE', cpfCnpj: '12345678909', endereco: { logradouro: 'Rua Dois', numero: '20', cidade: 'Itajubá', uf: 'MG' } },
   })
   const como = (id: string, papel: string) => ({ id, papel, lojaId: base.lojaId, contaId: base.contaId, gruposAcesso: [], papeisExtras: [], modulosExtras: [] })
-  return { ...base, empresaId, token, carta, comoAux: como(aux, 'aux_adm'), comoVendedor: como(vendedor, 'vendedor'), comoSocio: como(socio, 'admin_socio') }
+  return { ...base, empresaId, carta, comoAux: como(aux, 'aux_adm'), comoVendedor: como(vendedor, 'vendedor'), comoSocio: como(socio, 'admin_socio') }
 }
 
 const baixar = async (id: string, rota: 'pdf' | 'xml' = 'pdf') => {
@@ -215,17 +215,19 @@ test('variável NOTAGATEWAY_TOKEN ausente: PDF e XML da carta respondem 409 com 
 for (const [nome, qual, statusDaNg] of [['XML', 'xml', 500], ['consulta da carta', 'carta', 400], ['cadastro da empresa', 'empresa', 404]] as const) {
   test(`NG com erro (${statusDaNg}) na ${nome}: 502 com frase do MOVA, sem o corpo da NG, o token nem o empresaId`, async () => {
     const registros = capturarErros()
+    const tokenEmUso = process.env.NOTAGATEWAY_TOKEN
+    assert.ok(tokenEmUso)
     const a = await conta('A')
     sessao = a.comoAux
-    respostas[qual] = { status: statusDaNg, corpo: `Rota /empresas/${a.empresaId} recusou o token ${a.token}` }
+    respostas[qual] = { status: statusDaNg, corpo: `Rota /empresas/${a.empresaId} recusou o token ${tokenEmUso}` }
     const { status, buffer } = await baixar(await a.carta('autorizada'))
     const texto = buffer.toString('utf8')
     assert.equal(status, 502)
-    assert.ok(!texto.includes(a.empresaId) && !texto.includes(a.token) && !texto.includes('recusou'), `vazou: ${texto}`)
+    assert.ok(!texto.includes(a.empresaId) && !texto.includes(tokenEmUso) && !texto.includes('recusou'), `vazou: ${texto}`)
     // O log também não leva o empresaId, o token nem o corpo da NG (#126, #607): só o nome do erro.
     assert.ok(registros.length > 0, 'a falha tem que ficar registrada')
     const log = JSON.stringify(registros)
-    assert.ok(!log.includes(a.empresaId) && !log.includes(a.token) && !log.includes('recusou'), `o log vazou: ${log}`)
+    assert.ok(!log.includes(a.empresaId) && !log.includes(tokenEmUso) && !log.includes('recusou'), `o log vazou: ${log}`)
     assert.match(corpoJson(buffer).error, /^Não deu para montar o PDF da carta/)
   })
 }
