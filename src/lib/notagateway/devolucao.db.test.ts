@@ -4,7 +4,7 @@
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
-import { semearContaBase, semearUsuario } from '@/test/semear-conta'
+import { cnpjDeTeste, semearContaBase, semearGrupo, semearUsuario } from '@/test/semear-conta'
 import { filtroDeNfDaConta } from '@/lib/notagateway/nf-viva'
 import { RecusaUsuario } from '@/lib/resultado-action'
 
@@ -381,5 +381,16 @@ test('número de devolução autorizada aparece no aviso da faixa', async () => 
       { ambiente: 'Homologacao', numeroInicial: '16', numeroFinal: '24', justificativa: 'Quebra na sequência da numeração' }, deps)
     assert.ok(r.ok)
     assert.deepEqual(r.conflitos.numerosDeNotas, [17])
+  })
+})
+
+test('colisão entre grupos da mesma Conta: a devolução do 1º grupo conta no próximo id escolhido pelo 2º (#628 item 7)', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const { conta, venda, nota, entrada } = await semearParaDevolver(tx, 'C', '00000000230031', 'NFDEVCOL')
+    const primeira = await bd.gravarDevolucao(tx, entrada())
+    assert.equal(primeira.idExterno, `mova-dev-${venda.numero}-1`)
+    const outro = await semearGrupo(tx, conta.contaId, { prefixo: 'NFDEV', nome: 'C grupo 2', cnpj: cnpjDeTeste() })
+    const escolha = await bd.escolherDevolucao(tx, { grupoId: outro.grupoId, vendaNumero: venda.numero, ambiente: 'Producao', notaOriginalId: nota })
+    assert.equal(escolha.idExterno, `mova-dev-${venda.numero}-2`)
   })
 })

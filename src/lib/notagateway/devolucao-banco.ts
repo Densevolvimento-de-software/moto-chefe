@@ -6,7 +6,7 @@ import { notaSaidaDoUsuario } from '@/lib/nota-saida-do-usuario'
 import type { NfeConsultada } from '@/lib/notagateway/client'
 import { idExternoDevolucao } from '@/lib/notagateway/devolucao'
 import { SEM_CNPJ_GRAVADO } from '@/lib/notagateway/emissor-da-nota'
-import { filtroDeNfDaConta } from '@/lib/notagateway/nf-viva'
+import { filtroDeNfDaConta, grupoDaMesmaConta } from '@/lib/notagateway/nf-viva'
 import { emCancelamento, motivoDoStatus, reenviaMesmoNumero } from '@/lib/notagateway/status'
 import { proximoSufixo } from '@/lib/notagateway/venda'
 import { RecusaUsuario } from '@/lib/resultado-action'
@@ -58,12 +58,12 @@ function lerHistorico(exec: Pick<typeof db, 'select'>, d: ChaveDaEscolha): Promi
   const t = notasFiscaisDevolucao
   return exec.select({ id: t.id, idExterno: t.idExterno, status: t.status, motivoStatus: t.motivoStatus, numero: t.numero, notaOriginalId: t.notaOriginalId })
     .from(t)
-    .where(and(eq(t.grupoId, d.grupoId), eq(t.vendaNumero, d.vendaNumero), eq(t.ambiente, d.ambiente)))
+    .where(and(grupoDaMesmaConta(t.grupoId, d.grupoId), eq(t.vendaNumero, d.vendaNumero), eq(t.ambiente, d.ambiente)))
 }
 
 /**
  * Qual id o próximo envio usaria, sem gravar nada: serve para perguntar à Nota Gateway pelo id ANTES da transação.
- * O histórico lido é só o do grupo informado.
+ * O histórico lido é o das devoluções dos grupos da Conta do grupo informado.
  */
 export async function escolherDevolucao(exec: Pick<typeof db, 'select'>, d: ChaveDaEscolha, aPartirDe = 1): Promise<EscolhaDevolucao> {
   return escolherDeHistorico(await lerHistorico(exec, d), d, aPartirDe)
@@ -117,7 +117,7 @@ export type EntradaDevolucao = {
  * mesma linha e com o mesmo id (reenviaMesmoNumero, status.ts); nos demais casos, id novo. O reenvio é um
  * UPDATE com o status lido no WHERE: em duas abas ao mesmo tempo só uma vence, e a outra recebe DevolucaoJaExiste.
  *
- * O histórico lido é só o do grupo informado. Precisa rodar numa transação de verdade: o FOR UPDATE da nota original só
+ * O histórico lido é o da Conta do grupo informado (o id não leva o grupo). Precisa rodar numa transação de verdade: o FOR UPDATE da nota original só
  * segura a outra aba até o commit. O motivo da recusa anterior se perde no UPDATE: quem chama o registra no log a partir de `anterior`
  * (como gravarEnvio, #347). Número e série da tentativa anterior ficam, como no reenvio da NF de saída.
  *
