@@ -58,6 +58,7 @@ async function main() {
   const { lojas, usuarios } = await import('../src/lib/db/schema')
   const { contaDaLoja, usuarioDaConta } = await import('../src/lib/conta')
   const { cnpjsDoGrupo } = await import('../src/lib/grupo')
+  const { formatarCpfCnpj } = await import('../src/lib/documento')
   const { apelidosDosModelos, listarApelidosDaConta, listarModelosDaConta } = await import('../src/lib/modelos-da-conta')
   const { lerListaDeChassis, motosDeOutroCnpj, planejarEntradaDeXmls, recusaPorCnpjComprador } = await import('../src/lib/entrada-xml-lote')
   const { conferirMotosDaEntrada, gravarLoteDeEntrada } = await import('../src/lib/entrada-motos')
@@ -93,7 +94,7 @@ async function main() {
   const nomeDoModelo = new Map(modelos.map(m => [m.id, m.modelo]))
   const compradorDe = new Map(plano.compradores.map(c => [c.chassi, c.cnpj]))
   const deOutroCnpj = new Set(motosDeOutroCnpj(plano, cnpjsDaLoja))
-  console.log(`\nLoja: ${loja.nome} (grupo com ${cnpjsDaLoja.length} CNPJ) · ${xmls.length} XMLs · ${escolhidas.length} chassis na lista · histórico em nome de ${usuario.nome}\n`)
+  console.log(`\nLoja: ${loja.nome} (CNPJs do grupo: ${cnpjsDaLoja.map(c => formatarCpfCnpj(c.cnpj)).join(', ')}) · ${xmls.length} XMLs · ${escolhidas.length} chassis na lista · histórico em nome de ${usuario.nome}\n`)
   for (const m of plano.motos) {
     const marcas = [
       deOutroCnpj.has(m.chassi) ? 'COMPRADA POR OUTRO CNPJ' : '',
