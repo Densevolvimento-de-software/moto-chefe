@@ -102,8 +102,9 @@ test('comprovante com origem em CD: a empresa é a da loja de destino; CD para C
   await assert.rejects(db.transaction(async tx => {
     const linha = async (q: ReturnType<typeof sql>) => ((await tx.execute(q)) as unknown as { rows: { id: string }[] }).rows[0]
     const conta = await linha(sql`insert into contas (nome) values ('Comprov 877 CD') returning id`)
-    const origem = await linha(sql`insert into grupos (nome, razao_social, cnpj, conta_id) values ('Comprov 877 CD Origem', 'Origem CD 877 Ltda', '00000000087711', ${conta.id}) returning id`)
-    const destino = await linha(sql`insert into grupos (nome, razao_social, cnpj, conta_id) values ('Comprov 877 CD Destino', 'Destino CD 877 Ltda', '00000000087712', ${conta.id}) returning id`)
+    const cnpjDestinoCd = cnpjDeTeste()
+    const origem = await linha(sql`insert into grupos (nome, razao_social, cnpj, conta_id) values ('Comprov 877 CD Origem', 'Origem CD 877 Ltda', ${cnpjDeTeste()}, ${conta.id}) returning id`)
+    const destino = await linha(sql`insert into grupos (nome, razao_social, cnpj, conta_id) values ('Comprov 877 CD Destino', 'Destino CD 877 Ltda', ${cnpjDestinoCd}, ${conta.id}) returning id`)
     const cdOrigem = await linha(sql`insert into lojas (nome, cidade, endereco, grupo_id, tipo) values ('CD 877 Origem', 'C', 'R', ${origem.id}, 'cd') returning id`)
     const lojaDestino = await linha(sql`insert into lojas (nome, cidade, endereco, grupo_id) values ('Loja 877 CD Destino', 'C', 'R', ${destino.id}) returning id`)
     const cdDestino = await linha(sql`insert into lojas (nome, cidade, endereco, grupo_id, tipo) values ('CD 877 Destino', 'C', 'R', ${destino.id}, 'cd') returning id`)
@@ -121,7 +122,7 @@ test('comprovante com origem em CD: a empresa é a da loja de destino; CD para C
 
     const paraLoja = await buscarTransferenciaDoGrupo(daLoja.id, [lojaDestino.id], tx)
     assert.equal(paraLoja?.empresaCnpj, null, 'origem CD não tem CNPJ')
-    assert.equal(paraLoja?.destinoEmpresaCnpj, '00000000087712', 'o CNPJ do comprovante é o da loja de destino')
+    assert.equal(paraLoja?.destinoEmpresaCnpj, cnpjDestinoCd, 'o CNPJ do comprovante é o da loja de destino')
     assert.equal(paraLoja?.destinoEmpresaRazaoSocial, 'Destino CD 877 Ltda')
 
     const paraCd = await buscarTransferenciaDoGrupo(daCd.id, [cdDestino.id], tx)
