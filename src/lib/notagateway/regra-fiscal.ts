@@ -3,6 +3,7 @@ import { db } from '@/lib/db'
 import { grupos, regrasFiscaisSaida } from '@/lib/db/schema'
 import { cnpjDoGrupoEscolhido, podeUsuarioVerGrupo } from '@/lib/grupo'
 import { FRASE_CNPJ_NAO_ENCONTRADO } from '@/lib/grupo-cnpj'
+import { ehUuid } from '@/lib/uuid'
 import { podeConfigurarFiscal } from '@/app/(dashboard)/vendas/papeis-nf-saida'
 
 /**
@@ -47,9 +48,12 @@ export async function salvarRegraFiscal(
   data: RegraPayload,
   exec: Executor = db,
 ): Promise<{ ok: true } | { ok: false; erro: string }> {
-  if (!podeConfigurarFiscal(usuario.papel)) throw new Error('Acesso restrito a Admin Geral e Sócio')
-  const [g] = await exec.select({ id: grupos.id, contaId: grupos.contaId }).from(grupos).where(eq(grupos.id, data.grupoId)).limit(1)
-  if (!g || !(await podeUsuarioVerGrupo(usuario, data.grupoId, exec))) throw new Error('Grupo não encontrado')
+  if (!podeConfigurarFiscal(usuario.papel)) return { ok: false, erro: 'Acesso restrito a Admin Geral e Sócio' }
+  // Id que não é uuid só chega forjado: a mesma frase do grupo de outra Conta, sem ir ao banco (molde de credencial.ts).
+  const [g] = ehUuid(data.grupoId)
+    ? await exec.select({ id: grupos.id, contaId: grupos.contaId }).from(grupos).where(eq(grupos.id, data.grupoId)).limit(1)
+    : []
+  if (!g || !(await podeUsuarioVerGrupo(usuario, data.grupoId, exec))) return { ok: false, erro: 'Grupo não encontrado' }
 
   const obrigatorios: [string, string][] = [
     ['Natureza da operação', data.naturezaOperacao],
@@ -61,7 +65,7 @@ export async function salvarRegraFiscal(
     ['CST da COFINS', data.cstCofins],
   ]
   const faltando = obrigatorios.filter(([, v]) => !v.trim()).map(([n]) => n)
-  if (faltando.length) throw new Error(`Preencha: ${faltando.join(', ')}`)
+  if (faltando.length) return { ok: false, erro: `Preencha: ${faltando.join(', ')}` }
 
   const escolhido = await cnpjDoGrupoEscolhido(g.contaId, data.grupoId, data.cnpjGrupoId, exec)
   if (!escolhido.ok) {
