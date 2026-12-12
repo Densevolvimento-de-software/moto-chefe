@@ -3,7 +3,7 @@
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
-import { nomeDeTeste, semearContaBase, semearGrupo, semearLoja, semearUsuario } from '@/test/semear-conta'
+import { cnpjIdDoGrupo, nomeDeTeste, semearContaBase, semearGrupo, semearLoja, semearUsuario } from '@/test/semear-conta'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -268,7 +268,8 @@ test('nota recusada que saiu pelo grupo de entrada (#552): a correção acha a n
     await linhas(tx, sql`update contas set transferencia_entre_grupos = true where id = ${a.contaId}`)
     const venda = await semearVenda(tx, a, 'CO552E', 'Negada')
     await linhas(tx, sql`update motos set grupo_entrada_id = ${entrada.id}, cnpj_entrada_id = (select id from cnpjs_grupo where grupo_id = ${entrada.id}) where id = ${venda.motoId}`)
-    await linhas(tx, sql`update notas_fiscais_saida set grupo_id = ${entrada.id} where venda_id = ${venda.id}`)
+    const cnpjEntrada = await cnpjIdDoGrupo(tx, entrada.id)
+    await linhas(tx, sql`update notas_fiscais_saida set grupo_id = ${entrada.id}, cnpj_grupo_id = ${cnpjEntrada} where venda_id = ${venda.id}`)
     await gravarCorrecaoDaNf(tx, a.usuario, venda.motoId, 'Producao', {
       comprador: { clienteNome: 'Cliente', clienteCpf: '111.444.777-35', clienteCidade: 'Cidade Certa' },
     })

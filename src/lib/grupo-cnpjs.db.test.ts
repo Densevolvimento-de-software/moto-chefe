@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
 import { formatarCpfCnpj } from '@/lib/documento'
-import { cnpjDeTeste, idDoInsert, semearContaBase, semearContaVazia, semearGrupo, semearLoja, semearModelo } from '@/test/semear-conta'
+import { cnpjDeTeste, cnpjIdDoGrupo, idDoInsert, recusado, semearContaBase, semearContaVazia, semearGrupo, semearLoja, semearModelo } from '@/test/semear-conta'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -39,18 +39,8 @@ async function emTransacaoDesfeita(fn: (tx: Tx) => Promise<void>) {
   await assert.rejects(db.transaction(async tx => { await fn(tx); throw new Desfazer() }), Desfazer)
 }
 
-// Savepoint: a recusa do banco fica dentro dele e a transação externa segue usável.
-async function recusado(tx: Tx, fn: (sp: Tx) => Promise<unknown>, esperado: { codigo: string; constraint: string }) {
-  await assert.rejects(tx.transaction(fn), (e: unknown) => {
-    const causa = (e as { cause?: { code?: string; constraint?: string } }).cause
-    return causa?.code === esperado.codigo && causa?.constraint === esperado.constraint
-  })
-}
-
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const linhas = async (tx: Tx, q: ReturnType<typeof sql>) => ((await tx.execute(q)) as unknown as { rows: any[] }).rows
-const cnpjIdDoGrupo = async (tx: Tx, grupoId: string) =>
-  (await linhas(tx, sql`select id from cnpjs_grupo where grupo_id = ${grupoId}`))[0].id as string
 
 async function semearMoto(tx: Tx, lojaId: string, modeloId: string, grupoEntradaId: string | null, sufixo: string) {
   return idDoInsert(tx, sql`insert into motos (chassi, modelo_id, loja_id, cor, nota_fiscal_entrada, grupo_entrada_id)

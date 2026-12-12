@@ -3,6 +3,7 @@ import { hojeBrt } from './data-venda'
 import { observacoesVendaMoto } from './nfe-observacoes'
 import { blingConfig, grupos } from '@/lib/db/schema'
 import { eq } from 'drizzle-orm'
+import { RecusaUsuario } from '@/lib/resultado-action'
 
 const AUTH_URL   = 'https://www.bling.com.br/Api/v3/oauth/authorize'
 const TOKEN_URL  = 'https://www.bling.com.br/Api/v3/oauth/token'
@@ -15,7 +16,7 @@ async function getCredenciaisGrupo(grupoId: string): Promise<{ clientId: string;
     .where(eq(grupos.id, grupoId))
     .limit(1)
   if (!grupo?.blingClientId || !grupo?.blingClientSecret) {
-    throw new Error('Client ID/Secret do Bling não configurados para este grupo. Configure em Admin → Grupos.')
+    throw new RecusaUsuario('Client ID/Secret do Bling não configurados para este grupo. Configure em Admin → Grupos.')
   }
   return { clientId: grupo.blingClientId, clientSecret: grupo.blingClientSecret }
 }
@@ -43,7 +44,7 @@ export async function trocarCodePorTokens(clientId: string, clientSecret: string
     },
     body: new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: redirectUri }),
   })
-  if (!res.ok) throw new Error(`Bling token error: ${await res.text()}`)
+  if (!res.ok) throw new Error(`Bling token error: HTTP ${res.status}`)
   return res.json() as Promise<{ access_token: string; refresh_token: string; expires_in: number }>
 }
 
@@ -56,7 +57,7 @@ async function refreshAccessToken(clientId: string, clientSecret: string, refres
     },
     body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: refreshToken }),
   })
-  if (!res.ok) throw new Error(`Bling refresh error: ${await res.text()}`)
+  if (!res.ok) throw new Error(`Bling refresh error: HTTP ${res.status}`)
   return res.json() as Promise<{ access_token: string; refresh_token: string; expires_in: number }>
 }
 
@@ -77,7 +78,7 @@ export async function getBlingStatus(grupoId: string) {
 
 async function getToken(grupoId: string): Promise<string> {
   const [cfg] = await db.select().from(blingConfig).where(eq(blingConfig.grupoId, grupoId)).limit(1)
-  if (!cfg?.refreshToken) throw new Error('Bling não conectado. Configure em Admin → Bling NF-e.')
+  if (!cfg?.refreshToken) throw new RecusaUsuario('Bling não conectado. Configure em Admin → Bling NF-e.')
 
   const { clientId, clientSecret } = await getCredenciaisGrupo(grupoId)
 
@@ -104,26 +105,22 @@ async function blingRequest(grupoId: string, method: string, path: string, body?
   })
   if (!res.ok) {
     const texto = await res.text()
-    try {
-      const json = JSON.parse(texto)
-      const fields: { msg: string }[] = json?.error?.fields ?? []
-      if (fields.length > 0) {
-        const msgs = fields.map((f) => f.msg).join('; ')
-        const municipioErro = fields.some((f) => /municipio|munic/i.test(f.msg ?? ''))
-        if (municipioErro) {
-          throw new Error(
-            `${msgs}. Para corrigir: edite a venda, ajuste o campo Cidade para o nome exato do município (ex: "Poços de Caldas") e tente novamente. Se persistir, deixe o campo Cidade em branco.`
-          )
-        }
-        throw new Error(msgs)
+    // Sem o corpo da resposta na mensagem: o erro genérico vai ao log, e o corpo do Bling não sai por ele.
+    let json: { error?: { fields?: { msg?: string }[] } } | null = null
+    try { json = JSON.parse(texto) } catch { /* corpo não é JSON */ }
+    const fields = json?.error?.fields ?? []
+    // Campo sem msg não pode virar frase vazia na tela: sem texto nenhum, cai no erro genérico.
+    const msgs = fields.map((f) => f.msg).filter(Boolean).join('; ')
+    if (msgs) {
+      const municipioErro = fields.some((f) => /municipio|munic/i.test(f.msg ?? ''))
+      if (municipioErro) {
+        throw new RecusaUsuario(
+          `${msgs}. Para corrigir: edite a venda, ajuste o campo Cidade para o nome exato do município (ex: "Poços de Caldas") e tente novamente. Se persistir, deixe o campo Cidade em branco.`
+        )
       }
-      if (json?.error?.message) {
-        throw new Error(json.error.message)
-      }
-    } catch (e) {
-      if (e instanceof Error && e.message && !e.message.startsWith('Bling API')) throw e
+      throw new RecusaUsuario(msgs)
     }
-    throw new Error(`Bling API ${method} ${path} → ${res.status}: ${texto}`)
+    throw new Error(`Bling API ${method} ${path} → ${res.status}`)
   }
   return res.json()
 }
@@ -239,7 +236,7 @@ function montarPayloadNFe(dados: DadosNFe, vendedorBlingId?: number | null) {
 
 export async function criarRascunhoNFe(grupoId: string, dados: DadosNFe): Promise<{ blingId: number; url: string }> {
   if (!dados.clienteCpf?.replace(/\D/g, '')) {
-    throw new Error('CPF do cliente não informado. Edite a venda e adicione o CPF antes de emitir a NF-e.')
+    throw new RecusaUsuario('CPF do cliente não informado. Edite a venda e adicione o CPF antes de emitir a NF-e.')
   }
   const vendedorBlingId = dados.vendedorNome ? await buscarVendedorBlingId(grupoId, dados.vendedorNome) : null
   const payload = montarPayloadNFe(dados, vendedorBlingId)
@@ -254,7 +251,7 @@ export async function criarRascunhoNFe(grupoId: string, dados: DadosNFe): Promis
 
 export async function atualizarRascunhoNFe(grupoId: string, blingId: number, dados: DadosNFe): Promise<{ blingId: number; url: string }> {
   if (!dados.clienteCpf?.replace(/\D/g, '')) {
-    throw new Error('CPF do cliente não informado.')
+    throw new RecusaUsuario('CPF do cliente não informado.')
   }
   const nfeAtual = await blingRequest(grupoId, 'GET', `/nfe/${blingId}`, undefined)
   const numero: number = nfeAtual?.data?.numero ?? 0
