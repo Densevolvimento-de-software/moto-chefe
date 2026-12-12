@@ -91,7 +91,7 @@ Resposta por mensagem ao Luis. Vale até a NG documentar; se a doc oficial disse
 - `enviarEmailCliente: true` no cadastro da empresa é global: a NG manda o e-mail mesmo com `"enviarPorEmail": false` na emissão. Confirma o artigo 170286.
 - O suporte recomenda: para controlar nota a nota, deixar o cadastro em `false` e mandar `"enviarPorEmail": true` só nas emissões que devem ir ao cliente. Para mandar sempre, deixar o cadastro em `true` e não mandar o campo.
 - O MOVA controla nota a nota (`enviarPorEmailAoCliente`, `payload.ts`): `true` só em produção e com e-mail do cliente. Então o cadastro de cada empresa tem de estar em `false`. Senão a homologação manda e-mail ao cliente, o que fere a regra "homologação nunca manda e-mail ao cliente" (vale para a venda também).
-- **Sem resposta:** como ler o campo (não aparece em Consultar empresa nem em Incluir ou alterar empresa) e qual o valor dele hoje nas nossas empresas.
+- **Sem resposta:** como ler o campo (não aparece em Consultar empresa nem em Incluir ou alterar empresa) e qual o valor dele hoje nas nossas empresas. O painel da NG também não mostra essa opção na configuração da empresa (conferido pelo Luis em 11/12/2026). Só a NG consegue confirmar o valor.
 
 ### DIFAL na devolução interestadual
 
