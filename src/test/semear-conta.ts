@@ -45,11 +45,18 @@ export const semearModelo = (tx: Executor, rotulo: string) =>
 export const semearLoja = (tx: Executor, grupoId: string, nome: string) =>
   idDoInsert(tx, sql`insert into lojas (nome, cidade, endereco, grupo_id) values (${nome}, 'C', 'R', ${grupoId}) returning id`)
 
-/** Id da primeira linha de `cnpjs_grupo` do grupo: só diz qual é o CNPJ quando o grupo tem 1. */
-export const cnpjIdDoGrupo = async (tx: Executor, grupoId: string) =>
-  ((await tx.execute(sql`select id from cnpjs_grupo where grupo_id = ${grupoId}`)) as unknown as { rows: { id: string }[] }).rows[0].id
+/** Id do CNPJ de grupo de 1 CNPJ (o único de `cnpjs_grupo`). Lança se o grupo tiver outro número de linhas. */
+export const cnpjIdDoGrupo = async (tx: Executor, grupoId: string) => {
+  const { rows } = (await tx.execute(sql`select id from cnpjs_grupo where grupo_id = ${grupoId}`)) as unknown as { rows: { id: string }[] }
+  if (rows.length !== 1) throw new Error(`cnpjIdDoGrupo: ${rows.length} linhas em cnpjs_grupo; o helper só serve a grupo de 1 CNPJ`)
+  return rows[0].id
+}
 
-/** 2º CNPJ do grupo (o 1º é o do cadastro). Não passa pelo cadastro: o espelho de `grupos` regravaria a linha do 1º. */
+/**
+ * 2º CNPJ do grupo (o 1º é o do cadastro). Insere direto: o espelho da 0227 (`grupos_espelha_cnpj_do_grupo`)
+ * regrava todas as linhas de `cnpjs_grupo` com o CNPJ de `grupos` e colide com `cnpjs_grupo_grupo_cnpj_key`.
+ * Por isso, no mesmo teste, não faça `update` em `grupos` depois de semear o 2º.
+ */
 export const semearSegundoCnpj = (tx: Executor, grupoId: string) =>
   idDoInsert(tx, sql`insert into cnpjs_grupo (grupo_id, cnpj) values (${grupoId}, ${cnpjDeTeste()}) returning id`)
 
