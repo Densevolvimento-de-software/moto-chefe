@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
 import { formatarCpfCnpj } from '@/lib/documento'
 import { NaoEncontrada, paginaPorConta } from '@/test/pagina-por-conta'
-import { type Base, idDoInsert, semearUsuario } from '@/test/semear-conta'
+import { type Base, cnpjDeTeste, idDoInsert, semearGrupo, semearUsuario } from '@/test/semear-conta'
 
 const pagina = paginaPorConta('PEC627')
 let Pagina: typeof import('./page')['default']
@@ -50,4 +50,26 @@ test('recibo de venda de peças de outra Conta não abre: a página responde nã
   const vendedorDeA = await semearUsuario(pagina.db(), a, { papel: 'aux_adm', rotulo: 'vend' })
   const vendaDeA = await vendaDePecas(a.lojaId, vendedorDeA)
   await assert.rejects(renderizar(b, vendaDeA), NaoEncontrada)
+})
+
+test('loja de 1 CNPJ: razão e CNPJ saem da linha do grupo, como na base', async () => {
+  const cnpj = cnpjDeTeste()
+  const base = await pagina.conta(randomUUID().slice(0, 8), cnpj)
+  await pagina.db().execute(sql`update grupos set razao_social = 'RAZAO UNICA' where id = ${base.grupoId}`)
+  const vendedorId = await semearUsuario(pagina.db(), base, { papel: 'aux_adm', rotulo: 'vend' })
+  const html = await renderizar(base, await vendaDePecas(base.lojaId, vendedorId))
+  assert.ok(html.includes('RAZAO UNICA'))
+  assert.ok(html.includes(formatarCpfCnpj(cnpj)))
+})
+
+test('loja de 2 CNPJs marcada com outro grupo: sai a empresa do CNPJ da loja, não a da marca', async () => {
+  const s = await pagina.doisCnpjs(randomUUID().slice(0, 8))
+  const marca = await semearGrupo(pagina.db(), s.contaId, { prefixo: 'PEC627', nome: randomUUID().slice(0, 8), cnpj: cnpjDeTeste() })
+  await pagina.db().execute(sql`update grupos set razao_social = 'MARCA PEC' where id = ${marca.grupoId}`)
+  await pagina.db().execute(sql`update lojas set grupo_contrato_id = ${marca.grupoId} where id = ${s.lojaId}`)
+  const vendedorId = await semearUsuario(pagina.db(), s, { papel: 'aux_adm', rotulo: 'vend' })
+  const html = await renderizar(s, await vendaDePecas(s.lojaId, vendedorId))
+  assert.ok(html.includes('EMPRESA A'))
+  assert.ok(html.includes(formatarCpfCnpj(s.cnpjA)))
+  assert.equal(html.includes('MARCA PEC'), false)
 })
