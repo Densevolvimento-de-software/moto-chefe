@@ -71,9 +71,9 @@ export async function grupoEmissorDasMotos(lojaIdDaVenda: string, motoIds: strin
 }
 
 /**
- * A NF de saída sai pelo CNPJ que comprou a moto (#552): o grupo de entrada, quando a
- * chave de transferência da Conta está ligada e esse grupo é da mesma Conta da loja da
- * venda. Em qualquer outro caso, o grupo da loja, como antes.
+ * A NF de saída sai pelo CNPJ que comprou a moto (#552): o CNPJ de entrada da moto, quando ele é do
+ * grupo da loja ou, com a chave de transferência da Conta ligada, do grupo de entrada da mesma Conta.
+ * Em qualquer outro caso, o CNPJ da loja, como antes.
  */
 export async function grupoEmissorDaVenda(motoId: string, lojaIdDaVenda: string, exec: Pick<typeof db, 'select'> = db): Promise<GrupoEmissor | null> {
   return (await grupoEmissorDasMotos(lojaIdDaVenda, [motoId], exec)).get(motoId) ?? null

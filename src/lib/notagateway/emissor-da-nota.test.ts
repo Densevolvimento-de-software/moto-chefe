@@ -32,6 +32,6 @@ test('NF anterior por outro CNPJ sem configuração: a frase de consultar a nota
   )
 })
 
-test('NF sem CNPJ gravado: recusa com a frase de outro CNPJ, sem consultar config nenhuma', async () => {
+test('NF sem CNPJ gravado: recusa com RecusaUsuario, sem consultar config nenhuma', async () => {
   await assert.rejects(configDaNotaExistente(null, emissor, async () => { throw new Error('não consulta') }, ADMIN), RecusaUsuario)
 })
