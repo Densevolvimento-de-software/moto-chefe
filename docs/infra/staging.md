@@ -165,8 +165,13 @@ local; no Preview da Vercel), nunca por chat, arquivo versionado ou commit.
 
 1. Com a `NOTAGATEWAY_TOKEN` no `.env.local`, `npm run dev:staging` e entrar como
    `geral@teste.meumova.com`.
-2. Em `/admin/notas-fiscais`, no "Grupo Teste Sul": escolher **Homologação**. A tela não tem campo
-   de token: ele vem da variável (passo 1).
+2. Criar a linha do grupo pelo banco, em homologação. A tela não cria: linha nova pede o id da
+   empresa, e a tela confere na Nota Gateway se o CNPJ dela é o do grupo, que no "Grupo Teste Sul"
+   é sintético. O `insert` só roda depois que a 0235 chegar ao staging; antes, o `token` NOT NULL
+   recusa a linha:
+   ```bash
+   npx dotenv-cli -e .env.local -- node --import tsx scripts/sql.ts --query "insert into notagateway_config (grupo_id, ambiente) select id, 'Homologacao' from grupos where nome = 'Grupo Teste Sul'"
+   ```
 3. Gravar o `empresaId` da empresa de teste. O ID fica fora do git; quem opera a Nota Gateway tem.
    É escrita no banco do staging, então confira a linha antes:
    ```bash
