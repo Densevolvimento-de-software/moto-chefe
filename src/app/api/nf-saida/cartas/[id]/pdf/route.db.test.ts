@@ -1,4 +1,4 @@
-// Teste de banco: PDF da carta de correção (#396). Fronteira simulada: sessão, cookie do grupo ativo e a rede da
+// Teste de banco: PDF da carta de correção (#396) e, no caso da variável ausente, o XML (#187). Fronteira simulada: sessão, cookie do grupo ativo e a rede da
 // Nota Gateway (fetch). Leitura da carta na Conta, papel, ambiente, montagem e PDF rodam de verdade.
 // Tudo sintético: tokens, empresaId, chave, CNPJ e nomes inventados.
 import { after, afterEach, before, beforeEach, mock, test } from 'node:test'
@@ -42,10 +42,12 @@ before(() => {
 let db: typeof import('@/lib/db')['db']
 let cifrar: typeof import('@/lib/cripto')['cifrar']
 let GET: typeof import('./route')['GET']
+let GETXml: typeof import('../xml/route')['GET']
 before(async () => {
   ;({ db } = await import('@/lib/db'))
   ;({ cifrar } = await import('@/lib/cripto'))
   ;({ GET } = await import('./route'))
+  ;({ GET: GETXml } = await import('../xml/route'))
 })
 after(async () => {
   globalThis.fetch = fetchOriginal
@@ -82,8 +84,9 @@ async function conta(nome: string, { ambienteDoGrupo = 'Homologacao' } = {}) {
   return { ...base, empresaId, token, carta, comoAux: como(aux, 'aux_adm'), comoVendedor: como(vendedor, 'vendedor'), comoSocio: como(socio, 'admin_socio') }
 }
 
-const baixar = async (id: string) => {
-  const r = await GET(new Request(`http://localhost/api/nf-saida/cartas/${id}/pdf`) as never, { params: Promise.resolve({ id }) })
+const baixar = async (id: string, rota: 'pdf' | 'xml' = 'pdf') => {
+  const porRota = rota === 'pdf' ? GET : GETXml
+  const r = await porRota(new Request(`http://localhost/api/nf-saida/cartas/${id}/${rota}`) as never, { params: Promise.resolve({ id }) })
   return { r, status: r.status, tipo: r.headers.get('content-type'), buffer: Buffer.from(await r.arrayBuffer()) }
 }
 const corpoJson = (b: Buffer) => JSON.parse(b.toString('utf8'))
@@ -191,15 +194,18 @@ test('ambiente do grupo diferente do da carta: 409 com a orientação, sem chama
   assert.deepEqual(pedidos, [])
 })
 
-test('variável NOTAGATEWAY_TOKEN ausente: 409 com a frase do servidor (não a de cadastro), sem chamar a NG', async () => {
+test('variável NOTAGATEWAY_TOKEN ausente: PDF e XML da carta respondem 409 com a frase do servidor (não a de cadastro), sem chamar a NG', async () => {
   const a = await conta('A')
   sessao = a.comoAux
+  const idCarta = await a.carta('autorizada')
   const antes = process.env.NOTAGATEWAY_TOKEN
   delete process.env.NOTAGATEWAY_TOKEN
   try {
-    const { status, buffer } = await baixar(await a.carta('autorizada'))
-    assert.equal(status, 409)
-    assert.equal(corpoJson(buffer).error, 'Não deu para falar com a Nota Gateway agora: a configuração do servidor está incompleta. Avise a equipe do MOVA.')
+    for (const rota of ['pdf', 'xml'] as const) {
+      const { status, buffer } = await baixar(idCarta, rota)
+      assert.equal(status, 409, `rota ${rota}`)
+      assert.equal(corpoJson(buffer).error, 'Não deu para falar com a Nota Gateway agora: a configuração do servidor está incompleta. Avise a equipe do MOVA.', `rota ${rota}`)
+    }
     assert.deepEqual(pedidos, [])
   } finally {
     process.env.NOTAGATEWAY_TOKEN = antes
