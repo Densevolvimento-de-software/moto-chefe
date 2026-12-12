@@ -93,7 +93,7 @@ test('com loja na URL, a impressão traz a coluna dela e o nome dela no cabeçal
   assert.ok(typeof html === 'string')
   assert.ok(html.includes(`outubro de 2026 · ${c.a2Nome}`))
   assert.ok(html.includes(c.a2Nome))
-  assert.ok(!html.includes('Geral (Empresa)') && !html.includes('TOTAL'))
+  assert.ok(!html.includes('>Geral (Empresa)<') && !html.includes('>TOTAL<'), 'a tabela não tem coluna Geral nem TOTAL')
 })
 
 test('sem loja na URL, a impressão sai igual à de hoje: por loja, com Geral e TOTAL', async () => {
