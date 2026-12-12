@@ -6,6 +6,7 @@ import { montarImagemDanfe, type ImagemDanfe } from '@/lib/notagateway/logo'
 import type { EmitenteDanfe } from '@/lib/notagateway/emitente-danfe'
 import type { ConfigNotaGateway } from '@/lib/notagateway/client'
 import { ehUuid } from '@/lib/uuid'
+import { RecusaUsuario } from '@/lib/resultado-action'
 
 /**
  * Logo do DANFE por grupo (#428). Só admin_geral (todos os grupos) e admin_socio
@@ -86,6 +87,7 @@ async function montar(usuario: UsuarioLogo, grupoId: string, arquivo: Buffer, si
     if (!cfg) return { ok: false, erro: 'Configure a Nota Gateway deste grupo antes de enviar a logo.' }
     dados = await deps.dadosDaEmpresaNaNg(cfg)
   } catch (e) {
+    if (e instanceof RecusaUsuario) return { ok: false, erro: e.message }
     // Só o nome do erro: a mensagem pode trazer o token ou o empresaId (#126; a pista com o status fica para a #140).
     console.error('[logo-danfe] Consultar Empresa falhou:', e instanceof Error ? e.name : 'erro desconhecido')
     return { ok: false, erro: 'Não deu para ler o cadastro da empresa na Nota Gateway agora. Tente de novo em alguns minutos.' }

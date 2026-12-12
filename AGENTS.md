@@ -209,7 +209,7 @@ leitura e gravação:
   funcionalidade nova nasce separada por grupo**: tabela com
   `grupo_id not null references grupos(id)`, consulta filtrada por
   `getGrupoAtivo()` / `listarLojaIdsDoGrupoAtivo()` (`src/lib/grupo.ts`),
-  configuração e credencial de integração por grupo — nunca env var global.
+  configuração e credencial de integração por grupo — nunca env var global, salvo o token da Nota Gateway (conta única, ADR-0010, #628).
 - Permissão de venda/OS/peça é avaliada no **grupo da loja do registro**, não
   no grupo ativo da sessão.
 - Papéis: `admin_geral` e `admin_socio` (sócios — não operam a rotina),

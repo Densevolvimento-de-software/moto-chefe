@@ -4,6 +4,7 @@ import { grupos, lojas, notagatewayConfig, notasFiscaisDevolucao, notasFiscaisSa
 import { podeVerGrupo } from '@/lib/acesso-grupo'
 import { registrarAcaoSensivelSemFalhar } from '@/lib/log-acoes'
 import { semZerosAEsquerda } from '@/lib/texto'
+import { RecusaUsuario } from '@/lib/resultado-action'
 import { configNotaGateway, type ConfigNotaGateway, consultarInutilizacaoNaNg, InutilizacaoRecusada, NotaGatewayIndisponivel, pedirInutilizacao, type InutilizacaoConsultada } from './client'
 import { ambienteLiberado, divergenciaDeAmbiente, FORA_DA_PRODUCAO } from './ambiente'
 import { credencialCompleta } from './credencial-tela'
@@ -89,7 +90,7 @@ export async function contextoDeInutilizacao(
     lte(notasFiscaisSaidaInutilizacoes.numeroInicial, Math.max(...inteiros)), gte(notasFiscaisSaidaInutilizacoes.numeroFinal, Math.min(...inteiros)),
   ))
 
-  const [config] = await tx.select({ ambiente: notagatewayConfig.ambiente, token: notagatewayConfig.token, empresaId: notagatewayConfig.empresaId })
+  const [config] = await tx.select({ ambiente: notagatewayConfig.ambiente, empresaId: notagatewayConfig.empresaId })
     .from(notagatewayConfig).where(eq(notagatewayConfig.grupoId, escopo.grupoId)).limit(1)
   const ambienteDoGrupo = config && credencialCompleta(config) ? config.ambiente : null
 
@@ -250,13 +251,18 @@ export async function enviarPedido(
   return { ok: true, inutilizacaoId: pedido.inutilizacaoId, aviso: null }
 }
 
-/** Banco ou chave de cifra falhando ao ler a configuração vira recusa, e não pedido pendente sem ter ido à NG (C6). */
+/**
+ * A falha ao ler a configuração vira recusa, e não pedido pendente sem ter ido à NG (C6). Sem a
+ * variável do token, a recusa traz a frase do servidor; nos outros erros (banco), a frase de falha ao ler.
+ */
 export async function lerConfigDoAmbiente(
   deps: Pick<DependenciasInutilizacao, 'config' | 'exec'>, grupoId: string, ambiente: string,
 ): Promise<{ cfg: ConfigNotaGateway } | { erro: string }> {
   try {
     return await deps.config(grupoId, ambiente, deps.exec)
   } catch (e) {
+    // A frase da RecusaUsuario é do servidor (variável ausente), não falha de leitura: tentar de novo não resolve.
+    if (e instanceof RecusaUsuario) return { erro: e.message }
     console.error('[inutilizacao] falha ao ler a configuração da Nota Gateway:', e instanceof Error ? e.message : e)
     return { erro: 'Não deu para ler a configuração da Nota Gateway desta empresa. Tente de novo.' }
   }

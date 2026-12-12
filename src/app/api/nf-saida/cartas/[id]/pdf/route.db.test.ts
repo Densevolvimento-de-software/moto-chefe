@@ -1,4 +1,4 @@
-// Teste de banco: PDF da carta de correção (#396). Fronteira simulada: sessão, cookie do grupo ativo e a rede da
+// Teste de banco: PDF da carta de correção (#396) e, no caso da variável ausente, o XML (#187). Fronteira simulada: sessão, cookie do grupo ativo e a rede da
 // Nota Gateway (fetch). Leitura da carta na Conta, papel, ambiente, montagem e PDF rodam de verdade.
 // Tudo sintético: tokens, empresaId, chave, CNPJ e nomes inventados.
 import { after, afterEach, before, beforeEach, mock, test } from 'node:test'
@@ -15,6 +15,7 @@ const url = process.env.TEST_DATABASE_URL
 if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) throw new Error('Use somente Postgres descartável local')
 process.env.DATABASE_URL = url
 process.env.CERT_MASTER_KEY ??= 'c'.repeat(64)
+process.env.NOTAGATEWAY_TOKEN = 'token-de-teste-nao-real'
 
 let sessao: Record<string, unknown> | null = null
 let cookieGrupo: string | undefined
@@ -41,10 +42,12 @@ before(() => {
 let db: typeof import('@/lib/db')['db']
 let cifrar: typeof import('@/lib/cripto')['cifrar']
 let GET: typeof import('./route')['GET']
+let GETXml: typeof import('../xml/route')['GET']
 before(async () => {
   ;({ db } = await import('@/lib/db'))
   ;({ cifrar } = await import('@/lib/cripto'))
   ;({ GET } = await import('./route'))
+  ;({ GET: GETXml } = await import('../xml/route'))
 })
 after(async () => {
   globalThis.fetch = fetchOriginal
@@ -78,11 +81,12 @@ async function conta(nome: string, { ambienteDoGrupo = 'Homologacao' } = {}) {
     cliente: { nome: 'COMPRADOR TESTE', cpfCnpj: '12345678909', endereco: { logradouro: 'Rua Dois', numero: '20', cidade: 'Itajubá', uf: 'MG' } },
   })
   const como = (id: string, papel: string) => ({ id, papel, lojaId: base.lojaId, contaId: base.contaId, gruposAcesso: [], papeisExtras: [], modulosExtras: [] })
-  return { ...base, empresaId, token, carta, comoAux: como(aux, 'aux_adm'), comoVendedor: como(vendedor, 'vendedor'), comoSocio: como(socio, 'admin_socio') }
+  return { ...base, empresaId, carta, comoAux: como(aux, 'aux_adm'), comoVendedor: como(vendedor, 'vendedor'), comoSocio: como(socio, 'admin_socio') }
 }
 
-const baixar = async (id: string) => {
-  const r = await GET(new Request(`http://localhost/api/nf-saida/cartas/${id}/pdf`) as never, { params: Promise.resolve({ id }) })
+const baixar = async (id: string, rota: 'pdf' | 'xml' = 'pdf') => {
+  const porRota = rota === 'pdf' ? GET : GETXml
+  const r = await porRota(new Request(`http://localhost/api/nf-saida/cartas/${id}/${rota}`) as never, { params: Promise.resolve({ id }) })
   return { r, status: r.status, tipo: r.headers.get('content-type'), buffer: Buffer.from(await r.arrayBuffer()) }
 }
 const corpoJson = (b: Buffer) => JSON.parse(b.toString('utf8'))
@@ -190,20 +194,40 @@ test('ambiente do grupo diferente do da carta: 409 com a orientação, sem chama
   assert.deepEqual(pedidos, [])
 })
 
+test('variável NOTAGATEWAY_TOKEN ausente: PDF e XML da carta respondem 409 com a frase do servidor (não a de cadastro), sem chamar a NG', async () => {
+  const a = await conta('A')
+  sessao = a.comoAux
+  const idCarta = await a.carta('autorizada')
+  const antes = process.env.NOTAGATEWAY_TOKEN
+  delete process.env.NOTAGATEWAY_TOKEN
+  try {
+    for (const rota of ['pdf', 'xml'] as const) {
+      const { status, buffer } = await baixar(idCarta, rota)
+      assert.equal(status, 409, `rota ${rota}`)
+      assert.equal(corpoJson(buffer).error, 'Não deu para falar com a Nota Gateway agora: a configuração do servidor está incompleta. Avise a equipe do MOVA.', `rota ${rota}`)
+    }
+    assert.deepEqual(pedidos, [])
+  } finally {
+    process.env.NOTAGATEWAY_TOKEN = antes
+  }
+})
+
 for (const [nome, qual, statusDaNg] of [['XML', 'xml', 500], ['consulta da carta', 'carta', 400], ['cadastro da empresa', 'empresa', 404]] as const) {
   test(`NG com erro (${statusDaNg}) na ${nome}: 502 com frase do MOVA, sem o corpo da NG, o token nem o empresaId`, async () => {
     const registros = capturarErros()
+    const tokenEmUso = process.env.NOTAGATEWAY_TOKEN
+    assert.ok(tokenEmUso)
     const a = await conta('A')
     sessao = a.comoAux
-    respostas[qual] = { status: statusDaNg, corpo: `Rota /empresas/${a.empresaId} recusou o token ${a.token}` }
+    respostas[qual] = { status: statusDaNg, corpo: `Rota /empresas/${a.empresaId} recusou o token ${tokenEmUso}` }
     const { status, buffer } = await baixar(await a.carta('autorizada'))
     const texto = buffer.toString('utf8')
     assert.equal(status, 502)
-    assert.ok(!texto.includes(a.empresaId) && !texto.includes(a.token) && !texto.includes('recusou'), `vazou: ${texto}`)
+    assert.ok(!texto.includes(a.empresaId) && !texto.includes(tokenEmUso) && !texto.includes('recusou'), `vazou: ${texto}`)
     // O log também não leva o empresaId, o token nem o corpo da NG (#126, #607): só o nome do erro.
     assert.ok(registros.length > 0, 'a falha tem que ficar registrada')
     const log = JSON.stringify(registros)
-    assert.ok(!log.includes(a.empresaId) && !log.includes(a.token) && !log.includes('recusou'), `o log vazou: ${log}`)
+    assert.ok(!log.includes(a.empresaId) && !log.includes(tokenEmUso) && !log.includes('recusou'), `o log vazou: ${log}`)
     assert.match(corpoJson(buffer).error, /^Não deu para montar o PDF da carta/)
   })
 }

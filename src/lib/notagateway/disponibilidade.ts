@@ -1,4 +1,5 @@
 import type { ConfigNotaGateway } from '@/lib/notagateway/client'
+import { RecusaUsuario } from '@/lib/resultado-action'
 
 export type DisponibilidadeNf = {
   disponivel: boolean
@@ -15,7 +16,8 @@ const AVISO_SEM_CONFIG = 'Emissão pelo MOVA não configurada neste grupo. Peça
  * Grupo sem configuração não emite pelo MOVA: some calado, exceto para o vendedor, que ouve que
  * falta pedir à administração (sem o aviso ele não tem o que fazer na tela). Grupo de outro CNPJ
  * (#552) continua com a opção, e a prévia diz o que falta. Credencial que não se lê é problema a
- * corrigir: vira aviso e bloqueia. O texto do erro não vai à tela, porque pode trazer trecho da
+ * corrigir: vira aviso e bloqueia. Sem a variável do token, o aviso é a frase do servidor
+ * (`RecusaUsuario`); de qualquer outro erro, o texto não vai à tela, porque pode trazer trecho da
  * credencial.
  */
 export async function disponibilidadeDoGrupo(
@@ -31,7 +33,9 @@ export async function disponibilidadeDoGrupo(
   let cfg: ConfigNotaGateway | null
   try {
     cfg = await lerConfig()
-  } catch {
+  } catch (e) {
+    // Variável do token ausente é do servidor: salvar de novo na tela não resolve.
+    if (e instanceof RecusaUsuario) return { ...SEM_EMISSAO, aviso: e.message }
     const passo = podeConfigurar ? 'Salve de novo em Configuração → Notas Fiscais.' : 'Peça a um administrador para salvar de novo em Configuração → Notas Fiscais.'
     return { ...SEM_EMISSAO, aviso: `Credencial da Nota Gateway de ${nomeGrupo} com problema. ${passo}` }
   }

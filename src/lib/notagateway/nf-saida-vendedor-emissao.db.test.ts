@@ -23,6 +23,8 @@ import { SEM_ALIQUOTA_INTERNA } from '@/lib/notagateway/difal'
 import { RecusaUsuario } from '@/lib/resultado-action'
 import { erroDe, foiAoLog, GENERICA, network } from '@/test/nota-gateway-rede'
 
+process.env.NOTAGATEWAY_TOKEN = 'token-de-teste-nao-real'
+
 const CHAVE = 'nf_saida_vendedor'
 /** O RENAVE de teste: o de faturamento direto troca só a operação, que a venda concessionária não pede transporte para gravar. */
 const RENAVE_DE_TESTE: DadosRenave = { ...RENAVE_COMPLETO_FATURAMENTO_DIRETO, tipoOperacao: 'VendaConcessionaria' }
@@ -190,6 +192,48 @@ test('vendedor vê a NF da venda da própria loja: status, número, ambiente, li
   const depois = await actions.notasDaVendaAction(f.saleId)
   assert.equal(depois.ok && depois.notas[0].status, 'Negada')
   assert.equal(depois.ok && depois.notas[0].motivoStatus, 'Rejeição sintética: CEST inválido')
+})
+
+test('sem NOTAGATEWAY_TOKEN, a prévia e a transmissão recebem a frase do servidor, sem chamar a Nota Gateway e sem gravar nada', async () => {
+  const FRASE = 'Não deu para falar com a Nota Gateway agora: a configuração do servidor está incompleta. Avise a equipe do MOVA.'
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  logado(f.vendedorId)
+  const { payloads, chamadas } = network()
+  const antes = process.env.NOTAGATEWAY_TOKEN
+  delete process.env.NOTAGATEWAY_TOKEN
+  try {
+    assert.equal(erroDe(await actions.previsualizarNfePropriaAction(f.motoId)), FRASE)
+    assert.equal(erroDe(await emitir(f.motoId)), FRASE)
+  } finally {
+    process.env.NOTAGATEWAY_TOKEN = antes
+  }
+  assert.equal(chamadas, 0, 'nenhuma chamada à Nota Gateway')
+  assert.equal(payloads.length, 0)
+  assert.equal(await notasGravadas(f.saleId), 0)
+})
+
+test('com NOTAGATEWAY_TOKEN, o header Authorization leva a variável, não o token cifrado que ficou na linha', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  logado(f.vendedorId)
+  const { autorizacoes } = network()
+  const r = await emitir(f.motoId)
+  assert.equal(r.ok, true, JSON.stringify(r))
+  assert.ok(autorizacoes.length > 0, 'a Nota Gateway foi chamada')
+  assert.deepEqual([...new Set(autorizacoes)], ['Basic token-de-teste-nao-real'])
+})
+
+test('com NOTAGATEWAY_TOKEN e a linha sem token, a emissão sai e o header leva a variável', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  await db.execute(sql`update notagateway_config set token = null where grupo_id = ${f.grupoId}`)
+  logado(f.vendedorId)
+  const { autorizacoes } = network()
+  const r = await emitir(f.motoId)
+  assert.equal(r.ok, true, JSON.stringify(r))
+  assert.ok(autorizacoes.length > 0, 'a Nota Gateway foi chamada')
+  assert.deepEqual([...new Set(autorizacoes)], ['Basic token-de-teste-nao-real'])
 })
 
 test('liberação desligada: o vendedor com permissão não emite nem vê a NF, recebe a frase da função e nada sai', async () => {
@@ -1603,13 +1647,13 @@ test('ambiente de produção fora do deploy na prévia: o vendedor recebe a fras
 })
 
 // Sem configuração válida, a prévia mostra a frase das faltas (sem empresa): faltasParaEmitir barra antes de
-// configNotaGateway, e os dois usam o mesmo critério (token e empresa preenchidos).
-test('grupo sem configuração de emissão, ou com o token vazio: a prévia recebe a frase de "sem empresa", e nada sai', async () => {
+// configNotaGateway, e os dois usam o mesmo critério (empresa preenchida).
+test('grupo sem configuração de emissão, ou com a linha sem empresa: a prévia recebe a frase de "sem empresa", e nada sai', async () => {
   for (const apagar of [true, false]) {
     const f = await cenario()
     await ligarChave(f.grupoId)
     if (apagar) await db.execute(sql`delete from notagateway_config where grupo_id = ${f.grupoId}`)
-    else await db.execute(sql`update notagateway_config set token = '' where grupo_id = ${f.grupoId}`)
+    else await db.execute(sql`update notagateway_config set empresa_id = null where grupo_id = ${f.grupoId}`)
     logado(f.vendedorId)
     const rede = network()
     assert.equal(erroDe(await actions.previsualizarNfePropriaAction(f.motoId)), 'A emissão pelo MOVA deste grupo não está pronta: sem empresa na Nota Gateway. Peça à administração', `apagar=${apagar}`)

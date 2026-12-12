@@ -15,6 +15,7 @@ if (!['localhost', '127.0.0.1'].includes(new URL(url).hostname)) {
 process.env.DATABASE_URL = url
 // Chave descartável só para o cifrar() do teste da configuração.
 process.env.CERT_MASTER_KEY ??= 'a'.repeat(64)
+process.env.NOTAGATEWAY_TOKEN = 'token-de-teste-nao-real'
 
 type Db = typeof import('@/lib/db')
 type Tx = Parameters<Parameters<Db['db']['transaction']>[0]>[0]
@@ -365,7 +366,20 @@ test('configDoAmbiente lê a credencial do grupo: sem configuração, ambiente d
 
     await tx.execute(sql`update notagateway_config set token = ${cifrar('tok-cifrado')}, empresa_id = 'emp-1', ambiente = 'Producao' where grupo_id = ${a.grupoId}`)
     assert.deepEqual(await m.configDoAmbiente(a.grupoId, 'Homologacao', tx), { erro: 'Esta nota é de homologação e o grupo está em produção. Volte o ambiente em Admin, Notas fiscais, para inutilizar o número' })
-    assert.deepEqual(await m.configDoAmbiente(a.grupoId, 'Producao', tx), { cfg: { token: 'tok-cifrado', empresaId: 'emp-1', ambiente: 'Producao' } })
+    assert.deepEqual(await m.configDoAmbiente(a.grupoId, 'Producao', tx), { cfg: { token: 'token-de-teste-nao-real', empresaId: 'emp-1', ambiente: 'Producao' } })
+  })
+})
+
+test('sem NOTAGATEWAY_TOKEN, a leitura da configuração devolve a frase do servidor, não a de falha ao ler (C6)', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await semearConta(tx, 'A', '00000000050409')
+    const antes = process.env.NOTAGATEWAY_TOKEN
+    delete process.env.NOTAGATEWAY_TOKEN
+    try {
+      assert.deepEqual(await m.lerConfigDoAmbiente({ config: m.configDoAmbiente, exec: tx }, a.grupoId, 'Homologacao'), { erro: 'Não deu para falar com a Nota Gateway agora: a configuração do servidor está incompleta. Avise a equipe do MOVA.' })
+    } finally {
+      process.env.NOTAGATEWAY_TOKEN = antes
+    }
   })
 })
 
@@ -887,20 +901,18 @@ test('rotina: consulta só a pendente com mais de 4 h, de todos os grupos, cada 
   })
 })
 
-test('rotina: NG sem resposta no tempo limite, grupo sem credencial, credencial noutro ambiente ou que não decifra: falha só naquela linha, que segue pendente; console sem id, empresa, token nem mensagem', async t => {
+test('rotina: NG sem resposta no tempo limite, grupo sem credencial ou credencial noutro ambiente: falha só naquela linha, que segue pendente; console sem id, empresa, token nem mensagem', async t => {
   await emTransacaoDesfeita(async tx => {
     await semPendenteVencidaDeFora(tx)
     const ok = await semearContaFaixa(tx, 'A', '00000000067001', 'Homologacao', 'emp-A')
     const ngFora = await semearContaFaixa(tx, 'B', '00000000067002', 'Homologacao', 'emp-B')
     const semCredencial = await semearConta(tx, 'C', '00000000067003', null)
     const outroAmbiente = await semearContaFaixa(tx, 'D', '00000000067004', 'Producao', 'emp-D')
-    const naoDecifra = await semearConta(tx, 'E', '00000000067005')
     const resolve = await inutilizacaoComIdade(tx, ok.grupoId, 5 * HORA)
     const falham = [
       await inutilizacaoComIdade(tx, ngFora.grupoId, 6 * HORA),
       await inutilizacaoComIdade(tx, semCredencial.grupoId, 7 * HORA),
       await inutilizacaoComIdade(tx, outroAmbiente.grupoId, 8 * HORA),
-      await inutilizacaoComIdade(tx, naoDecifra.grupoId, 9 * HORA),
     ]
     const antes = await Promise.all(falham.map(f => f.linha()))
     const ng = ngPorId({ [resolve.idExterno]: AUTORIZADA, [falham[0].idExterno]: new DOMException(`sem resposta de /empresas/emp-B/nf-e/inutilizacao/${falham[0].idExterno}`, 'TimeoutError') })
@@ -908,17 +920,16 @@ test('rotina: NG sem resposta no tempo limite, grupo sem credencial, credencial 
 
     const resumo = await rodarRotina(tx, ng.consultar)
 
-    assert.deepEqual(resumo, { consultadas: 5, resolvidas: 1, falhas: 4, adiadas: 0 })
+    assert.deepEqual(resumo, { consultadas: 4, resolvidas: 1, falhas: 3, adiadas: 0 })
     assert.equal((await resolve.linha()).situacao, 'autorizada')
     assert.deepEqual(await Promise.all(falham.map(f => f.linha())), antes, 'a linha com falha segue pendente, sem gravar nada')
     assert.deepEqual(ng.chamadas.map(c => c.empresaId), ['emp-B', 'emp-A'], 'sem credencial no ambiente, não vai à NG')
     const textos = escrito()
     assert.deepEqual(textos, [
-      '[rotina inutilizacao] falha numa pendente (Error)',
       '[rotina inutilizacao] falha numa pendente (sem credencial no ambiente)',
       '[rotina inutilizacao] falha numa pendente (sem credencial no ambiente)',
       '[rotina inutilizacao] falha numa pendente (TimeoutError)',
-      '[rotina inutilizacao] consultadas 5, resolvidas 1, falhas 4, adiadas 0',
+      '[rotina inutilizacao] consultadas 4, resolvidas 1, falhas 3, adiadas 0',
     ], 'da mais velha para a mais nova, e a contagem no fim')
     for (const proibido of ['emp-', 'rotina67-', 'tok-cifrado', 'token-de-teste', 'sem resposta de']) {
       assert.ok(textos.every(texto => !texto.includes(proibido)), proibido)

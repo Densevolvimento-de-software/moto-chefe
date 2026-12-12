@@ -42,6 +42,14 @@ no ambiente Production da Vercel. Ele não é credencial de um grupo: o MOVA usa
 para todos os grupos, e o cadastro do webhook (URL e token) é da conta. A API Key e o `empresaId`
 seguem no banco, por grupo e cifrados. Decisão do Luis na #58 ("Decisões do grilling").
 
+## Situação em 2026-12-12
+
+Exceção: o token da API da Nota Gateway vai para a variável `NOTAGATEWAY_TOKEN` (Production e Preview na
+Vercel), pelo mesmo motivo do webhook: a conta da NG é uma só para todos os grupos. O código não lê nem grava
+mais `notagateway_config.token`; a coluna sai no PR19. Precedente que já existe: `MP_ACCESS_TOKEN`, lida na chamada
+em `src/lib/mercadopago/cliente.ts`.
+O `empresaId` segue no banco, por grupo (#628).
+
 ## Quando revisar
 
 Se a `CERT_MASTER_KEY` vazar: trocar exige recifrar tudo antes. Ou se o Supabase Vault passar a

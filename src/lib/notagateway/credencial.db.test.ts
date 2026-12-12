@@ -4,6 +4,7 @@ import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
 import { cnpjIdDoGrupo, semearSegundoCnpj } from '@/test/semear-conta'
+import type { CredencialPayload } from '@/lib/notagateway/credencial'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -13,6 +14,8 @@ if (!['localhost', '127.0.0.1'].includes(new URL(url).hostname)) {
 process.env.DATABASE_URL = url
 // Chave descartável só para o cifrar() do teste.
 process.env.CERT_MASTER_KEY ??= 'a'.repeat(64)
+// Token da Nota Gateway vem da variável (#628 PR3); valor de teste, nunca o real. `=`, não `??=`: o shell pode trazer o real.
+process.env.NOTAGATEWAY_TOKEN = 'token-de-teste-nao-real'
 
 type Db = typeof import('@/lib/db')
 let db: Db['db']
@@ -71,7 +74,7 @@ function ngFalsa(cnpjs: Record<string, string>, opcoes: { foraDoAr?: boolean; cn
   }
 }
 
-const payload = (grupoId: string) => ({ grupoId, token: 'token-novo', empresaId: '', ambiente: 'Producao' as const })
+const payload = (grupoId: string) => ({ grupoId, empresaId: '', ambiente: 'Producao' as const })
 const semNg = ngFalsa({}).deps
 
 test('admin_socio não grava a credencial da NG, nem do grupo da própria Conta', async () => {
@@ -88,17 +91,18 @@ test('admin_socio não troca o ambiente de uma credencial que já existe', async
   await assert.rejects(db.transaction(async tx => {
     const c = await cenario(tx)
     await tx.execute(sql`insert into notagateway_config (grupo_id, token, ambiente) values (${c.grupo}, 'cifrado', 'Homologacao')`)
-    const r = await salvarCredencial(c.socio, { ...payload(c.grupo), token: '' }, semNg, tx)
+    const r = await salvarCredencial(c.socio, payload(c.grupo), semNg, tx)
     assert.equal(r.ok, false)
     assert.equal((await configDoGrupo(tx, c.grupo))!.ambiente, 'Homologacao')
     throw new Desfazer()
   }), Desfazer)
 })
 
-test('admin_geral grava a credencial do grupo', async () => {
+test('admin_geral grava a credencial do grupo: linha nova com a empresa confirmada na NG', async () => {
   await assert.rejects(db.transaction(async tx => {
     const c = await cenario(tx)
-    assert.deepEqual(await salvarCredencial(c.geral, payload(c.grupo), semNg, tx), { ok: true })
+    const ng = ngFalsa({ [EMPRESA]: '49366097000140' })
+    assert.deepEqual(await salvarCredencial(c.geral, { ...payload(c.grupo), empresaId: EMPRESA }, ng.deps, tx), { ok: true })
     assert.deepEqual(await configDoGrupo(tx, c.grupo), { ambiente: 'Producao' })
     throw new Desfazer()
   }), Desfazer)
@@ -161,13 +165,14 @@ test('empresaId já ligado a grupo de outra Conta bloqueia, com frase que não d
   }), Desfazer)
 })
 
-test('NG fora do ar: frase fixa e nada gravado', async () => {
+test('NG fora do ar com linha sem token: frase nova, sem o id da empresa, e a linha não ganha empresa', async () => {
   await assert.rejects(db.transaction(async tx => {
     const c = await cenario(tx)
+    await tx.execute(sql`insert into notagateway_config (grupo_id, ambiente) values (${c.grupo}, 'Homologacao')`)
     const ng = ngFalsa({}, { foraDoAr: true })
     const r = await salvarCredencial(c.geral, { ...payload(c.grupo), empresaId: '11111111-2222-4333-8444-555555555555' }, ng.deps, tx)
-    assert.deepEqual(r, { ok: false, erro: 'Não deu para confirmar a empresa na Nota Gateway agora. Confira o token e o id e tente de novo.' })
-    assert.equal(await configDoGrupo(tx, c.grupo), null)
+    assert.deepEqual(r, { ok: false, erro: 'Não deu para confirmar a empresa na Nota Gateway agora. Confira o id e tente de novo. Se continuar, avise a equipe do MOVA.' })
+    assert.equal(await empresaDoGrupo(tx, c.grupo), null)
     throw new Desfazer()
   }), Desfazer)
 })
@@ -205,50 +210,69 @@ async function tokenDoGrupo(tx: Tx, grupoId: string) {
 
 const EMPRESA = '11111111-2222-4333-8444-555555555555'
 
-test('trocar só o token reconfere na NG: token de outra conta NG (CNPJ diferente) é recusado e nada muda', async () => {
+test('linha nova só com o id da empresa: a NG confere o CNPJ e a linha nasce sem token', async () => {
   await assert.rejects(db.transaction(async tx => {
     const c = await cenario(tx)
-    await tx.execute(sql`insert into notagateway_config (grupo_id, token, empresa_id, ambiente) values (${c.grupo}, 'cifrado-antigo', ${EMPRESA}, 'Homologacao')`)
-    const ng = ngFalsa({ [EMPRESA]: '49366097000140' }, { cnpjPorToken: { 'token-de-outra-conta': '11222333000181' } })
-    const r = await salvarCredencial(c.geral, { ...payload(c.grupo), token: 'token-de-outra-conta', empresaId: '' }, ng.deps, tx)
-    assert.deepEqual(r, { ok: false, erro: 'Essa empresa da Nota Gateway tem outro CNPJ, diferente do CNPJ deste grupo.' })
+    const ng = ngFalsa({ [EMPRESA]: '49366097000140' })
+    assert.deepEqual(await salvarCredencial(c.geral, { ...payload(c.grupo), empresaId: EMPRESA }, ng.deps, tx), { ok: true })
     assert.deepEqual(ng.chamadas, [EMPRESA])
-    assert.equal(await tokenDoGrupo(tx, c.grupo), 'cifrado-antigo')
-    assert.equal((await configDoGrupo(tx, c.grupo))!.ambiente, 'Homologacao')
+    assert.equal(await tokenDoGrupo(tx, c.grupo), null)
+    assert.equal(await empresaDoGrupo(tx, c.grupo), EMPRESA)
     throw new Desfazer()
   }), Desfazer)
 })
 
-test('trocar só o token com a NG fora do ar não grava', async () => {
+test('linha nova sem o id da empresa: frase pede o id, sem consultar a NG e sem gravar', async () => {
   await assert.rejects(db.transaction(async tx => {
     const c = await cenario(tx)
-    await tx.execute(sql`insert into notagateway_config (grupo_id, token, empresa_id) values (${c.grupo}, 'cifrado-antigo', ${EMPRESA})`)
-    const ng = ngFalsa({}, { foraDoAr: true })
-    const r = await salvarCredencial(c.geral, { ...payload(c.grupo), token: 'token-novo', empresaId: '' }, ng.deps, tx)
-    assert.equal(r.ok, false)
-    assert.equal(await tokenDoGrupo(tx, c.grupo), 'cifrado-antigo')
+    const ng = ngFalsa({})
+    assert.deepEqual(await salvarCredencial(c.geral, payload(c.grupo), ng.deps, tx), { ok: false, erro: 'Informe o id da empresa na Nota Gateway para configurar este grupo.' })
+    assert.deepEqual(ng.chamadas, [])
+    assert.equal(await configDoGrupo(tx, c.grupo), null)
     throw new Desfazer()
   }), Desfazer)
 })
 
-test('trocar só o token da mesma conta NG (CNPJ confere) grava', async () => {
+test('variável NOTAGATEWAY_TOKEN ausente: salvar recusa com a frase do servidor, sem consultar a NG e sem gravar', async () => {
+  const antes = process.env.NOTAGATEWAY_TOKEN
+  delete process.env.NOTAGATEWAY_TOKEN
+  try {
+    await assert.rejects(db.transaction(async tx => {
+      const c = await cenario(tx)
+      const ng = ngFalsa({ [EMPRESA]: '49366097000140' })
+      const r = await salvarCredencial(c.geral, { ...payload(c.grupo), empresaId: EMPRESA }, ng.deps, tx)
+      assert.deepEqual(r, { ok: false, erro: 'Não deu para falar com a Nota Gateway agora: a configuração do servidor está incompleta. Avise a equipe do MOVA.' })
+      assert.deepEqual(ng.chamadas, [])
+      assert.equal(await configDoGrupo(tx, c.grupo), null)
+      throw new Desfazer()
+    }), Desfazer)
+  } finally {
+    process.env.NOTAGATEWAY_TOKEN = antes
+  }
+})
+
+test('pedido com o campo token, que a tela não manda mais: nada vai à NG e o token gravado não muda', async () => {
   await assert.rejects(db.transaction(async tx => {
     const c = await cenario(tx)
     await tx.execute(sql`insert into notagateway_config (grupo_id, token, empresa_id) values (${c.grupo}, 'cifrado-antigo', ${EMPRESA})`)
     const ng = ngFalsa({ [EMPRESA]: '49366097000140' })
-    assert.deepEqual(await salvarCredencial(c.geral, { ...payload(c.grupo), token: 'token-novo', empresaId: '' }, ng.deps, tx), { ok: true })
-    assert.notEqual(await tokenDoGrupo(tx, c.grupo), 'cifrado-antigo')
+    // O cast imita um pedido forjado pela DevTools: o servidor não tem mais campo token no payload.
+    const forjado = { ...payload(c.grupo), token: 'token-do-navegador', empresaId: '' } as unknown as CredencialPayload
+    assert.deepEqual(await salvarCredencial(c.geral, forjado, ng.deps, tx), { ok: true })
+    assert.deepEqual(ng.chamadas, [])
+    assert.equal(await tokenDoGrupo(tx, c.grupo), 'cifrado-antigo')
     throw new Desfazer()
   }), Desfazer)
 })
 
-test('sem empresa gravada, o token novo é aceito sem consultar a NG', async () => {
+test('sem empresa gravada nem digitada: salvar troca o ambiente sem consultar a NG e a linha segue sem empresa', async () => {
   await assert.rejects(db.transaction(async tx => {
     const c = await cenario(tx)
     await tx.execute(sql`insert into notagateway_config (grupo_id, token) values (${c.grupo}, 'cifrado-antigo')`)
     const ng = ngFalsa({})
-    assert.deepEqual(await salvarCredencial(c.geral, { ...payload(c.grupo), token: 'token-novo', empresaId: '' }, ng.deps, tx), { ok: true })
+    assert.deepEqual(await salvarCredencial(c.geral, payload(c.grupo), ng.deps, tx), { ok: true })
     assert.deepEqual(ng.chamadas, [])
+    assert.equal(await empresaDoGrupo(tx, c.grupo), null)
     throw new Desfazer()
   }), Desfazer)
 })
@@ -258,42 +282,34 @@ test('sem empresa gravada, o token novo é aceito sem consultar a NG', async () 
 const TOKEN_NG = 'ngTokenFicticio0123456789abcdefABCDEF'
 const EMPRESA_126 = '11111111-2222-4333-8444-555555555555'
 
-test('token colado com quebra de linha e espaços: grava e consulta a NG com o token normalizado', async () => {
-  const { decifrar } = await import('@/lib/cripto')
-  await assert.rejects(db.transaction(async tx => {
-    const c = await cenario(tx)
-    const ng = ngFalsa({}, { cnpjPorToken: { [TOKEN_NG]: '49366097000140' } })
-    const colado = ` ${TOKEN_NG.slice(0, 10)}\n${TOKEN_NG.slice(10, 20)}\r\n\t${TOKEN_NG.slice(20)} `
-    const r = await salvarCredencial(c.geral, { grupoId: c.grupo, token: colado, empresaId: EMPRESA_126, ambiente: 'Producao' }, ng.deps, tx)
-    assert.deepEqual(r, { ok: true })
-    const [linha] = ((await tx.execute(sql`select token from notagateway_config where grupo_id = ${c.grupo}`)) as unknown as { rows: { token: string }[] }).rows
-    assert.equal(decifrar(linha.token).toString('utf8'), TOKEN_NG)
-    throw new Desfazer()
-  }), Desfazer)
-})
-
-test('token fora do formato depois de normalizado: frase, sem consultar a NG e sem gravar', async () => {
-  await assert.rejects(db.transaction(async tx => {
-    const c = await cenario(tx)
-    const ng = ngFalsa({ [EMPRESA_126]: '49366097000140' })
-    for (const token of [`${TOKEN_NG}\u0000`, `${TOKEN_NG}ç`]) {
-      const r = await salvarCredencial(c.geral, { grupoId: c.grupo, token, empresaId: EMPRESA_126, ambiente: 'Producao' }, ng.deps, tx)
-      assert.deepEqual(r, { ok: false, erro: 'Esse token não está no formato da Nota Gateway. Copie de novo o Token Basic inteiro no painel da Nota Gateway.' })
-    }
-    assert.deepEqual(ng.chamadas, [])
-    assert.equal(await configDoGrupo(tx, c.grupo), null)
-    throw new Desfazer()
-  }), Desfazer)
+test('variável colada com espaços e quebra de linha: a consulta à NG recebe o token normalizado e nada vai para o token da linha', async () => {
+  const antes = process.env.NOTAGATEWAY_TOKEN
+  process.env.NOTAGATEWAY_TOKEN = ` ${TOKEN_NG.slice(0, 10)}\n${TOKEN_NG.slice(10, 20)}\r\n\t${TOKEN_NG.slice(20)} `
+  try {
+    await assert.rejects(db.transaction(async tx => {
+      const c = await cenario(tx)
+      // Só casa se o token chegar sem espaço nem quebra: senão a NG falsa responde 400 e o ok some.
+      const ng = ngFalsa({}, { cnpjPorToken: { [TOKEN_NG]: '49366097000140' } })
+      assert.deepEqual(await salvarCredencial(c.geral, { ...payload(c.grupo), empresaId: EMPRESA_126 }, ng.deps, tx), { ok: true })
+      assert.equal(await tokenDoGrupo(tx, c.grupo), null)
+      throw new Desfazer()
+    }), Desfazer)
+  } finally {
+    process.env.NOTAGATEWAY_TOKEN = antes
+  }
 })
 
 test('falha na Consultar Empresa: nem o log nem a resposta levam o token, pedaço dele ou o empresaId', async t => {
+  const antes = process.env.NOTAGATEWAY_TOKEN
+  process.env.NOTAGATEWAY_TOKEN = TOKEN_NG
+  t.after(() => { process.env.NOTAGATEWAY_TOKEN = antes })
   const saidas = (['log', 'info', 'warn', 'error'] as const).map(m => t.mock.method(console, m, () => {}))
   const respostas: unknown[] = []
   await assert.rejects(db.transaction(async tx => {
     const c = await cenario(tx)
     for (const erro of [new TypeError(`falhou com ${TOKEN_NG}`), new Error(`Consultar Empresa respondeu HTTP 401 em /v2/empresas/${EMPRESA_126}`)]) {
       const deps = { cnpjDaEmpresaNaNg: async () => { throw erro } }
-      respostas.push(await salvarCredencial(c.geral, { grupoId: c.grupo, token: TOKEN_NG, empresaId: EMPRESA_126, ambiente: 'Producao' }, deps, tx))
+      respostas.push(await salvarCredencial(c.geral, { ...payload(c.grupo), empresaId: EMPRESA_126 }, deps, tx))
     }
     throw new Desfazer()
   }), Desfazer)
@@ -302,22 +318,6 @@ test('falha na Consultar Empresa: nem o log nem a resposta levam o token, pedaç
   const tudo = `${linhas.join('\n')}\n${JSON.stringify(respostas)}`
   assert.equal(tudo.includes(EMPRESA_126), false)
   for (let i = 0; i + 8 <= TOKEN_NG.length; i++) assert.equal(tudo.includes(TOKEN_NG.slice(i, i + 8)), false, `pedaço ${i} do token`)
-})
-
-test('token já gravado com quebra de linha chega à NG normalizado', async () => {
-  const { cifrar } = await import('@/lib/cripto')
-  const { configNotaGateway } = await import('@/lib/notagateway/client')
-  await assert.rejects(db.transaction(async tx => {
-    const c = await cenario(tx)
-    await tx.execute(sql`insert into notagateway_config (grupo_id, token, empresa_id, ambiente)
-      values (${c.grupo}, ${cifrar(`${TOKEN_NG.slice(0, 12)}\r\n${TOKEN_NG.slice(12)}`)}, ${EMPRESA_126}, 'Homologacao')`)
-    assert.equal((await configNotaGateway(c.grupo, tx))?.token, TOKEN_NG)
-
-    // Token novo vazio reconfere a empresa com o token gravado: normalizado também.
-    const ng = ngFalsa({}, { cnpjPorToken: { [TOKEN_NG]: '49366097000140' } })
-    assert.deepEqual(await salvarCredencial(c.geral, { grupoId: c.grupo, token: '', empresaId: EMPRESA_126, ambiente: 'Homologacao' }, ng.deps, tx), { ok: true })
-    throw new Desfazer()
-  }), Desfazer)
 })
 
 const EMPRESA_SINTETICA = 'empresa-sintetica'

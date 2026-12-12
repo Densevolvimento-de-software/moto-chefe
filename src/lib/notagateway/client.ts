@@ -1,19 +1,18 @@
-import { normalizarToken } from '@/lib/token-colado'
 import { db } from '@/lib/db'
 import { notagatewayConfig } from '@/lib/db/schema'
 import { eq } from 'drizzle-orm'
-import { decifrar } from '@/lib/cripto'
 import { ambienteDaNg, ambienteLiberado, ForaDaProducao } from './ambiente'
 import type { EmitenteDanfe } from './emitente-danfe'
 import { credencialCompleta } from './credencial-tela'
 import { serieEUfDaEmpresa } from './inutilizacao'
 import { codigoDocumentado, codigosDaRecusa } from './recusa'
+import { tokenDaNotaGateway } from './token'
 import { RecusaUsuario } from '@/lib/resultado-action'
 
 /**
- * Cliente HTTP da Nota Gateway (API v2). A credencial é do GRUPO, porque o MOVA
- * vai ser vendido para outros lojistas; hoje os nossos grupos usam a chave da
- * mesma conta.
+ * Cliente HTTP da Nota Gateway (API v2). O token é um só, da conta do MOVA, na variável
+ * `NOTAGATEWAY_TOKEN` (ADR-0010, "Situação em 2026-12-12"); de cada grupo são a empresa e o
+ * ambiente, na linha de `notagateway_config`.
  *
  * A emissão é assíncrona: o POST devolve 200 sem corpo útil e a SEFAZ responde
  * segundos depois, lida pelo GET com o NOSSO id.
@@ -32,8 +31,7 @@ type LinhaDaConfig = typeof notagatewayConfig.$inferSelect
 function configDaLinha(cfg: LinhaDaConfig | undefined): ConfigNotaGateway | null {
   if (!cfg || !credencialCompleta(cfg)) return null
   return {
-    // Gravado antes da #126, o token pode ter vindo com quebra de linha da cópia.
-    token: normalizarToken(decifrar(cfg.token).toString('utf8')),
+    token: tokenDaNotaGateway(),
     empresaId: cfg.empresaId!,
     ambiente: ambienteDaNg(cfg.ambiente),
   }

@@ -67,7 +67,6 @@ export function NotasFiscaisClient({ grupos, podeEditarCredencial }: { grupos: L
 }
 
 function CartaoGrupo({ linha, podeEditarCredencial, aberto, onToggle }: { linha: LinhaGrupo; podeEditarCredencial: boolean; aberto: boolean; onToggle: () => void }) {
-  const [token, setToken] = useState('')
   const [ambiente, setAmbiente] = useState<'Homologacao' | 'Producao'>(linha.credencial?.ambiente ?? 'Homologacao')
   const [empresaId, setEmpresaId] = useState('')
   const [trocandoEmpresa, setTrocandoEmpresa] = useState(false)
@@ -79,16 +78,15 @@ function CartaoGrupo({ linha, podeEditarCredencial, aberto, onToggle }: { linha:
 
   const certVencido = linha.certificado ? new Date(linha.certificado.validoAte) < new Date() : false
   const semFicha = linha.estoque.total - linha.estoque.comFicha
-  const pronto = !!linha.credencial?.temToken && !!linha.regra && !!linha.certificado && !certVencido
+  const pronto = !!linha.credencial?.temEmpresa && !!linha.regra && !!linha.certificado && !certVencido
 
   function salvarCredencial() {
     startCred(async () => {
       try {
         const r = await salvarCredencialAction({
-          grupoId: linha.grupoId, token, empresaId, ambiente,
+          grupoId: linha.grupoId, empresaId, ambiente,
         })
         if (!r.ok) { toast.error(r.erro); return }
-        setToken('')
         setEmpresaId('')
         setTrocandoEmpresa(false)
         toast.success('Credencial salva')
@@ -124,7 +122,7 @@ function CartaoGrupo({ linha, podeEditarCredencial, aberto, onToggle }: { linha:
           </div>
         </div>
         <div className="flex items-center gap-2">
-          {linha.credencial?.temToken
+          {linha.credencial?.temEmpresa
             ? <Badge variant={linha.credencial.ambiente === 'Producao' ? 'default' : 'secondary'}>{linha.credencial.ambiente}</Badge>
             : <Badge variant="outline" className="text-warning border-warning/50">sem credencial</Badge>}
           {pronto
@@ -163,21 +161,12 @@ function CartaoGrupo({ linha, podeEditarCredencial, aberto, onToggle }: { linha:
             {!podeEditarCredencial ? (
               // Só o admin_geral grava a credencial (#446); o sócio vê se está cadastrada.
               <div className="text-sm space-y-1">
-                <p>Token: {linha.credencial?.temToken ? 'cadastrado' : 'ainda não cadastrado'}</p>
+                <p>Empresa na Nota Gateway: {linha.credencial?.temEmpresa ? 'cadastrada' : 'ainda não cadastrada'}</p>
                 <p>Ambiente: {linha.credencial ? (linha.credencial.ambiente === 'Producao' ? 'Produção (nota valendo)' : 'Homologação (teste)') : '-'}</p>
                 <p className="text-[11px] text-muted-foreground">Só o Admin Geral altera a credencial da Nota Gateway.</p>
               </div>
             ) : (<>
             <div className="grid gap-3 sm:grid-cols-3">
-              <div className="space-y-1 sm:col-span-2">
-                <Label className="text-xs">Token Basic</Label>
-                <Input
-                  type="password" value={token} onChange={e => setToken(e.target.value)}
-                  placeholder={linha.credencial?.temToken ? '•••••• (deixe vazio para manter)' : 'cole o token aqui'}
-                  className="font-mono text-sm"
-                />
-                <p className="text-[11px] text-muted-foreground">Guardado cifrado; nunca volta para a tela.</p>
-              </div>
               <div className="space-y-1">
                 <Label className="text-xs">Ambiente</Label>
                 <select

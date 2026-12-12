@@ -11,7 +11,7 @@ nomes, com o propósito de cada um e os padrões não secretos, está em `.env.e
 | Produção | **Vercel → Environment Variables → Production** (projeto `mova-motochefe`, time MOVA) | `.env.prod.local`, só na máquina de quem opera a prod |
 | Staging | **Bitwarden, coleção "MOVA staging"** | `.env.local` local; Vercel **Preview** (desde 2026-10-07; ver [`staging.md`](staging.md#app-na-vercel-preview)) |
 | CI (GitHub Actions) | **Secrets do repo** `Densevolvimento-de-software/moto-chefe` (Settings → Secrets and variables → Actions): `STAGING_DATABASE_URL`, `SMOKE_SENHA`, `VERCEL_AUTOMATION_BYPASS_SECRET`, `CLAUDE_CODE_OAUTH_TOKEN`, `GITLEAKS_LICENSE` | nenhuma |
-| Credencial de integração por grupo ou loja | **Banco**. Cifradas com `src/lib/cripto.ts` (AES-256-GCM, chave `CERT_MASTER_KEY`): MCPAI, Nota Gateway, certificado A1. Bling, Kommo e fábrica: não há uso de `cripto.ts` em `bling.ts`, `kommo.ts` nem `fabrica-por-loja.ts` | nenhuma |
+| Credencial de integração por grupo ou loja | **Banco**. Cifradas com `src/lib/cripto.ts` (AES-256-GCM, chave `CERT_MASTER_KEY`): MCPAI, certificado A1. O token da Nota Gateway não: é a variável `NOTAGATEWAY_TOKEN` (conta única; ver "Regras"); o `empresaId` segue no banco, por grupo. Bling, Kommo e fábrica: não há uso de `cripto.ts` em `bling.ts`, `kommo.ts` nem `fabrica-por-loja.ts` | nenhuma |
 
 Secrets do GitHub:
 
@@ -80,7 +80,8 @@ arquivo explicitamente: o `schema-diff.ts` como argumento obrigatório; `upload-
   Para conferir se uma variável existe, compare nome ou host, em booleano.
 - Compartilhar só pelo Bitwarden. Nunca por WhatsApp, e-mail ou print com o valor visível.
 - Credencial nova de integração vai para o banco, por grupo, cifrada com `cripto.ts`. Nunca env
-  var global (ver AGENTS.md, "Multi-grupo").
+  var global (ver AGENTS.md, "Multi-grupo"). Exceção: o token da API da Nota Gateway, conta única
+  (`NOTAGATEWAY_TOKEN`, ADR-0010 "Situação em 2026-12-12").
 - Alto poder (`CERT_MASTER_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `DATABASE_URL`): vazou, rotaciona
   no mesmo dia. `CERT_MASTER_KEY` não pode simplesmente ser trocada: tudo que foi cifrado com ela
   precisa ser recifrado antes.

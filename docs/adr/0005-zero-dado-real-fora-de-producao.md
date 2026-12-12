@@ -43,6 +43,16 @@ desenvolve, Preview da Vercel) consegue decifrar uma chave que emite em produç�
 dentro do app. Terminado o teste da #66, a chave sai do staging. Passo a passo em
 `docs/infra/staging.md` ("Nota Gateway em homologação").
 
+## Situação em 2026-12-12
+
+Desde o #628, a chave não fica mais no banco do staging: o app lê a variável `NOTAGATEWAY_TOKEN`
+(Preview na Vercel e `.env.local` de quem roda a emissão local; ADR-0010, "Situação em 2026-12-12").
+O resto da exceção não muda: vale só enquanto durar o teste da #66, e a trava de
+`src/lib/notagateway/ambiente.ts` continua. O risco agora é de quem tem acesso às variáveis do
+Preview ou a um `.env.local` com a variável. Terminado o teste da #66, a variável sai do Preview e
+do `.env.local`, e a linha do grupo de teste sai do banco, porque pode guardar o token antigo,
+cifrado, até o PR19.
+
 ## Quando revisar
 
 Se aparecer um bug que só se reproduz com dado real; aí entra a anonimização, com revisão.

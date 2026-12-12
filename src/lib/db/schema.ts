@@ -356,7 +356,7 @@ export const modeloApelidos = pgTable('modelo_apelidos', {
 }, t => [uniqueIndex('modelo_apelidos_conta_apelido_key').on(t.contaId, t.apelido)])
 
 // ─── notagateway_config (credencial da emissao propria, por grupo) ───────
-// Token cifrado como o certificado A1. empresaId vem do cadastro na API e e
+// empresaId vem do cadastro na API e e
 // usado em toda chamada seguinte. Ver src/lib/notagateway/.
 // ─── notas_fiscais_saida (NF-e própria emitida pela Nota Gateway) ───────────
 // Uma linha por tentativa (id externo). Homologação não fatura a venda; em
@@ -515,9 +515,10 @@ export const mercadopagoConfig = pgTable('mercadopago_config', {
   titularDocumento:   text('titular_documento'),
 })
 
+// Token não é mais gravado: vem da variável NOTAGATEWAY_TOKEN (#628). A coluna segue só por causa do token antigo.
 export const notagatewayConfig = pgTable('notagateway_config', {
   grupoId:              uuid('grupo_id').primaryKey().references(() => grupos.id, { onDelete: 'cascade' }),
-  token:                text('token').notNull(),
+  token:                text('token'),
   empresaId:            text('empresa_id'),
   ambiente:             text('ambiente').notNull().default('Homologacao'),
   serieNfe:             text('serie_nfe').notNull().default('1'),

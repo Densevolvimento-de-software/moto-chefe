@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { disponibilidadeDoGrupo } from './disponibilidade'
+import { tokenDaNotaGateway } from './token'
 
 const AVISO_SEM_CONFIG = 'Emissão pelo MOVA não configurada neste grupo. Peça à administração.'
 
@@ -53,4 +54,15 @@ test('credencial com problema segue bloqueando em grupo de outro CNPJ', async ()
 test('quem não configura a NF é orientado a pedir a um administrador', async () => {
   const r = await disponibilidadeDoGrupo('Grupo X', async () => { throw new Error('x') }, false, false, false)
   assert.equal(r.aviso, 'Credencial da Nota Gateway de Grupo X com problema. Peça a um administrador para salvar de novo em Configuração → Notas Fiscais.')
+})
+
+test('variável NOTAGATEWAY_TOKEN ausente: aviso é a frase do servidor, sem pedir para salvar de novo (#628)', async () => {
+  const antes = process.env.NOTAGATEWAY_TOKEN
+  delete process.env.NOTAGATEWAY_TOKEN
+  try {
+    const r = await disponibilidadeDoGrupo('Grupo X', async () => { tokenDaNotaGateway(); return null }, true, true, false)
+    assert.deepEqual(r, { disponivel: false, ambiente: null, aviso: 'Não deu para falar com a Nota Gateway agora: a configuração do servidor está incompleta. Avise a equipe do MOVA.' })
+  } finally {
+    if (antes !== undefined) process.env.NOTAGATEWAY_TOKEN = antes
+  }
 })

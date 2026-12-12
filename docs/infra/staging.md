@@ -150,21 +150,28 @@ O `.env.local` para o app precisa, além do que o seed usa: `NEXT_PUBLIC_SUPABAS
 Bitwarden; não são as da prod; a `CERT_MASTER_KEY` tem de ser a mesma em toda máquina, porque
 uma nova não decifra o que já está cifrado no banco), `MOVA_URL` e `NEXT_PUBLIC_APP_URL` (`http://localhost:3000`). É o
 bloco "Mínimo" do [`.env.example`](../../.env.example).
-Nenhuma credencial de integração vem do env no staging: Open Finance, Bling, Kommo e WhatsApp ficam
-desligados. Pela D7, Nota Gateway em homologação se configura por grupo em `/admin/notas-fiscais`
-do próprio staging (fica no banco, cifrada com a `CERT_MASTER_KEY` do staging), e o Resend entra em
-modo de teste quando for preciso.
+Open Finance, Bling, Kommo e WhatsApp ficam desligados no staging. Pela D7, a Nota Gateway em
+homologação se configura por grupo em `/admin/notas-fiscais` do próprio staging (ambiente e id da
+empresa, no banco); o token vem da variável `NOTAGATEWAY_TOKEN` (ADR-0010, "Situação em
+2026-12-12"). O Resend entra em modo de teste quando for preciso.
 
 ## Nota Gateway em homologação
 
 Para testar emissão e cancelamento de NF-e, o "Grupo Teste Sul" usa a empresa de teste da Nota
 Gateway (CNPJ da própria Nota Gateway, de MG, regime normal), em homologação. A chave é a da conta
 da Nota Gateway, a mesma da produção, e fica no staging só durante o teste da #66 (exceção na
-"Situação" do ADR-0005): ela entra só pela tela, nunca por chat, arquivo ou commit.
+"Situação" do ADR-0005). Ela vem da variável `NOTAGATEWAY_TOKEN` (no `.env.local`, para rodar
+local; no Preview da Vercel), nunca por chat, arquivo versionado ou commit.
 
-1. `npm run dev:staging` e entrar como `geral@teste.meumova.com`.
-2. Em `/admin/notas-fiscais`, no "Grupo Teste Sul": digitar a chave e escolher **Homologação**. A
-   tela não grava o `empresaId`, que vem do cadastro da empresa na API.
+1. Com a `NOTAGATEWAY_TOKEN` no `.env.local`, `npm run dev:staging` e entrar como
+   `geral@teste.meumova.com`.
+2. Criar a linha do grupo pelo banco, em homologação. A tela não cria: linha nova pede o id da
+   empresa, e a tela confere na Nota Gateway se o CNPJ dela é o do grupo, que no "Grupo Teste Sul"
+   é sintético. O `insert` só roda depois que a 0235 chegar ao staging; antes, o `token` NOT NULL
+   recusa a linha:
+   ```bash
+   npx dotenv-cli -e .env.local -- node --import tsx scripts/sql.ts --query "insert into notagateway_config (grupo_id, ambiente) select id, 'Homologacao' from grupos where nome = 'Grupo Teste Sul'"
+   ```
 3. Gravar o `empresaId` da empresa de teste. O ID fica fora do git; quem opera a Nota Gateway tem.
    É escrita no banco do staging, então confira a linha antes:
    ```bash
@@ -184,8 +191,9 @@ da Nota Gateway, a mesma da produção, e fica no staging só durante o teste da
   viriam para o staging.
 - O seed esvazia o `public` inteiro, `notagateway_config` junto: depois dele, refaça a partir do
   passo 2.
-- Terminado o teste da #66, tire a chave do staging apagando a linha do grupo (antes, o mesmo
-  `select` do passo 3):
+- Terminado o teste da #66, tire a chave do staging: a `NOTAGATEWAY_TOKEN` sai do Preview da Vercel
+  e do `.env.local`, e a linha do grupo sai do banco, porque pode guardar o token antigo, cifrado, até
+  o PR19 (antes, o mesmo `select` do passo 3):
   ```bash
   npx dotenv-cli -e .env.local -- node --import tsx scripts/sql.ts --query "delete from notagateway_config where grupo_id = (select id from grupos where nome = 'Grupo Teste Sul')"
   ```
@@ -201,6 +209,7 @@ PR e a branch `dev` sobem com ele (D6 do plano).
 | `DATABASE_URL` | do `mova-staging`, pooler em **transaction mode (6543)**, como o app espera na Vercel; o `.env.local` usa o Session pooler (5432) |
 | `CERT_MASTER_KEY`, `CRON_SECRET` | as do staging (Bitwarden) |
 | `MOVA_URL`, `NEXT_PUBLIC_APP_URL` | sem valor. Fora de produção, o link de assinatura usa sempre o host do deployment (`VERCEL_URL`, `src/lib/assinatura/url.ts`), mesmo com elas definidas |
+| `NOTAGATEWAY_TOKEN` | o token da conta da Nota Gateway, o mesmo de Production, só enquanto durar o teste da #66 (ADR-0005; ADR-0010, "Situação em 2026-12-12") |
 | Credenciais de integração (Resend, WhatsApp, Telegram, Jarvis, Bling, fábrica, ValidaPix) | nenhuma: ficaram só em Production (D7) |
 
 - **Domínio:** `dev.meumova.com` → branch `dev`. A zona DNS do `meumova.com` fica na conta
