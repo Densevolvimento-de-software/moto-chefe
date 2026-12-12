@@ -440,7 +440,7 @@ test('prévia da Conta A devolve a observação da própria recusa, não a de ou
   const a = await fixture(true, { informacoesAdicionais: EDITADA }, 'autopropelido')
   const b = await semearContaBase(db, { prefixo: 'TR650', nome: randomUUID(), cnpj: cnpjDeTeste() })
   const [venda] = await rows<{ numero: number }>(sql`select numero from vendas where id = ${a.saleId}`)
-  // A recusa da Conta B é a mais nova: só o filtro por Conta a deixa de fora.
+  // A recusa da Conta B é a mais nova: se a leitura não a deixasse de fora, ela viraria a observação da prévia da Conta A.
   await db.execute(sql`insert into notas_fiscais_saida (venda_id, venda_numero, grupo_id, id_externo, ambiente, status, motivo_status, payload, criado_em)
     values (${a.saleId}, ${venda.numero}, ${b.grupoId}, ${`${a.externalId}-b`}, 'Homologacao', 'Negada', '478 - UF de entrega ausente',
       ${JSON.stringify({ informacoesAdicionais: 'TEXTO DA CONTA B' })}::jsonb, now() + make_interval(secs => 10))`)
