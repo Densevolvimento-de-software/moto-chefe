@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { getUsuarioLogado } from '@/lib/auth'
 import { contaDoEditor, podeUsuarioVerGrupo } from '@/lib/grupo'
 import { ehUuid } from '@/lib/uuid'
-import { configNotaGateway, consultarCartaCorrecao, dadosDaEmpresaNaNg, xmlCartaCorrecao } from '@/lib/notagateway/client'
+import { consultarCartaCorrecao, dadosDaEmpresaNaNg, xmlCartaCorrecao } from '@/lib/notagateway/client'
+import { configDaNotaDoPapel } from '@/lib/notagateway/config-da-nota'
 import { cartaAutorizadaDaConta } from '@/lib/notagateway/carta-pdf-leitura'
 import { divergenciaDeAmbiente } from '@/lib/notagateway/ambiente'
 import { montarCartaPdf } from '@/lib/notagateway/carta-pdf-dados'
@@ -32,10 +33,9 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   if (!linha || !(await podeUsuarioVerGrupo(usuario, linha.carta.grupoId))) return NextResponse.json(NAO_ENCONTRADA, { status: 404 })
   const { carta } = linha
 
-  const lida = await acao(() => configNotaGateway(carta.grupoId))
+  const lida = await acao(() => configDaNotaDoPapel(carta.cnpjGrupoId, usuario.papel))
   if (!lida.ok) return NextResponse.json({ error: lida.erro }, { status: 409 })
   const cfg = lida.dados
-  if (!cfg) return NextResponse.json({ error: 'Emissão pelo MOVA não configurada para este grupo' }, { status: 409 })
   const divergencia = divergenciaDeAmbiente(carta.ambiente, cfg.ambiente, 'baixar o PDF')
   if (divergencia) return NextResponse.json({ error: divergencia }, { status: 409 })
 

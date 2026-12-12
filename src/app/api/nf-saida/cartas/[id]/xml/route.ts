@@ -4,7 +4,8 @@ import { db } from '@/lib/db'
 import { notasFiscaisSaida, notasFiscaisSaidaCartas } from '@/lib/db/schema'
 import { getUsuarioLogado } from '@/lib/auth'
 import { podeUsuarioVerGrupo } from '@/lib/grupo'
-import { configNotaGateway, xmlCartaCorrecao } from '@/lib/notagateway/client'
+import { xmlCartaCorrecao } from '@/lib/notagateway/client'
+import { configDaNotaDoPapel } from '@/lib/notagateway/config-da-nota'
 import { divergenciaDeAmbiente } from '@/lib/notagateway/ambiente'
 import { podeOperarNfSaida } from '@/app/(dashboard)/vendas/papeis-nf-saida'
 import { acao } from '@/lib/resultado-action'
@@ -33,10 +34,9 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   }
   const { carta, numeroNf } = linha
 
-  const lida = await acao(() => configNotaGateway(carta.grupoId))
+  const lida = await acao(() => configDaNotaDoPapel(carta.cnpjGrupoId, usuario.papel))
   if (!lida.ok) return NextResponse.json({ error: lida.erro }, { status: 409 })
   const cfg = lida.dados
-  if (!cfg) return NextResponse.json({ error: 'Emissão pelo MOVA não configurada para este grupo' }, { status: 409 })
   const divergencia = divergenciaDeAmbiente(carta.ambiente, cfg.ambiente, 'baixar o XML')
   if (divergencia) return NextResponse.json({ error: divergencia }, { status: 409 })
 

@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
 import { extractText } from 'unpdf'
-import { cnpjDeTeste, semearContaBase, semearGrupo, semearUsuario } from '@/test/semear-conta'
+import { cnpjDeTeste, semearContaBase, semearGrupo, semearSegundoCnpj, semearUsuario } from '@/test/semear-conta'
 import { CHAVE, XML } from '@/test/carta-pdf-sintetica'
 import { semearNotaDeCartas } from '@/test/semear-carta-correcao'
 import { capturarErros } from '@/test/capturar-erros'
@@ -76,12 +76,12 @@ async function conta(nome: string, { ambienteDoGrupo = 'Homologacao' } = {}) {
   const token = `tok-${suf}`
   await db.execute(sql`insert into notagateway_config (grupo_id, token, empresa_id, ambiente)
     values (${base.grupoId}, ${cifrar(token)}, ${empresaId}, ${ambienteDoGrupo})`)
-  const { carta } = await semearNotaDeCartas(db, base.grupoId, {
+  const { carta, notaId } = await semearNotaDeCartas(db, base.grupoId, {
     sufixo: suf, chave: CHAVE,
     cliente: { nome: 'COMPRADOR TESTE', cpfCnpj: '12345678909', endereco: { logradouro: 'Rua Dois', numero: '20', cidade: 'Itajubá', uf: 'MG' } },
   })
   const como = (id: string, papel: string) => ({ id, papel, lojaId: base.lojaId, contaId: base.contaId, gruposAcesso: [], papeisExtras: [], modulosExtras: [] })
-  return { ...base, empresaId, carta, comoAux: como(aux, 'aux_adm'), comoVendedor: como(vendedor, 'vendedor'), comoSocio: como(socio, 'admin_socio') }
+  return { ...base, empresaId, carta, notaId, comoAux: como(aux, 'aux_adm'), comoVendedor: como(vendedor, 'vendedor'), comoSocio: como(socio, 'admin_socio') }
 }
 
 const baixar = async (id: string, rota: 'pdf' | 'xml' = 'pdf') => {
@@ -105,6 +105,19 @@ test('aux_adm da Conta baixa o PDF da carta autorizada; a NG é chamada com a em
     assert.ok(plano.includes(esperado), `faltou "${esperado}" no PDF`)
   }
   assert.ok(pedidos.length === 3 && pedidos.every(p => p.includes(a.empresaId)), 'toda chamada à NG usa a empresa do grupo da carta')
+})
+
+test('carta de NF do 2º CNPJ com a configuração só do 1º: 409 com a frase de configuração, sem chamar a NG', async () => {
+  const a = await conta('A')
+  sessao = a.comoAux
+  const idCarta = await a.carta('autorizada')
+  const cnpjB = await semearSegundoCnpj(db, a.grupoId)
+  await db.execute(sql`update notas_fiscais_saida set cnpj_grupo_id = ${cnpjB} where id = ${a.notaId}`)
+  await db.execute(sql`update notas_fiscais_saida_cartas set cnpj_grupo_id = ${cnpjB} where id = ${idCarta}`)
+  const { status, buffer } = await baixar(idCarta)
+  assert.equal(status, 409)
+  assert.equal(corpoJson(buffer).error, 'Emissão pelo MOVA não configurada para este grupo. Peça à administração')
+  assert.deepEqual(pedidos, [])
 })
 
 test('Conta B pedindo a carta da Conta A recebe o mesmo 404 e o mesmo corpo de id que não existe, sem chamar a NG', async () => {
