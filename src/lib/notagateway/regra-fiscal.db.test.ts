@@ -128,6 +128,19 @@ test('grupo de 1 CNPJ sem CNPJ no pedido: grava a regra no único CNPJ do grupo'
   })
 })
 
+test('grupo de 1 CNPJ com regra já gravada: salvar de novo, sem CNPJ no pedido, troca os valores e mantém o CNPJ', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const base = await semearContaBase(tx, { prefixo: 'RFISC7', nome: 'Regravar', cnpj: cnpjDeTeste() })
+    const cnpjA = await cnpjIdDoGrupo(tx, base.grupoId)
+    await gravarLinha(tx, base.grupoId, null, 'Venda antiga')
+    assert.deepEqual(await linhaDaRegra(tx, base.grupoId), { cnpj_grupo_id: cnpjA, natureza_operacao: 'Venda antiga' })
+    const r = await mod.salvarRegraFiscal(admin, regraDe(base.grupoId, { naturezaOperacao: 'Venda editada' }), tx)
+    assert.deepEqual(r, { ok: true })
+    assert.deepEqual(await linhaDaRegra(tx, base.grupoId), { cnpj_grupo_id: cnpjA, natureza_operacao: 'Venda editada' })
+    assert.equal(await contarRegras(tx, base.grupoId), 1)
+  })
+})
+
 test('CNPJ de outra Conta: recusa com a frase de CNPJ não encontrado e não muda a regra de nenhum grupo', async () => {
   await emTransacaoDesfeita(async tx => {
     const x = await semearContaBase(tx, { prefixo: 'RFISC7', nome: 'X', cnpj: cnpjDeTeste() })
