@@ -14,6 +14,8 @@ export function network<P = { id: string; cliente?: { inscricaoEstadual?: string
     empresas: [] as string[],
     consultas: [] as string[],
     chamadas: 0,
+    /** Header Authorization de cada chamada, na ordem: o que o MOVA mandou de credencial. */
+    autorizacoes: [] as string[],
     caida: false,
     enviosCaidos: false,
     achaTudo: false,
@@ -26,6 +28,7 @@ export function network<P = { id: string; cliente?: { inscricaoEstadual?: string
   let pendente = aoConsultarIdLivre
   mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit) => {
     rede.chamadas++
+    rede.autorizacoes.push(String((init?.headers as Record<string, string> | undefined)?.Authorization ?? ''))
     const endereco = new URL(String(input))
     assert.equal(endereco.origin, 'https://api.notagateway.com.br')
     const method = init?.method ?? 'GET'

@@ -8,6 +8,7 @@ import { divergenciaDeAmbiente } from '@/lib/notagateway/ambiente'
 import { montarCartaPdf } from '@/lib/notagateway/carta-pdf-dados'
 import { gerarCartaPdf } from '@/lib/notagateway/carta-pdf'
 import { podeOperarNfSaida } from '@/app/(dashboard)/vendas/papeis-nf-saida'
+import { acao } from '@/lib/resultado-action'
 
 const NAO_ENCONTRADA = { error: 'Não encontrada' }
 const FALHA_NA_MONTAGEM = 'Não deu para montar o PDF da carta agora. Tente de novo em alguns minutos ou baixe o XML da carta.'
@@ -31,7 +32,9 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   if (!linha || !(await podeUsuarioVerGrupo(usuario, linha.carta.grupoId))) return NextResponse.json(NAO_ENCONTRADA, { status: 404 })
   const { carta } = linha
 
-  const cfg = await configNotaGateway(carta.grupoId)
+  const lida = await acao(() => configNotaGateway(carta.grupoId))
+  if (!lida.ok) return NextResponse.json({ error: lida.erro }, { status: 409 })
+  const cfg = lida.dados
   if (!cfg) return NextResponse.json({ error: 'Emissão pelo MOVA não configurada para este grupo' }, { status: 409 })
   const divergencia = divergenciaDeAmbiente(carta.ambiente, cfg.ambiente, 'baixar o PDF')
   if (divergencia) return NextResponse.json({ error: divergencia }, { status: 409 })

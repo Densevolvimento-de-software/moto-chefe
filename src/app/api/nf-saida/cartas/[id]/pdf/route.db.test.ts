@@ -15,6 +15,7 @@ const url = process.env.TEST_DATABASE_URL
 if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) throw new Error('Use somente Postgres descartável local')
 process.env.DATABASE_URL = url
 process.env.CERT_MASTER_KEY ??= 'c'.repeat(64)
+process.env.NOTAGATEWAY_TOKEN = 'token-de-teste-nao-real'
 
 let sessao: Record<string, unknown> | null = null
 let cookieGrupo: string | undefined
@@ -188,6 +189,21 @@ test('ambiente do grupo diferente do da carta: 409 com a orientação, sem chama
   assert.equal(status, 409)
   assert.match(corpoJson(buffer).error, /baixar o PDF/)
   assert.deepEqual(pedidos, [])
+})
+
+test('variável NOTAGATEWAY_TOKEN ausente: 409 com a frase do servidor (não a de cadastro), sem chamar a NG', async () => {
+  const a = await conta('A')
+  sessao = a.comoAux
+  const antes = process.env.NOTAGATEWAY_TOKEN
+  delete process.env.NOTAGATEWAY_TOKEN
+  try {
+    const { status, buffer } = await baixar(await a.carta('autorizada'))
+    assert.equal(status, 409)
+    assert.equal(corpoJson(buffer).error, 'Não deu para falar com a Nota Gateway agora: a configuração do servidor está incompleta. Avise a equipe do MOVA.')
+    assert.deepEqual(pedidos, [])
+  } finally {
+    process.env.NOTAGATEWAY_TOKEN = antes
+  }
 })
 
 for (const [nome, qual, statusDaNg] of [['XML', 'xml', 500], ['consulta da carta', 'carta', 400], ['cadastro da empresa', 'empresa', 404]] as const) {

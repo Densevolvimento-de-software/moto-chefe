@@ -1,4 +1,5 @@
 import type { ConfigNotaGateway } from '@/lib/notagateway/client'
+import { RecusaUsuario } from '@/lib/resultado-action'
 
 export type DisponibilidadeNf = {
   disponivel: boolean
@@ -31,7 +32,9 @@ export async function disponibilidadeDoGrupo(
   let cfg: ConfigNotaGateway | null
   try {
     cfg = await lerConfig()
-  } catch {
+  } catch (e) {
+    // Variável do token ausente é do servidor: salvar de novo na tela não resolve.
+    if (e instanceof RecusaUsuario) return { ...SEM_EMISSAO, aviso: e.message }
     const passo = podeConfigurar ? 'Salve de novo em Configuração → Notas Fiscais.' : 'Peça a um administrador para salvar de novo em Configuração → Notas Fiscais.'
     return { ...SEM_EMISSAO, aviso: `Credencial da Nota Gateway de ${nomeGrupo} com problema. ${passo}` }
   }

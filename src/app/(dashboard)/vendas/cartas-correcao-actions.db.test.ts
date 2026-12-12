@@ -16,6 +16,7 @@ const url = process.env.TEST_DATABASE_URL
 if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) throw new Error('Use somente Postgres descartável local')
 process.env.DATABASE_URL = url
 process.env.CERT_MASTER_KEY = 'a'.repeat(64)
+process.env.NOTAGATEWAY_TOKEN = 'token-de-teste-nao-real'
 
 // Quem está logado: lido a cada chamada, como o servidor lê o usuário na ação.
 let sessao: Sessao | null = null
@@ -229,13 +230,18 @@ test('ambiente de produção fora do deploy de produção: a frase de ambiente, 
   assert.equal(rede.chamadas, 0)
 })
 
-test('credencial que não abre: a lista recebe a frase genérica, e a causa vai ao log', async () => {
+test('variável presente e token gravado que não abre: a carta sai com a variável, sem log de decifrar', async () => {
   const c = await cenario('CARTA733K')
   await db.update(notagatewayConfig).set({ token: 'nao-e-cifra' }).where(eq(notagatewayConfig.grupoId, c.base.grupoId))
   operador(c)
+  const rede = network()
+  ngDasCartas(rede, {})
   const erros = capturarErros()
-  assert.equal(erroDe(await cartas.cartasDaNotaAction(c.notaId)), GENERICA)
-  assert.ok(foiAoLog(erros, 'Pacote cifrado malformado'))
+  const r = await cartas.emitirCartaCorrecaoAction(c.notaId, TEXTO)
+  assert.equal(r.ok, true, JSON.stringify(r))
+  assert.ok(rede.autorizacoes.length > 0, 'a Nota Gateway foi chamada')
+  assert.deepEqual([...new Set(rede.autorizacoes)], ['Basic token-de-teste-nao-real'])
+  assert.equal(foiAoLog(erros, 'Pacote cifrado malformado'), false)
 })
 
 test('sem configuração de emissão no grupo: a frase de configuração, sem log', async () => {
