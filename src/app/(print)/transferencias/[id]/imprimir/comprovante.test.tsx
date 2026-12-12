@@ -46,6 +46,12 @@ test('conferência na chegada: as seis caixas para marcar à mão, linhas de ano
   assert.ok(t.includes('Recebido e conferido por (loja de destino)'))
 })
 
+test('sem CNPJ (origem e destino em CD): o cabeçalho sai só com o nome da empresa, sem "· CNPJ "', () => {
+  const t = texto({ ...aceita, empresa: 'Grupo Exemplo CD', cnpj: null })
+  assert.ok(t.includes('Grupo Exemplo CD'))
+  assert.equal(t.includes('CNPJ'), false)
+})
+
 test('pendente e sem observação: as linhas de resposta e de observação não aparecem', () => {
   const t = texto({ ...aceita, status: 'Pendente', resposta: null, observacao: null })
   assert.ok(t.includes('Status: Pendente'))
