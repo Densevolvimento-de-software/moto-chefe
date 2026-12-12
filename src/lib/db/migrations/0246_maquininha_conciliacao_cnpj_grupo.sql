@@ -1,6 +1,7 @@
 -- CNPJ da loja em maquininhas e conciliacoes_cartao (ADR-0026, #633). Só expande: nenhum código lê ou grava a coluna ainda.
--- Anulável até a 0247 (outro PR), que põe o not null e troca o índice antigo (grupo, operadora) pelo de CNPJ. Até lá os
--- dois índices convivem, porque o código velho ainda confere a operadora por grupo.
+-- Anulável até a contração do #633, que põe o not null e troca o índice antigo (grupo, operadora) pelo de CNPJ. Até lá
+-- os índices antigos ficam, junto com os novos: o de maquininhas (grupo, operadora) e o de conciliacoes_cartao
+-- (grupo, operadora, nsu), da 0182. O código velho ainda confere a operadora por grupo.
 
 -- Conferência antes: grupo com maquininha ou linha de cartão e 0 ou 2+ CNPJs não tem como receber o CNPJ.
 -- Left join, como a 0234: grupo sem nenhuma linha em cnpjs_grupo entra como 0 CNPJs.

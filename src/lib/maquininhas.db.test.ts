@@ -1,5 +1,6 @@
 // Teste de banco: Postgres descartável, como src/lib/pecas-da-conta.db.test.ts.
 // Maquininhas por grupo (#460): a loja da Conta B não lista nem grava maquininha da Conta A.
+// Também cobre o CNPJ preenchido pela 0246 (#633), inclusive a FK composta.
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'

@@ -220,18 +220,18 @@ export const lojas = pgTable('lojas', {
 
 // ─── maquininhas ─────────────────────────────────────────────────────────────
 // Maquininhas de cartão (#460). A partir do #633 ganham o CNPJ da loja (cnpj_grupo_id, 0246); a leitura ainda é
-// por grupo até o PR2 do #633. Ler e conferir via @/lib/maquininhas.
+// por grupo até a leitura passar ao CNPJ (#633). Ler e conferir via @/lib/maquininhas.
 export const maquininhas = pgTable('maquininhas', {
-  id:        uuid('id').primaryKey().defaultRandom(),
-  grupoId:   uuid('grupo_id').notNull().references(() => grupos.id),
-  nome:      text('nome').notNull(),
+  id:          uuid('id').primaryKey().defaultRandom(),
+  grupoId:     uuid('grupo_id').notNull().references(() => grupos.id),
+  nome:        text('nome').notNull(),
   // Código gravado no pagamento e usado pela conciliação.
-  operadora: text('operadora').notNull(),
-  ativo:     boolean('ativo').notNull().default(true),
-  criadoEm:  timestamp('criado_em', { withTimezone: true }).notNull().defaultNow(),
+  operadora:   text('operadora').notNull(),
+  ativo:       boolean('ativo').notNull().default(true),
+  criadoEm:    timestamp('criado_em', { withTimezone: true }).notNull().defaultNow(),
   cnpjGrupoId: uuid('cnpj_grupo_id'),
 }, t => [
-  unique().on(t.grupoId, t.operadora),
+  unique('maquininhas_grupo_id_operadora_key').on(t.grupoId, t.operadora),
   foreignKey({ name: 'maquininhas_cnpj_grupo_fkey', columns: [t.cnpjGrupoId, t.grupoId], foreignColumns: [cnpjsGrupo.id, cnpjsGrupo.grupoId] }),
   uniqueIndex('maquininhas_cnpj_grupo_operadora_key').on(t.cnpjGrupoId, t.operadora),
 ])
@@ -1350,6 +1350,7 @@ export const conciliacoesCartao = pgTable('conciliacoes_cartao', {
   conciliadoEm: timestamp('conciliado_em', { withTimezone: true }),
   rawData: jsonb('raw_data'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  // cnpj_grupo_id é o CNPJ da maquininha (0246, #633).
   cnpjGrupoId: uuid('cnpj_grupo_id'),
 }, t => [
   foreignKey({ name: 'conciliacoes_cartao_cnpj_grupo_fkey', columns: [t.cnpjGrupoId, t.grupoId], foreignColumns: [cnpjsGrupo.id, cnpjsGrupo.grupoId] }),
