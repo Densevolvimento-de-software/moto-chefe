@@ -2,8 +2,9 @@ import { and, eq } from 'drizzle-orm'
 import { alias, type AnyPgColumn } from 'drizzle-orm/pg-core'
 import { db } from '@/lib/db'
 import { grupos, lojas, vendas } from '@/lib/db/schema'
+import { cnpjDaLoja } from '@/lib/grupo'
 
-/** Empresa que assina o documento da venda: a marcada na loja, ou a própria loja. */
+/** Empresa que assina o documento da venda: a marcada na loja, ou a do CNPJ da loja (cnpjs_grupo). */
 export type EmpresaDaVenda = {
   grupoId: string
   razaoSocial: string | null
@@ -26,12 +27,13 @@ export type LinhaEmpresaDaVenda = {
   grupoDaLojaId: string
   /** Id do grupo marcado na loja; nulo quando não há marca ou o join não achou (outra Conta). */
   marcadaId: string | null
+  /** Empresa do CNPJ da loja (nula no CD). O logo vem do grupo da loja (#627, D2 = a). */
   loja: CamposDaEmpresa
   marcada: CamposDaEmpresa | null
 }
 
 /**
- * Regra pura: a empresa marcada, se o join trouxe uma; senão o grupo da loja.
+ * Regra pura: a empresa marcada, se o join trouxe uma; senão a do CNPJ da loja.
  * Contrato: o join da marca já vem limitado à Conta da loja (`eq(gc.contaId, grupos.contaId)`).
  */
 export function empresaDaLinha(r: LinhaEmpresaDaVenda): EmpresaDaVendaResolvida {
@@ -60,13 +62,15 @@ const colunasDaEmpresa = <T extends Record<ColunasEmpresa, AnyPgColumn>>(g: T): 
   cidadeSede: g.cidadeSede, comarcaForo: g.comarcaForo, logoContrato: g.logoContrato,
 })
 
-/** Casca fina: um SELECT. Venda sem loja ou inexistente devolve nulo. */
+/** Casca fina: um SELECT para a venda, a loja e a marca; depois a empresa do CNPJ da loja. Venda sem loja ou inexistente devolve nulo. */
 export async function empresaDaVenda(vendaId: string, exec: Pick<typeof db, 'select'> = db): Promise<EmpresaDaVendaResolvida | null> {
   const gc = alias(grupos, 'gc')
-  const [linha] = await exec.select({
+  const [venda] = await exec.select({
+    lojaId: lojas.id,
+    contaId: grupos.contaId,
     grupoDaLojaId: grupos.id,
+    logoContrato: grupos.logoContrato,
     marcadaId: gc.id,
-    loja: colunasDaEmpresa(grupos),
     marcada: colunasDaEmpresa(gc),
   })
     .from(vendas)
@@ -75,5 +79,15 @@ export async function empresaDaVenda(vendaId: string, exec: Pick<typeof db, 'sel
     .leftJoin(gc, and(eq(gc.id, lojas.grupoContratoId), eq(gc.contaId, grupos.contaId)))
     .where(eq(vendas.id, vendaId))
     .limit(1)
-  return linha ? empresaDaLinha(linha) : null
+  if (!venda) return null
+  const daLoja = await cnpjDaLoja(venda.contaId, venda.lojaId, exec)
+  return empresaDaLinha({
+    grupoDaLojaId: venda.grupoDaLojaId,
+    marcadaId: venda.marcadaId,
+    loja: {
+      razaoSocial: daLoja?.razaoSocial ?? null, cnpj: daLoja?.cnpj ?? null, enderecoSede: daLoja?.enderecoSede ?? null,
+      cidadeSede: daLoja?.cidadeSede ?? null, comarcaForo: daLoja?.comarcaForo ?? null, logoContrato: venda.logoContrato,
+    },
+    marcada: venda.marcada,
+  })
 }

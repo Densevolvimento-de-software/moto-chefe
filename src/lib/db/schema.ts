@@ -95,9 +95,8 @@ export const grupos = pgTable('grupos', {
   cor:                text('cor'),
   // Logo no topo do contrato da venda, em data URI (png ou jpeg). Nula = contrato sem logo.
   logoContrato:       text('logo_contrato'),
-  // Qualificação da pessoa jurídica no contrato de compra e venda. Cada grupo é
-  // uma empresa distinta — sem isso o contrato sairia com o CNPJ da errada.
-  // Editável em /admin/grupos.
+  // Qualificação da pessoa jurídica (CNPJ 1 do grupo). O contrato e os comprovantes leem cnpjs_grupo, da loja
+  // (#627): aqui é o espelho da 0227 enquanto o grupo tem 1 CNPJ. Editável em /admin/grupos.
   razaoSocial:        text('razao_social'),
   enderecoSede:       text('endereco_sede'),
   // Cidade da sede: é o local do fecho do contrato ("Pouso Alegre, 11/08/2026").
@@ -209,7 +208,7 @@ export const lojas = pgTable('lojas', {
   lojaMotochefe: boolean('loja_motochefe').notNull().default(false),
   // CNPJ do grupo em que a loja fica (ADR-0026). Nulo só no CD; o trigger de 0227 preenche na criação.
   cnpjGrupoId: uuid('cnpj_grupo_id'),
-  // Empresa que assina o contrato desta loja (paliativo até o #627 e a junção). Nula = o grupo da própria loja.
+  // Empresa que assina o contrato desta loja (paliativo até a junção, #637). Nula = a empresa do CNPJ da loja.
   // Só vale da mesma Conta: a casca de src/lib/empresa-da-venda.ts confere no join.
   grupoContratoId: uuid('grupo_contrato_id').references(() => grupos.id),
   tipo: text('tipo').notNull().default('loja'),
