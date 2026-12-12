@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { type Base, cnpjDeTeste, semearContaBase, semearLoja, semearUsuario } from '@/test/semear-conta'
+import { type Base, cnpjDeTeste, nomeDeTeste, semearContaBase, semearLoja, semearUsuario } from '@/test/semear-conta'
 import { semearVendaPeca } from '@/test/semear-alvos-conciliacao'
 import { semearDespesa } from '@/test/semear-despesas'
 
@@ -70,7 +70,7 @@ async function cenario() {
   await semearDespesa(db, { grupoId: a.grupoId, usuarioId: auxA, categoria: 'Internet', lojaId: null, valor: '30.00', data: '2026-10-09' })
   await semearVendaPeca(db, { lojaId: b.lojaId, usuarioId: vendedorB, em: EM }, [{ tipo: 'dinheiro', valor: 7777 }])
 
-  return { a, a2Id, a2Nome, b, socioA, auxA }
+  return { a, a1Nome: nomeDeTeste(PREFIXO, a.nome, 'Loja'), a2Id, a2Nome, b, socioA, auxA }
 }
 
 const sessao = (id: string, base: Base, papel: string, lojaId: string | null = base.lojaId, extras: Partial<Sessao> = {}): Sessao =>
@@ -85,7 +85,7 @@ async function abrir(params: Record<string, string>): Promise<string | Desvio> {
   }
 }
 
-test('com loja na URL, a impressão traz a coluna dela e o nome dela no cabeçalho, sem Geral nem TOTAL', async () => {
+test('com loja na URL, a impressão traz o nome e o valor dela, e não os da outra loja, sem Geral nem TOTAL', async () => {
   const c = await cenario()
   usuario = sessao(c.socioA, c.a, 'admin_socio', null)
   grupoAtivoCookie = undefined
@@ -93,10 +93,13 @@ test('com loja na URL, a impressão traz a coluna dela e o nome dela no cabeçal
   assert.ok(typeof html === 'string')
   assert.ok(html.includes(`outubro de 2026 · ${c.a2Nome}`))
   assert.ok(html.includes(c.a2Nome))
+  assert.match(html, /R\$\s500</, 'a peça de 500 da loja escolhida')
+  assert.ok(!html.includes(c.a1Nome), 'o nome da outra loja da Conta não aparece')
+  assert.doesNotMatch(html, /R\$\s100</, 'a peça de 100 da outra loja não aparece')
   assert.ok(!html.includes('>Geral (Empresa)<') && !html.includes('>TOTAL<'), 'a tabela não tem coluna Geral nem TOTAL')
 })
 
-test('sem loja na URL, a impressão sai igual à de hoje: por loja, com Geral e TOTAL', async () => {
+test('sem loja na URL, a impressão é por loja, com Geral e TOTAL', async () => {
   const c = await cenario()
   usuario = sessao(c.socioA, c.a, 'admin_socio', null)
   grupoAtivoCookie = undefined

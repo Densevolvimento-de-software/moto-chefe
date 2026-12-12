@@ -234,7 +234,7 @@ describe('DRE de outubro/2026 com semente completa', () => {
     }
   })
 
-  test('Todas as lojas, Evolução: o mês de outubro traz as três lojas, o Geral e o memorando; os meses vizinhos saem zerados', async () => {
+  test('Todas as lojas, Evolução: o mês de outubro soma as lojas e o Geral, leva o memorando; os meses vizinhos saem zerados', async () => {
     const evolucao = await colunasEvolucao({ grupoId: g.grupoId, lojaIds: [g.lojaId, l2, l3], ...OUT, meses: 12 })
     const outubro = evolucao.at(-1)?.entrada
     assert.ok(outubro)
@@ -303,7 +303,7 @@ describe('DRE de outubro/2026 com semente completa', () => {
     assert.deepEqual(valores(evolucao.at(-1)?.entrada as EntradaDre), valores(coluna.entrada))
   })
 
-  test('retirada de sócio lançada em outra loja ou no Geral não aparece na visão de uma loja', async () => {
+  test('a visão da loja 1, com as retiradas da loja 2 e do Geral no mesmo mês, não traz memorando', async () => {
     const porLoja = await porLojaDaLoja(g.lojaId)
     const evolucao = await colunasEvolucao({ grupoId: g.grupoId, lojaIds: [g.lojaId, l2, l3], lojaId: g.lojaId, ...OUT, meses: 12 })
     const memorandos = [...porLoja.colunas, ...evolucao].flatMap(c => Object.values(c.entrada.memorando ?? {}))
