@@ -370,6 +370,19 @@ test('configDoAmbiente lê a credencial do grupo: sem configuração, ambiente d
   })
 })
 
+test('sem NOTAGATEWAY_TOKEN, a leitura da configuração devolve a frase do servidor, não a de falha ao ler (C6)', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await semearConta(tx, 'A', '00000000050409')
+    const antes = process.env.NOTAGATEWAY_TOKEN
+    delete process.env.NOTAGATEWAY_TOKEN
+    try {
+      assert.deepEqual(await m.lerConfigDoAmbiente({ config: m.configDoAmbiente, exec: tx }, a.grupoId, 'Homologacao'), { erro: 'Não deu para falar com a Nota Gateway agora: a configuração do servidor está incompleta. Avise a equipe do MOVA.' })
+    } finally {
+      process.env.NOTAGATEWAY_TOKEN = antes
+    }
+  })
+})
+
 test('grupo em outro ambiente da NG: a lista não mostra o botão e o pedido recusa, pela mesma regra (C1)', async () => {
   await emTransacaoDesfeita(async tx => {
     const { anexarSituacaoDeInutilizacao, listarNotasEmitidas } = await import('@/lib/queries/notas-emitidas')

@@ -4,6 +4,7 @@ import { grupos, lojas, notagatewayConfig, notasFiscaisDevolucao, notasFiscaisSa
 import { podeVerGrupo } from '@/lib/acesso-grupo'
 import { registrarAcaoSensivelSemFalhar } from '@/lib/log-acoes'
 import { semZerosAEsquerda } from '@/lib/texto'
+import { RecusaUsuario } from '@/lib/resultado-action'
 import { configNotaGateway, type ConfigNotaGateway, consultarInutilizacaoNaNg, InutilizacaoRecusada, NotaGatewayIndisponivel, pedirInutilizacao, type InutilizacaoConsultada } from './client'
 import { ambienteLiberado, divergenciaDeAmbiente, FORA_DA_PRODUCAO } from './ambiente'
 import { credencialCompleta } from './credencial-tela'
@@ -257,6 +258,8 @@ export async function lerConfigDoAmbiente(
   try {
     return await deps.config(grupoId, ambiente, deps.exec)
   } catch (e) {
+    // A frase da RecusaUsuario é do servidor (variável ausente), não falha de leitura: tentar de novo não resolve.
+    if (e instanceof RecusaUsuario) return { erro: e.message }
     console.error('[inutilizacao] falha ao ler a configuração da Nota Gateway:', e instanceof Error ? e.message : e)
     return { erro: 'Não deu para ler a configuração da Nota Gateway desta empresa. Tente de novo.' }
   }
