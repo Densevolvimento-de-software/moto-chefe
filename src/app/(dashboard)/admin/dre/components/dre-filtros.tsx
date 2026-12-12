@@ -3,7 +3,7 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import { Printer } from 'lucide-react'
 
-export type LojaDoFiltro = { id: string; nome: string; ativa: boolean }
+type LojaDoFiltro = { id: string; nome: string; ativa: boolean }
 
 /**
  * Mês, aba e loja vivem na URL, não em estado: assim o botão Imprimir carrega o mesmo
