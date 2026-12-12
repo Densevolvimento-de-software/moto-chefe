@@ -2,8 +2,8 @@
 -- Anulável até a contração (#628), que só vem quando todo código que grava a tabela já grava o CNPJ.
 
 -- Conferência antes: grupo com linha nessas tabelas e 0 ou 2+ CNPJs não tem como receber o CNPJ.
--- Conta pelas tabelas (left join), não por `grupos`: notas_fiscais_saida.grupo_id não tem FK, então grupo
--- apagado com NF conta como 0 CNPJs e para a migração, em vez de ficar sem CNPJ calado.
+-- Conta a partir das linhas de cada tabela (left join): grupo com linha fiscal e sem nenhuma linha em
+-- cnpjs_grupo entra como 0 CNPJs. Com inner join ele sumiria da conferência e ficaria sem CNPJ calado.
 do $$
 declare cfg int; regra int; a1 int; nf int; dev int; carta int; inut int;
 begin
