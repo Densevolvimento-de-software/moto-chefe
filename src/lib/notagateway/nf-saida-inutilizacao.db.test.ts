@@ -4,7 +4,7 @@ import { after, before, mock, test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { inspect } from 'node:util'
 import { sql } from 'drizzle-orm'
-import { semearContaBase, semearUsuario } from '@/test/semear-conta'
+import { cnpjIdDoGrupo, semearContaBase, semearSegundoCnpj, semearUsuario } from '@/test/semear-conta'
 import { limiteDaRotina } from '@/lib/notagateway/inutilizacao'
 
 const url = process.env.TEST_DATABASE_URL
@@ -77,7 +77,7 @@ const logDe = (tx: Tx, inutilizacaoId: string) => linhas(tx, sql`select usuario_
 const semearNotaNegada = (tx: Tx, grupoId: string, vendaNumero: number, numero = '974') =>
   semearNota(tx, grupoId, vendaNumero, { status: 'Negada', motivo: '225 - Falha no schema', numero })
 
-const notasDaDecisao = (tx: Tx, ids: string[]) => linhas(tx, sql`select id, numero, serie, status, motivo_status as "motivoStatus", venda_id as "vendaId"
+const notasDaDecisao = (tx: Tx, ids: string[]) => linhas(tx, sql`select id, numero, serie, status, motivo_status as "motivoStatus", venda_id as "vendaId", cnpj_grupo_id as "cnpjGrupoId"
   from notas_fiscais_saida where id = any(${sql.param(ids)}::uuid[])`)
 
 test('a Conta B não pede inutilização da nota da Conta A, e recebe a mesma frase do id inexistente (#504)', async () => {
@@ -177,7 +177,7 @@ test('número em nota que o ocupa no mesmo grupo e série recusa antes do envio;
     await semearNota(tx, a.grupoId, 950412, { status: 'Autorizada', numero: '976' })
 
     assert.deepEqual(await m.prepararInutilizacao(tx, a.socio, notaA, JUSTIFICATIVA),
-      { ok: false, erro: 'O número 976 está em outra nota deste grupo (autorizada, cancelada, denegada ou em andamento). Não há o que inutilizar.' })
+      { ok: false, erro: 'O número 976 está em outra nota deste CNPJ (autorizada, cancelada, denegada ou em andamento). Não há o que inutilizar.' })
     assert.equal((await inutilizacoes(tx, notaA)).length, 0, 'nada gravado')
     assert.ok((await m.prepararInutilizacao(tx, b.socio, notaB, JUSTIFICATIVA)).ok, 'a autorizada da A não trava o número da B')
 
@@ -191,6 +191,47 @@ test('número em nota que o ocupa no mesmo grupo e série recusa antes do envio;
     await configurarNg(tx, irmao.id, 'Homologacao')
     const notaIrmao = await semearNotaNegada(tx, irmao.id, 950415, '976')
     assert.ok((await m.prepararInutilizacao(tx, { ...a.socio, gruposAcesso: [irmao.id] }, notaIrmao, JUSTIFICATIVA)).ok, 'a autorizada do grupo A não trava o grupo irmão')
+  })
+})
+
+test('NF de um CNPJ com a configuração só do outro: recusa com a frase de configuração, sem linha e sem envio (S38)', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await semearConta(tx, 'A', '00000000050490')
+    const nota = await semearNotaNegada(tx, a.grupoId, 950490, '974')
+    const cnpjB = await semearSegundoCnpj(tx, a.grupoId)
+    await tx.execute(sql`update notas_fiscais_saida set cnpj_grupo_id = ${cnpjB} where id = ${nota}`)
+    let envios = 0
+    const deps: Deps = {
+      exec: tx, config: async () => ({ cfg: { token: 't', empresaId: 'e', ambiente: 'Homologacao' as const } }),
+      enviar: async () => { envios++ }, vercelEnv: undefined,
+    }
+    assert.deepEqual(await m.inutilizarNumeroDaNota(a.socio, nota, JUSTIFICATIVA, deps), { ok: false, erro: 'Nota Gateway não configurada para esta empresa.' })
+    assert.equal(envios, 0)
+    assert.equal((await inutilizacoes(tx, nota)).length, 0)
+  })
+})
+
+test('número ocupado só por nota de outro CNPJ da Conta não recusa o pedido (S38)', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await semearConta(tx, 'A', '00000000050491')
+    await semearNota(tx, a.grupoId, 950491, { status: 'Autorizada', numero: '16' })
+    const negadaB = await semearNotaNegada(tx, a.grupoId, 950492, '16')
+    const cnpjB = await semearSegundoCnpj(tx, a.grupoId)
+    await tx.execute(sql`update notas_fiscais_saida set cnpj_grupo_id = ${cnpjB} where id = ${negadaB}`)
+    await tx.execute(sql`update notagateway_config set cnpj_grupo_id = ${cnpjB} where grupo_id = ${a.grupoId}`)
+    assert.ok((await m.prepararInutilizacao(tx, a.socio, negadaB, JUSTIFICATIVA)).ok)
+  })
+})
+
+test('NF sem CNPJ gravado num grupo de 2 CNPJs: recusa com a frase de nota sem CNPJ, sem linha de pedido (S38c)', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await semearConta(tx, 'A', '00000000050493')
+    const nota = await semearNotaNegada(tx, a.grupoId, 950493, '974')
+    await semearSegundoCnpj(tx, a.grupoId)
+    await tx.execute(sql`update notas_fiscais_saida set cnpj_grupo_id = null where id = ${nota}`)
+    assert.deepEqual(await m.prepararInutilizacao(tx, a.socio, nota, JUSTIFICATIVA),
+      { ok: false, erro: 'Esta nota está sem o CNPJ gravado. Avise a equipe do MOVA.' })
+    assert.equal((await inutilizacoes(tx, nota)).length, 0)
   })
 })
 
@@ -220,11 +261,11 @@ test('duas recusadas com o mesmo número: o pedido numa esconde o botão da outr
 
     const { decidirInutilizacao } = await import('@/lib/notagateway/inutilizacao')
     const notas = await notasDaDecisao(tx, [n1, n2])
-    const daA = await m.contextoDeInutilizacao(tx, { grupoId: a.grupoId, ambiente: 'Homologacao' }, notas)
+    const daA = await m.contextoDeInutilizacao(tx, { cnpjGrupoId: await cnpjIdDoGrupo(tx, a.grupoId), ambiente: 'Homologacao' }, notas)
     assert.deepEqual(notas.map(n => decidirInutilizacao(daA.get(n.id)!).tipo), ['pendente', 'pendente'])
 
     // O mesmo loader com o grupo da B não enxerga o pedido nem as notas da A.
-    const daB = await m.contextoDeInutilizacao(tx, { grupoId: b.grupoId, ambiente: 'Homologacao' }, notas)
+    const daB = await m.contextoDeInutilizacao(tx, { cnpjGrupoId: await cnpjIdDoGrupo(tx, b.grupoId), ambiente: 'Homologacao' }, notas)
     assert.deepEqual([daB.get(n1)!.pedidos, daB.get(n1)!.outrasNotas], [[], []])
   })
 })
@@ -362,11 +403,13 @@ test('configDoAmbiente lê a credencial do grupo: sem configuração, ambiente d
     const { cifrar } = await import('@/lib/cripto')
     const a = await semearConta(tx, 'A', '00000000050401')
     const c = await semearConta(tx, 'C', '00000000050404', null)
-    assert.deepEqual(await m.configDoAmbiente(c.grupoId, 'Homologacao', tx), { erro: 'Nota Gateway não configurada para esta empresa.' })
+    const cnpjC = await cnpjIdDoGrupo(tx, c.grupoId)
+    const cnpjA = await cnpjIdDoGrupo(tx, a.grupoId)
+    assert.deepEqual(await m.configDoAmbiente(cnpjC, 'Homologacao', tx), { erro: 'Nota Gateway não configurada para esta empresa.' })
 
     await tx.execute(sql`update notagateway_config set token = ${cifrar('tok-cifrado')}, empresa_id = 'emp-1', ambiente = 'Producao' where grupo_id = ${a.grupoId}`)
-    assert.deepEqual(await m.configDoAmbiente(a.grupoId, 'Homologacao', tx), { erro: 'Esta nota é de homologação e o grupo está em produção. Volte o ambiente em Admin, Notas fiscais, para inutilizar o número' })
-    assert.deepEqual(await m.configDoAmbiente(a.grupoId, 'Producao', tx), { cfg: { token: 'token-de-teste-nao-real', empresaId: 'emp-1', ambiente: 'Producao' } })
+    assert.deepEqual(await m.configDoAmbiente(cnpjA, 'Homologacao', tx), { erro: 'Esta nota é de homologação e o grupo está em produção. Volte o ambiente em Admin, Notas fiscais, para inutilizar o número' })
+    assert.deepEqual(await m.configDoAmbiente(cnpjA, 'Producao', tx), { cfg: { token: 'token-de-teste-nao-real', empresaId: 'emp-1', ambiente: 'Producao' } })
   })
 })
 
@@ -376,7 +419,7 @@ test('sem NOTAGATEWAY_TOKEN, a leitura da configuração devolve a frase do serv
     const antes = process.env.NOTAGATEWAY_TOKEN
     delete process.env.NOTAGATEWAY_TOKEN
     try {
-      assert.deepEqual(await m.lerConfigDoAmbiente({ config: m.configDoAmbiente, exec: tx }, a.grupoId, 'Homologacao'), { erro: 'Não deu para falar com a Nota Gateway agora: a configuração do servidor está incompleta. Avise a equipe do MOVA.' })
+      assert.deepEqual(await m.lerConfigDoAmbiente({ config: m.configDoAmbiente, exec: tx }, await cnpjIdDoGrupo(tx, a.grupoId), 'Homologacao'), { erro: 'Não deu para falar com a Nota Gateway agora: a configuração do servidor está incompleta. Avise a equipe do MOVA.' })
     } finally {
       process.env.NOTAGATEWAY_TOKEN = antes
     }
@@ -420,6 +463,36 @@ test('a situação na lista fica presa ao filtro da lista: nota de outro grupo o
     assert.deepEqual((await anexarSituacaoDeInutilizacao(listaA, { ...filtroA, ambiente: 'Producao' }, tx)).map(n => n.inutilizacao), [foraDoEscopo])
     // Com o próprio filtro: a situação de verdade.
     assert.equal((await anexarSituacaoDeInutilizacao(listaA, filtroA, tx))[0].inutilizacao.tipo, 'pendente')
+  })
+})
+
+test('lista: NF recusada sem CNPJ gravado não ganha botão e mostra a frase de nota sem CNPJ (S38d)', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const { anexarSituacaoDeInutilizacao, listarNotasEmitidas } = await import('@/lib/queries/notas-emitidas')
+    const { hojeBrt } = await import('@/lib/data-venda')
+    const a = await semearConta(tx, 'A', '00000000050496')
+    const nota = await semearNotaNegada(tx, a.grupoId, 950496, '974')
+    await semearSegundoCnpj(tx, a.grupoId)
+    await tx.execute(sql`update notas_fiscais_saida set cnpj_grupo_id = null where id = ${nota}`)
+    const filtro = { grupoId: a.grupoId, contaId: a.socio.contaId, ambiente: 'Homologacao' as const, de: '2000-01-01', ate: hojeBrt() }
+    const [situacao] = await anexarSituacaoDeInutilizacao(await listarNotasEmitidas(filtro, tx), filtro, tx)
+    assert.deepEqual(situacao.inutilizacao, { tipo: 'sem_cnpj', erro: 'Esta nota está sem o CNPJ gravado. Avise a equipe do MOVA.' })
+  })
+})
+
+test('lista de grupo com 2 CNPJs: a NF Negada de B nº16 pede inutilização mesmo com a Autorizada de A nº16 (S38e)', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const { anexarSituacaoDeInutilizacao, listarNotasEmitidas } = await import('@/lib/queries/notas-emitidas')
+    const { hojeBrt } = await import('@/lib/data-venda')
+    const a = await semearConta(tx, 'A', '00000000050497')
+    await semearNota(tx, a.grupoId, 950497, { status: 'Autorizada', numero: '16' })
+    const negadaB = await semearNotaNegada(tx, a.grupoId, 950498, '16')
+    const cnpjB = await semearSegundoCnpj(tx, a.grupoId)
+    await tx.execute(sql`update notas_fiscais_saida set cnpj_grupo_id = ${cnpjB} where id = ${negadaB}`)
+    await tx.execute(sql`update notagateway_config set cnpj_grupo_id = ${cnpjB} where grupo_id = ${a.grupoId}`)
+    const filtro = { grupoId: a.grupoId, contaId: a.socio.contaId, ambiente: 'Homologacao' as const, de: '2000-01-01', ate: hojeBrt() }
+    const lista = await anexarSituacaoDeInutilizacao(await listarNotasEmitidas(filtro, tx), filtro, tx)
+    assert.equal(lista.find(n => n.id === negadaB)?.inutilizacao.tipo, 'pode')
   })
 })
 
@@ -632,7 +705,8 @@ test('faixa autorizada que cobre o número esconde o botão da nota negada; a co
     const nota = await semearNotaNegada(tx, a.grupoId, 955001, '20')
     const r = await mf.inutilizarFaixa(a.socio, a.grupoId, faixa(), depsDaFaixa(tx, a.grupoId))
     assert.ok(r.ok)
-    const contexto = async () => (await m.contextoDeInutilizacao(tx, { grupoId: a.grupoId, ambiente: 'Homologacao' }, await notasDaDecisao(tx, [nota]))).get(nota)!
+    const cnpjA = await cnpjIdDoGrupo(tx, a.grupoId)
+    const contexto = async () => (await m.contextoDeInutilizacao(tx, { cnpjGrupoId: cnpjA, ambiente: 'Homologacao' }, await notasDaDecisao(tx, [nota]))).get(nota)!
     const { decidirInutilizacao } = await import('@/lib/notagateway/inutilizacao')
     assert.equal(decidirInutilizacao(await contexto()).tipo, 'pendente')
     await m.gravarResultadoDaInutilizacao(tx, { id: r.inutilizacaoId, grupoId: a.grupoId }, { status: 'InutilizacaoAutorizada', motivoStatus: null, protocolo: 'P-A' })
@@ -677,6 +751,34 @@ test('faixa: produção fora do deploy de produção recusa antes de gravar; no 
     const r2 = await mf.inutilizarFaixa(a.socio, a.grupoId, entrada, { ...depsDaFaixa(tx, a.grupoId, async () => { envios++ }), vercelEnv: 'production' })
     assert.ok(r2.ok)
     assert.equal(envios, 1)
+  })
+})
+
+test('faixa em grupo de 2 CNPJs: recusa com a frase de mais de um CNPJ, sem gravar nem enviar (S38b)', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await semearContaFaixa(tx, 'A', '00000000065520')
+    await semearSegundoCnpj(tx, a.grupoId)
+    const enviados: unknown[] = []
+    const r = await mf.inutilizarFaixa(a.socio, a.grupoId, faixa(), depsDaFaixa(tx, a.grupoId, async (_cfg, p) => { enviados.push(p) }))
+    assert.deepEqual(r, { ok: false, erro: 'Este grupo tem mais de um CNPJ, e a inutilização de faixa ainda não deixa escolher qual. Avise a equipe do MOVA.' })
+    assert.equal(enviados.length, 0)
+    assert.equal((await faixasDoGrupo(tx, a.grupoId)).length, 0)
+  })
+})
+
+test('faixa: CNPJ, grupo e Conta a mais no pedido são ignorados: a faixa grava com o CNPJ do grupo (G06)', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await semearContaFaixa(tx, 'A', '00000000065530')
+    const b = await semearContaFaixa(tx, 'B', '00000000065531')
+    const cnpjDeB = await cnpjIdDoGrupo(tx, b.grupoId)
+    const cnpjDeA = await cnpjIdDoGrupo(tx, a.grupoId)
+    const enviados: unknown[] = []
+    const pedidoForjado = { ...faixa(), cnpjGrupoId: cnpjDeB, grupoId: b.grupoId, contaId: b.socio.contaId }
+    const r = await mf.inutilizarFaixa(a.socio, a.grupoId, pedidoForjado, depsDaFaixa(tx, a.grupoId, async (_cfg, p) => { enviados.push(p) }))
+    assert.ok(r.ok)
+    const [linha] = await faixasDoGrupo(tx, a.grupoId)
+    assert.equal(linha.cnpj_grupo_id, cnpjDeA)
+    assert.equal(enviados.length, 1)
   })
 })
 
@@ -781,7 +883,7 @@ async function faixaPendente(tx: Tx, conta: Awaited<ReturnType<typeof semearCont
   const r = await mf.inutilizarFaixa(conta.socio, conta.grupoId, faixa({ chave }), depsDaFaixa(tx, conta.grupoId))
   assert.ok(r.ok)
   const id = r.inutilizacaoId
-  return { id, idExterno: mf.idExternoDaFaixa(conta.grupoId, chave), linha: async () => (await linhas(tx, sql`select * from notas_fiscais_saida_inutilizacoes where id = ${id}`))[0] }
+  return { id, idExterno: mf.idExternoDaFaixa(await cnpjIdDoGrupo(tx, conta.grupoId), chave), linha: async () => (await linhas(tx, sql`select * from notas_fiscais_saida_inutilizacoes where id = ${id}`))[0] }
 }
 
 const AUTORIZADA = { status: 'Autorizada', motivoStatus: null, protocolo: '353190000062124' }
@@ -1201,7 +1303,7 @@ test('isolamento: aviso com id da Conta A e grupo/empresa da B no corpo muda só
 // Devolução (#706): a NF de devolução é nota de entrada na série do emitente e ocupa o número como a nota de saída.
 let cnpjSeq = 700000
 const cnpjNovo = () => `00000000${++cnpjSeq}`
-const MENSAGEM_NUMERO = (n: string) => `O número ${n} está em outra nota deste grupo (autorizada, cancelada, denegada ou em andamento). Não há o que inutilizar.`
+const MENSAGEM_NUMERO = (n: string) => `O número ${n} está em outra nota deste CNPJ (autorizada, cancelada, denegada ou em andamento). Não há o que inutilizar.`
 
 async function semearDevolucao(tx: Tx, origemId: string, grupoId: string, vendaNumero: number,
   { status = 'Autorizada', numero = '77', serie = '1', ambiente = 'Homologacao', motivo = null }: { status?: string; numero?: string; serie?: string; ambiente?: string; motivo?: string | null } = {}) {

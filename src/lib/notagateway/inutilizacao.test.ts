@@ -27,7 +27,7 @@ test('situação: lê os status finais da API; o resto está em andamento', () =
   assert.equal(situacaoInutilizacao('Enviando'), 'pendente')
 })
 
-const negada = { status: 'Negada', motivoStatus: '225 - Falha no schema', numero: '974', serie: '1', vendaId: null }
+const negada = { status: 'Negada', motivoStatus: '225 - Falha no schema', numero: '974', serie: '1', vendaId: null, cnpjGrupoId: 'cnpj-1' }
 
 test('elegível: rejeitada de venda cancelada, com número e série', () => {
   assert.deepEqual(elegivelParaInutilizar(negada, null), { ok: true, serie: '1', numero: 974 })
@@ -86,7 +86,7 @@ test('quem pede a inutilização: admin_geral, admin_socio e admin_rede (decisõ
 })
 
 const notaBase = { id: 'n1', ambiente: 'Homologacao', ...negada }
-const ctxBase: ContextoInutilizacao = { nota: notaBase, outraNotaVivaDaVenda: null, outrasNotas: [], pedidos: [], ambienteDoGrupo: 'Homologacao' }
+const ctxBase: ContextoInutilizacao = { nota: notaBase, outraNotaVivaDaVenda: null, outrasNotas: [], pedidos: [], ambienteDoCnpj: 'Homologacao' }
 const outra = (p: Partial<ContextoInutilizacao['outrasNotas'][number]> = {}) =>
   ({ id: 'n2', numero: '974', serie: '1', status: 'Autorizada', motivoStatus: null, ...p })
 const pedido = (p: Partial<ContextoInutilizacao['pedidos'][number]> = {}) =>
@@ -148,10 +148,10 @@ test('decide: "0974" série "001" é o mesmo número e série que "974" série "
 })
 
 test('decide: grupo em outro ambiente ou sem credencial da NG: sem botão, com a orientação na linha (C1)', () => {
-  assert.deepEqual(decidirInutilizacao({ ...ctxBase, ambienteDoGrupo: 'Producao' }), { tipo: 'ambiente_divergente', erro: 'Esta nota é de homologação e o grupo está em produção. Volte o ambiente em Admin, Notas fiscais, para inutilizar o número' })
-  assert.deepEqual(decidirInutilizacao({ ...ctxBase, ambienteDoGrupo: null }), { tipo: 'sem_configuracao', erro: ERRO_SEM_CONFIGURACAO })
+  assert.deepEqual(decidirInutilizacao({ ...ctxBase, ambienteDoCnpj: 'Producao' }), { tipo: 'ambiente_divergente', erro: 'Esta nota é de homologação e o grupo está em produção. Volte o ambiente em Admin, Notas fiscais, para inutilizar o número' })
+  assert.deepEqual(decidirInutilizacao({ ...ctxBase, ambienteDoCnpj: null }), { tipo: 'sem_configuracao', erro: ERRO_SEM_CONFIGURACAO })
   // O pedido em andamento continua aparecendo, mesmo com o grupo em outro ambiente.
-  assert.equal(decidirInutilizacao({ ...ctxBase, ambienteDoGrupo: 'Producao', pedidos: [pedido()] }).tipo, 'pendente')
+  assert.equal(decidirInutilizacao({ ...ctxBase, ambienteDoCnpj: 'Producao', pedidos: [pedido()] }).tipo, 'pendente')
 })
 
 test('normalizarJustificativa é o que o contador do diálogo mede: sem acento, sem espaço repetido (C3)', () => {

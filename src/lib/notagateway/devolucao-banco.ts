@@ -199,13 +199,13 @@ export async function devolucaoDoUsuario(
 }
 
 /**
- * NF de devolução do grupo e do ambiente que cumprem as condições (o número, na consulta de inutilização e de faixa).
+ * NF de devolução do CNPJ e do ambiente que cumprem as condições (o número, na consulta de inutilização e de faixa).
  * A série fica com a regra pura de quem chama: a mesma que vale para as notas de saída.
  */
-export function devolucoesDoGrupo(exec: Pick<typeof db, 'select'>, grupoId: string, ambiente: string, ...condicoes: SQL[]) {
+export function devolucoesDoCnpj(exec: Pick<typeof db, 'select'>, cnpjGrupoId: string, ambiente: string, ...condicoes: SQL[]) {
   const t = notasFiscaisDevolucao
   return exec.select({ id: t.id, numero: t.numero, serie: t.serie, status: t.status, motivoStatus: t.motivoStatus }).from(t)
-    .where(and(eq(t.grupoId, grupoId), eq(t.ambiente, ambiente), ...condicoes))
+    .where(and(eq(t.cnpjGrupoId, cnpjGrupoId), eq(t.ambiente, ambiente), ...condicoes))
 }
 
 /**
