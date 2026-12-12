@@ -219,7 +219,7 @@ test('número em nota que o ocupa no mesmo grupo e série recusa antes do envio;
   })
 })
 
-test('NF de um CNPJ com a configuração só do outro: recusa com a frase de configuração, sem linha e sem envio (S38)', async () => {
+test('NF de um CNPJ com a configuração só do outro: recusa com a frase de configuração, sem linha e sem envio', async () => {
   await emTransacaoDesfeita(async tx => {
     const a = await semearConta(tx, 'A', '00000000050490')
     const nota = await semearNotaNegada(tx, a.grupoId, 950490, '974')
@@ -236,7 +236,7 @@ test('NF de um CNPJ com a configuração só do outro: recusa com a frase de con
   })
 })
 
-test('número ocupado só por nota de outro CNPJ da Conta não recusa o pedido (S38)', async () => {
+test('número ocupado só por nota de outro CNPJ da Conta não recusa o pedido', async () => {
   await emTransacaoDesfeita(async tx => {
     const a = await semearConta(tx, 'A', '00000000050491')
     await semearNota(tx, a.grupoId, 950491, { status: 'Autorizada', numero: '16' })
@@ -248,7 +248,7 @@ test('número ocupado só por nota de outro CNPJ da Conta não recusa o pedido (
   })
 })
 
-test('NF sem CNPJ gravado num grupo de 2 CNPJs: recusa com a frase de nota sem CNPJ, sem linha de pedido (S38c)', async () => {
+test('NF sem CNPJ gravado num grupo de 2 CNPJs: recusa com a frase de nota sem CNPJ, sem linha de pedido', async () => {
   await emTransacaoDesfeita(async tx => {
     const a = await semearConta(tx, 'A', '00000000050493')
     const nota = await semearNotaNegada(tx, a.grupoId, 950493, '974')
@@ -319,7 +319,7 @@ test('a única outra NF viva da venda é de grupo de outra Conta: não conta, e 
   })
 })
 
-test('NF autorizada sem CNPJ gravado: o preparo recusa com a frase de só nota rejeitada, a mesma da lista, sem linha de pedido', async () => {
+test('NF autorizada sem CNPJ gravado: o preparo recusa com a frase de só nota rejeitada, sem linha de pedido', async () => {
   await emTransacaoDesfeita(async tx => {
     const a = await semearConta(tx, 'A', cnpjDeTeste())
     const nota = await semearNota(tx, a.grupoId, 950701, { status: 'Autorizada', numero: '16' })
@@ -561,7 +561,7 @@ test('a situação na lista fica presa ao filtro da lista: nota de outro grupo o
   })
 })
 
-test('lista: NF recusada sem CNPJ gravado não ganha botão e mostra a frase de nota sem CNPJ (S38d)', async () => {
+test('lista: NF recusada sem CNPJ gravado não ganha botão e mostra a frase de nota sem CNPJ', async () => {
   await emTransacaoDesfeita(async tx => {
     const { anexarSituacaoDeInutilizacao, listarNotasEmitidas } = await import('@/lib/queries/notas-emitidas')
     const { hojeBrt } = await import('@/lib/data-venda')
@@ -575,7 +575,7 @@ test('lista: NF recusada sem CNPJ gravado não ganha botão e mostra a frase de 
   })
 })
 
-test('lista de grupo com 2 CNPJs: a NF Negada de B nº16 pede inutilização mesmo com a Autorizada de A nº16 (S38e)', async () => {
+test('lista de grupo com 2 CNPJs: a NF Negada de B nº16 pede inutilização mesmo com a Autorizada de A nº16', async () => {
   await emTransacaoDesfeita(async tx => {
     const { anexarSituacaoDeInutilizacao, listarNotasEmitidas } = await import('@/lib/queries/notas-emitidas')
     const { hojeBrt } = await import('@/lib/data-venda')
@@ -849,7 +849,7 @@ test('faixa: produção fora do deploy de produção recusa antes de gravar; no 
   })
 })
 
-test('faixa em grupo de 2 CNPJs: recusa com a frase de mais de um CNPJ, sem gravar nem enviar (S38b)', async () => {
+test('faixa em grupo de 2 CNPJs: recusa com a frase de mais de um CNPJ, sem gravar nem enviar', async () => {
   await emTransacaoDesfeita(async tx => {
     const a = await semearContaFaixa(tx, 'A', '00000000065520')
     await semearSegundoCnpj(tx, a.grupoId)
@@ -861,7 +861,7 @@ test('faixa em grupo de 2 CNPJs: recusa com a frase de mais de um CNPJ, sem grav
   })
 })
 
-test('faixa: CNPJ, grupo e Conta a mais no pedido são ignorados: a faixa grava com o CNPJ do grupo (G06)', async () => {
+test('faixa: CNPJ, grupo e Conta a mais no pedido são ignorados: a faixa grava com o CNPJ do grupo', async () => {
   await emTransacaoDesfeita(async tx => {
     const a = await semearContaFaixa(tx, 'A', '00000000065530')
     const b = await semearContaFaixa(tx, 'B', '00000000065531')
@@ -1357,7 +1357,7 @@ test('aviso de CNPJ sem credencial ou com a credencial noutro ambiente: 200 e se
   })
 })
 
-test('aviso de NF do CNPJ B em grupo de 2 CNPJs: a consulta vai à NG com a empresa da B (S39)', async t => {
+test('aviso de NF do CNPJ B em grupo de 2 CNPJs: a consulta vai à NG com a empresa da B', async t => {
   await emTransacaoDesfeita(async tx => {
     const { cifrar } = await import('@/lib/cripto')
     const a = await semearConta(tx, 'A', '00000000066010')
@@ -1377,7 +1377,7 @@ test('aviso de NF do CNPJ B em grupo de 2 CNPJs: a consulta vai à NG com a empr
   })
 })
 
-test('aviso de linha do CNPJ B com a credencial só do CNPJ A: 200, segue pendente e a NG não é chamada (S39)', async t => {
+test('aviso de linha do CNPJ B com a credencial só do CNPJ A: 200, segue pendente e a NG não é chamada', async t => {
   await emTransacaoDesfeita(async tx => {
     const a = await semearConta(tx, 'A', cnpjDeTeste())
     const cnpjA = await cnpjIdDoGrupo(tx, a.grupoId)
@@ -1399,7 +1399,7 @@ test('aviso de linha do CNPJ B com a credencial só do CNPJ A: 200, segue penden
   })
 })
 
-test('aviso de linha sem CNPJ gravado: 200 com a frase de linha sem CNPJ, sem consultar a NG, e segue pendente (S39b)', async t => {
+test('aviso de linha sem CNPJ gravado: 200 com a frase de linha sem CNPJ, sem consultar a NG, e segue pendente', async t => {
   await emTransacaoDesfeita(async tx => {
     const a = await semearConta(tx, 'A', '00000000066020')
     const nota = await semearNotaNegada(tx, a.grupoId, 966020, '974')
