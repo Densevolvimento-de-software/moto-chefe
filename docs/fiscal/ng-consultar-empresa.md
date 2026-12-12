@@ -1,8 +1,11 @@
 # Consultar Empresa na Nota Gateway
 
-## O que a doc diz
+Resumo escrito à mão para conferir o CNPJ da empresa ao salvar a credencial. Cite sempre a página oficial, não este arquivo.
 
-[Consultar Empresa](https://docs.notagateway.com.br/v2/reference/consultar-empresa) (`updatedAt` 2026-11-26). Lido em 12/12/2026.
+- Página oficial: https://docs.notagateway.com.br/v2/reference/consultar-empresa
+- `updatedAt` da página na consulta: `2026-11-26T22:17:48.000Z` (consultado em 12/12/2026). Para saber se este resumo está velho: `curl -s https://docs.notagateway.com.br/v2/reference/consultar-empresa.md | head -3`.
+
+## O que a doc diz
 
 - Descrição: "Recupera informações de uma Empresa (CNPJ Emissor)."
 - Rota: `GET /v2/empresas/{Id}`. `Id` é "Identificador único da empresa", tipo `string`, no caminho.

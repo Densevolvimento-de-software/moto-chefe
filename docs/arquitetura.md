@@ -74,7 +74,7 @@ fora. Roda no Fluid Compute da Vercel, na região `gru1` (`vercel.json`).
 
 | Serviço | Para quê | Direção | Credencial | Onde no código |
 |---|---|---|---|---|
-| Nota Gateway | Emitir NF-e de saída (homologação ou produção, por grupo) | app → serviço | token em env global (`NOTAGATEWAY_TOKEN`, conta única); `empresaId` por CNPJ, no banco | `src/lib/notagateway/` |
+| Nota Gateway | Emitir NF-e de saída (homologação ou produção, por CNPJ) | app → serviço | token em env global (`NOTAGATEWAY_TOKEN`, conta única); `empresaId` por CNPJ, no banco | `src/lib/notagateway/` |
 | SEFAZ | Ler NF-e emitidas contra o CNPJ (notas recebidas), pelo botão da tela | app → SEFAZ, com certificado A1 | certificado A1 por grupo, cifrado | `src/lib/sefaz/` |
 | mcp.ai (Open Finance) | PIX recebidos, despesas, saldos e faturas das contas do grupo | app → serviço | endpoint por grupo, no banco, cifrado (fallback em env) | `src/lib/mcpai*.ts` |
 | mcp.ai (WhatsApp) | Avisos de venda e de pedidos da fábrica | app → serviço | **env global** (`MCPAI_WHATSAPP_URL`, `WHATSAPP_ALERTA_NUMERO`) | `src/lib/whatsapp/` |
