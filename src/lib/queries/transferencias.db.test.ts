@@ -95,3 +95,36 @@ test('comprovante: outra Conta e id inexistente recebem o mesmo null; o grupo de
     throw new Desfazer()
   }), Desfazer)
 })
+
+test('comprovante com origem em CD: a empresa é a da loja de destino; CD para CD sai sem CNPJ', async () => {
+  await assert.rejects(db.transaction(async tx => {
+    const linha = async (q: ReturnType<typeof sql>) => ((await tx.execute(q)) as unknown as { rows: { id: string }[] }).rows[0]
+    const conta = await linha(sql`insert into contas (nome) values ('Comprov 877 CD') returning id`)
+    const origem = await linha(sql`insert into grupos (nome, razao_social, cnpj, conta_id) values ('Comprov 877 CD Origem', 'Origem CD 877 Ltda', '00000000087711', ${conta.id}) returning id`)
+    const destino = await linha(sql`insert into grupos (nome, razao_social, cnpj, conta_id) values ('Comprov 877 CD Destino', 'Destino CD 877 Ltda', '00000000087712', ${conta.id}) returning id`)
+    const cdOrigem = await linha(sql`insert into lojas (nome, cidade, endereco, grupo_id, tipo) values ('CD 877 Origem', 'C', 'R', ${origem.id}, 'cd') returning id`)
+    const lojaDestino = await linha(sql`insert into lojas (nome, cidade, endereco, grupo_id) values ('Loja 877 CD Destino', 'C', 'R', ${destino.id}) returning id`)
+    const cdDestino = await linha(sql`insert into lojas (nome, cidade, endereco, grupo_id, tipo) values ('CD 877 Destino', 'C', 'R', ${destino.id}, 'cd') returning id`)
+    const ana = await linha(sql`insert into usuarios (id, nome, email, papel, loja_id) values (gen_random_uuid(), 'Ana CD 877', 'anacd877@teste.test', 'aux_adm', ${cdOrigem.id}) returning id`)
+    const bruno = await linha(sql`insert into usuarios (id, nome, email, papel, loja_id) values (gen_random_uuid(), 'Bruno CD 877', 'brunocd877@teste.test', 'aux_adm', ${lojaDestino.id}) returning id`)
+    const modelo = await linha(sql`insert into modelos (marca, modelo, categoria, potencia_w, motor, velocidade_max) values ('TESTE-877', 'T877CD', 'autopropelido', '1000', '1000W', '') returning id`)
+    const motoLoja = await linha(sql`insert into motos (chassi, modelo_id, loja_id, cor, nota_fiscal_entrada, status, disponibilidade)
+      values ('COMPROV877C', ${modelo.id}, ${lojaDestino.id}, 'CINZA', '1', 'disponivel', 'disponivel') returning id`)
+    const motoCd = await linha(sql`insert into motos (chassi, modelo_id, loja_id, cor, nota_fiscal_entrada, status, disponibilidade)
+      values ('COMPROV877D', ${modelo.id}, ${cdDestino.id}, 'CINZA', '1', 'disponivel', 'disponivel') returning id`)
+    const daLoja = await linha(sql`insert into transferencias (moto_id, loja_origem_id, loja_destino_id, solicitado_por, respondido_por, status, data_resposta)
+      values (${motoLoja.id}, ${cdOrigem.id}, ${lojaDestino.id}, ${ana.id}, ${bruno.id}, 'aceita', now()) returning id`)
+    const daCd = await linha(sql`insert into transferencias (moto_id, loja_origem_id, loja_destino_id, solicitado_por, status)
+      values (${motoCd.id}, ${cdOrigem.id}, ${cdDestino.id}, ${ana.id}, 'pendente') returning id`)
+
+    const paraLoja = await buscarTransferenciaDoGrupo(daLoja.id, [lojaDestino.id], tx)
+    assert.equal(paraLoja?.empresaCnpj, null, 'origem CD não tem CNPJ')
+    assert.equal(paraLoja?.destinoEmpresaCnpj, '00000000087712', 'o CNPJ do comprovante é o da loja de destino')
+    assert.equal(paraLoja?.destinoEmpresaRazaoSocial, 'Destino CD 877 Ltda')
+
+    const paraCd = await buscarTransferenciaDoGrupo(daCd.id, [cdDestino.id], tx)
+    assert.equal(paraCd?.empresaCnpj, null)
+    assert.equal(paraCd?.destinoEmpresaCnpj, null, 'CD para CD: nenhum CNPJ no comprovante')
+    throw new Desfazer()
+  }), Desfazer)
+})
