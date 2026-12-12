@@ -223,8 +223,14 @@ test('receita líquida do DRE pela mesma conta: bruto − cartão − tarifa −
   assert.equal(receitaLiquidaDe(1_000, { taxasCartao: 30, tarifaPix: 2, custoPix: 1.5 }), 966.5)
 })
 
-// #705: no Por loja, a última coluna é o TOTAL com Todas as lojas e se destaca; com uma loja, é a dela e não se destaca.
+// #705: a última coluna se destaca com Todas as lojas (TOTAL no Por loja, mês corrente na Evolução). Com uma loja
+// escolhida, o Por loja não destaca (a coluna é a da loja) e a Evolução destaca o mês corrente.
 test('Por loja: com Todas as lojas a última coluna (o TOTAL) se destaca; com uma loja escolhida, não', () => {
-  assert.equal(destacarUltima(null), true)
-  assert.equal(destacarUltima('loja-1'), false)
+  assert.equal(destacarUltima('lojas', null), true)
+  assert.equal(destacarUltima('lojas', 'loja-1'), false)
+})
+
+test('Evolução: a última coluna (o mês corrente) se destaca com Todas as lojas e com uma loja escolhida', () => {
+  assert.equal(destacarUltima('evolucao', null), true)
+  assert.equal(destacarUltima('evolucao', 'loja-1'), true)
 })

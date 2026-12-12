@@ -85,10 +85,10 @@ export default async function DrePage({
 
       <div className="bg-card rounded-lg border p-4">
         {aba === 'lojas' && porLoja && (
-          <DreTabela colunas={porLoja.colunas} destacarUltima={destacarUltima(lojaAtual)} />
+          <DreTabela colunas={porLoja.colunas} destacarUltima={destacarUltima('lojas', lojaAtual)} />
         )}
         {aba === 'evolucao' && evolucao && (
-          <DreTabela colunas={evolucao} mostrarPercentual={false} destacarUltima={destacarUltima(lojaAtual)} />
+          <DreTabela colunas={evolucao} mostrarPercentual={false} destacarUltima={destacarUltima('evolucao', lojaAtual)} />
         )}
       </div>
 

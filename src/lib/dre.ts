@@ -251,7 +251,10 @@ export function dreResumido(linhas: LinhaDre[]) {
     .map(l => ({ chave: l.chave, rotulo: ROTULO_NO_RESUMO[l.chave] ?? l.rotulo, deducao: l.tipo === 'deducao', valor: l.valor }))
 }
 
-/** Com Todas as lojas, a última coluna é o TOTAL e vai destacada. Com uma loja escolhida, não há TOTAL para destacar. */
-export function destacarUltima(lojaId: string | null): boolean {
-  return lojaId === null
+/**
+ * A última coluna se destaca: no Por loja com Todas as lojas (é o TOTAL); na Evolução sempre (é o mês corrente, com
+ * ou sem loja escolhida). No Por loja com uma loja não há TOTAL, e a coluna é a da loja.
+ */
+export function destacarUltima(aba: 'lojas' | 'evolucao', lojaId: string | null): boolean {
+  return aba === 'evolucao' || lojaId === null
 }

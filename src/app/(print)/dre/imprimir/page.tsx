@@ -45,9 +45,9 @@ export default async function DreImprimirPage({
         </p>
       </header>
 
-      {aba === 'lojas' && porLoja && <DreTabela colunas={porLoja.colunas} destacarUltima={destacarUltima(lojaAtual)} />}
+      {aba === 'lojas' && porLoja && <DreTabela colunas={porLoja.colunas} destacarUltima={destacarUltima('lojas', lojaAtual)} />}
       {aba === 'evolucao' && evolucao && (
-        <DreTabela colunas={evolucao} mostrarPercentual={false} destacarUltima={destacarUltima(lojaAtual)} />
+        <DreTabela colunas={evolucao} mostrarPercentual={false} destacarUltima={destacarUltima('evolucao', lojaAtual)} />
       )}
 
       <footer className="mt-6 text-[9px] text-muted-foreground space-y-0.5">
