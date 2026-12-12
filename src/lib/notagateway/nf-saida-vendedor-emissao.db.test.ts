@@ -20,6 +20,7 @@ import { telaDaRecusa } from '@/lib/notagateway/recusa'
 import { idExternoNfe } from '@/lib/notagateway/venda'
 import { SEM_ALIQUOTA_INTERNA } from '@/lib/notagateway/difal'
 import { RecusaUsuario } from '@/lib/resultado-action'
+import { erroDe, foiAoLog, GENERICA, network } from '@/test/nota-gateway-rede'
 
 const CHAVE = 'nf_saida_vendedor'
 /** O RENAVE de teste: o de faturamento direto troca só a operação, que a venda concessionária não pede transporte para gravar. */
@@ -140,60 +141,7 @@ async function cenario(): Promise<Cenario> {
       '[{"tipo":"dinheiro","valor":1000}]'::jsonb, now()) returning id`)
   return { ...base, suffix, empresa, motoId, saleId, vendedorId, operadorId }
 }
-
-/**
- * Nota Gateway mockada na fronteira: registra o que o MOVA enviaria; a consulta só acha o id já enviado. As flags da
- * rede valem na chamada seguinte: `caida` (toda chamada falha, sem rede), `enviosCaidos` (só o envio), `achaTudo`
- * (a consulta acha id livre sempre), `semUf` (a empresa volta sem UF). `chamadas` conta o que chegou a ela.
- */
-function network(recusa?: { status: number; corpo: string }, aoConsultarIdLivre?: () => Promise<void>) {
-  const rede = {
-    payloads: [] as { id: string; cliente?: { inscricaoEstadual?: string }; informacoesAdicionais?: string }[],
-    empresas: [] as string[],
-    consultas: [] as string[],
-    chamadas: 0,
-    caida: false,
-    enviosCaidos: false,
-    achaTudo: false,
-    semUf: false,
-  }
-  const enviados = new Set<string>()
-  // Corrida simulada: roda uma vez, na primeira consulta de id ainda não enviado (a ação confere o número livre antes de gravar).
-  let pendente = aoConsultarIdLivre
-  mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit) => {
-    rede.chamadas++
-    const endereco = new URL(String(input))
-    assert.equal(endereco.origin, 'https://api.notagateway.com.br')
-    const method = init?.method ?? 'GET'
-    if (rede.caida || (method === 'POST' && rede.enviosCaidos)) throw new TypeError('fetch failed')
-    if (method === 'POST' && /^\/v2\/empresas\/[^/]+\/nf-e$/.test(endereco.pathname)) {
-      const corpo = JSON.parse(String(init?.body))
-      enviados.add(corpo.id)
-      rede.payloads.push(corpo)
-      rede.empresas.push(endereco.pathname.split('/')[3])
-      if (recusa) return new Response(recusa.corpo, { status: recusa.status })
-      return new Response(null, { status: 202 })
-    }
-    const consulta = /^\/v2\/empresas\/[^/]+\/nf-e\/([^/]+)$/.exec(endereco.pathname)
-    if (method === 'GET' && consulta) {
-      const id = decodeURIComponent(consulta[1])
-      rede.consultas.push(id)
-      if (!rede.achaTudo && !enviados.has(id)) {
-        if (pendente) { const corrida = pendente; pendente = undefined; await corrida() }
-        return Response.json([{ codigo: 'NFe0001' }], { status: 400 })
-      }
-      return Response.json({ status: 'Autorizada', numero: '9001', serie: '1', motivoStatus: null, dataAutorizacao: '2026-12-04T12:00:00Z', linkDanfe: 'https://exemplo.invalid/danfe.pdf' })
-    }
-    if (method === 'GET' && /^\/v2\/empresas\/[^/]+$/.test(endereco.pathname)) {
-      return Response.json({ endereco: rede.semUf ? {} : { uf: 'MG' } })
-    }
-    throw new Error('Requisição externa não prevista no teste')
-  })
-  return rede
-}
-
 const emitir = (motoId: string) => actions.transmitirNfePropriaAction(motoId, null, undefined, null, null, null)
-const erroDe = (r: { ok: boolean } & { error?: string }) => (r.ok ? '' : (r.error ?? ''))
 const notasGravadas = async (vendaId: string) =>
   (await execRows(sql`select count(*)::int n from notas_fiscais_saida where venda_id = ${vendaId}`))[0].n as number
 const notaDaVenda = async (vendaId: string) =>
@@ -1158,9 +1106,10 @@ test('#536 trava do cancelamento: aux_adm e sócio recebem o bloqueio sem o núm
     values (${f.saleId}, (select numero from vendas where id = ${f.saleId}), ${outra.grupoId}, ${randomUUID()}, 'Producao', 'Autorizada', '777400', now(), '{}'::jsonb, now())`)
   await db.execute(sql`update vendas set nota_fiscal_saida = '777400' where id = ${f.saleId}`)
   const semNumero = 'Esta venda tem NF registrada. Cancelar venda com nota fiscal fica com os administradores; fale com o Cesar.'
+  // A NF 777400 é de outra Conta: sem ela na lista de quem pergunta, o número da venda não casa com NF própria, e o aviso do Bling aparece. Número e prazo dela não saem (#536).
   for (const [rotulo, id] of [['aux_adm', f.operadorId], ['admin_socio', socioId]] as const) {
     logado(id)
-    assert.deepEqual(await actions.travaDoCancelamentoDaVendaAction(f.saleId), { ok: true, trava: semNumero, devolucaoQueLibera: null }, `[${rotulo}] bloqueia sem o número nem o prazo da NF alheia`)
+    assert.deepEqual(await actions.travaDoCancelamentoDaVendaAction(f.saleId), { ok: true, trava: semNumero, devolucaoQueLibera: null, nfDoBling: true }, `[${rotulo}] bloqueia sem o número nem o prazo da NF alheia`)
   }
   logado(geralId)
   const doGeral = await actions.travaDoCancelamentoDaVendaAction(f.saleId)
@@ -1182,7 +1131,8 @@ test('#536 trava do cancelamento: o filtro lê a Conta do usuário, não o cooki
   try {
     assert.deepEqual(
       await actions.travaDoCancelamentoDaVendaAction(f.saleId),
-      { ok: true, trava: 'Esta venda tem NF registrada. Cancelar venda com nota fiscal fica com os administradores; fale com o Cesar.', devolucaoQueLibera: null },
+      // Mesmo motivo do teste acima: a NF alheia não entra na conta do admin_socio, então o aviso do Bling aparece.
+      { ok: true, trava: 'Esta venda tem NF registrada. Cancelar venda com nota fiscal fica com os administradores; fale com o Cesar.', devolucaoQueLibera: null, nfDoBling: true },
       'a Conta de quem pergunta é a da casa: a NF de outra Conta não aparece, mesmo com o grupo dela ativo',
     )
   } finally {
@@ -1445,9 +1395,7 @@ test('reenvio com a nota recusada mudada antes da gravação: gravarEnvio recusa
   assert.equal(await notasGravadas(f.saleId), 0)
 })
 
-const GENERICA = 'Não foi possível concluir. Tente de novo.'
 const FRASE_DE_ID_FORJADO = 'Moto não encontrada'
-const foiAoLog = (erros: unknown[][], causa: string) => erros.some(args => args.some(a => String(a).includes(causa)))
 
 test('consultar NF com a rede caída: a tela recebe a frase genérica, e a causa vai ao log', async () => {
   const f = await cenario()

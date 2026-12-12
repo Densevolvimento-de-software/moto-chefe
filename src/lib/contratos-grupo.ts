@@ -7,6 +7,7 @@ import { grupoNoEscopo } from '@/lib/conta'
 import { listarModelosDaConta } from '@/lib/modelos-da-conta'
 import { montarHtmlDocumento, envolverDocumento, type DadosDocumento } from '@/lib/assinatura/documento'
 import { categoriaDoContrato, renderizarContratoGrupo, validarTextoContrato } from '@/lib/assinatura/contrato-grupo'
+import { cabecalhoLogoContrato } from '@/lib/assinatura/logo-contrato'
 
 type Executor = Pick<typeof db, 'select' | 'insert' | 'update' | 'delete'>
 type Usuario = { id?: string; papel: string; contaId: string | null; grupoLiberado?: string | null }
@@ -156,5 +157,6 @@ export async function contratoDaVenda(
     return { ok: true, html: montarHtmlDocumento('contrato_venda', dados), contratoGrupoId: null }
   }
   const { id, texto } = escolha.contratoGrupo
-  return { ok: true, html: envolverDocumento(renderizarContratoGrupo(texto, dados)), contratoGrupoId: id }
+  const corpo = cabecalhoLogoContrato(dados.vendedoraLogo) + renderizarContratoGrupo(texto, dados)
+  return { ok: true, html: envolverDocumento(corpo), contratoGrupoId: id }
 }

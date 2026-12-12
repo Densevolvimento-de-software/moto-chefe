@@ -6,6 +6,7 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { diaEHoraBrt } from '@/lib/data-venda'
 import { MAX_CARTAS, TEXTO_MAX, TEXTO_MIN, motivoDaCartaRecusada, podeDescartarCarta, proximoNumeroCarta, recusadaPor573, validarTextoCarta } from '@/lib/notagateway/carta-correcao'
+import { ERRO_GENERICO } from '@/lib/erro-generico'
 import {
   cartasDaNotaAction, descartarCartaAction, emitirCartaCorrecaoAction, reconsultarCartasAction,
   type CartaResumo, type ResultadoCartas,
@@ -42,7 +43,7 @@ export function NfSaidaCartas({ nota, formAberto, onFecharForm }: Props) {
         if (r.ok) { setCartas(r.cartas); setCarga({ estado: 'ok' }) }
         else setCarga({ estado: 'erro', erro: r.error })
       })
-      .catch((err: Error) => setCarga({ estado: 'erro', erro: err.message }))
+      .catch(() => setCarga({ estado: 'erro', erro: ERRO_GENERICO }))
   }
 
   useEffect(carregar, [nota.id])
@@ -97,9 +98,9 @@ export function NfSaidaCartas({ nota, formAberto, onFecharForm }: Props) {
           {carga.estado === 'carregando' ? (
             <p className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 size={14} className="animate-spin" /> Carregando as cartas desta nota…</p>
           ) : carga.estado === 'erro' ? (
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-xs text-destructive">Não deu para carregar as cartas ({carga.erro}).</p>
-              <div className="flex gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs text-destructive">Não deu para carregar as cartas. {carga.erro}</p>
+              <div className="flex flex-wrap gap-2">
                 <Button variant="outline" size="sm" onClick={carregar}>Tentar de novo</Button>
                 <Button variant="outline" size="sm" onClick={onFecharForm}>Voltar</Button>
               </div>
@@ -141,7 +142,7 @@ export function NfSaidaCartas({ nota, formAberto, onFecharForm }: Props) {
               </div>
             </>
           ) : (
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-xs text-muted-foreground">{proximo.erro}</p>
               <Button variant="outline" size="sm" onClick={onFecharForm}>Voltar</Button>
             </div>

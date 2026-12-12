@@ -11,10 +11,12 @@ export function DesativarLojaButton({ lojaId }: { lojaId: string }) {
     if (!confirm('Desativar esta loja?')) return
     setLoading(true)
     try {
-      await desativarLojaAction(lojaId)
-      toast.success('Loja desativada.')
-    } catch (e: any) {
-      toast.error(e.message)
+      // A recusa volta como valor: lançada, a frase some no build de produção (#404).
+      const r = await desativarLojaAction(lojaId)
+      if (r.ok) toast.success('Loja desativada.')
+      else toast.error(r.erro)
+    } catch {
+      toast.error('Não deu para desativar agora. Tente de novo.')
     } finally {
       setLoading(false)
     }
