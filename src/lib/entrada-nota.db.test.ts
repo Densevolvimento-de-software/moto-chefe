@@ -227,6 +227,37 @@ test('nota com moto de destinatário de outra Conta recusa a nota com a frase da
   })
 })
 
+const fraseDaNotaDe = (cnpjFormatado: string) =>
+  `Nota emitida para o CNPJ ${cnpjFormatado}, que não é de loja deste grupo. Só entra moto de nota emitida para o CNPJ de uma loja do grupo. Se a compra foi de outro grupo da Rede, dê a entrada lá e transfira as motos para cá.`
+
+test('nota com motos de dois CNPJs de fora recusa com uma frase por CNPJ, e nada é gravado', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await semearConta(tx, 'A', '11111111000191')
+    const erro = await tentar(tx, {
+      usuario: a.usuario, lojaId: a.lojaId, status: 'caixa', nota: NOTA,
+      motos: [moto(a.modeloId, 'EN429DOIS1', '22222222000191'), moto(a.modeloId, 'EN429DOIS2', '33333333000191')],
+      pecas: [capacete(a.pecaId, 1)],
+    })
+    assert.ok(erro instanceof nota.NotaRecusada, String(erro))
+    assert.deepEqual(erro.erros, [fraseDaNotaDe('22.222.222/0001-91'), fraseDaNotaDe('33.333.333/0001-91')])
+    assert.deepEqual(await motosGravadas(tx, ['EN429DOIS1', 'EN429DOIS2']), [])
+  })
+})
+
+test('nota com duas motos do mesmo CNPJ de fora recusa com uma frase só', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await semearConta(tx, 'A', '11111111000191')
+    const erro = await tentar(tx, {
+      usuario: a.usuario, lojaId: a.lojaId, status: 'caixa', nota: NOTA,
+      motos: [moto(a.modeloId, 'EN429MESMO1', '22222222000191'), moto(a.modeloId, 'EN429MESMO2', '22222222000191')],
+      pecas: [capacete(a.pecaId, 1)],
+    })
+    assert.ok(erro instanceof nota.NotaRecusada, String(erro))
+    assert.deepEqual(erro.erros, [fraseDaNotaDe('22.222.222/0001-91')])
+    assert.deepEqual(await motosGravadas(tx, ['EN429MESMO1', 'EN429MESMO2']), [])
+  })
+})
+
 test('nota com moto sem destinatário recusa a nota inteira: a moto e as peças não entram', async () => {
   await emTransacaoDesfeita(async tx => {
     const a = await semearConta(tx, 'A', '11111111000191')
