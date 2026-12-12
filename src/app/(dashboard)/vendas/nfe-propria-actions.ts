@@ -14,7 +14,8 @@ import { liberadaParaGrupo, liberadaParaLoja } from '@/lib/liberacao-gradual'
 import { CHAVE_CANCELAR_VENDA_DEVOLVIDA } from '@/lib/liberacao-gradual-lista'
 import { MENSAGEM_LIBERACAO_DESLIGADA } from '@/lib/liberacao-gradual-regra'
 import { complementoDeConfiguracao, mudancasDaTela, podeReceberPermissaoNfSaida, recusaCamposFiscaisDoVendedor, recusaCorrecaoDoVendedor, recusaDoAnoDoVendedor, type BaseDaTela, type CadastroDaVenda, type RecusaDaVendaNf } from '@/lib/nf-saida-vendedor'
-import { configDaNotaExistente, configDaNotaPorCnpj } from '@/lib/notagateway/emissor-da-nota'
+import { configDaNotaExistente } from '@/lib/notagateway/emissor-da-nota'
+import { configDaNotaDoPapel } from '@/lib/notagateway/config-da-nota'
 import { lojaNoEscopo } from '@/lib/conta'
 import { vendasComCertificadoBateria } from '@/lib/queries/certificado-bateria'
 import { situacaoNfDaVenda } from '@/lib/assinatura/consulta'
@@ -924,7 +925,7 @@ async function carregarNota(notaId: string, usuario: Usuario) {
   if (!v) throw new RecusaUsuario(recusaSemVenda(r.vendaNumero))
   // A permissão vem antes da configuração: nota de outra loja responde como inexistente (#535).
   await exigirVendaDoVendedor(usuario, v, await grupoEmissorIdDaVenda(v.motoId, v.lojaId), 'Nota não encontrada', 'consultar')
-  const cfg = await configDaNotaPorCnpj(r.cnpjGrupoId, configNotaGatewayDoCnpj, complementoDeConfiguracao(podeConfigurarFiscal(usuario.papel)))
+  const cfg = await configDaNotaDoPapel(r.cnpjGrupoId, usuario.papel)
   return { r: { ...r, vendaId: v.id }, cfg, motoId: v.motoId }
 }
 

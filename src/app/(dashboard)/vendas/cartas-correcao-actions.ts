@@ -4,7 +4,8 @@ import { notasFiscaisSaida, notasFiscaisSaidaCartas, usuarios } from '@/lib/db/s
 import { and, asc, eq, sql } from 'drizzle-orm'
 import { getUsuarioLogado } from '@/lib/auth'
 import { podeUsuarioVerGrupo } from '@/lib/grupo'
-import { configNotaGateway, consultarCartaCorrecao, enviarCartaCorrecao, CartaRecusada, type ConfigNotaGateway } from '@/lib/notagateway/client'
+import { consultarCartaCorrecao, enviarCartaCorrecao, CartaRecusada, type ConfigNotaGateway } from '@/lib/notagateway/client'
+import { configDaNotaDoPapel } from '@/lib/notagateway/config-da-nota'
 import { podeDescartarCarta, proximoNumeroCarta, recusaNaGateway, situacaoCarta, validarTextoCarta, type SituacaoCarta } from '@/lib/notagateway/carta-correcao'
 import { podeOperarNfSaida } from './papeis-nf-saida'
 import { espera } from '@/lib/espera'
@@ -43,15 +44,14 @@ export type ResultadoCartas = { ok: true; cartas: CartaResumo[] } | { ok: false;
 
 type Usuario = Awaited<ReturnType<typeof getUsuarioLogado>>
 
-/** A nota e a configuração do grupo dela, com a permissão no grupo da nota. */
+/** A nota e a configuração do CNPJ dela, com a permissão no grupo da nota. */
 async function carregarNotaDaCarta(u: Usuario, notaId: string, acao: string) {
   if (!podeOperarNfSaida(u.papel)) throw new RecusaUsuario(`Sem permissão para ${acao} carta de correção`)
   // Id que não é UUID só chega forjado: a mesma frase da nota de outra Conta, antes do erro do Postgres com o SQL.
   if (!ehUuid(notaId)) throw new RecusaUsuario('Nota não encontrada')
   const nota = await notaSaidaDoUsuario(u, notaId)
   if (!nota) throw new RecusaUsuario('Nota não encontrada')
-  const cfg = await configNotaGateway(nota.grupoId)
-  if (!cfg) throw new RecusaUsuario('Emissão pelo MOVA não configurada para este grupo')
+  const cfg = await configDaNotaDoPapel(nota.cnpjGrupoId, u.papel)
   return { nota, cfg }
 }
 
