@@ -4,8 +4,9 @@
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
-import { semearContaBase, semearUsuario } from '@/test/semear-conta'
+import { cnpjDeTeste, semearContaBase, semearGrupo, semearUsuario } from '@/test/semear-conta'
 import { filtroDeNfDaConta } from '@/lib/notagateway/nf-viva'
+import { RecusaUsuario } from '@/lib/resultado-action'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -156,6 +157,16 @@ async function semearParaDevolver(tx: Tx, nome: string, cnpj: string, chassi: st
 }
 
 const devolucaoPorId = async (tx: Tx, id: string) => (await linhas(tx, sql`select * from notas_fiscais_devolucao where id = ${id}`))[0]
+
+test('original sem CNPJ gravado: gravarDevolucao recusa com a frase de NF sem CNPJ e não grava linha (#628 D5)', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const { nota, entrada } = await semearParaDevolver(tx, 'N', '00000000230021', 'NFDEVSEMCNPJ')
+    await tx.execute(sql`update notas_fiscais_saida set cnpj_grupo_id = null where id = ${nota}`)
+    await assert.rejects(bd.gravarDevolucao(tx, entrada()), (e: unknown) => e instanceof RecusaUsuario && e.message === 'Esta nota está sem o CNPJ gravado. Avise a equipe do MOVA.')
+    const [r] = await linhas(tx, sql`select count(*)::int as n from notas_fiscais_devolucao where nota_original_id = ${nota}`)
+    assert.equal(r.n, 0)
+  })
+})
 
 test('segunda devolução viva é barrada', async () => {
   await emTransacaoDesfeita(async tx => {
@@ -370,5 +381,38 @@ test('número de devolução autorizada aparece no aviso da faixa', async () => 
       { ambiente: 'Homologacao', numeroInicial: '16', numeroFinal: '24', justificativa: 'Quebra na sequência da numeração' }, deps)
     assert.ok(r.ok)
     assert.deepEqual(r.conflitos.numerosDeNotas, [17])
+  })
+})
+
+test('colisão entre grupos da mesma Conta: a devolução do 1º grupo conta no próximo id escolhido pelo 2º (#628 item 7)', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const { conta, venda, nota, entrada } = await semearParaDevolver(tx, 'C', '00000000230031', 'NFDEVCOL')
+    const primeira = await bd.gravarDevolucao(tx, entrada())
+    assert.equal(primeira.idExterno, `mova-dev-${venda.numero}-1`)
+    const outro = await semearGrupo(tx, conta.contaId, { prefixo: 'NFDEV', nome: 'C grupo 2', cnpj: cnpjDeTeste() })
+    // NF original do 2º grupo, sem venda: a viva única por venda não deixa uma 2ª autorizada na mesma venda.
+    const [notaDoOutro] = await linhas(tx, sql`insert into notas_fiscais_saida (venda_id, venda_numero, grupo_id, id_externo, ambiente, status, payload)
+      values (null, ${venda.numero}, ${outro.grupoId}, 'NFDEV-ORIG-COL-2', 'Producao', 'Autorizada', '{}'::jsonb) returning id`)
+    const escolha = await bd.escolherDevolucao(tx, { grupoId: outro.grupoId, vendaNumero: venda.numero, ambiente: 'Producao', notaOriginalId: notaDoOutro.id })
+    assert.equal(escolha.idExterno, `mova-dev-${venda.numero}-2`)
+  })
+})
+
+test('devolução de grupo da Conta B com o mesmo número não muda o próximo id da Conta A (#628)', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await semearParaDevolver(tx, 'BA', cnpjDeTeste(), 'NFDEVBDA')
+    const b = await semearConta(tx, 'BB', cnpjDeTeste())
+    const vendaB = await semearVenda(tx, b, 'NFDEVBDB')
+    const notaB = await semearNota(tx, vendaB, b.grupoId, 'NFDEV-ORIG-BDB', 'Autorizada')
+    const escolher = () => bd.escolherDevolucao(tx, { grupoId: a.conta.grupoId, vendaNumero: a.venda.numero, ambiente: 'Producao', notaOriginalId: a.nota })
+
+    const antes = await escolher()
+    assert.equal(antes.idExterno, `mova-dev-${a.venda.numero}-1`)
+    // Devolução da Conta B com o número da venda da A: o id é único no banco, e o histórico da A não pode vê-la.
+    await inserirDevolucao(tx, {
+      notaId: notaB, grupoId: b.grupoId, vendaId: null, vendaNumero: a.venda.numero,
+      idExterno: `mova-dev-${a.venda.numero}-1`, ambiente: 'Producao', status: 'Autorizada',
+    })
+    assert.deepEqual(await escolher(), antes)
   })
 })

@@ -4,7 +4,7 @@ import { after, afterEach, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { cnpjDeTeste, semearContaBase, semearUsuario, type Base } from '@/test/semear-conta'
+import { cnpjDeTeste, semearContaBase, semearSegundoCnpj, semearUsuario, type Base } from '@/test/semear-conta'
 import { lerLinhaDoUsuario } from '@/test/sessao'
 import { erroDe } from '@/test/nota-gateway-rede'
 import { montarNfeVendaMoto, type DadosVendaMoto, type RegraSaida } from '@/lib/notagateway/payload'
@@ -96,17 +96,20 @@ type Rede = {
   posts: { id: string; [k: string]: any }[]; gets: string[]; enviados: Set<string>; opcoes: Opcoes
   /** Os DELETEs de cancelamento que chegaram à NG, e o status que a NF tinha no banco nesse instante. */
   deletes: string[]; statusNoDelete: string[]
+  /** A empresa de cada POST, na ordem: a que a config do CNPJ da nota devolveu. */
+  empresas: string[]
 }
 type Opcoes = { original: string; post: number; devolucao: string; postRejeita?: boolean; originalRejeita?: boolean; postCorpo?: string }
 
 /** Nota Gateway simulada no fetch: o POST guarda o corpo; a consulta da original e da devolução respondem o que `opcoes` disser. */
 function rede(c: Cenario, inicial: Partial<Opcoes> = {}): Rede {
-  const r: Rede = { posts: [], gets: [], enviados: new Set(), opcoes: { original: 'Autorizada', post: 200, devolucao: 'Autorizada', ...inicial }, deletes: [], statusNoDelete: [] }
+  const r: Rede = { posts: [], gets: [], enviados: new Set(), opcoes: { original: 'Autorizada', post: 200, devolucao: 'Autorizada', ...inicial }, deletes: [], statusNoDelete: [], empresas: [] }
   mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit) => {
     const endereco = new URL(String(input))
     assert.equal(endereco.origin, 'https://api.notagateway.com.br')
     const method = init?.method ?? 'GET'
     if (method === 'POST' && /^\/v2\/empresas\/[^/]+\/nf-e$/.test(endereco.pathname)) {
+      r.empresas.push(decodeURIComponent(endereco.pathname.split('/')[3]))
       const corpo = JSON.parse(String(init?.body))
       r.posts.push(corpo)
       if (r.opcoes.postRejeita) throw new TypeError('fetch failed')
@@ -813,4 +816,92 @@ test('marca de 15 minutos: a consulta que diz Autorizada devolve a NF, e a devol
   const rd = await devolver(c.notaId)
   assert.equal(rd.ok, true, erroDe(rd))
   assert.equal(ng.posts.length, 1)
+})
+
+// Grupo com 2 CNPJs e a original no 2º (B). A config segue a do 1º (A), a única do grupo (PK por grupo até o PR15).
+async function originalNoSegundoCnpj(f: Cenario): Promise<string> {
+  const cnpjB = await semearSegundoCnpj(db, f.grupoId)
+  await execRows(sql`update notas_fiscais_saida set cnpj_grupo_id = ${cnpjB} where id = ${f.notaId}`)
+  return cnpjB
+}
+
+// A config do grupo passa a ser a do CNPJ B (a única linha de config), com empresa própria, para ver qual empresa recebe o POST.
+async function configDoSegundoCnpj(f: Cenario, cnpjB: string): Promise<string> {
+  const empresaB = `empresa-sintetica-B-${f.suffix}`
+  await execRows(sql`update notagateway_config set cnpj_grupo_id = ${cnpjB}, empresa_id = ${empresaB} where grupo_id = ${f.grupoId}`)
+  return empresaB
+}
+
+test('NF de B com a config só do 1º CNPJ (A): a devolução recusa com a frase de configuração, sem POST nem linha (#628 S41)', async () => {
+  const f = await cenario()
+  await originalNoSegundoCnpj(f)
+  logado(f.admId)
+  const r = rede(f)
+  assert.match(erroDe(await devolver(f.notaId)), /^Emissão pelo MOVA não configurada para este grupo\. /)
+  assert.equal(r.posts.length, 0)
+  assert.equal((await linhasDaNota(f.notaId)).length, 0)
+})
+
+test('NF de B com a config de B: o POST sai para a empresa de B (#628 S41)', async () => {
+  const f = await cenario()
+  const empresaB = await configDoSegundoCnpj(f, await originalNoSegundoCnpj(f))
+  logado(f.admId)
+  const r = rede(f)
+  const res = await devolver(f.notaId)
+  assert.equal(res.ok, true, JSON.stringify(res))
+  assert.deepEqual(r.empresas, [empresaB])
+})
+
+test('devolução da NF de B grava o CNPJ B, o da original (#628 D5)', async () => {
+  const f = await cenario()
+  const cnpjB = await originalNoSegundoCnpj(f)
+  await configDoSegundoCnpj(f, cnpjB)
+  logado(f.admId)
+  rede(f)
+  const res = await devolver(f.notaId)
+  assert.equal(res.ok, true, JSON.stringify(res))
+  const [l] = await linhasDaNota(f.notaId)
+  assert.equal(l.cnpj_grupo_id, cnpjB)
+})
+
+test('NF sem CNPJ gravado num grupo de 2 CNPJs: a devolução recusa com a frase de NF sem CNPJ, sem POST nem linha (#628 item 2)', async () => {
+  const f = await cenario()
+  await semearSegundoCnpj(db, f.grupoId)
+  await execRows(sql`update notas_fiscais_saida set cnpj_grupo_id = null where id = ${f.notaId}`)
+  logado(f.admId)
+  const r = rede(f)
+  assert.equal(erroDe(await devolver(f.notaId)), 'Esta nota está sem o CNPJ gravado. Avise a equipe do MOVA.')
+  assert.equal(r.posts.length, 0)
+  assert.equal((await linhasDaNota(f.notaId)).length, 0)
+})
+
+// Devolução de B em Enviando, com a única config do grupo de volta no CNPJ A: consultar e descartar leem pelo CNPJ da linha.
+async function devolucaoDeBComConfigSoDeA(f: Cenario): Promise<{ id: string; r: Rede }> {
+  const [cfgA] = await execRows(sql`select cnpj_grupo_id, empresa_id from notagateway_config where grupo_id = ${f.grupoId}`)
+  const cnpjB = await originalNoSegundoCnpj(f)
+  await configDoSegundoCnpj(f, cnpjB)
+  logado(f.admId)
+  const r = rede(f, { post: 500 })
+  await devolver(f.notaId)
+  await execRows(sql`update notagateway_config set cnpj_grupo_id = ${cfgA.cnpj_grupo_id}, empresa_id = ${cfgA.empresa_id} where grupo_id = ${f.grupoId}`)
+  const [d] = await linhasDaNota(f.notaId)
+  return { id: d.id, r }
+}
+
+test('consultar devolução de B com a config só de A: recusa com a frase de configuração, sem chamada à NG (#628)', async () => {
+  const f = await cenario()
+  const { id, r } = await devolucaoDeBComConfigSoDeA(f)
+  const gets = r.gets.length
+  assert.match(erroDe(await actions.consultarDevolucaoAction(id)), /^Emissão pelo MOVA não configurada para este grupo\. /)
+  assert.equal(r.gets.length, gets, 'nenhuma consulta saiu para a Nota Gateway')
+})
+
+test('descartar devolução de B com a config só de A: recusa com a frase de configuração, sem chamada à NG e sem descartar (#628)', async () => {
+  const f = await cenario()
+  const { id, r } = await devolucaoDeBComConfigSoDeA(f)
+  await db.execute(sql`update notas_fiscais_devolucao set atualizado_em = now() - interval '20 minutes' where id = ${id}`)
+  const gets = r.gets.length
+  assert.match(erroDe(await actions.descartarDevolucaoAction(id)), /^Emissão pelo MOVA não configurada para este grupo\. /)
+  assert.equal(r.gets.length, gets, 'nenhuma consulta saiu para a Nota Gateway')
+  assert.equal((await linhasDaNota(f.notaId))[0].status, 'Enviando', 'a linha não foi descartada')
 })

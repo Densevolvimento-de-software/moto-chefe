@@ -5,9 +5,11 @@ import { indiceDeUnicidade } from '@/lib/erro-pg'
 import { notaSaidaDoUsuario } from '@/lib/nota-saida-do-usuario'
 import type { NfeConsultada } from '@/lib/notagateway/client'
 import { idExternoDevolucao } from '@/lib/notagateway/devolucao'
-import { filtroDeNfDaConta } from '@/lib/notagateway/nf-viva'
+import { SEM_CNPJ_GRAVADO } from '@/lib/notagateway/emissor-da-nota'
+import { filtroDeNfDaConta, grupoDaMesmaConta } from '@/lib/notagateway/nf-viva'
 import { emCancelamento, motivoDoStatus, reenviaMesmoNumero } from '@/lib/notagateway/status'
 import { proximoSufixo } from '@/lib/notagateway/venda'
+import { RecusaUsuario } from '@/lib/resultado-action'
 
 type Executor = Pick<typeof db, 'select' | 'insert' | 'update' | 'delete' | 'transaction'>
 type Ambiente = 'Homologacao' | 'Producao'
@@ -56,12 +58,12 @@ function lerHistorico(exec: Pick<typeof db, 'select'>, d: ChaveDaEscolha): Promi
   const t = notasFiscaisDevolucao
   return exec.select({ id: t.id, idExterno: t.idExterno, status: t.status, motivoStatus: t.motivoStatus, numero: t.numero, notaOriginalId: t.notaOriginalId })
     .from(t)
-    .where(and(eq(t.grupoId, d.grupoId), eq(t.vendaNumero, d.vendaNumero), eq(t.ambiente, d.ambiente)))
+    .where(and(grupoDaMesmaConta(t.grupoId, d.grupoId), eq(t.vendaNumero, d.vendaNumero), eq(t.ambiente, d.ambiente)))
 }
 
 /**
  * Qual id o próximo envio usaria, sem gravar nada: serve para perguntar à Nota Gateway pelo id ANTES da transação.
- * O histórico lido é só o do grupo informado.
+ * O histórico lido é o das devoluções dos grupos da Conta do grupo informado.
  */
 export async function escolherDevolucao(exec: Pick<typeof db, 'select'>, d: ChaveDaEscolha, aPartirDe = 1): Promise<EscolhaDevolucao> {
   return escolherDeHistorico(await lerHistorico(exec, d), d, aPartirDe)
@@ -115,7 +117,7 @@ export type EntradaDevolucao = {
  * mesma linha e com o mesmo id (reenviaMesmoNumero, status.ts); nos demais casos, id novo. O reenvio é um
  * UPDATE com o status lido no WHERE: em duas abas ao mesmo tempo só uma vence, e a outra recebe DevolucaoJaExiste.
  *
- * O histórico lido é só o do grupo informado. Precisa rodar numa transação de verdade: o FOR UPDATE da nota original só
+ * O histórico lido é o da Conta do grupo informado (o id não leva o grupo). Precisa rodar numa transação de verdade: o FOR UPDATE da nota original só
  * segura a outra aba até o commit. O motivo da recusa anterior se perde no UPDATE: quem chama o registra no log a partir de `anterior`
  * (como gravarEnvio, #347). Número e série da tentativa anterior ficam, como no reenvio da NF de saída.
  *
@@ -127,9 +129,11 @@ export async function gravarDevolucao(tx: Executor, d: EntradaDevolucao): Promis
   const t = notasFiscaisDevolucao
   // Trava a NF original: duas abas na mesma nota se enfileiram aqui, e a segunda relê o histórico já com a primeira
   // linha, esbarrando no índice de devolução viva (e não no id_externo único, que daria erro cru).
-  const [original] = await tx.select({ id: notasFiscaisSaida.id, status: notasFiscaisSaida.status }).from(notasFiscaisSaida)
+  const [original] = await tx.select({ id: notasFiscaisSaida.id, status: notasFiscaisSaida.status, cnpjGrupoId: notasFiscaisSaida.cnpjGrupoId }).from(notasFiscaisSaida)
     .where(and(eq(notasFiscaisSaida.id, d.notaOriginalId), eq(notasFiscaisSaida.grupoId, d.grupoId), d.filtroDaConta)).for('update')
   if (!original) throw new Error('Nota não encontrada')
+  // Sem CNPJ, o insert cairia no trigger, que deixa nulo com 2 CNPJs: a devolução não sai sem o emissor da original.
+  if (!original.cnpjGrupoId) throw new RecusaUsuario(SEM_CNPJ_GRAVADO)
   // Lido na mesma linha travada: o cancelamento que gravou a marca antes desta devolução a recusa aqui (#720).
   if (emCancelamento(original.status)) throw new CancelamentoEmAndamento()
   const escolha = escolherDeHistorico(await lerHistorico(tx, d), d, d.aPartirDe)
@@ -157,7 +161,7 @@ export async function gravarDevolucao(tx: Executor, d: EntradaDevolucao): Promis
       const idExterno = escolha.idExterno
       const payload = d.montar(idExterno)
       const [nova] = await sp.insert(t).values({
-        notaOriginalId: d.notaOriginalId, grupoId: d.grupoId, vendaId: d.vendaId, vendaNumero: d.vendaNumero,
+        notaOriginalId: d.notaOriginalId, grupoId: d.grupoId, cnpjGrupoId: original.cnpjGrupoId, vendaId: d.vendaId, vendaNumero: d.vendaNumero,
         clienteNome: d.clienteNome, chassi: d.chassi, idExterno, ambiente: d.ambiente, status: 'Enviando',
         motivo: d.motivo, payload, emitidaPor: d.emitidaPor,
       }).returning({ id: t.id })

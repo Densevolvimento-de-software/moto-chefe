@@ -550,6 +550,24 @@ test('reenvio só da IE do vendedor com observação editada na tentativa anteri
   assert.equal(payloads.at(-1)?.informacoesAdicionais, editada, 'a NF enviada leva a observação editada da tentativa anterior, não o padrão')
 })
 
+test('reenvio só da IE do vendedor com observação editada numa recusa de outro grupo da Conta: a NF leva a observação editada (#628)', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  logado(f.vendedorId)
+  const { payloads } = network()
+  const editada = 'Observação editada sintética'
+  const outro = await outroGrupo(f.contaId, false)
+  const numero = (await execRows(sql`select numero from vendas where id = ${f.saleId}`))[0].numero as number
+  await db.execute(sql`insert into notas_fiscais_saida (venda_id, venda_numero, grupo_id, id_externo, ambiente, status, motivo_status, payload)
+    values (${f.saleId}, ${numero}, ${outro.grupoId}, ${`mova-homolog-${numero}-1`}, 'Homologacao', 'Denegada', '302 - Uso Denegado',
+      ${JSON.stringify({ informacoesAdicionais: editada })}::jsonb)`)
+  await db.execute(sql`update vendas set cliente_cpf = '11222333000181' where id = ${f.saleId}`)
+  await db.execute(sql`insert into clientes (nome, cpf_cnpj, conta_id) values ('Comprador sintético', '11222333000181', ${f.contaId})`)
+  const r = await actions.corrigirEReenviarNfAction(f.motoId, { ieComprador: { clienteIndicadorIe: 'contribuinte', clienteInscricaoEstadual: '123456789' } } as CorrecaoNf)
+  assert.equal(r.ok, true, JSON.stringify(r))
+  assert.equal(payloads.at(-1)?.informacoesAdicionais, editada, 'a NF enviada leva a observação editada da recusa do outro grupo, não o padrão')
+})
+
 test('bloqueio da NF: a venda de outra Conta responde igual a moto sem venda; a da própria Conta aparece', async () => {
   const f = await cenario()
   const b = await cenario()

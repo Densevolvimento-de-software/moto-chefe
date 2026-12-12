@@ -1,4 +1,5 @@
 import { and, eq, notInArray, sql, type SQL } from 'drizzle-orm'
+import type { AnyPgColumn } from 'drizzle-orm/pg-core'
 import type { db } from '@/lib/db'
 import { grupos, notasFiscaisSaida } from '@/lib/db/schema'
 import { STATUS_MORTOS } from '@/lib/notagateway/status'
@@ -8,6 +9,14 @@ type Executor = Pick<typeof db, 'select'>
 /** Só as notas de grupos da Conta dada: a NF viva que o vendedor vê não sai da própria Conta (#536). */
 export function notaDaConta(contaId: string): SQL {
   return sql`${notasFiscaisSaida.grupoId} in (select ${grupos.id} from ${grupos} where ${grupos.contaId} = ${contaId})`
+}
+
+/**
+ * A linha (`coluna` = grupo_id) é de um grupo da mesma Conta do grupo dado. O id_externo é único no banco e não leva o
+ * grupo: um 2º grupo da Conta colide com o número do 1º. Nota de outra Conta fica de fora (#536).
+ */
+export function grupoDaMesmaConta(coluna: AnyPgColumn, grupoId: string): SQL {
+  return sql`${coluna} in (select ${grupos.id} from ${grupos} where ${grupos.contaId} = (select ${grupos.contaId} from ${grupos} where ${grupos.id} = ${grupoId}))`
 }
 
 /**
