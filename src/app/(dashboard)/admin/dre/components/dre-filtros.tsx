@@ -45,7 +45,7 @@ export function DreFiltros({
         type="month"
         value={mes}
         onChange={e => ir('mes', e.target.value)}
-        className="h-9 rounded-md border border-input bg-transparent px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring max-sm:flex-auto"
+        className="h-9 rounded-md border border-input bg-transparent px-3 text-sm outline-none max-sm:flex-auto"
       />
       <div className="flex gap-1">
         <button onClick={() => ir('aba', 'lojas')} className={abaCls('lojas')}>Por loja</button>
