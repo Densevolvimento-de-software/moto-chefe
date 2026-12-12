@@ -309,4 +309,13 @@ describe('DRE de outubro/2026 com semente completa', () => {
     const memorandos = [...porLoja.colunas, ...evolucao].flatMap(c => Object.values(c.entrada.memorando ?? {}))
     assert.ok(memorandos.every(v => !v))
   })
+
+  // A loja 2 tem a retirada de sócio de 200: é ela que o corte com loja precisa segurar (P2 = A, #705).
+  test('a visão da loja 2, que tem a retirada de 200, sai sem memorando no Por loja e na Evolução', async () => {
+    const porLoja = await porLojaDaLoja(l2)
+    assert.deepEqual(porLoja.colunas.map(c => c.chave), [l2])
+    assert.deepEqual(porLoja.colunas.map(c => c.entrada.memorando ?? {}), [{}])
+    const evolucao = await colunasEvolucao({ grupoId: g.grupoId, lojaIds: [g.lojaId, l2, l3], lojaId: l2, ...OUT, meses: 12 })
+    assert.deepEqual(evolucao.at(-1)?.entrada.memorando ?? {}, {})
+  })
 })
