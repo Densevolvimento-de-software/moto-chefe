@@ -5,7 +5,7 @@
  *      id corrigido é aceito e o número é o seguinte ao da nota anterior. Dois casos:
  *      JSON truncado e JSON válido com CFOP com letras (GW7324, tabela B.1.1 da doc).
  * O payload sai do MESMO código do MOVA (montarNfeVendaMoto) com a regra de
- * regras_fiscais_saida do grupo; comprador e moto são sintéticos. As variantes vão à
+ * regras_fiscais_saida do CNPJ da configuração; comprador e moto são sintéticos. As variantes vão à
  * coleção pelo environment temporário (0600). No fim cancela as três autorizadas. Requests e testes em
  * scripts/postman/nf-reenvio-homologacao.postman_collection.json.
  *

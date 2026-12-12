@@ -1,0 +1,108 @@
+import { eq, isNull, or, sql } from 'drizzle-orm'
+import { db } from '@/lib/db'
+import { grupos, regrasFiscaisSaida } from '@/lib/db/schema'
+import { cnpjDoGrupoEscolhido, podeUsuarioVerGrupo } from '@/lib/grupo'
+import { FRASE_CNPJ_NAO_ENCONTRADO } from '@/lib/grupo-cnpj'
+import { ehUuid } from '@/lib/uuid'
+import { podeConfigurarFiscal } from '@/app/(dashboard)/vendas/papeis-nf-saida'
+
+/**
+ * Regra de saída de cada CNPJ do grupo: o que a NOSSA nota leva e não vem do XML de entrada. A do Sul de Minas
+ * nasceu das ~200 notas já aceitas pela SEFAZ; a de um lojista novo começa vazia e quem preenche é o
+ * contador dele.
+ */
+
+type Executor = Pick<typeof db, 'select' | 'insert'>
+
+export const FRASE_REGRA_ESCOLHER_CNPJ = 'Este grupo tem mais de um CNPJ. Escolha o CNPJ da regra fiscal.'
+export const FRASE_REGRA_JA_TEM_OUTRO_CNPJ = 'Este grupo já tem a regra fiscal de outro CNPJ. Por enquanto, cada grupo guarda só uma.'
+
+export type RegraPayload = {
+  grupoId: string
+  /** CNPJ do grupo que a regra serve. Sem ele, o grupo tem de ter um CNPJ só. */
+  cnpjGrupoId?: string
+  naturezaOperacao: string
+  cfopInterno: string
+  cstIcmsInterno: string
+  cfopInterestadual: string
+  cstIcmsInterestadual: string
+  aliquotaIcmsInterestadual: string
+  cstPis: string
+  aliquotaPis: string
+  cstCofins: string
+  aliquotaCofins: string
+  cstIpi: string
+  cstIbsCbs: string
+  classTribIbsCbs: string
+  crt: number
+  /** '' = usar a origem real da moto (a da nota de entrada). */
+  origemFixa: string
+  ibptFederal: string
+  ibptEstadual: string
+}
+
+const ouNulo = (v: string) => (v.trim() === '' ? null : v.trim())
+
+export async function salvarRegraFiscal(
+  usuario: Parameters<typeof podeUsuarioVerGrupo>[0],
+  data: RegraPayload,
+  exec: Executor = db,
+): Promise<{ ok: true } | { ok: false; erro: string }> {
+  if (!podeConfigurarFiscal(usuario.papel)) return { ok: false, erro: 'Acesso restrito a Admin Geral e Sócio' }
+  // Id que não é uuid só chega forjado: a mesma frase do grupo de outra Conta, sem ir ao banco (molde de credencial.ts).
+  const [g] = ehUuid(data.grupoId)
+    ? await exec.select({ id: grupos.id, contaId: grupos.contaId }).from(grupos).where(eq(grupos.id, data.grupoId)).limit(1)
+    : []
+  if (!g || !(await podeUsuarioVerGrupo(usuario, data.grupoId, exec))) return { ok: false, erro: 'Grupo não encontrado' }
+
+  const obrigatorios: [string, string][] = [
+    ['Natureza da operação', data.naturezaOperacao],
+    ['CFOP dentro da UF', data.cfopInterno],
+    ['CST do ICMS dentro da UF', data.cstIcmsInterno],
+    ['CFOP fora da UF', data.cfopInterestadual],
+    ['CST do ICMS fora da UF', data.cstIcmsInterestadual],
+    ['CST do PIS', data.cstPis],
+    ['CST da COFINS', data.cstCofins],
+  ]
+  const faltando = obrigatorios.filter(([, v]) => !v.trim()).map(([n]) => n)
+  if (faltando.length) return { ok: false, erro: `Preencha: ${faltando.join(', ')}` }
+
+  const escolhido = await cnpjDoGrupoEscolhido(g.contaId, data.grupoId, data.cnpjGrupoId, exec)
+  if (!escolhido.ok) {
+    return { ok: false, erro: escolhido.motivo === 'varios' ? FRASE_REGRA_ESCOLHER_CNPJ : FRASE_CNPJ_NAO_ENCONTRADO }
+  }
+  const alvo = escolhido.cnpj
+
+  const valores = {
+    naturezaOperacao: data.naturezaOperacao.trim(),
+    cfopInterno: data.cfopInterno.trim(),
+    cstIcmsInterno: data.cstIcmsInterno.trim(),
+    cfopInterestadual: data.cfopInterestadual.trim(),
+    cstIcmsInterestadual: data.cstIcmsInterestadual.trim(),
+    aliquotaIcmsInterestadual: ouNulo(data.aliquotaIcmsInterestadual),
+    cstPis: data.cstPis.trim(),
+    aliquotaPis: ouNulo(data.aliquotaPis),
+    cstCofins: data.cstCofins.trim(),
+    aliquotaCofins: ouNulo(data.aliquotaCofins),
+    cstIpi: ouNulo(data.cstIpi),
+    cstIbsCbs: ouNulo(data.cstIbsCbs),
+    classTribIbsCbs: ouNulo(data.classTribIbsCbs),
+    crt: data.crt,
+    origemFixa: ouNulo(data.origemFixa),
+    ibptFederal: ouNulo(data.ibptFederal),
+    ibptEstadual: ouNulo(data.ibptEstadual),
+    atualizadoEm: sql`NOW()` as unknown as Date,
+  }
+
+  // A PK ainda é grupo_id (até o PR17 do #628): a linha de outro CNPJ não é trocada em silêncio, e o returning vazio é essa recusa.
+  const gravada = await exec
+    .insert(regrasFiscaisSaida)
+    .values({ grupoId: data.grupoId, cnpjGrupoId: alvo.id, ...valores })
+    .onConflictDoUpdate({
+      target: regrasFiscaisSaida.grupoId,
+      set: { ...valores, cnpjGrupoId: alvo.id },
+      setWhere: or(isNull(regrasFiscaisSaida.cnpjGrupoId), eq(regrasFiscaisSaida.cnpjGrupoId, alvo.id)),
+    })
+    .returning({ grupoId: regrasFiscaisSaida.grupoId })
+  return gravada.length ? { ok: true } : { ok: false, erro: FRASE_REGRA_JA_TEM_OUTRO_CNPJ }
+}

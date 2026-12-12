@@ -66,11 +66,12 @@ export async function grupoIdDaPropriaLoja(lojaId: string | null, exec: Leitor =
 export async function podeUsuarioVerGrupo(
   usuario: UsuarioComConta,
   grupoId: string,
+  exec: Leitor = db,
 ): Promise<boolean> {
   usuario = identidadeDeOrigem(usuario)
   const [grupoDaPropriaLoja, [grupo]] = await Promise.all([
-    grupoIdDaPropriaLoja(usuario.lojaId),
-    db.select({ id: grupos.id, contaId: grupos.contaId }).from(grupos).where(eq(grupos.id, grupoId)).limit(1),
+    grupoIdDaPropriaLoja(usuario.lojaId, exec),
+    exec.select({ id: grupos.id, contaId: grupos.contaId }).from(grupos).where(eq(grupos.id, grupoId)).limit(1),
   ])
   return !!grupo && podeVerGrupo(usuario, grupoDaPropriaLoja, grupo)
 }
@@ -311,6 +312,18 @@ export async function cnpjsDoGrupo(contaId: string, grupoId: string, exec: Leito
     .from(cnpjsGrupo)
     .innerJoin(grupos, eq(grupos.id, cnpjsGrupo.grupoId))
     .where(and(eq(grupos.id, grupoId), eq(grupos.contaId, contaId)))
+}
+
+// O CNPJ que o pedido escolheu, ou o único do grupo. Sem pedido e com 2 ou mais, não adivinha.
+export async function cnpjDoGrupoEscolhido(contaId: string, grupoId: string, cnpjGrupoId: string | undefined, exec: Leitor = db) {
+  const cnpjs = await cnpjsDoGrupo(contaId, grupoId, exec)
+  if (cnpjGrupoId !== undefined) {
+    const escolhido = cnpjs.find(c => c.id === cnpjGrupoId)
+    return escolhido ? { ok: true as const, cnpj: escolhido } : { ok: false as const, motivo: 'fora' as const }
+  }
+  if (cnpjs.length > 1) return { ok: false as const, motivo: 'varios' as const }
+  const unico = unicoOuNada(cnpjs)
+  return unico ? { ok: true as const, cnpj: unico } : { ok: false as const, motivo: 'nenhum' as const }
 }
 
 // Grupo e linha do CNPJ da loja, para gravar a moto no CNPJ que a comprou (ADR-0026). Loja de outra Conta,

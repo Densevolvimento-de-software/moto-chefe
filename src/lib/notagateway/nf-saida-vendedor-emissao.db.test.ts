@@ -2,7 +2,7 @@ import { after, afterEach, before, beforeEach, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { type Base, cnpjDeTeste, cnpjIdDoGrupo, semearContaBase, semearGrupo, semearLoja, semearSegundoCnpj, semearUsuario } from '@/test/semear-conta'
+import { type Base, cnpjDeTeste, cnpjDoId, cnpjIdDoGrupo, semearContaBase, semearGrupo, semearLoja, semearSegundoCnpj, semearUsuario } from '@/test/semear-conta'
 import { formatarCpfCnpj } from '@/lib/documento'
 import { lerLinhaDoUsuario } from '@/test/sessao'
 import { desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
@@ -1728,7 +1728,7 @@ test('S12: moto de B sem config e loja de A com config: a recusa diz o CNPJ de B
   const f = await cenario()
   await ligarChave(f.grupoId)
   const cnpjB = await motoDoSegundoCnpj(f)
-  const [{ cnpj }] = await execRows(sql`select cnpj from cnpjs_grupo where id = ${cnpjB}`)
+  const cnpj = await cnpjDoId(db, cnpjB)
   logado(f.operadorId)
   const rede = network()
   const erro = erroDe(await emitir(f.motoId))
@@ -1769,11 +1769,12 @@ test('S15: a prévia e a transmissão da moto de B sem config recebem a mesma fr
   assert.equal(transmissao, previa)
 })
 
-test('S06 e S16: moto de B vendida na loja de A, com só a config de B pronta: sai pela empresa de B e a NF grava o CNPJ de B', async () => {
+test('S06 e S16: moto de B vendida na loja de A, com só a config e a regra de B prontas: sai pela empresa de B e a NF grava o CNPJ de B', async () => {
   const f = await cenario()
   await ligarChave(f.grupoId)
   const cnpjB = await motoDoSegundoCnpj(f)
   await db.execute(sql`update notagateway_config set cnpj_grupo_id = ${cnpjB} where grupo_id = ${f.grupoId}`)
+  await db.execute(sql`update regras_fiscais_saida set cnpj_grupo_id = ${cnpjB} where grupo_id = ${f.grupoId}`)
   logado(f.operadorId)
   const rede = network()
   const r = await emitir(f.motoId)
@@ -1781,6 +1782,26 @@ test('S06 e S16: moto de B vendida na loja de A, com só a config de B pronta: s
   assert.deepEqual(rede.empresas, [f.empresa])
   const [nf] = await execRows(sql`select cnpj_grupo_id from notas_fiscais_saida where venda_id = ${f.saleId}`)
   assert.equal(nf.cnpj_grupo_id, cnpjB, 'a NF grava o CNPJ que emitiu')
+})
+
+test('CNPJ B sem regra própria: a prévia mostra a pendência, a transmissão recusa sem NF nem chamada à Nota Gateway, e a regra de A fica igual', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  const cnpjA = await cnpjIdDoGrupo(db, f.grupoId)
+  const cnpjB = await motoDoSegundoCnpj(f)
+  await db.execute(sql`update notagateway_config set cnpj_grupo_id = ${cnpjB} where grupo_id = ${f.grupoId}`)
+  logado(f.operadorId)
+  const rede = network()
+  const previa = await actions.previsualizarNfePropriaAction(f.motoId)
+  assert.ok(previa.ok, JSON.stringify(previa))
+  assert.ok(previa.pendencias.some(p => p.includes('Regra fiscal de saída do grupo não cadastrada')), JSON.stringify(previa.pendencias))
+  const r = await emitir(f.motoId)
+  assert.equal(r.ok, false)
+  assert.ok(erroDe(r).includes('Regra fiscal de saída do grupo não cadastrada'), erroDe(r))
+  assert.equal(await notasGravadas(f.saleId), 0)
+  assert.equal(rede.chamadas, 0, 'nada chega à Nota Gateway')
+  const [regraDeA] = await execRows(sql`select cnpj_grupo_id, natureza_operacao from regras_fiscais_saida where grupo_id = ${f.grupoId}`)
+  assert.deepEqual({ cnpj: regraDeA.cnpj_grupo_id, natureza: regraDeA.natureza_operacao }, { cnpj: cnpjA, natureza: 'Venda' })
 })
 
 test('NF viva de A com o 2º CNPJ emitindo, sem config de A: a segunda emissão recusa e não consulta a NF na empresa de B (#628)', async () => {
@@ -1794,6 +1815,7 @@ test('NF viva de A com o 2º CNPJ emitindo, sem config de A: a segunda emissão 
     assert.equal(primeira.ok, true, JSON.stringify(primeira))
     const cnpjB = await motoDoSegundoCnpj(f)
     await db.execute(sql`update notagateway_config set cnpj_grupo_id = ${cnpjB} where grupo_id = ${f.grupoId}`)
+    await db.execute(sql`update regras_fiscais_saida set cnpj_grupo_id = ${cnpjB} where grupo_id = ${f.grupoId}`)
     await db.execute(sql`update vendas set nota_fiscal_saida = null where id = ${f.saleId}`)
     const consultasAntes = rede.consultas.length
     const segunda = erroDe(await emitir(f.motoId))

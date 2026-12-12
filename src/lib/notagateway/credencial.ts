@@ -4,8 +4,8 @@ import { grupos, notagatewayConfig } from '@/lib/db/schema'
 import type { ConfigNotaGateway } from './client'
 import { ehUuid } from '@/lib/uuid'
 import { acao } from '@/lib/resultado-action'
-import { cnpjsDoGrupo } from '@/lib/grupo'
-import { somenteDigitos, unicoOuNada } from '@/lib/grupo-cnpj'
+import { cnpjDoGrupoEscolhido } from '@/lib/grupo'
+import { FRASE_CNPJ_NAO_ENCONTRADO, somenteDigitos } from '@/lib/grupo-cnpj'
 import { tokenDaNotaGateway } from './token'
 
 /**
@@ -27,7 +27,6 @@ export type CredencialPayload = {
   cnpjGrupoId?: string
 }
 
-export const FRASE_CNPJ_NAO_ENCONTRADO = 'CNPJ não encontrado neste grupo.'
 export const FRASE_CNPJ_ESCOLHER = 'Este grupo tem mais de um CNPJ. Escolha o CNPJ da credencial.'
 export const FRASE_CNPJ_JA_TEM_CREDENCIAL = 'Este grupo já tem a credencial de outro CNPJ. Por enquanto, cada grupo guarda só uma.'
 
@@ -54,10 +53,9 @@ export async function salvarCredencial(
   if (!g) return { ok: false, erro: 'Grupo não encontrado' }
 
   // A Conta vem do grupo, não do usuário: o admin_geral não tem Conta.
-  const cnpjs = await cnpjsDoGrupo(g.contaId, data.grupoId, exec)
-  if (data.cnpjGrupoId === undefined && cnpjs.length > 1) return { ok: false, erro: FRASE_CNPJ_ESCOLHER }
-  const alvo = data.cnpjGrupoId === undefined ? unicoOuNada(cnpjs) : cnpjs.find(c => c.id === data.cnpjGrupoId) ?? null
-  if (!alvo) return { ok: false, erro: FRASE_CNPJ_NAO_ENCONTRADO }
+  const escolhido = await cnpjDoGrupoEscolhido(g.contaId, data.grupoId, data.cnpjGrupoId, exec)
+  if (!escolhido.ok) return { ok: false, erro: escolhido.motivo === 'varios' ? FRASE_CNPJ_ESCOLHER : FRASE_CNPJ_NAO_ENCONTRADO }
+  const alvo = escolhido.cnpj
 
   // Sem a variável o servidor não fala com a NG: recusa antes de gravar ou consultar.
   const tokenNg = await acao(async () => tokenDaNotaGateway())
