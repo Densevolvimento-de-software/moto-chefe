@@ -50,6 +50,7 @@ export type MotoEntradaLote = {
   notaFiscal: string
   /** Só da NF de XML: quem vendeu (CNPJ do emitente) e quem comprou (destinatário). Sem eles, moto já cadastrada não se move. */
   emitenteCnpj?: string
+  /** Com o campo (vazio incluso) a moto é de XML: o lote confere se o CNPJ é de loja do grupo (#674). */
   destinatarioCnpj?: string
 }
 
