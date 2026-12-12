@@ -116,7 +116,7 @@ export type Registro = ReturnType<typeof criarRegistro>
 const numOuNulo = (v: string | null) => (v === null ? null : String(Number(v)))
 
 /**
- * Lê no staging a empresa e a regra de saída do grupo, pega o token da variável
+ * Lê no staging a empresa e a regra de saída do CNPJ da configuração, pega o token da variável
  * `NOTAGATEWAY_TOKEN`, recusa fora do staging ou fora de Homologacao e já põe token e empresaId na
  * lista do que sai do log (o Postman imprime a URL inteira de cada requisição).
  */
@@ -128,20 +128,22 @@ export async function lerCredencialHomologacao(grupo: string, registro: Registro
   if (recusa) throw new Error(recusa)
 
   const sql = postgres(databaseUrl, { max: 1, prepare: false, connect_timeout: 15 })
-  let cfg: { empresa_id: string | null; ambiente: string }
+  let cfg: { empresa_id: string | null; ambiente: string; cnpj_grupo_id: string | null }
   let regra: Regra
   try {
-    const linhas = await sql<{ empresa_id: string | null; ambiente: string }[]>`
-      select c.empresa_id, c.ambiente
+    const linhas = await sql<{ empresa_id: string | null; ambiente: string; cnpj_grupo_id: string | null }[]>`
+      select c.empresa_id, c.ambiente, c.cnpj_grupo_id
       from notagateway_config c join grupos g on g.id = c.grupo_id
       where g.nome = ${grupo}`
     if (linhas.length !== 1) throw new Error(`Esperava 1 notagateway_config para "${grupo}", achei ${linhas.length}`)
     cfg = linhas[0]
+    if (!cfg.cnpj_grupo_id) throw new Error(`A configuração de "${grupo}" não tem CNPJ: a regra fiscal é do CNPJ da configuração`)
     const regras = await sql`
-      select r.* from regras_fiscais_saida r join grupos g on g.id = r.grupo_id where g.nome = ${grupo}`
-    if (regras.length !== 1) throw new Error(`Esperava 1 regras_fiscais_saida para "${grupo}", achei ${regras.length}`)
+      select r.* from regras_fiscais_saida r join grupos g on g.id = r.grupo_id
+      where g.nome = ${grupo} and r.cnpj_grupo_id = ${cfg.cnpj_grupo_id}`
+    if (regras.length !== 1) throw new Error(`Esperava 1 regras_fiscais_saida para "${grupo}" no CNPJ da configuração, achei ${regras.length}`)
     const r = regras[0]
-    // Mesma tradução da linha que a action de emissão faz (nfe-propria-actions.ts).
+    // A tradução repete a de nfe-propria-actions.ts; as alíquotas viram número no payload (num()), então o JSON sai igual.
     regra = {
       naturezaOperacao: r.natureza_operacao, cfopInterno: r.cfop_interno, cstIcmsInterno: r.cst_icms_interno,
       cfopInterestadual: r.cfop_interestadual, cstIcmsInterestadual: r.cst_icms_interestadual,
