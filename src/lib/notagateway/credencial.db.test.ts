@@ -541,3 +541,17 @@ test('grupo de 1 CNPJ desativado ainda grava a credencial com o CNPJ do grupo', 
     throw new Desfazer()
   }), Desfazer)
 })
+
+test('pedido com token e contaId forjados, sem linha prévia: a linha nova nasce sem token, com a empresa, o ambiente e o CNPJ do grupo', async () => {
+  await assert.rejects(db.transaction(async tx => {
+    const c = await cenario(tx)
+    const unico = await cnpjIdDoGrupo(tx, c.grupo)
+    const ng = ngFalsa({ [EMPRESA]: '49366097000140' })
+    // O cast imita um pedido forjado pela DevTools: campos que o formulário nunca manda.
+    const forjado = { ...payload(c.grupo), empresaId: EMPRESA, token: 'token-do-navegador', contaId: c.socio.contaId } as unknown as CredencialPayload
+    assert.deepEqual(await salvarCredencial(c.geral, forjado, ng.deps, tx), { ok: true })
+    assert.equal(await tokenDoGrupo(tx, c.grupo), null)
+    assert.deepEqual(await linhaDaConfig(tx, c.grupo), { empresa_id: EMPRESA, ambiente: 'Producao', cnpj_grupo_id: unico })
+    throw new Desfazer()
+  }), Desfazer)
+})
