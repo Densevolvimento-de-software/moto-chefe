@@ -1140,8 +1140,8 @@ test('rotina: NG sem resposta no tempo limite, grupo sem credencial ou credencia
     assert.deepEqual(ng.chamadas.map(c => c.empresaId), ['emp-B', 'emp-A'], 'sem credencial no ambiente, não vai à NG')
     const textos = escrito()
     assert.deepEqual(textos, [
-      '[rotina inutilizacao] falha numa pendente (sem credencial no ambiente)',
-      '[rotina inutilizacao] falha numa pendente (sem credencial no ambiente)',
+      '[rotina inutilizacao] falha numa pendente (sem credencial no ambiente ou sem CNPJ gravado)',
+      '[rotina inutilizacao] falha numa pendente (sem credencial no ambiente ou sem CNPJ gravado)',
       '[rotina inutilizacao] falha numa pendente (TimeoutError)',
       '[rotina inutilizacao] consultadas 4, resolvidas 1, falhas 3, adiadas 0',
     ], 'da mais velha para a mais nova, e a contagem no fim')

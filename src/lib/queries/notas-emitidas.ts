@@ -96,8 +96,8 @@ const FORA_DO_FILTRO: DecisaoInutilizacao = { tipo: 'nenhuma', erro: 'Nota de ou
 /**
  * Situação da inutilização de cada nota da tela (#597), pela mesma decisão do pedido, com o
  * MESMO filtro da lista: nota fora do grupo e do ambiente do filtro não vai ao loader e não
- * mostra nada. Só as recusadas vão ao loader, numa ida ao banco para todas; as demais decidem
- * sem consulta, porque a elegibilidade (status) vem antes da credencial do grupo.
+ * mostra nada. Só as recusadas vão ao loader, uma ida ao banco por CNPJ; as demais decidem
+ * sem consulta, porque a elegibilidade (status) vem antes da credencial do CNPJ.
  */
 export async function anexarSituacaoDeInutilizacao(
   notas: NotaEmitida[], filtro: FiltroNotas, exec: Executor = db,
