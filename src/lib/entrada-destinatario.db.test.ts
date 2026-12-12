@@ -72,7 +72,7 @@ const NF = '4674'
 const emitente = { cnpj: '12345678000199', nome: 'Fabrica ' + P, nfNumero: NF, nfChave: '9'.repeat(44) }
 const ficha = { codigo: 'GIGA', descricao: 'GIGA MOTO CHEFE', ncm: '87116000', cest: '2600100', cfopEntrada: '5405', unidade: 'UN', origem: '4', cstIcmsEntrada: '60', cstPis: '01', cstCofins: '01', classTribIbsCbs: '', tpPint: '', valorUnitario: '6400.00' }
 
-// Moto de XML: traz o destinatário da nota (e a ficha, que o lote também confere).
+// Moto de XML: traz o campo do destinatário da nota (é ele que o lote confere; a ficha não entra na conferência).
 const motoDeXml = (chassi: string, destinatarioCnpj: string, modeloId = semente.modeloA) =>
   ({ chassi, cor: 'CINZA', motor: '', modeloId, precoCompra: '6400', notaFiscal: NF, destinatarioCnpj })
 const fiscalDe = (chassi: string) => ({ chassi, emitente, ficha })
