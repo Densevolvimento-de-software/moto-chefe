@@ -95,8 +95,8 @@ export const grupos = pgTable('grupos', {
   cor:                text('cor'),
   // Logo no topo do contrato da venda, em data URI (png ou jpeg). Nula = contrato sem logo.
   logoContrato:       text('logo_contrato'),
-  // Qualificação da pessoa jurídica (CNPJ 1 do grupo). O contrato e os comprovantes leem cnpjs_grupo, da loja
-  // (#627): aqui é o espelho da 0227 enquanto o grupo tem 1 CNPJ. Editável em /admin/grupos.
+  // Qualificação da pessoa jurídica (CNPJ 1 do grupo). É a origem do espelho da 0227 (cnpjs_grupo, enquanto o grupo
+  // tem 1 CNPJ), que o contrato e os comprovantes leem pela loja (#627). Editável em /admin/grupos.
   razaoSocial:        text('razao_social'),
   enderecoSede:       text('endereco_sede'),
   // Cidade da sede: é o local do fecho do contrato ("Pouso Alegre, 11/08/2026").
