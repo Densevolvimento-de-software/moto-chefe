@@ -1,7 +1,7 @@
-import { and, eq, inArray, sql, type SQL } from 'drizzle-orm'
+import { and, eq, inArray, or, sql, type SQL } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 import { db } from '@/lib/db'
-import { contas, grupos, lojas, motos } from '@/lib/db/schema'
+import { cnpjsGrupo, contas, grupos, lojas, motos } from '@/lib/db/schema'
 
 type Executor = Pick<typeof db, 'execute'>
 
@@ -11,26 +11,34 @@ export type GrupoEmissor = {
   /** Grupo cujo CNPJ emite a NF de saída. */
   grupoId: string
   nome: string
+  /** CNPJ que emite (`cnpjs_grupo.id`): a config da Nota Gateway é por CNPJ. */
+  cnpjGrupoId: string
   cnpj: string
   /** Grupo da loja da venda: é nele que a permissão do usuário se confere. */
   grupoDaLojaId: string
-  /** A NF sai por um CNPJ diferente do da loja da venda. */
+  /** O CNPJ que emite não é o da loja da venda. */
   outroCnpj: boolean
 }
 
 type LinhaDoEmissor = {
-  grupoDaLojaId: string; nomeLoja: string; cnpjLoja: string
-  entradaId: string | null; nomeEntrada: string | null; cnpjEntrada: string | null
+  grupoDaLojaId: string; nomeLoja: string; cnpjLojaId: string | null; cnpjLoja: string | null
+  entradaId: string | null; nomeEntrada: string | null; cnpjEntradaId: string | null; cnpjEntrada: string | null
 }
 
 /**
- * Regra pura: o grupo de entrada, se a consulta trouxe um; senão o grupo da loja.
- * Contrato: o chamador passa só motos da Conta da loja (o join de entrada exige essa Conta).
+ * Regra pura. Com o CNPJ de entrada da moto (no grupo de entrada, ou no da loja), é ele que emite;
+ * senão, o CNPJ da loja. Sem nenhum dos dois (CD fora do grupo de entrada), a moto não tem emissor.
+ * Contrato: o chamador passa só motos da Conta da loja (os joins exigem essa Conta).
  */
-function grupoEmissorDaLinha(r: LinhaDoEmissor): GrupoEmissor {
-  return r.entradaId && r.nomeEntrada != null && r.cnpjEntrada != null
-    ? { grupoId: r.entradaId, nome: r.nomeEntrada, cnpj: r.cnpjEntrada, grupoDaLojaId: r.grupoDaLojaId, outroCnpj: r.entradaId !== r.grupoDaLojaId }
-    : { grupoId: r.grupoDaLojaId, nome: r.nomeLoja, cnpj: r.cnpjLoja, grupoDaLojaId: r.grupoDaLojaId, outroCnpj: false }
+function grupoEmissorDaLinha(r: LinhaDoEmissor): GrupoEmissor | null {
+  if (r.cnpjEntradaId && r.cnpjEntrada != null) {
+    const dono = r.entradaId != null && r.nomeEntrada != null
+      ? { grupoId: r.entradaId, nome: r.nomeEntrada }
+      : { grupoId: r.grupoDaLojaId, nome: r.nomeLoja }
+    return { ...dono, cnpjGrupoId: r.cnpjEntradaId, cnpj: r.cnpjEntrada, grupoDaLojaId: r.grupoDaLojaId, outroCnpj: r.cnpjEntradaId !== r.cnpjLojaId }
+  }
+  if (!r.cnpjLojaId || r.cnpjLoja == null) return null
+  return { grupoId: r.grupoDaLojaId, nome: r.nomeLoja, cnpjGrupoId: r.cnpjLojaId, cnpj: r.cnpjLoja, grupoDaLojaId: r.grupoDaLojaId, outroCnpj: false }
 }
 
 /**
@@ -40,34 +48,42 @@ function grupoEmissorDaLinha(r: LinhaDoEmissor): GrupoEmissor {
 export async function grupoEmissorDasMotos(lojaIdDaVenda: string, motoIds: string[], exec: Pick<typeof db, 'select'> = db): Promise<Map<string, GrupoEmissor>> {
   if (motoIds.length === 0) return new Map()
   const ge = alias(grupos, 'ge')
+  const ce = alias(cnpjsGrupo, 'ce')
+  const cl = alias(cnpjsGrupo, 'cl')
   const linhas = await exec.select({
     motoId: motos.id,
-    grupoDaLojaId: grupos.id, nomeLoja: grupos.nome, cnpjLoja: grupos.cnpj,
-    entradaId: ge.id, nomeEntrada: ge.nome, cnpjEntrada: ge.cnpj,
+    grupoDaLojaId: grupos.id, nomeLoja: grupos.nome, cnpjLojaId: cl.id, cnpjLoja: cl.cnpj,
+    entradaId: ge.id, nomeEntrada: ge.nome, cnpjEntradaId: ce.id, cnpjEntrada: ce.cnpj,
   })
     .from(motos)
     .innerJoin(lojas, eq(lojas.id, lojaIdDaVenda))
     .innerJoin(grupos, eq(grupos.id, lojas.grupoId))
     .innerJoin(contas, eq(contas.id, grupos.contaId))
     .leftJoin(ge, and(eq(ge.id, motos.grupoEntradaId), eq(ge.contaId, grupos.contaId), eq(contas.transferenciaEntreGrupos, true)))
+    // CNPJ de entrada só do grupo de entrada ou do grupo da loja: nunca de outra Conta (R-f).
+    .leftJoin(ce, and(eq(ce.id, motos.cnpjEntradaId), or(eq(ce.grupoId, ge.id), eq(ce.grupoId, grupos.id))))
+    .leftJoin(cl, eq(cl.id, lojas.cnpjGrupoId))
     .where(inArray(motos.id, motoIds))
-  return new Map(linhas.map(r => [r.motoId, grupoEmissorDaLinha(r)]))
+  return new Map(linhas.flatMap(r => {
+    const e = grupoEmissorDaLinha(r)
+    return e ? [[r.motoId, e] as const] : []
+  }))
 }
 
 /**
- * A NF de saída sai pelo CNPJ que comprou a moto (#552): o grupo de entrada, quando a
- * chave de transferência da Conta está ligada e esse grupo é da mesma Conta da loja da
- * venda. Em qualquer outro caso, o grupo da loja, como antes.
+ * A NF de saída sai pelo CNPJ que comprou a moto (#552): o CNPJ de entrada da moto, quando ele é do
+ * grupo da loja ou, com a chave de transferência da Conta ligada, do grupo de entrada da mesma Conta.
+ * Em qualquer outro caso, o CNPJ da loja, como antes.
  */
 export async function grupoEmissorDaVenda(motoId: string, lojaIdDaVenda: string, exec: Pick<typeof db, 'select'> = db): Promise<GrupoEmissor | null> {
   return (await grupoEmissorDasMotos(lojaIdDaVenda, [motoId], exec)).get(motoId) ?? null
 }
 
-/** O que falta para o grupo emitir pelo MOVA; vazio = pronto. */
-export async function faltasParaEmitir(grupoId: string, exec: Executor = db): Promise<string[]> {
+/** O que falta para o CNPJ emitir pelo MOVA; vazio = pronto. A config é do CNPJ; o A1 ainda é do grupo (PR9). */
+export async function faltasParaEmitir(grupoId: string, cnpjGrupoId: string, exec: Executor = db): Promise<string[]> {
   const [r] = await linhas<{ empresa: boolean; a1: boolean }>(exec, sql`
     select
-      exists (select 1 from notagateway_config n where n.grupo_id = ${grupoId} and n.token <> '' and coalesce(n.empresa_id, '') <> '') as empresa,
+      exists (select 1 from notagateway_config n where n.grupo_id = ${grupoId} and n.cnpj_grupo_id = ${cnpjGrupoId} and n.token <> '' and coalesce(n.empresa_id, '') <> '') as empresa,
       exists (select 1 from certificados_digitais d where d.grupo_id = ${grupoId} and d.valido_ate > now()) as a1`)
   const faltas: string[] = []
   if (!r?.a1) faltas.push('sem certificado A1 válido')

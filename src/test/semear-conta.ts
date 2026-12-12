@@ -42,8 +42,9 @@ export const semearModelo = (tx: Executor, rotulo: string) =>
   idDoInsert(tx, sql`insert into modelos (marca, modelo, categoria, potencia_w, motor, velocidade_max)
     values ('M', ${rotulo}, 'autopropelido', '1000', 'hub', '32') returning id`)
 
-export const semearLoja = (tx: Executor, grupoId: string, nome: string) =>
-  idDoInsert(tx, sql`insert into lojas (nome, cidade, endereco, grupo_id) values (${nome}, 'C', 'R', ${grupoId}) returning id`)
+/** Com 2 CNPJs no grupo, passe o `cnpjGrupoId` da loja: sem ele o trigger deixa nulo e o CHECK recusa. */
+export const semearLoja = (tx: Executor, grupoId: string, nome: string, cnpjGrupoId: string | null = null) =>
+  idDoInsert(tx, sql`insert into lojas (nome, cidade, endereco, grupo_id, cnpj_grupo_id) values (${nome}, 'C', 'R', ${grupoId}, ${cnpjGrupoId}) returning id`)
 
 /** Id do CNPJ de grupo de 1 CNPJ (o único de `cnpjs_grupo`). Lança se o grupo tiver outro número de linhas. */
 export const cnpjIdDoGrupo = async (tx: Executor, grupoId: string) => {

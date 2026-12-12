@@ -26,7 +26,7 @@ import { payloadDaVenda } from '@/lib/notagateway/devolucao'
 import { compradorParaDifal, vendaExigeDifal, type EntradaDifal } from '@/lib/notagateway/difal'
 import { formaPagamentoNfe, idExternoNfe, pendenciasDaVenda, tipoPessoa, type PagamentoMova } from '@/lib/notagateway/venda'
 import { escolherTentativa, gravarEnvio, registrarEnvio } from '@/lib/notagateway/tentativa'
-import { cancelarNfe, configNotaGateway, consultarNfe, enviarNfe, ufDaEmpresa, CancelamentoRecusado, NfeRecusada, type NfeConsultada } from '@/lib/notagateway/client'
+import { cancelarNfe, configNotaGateway, configNotaGatewayDoCnpj, consultarNfe, enviarNfe, ufDaEmpresa, CancelamentoRecusado, NfeRecusada, type NfeConsultada } from '@/lib/notagateway/client'
 import { podeConfigurarFiscal, podeOperarNfSaida } from './papeis-nf-saida'
 import { condicoesDeNfVivaDeProducao, filtroDeNfDaConta, notasDaVendaOnde } from '@/lib/notagateway/nf-viva'
 import { devolucoesDaNota, devolucoesDaTravaDaVenda } from '@/lib/notagateway/devolucao-banco'
@@ -228,14 +228,14 @@ async function montarEmissao(motoId: string, usuario: Usuario) {
   await exigirGrupo(usuario, emissor.grupoDaLojaId)
   const grupoId = emissor.grupoId
   // O que falta (A1, empresa na Nota Gateway) é dito antes de qualquer gravação, para o grupo próprio também (#535, critério 8; #553).
-  const faltas = await faltasParaEmitir(grupoId)
+  const faltas = await faltasParaEmitir(grupoId, emissor.cnpjGrupoId)
   if (faltas.length) {
     const complemento = complementoDeConfiguracao(podeConfigurarFiscal(usuario.papel))
     throw new RecusaUsuario(emissor.outroCnpj
       ? `${avisoEmissor(emissor)}, que ainda não está pronto para emitir: ${faltas.join(' e ')}. ${complemento}`
       : `A emissão pelo MOVA deste grupo não está pronta: ${faltas.join(' e ')}. ${complemento}`)
   }
-  const cfg = await configNotaGateway(grupoId)
+  const cfg = await configNotaGatewayDoCnpj(emissor.cnpjGrupoId)
   if (!cfg) throw new RecusaUsuario(`Emissão pelo MOVA não configurada para este grupo. ${complementoDeConfiguracao(podeConfigurarFiscal(usuario.papel))}`)
 
   const [moto] = await db
@@ -344,8 +344,8 @@ function anosDoPedido(anos: unknown): AnosDaNota | null {
   return typeof a?.anoFabricacao === 'string' && typeof a.anoModelo === 'string' ? { anoFabricacao: a.anoFabricacao, anoModelo: a.anoModelo } : null
 }
 
-const cfgDaNota = (grupoId: string, e: Pick<Emissao, 'grupoId' | 'cfg'>, complemento: string) =>
-  configDaNotaExistente(grupoId, e, configNotaGateway, complemento)
+const cfgDaNota = (cnpjGrupoIdDaNota: string | null, e: Pick<Emissao, 'emissor' | 'cfg'>, complemento: string) =>
+  configDaNotaExistente(cnpjGrupoIdDaNota, { cnpjGrupoId: e.emissor.cnpjGrupoId, cfg: e.cfg }, configNotaGatewayDoCnpj, complemento)
 
 function dadosDaVenda(e: Emissao, ufEmitente: string, idExterno: string, transporte?: DadosTransporte): DadosVendaMoto {
   const v = e.venda
@@ -766,7 +766,7 @@ export async function transmitirNfePropriaAction(
         filtroDaConta,
       )).limit(1)
       if (viva) {
-        const n = await acompanhar(await cfgDaNota(viva.grupoId, e, complementoDeConfiguracao(podeConfigurarFiscal(usuario.papel))), viva.idExterno, 3)
+        const n = await acompanhar(await cfgDaNota(viva.cnpjGrupoId, e, complementoDeConfiguracao(podeConfigurarFiscal(usuario.papel))), viva.idExterno, 3)
         if (n) await aplicarRetorno(viva.id, n, viva.ambiente, e.venda.id, motoId)
         return { ok: true, nota: await resumoDaNota(viva.id) }
       }
@@ -785,14 +785,14 @@ export async function transmitirNfePropriaAction(
         filtroDaConta,
       ))
       for (const d of descartadas) {
-        const n = await consultarNfe(await cfgDaNota(d.grupoId, e, complementoDeConfiguracao(podeConfigurarFiscal(usuario.papel))), d.idExterno)
+        const n = await consultarNfe(await cfgDaNota(d.cnpjGrupoId, e, complementoDeConfiguracao(podeConfigurarFiscal(usuario.papel))), d.idExterno)
         if (!n) continue
         await aplicarRetorno(d.id, n, d.ambiente, e.venda.id, motoId)
         return { ok: true, nota: await resumoDaNota(d.id) }
       }
     }
 
-    const escolha = await escolherTentativa(db, { vendaId: e.venda.id, grupoId: e.grupoId, numeroVenda: e.venda.numero, ambiente: e.cfg.ambiente })
+    const escolha = await escolherTentativa(db, { vendaId: e.venda.id, grupoId: e.grupoId, cnpjGrupoId: e.emissor.cnpjGrupoId, numeroVenda: e.venda.numero, ambiente: e.cfg.ambiente })
     if (escolha.notaId) {
       // A recusa pode ter mudado na Nota Gateway depois da última consulta: só
       // reenvia o mesmo id se lá ela ainda estiver recusada ou nem existir (4xx).
@@ -826,7 +826,7 @@ export async function transmitirNfePropriaAction(
     try {
       notaId = await db.transaction(async tx => {
         const id = await gravarEnvio(tx, escolha, {
-          vendaId: e.venda.id, vendaNumero: e.venda.numero, grupoId: e.grupoId, ambiente: e.cfg.ambiente, payload, emitidaPor: usuario.id,
+          vendaId: e.venda.id, vendaNumero: e.venda.numero, grupoId: e.grupoId, cnpjGrupoId: e.emissor.cnpjGrupoId, ambiente: e.cfg.ambiente, payload, emitidaPor: usuario.id,
         })
         if (e.renaveExigido && renaveValidado) {
           const g = await gravarRenaveDaMoto(usuario, motoId, renaveValidado, usuario.id, tx)
@@ -1265,7 +1265,7 @@ export async function nfePropriaDisponivelAction(motoId: string): Promise<Dispon
     const emissor = await grupoEmissorDaVenda(motoId, v.lojaId)
     if (!emissor || !(await podeUsuarioVerGrupo(usuario, emissor.grupoDaLojaId))) return SEM_EMISSAO
     if (await recusaDaVendaNf(usuario, v, emissor.grupoId)) return SEM_EMISSAO
-    return await disponibilidadeDoGrupo(emissor.nome, () => configNotaGateway(emissor.grupoId), podeConfigurarFiscal(usuario.papel), podeReceberPermissaoNfSaida(usuario.papel), emissor.outroCnpj)
+    return await disponibilidadeDoGrupo(emissor.nome, () => configNotaGatewayDoCnpj(emissor.cnpjGrupoId), podeConfigurarFiscal(usuario.papel), podeReceberPermissaoNfSaida(usuario.papel), emissor.outroCnpj)
   } catch (err) {
     unstable_rethrow(err)
     console.error('[nf-disponivel]', motivoDoErro(err))

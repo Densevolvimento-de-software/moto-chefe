@@ -24,18 +24,19 @@ class ReenvioSemLog extends RecusaUsuario {
  * Id do próximo envio da venda (#347). A última tentativa recusada que não foi
  * denegada se reenvia com o mesmo id, e a Nota Gateway mantém o número da nota;
  * nos demais casos, id novo. Filtra pelo grupo: nota de outra Conta nunca vira
- * reenvio.
+ * reenvio. Só reenvia a linha do CNPJ que emite agora (#628).
  */
 export async function escolherTentativa(
   tx: Executor,
-  venda: { vendaId: string; grupoId: string; numeroVenda: number; ambiente: Ambiente },
+  venda: { vendaId: string; grupoId: string; cnpjGrupoId: string; numeroVenda: number; ambiente: Ambiente },
 ): Promise<Tentativa & { tentativa: number }> {
-  const notas = await tx.select({ id: notasFiscaisSaida.id, idExterno: notasFiscaisSaida.idExterno, status: notasFiscaisSaida.status, motivoStatus: notasFiscaisSaida.motivoStatus })
+  const notas = await tx.select({ id: notasFiscaisSaida.id, idExterno: notasFiscaisSaida.idExterno, status: notasFiscaisSaida.status, motivoStatus: notasFiscaisSaida.motivoStatus, cnpjGrupoId: notasFiscaisSaida.cnpjGrupoId })
     .from(notasFiscaisSaida)
     .where(and(eq(notasFiscaisSaida.vendaId, venda.vendaId), eq(notasFiscaisSaida.grupoId, venda.grupoId)))
+  // id_externo é único no banco inteiro e não leva o CNPJ: o próximo número conta as NF do grupo, de qualquer CNPJ.
   const proxima = proximaTentativa(notas.map(n => n.idExterno), venda.numeroVenda, venda.ambiente)
   const ultima = proxima > 1 ? notas.find(n => n.idExterno === idExternoNfe(venda.numeroVenda, proxima - 1, venda.ambiente)) : undefined
-  if (ultima && reenviaMesmoNumero(ultima)) return { notaId: ultima.id, idExterno: ultima.idExterno, tentativa: proxima - 1 }
+  if (ultima && reenviaMesmoNumero(ultima) && ultima.cnpjGrupoId === venda.cnpjGrupoId) return { notaId: ultima.id, idExterno: ultima.idExterno, tentativa: proxima - 1 }
   return { notaId: null, idExterno: idExternoNfe(venda.numeroVenda, proxima, venda.ambiente), tentativa: proxima }
 }
 
@@ -47,11 +48,11 @@ export async function escolherTentativa(
 export async function gravarEnvio(
   tx: Executor,
   tentativa: Tentativa,
-  v: { vendaId: string; vendaNumero: number; grupoId: string; ambiente: Ambiente; payload: unknown; emitidaPor: string },
+  v: { vendaId: string; vendaNumero: number; grupoId: string; cnpjGrupoId: string; ambiente: Ambiente; payload: unknown; emitidaPor: string },
 ): Promise<string> {
   if (!tentativa.notaId) {
     const [nova] = await tx.insert(notasFiscaisSaida).values({
-      vendaId: v.vendaId, vendaNumero: v.vendaNumero, grupoId: v.grupoId, idExterno: tentativa.idExterno, ambiente: v.ambiente,
+      vendaId: v.vendaId, vendaNumero: v.vendaNumero, grupoId: v.grupoId, cnpjGrupoId: v.cnpjGrupoId, idExterno: tentativa.idExterno, ambiente: v.ambiente,
       status: 'Enviando', payload: v.payload, emitidaPor: v.emitidaPor,
     }).returning({ id: notasFiscaisSaida.id })
     return nova.id
@@ -61,6 +62,7 @@ export async function gravarEnvio(
     eq(notasFiscaisSaida.idExterno, tentativa.idExterno),
     eq(notasFiscaisSaida.vendaId, v.vendaId),
     eq(notasFiscaisSaida.grupoId, v.grupoId),
+    eq(notasFiscaisSaida.cnpjGrupoId, v.cnpjGrupoId),
     eq(notasFiscaisSaida.status, 'Negada'),
   )
   const [anterior] = await tx.select({ numero: notasFiscaisSaida.numero, status: notasFiscaisSaida.status, motivoStatus: notasFiscaisSaida.motivoStatus })

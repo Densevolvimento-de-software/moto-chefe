@@ -2,7 +2,8 @@ import { after, afterEach, before, beforeEach, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { type Base, cnpjDeTeste, semearContaBase, semearGrupo, semearLoja, semearUsuario } from '@/test/semear-conta'
+import { type Base, cnpjDeTeste, cnpjIdDoGrupo, semearContaBase, semearGrupo, semearLoja, semearSegundoCnpj, semearUsuario } from '@/test/semear-conta'
+import { formatarCpfCnpj } from '@/lib/documento'
 import { lerLinhaDoUsuario } from '@/test/sessao'
 import { desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
 import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
@@ -167,6 +168,8 @@ test('vendedor com a permissão emite a NF da venda da própria loja, com a fun�
   assert.equal(r.ok, true, JSON.stringify(r))
   assert.equal(payloads.length, 1, 'a Nota Gateway recebe o pedido')
   assert.equal(await notasGravadas(f.saleId), 1, 'a NF fica gravada na venda')
+  const [nf] = await execRows(sql`select cnpj_grupo_id from notas_fiscais_saida where venda_id = ${f.saleId}`)
+  assert.equal(nf.cnpj_grupo_id, await cnpjIdDoGrupo(db, f.grupoId), 'a NF leva o CNPJ único do grupo')
 })
 
 test('vendedor vê a NF da venda da própria loja: status, número, ambiente, link do PDF e o motivo da recusa', async () => {
@@ -1388,7 +1391,7 @@ test('reenvio com a nota recusada mudada antes da gravação: gravarEnvio recusa
   const f = await cenario()
   const { gravarEnvio } = await import('@/lib/notagateway/tentativa')
   const escolha = { notaId: naoExiste, idExterno: idExternoNfe(1, 1, 'Homologacao'), tentativa: 1 }
-  const v = { vendaId: f.saleId, vendaNumero: 1, grupoId: f.grupoId, ambiente: 'Homologacao' as const, payload: {}, emitidaPor: f.operadorId }
+  const v = { vendaId: f.saleId, vendaNumero: 1, grupoId: f.grupoId, cnpjGrupoId: await cnpjIdDoGrupo(db, f.grupoId), ambiente: 'Homologacao' as const, payload: {}, emitidaPor: f.operadorId }
   const erro = await gravarEnvio(db, escolha, v).then(() => null, (e: Error) => e)
   assert.ok(erro instanceof RecusaUsuario, 'a frase vai à tela porque é RecusaUsuario')
   assert.equal(erro?.message, 'A nota recusada mudou enquanto o reenvio era preparado. Atualize a tela e tente de novo.')
@@ -1650,4 +1653,138 @@ test('correção com a ficha da moto sumida depois da leitura: a função recusa
   const erro = await correcaoNf.gravarCorrecaoDaNf(db, usuario, f.motoId, 'Homologacao', { moto: { ncm: '87116000', cest: '' } }, true).then(() => null, (e: unknown) => e)
   assert.ok(erro instanceof RecusaUsuario)
   assert.equal(erro.message, 'Moto sem ficha fiscal')
+})
+
+/** Moto que entrou pelo 2º CNPJ do grupo (B); a loja da venda é a do 1º (A). A config é uma só por grupo (PK), a do 1º. */
+async function motoDoSegundoCnpj(f: Cenario) {
+  const cnpjB = await semearSegundoCnpj(db, f.grupoId)
+  await db.execute(sql`update motos set cnpj_entrada_id = ${cnpjB} where id = ${f.motoId}`)
+  return cnpjB
+}
+
+test('S12: moto de B sem config e loja de A com config: a recusa diz o CNPJ de B, nada sai e a Nota Gateway não é chamada', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  const cnpjB = await motoDoSegundoCnpj(f)
+  const [{ cnpj }] = await execRows(sql`select cnpj from cnpjs_grupo where id = ${cnpjB}`)
+  logado(f.operadorId)
+  const rede = network()
+  const erro = erroDe(await emitir(f.motoId))
+  assert.ok(erro.includes(`(${formatarCpfCnpj(cnpj)}), que ainda não está pronto para emitir: sem empresa na Nota Gateway. Peça à administração`), erro)
+  assert.equal(await notasGravadas(f.saleId), 0, 'nenhuma linha em notas_fiscais_saida')
+  assert.equal(rede.chamadas, 0, 'a Nota Gateway não é chamada')
+})
+
+test('S12: a disponibilidade da moto de B sai com a opção e sem ambiente, porque não há config de B', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  await motoDoSegundoCnpj(f)
+  logado(f.operadorId)
+  const d = await actions.nfePropriaDisponivelAction(f.motoId)
+  assert.equal(d.disponivel, true)
+  assert.equal(d.ambiente, null)
+})
+
+test('S14: vendedor, na mesma situação da moto de B sem config: recebe "Peça à administração" e nada sai', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  await motoDoSegundoCnpj(f)
+  logado(f.vendedorId)
+  const rede = network()
+  assert.match(erroDe(await emitir(f.motoId)), /sem empresa na Nota Gateway\. Peça à administração$/)
+  assert.equal(await notasGravadas(f.saleId), 0)
+  assert.equal(rede.chamadas, 0)
+})
+
+test('S15: a prévia e a transmissão da moto de B sem config recebem a mesma frase', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  await motoDoSegundoCnpj(f)
+  logado(f.operadorId)
+  const previa = erroDe(await actions.previsualizarNfePropriaAction(f.motoId))
+  const transmissao = erroDe(await emitir(f.motoId))
+  assert.notEqual(previa, '')
+  assert.equal(transmissao, previa)
+})
+
+test('S06 e S16: moto de B vendida na loja de A, com só a config de B pronta: sai pela empresa de B e a NF grava o CNPJ de B', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  const cnpjB = await motoDoSegundoCnpj(f)
+  await db.execute(sql`update notagateway_config set cnpj_grupo_id = ${cnpjB} where grupo_id = ${f.grupoId}`)
+  logado(f.operadorId)
+  const rede = network()
+  const r = await emitir(f.motoId)
+  assert.equal(r.ok, true, JSON.stringify(r))
+  assert.deepEqual(rede.empresas, [f.empresa])
+  const [nf] = await execRows(sql`select cnpj_grupo_id from notas_fiscais_saida where venda_id = ${f.saleId}`)
+  assert.equal(nf.cnpj_grupo_id, cnpjB, 'a NF grava o CNPJ que emitiu')
+})
+
+test('NF viva de A com o 2º CNPJ emitindo, sem config de A: a segunda emissão recusa e não consulta a NF na empresa de B (#628)', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  await db.execute(sql`update notagateway_config set ambiente = 'Producao' where grupo_id = ${f.grupoId}`)
+  logado(f.operadorId)
+  const rede = network()
+  await comDeployDeProducao(async () => {
+    const primeira = await emitir(f.motoId)
+    assert.equal(primeira.ok, true, JSON.stringify(primeira))
+    const cnpjB = await motoDoSegundoCnpj(f)
+    await db.execute(sql`update notagateway_config set cnpj_grupo_id = ${cnpjB} where grupo_id = ${f.grupoId}`)
+    await db.execute(sql`update vendas set nota_fiscal_saida = null where id = ${f.saleId}`)
+    const consultasAntes = rede.consultas.length
+    const segunda = erroDe(await emitir(f.motoId))
+    assert.equal(rede.consultas.length, consultasAntes, 'a NF de A não é consultada na empresa de B')
+    assert.ok(segunda.includes('NF anterior por outro CNPJ da Conta, sem emissão configurada para consultá-la'), segunda)
+  })
+  assert.equal(await notasGravadas(f.saleId), 1)
+})
+
+// A config é uma por grupo (PK de notagateway_config): o positivo entre CNPJs se monta entre dois grupos da mesma Conta.
+test('NF Descartada de outro grupo da mesma Conta: a consulta do id vai à empresa desse grupo, e a NF volta sem nova emissão (#628)', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  await db.execute(sql`update notagateway_config set ambiente = 'Producao' where grupo_id = ${f.grupoId}`)
+  const outro = await outroGrupo(f.contaId)
+  await db.execute(sql`update notagateway_config set ambiente = 'Producao' where grupo_id = ${outro.grupoId}`)
+  const idDaNf = randomUUID()
+  await db.execute(sql`insert into notas_fiscais_saida (venda_id, venda_numero, grupo_id, id_externo, ambiente, status, numero, payload, criado_em)
+    values (${f.saleId}, (select numero from vendas where id = ${f.saleId}), ${outro.grupoId}, ${idDaNf}, 'Producao', 'Descartada', '777003', '{}'::jsonb, now())`)
+  logado(f.vendedorId)
+  const rede = network()
+  rede.achaTudo = true
+  const caminhosDaNf: string[] = []
+  rede.responder = (metodo, caminho) => {
+    if (metodo === 'GET' && caminho.includes(idDaNf)) caminhosDaNf.push(caminho)
+    return undefined
+  }
+  const r = await comDeployDeProducao(() => emitir(f.motoId))
+  assert.equal(r.ok, true, JSON.stringify(r))
+  assert.deepEqual(caminhosDaNf, [`/v2/empresas/${outro.empresa}/nf-e/${idDaNf}`])
+  assert.equal(rede.payloads.length, 0, 'nenhum envio à Nota Gateway')
+  assert.equal(await notasGravadas(f.saleId), 1)
+})
+
+test('NF viva de outro grupo da mesma Conta: o acompanhamento vai à empresa desse grupo, e a venda não ganha outra NF (#628)', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  await db.execute(sql`update notagateway_config set ambiente = 'Producao' where grupo_id = ${f.grupoId}`)
+  const outro = await outroGrupo(f.contaId)
+  await db.execute(sql`update notagateway_config set ambiente = 'Producao' where grupo_id = ${outro.grupoId}`)
+  await notaDeProducao(f.saleId, outro.grupoId, 'Processando')
+  const [{ idExterno }] = await execRows(sql`select id_externo as "idExterno" from notas_fiscais_saida where venda_id = ${f.saleId}`)
+  logado(f.vendedorId)
+  const rede = network()
+  rede.achaTudo = true
+  const caminhosDaNf: string[] = []
+  rede.responder = (metodo, caminho) => {
+    if (metodo === 'GET' && caminho.includes(idExterno)) caminhosDaNf.push(caminho)
+    return undefined
+  }
+  const r = await comDeployDeProducao(() => emitir(f.motoId))
+  assert.equal(r.ok, true, JSON.stringify(r))
+  assert.deepEqual(caminhosDaNf, [`/v2/empresas/${outro.empresa}/nf-e/${idExterno}`])
+  assert.equal(rede.payloads.length, 0, 'nenhum envio à Nota Gateway')
+  assert.equal(await notasGravadas(f.saleId), 1)
 })
