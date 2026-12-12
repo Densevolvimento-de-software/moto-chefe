@@ -22,7 +22,7 @@ export function unicoOuNada<T>(linhas: readonly T[]): T | null {
   return linhas.length === 1 ? linhas[0] : null
 }
 
-// Pedido com CNPJ que não é deste grupo (ou de outra Conta, ou grupo sem CNPJ): a mesma frase para os dois casos.
+// CNPJ fora do grupo (de outra Conta, de grupo inexistente ou de grupo sem CNPJ): a mesma frase, sem dizer de qual Conta é.
 export const FRASE_CNPJ_NAO_ENCONTRADO = 'CNPJ não encontrado neste grupo.'
 
 // Frase da tela quando o banco recusa o CNPJ (0232). Não diz qual grupo já tem o CNPJ, mas confirma que ele existe:
