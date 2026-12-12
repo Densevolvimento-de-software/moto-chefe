@@ -250,4 +250,63 @@ describe('DRE de outubro/2026 com semente completa', () => {
     const { colunas } = await colunasDoMes({ grupoId: u.grupoId, lojaIds: [u.lojaId], ...OUT })
     assert.deepEqual(colunas.map(c => c.chave), ['__geral', '__total'])
   })
+
+  // Uma loja escolhida (#705): a visão é só a loja, sem Geral, sem TOTAL e sem memorando.
+  const colunaDe = (c: ColunaDre) => ({ rotulo: c.rotulo, ...valores(c.entrada) })
+  const porLojaDaLoja = (lojaId: string) => colunasDoMes({ grupoId: g.grupoId, lojaIds: [g.lojaId, l2, l3], lojaId, ...OUT })
+
+  test('Por loja com uma loja escolhida: a visão tem só a coluna dela, com os valores dela', async () => {
+    const { colunas } = await porLojaDaLoja(g.lojaId)
+    assert.deepEqual(colunas.map(colunaDe), [
+      { rotulo: 'Loja DRE705 GrupoG', receitaMotos: 5000, receitaServicos: 200, receitaPecas: 150, cmvMotos: 3000, taxasCartao: 6, tarifaPix: 0, custoPix: 0, despesas: { ocupacao: 40, outras: 10 } },
+    ])
+  })
+
+  test('Sem grupo com uma loja escolhida: lista só as categorias da loja, não as do Geral (Internet)', async () => {
+    const { semGrupo } = await porLojaDaLoja(g.lojaId)
+    assert.deepEqual(semGrupo, ['Luz'])
+  })
+
+  test('Por loja com uma loja escolhida inativa: a coluna dela aparece com o movimento dela', async () => {
+    const { colunas } = await porLojaDaLoja(l3)
+    assert.deepEqual(colunas.map(colunaDe), [
+      { rotulo: 'Loja DRE705 3', receitaMotos: 0, receitaServicos: 100, receitaPecas: 0, cmvMotos: 0, taxasCartao: 0, tarifaPix: 0, custoPix: 0, despesas: {} },
+    ])
+  })
+
+  test('Por loja com uma loja de outra Conta pedida: a visão sai vazia, sem dado da Conta B', async () => {
+    const { colunas, semGrupo } = await porLojaDaLoja(lojas.b)
+    assert.deepEqual(colunas, [])
+    assert.deepEqual(semGrupo, [])
+  })
+
+  test('Por loja com uma loja escolhida, num grupo de 1 loja sem movimento: não traz Geral nem TOTAL', async () => {
+    const { colunas } = await colunasDoMes({ grupoId: u.grupoId, lojaIds: [u.lojaId], lojaId: u.lojaId, ...OUT })
+    assert.deepEqual(colunas, [])
+  })
+
+  test('Evolução com uma loja escolhida: o mês traz só as despesas dela, sem Geral nem de outra loja, e sem memorando', async () => {
+    const evolucao = await colunasEvolucao({ grupoId: g.grupoId, lojaIds: [g.lojaId, l2, l3], lojaId: g.lojaId, ...OUT, meses: 12 })
+    const outubro = evolucao.at(-1)?.entrada
+    assert.ok(outubro)
+    assert.deepEqual(valores(outubro), {
+      receitaMotos: 5000, receitaServicos: 200, receitaPecas: 150, cmvMotos: 3000, taxasCartao: 6, tarifaPix: 0, custoPix: 0,
+      despesas: { ocupacao: 40, outras: 10 },
+    })
+    assert.ok(Object.values(outubro.memorando ?? {}).every(v => !v), 'a visão de uma loja não mostra o memorando')
+  })
+
+  test('a Evolução de uma loja no mês bate com a coluna dela no Por loja, em cada receita, taxa, CMV e grupo de despesa', async () => {
+    const coluna = (await porLojaDaLoja(g.lojaId)).colunas.find(c => c.chave === g.lojaId)
+    const evolucao = await colunasEvolucao({ grupoId: g.grupoId, lojaIds: [g.lojaId, l2, l3], lojaId: g.lojaId, ...OUT, meses: 12 })
+    assert.ok(coluna)
+    assert.deepEqual(valores(evolucao.at(-1)?.entrada as EntradaDre), valores(coluna.entrada))
+  })
+
+  test('retirada de sócio lançada em outra loja ou no Geral não aparece na visão de uma loja', async () => {
+    const porLoja = await porLojaDaLoja(g.lojaId)
+    const evolucao = await colunasEvolucao({ grupoId: g.grupoId, lojaIds: [g.lojaId, l2, l3], lojaId: g.lojaId, ...OUT, meses: 12 })
+    const memorandos = [...porLoja.colunas, ...evolucao].flatMap(c => Object.values(c.entrada.memorando ?? {}))
+    assert.ok(memorandos.every(v => !v))
+  })
 })
