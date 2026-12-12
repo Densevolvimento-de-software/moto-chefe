@@ -11,7 +11,7 @@ import { RecusaUsuario } from '@/lib/resultado-action'
 
 /**
  * Cliente HTTP da Nota Gateway (API v2). O token é um só, da conta do MOVA, na variável
- * `NOTAGATEWAY_TOKEN` (ADR-0010, "Situação em 2026-12-12"); de cada grupo são a empresa e o
+ * `NOTAGATEWAY_TOKEN` (ADR-0010, "Situação em 2026-12-12"); de cada CNPJ são a empresa e o
  * ambiente, na linha de `notagateway_config`.
  *
  * A emissão é assíncrona: o POST devolve 200 sem corpo útil e a SEFAZ responde

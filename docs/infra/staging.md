@@ -166,7 +166,7 @@ local; no Preview da Vercel), nunca por chat, arquivo versionado ou commit.
 1. Com a `NOTAGATEWAY_TOKEN` no `.env.local`, `npm run dev:staging` e entrar como
    `geral@teste.meumova.com`.
 2. Criar a linha do grupo pelo banco, em homologação. A tela não cria: linha nova pede o id da
-   empresa, e a tela confere na Nota Gateway se o CNPJ dela é o do grupo, que no "Grupo Teste Sul"
+   empresa, e a tela confere na Nota Gateway se o CNPJ dela é o único CNPJ do grupo, que no "Grupo Teste Sul"
    é sintético. O `insert` só roda depois que a 0235 chegar ao staging; antes, o `token` NOT NULL
    recusa a linha:
    ```bash

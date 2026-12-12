@@ -48,7 +48,7 @@ Exceção: o token da API da Nota Gateway vai para a variável `NOTAGATEWAY_TOKE
 Vercel), pelo mesmo motivo do webhook: a conta da NG é uma só para todos os grupos. O código não lê nem grava
 mais `notagateway_config.token`; a coluna sai no PR19. Precedente que já existe: `MP_ACCESS_TOKEN`, lida na chamada
 em `src/lib/mercadopago/cliente.ts`.
-O `empresaId` segue no banco, por grupo (#628).
+O `empresaId` segue no banco, por CNPJ do grupo (#628).
 
 ## Quando revisar
 

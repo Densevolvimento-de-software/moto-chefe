@@ -1267,7 +1267,7 @@ export async function nfePropriaDisponivelAction(motoId: string): Promise<Dispon
     const emissor = await grupoEmissorDaVenda(motoId, v.lojaId)
     if (!emissor || !(await podeUsuarioVerGrupo(usuario, emissor.grupoDaLojaId))) return SEM_EMISSAO
     if (await recusaDaVendaNf(usuario, v, emissor.grupoId)) return SEM_EMISSAO
-    return await disponibilidadeDoGrupo(emissor.nome, () => configNotaGatewayDoCnpj(emissor.cnpjGrupoId), podeConfigurarFiscal(usuario.papel), podeReceberPermissaoNfSaida(usuario.papel), emissor.outroCnpj)
+    return await disponibilidadeDoGrupo(emissor.nome, () => configNotaGatewayDoCnpj(emissor.cnpjGrupoId), podeReceberPermissaoNfSaida(usuario.papel), emissor.outroCnpj)
   } catch (err) {
     unstable_rethrow(err)
     console.error('[nf-disponivel]', motivoDoErro(err))
