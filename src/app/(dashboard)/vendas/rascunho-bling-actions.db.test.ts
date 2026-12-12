@@ -179,7 +179,7 @@ for (const modo of MODOS) {
     operador(c)
     await prepararVenda(c, modo)
     await conectarBling(c.base)
-    bling(modo, () => erroDoBling(502, '<html>MARCADOR-2</html>', 'text/html'))
+    bling(modo, () => erroDoBling(502, 'MARCADOR-2 <html>erro</html>', 'text/html'))
     const erros = capturarErros()
     assert.equal(erroDe(await acao(modo, c.motoId)), GENERICA)
     assert.equal(foiAoLog(erros, 'MARCADOR-2'), false)
