@@ -27,7 +27,7 @@ export type LinhaEmpresaDaVenda = {
   grupoDaLojaId: string
   /** Id do grupo marcado na loja; nulo quando não há marca ou o join não achou (outra Conta). */
   marcadaId: string | null
-  /** Empresa do CNPJ da loja (nula no CD). O logo vem do grupo da loja (#627, D2 = a). */
+  /** Empresa do CNPJ da loja (no CD, campos nulos). O logo vem do grupo da loja (#627, D2 = a). */
   loja: CamposDaEmpresa
   marcada: CamposDaEmpresa | null
 }
