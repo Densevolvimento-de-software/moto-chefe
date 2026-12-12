@@ -94,7 +94,7 @@ export async function salvarRegraFiscal(
     atualizadoEm: sql`NOW()` as unknown as Date,
   }
 
-  // A PK ainda é grupo_id (PR17): a linha de outro CNPJ não é trocada em silêncio, e o returning vazio é essa recusa.
+  // A PK ainda é grupo_id (até o PR17 do #628): a linha de outro CNPJ não é trocada em silêncio, e o returning vazio é essa recusa.
   const gravada = await exec
     .insert(regrasFiscaisSaida)
     .values({ grupoId: data.grupoId, cnpjGrupoId: alvo.id, ...valores })
