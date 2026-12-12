@@ -1,13 +1,12 @@
-import { normalizarToken } from '@/lib/token-colado'
 import { db } from '@/lib/db'
 import { notagatewayConfig } from '@/lib/db/schema'
 import { eq } from 'drizzle-orm'
-import { decifrar } from '@/lib/cripto'
 import { ambienteDaNg, ambienteLiberado, ForaDaProducao } from './ambiente'
 import type { EmitenteDanfe } from './emitente-danfe'
 import { credencialCompleta } from './credencial-tela'
 import { serieEUfDaEmpresa } from './inutilizacao'
 import { codigoDocumentado, codigosDaRecusa } from './recusa'
+import { tokenDaNotaGateway } from './token'
 import { RecusaUsuario } from '@/lib/resultado-action'
 
 /**
@@ -32,8 +31,7 @@ type LinhaDaConfig = typeof notagatewayConfig.$inferSelect
 function configDaLinha(cfg: LinhaDaConfig | undefined): ConfigNotaGateway | null {
   if (!cfg || !credencialCompleta(cfg)) return null
   return {
-    // Gravado antes da #126, o token pode ter vindo com quebra de linha da cópia.
-    token: normalizarToken(decifrar(cfg.token).toString('utf8')),
+    token: tokenDaNotaGateway(),
     empresaId: cfg.empresaId!,
     ambiente: ambienteDaNg(cfg.ambiente),
   }
