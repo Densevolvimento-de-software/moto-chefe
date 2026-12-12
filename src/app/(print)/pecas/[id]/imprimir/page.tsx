@@ -3,7 +3,8 @@ import { db } from '@/lib/db'
 import { vendasPecas, vendasPecasItens, lojas, usuarios, grupos } from '@/lib/db/schema'
 import { eq, asc } from 'drizzle-orm'
 import { getUsuarioLogado } from '@/lib/auth'
-import { listarLojaIdsDoGrupoAtivo } from '@/lib/grupo'
+import { cnpjDaLoja, listarLojaIdsDoGrupoAtivo } from '@/lib/grupo'
+import { nomeDoEmitente } from '@/lib/orcamento-pecas'
 import { podeVenderPeca } from '@/app/(dashboard)/pecas/papeis'
 import { formatarCpfCnpj } from '@/lib/documento'
 import { PrintTrigger } from '@/components/print-trigger'
@@ -43,8 +44,7 @@ export default async function ReciboVendaPecaPage({ params }: { params: Promise<
       lojaCidade: lojas.cidade,
       vendedorNome: usuarios.nome,
       grupoNome: grupos.nome,
-      grupoRazaoSocial: grupos.razaoSocial,
-      grupoCnpj: grupos.cnpj,
+      contaId: grupos.contaId,
     })
     .from(vendasPecas)
     .innerJoin(lojas, eq(vendasPecas.lojaId, lojas.id))
@@ -62,6 +62,10 @@ export default async function ReciboVendaPecaPage({ params }: { params: Promise<
     ? lojaIdsGrupo.includes(venda.lojaId)
     : venda.lojaId === usuario.lojaId
   if (!permitido) notFound()
+
+  // Empresa do CNPJ da loja da venda (#627): sem marca. O nome do grupo só entra se a razão faltar.
+  const empresa = await cnpjDaLoja(venda.contaId, venda.lojaId)
+  const razao = nomeDoEmitente({ razaoSocial: empresa?.razaoSocial ?? null, nome: venda.grupoNome })
 
   const itens = await db
     .select({
@@ -123,8 +127,8 @@ export default async function ReciboVendaPecaPage({ params }: { params: Promise<
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/motochefe-logo.png" alt="MotoChefe" style={{ height: 44, width: 'auto' }} />
           <div>
-            <p style={{ fontWeight: 700 }}>{venda.grupoRazaoSocial ?? venda.grupoNome}</p>
-            <p style={{ fontSize: 10, color: 'var(--muted-foreground)' }}>CNPJ {formatarCpfCnpj(venda.grupoCnpj)}</p>
+            <p style={{ fontWeight: 700 }}>{razao}</p>
+            <p style={{ fontSize: 10, color: 'var(--muted-foreground)' }}>CNPJ {formatarCpfCnpj(empresa?.cnpj)}</p>
             <p style={{ fontSize: 10, color: 'var(--muted-foreground)' }}>
               {venda.lojaNome} — {venda.lojaEndereco}, {venda.lojaCidade}
             </p>
@@ -231,7 +235,7 @@ export default async function ReciboVendaPecaPage({ params }: { params: Promise<
         <div className="sig"><p className="sigline">{venda.clienteNome ?? 'Cliente'}</p></div>
       </div>
 
-      <p className="ftr">Emitido em {emitidoEm} · {venda.grupoRazaoSocial ?? venda.grupoNome}</p>
+      <p className="ftr">Emitido em {emitidoEm} · {razao}</p>
     </>
   )
 }
