@@ -1,0 +1,164 @@
+// Teste de banco: roda contra o Postgres descartável do CI (job `banco` do ci.yml).
+// Como montar local: `npm run test:db:local -- --manter`, depois `DATABASE_URL=<url> TEST_DATABASE_URL=<url> npm run test:db`.
+// CNPJ do grupo nas 7 tabelas fiscais (#628): preenchimento na inserção, trava da FK composta e exclusão de grupo.
+import { after, before, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { sql } from 'drizzle-orm'
+import { cnpjDeTeste, cnpjIdDoGrupo, type Executor, idDoInsert, nomeDeTeste, recusado, semearContaBase, semearContaVazia, semearGrupo, semearSegundoCnpj } from '@/test/semear-conta'
+
+const url = process.env.TEST_DATABASE_URL
+if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
+if (!['localhost', '127.0.0.1'].includes(new URL(url).hostname)) {
+  throw new Error('TEST_DATABASE_URL precisa ser loopback (Postgres descartável)')
+}
+process.env.DATABASE_URL = url
+
+let db: typeof import('@/lib/db')['db']
+
+before(async () => {
+  ;({ db } = await import('@/lib/db'))
+})
+
+after(async () => {
+  await (globalThis as { __pgPool?: { end(): Promise<void> } }).__pgPool?.end()
+})
+
+const PREFIXO = 'CE628'
+
+class Desfazer extends Error {}
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0]
+
+async function emTransacaoDesfeita(fn: (tx: Tx) => Promise<void>) {
+  await assert.rejects(db.transaction(async tx => { await fn(tx); throw new Desfazer() }), Desfazer)
+}
+
+// Sem o argumento, a coluna nem entra no insert: quem preenche é o trigger. Com ele, quem confere é a FK composta.
+function cnpjOpcional(cnpjGrupoId?: string) {
+  return cnpjGrupoId === undefined
+    ? { colunas: sql``, valores: sql`` }
+    : { colunas: sql`, cnpj_grupo_id`, valores: sql`, ${cnpjGrupoId}` }
+}
+
+const nota = (tx: Executor, grupoId: string) => idDoInsert(tx, sql`insert into notas_fiscais_saida (venda_numero, grupo_id, id_externo, ambiente, payload)
+  values (1, ${grupoId}, ${`ce628-${randomUUID()}`}, 'Homologacao', '{}'::jsonb) returning id`)
+
+type Semeador = { tabela: string; inserir: (tx: Executor, grupoId: string, cnpjGrupoId?: string) => Promise<unknown> }
+
+const SEMEADORES: Semeador[] = [
+  {
+    tabela: 'notagateway_config',
+    inserir: (tx, g, c) => {
+      const cn = cnpjOpcional(c)
+      return tx.execute(sql`insert into notagateway_config (grupo_id, token${cn.colunas}) values (${g}, 'token-sintetico'${cn.valores})`)
+    },
+  },
+  {
+    tabela: 'regras_fiscais_saida',
+    inserir: (tx, g, c) => {
+      const cn = cnpjOpcional(c)
+      return tx.execute(sql`insert into regras_fiscais_saida (grupo_id, natureza_operacao, cfop_interno, cst_icms_interno,
+        cfop_interestadual, cst_icms_interestadual, cst_pis, cst_cofins${cn.colunas})
+        values (${g}, 'Venda', '5102', '00', '6102', '00', '49', '49'${cn.valores})`)
+    },
+  },
+  {
+    tabela: 'certificados_digitais',
+    inserir: (tx, g, c) => {
+      const cn = cnpjOpcional(c)
+      return tx.execute(sql`insert into certificados_digitais (grupo_id, arquivo, senha, cnpj, titular, uf, valido_ate${cn.colunas})
+        values (${g}, 'sintetico', 'sintetico', '0', 'Titular', 'MG', now() + interval '30 days'${cn.valores})`)
+    },
+  },
+  {
+    tabela: 'notas_fiscais_saida',
+    inserir: (tx, g, c) => {
+      const cn = cnpjOpcional(c)
+      return tx.execute(sql`insert into notas_fiscais_saida (venda_numero, grupo_id, id_externo, ambiente, payload${cn.colunas})
+        values (1, ${g}, ${`ce628-${randomUUID()}`}, 'Homologacao', '{}'::jsonb${cn.valores})`)
+    },
+  },
+  {
+    tabela: 'notas_fiscais_devolucao',
+    inserir: async (tx, g, c) => {
+      const cn = cnpjOpcional(c)
+      const origem = await nota(tx, g)
+      return tx.execute(sql`insert into notas_fiscais_devolucao (nota_original_id, grupo_id, venda_numero, cliente_nome, id_externo, ambiente, status, motivo, payload${cn.colunas})
+        values (${origem}, ${g}, 1, 'Cliente', ${`ce628-${randomUUID()}`}, 'Homologacao', 'Autorizada', 'devolução do cliente', '{}'::jsonb${cn.valores})`)
+    },
+  },
+  {
+    tabela: 'notas_fiscais_saida_cartas',
+    inserir: async (tx, g, c) => {
+      const cn = cnpjOpcional(c)
+      const origem = await nota(tx, g)
+      return tx.execute(sql`insert into notas_fiscais_saida_cartas (nota_id, grupo_id, id_externo, ambiente, numero, correcao${cn.colunas})
+        values (${origem}, ${g}, ${`ce628-${randomUUID()}`}, 'Homologacao', 1, 'O modelo correto da moto é XYZ-2000.'${cn.valores})`)
+    },
+  },
+  {
+    tabela: 'notas_fiscais_saida_inutilizacoes',
+    inserir: (tx, g, c) => {
+      const cn = cnpjOpcional(c)
+      return tx.execute(sql`insert into notas_fiscais_saida_inutilizacoes (grupo_id, id_externo, ambiente, serie, numero_inicial, numero_final, justificativa${cn.colunas})
+        values (${g}, ${`ce628-${randomUUID()}`}, 'Homologacao', '1', 30, 30, 'Teste de banco sintético do CNPJ do grupo'${cn.valores})`)
+    },
+  },
+]
+
+const cnpjsNaTabela = async (tx: Executor, tabela: string, grupoId: string) =>
+  ((await tx.execute(sql`select distinct cnpj_grupo_id from ${sql.raw(tabela)} where grupo_id = ${grupoId}`)) as unknown as
+    { rows: { cnpj_grupo_id: string | null }[] }).rows.map(r => r.cnpj_grupo_id)
+
+async function cnpjsDasTabelas(tx: Executor, grupoId: string) {
+  const achado: Record<string, (string | null)[]> = {}
+  for (const s of SEMEADORES) achado[s.tabela] = await cnpjsNaTabela(tx, s.tabela, grupoId)
+  return achado
+}
+
+test('insert sem cnpj_grupo_id em grupo de 1 CNPJ: nas 7 tabelas, a linha recebe o CNPJ do grupo', () => emTransacaoDesfeita(async tx => {
+  const base = await semearContaBase(tx, { prefixo: PREFIXO, nome: 'Um CNPJ', cnpj: cnpjDeTeste() })
+  const cnpj = await cnpjIdDoGrupo(tx, base.grupoId)
+  for (const s of SEMEADORES) await s.inserir(tx, base.grupoId)
+  assert.deepEqual(await cnpjsDasTabelas(tx, base.grupoId), Object.fromEntries(SEMEADORES.map(s => [s.tabela, [cnpj]])))
+}))
+
+test('insert sem cnpj_grupo_id em grupo de 2 CNPJs: nas 7 tabelas, a linha fica sem CNPJ', () => emTransacaoDesfeita(async tx => {
+  const base = await semearContaBase(tx, { prefixo: PREFIXO, nome: 'Dois CNPJs', cnpj: cnpjDeTeste() })
+  await semearSegundoCnpj(tx, base.grupoId)
+  for (const s of SEMEADORES) await s.inserir(tx, base.grupoId)
+  assert.deepEqual(await cnpjsDasTabelas(tx, base.grupoId), Object.fromEntries(SEMEADORES.map(s => [s.tabela, [null]])))
+}))
+
+test('linha com CNPJ de outro grupo da mesma Conta é recusada nas 7 tabelas pela FK composta', () => emTransacaoDesfeita(async tx => {
+  const base = await semearContaBase(tx, { prefixo: PREFIXO, nome: 'Alheio', cnpj: cnpjDeTeste() })
+  const outro = await semearGrupo(tx, base.contaId, { prefixo: PREFIXO, nome: 'Outro', cnpj: cnpjDeTeste() })
+  const cnpjDoOutro = await cnpjIdDoGrupo(tx, outro.grupoId)
+  for (const s of SEMEADORES) {
+    await recusado(tx, sp => s.inserir(sp, base.grupoId, cnpjDoOutro), { codigo: '23503', constraint: `${s.tabela}_cnpj_grupo_fkey` })
+  }
+}))
+
+const linhasDoGrupo = async (tx: Executor, tabela: string, grupoId: string) =>
+  Number(((await tx.execute(sql`select count(*)::int as n from ${sql.raw(tabela)} where grupo_id = ${grupoId}`)) as unknown as
+    { rows: { n: number }[] }).rows[0].n)
+
+test('excluir grupo sem loja, só com configuração, regra e A1: o delete passa e as 3 linhas somem', () => emTransacaoDesfeita(async tx => {
+  const contaId = await semearContaVazia(tx, { prefixo: PREFIXO, nome: 'Apagar' })
+  const grupoId = await idDoInsert(tx, sql`insert into grupos (nome, cnpj, conta_id) values (${nomeDeTeste(PREFIXO, 'Apagar')}, ${cnpjDeTeste()}, ${contaId}) returning id`)
+  const tabelas = ['notagateway_config', 'regras_fiscais_saida', 'certificados_digitais']
+  for (const s of SEMEADORES.filter(s => tabelas.includes(s.tabela))) await s.inserir(tx, grupoId)
+  for (const tabela of tabelas) assert.equal(await linhasDoGrupo(tx, tabela, grupoId), 1, tabela)
+  await tx.execute(sql`delete from grupos where id = ${grupoId}`)
+  for (const tabela of tabelas) assert.equal(await linhasDoGrupo(tx, tabela, grupoId), 0, tabela)
+}))
+
+test('excluir a linha de cnpjs_grupo que tem NF ligada é recusado pela FK da NF, e a NF continua', () => emTransacaoDesfeita(async tx => {
+  const base = await semearContaBase(tx, { prefixo: PREFIXO, nome: 'Com NF', cnpj: cnpjDeTeste() })
+  const segundo = await semearSegundoCnpj(tx, base.grupoId)
+  await tx.execute(sql`insert into notas_fiscais_saida (venda_numero, grupo_id, id_externo, ambiente, payload, cnpj_grupo_id)
+    values (1, ${base.grupoId}, ${`ce628-${randomUUID()}`}, 'Homologacao', '{}'::jsonb, ${segundo})`)
+  await recusado(tx, sp => sp.execute(sql`delete from cnpjs_grupo where id = ${segundo}`),
+    { codigo: '23503', constraint: 'notas_fiscais_saida_cnpj_grupo_fkey' })
+  assert.equal(await linhasDoGrupo(tx, 'notas_fiscais_saida', base.grupoId), 1)
+}))

@@ -49,6 +49,10 @@ export const semearLoja = (tx: Executor, grupoId: string, nome: string) =>
 export const cnpjIdDoGrupo = async (tx: Executor, grupoId: string) =>
   ((await tx.execute(sql`select id from cnpjs_grupo where grupo_id = ${grupoId}`)) as unknown as { rows: { id: string }[] }).rows[0].id
 
+/** 2º CNPJ do grupo (o 1º é o do cadastro). Não passa pelo cadastro: o espelho de `grupos` regravaria a linha do 1º. */
+export const semearSegundoCnpj = (tx: Executor, grupoId: string) =>
+  idDoInsert(tx, sql`insert into cnpjs_grupo (grupo_id, cnpj) values (${grupoId}, ${cnpjDeTeste()}) returning id`)
+
 /** O `Tx` do drizzle: serve de executor e abre savepoint. */
 export type ExecutorComSavepoint = Executor & { transaction(fn: (sp: Executor) => Promise<unknown>): Promise<unknown> }
 
