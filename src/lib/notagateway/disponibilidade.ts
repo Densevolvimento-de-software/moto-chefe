@@ -15,16 +15,14 @@ const AVISO_SEM_CONFIG = 'Emissão pelo MOVA não configurada neste grupo. Peça
 /**
  * Grupo sem configuração não emite pelo MOVA: some calado, exceto para o vendedor, que ouve que
  * falta pedir à administração (sem o aviso ele não tem o que fazer na tela). Grupo de outro CNPJ
- * (#552) continua com a opção, e a prévia diz o que falta. Credencial que não se lê é problema a
- * corrigir: vira aviso e bloqueia. Sem a variável do token, o aviso é a frase do servidor
- * (`RecusaUsuario`); de qualquer outro erro, o texto não vai à tela, porque pode trazer trecho da
- * credencial.
+ * (#552) continua com a opção, e a prévia diz o que falta. Falha ao ler a configuração bloqueia com
+ * aviso, mas a tela não a conserta: a frase é a mesma para qualquer papel. Sem a variável do token,
+ * o aviso é a frase do servidor (`RecusaUsuario`); de qualquer outro erro, o texto não vai à tela,
+ * porque pode trazer trecho da credencial.
  */
 export async function disponibilidadeDoGrupo(
   nomeGrupo: string,
   lerConfig: () => Promise<ConfigNotaGateway | null>,
-  /** Só quem configura a nota fiscal tem o item no menu; os outros pedem a quem tem. */
-  podeConfigurar: boolean,
   /** Vendedor com permissão: é quem ouve o aviso de que falta configurar. */
   ehVendedor: boolean,
   /** Grupo de entrada de outro CNPJ (#552): a opção aparece mesmo sem configuração. */
@@ -36,8 +34,8 @@ export async function disponibilidadeDoGrupo(
   } catch (e) {
     // Variável do token ausente é do servidor: salvar de novo na tela não resolve.
     if (e instanceof RecusaUsuario) return { ...SEM_EMISSAO, aviso: e.message }
-    const passo = podeConfigurar ? 'Salve de novo em Configuração → Notas Fiscais.' : 'Peça a um administrador para salvar de novo em Configuração → Notas Fiscais.'
-    return { ...SEM_EMISSAO, aviso: `Credencial da Nota Gateway de ${nomeGrupo} com problema. ${passo}` }
+    console.error('[disponibilidade-ng] Leitura da configuração falhou:', e instanceof Error ? e.name : 'erro')
+    return { ...SEM_EMISSAO, aviso: `Não deu para ler a configuração da Nota Gateway de ${nomeGrupo} agora. Tente de novo em instantes. Se continuar, avise a equipe do MOVA.` }
   }
   if (cfg) return { disponivel: true, ambiente: cfg.ambiente, aviso: null }
   return { disponivel: outroCnpj, ambiente: null, aviso: ehVendedor ? AVISO_SEM_CONFIG : null }
