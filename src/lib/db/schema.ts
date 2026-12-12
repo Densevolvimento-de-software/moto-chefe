@@ -515,9 +515,10 @@ export const mercadopagoConfig = pgTable('mercadopago_config', {
   titularDocumento:   text('titular_documento'),
 })
 
+// Token não é mais gravado: vem da variável NOTAGATEWAY_TOKEN (#628). A coluna segue só por causa do token antigo.
 export const notagatewayConfig = pgTable('notagateway_config', {
   grupoId:              uuid('grupo_id').primaryKey().references(() => grupos.id, { onDelete: 'cascade' }),
-  token:                text('token').notNull(),
+  token:                text('token'),
   empresaId:            text('empresa_id'),
   ambiente:             text('ambiente').notNull().default('Homologacao'),
   serieNfe:             text('serie_nfe').notNull().default('1'),
