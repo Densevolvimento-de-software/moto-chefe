@@ -1,6 +1,6 @@
 import { and, asc, count, eq, gte, inArray, lt, lte, notInArray, sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
-import { grupos, lojas, notagatewayConfig, notasFiscaisDevolucao, notasFiscaisSaida, notasFiscaisSaidaInutilizacoes } from '@/lib/db/schema'
+import { cnpjsGrupo, grupos, lojas, notagatewayConfig, notasFiscaisDevolucao, notasFiscaisSaida, notasFiscaisSaidaInutilizacoes } from '@/lib/db/schema'
 import { podeVerGrupo } from '@/lib/acesso-grupo'
 import { registrarAcaoSensivelSemFalhar } from '@/lib/log-acoes'
 import { semZerosAEsquerda } from '@/lib/texto'
@@ -14,6 +14,7 @@ import {
   STATUS_NAO_ENVIADA, STATUS_SEM_CONFIGURACAO, validarJustificativa,
 } from './inutilizacao'
 import { devolucoesDoCnpj } from './devolucao-banco'
+import { grupoDaMesmaConta } from './nf-viva'
 import { SEM_CNPJ_GRAVADO } from './emissor-da-nota'
 import { STATUS_MORTOS } from './status'
 
@@ -83,9 +84,13 @@ export async function contextoDeInutilizacao(
   // A NF de devolução é nota de entrada na mesma série do emitente: o número dela também ocupa (#706).
   const devolucoesComMesmoNumero = numeros.length === 0 ? [] : await devolucoesDoCnpj(tx, cnpjGrupoId, escopo.ambiente,
     inArray(sql`ltrim(${notasFiscaisDevolucao.numero}, '0')`, numeros))
-  const vivasDasVendas = vendas.length === 0 ? [] : await tx.select({
-    id: notasFiscaisSaida.id, vendaId: notasFiscaisSaida.vendaId, numero: notasFiscaisSaida.numero,
-  }).from(notasFiscaisSaida).where(and(doEscopo, inArray(notasFiscaisSaida.vendaId, vendas), notInArray(notasFiscaisSaida.status, STATUS_MORTOS)))
+  // A venda é uma só e as NFs dela podem estar em CNPJs diferentes: a outra NF viva é da Conta do grupo do CNPJ da nota,
+  // sem o CNPJ no where (#628, como ultimaNfDaVenda).
+  const [doCnpj] = vendas.length === 0 ? [] : await tx.select({ grupoId: cnpjsGrupo.grupoId }).from(cnpjsGrupo).where(eq(cnpjsGrupo.id, cnpjGrupoId)).limit(1)
+  const vivasDasVendas = !doCnpj ? [] : await tx.select({
+    id: notasFiscaisSaida.id, vendaId: notasFiscaisSaida.vendaId, numero: notasFiscaisSaida.numero, cnpjGrupoId: notasFiscaisSaida.cnpjGrupoId,
+  }).from(notasFiscaisSaida).where(and(inArray(notasFiscaisSaida.vendaId, vendas), eq(notasFiscaisSaida.ambiente, escopo.ambiente),
+    notInArray(notasFiscaisSaida.status, STATUS_MORTOS), grupoDaMesmaConta(notasFiscaisSaida.grupoId, doCnpj.grupoId)))
   // Pedido de faixa cobre vários números: traz o que cruza o intervalo das notas, e a regra pura escolhe.
   const pedidos = inteiros.length === 0 ? [] : await tx.select({
     situacao: notasFiscaisSaidaInutilizacoes.situacao, motivoStatus: notasFiscaisSaidaInutilizacoes.motivoStatus, serie: notasFiscaisSaidaInutilizacoes.serie,

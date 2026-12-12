@@ -105,9 +105,10 @@ export type Elegibilidade = { ok: true; serie: string; numero: number } | { ok: 
  * Só a recusada pela SEFAZ gasta número sem nota: a Descartada nunca chegou à NG
  * (o número vem da resposta dela). A denegada também chega como "Negada" e já
  * usou o número, como a 539. Recusada de venda ativa ainda vai ser reenviada com
- * o mesmo número, salvo se a venda já tem outra nota viva com número diferente.
+ * o mesmo número, salvo se a venda já tem outra nota viva noutro CNPJ (o número vale
+ * por CNPJ e série, MOC decisão 5) ou com número diferente.
  */
-export function elegivelParaInutilizar(nota: NotaParaInutilizar, outraNotaVivaDaVenda: { numero: string | null } | null): Elegibilidade {
+export function elegivelParaInutilizar(nota: NotaParaInutilizar, outraNotaVivaDaVenda: { numero: string | null; cnpjGrupoId: string | null } | null): Elegibilidade {
   if (!ehRecusada(nota.status)) return { ok: false, erro: 'Só se inutiliza o número de nota rejeitada pela SEFAZ.' }
   const numero = Number(nota.numero)
   if (!nota.serie?.trim() || !Number.isInteger(numero) || numero < 1) {
@@ -115,7 +116,10 @@ export function elegivelParaInutilizar(nota: NotaParaInutilizar, outraNotaVivaDa
   }
   if (ehDenegada(nota) || ehDuplicidade(nota)) return { ok: false, erro: 'O número desta nota já foi usado na SEFAZ e não pode ser inutilizado.' }
   // "0974" e "974" são o mesmo número; a série vai sem zeros à esquerda, como a SEFAZ compara.
-  const substituida = !!outraNotaVivaDaVenda && semZerosAEsquerda(outraNotaVivaDaVenda.numero) !== semZerosAEsquerda(nota.numero)
+  const outra = outraNotaVivaDaVenda
+  const substituida = outra !== null && (
+    (outra.cnpjGrupoId !== null && nota.cnpjGrupoId !== null && outra.cnpjGrupoId !== nota.cnpjGrupoId)
+    || semZerosAEsquerda(outra.numero) !== semZerosAEsquerda(nota.numero))
   if (nota.vendaId && !substituida) return { ok: false, erro: 'A venda desta nota continua ativa: corrija e reenvie a nota em vez de inutilizar o número.' }
   return { ok: true, serie: semZerosAEsquerda(nota.serie), numero }
 }
@@ -148,12 +152,12 @@ export function conflitosDaFaixa(
 
 /**
  * Tudo o que a decisão precisa, carregado uma vez (inutilizar.ts) para o pedido e para a
- * lista: a regra mora aqui, e o SQL só traz candidatos do mesmo CNPJ e ambiente.
+ * lista: a regra mora aqui, e o SQL só traz candidatos do mesmo CNPJ e ambiente (a outra NF viva da venda sai da Conta).
  */
 export type ContextoInutilizacao = {
   nota: NotaParaInutilizar & { id: string; ambiente: string }
-  /** Outra nota viva da mesma venda (reenvio que saiu com número novo). */
-  outraNotaVivaDaVenda: { numero: string | null } | null
+  /** Outra nota viva da mesma venda, na Conta (reenvio com número novo, ou nota de outro CNPJ da venda). */
+  outraNotaVivaDaVenda: { numero: string | null; cnpjGrupoId: string | null } | null
   /** Notas com o mesmo número, em qualquer série; a própria pode vir junto. */
   outrasNotas: NotaDoNumero[]
   /** Pedidos de inutilização do mesmo número, de qualquer nota e série. */

@@ -36,13 +36,22 @@ test('elegível: rejeitada de venda cancelada, com número e série', () => {
 })
 
 test('elegível: rejeitada de venda ativa que já saiu em outra nota, com outro número', () => {
-  assert.equal(elegivelParaInutilizar({ ...negada, vendaId: 'v1' }, { numero: '975' }).ok, true)
+  assert.equal(elegivelParaInutilizar({ ...negada, vendaId: 'v1' }, { numero: '975', cnpjGrupoId: 'cnpj-1' }).ok, true)
+})
+
+test('elegível: outra nota viva da venda noutro CNPJ substitui a recusada, mesmo com o mesmo número', () => {
+  assert.equal(elegivelParaInutilizar({ ...negada, vendaId: 'v1' }, { numero: '974', cnpjGrupoId: 'cnpj-2' }).ok, true)
 })
 
 test('não elegível: rejeitada de venda ativa, que ainda vai ser reenviada', () => {
   assert.equal(elegivelParaInutilizar({ ...negada, vendaId: 'v1' }, null).ok, false)
-  assert.equal(elegivelParaInutilizar({ ...negada, vendaId: 'v1' }, { numero: '974' }).ok, false)
-  assert.equal(elegivelParaInutilizar({ ...negada, vendaId: 'v1' }, { numero: '0974' }).ok, false)
+  assert.equal(elegivelParaInutilizar({ ...negada, vendaId: 'v1' }, { numero: '974', cnpjGrupoId: 'cnpj-1' }).ok, false)
+  assert.equal(elegivelParaInutilizar({ ...negada, vendaId: 'v1' }, { numero: '0974', cnpjGrupoId: 'cnpj-1' }).ok, false)
+})
+
+test('não elegível: outra nota viva da venda no mesmo CNPJ e com o mesmo número é o reenvio, e a frase manda corrigir', () => {
+  assert.deepEqual(elegivelParaInutilizar({ ...negada, vendaId: 'v1' }, { numero: '974', cnpjGrupoId: 'cnpj-1' }),
+    { ok: false, erro: 'A venda desta nota continua ativa: corrija e reenvie a nota em vez de inutilizar o número.' })
 })
 
 test('não elegível: sem número ou série gravados', () => {

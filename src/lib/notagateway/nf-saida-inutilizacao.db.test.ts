@@ -2,9 +2,10 @@
 // Como montar local: ver o cabeçalho de src/lib/pedido-venda.db.test.ts.
 import { after, before, mock, test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
 import { inspect } from 'node:util'
 import { sql } from 'drizzle-orm'
-import { cnpjIdDoGrupo, semearContaBase, semearSegundoCnpj, semearUsuario } from '@/test/semear-conta'
+import { cnpjDeTeste, cnpjIdDoGrupo, semearContaBase, semearGrupo, semearSegundoCnpj, semearUsuario } from '@/test/semear-conta'
 import { limiteDaRotina } from '@/lib/notagateway/inutilizacao'
 
 const url = process.env.TEST_DATABASE_URL
@@ -79,6 +80,30 @@ const semearNotaNegada = (tx: Tx, grupoId: string, vendaNumero: number, numero =
 
 const notasDaDecisao = (tx: Tx, ids: string[]) => linhas(tx, sql`select id, numero, serie, status, motivo_status as "motivoStatus", venda_id as "vendaId", cnpj_grupo_id as "cnpjGrupoId"
   from notas_fiscais_saida where id = any(${sql.param(ids)}::uuid[])`)
+
+/** Venda de verdade (moto, pedido e venda), no molde de nf-saida-correcao.db.test.ts: as NFs dela entram com venda_id. */
+async function semearVenda(tx: Tx, operador: { id: string; lojaId: string }) {
+  const chassi = randomUUID().replace(/-/g, '').slice(0, 17).toUpperCase()
+  const [modelo] = await linhas(tx, sql`insert into modelos (marca, modelo, categoria, potencia_w, motor, velocidade_max)
+    values ('M', ${`IN504 ${chassi}`}, 'autopropelido', '1000', 'hub', '32') returning id`)
+  const [moto] = await linhas(tx, sql`insert into motos (chassi, modelo_id, loja_id, cor, nota_fiscal_entrada, status, disponibilidade)
+    values (${chassi}, ${modelo.id}, ${operador.lojaId}, 'CINZA', '1', 'vendida', 'vendida') returning id`)
+  await linhas(tx, sql`insert into motos_fiscal (moto_id, emitente_cnpj, ncm, cest, x_prod) values (${moto.id}, 'X', '87116000', null, 'MOTO LITERAL')`)
+  const [pedido] = await linhas(tx, sql`insert into pedidos_venda (moto_id, loja_id, vendedor_id) values (${moto.id}, ${operador.lojaId}, ${operador.id}) returning id`)
+  const [venda] = await linhas(tx, sql`insert into vendas (pedido_venda_id, moto_id, loja_id, vendedor_id, efetivado_por, cliente_nome, cliente_cpf, cliente_celular, cliente_cidade, valor, forma_pagamento)
+    values (${pedido.id}, ${moto.id}, ${operador.lojaId}, ${operador.id}, ${operador.id}, 'Cliente', '529.982.247-25', '35999990000', 'Cidade Velha', 1000, 'pix') returning id, numero`)
+  return { id: venda.id as string, numero: venda.numero as number }
+}
+
+/** NF da venda. Sem `cnpjGrupoId`, o trigger põe o CNPJ só se o grupo tem 1 CNPJ; com 2, passe o CNPJ. */
+async function semearNotaDaVenda(tx: Tx, venda: { id: string; numero: number }, grupoId: string,
+  { status, numero, motivo = null, cnpjGrupoId = null }: { status: string; numero: string; motivo?: string | null; cnpjGrupoId?: string | null }) {
+  const [nota] = await linhas(tx, sql`insert into notas_fiscais_saida (venda_id, venda_numero, grupo_id, cnpj_grupo_id, id_externo, ambiente, status, motivo_status, numero, serie, payload)
+    values (${venda.id}, ${venda.numero}, ${grupoId}, ${cnpjGrupoId}, ${`in504-${randomUUID()}`}, 'Homologacao', ${status}, ${motivo}, ${numero}, '1', '{}'::jsonb) returning id`)
+  return nota.id as string
+}
+
+const FRASE_VENDA_ATIVA = 'A venda desta nota continua ativa: corrija e reenvie a nota em vez de inutilizar o número.'
 
 test('a Conta B não pede inutilização da nota da Conta A, e recebe a mesma frase do id inexistente (#504)', async () => {
   await emTransacaoDesfeita(async tx => {
@@ -232,6 +257,65 @@ test('NF sem CNPJ gravado num grupo de 2 CNPJs: recusa com a frase de nota sem C
     assert.deepEqual(await m.prepararInutilizacao(tx, a.socio, nota, JUSTIFICATIVA),
       { ok: false, erro: 'Esta nota está sem o CNPJ gravado. Avise a equipe do MOVA.' })
     assert.equal((await inutilizacoes(tx, nota)).length, 0)
+  })
+})
+
+test('NF recusada no CNPJ A e autorizada da mesma venda no CNPJ B: o pedido da recusada é gravado (#628)', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await semearConta(tx, 'A', cnpjDeTeste())
+    const venda = await semearVenda(tx, a.aux)
+    const recusada = await semearNotaDaVenda(tx, venda, a.grupoId, { status: 'Negada', numero: '16', motivo: '225 - Falha no schema' })
+    const cnpjB = await semearSegundoCnpj(tx, a.grupoId)
+    await semearNotaDaVenda(tx, venda, a.grupoId, { status: 'Autorizada', numero: '5', cnpjGrupoId: cnpjB })
+    assert.ok((await m.prepararInutilizacao(tx, a.socio, recusada, JUSTIFICATIVA)).ok)
+    assert.equal((await inutilizacoes(tx, recusada)).length, 1)
+  })
+})
+
+test('NF recusada nº 16 no CNPJ A e autorizada nº 16 da mesma venda no CNPJ B: o pedido da recusada é gravado, porque o número vale por CNPJ', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await semearConta(tx, 'A', cnpjDeTeste())
+    const venda = await semearVenda(tx, a.aux)
+    const recusada = await semearNotaDaVenda(tx, venda, a.grupoId, { status: 'Negada', numero: '16', motivo: '225 - Falha no schema' })
+    const cnpjB = await semearSegundoCnpj(tx, a.grupoId)
+    await semearNotaDaVenda(tx, venda, a.grupoId, { status: 'Autorizada', numero: '16', cnpjGrupoId: cnpjB })
+    assert.ok((await m.prepararInutilizacao(tx, a.socio, recusada, JUSTIFICATIVA)).ok)
+    assert.equal((await inutilizacoes(tx, recusada)).length, 1)
+  })
+})
+
+test('emissor trocado: NF recusada no grupo X e autorizada da mesma venda no grupo Y da mesma Conta: o pedido da recusada é gravado', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const x = await semearConta(tx, 'X', cnpjDeTeste())
+    const y = await semearGrupo(tx, x.socio.contaId, { prefixo: 'IN504', nome: 'Y', cnpj: cnpjDeTeste() })
+    const venda = await semearVenda(tx, x.aux)
+    const recusada = await semearNotaDaVenda(tx, venda, x.grupoId, { status: 'Negada', numero: '16', motivo: '225 - Falha no schema' })
+    await semearNotaDaVenda(tx, venda, y.grupoId, { status: 'Autorizada', numero: '5' })
+    assert.ok((await m.prepararInutilizacao(tx, x.socio, recusada, JUSTIFICATIVA)).ok)
+    assert.equal((await inutilizacoes(tx, recusada)).length, 1)
+  })
+})
+
+test('NF recusada e outra NF viva da venda com o mesmo número no mesmo CNPJ (o reenvio): a recusa manda corrigir e reenviar a nota', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await semearConta(tx, 'A', cnpjDeTeste())
+    const venda = await semearVenda(tx, a.aux)
+    const recusada = await semearNotaDaVenda(tx, venda, a.grupoId, { status: 'Negada', numero: '16', motivo: '225 - Falha no schema' })
+    await semearNotaDaVenda(tx, venda, a.grupoId, { status: 'Autorizada', numero: '16' })
+    assert.deepEqual(await m.prepararInutilizacao(tx, a.socio, recusada, JUSTIFICATIVA), { ok: false, erro: FRASE_VENDA_ATIVA })
+    assert.equal((await inutilizacoes(tx, recusada)).length, 0)
+  })
+})
+
+test('a única outra NF viva da venda é de grupo de outra Conta: não conta, e a recusa manda corrigir e reenviar a nota', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await semearConta(tx, 'A', cnpjDeTeste())
+    const b = await semearConta(tx, 'B', cnpjDeTeste())
+    const venda = await semearVenda(tx, a.aux)
+    const recusada = await semearNotaDaVenda(tx, venda, a.grupoId, { status: 'Negada', numero: '16', motivo: '225 - Falha no schema' })
+    await semearNotaDaVenda(tx, venda, b.grupoId, { status: 'Autorizada', numero: '5' })
+    assert.deepEqual(await m.prepararInutilizacao(tx, a.socio, recusada, JUSTIFICATIVA), { ok: false, erro: FRASE_VENDA_ATIVA })
+    assert.equal((await inutilizacoes(tx, recusada)).length, 0)
   })
 })
 
