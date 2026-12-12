@@ -1034,6 +1034,23 @@ test('consulta (clique) de linha já resolvida: devolve o gravado sem ir à NG',
 type RespostaDaNg = Awaited<ReturnType<Consultar>>
 
 /** NG trocada que responde por id externo (Error = NG fora); as chamadas ficam como na ngQueResponde. */
+test('consulta (clique) de linha pendente sem CNPJ gravado: devolve a frase de sem CNPJ e não vai à NG, mesmo com credencial', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await semearConta(tx, 'A', cnpjDeTeste())
+    const linha = await inutilizacaoComIdade(tx, a.grupoId, 0)
+    await tx.execute(sql`update notas_fiscais_saida_inutilizacoes set cnpj_grupo_id = null where id_externo = ${linha.idExterno}`)
+    const lida = await m.inutilizacaoPeloIdExterno(tx, linha.idExterno)
+    assert.ok(lida)
+    const ng = ngQueResponde(AUTORIZADA)
+    const credencial = async () => ({ cfg: { token: 't', empresaId: 'e', ambiente: 'Homologacao' as const } })
+
+    assert.deepEqual(await m.consultarResultadoDaLinha(lida, { exec: tx, config: credencial, consultar: ng.consultar, agora: () => AGORA }),
+      { ok: false, erro: 'Esta nota está sem o CNPJ gravado. Avise a equipe do MOVA.' })
+    assert.equal(ng.chamadas.length, 0)
+    assert.equal((await linha.linha()).situacao, 'pendente')
+  })
+})
+
 function ngPorId(respostas: Record<string, RespostaDaNg | Error>) {
   const ng = ngQueResponde(null)
   const consultar: Consultar = async (cfg, idExterno) => {
@@ -1131,6 +1148,25 @@ test('rotina: NG sem resposta no tempo limite, grupo sem credencial ou credencia
     for (const proibido of ['emp-', 'rotina67-', 'tok-cifrado', 'token-de-teste', 'sem resposta de']) {
       assert.ok(textos.every(texto => !texto.includes(proibido)), proibido)
     }
+  })
+})
+
+test('rotina: pendente vencida sem CNPJ gravado não vai à NG, mesmo com credencial, e conta como falha', async t => {
+  await emTransacaoDesfeita(async tx => {
+    await semPendenteVencidaDeFora(tx)
+    const a = await semearConta(tx, 'A', cnpjDeTeste())
+    const semCnpj = await inutilizacaoComIdade(tx, a.grupoId, 5 * HORA)
+    await tx.execute(sql`update notas_fiscais_saida_inutilizacoes set cnpj_grupo_id = null where id_externo = ${semCnpj.idExterno}`)
+    const ng = ngQueResponde(AUTORIZADA)
+    const credencial = async () => ({ cfg: { token: 't', empresaId: 'e', ambiente: 'Homologacao' as const } })
+    consoleDe(t)
+    const { resolverPendentesSemAviso } = await import('@/lib/notagateway/rotina-inutilizacao')
+
+    const resumo = await resolverPendentesSemAviso(AGORA, { exec: tx, config: credencial, consultar: ng.consultar, relogioMs: () => 0 })
+
+    assert.deepEqual(resumo, { consultadas: 1, resolvidas: 0, falhas: 1, adiadas: 0 })
+    assert.equal(ng.chamadas.length, 0)
+    assert.equal((await semCnpj.linha()).situacao, 'pendente')
   })
 })
 
@@ -1338,6 +1374,28 @@ test('aviso de NF do CNPJ B em grupo de 2 CNPJs: a consulta vai à NG com a empr
     assert.deepEqual(ng.chamadas, [{ empresaId: 'emp-B', idExterno: pedido.id_externo }])
     assert.equal((await inutilizacoes(tx, nota))[0].situacao, 'autorizada')
     assert.deepEqual(escrito(), linhasDoAviso('situação: autorizada'))
+  })
+})
+
+test('aviso de linha do CNPJ B com a credencial só do CNPJ A: 200, segue pendente e a NG não é chamada (S39)', async t => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await semearConta(tx, 'A', cnpjDeTeste())
+    const cnpjA = await cnpjIdDoGrupo(tx, a.grupoId)
+    const nota = await semearNotaNegada(tx, a.grupoId, 966030, '974')
+    const cnpjB = await semearSegundoCnpj(tx, a.grupoId)
+    await tx.execute(sql`update notas_fiscais_saida set cnpj_grupo_id = ${cnpjB} where id = ${nota}`)
+    // A credencial fica no CNPJ B só para o pedido ser aceito; depois volta para o A, e a linha do B fica sem credencial.
+    await tx.execute(sql`update notagateway_config set cnpj_grupo_id = ${cnpjB} where grupo_id = ${a.grupoId}`)
+    assert.ok((await m.prepararInutilizacao(tx, a.socio, nota, JUSTIFICATIVA)).ok)
+    const [pedido] = await inutilizacoes(tx, nota)
+    await tx.execute(sql`update notagateway_config set cnpj_grupo_id = ${cnpjA} where grupo_id = ${a.grupoId}`)
+    const ng = ngQueResponde(AUTORIZADA)
+    const escrito = consoleDe(t)
+
+    assert.equal((await receber(tx, avisoDe(pedido.id_externo), { consultar: ng.consultar })).status, 200)
+    assert.equal(ng.chamadas.length, 0)
+    assert.equal((await inutilizacoes(tx, nota))[0].situacao, 'pendente')
+    assert.deepEqual(escrito(), linhasDoAviso('ignorado: CNPJ sem credencial no ambiente da inutilização'))
   })
 })
 
