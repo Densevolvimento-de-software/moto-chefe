@@ -3,6 +3,7 @@ import type { db } from '@/lib/db'
 import { notasFiscaisSaida } from '@/lib/db/schema'
 import { motivoDoErro } from '@/lib/erro-motivo'
 import { registrarAcaoSensivel } from '@/lib/log-acoes'
+import { grupoDaMesmaConta } from '@/lib/notagateway/nf-viva'
 import { reenviaMesmoNumero } from '@/lib/notagateway/status'
 import { idExternoNfe, proximaTentativa } from '@/lib/notagateway/venda'
 import { RecusaUsuario } from '@/lib/resultado-action'
@@ -23,8 +24,8 @@ class ReenvioSemLog extends RecusaUsuario {
 /**
  * Id do próximo envio da venda (#347). A última tentativa recusada que não foi
  * denegada se reenvia com o mesmo id, e a Nota Gateway mantém o número da nota;
- * nos demais casos, id novo. Filtra pelo grupo: nota de outra Conta nunca vira
- * reenvio. Só reenvia a linha do CNPJ que emite agora (#628).
+ * nos demais casos, id novo. Conta as NF da venda dos grupos da Conta que emite: nota de outra Conta nunca
+ * vira reenvio nem entra no número (#536). Só reenvia a linha do CNPJ que emite agora (#628).
  */
 export async function escolherTentativa(
   tx: Executor,
@@ -32,8 +33,8 @@ export async function escolherTentativa(
 ): Promise<Tentativa & { tentativa: number }> {
   const notas = await tx.select({ id: notasFiscaisSaida.id, idExterno: notasFiscaisSaida.idExterno, status: notasFiscaisSaida.status, motivoStatus: notasFiscaisSaida.motivoStatus, cnpjGrupoId: notasFiscaisSaida.cnpjGrupoId })
     .from(notasFiscaisSaida)
-    .where(and(eq(notasFiscaisSaida.vendaId, venda.vendaId), eq(notasFiscaisSaida.grupoId, venda.grupoId)))
-  // id_externo é único no banco inteiro e não leva o CNPJ: o próximo número conta as NF do grupo, de qualquer CNPJ.
+    .where(and(eq(notasFiscaisSaida.vendaId, venda.vendaId), grupoDaMesmaConta(notasFiscaisSaida.grupoId, venda.grupoId)))
+  // id_externo é único no banco e não leva o grupo: a contagem fica na Conta, para o 2º grupo não repetir o número.
   const proxima = proximaTentativa(notas.map(n => n.idExterno), venda.numeroVenda, venda.ambiente)
   const ultima = proxima > 1 ? notas.find(n => n.idExterno === idExternoNfe(venda.numeroVenda, proxima - 1, venda.ambiente)) : undefined
   if (ultima && reenviaMesmoNumero(ultima) && ultima.cnpjGrupoId === venda.cnpjGrupoId) return { notaId: ultima.id, idExterno: ultima.idExterno, tentativa: proxima - 1 }

@@ -3,7 +3,7 @@
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
-import { cnpjIdDoGrupo, semearContaBase, semearSegundoCnpj, semearUsuario } from '@/test/semear-conta'
+import { cnpjDeTeste, cnpjIdDoGrupo, semearContaBase, semearGrupo, semearSegundoCnpj, semearUsuario } from '@/test/semear-conta'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -43,7 +43,7 @@ async function semearConta(tx: Tx, nome: string, cnpj: string) {
   const vendId = await semearUsuario(tx, base, { papel: 'vendedor', rotulo: 'vend' })
   const [modelo] = await linhas(tx, sql`insert into modelos (marca, modelo, categoria, potencia_w, motor, velocidade_max)
     values ('M', ${'RE347' + nome}, 'autopropelido', '1000', 'hub', '32') returning id`)
-  return { grupoId: base.grupoId, cnpjGrupoId: await cnpjIdDoGrupo(tx, base.grupoId), lojaId: base.lojaId, vendId, modeloId: modelo.id as string }
+  return { contaId: base.contaId, grupoId: base.grupoId, cnpjGrupoId: await cnpjIdDoGrupo(tx, base.grupoId), lojaId: base.lojaId, vendId, modeloId: modelo.id as string }
 }
 
 async function semearVenda(tx: Tx, c: Awaited<ReturnType<typeof semearConta>>, chassi: string) {
@@ -215,5 +215,16 @@ test('D-B: última recusada gravada no 1º CNPJ, com o 2º emitindo: não reusa 
     assert.equal(escolha.idExterno, `mova-${venda.numero}-2`)
     const ids = (await linhas(tx, sql`select id_externo from notas_fiscais_saida where venda_id = ${venda.id}`)).map(n => n.id_externo)
     assert.equal(ids.includes(escolha.idExterno), false)
+  })
+})
+
+test('colisão entre grupos da mesma Conta: a NF recusada no 1º grupo conta no id da escolha pelo 2º, sem repetir o número (#628 item 7)', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const c = await semearConta(tx, 'A', '00000000134713')
+    const venda = await semearVenda(tx, c, 'RE628C')
+    await semearNota(tx, venda, c.grupoId, 1, 'Negada', '225 - Falha')
+    const outro = await semearGrupo(tx, c.contaId, { prefixo: 'RE628', nome: 'A grupo 2', cnpj: cnpjDeTeste() })
+    const escolha = await escolherTentativa(tx, { vendaId: venda.id, grupoId: outro.grupoId, cnpjGrupoId: await cnpjIdDoGrupo(tx, outro.grupoId), numeroVenda: venda.numero, ambiente: 'Producao' })
+    assert.deepEqual(escolha, { notaId: null, idExterno: `mova-${venda.numero}-2`, tentativa: 2 })
   })
 })

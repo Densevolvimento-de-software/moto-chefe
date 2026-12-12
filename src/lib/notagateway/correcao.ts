@@ -4,6 +4,7 @@ import { motosFiscal, notasFiscaisSaida, vendas } from '@/lib/db/schema'
 import { normalizarCest } from '@/lib/nfe-fiscal'
 import { codigoRecusa, ehDenegada, reenviaMesmoNumero } from '@/lib/notagateway/status'
 import { grupoEmissorDaVenda } from '@/lib/notagateway/grupo-emissor'
+import { grupoDaMesmaConta } from '@/lib/notagateway/nf-viva'
 import { conferirCompradorDaVenda, gravarCompradorDaVenda, type CompradorVenda } from '@/lib/venda-comprador'
 import { vendaDoUsuarioParaNf } from '@/lib/venda-do-usuario'
 import { RecusaUsuario } from '@/lib/resultado-action'
@@ -38,10 +39,9 @@ export async function gravarCorrecaoDaNf(
   // Mesmo grupo da montagem da nota: o que comprou a moto, quando é o caso (#552).
   const emissor = venda && await grupoEmissorDaVenda(venda.motoId, venda.lojaId, tx)
   if (!venda || !emissor) throw new RecusaUsuario('Venda não encontrada')
-  const grupoId = emissor.grupoId
 
   const [ultima] = await tx.select({ status: notasFiscaisSaida.status, motivoStatus: notasFiscaisSaida.motivoStatus }).from(notasFiscaisSaida)
-    .where(and(eq(notasFiscaisSaida.vendaId, venda.id), eq(notasFiscaisSaida.grupoId, grupoId), eq(notasFiscaisSaida.ambiente, ambiente)))
+    .where(and(eq(notasFiscaisSaida.vendaId, venda.id), grupoDaMesmaConta(notasFiscaisSaida.grupoId, emissor.grupoId), eq(notasFiscaisSaida.ambiente, ambiente)))
     .orderBy(desc(notasFiscaisSaida.criadoEm)).limit(1)
   const codigo = ultima ? codigoRecusa(ultima.motivoStatus) : null
   if (ultima && ehDenegada(ultima) && (codigo === 302 || codigo === 303)) {
@@ -57,7 +57,7 @@ export async function gravarCorrecaoDaNf(
     return
   }
 
-  // A última NF da venda, de qualquer CNPJ: a correção grava o cadastro, e o próximo envio sai pelo CNPJ que emite (#628).
+  // A última NF da venda na Conta que emite, de qualquer CNPJ: a correção grava o cadastro, e o próximo envio sai pelo CNPJ que emite (#628).
   if (!ultima || !reenviaMesmoNumero(ultima) || correcao.ieComprador) throw new RecusaUsuario('A última nota desta venda não está recusada: não há o que corrigir')
 
   let ficha: { ncm: string; cest: string | null } | null = null
