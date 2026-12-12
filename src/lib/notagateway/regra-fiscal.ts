@@ -12,8 +12,13 @@ import { podeConfigurarFiscal } from '@/app/(dashboard)/vendas/papeis-nf-saida'
 
 type Executor = Pick<typeof db, 'select' | 'insert'>
 
+export const FRASE_REGRA_ESCOLHER_CNPJ = 'Este grupo tem mais de um CNPJ. Escolha o CNPJ da regra fiscal.'
+export const FRASE_REGRA_JA_TEM_OUTRO_CNPJ = 'Este grupo já tem a regra fiscal de outro CNPJ. Por enquanto, cada grupo guarda só uma.'
+
 export type RegraPayload = {
   grupoId: string
+  /** CNPJ do grupo que a regra serve. Sem ele, o grupo tem de ter um CNPJ só. */
+  cnpjGrupoId?: string
   naturezaOperacao: string
   cfopInterno: string
   cstIcmsInterno: string
