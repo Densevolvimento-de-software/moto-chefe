@@ -192,10 +192,14 @@ test('campos a mais no pedido não entram na regra gravada', async () => {
     const base = await semearContaBase(tx, { prefixo: 'RFISC7', nome: 'Extra', cnpj: cnpjDeTeste() })
     const cnpjA = await cnpjIdDoGrupo(tx, base.grupoId)
     const outra = await semearContaBase(tx, { prefixo: 'RFISC7', nome: 'ExtraY', cnpj: cnpjDeTeste() })
-    const pedidoComExtras = { ...regraDe(base.grupoId), contaId: outra.contaId, id: randomUUID() } as RegraPayload
+    const pedidoComExtras = { ...regraDe(base.grupoId), contaId: outra.contaId, id: randomUUID(), nfAnoRevisao: true } as RegraPayload
     const r = await mod.salvarRegraFiscal(admin, pedidoComExtras, tx)
     assert.deepEqual(r, { ok: true })
     assert.deepEqual(await linhaDaRegra(tx, base.grupoId), { cnpj_grupo_id: cnpjA, natureza_operacao: 'Venda' })
+    const colunas = (await tx.execute(sql`select nf_ano_revisao from regras_fiscais_saida where grupo_id = ${base.grupoId}`)) as unknown as {
+      rows: { nf_ano_revisao: boolean }[]
+    }
+    assert.deepEqual(colunas.rows, [{ nf_ano_revisao: false }])
   })
 })
 
