@@ -356,7 +356,7 @@ export const modeloApelidos = pgTable('modelo_apelidos', {
 }, t => [uniqueIndex('modelo_apelidos_conta_apelido_key').on(t.contaId, t.apelido)])
 
 // ─── notagateway_config (credencial da emissao propria, por grupo) ───────
-// Token cifrado como o certificado A1. empresaId vem do cadastro na API e e
+// empresaId vem do cadastro na API e e
 // usado em toda chamada seguinte. Ver src/lib/notagateway/.
 // ─── notas_fiscais_saida (NF-e própria emitida pela Nota Gateway) ───────────
 // Uma linha por tentativa (id externo). Homologação não fatura a venda; em
