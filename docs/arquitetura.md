@@ -74,7 +74,7 @@ fora. Roda no Fluid Compute da Vercel, na região `gru1` (`vercel.json`).
 
 | Serviço | Para quê | Direção | Credencial | Onde no código |
 |---|---|---|---|---|
-| Nota Gateway | Emitir NF-e de saída (homologação ou produção, por grupo) | app → serviço | por grupo, no banco, cifrada | `src/lib/notagateway/` |
+| Nota Gateway | Emitir NF-e de saída (homologação ou produção, por grupo) | app → serviço | token em env global (`NOTAGATEWAY_TOKEN`, conta única); `empresaId` por grupo, no banco | `src/lib/notagateway/` |
 | SEFAZ | Ler NF-e emitidas contra o CNPJ (notas recebidas), pelo botão da tela | app → SEFAZ, com certificado A1 | certificado A1 por grupo, cifrado | `src/lib/sefaz/` |
 | mcp.ai (Open Finance) | PIX recebidos, despesas, saldos e faturas das contas do grupo | app → serviço | endpoint por grupo, no banco, cifrado (fallback em env) | `src/lib/mcpai*.ts` |
 | mcp.ai (WhatsApp) | Avisos de venda e de pedidos da fábrica | app → serviço | **env global** (`MCPAI_WHATSAPP_URL`, `WHATSAPP_ALERTA_NUMERO`) | `src/lib/whatsapp/` |
@@ -84,9 +84,10 @@ fora. Roda no Fluid Compute da Vercel, na região `gru1` (`vercel.json`).
 | Bling | ERP antigo, ainda em convivência e a ser desligado | app → Bling (OAuth) | por grupo, no banco, sem cifra | `src/lib/bling.ts`, `/api/bling/*` |
 | Jarvis | Assistente que responde perguntas sobre o negócio consultando o MOVA | Jarvis → app | `JARVIS_API_TOKEN` | `/api/jarvis/*`, `src/lib/jarvis/` |
 
-Três integrações fogem do [ADR 0010](adr/0010-credencial-de-integracao-no-banco-cifrada.md)
+Quatro integrações fogem do [ADR 0010](adr/0010-credencial-de-integracao-no-banco-cifrada.md)
 (credencial por grupo, no banco, cifrada):
 - o WhatsApp usa env global;
+- o token da Nota Gateway é env global (`NOTAGATEWAY_TOKEN`, conta única da NG; ADR 0010, "Situação em 2026-12-12"); o `empresaId` segue por grupo, no banco;
 - o Kommo tem uma conexão só para todos os grupos;
 - Bling e fábrica não cifram.
 
