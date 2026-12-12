@@ -161,10 +161,9 @@ export async function registrarEntradaLote(formData: {
   }
 
   const { prontas, erros: naConferencia } = separarMotosDaEntrada(formData.motos, idsValidos)
-  // Moto de XML (#674) traz o destinatário da nota ou a ficha dela; planilha e manual não trazem nenhum dos dois.
-  // O grupo da loja sai daqui, no servidor, nunca do pedido.
-  const chassisComFicha = new Set((formData.fiscais ?? []).map(f => f.chassi.trim().toUpperCase()))
-  const deXml = prontas.filter(p => typeof p.moto.destinatarioCnpj === 'string' || chassisComFicha.has(p.chassi))
+  // Moto de XML (#674) é a que traz o campo do destinatário, vazio incluso. A ficha não conta: a planilha
+  // completada por XML chega com a ficha e sem o destinatário. O grupo da loja sai daqui, no servidor.
+  const deXml = prontas.filter(p => typeof p.moto.destinatarioCnpj === 'string')
   const foraDoGrupo = await motosForaDoGrupoDaLoja(db, loja.id, usuario, deXml.map(p => ({ chassi: p.chassi, destinatarioCnpj: p.moto.destinatarioCnpj })))
   const recusadas = new Set(foraDoGrupo.map(f => f.chassi))
   const doDestinatario = foraDoGrupo.map(f => fraseDaMotoForaDoGrupo(f.chassi, f.destinatarioCnpj))

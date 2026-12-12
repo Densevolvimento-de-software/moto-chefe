@@ -142,6 +142,14 @@ test('planilha, sem destinatário e sem ficha da nota: a moto entra como antes',
   assert.deepEqual(await motosGravadas([P + 'L6']), [{ chassi: P + 'L6', loja_id: semente.lojaA }])
 })
 
+test('planilha com a ficha do XML e sem destinatário: a moto entra como antes', async () => {
+  usuarioDaSessao = semente.socioA
+  const planilha = { chassi: P + 'L10', cor: 'CINZA', motor: '', modeloId: semente.modeloA, precoCompra: '6400', notaFiscal: NF }
+  const r = await lote([planilha])
+  assert.match(r.success ?? '', /^1 moto\(s\) inserida\(s\) com sucesso!/)
+  assert.deepEqual(await motosGravadas([P + 'L10']), [{ chassi: P + 'L10', loja_id: semente.lojaA }])
+})
+
 test('chassi que já é moto da Conta com destinatário de fora: mantém a frase de hoje, não a da nota', async () => {
   usuarioDaSessao = semente.socioA
   await lote([motoDeXml(P + 'L7', CNPJ_A)])
