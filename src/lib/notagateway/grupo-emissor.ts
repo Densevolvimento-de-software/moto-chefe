@@ -83,7 +83,7 @@ export async function grupoEmissorDaVenda(motoId: string, lojaIdDaVenda: string,
 export async function faltasParaEmitir(grupoId: string, cnpjGrupoId: string, exec: Executor = db): Promise<string[]> {
   const [r] = await linhas<{ empresa: boolean; a1: boolean }>(exec, sql`
     select
-      exists (select 1 from notagateway_config n where n.grupo_id = ${grupoId} and n.cnpj_grupo_id = ${cnpjGrupoId} and n.token <> '' and coalesce(n.empresa_id, '') <> '') as empresa,
+      exists (select 1 from notagateway_config n where n.grupo_id = ${grupoId} and n.cnpj_grupo_id = ${cnpjGrupoId} and coalesce(n.empresa_id, '') <> '') as empresa,
       exists (select 1 from certificados_digitais d where d.grupo_id = ${grupoId} and d.valido_ate > now()) as a1`)
   const faltas: string[] = []
   if (!r?.a1) faltas.push('sem certificado A1 válido')

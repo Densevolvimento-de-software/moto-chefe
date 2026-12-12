@@ -89,7 +89,7 @@ export async function contextoDeInutilizacao(
     lte(notasFiscaisSaidaInutilizacoes.numeroInicial, Math.max(...inteiros)), gte(notasFiscaisSaidaInutilizacoes.numeroFinal, Math.min(...inteiros)),
   ))
 
-  const [config] = await tx.select({ ambiente: notagatewayConfig.ambiente, token: notagatewayConfig.token, empresaId: notagatewayConfig.empresaId })
+  const [config] = await tx.select({ ambiente: notagatewayConfig.ambiente, empresaId: notagatewayConfig.empresaId })
     .from(notagatewayConfig).where(eq(notagatewayConfig.grupoId, escopo.grupoId)).limit(1)
   const ambienteDoGrupo = config && credencialCompleta(config) ? config.ambiente : null
 

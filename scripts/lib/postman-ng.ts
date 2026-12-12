@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import postgres from 'postgres'
 import { descreverAlvo, motivoRecusaForaDoStaging, rotuloAlvo } from './alvo-banco'
-import { decifrar } from '../../src/lib/cripto'
+import { tokenDaNotaGateway } from '../../src/lib/notagateway/token'
 import type { RegraSaida } from '../../src/lib/notagateway/payload'
 
 export type Regra = { [K in keyof RegraSaida]: RegraSaida[K] }
@@ -128,11 +128,11 @@ export async function lerCredencialHomologacao(grupo: string, registro: Registro
   if (recusa) throw new Error(recusa)
 
   const sql = postgres(databaseUrl, { max: 1, prepare: false, connect_timeout: 15 })
-  let cfg: { token: string; empresa_id: string | null; ambiente: string }
+  let cfg: { empresa_id: string | null; ambiente: string }
   let regra: Regra
   try {
-    const linhas = await sql<{ token: string; empresa_id: string | null; ambiente: string }[]>`
-      select c.token, c.empresa_id, c.ambiente
+    const linhas = await sql<{ empresa_id: string | null; ambiente: string }[]>`
+      select c.empresa_id, c.ambiente
       from notagateway_config c join grupos g on g.id = c.grupo_id
       where g.nome = ${grupo}`
     if (linhas.length !== 1) throw new Error(`Esperava 1 notagateway_config para "${grupo}", achei ${linhas.length}`)
@@ -157,8 +157,7 @@ export async function lerCredencialHomologacao(grupo: string, registro: Registro
   }
   if (cfg.ambiente !== 'Homologacao') throw new Error(`"${grupo}" está em ${cfg.ambiente}; este teste só roda em Homologacao`)
   if (!cfg.empresa_id) throw new Error(`"${grupo}" sem empresaId na Nota Gateway`)
-  const token = decifrar(cfg.token).toString('utf8')
-  if (!token) throw new Error('Token decifrado vazio')
+  const token = tokenDaNotaGateway()
   registro.segredos.push(token, cfg.empresa_id)
   return { token, empresaId: cfg.empresa_id, ambiente: cfg.ambiente, regra }
 }

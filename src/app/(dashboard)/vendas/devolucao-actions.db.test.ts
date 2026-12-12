@@ -15,6 +15,7 @@ if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) throw n
 // Pool do app com teto de espera por trava: a espera vira falha (lock_timeout), não teste pendurado (#720). A sessão que segura a trava usa a URL pura.
 process.env.DATABASE_URL = `${url}?options=-c%20lock_timeout%3D3000`
 process.env.CERT_MASTER_KEY = 'a'.repeat(64)
+process.env.NOTAGATEWAY_TOKEN = 'token-de-teste-nao-real'
 
 type Db = typeof import('@/lib/db')
 let db: Db['db']

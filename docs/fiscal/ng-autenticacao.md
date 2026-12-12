@@ -10,6 +10,7 @@
 
 ## Onde vive no MOVA
 
-- Header: `src/lib/notagateway/client.ts`, função `chamar` (`Authorization: Basic ${cfg.token}`), e `src/lib/notagateway/logo-ng.ts` (envio da logo). O token lido do banco também passa pela normalização (`configNotaGateway`).
-- Gravação do token (só admin_geral, cifrado): `salvarCredencial` em `src/lib/notagateway/credencial.ts`; normalização em `src/lib/token-colado.ts` (a mesma do Mercado Pago, #51).
-- Tela: `/admin/notas-fiscais` (`notas-fiscais-client.tsx`); o token nunca volta para a tela (`credencial-tela.ts`).
+- Header: `src/lib/notagateway/client.ts`, função `chamar` (`Authorization: Basic ${cfg.token}`), e `src/lib/notagateway/logo-ng.ts` (envio da logo). O token vem da variável `NOTAGATEWAY_TOKEN`, lida na chamada por `tokenDaNotaGateway` (`src/lib/notagateway/token.ts`) e normalizada em `src/lib/token-colado.ts` (a mesma do Mercado Pago, #51). Não é mais lido do banco (#628).
+- Sem a variável, a emissão recusa com a frase de configuração do servidor (não é falta de cadastro) e nada é gravado nem consultado.
+- Não há gravação do token: o admin_geral salva só o id da empresa (`salvarCredencial` em `src/lib/notagateway/credencial.ts`). A coluna `notagateway_config.token` fica anulável até o PR19.
+- Tela: `/admin/notas-fiscais` (`notas-fiscais-client.tsx`); não há campo de token, e `credencial-tela.ts` só diz se a empresa está cadastrada.

@@ -80,7 +80,8 @@ arquivo explicitamente: o `schema-diff.ts` como argumento obrigatório; `upload-
   Para conferir se uma variável existe, compare nome ou host, em booleano.
 - Compartilhar só pelo Bitwarden. Nunca por WhatsApp, e-mail ou print com o valor visível.
 - Credencial nova de integração vai para o banco, por grupo, cifrada com `cripto.ts`. Nunca env
-  var global (ver AGENTS.md, "Multi-grupo").
+  var global (ver AGENTS.md, "Multi-grupo"). Exceção: o token da API da Nota Gateway, conta única
+  (`NOTAGATEWAY_TOKEN`, ADR-0010 "Situação em 2026-12-12").
 - Alto poder (`CERT_MASTER_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `DATABASE_URL`): vazou, rotaciona
   no mesmo dia. `CERT_MASTER_KEY` não pode simplesmente ser trocada: tudo que foi cifrado com ela
   precisa ser recifrado antes.

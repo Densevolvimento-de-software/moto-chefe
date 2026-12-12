@@ -4,6 +4,7 @@ import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
 import { cnpjDeTeste, cnpjIdDoGrupo, nomeDeTeste, semearContaVazia, semearGrupo, semearLoja, semearSegundoCnpj } from '@/test/semear-conta'
+process.env.NOTAGATEWAY_TOKEN = 'token-de-teste-nao-real'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
