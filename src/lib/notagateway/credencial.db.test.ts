@@ -379,7 +379,7 @@ test('configNotaGatewayDoCnpj: config sem CNPJ gravado (grupo com 2 CNPJs no ins
   }), Desfazer)
 })
 
-// Grupo com 2 CNPJs (#628, PR4): a credencial serve a um CNPJ, o do pedido ou o único do grupo.
+// Grupo com 2 CNPJs (#628): a credencial serve a um CNPJ, o do pedido ou o único do grupo.
 const EMPRESA_DO_CNPJ_A = 'empresa-cnpj-a'
 const EMPRESA_DO_CNPJ_B = 'empresa-cnpj-b'
 
@@ -436,7 +436,7 @@ test('grupo com 2 CNPJs: o 2º CNPJ grava a linha com o id dele, com a empresa c
   }), Desfazer)
 })
 
-test('admin_geral com CNPJ de outro grupo, de outra Conta: "CNPJ não encontrado neste grupo.", sem mexer na linha de lá', async () => {
+test('admin_geral com CNPJ de outra Conta: "CNPJ não encontrado neste grupo.", sem mexer na linha de lá', async () => {
   await assert.rejects(db.transaction(async tx => {
     const c = await cenario(tx)
     await tx.execute(sql`insert into notagateway_config (grupo_id, token, empresa_id, ambiente) values (${c.grupoB}, 'cifrado-b', ${EMPRESA_DO_CNPJ_B}, 'Homologacao')`)

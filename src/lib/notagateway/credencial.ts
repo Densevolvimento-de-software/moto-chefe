@@ -10,9 +10,10 @@ import { tokenDaNotaGateway } from './token'
 
 /**
  * Credencial da Nota Gateway de um CNPJ do grupo (#446; por CNPJ desde o #628). Só o admin_geral
- * grava: a empresa define de qual CNPJ sai a nota e o ambiente decide se ela vale. O sócio segue com as regras fiscais e a logo
- * do DANFE, mas vê a credencial só para leitura. O token não é gravado aqui: vem da variável
- * NOTAGATEWAY_TOKEN (#628). empresaId é só de escrita: nunca volta para a tela.
+ * grava: a empresa define de qual CNPJ sai a nota e o ambiente decide se ela vale. O sócio segue
+ * com as regras fiscais e a logo do DANFE, mas vê a credencial só para leitura. O token não é
+ * gravado aqui: vem da variável NOTAGATEWAY_TOKEN (#628). empresaId é só de escrita: nunca volta
+ * para a tela.
  */
 
 type Executor = Pick<typeof db, 'select' | 'update' | 'insert'>
@@ -67,7 +68,7 @@ export async function salvarCredencial(
     .from(notagatewayConfig)
     .where(eq(notagatewayConfig.grupoId, data.grupoId))
     .limit(1)
-  // Uma linha por grupo até o PR15: a de outro CNPJ não é trocada em silêncio.
+  // Até a chave por CNPJ (#628), a linha é uma por grupo: a de outro CNPJ não é trocada em silêncio.
   if (atual?.cnpjGrupoId && atual.cnpjGrupoId !== alvo.id) return { ok: false, erro: FRASE_CNPJ_JA_TEM_CREDENCIAL }
   const empresaId = data.empresaId.trim()
   if (!atual && !empresaId) return { ok: false, erro: 'Informe o id da empresa na Nota Gateway para configurar este grupo.' }
