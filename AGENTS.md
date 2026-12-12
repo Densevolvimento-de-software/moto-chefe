@@ -56,7 +56,23 @@ de qualquer coisa (passo a passo em `docs/infra/segredos.md`).
 
 ## Antes do código: issue, spec e protótipo
 
-Toda mudança nasce de issue e de um plano aprovado antes do código. Além disso:
+Toda mudança nasce de issue e de um plano escrito antes do código. A regra geral exige
+aprovação do plano antes de implementar.
+
+**Exceção para o Jarvis:** a atribuição de uma issue triada autoriza a implementação sem
+uma segunda aprovação do plano somente quando o escopo e os critérios de aceite estão
+fechados, não há decisão pendente nem trabalho duplicado em andamento, e risco, impacto
+e alcance da mudança são todos baixos ou médios. O Jarvis registra o plano e o reuso,
+trabalha em uma worktree e branch próprias e segue os requisitos de spec, protótipo e testes
+abaixo. Menção no Slack, atribuição ou label isolada não tornam uma issue apta.
+
+Se faltar contexto ou se risco, impacto ou alcance forem altos, o Jarvis sinaliza o motivo
+ao Luis e espera a decisão dele antes da etapa crítica. Na entrega, abre uma PR pequena
+com `Refs #N`, registra o que validou e o que ficou sem teste e pede revisão ao Luis.
+O Jarvis não faz push direto em `dev` ou `main`, merge, release ou deploy, não opera em
+produção e não fecha a issue na entrega da PR.
+
+Os demais requisitos continuam valendo para todos:
 
 - **Spec** (`/to-spec` gera a issue-mãe; `/to-tickets` quebra em uma issue por PR) quando
   qualquer um destes vale:
