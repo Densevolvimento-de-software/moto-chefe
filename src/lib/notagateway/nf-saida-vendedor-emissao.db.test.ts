@@ -2,7 +2,7 @@ import { after, afterEach, before, beforeEach, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { type Base, cnpjDeTeste, cnpjIdDoGrupo, semearContaBase, semearGrupo, semearLoja, semearSegundoCnpj, semearUsuario } from '@/test/semear-conta'
+import { type Base, cnpjDeTeste, cnpjDoId, cnpjIdDoGrupo, semearContaBase, semearGrupo, semearLoja, semearSegundoCnpj, semearUsuario } from '@/test/semear-conta'
 import { formatarCpfCnpj } from '@/lib/documento'
 import { lerLinhaDoUsuario } from '@/test/sessao'
 import { desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
@@ -1728,7 +1728,7 @@ test('S12: moto de B sem config e loja de A com config: a recusa diz o CNPJ de B
   const f = await cenario()
   await ligarChave(f.grupoId)
   const cnpjB = await motoDoSegundoCnpj(f)
-  const [{ cnpj }] = await execRows(sql`select cnpj from cnpjs_grupo where id = ${cnpjB}`)
+  const cnpj = await cnpjDoId(db, cnpjB)
   logado(f.operadorId)
   const rede = network()
   const erro = erroDe(await emitir(f.motoId))

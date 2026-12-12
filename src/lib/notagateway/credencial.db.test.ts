@@ -3,7 +3,7 @@
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
-import { cnpjDeTeste, cnpjIdDoGrupo, semearGrupo, semearSegundoCnpj } from '@/test/semear-conta'
+import { cnpjDeTeste, cnpjDoId, cnpjIdDoGrupo, semearGrupo, semearSegundoCnpj } from '@/test/semear-conta'
 import type { CredencialPayload } from '@/lib/notagateway/credencial'
 
 const url = process.env.TEST_DATABASE_URL
@@ -390,11 +390,6 @@ async function linhaDaConfig(tx: Tx, grupoId: string) {
   return r.rows[0] ?? null
 }
 
-async function cnpjDaLinha(tx: Tx, cnpjGrupoId: string) {
-  const r = (await tx.execute(sql`select cnpj from cnpjs_grupo where id = ${cnpjGrupoId}`)) as unknown as { rows: { cnpj: string }[] }
-  return r.rows[0].cnpj
-}
-
 test('grupo com 2 CNPJs, pedido sem o CNPJ: recusa "Escolha o CNPJ", sem gravar e sem consultar a NG', async () => {
   await assert.rejects(db.transaction(async tx => {
     const c = await cenario(tx)
@@ -428,7 +423,7 @@ test('grupo com 2 CNPJs: o 2º CNPJ grava a linha com o id dele, com a empresa c
   await assert.rejects(db.transaction(async tx => {
     const c = await cenario(tx)
     const cnpjB = await semearSegundoCnpj(tx, c.grupo)
-    const ng = ngFalsa({ [EMPRESA_DO_CNPJ_B]: await cnpjDaLinha(tx, cnpjB) })
+    const ng = ngFalsa({ [EMPRESA_DO_CNPJ_B]: await cnpjDoId(tx, cnpjB) })
     const r = await salvarCredencial(c.geral, { ...payload(c.grupo), empresaId: EMPRESA_DO_CNPJ_B, cnpjGrupoId: cnpjB }, ng.deps, tx)
     assert.deepEqual(r, { ok: true })
     assert.deepEqual(await linhaDaConfig(tx, c.grupo), { empresa_id: EMPRESA_DO_CNPJ_B, ambiente: 'Producao', cnpj_grupo_id: cnpjB })

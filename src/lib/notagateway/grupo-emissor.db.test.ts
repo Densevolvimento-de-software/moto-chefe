@@ -3,7 +3,7 @@
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
-import { cnpjDeTeste, cnpjIdDoGrupo, nomeDeTeste, semearContaVazia, semearGrupo, semearLoja, semearSegundoCnpj } from '@/test/semear-conta'
+import { cnpjDeTeste, cnpjDoId, cnpjIdDoGrupo, nomeDeTeste, semearContaVazia, semearGrupo, semearLoja, semearSegundoCnpj } from '@/test/semear-conta'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -34,8 +34,6 @@ async function emTransacaoDesfeita(fn: (tx: Tx) => Promise<void>) {
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const linhas = async (tx: Tx, q: ReturnType<typeof sql>) => ((await tx.execute(q)) as unknown as { rows: any[] }).rows
-
-const cnpjDoId = async (tx: Tx, id: string) => (await linhas(tx, sql`select cnpj from cnpjs_grupo where id = ${id}`))[0].cnpj as string
 
 async function semearConta(tx: Tx, nome: string, ligada: boolean) {
   const contaId = await semearContaVazia(tx, { prefixo: 'GE552', nome })
