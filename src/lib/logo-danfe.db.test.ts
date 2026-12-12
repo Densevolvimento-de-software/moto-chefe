@@ -18,11 +18,13 @@ let db: Db['db']
 let enviarLogoDanfe: Logo['enviarLogoDanfe']
 let previaLogoDanfe: Logo['previaLogoDanfe']
 let gruposParaLogo: Logo['gruposParaLogo']
+let configNotaGateway: typeof import('@/lib/notagateway/client')['configNotaGateway']
 let png: Buffer
 
 before(async () => {
   ;({ db } = await import('@/lib/db'))
   ;({ enviarLogoDanfe, gruposParaLogo, previaLogoDanfe } = await import('@/lib/logo-danfe'))
+  ;({ configNotaGateway } = await import('@/lib/notagateway/client'))
   const sharp = (await import('sharp')).default
   const desenho = await sharp({ create: { width: 100, height: 100, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 1 } } }).png().toBuffer()
   png = await sharp({ create: { width: 300, height: 300, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
@@ -203,6 +205,26 @@ test('falha ao ler a credencial da NG vira frase fixa, sem lançar', async () =>
     const c = await cenario(tx)
     const d = dependencias(tx, { configFalha: true })
     assert.deepEqual(await enviarLogoDanfe(c.socioA, c.grupoA, png, '', d.deps, tx), { ok: false, erro: 'Não deu para ler o cadastro da empresa na Nota Gateway agora. Tente de novo em alguns minutos.' })
+    throw new Desfazer()
+  }), Desfazer)
+})
+
+test('sem NOTAGATEWAY_TOKEN, a logo recebe a frase do servidor (não a de falha ao ler) e nada vai à NG nem ao Storage', async () => {
+  await assert.rejects(db.transaction(async tx => {
+    const c = await cenario(tx)
+    const d = dependencias(tx)
+    const antes = process.env.NOTAGATEWAY_TOKEN
+    delete process.env.NOTAGATEWAY_TOKEN
+    let r: Awaited<ReturnType<typeof enviarLogoDanfe>>
+    try {
+      r = await enviarLogoDanfe(c.socioA, c.grupoA, png, '', { ...d.deps, configNg: g => configNotaGateway(g, tx) }, tx)
+    } finally {
+      process.env.NOTAGATEWAY_TOKEN = antes
+    }
+    assert.deepEqual(r, { ok: false, erro: 'Não deu para falar com a Nota Gateway agora: a configuração do servidor está incompleta. Avise a equipe do MOVA.' })
+    assert.deepEqual(d.consultas, [])
+    assert.deepEqual(d.ng, [])
+    assert.deepEqual(d.storage, [])
     throw new Desfazer()
   }), Desfazer)
 })
