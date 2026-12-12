@@ -1769,7 +1769,7 @@ test('S15: a prévia e a transmissão da moto de B sem config recebem a mesma fr
   assert.equal(transmissao, previa)
 })
 
-test('S06 e S16: moto de B vendida na loja de A, com só a config de B pronta: sai pela empresa de B e a NF grava o CNPJ de B', async () => {
+test('S06 e S16: moto de B vendida na loja de A, com só a config e a regra de B prontas: sai pela empresa de B e a NF grava o CNPJ de B', async () => {
   const f = await cenario()
   await ligarChave(f.grupoId)
   const cnpjB = await motoDoSegundoCnpj(f)
