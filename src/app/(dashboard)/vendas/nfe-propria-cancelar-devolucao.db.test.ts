@@ -489,7 +489,7 @@ test('grupo sem configuração da NG: a frase de configuração aparece e a NG n
   user = conta.user
   const ng = redeNg()
   const res = await actions.cancelarNfePropriaAction(f.notaId, 'venda desfeita')
-  assert.match(res.ok ? '' : res.error, /^Emissão pelo MOVA não configurada para este grupo\. /)
+  assert.match(res.ok ? '' : res.error, /^Esta NF é do CNPJ \d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}, que está sem empresa na Nota Gateway\. /)
   assert.deepEqual(ng.chamadas, [])
 })
 
@@ -568,7 +568,7 @@ test('NF de B com a config de A na linha: cancelar recusa com a frase de configu
   user = conta.user
   const ng = redeNg()
   const res = await actions.cancelarNfePropriaAction(f.notaId, 'venda desfeita')
-  assert.match(res.ok ? '' : res.error, /^Emissão pelo MOVA não configurada para este grupo\. /)
+  assert.match(res.ok ? '' : res.error, /^Esta NF é do CNPJ \d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}, que está sem empresa na Nota Gateway\. /)
   assert.deepEqual(await motivoGravado(f.notaId), [{ cancelamento_motivo: null, status: 'Autorizada' }])
   assert.deepEqual(ng.chamadas, [])
 })

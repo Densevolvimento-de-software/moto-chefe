@@ -838,7 +838,7 @@ test('NF de B com a config só do 1º CNPJ (A): a devolução recusa com a frase
   await originalNoSegundoCnpj(f)
   logado(f.admId)
   const r = rede(f)
-  assert.match(erroDe(await devolver(f.notaId)), /^Emissão pelo MOVA não configurada para este grupo\. /)
+  assert.match(erroDe(await devolver(f.notaId)), /^Esta NF é do CNPJ \d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}, que está sem empresa na Nota Gateway\. /)
   assert.equal(r.posts.length, 0)
   assert.equal((await linhasDaNota(f.notaId)).length, 0)
 })
@@ -893,7 +893,7 @@ test('consultar devolução de B com a config só de A: recusa com a frase de co
   const f = await cenario()
   const { id, r } = await devolucaoDeBComConfigSoDeA(f)
   const gets = r.gets.length
-  assert.match(erroDe(await actions.consultarDevolucaoAction(id)), /^Emissão pelo MOVA não configurada para este grupo\. /)
+  assert.match(erroDe(await actions.consultarDevolucaoAction(id)), /^Esta NF é do CNPJ \d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}, que está sem empresa na Nota Gateway\. /)
   assert.equal(r.gets.length, gets, 'nenhuma consulta saiu para a Nota Gateway')
 })
 
@@ -902,7 +902,7 @@ test('descartar devolução de B com a config só de A: recusa com a frase de co
   const { id, r } = await devolucaoDeBComConfigSoDeA(f)
   await db.execute(sql`update notas_fiscais_devolucao set atualizado_em = now() - interval '20 minutes' where id = ${id}`)
   const gets = r.gets.length
-  assert.match(erroDe(await actions.descartarDevolucaoAction(id)), /^Emissão pelo MOVA não configurada para este grupo\. /)
+  assert.match(erroDe(await actions.descartarDevolucaoAction(id)), /^Esta NF é do CNPJ \d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}, que está sem empresa na Nota Gateway\. /)
   assert.equal(r.gets.length, gets, 'nenhuma consulta saiu para a Nota Gateway')
   assert.equal((await linhasDaNota(f.notaId))[0].status, 'Enviando', 'a linha não foi descartada')
 })

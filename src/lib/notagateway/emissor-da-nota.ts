@@ -1,7 +1,10 @@
 import type { ConfigNotaGateway } from '@/lib/notagateway/client'
+import { fraseNotaSemEmpresa, type CnpjEmissor } from '@/lib/notagateway/frase-emissao'
 import { RecusaUsuario } from '@/lib/resultado-action'
 
 type ConfigDoCnpj = (cnpjGrupoId: string) => Promise<ConfigNotaGateway | null>
+/** Número e razão do CNPJ da nota. Só é chamada quando a config falta, para nomear o CNPJ na recusa. */
+type LeCnpj = (cnpjGrupoId: string) => Promise<CnpjEmissor | null>
 
 /** Sem CNPJ gravado não há empresa na NG para consultar ou cancelar a nota; a config do grupo não serve de reserva. */
 export const SEM_CNPJ_GRAVADO = 'Esta nota está sem o CNPJ gravado. Avise a equipe do MOVA.'
@@ -17,8 +20,12 @@ async function configDoCnpjDaNota(cnpjGrupoId: string | null, configDoCnpj: Conf
  * Config do CNPJ em que a nota foi gravada (#628). Nota já gravada se lê por ela, e não pela config do grupo:
  * a config do grupo pode ser de outro CNPJ.
  */
-export function configDaNotaPorCnpj(cnpjGrupoId: string | null, configDoCnpj: ConfigDoCnpj, complemento: string): Promise<ConfigNotaGateway> {
-  return configDoCnpjDaNota(cnpjGrupoId, configDoCnpj, `Emissão pelo MOVA não configurada para este grupo. ${complemento}`)
+export async function configDaNotaPorCnpj(cnpjGrupoId: string | null, configDoCnpj: ConfigDoCnpj, complemento: string, lerCnpj: LeCnpj): Promise<ConfigNotaGateway> {
+  if (!cnpjGrupoId) throw new RecusaUsuario(SEM_CNPJ_GRAVADO)
+  const cfg = await configDoCnpj(cnpjGrupoId)
+  if (cfg) return cfg
+  const cnpj = await lerCnpj(cnpjGrupoId)
+  throw new RecusaUsuario(cnpj ? fraseNotaSemEmpresa(cnpj, complemento) : `O CNPJ desta NF está sem empresa na Nota Gateway. ${complemento}.`)
 }
 
 /**
