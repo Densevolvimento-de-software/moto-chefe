@@ -394,3 +394,22 @@ test('colisão entre grupos da mesma Conta: a devolução do 1º grupo conta no 
     assert.equal(escolha.idExterno, `mova-dev-${venda.numero}-2`)
   })
 })
+
+test('devolução de grupo da Conta B com o mesmo número não muda o próximo id da Conta A (#628)', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await semearParaDevolver(tx, 'BA', cnpjDeTeste(), 'NFDEVBDA')
+    const b = await semearConta(tx, 'BB', cnpjDeTeste())
+    const vendaB = await semearVenda(tx, b, 'NFDEVBDB')
+    const notaB = await semearNota(tx, vendaB, b.grupoId, 'NFDEV-ORIG-BDB', 'Autorizada')
+    const escolher = () => bd.escolherDevolucao(tx, { grupoId: a.conta.grupoId, vendaNumero: a.venda.numero, ambiente: 'Producao', notaOriginalId: a.nota })
+
+    const antes = await escolher()
+    assert.equal(antes.idExterno, `mova-dev-${a.venda.numero}-1`)
+    // Devolução da Conta B com o número da venda da A: o id é único no banco, e o histórico da A não pode vê-la.
+    await inserirDevolucao(tx, {
+      notaId: notaB, grupoId: b.grupoId, vendaId: null, vendaNumero: a.venda.numero,
+      idExterno: `mova-dev-${a.venda.numero}-1`, ambiente: 'Producao', status: 'Autorizada',
+    })
+    assert.deepEqual(await escolher(), antes)
+  })
+})

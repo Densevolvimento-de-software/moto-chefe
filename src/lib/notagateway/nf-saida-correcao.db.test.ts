@@ -3,7 +3,7 @@
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
-import { cnpjIdDoGrupo, nomeDeTeste, semearContaBase, semearGrupo, semearLoja, semearSegundoCnpj, semearUsuario } from '@/test/semear-conta'
+import { cnpjDeTeste, cnpjIdDoGrupo, nomeDeTeste, semearContaBase, semearGrupo, semearLoja, semearSegundoCnpj, semearUsuario } from '@/test/semear-conta'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -402,5 +402,20 @@ test('NF recusada de A com a moto que emite pelo 2º CNPJ (B): a correção grav
     await linhas(tx, sql`update motos set cnpj_entrada_id = ${cnpjB} where id = ${venda.motoId}`)
     await gravarCorrecaoDaNf(tx, a.usuario, venda.motoId, 'Producao', CORRECAO)
     assert.deepEqual(await corrigida(tx, venda), GRAVADA)
+  })
+})
+
+test('NF recusada, mais nova, de grupo da Conta B não vira a última da venda: a correção da Conta A recusa e o cadastro fica (#628)', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await semearConta(tx, 'A', cnpjDeTeste())
+    const b = await semearConta(tx, 'B', cnpjDeTeste())
+    const venda = await semearVenda(tx, a, 'CO628OB', 'Autorizada')
+    // criado_em explícito: no mesmo tx, o default now() empataria as duas NFs.
+    await tx.execute(sql`update notas_fiscais_saida set criado_em = '2026-12-01T10:00:00Z' where venda_id = ${venda.id}`)
+    await tx.execute(sql`insert into notas_fiscais_saida (venda_id, venda_numero, grupo_id, id_externo, ambiente, status, motivo_status, payload, criado_em)
+      values (${venda.id}, ${venda.numero}, ${b.grupoId}, ${`mova-${venda.numero}-2`}, 'Producao', 'Negada', '237 - Rejeição: CPF do destinatário inválido', '{}'::jsonb, '2026-12-01T10:05:00Z')`)
+    await assert.rejects(gravarCorrecaoDaNf(tx, a.usuario, venda.motoId, 'Producao', CORRECAO),
+      { message: 'A última nota desta venda não está recusada: não há o que corrigir' })
+    assert.deepEqual(await corrigida(tx, venda), INTACTA)
   })
 })
