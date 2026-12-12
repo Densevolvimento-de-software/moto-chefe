@@ -136,7 +136,7 @@ test('loja de outra Conta na URL sai igual à impressão sem loja, sem nome nem 
   assert.ok(!deOutraConta.includes(c.b.nome) && !deOutraConta.includes('7.777') && !deOutraConta.includes('7777'))
 })
 
-test('admin_socio com o módulo DRE bloqueado para ele: a impressão recusa, como a tela', async () => {
+test('admin_socio com o módulo DRE bloqueado para ele: a impressão recusa e manda para o dashboard', async () => {
   const c = await cenario()
   usuario = sessao(c.socioA, c.a, 'admin_socio', null, { modulosBloqueados: ['dre'] })
   grupoAtivoCookie = undefined
@@ -145,7 +145,7 @@ test('admin_socio com o módulo DRE bloqueado para ele: a impressão recusa, com
   assert.equal(resposta.destino, '/dashboard')
 })
 
-test('aux_adm com o módulo DRE liberado para ele: a impressão abre, como a tela', async () => {
+test('aux_adm com o módulo DRE liberado para ele: a impressão abre', async () => {
   const c = await cenario()
   usuario = sessao(c.auxA, c.a, 'aux_adm', c.a.lojaId, { modulosExtras: ['dre'] })
   const html = await abrir({ mes: '2026-10' })
