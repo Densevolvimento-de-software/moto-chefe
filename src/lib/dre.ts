@@ -250,3 +250,8 @@ export function dreResumido(linhas: LinhaDre[]) {
     .filter(l => l.nivel === 0 && l.tipo !== 'memo')
     .map(l => ({ chave: l.chave, rotulo: ROTULO_NO_RESUMO[l.chave] ?? l.rotulo, deducao: l.tipo === 'deducao', valor: l.valor }))
 }
+
+/** Com Todas as lojas, a última coluna é o TOTAL e vai destacada. Com uma loja escolhida, não há TOTAL para destacar. */
+export function destacarUltima(lojaId: string | null): boolean {
+  return lojaId === null
+}

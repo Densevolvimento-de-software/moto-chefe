@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   montarDre, somarEntradas, grupoOuOutras, rotuloGrupo,
-  GRUPOS_DRE, ENTRADA_VAZIA, deducoesDoFinanceiro, dreResumido, montarMatriz, receitaLiquidaDe, taxasDaReceita, type EntradaDre,
+  GRUPOS_DRE, ENTRADA_VAZIA, deducoesDoFinanceiro, dreResumido, montarMatriz, receitaLiquidaDe, taxasDaReceita, destacarUltima, type EntradaDre,
 } from './dre'
 
 const valor = (linhas: ReturnType<typeof montarDre>, chave: string) =>
@@ -221,4 +221,10 @@ test('receita líquida do DRE pela mesma conta: bruto − cartão − tarifa −
   const linhas = montarDre({ ...BASE, receitaMotos: 1_000, receitaServicos: 0, receitaPecas: 0, taxasCartao: 30, tarifaPix: 2, custoPix: 1.5 })
   assert.equal(valor(linhas, 'receita_liquida'), receitaLiquidaDe(1_000, { taxasCartao: 30, tarifaPix: 2, custoPix: 1.5 }))
   assert.equal(receitaLiquidaDe(1_000, { taxasCartao: 30, tarifaPix: 2, custoPix: 1.5 }), 966.5)
+})
+
+// #705: no Por loja, a última coluna é o TOTAL com Todas as lojas e se destaca; com uma loja, é a dela e não se destaca.
+test('Por loja: com Todas as lojas a última coluna (o TOTAL) se destaca; com uma loja escolhida, não', () => {
+  assert.equal(destacarUltima(null), true)
+  assert.equal(destacarUltima('loja-1'), false)
 })

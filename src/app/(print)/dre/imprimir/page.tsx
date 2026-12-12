@@ -1,11 +1,11 @@
 import { redirect } from 'next/navigation'
 import { getUsuarioLogado } from '@/lib/auth'
 import { usuarioPodeAcessar } from '@/lib/navegacao-servidor'
-import { getGrupoAtivo, listarLojasDoGrupoAtivo } from '@/lib/grupo'
 import { colunasDoMes, colunasEvolucao } from '@/lib/queries/dre'
+import { recorteDoGrupo } from '@/lib/queries/recorte-dre'
+import { destacarUltima } from '@/lib/dre'
 import { DreTabela } from '@/components/dre/dre-tabela'
 import { mesBrt } from '@/lib/data-venda'
-import { lojaPedidaDoGrupo } from '@/lib/lojas-do-escopo'
 
 const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho',
   'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro']
@@ -22,11 +22,7 @@ export default async function DreImprimirPage({
   const [ano, mes] = bruto.split('-').map(Number)
   const aba = params.aba === 'evolucao' ? 'evolucao' : 'lojas'
 
-  const grupo = await getGrupoAtivo(usuario)
-  const lojasDoGrupo = await listarLojasDoGrupoAtivo(usuario, { somenteAtivas: false })
-  const lojaIds = lojasDoGrupo.map(l => l.id)
-  const lojaAtual = lojaPedidaDoGrupo(lojaIds, params.loja)
-  const nomeLoja = lojasDoGrupo.find(l => l.id === lojaAtual)?.nome ?? null
+  const { grupo, lojaIds, lojaAtual, nomeLoja } = await recorteDoGrupo(usuario, params.loja)
   const recorte = { grupoId: grupo.id, lojaIds, lojaId: lojaAtual, ano, mes }
 
   const porLoja = aba === 'lojas' ? await colunasDoMes(recorte) : null
@@ -49,9 +45,9 @@ export default async function DreImprimirPage({
         </p>
       </header>
 
-      {aba === 'lojas' && porLoja && <DreTabela colunas={porLoja.colunas} destacarUltima={!nomeLoja} />}
+      {aba === 'lojas' && porLoja && <DreTabela colunas={porLoja.colunas} destacarUltima={destacarUltima(lojaAtual)} />}
       {aba === 'evolucao' && evolucao && (
-        <DreTabela colunas={evolucao} mostrarPercentual={false} destacarUltima={!nomeLoja} />
+        <DreTabela colunas={evolucao} mostrarPercentual={false} destacarUltima={destacarUltima(lojaAtual)} />
       )}
 
       <footer className="mt-6 text-[9px] text-muted-foreground space-y-0.5">
