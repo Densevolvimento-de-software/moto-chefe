@@ -3,7 +3,7 @@
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
-import { cnpjDeTeste, semearContaVazia, semearGrupo } from '@/test/semear-conta'
+import { cnpjDeTeste, cnpjIdDoGrupo, nomeDeTeste, semearContaVazia, semearGrupo, semearLoja, semearSegundoCnpj } from '@/test/semear-conta'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -35,23 +35,37 @@ async function emTransacaoDesfeita(fn: (tx: Tx) => Promise<void>) {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const linhas = async (tx: Tx, q: ReturnType<typeof sql>) => ((await tx.execute(q)) as unknown as { rows: any[] }).rows
 
+const cnpjDoId = async (tx: Tx, id: string) => (await linhas(tx, sql`select cnpj from cnpjs_grupo where id = ${id}`))[0].cnpj as string
+
 async function semearConta(tx: Tx, nome: string, ligada: boolean) {
   const contaId = await semearContaVazia(tx, { prefixo: 'GE552', nome })
   await linhas(tx, sql`update contas set transferencia_entre_grupos = ${ligada} where id = ${contaId}`)
-  const grupo = (sufixo: string) => semearGrupo(tx, contaId, { prefixo: 'GE552', nome: nome + sufixo, cnpj: cnpjDeTeste() })
+  const grupo = async (sufixo: string) => {
+    const g = await semearGrupo(tx, contaId, { prefixo: 'GE552', nome: nome + sufixo, cnpj: cnpjDeTeste() })
+    return { ...g, cnpjId: await cnpjIdDoGrupo(tx, g.grupoId) }
+  }
   return { contaId, g1: await grupo('1'), g2: await grupo('2') }
 }
 
-/** Moto que entrou na loja `entrada` e está agora na loja `atual`. */
-async function moto(tx: Tx, entradaLojaId: string, atualLojaId: string) {
+/** Grupo com 2 CNPJs: o 1º é o do cadastro; o 2º entra direto, e a loja dele leva o CNPJ no insert (o trigger só preenche com 1). */
+async function grupoComDoisCnpjs(tx: Tx, contaId: string, nome: string) {
+  const g = await semearGrupo(tx, contaId, { prefixo: 'GE552', nome, cnpj: cnpjDeTeste() })
+  const cnpj1 = await cnpjIdDoGrupo(tx, g.grupoId)
+  const cnpj2 = await semearSegundoCnpj(tx, g.grupoId)
+  const loja2 = await semearLoja(tx, g.grupoId, nomeDeTeste('GE552', nome, 'Loja 2'), cnpj2)
+  return { grupoId: g.grupoId, loja1: g.lojaId, loja2, cnpj1, cnpj2 }
+}
+
+/** Moto que entrou na loja `entrada` (com o CNPJ de entrada, se o grupo tiver 2) e está agora na loja `atual`. */
+async function moto(tx: Tx, entradaLojaId: string, atualLojaId: string, cnpjEntradaId: string | null = null) {
   const [modelo] = await linhas(tx, sql`insert into modelos (marca, modelo, categoria, potencia_w, motor, velocidade_max) values ('M', 'GE552', 'autopropelido', '1000', 'hub', '32') returning id`)
-  const [m] = await linhas(tx, sql`insert into motos (chassi, modelo_id, loja_id, cor, nota_fiscal_entrada)
-    values (${'GE552' + Math.floor(Math.random() * 1e9)}, ${modelo.id}, ${entradaLojaId}, 'Preta', '1') returning id`)
+  const [m] = await linhas(tx, sql`insert into motos (chassi, modelo_id, loja_id, cor, nota_fiscal_entrada, cnpj_entrada_id)
+    values (${'GE552' + Math.floor(Math.random() * 1e9)}, ${modelo.id}, ${entradaLojaId}, 'Preta', '1', ${cnpjEntradaId}) returning id`)
   await linhas(tx, sql`update motos set loja_id = ${atualLojaId} where id = ${m.id}`)
   return m.id as string
 }
 
-test('chave ligada: emite pelo grupo que comprou a moto', async () => {
+test('chave ligada: emite pelo grupo que comprou a moto, pelo CNPJ dele', async () => {
   await emTransacaoDesfeita(async tx => {
     const a = await semearConta(tx, 'A', true)
     const m = await moto(tx, a.g1.lojaId, a.g2.lojaId)
@@ -60,6 +74,8 @@ test('chave ligada: emite pelo grupo que comprou a moto', async () => {
     assert.equal(e?.grupoDaLojaId, a.g2.grupoId)
     assert.equal(e?.outroCnpj, true)
     assert.equal(e?.nome, 'GE552 A1')
+    assert.equal(e?.cnpjGrupoId, a.g1.cnpjId)
+    assert.equal(e?.cnpj, await cnpjDoId(tx, a.g1.cnpjId))
   })
 })
 
@@ -70,6 +86,7 @@ test('chave desligada: emite pelo grupo da loja, como hoje', async () => {
     const e = await mod.grupoEmissorDaVenda(m, a.g2.lojaId, tx)
     assert.equal(e?.grupoId, a.g2.grupoId)
     assert.equal(e?.outroCnpj, false)
+    assert.equal(e?.cnpjGrupoId, a.g2.cnpjId)
   })
 })
 
@@ -80,6 +97,7 @@ test('moto vendida na loja onde entrou: mesmo grupo, sem outro CNPJ', async () =
     const e = await mod.grupoEmissorDaVenda(m, a.g1.lojaId, tx)
     assert.equal(e?.grupoId, a.g1.grupoId)
     assert.equal(e?.outroCnpj, false)
+    assert.equal(e?.cnpjGrupoId, a.g1.cnpjId)
   })
 })
 
@@ -93,6 +111,7 @@ test('grupo de entrada em outra Conta nunca emite: volta ao grupo da loja (A×B)
     assert.equal(e?.grupoId, b.g1.grupoId)
     assert.equal(e?.outroCnpj, false)
     assert.notEqual(e?.nome, 'GE552 A1')
+    assert.equal(e?.cnpjGrupoId, b.g1.cnpjId)
   })
 })
 
@@ -113,6 +132,88 @@ test('a chave da Conta B ligada não vale para venda da Conta A', async () => {
     await semearConta(tx, 'B', true)
     const m = await moto(tx, a.g1.lojaId, a.g2.lojaId)
     assert.equal((await mod.grupoEmissorDaVenda(m, a.g2.lojaId, tx))?.grupoId, a.g2.grupoId)
+  })
+})
+
+test('grupo com 2 CNPJs: moto do 2º CNPJ vendida na loja do 1º sai pelo 2º, e é outro CNPJ', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const contaId = await semearContaVazia(tx, { prefixo: 'GE552', nome: 'D2a' })
+    const g = await grupoComDoisCnpjs(tx, contaId, 'D2a')
+    const m = await moto(tx, g.loja2, g.loja1, g.cnpj2)
+    const e = await mod.grupoEmissorDaVenda(m, g.loja1, tx)
+    assert.equal(e?.grupoId, g.grupoId)
+    assert.equal(e?.outroCnpj, true)
+    assert.equal(e?.cnpjGrupoId, g.cnpj2)
+    assert.equal(e?.cnpj, await cnpjDoId(tx, g.cnpj2))
+  })
+})
+
+test('grupo com 2 CNPJs: moto do 1º CNPJ vendida na loja do 2º sai pelo 1º, e é outro CNPJ', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const contaId = await semearContaVazia(tx, { prefixo: 'GE552', nome: 'D2b' })
+    const g = await grupoComDoisCnpjs(tx, contaId, 'D2b')
+    const m = await moto(tx, g.loja1, g.loja2, g.cnpj1)
+    const e = await mod.grupoEmissorDaVenda(m, g.loja2, tx)
+    assert.equal(e?.outroCnpj, true)
+    assert.equal(e?.cnpjGrupoId, g.cnpj1)
+  })
+})
+
+test('grupo com 2 CNPJs: lojas do mesmo CNPJ emitem pelo CNPJ comum, sem outro CNPJ', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const contaId = await semearContaVazia(tx, { prefixo: 'GE552', nome: 'D2c' })
+    const g = await grupoComDoisCnpjs(tx, contaId, 'D2c')
+    const loja1b = await semearLoja(tx, g.grupoId, nomeDeTeste('GE552', 'D2c', 'Loja 1b'), g.cnpj1)
+    const m = await moto(tx, g.loja1, loja1b, g.cnpj1)
+    const e = await mod.grupoEmissorDaVenda(m, loja1b, tx)
+    assert.equal(e?.cnpjGrupoId, g.cnpj1)
+    assert.equal(e?.outroCnpj, false)
+  })
+})
+
+test('chave desligada, moto de outro grupo: emite pelo CNPJ da loja, mesmo que não seja o 1º do grupo', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await semearConta(tx, 'A', false)
+    const g = await grupoComDoisCnpjs(tx, a.contaId, 'D2d')
+    const m = await moto(tx, a.g1.lojaId, g.loja2)
+    const e = await mod.grupoEmissorDaVenda(m, g.loja2, tx)
+    assert.equal(e?.grupoId, g.grupoId)
+    assert.equal(e?.cnpjGrupoId, g.cnpj2)
+    assert.equal(e?.outroCnpj, false)
+  })
+})
+
+test('chave ligada: moto de outro grupo com 2 CNPJs emite pelo CNPJ que comprou a moto', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await semearConta(tx, 'A', true)
+    const g = await grupoComDoisCnpjs(tx, a.contaId, 'D2e')
+    const m = await moto(tx, g.loja2, a.g2.lojaId, g.cnpj2)
+    const e = await mod.grupoEmissorDaVenda(m, a.g2.lojaId, tx)
+    assert.equal(e?.grupoId, g.grupoId)
+    assert.equal(e?.cnpjGrupoId, g.cnpj2)
+    assert.equal(e?.outroCnpj, true)
+  })
+})
+
+test('moto do 2º CNPJ de um grupo da Conta A, vendida na Conta B: sai pelo CNPJ da loja da B', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await semearConta(tx, 'A', true)
+    const b = await semearConta(tx, 'B', true)
+    const g = await grupoComDoisCnpjs(tx, a.contaId, 'D2f')
+    const m = await moto(tx, g.loja2, b.g1.lojaId, g.cnpj2)
+    const e = await mod.grupoEmissorDaVenda(m, b.g1.lojaId, tx)
+    assert.equal(e?.grupoId, b.g1.grupoId)
+    assert.equal(e?.cnpjGrupoId, b.g1.cnpjId)
+    assert.notEqual(e?.cnpjGrupoId, g.cnpj2)
+  })
+})
+
+test('moto sem CNPJ de entrada em grupo de 2 CNPJs: o banco recusa a gravação (NOT NULL)', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const contaId = await semearContaVazia(tx, { prefixo: 'GE552', nome: 'D2g' })
+    const g = await grupoComDoisCnpjs(tx, contaId, 'D2g')
+    await assert.rejects(tx.transaction(sp => moto(sp, g.loja2, g.loja2)),
+      (e: unknown) => (e as { cause?: { code?: string } }).cause?.code === '23502')
   })
 })
 
