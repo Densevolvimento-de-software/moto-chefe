@@ -228,3 +228,18 @@ test('colisão entre grupos da mesma Conta: a NF recusada no 1º grupo conta no 
     assert.deepEqual(escolha, { notaId: null, idExterno: `mova-${venda.numero}-2`, tentativa: 2 })
   })
 })
+
+test('reenvio de Negada do 2º CNPJ, com o 2º emitindo: mesmo id, mesma linha e número da nota (#628 S37)', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const c = await semearConta(tx, 'A', '00000000134714')
+    const venda = await semearVenda(tx, c, 'RE628B')
+    const notaId = await semearNota(tx, venda, c.grupoId, 1, 'Negada', '225 - Falha')
+    const cnpjB = await semearSegundoCnpj(tx, c.grupoId)
+    await linhas(tx, sql`update notas_fiscais_saida set cnpj_grupo_id = ${cnpjB} where id = ${notaId}`)
+    const escolha = await escolherTentativa(tx, { vendaId: venda.id, grupoId: c.grupoId, cnpjGrupoId: cnpjB, numeroVenda: venda.numero, ambiente: 'Producao' })
+    assert.deepEqual(escolha, { notaId, idExterno: `mova-${venda.numero}-1`, tentativa: 1 })
+    assert.equal(await gravarEnvio(tx, escolha, { vendaId: venda.id, vendaNumero: venda.numero, grupoId: c.grupoId, cnpjGrupoId: cnpjB, ambiente: 'Producao', payload: {}, emitidaPor: c.vendId }), notaId)
+    const [n] = await linhas(tx, sql`select status, numero from notas_fiscais_saida where id = ${notaId}`)
+    assert.deepEqual({ status: n.status, numero: n.numero }, { status: 'Enviando', numero: '1001' })
+  })
+})
