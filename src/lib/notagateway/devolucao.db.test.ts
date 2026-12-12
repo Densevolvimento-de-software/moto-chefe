@@ -390,7 +390,10 @@ test('colisão entre grupos da mesma Conta: a devolução do 1º grupo conta no 
     const primeira = await bd.gravarDevolucao(tx, entrada())
     assert.equal(primeira.idExterno, `mova-dev-${venda.numero}-1`)
     const outro = await semearGrupo(tx, conta.contaId, { prefixo: 'NFDEV', nome: 'C grupo 2', cnpj: cnpjDeTeste() })
-    const escolha = await bd.escolherDevolucao(tx, { grupoId: outro.grupoId, vendaNumero: venda.numero, ambiente: 'Producao', notaOriginalId: nota })
+    // NF original do 2º grupo, sem venda: a viva única por venda não deixa uma 2ª autorizada na mesma venda.
+    const [notaDoOutro] = await linhas(tx, sql`insert into notas_fiscais_saida (venda_id, venda_numero, grupo_id, id_externo, ambiente, status, payload)
+      values (null, ${venda.numero}, ${outro.grupoId}, 'NFDEV-ORIG-COL-2', 'Producao', 'Autorizada', '{}'::jsonb) returning id`)
+    const escolha = await bd.escolherDevolucao(tx, { grupoId: outro.grupoId, vendaNumero: venda.numero, ambiente: 'Producao', notaOriginalId: notaDoOutro.id })
     assert.equal(escolha.idExterno, `mova-dev-${venda.numero}-2`)
   })
 })
