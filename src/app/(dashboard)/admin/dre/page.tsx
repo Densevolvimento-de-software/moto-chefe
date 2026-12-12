@@ -1,12 +1,13 @@
 import { redirect } from 'next/navigation'
 import { getUsuarioLogado } from '@/lib/auth'
 import { usuarioPodeAcessar } from '@/lib/navegacao-servidor'
-import { getGrupoAtivo, listarLojaIdsDoGrupoAtivo } from '@/lib/grupo'
+import { getGrupoAtivo, listarLojasDoGrupoAtivo } from '@/lib/grupo'
 import { colunasDoMes, colunasEvolucao } from '@/lib/queries/dre'
 import { DreTabela } from '@/components/dre/dre-tabela'
 import { DreFiltros } from './components/dre-filtros'
 import { ExportContabil } from './components/export-contabil'
 import { mesBrt } from '@/lib/data-venda'
+import { lojaPedidaDoGrupo } from '@/lib/lojas-do-escopo'
 import { AlertTriangle } from 'lucide-react'
 
 const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho',
@@ -37,9 +38,21 @@ function mesDoParametro(valor?: string) {
   return { ano, mes, texto: usar }
 }
 
+/** Texto da visão. Com uma loja, avisa que o Geral (Empresa) só aparece em Todas as lojas. */
+function descricaoDaVisao(aba: 'lojas' | 'evolucao', ano: number, mes: number, nomeLoja: string | null) {
+  if (aba === 'lojas') {
+    return nomeLoja
+      ? `${MESES[mes - 1]} de ${ano}, só ${nomeLoja}. O Geral (Empresa) aparece em Todas as lojas.`
+      : `${MESES[mes - 1]} de ${ano}, loja a loja.`
+  }
+  return nomeLoja
+    ? `Últimos 12 meses, só ${nomeLoja}. O Geral (Empresa) aparece em Todas as lojas.`
+    : 'Últimos 12 meses, consolidado do grupo.'
+}
+
 export default async function DrePage({
   searchParams,
-}: { searchParams: Promise<{ mes?: string; aba?: string }> }) {
+}: { searchParams: Promise<{ mes?: string; aba?: string; loja?: string }> }) {
   const usuario = await getUsuarioLogado()
   if (!usuarioPodeAcessar(usuario, '/admin/dre')) redirect('/dashboard')
 
@@ -48,33 +61,38 @@ export default async function DrePage({
   const aba = params.aba === 'evolucao' ? 'evolucao' : 'lojas'
 
   const grupo = await getGrupoAtivo(usuario)
-  const lojaIds = await listarLojaIdsDoGrupoAtivo(usuario)
+  const lojasDoGrupo = await listarLojasDoGrupoAtivo(usuario, { somenteAtivas: false })
+  const lojaIds = lojasDoGrupo.map(l => l.id)
+  const lojaAtual = lojaPedidaDoGrupo(lojaIds, params.loja)
+  const nomeLoja = lojasDoGrupo.find(l => l.id === lojaAtual)?.nome ?? null
+  const recorte = { grupoId: grupo.id, lojaIds, lojaId: lojaAtual, ano, mes }
 
-  const porLoja = aba === 'lojas'
-    ? await colunasDoMes({ grupoId: grupo.id, lojaIds, ano, mes })
-    : null
-  const evolucao = aba === 'evolucao'
-    ? await colunasEvolucao({ grupoId: grupo.id, lojaIds, ano, mes, meses: 12 })
-    : null
+  const porLoja = aba === 'lojas' ? await colunasDoMes(recorte) : null
+  const evolucao = aba === 'evolucao' ? await colunasEvolucao({ ...recorte, meses: 12 }) : null
 
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="text-2xl font-bold">DRE — {grupo.nome}</h1>
+        <h1 className="text-2xl font-bold">DRE — {grupo.nome}{nomeLoja && ` · ${nomeLoja}`}</h1>
         <p className="text-muted-foreground text-sm">
-          Demonstração do resultado. {aba === 'lojas'
-            ? `${MESES[mes - 1]} de ${ano}, loja a loja.`
-            : 'Últimos 12 meses, consolidado do grupo.'}
+          Demonstração do resultado. {descricaoDaVisao(aba, ano, mes, nomeLoja)}
           {' '}O resultado operacional é o mesmo Lucro Líquido do Financeiro — aqui ele aparece aberto.
         </p>
       </div>
 
-      <DreFiltros mes={texto} aba={aba} />
+      <DreFiltros
+        mes={texto}
+        aba={aba}
+        lojas={lojasDoGrupo.map(({ id, nome, ativa }) => ({ id, nome, ativa }))}
+        lojaAtual={lojaAtual}
+      />
 
       <div className="bg-card rounded-lg border p-4">
-        {aba === 'lojas' && porLoja && <DreTabela colunas={porLoja.colunas} />}
+        {aba === 'lojas' && porLoja && (
+          <DreTabela colunas={porLoja.colunas} destacarUltima={lojaAtual === null} />
+        )}
         {aba === 'evolucao' && evolucao && (
-          <DreTabela colunas={evolucao} mostrarPercentual={false} />
+          <DreTabela colunas={evolucao} mostrarPercentual={false} destacarUltima={lojaAtual === null} />
         )}
       </div>
 
