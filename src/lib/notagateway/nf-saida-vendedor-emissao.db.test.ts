@@ -1740,3 +1740,51 @@ test('NF viva de A com o 2º CNPJ emitindo, sem config de A: a segunda emissão 
   })
   assert.equal(await notasGravadas(f.saleId), 1)
 })
+
+// A config é uma por grupo (PK de notagateway_config): o positivo entre CNPJs se monta entre dois grupos da mesma Conta.
+test('NF Descartada de outro grupo da mesma Conta: a consulta do id vai à empresa desse grupo, e a NF volta sem nova emissão (#628)', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  await db.execute(sql`update notagateway_config set ambiente = 'Producao' where grupo_id = ${f.grupoId}`)
+  const outro = await outroGrupo(f.contaId)
+  await db.execute(sql`update notagateway_config set ambiente = 'Producao' where grupo_id = ${outro.grupoId}`)
+  const idDaNf = randomUUID()
+  await db.execute(sql`insert into notas_fiscais_saida (venda_id, venda_numero, grupo_id, id_externo, ambiente, status, numero, payload, criado_em)
+    values (${f.saleId}, (select numero from vendas where id = ${f.saleId}), ${outro.grupoId}, ${idDaNf}, 'Producao', 'Descartada', '777003', '{}'::jsonb, now())`)
+  logado(f.vendedorId)
+  const rede = network()
+  rede.achaTudo = true
+  const caminhosDaNf: string[] = []
+  rede.responder = (metodo, caminho) => {
+    if (metodo === 'GET' && caminho.includes(idDaNf)) caminhosDaNf.push(caminho)
+    return undefined
+  }
+  const r = await comDeployDeProducao(() => emitir(f.motoId))
+  assert.equal(r.ok, true, JSON.stringify(r))
+  assert.deepEqual(caminhosDaNf, [`/v2/empresas/${outro.empresa}/nf-e/${idDaNf}`])
+  assert.equal(rede.payloads.length, 0, 'nenhum envio à Nota Gateway')
+  assert.equal(await notasGravadas(f.saleId), 1)
+})
+
+test('NF viva de outro grupo da mesma Conta: o acompanhamento vai à empresa desse grupo, e a venda não ganha outra NF (#628)', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  await db.execute(sql`update notagateway_config set ambiente = 'Producao' where grupo_id = ${f.grupoId}`)
+  const outro = await outroGrupo(f.contaId)
+  await db.execute(sql`update notagateway_config set ambiente = 'Producao' where grupo_id = ${outro.grupoId}`)
+  await notaDeProducao(f.saleId, outro.grupoId, 'Processando')
+  const [{ idExterno }] = await execRows(sql`select id_externo as "idExterno" from notas_fiscais_saida where venda_id = ${f.saleId}`)
+  logado(f.vendedorId)
+  const rede = network()
+  rede.achaTudo = true
+  const caminhosDaNf: string[] = []
+  rede.responder = (metodo, caminho) => {
+    if (metodo === 'GET' && caminho.includes(idExterno)) caminhosDaNf.push(caminho)
+    return undefined
+  }
+  const r = await comDeployDeProducao(() => emitir(f.motoId))
+  assert.equal(r.ok, true, JSON.stringify(r))
+  assert.deepEqual(caminhosDaNf, [`/v2/empresas/${outro.empresa}/nf-e/${idExterno}`])
+  assert.equal(rede.payloads.length, 0, 'nenhum envio à Nota Gateway')
+  assert.equal(await notasGravadas(f.saleId), 1)
+})
