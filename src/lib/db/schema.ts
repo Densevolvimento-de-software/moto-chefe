@@ -368,7 +368,7 @@ export const notasFiscaisSaida = pgTable('notas_fiscais_saida', {
   vendaId:      uuid('venda_id'),
   /** Número da venda, que continua identificando a NF depois do cancelamento. */
   vendaNumero:  integer('venda_numero').notNull(),
-  grupoId:      uuid('grupo_id').notNull(),
+  grupoId:      uuid('grupo_id').notNull().references(() => grupos.id),
   idExterno:    text('id_externo').notNull().unique(),
   ambiente:     text('ambiente').notNull(),
   /** Enviando, Processando e Descartada são nossos; SolicitandoCancelamento é a marca do pedido de cancelamento (#720), com o nome que a API usa; o resto vem da API. Classifique por notagateway/status.ts. */
