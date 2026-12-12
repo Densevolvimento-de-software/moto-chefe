@@ -39,7 +39,7 @@ const ouNulo = (v: string) => (v.trim() === '' ? null : v.trim())
 export async function salvarRegraFiscal(usuario: Parameters<typeof podeUsuarioVerGrupo>[0], data: RegraPayload, exec: Executor = db) {
   if (!podeConfigurarFiscal(usuario.papel)) throw new Error('Acesso restrito a Admin Geral e Sócio')
   const [g] = await exec.select({ id: grupos.id }).from(grupos).where(eq(grupos.id, data.grupoId)).limit(1)
-  if (!g || !(await podeUsuarioVerGrupo(usuario, data.grupoId))) throw new Error('Grupo não encontrado')
+  if (!g || !(await podeUsuarioVerGrupo(usuario, data.grupoId, exec))) throw new Error('Grupo não encontrado')
 
   const obrigatorios: [string, string][] = [
     ['Natureza da operação', data.naturezaOperacao],
