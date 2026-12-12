@@ -14,6 +14,7 @@ Resumo escrito à mão: o que a doc oficial diz (com página e trecho), o que el
 - Nota Gateway, [Consultar Nota Fiscal (NFC-e)](https://docs.notagateway.com.br/v2/reference/consultar-nota-fiscal-nfce) (`updatedAt` 2026-11-26T22:17:51Z): o schema da resposta descreve `pedido.pagamento.tipo`.
 - XML autorizado de uma NF de devolução emitida em **produção** em 10/12/2026 direto na NG (fora do MOVA) por uma loja da rede (`cStat` 100, `tpAmb` 1). O XML fica fora do repo (tem dados do cliente); abaixo, só as tags que importam.
 - SEFAZ, MOC 7.0 Anexo I (leiaute e regras de validação), [PDF na Confaz](https://www.confaz.fazenda.gov.br/legislacao/arquivo-manuais/moc7-anexo-i-leiaute-e-rv.pdf). Baixado pela URL; o md5 é igual ao da cópia local `moc-7.0-anexo-I-leiaute-regras.pdf` (5d25be4d...), que foi lida com extração de texto. Página = numeração impressa (conferida: Z03 `infCpl` cai na p. 63, a mesma citada em `ng-informacoes-adicionais.md`).
+- Suporte da Nota Gateway, resposta por mensagem ao Luis em 11/12/2026 às duas dúvidas abertas em 10/12 (e-mail e DIFAL). Não é doc oficial: vale até a NG documentar; detalhe em "Respostas do suporte (11/12/2026)".
 
 ## Documentado
 
@@ -27,7 +28,7 @@ Resumo escrito à mão: o que a doc oficial diz (com página e trecho), o que el
 | `chaveAcesso` | Nas duas páginas | Bate |
 | `pedido.pagamento.formas[].tipo: 'SemPagamento'` | Não aparece em nenhuma das páginas lidas (busca por `SemPagamento`, `sem pagamento`, `Sem pagamento`: 0 ocorrências). Valores que aparecem: `formas.tipo` = `Dinheiro`, `CartaoDeCredito` (referência), `Outros` (exemplo #9); `pagamento.tipo` = `PagamentoAVista` (referência), `PagamentoAPrazo` (exemplo #9) | Documentado na base de conhecimento (artigo 170276): tabela XML x JSON, linha `90` → `"tipo": "SemPagamento"`, "90= Sem Pagamento". Mesmo artigo: não usar em NFC-e (rejeição 899). Bate |
 | `pedido.pagamento` sem `tipo` | Referência: `"pagamento": { "tipo": "PagamentoAVista", "formas": [...] }` | Consultar NFC-e, schema de `pagamento.tipo`: "Se este campo não for fornecido, o valor padrão utilizado é: \"PagamentoAVista\"" (`indPag` 0 no artigo 170276). O código não envia; a NF de produção saiu com `<indPag>0</indPag>` |
-| `enviarPorEmail: false` | Exemplo #3: `"enviarPorEmail": true`; exemplo #9: `false`. Nenhuma regra sobre devolução | Artigo 170286: `false` não envia, **salvo** se o cadastro da empresa na NG tiver `enviarEmailCliente: true`, que "força o envio de e-mails para todas as notas emitidas por aquela empresa, independentemente do valor informado no JSON". A devolução segue a NF de venda: `enviarPorEmail` só em produção e com e-mail do cliente (`enviarPorEmailAoCliente`, `payload.ts`; decisão do Luis em 10/12/2026, #706) |
+| `enviarPorEmail: false` | Exemplo #3: `"enviarPorEmail": true`; exemplo #9: `false`. Nenhuma regra sobre devolução | Artigo 170286: `false` não envia, **salvo** se o cadastro da empresa na NG tiver `enviarEmailCliente: true`, que "força o envio de e-mails para todas as notas emitidas por aquela empresa, independentemente do valor informado no JSON". O suporte confirmou em 11/12/2026 (ver "Respostas do suporte"). A devolução segue a NF de venda: `enviarPorEmail` só em produção e com e-mail do cliente (`enviarPorEmailAoCliente`, `payload.ts`; decisão do Luis em 10/12/2026, #706) |
 | `pedido.presencaConsumidor` | Referência: `"pedido": { "presencaConsumidor": "OperacaoPresencial" ... }`. Exemplo #3 usa `"indicadorPresencaConsumidor": "OperacaoPresencial"` na raiz (mesma chave aparece em outros 8 exemplos) | Artigo 169805: tabela XML x JSON com `"presencaConsumidor": "OperacaoPresencial"` → `<indPres>1</indPres>`; "Caso não seja informado este campo no JSON de requisição, o Gateway irá considerar como valor padrão, a opção \"NaoSeAplica\"". A NF de saída do MOVA manda `pedido.presencaConsumidor` (`payload.ts`); a devolução copia da venda |
 | `naturezaOperacao` | Exemplo #3: `"naturezaOperacao": "Devolução"`; o código usa `'Devolução de venda'` por padrão | Texto livre; sem regra |
 
@@ -65,7 +66,7 @@ Emitida direto na NG (não pelo MOVA; o JSON enviado não está conosco). O XML 
 3. **`pedido.pagamento` sem `tipo`**: o padrão é `PagamentoAVista` (Consultar NFC-e, schema da resposta), que vira `indPag` 0, o mesmo da NF de produção.
 4. **Chave da presença**: o artigo 169805 documenta `presencaConsumidor`; sem ela a NG usa `NaoSeAplica` (`indPres` 0). A NF de produção saiu com `indPres` 1. Falta conferir no XML da primeira devolução do MOVA que `pedido.presencaConsumidor` chega como `indPres` 1.
 5. **`tipoOperacao: 'Entrada'` → `tpNF=0`**: a NF de produção saiu com `tpNF` 0 e o exemplo #3 usa `Entrada`; conferir de novo no XML da primeira devolução do MOVA.
-6. **`enviarPorEmail: false`**: não envia, salvo com `enviarEmailCliente: true` no cadastro da empresa (artigo 170286). Esse campo não aparece em [Consultar empresa](https://docs.notagateway.com.br/v2/reference/consultar-empresa) nem em [Incluir ou alterar empresa](https://docs.notagateway.com.br/v2/reference/incluiralterar-empresa): não sabemos o valor dele nas nossas empresas. Vale também para a regra "homologação nunca manda e-mail ao cliente" da NF de venda. Em produção a devolução manda `true` quando o cliente tem e-mail, como a venda (#706).
+6. **`enviarPorEmail: false`**: não envia, salvo com `enviarEmailCliente: true` no cadastro da empresa (artigo 170286). Esse campo não aparece em [Consultar empresa](https://docs.notagateway.com.br/v2/reference/consultar-empresa) nem em [Incluir ou alterar empresa](https://docs.notagateway.com.br/v2/reference/incluiralterar-empresa): não sabemos o valor dele nas nossas empresas. O suporte confirmou a regra em 11/12/2026, mas não disse como ler o campo nem o valor dele nas nossas empresas: **segue aberta**. Vale também para a regra "homologação nunca manda e-mail ao cliente" da NF de venda. Em produção a devolução manda `true` quando o cliente tem e-mail, como a venda (#706).
 
 ## Risco no código (não depende da NG)
 
@@ -77,8 +78,28 @@ Emitida direto na NG (não pelo MOVA; o JSON enviado não está conosco). O XML 
 
 - Se a NG exige `pedido` numa devolução (o exemplo #3 não manda). O código manda, com `SemPagamento` e valor 0, que é o que a SEFAZ aceitou (`tPag` 90, `vPag` 0.00).
 - Como ler ou mudar `enviarEmailCliente` no cadastro da empresa (só citado no artigo 170286).
-- O que a NG faz com o grupo do DIFAL (`ICMSUFDest`) numa devolução interestadual sem os campos `*Difal`. Na venda ela monta o grupo sozinha, com alíquotas que ela escolhe (`ng-difal.md`, comentário da #247).
+- O que a NG faz com o grupo do DIFAL (`ICMSUFDest`) numa devolução interestadual sem os campos `*Difal`. Na venda ela monta o grupo sozinha, com alíquotas que ela escolhe (`ng-difal.md`, comentário da #247). Respondido pelo suporte em 11/12/2026 (abaixo); a doc oficial segue sem dizer.
+- `naoCalcularDifal` e `naoCalcularFCP`: só o suporte citou (11/12/2026).
 - `percentualPartilhaInterestadualDifal` não está na doc (`ng-difal.md`); a devolução passa a mandar 100, como a venda (#706).
+
+## Respostas do suporte (11/12/2026)
+
+Resposta por mensagem ao Luis. Vale até a NG documentar; se a doc oficial disser outra coisa, ela vence.
+
+### E-mail ao cliente
+
+- `enviarEmailCliente: true` no cadastro da empresa é global: a NG manda o e-mail mesmo com `"enviarPorEmail": false` na emissão. Confirma o artigo 170286.
+- O suporte recomenda: para controlar nota a nota, deixar o cadastro em `false` e mandar `"enviarPorEmail": true` só nas emissões que devem ir ao cliente. Para mandar sempre, deixar o cadastro em `true` e não mandar o campo.
+- O MOVA controla nota a nota (`enviarPorEmailAoCliente`, `payload.ts`): `true` só em produção e com e-mail do cliente. Então o cadastro de cada empresa tem de estar em `false`. Senão a homologação manda e-mail ao cliente, o que fere a regra "homologação nunca manda e-mail ao cliente" (vale para a venda também).
+- **Sem resposta:** como ler o campo (não aparece em Consultar empresa nem em Incluir ou alterar empresa) e qual o valor dele hoje nas nossas empresas.
+
+### DIFAL na devolução interestadual
+
+Caso perguntado: `tipoOperacao: "Entrada"`, `finalidade: "DevolucaoMercadoria"`, consumidor final não contribuinte, cliente de outro estado.
+
+- **Sem os campos `*Difal`:** a NG vê os critérios da SEFAZ (interestadual, consumidor final, não contribuinte, sem ISSQN) e monta o `ICMSUFDest` sozinha, como na venda. `naoCalcularDifal` e `naoCalcularFCP` ausentes valem `false` (ela calcula). Para não gerar as tags do DIFAL e do FCP, mandar `"naoCalcularDifal": true` e `"naoCalcularFCP": true`.
+- **Com os campos em `impostos.icms`** (`baseCalculoUFDestinoDifal`, `aliquotaUFDestinoDifal`, `valorUFDestinoDifal`, `valorUFOrigemDifal`, `aliquotaInterestadualDifal`, `percentualPartilhaInterestadualDifal`, `baseCalculoFundoCombatePobrezaDifal`, `percentualFCPDifal`, `valorFCPDifal`): a NG usa os valores enviados nas tags do XML.
+- No MOVA: a tela da devolução já vem com os campos do DIFAL da venda (`camposIniciais`, `devolucao.ts`), e eles vão para a NG. Se o admin apagar todos, o `icms` sai sem `*Difal` e a NG calcula o DIFAL com as alíquotas dela, que podem não ser as da venda. Apagar os campos não tira o DIFAL do XML. O MOVA não manda `naoCalcularDifal` nem `naoCalcularFCP` (nenhuma ocorrência em `src/`).
 
 ## Onde vive no MOVA
 
