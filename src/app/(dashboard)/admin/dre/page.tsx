@@ -69,7 +69,7 @@ export default async function DrePage({
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="text-2xl font-bold">DRE — {grupo.nome}{nomeLoja && ` · ${nomeLoja}`}</h1>
+        <h1 className="text-2xl font-bold">DRE — {grupo.nome}</h1>
         <p className="text-muted-foreground text-sm">
           Demonstração do resultado. {descricaoDaVisao(aba, ano, mes, nomeLoja)}
           {' '}O resultado operacional é o mesmo Lucro Líquido do Financeiro — aqui ele aparece aberto.
