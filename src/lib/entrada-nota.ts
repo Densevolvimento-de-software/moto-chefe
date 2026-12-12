@@ -6,7 +6,9 @@
  */
 import type { db } from '@/lib/db'
 import { podeAbrirRegistroDaLoja } from '@/lib/acesso-registro'
-import { conferirMotosDaEntrada, gravarMotosConferidas, type MotoEntradaLote, type QuemDaEntrada } from '@/lib/entrada-motos'
+import { conferirMotosDaEntrada, gravarMotosConferidas, motosForaDoGrupoDaLoja, type MotoEntradaLote, type QuemDaEntrada } from '@/lib/entrada-motos'
+import { fraseDaNotaForaDoGrupo } from '@/lib/entrada-destinatario'
+import { soDigitosDoc } from '@/lib/documento'
 import { conferirLinhasPecas, gravarEntradaPecas, type EntradaPecas, type LinhaEntradaPeca } from '@/lib/entrada-pecas'
 import type { FichaDaMoto } from '@/lib/nfe-fiscal'
 import type { StatusNaEntrada } from '@/lib/entrada-motos-regras'
@@ -37,8 +39,11 @@ export async function registrarNotaComPecas(exec: Executor, e: NotaComPecas): Pr
     throw new NotaRecusada(['Loja de destino não encontrada'])
   }
 
+  // Toda moto da nota é de XML (#674): o destinatário de cada uma tem que ser CNPJ de loja do grupo. Uma frase por CNPJ.
+  const foraDoGrupo = await motosForaDoGrupoDaLoja(exec, e.lojaId, e.usuario, e.motos)
+  const doDestinatario = [...new Set(foraDoGrupo.map(m => soDigitosDoc(m.destinatarioCnpj)))].map(fraseDaNotaForaDoGrupo)
   const { prontas, erros: errosDasMotos } = await conferirMotosDaEntrada(exec, e.lojaId, e.motos, e.usuario)
-  const erros = [...errosDasMotos, ...await conferirLinhasPecas(exec, e.lojaId, e.pecas)]
+  const erros = [...doDestinatario, ...errosDasMotos, ...await conferirLinhasPecas(exec, e.lojaId, e.pecas)]
   if (erros.length) throw new NotaRecusada(erros)
 
   await gravarMotosConferidas(exec, { lojaId: e.lojaId, usuarioId: e.usuario.id, status: e.status, prontas, fiscais: e.fiscais ?? [] })

@@ -4,7 +4,7 @@
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
-import { semearContaBase, semearGrupo, semearUsuario } from '@/test/semear-conta'
+import { cnpjIdDoGrupo, semearContaBase, semearGrupo, semearSegundoCnpj, semearUsuario } from '@/test/semear-conta'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -51,7 +51,9 @@ async function semearConta(tx: Tx, nome: string, cnpj: string) {
 }
 
 const NOTA = { chaveAcesso: '7'.repeat(44), numero: '50001', fornecedorCnpj: '12345678000199' }
-const moto = (modeloId: string, chassi: string) => ({ chassi, cor: 'PRETO', motor: 'M1', modeloId, precoCompra: '5000', notaFiscal: NOTA.numero })
+// Destinatário padrão: o CNPJ do grupo da Conta A. Motos da Conta B passam o CNPJ dela.
+const moto = (modeloId: string, chassi: string, destinatarioCnpj = '11111111000191') =>
+  ({ chassi, cor: 'PRETO', motor: 'M1', modeloId, precoCompra: '5000', notaFiscal: NOTA.numero, destinatarioCnpj })
 const capacete = (pecaId: string, quantidade = 3) => ({ codigo: '26302', nomeXml: 'CAPACETE AZUL', quantidade, custoUnitario: 32.61, pecaId })
 
 const motosGravadas = (tx: Tx, chassis: string[]) =>
@@ -177,7 +179,7 @@ test('chassi que só existe na Conta A recusa a nota da Conta B com frase neutra
 
     const erro = await tentar(tx, {
       usuario: b.usuario, lojaId: b.lojaId, status: 'caixa', nota: NOTA,
-      motos: [moto(b.modeloId, 'EN429NOVAB'), moto(b.modeloId, 'EN429DEA')],
+      motos: [moto(b.modeloId, 'EN429NOVAB', '22222222000191'), moto(b.modeloId, 'EN429DEA', '22222222000191')],
       pecas: [capacete(b.pecaId, 2)],
     })
     assert.ok(erro instanceof nota.NotaRecusada)
@@ -204,5 +206,83 @@ test('admin_rede na persona (#517, #691): nota com chassi do grupo irmão não l
     const erro = await tentar(tx, { usuario: rede, lojaId: a.lojaId, status: 'caixa', nota: NOTA, motos: [moto(a.modeloId, 'EN429IRMAO')], pecas: [capacete(a.pecaId)] })
     assert.ok(erro instanceof nota.NotaRecusada, String(erro))
     assert.deepEqual(erro.erros, ['EN429IRMAO: não deu para registrar este chassi. Confira o número.'])
+  })
+})
+
+test('nota com moto de destinatário de outra Conta recusa a nota com a frase da Entrada, e nada é gravado', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await semearConta(tx, 'A', '11111111000191')
+    await semearConta(tx, 'B', '22222222000191')
+    const erro = await tentar(tx, {
+      usuario: a.usuario, lojaId: a.lojaId, status: 'caixa', nota: NOTA,
+      motos: [moto(a.modeloId, 'EN429FORA', '22222222000191')],
+      pecas: [capacete(a.pecaId, 2)],
+    })
+    assert.ok(erro instanceof nota.NotaRecusada, String(erro))
+    assert.deepEqual(erro.erros, [
+      'Nota emitida para o CNPJ 22.222.222/0001-91, que não é de loja deste grupo. Só entra moto de nota emitida para o CNPJ de uma loja do grupo. Se a compra foi de outro grupo da Rede, dê a entrada lá e transfira as motos para cá.',
+    ])
+    assert.deepEqual(await motosGravadas(tx, ['EN429FORA']), [])
+    assert.equal(await saldos.saldoNaLoja(tx, a.pecaId, a.lojaId), 0)
+  })
+})
+
+test('nota com moto sem destinatário recusa a nota inteira: a moto e as peças não entram', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await semearConta(tx, 'A', '11111111000191')
+    const erro = await tentar(tx, {
+      usuario: a.usuario, lojaId: a.lojaId, status: 'caixa', nota: NOTA,
+      motos: [{ ...moto(a.modeloId, 'EN429SEMDEST'), destinatarioCnpj: undefined }],
+      pecas: [capacete(a.pecaId, 1)],
+    })
+    assert.ok(erro instanceof nota.NotaRecusada, String(erro))
+    assert.deepEqual(erro.erros, ['A nota não traz o CNPJ do destinatário. Só entra moto de nota emitida para o CNPJ de uma loja do grupo.'])
+    assert.deepEqual(await motosGravadas(tx, ['EN429SEMDEST']), [])
+    assert.equal(await saldos.saldoNaLoja(tx, a.pecaId, a.lojaId), 0)
+  })
+})
+
+test('nota com destinatário do CNPJ do grupo da loja grava as motos e as peças', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await semearConta(tx, 'A', '11111111000191')
+    const total = await nota.registrarNotaComPecas(tx, {
+      usuario: a.usuario, lojaId: a.lojaId, status: 'caixa', nota: NOTA,
+      motos: [moto(a.modeloId, 'EN429GRUPO')], pecas: [capacete(a.pecaId, 2)],
+    })
+    assert.deepEqual(total, { motos: 1, pecas: 1 })
+    assert.deepEqual(await motosGravadas(tx, ['EN429GRUPO']), [{ chassi: 'EN429GRUPO' }])
+    assert.equal(await saldos.saldoNaLoja(tx, a.pecaId, a.lojaId), 2)
+  })
+})
+
+test('grupo com 2 CNPJs: moto de nota emitida para o 2º CNPJ não é recusada pela regra do destinatário', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await semearConta(tx, 'A', '11111111000191')
+    const primeiro = await cnpjIdDoGrupo(tx, a.base.grupoId)
+    const segundo = await semearSegundoCnpj(tx, a.base.grupoId)
+    const [{ cnpj }] = await linhas(tx, sql`select cnpj from cnpjs_grupo where id = ${segundo}`)
+    await tx.execute(sql`update lojas set cnpj_grupo_id = ${primeiro} where id = ${a.lojaId}`)
+    const erro = await tentar(tx, {
+      usuario: a.usuario, lojaId: a.lojaId, status: 'caixa', nota: NOTA,
+      motos: [moto(a.modeloId, 'EN429SEGUNDO', cnpj)],
+      pecas: [capacete(a.pecaId, 1)],
+    })
+    // A gravação com 2 CNPJs ainda falha no banco (cnpj_entrada_id nulo, até o #630): só se afirma que a regra não recusa.
+    const daRegra = erro instanceof nota.NotaRecusada ? erro.erros.filter(e => e.includes('não é de loja deste grupo')) : []
+    assert.deepEqual(daRegra, [])
+  })
+})
+
+test('chassi que já é moto da Conta mantém a frase de hoje, mesmo com destinatário de fora', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await semearConta(tx, 'A', '11111111000191')
+    await nota.registrarNotaComPecas(tx, { usuario: a.usuario, lojaId: a.lojaId, status: 'caixa', nota: NOTA, motos: [moto(a.modeloId, 'EN429JA')], pecas: [capacete(a.pecaId, 1)] })
+    const erro = await tentar(tx, {
+      usuario: a.usuario, lojaId: a.lojaId, status: 'caixa', nota: NOTA,
+      motos: [moto(a.modeloId, 'EN429JA', '22222222000191')],
+      pecas: [capacete(a.pecaId, 1)],
+    })
+    assert.ok(erro instanceof nota.NotaRecusada, String(erro))
+    assert.deepEqual(erro.erros, ['EN429JA: chassi já existe no sistema'])
   })
 })
