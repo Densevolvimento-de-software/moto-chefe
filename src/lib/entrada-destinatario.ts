@@ -1,6 +1,6 @@
 // Regra pura do destinatário da Entrada (#674): a moto de XML só entra se a nota foi emitida para um CNPJ
 // de loja do grupo de entrada. Sem banco: quem busca os CNPJs do grupo é a casca (entrada-motos.ts).
-import { formatarCpfCnpj, rotuloDocumento, soDigitosDoc } from '@/lib/documento'
+import { formatarCpfCnpj, rotuloDocumento, soDigitosDoc, tipoPessoaSeCompleto } from '@/lib/documento'
 
 export type CnpjDoGrupo = { id: string; cnpj: string }
 
@@ -16,9 +16,8 @@ const OUTRO_GRUPO = 'Se a compra foi de outro grupo da Rede, dê a entrada lá e
 
 // 11 ou 14 dígitos viram CPF ou CNPJ na frase; qualquer outra coisa vale como sem documento.
 function documento(destinatario: string | null | undefined): { rotulo: 'CNPJ' | 'CPF'; texto: string } | null {
-  const d = soDigitosDoc(destinatario)
-  if (d.length !== 11 && d.length !== 14) return null
-  return { rotulo: rotuloDocumento(d), texto: formatarCpfCnpj(d) }
+  if (!tipoPessoaSeCompleto(destinatario)) return null
+  return { rotulo: rotuloDocumento(destinatario), texto: formatarCpfCnpj(destinatario) }
 }
 
 /** Frase da recusa de uma moto de XML fora do grupo (ou sem documento). Quem chama põe o chassi na frente. */
