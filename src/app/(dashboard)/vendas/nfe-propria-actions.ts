@@ -249,7 +249,10 @@ async function montarEmissao(motoId: string, usuario: Usuario) {
     .from(modelos).where(eq(modelos.id, moto.modeloId)).limit(1)
 
   const [ficha] = await db.select().from(motosFiscal).where(eq(motosFiscal.motoId, motoId)).limit(1)
-  const [regraRow] = await db.select().from(regrasFiscaisSaida).where(eq(regrasFiscaisSaida.grupoId, grupoId)).limit(1)
+  // A regra é do CNPJ que emite: a de outro CNPJ do mesmo grupo não vale para esta NF.
+  const [regraRow] = await db.select().from(regrasFiscaisSaida)
+    .where(and(eq(regrasFiscaisSaida.grupoId, grupoId), eq(regrasFiscaisSaida.cnpjGrupoId, emissor.cnpjGrupoId)))
+    .limit(1)
 
   const pagamentosMova = ((venda.pagamentos as PagamentoMova[] | null) ?? []).map(p => ({ ...p, valor: Number(p.valor) }))
   const valor = Number(venda.valor)

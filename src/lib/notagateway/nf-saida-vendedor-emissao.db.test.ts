@@ -1815,6 +1815,7 @@ test('NF viva de A com o 2º CNPJ emitindo, sem config de A: a segunda emissão 
     assert.equal(primeira.ok, true, JSON.stringify(primeira))
     const cnpjB = await motoDoSegundoCnpj(f)
     await db.execute(sql`update notagateway_config set cnpj_grupo_id = ${cnpjB} where grupo_id = ${f.grupoId}`)
+    await db.execute(sql`update regras_fiscais_saida set cnpj_grupo_id = ${cnpjB} where grupo_id = ${f.grupoId}`)
     await db.execute(sql`update vendas set nota_fiscal_saida = null where id = ${f.saleId}`)
     const consultasAntes = rede.consultas.length
     const segunda = erroDe(await emitir(f.motoId))
