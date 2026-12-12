@@ -12,7 +12,7 @@ export type DisponibilidadeNf = {
 export const SEM_EMISSAO: DisponibilidadeNf = { disponivel: false, ambiente: null, aviso: null }
 
 /**
- * Grupo sem configuração não emite pelo MOVA: some calado, exceto para o vendedor, que ouve o que falta
+ * CNPJ que emite sem configuração não emite pelo MOVA: some calado, exceto para o vendedor, que ouve o que falta
  * no CNPJ que emite (a mesma frase da prévia). Grupo de outro CNPJ (#552) continua com a opção. Falha ao
  * ler a configuração ou as faltas bloqueia com aviso, mas a tela não a conserta: a frase é a mesma para
  * qualquer papel. Sem a variável do token, o aviso é a frase do servidor (`RecusaUsuario`); de qualquer
