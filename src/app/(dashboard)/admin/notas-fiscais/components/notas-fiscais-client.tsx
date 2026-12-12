@@ -99,7 +99,8 @@ function CartaoGrupo({ linha, podeEditarCredencial, aberto, onToggle }: { linha:
   function salvarRegra() {
     startRegra(async () => {
       try {
-        await salvarRegraAction({ grupoId: linha.grupoId, ...regra, crt: Number(regra.crt) || 3 })
+        const r = await salvarRegraAction({ grupoId: linha.grupoId, ...regra, crt: Number(regra.crt) || 3 })
+        if (!r.ok) { toast.error(r.erro); return }
         toast.success('Regra de saída salva')
       } catch (e) {
         toast.error(e instanceof Error ? e.message : 'Erro ao salvar')

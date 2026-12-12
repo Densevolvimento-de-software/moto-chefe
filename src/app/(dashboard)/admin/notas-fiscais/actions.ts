@@ -23,10 +23,11 @@ export async function salvarCredencialAction(data: CredencialPayload): Promise<{
   return r
 }
 
-/** Grava a regra de saída do grupo: só sócio e admin_geral (o helper confere). */
-export async function salvarRegraAction(data: RegraPayload) {
-  await salvarRegraFiscal(await getUsuarioLogado(), data)
-  revalidatePath('/admin/notas-fiscais')
+/** Grava a regra de saída do CNPJ escolhido do grupo (ou do único): só sócio e admin_geral, conferido no helper. */
+export async function salvarRegraAction(data: RegraPayload): Promise<{ ok: true } | { ok: false; erro: string }> {
+  const r = await salvarRegraFiscal(await getUsuarioLogado(), data)
+  if (r.ok) revalidatePath('/admin/notas-fiscais')
+  return r
 }
 
 // ─── Logo do DANFE (#428) ────────────────────────────────────────────────

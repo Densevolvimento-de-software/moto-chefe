@@ -1,7 +1,8 @@
-import { eq, sql } from 'drizzle-orm'
+import { eq, isNull, or, sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { grupos, regrasFiscaisSaida } from '@/lib/db/schema'
-import { podeUsuarioVerGrupo } from '@/lib/grupo'
+import { cnpjDoGrupoEscolhido, podeUsuarioVerGrupo } from '@/lib/grupo'
+import { FRASE_CNPJ_NAO_ENCONTRADO } from '@/lib/grupo-cnpj'
 import { podeConfigurarFiscal } from '@/app/(dashboard)/vendas/papeis-nf-saida'
 
 /**
@@ -41,9 +42,13 @@ export type RegraPayload = {
 
 const ouNulo = (v: string) => (v.trim() === '' ? null : v.trim())
 
-export async function salvarRegraFiscal(usuario: Parameters<typeof podeUsuarioVerGrupo>[0], data: RegraPayload, exec: Executor = db) {
+export async function salvarRegraFiscal(
+  usuario: Parameters<typeof podeUsuarioVerGrupo>[0],
+  data: RegraPayload,
+  exec: Executor = db,
+): Promise<{ ok: true } | { ok: false; erro: string }> {
   if (!podeConfigurarFiscal(usuario.papel)) throw new Error('Acesso restrito a Admin Geral e Sócio')
-  const [g] = await exec.select({ id: grupos.id }).from(grupos).where(eq(grupos.id, data.grupoId)).limit(1)
+  const [g] = await exec.select({ id: grupos.id, contaId: grupos.contaId }).from(grupos).where(eq(grupos.id, data.grupoId)).limit(1)
   if (!g || !(await podeUsuarioVerGrupo(usuario, data.grupoId, exec))) throw new Error('Grupo não encontrado')
 
   const obrigatorios: [string, string][] = [
@@ -57,6 +62,12 @@ export async function salvarRegraFiscal(usuario: Parameters<typeof podeUsuarioVe
   ]
   const faltando = obrigatorios.filter(([, v]) => !v.trim()).map(([n]) => n)
   if (faltando.length) throw new Error(`Preencha: ${faltando.join(', ')}`)
+
+  const escolhido = await cnpjDoGrupoEscolhido(g.contaId, data.grupoId, data.cnpjGrupoId, exec)
+  if (!escolhido.ok) {
+    return { ok: false, erro: escolhido.motivo === 'varios' ? FRASE_REGRA_ESCOLHER_CNPJ : FRASE_CNPJ_NAO_ENCONTRADO }
+  }
+  const alvo = escolhido.cnpj
 
   const valores = {
     naturezaOperacao: data.naturezaOperacao.trim(),
@@ -79,8 +90,15 @@ export async function salvarRegraFiscal(usuario: Parameters<typeof podeUsuarioVe
     atualizadoEm: sql`NOW()` as unknown as Date,
   }
 
-  await exec
+  // A PK ainda é grupo_id (PR17): a linha de outro CNPJ não é trocada em silêncio, e o returning vazio é essa recusa.
+  const gravada = await exec
     .insert(regrasFiscaisSaida)
-    .values({ grupoId: data.grupoId, ...valores })
-    .onConflictDoUpdate({ target: regrasFiscaisSaida.grupoId, set: valores })
+    .values({ grupoId: data.grupoId, cnpjGrupoId: alvo.id, ...valores })
+    .onConflictDoUpdate({
+      target: regrasFiscaisSaida.grupoId,
+      set: { ...valores, cnpjGrupoId: alvo.id },
+      setWhere: or(isNull(regrasFiscaisSaida.cnpjGrupoId), eq(regrasFiscaisSaida.cnpjGrupoId, alvo.id)),
+    })
+    .returning({ grupoId: regrasFiscaisSaida.grupoId })
+  return gravada.length ? { ok: true } : { ok: false, erro: FRASE_REGRA_JA_TEM_OUTRO_CNPJ }
 }
