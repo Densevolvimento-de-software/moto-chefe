@@ -29,7 +29,7 @@ import { formaPagamentoNfe, idExternoNfe, pendenciasDaVenda, tipoPessoa, type Pa
 import { escolherTentativa, gravarEnvio, registrarEnvio } from '@/lib/notagateway/tentativa'
 import { cancelarNfe, configNotaGatewayDoCnpj, consultarNfe, enviarNfe, ufDaEmpresa, CancelamentoRecusado, NfeRecusada, type NfeConsultada } from '@/lib/notagateway/client'
 import { podeConfigurarFiscal, podeOperarNfSaida } from './papeis-nf-saida'
-import { condicoesDeNfVivaDeProducao, filtroDeNfDaConta, grupoDaMesmaConta, notasDaVendaOnde } from '@/lib/notagateway/nf-viva'
+import { condicoesDeNfVivaDeProducao, filtroDeNfDaConta, notasDaVendaOnde, ultimaNfDaVenda } from '@/lib/notagateway/nf-viva'
 import { devolucoesDaNota, devolucoesDaTravaDaVenda } from '@/lib/notagateway/devolucao-banco'
 import { indiceDeUnicidade } from '@/lib/erro-pg'
 import { motivoDoErro } from '@/lib/erro-motivo'
@@ -420,9 +420,7 @@ const notasDaVenda = (vendaId: string, filtroDaConta?: SQL) => resumos(notasDaVe
  * que emite: se o emissor mudou entre duas tentativas, a edição da recusada não se perde (#628). NF de outra Conta fica de fora (#536).
  */
 async function payloadDaRecusa(vendaId: string, grupoId: string, ambiente: 'Homologacao' | 'Producao'): Promise<unknown> {
-  const [ultima] = await db.select({ status: notasFiscaisSaida.status, payload: notasFiscaisSaida.payload }).from(notasFiscaisSaida)
-    .where(and(eq(notasFiscaisSaida.vendaId, vendaId), grupoDaMesmaConta(notasFiscaisSaida.grupoId, grupoId), eq(notasFiscaisSaida.ambiente, ambiente)))
-    .orderBy(desc(notasFiscaisSaida.criadoEm)).limit(1)
+  const ultima = await ultimaNfDaVenda(db, { vendaId, grupoId, ambiente })
   return ultima && ehRecusada(ultima.status) ? ultima.payload : null
 }
 

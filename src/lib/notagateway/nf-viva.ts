@@ -1,4 +1,4 @@
-import { and, eq, notInArray, sql, type SQL } from 'drizzle-orm'
+import { and, desc, eq, notInArray, sql, type SQL } from 'drizzle-orm'
 import type { AnyPgColumn } from 'drizzle-orm/pg-core'
 import type { db } from '@/lib/db'
 import { grupos, notasFiscaisSaida } from '@/lib/db/schema'
@@ -17,6 +17,20 @@ export function notaDaConta(contaId: string): SQL {
  */
 export function grupoDaMesmaConta(coluna: AnyPgColumn, grupoId: string): SQL {
   return sql`${coluna} in (select ${grupos.id} from ${grupos} where ${grupos.contaId} = (select ${grupos.contaId} from ${grupos} where ${grupos.id} = ${grupoId}))`
+}
+
+/**
+ * A última NF da venda na Conta do grupo que emite, neste ambiente: a que a recusa e a correção leem. Procura em toda a
+ * Conta, porque o emissor pode ter mudado entre duas tentativas (#628).
+ */
+export async function ultimaNfDaVenda(
+  exec: Executor, { vendaId, grupoId, ambiente }: { vendaId: string; grupoId: string; ambiente: 'Homologacao' | 'Producao' },
+) {
+  const [ultima] = await exec.select({ status: notasFiscaisSaida.status, motivoStatus: notasFiscaisSaida.motivoStatus, payload: notasFiscaisSaida.payload })
+    .from(notasFiscaisSaida)
+    .where(and(eq(notasFiscaisSaida.vendaId, vendaId), grupoDaMesmaConta(notasFiscaisSaida.grupoId, grupoId), eq(notasFiscaisSaida.ambiente, ambiente)))
+    .orderBy(desc(notasFiscaisSaida.criadoEm)).limit(1)
+  return ultima
 }
 
 /**

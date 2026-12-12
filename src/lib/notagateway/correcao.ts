@@ -1,10 +1,10 @@
-import { and, desc, eq } from 'drizzle-orm'
+import { eq } from 'drizzle-orm'
 import type { db } from '@/lib/db'
-import { motosFiscal, notasFiscaisSaida, vendas } from '@/lib/db/schema'
+import { motosFiscal, vendas } from '@/lib/db/schema'
 import { normalizarCest } from '@/lib/nfe-fiscal'
 import { codigoRecusa, ehDenegada, reenviaMesmoNumero } from '@/lib/notagateway/status'
 import { grupoEmissorDaVenda } from '@/lib/notagateway/grupo-emissor'
-import { grupoDaMesmaConta } from '@/lib/notagateway/nf-viva'
+import { ultimaNfDaVenda } from '@/lib/notagateway/nf-viva'
 import { conferirCompradorDaVenda, gravarCompradorDaVenda, type CompradorVenda } from '@/lib/venda-comprador'
 import { vendaDoUsuarioParaNf } from '@/lib/venda-do-usuario'
 import { RecusaUsuario } from '@/lib/resultado-action'
@@ -40,9 +40,7 @@ export async function gravarCorrecaoDaNf(
   const emissor = venda && await grupoEmissorDaVenda(venda.motoId, venda.lojaId, tx)
   if (!venda || !emissor) throw new RecusaUsuario('Venda não encontrada')
 
-  const [ultima] = await tx.select({ status: notasFiscaisSaida.status, motivoStatus: notasFiscaisSaida.motivoStatus }).from(notasFiscaisSaida)
-    .where(and(eq(notasFiscaisSaida.vendaId, venda.id), grupoDaMesmaConta(notasFiscaisSaida.grupoId, emissor.grupoId), eq(notasFiscaisSaida.ambiente, ambiente)))
-    .orderBy(desc(notasFiscaisSaida.criadoEm)).limit(1)
+  const ultima = await ultimaNfDaVenda(tx, { vendaId: venda.id, grupoId: emissor.grupoId, ambiente })
   const codigo = ultima ? codigoRecusa(ultima.motivoStatus) : null
   if (ultima && ehDenegada(ultima) && (codigo === 302 || codigo === 303)) {
     // O número já ficou na SEFAZ: corrige o cadastro e a próxima nota sai com outro.
