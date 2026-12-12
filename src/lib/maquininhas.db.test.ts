@@ -3,7 +3,7 @@
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
-import { cnpjIdDoGrupo, semearContaBase, semearSegundoCnpj, semearUsuario } from '@/test/semear-conta'
+import { cnpjDeTeste, cnpjIdDoGrupo, recusado, semearContaBase, semearGrupo, semearSegundoCnpj, semearUsuario } from '@/test/semear-conta'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -156,6 +156,32 @@ test('num grupo de 2 CNPJs, linha gravada sem CNPJ fica sem CNPJ (#633)', async 
       values (${a.grupoId}, 'stone', '2026-10-01', 10) returning cnpj_grupo_id`)
     assert.equal(m.cnpj_grupo_id, null)
     assert.equal(c.cnpj_grupo_id, null)
+  })
+})
+
+test('maquininha com CNPJ de outro grupo, da mesma Conta ou de outra, é recusada pela FK composta (#633)', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const base = await semearContaBase(tx, { prefixo: 'MQ633', nome: 'Alheio', cnpj: cnpjDeTeste() })
+    const outro = await semearGrupo(tx, base.contaId, { prefixo: 'MQ633', nome: 'Outro', cnpj: cnpjDeTeste() })
+    const outraConta = await semearContaBase(tx, { prefixo: 'MQ633', nome: 'Outra Conta', cnpj: cnpjDeTeste() })
+    for (const grupoAlheio of [outro.grupoId, outraConta.grupoId]) {
+      const cnpjAlheio = await cnpjIdDoGrupo(tx, grupoAlheio)
+      await recusado(tx, sp => sp.execute(sql`insert into maquininhas (grupo_id, cnpj_grupo_id, nome, operadora)
+        values (${base.grupoId}, ${cnpjAlheio}, 'Maq', 'stone')`), { codigo: '23503', constraint: 'maquininhas_cnpj_grupo_fkey' })
+    }
+  })
+})
+
+test('linha de cartão com CNPJ de outro grupo, da mesma Conta ou de outra, é recusada pela FK composta (#633)', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const base = await semearContaBase(tx, { prefixo: 'MQ633', nome: 'Alheio', cnpj: cnpjDeTeste() })
+    const outro = await semearGrupo(tx, base.contaId, { prefixo: 'MQ633', nome: 'Outro', cnpj: cnpjDeTeste() })
+    const outraConta = await semearContaBase(tx, { prefixo: 'MQ633', nome: 'Outra Conta', cnpj: cnpjDeTeste() })
+    for (const grupoAlheio of [outro.grupoId, outraConta.grupoId]) {
+      const cnpjAlheio = await cnpjIdDoGrupo(tx, grupoAlheio)
+      await recusado(tx, sp => sp.execute(sql`insert into conciliacoes_cartao (grupo_id, cnpj_grupo_id, operadora, data_transacao, valor_bruto)
+        values (${base.grupoId}, ${cnpjAlheio}, 'stone', '2026-10-01', 10)`), { codigo: '23503', constraint: 'conciliacoes_cartao_cnpj_grupo_fkey' })
+    }
   })
 })
 
