@@ -3,7 +3,7 @@
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { eq, sql } from 'drizzle-orm'
-import { semearContaBase, semearUsuario } from '@/test/semear-conta'
+import { cnpjIdDoGrupo, semearContaBase, semearUsuario } from '@/test/semear-conta'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -103,7 +103,8 @@ test('nota que saiu pelo grupo de entrada (#552): quem pode na loja da venda ach
     const a = await semearConta(tx, 'A', '00000000055201')
     const b = await semearConta(tx, 'B', '00000000055202')
     const [entrada] = await linhas(tx, sql`insert into grupos (nome, cnpj, conta_id) values ('NS404 A entrada', '00000000055203', ${a.contaId}) returning id`)
-    await linhas(tx, sql`update notas_fiscais_saida set grupo_id = ${entrada.id} where id = ${a.notaId}`)
+    const cnpjEntrada = await cnpjIdDoGrupo(tx, entrada.id)
+    await linhas(tx, sql`update notas_fiscais_saida set grupo_id = ${entrada.id}, cnpj_grupo_id = ${cnpjEntrada} where id = ${a.notaId}`)
     assert.equal((await notaSaidaDoUsuario(a.aux, a.notaId, tx))?.id, a.notaId)
     for (const usuario of [b.aux, b.socio]) {
       assert.equal(await notaSaidaDoUsuario(usuario, a.notaId, tx), null)
