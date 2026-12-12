@@ -251,7 +251,10 @@ export async function enviarPedido(
   return { ok: true, inutilizacaoId: pedido.inutilizacaoId, aviso: null }
 }
 
-/** Banco ou chave de cifra falhando ao ler a configuração vira recusa, e não pedido pendente sem ter ido à NG (C6). */
+/**
+ * A falha ao ler a configuração vira recusa, e não pedido pendente sem ter ido à NG (C6). Sem a
+ * variável do token, a recusa traz a frase do servidor; nos outros erros (banco), a frase de falha ao ler.
+ */
 export async function lerConfigDoAmbiente(
   deps: Pick<DependenciasInutilizacao, 'config' | 'exec'>, grupoId: string, ambiente: string,
 ): Promise<{ cfg: ConfigNotaGateway } | { erro: string }> {

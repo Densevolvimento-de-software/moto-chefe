@@ -96,7 +96,7 @@ async function main() {
     '--no-report-events',
   ]
 
-  log(`Grupo: ${GRUPO} | ambiente: ${ambiente} | empresaId: ${mascarar(empresaId)} | token: decifrado (${token.length} caracteres)`)
+  log(`Grupo: ${GRUPO} | ambiente: ${ambiente} | empresaId: ${mascarar(empresaId)} | token: da variável (${token.length} caracteres)`)
   const exibido = ['postman', ...args('<tmp>/ng.postman_environment.json (token=****, empresaId=' + mascarar(empresaId) + ', payload*)')]
   log(`Comando: ${exibido.join(' ')}`)
 

@@ -116,7 +116,8 @@ export type Registro = ReturnType<typeof criarRegistro>
 const numOuNulo = (v: string | null) => (v === null ? null : String(Number(v)))
 
 /**
- * Lê no staging a credencial e a regra de saída do grupo, recusa fora do staging ou fora de
+ * Lê no staging a empresa e a regra de saída do grupo, pega o token da variável `NOTAGATEWAY_TOKEN`,
+ * recusa fora do staging ou fora de
  * Homologacao e já põe token e empresaId na lista do que sai do log (o Postman imprime a URL
  * inteira de cada requisição).
  */
