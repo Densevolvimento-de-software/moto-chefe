@@ -17,8 +17,8 @@ import { grupoOuOutras, somarEntradas, taxasDaReceita, type EntradaDre, type Gru
 
 /**
  * Os números do DRE. Nada de regra nova aqui: as mesmas consultas do /financeiro,
- * sem o filtro de loja (o DRE quebra por loja em vez de filtrar) e agrupadas por
- * grupo do DRE em vez de por categoria.
+ * agrupadas por grupo do DRE em vez de por categoria. O DRE quebra por loja; uma
+ * loja escolhida (`lojaId`) restringe a consulta a ela, sem Geral nem memorando.
  *
  * A visão de 12 meses NÃO repete a consulta doze vezes: busca o período inteiro
  * e agrupa em memória. Doze rodadas de meia dúzia de consultas cada derrubam o
@@ -72,13 +72,24 @@ function memorandoDe(resumo: TotalDespesas) {
 
 export type ColunaDre = { chave: string; rotulo: string; entrada: EntradaDre }
 
+/**
+ * Uma loja escolhida (`lojaId`) restringe a consulta a ela, desde que seja da lista do grupo; nulo ou ausente
+ * são todas. A decisão vem do `lojaId`, nunca do tamanho da lista (um grupo de 1 loja também tem Geral).
+ */
+function lojasDaConsulta(lojaIds: string[], lojaId?: string | null): string[] {
+  return lojaId != null ? lojaIds.filter(id => id === lojaId) : lojaIds
+}
+
 export async function dreDoMes(opts: {
   grupoId: string
   lojaIds: string[]
+  lojaId?: string | null
   ano: number
   mes: number
 }): Promise<{ colunas: ColunaDre[]; semGrupo: string[] }> {
-  const { grupoId, lojaIds, ano, mes } = opts
+  const { grupoId, ano, mes, lojaId } = opts
+  const umaLoja = lojaId != null
+  const lojaIds = lojasDaConsulta(opts.lojaIds, lojaId)
   if (lojaIds.length === 0) return { colunas: [], semGrupo: [] }
   const { inicio, fim } = bordas(ano, mes)
 
@@ -155,12 +166,12 @@ export async function dreDoMes(opts: {
        GROUP BY loja_id
     `),
 
-    resumoDespesasDoPeriodo(grupoId, lojaIds, inicio, fim),
+    resumoDespesasDoPeriodo(grupoId, lojaIds, inicio, fim, { semGeral: umaLoja }),
     mapaGrupoPorCategoria(grupoId),
   ])
 
   const num = (v: unknown) => Number(v ?? 0)
-  const idx = <T extends { lojaId: string }>(linhas: T[]) => new Map(linhas.map(l => [l.lojaId, l]))
+  const idx =<T extends { lojaId: string }>(linhas: T[]) => new Map(linhas.map(l => [l.lojaId, l]))
   const vendasPorLoja = idx(porLojaVendas)
   const osPorLoja = idx(porLojaOS)
   const pecasPorLoja = idx(porLojaPecas)
@@ -200,19 +211,19 @@ export async function dreDoMes(opts: {
   }
 
   // Geral (Empresa): despesa sem loja atribuída. Não tem receita — venda, OS e
-  // peça pertencem sempre a uma loja.
-  const { porGrupo: grupoGeral, semGrupo: faltandoGeral } = agruparDespesas(resumo.porCategoriaGeral, mapa)
-  faltandoGeral.forEach(c => semGrupo.add(c))
-  if (Object.keys(grupoGeral).length > 0) {
-    colunas.push({
-      chave: '__geral',
-      rotulo: 'Geral (Empresa)',
-      entrada: { ...ENTRADA_VAZIA, despesasPorGrupo: grupoGeral },
-    })
+  // peça pertencem sempre a uma loja. Com uma loja escolhida, fica de fora.
+  if (!umaLoja) {
+    const { porGrupo: grupoGeral, semGrupo: faltandoGeral } = agruparDespesas(resumo.porCategoriaGeral, mapa)
+    faltandoGeral.forEach(c => semGrupo.add(c))
+    if (Object.keys(grupoGeral).length > 0) {
+      colunas.push({
+        chave: '__geral',
+        rotulo: 'Geral (Empresa)',
+        entrada: { ...ENTRADA_VAZIA, despesasPorGrupo: grupoGeral },
+      })
+    }
   }
 
-  // O memorando é do grupo inteiro (o motivo não guarda loja), então vai na
-  // última coluna, o TOTAL — montado pela página com somarEntradas.
   return { colunas, semGrupo: [...semGrupo] }
 }
 
@@ -229,12 +240,16 @@ export type MesDre = { ano: number; mes: number; entrada: EntradaDre }
 export async function dreEvolucao(opts: {
   grupoId: string
   lojaIds: string[]
+  /** Uma loja escolhida: só as despesas e receitas dela, sem Geral nem memorando. Nulo ou ausente = todas. */
+  lojaId?: string | null
   /** Mês final (inclusive). */
   ano: number
   mes: number
   meses: number
 }): Promise<MesDre[]> {
-  const { grupoId, lojaIds, ano, mes, meses } = opts
+  const { grupoId, ano, mes, meses, lojaId } = opts
+  const umaLoja = lojaId != null
+  const lojaIds = lojasDaConsulta(opts.lojaIds, lojaId)
   if (lojaIds.length === 0) return []
 
   const inicio = new Date(Date.UTC(ano, mes - meses, 1))
@@ -308,12 +323,12 @@ export async function dreEvolucao(opts: {
        GROUP BY 1
     `),
 
-    despesasPorMes(grupoId, lojaIds, inicio, fim),
+    despesasPorMes(grupoId, lojaIds, inicio, fim, { semGeral: umaLoja }),
     mapaGrupoPorCategoria(grupoId),
   ])
 
   const num = (v: unknown) => Number(v ?? 0)
-  const porChave = <T extends { mes: string }>(linhas: T[]) => new Map(linhas.map(l => [l.mes, l]))
+  const porChave =<T extends { mes: string }>(linhas: T[]) => new Map(linhas.map(l => [l.mes, l]))
   const v = porChave(vendasMes)
   const os = porChave(osMes)
   const pc = porChave(pecasMes)
@@ -343,7 +358,7 @@ export async function dreEvolucao(opts: {
         }),
         cmvMotos: num(v.get(chave)?.custo),
         despesasPorGrupo: porGrupo,
-        memorando: resumo ? memorandoDe(resumo) : {},
+        memorando: resumo && !umaLoja ? memorandoDe(resumo) : {},
       },
     })
   }
@@ -367,11 +382,15 @@ export async function dreEvolucao(opts: {
  * consulta só para elas abriria a porta para as duas divergirem.
  */
 export async function fontesDespesaDoPeriodo(
-  grupoId: string, lojaIds: string[], inicio: Date, fim: Date, opcoes: { soLojas?: boolean } = {},
+  grupoId: string, lojaIds: string[], inicio: Date, fim: Date, opcoes: { soLojas?: boolean; semGeral?: boolean } = {},
 ) {
   const config = await configDespesas(grupoId)
   // A API (#326) pede só as lojas dela e a empresa geral (loja nula). Sem a opção o filtro some e o DRE lê o grupo todo.
-  const filtroLojas = (coluna: AnyColumn) => (opcoes.soLojas ? or(isNull(coluna), inArray(coluna, lojaIds)) : undefined)
+  // `semGeral` é a visão de uma loja (#705): só as lojas pedidas, sem a linha de loja nula.
+  const filtroLojas = (coluna: AnyColumn) => {
+    if (opcoes.semGeral) return inArray(coluna, lojaIds)
+    return opcoes.soLojas ? or(isNull(coluna), inArray(coluna, lojaIds)) : undefined
+  }
   const [banco, manuais, caixa] = await Promise.all([
     db.select({
         data: despesasOpenFinance.data,
@@ -434,8 +453,10 @@ export async function fontesDespesaDoPeriodo(
   return { config, banco, manuais, caixa }
 }
 
-async function resumoDespesasDoPeriodo(grupoId: string, lojaIds: string[], inicio: Date, fim: Date) {
-  const { config, banco, manuais, caixa } = await fontesDespesaDoPeriodo(grupoId, lojaIds, inicio, fim)
+async function resumoDespesasDoPeriodo(
+  grupoId: string, lojaIds: string[], inicio: Date, fim: Date, opcoes: { semGeral?: boolean } = {},
+) {
+  const { config, banco, manuais, caixa } = await fontesDespesaDoPeriodo(grupoId, lojaIds, inicio, fim, opcoes)
   return somarDespesas(banco, manuais, config, caixa)
 }
 
@@ -444,8 +465,10 @@ async function resumoDespesasDoPeriodo(grupoId: string, lojaIds: string[], inici
  * somarDespesas mês a mês em memória. Repetir as consultas por mês é o que
  * derrubaria o pooler.
  */
-async function despesasPorMes(grupoId: string, lojaIds: string[], inicio: Date, fim: Date) {
-  const { config, banco, manuais, caixa } = await fontesDespesaDoPeriodo(grupoId, lojaIds, inicio, fim)
+async function despesasPorMes(
+  grupoId: string, lojaIds: string[], inicio: Date, fim: Date, opcoes: { semGeral?: boolean } = {},
+) {
+  const { config, banco, manuais, caixa } = await fontesDespesaDoPeriodo(grupoId, lojaIds, inicio, fim, opcoes)
   const chave = (d: Date | string) => {
     const dt = typeof d === 'string' ? new Date(`${d}T12:00:00Z`) : d
     return `${dt.getUTCFullYear()}-${dt.getUTCMonth() + 1}`
@@ -473,25 +496,27 @@ async function despesasPorMes(grupoId: string, lojaIds: string[], inicio: Date, 
 // A tela de navegar e a de imprimir chamam estes dois: um demonstrativo que
 // muda de número conforme a página que o mostra não serve pra conferir nada.
 
-/** Colunas da visão por loja: cada loja, o Geral (Empresa) e o TOTAL. */
+/**
+ * Colunas da visão por loja: cada loja, o Geral (Empresa) e o TOTAL. Com uma loja escolhida, só a coluna dela:
+ * sem Geral, sem TOTAL e sem memorando.
+ */
 export async function colunasDoMes(opts: {
-  grupoId: string; lojaIds: string[]; ano: number; mes: number
+  grupoId: string; lojaIds: string[]; lojaId?: string | null; ano: number; mes: number
 }) {
   const { colunas, semGrupo } = await dreDoMes(opts)
-  if (colunas.length === 0) return { colunas: [], semGrupo }
+  if (colunas.length === 0 || opts.lojaId != null) return { colunas, semGrupo }
 
   const total = colunas.reduce((a, c) => somarEntradas(a, c.entrada), ENTRADA_VAZIA)
-  // O memorando não guarda loja (o motivo é da categoria), então só existe no
-  // total — nas colunas de loja ele apareceria zerado e sugeriria que a loja não
-  // teve retirada, o que é diferente de "não dá pra saber".
+  // O memorando só aparece no TOTAL (#705). As linhas guardam a loja, mas uma coluna de loja o mostraria
+  // zerado, como se ela não tivesse tido retirada.
   total.memorando = await memorandoDoMes(opts.grupoId, opts.lojaIds, opts.ano, opts.mes)
 
   return { colunas: [...colunas, { chave: '__total', rotulo: 'TOTAL', entrada: total }], semGrupo }
 }
 
-/** Colunas da visão de evolução: um mês por coluna, consolidado do grupo. */
+/** Colunas da visão de evolução: um mês por coluna, consolidado do grupo ou só a loja escolhida. */
 export async function colunasEvolucao(opts: {
-  grupoId: string; lojaIds: string[]; ano: number; mes: number; meses: number
+  grupoId: string; lojaIds: string[]; lojaId?: string | null; ano: number; mes: number; meses: number
 }) {
   const linhas = await dreEvolucao(opts)
   return linhas.map(m => ({
