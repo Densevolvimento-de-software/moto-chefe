@@ -198,14 +198,15 @@ async function importarRelatorio(formData: FormData) {
   // Rendimento (conta da loja) vem na coluna própria e é guardado em rawData.serial. (A PagueVeloz
   // não traz serial no arquivo.)
   const terminais = [...new Set(rows.map(r => r.terminal).filter((t): t is string => !!t))]
+  const soSerial = SERIAL_SO_NA_COLUNA.includes(operadora)
   for (const terminal of terminais) {
     // Só a Conta do grupo ativo: terminal visto em outra Conta conta como desconhecido (#460).
-    const vistos = grupo.contaId ? await gruposDoTerminalNaConta(db, grupo.contaId, terminal, { soSerial: SERIAL_SO_NA_COLUNA.includes(operadora) }) : []
+    const vistos = grupo.contaId ? await gruposDoTerminalNaConta(db, grupo.contaId, terminal, { soSerial }) : []
     if (vistos.length > 0 && !vistos.includes(grupo.id)) {
       throw new RecusaUsuario('Esse relatório parece ser de outro grupo. Confira o grupo ativo; nada foi gravado.')
     }
     // Mesmo grupo, outro CNPJ: o serial já visto em linha de outro CNPJ do grupo recusa o relatório (#633, P4).
-    const cnpjsVistos = await cnpjsDoTerminalNoGrupo(db, grupo.id, terminal, { soSerial: SERIAL_SO_NA_COLUNA.includes(operadora) })
+    const cnpjsVistos = await cnpjsDoTerminalNoGrupo(db, grupo.id, terminal, { soSerial })
     if (cnpjsVistos.some(c => c !== cnpjGrupoId)) {
       throw new RecusaUsuario('Esse relatório parece ser de outro CNPJ do grupo. Confira a maquininha; nada foi gravado.')
     }
