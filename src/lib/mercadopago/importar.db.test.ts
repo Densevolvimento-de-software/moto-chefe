@@ -408,7 +408,7 @@ async function vendaDoCnpj(c: { usuarioId: string }, lojaId: string, cnpjId: str
   return id
 }
 
-// CN-10: o titular da credencial (B) escolhe o CNPJ da linha; a venda de A, com a mesma autorização, fica de fora.
+// O titular da credencial (B) escolhe o CNPJ da linha; a venda de A, com a mesma autorização, fica de fora.
 test('grupo de 2 CNPJs, titular B: a linha grava o CNPJ B e casa só com a venda da loja B', async () => {
   const c = await semearContaDoisCnpjs('TB', 'B')
   const vendaA = await vendaDoCnpj(c, c.lojaId, c.cnpjAId)

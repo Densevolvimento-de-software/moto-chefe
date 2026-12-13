@@ -52,7 +52,7 @@ export async function importarMercadoPagoDoGrupo(
   // Grupo inexistente e grupo sem credencial recebem a mesma frase.
   if (!config) throw new RecusaUsuario('Este grupo não tem credencial do Mercado Pago.')
   const token = decifrar(config.token).toString('utf8')
-  // O CNPJ da linha é o do titular da credencial (#633, P2). Sem ele entre os do grupo, nada é importado: recusa antes da API.
+  // O CNPJ da linha é o do titular da credencial (#633). Sem ele entre os do grupo, nada é importado: recusa antes da API.
   const escolha = escolherCnpjPeloTitular(await cnpjsDoGrupo(config.contaId, grupoId), config.titular)
   if (!escolha.ok) throw new RecusaUsuario(FRASE_NADA_IMPORTADO)
   const cnpjGrupoId = escolha.cnpj.id

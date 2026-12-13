@@ -57,7 +57,7 @@ export function ehCnpjEmOutroGrupo(e: unknown): boolean {
   return indiceDeUnicidade(e) === INDICE_CNPJ_UNICO
 }
 
-// Quem escolhe o CNPJ da linha do Mercado Pago é o titular da credencial (#633, P2). Com 1 CNPJ, o único vale com
+// Quem escolhe o CNPJ da linha do Mercado Pago é o titular da credencial (#633). Com 1 CNPJ, o único vale com
 // titular de fora ou nulo; com 2 ou mais, o de dígitos iguais aos do titular; sem ele, 'fora'.
 export function escolherCnpjPeloTitular<T extends { cnpj: string }>(cnpjs: readonly T[], titular: string | null): EscolhaDeCnpj<T> {
   if (cnpjs.length === 0) return { ok: false, motivo: 'nenhum' }

@@ -205,7 +205,7 @@ async function importarRelatorio(formData: FormData) {
     if (vistos.length > 0 && !vistos.includes(grupo.id)) {
       throw new RecusaUsuario('Esse relatório parece ser de outro grupo. Confira o grupo ativo; nada foi gravado.')
     }
-    // Mesmo grupo, outro CNPJ: o serial já visto em linha de outro CNPJ do grupo recusa o relatório (#633, P4).
+    // Mesmo grupo, outro CNPJ: o serial já visto em linha de outro CNPJ do grupo recusa o relatório (#633).
     const cnpjsVistos = await cnpjsDoTerminalNoGrupo(db, grupo.id, terminal, { soSerial })
     if (cnpjsVistos.some(c => c !== cnpjGrupoId)) {
       throw new RecusaUsuario('Esse relatório parece ser de outro CNPJ do grupo. Confira a maquininha; nada foi gravado.')
