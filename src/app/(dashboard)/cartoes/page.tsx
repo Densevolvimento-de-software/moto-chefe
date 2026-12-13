@@ -108,7 +108,7 @@ async function CartoesConteudo({ grupo, contaParam, faturaParam }: {
   contaParam: string
   faturaParam: string
 }) {
-  const resultado = await buscarFaturasCartao(grupo.id, grupo.cnpj)
+  const resultado = await buscarFaturasCartao(grupo)
 
   if (!resultado.ok) {
     return <p className="text-sm text-destructive">Não foi possível buscar as faturas: {resultado.erro}</p>

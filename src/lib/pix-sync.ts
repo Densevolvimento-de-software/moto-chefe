@@ -23,7 +23,7 @@ export async function sincronizarPix(grupo: { id: string; cnpj: string }): Promi
   // 12 páginas e 65 a 75 s só no Sicoob a cada "Atualizar agora".
   const desde = desdeDoSync(await ultimaSincronizacaoPix(grupo.id) ?? null, MARGEM_SYNC_DIAS, HISTORICO_DESDE)
   const tBusca = performance.now()
-  const resultado = await buscarPixRecebidos(desde, new Date(), grupo.id, grupo.cnpj)
+  const resultado = await buscarPixRecebidos(desde, new Date(), grupo)
   tempo('buscar_pix_mcpai', tBusca, `desde=${desde.toISOString().slice(0, 10)} ok=${resultado.ok}${resultado.ok ? ` transacoes=${resultado.transacoes.length}` : ''}`)
   if (!resultado.ok) return { ok: false, erro: resultado.erro }
 

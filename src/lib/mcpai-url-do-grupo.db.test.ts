@@ -83,7 +83,7 @@ test('sincronização das Despesas do grupo B fala só com a URL de B', async ()
 test('faturas dos cartões do grupo B falam só com a URL de B', async () => {
   await grupo(URL_A)
   const b = await grupo(URL_B)
-  const { resultado, urls } = await chamandoOMcp(() => buscarFaturasCartao(b.id, b.cnpj))
+  const { resultado, urls } = await chamandoOMcp(() => buscarFaturasCartao(b))
   assert.equal(resultado.ok, true, resultado.ok ? '' : resultado.erro)
   assert.deepEqual(urls, [URL_B])
 })

@@ -34,7 +34,7 @@ before(async () => { mcpai = await import('./mcpai') })
 
 const LEITORES = [
   ['saldos', () => mcpai.buscarSaldosBancarios({ id: 'grupo-falso', cnpj: CNPJ }, () => {})],
-  ['cartões', () => mcpai.buscarFaturasCartao('grupo-falso', CNPJ)],
+  ['cartões', () => mcpai.buscarFaturasCartao({ id: 'grupo-falso', cnpj: CNPJ })],
 ] as const
 
 for (const [nome, ler] of LEITORES) {
@@ -55,6 +55,6 @@ test('saldos pedem só a lista BANK; cartões pedem BANK (para o CNPJ) e depois 
   await mcpai.buscarSaldosBancarios({ id: 'grupo-falso', cnpj: CNPJ }, () => {})
   assert.deepEqual(chamadas.filter(c => c.tipo).map(c => c.tipo), ['BANK'])
   chamadas = []
-  await mcpai.buscarFaturasCartao('grupo-falso', CNPJ)
+  await mcpai.buscarFaturasCartao({ id: 'grupo-falso', cnpj: CNPJ })
   assert.deepEqual(chamadas.filter(c => c.tipo).map(c => c.tipo), ['BANK', 'CREDIT'])
 })
