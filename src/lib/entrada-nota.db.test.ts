@@ -4,7 +4,7 @@
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
-import { cnpjEntradaGravado, cnpjIdDoGrupo, semearContaBase, semearGrupo, semearSegundoCnpj, semearUsuario } from '@/test/semear-conta'
+import { cnpjDoId, cnpjEntradaGravado, cnpjIdDoGrupo, semearContaBase, semearGrupo, semearSegundoCnpj, semearUsuario } from '@/test/semear-conta'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -304,7 +304,7 @@ test('grupo com 2 CNPJs: moto de nota emitida para o 2º CNPJ grava esse CNPJ co
     const a = await semearConta(tx, 'A', '11111111000191')
     const primeiro = await cnpjIdDoGrupo(tx, a.base.grupoId)
     const segundo = await semearSegundoCnpj(tx, a.base.grupoId)
-    const [{ cnpj }] = await linhas(tx, sql`select cnpj from cnpjs_grupo where id = ${segundo}`)
+    const cnpj = await cnpjDoId(tx, segundo)
     await tx.execute(sql`update lojas set cnpj_grupo_id = ${primeiro} where id = ${a.lojaId}`)
     await nota.registrarNotaComPecas(tx, {
       usuario: a.usuario, lojaId: a.lojaId, status: 'caixa', nota: NOTA,
