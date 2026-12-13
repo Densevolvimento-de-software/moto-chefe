@@ -37,7 +37,7 @@ const semente = {
   modeloA: '', modeloB: '', socioA: {} as Record<string, unknown>, socioB: {} as Record<string, unknown>,
   // Grupo D tem 2 CNPJs: 1º (cnpjIdD1) do cadastro e 2º (cnpjIdD2 / cnpjD2) semeado depois.
   grupoD: '', lojaD: '', cdD: '', modeloD: '', socioD: {} as Record<string, unknown>,
-  cnpjIdA: '', cnpjIdB: '', cnpjIdIrmao: '', cnpjIdD2: '', cnpjD2: '',
+  cnpjIdA: '', cnpjIdB: '', cnpjIdIrmao: '', cnpjIdD1: '', cnpjIdD2: '', cnpjD2: '',
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -69,6 +69,7 @@ before(async () => {
   // Grupo D com 2 CNPJs, na mesma Conta A (o 2º entra por insert direto: o espelho da 0227 não aceita update em grupos).
   const d = await semearContaBase(db, { prefixo: P, nome: 'D', cnpj: CNPJ_D1 })
   const cnpjIdD1 = await cnpjIdDoGrupo(db, d.grupoId)
+  semente.cnpjIdD1 = cnpjIdD1
   semente.cnpjIdD2 = await semearSegundoCnpj(db, d.grupoId)
   const [{ cnpj: cnpjD2 }] = await linhas(sql`select cnpj from cnpjs_grupo where id = ${semente.cnpjIdD2}`)
   semente.cnpjD2 = cnpjD2
@@ -308,10 +309,10 @@ test('grupo com 1 CNPJ: planilha sem comprador grava com o único CNPJ do grupo'
 })
 
 /** Entrada manual: a action recebe só os campos de moto (chassi, cor, motor) e o comprador. */
-async function manual(motos: object[], p: { lojaId?: string; modeloId?: string; cnpjComprador?: string } = {}) {
+async function manual(motos: object[], p: { lojaId?: string; modeloId?: string; cnpjComprador?: string; nf?: string } = {}) {
   const { registrarEntrada } = await entrada()
   return registrarEntrada({
-    notaFiscal: NF, modeloId: p.modeloId ?? semente.modeloA, precoCompra: '6400', lojaId: p.lojaId ?? semente.lojaA,
+    notaFiscal: p.nf ?? NF, modeloId: p.modeloId ?? semente.modeloA, precoCompra: '6400', lojaId: p.lojaId ?? semente.lojaA,
     motos, cnpjComprador: p.cnpjComprador,
   } as Parameters<Entrada['registrarEntrada']>[0])
 }
@@ -350,13 +351,22 @@ test('entrada manual não grava campo que o navegador manda além dos da moto (l
   assert.deepEqual(await linhas(sql`select status from motos where chassi = ${P + 'M4'}`), [{ status: 'caixa' }])
 })
 
-test('entrada manual com destinatário e emitente de outro CNPJ no payload, liberação de mover ligada: a moto do outro CNPJ não se move', async () => {
+test('grupo com 2 CNPJs: entrada manual com destinatário e emitente do 2º CNPJ no payload grava no CNPJ do comprador (1º)', async () => {
+  usuarioDaSessao = semente.socioD
+  const forjada = { chassi: P + 'C18A', cor: 'CINZA', motor: '', destinatarioCnpj: semente.cnpjD2, emitenteCnpj: semente.cnpjD2 }
+  const r = await manual([forjada], { lojaId: semente.lojaD, modeloId: semente.modeloD, cnpjComprador: semente.cnpjIdD1 })
+  assert.match(r.success ?? '', /^1 moto\(s\) inserida\(s\) com sucesso!/)
+  assert.equal(await cnpjEntradaDe(P + 'C18A'), CNPJ_D1)
+})
+
+test('entrada manual com NF de outro CNPJ e emitente do CNPJ atual da moto no payload, liberação de mover ligada: a moto existente não se move', async () => {
   usuarioDaSessao = semente.socioA
   const { gravarLoteDeEntrada } = await import('@/lib/entrada-motos')
   await gravarLoteDeEntrada(db, { lojaId: semente.irmaoLoja, usuarioId: semente.socioA.id as string, motos: [planilhaDe(P + 'M5')], fiscais: [] })
   await ligarLiberacao(db, CHAVE_MOVER_MOTO_OUTRO_CNPJ, 'todos')
   try {
-    const r = await manual([{ chassi: P + 'M5', cor: 'CINZA', motor: '', destinatarioCnpj: CNPJ_A, emitenteCnpj: emitente.cnpj }], { cnpjComprador: semente.cnpjIdA })
+    const forjada = { chassi: P + 'M5', cor: 'CINZA', motor: '', destinatarioCnpj: CNPJ_A, emitenteCnpj: CNPJ_IRMAO }
+    const r = await manual([forjada], { nf: '1111', cnpjComprador: semente.cnpjIdA })
     assert.deepEqual(r, { error: `Nenhuma moto inserida. Erros:\n${P + 'M5'}: chassi já existe no sistema` })
   } finally {
     await desligarLiberacao(db, CHAVE_MOVER_MOTO_OUTRO_CNPJ)
