@@ -6,9 +6,7 @@ import assert from 'node:assert/strict'
 const CNPJ = '00000000000191'
 mock.module('./mcpai-credencial', {
   namedExports: {
-    credencialMcpDoGrupo: async () => ({ url: 'https://mcp.invalido.test/mcp', chavePropria: true, contasPixIds: [] }),
     credencialMcpPeloGrupoId: async () => ({ url: 'https://mcp.invalido.test/mcp', chavePropria: true, contasPixIds: [] }),
-    endpointMcpDoGrupo: async () => 'https://mcp.invalido.test/mcp',
   },
 })
 
@@ -36,7 +34,7 @@ before(async () => { mcpai = await import('./mcpai') })
 
 const LEITORES = [
   ['saldos', () => mcpai.buscarSaldosBancarios({ id: 'grupo-falso', cnpj: CNPJ }, () => {})],
-  ['cartões', () => mcpai.buscarFaturasCartao(CNPJ)],
+  ['cartões', () => mcpai.buscarFaturasCartao('grupo-falso', CNPJ)],
 ] as const
 
 for (const [nome, ler] of LEITORES) {
@@ -57,6 +55,6 @@ test('saldos pedem só a lista BANK; cartões pedem BANK (para o CNPJ) e depois 
   await mcpai.buscarSaldosBancarios({ id: 'grupo-falso', cnpj: CNPJ }, () => {})
   assert.deepEqual(chamadas.filter(c => c.tipo).map(c => c.tipo), ['BANK'])
   chamadas = []
-  await mcpai.buscarFaturasCartao(CNPJ)
+  await mcpai.buscarFaturasCartao('grupo-falso', CNPJ)
   assert.deepEqual(chamadas.filter(c => c.tipo).map(c => c.tipo), ['BANK', 'CREDIT'])
 })
