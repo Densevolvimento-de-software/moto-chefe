@@ -19,3 +19,6 @@ export const ehRecusaDoMp = (erro: string) => RECUSAS_MP.includes(erro)
 
 /** Aviso guardado no Editar Grupo (decisão do Luis, #51): fica à vista enquanto o titular for de outro CNPJ. */
 export const AVISO_OUTRO_CNPJ = `Confira: ${TITULAR_DE_OUTRO_DOCUMENTO}`
+
+// Grupo de 2 ou mais CNPJs sem o titular entre eles: a rodada não grava nada (#633). Fora de FRASES_MP, que é do diálogo.
+export const FRASE_NADA_IMPORTADO = `Nada foi importado: ${TITULAR_DE_OUTRO_DOCUMENTO}`

@@ -41,6 +41,11 @@ export function lojasDoGrupo(grupoId: string) {
   return db.select({ id: lojas.id }).from(lojas).where(eq(lojas.grupoId, grupoId))
 }
 
+// Lojas de um CNPJ do grupo (#633): o grupo e o CNPJ entram no where, então CNPJ de outro grupo não acha loja.
+export function lojasDoCnpjGrupo(grupoId: string, cnpjGrupoId: string) {
+  return db.select({ id: lojas.id }).from(lojas).where(and(eq(lojas.grupoId, grupoId), eq(lojas.cnpjGrupoId, cnpjGrupoId)))
+}
+
 // Lojas da Conta como subconsulta, para filtrar registros com inArray(x.lojaId, ...).
 export function lojasDaConta(contaId: string) {
   return db.select({ id: lojas.id }).from(lojas)
