@@ -327,6 +327,25 @@ test('moto vendida pela NF do CNPJ do grupo entra numa loja CD (sem CNPJ) e grav
   })
 }))
 
+test('NF de CNPJ de outro grupo da mesma Conta: a moto não move, nem para a loja de destino nem para o CD', () => emTransacaoDesfeita(async tx => {
+  const c = await cenario(tx, 'EMOV17')
+  const chassi = 'EMOVCHASSI0017'
+  const motoId = await c.moto(chassi, c.origem.lojaId, '596', 'vendida', 'vendida')
+  await c.vender(motoId, c.origem.lojaId, '40697')
+  const antes = await estadoDaMoto(tx, motoId)
+  const cnpjIrmao = cnpjDeTeste()
+  await semearGrupo(tx, c.origem.contaId, { prefixo: 'EMOV17', nome: 'Irmao', cnpj: cnpjIrmao })
+  const [cd] = await linhas(tx, sql`insert into lojas (nome, cidade, endereco, grupo_id, tipo, cnpj_grupo_id)
+    values ('EMOV17 CD', 'C', 'R', ${c.destino.grupoId}, 'cd', null) returning id`)
+  const xml = c.entradaDoXml(chassi, { destinatario: cnpjIrmao })
+
+  for (const lojaId of [c.destino.lojaId, cd.id]) {
+    const { erros } = await entrada.conferirMotosDaEntrada(tx, lojaId, [xml], { grupoLiberado: null })
+    assert.deepEqual(erros, [`${chassi}: chassi já existe no sistema (a NF não é de CNPJ do grupo da loja de destino)`])
+    assert.deepEqual(await estadoDaMoto(tx, motoId), antes)
+  }
+}))
+
 // Achados da revisão da release v1.58.0 (#662), sobre o código do #648.
 
 test('moto que volta ao CNPJ de origem (A→B→A): nenhuma venda dos ciclos encerrados trava a venda nova', () => emTransacaoDesfeita(async tx => {
