@@ -8,7 +8,7 @@ import type { ConfigNotaGateway } from '@/lib/notagateway/client'
 import { ehUuid } from '@/lib/uuid'
 import { RecusaUsuario } from '@/lib/resultado-action'
 import { cnpjDoGrupoEscolhido } from '@/lib/grupo'
-import { FRASE_CNPJ_NAO_ENCONTRADO } from '@/lib/grupo-cnpj'
+import { FRASE_CNPJ_NAO_ENCONTRADO, somenteDigitos } from '@/lib/grupo-cnpj'
 
 /**
  * Logo do DANFE por grupo (#428). Só admin_geral (todos os grupos) e admin_socio
@@ -73,8 +73,6 @@ async function grupoDoUsuario(usuario: UsuarioLogo, grupoId: string, exec: Execu
   return g ?? null
 }
 
-const digitos = (s: string) => s.replace(/\D/g, '')
-
 type Montada = { ok: true; png: Buffer; kb: number; cfg: ConfigNotaGateway; cnpjId: string } | { ok: false; erro: string }
 
 /**
@@ -99,7 +97,7 @@ async function montar(usuario: UsuarioLogo, grupoId: string, cnpjGrupoId: string
     console.error('[logo-danfe] Consultar Empresa falhou:', e instanceof Error ? e.name : 'erro desconhecido')
     return { ok: false, erro: 'Não deu para ler o cadastro da empresa na Nota Gateway agora. Tente de novo em alguns minutos.' }
   }
-  if (digitos(dados.cnpj) !== digitos(alvo.cnpj.cnpj)) {
+  if (somenteDigitos(dados.cnpj) !== somenteDigitos(alvo.cnpj.cnpj)) {
     return { ok: false, erro: 'A empresa da Nota Gateway deste grupo tem outro CNPJ. Confira a credencial antes de enviar a logo.' }
   }
   const imagem = await montarImagemDanfe(arquivo, { ...dados, site: site.trim() || null })
