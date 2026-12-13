@@ -118,12 +118,9 @@ async function gravarLinha(tx: Tx, grupoId: string, cnpjGrupoId: string, lojaIds
   const linha = linhaDaTransacao(grupoId, cnpjGrupoId, OPERADORA, t, alvos, agora)
 
   const inseridas = await tx.insert(conciliacoesCartao).values(linha)
-    // Índice único parcial da 0246, (cnpj_grupo_id, operadora, nsu) where nsu is not null: corrida com outra rodada.
-    // O da 0182 (por grupo) ainda existe até a 0247; um conflito nele também é conflito neste (o CNPJ é de um grupo só).
-    .onConflictDoNothing({
-      target: [conciliacoesCartao.cnpjGrupoId, conciliacoesCartao.operadora, conciliacoesCartao.nsu],
-      where: sql`nsu is not null`,
-    })
+    // Sem alvo: cobre o índice da 0182 (por grupo) e o da 0246 (por CNPJ) na janela até a 0247, e segue certo depois dela.
+    // Com o alvo só da 0246, a corrida no índice da 0182 virava erro de unicidade.
+    .onConflictDoNothing()
     .returning({ id: conciliacoesCartao.id })
   if (inseridas.length === 0) return 'duplicadas'
   return linha.conciliado ? 'conciliadas' : 'pendentes'
