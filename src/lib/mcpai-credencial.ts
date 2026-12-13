@@ -1,4 +1,4 @@
-// Qual endpoint do mcp.ai usar para falar pelo CNPJ de um grupo.
+// Qual endpoint do mcp.ai usar para falar pelo grupo.
 //
 // Cada empresa tem a sua própria conta no mcp.ai, e a URL do endpoint já
 // carrega o segredo de acesso dentro dela — é credencial de acesso a dado
@@ -81,25 +81,6 @@ function chaveDecifradaDoGrupo(grupo: { nome: string; url: string | null }): str
   }
 }
 
-/** Credencial do mcp.ai do grupo dono deste CNPJ. Lança se não houver nenhuma. */
-export async function credencialMcpDoGrupo(cnpjGrupo: string): Promise<CredencialMcp> {
-  const digitos = somenteDigitos(cnpjGrupo)
-  // Os CNPJs ficam formatados em `grupos.cnpj` e chegam aqui do mesmo cadastro,
-  // mas comparar por dígitos é o que já se faz no resto do módulo (`mesmoCnpj`)
-  // — um cadastro sem pontuação não pode fazer a chave "sumir".
-  const ativos = await db
-    .select({ nome: grupos.nome, cnpj: grupos.cnpj, url: grupos.mcpaiEndpointUrl, contasPixIds: grupos.mcpaiContasPixIds })
-    .from(grupos)
-    .where(eq(grupos.ativo, true))
-
-  const grupo = ativos.find(g => somenteDigitos(g.cnpj) === digitos)
-  if (!grupo) {
-    throw new Error(`Nenhum grupo ativo cadastrado com o CNPJ ${cnpjGrupo} — não sei com qual conta do mcp.ai falar.`)
-  }
-
-  return montarCredencial(grupo)
-}
-
 function montarCredencial(grupo: { nome: string; url: string | null; contasPixIds: string[] }): CredencialMcp {
   const doGrupo = chaveDecifradaDoGrupo(grupo)
   const url = escolherEndpointMcp({
@@ -112,8 +93,9 @@ function montarCredencial(grupo: { nome: string; url: string | null; contasPixId
 }
 
 /**
- * Credencial do mcp.ai do grupo ativo com este id (Bancos, #577). Pelo id, não pelo CNPJ: o CNPJ não é único em
- * `grupos`, e por ele a chave e as contas liberadas de um grupo de outra Conta com o mesmo CNPJ seriam as usadas.
+ * Credencial do mcp.ai do grupo ativo com este id, para Bancos, PIX, Despesas e Cartões (#577, #634). Pelo id, não pelo
+ * CNPJ: o CNPJ não é único em `grupos`, e por ele a chave e as contas liberadas de um grupo de outra Conta com o mesmo
+ * CNPJ seriam as usadas.
  */
 export async function credencialMcpPeloGrupoId(grupoId: string): Promise<CredencialMcp> {
   const [grupo] = await db
@@ -132,11 +114,6 @@ export async function credencialMcpPeloGrupoId(grupoId: string): Promise<Credenc
     throw new Error(`O grupo ${grupo.nome} não tem chave própria do mcp.ai. Cadastre a chave em /admin/grupos.`)
   }
   return credencial
-}
-
-/** Endpoint do mcp.ai do grupo dono deste CNPJ. Lança se não houver nenhum. */
-export async function endpointMcpDoGrupo(cnpjGrupo: string): Promise<string> {
-  return (await credencialMcpDoGrupo(cnpjGrupo)).url
 }
 
 /**
