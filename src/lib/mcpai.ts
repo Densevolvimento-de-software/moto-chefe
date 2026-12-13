@@ -112,7 +112,7 @@ async function abrirSessaoMcp(url: string, tempoLimiteMs?: number): Promise<Sess
   return { ok: true, sessionId: init.sessionId }
 }
 
-/** `openfinance_list_accounts` de um tipo, cru: cada leitor trata o erro e o formato do seu jeito. */
+/** `openfinance_list_accounts` de um tipo, cru: quem trata o erro e o formato é listarContasDaUrl. */
 function listarContasMcp(url: string, sessionId: string, tipo: 'BANK' | 'CREDIT', tempoLimiteMs?: number): Promise<RespostaMcp> {
   return chamarMcp(url, sessionId, {
     jsonrpc: '2.0',
@@ -120,6 +120,69 @@ function listarContasMcp(url: string, sessionId: string, tipo: 'BANK' | 'CREDIT'
     method: 'tools/call',
     params: { name: 'openfinance_list_accounts', arguments: { type: tipo } },
   }, tempoLimiteMs)
+}
+
+type TipoConta = 'BANK' | 'CREDIT'
+
+// Campos do openfinance_list_accounts como os leitores já os liam. Ausente fica ausente (nada é inventado).
+type ContaDoMcp = {
+  id?: string
+  account_id?: string
+  item_id?: string
+  subtype?: string
+  bank?: string | null
+  name?: string | null
+  marketingName?: string | null
+  number: string
+  taxNumber?: string
+  creditData?: { creditLimit?: string | null; usedAmount?: string | null }
+}
+
+/** Conta da URL, sem filtro e sem rótulo: `id` é o da BANK ou o `account_id` do CREDIT. Quem lê decide o resto. */
+export type ContaDaUrl = ContaDoMcp & { id: string; tipo: TipoConta }
+
+type FalhaContas =
+  | { motivo: 'sessao'; erro: string }
+  | { motivo: 'recusa'; tipo: TipoConta; erro: string }
+  | { motivo: 'sem_conteudo'; tipo: TipoConta }
+  | { motivo: 'json_invalido'; tipo: TipoConta; causa: unknown }
+
+export type ResultadoContasDaUrl = { ok: true; sessionId: string; contas: ContaDaUrl[] } | ({ ok: false } & FalhaContas)
+
+// Uma lista de cada vez, na ordem pedida, e para na primeira falha: respostas simultâneas na mesma sessão chegam
+// cruzadas (ver buscarFaturasCartao). A exceção (rede, tempo limite, SSE) sobe; cada leitor tem o próprio catch.
+export async function listarContasDaUrl(
+  url: string,
+  tipos: TipoConta[],
+  opcoes: { tempo?: { initialize?: number; lista?: number }; origem?: 'bancos' | 'pix' | 'despesas' } = {},
+): Promise<ResultadoContasDaUrl> {
+  const { origem, tempo } = opcoes
+  const tInit = agora()
+  const sessao = await abrirSessaoMcp(url, tempo?.initialize)
+  if (origem) logTempo({ origem, etapa: 'initialize', ms: decorrido(tInit) })
+  if (!sessao.ok) return { ok: false, motivo: 'sessao', erro: sessao.erro }
+
+  const contas: ContaDaUrl[] = []
+  for (const tipo of tipos) {
+    const tLista = agora()
+    const chamada = await listarContasMcp(url, sessao.sessionId, tipo, tempo?.lista)
+    if (origem) logTempo({ origem, etapa: 'listar_contas', ms: decorrido(tLista), bytes: chamada.bytes })
+    if (chamada.json.error) {
+      return { ok: false, motivo: 'recusa', tipo, erro: chamada.json.error.message ?? 'Erro ao buscar contas no mcp.ai' }
+    }
+    const texto = (chamada.json.result as { content?: { text?: string }[] } | undefined)?.content?.[0]?.text
+    if (!texto) return { ok: false, motivo: 'sem_conteudo', tipo }
+    let payload: { results?: ContaDoMcp[] }
+    try {
+      payload = JSON.parse(texto) as { results?: ContaDoMcp[] }
+    } catch (causa) {
+      return { ok: false, motivo: 'json_invalido', tipo, causa }
+    }
+    for (const c of payload.results ?? []) {
+      contas.push({ ...c, id: (tipo === 'BANK' ? c.id : c.account_id) ?? '', tipo })
+    }
+  }
+  return { ok: true, sessionId: sessao.sessionId, contas }
 }
 
 async function forcarSyncContas(url: string, sessionId: string, ids: string[]): Promise<void> {
