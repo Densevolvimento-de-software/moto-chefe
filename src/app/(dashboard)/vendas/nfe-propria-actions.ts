@@ -226,7 +226,7 @@ async function montarEmissao(motoId: string, usuario: Usuario) {
   // A permissão é na loja da venda; o grupo que emite é o que comprou a moto (#552).
   await exigirGrupo(usuario, emissor.grupoDaLojaId)
   const grupoId = emissor.grupoId
-  // O que falta (A1, empresa na Nota Gateway) é dito antes de qualquer gravação, para o grupo próprio também (#535, critério 8; #553).
+  // O que falta (A1, empresa na Nota Gateway, regra fiscal) é dito antes de qualquer gravação, para o grupo próprio também (#535, critério 8; #553).
   const podeAdministrar = podeConfigurarFiscal(usuario.papel)
   const faltas = await faltasParaEmitir(grupoId, emissor.cnpjGrupoId)
   if (faltas.length) throw new RecusaUsuario(fraseNaoPronto(emissor, faltas, podeAdministrar))
