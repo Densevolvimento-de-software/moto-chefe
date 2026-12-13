@@ -121,6 +121,23 @@ export function EntradaForm({ modelos, lojas, cnpjs, apelidos = [] }: { modelos:
     setErroCnpjComprador(false)
   }
 
+  // A escolha vale para a loja, o modo e o envio em que foi feita: troca de um deles começa de novo.
+  function zerarCnpjComprador() {
+    setCnpjComprador('')
+    setErroCnpjComprador(false)
+  }
+
+  function trocarLoja(id: string) {
+    setLojaId(id)
+    zerarCnpjComprador()
+  }
+
+  function trocarModo(novo: 'manual' | 'planilha') {
+    if (novo === modo) return
+    setModo(novo)
+    zerarCnpjComprador()
+  }
+
   // --- Manual helpers ---
   function addLinha() {
     setLinhas(prev => [...prev, { chassi: '', cor: '', motor: '' }])
@@ -409,6 +426,7 @@ export function EntradaForm({ modelos, lojas, cnpjs, apelidos = [] }: { modelos:
         setPrecoCompra('')
         setModeloId('')
         setLojaId('')
+        zerarCnpjComprador()
         setStatusNaEntrada('caixa')
         setLinhas([{ chassi: '', cor: '', motor: '' }])
       }
@@ -492,6 +510,7 @@ export function EntradaForm({ modelos, lojas, cnpjs, apelidos = [] }: { modelos:
           setNotaPecas(null)
           setLinhasPecas([])
           setLojaId('')
+          zerarCnpjComprador()
           setStatusNaEntrada('caixa')
         }
       } finally {
@@ -525,6 +544,7 @@ export function EntradaForm({ modelos, lojas, cnpjs, apelidos = [] }: { modelos:
         toast.success(result.success)
         substituirLista([])
         setLojaId('')
+        zerarCnpjComprador()
         setStatusNaEntrada('caixa')
       }
     } finally {
@@ -538,7 +558,7 @@ export function EntradaForm({ modelos, lojas, cnpjs, apelidos = [] }: { modelos:
       <div className="flex gap-2">
         <button
           type="button"
-          onClick={() => setModo('planilha')}
+          onClick={() => trocarModo('planilha')}
           className={`px-4 py-2 text-sm rounded-md font-medium ${modo === 'planilha' ? 'bg-primary text-primary-foreground' : 'bg-card border text-muted-foreground hover:bg-muted'}`}
         >
           <FileSpreadsheet size={14} className="inline mr-1.5 -mt-0.5" />
@@ -546,7 +566,7 @@ export function EntradaForm({ modelos, lojas, cnpjs, apelidos = [] }: { modelos:
         </button>
         <button
           type="button"
-          onClick={() => setModo('manual')}
+          onClick={() => trocarModo('manual')}
           className={`px-4 py-2 text-sm rounded-md font-medium ${modo === 'manual' ? 'bg-primary text-primary-foreground' : 'bg-card border text-muted-foreground hover:bg-muted'}`}
         >
           <Plus size={14} className="inline mr-1.5 -mt-0.5" />
@@ -575,7 +595,7 @@ export function EntradaForm({ modelos, lojas, cnpjs, apelidos = [] }: { modelos:
               <label className="block text-sm text-muted-foreground mb-1">Loja de Destino *</label>
               <select
                 value={lojaId}
-                onChange={e => setLojaId(e.target.value)}
+                onChange={e => trocarLoja(e.target.value)}
                 className="w-full border rounded-md px-3 py-2 text-sm"
                 required
               >
@@ -750,7 +770,7 @@ export function EntradaForm({ modelos, lojas, cnpjs, apelidos = [] }: { modelos:
                 <label className="block text-sm text-muted-foreground mb-1">Loja de Destino *</label>
                 <select
                   value={lojaId}
-                  onChange={e => setLojaId(e.target.value)}
+                  onChange={e => trocarLoja(e.target.value)}
                   className="w-full border rounded-md px-3 py-2 text-sm"
                   required
                 >

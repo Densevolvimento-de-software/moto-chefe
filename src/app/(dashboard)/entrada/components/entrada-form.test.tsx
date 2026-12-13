@@ -63,6 +63,8 @@ const modelos = [
 type CnpjDoTeste = { id: string; cnpj: string; razaoSocial: string | null }
 const UM_CNPJ: CnpjDoTeste[] = [{ id: 'cn1', cnpj: '11222333000181', razaoSocial: 'Exemplo Motos Centro Ltda' }]
 const DOIS_CNPJS: CnpjDoTeste[] = [...UM_CNPJ, { id: 'cn2', cnpj: '44555666000177', razaoSocial: null }]
+const LOJA_UNICA = [{ id: 'l1', nome: 'Loja Centro' }]
+const DUAS_LOJAS = [...LOJA_UNICA, { id: 'l2', nome: 'Loja Norte' }]
 
 // NF-e mínima: motos nas Informações Complementares, um <det> de moto (NCM 8711) e, se pedido,
 // um de peça. Chassis e números são fictícios.
@@ -88,7 +90,7 @@ async function esperar(condicao: () => boolean) {
   assert.ok(condicao(), 'a tela não chegou ao estado esperado')
 }
 
-async function montar(apelidos: { nome: string; canonico: string }[] = [], cnpjs: CnpjDoTeste[] = []) {
+async function montar(apelidos: { nome: string; canonico: string }[] = [], cnpjs: CnpjDoTeste[] = [], lojas = LOJA_UNICA) {
   const React = (await import('react')).default
   const { act } = await import('react')
   const { createRoot } = await import('react-dom/client')
@@ -98,7 +100,7 @@ async function montar(apelidos: { nome: string; canonico: string }[] = [], cnpjs
   const raiz = createRoot(container)
   raizes.push(raiz)
   await act(async () => {
-    raiz.render(React.createElement(EntradaForm, { modelos, lojas: [{ id: 'l1', nome: 'Loja Centro' }], cnpjs, apelidos }))
+    raiz.render(React.createElement(EntradaForm, { modelos, lojas, cnpjs, apelidos }))
   })
 }
 
@@ -763,4 +765,41 @@ test('2 CNPJs, entrada manual com escolha: o registro leva o id do CNPJ escolhid
   await esperar(() => enviados.length === 1)
   assert.equal(enviados[0].action, 'manual')
   assert.equal(enviados[0].dados.cnpjComprador, 'cn2')
+})
+
+test('trocar a loja de destino zera o CNPJ escolhido: o próximo Registrar pede a escolha de novo', async () => {
+  await montar([], DOIS_CNPJS, DUAS_LOJAS)
+  await carregarPlanilha(PLANILHA)
+  await escolherLoja()
+  await preencher(campoDoCnpj(), 'cn2')
+  await preencher(document.querySelector<HTMLSelectElement>('select[required]'), 'l2')
+  assert.equal(campoDoCnpj()?.value, '')
+  await clicar(botao('Registrar entrada'))
+  assert.ok(erroDoCnpj(), 'o erro aparece sem nova escolha')
+  assert.equal(enviados.length, 0)
+})
+
+test('trocar de modo zera o CNPJ escolhido', async () => {
+  await montar([], DOIS_CNPJS)
+  await preencher(campoDoCnpj(), 'cn2')
+  await clicar(botao('Entrada Manual'))
+  assert.equal(campoDoCnpj()?.value, '')
+  await preencher(campoDoCnpj(), 'cn1')
+  await clicar(botao('Importar Planilha'))
+  assert.equal(campoDoCnpj()?.value, '')
+})
+
+test('depois de um registro com sucesso o CNPJ escolhido volta vazio para a próxima entrada', async () => {
+  await montar([], DOIS_CNPJS)
+  await carregarPlanilha(PLANILHA)
+  await escolherLoja()
+  await preencher(campoDoCnpj(), 'cn2')
+  await clicar(botao('Registrar entrada'))
+  await esperar(() => enviados.length === 1 && !botao('Registrando'))
+  assert.equal(campoDoCnpj()?.value, '')
+  await carregarPlanilha(PLANILHA)
+  await escolherLoja()
+  await clicar(botao('Registrar entrada'))
+  assert.ok(erroDoCnpj(), 'a próxima entrada pede a escolha')
+  assert.equal(enviados.length, 1)
 })
