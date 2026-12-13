@@ -30,7 +30,7 @@ async function adesaoComGrupo(adesaoId: string, exec: Executor) {
   }).from(adesoesMova).where(eq(adesoesMova.id, adesaoId)).limit(1)
   if (!a) return null
   if (!a.grupoId) return { ...a, grupoId: null }
-  const [g] = await exec.select({ id: grupos.id, nome: grupos.nome, cnpj: grupos.cnpj, contaId: grupos.contaId })
+  const [g] = await exec.select({ id: grupos.id, nome: grupos.nome, contaId: grupos.contaId })
     .from(grupos).where(eq(grupos.id, a.grupoId)).limit(1)
   return { ...a, grupo: g }
 }
