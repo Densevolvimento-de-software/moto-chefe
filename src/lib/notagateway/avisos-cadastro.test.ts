@@ -53,7 +53,7 @@ test('situação em avaliação e dados faltando: um aviso só, com as duas fras
 })
 
 test('regime: Simples Nacional com CST de 2 dígitos no ICMS interno avisa', () => {
-  assert.equal(avisoDoRegime(regra(true, '60', '60')), REGIME_SIMPLES)
+  assert.equal(avisoDoRegime(regra(true, '60', '102')), REGIME_SIMPLES)
 })
 
 test('regime: Simples Nacional com CSOSN de 3 dígitos nos dois ICMS não tem aviso', () => {
