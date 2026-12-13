@@ -22,6 +22,8 @@
  * --aceito-cnpj-de-outro-grupo <CNPJ> (qualquer outro CNPJ, ou nota sem CNPJ, recusa sempre). Essa flag
  * existe para a exceção da #731 (decisão do Cesar aceita pelo Luis, com o OK
  * do contador antes de aplicar), não como caminho normal de entrada.
+ * Em grupo com 2 ou mais CNPJs a flag não vale: o --aplicar recusa antes de gravar. A moto entra
+ * pelo CNPJ que a comprou, e a exceção não tem um CNPJ de entrada definido (#630, D1 (c), decisão do Luis).
  */
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'

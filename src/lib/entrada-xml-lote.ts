@@ -19,6 +19,7 @@ import { casarModelo, precoDaPlanilha, type ModeloSugestao } from './entrada-pre
 import type { MotoEntradaLote } from './entrada-motos'
 import { soDigitosDoc } from './documento'
 import { cnpjGrupoDoDestinatario, type CnpjDoGrupo } from './entrada-destinatario'
+import { grupoTemVariosCnpjs } from './grupo-cnpj'
 
 /**
  * Id do modelo cadastrado para o nome que veio na nota, ou '' (o mesmo de-para da tela,
@@ -123,16 +124,22 @@ export function motosDeOutroCnpj(plano: Pick<PlanoDeEntrada, 'compradores'>, cnp
   return plano.compradores.filter(c => cnpjGrupoDoDestinatario(c.cnpj, cnpjsDoGrupo) === null).map(c => c.chassi)
 }
 
+/** Frase da recusa da flag de exceção em grupo com 2 ou mais CNPJs (#630, D1 (c)): a entrada vai pelo CNPJ que comprou. */
+export const FRASE_EXCECAO_EM_GRUPO_COM_VARIOS_CNPJS =
+  'Grupo com 2 ou mais CNPJs: a exceção --aceito-cnpj-de-outro-grupo não vale. Dê a entrada no grupo que comprou e transfira a moto.'
+
 /**
  * Motivo para recusar a gravação do lote pelo CNPJ comprador, ou null se pode gravar. Compra de
- * outro CNPJ só entra se for do CNPJ aceito explicitamente (exceção da #731); um 3º CNPJ ou nota
- * sem CNPJ no destinatário recusam sempre.
+ * outro CNPJ só entra se for do CNPJ aceito explicitamente (exceção da #731) e o grupo tiver 1 CNPJ;
+ * em grupo de 2 ou mais a flag recusa sempre (#630). Um 3º CNPJ ou nota sem CNPJ no destinatário
+ * também recusam.
  */
 export function recusaPorCnpjComprador(
   plano: Pick<PlanoDeEntrada, 'compradores'>,
   cnpjsDoGrupo: readonly CnpjDoGrupo[],
   cnpjAceito: string | undefined,
 ): string | null {
+  if (cnpjAceito !== undefined && grupoTemVariosCnpjs(cnpjsDoGrupo)) return FRASE_EXCECAO_EM_GRUPO_COM_VARIOS_CNPJS
   const deOutro = new Set(motosDeOutroCnpj(plano, cnpjsDoGrupo))
   if (!deOutro.size) return null
   const aceito = soDigitosDoc(cnpjAceito)
