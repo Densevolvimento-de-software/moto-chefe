@@ -30,13 +30,16 @@ export async function disponibilidadeDoGrupo(
 ): Promise<DisponibilidadeNf> {
   let cfg: ConfigNotaGateway | null
   let faltas: string[] = []
+  // O log diz qual leitura falhou, para o diagnóstico; o aviso é o mesmo para as duas, porque a tela não conserta nenhuma.
+  let leitura = 'da configuração'
   try {
     cfg = await lerConfig()
+    leitura = 'das faltas'
     if (!cfg && ehVendedor) faltas = await lerFaltas()
   } catch (e) {
     // Variável do token ausente é do servidor: salvar de novo na tela não resolve.
     if (e instanceof RecusaUsuario) return { ...SEM_EMISSAO, aviso: e.message }
-    console.error('[disponibilidade-ng] Leitura da configuração falhou:', e instanceof Error ? e.name : 'erro')
+    console.error(`[disponibilidade-ng] Leitura ${leitura} falhou:`, e instanceof Error ? e.name : 'erro')
     return { ...SEM_EMISSAO, aviso: `Não deu para ler a configuração da Nota Gateway de ${cnpjComRazao(emissor)} agora. Tente de novo em instantes. Se continuar, avise a equipe do MOVA.` }
   }
   if (cfg) return { disponivel: true, ambiente: cfg.ambiente, aviso: null }

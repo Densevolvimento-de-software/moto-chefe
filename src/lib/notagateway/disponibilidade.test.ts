@@ -56,12 +56,12 @@ test('falha ao ler a configuração segue bloqueando em grupo de outro CNPJ', as
   assert.equal(r.aviso, AVISO_FALHA_LEITURA)
 })
 
-test('falha ao ler as faltas do vendedor sem configuração: o aviso de falha traz o CNPJ, sem o texto do erro', async t => {
+test('falha ao ler as faltas do vendedor sem configuração: o aviso de falha traz o CNPJ, sem o texto do erro, e o log nomeia as faltas', async t => {
   const log = t.mock.method(console, 'error', () => {})
   const r = await disponibilidadeDoGrupo(emissor, async () => null, async () => { throw new Error('connection refused SEGREDO-456') }, true, false)
   assert.deepEqual(r, { disponivel: false, ambiente: null, aviso: AVISO_FALHA_LEITURA })
   assert.doesNotMatch(r.aviso ?? '', /SEGREDO/)
-  assert.deepEqual(log.mock.calls.map(c => c.arguments), [['[disponibilidade-ng] Leitura da configuração falhou:', 'Error']])
+  assert.deepEqual(log.mock.calls.map(c => c.arguments), [['[disponibilidade-ng] Leitura das faltas falhou:', 'Error']])
 })
 
 test('variável NOTAGATEWAY_TOKEN ausente: aviso é a frase do servidor, sem pedir para salvar de novo (#628)', async () => {
