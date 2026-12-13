@@ -11,9 +11,9 @@ import { cnpjDoGrupoEscolhido } from '@/lib/grupo'
 import { FRASE_CNPJ_NAO_ENCONTRADO, somenteDigitos } from '@/lib/grupo-cnpj'
 
 /**
- * Logo do DANFE por grupo (#428). Só admin_geral (todos os grupos) e admin_socio
- * (grupos da Conta dele). A NG é a fonte da verdade: a cópia no Storage serve só
- * para a tela mostrar a logo atual, porque a NG não tem como consultá-la.
+ * Logo do DANFE (#428). Só admin_geral (todos os grupos) e admin_socio (grupos da Conta dele).
+ * A logo e o site vão à empresa do CNPJ escolhido (#628); a cópia no Storage segue por grupo até o PR21.
+ * A NG é a fonte da verdade: a cópia no Storage serve só para a tela mostrar a logo atual, porque a NG não tem como consultá-la.
  */
 
 type Executor = Pick<typeof db, 'select' | 'update' | 'insert' | 'delete'>
