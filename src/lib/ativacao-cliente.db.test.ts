@@ -97,6 +97,22 @@ test('certificado da adesão vai para o grupo e sai da adesão', async () => {
   }), Desfazer)
 })
 
+test('grupo com 2 CNPJs sem CNPJ escolhido: a ativação recusa com a frase de escolha, e não grava certificado, adesão nem log', async () => {
+  await assert.rejects(db.transaction(async tx => {
+    const c = await cenario(tx)
+    await rows(tx, sql`insert into cnpjs_grupo (grupo_id, cnpj) values (${c.grupo}, '77777777000177')`)
+    const r = await aplicarCertificadoDaAdesao({ adesaoId: c.adesao, uf: 'MT', usuarioId: USUARIO }, tx)
+    assert.deepEqual(r, { ok: false, erro: 'Este grupo tem mais de um CNPJ. Escolha o CNPJ do certificado A1.' })
+    const [n] = await rows<{ n: number }>(tx, sql`select count(*)::int n from certificados_digitais where grupo_id = ${c.grupo}`)
+    assert.equal(n.n, 0)
+    const [a] = await rows<{ tem: boolean }>(tx, sql`select cert_arquivo is not null tem from adesoes_mova where id = ${c.adesao}`)
+    assert.equal(a.tem, true, 'adesão continua com o certificado')
+    const [log] = await rows<{ n: number }>(tx, sql`select count(*)::int n from log_acoes where tipo = 'certificado_aplicado' and grupo_id = ${c.grupo}`)
+    assert.equal(log.n, 0)
+    throw new Desfazer()
+  }), Desfazer)
+})
+
 test('certificado de outro CNPJ é recusado e nada muda', async () => {
   await assert.rejects(db.transaction(async tx => {
     const c = await cenario(tx, '99999999000191')

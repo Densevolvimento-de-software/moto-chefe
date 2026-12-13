@@ -5,7 +5,7 @@ import { EventEmitter } from 'node:events'
 import { gzipSync } from 'node:zlib'
 import { randomUUID } from 'node:crypto'
 import { eq, inArray } from 'drizzle-orm'
-import { cnpjDeTeste, semearContaBase, semearGrupo } from '@/test/semear-conta'
+import { cnpjDeTeste, cnpjIdDoGrupo, semearContaBase, semearGrupo } from '@/test/semear-conta'
 import { createTestPfx } from '@/test/certificado-pfx'
 import { nfeRecebidas, nfeDfeSync } from '@/lib/db/schema'
 
@@ -64,7 +64,7 @@ async function fixture(kind: 'parent' | 'own' | 'foreign' | 'absent' | 'differen
   documents.set(branchCnpj, key)
   documents.set(parentCnpj, '9'.repeat(44))
   const pfx = createTestPfx(kind === 'own' ? branchCnpj : parentCnpj)
-  await save(target.grupoId, pfx, 'senha-a1', 'MG')
+  await save(target.grupoId, await cnpjIdDoGrupo(db, target.grupoId), pfx, 'senha-a1', 'MG')
   await db.insert(nfeRecebidas).values({ grupoId: other.grupoId, chave: key, nsu: '4', emitenteCnpj: '11111111000191', emitenteNome: 'OUTRA CONTA', valor: '999', dataEmissao: new Date('2026-01-01'), situacao: 'resumo' })
   await db.insert(nfeDfeSync).values({ grupoId: other.grupoId, ultNsu: '4', maxNsu: '8' })
   await db.insert(nfeDfeSync).values({ grupoId: target.grupoId, ultNsu: '7', maxNsu: '9' })

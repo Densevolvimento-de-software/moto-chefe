@@ -4,14 +4,16 @@ import { adesoesMova, certificadosDigitais, grupos, lojas, motos, notagatewayCon
 import { decifrar } from '@/lib/cripto'
 import { cifrarSenhaFabrica } from '@/lib/fabrica-senha'
 import { loginFabrica } from '@/lib/fabrica-scraper'
-import { lerDadosDoPfx, salvarCertificado } from '@/lib/sefaz/certificado'
+import { lerDadosDoPfx, salvarCertificado, FRASE_A1_ESCOLHER_CNPJ } from '@/lib/sefaz/certificado'
 import { ufDoEndereco, ufValida } from '@/lib/sefaz/uf'
 import { registrarAcaoSensivel } from '@/lib/log-acoes'
 import { geoDaLoja } from '@/lib/frete'
 import { lojaSugerida } from '@/lib/adesao-endereco'
 import { colunasSede } from '@/lib/sede-colunas'
+import { FRASE_CNPJ_NAO_ENCONTRADO, somenteDigitos } from '@/lib/grupo-cnpj'
 import { emailsComAcesso } from '@/lib/ativacao-usuarios'
-import { certificateIsAllowedForGroup } from '@/lib/certificado-conta'
+import { certificateIsAllowedForCnpj } from '@/lib/certificado-conta'
+import { cnpjDoGrupoEscolhido } from '@/lib/grupo'
 
 // "Ativar cliente" a partir da adesão (#292): leva o certificado A1 e o login do
 // portal da fábrica da adesão para o grupo e a loja, sem passar pelo navegador.
@@ -51,16 +53,21 @@ export async function aplicarCertificadoDaAdesao(
   } catch (e) {
     return { ok: false, erro: e instanceof Error ? e.message : 'Falha ao ler o certificado' }
   }
-  // Mesma checagem de /admin/certificados: certificado de outro CNPJ não encosta no grupo.
-  const cnpjDoGrupo = a.grupo.cnpj.replace(/\D/g, '')
-  if (!(await certificateIsAllowedForGroup(dados.cnpj, a.grupo, exec))) {
-    return { ok: false, erro: `O certificado da adesão é de ${dados.titular} (CNPJ ${dados.cnpj}), e o grupo ${a.grupo.nome} é do CNPJ ${cnpjDoGrupo}.` }
+  // A adesão ainda não escolhe o CNPJ (PR14): com 2 ou mais, recusa em vez de adivinhar.
+  const escolhido = await cnpjDoGrupoEscolhido(a.grupo.contaId, a.grupo.id, undefined, exec)
+  if (!escolhido.ok) {
+    return { ok: false, erro: escolhido.motivo === 'varios' ? FRASE_A1_ESCOLHER_CNPJ : FRASE_CNPJ_NAO_ENCONTRADO }
+  }
+  const alvo = escolhido.cnpj
+  if (!(await certificateIsAllowedForCnpj(dados.cnpj, alvo.cnpj, a.grupo.contaId, exec))) {
+    return { ok: false, erro: `O certificado da adesão é de ${dados.titular} (CNPJ ${dados.cnpj}), e o grupo ${a.grupo.nome} é do CNPJ ${somenteDigitos(alvo.cnpj)}.` }
   }
 
   const grupoId = a.grupo.id, uf = p.uf
-  // Tudo ou nada: certificado no grupo, segredo fora da adesão e linha no log.
-  await exec.transaction(async tx => {
-    await salvarCertificado(grupoId, pfx, senha, uf, tx)
+  // Tudo ou nada: certificado no grupo, segredo fora da adesão e linha no log. Recusa do certificado sai antes desses passos.
+  const gravado = await exec.transaction(async tx => {
+    const r = await salvarCertificado(grupoId, alvo.id, pfx, senha, uf, tx)
+    if (!r.ok) return r
     await tx.update(adesoesMova)
       .set({ certArquivo: null, certSenha: null, certificadoAplicadoEm: new Date() })
       .where(eq(adesoesMova.id, p.adesaoId))
@@ -68,7 +75,9 @@ export async function aplicarCertificadoDaAdesao(
       tipo: 'certificado_aplicado', usuarioId: p.usuarioId, grupoId,
       detalhe: { adesaoId: p.adesaoId, titular: dados.titular, validoAte: dados.validoAte.toISOString().slice(0, 10), uf },
     }, tx)
+    return r
   })
+  if (!gravado.ok) return { ok: false, erro: gravado.erro }
   return { ok: true, titular: dados.titular }
 }
 

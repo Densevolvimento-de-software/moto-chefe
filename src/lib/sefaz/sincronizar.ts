@@ -3,7 +3,7 @@ import { db, execRows } from '@/lib/db'
 import { nfeRecebidas, nfeDfeSync, grupos } from '@/lib/db/schema'
 import { eq, sql } from 'drizzle-orm'
 import { carregarCertificado } from './certificado'
-import { certificateIsAllowedForGroup } from '@/lib/certificado-conta'
+import { certificateIsAllowedForCnpj } from '@/lib/certificado-conta'
 import { consultarDistribuicao } from './distribuicao'
 import { proximoEstado, deveContinuarDrenando, proximaConsultaEmDrenagem, estadoInicialDaLeitura, TETO_ITERACOES_DRENAGEM } from './nsu'
 
@@ -117,7 +117,7 @@ export async function sincronizarGrupo(
     if (!cert) return { status: 'sem_certificado', documentos: 0, descartados: 0 }
     const [grupoEmissor] = await db.select({ id: grupos.id, cnpj: grupos.cnpj, contaId: grupos.contaId })
       .from(grupos).where(eq(grupos.id, grupoId)).limit(1)
-    if (!grupoEmissor || !(await certificateIsAllowedForGroup(cert.cnpj, grupoEmissor))) {
+    if (!grupoEmissor || !(await certificateIsAllowedForCnpj(cert.cnpj, grupoEmissor.cnpj, grupoEmissor.contaId))) {
       return { status: 'erro', documentos: totalDocumentos, descartados: totalDescartados, erro: 'Certificado incompatível com o grupo. Envie o certificado em /admin/certificados.' }
     }
 
