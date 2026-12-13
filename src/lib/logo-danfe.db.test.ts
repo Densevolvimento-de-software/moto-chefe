@@ -3,6 +3,7 @@
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
+import { cnpjDeTeste } from '@/test/semear-conta'
 process.env.NOTAGATEWAY_TOKEN = 'token-de-teste-nao-real'
 
 const url = process.env.TEST_DATABASE_URL
@@ -38,12 +39,16 @@ after(async () => {
 class Desfazer extends Error {}
 type Tx = Parameters<Parameters<Db['db']['transaction']>[0]>[0]
 
+// CNPJ sorteado por execução: o índice de CNPJ de grupo é único no banco inteiro, e literal repetido colide entre arquivos.
+const CNPJ_A = cnpjDeTeste()
+const CNPJ_B = cnpjDeTeste()
+
 async function cenario(tx: Tx) {
   const linha = async (q: ReturnType<typeof sql>) => ((await tx.execute(q)) as unknown as { rows: { id: string }[] }).rows[0]
   const contaA = await linha(sql`insert into contas (nome) values ('Conta A') returning id`)
   const contaB = await linha(sql`insert into contas (nome) values ('Conta B') returning id`)
-  const grupoA = await linha(sql`insert into grupos (nome, cnpj, conta_id) values ('Cuiabá', '00000000000191', ${contaA.id}) returning id`)
-  const grupoB = await linha(sql`insert into grupos (nome, cnpj, conta_id) values ('Teresina', '00000000000272', ${contaB.id}) returning id`)
+  const grupoA = await linha(sql`insert into grupos (nome, cnpj, conta_id) values ('Cuiabá', ${CNPJ_A}, ${contaA.id}) returning id`)
+  const grupoB = await linha(sql`insert into grupos (nome, cnpj, conta_id) values ('Teresina', ${CNPJ_B}, ${contaB.id}) returning id`)
   await tx.execute(sql`insert into notagateway_config (grupo_id, token, empresa_id) values (${grupoA.id}, 'cifrado', 'empresa-a'), (${grupoB.id}, 'cifrado', 'empresa-b')`)
   const usuario = async (nome: string, papel: string, contaId: string) => {
     const u = await linha(sql`insert into usuarios (id, nome, email, papel, conta_id) values (gen_random_uuid(), ${nome}, ${nome + '@t.com'}, ${papel}, ${contaId}) returning id`)
@@ -69,7 +74,7 @@ function dependencias(tx: Tx, opcoes: { storageFalha?: boolean; ngFalha?: boolea
       dadosDaEmpresaNaNg: async (cfg: { empresaId: string }) => {
         consultas.push(cfg.empresaId)
         if (opcoes.dadosFalha) throw new Error('HTTP 503')
-        return { razaoSocial: 'EMPRESA A LTDA', logradouro: 'Rua A', numero: '1', complemento: null, bairro: 'Centro', cep: '78000000', cidade: 'Cuiabá', uf: 'MT', cnpj: opcoes.cnpjNaNg ?? '00.000.000/0001-91', telefone: null, email: null }
+        return { razaoSocial: 'EMPRESA A LTDA', logradouro: 'Rua A', numero: '1', complemento: null, bairro: 'Centro', cep: '78000000', cidade: 'Cuiabá', uf: 'MT', cnpj: opcoes.cnpjNaNg ?? CNPJ_A, telefone: null, email: null }
       },
       configNg: async (grupoId: string) => {
         if (opcoes.configFalha) throw new Error('connect ECONNREFUSED')
