@@ -1,5 +1,6 @@
 // Importação da maquininha Mercado Pago (Point) de um grupo (#51): cartão e Pix viram linhas de
-// conciliacoes_cartao do grupo, casadas com a venda das lojas dele; o estorno marca a linha que já existe.
+// conciliacoes_cartao do grupo, do CNPJ do titular da credencial (#633), casadas com a venda das lojas desse CNPJ;
+// o estorno marca a linha que já existe.
 // A credencial é do grupo (mercadopago_config) e toda leitura e gravação leva o grupo_id.
 import { and, asc, eq, isNull, lt, or, sql } from 'drizzle-orm'
 import type { AnyPgColumn } from 'drizzle-orm/pg-core'
@@ -10,7 +11,8 @@ import { CARTAO_ESTORNADO } from '@/lib/conciliacao-cartao'
 import { decifrar } from '@/lib/cripto'
 import { lojasDoCnpjGrupo } from '@/lib/conta'
 import { cnpjsDoGrupo } from '@/lib/grupo'
-import { unicoOuNada } from '@/lib/grupo-cnpj'
+import { escolherCnpjPeloTitular } from '@/lib/grupo-cnpj'
+import { FRASE_NADA_IMPORTADO } from './frases'
 import { RecusaUsuario } from '@/lib/resultado-action'
 import type { TransacaoCartao } from '@/lib/conciliacao-cartao'
 import { casarPorAutorizacao, casarPorValor, casou, linhaDaTransacao } from '@/lib/conciliacao-casamento'
@@ -44,21 +46,23 @@ export async function importarMercadoPagoDoGrupo(
   grupoId: string,
   opts: { agora?: Date; buscar?: typeof buscarPagamentosDaRodada } = {},
 ): Promise<ResultadoImportacaoMp> {
-  const [config] = await db.select({ token: mercadopagoConfig.token, contaId: grupos.contaId })
+  const [config] = await db.select({ token: mercadopagoConfig.token, titular: mercadopagoConfig.titularDocumento, contaId: grupos.contaId })
     .from(mercadopagoConfig).innerJoin(grupos, eq(grupos.id, mercadopagoConfig.grupoId))
     .where(eq(mercadopagoConfig.grupoId, grupoId)).limit(1)
   // Grupo inexistente e grupo sem credencial recebem a mesma frase.
   if (!config) throw new RecusaUsuario('Este grupo não tem credencial do Mercado Pago.')
   const token = decifrar(config.token).toString('utf8')
-  // Interino (passo 2 do #633): com 1 CNPJ, o único; a escolha pelo titular entra no passo 3.
-  const cnpjGrupoId = unicoOuNada(await cnpjsDoGrupo(config.contaId, grupoId))?.id ?? null
+  // O CNPJ da linha é o do titular da credencial (#633, P2). Sem ele entre os do grupo, nada é importado: recusa antes da API.
+  const escolha = escolherCnpjPeloTitular(await cnpjsDoGrupo(config.contaId, grupoId), config.titular)
+  if (!escolha.ok) throw new RecusaUsuario(FRASE_NADA_IMPORTADO)
+  const cnpjGrupoId = escolha.cnpj.id
 
   // Hora de início da rodada: fim da janela de busca e régua da faixa (ver registrarFalhaMp).
   const agora = opts.agora ?? new Date()
   const inicioDaJanela = new Date(agora.getTime() - JANELA_MS)
   // Tudo da API antes de gravar: erro (401, rede) propaga e nada do grupo é gravado.
   const pagamentos = await (opts.buscar ?? buscarPagamentosDaRodada)(token, { inicio: inicioDaJanela, fim: agora })
-  const lojaIds = cnpjGrupoId ? (await lojasDoCnpjGrupo(grupoId, cnpjGrupoId)).map(l => l.id) : []
+  const lojaIds = (await lojasDoCnpjGrupo(grupoId, cnpjGrupoId)).map(l => l.id)
 
   const classificacoes = pagamentos.map(classificarPagamento)
   const naoTratados = classificacoes.flatMap(c => (c.tipo === 'nao_tratado' ? [c.naoTratado] : []))
@@ -90,7 +94,7 @@ export async function importarMercadoPagoDoGrupo(
   return contagens
 }
 
-async function desfechoDoPagamento(tx: Tx, grupoId: string, cnpjGrupoId: string | null, lojaIds: string[], c: Classificacao, agora: Date): Promise<Contagem> {
+async function desfechoDoPagamento(tx: Tx, grupoId: string, cnpjGrupoId: string, lojaIds: string[], c: Classificacao, agora: Date): Promise<Contagem> {
   switch (c.tipo) {
     case 'ignorar': return 'ignorados'
     case 'nao_tratado': return 'naoTratados'
@@ -102,7 +106,7 @@ async function desfechoDoPagamento(tx: Tx, grupoId: string, cnpjGrupoId: string 
 const chaveDaLinha = (grupoId: string, nsu: string) =>
   and(eq(conciliacoesCartao.grupoId, grupoId), eq(conciliacoesCartao.operadora, OPERADORA), eq(conciliacoesCartao.nsu, nsu))
 
-async function gravarLinha(tx: Tx, grupoId: string, cnpjGrupoId: string | null, lojaIds: string[], t: TransacaoCartao, agora: Date): Promise<Contagem> {
+async function gravarLinha(tx: Tx, grupoId: string, cnpjGrupoId: string, lojaIds: string[], t: TransacaoCartao, agora: Date): Promise<Contagem> {
   const nsu = t.nsu!
   // Já gravada neste grupo: não casa de novo nem mexe no vínculo.
   const [existente] = await tx.select({ id: conciliacoesCartao.id }).from(conciliacoesCartao)
@@ -114,9 +118,10 @@ async function gravarLinha(tx: Tx, grupoId: string, cnpjGrupoId: string | null, 
   const linha = linhaDaTransacao(grupoId, cnpjGrupoId, OPERADORA, t, alvos, agora)
 
   const inseridas = await tx.insert(conciliacoesCartao).values(linha)
-    // Índice único parcial da 0182, (grupo_id, operadora, nsu) where nsu is not null: corrida com outra rodada.
+    // Índice único parcial da 0246, (cnpj_grupo_id, operadora, nsu) where nsu is not null: corrida com outra rodada.
+    // O da 0182 (por grupo) ainda existe até a 0247; um conflito nele também é conflito neste (o CNPJ é de um grupo só).
     .onConflictDoNothing({
-      target: [conciliacoesCartao.grupoId, conciliacoesCartao.operadora, conciliacoesCartao.nsu],
+      target: [conciliacoesCartao.cnpjGrupoId, conciliacoesCartao.operadora, conciliacoesCartao.nsu],
       where: sql`nsu is not null`,
     })
     .returning({ id: conciliacoesCartao.id })

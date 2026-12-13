@@ -113,7 +113,7 @@ export async function casarPorValor(
  * Valores do insert de uma linha nova de conciliacoes_cartao: conciliada quando a transação casou com algum alvo.
  * `cnpjGrupoId` é o CNPJ da maquininha (ou do titular, no Mercado Pago): a linha é desse CNPJ (#633).
  */
-export function linhaDaTransacao(grupoId: string, cnpjGrupoId: string | null, operadora: string, t: TransacaoCartao, alvos: Alvos, agora: Date) {
+export function linhaDaTransacao(grupoId: string, cnpjGrupoId: string, operadora: string, t: TransacaoCartao, alvos: Alvos, agora: Date) {
   const conciliado = casou(alvos)
   return {
     grupoId,

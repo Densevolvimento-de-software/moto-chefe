@@ -6,7 +6,7 @@ import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomInt, randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { cnpjDeTeste, semearContaBase, semearModelo, semearUsuario } from '@/test/semear-conta'
+import { cnpjDeTeste, cnpjIdDoGrupo, semearContaBase, semearDoisCnpjs, semearModelo, semearUsuario, semearVenda } from '@/test/semear-conta'
 import { semearVendaMoto, type Pagamentos } from '@/test/semear-alvos-conciliacao'
 import type { PagamentoMp } from './point'
 import credito3x from '@/test/mercadopago-sintetico/credito-3x.json'
@@ -383,4 +383,66 @@ test('importação boa mais velha não volta a hora e o resumo nem apaga falha m
   // A que começou às 11:30 apaga.
   await mod.importarMercadoPagoDoGrupo(a.grupoId, { agora: em(30), buscar: buscarFixo([]) })
   assert.equal((await estado()).falha, null)
+})
+
+// Grupo com 2 CNPJs (A é o do cadastro, B entra depois). O titular da credencial é o que o cenário pede: 'A', 'B', de fora ou nulo.
+async function semearContaDoisCnpjs(nome: string, titular: 'A' | 'B' | 'fora' | null) {
+  const suf = randomUUID()
+  const base = await semearDoisCnpjs(db, { prefixo: 'MPIMP', nome: `${nome} ${suf}` })
+  const usuarioId = await semearUsuario(db, base, { papel: 'aux_adm' })
+  const modeloId = await semearModelo(db, 'MPIMP ' + suf)
+  const token = `TEST-token-${suf}`
+  const doTitular = titular === 'A' ? base.cnpjA : titular === 'B' ? base.cnpjB : titular === 'fora' ? cnpjDeTeste() : null
+  await db.execute(sql`insert into mercadopago_config (grupo_id, token, user_id, titular_documento) values (${base.grupoId}, ${cifrar(token)}, ${'mp-' + suf}, ${doTitular})`)
+  return { ...base, usuarioId, modeloId, token, em: NO_DIA }
+}
+
+// Venda com a autorização da fixture de crédito (a mesma em A e em B): o que liga a linha é a loja do CNPJ escolhido.
+const comAutorizacaoDaFixture = [{ tipo: 'cartao_credito', valor: 900, parcelas: 3, autorizacao: credito3x.authorization_code }] as Pagamentos
+const FRASE_NADA_IMPORTADO = 'Nada foi importado: o titular da conta do Mercado Pago não é nenhum dos CNPJs deste grupo.'
+
+// Venda de moto de um CNPJ do grupo (com 2 CNPJs o banco exige o da moto), com a autorização da fixture.
+async function vendaDoCnpj(c: { usuarioId: string }, lojaId: string, cnpjId: string) {
+  const id = await semearVenda(db, lojaId, c.usuarioId, cnpjId)
+  await db.execute(sql`update vendas set valor = 900, data_venda = ${NO_DIA}::timestamptz, pagamentos = ${JSON.stringify(comAutorizacaoDaFixture)}::jsonb where id = ${id}`)
+  return id
+}
+
+// CN-10: o titular da credencial (B) escolhe o CNPJ da linha; a venda de A, com a mesma autorização, fica de fora.
+test('grupo de 2 CNPJs, titular B: a linha grava o CNPJ B e casa só com a venda da loja B', async () => {
+  const c = await semearContaDoisCnpjs('TB', 'B')
+  const vendaA = await vendaDoCnpj(c, c.lojaId, c.cnpjAId)
+  const vendaB = await vendaDoCnpj(c, c.lojaBId, c.cnpjBId)
+  const id = novoId()
+
+  assert.deepEqual(await importar(c, [pg(credito3x, { id })]), { ...NADA, conciliadas: 1 })
+  assert.deepEqual(await execRows(sql`select venda_id, cnpj_grupo_id from conciliacoes_cartao where grupo_id = ${c.grupoId} and nsu = ${String(id)}`),
+    [{ venda_id: vendaB, cnpj_grupo_id: c.cnpjBId }])
+  assert.notEqual(vendaA, vendaB)
+})
+
+// Titular de fora (ou nulo) com 2 CNPJs: nada é chamado na API nem gravado, e a frase diz por quê.
+for (const [titular, rotulo] of [['fora', 'de fora'], [null, 'nulo']] as const) {
+  test(`grupo de 2 CNPJs com titular ${rotulo}: recusa com a frase, sem chamar o Mercado Pago e sem gravar`, async () => {
+    const c = await semearContaDoisCnpjs('TF', titular)
+    let chamadas = 0
+    await assert.rejects(
+      mod.importarMercadoPagoDoGrupo(c.grupoId, { agora: AGORA, buscar: async () => { chamadas++; return [pg(credito3x, { id: novoId() })] } }),
+      { message: FRASE_NADA_IMPORTADO },
+    )
+    assert.equal(chamadas, 0)
+    assert.deepEqual(await linhasDoGrupo(c.grupoId), [])
+  })
+}
+
+// Guarda: com 1 CNPJ, o titular de fora não muda nada; a linha vai para o único CNPJ do grupo.
+test('grupo de 1 CNPJ com titular de fora: a linha grava o único CNPJ e casa com a venda da loja', async () => {
+  const a = await semearConta('UM')
+  await db.execute(sql`update mercadopago_config set titular_documento = ${cnpjDeTeste()} where grupo_id = ${a.grupoId}`)
+  const vendaId = await venda(a, comAutorizacaoDaFixture)
+  const id = novoId()
+
+  assert.deepEqual(await importar(a, [pg(credito3x, { id })]), { ...NADA, conciliadas: 1 })
+  assert.deepEqual(await execRows(sql`select venda_id, cnpj_grupo_id from conciliacoes_cartao where grupo_id = ${a.grupoId} and nsu = ${String(id)}`),
+    [{ venda_id: vendaId, cnpj_grupo_id: await cnpjIdDoGrupo(db, a.grupoId) }])
 })
