@@ -2,6 +2,7 @@
 // credencial do grupo (credencialMcpPeloGrupoId, que lê o banco). Prova em que tela a conta liberada (#236) entra.
 import { afterEach, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
+import { instalarMcpaiFalso } from '../test/mcpai-falso'
 
 const CNPJ = '00000000000191'
 const PERIODO = { inicio: new Date('2026-08-01T03:00:00.000Z'), fim: new Date('2026-09-30T02:59:59.000Z') }
@@ -131,4 +132,78 @@ test('Despesas não lê a conta de uma credencial liberada para o PIX', async ()
   const r = await mcpai.buscarSaidasOpenFinance(PERIODO.inicio, PERIODO.fim, { id: 'grupo-falso', cnpj: CNPJ }, [{ banco: 'Banco A', contaId: null, inicioEm: null }, { banco: 'Banco X', contaId: null, inicioEm: null }])
   assert.equal(r.ok, true, r.ok ? '' : r.erro)
   assert.deepEqual(contasLidas, ['conta-grupo'])
+})
+
+// Os casos abaixo usam o mcp.ai falso compartilhado (src/test/mcpai-falso.ts); os de cima seguem como estavam.
+let instalado: ReturnType<typeof instalarMcpaiFalso> | undefined
+afterEach(() => { instalado?.restaurar(); instalado = undefined })
+
+const CONTA_DO_GRUPO_PIX = { id: 'conta-grupo', item_id: 'cred-grupo', bank: 'Banco A', subtype: 'CHECKING_ACCOUNT', taxNumber: CNPJ, name: 'A' }
+const RECEBIDO_NO_PERIODO = { id: 'tx-1', date: '2026-09-02T12:00:00.000Z', amount: '10.00', type: 'CREDIT', operationType: 'PIX', description: 'PIX recebido' }
+const pix = () => mcpai.buscarPixRecebidos(PERIODO.inicio, PERIODO.fim, { id: 'grupo-falso', cnpj: CNPJ })
+const linhasDoLog = (log: ReturnType<typeof mock.method<Console, 'log'>>) => log.mock.calls.map(c => c.arguments.join(' '))
+const etapasDoLog = (log: ReturnType<typeof mock.method<Console, 'log'>>) => linhasDoLog(log).map(l => l.match(/etapa=(\w+)/)?.[1])
+
+test('PIX: lista BANK recusada devolve o texto do mcp.ai', async () => {
+  instalado = instalarMcpaiFalso({ lista: { BANK: { recusa: 'limite diário' } } })
+  assert.deepEqual(await pix(), { ok: false, erro: 'limite diário' })
+})
+
+test('PIX: lista BANK sem conteúdo devolve a frase de resposta inesperada ao listar contas', async () => {
+  instalado = instalarMcpaiFalso({ lista: { BANK: 'sem-conteudo' } })
+  assert.deepEqual(await pix(), { ok: false, erro: 'Resposta inesperada do mcp.ai ao listar contas' })
+})
+
+test('PIX: lista BANK que não é JSON devolve a mensagem do erro de leitura, como hoje', async () => {
+  instalado = instalarMcpaiFalso({ lista: { BANK: 'json-invalido' } })
+  let mensagem = ''
+  try { JSON.parse('resposta fora do formato') } catch (e) { mensagem = (e as Error).message }
+  assert.deepEqual(await pix(), { ok: false, erro: mensagem })
+})
+
+test('PIX: sessão recusada devolve o texto do initialize e não lista as contas', async () => {
+  instalado = instalarMcpaiFalso({ initialize: { recusa: 'sessão recusada' } })
+  assert.deepEqual(await pix(), { ok: false, erro: 'sessão recusada' })
+  assert.deepEqual(instalado.chamadas.map(c => c.metodo), ['initialize'])
+})
+
+test('PIX: o log segue a ordem de hoje e leva origem=pix', async () => {
+  instalado = instalarMcpaiFalso({ contas: { BANK: [CONTA_DO_GRUPO_PIX] }, cartoes: { lancamentos: [RECEBIDO_NO_PERIODO] } })
+  const log = mock.method(console, 'log', () => {})
+  try {
+    const r = await pix()
+    assert.equal(r.ok, true, r.ok ? '' : r.erro)
+    assert.deepEqual(etapasDoLog(log), ['inicio', 'initialize', 'listar_contas', 'contas_do_grupo', 'conta', 'fim'])
+    assert.ok(linhasDoLog(log).every(l => l.includes('origem=pix')))
+  } finally {
+    log.mock.restore()
+  }
+})
+
+test('PIX: lista que não é JSON sai como falhou, com a mensagem do erro de leitura no log', async () => {
+  instalado = instalarMcpaiFalso({ lista: { BANK: 'json-invalido' } })
+  let mensagem = ''
+  try { JSON.parse('resposta fora do formato') } catch (e) { mensagem = (e as Error).message }
+  const log = mock.method(console, 'log', () => {})
+  try {
+    await pix()
+    const falhou = linhasDoLog(log).filter(l => l.includes('etapa=falhou'))
+    assert.equal(falhou.length, 1)
+    assert.ok(falhou[0].endsWith(`erro=${mensagem.slice(0, 120)}`), falhou[0])
+  } finally {
+    log.mock.restore()
+  }
+})
+
+test('despesas: a lista recusada devolve o texto do mcp.ai, e o log leva origem=despesas', async () => {
+  instalado = instalarMcpaiFalso({ contas: { BANK: [CONTA_DO_GRUPO_PIX] }, lista: { BANK: { recusa: 'limite diário' } } })
+  const log = mock.method(console, 'log', () => {})
+  try {
+    const r = await mcpai.buscarSaidasOpenFinance(PERIODO.inicio, PERIODO.fim, { id: 'grupo-falso', cnpj: CNPJ }, [])
+    assert.deepEqual(r, { ok: false, erro: 'limite diário' })
+    assert.deepEqual(etapasDoLog(log), ['inicio', 'initialize', 'listar_contas'])
+    assert.ok(linhasDoLog(log).every(l => l.includes('origem=despesas')))
+  } finally {
+    log.mock.restore()
+  }
 })
