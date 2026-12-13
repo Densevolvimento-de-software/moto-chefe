@@ -1864,6 +1864,7 @@ test('a frase de recusa não traz a razão social de CNPJ de outra Conta', async
   logado(f.vendedorId)
   const erro = erroDe(await emitir(f.motoId))
   assert.notEqual(erro, '')
+  assert.equal(erro, `A NF desta moto sai pelo CNPJ ${await cnpjDoCenario(f)}, que ainda não está pronto para emitir: sem regra fiscal. Peça à administração.`)
   assert.doesNotMatch(erro, /Razao Alheia/)
 })
 
