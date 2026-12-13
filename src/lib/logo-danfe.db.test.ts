@@ -443,3 +443,20 @@ test('log da logo leva o id do CNPJ no detalhe, sem o número do CNPJ nem o empr
     throw new Desfazer()
   }), Desfazer)
 })
+
+async function siteDoCnpj(tx: Tx, cnpjId: string) {
+  const r = (await tx.execute(sql`select site_danfe from notagateway_config where cnpj_grupo_id = ${cnpjId}`)) as unknown as { rows: { site_danfe: string | null }[] }
+  return r.rows[0]?.site_danfe ?? null
+}
+
+test('envio com site grava o site na linha do CNPJ escolhido', async () => {
+  await assert.rejects(db.transaction(async tx => {
+    const c = await cenario(tx)
+    const segundo = await semearSegundoCnpj(tx, c.grupoA)
+    await configNoCnpj(tx, c.grupoA, segundo, 'empresa-b')
+    const d = dependencias(tx, { cnpjNaNg: await cnpjDoId(tx, segundo) })
+    assert.equal((await enviarLogoDanfe(c.socioA, c.grupoA, segundo, png, ' b.com.br ', d.deps, tx)).ok, true)
+    assert.equal(await siteDoCnpj(tx, segundo), 'b.com.br')
+    throw new Desfazer()
+  }), Desfazer)
+})

@@ -144,7 +144,7 @@ export async function enviarLogoDanfe(
     await exec
       .update(notagatewayConfig)
       .set({ logoEnviadaEm: new Date(), logoEnviadaPor: usuario.id, siteDanfe: site.trim() || null })
-      .where(eq(notagatewayConfig.grupoId, grupoId))
+      .where(eq(notagatewayConfig.cnpjGrupoId, logo.cnpjId))
   } catch {
     return { ok: false, erro: 'A logo já vale nas próximas notas, mas a cópia do MOVA não foi salva. Envie de novo para ela aparecer aqui.' }
   }
