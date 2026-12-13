@@ -5,7 +5,7 @@ import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { idDoInsert, semearContaBase } from '@/test/semear-conta'
+import { cnpjDoId, idDoInsert, semearContaBase, semearGrupo, semearSegundoCnpj } from '@/test/semear-conta'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -110,6 +110,17 @@ test('cnpjsDoGrupo: lista o CNPJ do grupo da Conta; grupo de outra Conta e grupo
   assert.deepEqual(doGrupo.map(c => ({ cnpj: c.cnpj, ativo: c.ativo })), [{ cnpj: DIGITOS_A, ativo: true }])
   assert.deepEqual(await mod.cnpjsDoGrupo(outra.contaId, base.grupoId, tx), [])
   assert.deepEqual(await mod.cnpjsDoGrupo(base.contaId, randomUUID(), tx), [])
+}))
+
+test('cnpjsDaConta: traz os CNPJs de todos os grupos da Conta e nenhum CNPJ de outra Conta', () => emTransacaoDesfeita(async tx => {
+  const base = await semearContaBase(tx, { prefixo: PREFIXO, nome: 'Conta2', cnpj: DIGITOS_A })
+  const segundo = await semearSegundoCnpj(tx, base.grupoId)
+  await semearGrupo(tx, base.contaId, { prefixo: PREFIXO, nome: 'Conta2Grupo2', cnpj: DIGITOS_C })
+  const outra = await semearContaBase(tx, { prefixo: PREFIXO, nome: 'Conta2Outra', cnpj: DIGITOS_B })
+  const daConta = (await mod.cnpjsDaConta(base.contaId, tx)).map(c => c.cnpj).sort()
+  assert.deepEqual(daConta, [DIGITOS_A, await cnpjDoId(tx, segundo), DIGITOS_C].sort())
+  assert.deepEqual((await mod.cnpjsDaConta(outra.contaId, tx)).map(c => c.cnpj), [DIGITOS_B])
+  assert.deepEqual(await mod.cnpjsDaConta(randomUUID(), tx), [])
 }))
 
 // Só leitura: a chave não tem linha em liberacoes_gradual, e um grupo sem linha vê a chave desligada.

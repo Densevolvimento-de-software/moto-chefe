@@ -84,13 +84,13 @@ export const SEM_REGRA_FISCAL = 'sem regra fiscal'
 
 /**
  * Faltas para "pronto para emitir" (A1, empresa na Nota Gateway, regra fiscal); vazio = pronto.
- * A config e a regra são do CNPJ; o A1 ainda é do grupo até o PR9.
+ * Os três são do CNPJ emissor: o A1 de outro CNPJ do grupo não conta para este.
  */
 export async function faltasParaEmitir(grupoId: string, cnpjGrupoId: string, exec: Executor = db): Promise<string[]> {
   const [r] = await linhas<{ empresa: boolean; a1: boolean; regra: boolean }>(exec, sql`
     select
       exists (select 1 from notagateway_config n where n.grupo_id = ${grupoId} and n.cnpj_grupo_id = ${cnpjGrupoId} and coalesce(n.empresa_id, '') <> '') as empresa,
-      exists (select 1 from certificados_digitais d where d.grupo_id = ${grupoId} and d.valido_ate > now()) as a1,
+      exists (select 1 from certificados_digitais d where d.grupo_id = ${grupoId} and d.cnpj_grupo_id = ${cnpjGrupoId} and d.valido_ate > now()) as a1,
       exists (select 1 from regras_fiscais_saida r where r.grupo_id = ${grupoId} and r.cnpj_grupo_id = ${cnpjGrupoId}) as regra`)
   const faltas: string[] = []
   if (!r?.a1) faltas.push(SEM_CERTIFICADO_A1)
