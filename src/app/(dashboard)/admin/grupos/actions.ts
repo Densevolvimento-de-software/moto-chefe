@@ -1,8 +1,8 @@
 'use server'
 import { contasParaNovoGrupo, criarGrupo } from '@/lib/grupo-novo'
 import { db } from '@/lib/db'
-import { contas, grupos, mercadopagoConfig } from '@/lib/db/schema'
-import { asc, eq, isNull, sql } from 'drizzle-orm'
+import { cnpjsGrupo, contas, grupos, mercadopagoConfig } from '@/lib/db/schema'
+import { and, asc, eq, isNull, sql } from 'drizzle-orm'
 import { moverGrupo, previaMoverGrupo } from '@/lib/mover-grupo'
 import { origemDaRequisicaoAtual } from '@/lib/log-acoes'
 import { getUsuarioLogado } from '@/lib/auth'
@@ -16,7 +16,8 @@ import { alterarTransferenciaEntreGrupos } from '@/lib/transferencia-grupos'
 import { count } from 'drizzle-orm'
 import { acao, RecusaUsuario, type ResultadoAction } from '@/lib/resultado-action'
 import { ehUuid } from '@/lib/uuid'
-import { cnpjTem14Digitos, ehCnpjEmOutroGrupo, FRASE_CNPJ_EM_OUTRO_GRUPO } from '@/lib/grupo-cnpj'
+import { cnpjTem14Digitos, ehCnpjEmOutroGrupo, FRASE_CNPJ_EM_OUTRO_GRUPO, FRASE_GRUPO_COM_VARIOS_CNPJS, somenteDigitos } from '@/lib/grupo-cnpj'
+import { cnpjsDoGrupo } from '@/lib/grupo'
 import { LIMITE_SIGLA, normalizarSigla } from '@/lib/grupo-sigla'
 import {
   aplicarCredencialMp, conferirCredencialMp, credencialMpParaTela, DEPENDENCIAS_CREDENCIAL_MP,
@@ -167,7 +168,10 @@ export async function listarContasAction() {
   return contasParaNovoGrupo()
 }
 
-/** `aviso`: a credencial gravou, mas há o que conferir (CNPJ do titular diferente, decisão do Luis). */
+/**
+ * `aviso`: a credencial gravou, mas há o que conferir (CNPJ do titular diferente, decisão do Luis).
+ * Com 2 ou mais CNPJs no grupo, recusa a edição inteira: o espelho da 0227 colide com duas linhas (sai no #632).
+ */
 export async function editarGrupoAction(id: string, dados: GrupoInput): Promise<ResultadoAction<{ aviso: string | null }>> {
   return acao(() => editarGrupo(id, dados))
 }
@@ -175,8 +179,11 @@ async function editarGrupo(id: string, dados: GrupoInput) {
   const usuario = await assertAdmin()
   exigirNomeECnpj(dados)
   exigirSigla(dados)
-  const [existe] = ehUuid(id) ? await db.select({ id: grupos.id, chave: grupos.mcpaiEndpointUrl }).from(grupos).where(eq(grupos.id, id)).limit(1) : []
+  const [existe] = ehUuid(id) ? await db.select({ id: grupos.id, contaId: grupos.contaId, chave: grupos.mcpaiEndpointUrl }).from(grupos).where(eq(grupos.id, id)).limit(1) : []
   if (!existe) throw new RecusaUsuario('Grupo não encontrado')
+  // Antes de qualquer consulta externa: com 2 ou mais CNPJs o espelho da 0227 colide, e não há linha única para gravar.
+  const cnpjs = await cnpjsDoGrupo(existe.contaId, id)
+  if (cnpjs.length > 1) throw new RecusaUsuario(FRASE_GRUPO_COM_VARIOS_CNPJS)
 
   const chaveMcp = cifrarChaveMcp(dados)
   const idsPix = idsContasPixDoPedido({
@@ -186,6 +193,11 @@ async function editarGrupo(id: string, dados: GrupoInput) {
   // O Mercado Pago é consultado antes, fora da transação; grupo e credencial gravam juntos ou nada grava.
   const mp = await conferirCredencialMp({ mpToken: dados.mpToken, mpRemover: dados.mpRemover }, dados.cnpj, DEPENDENCIAS_CREDENCIAL_MP)
   if (!mp.ok) throw new RecusaUsuario(mp.erro)
+
+  const razaoSocial = dados.razaoSocial?.trim() || null
+  const enderecoSede = dados.enderecoSede?.trim() || null
+  const cidadeSede = dados.cidadeSede?.trim() || null
+  const comarcaForo = dados.comarcaForo?.trim() || null
 
   await db.transaction(async tx => {
     await tx.update(grupos).set({
@@ -199,12 +211,24 @@ async function editarGrupo(id: string, dados: GrupoInput) {
       ...(idsPix.ids !== undefined ? { mcpaiContasPixIds: idsPix.ids } : {}),
       blingClientId: dados.blingClientId?.trim() || null,
       blingClientSecret: dados.blingClientSecret?.trim() || null,
-      razaoSocial: dados.razaoSocial?.trim() || null,
-      enderecoSede: dados.enderecoSede?.trim() || null,
-      cidadeSede: dados.cidadeSede?.trim() || null,
-      comarcaForo: dados.comarcaForo?.trim() || null,
+      razaoSocial,
+      enderecoSede,
+      cidadeSede,
+      comarcaForo,
       sigla: normalizarSigla(dados.sigla),
     }).where(eq(grupos.id, id))
+    // Grupo de 1 CNPJ: a linha de cnpjs_grupo recebe o mesmo cadastro, pelo id lido no servidor. O espelho da 0227
+    // grava o mesmo hoje; esta escrita fica para quando ele sair (#632). Sem linha, só grupos, como antes.
+    if (cnpjs.length === 1) {
+      await tx.update(cnpjsGrupo).set({
+        cnpj: somenteDigitos(dados.cnpj),
+        ativo: dados.ativo,
+        razaoSocial,
+        enderecoSede,
+        cidadeSede,
+        comarcaForo,
+      }).where(and(eq(cnpjsGrupo.id, cnpjs[0].id), eq(cnpjsGrupo.grupoId, id)))
+    }
     await aplicarCredencialMp(tx, id, usuario.id, mp.plano)
   }).catch(recusarSeCnpjRepetido)
   revalidatePath('/admin/grupos')

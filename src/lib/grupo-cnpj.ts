@@ -29,6 +29,10 @@ export const FRASE_CNPJ_NAO_ENCONTRADO = 'CNPJ não encontrado neste grupo.'
 // serve às actions do admin_geral, que vê todas as Contas. Tela de quem é de uma Conta só não pode reusá-la.
 export const FRASE_CNPJ_EM_OUTRO_GRUPO = 'Este CNPJ já está em outro grupo. Cada CNPJ fica em um grupo só.'
 
+// Editar grupo com 2 ou mais CNPJs: recusado até o #632, porque o espelho da 0227 regrava todas as linhas com o mesmo CNPJ.
+// Fica aqui e não em actions.ts: arquivo 'use server' só pode exportar função.
+export const FRASE_GRUPO_COM_VARIOS_CNPJS = 'Este grupo tem mais de um CNPJ. Por enquanto, os dados da empresa não podem ser editados aqui.'
+
 const INDICE_CNPJ_UNICO = 'cnpjs_grupo_cnpj_unico'
 
 export function ehCnpjEmOutroGrupo(e: unknown): boolean {
