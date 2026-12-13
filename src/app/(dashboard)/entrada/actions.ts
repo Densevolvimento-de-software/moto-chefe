@@ -4,11 +4,10 @@ import { db } from '@/lib/db'
 import { getUsuarioLogado } from '@/lib/auth'
 import { acessaModulo } from '@/lib/navegacao'
 import { getGrupoIdDaLoja } from '@/lib/grupo'
-import { contaDaLoja } from '@/lib/conta'
 import { modeloUsavelNaLoja, modelosUsaveisPelaConta } from '@/lib/modelos-da-conta'
 import { revalidatePath } from 'next/cache'
 import { type FichaDaMoto } from '@/lib/nfe-fiscal'
-import { gravarFichaFiscalDasMotos, inserirMotosUmaAUma, lojaDestinoDaEntrada, motosForaDoGrupoDaLoja, type MotoEntradaLote } from '@/lib/entrada-motos'
+import { contextoDaEntrada, gravarFichaFiscalDasMotos, inserirMotosUmaAUma, lojaDestinoDaEntrada, motosForaDoGrupoDaLoja, recusaDoCnpjDoPedido, type MotoEntradaLote } from '@/lib/entrada-motos'
 import { ehMotoDeXml, fraseDaMotoForaDoGrupo } from '@/lib/entrada-destinatario'
 import { comoEntraram, separarMotosDaEntrada, statusNaEntrada, type StatusNaEntrada } from '@/lib/entrada-motos-regras'
 import { registrarNotaComPecas, NotaRecusada, type NotaComPecas } from '@/lib/entrada-nota'
@@ -45,6 +44,8 @@ export async function registrarEntrada(formData: {
   lojaId: string
   motos: MotoEntrada[]
   statusNaEntrada?: StatusNaEntrada
+  /** CNPJ comprador escolhido na tela, id de cnpjs_grupo (#630). */
+  cnpjComprador?: string
 }) {
   const usuario = await getUsuarioLogado()
   if (!acessaModulo(usuario, 'entrada')) {
@@ -82,11 +83,16 @@ export async function registrarEntrada(formData: {
     return { error: `Chassis duplicados na lista: ${duplicados.join(', ')}` }
   }
 
+  // Campo a campo (#891): o que o navegador mandar além destes campos não entra na moto.
+  const ctx = await contextoDaEntrada(db, loja.id)
+  const recusaDoPedido = recusaDoCnpjDoPedido(ctx.cnpjs, formData.cnpjComprador, true)
+  if (recusaDoPedido.length) return { error: `Nenhuma moto inserida. Erros:\n${recusaDoPedido.join('\n')}` }
+
   const { idPorChassi, erros } = await inserirMotosUmaAUma(db, {
-    lojaId: loja.id, usuario, status,
+    lojaId: loja.id, usuario, status, ctx, comprador: formData.cnpjComprador,
     motos: formData.motos.map(m => {
       const chassi = m.chassi.trim().toUpperCase()
-      return { chassi, precoCompra, moto: { ...m, chassi, modeloId: formData.modeloId, precoCompra, notaFiscal: formData.notaFiscal } }
+      return { chassi, precoCompra, moto: { chassi, cor: m.cor, motor: m.motor, modeloId: formData.modeloId, precoCompra, notaFiscal: formData.notaFiscal } }
     }),
   })
   const inseridos = idPorChassi.size
@@ -115,6 +121,8 @@ export async function registrarEntradaLote(formData: {
   // planilha e entrada manual não têm XML.
   fiscais?: FichaDaMoto[]
   statusNaEntrada?: StatusNaEntrada
+  /** CNPJ comprador escolhido na tela, id de cnpjs_grupo (#630). */
+  cnpjComprador?: string
 }) {
   const usuario = await getUsuarioLogado()
   if (!acessaModulo(usuario, 'entrada')) {
@@ -139,8 +147,9 @@ export async function registrarEntradaLote(formData: {
   // é só a sugestão inicial). Aqui o id vindo do payload é conferido contra o
   // cadastro para que um modeloId forjado não crie moto apontando pra lugar nenhum
   // nem para o modelo de outra Conta.
+  const ctx = await contextoDaEntrada(db, loja.id)
   const idsValidos = await modelosUsaveisPelaConta(
-    await contaDaLoja(loja.id),
+    ctx.contaId,
     [...new Set(formData.motos.map(m => m.modeloId).filter(Boolean))],
   )
 
@@ -161,13 +170,19 @@ export async function registrarEntradaLote(formData: {
   }
 
   const { prontas, erros: naConferencia } = separarMotosDaEntrada(formData.motos, idsValidos)
+  // Planilha sem comprador em grupo de 2+ CNPJs recusa o lote inteiro, antes de gravar qualquer moto (#630, M8).
+  const recusaDoPedido = recusaDoCnpjDoPedido(ctx.cnpjs, formData.cnpjComprador, prontas.some(p => !ehMotoDeXml(p.moto)))
+  if (recusaDoPedido.length) {
+    return { error: `Nenhuma moto inserida. Erros:\n${[...naConferencia, ...recusaDoPedido].join('\n')}` }
+  }
   const deXml = prontas.filter(p => ehMotoDeXml(p.moto))
-  const foraDoGrupo = await motosForaDoGrupoDaLoja(db, loja.id, usuario, deXml.map(p => ({ chassi: p.chassi, destinatarioCnpj: p.moto.destinatarioCnpj })))
+  const foraDoGrupo = await motosForaDoGrupoDaLoja(db, ctx, usuario, deXml.map(p => ({ chassi: p.chassi, destinatarioCnpj: p.moto.destinatarioCnpj })))
   const recusadas = new Set(foraDoGrupo.map(f => f.chassi))
   const doDestinatario = foraDoGrupo.map(f => fraseDaMotoForaDoGrupo(f.chassi, f.destinatarioCnpj))
   // idPorChassi: id da moto recém-inserida, para casar com a ficha fiscal do XML
   const { idPorChassi, erros: noInsert } = await inserirMotosUmaAUma(db, {
-    lojaId: loja.id, usuario, status, motos: prontas.filter(p => !recusadas.has(p.chassi)),
+    lojaId: loja.id, usuario, status, ctx, comprador: formData.cnpjComprador,
+    motos: prontas.filter(p => !recusadas.has(p.chassi)),
   })
   const erros = [...naConferencia, ...doDestinatario, ...noInsert]
   const inseridos = idPorChassi.size
@@ -214,6 +229,7 @@ export async function registrarEntradaNota(dados: Omit<NotaComPecas, 'usuario' |
   // Campo a campo (#891): o que vem do navegador não entra inteiro na gravação.
   const nota: NotaComPecas = {
     usuario, status, lojaId: dados.lojaId, nota: dados.nota, motos: dados.motos, fiscais: dados.fiscais, pecas: dados.pecas,
+    cnpjComprador: dados.cnpjComprador,
   }
   let total: { motos: number; pecas: number }
   try {

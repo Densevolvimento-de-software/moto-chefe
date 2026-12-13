@@ -4,7 +4,7 @@
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
-import { nomeDeTeste, semearContaBase, semearGrupo, semearLoja, semearUsuario } from '@/test/semear-conta'
+import { cnpjIdDoGrupo, nomeDeTeste, semearContaBase, semearGrupo, semearLoja, semearSegundoCnpj, semearUsuario } from '@/test/semear-conta'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -213,7 +213,7 @@ async function cenarioPersona(tx: Tx) {
   await arquivar(tx, 'EMLOTE00000000I2', c.usuarioId)
   await gravar(c.a.lojaId, 'EMLOTE00000000L1')
   const neutra = (chassi: string) => `${chassi}: não deu para registrar este chassi. Confira o número.`
-  return { c, rede, chassis: ['EMLOTE00000000I1', 'EMLOTE00000000I2', 'EMLOTE00000000L1'],
+  return { c, rede, irmao, chassis: ['EMLOTE00000000I1', 'EMLOTE00000000I2', 'EMLOTE00000000L1'],
     esperado: [neutra('EMLOTE00000000I1'), neutra('EMLOTE00000000I2'), 'EMLOTE00000000L1: chassi já existe no sistema'] }
 }
 
@@ -254,3 +254,43 @@ test('lote do onboarding: loja inativa ou inexistente não recebe moto', async (
     assert.deepEqual(await motosDoLote(tx, ['EMLOTE0000000004']), [])
   })
 })
+
+test('admin_rede na persona (#517, #630): comprador do CNPJ do grupo irmão não liberado recebe a frase de CNPJ não encontrado', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const p = await cenarioPersona(tx)
+    const doIrmao = await cnpjIdDoGrupo(tx, p.irmao.grupoId)
+    const r = await entrada.conferirMotosDaEntrada(tx, p.c.a.lojaId, [p.c.moto('EMLOTE00000000C1')], p.rede, doIrmao)
+    assert.deepEqual(r.erros, ['CNPJ não encontrado neste grupo.'])
+    assert.deepEqual(await motosDoLote(tx, ['EMLOTE00000000C1']), [])
+  })
+})
+
+const cnpjEntradaDoChassi = async (tx: Tx, chassi: string) => ((await tx.execute(sql`
+  select c.cnpj from motos m join cnpjs_grupo c on c.id = m.cnpj_entrada_id where m.chassi = ${chassi}`)) as unknown as { rows: { cnpj: string }[] }).rows[0]?.cnpj
+
+test('lote do onboarding com 2 CNPJs: moto com o destinatário do 2º CNPJ grava esse CNPJ como de entrada (#630)', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const c = await cenarioLote(tx)
+    const segundo = await semearSegundoCnpj(tx, c.a.grupoId)
+    const [{ cnpj }] = ((await tx.execute(sql`select cnpj from cnpjs_grupo where id = ${segundo}`)) as unknown as { rows: { cnpj: string }[] }).rows
+    const r = await entrada.gravarLoteDeEntrada(tx, {
+      lojaId: c.a.lojaId, usuarioId: c.usuarioId,
+      motos: [{ ...c.moto('EMLOTE00000000D2'), destinatarioCnpj: cnpj }], fiscais: [],
+    })
+    assert.deepEqual(r, { motos: 1, fichas: 0 })
+    assert.equal(await cnpjEntradaDoChassi(tx, 'EMLOTE00000000D2'), cnpj)
+  })
+})
+
+test('lote do onboarding: moto de XML com destinatário de CNPJ de fora do grupo grava sem CNPJ de entrada, e o gatilho da 0227 preenche (#731)', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const c = await cenarioLote(tx)
+    const r = await entrada.gravarLoteDeEntrada(tx, {
+      lojaId: c.a.lojaId, usuarioId: c.usuarioId,
+      motos: [{ ...c.moto('EMLOTE00000000X1'), destinatarioCnpj: '66666666000191' }], fiscais: [],
+    })
+    assert.deepEqual(r, { motos: 1, fichas: 0 })
+    assert.equal(await cnpjEntradaDoChassi(tx, 'EMLOTE00000000X1'), '33333333000191')
+  })
+})
+

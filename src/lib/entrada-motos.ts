@@ -14,7 +14,7 @@ import { modelosUsaveisPelaConta } from '@/lib/modelos-da-conta'
 import { cnpjGrupoDaLoja, cnpjsDoGrupo, grupoIdDaPropriaLoja } from '@/lib/grupo'
 import { motivoParaMoverMoto } from '@/lib/entrada-mover-regras'
 import { chassisNasMotos } from '@/lib/busca-chassi'
-import { cnpjGrupoDoDestinatario } from '@/lib/entrada-destinatario'
+import { cnpjDeEntradaDaMoto, cnpjGrupoDoDestinatario, ehMotoDeXml, type CnpjDoGrupo } from '@/lib/entrada-destinatario'
 import { chaveDoChassi } from '@/lib/entrada-lista'
 import { CHAVE_MOVER_MOTO_OUTRO_CNPJ } from '@/lib/liberacao-gradual-lista'
 import { lerLinhas } from '@/lib/liberacao-gradual'
@@ -50,19 +50,21 @@ export type MotoEntradaLote = {
   notaFiscal: string
   /** Só da NF de XML: quem vendeu (CNPJ do emitente) e quem comprou (destinatário). Sem eles, moto já cadastrada não se move. */
   emitenteCnpj?: string
-  /** Com o campo (vazio incluso) a moto é de XML: o lote confere se o CNPJ é de loja do grupo (#674). */
+  /** Com o campo (vazio incluso) a moto é de XML: o CNPJ de entrada é o destinatário, e o lote confere que é de loja do grupo (#674, #630). */
   destinatarioCnpj?: string
 }
 
+/** `cnpjEntradaId` vem da regra (#630); sem ele o gatilho `motos_cnpj_de_entrada` (0227) preenche, só na exceção do script (#731). */
 export async function inserirMotoDaEntrada(
   exec: Executor,
-  e: { lojaId: string; usuarioId: string; status: StatusNaEntrada; chassi: string; moto: MotoEntradaLote; precoCompra: string },
+  e: { lojaId: string; usuarioId: string; status: StatusNaEntrada; chassi: string; moto: MotoEntradaLote; precoCompra: string; cnpjEntradaId?: string },
 ): Promise<string> {
   const nf = e.moto.notaFiscal.trim()
   const [novaMoto] = await exec.insert(motos).values({
     chassi: e.chassi,
     modeloId: e.moto.modeloId,
     lojaId: e.lojaId,
+    cnpjEntradaId: e.cnpjEntradaId,
     status: e.status,
     cor: normalizarCor(e.moto.cor),
     notaFiscalEntrada: nf,
@@ -131,7 +133,18 @@ function camposDaFicha(emitente: EmitenteNfe, ficha: FichaFiscal) {
   }
 }
 
-export type MotoConferida = { chassi: string; moto: MotoEntradaLote; precoCompra: string; movimento?: Movimento }
+/** CNPJ de entrada resolvido pela regra (#630); sem ele, o gatilho da 0227 decide (exceção do script, #731). */
+export type MotoConferida = { chassi: string; moto: MotoEntradaLote; precoCompra: string; movimento?: Movimento; cnpjEntradaId?: string }
+
+/** Conta, grupo e CNPJs da loja de destino, lidos uma vez por pedido e passados adiante (#630). */
+export type ContextoDaEntrada = { lojaId: string; contaId: string; cnpjs: CnpjDoGrupo[] }
+
+export async function contextoDaEntrada(exec: Pick<typeof db, 'select'>, lojaId: string): Promise<ContextoDaEntrada> {
+  const contaId = await contaDaLoja(lojaId, exec)
+  const grupoId = await grupoIdDaPropriaLoja(lojaId, exec)
+  const cnpjs = grupoId ? await cnpjsDoGrupo(contaId, grupoId, exec) : []
+  return { lojaId, contaId, cnpjs }
+}
 
 type StatusDaMoto = (typeof motos.$inferSelect)['status']
 
@@ -189,12 +202,11 @@ async function impedimentosDaMoto(exec: Pick<typeof db, 'select'>, motoId: strin
  * manual seguem pela recusa de sempre. Chassi de outra Conta, de grupo fora da persona e moto arquivada
  * também seguem por ela.
  */
-async function planejarMovimentos(exec: Pick<typeof db, 'select'>, lojaId: string, lista: MotoConferida[], usuario: QuemDaEntrada): Promise<Planejamento> {
+async function planejarMovimentos(exec: Pick<typeof db, 'select'>, ctx: ContextoDaEntrada, lista: MotoConferida[], usuario: QuemDaEntrada): Promise<Planejamento> {
   const planejamento: Planejamento = { movimentos: new Map(), recusas: new Map() }
   if (!lista.some(m => m.moto.emitenteCnpj && m.moto.destinatarioCnpj)) return planejamento
-  const contaId = await contaDaLoja(lojaId, exec)
-  const escopo: EscopoDoUsuario = { contaId, grupoLiberado: usuario.grupoLiberado }
-  const destino = await cnpjGrupoDaLoja(contaId, lojaId, exec)
+  const escopo: EscopoDoUsuario = { contaId: ctx.contaId, grupoLiberado: usuario.grupoLiberado }
+  const destino = await cnpjGrupoDaLoja(ctx.contaId, ctx.lojaId, exec)
   if (!destino) return planejamento
   // Liberação gradual (ADR-0022), decidida pelo grupo da loja de destino. Lida no mesmo executor da gravação, para que a
   // transação enxergue o que ela mesma grava; a memória de 30 s do servidor não entra aqui.
@@ -226,7 +238,7 @@ async function planejarMovimentos(exec: Pick<typeof db, 'select'>, lojaId: strin
         motoId: atual.id,
         lojaAnteriorId: atual.lojaId,
         statusAnterior: atual.status,
-        lojaId,
+        lojaId: ctx.lojaId,
         grupoId: destino.grupoId,
         cnpjGrupoId: destino.cnpjGrupoId,
         pedidoVendaId: venda?.pedidoId ?? null,
@@ -311,21 +323,35 @@ export type QuemDaEntrada = { grupoLiberado: string | null }
 /**
  * Motos de XML cuja nota não foi emitida para um CNPJ de loja do grupo da loja de destino (#674). Chassi que já
  * é moto no escopo de quem dá a entrada fica de fora: segue pela recusa de sempre (planejarMovimentos e chassi já
- * cadastrado). Conta e grupo saem da loja lida aqui, nunca do pedido.
+ * cadastrado). Conta, grupo e CNPJs vêm do contexto da loja, lido no servidor, nunca do pedido.
  */
 export async function motosForaDoGrupoDaLoja(
   exec: Pick<typeof db, 'select'>,
-  lojaId: string,
+  ctx: ContextoDaEntrada,
   usuario: QuemDaEntrada,
   motosDeXml: { chassi: string; destinatarioCnpj?: string }[],
 ): Promise<{ chassi: string; destinatarioCnpj?: string }[]> {
   const candidatas = motosDeXml.map(m => ({ chassi: chaveDoChassi(m.chassi), destinatarioCnpj: m.destinatarioCnpj })).filter(m => m.chassi)
   if (!candidatas.length) return []
-  const contaId = await contaDaLoja(lojaId, exec)
-  const grupoId = await grupoIdDaPropriaLoja(lojaId, exec)
-  const cnpjs = grupoId ? await cnpjsDoGrupo(contaId, grupoId, exec) : []
-  const noEscopo = new Set(await chassisNasMotos(candidatas.map(m => m.chassi), contaId, usuario.grupoLiberado, exec))
-  return candidatas.filter(m => !noEscopo.has(m.chassi) && cnpjGrupoDoDestinatario(m.destinatarioCnpj, cnpjs) === null)
+  const noEscopo = new Set(await chassisNasMotos(candidatas.map(m => m.chassi), ctx.contaId, usuario.grupoLiberado, exec))
+  return candidatas.filter(m => !noEscopo.has(m.chassi) && cnpjGrupoDoDestinatario(m.destinatarioCnpj, ctx.cnpjs) === null)
+}
+
+/**
+ * Moto sem destinatário de XML (planilha e manual) precisa de um CNPJ que a diga: o comprador do pedido, ou o
+ * único CNPJ do grupo. Recusa do pedido inteiro, com a frase, antes de gravar qualquer moto (#630, M8).
+ */
+export function recusaDoCnpjDoPedido(cnpjs: readonly CnpjDoGrupo[], comprador: string | undefined, temMotoSemXml: boolean): string[] {
+  if (!temMotoSemXml) return []
+  const r = cnpjDeEntradaDaMoto({}, cnpjs, comprador)
+  return r.ok ? [] : [r.frase]
+}
+
+/** XML fora do grupo sai sem CNPJ de entrada: quem decide é o gatilho da 0227 (exceção do script, #731). */
+function resolverCnpjDeEntrada(moto: MotoEntradaLote, cnpjs: readonly CnpjDoGrupo[], comprador: string | undefined):
+  { ok: true; cnpjEntradaId?: string } | { ok: false; frase: string } {
+  const r = cnpjDeEntradaDaMoto(moto, cnpjs, comprador)
+  return r.ok ? { ok: true, cnpjEntradaId: r.cnpjGrupoId ?? undefined } : r
 }
 
 /**
@@ -339,21 +365,41 @@ export async function conferirMotosDaEntrada(
   motosDaNota: MotoEntradaLote[],
   /** Quem dá a entrada. Na persona do admin_rede (#517), chassi fora do grupo liberado recebe a frase neutra. */
   usuario: QuemDaEntrada,
+  /** CNPJ comprador escolhido no pedido (id de cnpjs_grupo); só vale para moto sem destinatário de XML. */
+  comprador?: string,
 ): Promise<{ prontas: MotoConferida[]; erros: string[] }> {
-  const contaId = await contaDaLoja(lojaId, exec)
+  return conferirComContexto(exec, await contextoDaEntrada(exec, lojaId), motosDaNota, usuario, comprador)
+}
+
+/** A conferência de `conferirMotosDaEntrada` com o contexto já lido: a nota com peças não lê a loja de novo. */
+export async function conferirComContexto(
+  exec: Pick<typeof db, 'select'>,
+  ctx: ContextoDaEntrada,
+  motosDaNota: MotoEntradaLote[],
+  usuario: QuemDaEntrada,
+  comprador?: string,
+): Promise<{ prontas: MotoConferida[]; erros: string[] }> {
   const modelosValidos = await modelosUsaveisPelaConta(
-    contaId,
+    ctx.contaId,
     [...new Set(motosDaNota.map(m => m.modeloId).filter(Boolean))],
     exec,
   )
   const { prontas, erros } = separarMotosDaEntrada(motosDaNota, modelosValidos)
   if (!prontas.length) return { prontas, erros }
 
-  const { movimentos, recusas } = await planejarMovimentos(exec, lojaId, prontas, usuario)
+  const recusaDoPedido = recusaDoCnpjDoPedido(ctx.cnpjs, comprador, prontas.some(p => !ehMotoDeXml(p.moto)))
+  if (recusaDoPedido.length) return { prontas: [], erros: [...erros, ...recusaDoPedido] }
+
+  const { movimentos, recusas } = await planejarMovimentos(exec, ctx, prontas, usuario)
   const restantes = prontas.filter(p => !movimentos.has(p.chassi) && !recusas.has(p.chassi))
-  const jaCadastrados = await recusasDeChassiCadastrado(exec, { contaId, grupoLiberado: usuario.grupoLiberado }, restantes.map(p => p.chassi))
+  const jaCadastrados = await recusasDeChassiCadastrado(exec, { contaId: ctx.contaId, grupoLiberado: usuario.grupoLiberado }, restantes.map(p => p.chassi))
   return {
-    prontas: prontas.map(p => (movimentos.has(p.chassi) ? { ...p, movimento: movimentos.get(p.chassi) } : p)),
+    prontas: prontas.map(p => {
+      // Depois da recusa do pedido, toda moto resolve: o ok:false aqui não acontece.
+      const cnpj = resolverCnpjDeEntrada(p.moto, ctx.cnpjs, comprador)
+      const conferida: MotoConferida = { ...p, cnpjEntradaId: cnpj.ok ? cnpj.cnpjEntradaId : undefined }
+      return movimentos.has(p.chassi) ? { ...conferida, movimento: movimentos.get(p.chassi) } : conferida
+    }),
     erros: [...erros, ...recusas.values(), ...jaCadastrados],
   }
 }
@@ -389,11 +435,11 @@ export async function recusasDeChassiCadastrado(exec: Pick<typeof db, 'select'>,
  * Frase do insert que falhou na Entrada manual ou por planilha, moto a moto. Chave duplicada
  * recebe a mesma recusa da conferência da nota (#456, #691); outro erro vai com a mensagem.
  */
-async function recusaDoInsertDaMoto(exec: Pick<typeof db, 'select'>, destino: { lojaId: string; usuario: QuemDaEntrada }, chassi: string, erro: unknown): Promise<string> {
+async function recusaDoInsertDaMoto(exec: Pick<typeof db, 'select'>, destino: { contaId: string; usuario: QuemDaEntrada }, chassi: string, erro: unknown): Promise<string> {
   if (erro instanceof MotoMudouNaEntrada) return erro.message
   const e = (erro ?? {}) as { code?: string; cause?: { code?: string }; message?: string }
   if (!ehChaveDuplicada(e)) return `${chassi}: ${e.message}`
-  const escopo = { contaId: await contaDaLoja(destino.lojaId, exec), grupoLiberado: destino.usuario.grupoLiberado }
+  const escopo = { contaId: destino.contaId, grupoLiberado: destino.usuario.grupoLiberado }
   const [recusa] = await recusasDeChassiCadastrado(exec, escopo, [chassi])
   return recusa ?? `${chassi}: ${CHASSI_RECUSADO}`
 }
@@ -405,23 +451,29 @@ async function recusaDoInsertDaMoto(exec: Pick<typeof db, 'select'>, destino: { 
  */
 export async function inserirMotosUmaAUma(
   exec: Pick<typeof db, 'select' | 'transaction'>,
-  e: { lojaId: string; usuario: QuemDaEntrada & { id: string }; status: StatusNaEntrada; motos: MotoConferida[] },
+  e: { lojaId: string; usuario: QuemDaEntrada & { id: string }; status: StatusNaEntrada; motos: MotoConferida[]; comprador?: string; ctx?: ContextoDaEntrada },
 ): Promise<{ idPorChassi: Map<string, string>; erros: string[] }> {
   const idPorChassi = new Map<string, string>()
   const erros: string[] = []
-  const { movimentos, recusas } = await planejarMovimentos(exec, e.lojaId, e.motos, e.usuario)
+  const ctx = e.ctx ?? await contextoDaEntrada(exec, e.lojaId)
+  const { movimentos, recusas } = await planejarMovimentos(exec, ctx, e.motos, e.usuario)
   for (const m of e.motos) {
     const recusa = recusas.get(m.chassi)
     if (recusa) {
       erros.push(recusa)
       continue
     }
-    const conferida: MotoConferida = { ...m, movimento: movimentos.get(m.chassi) }
+    const cnpj = resolverCnpjDeEntrada(m.moto, ctx.cnpjs, e.comprador)
+    if (!cnpj.ok) {
+      erros.push(`${m.chassi}: ${cnpj.frase}`)
+      continue
+    }
+    const conferida: MotoConferida = { ...m, cnpjEntradaId: cnpj.cnpjEntradaId, movimento: movimentos.get(m.chassi) }
     try {
       const id = await exec.transaction(sp => gravarMotoConferida(sp, conferida, { lojaId: e.lojaId, usuarioId: e.usuario.id, status: e.status }))
       idPorChassi.set(m.chassi, id)
     } catch (erro) {
-      erros.push(await recusaDoInsertDaMoto(exec, { lojaId: e.lojaId, usuario: e.usuario }, m.chassi, erro))
+      erros.push(await recusaDoInsertDaMoto(exec, { contaId: ctx.contaId, usuario: e.usuario }, m.chassi, erro))
     }
   }
   return { idPorChassi, erros }

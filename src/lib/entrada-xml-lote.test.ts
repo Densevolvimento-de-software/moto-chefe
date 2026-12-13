@@ -22,8 +22,8 @@ test('só as motos escolhidas entram, com cor, motor e NF do XML e ficha por cha
   ], MODELOS)
   assert.deepEqual(p.problemas, [])
   assert.deepEqual(p.motos, [
-    { chassi: 'TESTEGIGA0000002', cor: 'PRETO', motor: '', modeloId: 'm-giga', precoCompra: '6400', notaFiscal: '9901' },
-    { chassi: 'TESTEFAM00000004', cor: 'AMARELO', motor: 'TSTM0348V350W24"99990001', modeloId: 'm-family', precoCompra: '2410.41', notaFiscal: '9902' },
+    { chassi: 'TESTEGIGA0000002', cor: 'PRETO', motor: '', modeloId: 'm-giga', precoCompra: '6400', notaFiscal: '9901', destinatarioCnpj: '33333333000191' },
+    { chassi: 'TESTEFAM00000004', cor: 'AMARELO', motor: 'TSTM0348V350W24"99990001', modeloId: 'm-family', precoCompra: '2410.41', notaFiscal: '9902', destinatarioCnpj: '33333333000191' },
   ])
   assert.deepEqual(p.fiscais.map(f => [f.chassi, f.ficha.cest, f.ficha.origem, f.emitente.nfNumero]), [
     ['TESTEGIGA0000002', '2600100', '4', '9901'],
@@ -152,7 +152,7 @@ test('planejador escolhe o modelo pelo apelido sem modelo explícito na lista', 
   const plano = planejarEntradaDeXmls([xml], escolhidas, modelos, [{ nome: 'B3', canonico: 'STYLE' }])
   assert.deepEqual(plano.problemas, [])
   assert.deepEqual(plano.motos, [
-    { chassi: 'TESTESTYLE000001', modeloId: 'm-style', motor: '', cor: 'CINZA', precoCompra: '1000', notaFiscal: '99006' },
+    { chassi: 'TESTESTYLE000001', modeloId: 'm-style', motor: '', cor: 'CINZA', precoCompra: '1000', notaFiscal: '99006', destinatarioCnpj: '33333333000191' },
   ])
   assert.deepEqual(plano.semFicha, [])
   assert.deepEqual(plano.fiscais.map(f => [f.chassi, f.ficha.codigo, f.ficha.descricao]), [
