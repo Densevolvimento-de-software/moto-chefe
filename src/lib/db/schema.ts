@@ -644,7 +644,7 @@ export const motos = pgTable('motos', {
   // loja no insert (migração 0168); a NF de saída sai por ele com a chave da Conta (#552).
   // O `.default` só torna o campo opcional no insert do Drizzle: quem preenche é o trigger.
   grupoEntradaId: uuid('grupo_entrada_id').notNull().default(sql`null`).references(() => grupos.id),
-  // CNPJ do grupo de entrada (0227, ADR-0026). Trigger do banco preenche no insert, como o grupo de entrada.
+  // CNPJ de entrada (0227, ADR-0026). A Entrada informa o CNPJ (#630); o trigger segue valendo para todo insert que não informa (garantia, scripts, seeds, testes).
   cnpjEntradaId: uuid('cnpj_entrada_id').notNull().default(sql`null`),
   status: motoStatusEnum('status').notNull().default('caixa'),
   disponibilidade: disponibilidadeEnum('disponibilidade'),

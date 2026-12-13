@@ -59,6 +59,12 @@ export const cnpjDoId = async (tx: Executor, id: string): Promise<string> => {
   return rows[0].cnpj
 }
 
+/** CNPJ gravado como de entrada na moto, pelo chassi. */
+export const cnpjEntradaGravado = async (tx: Executor, chassi: string): Promise<string | undefined> => {
+  const { rows } = (await tx.execute(sql`select c.cnpj from motos m join cnpjs_grupo c on c.id = m.cnpj_entrada_id where m.chassi = ${chassi}`)) as unknown as { rows: { cnpj: string }[] }
+  return rows[0]?.cnpj
+}
+
 /**
  * 2º CNPJ do grupo (o 1º é o do cadastro). Insere direto: o espelho da 0227 (`grupos_espelha_cnpj_do_grupo`)
  * regrava todas as linhas de `cnpjs_grupo` com o CNPJ de `grupos` e colide com `cnpjs_grupo_grupo_cnpj_key`.

@@ -17,9 +17,27 @@ export function cnpjTem14Digitos(cnpj: string): boolean {
   return somenteDigitos(cnpj).length === 14
 }
 
+// Grupo com 2 ou mais CNPJs: a Entrada e a tela pedem o CNPJ comprador. Tela e servidor usam esta função.
+export function grupoTemVariosCnpjs(cnpjs: readonly unknown[]): boolean {
+  return cnpjs.length > 1
+}
+
 // Busca na Conta com dois candidatos é ambígua: sem dono certo, devolve nada.
 export function unicoOuNada<T>(linhas: readonly T[]): T | null {
   return linhas.length === 1 ? linhas[0] : null
+}
+
+export type EscolhaDeCnpj<T> = { ok: true; cnpj: T } | { ok: false; motivo: 'fora' | 'varios' | 'nenhum' }
+
+// O CNPJ escolhido, ou o único do grupo. Escolha que não está no grupo é 'fora'; sem escolha, com 2 ou mais, não adivinha.
+export function escolherCnpjDoGrupo<T extends { id: string }>(cnpjs: readonly T[], escolhido: string | undefined): EscolhaDeCnpj<T> {
+  if (escolhido !== undefined) {
+    const achado = cnpjs.find(c => c.id === escolhido)
+    return achado ? { ok: true, cnpj: achado } : { ok: false, motivo: 'fora' }
+  }
+  if (grupoTemVariosCnpjs(cnpjs)) return { ok: false, motivo: 'varios' }
+  const unico = unicoOuNada(cnpjs)
+  return unico ? { ok: true, cnpj: unico } : { ok: false, motivo: 'nenhum' }
 }
 
 // CNPJ fora do grupo (de outra Conta, de grupo inexistente ou de grupo sem CNPJ): a mesma frase, sem dizer de qual Conta é.

@@ -4,7 +4,7 @@
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
-import { cnpjIdDoGrupo, semearContaBase, semearGrupo, semearSegundoCnpj, semearUsuario } from '@/test/semear-conta'
+import { cnpjDoId, cnpjEntradaGravado, cnpjIdDoGrupo, semearContaBase, semearGrupo, semearSegundoCnpj, semearUsuario } from '@/test/semear-conta'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -299,21 +299,43 @@ test('nota com destinatário do CNPJ do grupo da loja grava as motos e as peças
   })
 })
 
-test('grupo com 2 CNPJs: moto de nota emitida para o 2º CNPJ não é recusada pela regra do destinatário', async () => {
+test('grupo com 2 CNPJs: moto de nota emitida para o 2º CNPJ grava esse CNPJ como de entrada', async () => {
   await emTransacaoDesfeita(async tx => {
     const a = await semearConta(tx, 'A', '11111111000191')
     const primeiro = await cnpjIdDoGrupo(tx, a.base.grupoId)
     const segundo = await semearSegundoCnpj(tx, a.base.grupoId)
-    const [{ cnpj }] = await linhas(tx, sql`select cnpj from cnpjs_grupo where id = ${segundo}`)
+    const cnpj = await cnpjDoId(tx, segundo)
     await tx.execute(sql`update lojas set cnpj_grupo_id = ${primeiro} where id = ${a.lojaId}`)
-    const erro = await tentar(tx, {
+    await nota.registrarNotaComPecas(tx, {
       usuario: a.usuario, lojaId: a.lojaId, status: 'caixa', nota: NOTA,
       motos: [moto(a.modeloId, 'EN429SEGUNDO', cnpj)],
       pecas: [capacete(a.pecaId, 1)],
     })
-    // A gravação com 2 CNPJs ainda falha no banco (cnpj_entrada_id nulo, até o #630): só se afirma que a regra não recusa.
-    const daRegra = erro instanceof nota.NotaRecusada ? erro.erros.filter(e => e.includes('não é de loja deste grupo')) : []
-    assert.deepEqual(daRegra, [])
+    const gravado = await cnpjEntradaGravado(tx, 'EN429SEGUNDO')
+    assert.equal(gravado, cnpj)
+  })
+})
+
+test('grupo com 2 CNPJs: nota com planilha sem comprador recusa com a frase de escolher, e nada grava', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await semearConta(tx, 'A', '11111111000191')
+    await semearSegundoCnpj(tx, a.base.grupoId)
+    const planilha = { chassi: 'EN429PLANILHA', cor: 'PRETO', motor: 'M1', modeloId: a.modeloId, precoCompra: '5000', notaFiscal: NOTA.numero }
+    const erro = await tentar(tx, { usuario: a.usuario, lojaId: a.lojaId, status: 'caixa', nota: NOTA, motos: [planilha], pecas: [capacete(a.pecaId, 1)] })
+    assert.ok(erro instanceof nota.NotaRecusada, String(erro))
+    assert.deepEqual(erro.erros, ['Escolha o CNPJ comprador.'])
+    assert.deepEqual(await motosGravadas(tx, ['EN429PLANILHA']), [])
+  })
+})
+
+test('grupo com 2 CNPJs: nota com planilha e o comprador do 2º CNPJ grava a moto com esse CNPJ', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await semearConta(tx, 'A', '11111111000191')
+    const segundo = await semearSegundoCnpj(tx, a.base.grupoId)
+    const planilha = { chassi: 'EN429COMPRA', cor: 'PRETO', motor: 'M1', modeloId: a.modeloId, precoCompra: '5000', notaFiscal: NOTA.numero }
+    await nota.registrarNotaComPecas(tx, { usuario: a.usuario, lojaId: a.lojaId, status: 'caixa', nota: NOTA, motos: [planilha], pecas: [capacete(a.pecaId, 1)], cnpjComprador: segundo })
+    const [{ id }] = await linhas(tx, sql`select cnpj_entrada_id as id from motos where chassi = 'EN429COMPRA'`)
+    assert.equal(id, segundo)
   })
 })
 
