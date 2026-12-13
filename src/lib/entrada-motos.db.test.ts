@@ -57,12 +57,13 @@ const ficha = { codigo: 'GIGA', descricao: 'GIGA MOTO CHEFE', ncm: '87116000', c
 const emitente = { cnpj: '11222333000181', nome: 'Fornecedor EM', nfNumero: '9901', nfChave: '35261011222333000181550010000099011000000010' }
 
 async function cenarioLote(tx: Tx) {
-  const a = await semearContaBase(tx, { prefixo: 'EMLOTE', nome: 'A', cnpj: '33333333000191' })
-  const b = await semearContaBase(tx, { prefixo: 'EMLOTE', nome: 'B', cnpj: '44444444000191' })
+  const cnpjA = cnpjDeTeste()
+  const a = await semearContaBase(tx, { prefixo: 'EMLOTE', nome: 'A', cnpj: cnpjA })
+  const b = await semearContaBase(tx, { prefixo: 'EMLOTE', nome: 'B', cnpj: cnpjDeTeste() })
   const usuarioId = await semearUsuario(tx, a, { papel: 'admin_socio' })
   const r = (await tx.execute(sql`insert into modelos (marca, modelo, categoria, potencia_w, motor, velocidade_max) values ('M', 'EMLOTE GIGA', 'autopropelido', '1000', 'hub', '32') returning id`)) as unknown as { rows: { id: string }[] }
   const moto = (chassi: string) => ({ chassi, cor: 'CINZA', motor: '', modeloId: r.rows[0].id, precoCompra: '6400', notaFiscal: '9901' })
-  return { a, b, usuarioId, moto }
+  return { a, b, cnpjA, usuarioId, moto }
 }
 
 const motosDoLote = async (tx: Tx, chassis: string[]) => ((await tx.execute(sql`
@@ -309,6 +310,6 @@ test('lote do onboarding: moto de XML com destinatário de fora do grupo grava c
       motos: [{ ...c.moto('EMLOTE00000000X1'), destinatarioCnpj: cnpjDeTeste() }], fiscais: [],
     })
     assert.deepEqual(r, { motos: 1, fichas: 0 })
-    assert.equal(await cnpjEntradaGravado(tx, 'EMLOTE00000000X1'), '33333333000191')
+    assert.equal(await cnpjEntradaGravado(tx, 'EMLOTE00000000X1'), c.cnpjA)
   })
 })
