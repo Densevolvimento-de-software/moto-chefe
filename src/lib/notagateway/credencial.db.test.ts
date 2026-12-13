@@ -6,6 +6,7 @@ import { sql } from 'drizzle-orm'
 import { cnpjDeTeste, cnpjDoId, cnpjIdDoGrupo, semearGrupo, semearSegundoCnpj } from '@/test/semear-conta'
 import type { CredencialPayload } from '@/lib/notagateway/credencial'
 import { FRASE_CNPJ_NAO_ENCONTRADO } from '@/lib/grupo-cnpj'
+import { ngFalsa } from '@/test/ng-falsa'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -57,24 +58,6 @@ async function configDoGrupo(tx: Tx, grupoId: string) {
 async function empresaDoGrupo(tx: Tx, grupoId: string) {
   const r = (await tx.execute(sql`select empresa_id from notagateway_config where grupo_id = ${grupoId}`)) as unknown as { rows: { empresa_id: string | null }[] }
   return r.rows[0]?.empresa_id ?? null
-}
-
-/** Dublê da Consultar Empresa da NG: anota as chamadas e devolve o CNPJ cadastrado de cada empresa. */
-function ngFalsa(cnpjs: Record<string, string>, opcoes: { foraDoAr?: boolean; cnpjPorToken?: Record<string, string> } = {}) {
-  const chamadas: string[] = []
-  return {
-    chamadas,
-    deps: {
-      cnpjDaEmpresaNaNg: async (cfg: { token: string; empresaId: string }) => {
-        chamadas.push(cfg.empresaId)
-        if (opcoes.foraDoAr) throw new Error('fetch failed')
-        // Token de outra conta da NG enxerga outra empresa com o mesmo id.
-        const cnpj = opcoes.cnpjPorToken?.[cfg.token] ?? cnpjs[cfg.empresaId]
-        if (!cnpj) throw new Error('HTTP 400')
-        return cnpj
-      },
-    },
-  }
 }
 
 const payload = (grupoId: string) => ({ grupoId, empresaId: '', ambiente: 'Producao' as const })
