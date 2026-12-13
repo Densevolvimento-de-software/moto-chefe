@@ -285,8 +285,8 @@ const nfeDeUmaMoto = (nNF: string, dest: string, chassi: string) =>
   + `<det nItem="1"><prod><cProd>GIGA</cProd><xProd>GIGA MOTO CHEFE</xProd><NCM>87116000</NCM><CEST>2600100</CEST><CFOP>5405</CFOP><uCom>UN</uCom><qCom>1.0000</qCom><vUnCom>6400.0000000000</vUnCom></prod><imposto><ICMS><ICMS60><orig>4</orig><CST>60</CST></ICMS60></ICMS><PIS><PISAliq><CST>01</CST></PISAliq></PIS><COFINS><COFINSAliq><CST>01</CST></COFINSAliq></COFINS></imposto></det>`
   + `<infAdic><infCpl>GIGA ${chassi} CINZA</infCpl></infAdic></infNFe></NFe></nfeProc>`
 
-// Guarda: passa sem mudança de código. Do XML ao gravar, pelo plano de planejarEntradaDeXmls, a moto do 2º CNPJ leva esse CNPJ.
-test('onboarding com 2 CNPJs, do XML à gravação: a moto do destinatário do 2º CNPJ grava esse CNPJ como de entrada (guarda, #630)', async () => {
+// Do XML ao gravar, pelo plano de planejarEntradaDeXmls, a moto do 2º CNPJ leva esse CNPJ.
+test('onboarding com 2 CNPJs, do XML à gravação: a moto do destinatário do 2º CNPJ grava esse CNPJ como de entrada (#630)', async () => {
   await emTransacaoDesfeita(async tx => {
     const c = await cenarioLote(tx)
     const segundo = await semearSegundoCnpj(tx, c.a.grupoId)
