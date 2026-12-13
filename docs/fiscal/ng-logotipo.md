@@ -24,7 +24,7 @@ Resumo escrito à mão para o envio da logo do DANFE (#628). Cite sempre a pági
 
 ## O que o MOVA mediu
 
-A caixa fixa (244x79 pt, 3,09:1) e o que a NG escreve junto da logo vêm de medição nos PDFs dos DANFEs de homologação, não da doc. Fonte: `docs/superpowers/specs/2026-10-26-logo-danfe-emitente-design.md:45-52`. Com logo, a NG não escreve razão social nem endereço no quadro do emitente, e a imagem é esticada na caixa.
+A caixa fixa (244x79 pt, 3,09:1) e o que a NG escreve junto da logo vêm de medição nos PDFs de DANFEs de homologação e de uma nota real, não da doc. Fonte: `docs/superpowers/specs/2026-10-26-logo-danfe-emitente-design.md:45-52`. Com logo, a NG não escreve razão social nem endereço no quadro do emitente, e a imagem é esticada na caixa.
 
 Um PNG de 213 KB foi recusado com HTTP 400 (`docs/superpowers/specs/2026-10-26-logo-danfe-emitente-design.md:54`). O MOVA respeita os 64 KB da v1: a imagem gerada que passa disso cai para 16 cores e, se ainda passar, é recusada (`MAX_SAIDA`, `src/lib/notagateway/logo.ts:18-19`, `:67` e `:73`).
 
