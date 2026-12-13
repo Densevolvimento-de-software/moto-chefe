@@ -1816,13 +1816,27 @@ test('S06 e S16: moto de B vendida na loja de A, com só a config e a regra de B
   const cnpjB = await motoDoSegundoCnpj(f)
   await db.execute(sql`update notagateway_config set cnpj_grupo_id = ${cnpjB} where grupo_id = ${f.grupoId}`)
   await db.execute(sql`update regras_fiscais_saida set cnpj_grupo_id = ${cnpjB} where grupo_id = ${f.grupoId}`)
+  await db.execute(sql`update cnpjs_grupo set razao_social = 'Razão Sintética de B' where id = ${cnpjB}`)
   logado(f.operadorId)
   const rede = network()
+  const previa = await actions.previsualizarNfePropriaAction(f.motoId)
+  if (!previa.ok) assert.fail(previa.error)
+  assert.equal(previa.avisoEmissor, `A NF desta moto sai pelo CNPJ ${formatarCpfCnpj(await cnpjDoId(db, cnpjB))} (Razão Sintética de B)`)
   const r = await emitir(f.motoId)
   assert.equal(r.ok, true, JSON.stringify(r))
   assert.deepEqual(rede.empresas, [f.empresa])
   const [nf] = await execRows(sql`select cnpj_grupo_id from notas_fiscais_saida where venda_id = ${f.saleId}`)
   assert.equal(nf.cnpj_grupo_id, cnpjB, 'a NF grava o CNPJ que emitiu')
+})
+
+test('moto do CNPJ da loja: a prévia abre sem aviso de outro CNPJ (avisoEmissor nulo)', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  logado(f.operadorId)
+  network()
+  const previa = await actions.previsualizarNfePropriaAction(f.motoId)
+  if (!previa.ok) assert.fail(previa.error)
+  assert.equal(previa.avisoEmissor, null)
 })
 
 test('CNPJ B com config e sem regra própria (a regra é a de A): a prévia e a transmissão recusam com a falta da regra, e a regra de A fica igual', async () => {
