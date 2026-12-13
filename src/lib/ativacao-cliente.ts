@@ -16,8 +16,8 @@ import { certificateIsAllowedForCnpj } from '@/lib/certificado-conta'
 import { cnpjsDoGrupo } from '@/lib/grupo'
 import { estadoDoCnpjParaEmitir, type EstadoDoCnpjParaEmitir } from '@/lib/notagateway/grupo-emissor'
 
-// "Ativar cliente" a partir da adesão (#292): leva o certificado A1 e o login do
-// portal da fábrica da adesão para o grupo e a loja, sem passar pelo navegador.
+// "Ativar cliente" a partir da adesão (#292): leva o certificado A1 para a linha do CNPJ do contrato
+// e o login do portal da fábrica para a loja, sem passar pelo navegador.
 // O segredo sai da adesão assim que é aplicado (decisão do Luis, 21/10).
 // Sem next/headers direto, para ser testado contra o banco.
 
@@ -134,7 +134,7 @@ export async function aplicarPortalDaAdesao(
   return { ok: true }
 }
 
-/** Cria a loja do grupo da adesão; CEP informado é geocodificado para o frete, como em /admin/lojas. */
+/** Cria a loja do grupo da adesão, no CNPJ do contrato; CEP informado é geocodificado para o frete, como em /admin/lojas. */
 export async function criarLojaDaAdesao(
   p: { adesaoId: string; nome: string; cidade: string; endereco: string; cep: string },
   exec: Executor = db,
@@ -159,7 +159,7 @@ export async function criarLojaDaAdesao(
 
 /**
  * O que a tela "Ativar cliente" precisa, sem segredo nenhum: vai para o navegador.
- * O resumo diz o que ainda falta para o cliente operar.
+ * O resumo diz o que ainda falta para o cliente operar, lido no CNPJ do contrato (lojas, portal e motos seguem por grupo).
  */
 export async function dadosDaAtivacao(adesaoId: string, exec: Executor = db) {
   const [a] = await exec.select({
