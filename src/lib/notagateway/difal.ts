@@ -62,7 +62,7 @@ export function validarDifalDigitado(
   entrada: unknown, aliquotaInterestadual: number | null, complemento: string,
 ): { ok: true; dados: DifalDigitado } | { ok: false; erro: string } {
   if (aliquotaInterestadual === null) {
-    return { ok: false, erro: `A regra fiscal do grupo está sem a alíquota interestadual. ${complemento}.` }
+    return { ok: false, erro: `A regra fiscal deste CNPJ está sem a alíquota interestadual. ${complemento}.` }
   }
   const bruto = typeof entrada === 'object' && entrada !== null ? (entrada as Record<string, unknown>) : {}
   const { aliquotaInterna: internaBruta, fcp: fcpBruto = '' } = bruto

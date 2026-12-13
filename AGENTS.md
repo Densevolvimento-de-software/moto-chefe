@@ -250,7 +250,7 @@ release (ADR-0022, termo no `CONTEXT.md`).
 - Ação sobre venda, OS ou peça: o grupo da **loja do registro**, por `liberadaParaLoja(chave, lojaId)`
   (`src/lib/liberacao-gradual.ts`). `exigirLiberacaoAcao` não serve aí. O `lojaId` sai do registro
   lido no servidor, nunca do pedido.
-- Chave fiscal da NF de moto (`nf_ano_revisao`, #498) decide pelo grupo que emite a NF (`grupoEmissorDaVenda`: o grupo de entrada da moto, com a transferência entre grupos da Conta ligada e o grupo da mesma Conta; senão, o da loja). Exceção do ADR-0022.
+- Chave fiscal da NF de moto (`nf_ano_revisao`, #498) decide pelo grupo do CNPJ que emite a NF (`grupoEmissorDaVenda`: o CNPJ de entrada da moto (`motos.cnpj_entrada_id`), que é do grupo de entrada quando a transferência entre grupos da mesma Conta está ligada, senão do grupo da loja; sem CNPJ de entrada, o CNPJ da loja). Exceção do ADR-0022.
 - Usuário sem grupo enxerga a função desligada (`liberadaNaSessao` trata `UsuarioSemGrupo` num ponto só);
   qualquer outra falha estoura, não vira "o item sumiu".
 - A mudança vale em até 30 segundos por servidor (`JANELA_LIBERACOES_MS`). Tela aberta segue até a
@@ -328,7 +328,7 @@ função para todos por alguns minutos, com o código antigo ainda no ar.
 - O **nome fiscal do produto na NF de saída é SEMPRE o literal da nota de
   entrada** (`motos_fiscal.x_prod`) — decisão firme do Cesar; não "padronize".
 - Origem na saída: entrada 1 sai 2; 0, 2 e 4 saem iguais (regra do contador).
-- **A NF de saída da moto sai SEMPRE pelo CNPJ que a comprou** (`motos.grupo_entrada_id`),
+- **A NF de saída da moto sai SEMPRE pelo CNPJ que a comprou** (`motos.cnpj_entrada_id`),
   não pelo da loja que vende. Regra inquebrável, confirmada pelo Cesar e pela rede (#552).
   A transferência do MOVA é só física, sem nota, e não muda o dono fiscal da moto. Por isso
   ninguém escolhe o CNPJ da NF, nem na transferência nem na venda. Mudar o dono exige NF de

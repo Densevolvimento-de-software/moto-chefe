@@ -10,10 +10,10 @@ const linhas = async <T>(exec: Executor, q: SQL) => ((await exec.execute(q)) as 
 export type GrupoEmissor = {
   /** Grupo cujo CNPJ emite a NF de saída. */
   grupoId: string
-  nome: string
   /** CNPJ que emite (`cnpjs_grupo.id`): a config da Nota Gateway é por CNPJ. */
   cnpjGrupoId: string
   cnpj: string
+  razaoSocial: string | null
   /** Grupo da loja da venda: é nele que a permissão do usuário se confere. */
   grupoDaLojaId: string
   /** O CNPJ que emite não é o da loja da venda. */
@@ -21,8 +21,8 @@ export type GrupoEmissor = {
 }
 
 type LinhaDoEmissor = {
-  grupoDaLojaId: string; nomeLoja: string; cnpjLojaId: string | null; cnpjLoja: string | null
-  entradaId: string | null; nomeEntrada: string | null; cnpjEntradaId: string | null; cnpjEntrada: string | null
+  grupoDaLojaId: string; cnpjLojaId: string | null; cnpjLoja: string | null; razaoSocialLoja: string | null
+  entradaId: string | null; cnpjEntradaId: string | null; cnpjEntrada: string | null; razaoSocialEntrada: string | null
 }
 
 /**
@@ -32,13 +32,11 @@ type LinhaDoEmissor = {
  */
 function grupoEmissorDaLinha(r: LinhaDoEmissor): GrupoEmissor | null {
   if (r.cnpjEntradaId && r.cnpjEntrada != null) {
-    const dono = r.entradaId != null && r.nomeEntrada != null
-      ? { grupoId: r.entradaId, nome: r.nomeEntrada }
-      : { grupoId: r.grupoDaLojaId, nome: r.nomeLoja }
-    return { ...dono, cnpjGrupoId: r.cnpjEntradaId, cnpj: r.cnpjEntrada, grupoDaLojaId: r.grupoDaLojaId, outroCnpj: r.cnpjEntradaId !== r.cnpjLojaId }
+    const grupoId = r.entradaId ?? r.grupoDaLojaId
+    return { grupoId, cnpjGrupoId: r.cnpjEntradaId, cnpj: r.cnpjEntrada, razaoSocial: r.razaoSocialEntrada, grupoDaLojaId: r.grupoDaLojaId, outroCnpj: r.cnpjEntradaId !== r.cnpjLojaId }
   }
   if (!r.cnpjLojaId || r.cnpjLoja == null) return null
-  return { grupoId: r.grupoDaLojaId, nome: r.nomeLoja, cnpjGrupoId: r.cnpjLojaId, cnpj: r.cnpjLoja, grupoDaLojaId: r.grupoDaLojaId, outroCnpj: false }
+  return { grupoId: r.grupoDaLojaId, cnpjGrupoId: r.cnpjLojaId, cnpj: r.cnpjLoja, razaoSocial: r.razaoSocialLoja, grupoDaLojaId: r.grupoDaLojaId, outroCnpj: false }
 }
 
 /**
@@ -52,8 +50,8 @@ export async function grupoEmissorDasMotos(lojaIdDaVenda: string, motoIds: strin
   const cl = alias(cnpjsGrupo, 'cl')
   const linhas = await exec.select({
     motoId: motos.id,
-    grupoDaLojaId: grupos.id, nomeLoja: grupos.nome, cnpjLojaId: cl.id, cnpjLoja: cl.cnpj,
-    entradaId: ge.id, nomeEntrada: ge.nome, cnpjEntradaId: ce.id, cnpjEntrada: ce.cnpj,
+    grupoDaLojaId: grupos.id, cnpjLojaId: cl.id, cnpjLoja: cl.cnpj, razaoSocialLoja: cl.razaoSocial,
+    entradaId: ge.id, cnpjEntradaId: ce.id, cnpjEntrada: ce.cnpj, razaoSocialEntrada: ce.razaoSocial,
   })
     .from(motos)
     .innerJoin(lojas, eq(lojas.id, lojaIdDaVenda))
@@ -79,14 +77,24 @@ export async function grupoEmissorDaVenda(motoId: string, lojaIdDaVenda: string,
   return (await grupoEmissorDasMotos(lojaIdDaVenda, [motoId], exec)).get(motoId) ?? null
 }
 
-/** O que falta para o CNPJ emitir pelo MOVA; vazio = pronto. A config é do CNPJ; o A1 ainda é do grupo (PR9). */
+/** Faltas de "pronto para emitir": a frase da recusa e a guarda de corrida usam estes textos, sem repeti-los. */
+const SEM_CERTIFICADO_A1 = 'sem certificado A1 válido'
+export const SEM_EMPRESA_NOTA_GATEWAY = 'sem empresa na Nota Gateway'
+export const SEM_REGRA_FISCAL = 'sem regra fiscal'
+
+/**
+ * Faltas para "pronto para emitir" (A1, empresa na Nota Gateway, regra fiscal); vazio = pronto.
+ * A config e a regra são do CNPJ; o A1 ainda é do grupo até o PR9.
+ */
 export async function faltasParaEmitir(grupoId: string, cnpjGrupoId: string, exec: Executor = db): Promise<string[]> {
-  const [r] = await linhas<{ empresa: boolean; a1: boolean }>(exec, sql`
+  const [r] = await linhas<{ empresa: boolean; a1: boolean; regra: boolean }>(exec, sql`
     select
       exists (select 1 from notagateway_config n where n.grupo_id = ${grupoId} and n.cnpj_grupo_id = ${cnpjGrupoId} and coalesce(n.empresa_id, '') <> '') as empresa,
-      exists (select 1 from certificados_digitais d where d.grupo_id = ${grupoId} and d.valido_ate > now()) as a1`)
+      exists (select 1 from certificados_digitais d where d.grupo_id = ${grupoId} and d.valido_ate > now()) as a1,
+      exists (select 1 from regras_fiscais_saida r where r.grupo_id = ${grupoId} and r.cnpj_grupo_id = ${cnpjGrupoId}) as regra`)
   const faltas: string[] = []
-  if (!r?.a1) faltas.push('sem certificado A1 válido')
-  if (!r?.empresa) faltas.push('sem empresa na Nota Gateway')
+  if (!r?.a1) faltas.push(SEM_CERTIFICADO_A1)
+  if (!r?.empresa) faltas.push(SEM_EMPRESA_NOTA_GATEWAY)
+  if (!r?.regra) faltas.push(SEM_REGRA_FISCAL)
   return faltas
 }

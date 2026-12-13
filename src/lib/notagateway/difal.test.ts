@@ -7,9 +7,9 @@ const COMPLEMENTO = 'Veja Admin → Notas fiscais'
 test('alíquota interestadual ausente: a frase traz o complemento que o chamador passa', () => {
   const entrada = { aliquotaInterna: '18', fcp: '' }
   assert.deepEqual(validarDifalDigitado(entrada, null, 'Peça à administração'),
-    { ok: false, erro: 'A regra fiscal do grupo está sem a alíquota interestadual. Peça à administração.' })
+    { ok: false, erro: 'A regra fiscal deste CNPJ está sem a alíquota interestadual. Peça à administração.' })
   assert.deepEqual(validarDifalDigitado(entrada, null, COMPLEMENTO),
-    { ok: false, erro: 'A regra fiscal do grupo está sem a alíquota interestadual. Veja Admin → Notas fiscais.' })
+    { ok: false, erro: 'A regra fiscal deste CNPJ está sem a alíquota interestadual. Veja Admin → Notas fiscais.' })
 })
 
 test('exemplo da #247: base 9900, interna 12, interestadual 4 e FCP 0 dá DIFAL de 792', () => {

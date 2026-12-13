@@ -402,8 +402,12 @@ Os dados fiscais de cada moto, copiados da nota de entrada. O nome do produto va
 NF de saída.
 
 **NF de saída**:
-Nota fiscal que o grupo emite ao vender a moto, pela Nota Gateway.
+Nota fiscal que o CNPJ de entrada da moto emite ao vendê-la (sem ele, o CNPJ da loja), pela Nota Gateway.
 _Evitar_: nota, nota fiscal (sozinhos), quando houver dúvida entre entrada e saída
+
+**Pronto para emitir**:
+O CNPJ emissor tem o que a NF de saída exige: certificado A1 válido do grupo, empresa na Nota Gateway e regra fiscal de saída do próprio CNPJ. Sem uma delas, a prévia não abre e a tela diz o que falta e quem pode resolver.
+_Evitar_: configurado, habilitado (para o CNPJ)
 
 **Cancelamento da NF de saída**:
 Anulação de uma NF de saída autorizada junto à SEFAZ, possível só dentro do prazo legal (24h,

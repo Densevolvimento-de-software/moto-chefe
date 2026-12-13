@@ -4,7 +4,8 @@ import { after, afterEach, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { cnpjDeTeste, semearContaBase, semearSegundoCnpj, semearUsuario, type Base } from '@/test/semear-conta'
+import { cnpjDeTeste, cnpjDoId, semearContaBase, semearSegundoCnpj, semearUsuario, type Base } from '@/test/semear-conta'
+import { formatarCpfCnpj } from '@/lib/documento'
 import { lerLinhaDoUsuario } from '@/test/sessao'
 import { erroDe } from '@/test/nota-gateway-rede'
 import { montarNfeVendaMoto, type DadosVendaMoto, type RegraSaida } from '@/lib/notagateway/payload'
@@ -835,10 +836,10 @@ async function configDoSegundoCnpj(f: Cenario, cnpjB: string): Promise<string> {
 
 test('NF de B com a config só do 1º CNPJ (A): a devolução recusa com a frase de configuração, sem POST nem linha (#628 S41)', async () => {
   const f = await cenario()
-  await originalNoSegundoCnpj(f)
+  const cnpjB = await originalNoSegundoCnpj(f)
   logado(f.admId)
   const r = rede(f)
-  assert.match(erroDe(await devolver(f.notaId)), /^Emissão pelo MOVA não configurada para este grupo\. /)
+  assert.equal(erroDe(await devolver(f.notaId)), `Esta NF é do CNPJ ${formatarCpfCnpj(await cnpjDoId(db, cnpjB))}, que está sem empresa na Nota Gateway. Peça à administração.`)
   assert.equal(r.posts.length, 0)
   assert.equal((await linhasDaNota(f.notaId)).length, 0)
 })
@@ -877,7 +878,7 @@ test('NF sem CNPJ gravado num grupo de 2 CNPJs: a devolução recusa com a frase
 })
 
 // Devolução de B em Enviando, com a única config do grupo de volta no CNPJ A: consultar e descartar leem pelo CNPJ da linha.
-async function devolucaoDeBComConfigSoDeA(f: Cenario): Promise<{ id: string; r: Rede }> {
+async function devolucaoDeBComConfigSoDeA(f: Cenario): Promise<{ id: string; r: Rede; cnpjB: string }> {
   const [cfgA] = await execRows(sql`select cnpj_grupo_id, empresa_id from notagateway_config where grupo_id = ${f.grupoId}`)
   const cnpjB = await originalNoSegundoCnpj(f)
   await configDoSegundoCnpj(f, cnpjB)
@@ -886,23 +887,23 @@ async function devolucaoDeBComConfigSoDeA(f: Cenario): Promise<{ id: string; r: 
   await devolver(f.notaId)
   await execRows(sql`update notagateway_config set cnpj_grupo_id = ${cfgA.cnpj_grupo_id}, empresa_id = ${cfgA.empresa_id} where grupo_id = ${f.grupoId}`)
   const [d] = await linhasDaNota(f.notaId)
-  return { id: d.id, r }
+  return { id: d.id, r, cnpjB }
 }
 
 test('consultar devolução de B com a config só de A: recusa com a frase de configuração, sem chamada à NG (#628)', async () => {
   const f = await cenario()
-  const { id, r } = await devolucaoDeBComConfigSoDeA(f)
+  const { id, r, cnpjB } = await devolucaoDeBComConfigSoDeA(f)
   const gets = r.gets.length
-  assert.match(erroDe(await actions.consultarDevolucaoAction(id)), /^Emissão pelo MOVA não configurada para este grupo\. /)
+  assert.equal(erroDe(await actions.consultarDevolucaoAction(id)), `Esta NF é do CNPJ ${formatarCpfCnpj(await cnpjDoId(db, cnpjB))}, que está sem empresa na Nota Gateway. Peça à administração.`)
   assert.equal(r.gets.length, gets, 'nenhuma consulta saiu para a Nota Gateway')
 })
 
 test('descartar devolução de B com a config só de A: recusa com a frase de configuração, sem chamada à NG e sem descartar (#628)', async () => {
   const f = await cenario()
-  const { id, r } = await devolucaoDeBComConfigSoDeA(f)
+  const { id, r, cnpjB } = await devolucaoDeBComConfigSoDeA(f)
   await db.execute(sql`update notas_fiscais_devolucao set atualizado_em = now() - interval '20 minutes' where id = ${id}`)
   const gets = r.gets.length
-  assert.match(erroDe(await actions.descartarDevolucaoAction(id)), /^Emissão pelo MOVA não configurada para este grupo\. /)
+  assert.equal(erroDe(await actions.descartarDevolucaoAction(id)), `Esta NF é do CNPJ ${formatarCpfCnpj(await cnpjDoId(db, cnpjB))}, que está sem empresa na Nota Gateway. Peça à administração.`)
   assert.equal(r.gets.length, gets, 'nenhuma consulta saiu para a Nota Gateway')
   assert.equal((await linhasDaNota(f.notaId))[0].status, 'Enviando', 'a linha não foi descartada')
 })

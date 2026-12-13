@@ -3,14 +3,17 @@ import assert from 'node:assert/strict'
 import { configDaNotaExistente, configDaNotaPorCnpj } from './emissor-da-nota'
 import type { ConfigNotaGateway } from './client'
 import { RecusaUsuario } from '@/lib/resultado-action'
+import { formatarCpfCnpj } from '@/lib/documento'
+import { cnpjDeTeste } from '@/test/semear-conta'
 
 const cfg = (empresaId: string): ConfigNotaGateway => ({ token: 't', empresaId, ambiente: 'Producao' })
 const emissor = { cnpjGrupoId: 'cnpj-entrada', cfg: cfg('E') }
 
 const ADMIN = 'Veja Admin → Notas fiscais'
+const naoConsulta = async () => { throw new Error('não consulta') }
 
 test('nota do próprio emissor usa a config dele', async () => {
-  assert.equal((await configDaNotaExistente('cnpj-entrada', emissor, async () => { throw new Error('não consulta') }, ADMIN)).empresaId, 'E')
+  assert.equal((await configDaNotaExistente('cnpj-entrada', emissor, naoConsulta, ADMIN)).empresaId, 'E')
 })
 
 test('nota de outro CNPJ da Conta usa a config desse CNPJ, não a do emissor (#552)', async () => {
@@ -33,26 +36,47 @@ test('NF anterior por outro CNPJ sem configuração: a frase de consultar a nota
 })
 
 test('NF sem CNPJ gravado: recusa com RecusaUsuario, sem consultar config nenhuma', async () => {
-  await assert.rejects(configDaNotaExistente(null, emissor, async () => { throw new Error('não consulta') }, ADMIN), RecusaUsuario)
+  await assert.rejects(configDaNotaExistente(null, emissor, naoConsulta, ADMIN), RecusaUsuario)
 })
 
 test('configDaNotaPorCnpj: CNPJ nulo recusa com a frase de nota sem CNPJ, sem consultar config', async () => {
   await assert.rejects(
-    configDaNotaPorCnpj(null, async () => { throw new Error('não consulta') }, ADMIN),
+    configDaNotaPorCnpj(null, naoConsulta, ADMIN, naoConsulta),
     (e: unknown) => e instanceof RecusaUsuario && e.message === 'Esta nota está sem o CNPJ gravado. Avise a equipe do MOVA.',
   )
 })
 
-test('configDaNotaPorCnpj: CNPJ da nota sem config recusa com a frase de configuração, sem usar outra config', async () => {
+test('configDaNotaPorCnpj: CNPJ da nota sem config recusa com a frase da NF, com o número e a razão social dele', async () => {
+  const cnpj = cnpjDeTeste()
   await assert.rejects(
-    configDaNotaPorCnpj('cnpj-b', async () => null, ADMIN),
-    (e: unknown) => e instanceof RecusaUsuario && /^Emissão pelo MOVA não configurada para este grupo\. Veja Admin/.test(e.message),
+    configDaNotaPorCnpj('cnpj-b', async () => null, ADMIN, async () => ({ cnpj, razaoSocial: 'Exemplo Motos Ltda' })),
+    (e: unknown) => e instanceof RecusaUsuario && e.message === `Esta NF é do CNPJ ${formatarCpfCnpj(cnpj)} (Exemplo Motos Ltda), que está sem empresa na Nota Gateway. ${ADMIN}.`,
   )
+})
+
+test('configDaNotaPorCnpj: sem razão social cadastrada, a frase da NF traz só o número do CNPJ', async () => {
+  const cnpj = cnpjDeTeste()
+  await assert.rejects(
+    configDaNotaPorCnpj('cnpj-b', async () => null, 'Peça à administração', async () => ({ cnpj, razaoSocial: null })),
+    (e: unknown) => e instanceof RecusaUsuario && e.message === `Esta NF é do CNPJ ${formatarCpfCnpj(cnpj)}, que está sem empresa na Nota Gateway. Peça à administração.`,
+  )
+})
+
+test('configDaNotaPorCnpj: CNPJ da nota sem linha na Nota Gateway recusa sem inventar número nem razão', async () => {
+  await assert.rejects(
+    configDaNotaPorCnpj('cnpj-b', async () => null, ADMIN, async () => null),
+    (e: unknown) => e instanceof RecusaUsuario && e.message === `O CNPJ desta NF está sem empresa na Nota Gateway. ${ADMIN}.`,
+  )
+})
+
+test('configDaNotaPorCnpj: com a config do CNPJ da nota, não lê o CNPJ para a frase', async () => {
+  const r = await configDaNotaPorCnpj('cnpj-b', async () => cfg('B'), ADMIN, naoConsulta)
+  assert.equal(r.empresaId, 'B')
 })
 
 test('configDaNotaPorCnpj: devolve a config do CNPJ da nota, lida pelo id dele', async () => {
   const lidos: string[] = []
-  const r = await configDaNotaPorCnpj('cnpj-b', async cnpj => { lidos.push(cnpj); return cfg('B') }, ADMIN)
+  const r = await configDaNotaPorCnpj('cnpj-b', async cnpj => { lidos.push(cnpj); return cfg('B') }, ADMIN, naoConsulta)
   assert.equal(r.empresaId, 'B')
   assert.deepEqual(lidos, ['cnpj-b'])
 })

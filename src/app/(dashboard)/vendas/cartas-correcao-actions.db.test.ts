@@ -5,7 +5,8 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { eq, sql } from 'drizzle-orm'
 import { notasFiscaisSaida, notasFiscaisSaidaCartas, notagatewayConfig } from '@/lib/db/schema'
-import { cnpjDeTeste, semearContaBase, semearSegundoCnpj, semearUsuario, type Base } from '@/test/semear-conta'
+import { cnpjDeTeste, cnpjDoId, cnpjIdDoGrupo, semearContaBase, semearSegundoCnpj, semearUsuario, type Base } from '@/test/semear-conta'
+import { formatarCpfCnpj } from '@/lib/documento'
 import { sessaoDe, type Sessao } from '@/test/sessao'
 import { semearNotaDeCartas } from '@/test/semear-carta-correcao'
 import { erroDe, foiAoLog, GENERICA, network } from '@/test/nota-gateway-rede'
@@ -63,6 +64,9 @@ async function cenario(prefixo: string, ambiente: 'Homologacao' | 'Producao' = '
   return { base, aux, vendedor, notaId: nota.notaId, carta: nota.carta }
 }
 
+/** A frase da NF gravada quando o CNPJ da nota não tem empresa na Nota Gateway. */
+const fraseSemEmpresa = async (cnpjGrupoId: string, complemento: string) =>
+  `Esta NF é do CNPJ ${formatarCpfCnpj(await cnpjDoId(db, cnpjGrupoId))}, que está sem empresa na Nota Gateway. ${complemento}.`
 const operador = (c: { base: Base; aux: string }) => { sessao = sessaoDe(c.base, 'aux_adm', c.aux) }
 const cartasNoBanco = (notaId: string) => db.select().from(notasFiscaisSaidaCartas).where(eq(notasFiscaisSaidaCartas.notaId, notaId))
 
@@ -249,7 +253,7 @@ test('sem configuração de emissão no grupo: a frase de configuração, sem lo
   await db.delete(notagatewayConfig).where(eq(notagatewayConfig.grupoId, c.base.grupoId))
   operador(c)
   const erros = capturarErros()
-  assert.equal(erroDe(await cartas.cartasDaNotaAction(c.notaId)), 'Emissão pelo MOVA não configurada para este grupo. Peça à administração')
+  assert.equal(erroDe(await cartas.cartasDaNotaAction(c.notaId)), await fraseSemEmpresa(await cnpjIdDoGrupo(db, c.base.grupoId), 'Peça à administração'))
   assert.equal(erros.length, 0)
 })
 
@@ -261,7 +265,7 @@ test('NF do 2º CNPJ com a configuração só do 1º: a frase de configuração,
   const rede = network()
   ngDasCartas(rede)
   assert.equal(erroDe(await cartas.emitirCartaCorrecaoAction(c.notaId, TEXTO)),
-    'Emissão pelo MOVA não configurada para este grupo. Peça à administração')
+    await fraseSemEmpresa(cnpjB, 'Peça à administração'))
   assert.equal(rede.chamadas, 0)
   assert.equal((await cartasNoBanco(c.notaId)).length, 0)
 })

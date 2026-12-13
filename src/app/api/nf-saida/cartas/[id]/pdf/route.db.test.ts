@@ -6,7 +6,8 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
 import { extractText } from 'unpdf'
-import { cnpjDeTeste, semearContaBase, semearGrupo, semearSegundoCnpj, semearUsuario } from '@/test/semear-conta'
+import { cnpjDeTeste, cnpjDoId, semearContaBase, semearGrupo, semearSegundoCnpj, semearUsuario } from '@/test/semear-conta'
+import { formatarCpfCnpj } from '@/lib/documento'
 import { CHAVE, XML } from '@/test/carta-pdf-sintetica'
 import { semearNotaDeCartas } from '@/test/semear-carta-correcao'
 import { capturarErros } from '@/test/capturar-erros'
@@ -116,7 +117,7 @@ test('carta de NF do 2º CNPJ com a configuração só do 1º: 409 com a frase d
   await db.execute(sql`update notas_fiscais_saida_cartas set cnpj_grupo_id = ${cnpjB} where id = ${idCarta}`)
   const { status, buffer } = await baixar(idCarta)
   assert.equal(status, 409)
-  assert.equal(corpoJson(buffer).error, 'Emissão pelo MOVA não configurada para este grupo. Peça à administração')
+  assert.equal(corpoJson(buffer).error, `Esta NF é do CNPJ ${formatarCpfCnpj(await cnpjDoId(db, cnpjB))}, que está sem empresa na Nota Gateway. Peça à administração.`)
   assert.deepEqual(pedidos, [])
 })
 
