@@ -391,9 +391,7 @@ export async function conferirComContexto(
   const recusaDoPedido = recusaDoCnpjDoPedido(ctx.cnpjs, comprador, temMotoSemXml(prontas))
   if (recusaDoPedido.length) return { prontas: [], erros: [...erros, ...recusaDoPedido] }
 
-  const { movimentos, recusas } = await planejarMovimentos(exec, ctx, prontas, usuario)
-  const restantes = prontas.filter(p => !movimentos.has(p.chassi) && !recusas.has(p.chassi))
-  const jaCadastrados = await recusasDeChassiCadastrado(exec, { contaId: ctx.contaId, grupoLiberado: usuario.grupoLiberado }, restantes.map(p => p.chassi))
+  const { movimentos, recusas } = await planejarMotosDaEntrada(exec, ctx, prontas, usuario)
   return {
     prontas: prontas.map(p => {
       // Depois da recusa do pedido, toda moto resolve: o ok:false aqui não acontece.
@@ -401,7 +399,7 @@ export async function conferirComContexto(
       const conferida: MotoConferida = { ...p, cnpjEntradaId: cnpj.ok ? cnpj.cnpjEntradaId : undefined }
       return movimentos.has(p.chassi) ? { ...conferida, movimento: movimentos.get(p.chassi) } : conferida
     }),
-    erros: [...erros, ...recusas.values(), ...jaCadastrados],
+    erros: [...erros, ...recusas.values()],
   }
 }
 
@@ -440,6 +438,22 @@ async function recusasPorChassiCadastrado(exec: Pick<typeof db, 'select'>, escop
 }
 
 /**
+ * Planeja movimentos e recusas e junta a elas o chassi que já é moto no escopo de quem dá a entrada. Quem move
+ * ou já tem recusa não passa pela checagem de chassi cadastrado. Vale para a conferência da nota e para a
+ * gravação moto a moto: sem isso, moto de XML de fora (sem CNPJ de entrada) bate no NOT NULL do CNPJ de entrada,
+ * em 2+ CNPJs, antes da unicidade do chassi (#630, N3).
+ */
+async function planejarMotosDaEntrada(exec: Pick<typeof db, 'select'>, ctx: ContextoDaEntrada, motos: MotoConferida[], usuario: QuemDaEntrada): Promise<Planejamento> {
+  const { movimentos, recusas } = await planejarMovimentos(exec, ctx, motos, usuario)
+  const cadastrados = await recusasPorChassiCadastrado(
+    exec,
+    { contaId: ctx.contaId, grupoLiberado: usuario.grupoLiberado },
+    motos.map(m => m.chassi).filter(c => !movimentos.has(c) && !recusas.has(c)),
+  )
+  return { movimentos, recusas: new Map([...recusas, ...cadastrados]) }
+}
+
+/**
  * Frase do insert que falhou na Entrada manual ou por planilha, moto a moto. Chave duplicada
  * recebe a mesma recusa da conferência da nota (#456, #691); outro erro vai com a mensagem.
  */
@@ -464,16 +478,9 @@ export async function inserirMotosUmaAUma(
   const idPorChassi = new Map<string, string>()
   const erros: string[] = []
   const ctx = e.ctx ?? await contextoDaEntrada(exec, e.lojaId)
-  const { movimentos, recusas } = await planejarMovimentos(exec, ctx, e.motos, e.usuario)
-  // Chassi que já é moto recusa antes do insert: sem isso, moto de XML de fora (sem CNPJ de entrada) bate no NOT NULL
-  // do CNPJ de entrada, em 2+ CNPJs, antes da unicidade do chassi (#630, N3).
-  const cadastrados = await recusasPorChassiCadastrado(
-    exec,
-    { contaId: ctx.contaId, grupoLiberado: e.usuario.grupoLiberado },
-    e.motos.map(m => m.chassi).filter(c => !movimentos.has(c) && !recusas.has(c)),
-  )
+  const { movimentos, recusas } = await planejarMotosDaEntrada(exec, ctx, e.motos, e.usuario)
   for (const m of e.motos) {
-    const recusa = recusas.get(m.chassi) ?? cadastrados.get(m.chassi)
+    const recusa = recusas.get(m.chassi)
     if (recusa) {
       erros.push(recusa)
       continue
