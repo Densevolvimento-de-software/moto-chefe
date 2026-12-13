@@ -8,7 +8,7 @@ type LinhaDaConta = typeof openFinanceContas.$inferSelect
 /** O que a casca calcula no banco: conta de titular de loja de outra Rede, e "Sim" da mesma conta em outro grupo, por pergunta. */
 export type SituacaoDaConta = { titularDeOutraRede: boolean; travadaPix: boolean; travadaDespesa: boolean }
 
-export type ContaDoGrupo = Pick<LinhaDaConta, 'tipo' | 'pix' | 'despesa' | 'despesaDesde' | 'respondidoEm' | 'ausenteDesde'> & SituacaoDaConta
+export type ContaDoGrupo = Pick<LinhaDaConta, 'banco' | 'final' | 'tipo' | 'pix' | 'despesa' | 'despesaDesde' | 'respondidoEm' | 'ausenteDesde'> & SituacaoDaConta
 
 export type EstadoDaConta = 'titular_outra_rede' | 'sem_perguntas' | 'sumiu' | 'respondida' | 'travada_outro_grupo' | 'nova_sem_resposta'
 
@@ -54,4 +54,36 @@ export const CUSTO_DA_CONTA_FORA_DA_FAIXA = 'O custo do PIX vai de 0% a 10%.'
 export function custoDaContaDoCampo(texto: string): number | null {
   const taxa = custoPixDoCampo(texto)
   return taxa !== null && taxa <= TETO_CUSTO_DA_CONTA ? taxa : null
+}
+
+/** Tela da loja que mostra o aviso: PIX, ou Importar do Banco (Despesas). */
+export type TelaDaLoja = 'pix' | 'despesas'
+
+const FRASE_DA_NOVA: Record<TelaDaLoja, string> = {
+  pix: 'Os PIX dela não aparecem aqui.',
+  despesas: 'As saídas dela não aparecem aqui.',
+}
+
+const FRASE_DA_SUMIDA: Record<TelaDaLoja, string> = {
+  pix: 'Os PIX dela pararam de chegar.',
+  despesas: 'As saídas dela pararam de chegar.',
+}
+
+// Conta sem final (nula ou vazia): o aviso sai só com o banco, sem inventar o pedaço que falta.
+function bancoDoAviso(c: ContaDoGrupo): string {
+  return c.final ? `${c.banco}, final ${c.final}` : c.banco
+}
+
+/**
+ * Avisos do topo da tela da loja, na ordem: contas novas e, depois, as que sumiram. A nova aparece nas duas telas
+ * (está fora delas até a resposta). A que sumiu só aparece onde tinha "Sim": "pararam de chegar" seria falso na outra.
+ * Titular de outra Rede e conta sem perguntas nunca geram aviso.
+ */
+export function avisosDaLoja(tela: TelaDaLoja, contas: ContaDoGrupo[]): string[] {
+  const novas = contas.filter((c) => estadoDaConta(c) === 'nova_sem_resposta')
+  const sumidas = contas.filter((c) => estadoDaConta(c) === 'sumiu' && (tela === 'pix' ? c.pix : c.despesa))
+  return [
+    ...novas.map((c) => `Conta nova no Open Finance, ainda sem resposta: ${bancoDoAviso(c)}. ${FRASE_DA_NOVA[tela]}`),
+    ...sumidas.map((c) => `Conta do Open Finance que não veio mais: ${bancoDoAviso(c)}. ${FRASE_DA_SUMIDA[tela]}`),
+  ]
 }

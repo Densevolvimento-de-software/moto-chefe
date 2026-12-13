@@ -1,12 +1,14 @@
-// Open Finance por conta (#634): estado da conta e entrada no PIX e em Despesas, sem banco e sem data atual.
+// Open Finance por conta (#634): estado da conta, entrada no PIX e em Despesas, custo e avisos, sem banco e sem data atual.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { contaEntraEmDespesas, contaEntraNoPix, custoDaContaDoCampo, estadoDaConta, type ContaDoGrupo } from './open-finance-por-conta'
+import { avisosDaLoja, contaEntraEmDespesas, contaEntraNoPix, custoDaContaDoCampo, estadoDaConta, type ContaDoGrupo } from './open-finance-por-conta'
 
 const RESPONDIDA = new Date('2026-12-01T12:00:00Z')
 const SUMIU_DESDE = new Date('2026-12-05T12:00:00Z')
 
 const conta = (o: Partial<ContaDoGrupo> = {}): ContaDoGrupo => ({
+  banco: 'Banco A',
+  final: '1234',
   tipo: 'corrente',
   pix: false,
   despesa: false,
@@ -171,4 +173,76 @@ test('custo da conta: "0,20" vira 0,002', () => {
 
 test('custo da conta: negativo e texto ilegível são recusados', () => {
   for (const texto of ['-1', '-0,5', 'abc', '0,2%']) assert.equal(custoDaContaDoCampo(texto), null, texto)
+})
+
+const AVISO_NOVA_PIX = 'Conta nova no Open Finance, ainda sem resposta: Banco A, final 1234. Os PIX dela não aparecem aqui.'
+const AVISO_NOVA_DESPESAS = 'Conta nova no Open Finance, ainda sem resposta: Banco A, final 1234. As saídas dela não aparecem aqui.'
+const AVISO_SUMIU_PIX = 'Conta do Open Finance que não veio mais: Banco A, final 1234. Os PIX dela pararam de chegar.'
+const AVISO_SUMIU_DESPESAS = 'Conta do Open Finance que não veio mais: Banco A, final 1234. As saídas dela pararam de chegar.'
+
+test('conta nova gera aviso nas duas telas, cada uma com a sua frase', () => {
+  const nova = [conta({ respondidoEm: null })]
+  assert.deepEqual(avisosDaLoja('pix', nova), [AVISO_NOVA_PIX])
+  assert.deepEqual(avisosDaLoja('despesas', nova), [AVISO_NOVA_DESPESAS])
+})
+
+test('conta que sumiu com PIX "Sim" gera aviso só na tela PIX', () => {
+  const sumiu = [conta({ ausenteDesde: SUMIU_DESDE, pix: true })]
+  assert.deepEqual(avisosDaLoja('pix', sumiu), [AVISO_SUMIU_PIX])
+  assert.deepEqual(avisosDaLoja('despesas', sumiu), [])
+})
+
+test('conta que sumiu com Despesas "Sim" gera aviso só na tela Despesas', () => {
+  const sumiu = [conta({ ausenteDesde: SUMIU_DESDE, despesa: true, despesaDesde: null })]
+  assert.deepEqual(avisosDaLoja('despesas', sumiu), [AVISO_SUMIU_DESPESAS])
+  assert.deepEqual(avisosDaLoja('pix', sumiu), [])
+})
+
+test('avisos saem com as contas novas antes das que sumiram, mesmo que a sumida venha primeiro na entrada', () => {
+  const contas = [conta({ ausenteDesde: SUMIU_DESDE, pix: true }), conta({ respondidoEm: null, banco: 'Banco B', final: '5678' })]
+  assert.deepEqual(avisosDaLoja('pix', contas), [
+    'Conta nova no Open Finance, ainda sem resposta: Banco B, final 5678. Os PIX dela não aparecem aqui.',
+    AVISO_SUMIU_PIX,
+  ])
+})
+
+test('conta de titular de outra Rede não gera aviso, nem sem resposta nem sumida', () => {
+  const contas = [
+    conta({ titularDeOutraRede: true, respondidoEm: null }),
+    conta({ titularDeOutraRede: true, ausenteDesde: SUMIU_DESDE, pix: true, despesa: true }),
+  ]
+  assert.deepEqual(avisosDaLoja('pix', contas), [])
+  assert.deepEqual(avisosDaLoja('despesas', contas), [])
+})
+
+test('poupança e cartão não geram aviso, nem sem resposta nem sumidos', () => {
+  const contas = [
+    conta({ tipo: 'poupanca', respondidoEm: null }),
+    conta({ tipo: 'cartao', ausenteDesde: SUMIU_DESDE, pix: true, despesa: true }),
+  ]
+  assert.deepEqual(avisosDaLoja('pix', contas), [])
+  assert.deepEqual(avisosDaLoja('despesas', contas), [])
+})
+
+test('conta sem resposta nesta loja e com trava de outro grupo não gera aviso de conta nova', () => {
+  assert.deepEqual(avisosDaLoja('pix', [conta({ respondidoEm: null, travadaPix: true })]), [])
+})
+
+test('conta respondida e presente não gera aviso', () => {
+  assert.deepEqual(avisosDaLoja('pix', [conta({ pix: true })]), [])
+})
+
+test('conta sem final (nulo ou vazio): o aviso traz só o banco, em conta nova e em conta sumida', () => {
+  for (const final of [null, '']) {
+    assert.deepEqual(
+      avisosDaLoja('pix', [conta({ respondidoEm: null, final })]),
+      ['Conta nova no Open Finance, ainda sem resposta: Banco A. Os PIX dela não aparecem aqui.'],
+      JSON.stringify(final),
+    )
+    assert.deepEqual(
+      avisosDaLoja('pix', [conta({ ausenteDesde: SUMIU_DESDE, pix: true, final })]),
+      ['Conta do Open Finance que não veio mais: Banco A. Os PIX dela pararam de chegar.'],
+      JSON.stringify(final),
+    )
+  }
 })
