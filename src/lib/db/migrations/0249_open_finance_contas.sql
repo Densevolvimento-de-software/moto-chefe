@@ -34,14 +34,17 @@ create table open_finance_contas (
   criado_em          timestamptz not null default now(),
   constraint open_finance_contas_grupo_conta_fkey foreign key (grupo_id, conta_id) references grupos (id, conta_id) on update cascade on delete cascade,
   constraint open_finance_contas_grupo_conta_mcpai_key unique (grupo_id, conta_mcpai),
-  constraint open_finance_contas_conta_mcpai_nao_vazio check (btrim(conta_mcpai) <> ''),
+  -- Sem espaço nas pontas: 'X ' e 'X' seriam ids diferentes para as travas abaixo. Vazio também recusa.
+  constraint open_finance_contas_conta_mcpai_valido check (conta_mcpai <> '' and conta_mcpai = btrim(conta_mcpai)),
   constraint open_finance_contas_tipo_check check (tipo in ('corrente', 'poupanca', 'cartao')),
   -- Últimos dígitos como o banco mostra, com dígito verificador; nunca o número inteiro.
   constraint open_finance_contas_final_check check (char_length(final) <= 8),
   -- CPF (11) ou CNPJ (14) só com números: o titular é o que compara com cnpjs_grupo na trava entre Redes.
   constraint open_finance_contas_titular_documento_check check (titular_documento ~ '^([0-9]{11}|[0-9]{14})$'),
   -- Fração, não percentual: 0,10 é o teto de 10%.
-  constraint open_finance_contas_pix_custo_taxa_check check (pix_custo_taxa >= 0 and pix_custo_taxa <= 0.10)
+  constraint open_finance_contas_pix_custo_taxa_check check (pix_custo_taxa >= 0 and pix_custo_taxa <= 0.10),
+  -- Regra da issue: conta nova fica fora do PIX e de Despesas até alguém responder.
+  constraint open_finance_contas_resposta_check check (respondido_em is not null or (not pix and not despesa))
 );
 
 -- Trava entre grupos, cada uma por si. O id da conta no mcp.ai é global, então vale entre Contas também.
