@@ -4,6 +4,7 @@ import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
 import forge from 'node-forge'
+import { cnpjDeTeste, cnpjDoId, cnpjIdDoGrupo, semearMoto, semearSegundoCnpj } from '@/test/semear-conta'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -64,12 +65,36 @@ async function cenario(tx: Tx, cnpjDoCertificado = CNPJ) {
   const [loja] = await rows<{ id: string }>(tx, sql`insert into lojas (nome, endereco, cidade, grupo_id) values ('Centro', 'r', 'c', ${grupo.id}) returning id`)
   const [lojaOutro] = await rows<{ id: string }>(tx, sql`insert into lojas (nome, endereco, cidade, grupo_id) values ('Fora', 'r', 'c', ${outro.id}) returning id`)
   const [adesao] = await rows<{ id: string }>(tx, sql`
-    insert into adesoes_mova (loja, responsavel, celular, cnpj_arquivo_path, cert_arquivo, cert_senha, store_login, store_senha, usuarios, grupo_id)
-    values ('Cliente', 'Resp', '65999990000', 'x.pdf', ${cifrar(pfxDeTeste(cnpjDoCertificado, 'senha-a1'))}, ${cifrar('senha-a1')},
+    insert into adesoes_mova (loja, responsavel, celular, cnpj, cnpj_arquivo_path, cert_arquivo, cert_senha, store_login, store_senha, usuarios, grupo_id)
+    values ('Cliente', 'Resp', '65999990000', ${CNPJ}, 'x.pdf', ${cifrar(pfxDeTeste(cnpjDoCertificado, 'senha-a1'))}, ${cifrar('senha-a1')},
       'loja@cliente.com', ${cifrar('senha-portal')}, '[]'::jsonb, ${grupo.id})
     returning id`)
   return { grupo: grupo.id, loja: loja.id, lojaOutro: lojaOutro.id, adesao: adesao.id }
 }
+
+// Grupo com 2 CNPJs: o 1º é o do cadastro (o do `cenario`); o 2º vem da semente. Devolve ids e números dos dois.
+async function doisCnpjs(tx: Tx, grupo: string) {
+  const id1 = await cnpjIdDoGrupo(tx, grupo)
+  const id2 = await semearSegundoCnpj(tx, grupo)
+  return { id1, id2, cnpj1: await cnpjDoId(tx, id1), cnpj2: await cnpjDoId(tx, id2) }
+}
+
+const a1NoCnpj = (tx: Tx, grupo: string, id: string, cnpj: string, valido: boolean) => tx.execute(sql`
+  insert into certificados_digitais (grupo_id, cnpj_grupo_id, arquivo, senha, cnpj, titular, uf, valido_ate)
+  values (${grupo}, ${id}, 'x', 'x', ${cnpj}, 'EMPRESA TESTE', 'MT', ${valido ? sql`now() + interval '30 days'` : sql`now() - interval '1 day'`})`)
+
+const ngNoCnpj = (tx: Tx, grupo: string, id: string, empresa: string | null) => tx.execute(sql`
+  insert into notagateway_config (grupo_id, token, empresa_id, cnpj_grupo_id) values (${grupo}, 'x', ${empresa}, ${id})`)
+
+const regraNoCnpj = (tx: Tx, grupo: string, id: string) => tx.execute(sql`
+  insert into regras_fiscais_saida (grupo_id, cnpj_grupo_id, natureza_operacao, cfop_interno, cst_icms_interno,
+    cfop_interestadual, cst_icms_interestadual, cst_pis, cst_cofins)
+  values (${grupo}, ${id}, 'Venda', '5102', '00', '6102', '00', '49', '49')`)
+
+const FRASE_SEM_CNPJ = 'A adesão está sem o CNPJ do contrato. Preencha o CNPJ nos dados do contrato antes de ativar.'
+const FRASE_FORA_DO_GRUPO = 'O CNPJ do contrato desta adesão não é um dos CNPJs do grupo. Vincule a adesão ao grupo certo ou corrija o CNPJ do grupo.'
+const FRASE_A1_DE_OUTRO_CNPJ = 'Este grupo já tem o certificado A1 de outro CNPJ. Por enquanto, cada grupo guarda só um.'
+const geoSemCoordenadas = async (cep: string | null) => ({ cep, latitude: null, longitude: null })
 
 test('certificado da adesão vai para o grupo e sai da adesão', async () => {
   await assert.rejects(db.transaction(async tx => {
@@ -97,18 +122,19 @@ test('certificado da adesão vai para o grupo e sai da adesão', async () => {
   }), Desfazer)
 })
 
-test('grupo com 2 CNPJs sem CNPJ escolhido: a ativação recusa com a frase de escolha, e não grava certificado, adesão nem log', async () => {
+test('grupo com 2 CNPJs e o contrato no 2º: o A1 vai para o 2º', async () => {
   await assert.rejects(db.transaction(async tx => {
     const c = await cenario(tx)
-    await rows(tx, sql`insert into cnpjs_grupo (grupo_id, cnpj) values (${c.grupo}, '77777777000177')`)
+    const { id2, cnpj2 } = await doisCnpjs(tx, c.grupo)
+    await tx.execute(sql`update adesoes_mova set cnpj = ${cnpj2}, cert_arquivo = ${cifrar(pfxDeTeste(cnpj2, 'senha-a1'))} where id = ${c.adesao}`)
     const r = await aplicarCertificadoDaAdesao({ adesaoId: c.adesao, uf: 'MT', usuarioId: USUARIO }, tx)
-    assert.deepEqual(r, { ok: false, erro: 'Este grupo tem mais de um CNPJ. Escolha o CNPJ do certificado A1.' })
-    const [n] = await rows<{ n: number }>(tx, sql`select count(*)::int n from certificados_digitais where grupo_id = ${c.grupo}`)
-    assert.equal(n.n, 0)
-    const [a] = await rows<{ tem: boolean }>(tx, sql`select cert_arquivo is not null tem from adesoes_mova where id = ${c.adesao}`)
-    assert.equal(a.tem, true, 'adesão continua com o certificado')
+    assert.deepEqual(r, { ok: true, titular: 'EMPRESA TESTE' })
+    const [cert] = await rows<{ cnpj: string; cnpjGrupoId: string }>(tx, sql`select cnpj, cnpj_grupo_id "cnpjGrupoId" from certificados_digitais where grupo_id = ${c.grupo}`)
+    assert.deepEqual(cert, { cnpj: cnpj2, cnpjGrupoId: id2 })
+    const [a] = await rows<{ arquivo: string | null }>(tx, sql`select cert_arquivo arquivo from adesoes_mova where id = ${c.adesao}`)
+    assert.equal(a.arquivo, null, 'segredo apagado da adesão')
     const [log] = await rows<{ n: number }>(tx, sql`select count(*)::int n from log_acoes where tipo = 'certificado_aplicado' and grupo_id = ${c.grupo}`)
-    assert.equal(log.n, 0)
+    assert.equal(log.n, 1)
     throw new Desfazer()
   }), Desfazer)
 })
@@ -226,6 +252,268 @@ test('com o endereço da sede em campos, a loja e a UF vêm deles, não da leitu
     const d = await dadosDaAtivacao(c.adesao, tx)
     assert.equal(d?.ufSugerida, 'MT')
     assert.deepEqual(d?.lojaSugerida, { nome: 'Cliente', cidade: 'Cuiabá', endereco: 'Av. A, 7, Areão', cep: '78010-400' })
+    throw new Desfazer()
+  }), Desfazer)
+})
+
+test('checklist: o A1, a Nota Gateway e a regra do 1º CNPJ não contam para a adesão no 2º', async () => {
+  await assert.rejects(db.transaction(async tx => {
+    const c = await cenario(tx)
+    const { id1, cnpj1, cnpj2 } = await doisCnpjs(tx, c.grupo)
+    await tx.execute(sql`update adesoes_mova set cnpj = ${cnpj2} where id = ${c.adesao}`)
+    await a1NoCnpj(tx, c.grupo, id1, cnpj1, true)
+    await ngNoCnpj(tx, c.grupo, id1, 'emp-1')
+    await regraNoCnpj(tx, c.grupo, id1)
+    const d = await dadosDaAtivacao(c.adesao, tx)
+    assert.deepEqual(
+      { certificado: d?.resumo.certificado, notaGateway: d?.resumo.notaGateway, regraFiscal: d?.resumo.regraFiscal, contrato: d?.resumo.cnpjDoContrato },
+      { certificado: null, notaGateway: false, regraFiscal: false, contrato: 'ok' },
+    )
+    throw new Desfazer()
+  }), Desfazer)
+})
+
+test('checklist: A1 vencido volta no resumo como não válido', async () => {
+  await assert.rejects(db.transaction(async tx => {
+    const c = await cenario(tx)
+    await a1NoCnpj(tx, c.grupo, await cnpjIdDoGrupo(tx, c.grupo), CNPJ, false)
+    const d = await dadosDaAtivacao(c.adesao, tx)
+    assert.equal(d?.resumo.certificado?.valido, false)
+    throw new Desfazer()
+  }), Desfazer)
+})
+
+test('checklist: Nota Gateway sem empresa volta no resumo em falta', async () => {
+  await assert.rejects(db.transaction(async tx => {
+    const c = await cenario(tx)
+    await ngNoCnpj(tx, c.grupo, await cnpjIdDoGrupo(tx, c.grupo), null)
+    const d = await dadosDaAtivacao(c.adesao, tx)
+    assert.equal(d?.resumo.notaGateway, false)
+    throw new Desfazer()
+  }), Desfazer)
+})
+
+test('checklist: com A1 válido, Nota Gateway com empresa e regra, o resumo traz os três prontos', async () => {
+  await assert.rejects(db.transaction(async tx => {
+    const c = await cenario(tx)
+    const id = await cnpjIdDoGrupo(tx, c.grupo)
+    await a1NoCnpj(tx, c.grupo, id, CNPJ, true)
+    await ngNoCnpj(tx, c.grupo, id, 'emp-1')
+    await regraNoCnpj(tx, c.grupo, id)
+    const d = await dadosDaAtivacao(c.adesao, tx)
+    assert.equal(d?.resumo.certificado?.titular, 'EMPRESA TESTE')
+    assert.equal(d?.resumo.certificado?.valido, true)
+    assert.equal(d?.resumo.notaGateway, true)
+    assert.equal(d?.resumo.regraFiscal, true)
+    throw new Desfazer()
+  }), Desfazer)
+})
+
+test('checklist: contrato sem CNPJ ou fora do grupo: o A1, a Nota Gateway e a regra voltam no resumo em falta', async () => {
+  await assert.rejects(db.transaction(async tx => {
+    const c = await cenario(tx)
+    const id = await cnpjIdDoGrupo(tx, c.grupo)
+    await a1NoCnpj(tx, c.grupo, id, CNPJ, true)
+    await ngNoCnpj(tx, c.grupo, id, 'emp-1')
+    await regraNoCnpj(tx, c.grupo, id)
+
+    await tx.execute(sql`update adesoes_mova set cnpj = null where id = ${c.adesao}`)
+    const semCnpj = await dadosDaAtivacao(c.adesao, tx)
+    assert.deepEqual(
+      { certificado: semCnpj?.resumo.certificado, notaGateway: semCnpj?.resumo.notaGateway, regraFiscal: semCnpj?.resumo.regraFiscal, contrato: semCnpj?.resumo.cnpjDoContrato },
+      { certificado: null, notaGateway: false, regraFiscal: false, contrato: 'sem_cnpj' },
+    )
+
+    await tx.execute(sql`update adesoes_mova set cnpj = ${cnpjDeTeste()} where id = ${c.adesao}`)
+    const fora = await dadosDaAtivacao(c.adesao, tx)
+    assert.deepEqual(
+      { certificado: fora?.resumo.certificado, notaGateway: fora?.resumo.notaGateway, regraFiscal: fora?.resumo.regraFiscal, contrato: fora?.resumo.cnpjDoContrato },
+      { certificado: null, notaGateway: false, regraFiscal: false, contrato: 'fora_do_grupo' },
+    )
+    throw new Desfazer()
+  }), Desfazer)
+})
+
+test('checklist: portal e motos seguem por grupo, mesmo com o contrato no 2º CNPJ', async () => {
+  await assert.rejects(db.transaction(async tx => {
+    const c = await cenario(tx)
+    const { id1, cnpj2 } = await doisCnpjs(tx, c.grupo)
+    await tx.execute(sql`update adesoes_mova set cnpj = ${cnpj2} where id = ${c.adesao}`)
+    await tx.execute(sql`update lojas set fabrica_email = 'loja@cliente.com', fabrica_senha = 'x' where id = ${c.loja}`)
+    await semearMoto(tx, c.loja, id1)
+    const d = await dadosDaAtivacao(c.adesao, tx)
+    assert.equal(d?.resumo.portal, true)
+    assert.equal(d?.resumo.motos, 1)
+    assert.deepEqual(d?.lojas.map(l => l.nome), ['Centro'])
+    throw new Desfazer()
+  }), Desfazer)
+})
+
+test('criar loja com o contrato no 2º CNPJ: a loja grava esse CNPJ', async () => {
+  await assert.rejects(db.transaction(async tx => {
+    const c = await cenario(tx)
+    const { id2, cnpj2 } = await doisCnpjs(tx, c.grupo)
+    await tx.execute(sql`update adesoes_mova set cnpj = ${cnpj2} where id = ${c.adesao}`)
+    await tx.execute(sql`delete from lojas where id = ${c.loja}`)
+    const r = await criarLojaDaAdesao({ adesaoId: c.adesao, nome: 'Nova', cidade: 'Cuiabá', endereco: 'Av. B', cep: '' }, tx, geoSemCoordenadas)
+    assert.ok(r.ok)
+    const [loja] = await rows<{ cnpjGrupoId: string | null }>(tx, sql`select cnpj_grupo_id "cnpjGrupoId" from lojas where id = ${r.ok ? r.lojaId : ''}`)
+    assert.equal(loja.cnpjGrupoId, id2)
+    throw new Desfazer()
+  }), Desfazer)
+})
+
+test('criar loja com 1 CNPJ: a loja fica nele', async () => {
+  await assert.rejects(db.transaction(async tx => {
+    const c = await cenario(tx)
+    const id = await cnpjIdDoGrupo(tx, c.grupo)
+    await tx.execute(sql`delete from lojas where id = ${c.loja}`)
+    const r = await criarLojaDaAdesao({ adesaoId: c.adesao, nome: 'Nova', cidade: 'Cuiabá', endereco: 'Av. B', cep: '' }, tx, geoSemCoordenadas)
+    assert.ok(r.ok)
+    const [loja] = await rows<{ cnpjGrupoId: string | null }>(tx, sql`select cnpj_grupo_id "cnpjGrupoId" from lojas where id = ${r.ok ? r.lojaId : ''}`)
+    assert.equal(loja.cnpjGrupoId, id)
+    throw new Desfazer()
+  }), Desfazer)
+})
+
+test('certificado de outro CNPJ do grupo: recusa com a frase do contrato, e nada é gravado', async () => {
+  await assert.rejects(db.transaction(async tx => {
+    const c = await cenario(tx)
+    const { cnpj2 } = await doisCnpjs(tx, c.grupo)
+    await tx.execute(sql`update adesoes_mova set cnpj = ${cnpj2} where id = ${c.adesao}`)
+    const r = await aplicarCertificadoDaAdesao({ adesaoId: c.adesao, uf: 'MT', usuarioId: USUARIO }, tx)
+    assert.deepEqual(r, { ok: false, erro: `O certificado da adesão é de EMPRESA TESTE (CNPJ ${CNPJ}), e o contrato é do CNPJ ${cnpj2}.` })
+    const [n] = await rows<{ n: number }>(tx, sql`select count(*)::int n from certificados_digitais where grupo_id = ${c.grupo}`)
+    assert.equal(n.n, 0)
+    const [a] = await rows<{ tem: boolean }>(tx, sql`select cert_arquivo is not null tem from adesoes_mova where id = ${c.adesao}`)
+    assert.equal(a.tem, true, 'adesão continua com o certificado')
+    const [log] = await rows<{ n: number }>(tx, sql`select count(*)::int n from log_acoes where tipo = 'certificado_aplicado' and grupo_id = ${c.grupo}`)
+    assert.equal(log.n, 0)
+    throw new Desfazer()
+  }), Desfazer)
+})
+
+test('grupo com o A1 do 1º CNPJ e contrato no 2º: recusa com a frase de um A1 por grupo, e nada é gravado', async () => {
+  await assert.rejects(db.transaction(async tx => {
+    const c = await cenario(tx)
+    const { id1, cnpj1, cnpj2 } = await doisCnpjs(tx, c.grupo)
+    await a1NoCnpj(tx, c.grupo, id1, cnpj1, true)
+    await tx.execute(sql`update adesoes_mova set cnpj = ${cnpj2}, cert_arquivo = ${cifrar(pfxDeTeste(cnpj2, 'senha-a1'))} where id = ${c.adesao}`)
+    const antes = await rows<{ cnpj: string; cnpjGrupoId: string; arquivo: string; titular: string; validoAte: string }>(tx,
+      sql`select cnpj, cnpj_grupo_id "cnpjGrupoId", arquivo, titular, valido_ate::text "validoAte" from certificados_digitais where grupo_id = ${c.grupo}`)
+    const r = await aplicarCertificadoDaAdesao({ adesaoId: c.adesao, uf: 'MT', usuarioId: USUARIO }, tx)
+    assert.deepEqual(r, { ok: false, erro: FRASE_A1_DE_OUTRO_CNPJ })
+    const depois = await rows<{ cnpj: string; cnpjGrupoId: string; arquivo: string; titular: string; validoAte: string }>(tx,
+      sql`select cnpj, cnpj_grupo_id "cnpjGrupoId", arquivo, titular, valido_ate::text "validoAte" from certificados_digitais where grupo_id = ${c.grupo}`)
+    assert.deepEqual(depois, antes, 'o A1 do 1º CNPJ fica como estava')
+    const [a] = await rows<{ tem: boolean }>(tx, sql`select cert_arquivo is not null tem from adesoes_mova where id = ${c.adesao}`)
+    assert.equal(a.tem, true, 'adesão continua com o certificado')
+    const [log] = await rows<{ n: number }>(tx, sql`select count(*)::int n from log_acoes where tipo = 'certificado_aplicado' and grupo_id = ${c.grupo}`)
+    assert.equal(log.n, 0)
+    throw new Desfazer()
+  }), Desfazer)
+})
+
+test('adesão sem CNPJ do contrato: a ativação recusa, e nada é gravado', async () => {
+  await assert.rejects(db.transaction(async tx => {
+    const c = await cenario(tx)
+    await tx.execute(sql`update adesoes_mova set cnpj = null where id = ${c.adesao}`)
+    const r = await aplicarCertificadoDaAdesao({ adesaoId: c.adesao, uf: 'MT', usuarioId: USUARIO }, tx)
+    assert.deepEqual(r, { ok: false, erro: FRASE_SEM_CNPJ })
+    const [n] = await rows<{ n: number }>(tx, sql`select count(*)::int n from certificados_digitais where grupo_id = ${c.grupo}`)
+    assert.equal(n.n, 0)
+    const [a] = await rows<{ tem: boolean }>(tx, sql`select cert_arquivo is not null tem from adesoes_mova where id = ${c.adesao}`)
+    assert.equal(a.tem, true, 'adesão continua com o certificado')
+    const [log] = await rows<{ n: number }>(tx, sql`select count(*)::int n from log_acoes where tipo = 'certificado_aplicado' and grupo_id = ${c.grupo}`)
+    assert.equal(log.n, 0)
+    const d = await dadosDaAtivacao(c.adesao, tx)
+    assert.equal(d?.resumo.cnpjDoContrato, 'sem_cnpj')
+    throw new Desfazer()
+  }), Desfazer)
+})
+
+test('CNPJ do contrato fora do grupo: recusa com a frase do grupo, e nada é gravado', async () => {
+  await assert.rejects(db.transaction(async tx => {
+    const c = await cenario(tx)
+    await tx.execute(sql`update adesoes_mova set cnpj = ${cnpjDeTeste()} where id = ${c.adesao}`)
+    const r = await aplicarCertificadoDaAdesao({ adesaoId: c.adesao, uf: 'MT', usuarioId: USUARIO }, tx)
+    assert.deepEqual(r, { ok: false, erro: FRASE_FORA_DO_GRUPO })
+    const [n] = await rows<{ n: number }>(tx, sql`select count(*)::int n from certificados_digitais where grupo_id = ${c.grupo}`)
+    assert.equal(n.n, 0)
+    const [a] = await rows<{ tem: boolean }>(tx, sql`select cert_arquivo is not null tem from adesoes_mova where id = ${c.adesao}`)
+    assert.equal(a.tem, true, 'adesão continua com o certificado')
+    const [log] = await rows<{ n: number }>(tx, sql`select count(*)::int n from log_acoes where tipo = 'certificado_aplicado' and grupo_id = ${c.grupo}`)
+    assert.equal(log.n, 0)
+    const d = await dadosDaAtivacao(c.adesao, tx)
+    assert.equal(d?.resumo.cnpjDoContrato, 'fora_do_grupo')
+    throw new Desfazer()
+  }), Desfazer)
+})
+
+test('CNPJ do contrato de um grupo de outra Conta: recusa com a frase do grupo, e nada é gravado nas duas Contas', async () => {
+  await assert.rejects(db.transaction(async tx => {
+    const c = await cenario(tx)
+    const cnpjOutro = cnpjDeTeste()
+    const [outraConta] = await rows<{ id: string }>(tx, sql`insert into contas (nome) values ('Outra Conta') returning id`)
+    const [outroGrupo] = await rows<{ id: string }>(tx, sql`insert into grupos (nome, cnpj, conta_id) values ('Outro grupo', ${cnpjOutro}, ${outraConta.id}) returning id`)
+    await tx.execute(sql`update adesoes_mova set cnpj = ${cnpjOutro} where id = ${c.adesao}`)
+    const r = await aplicarCertificadoDaAdesao({ adesaoId: c.adesao, uf: 'MT', usuarioId: USUARIO }, tx)
+    assert.deepEqual(r, { ok: false, erro: FRASE_FORA_DO_GRUPO })
+    const [n] = await rows<{ n: number }>(tx, sql`select count(*)::int n from certificados_digitais where grupo_id = ${outroGrupo.id}`)
+    assert.equal(n.n, 0, 'nada gravado na outra Conta')
+    const [meu] = await rows<{ n: number }>(tx, sql`select count(*)::int n from certificados_digitais where grupo_id = ${c.grupo}`)
+    assert.equal(meu.n, 0, 'nada gravado no grupo da adesão')
+    const [a] = await rows<{ tem: boolean }>(tx, sql`select cert_arquivo is not null tem from adesoes_mova where id = ${c.adesao}`)
+    assert.equal(a.tem, true, 'adesão continua com o certificado')
+    const [log] = await rows<{ n: number }>(tx, sql`select count(*)::int n from log_acoes where tipo = 'certificado_aplicado' and (grupo_id = ${c.grupo} or grupo_id = ${outroGrupo.id})`)
+    assert.equal(log.n, 0, 'nenhuma linha de certificado_aplicado nas duas Contas')
+    throw new Desfazer()
+  }), Desfazer)
+})
+
+test('CNPJ do contrato de outro grupo da mesma Conta: recusa com a frase do grupo, e nada é gravado nos dois grupos', async () => {
+  await assert.rejects(db.transaction(async tx => {
+    const c = await cenario(tx)
+    const [origem] = await rows<{ contaId: string }>(tx, sql`select conta_id "contaId" from grupos where id = ${c.grupo}`)
+    const cnpjIrmao = cnpjDeTeste()
+    const [irmao] = await rows<{ id: string }>(tx, sql`insert into grupos (nome, cnpj, conta_id) values ('Irmão', ${cnpjIrmao}, ${origem.contaId}) returning id`)
+    await tx.execute(sql`update adesoes_mova set cnpj = ${cnpjIrmao}, cert_arquivo = ${cifrar(pfxDeTeste(cnpjIrmao, 'senha-a1'))} where id = ${c.adesao}`)
+    const r = await aplicarCertificadoDaAdesao({ adesaoId: c.adesao, uf: 'MT', usuarioId: USUARIO }, tx)
+    assert.deepEqual(r, { ok: false, erro: FRASE_FORA_DO_GRUPO })
+    const [n] = await rows<{ n: number }>(tx, sql`select count(*)::int n from certificados_digitais where grupo_id = ${c.grupo} or grupo_id = ${irmao.id}`)
+    assert.equal(n.n, 0, 'nenhum certificado nos dois grupos')
+    const [a] = await rows<{ tem: boolean }>(tx, sql`select cert_arquivo is not null tem from adesoes_mova where id = ${c.adesao}`)
+    assert.equal(a.tem, true, 'adesão continua com o certificado')
+    const [log] = await rows<{ n: number }>(tx, sql`select count(*)::int n from log_acoes where tipo = 'certificado_aplicado' and (grupo_id = ${c.grupo} or grupo_id = ${irmao.id})`)
+    assert.equal(log.n, 0, 'nenhuma linha de certificado_aplicado nos dois grupos')
+    const d = await dadosDaAtivacao(c.adesao, tx)
+    assert.equal(d?.resumo.cnpjDoContrato, 'fora_do_grupo')
+    throw new Desfazer()
+  }), Desfazer)
+})
+
+test('criar loja com o CNPJ do contrato fora do grupo: recusa, e nenhuma loja é gravada', async () => {
+  await assert.rejects(db.transaction(async tx => {
+    const c = await cenario(tx)
+    await tx.execute(sql`delete from lojas where id = ${c.loja}`)
+    await tx.execute(sql`update adesoes_mova set cnpj = ${cnpjDeTeste()} where id = ${c.adesao}`)
+    const r = await criarLojaDaAdesao({ adesaoId: c.adesao, nome: 'Nova', cidade: 'Cuiabá', endereco: 'Av. B', cep: '' }, tx, geoSemCoordenadas)
+    assert.deepEqual(r, { ok: false, erro: FRASE_FORA_DO_GRUPO })
+    const [n] = await rows<{ n: number }>(tx, sql`select count(*)::int n from lojas where grupo_id = ${c.grupo}`)
+    assert.equal(n.n, 0)
+    throw new Desfazer()
+  }), Desfazer)
+})
+
+test('criar loja sem CNPJ do contrato: recusa, e nenhuma loja é gravada', async () => {
+  await assert.rejects(db.transaction(async tx => {
+    const c = await cenario(tx)
+    await tx.execute(sql`delete from lojas where id = ${c.loja}`)
+    await tx.execute(sql`update adesoes_mova set cnpj = null where id = ${c.adesao}`)
+    const r = await criarLojaDaAdesao({ adesaoId: c.adesao, nome: 'Nova', cidade: 'Cuiabá', endereco: 'Av. B', cep: '' }, tx, geoSemCoordenadas)
+    assert.deepEqual(r, { ok: false, erro: FRASE_SEM_CNPJ })
+    const [n] = await rows<{ n: number }>(tx, sql`select count(*)::int n from lojas where grupo_id = ${c.grupo}`)
+    assert.equal(n.n, 0)
     throw new Desfazer()
   }), Desfazer)
 })

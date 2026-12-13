@@ -27,6 +27,13 @@ export function unicoOuNada<T>(linhas: readonly T[]): T | null {
   return linhas.length === 1 ? linhas[0] : null
 }
 
+// Não confere Conta nem grupo: quem chama passa a lista do grupo certo.
+export function acharCnpjNaLista<T extends { cnpj: string }>(cnpjs: readonly T[], cnpj: string | null | undefined): T | null {
+  const d = somenteDigitos(cnpj ?? '')
+  if (d.length !== 14) return null
+  return cnpjs.find(c => somenteDigitos(c.cnpj) === d) ?? null
+}
+
 export type EscolhaDeCnpj<T> = { ok: true; cnpj: T } | { ok: false; motivo: 'fora' | 'varios' | 'nenhum' }
 
 // O CNPJ escolhido, ou o único do grupo. Escolha que não está no grupo é 'fora'; sem escolha, com 2 ou mais, não adivinha.
@@ -63,7 +70,6 @@ export function escolherCnpjPeloTitular<T extends { cnpj: string }>(cnpjs: reado
   if (cnpjs.length === 0) return { ok: false, motivo: 'nenhum' }
   const unico = unicoOuNada(cnpjs)
   if (unico) return { ok: true, cnpj: unico }
-  const doTitular = titular ? somenteDigitos(titular) : ''
-  const achado = doTitular ? cnpjs.find(c => somenteDigitos(c.cnpj) === doTitular) : undefined
+  const achado = acharCnpjNaLista(cnpjs, titular)
   return achado ? { ok: true, cnpj: achado } : { ok: false, motivo: 'fora' }
 }
