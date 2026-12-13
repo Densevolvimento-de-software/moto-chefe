@@ -39,8 +39,8 @@ export async function conferirMaquininhas(
   const pedidas = [...new Set(pagamentos.map(p => p.operadora).filter((o): o is string => !!o))]
     .filter(o => !jaGravadas.includes(o))
   if (pedidas.length === 0) return
-  const doGrupo = new Set((await maquininhasDaLoja(exec, lojaId)).map(m => m.operadora))
-  if (pedidas.some(o => !doGrupo.has(o))) throw new RecusaUsuario('Maquininha não encontrada')
+  const doCnpj = new Set((await maquininhasDaLoja(exec, lojaId)).map(m => m.operadora))
+  if (pedidas.some(o => !doCnpj.has(o))) throw new RecusaUsuario('Maquininha não encontrada')
 }
 
 /** Operadoras gravadas num jsonb `pagamentos` (para a exceção da edição). */

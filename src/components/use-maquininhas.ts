@@ -5,7 +5,7 @@ import { maquininhasDoRegistroAction, type RegistroComLoja } from '@/app/(dashbo
 import type { Maquininha } from '@/lib/maquininhas'
 
 /**
- * Maquininhas do grupo da loja do registro (#460). `null` enquanto carrega; sem registro, vazia.
+ * Maquininhas do CNPJ da loja do registro (#460, #633). `null` enquanto carrega; sem registro, vazia.
  */
 export function useMaquininhas(registro: RegistroComLoja | null): Maquininha[] | null {
   const chave = registro ? JSON.stringify(registro) : ''
