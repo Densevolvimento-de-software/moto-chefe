@@ -1,8 +1,9 @@
 import { redirect } from 'next/navigation'
 import { getUsuarioLogado } from '@/lib/auth'
 import { usuarioPodeAcessar } from '@/lib/navegacao-servidor'
-import { getGrupoAtivo, listarLojaIdsDoGrupoAtivo } from '@/lib/grupo'
 import { colunasDoMes, colunasEvolucao } from '@/lib/queries/dre'
+import { recorteDoGrupo } from '@/lib/queries/recorte-dre'
+import { destacarUltima, mesDoParametro } from '@/lib/dre'
 import { DreTabela } from '@/components/dre/dre-tabela'
 import { DreFiltros } from './components/dre-filtros'
 import { ExportContabil } from './components/export-contabil'
@@ -26,55 +27,57 @@ function doisMesesFechados(hoje: string) {
   return { de: desloca(2), ate: desloca(1) }
 }
 
-function mesDoParametro(valor?: string) {
-  const padrao = mesBrt()
-  const usar = valor && /^\d{4}-\d{2}$/.test(valor) ? valor : padrao
-  const [ano, mes] = usar.split('-').map(Number)
-  if (mes < 1 || mes > 12) {
-    const [a, m] = padrao.split('-').map(Number)
-    return { ano: a, mes: m, texto: padrao }
+/** Texto da visão. Com uma loja, avisa que o Geral (Empresa) só aparece em Todas as lojas. */
+function descricaoDaVisao(aba: 'lojas' | 'evolucao', ano: number, mes: number, nomeLoja: string | null) {
+  if (aba === 'lojas') {
+    return nomeLoja
+      ? `${MESES[mes - 1]} de ${ano}, só ${nomeLoja}. O Geral (Empresa) aparece em Todas as lojas.`
+      : `${MESES[mes - 1]} de ${ano}, loja a loja.`
   }
-  return { ano, mes, texto: usar }
+  return nomeLoja
+    ? `Últimos 12 meses, só ${nomeLoja}. O Geral (Empresa) aparece em Todas as lojas.`
+    : 'Últimos 12 meses, consolidado do grupo.'
 }
 
 export default async function DrePage({
   searchParams,
-}: { searchParams: Promise<{ mes?: string; aba?: string }> }) {
+}: { searchParams: Promise<{ mes?: string; aba?: string; loja?: string }> }) {
   const usuario = await getUsuarioLogado()
   if (!usuarioPodeAcessar(usuario, '/admin/dre')) redirect('/dashboard')
 
   const params = await searchParams
-  const { ano, mes, texto } = mesDoParametro(params.mes)
+  const { ano, mes, texto } = mesDoParametro(params.mes, mesBrt())
   const aba = params.aba === 'evolucao' ? 'evolucao' : 'lojas'
 
-  const grupo = await getGrupoAtivo(usuario)
-  const lojaIds = await listarLojaIdsDoGrupoAtivo(usuario)
+  const { grupo, lojas, lojaIds, lojaAtual, nomeLoja } = await recorteDoGrupo(usuario, params.loja)
+  const recorte = { grupoId: grupo.id, lojaIds, lojaId: lojaAtual, ano, mes }
 
-  const porLoja = aba === 'lojas'
-    ? await colunasDoMes({ grupoId: grupo.id, lojaIds, ano, mes })
-    : null
-  const evolucao = aba === 'evolucao'
-    ? await colunasEvolucao({ grupoId: grupo.id, lojaIds, ano, mes, meses: 12 })
-    : null
+  const porLoja = aba === 'lojas' ? await colunasDoMes(recorte) : null
+  const evolucao = aba === 'evolucao' ? await colunasEvolucao({ ...recorte, meses: 12 }) : null
 
   return (
     <div className="space-y-5">
       <div>
         <h1 className="text-2xl font-bold">DRE — {grupo.nome}</h1>
         <p className="text-muted-foreground text-sm">
-          Demonstração do resultado. {aba === 'lojas'
-            ? `${MESES[mes - 1]} de ${ano}, loja a loja.`
-            : 'Últimos 12 meses, consolidado do grupo.'}
+          Demonstração do resultado. {descricaoDaVisao(aba, ano, mes, nomeLoja)}
           {' '}O resultado operacional é o mesmo Lucro Líquido do Financeiro — aqui ele aparece aberto.
         </p>
       </div>
 
-      <DreFiltros mes={texto} aba={aba} />
+      <DreFiltros
+        mes={texto}
+        aba={aba}
+        lojas={lojas}
+        lojaAtual={lojaAtual}
+      />
 
       <div className="bg-card rounded-lg border p-4">
-        {aba === 'lojas' && porLoja && <DreTabela colunas={porLoja.colunas} />}
+        {aba === 'lojas' && porLoja && (
+          <DreTabela colunas={porLoja.colunas} destacarUltima={destacarUltima('lojas', lojaAtual)} />
+        )}
         {aba === 'evolucao' && evolucao && (
-          <DreTabela colunas={evolucao} mostrarPercentual={false} />
+          <DreTabela colunas={evolucao} mostrarPercentual={false} destacarUltima={destacarUltima('evolucao', lojaAtual)} />
         )}
       </div>
 
