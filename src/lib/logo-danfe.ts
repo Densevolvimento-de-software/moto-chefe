@@ -78,6 +78,8 @@ type Montada = { ok: true; png: Buffer; kb: number; cfg: ConfigNotaGateway; cnpj
 /**
  * Permissão e Conta primeiro: só depois a NG é consultada. A imagem leva os dados do
  * cadastro da NG, que é o emitente da nota, e o CNPJ de lá precisa ser o do CNPJ escolhido.
+ * O id do CNPJ só chega a `deps.configNg` depois de `cnpjDoGrupoEscolhido`, que filtra pela Conta,
+ * porque `configNotaGatewayDoCnpj` não confere a Conta (`src/lib/notagateway/client.ts:45-48`).
  */
 async function montar(usuario: UsuarioLogo, grupoId: string, cnpjGrupoId: string | undefined, arquivo: Buffer, site: string, deps: DependenciasLogo, exec: Executor): Promise<Montada> {
   if (!PAPEIS.includes(usuario.papel)) return { ok: false, erro: 'Acesso restrito a Admin Geral e Sócio' }
