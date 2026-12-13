@@ -105,6 +105,8 @@ test('grupo de entrada em outra Conta nunca emite: volta ao grupo da loja (A×B)
     const a = await semearConta(tx, 'A', true)
     const b = await semearConta(tx, 'B', true)
     // Moto que entrou na Conta A e está numa loja da Conta B (ex.: grupo movido de Conta).
+    // Com razão no CNPJ de A: se o emissor de B vazasse o CNPJ de A, a razão aparecia.
+    await linhas(tx, sql`update cnpjs_grupo set razao_social = 'Razão Alheia do CNPJ de A' where id = ${a.g1.cnpjId}`)
     const m = await moto(tx, a.g1.lojaId, b.g1.lojaId)
     const e = await mod.grupoEmissorDaVenda(m, b.g1.lojaId, tx)
     assert.equal(e?.grupoId, b.g1.grupoId)
