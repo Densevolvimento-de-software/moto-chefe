@@ -814,29 +814,19 @@ async function buscarLancamentosCartao(url: string, sessionId: string, accountId
 export async function buscarFaturasCartao(grupo: { id: string; cnpj: string }): Promise<ResultadoCartoes> {
   try {
     const { url } = await credencialMcpPeloGrupoId(grupo.id)
-    const sessao = await abrirSessaoMcp(url)
-    if (!sessao.ok) return sessao
-    const sessionId = sessao.sessionId
-
-    const contas = payloadDe(await listarContasMcp(url, sessionId, 'BANK')) as { results?: { item_id: string; taxNumber: string }[] } | null
-    if (!contas) return { ok: false, erro: 'Não foi possível identificar as conexões do grupo' }
+    const lista = await listarContasDaUrl(url, ['BANK', 'CREDIT'])
+    if (!lista.ok) {
+      if (lista.motivo === 'sessao') return { ok: false, erro: lista.erro }
+      return { ok: false, erro: lista.tipo === 'BANK' ? 'Não foi possível identificar as conexões do grupo' : 'Erro ao buscar os cartões no mcp.ai' }
+    }
+    const { sessionId } = lista
 
     const cnpjPorItem = new Map<string, string>()
-    for (const c of contas.results ?? []) {
-      if (c.item_id && c.taxNumber) cnpjPorItem.set(c.item_id, c.taxNumber)
+    for (const c of lista.contas) {
+      if (c.tipo === 'BANK' && c.item_id && c.taxNumber) cnpjPorItem.set(c.item_id, c.taxNumber)
     }
 
-    const cartoesBrutos = payloadDe(await listarContasMcp(url, sessionId, 'CREDIT')) as { results?: Array<{
-      account_id: string
-      bank: string
-      name: string
-      number: string
-      item_id: string
-      creditData?: { creditLimit?: string | null; usedAmount?: string | null }
-    }> } | null
-    if (!cartoesBrutos) return { ok: false, erro: 'Erro ao buscar os cartões no mcp.ai' }
-
-    const doGrupo = (cartoesBrutos.results ?? []).filter(c => mesmoCnpj(cnpjPorItem.get(c.item_id), grupo.cnpj))
+    const doGrupo = lista.contas.filter(c => c.tipo === 'CREDIT' && mesmoCnpj(cnpjPorItem.get(c.item_id ?? ''), grupo.cnpj))
 
     // Um cartão de cada vez, e NÃO em Promise.all.
     //
@@ -853,16 +843,17 @@ export async function buscarFaturasCartao(grupo: { id: string; cnpj: string }): 
         method: 'tools/call',
         params: {
           name: 'openfinance_list_credit_card_bills',
-          arguments: { account_id: c.account_id, include_open_bill: true, page_size: 12 },
+          arguments: { account_id: c.id, include_open_bill: true, page_size: 12 },
         },
       })) as { results?: FaturaBruta[] } | null
-      const lancamentos = await buscarLancamentosCartao(url, sessionId, c.account_id)
+      const lancamentos = await buscarLancamentosCartao(url, sessionId, c.id)
 
       const numero = (v: string | null | undefined) => (v == null || v === '' ? null : Number(v))
+      // Sem `??`: a tela mostra o valor como veio (ausente aparece como texto), como sempre foi.
       cartoes.push({
-        accountId: c.account_id,
-        banco: c.bank,
-        nome: c.name,
+        accountId: c.id,
+        banco: c.bank as string,
+        nome: c.name as string,
         final: c.number,
         limite: numero(c.creditData?.creditLimit),
         usado: numero(c.creditData?.usedAmount),
