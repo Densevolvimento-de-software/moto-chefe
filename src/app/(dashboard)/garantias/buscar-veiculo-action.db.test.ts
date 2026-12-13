@@ -1,6 +1,6 @@
 // Teste de banco: Postgres descartável. Garantia (#630): a moto de garantia grava o CNPJ de entrada da loja
 // que a recebe, sem perguntar comprador. Loja CD (sem CNPJ) segue pelo gatilho, como antes. A action é chamada
-// direto, como faria quem abre o DevTools; sessão e next/cache são a fronteira de fora (mockados).
+// direto, como faria quem abre o DevTools; a sessão é a fronteira de fora (mockada).
 import { after, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
@@ -21,7 +21,6 @@ let db: Db['db']
 let garantia: typeof import('./buscar-veiculo-action')
 const mocks = [
   mock.module('@/lib/auth', { namedExports: { getUsuarioLogado: async () => usuarioDaSessao } }),
-  mock.module('next/cache', { namedExports: { revalidatePath: () => {} } }),
 ]
 
 const CNPJ_UM = cnpjDeTeste()
