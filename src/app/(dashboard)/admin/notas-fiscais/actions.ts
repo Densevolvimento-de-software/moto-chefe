@@ -5,7 +5,7 @@ import { salvarRegraFiscal, type RegraPayload } from '@/lib/notagateway/regra-fi
 import { revalidatePath } from 'next/cache'
 import { clienteSupabaseAdmin } from '@/lib/supabase/admin'
 import { caminhoLogoDanfe, enviarLogoDanfe, previaLogoDanfe, type DependenciasLogo, type ResultadoLogo } from '@/lib/logo-danfe'
-import { cnpjDaEmpresaNaNg, configNotaGatewayDoCnpj, dadosDaEmpresaNaNg } from '@/lib/notagateway/client'
+import { cadastroDaEmpresaNaNg, configNotaGatewayDoCnpj, dadosDaEmpresaNaNg } from '@/lib/notagateway/client'
 import { vincularLogoNaNg } from '@/lib/notagateway/logo-ng'
 
 /**
@@ -17,15 +17,15 @@ import { vincularLogoNaNg } from '@/lib/notagateway/logo-ng'
 export type { CredencialPayload }
 
 /** Grava a credencial da Nota Gateway do grupo: só o admin_geral (#446). */
-export async function salvarCredencialAction(data: CredencialPayload): Promise<{ ok: true } | { ok: false; erro: string }> {
-  const r = await salvarCredencial(await getUsuarioLogado(), data, { cnpjDaEmpresaNaNg })
+export async function salvarCredencialAction(data: CredencialPayload): Promise<{ ok: true; aviso?: string } | { ok: false; erro: string }> {
+  const r = await salvarCredencial(await getUsuarioLogado(), data, { cadastroDaEmpresaNaNg })
   if (r.ok) revalidatePath('/admin/notas-fiscais')
   return r
 }
 
 /** Grava a regra de saída do CNPJ escolhido do grupo (ou do único): só sócio e admin_geral, conferido no helper. */
-export async function salvarRegraAction(data: RegraPayload): Promise<{ ok: true } | { ok: false; erro: string }> {
-  const r = await salvarRegraFiscal(await getUsuarioLogado(), data)
+export async function salvarRegraAction(data: RegraPayload): Promise<{ ok: true; aviso?: string } | { ok: false; erro: string }> {
+  const r = await salvarRegraFiscal(await getUsuarioLogado(), data, { cadastroDaEmpresaNaNg })
   if (r.ok) revalidatePath('/admin/notas-fiscais')
   return r
 }
