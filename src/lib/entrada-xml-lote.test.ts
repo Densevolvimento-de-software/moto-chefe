@@ -134,7 +134,7 @@ test('aplicar com compra de outro CNPJ (#731): só passa o CNPJ aceito pela flag
   assert.match(recusaPorCnpjComprador(compradores(ACEITO, ''), DO_GRUPO, ACEITO) ?? '', /TESTECNPJ0000001 \(comprador sem CNPJ\)/, 'nota sem CNPJ no destinatário recusa')
 })
 
-test('grupo com 2 CNPJs: a flag --aceito-cnpj-de-outro-grupo não vale e recusa antes de gravar, mesmo com compra só do grupo (#630, D1 (c))', () => {
+test('grupo com 2 CNPJs: a flag --aceito-cnpj-de-outro-grupo não vale: a função devolve a recusa, mesmo com compra só do grupo (#630)', () => {
   const compradores = (...cnpjs: string[]) => ({ compradores: cnpjs.map((cnpj, i) => ({ chassi: `TESTECNPJ000000${i}`, cnpj })) })
   const DOIS = [{ id: 'g1', cnpj: '33333333000191' }, { id: 'g2', cnpj: '44444444000191' }]
   const FRASE = 'Grupo com 2 ou mais CNPJs: a exceção --aceito-cnpj-de-outro-grupo não vale. Dê a entrada no grupo que comprou e transfira a moto.'

@@ -218,7 +218,7 @@ test('venda vigente em outra NF de saída: recusa e a moto não muda', () => emT
   assert.deepEqual(await estadoDaMoto(tx, motoId), antes)
 }))
 
-test('NF destinada a outro CNPJ, que não é o da loja: recusa e a moto não muda', () => emTransacaoDesfeita(async tx => {
+test('NF destinada a CNPJ de outra Conta: recusa e a moto não muda', () => emTransacaoDesfeita(async tx => {
   const c = await cenario(tx, 'EMOV5')
   const chassi = 'EMOVCHASSI0005'
   const motoId = await c.moto(chassi, c.origem.lojaId, '596', 'caixa', 'disponivel')
