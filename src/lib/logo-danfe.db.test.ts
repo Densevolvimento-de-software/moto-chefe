@@ -334,7 +334,7 @@ async function configNoCnpj(tx: Tx, grupoId: string, cnpjId: string, empresa: st
   await tx.execute(sql`update notagateway_config set cnpj_grupo_id = ${cnpjId}, empresa_id = ${empresa} where grupo_id = ${grupoId}`)
 }
 
-const FRASE_CNPJ_NAO_ENCONTRADO = { ok: false, erro: 'CNPJ não encontrado neste grupo.' }
+const RECUSA_CNPJ_NAO_ENCONTRADO = { ok: false, erro: 'CNPJ não encontrado neste grupo.' }
 
 test('grupo com 2 CNPJs: a logo vai para a empresa da config do CNPJ escolhido e grava o registro nessa linha', async () => {
   await assert.rejects(db.transaction(async tx => {
@@ -373,9 +373,9 @@ test('CNPJ de outra Conta ou de outro grupo da mesma Conta recebe a frase de CNP
     const cnpjOutroGrupoDaA = await cnpjIdDoGrupo(tx, outroGrupoDaA)
     const cnpjDaContaB = await cnpjIdDoGrupo(tx, c.grupoB)
     const d = dependencias(tx)
-    assert.deepEqual(await enviarLogoDanfe(c.socioA, c.grupoA, cnpjDaContaB, png, '', d.deps, tx), FRASE_CNPJ_NAO_ENCONTRADO)
+    assert.deepEqual(await enviarLogoDanfe(c.socioA, c.grupoA, cnpjDaContaB, png, '', d.deps, tx), RECUSA_CNPJ_NAO_ENCONTRADO)
     const adminRede = { id: c.socioA.id, papel: 'admin_socio', contaId: c.socioA.contaId, grupoLiberado: c.grupoA }
-    assert.deepEqual(await enviarLogoDanfe(adminRede, c.grupoA, cnpjOutroGrupoDaA, png, '', d.deps, tx), FRASE_CNPJ_NAO_ENCONTRADO)
+    assert.deepEqual(await enviarLogoDanfe(adminRede, c.grupoA, cnpjOutroGrupoDaA, png, '', d.deps, tx), RECUSA_CNPJ_NAO_ENCONTRADO)
     assert.deepEqual(d.ng, [])
     assert.deepEqual(d.consultas, [])
     assert.equal((await registroDoGrupo(tx, c.grupoA)).logo_enviada_em, null)
@@ -387,8 +387,8 @@ test('id de CNPJ inexistente ou que não é uuid recebe a mesma frase de CNPJ n�
   await assert.rejects(db.transaction(async tx => {
     const c = await cenario(tx)
     const d = dependencias(tx)
-    assert.deepEqual(await enviarLogoDanfe(c.socioA, c.grupoA, randomUUID(), png, '', d.deps, tx), FRASE_CNPJ_NAO_ENCONTRADO)
-    assert.deepEqual(await enviarLogoDanfe(c.socioA, c.grupoA, 'nao-e-uuid', png, '', d.deps, tx), FRASE_CNPJ_NAO_ENCONTRADO)
+    assert.deepEqual(await enviarLogoDanfe(c.socioA, c.grupoA, randomUUID(), png, '', d.deps, tx), RECUSA_CNPJ_NAO_ENCONTRADO)
+    assert.deepEqual(await enviarLogoDanfe(c.socioA, c.grupoA, 'nao-e-uuid', png, '', d.deps, tx), RECUSA_CNPJ_NAO_ENCONTRADO)
     assert.deepEqual(d.ng, [])
     throw new Desfazer()
   }), Desfazer)
