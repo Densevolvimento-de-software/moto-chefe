@@ -24,7 +24,7 @@ Resumo das fontes oficiais para regras de certificado matriz/filial. Para decis�
 ## Onde vive no MOVA
 
 - `src/lib/sefaz/certificado.ts`: lê titular/CNPJ do A1 e salva uma cópia cifrada na linha do CNPJ para o qual o A1 serve (o grupo guarda um A1 só, até o PR18 do #628).
-- `src/lib/certificado-grupo.ts`: regra pura de raiz igual + certificado titular em algum grupo da mesma Conta.
+- `src/lib/certificado-grupo.ts`: regra pura de raiz igual à do CNPJ alvo + titular entre os CNPJs da mesma Conta.
 - `src/lib/certificado-conta.ts`: lista os CNPJs da Conta; o titular vale para o CNPJ alvo só se for CNPJ da Conta com a mesma raiz.
 - `src/lib/sefaz/distribuicao.ts`: monta `distDFeInt` com CNPJ interessado e transmite com A1.
 - `src/lib/sefaz/sincronizar.ts`: obtém o CNPJ consultado do grupo e grava os documentos no grupo da consulta.
