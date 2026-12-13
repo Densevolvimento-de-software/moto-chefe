@@ -273,7 +273,7 @@ test('checklist: o A1, a Nota Gateway e a regra do 1º CNPJ não contam para a a
   }), Desfazer)
 })
 
-test('checklist: A1 vencido aparece como vencido, não como feito', async () => {
+test('checklist: A1 vencido volta no resumo como não válido', async () => {
   await assert.rejects(db.transaction(async tx => {
     const c = await cenario(tx)
     await a1NoCnpj(tx, c.grupo, await cnpjIdDoGrupo(tx, c.grupo), CNPJ, false)
@@ -283,7 +283,7 @@ test('checklist: A1 vencido aparece como vencido, não como feito', async () => 
   }), Desfazer)
 })
 
-test('checklist: Nota Gateway sem empresa não conta como feita', async () => {
+test('checklist: Nota Gateway sem empresa volta no resumo em falta', async () => {
   await assert.rejects(db.transaction(async tx => {
     const c = await cenario(tx)
     await ngNoCnpj(tx, c.grupo, await cnpjIdDoGrupo(tx, c.grupo), null)
@@ -293,7 +293,7 @@ test('checklist: Nota Gateway sem empresa não conta como feita', async () => {
   }), Desfazer)
 })
 
-test('checklist: com A1 válido, Nota Gateway com empresa e regra, os três aparecem', async () => {
+test('checklist: com A1 válido, Nota Gateway com empresa e regra, o resumo traz os três prontos', async () => {
   await assert.rejects(db.transaction(async tx => {
     const c = await cenario(tx)
     const id = await cnpjIdDoGrupo(tx, c.grupo)
@@ -302,6 +302,7 @@ test('checklist: com A1 válido, Nota Gateway com empresa e regra, os três apar
     await regraNoCnpj(tx, c.grupo, id)
     const d = await dadosDaAtivacao(c.adesao, tx)
     assert.equal(d?.resumo.certificado?.titular, 'EMPRESA TESTE')
+    assert.equal(d?.resumo.certificado?.valido, true)
     assert.equal(d?.resumo.notaGateway, true)
     assert.equal(d?.resumo.regraFiscal, true)
     throw new Desfazer()
