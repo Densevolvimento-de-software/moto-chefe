@@ -597,7 +597,7 @@ const campoDoCnpj = () => {
 test('grupo de 1 CNPJ: a planilha vinda do XML não mostra o campo nem o aviso, e o registro não leva o comprador', async () => {
   await montar([], UM_CNPJ)
   await carregarXml(notaXml('555', ['TESTE0000GG000010']), 1)
-  assert.equal(campoDoCnpj(), null)
+  assert.ok(!campoDoCnpj(), 'sem campo')
   assert.doesNotMatch(textoDaTela(), /No XML, o comprador/)
   await escolherLoja()
   await clicar(botao('Registrar entrada'))
@@ -609,7 +609,7 @@ test('grupo de 1 CNPJ: a planilha vinda do XML não mostra o campo nem o aviso, 
 test('grupo de 1 CNPJ: a entrada manual não mostra o campo e o registro não leva o comprador', async () => {
   await montar([], UM_CNPJ)
   await clicar(botao('Entrada Manual'))
-  assert.equal(campoDoCnpj(), null)
+  assert.ok(!campoDoCnpj(), 'sem campo')
   const campo = (seletor: string) => document.querySelector<HTMLInputElement>(seletor)
   await preencher(campo('input[placeholder="Ex: 12345"]'), '1010')
   await escolherLoja()
@@ -667,7 +667,7 @@ test('escolher um CNPJ depois do erro apaga o erro', async () => {
   await clicar(botao('Registrar entrada'))
   assert.ok(erroDoCnpj(), 'o erro apareceu antes da escolha')
   await preencher(campoDoCnpj(), 'cn2')
-  assert.equal(erroDoCnpj(), null)
+  assert.ok(!erroDoCnpj(), 'o erro some ao escolher')
   assert.equal(campoDoCnpj()?.getAttribute('aria-invalid'), 'false')
 })
 
@@ -693,4 +693,31 @@ test('2 CNPJs, nota com peças: a moto de planilha leva o id do CNPJ escolhido n
   await esperar(() => enviados.length === 1)
   assert.equal(enviados[0].action, 'nota')
   assert.equal(enviados[0].dados.cnpjComprador, 'cn1')
+})
+
+const NOTA_CNPJ_XML = 'No XML, o comprador é o destinatário de cada nota: não precisa escolher.'
+
+test('2 CNPJs, lista só de XML: o aviso fica no lugar do campo e o registro não leva o comprador escolhido antes', async () => {
+  await montar([], DOIS_CNPJS)
+  await preencher(campoDoCnpj(), 'cn2')
+  await carregarXml(notaXml('555', ['TESTE0000GG000010']), 1)
+  assert.ok(!campoDoCnpj(), 'sem campo quando a lista é só de XML')
+  assert.ok(textoDaTela().includes(NOTA_CNPJ_XML), 'o aviso aparece no lugar do campo')
+  await escolherLoja()
+  await clicar(botao('Registrar entrada'))
+  await esperar(() => enviados.length === 1)
+  assert.equal(enviados[0].action, 'lote')
+  assert.equal('cnpjComprador' in enviados[0].dados, false)
+})
+
+test('2 CNPJs, nota com peças só de XML: o registro da nota não leva o comprador escolhido antes', async () => {
+  await montar([], DOIS_CNPJS)
+  await preencher(campoDoCnpj(), 'cn2')
+  await carregarXml(notaXml('444', ['TESTE0000GG000003'], true), 1)
+  await escolherLoja()
+  await esperar(() => botao('Registrar entrada')?.textContent?.trim() === 'Registrar entrada (1 moto e 1 peça)')
+  await clicar(botao('Registrar entrada'))
+  await esperar(() => enviados.length === 1)
+  assert.equal(enviados[0].action, 'nota')
+  assert.equal('cnpjComprador' in enviados[0].dados, false)
 })

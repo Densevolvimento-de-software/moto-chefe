@@ -13,7 +13,7 @@ import { ConferenciaPecas } from './conferencia-pecas'
 import { PecasPorPlanilha } from './pecas-por-planilha'
 import { MotosImportadas } from './motos-importadas'
 import { StatusNaEntradaCampo } from './status-na-entrada'
-import { CnpjCompradorCampo, AJUDA_CNPJ_COMPRADOR_PLANILHA, type CnpjComprador } from './cnpj-comprador-campo'
+import { CnpjCompradorCampo, AJUDA_CNPJ_COMPRADOR_PLANILHA, AVISO_CNPJ_COMPRADOR_XML, type CnpjComprador } from './cnpj-comprador-campo'
 import { grupoTemVariosCnpjs } from '@/lib/grupo-cnpj'
 import { temMotoSemXml } from '@/lib/entrada-destinatario'
 import type { StatusNaEntrada } from '@/lib/entrada-motos-regras'
@@ -53,8 +53,12 @@ export function EntradaForm({ modelos, lojas, cnpjs, apelidos = [] }: { modelos:
   const [listaEsvaziada, setListaEsvaziada] = useState(false)
   // De onde vieram as motos da lista: o contador aparece no quadro que as carregou.
   const [origemDasLinhas, setOrigemDasLinhas] = useState<'xml' | 'planilha'>('xml')
-  // Tem moto de planilha ou manual no envio: aí o comprador é obrigatório (mesma regra do servidor).
-  const exigeCnpjComprador = pedeCnpjComprador && temMotoSemXml(linhasPlanilha.map(moto => ({ moto })))
+  // Moto de planilha ou manual no envio: aí o comprador é obrigatório (mesma função do servidor).
+  const temMotoDePlanilha = temMotoSemXml(linhasPlanilha.map(moto => ({ moto })))
+  const exigeCnpjComprador = pedeCnpjComprador && temMotoDePlanilha
+  // Lista vazia ou com moto de planilha: o campo. Só de XML: o aviso, no lugar dele.
+  const campoPlanilhaVisivel = pedeCnpjComprador && (linhasPlanilha.length === 0 || temMotoDePlanilha)
+  const avisoXmlPlanilha = pedeCnpjComprador && linhasPlanilha.length > 0 && !temMotoDePlanilha
 
   // Peças da nota (#427): uma nota com peças por vez, conferida contra o catálogo
   // da Conta da loja de destino.
@@ -471,7 +475,7 @@ export function EntradaForm({ modelos, lojas, cnpjs, apelidos = [] }: { modelos:
           fiscais: fichasDoEnvio(linhasPlanilha),
           pecas: paraGravacao(linhasPecas),
           statusNaEntrada,
-          ...(pedeCnpjComprador && cnpjComprador ? { cnpjComprador } : {}),
+          ...(campoPlanilhaVisivel && cnpjComprador ? { cnpjComprador } : {}),
         })
         if (result.error) {
           toast.error(result.error, { duration: Infinity, closeButton: true })
@@ -505,7 +509,7 @@ export function EntradaForm({ modelos, lojas, cnpjs, apelidos = [] }: { modelos:
         })),
         fiscais: fichasDoEnvio(linhasPlanilha),
         statusNaEntrada,
-        ...(pedeCnpjComprador && cnpjComprador ? { cnpjComprador } : {}),
+        ...(campoPlanilhaVisivel && cnpjComprador ? { cnpjComprador } : {}),
       })
 
       if (result.error) {
@@ -575,7 +579,7 @@ export function EntradaForm({ modelos, lojas, cnpjs, apelidos = [] }: { modelos:
               </select>
             </div>
 
-            {pedeCnpjComprador && (
+            {campoPlanilhaVisivel && (
               <CnpjCompradorCampo
                 cnpjs={cnpjs}
                 valor={cnpjComprador}
@@ -584,6 +588,7 @@ export function EntradaForm({ modelos, lojas, cnpjs, apelidos = [] }: { modelos:
                 erro={erroCnpjComprador}
               />
             )}
+            {avisoXmlPlanilha && <p className="text-xs text-muted-foreground">{AVISO_CNPJ_COMPRADOR_XML}</p>}
 
             <StatusNaEntradaCampo valor={statusNaEntrada} onChange={setStatusNaEntrada} travado={loading} />
 

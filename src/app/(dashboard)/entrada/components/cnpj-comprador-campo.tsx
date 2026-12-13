@@ -8,6 +8,8 @@ export type CnpjComprador = { id: string; cnpj: string; razaoSocial: string | nu
 // Textos do protótipo aprovado (variante A, `esteira/prototipos/entrada-cnpj-comprador-630`).
 export const AJUDA_CNPJ_COMPRADOR_PLANILHA = 'A empresa do grupo que comprou estas motos, a mesma da NF de entrada. A NF de venda sai por ela. Vale para a planilha inteira: motos de outro comprador vão numa planilha à parte.'
 export const AJUDA_CNPJ_COMPRADOR_MANUAL = 'A empresa do grupo que comprou estas motos, a mesma da NF de entrada. A NF de venda sai por ela.'
+// Na lista só de XML o comprador é o destinatário da nota: o campo dá lugar a este aviso.
+export const AVISO_CNPJ_COMPRADOR_XML = 'No XML, o comprador é o destinatário de cada nota: não precisa escolher.'
 
 function rotuloDoCnpj({ cnpj, razaoSocial }: CnpjComprador) {
   const documento = formatarCpfCnpj(cnpj)
