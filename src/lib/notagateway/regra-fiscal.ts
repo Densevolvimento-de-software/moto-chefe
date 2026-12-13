@@ -5,12 +5,14 @@ import { cnpjDoGrupoEscolhido, podeUsuarioVerGrupo } from '@/lib/grupo'
 import { FRASE_CNPJ_NAO_ENCONTRADO } from '@/lib/grupo-cnpj'
 import { ehUuid } from '@/lib/uuid'
 import { podeConfigurarFiscal } from '@/app/(dashboard)/vendas/papeis-nf-saida'
-import type { CadastroDaEmpresaNg, ConfigNotaGateway } from './client'
+import { configNotaGatewayDoCnpj, type CadastroDaEmpresaNg, type ConfigNotaGateway } from './client'
+import { avisoDoRegime } from './avisos-cadastro'
 
 /**
  * Regra de saída de cada CNPJ do grupo: o que a NOSSA nota leva e não vem do XML de entrada. A do Sul de Minas
  * nasceu das ~200 notas já aceitas pela SEFAZ; a de um lojista novo começa vazia e quem preenche é o
- * contador dele.
+ * contador dele. Depois de gravar, o aviso de regime compara o ICMS da regra com o optanteSimplesNacional
+ * da NG (só com credencial no CNPJ). É aviso: não impede a gravação.
  */
 
 type Executor = Pick<typeof db, 'select' | 'insert'>
@@ -54,7 +56,7 @@ export async function salvarRegraFiscal(
   data: RegraPayload,
   deps: DependenciasRegra,
   exec: Executor = db,
-): Promise<{ ok: true } | { ok: false; erro: string }> {
+): Promise<{ ok: true; aviso?: string } | { ok: false; erro: string }> {
   if (!podeConfigurarFiscal(usuario.papel)) return { ok: false, erro: 'Acesso restrito a Admin Geral e Sócio' }
   // Id que não é uuid só chega forjado: a mesma frase do grupo de outra Conta, sem ir ao banco (molde de credencial.ts).
   const [g] = ehUuid(data.grupoId)
@@ -111,5 +113,18 @@ export async function salvarRegraFiscal(
       setWhere: or(isNull(regrasFiscaisSaida.cnpjGrupoId), eq(regrasFiscaisSaida.cnpjGrupoId, alvo.id)),
     })
     .returning({ grupoId: regrasFiscaisSaida.grupoId })
-  return gravada.length ? { ok: true } : { ok: false, erro: FRASE_REGRA_JA_TEM_OUTRO_CNPJ }
+  if (!gravada.length) return { ok: false, erro: FRASE_REGRA_JA_TEM_OUTRO_CNPJ }
+
+  // Depois de gravar: a NG lenta, fora ou sem credencial não segura nem derruba a regra.
+  let aviso: string | null = null
+  try {
+    const cfg = await configNotaGatewayDoCnpj(alvo.id, exec)
+    if (cfg) {
+      const cadastro = await deps.cadastroDaEmpresaNaNg(cfg)
+      aviso = avisoDoRegime({ optanteSimplesNacional: cadastro.optanteSimplesNacional, cstIcmsInterno: valores.cstIcmsInterno, cstIcmsInterestadual: valores.cstIcmsInterestadual })
+    }
+  } catch (e) {
+    console.error('[regra-fiscal-ng] Consultar Empresa falhou:', e instanceof Error ? e.name : 'erro desconhecido')
+  }
+  return aviso ? { ok: true, aviso } : { ok: true }
 }

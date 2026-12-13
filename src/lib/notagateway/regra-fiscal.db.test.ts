@@ -8,6 +8,7 @@ import { cnpjDeTeste, cnpjIdDoGrupo, semearContaBase, semearSegundoCnpj } from '
 import { FRASE_CNPJ_NAO_ENCONTRADO } from '@/lib/grupo-cnpj'
 import type { RegraPayload } from '@/lib/notagateway/regra-fiscal'
 import { ngFalsa } from '@/test/ng-falsa'
+import { FRASE_REGIME_NORMAL, FRASE_REGIME_SIMPLES } from '@/lib/notagateway/avisos-cadastro'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -15,6 +16,8 @@ if (!['localhost', '127.0.0.1'].includes(new URL(url).hostname)) {
   throw new Error('TEST_DATABASE_URL precisa ser loopback (Postgres descartável)')
 }
 process.env.DATABASE_URL = url
+// Token da Nota Gateway vem da variável (#628 PR3); valor de teste, nunca o real. `=`, não `??=`: o shell pode trazer o real.
+process.env.NOTAGATEWAY_TOKEN = 'token-de-teste-nao-real'
 
 type Db = typeof import('@/lib/db')
 let db: Db['db']
@@ -44,6 +47,12 @@ async function emTransacaoDesfeita(fn: (tx: Tx) => Promise<void>) {
 
 const admin = { papel: 'admin_geral', lojaId: null, contaId: null }
 const semNg = ngFalsa({}).deps
+const EMPRESA_NG = '11111111-2222-4333-8444-555555555555'
+
+/** Credencial gravada no CNPJ com a empresa conferida, como o salvar da credencial deixa. */
+async function gravarCredencial(tx: Tx, grupoId: string, cnpjGrupoId: string) {
+  await tx.execute(sql`insert into notagateway_config (grupo_id, cnpj_grupo_id, empresa_id, ambiente) values (${grupoId}, ${cnpjGrupoId}, ${EMPRESA_NG}, 'Producao')`)
+}
 
 function regraDe(grupoId: string, extra: Partial<RegraPayload> = {}): RegraPayload {
   return {
@@ -239,5 +248,41 @@ test('aux_adm: recusa com a frase de papel e não grava', async () => {
     const r = await mod.salvarRegraFiscal(auxAdm, regraDe(base.grupoId), semNg, tx)
     assert.deepEqual(r, { ok: false, erro: 'Acesso restrito a Admin Geral e Sócio' })
     assert.equal(await contarRegras(tx, base.grupoId), 0)
+  })
+})
+
+test('regra com CST de 2 dígitos e a NG dizendo Simples Nacional: grava e devolve o aviso do regime', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const base = await semearContaBase(tx, { prefixo: 'RFISC7', nome: 'Simples', cnpj: cnpjDeTeste() })
+    const cnpjA = await cnpjIdDoGrupo(tx, base.grupoId)
+    await gravarCredencial(tx, base.grupoId, cnpjA)
+    const ng = ngFalsa({ [EMPRESA_NG]: { cnpj: '49366097000140', optanteSimplesNacional: true } })
+    const r = await mod.salvarRegraFiscal(admin, regraDe(base.grupoId), ng.deps, tx)
+    assert.deepEqual(r, { ok: true, aviso: FRASE_REGIME_SIMPLES })
+  })
+})
+
+test('admin_socio do próprio grupo com regime divergente: grava e devolve o aviso do regime', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const base = await semearContaBase(tx, { prefixo: 'RFISC7', nome: 'SocioAviso', cnpj: cnpjDeTeste() })
+    const cnpjA = await cnpjIdDoGrupo(tx, base.grupoId)
+    await gravarCredencial(tx, base.grupoId, cnpjA)
+    const ng = ngFalsa({ [EMPRESA_NG]: { cnpj: '49366097000140', optanteSimplesNacional: false } })
+    const socio = { papel: 'admin_socio', lojaId: base.lojaId, contaId: base.contaId }
+    const r = await mod.salvarRegraFiscal(socio, regraDe(base.grupoId, { cstIcmsInterno: '500', cstIcmsInterestadual: '500' }), ng.deps, tx)
+    assert.deepEqual(r, { ok: true, aviso: FRASE_REGIME_NORMAL })
+  })
+})
+
+test('regra com aviso de regime: a linha é gravada com os valores novos e a resposta traz o aviso', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const base = await semearContaBase(tx, { prefixo: 'RFISC7', nome: 'Gravada', cnpj: cnpjDeTeste() })
+    const cnpjA = await cnpjIdDoGrupo(tx, base.grupoId)
+    await gravarCredencial(tx, base.grupoId, cnpjA)
+    await gravarLinha(tx, base.grupoId, cnpjA, 'Venda antiga')
+    const ng = ngFalsa({ [EMPRESA_NG]: { cnpj: '49366097000140', optanteSimplesNacional: true } })
+    const r = await mod.salvarRegraFiscal(admin, regraDe(base.grupoId, { naturezaOperacao: 'Venda nova' }), ng.deps, tx)
+    assert.deepEqual(r, { ok: true, aviso: FRASE_REGIME_SIMPLES })
+    assert.deepEqual(await linhaDaRegra(tx, base.grupoId), { cnpj_grupo_id: cnpjA, natureza_operacao: 'Venda nova' })
   })
 })
