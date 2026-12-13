@@ -1308,7 +1308,7 @@ export const openFinanceContas = pgTable('open_finance_contas', {
   respondidoPor:    uuid('respondido_por').references(() => usuarios.id, { onDelete: 'set null' }),
   criadoEm:         timestamp('criado_em', { withTimezone: true }).notNull().defaultNow(),
 }, t => [
-  foreignKey({ name: 'open_finance_contas_grupo_conta_fkey', columns: [t.grupoId, t.contaId], foreignColumns: [grupos.id, grupos.contaId] }).onDelete('cascade'),
+  foreignKey({ name: 'open_finance_contas_grupo_conta_fkey', columns: [t.grupoId, t.contaId], foreignColumns: [grupos.id, grupos.contaId] }).onUpdate('cascade').onDelete('cascade'),
   unique('open_finance_contas_grupo_conta_mcpai_key').on(t.grupoId, t.contaMcpai),
   uniqueIndex('open_finance_contas_conta_mcpai_despesa_key').on(t.contaMcpai).where(sql`despesa and not legado_dois_grupos`),
   uniqueIndex('open_finance_contas_conta_mcpai_pix_key').on(t.contaMcpai).where(sql`pix and not legado_dois_grupos`),

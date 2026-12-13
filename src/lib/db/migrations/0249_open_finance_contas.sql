@@ -9,8 +9,8 @@
 alter table grupos add constraint grupos_id_conta_id_key unique (id, conta_id);
 
 -- on delete cascade, como cnpjs_grupo (0227): grupo apagado leva as respostas, e as contas dele deixam de travar
--- as outras linhas. Atualização de grupos.conta_id (mover grupo entre Contas, #554) é recusada enquanto houver linha:
--- sem on update, o banco não muda a Conta das linhas sozinho.
+-- as outras linhas. on update cascade: mover o grupo para outra Conta (#554) leva as linhas junto, na mesma transação,
+-- porque as contas são do grupo, como o PIX e as despesas dele.
 create table open_finance_contas (
   id                 uuid primary key default gen_random_uuid(),
   conta_id           uuid not null references contas(id),
@@ -30,7 +30,7 @@ create table open_finance_contas (
   respondido_em      timestamptz,
   respondido_por     uuid references usuarios(id) on delete set null,
   criado_em          timestamptz not null default now(),
-  constraint open_finance_contas_grupo_conta_fkey foreign key (grupo_id, conta_id) references grupos (id, conta_id) on delete cascade,
+  constraint open_finance_contas_grupo_conta_fkey foreign key (grupo_id, conta_id) references grupos (id, conta_id) on update cascade on delete cascade,
   constraint open_finance_contas_grupo_conta_mcpai_key unique (grupo_id, conta_mcpai),
   constraint open_finance_contas_conta_mcpai_nao_vazio check (btrim(conta_mcpai) <> ''),
   constraint open_finance_contas_tipo_check check (tipo in ('corrente', 'poupanca', 'cartao')),
