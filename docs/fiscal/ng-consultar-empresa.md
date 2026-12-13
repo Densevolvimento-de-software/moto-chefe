@@ -29,6 +29,7 @@ Resumo escrito à mão para conferir o CNPJ da empresa e ler a situação e o re
 - O que cada `status` permite: nem se ele bloqueia a emissão.
 - Quais são "os dados necessários" de `dadosObrigatoriosPreenchidos`.
 - Se os 3 campos podem faltar: o schema da 200 não tem `required`. Ausente ou de outro tipo, o MOVA lê como `null`.
+- Que valor tem um campo ausente. O "padrão `true`" acima é o `default` do schema, e isso não quer dizer que a NG manda `true` quando omite o campo. Na OpenAPI 3.1.0, o Schema Object segue o JSON Schema 2020-12 "and do not add any additional semantics" ([4.8.24](https://spec.openapis.org/oas/v3.1.0#schema-object)); lá, o `default` é uma anotação "for documentation and user interface display purposes" (JSON Schema Validation 2020-12, [seção 9](https://json-schema.org/draft/2020-12/json-schema-validation#name-a-vocabulary-for-basic-meta) e [9.2](https://json-schema.org/draft/2020-12/json-schema-validation#name-default)). Em `dadosObrigatoriosPreenchidos`, ler o ausente como `true` ou como `null` dá o mesmo: sem aviso.
 - CRT: a página não cita o campo.
 - Listar Empresas repete os 3 campos (`status`, `dadosObrigatoriosPreenchidos` e `optanteSimplesNacional`), sem descrever os valores de `status`. Incluir/Alterar traz só `optanteSimplesNacional`.
 
@@ -36,6 +37,7 @@ Resumo escrito à mão para conferir o CNPJ da empresa e ler a situação e o re
 
 - Fonte fora desta página: MOC 7.0 (NF-e), Anexo I, NT 2010/010. P. 99, regra N12-20: "Informado CST (id:N12) para CRT (id:C21) igual a 1", rejeição 590. P. 107, regra N12a-10: "Informado CSOSN (id:N12a) para CRT (id:C21) diferente de 1", rejeição 591. As duas são facultativas (a UF escolhe aplicar). P. 13, campo C21 (CRT): "1=Simples Nacional; 2=Simples Nacional, excesso sublimite de receita bruta; 3=Regime Normal".
 - Ressalva: o aviso usa `optanteSimplesNacional`, que não separa o CRT 1 do CRT 2 (Simples com excesso de sublimite, p. 13, campo C21). Essa empresa usa CST e recebe o aviso à toa. A frase diz "pode recusar" e manda conferir com o contador.
+- Sem `optanteSimplesNacional` na resposta, ou com outro tipo, não há aviso, mesmo com o padrão `true` do schema (ver "O que a doc NÃO diz"): a frase diz "A Nota Gateway diz que a empresa é do Simples Nacional", e a NG não disse.
 
 ## Onde vive no MOVA
 
