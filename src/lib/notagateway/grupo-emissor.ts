@@ -78,7 +78,7 @@ export async function grupoEmissorDaVenda(motoId: string, lojaIdDaVenda: string,
 }
 
 /** Faltas de "pronto para emitir": a frase da recusa e a guarda de corrida usam estes textos, sem repeti-los. */
-export const SEM_CERTIFICADO_A1 = 'sem certificado A1 válido'
+const SEM_CERTIFICADO_A1 = 'sem certificado A1 válido'
 export const SEM_EMPRESA_NOTA_GATEWAY = 'sem empresa na Nota Gateway'
 export const SEM_REGRA_FISCAL = 'sem regra fiscal'
 

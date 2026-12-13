@@ -196,7 +196,7 @@ const mensagemFichaFaltando = (papel: string) =>
 /** Pendências da emissão com a venda como está gravada: a prévia, a transmissão e a correção usam esta conta. */
 function pendenciasDaVendaNaNf(v: typeof vendas.$inferSelect, temFicha: boolean): string[] {
   const pagamentos = ((v.pagamentos as PagamentoMova[] | null) ?? []).map(p => ({ ...p, valor: Number(p.valor) }))
-  const pendencias = pendenciasDaVenda({
+  return pendenciasDaVenda({
     clienteNome: v.clienteNome, clienteCpf: v.clienteCpf,
     clienteLogradouro: v.clienteLogradouro, clienteNumero: v.clienteNumero,
     clienteBairro: v.clienteBairro, clienteCidade: v.clienteCidade,
@@ -204,7 +204,6 @@ function pendenciasDaVendaNaNf(v: typeof vendas.$inferSelect, temFicha: boolean)
     clienteIndicadorIe: v.clienteIndicadorIe, clienteInscricaoEstadual: v.clienteInscricaoEstadual,
     valor: Number(v.valor), pagamentos, temFicha,
   })
-  return pendencias
 }
 
 /** Frase para o vendedor quando a venda tem NF viva de outra Conta: não diz que a NF existe nem de quem é (#536). */
@@ -1258,7 +1257,7 @@ export async function nfePropriaDisponivelAction(motoId: string): Promise<Dispon
     if (!podeOperarNfSaida(usuario.papel) && !podeReceberPermissaoNfSaida(usuario.papel)) return SEM_EMISSAO
     const v = await vendaDoUsuarioParaNf(usuario, eq(vendas.motoId, motoId))
     if (!v) return SEM_EMISSAO
-    // Permissão no grupo da loja; configuração e nome pelo grupo que emite (#552).
+    // Permissão no grupo da loja; configuração e faltas pelo CNPJ que emite (#552).
     const emissor = await grupoEmissorDaVenda(motoId, v.lojaId)
     if (!emissor || !(await podeUsuarioVerGrupo(usuario, emissor.grupoDaLojaId))) return SEM_EMISSAO
     if (await recusaDaVendaNf(usuario, v, emissor.grupoId)) return SEM_EMISSAO
