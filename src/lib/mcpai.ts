@@ -360,28 +360,13 @@ async function listarTransacoesBrutas(dataInicio: Date, dataFim: Date, grupo: { 
     const { url, chavePropria, contasPixIds } = await credencialMcpPeloGrupoId(grupo.id)
     // Conta de outro CNPJ: ids do PIX (#236) ou, em Despesas, ids por conta (#400). Nos dois, só com chave própria.
     const liberacao = { chavePropria, ids: origem === 'pix' ? contasPixIds : idsDespesa }
-    const tInit = agora()
-    const sessao = await abrirSessaoMcp(url)
-    logTempo({ origem, etapa: 'initialize', ms: decorrido(tInit) })
-    if (!sessao.ok) return sessao
-    const sessionId = sessao.sessionId
-
-    const tContas = agora()
-    const contasChamada = await listarContasMcp(url, sessionId, 'BANK')
-    logTempo({ origem, etapa: 'listar_contas', ms: decorrido(tContas), bytes: contasChamada.bytes })
-    if (contasChamada.json.error) {
-      return { ok: false, erro: contasChamada.json.error.message ?? 'Erro ao buscar contas no mcp.ai' }
+    const lista = await listarContasDaUrl(url, ['BANK'], { origem })
+    if (!lista.ok) {
+      if (lista.motivo === 'json_invalido') throw lista.causa
+      if (lista.motivo === 'sem_conteudo') return { ok: false, erro: 'Resposta inesperada do mcp.ai ao listar contas' }
+      return { ok: false, erro: lista.erro }
     }
-    const contasResult = contasChamada.json.result as { content?: { text?: string }[] } | undefined
-    const contasConteudo = contasResult?.content?.[0]?.text
-    if (!contasConteudo) return { ok: false, erro: 'Resposta inesperada do mcp.ai ao listar contas' }
-
-    const contasPayload = JSON.parse(contasConteudo) as {
-      results?: Array<{
-        id: string; item_id?: string; bank?: string | null; marketingName?: string | null; name?: string | null
-        subtype: string; taxNumber: string
-      }>
-    }
+    const { sessionId } = lista
     // Cada CNPJ conectado aparece como um "item" próprio no mcp.ai — filtramos
     // pelo CNPJ do grupo ativo pra não misturar contas de grupos diferentes
     // (ex: Sicredi do Sul de Minas vs Sicredi da BH, ambas com o mesmo nome de
@@ -390,7 +375,7 @@ async function listarTransacoesBrutas(dataInicio: Date, dataFim: Date, grupo: { 
     // ponto foi o que sumiu com a Sicredi do Sul de Minas das despesas.
     // Em Despesas o id liberado vale só como id da CONTA: sem `itemId`, a via da credencial do PIX (todas as
     // correntes da conexão) não se aplica.
-    const contas = (contasPayload.results ?? [])
+    const contas = lista.contas
       .map(c => ({ ...c, bank: nomeDaConta(c), doCnpjDoGrupo: mesmoCnpj(c.taxNumber, grupo.cnpj) }))
       .filter(c => c.subtype !== 'SAVINGS_ACCOUNT'
         && contaEntraNoPix({ id: c.id, itemId: origem === 'pix' ? c.item_id : undefined, subtype: c.subtype, doCnpjDoGrupo: c.doCnpjDoGrupo }, liberacao))
