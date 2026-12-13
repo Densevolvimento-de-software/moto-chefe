@@ -31,6 +31,9 @@ export default async function EntradaPage() {
   const apelidosVisiveis = apelidosDosModelos(apelidos, modelosCadastrados)
 
   const modelosOpts = modelosCadastrados.map(({ id, modelo, marca }) => ({ id, modelo, marca }))
+  // cnpjsDoGrupo não tem ORDER BY: sem ordenar aqui, a ordem das opções muda entre uma carga e outra.
+  const cnpjsOrdenados = [...cnpjsDoGrupoAtivo].sort((a, b) =>
+    (a.razaoSocial ?? '').localeCompare(b.razaoSocial ?? '', 'pt-BR') || a.cnpj.localeCompare(b.cnpj))
 
   return (
     <div className="space-y-6">
@@ -48,7 +51,7 @@ export default async function EntradaPage() {
           <EntradaForm
             modelos={modelosOpts}
             lojas={lojasOpts}
-            cnpjs={cnpjsDoGrupoAtivo.map(({ id, cnpj, razaoSocial }) => ({ id, cnpj, razaoSocial }))}
+            cnpjs={cnpjsOrdenados.map(({ id, cnpj, razaoSocial }) => ({ id, cnpj, razaoSocial }))}
             apelidos={apelidosVisiveis}
           />
         </TabsContent>
