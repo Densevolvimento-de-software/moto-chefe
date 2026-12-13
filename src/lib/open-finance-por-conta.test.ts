@@ -1,0 +1,146 @@
+// Open Finance por conta (#634): estado da conta e entrada no PIX e em Despesas, sem banco e sem data atual.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { contaEntraEmDespesas, contaEntraNoPix, estadoDaConta, type ContaDoGrupo } from './open-finance-por-conta'
+
+const RESPONDIDA = new Date('2026-12-01T12:00:00Z')
+const SUMIU_DESDE = new Date('2026-12-05T12:00:00Z')
+
+const conta = (o: Partial<ContaDoGrupo> = {}): ContaDoGrupo => ({
+  tipo: 'corrente',
+  pix: false,
+  despesa: false,
+  despesaDesde: null,
+  respondidoEm: RESPONDIDA,
+  ausenteDesde: null,
+  titularDeOutraRede: false,
+  travadaPix: false,
+  travadaDespesa: false,
+  ...o,
+})
+
+test('conta respondida e presente fica "respondida"', () => {
+  assert.equal(estadoDaConta(conta()), 'respondida')
+})
+
+test('conta sem resposta e sem trava de outro grupo fica "nova_sem_resposta"', () => {
+  assert.equal(estadoDaConta(conta({ respondidoEm: null })), 'nova_sem_resposta')
+})
+
+test('conta sem resposta com trava de outro grupo fica "travada_outro_grupo", e não "nova_sem_resposta"', () => {
+  assert.equal(estadoDaConta(conta({ respondidoEm: null, travadaPix: true })), 'travada_outro_grupo')
+  assert.equal(estadoDaConta(conta({ respondidoEm: null, travadaDespesa: true })), 'travada_outro_grupo')
+})
+
+test('conta respondida com trava de outro grupo continua "respondida" (o Sim daqui vale)', () => {
+  assert.equal(estadoDaConta(conta({ pix: true, travadaPix: true })), 'respondida')
+})
+
+test('conta que sumiu da URL fica "sumiu", com as respostas guardadas', () => {
+  assert.equal(estadoDaConta(conta({ ausenteDesde: SUMIU_DESDE, pix: true, despesa: true, despesaDesde: '2026-01-01' })), 'sumiu')
+})
+
+test('conta que sumiu sem resposta fica "sumiu", e não "nova_sem_resposta"', () => {
+  assert.equal(estadoDaConta(conta({ ausenteDesde: SUMIU_DESDE, respondidoEm: null })), 'sumiu')
+})
+
+test('poupança e cartão ficam "sem_perguntas", mesmo com Sim gravado', () => {
+  for (const tipo of ['poupanca', 'cartao']) {
+    assert.equal(estadoDaConta(conta({ tipo, pix: true, despesa: true, despesaDesde: '2026-01-01' })), 'sem_perguntas', tipo)
+  }
+})
+
+test('poupança que sumiu fica "sem_perguntas", e não "sumiu" (o aviso de sumida não vale para ela)', () => {
+  assert.equal(estadoDaConta(conta({ tipo: 'poupanca', ausenteDesde: SUMIU_DESDE })), 'sem_perguntas')
+})
+
+test('conta de titular de outra Rede fica "titular_outra_rede", mesmo com Sim gravado', () => {
+  assert.equal(estadoDaConta(conta({ titularDeOutraRede: true, pix: true, despesa: true, despesaDesde: '2026-01-01' })), 'titular_outra_rede')
+})
+
+test('conta de titular de outra Rede que sumiu fica "titular_outra_rede", e não "sumiu"', () => {
+  assert.equal(estadoDaConta(conta({ titularDeOutraRede: true, ausenteDesde: SUMIU_DESDE, pix: true })), 'titular_outra_rede')
+})
+
+test('conta de titular de outra Rede sem resposta, com trava, fica "titular_outra_rede", e não "travada_outro_grupo"', () => {
+  assert.equal(estadoDaConta(conta({ titularDeOutraRede: true, respondidoEm: null, travadaPix: true })), 'titular_outra_rede')
+})
+
+test('PIX "Sim" em conta corrente respondida e presente entra no PIX', () => {
+  assert.equal(contaEntraNoPix(conta({ pix: true })), true)
+})
+
+test('PIX "Não" fica fora do PIX, mesmo com Despesas "Sim"', () => {
+  assert.equal(contaEntraNoPix(conta({ pix: false, despesa: true, despesaDesde: null })), false)
+})
+
+test('Despesas "Não" fica fora de Despesas, mesmo com PIX "Sim"', () => {
+  assert.equal(contaEntraEmDespesas(conta({ pix: true, despesa: false }), '2026-12-10'), false)
+})
+
+test('conta nova, sem resposta, fica fora do PIX e de Despesas', () => {
+  const nova = conta({ respondidoEm: null })
+  assert.equal(contaEntraNoPix(nova), false)
+  assert.equal(contaEntraEmDespesas(nova, '2026-12-10'), false)
+})
+
+test('conta que sumiu com PIX "Sim" fica fora do PIX', () => {
+  assert.equal(contaEntraNoPix(conta({ pix: true, ausenteDesde: SUMIU_DESDE })), false)
+})
+
+test('conta de titular de outra Rede com PIX "Sim" fica fora do PIX', () => {
+  assert.equal(contaEntraNoPix(conta({ pix: true, titularDeOutraRede: true })), false)
+})
+
+test('poupança com PIX "Sim" gravado fica fora do PIX', () => {
+  assert.equal(contaEntraNoPix(conta({ tipo: 'poupanca', pix: true })), false)
+})
+
+test('PIX "Sim" de conta que já está em dois grupos segue no PIX (a trava vale só para resposta nova)', () => {
+  assert.equal(contaEntraNoPix(conta({ pix: true, travadaPix: true })), true)
+})
+
+test('Despesas "Sim" de conta que já está em dois grupos segue em Despesas', () => {
+  assert.equal(contaEntraEmDespesas(conta({ despesa: true, despesaDesde: null, travadaDespesa: true }), '2026-12-10'), true)
+})
+
+test('Despesas "Sim" com despesa_desde em 10/12: na véspera (09/12) fica fora', () => {
+  assert.equal(contaEntraEmDespesas(conta({ despesa: true, despesaDesde: '2026-12-10' }), '2026-12-09'), false)
+})
+
+test('Despesas "Sim" com despesa_desde em 10/12: no dia (10/12) entra', () => {
+  assert.equal(contaEntraEmDespesas(conta({ despesa: true, despesaDesde: '2026-12-10' }), '2026-12-10'), true)
+})
+
+test('Despesas "Sim" com despesa_desde em 10/12: depois do dia (11/12) entra', () => {
+  assert.equal(contaEntraEmDespesas(conta({ despesa: true, despesaDesde: '2026-12-10' }), '2026-12-11'), true)
+})
+
+test('Despesas "Sim" com despesa_desde nulo entra em qualquer data, inclusive antes de 2026', () => {
+  const c = conta({ despesa: true, despesaDesde: null })
+  assert.equal(contaEntraEmDespesas(c, '2025-01-01'), true)
+  assert.equal(contaEntraEmDespesas(c, '2026-12-09'), true)
+})
+
+test('poupança e cartão com Despesas "Sim" ficam fora de Despesas', () => {
+  for (const tipo of ['poupanca', 'cartao']) {
+    assert.equal(contaEntraEmDespesas(conta({ tipo, despesa: true, despesaDesde: null }), '2026-12-10'), false, tipo)
+  }
+})
+
+test('conta que sumiu com Despesas "Sim" fica fora de Despesas', () => {
+  assert.equal(contaEntraEmDespesas(conta({ despesa: true, ausenteDesde: SUMIU_DESDE }), '2026-12-10'), false)
+})
+
+test('conta de titular de outra Rede com Despesas "Sim" fica fora de Despesas', () => {
+  assert.equal(contaEntraEmDespesas(conta({ despesa: true, titularDeOutraRede: true }), '2026-12-10'), false)
+})
+
+test('PIX "Sim" e Despesas "Não" entram só no PIX; o contrário entra só em Despesas', () => {
+  const soPix = conta({ pix: true, despesa: false })
+  assert.equal(contaEntraNoPix(soPix), true)
+  assert.equal(contaEntraEmDespesas(soPix, '2026-12-10'), false)
+  const soDespesa = conta({ pix: false, despesa: true, despesaDesde: null })
+  assert.equal(contaEntraNoPix(soDespesa), false)
+  assert.equal(contaEntraEmDespesas(soDespesa, '2026-12-10'), true)
+})
