@@ -76,7 +76,8 @@ const entrada = () => import('@/app/(dashboard)/entrada/actions') as Promise<Ent
 
 // O pedido do navegador, com o status como valor qualquer: é o que o DevTools manda.
 type Pedido = { statusNaEntrada?: unknown; lojaId?: string }
-const motoDoLote = (chassi: string) => ({ chassi, cor: 'CINZA', motor: '', modeloId: semente.modeloId, precoCompra: '6400', notaFiscal: '1010' })
+// Destinatário da nota = CNPJ do grupo da Conta A (#674): a moto de XML só entra por ele.
+const motoDoLote = (chassi: string) => ({ chassi, cor: 'CINZA', motor: '', modeloId: semente.modeloId, precoCompra: '6400', notaFiscal: '1010', destinatarioCnpj: '00000000001001' })
 const NOTA = { chaveAcesso: '8'.repeat(44), numero: '1010', fornecedorCnpj: '12345678000199' }
 const ficha = { codigo: 'GIGA', descricao: 'GIGA MOTO CHEFE', ncm: '87116000', cest: '2600100', cfopEntrada: '5405', unidade: 'UN', origem: '4', cstIcmsEntrada: '60', cstPis: '01', cstCofins: '01', classTribIbsCbs: '', tpPint: '', valorUnitario: '6400.00' }
 const emitente = { cnpj: '12345678000199', nome: 'Fabrica ' + P, nfNumero: '1010', nfChave: NOTA.chaveAcesso }

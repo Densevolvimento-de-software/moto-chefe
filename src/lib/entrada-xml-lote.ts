@@ -18,6 +18,7 @@ import {
 import { casarModelo, precoDaPlanilha, type ModeloSugestao } from './entrada-preco'
 import type { MotoEntradaLote } from './entrada-motos'
 import { soDigitosDoc } from './documento'
+import { cnpjGrupoDoDestinatario, type CnpjDoGrupo } from './entrada-destinatario'
 
 /**
  * Id do modelo cadastrado para o nome que veio na nota, ou '' (o mesmo de-para da tela,
@@ -114,12 +115,12 @@ export function planejarEntradaDeXmls(
 }
 
 /**
- * Motos do lote compradas por outro CNPJ que o do grupo da loja. A NF de saída sai pelo grupo
- * de entrada da moto (#552); entrar por outro CNPJ é exceção que alguém precisa aceitar (#731).
+ * Motos do lote compradas por CNPJ que não é de loja do grupo (cnpjsDoGrupo traz todos os CNPJs dele:
+ * um grupo com 2 CNPJs não pode apontar o 2º como outro). A NF de saída sai pelo grupo de entrada da
+ * moto (#552); entrar por outro CNPJ é exceção que alguém precisa aceitar (#731).
  */
-export function motosDeOutroCnpj(plano: Pick<PlanoDeEntrada, 'compradores'>, cnpjDoGrupo: string): string[] {
-  const doGrupo = soDigitosDoc(cnpjDoGrupo)
-  return plano.compradores.filter(c => soDigitosDoc(c.cnpj) !== doGrupo).map(c => c.chassi)
+export function motosDeOutroCnpj(plano: Pick<PlanoDeEntrada, 'compradores'>, cnpjsDoGrupo: readonly CnpjDoGrupo[]): string[] {
+  return plano.compradores.filter(c => cnpjGrupoDoDestinatario(c.cnpj, cnpjsDoGrupo) === null).map(c => c.chassi)
 }
 
 /**
@@ -129,10 +130,10 @@ export function motosDeOutroCnpj(plano: Pick<PlanoDeEntrada, 'compradores'>, cnp
  */
 export function recusaPorCnpjComprador(
   plano: Pick<PlanoDeEntrada, 'compradores'>,
-  cnpjDoGrupo: string,
+  cnpjsDoGrupo: readonly CnpjDoGrupo[],
   cnpjAceito: string | undefined,
 ): string | null {
-  const deOutro = new Set(motosDeOutroCnpj(plano, cnpjDoGrupo))
+  const deOutro = new Set(motosDeOutroCnpj(plano, cnpjsDoGrupo))
   if (!deOutro.size) return null
   const aceito = soDigitosDoc(cnpjAceito)
   if (!aceito) {
@@ -141,7 +142,7 @@ export function recusaPorCnpjComprador(
   }
   const fora = plano.compradores.filter(c => deOutro.has(c.chassi) && soDigitosDoc(c.cnpj) !== aceito)
   if (!fora.length) return null
-  return `Compradas por CNPJ que não é o do grupo nem o aceito: ${fora.map(c => `${c.chassi} (comprador ${c.cnpj || 'sem CNPJ'})`).join(', ')}.`
+  return `Compradas por CNPJ que não é de loja do grupo nem o aceito: ${fora.map(c => `${c.chassi} (comprador ${c.cnpj || 'sem CNPJ'})`).join(', ')}.`
 }
 
 /**

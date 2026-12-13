@@ -11,8 +11,11 @@ import { db } from '@/lib/db'
 import { podeAbrirRegistroDaLoja } from '@/lib/acesso-registro'
 import { contaDaLoja, lojasDoEscopo, type EscopoDoUsuario } from '@/lib/conta'
 import { modelosUsaveisPelaConta } from '@/lib/modelos-da-conta'
-import { cnpjGrupoDaLoja } from '@/lib/grupo'
+import { cnpjGrupoDaLoja, cnpjsDoGrupo, grupoIdDaPropriaLoja } from '@/lib/grupo'
 import { motivoParaMoverMoto } from '@/lib/entrada-mover-regras'
+import { chassisNasMotos } from '@/lib/busca-chassi'
+import { cnpjGrupoDoDestinatario } from '@/lib/entrada-destinatario'
+import { chaveDoChassi } from '@/lib/entrada-lista'
 import { CHAVE_MOVER_MOTO_OUTRO_CNPJ } from '@/lib/liberacao-gradual-lista'
 import { lerLinhas } from '@/lib/liberacao-gradual'
 import { liberadaNoGrupo } from '@/lib/liberacao-gradual-regra'
@@ -47,6 +50,7 @@ export type MotoEntradaLote = {
   notaFiscal: string
   /** Só da NF de XML: quem vendeu (CNPJ do emitente) e quem comprou (destinatário). Sem eles, moto já cadastrada não se move. */
   emitenteCnpj?: string
+  /** Com o campo (vazio incluso) a moto é de XML: o lote confere se o CNPJ é de loja do grupo (#674). */
   destinatarioCnpj?: string
 }
 
@@ -303,6 +307,26 @@ async function gravarMotoConferida(
  * Obrigatório de propósito: quem esquecer de passar não volta a revelar o grupo irmão.
  */
 export type QuemDaEntrada = { grupoLiberado: string | null }
+
+/**
+ * Motos de XML cuja nota não foi emitida para um CNPJ de loja do grupo da loja de destino (#674). Chassi que já
+ * é moto no escopo de quem dá a entrada fica de fora: segue pela recusa de sempre (planejarMovimentos e chassi já
+ * cadastrado). Conta e grupo saem da loja lida aqui, nunca do pedido.
+ */
+export async function motosForaDoGrupoDaLoja(
+  exec: Pick<typeof db, 'select'>,
+  lojaId: string,
+  usuario: QuemDaEntrada,
+  motosDeXml: { chassi: string; destinatarioCnpj?: string }[],
+): Promise<{ chassi: string; destinatarioCnpj?: string }[]> {
+  const candidatas = motosDeXml.map(m => ({ chassi: chaveDoChassi(m.chassi), destinatarioCnpj: m.destinatarioCnpj })).filter(m => m.chassi)
+  if (!candidatas.length) return []
+  const contaId = await contaDaLoja(lojaId, exec)
+  const grupoId = await grupoIdDaPropriaLoja(lojaId, exec)
+  const cnpjs = grupoId ? await cnpjsDoGrupo(contaId, grupoId, exec) : []
+  const noEscopo = new Set(await chassisNasMotos(candidatas.map(m => m.chassi), contaId, usuario.grupoLiberado, exec))
+  return candidatas.filter(m => !noEscopo.has(m.chassi) && cnpjGrupoDoDestinatario(m.destinatarioCnpj, cnpjs) === null)
+}
 
 /**
  * Confere as motos de uma entrada tudo ou nada, sem gravar: chassi repetido, modelo que a
