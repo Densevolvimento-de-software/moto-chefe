@@ -4,7 +4,7 @@
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
-import { cnpjIdDoGrupo, nomeDeTeste, semearContaBase, semearGrupo, semearLoja, semearSegundoCnpj, semearUsuario } from '@/test/semear-conta'
+import { cnpjDeTeste, cnpjIdDoGrupo, nomeDeTeste, semearContaBase, semearGrupo, semearLoja, semearSegundoCnpj, semearUsuario } from '@/test/semear-conta'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -309,10 +309,9 @@ test('lote do onboarding: moto de XML com destinatário de fora do grupo grava c
     const c = await cenarioLote(tx)
     const r = await entrada.gravarLoteDeEntrada(tx, {
       lojaId: c.a.lojaId, usuarioId: c.usuarioId,
-      motos: [{ ...c.moto('EMLOTE00000000X1'), destinatarioCnpj: '66666666000191' }], fiscais: [],
+      motos: [{ ...c.moto('EMLOTE00000000X1'), destinatarioCnpj: cnpjDeTeste() }], fiscais: [],
     })
     assert.deepEqual(r, { motos: 1, fichas: 0 })
     assert.equal(await cnpjEntradaDoChassi(tx, 'EMLOTE00000000X1'), '33333333000191')
   })
 })
-
