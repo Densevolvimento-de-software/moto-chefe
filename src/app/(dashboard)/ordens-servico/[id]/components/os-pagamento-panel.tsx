@@ -35,7 +35,7 @@ type Props = {
   pagamentosIniciais: PgtoOS[]
   jaPago: boolean
   aprovacaoPendente?: boolean
-  /** Do grupo da loja da OS (#460). */
+  /** Do CNPJ da loja da OS (#460, #633). */
   maquininhas: Maquininha[]
 }
 

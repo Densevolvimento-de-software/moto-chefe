@@ -1,7 +1,7 @@
 // Frases da credencial do Mercado Pago (#51). Módulo sem banco nem rede: o diálogo de grupo (cliente) reconhece
 // por elas a recusa do Mercado Pago e a mostra embaixo do campo dele.
-// O titular pode ter CNPJ ou CPF: a frase diz só que o documento não é o CNPJ do grupo.
-const TITULAR_DE_OUTRO_DOCUMENTO = 'o titular da conta do Mercado Pago não tem o CNPJ deste grupo.'
+// O titular pode ter CNPJ ou CPF: a frase diz só que o documento não é nenhum dos CNPJs do grupo.
+const TITULAR_DE_OUTRO_DOCUMENTO = 'o titular da conta do Mercado Pago não é nenhum dos CNPJs deste grupo.'
 
 export const FRASES_MP = {
   formato: 'Esse token não está no formato do Mercado Pago. Copie de novo o Access Token inteiro.',

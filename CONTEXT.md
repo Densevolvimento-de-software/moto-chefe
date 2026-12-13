@@ -406,7 +406,7 @@ Nota fiscal que o CNPJ de entrada da moto emite ao vendê-la (sem ele, o CNPJ da
 _Evitar_: nota, nota fiscal (sozinhos), quando houver dúvida entre entrada e saída
 
 **Pronto para emitir**:
-O CNPJ emissor tem o que a NF de saída exige: certificado A1 válido do grupo, empresa na Nota Gateway e regra fiscal de saída do próprio CNPJ. Sem uma delas, a prévia não abre e a tela diz o que falta e quem pode resolver.
+O CNPJ emissor tem o que a NF de saída exige, tudo do próprio CNPJ: certificado A1 válido, empresa na Nota Gateway e regra fiscal de saída. Sem uma delas, a prévia não abre e a tela diz o que falta e quem pode resolver.
 _Evitar_: configurado, habilitado (para o CNPJ)
 
 **Cancelamento da NF de saída**:

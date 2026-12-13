@@ -1,11 +1,14 @@
 import forge from 'node-forge'
 import { db } from '@/lib/db'
 import { certificadosDigitais } from '@/lib/db/schema'
-import { eq } from 'drizzle-orm'
+import { eq, isNull, or } from 'drizzle-orm'
 import { cifrar, decifrar } from '@/lib/cripto'
 import type { SiglaUf } from './uf'
 
 export type DadosCertificado = { cnpj: string; titular: string; validoAte: Date }
+
+export const FRASE_A1_ESCOLHER_CNPJ = 'Este grupo tem mais de um CNPJ. Escolha o CNPJ do certificado A1.'
+const FRASE_A1_JA_TEM_OUTRO_CNPJ = 'Este grupo já tem o certificado A1 de outro CNPJ. Por enquanto, cada grupo guarda só um.'
 
 /**
  * Abre o PKCS#12 e lê o que interessa do certificado do titular.
@@ -43,15 +46,20 @@ export function lerDadosDoPfx(pfx: Buffer, senha: string): DadosCertificado {
  * certificado não a traz de forma confiável: o A1 emitido pela RFB tem ST/L no
  * subject, mas o de AC privada (o do Vale, por exemplo) não tem nenhum dos
  * dois. Por isso é parâmetro obrigatório, e não algo lido do .pfx.
+ *
+ * `cnpjGrupoId` é o CNPJ para o qual o A1 serve. A linha do grupo guarda um CNPJ só:
+ * se ela já é de outro CNPJ, não troca, e o retorno é a recusa.
  */
 export async function salvarCertificado(
-  grupoId: string, pfx: Buffer, senha: string, uf: SiglaUf,
+  grupoId: string, cnpjGrupoId: string, pfx: Buffer, senha: string, uf: SiglaUf,
   exec: Pick<typeof db, 'insert'> = db,
-): Promise<DadosCertificado> {
+): Promise<{ ok: true; dados: DadosCertificado } | { ok: false; erro: string }> {
   const dados = lerDadosDoPfx(pfx, senha)
-  await exec.insert(certificadosDigitais)
+  // O unique ainda é grupo_id (até o PR18 do #628): sem o setWhere, o A1 de outro CNPJ trocaria o do primeiro em silêncio.
+  const gravada = await exec.insert(certificadosDigitais)
     .values({
       grupoId,
+      cnpjGrupoId,
       arquivo: cifrar(pfx),
       senha: cifrar(senha),
       cnpj: dados.cnpj,
@@ -69,9 +77,12 @@ export async function salvarCertificado(
         uf,
         validoAte: dados.validoAte,
         criadoEm: new Date(),
+        cnpjGrupoId,
       },
+      setWhere: or(isNull(certificadosDigitais.cnpjGrupoId), eq(certificadosDigitais.cnpjGrupoId, cnpjGrupoId)),
     })
-  return dados
+    .returning({ grupoId: certificadosDigitais.grupoId })
+  return gravada.length ? { ok: true, dados } : { ok: false, erro: FRASE_A1_JA_TEM_OUTRO_CNPJ }
 }
 
 /**

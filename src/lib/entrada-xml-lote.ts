@@ -106,7 +106,7 @@ export function planejarEntradaDeXmls(
     if (!(Number(precoCompra) > 0)) { plano.problemas.push(`${chassi}: preço de compra inválido`); continue }
 
     usadasDaNota.set(naNota, chassi)
-    plano.motos.push({ chassi, cor: moto.cor, motor: moto.motor, modeloId, precoCompra, notaFiscal: nNF })
+    plano.motos.push({ chassi, cor: moto.cor, motor: moto.motor, modeloId, precoCompra, notaFiscal: nNF, destinatarioCnpj: comprador })
     plano.compradores.push({ chassi, cnpj: comprador })
     if (ficha) plano.fiscais.push({ chassi, emitente, ficha })
     else plano.semFicha.push(chassi)
