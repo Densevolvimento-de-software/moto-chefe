@@ -3,7 +3,7 @@ import { getUsuarioLogado } from '@/lib/auth'
 import { usuarioPodeAcessar } from '@/lib/navegacao-servidor'
 import { colunasDoMes, colunasEvolucao } from '@/lib/queries/dre'
 import { recorteDoGrupo } from '@/lib/queries/recorte-dre'
-import { destacarUltima } from '@/lib/dre'
+import { destacarUltima, mesDoParametro } from '@/lib/dre'
 import { DreTabela } from '@/components/dre/dre-tabela'
 import { mesBrt } from '@/lib/data-venda'
 
@@ -18,8 +18,7 @@ export default async function DreImprimirPage({
   if (!usuarioPodeAcessar(usuario, '/admin/dre')) redirect('/dashboard')
 
   const params = await searchParams
-  const bruto = params.mes && /^\d{4}-\d{2}$/.test(params.mes) ? params.mes : mesBrt()
-  const [ano, mes] = bruto.split('-').map(Number)
+  const { ano, mes } = mesDoParametro(params.mes, mesBrt())
   const aba = params.aba === 'evolucao' ? 'evolucao' : 'lojas'
 
   const { grupo, lojaIds, lojaAtual, nomeLoja } = await recorteDoGrupo(usuario, params.loja)

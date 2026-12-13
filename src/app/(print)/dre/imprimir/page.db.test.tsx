@@ -160,3 +160,17 @@ test('aux_adm sem o módulo DRE é recusado: manda para o dashboard', async () =
   assert.ok(resposta instanceof Desvio)
   assert.equal(resposta.destino, '/dashboard')
 })
+
+test('mês inválido na URL (2026-13, 2026-00) não imprime "undefined" e sai igual à impressão sem mês', async () => {
+  const c = await cenario()
+  usuario = sessao(c.socioA, c.a, 'admin_socio', null)
+  grupoAtivoCookie = undefined
+  const semMes = await abrir({ aba: 'lojas' })
+  assert.ok(typeof semMes === 'string')
+  for (const mes of ['2026-13', '2026-00']) {
+    const html = await abrir({ mes, aba: 'lojas' })
+    assert.ok(typeof html === 'string', mes)
+    assert.ok(!html.includes('undefined'), `${mes}: o cabeçalho não pode sair "undefined"`)
+    assert.equal(html.replace(EMITIDO, ''), semMes.replace(EMITIDO, ''), mes)
+  }
+})
