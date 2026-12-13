@@ -362,11 +362,12 @@ async function forcadaDaLinha(conciliacaoId: string) {
 }
 
 // CNPJ da loja do alvo, dentro do grupo ativo (#633): alvo fora dele, ou loja sem CNPJ, dá null (a busca não lista nada).
-async function cnpjDoAlvoNoGrupo(usuario: Usuario, alvo: AlvoConciliacao): Promise<string | null> {
+async function cnpjDoAlvoNoGrupo(usuario: Usuario, grupoId: string, alvo: AlvoConciliacao): Promise<string | null> {
   if (!alvoValido(alvo)) return null
   const lojaId = await lojaIdDoAlvo(alvo, await listarLojaIdsDoGrupoAtivo(usuario))
   if (!lojaId) return null
-  const [loja] = await db.select({ cnpjGrupoId: lojas.cnpjGrupoId }).from(lojas).where(eq(lojas.id, lojaId)).limit(1)
+  const [loja] = await db.select({ cnpjGrupoId: lojas.cnpjGrupoId }).from(lojas)
+    .where(and(eq(lojas.id, lojaId), eq(lojas.grupoId, grupoId))).limit(1)
   return loja?.cnpjGrupoId ?? null
 }
 
@@ -376,7 +377,7 @@ export async function buscarConciliacoesPorValor(valor: number, linha: LinhaProc
   if (!podeGerirConciliacao(usuario.papel)) throw new Error('Sem permissão')
   if (!ehLinhaProcurada(linha)) throw new Error('Linha inválida')
   const grupo = await getGrupoAtivo(usuario)
-  const cnpjDoAlvo = alvo ? await cnpjDoAlvoNoGrupo(usuario, alvo) : null
+  const cnpjDoAlvo = alvo ? await cnpjDoAlvoNoGrupo(usuario, grupo.id, alvo) : null
   if (alvo && !cnpjDoAlvo) return []
 
   return db
@@ -474,7 +475,7 @@ export async function buscarConciliacoesLivres(query: string, linha: LinhaProcur
   if (!podeGerirConciliacao(usuario.papel)) throw new Error('Sem permissão')
   if (!ehLinhaProcurada(linha)) throw new Error('Linha inválida')
   const grupo = await getGrupoAtivo(usuario)
-  const cnpjDoAlvo = alvo ? await cnpjDoAlvoNoGrupo(usuario, alvo) : null
+  const cnpjDoAlvo = alvo ? await cnpjDoAlvoNoGrupo(usuario, grupo.id, alvo) : null
   if (alvo && !cnpjDoAlvo) return []
 
   const q = query.trim()
