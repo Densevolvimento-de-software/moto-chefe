@@ -15,6 +15,11 @@ test('grupo configurado: emissão disponível, sem aviso', async () => {
     { disponivel: true, ambiente: 'Producao', aviso: null })
 })
 
+test('grupo configurado, vendedor: emissão disponível, sem aviso e sem ler as faltas', async () => {
+  assert.deepEqual(await disponibilidadeDoGrupo(emissor, async () => ({ token: 't', empresaId: 'e', ambiente: 'Producao' }), naoLeFaltas, true, false),
+    { disponivel: true, ambiente: 'Producao', aviso: null })
+})
+
 test('grupo sem configuração, próprio grupo, sem ser vendedor: some sem aviso e sem ler as faltas', async () => {
   assert.deepEqual(await disponibilidadeDoGrupo(emissor, async () => null, naoLeFaltas, false, false), { disponivel: false, ambiente: null, aviso: null })
 })
