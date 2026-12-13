@@ -252,7 +252,7 @@ async function planejarMovimentos(exec: Pick<typeof db, 'select'>, ctx: Contexto
 }
 
 /**
- * Move a moto para o CNPJ desta entrada. Passa por cima da regra de venda vigente que não volta ao
+ * Move a moto para o CNPJ que a NF traz (o destinatário, do grupo da loja de destino). Passa por cima da regra de venda vigente que não volta ao
  * estoque (estado-moto.ts) só neste caso: quem chama já conferiu motivoParaMoverMoto, que deixa passar
  * apenas a venda cuja NF de saída é a própria NF que chega. A venda fica no histórico; a moto volta com
  * o status da entrada, então a venda nova espera a montagem (caixa e em transporte não vendem).
