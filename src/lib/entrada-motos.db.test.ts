@@ -4,7 +4,7 @@
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
-import { cnpjDeTeste, cnpjIdDoGrupo, nomeDeTeste, semearContaBase, semearGrupo, semearLoja, semearSegundoCnpj, semearUsuario } from '@/test/semear-conta'
+import { cnpjDeTeste, cnpjDoId, cnpjEntradaGravado, cnpjIdDoGrupo, nomeDeTeste, semearContaBase, semearGrupo, semearLoja, semearSegundoCnpj, semearUsuario } from '@/test/semear-conta'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -265,20 +265,17 @@ test('admin_rede na persona (#517, #630): comprador do CNPJ do grupo irmão não
   })
 })
 
-const cnpjEntradaDoChassi = async (tx: Tx, chassi: string) => ((await tx.execute(sql`
-  select c.cnpj from motos m join cnpjs_grupo c on c.id = m.cnpj_entrada_id where m.chassi = ${chassi}`)) as unknown as { rows: { cnpj: string }[] }).rows[0]?.cnpj
-
 test('lote do onboarding com 2 CNPJs: moto com o destinatário do 2º CNPJ grava esse CNPJ como de entrada (#630)', async () => {
   await emTransacaoDesfeita(async tx => {
     const c = await cenarioLote(tx)
     const segundo = await semearSegundoCnpj(tx, c.a.grupoId)
-    const [{ cnpj }] = ((await tx.execute(sql`select cnpj from cnpjs_grupo where id = ${segundo}`)) as unknown as { rows: { cnpj: string }[] }).rows
+    const cnpj = await cnpjDoId(tx, segundo)
     const r = await entrada.gravarLoteDeEntrada(tx, {
       lojaId: c.a.lojaId, usuarioId: c.usuarioId,
       motos: [{ ...c.moto('EMLOTE00000000D2'), destinatarioCnpj: cnpj }], fiscais: [],
     })
     assert.deepEqual(r, { motos: 1, fichas: 0 })
-    assert.equal(await cnpjEntradaDoChassi(tx, 'EMLOTE00000000D2'), cnpj)
+    assert.equal(await cnpjEntradaGravado(tx, 'EMLOTE00000000D2'), cnpj)
   })
 })
 
@@ -293,14 +290,14 @@ test('onboarding com 2 CNPJs, do XML à gravação: a moto do destinatário do 2
   await emTransacaoDesfeita(async tx => {
     const c = await cenarioLote(tx)
     const segundo = await semearSegundoCnpj(tx, c.a.grupoId)
-    const [{ cnpj }] = ((await tx.execute(sql`select cnpj from cnpjs_grupo where id = ${segundo}`)) as unknown as { rows: { cnpj: string }[] }).rows
+    const cnpj = await cnpjDoId(tx, segundo)
     const { planejarEntradaDeXmls } = await import('@/lib/entrada-xml-lote')
     const modelos = [{ id: c.moto('EMLOTE00000000D3').modeloId, modelo: 'GIGA' }]
     const plano = planejarEntradaDeXmls([nfeDeUmaMoto('9951', cnpj, 'EMLOTE00000000D3')], [{ chassi: 'EMLOTE00000000D3', precoCompra: '6400' }], modelos)
     assert.deepEqual(plano.problemas, [])
     const r = await entrada.gravarLoteDeEntrada(tx, { lojaId: c.a.lojaId, usuarioId: c.usuarioId, motos: plano.motos, fiscais: plano.fiscais })
     assert.equal(r.motos, 1)
-    assert.equal(await cnpjEntradaDoChassi(tx, 'EMLOTE00000000D3'), cnpj)
+    assert.equal(await cnpjEntradaGravado(tx, 'EMLOTE00000000D3'), cnpj)
   })
 })
 
@@ -312,6 +309,6 @@ test('lote do onboarding: moto de XML com destinatário de fora do grupo grava c
       motos: [{ ...c.moto('EMLOTE00000000X1'), destinatarioCnpj: cnpjDeTeste() }], fiscais: [],
     })
     assert.deepEqual(r, { motos: 1, fichas: 0 })
-    assert.equal(await cnpjEntradaDoChassi(tx, 'EMLOTE00000000X1'), '33333333000191')
+    assert.equal(await cnpjEntradaGravado(tx, 'EMLOTE00000000X1'), '33333333000191')
   })
 })

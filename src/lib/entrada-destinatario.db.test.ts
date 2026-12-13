@@ -4,7 +4,7 @@
 import { after, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
-import { apagarContasSemeadas, cnpjDeTeste, cnpjIdDoGrupo, semearContaBase, semearGrupo, semearSegundoCnpj, semearUsuario } from '@/test/semear-conta'
+import { apagarContasSemeadas, cnpjDeTeste, cnpjDoId, cnpjEntradaGravado, cnpjIdDoGrupo, semearContaBase, semearGrupo, semearSegundoCnpj, semearUsuario } from '@/test/semear-conta'
 import { desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
 import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
 import { CHAVE_MOVER_MOTO_OUTRO_CNPJ } from '@/lib/liberacao-gradual-lista'
@@ -71,8 +71,7 @@ before(async () => {
   const cnpjIdD1 = await cnpjIdDoGrupo(db, d.grupoId)
   semente.cnpjIdD1 = cnpjIdD1
   semente.cnpjIdD2 = await semearSegundoCnpj(db, d.grupoId)
-  const [{ cnpj: cnpjD2 }] = await linhas(sql`select cnpj from cnpjs_grupo where id = ${semente.cnpjIdD2}`)
-  semente.cnpjD2 = cnpjD2
+  semente.cnpjD2 = await cnpjDoId(db, semente.cnpjIdD2)
   await db.execute(sql`update lojas set cnpj_grupo_id = ${cnpjIdD1} where id = ${d.lojaId}`)
   const [cdD] = await linhas(sql`insert into lojas (nome, cidade, endereco, grupo_id, tipo, cnpj_grupo_id)
     values (${P + ' CD D'}, 'C', 'R', ${d.grupoId}, 'cd', null) returning id`)
@@ -118,10 +117,6 @@ async function lote(motos: object[], p: { lojaId?: string; fiscais?: object[]; c
 /** Moto de planilha: sem o campo do destinatário, então não é de XML. */
 const planilhaDe = (chassi: string, modeloId = semente.modeloA) =>
   ({ chassi, cor: 'CINZA', motor: '', modeloId, precoCompra: '6400', notaFiscal: NF })
-
-/** CNPJ gravado como de entrada na moto, pelo chassi. */
-const cnpjEntradaDe = async (chassi: string) =>
-  (await linhas(sql`select c.cnpj from motos m join cnpjs_grupo c on c.id = m.cnpj_entrada_id where m.chassi = ${chassi}`))[0]?.cnpj
 
 /** A frase aprovada da moto de nota emitida para CNPJ de fora do grupo (#674, seção 4 da caixa). */
 const fraseFora = (chassi: string, cnpj: string) => {
@@ -170,7 +165,7 @@ test('moto de XML com destinatário do CNPJ do grupo da loja entra como antes, c
   const r = await lote([motoDeXml(P + 'L5', CNPJ_A)])
   assert.match(r.success ?? '', /^1 moto\(s\) inserida\(s\) com sucesso!/)
   assert.deepEqual(await motosGravadas([P + 'L5']), [{ chassi: P + 'L5', loja_id: semente.lojaA }])
-  assert.equal(await cnpjEntradaDe(P + 'L5'), CNPJ_A)
+  assert.equal(await cnpjEntradaGravado(db, P + 'L5'), CNPJ_A)
 })
 
 test('planilha, sem destinatário e sem ficha da nota: a moto entra como antes', async () => {
@@ -225,14 +220,14 @@ test('grupo com 2 CNPJs: moto de XML do 2º CNPJ grava esse CNPJ como de entrada
   usuarioDaSessao = semente.socioD
   const r = await lote([motoDeXml(P + 'D1', semente.cnpjD2, semente.modeloD)], { lojaId: semente.lojaD })
   assert.match(r.success ?? '', /^1 moto\(s\) inserida\(s\) com sucesso!/)
-  assert.equal(await cnpjEntradaDe(P + 'D1'), semente.cnpjD2)
+  assert.equal(await cnpjEntradaGravado(db, P + 'D1'), semente.cnpjD2)
 })
 
 test('grupo com 2 CNPJs: planilha com o comprador do 2º CNPJ grava esse CNPJ como de entrada', async () => {
   usuarioDaSessao = semente.socioD
   const r = await lote([planilhaDe(P + 'D5', semente.modeloD)], { lojaId: semente.lojaD, fiscais: [], cnpjComprador: semente.cnpjIdD2 })
   assert.match(r.success ?? '', /^1 moto\(s\) inserida\(s\) com sucesso!/)
-  assert.equal(await cnpjEntradaDe(P + 'D5'), semente.cnpjD2)
+  assert.equal(await cnpjEntradaGravado(db, P + 'D5'), semente.cnpjD2)
 })
 
 test('grupo com 2 CNPJs: planilha sem comprador recusa o lote com a frase de escolher, e nenhuma moto entra', async () => {
@@ -276,7 +271,7 @@ test('grupo com 1 CNPJ: comprador que é o único do grupo grava a planilha com 
   usuarioDaSessao = semente.socioA
   const r = await lote([planilhaDe(P + 'C12U')], { fiscais: [], cnpjComprador: semente.cnpjIdA })
   assert.match(r.success ?? '', /^1 moto\(s\) inserida\(s\) com sucesso!/)
-  assert.equal(await cnpjEntradaDe(P + 'C12U'), CNPJ_A)
+  assert.equal(await cnpjEntradaGravado(db, P + 'C12U'), CNPJ_A)
 })
 
 test('CD de grupo com 2 CNPJs: moto de XML do 2º CNPJ grava esse CNPJ como de entrada', async () => {
@@ -284,7 +279,7 @@ test('CD de grupo com 2 CNPJs: moto de XML do 2º CNPJ grava esse CNPJ como de e
   const r = await lote([motoDeXml(P + 'D15', semente.cnpjD2, semente.modeloD)], { lojaId: semente.cdD })
   assert.match(r.success ?? '', /^1 moto\(s\) inserida\(s\) com sucesso!/)
   assert.deepEqual(await motosGravadas([P + 'D15']), [{ chassi: P + 'D15', loja_id: semente.cdD }])
-  assert.equal(await cnpjEntradaDe(P + 'D15'), semente.cnpjD2)
+  assert.equal(await cnpjEntradaGravado(db, P + 'D15'), semente.cnpjD2)
 })
 
 test('CD de grupo com 2 CNPJs: planilha sem comprador recusa com a frase de escolher', async () => {
@@ -298,14 +293,14 @@ test('CD de grupo com 1 CNPJ: planilha sem comprador grava com o único CNPJ do 
   usuarioDaSessao = semente.socioA
   const r = await lote([planilhaDe(P + 'C16A')], { lojaId: semente.cd, fiscais: [] })
   assert.match(r.success ?? '', /^1 moto\(s\) inserida\(s\) com sucesso!/)
-  assert.equal(await cnpjEntradaDe(P + 'C16A'), CNPJ_A)
+  assert.equal(await cnpjEntradaGravado(db, P + 'C16A'), CNPJ_A)
 })
 
 test('grupo com 1 CNPJ: planilha sem comprador grava com o único CNPJ do grupo', async () => {
   usuarioDaSessao = semente.socioA
   const r = await lote([planilhaDe(P + 'C2P')], { fiscais: [] })
   assert.match(r.success ?? '', /^1 moto\(s\) inserida\(s\) com sucesso!/)
-  assert.equal(await cnpjEntradaDe(P + 'C2P'), CNPJ_A)
+  assert.equal(await cnpjEntradaGravado(db, P + 'C2P'), CNPJ_A)
 })
 
 /** Entrada manual: a action recebe só os campos de moto (chassi, cor, motor) e o comprador. */
@@ -321,14 +316,14 @@ test('grupo com 1 CNPJ: entrada manual sem comprador grava com o único CNPJ do 
   usuarioDaSessao = semente.socioA
   const r = await manual([{ chassi: P + 'M1', cor: 'CINZA', motor: '' }])
   assert.match(r.success ?? '', /^1 moto\(s\) inserida\(s\) com sucesso!/)
-  assert.equal(await cnpjEntradaDe(P + 'M1'), CNPJ_A)
+  assert.equal(await cnpjEntradaGravado(db, P + 'M1'), CNPJ_A)
 })
 
 test('grupo com 2 CNPJs: entrada manual com o comprador do 2º CNPJ grava esse CNPJ como de entrada', async () => {
   usuarioDaSessao = semente.socioD
   const r = await manual([{ chassi: P + 'M2', cor: 'CINZA', motor: '' }], { lojaId: semente.lojaD, modeloId: semente.modeloD, cnpjComprador: semente.cnpjIdD2 })
   assert.match(r.success ?? '', /^1 moto\(s\) inserida\(s\) com sucesso!/)
-  assert.equal(await cnpjEntradaDe(P + 'M2'), semente.cnpjD2)
+  assert.equal(await cnpjEntradaGravado(db, P + 'M2'), semente.cnpjD2)
 })
 
 test('grupo com 2 CNPJs: entrada manual sem comprador recusa com a frase de escolher, e nada grava', async () => {
@@ -346,7 +341,7 @@ test('entrada manual de 1 CNPJ: campos forjados no payload (loja, grupo, CNPJ, s
   }
   const r = await manual([forjada], { cnpjComprador: semente.cnpjIdA })
   assert.match(r.success ?? '', /^1 moto\(s\) inserida\(s\) com sucesso!/)
-  assert.equal(await cnpjEntradaDe(P + 'M4'), CNPJ_A)
+  assert.equal(await cnpjEntradaGravado(db, P + 'M4'), CNPJ_A)
   assert.deepEqual(await motosGravadas([P + 'M4']), [{ chassi: P + 'M4', loja_id: semente.lojaA }])
   assert.deepEqual(await linhas(sql`select status from motos where chassi = ${P + 'M4'}`), [{ status: 'caixa' }])
 })
@@ -356,7 +351,7 @@ test('grupo com 2 CNPJs: entrada manual com destinatário e emitente do 2º CNPJ
   const forjada = { chassi: P + 'C18A', cor: 'CINZA', motor: '', destinatarioCnpj: semente.cnpjD2, emitenteCnpj: semente.cnpjD2 }
   const r = await manual([forjada], { lojaId: semente.lojaD, modeloId: semente.modeloD, cnpjComprador: semente.cnpjIdD1 })
   assert.match(r.success ?? '', /^1 moto\(s\) inserida\(s\) com sucesso!/)
-  assert.equal(await cnpjEntradaDe(P + 'C18A'), CNPJ_D1)
+  assert.equal(await cnpjEntradaGravado(db, P + 'C18A'), CNPJ_D1)
 })
 
 test('entrada manual com NF de outro CNPJ e emitente do CNPJ atual da moto no payload, liberação de mover ligada: a moto existente não se move', async () => {
