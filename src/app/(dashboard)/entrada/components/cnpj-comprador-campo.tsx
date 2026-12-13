@@ -1,5 +1,6 @@
 'use client'
 
+import type { Ref } from 'react'
 import { formatarCpfCnpj } from '@/lib/documento'
 import { FRASE_ESCOLHER_CNPJ_COMPRADOR } from '@/lib/entrada-destinatario'
 
@@ -17,7 +18,9 @@ function rotuloDoCnpj({ cnpj, razaoSocial }: CnpjComprador) {
 }
 
 // Select nativo, não o Select do design system: o valor é o id do CNPJ e ele mostraria o UUID.
-export function CnpjCompradorCampo({ cnpjs, valor, onChange, ajuda, erro }: {
+// O ref leva o foco ao select quando o Registrar recusa a entrada sem escolha.
+export function CnpjCompradorCampo({ ref, cnpjs, valor, onChange, ajuda, erro }: {
+  ref?: Ref<HTMLSelectElement>
   cnpjs: CnpjComprador[]
   valor: string
   onChange: (id: string) => void
@@ -28,6 +31,7 @@ export function CnpjCompradorCampo({ cnpjs, valor, onChange, ajuda, erro }: {
     <div>
       <label htmlFor="cnpj-comprador" className="block text-sm text-muted-foreground mb-1">CNPJ comprador *</label>
       <select
+        ref={ref}
         id="cnpj-comprador"
         value={valor}
         onChange={e => onChange(e.target.value)}

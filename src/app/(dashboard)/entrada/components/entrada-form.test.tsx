@@ -673,6 +673,21 @@ test('escolher um CNPJ depois do erro apaga o erro', async () => {
   assert.equal(campoDoCnpj()?.getAttribute('aria-invalid'), 'false')
 })
 
+test('2 CNPJs, planilha sem escolha: Registrar leva o foco para o campo do comprador', async () => {
+  await montar([], DOIS_CNPJS)
+  await carregarPlanilha(PLANILHA)
+  await escolherLoja()
+  await clicar(botao('Registrar entrada'))
+  assert.ok(document.activeElement === campoDoCnpj(), 'o foco vai para o select do comprador')
+})
+
+test('2 CNPJs, entrada manual sem escolha: Registrar leva o foco para o campo do comprador', async () => {
+  await montar([], DOIS_CNPJS)
+  await preencherEntradaManual()
+  await clicar(botao('Registrar entrada'))
+  assert.ok(document.activeElement === campoDoCnpj(), 'o foco vai para o select do comprador')
+})
+
 test('2 CNPJs, planilha: o registro da planilha leva o id do CNPJ escolhido', async () => {
   await montar([], DOIS_CNPJS)
   await carregarPlanilha(PLANILHA)

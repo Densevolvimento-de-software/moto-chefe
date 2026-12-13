@@ -41,6 +41,7 @@ export function EntradaForm({ modelos, lojas, cnpjs, apelidos = [] }: { modelos:
   // Quem comprou as motos, quando o grupo tem 2+ CNPJs (id de cnpjs_grupo).
   const [cnpjComprador, setCnpjComprador] = useState('')
   const [erroCnpjComprador, setErroCnpjComprador] = useState(false)
+  const campoCnpjCompradorRef = useRef<HTMLSelectElement>(null)
   const pedeCnpjComprador = grupoTemVariosCnpjs(cnpjs)
   // Vale para o lançamento inteiro, nos dois modos; volta a Caixa depois de gravar (#10).
   const [statusNaEntrada, setStatusNaEntrada] = useState<StatusNaEntrada>('caixa')
@@ -119,6 +120,12 @@ export function EntradaForm({ modelos, lojas, cnpjs, apelidos = [] }: { modelos:
   function escolherCnpjComprador(id: string) {
     setCnpjComprador(id)
     setErroCnpjComprador(false)
+  }
+
+  // Sem toast: o erro e o foco vão para o campo (o navegador rola até ele, numa planilha longa).
+  function recusarSemCnpjComprador() {
+    setErroCnpjComprador(true)
+    campoCnpjCompradorRef.current?.focus()
   }
 
   // A escolha vale para a loja, o modo e o envio em que foi feita: troca de um deles começa de novo.
@@ -402,7 +409,7 @@ export function EntradaForm({ modelos, lojas, cnpjs, apelidos = [] }: { modelos:
 
     // Manual é sempre sem XML: com 2+ CNPJs o comprador é obrigatório. Sem toast, o erro fica no campo.
     if (pedeCnpjComprador && !cnpjComprador) {
-      setErroCnpjComprador(true)
+      recusarSemCnpjComprador()
       return
     }
 
@@ -469,7 +476,7 @@ export function EntradaForm({ modelos, lojas, cnpjs, apelidos = [] }: { modelos:
 
     // Sem toast: o erro fica embaixo do campo (o toast cobria o campo no celular).
     if (exigeCnpjComprador && !cnpjComprador) {
-      setErroCnpjComprador(true)
+      recusarSemCnpjComprador()
       return
     }
 
@@ -608,6 +615,7 @@ export function EntradaForm({ modelos, lojas, cnpjs, apelidos = [] }: { modelos:
 
             {campoPlanilhaVisivel && (
               <CnpjCompradorCampo
+                ref={campoCnpjCompradorRef}
                 cnpjs={cnpjs}
                 valor={cnpjComprador}
                 onChange={escolherCnpjComprador}
@@ -782,6 +790,7 @@ export function EntradaForm({ modelos, lojas, cnpjs, apelidos = [] }: { modelos:
               </div>
               {pedeCnpjComprador && (
                 <CnpjCompradorCampo
+                  ref={campoCnpjCompradorRef}
                   cnpjs={cnpjs}
                   valor={cnpjComprador}
                   onChange={escolherCnpjComprador}
