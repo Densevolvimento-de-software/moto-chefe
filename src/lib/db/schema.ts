@@ -1287,7 +1287,7 @@ export const openFinanceContasDespesa = pgTable('open_finance_contas_despesa', {
 // ─── open_finance_contas (#634, ADR-0028) ────────────────────────────────────
 // Uma linha por conta do mcp.ai que a URL do grupo já trouxe (0249). Só a expansão: nada lê nem grava ainda.
 // A FK composta prova no banco que o grupo é da Conta da linha. As travas de PIX e de Despesas entre grupos são
-// índices parciais que deixam de fora a conta legado (dois grupos que já estão no PIX hoje); a checagem de código cobre essa.
+// índices parciais. Cada flag legado (conta que já está em dois grupos hoje) sai só da trava da sua; a checagem de código cobre o resto.
 export const openFinanceContas = pgTable('open_finance_contas', {
   id:               uuid('id').primaryKey().defaultRandom(),
   contaId:          uuid('conta_id').notNull().references(() => contas.id),
@@ -1303,15 +1303,16 @@ export const openFinanceContas = pgTable('open_finance_contas', {
   despesaDesde:     date('despesa_desde'),
   pix:              boolean('pix').notNull().default(false),
   pixCustoTaxa:     numeric('pix_custo_taxa', { precision: 8, scale: 6 }).notNull().default('0'),
-  legadoDoisGrupos: boolean('legado_dois_grupos').notNull().default(false),
+  legadoPix:        boolean('legado_pix').notNull().default(false),
+  legadoDespesa:    boolean('legado_despesa').notNull().default(false),
   respondidoEm:     timestamp('respondido_em', { withTimezone: true }),
   respondidoPor:    uuid('respondido_por').references(() => usuarios.id, { onDelete: 'set null' }),
   criadoEm:         timestamp('criado_em', { withTimezone: true }).notNull().defaultNow(),
 }, t => [
   foreignKey({ name: 'open_finance_contas_grupo_conta_fkey', columns: [t.grupoId, t.contaId], foreignColumns: [grupos.id, grupos.contaId] }).onUpdate('cascade').onDelete('cascade'),
   unique('open_finance_contas_grupo_conta_mcpai_key').on(t.grupoId, t.contaMcpai),
-  uniqueIndex('open_finance_contas_conta_mcpai_despesa_key').on(t.contaMcpai).where(sql`despesa and not legado_dois_grupos`),
-  uniqueIndex('open_finance_contas_conta_mcpai_pix_key').on(t.contaMcpai).where(sql`pix and not legado_dois_grupos`),
+  uniqueIndex('open_finance_contas_conta_mcpai_despesa_key').on(t.contaMcpai).where(sql`despesa and not legado_despesa`),
+  uniqueIndex('open_finance_contas_conta_mcpai_pix_key').on(t.contaMcpai).where(sql`pix and not legado_pix`),
   check('open_finance_contas_conta_mcpai_nao_vazio', sql`btrim(${t.contaMcpai}) <> ''`),
   check('open_finance_contas_tipo_check', sql`${t.tipo} in ('corrente', 'poupanca', 'cartao')`),
   check('open_finance_contas_final_check', sql`char_length(${t.final}) <= 8`),

@@ -26,7 +26,9 @@ create table open_finance_contas (
   despesa_desde      date,
   pix                boolean not null default false,
   pix_custo_taxa     numeric(8,6) not null default 0,
-  legado_dois_grupos boolean not null default false,
+  -- Conta que já está em dois grupos hoje: cada flag isenta só a sua trava (PIX ou Despesas).
+  legado_pix         boolean not null default false,
+  legado_despesa     boolean not null default false,
   respondido_em      timestamptz,
   respondido_por     uuid references usuarios(id) on delete set null,
   criado_em          timestamptz not null default now(),
@@ -43,11 +45,11 @@ create table open_finance_contas (
 );
 
 -- Trava entre grupos, cada uma por si. O id da conta no mcp.ai é global, então vale entre Contas também.
--- Não cobre a conta legado (dois grupos que já estão no PIX ou em Despesas hoje): a checagem de código cobre essa.
+-- A conta legado sai só da trava da sua flag: a outra trava continua valendo para ela. Quem cobre o resto dela é o código.
 create unique index open_finance_contas_conta_mcpai_despesa_key on open_finance_contas (conta_mcpai)
-  where despesa and not legado_dois_grupos;
+  where despesa and not legado_despesa;
 create unique index open_finance_contas_conta_mcpai_pix_key on open_finance_contas (conta_mcpai)
-  where pix and not legado_dois_grupos;
+  where pix and not legado_pix;
 
 -- Sem GRANT nem policy: o app lê e grava pelo Drizzle. Mesmo padrão de open_finance_contas_despesa (0202) e cnpjs_grupo (0227).
 alter table open_finance_contas enable row level security;
