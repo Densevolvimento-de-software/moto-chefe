@@ -1,18 +1,24 @@
 /**
  * Cadastro de maquininhas do grupo (#471). O grupo vem sempre do servidor (grupo ativo do
  * sócio); toda leitura e gravação leva o grupo no where, então a de outra Conta e a inexistente
- * recebem a mesma frase.
+ * recebem a mesma frase. O CNPJ de uma maquininha nova (#633) sai de cnpjDoGrupoEscolhido, com a
+ * Conta no where: o pedido só escolhe entre os CNPJs da Conta.
  */
 import { and, asc, eq, ne } from 'drizzle-orm'
 import type { db } from '@/lib/db'
 import { maquininhas } from '@/lib/db/schema'
 import { RecusaUsuario } from '@/lib/resultado-action'
 import { codigoOperadora } from '@/lib/operadoras'
+import { cnpjDoGrupoEscolhido } from '@/lib/grupo'
+import { FRASE_CNPJ_NAO_ENCONTRADO } from '@/lib/grupo-cnpj'
 
 type Executor = Pick<typeof db, 'select' | 'insert' | 'update'>
 
+const FRASE_VARIOS_CNPJS = 'Este grupo tem mais de um CNPJ. Escolha o CNPJ da maquininha.'
+
 export type MaquininhaDoCadastro = { id: string; nome: string; operadora: string; ativo: boolean }
-export type DadosMaquininha = { escolha: string; nome: string }
+export type DadosMaquininha = { escolha: string; nome: string; cnpjGrupoId?: string }
+export type GrupoDoCadastro = { id: string; contaId: string }
 
 export async function listarMaquininhasDoCadastro(exec: Executor, grupoId: string): Promise<MaquininhaDoCadastro[]> {
   return exec.select({ id: maquininhas.id, nome: maquininhas.nome, operadora: maquininhas.operadora, ativo: maquininhas.ativo })
@@ -38,9 +44,13 @@ async function exigirDoGrupo(exec: Executor, grupoId: string, id: string) {
   if (!m) throw new RecusaUsuario('Maquininha não encontrada')
 }
 
-export async function criarMaquininha(exec: Executor, grupoId: string, dados: DadosMaquininha): Promise<void> {
-  const valores = await validar(exec, grupoId, dados)
-  await exec.insert(maquininhas).values({ grupoId, ...valores })
+export async function criarMaquininha(exec: Executor, grupo: GrupoDoCadastro, dados: DadosMaquininha): Promise<void> {
+  const escolhido = await cnpjDoGrupoEscolhido(grupo.contaId, grupo.id, dados.cnpjGrupoId, exec)
+  if (!escolhido.ok) throw new RecusaUsuario(escolhido.motivo === 'varios' ? FRASE_VARIOS_CNPJS : FRASE_CNPJ_NAO_ENCONTRADO)
+  const valores = await validar(exec, grupo.id, dados)
+  await exec.insert(maquininhas).values({
+    grupoId: grupo.id, cnpjGrupoId: escolhido.cnpj.id, nome: valores.nome, operadora: valores.operadora,
+  })
 }
 
 export async function editarMaquininha(exec: Executor, grupoId: string, id: string, dados: DadosMaquininha): Promise<void> {
