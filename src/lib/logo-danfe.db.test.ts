@@ -427,3 +427,19 @@ test('grupo com 2 CNPJs e sem CNPJ escolhido pede para escolher o CNPJ da logo, 
     throw new Desfazer()
   }), Desfazer)
 })
+
+test('log da logo leva o id do CNPJ no detalhe, sem o número do CNPJ nem o empresaId', async () => {
+  await assert.rejects(db.transaction(async tx => {
+    const c = await cenario(tx)
+    const cnpjId = await cnpjIdDoGrupo(tx, c.grupoA)
+    const d = dependencias(tx)
+    assert.equal((await enviarLogoDanfe(c.socioA, c.grupoA, cnpjId, png, '', d.deps, tx)).ok, true)
+    const logs = await logsDoTipo(tx, c.grupoA)
+    assert.equal(logs.length, 1)
+    assert.equal(logs[0].detalhe.cnpjGrupoId, cnpjId)
+    const detalhe = JSON.stringify(logs[0].detalhe)
+    assert.ok(!detalhe.includes('empresa-a'), 'log sem empresaId')
+    assert.ok(!detalhe.includes(CNPJ_A), 'log sem o número do CNPJ')
+    throw new Desfazer()
+  }), Desfazer)
+})

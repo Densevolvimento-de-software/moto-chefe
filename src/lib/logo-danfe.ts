@@ -75,7 +75,7 @@ async function grupoDoUsuario(usuario: UsuarioLogo, grupoId: string, exec: Execu
 
 const digitos = (s: string) => s.replace(/\D/g, '')
 
-type Montada = { ok: true; png: Buffer; kb: number; cfg: ConfigNotaGateway } | { ok: false; erro: string }
+type Montada = { ok: true; png: Buffer; kb: number; cfg: ConfigNotaGateway; cnpjId: string } | { ok: false; erro: string }
 
 /**
  * Permissão e Conta primeiro: só depois a NG é consultada. A imagem leva os dados do
@@ -103,7 +103,7 @@ async function montar(usuario: UsuarioLogo, grupoId: string, cnpjGrupoId: string
     return { ok: false, erro: 'A empresa da Nota Gateway deste grupo tem outro CNPJ. Confira a credencial antes de enviar a logo.' }
   }
   const imagem = await montarImagemDanfe(arquivo, { ...dados, site: site.trim() || null })
-  return imagem.ok ? { ...imagem, cfg } : imagem
+  return imagem.ok ? { ...imagem, cfg, cnpjId: alvo.cnpj.id } : imagem
 }
 
 /** A imagem que iria para a NG, sem enviar nada. */
@@ -134,7 +134,7 @@ export async function enviarLogoDanfe(
   }
   // Daqui em diante a NG já imprime a logo nova: o log registra mesmo se a cópia falhar.
   try {
-    await registrarAcaoSensivel({ tipo: 'logo_danfe_enviada', usuarioId: usuario.id, grupoId, detalhe: { kb: logo.kb } }, exec)
+    await registrarAcaoSensivel({ tipo: 'logo_danfe_enviada', usuarioId: usuario.id, grupoId, detalhe: { kb: logo.kb, cnpjGrupoId: logo.cnpjId } }, exec)
   } catch (e) {
     console.error('[logo-danfe] falha ao registrar no log:', e instanceof Error ? e.message : e)
   }
