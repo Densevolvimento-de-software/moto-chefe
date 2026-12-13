@@ -1,7 +1,7 @@
 // Open Finance por conta (#634): estado da conta e entrada no PIX e em Despesas, sem banco e sem data atual.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { contaEntraEmDespesas, contaEntraNoPix, estadoDaConta, type ContaDoGrupo } from './open-finance-por-conta'
+import { contaEntraEmDespesas, contaEntraNoPix, custoDaContaDoCampo, estadoDaConta, type ContaDoGrupo } from './open-finance-por-conta'
 
 const RESPONDIDA = new Date('2026-12-01T12:00:00Z')
 const SUMIU_DESDE = new Date('2026-12-05T12:00:00Z')
@@ -143,4 +143,28 @@ test('PIX "Sim" e Despesas "Não" entram só no PIX; o contrário entra só em D
   const soDespesa = conta({ pix: false, despesa: true, despesaDesde: null })
   assert.equal(contaEntraNoPix(soDespesa), false)
   assert.equal(contaEntraEmDespesas(soDespesa, '2026-12-10'), true)
+})
+
+test('custo da conta: "10" passa e vale 0,10 (no teto de 10%)', () => {
+  assert.equal(custoDaContaDoCampo('10'), 0.1)
+})
+
+test('custo da conta: "10,01" é recusado (acima de 10%)', () => {
+  assert.equal(custoDaContaDoCampo('10,01'), null)
+})
+
+test('custo da conta: "20" é recusado (acima de 10%)', () => {
+  assert.equal(custoDaContaDoCampo('20'), null)
+})
+
+test('custo da conta: campo vazio vale 0', () => {
+  assert.equal(custoDaContaDoCampo(''), 0)
+})
+
+test('custo da conta: "0,20" vira 0,002', () => {
+  assert.equal(custoDaContaDoCampo('0,20'), 0.002)
+})
+
+test('custo da conta: negativo e texto ilegível são recusados', () => {
+  for (const texto of ['-1', '-0,5', 'abc', '0,2%']) assert.equal(custoDaContaDoCampo(texto), null, texto)
 })

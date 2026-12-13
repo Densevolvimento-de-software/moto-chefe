@@ -1,6 +1,7 @@
 // Open Finance por conta (#634, ADR-0028): regras puras, sem banco, sem rede e sem data atual. A casca lê
 // open_finance_contas e passa a linha com as travas e a outra Rede já calculadas; a data entra por parâmetro.
 import type { openFinanceContas } from '@/lib/db/schema'
+import { custoPixDoCampo } from './custo-pix'
 
 type LinhaDaConta = typeof openFinanceContas.$inferSelect
 
@@ -41,4 +42,16 @@ export function contaEntraNoPix(c: ContaDoGrupo): boolean {
  */
 export function contaEntraEmDespesas(c: ContaDoGrupo, data: string): boolean {
   return estadoDaConta(c) === 'respondida' && c.despesa && (c.despesaDesde === null || data >= c.despesaDesde)
+}
+
+// Teto da conta, e não o de custoPixDoCampo (99,99%): um "20" digitado no lugar de "0,20" ficaria gravado em cada PIX.
+const TETO_CUSTO_DA_CONTA = 0.1
+
+/** Frase da tela quando o custo da conta sai da faixa (texto do protótipo aprovado). */
+export const CUSTO_DA_CONTA_FORA_DA_FAIXA = 'O custo do PIX vai de 0% a 10%.'
+
+/** Custo da conta vindo do campo da tela, em fração (0,20 vira 0.002): de 0 a 10%; vazio vale 0; fora disso ou ilegível, null. */
+export function custoDaContaDoCampo(texto: string): number | null {
+  const taxa = custoPixDoCampo(texto)
+  return taxa !== null && taxa <= TETO_CUSTO_DA_CONTA ? taxa : null
 }
