@@ -13,6 +13,8 @@ export type CenarioMcpai = {
   lista?: { BANK?: RespostaLista; CREDIT?: RespostaLista }
   /** Não responde até o AbortSignal do chamador disparar (o tempo limite dele). */
   demora?: 'initialize' | 'lista' | 'saldo'
+  /** Faturas e lançamentos dos cartões (openfinance_list_credit_card_bills e list_transactions). */
+  cartoes?: { faturas?: unknown[]; lancamentos?: unknown[] }
 }
 
 export type ChamadaMcpai = { metodo: string; ferramenta?: string; tipo?: string }
@@ -75,6 +77,12 @@ export function instalarMcpaiFalso(cenario: CenarioMcpai = {}): { chamadas: Cham
       if (cenario.demora === 'saldo') return naoResponde(req)
       const ids = corpo.params?.arguments?.account_ids ?? []
       return resultado(corpo.id, { results: (cenario.saldos ?? []).filter(s => ids.includes(s.account_id)) })
+    }
+
+    if (ferramenta === 'openfinance_list_credit_card_bills') return resultado(corpo.id, { results: cenario.cartoes?.faturas ?? [] })
+    if (ferramenta === 'openfinance_list_transactions') {
+      const lancamentos = cenario.cartoes?.lancamentos ?? []
+      return resultado(corpo.id, { total: lancamentos.length, totalPages: 1, results: lancamentos })
     }
 
     if (ferramenta === 'openfinance_force_sync') return sse({ jsonrpc: '2.0', id: corpo.id, result: {} })

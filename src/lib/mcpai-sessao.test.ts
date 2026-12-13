@@ -2,6 +2,7 @@
 // de fora (fetch e credencial) é falsa: prova a frase de cada recusa da sessão e o tipo de conta que cada leitor pede.
 import { afterEach, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
+import { instalarMcpaiFalso } from '../test/mcpai-falso'
 
 const CNPJ = '00000000000191'
 mock.module('./mcpai-credencial', {
@@ -57,4 +58,55 @@ test('saldos pedem só a lista BANK; cartões pedem BANK (para o CNPJ) e depois 
   chamadas = []
   await mcpai.buscarFaturasCartao({ id: 'grupo-falso', cnpj: CNPJ })
   assert.deepEqual(chamadas.filter(c => c.tipo).map(c => c.tipo), ['BANK', 'CREDIT'])
+})
+
+// Os casos de cartões abaixo usam o mcp.ai falso compartilhado (src/test/mcpai-falso.ts); os de cima seguem como estavam.
+let instalado: ReturnType<typeof instalarMcpaiFalso> | undefined
+afterEach(() => { instalado?.restaurar(); instalado = undefined })
+
+const CONTA_DO_GRUPO = { id: 'conta-1', item_id: 'cred-1', bank: 'Banco A', subtype: 'CHECKING_ACCOUNT', number: '1111-1', taxNumber: CNPJ, name: 'A' }
+
+for (const [caso, lista, frase] of [
+  ['a lista BANK recusa', { BANK: { recusa: 'limite diário' } }, 'Não foi possível identificar as conexões do grupo'],
+  ['a lista BANK vem sem conteúdo', { BANK: 'sem-conteudo' }, 'Não foi possível identificar as conexões do grupo'],
+  ['a lista BANK não é JSON', { BANK: 'json-invalido' }, 'Não foi possível identificar as conexões do grupo'],
+  ['a lista CREDIT recusa', { BANK: 'ok', CREDIT: { recusa: 'limite diário' } }, 'Erro ao buscar os cartões no mcp.ai'],
+  ['a lista CREDIT vem sem conteúdo', { BANK: 'ok', CREDIT: 'sem-conteudo' }, 'Erro ao buscar os cartões no mcp.ai'],
+  ['a lista CREDIT não é JSON', { BANK: 'ok', CREDIT: 'json-invalido' }, 'Erro ao buscar os cartões no mcp.ai'],
+] as const) {
+  test(`cartões: quando ${caso}, volta a frase de quem falhou, sem a resposta do mcp.ai`, async () => {
+    instalado = instalarMcpaiFalso({ contas: { BANK: [CONTA_DO_GRUPO], CREDIT: [] }, lista })
+    assert.deepEqual(await mcpai.buscarFaturasCartao({ id: 'grupo-falso', cnpj: CNPJ }), { ok: false, erro: frase })
+  })
+}
+
+test('cartões: a lista BANK recusada não pede o CREDIT', async () => {
+  instalado = instalarMcpaiFalso({ contas: { BANK: [CONTA_DO_GRUPO], CREDIT: [] }, lista: { BANK: { recusa: 'limite diário' } } })
+  await mcpai.buscarFaturasCartao({ id: 'grupo-falso', cnpj: CNPJ })
+  assert.deepEqual(instalado.chamadas.filter(c => c.tipo).map(c => c.tipo), ['BANK'])
+})
+
+test('cartões: resposta sem linha de dados sai com a exceção de leitura de hoje (o texto cru é o débito do D1)', async () => {
+  instalado = instalarMcpaiFalso({ lista: { BANK: 'sem-sse' } })
+  assert.deepEqual(await mcpai.buscarFaturasCartao({ id: 'grupo-falso', cnpj: CNPJ }), { ok: false, erro: 'Resposta do mcp.ai sem payload SSE' })
+})
+
+test('cartões: só entra o CREDIT da conexão do CNPJ do grupo, com os campos do cartão e a ordem de chamadas', async () => {
+  instalado = instalarMcpaiFalso({
+    contas: {
+      BANK: [CONTA_DO_GRUPO],
+      CREDIT: [
+        { account_id: 'cartao-do-grupo', item_id: 'cred-1', bank: 'Banco A', number: '4000', name: 'Cartão A', creditData: { creditLimit: '1000.50', usedAmount: '200' } },
+        { account_id: 'cartao-de-outro', item_id: 'cred-outro', bank: 'Banco B', number: '5000', name: 'Cartão B' },
+      ],
+    },
+  })
+  const r = await mcpai.buscarFaturasCartao({ id: 'grupo-falso', cnpj: CNPJ })
+  assert.equal(r.ok, true, r.ok ? '' : r.erro)
+  assert.deepEqual(r.ok ? r.cartoes.map(c => ({ accountId: c.accountId, banco: c.banco, nome: c.nome, final: c.final, limite: c.limite, usado: c.usado })) : [], [
+    { accountId: 'cartao-do-grupo', banco: 'Banco A', nome: 'Cartão A', final: '4000', limite: 1000.5, usado: 200 },
+  ])
+  assert.deepEqual(instalado.chamadas.filter(c => c.ferramenta).map(c => c.ferramenta), [
+    'openfinance_list_accounts', 'openfinance_list_accounts', 'openfinance_list_credit_card_bills', 'openfinance_list_transactions',
+  ])
 })
