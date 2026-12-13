@@ -11,7 +11,13 @@ Resumo escrito à mão para conferir o CNPJ da empresa e ler a situação e o re
 - Rota: `GET /v2/empresas/{Id}`. `Id` é "Identificador único da empresa", tipo `string`, no caminho.
 - Resposta 200, campos que o MOVA lê:
   - `cnpj`: "CNPJ da empresa" (`string`).
-  - `status` (`string`): "Valores possíveis: AguardandoAvaliacao, EmAvaliacao, Habilitada, Desabilitada". Não é enum formal (exemplo `"string"`).
+  - `status` (`string`): "Valores possíveis:"
+    - `AguardandoAvaliacao`
+    - `EmAvaliacao`
+    - `Habilitada`
+    - `Desabilitada`
+
+    Não é enum formal (exemplo `"string"`).
   - `dadosObrigatoriosPreenchidos` (`boolean`, padrão `true`): "Indica que todos os dados necessários para iniciar a emissão de notas já foram configurados no cadastro da empresa".
   - `optanteSimplesNacional` (`boolean`, padrão `true`): "Indica se a empresa faz parte do regime tributário Simples Nacional."
 - Respostas listadas: 200, 400, 401 (código `AUT002`, "Acesso negado. APIKey invalida..."), 403 e 500.
@@ -24,12 +30,12 @@ Resumo escrito à mão para conferir o CNPJ da empresa e ler a situação e o re
 - Quais são "os dados necessários" de `dadosObrigatoriosPreenchidos`.
 - Se os 3 campos podem faltar: o schema da 200 não tem `required`. Ausente ou de outro tipo, o MOVA lê como `null`.
 - CRT: a página não cita o campo.
-- Listar Empresas e Incluir/Alterar repetem `status`, `dadosObrigatoriosPreenchidos` e `optanteSimplesNacional` sem descrever os valores de `status`.
+- Listar Empresas repete os 3 campos (`status`, `dadosObrigatoriosPreenchidos` e `optanteSimplesNacional`), sem descrever os valores de `status`. Incluir/Alterar traz só `optanteSimplesNacional`.
 
 ## Regra do regime (aviso ao salvar a regra)
 
-- Fonte fora desta página: MOC 7.0 (NF-e), Anexo I, NT 2010/010. P. 99, regra N12-20: "Informado CST (id:N12) para CRT (id:C21) igual a 1", rejeição 590. P. 107, regra N12a-10: "Informado CSOSN (id:N12a) para CRT (id:C21) diferente de 1", rejeição 591. As duas são facultativas (a UF escolhe aplicar).
-- Ressalva: o aviso usa `optanteSimplesNacional`, que não separa o CRT 1 do CRT 2 (Simples com excesso de sublimite). Essa empresa usa CST e recebe o aviso à toa. A frase diz "pode recusar" e manda conferir com o contador.
+- Fonte fora desta página: MOC 7.0 (NF-e), Anexo I, NT 2010/010. P. 99, regra N12-20: "Informado CST (id:N12) para CRT (id:C21) igual a 1", rejeição 590. P. 107, regra N12a-10: "Informado CSOSN (id:N12a) para CRT (id:C21) diferente de 1", rejeição 591. As duas são facultativas (a UF escolhe aplicar). P. 13, campo C21 (CRT): "1=Simples Nacional; 2=Simples Nacional, excesso sublimite de receita bruta; 3=Regime Normal".
+- Ressalva: o aviso usa `optanteSimplesNacional`, que não separa o CRT 1 do CRT 2 (Simples com excesso de sublimite, p. 13, campo C21). Essa empresa usa CST e recebe o aviso à toa. A frase diz "pode recusar" e manda conferir com o contador.
 
 ## Onde vive no MOVA
 

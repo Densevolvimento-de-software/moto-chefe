@@ -34,7 +34,7 @@ export function avisoDaSituacao(cadastro: Pick<CadastroDaEmpresaNg, 'status' | '
  * Regime da NG contra o ICMS da regra. O formato do código decide o que ele é: 2 dígitos é CST, 3 é
  * CSOSN, e outro formato não avisa. Fonte: MOC 7.0, Anexo I, p. 99 (regra N12-20, CST com CRT 1) e
  * p. 107 (regra N12a-10, CSOSN com CRT diferente de 1), NT 2010/010. As duas são facultativas no MOC.
- * O CRT 2 (excesso de sublimite) também está no Simples, mas `optanteSimplesNacional` não o separa do 1:
+ * O CRT 2 (excesso de sublimite, p. 13 do MOC, campo C21) também está no Simples, mas `optanteSimplesNacional` não o separa do 1:
  * ele recebe o aviso de CST à toa.
  */
 export function avisoDoRegime(regra: { optanteSimplesNacional: boolean | null; cstIcmsInterno: string; cstIcmsInterestadual: string }): string | null {
