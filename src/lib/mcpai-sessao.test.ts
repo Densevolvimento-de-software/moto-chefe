@@ -73,6 +73,8 @@ for (const [caso, lista, frase] of [
   ['a lista CREDIT recusa', { BANK: 'ok', CREDIT: { recusa: 'limite diário' } }, 'Erro ao buscar os cartões no mcp.ai'],
   ['a lista CREDIT vem sem conteúdo', { BANK: 'ok', CREDIT: 'sem-conteudo' }, 'Erro ao buscar os cartões no mcp.ai'],
   ['a lista CREDIT não é JSON', { BANK: 'ok', CREDIT: 'json-invalido' }, 'Erro ao buscar os cartões no mcp.ai'],
+  ['a lista BANK é o texto null', { BANK: { texto: 'null' } }, 'Não foi possível identificar as conexões do grupo'],
+  ['a lista CREDIT é o texto null', { BANK: 'ok', CREDIT: { texto: 'null' } }, 'Erro ao buscar os cartões no mcp.ai'],
 ] as const) {
   test(`cartões: quando ${caso}, volta a frase de quem falhou, sem a resposta do mcp.ai`, async () => {
     instalado = instalarMcpaiFalso({ contas: { BANK: [CONTA_DO_GRUPO], CREDIT: [] }, lista })
@@ -169,6 +171,18 @@ test('bancos: lista que não é JSON é registrada no log como SyntaxError, na e
     const falhou = linhasDoLog(log).filter(l => l.includes('etapa=falhou'))
     assert.equal(falhou.length, 1)
     assert.match(falhou[0], /^\[mcpai-tempo\] origem=bancos etapa=falhou total_ms=\d+ erro=SyntaxError$/)
+  } finally {
+    log.mock.restore()
+  }
+})
+
+test('bancos: lista com o texto null devolve a mesma mensagem de hoje, e o log leva erro=TypeError', async () => {
+  instalado = instalarMcpaiFalso({ lista: { BANK: { texto: 'null' } } })
+  const log = mock.method(console, 'log', () => {})
+  try {
+    assert.deepEqual(await bancos(), { ok: false, erro: "Cannot read properties of null (reading 'results')" })
+    const falhou = linhasDoLog(log).filter(l => l.includes('etapa=falhou'))
+    assert.match(falhou[0], /^\[mcpai-tempo\] origem=bancos etapa=falhou total_ms=\d+ erro=TypeError$/)
   } finally {
     log.mock.restore()
   }

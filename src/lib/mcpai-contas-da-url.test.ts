@@ -62,6 +62,25 @@ test('resposta que não é JSON guarda o erro de leitura (causa), para quem prec
   assert.ok('causa' in r && r.causa instanceof SyntaxError)
 })
 
+for (const texto of ['null', 'false', '0', '"texto"']) {
+  test(`lista com o texto ${texto} (JSON que não é objeto): motivo json_invalido, com causa`, async () => {
+    falso = instalarMcpaiFalso({ lista: { BANK: { texto } } })
+    const r = await mcpai.listarContasDaUrl(URL_FALSA, ['BANK'])
+    assert.equal(r.ok, false)
+    if (r.ok) return
+    assert.equal(r.motivo, 'json_invalido')
+    assert.ok('causa' in r && r.causa instanceof Error)
+  })
+}
+
+test('lista com o texto null: a causa é o mesmo TypeError que a base lançava ao ler results', async () => {
+  falso = instalarMcpaiFalso({ lista: { BANK: { texto: 'null' } } })
+  const r = await mcpai.listarContasDaUrl(URL_FALSA, ['BANK'])
+  const causa = r.ok ? undefined : 'causa' in r ? r.causa : undefined
+  assert.ok(causa instanceof TypeError)
+  assert.equal(causa.message, "Cannot read properties of null (reading 'results')")
+})
+
 test('initialize recusado: devolve o motivo sessao com o texto do mcp.ai e não lista nada', async () => {
   falso = instalarMcpaiFalso({ initialize: { recusa: 'sessão recusada' } })
   const r = await mcpai.listarContasDaUrl(URL_FALSA, ['BANK', 'CREDIT'])

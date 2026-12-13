@@ -4,7 +4,7 @@
 
 export type RespostaLista =
   | 'ok' | 'sem-conteudo' | 'json-invalido' | 'sem-sse'
-  | { recusa: string } | { http: number }
+  | { recusa: string } | { http: number } | { texto: string }
 
 export type CenarioMcpai = {
   contas?: { BANK?: unknown[]; CREDIT?: unknown[] }
@@ -70,6 +70,7 @@ export function instalarMcpaiFalso(cenario: CenarioMcpai = {}): { chamadas: Cham
       }
       if (resposta === 'sem-sse') return semSse('sem linha de dados')
       if ('recusa' in resposta) return sse({ jsonrpc: '2.0', id: corpo.id, error: { message: resposta.recusa } })
+      if ('texto' in resposta) return sse({ jsonrpc: '2.0', id: corpo.id, result: { content: [{ text: resposta.texto }] } })
       return semSse('erro do servidor', resposta.http)
     }
 

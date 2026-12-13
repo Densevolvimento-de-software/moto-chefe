@@ -28,6 +28,7 @@ const json = (corpo: unknown, sessao?: string) => new Response(
 )
 let tipos: string[] = []
 let comportamento: 'ok' | 'erro-initialize' | 'erro-lista' | 'erro-lista-bank' | 'rede-cai' = 'ok'
+let textoDoBank: string | null = null
 
 function mcpFalso(init?: RequestInit): Response {
   if (comportamento === 'rede-cai') throw new TypeError(`fetch failed: ${URL_COM_SEGREDO}`)
@@ -39,6 +40,7 @@ function mcpFalso(init?: RequestInit): Response {
   }
   const tipo = corpo.params?.arguments?.type ?? ''
   tipos.push(tipo)
+  if (tipo === 'BANK' && textoDoBank !== null) return json({ jsonrpc: '2.0', id: corpo.id, result: { content: [{ text: textoDoBank }] } })
   if (comportamento === 'erro-lista' || (comportamento === 'erro-lista-bank' && tipo === 'BANK')) {
     return json({ jsonrpc: '2.0', id: corpo.id, error: { message: `falhou em ${URL_COM_SEGREDO}` } })
   }
@@ -47,7 +49,7 @@ function mcpFalso(init?: RequestInit): Response {
 }
 
 const fetchOriginal = globalThis.fetch
-afterEach(() => { globalThis.fetch = fetchOriginal; tipos = []; comportamento = 'ok' })
+afterEach(() => { globalThis.fetch = fetchOriginal; tipos = []; comportamento = 'ok'; textoDoBank = null })
 
 let mcpai: typeof import('./mcpai')
 before(async () => { mcpai = await import('./mcpai') })
@@ -102,3 +104,12 @@ test('BANK recusado: volta a frase genérica e não pede o CREDIT', async () => 
   assert.deepEqual(r, { ok: false, erro: 'Não foi possível consultar o mcp.ai agora.' })
   assert.deepEqual(tipos, ['BANK'])
 })
+
+for (const texto of ['null', 'false']) {
+  test(`BANK com o texto ${texto} (JSON que não é objeto): volta a frase genérica e não pede o CREDIT`, async () => {
+    textoDoBank = texto
+    const r = await rotular()
+    assert.deepEqual(r, { ok: false, erro: 'Não foi possível consultar o mcp.ai agora.' })
+    assert.deepEqual(tipos, ['BANK'])
+  })
+}

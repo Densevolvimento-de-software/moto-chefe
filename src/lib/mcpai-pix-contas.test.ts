@@ -161,6 +161,11 @@ test('PIX: lista BANK que não é JSON devolve a mensagem do erro de leitura, co
   assert.deepEqual(await pix(), { ok: false, erro: mensagem })
 })
 
+test('PIX: lista com o texto null devolve a mesma mensagem de hoje, o erro de ler results', async () => {
+  instalado = instalarMcpaiFalso({ lista: { BANK: { texto: 'null' } } })
+  assert.deepEqual(await pix(), { ok: false, erro: "Cannot read properties of null (reading 'results')" })
+})
+
 test('PIX: sessão recusada devolve o texto do initialize e não lista as contas', async () => {
   instalado = instalarMcpaiFalso({ initialize: { recusa: 'sessão recusada' } })
   assert.deepEqual(await pix(), { ok: false, erro: 'sessão recusada' })
