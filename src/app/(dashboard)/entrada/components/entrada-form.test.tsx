@@ -8,7 +8,7 @@ const { dom, desmontar } = montarDom()
 after(desmontar)
 
 // O que cada "Registrar entrada" mandou ao servidor, e por qual action.
-type Envio = { lojaId: string; motos: { chassi: string; modeloId: string }[]; fiscais?: { chassi: string; emitente: { nfNumero: string } }[]; statusNaEntrada?: string }
+type Envio = { lojaId: string; motos: { chassi: string; modeloId: string }[]; fiscais?: { chassi: string; emitente: { nfNumero: string } }[]; statusNaEntrada?: string; cnpjComprador?: string }
 const enviados: { action: 'lote' | 'nota' | 'manual'; dados: Envio }[] = []
 let respostaDoEnvio: { success?: string; error?: string } = { success: 'ok' }
 // Segura a resposta para o teste olhar a tela enquanto o registro está sendo enviado.
@@ -30,9 +30,11 @@ const avisos: { mensagem: string; acao?: Acao; id?: string }[] = []
 const fechados: (string | undefined)[] = []
 // Avisos de sucesso: a importação do XML termina com um deles.
 const sucessos: string[] = []
+// Avisos de erro (toast.error): o erro do campo do comprador não pode aparecer aqui.
+const erros: string[] = []
 const toast = Object.assign(
   (mensagem: string, opcoes?: { action?: Acao; id?: string }) => { avisos.push({ mensagem, acao: opcoes?.action, id: opcoes?.id }) },
-  { success: (m: string) => { sucessos.push(m) }, error: () => {}, warning: () => {}, dismiss: (id?: string) => { fechados.push(id) } },
+  { success: (m: string) => { sucessos.push(m) }, error: (m: string) => { erros.push(m) }, warning: () => {}, dismiss: (id?: string) => { fechados.push(id) } },
 )
 const toastMock = mock.module('sonner', { namedExports: { toast } })
 after(() => { acoesMock.restore(); toastMock.restore() })
@@ -48,6 +50,7 @@ afterEach(async () => {
   avisos.length = 0
   fechados.length = 0
   sucessos.length = 0
+  erros.length = 0
 })
 
 const modelos = [
@@ -55,6 +58,13 @@ const modelos = [
   { id: 'm-x12', modelo: 'X12', marca: 'MotoChefe' },
   { id: 'm-giga', modelo: 'GIGA', marca: 'MotoChefe' },
 ]
+
+// CNPJs do grupo inventados (dígitos sem dono real).
+type CnpjDoTeste = { id: string; cnpj: string; razaoSocial: string | null }
+const UM_CNPJ: CnpjDoTeste[] = [{ id: 'cn1', cnpj: '11222333000181', razaoSocial: 'Exemplo Motos Centro Ltda' }]
+const DOIS_CNPJS: CnpjDoTeste[] = [...UM_CNPJ, { id: 'cn2', cnpj: '44555666000177', razaoSocial: null }]
+const LOJA_UNICA = [{ id: 'l1', nome: 'Loja Centro' }]
+const DUAS_LOJAS = [...LOJA_UNICA, { id: 'l2', nome: 'Loja Norte' }]
 
 // NF-e mínima: motos nas Informações Complementares, um <det> de moto (NCM 8711) e, se pedido,
 // um de peça. Chassis e números são fictícios.
@@ -80,7 +90,7 @@ async function esperar(condicao: () => boolean) {
   assert.ok(condicao(), 'a tela não chegou ao estado esperado')
 }
 
-async function montar(apelidos: { nome: string; canonico: string }[] = []) {
+async function montar(apelidos: { nome: string; canonico: string }[] = [], cnpjs: CnpjDoTeste[] = [], lojas = LOJA_UNICA) {
   const React = (await import('react')).default
   const { act } = await import('react')
   const { createRoot } = await import('react-dom/client')
@@ -90,7 +100,7 @@ async function montar(apelidos: { nome: string; canonico: string }[] = []) {
   const raiz = createRoot(container)
   raizes.push(raiz)
   await act(async () => {
-    raiz.render(React.createElement(EntradaForm, { modelos, lojas: [{ id: 'l1', nome: 'Loja Centro' }], apelidos }))
+    raiz.render(React.createElement(EntradaForm, { modelos, lojas, cnpjs, apelidos }))
   })
 }
 
@@ -578,4 +588,316 @@ test('erro no registro mantém Em transporte; depois de gravar, o campo volta pa
   await esperar(() => enviados.length === 2)
   await esperar(() => !!opcaoDoStatus(SIM)?.checked)
   assert.equal(avisoEmTransporte(), undefined)
+})
+
+// Campo "CNPJ comprador": o select que a label de mesmo rótulo aponta.
+const campoDoCnpj = () => {
+  const rotulo = [...document.querySelectorAll('label')].find(l => l.textContent?.trim() === 'CNPJ comprador *')
+  return rotulo ? document.getElementById(rotulo.htmlFor) as HTMLSelectElement | null : null
+}
+
+test('grupo de 1 CNPJ: a planilha vinda do XML não mostra o campo nem o aviso, e o registro não leva o comprador', async () => {
+  await montar([], UM_CNPJ)
+  await carregarXml(notaXml('555', ['TESTE0000GG000010']), 1)
+  assert.ok(!campoDoCnpj(), 'sem campo')
+  assert.doesNotMatch(textoDaTela(), /No XML, o comprador/)
+  await escolherLoja()
+  await clicar(botao('Registrar entrada'))
+  await esperar(() => enviados.length === 1)
+  assert.equal(enviados[0].action, 'lote')
+  assert.equal('cnpjComprador' in enviados[0].dados, false)
+})
+
+test('grupo de 1 CNPJ: a entrada manual não mostra o campo e o registro não leva o comprador', async () => {
+  await montar([], UM_CNPJ)
+  await clicar(botao('Entrada Manual'))
+  assert.ok(!campoDoCnpj(), 'sem campo')
+  const campo = (seletor: string) => document.querySelector<HTMLInputElement>(seletor)
+  await preencher(campo('input[placeholder="Ex: 12345"]'), '1010')
+  await escolherLoja()
+  await preencher(selectDoModelo(), 'm-giga')
+  await preencher(campo('input[placeholder="0,00"]'), '640000')
+  await preencher(campo('input[placeholder="Chassi"]'), 'MAN0001')
+  await clicar(botao('Registrar entrada'))
+  await esperar(() => enviados.length === 1)
+  assert.equal(enviados[0].action, 'manual')
+  assert.equal('cnpjComprador' in enviados[0].dados, false)
+})
+
+const AJUDA_PLANILHA = 'A empresa do grupo que comprou estas motos, a mesma da NF de entrada. A NF de venda sai por ela. Vale para a planilha inteira: motos de outro comprador vão numa planilha à parte.'
+const AJUDA_MANUAL = 'A empresa do grupo que comprou estas motos, a mesma da NF de entrada. A NF de venda sai por ela.'
+
+test('2 CNPJs, planilha: o campo do comprador aparece logo abaixo da loja, antes de importar, com as opções razão · CNPJ', async () => {
+  await montar([], DOIS_CNPJS)
+  const campo = campoDoCnpj()
+  assert.ok(campo, 'o campo do comprador aparece antes de importar a planilha')
+  assert.equal(campo.getAttribute('aria-required'), null, 'antes de importar não é obrigatório')
+  const loja = document.querySelector<HTMLSelectElement>('select[required]')
+  assert.ok(loja)
+  assert.ok(loja.parentElement?.nextElementSibling === campo.parentElement, 'o bloco do campo é o seguinte ao da loja')
+  assert.deepEqual([...campo.options].map(o => o.textContent), [
+    'Selecione o CNPJ...',
+    'Exemplo Motos Centro Ltda · 11.222.333/0001-81',
+    '44.555.666/0001-77',
+  ])
+  assert.ok(textoDaTela().includes(AJUDA_PLANILHA), 'a ajuda da planilha aparece')
+})
+
+const FRASE_ESCOLHER = 'Escolha o CNPJ comprador.'
+const erroDoCnpj = () => campoDoCnpj()?.parentElement?.querySelector<HTMLElement>('[role="alert"]') ?? null
+
+test('2 CNPJs, planilha sem moto de XML: Registrar sem escolher mostra o erro embaixo do campo e não chama a action', async () => {
+  await montar([], DOIS_CNPJS)
+  await carregarPlanilha(PLANILHA)
+  await escolherLoja()
+  await clicar(botao('Registrar entrada'))
+  const campo = campoDoCnpj()
+  assert.ok(campo)
+  const alerta = erroDoCnpj()
+  assert.ok(alerta, 'o erro aparece embaixo do campo')
+  assert.equal(alerta.textContent, FRASE_ESCOLHER)
+  assert.ok(campo.compareDocumentPosition(alerta) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING, 'o erro fica depois do campo')
+  assert.equal(campo.getAttribute('aria-invalid'), 'true')
+  assert.equal(campo.getAttribute('aria-required'), 'true', 'com moto de planilha o select diz que é obrigatório')
+  assert.ok(campo.getAttribute('aria-describedby')?.split(' ').includes(alerta.id), 'o campo aponta para o erro')
+  assert.equal(enviados.length, 0, 'a action não é chamada')
+  assert.deepEqual(erros, [], 'nenhum toast de erro para esse caso')
+})
+
+test('escolher um CNPJ depois do erro apaga o erro', async () => {
+  await montar([], DOIS_CNPJS)
+  await carregarPlanilha(PLANILHA)
+  await escolherLoja()
+  await clicar(botao('Registrar entrada'))
+  assert.ok(erroDoCnpj(), 'o erro apareceu antes da escolha')
+  await preencher(campoDoCnpj(), 'cn2')
+  assert.ok(!erroDoCnpj(), 'o erro some ao escolher')
+  assert.equal(campoDoCnpj()?.getAttribute('aria-invalid'), 'false')
+})
+
+test('2 CNPJs, planilha sem escolha: Registrar leva o foco para o campo do comprador', async () => {
+  await montar([], DOIS_CNPJS)
+  await carregarPlanilha(PLANILHA)
+  await escolherLoja()
+  await clicar(botao('Registrar entrada'))
+  assert.ok(document.activeElement === campoDoCnpj(), 'o foco vai para o select do comprador')
+})
+
+test('2 CNPJs, entrada manual sem escolha: Registrar leva o foco para o campo do comprador', async () => {
+  await montar([], DOIS_CNPJS)
+  await preencherEntradaManual()
+  await clicar(botao('Registrar entrada'))
+  assert.ok(document.activeElement === campoDoCnpj(), 'o foco vai para o select do comprador')
+})
+
+test('2 CNPJs, planilha: o registro da planilha leva o id do CNPJ escolhido', async () => {
+  await montar([], DOIS_CNPJS)
+  await carregarPlanilha(PLANILHA)
+  await escolherLoja()
+  await preencher(campoDoCnpj(), 'cn2')
+  await clicar(botao('Registrar entrada'))
+  await esperar(() => enviados.length === 1)
+  assert.equal(enviados[0].action, 'lote')
+  assert.equal(enviados[0].dados.cnpjComprador, 'cn2')
+})
+
+test('2 CNPJs, nota com peças: a moto de planilha leva o id do CNPJ escolhido na nota', async () => {
+  await montar([], DOIS_CNPJS)
+  await carregarXml(notaXml('444', ['TESTE0000GG000003'], true), 1)
+  await carregarPlanilha(PLANILHA)
+  await escolherLoja()
+  await preencher(campoDoCnpj(), 'cn1')
+  await esperar(() => botao('Registrar entrada')?.textContent?.trim() === 'Registrar entrada (7 motos e 1 peça)')
+  await clicar(botao('Registrar entrada'))
+  await esperar(() => enviados.length === 1)
+  assert.equal(enviados[0].action, 'nota')
+  assert.equal(enviados[0].dados.cnpjComprador, 'cn1')
+})
+
+const NOTA_CNPJ_XML = 'No XML, o comprador é o destinatário de cada nota: não precisa escolher.'
+
+test('2 CNPJs, lista só de XML: o aviso fica no lugar do campo e o registro não leva o comprador escolhido antes', async () => {
+  await montar([], DOIS_CNPJS)
+  await preencher(campoDoCnpj(), 'cn2')
+  await carregarXml(notaXml('555', ['TESTE0000GG000010']), 1)
+  assert.ok(!campoDoCnpj(), 'sem campo quando a lista é só de XML')
+  assert.ok(textoDaTela().includes(NOTA_CNPJ_XML), 'o aviso aparece no lugar do campo')
+  await escolherLoja()
+  await clicar(botao('Registrar entrada'))
+  await esperar(() => enviados.length === 1)
+  assert.equal(enviados[0].action, 'lote')
+  assert.equal('cnpjComprador' in enviados[0].dados, false)
+})
+
+test('2 CNPJs, nota com peças só de XML: o registro da nota não leva o comprador escolhido antes', async () => {
+  await montar([], DOIS_CNPJS)
+  await preencher(campoDoCnpj(), 'cn2')
+  await carregarXml(notaXml('444', ['TESTE0000GG000003'], true), 1)
+  await escolherLoja()
+  await esperar(() => botao('Registrar entrada')?.textContent?.trim() === 'Registrar entrada (1 moto e 1 peça)')
+  await clicar(botao('Registrar entrada'))
+  await esperar(() => enviados.length === 1)
+  assert.equal(enviados[0].action, 'nota')
+  assert.equal('cnpjComprador' in enviados[0].dados, false)
+})
+
+async function preencherEntradaManual() {
+  await clicar(botao('Entrada Manual'))
+  const campo = (seletor: string) => document.querySelector<HTMLInputElement>(seletor)
+  await preencher(campo('input[placeholder="Ex: 12345"]'), '1010')
+  await escolherLoja()
+  await preencher(selectDoModelo(), 'm-giga')
+  await preencher(campo('input[placeholder="0,00"]'), '640000')
+  await preencher(campo('input[placeholder="Chassi"]'), 'MAN0001')
+}
+
+test('2 CNPJs, entrada manual: o campo fica no card logo depois da loja, com a ajuda do manual', async () => {
+  await montar([], DOIS_CNPJS)
+  await clicar(botao('Entrada Manual'))
+  const campo = campoDoCnpj()
+  assert.ok(campo, 'o campo aparece no manual')
+  const loja = document.querySelector<HTMLSelectElement>('select[required]')
+  assert.ok(loja)
+  assert.ok(loja.parentElement?.nextElementSibling === campo.parentElement, 'o bloco do campo é o seguinte ao da loja')
+  assert.match(campo.parentElement?.parentElement?.className ?? '', /sm:grid-cols-2/, 'o campo está no grid do card')
+  assert.ok(textoDaTela().includes(AJUDA_MANUAL), 'a ajuda do manual aparece')
+})
+
+test('2 CNPJs, entrada manual sem escolha: Registrar mostra o erro embaixo do campo e não chama a action', async () => {
+  await montar([], DOIS_CNPJS)
+  await preencherEntradaManual()
+  await clicar(botao('Registrar entrada'))
+  const alerta = erroDoCnpj()
+  assert.ok(alerta, 'o erro aparece embaixo do campo')
+  assert.equal(alerta.textContent, FRASE_ESCOLHER)
+  assert.equal(campoDoCnpj()?.getAttribute('aria-required'), 'true', 'no manual o select é obrigatório')
+  assert.equal(enviados.length, 0, 'a action não é chamada')
+  assert.deepEqual(erros, [])
+})
+
+test('2 CNPJs, entrada manual com escolha: o registro leva o id do CNPJ escolhido', async () => {
+  await montar([], DOIS_CNPJS)
+  await preencherEntradaManual()
+  await preencher(campoDoCnpj(), 'cn2')
+  await clicar(botao('Registrar entrada'))
+  await esperar(() => enviados.length === 1)
+  assert.equal(enviados[0].action, 'manual')
+  assert.equal(enviados[0].dados.cnpjComprador, 'cn2')
+})
+
+test('trocar a loja de destino zera o CNPJ escolhido: o próximo Registrar pede a escolha de novo', async () => {
+  await montar([], DOIS_CNPJS, DUAS_LOJAS)
+  await carregarPlanilha(PLANILHA)
+  await escolherLoja()
+  await preencher(campoDoCnpj(), 'cn2')
+  await preencher(document.querySelector<HTMLSelectElement>('select[required]'), 'l2')
+  assert.equal(campoDoCnpj()?.value, '')
+  await clicar(botao('Registrar entrada'))
+  assert.ok(erroDoCnpj(), 'o erro aparece sem nova escolha')
+  assert.equal(enviados.length, 0)
+})
+
+test('trocar de modo zera o CNPJ escolhido', async () => {
+  await montar([], DOIS_CNPJS)
+  await preencher(campoDoCnpj(), 'cn2')
+  await clicar(botao('Entrada Manual'))
+  assert.equal(campoDoCnpj()?.value, '')
+  await preencher(campoDoCnpj(), 'cn1')
+  await clicar(botao('Importar Planilha'))
+  assert.equal(campoDoCnpj()?.value, '')
+})
+
+test('depois de um registro com sucesso o CNPJ escolhido volta vazio para a próxima entrada', async () => {
+  await montar([], DOIS_CNPJS)
+  await carregarPlanilha(PLANILHA)
+  await escolherLoja()
+  await preencher(campoDoCnpj(), 'cn2')
+  await clicar(botao('Registrar entrada'))
+  await esperar(() => enviados.length === 1 && !botao('Registrando'))
+  assert.equal(campoDoCnpj()?.value, '')
+  await carregarPlanilha(PLANILHA)
+  await escolherLoja()
+  await clicar(botao('Registrar entrada'))
+  assert.ok(erroDoCnpj(), 'a próxima entrada pede a escolha')
+  assert.equal(enviados.length, 1)
+})
+
+test('2 CNPJs, entrada manual com sucesso: o CNPJ escolhido volta vazio para a próxima entrada', async () => {
+  await montar([], DOIS_CNPJS)
+  await preencherEntradaManual()
+  await preencher(campoDoCnpj(), 'cn2')
+  await clicar(botao('Registrar entrada'))
+  await esperar(() => enviados.length === 1 && !botao('Registrando'))
+  assert.equal(enviados[0].action, 'manual')
+  assert.equal(campoDoCnpj()?.value, '')
+})
+
+test('2 CNPJs, nota com peças com sucesso: o CNPJ escolhido volta vazio para a próxima entrada', async () => {
+  await montar([], DOIS_CNPJS)
+  await carregarXml(notaXml('444', ['TESTE0000GG000003'], true), 1)
+  await carregarPlanilha(PLANILHA)
+  await escolherLoja()
+  await preencher(campoDoCnpj(), 'cn1')
+  await esperar(() => botao('Registrar entrada')?.textContent?.trim() === 'Registrar entrada (7 motos e 1 peça)')
+  await clicar(botao('Registrar entrada'))
+  await esperar(() => enviados.length === 1 && !botao('Registrando'))
+  assert.equal(enviados[0].action, 'nota')
+  assert.equal(campoDoCnpj()?.value, '')
+})
+
+test('2 CNPJs, planilha: Limpar tira o erro do comprador que já apareceu', async () => {
+  await montar([], DOIS_CNPJS)
+  await carregarPlanilha(PLANILHA)
+  await escolherLoja()
+  await clicar(botao('Registrar entrada'))
+  assert.ok(erroDoCnpj(), 'o erro aparece antes do Limpar')
+  await clicar(botao('Limpar'))
+  assert.ok(campoDoCnpj(), 'com a lista vazia o campo continua na tela')
+  assert.ok(!erroDoCnpj(), 'Limpar tira o erro')
+})
+
+test('2 CNPJs, planilha: lista só de XML tira o erro, e a lista mista de volta não o repete sem novo Registrar', async () => {
+  await montar([], DOIS_CNPJS)
+  await carregarPlanilha(PLANILHA)
+  await escolherLoja()
+  await clicar(botao('Registrar entrada'))
+  assert.ok(erroDoCnpj(), 'o erro aparece antes')
+  await clicar(botao('Limpar'))
+  await carregarXml(notaXml('555', ['TESTE0000GG000010']), 1)
+  assert.ok(!campoDoCnpj(), 'lista só de XML: sem campo')
+  await carregarPlanilha(PLANILHA)
+  await carregarXml(notaXml('666', ['TESTE0000GG000011']), 8)
+  assert.ok(campoDoCnpj(), 'lista mista: o campo volta')
+  assert.ok(!erroDoCnpj(), 'o erro não volta sem novo Registrar')
+  await clicar(botao('Registrar entrada'))
+  assert.ok(erroDoCnpj(), 'um novo Registrar sem escolha mostra o erro de novo')
+  assert.equal(enviados.length, 0)
+})
+
+// Nota com peças e nenhuma moto: sem <det> de moto e sem infCpl.
+const notaSoDePecas = (nNF: string) => `<?xml version="1.0"?><nfeProc><NFe><infNFe Id="NFe${nNF.padStart(44, '0')}"><ide><nNF>${nNF}</nNF></ide>` +
+  `<emit><CNPJ>00000000000191</CNPJ><xNome>Fabrica Teste</xNome></emit>${detPeca}</infNFe></NFe></nfeProc>`
+
+async function carregarNotaSoDePecas(nNF: string) {
+  await enviarArquivos('input[accept=".xml"]', [new dom.window.File([notaSoDePecas(nNF)], 'nota.xml', { type: 'text/xml' })])
+  await esperar(() => botao('Registrar entrada')?.textContent?.trim() === 'Registrar entrada (0 motos e 1 peça)')
+}
+
+test('2 CNPJs, lista vazia e nota só com peças: o aviso de XML fica no lugar do campo', async () => {
+  await montar([], DOIS_CNPJS)
+  await escolherLoja()
+  await carregarNotaSoDePecas('777')
+  assert.ok(!campoDoCnpj(), 'sem campo: a nota de peças não tem moto para escolher')
+  assert.ok(textoDaTela().includes(NOTA_CNPJ_XML), 'o aviso aparece no lugar do campo')
+})
+
+test('2 CNPJs, nota só com peças: o registro não leva o comprador escolhido antes do aviso', async () => {
+  await montar([], DOIS_CNPJS)
+  await escolherLoja()
+  await preencher(campoDoCnpj(), 'cn2')
+  await carregarNotaSoDePecas('777')
+  await clicar(botao('Registrar entrada'))
+  await esperar(() => enviados.length === 1)
+  assert.equal(enviados[0].action, 'nota')
+  assert.equal('cnpjComprador' in enviados[0].dados, false)
 })
