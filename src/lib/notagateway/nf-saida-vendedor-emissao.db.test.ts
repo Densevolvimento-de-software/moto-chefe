@@ -1854,7 +1854,7 @@ test('vendedor sem config do CNPJ: o aviso do botão é a mesma frase da prévia
   const cnpjB = await motoDoSegundoCnpj(f)
   const previaDoSegundo = erroDe(await actions.previsualizarNfePropriaAction(f.motoId))
   const botaoDoSegundo = await actions.nfePropriaDisponivelAction(f.motoId)
-  // Desvio aceito: o CNPJ de outra compra (outroCnpj) mostra a opção mesmo sem config, com o aviso da prévia.
+  // Moto de outro CNPJ da Conta (#552): a opção aparece mesmo sem config, e o vendedor ouve a mesma frase da prévia.
   assert.equal(botaoDoSegundo.disponivel, true)
   assert.equal(botaoDoSegundo.aviso, previaDoSegundo)
   assert.equal(botaoDoSegundo.aviso, `A NF desta moto sai pelo CNPJ ${formatarCpfCnpj(await cnpjDoId(db, cnpjB))}, que ainda não está pronto para emitir: sem empresa na Nota Gateway e sem regra fiscal. Peça à administração.`)
