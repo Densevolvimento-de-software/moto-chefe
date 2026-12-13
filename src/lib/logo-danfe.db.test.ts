@@ -3,6 +3,8 @@
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
+import { randomUUID } from 'node:crypto'
+import { cnpjDeTeste, cnpjDoId, cnpjIdDoGrupo, idDoInsert, semearSegundoCnpj } from '@/test/semear-conta'
 process.env.NOTAGATEWAY_TOKEN = 'token-de-teste-nao-real'
 
 const url = process.env.TEST_DATABASE_URL
@@ -18,13 +20,13 @@ let db: Db['db']
 let enviarLogoDanfe: Logo['enviarLogoDanfe']
 let previaLogoDanfe: Logo['previaLogoDanfe']
 let gruposParaLogo: Logo['gruposParaLogo']
-let configNotaGateway: typeof import('@/lib/notagateway/client')['configNotaGateway']
+let configNotaGatewayDoCnpj: typeof import('@/lib/notagateway/client')['configNotaGatewayDoCnpj']
 let png: Buffer
 
 before(async () => {
   ;({ db } = await import('@/lib/db'))
   ;({ enviarLogoDanfe, gruposParaLogo, previaLogoDanfe } = await import('@/lib/logo-danfe'))
-  ;({ configNotaGateway } = await import('@/lib/notagateway/client'))
+  ;({ configNotaGatewayDoCnpj } = await import('@/lib/notagateway/client'))
   const sharp = (await import('sharp')).default
   const desenho = await sharp({ create: { width: 100, height: 100, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 1 } } }).png().toBuffer()
   png = await sharp({ create: { width: 300, height: 300, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
@@ -38,12 +40,16 @@ after(async () => {
 class Desfazer extends Error {}
 type Tx = Parameters<Parameters<Db['db']['transaction']>[0]>[0]
 
+// CNPJ sorteado por execução: o índice de CNPJ de grupo é único no banco inteiro, e literal repetido colide entre arquivos.
+const CNPJ_A = cnpjDeTeste()
+const CNPJ_B = cnpjDeTeste()
+
 async function cenario(tx: Tx) {
   const linha = async (q: ReturnType<typeof sql>) => ((await tx.execute(q)) as unknown as { rows: { id: string }[] }).rows[0]
   const contaA = await linha(sql`insert into contas (nome) values ('Conta A') returning id`)
   const contaB = await linha(sql`insert into contas (nome) values ('Conta B') returning id`)
-  const grupoA = await linha(sql`insert into grupos (nome, cnpj, conta_id) values ('Cuiabá', '00000000000191', ${contaA.id}) returning id`)
-  const grupoB = await linha(sql`insert into grupos (nome, cnpj, conta_id) values ('Teresina', '00000000000272', ${contaB.id}) returning id`)
+  const grupoA = await linha(sql`insert into grupos (nome, cnpj, conta_id) values ('Cuiabá', ${CNPJ_A}, ${contaA.id}) returning id`)
+  const grupoB = await linha(sql`insert into grupos (nome, cnpj, conta_id) values ('Teresina', ${CNPJ_B}, ${contaB.id}) returning id`)
   await tx.execute(sql`insert into notagateway_config (grupo_id, token, empresa_id) values (${grupoA.id}, 'cifrado', 'empresa-a'), (${grupoB.id}, 'cifrado', 'empresa-b')`)
   const usuario = async (nome: string, papel: string, contaId: string) => {
     const u = await linha(sql`insert into usuarios (id, nome, email, papel, conta_id) values (gen_random_uuid(), ${nome}, ${nome + '@t.com'}, ${papel}, ${contaId}) returning id`)
@@ -69,12 +75,11 @@ function dependencias(tx: Tx, opcoes: { storageFalha?: boolean; ngFalha?: boolea
       dadosDaEmpresaNaNg: async (cfg: { empresaId: string }) => {
         consultas.push(cfg.empresaId)
         if (opcoes.dadosFalha) throw new Error('HTTP 503')
-        return { razaoSocial: 'EMPRESA A LTDA', logradouro: 'Rua A', numero: '1', complemento: null, bairro: 'Centro', cep: '78000000', cidade: 'Cuiabá', uf: 'MT', cnpj: opcoes.cnpjNaNg ?? '00.000.000/0001-91', telefone: null, email: null }
+        return { razaoSocial: 'EMPRESA A LTDA', logradouro: 'Rua A', numero: '1', complemento: null, bairro: 'Centro', cep: '78000000', cidade: 'Cuiabá', uf: 'MT', cnpj: opcoes.cnpjNaNg ?? CNPJ_A, telefone: null, email: null }
       },
-      configNg: async (grupoId: string) => {
+      configNg: async (cnpjGrupoId: string) => {
         if (opcoes.configFalha) throw new Error('connect ECONNREFUSED')
-        const r = (await tx.execute(sql`select empresa_id from notagateway_config where grupo_id = ${grupoId}`)) as unknown as { rows: { empresa_id: string }[] }
-        return r.rows[0] ? { token: 't', empresaId: r.rows[0].empresa_id, ambiente: 'Homologacao' as const } : null
+        return configNotaGatewayDoCnpj(cnpjGrupoId, tx)
       },
       vincularNaNg: async (cfg: { empresaId: string }) => {
         if (opcoes.ngFalha) throw new Error('fetch failed')
@@ -102,7 +107,7 @@ test('sócio envia a logo de grupo da Conta dele: vai para a empresa do grupo na
   await assert.rejects(db.transaction(async tx => {
     const c = await cenario(tx)
     const d = dependencias(tx)
-    const r = await enviarLogoDanfe(c.socioA, c.grupoA, png, '', d.deps, tx)
+    const r = await enviarLogoDanfe(c.socioA, c.grupoA, undefined, png, '', d.deps, tx)
     assert.equal(r.ok, true)
     assert.deepEqual(d.ng, ['empresa-a'])
     assert.deepEqual(d.storage, [c.grupoA])
@@ -121,11 +126,11 @@ test('sócio da Conta B não envia para grupo da Conta A e recebe a mesma frase 
   await assert.rejects(db.transaction(async tx => {
     const c = await cenario(tx)
     const d = dependencias(tx)
-    const deOutraConta = await enviarLogoDanfe(c.socioB, c.grupoA, png, '', d.deps, tx)
-    const inexistente = await enviarLogoDanfe(c.socioB, '00000000-0000-0000-0000-000000000000', png, '', d.deps, tx)
+    const deOutraConta = await enviarLogoDanfe(c.socioB, c.grupoA, undefined, png, '', d.deps, tx)
+    const inexistente = await enviarLogoDanfe(c.socioB, '00000000-0000-0000-0000-000000000000', undefined, png, '', d.deps, tx)
     assert.deepEqual(deOutraConta, { ok: false, erro: 'Grupo não encontrado' })
     assert.deepEqual(inexistente, deOutraConta)
-    assert.deepEqual(await enviarLogoDanfe(c.socioB, 'nao-e-uuid', png, '', d.deps, tx), deOutraConta)
+    assert.deepEqual(await enviarLogoDanfe(c.socioB, 'nao-e-uuid', undefined, png, '', d.deps, tx), deOutraConta)
     assert.deepEqual(d.ng, [])
     assert.deepEqual(d.storage, [])
     assert.equal((await registroDoGrupo(tx, c.grupoA)).logo_enviada_em, null)
@@ -150,7 +155,7 @@ test('aux_adm é recusado mesmo no grupo da própria Conta', async () => {
   await assert.rejects(db.transaction(async tx => {
     const c = await cenario(tx)
     const d = dependencias(tx)
-    const r = await enviarLogoDanfe(c.auxA, c.grupoA, png, '', d.deps, tx)
+    const r = await enviarLogoDanfe(c.auxA, c.grupoA, undefined, png, '', d.deps, tx)
     assert.deepEqual(r, { ok: false, erro: 'Acesso restrito a Admin Geral e Sócio' })
     assert.deepEqual(d.ng, [])
     throw new Desfazer()
@@ -161,7 +166,7 @@ test('NG aceitou e a cópia falhou: avisa que já vale e pede reenvio, sem marca
   await assert.rejects(db.transaction(async tx => {
     const c = await cenario(tx)
     const d = dependencias(tx, { storageFalha: true })
-    const r = await enviarLogoDanfe(c.socioA, c.grupoA, png, '', d.deps, tx)
+    const r = await enviarLogoDanfe(c.socioA, c.grupoA, undefined, png, '', d.deps, tx)
     assert.deepEqual(r, {
       ok: false,
       erro: 'A logo já vale nas próximas notas, mas a cópia do MOVA não foi salva. Envie de novo para ela aparecer aqui.',
@@ -178,7 +183,7 @@ test('grupo sem a Nota Gateway configurada avisa e não envia', async () => {
     const c = await cenario(tx)
     await tx.execute(sql`delete from notagateway_config where grupo_id = ${c.grupoA}`)
     const d = dependencias(tx)
-    const r = await enviarLogoDanfe(c.socioA, c.grupoA, png, '', d.deps, tx)
+    const r = await enviarLogoDanfe(c.socioA, c.grupoA, undefined, png, '', d.deps, tx)
     assert.deepEqual(r, { ok: false, erro: 'Configure a Nota Gateway deste grupo antes de enviar a logo.' })
     assert.deepEqual(d.ng, [])
     throw new Desfazer()
@@ -191,7 +196,7 @@ test('NG recusa ou fora do ar: frase fixa em português, nada no Storage, no reg
   await assert.rejects(db.transaction(async tx => {
     const c = await cenario(tx)
     const d = dependencias(tx, { ngFalha: true })
-    const r = await enviarLogoDanfe(c.socioA, c.grupoA, png, '', d.deps, tx)
+    const r = await enviarLogoDanfe(c.socioA, c.grupoA, undefined, png, '', d.deps, tx)
     assert.deepEqual(r, { ok: false, erro: FALHA_NG })
     assert.deepEqual(d.storage, [])
     assert.equal((await registroDoGrupo(tx, c.grupoA)).logo_enviada_em, null)
@@ -204,7 +209,7 @@ test('falha ao ler a credencial da NG vira frase fixa, sem lançar', async () =>
   await assert.rejects(db.transaction(async tx => {
     const c = await cenario(tx)
     const d = dependencias(tx, { configFalha: true })
-    assert.deepEqual(await enviarLogoDanfe(c.socioA, c.grupoA, png, '', d.deps, tx), { ok: false, erro: 'Não deu para ler o cadastro da empresa na Nota Gateway agora. Tente de novo em alguns minutos.' })
+    assert.deepEqual(await enviarLogoDanfe(c.socioA, c.grupoA, undefined, png, '', d.deps, tx), { ok: false, erro: 'Não deu para ler o cadastro da empresa na Nota Gateway agora. Tente de novo em alguns minutos.' })
     throw new Desfazer()
   }), Desfazer)
 })
@@ -217,7 +222,7 @@ test('sem NOTAGATEWAY_TOKEN, a logo recebe a frase do servidor (não a de falha 
     delete process.env.NOTAGATEWAY_TOKEN
     let r: Awaited<ReturnType<typeof enviarLogoDanfe>>
     try {
-      r = await enviarLogoDanfe(c.socioA, c.grupoA, png, '', { ...d.deps, configNg: g => configNotaGateway(g, tx) }, tx)
+      r = await enviarLogoDanfe(c.socioA, c.grupoA, undefined, png, '', { ...d.deps, configNg: id => configNotaGatewayDoCnpj(id, tx) }, tx)
     } finally {
       process.env.NOTAGATEWAY_TOKEN = antes
     }
@@ -248,7 +253,7 @@ test('prévia de grupo de outra Conta: "Grupo não encontrado" e a NG não é co
   await assert.rejects(db.transaction(async tx => {
     const c = await cenario(tx)
     const d = dependencias(tx)
-    assert.deepEqual(await previaLogoDanfe(c.socioB, c.grupoA, png, '', d.deps, tx), { ok: false, erro: 'Grupo não encontrado' })
+    assert.deepEqual(await previaLogoDanfe(c.socioB, c.grupoA, undefined, png, '', d.deps, tx), { ok: false, erro: 'Grupo não encontrado' })
     assert.deepEqual(d.consultas, [])
     throw new Desfazer()
   }), Desfazer)
@@ -258,9 +263,26 @@ test('prévia monta a imagem com o cadastro da NG quando o CNPJ confere', async 
   await assert.rejects(db.transaction(async tx => {
     const c = await cenario(tx)
     const d = dependencias(tx)
-    const r = await previaLogoDanfe(c.socioA, c.grupoA, png, 'www.a.com.br', d.deps, tx)
+    const r = await previaLogoDanfe(c.socioA, c.grupoA, undefined, png, 'www.a.com.br', d.deps, tx)
     assert.equal(r.ok, true)
     assert.deepEqual(d.consultas, ['empresa-a'])
+    throw new Desfazer()
+  }), Desfazer)
+})
+
+test('prévia com o CNPJ escolhido monta a imagem com a empresa dele, e CNPJ de outra Conta recebe a frase de CNPJ não encontrado sem consultar a NG', async () => {
+  await assert.rejects(db.transaction(async tx => {
+    const c = await cenario(tx)
+    const segundo = await semearSegundoCnpj(tx, c.grupoA)
+    await configNoCnpj(tx, c.grupoA, segundo, 'empresa-a2')
+    const d = dependencias(tx, { cnpjNaNg: await cnpjDoId(tx, segundo) })
+    const r = await previaLogoDanfe(c.socioA, c.grupoA, segundo, png, '', d.deps, tx)
+    assert.equal(r.ok, true)
+    assert.deepEqual(d.consultas, ['empresa-a2'])
+    const d2 = dependencias(tx)
+    const cnpjDaContaB = await cnpjIdDoGrupo(tx, c.grupoB)
+    assert.deepEqual(await previaLogoDanfe(c.socioA, c.grupoA, cnpjDaContaB, png, '', d2.deps, tx), RECUSA_CNPJ_NAO_ENCONTRADO)
+    assert.deepEqual(d2.consultas, [])
     throw new Desfazer()
   }), Desfazer)
 })
@@ -270,8 +292,8 @@ test('CNPJ da empresa na NG diferente do grupo recusa a prévia e não envia nad
     const c = await cenario(tx)
     const d = dependencias(tx, { cnpjNaNg: '11222333000181' })
     const erro = { ok: false, erro: 'A empresa da Nota Gateway deste grupo tem outro CNPJ. Confira a credencial antes de enviar a logo.' }
-    assert.deepEqual(await previaLogoDanfe(c.socioA, c.grupoA, png, '', d.deps, tx), erro)
-    assert.deepEqual(await enviarLogoDanfe(c.socioA, c.grupoA, png, '', d.deps, tx), erro)
+    assert.deepEqual(await previaLogoDanfe(c.socioA, c.grupoA, undefined, png, '', d.deps, tx), erro)
+    assert.deepEqual(await enviarLogoDanfe(c.socioA, c.grupoA, undefined, png, '', d.deps, tx), erro)
     assert.deepEqual(d.ng, [])
     throw new Desfazer()
   }), Desfazer)
@@ -281,7 +303,7 @@ test('Consultar Empresa fora do ar: prévia com frase fixa, sem gerar imagem', a
   await assert.rejects(db.transaction(async tx => {
     const c = await cenario(tx)
     const d = dependencias(tx, { dadosFalha: true })
-    assert.deepEqual(await previaLogoDanfe(c.socioA, c.grupoA, png, '', d.deps, tx), { ok: false, erro: 'Não deu para ler o cadastro da empresa na Nota Gateway agora. Tente de novo em alguns minutos.' })
+    assert.deepEqual(await previaLogoDanfe(c.socioA, c.grupoA, undefined, png, '', d.deps, tx), { ok: false, erro: 'Não deu para ler o cadastro da empresa na Nota Gateway agora. Tente de novo em alguns minutos.' })
     throw new Desfazer()
   }), Desfazer)
 })
@@ -290,9 +312,9 @@ test('envio grava o site do grupo; site vazio fica sem site', async () => {
   await assert.rejects(db.transaction(async tx => {
     const c = await cenario(tx)
     const d = dependencias(tx)
-    assert.equal((await enviarLogoDanfe(c.socioA, c.grupoA, png, ' www.a.com.br ', d.deps, tx)).ok, true)
+    assert.equal((await enviarLogoDanfe(c.socioA, c.grupoA, undefined, png, ' www.a.com.br ', d.deps, tx)).ok, true)
     assert.equal(await siteDoGrupo(tx, c.grupoA), 'www.a.com.br')
-    assert.equal((await enviarLogoDanfe(c.socioA, c.grupoA, png, '', d.deps, tx)).ok, true)
+    assert.equal((await enviarLogoDanfe(c.socioA, c.grupoA, undefined, png, '', d.deps, tx)).ok, true)
     assert.equal(await siteDoGrupo(tx, c.grupoA), null)
     throw new Desfazer()
   }), Desfazer)
@@ -307,14 +329,151 @@ test('falhas na Consultar Empresa e no envio: o log leva só o nome do erro', as
     const c = await cenario(tx)
     const consulta = dependencias(tx)
     consulta.deps.dadosDaEmpresaNaNg = async () => { throw new TypeError(`falhou com ${segredo}`) }
-    await previaLogoDanfe(c.socioA, c.grupoA, png, '', consulta.deps, tx)
+    await previaLogoDanfe(c.socioA, c.grupoA, undefined, png, '', consulta.deps, tx)
     const envio = dependencias(tx)
     envio.deps.vincularNaNg = async () => { throw new Error(`HTTP 401 ${segredo}`) }
-    await enviarLogoDanfe(c.socioA, c.grupoA, png, '', envio.deps, tx)
+    await enviarLogoDanfe(c.socioA, c.grupoA, undefined, png, '', envio.deps, tx)
     throw new Desfazer()
   }), Desfazer)
   assert.deepEqual(log.mock.calls.map(c => c.arguments.map(String).join(' ')), [
     '[logo-danfe] Consultar Empresa falhou: TypeError',
     '[logo-danfe] envio à NG falhou: Error',
   ])
+})
+
+async function registroDoCnpj(tx: Tx, cnpjId: string) {
+  const r = (await tx.execute(sql`select logo_enviada_em from notagateway_config where cnpj_grupo_id = ${cnpjId}`)) as unknown as { rows: { logo_enviada_em: Date | null }[] }
+  return r.rows[0]?.logo_enviada_em ?? null
+}
+
+/** A config do grupo sai do CNPJ 1 para o CNPJ dado (a linha é uma por grupo até o PR15). */
+async function configNoCnpj(tx: Tx, grupoId: string, cnpjId: string, empresa: string) {
+  await tx.execute(sql`update notagateway_config set cnpj_grupo_id = ${cnpjId}, empresa_id = ${empresa} where grupo_id = ${grupoId}`)
+}
+
+const RECUSA_CNPJ_NAO_ENCONTRADO = { ok: false, erro: 'CNPJ não encontrado neste grupo.' }
+
+test('grupo com 2 CNPJs: a logo vai para a empresa da config do CNPJ escolhido e grava o registro nessa linha', async () => {
+  await assert.rejects(db.transaction(async tx => {
+    const c = await cenario(tx)
+    const segundo = await semearSegundoCnpj(tx, c.grupoA)
+    await configNoCnpj(tx, c.grupoA, segundo, 'empresa-a2')
+    const d = dependencias(tx, { cnpjNaNg: await cnpjDoId(tx, segundo) })
+    const r = await enviarLogoDanfe({ id: c.socioA.id, papel: 'admin_geral', contaId: null }, c.grupoA, segundo, png, '', d.deps, tx)
+    assert.equal(r.ok, true)
+    assert.deepEqual(d.ng, ['empresa-a2'])
+    assert.ok(await registroDoCnpj(tx, segundo))
+    throw new Desfazer()
+  }), Desfazer)
+})
+
+test('CNPJ da NG diferente do CNPJ escolhido recusa a logo, mesmo que bata com o 1º CNPJ do grupo', async () => {
+  await assert.rejects(db.transaction(async tx => {
+    const c = await cenario(tx)
+    const segundo = await semearSegundoCnpj(tx, c.grupoA)
+    await configNoCnpj(tx, c.grupoA, segundo, 'empresa-a2')
+    const d = dependencias(tx, { cnpjNaNg: CNPJ_A })
+    assert.deepEqual(await enviarLogoDanfe(c.socioA, c.grupoA, segundo, png, '', d.deps, tx), {
+      ok: false,
+      erro: 'A empresa da Nota Gateway deste grupo tem outro CNPJ. Confira a credencial antes de enviar a logo.',
+    })
+    assert.deepEqual(d.ng, [])
+    assert.equal(await registroDoCnpj(tx, segundo), null)
+    throw new Desfazer()
+  }), Desfazer)
+})
+
+test('CNPJ de outra Conta ou de outro grupo da mesma Conta recebe a frase de CNPJ não encontrado, sem chamar a NG', async () => {
+  await assert.rejects(db.transaction(async tx => {
+    const c = await cenario(tx)
+    const outroGrupoDaA = await idDoInsert(tx, sql`insert into grupos (nome, cnpj, conta_id) values ('Outro da Conta A', ${cnpjDeTeste()}, ${c.socioA.contaId}) returning id`)
+    const cnpjOutroGrupoDaA = await cnpjIdDoGrupo(tx, outroGrupoDaA)
+    const cnpjDaContaB = await cnpjIdDoGrupo(tx, c.grupoB)
+    const d = dependencias(tx)
+    assert.deepEqual(await enviarLogoDanfe(c.socioA, c.grupoA, cnpjDaContaB, png, '', d.deps, tx), RECUSA_CNPJ_NAO_ENCONTRADO)
+    const adminRede = { id: c.socioA.id, papel: 'admin_socio', contaId: c.socioA.contaId, grupoLiberado: c.grupoA }
+    assert.deepEqual(await enviarLogoDanfe(adminRede, c.grupoA, cnpjOutroGrupoDaA, png, '', d.deps, tx), RECUSA_CNPJ_NAO_ENCONTRADO)
+    assert.deepEqual(d.ng, [])
+    assert.deepEqual(d.consultas, [])
+    assert.equal((await registroDoGrupo(tx, c.grupoA)).logo_enviada_em, null)
+    throw new Desfazer()
+  }), Desfazer)
+})
+
+test('id de CNPJ inexistente ou que não é uuid recebe a mesma frase de CNPJ não encontrado', async () => {
+  await assert.rejects(db.transaction(async tx => {
+    const c = await cenario(tx)
+    const d = dependencias(tx)
+    assert.deepEqual(await enviarLogoDanfe(c.socioA, c.grupoA, randomUUID(), png, '', d.deps, tx), RECUSA_CNPJ_NAO_ENCONTRADO)
+    assert.deepEqual(await enviarLogoDanfe(c.socioA, c.grupoA, 'nao-e-uuid', png, '', d.deps, tx), RECUSA_CNPJ_NAO_ENCONTRADO)
+    assert.deepEqual(d.ng, [])
+    throw new Desfazer()
+  }), Desfazer)
+})
+
+test('CNPJ escolhido sem a Nota Gateway configurada pede a configuração, mesmo com a do outro CNPJ do grupo', async () => {
+  await assert.rejects(db.transaction(async tx => {
+    const c = await cenario(tx)
+    const segundo = await semearSegundoCnpj(tx, c.grupoA)
+    const d = dependencias(tx)
+    assert.deepEqual(await enviarLogoDanfe({ id: c.socioA.id, papel: 'admin_geral', contaId: null }, c.grupoA, segundo, png, '', d.deps, tx), {
+      ok: false,
+      erro: 'Configure a Nota Gateway deste grupo antes de enviar a logo.',
+    })
+    assert.deepEqual(d.ng, [])
+    assert.deepEqual(d.consultas, [])
+    assert.deepEqual(d.storage, [])
+    assert.equal((await registroDoGrupo(tx, c.grupoA)).logo_enviada_em, null)
+    throw new Desfazer()
+  }), Desfazer)
+})
+
+test('grupo com 2 CNPJs e sem CNPJ escolhido pede para escolher o CNPJ da logo, sem enviar nada', async () => {
+  await assert.rejects(db.transaction(async tx => {
+    const c = await cenario(tx)
+    await semearSegundoCnpj(tx, c.grupoA)
+    const d = dependencias(tx)
+    assert.deepEqual(await enviarLogoDanfe(c.socioA, c.grupoA, undefined, png, '', d.deps, tx), {
+      ok: false,
+      erro: 'Este grupo tem mais de um CNPJ. Escolha o CNPJ da logo.',
+    })
+    assert.deepEqual(d.consultas, [])
+    assert.deepEqual(d.ng, [])
+    assert.deepEqual(d.storage, [])
+    assert.equal((await registroDoGrupo(tx, c.grupoA)).logo_enviada_em, null)
+    throw new Desfazer()
+  }), Desfazer)
+})
+
+test('log da logo leva o id do CNPJ no detalhe, sem o número do CNPJ nem o empresaId', async () => {
+  await assert.rejects(db.transaction(async tx => {
+    const c = await cenario(tx)
+    const cnpjId = await cnpjIdDoGrupo(tx, c.grupoA)
+    const d = dependencias(tx)
+    assert.equal((await enviarLogoDanfe(c.socioA, c.grupoA, cnpjId, png, '', d.deps, tx)).ok, true)
+    const logs = await logsDoTipo(tx, c.grupoA)
+    assert.equal(logs.length, 1)
+    assert.equal(logs[0].detalhe.cnpjGrupoId, cnpjId)
+    const detalhe = JSON.stringify(logs[0].detalhe)
+    assert.ok(!detalhe.includes('empresa-a'), 'log sem empresaId')
+    assert.ok(!detalhe.includes(CNPJ_A), 'log sem o número do CNPJ')
+    throw new Desfazer()
+  }), Desfazer)
+})
+
+async function siteDoCnpj(tx: Tx, cnpjId: string) {
+  const r = (await tx.execute(sql`select site_danfe from notagateway_config where cnpj_grupo_id = ${cnpjId}`)) as unknown as { rows: { site_danfe: string | null }[] }
+  return r.rows[0]?.site_danfe ?? null
+}
+
+test('envio com site grava o site na linha do CNPJ escolhido', async () => {
+  await assert.rejects(db.transaction(async tx => {
+    const c = await cenario(tx)
+    const segundo = await semearSegundoCnpj(tx, c.grupoA)
+    await configNoCnpj(tx, c.grupoA, segundo, 'empresa-a2')
+    const d = dependencias(tx, { cnpjNaNg: await cnpjDoId(tx, segundo) })
+    assert.equal((await enviarLogoDanfe({ id: c.socioA.id, papel: 'admin_geral', contaId: null }, c.grupoA, segundo, png, ' b.com.br ', d.deps, tx)).ok, true)
+    assert.equal(await siteDoCnpj(tx, segundo), 'b.com.br')
+    throw new Desfazer()
+  }), Desfazer)
 })
