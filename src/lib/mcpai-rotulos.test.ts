@@ -27,7 +27,7 @@ const json = (corpo: unknown, sessao?: string) => new Response(
   { headers: sessao ? { 'mcp-session-id': sessao } : {} },
 )
 let tipos: string[] = []
-let comportamento: 'ok' | 'erro-initialize' | 'erro-lista' | 'rede-cai' = 'ok'
+let comportamento: 'ok' | 'erro-initialize' | 'erro-lista' | 'erro-lista-bank' | 'rede-cai' = 'ok'
 
 function mcpFalso(init?: RequestInit): Response {
   if (comportamento === 'rede-cai') throw new TypeError(`fetch failed: ${URL_COM_SEGREDO}`)
@@ -39,7 +39,9 @@ function mcpFalso(init?: RequestInit): Response {
   }
   const tipo = corpo.params?.arguments?.type ?? ''
   tipos.push(tipo)
-  if (comportamento === 'erro-lista') return json({ jsonrpc: '2.0', id: corpo.id, error: { message: `falhou em ${URL_COM_SEGREDO}` } })
+  if (comportamento === 'erro-lista' || (comportamento === 'erro-lista-bank' && tipo === 'BANK')) {
+    return json({ jsonrpc: '2.0', id: corpo.id, error: { message: `falhou em ${URL_COM_SEGREDO}` } })
+  }
   const results = tipo === 'CREDIT' ? CREDIT : BANK
   return json({ jsonrpc: '2.0', id: corpo.id, result: { content: [{ text: JSON.stringify({ results }) }] } })
 }
@@ -93,3 +95,10 @@ for (const [caso, esperado] of [['erro-initialize', 'o initialize recusa'], ['er
     assert.deepEqual(r, { ok: false, erro: 'Não foi possível consultar o mcp.ai agora.' })
   })
 }
+
+test('BANK recusado: volta a frase genérica e não pede o CREDIT', async () => {
+  comportamento = 'erro-lista-bank'
+  const r = await rotular()
+  assert.deepEqual(r, { ok: false, erro: 'Não foi possível consultar o mcp.ai agora.' })
+  assert.deepEqual(tipos, ['BANK'])
+})

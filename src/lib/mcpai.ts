@@ -878,14 +878,10 @@ export async function buscarFaturasCartao(grupo: { id: string; cnpj: string }): 
 
 type ResultadoRotulos = { ok: true; rotulos: RotuloConta[] } | { ok: false; erro: string }
 
-// BANK traz o identificador em `id`; CREDIT, em `account_id` (o mesmo que buscarFaturasCartao lê).
-type ContaBruta = { id?: string; account_id?: string; item_id?: string; subtype?: string; bank?: string | null; marketingName?: string | null; name?: string | null }
-
 /** Só o que o rótulo usa: o resto da conta (número, agência, CNPJ) fica para trás já aqui, na fronteira. */
-const paraContaDaChave = (lista: ContaDaChave['lista']) => (c: ContaBruta): ContaDaChave[] => {
-  const id = lista === 'CREDIT' ? c.account_id : c.id
+const paraContaDaChave = (c: ContaDaUrl): ContaDaChave[] => {
   // Sem o marketingName: em Londrina ele é "Agência: … | Conta: …" e iria para a tela.
-  return id ? [{ id, itemId: c.item_id, subtype: c.subtype ?? '', banco: nomeDaConta({ bank: c.bank, name: c.name }), lista }] : []
+  return c.id ? [{ id: c.id, itemId: c.item_id, subtype: c.subtype ?? '', banco: nomeDaConta({ bank: c.bank, name: c.name }), lista: c.tipo }] : []
 }
 
 /**
@@ -895,16 +891,9 @@ const paraContaDaChave = (lista: ContaDaChave['lista']) => (c: ContaBruta): Cont
  */
 export async function rotulosDasContasDaChave(url: string): Promise<ResultadoRotulos> {
   try {
-    const sessao = await abrirSessaoMcp(url)
-    if (!sessao.ok) return { ok: false, erro: FALHA_AO_ROTULAR }
-    const bank = payloadDe(await listarContasMcp(url, sessao.sessionId, 'BANK')) as { results?: ContaBruta[] } | null
-    const credit = payloadDe(await listarContasMcp(url, sessao.sessionId, 'CREDIT')) as { results?: ContaBruta[] } | null
-    if (!bank || !credit) return { ok: false, erro: FALHA_AO_ROTULAR }
-    const contas = [
-      ...(bank.results ?? []).flatMap(paraContaDaChave('BANK')),
-      ...(credit.results ?? []).flatMap(paraContaDaChave('CREDIT')),
-    ]
-    return { ok: true, rotulos: montarRotulos(contas) }
+    const lista = await listarContasDaUrl(url, ['BANK', 'CREDIT'])
+    if (!lista.ok) return { ok: false, erro: FALHA_AO_ROTULAR }
+    return { ok: true, rotulos: montarRotulos(lista.contas.flatMap(paraContaDaChave)) }
   } catch {
     return { ok: false, erro: FALHA_AO_ROTULAR }
   }
