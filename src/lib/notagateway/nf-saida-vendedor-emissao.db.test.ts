@@ -1839,6 +1839,27 @@ test('moto do CNPJ da loja: a prévia abre sem aviso de outro CNPJ (avisoEmissor
   assert.equal(previa.avisoEmissor, null)
 })
 
+test('vendedor sem config do CNPJ: o aviso do botão é a mesma frase da prévia, com o CNPJ da loja e com o 2º CNPJ', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  await db.execute(sql`delete from notagateway_config where grupo_id = ${f.grupoId}`)
+  logado(f.vendedorId)
+  network()
+  const previaDaLoja = erroDe(await actions.previsualizarNfePropriaAction(f.motoId))
+  const botaoDaLoja = await actions.nfePropriaDisponivelAction(f.motoId)
+  assert.equal(botaoDaLoja.disponivel, false)
+  assert.equal(botaoDaLoja.aviso, previaDaLoja)
+  assert.equal(botaoDaLoja.aviso, `A NF desta moto sai pelo CNPJ ${await cnpjDoCenario(f)}, que ainda não está pronto para emitir: sem empresa na Nota Gateway. Peça à administração.`)
+
+  const cnpjB = await motoDoSegundoCnpj(f)
+  const previaDoSegundo = erroDe(await actions.previsualizarNfePropriaAction(f.motoId))
+  const botaoDoSegundo = await actions.nfePropriaDisponivelAction(f.motoId)
+  // Desvio aceito: o CNPJ de outra compra (outroCnpj) mostra a opção mesmo sem config, com o aviso da prévia.
+  assert.equal(botaoDoSegundo.disponivel, true)
+  assert.equal(botaoDoSegundo.aviso, previaDoSegundo)
+  assert.equal(botaoDoSegundo.aviso, `A NF desta moto sai pelo CNPJ ${formatarCpfCnpj(await cnpjDoId(db, cnpjB))}, que ainda não está pronto para emitir: sem empresa na Nota Gateway e sem regra fiscal. Peça à administração.`)
+})
+
 test('CNPJ B com config e sem regra própria (a regra é a de A): a prévia e a transmissão recusam com a falta da regra, e a regra de A fica igual', async () => {
   const f = await cenario()
   await ligarChave(f.grupoId)
