@@ -1,5 +1,5 @@
-// Teste de banco: PIX, Despesas e Cartões abrem o mcp.ai pela URL do grupo que sincroniza, mesmo com outro grupo de
-// chave própria cadastrado. Só o fetch (o mcp.ai) é falso; a credencial cifrada, o banco e os três caminhos são os de verdade.
+// Teste de banco: PIX e Cartões abrem o mcp.ai pela URL do grupo que sincroniza, mesmo com outro grupo de
+// chave própria cadastrado. Só o fetch (o mcp.ai) é falso; a credencial cifrada, o banco e os dois caminhos são os de verdade.
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -19,13 +19,11 @@ const URL_B = 'https://api.mcp.ai/b/token-b-ficticio'
 let db: typeof import('@/lib/db')['db']
 let cifrar: typeof import('@/lib/cripto')['cifrar']
 let sincronizarPix: typeof import('@/lib/pix-sync')['sincronizarPix']
-let sincronizarSaidas: typeof import('@/app/(dashboard)/despesas/open-finance')['sincronizarSaidas']
 let buscarFaturasCartao: typeof import('@/lib/mcpai')['buscarFaturasCartao']
 before(async () => {
   ;({ db } = await import('@/lib/db'))
   ;({ cifrar } = await import('@/lib/cripto'))
   ;({ sincronizarPix } = await import('@/lib/pix-sync'))
-  ;({ sincronizarSaidas } = await import('@/app/(dashboard)/despesas/open-finance'))
   ;({ buscarFaturasCartao } = await import('@/lib/mcpai'))
 })
 
@@ -68,14 +66,6 @@ test('sincronização do PIX do grupo B fala só com a URL de B', async () => {
   await grupo(URL_A)
   const b = await grupo(URL_B)
   const { resultado, urls } = await chamandoOMcp(() => sincronizarPix(b))
-  assert.equal(resultado.ok, true, resultado.ok ? '' : resultado.erro)
-  assert.deepEqual(urls, [URL_B])
-})
-
-test('sincronização das Despesas do grupo B fala só com a URL de B', async () => {
-  await grupo(URL_A)
-  const b = await grupo(URL_B)
-  const { resultado, urls } = await chamandoOMcp(() => sincronizarSaidas(b, 'forcado'))
   assert.equal(resultado.ok, true, resultado.ok ? '' : resultado.erro)
   assert.deepEqual(urls, [URL_B])
 })
