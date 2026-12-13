@@ -270,6 +270,23 @@ test('prévia monta a imagem com o cadastro da NG quando o CNPJ confere', async 
   }), Desfazer)
 })
 
+test('prévia com o CNPJ escolhido monta a imagem com a empresa dele, e CNPJ de outra Conta recebe a frase de CNPJ não encontrado sem consultar a NG', async () => {
+  await assert.rejects(db.transaction(async tx => {
+    const c = await cenario(tx)
+    const segundo = await semearSegundoCnpj(tx, c.grupoA)
+    await configNoCnpj(tx, c.grupoA, segundo, 'empresa-a2')
+    const d = dependencias(tx, { cnpjNaNg: await cnpjDoId(tx, segundo) })
+    const r = await previaLogoDanfe(c.socioA, c.grupoA, segundo, png, '', d.deps, tx)
+    assert.equal(r.ok, true)
+    assert.deepEqual(d.consultas, ['empresa-a2'])
+    const d2 = dependencias(tx)
+    const cnpjDaContaB = await cnpjIdDoGrupo(tx, c.grupoB)
+    assert.deepEqual(await previaLogoDanfe(c.socioA, c.grupoA, cnpjDaContaB, png, '', d2.deps, tx), RECUSA_CNPJ_NAO_ENCONTRADO)
+    assert.deepEqual(d2.consultas, [])
+    throw new Desfazer()
+  }), Desfazer)
+})
+
 test('CNPJ da empresa na NG diferente do grupo recusa a prévia e não envia nada', async () => {
   await assert.rejects(db.transaction(async tx => {
     const c = await cenario(tx)
