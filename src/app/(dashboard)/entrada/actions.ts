@@ -8,7 +8,7 @@ import { modeloUsavelNaLoja, modelosUsaveisPelaConta } from '@/lib/modelos-da-co
 import { revalidatePath } from 'next/cache'
 import { type FichaDaMoto } from '@/lib/nfe-fiscal'
 import { contextoDaEntrada, gravarFichaFiscalDasMotos, inserirMotosUmaAUma, lojaDestinoDaEntrada, motosForaDoGrupoDaLoja, recusaDoCnpjDoPedido, type MotoEntradaLote } from '@/lib/entrada-motos'
-import { ehMotoDeXml, fraseDaMotoForaDoGrupo } from '@/lib/entrada-destinatario'
+import { ehMotoDeXml, fraseDaMotoForaDoGrupo, temMotoSemXml } from '@/lib/entrada-destinatario'
 import { comoEntraram, separarMotosDaEntrada, statusNaEntrada, type StatusNaEntrada } from '@/lib/entrada-motos-regras'
 import { registrarNotaComPecas, NotaRecusada, type NotaComPecas } from '@/lib/entrada-nota'
 import { preencherGruposComPrecoPadrao } from '@/lib/tabela-preco-padrao'
@@ -173,7 +173,7 @@ export async function registrarEntradaLote(formData: {
   const { prontas, erros: naConferencia } = separarMotosDaEntrada(formData.motos, idsValidos)
   const comprador = formData.cnpjComprador || undefined
   // Planilha sem comprador em grupo de 2+ CNPJs recusa o lote inteiro, antes de gravar qualquer moto (#630, M8).
-  const recusaDoPedido = recusaDoCnpjDoPedido(ctx.cnpjs, comprador, prontas.some(p => !ehMotoDeXml(p.moto)))
+  const recusaDoPedido = recusaDoCnpjDoPedido(ctx.cnpjs, comprador, temMotoSemXml(prontas))
   if (recusaDoPedido.length) {
     return { error: `Nenhuma moto inserida. Erros:\n${[...naConferencia, ...recusaDoPedido].join('\n')}` }
   }

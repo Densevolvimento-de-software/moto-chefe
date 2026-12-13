@@ -14,7 +14,7 @@ import { modelosUsaveisPelaConta } from '@/lib/modelos-da-conta'
 import { cnpjGrupoDaLoja, cnpjsDoGrupo, grupoIdDaPropriaLoja } from '@/lib/grupo'
 import { motivoParaMoverMoto } from '@/lib/entrada-mover-regras'
 import { chassisNasMotos } from '@/lib/busca-chassi'
-import { cnpjDeEntradaDaMoto, cnpjGrupoDoDestinatario, ehMotoDeXml, type CnpjDoGrupo } from '@/lib/entrada-destinatario'
+import { cnpjDeEntradaDaMoto, cnpjGrupoDoDestinatario, temMotoSemXml, type CnpjDoGrupo } from '@/lib/entrada-destinatario'
 import { chaveDoChassi } from '@/lib/entrada-lista'
 import { CHAVE_MOVER_MOTO_OUTRO_CNPJ } from '@/lib/liberacao-gradual-lista'
 import { lerLinhas } from '@/lib/liberacao-gradual'
@@ -341,8 +341,8 @@ export async function motosForaDoGrupoDaLoja(
  * Moto sem destinatário de XML (planilha e manual) precisa de um CNPJ que a diga: o comprador do pedido, ou o
  * único CNPJ do grupo. Recusa do pedido inteiro, com a frase, antes de gravar qualquer moto (#630, M8).
  */
-export function recusaDoCnpjDoPedido(cnpjs: readonly CnpjDoGrupo[], comprador: string | undefined, temMotoSemXml: boolean): string[] {
-  if (!temMotoSemXml) return []
+export function recusaDoCnpjDoPedido(cnpjs: readonly CnpjDoGrupo[], comprador: string | undefined, haMotoSemXml: boolean): string[] {
+  if (!haMotoSemXml) return []
   const r = cnpjDeEntradaDaMoto({}, cnpjs, comprador)
   return r.ok ? [] : [r.frase]
 }
@@ -385,7 +385,7 @@ export async function conferirComContexto(
   const { prontas, erros } = separarMotosDaEntrada(motosDaNota, modelosValidos)
   if (!prontas.length) return { prontas, erros }
 
-  const recusaDoPedido = recusaDoCnpjDoPedido(ctx.cnpjs, comprador, prontas.some(p => !ehMotoDeXml(p.moto)))
+  const recusaDoPedido = recusaDoCnpjDoPedido(ctx.cnpjs, comprador, temMotoSemXml(prontas))
   if (recusaDoPedido.length) return { prontas: [], erros: [...erros, ...recusaDoPedido] }
 
   const { movimentos, recusas } = await planejarMovimentos(exec, ctx, prontas, usuario)

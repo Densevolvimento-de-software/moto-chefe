@@ -13,6 +13,11 @@ export function ehMotoDeXml(moto: { destinatarioCnpj?: string }): boolean {
   return typeof moto.destinatarioCnpj === 'string'
 }
 
+/** Tem moto de planilha ou manual no lote: é ela que pede o CNPJ comprador do pedido. */
+export function temMotoSemXml(motos: readonly { moto: { destinatarioCnpj?: string } }[]): boolean {
+  return motos.some(p => !ehMotoDeXml(p.moto))
+}
+
 /** Linha de `cnpjs_grupo` a que a nota foi emitida; null se o destinatário é de fora, vazio ou não tem 14 dígitos. */
 export function cnpjGrupoDoDestinatario(destinatario: string | null | undefined, cnpjsDoGrupo: readonly CnpjDoGrupo[]): string | null {
   const d = soDigitosDoc(destinatario)
