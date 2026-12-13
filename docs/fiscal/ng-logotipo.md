@@ -16,7 +16,7 @@ Resumo escrito à mão para o envio da logo do DANFE (#628). Cite sempre a pági
 
 ## O que a doc NÃO diz
 
-- Que a logo sai no DANFE. O mapa (`references/mapa-paginas.md`) dizia "Logo que sai na nota"; a página não diz isso. O código do envio (`logo-ng.ts`) também afirma, sem fonte escrita na página.
+- Que a logo sai no DANFE. O mapa (`references/mapa-paginas.md`) diz "Logo que sai na nota"; a página não diz isso. O código do envio (`logo-ng.ts`) também afirma, sem fonte escrita na página.
 - Que o site entra na imagem: quem desenha o site é o MOVA, não a NG.
 - O que a NG faz com imagem fora de 340x120. A página não traz limite de tamanho.
 - Contradição interna: o bloco OpenAPI da mesma página declara `application/json` com `logotipo` binário, e a prosa e o exemplo em C# dizem multipart. O MOVA segue a prosa e o exemplo (multipart).
