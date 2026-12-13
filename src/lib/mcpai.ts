@@ -95,7 +95,10 @@ async function chamarMcp(url: string, sessionId: string | null, body: Record<str
 
 type SessaoMcp = { ok: true; sessionId: string } | { ok: false; erro: string }
 
-/** Abre a sessão MCP (initialize). Devolve a frase de erro pronta para quem chama repassar. */
+/**
+ * Abre a sessão MCP (initialize). Devolve a frase de erro pronta para quem chama repassar.
+ * A mensagem que o mcp.ai devolve pode trazer a própria URL (a credencial): ela não sai daqui.
+ */
 async function abrirSessaoMcp(url: string, tempoLimiteMs?: number): Promise<SessaoMcp> {
   const init = await chamarMcp(url, null, {
     jsonrpc: '2.0',
@@ -107,7 +110,7 @@ async function abrirSessaoMcp(url: string, tempoLimiteMs?: number): Promise<Sess
       clientInfo: { name: 'moto-chefe', version: '1.0' },
     },
   }, tempoLimiteMs)
-  if (init.json.error) return { ok: false, erro: init.json.error.message ?? 'Erro ao iniciar sessão com mcp.ai' }
+  if (init.json.error) return { ok: false, erro: 'Erro ao iniciar sessão com mcp.ai' }
   if (!init.sessionId) return { ok: false, erro: 'mcp.ai não retornou identificador de sessão' }
   return { ok: true, sessionId: init.sessionId }
 }
@@ -176,7 +179,7 @@ export async function listarContasDaUrl(
     const chamada = await listarContasMcp(url, sessao.sessionId, tipo, tempo?.lista)
     if (origem) logTempo({ origem, etapa: 'listar_contas', ms: decorrido(tLista), bytes: chamada.bytes })
     if (chamada.json.error) {
-      return { ok: false, motivo: 'recusa', tipo, erro: chamada.json.error.message ?? 'Erro ao buscar contas no mcp.ai' }
+      return { ok: false, motivo: 'recusa', tipo, erro: 'Erro ao buscar contas no mcp.ai' }
     }
     const texto = (chamada.json.result as { content?: { text?: string }[] } | undefined)?.content?.[0]?.text
     if (!texto) return { ok: false, motivo: 'sem_conteudo', tipo }

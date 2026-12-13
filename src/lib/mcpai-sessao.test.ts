@@ -5,9 +5,10 @@ import assert from 'node:assert/strict'
 import { instalarMcpaiFalso } from '../test/mcpai-falso'
 
 const CNPJ = '00000000000191'
+const URL_SEGREDO = 'https://mcp.invalido.test/mcp'
 mock.module('./mcpai-credencial', {
   namedExports: {
-    credencialMcpPeloGrupoId: async () => ({ url: 'https://mcp.invalido.test/mcp', chavePropria: true, contasPixIds: [] }),
+    credencialMcpPeloGrupoId: async () => ({ url: URL_SEGREDO, chavePropria: true, contasPixIds: [] }),
   },
 })
 
@@ -39,9 +40,9 @@ const LEITORES = [
 ] as const
 
 for (const [nome, ler] of LEITORES) {
-  test(`${nome}: erro do initialize volta com a frase do mcp.ai e nada mais é chamado`, async () => {
-    falso(id => json({ jsonrpc: '2.0', id, error: { message: 'sessão recusada' } }))
-    assert.deepEqual(await ler(), { ok: false, erro: 'sessão recusada' })
+  test(`${nome}: initialize recusado volta com a frase de reserva, sem a URL do mcp.ai, e nada mais é chamado`, async () => {
+    falso(id => json({ jsonrpc: '2.0', id, error: { message: `token ${URL_SEGREDO} recusado` } }))
+    assert.deepEqual(await ler(), { ok: false, erro: 'Erro ao iniciar sessão com mcp.ai' })
     assert.deepEqual(chamadas.map(c => c.method), ['initialize'])
   })
 
@@ -67,10 +68,10 @@ afterEach(() => { instalado?.restaurar(); instalado = undefined })
 const CONTA_DO_GRUPO = { id: 'conta-1', item_id: 'cred-1', bank: 'Banco A', subtype: 'CHECKING_ACCOUNT', number: '1111-1', taxNumber: CNPJ, name: 'A' }
 
 for (const [caso, lista, frase] of [
-  ['a lista BANK recusa', { BANK: { recusa: 'limite diário' } }, 'Não foi possível identificar as conexões do grupo'],
+  ['a lista BANK recusa', { BANK: { recusa: `token ${URL_SEGREDO} recusado` } }, 'Não foi possível identificar as conexões do grupo'],
   ['a lista BANK vem sem conteúdo', { BANK: 'sem-conteudo' }, 'Não foi possível identificar as conexões do grupo'],
   ['a lista BANK não é JSON', { BANK: 'json-invalido' }, 'Não foi possível identificar as conexões do grupo'],
-  ['a lista CREDIT recusa', { BANK: 'ok', CREDIT: { recusa: 'limite diário' } }, 'Erro ao buscar os cartões no mcp.ai'],
+  ['a lista CREDIT recusa', { BANK: 'ok', CREDIT: { recusa: `token ${URL_SEGREDO} recusado` } }, 'Erro ao buscar os cartões no mcp.ai'],
   ['a lista CREDIT vem sem conteúdo', { BANK: 'ok', CREDIT: 'sem-conteudo' }, 'Erro ao buscar os cartões no mcp.ai'],
   ['a lista CREDIT não é JSON', { BANK: 'ok', CREDIT: 'json-invalido' }, 'Erro ao buscar os cartões no mcp.ai'],
   ['a lista BANK é o texto null', { BANK: { texto: 'null' } }, 'Não foi possível identificar as conexões do grupo'],
@@ -129,9 +130,15 @@ test('bancos: só a conta corrente do CNPJ do grupo, com banco, número e saldo 
   })
 })
 
-test('bancos: lista BANK recusada devolve o texto do mcp.ai', async () => {
-  instalado = instalarMcpaiFalso({ lista: { BANK: { recusa: 'limite diário' } } })
-  assert.deepEqual(await bancos(), { ok: false, erro: 'limite diário' })
+test('bancos: lista BANK recusada devolve a frase de reserva, sem a URL do mcp.ai, e o log não a leva', async () => {
+  instalado = instalarMcpaiFalso({ lista: { BANK: { recusa: `token ${URL_SEGREDO} recusado` } } })
+  const log = mock.method(console, 'log', () => {})
+  try {
+    assert.deepEqual(await bancos(), { ok: false, erro: 'Erro ao buscar contas no mcp.ai' })
+    assert.ok(!linhasDoLog(log).some(l => l.includes(URL_SEGREDO)))
+  } finally {
+    log.mock.restore()
+  }
 })
 
 test('bancos: lista BANK sem conteúdo devolve a frase de resposta inesperada', async () => {

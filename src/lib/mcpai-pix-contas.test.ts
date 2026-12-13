@@ -144,9 +144,9 @@ const pix = () => mcpai.buscarPixRecebidos(PERIODO.inicio, PERIODO.fim, { id: 'g
 const linhasDoLog = (log: ReturnType<typeof mock.method<Console, 'log'>>) => log.mock.calls.map(c => c.arguments.join(' '))
 const etapasDoLog = (log: ReturnType<typeof mock.method<Console, 'log'>>) => linhasDoLog(log).map(l => l.match(/etapa=(\w+)/)?.[1])
 
-test('PIX: lista BANK recusada devolve o texto do mcp.ai', async () => {
-  instalado = instalarMcpaiFalso({ lista: { BANK: { recusa: 'limite diário' } } })
-  assert.deepEqual(await pix(), { ok: false, erro: 'limite diário' })
+test('PIX: lista BANK recusada devolve a frase de reserva, sem a URL que o mcp.ai devolveu', async () => {
+  instalado = instalarMcpaiFalso({ lista: { BANK: { recusa: `token ${URL_FALSA} recusado` } } })
+  assert.deepEqual(await pix(), { ok: false, erro: 'Erro ao buscar contas no mcp.ai' })
 })
 
 test('PIX: lista BANK sem conteúdo devolve a frase de resposta inesperada ao listar contas', async () => {
@@ -166,9 +166,9 @@ test('PIX: lista com o texto null devolve a mesma mensagem de hoje, o erro de le
   assert.deepEqual(await pix(), { ok: false, erro: "Cannot read properties of null (reading 'results')" })
 })
 
-test('PIX: sessão recusada devolve o texto do initialize e não lista as contas', async () => {
-  instalado = instalarMcpaiFalso({ initialize: { recusa: 'sessão recusada' } })
-  assert.deepEqual(await pix(), { ok: false, erro: 'sessão recusada' })
+test('PIX: sessão recusada devolve a frase de reserva, sem a URL do mcp.ai, e não lista as contas', async () => {
+  instalado = instalarMcpaiFalso({ initialize: { recusa: `token ${URL_FALSA} recusado` } })
+  assert.deepEqual(await pix(), { ok: false, erro: 'Erro ao iniciar sessão com mcp.ai' })
   assert.deepEqual(instalado.chamadas.map(c => c.metodo), ['initialize'])
 })
 
@@ -200,14 +200,15 @@ test('PIX: lista que não é JSON sai como falhou, com a mensagem do erro de lei
   }
 })
 
-test('despesas: a lista recusada devolve o texto do mcp.ai, e o log leva origem=despesas', async () => {
-  instalado = instalarMcpaiFalso({ contas: { BANK: [CONTA_DO_GRUPO_PIX] }, lista: { BANK: { recusa: 'limite diário' } } })
+test('despesas: a lista recusada devolve a frase de reserva, sem a URL, e o log leva origem=despesas', async () => {
+  instalado = instalarMcpaiFalso({ contas: { BANK: [CONTA_DO_GRUPO_PIX] }, lista: { BANK: { recusa: `token ${URL_FALSA} recusado` } } })
   const log = mock.method(console, 'log', () => {})
   try {
     const r = await mcpai.buscarSaidasOpenFinance(PERIODO.inicio, PERIODO.fim, { id: 'grupo-falso', cnpj: CNPJ }, [])
-    assert.deepEqual(r, { ok: false, erro: 'limite diário' })
+    assert.deepEqual(r, { ok: false, erro: 'Erro ao buscar contas no mcp.ai' })
     assert.deepEqual(etapasDoLog(log), ['inicio', 'initialize', 'listar_contas'])
     assert.ok(linhasDoLog(log).every(l => l.includes('origem=despesas')))
+    assert.ok(!linhasDoLog(log).some(l => l.includes(URL_FALSA)))
   } finally {
     log.mock.restore()
   }

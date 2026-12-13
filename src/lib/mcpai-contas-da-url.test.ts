@@ -35,10 +35,10 @@ test('devolve o identificador de sessão do initialize, para as leituras seguint
   assert.equal(r.ok && r.sessionId, 's1')
 })
 
-test('BANK recusado: devolve o motivo com o texto do mcp.ai e não pede o CREDIT', async () => {
-  falso = instalarMcpaiFalso({ contas: { BANK, CREDIT }, lista: { BANK: { recusa: 'limite diário atingido' } } })
+test('BANK recusado: devolve o motivo com a frase de reserva, sem a URL que o mcp.ai devolveu, e não pede o CREDIT', async () => {
+  falso = instalarMcpaiFalso({ contas: { BANK, CREDIT }, lista: { BANK: { recusa: `falhou em ${URL_FALSA}` } } })
   const r = await mcpai.listarContasDaUrl(URL_FALSA, ['BANK', 'CREDIT'])
-  assert.deepEqual(r, { ok: false, motivo: 'recusa', tipo: 'BANK', erro: 'limite diário atingido' })
+  assert.deepEqual(r, { ok: false, motivo: 'recusa', tipo: 'BANK', erro: 'Erro ao buscar contas no mcp.ai' })
   assert.deepEqual(tiposPedidos(), ['BANK'])
 })
 
@@ -81,10 +81,10 @@ test('lista com o texto null: a causa é o mesmo TypeError que a base lançava a
   assert.equal(causa.message, "Cannot read properties of null (reading 'results')")
 })
 
-test('initialize recusado: devolve o motivo sessao com o texto do mcp.ai e não lista nada', async () => {
-  falso = instalarMcpaiFalso({ initialize: { recusa: 'sessão recusada' } })
+test('initialize recusado: devolve o motivo sessao com a frase de reserva, sem a URL do mcp.ai, e não lista nada', async () => {
+  falso = instalarMcpaiFalso({ initialize: { recusa: `token ${URL_FALSA} recusado` } })
   const r = await mcpai.listarContasDaUrl(URL_FALSA, ['BANK', 'CREDIT'])
-  assert.deepEqual(r, { ok: false, motivo: 'sessao', erro: 'sessão recusada' })
+  assert.deepEqual(r, { ok: false, motivo: 'sessao', erro: 'Erro ao iniciar sessão com mcp.ai' })
   assert.deepEqual(falso.chamadas.map(c => c.metodo), ['initialize'])
 })
 
