@@ -718,7 +718,7 @@ export async function buscarVendasParaVincular(conciliacaoId: string) {
   if (!linha || !linha.cnpjGrupoId) return []
   const valorRef = Number(linha.valorBruto)
   const tipos = [...tiposDePagamentoDaLinha(linha.tipo)]
-  const lojaIdsGrupo = (await lojasDoCnpjGrupo(grupo.id, linha.cnpjGrupoId)).map(l => l.id)
+  const lojaIdsDoCnpj = (await lojasDoCnpjGrupo(grupo.id, linha.cnpjGrupoId)).map(l => l.id)
 
   // Busca vendas (motos, peças/acessórios e OS) onde algum lançamento do tipo que a linha cobre
   // (cartão, ou Pix para a linha pix do Mercado Pago) tem valor exato (tolerância de R$0,01),
@@ -738,7 +738,7 @@ export async function buscarVendasParaVincular(conciliacaoId: string) {
       .from(vendas)
       .where(
         and(
-          inArray(vendas.lojaId, lojaIdsGrupo),
+          inArray(vendas.lojaId, lojaIdsDoCnpj),
           sql`EXISTS (
             SELECT 1 FROM jsonb_array_elements(${vendas.pagamentos}) AS p
             WHERE (p->>'valor')::numeric BETWEEN ${valorRef - 0.01} AND ${valorRef + 0.01}
@@ -762,7 +762,7 @@ export async function buscarVendasParaVincular(conciliacaoId: string) {
       .from(vendasPecas)
       .where(
         and(
-          inArray(vendasPecas.lojaId, lojaIdsGrupo),
+          inArray(vendasPecas.lojaId, lojaIdsDoCnpj),
           sql`EXISTS (
             SELECT 1 FROM jsonb_array_elements(${vendasPecas.pagamentos}) AS p
             WHERE (p->>'valor')::numeric BETWEEN ${valorRef - 0.01} AND ${valorRef + 0.01}
@@ -788,7 +788,7 @@ export async function buscarVendasParaVincular(conciliacaoId: string) {
       .leftJoin(clientes, and(eq(ordensServico.clienteId, clientes.id), eq(clientes.contaId, grupo.contaId)))
       .where(
         and(
-          inArray(ordensServico.lojaId, lojaIdsGrupo),
+          inArray(ordensServico.lojaId, lojaIdsDoCnpj),
           sql`EXISTS (
             SELECT 1 FROM jsonb_array_elements(${ordensServico.pagamentos}) AS p
             WHERE (p->>'valor')::numeric BETWEEN ${valorRef - 0.01} AND ${valorRef + 0.01}
@@ -808,7 +808,7 @@ export async function buscarVendaManual(query: string, conciliacaoId?: string) {
   const usuario = await getUsuarioLogado()
   if (!podeGerirConciliacao(usuario.papel)) throw new Error('Sem permissão')
   const { contaId, id: grupoId } = await getGrupoAtivo(usuario)
-  const lojaIdsGrupo = conciliacaoId === undefined
+  const lojaIdsDaBusca = conciliacaoId === undefined
     ? await listarLojaIdsDoGrupoAtivo(usuario)
     : await lojaIdsDoCnpjDaLinha(grupoId, conciliacaoId)
 
@@ -832,7 +832,7 @@ export async function buscarVendaManual(query: string, conciliacaoId?: string) {
       .from(vendas)
       .where(
         and(
-          inArray(vendas.lojaId, lojaIdsGrupo),
+          inArray(vendas.lojaId, lojaIdsDaBusca),
           isNumero ? eq(vendas.numero, parseInt(q, 10)) : ilike(vendas.clienteNome, `%${q}%`),
         )
       )
@@ -852,7 +852,7 @@ export async function buscarVendaManual(query: string, conciliacaoId?: string) {
       .from(vendasPecas)
       .where(
         and(
-          inArray(vendasPecas.lojaId, lojaIdsGrupo),
+          inArray(vendasPecas.lojaId, lojaIdsDaBusca),
           isNumero ? eq(vendasPecas.numero, parseInt(q, 10)) : ilike(sql`COALESCE(${vendasPecas.clienteNome}, '')`, `%${q}%`),
         )
       )
@@ -873,7 +873,7 @@ export async function buscarVendaManual(query: string, conciliacaoId?: string) {
       .leftJoin(clientes, and(eq(ordensServico.clienteId, clientes.id), eq(clientes.contaId, contaId)))
       .where(
         and(
-          inArray(ordensServico.lojaId, lojaIdsGrupo),
+          inArray(ordensServico.lojaId, lojaIdsDaBusca),
           isNumero
             ? eq(ordensServico.numero, parseInt(q, 10))
             : sql`(COALESCE(${clientes.nome}, ${ordensServico.clienteNomeExterno}, '') ILIKE ${'%' + q + '%'})`,
