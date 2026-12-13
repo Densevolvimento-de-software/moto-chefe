@@ -106,6 +106,15 @@ test('a mesma conta do mcp.ai com PIX em grupos de Contas diferentes é recusada
       { codigo: '23505', constraint: 'open_finance_contas_conta_mcpai_pix_key' })
   }))
 
+test('a mesma conta do mcp.ai com Despesas em grupos de Contas diferentes é recusada', () =>
+  emTransacaoDesfeita(async tx => {
+    const { a, b } = await cenario(tx)
+    const id = mcpai()
+    await inserir(tx, { conta: a.contaId, grupo: a.grupoId, mcpai: id, despesa: true, despesaDesde: '2026-01-01' })
+    await recusado(tx, sp => inserir(sp, { conta: b.contaId, grupo: b.grupoId, mcpai: id, despesa: true, despesaDesde: '2026-01-01' }),
+      { codigo: '23505', constraint: 'open_finance_contas_conta_mcpai_despesa_key' })
+  }))
+
 test('legado do PIX não libera Despesas em dois grupos: a segunda Despesa da mesma conta é recusada', () =>
   emTransacaoDesfeita(async tx => {
     const { a, a2 } = await cenario(tx)
@@ -135,6 +144,17 @@ test('com legado do PIX nas duas linhas, PIX em dois grupos é gravado; tirar o 
       { codigo: '23505', constraint: 'open_finance_contas_conta_mcpai_pix_key' })
   }))
 
+test('com legado de Despesas nas duas linhas, Despesas em dois grupos é gravada; tirar o legado da primeira é gravado; tirar o da segunda, com a primeira já sem legado, é recusado', () =>
+  emTransacaoDesfeita(async tx => {
+    const { a, a2 } = await cenario(tx)
+    const id = mcpai()
+    await inserir(tx, { conta: a.contaId, grupo: a.grupoId, mcpai: id, despesa: true, despesaDesde: '2026-01-01', legadoDespesa: true })
+    await inserir(tx, { conta: a.contaId, grupo: a2, mcpai: id, despesa: true, despesaDesde: '2026-01-01', legadoDespesa: true })
+    await tx.execute(sql`update open_finance_contas set legado_despesa = false where grupo_id = ${a.grupoId}`)
+    await recusado(tx, sp => sp.execute(sql`update open_finance_contas set legado_despesa = false where grupo_id = ${a2}`),
+      { codigo: '23505', constraint: 'open_finance_contas_conta_mcpai_despesa_key' })
+  }))
+
 test('pix_custo_taxa: 0,10 é gravado; 0,1001 e valor negativo são recusados', () =>
   emTransacaoDesfeita(async tx => {
     const { a } = await cenario(tx)
@@ -145,7 +165,7 @@ test('pix_custo_taxa: 0,10 é gravado; 0,1001 e valor negativo são recusados', 
       { codigo: '23514', constraint: 'open_finance_contas_pix_custo_taxa_check' })
   }))
 
-test('titular_documento com 11 ou 14 dígitos é gravado; com pontuação ou 13 dígitos é recusado; tipo fora da lista é recusado', () =>
+test('titular_documento com 11 ou 14 dígitos é gravado; com pontuação ou 13 dígitos é recusado; tipos corrente, poupança e cartão são gravados; credito é recusado', () =>
   emTransacaoDesfeita(async tx => {
     const { a } = await cenario(tx)
     const linha = (extra: Partial<Linha>) => ({ conta: a.contaId, grupo: a.grupoId, mcpai: mcpai(), ...extra })
@@ -158,6 +178,7 @@ test('titular_documento com 11 ou 14 dígitos é gravado; com pontuação ou 13 
     await recusado(tx, sp => inserir(sp, linha({ titular: cnpj.slice(0, 13) })),
       { codigo: '23514', constraint: 'open_finance_contas_titular_documento_check' })
     await inserir(tx, linha({ tipo: 'cartao' }))
+    await inserir(tx, linha({ tipo: 'poupanca' }))
     await recusado(tx, sp => inserir(sp, linha({ tipo: 'credito' })),
       { codigo: '23514', constraint: 'open_finance_contas_tipo_check' })
   }))
@@ -170,7 +191,7 @@ test('final: 8 caracteres é gravado; 9 é recusado', () =>
       { codigo: '23514', constraint: 'open_finance_contas_final_check' })
   }))
 
-test('conta_mcpai vazia ou só com espaços é recusada; com espaço nas pontas, recusada mesmo em outro grupo do PIX; o id limpo é gravado', () =>
+test('conta_mcpai vazia, só com espaços ou com espaço nas pontas é recusada pelo check de conta_mcpai; o id limpo é gravado', () =>
   emTransacaoDesfeita(async tx => {
     const { a, a2 } = await cenario(tx)
     await recusado(tx, sp => inserir(sp, { conta: a.contaId, grupo: a.grupoId, mcpai: '' }),
@@ -180,6 +201,8 @@ test('conta_mcpai vazia ou só com espaços é recusada; com espaço nas pontas,
     const id = mcpai()
     await inserir(tx, { conta: a.contaId, grupo: a.grupoId, mcpai: id, pix: true })
     await recusado(tx, sp => inserir(sp, { conta: a.contaId, grupo: a2, mcpai: `${id} `, pix: true }),
+      { codigo: '23514', constraint: 'open_finance_contas_conta_mcpai_valido' })
+    await recusado(tx, sp => inserir(sp, { conta: a.contaId, grupo: a2, mcpai: ` ${id}`, pix: true }),
       { codigo: '23514', constraint: 'open_finance_contas_conta_mcpai_valido' })
     assert.equal(await quantas(tx, a.contaId), 1)
   }))
