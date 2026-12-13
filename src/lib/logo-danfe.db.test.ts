@@ -107,7 +107,7 @@ test('sócio envia a logo de grupo da Conta dele: vai para a empresa do grupo na
   await assert.rejects(db.transaction(async tx => {
     const c = await cenario(tx)
     const d = dependencias(tx)
-    const r = await enviarLogoDanfe(c.socioA, c.grupoA, png, '', d.deps, tx)
+    const r = await enviarLogoDanfe(c.socioA, c.grupoA, undefined, png, '', d.deps, tx)
     assert.equal(r.ok, true)
     assert.deepEqual(d.ng, ['empresa-a'])
     assert.deepEqual(d.storage, [c.grupoA])
@@ -126,11 +126,11 @@ test('sócio da Conta B não envia para grupo da Conta A e recebe a mesma frase 
   await assert.rejects(db.transaction(async tx => {
     const c = await cenario(tx)
     const d = dependencias(tx)
-    const deOutraConta = await enviarLogoDanfe(c.socioB, c.grupoA, png, '', d.deps, tx)
-    const inexistente = await enviarLogoDanfe(c.socioB, '00000000-0000-0000-0000-000000000000', png, '', d.deps, tx)
+    const deOutraConta = await enviarLogoDanfe(c.socioB, c.grupoA, undefined, png, '', d.deps, tx)
+    const inexistente = await enviarLogoDanfe(c.socioB, '00000000-0000-0000-0000-000000000000', undefined, png, '', d.deps, tx)
     assert.deepEqual(deOutraConta, { ok: false, erro: 'Grupo não encontrado' })
     assert.deepEqual(inexistente, deOutraConta)
-    assert.deepEqual(await enviarLogoDanfe(c.socioB, 'nao-e-uuid', png, '', d.deps, tx), deOutraConta)
+    assert.deepEqual(await enviarLogoDanfe(c.socioB, 'nao-e-uuid', undefined, png, '', d.deps, tx), deOutraConta)
     assert.deepEqual(d.ng, [])
     assert.deepEqual(d.storage, [])
     assert.equal((await registroDoGrupo(tx, c.grupoA)).logo_enviada_em, null)
@@ -155,7 +155,7 @@ test('aux_adm é recusado mesmo no grupo da própria Conta', async () => {
   await assert.rejects(db.transaction(async tx => {
     const c = await cenario(tx)
     const d = dependencias(tx)
-    const r = await enviarLogoDanfe(c.auxA, c.grupoA, png, '', d.deps, tx)
+    const r = await enviarLogoDanfe(c.auxA, c.grupoA, undefined, png, '', d.deps, tx)
     assert.deepEqual(r, { ok: false, erro: 'Acesso restrito a Admin Geral e Sócio' })
     assert.deepEqual(d.ng, [])
     throw new Desfazer()
@@ -166,7 +166,7 @@ test('NG aceitou e a cópia falhou: avisa que já vale e pede reenvio, sem marca
   await assert.rejects(db.transaction(async tx => {
     const c = await cenario(tx)
     const d = dependencias(tx, { storageFalha: true })
-    const r = await enviarLogoDanfe(c.socioA, c.grupoA, png, '', d.deps, tx)
+    const r = await enviarLogoDanfe(c.socioA, c.grupoA, undefined, png, '', d.deps, tx)
     assert.deepEqual(r, {
       ok: false,
       erro: 'A logo já vale nas próximas notas, mas a cópia do MOVA não foi salva. Envie de novo para ela aparecer aqui.',
@@ -183,7 +183,7 @@ test('grupo sem a Nota Gateway configurada avisa e não envia', async () => {
     const c = await cenario(tx)
     await tx.execute(sql`delete from notagateway_config where grupo_id = ${c.grupoA}`)
     const d = dependencias(tx)
-    const r = await enviarLogoDanfe(c.socioA, c.grupoA, png, '', d.deps, tx)
+    const r = await enviarLogoDanfe(c.socioA, c.grupoA, undefined, png, '', d.deps, tx)
     assert.deepEqual(r, { ok: false, erro: 'Configure a Nota Gateway deste grupo antes de enviar a logo.' })
     assert.deepEqual(d.ng, [])
     throw new Desfazer()
@@ -196,7 +196,7 @@ test('NG recusa ou fora do ar: frase fixa em português, nada no Storage, no reg
   await assert.rejects(db.transaction(async tx => {
     const c = await cenario(tx)
     const d = dependencias(tx, { ngFalha: true })
-    const r = await enviarLogoDanfe(c.socioA, c.grupoA, png, '', d.deps, tx)
+    const r = await enviarLogoDanfe(c.socioA, c.grupoA, undefined, png, '', d.deps, tx)
     assert.deepEqual(r, { ok: false, erro: FALHA_NG })
     assert.deepEqual(d.storage, [])
     assert.equal((await registroDoGrupo(tx, c.grupoA)).logo_enviada_em, null)
@@ -209,7 +209,7 @@ test('falha ao ler a credencial da NG vira frase fixa, sem lançar', async () =>
   await assert.rejects(db.transaction(async tx => {
     const c = await cenario(tx)
     const d = dependencias(tx, { configFalha: true })
-    assert.deepEqual(await enviarLogoDanfe(c.socioA, c.grupoA, png, '', d.deps, tx), { ok: false, erro: 'Não deu para ler o cadastro da empresa na Nota Gateway agora. Tente de novo em alguns minutos.' })
+    assert.deepEqual(await enviarLogoDanfe(c.socioA, c.grupoA, undefined, png, '', d.deps, tx), { ok: false, erro: 'Não deu para ler o cadastro da empresa na Nota Gateway agora. Tente de novo em alguns minutos.' })
     throw new Desfazer()
   }), Desfazer)
 })
@@ -222,7 +222,7 @@ test('sem NOTAGATEWAY_TOKEN, a logo recebe a frase do servidor (não a de falha 
     delete process.env.NOTAGATEWAY_TOKEN
     let r: Awaited<ReturnType<typeof enviarLogoDanfe>>
     try {
-      r = await enviarLogoDanfe(c.socioA, c.grupoA, png, '', { ...d.deps, configNg: g => configNotaGateway(g, tx) }, tx)
+      r = await enviarLogoDanfe(c.socioA, c.grupoA, undefined, png, '', { ...d.deps, configNg: g => configNotaGateway(g, tx) }, tx)
     } finally {
       process.env.NOTAGATEWAY_TOKEN = antes
     }
@@ -253,7 +253,7 @@ test('prévia de grupo de outra Conta: "Grupo não encontrado" e a NG não é co
   await assert.rejects(db.transaction(async tx => {
     const c = await cenario(tx)
     const d = dependencias(tx)
-    assert.deepEqual(await previaLogoDanfe(c.socioB, c.grupoA, png, '', d.deps, tx), { ok: false, erro: 'Grupo não encontrado' })
+    assert.deepEqual(await previaLogoDanfe(c.socioB, c.grupoA, undefined, png, '', d.deps, tx), { ok: false, erro: 'Grupo não encontrado' })
     assert.deepEqual(d.consultas, [])
     throw new Desfazer()
   }), Desfazer)
@@ -263,7 +263,7 @@ test('prévia monta a imagem com o cadastro da NG quando o CNPJ confere', async 
   await assert.rejects(db.transaction(async tx => {
     const c = await cenario(tx)
     const d = dependencias(tx)
-    const r = await previaLogoDanfe(c.socioA, c.grupoA, png, 'www.a.com.br', d.deps, tx)
+    const r = await previaLogoDanfe(c.socioA, c.grupoA, undefined, png, 'www.a.com.br', d.deps, tx)
     assert.equal(r.ok, true)
     assert.deepEqual(d.consultas, ['empresa-a'])
     throw new Desfazer()
@@ -275,8 +275,8 @@ test('CNPJ da empresa na NG diferente do grupo recusa a prévia e não envia nad
     const c = await cenario(tx)
     const d = dependencias(tx, { cnpjNaNg: '11222333000181' })
     const erro = { ok: false, erro: 'A empresa da Nota Gateway deste grupo tem outro CNPJ. Confira a credencial antes de enviar a logo.' }
-    assert.deepEqual(await previaLogoDanfe(c.socioA, c.grupoA, png, '', d.deps, tx), erro)
-    assert.deepEqual(await enviarLogoDanfe(c.socioA, c.grupoA, png, '', d.deps, tx), erro)
+    assert.deepEqual(await previaLogoDanfe(c.socioA, c.grupoA, undefined, png, '', d.deps, tx), erro)
+    assert.deepEqual(await enviarLogoDanfe(c.socioA, c.grupoA, undefined, png, '', d.deps, tx), erro)
     assert.deepEqual(d.ng, [])
     throw new Desfazer()
   }), Desfazer)
@@ -286,7 +286,7 @@ test('Consultar Empresa fora do ar: prévia com frase fixa, sem gerar imagem', a
   await assert.rejects(db.transaction(async tx => {
     const c = await cenario(tx)
     const d = dependencias(tx, { dadosFalha: true })
-    assert.deepEqual(await previaLogoDanfe(c.socioA, c.grupoA, png, '', d.deps, tx), { ok: false, erro: 'Não deu para ler o cadastro da empresa na Nota Gateway agora. Tente de novo em alguns minutos.' })
+    assert.deepEqual(await previaLogoDanfe(c.socioA, c.grupoA, undefined, png, '', d.deps, tx), { ok: false, erro: 'Não deu para ler o cadastro da empresa na Nota Gateway agora. Tente de novo em alguns minutos.' })
     throw new Desfazer()
   }), Desfazer)
 })
@@ -295,9 +295,9 @@ test('envio grava o site do grupo; site vazio fica sem site', async () => {
   await assert.rejects(db.transaction(async tx => {
     const c = await cenario(tx)
     const d = dependencias(tx)
-    assert.equal((await enviarLogoDanfe(c.socioA, c.grupoA, png, ' www.a.com.br ', d.deps, tx)).ok, true)
+    assert.equal((await enviarLogoDanfe(c.socioA, c.grupoA, undefined, png, ' www.a.com.br ', d.deps, tx)).ok, true)
     assert.equal(await siteDoGrupo(tx, c.grupoA), 'www.a.com.br')
-    assert.equal((await enviarLogoDanfe(c.socioA, c.grupoA, png, '', d.deps, tx)).ok, true)
+    assert.equal((await enviarLogoDanfe(c.socioA, c.grupoA, undefined, png, '', d.deps, tx)).ok, true)
     assert.equal(await siteDoGrupo(tx, c.grupoA), null)
     throw new Desfazer()
   }), Desfazer)
@@ -312,10 +312,10 @@ test('falhas na Consultar Empresa e no envio: o log leva só o nome do erro', as
     const c = await cenario(tx)
     const consulta = dependencias(tx)
     consulta.deps.dadosDaEmpresaNaNg = async () => { throw new TypeError(`falhou com ${segredo}`) }
-    await previaLogoDanfe(c.socioA, c.grupoA, png, '', consulta.deps, tx)
+    await previaLogoDanfe(c.socioA, c.grupoA, undefined, png, '', consulta.deps, tx)
     const envio = dependencias(tx)
     envio.deps.vincularNaNg = async () => { throw new Error(`HTTP 401 ${segredo}`) }
-    await enviarLogoDanfe(c.socioA, c.grupoA, png, '', envio.deps, tx)
+    await enviarLogoDanfe(c.socioA, c.grupoA, undefined, png, '', envio.deps, tx)
     throw new Desfazer()
   }), Desfazer)
   assert.deepEqual(log.mock.calls.map(c => c.arguments.map(String).join(' ')), [

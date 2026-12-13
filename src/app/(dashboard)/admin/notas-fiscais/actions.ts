@@ -57,7 +57,7 @@ export async function previaLogoDanfeAction(form: FormData): Promise<{ ok: true;
   const u = await getUsuarioLogado()
   const dados = await arquivoDoForm(form)
   if (!dados) return { ok: false, erro: 'Escolha um arquivo de imagem.' }
-  const r = await previaLogoDanfe(u, dados.grupoId, dados.arquivo, dados.site, depsLogo)
+  const r = await previaLogoDanfe(u, dados.grupoId, undefined, dados.arquivo, dados.site, depsLogo)
   if (!r.ok) return r
   return { ok: true, dataUrl: `data:image/png;base64,${r.png.toString('base64')}`, kb: r.kb }
 }
@@ -66,7 +66,7 @@ export async function enviarLogoDanfeAction(form: FormData): Promise<ResultadoLo
   const u = await getUsuarioLogado()
   const dados = await arquivoDoForm(form)
   if (!dados) return { ok: false, erro: 'Escolha um arquivo de imagem.' }
-  const r = await enviarLogoDanfe(u, dados.grupoId, dados.arquivo, dados.site, depsLogo)
+  const r = await enviarLogoDanfe(u, dados.grupoId, undefined, dados.arquivo, dados.site, depsLogo)
   revalidatePath('/admin/notas-fiscais')
   return r
 }

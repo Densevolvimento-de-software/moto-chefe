@@ -76,7 +76,7 @@ type Montada = { ok: true; png: Buffer; kb: number; cfg: ConfigNotaGateway } | {
  * Permissão e Conta primeiro: só depois a NG é consultada. A imagem leva os dados do
  * cadastro da NG, que é o emitente da nota, e o CNPJ de lá precisa ser o do grupo.
  */
-async function montar(usuario: UsuarioLogo, grupoId: string, arquivo: Buffer, site: string, deps: DependenciasLogo, exec: Executor): Promise<Montada> {
+async function montar(usuario: UsuarioLogo, grupoId: string, cnpjGrupoId: string | undefined, arquivo: Buffer, site: string, deps: DependenciasLogo, exec: Executor): Promise<Montada> {
   if (!PAPEIS.includes(usuario.papel)) return { ok: false, erro: 'Acesso restrito a Admin Geral e Sócio' }
   const g = await grupoDoUsuario(usuario, grupoId, exec)
   if (!g) return { ok: false, erro: 'Grupo não encontrado' }
@@ -101,21 +101,22 @@ async function montar(usuario: UsuarioLogo, grupoId: string, arquivo: Buffer, si
 
 /** A imagem que iria para a NG, sem enviar nada. */
 export async function previaLogoDanfe(
-  usuario: UsuarioLogo, grupoId: string, arquivo: Buffer, site: string, deps: DependenciasLogo, exec: Executor = db,
+  usuario: UsuarioLogo, grupoId: string, cnpjGrupoId: string | undefined, arquivo: Buffer, site: string, deps: DependenciasLogo, exec: Executor = db,
 ): Promise<ImagemDanfe> {
-  const r = await montar(usuario, grupoId, arquivo, site, deps, exec)
+  const r = await montar(usuario, grupoId, cnpjGrupoId, arquivo, site, deps, exec)
   return r.ok ? { ok: true, png: r.png, kb: r.kb } : r
 }
 
 export async function enviarLogoDanfe(
   usuario: UsuarioLogo,
   grupoId: string,
+  cnpjGrupoId: string | undefined,
   arquivo: Buffer,
   site: string,
   deps: DependenciasLogo,
   exec: Executor = db,
 ): Promise<ResultadoLogo> {
-  const logo = await montar(usuario, grupoId, arquivo, site, deps, exec)
+  const logo = await montar(usuario, grupoId, cnpjGrupoId, arquivo, site, deps, exec)
   if (!logo.ok) return logo
   try {
     await deps.vincularNaNg(logo.cfg, logo.png)
