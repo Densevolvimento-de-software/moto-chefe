@@ -721,3 +721,46 @@ test('2 CNPJs, nota com peças só de XML: o registro da nota não leva o compra
   assert.equal(enviados[0].action, 'nota')
   assert.equal('cnpjComprador' in enviados[0].dados, false)
 })
+
+async function preencherEntradaManual() {
+  await clicar(botao('Entrada Manual'))
+  const campo = (seletor: string) => document.querySelector<HTMLInputElement>(seletor)
+  await preencher(campo('input[placeholder="Ex: 12345"]'), '1010')
+  await escolherLoja()
+  await preencher(selectDoModelo(), 'm-giga')
+  await preencher(campo('input[placeholder="0,00"]'), '640000')
+  await preencher(campo('input[placeholder="Chassi"]'), 'MAN0001')
+}
+
+test('2 CNPJs, entrada manual: o campo fica no card logo depois da loja, com a ajuda do manual', async () => {
+  await montar([], DOIS_CNPJS)
+  await clicar(botao('Entrada Manual'))
+  const campo = campoDoCnpj()
+  assert.ok(campo, 'o campo aparece no manual')
+  const loja = document.querySelector<HTMLSelectElement>('select[required]')
+  assert.ok(loja)
+  assert.ok(loja.compareDocumentPosition(campo) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING, 'o campo fica depois da loja')
+  assert.match(campo.parentElement?.parentElement?.className ?? '', /sm:grid-cols-2/, 'o campo está no grid do card')
+  assert.ok(textoDaTela().includes(AJUDA_MANUAL), 'a ajuda do manual aparece')
+})
+
+test('2 CNPJs, entrada manual sem escolha: Registrar mostra o erro embaixo do campo e não chama a action', async () => {
+  await montar([], DOIS_CNPJS)
+  await preencherEntradaManual()
+  await clicar(botao('Registrar entrada'))
+  const alerta = erroDoCnpj()
+  assert.ok(alerta, 'o erro aparece embaixo do campo')
+  assert.equal(alerta.textContent, FRASE_ESCOLHER)
+  assert.equal(enviados.length, 0, 'a action não é chamada')
+  assert.deepEqual(erros, [])
+})
+
+test('2 CNPJs, entrada manual com escolha: o registro leva o id do CNPJ escolhido', async () => {
+  await montar([], DOIS_CNPJS)
+  await preencherEntradaManual()
+  await preencher(campoDoCnpj(), 'cn2')
+  await clicar(botao('Registrar entrada'))
+  await esperar(() => enviados.length === 1)
+  assert.equal(enviados[0].action, 'manual')
+  assert.equal(enviados[0].dados.cnpjComprador, 'cn2')
+})

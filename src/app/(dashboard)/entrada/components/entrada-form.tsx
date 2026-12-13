@@ -13,7 +13,7 @@ import { ConferenciaPecas } from './conferencia-pecas'
 import { PecasPorPlanilha } from './pecas-por-planilha'
 import { MotosImportadas } from './motos-importadas'
 import { StatusNaEntradaCampo } from './status-na-entrada'
-import { CnpjCompradorCampo, AJUDA_CNPJ_COMPRADOR_PLANILHA, AVISO_CNPJ_COMPRADOR_XML, type CnpjComprador } from './cnpj-comprador-campo'
+import { CnpjCompradorCampo, AJUDA_CNPJ_COMPRADOR_PLANILHA, AJUDA_CNPJ_COMPRADOR_MANUAL, AVISO_CNPJ_COMPRADOR_XML, type CnpjComprador } from './cnpj-comprador-campo'
 import { grupoTemVariosCnpjs } from '@/lib/grupo-cnpj'
 import { temMotoSemXml } from '@/lib/entrada-destinatario'
 import type { StatusNaEntrada } from '@/lib/entrada-motos-regras'
@@ -383,6 +383,12 @@ export function EntradaForm({ modelos, lojas, cnpjs, apelidos = [] }: { modelos:
       return
     }
 
+    // Manual é sempre sem XML: com 2+ CNPJs o comprador é obrigatório. Sem toast, o erro fica no campo.
+    if (pedeCnpjComprador && !cnpjComprador) {
+      setErroCnpjComprador(true)
+      return
+    }
+
     setLoading(true)
     try {
       const result = await registrarEntrada({
@@ -392,6 +398,7 @@ export function EntradaForm({ modelos, lojas, cnpjs, apelidos = [] }: { modelos:
         lojaId,
         motos: motosValidas,
         statusNaEntrada,
+        ...(pedeCnpjComprador && cnpjComprador ? { cnpjComprador } : {}),
       })
 
       if (result.error) {
@@ -753,6 +760,15 @@ export function EntradaForm({ modelos, lojas, cnpjs, apelidos = [] }: { modelos:
                   ))}
                 </select>
               </div>
+              {pedeCnpjComprador && (
+                <CnpjCompradorCampo
+                  cnpjs={cnpjs}
+                  valor={cnpjComprador}
+                  onChange={escolherCnpjComprador}
+                  ajuda={AJUDA_CNPJ_COMPRADOR_MANUAL}
+                  erro={erroCnpjComprador}
+                />
+              )}
               <div>
                 <label className="block text-sm text-muted-foreground mb-1">Modelo *</label>
                 <select
