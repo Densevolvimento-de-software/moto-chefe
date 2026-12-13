@@ -64,8 +64,8 @@ async function cenario(tx: Tx, cnpjDoCertificado = CNPJ) {
   const [loja] = await rows<{ id: string }>(tx, sql`insert into lojas (nome, endereco, cidade, grupo_id) values ('Centro', 'r', 'c', ${grupo.id}) returning id`)
   const [lojaOutro] = await rows<{ id: string }>(tx, sql`insert into lojas (nome, endereco, cidade, grupo_id) values ('Fora', 'r', 'c', ${outro.id}) returning id`)
   const [adesao] = await rows<{ id: string }>(tx, sql`
-    insert into adesoes_mova (loja, responsavel, celular, cnpj_arquivo_path, cert_arquivo, cert_senha, store_login, store_senha, usuarios, grupo_id)
-    values ('Cliente', 'Resp', '65999990000', 'x.pdf', ${cifrar(pfxDeTeste(cnpjDoCertificado, 'senha-a1'))}, ${cifrar('senha-a1')},
+    insert into adesoes_mova (loja, responsavel, celular, cnpj, cnpj_arquivo_path, cert_arquivo, cert_senha, store_login, store_senha, usuarios, grupo_id)
+    values ('Cliente', 'Resp', '65999990000', ${CNPJ}, 'x.pdf', ${cifrar(pfxDeTeste(cnpjDoCertificado, 'senha-a1'))}, ${cifrar('senha-a1')},
       'loja@cliente.com', ${cifrar('senha-portal')}, '[]'::jsonb, ${grupo.id})
     returning id`)
   return { grupo: grupo.id, loja: loja.id, lojaOutro: lojaOutro.id, adesao: adesao.id }
