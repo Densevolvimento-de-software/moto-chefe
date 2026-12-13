@@ -53,8 +53,8 @@ async function vendaNaLoja(c: { usuarioId: string }, lojaId: string, valor: numb
   return id as string
 }
 
-// Maquininha Stone do CNPJ dado. Com 2 CNPJs, o índice (grupo_id, operadora) da 0182 ainda vale: uma Stone por grupo.
-async function maquininhaStone(c: { grupoId: string }, cnpjGrupoId: string) {
+// Maquininha Stone do CNPJ dado (null: sem CNPJ, só com 2 CNPJs no grupo). O índice (grupo_id, operadora) da 0154 ainda vale: uma Stone por grupo.
+async function maquininhaStone(c: { grupoId: string }, cnpjGrupoId: string | null) {
   await linhas(sql`insert into maquininhas (grupo_id, nome, operadora, cnpj_grupo_id) values (${c.grupoId}, 'Stone', 'stone', ${cnpjGrupoId})`)
 }
 
@@ -81,7 +81,7 @@ const linhaPeloNsu = async (grupoId: string, nsu: string) =>
   (await linhas(sql`select conciliado, venda_id, cnpj_grupo_id from conciliacoes_cartao where grupo_id = ${grupoId} and nsu = ${nsu}`))[0]
 
 // Linha de cartão pendente no CNPJ dado (o id do CNPJ entra explícito, como o relatório da maquininha faz).
-async function linhaNoCnpj(c: { grupoId: string }, cnpjGrupoId: string, valor: number, nsu: string) {
+async function linhaNoCnpj(c: { grupoId: string }, cnpjGrupoId: string | null, valor: number, nsu: string) {
   const [l] = await linhas(sql`insert into conciliacoes_cartao (grupo_id, cnpj_grupo_id, operadora, data_transacao, nsu, valor_bruto, tipo)
     values (${c.grupoId}, ${cnpjGrupoId}, 'stone', '2026-11-05', ${nsu}, ${valor}, 'credito') returning id`)
   return l.id as string
@@ -90,7 +90,7 @@ async function linhaNoCnpj(c: { grupoId: string }, cnpjGrupoId: string, valor: n
 const estadoDaLinha = async (id: string) =>
   (await linhas(sql`select conciliado, venda_id from conciliacoes_cartao where id = ${id}`))[0]
 
-test('CN-25: linha de A vincula venda da loja A (mesmo CNPJ) e a grava', async () => {
+test('linha de A vincula venda da loja A (mesmo CNPJ) e a grava conciliada', async () => {
   const c = await grupoComDoisCnpjs()
   entrarComo(c)
   const nsu = `NSUA${randomUUID().slice(0, 8)}`
@@ -103,7 +103,7 @@ test('CN-25: linha de A vincula venda da loja A (mesmo CNPJ) e a grava', async (
   assert.deepEqual(await estadoDaLinha(linhaA), { conciliado: true, venda_id: vendaA })
 })
 
-test('CN-22: linha de A não vincula venda da loja B do mesmo grupo; a linha segue sem vínculo', async () => {
+test('linha de A não vincula venda da loja B do mesmo grupo; a linha segue sem vínculo', async () => {
   const c = await grupoComDoisCnpjs()
   entrarComo(c)
   const nsu = `NSUB${randomUUID().slice(0, 8)}`
@@ -125,7 +125,7 @@ async function contaDeOutraRede() {
   return { ...contaB, usuarioId, cnpjId }
 }
 
-test('CN-21: conta B não vincula venda da conta A a uma linha da própria conta', async () => {
+test('conta B não vincula venda da conta A a uma linha da própria conta', async () => {
   const a = await grupoComDoisCnpjs()
   const b = await contaDeOutraRede()
   const nsu = `NSUC${randomUUID().slice(0, 8)}`
@@ -140,7 +140,7 @@ test('CN-21: conta B não vincula venda da conta A a uma linha da própria conta
   assert.deepEqual(await estadoDaLinha(linhaB), { conciliado: false, venda_id: null })
 })
 
-test('CN-20: conta B não vincula nem lista candidatos de uma linha da conta A', async () => {
+test('conta B não vincula nem lista candidatos de uma linha da conta A', async () => {
   const a = await grupoComDoisCnpjs()
   const b = await contaDeOutraRede()
   const nsu = `NSUD${randomUUID().slice(0, 8)}`
@@ -155,7 +155,7 @@ test('CN-20: conta B não vincula nem lista candidatos de uma linha da conta A',
   assert.deepEqual(await actions.buscarVendasParaVincular(linhaA), [])
 })
 
-test('CN-23: candidatos da linha de A não trazem venda da loja B de mesmo valor', async () => {
+test('candidatos da linha de A não trazem venda da loja B de mesmo valor', async () => {
   const c = await grupoComDoisCnpjs()
   entrarComo(c)
   const nsu = `NSUE${randomUUID().slice(0, 8)}`
@@ -168,7 +168,7 @@ test('CN-23: candidatos da linha de A não trazem venda da loja B de mesmo valor
   assert.deepEqual(candidatos, [vendaA])
 })
 
-test('CN-24: busca manual com a linha de A não traz venda da loja B; sem a linha, a mesma busca traz', async () => {
+test('busca manual com a linha de A não traz venda da loja B; sem a linha, a mesma busca traz', async () => {
   const c = await grupoComDoisCnpjs()
   entrarComo(c)
   const nsu = `NSUG${randomUUID().slice(0, 8)}`
@@ -180,7 +180,7 @@ test('CN-24: busca manual com a linha de A não traz venda da loja B; sem a linh
   assert.deepEqual((await actions.buscarVendaManual(nomeB)).map(v => v.id), [vendaB])
 })
 
-test('B10: listas de linhas pendentes com venda da loja A não trazem linha do CNPJ B; sem venda, trazem as duas', async () => {
+test('com alvo da loja A, as listas de pendentes só trazem linhas do CNPJ A; sem alvo, trazem as dos dois CNPJs', async () => {
   const c = await grupoComDoisCnpjs()
   entrarComo(c)
   const nsu = `NSUH${randomUUID().slice(0, 8)}`
@@ -194,7 +194,7 @@ test('B10: listas de linhas pendentes com venda da loja A não trazem linha do C
   assert.deepEqual((await actions.buscarConciliacoesLivres(`${nsu}B`)).map(l => l.id), [linhaB])
 })
 
-test('CN-07: relatório da maquininha de A casa com a venda da loja A e grava a linha com o CNPJ A', async () => {
+test('relatório da maquininha de A casa com a venda da loja A e grava a linha com o CNPJ A', async () => {
   const c = await grupoComDoisCnpjs()
   entrarComo(c)
   await maquininhaStone(c, c.cnpjAId)
@@ -207,7 +207,7 @@ test('CN-07: relatório da maquininha de A casa com a venda da loja A e grava a 
   assert.deepEqual(await linhaPeloNsu(c.grupoId, stoneId), { conciliado: true, venda_id: vendaA, cnpj_grupo_id: c.cnpjAId })
 })
 
-test('CN-08: relatório da maquininha de A não casa com a venda da loja B de mesma autorização', async () => {
+test('relatório da maquininha de A não casa com a venda da loja B de mesma autorização', async () => {
   const c = await grupoComDoisCnpjs()
   entrarComo(c)
   await maquininhaStone(c, c.cnpjAId)
@@ -256,8 +256,8 @@ test('trava de serial: serial de linha do próprio CNPJ A passa; serial de outro
   assert.equal(await linhaPeloNsu(c.grupoId, stoneOutro), undefined)
 })
 
-// CN-09: o casamento por valor recebe as lojas que o chamador passa. Com as lojas do CNPJ A, a venda de B fica de fora.
-test('CN-09: casamento por valor com as lojas do CNPJ A não pega a venda da loja B de mesmo valor e data', async () => {
+// Guarda: casarPorValor não muda neste PR; o teste fixa o resultado com as lojas do CNPJ A passadas pelo chamador.
+test('casarPorValor com as lojas do CNPJ A não casa a venda da loja B de mesmo valor e data', async () => {
   const c = await grupoComDoisCnpjs()
   await vendaNaLoja(c, c.lojaBId, 201.1, `ClienteCN9 ${randomUUID().slice(0, 8)}`)
   const { casarPorValor } = await import('@/lib/conciliacao-casamento')
@@ -266,4 +266,69 @@ test('CN-09: casamento por valor com as lojas do CNPJ A não pega a venda da loj
   const alvos = await casarPorValor(db, lojasDoA, { dataTransacao: '2026-11-05', valorBruto: 201.1, parcelas: 1, tipo: 'credito' })
 
   assert.deepEqual(alvos, { vendaId: null, pecaVendaId: null, osId: null })
+})
+
+// Guardas de falha fechada: o código já recusa estes casos; os testes fixam o resultado.
+test('relatório de maquininha sem CNPJ recusa com "Maquininha não encontrada" e não grava nada', async () => {
+  const c = await grupoComDoisCnpjs()
+  entrarComo(c)
+  await maquininhaStone(c, null)
+  const stoneId = `SM${randomUUID().slice(0, 10)}`
+
+  const r = await importarStone(relatorioStone([{ stoneId, valor: '195,60' }]))
+
+  assert.equal(r.ok, false)
+  assert.equal(r.erro, 'Maquininha não encontrada')
+  assert.equal(await linhaPeloNsu(c.grupoId, stoneId), undefined)
+})
+
+test('linha sem CNPJ não vincula venda da loja A e não lista candidatos', async () => {
+  const c = await grupoComDoisCnpjs()
+  entrarComo(c)
+  const nsu = `NSUJ${randomUUID().slice(0, 8)}`
+  const linhaSemCnpj = await linhaNoCnpj(c, null, 220.8, nsu)
+  const vendaA = await vendaNaLoja(c, c.lojaId, 220.8, `ClienteJ ${nsu}`)
+
+  const r = await actions.vincularVendaAction(linhaSemCnpj, { tipo: 'moto', id: vendaA })
+
+  assert.equal(r.ok, false)
+  assert.equal(r.erro, 'Venda não encontrada')
+  assert.deepEqual(await estadoDaLinha(linhaSemCnpj), { conciliado: false, venda_id: null })
+  assert.deepEqual(await actions.buscarVendasParaVincular(linhaSemCnpj), [])
+})
+
+test('busca manual com linha de outra conta ou id inexistente não traz venda', async () => {
+  const a = await grupoComDoisCnpjs()
+  const b = await contaDeOutraRede()
+  const nsu = `NSUK${randomUUID().slice(0, 8)}`
+  const linhaB = await linhaNoCnpj(b, b.cnpjId, 230.9, nsu)
+  const nome = `BuscaK ${nsu}`
+  const vendaA = await vendaNaLoja(a, a.lojaId, 230.9, nome)
+  entrarComo(a)
+
+  assert.deepEqual((await actions.buscarVendaManual(nome, linhaB)).map(v => v.id), [])
+  assert.deepEqual((await actions.buscarVendaManual(nome, randomUUID())).map(v => v.id), [])
+  assert.deepEqual((await actions.buscarVendaManual(nome)).map(v => v.id), [vendaA])
+})
+
+test('listas de pendentes com alvo de outra conta ou de outro grupo da mesma conta não trazem linha', async () => {
+  const a = await grupoComDoisCnpjs()
+  entrarComo(a)
+  const nsu = `NSUL${randomUUID().slice(0, 8)}`
+  const linhaA = await linhaNoCnpj(a, a.cnpjAId, 240.1, nsu)
+  const vendaA = await vendaNaLoja(a, a.lojaId, 240.1, `ClienteL ${nsu}`)
+  const b = await contaDeOutraRede()
+  const vendaB = await vendaNaLoja(b, b.lojaId, 240.1, `ClienteLB ${nsu}`)
+  const outroGrupo = await semearGrupo(db, a.contaId, { prefixo: 'CNPJRELAT', nome: randomUUID(), cnpj: cnpjDeTeste() })
+  const vendaOutroGrupo = await vendaNaLoja(a, outroGrupo.lojaId, 240.1, `ClienteLO ${nsu}`)
+
+  const porValor = (alvo: string) => actions.buscarConciliacoesPorValor(240.1, 'cartao', { tipo: 'moto', id: alvo })
+  const livres = (alvo: string) => actions.buscarConciliacoesLivres(nsu, 'cartao', { tipo: 'moto', id: alvo })
+
+  assert.deepEqual((await porValor(vendaA)).map(l => l.id), [linhaA])
+  assert.deepEqual((await livres(vendaA)).map(l => l.id), [linhaA])
+  for (const alvo of [vendaB, vendaOutroGrupo]) {
+    assert.deepEqual((await porValor(alvo)).map(l => l.id), [])
+    assert.deepEqual((await livres(alvo)).map(l => l.id), [])
+  }
 })
