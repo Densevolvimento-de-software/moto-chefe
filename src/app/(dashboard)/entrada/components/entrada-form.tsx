@@ -13,6 +13,8 @@ import { ConferenciaPecas } from './conferencia-pecas'
 import { PecasPorPlanilha } from './pecas-por-planilha'
 import { MotosImportadas } from './motos-importadas'
 import { StatusNaEntradaCampo } from './status-na-entrada'
+import { CnpjCompradorCampo, AJUDA_CNPJ_COMPRADOR_PLANILHA, type CnpjComprador } from './cnpj-comprador-campo'
+import { grupoTemVariosCnpjs } from '@/lib/grupo-cnpj'
 import type { StatusNaEntrada } from '@/lib/entrada-motos-regras'
 import { acrescentarDoXml, chaveDoChassi, devolverTiradas, fichasDoEnvio, tirarMarcadas, type Exclusao, type MotoImportada } from '@/lib/entrada-lista'
 import { marcarVarias } from '@/lib/selecao'
@@ -26,8 +28,6 @@ type Modelo = {
   marca: string
 }
 type Loja = { id: string; nome: string }
-// CNPJ do grupo ativo, id de cnpjs_grupo: é o que a escolha do comprador manda ao servidor.
-type CnpjComprador = { id: string; cnpj: string; razaoSocial: string | null }
 type MotoLinha = { chassi: string; cor: string; motor: string }
 
 export function EntradaForm({ modelos, lojas, cnpjs, apelidos = [] }: { modelos: Modelo[]; lojas: Loja[]; cnpjs: CnpjComprador[]; apelidos?: NomeDeModelo[] }) {
@@ -37,6 +37,9 @@ export function EntradaForm({ modelos, lojas, cnpjs, apelidos = [] }: { modelos:
   const [modeloId, setModeloId] = useState('')
   const [precoCompra, setPrecoCompra] = useState('')
   const [lojaId, setLojaId] = useState('')
+  // Quem comprou as motos, quando o grupo tem 2+ CNPJs (id de cnpjs_grupo).
+  const [cnpjComprador, setCnpjComprador] = useState('')
+  const pedeCnpjComprador = grupoTemVariosCnpjs(cnpjs)
   // Vale para o lançamento inteiro, nos dois modos; volta a Caixa depois de gravar (#10).
   const [statusNaEntrada, setStatusNaEntrada] = useState<StatusNaEntrada>('caixa')
   const [linhas, setLinhas] = useState<MotoLinha[]>([{ chassi: '', cor: '', motor: '' }])
@@ -553,6 +556,10 @@ export function EntradaForm({ modelos, lojas, cnpjs, apelidos = [] }: { modelos:
                 ))}
               </select>
             </div>
+
+            {pedeCnpjComprador && (
+              <CnpjCompradorCampo cnpjs={cnpjs} valor={cnpjComprador} onChange={setCnpjComprador} ajuda={AJUDA_CNPJ_COMPRADOR_PLANILHA} />
+            )}
 
             <StatusNaEntradaCampo valor={statusNaEntrada} onChange={setStatusNaEntrada} travado={loading} />
 

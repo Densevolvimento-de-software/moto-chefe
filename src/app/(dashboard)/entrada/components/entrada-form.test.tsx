@@ -618,3 +618,21 @@ test('grupo de 1 CNPJ: a entrada manual não mostra o campo e o registro não le
   assert.equal(enviados[0].action, 'manual')
   assert.equal('cnpjComprador' in enviados[0].dados, false)
 })
+
+const AJUDA_PLANILHA = 'A empresa do grupo que comprou estas motos, a mesma da NF de entrada. A NF de venda sai por ela. Vale para a planilha inteira: motos de outro comprador vão numa planilha à parte.'
+const AJUDA_MANUAL = 'A empresa do grupo que comprou estas motos, a mesma da NF de entrada. A NF de venda sai por ela.'
+
+test('2 CNPJs, planilha: o campo do comprador aparece logo abaixo da loja, antes de importar, com as opções razão · CNPJ', async () => {
+  await montar([], DOIS_CNPJS)
+  const campo = campoDoCnpj()
+  assert.ok(campo, 'o campo do comprador aparece antes de importar a planilha')
+  const loja = document.querySelector<HTMLSelectElement>('select[required]')
+  assert.ok(loja)
+  assert.ok(loja.compareDocumentPosition(campo) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING, 'o campo fica depois da loja')
+  assert.deepEqual([...campo.options].map(o => o.textContent), [
+    'Selecione o CNPJ...',
+    'Exemplo Motos Centro Ltda · 11.222.333/0001-81',
+    '44.555.666/0001-77',
+  ])
+  assert.ok(textoDaTela().includes(AJUDA_PLANILHA), 'a ajuda da planilha aparece')
+})
