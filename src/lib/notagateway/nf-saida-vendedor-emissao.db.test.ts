@@ -1398,7 +1398,7 @@ test('#536 vendedor sem a permissão de NF: transmitir e prévia recusam com a m
 })
 
 const FICHA_DE_TESTE = { xProd: 'DESCRICAO FISCAL TESTE', ncm: '87116000', cest: '', unidade: 'UN', origem: '0' }
-test('consultar NF com a configuração do grupo apagada: recebe a frase da NF com o CNPJ e o pedido à administração, e o status da nota não muda', async () => {
+test('consultar NF com a configuração do grupo apagada: a frase da NF traz o CNPJ, com a razão social quando ela existe, e o status da nota não muda', async () => {
   const f = await cenario()
   await ligarChave(f.grupoId)
   logado(f.vendedorId)
@@ -1409,6 +1409,10 @@ test('consultar NF com a configuração do grupo apagada: recebe a frase da NF c
   const statusAntes = await statusDaNota()
   await db.execute(sql`delete from notagateway_config where grupo_id = ${f.grupoId}`)
   assert.equal(erroDe(await actions.consultarNfePropriaAction(notaId)), `Esta NF é do CNPJ ${await cnpjDoCenario(f)}, que está sem empresa na Nota Gateway. Peça à administração.`)
+  // Razão gravada no CNPJ da nota: a frase só a traz se a leitura pelo id da nota a achar.
+  const [nota] = await execRows(sql`select cnpj_grupo_id from notas_fiscais_saida where id = ${notaId}`)
+  await db.execute(sql`update cnpjs_grupo set razao_social = 'Razão da Nota Sintética' where id = ${nota.cnpj_grupo_id}`)
+  assert.equal(erroDe(await actions.consultarNfePropriaAction(notaId)), `Esta NF é do CNPJ ${await cnpjDoCenario(f)} (Razão da Nota Sintética), que está sem empresa na Nota Gateway. Peça à administração.`)
   assert.equal(await statusDaNota(), statusAntes)
 })
 

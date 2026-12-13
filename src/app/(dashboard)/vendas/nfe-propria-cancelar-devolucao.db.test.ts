@@ -3,7 +3,8 @@ import { after, afterEach, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { cnpjDeTeste, semearContaBase, semearSegundoCnpj, semearUsuario } from '@/test/semear-conta'
+import { cnpjDeTeste, cnpjDoId, cnpjIdDoGrupo, semearContaBase, semearSegundoCnpj, semearUsuario } from '@/test/semear-conta'
+import { formatarCpfCnpj } from '@/lib/documento'
 import { comDeployDeProducao } from '@/test/deploy-de-producao'
 import { capturarErros } from '@/test/capturar-erros'
 
@@ -489,7 +490,7 @@ test('grupo sem configuração da NG: a frase de configuração aparece e a NG n
   user = conta.user
   const ng = redeNg()
   const res = await actions.cancelarNfePropriaAction(f.notaId, 'venda desfeita')
-  assert.match(res.ok ? '' : res.error, /^Esta NF é do CNPJ \d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}, que está sem empresa na Nota Gateway\. /)
+  assert.equal(res.ok ? '' : res.error, `Esta NF é do CNPJ ${formatarCpfCnpj(await cnpjDoId(db, await cnpjIdDoGrupo(db, conta.grupoId)))}, que está sem empresa na Nota Gateway. Peça à administração.`)
   assert.deepEqual(ng.chamadas, [])
 })
 
@@ -564,11 +565,11 @@ async function notaNoSegundoCnpj(conta: Awaited<ReturnType<typeof contaComOperad
 test('NF de B com a config de A na linha: cancelar recusa com a frase de configuração, sem gravar a marca e sem chamar a NG (#628 S34, S35)', async () => {
   const conta = await contaComOperador()
   const f = await notaComDevolucoes(conta, 'Homologacao', 0)
-  await notaNoSegundoCnpj(conta, f.notaId)
+  const cnpjB = await notaNoSegundoCnpj(conta, f.notaId)
   user = conta.user
   const ng = redeNg()
   const res = await actions.cancelarNfePropriaAction(f.notaId, 'venda desfeita')
-  assert.match(res.ok ? '' : res.error, /^Esta NF é do CNPJ \d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}, que está sem empresa na Nota Gateway\. /)
+  assert.equal(res.ok ? '' : res.error, `Esta NF é do CNPJ ${formatarCpfCnpj(await cnpjDoId(db, cnpjB))}, que está sem empresa na Nota Gateway. Peça à administração.`)
   assert.deepEqual(await motivoGravado(f.notaId), [{ cancelamento_motivo: null, status: 'Autorizada' }])
   assert.deepEqual(ng.chamadas, [])
 })
