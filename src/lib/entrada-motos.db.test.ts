@@ -259,7 +259,7 @@ test('admin_rede na persona (#517, #630): comprador do CNPJ do grupo irmão não
   await emTransacaoDesfeita(async tx => {
     const p = await cenarioPersona(tx)
     const doIrmao = await cnpjIdDoGrupo(tx, p.irmao.grupoId)
-    const r = await entrada.conferirMotosDaEntrada(tx, p.c.a.lojaId, [p.c.moto('EMLOTE00000000C1')], p.rede, doIrmao)
+    const r = await entrada.conferirComContexto(tx, await entrada.contextoDaEntrada(tx, p.c.a.lojaId), [p.c.moto('EMLOTE00000000C1')], p.rede, doIrmao)
     assert.deepEqual(r.erros, ['CNPJ não encontrado neste grupo.'])
     assert.deepEqual(await motosDoLote(tx, ['EMLOTE00000000C1']), [])
   })

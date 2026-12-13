@@ -365,10 +365,8 @@ export async function conferirMotosDaEntrada(
   motosDaNota: MotoEntradaLote[],
   /** Quem dá a entrada. Na persona do admin_rede (#517), chassi fora do grupo liberado recebe a frase neutra. */
   usuario: QuemDaEntrada,
-  /** CNPJ comprador escolhido no pedido (id de cnpjs_grupo); só vale para moto sem destinatário de XML. */
-  comprador?: string,
 ): Promise<{ prontas: MotoConferida[]; erros: string[] }> {
-  return conferirComContexto(exec, await contextoDaEntrada(exec, lojaId), motosDaNota, usuario, comprador)
+  return conferirComContexto(exec, await contextoDaEntrada(exec, lojaId), motosDaNota, usuario)
 }
 
 /** A conferência de `conferirMotosDaEntrada` com o contexto já lido: a nota com peças não lê a loja de novo. */
