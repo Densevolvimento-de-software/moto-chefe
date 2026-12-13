@@ -83,7 +83,6 @@ export async function registrarEntrada(formData: {
     return { error: `Chassis duplicados na lista: ${duplicados.join(', ')}` }
   }
 
-  // Campo a campo (#891): o que o navegador mandar além destes campos não entra na moto.
   const ctx = await contextoDaEntrada(db, loja.id)
   const comprador = formData.cnpjComprador || undefined
   const recusaDoPedido = recusaDoCnpjDoPedido(ctx.cnpjs, comprador, true)
@@ -91,6 +90,7 @@ export async function registrarEntrada(formData: {
 
   const { idPorChassi, erros } = await inserirMotosUmaAUma(db, {
     lojaId: loja.id, usuario, status, ctx, comprador,
+    // Campo a campo (#891): o que o navegador mandar além destes campos não entra na moto.
     motos: formData.motos.map(m => {
       const chassi = m.chassi.trim().toUpperCase()
       return { chassi, precoCompra, moto: { chassi, cor: m.cor, motor: m.motor, modeloId: formData.modeloId, precoCompra, notaFiscal: formData.notaFiscal } }
