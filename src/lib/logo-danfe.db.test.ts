@@ -342,7 +342,7 @@ test('grupo com 2 CNPJs: a logo vai para a empresa da config do CNPJ escolhido e
     const segundo = await semearSegundoCnpj(tx, c.grupoA)
     await configNoCnpj(tx, c.grupoA, segundo, 'empresa-a2')
     const d = dependencias(tx, { cnpjNaNg: await cnpjDoId(tx, segundo) })
-    const r = await enviarLogoDanfe(c.socioA, c.grupoA, segundo, png, '', d.deps, tx)
+    const r = await enviarLogoDanfe({ id: c.socioA.id, papel: 'admin_geral', contaId: null }, c.grupoA, segundo, png, '', d.deps, tx)
     assert.equal(r.ok, true)
     assert.deepEqual(d.ng, ['empresa-a2'])
     assert.ok(await registroDoCnpj(tx, segundo))
@@ -399,7 +399,7 @@ test('CNPJ escolhido sem a Nota Gateway configurada pede a configuração, mesmo
     const c = await cenario(tx)
     const segundo = await semearSegundoCnpj(tx, c.grupoA)
     const d = dependencias(tx)
-    assert.deepEqual(await enviarLogoDanfe(c.socioA, c.grupoA, segundo, png, '', d.deps, tx), {
+    assert.deepEqual(await enviarLogoDanfe({ id: c.socioA.id, papel: 'admin_geral', contaId: null }, c.grupoA, segundo, png, '', d.deps, tx), {
       ok: false,
       erro: 'Configure a Nota Gateway deste grupo antes de enviar a logo.',
     })
@@ -455,7 +455,7 @@ test('envio com site grava o site na linha do CNPJ escolhido', async () => {
     const segundo = await semearSegundoCnpj(tx, c.grupoA)
     await configNoCnpj(tx, c.grupoA, segundo, 'empresa-a2')
     const d = dependencias(tx, { cnpjNaNg: await cnpjDoId(tx, segundo) })
-    assert.equal((await enviarLogoDanfe(c.socioA, c.grupoA, segundo, png, ' b.com.br ', d.deps, tx)).ok, true)
+    assert.equal((await enviarLogoDanfe({ id: c.socioA.id, papel: 'admin_geral', contaId: null }, c.grupoA, segundo, png, ' b.com.br ', d.deps, tx)).ok, true)
     assert.equal(await siteDoCnpj(tx, segundo), 'b.com.br')
     throw new Desfazer()
   }), Desfazer)
