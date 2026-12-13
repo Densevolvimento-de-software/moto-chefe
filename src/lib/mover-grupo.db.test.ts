@@ -221,3 +221,20 @@ test('recusas: quem não é admin_geral, origem com outro grupo, a própria Cont
     throw new Desfazer()
   }), Desfazer)
 })
+
+// Linha do Open Finance (0249) tem a Conta do grupo na FK composta: mover o grupo leva a linha junto.
+test('mover o grupo com linha do Open Finance: o mover não é recusado e a linha fica com a Conta de destino', async () => {
+  await assert.rejects(db.transaction(async tx => {
+    const c = await cenario(tx)
+    await tx.execute(sql`insert into open_finance_contas (conta_id, grupo_id, conta_mcpai, banco, tipo, vista_em)
+      values (${c.o}, ${c.go.id}, 'mcpai-554-conta', 'Banco 554', 'corrente', now())`)
+
+    const r = await moverGrupo(tx, c.geral, c.go.id, c.d)
+    assert.equal(r.ok, true, r.ok ? '' : r.erro)
+
+    const ofc = await linha(tx, sql`select conta_id, grupo_id from open_finance_contas where conta_mcpai = 'mcpai-554-conta'`)
+    assert.equal(ofc.conta_id, c.d, 'a linha foi para a Conta de destino junto com o grupo')
+    assert.equal(ofc.grupo_id, c.go.id)
+    throw new Desfazer()
+  }), Desfazer)
+})
