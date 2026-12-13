@@ -117,7 +117,10 @@ export const grupos = pgTable('grupos', {
   // Simulador de ganhos do vendedor (#511): ligado por padrão; só o admin_geral muda, por grupo.
   simuladorComissaoLigado: boolean('simulador_comissao_ligado').notNull().default(true),
   contaId:            uuid('conta_id').notNull().references(() => contas.id),
-})
+}, t => [
+  // Alvo da FK composta de open_finance_contas (0249, #634): a linha só aponta para grupo da mesma Conta.
+  unique('grupos_id_conta_id_key').on(t.id, t.contaId),
+])
 
 // ─── cnpjs_grupo (#626, ADR-0026) ─────────────────────────────────────────────
 // CNPJs do grupo: um grupo pode ter mais de um. Hoje cada grupo tem 1, espelhado de `grupos` pelo banco (0227).
@@ -1280,6 +1283,50 @@ export const openFinanceContasDespesa = pgTable('open_finance_contas_despesa', {
   check('open_finance_contas_despesa_banco_nao_vazio', sql`btrim(${t.banco}) <> ''`),
   check('open_finance_contas_despesa_conta_com_inicio', sql`conta_id is null or (btrim(conta_id) <> '' and inicio_em is not null)`),
 ])
+
+// ─── open_finance_contas (#634, ADR-0028) ────────────────────────────────────
+// Uma linha por conta do mcp.ai que a URL do grupo já trouxe (0249). Só a expansão: nada lê nem grava ainda.
+// A FK composta prova no banco que o grupo é da Conta da linha. As travas de PIX e de Despesas entre grupos são
+// índices parciais que deixam de fora a conta legado (dois grupos que já estão no PIX hoje); a checagem de código cobre essa.
+export const openFinanceContas = pgTable('open_finance_contas', {
+  id:               uuid('id').primaryKey().defaultRandom(),
+  contaId:          uuid('conta_id').notNull().references(() => contas.id),
+  grupoId:          uuid('grupo_id').notNull(),
+  contaMcpai:       text('conta_mcpai').notNull(),
+  banco:            text('banco').notNull(),
+  tipo:             text('tipo').notNull(),
+  final:            text('final'),
+  titularDocumento: text('titular_documento'),
+  vistaEm:          timestamp('vista_em', { withTimezone: true }).notNull(),
+  ausenteDesde:     timestamp('ausente_desde', { withTimezone: true }),
+  despesa:          boolean('despesa').notNull().default(false),
+  despesaDesde:     date('despesa_desde'),
+  pix:              boolean('pix').notNull().default(false),
+  pixCustoTaxa:     numeric('pix_custo_taxa', { precision: 8, scale: 6 }).notNull().default('0'),
+  legadoDoisGrupos: boolean('legado_dois_grupos').notNull().default(false),
+  respondidoEm:     timestamp('respondido_em', { withTimezone: true }),
+  respondidoPor:    uuid('respondido_por').references(() => usuarios.id, { onDelete: 'set null' }),
+  criadoEm:         timestamp('criado_em', { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  foreignKey({ name: 'open_finance_contas_grupo_conta_fkey', columns: [t.grupoId, t.contaId], foreignColumns: [grupos.id, grupos.contaId] }).onDelete('cascade'),
+  unique('open_finance_contas_grupo_conta_mcpai_key').on(t.grupoId, t.contaMcpai),
+  uniqueIndex('open_finance_contas_conta_mcpai_despesa_key').on(t.contaMcpai).where(sql`despesa and not legado_dois_grupos`),
+  uniqueIndex('open_finance_contas_conta_mcpai_pix_key').on(t.contaMcpai).where(sql`pix and not legado_dois_grupos`),
+  check('open_finance_contas_conta_mcpai_nao_vazio', sql`btrim(${t.contaMcpai}) <> ''`),
+  check('open_finance_contas_tipo_check', sql`${t.tipo} in ('corrente', 'poupanca', 'cartao')`),
+  check('open_finance_contas_final_check', sql`char_length(${t.final}) <= 8`),
+  check('open_finance_contas_titular_documento_check', sql`${t.titularDocumento} ~ '^([0-9]{11}|[0-9]{14})$'`),
+  check('open_finance_contas_pix_custo_taxa_check', sql`${t.pixCustoTaxa} >= 0 and ${t.pixCustoTaxa} <= 0.10`),
+])
+
+// ─── open_finance_conversoes (#634, ADR-0028) ────────────────────────────────
+// Marcador da conversão por grupo (0250). Tabela à parte: grupos é lido por select() sem lista de colunas.
+export const openFinanceConversoes = pgTable('open_finance_conversoes', {
+  grupoId:      uuid('grupo_id').primaryKey().references(() => grupos.id, { onDelete: 'cascade' }),
+  convertidoEm: timestamp('convertido_em', { withTimezone: true }).notNull().defaultNow(),
+  conferencia:  jsonb('conferencia').$type<Record<string, number>>().notNull(),
+  conferidoPor: uuid('conferido_por').references(() => usuarios.id, { onDelete: 'set null' }),
+})
 
 // ─── configuracao_taxas (uma linha por grupo) ────────────────────────────────
 export const configuracaoTaxas = pgTable('configuracao_taxas', {
