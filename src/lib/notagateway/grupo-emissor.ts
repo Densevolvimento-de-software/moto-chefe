@@ -83,18 +83,43 @@ export const SEM_EMPRESA_NOTA_GATEWAY = 'sem empresa na Nota Gateway'
 export const SEM_REGRA_FISCAL = 'sem regra fiscal'
 
 /**
+ * O que a emissão e o checklist "O que falta" leem do CNPJ emissor, numa consulta só. `a1` é nulo quando
+ * o CNPJ não tem linha de A1 (o grupo pode ter o A1 de outro CNPJ).
+ */
+export type EstadoDoCnpjParaEmitir = {
+  a1: { titular: string; validoAte: Date; valido: boolean } | null
+  empresa: boolean
+  regra: boolean
+}
+
+export async function estadoDoCnpjParaEmitir(grupoId: string, cnpjGrupoId: string, exec: Executor = db): Promise<EstadoDoCnpjParaEmitir> {
+  const [r] = await linhas<{ temA1: boolean; titular: string; validoAte: Date; valido: boolean; empresa: boolean; regra: boolean }>(exec, sql`
+    select
+      d.grupo_id is not null as "temA1", d.titular, d.valido_ate as "validoAte", d.valido_ate > now() as valido,
+      exists (select 1 from notagateway_config n where n.grupo_id = ${grupoId} and n.cnpj_grupo_id = ${cnpjGrupoId} and coalesce(n.empresa_id, '') <> '') as empresa,
+      exists (select 1 from regras_fiscais_saida r where r.grupo_id = ${grupoId} and r.cnpj_grupo_id = ${cnpjGrupoId}) as regra
+    from (values (1)) x(um)
+    left join certificados_digitais d on d.grupo_id = ${grupoId} and d.cnpj_grupo_id = ${cnpjGrupoId}`)
+  return {
+    a1: r?.temA1 ? { titular: r.titular, validoAte: r.validoAte, valido: r.valido } : null,
+    empresa: !!r?.empresa,
+    regra: !!r?.regra,
+  }
+}
+
+// Regra pura: as faltas do estado, na ordem de sempre; vazio = pronto para emitir.
+function faltasDe(e: EstadoDoCnpjParaEmitir): string[] {
+  const faltas: string[] = []
+  if (!e.a1?.valido) faltas.push(SEM_CERTIFICADO_A1)
+  if (!e.empresa) faltas.push(SEM_EMPRESA_NOTA_GATEWAY)
+  if (!e.regra) faltas.push(SEM_REGRA_FISCAL)
+  return faltas
+}
+
+/**
  * Faltas para "pronto para emitir" (A1, empresa na Nota Gateway, regra fiscal); vazio = pronto.
  * Os três são do CNPJ emissor: o A1 de outro CNPJ do grupo não conta para este.
  */
 export async function faltasParaEmitir(grupoId: string, cnpjGrupoId: string, exec: Executor = db): Promise<string[]> {
-  const [r] = await linhas<{ empresa: boolean; a1: boolean; regra: boolean }>(exec, sql`
-    select
-      exists (select 1 from notagateway_config n where n.grupo_id = ${grupoId} and n.cnpj_grupo_id = ${cnpjGrupoId} and coalesce(n.empresa_id, '') <> '') as empresa,
-      exists (select 1 from certificados_digitais d where d.grupo_id = ${grupoId} and d.cnpj_grupo_id = ${cnpjGrupoId} and d.valido_ate > now()) as a1,
-      exists (select 1 from regras_fiscais_saida r where r.grupo_id = ${grupoId} and r.cnpj_grupo_id = ${cnpjGrupoId}) as regra`)
-  const faltas: string[] = []
-  if (!r?.a1) faltas.push(SEM_CERTIFICADO_A1)
-  if (!r?.empresa) faltas.push(SEM_EMPRESA_NOTA_GATEWAY)
-  if (!r?.regra) faltas.push(SEM_REGRA_FISCAL)
-  return faltas
+  return faltasDe(await estadoDoCnpjParaEmitir(grupoId, cnpjGrupoId, exec))
 }
