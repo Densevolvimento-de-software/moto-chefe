@@ -7,6 +7,8 @@ import type { EmitenteDanfe } from '@/lib/notagateway/emitente-danfe'
 import type { ConfigNotaGateway } from '@/lib/notagateway/client'
 import { ehUuid } from '@/lib/uuid'
 import { RecusaUsuario } from '@/lib/resultado-action'
+import { cnpjDoGrupoEscolhido } from '@/lib/grupo'
+import { FRASE_CNPJ_NAO_ENCONTRADO } from '@/lib/grupo-cnpj'
 
 /**
  * Logo do DANFE por grupo (#428). Só admin_geral (todos os grupos) e admin_socio
@@ -18,7 +20,7 @@ type Executor = Pick<typeof db, 'select' | 'update' | 'insert' | 'delete'>
 export type UsuarioLogo = { id: string; papel: string; contaId: string | null; grupoLiberado?: string | null }
 
 export type DependenciasLogo = {
-  configNg: (grupoId: string) => Promise<ConfigNotaGateway | null>
+  configNg: (cnpjGrupoId: string) => Promise<ConfigNotaGateway | null>
   /** Cadastro do emitente na NG (Consultar Empresa): o que vai desenhado na imagem. */
   dadosDaEmpresaNaNg: (cfg: ConfigNotaGateway) => Promise<Omit<EmitenteDanfe, 'site'>>
   vincularNaNg: (cfg: ConfigNotaGateway, png: Buffer) => Promise<void>
@@ -28,6 +30,9 @@ export type DependenciasLogo = {
 export type ResultadoLogo = { ok: true; kb: number } | { ok: false; erro: string }
 
 const PAPEIS = ['admin_geral', 'admin_socio']
+
+/** Grupo com 2 ou mais CNPJs e sem o da logo no pedido: a tela só manda o campo a partir do PR20. */
+export const FRASE_LOGO_VARIOS_CNPJS = 'Este grupo tem mais de um CNPJ. Escolha o CNPJ da logo.'
 
 /** Caminho no bucket privado `logos-danfe`: sempre do grupoId, nunca de entrada do usuário. */
 export const caminhoLogoDanfe = (grupoId: string) => `${grupoId}/logo.png`
@@ -64,7 +69,7 @@ async function grupoDoUsuario(usuario: UsuarioLogo, grupoId: string, exec: Execu
   const daConta = filtroDaConta(usuario)
   // Id que não é uuid faria o Postgres lançar; responde como grupo inexistente.
   if (daConta === null || !ehUuid(grupoId)) return null
-  const [g] = await exec.select({ id: grupos.id, cnpj: grupos.cnpj }).from(grupos).where(and(eq(grupos.id, grupoId), daConta)).limit(1)
+  const [g] = await exec.select({ id: grupos.id, contaId: grupos.contaId }).from(grupos).where(and(eq(grupos.id, grupoId), daConta)).limit(1)
   return g ?? null
 }
 
@@ -74,16 +79,18 @@ type Montada = { ok: true; png: Buffer; kb: number; cfg: ConfigNotaGateway } | {
 
 /**
  * Permissão e Conta primeiro: só depois a NG é consultada. A imagem leva os dados do
- * cadastro da NG, que é o emitente da nota, e o CNPJ de lá precisa ser o do grupo.
+ * cadastro da NG, que é o emitente da nota, e o CNPJ de lá precisa ser o do CNPJ escolhido.
  */
 async function montar(usuario: UsuarioLogo, grupoId: string, cnpjGrupoId: string | undefined, arquivo: Buffer, site: string, deps: DependenciasLogo, exec: Executor): Promise<Montada> {
   if (!PAPEIS.includes(usuario.papel)) return { ok: false, erro: 'Acesso restrito a Admin Geral e Sócio' }
   const g = await grupoDoUsuario(usuario, grupoId, exec)
   if (!g) return { ok: false, erro: 'Grupo não encontrado' }
+  const alvo = await cnpjDoGrupoEscolhido(g.contaId, grupoId, cnpjGrupoId, exec)
+  if (!alvo.ok) return { ok: false, erro: alvo.motivo === 'varios' ? FRASE_LOGO_VARIOS_CNPJS : FRASE_CNPJ_NAO_ENCONTRADO }
   let cfg: ConfigNotaGateway | null
   let dados: Omit<EmitenteDanfe, 'site'>
   try {
-    cfg = await deps.configNg(grupoId)
+    cfg = await deps.configNg(alvo.cnpj.id)
     if (!cfg) return { ok: false, erro: 'Configure a Nota Gateway deste grupo antes de enviar a logo.' }
     dados = await deps.dadosDaEmpresaNaNg(cfg)
   } catch (e) {
@@ -92,7 +99,7 @@ async function montar(usuario: UsuarioLogo, grupoId: string, cnpjGrupoId: string
     console.error('[logo-danfe] Consultar Empresa falhou:', e instanceof Error ? e.name : 'erro desconhecido')
     return { ok: false, erro: 'Não deu para ler o cadastro da empresa na Nota Gateway agora. Tente de novo em alguns minutos.' }
   }
-  if (digitos(dados.cnpj) !== digitos(g.cnpj)) {
+  if (digitos(dados.cnpj) !== digitos(alvo.cnpj.cnpj)) {
     return { ok: false, erro: 'A empresa da Nota Gateway deste grupo tem outro CNPJ. Confira a credencial antes de enviar a logo.' }
   }
   const imagem = await montarImagemDanfe(arquivo, { ...dados, site: site.trim() || null })

@@ -5,7 +5,7 @@ import { salvarRegraFiscal, type RegraPayload } from '@/lib/notagateway/regra-fi
 import { revalidatePath } from 'next/cache'
 import { clienteSupabaseAdmin } from '@/lib/supabase/admin'
 import { caminhoLogoDanfe, enviarLogoDanfe, previaLogoDanfe, type DependenciasLogo, type ResultadoLogo } from '@/lib/logo-danfe'
-import { cnpjDaEmpresaNaNg, configNotaGateway, dadosDaEmpresaNaNg } from '@/lib/notagateway/client'
+import { cnpjDaEmpresaNaNg, configNotaGatewayDoCnpj, dadosDaEmpresaNaNg } from '@/lib/notagateway/client'
 import { vincularLogoNaNg } from '@/lib/notagateway/logo-ng'
 
 /**
@@ -34,16 +34,21 @@ export async function salvarRegraAction(data: RegraPayload): Promise<{ ok: true 
 // Permissão e Conta ficam em src/lib/logo-danfe.ts (teste de banco); aqui só a ligação
 // com a sessão, a NG e o Storage.
 
-async function arquivoDoForm(form: FormData): Promise<{ grupoId: string; arquivo: Buffer; site: string } | null> {
+async function arquivoDoForm(form: FormData): Promise<{ grupoId: string; cnpjGrupoId: string | undefined; arquivo: Buffer; site: string } | null> {
   const grupoId = form.get('grupoId')
   const arquivo = form.get('arquivo')
   const site = form.get('site')
   if (typeof grupoId !== 'string' || !(arquivo instanceof File)) return null
-  return { grupoId, arquivo: Buffer.from(await arquivo.arrayBuffer()), site: typeof site === 'string' ? site.slice(0, 120) : '' }
+  return {
+    grupoId,
+    cnpjGrupoId: String(form.get('cnpjGrupoId') ?? '').trim() || undefined,
+    arquivo: Buffer.from(await arquivo.arrayBuffer()),
+    site: typeof site === 'string' ? site.slice(0, 120) : '',
+  }
 }
 
 const depsLogo: DependenciasLogo = {
-  configNg: configNotaGateway,
+  configNg: configNotaGatewayDoCnpj,
   dadosDaEmpresaNaNg,
   vincularNaNg: vincularLogoNaNg,
   salvarCopia: async (grupoId, png) => {
@@ -57,7 +62,7 @@ export async function previaLogoDanfeAction(form: FormData): Promise<{ ok: true;
   const u = await getUsuarioLogado()
   const dados = await arquivoDoForm(form)
   if (!dados) return { ok: false, erro: 'Escolha um arquivo de imagem.' }
-  const r = await previaLogoDanfe(u, dados.grupoId, undefined, dados.arquivo, dados.site, depsLogo)
+  const r = await previaLogoDanfe(u, dados.grupoId, dados.cnpjGrupoId, dados.arquivo, dados.site, depsLogo)
   if (!r.ok) return r
   return { ok: true, dataUrl: `data:image/png;base64,${r.png.toString('base64')}`, kb: r.kb }
 }
@@ -66,7 +71,7 @@ export async function enviarLogoDanfeAction(form: FormData): Promise<ResultadoLo
   const u = await getUsuarioLogado()
   const dados = await arquivoDoForm(form)
   if (!dados) return { ok: false, erro: 'Escolha um arquivo de imagem.' }
-  const r = await enviarLogoDanfe(u, dados.grupoId, undefined, dados.arquivo, dados.site, depsLogo)
+  const r = await enviarLogoDanfe(u, dados.grupoId, dados.cnpjGrupoId, dados.arquivo, dados.site, depsLogo)
   revalidatePath('/admin/notas-fiscais')
   return r
 }
