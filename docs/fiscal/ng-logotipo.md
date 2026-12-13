@@ -10,6 +10,7 @@ Resumo escrito à mão para o envio da logo do DANFE (#628). Cite sempre a pági
 - Descrição: "Vincula um logotipo a empresa". Rota: `POST /v2/empresas/{empresaId}/logo`, com `empresaId` no caminho.
 - Corpo: "O arquivo da imagem deve ser enviado usando codificação multipart/form-data. Formatos suportados: JPG, PNG e GIF." O campo é `logotipo`, binário.
 - "As dimensões recomendadas são de 340X120 pixels." É recomendação, não limite.
+- Página v1 "Como inserir a logo na nota fiscal" (https://docs.notagateway.com.br/docs/como-inserir-a-logo-na-nota-fiscal, `updatedAt` 2026-05-28T21:18:59.000Z): "A recomendação de tamanho é de 160 x 130px e o tamanho máximo permitido para a imagem é 64KB." A recomendação de dimensão dela não bate com a da v2 (340X120).
 - Autenticação: `Authorization: Basic` com a API key; `Accept: application/json`.
 - Respostas da página: 200 (texto "Logotipo vinculada a empresa com sucesso"), 400 (`Message`), 401 (código `AUT002`), 403 (código `AUT001`) e 500 (texto "Erro interno do servidor").
 - A página avisa que o "Try it" dá 415 (Unsupported Media Type) e manda testar pelo Postman ou pelo código.
@@ -18,12 +19,14 @@ Resumo escrito à mão para o envio da logo do DANFE (#628). Cite sempre a pági
 
 - Que a logo sai no DANFE. O mapa (`references/mapa-paginas.md`) diz "Logo que sai na nota"; a página não diz isso. O código do envio (`logo-ng.ts`) também afirma, sem fonte escrita na página.
 - Que o site entra na imagem: quem desenha o site é o MOVA, não a NG.
-- O que a NG faz com imagem fora de 340x120. A página não traz limite de tamanho.
+- O que a NG faz com imagem fora de 340x120. A página v2 não traz limite de tamanho; ele está na v1, acima.
 - Contradição interna: o bloco OpenAPI da mesma página declara `application/json` com `logotipo` binário, e a prosa e o exemplo em C# dizem multipart. O MOVA segue a prosa e o exemplo (multipart).
 
 ## O que o MOVA mediu
 
 A caixa fixa (244x79 pt, 3,09:1) e o que a NG escreve junto da logo vêm de medição nos PDFs dos DANFEs de homologação, não da doc. Fonte: `docs/superpowers/specs/2026-10-26-logo-danfe-emitente-design.md:45-52`. Com logo, a NG não escreve razão social nem endereço no quadro do emitente, e a imagem é esticada na caixa.
+
+Um PNG de 213 KB foi recusado com HTTP 400 (`docs/superpowers/specs/2026-10-26-logo-danfe-emitente-design.md:54`). O MOVA respeita os 64 KB da v1: a imagem gerada que passa disso cai para 16 cores e, se ainda passar, é recusada (`MAX_SAIDA`, `src/lib/notagateway/logo.ts:18-19`, `:67` e `:73`).
 
 ## Onde vive no MOVA
 
