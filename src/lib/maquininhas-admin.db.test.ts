@@ -116,7 +116,7 @@ test('editar troca nome e operadora; não pode virar operadora já cadastrada no
 
 test('grupo de 2 CNPJs sem escolha: recusa com a frase do CNPJ e nada grava (#633)', async () => {
   await emTransacaoDesfeita(async tx => {
-    const d = await semearDoisCnpjs(tx, { prefixo: 'MQ633', nome: 'Varios' })
+    const d = await semearDoisCnpjs(tx, { prefixo: 'MQ633A', nome: 'Varios' })
     await assert.rejects(mod.criarMaquininha(tx, gestorDe(d), { escolha: 'stone', nome: 'Stone' }),
       { message: 'Este grupo tem mais de um CNPJ. Escolha o CNPJ da maquininha.' })
     assert.deepEqual(await mod.listarMaquininhasDoCadastro(tx, d.grupoId), [])
@@ -134,7 +134,7 @@ test('grupo de 1 CNPJ sem escolha: grava com o CNPJ único do grupo (#633)', asy
 
 test('grupo de 2 CNPJs com escolha: grava a maquininha no CNPJ escolhido (#633)', async () => {
   await emTransacaoDesfeita(async tx => {
-    const d = await semearDoisCnpjs(tx, { prefixo: 'MQ633', nome: 'Escolhe' })
+    const d = await semearDoisCnpjs(tx, { prefixo: 'MQ633A', nome: 'Escolhe' })
     await mod.criarMaquininha(tx, gestorDe(d), { escolha: 'stone', nome: 'Stone B', cnpjGrupoId: d.cnpjBId })
     const [m] = await linhas(tx, sql`select cnpj_grupo_id from maquininhas where grupo_id = ${d.grupoId}`)
     assert.equal(m.cnpj_grupo_id, d.cnpjBId)
@@ -143,9 +143,9 @@ test('grupo de 2 CNPJs com escolha: grava a maquininha no CNPJ escolhido (#633)'
 
 test('CNPJ de fora do grupo (outra Conta, outro grupo da mesma Conta, inexistente ou não-uuid): mesma frase e nada grava (#633)', async () => {
   await emTransacaoDesfeita(async tx => {
-    const d = await semearDoisCnpjs(tx, { prefixo: 'MQ633', nome: 'Dono' })
+    const d = await semearDoisCnpjs(tx, { prefixo: 'MQ633A', nome: 'Dono' })
     const [irmao] = await linhas(tx, sql`insert into grupos (nome, cnpj, conta_id) values ('MQ633 Irmao', ${cnpjDeTeste()}, ${d.contaId}) returning id`)
-    const outra = await semearContaBase(tx, { prefixo: 'MQ633', nome: 'Outra', cnpj: cnpjDeTeste() })
+    const outra = await semearContaBase(tx, { prefixo: 'MQ633A', nome: 'Outra', cnpj: cnpjDeTeste() })
     const frase = { message: 'CNPJ não encontrado neste grupo.' }
     const fora = [await cnpjIdDoGrupo(tx, outra.grupoId), await cnpjIdDoGrupo(tx, irmao.id), '00000000-0000-0000-0000-000000000000', 'nao-e-uuid']
     for (const cnpjGrupoId of fora) {
@@ -158,8 +158,8 @@ test('CNPJ de fora do grupo (outra Conta, outro grupo da mesma Conta, inexistent
 
 test('Conta B não grava maquininha com o id do CNPJ da Conta A (#633)', async () => {
   await emTransacaoDesfeita(async tx => {
-    const a = await semearDoisCnpjs(tx, { prefixo: 'MQ633', nome: 'Dono A' })
-    const b = await semearContaBase(tx, { prefixo: 'MQ633', nome: 'Conta B', cnpj: cnpjDeTeste() })
+    const a = await semearDoisCnpjs(tx, { prefixo: 'MQ633A', nome: 'Dono A' })
+    const b = await semearContaBase(tx, { prefixo: 'MQ633A', nome: 'Conta B', cnpj: cnpjDeTeste() })
     await assert.rejects(mod.criarMaquininha(tx, gestorDe(b), { escolha: 'stone', nome: 'Stone', cnpjGrupoId: a.cnpjAId }),
       { message: 'CNPJ não encontrado neste grupo.' })
     assert.deepEqual(await mod.listarMaquininhasDoCadastro(tx, b.grupoId), [])
@@ -168,10 +168,10 @@ test('Conta B não grava maquininha com o id do CNPJ da Conta A (#633)', async (
 
 test('pedido forjado com grupo, Conta e CNPJ de outra Conta não muda a Conta A e grava no grupo da sessão (#633)', async () => {
   await emTransacaoDesfeita(async tx => {
-    const a = await semearDoisCnpjs(tx, { prefixo: 'MQ633', nome: 'Forja A' })
+    const a = await semearDoisCnpjs(tx, { prefixo: 'MQ633A', nome: 'Forja A' })
     await mod.criarMaquininha(tx, gestorDe(a), { escolha: 'stone', nome: 'Stone A', cnpjGrupoId: a.cnpjAId })
     const antes = await mod.listarMaquininhasDoCadastro(tx, a.grupoId)
-    const b = await semearContaBase(tx, { prefixo: 'MQ633', nome: 'Forja B', cnpj: cnpjDeTeste() })
+    const b = await semearContaBase(tx, { prefixo: 'MQ633A', nome: 'Forja B', cnpj: cnpjDeTeste() })
     const sessaoB = gestorDe(b)
 
     // Campos a mais do navegador: grupo, Conta e CNPJ de A. O CNPJ de A não existe no grupo da sessão: recusa.
