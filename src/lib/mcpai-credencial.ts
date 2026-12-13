@@ -93,8 +93,9 @@ function montarCredencial(grupo: { nome: string; url: string | null; contasPixId
 }
 
 /**
- * Credencial do mcp.ai do grupo ativo com este id (Bancos, #577). Pelo id, não pelo CNPJ: o CNPJ não é único em
- * `grupos`, e por ele a chave e as contas liberadas de um grupo de outra Conta com o mesmo CNPJ seriam as usadas.
+ * Credencial do mcp.ai do grupo ativo com este id, para Bancos, PIX, Despesas e Cartões (#577, #634). Pelo id, não pelo
+ * CNPJ: o CNPJ não é único em `grupos`, e por ele a chave e as contas liberadas de um grupo de outra Conta com o mesmo
+ * CNPJ seriam as usadas.
  */
 export async function credencialMcpPeloGrupoId(grupoId: string): Promise<CredencialMcp> {
   const [grupo] = await db
