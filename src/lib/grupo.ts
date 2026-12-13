@@ -11,7 +11,7 @@ import {
   type UsuarioAprovador,
 } from '@/lib/aprovacao-permissao'
 import { grupoNoEscopo } from '@/lib/conta'
-import { cnpjTem14Digitos, somenteDigitos, unicoOuNada } from '@/lib/grupo-cnpj'
+import { cnpjTem14Digitos, grupoTemVariosCnpjs, somenteDigitos, unicoOuNada } from '@/lib/grupo-cnpj'
 import { ehUuid } from '@/lib/uuid'
 import { escolherGrupoPadrao, gruposVisiveis, podeVerGrupo, UsuarioSemGrupo, type UsuarioAcessoGrupo } from '@/lib/acesso-grupo'
 
@@ -308,7 +308,7 @@ export const gruposDoSeletorDaRequisicao = cache((usuario: UsuarioComConta) => l
 // CNPJs do grupo (#626, ADR-0026). A Conta entra na consulta: grupo de outra Conta responde igual a inexistente.
 export async function cnpjsDoGrupo(contaId: string, grupoId: string, exec: Leitor = db) {
   if (!ehUuid(grupoId)) return []
-  return exec.select({ id: cnpjsGrupo.id, cnpj: cnpjsGrupo.cnpj, ativo: cnpjsGrupo.ativo })
+  return exec.select({ id: cnpjsGrupo.id, cnpj: cnpjsGrupo.cnpj, razaoSocial: cnpjsGrupo.razaoSocial, ativo: cnpjsGrupo.ativo })
     .from(cnpjsGrupo)
     .innerJoin(grupos, eq(grupos.id, cnpjsGrupo.grupoId))
     .where(and(eq(grupos.id, grupoId), eq(grupos.contaId, contaId)))
@@ -321,7 +321,7 @@ export async function cnpjDoGrupoEscolhido(contaId: string, grupoId: string, cnp
     const escolhido = cnpjs.find(c => c.id === cnpjGrupoId)
     return escolhido ? { ok: true as const, cnpj: escolhido } : { ok: false as const, motivo: 'fora' as const }
   }
-  if (cnpjs.length > 1) return { ok: false as const, motivo: 'varios' as const }
+  if (grupoTemVariosCnpjs(cnpjs)) return { ok: false as const, motivo: 'varios' as const }
   const unico = unicoOuNada(cnpjs)
   return unico ? { ok: true as const, cnpj: unico } : { ok: false as const, motivo: 'nenhum' as const }
 }

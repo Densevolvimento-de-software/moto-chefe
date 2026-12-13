@@ -1,6 +1,13 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { cnpjTem14Digitos, ehCnpjEmOutroGrupo, somenteDigitos, unicoOuNada } from './grupo-cnpj'
+import { cnpjTem14Digitos, ehCnpjEmOutroGrupo, grupoTemVariosCnpjs, somenteDigitos, unicoOuNada } from './grupo-cnpj'
+
+// Grupo com 2 ou mais CNPJs pede o CNPJ comprador na Entrada e na tela; com 0 ou 1 não pede.
+test('grupo tem vários CNPJs só a partir de 2', () => {
+  assert.equal(grupoTemVariosCnpjs([]), false)
+  assert.equal(grupoTemVariosCnpjs([{ id: 'cg-1' }]), false)
+  assert.equal(grupoTemVariosCnpjs([{ id: 'cg-1' }, { id: 'cg-2' }]), true)
+})
 
 // O CNPJ recebido pode vir com máscara diferente da do cadastro do grupo.
 // Comparar por dígitos faz os dois se encontrarem em qualquer das duas grafias.
