@@ -3,7 +3,7 @@ import { getUsuarioLogado } from '@/lib/auth'
 import { usuarioPodeAcessar } from '@/lib/navegacao-servidor'
 import { colunasDoMes, colunasEvolucao } from '@/lib/queries/dre'
 import { recorteDoGrupo } from '@/lib/queries/recorte-dre'
-import { destacarUltima } from '@/lib/dre'
+import { destacarUltima, mesDoParametro } from '@/lib/dre'
 import { DreTabela } from '@/components/dre/dre-tabela'
 import { DreFiltros } from './components/dre-filtros'
 import { ExportContabil } from './components/export-contabil'
@@ -27,17 +27,6 @@ function doisMesesFechados(hoje: string) {
   return { de: desloca(2), ate: desloca(1) }
 }
 
-function mesDoParametro(valor?: string) {
-  const padrao = mesBrt()
-  const usar = valor && /^\d{4}-\d{2}$/.test(valor) ? valor : padrao
-  const [ano, mes] = usar.split('-').map(Number)
-  if (mes < 1 || mes > 12) {
-    const [a, m] = padrao.split('-').map(Number)
-    return { ano: a, mes: m, texto: padrao }
-  }
-  return { ano, mes, texto: usar }
-}
-
 /** Texto da visão. Com uma loja, avisa que o Geral (Empresa) só aparece em Todas as lojas. */
 function descricaoDaVisao(aba: 'lojas' | 'evolucao', ano: number, mes: number, nomeLoja: string | null) {
   if (aba === 'lojas') {
@@ -57,7 +46,7 @@ export default async function DrePage({
   if (!usuarioPodeAcessar(usuario, '/admin/dre')) redirect('/dashboard')
 
   const params = await searchParams
-  const { ano, mes, texto } = mesDoParametro(params.mes)
+  const { ano, mes, texto } = mesDoParametro(params.mes, mesBrt())
   const aba = params.aba === 'evolucao' ? 'evolucao' : 'lojas'
 
   const { grupo, lojas, lojaIds, lojaAtual, nomeLoja } = await recorteDoGrupo(usuario, params.loja)

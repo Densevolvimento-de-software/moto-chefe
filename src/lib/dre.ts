@@ -16,6 +16,7 @@
 //   pago, não estimado por alíquota sobre cada venda — descontar nos dois lugares
 //   contaria o mesmo tributo duas vezes.
 import { centavos } from './centavos'
+import { mesValido, parseMes } from './fechamento'
 
 export const GRUPOS_DRE = [
   { valor: 'pessoal',         rotulo: 'Pessoal' },
@@ -257,4 +258,13 @@ export function dreResumido(linhas: LinhaDre[]) {
  */
 export function destacarUltima(aba: 'lojas' | 'evolucao', lojaId: string | null): boolean {
   return aba === 'evolucao' || lojaId === null
+}
+
+/**
+ * Mês da DRE, para tela e impressão: "AAAA-MM" fora de 1 a 12, vazio ou lixo cai no padrão recebido. O padrão
+ * entra de fora para a função não ler a data atual (régua funcional).
+ */
+export function mesDoParametro(valor: string | null | undefined, padrao: string): { ano: number; mes: number; texto: string } {
+  const texto = mesValido(valor) ? valor : padrao
+  return { ...parseMes(texto), texto }
 }
