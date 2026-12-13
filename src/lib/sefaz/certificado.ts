@@ -55,7 +55,7 @@ export async function salvarCertificado(
   exec: Pick<typeof db, 'insert'> = db,
 ): Promise<{ ok: true; dados: DadosCertificado } | { ok: false; erro: string }> {
   const dados = lerDadosDoPfx(pfx, senha)
-  // A PK ainda é grupo_id (até o PR18 do #628): sem o setWhere, o A1 de outro CNPJ trocaria o do primeiro em silêncio.
+  // O unique ainda é grupo_id (até o PR18 do #628): sem o setWhere, o A1 de outro CNPJ trocaria o do primeiro em silêncio.
   const gravada = await exec.insert(certificadosDigitais)
     .values({
       grupoId,
