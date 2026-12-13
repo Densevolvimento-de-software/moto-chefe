@@ -139,7 +139,7 @@ test('grupo com 2 CNPJs: a flag --aceito-cnpj-de-outro-grupo não vale e recusa 
   const DOIS = [{ id: 'g1', cnpj: '33333333000191' }, { id: 'g2', cnpj: '44444444000191' }]
   const FRASE = 'Grupo com 2 ou mais CNPJs: a exceção --aceito-cnpj-de-outro-grupo não vale. Dê a entrada no grupo que comprou e transfira a moto.'
   assert.equal(recusaPorCnpjComprador(compradores('33333333000191'), DOIS, '55555555000191'), FRASE, 'compra só do grupo, com a flag: recusa')
-  assert.equal(recusaPorCnpjComprador(compradores('33333333000191', '44444444000191'), DOIS, '55555555000191'), FRASE, 'compra de outro CNPJ, com a flag: recusa')
+  assert.equal(recusaPorCnpjComprador(compradores('55555555000191'), DOIS, '55555555000191'), FRASE, 'compra de 3º CNPJ, com a flag igual a ele: recusa')
   assert.equal(recusaPorCnpjComprador(compradores('33333333000191', '44444444000191'), DOIS, undefined), null, 'sem a flag, compra só do grupo: passa')
 })
 
