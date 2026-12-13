@@ -35,7 +35,7 @@ test('compara CNPJ só pelos dígitos, com ou sem máscara', () => {
   assert.equal(motivoParaMoverMoto(motoNaOrigem, nf, GRUPO_DESTINO), null)
 })
 
-test('move quando a NF é para o 2º CNPJ do grupo de destino, e a moto não precisa ser da loja que o tem', () => {
+test('move quando a NF é para o 2º CNPJ do grupo de destino', () => {
   const nf = { ...nfCompra, destinatarioCnpj: CNPJ_DO_GRUPO_2 }
   assert.equal(motivoParaMoverMoto(motoNaOrigem, nf, [CNPJ_DESTINO, CNPJ_DO_GRUPO_2]), null)
 })
