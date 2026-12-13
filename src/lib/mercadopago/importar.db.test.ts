@@ -411,20 +411,21 @@ async function vendaDoCnpj(c: { usuarioId: string }, lojaId: string, cnpjId: str
 // O titular da credencial (B) escolhe o CNPJ da linha; a venda de A, com a mesma autorização, fica de fora.
 test('grupo de 2 CNPJs, titular B: a linha grava o CNPJ B e casa só com a venda da loja B', async () => {
   const c = await semearContaDoisCnpjs('TB', 'B')
-  const vendaA = await vendaDoCnpj(c, c.lojaId, c.cnpjAId)
+  await vendaDoCnpj(c, c.lojaId, c.cnpjAId)
   const vendaB = await vendaDoCnpj(c, c.lojaBId, c.cnpjBId)
   const id = novoId()
 
   assert.deepEqual(await importar(c, [pg(credito3x, { id })]), { ...NADA, conciliadas: 1 })
   assert.deepEqual(await execRows(sql`select venda_id, cnpj_grupo_id from conciliacoes_cartao where grupo_id = ${c.grupoId} and nsu = ${String(id)}`),
     [{ venda_id: vendaB, cnpj_grupo_id: c.cnpjBId }])
-  assert.notEqual(vendaA, vendaB)
 })
 
 // Titular de fora (ou nulo) com 2 CNPJs: nada é chamado na API nem gravado, e a frase diz por quê.
 for (const [titular, rotulo] of [['fora', 'de fora'], [null, 'nulo']] as const) {
   test(`grupo de 2 CNPJs com titular ${rotulo}: recusa com a frase, sem chamar o Mercado Pago e sem gravar`, async () => {
     const c = await semearContaDoisCnpjs('TF', titular)
+    await db.execute(sql`update mercadopago_config set ultima_importacao_em = ${NO_DIA}::timestamptz, ultimo_resumo = ${JSON.stringify({ contagens: { pendentes: 0 } })}::jsonb where grupo_id = ${c.grupoId}`)
+    const [antes] = await execRows(sql`select ultima_importacao_em, ultimo_resumo from mercadopago_config where grupo_id = ${c.grupoId}`)
     let chamadas = 0
     await assert.rejects(
       mod.importarMercadoPagoDoGrupo(c.grupoId, { agora: AGORA, buscar: async () => { chamadas++; return [pg(credito3x, { id: novoId() })] } }),
@@ -432,6 +433,8 @@ for (const [titular, rotulo] of [['fora', 'de fora'], [null, 'nulo']] as const) 
     )
     assert.equal(chamadas, 0)
     assert.deepEqual(await linhasDoGrupo(c.grupoId), [])
+    const [depois] = await execRows(sql`select ultima_importacao_em, ultimo_resumo from mercadopago_config where grupo_id = ${c.grupoId}`)
+    assert.deepEqual(depois, antes)
   })
 }
 
