@@ -628,6 +628,7 @@ export function EntradaForm({ modelos, lojas, cnpjs, apelidos = [] }: { modelos:
                 onChange={escolherCnpjComprador}
                 ajuda={AJUDA_CNPJ_COMPRADOR_PLANILHA}
                 erro={erroCnpjComprador}
+                obrigatorio={exigeCnpjComprador}
               />
             )}
             {avisoXmlPlanilha && <p className="text-xs text-muted-foreground">{AVISO_CNPJ_COMPRADOR_XML}</p>}
@@ -803,6 +804,7 @@ export function EntradaForm({ modelos, lojas, cnpjs, apelidos = [] }: { modelos:
                   onChange={escolherCnpjComprador}
                   ajuda={AJUDA_CNPJ_COMPRADOR_MANUAL}
                   erro={erroCnpjComprador}
+                  obrigatorio
                 />
               )}
               <div>

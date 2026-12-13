@@ -19,13 +19,14 @@ function rotuloDoCnpj({ cnpj, razaoSocial }: CnpjComprador) {
 
 // Select nativo, não o Select do design system: o valor é o id do CNPJ e ele mostraria o UUID.
 // O ref leva o foco ao select quando o Registrar recusa a entrada sem escolha.
-export function CnpjCompradorCampo({ ref, cnpjs, valor, onChange, ajuda, erro }: {
+export function CnpjCompradorCampo({ ref, cnpjs, valor, onChange, ajuda, erro, obrigatorio }: {
   ref?: Ref<HTMLSelectElement>
   cnpjs: CnpjComprador[]
   valor: string
   onChange: (id: string) => void
   ajuda: string
   erro: boolean
+  obrigatorio: boolean
 }) {
   return (
     <div>
@@ -36,6 +37,7 @@ export function CnpjCompradorCampo({ ref, cnpjs, valor, onChange, ajuda, erro }:
         value={valor}
         onChange={e => onChange(e.target.value)}
         aria-invalid={erro}
+        aria-required={obrigatorio || undefined}
         aria-describedby={erro ? 'cnpj-comprador-ajuda cnpj-comprador-erro' : 'cnpj-comprador-ajuda'}
         className={`w-full border rounded-md px-3 py-2 text-sm${erro ? ' border-destructive' : ''}`}
       >
