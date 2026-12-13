@@ -3,6 +3,7 @@
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
+import { cnpjDeTeste, cnpjIdDoGrupo, semearContaBase, semearDoisCnpjs } from '@/test/semear-conta'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -42,17 +43,25 @@ async function semearGrupo(tx: Tx, nome: string, cnpj: string) {
   return grupo.id as string
 }
 
+// O grupo que o servidor entrega ao cadastro: id e Conta, lidos da linha do grupo.
+async function doGestor(tx: Tx, grupoId: string) {
+  const [g] = await linhas(tx, sql`select id, conta_id from grupos where id = ${grupoId}`)
+  return { id: g.id as string, contaId: g.conta_id as string }
+}
+
+const gestorDe = (d: { grupoId: string; contaId: string }) => ({ id: d.grupoId, contaId: d.contaId })
+
 test('grupo sem maquininha cadastra Rede e Outra; a venda passa a vê-las (#471)', async () => {
   await emTransacaoDesfeita(async tx => {
     const g = await semearGrupo(tx, 'Teresina', '71000000000101')
-    await mod.criarMaquininha(tx, g, { escolha: 'rede', nome: 'Rede Itaú' })
-    await mod.criarMaquininha(tx, g, { escolha: 'outra', nome: 'Sicredi' })
+    await mod.criarMaquininha(tx, await doGestor(tx, g), { escolha: 'rede', nome: 'Rede Itaú' })
+    await mod.criarMaquininha(tx, await doGestor(tx, g), { escolha: 'outra', nome: 'Sicredi' })
     assert.deepEqual(await maquininhasDoGrupo(tx, g), [
       { operadora: 'rede', nome: 'Rede Itaú' }, { operadora: 'sicredi', nome: 'Sicredi' },
     ])
-    await assert.rejects(mod.criarMaquininha(tx, g, { escolha: 'rede', nome: 'Outra Rede' }),
+    await assert.rejects(mod.criarMaquininha(tx, await doGestor(tx, g), { escolha: 'rede', nome: 'Outra Rede' }),
       { message: 'Essa operadora já está cadastrada no grupo' })
-    await assert.rejects(mod.criarMaquininha(tx, g, { escolha: 'outra', nome: '  ' }),
+    await assert.rejects(mod.criarMaquininha(tx, await doGestor(tx, g), { escolha: 'outra', nome: '  ' }),
       { message: 'Informe o nome da maquininha' })
   })
 })
@@ -60,7 +69,7 @@ test('grupo sem maquininha cadastra Rede e Outra; a venda passa a vê-las (#471)
 test('desativar tira da venda e mantém na lista do cadastro; reativar volta (#471)', async () => {
   await emTransacaoDesfeita(async tx => {
     const g = await semearGrupo(tx, 'Desativa', '71000000000202')
-    await mod.criarMaquininha(tx, g, { escolha: 'stone', nome: 'Stone' })
+    await mod.criarMaquininha(tx, await doGestor(tx, g), { escolha: 'stone', nome: 'Stone' })
     const [m] = await mod.listarMaquininhasDoCadastro(tx, g)
     await mod.definirMaquininhaAtiva(tx, g, m.id, false)
     assert.deepEqual(await maquininhasDoGrupo(tx, g), [])
@@ -74,7 +83,7 @@ test('Conta B não lista, não edita nem desativa maquininha da Conta A; mesma f
   await emTransacaoDesfeita(async tx => {
     const a = await semearGrupo(tx, 'A', '71000000000303')
     const b = await semearGrupo(tx, 'B', '71000000000404')
-    await mod.criarMaquininha(tx, a, { escolha: 'stone', nome: 'Stone A' })
+    await mod.criarMaquininha(tx, await doGestor(tx, a), { escolha: 'stone', nome: 'Stone A' })
     const [daA] = await mod.listarMaquininhasDoCadastro(tx, a)
 
     assert.deepEqual(await mod.listarMaquininhasDoCadastro(tx, b), [])
@@ -84,7 +93,7 @@ test('Conta B não lista, não edita nem desativa maquininha da Conta A; mesma f
     await assert.rejects(mod.editarMaquininha(tx, b, '00000000-0000-0000-0000-000000000000', { escolha: 'rede', nome: 'X' }), naoEncontrada)
 
     // B pode cadastrar a mesma operadora no próprio grupo; a da A segue intacta.
-    await mod.criarMaquininha(tx, b, { escolha: 'stone', nome: 'Stone B' })
+    await mod.criarMaquininha(tx, await doGestor(tx, b), { escolha: 'stone', nome: 'Stone B' })
     assert.deepEqual(await maquininhasDoGrupo(tx, a), [{ operadora: 'stone', nome: 'Stone A' }])
   })
 })
@@ -92,8 +101,8 @@ test('Conta B não lista, não edita nem desativa maquininha da Conta A; mesma f
 test('editar troca nome e operadora; não pode virar operadora já cadastrada no grupo (#471)', async () => {
   await emTransacaoDesfeita(async tx => {
     const g = await semearGrupo(tx, 'Edita', '71000000000505')
-    await mod.criarMaquininha(tx, g, { escolha: 'stone', nome: 'Stone' })
-    await mod.criarMaquininha(tx, g, { escolha: 'cielo', nome: 'Cielo' })
+    await mod.criarMaquininha(tx, await doGestor(tx, g), { escolha: 'stone', nome: 'Stone' })
+    await mod.criarMaquininha(tx, await doGestor(tx, g), { escolha: 'cielo', nome: 'Cielo' })
     const lista = await mod.listarMaquininhasDoCadastro(tx, g)
     const cielo = lista.find(m => m.operadora === 'cielo')!
     await assert.rejects(mod.editarMaquininha(tx, g, cielo.id, { escolha: 'stone', nome: 'Cielo' }),
@@ -102,5 +111,78 @@ test('editar troca nome e operadora; não pode virar operadora já cadastrada no
     assert.deepEqual(await maquininhasDoGrupo(tx, g), [
       { operadora: 'rede', nome: 'Rede da loja' }, { operadora: 'stone', nome: 'Stone' },
     ])
+  })
+})
+
+test('grupo de 2 CNPJs sem escolha: recusa com a frase do CNPJ e nada grava (#633)', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const d = await semearDoisCnpjs(tx, { prefixo: 'MQ633A', nome: 'Varios' })
+    await assert.rejects(mod.criarMaquininha(tx, gestorDe(d), { escolha: 'stone', nome: 'Stone' }),
+      { message: 'Este grupo tem mais de um CNPJ. Escolha o CNPJ da maquininha.' })
+    assert.deepEqual(await mod.listarMaquininhasDoCadastro(tx, d.grupoId), [])
+  })
+})
+
+test('grupo de 1 CNPJ sem escolha: grava com o CNPJ único do grupo (#633)', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const g = await semearGrupo(tx, 'Unico', '71000000000606')
+    await mod.criarMaquininha(tx, await doGestor(tx, g), { escolha: 'stone', nome: 'Stone' })
+    const [m] = await linhas(tx, sql`select cnpj_grupo_id from maquininhas where grupo_id = ${g}`)
+    assert.equal(m.cnpj_grupo_id, await cnpjIdDoGrupo(tx, g))
+  })
+})
+
+test('grupo de 2 CNPJs com escolha: grava a maquininha no CNPJ escolhido (#633)', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const d = await semearDoisCnpjs(tx, { prefixo: 'MQ633A', nome: 'Escolhe' })
+    await mod.criarMaquininha(tx, gestorDe(d), { escolha: 'stone', nome: 'Stone B', cnpjGrupoId: d.cnpjBId })
+    const [m] = await linhas(tx, sql`select cnpj_grupo_id from maquininhas where grupo_id = ${d.grupoId}`)
+    assert.equal(m.cnpj_grupo_id, d.cnpjBId)
+  })
+})
+
+test('CNPJ de fora do grupo (outra Conta, outro grupo da mesma Conta, inexistente ou não-uuid): mesma frase e nada grava (#633)', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const d = await semearDoisCnpjs(tx, { prefixo: 'MQ633A', nome: 'Dono' })
+    const [irmao] = await linhas(tx, sql`insert into grupos (nome, cnpj, conta_id) values ('MQ633 Irmao', ${cnpjDeTeste()}, ${d.contaId}) returning id`)
+    const outra = await semearContaBase(tx, { prefixo: 'MQ633A', nome: 'Outra', cnpj: cnpjDeTeste() })
+    const frase = { message: 'CNPJ não encontrado neste grupo.' }
+    const fora = [await cnpjIdDoGrupo(tx, outra.grupoId), await cnpjIdDoGrupo(tx, irmao.id), '00000000-0000-0000-0000-000000000000', 'nao-e-uuid']
+    for (const cnpjGrupoId of fora) {
+      await assert.rejects(mod.criarMaquininha(tx, gestorDe(d), { escolha: 'stone', nome: 'Stone', cnpjGrupoId }), frase)
+    }
+    assert.deepEqual(await mod.listarMaquininhasDoCadastro(tx, d.grupoId), [])
+    assert.deepEqual(await mod.listarMaquininhasDoCadastro(tx, irmao.id), [])
+  })
+})
+
+test('Conta B não grava maquininha com o id do CNPJ da Conta A (#633)', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await semearDoisCnpjs(tx, { prefixo: 'MQ633A', nome: 'Dono A' })
+    const b = await semearContaBase(tx, { prefixo: 'MQ633A', nome: 'Conta B', cnpj: cnpjDeTeste() })
+    await assert.rejects(mod.criarMaquininha(tx, gestorDe(b), { escolha: 'stone', nome: 'Stone', cnpjGrupoId: a.cnpjAId }),
+      { message: 'CNPJ não encontrado neste grupo.' })
+    assert.deepEqual(await mod.listarMaquininhasDoCadastro(tx, b.grupoId), [])
+  })
+})
+
+test('pedido forjado com grupo, Conta e CNPJ de outra Conta não muda a Conta A e grava no grupo da sessão (#633)', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await semearDoisCnpjs(tx, { prefixo: 'MQ633A', nome: 'Forja A' })
+    await mod.criarMaquininha(tx, gestorDe(a), { escolha: 'stone', nome: 'Stone A', cnpjGrupoId: a.cnpjAId })
+    const antes = await mod.listarMaquininhasDoCadastro(tx, a.grupoId)
+    const b = await semearContaBase(tx, { prefixo: 'MQ633A', nome: 'Forja B', cnpj: cnpjDeTeste() })
+    const sessaoB = gestorDe(b)
+
+    // Campos a mais do navegador: grupo, Conta e CNPJ de A. O CNPJ de A não existe no grupo da sessão: recusa.
+    const comCnpjDeA = { escolha: 'pagueveloz', nome: 'Pague Forjada', grupoId: a.grupoId, contaId: a.contaId, cnpjGrupoId: a.cnpjAId }
+    await assert.rejects(mod.criarMaquininha(tx, sessaoB, comCnpjDeA), { message: 'CNPJ não encontrado neste grupo.' })
+
+    // Sem o CNPJ de A, grava no grupo da sessão (B), com o CNPJ único de B; a lista de A não muda.
+    const semCnpjDeA = { escolha: 'pagueveloz', nome: 'Pague Forjada', grupoId: a.grupoId, contaId: a.contaId }
+    await mod.criarMaquininha(tx, sessaoB, semCnpjDeA)
+    assert.deepEqual(await mod.listarMaquininhasDoCadastro(tx, a.grupoId), antes)
+    const [m] = await linhas(tx, sql`select cnpj_grupo_id from maquininhas where nome = 'Pague Forjada' and grupo_id = ${b.grupoId}`)
+    assert.equal(m.cnpj_grupo_id, await cnpjIdDoGrupo(tx, b.grupoId))
   })
 })

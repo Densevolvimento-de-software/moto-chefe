@@ -109,16 +109,16 @@ test('titular com outro CNPJ grava com aviso; sem documento, sem aviso', async (
 })
 
 test('a tela leva só se há credencial, os 3 últimos dígitos da conta e o aviso, nunca o documento', () => {
-  assert.deepEqual(credencialMpParaTela('123454820482', '11222333000181', CNPJ), { mpConectado: true, mpFinal: '482', mpOutroCnpj: false })
-  assert.deepEqual(credencialMpParaTela(null, null, CNPJ), { mpConectado: false, mpFinal: null, mpOutroCnpj: false })
+  assert.deepEqual(credencialMpParaTela('123454820482', '11222333000181', [CNPJ]), { mpConectado: true, mpFinal: '482', mpOutroCnpj: false })
+  assert.deepEqual(credencialMpParaTela(null, null, [CNPJ]), { mpConectado: false, mpFinal: null, mpOutroCnpj: false })
 })
 
 // Decisão do Luis (#51): o aviso fica no diálogo, comparado na hora com o CNPJ do grupo; só o booleano vai à tela.
 test('aviso de CNPJ: titular de outro CNPJ = true; sem documento ou mesmo CNPJ (com ou sem máscara) = false', () => {
-  assert.equal(credencialMpParaTela('4820482', '99888777000100', CNPJ).mpOutroCnpj, true)
-  assert.equal(credencialMpParaTela('4820482', '11222333000181', '11222333000181').mpOutroCnpj, false)
-  assert.equal(credencialMpParaTela('4820482', null, CNPJ).mpOutroCnpj, false)
-  assert.equal(JSON.stringify(credencialMpParaTela('4820482', '99888777000100', CNPJ)).includes('99888777000100'), false)
+  assert.equal(credencialMpParaTela('4820482', '99888777000100', [CNPJ]).mpOutroCnpj, true)
+  assert.equal(credencialMpParaTela('4820482', '11222333000181', ['11222333000181']).mpOutroCnpj, false)
+  assert.equal(credencialMpParaTela('4820482', null, [CNPJ]).mpOutroCnpj, false)
+  assert.equal(JSON.stringify(credencialMpParaTela('4820482', '99888777000100', [CNPJ])).includes('99888777000100'), false)
 })
 
 // #126: nem o log nem a resposta levam o token ou pedaço dele (8 caracteres seguidos), nos erros do /users/me e da
@@ -141,4 +141,12 @@ test('nenhum console nem resposta recebe o token ou pedaço dele, com o erro tra
 test('ehRecusaDoMp reconhece toda recusa do Mercado Pago e não o aviso de CNPJ nem frase de outro campo', () => {
   for (const [chave, frase] of Object.entries(FRASES_MP)) assert.equal(ehRecusaDoMp(frase), chave !== 'outroCnpj', chave)
   assert.equal(ehRecusaDoMp('Nome obrigatório'), false)
+})
+
+// #633: o grupo pode ter 2 CNPJs; o titular de qualquer um deles não avisa, só o de fora.
+test('aviso de CNPJ compara com todos os CNPJs do grupo: titular de qualquer um deles não avisa (#633)', () => {
+  const doGrupo = [CNPJ, '99.888.777/0001-00']
+  assert.equal(credencialMpParaTela('4820482', '99888777000100', doGrupo).mpOutroCnpj, false)
+  assert.equal(credencialMpParaTela('4820482', '11222333000181', doGrupo).mpOutroCnpj, false)
+  assert.equal(credencialMpParaTela('4820482', '55444333000100', doGrupo).mpOutroCnpj, true)
 })

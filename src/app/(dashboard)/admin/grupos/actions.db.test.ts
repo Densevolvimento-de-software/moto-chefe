@@ -576,3 +576,26 @@ test('pedido forjado: admin_geral da Conta A com grupo, conta e linha de CNPJ da
   assert.deepEqual(await fotoDoGrupo(b.grupoId), antesB)
   assert.deepEqual(await execRows(sql`select razao_social from cnpjs_grupo where grupo_id = ${a.grupoId}`), [{ razao_social: 'EMPRESA DA A' }])
 })
+
+// #633: o titular é o 2º CNPJ do grupo, e não o 1º: a lista não avisa. Antes, comparava com grupos.cnpj.
+test('lista de grupos: titular do 2º CNPJ do grupo não avisa (#633)', async () => {
+  const a = await conta('A')
+  comoAdmin(a)
+  const cnpjB = cnpjDeTeste()
+  const { token } = tokenDeConta({ documento: cnpjB })
+  const r = await editar(a.grupoId, { mpToken: token })
+  assert.equal(r.ok && r.dados.aviso, FRASES_MP.outroCnpj)
+  // O 2º CNPJ entra depois, sem update em grupos: o espelho da 0227 regravaria as linhas.
+  await execRows(sql`insert into cnpjs_grupo (grupo_id, cnpj) values (${a.grupoId}, ${cnpjB})`)
+  assert.equal((await acoes.listarGruposAction()).find(g => g.id === a.grupoId)!.mpOutroCnpj, false)
+})
+
+test('titular de CNPJ de outra Conta avisa na lista de grupos (#633)', async () => {
+  const a = await conta('A')
+  const b = await conta('B')
+  comoAdmin(a)
+  const { token } = tokenDeConta({ documento: (await dadosDoGrupo(b.grupoId)).cnpj })
+  const r = await editar(a.grupoId, { mpToken: token })
+  assert.equal(r.ok && r.dados.aviso, FRASES_MP.outroCnpj)
+  assert.equal((await acoes.listarGruposAction()).find(g => g.id === a.grupoId)!.mpOutroCnpj, true)
+})
