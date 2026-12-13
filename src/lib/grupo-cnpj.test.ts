@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { cnpjTem14Digitos, ehCnpjEmOutroGrupo, escolherCnpjDoGrupo, grupoTemVariosCnpjs, somenteDigitos, unicoOuNada } from './grupo-cnpj'
+import { cnpjTem14Digitos, ehCnpjEmOutroGrupo, escolherCnpjDoGrupo, escolherCnpjPeloTitular, grupoTemVariosCnpjs, somenteDigitos, unicoOuNada } from './grupo-cnpj'
 
 // Grupo com 2 ou mais CNPJs pede o CNPJ comprador na Entrada e na tela; com 0 ou 1 não pede.
 test('grupo tem vários CNPJs só a partir de 2', () => {
@@ -62,4 +62,21 @@ test('outro índice, outro código ou erro sem causa não são CNPJ em outro gru
   assert.equal(ehCnpjEmOutroGrupo({ cause: { code: '23514', constraint: 'cnpjs_grupo_cnpj_unico' } }), false)
   assert.equal(ehCnpjEmOutroGrupo(new Error('cnpjs_grupo_cnpj_unico')), false)
   assert.equal(ehCnpjEmOutroGrupo(null), false)
+})
+
+// O titular do Mercado Pago escolhe o CNPJ da linha num grupo de 2 ou mais CNPJs; com 1, o único vale, titular ou não.
+test('escolha pelo titular: sem CNPJ não escolhe; com 1, o único vale com titular de fora ou sem titular', () => {
+  const um = [{ id: 'cg-1', cnpj: '11222333000181' }]
+  assert.deepEqual(escolherCnpjPeloTitular([], '11222333000181'), { ok: false, motivo: 'nenhum' })
+  assert.deepEqual(escolherCnpjPeloTitular(um, '99888777000166'), { ok: true, cnpj: um[0] })
+  assert.deepEqual(escolherCnpjPeloTitular(um, null), { ok: true, cnpj: um[0] })
+})
+
+test('escolha pelo titular: com 2 ou mais, o de dígitos iguais ao titular (com ou sem máscara); titular de fora ou nulo não escolhe', () => {
+  const dois = [{ id: 'cg-a', cnpj: '11.222.333/0001-81' }, { id: 'cg-b', cnpj: '44555666000177' }]
+  assert.deepEqual(escolherCnpjPeloTitular(dois, '44555666000177'), { ok: true, cnpj: dois[1] })
+  assert.deepEqual(escolherCnpjPeloTitular(dois, '44.555.666/0001-77'), { ok: true, cnpj: dois[1] })
+  assert.deepEqual(escolherCnpjPeloTitular(dois, '11222333000181'), { ok: true, cnpj: dois[0] })
+  assert.deepEqual(escolherCnpjPeloTitular(dois, '99888777000166'), { ok: false, motivo: 'fora' })
+  assert.deepEqual(escolherCnpjPeloTitular(dois, null), { ok: false, motivo: 'fora' })
 })

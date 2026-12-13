@@ -23,7 +23,15 @@ export async function maquininhasDaLoja(exec: Executor, lojaId: string): Promise
 }
 
 export async function maquininhasDoGrupo(exec: Executor, grupoId: string): Promise<Maquininha[]> {
-  return exec.select({ operadora: maquininhas.operadora, nome: maquininhas.nome }).from(maquininhas)
+  return (await maquininhasDoGrupoComCnpj(exec, grupoId)).map(({ operadora, nome }) => ({ operadora, nome }))
+}
+
+/** Maquininha com o id e o CNPJ dela, para o relatório gravar a linha no CNPJ da maquininha (#633). */
+export type MaquininhaDoGrupo = Maquininha & { id: string; cnpjGrupoId: string | null }
+
+export async function maquininhasDoGrupoComCnpj(exec: Executor, grupoId: string): Promise<MaquininhaDoGrupo[]> {
+  return exec.select({ id: maquininhas.id, operadora: maquininhas.operadora, nome: maquininhas.nome, cnpjGrupoId: maquininhas.cnpjGrupoId })
+    .from(maquininhas)
     .where(and(eq(maquininhas.grupoId, grupoId), eq(maquininhas.ativo, true)))
     .orderBy(asc(maquininhas.nome))
 }
