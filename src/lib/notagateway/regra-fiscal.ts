@@ -115,7 +115,7 @@ export async function salvarRegraFiscal(
     .returning({ grupoId: regrasFiscaisSaida.grupoId })
   if (!gravada.length) return { ok: false, erro: FRASE_REGRA_JA_TEM_OUTRO_CNPJ }
 
-  // Depois de gravar: a NG lenta, fora ou sem credencial não segura nem derruba a regra.
+  // Depois de gravar: a NG lenta só atrasa a resposta; fora, com erro ou sem credencial, a regra fica gravada e volta sem aviso.
   let aviso: string | null = null
   try {
     const cfg = await configNotaGatewayDoCnpj(alvo.id, exec)
