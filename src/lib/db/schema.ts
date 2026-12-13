@@ -1290,6 +1290,7 @@ export const openFinanceContasDespesa = pgTable('open_finance_contas_despesa', {
 // índices parciais. Cada flag legado (conta que já está em dois grupos hoje) sai só da trava da sua; a checagem de código cobre o resto.
 export const openFinanceContas = pgTable('open_finance_contas', {
   id:               uuid('id').primaryKey().defaultRandom(),
+  // Conta da Rede, como em grupos. O id da conta no mcp.ai é contaMcpai (texto), não este.
   contaId:          uuid('conta_id').notNull().references(() => contas.id),
   grupoId:          uuid('grupo_id').notNull(),
   contaMcpai:       text('conta_mcpai').notNull(),

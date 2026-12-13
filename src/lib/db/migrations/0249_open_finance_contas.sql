@@ -13,6 +13,7 @@ alter table grupos add constraint grupos_id_conta_id_key unique (id, conta_id);
 -- porque as contas são do grupo, como o PIX e as despesas dele.
 create table open_finance_contas (
   id                 uuid primary key default gen_random_uuid(),
+  -- Conta da Rede, como em grupos. O id da conta no mcp.ai é conta_mcpai (texto), não este.
   conta_id           uuid not null references contas(id),
   grupo_id           uuid not null,
   conta_mcpai        text not null,
