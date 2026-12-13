@@ -870,3 +870,31 @@ test('2 CNPJs, planilha: lista só de XML tira o erro, e a lista mista de volta 
   assert.ok(erroDoCnpj(), 'um novo Registrar sem escolha mostra o erro de novo')
   assert.equal(enviados.length, 0)
 })
+
+// Nota com peças e nenhuma moto: sem <det> de moto e sem infCpl.
+const notaSoDePecas = (nNF: string) => `<?xml version="1.0"?><nfeProc><NFe><infNFe Id="NFe${nNF.padStart(44, '0')}"><ide><nNF>${nNF}</nNF></ide>` +
+  `<emit><CNPJ>00000000000191</CNPJ><xNome>Fabrica Teste</xNome></emit>${detPeca}</infNFe></NFe></nfeProc>`
+
+async function carregarNotaSoDePecas(nNF: string) {
+  await enviarArquivos('input[accept=".xml"]', [new dom.window.File([notaSoDePecas(nNF)], 'nota.xml', { type: 'text/xml' })])
+  await esperar(() => botao('Registrar entrada')?.textContent?.trim() === 'Registrar entrada (0 motos e 1 peça)')
+}
+
+test('2 CNPJs, lista vazia e nota só com peças: o aviso de XML fica no lugar do campo', async () => {
+  await montar([], DOIS_CNPJS)
+  await escolherLoja()
+  await carregarNotaSoDePecas('777')
+  assert.ok(!campoDoCnpj(), 'sem campo: a nota de peças não tem moto para escolher')
+  assert.ok(textoDaTela().includes(NOTA_CNPJ_XML), 'o aviso aparece no lugar do campo')
+})
+
+test('2 CNPJs, nota só com peças: o registro não leva o comprador escolhido antes do aviso', async () => {
+  await montar([], DOIS_CNPJS)
+  await escolherLoja()
+  await preencher(campoDoCnpj(), 'cn2')
+  await carregarNotaSoDePecas('777')
+  await clicar(botao('Registrar entrada'))
+  await esperar(() => enviados.length === 1)
+  assert.equal(enviados[0].action, 'nota')
+  assert.equal('cnpjComprador' in enviados[0].dados, false)
+})

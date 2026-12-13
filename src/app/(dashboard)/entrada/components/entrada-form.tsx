@@ -58,9 +58,6 @@ export function EntradaForm({ modelos, lojas, cnpjs, apelidos = [] }: { modelos:
   // Moto de planilha ou manual no envio: aí o comprador é obrigatório (mesma função do servidor).
   const temMotoDePlanilha = temMotoSemXml(linhasPlanilha.map(moto => ({ moto })))
   const exigeCnpjComprador = pedeCnpjComprador && temMotoDePlanilha
-  // Só XML: o comprador é o destinatário de cada nota, então o campo some e o aviso entra no lugar.
-  const campoPlanilhaVisivel = pedeCnpjComprador && (linhasPlanilha.length === 0 || temMotoDePlanilha)
-  const avisoXmlPlanilha = pedeCnpjComprador && linhasPlanilha.length > 0 && !temMotoDePlanilha
   // Some quando a escolha é feita ou a lista deixa de pedir o comprador; volta só com novo Registrar.
   const erroCnpjComprador = tentouSemCnpjComprador && !cnpjComprador && (modo === 'manual' ? pedeCnpjComprador : exigeCnpjComprador)
 
@@ -73,6 +70,9 @@ export function EntradaForm({ modelos, lojas, cnpjs, apelidos = [] }: { modelos:
   const [conferencia, setConferencia] = useState<Conferencia | null>(null)
   const [linhasPecas, setLinhasPecas] = useState<LinhaConferencia[]>([])
   const [lancarRepetida, setLancarRepetida] = useState(false)
+  // Só XML, ou nota de peças sem moto: não há moto de planilha para o comprador, então o campo some e o aviso entra no lugar.
+  const campoPlanilhaVisivel = pedeCnpjComprador && (temMotoDePlanilha || (linhasPlanilha.length === 0 && !notaPecas))
+  const avisoXmlPlanilha = pedeCnpjComprador && !campoPlanilhaVisivel && (linhasPlanilha.length > 0 || !!notaPecas)
 
   useEffect(() => {
     if (!notaPecas || !lojaId) { setConferencia(null); return }
