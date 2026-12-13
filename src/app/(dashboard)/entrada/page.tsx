@@ -1,6 +1,6 @@
 import { getUsuarioLogado } from '@/lib/auth'
 import { acessaModulo } from '@/lib/navegacao'
-import { listarLojasDoGrupoAtivo, contaDoGrupoAtivo } from '@/lib/grupo'
+import { listarLojasDoGrupoAtivo, contaDoGrupoAtivo, cnpjsDoGrupo, grupoAtivoDaRequisicao } from '@/lib/grupo'
 import { apelidosDosModelos, listarApelidosDaConta, listarModelosDaConta } from '@/lib/modelos-da-conta'
 import { redirect } from 'next/navigation'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -16,12 +16,16 @@ export default async function EntradaPage() {
   const lojasOpts = await listarLojasDoGrupoAtivo(usuario)
 
   const conta = await contaDoGrupoAtivo(usuario)
-  const [modelosCadastrados, apelidos] = await Promise.all([
+  // Cache da requisição: o mesmo objeto que contaDoGrupoAtivo acabou de ler, sem consulta nova.
+  const grupo = await grupoAtivoDaRequisicao(usuario)
+  const [modelosCadastrados, apelidos, cnpjsDoGrupoAtivo] = await Promise.all([
     // Só as marcas da Conta: modelo da nota de marca escondida aparece como não cadastrado.
     listarModelosDaConta(conta),
     // Apelidos que as notas usam ("DRIFT" para DRIFT CAR). Ligam o chassi do
     // infCpl ao item da nota na hora de ler a ficha fiscal.
     listarApelidosDaConta(conta),
+    // Todos os CNPJs do grupo, sem filtro de ativo: a tela decide pela mesma lista que o servidor (#630).
+    cnpjsDoGrupo(conta, grupo.id),
   ])
 
   const apelidosVisiveis = apelidosDosModelos(apelidos, modelosCadastrados)
@@ -41,7 +45,12 @@ export default async function EntradaPage() {
         </TabsList>
         {/* keepMounted: trocar de aba não zera o que está digitado em Registrar. */}
         <TabsContent value="registrar" keepMounted>
-          <EntradaForm modelos={modelosOpts} lojas={lojasOpts} apelidos={apelidosVisiveis} />
+          <EntradaForm
+            modelos={modelosOpts}
+            lojas={lojasOpts}
+            cnpjs={cnpjsDoGrupoAtivo.map(({ id, cnpj, razaoSocial }) => ({ id, cnpj, razaoSocial }))}
+            apelidos={apelidosVisiveis}
+          />
         </TabsContent>
         <TabsContent value="importacoes">
           <ImportacoesTab

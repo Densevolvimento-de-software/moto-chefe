@@ -26,9 +26,11 @@ type Modelo = {
   marca: string
 }
 type Loja = { id: string; nome: string }
+// CNPJ do grupo ativo, id de cnpjs_grupo: é o que a escolha do comprador manda ao servidor.
+type CnpjComprador = { id: string; cnpj: string; razaoSocial: string | null }
 type MotoLinha = { chassi: string; cor: string; motor: string }
 
-export function EntradaForm({ modelos, lojas, apelidos = [] }: { modelos: Modelo[]; lojas: Loja[]; apelidos?: NomeDeModelo[] }) {
+export function EntradaForm({ modelos, lojas, cnpjs, apelidos = [] }: { modelos: Modelo[]; lojas: Loja[]; cnpjs: CnpjComprador[]; apelidos?: NomeDeModelo[] }) {
   const [modo, setModo] = useState<'manual' | 'planilha'>('planilha')
 
   const [notaFiscal, setNotaFiscal] = useState('')

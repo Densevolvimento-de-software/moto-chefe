@@ -8,7 +8,7 @@ const { dom, desmontar } = montarDom()
 after(desmontar)
 
 // O que cada "Registrar entrada" mandou ao servidor, e por qual action.
-type Envio = { lojaId: string; motos: { chassi: string; modeloId: string }[]; fiscais?: { chassi: string; emitente: { nfNumero: string } }[]; statusNaEntrada?: string }
+type Envio = { lojaId: string; motos: { chassi: string; modeloId: string }[]; fiscais?: { chassi: string; emitente: { nfNumero: string } }[]; statusNaEntrada?: string; cnpjComprador?: string }
 const enviados: { action: 'lote' | 'nota' | 'manual'; dados: Envio }[] = []
 let respostaDoEnvio: { success?: string; error?: string } = { success: 'ok' }
 // Segura a resposta para o teste olhar a tela enquanto o registro está sendo enviado.
@@ -56,6 +56,11 @@ const modelos = [
   { id: 'm-giga', modelo: 'GIGA', marca: 'MotoChefe' },
 ]
 
+// CNPJs do grupo inventados (dígitos sem dono real).
+type CnpjDoTeste = { id: string; cnpj: string; razaoSocial: string | null }
+const UM_CNPJ: CnpjDoTeste[] = [{ id: 'cn1', cnpj: '11222333000181', razaoSocial: 'Exemplo Motos Centro Ltda' }]
+const DOIS_CNPJS: CnpjDoTeste[] = [...UM_CNPJ, { id: 'cn2', cnpj: '44555666000177', razaoSocial: null }]
+
 // NF-e mínima: motos nas Informações Complementares, um <det> de moto (NCM 8711) e, se pedido,
 // um de peça. Chassis e números são fictícios.
 const detMoto = (qtd: number) => `<det nItem="1"><prod><cProd>GIGA</cProd><xProd>GIGA MOTO CHEFE</xProd><NCM>87116000</NCM><CFOP>5405</CFOP><uCom>UN</uCom><qCom>${qtd}.0000</qCom><vUnCom>6400.00</vUnCom><vProd>6400.00</vProd></prod><imposto><ICMS><ICMS60><orig>4</orig><CST>60</CST></ICMS60></ICMS></imposto></det>`
@@ -80,7 +85,7 @@ async function esperar(condicao: () => boolean) {
   assert.ok(condicao(), 'a tela não chegou ao estado esperado')
 }
 
-async function montar(apelidos: { nome: string; canonico: string }[] = []) {
+async function montar(apelidos: { nome: string; canonico: string }[] = [], cnpjs: CnpjDoTeste[] = []) {
   const React = (await import('react')).default
   const { act } = await import('react')
   const { createRoot } = await import('react-dom/client')
@@ -90,7 +95,7 @@ async function montar(apelidos: { nome: string; canonico: string }[] = []) {
   const raiz = createRoot(container)
   raizes.push(raiz)
   await act(async () => {
-    raiz.render(React.createElement(EntradaForm, { modelos, lojas: [{ id: 'l1', nome: 'Loja Centro' }], apelidos }))
+    raiz.render(React.createElement(EntradaForm, { modelos, lojas: [{ id: 'l1', nome: 'Loja Centro' }], cnpjs, apelidos }))
   })
 }
 
@@ -578,4 +583,38 @@ test('erro no registro mantém Em transporte; depois de gravar, o campo volta pa
   await esperar(() => enviados.length === 2)
   await esperar(() => !!opcaoDoStatus(SIM)?.checked)
   assert.equal(avisoEmTransporte(), undefined)
+})
+
+// Campo "CNPJ comprador": o select que a label de mesmo rótulo aponta.
+const campoDoCnpj = () => {
+  const rotulo = [...document.querySelectorAll('label')].find(l => l.textContent?.trim() === 'CNPJ comprador *')
+  return rotulo ? document.getElementById(rotulo.htmlFor) as HTMLSelectElement | null : null
+}
+
+test('grupo de 1 CNPJ: a planilha vinda do XML não mostra o campo nem o aviso, e o registro não leva o comprador', async () => {
+  await montar([], UM_CNPJ)
+  await carregarXml(notaXml('555', ['TESTE0000GG000010']), 1)
+  assert.equal(campoDoCnpj(), null)
+  assert.doesNotMatch(textoDaTela(), /No XML, o comprador/)
+  await escolherLoja()
+  await clicar(botao('Registrar entrada'))
+  await esperar(() => enviados.length === 1)
+  assert.equal(enviados[0].action, 'lote')
+  assert.equal('cnpjComprador' in enviados[0].dados, false)
+})
+
+test('grupo de 1 CNPJ: a entrada manual não mostra o campo e o registro não leva o comprador', async () => {
+  await montar([], UM_CNPJ)
+  await clicar(botao('Entrada Manual'))
+  assert.equal(campoDoCnpj(), null)
+  const campo = (seletor: string) => document.querySelector<HTMLInputElement>(seletor)
+  await preencher(campo('input[placeholder="Ex: 12345"]'), '1010')
+  await escolherLoja()
+  await preencher(selectDoModelo(), 'm-giga')
+  await preencher(campo('input[placeholder="0,00"]'), '640000')
+  await preencher(campo('input[placeholder="Chassi"]'), 'MAN0001')
+  await clicar(botao('Registrar entrada'))
+  await esperar(() => enviados.length === 1)
+  assert.equal(enviados[0].action, 'manual')
+  assert.equal('cnpjComprador' in enviados[0].dados, false)
 })
