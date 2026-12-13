@@ -314,6 +314,15 @@ export async function cnpjsDoGrupo(contaId: string, grupoId: string, exec: Leito
     .where(and(eq(grupos.id, grupoId), eq(grupos.contaId, contaId)))
 }
 
+// Todos os CNPJs da Conta, de todos os grupos e sem filtro de ativo: a lista que confere o titular do A1 (#628).
+export async function cnpjsDaConta(contaId: string, exec: Leitor = db) {
+  if (!ehUuid(contaId)) return []
+  return exec.select({ id: cnpjsGrupo.id, cnpj: cnpjsGrupo.cnpj })
+    .from(cnpjsGrupo)
+    .innerJoin(grupos, eq(grupos.id, cnpjsGrupo.grupoId))
+    .where(eq(grupos.contaId, contaId))
+}
+
 // O CNPJ que o pedido escolheu, ou o único do grupo (a regra está em grupo-cnpj.ts).
 export async function cnpjDoGrupoEscolhido(contaId: string, grupoId: string, cnpjGrupoId: string | undefined, exec: Leitor = db) {
   return escolherCnpjDoGrupo(await cnpjsDoGrupo(contaId, grupoId, exec), cnpjGrupoId)

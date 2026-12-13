@@ -1,16 +1,18 @@
-import { eq } from 'drizzle-orm'
 import { db } from '@/lib/db'
-import { grupos } from '@/lib/db/schema'
+import { cnpjsDaConta } from '@/lib/grupo'
 import { certificateMatchesGroup } from '@/lib/certificado-grupo'
+import { somenteDigitos } from '@/lib/grupo-cnpj'
 
 type Executor = Pick<typeof db, 'select'>
 
-export async function certificateIsAllowedForGroup(
+export async function certificateIsAllowedForCnpj(
   certificateCnpj: string,
-  group: { id: string; cnpj: string; contaId: string },
+  cnpjAlvo: string,
+  contaId: string,
   exec: Executor = db,
 ): Promise<boolean> {
-  const accountGroups = await exec.select({ id: grupos.id, cnpj: grupos.cnpj }).from(grupos).where(eq(grupos.contaId, group.contaId))
-  if (!accountGroups.some(candidate => candidate.id === group.id)) return false
-  return certificateMatchesGroup(certificateCnpj, group.cnpj, accountGroups.map(candidate => candidate.cnpj))
+  const contaCnpjs = (await cnpjsDaConta(contaId, exec)).map(c => c.cnpj)
+  // Sem esta guarda, um alvo de outra Conta com a raiz de um CNPJ desta Conta passaria.
+  if (!contaCnpjs.some(cnpj => somenteDigitos(cnpj) === somenteDigitos(cnpjAlvo))) return false
+  return certificateMatchesGroup(certificateCnpj, cnpjAlvo, contaCnpjs)
 }

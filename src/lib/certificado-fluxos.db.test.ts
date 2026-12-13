@@ -1,8 +1,8 @@
 import { after, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { eq, inArray } from 'drizzle-orm'
-import { cnpjDeTeste, semearContaBase, semearGrupo, semearUsuario, semearAdesao } from '@/test/semear-conta'
+import { eq, inArray, sql } from 'drizzle-orm'
+import { cnpjDeTeste, cnpjIdDoGrupo, idDoInsert, semearContaBase, semearGrupo, semearUsuario, semearAdesao } from '@/test/semear-conta'
 import { createTestPfx } from '@/test/certificado-pfx'
 import { adesoesMova, certificadosDigitais, grupos, usuarios } from '@/lib/db/schema'
 
@@ -23,8 +23,12 @@ let apply: typeof import('@/app/(dashboard)/admin/adesoes/actions')['aplicarCert
 let encrypt: typeof import('@/lib/cripto')['cifrar']
 let decrypt: typeof import('@/lib/cripto')['decifrar']
 let save: typeof import('@/lib/sefaz/certificado')['salvarCertificado']
+let certificadoPodeParaCnpj: typeof import('@/lib/certificado-conta')['certificateIsAllowedForCnpj']
+let faltas: typeof import('@/lib/notagateway/grupo-emissor')['faltasParaEmitir']
 before(async () => {
   ;({ db } = await import('@/lib/db'))
+  ;({ faltasParaEmitir: faltas } = await import('@/lib/notagateway/grupo-emissor'))
+  ;({ certificateIsAllowedForCnpj: certificadoPodeParaCnpj } = await import('@/lib/certificado-conta'))
   ;({ enviarCertificado: upload } = await import('@/app/(dashboard)/admin/certificados/actions'))
   ;({ aplicarCertificadoAction: apply } = await import('@/app/(dashboard)/admin/adesoes/actions'))
   ;({ cifrar: encrypt, decifrar: decrypt } = await import('@/lib/cripto'))
@@ -54,16 +58,17 @@ async function fixture(kind: 'same' | 'other' | 'absent' | 'different' | 'equal'
   const pfx = createTestPfx(parentCnpj)
   const enrollmentId = await semearAdesao(db, target, { versao: 2 })
   await db.update(adesoesMova).set({ certArquivo: encrypt(pfx), certSenha: encrypt('senha-a1') }).where(eq(adesoesMova.id, enrollmentId))
-  if (parent) await save(parent.grupoId, createTestPfx(parentCnpj), 'senha-a1', 'MG')
-  await save(target.grupoId, createTestPfx(branchCnpj), 'senha-a1', 'MG')
-  await save(foreign.grupoId, createTestPfx(kind === 'other' ? '88888888000191' : cnpjDaOutra), 'senha-a1', 'MG')
+  if (parent) await save(parent.grupoId, await cnpjIdDoGrupo(db, parent.grupoId), createTestPfx(parentCnpj), 'senha-a1', 'MG')
+  await save(target.grupoId, await cnpjIdDoGrupo(db, target.grupoId), createTestPfx(branchCnpj), 'senha-a1', 'MG')
+  await save(foreign.grupoId, await cnpjIdDoGrupo(db, foreign.grupoId), createTestPfx(kind === 'other' ? '88888888000191' : cnpjDaOutra), 'senha-a1', 'MG')
   return { target, foreign, parent, parentCnpj, branchCnpj, pfx, enrollmentId }
 }
-function form(pfx: Buffer, password = 'senha-a1', uf = 'MG') {
+function form(pfx: Buffer, password = 'senha-a1', uf = 'MG', cnpjGrupoId?: string) {
   const data = new FormData()
   data.set('arquivo', new File([new Uint8Array(pfx)], 'teste.pfx'))
   data.set('senha', password)
   data.set('uf', uf)
+  if (cnpjGrupoId) data.set('cnpjGrupoId', cnpjGrupoId)
   return data
 }
 const certificates = (ids: string[]) => db.select().from(certificadosDigitais).where(inArray(certificadosDigitais.grupoId, ids)).orderBy(certificadosDigitais.grupoId)
@@ -135,4 +140,78 @@ test('senha, arquivo e UF inválidos não substituem certificado', async () => {
     assert.equal(result.ok, false)
     assert.deepEqual(await certificates([f.target.grupoId]), previous)
   }
+})
+
+test('certificado do CNPJ da Conta A não serve a um alvo de outra Conta com a mesma raiz', async () => {
+  const raiz = cnpjDeTeste().slice(0, 8)
+  const contaA = await semearContaBase(db, { prefixo: 'CERT819', nome: `guarda-a-${runId}`, cnpj: `${raiz}000195` })
+  const contaB = await semearContaBase(db, { prefixo: 'CERT819', nome: `guarda-b-${runId}`, cnpj: `${raiz}000276` })
+  assert.equal(await certificadoPodeParaCnpj(`${raiz}000195`, `${raiz}000195`, contaA.contaId), true)
+  assert.equal(await certificadoPodeParaCnpj(`${raiz}000195`, `${raiz}000276`, contaA.contaId), false)
+})
+
+/** Grupo de 2 CNPJs com a mesma raiz: o 1º é o do cadastro; o 2º entra direto, porque semearSegundoCnpj sorteia a raiz. */
+async function grupoDeDoisCnpjs() {
+  const raiz = cnpjDeTeste().slice(0, 8)
+  const cnpjA = `${raiz}000195`
+  const cnpjB = `${raiz}000276`
+  const base = await semearContaBase(db, { prefixo: 'CERT819', nome: `dois-${runId}-${++sequence}`, cnpj: cnpjA })
+  const idA = await cnpjIdDoGrupo(db, base.grupoId)
+  const idB = await idDoInsert(db, sql`insert into cnpjs_grupo (grupo_id, cnpj) values (${base.grupoId}, ${cnpjB}) returning id`)
+  const userId = await semearUsuario(db, base, { papel: 'admin_geral' })
+  ;[session] = await db.select().from(usuarios).where(eq(usuarios.id, userId))
+  activeGroup = base.grupoId
+  return { base, cnpjA, cnpjB, idA, idB }
+}
+
+test('upload: A1 do CNPJ A serve ao CNPJ B do mesmo grupo: aceito, a linha grava o CNPJ B, e só o CNPJ B deixa de ter a falta do A1', async () => {
+  const g = await grupoDeDoisCnpjs()
+  assert.deepEqual(await upload(form(createTestPfx(g.cnpjA), 'senha-a1', 'MG', g.idB)), { ok: true, titular: 'EMPRESA TESTE' })
+  const [linha] = await certificates([g.base.grupoId])
+  assert.equal(linha.cnpjGrupoId, g.idB)
+  assert.deepEqual(await faltas(g.base.grupoId, g.idB), ['sem empresa na Nota Gateway', 'sem regra fiscal'])
+  assert.deepEqual(await faltas(g.base.grupoId, g.idA), ['sem certificado A1 válido', 'sem empresa na Nota Gateway', 'sem regra fiscal'])
+})
+
+test('upload: A1 do CNPJ B, titular de outro CNPJ da Conta, serve ao CNPJ A com a mesma raiz: aceito, e a linha grava o CNPJ A', async () => {
+  const g = await grupoDeDoisCnpjs()
+  assert.deepEqual(await upload(form(createTestPfx(g.cnpjB), 'senha-a1', 'MG', g.idA)), { ok: true, titular: 'EMPRESA TESTE' })
+  const [linha] = await certificates([g.base.grupoId])
+  assert.equal(linha.cnpjGrupoId, g.idA)
+})
+
+test('upload: A1 de outro CNPJ não troca o A1 que o grupo já tem: recusa, e a linha fica como estava', async () => {
+  const g = await grupoDeDoisCnpjs()
+  assert.deepEqual(await upload(form(createTestPfx(g.cnpjA), 'senha-a1', 'MG', g.idA)), { ok: true, titular: 'EMPRESA TESTE' })
+  const [antes] = await certificates([g.base.grupoId])
+  assert.deepEqual(await upload(form(createTestPfx(g.cnpjB), 'senha-a1', 'MG', g.idB)),
+    { ok: false, erro: 'Este grupo já tem o certificado A1 de outro CNPJ. Por enquanto, cada grupo guarda só um.' })
+  const [depois] = await certificates([g.base.grupoId])
+  assert.deepEqual(
+    { cnpj: depois.cnpj, titular: depois.titular, validoAte: depois.validoAte, cnpjGrupoId: depois.cnpjGrupoId, arquivo: depois.arquivo },
+    { cnpj: antes.cnpj, titular: antes.titular, validoAte: antes.validoAte, cnpjGrupoId: antes.cnpjGrupoId, arquivo: antes.arquivo },
+  )
+})
+
+test('upload: grupo de 2 CNPJs sem CNPJ escolhido: recusa com a frase de escolha, e nada é gravado', async () => {
+  const g = await grupoDeDoisCnpjs()
+  assert.deepEqual(await upload(form(createTestPfx(g.cnpjA))),
+    { ok: false, erro: 'Este grupo tem mais de um CNPJ. Escolha o CNPJ do certificado A1.' })
+  assert.deepEqual(await certificates([g.base.grupoId]), [])
+})
+
+test('upload: CNPJ escolhido de outro grupo da Conta, de outra Conta ou inexistente recebe a mesma frase, e nada é gravado', async () => {
+  const g = await grupoDeDoisCnpjs()
+  const outroGrupo = await semearGrupo(db, g.base.contaId, { prefixo: 'CERT819', nome: `outro-${runId}-${sequence}`, cnpj: cnpjDeTeste() })
+  const idOutroGrupo = await cnpjIdDoGrupo(db, outroGrupo.grupoId)
+  const outraConta = await semearContaBase(db, { prefixo: 'CERT819', nome: `forjado-${runId}-${sequence}`, cnpj: cnpjDeTeste() })
+  const idOutraConta = await cnpjIdDoGrupo(db, outraConta.grupoId)
+  const ids = [g.base.grupoId, outroGrupo.grupoId, outraConta.grupoId]
+  const antes = await certificates(ids)
+  for (const cnpjGrupoId of [idOutroGrupo, idOutraConta, randomUUID()]) {
+    const data = form(createTestPfx(g.cnpjA), 'senha-a1', 'MG', cnpjGrupoId)
+    data.set('grupoId', outraConta.grupoId)
+    assert.deepEqual(await upload(data), { ok: false, erro: 'CNPJ não encontrado neste grupo.' })
+  }
+  assert.deepEqual(await certificates(ids), antes)
 })

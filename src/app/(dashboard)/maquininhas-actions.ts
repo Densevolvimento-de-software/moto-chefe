@@ -4,9 +4,8 @@ import { eq } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { demandas, motos } from '@/lib/db/schema'
 import { getUsuarioLogado } from '@/lib/auth'
-import { getGrupoAtivo } from '@/lib/grupo'
 import { podeAbrirRegistroDaLoja } from '@/lib/acesso-registro'
-import { maquininhasDaLoja, maquininhasDoGrupo, type Maquininha } from '@/lib/maquininhas'
+import { maquininhasDaLoja, type Maquininha } from '@/lib/maquininhas'
 
 export type RegistroComLoja = { loja: string } | { moto: string } | { demanda: string }
 
@@ -21,7 +20,7 @@ async function lojaDoRegistro(r: RegistroComLoja): Promise<string | null> {
 }
 
 /**
- * Maquininhas do grupo da loja do registro (#460). Registro que o usuário não vê ou que não
+ * Maquininhas do CNPJ da loja do registro (#460, #633). Registro que o usuário não vê ou que não
  * existe: lista vazia, sem diferença entre os dois.
  */
 export async function maquininhasDoRegistroAction(r: RegistroComLoja): Promise<Maquininha[]> {
@@ -29,11 +28,4 @@ export async function maquininhasDoRegistroAction(r: RegistroComLoja): Promise<M
   const lojaId = await lojaDoRegistro(r)
   if (!lojaId || !(await podeAbrirRegistroDaLoja(usuario, lojaId))) return []
   return maquininhasDaLoja(db, lojaId)
-}
-
-/** Maquininhas do grupo ativo da sessão, para a conciliação (#460). */
-export async function maquininhasDoGrupoAtivoAction(): Promise<Maquininha[]> {
-  const usuario = await getUsuarioLogado()
-  const grupo = await getGrupoAtivo(usuario)
-  return maquininhasDoGrupo(db, grupo.id)
 }

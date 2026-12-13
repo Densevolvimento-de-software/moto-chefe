@@ -148,7 +148,7 @@ export async function sincronizarSaidas(
   // Liberação gradual (ADR-0022) pelo grupo que a rota já resolveu: desligada, a linha por conta é ignorada e o sync fica como era.
   const chaveLigada = await liberadaParaGrupo('despesas_conta_outro_cnpj', grupo.id)
   const liberadas = linhasEmVigor(await contasLiberadasDespesa(grupo.id), chaveLigada)
-  const resultado = await buscarSaidasOpenFinance(desde, new Date(), grupo.cnpj, liberadas)
+  const resultado = await buscarSaidasOpenFinance(desde, new Date(), grupo, liberadas)
   medir('buscar_mcpai', tBusca)
   if (!resultado.ok) return { ok: false, erro: resultado.erro }
 

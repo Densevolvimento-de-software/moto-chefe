@@ -1,5 +1,5 @@
 import { agruparEmFaturas, type Fatura, type FaturaBruta, type LancamentoBruto } from './cartao-fatura'
-import { credencialMcpDoGrupo, credencialMcpPeloGrupoId, endpointMcpDoGrupo } from './mcpai-credencial'
+import { credencialMcpPeloGrupoId } from './mcpai-credencial'
 import { contaEntraNoPix } from './pix-contas-liberadas'
 import { FALHA_AO_ROTULAR, montarRotulos, type ContaDaChave, type RotuloConta } from './rotulos-contas-mcp'
 import { idsContasLiberadas, saidaEntraNaDespesa, type ContaLiberadaDespesa } from './despesa-contas-liberadas'
@@ -74,8 +74,8 @@ function parseSse(texto: string): RespostaMcp['json'] {
   return JSON.parse(linha.slice('data:'.length).trim())
 }
 
-// A URL vem de fora, resolvida uma vez por operação a partir do CNPJ do grupo
-// (`endpointMcpDoGrupo`, em mcpai-credencial.ts). Antes era lida da env aqui
+// A URL vem de fora, resolvida uma vez por operação a partir do id do grupo
+// (`credencialMcpPeloGrupoId`, em mcpai-credencial.ts). Antes era lida da env aqui
 // dentro: com uma conta do mcp.ai por empresa, deixar a origem da credencial
 // escondida no fundo do módulo faria toda chamada falar com a conta do primeiro
 // lojista, independentemente de qual grupo a tela está mostrando.
@@ -290,11 +290,11 @@ type ResultadoTransacoesBrutas =
 // por buscarSaidasOpenFinance (filtra débito), pra não bater duas vezes na
 // API do mcp.ai pra cada sincronização.
 // `idsDespesa`: contas de outro CNPJ liberadas por id em Despesas (#400); só valem na origem 'despesas'.
-async function listarTransacoesBrutas(dataInicio: Date, dataFim: Date, cnpjGrupo: string, origem: 'pix' | 'despesas', idsDespesa: string[] = []): Promise<ResultadoTransacoesBrutas> {
+async function listarTransacoesBrutas(dataInicio: Date, dataFim: Date, grupo: { id: string; cnpj: string }, origem: 'pix' | 'despesas', idsDespesa: string[] = []): Promise<ResultadoTransacoesBrutas> {
   const t0 = agora()
   logTempo({ origem, etapa: 'inicio' })
   try {
-    const { url, chavePropria, contasPixIds } = await credencialMcpDoGrupo(cnpjGrupo)
+    const { url, chavePropria, contasPixIds } = await credencialMcpPeloGrupoId(grupo.id)
     // Conta de outro CNPJ: ids do PIX (#236) ou, em Despesas, ids por conta (#400). Nos dois, só com chave própria.
     const liberacao = { chavePropria, ids: origem === 'pix' ? contasPixIds : idsDespesa }
     const tInit = agora()
@@ -328,7 +328,7 @@ async function listarTransacoesBrutas(dataInicio: Date, dataFim: Date, cnpjGrupo
     // Em Despesas o id liberado vale só como id da CONTA: sem `itemId`, a via da credencial do PIX (todas as
     // correntes da conexão) não se aplica.
     const contas = (contasPayload.results ?? [])
-      .map(c => ({ ...c, bank: nomeDaConta(c), doCnpjDoGrupo: mesmoCnpj(c.taxNumber, cnpjGrupo) }))
+      .map(c => ({ ...c, bank: nomeDaConta(c), doCnpjDoGrupo: mesmoCnpj(c.taxNumber, grupo.cnpj) }))
       .filter(c => c.subtype !== 'SAVINGS_ACCOUNT'
         && contaEntraNoPix({ id: c.id, itemId: origem === 'pix' ? c.item_id : undefined, subtype: c.subtype, doCnpjDoGrupo: c.doCnpjDoGrupo }, liberacao))
 
@@ -527,13 +527,13 @@ export function nomeDaConta(c: { bank?: string | null; marketingName?: string | 
   return c.bank || c.name || c.marketingName || 'Banco não informado'
 }
 
-export async function buscarPixRecebidos(dataInicio: Date, dataFim: Date, cnpjGrupo: string): Promise<ResultadoPix> {
-  const bruto = await listarTransacoesBrutas(dataInicio, dataFim, cnpjGrupo, 'pix')
+export async function buscarPixRecebidos(dataInicio: Date, dataFim: Date, grupo: { id: string; cnpj: string }): Promise<ResultadoPix> {
+  const bruto = await listarTransacoesBrutas(dataInicio, dataFim, grupo, 'pix')
   if (!bruto.ok) return bruto
 
   const transacoes = bruto.transacoes.flatMap(t => {
     const tipoOperacao = tipoDoCreditoConciliavel(t)
-    if (!tipoOperacao || !bancoEntraNoPix(t.banco, cnpjGrupo)) return []
+    if (!tipoOperacao || !bancoEntraNoPix(t.banco, grupo.cnpj)) return []
     return [{
       contaId: t.contaId,
       banco: t.banco,
@@ -547,7 +547,7 @@ export async function buscarPixRecebidos(dataInicio: Date, dataFim: Date, cnpjGr
   })
 
   // Só interessa a conta pulada que a PIX usaria: banco fora do filtro não muda o que ela mostra.
-  return { ok: true, transacoes, contasPuladas: bruto.contasPuladas.filter(b => bancoEntraNoPix(b, cnpjGrupo)) }
+  return { ok: true, transacoes, contasPuladas: bruto.contasPuladas.filter(b => bancoEntraNoPix(b, grupo.cnpj)) }
 }
 
 export type TransacaoSaida = {
@@ -565,8 +565,8 @@ type ResultadoSaidas =
   | { ok: true; transacoes: TransacaoSaida[]; contasPuladas: string[] }
   | { ok: false; erro: string }
 
-export async function buscarSaidasOpenFinance(dataInicio: Date, dataFim: Date, cnpjGrupo: string, liberadas: ContaLiberadaDespesa[]): Promise<ResultadoSaidas> {
-  const bruto = await listarTransacoesBrutas(dataInicio, dataFim, cnpjGrupo, 'despesas', idsContasLiberadas(liberadas))
+export async function buscarSaidasOpenFinance(dataInicio: Date, dataFim: Date, grupo: { id: string; cnpj: string }, liberadas: ContaLiberadaDespesa[]): Promise<ResultadoSaidas> {
+  const bruto = await listarTransacoesBrutas(dataInicio, dataFim, grupo, 'despesas', idsContasLiberadas(liberadas))
   if (!bruto.ok) return bruto
 
   const transacoes = bruto.transacoes
@@ -748,9 +748,9 @@ async function buscarLancamentosCartao(url: string, sessionId: string, accountId
  * Sem esse filtro a tela do Sul de Minas mostraria o cartão da BH, que foi
  * exatamente o que aconteceu com os saldos em 20/08/2026.
  */
-export async function buscarFaturasCartao(cnpjGrupo: string): Promise<ResultadoCartoes> {
+export async function buscarFaturasCartao(grupo: { id: string; cnpj: string }): Promise<ResultadoCartoes> {
   try {
-    const url = await endpointMcpDoGrupo(cnpjGrupo)
+    const { url } = await credencialMcpPeloGrupoId(grupo.id)
     const sessao = await abrirSessaoMcp(url)
     if (!sessao.ok) return sessao
     const sessionId = sessao.sessionId
@@ -773,7 +773,7 @@ export async function buscarFaturasCartao(cnpjGrupo: string): Promise<ResultadoC
     }> } | null
     if (!cartoesBrutos) return { ok: false, erro: 'Erro ao buscar os cartões no mcp.ai' }
 
-    const doGrupo = (cartoesBrutos.results ?? []).filter(c => mesmoCnpj(cnpjPorItem.get(c.item_id), cnpjGrupo))
+    const doGrupo = (cartoesBrutos.results ?? []).filter(c => mesmoCnpj(cnpjPorItem.get(c.item_id), grupo.cnpj))
 
     // Um cartão de cada vez, e NÃO em Promise.all.
     //
