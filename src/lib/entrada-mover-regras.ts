@@ -1,7 +1,8 @@
 /**
  * Moto que já existe na Conta e chega por NF de compra de outro CNPJ do mesmo dono (Cesar,
  * 08/12/2026; ADR-0026). Entra só se a cadeia fiscal fecha: a NF sai do CNPJ que tem a moto hoje
- * e vai para um CNPJ do grupo da loja de destino (o destinatário da nota). A venda vigente só passa se for a própria NF que chega:
+ * e vai para um CNPJ do grupo da loja de destino (o destinatário da nota). A venda vigente só passa
+ * se for a própria NF que chega:
  * a venda entre CNPJs do mesmo dono fica no histórico (decisão do Luis, 08/12).
  */
 import { soDigitosDoc } from '@/lib/documento'

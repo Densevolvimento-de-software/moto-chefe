@@ -232,7 +232,7 @@ async function planejarMovimentos(exec: Pick<typeof db, 'select'>, ctx: Contexto
       { numero: m.moto.notaFiscal.trim(), modeloId: m.moto.modeloId, emitenteCnpj, destinatarioCnpj },
       cnpjsDoDestino,
     )
-    // O novo CNPJ de entrada é o próprio destinatário da NF (#630, M10): a regra já garante que ele é do grupo.
+    // O novo CNPJ de entrada é o próprio destinatário da NF (#630): a regra já garante que ele é do grupo.
     const cnpjGrupoId = cnpjGrupoDoDestinatario(destinatarioCnpj, ctx.cnpjs)
     if (motivo || !cnpjGrupoId) {
       planejamento.recusas.set(m.chassi, `${m.chassi}: chassi já existe no sistema (${motivo ?? FRASE_NF_FORA_DO_GRUPO_DE_DESTINO})`)
@@ -252,8 +252,9 @@ async function planejarMovimentos(exec: Pick<typeof db, 'select'>, ctx: Contexto
 }
 
 /**
- * Move a moto para o CNPJ que a NF traz (o destinatário, do grupo da loja de destino). Passa por cima da regra de venda vigente que não volta ao
- * estoque (estado-moto.ts) só neste caso: quem chama já conferiu motivoParaMoverMoto, que deixa passar
+ * Move a moto para o CNPJ que a NF traz (o destinatário, do grupo da loja de destino). Passa por cima da
+ * regra de venda vigente que não volta ao estoque (estado-moto.ts) só neste caso: quem chama já conferiu
+ * motivoParaMoverMoto, que deixa passar
  * apenas a venda cuja NF de saída é a própria NF que chega. A venda fica no histórico; a moto volta com
  * o status da entrada, então a venda nova espera a montagem (caixa e em transporte não vendem).
  */
@@ -441,7 +442,7 @@ async function recusasPorChassiCadastrado(exec: Pick<typeof db, 'select'>, escop
  * Planeja movimentos e recusas e junta a elas o chassi que já é moto no escopo de quem dá a entrada. Quem move
  * ou já tem recusa não passa pela checagem de chassi cadastrado. Vale para a conferência da nota e para a
  * gravação moto a moto: sem isso, moto de XML de fora (sem CNPJ de entrada) bate no NOT NULL do CNPJ de entrada,
- * em 2+ CNPJs, antes da unicidade do chassi (#630, N3).
+ * em 2+ CNPJs, antes da unicidade do chassi (#630).
  */
 async function planejarMotosDaEntrada(exec: Pick<typeof db, 'select'>, ctx: ContextoDaEntrada, motos: MotoConferida[], usuario: QuemDaEntrada): Promise<Planejamento> {
   const { movimentos, recusas } = await planejarMovimentos(exec, ctx, motos, usuario)

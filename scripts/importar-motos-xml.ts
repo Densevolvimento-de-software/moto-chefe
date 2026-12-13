@@ -24,7 +24,7 @@
  * do contador antes de aplicar), não como caminho normal de entrada.
  * Em grupo com 2 ou mais CNPJs a flag não vale, e a compra de fora recusa sem ela: o --aplicar recusa antes de
  * gravar, e a simulação mostra a recusa. A moto entra pelo CNPJ que a comprou (a exceção não tem CNPJ de entrada
- * definido; #630, D1 (c), decisão do Luis).
+ * definido; #630, decisão do Luis em 13/12).
  */
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'

@@ -124,7 +124,7 @@ export function motosDeOutroCnpj(plano: Pick<PlanoDeEntrada, 'compradores'>, cnp
   return plano.compradores.filter(c => cnpjGrupoDoDestinatario(c.cnpj, cnpjsDoGrupo) === null).map(c => c.chassi)
 }
 
-/** Frase da recusa da flag de exceção em grupo com 2 ou mais CNPJs (#630, D1 (c)): a entrada vai pelo CNPJ que comprou. */
+/** Frase da recusa da flag de exceção em grupo com 2 ou mais CNPJs (#630): a entrada vai pelo CNPJ que comprou. */
 export const FRASE_EXCECAO_EM_GRUPO_COM_VARIOS_CNPJS =
   'Grupo com 2 ou mais CNPJs: a exceção --aceito-cnpj-de-outro-grupo não vale. Dê a entrada no grupo que comprou e transfira a moto.'
 
