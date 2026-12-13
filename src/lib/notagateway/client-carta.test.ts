@@ -1,8 +1,8 @@
-// Leitura da carta e do emitente que o PDF da carta (#396) precisa: o que sai de cada resposta da NG.
+// Leitura da carta, do emitente que o PDF da carta (#396) precisa e do cadastro (CNPJ, situação e regime) que os salvares de credencial e de regra leem (#628): o que sai de cada resposta da NG.
 // Corpos sintéticos, no formato do exemplo da doc oficial (Consultar Carta de Correção e Consultar Empresa).
 import { afterEach, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { consultarCartaCorrecao, dadosDaEmpresaNaNg } from './client'
+import { cadastroDaEmpresaNaNg, consultarCartaCorrecao, dadosDaEmpresaNaNg } from './client'
 import { cfgDeTeste as cfg, responderComFetch as responder, restaurarFetch } from './fetch-de-teste'
 
 afterEach(restaurarFetch)
@@ -41,6 +41,40 @@ test('consultar empresa devolve a inscrição estadual junto do resto do cadastr
 test('consultar empresa sem inscrição estadual: nula', async () => {
   responder(200, JSON.stringify({ cnpj: '11111111000191', razaoSocial: 'EMITENTE TESTE LTDA' }))
   assert.equal((await dadosDaEmpresaNaNg(cfg)).inscricaoEstadual, null)
+})
+
+test('consultar o cadastro faz uma GET só e devolve o CNPJ, a situação, os dados obrigatórios e o regime', async () => {
+  const pedidos = responder(200, JSON.stringify({ cnpj: '11111111000191', status: 'EmAvaliacao', dadosObrigatoriosPreenchidos: false, optanteSimplesNacional: true }))
+  assert.deepEqual(await cadastroDaEmpresaNaNg(cfg), {
+    cnpj: '11111111000191', status: 'EmAvaliacao', dadosObrigatoriosPreenchidos: false, optanteSimplesNacional: true,
+  })
+  assert.equal(pedidos.length, 1)
+  assert.equal(pedidos[0].url, 'https://api.notagateway.com.br/v2/empresas/EMPRESA-SECRETA-456')
+  assert.equal(pedidos[0].init.method, 'GET')
+})
+
+test('cadastro só com o CNPJ: situação, dados obrigatórios e regime vêm nulos', async () => {
+  responder(200, JSON.stringify({ cnpj: '11111111000191' }))
+  assert.deepEqual(await cadastroDaEmpresaNaNg(cfg), {
+    cnpj: '11111111000191', status: null, dadosObrigatoriosPreenchidos: null, optanteSimplesNacional: null,
+  })
+})
+
+test('situação, dados obrigatórios e regime de outro tipo contam como ausentes', async () => {
+  responder(200, JSON.stringify({ cnpj: '11111111000191', status: 1, dadosObrigatoriosPreenchidos: 'false', optanteSimplesNacional: 'true' }))
+  assert.deepEqual(await cadastroDaEmpresaNaNg(cfg), {
+    cnpj: '11111111000191', status: null, dadosObrigatoriosPreenchidos: null, optanteSimplesNacional: null,
+  })
+})
+
+test('cadastro sem CNPJ na resposta: a leitura lança', async () => {
+  responder(200, JSON.stringify({ status: 'Habilitada' }))
+  await assert.rejects(cadastroDaEmpresaNaNg(cfg), /Consultar Empresa sem CNPJ na resposta/)
+})
+
+test('cadastro com erro HTTP: o erro leva só o status, sem o corpo nem o empresaId', async () => {
+  responder(404, 'Rota /empresas/EMPRESA-SECRETA-456 nao encontrada')
+  await assert.rejects(cadastroDaEmpresaNaNg(cfg), (e: Error) => e.message === 'Consultar Empresa respondeu HTTP 404')
 })
 
 test('chave e condições de uso que não são texto contam como ausentes', async () => {
