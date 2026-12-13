@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
 import { cnpjDeTeste, cnpjIdDoGrupo, semearContaBase, semearGrupo, semearSegundoCnpj, semearUsuario, type Base } from '@/test/semear-conta'
 import { FRASE_GRUPO_COM_VARIOS_CNPJS } from '@/lib/grupo-cnpj'
+import { formatarCpfCnpj } from '@/lib/documento'
 
 const CNPJ_VALIDO = '11111111000111'
 const FRASE_CNPJ_REPETIDO = 'Este CNPJ já está em outro grupo. Cada CNPJ fica em um grupo só.'
@@ -247,15 +248,16 @@ test('token novo apaga a falha da última rodada; outra conta apaga também o re
 test('titular de outro CNPJ: grava só os dígitos, a lista avisa sem mandar o documento e acompanha a edição do CNPJ', async () => {
   const a = await conta('A')
   comoAdmin(a)
-  const outro = '99.888.777/0001-00'
+  const digitos = cnpjDeTeste()
+  const outro = formatarCpfCnpj(digitos)
   const { token } = tokenDeConta({ documento: outro })
   const r = await editar(a.grupoId, { mpToken: token })
   assert.equal(r.ok && r.dados.aviso, FRASES_MP.outroCnpj)
-  assert.equal((await config(a.grupoId)).titular_documento, '99888777000100')
+  assert.equal((await config(a.grupoId)).titular_documento, digitos)
 
   const linha = async () => (await acoes.listarGruposAction()).find(g => g.id === a.grupoId)!
   assert.equal((await linha()).mpOutroCnpj, true)
-  assert.equal(JSON.stringify(await linha()).includes('99888777000100'), false)
+  assert.equal(JSON.stringify(await linha()).includes(digitos), false)
   assert.equal(JSON.stringify(await linha()).includes(outro), false)
 
   // O grupo passa a ter o CNPJ do titular: o aviso some sem gravar a credencial de novo.
