@@ -13,6 +13,9 @@ import { ConferenciaPecas } from './conferencia-pecas'
 import { PecasPorPlanilha } from './pecas-por-planilha'
 import { MotosImportadas } from './motos-importadas'
 import { StatusNaEntradaCampo } from './status-na-entrada'
+import { CnpjCompradorCampo, AJUDA_CNPJ_COMPRADOR_PLANILHA, AJUDA_CNPJ_COMPRADOR_MANUAL, AVISO_CNPJ_COMPRADOR_XML, type CnpjComprador } from './cnpj-comprador-campo'
+import { grupoTemVariosCnpjs } from '@/lib/grupo-cnpj'
+import { temMotoSemXml } from '@/lib/entrada-destinatario'
 import type { StatusNaEntrada } from '@/lib/entrada-motos-regras'
 import { acrescentarDoXml, chaveDoChassi, devolverTiradas, fichasDoEnvio, tirarMarcadas, type Exclusao, type MotoImportada } from '@/lib/entrada-lista'
 import { marcarVarias } from '@/lib/selecao'
@@ -28,13 +31,19 @@ type Modelo = {
 type Loja = { id: string; nome: string }
 type MotoLinha = { chassi: string; cor: string; motor: string }
 
-export function EntradaForm({ modelos, lojas, apelidos = [] }: { modelos: Modelo[]; lojas: Loja[]; apelidos?: NomeDeModelo[] }) {
+export function EntradaForm({ modelos, lojas, cnpjs, apelidos = [] }: { modelos: Modelo[]; lojas: Loja[]; cnpjs: CnpjComprador[]; apelidos?: NomeDeModelo[] }) {
   const [modo, setModo] = useState<'manual' | 'planilha'>('planilha')
 
   const [notaFiscal, setNotaFiscal] = useState('')
   const [modeloId, setModeloId] = useState('')
   const [precoCompra, setPrecoCompra] = useState('')
   const [lojaId, setLojaId] = useState('')
+  // Quem comprou as motos, quando o grupo tem 2+ CNPJs (id de cnpjs_grupo).
+  const [cnpjComprador, setCnpjComprador] = useState('')
+  // Um Registrar sem escolha; o erro só vale enquanto a lista ainda pede o comprador (ver abaixo).
+  const [tentouSemCnpjComprador, setTentouSemCnpjComprador] = useState(false)
+  const campoCnpjCompradorRef = useRef<HTMLSelectElement>(null)
+  const pedeCnpjComprador = grupoTemVariosCnpjs(cnpjs)
   // Vale para o lançamento inteiro, nos dois modos; volta a Caixa depois de gravar (#10).
   const [statusNaEntrada, setStatusNaEntrada] = useState<StatusNaEntrada>('caixa')
   const [linhas, setLinhas] = useState<MotoLinha[]>([{ chassi: '', cor: '', motor: '' }])
@@ -46,6 +55,11 @@ export function EntradaForm({ modelos, lojas, apelidos = [] }: { modelos: Modelo
   const [listaEsvaziada, setListaEsvaziada] = useState(false)
   // De onde vieram as motos da lista: o contador aparece no quadro que as carregou.
   const [origemDasLinhas, setOrigemDasLinhas] = useState<'xml' | 'planilha'>('xml')
+  // Moto de planilha ou manual no envio: aí o comprador é obrigatório (mesma função do servidor).
+  const temMotoDePlanilha = temMotoSemXml(linhasPlanilha.map(moto => ({ moto })))
+  const exigeCnpjComprador = pedeCnpjComprador && temMotoDePlanilha
+  // Some quando a escolha é feita ou a lista deixa de pedir o comprador; volta só com novo Registrar.
+  const erroCnpjComprador = tentouSemCnpjComprador && !cnpjComprador && (modo === 'manual' ? pedeCnpjComprador : exigeCnpjComprador)
 
   // Peças da nota (#427): uma nota com peças por vez, conferida contra o catálogo
   // da Conta da loja de destino.
@@ -56,6 +70,9 @@ export function EntradaForm({ modelos, lojas, apelidos = [] }: { modelos: Modelo
   const [conferencia, setConferencia] = useState<Conferencia | null>(null)
   const [linhasPecas, setLinhasPecas] = useState<LinhaConferencia[]>([])
   const [lancarRepetida, setLancarRepetida] = useState(false)
+  // Só XML, ou nota de peças sem moto: não há moto de planilha para o comprador, então o campo some e o aviso entra no lugar.
+  const campoPlanilhaVisivel = pedeCnpjComprador && (temMotoDePlanilha || (linhasPlanilha.length === 0 && !notaPecas))
+  const avisoXmlPlanilha = pedeCnpjComprador && !campoPlanilhaVisivel && (linhasPlanilha.length > 0 || !!notaPecas)
 
   useEffect(() => {
     if (!notaPecas || !lojaId) { setConferencia(null); return }
@@ -101,6 +118,35 @@ export function EntradaForm({ modelos, lojas, apelidos = [] }: { modelos: Modelo
   const fileRef = useRef<HTMLInputElement>(null)
   const xlsxRef = useRef<HTMLInputElement>(null)
   const xmlRef = useRef<HTMLInputElement>(null)
+
+  // --- CNPJ comprador ---
+  function escolherCnpjComprador(id: string) {
+    setCnpjComprador(id)
+    setTentouSemCnpjComprador(false)
+  }
+
+  // Sem toast: o erro e o foco vão para o campo (o navegador rola até ele, numa planilha longa).
+  function recusarSemCnpjComprador() {
+    setTentouSemCnpjComprador(true)
+    campoCnpjCompradorRef.current?.focus()
+  }
+
+  // A escolha vale para a loja, o modo e o envio em que foi feita: troca de um deles começa de novo.
+  function zerarCnpjComprador() {
+    setCnpjComprador('')
+    setTentouSemCnpjComprador(false)
+  }
+
+  function trocarLoja(id: string) {
+    setLojaId(id)
+    zerarCnpjComprador()
+  }
+
+  function trocarModo(novo: 'manual' | 'planilha') {
+    if (novo === modo) return
+    setModo(novo)
+    zerarCnpjComprador()
+  }
 
   // --- Manual helpers ---
   function addLinha() {
@@ -174,6 +220,7 @@ export function EntradaForm({ modelos, lojas, apelidos = [] }: { modelos: Modelo
   // Desfazer pendente valiam para a lista antiga.
   function substituirLista(novas: MotoImportada[]) {
     setLinhasPlanilha(novas)
+    setTentouSemCnpjComprador(false)
     setMarcadas(new Set())
     setListaEsvaziada(false)
     fecharAvisoDesfazer()
@@ -193,6 +240,7 @@ export function EntradaForm({ modelos, lojas, apelidos = [] }: { modelos: Modelo
     const { ficam, exclusao } = tirarMarcadas(linhasPlanilha, indices)
     const { tiradas } = exclusao
     setLinhasPlanilha(ficam)
+    setTentouSemCnpjComprador(false)
     setMarcadas(new Set())
     setListaEsvaziada(ficam.length === 0)
     fecharAvisoDesfazer()
@@ -209,6 +257,7 @@ export function EntradaForm({ modelos, lojas, apelidos = [] }: { modelos: Modelo
   function desfazerExclusao(exclusao: Exclusao) {
     if (enviando.current) return
     setLinhasPlanilha(prev => devolverTiradas(prev, exclusao))
+    setTentouSemCnpjComprador(false)
     setMarcadas(new Set())
   }
 
@@ -344,6 +393,7 @@ export function EntradaForm({ modelos, lojas, apelidos = [] }: { modelos: Modelo
     }
 
     setLinhasPlanilha(prev => acrescentarDoXml(prev, novas))
+    setTentouSemCnpjComprador(false)
     setOrigemDasLinhas('xml')
     toast.success(`${novas.length} moto(s) de ${files.length} nota(s) importadas`)
     // Fixo até fechar: moto a menos na leitura passava despercebida em 9 s (#289).
@@ -364,6 +414,12 @@ export function EntradaForm({ modelos, lojas, apelidos = [] }: { modelos: Modelo
       return
     }
 
+    // Manual é sempre sem XML: com 2+ CNPJs o comprador é obrigatório. Sem toast, o erro fica no campo.
+    if (pedeCnpjComprador && !cnpjComprador) {
+      recusarSemCnpjComprador()
+      return
+    }
+
     setLoading(true)
     try {
       const result = await registrarEntrada({
@@ -373,6 +429,7 @@ export function EntradaForm({ modelos, lojas, apelidos = [] }: { modelos: Modelo
         lojaId,
         motos: motosValidas,
         statusNaEntrada,
+        ...(pedeCnpjComprador && cnpjComprador ? { cnpjComprador } : {}),
       })
 
       if (result.error) {
@@ -383,6 +440,7 @@ export function EntradaForm({ modelos, lojas, apelidos = [] }: { modelos: Modelo
         setPrecoCompra('')
         setModeloId('')
         setLojaId('')
+        zerarCnpjComprador()
         setStatusNaEntrada('caixa')
         setLinhas([{ chassi: '', cor: '', motor: '' }])
       }
@@ -423,6 +481,12 @@ export function EntradaForm({ modelos, lojas, apelidos = [] }: { modelos: Modelo
       return
     }
 
+    // Sem toast: o erro fica embaixo do campo (o toast cobria o campo no celular).
+    if (exigeCnpjComprador && !cnpjComprador) {
+      recusarSemCnpjComprador()
+      return
+    }
+
     if (notaPecas) {
       if (!conferencia) {
         toast.error('Espere carregar a conferência das peças')
@@ -450,6 +514,7 @@ export function EntradaForm({ modelos, lojas, apelidos = [] }: { modelos: Modelo
           fiscais: fichasDoEnvio(linhasPlanilha),
           pecas: paraGravacao(linhasPecas),
           statusNaEntrada,
+          ...(campoPlanilhaVisivel && cnpjComprador ? { cnpjComprador } : {}),
         })
         if (result.error) {
           toast.error(result.error, { duration: Infinity, closeButton: true })
@@ -459,6 +524,7 @@ export function EntradaForm({ modelos, lojas, apelidos = [] }: { modelos: Modelo
           setNotaPecas(null)
           setLinhasPecas([])
           setLojaId('')
+          zerarCnpjComprador()
           setStatusNaEntrada('caixa')
         }
       } finally {
@@ -483,6 +549,7 @@ export function EntradaForm({ modelos, lojas, apelidos = [] }: { modelos: Modelo
         })),
         fiscais: fichasDoEnvio(linhasPlanilha),
         statusNaEntrada,
+        ...(campoPlanilhaVisivel && cnpjComprador ? { cnpjComprador } : {}),
       })
 
       if (result.error) {
@@ -491,6 +558,7 @@ export function EntradaForm({ modelos, lojas, apelidos = [] }: { modelos: Modelo
         toast.success(result.success)
         substituirLista([])
         setLojaId('')
+        zerarCnpjComprador()
         setStatusNaEntrada('caixa')
       }
     } finally {
@@ -504,7 +572,7 @@ export function EntradaForm({ modelos, lojas, apelidos = [] }: { modelos: Modelo
       <div className="flex gap-2">
         <button
           type="button"
-          onClick={() => setModo('planilha')}
+          onClick={() => trocarModo('planilha')}
           className={`px-4 py-2 text-sm rounded-md font-medium ${modo === 'planilha' ? 'bg-primary text-primary-foreground' : 'bg-card border text-muted-foreground hover:bg-muted'}`}
         >
           <FileSpreadsheet size={14} className="inline mr-1.5 -mt-0.5" />
@@ -512,7 +580,7 @@ export function EntradaForm({ modelos, lojas, apelidos = [] }: { modelos: Modelo
         </button>
         <button
           type="button"
-          onClick={() => setModo('manual')}
+          onClick={() => trocarModo('manual')}
           className={`px-4 py-2 text-sm rounded-md font-medium ${modo === 'manual' ? 'bg-primary text-primary-foreground' : 'bg-card border text-muted-foreground hover:bg-muted'}`}
         >
           <Plus size={14} className="inline mr-1.5 -mt-0.5" />
@@ -541,7 +609,7 @@ export function EntradaForm({ modelos, lojas, apelidos = [] }: { modelos: Modelo
               <label className="block text-sm text-muted-foreground mb-1">Loja de Destino *</label>
               <select
                 value={lojaId}
-                onChange={e => setLojaId(e.target.value)}
+                onChange={e => trocarLoja(e.target.value)}
                 className="w-full border rounded-md px-3 py-2 text-sm"
                 required
               >
@@ -551,6 +619,19 @@ export function EntradaForm({ modelos, lojas, apelidos = [] }: { modelos: Modelo
                 ))}
               </select>
             </div>
+
+            {campoPlanilhaVisivel && (
+              <CnpjCompradorCampo
+                ref={campoCnpjCompradorRef}
+                cnpjs={cnpjs}
+                valor={cnpjComprador}
+                onChange={escolherCnpjComprador}
+                ajuda={AJUDA_CNPJ_COMPRADOR_PLANILHA}
+                erro={erroCnpjComprador}
+                obrigatorio={exigeCnpjComprador}
+              />
+            )}
+            {avisoXmlPlanilha && <p className="text-xs text-muted-foreground">{AVISO_CNPJ_COMPRADOR_XML}</p>}
 
             <StatusNaEntradaCampo valor={statusNaEntrada} onChange={setStatusNaEntrada} travado={loading} />
 
@@ -705,7 +786,7 @@ export function EntradaForm({ modelos, lojas, apelidos = [] }: { modelos: Modelo
                 <label className="block text-sm text-muted-foreground mb-1">Loja de Destino *</label>
                 <select
                   value={lojaId}
-                  onChange={e => setLojaId(e.target.value)}
+                  onChange={e => trocarLoja(e.target.value)}
                   className="w-full border rounded-md px-3 py-2 text-sm"
                   required
                 >
@@ -715,6 +796,17 @@ export function EntradaForm({ modelos, lojas, apelidos = [] }: { modelos: Modelo
                   ))}
                 </select>
               </div>
+              {pedeCnpjComprador && (
+                <CnpjCompradorCampo
+                  ref={campoCnpjCompradorRef}
+                  cnpjs={cnpjs}
+                  valor={cnpjComprador}
+                  onChange={escolherCnpjComprador}
+                  ajuda={AJUDA_CNPJ_COMPRADOR_MANUAL}
+                  erro={erroCnpjComprador}
+                  obrigatorio
+                />
+              )}
               <div>
                 <label className="block text-sm text-muted-foreground mb-1">Modelo *</label>
                 <select
