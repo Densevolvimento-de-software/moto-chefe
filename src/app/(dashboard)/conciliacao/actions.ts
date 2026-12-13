@@ -27,11 +27,11 @@ import { ehLinhaProcurada, linhaServePagamento, MP_BALANCE_LINE_TYPE, tiposDePag
 import { lerRelatorioCielo } from '@/lib/conciliacao-cielo'
 import { lerRelatorioRede } from '@/lib/conciliacao-rede'
 import { lerRelatorioRendimento } from '@/lib/conciliacao-rendimento'
-import { grupos } from '@/lib/db/schema'
+import { grupos, lojas } from '@/lib/db/schema'
 import { revalidatePath } from 'next/cache'
 import { revalidarTelasDaConciliacao } from '@/lib/revalidar-conciliacao'
 import { coberturaDoPedidoDaVenda, cartoesDoAlvo, estornosDoAlvo, gravarPagamentosDoAlvo, pagamentosDoAlvo, pixDoAlvo, type ExecutorDoAlvo } from '@/lib/alvo-da-conciliacao'
-import { lojasDoEscopo } from '@/lib/conta'
+import { lojasDoCnpjGrupo, lojasDoEscopo } from '@/lib/conta'
 import type { AnyPgColumn } from 'drizzle-orm/pg-core'
 
 // Linha comum aos leitores de relatório, o que a gravação precisa de cada transação.
@@ -282,14 +282,30 @@ async function alvoTemPagamentoDaLinha(usuario: Usuario, alvo: AlvoConciliacao, 
 const linhaDaConta = (id: string, grupoId: string) =>
   and(eq(conciliacoesCartao.id, id), eq(conciliacoesCartao.grupoId, grupoId), cartaoNaoEstornado)
 
+// Loja do alvo nas lojas do CNPJ da linha (#633): venda de outro CNPJ do grupo não casa. CNPJ nulo não casa com nada.
+async function alvoNoCnpjDaLinha(alvo: AlvoConciliacao, grupoId: string, cnpjGrupoId: string | null): Promise<boolean> {
+  if (!cnpjGrupoId) return false
+  return (await lojaIdDoAlvo(alvo, lojasDoCnpjGrupo(grupoId, cnpjGrupoId))) !== null
+}
+
+// Lojas do CNPJ da linha, lida com o grupo no where: linha de outro grupo, inexistente ou sem CNPJ dá lista vazia.
+async function lojaIdsDoCnpjDaLinha(grupoId: string, conciliacaoId: string): Promise<string[]> {
+  if (!ehUuid(conciliacaoId)) return []
+  const [linha] = await db.select({ cnpjGrupoId: conciliacoesCartao.cnpjGrupoId }).from(conciliacoesCartao)
+    .where(and(eq(conciliacoesCartao.id, conciliacaoId), eq(conciliacoesCartao.grupoId, grupoId))).limit(1)
+  if (!linha?.cnpjGrupoId) return []
+  return (await lojasDoCnpjGrupo(grupoId, linha.cnpjGrupoId)).map(l => l.id)
+}
+
 async function vincularVenda(conciliacaoId: string, alvo: AlvoConciliacao) {
   const usuario = await exigirAlvoNoGrupoAtivo(alvo)
   const grupo = await getGrupoAtivo(usuario)
   if (!ehUuid(conciliacaoId)) throw new RecusaUsuario(CONCILIACAO_NAO_ENCONTRADA)
 
-  const [linha] = await db.select({ tipo: conciliacoesCartao.tipo }).from(conciliacoesCartao)
+  const [linha] = await db.select({ tipo: conciliacoesCartao.tipo, cnpjGrupoId: conciliacoesCartao.cnpjGrupoId }).from(conciliacoesCartao)
     .where(linhaDaConta(conciliacaoId, grupo.id)).limit(1)
   if (!linha) throw new RecusaUsuario(CONCILIACAO_NAO_ENCONTRADA)
+  if (!(await alvoNoCnpjDaLinha(alvo, grupo.id, linha.cnpjGrupoId))) throw alvoNaoEncontrado(tipoDoAlvo(alvo))
   if (linha.tipo === MP_BALANCE_LINE_TYPE && !(await alvoTemPagamentoDaLinha(usuario, alvo, linha.tipo))) {
     throw new RecusaUsuario(VENDA_SEM_PIX_PARA_SALDO)
   }
@@ -339,12 +355,23 @@ async function forcadaDaLinha(conciliacaoId: string) {
   return forcadaQueOItemCompleta(linhaDoCartao(conciliacaoId, grupo.id), grupo.id)
 }
 
-/** Linhas pendentes no valor do pagamento; `linha`: a que cobre o pagamento (cartão ou a pix da maquininha). */
-export async function buscarConciliacoesPorValor(valor: number, linha: LinhaProcurada = 'cartao') {
+// CNPJ da loja do alvo, dentro do grupo ativo (#633): alvo fora dele, ou loja sem CNPJ, dá null (a busca não lista nada).
+async function cnpjDoAlvoNoGrupo(usuario: Usuario, alvo: AlvoConciliacao): Promise<string | null> {
+  if (!alvoValido(alvo)) return null
+  const lojaId = await lojaIdDoAlvo(alvo, await listarLojaIdsDoGrupoAtivo(usuario))
+  if (!lojaId) return null
+  const [loja] = await db.select({ cnpjGrupoId: lojas.cnpjGrupoId }).from(lojas).where(eq(lojas.id, lojaId)).limit(1)
+  return loja?.cnpjGrupoId ?? null
+}
+
+/** Linhas pendentes no valor do pagamento; `linha`: a que cobre o pagamento (cartão ou a pix da maquininha). Com `alvo`, só as do CNPJ da loja dele. */
+export async function buscarConciliacoesPorValor(valor: number, linha: LinhaProcurada = 'cartao', alvo?: AlvoConciliacao) {
   const usuario = await getUsuarioLogado()
   if (!podeGerirConciliacao(usuario.papel)) throw new Error('Sem permissão')
   if (!ehLinhaProcurada(linha)) throw new Error('Linha inválida')
   const grupo = await getGrupoAtivo(usuario)
+  const cnpjDoAlvo = alvo ? await cnpjDoAlvoNoGrupo(usuario, alvo) : null
+  if (alvo && !cnpjDoAlvo) return []
 
   return db
     .select({
@@ -367,6 +394,7 @@ export async function buscarConciliacoesPorValor(valor: number, linha: LinhaProc
         cartaoPendente,
         linhaDoPagamento(linha),
         sql`ABS(${conciliacoesCartao.valorBruto}::numeric - ${valor}) <= 0.05`,
+        cnpjDoAlvo ? eq(conciliacoesCartao.cnpjGrupoId, cnpjDoAlvo) : undefined,
       )
     )
     .orderBy(desc(conciliacoesCartao.dataTransacao))
@@ -435,11 +463,13 @@ export async function buscarCoberturaDoPedido(alvo: AlvoConciliacao): Promise<Co
 // o valor lançado na venda não bate com o que a operadora reportou (taxa embutida,
 // digitação errada), é por aqui que se acha a transação — por autorização, NSU, data
 // ou valor aproximado, sem filtro de valor exato.
-export async function buscarConciliacoesLivres(query: string, linha: LinhaProcurada = 'cartao') {
+export async function buscarConciliacoesLivres(query: string, linha: LinhaProcurada = 'cartao', alvo?: AlvoConciliacao) {
   const usuario = await getUsuarioLogado()
   if (!podeGerirConciliacao(usuario.papel)) throw new Error('Sem permissão')
   if (!ehLinhaProcurada(linha)) throw new Error('Linha inválida')
   const grupo = await getGrupoAtivo(usuario)
+  const cnpjDoAlvo = alvo ? await cnpjDoAlvoNoGrupo(usuario, alvo) : null
+  if (alvo && !cnpjDoAlvo) return []
 
   const q = query.trim()
   if (q.length < 2) return []
@@ -475,6 +505,7 @@ export async function buscarConciliacoesLivres(query: string, linha: LinhaProcur
       cartaoPendente,
       linhaDoPagamento(linha),
       filtro,
+      cnpjDoAlvo ? eq(conciliacoesCartao.cnpjGrupoId, cnpjDoAlvo) : undefined,
     ))
     .orderBy(desc(conciliacoesCartao.dataTransacao))
     .limit(15)
@@ -673,18 +704,18 @@ export async function buscarVendasParaVincular(conciliacaoId: string) {
   const grupo = await getGrupoAtivo(usuario)
   // Valor e tipo saem da linha, lida com o grupo no where: linha de outra Conta, inexistente ou estornada
   // (o vincular recusa) dão lista vazia.
-  const [linha] = await db.select({ valorBruto: conciliacoesCartao.valorBruto, tipo: conciliacoesCartao.tipo })
+  const [linha] = await db.select({ valorBruto: conciliacoesCartao.valorBruto, tipo: conciliacoesCartao.tipo, cnpjGrupoId: conciliacoesCartao.cnpjGrupoId })
     .from(conciliacoesCartao)
     .where(and(eq(conciliacoesCartao.id, conciliacaoId), eq(conciliacoesCartao.grupoId, grupo.id), cartaoNaoEstornado))
     .limit(1)
-  if (!linha) return []
+  if (!linha || !linha.cnpjGrupoId) return []
   const valorRef = Number(linha.valorBruto)
   const tipos = [...tiposDePagamentoDaLinha(linha.tipo)]
-  const lojaIdsGrupo = await listarLojaIdsDoGrupoAtivo(usuario)
+  const lojaIdsGrupo = (await lojasDoCnpjGrupo(grupo.id, linha.cnpjGrupoId)).map(l => l.id)
 
   // Busca vendas (motos, peças/acessórios e OS) onde algum lançamento do tipo que a linha cobre
   // (cartão, ou Pix para a linha pix do Mercado Pago) tem valor exato (tolerância de R$0,01),
-  // restrito às lojas do grupo ativo do usuário.
+  // restrita às lojas do CNPJ da linha (#633).
   const [motosRows, pecasRows, osRows] = await Promise.all([
     db
       .select({
@@ -765,11 +796,14 @@ export async function buscarVendasParaVincular(conciliacaoId: string) {
   return [...motosRows, ...pecasRows, ...osRows]
 }
 
-export async function buscarVendaManual(query: string) {
+// Com `conciliacaoId` (#633), a busca é das lojas do CNPJ da linha; sem ele, das lojas do grupo ativo, como antes.
+export async function buscarVendaManual(query: string, conciliacaoId?: string) {
   const usuario = await getUsuarioLogado()
   if (!podeGerirConciliacao(usuario.papel)) throw new Error('Sem permissão')
-  const lojaIdsGrupo = await listarLojaIdsDoGrupoAtivo(usuario)
-  const { contaId } = await getGrupoAtivo(usuario)
+  const { contaId, id: grupoId } = await getGrupoAtivo(usuario)
+  const lojaIdsGrupo = conciliacaoId === undefined
+    ? await listarLojaIdsDoGrupoAtivo(usuario)
+    : await lojaIdsDoCnpjDaLinha(grupoId, conciliacaoId)
 
   const q = query.trim()
   if (q.length < 2) return []
