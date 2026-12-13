@@ -143,6 +143,15 @@ test('grupo com 2 CNPJs: a flag --aceito-cnpj-de-outro-grupo não vale e recusa 
   assert.equal(recusaPorCnpjComprador(compradores('33333333000191', '44444444000191'), DOIS, undefined), null, 'sem a flag, compra só do grupo: passa')
 })
 
+test('grupo com 2 CNPJs, sem a flag: compra de CNPJ de fora recusa, e a frase manda dar a entrada no grupo que comprou (#630)', () => {
+  const compradores = (...cnpjs: string[]) => ({ compradores: cnpjs.map((cnpj, i) => ({ chassi: `TESTECNPJ000000${i}`, cnpj })) })
+  const DOIS = [{ id: 'g1', cnpj: '33333333000191' }, { id: 'g2', cnpj: '44444444000191' }]
+  assert.equal(
+    recusaPorCnpjComprador(compradores('55555555000191'), DOIS, undefined),
+    '1 moto(s) compradas por outro CNPJ que o do grupo. Grupo com 2 ou mais CNPJs: a compra não entra pelo script. Dê a entrada no grupo que comprou e transfira a moto.',
+  )
+})
+
 test('aspas do motor escritas como &quot; no XML: o motor não vira cor', () => {
   const xml = nota('9904', det(1, 'MT-FAMILY', 'MOTO ELETRICA FAMILY', 1, '2600101', '1'),
     'FAMILY 350W TESTEFAM00000006 TSTM0348V350W24&quot;99990002 AMARELO')

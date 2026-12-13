@@ -131,7 +131,8 @@ export const FRASE_EXCECAO_EM_GRUPO_COM_VARIOS_CNPJS =
 /**
  * Motivo para recusar a gravação do lote pelo CNPJ comprador, ou null se pode gravar. Compra de
  * outro CNPJ só entra se for do CNPJ aceito explicitamente (exceção da #731) e o grupo tiver 1 CNPJ;
- * em grupo de 2 ou mais a flag recusa sempre (#630). Um 3º CNPJ ou nota sem CNPJ no destinatário
+ * em grupo de 2 ou mais a flag recusa sempre, e a compra de fora recusa sem ela, com a frase que
+ * manda dar a entrada no grupo que comprou (#630). Um 3º CNPJ ou nota sem CNPJ no destinatário
  * também recusam.
  */
 export function recusaPorCnpjComprador(
@@ -139,9 +140,13 @@ export function recusaPorCnpjComprador(
   cnpjsDoGrupo: readonly CnpjDoGrupo[],
   cnpjAceito: string | undefined,
 ): string | null {
-  if (cnpjAceito !== undefined && grupoTemVariosCnpjs(cnpjsDoGrupo)) return FRASE_EXCECAO_EM_GRUPO_COM_VARIOS_CNPJS
+  const variosCnpjs = grupoTemVariosCnpjs(cnpjsDoGrupo)
+  if (cnpjAceito !== undefined && variosCnpjs) return FRASE_EXCECAO_EM_GRUPO_COM_VARIOS_CNPJS
   const deOutro = new Set(motosDeOutroCnpj(plano, cnpjsDoGrupo))
   if (!deOutro.size) return null
+  if (variosCnpjs) {
+    return `${deOutro.size} moto(s) compradas por outro CNPJ que o do grupo. Grupo com 2 ou mais CNPJs: a compra não entra pelo script. Dê a entrada no grupo que comprou e transfira a moto.`
+  }
   const aceito = soDigitosDoc(cnpjAceito)
   if (!aceito) {
     return `${deOutro.size} moto(s) compradas por outro CNPJ que o do grupo. A NF de saída sai pelo grupo de entrada da moto (#552): `

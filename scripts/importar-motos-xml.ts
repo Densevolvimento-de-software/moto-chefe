@@ -22,8 +22,9 @@
  * --aceito-cnpj-de-outro-grupo <CNPJ> (qualquer outro CNPJ, ou nota sem CNPJ, recusa sempre). Essa flag
  * existe para a exceção da #731 (decisão do Cesar aceita pelo Luis, com o OK
  * do contador antes de aplicar), não como caminho normal de entrada.
- * Em grupo com 2 ou mais CNPJs a flag não vale: o --aplicar recusa antes de gravar. A moto entra
- * pelo CNPJ que a comprou, e a exceção não tem um CNPJ de entrada definido (#630, D1 (c), decisão do Luis).
+ * Em grupo com 2 ou mais CNPJs a flag não vale, e a compra de fora recusa sem ela: o --aplicar recusa antes de
+ * gravar, e a simulação mostra a recusa. A moto entra pelo CNPJ que a comprou (a exceção não tem CNPJ de entrada
+ * definido; #630, D1 (c), decisão do Luis).
  */
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
@@ -117,12 +118,14 @@ async function main() {
     recusasDaGravacao.forEach(e => console.log(`  - ${e}`))
   }
 
+  // A recusa que o --aplicar aplicaria: a simulação a mostra antes da linha de gravar, sem gravar nada.
+  const recusa = recusaPorCnpjComprador(plano, cnpjsDaLoja, cnpjAceito)
   if (!aplicar) {
+    if (recusa) console.log(`\nO --aplicar vai recusar: ${recusa}`)
     console.log('\nSimulação. Para gravar, rode de novo com --aplicar.')
     return
   }
   if (plano.problemas.length) throw new Error('Há chassis fora do lote: corrija a lista (ou tire as linhas) antes de gravar')
-  const recusa = recusaPorCnpjComprador(plano, cnpjsDaLoja, cnpjAceito)
   if (recusa) throw new Error(recusa)
   if (deOutroCnpj.size) {
     console.warn(`\nATENÇÃO: ${deOutroCnpj.size} moto(s) compradas pelo CNPJ ${cnpjAceito} entram com o grupo desta loja como grupo de entrada, e a NF de saída sai por ele (exceção da #731 à regra do #552).`)
