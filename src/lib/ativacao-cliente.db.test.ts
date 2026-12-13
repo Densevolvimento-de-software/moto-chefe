@@ -394,13 +394,15 @@ test('CNPJ do contrato fora do grupo: recusa com a frase do grupo, e nada é gra
     assert.equal(n.n, 0)
     const [a] = await rows<{ tem: boolean }>(tx, sql`select cert_arquivo is not null tem from adesoes_mova where id = ${c.adesao}`)
     assert.equal(a.tem, true, 'adesão continua com o certificado')
+    const [log] = await rows<{ n: number }>(tx, sql`select count(*)::int n from log_acoes where tipo = 'certificado_aplicado' and grupo_id = ${c.grupo}`)
+    assert.equal(log.n, 0)
     const d = await dadosDaAtivacao(c.adesao, tx)
     assert.equal(d?.resumo.cnpjDoContrato, 'fora_do_grupo')
     throw new Desfazer()
   }), Desfazer)
 })
 
-test('CNPJ do contrato de outro grupo (outra Conta): a mesma frase, e a outra Conta não recebe nada', async () => {
+test('CNPJ do contrato de um grupo de outra Conta: recusa com a frase do grupo, e nada é gravado nas duas Contas', async () => {
   await assert.rejects(db.transaction(async tx => {
     const c = await cenario(tx)
     const cnpjOutro = cnpjDeTeste()
@@ -411,6 +413,12 @@ test('CNPJ do contrato de outro grupo (outra Conta): a mesma frase, e a outra Co
     assert.deepEqual(r, { ok: false, erro: FRASE_FORA_DO_GRUPO })
     const [n] = await rows<{ n: number }>(tx, sql`select count(*)::int n from certificados_digitais where grupo_id = ${outroGrupo.id}`)
     assert.equal(n.n, 0, 'nada gravado na outra Conta')
+    const [meu] = await rows<{ n: number }>(tx, sql`select count(*)::int n from certificados_digitais where grupo_id = ${c.grupo}`)
+    assert.equal(meu.n, 0, 'nada gravado no grupo da adesão')
+    const [a] = await rows<{ tem: boolean }>(tx, sql`select cert_arquivo is not null tem from adesoes_mova where id = ${c.adesao}`)
+    assert.equal(a.tem, true, 'adesão continua com o certificado')
+    const [log] = await rows<{ n: number }>(tx, sql`select count(*)::int n from log_acoes where tipo = 'certificado_aplicado' and (grupo_id = ${c.grupo} or grupo_id = ${outroGrupo.id})`)
+    assert.equal(log.n, 0, 'nenhuma linha de certificado_aplicado nas duas Contas')
     throw new Desfazer()
   }), Desfazer)
 })
