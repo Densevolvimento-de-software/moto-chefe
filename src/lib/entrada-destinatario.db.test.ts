@@ -66,7 +66,7 @@ before(async () => {
   semente.cnpjIdB = await cnpjIdDoGrupo(db, b.grupoId)
   semente.cnpjIdIrmao = await cnpjIdDoGrupo(db, irmao.grupoId)
 
-  // Grupo D com 2 CNPJs, na mesma Conta A (o 2º entra por insert direto: o espelho da 0227 não aceita update em grupos).
+  // Grupo D com 2 CNPJs, em Conta própria (semearContaBase cria a Conta; não é a A). O 2º entra por insert direto: o espelho da 0227 não aceita update em grupos.
   const d = await semearContaBase(db, { prefixo: P, nome: 'D', cnpj: CNPJ_D1 })
   const cnpjIdD1 = await cnpjIdDoGrupo(db, d.grupoId)
   semente.cnpjIdD1 = cnpjIdD1
@@ -384,5 +384,15 @@ test('entrada manual com NF de outro CNPJ e emitente do CNPJ atual da moto no pa
     await linhas(sql`select m.loja_id, c.cnpj from motos m join cnpjs_grupo c on c.id = m.cnpj_entrada_id where m.chassi = ${P + 'M5'}`),
     [{ loja_id: semente.irmaoLoja, cnpj: CNPJ_IRMAO }],
   )
+})
+
+test('grupo com 2 CNPJs: moto de XML de fora, chassi já cadastrado e liberação de mover desligada: a frase é a de chassi já existe, não a do banco', async () => {
+  usuarioDaSessao = semente.socioD
+  await desligarLiberacao(db, CHAVE_MOVER_MOTO_OUTRO_CNPJ)
+  const primeira = await lote([motoDeXml(P + 'N3A', CNPJ_D1, semente.modeloD)], { lojaId: semente.lojaD })
+  assert.match(primeira.success ?? '', /^1 moto\(s\) inserida\(s\) com sucesso!/)
+  const r = await lote([motoDeXml(P + 'N3A', CNPJ_IRMAO, semente.modeloD)], { lojaId: semente.lojaD })
+  assert.deepEqual(r, { error: `Nenhuma moto inserida. Erros:\n${P}N3A: chassi já existe no sistema` })
+  assert.equal(await cnpjEntradaGravado(db, P + 'N3A'), CNPJ_D1)
 })
 

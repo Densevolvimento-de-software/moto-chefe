@@ -2,7 +2,7 @@ import { ambienteLiberado, ForaDaProducao } from './ambiente'
 import type { ConfigNotaGateway } from './client'
 
 /**
- * Vincula a logo à empresa do grupo na NG, que passa a imprimi-la no DANFE:
+ * Vincula a logo à empresa da config recebida (a do CNPJ escolhido) na NG, que passa a imprimi-la no DANFE:
  * https://docs.notagateway.com.br/v2/reference/vincular-logotipo
  * Fora do client.ts porque é o único envio multipart, e o client fala JSON.
  */

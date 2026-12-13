@@ -5,7 +5,8 @@ import { modeloUsavelNaLoja } from '@/lib/modelos-da-conta'
 import { db } from '@/lib/db'
 import { motos, modelos, lojas, historicoEstoque } from '@/lib/db/schema'
 import { eq } from 'drizzle-orm'
-import { contaDoGrupoAtivo } from '@/lib/grupo'
+import { cnpjGrupoDaLoja, contaDoGrupoAtivo } from '@/lib/grupo'
+import { contaDaLoja } from '@/lib/conta'
 import { buscarMotosPorChassi } from '@/lib/busca-chassi'
 
 const ADMINS = ['admin_geral', 'admin_socio', 'aux_adm']
@@ -65,12 +66,15 @@ export async function cadastrarVeiculoGarantiaAction(input: {
   if (!lojaId) throw new Error('Loja é obrigatória')
   if (!(await podeAgirNaLoja(usuario, lojaId))) throw new Error('Sem permissão para esta loja')
   if (!(await modeloUsavelNaLoja(lojaId, input.modeloId))) throw new Error('Modelo não encontrado')
+  // Garantia grava o CNPJ de entrada da loja que a recebe, sem perguntar (#630). Loja CD não tem CNPJ: fica sem, e o gatilho decide.
+  const cnpjDaLoja = await cnpjGrupoDaLoja(await contaDaLoja(lojaId), lojaId)
 
   try {
     const [nova] = await db.insert(motos).values({
       chassi,
       modeloId: input.modeloId,
       lojaId,
+      cnpjEntradaId: cnpjDaLoja?.cnpjGrupoId,
       status: 'montada', // já elegível para abrir garantia imediatamente
       cor: input.cor.trim().toUpperCase(),
       notaFiscalEntrada: input.notaFiscalEntrada.trim(),
