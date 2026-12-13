@@ -57,7 +57,7 @@ async function fixture(kind: 'same' | 'other' | 'absent' | 'different' | 'equal'
   activeGroup = target.grupoId
   const pfx = createTestPfx(parentCnpj)
   const enrollmentId = await semearAdesao(db, target, { versao: 2 })
-  await db.update(adesoesMova).set({ certArquivo: encrypt(pfx), certSenha: encrypt('senha-a1') }).where(eq(adesoesMova.id, enrollmentId))
+  await db.update(adesoesMova).set({ certArquivo: encrypt(pfx), certSenha: encrypt('senha-a1'), cnpj: branchCnpj }).where(eq(adesoesMova.id, enrollmentId))
   if (parent) await save(parent.grupoId, await cnpjIdDoGrupo(db, parent.grupoId), createTestPfx(parentCnpj), 'senha-a1', 'MG')
   await save(target.grupoId, await cnpjIdDoGrupo(db, target.grupoId), createTestPfx(branchCnpj), 'senha-a1', 'MG')
   await save(foreign.grupoId, await cnpjIdDoGrupo(db, foreign.grupoId), createTestPfx(kind === 'other' ? '88888888000191' : cnpjDaOutra), 'senha-a1', 'MG')
@@ -109,7 +109,7 @@ for (const flow of ['upload', 'adesao'] as const) {
         const [group] = await db.select().from(grupos).where(eq(grupos.id, f.target.grupoId))
         const message = flow === 'upload'
           ? `Este certificado é de EMPRESA TESTE (CNPJ ${f.parentCnpj}), e o grupo ativo é ${group.nome} (CNPJ ${f.branchCnpj}). Troque de grupo no topo da tela ou envie o certificado certo.`
-          : `O certificado da adesão é de EMPRESA TESTE (CNPJ ${f.parentCnpj}), e o grupo ${group.nome} é do CNPJ ${f.branchCnpj}.`
+          : `O certificado da adesão é de EMPRESA TESTE (CNPJ ${f.parentCnpj}), e o contrato é do CNPJ ${f.branchCnpj}.`
         assert.deepEqual(result, { ok: false, erro: message })
         assert.deepEqual(await certificates(ids), previous)
         assert.deepEqual(await enrollment(f.enrollmentId), previousEnrollment)

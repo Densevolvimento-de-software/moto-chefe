@@ -90,6 +90,7 @@ function CartaoGrupo({ linha, podeEditarCredencial, aberto, onToggle }: { linha:
         setEmpresaId('')
         setTrocandoEmpresa(false)
         toast.success('Credencial salva')
+        if (r.aviso) toast.warning(r.aviso, { duration: 15000 })
       } catch (e) {
         toast.error(e instanceof Error ? e.message : 'Erro ao salvar')
       }
@@ -102,6 +103,7 @@ function CartaoGrupo({ linha, podeEditarCredencial, aberto, onToggle }: { linha:
         const r = await salvarRegraAction({ grupoId: linha.grupoId, ...regra, crt: Number(regra.crt) || 3 })
         if (!r.ok) { toast.error(r.erro); return }
         toast.success('Regra de saída salva')
+        if (r.aviso) toast.warning(r.aviso, { duration: 15000 })
       } catch (e) {
         toast.error(e instanceof Error ? e.message : 'Erro ao salvar')
       }
