@@ -7,13 +7,15 @@ import { acao } from '@/lib/resultado-action'
 import { cnpjDoGrupoEscolhido } from '@/lib/grupo'
 import { FRASE_CNPJ_NAO_ENCONTRADO, somenteDigitos } from '@/lib/grupo-cnpj'
 import { tokenDaNotaGateway } from './token'
+import { avisoDaSituacao } from './avisos-cadastro'
 
 /**
  * Credencial da Nota Gateway de um CNPJ do grupo (#446; por CNPJ desde o #628). Só o admin_geral
  * grava: a empresa define de qual CNPJ sai a nota e o ambiente decide se ela vale. O sócio segue
  * com as regras fiscais e a logo do DANFE, mas vê a credencial só para leitura. O token não é
  * gravado aqui: vem da variável NOTAGATEWAY_TOKEN (#628). empresaId é só de escrita: nunca volta
- * para a tela.
+ * para a tela. A situação da empresa na NG sai da mesma consulta que confere o CNPJ e só vira aviso:
+ * não trava a gravação.
  */
 
 type Executor = Pick<typeof db, 'select' | 'update' | 'insert'>
@@ -45,7 +47,7 @@ export async function salvarCredencial(
   data: CredencialPayload,
   deps: DependenciasCredencial,
   exec: Executor = db,
-): Promise<{ ok: true } | { ok: false; erro: string }> {
+): Promise<{ ok: true; aviso?: string } | { ok: false; erro: string }> {
   if (!podeGravarCredencialNg(usuario.papel)) return { ok: false, erro: 'Acesso restrito ao Admin Geral' }
   const [g] = ehUuid(data.grupoId)
     ? await exec.select({ id: grupos.id, contaId: grupos.contaId }).from(grupos).where(eq(grupos.id, data.grupoId)).limit(1)
@@ -71,6 +73,7 @@ export async function salvarCredencial(
   const empresaId = data.empresaId.trim()
   if (!atual && !empresaId) return { ok: false, erro: 'Informe o id da empresa na Nota Gateway para configurar este grupo.' }
 
+  let aviso: string | null = null
   if (empresaId) {
     // O id vai no caminho da URL da NG: fora do formato (../, ?) nem chega lá.
     if (!ID_EMPRESA_NG.test(empresaId)) {
@@ -95,6 +98,7 @@ export async function salvarCredencial(
     if (somenteDigitos(cadastro.cnpj) !== somenteDigitos(alvo.cnpj)) {
       return { ok: false, erro: 'Essa empresa da Nota Gateway tem outro CNPJ, diferente do CNPJ deste grupo.' }
     }
+    aviso = avisoDaSituacao(cadastro)
   }
 
   const mudancas = {
@@ -109,5 +113,5 @@ export async function salvarCredencial(
   } else {
     await exec.insert(notagatewayConfig).values({ grupoId: data.grupoId, cnpjGrupoId: alvo.id, ...mudancas })
   }
-  return { ok: true }
+  return aviso ? { ok: true, aviso } : { ok: true }
 }

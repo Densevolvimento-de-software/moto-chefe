@@ -7,6 +7,7 @@ import { cnpjDeTeste, cnpjDoId, cnpjIdDoGrupo, semearGrupo, semearSegundoCnpj } 
 import type { CredencialPayload } from '@/lib/notagateway/credencial'
 import { FRASE_CNPJ_NAO_ENCONTRADO } from '@/lib/grupo-cnpj'
 import { ngFalsa } from '@/test/ng-falsa'
+import { FRASE_DADOS_FALTANDO, FRASE_EM_AVALIACAO } from '@/lib/notagateway/avisos-cadastro'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -531,6 +532,26 @@ test('pedido com token e contaId forjados, sem linha prévia: a linha nova nasce
     assert.deepEqual(await salvarCredencial(c.geral, forjado, ng.deps, tx), { ok: true })
     assert.equal(await tokenDoGrupo(tx, c.grupo), null)
     assert.deepEqual(await linhaDaConfig(tx, c.grupo), { empresa_id: EMPRESA, ambiente: 'Producao', cnpj_grupo_id: unico })
+    throw new Desfazer()
+  }), Desfazer)
+})
+
+test('credencial com a empresa em avaliação na NG: a linha é gravada e o retorno traz o aviso da situação', async () => {
+  await assert.rejects(db.transaction(async tx => {
+    const c = await cenario(tx)
+    const ng = ngFalsa({ [EMPRESA]: { cnpj: '49366097000140', status: 'EmAvaliacao' } })
+    assert.deepEqual(await salvarCredencial(c.geral, { ...payload(c.grupo), empresaId: EMPRESA }, ng.deps, tx), { ok: true, aviso: FRASE_EM_AVALIACAO })
+    assert.equal(await empresaDoGrupo(tx, c.grupo), EMPRESA)
+    throw new Desfazer()
+  }), Desfazer)
+})
+
+test('credencial com dados obrigatórios faltando na NG: a linha é gravada e o retorno traz o aviso dos dados', async () => {
+  await assert.rejects(db.transaction(async tx => {
+    const c = await cenario(tx)
+    const ng = ngFalsa({ [EMPRESA]: { cnpj: '49366097000140', dadosObrigatoriosPreenchidos: false } })
+    assert.deepEqual(await salvarCredencial(c.geral, { ...payload(c.grupo), empresaId: EMPRESA }, ng.deps, tx), { ok: true, aviso: FRASE_DADOS_FALTANDO })
+    assert.equal(await empresaDoGrupo(tx, c.grupo), EMPRESA)
     throw new Desfazer()
   }), Desfazer)
 })
