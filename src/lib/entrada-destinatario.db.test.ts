@@ -124,6 +124,7 @@ test('lote com uma moto do grupo e uma de outro grupo: a do grupo grava e a de f
   const r = await lote([motoDeXml(P + 'L4A', CNPJ_A), motoDeXml(P + 'L4B', CNPJ_IRMAO)])
   assert.match(r.success ?? '', /^1 moto\(s\) inserida\(s\)\. Erros:\n/)
   assert.ok(r.success?.includes(fraseFora(P + 'L4B', CNPJ_IRMAO)), r.success)
+  assert.ok(r.success?.includes('\nFicha fiscal da nota de entrada gravada para 1 moto(s).'), r.success)
   assert.deepEqual(await motosGravadas([P + 'L4A', P + 'L4B']), [{ chassi: P + 'L4A', loja_id: semente.lojaA }])
 })
 
