@@ -105,11 +105,19 @@ test('BANK recusado: volta a frase genérica e não pede o CREDIT', async () => 
   assert.deepEqual(tipos, ['BANK'])
 })
 
-for (const texto of ['null', 'false']) {
-  test(`BANK com o texto ${texto} (JSON que não é objeto): volta a frase genérica e não pede o CREDIT`, async () => {
-    textoDoBank = texto
-    const r = await rotular()
-    assert.deepEqual(r, { ok: false, erro: 'Não foi possível consultar o mcp.ai agora.' })
-    assert.deepEqual(tipos, ['BANK'])
-  })
-}
+test('BANK com o texto null: volta a frase genérica e não pede o CREDIT', async () => {
+  textoDoBank = 'null'
+  const r = await rotular()
+  assert.deepEqual(r, { ok: false, erro: 'Não foi possível consultar o mcp.ai agora.' })
+  assert.deepEqual(tipos, ['BANK'])
+})
+
+test('BANK com o texto false (JSON sem results): sem contas do BANK, e o CREDIT segue', async () => {
+  textoDoBank = 'false'
+  const r = await rotular()
+  assert.equal(r.ok, true, r.ok ? '' : r.erro)
+  assert.deepEqual(tipos, ['BANK', 'CREDIT'])
+  const texto = Object.fromEntries(r.ok ? r.rotulos.map(x => [x.id, x.texto]) : [])
+  assert.equal(texto['conta-1'], undefined)
+  assert.equal(texto['cartao-1'], 'Sicoob, cartão (não entra no PIX)')
+})

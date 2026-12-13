@@ -152,14 +152,6 @@ type FalhaContas =
 
 export type ResultadoContasDaUrl = { ok: true; sessionId: string; contas: ContaDaUrl[] } | ({ ok: false } & FalhaContas)
 
-// Só objeto tem `results`. O `null` passa pelo JSON.parse e o acesso abaixo tem que lançar (o `!` é de propósito):
-// é o mesmo TypeError que a base lançava, e PIX e Bancos mostram essa mensagem.
-function contasDaLista(texto: string): ContaDoMcp[] {
-  const payload: unknown = JSON.parse(texto)
-  if (typeof payload !== 'object') throw new TypeError('o texto do mcp.ai não é um objeto JSON')
-  return (payload as { results?: ContaDoMcp[] } | null)!.results ?? []
-}
-
 // Uma lista de cada vez, na ordem pedida, e para na primeira falha: respostas simultâneas na mesma sessão chegam
 // cruzadas (ver buscarFaturasCartao). A exceção (rede, tempo limite, SSE) sobe; cada leitor tem o próprio catch.
 export async function listarContasDaUrl(
@@ -185,7 +177,8 @@ export async function listarContasDaUrl(
     if (!texto) return { ok: false, motivo: 'sem_conteudo', tipo }
     let contasDoTipo: ContaDoMcp[]
     try {
-      contasDoTipo = contasDaLista(texto)
+      // `null` lança no acesso a `results` (o `!` é de propósito) e vira json_invalido; PIX e Bancos mostram esse TypeError.
+      contasDoTipo = (JSON.parse(texto) as { results?: ContaDoMcp[] } | null)!.results ?? []
     } catch (causa) {
       return { ok: false, motivo: 'json_invalido', tipo, causa }
     }
