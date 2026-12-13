@@ -28,6 +28,16 @@ export async function maquininhasDoGrupo(exec: Executor, grupoId: string): Promi
     .orderBy(asc(maquininhas.nome))
 }
 
+/** Maquininha com o id e o CNPJ dela, para o relatório gravar a linha no CNPJ da maquininha (#633). */
+export type MaquininhaDoGrupo = Maquininha & { id: string; cnpjGrupoId: string | null }
+
+export async function maquininhasDoGrupoComCnpj(exec: Executor, grupoId: string): Promise<MaquininhaDoGrupo[]> {
+  return exec.select({ id: maquininhas.id, operadora: maquininhas.operadora, nome: maquininhas.nome, cnpjGrupoId: maquininhas.cnpjGrupoId })
+    .from(maquininhas)
+    .where(and(eq(maquininhas.grupoId, grupoId), eq(maquininhas.ativo, true)))
+    .orderBy(asc(maquininhas.nome))
+}
+
 /**
  * Recusa pagamento com maquininha que não é do CNPJ da loja. A mesma frase para a de outro
  * CNPJ e para a inexistente. `jaGravadas`: operadoras que o registro já tinha, aceitas na

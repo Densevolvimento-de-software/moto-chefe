@@ -1,7 +1,7 @@
 'use server'
 import { acao, RecusaUsuario, type ResultadoAction } from '@/lib/resultado-action'
-import { maquininhasDoGrupo } from '@/lib/maquininhas'
-import { gruposDoTerminalNaConta } from '@/lib/terminal-da-conta'
+import { maquininhasDoGrupoComCnpj } from '@/lib/maquininhas'
+import { cnpjsDoTerminalNoGrupo, gruposDoTerminalNaConta } from '@/lib/terminal-da-conta'
 import { db } from '@/lib/db'
 import { cartaoNaoEstornado, cartaoPendente, linhaDoPagamento } from '@/lib/cartao-status'
 import { conciliacoesCartao, pixRecebimentosMcp, vendas, modelos, motos, vendasPecas, ordensServico, clientes } from '@/lib/db/schema'
@@ -135,7 +135,6 @@ async function importarRelatorio(formData: FormData) {
   // Quem gere a conciliação importa o relatório, o aux_adm inclusive (decisão do Luis, 19/11/2026, #51).
   if (!podeGerirConciliacao(usuario.papel)) throw new RecusaUsuario('Sem permissão')
   const grupo = await getGrupoAtivo(usuario)
-  const lojaIdsGrupo = await listarLojaIdsDoGrupoAtivo(usuario)
 
   const operadoraSelecionada = formData.get('operadora') as string
   const file = formData.get('file') as File
@@ -184,9 +183,10 @@ async function importarRelatorio(formData: FormData) {
     rows = lido.transacoes.map(comoLinhaDoRelatorio)
   }
   else throw new RecusaUsuario(`Formato não reconhecido. Verifique se o arquivo é da operadora correta.`)
-  if (!(await maquininhasDoGrupo(db, grupo.id)).some(m => m.operadora === operadora)) {
-    throw new RecusaUsuario('Maquininha não encontrada')
-  }
+  // A linha é do CNPJ da maquininha da operadora; sem CNPJ, a maquininha não conta (#633).
+  const cnpjGrupoId = (await maquininhasDoGrupoComCnpj(db, grupo.id)).find(m => m.operadora === operadora)?.cnpjGrupoId
+  if (!cnpjGrupoId) throw new RecusaUsuario('Maquininha não encontrada')
+  const lojaIdsDoCnpj = (await lojasDoCnpjGrupo(grupo.id, cnpjGrupoId)).map(l => l.id)
 
   // ── Trava de grupo errado ───────────────────────────────────────────────────
   // A importação carimba o grupo ATIVO na sessão. Se o arquivo for de outro
@@ -203,6 +203,11 @@ async function importarRelatorio(formData: FormData) {
     const vistos = grupo.contaId ? await gruposDoTerminalNaConta(db, grupo.contaId, terminal, { soSerial: SERIAL_SO_NA_COLUNA.includes(operadora) }) : []
     if (vistos.length > 0 && !vistos.includes(grupo.id)) {
       throw new RecusaUsuario('Esse relatório parece ser de outro grupo. Confira o grupo ativo; nada foi gravado.')
+    }
+    // Mesmo grupo, outro CNPJ: o serial já visto em linha de outro CNPJ do grupo recusa o relatório (#633, P4).
+    const cnpjsVistos = await cnpjsDoTerminalNoGrupo(db, grupo.id, terminal, { soSerial: SERIAL_SO_NA_COLUNA.includes(operadora) })
+    if (cnpjsVistos.some(c => c !== cnpjGrupoId)) {
+      throw new RecusaUsuario('Esse relatório parece ser de outro CNPJ do grupo. Confira a maquininha; nada foi gravado.')
     }
   }
 
@@ -243,8 +248,8 @@ async function importarRelatorio(formData: FormData) {
       if (ex) { duplicadas++; continue }
     }
 
-    // Tenta auto-conciliar pela autorização registrada na venda (moto, peça ou OS), restrito ao grupo ativo
-    const alvos = r.autorizacao ? await casarPorAutorizacao(db, lojaIdsGrupo, r.autorizacao) : semAlvos()
+    // Tenta auto-conciliar pela autorização registrada na venda (moto, peça ou OS), restrito às lojas do CNPJ da maquininha
+    const alvos = r.autorizacao ? await casarPorAutorizacao(db, lojaIdsDoCnpj, r.autorizacao) : semAlvos()
     const transacao = {
       nsu:           r.nsu ?? undefined,
       autorizacao:   r.autorizacao ?? undefined,
@@ -256,7 +261,7 @@ async function importarRelatorio(formData: FormData) {
       status:        'aprovado',
       rawData:       { bandeira: r.bandeira, portador: r.portador, serial: r.terminal ?? null },
     }
-    const linha = linhaDaTransacao(grupo.id, operadora, transacao, alvos, new Date())
+    const linha = linhaDaTransacao(grupo.id, cnpjGrupoId, operadora, transacao, alvos, new Date())
     await db.insert(conciliacoesCartao).values(linha)
 
     if (linha.conciliado) conciliadas++

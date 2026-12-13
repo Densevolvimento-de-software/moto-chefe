@@ -5,7 +5,7 @@ import { after, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { cnpjDeTeste, cnpjIdDoGrupo, semearContaBase, semearDoisCnpjs, semearUsuario, semearVenda } from '@/test/semear-conta'
+import { cnpjDeTeste, cnpjIdDoGrupo, semearContaBase, semearDoisCnpjs, semearGrupo, semearUsuario, semearVenda } from '@/test/semear-conta'
 import { sessaoDe, type Sessao } from '@/test/sessao'
 
 const url = process.env.TEST_DATABASE_URL
@@ -44,13 +44,41 @@ const entrarComo = (c: Grupo) => { usuario = sessaoDe(c, 'aux_adm', c.usuarioId)
 
 // Venda de moto na loja, com o CNPJ de entrada da loja (com 2 CNPJs o banco exige o da moto) e um nome único,
 // para a busca manual achar só esta.
-async function vendaNaLoja(c: { usuarioId: string }, lojaId: string, valor: number, nome: string) {
+async function vendaNaLoja(c: { usuarioId: string }, lojaId: string, valor: number, nome: string, autorizacao?: string) {
   const [loja] = await linhas(sql`select cnpj_grupo_id from lojas where id = ${lojaId}`)
   const id = await semearVenda(db, lojaId, c.usuarioId, loja.cnpj_grupo_id)
-  await linhas(sql`update vendas set cliente_nome = ${nome}, valor = ${valor},
-    pagamentos = ${JSON.stringify([{ tipo: 'cartao_credito', valor, parcelas: 1 }])}::jsonb where id = ${id}`)
+  const pagamento = { tipo: 'cartao_credito', valor, parcelas: 1, ...(autorizacao ? { autorizacao } : {}) }
+  await linhas(sql`update vendas set cliente_nome = ${nome}, valor = ${valor}, data_venda = '2026-11-05 12:00:00-03'::timestamptz,
+    pagamentos = ${JSON.stringify([pagamento])}::jsonb where id = ${id}`)
   return id as string
 }
+
+// Maquininha Stone do CNPJ dado. Com 2 CNPJs, o índice (grupo_id, operadora) da 0182 ainda vale: uma Stone por grupo.
+async function maquininhaStone(c: { grupoId: string }, cnpjGrupoId: string) {
+  await linhas(sql`insert into maquininhas (grupo_id, nome, operadora, cnpj_grupo_id) values (${c.grupoId}, 'Stone', 'stone', ${cnpjGrupoId})`)
+}
+
+// Relatório Stone no formato que a action lê: cabeçalho que a detecta e 16 colunas por venda (STONE ID na 6ª, serial na 15ª).
+const CABECALHO_STONE = 'DOCUMENTO;STONECODE;DATA;BANDEIRA;PRODUTO;STONE ID;PARCELAS;VALOR;LIQUIDO;A;B;C;PORTADOR;D;N DE SERIE;STATUS'
+function relatorioStone(vendas: { stoneId: string; valor: string; serial?: string }[]) {
+  const corpo = vendas.map(v => ['', '', '05/11/2026 10:00', 'visa', 'Crédito à vista', v.stoneId, '1', v.valor, v.valor, '', '', '', 'portador', '', v.serial ?? '', 'Aprovada'].join(';'))
+  return [CABECALHO_STONE, ...corpo].join('\n')
+}
+function importarStone(texto: string) {
+  const fd = new FormData()
+  fd.set('operadora', 'stone')
+  fd.set('file', new File([texto], 'stone.csv'))
+  return actions.importarRelatorioAction(fd)
+}
+
+// Linha da maquininha com o serial dela, no CNPJ dado (o serial é o que a trava de relatório de outro CNPJ procura).
+async function linhaComSerial(c: { grupoId: string }, cnpjGrupoId: string, serial: string, nsu: string) {
+  await linhas(sql`insert into conciliacoes_cartao (grupo_id, cnpj_grupo_id, operadora, data_transacao, nsu, valor_bruto, tipo, raw_data)
+    values (${c.grupoId}, ${cnpjGrupoId}, 'stone', '2026-11-05', ${nsu}, 100, 'credito', jsonb_build_object('serial', ${serial}::text))`)
+}
+
+const linhaPeloNsu = async (grupoId: string, nsu: string) =>
+  (await linhas(sql`select conciliado, venda_id, cnpj_grupo_id from conciliacoes_cartao where grupo_id = ${grupoId} and nsu = ${nsu}`))[0]
 
 // Linha de cartão pendente no CNPJ dado (o id do CNPJ entra explícito, como o relatório da maquininha faz).
 async function linhaNoCnpj(c: { grupoId: string }, cnpjGrupoId: string, valor: number, nsu: string) {
@@ -164,4 +192,78 @@ test('B10: listas de linhas pendentes com venda da loja A não trazem linha do C
   assert.deepEqual((await actions.buscarConciliacoesLivres(`${nsu}B`, 'cartao', { tipo: 'moto', id: vendaA })).map(l => l.id), [])
   assert.deepEqual((await actions.buscarConciliacoesPorValor(210.7)).map(l => l.id).sort(), [linhaA, linhaB].sort())
   assert.deepEqual((await actions.buscarConciliacoesLivres(`${nsu}B`)).map(l => l.id), [linhaB])
+})
+
+test('CN-07: relatório da maquininha de A casa com a venda da loja A e grava a linha com o CNPJ A', async () => {
+  const c = await grupoComDoisCnpjs()
+  entrarComo(c)
+  await maquininhaStone(c, c.cnpjAId)
+  const stoneId = `SA${randomUUID().slice(0, 10)}`
+  const vendaA = await vendaNaLoja(c, c.lojaId, 150.1, `ClienteCN7 ${stoneId}`, stoneId)
+
+  const r = await importarStone(relatorioStone([{ stoneId, valor: '150,10' }]))
+
+  assert.equal(r.ok, true)
+  assert.deepEqual(await linhaPeloNsu(c.grupoId, stoneId), { conciliado: true, venda_id: vendaA, cnpj_grupo_id: c.cnpjAId })
+})
+
+test('CN-08: relatório da maquininha de A não casa com a venda da loja B de mesma autorização', async () => {
+  const c = await grupoComDoisCnpjs()
+  entrarComo(c)
+  await maquininhaStone(c, c.cnpjAId)
+  const stoneId = `SB${randomUUID().slice(0, 10)}`
+  await vendaNaLoja(c, c.lojaBId, 160.2, `ClienteCN8 ${stoneId}`, stoneId)
+
+  const r = await importarStone(relatorioStone([{ stoneId, valor: '160,20' }]))
+
+  assert.equal(r.ok, true)
+  assert.deepEqual(await linhaPeloNsu(c.grupoId, stoneId), { conciliado: false, venda_id: null, cnpj_grupo_id: c.cnpjAId })
+})
+
+test('trava de serial: relatório da maquininha de A com serial já visto em linha do CNPJ B é recusado e nada grava', async () => {
+  const c = await grupoComDoisCnpjs()
+  entrarComo(c)
+  await maquininhaStone(c, c.cnpjAId)
+  const serial = `SERB${randomUUID().slice(0, 8)}`
+  await linhaComSerial(c, c.cnpjBId, serial, `JaB${randomUUID().slice(0, 8)}`)
+  const stoneId = `SN${randomUUID().slice(0, 10)}`
+
+  const r = await importarStone(relatorioStone([{ stoneId, valor: '170,30', serial }]))
+
+  assert.equal(r.ok, false)
+  assert.equal(r.erro, 'Esse relatório parece ser de outro CNPJ do grupo. Confira a maquininha; nada foi gravado.')
+  assert.equal(await linhaPeloNsu(c.grupoId, stoneId), undefined)
+})
+
+test('trava de serial: serial de linha do próprio CNPJ A passa; serial de outro grupo da mesma Conta segue recusado com a frase de hoje', async () => {
+  const c = await grupoComDoisCnpjs()
+  entrarComo(c)
+  await maquininhaStone(c, c.cnpjAId)
+  const serialA = `SERA${randomUUID().slice(0, 8)}`
+  await linhaComSerial(c, c.cnpjAId, serialA, `JaA${randomUUID().slice(0, 8)}`)
+  const stoneA = `SP${randomUUID().slice(0, 10)}`
+  assert.equal((await importarStone(relatorioStone([{ stoneId: stoneA, valor: '180,40', serial: serialA }]))).ok, true)
+
+  // Outro grupo da mesma Conta (a trava de grupo errado só enxerga a Conta do grupo ativo).
+  const { grupoId: outroGrupo } = await semearGrupo(db, c.contaId, { prefixo: 'CNPJRELAT', nome: randomUUID(), cnpj: cnpjDeTeste() })
+  const serialOutro = `SERO${randomUUID().slice(0, 8)}`
+  await linhaComSerial({ grupoId: outroGrupo }, await cnpjIdDoGrupo(db, outroGrupo), serialOutro, `JaO${randomUUID().slice(0, 8)}`)
+  const stoneOutro = `SO${randomUUID().slice(0, 10)}`
+  const recusa = await importarStone(relatorioStone([{ stoneId: stoneOutro, valor: '190,50', serial: serialOutro }]))
+
+  assert.equal(recusa.ok, false)
+  assert.equal(recusa.erro, 'Esse relatório parece ser de outro grupo. Confira o grupo ativo; nada foi gravado.')
+  assert.equal(await linhaPeloNsu(c.grupoId, stoneOutro), undefined)
+})
+
+// CN-09: o casamento por valor recebe as lojas que o chamador passa. Com as lojas do CNPJ A, a venda de B fica de fora.
+test('CN-09: casamento por valor com as lojas do CNPJ A não pega a venda da loja B de mesmo valor e data', async () => {
+  const c = await grupoComDoisCnpjs()
+  await vendaNaLoja(c, c.lojaBId, 201.1, `ClienteCN9 ${randomUUID().slice(0, 8)}`)
+  const { casarPorValor } = await import('@/lib/conciliacao-casamento')
+  const lojasDoA = [c.lojaId]
+
+  const alvos = await casarPorValor(db, lojasDoA, { dataTransacao: '2026-11-05', valorBruto: 201.1, parcelas: 1, tipo: 'credito' })
+
+  assert.deepEqual(alvos, { vendaId: null, pecaVendaId: null, osId: null })
 })

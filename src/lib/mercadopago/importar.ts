@@ -8,7 +8,9 @@ import { conciliacoesCartao, grupos, mercadopagoConfig } from '@/lib/db/schema'
 import { cartaoNaoEstornado } from '@/lib/cartao-status'
 import { CARTAO_ESTORNADO } from '@/lib/conciliacao-cartao'
 import { decifrar } from '@/lib/cripto'
-import { lojasDoGrupo } from '@/lib/conta'
+import { lojasDoCnpjGrupo } from '@/lib/conta'
+import { cnpjsDoGrupo } from '@/lib/grupo'
+import { unicoOuNada } from '@/lib/grupo-cnpj'
 import { RecusaUsuario } from '@/lib/resultado-action'
 import type { TransacaoCartao } from '@/lib/conciliacao-cartao'
 import { casarPorAutorizacao, casarPorValor, casou, linhaDaTransacao } from '@/lib/conciliacao-casamento'
@@ -42,25 +44,28 @@ export async function importarMercadoPagoDoGrupo(
   grupoId: string,
   opts: { agora?: Date; buscar?: typeof buscarPagamentosDaRodada } = {},
 ): Promise<ResultadoImportacaoMp> {
-  const [config] = await db.select({ token: mercadopagoConfig.token })
-    .from(mercadopagoConfig).where(eq(mercadopagoConfig.grupoId, grupoId)).limit(1)
+  const [config] = await db.select({ token: mercadopagoConfig.token, contaId: grupos.contaId })
+    .from(mercadopagoConfig).innerJoin(grupos, eq(grupos.id, mercadopagoConfig.grupoId))
+    .where(eq(mercadopagoConfig.grupoId, grupoId)).limit(1)
   // Grupo inexistente e grupo sem credencial recebem a mesma frase.
   if (!config) throw new RecusaUsuario('Este grupo não tem credencial do Mercado Pago.')
   const token = decifrar(config.token).toString('utf8')
+  // Interino (passo 2 do #633): com 1 CNPJ, o único; a escolha pelo titular entra no passo 3.
+  const cnpjGrupoId = unicoOuNada(await cnpjsDoGrupo(config.contaId, grupoId))?.id ?? null
 
   // Hora de início da rodada: fim da janela de busca e régua da faixa (ver registrarFalhaMp).
   const agora = opts.agora ?? new Date()
   const inicioDaJanela = new Date(agora.getTime() - JANELA_MS)
   // Tudo da API antes de gravar: erro (401, rede) propaga e nada do grupo é gravado.
   const pagamentos = await (opts.buscar ?? buscarPagamentosDaRodada)(token, { inicio: inicioDaJanela, fim: agora })
-  const lojaIds = (await lojasDoGrupo(grupoId)).map(l => l.id)
+  const lojaIds = cnpjGrupoId ? (await lojasDoCnpjGrupo(grupoId, cnpjGrupoId)).map(l => l.id) : []
 
   const classificacoes = pagamentos.map(classificarPagamento)
   const naoTratados = classificacoes.flatMap(c => (c.tipo === 'nao_tratado' ? [c.naoTratado] : []))
   const contagens = await db.transaction(async tx => {
     // Um pagamento por vez, na ordem: a transação usa uma conexão só, que não roda consultas em paralelo.
     const desfechos = await classificacoes.reduce<Promise<Contagem[]>>(
-      async (anteriores, c) => [...await anteriores, await desfechoDoPagamento(tx, grupoId, lojaIds, c, agora)],
+      async (anteriores, c) => [...await anteriores, await desfechoDoPagamento(tx, grupoId, cnpjGrupoId, lojaIds, c, agora)],
       Promise.resolve([]),
     )
     const resumo: ResumoDaImportacao = { contagens: contarDesfechos(desfechos), naoTratados }
@@ -85,19 +90,19 @@ export async function importarMercadoPagoDoGrupo(
   return contagens
 }
 
-async function desfechoDoPagamento(tx: Tx, grupoId: string, lojaIds: string[], c: Classificacao, agora: Date): Promise<Contagem> {
+async function desfechoDoPagamento(tx: Tx, grupoId: string, cnpjGrupoId: string | null, lojaIds: string[], c: Classificacao, agora: Date): Promise<Contagem> {
   switch (c.tipo) {
     case 'ignorar': return 'ignorados'
     case 'nao_tratado': return 'naoTratados'
     case 'estorno': return marcarEstorno(tx, grupoId, c.chave)
-    case 'transacao': return gravarLinha(tx, grupoId, lojaIds, c.transacao, agora)
+    case 'transacao': return gravarLinha(tx, grupoId, cnpjGrupoId, lojaIds, c.transacao, agora)
   }
 }
 
 const chaveDaLinha = (grupoId: string, nsu: string) =>
   and(eq(conciliacoesCartao.grupoId, grupoId), eq(conciliacoesCartao.operadora, OPERADORA), eq(conciliacoesCartao.nsu, nsu))
 
-async function gravarLinha(tx: Tx, grupoId: string, lojaIds: string[], t: TransacaoCartao, agora: Date): Promise<Contagem> {
+async function gravarLinha(tx: Tx, grupoId: string, cnpjGrupoId: string | null, lojaIds: string[], t: TransacaoCartao, agora: Date): Promise<Contagem> {
   const nsu = t.nsu!
   // Já gravada neste grupo: não casa de novo nem mexe no vínculo.
   const [existente] = await tx.select({ id: conciliacoesCartao.id }).from(conciliacoesCartao)
@@ -106,7 +111,7 @@ async function gravarLinha(tx: Tx, grupoId: string, lojaIds: string[], t: Transa
 
   const porAutorizacao = t.autorizacao ? await casarPorAutorizacao(tx, lojaIds, t.autorizacao, t.dataTransacao) : null
   const alvos = porAutorizacao && casou(porAutorizacao) ? porAutorizacao : await casarPorValor(tx, lojaIds, t)
-  const linha = linhaDaTransacao(grupoId, OPERADORA, t, alvos, agora)
+  const linha = linhaDaTransacao(grupoId, cnpjGrupoId, OPERADORA, t, alvos, agora)
 
   const inseridas = await tx.insert(conciliacoesCartao).values(linha)
     // Índice único parcial da 0182, (grupo_id, operadora, nsu) where nsu is not null: corrida com outra rodada.
