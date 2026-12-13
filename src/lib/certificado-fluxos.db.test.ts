@@ -24,8 +24,10 @@ let encrypt: typeof import('@/lib/cripto')['cifrar']
 let decrypt: typeof import('@/lib/cripto')['decifrar']
 let save: typeof import('@/lib/sefaz/certificado')['salvarCertificado']
 let certificadoPodeParaCnpj: typeof import('@/lib/certificado-conta')['certificateIsAllowedForCnpj']
+let faltas: typeof import('@/lib/notagateway/grupo-emissor')['faltasParaEmitir']
 before(async () => {
   ;({ db } = await import('@/lib/db'))
+  ;({ faltasParaEmitir: faltas } = await import('@/lib/notagateway/grupo-emissor'))
   ;({ certificateIsAllowedForCnpj: certificadoPodeParaCnpj } = await import('@/lib/certificado-conta'))
   ;({ enviarCertificado: upload } = await import('@/app/(dashboard)/admin/certificados/actions'))
   ;({ aplicarCertificadoAction: apply } = await import('@/app/(dashboard)/admin/adesoes/actions'))
@@ -162,11 +164,13 @@ async function grupoDeDoisCnpjs() {
   return { base, cnpjA, cnpjB, idA, idB }
 }
 
-test('upload: A1 do CNPJ A serve ao CNPJ B do mesmo grupo: aceito, e a linha grava o CNPJ B', async () => {
+test('upload: A1 do CNPJ A serve ao CNPJ B do mesmo grupo: aceito, a linha grava o CNPJ B, e só o CNPJ B deixa de ter a falta do A1', async () => {
   const g = await grupoDeDoisCnpjs()
   assert.deepEqual(await upload(form(createTestPfx(g.cnpjA), 'senha-a1', 'MG', g.idB)), { ok: true, titular: 'EMPRESA TESTE' })
   const [linha] = await certificates([g.base.grupoId])
   assert.equal(linha.cnpjGrupoId, g.idB)
+  assert.deepEqual(await faltas(g.base.grupoId, g.idB), ['sem empresa na Nota Gateway', 'sem regra fiscal'])
+  assert.deepEqual(await faltas(g.base.grupoId, g.idA), ['sem certificado A1 válido', 'sem empresa na Nota Gateway', 'sem regra fiscal'])
 })
 
 test('upload: A1 do CNPJ B, titular de outro CNPJ da Conta, serve ao CNPJ A com a mesma raiz: aceito, e a linha grava o CNPJ A', async () => {
