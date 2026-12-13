@@ -110,3 +110,66 @@ test('cartões: só entra o CREDIT da conexão do CNPJ do grupo, com os campos d
     'openfinance_list_accounts', 'openfinance_list_accounts', 'openfinance_list_credit_card_bills', 'openfinance_list_transactions',
   ])
 })
+
+const POUPANCA_DO_GRUPO = { id: 'poup-1', item_id: 'cred-1', bank: 'Banco A', subtype: 'SAVINGS_ACCOUNT', number: '3333-3', taxNumber: CNPJ, name: 'A' }
+const CONTA_DE_OUTRO_CNPJ = { id: 'conta-outra', item_id: 'cred-outro', bank: 'Banco B', subtype: 'CHECKING_ACCOUNT', number: '2222-2', taxNumber: '99999999000199', name: 'B' }
+const bancos = () => mcpai.buscarSaldosBancarios({ id: 'grupo-falso', cnpj: CNPJ }, () => {})
+
+test('bancos: só a conta corrente do CNPJ do grupo, com banco, número e saldo ao vivo', async () => {
+  instalado = instalarMcpaiFalso({
+    contas: { BANK: [CONTA_DO_GRUPO, POUPANCA_DO_GRUPO, CONTA_DE_OUTRO_CNPJ] },
+    saldos: [{ account_id: 'conta-1', balance: { balance: '10.00' }, realtime: true }],
+  })
+  assert.deepEqual(await bancos(), {
+    ok: true,
+    contas: [{ id: 'conta-1', banco: 'Banco A', tipo: 'corrente', numero: '1111-1', saldo: { valor: '10.00', tempoReal: true, atualizadoEm: null } }],
+    contasDeOutroCnpj: [],
+  })
+})
+
+test('bancos: lista BANK recusada devolve o texto do mcp.ai', async () => {
+  instalado = instalarMcpaiFalso({ lista: { BANK: { recusa: 'limite diário' } } })
+  assert.deepEqual(await bancos(), { ok: false, erro: 'limite diário' })
+})
+
+test('bancos: lista BANK sem conteúdo devolve a frase de resposta inesperada', async () => {
+  instalado = instalarMcpaiFalso({ lista: { BANK: 'sem-conteudo' } })
+  assert.deepEqual(await bancos(), { ok: false, erro: 'Resposta inesperada do mcp.ai' })
+})
+
+test('bancos: lista BANK que não é JSON devolve a mensagem do erro de leitura, como hoje', async () => {
+  instalado = instalarMcpaiFalso({ lista: { BANK: 'json-invalido' } })
+  let mensagem = ''
+  try { JSON.parse('resposta fora do formato') } catch (e) { mensagem = (e as Error).message }
+  assert.deepEqual(await bancos(), { ok: false, erro: mensagem })
+})
+
+function linhasDoLog(log: ReturnType<typeof mock.method<Console, 'log'>>): string[] {
+  return log.mock.calls.map(c => c.arguments.join(' '))
+}
+
+test('bancos: o log segue a ordem de hoje e leva origem=bancos em cada etapa', async () => {
+  instalado = instalarMcpaiFalso({ contas: { BANK: [CONTA_DO_GRUPO] } })
+  const log = mock.method(console, 'log', () => {})
+  try {
+    await bancos()
+    const linhas = linhasDoLog(log)
+    assert.deepEqual(linhas.map(l => l.match(/etapa=(\w+)/)?.[1]), ['inicio', 'initialize', 'listar_contas', 'saldo_ao_vivo', 'fim'])
+    assert.ok(linhas.every(l => l.includes('origem=bancos')))
+  } finally {
+    log.mock.restore()
+  }
+})
+
+test('bancos: lista que não é JSON é registrada no log como SyntaxError, na etapa falhou', async () => {
+  instalado = instalarMcpaiFalso({ lista: { BANK: 'json-invalido' } })
+  const log = mock.method(console, 'log', () => {})
+  try {
+    await bancos()
+    const falhou = linhasDoLog(log).filter(l => l.includes('etapa=falhou'))
+    assert.equal(falhou.length, 1)
+    assert.match(falhou[0], /^\[mcpai-tempo\] origem=bancos etapa=falhou total_ms=\d+ erro=SyntaxError$/)
+  } finally {
+    log.mock.restore()
+  }
+})

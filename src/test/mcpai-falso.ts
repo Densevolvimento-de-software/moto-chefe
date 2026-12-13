@@ -8,7 +8,7 @@ export type RespostaLista =
 
 export type CenarioMcpai = {
   contas?: { BANK?: unknown[]; CREDIT?: unknown[] }
-  saldos?: { account_id: string }[]
+  saldos?: { account_id: string; balance?: unknown; realtime?: boolean; updatedAt?: string }[]
   initialize?: 'ok' | 'sem-sessao' | { recusa: string } | { http: number }
   lista?: { BANK?: RespostaLista; CREDIT?: RespostaLista }
   /** Não responde até o AbortSignal do chamador disparar (o tempo limite dele). */
