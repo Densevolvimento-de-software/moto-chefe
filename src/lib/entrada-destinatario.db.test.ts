@@ -244,6 +244,20 @@ test('grupo com 2 CNPJs: planilha com comprador vazio recebe a frase de escolher
   assert.deepEqual(await motosGravadas([P + 'D7C']), [])
 })
 
+test('grupo com 2 CNPJs: nota com planilha e comprador vazio, pela action da nota, recusa com a frase de escolher, e nada grava', async () => {
+  usuarioDaSessao = semente.socioD
+  const { registrarEntradaNota } = await entrada()
+  const r = await registrarEntradaNota({
+    lojaId: semente.lojaD,
+    nota: { chaveAcesso: '6'.repeat(44), numero: NF, fornecedorCnpj: emitente.cnpj },
+    motos: [planilhaDe(P + 'D7N', semente.modeloD)],
+    pecas: [],
+    cnpjComprador: '',
+  } as Parameters<Entrada['registrarEntradaNota']>[0])
+  assert.deepEqual(r, { error: `Nada foi gravado. Corrija:\n${FRASE_ESCOLHER}` })
+  assert.deepEqual(await motosGravadas([P + 'D7N']), [])
+})
+
 test('comprador de outro grupo da mesma Conta recusa a planilha com a frase de CNPJ não encontrado, e nada entra', async () => {
   usuarioDaSessao = semente.socioA
   const r = await lote([planilhaDe(P + 'C9')], { fiscais: [], cnpjComprador: semente.cnpjIdIrmao })
