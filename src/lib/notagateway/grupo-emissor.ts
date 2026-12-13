@@ -77,6 +77,11 @@ export async function grupoEmissorDaVenda(motoId: string, lojaIdDaVenda: string,
   return (await grupoEmissorDasMotos(lojaIdDaVenda, [motoId], exec)).get(motoId) ?? null
 }
 
+/** Faltas de "pronto para emitir": a frase da recusa e a guarda de corrida usam estes textos, sem repeti-los. */
+export const SEM_CERTIFICADO_A1 = 'sem certificado A1 válido'
+export const SEM_EMPRESA_NOTA_GATEWAY = 'sem empresa na Nota Gateway'
+export const SEM_REGRA_FISCAL = 'sem regra fiscal'
+
 /**
  * Faltas para "pronto para emitir" (A1, empresa na Nota Gateway, regra fiscal); vazio = pronto.
  * A config e a regra são do CNPJ; o A1 ainda é do grupo até o PR9.
@@ -88,8 +93,8 @@ export async function faltasParaEmitir(grupoId: string, cnpjGrupoId: string, exe
       exists (select 1 from certificados_digitais d where d.grupo_id = ${grupoId} and d.valido_ate > now()) as a1,
       exists (select 1 from regras_fiscais_saida r where r.grupo_id = ${grupoId} and r.cnpj_grupo_id = ${cnpjGrupoId}) as regra`)
   const faltas: string[] = []
-  if (!r?.a1) faltas.push('sem certificado A1 válido')
-  if (!r?.empresa) faltas.push('sem empresa na Nota Gateway')
-  if (!r?.regra) faltas.push('sem regra fiscal')
+  if (!r?.a1) faltas.push(SEM_CERTIFICADO_A1)
+  if (!r?.empresa) faltas.push(SEM_EMPRESA_NOTA_GATEWAY)
+  if (!r?.regra) faltas.push(SEM_REGRA_FISCAL)
   return faltas
 }

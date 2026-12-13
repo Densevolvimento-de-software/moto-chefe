@@ -8,7 +8,7 @@ import { getUsuarioLogado } from '@/lib/auth'
 import { registrarAcaoSensivelSemFalhar } from '@/lib/log-acoes'
 import { getGrupoIdDaLoja, podeUsuarioVerGrupo } from '@/lib/grupo'
 import { RecusaUsuario } from '@/lib/resultado-action'
-import { faltasParaEmitir, grupoEmissorDaVenda } from '@/lib/notagateway/grupo-emissor'
+import { faltasParaEmitir, grupoEmissorDaVenda, SEM_EMPRESA_NOTA_GATEWAY, SEM_REGRA_FISCAL } from '@/lib/notagateway/grupo-emissor'
 import { avisoDoCnpjEmissor, fraseNaoPronto } from '@/lib/notagateway/frase-emissao'
 import { grupoEmissorIdDaVenda, recusaDaVendaNf } from './nf-saida-vendedor-acesso'
 import { liberadaParaGrupo, liberadaParaLoja } from '@/lib/liberacao-gradual'
@@ -232,7 +232,7 @@ async function montarEmissao(motoId: string, usuario: Usuario) {
   if (faltas.length) throw new RecusaUsuario(fraseNaoPronto(emissor, faltas, podeAdministrar))
   // Corrida: a linha da config pode sumir entre a leitura das faltas e esta.
   const cfg = await configNotaGatewayDoCnpj(emissor.cnpjGrupoId)
-  if (!cfg) throw new RecusaUsuario(fraseNaoPronto(emissor, ['sem empresa na Nota Gateway'], podeAdministrar))
+  if (!cfg) throw new RecusaUsuario(fraseNaoPronto(emissor, [SEM_EMPRESA_NOTA_GATEWAY], podeAdministrar))
 
   const [moto] = await db
     .select({ chassi: motos.chassi, cor: motos.cor, motor: motos.motor, modeloId: motos.modeloId })
@@ -249,7 +249,7 @@ async function montarEmissao(motoId: string, usuario: Usuario) {
     .where(and(eq(regrasFiscaisSaida.grupoId, grupoId), eq(regrasFiscaisSaida.cnpjGrupoId, emissor.cnpjGrupoId)))
     .limit(1)
   // Corrida: a regra pode sumir depois de `faltas`; sem ela a NF não sai.
-  if (!regraRow) throw new RecusaUsuario(fraseNaoPronto(emissor, ['sem regra fiscal'], podeAdministrar))
+  if (!regraRow) throw new RecusaUsuario(fraseNaoPronto(emissor, [SEM_REGRA_FISCAL], podeAdministrar))
 
   const pagamentosMova = ((venda.pagamentos as PagamentoMova[] | null) ?? []).map(p => ({ ...p, valor: Number(p.valor) }))
   const valor = Number(venda.valor)
