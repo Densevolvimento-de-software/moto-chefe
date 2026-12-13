@@ -5,6 +5,7 @@ import { cnpjDoGrupoEscolhido, podeUsuarioVerGrupo } from '@/lib/grupo'
 import { FRASE_CNPJ_NAO_ENCONTRADO } from '@/lib/grupo-cnpj'
 import { ehUuid } from '@/lib/uuid'
 import { podeConfigurarFiscal } from '@/app/(dashboard)/vendas/papeis-nf-saida'
+import type { CadastroDaEmpresaNg, ConfigNotaGateway } from './client'
 
 /**
  * Regra de saída de cada CNPJ do grupo: o que a NOSSA nota leva e não vem do XML de entrada. A do Sul de Minas
@@ -13,6 +14,11 @@ import { podeConfigurarFiscal } from '@/app/(dashboard)/vendas/papeis-nf-saida'
  */
 
 type Executor = Pick<typeof db, 'select' | 'insert'>
+
+export type DependenciasRegra = {
+  /** Cadastro da empresa na NG (Consultar Empresa), para o aviso de regime. */
+  cadastroDaEmpresaNaNg: (cfg: ConfigNotaGateway) => Promise<CadastroDaEmpresaNg>
+}
 
 export const FRASE_REGRA_ESCOLHER_CNPJ = 'Este grupo tem mais de um CNPJ. Escolha o CNPJ da regra fiscal.'
 export const FRASE_REGRA_JA_TEM_OUTRO_CNPJ = 'Este grupo já tem a regra fiscal de outro CNPJ. Por enquanto, cada grupo guarda só uma.'
@@ -46,6 +52,7 @@ const ouNulo = (v: string) => (v.trim() === '' ? null : v.trim())
 export async function salvarRegraFiscal(
   usuario: Parameters<typeof podeUsuarioVerGrupo>[0],
   data: RegraPayload,
+  deps: DependenciasRegra,
   exec: Executor = db,
 ): Promise<{ ok: true } | { ok: false; erro: string }> {
   if (!podeConfigurarFiscal(usuario.papel)) return { ok: false, erro: 'Acesso restrito a Admin Geral e Sócio' }

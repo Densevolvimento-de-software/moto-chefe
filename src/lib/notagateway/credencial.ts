@@ -1,7 +1,7 @@
 import { and, eq, ne, sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { grupos, notagatewayConfig } from '@/lib/db/schema'
-import type { ConfigNotaGateway } from './client'
+import type { CadastroDaEmpresaNg, ConfigNotaGateway } from './client'
 import { ehUuid } from '@/lib/uuid'
 import { acao } from '@/lib/resultado-action'
 import { cnpjDoGrupoEscolhido } from '@/lib/grupo'
@@ -31,8 +31,8 @@ export const FRASE_CNPJ_ESCOLHER = 'Este grupo tem mais de um CNPJ. Escolha o CN
 export const FRASE_CNPJ_JA_TEM_CREDENCIAL = 'Este grupo já tem a credencial de outro CNPJ. Por enquanto, cada grupo guarda só uma.'
 
 export type DependenciasCredencial = {
-  /** CNPJ cadastrado na NG para a empresa (Consultar Empresa). Lança se a NG não responder. */
-  cnpjDaEmpresaNaNg: (cfg: ConfigNotaGateway) => Promise<string>
+  /** Cadastro da empresa na NG (Consultar Empresa). Lança se a NG não responder. */
+  cadastroDaEmpresaNaNg: (cfg: ConfigNotaGateway) => Promise<CadastroDaEmpresaNg>
 }
 
 export const podeGravarCredencialNg = (papel: string) => papel === 'admin_geral'
@@ -84,15 +84,15 @@ export async function salvarCredencial(
       .limit(1)
     if (outro) return { ok: false, erro: 'Essa empresa da Nota Gateway já está ligada a outro grupo.' }
 
-    let cnpjNaNg: string
+    let cadastro: CadastroDaEmpresaNg
     try {
-      cnpjNaNg = await deps.cnpjDaEmpresaNaNg({ token: tokenNg.dados, empresaId, ambiente: data.ambiente })
+      cadastro = await deps.cadastroDaEmpresaNaNg({ token: tokenNg.dados, empresaId, ambiente: data.ambiente })
     } catch (e) {
       // Só o nome do erro (#126; a pista com o status fica para a #140).
       console.error('[credencial-ng] Consultar Empresa falhou:', e instanceof Error ? e.name : 'erro desconhecido')
       return { ok: false, erro: 'Não deu para confirmar a empresa na Nota Gateway agora. Confira o id e tente de novo. Se continuar, avise a equipe do MOVA.' }
     }
-    if (somenteDigitos(cnpjNaNg) !== somenteDigitos(alvo.cnpj)) {
+    if (somenteDigitos(cadastro.cnpj) !== somenteDigitos(alvo.cnpj)) {
       return { ok: false, erro: 'Essa empresa da Nota Gateway tem outro CNPJ, diferente do CNPJ deste grupo.' }
     }
   }

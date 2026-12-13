@@ -294,7 +294,7 @@ test('falha na Consultar Empresa: nem o log nem a resposta levam o token, pedaç
   await assert.rejects(db.transaction(async tx => {
     const c = await cenario(tx)
     for (const erro of [new TypeError(`falhou com ${TOKEN_NG}`), new Error(`Consultar Empresa respondeu HTTP 401 em /v2/empresas/${EMPRESA_126}`)]) {
-      const deps = { cnpjDaEmpresaNaNg: async () => { throw erro } }
+      const deps = { cadastroDaEmpresaNaNg: async () => { throw erro } }
       respostas.push(await salvarCredencial(c.geral, { ...payload(c.grupo), empresaId: EMPRESA_126 }, deps, tx))
     }
     throw new Desfazer()

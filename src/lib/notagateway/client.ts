@@ -190,11 +190,28 @@ export async function serieEUfDaEmpresaNaNg(cfg: ConfigNotaGateway): Promise<{ s
   return dados
 }
 
-/** CNPJ da empresa como a NG tem cadastrado (#446). Erro só com o status: a resposta pode trazer o empresaId. */
-export async function cnpjDaEmpresaNaNg(cfg: ConfigNotaGateway): Promise<string> {
-  const cnpj = ((await consultarEmpresa(cfg)) as { cnpj?: unknown } | null)?.cnpj
-  if (typeof cnpj !== 'string' || !cnpj) throw new Error('Consultar Empresa sem CNPJ na resposta')
-  return cnpj
+/** Campo ausente ou de outro tipo vira null: a doc não diz se os campos podem faltar. */
+export type CadastroDaEmpresaNg = {
+  cnpj: string
+  status: string | null
+  dadosObrigatoriosPreenchidos: boolean | null
+  optanteSimplesNacional: boolean | null
+}
+
+/**
+ * Leitura dos salvares de credencial e de regra: CNPJ, situação e regime saem da mesma consulta.
+ * DANFE e carta usam `dadosDaEmpresaNaNg`. Erro só com o status: a resposta traz o empresaId.
+ * https://docs.notagateway.com.br/v2/reference/consultar-empresa
+ */
+export async function cadastroDaEmpresaNaNg(cfg: ConfigNotaGateway): Promise<CadastroDaEmpresaNg> {
+  const j = ((await consultarEmpresa(cfg)) ?? {}) as Record<string, unknown>
+  if (typeof j.cnpj !== 'string' || !j.cnpj) throw new Error('Consultar Empresa sem CNPJ na resposta')
+  return {
+    cnpj: j.cnpj,
+    status: typeof j.status === 'string' ? j.status : null,
+    dadosObrigatoriosPreenchidos: typeof j.dadosObrigatoriosPreenchidos === 'boolean' ? j.dadosObrigatoriosPreenchidos : null,
+    optanteSimplesNacional: typeof j.optanteSimplesNacional === 'boolean' ? j.optanteSimplesNacional : null,
+  }
 }
 
 /**
