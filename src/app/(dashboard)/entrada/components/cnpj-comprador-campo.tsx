@@ -1,6 +1,7 @@
 'use client'
 
 import { formatarCpfCnpj } from '@/lib/documento'
+import { FRASE_ESCOLHER_CNPJ_COMPRADOR } from '@/lib/entrada-destinatario'
 
 export type CnpjComprador = { id: string; cnpj: string; razaoSocial: string | null }
 
@@ -14,11 +15,12 @@ function rotuloDoCnpj({ cnpj, razaoSocial }: CnpjComprador) {
 }
 
 // Select nativo, não o Select do design system: o valor é o id do CNPJ e ele mostraria o UUID.
-export function CnpjCompradorCampo({ cnpjs, valor, onChange, ajuda }: {
+export function CnpjCompradorCampo({ cnpjs, valor, onChange, ajuda, erro }: {
   cnpjs: CnpjComprador[]
   valor: string
   onChange: (id: string) => void
   ajuda: string
+  erro: boolean
 }) {
   return (
     <div>
@@ -27,8 +29,9 @@ export function CnpjCompradorCampo({ cnpjs, valor, onChange, ajuda }: {
         id="cnpj-comprador"
         value={valor}
         onChange={e => onChange(e.target.value)}
-        aria-describedby="cnpj-comprador-ajuda"
-        className="w-full border rounded-md px-3 py-2 text-sm"
+        aria-invalid={erro}
+        aria-describedby={erro ? 'cnpj-comprador-ajuda cnpj-comprador-erro' : 'cnpj-comprador-ajuda'}
+        className={`w-full border rounded-md px-3 py-2 text-sm${erro ? ' border-destructive' : ''}`}
       >
         <option value="">Selecione o CNPJ...</option>
         {cnpjs.map(c => (
@@ -36,6 +39,7 @@ export function CnpjCompradorCampo({ cnpjs, valor, onChange, ajuda }: {
         ))}
       </select>
       <p id="cnpj-comprador-ajuda" className="text-xs text-muted-foreground mt-1">{ajuda}</p>
+      {erro && <p id="cnpj-comprador-erro" role="alert" className="text-xs text-destructive mt-1">{FRASE_ESCOLHER_CNPJ_COMPRADOR}</p>}
     </div>
   )
 }

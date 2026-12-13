@@ -15,6 +15,7 @@ import { MotosImportadas } from './motos-importadas'
 import { StatusNaEntradaCampo } from './status-na-entrada'
 import { CnpjCompradorCampo, AJUDA_CNPJ_COMPRADOR_PLANILHA, type CnpjComprador } from './cnpj-comprador-campo'
 import { grupoTemVariosCnpjs } from '@/lib/grupo-cnpj'
+import { temMotoSemXml } from '@/lib/entrada-destinatario'
 import type { StatusNaEntrada } from '@/lib/entrada-motos-regras'
 import { acrescentarDoXml, chaveDoChassi, devolverTiradas, fichasDoEnvio, tirarMarcadas, type Exclusao, type MotoImportada } from '@/lib/entrada-lista'
 import { marcarVarias } from '@/lib/selecao'
@@ -39,6 +40,7 @@ export function EntradaForm({ modelos, lojas, cnpjs, apelidos = [] }: { modelos:
   const [lojaId, setLojaId] = useState('')
   // Quem comprou as motos, quando o grupo tem 2+ CNPJs (id de cnpjs_grupo).
   const [cnpjComprador, setCnpjComprador] = useState('')
+  const [erroCnpjComprador, setErroCnpjComprador] = useState(false)
   const pedeCnpjComprador = grupoTemVariosCnpjs(cnpjs)
   // Vale para o lançamento inteiro, nos dois modos; volta a Caixa depois de gravar (#10).
   const [statusNaEntrada, setStatusNaEntrada] = useState<StatusNaEntrada>('caixa')
@@ -51,6 +53,8 @@ export function EntradaForm({ modelos, lojas, cnpjs, apelidos = [] }: { modelos:
   const [listaEsvaziada, setListaEsvaziada] = useState(false)
   // De onde vieram as motos da lista: o contador aparece no quadro que as carregou.
   const [origemDasLinhas, setOrigemDasLinhas] = useState<'xml' | 'planilha'>('xml')
+  // Tem moto de planilha ou manual no envio: aí o comprador é obrigatório (mesma regra do servidor).
+  const exigeCnpjComprador = pedeCnpjComprador && temMotoSemXml(linhasPlanilha.map(moto => ({ moto })))
 
   // Peças da nota (#427): uma nota com peças por vez, conferida contra o catálogo
   // da Conta da loja de destino.
@@ -106,6 +110,12 @@ export function EntradaForm({ modelos, lojas, cnpjs, apelidos = [] }: { modelos:
   const fileRef = useRef<HTMLInputElement>(null)
   const xlsxRef = useRef<HTMLInputElement>(null)
   const xmlRef = useRef<HTMLInputElement>(null)
+
+  // --- CNPJ comprador ---
+  function escolherCnpjComprador(id: string) {
+    setCnpjComprador(id)
+    setErroCnpjComprador(false)
+  }
 
   // --- Manual helpers ---
   function addLinha() {
@@ -428,6 +438,12 @@ export function EntradaForm({ modelos, lojas, cnpjs, apelidos = [] }: { modelos:
       return
     }
 
+    // Sem toast: o erro fica embaixo do campo (o toast cobria o campo no celular).
+    if (exigeCnpjComprador && !cnpjComprador) {
+      setErroCnpjComprador(true)
+      return
+    }
+
     if (notaPecas) {
       if (!conferencia) {
         toast.error('Espere carregar a conferência das peças')
@@ -558,7 +574,13 @@ export function EntradaForm({ modelos, lojas, cnpjs, apelidos = [] }: { modelos:
             </div>
 
             {pedeCnpjComprador && (
-              <CnpjCompradorCampo cnpjs={cnpjs} valor={cnpjComprador} onChange={setCnpjComprador} ajuda={AJUDA_CNPJ_COMPRADOR_PLANILHA} />
+              <CnpjCompradorCampo
+                cnpjs={cnpjs}
+                valor={cnpjComprador}
+                onChange={escolherCnpjComprador}
+                ajuda={AJUDA_CNPJ_COMPRADOR_PLANILHA}
+                erro={erroCnpjComprador}
+              />
             )}
 
             <StatusNaEntradaCampo valor={statusNaEntrada} onChange={setStatusNaEntrada} travado={loading} />

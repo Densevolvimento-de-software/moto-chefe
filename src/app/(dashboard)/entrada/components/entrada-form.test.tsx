@@ -30,9 +30,11 @@ const avisos: { mensagem: string; acao?: Acao; id?: string }[] = []
 const fechados: (string | undefined)[] = []
 // Avisos de sucesso: a importação do XML termina com um deles.
 const sucessos: string[] = []
+// Avisos de erro (toast.error): o erro do campo do comprador não pode aparecer aqui.
+const erros: string[] = []
 const toast = Object.assign(
   (mensagem: string, opcoes?: { action?: Acao; id?: string }) => { avisos.push({ mensagem, acao: opcoes?.action, id: opcoes?.id }) },
-  { success: (m: string) => { sucessos.push(m) }, error: () => {}, warning: () => {}, dismiss: (id?: string) => { fechados.push(id) } },
+  { success: (m: string) => { sucessos.push(m) }, error: (m: string) => { erros.push(m) }, warning: () => {}, dismiss: (id?: string) => { fechados.push(id) } },
 )
 const toastMock = mock.module('sonner', { namedExports: { toast } })
 after(() => { acoesMock.restore(); toastMock.restore() })
@@ -48,6 +50,7 @@ afterEach(async () => {
   avisos.length = 0
   fechados.length = 0
   sucessos.length = 0
+  erros.length = 0
 })
 
 const modelos = [
@@ -635,4 +638,35 @@ test('2 CNPJs, planilha: o campo do comprador aparece logo abaixo da loja, antes
     '44.555.666/0001-77',
   ])
   assert.ok(textoDaTela().includes(AJUDA_PLANILHA), 'a ajuda da planilha aparece')
+})
+
+const FRASE_ESCOLHER = 'Escolha o CNPJ comprador.'
+const erroDoCnpj = () => campoDoCnpj()?.parentElement?.querySelector<HTMLElement>('[role="alert"]') ?? null
+
+test('2 CNPJs, planilha sem moto de XML: Registrar sem escolher mostra o erro embaixo do campo e não chama a action', async () => {
+  await montar([], DOIS_CNPJS)
+  await carregarPlanilha(PLANILHA)
+  await escolherLoja()
+  await clicar(botao('Registrar entrada'))
+  const campo = campoDoCnpj()
+  assert.ok(campo)
+  const alerta = erroDoCnpj()
+  assert.ok(alerta, 'o erro aparece embaixo do campo')
+  assert.equal(alerta.textContent, FRASE_ESCOLHER)
+  assert.ok(campo.compareDocumentPosition(alerta) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING, 'o erro fica depois do campo')
+  assert.equal(campo.getAttribute('aria-invalid'), 'true')
+  assert.ok(campo.getAttribute('aria-describedby')?.split(' ').includes(alerta.id), 'o campo aponta para o erro')
+  assert.equal(enviados.length, 0, 'a action não é chamada')
+  assert.deepEqual(erros, [], 'nenhum toast de erro para esse caso')
+})
+
+test('escolher um CNPJ depois do erro apaga o erro', async () => {
+  await montar([], DOIS_CNPJS)
+  await carregarPlanilha(PLANILHA)
+  await escolherLoja()
+  await clicar(botao('Registrar entrada'))
+  assert.ok(erroDoCnpj(), 'o erro apareceu antes da escolha')
+  await preencher(campoDoCnpj(), 'cn2')
+  assert.equal(erroDoCnpj(), null)
+  assert.equal(campoDoCnpj()?.getAttribute('aria-invalid'), 'false')
 })
