@@ -4,7 +4,7 @@ import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { cnpjDeTeste, cnpjIdDoGrupo, semearContaBase, semearSegundoCnpj } from '@/test/semear-conta'
+import { cnpjDeTeste, cnpjIdDoGrupo, semearContaBase, semearGrupo, semearSegundoCnpj } from '@/test/semear-conta'
 import { FRASE_CNPJ_NAO_ENCONTRADO } from '@/lib/grupo-cnpj'
 import type { RegraPayload } from '@/lib/notagateway/regra-fiscal'
 import { ngFalsa } from '@/test/ng-falsa'
@@ -129,6 +129,18 @@ test('grupo de 2 CNPJs com linha sem CNPJ: gravar com o CNPJ escolhido preenche 
   })
 })
 
+test('grupo de 2 CNPJs com a credencial só no outro CNPJ: a regra é gravada sem consultar a NG', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const g = await grupoDeDoisCnpjs(tx, 'SoNoOutro')
+    await gravarCredencial(tx, g.grupoId, g.cnpjB)
+    const ng = ngFalsa({ [EMPRESA_NG]: { cnpj: '49366097000140', optanteSimplesNacional: true } })
+    const r = await mod.salvarRegraFiscal(admin, regraDe(g.grupoId, { cnpjGrupoId: g.cnpjA }), ng.deps, tx)
+    assert.deepEqual(r, { ok: true })
+    assert.deepEqual(ng.chamadas, [])
+    assert.equal((await linhaDaRegra(tx, g.grupoId))?.cnpj_grupo_id, g.cnpjA)
+  })
+})
+
 test('grupo de 1 CNPJ sem CNPJ no pedido: grava a regra no único CNPJ do grupo', async () => {
   await emTransacaoDesfeita(async tx => {
     const base = await semearContaBase(tx, { prefixo: 'RFISC7', nome: 'Unico', cnpj: cnpjDeTeste() })
@@ -185,6 +197,24 @@ test('CNPJ de outra Conta, CNPJ inexistente e id que não é uuid: a mesma frase
     }
     assert.deepEqual(ng.chamadas, [])
     assert.deepEqual(await linhaDaRegra(tx, x.grupoId), { cnpj_grupo_id: cnpjX, natureza_operacao: 'Venda de X' })
+  })
+})
+
+test('CNPJ de outro grupo da mesma Conta: recusa com a frase de CNPJ não encontrado, sem consultar a NG, e a regra dos dois grupos não muda', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const x = await semearContaBase(tx, { prefixo: 'RFISC7', nome: 'Irmao', cnpj: cnpjDeTeste() })
+    const cnpjX = await cnpjIdDoGrupo(tx, x.grupoId)
+    const irmao = await semearGrupo(tx, x.contaId, { prefixo: 'RFISC7', nome: 'IrmaoB', cnpj: cnpjDeTeste() })
+    const cnpjIrmao = await cnpjIdDoGrupo(tx, irmao.grupoId)
+    await gravarLinha(tx, x.grupoId, cnpjX, 'Venda de X')
+    await gravarLinha(tx, irmao.grupoId, cnpjIrmao, 'Venda do irmao')
+    await gravarCredencial(tx, irmao.grupoId, cnpjIrmao)
+    const ng = ngFalsa({ [EMPRESA_NG]: { cnpj: '49366097000140', optanteSimplesNacional: true } })
+    const r = await mod.salvarRegraFiscal(admin, regraDe(x.grupoId, { cnpjGrupoId: cnpjIrmao, naturezaOperacao: 'Venda invasora' }), ng.deps, tx)
+    assert.deepEqual(r, { ok: false, erro: FRASE_CNPJ_NAO_ENCONTRADO })
+    assert.deepEqual(ng.chamadas, [])
+    assert.deepEqual(await linhaDaRegra(tx, x.grupoId), { cnpj_grupo_id: cnpjX, natureza_operacao: 'Venda de X' })
+    assert.deepEqual(await linhaDaRegra(tx, irmao.grupoId), { cnpj_grupo_id: cnpjIrmao, natureza_operacao: 'Venda do irmao' })
   })
 })
 
