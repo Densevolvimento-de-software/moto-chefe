@@ -339,10 +339,14 @@ export async function cnpjGrupoDaLoja(contaId: string, lojaId: string, exec: Lei
   return linha && linha.cnpjGrupoId ? { grupoId: linha.grupoId, cnpjGrupoId: linha.cnpjGrupoId, cnpj: linha.cnpj } : null
 }
 
-// CNPJ e tipo da loja (#626, ADR-0026). Loja de outra Conta e loja inexistente devolvem o mesmo: nada.
+// CNPJ, tipo e empresa (razão e sede de cnpjs_grupo) da loja (#626, ADR-0026; #627). Loja de outra Conta e loja
+// inexistente devolvem o mesmo: nada. CD não tem CNPJ: cnpj e campos da empresa vêm nulos.
 export async function cnpjDaLoja(contaId: string, lojaId: string, exec: Leitor = db) {
   if (!ehUuid(lojaId)) return null
-  const [linha] = await exec.select({ cnpj: cnpjsGrupo.cnpj, tipo: lojas.tipo })
+  const [linha] = await exec.select({
+    grupoId: lojas.grupoId, tipo: lojas.tipo, cnpj: cnpjsGrupo.cnpj, razaoSocial: cnpjsGrupo.razaoSocial,
+    enderecoSede: cnpjsGrupo.enderecoSede, cidadeSede: cnpjsGrupo.cidadeSede, comarcaForo: cnpjsGrupo.comarcaForo,
+  })
     .from(lojas)
     .innerJoin(grupos, eq(grupos.id, lojas.grupoId))
     .leftJoin(cnpjsGrupo, eq(cnpjsGrupo.id, lojas.cnpjGrupoId))

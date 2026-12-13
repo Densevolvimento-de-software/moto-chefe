@@ -1,7 +1,7 @@
 import { db } from '@/lib/db'
 import { nomeDoModeloNaLoja } from '@/lib/modelos-da-conta'
 import { motoNaoArquivada } from '@/lib/queries/showroom'
-import { transferencias, motos, lojas, usuarios, modelos, grupos, motoStatusEnum } from '@/lib/db/schema'
+import { transferencias, motos, lojas, usuarios, modelos, grupos, cnpjsGrupo, motoStatusEnum } from '@/lib/db/schema'
 import { motivoParaNaoTransferir } from '@/lib/estado-moto'
 import { eq, or, and, ilike, inArray, desc } from 'drizzle-orm'
 import { alias, type PgSelect } from 'drizzle-orm/pg-core'
@@ -102,11 +102,15 @@ export async function listarMotosTransferiveis(lojaIds: string[], exec: Executor
 }
 
 const grupoDaOrigem = alias(grupos, 'grupo_origem')
+const cnpjOrigem = alias(cnpjsGrupo, 'cnpj_origem')
+const grupoDaDestino = alias(grupos, 'grupo_destino')
+const cnpjDestino = alias(cnpjsGrupo, 'cnpj_destino')
 
 /**
  * Uma transferência para o comprovante (#877), só se a origem ou o destino for uma das
  * `lojaIds` (as do grupo ativo, como na lista). Fora delas ou inexistente: `null`, igual.
- * A empresa do cabeçalho é a do grupo da loja de origem.
+ * A empresa do comprovante sai dos CNPJs das lojas (#627, D3): ver `empresaDaTransferencia`. O destino só entra
+ * se for da mesma Conta da origem.
  */
 export async function buscarTransferenciaDoGrupo(id: string, lojaIds: string[], exec: Executor = db) {
   if (!lojaIds.length) return null
@@ -114,12 +118,18 @@ export async function buscarTransferenciaDoGrupo(id: string, lojaIds: string[], 
     exec.select({
       ...colunasDaTransferencia,
       motor:              motos.motor,
-      empresaNome:        grupoDaOrigem.nome,
-      empresaRazaoSocial: grupoDaOrigem.razaoSocial,
-      empresaCnpj:        grupoDaOrigem.cnpj,
+      empresaNome:               grupoDaOrigem.nome,
+      empresaRazaoSocial:        cnpjOrigem.razaoSocial,
+      empresaCnpj:               cnpjOrigem.cnpj,
+      destinoEmpresaNome:        grupoDaDestino.nome,
+      destinoEmpresaRazaoSocial: cnpjDestino.razaoSocial,
+      destinoEmpresaCnpj:        cnpjDestino.cnpj,
     }).from(transferencias).$dynamic(),
   )
     .innerJoin(grupoDaOrigem, eq(lojaOrigem.grupoId, grupoDaOrigem.id))
+    .leftJoin(cnpjOrigem, eq(cnpjOrigem.id, lojaOrigem.cnpjGrupoId))
+    .leftJoin(grupoDaDestino, and(eq(grupoDaDestino.id, lojaDestino.grupoId), eq(grupoDaDestino.contaId, grupoDaOrigem.contaId)))
+    .leftJoin(cnpjDestino, and(eq(cnpjDestino.id, lojaDestino.cnpjGrupoId), eq(cnpjDestino.grupoId, grupoDaDestino.id)))
     .where(and(
       eq(transferencias.id, id),
       or(inArray(transferencias.lojaOrigemId, lojaIds), inArray(transferencias.lojaDestinoId, lojaIds)),

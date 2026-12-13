@@ -74,10 +74,13 @@ test('grupo inativo não entra na busca: o CNPJ dele, depois de desativado, não
   assert.equal(await mod.grupoDoCnpjNaConta(base.contaId, DIGITOS_A, tx), null)
 }))
 
-test('cnpjDaLoja: a loja da Conta devolve o CNPJ e o tipo; loja de outra Conta ou inexistente devolve nada', () => emTransacaoDesfeita(async tx => {
+test('cnpjDaLoja: a loja da Conta devolve o CNPJ, o tipo e a empresa; loja de outra Conta ou inexistente devolve nada', () => emTransacaoDesfeita(async tx => {
   const base = await semearContaBase(tx, { prefixo: PREFIXO, nome: 'Loja', cnpj: CNPJ_A })
   const outra = await semearContaBase(tx, { prefixo: PREFIXO, nome: 'LojaOutra', cnpj: DIGITOS_C })
-  assert.deepEqual(await mod.cnpjDaLoja(base.contaId, base.lojaId, tx), { cnpj: DIGITOS_A, tipo: 'loja' })
+  await tx.execute(sql`update grupos set razao_social = 'Empresa Loja', endereco_sede = 'Rua L', cidade_sede = 'Cidade L', comarca_foro = 'Comarca L' where id = ${base.grupoId}`)
+  assert.deepEqual(await mod.cnpjDaLoja(base.contaId, base.lojaId, tx), {
+    grupoId: base.grupoId, cnpj: DIGITOS_A, tipo: 'loja', razaoSocial: 'Empresa Loja', enderecoSede: 'Rua L', cidadeSede: 'Cidade L', comarcaForo: 'Comarca L',
+  })
   assert.equal(await mod.cnpjDaLoja(outra.contaId, base.lojaId, tx), null)
   assert.equal(await mod.cnpjDaLoja(base.contaId, randomUUID(), tx), null)
 }))
@@ -86,7 +89,7 @@ test('cnpjDaLoja: CD (sem CNPJ) devolve tipo cd e CNPJ nulo', () => emTransacaoD
   const base = await semearContaBase(tx, { prefixo: PREFIXO, nome: 'Cd', cnpj: CNPJ_A })
   const cdId = await idDoInsert(tx, sql`insert into lojas (nome, cidade, endereco, grupo_id, tipo)
     values ('CD', 'C', 'R', ${base.grupoId}, 'cd') returning id`)
-  assert.deepEqual(await mod.cnpjDaLoja(base.contaId, cdId, tx), { cnpj: null, tipo: 'cd' })
+  assert.deepEqual(await mod.cnpjDaLoja(base.contaId, cdId, tx), { grupoId: base.grupoId, cnpj: null, tipo: 'cd', razaoSocial: null, enderecoSede: null, cidadeSede: null, comarcaForo: null })
 }))
 
 test('Conta B não lê o CD da Conta A: cnpjDaLoja devolve nada, igual a uma loja inexistente', () => emTransacaoDesfeita(async tx => {
@@ -95,7 +98,7 @@ test('Conta B não lê o CD da Conta A: cnpjDaLoja devolve nada, igual a uma loj
   const cdId = await idDoInsert(tx, sql`insert into lojas (nome, cidade, endereco, grupo_id, tipo)
     values ('CD', 'C', 'R', ${base.grupoId}, 'cd') returning id`)
   // Controle positivo: a própria Conta lê o CD; sem ele, o nulo da Conta B passaria por isolamento.
-  assert.deepEqual(await mod.cnpjDaLoja(base.contaId, cdId, tx), { cnpj: null, tipo: 'cd' })
+  assert.deepEqual(await mod.cnpjDaLoja(base.contaId, cdId, tx), { grupoId: base.grupoId, cnpj: null, tipo: 'cd', razaoSocial: null, enderecoSede: null, cidadeSede: null, comarcaForo: null })
   assert.equal(await mod.cnpjDaLoja(outra.contaId, cdId, tx), null)
   assert.equal(await mod.cnpjDaLoja(outra.contaId, randomUUID(), tx), null)
 }))

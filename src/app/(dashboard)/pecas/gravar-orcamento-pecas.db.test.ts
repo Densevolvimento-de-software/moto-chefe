@@ -4,7 +4,9 @@ import { after, before, describe, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { apagarContasSemeadas, cnpjDeTeste, idDoInsert, semearContaBase, semearLoja, semearUsuario, type Base } from '@/test/semear-conta'
+import {
+  apagarContasSemeadas, cnpjDeTeste, idDoInsert, semearContaBase, semearDoisCnpjs, semearGrupo, semearLoja, semearUsuario, type Base,
+} from '@/test/semear-conta'
 import { sessaoDe } from '@/test/sessao'
 
 const url = process.env.TEST_DATABASE_URL
@@ -213,5 +215,22 @@ describe('gravar orçamento de peças', () => {
     await assert.rejects(inserir(A.grupoId, 100))
     await assert.rejects(inserir(A.grupoId, 1, -1))
     await inserir(A.grupoId, 1)
+  })
+
+  test('orçamento da loja de 2 CNPJs sai com a razão do CNPJ da loja, mesmo com a loja marcada com outro grupo', async () => {
+    const s = await db.transaction(tx => semearDoisCnpjs(tx, { prefixo: PREFIXO, nome: 'C1' }))
+    bases.push(s)
+    const c = await db.transaction(async tx => {
+      const aux = await semearUsuario(tx, s, { papel: 'aux_adm' })
+      const peca = await idDoInsert(tx, sql`insert into pecas_catalogo (nome, valor, conta_id) values ('Retrovisor', 100, ${s.contaId}) returning id`)
+      const voe = await semearGrupo(tx, s.contaId, { prefixo: PREFIXO, nome: 'Voe', cnpj: cnpjDeTeste() })
+      await tx.execute(sql`update grupos set razao_social = 'EMPRESA VOE' where id = ${voe.grupoId}`)
+      await tx.execute(sql`update lojas set grupo_contrato_id = ${voe.grupoId} where id = ${s.lojaId}`)
+      return { ...s, aux, vendedor: aux, mecanico: aux, socio: aux, peca, outraLoja: s.lojaBId }
+    })
+    const r = await gravar(c, 'aux_adm', { cliente: 'Maria', itens: [item(c)] } as never)
+    const [o] = await doGrupo(s.grupoId)
+    assert.equal(o.razao_social, 'EMPRESA A')
+    assert.equal(r.folha.razaoSocial, 'EMPRESA A')
   })
 })
