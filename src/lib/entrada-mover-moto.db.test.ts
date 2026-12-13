@@ -4,7 +4,7 @@
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
-import { cnpjDeTeste, idDoInsert, semearContaBase, semearGrupo, semearModelo, semearUsuario } from '@/test/semear-conta'
+import { cnpjDeTeste, cnpjDoId, idDoInsert, semearContaBase, semearGrupo, semearModelo, semearSegundoCnpj, semearUsuario } from '@/test/semear-conta'
 import { desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
 import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
 import { CHAVE_MOVER_MOTO_OUTRO_CNPJ } from '@/lib/liberacao-gradual-lista'
@@ -276,6 +276,55 @@ test('liberação ligada só no grupo de origem: não move para a loja de outro 
   const { erros } = await entrada.conferirMotosDaEntrada(tx, c.destino.lojaId, [c.entradaDoXml(chassi)], { grupoLiberado: null })
   assert.deepEqual(erros, [`${chassi}: chassi já existe no sistema`])
   assert.deepEqual(await estadoDaMoto(tx, motoId), antes)
+}))
+
+// Grupo com 2 CNPJs (#630): a NF pode ser de qualquer CNPJ do grupo da loja de destino, CD incluso.
+
+test('moto vendida pela NF do 2º CNPJ do grupo entra pela loja do 1º e grava o 2º como CNPJ de entrada', () => emTransacaoDesfeita(async tx => {
+  const c = await cenario(tx, 'EMOV15')
+  const chassi = 'EMOVCHASSI0015'
+  const motoId = await c.moto(chassi, c.origem.lojaId, '596', 'vendida', 'vendida')
+  await c.vender(motoId, c.origem.lojaId, '40697')
+  const cnpjSegundo = await cnpjDoId(tx, await semearSegundoCnpj(tx, c.destino.grupoId))
+
+  const { prontas, erros } = await entrada.conferirMotosDaEntrada(tx, c.destino.lojaId, [c.entradaDoXml(chassi, { destinatario: cnpjSegundo })], { grupoLiberado: null })
+  assert.deepEqual(erros, [])
+  assert.equal(prontas[0].movimento?.motoId, motoId)
+  await entrada.gravarMotosConferidas(tx, { lojaId: c.destino.lojaId, usuarioId: c.socioId, status: 'caixa', prontas, fiscais: [] })
+
+  const [cnpjDoSegundo] = await linhas(tx, sql`select id from cnpjs_grupo where cnpj = ${cnpjSegundo}`)
+  assert.deepEqual(await estadoDaMoto(tx, motoId), {
+    loja_id: c.destino.lojaId,
+    grupo_entrada_id: c.destino.grupoId,
+    cnpj_entrada_id: cnpjDoSegundo.id,
+    nota_fiscal_entrada: '40697',
+    status: 'caixa',
+    disponibilidade: null,
+  })
+}))
+
+test('moto vendida pela NF do CNPJ do grupo entra numa loja CD (sem CNPJ) e grava esse CNPJ como de entrada', () => emTransacaoDesfeita(async tx => {
+  const c = await cenario(tx, 'EMOV16')
+  const chassi = 'EMOVCHASSI0016'
+  const motoId = await c.moto(chassi, c.origem.lojaId, '596', 'vendida', 'vendida')
+  await c.vender(motoId, c.origem.lojaId, '40697')
+  const [cd] = await linhas(tx, sql`insert into lojas (nome, cidade, endereco, grupo_id, tipo, cnpj_grupo_id)
+    values ('EMOV16 CD', 'C', 'R', ${c.destino.grupoId}, 'cd', null) returning id`)
+
+  const { prontas, erros } = await entrada.conferirMotosDaEntrada(tx, cd.id, [c.entradaDoXml(chassi)], { grupoLiberado: null })
+  assert.deepEqual(erros, [])
+  assert.equal(prontas[0].movimento?.motoId, motoId)
+  await entrada.gravarMotosConferidas(tx, { lojaId: cd.id, usuarioId: c.socioId, status: 'caixa', prontas, fiscais: [] })
+
+  const [cnpjDoDestino] = await linhas(tx, sql`select id from cnpjs_grupo where cnpj = ${c.cnpjB}`)
+  assert.deepEqual(await estadoDaMoto(tx, motoId), {
+    loja_id: cd.id,
+    grupo_entrada_id: c.destino.grupoId,
+    cnpj_entrada_id: cnpjDoDestino.id,
+    nota_fiscal_entrada: '40697',
+    status: 'caixa',
+    disponibilidade: null,
+  })
 }))
 
 // Achados da revisão da release v1.58.0 (#662), sobre o código do #648.

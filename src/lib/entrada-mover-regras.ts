@@ -25,6 +25,9 @@ export type EntradaQueChega = {
   destinatarioCnpj: string
 }
 
+/** Frase da recusa quando a NF não é de CNPJ do grupo da loja de destino (ou o grupo não tem CNPJ). */
+export const FRASE_NF_FORA_DO_GRUPO_DE_DESTINO = 'a NF não é de CNPJ do grupo da loja de destino'
+
 /** Motivo para recusar a movimentação, ou null se ela pode entrar. */
 export function motivoParaMoverMoto(
   moto: MotoParaMover,
@@ -34,7 +37,7 @@ export function motivoParaMoverMoto(
   if (moto.arquivada) return 'moto arquivada'
   if (moto.nfEntradaAtual === entrada.numero) return 'a moto já tem entrada com esta NF'
   const destino = soDigitosDoc(entrada.destinatarioCnpj)
-  if (!destino || !cnpjsDoGrupoDestino.some(c => soDigitosDoc(c) === destino)) return 'a NF não é de CNPJ do grupo da loja de destino'
+  if (!destino || !cnpjsDoGrupoDestino.some(c => soDigitosDoc(c) === destino)) return FRASE_NF_FORA_DO_GRUPO_DE_DESTINO
   const atual = soDigitosDoc(moto.cnpjEntradaAtual)
   if (!atual) return 'moto sem CNPJ de entrada'
   if (soDigitosDoc(entrada.emitenteCnpj) !== atual) return 'a NF não saiu do CNPJ que tem a moto hoje'

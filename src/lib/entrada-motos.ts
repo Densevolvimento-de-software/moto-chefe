@@ -11,8 +11,8 @@ import { db } from '@/lib/db'
 import { podeAbrirRegistroDaLoja } from '@/lib/acesso-registro'
 import { contaDaLoja, lojasDoEscopo, type EscopoDoUsuario } from '@/lib/conta'
 import { modelosUsaveisPelaConta } from '@/lib/modelos-da-conta'
-import { cnpjGrupoDaLoja, cnpjsDoGrupo, grupoIdDaPropriaLoja } from '@/lib/grupo'
-import { motivoParaMoverMoto } from '@/lib/entrada-mover-regras'
+import { cnpjsDoGrupo, grupoIdDaPropriaLoja } from '@/lib/grupo'
+import { FRASE_NF_FORA_DO_GRUPO_DE_DESTINO, motivoParaMoverMoto } from '@/lib/entrada-mover-regras'
 import { chassisNasMotos } from '@/lib/busca-chassi'
 import { cnpjDeEntradaDaMoto, cnpjGrupoDoDestinatario, temMotoSemXml, type CnpjDoGrupo } from '@/lib/entrada-destinatario'
 import { chaveDoChassi } from '@/lib/entrada-lista'
@@ -137,13 +137,13 @@ function camposDaFicha(emitente: EmitenteNfe, ficha: FichaFiscal) {
 export type MotoConferida = { chassi: string; moto: MotoEntradaLote; precoCompra: string; movimento?: Movimento; cnpjEntradaId?: string }
 
 /** Conta, grupo e CNPJs da loja de destino, lidos uma vez por pedido e passados adiante (#630). */
-export type ContextoDaEntrada = { lojaId: string; contaId: string; cnpjs: CnpjDoGrupo[] }
+export type ContextoDaEntrada = { lojaId: string; contaId: string; grupoId: string | null; cnpjs: CnpjDoGrupo[] }
 
 export async function contextoDaEntrada(exec: Pick<typeof db, 'select'>, lojaId: string): Promise<ContextoDaEntrada> {
   const contaId = await contaDaLoja(lojaId, exec)
   const grupoId = await grupoIdDaPropriaLoja(lojaId, exec)
   const cnpjs = grupoId ? await cnpjsDoGrupo(contaId, grupoId, exec) : []
-  return { lojaId, contaId, cnpjs }
+  return { lojaId, contaId, grupoId, cnpjs }
 }
 
 type StatusDaMoto = (typeof motos.$inferSelect)['status']
@@ -206,12 +206,13 @@ async function planejarMovimentos(exec: Pick<typeof db, 'select'>, ctx: Contexto
   const planejamento: Planejamento = { movimentos: new Map(), recusas: new Map() }
   if (!lista.some(m => m.moto.emitenteCnpj && m.moto.destinatarioCnpj)) return planejamento
   const escopo: EscopoDoUsuario = { contaId: ctx.contaId, grupoLiberado: usuario.grupoLiberado }
-  const destino = await cnpjGrupoDaLoja(ctx.contaId, ctx.lojaId, exec)
-  if (!destino) return planejamento
+  const grupoId = ctx.grupoId
+  if (!grupoId) return planejamento
   // Liberação gradual (ADR-0022), decidida pelo grupo da loja de destino. Lida no mesmo executor da gravação, para que a
   // transação enxergue o que ela mesma grava; a memória de 30 s do servidor não entra aqui.
   const liberacao = await lerLinhas(exec, CHAVE_MOVER_MOTO_OUTRO_CNPJ)
-  if (!liberadaNoGrupo(liberacao.get(CHAVE_MOVER_MOTO_OUTRO_CNPJ), destino.grupoId)) return planejamento
+  if (!liberadaNoGrupo(liberacao.get(CHAVE_MOVER_MOTO_OUTRO_CNPJ), grupoId)) return planejamento
+  const cnpjsDoDestino = ctx.cnpjs.map(c => c.cnpj)
   for (const m of lista) {
     const emitenteCnpj = m.moto.emitenteCnpj
     const destinatarioCnpj = m.moto.destinatarioCnpj
@@ -229,18 +230,20 @@ async function planejarMovimentos(exec: Pick<typeof db, 'select'>, ctx: Contexto
         vendaAtual: venda ? { nfSaida: venda.nfSaida } : null,
       },
       { numero: m.moto.notaFiscal.trim(), modeloId: m.moto.modeloId, emitenteCnpj, destinatarioCnpj },
-      [destino.cnpj],
+      cnpjsDoDestino,
     )
-    if (motivo) {
-      planejamento.recusas.set(m.chassi, `${m.chassi}: chassi já existe no sistema (${motivo})`)
+    // O novo CNPJ de entrada é o próprio destinatário da NF (#630, M10): a regra já garante que ele é do grupo.
+    const cnpjGrupoId = cnpjGrupoDoDestinatario(destinatarioCnpj, ctx.cnpjs)
+    if (motivo || !cnpjGrupoId) {
+      planejamento.recusas.set(m.chassi, `${m.chassi}: chassi já existe no sistema (${motivo ?? FRASE_NF_FORA_DO_GRUPO_DE_DESTINO})`)
     } else {
       planejamento.movimentos.set(m.chassi, {
         motoId: atual.id,
         lojaAnteriorId: atual.lojaId,
         statusAnterior: atual.status,
         lojaId: ctx.lojaId,
-        grupoId: destino.grupoId,
-        cnpjGrupoId: destino.cnpjGrupoId,
+        grupoId,
+        cnpjGrupoId,
         pedidoVendaId: venda?.pedidoId ?? null,
       })
     }
