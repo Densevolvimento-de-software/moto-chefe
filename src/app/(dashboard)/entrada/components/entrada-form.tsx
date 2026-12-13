@@ -40,7 +40,8 @@ export function EntradaForm({ modelos, lojas, cnpjs, apelidos = [] }: { modelos:
   const [lojaId, setLojaId] = useState('')
   // Quem comprou as motos, quando o grupo tem 2+ CNPJs (id de cnpjs_grupo).
   const [cnpjComprador, setCnpjComprador] = useState('')
-  const [erroCnpjComprador, setErroCnpjComprador] = useState(false)
+  // Um Registrar sem escolha; o erro só vale enquanto a lista ainda pede o comprador (ver abaixo).
+  const [tentouSemCnpjComprador, setTentouSemCnpjComprador] = useState(false)
   const campoCnpjCompradorRef = useRef<HTMLSelectElement>(null)
   const pedeCnpjComprador = grupoTemVariosCnpjs(cnpjs)
   // Vale para o lançamento inteiro, nos dois modos; volta a Caixa depois de gravar (#10).
@@ -60,6 +61,8 @@ export function EntradaForm({ modelos, lojas, cnpjs, apelidos = [] }: { modelos:
   // Só XML: o comprador é o destinatário de cada nota, então o campo some e o aviso entra no lugar.
   const campoPlanilhaVisivel = pedeCnpjComprador && (linhasPlanilha.length === 0 || temMotoDePlanilha)
   const avisoXmlPlanilha = pedeCnpjComprador && linhasPlanilha.length > 0 && !temMotoDePlanilha
+  // Some quando a escolha é feita ou a lista deixa de pedir o comprador; volta só com novo Registrar.
+  const erroCnpjComprador = tentouSemCnpjComprador && !cnpjComprador && (modo === 'manual' ? pedeCnpjComprador : exigeCnpjComprador)
 
   // Peças da nota (#427): uma nota com peças por vez, conferida contra o catálogo
   // da Conta da loja de destino.
@@ -119,19 +122,19 @@ export function EntradaForm({ modelos, lojas, cnpjs, apelidos = [] }: { modelos:
   // --- CNPJ comprador ---
   function escolherCnpjComprador(id: string) {
     setCnpjComprador(id)
-    setErroCnpjComprador(false)
+    setTentouSemCnpjComprador(false)
   }
 
   // Sem toast: o erro e o foco vão para o campo (o navegador rola até ele, numa planilha longa).
   function recusarSemCnpjComprador() {
-    setErroCnpjComprador(true)
+    setTentouSemCnpjComprador(true)
     campoCnpjCompradorRef.current?.focus()
   }
 
   // A escolha vale para a loja, o modo e o envio em que foi feita: troca de um deles começa de novo.
   function zerarCnpjComprador() {
     setCnpjComprador('')
-    setErroCnpjComprador(false)
+    setTentouSemCnpjComprador(false)
   }
 
   function trocarLoja(id: string) {
@@ -217,6 +220,7 @@ export function EntradaForm({ modelos, lojas, cnpjs, apelidos = [] }: { modelos:
   // Desfazer pendente valiam para a lista antiga.
   function substituirLista(novas: MotoImportada[]) {
     setLinhasPlanilha(novas)
+    setTentouSemCnpjComprador(false)
     setMarcadas(new Set())
     setListaEsvaziada(false)
     fecharAvisoDesfazer()
@@ -236,6 +240,7 @@ export function EntradaForm({ modelos, lojas, cnpjs, apelidos = [] }: { modelos:
     const { ficam, exclusao } = tirarMarcadas(linhasPlanilha, indices)
     const { tiradas } = exclusao
     setLinhasPlanilha(ficam)
+    setTentouSemCnpjComprador(false)
     setMarcadas(new Set())
     setListaEsvaziada(ficam.length === 0)
     fecharAvisoDesfazer()
@@ -252,6 +257,7 @@ export function EntradaForm({ modelos, lojas, cnpjs, apelidos = [] }: { modelos:
   function desfazerExclusao(exclusao: Exclusao) {
     if (enviando.current) return
     setLinhasPlanilha(prev => devolverTiradas(prev, exclusao))
+    setTentouSemCnpjComprador(false)
     setMarcadas(new Set())
   }
 
@@ -387,6 +393,7 @@ export function EntradaForm({ modelos, lojas, cnpjs, apelidos = [] }: { modelos:
     }
 
     setLinhasPlanilha(prev => acrescentarDoXml(prev, novas))
+    setTentouSemCnpjComprador(false)
     setOrigemDasLinhas('xml')
     toast.success(`${novas.length} moto(s) de ${files.length} nota(s) importadas`)
     // Fixo até fechar: moto a menos na leitura passava despercebida em 9 s (#289).
