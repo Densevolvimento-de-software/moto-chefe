@@ -307,6 +307,31 @@ test('checklist: com A1 válido, Nota Gateway com empresa e regra, os três apar
   }), Desfazer)
 })
 
+test('checklist: contrato sem CNPJ ou fora do grupo: o A1, a Nota Gateway e a regra voltam no resumo em falta', async () => {
+  await assert.rejects(db.transaction(async tx => {
+    const c = await cenario(tx)
+    const id = await cnpjIdDoGrupo(tx, c.grupo)
+    await a1NoCnpj(tx, c.grupo, id, CNPJ, true)
+    await ngNoCnpj(tx, c.grupo, id, 'emp-1')
+    await regraNoCnpj(tx, c.grupo, id)
+
+    await tx.execute(sql`update adesoes_mova set cnpj = null where id = ${c.adesao}`)
+    const semCnpj = await dadosDaAtivacao(c.adesao, tx)
+    assert.deepEqual(
+      { certificado: semCnpj?.resumo.certificado, notaGateway: semCnpj?.resumo.notaGateway, regraFiscal: semCnpj?.resumo.regraFiscal, contrato: semCnpj?.resumo.cnpjDoContrato },
+      { certificado: null, notaGateway: false, regraFiscal: false, contrato: 'sem_cnpj' },
+    )
+
+    await tx.execute(sql`update adesoes_mova set cnpj = ${cnpjDeTeste()} where id = ${c.adesao}`)
+    const fora = await dadosDaAtivacao(c.adesao, tx)
+    assert.deepEqual(
+      { certificado: fora?.resumo.certificado, notaGateway: fora?.resumo.notaGateway, regraFiscal: fora?.resumo.regraFiscal, contrato: fora?.resumo.cnpjDoContrato },
+      { certificado: null, notaGateway: false, regraFiscal: false, contrato: 'fora_do_grupo' },
+    )
+    throw new Desfazer()
+  }), Desfazer)
+})
+
 test('checklist: portal e motos seguem por grupo, mesmo com o contrato no 2º CNPJ', async () => {
   await assert.rejects(db.transaction(async tx => {
     const c = await cenario(tx)
