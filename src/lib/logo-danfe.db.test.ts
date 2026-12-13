@@ -340,11 +340,11 @@ test('grupo com 2 CNPJs: a logo vai para a empresa da config do CNPJ escolhido e
   await assert.rejects(db.transaction(async tx => {
     const c = await cenario(tx)
     const segundo = await semearSegundoCnpj(tx, c.grupoA)
-    await configNoCnpj(tx, c.grupoA, segundo, 'empresa-b')
+    await configNoCnpj(tx, c.grupoA, segundo, 'empresa-a2')
     const d = dependencias(tx, { cnpjNaNg: await cnpjDoId(tx, segundo) })
     const r = await enviarLogoDanfe(c.socioA, c.grupoA, segundo, png, '', d.deps, tx)
     assert.equal(r.ok, true)
-    assert.deepEqual(d.ng, ['empresa-b'])
+    assert.deepEqual(d.ng, ['empresa-a2'])
     assert.ok(await registroDoCnpj(tx, segundo))
     throw new Desfazer()
   }), Desfazer)
@@ -354,7 +354,7 @@ test('CNPJ da NG diferente do CNPJ escolhido recusa a logo, mesmo que bata com o
   await assert.rejects(db.transaction(async tx => {
     const c = await cenario(tx)
     const segundo = await semearSegundoCnpj(tx, c.grupoA)
-    await configNoCnpj(tx, c.grupoA, segundo, 'empresa-b')
+    await configNoCnpj(tx, c.grupoA, segundo, 'empresa-a2')
     const d = dependencias(tx, { cnpjNaNg: CNPJ_A })
     assert.deepEqual(await enviarLogoDanfe(c.socioA, c.grupoA, segundo, png, '', d.deps, tx), {
       ok: false,
@@ -453,7 +453,7 @@ test('envio com site grava o site na linha do CNPJ escolhido', async () => {
   await assert.rejects(db.transaction(async tx => {
     const c = await cenario(tx)
     const segundo = await semearSegundoCnpj(tx, c.grupoA)
-    await configNoCnpj(tx, c.grupoA, segundo, 'empresa-b')
+    await configNoCnpj(tx, c.grupoA, segundo, 'empresa-a2')
     const d = dependencias(tx, { cnpjNaNg: await cnpjDoId(tx, segundo) })
     assert.equal((await enviarLogoDanfe(c.socioA, c.grupoA, segundo, png, ' b.com.br ', d.deps, tx)).ok, true)
     assert.equal(await siteDoCnpj(tx, segundo), 'b.com.br')
