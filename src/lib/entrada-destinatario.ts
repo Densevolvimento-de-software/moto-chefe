@@ -1,7 +1,7 @@
 // Regra pura do destinatário da Entrada (#674): a moto de XML só entra se a nota foi emitida para um CNPJ
 // de loja do grupo de entrada. Sem banco: quem busca os CNPJs do grupo é a casca (entrada-motos.ts).
-import { formatarCpfCnpj, rotuloDocumento, soDigitosDoc, tipoPessoaSeCompleto } from '@/lib/documento'
-import { escolherCnpjDoGrupo, FRASE_CNPJ_NAO_ENCONTRADO } from '@/lib/grupo-cnpj'
+import { formatarCpfCnpj, rotuloDocumento, tipoPessoaSeCompleto } from '@/lib/documento'
+import { acharCnpjNaLista, escolherCnpjDoGrupo, FRASE_CNPJ_NAO_ENCONTRADO } from '@/lib/grupo-cnpj'
 
 export type CnpjDoGrupo = { id: string; cnpj: string }
 
@@ -20,9 +20,7 @@ export function temMotoSemXml(motos: readonly { moto: { destinatarioCnpj?: strin
 
 /** Linha de `cnpjs_grupo` a que a nota foi emitida; null se o destinatário é de fora, vazio ou não tem 14 dígitos. */
 export function cnpjGrupoDoDestinatario(destinatario: string | null | undefined, cnpjsDoGrupo: readonly CnpjDoGrupo[]): string | null {
-  const d = soDigitosDoc(destinatario)
-  if (d.length !== 14) return null
-  return cnpjsDoGrupo.find(c => soDigitosDoc(c.cnpj) === d)?.id ?? null
+  return acharCnpjNaLista(cnpjsDoGrupo, destinatario)?.id ?? null
 }
 
 export const FRASE_ESCOLHER_CNPJ_COMPRADOR = 'Escolha o CNPJ comprador.'

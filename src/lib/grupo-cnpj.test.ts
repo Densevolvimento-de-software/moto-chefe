@@ -1,6 +1,18 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { cnpjTem14Digitos, ehCnpjEmOutroGrupo, escolherCnpjDoGrupo, escolherCnpjPeloTitular, grupoTemVariosCnpjs, somenteDigitos, unicoOuNada } from './grupo-cnpj'
+import { acharCnpjNaLista, cnpjTem14Digitos, ehCnpjEmOutroGrupo, escolherCnpjDoGrupo, escolherCnpjPeloTitular, grupoTemVariosCnpjs, somenteDigitos, unicoOuNada } from './grupo-cnpj'
+
+// Linha da lista cujo CNPJ tem os mesmos 14 dígitos (com ou sem máscara); nulo, vazio, com outro tamanho ou fora da lista dão nada.
+test('acha a linha do CNPJ na lista, com ou sem máscara; nulo, vazio, 13 dígitos e fora da lista dão nada', () => {
+  const lista = [{ id: 'cg-1', cnpj: '57.113.017/0001-72' }, { id: 'cg-2', cnpj: '63009605000163' }]
+  assert.deepEqual(acharCnpjNaLista(lista, '57113017000172'), lista[0])
+  assert.deepEqual(acharCnpjNaLista(lista, '63.009.605/0001-63'), lista[1])
+  assert.equal(acharCnpjNaLista(lista, null), null)
+  assert.equal(acharCnpjNaLista(lista, undefined), null)
+  assert.equal(acharCnpjNaLista(lista, ''), null)
+  assert.equal(acharCnpjNaLista(lista, '5711301700017'), null)
+  assert.equal(acharCnpjNaLista(lista, '99888777000166'), null)
+})
 
 // Grupo com 2 ou mais CNPJs pede o CNPJ comprador na Entrada e na tela; com 0 ou 1 não pede.
 test('grupo tem vários CNPJs só a partir de 2', () => {
