@@ -471,6 +471,7 @@ export function EntradaForm({ modelos, lojas, cnpjs, apelidos = [] }: { modelos:
           fiscais: fichasDoEnvio(linhasPlanilha),
           pecas: paraGravacao(linhasPecas),
           statusNaEntrada,
+          ...(pedeCnpjComprador && cnpjComprador ? { cnpjComprador } : {}),
         })
         if (result.error) {
           toast.error(result.error, { duration: Infinity, closeButton: true })
@@ -504,6 +505,7 @@ export function EntradaForm({ modelos, lojas, cnpjs, apelidos = [] }: { modelos:
         })),
         fiscais: fichasDoEnvio(linhasPlanilha),
         statusNaEntrada,
+        ...(pedeCnpjComprador && cnpjComprador ? { cnpjComprador } : {}),
       })
 
       if (result.error) {

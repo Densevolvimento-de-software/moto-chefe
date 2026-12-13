@@ -670,3 +670,27 @@ test('escolher um CNPJ depois do erro apaga o erro', async () => {
   assert.equal(erroDoCnpj(), null)
   assert.equal(campoDoCnpj()?.getAttribute('aria-invalid'), 'false')
 })
+
+test('2 CNPJs, planilha: o registro da planilha leva o id do CNPJ escolhido', async () => {
+  await montar([], DOIS_CNPJS)
+  await carregarPlanilha(PLANILHA)
+  await escolherLoja()
+  await preencher(campoDoCnpj(), 'cn2')
+  await clicar(botao('Registrar entrada'))
+  await esperar(() => enviados.length === 1)
+  assert.equal(enviados[0].action, 'lote')
+  assert.equal(enviados[0].dados.cnpjComprador, 'cn2')
+})
+
+test('2 CNPJs, nota com peças: a moto de planilha leva o id do CNPJ escolhido na nota', async () => {
+  await montar([], DOIS_CNPJS)
+  await carregarXml(notaXml('444', ['TESTE0000GG000003'], true), 1)
+  await carregarPlanilha(PLANILHA)
+  await escolherLoja()
+  await preencher(campoDoCnpj(), 'cn1')
+  await esperar(() => botao('Registrar entrada')?.textContent?.trim() === 'Registrar entrada (7 motos e 1 peça)')
+  await clicar(botao('Registrar entrada'))
+  await esperar(() => enviados.length === 1)
+  assert.equal(enviados[0].action, 'nota')
+  assert.equal(enviados[0].dados.cnpjComprador, 'cn1')
+})
