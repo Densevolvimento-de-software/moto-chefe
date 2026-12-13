@@ -2,7 +2,6 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { acharCnpjNaLista, cnpjTem14Digitos, ehCnpjEmOutroGrupo, escolherCnpjDoGrupo, escolherCnpjPeloTitular, grupoTemVariosCnpjs, somenteDigitos, unicoOuNada } from './grupo-cnpj'
 
-// Linha da lista cujo CNPJ tem os mesmos 14 dígitos (com ou sem máscara); nulo, vazio, com outro tamanho ou fora da lista dão nada.
 test('acha a linha do CNPJ na lista, com ou sem máscara; nulo, vazio, 13 dígitos e fora da lista dão nada', () => {
   const lista = [{ id: 'cg-1', cnpj: '57.113.017/0001-72' }, { id: 'cg-2', cnpj: '63009605000163' }]
   assert.deepEqual(acharCnpjNaLista(lista, '57113017000172'), lista[0])

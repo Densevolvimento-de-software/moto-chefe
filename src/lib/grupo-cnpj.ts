@@ -27,6 +27,7 @@ export function unicoOuNada<T>(linhas: readonly T[]): T | null {
   return linhas.length === 1 ? linhas[0] : null
 }
 
+// Não confere Conta nem grupo: quem chama passa a lista do grupo certo.
 export function acharCnpjNaLista<T extends { cnpj: string }>(cnpjs: readonly T[], cnpj: string | null | undefined): T | null {
   const d = somenteDigitos(cnpj ?? '')
   if (d.length !== 14) return null
