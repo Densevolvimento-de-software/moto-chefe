@@ -62,6 +62,10 @@ test('conta de titular de outra Rede que sumiu fica "titular_outra_rede", e não
   assert.equal(estadoDaConta(conta({ titularDeOutraRede: true, ausenteDesde: SUMIU_DESDE, pix: true })), 'titular_outra_rede')
 })
 
+test('poupança de titular de outra Rede fica "titular_outra_rede", e não "sem_perguntas"', () => {
+  assert.equal(estadoDaConta(conta({ tipo: 'poupanca', titularDeOutraRede: true })), 'titular_outra_rede')
+})
+
 test('conta de titular de outra Rede sem resposta, com trava, fica "titular_outra_rede", e não "travada_outro_grupo"', () => {
   assert.equal(estadoDaConta(conta({ titularDeOutraRede: true, respondidoEm: null, travadaPix: true })), 'titular_outra_rede')
 })
