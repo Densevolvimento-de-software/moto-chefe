@@ -2,7 +2,7 @@
  * Cadastro de maquininhas do grupo (#471). O grupo vem sempre do servidor (grupo ativo do
  * sócio); toda leitura e gravação leva o grupo no where, então a de outra Conta e a inexistente
  * recebem a mesma frase. O CNPJ de uma maquininha nova (#633) sai de cnpjDoGrupoEscolhido, com a
- * Conta no where: o pedido só escolhe entre os CNPJs da Conta.
+ * Conta no where: o pedido só escolhe entre os CNPJs do grupo da sessão.
  */
 import { and, asc, eq, ne } from 'drizzle-orm'
 import type { db } from '@/lib/db'
