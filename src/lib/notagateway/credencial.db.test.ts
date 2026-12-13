@@ -555,3 +555,23 @@ test('credencial com dados obrigatórios faltando na NG: a linha é gravada e o 
     throw new Desfazer()
   }), Desfazer)
 })
+
+test('credencial com empresa habilitada e dados completos na NG: salva sem nenhum aviso', async () => {
+  await assert.rejects(db.transaction(async tx => {
+    const c = await cenario(tx)
+    const ng = ngFalsa({ [EMPRESA]: { cnpj: '49366097000140', status: 'Habilitada', dadosObrigatoriosPreenchidos: true } })
+    assert.deepEqual(await salvarCredencial(c.geral, { ...payload(c.grupo), empresaId: EMPRESA }, ng.deps, tx), { ok: true })
+    assert.equal(await empresaDoGrupo(tx, c.grupo), EMPRESA)
+    throw new Desfazer()
+  }), Desfazer)
+})
+
+test('credencial com a NG sem status nem dadosObrigatoriosPreenchidos na resposta: salva sem aviso', async () => {
+  await assert.rejects(db.transaction(async tx => {
+    const c = await cenario(tx)
+    const ng = ngFalsa({ [EMPRESA]: { cnpj: '49366097000140', status: null, dadosObrigatoriosPreenchidos: null } })
+    assert.deepEqual(await salvarCredencial(c.geral, { ...payload(c.grupo), empresaId: EMPRESA }, ng.deps, tx), { ok: true })
+    assert.equal(await empresaDoGrupo(tx, c.grupo), EMPRESA)
+    throw new Desfazer()
+  }), Desfazer)
+})
