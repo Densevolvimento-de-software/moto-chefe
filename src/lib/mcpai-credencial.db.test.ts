@@ -4,7 +4,7 @@ import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { semearContaBase } from '@/test/semear-conta'
+import { cnpjDeTeste, semearContaBase } from '@/test/semear-conta'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) throw new Error('Use somente Postgres descartável local')
@@ -30,10 +30,8 @@ after(async () => {
 })
 
 // CNPJ novo a cada grupo: `cnpjs_grupo` tem índice único (migração 0232).
-const cnpjNovo = () => String(Math.floor(Math.random() * 1e14)).padStart(14, '0')
-
 async function grupo(o: { chave: string | null; ids: string[] }) {
-  const base = await semearContaBase(db, { prefixo: 'MCPCRED', nome: randomUUID(), cnpj: cnpjNovo() })
+  const base = await semearContaBase(db, { prefixo: 'MCPCRED', nome: randomUUID(), cnpj: cnpjDeTeste() })
   await db.execute(sql`update grupos set mcpai_endpoint_url = ${o.chave ? cifrar(o.chave) : null},
     mcpai_contas_pix_ids = ${sql.param(o.ids)}::text[] where id = ${base.grupoId}`)
   return { grupoId: base.grupoId }

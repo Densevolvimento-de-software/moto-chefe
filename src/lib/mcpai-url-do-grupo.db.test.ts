@@ -4,7 +4,7 @@ import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { semearContaBase } from '@/test/semear-conta'
+import { cnpjDeTeste, semearContaBase } from '@/test/semear-conta'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) throw new Error('Use somente Postgres descartável local')
@@ -50,11 +50,9 @@ after(async () => {
   await (globalThis as { __pgPool?: { end(): Promise<void> } }).__pgPool?.end()
 })
 
-const cnpjNovo = () => String(Math.floor(Math.random() * 1e14)).padStart(14, '0')
-
 // Grupo com a chave do mcp.ai cifrada na linha, como o cadastro em /admin/grupos.
 async function grupo(chave: string) {
-  const cnpj = cnpjNovo()
+  const cnpj = cnpjDeTeste()
   const base = await semearContaBase(db, { prefixo: 'MCPURL', nome: randomUUID(), cnpj })
   await db.execute(sql`update grupos set mcpai_endpoint_url = ${cifrar(chave)} where id = ${base.grupoId}`)
   return { id: base.grupoId, cnpj }
