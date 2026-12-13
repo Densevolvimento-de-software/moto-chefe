@@ -304,7 +304,7 @@ test('onboarding com 2 CNPJs, do XML à gravação: a moto do destinatário do 2
   })
 })
 
-test('lote do onboarding: moto de XML com destinatário de CNPJ de fora do grupo grava sem CNPJ de entrada, e o gatilho da 0227 preenche (#731)', async () => {
+test('lote do onboarding: moto de XML com destinatário de fora do grupo grava com o único CNPJ do grupo, como antes (guarda, #731)', async () => {
   await emTransacaoDesfeita(async tx => {
     const c = await cenarioLote(tx)
     const r = await entrada.gravarLoteDeEntrada(tx, {

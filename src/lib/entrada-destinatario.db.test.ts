@@ -338,7 +338,7 @@ test('grupo com 2 CNPJs: entrada manual sem comprador recusa com a frase de esco
   assert.deepEqual(await motosGravadas([P + 'M3']), [])
 })
 
-test('entrada manual não grava campo que o navegador manda além dos da moto (loja, grupo, CNPJ, status)', async () => {
+test('entrada manual de 1 CNPJ: campos forjados no payload (loja, grupo, CNPJ, status) dão o mesmo resultado de antes (guarda)', async () => {
   usuarioDaSessao = semente.socioA
   const forjada = {
     chassi: P + 'M4', cor: 'CINZA', motor: '', status: 'vendida', lojaId: semente.irmaoLoja, grupoEntradaId: semente.irmaoGrupo,
