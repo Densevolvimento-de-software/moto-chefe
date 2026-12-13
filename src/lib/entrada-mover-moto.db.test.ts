@@ -225,7 +225,7 @@ test('NF destinada a outro CNPJ, que não é o da loja: recusa e a moto não mud
   const antes = await estadoDaMoto(tx, motoId)
 
   const { erros } = await entrada.conferirMotosDaEntrada(tx, c.destino.lojaId, [c.entradaDoXml(chassi, { destinatario: c.cnpjC })], { grupoLiberado: null })
-  assert.deepEqual(erros, [`${chassi}: chassi já existe no sistema (a NF não é do CNPJ da loja de destino)`])
+  assert.deepEqual(erros, [`${chassi}: chassi já existe no sistema (a NF não é de CNPJ do grupo da loja de destino)`])
   assert.deepEqual(await estadoDaMoto(tx, motoId), antes)
 }))
 

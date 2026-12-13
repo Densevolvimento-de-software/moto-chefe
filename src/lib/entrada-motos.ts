@@ -229,7 +229,7 @@ async function planejarMovimentos(exec: Pick<typeof db, 'select'>, ctx: Contexto
         vendaAtual: venda ? { nfSaida: venda.nfSaida } : null,
       },
       { numero: m.moto.notaFiscal.trim(), modeloId: m.moto.modeloId, emitenteCnpj, destinatarioCnpj },
-      destino.cnpj,
+      [destino.cnpj],
     )
     if (motivo) {
       planejamento.recusas.set(m.chassi, `${m.chassi}: chassi já existe no sistema (${motivo})`)
