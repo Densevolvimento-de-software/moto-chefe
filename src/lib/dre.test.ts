@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   montarDre, somarEntradas, grupoOuOutras, rotuloGrupo,
-  GRUPOS_DRE, ENTRADA_VAZIA, deducoesDoFinanceiro, dreResumido, montarMatriz, receitaLiquidaDe, taxasDaReceita, destacarUltima, type EntradaDre,
+  GRUPOS_DRE, ENTRADA_VAZIA, deducoesDoFinanceiro, dreResumido, montarMatriz, receitaLiquidaDe, taxasDaReceita, destacarUltima, mesDoParametro, type EntradaDre,
 } from './dre'
 
 const valor = (linhas: ReturnType<typeof montarDre>, chave: string) =>
@@ -233,4 +233,12 @@ test('Por loja: com Todas as lojas a última coluna (o TOTAL) se destaca; com um
 test('Evolução: a última coluna (o mês corrente) se destaca com Todas as lojas e com uma loja escolhida', () => {
   assert.equal(destacarUltima('evolucao', null), true)
   assert.equal(destacarUltima('evolucao', 'loja-1'), true)
+})
+
+// #705: mês fora de 1 a 12 ("2026-13", "2026-00") e vazio, ausente ou lixo caem no padrão recebido.
+test('mesDoParametro: "AAAA-MM" válido vira ano e mês; qualquer outra coisa cai no padrão recebido', () => {
+  assert.deepEqual(mesDoParametro('2026-10', '2026-12'), { ano: 2026, mes: 10, texto: '2026-10' })
+  for (const ruim of ['2026-13', '2026-00', '2026-8', '', undefined, 'lixo']) {
+    assert.deepEqual(mesDoParametro(ruim, '2026-12'), { ano: 2026, mes: 12, texto: '2026-12' }, `entrada: ${ruim}`)
+  }
 })
