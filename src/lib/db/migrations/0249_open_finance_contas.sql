@@ -35,8 +35,9 @@ create table open_finance_contas (
   criado_em          timestamptz not null default now(),
   constraint open_finance_contas_grupo_conta_fkey foreign key (grupo_id, conta_id) references grupos (id, conta_id) on update cascade on delete cascade,
   constraint open_finance_contas_grupo_conta_mcpai_key unique (grupo_id, conta_mcpai),
-  -- Sem espaço nas pontas: 'X ' e 'X' seriam ids diferentes para as travas abaixo. Vazio também recusa.
-  constraint open_finance_contas_conta_mcpai_valido check (conta_mcpai <> '' and conta_mcpai = btrim(conta_mcpai)),
+  -- Nenhum espaço em branco (tab e quebra de linha também): o id do mcp.ai não passa pelo ID_VALIDO do PIX, e 'X' com tab
+  -- no fim seria outro id para as travas abaixo. Vazio também recusa.
+  constraint open_finance_contas_conta_mcpai_valido check (conta_mcpai <> '' and conta_mcpai !~ '[[:space:]]'),
   constraint open_finance_contas_tipo_check check (tipo in ('corrente', 'poupanca', 'cartao')),
   -- Últimos dígitos como o banco mostra, com dígito verificador; nunca o número inteiro.
   constraint open_finance_contas_final_check check (char_length(final) <= 8),

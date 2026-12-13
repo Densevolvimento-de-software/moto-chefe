@@ -1314,7 +1314,7 @@ export const openFinanceContas = pgTable('open_finance_contas', {
   unique('open_finance_contas_grupo_conta_mcpai_key').on(t.grupoId, t.contaMcpai),
   uniqueIndex('open_finance_contas_conta_mcpai_despesa_key').on(t.contaMcpai).where(sql`despesa and not legado_despesa`),
   uniqueIndex('open_finance_contas_conta_mcpai_pix_key').on(t.contaMcpai).where(sql`pix and not legado_pix`),
-  check('open_finance_contas_conta_mcpai_valido', sql`${t.contaMcpai} <> '' and ${t.contaMcpai} = btrim(${t.contaMcpai})`),
+  check('open_finance_contas_conta_mcpai_valido', sql`${t.contaMcpai} <> '' and ${t.contaMcpai} !~ '[[:space:]]'`),
   check('open_finance_contas_tipo_check', sql`${t.tipo} in ('corrente', 'poupanca', 'cartao')`),
   check('open_finance_contas_final_check', sql`char_length(${t.final}) <= 8`),
   check('open_finance_contas_titular_documento_check', sql`${t.titularDocumento} ~ '^([0-9]{11}|[0-9]{14})$'`),
