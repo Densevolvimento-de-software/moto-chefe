@@ -23,6 +23,7 @@ import { avisoCnpjDoGrupo, motivoBloqueioVinculo } from '@/lib/adesao-grupo'
 import { colunasSede } from '@/lib/sede-colunas'
 import { aplicarCertificadoDaAdesao, aplicarPortalDaAdesao, criarLojaDaAdesao, dadosDaAtivacao } from '@/lib/ativacao-cliente'
 import { criarUsuariosDaAdesao } from '@/lib/ativacao-usuarios'
+import { cnpjsDoGrupo } from '@/lib/grupo'
 
 async function assertAdmin() {
   const u = await getUsuarioLogado()
@@ -233,13 +234,13 @@ export async function vincularGrupoAction(
 
   let aviso: string | null = null
   if (grupoId) {
-    const [g] = await db.select({ cnpj: grupos.cnpj, ativo: grupos.ativo }).from(grupos).where(eq(grupos.id, grupoId))
+    const [g] = await db.select({ contaId: grupos.contaId, ativo: grupos.ativo }).from(grupos).where(eq(grupos.id, grupoId))
     if (!g) return { ok: false, erro: 'Grupo não encontrado' }
     if (!g.ativo) return { ok: false, erro: 'Grupo inativo não gera mensalidade' }
     const [adesaoJaLigada] = await db.select({ loja: adesoesMova.loja }).from(adesoesMova)
       .where(and(eq(adesoesMova.grupoId, grupoId), sql`${adesoesMova.id} <> ${id}`)).limit(1)
     if (adesaoJaLigada) return { ok: false, erro: `Este grupo já está ligado à adesão de ${adesaoJaLigada.loja}` }
-    aviso = avisoCnpjDoGrupo(a.cnpj, g.cnpj)
+    aviso = avisoCnpjDoGrupo(a.cnpj, await cnpjsDoGrupo(g.contaId, grupoId))
   }
 
   try {
