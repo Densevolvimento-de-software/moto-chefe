@@ -419,17 +419,24 @@ const fraseDoChassiCadastrado = (m: { noEscopo: boolean; arquivada: boolean }) =
  * arquivado ou não (#456, #517); o arquivado do escopo orienta o RADAR (#691).
  */
 export async function recusasDeChassiCadastrado(exec: Pick<typeof db, 'select'>, escopo: EscopoDoUsuario, chassis: string[]): Promise<string[]> {
-  if (!chassis.length) return []
+  return [...(await recusasPorChassiCadastrado(exec, escopo, chassis)).values()]
+}
+
+/** A mesma recusa de `recusasDeChassiCadastrado`, indexada pelo chassi que já é moto. */
+async function recusasPorChassiCadastrado(exec: Pick<typeof db, 'select'>, escopo: EscopoDoUsuario, chassis: string[]): Promise<Map<string, string>> {
+  const recusas = new Map<string, string>()
+  if (!chassis.length) return recusas
   const existentes = await exec.select({
     chassi: motos.chassi,
     arquivadaEm: motos.arquivadaEm,
     noEscopo: sql<boolean>`${inArray(motos.lojaId, lojasDoEscopo(escopo))}`,
   }).from(motos).where(inArray(motos.chassi, chassis))
   const porChassi = new Map(existentes.map(m => [m.chassi, m]))
-  return chassis.flatMap(chassi => {
+  for (const chassi of chassis) {
     const m = porChassi.get(chassi)
-    return m ? [`${chassi}: ${fraseDoChassiCadastrado({ noEscopo: m.noEscopo, arquivada: m.arquivadaEm !== null })}`] : []
-  })
+    if (m) recusas.set(chassi, `${chassi}: ${fraseDoChassiCadastrado({ noEscopo: m.noEscopo, arquivada: m.arquivadaEm !== null })}`)
+  }
+  return recusas
 }
 
 /**
@@ -458,8 +465,15 @@ export async function inserirMotosUmaAUma(
   const erros: string[] = []
   const ctx = e.ctx ?? await contextoDaEntrada(exec, e.lojaId)
   const { movimentos, recusas } = await planejarMovimentos(exec, ctx, e.motos, e.usuario)
+  // Chassi que já é moto recusa antes do insert: sem isso, moto de XML de fora (sem CNPJ de entrada) bate no NOT NULL
+  // do CNPJ de entrada, em 2+ CNPJs, antes da unicidade do chassi (#630, N3).
+  const cadastrados = await recusasPorChassiCadastrado(
+    exec,
+    { contaId: ctx.contaId, grupoLiberado: e.usuario.grupoLiberado },
+    e.motos.map(m => m.chassi).filter(c => !movimentos.has(c) && !recusas.has(c)),
+  )
   for (const m of e.motos) {
-    const recusa = recusas.get(m.chassi)
+    const recusa = recusas.get(m.chassi) ?? cadastrados.get(m.chassi)
     if (recusa) {
       erros.push(recusa)
       continue

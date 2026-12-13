@@ -386,3 +386,13 @@ test('entrada manual com NF de outro CNPJ e emitente do CNPJ atual da moto no pa
   )
 })
 
+test('grupo com 2 CNPJs: moto de XML de fora, chassi já cadastrado e liberação de mover desligada: a frase é a de chassi já existe, não a do banco', async () => {
+  usuarioDaSessao = semente.socioD
+  await desligarLiberacao(db, CHAVE_MOVER_MOTO_OUTRO_CNPJ)
+  const primeira = await lote([motoDeXml(P + 'N3A', CNPJ_D1, semente.modeloD)], { lojaId: semente.lojaD })
+  assert.match(primeira.success ?? '', /^1 moto\(s\) inserida\(s\) com sucesso!/)
+  const r = await lote([motoDeXml(P + 'N3A', CNPJ_IRMAO, semente.modeloD)], { lojaId: semente.lojaD })
+  assert.deepEqual(r, { error: `Nenhuma moto inserida. Erros:\n${P}N3A: chassi já existe no sistema` })
+  assert.equal(await cnpjEntradaGravado(db, P + 'N3A'), CNPJ_D1)
+})
+
