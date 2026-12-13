@@ -258,18 +258,31 @@ test('nota com duas motos do mesmo CNPJ de fora recusa com uma frase só', async
   })
 })
 
-test('nota com moto sem destinatário recusa a nota inteira: a moto e as peças não entram', async () => {
+test('nota com moto de XML sem CNPJ do destinatário recusa a nota inteira: a moto e as peças não entram', async () => {
   await emTransacaoDesfeita(async tx => {
     const a = await semearConta(tx, 'A', '11111111000191')
     const erro = await tentar(tx, {
       usuario: a.usuario, lojaId: a.lojaId, status: 'caixa', nota: NOTA,
-      motos: [{ ...moto(a.modeloId, 'EN429SEMDEST'), destinatarioCnpj: undefined }],
+      motos: [{ ...moto(a.modeloId, 'EN429SEMDEST'), destinatarioCnpj: '' }],
       pecas: [capacete(a.pecaId, 1)],
     })
     assert.ok(erro instanceof nota.NotaRecusada, String(erro))
     assert.deepEqual(erro.erros, ['A nota não traz o CNPJ do destinatário. Só entra moto de nota emitida para o CNPJ de uma loja do grupo.'])
     assert.deepEqual(await motosGravadas(tx, ['EN429SEMDEST']), [])
     assert.equal(await saldos.saldoNaLoja(tx, a.pecaId, a.lojaId), 0)
+  })
+})
+
+test('nota com peças: a moto de XML do grupo e a linha de planilha sem destinatário gravam as duas', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await semearConta(tx, 'A', '11111111000191')
+    const total = await nota.registrarNotaComPecas(tx, {
+      usuario: a.usuario, lojaId: a.lojaId, status: 'caixa', nota: NOTA,
+      motos: [moto(a.modeloId, 'EN429XML'), { ...moto(a.modeloId, 'EN429PLAN'), destinatarioCnpj: undefined }],
+      pecas: [capacete(a.pecaId, 1)],
+    })
+    assert.deepEqual(total, { motos: 2, pecas: 1 })
+    assert.deepEqual(await motosGravadas(tx, ['EN429PLAN', 'EN429XML']), [{ chassi: 'EN429PLAN' }, { chassi: 'EN429XML' }])
   })
 })
 

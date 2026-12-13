@@ -9,7 +9,7 @@ import { modeloUsavelNaLoja, modelosUsaveisPelaConta } from '@/lib/modelos-da-co
 import { revalidatePath } from 'next/cache'
 import { type FichaDaMoto } from '@/lib/nfe-fiscal'
 import { gravarFichaFiscalDasMotos, inserirMotosUmaAUma, lojaDestinoDaEntrada, motosForaDoGrupoDaLoja, type MotoEntradaLote } from '@/lib/entrada-motos'
-import { fraseDaMotoForaDoGrupo } from '@/lib/entrada-destinatario'
+import { ehMotoDeXml, fraseDaMotoForaDoGrupo } from '@/lib/entrada-destinatario'
 import { comoEntraram, separarMotosDaEntrada, statusNaEntrada, type StatusNaEntrada } from '@/lib/entrada-motos-regras'
 import { registrarNotaComPecas, NotaRecusada, type NotaComPecas } from '@/lib/entrada-nota'
 import { preencherGruposComPrecoPadrao } from '@/lib/tabela-preco-padrao'
@@ -161,9 +161,7 @@ export async function registrarEntradaLote(formData: {
   }
 
   const { prontas, erros: naConferencia } = separarMotosDaEntrada(formData.motos, idsValidos)
-  // Moto de XML (#674) é a que traz o campo do destinatário, vazio incluso. A ficha não conta: a planilha
-  // completada por XML chega com a ficha e sem o destinatário. O grupo da loja sai daqui, no servidor.
-  const deXml = prontas.filter(p => typeof p.moto.destinatarioCnpj === 'string')
+  const deXml = prontas.filter(p => ehMotoDeXml(p.moto))
   const foraDoGrupo = await motosForaDoGrupoDaLoja(db, loja.id, usuario, deXml.map(p => ({ chassi: p.chassi, destinatarioCnpj: p.moto.destinatarioCnpj })))
   const recusadas = new Set(foraDoGrupo.map(f => f.chassi))
   const doDestinatario = foraDoGrupo.map(f => fraseDaMotoForaDoGrupo(f.chassi, f.destinatarioCnpj))

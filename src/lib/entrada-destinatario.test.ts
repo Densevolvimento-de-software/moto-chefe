@@ -1,8 +1,15 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { cnpjGrupoDoDestinatario, fraseDaMotoForaDoGrupo, fraseDaNotaForaDoGrupo } from './entrada-destinatario'
+import { cnpjGrupoDoDestinatario, ehMotoDeXml, fraseDaMotoForaDoGrupo, fraseDaNotaForaDoGrupo } from './entrada-destinatario'
 
 const DOIS = [{ id: 'cg-1', cnpj: '11111111000191' }, { id: 'cg-2', cnpj: '22222222000191' }]
+
+test('moto de XML é a que traz o campo do destinatário, vazio incluso; sem o campo é planilha', () => {
+  assert.equal(ehMotoDeXml({ destinatarioCnpj: '11111111000191' }), true)
+  assert.equal(ehMotoDeXml({ destinatarioCnpj: '' }), true)
+  assert.equal(ehMotoDeXml({ destinatarioCnpj: undefined }), false)
+  assert.equal(ehMotoDeXml({}), false)
+})
 
 test('o destinatário que bate com o 2º CNPJ do grupo devolve a linha dele, com ou sem máscara', () => {
   assert.equal(cnpjGrupoDoDestinatario('22.222.222/0001-91', DOIS), 'cg-2')

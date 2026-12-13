@@ -4,6 +4,14 @@ import { formatarCpfCnpj, rotuloDocumento, soDigitosDoc, tipoPessoaSeCompleto } 
 
 export type CnpjDoGrupo = { id: string; cnpj: string }
 
+/**
+ * Moto de XML é a que traz o campo do destinatário, vazio incluso. A ficha não conta: a planilha completada por XML
+ * chega com a ficha e sem o campo. `undefined` é planilha, e a planilha não entra na regra.
+ */
+export function ehMotoDeXml(moto: { destinatarioCnpj?: string }): boolean {
+  return typeof moto.destinatarioCnpj === 'string'
+}
+
 /** Linha de `cnpjs_grupo` a que a nota foi emitida; null se o destinatário é de fora, vazio ou não tem 14 dígitos. */
 export function cnpjGrupoDoDestinatario(destinatario: string | null | undefined, cnpjsDoGrupo: readonly CnpjDoGrupo[]): string | null {
   const d = soDigitosDoc(destinatario)
