@@ -56,7 +56,7 @@ export function EntradaForm({ modelos, lojas, cnpjs, apelidos = [] }: { modelos:
   // Moto de planilha ou manual no envio: aí o comprador é obrigatório (mesma função do servidor).
   const temMotoDePlanilha = temMotoSemXml(linhasPlanilha.map(moto => ({ moto })))
   const exigeCnpjComprador = pedeCnpjComprador && temMotoDePlanilha
-  // Lista vazia ou com moto de planilha: o campo. Só de XML: o aviso, no lugar dele.
+  // Só XML: o comprador é o destinatário de cada nota, então o campo some e o aviso entra no lugar.
   const campoPlanilhaVisivel = pedeCnpjComprador && (linhasPlanilha.length === 0 || temMotoDePlanilha)
   const avisoXmlPlanilha = pedeCnpjComprador && linhasPlanilha.length > 0 && !temMotoDePlanilha
 

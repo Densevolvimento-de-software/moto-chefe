@@ -5,7 +5,7 @@ import { FRASE_ESCOLHER_CNPJ_COMPRADOR } from '@/lib/entrada-destinatario'
 
 export type CnpjComprador = { id: string; cnpj: string; razaoSocial: string | null }
 
-// Textos do protótipo aprovado (variante A, `esteira/prototipos/entrada-cnpj-comprador-630`).
+// Textos da variante A do protótipo, aprovada pelo Luis em 13/12.
 export const AJUDA_CNPJ_COMPRADOR_PLANILHA = 'A empresa do grupo que comprou estas motos, a mesma da NF de entrada. A NF de venda sai por ela. Vale para a planilha inteira: motos de outro comprador vão numa planilha à parte.'
 export const AJUDA_CNPJ_COMPRADOR_MANUAL = 'A empresa do grupo que comprou estas motos, a mesma da NF de entrada. A NF de venda sai por ela.'
 // Na lista só de XML o comprador é o destinatário da nota: o campo dá lugar a este aviso.
