@@ -207,6 +207,20 @@ test('conta_mcpai vazia, só com espaços ou com espaço nas pontas é recusada 
     assert.equal(await quantas(tx, a.contaId), 1)
   }))
 
+test('conta_mcpai com tab no fim, quebra de linha no começo ou espaço no meio é recusada pelo check de conta_mcpai', () =>
+  emTransacaoDesfeita(async tx => {
+    const { a, a2 } = await cenario(tx)
+    const id = mcpai()
+    await inserir(tx, { conta: a.contaId, grupo: a.grupoId, mcpai: id, pix: true })
+    await recusado(tx, sp => inserir(sp, { conta: a.contaId, grupo: a2, mcpai: `${id}\t`, pix: true }),
+      { codigo: '23514', constraint: 'open_finance_contas_conta_mcpai_valido' })
+    await recusado(tx, sp => inserir(sp, { conta: a.contaId, grupo: a2, mcpai: `\n${id}`, pix: true }),
+      { codigo: '23514', constraint: 'open_finance_contas_conta_mcpai_valido' })
+    await recusado(tx, sp => inserir(sp, { conta: a.contaId, grupo: a2, mcpai: `${P} ${id.slice(P.length + 1)}`, pix: true }),
+      { codigo: '23514', constraint: 'open_finance_contas_conta_mcpai_valido' })
+    assert.equal(await quantas(tx, a.contaId), 1)
+  }))
+
 test('PIX ou Despesas sem resposta é recusado; conta sem resposta e sem PIX nem Despesas é gravada', () =>
   emTransacaoDesfeita(async tx => {
     const { a } = await cenario(tx)
