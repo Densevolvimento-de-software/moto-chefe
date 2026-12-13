@@ -668,35 +668,18 @@ export async function buscarSaldosBancarios(grupo: { id: string; cnpj: string },
   logTempo({ origem: 'bancos', etapa: 'inicio' })
   try {
     const { url, contasPixIds } = await credencialMcpPeloGrupoId(grupo.id)
-    const tInit = agora()
-    const sessao = await abrirSessaoMcp(url, TEMPO_LIMITE_BANCOS.initialize)
-    logTempo({ origem: 'bancos', etapa: 'initialize', ms: decorrido(tInit) })
-    if (!sessao.ok) return sessao
-    const sessionId = sessao.sessionId
-
-    const tContas = agora()
-    const chamada = await listarContasMcp(url, sessionId, 'BANK', TEMPO_LIMITE_BANCOS.listarContas)
-    logTempo({ origem: 'bancos', etapa: 'listar_contas', ms: decorrido(tContas), bytes: chamada.bytes })
-    if (chamada.json.error) {
-      return { ok: false, erro: chamada.json.error.message ?? 'Erro ao buscar contas no mcp.ai' }
+    const lista = await listarContasDaUrl(url, ['BANK'], {
+      tempo: { initialize: TEMPO_LIMITE_BANCOS.initialize, lista: TEMPO_LIMITE_BANCOS.listarContas },
+      origem: 'bancos',
+    })
+    if (!lista.ok) {
+      if (lista.motivo === 'json_invalido') throw lista.causa
+      if (lista.motivo === 'sem_conteudo') return { ok: false, erro: 'Resposta inesperada do mcp.ai' }
+      return { ok: false, erro: lista.erro }
     }
+    const { sessionId } = lista
 
-    const result = chamada.json.result as { content?: { text?: string }[] } | undefined
-    const conteudo = result?.content?.[0]?.text
-    if (!conteudo) return { ok: false, erro: 'Resposta inesperada do mcp.ai' }
-
-    const payload = JSON.parse(conteudo) as { results?: Array<{
-      id: string
-      item_id?: string
-      bank?: string | null
-      marketingName?: string | null
-      name?: string | null
-      subtype: string
-      number: string
-      balance: string
-      taxNumber: string
-    }> }
-    const todas = payload.results ?? []
+    const todas = lista.contas
     const resultados = todas.filter(
       r => r.subtype !== 'SAVINGS_ACCOUNT' && mesmoCnpj(r.taxNumber, cnpjGrupo),
     )
@@ -725,7 +708,7 @@ export async function buscarSaldosBancarios(grupo: { id: string; cnpj: string },
       tipo: 'corrente',
       numero: r.number,
       saldo: saldosAoVivo.get(r.id) ?? null,
-      cnpj: r.taxNumber,
+      cnpj: r.taxNumber as string,
     }))
 
     logTempo({ origem: 'bancos', etapa: 'fim', total_ms: decorrido(t0), contas: contas.length, outro_cnpj: contasDeOutroCnpjLidas.length })
