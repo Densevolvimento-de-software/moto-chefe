@@ -219,18 +219,22 @@ export const lojas = pgTable('lojas', {
 ])
 
 // ─── maquininhas ─────────────────────────────────────────────────────────────
-// Maquininhas de cartão do grupo (#460). Ler e conferir via @/lib/maquininhas.
+// Maquininhas de cartão (#460). A partir do #633 ganham o CNPJ da loja (cnpj_grupo_id, 0246); a leitura ainda é
+// por grupo até a leitura passar ao CNPJ (#633). Ler e conferir via @/lib/maquininhas.
 export const maquininhas = pgTable('maquininhas', {
-  id:        uuid('id').primaryKey().defaultRandom(),
-  grupoId:   uuid('grupo_id').notNull().references(() => grupos.id),
-  nome:      text('nome').notNull(),
+  id:          uuid('id').primaryKey().defaultRandom(),
+  grupoId:     uuid('grupo_id').notNull().references(() => grupos.id),
+  nome:        text('nome').notNull(),
   // Código gravado no pagamento e usado pela conciliação.
-  operadora: text('operadora').notNull(),
-  ativo:     boolean('ativo').notNull().default(true),
-  criadoEm:  timestamp('criado_em', { withTimezone: true }).notNull().defaultNow(),
-}, (t) => ({
-  grupoOperadora: unique().on(t.grupoId, t.operadora),
-}))
+  operadora:   text('operadora').notNull(),
+  ativo:       boolean('ativo').notNull().default(true),
+  criadoEm:    timestamp('criado_em', { withTimezone: true }).notNull().defaultNow(),
+  cnpjGrupoId: uuid('cnpj_grupo_id'),
+}, t => [
+  unique('maquininhas_grupo_id_operadora_key').on(t.grupoId, t.operadora),
+  foreignKey({ name: 'maquininhas_cnpj_grupo_fkey', columns: [t.cnpjGrupoId, t.grupoId], foreignColumns: [cnpjsGrupo.id, cnpjsGrupo.grupoId] }),
+  uniqueIndex('maquininhas_cnpj_grupo_operadora_key').on(t.cnpjGrupoId, t.operadora),
+])
 
 // ─── usuarios ────────────────────────────────────────────────────────────────
 export const usuarios = pgTable('usuarios', {
@@ -1347,7 +1351,12 @@ export const conciliacoesCartao = pgTable('conciliacoes_cartao', {
   conciliadoEm: timestamp('conciliado_em', { withTimezone: true }),
   rawData: jsonb('raw_data'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-})
+  // cnpj_grupo_id é o CNPJ da maquininha (0246, #633).
+  cnpjGrupoId: uuid('cnpj_grupo_id'),
+}, t => [
+  foreignKey({ name: 'conciliacoes_cartao_cnpj_grupo_fkey', columns: [t.cnpjGrupoId, t.grupoId], foreignColumns: [cnpjsGrupo.id, cnpjsGrupo.grupoId] }),
+  uniqueIndex('idx_conciliacoes_cartao_cnpj_nsu').on(t.cnpjGrupoId, t.operadora, t.nsu).where(sql`nsu is not null`),
+])
 
 // ─── importacoes_cartao ──────────────────────────────────────────────────────
 // Sem uso no código desde a remoção do agente da conciliação de cartão (#639).
