@@ -8,7 +8,7 @@ import type { SiglaUf } from './uf'
 export type DadosCertificado = { cnpj: string; titular: string; validoAte: Date }
 
 export const FRASE_A1_ESCOLHER_CNPJ = 'Este grupo tem mais de um CNPJ. Escolha o CNPJ do certificado A1.'
-export const FRASE_A1_JA_TEM_OUTRO_CNPJ = 'Este grupo já tem o certificado A1 de outro CNPJ. Por enquanto, cada grupo guarda só um.'
+const FRASE_A1_JA_TEM_OUTRO_CNPJ = 'Este grupo já tem o certificado A1 de outro CNPJ. Por enquanto, cada grupo guarda só um.'
 
 /**
  * Abre o PKCS#12 e lê o que interessa do certificado do titular.
