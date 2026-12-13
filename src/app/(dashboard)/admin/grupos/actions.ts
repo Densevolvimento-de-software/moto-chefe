@@ -46,12 +46,20 @@ export async function listarGruposAction() {
     .innerJoin(contas, eq(contas.id, grupos.contaId))
     .leftJoin(mercadopagoConfig, eq(mercadopagoConfig.grupoId, grupos.id))
     .orderBy(grupos.nome)
+  // Os CNPJs de todos os grupos numa consulta só, ativos ou não (#633): o aviso do Mercado Pago compara com cada um.
+  const cnpjsDeTodos = await db.select({ grupoId: cnpjsGrupo.grupoId, cnpj: cnpjsGrupo.cnpj }).from(cnpjsGrupo)
+  const cnpjsPorGrupo = new Map<string, string[]>()
+  for (const c of cnpjsDeTodos) {
+    const lista = cnpjsPorGrupo.get(c.grupoId)
+    if (lista) lista.push(c.cnpj)
+    else cnpjsPorGrupo.set(c.grupoId, [c.cnpj])
+  }
   return linhas.map(({ g: { mcpaiEndpointUrl, ...g }, contaNome, mpUserId, mpTitular }) => ({
     ...g,
     contaNome,
     mcpaiConfigurado: !!mcpaiEndpointUrl,
     mcpaiResumo: mcpaiEndpointUrl ? resumoDaChave(mcpaiEndpointUrl) : null,
-    ...credencialMpParaTela(mpUserId, mpTitular, g.cnpj),
+    ...credencialMpParaTela(mpUserId, mpTitular, cnpjsPorGrupo.get(g.id) ?? []),
   }))
 }
 
