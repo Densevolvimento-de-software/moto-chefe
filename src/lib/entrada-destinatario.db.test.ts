@@ -66,7 +66,7 @@ before(async () => {
   semente.cnpjIdB = await cnpjIdDoGrupo(db, b.grupoId)
   semente.cnpjIdIrmao = await cnpjIdDoGrupo(db, irmao.grupoId)
 
-  // Grupo D com 2 CNPJs, na mesma Conta A (o 2º entra por insert direto: o espelho da 0227 não aceita update em grupos).
+  // Grupo D com 2 CNPJs, em Conta própria (semearContaBase cria a Conta; não é a A). O 2º entra por insert direto: o espelho da 0227 não aceita update em grupos.
   const d = await semearContaBase(db, { prefixo: P, nome: 'D', cnpj: CNPJ_D1 })
   const cnpjIdD1 = await cnpjIdDoGrupo(db, d.grupoId)
   semente.cnpjIdD1 = cnpjIdD1
