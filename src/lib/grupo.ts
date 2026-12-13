@@ -11,7 +11,7 @@ import {
   type UsuarioAprovador,
 } from '@/lib/aprovacao-permissao'
 import { grupoNoEscopo } from '@/lib/conta'
-import { cnpjTem14Digitos, grupoTemVariosCnpjs, somenteDigitos, unicoOuNada } from '@/lib/grupo-cnpj'
+import { cnpjTem14Digitos, escolherCnpjDoGrupo, somenteDigitos, unicoOuNada } from '@/lib/grupo-cnpj'
 import { ehUuid } from '@/lib/uuid'
 import { escolherGrupoPadrao, gruposVisiveis, podeVerGrupo, UsuarioSemGrupo, type UsuarioAcessoGrupo } from '@/lib/acesso-grupo'
 
@@ -314,16 +314,9 @@ export async function cnpjsDoGrupo(contaId: string, grupoId: string, exec: Leito
     .where(and(eq(grupos.id, grupoId), eq(grupos.contaId, contaId)))
 }
 
-// O CNPJ que o pedido escolheu, ou o único do grupo. Sem pedido e com 2 ou mais, não adivinha.
+// O CNPJ que o pedido escolheu, ou o único do grupo (a regra está em grupo-cnpj.ts).
 export async function cnpjDoGrupoEscolhido(contaId: string, grupoId: string, cnpjGrupoId: string | undefined, exec: Leitor = db) {
-  const cnpjs = await cnpjsDoGrupo(contaId, grupoId, exec)
-  if (cnpjGrupoId !== undefined) {
-    const escolhido = cnpjs.find(c => c.id === cnpjGrupoId)
-    return escolhido ? { ok: true as const, cnpj: escolhido } : { ok: false as const, motivo: 'fora' as const }
-  }
-  if (grupoTemVariosCnpjs(cnpjs)) return { ok: false as const, motivo: 'varios' as const }
-  const unico = unicoOuNada(cnpjs)
-  return unico ? { ok: true as const, cnpj: unico } : { ok: false as const, motivo: 'nenhum' as const }
+  return escolherCnpjDoGrupo(await cnpjsDoGrupo(contaId, grupoId, exec), cnpjGrupoId)
 }
 
 // Grupo e linha do CNPJ da loja, para gravar a moto no CNPJ que a comprou (ADR-0026). Loja de outra Conta,

@@ -1,7 +1,7 @@
 // Regra pura do destinatário da Entrada (#674): a moto de XML só entra se a nota foi emitida para um CNPJ
 // de loja do grupo de entrada. Sem banco: quem busca os CNPJs do grupo é a casca (entrada-motos.ts).
 import { formatarCpfCnpj, rotuloDocumento, soDigitosDoc, tipoPessoaSeCompleto } from '@/lib/documento'
-import { FRASE_CNPJ_NAO_ENCONTRADO, grupoTemVariosCnpjs, unicoOuNada } from '@/lib/grupo-cnpj'
+import { escolherCnpjDoGrupo, FRASE_CNPJ_NAO_ENCONTRADO } from '@/lib/grupo-cnpj'
 
 export type CnpjDoGrupo = { id: string; cnpj: string }
 
@@ -22,11 +22,13 @@ export function cnpjGrupoDoDestinatario(destinatario: string | null | undefined,
 
 export const FRASE_ESCOLHER_CNPJ_COMPRADOR = 'Escolha o CNPJ comprador.'
 export const FRASE_GRUPO_SEM_CNPJ = 'O grupo ainda não tem CNPJ cadastrado. Cadastre um CNPJ antes de dar entrada.'
+const FRASE_DA_ESCOLHA = { fora: FRASE_CNPJ_NAO_ENCONTRADO, varios: FRASE_ESCOLHER_CNPJ_COMPRADOR, nenhum: FRASE_GRUPO_SEM_CNPJ }
 
 /**
  * CNPJ de entrada de uma moto. Moto de XML: o destinatário da nota, e `null` se ele não é de loja do grupo
  * (a recusa é de quem chama; a moto segue sem CNPJ, pelo gatilho da 0227). Sem XML: o comprador escolhido
- * (tem de ser do grupo), ou o único CNPJ do grupo; com 2 ou mais, a escolha é obrigatória.
+ * (tem de ser do grupo), ou o único CNPJ do grupo; com 2 ou mais, a escolha é obrigatória. Comprador vazio ('')
+ * chega como `undefined`: a action faz essa troca, senão '' cairia como CNPJ fora do grupo.
  */
 export function cnpjDeEntradaDaMoto(
   moto: { destinatarioCnpj?: string },
@@ -34,12 +36,8 @@ export function cnpjDeEntradaDaMoto(
   comprador: string | undefined,
 ): { ok: true; cnpjGrupoId: string | null } | { ok: false; frase: string } {
   if (ehMotoDeXml(moto)) return { ok: true, cnpjGrupoId: cnpjGrupoDoDestinatario(moto.destinatarioCnpj, cnpjs) }
-  if (comprador) {
-    return cnpjs.some(c => c.id === comprador) ? { ok: true, cnpjGrupoId: comprador } : { ok: false, frase: FRASE_CNPJ_NAO_ENCONTRADO }
-  }
-  if (grupoTemVariosCnpjs(cnpjs)) return { ok: false, frase: FRASE_ESCOLHER_CNPJ_COMPRADOR }
-  const unico = unicoOuNada(cnpjs)
-  return unico ? { ok: true, cnpjGrupoId: unico.id } : { ok: false, frase: FRASE_GRUPO_SEM_CNPJ }
+  const escolha = escolherCnpjDoGrupo(cnpjs, comprador)
+  return escolha.ok ? { ok: true, cnpjGrupoId: escolha.cnpj.id } : { ok: false, frase: FRASE_DA_ESCOLHA[escolha.motivo] }
 }
 
 const SO_DO_GRUPO = 'Só entra moto de nota emitida para o CNPJ de uma loja do grupo.'

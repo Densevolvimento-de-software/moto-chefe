@@ -85,11 +85,12 @@ export async function registrarEntrada(formData: {
 
   // Campo a campo (#891): o que o navegador mandar além destes campos não entra na moto.
   const ctx = await contextoDaEntrada(db, loja.id)
-  const recusaDoPedido = recusaDoCnpjDoPedido(ctx.cnpjs, formData.cnpjComprador, true)
+  const comprador = formData.cnpjComprador || undefined
+  const recusaDoPedido = recusaDoCnpjDoPedido(ctx.cnpjs, comprador, true)
   if (recusaDoPedido.length) return { error: `Nenhuma moto inserida. Erros:\n${recusaDoPedido.join('\n')}` }
 
   const { idPorChassi, erros } = await inserirMotosUmaAUma(db, {
-    lojaId: loja.id, usuario, status, ctx, comprador: formData.cnpjComprador,
+    lojaId: loja.id, usuario, status, ctx, comprador,
     motos: formData.motos.map(m => {
       const chassi = m.chassi.trim().toUpperCase()
       return { chassi, precoCompra, moto: { chassi, cor: m.cor, motor: m.motor, modeloId: formData.modeloId, precoCompra, notaFiscal: formData.notaFiscal } }
@@ -170,8 +171,9 @@ export async function registrarEntradaLote(formData: {
   }
 
   const { prontas, erros: naConferencia } = separarMotosDaEntrada(formData.motos, idsValidos)
+  const comprador = formData.cnpjComprador || undefined
   // Planilha sem comprador em grupo de 2+ CNPJs recusa o lote inteiro, antes de gravar qualquer moto (#630, M8).
-  const recusaDoPedido = recusaDoCnpjDoPedido(ctx.cnpjs, formData.cnpjComprador, prontas.some(p => !ehMotoDeXml(p.moto)))
+  const recusaDoPedido = recusaDoCnpjDoPedido(ctx.cnpjs, comprador, prontas.some(p => !ehMotoDeXml(p.moto)))
   if (recusaDoPedido.length) {
     return { error: `Nenhuma moto inserida. Erros:\n${[...naConferencia, ...recusaDoPedido].join('\n')}` }
   }
@@ -181,7 +183,7 @@ export async function registrarEntradaLote(formData: {
   const doDestinatario = foraDoGrupo.map(f => fraseDaMotoForaDoGrupo(f.chassi, f.destinatarioCnpj))
   // idPorChassi: id da moto recém-inserida, para casar com a ficha fiscal do XML
   const { idPorChassi, erros: noInsert } = await inserirMotosUmaAUma(db, {
-    lojaId: loja.id, usuario, status, ctx, comprador: formData.cnpjComprador,
+    lojaId: loja.id, usuario, status, ctx, comprador,
     motos: prontas.filter(p => !recusadas.has(p.chassi)),
   })
   const erros = [...naConferencia, ...doDestinatario, ...noInsert]
@@ -229,7 +231,7 @@ export async function registrarEntradaNota(dados: Omit<NotaComPecas, 'usuario' |
   // Campo a campo (#891): o que vem do navegador não entra inteiro na gravação.
   const nota: NotaComPecas = {
     usuario, status, lojaId: dados.lojaId, nota: dados.nota, motos: dados.motos, fiscais: dados.fiscais, pecas: dados.pecas,
-    cnpjComprador: dados.cnpjComprador,
+    cnpjComprador: dados.cnpjComprador || undefined,
   }
   let total: { motos: number; pecas: number }
   try {

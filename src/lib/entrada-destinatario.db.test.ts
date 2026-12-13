@@ -241,6 +241,13 @@ test('grupo com 2 CNPJs: planilha sem comprador recusa o lote com a frase de esc
   assert.deepEqual(await motosGravadas([P + 'D7A', P + 'D7B']), [])
 })
 
+test('grupo com 2 CNPJs: planilha com comprador vazio recebe a frase de escolher, e nada entra', async () => {
+  usuarioDaSessao = semente.socioD
+  const r = await lote([planilhaDe(P + 'D7C', semente.modeloD)], { lojaId: semente.lojaD, fiscais: [], cnpjComprador: '' })
+  assert.deepEqual(r, { error: `Nenhuma moto inserida. Erros:\n${FRASE_ESCOLHER}` })
+  assert.deepEqual(await motosGravadas([P + 'D7C']), [])
+})
+
 test('comprador de outro grupo da mesma Conta recusa a planilha com a frase de CNPJ não encontrado, e nada entra', async () => {
   usuarioDaSessao = semente.socioA
   const r = await lote([planilhaDe(P + 'C9')], { fiscais: [], cnpjComprador: semente.cnpjIdIrmao })

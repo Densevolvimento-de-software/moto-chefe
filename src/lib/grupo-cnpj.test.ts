@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { cnpjTem14Digitos, ehCnpjEmOutroGrupo, grupoTemVariosCnpjs, somenteDigitos, unicoOuNada } from './grupo-cnpj'
+import { cnpjTem14Digitos, ehCnpjEmOutroGrupo, escolherCnpjDoGrupo, grupoTemVariosCnpjs, somenteDigitos, unicoOuNada } from './grupo-cnpj'
 
 // Grupo com 2 ou mais CNPJs pede o CNPJ comprador na Entrada e na tela; com 0 ou 1 não pede.
 test('grupo tem vários CNPJs só a partir de 2', () => {
@@ -36,6 +36,20 @@ test('só um candidato é escolhido; zero ou dois devolvem nada', () => {
   assert.equal(unicoOuNada(['a']), 'a')
   assert.equal(unicoOuNada([]), null)
   assert.equal(unicoOuNada(['a', 'b']), null)
+})
+
+// Escolha do CNPJ, função pura: o escolhido do grupo, o único quando não há escolha, nada nos outros casos.
+// Escolha vazia ('') não é ausência aqui: quem chama troca por undefined antes.
+test('escolha do CNPJ: a escolhida do grupo, o único sem escolha, e nada com 2 sem escolha ou fora do grupo', () => {
+  const dois = [{ id: 'cg-1' }, { id: 'cg-2' }]
+  const um = [{ id: 'cg-1' }]
+  assert.deepEqual(escolherCnpjDoGrupo(dois, 'cg-2'), { ok: true, cnpj: { id: 'cg-2' } })
+  assert.deepEqual(escolherCnpjDoGrupo(dois, 'cg-9'), { ok: false, motivo: 'fora' })
+  assert.deepEqual(escolherCnpjDoGrupo(dois, undefined), { ok: false, motivo: 'varios' })
+  assert.deepEqual(escolherCnpjDoGrupo(um, undefined), { ok: true, cnpj: { id: 'cg-1' } })
+  assert.deepEqual(escolherCnpjDoGrupo(um, 'cg-2'), { ok: false, motivo: 'fora' })
+  assert.deepEqual(escolherCnpjDoGrupo(um, ''), { ok: false, motivo: 'fora' })
+  assert.deepEqual(escolherCnpjDoGrupo([], undefined), { ok: false, motivo: 'nenhum' })
 })
 
 // O índice único de cnpjs_grupo (0232) diz de quem é a violação; o Drizzle embrulha o erro do banco em cause.
