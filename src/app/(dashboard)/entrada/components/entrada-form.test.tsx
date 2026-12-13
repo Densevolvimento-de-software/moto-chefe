@@ -818,3 +818,26 @@ test('depois de um registro com sucesso o CNPJ escolhido volta vazio para a pró
   assert.ok(erroDoCnpj(), 'a próxima entrada pede a escolha')
   assert.equal(enviados.length, 1)
 })
+
+test('2 CNPJs, entrada manual com sucesso: o CNPJ escolhido volta vazio para a próxima entrada', async () => {
+  await montar([], DOIS_CNPJS)
+  await preencherEntradaManual()
+  await preencher(campoDoCnpj(), 'cn2')
+  await clicar(botao('Registrar entrada'))
+  await esperar(() => enviados.length === 1 && !botao('Registrando'))
+  assert.equal(enviados[0].action, 'manual')
+  assert.equal(campoDoCnpj()?.value, '')
+})
+
+test('2 CNPJs, nota com peças com sucesso: o CNPJ escolhido volta vazio para a próxima entrada', async () => {
+  await montar([], DOIS_CNPJS)
+  await carregarXml(notaXml('444', ['TESTE0000GG000003'], true), 1)
+  await carregarPlanilha(PLANILHA)
+  await escolherLoja()
+  await preencher(campoDoCnpj(), 'cn1')
+  await esperar(() => botao('Registrar entrada')?.textContent?.trim() === 'Registrar entrada (7 motos e 1 peça)')
+  await clicar(botao('Registrar entrada'))
+  await esperar(() => enviados.length === 1 && !botao('Registrando'))
+  assert.equal(enviados[0].action, 'nota')
+  assert.equal(campoDoCnpj()?.value, '')
+})
