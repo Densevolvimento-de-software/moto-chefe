@@ -4,7 +4,7 @@ import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { cnpjDeTeste, recusado, semearContaBase, semearGrupo, type Base, type Executor } from '@/test/semear-conta'
+import { cnpjDeTeste, idDoInsert, recusado, semearContaBase, semearGrupo, type Base, type Executor } from '@/test/semear-conta'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) throw new Error('Use somente Postgres descartável local')
@@ -34,17 +34,24 @@ type Linha = {
   mcpai: string
   tipo?: string
   titular?: string | null
+  final?: string | null
   despesa?: boolean
   despesaDesde?: string | null
   pix?: boolean
   taxa?: string
-  legado?: boolean
+  // Conta que já está no PIX (ou em Despesas) de dois grupos hoje: cada flag isenta só a sua trava.
+  legadoPix?: boolean
+  legadoDespesa?: boolean
+  // Sem resposta: respondido_em nulo. Padrão: respondida, como a conversão gravaria.
+  semResposta?: boolean
 }
 
 const inserir = (tx: Executor, l: Linha) => tx.execute(sql`insert into open_finance_contas
-  (conta_id, grupo_id, conta_mcpai, banco, tipo, titular_documento, vista_em, despesa, despesa_desde, pix, pix_custo_taxa, legado_dois_grupos)
-  values (${l.conta}, ${l.grupo}, ${l.mcpai}, 'Banco de teste', ${l.tipo ?? 'corrente'}, ${l.titular ?? null}, now(),
-    ${l.despesa ?? false}, ${l.despesaDesde ?? null}, ${l.pix ?? false}, ${l.taxa ?? '0'}, ${l.legado ?? false})`)
+  (conta_id, grupo_id, conta_mcpai, banco, tipo, final, titular_documento, vista_em, despesa, despesa_desde, pix, pix_custo_taxa,
+    legado_pix, legado_despesa, respondido_em)
+  values (${l.conta}, ${l.grupo}, ${l.mcpai}, 'Banco de teste', ${l.tipo ?? 'corrente'}, ${l.final ?? null}, ${l.titular ?? null}, now(),
+    ${l.despesa ?? false}, ${l.despesaDesde ?? null}, ${l.pix ?? false}, ${l.taxa ?? '0'},
+    ${l.legadoPix ?? false}, ${l.legadoDespesa ?? false}, ${l.semResposta ? null : sql`now()`})`)
 
 async function quantas(tx: Tx, conta: string): Promise<number> {
   const [r] = await linhas<{ n: number }>(tx, sql`select count(*)::int as n from open_finance_contas where conta_id = ${conta}`)
@@ -99,14 +106,32 @@ test('a mesma conta do mcp.ai com PIX em grupos de Contas diferentes é recusada
       { codigo: '23505', constraint: 'open_finance_contas_conta_mcpai_pix_key' })
   }))
 
-test('com legado nas duas linhas, PIX em dois grupos é gravado; tirar o legado da primeira é gravado; tirar o da segunda, com a primeira já sem legado, é recusado', () =>
+test('legado do PIX não libera Despesas em dois grupos: a segunda Despesa da mesma conta é recusada', () =>
   emTransacaoDesfeita(async tx => {
     const { a, a2 } = await cenario(tx)
     const id = mcpai()
-    await inserir(tx, { conta: a.contaId, grupo: a.grupoId, mcpai: id, pix: true, legado: true })
-    await inserir(tx, { conta: a.contaId, grupo: a2, mcpai: id, pix: true, legado: true })
-    await tx.execute(sql`update open_finance_contas set legado_dois_grupos = false where grupo_id = ${a.grupoId}`)
-    await recusado(tx, sp => sp.execute(sql`update open_finance_contas set legado_dois_grupos = false where grupo_id = ${a2}`),
+    await inserir(tx, { conta: a.contaId, grupo: a.grupoId, mcpai: id, pix: true, legadoPix: true, despesa: true, despesaDesde: '2026-01-01' })
+    await recusado(tx, sp => inserir(sp, { conta: a.contaId, grupo: a2, mcpai: id, pix: true, legadoPix: true, despesa: true, despesaDesde: '2026-01-01' }),
+      { codigo: '23505', constraint: 'open_finance_contas_conta_mcpai_despesa_key' })
+  }))
+
+test('legado de Despesas não libera o PIX em dois grupos: o segundo PIX da mesma conta é recusado', () =>
+  emTransacaoDesfeita(async tx => {
+    const { a, a2 } = await cenario(tx)
+    const id = mcpai()
+    await inserir(tx, { conta: a.contaId, grupo: a.grupoId, mcpai: id, pix: true, despesa: true, despesaDesde: '2026-01-01', legadoDespesa: true })
+    await recusado(tx, sp => inserir(sp, { conta: a.contaId, grupo: a2, mcpai: id, pix: true, despesa: true, despesaDesde: '2026-01-01', legadoDespesa: true }),
+      { codigo: '23505', constraint: 'open_finance_contas_conta_mcpai_pix_key' })
+  }))
+
+test('com legado do PIX nas duas linhas, PIX em dois grupos é gravado; tirar o legado da primeira é gravado; tirar o da segunda, com a primeira já sem legado, é recusado', () =>
+  emTransacaoDesfeita(async tx => {
+    const { a, a2 } = await cenario(tx)
+    const id = mcpai()
+    await inserir(tx, { conta: a.contaId, grupo: a.grupoId, mcpai: id, pix: true, legadoPix: true })
+    await inserir(tx, { conta: a.contaId, grupo: a2, mcpai: id, pix: true, legadoPix: true })
+    await tx.execute(sql`update open_finance_contas set legado_pix = false where grupo_id = ${a.grupoId}`)
+    await recusado(tx, sp => sp.execute(sql`update open_finance_contas set legado_pix = false where grupo_id = ${a2}`),
       { codigo: '23505', constraint: 'open_finance_contas_conta_mcpai_pix_key' })
   }))
 
@@ -124,22 +149,70 @@ test('titular_documento com 11 ou 14 dígitos é gravado; com pontuação ou 13 
   emTransacaoDesfeita(async tx => {
     const { a } = await cenario(tx)
     const linha = (extra: Partial<Linha>) => ({ conta: a.contaId, grupo: a.grupoId, mcpai: mcpai(), ...extra })
-    await inserir(tx, linha({ titular: '12345678901' }))
-    await inserir(tx, linha({ titular: '12345678000199' }))
-    await recusado(tx, sp => inserir(sp, linha({ titular: '123.456.789-01' })),
+    const cnpj = cnpjDeTeste()
+    const cpf = cnpj.slice(0, 11)
+    await inserir(tx, linha({ titular: cpf }))
+    await inserir(tx, linha({ titular: cnpj }))
+    await recusado(tx, sp => inserir(sp, linha({ titular: `${cpf.slice(0, 3)}.${cpf.slice(3, 6)}.${cpf.slice(6, 9)}-${cpf.slice(9)}` })),
       { codigo: '23514', constraint: 'open_finance_contas_titular_documento_check' })
-    await recusado(tx, sp => inserir(sp, linha({ titular: '1234567890123' })),
+    await recusado(tx, sp => inserir(sp, linha({ titular: cnpj.slice(0, 13) })),
       { codigo: '23514', constraint: 'open_finance_contas_titular_documento_check' })
     await inserir(tx, linha({ tipo: 'cartao' }))
     await recusado(tx, sp => inserir(sp, linha({ tipo: 'credito' })),
       { codigo: '23514', constraint: 'open_finance_contas_tipo_check' })
   }))
 
-test('despesa com despesa_desde nulo é gravada (desde o começo, da conversão)', () =>
+test('final: 8 caracteres é gravado; 9 é recusado', () =>
+  emTransacaoDesfeita(async tx => {
+    const { a } = await cenario(tx)
+    await inserir(tx, { conta: a.contaId, grupo: a.grupoId, mcpai: mcpai(), final: '12345678' })
+    await recusado(tx, sp => inserir(sp, { conta: a.contaId, grupo: a.grupoId, mcpai: mcpai(), final: '123456789' }),
+      { codigo: '23514', constraint: 'open_finance_contas_final_check' })
+  }))
+
+test('conta_mcpai vazia ou só com espaços é recusada; com espaço nas pontas, recusada mesmo em outro grupo do PIX; o id limpo é gravado', () =>
+  emTransacaoDesfeita(async tx => {
+    const { a, a2 } = await cenario(tx)
+    await recusado(tx, sp => inserir(sp, { conta: a.contaId, grupo: a.grupoId, mcpai: '' }),
+      { codigo: '23514', constraint: 'open_finance_contas_conta_mcpai_valido' })
+    await recusado(tx, sp => inserir(sp, { conta: a.contaId, grupo: a.grupoId, mcpai: '   ' }),
+      { codigo: '23514', constraint: 'open_finance_contas_conta_mcpai_valido' })
+    const id = mcpai()
+    await inserir(tx, { conta: a.contaId, grupo: a.grupoId, mcpai: id, pix: true })
+    await recusado(tx, sp => inserir(sp, { conta: a.contaId, grupo: a2, mcpai: `${id} `, pix: true }),
+      { codigo: '23514', constraint: 'open_finance_contas_conta_mcpai_valido' })
+    assert.equal(await quantas(tx, a.contaId), 1)
+  }))
+
+test('PIX ou Despesas sem resposta é recusado; conta sem resposta e sem PIX nem Despesas é gravada', () =>
+  emTransacaoDesfeita(async tx => {
+    const { a } = await cenario(tx)
+    await recusado(tx, sp => inserir(sp, { conta: a.contaId, grupo: a.grupoId, mcpai: mcpai(), pix: true, semResposta: true }),
+      { codigo: '23514', constraint: 'open_finance_contas_resposta_check' })
+    await recusado(tx, sp => inserir(sp, { conta: a.contaId, grupo: a.grupoId, mcpai: mcpai(), despesa: true, despesaDesde: '2026-01-01', semResposta: true }),
+      { codigo: '23514', constraint: 'open_finance_contas_resposta_check' })
+    await inserir(tx, { conta: a.contaId, grupo: a.grupoId, mcpai: mcpai(), semResposta: true })
+    assert.equal(await quantas(tx, a.contaId), 1)
+  }))
+
+test('despesa com despesa_desde nulo é gravada', () =>
   emTransacaoDesfeita(async tx => {
     const { a } = await cenario(tx)
     await inserir(tx, { conta: a.contaId, grupo: a.grupoId, mcpai: mcpai(), despesa: true, despesaDesde: null })
     assert.equal(await quantas(tx, a.contaId), 1)
+  }))
+
+test('apagar o grupo leva as linhas de open_finance_contas e de open_finance_conversoes dele', () =>
+  emTransacaoDesfeita(async tx => {
+    const { a } = await cenario(tx)
+    const g = await idDoInsert(tx, sql`insert into grupos (nome, cnpj, conta_id) values (${`${P} ${randomUUID()}`}, ${cnpjDeTeste()}, ${a.contaId}) returning id`)
+    await inserir(tx, { conta: a.contaId, grupo: g, mcpai: mcpai(), pix: true })
+    await tx.execute(sql`insert into open_finance_conversoes (grupo_id, conferencia) values (${g}, ${'{"contas": 1}'}::jsonb)`)
+    await tx.execute(sql`delete from grupos where id = ${g}`)
+    const [contas] = await linhas<{ n: number }>(tx, sql`select count(*)::int as n from open_finance_contas where grupo_id = ${g}`)
+    const [conversoes] = await linhas<{ n: number }>(tx, sql`select count(*)::int as n from open_finance_conversoes where grupo_id = ${g}`)
+    assert.equal(contas.n, 0)
+    assert.equal(conversoes.n, 0)
   }))
 
 test('a mesma conta do mcp.ai duas vezes no mesmo grupo é recusada', () =>
