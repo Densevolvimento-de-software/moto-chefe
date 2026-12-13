@@ -633,7 +633,7 @@ test('2 CNPJs, planilha: o campo do comprador aparece logo abaixo da loja, antes
   assert.ok(campo, 'o campo do comprador aparece antes de importar a planilha')
   const loja = document.querySelector<HTMLSelectElement>('select[required]')
   assert.ok(loja)
-  assert.ok(loja.compareDocumentPosition(campo) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING, 'o campo fica depois da loja')
+  assert.ok(loja.parentElement?.nextElementSibling === campo.parentElement, 'o bloco do campo é o seguinte ao da loja')
   assert.deepEqual([...campo.options].map(o => o.textContent), [
     'Selecione o CNPJ...',
     'Exemplo Motos Centro Ltda · 11.222.333/0001-81',
@@ -756,7 +756,7 @@ test('2 CNPJs, entrada manual: o campo fica no card logo depois da loja, com a a
   assert.ok(campo, 'o campo aparece no manual')
   const loja = document.querySelector<HTMLSelectElement>('select[required]')
   assert.ok(loja)
-  assert.ok(loja.compareDocumentPosition(campo) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING, 'o campo fica depois da loja')
+  assert.ok(loja.parentElement?.nextElementSibling === campo.parentElement, 'o bloco do campo é o seguinte ao da loja')
   assert.match(campo.parentElement?.parentElement?.className ?? '', /sm:grid-cols-2/, 'o campo está no grid do card')
   assert.ok(textoDaTela().includes(AJUDA_MANUAL), 'a ajuda do manual aparece')
 })
