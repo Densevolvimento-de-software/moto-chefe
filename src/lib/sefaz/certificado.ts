@@ -1,7 +1,7 @@
 import forge from 'node-forge'
 import { db } from '@/lib/db'
 import { certificadosDigitais } from '@/lib/db/schema'
-import { eq, isNull, or } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import { cifrar, decifrar } from '@/lib/cripto'
 import type { SiglaUf } from './uf'
 
@@ -52,49 +52,41 @@ export function lerDadosDoPfx(pfx: Buffer, senha: string): DadosCertificado {
  */
 export async function salvarCertificado(
   grupoId: string, cnpjGrupoId: string, pfx: Buffer, senha: string, uf: SiglaUf,
-  exec: Pick<typeof db, 'insert'> = db,
+  exec: Pick<typeof db, 'insert' | 'update'> = db,
 ): Promise<{ ok: true; dados: DadosCertificado } | { ok: false; erro: string }> {
   const dados = lerDadosDoPfx(pfx, senha)
-  // O unique ainda é grupo_id (até o PR18 do #628): sem o setWhere, o A1 de outro CNPJ trocaria o do primeiro em silêncio.
-  const gravada = await exec.insert(certificadosDigitais)
-    .values({
-      grupoId,
-      cnpjGrupoId,
-      arquivo: cifrar(pfx),
-      senha: cifrar(senha),
-      cnpj: dados.cnpj,
-      titular: dados.titular,
-      uf,
-      validoAte: dados.validoAte,
-    })
-    .onConflictDoUpdate({
-      target: certificadosDigitais.grupoId,
-      set: {
-        arquivo: cifrar(pfx),
-        senha: cifrar(senha),
-        cnpj: dados.cnpj,
-        titular: dados.titular,
-        uf,
-        validoAte: dados.validoAte,
-        criadoEm: new Date(),
-        cnpjGrupoId,
-      },
-      setWhere: or(isNull(certificadosDigitais.cnpjGrupoId), eq(certificadosDigitais.cnpjGrupoId, cnpjGrupoId)),
-    })
+  // Cifra uma vez só: o mesmo pacote serve ao update e ao insert.
+  const valores = { arquivo: cifrar(pfx), senha: cifrar(senha), cnpj: dados.cnpj, titular: dados.titular, uf, validoAte: dados.validoAte }
+  // Sem alvo de ON CONFLICT: não depende de qual chave única a tabela tem (por grupo até a etapa B do #628, por CNPJ
+  // depois). Só toca a linha deste CNPJ, nunca a de outro. Atualiza; sem linha, insere; se o insert não pôs nada, ou um
+  // pedido do mesmo CNPJ gravou agora (o 2º update pega) ou o grupo já tem o A1 de outro CNPJ (segue vazio: recusa).
+  const atualizar = () => exec.update(certificadosDigitais)
+    .set({ ...valores, criadoEm: new Date() })
+    .where(and(eq(certificadosDigitais.grupoId, grupoId), eq(certificadosDigitais.cnpjGrupoId, cnpjGrupoId)))
     .returning({ grupoId: certificadosDigitais.grupoId })
+  let gravada = await atualizar()
+  if (!gravada.length) {
+    gravada = await exec.insert(certificadosDigitais)
+      .values({ grupoId, cnpjGrupoId, ...valores })
+      .onConflictDoNothing()
+      .returning({ grupoId: certificadosDigitais.grupoId })
+  }
+  if (!gravada.length) gravada = await atualizar()
   return gravada.length ? { ok: true, dados } : { ok: false, erro: FRASE_A1_JA_TEM_OUTRO_CNPJ }
 }
 
 /**
- * null = grupo sem certificado cadastrado. Quem chama decide o que fazer.
+ * null = o CNPJ do grupo não tem certificado cadastrado. Quem chama decide o que fazer.
+ * Carrega só o A1 do CNPJ pedido: o par (grupo, CNPJ) tem no máximo uma linha, tanto com o unique por
+ * grupo quanto com o unique por CNPJ, então não há escolha a fazer entre dois.
  *
  * `cnpj` vai junto no retorno (além de dentro do banco cifrado como parte dos
  * metadados em claro) porque as tasks seguintes que falam com a SEFAZ e casam
  * NF-e com o grupo certo precisam dele sem decifrar mais nada.
  */
-export async function carregarCertificado(grupoId: string) {
+export async function carregarCertificado(grupoId: string, cnpjGrupoId: string) {
   const [linha] = await db.select().from(certificadosDigitais)
-    .where(eq(certificadosDigitais.grupoId, grupoId)).limit(1)
+    .where(and(eq(certificadosDigitais.grupoId, grupoId), eq(certificadosDigitais.cnpjGrupoId, cnpjGrupoId)))
   if (!linha) return null
   return {
     pfx: decifrar(linha.arquivo),

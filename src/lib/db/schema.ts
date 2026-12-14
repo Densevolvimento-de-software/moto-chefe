@@ -570,7 +570,8 @@ export const regrasFiscaisSaida = pgTable('regras_fiscais_saida', {
   /** #439: informações adicionais com a revisão "o que acontecer primeiro" e o ano da moto. Desligado por padrão. */
   nfAnoRevisao:             boolean('nf_ano_revisao').notNull().default(false),
   atualizadoEm:             timestamp('atualizado_em', { withTimezone: true }).notNull().defaultNow(),
-  cnpjGrupoId:              uuid('cnpj_grupo_id'),
+  /** CNPJ a que a regra serve (obrigatório desde a 0238). A PK segue em `grupoId` até a etapa B do #628 (PR18). */
+  cnpjGrupoId:              uuid('cnpj_grupo_id').notNull(),
 }, t => [
   foreignKey({ name: 'regras_fiscais_saida_cnpj_grupo_fkey', columns: [t.cnpjGrupoId, t.grupoId], foreignColumns: [cnpjsGrupo.id, cnpjsGrupo.grupoId] }),
 ])
@@ -2147,7 +2148,8 @@ export const certificadosDigitais = pgTable('certificados_digitais', {
   uf:        text('uf').notNull(),
   validoAte: timestamp('valido_ate', { withTimezone: true }).notNull(),
   criadoEm:  timestamp('criado_em', { withTimezone: true }).notNull().defaultNow(),
-  cnpjGrupoId: uuid('cnpj_grupo_id'),
+  /** CNPJ a que o A1 serve (obrigatório desde a 0238). O unique segue em `grupoId` até a etapa B do #628 (PR18). */
+  cnpjGrupoId: uuid('cnpj_grupo_id').notNull(),
 }, t => [
   foreignKey({ name: 'certificados_digitais_cnpj_grupo_fkey', columns: [t.cnpjGrupoId, t.grupoId], foreignColumns: [cnpjsGrupo.id, cnpjsGrupo.grupoId] }),
 ])

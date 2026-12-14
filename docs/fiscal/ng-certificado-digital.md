@@ -27,6 +27,6 @@ Resumo das fontes oficiais para regras de certificado matriz/filial. Para decis�
 - `src/lib/certificado-grupo.ts`: regra pura de raiz igual à do CNPJ alvo + titular entre os CNPJs da mesma Conta.
 - `src/lib/certificado-conta.ts`: lista os CNPJs da Conta; o titular vale para o CNPJ alvo só se for CNPJ da Conta com a mesma raiz.
 - `src/lib/sefaz/distribuicao.ts`: monta `distDFeInt` com CNPJ interessado e transmite com A1.
-- `src/lib/sefaz/sincronizar.ts`: obtém o CNPJ consultado do grupo e grava os documentos no grupo da consulta.
+- `src/lib/sefaz/sincronizar.ts`: obtém o CNPJ consultado do grupo, carrega só o A1 da linha desse CNPJ (sem ele, `sem_certificado`) e grava os documentos no grupo da consulta.
 
 A NT e o MOC não dizem que uma Conta do MOVA deve limitar o certificado a um dos grupos cadastrados; esse limite é a defesa de isolamento do produto.

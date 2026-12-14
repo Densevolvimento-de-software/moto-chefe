@@ -64,7 +64,7 @@ function regraDe(grupoId: string, extra: Partial<RegraPayload> = {}): RegraPaylo
   }
 }
 
-/** Linha que já estava no banco antes do pedido, com o CNPJ que ela tem (ou nulo). */
+/** Linha que já estava no banco antes do pedido, com o CNPJ dela; nulo só em grupo de 1 CNPJ, onde o gatilho preenche. */
 async function gravarLinha(tx: Tx, grupoId: string, cnpjGrupoId: string | null, natureza: string) {
   await tx.execute(sql`insert into regras_fiscais_saida (grupo_id, cnpj_grupo_id, natureza_operacao, cfop_interno, cst_icms_interno,
     cfop_interestadual, cst_icms_interestadual, cst_pis, cst_cofins)
@@ -110,22 +110,38 @@ test('grupo de 2 CNPJs: pedido de outro CNPJ recusa com a frase de uma regra por
   })
 })
 
+/** Regras do grupo em `schema.regras_fiscais_saida` (`public` = a tabela real, `pg_temp` = a temporária da transação). */
+async function regrasDoGrupo(tx: Tx, schema: 'public' | 'pg_temp', grupoId: string) {
+  const r = (await tx.execute(sql`select cnpj_grupo_id, natureza_operacao from ${sql.raw(`${schema}.regras_fiscais_saida`)}
+    where grupo_id = ${grupoId} order by natureza_operacao`)) as unknown as { rows: { cnpj_grupo_id: string; natureza_operacao: string }[] }
+  return r.rows
+}
+
+// A etapa B do #628 troca a PK da regra de `grupo_id` para `cnpj_grupo_id`. Aqui uma temporária com o nome da real e a PK
+// nova faz esse papel, e o gravador roda na MESMA transação (a temporária só existe nessa conexão): ele não pode
+// depender de qual índice único existe. A tabela real tem de ficar sem a linha, senão o teste não provaria nada.
+test('com a PK por CNPJ numa tabela temporária, a regra de cada CNPJ do grupo grava, regravar muda só a do CNPJ e a de A fica', async () => {
+  await emTransacaoDesfeita(async tx => {
+    await tx.execute(sql`create temp table regras_fiscais_saida (like public.regras_fiscais_saida including all) on commit drop`)
+    await tx.execute(sql`alter table pg_temp.regras_fiscais_saida drop constraint regras_fiscais_saida_pkey, add primary key (cnpj_grupo_id)`)
+    const g = await grupoDeDoisCnpjs(tx, 'PkPorCnpj')
+    assert.deepEqual(await mod.salvarRegraFiscal(admin, regraDe(g.grupoId, { cnpjGrupoId: g.cnpjA, naturezaOperacao: 'Venda de A' }), semNg, tx), { ok: true })
+    assert.deepEqual(await mod.salvarRegraFiscal(admin, regraDe(g.grupoId, { cnpjGrupoId: g.cnpjB, naturezaOperacao: 'Venda de B' }), semNg, tx), { ok: true })
+    assert.deepEqual(await mod.salvarRegraFiscal(admin, regraDe(g.grupoId, { cnpjGrupoId: g.cnpjB, naturezaOperacao: 'Venda de B regravada' }), semNg, tx), { ok: true })
+    assert.deepEqual(await regrasDoGrupo(tx, 'pg_temp', g.grupoId), [
+      { cnpj_grupo_id: g.cnpjA, natureza_operacao: 'Venda de A' },
+      { cnpj_grupo_id: g.cnpjB, natureza_operacao: 'Venda de B regravada' },
+    ])
+    assert.deepEqual(await regrasDoGrupo(tx, 'public', g.grupoId), [])
+  })
+})
+
 test('grupo de 2 CNPJs sem CNPJ no pedido: recusa pedindo a escolha e não grava nada', async () => {
   await emTransacaoDesfeita(async tx => {
     const g = await grupoDeDoisCnpjs(tx, 'SemEscolha')
     const r = await mod.salvarRegraFiscal(admin, regraDe(g.grupoId), semNg, tx)
     assert.deepEqual(r, { ok: false, erro: mod.FRASE_REGRA_ESCOLHER_CNPJ })
     assert.equal(await contarRegras(tx, g.grupoId), 0)
-  })
-})
-
-test('grupo de 2 CNPJs com linha sem CNPJ: gravar com o CNPJ escolhido preenche o CNPJ e troca os valores', async () => {
-  await emTransacaoDesfeita(async tx => {
-    const g = await grupoDeDoisCnpjs(tx, 'LinhaNula')
-    await gravarLinha(tx, g.grupoId, null, 'Venda antiga')
-    const r = await mod.salvarRegraFiscal(admin, regraDe(g.grupoId, { cnpjGrupoId: g.cnpjB, naturezaOperacao: 'Venda nova' }), semNg, tx)
-    assert.deepEqual(r, { ok: true })
-    assert.deepEqual(await linhaDaRegra(tx, g.grupoId), { cnpj_grupo_id: g.cnpjB, natureza_operacao: 'Venda nova' })
   })
 })
 

@@ -127,23 +127,40 @@ test('insert sem cnpj_grupo_id em grupo de 1 CNPJ: nas 7 tabelas, a linha recebe
   assert.deepEqual(await cnpjsDasTabelas(tx, base.grupoId), Object.fromEntries(SEMEADORES.map(s => [s.tabela, [cnpj]])))
 }))
 
-test('em grupo de 2 CNPJs, a configuração e as quatro tabelas de NF exigem CNPJ; regra e A1 ainda aceitam o campo vazio', () => emTransacaoDesfeita(async tx => {
+test('em grupo de 2 CNPJs, as 7 tabelas fiscais exigem o CNPJ: o insert sem ele é recusado', () => emTransacaoDesfeita(async tx => {
   const base = await semearContaBase(tx, { prefixo: PREFIXO, nome: 'Dois CNPJs', cnpj: cnpjDeTeste() })
   const cnpjA = await cnpjIdDoGrupo(tx, base.grupoId)
   await semearSegundoCnpj(tx, base.grupoId)
-  const tabelasExpandidas = ['regras_fiscais_saida', 'certificados_digitais']
   for (const s of SEMEADORES) {
-    if (tabelasExpandidas.includes(s.tabela)) {
-      await s.inserir(tx, base.grupoId)
-      assert.deepEqual(await cnpjsNaTabela(tx, s.tabela, base.grupoId), [null], s.tabela)
-      continue
-    }
     await assert.rejects(tx.transaction(sp => s.inserir(sp, base.grupoId, undefined, cnpjA)), (e: unknown) => {
       const causa = (e as { cause?: { code?: string; table?: string; column?: string } }).cause
       return causa?.code === '23502' && causa.table === s.tabela && causa.column === 'cnpj_grupo_id'
     }, s.tabela)
     assert.deepEqual(await cnpjsNaTabela(tx, s.tabela, base.grupoId), [], s.tabela)
   }
+}))
+
+// Trava do #628 (sai no PR18, junto com a troca da PK/unique para o CNPJ): o SQL que o código anterior à etapa A usa para
+// gravar regra e A1 (`insert ... on conflict (grupo_id) do update`, sem CNPJ) segue valendo em grupo de 1 CNPJ, com a coluna
+// obrigatória e a chave única por grupo. Prova esse SQL, não o módulo antigo; com a chave única já por CNPJ ele dá 42P10 e
+// este teste fica vermelho.
+test('o upsert do código anterior (sem CNPJ, on conflict (grupo_id)) grava a regra e o A1 duas vezes em grupo de 1 CNPJ', () => emTransacaoDesfeita(async tx => {
+  const base = await semearContaBase(tx, { prefixo: PREFIXO, nome: 'Upsert anterior', cnpj: cnpjDeTeste() })
+  const cnpj = await cnpjIdDoGrupo(tx, base.grupoId)
+  for (const rotulo of ['primeira', 'segunda']) {
+    await tx.execute(sql`insert into regras_fiscais_saida (grupo_id, natureza_operacao, cfop_interno, cst_icms_interno,
+      cfop_interestadual, cst_icms_interestadual, cst_pis, cst_cofins)
+      values (${base.grupoId}, ${`Venda ${rotulo}`}, '5102', '00', '6102', '00', '49', '49')
+      on conflict (grupo_id) do update set natureza_operacao = excluded.natureza_operacao`)
+    await tx.execute(sql`insert into certificados_digitais (grupo_id, arquivo, senha, cnpj, titular, uf, valido_ate)
+      values (${base.grupoId}, 'sintetico', 'sintetico', '0', ${`Titular ${rotulo}`}, 'MG', now() + interval '30 days')
+      on conflict (grupo_id) do update set titular = excluded.titular`)
+  }
+  const linhas = async (tabela: string, coluna: string) =>
+    ((await tx.execute(sql`select cnpj_grupo_id, ${sql.raw(coluna)} as valor from ${sql.raw(tabela)} where grupo_id = ${base.grupoId}`)) as unknown as
+      { rows: { cnpj_grupo_id: string; valor: string }[] }).rows
+  assert.deepEqual(await linhas('regras_fiscais_saida', 'natureza_operacao'), [{ cnpj_grupo_id: cnpj, valor: 'Venda segunda' }])
+  assert.deepEqual(await linhas('certificados_digitais', 'titular'), [{ cnpj_grupo_id: cnpj, valor: 'Titular segunda' }])
 }))
 
 test('a configuração aceita dois CNPJs do mesmo grupo e recusa repetir o CNPJ', () => emTransacaoDesfeita(async tx => {
