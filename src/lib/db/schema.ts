@@ -11,6 +11,7 @@ import type { PapelBase } from '@/lib/gestao-usuarios'
 import type { PadraoSimulador } from '@/lib/simulador-padrao'
 import type { SituacaoInutilizacao } from '@/lib/notagateway/inutilizacao'
 import type { TipoCobranca } from '@/lib/mensalidade/regras'
+import type { ModelStockBalance } from '@/lib/api-leitura-estoque-mensal'
 
 
 // ─── Enums ───────────────────────────────────────────────────────────────────
@@ -859,6 +860,20 @@ export const historicoEstoque = pgTable('historico_estoque', {
   data: timestamp('data', { withTimezone: true }).notNull().defaultNow(),
   observacao: text('observacao'),
 })
+
+// Uma linha atesta que o fechamento inteiro foi comprovado. Uma lista vazia comprova saldo zero.
+export const monthlyStockClosures = pgTable('fechamentos_estoque_mensal', {
+  storeId:     uuid('loja_id').notNull().references(() => lojas.id),
+  groupId:     uuid('grupo_id').notNull().references(() => grupos.id),
+  month:       date('competencia').notNull(),
+  cutoffAt:    timestamp('corte_em', { withTimezone: true }).notNull(),
+  models:      jsonb('modelos').$type<ModelStockBalance[]>().notNull(),
+}, t => [
+  primaryKey({ name: 'fechamentos_estoque_mensal_pkey', columns: [t.storeId, t.groupId, t.month] }),
+  check('fechamentos_estoque_competencia_check', sql`extract(day from ${t.month}) = 1`),
+  check('fechamentos_estoque_corte_check', sql`${t.cutoffAt} = ((${t.month} + interval '1 month') at time zone 'America/Sao_Paulo')`),
+  check('fechamentos_estoque_modelos_check', sql`jsonb_typeof(${t.models}) = 'array'`),
+])
 
 // ─── ordens_servico ──────────────────────────────────────────────────────────
 export const ordensServico = pgTable('ordens_servico', {
