@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
 import { ate, sessaoQueSegura, type SessaoDeCorrida } from '@/test/corrida'
 import { nomeDeTeste, semearLoja } from '@/test/semear-conta'
-import { PERSONAS, reservaDe, semearContaComCd, semearMotoDisponivel, sessaoDaPersona, vendaDe, type ContaComCd, type Persona } from '@/test/semear-loja-cd'
+import { PERSONAS, lojaDaMoto, reservaDe, semearContaComCd, semearMotoDisponivel, sessaoDaPersona, vendaDe, type ContaComCd, type Persona } from '@/test/semear-loja-cd'
 import { FRASE_CD_SO_MOTO } from '@/lib/loja-cd'
 
 const url = process.env.TEST_DATABASE_URL
@@ -87,7 +87,6 @@ async function motosQueNaoVaoParaOCd(c: ContaComCd) {
   }
 }
 
-const lojaDaMoto = async (motoId: string) => (await execRows(sql`select loja_id from motos where id = ${motoId}`))[0].loja_id as string
 const statusDaMoto = async (motoId: string) => (await execRows(sql`select status from motos where id = ${motoId}`))[0].status as string
 const transferenciasDaMoto = async (motoId: string) => (await execRows(sql`select status from transferencias where moto_id = ${motoId}`)).map(t => t.status as string)
 
@@ -128,11 +127,11 @@ test('aceitar a transferência para o CD de moto que ganhou reserva depois do pe
 
   entrarComo(c, PERSONAS['admin_socio'])
   await assert.rejects(transferencias.aceitarTransferenciaAction(await transferenciaDe(comReserva)), { message: FRASE_CD_SO_MOTO })
-  assert.equal(await lojaDaMoto(comReserva), c.lojaId)
+  assert.equal(await lojaDaMoto(db, comReserva), c.lojaId)
   assert.deepEqual(await transferenciasDaMoto(comReserva), ['pendente'])
 
   await transferencias.aceitarTransferenciaAction(await transferenciaDe(livre))
-  assert.equal(await lojaDaMoto(livre), c.cdId)
+  assert.equal(await lojaDaMoto(db, livre), c.cdId)
 })
 
 test('aceitar a transferência para outra loja comum de moto com reserva segue como sempre', async () => {
@@ -146,7 +145,7 @@ test('aceitar a transferência para outra loja comum de moto com reserva segue c
   entrarComo(c, PERSONAS['admin_socio'])
   const [{ id }] = await execRows(sql`select id from transferencias where moto_id = ${moto}`)
   await transferencias.aceitarTransferenciaAction(id)
-  assert.equal(await lojaDaMoto(moto), outraLoja)
+  assert.equal(await lojaDaMoto(db, moto), outraLoja)
 })
 
 // Corrida com a ordem fixada pela fila da linha da moto: uma sessão à parte trava a moto e grava a reserva sem comitar; quem confere o
@@ -179,7 +178,7 @@ test('aceitar a transferência para o CD enquanto outra sessão segura a moto co
     await segura.soltar()
     assert.equal(await aceite, FRASE_CD_SO_MOTO)
   })
-  assert.equal(await lojaDaMoto(moto), c.lojaId)
+  assert.equal(await lojaDaMoto(db, moto), c.lojaId)
   assert.deepEqual(await transferenciasDaMoto(moto), ['pendente'])
 })
 
@@ -190,10 +189,10 @@ test('Editar moto trocando a loja para o CD: moto com reserva ativa, com pedido 
   entrarComo(c, PERSONAS['admin_socio'])
   for (const [estado, moto] of Object.entries(barradas)) {
     await assert.rejects(estoque.editarMotoAction(moto, { lojaId: c.cdId! }), { message: FRASE_CD_SO_MOTO }, `moto ${estado}`)
-    assert.equal(await lojaDaMoto(moto), c.lojaId, `moto ${estado}: continua na loja`)
+    assert.equal(await lojaDaMoto(db, moto), c.lojaId, `moto ${estado}: continua na loja`)
   }
   await estoque.editarMotoAction(livre, { lojaId: c.cdId! })
-  assert.equal(await lojaDaMoto(livre), c.cdId)
+  assert.equal(await lojaDaMoto(db, livre), c.cdId)
 })
 
 test('Editar moto trocando a loja para o CD enquanto outra sessão segura a moto com uma reserva sem commit: a edição espera, vê a reserva comitada e recusa; a moto fica na loja', async () => {
@@ -206,7 +205,7 @@ test('Editar moto trocando a loja para o CD enquanto outra sessão segura a moto
     await segura.soltar()
     assert.equal(await edicao, FRASE_CD_SO_MOTO)
   })
-  assert.equal(await lojaDaMoto(moto), c.lojaId)
+  assert.equal(await lojaDaMoto(db, moto), c.lojaId)
 })
 
 test('Editar moto trocando a loja para o CD: moto com pedido de venda pendente recusa com a frase e fica na loja; para outra loja comum segue como sempre', async () => {
@@ -215,9 +214,9 @@ test('Editar moto trocando a loja para o CD: moto com pedido de venda pendente r
   const moto = await motoComPedidoDeVenda(c)
   entrarComo(c, PERSONAS['admin_socio'])
   await assert.rejects(estoque.editarMotoAction(moto, { lojaId: c.cdId! }), { message: FRASE_CD_SO_MOTO })
-  assert.equal(await lojaDaMoto(moto), c.lojaId)
+  assert.equal(await lojaDaMoto(db, moto), c.lojaId)
   await estoque.editarMotoAction(moto, { lojaId: outraLoja })
-  assert.equal(await lojaDaMoto(moto), outraLoja)
+  assert.equal(await lojaDaMoto(db, moto), outraLoja)
 })
 
 // O Editar moto não aceita o status faturada (valor antigo do enum, fora dos editáveis): com a loja do CD no mesmo envio, o resultado
@@ -227,7 +226,7 @@ test('Editar moto com o status faturada e a loja do CD no mesmo envio recusa o s
   const moto = await novaMoto(c, c.lojaId)
   entrarComo(c, PERSONAS['admin_socio'])
   await assert.rejects(estoque.editarMotoAction(moto, { status: 'faturada', lojaId: c.cdId! }), { message: 'Status inválido' })
-  assert.equal(await lojaDaMoto(moto), c.lojaId)
+  assert.equal(await lojaDaMoto(db, moto), c.lojaId)
   assert.equal(await statusDaMoto(moto), 'montada')
 })
 
@@ -238,7 +237,7 @@ test('Editar moto trocando a loja para outra loja comum: moto com reserva, com p
   entrarComo(c, PERSONAS['admin_socio'])
   for (const [estado, moto] of Object.entries(motos)) {
     await estoque.editarMotoAction(moto, { lojaId: outraLoja })
-    assert.equal(await lojaDaMoto(moto), outraLoja, `moto ${estado}`)
+    assert.equal(await lojaDaMoto(db, moto), outraLoja, `moto ${estado}`)
   }
 })
 
@@ -248,9 +247,9 @@ test('Reatribuir a loja de moto faturada para o CD recusa com a frase; para outr
   const faturada = await motoFaturada(c)
   entrarComo(c, PERSONAS['admin_geral'])
   await assert.rejects(acoes.reatribuirLojaMotaAction(faturada, c.cdId!, 'corrigir a loja'), { message: FRASE_CD_SO_MOTO })
-  assert.equal(await lojaDaMoto(faturada), c.lojaId)
+  assert.equal(await lojaDaMoto(db, faturada), c.lojaId)
   await acoes.reatribuirLojaMotaAction(faturada, outraLoja, 'corrigir a loja')
-  assert.equal(await lojaDaMoto(faturada), outraLoja)
+  assert.equal(await lojaDaMoto(db, faturada), outraLoja)
 })
 
 // Isolamento (CLAUDE.md): o destino é conferido na Conta antes de qualquer regra do CD. A moto da Conta B está num estado que o D6
@@ -272,8 +271,8 @@ test('Conta B com o CD da Conta A forjado como destino: a recusa de destino de s
   entrarComo(b, PERSONAS['admin_geral'])
   await assert.rejects(acoes.reatribuirLojaMotaAction(faturadaDeB, a.cdId!, 'x'), { message: 'Loja não encontrada' })
 
-  assert.equal(await lojaDaMoto(comReservaDeB), b.lojaId)
-  assert.equal(await lojaDaMoto(faturadaDeB), b.lojaId)
+  assert.equal(await lojaDaMoto(db, comReservaDeB), b.lojaId)
+  assert.equal(await lojaDaMoto(db, faturadaDeB), b.lojaId)
   assert.deepEqual(await transferenciasDaMoto(comReservaDeB), [])
   assert.deepEqual(await transferenciasDaMoto(livreDeA), ['pendente'])
 })

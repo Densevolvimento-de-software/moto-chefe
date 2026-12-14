@@ -56,6 +56,10 @@ export const semearMotoDisponivel = (tx: Executor, c: ContaComCd, lojaId: string
   idDoInsert(tx, sql`insert into motos (chassi, modelo_id, loja_id, cor, nota_fiscal_entrada, status, disponibilidade)
     values (${`CD631-${randomUUID()}`}, ${c.modeloId}, ${lojaId}, 'CINZA', '1', ${status}, 'disponivel') returning id`)
 
+/** Loja em que a moto está agora, lida no banco. */
+export const lojaDaMoto = async (tx: Executor, motoId: string) =>
+  ((await tx.execute(sql`select loja_id from motos where id = ${motoId}`)) as unknown as { rows: { loja_id: string }[] }).rows[0].loja_id
+
 const CLIENTE = { clienteNome: 'Cliente sintético', clienteCpf: '52998224725', clienteCelular: '35999990631', clienteEmail: 'c@teste.invalid',
   clienteCep: '', clienteLogradouro: '', clienteNumero: '', clienteComplemento: '', clienteBairro: '', clienteCidade: '', clienteEstado: '' }
 

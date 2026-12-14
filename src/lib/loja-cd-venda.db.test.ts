@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
 import { ate, sessaoQueSegura, type SessaoDeCorrida } from '@/test/corrida'
 import { nomeDeTeste, semearLoja } from '@/test/semear-conta'
-import { PERSONAS, reservaDe, semearContaComCd, semearMotoDisponivel, sessaoDaPersona, vendaDe, type ContaComCd, type Persona } from '@/test/semear-loja-cd'
+import { PERSONAS, lojaDaMoto, reservaDe, semearContaComCd, semearMotoDisponivel, sessaoDaPersona, vendaDe, type ContaComCd, type Persona } from '@/test/semear-loja-cd'
 import { FRASE_CD_SO_MOTO } from '@/lib/loja-cd'
 
 const url = process.env.TEST_DATABASE_URL
@@ -183,10 +183,9 @@ test('"Criar pedido" não lista a moto do CD, mesmo com o CD entre as lojas pedi
   assert.deepEqual((await listarMotosParaPedido([c.lojaId, c.cdId!])).map(m => m.id), [daLoja])
 })
 
-// Corrida com a ordem fixada pela fila da linha da moto: `segurar` roda numa sessão à parte, sem comitar, e a gravação (como o
-// vendedor) começa depois. Ela lê a moto na loja de origem, espera a linha, que reservar, vender e pedir aprovação travam antes de
-// gravar, e só quando a sessão comita vê o que ela fez. Quem grava a loja lida antes da trava grava na loja antiga uma moto que
-// já saiu dela (o gatilho da 0260 só olha o loja_id que se grava).
+// Corrida com a ordem fixada pela fila da linha da moto: `segurar` roda numa sessão à parte, sem comitar; a gravação (como o vendedor)
+// começa depois e só termina quando a sessão comita. O teste prova a resposta e o que fica gravado: a moto que já saiu da loja não
+// ganha reserva, venda nem pedido de aprovação nela (o gatilho da 0260 só olha o loja_id que se grava).
 type Resposta = { ok: boolean; erro?: string }
 const gravarComAMotoSegurada = async (
   c: ContaComCd,
@@ -221,24 +220,23 @@ const GRAVADORES: Record<string, (c: ContaComCd, motoId: string) => Promise<Resp
   'vender': (c, motoId) => vendas.registrarVendaCompletaAction(vendaDe(c, motoId)),
   'pedir aprovação': (c, motoId) => vendas.solicitarAprovacaoVendaAction(vendaDe(c, motoId, 'transferencia'), '', 'pagamento_sensivel'),
 }
-const lojaDaMoto = async (motoId: string) => (await execRows(sql`select loja_id from motos where id = ${motoId}`))[0].loja_id as string
 
 for (const [rotulo, gravar] of Object.entries(GRAVADORES)) {
-  test(`${rotulo} enquanto o aceite da transferência para o CD ainda não comitou: espera a linha, vê a moto no CD e recusa com a frase do CD; nada é gravado`, async () => {
+  test(`${rotulo} com o aceite da transferência para o CD ainda sem commit: espera a linha da moto e, quando o aceite comita, recusa com a frase do CD; nada é gravado`, async () => {
     const c = await novaConta()
     const { moto, resposta } = await gravarComAMotoSegurada(c, aceiteSemCommit(c, c.cdId!), gravar)
     assert.deepEqual(resposta, { ok: false, erro: FRASE_CD_SO_MOTO })
     assert.deepEqual(await gravadoDaMoto(moto), NADA_GRAVADO)
-    assert.equal(await lojaDaMoto(moto), c.cdId)
+    assert.equal(await lojaDaMoto(db, moto), c.cdId)
   })
 
-  test(`${rotulo} enquanto o aceite da transferência para outra loja comum ainda não comitou: espera a linha, vê a moto na outra loja e recusa; nada é gravado na loja antiga`, async () => {
+  test(`${rotulo} com o aceite da transferência para outra loja comum ainda sem commit: espera a linha da moto e, quando o aceite comita, recusa com "Moto não encontrada"; nada é gravado na loja antiga`, async () => {
     const c = await novaConta()
     const outraLoja = await semearLoja(db, c.grupoId, nomeDeTeste('CD631V', 'Outra', 'Loja'))
     const { moto, resposta } = await gravarComAMotoSegurada(c, aceiteSemCommit(c, outraLoja), gravar)
     assert.deepEqual(resposta, { ok: false, erro: 'Moto não encontrada' })
     assert.deepEqual(await gravadoDaMoto(moto), NADA_GRAVADO)
-    assert.equal(await lojaDaMoto(moto), outraLoja)
+    assert.equal(await lojaDaMoto(db, moto), outraLoja)
   })
 }
 
@@ -249,5 +247,5 @@ test('reservar com outra sessão segurando a moto e comitando só a cor: espera 
     c, (segura, motoId) => segura.travar(`update motos set cor = 'AZUL' where id = $1`, [motoId]), GRAVADORES['reservar'])
   assert.equal(resposta.ok, true, resposta.erro ?? '')
   assert.equal((await gravadoDaMoto(moto)).reservas, 1)
-  assert.equal(await lojaDaMoto(moto), c.lojaId)
+  assert.equal(await lojaDaMoto(db, moto), c.lojaId)
 })
