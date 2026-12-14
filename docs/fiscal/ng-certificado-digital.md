@@ -19,7 +19,8 @@ Resumo das fontes oficiais para regras de certificado matriz/filial. Para decis�
 - [NT 2014.002 v1.40, publicada em julho de 2026](https://www.nfe.fazenda.gov.br/portal/exibirArquivo.aspx?conteudo=uWO2d%2FgTuWg%3D).
 - Página 4, seção 3: pessoa jurídica autenticada pelo CNPJ base e pode consultar qualquer CNPJ da empresa (14 posições), “desde que o CNPJ base consultado seja o mesmo do certificado digital”.
 - Página 8, seção 3.4.2: informar o CNPJ do interessado; para empresas, o campo permite recuperar DF-e de quaisquer estabelecimentos com um único certificado. Página 11, H04, rejeita quando a base do CNPJ do certificado não é a base do CNPJ consultado (593).
-- Consequência: `distDFeInt/CNPJ` deve ser o CNPJ do grupo consultado; o certificado fornece a autenticação. O A1 matriz não deve fazer o Radar da filial consultar a matriz. A resposta deve continuar gravada apenas no grupo que fez a consulta.
+- Consequência: `distDFeInt/CNPJ` deve ser o CNPJ da linha de `cnpjs_grupo` que faz a consulta (um CNPJ por vez); o certificado fornece a autenticação. O A1 matriz não deve fazer o Radar da filial consultar a matriz. A resposta fica gravada no CNPJ que fez a consulta (`nfe_recebidas.cnpj_grupo_id`) e só no grupo dele; o NSU e a janela de 1 hora são guardados por CNPJ (`nfe_dfe_sync`), e a leitura de um CNPJ não mexe na do outro.
+- Em aberto (#629): não conferi na NT se a SEFAZ conta o consumo indevido (656) por CNPJ interessado ou por certificado. A janela de 1 hora do MOVA é por CNPJ; ler dois CNPJs de mesma raiz em sequência com o mesmo A1 só é seguro se o 656 for por CNPJ.
 
 ## Onde vive no MOVA
 
@@ -27,6 +28,6 @@ Resumo das fontes oficiais para regras de certificado matriz/filial. Para decis�
 - `src/lib/certificado-grupo.ts`: regra pura de raiz igual à do CNPJ alvo + titular entre os CNPJs da mesma Conta.
 - `src/lib/certificado-conta.ts`: lista os CNPJs da Conta; o titular vale para o CNPJ alvo só se for CNPJ da Conta com a mesma raiz.
 - `src/lib/sefaz/distribuicao.ts`: monta `distDFeInt` com CNPJ interessado e transmite com A1.
-- `src/lib/sefaz/sincronizar.ts`: obtém o CNPJ consultado do grupo, carrega só o A1 da linha desse CNPJ (sem ele, `sem_certificado`) e grava os documentos no grupo da consulta.
+- `src/lib/sefaz/sincronizar.ts`: `sincronizarCnpj` lê um CNPJ do grupo por chamada (o escolhido, ou o único do grupo; id de outra Conta, de outro grupo ou inexistente é recusado antes da SEFAZ). Consulta o CNPJ da linha de `cnpjs_grupo`, carrega só o A1 da linha desse CNPJ (sem ele, `sem_certificado`), guarda NSU e janela na linha de `nfe_dfe_sync` dele e grava as notas nesse CNPJ. A PK de `nfe_dfe_sync` segue por grupo até a 0259 (etapa B do #629): até lá o grupo guarda o estado de 1 CNPJ só.
 
 A NT e o MOC não dizem que uma Conta do MOVA deve limitar o certificado a um dos grupos cadastrados; esse limite é a defesa de isolamento do produto.
