@@ -67,8 +67,8 @@ _Evitar_: loja da fábrica, loja do painel
 Funcionalidade nova que o `admin_geral` liga primeiro para alguns grupos e depois para todos. Tem
 três estados: desligada, ligada para os grupos escolhidos e ligada para todos. É temporária e da
 plataforma: quando vale para todos, deixa de existir. Para o grupo sem ela, a funcionalidade não
-aparece e o servidor recusa. Não é **opção** do cliente (maquininha, categoria, quem pode forçar
-conciliação), que é permanente e de cada grupo ou Rede.
+aparece e o servidor recusa. Não é **opção** do cliente (categoria, quem pode forçar conciliação), que
+é permanente e de cada grupo ou Rede.
 _Evitar_: flag, feature flag, canary, opção
 
 **Galpão Matriz**:
