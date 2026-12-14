@@ -186,3 +186,24 @@ test('pedido forjado com grupo, Conta e CNPJ de outra Conta não muda a Conta A 
     assert.equal(m.cnpj_grupo_id, await cnpjIdDoGrupo(tx, b.grupoId))
   })
 })
+
+test('a lista do cadastro traz o CNPJ de cada maquininha (#633)', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const d = await semearDoisCnpjs(tx, { prefixo: 'MQ633A', nome: 'Lista' })
+    await mod.criarMaquininha(tx, gestorDe(d), { escolha: 'stone', nome: 'Stone A', cnpjGrupoId: d.cnpjAId })
+    await mod.criarMaquininha(tx, gestorDe(d), { escolha: 'rede', nome: 'Rede B', cnpjGrupoId: d.cnpjBId })
+    const lista = await mod.listarMaquininhasDoCadastro(tx, d.grupoId)
+    assert.deepEqual(lista.map(m => [m.nome, m.cnpjGrupoId]), [['Rede B', d.cnpjBId], ['Stone A', d.cnpjAId]])
+  })
+})
+
+test('editar não troca o CNPJ da maquininha, mesmo com outro CNPJ do grupo no pedido (#633)', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const d = await semearDoisCnpjs(tx, { prefixo: 'MQ633A', nome: 'Edita CNPJ' })
+    await mod.criarMaquininha(tx, gestorDe(d), { escolha: 'stone', nome: 'Stone A', cnpjGrupoId: d.cnpjAId })
+    const [stone] = await mod.listarMaquininhasDoCadastro(tx, d.grupoId)
+    await mod.editarMaquininha(tx, d.grupoId, stone.id, { escolha: 'stone', nome: 'Stone renomeada', cnpjGrupoId: d.cnpjBId })
+    const [depois] = await linhas(tx, sql`select nome, cnpj_grupo_id from maquininhas where id = ${stone.id}`)
+    assert.deepEqual([depois.nome, depois.cnpj_grupo_id], ['Stone renomeada', d.cnpjAId])
+  })
+})
