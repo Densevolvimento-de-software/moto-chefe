@@ -574,12 +574,13 @@ test('NF de B com a config de A na linha: cancelar recusa com a frase de configu
   assert.deepEqual(ng.chamadas, [])
 })
 
-test('NF de B com a config de B: o DELETE sai para a empresa de B (#628 S34)', async () => {
+test('NF de B com os dois CNPJs configurados: o DELETE sai para a empresa de B (#628 S34)', async () => {
   const conta = await contaComOperador()
   const f = await notaComDevolucoes(conta, 'Homologacao', 0)
   const cnpjB = await notaNoSegundoCnpj(conta, f.notaId)
   const empresaB = `empresa-706-B-${conta.suffix}`
-  await db.execute(sql`update notagateway_config set cnpj_grupo_id = ${cnpjB}, empresa_id = ${empresaB} where grupo_id = ${conta.grupoId}`)
+  await db.execute(sql`insert into notagateway_config (grupo_id, cnpj_grupo_id, empresa_id, ambiente)
+    values (${conta.grupoId}, ${cnpjB}, ${empresaB}, 'Homologacao')`)
   user = conta.user
   const ng = redeNg()
   const res = await actions.cancelarNfePropriaAction(f.notaId, 'venda desfeita')

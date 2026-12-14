@@ -1671,7 +1671,7 @@ test('ambiente de produção fora do deploy na prévia: o vendedor recebe a fras
 })
 
 // Sem configuração válida, a prévia mostra a frase das faltas (sem empresa): faltasParaEmitir barra antes de
-// configNotaGateway, e os dois usam o mesmo critério (empresa preenchida).
+// configNotaGatewayDoCnpj, e os dois usam o mesmo critério (empresa preenchida).
 test('grupo sem configuração de emissão, ou com a linha sem empresa: a prévia recebe a frase de "sem empresa", e nada sai', async () => {
   for (const apagar of [true, false]) {
     const f = await cenario()

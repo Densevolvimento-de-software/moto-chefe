@@ -37,14 +37,9 @@ function configDaLinha(cfg: LinhaDaConfig | undefined): ConfigNotaGateway | null
   }
 }
 
-export async function configNotaGateway(grupoId: string, exec: Pick<typeof db, 'select'> = db): Promise<ConfigNotaGateway | null> {
-  const [cfg] = await exec.select().from(notagatewayConfig).where(eq(notagatewayConfig.grupoId, grupoId)).limit(1)
-  return configDaLinha(cfg)
-}
-
 /**
  * Config do CNPJ que emite. O id tem de sair de registro lido no servidor (moto pelo join com a
- * Conta, ou NF lida com o filtro da Conta), como o grupoId de configNotaGateway.
+ * Conta, ou NF lida com o filtro da Conta).
  */
 export async function configNotaGatewayDoCnpj(cnpjGrupoId: string, exec: Pick<typeof db, 'select'> = db): Promise<ConfigNotaGateway | null> {
   const [cfg] = await exec.select().from(notagatewayConfig).where(eq(notagatewayConfig.cnpjGrupoId, cnpjGrupoId)).limit(1)

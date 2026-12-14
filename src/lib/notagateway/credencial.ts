@@ -30,7 +30,6 @@ export type CredencialPayload = {
 }
 
 export const FRASE_CNPJ_ESCOLHER = 'Este grupo tem mais de um CNPJ. Escolha o CNPJ da credencial.'
-export const FRASE_CNPJ_JA_TEM_CREDENCIAL = 'Este grupo já tem a credencial de outro CNPJ. Por enquanto, cada grupo guarda só uma.'
 
 export type DependenciasCredencial = {
   /** Cadastro da empresa na NG (Consultar Empresa). Lança se a NG não responder. */
@@ -63,13 +62,12 @@ export async function salvarCredencial(
   const tokenNg = await acao(async () => tokenDaNotaGateway())
   if (!tokenNg.ok) return tokenNg
 
+  const filtroDaCredencial = and(eq(notagatewayConfig.grupoId, g.id), eq(notagatewayConfig.cnpjGrupoId, alvo.id))
   const [atual] = await exec
-    .select({ empresaId: notagatewayConfig.empresaId, cnpjGrupoId: notagatewayConfig.cnpjGrupoId })
+    .select({ cnpjGrupoId: notagatewayConfig.cnpjGrupoId })
     .from(notagatewayConfig)
-    .where(eq(notagatewayConfig.grupoId, data.grupoId))
+    .where(filtroDaCredencial)
     .limit(1)
-  // Até a chave por CNPJ (#628), a linha é uma por grupo: a de outro CNPJ não é trocada em silêncio.
-  if (atual?.cnpjGrupoId && atual.cnpjGrupoId !== alvo.id) return { ok: false, erro: FRASE_CNPJ_JA_TEM_CREDENCIAL }
   const empresaId = data.empresaId.trim()
   if (!atual && !empresaId) return { ok: false, erro: 'Informe o id da empresa na Nota Gateway para configurar este grupo.' }
 
@@ -79,13 +77,13 @@ export async function salvarCredencial(
     if (!ID_EMPRESA_NG.test(empresaId)) {
       return { ok: false, erro: 'O id da empresa na Nota Gateway não está no formato certo. Copie de novo do painel da Nota Gateway.' }
     }
-    // Mesma frase para qualquer outro grupo: não diz de qual Conta ele é.
+    // A recusa não identifica a Conta do vínculo existente.
     const [outro] = await exec
-      .select({ grupoId: notagatewayConfig.grupoId })
+      .select({ cnpjGrupoId: notagatewayConfig.cnpjGrupoId })
       .from(notagatewayConfig)
-      .where(and(eq(notagatewayConfig.empresaId, empresaId), ne(notagatewayConfig.grupoId, data.grupoId)))
+      .where(and(eq(notagatewayConfig.empresaId, empresaId), ne(notagatewayConfig.cnpjGrupoId, alvo.id)))
       .limit(1)
-    if (outro) return { ok: false, erro: 'Essa empresa da Nota Gateway já está ligada a outro grupo.' }
+    if (outro) return { ok: false, erro: 'Essa empresa da Nota Gateway já está vinculada a outro CNPJ.' }
 
     let cadastro: CadastroDaEmpresaNg
     try {
@@ -96,7 +94,7 @@ export async function salvarCredencial(
       return { ok: false, erro: 'Não deu para confirmar a empresa na Nota Gateway agora. Confira o id e tente de novo. Se continuar, avise a equipe do MOVA.' }
     }
     if (somenteDigitos(cadastro.cnpj) !== somenteDigitos(alvo.cnpj)) {
-      return { ok: false, erro: 'Essa empresa da Nota Gateway tem outro CNPJ, diferente do CNPJ deste grupo.' }
+      return { ok: false, erro: 'O CNPJ da empresa na Nota Gateway é diferente do CNPJ selecionado.' }
     }
     aviso = avisoDaSituacao(cadastro)
   }
@@ -107,9 +105,7 @@ export async function salvarCredencial(
     ...(empresaId ? { empresaId } : {}),
   }
   if (atual) {
-    // Linha sem CNPJ só ganha o do alvo com a empresa conferida nesta gravação (sem empresa, a NG não liga nada).
-    const reparo = empresaId && atual.cnpjGrupoId === null ? { cnpjGrupoId: alvo.id } : {}
-    await exec.update(notagatewayConfig).set({ ...mudancas, ...reparo }).where(eq(notagatewayConfig.grupoId, data.grupoId))
+    await exec.update(notagatewayConfig).set(mudancas).where(filtroDaCredencial)
   } else {
     await exec.insert(notagatewayConfig).values({ grupoId: data.grupoId, cnpjGrupoId: alvo.id, ...mudancas })
   }

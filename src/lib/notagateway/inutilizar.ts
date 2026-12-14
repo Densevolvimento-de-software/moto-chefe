@@ -64,7 +64,7 @@ type NotaDaDecisao = ContextoInutilizacao['nota']
  * vai no where das consultas; sem CNPJ não há escopo e a decisão recusa antes de usar o contexto.
  * O `ltrim` do SQL só pré-filtra candidatos; a comparação que vale é a da regra pura, com
  * semZerosAEsquerda. Da credencial da NG sai só o ambiente, e só se ela está completa (a condição
- * de configNotaGateway); o token não é decifrado.
+ * de configNotaGatewayDoCnpj); o token não é decifrado.
  */
 export async function contextoDeInutilizacao(
   tx: Pick<typeof db, 'select'>, escopo: EscopoInutilizacao, notas: NotaDaDecisao[],

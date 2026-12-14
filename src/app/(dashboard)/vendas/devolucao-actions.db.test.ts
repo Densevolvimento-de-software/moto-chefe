@@ -820,17 +820,17 @@ test('marca de 15 minutos: a consulta que diz Autorizada devolve a NF, e a devol
   assert.equal(ng.posts.length, 1)
 })
 
-// Grupo com 2 CNPJs e a original no 2º (B). A config segue a do 1º (A), a única do grupo (PK por grupo até o PR15).
+// Põe a nota original no CNPJ B para exercitar a seleção pelo emissor, ainda que o grupo tenha a configuração de A.
 async function originalNoSegundoCnpj(f: Cenario): Promise<string> {
   const cnpjB = await semearSegundoCnpj(db, f.grupoId)
   await execRows(sql`update notas_fiscais_saida set cnpj_grupo_id = ${cnpjB} where id = ${f.notaId}`)
   return cnpjB
 }
 
-// A config do grupo passa a ser a do CNPJ B (a única linha de config), com empresa própria, para ver qual empresa recebe o POST.
 async function configDoSegundoCnpj(f: Cenario, cnpjB: string): Promise<string> {
   const empresaB = `empresa-sintetica-B-${f.suffix}`
-  await execRows(sql`update notagateway_config set cnpj_grupo_id = ${cnpjB}, empresa_id = ${empresaB} where grupo_id = ${f.grupoId}`)
+  await execRows(sql`insert into notagateway_config (grupo_id, cnpj_grupo_id, empresa_id, ambiente)
+    values (${f.grupoId}, ${cnpjB}, ${empresaB}, 'Homologacao')`)
   return empresaB
 }
 
@@ -844,7 +844,7 @@ test('NF de B com a config só do 1º CNPJ (A): a devolução recusa com a frase
   assert.equal((await linhasDaNota(f.notaId)).length, 0)
 })
 
-test('NF de B com a config de B: o POST sai para a empresa de B (#628 S41)', async () => {
+test('NF de B com os dois CNPJs configurados: o POST sai para a empresa de B (#628 S41)', async () => {
   const f = await cenario()
   const empresaB = await configDoSegundoCnpj(f, await originalNoSegundoCnpj(f))
   logado(f.admId)
@@ -877,15 +877,14 @@ test('NF sem CNPJ gravado num grupo de 2 CNPJs: a devolução recusa com a frase
   assert.equal((await linhasDaNota(f.notaId)).length, 0)
 })
 
-// Devolução de B em Enviando, com a única config do grupo de volta no CNPJ A: consultar e descartar leem pelo CNPJ da linha.
+// Simula a perda da credencial de B depois do envio, mantendo a credencial de A.
 async function devolucaoDeBComConfigSoDeA(f: Cenario): Promise<{ id: string; r: Rede; cnpjB: string }> {
-  const [cfgA] = await execRows(sql`select cnpj_grupo_id, empresa_id from notagateway_config where grupo_id = ${f.grupoId}`)
   const cnpjB = await originalNoSegundoCnpj(f)
   await configDoSegundoCnpj(f, cnpjB)
   logado(f.admId)
   const r = rede(f, { post: 500 })
   await devolver(f.notaId)
-  await execRows(sql`update notagateway_config set cnpj_grupo_id = ${cfgA.cnpj_grupo_id}, empresa_id = ${cfgA.empresa_id} where grupo_id = ${f.grupoId}`)
+  await execRows(sql`delete from notagateway_config where cnpj_grupo_id = ${cnpjB}`)
   const [d] = await linhasDaNota(f.notaId)
   return { id: d.id, r, cnpjB }
 }

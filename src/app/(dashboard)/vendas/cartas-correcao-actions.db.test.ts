@@ -58,7 +58,8 @@ async function cenario(prefixo: string, ambiente: 'Homologacao' | 'Producao' = '
   const aux = await semearUsuario(db, base, { papel: 'aux_adm', rotulo: 'aux', comConta: true })
   const vendedor = await semearUsuario(db, base, { papel: 'vendedor', rotulo: 'vendedor', comConta: true })
   await db.insert(notagatewayConfig).values({
-    grupoId: base.grupoId, token: cifrar('credencial-sintetica'), empresaId: `empresa-${suf}`, ambiente,
+    grupoId: base.grupoId, cnpjGrupoId: await cnpjIdDoGrupo(db, base.grupoId),
+    token: cifrar('credencial-sintetica'), empresaId: `empresa-${suf}`, ambiente,
   })
   const nota = await semearNotaDeCartas(db, base.grupoId, { sufixo: suf, chave: chaveSintetica(), cliente: {} })
   return { base, aux, vendedor, notaId: nota.notaId, carta: nota.carta }
@@ -270,16 +271,23 @@ test('NF do 2º CNPJ com a configuração só do 1º: a frase de configuração,
   assert.equal((await cartasNoBanco(c.notaId)).length, 0)
 })
 
-test('NF do 2º CNPJ com a configuração dele: emitir envia e a carta fica autorizada', async () => {
+test('NF do 2º CNPJ com os dois CNPJs configurados: envia carta pela empresa do 2º e fica autorizada', async () => {
   const c = await cenario('CARTA733CC')
   const cnpjB = await semearSegundoCnpj(db, c.base.grupoId)
   await db.update(notasFiscaisSaida).set({ cnpjGrupoId: cnpjB }).where(eq(notasFiscaisSaida.id, c.notaId))
-  await db.update(notagatewayConfig).set({ cnpjGrupoId: cnpjB }).where(eq(notagatewayConfig.grupoId, c.base.grupoId))
+  const empresaB = `empresa-${cnpjB}`
+  await db.insert(notagatewayConfig).values({ grupoId: c.base.grupoId, cnpjGrupoId: cnpjB, empresaId: empresaB })
   operador(c)
   const rede = network()
-  ngDasCartas(rede)
+  const responder = ngDasCartas(rede).responder!
+  const envios: string[] = []
+  rede.responder = (metodo, caminho) => {
+    if (metodo === 'POST' && caminho.endsWith('/nf-e/cartaCorrecao')) envios.push(caminho)
+    return responder(metodo, caminho)
+  }
   const r = await cartas.emitirCartaCorrecaoAction(c.notaId, TEXTO)
   assert.equal(r.ok, true, JSON.stringify(r))
+  assert.deepEqual(envios, [`/v2/empresas/${empresaB}/nf-e/cartaCorrecao`])
   assert.deepEqual(r.cartas?.map(x => [x.numero, x.situacao]), [[1, 'autorizada']])
 })
 
