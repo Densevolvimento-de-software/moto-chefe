@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
 import { formatarCpfCnpj } from '@/lib/documento'
-import { cnpjDeTeste, cnpjIdDoGrupo, idDoInsert, recusado, semearContaBase, semearContaVazia, semearGrupo, semearLoja, semearModelo } from '@/test/semear-conta'
+import { cnpjDeTeste, cnpjIdDoGrupo, idDoInsert, recusado, semearContaBase, semearContaVazia, semearGrupo, semearLoja, semearModelo, semearSegundoCnpj } from '@/test/semear-conta'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -70,6 +70,34 @@ test('editar CNPJ, razão, sede, comarca, e-mail e situação do grupo, num UPDA
     cnpj: DIGITOS_B, razao_social: 'Nova', endereco_sede: 'Rua 2', cidade_sede: 'Nova Cidade',
     comarca_foro: 'Nova Comarca', email_contador: 'novo@teste.invalid', ativo: false,
   })
+}))
+
+// #632, etapa A (0253): grupo sem CNPJ e grupo com 2 CNPJs.
+test('grupo sem CNPJ é gravado e não ganha linha em cnpjs_grupo', () => emTransacaoDesfeita(async tx => {
+  const contaId = await semearContaVazia(tx, { prefixo: PREFIXO, nome: 'SemCnpj' })
+  const grupoId = await idDoInsert(tx, sql`insert into grupos (nome, cnpj, conta_id) values (${`${PREFIXO} Sem CNPJ`}, null, ${contaId}) returning id`)
+  assert.deepEqual(await linhas(tx, sql`select cnpj from grupos where id = ${grupoId}`), [{ cnpj: null }])
+  assert.deepEqual(await linhas(tx, sql`select id from cnpjs_grupo where grupo_id = ${grupoId}`), [])
+}))
+
+test('grupo sem CNPJ: loja nova sem CNPJ escolhido é recusada (o banco não chuta)', () => emTransacaoDesfeita(async tx => {
+  const contaId = await semearContaVazia(tx, { prefixo: PREFIXO, nome: 'SemCnpjLoja' })
+  const grupoId = await idDoInsert(tx, sql`insert into grupos (nome, cnpj, conta_id) values (${`${PREFIXO} Sem CNPJ loja`}, null, ${contaId}) returning id`)
+  await recusado(tx, sp => semearLoja(sp, grupoId, 'Sem CNPJ'), { codigo: '23514', constraint: 'lojas_cnpj_por_tipo_check' })
+}))
+
+test('grupo com 2 CNPJs: editar o cadastro do grupo não altera nenhuma das 2 linhas de cnpjs_grupo', () => emTransacaoDesfeita(async tx => {
+  const base = await semearContaBase(tx, { prefixo: PREFIXO, nome: 'EspelhoDois', cnpj: DIGITOS_A })
+  await semearSegundoCnpj(tx, base.grupoId)
+  const dadosDasLinhas = sql`select cnpj, razao_social, endereco_sede, cidade_sede, comarca_foro, email_contador, ativo
+    from cnpjs_grupo where grupo_id = ${base.grupoId} order by cnpj`
+  const antes = await linhas(tx, dadosDasLinhas)
+  assert.equal(antes.length, 2)
+  await tx.execute(sql`update grupos set cnpj = ${formatarCpfCnpj(DIGITOS_B)}, razao_social = 'Nova', endereco_sede = 'Rua 2',
+    cidade_sede = 'Nova Cidade', comarca_foro = 'Nova Comarca', email_contador = 'novo@teste.invalid', ativo = false
+    where id = ${base.grupoId}`)
+  assert.deepEqual(await linhas(tx, dadosDasLinhas), antes)
+  assert.deepEqual(await linhas(tx, sql`select razao_social, ativo from grupos where id = ${base.grupoId}`), [{ razao_social: 'Nova', ativo: false }])
 }))
 
 test('mesmo CNPJ duas vezes no mesmo grupo é recusado pelo banco', () => emTransacaoDesfeita(async tx => {

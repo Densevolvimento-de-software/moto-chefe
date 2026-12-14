@@ -66,9 +66,9 @@ export const cnpjEntradaGravado = async (tx: Executor, chassi: string): Promise<
 }
 
 /**
- * 2º CNPJ do grupo (o 1º é o do cadastro). Insere direto: o espelho da 0227 (`grupos_espelha_cnpj_do_grupo`)
- * regrava todas as linhas de `cnpjs_grupo` com o CNPJ de `grupos` e colide com `cnpjs_grupo_grupo_cnpj_key`.
- * Por isso, no mesmo teste, não faça `update` em `grupos` depois de semear o 2º.
+ * 2º CNPJ do grupo (o 1º é o do cadastro). Insere direto em `cnpjs_grupo`. Com 2 linhas, o espelho da 0227
+ * (`grupos_espelha_cnpj_do_grupo`) não mexe em nenhuma: `update` em `grupos` depois de semear o 2º só grava em `grupos`
+ * (antes da 0253 ele regravava as 2 linhas com o mesmo CNPJ e colidia com `cnpjs_grupo_grupo_cnpj_key`).
  */
 export const semearSegundoCnpj = (tx: Executor, grupoId: string) =>
   idDoInsert(tx, sql`insert into cnpjs_grupo (grupo_id, cnpj) values (${grupoId}, ${cnpjDeTeste()}) returning id`)
