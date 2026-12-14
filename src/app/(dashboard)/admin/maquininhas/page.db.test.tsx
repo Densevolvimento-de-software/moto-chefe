@@ -1,6 +1,6 @@
 // Teste de banco da página /admin/maquininhas (#633), contra o Postgres descartável. Só a fronteira de fora é simulada
 // (sessão, cookies, redirect do Next, em `paginaPorConta`): o CNPJ de cada maquininha e o texto do topo seguem o número de CNPJs
-// do grupo ativo, e a página não traz nada de outra Conta.
+// do grupo ativo, e a página não traz maquininha nem CNPJ de outra Conta.
 import { before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'

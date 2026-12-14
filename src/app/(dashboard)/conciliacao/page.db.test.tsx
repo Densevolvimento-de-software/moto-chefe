@@ -1,6 +1,6 @@
 // Teste de banco da página /conciliacao (#633), contra o Postgres descartável. Só a fronteira de fora é simulada (sessão,
 // cookies e redirect do Next, em `paginaPorConta`) e os dois componentes de cliente, trocados por um que escreve as props
-// que recebem: o que a página manda ao upload e à lista em grupo de 2 CNPJs, em grupo de 1 e sem nada de outra Conta.
+// que recebem: o que a página manda ao upload e à lista em grupo de 2 CNPJs e em grupo de 1, sem maquininha, linha nem CNPJ de outra Conta.
 import { after, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'

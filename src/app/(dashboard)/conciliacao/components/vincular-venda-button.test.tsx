@@ -146,7 +146,7 @@ test('guarda (#307): vincular pela linha de saldo envia o mesmo que pela linha p
   assert.deepEqual(vincular.mock.calls.map(c => c.arguments), [['conc-1', { tipo: 'moto', id: 'venda-1' }]])
 })
 
-// #633: em grupo de 2 CNPJs só as vendas das lojas do CNPJ da linha entram, e o diálogo diz isso; com 1 CNPJ não há CNPJ na tela.
+// #633: em grupo de 2 CNPJs o diálogo diz de que CNPJ são as vendas e manda o id da linha à busca manual; com 1 CNPJ não há CNPJ na tela.
 const CNPJ_DA_LINHA = '00.000.001/0001-00'
 const VAZIO_CARTAO = 'Nenhuma venda com cartão no valor exato encontrada.'
 const VAZIO_CARTAO_DO_CNPJ = 'Nenhuma venda desse CNPJ com cartão no valor exato encontrada.'
@@ -182,7 +182,7 @@ test('grupo de 2 CNPJs sem venda no valor: a linha de cartão diz "desse CNPJ"; 
   assert.equal(texto().includes(VAZIO_CARTAO), false, 'a frase sem CNPJ não aparece com 2 CNPJs')
 })
 
-test('a busca manual manda o texto e a linha ao servidor, que limita ao CNPJ dela; sem resultado o texto é o de sempre, com 1 ou 2 CNPJs', async () => {
+test('a busca manual manda ao servidor o texto digitado e o id da linha; sem resultado o texto é o de sempre, com 1 ou 2 CNPJs', async () => {
   for (const cnpj of [undefined, CNPJ_DA_LINHA]) {
     buscarManual.mock.resetCalls()
     const { tocar, act } = await montar(false, undefined, cnpj)

@@ -142,8 +142,9 @@ export function semearAdesao(tx: Executor, base: Base, o: {
 
 /**
  * Apaga as Contas semeadas e o que os testes penduram nelas (itens e ordens de serviço, garantias, vendas de peças
- * e motos das lojas, serviços do catálogo, usuários do `prefixo`, taxas, maquininhas, linhas de cartão, lojas e grupos). Para teste que grava pelo `db`
- * global, fora de transação desfeita: sem isto a semente fica no banco e o arquivo não roda duas vezes.
+ * e motos das lojas, serviços do catálogo, usuários do `prefixo`, taxas, maquininhas, linhas de cartão, lojas e grupos).
+ * Para teste que grava pelo `db` global, fora de transação desfeita: sem isto a semente fica no banco e o arquivo não roda
+ * duas vezes.
  */
 export async function apagarContasSemeadas(tx: Executor, { contaIds, prefixo }: { contaIds: string[]; prefixo: string }) {
   const contas = sql.param(contaIds)
