@@ -1,12 +1,15 @@
 // Consulta da API de despesas (#326, ADR-0021). Lê várias Contas de propósito, sem sessão. As lojas que saem e a Conta
 // autorizada ficam dentro da consulta (lojasQueSaem e contaAutorizada). A soma é a mesma do DRE (fontesDespesaDoPeriodo
 // e somarDespesas), com soLojas: só as lojas que saem e a empresa geral entram.
-import { and, asc, eq, inArray } from 'drizzle-orm'
+// O cnpj da linha vem de cnpjs_grupo, nunca de grupos.cnpj (ADR-0026, #635): o grupo pode ter mais de um CNPJ, e a
+// empresa geral é do grupo todo. Por isso a loja leva o CNPJ dela, e a geral só leva o do grupo quando ele é um só.
+import { and, asc, eq, inArray, sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
-import { contas, grupos, lojas } from '@/lib/db/schema'
+import { cnpjsGrupo, contas, grupos, lojas } from '@/lib/db/schema'
 import { addDias, ultimoDiaIsoDoMes } from '@/lib/calendario'
 import { inicioDoDiaBrt } from '@/lib/data-venda'
 import { chaveCategoria, somarDespesas } from '@/lib/despesas-operacionais'
+import { formatarCpfCnpj } from '@/lib/documento'
 import { cortarPagina } from '@/lib/api-leitura-pagina'
 import {
   aposCursorDeDespesa, codificarCursorDeDespesas, cursorDaDespesa, linhaDaDespesa, mesDaData, ordenarLinhasDespesa,
@@ -16,33 +19,38 @@ import type { PeriodoMeses } from '@/lib/api-leitura-metas'
 import { contaAutorizada, lojasQueSaem } from '@/lib/queries/api-leitura'
 import { fontesDespesaDoPeriodo, mapaGrupoPorCategoria } from '@/lib/queries/dre'
 
-type GrupoQueSai = { grupoId: string; cnpj: string; lojas: { id: string; nome: string }[] }
+type GrupoQueSai = { grupoId: string; cnpjGeral: string | null; lojas: { id: string; nome: string; cnpj: string | null }[] }
 
-/** O CNPJ sai como está no cadastro do grupo, com pontuação (decisão do Luis, issue 326). Grupo sem CNPJ sai nulo. */
-function cnpjDoCadastro(texto: string): string | null {
-  return texto.trim() === '' ? null : texto
-}
+/** cnpjs_grupo guarda só os 14 dígitos; a API devolve sempre com pontuação (decisão do Luis, #635). Sem CNPJ, nulo. */
+const cnpjDaApi = (cnpj: string | null | undefined): string | null => (cnpj ? formatarCpfCnpj(cnpj) : null)
 
 /** Grupos com ao menos uma loja que sai, de Conta autorizada. A empresa geral de cada um sai numa linha por grupo. */
 async function gruposQueSaem(): Promise<GrupoQueSai[]> {
   const linhas = await db
-    .select({ grupoId: grupos.id, cnpj: grupos.cnpj, lojaId: lojas.id, lojaNome: lojas.nome })
+    .select({
+      grupoId: grupos.id, lojaId: lojas.id, lojaNome: lojas.nome, lojaCnpj: cnpjsGrupo.cnpj,
+      // Mesma regra de unicoOuNada (grupo-cnpj.ts): com 1 CNPJ no grupo é ele; com 0 ou 2 ou mais, nulo, sem escolher um.
+      // Na mesma consulta, sem ida ao banco por grupo: o laço de listarDespesasDaApi já poupa o pool.
+      cnpjGeral: sql<string | null>`(select case when count(*) = 1 then min(c.cnpj) end from cnpjs_grupo c where c.grupo_id = ${grupos.id})`,
+    })
     .from(lojas)
     .innerJoin(grupos, eq(lojas.grupoId, grupos.id))
     .innerJoin(contas, eq(grupos.contaId, contas.id))
+    // CD não tem CNPJ (cnpj_grupo_id nulo): com inner join a linha dele sumiria.
+    .leftJoin(cnpjsGrupo, eq(cnpjsGrupo.id, lojas.cnpjGrupoId))
     .where(and(inArray(lojas.id, lojasQueSaem()), contaAutorizada()))
     .orderBy(asc(grupos.id), asc(lojas.id))
   const porGrupo = new Map<string, GrupoQueSai>()
   for (const l of linhas) {
-    const atual = porGrupo.get(l.grupoId) ?? { grupoId: l.grupoId, cnpj: l.cnpj, lojas: [] }
-    porGrupo.set(l.grupoId, { ...atual, lojas: [...atual.lojas, { id: l.lojaId, nome: l.lojaNome }] })
+    const atual = porGrupo.get(l.grupoId) ?? { grupoId: l.grupoId, cnpjGeral: l.cnpjGeral, lojas: [] }
+    porGrupo.set(l.grupoId, { ...atual, lojas: [...atual.lojas, { id: l.lojaId, nome: l.lojaNome, cnpj: l.lojaCnpj }] })
   }
   return [...porGrupo.values()]
 }
 
 /** Linhas de um grupo no período, mês a mês. Cada saída cai num balde só: a loja, ou a empresa geral (loja nula). */
 async function linhasDoGrupo(grupo: GrupoQueSai, inicio: Date, fim: Date): Promise<LinhaDespesa[]> {
-  const nomeDaLoja = new Map(grupo.lojas.map(l => [l.id, l.nome]))
+  const daLoja = new Map(grupo.lojas.map(l => [l.id, l]))
   const { config, banco, manuais, caixa } = await fontesDespesaDoPeriodo(
     grupo.grupoId, grupo.lojas.map(l => l.id), inicio, fim, { soLojas: true },
   )
@@ -54,11 +62,12 @@ async function linhasDoGrupo(grupo: GrupoQueSai, inicio: Date, fim: Date): Promi
     const total = somarDespesas(doMes(banco, mes), doMes(manuais, mes), config, doMes(caixa, mes))
     const grupoDre = (categoria: string) => grupoDoDre.get(chaveCategoria(categoria)) ?? 'outras'
     const porLoja = [...total.porCategoriaPorLoja].flatMap(([lojaId, categorias]) => categorias.map(c => ({
-      ano, mes: numeroDoMes, loja: { id: lojaId, nome: nomeDaLoja.get(lojaId) ?? '' }, grupoId: grupo.grupoId, cnpj: null,
+      ano, mes: numeroDoMes, loja: { id: lojaId, nome: daLoja.get(lojaId)?.nome ?? '' }, grupoId: grupo.grupoId,
+      cnpj: cnpjDaApi(daLoja.get(lojaId)?.cnpj),
       grupoDre: grupoDre(c.categoria), categoria: c.categoria, valor: c.total,
     })))
     const geral = total.porCategoriaGeral.map(c => ({
-      ano, mes: numeroDoMes, loja: null, grupoId: grupo.grupoId, cnpj: cnpjDoCadastro(grupo.cnpj),
+      ano, mes: numeroDoMes, loja: null, grupoId: grupo.grupoId, cnpj: cnpjDaApi(grupo.cnpjGeral),
       grupoDre: grupoDre(c.categoria), categoria: c.categoria, valor: c.total,
     }))
     return [...porLoja, ...geral]
