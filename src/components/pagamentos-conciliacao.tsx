@@ -153,6 +153,7 @@ export function PagamentosConciliacao({ alvo, pagamentos, dados, papel, podeForc
     setBuscaLoading(true)
     limparBusca()
     try {
+      // O alvo vai junto: o servidor devolve só as linhas do CNPJ da loja dele (#633).
       if (ehPix) {
         // PIX entra pela maquininha Mercado Pago (#51) ou pelo banco (#90): procura nas duas. Fora do grupo ativo
         // nenhuma lista: o servidor não vincula o alvo de outro grupo.
@@ -179,6 +180,7 @@ export function PagamentosConciliacao({ alvo, pagamentos, dados, papel, podeForc
     setLivreLoading(true)
     setBuscouLivre(false)
     try {
+      // O alvo vai junto: o servidor devolve só as linhas do CNPJ da loja dele (#633).
       const [maquininha, banco] = await Promise.all([
         buscarConciliacoesLivres(buscaLivre, buscandoPix ? 'pix' : 'cartao', alvo),
         buscandoPix ? buscarPixLivres(buscaLivre) : [],

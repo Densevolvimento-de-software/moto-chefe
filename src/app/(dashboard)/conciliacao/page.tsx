@@ -71,10 +71,10 @@ export default async function ConciliacaoPage({
   const alvos =
     await resumosDoAlvoCartao(grupo, { vendaIds: idsDe('vendaId'), pecaVendaIds: idsDe('pecaVendaId'), osIds: idsDe('osId') })
 
-  // A faixa do Mercado Pago só aparece no grupo ativo com credencial (#51).
   const [totalPendentes, totalConciliadas, faixaMp, maquininhas, cnpjs] = await Promise.all([
     db.$count(conciliacoesCartao, and(doPeriodo, cartaoPendente)),
     db.$count(conciliacoesCartao, and(doPeriodo, eq(conciliacoesCartao.conciliado, true))),
+    // A faixa do Mercado Pago só aparece no grupo ativo com credencial (#51).
     estadoDaFaixaMp(grupo.id),
     maquininhasDoGrupoComCnpj(db, grupo.id),
     // Só em grupo de 2 CNPJs; com 1, nenhuma tela mostra CNPJ (#633).
