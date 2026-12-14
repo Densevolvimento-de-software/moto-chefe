@@ -177,7 +177,6 @@ export async function editarMotoAction(
   const destinationId = dados.lojaId !== undefined && dados.lojaId !== moto.lojaId ? dados.lojaId : null
   if (destinationId !== null) {
     if (!(await podeAbrirRegistroDaLoja(usuario, destinationId))) throw new Error('Loja fora do seu grupo')
-    await exigirMotoPodeIrAoDestino(db, motoId, destinationId)
     updates.lojaId = destinationId
   }
   if (dados.modeloId !== undefined && dados.modeloId !== moto.modeloId) {
@@ -212,6 +211,12 @@ export async function editarMotoAction(
     .join(' — ')
 
   await db.transaction(async (tx) => {
+    // Loja nova: a regra do CD só vale conferida com a moto travada, como no aceitar da transferência. Fora da transação, uma reserva
+    // que comitasse antes do update passava sem ser vista. Trava simples: esta edição de admin não recusa moto arquivada.
+    if (destinationId !== null) {
+      await tx.select({ id: motos.id }).from(motos).where(eq(motos.id, motoId)).for('update')
+      await exigirMotoPodeIrAoDestino(tx, motoId, destinationId)
+    }
     const [updated] = await tx.update(motos).set(updates)
       .where(and(eq(motos.id, motoId), eq(motos.lojaId, moto.lojaId), eq(motos.status, moto.status)))
       .returning({ id: motos.id })
