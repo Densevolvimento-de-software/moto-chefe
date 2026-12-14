@@ -46,7 +46,7 @@ afterEach(async () => {
 
 const BASE: LinhaNaTela = {
   id: 'c1', data: '2026-11-06', operadora: 'Mercado Pago', tipo: 'pix', rotulo: 'PIX', credito: false, bandeira: '', portador: '',
-  valor: 3550, liquido: 3514.5, nsu: null, estornada: false, alvo: null,
+  valor: 3550, liquido: 3514.5, nsu: null, estornada: false, alvo: null, cnpj: null,
 }
 const LINHAS: LinhaNaTela[] = [
   BASE,
@@ -63,7 +63,7 @@ async function montar(linhas: LinhaNaTela[] = LINHAS, podeVincular = true) {
   return t
 }
 
-const texto = (el: Element | null | undefined) => (el?.textContent ?? '').replace(/\s+/g, ' ').trim()
+const texto = (el: Node | null | undefined) => (el?.textContent ?? '').replace(/\s+/g, ' ').trim()
 const linhaDaTabela = (valor: string) => [...document.querySelectorAll('table tbody tr')].find(r => texto(r).includes(valor))
 const itemDaLista = (valor: string) => [...document.querySelectorAll('ul[aria-label="Transações"] > li')].find(r => texto(r).includes(valor))
 const botoes = (el: Element | undefined) => [...(el?.querySelectorAll('button') ?? [])].map(b => b.getAttribute('aria-label') ?? b.getAttribute('title') ?? texto(b))
@@ -71,6 +71,37 @@ const folha = () => document.querySelector('[data-slot="sheet-content"]')
 const selos = (el: Element | null | undefined) => [...(el?.querySelectorAll('[data-slot="badge"]') ?? [])].map(texto)
 const abrirFolha = (t: { act: (f: () => Promise<void>) => Promise<void> }, valor: string) =>
   t.act(async () => { clicar(itemDaLista(valor)!.querySelector('button')); await esperar(50) })
+
+// Grupo de 2 CNPJs: o servidor manda o CNPJ de cada linha; com 1 CNPJ ele manda null (nenhuma tela mostra CNPJ, #633).
+const CENTRO = { cnpj: '00.000.001/0001-00', lojas: 'Loja Centro' }
+const BAIRRO = { cnpj: '00.000.002/0001-00', lojas: 'Loja Bairro' }
+const COM_CNPJ: LinhaNaTela[] = LINHAS.map((l, i) => ({ ...l, cnpj: i === 1 ? BAIRRO : CENTRO }))
+
+test('tabela de grupo de 2 CNPJs: a célula da operadora traz o CNPJ na 2ª linha e as lojas dele no title', async () => {
+  await montar(COM_CNPJ)
+  const operadora = (valor: string) => linhaDaTabela(valor)!.querySelectorAll('td')[1]
+  assert.deepEqual([...operadora('R$ 3.550,00').childNodes].map(texto), ['Mercado Pago', '00.000.001/0001-00'])
+  assert.deepEqual([operadora('R$ 3.550,00').getAttribute('title'), operadora('R$ 8.900,00').getAttribute('title')], ['Loja Centro', 'Loja Bairro'])
+})
+
+test('lista do celular de grupo de 2 CNPJs: a 2ª linha do item traz o CNPJ depois da operadora', async () => {
+  await montar(COM_CNPJ)
+  const segundaLinha = itemDaLista('R$ 8.900,00')!.querySelector('button')!.children[1]
+  assert.deepEqual([...segundaLinha.children].map(texto), ['06/11', 'Mercado Pago', '00.000.002/0001-00'])
+})
+
+test('folha de grupo de 2 CNPJs: a linha CNPJ traz o número e as lojas embaixo', async () => {
+  const t = await montar(COM_CNPJ)
+  await abrirFolha(t, 'R$ 8.900,00')
+  const valorDaFolha = (rotulo: string) => texto([...folha()!.querySelectorAll('span')].find(s => texto(s) === rotulo)?.nextElementSibling)
+  assert.equal(valorDaFolha('CNPJ'), '00.000.002/0001-00Loja Bairro')
+})
+
+test('grupo de 1 CNPJ: a tabela, a lista e a folha não citam CNPJ', async () => {
+  const t = await montar()
+  await abrirFolha(t, 'R$ 8.900,00')
+  assert.equal(texto(document.body).includes('CNPJ'), false)
+})
 
 test('tabela: pendente com Vincular; ligada com a venda e Desvincular; estornada riscada, com selo, a venda do estorno e sem botões', async () => {
   await montar()

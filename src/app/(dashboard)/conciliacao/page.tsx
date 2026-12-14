@@ -55,6 +55,7 @@ export default async function ConciliacaoPage({
       nsu:           conciliacoesCartao.nsu,
       status:        conciliacoesCartao.status,
       conciliado:    conciliacoesCartao.conciliado,
+      cnpjGrupoId:   conciliacoesCartao.cnpjGrupoId,
       vendaId:       conciliacoesCartao.vendaId,
       pecaVendaId:   conciliacoesCartao.pecaVendaId,
       osId:          conciliacoesCartao.osId,
@@ -124,7 +125,7 @@ export default async function ConciliacaoPage({
           </p>
         </div>
       ) : (
-        <TransacoesConciliacao linhas={transacoes.map(t => linhaNaTela(t, alvos))} podeVincular={podeGerirConciliacao(usuario.papel)} />
+        <TransacoesConciliacao linhas={transacoes.map(t => linhaNaTela(t, alvos, cnpjs))} podeVincular={podeGerirConciliacao(usuario.papel)} />
       )}
     </div>
   )
