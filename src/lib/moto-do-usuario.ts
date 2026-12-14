@@ -1,10 +1,11 @@
 import { and, eq } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { motos } from '@/lib/db/schema'
-import { podeAgirNaLoja, podeVenderMotoDaLoja } from '@/lib/acesso-registro'
+import { lojaEhCd, podeAgirNaLoja, podeVenderMotoDaLoja } from '@/lib/acesso-registro'
 import { lojaNoEscopo } from '@/lib/conta'
 import { RecusaUsuario } from '@/lib/resultado-action'
 import { MOTO_ARQUIVADA } from '@/lib/arquivar-moto-regras'
+import { FRASE_CD_SO_MOTO } from '@/lib/loja-cd'
 
 type Executor = Pick<typeof db, 'select'>
 // Só dentro de transação: fora dela o FOR UPDATE soltaria a moto logo depois da leitura.
@@ -19,7 +20,8 @@ export const daContaDo = (usuario: { papel: string; contaId: string | null; grup
  * where; a regra de loja (com a exceção do Galpão) vem depois, no podeVenderMotoDaLoja.
  * Moto de outra Conta volta null, igual a moto inexistente: quem chama responde
  * "Moto não encontrada" nos dois casos (#404). Moto arquivada da Conta recusa com a frase
- * que manda desarquivar (#688): não se vende, reserva nem pede.
+ * que manda desarquivar (#688): não se vende, reserva nem pede. Moto da Conta que está no
+ * CD recusa com a frase do CD, para todo papel (ADR-0030).
  */
 export async function motoDoUsuario(
   usuario: Parameters<typeof podeVenderMotoDaLoja>[0],
@@ -29,7 +31,12 @@ export async function motoDoUsuario(
   const daConta = daContaDo(usuario)
   if (daConta === null) return null
   const [moto] = await exec.select().from(motos).where(and(eq(motos.id, motoId), daConta)).limit(1)
-  if (!moto || !(await podeVenderMotoDaLoja(usuario, moto.lojaId, exec))) return null
+  if (!moto) return null
+  if (!(await podeVenderMotoDaLoja(usuario, moto.lojaId, exec))) {
+    // Só aqui, depois da Conta no where: o tipo da loja de outra Conta nunca é lido por esta rota.
+    if (await lojaEhCd(moto.lojaId, exec)) throw new RecusaUsuario(FRASE_CD_SO_MOTO)
+    return null
+  }
   if (moto.arquivadaEm) throw new RecusaUsuario(MOTO_ARQUIVADA)
   return moto
 }
