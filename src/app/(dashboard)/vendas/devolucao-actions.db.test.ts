@@ -866,17 +866,6 @@ test('devolução da NF de B grava o CNPJ B, o da original (#628 D5)', async () 
   assert.equal(l.cnpj_grupo_id, cnpjB)
 })
 
-test('NF sem CNPJ gravado num grupo de 2 CNPJs: a devolução recusa com a frase de NF sem CNPJ, sem POST nem linha (#628 item 2)', async () => {
-  const f = await cenario()
-  await semearSegundoCnpj(db, f.grupoId)
-  await execRows(sql`update notas_fiscais_saida set cnpj_grupo_id = null where id = ${f.notaId}`)
-  logado(f.admId)
-  const r = rede(f)
-  assert.equal(erroDe(await devolver(f.notaId)), 'Esta nota está sem o CNPJ gravado. Avise a equipe do MOVA.')
-  assert.equal(r.posts.length, 0)
-  assert.equal((await linhasDaNota(f.notaId)).length, 0)
-})
-
 // Simula a perda da credencial de B depois do envio, mantendo a credencial de A.
 async function devolucaoDeBComConfigSoDeA(f: Cenario): Promise<{ id: string; r: Rede; cnpjB: string }> {
   const cnpjB = await originalNoSegundoCnpj(f)

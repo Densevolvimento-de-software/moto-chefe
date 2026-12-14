@@ -40,10 +40,14 @@ function cnpjOpcional(cnpjGrupoId?: string) {
     : { colunas: sql`, cnpj_grupo_id`, valores: sql`, ${cnpjGrupoId}` }
 }
 
-const nota = (tx: Executor, grupoId: string) => idDoInsert(tx, sql`insert into notas_fiscais_saida (venda_numero, grupo_id, id_externo, ambiente, payload)
-  values (1, ${grupoId}, ${`ce628-${randomUUID()}`}, 'Homologacao', '{}'::jsonb) returning id`)
+const nota = (tx: Executor, grupoId: string, cnpjDaOrigem?: string) =>
+  idDoInsert(tx, sql`insert into notas_fiscais_saida (venda_numero, grupo_id, id_externo, ambiente, payload, cnpj_grupo_id)
+    values (1, ${grupoId}, ${`ce628-${randomUUID()}`}, 'Homologacao', '{}'::jsonb, ${cnpjDaOrigem ?? null}) returning id`)
 
-type Semeador = { tabela: string; inserir: (tx: Executor, grupoId: string, cnpjGrupoId?: string) => Promise<unknown> }
+type Semeador = {
+  tabela: string
+  inserir: (tx: Executor, grupoId: string, cnpjGrupoId?: string, cnpjDaOrigem?: string) => Promise<unknown>
+}
 
 const SEMEADORES: Semeador[] = [
   {
@@ -80,18 +84,18 @@ const SEMEADORES: Semeador[] = [
   },
   {
     tabela: 'notas_fiscais_devolucao',
-    inserir: async (tx, g, c) => {
+    inserir: async (tx, g, c, cnpjDaOrigem) => {
       const cn = cnpjOpcional(c)
-      const origem = await nota(tx, g)
+      const origem = await nota(tx, g, cnpjDaOrigem)
       return tx.execute(sql`insert into notas_fiscais_devolucao (nota_original_id, grupo_id, venda_numero, cliente_nome, id_externo, ambiente, status, motivo, payload${cn.colunas})
         values (${origem}, ${g}, 1, 'Cliente', ${`ce628-${randomUUID()}`}, 'Homologacao', 'Autorizada', 'devolução do cliente', '{}'::jsonb${cn.valores})`)
     },
   },
   {
     tabela: 'notas_fiscais_saida_cartas',
-    inserir: async (tx, g, c) => {
+    inserir: async (tx, g, c, cnpjDaOrigem) => {
       const cn = cnpjOpcional(c)
-      const origem = await nota(tx, g)
+      const origem = await nota(tx, g, cnpjDaOrigem)
       return tx.execute(sql`insert into notas_fiscais_saida_cartas (nota_id, grupo_id, id_externo, ambiente, numero, correcao${cn.colunas})
         values (${origem}, ${g}, ${`ce628-${randomUUID()}`}, 'Homologacao', 1, 'O modelo correto da moto é XYZ-2000.'${cn.valores})`)
     },
@@ -123,15 +127,22 @@ test('insert sem cnpj_grupo_id em grupo de 1 CNPJ: nas 7 tabelas, a linha recebe
   assert.deepEqual(await cnpjsDasTabelas(tx, base.grupoId), Object.fromEntries(SEMEADORES.map(s => [s.tabela, [cnpj]])))
 }))
 
-test('em grupo de 2 CNPJs, a configuração exige CNPJ e as seis tabelas fiscais restantes aceitam o campo vazio', () => emTransacaoDesfeita(async tx => {
+test('em grupo de 2 CNPJs, a configuração e as quatro tabelas de NF exigem CNPJ; regra e A1 ainda aceitam o campo vazio', () => emTransacaoDesfeita(async tx => {
   const base = await semearContaBase(tx, { prefixo: PREFIXO, nome: 'Dois CNPJs', cnpj: cnpjDeTeste() })
+  const cnpjA = await cnpjIdDoGrupo(tx, base.grupoId)
   await semearSegundoCnpj(tx, base.grupoId)
-  await assert.rejects(tx.transaction(sp => sp.execute(sql`insert into notagateway_config (grupo_id) values (${base.grupoId})`)),
-    (e: unknown) => (e as { cause?: { code?: string } }).cause?.code === '23502')
-  assert.deepEqual(await cnpjsNaTabela(tx, 'notagateway_config', base.grupoId), [])
-  for (const s of SEMEADORES.filter(s => s.tabela !== 'notagateway_config')) {
-    await s.inserir(tx, base.grupoId)
-    assert.deepEqual(await cnpjsNaTabela(tx, s.tabela, base.grupoId), [null], s.tabela)
+  const tabelasExpandidas = ['regras_fiscais_saida', 'certificados_digitais']
+  for (const s of SEMEADORES) {
+    if (tabelasExpandidas.includes(s.tabela)) {
+      await s.inserir(tx, base.grupoId)
+      assert.deepEqual(await cnpjsNaTabela(tx, s.tabela, base.grupoId), [null], s.tabela)
+      continue
+    }
+    await assert.rejects(tx.transaction(sp => s.inserir(sp, base.grupoId, undefined, cnpjA)), (e: unknown) => {
+      const causa = (e as { cause?: { code?: string; table?: string; column?: string } }).cause
+      return causa?.code === '23502' && causa.table === s.tabela && causa.column === 'cnpj_grupo_id'
+    }, s.tabela)
+    assert.deepEqual(await cnpjsNaTabela(tx, s.tabela, base.grupoId), [], s.tabela)
   }
 }))
 

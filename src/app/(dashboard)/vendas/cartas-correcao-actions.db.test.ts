@@ -302,20 +302,6 @@ test('carta emitida de NF do 2º CNPJ grava na linha da carta o CNPJ da NF', asy
   assert.equal((await cartasNoBanco(c.notaId))[0].cnpjGrupoId, cnpjB)
 })
 
-test('NF sem CNPJ gravado: as 4 ações recusam com a frase de nota sem CNPJ, e a Nota Gateway não recebe nada', async () => {
-  const c = await cenario('CARTA733SC')
-  await db.update(notasFiscaisSaida).set({ cnpjGrupoId: null }).where(eq(notasFiscaisSaida.id, c.notaId))
-  operador(c)
-  const rede = network()
-  const SEM_CNPJ = 'Esta nota está sem o CNPJ gravado. Avise a equipe do MOVA.'
-  assert.equal(erroDe(await cartas.cartasDaNotaAction(c.notaId)), SEM_CNPJ)
-  assert.equal(erroDe(await cartas.emitirCartaCorrecaoAction(c.notaId, TEXTO)), SEM_CNPJ)
-  assert.equal(erroDe(await cartas.reconsultarCartasAction(c.notaId)), SEM_CNPJ)
-  assert.equal(erroDe(await cartas.descartarCartaAction(c.notaId, randomUUID())), SEM_CNPJ)
-  assert.equal((await cartasNoBanco(c.notaId)).length, 0)
-  assert.equal(rede.chamadas, 0)
-})
-
 test('reconsultar com a rede caída: a tela recebe a frase genérica, e a causa vai ao log', async () => {
   const c = await cenario('CARTA733H')
   await c.carta('pendente', 1)
