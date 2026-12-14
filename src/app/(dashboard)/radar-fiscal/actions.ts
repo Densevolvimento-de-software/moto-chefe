@@ -21,9 +21,9 @@ const FRASE_ESCOLHER_CNPJ_DA_LEITURA = 'Este grupo tem mais de um CNPJ. Escolha 
  * A reivindicação atômica da janela não é reimplementada aqui, nem
  * contornada: se a janela de 1 hora estiver fechada, `sincronizarCnpj`
  * devolve 'esperando' sem mandar nada pra SEFAZ. O botão desabilitado na tela
- * é conveniência, não é a defesa — quem garante é o UPSERT condicional lá
- * dentro, único ponto capaz de barrar duas execuções simultâneas (duas abas,
- * duas pessoas).
+ * é conveniência, não é a defesa — quem garante é o UPDATE condicional (e o
+ * INSERT ... ON CONFLICT DO NOTHING) lá dentro, único ponto capaz de barrar
+ * duas execuções simultâneas (duas abas, duas pessoas).
  *
  * `desdeZero` é a releitura: em vez de continuar do NSU guardado, pede a fila
  * inteira dos últimos 90 dias. É o que alcança documento que a SEFAZ já

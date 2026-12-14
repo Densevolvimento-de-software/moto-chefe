@@ -41,8 +41,8 @@ end $$;
 alter table nfe_recebidas alter column cnpj_grupo_id set not null;
 alter table nfe_dfe_sync alter column cnpj_grupo_id set not null;
 
--- Sem `on delete`, como na 0234: apagar a linha de cnpjs_grupo que tem nota recebida é recusado. Apagar o grupo segue
--- em cascata (grupo_id → grupos on delete cascade nas duas tabelas).
+-- Sem `on delete`, como na 0234: apagar a linha de cnpjs_grupo que tem nota recebida ou estado de leitura é recusado.
+-- Apagar o grupo segue em cascata (grupo_id → grupos on delete cascade nas duas tabelas).
 alter table nfe_recebidas add constraint nfe_recebidas_cnpj_grupo_fkey
   foreign key (cnpj_grupo_id, grupo_id) references cnpjs_grupo (id, grupo_id);
 alter table nfe_dfe_sync add constraint nfe_dfe_sync_cnpj_grupo_fkey
