@@ -1,5 +1,6 @@
--- Mensalidade por loja (ADR-0028, #704). Só expande: o código anterior segue gravando cobrança e ficha sem loja,
--- e o gatilho abaixo preenche a loja onde o grupo tem uma só. As três uniques por grupo ficam até a contração (0257).
+-- Mensalidade por loja (ADR-0028, #704). Só expande: o código anterior segue gravando cobrança e ficha sem loja. O gatilho
+-- da cobrança preenche a loja onde o grupo tem uma só; a ficha nova fica sem loja, e o gatilho dela só confere (e leva a
+-- ficha para a loja única do grupo novo quando ela troca de grupo). As três uniques por grupo ficam até a contração (0257).
 -- Limita a fila de consultas se uma transação aberta segurar uma dessas tabelas.
 set local lock_timeout = '5s';
 

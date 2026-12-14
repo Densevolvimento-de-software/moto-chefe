@@ -2206,11 +2206,12 @@ export const adesoesMova = pgTable('adesoes_mova', {
   // Grupo que esta adesão gerou: a mensalidade dele sai daqui (#207). Um grupo,
   // uma adesão (índice único parcial na 0127).
   grupoId: uuid('grupo_id').references(() => grupos.id),
-  // Loja que esta ficha cobra (#704, 0256): uma ficha por loja. Nula até a ativação ligar a ficha à loja; o gatilho
-  // da 0256 só confere que a loja é do grupo e não é CD.
+  // Loja que esta ficha cobra (#704, 0256): uma ficha por loja. A 0256 e o gatilho (quando a ficha troca de grupo) a
+  // preenchem com a loja pagante única do grupo; fora disso fica nula, até o código gravar a loja (PR2 do #704) ou a
+  // 0257 reaplicar o preenchimento. O gatilho confere que a loja é do grupo e não é CD.
   lojaId: uuid('loja_id').references(() => lojas.id),
-  // Quando a ficha foi ligada à loja: de onde conta a 1ª cobrança de uma loja que entra depois do 1º acesso do grupo.
-  // Nula nas fichas anteriores à 0256.
+  // Quando a ficha foi ligada à loja: de onde vai contar a 1ª cobrança de uma loja que entra depois do 1º acesso do
+  // grupo (PR2 do #704). Ainda nada a grava, e o gatilho a zera quando a ficha troca de grupo.
   lojaLigadaEm: timestamp('loja_ligada_em', { withTimezone: true }),
   // Endereço da sede em campos (#292); endereco_sede é a linha montada deles.
   sedeCep: text('sede_cep'),
