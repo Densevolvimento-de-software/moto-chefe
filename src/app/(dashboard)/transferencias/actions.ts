@@ -3,7 +3,7 @@ import { getUsuarioLogado } from '@/lib/auth'
 import { exigirMotoPodeIrAoDestino, lojaDaMotoParaGravar, travarMotoNaoArquivada } from '@/lib/moto-do-usuario'
 import { revalidatePath } from 'next/cache'
 import { db } from '@/lib/db'
-import { transferencias } from '@/lib/db/schema'
+import { motos, transferencias } from '@/lib/db/schema'
 import { podeAbrirRegistroDaLoja } from '@/lib/acesso-registro'
 import { destinoDeTransferenciaPermitido } from '@/lib/transferencia-grupos'
 import { eq, sql } from 'drizzle-orm'
@@ -78,8 +78,14 @@ export async function aceitarTransferenciaAction(transferenciaId: string) {
   }
   const { motoId, lojaDestinoId } = await checarLojaDestino(usuario, transferenciaId)
   // A transferência pendente não segura a moto: ela pode ter ganhado reserva ou pedido de aprovação depois do pedido.
-  await exigirMotoPodeIrAoDestino(db, motoId, lojaDestinoId)
-  await db.execute(sql`select aceitar_transferencia(${transferenciaId}::uuid, ${usuario.id}::uuid)`)
+  // A conferência e o aceite rodam na transação que trava a moto, como o pedir: reservar e pedir aprovação travam essa linha
+  // antes de gravar, então a reserva que comita enquanto esperamos a linha é vista pela conferência. Trava simples, sem a
+  // recusa de arquivada do travarMotoNaoArquivada: a função do banco não olha arquivada_em e o aceite de hoje não a recusa.
+  await db.transaction(async tx => {
+    await tx.select({ id: motos.id }).from(motos).where(eq(motos.id, motoId)).for('update')
+    await exigirMotoPodeIrAoDestino(tx, motoId, lojaDestinoId)
+    await tx.execute(sql`select aceitar_transferencia(${transferenciaId}::uuid, ${usuario.id}::uuid)`)
+  })
   revalidatePath('/transferencias')
   revalidatePath('/estoque')
 }

@@ -5,6 +5,7 @@
 import { after, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
+import { ate, sessaoQueSegura } from '@/test/corrida'
 import { nomeDeTeste, semearLoja } from '@/test/semear-conta'
 import { PERSONAS, reservaDe, semearContaComCd, semearMotoDisponivel, sessaoDaPersona, vendaDe, type ContaComCd, type Persona } from '@/test/semear-loja-cd'
 import { FRASE_CD_SO_MOTO } from '@/lib/loja-cd'
@@ -138,6 +139,34 @@ test('aceitar a transferência para outra loja comum de moto com reserva segue c
   const [{ id }] = await execRows(sql`select id from transferencias where moto_id = ${moto}`)
   await transferencias.aceitarTransferenciaAction(id)
   assert.equal(await lojaDaMoto(moto), outraLoja)
+})
+
+// Corrida com a ordem fixada pela fila da linha da moto: uma sessão à parte trava a moto e grava a reserva sem comitar; o aceite começa e
+// espera a linha. Só vê a reserva quem confere depois de ter a linha: com a conferência antes da transação ela rodava sem ver a reserva
+// e a função do banco movia a moto ao CD assim que a sessão soltava.
+test('aceitar a transferência para o CD enquanto outra sessão segura a moto com uma reserva sem commit: o aceite espera, vê a reserva comitada e recusa; a moto fica na loja', async () => {
+  const c = await novaConta()
+  const moto = await novaMoto(c, c.lojaId)
+  entrarComo(c, PERSONAS['admin_socio'])
+  ok(await transferencias.solicitarTransferenciaAction(moto, c.cdId!), 'pedir a transferência')
+  const [{ id: transferenciaId }] = await execRows(sql`select id from transferencias where moto_id = ${moto}`)
+
+  const segura = await sessaoQueSegura(url)
+  try {
+    await segura.travar('select id from motos where id = $1 for update', [moto])
+    await segura.travar(
+      `insert into reservas (moto_id, loja_id, vendedor_id, valor_reserva, meio_pagamento, data_prevista_finalizacao) values ($1, $2, $3, 100, 'pix', '2026-12-31')`,
+      [moto, c.lojaId, c.usuarioIds[PERSONAS['vendedor'].chave]],
+    )
+    const aceite = transferencias.aceitarTransferenciaAction(transferenciaId).then(() => 'aceitou', (e: Error) => e.message)
+    await ate(async () => (await segura.esperandoPor([segura.pid])).length === 1, 'o aceite esperando a linha da moto')
+    await segura.soltar()
+    assert.equal(await aceite, FRASE_CD_SO_MOTO)
+  } finally {
+    await segura.fim()
+  }
+  assert.equal(await lojaDaMoto(moto), c.lojaId)
+  assert.deepEqual(await transferenciasDaMoto(moto), ['pendente'])
 })
 
 test('Editar moto trocando a loja para o CD: moto com reserva ativa, com pedido de aprovação pendente ou faturada recusa com a frase; a livre vai', async () => {
