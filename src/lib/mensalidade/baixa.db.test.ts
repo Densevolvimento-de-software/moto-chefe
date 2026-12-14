@@ -32,6 +32,8 @@ test('baixa uma vez só; a segunda vê que já foi baixada; ambiente trocado nã
   await assert.rejects(db.transaction(async tx => {
     const linha = async (q: ReturnType<typeof sql>) => ((await tx.execute(q)) as unknown as { rows: { id: string }[] }).rows[0]
     const grupo = await linha(sql`with c as (insert into contas (nome) values ('Pagante') returning id) insert into grupos (nome, cnpj, conta_id) select 'Pagante', '00000000000272', id from c returning id`)
+    // Toda cobrança é de uma loja (0256): o gatilho preenche com a única loja do grupo, então o grupo precisa de uma.
+    await tx.execute(sql`insert into lojas (nome, cidade, endereco, grupo_id) values ('Loja', 'C', 'R', ${grupo.id})`)
     const { id } = await linha(sql`insert into mensalidades (grupo_id, competencia, valor, vencimento) values (${grupo.id}, '2026-01', 499, '2026-01-10') returning id`)
     const ler = async () => (await tx.select().from(mensalidades).where(sql`${mensalidades.id} = ${id}`))[0]
     const pg = { id: 77, status: 'approved', external_reference: id, transaction_amount: 499, live_mode: false }
