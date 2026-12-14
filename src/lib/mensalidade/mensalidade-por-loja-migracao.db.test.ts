@@ -92,9 +92,9 @@ const cobrancasDeTodosOsEstados = (tx: Executor, grupoId: string) => tx.execute(
 const mensalidadeComLoja = (tx: Executor, grupoId: string, lojaId: string, tipo: 'mensalidade' | 'adesao' = 'mensalidade') => tx.execute(sql`
   insert into mensalidades (grupo_id, loja_id, tipo, competencia, valor, vencimento)
   values (${grupoId}, ${lojaId}, ${tipo}, ${tipo === 'adesao' ? null : '2099-02'}, 499.00, '2099-02-10')`)
-const fichaComLoja = (tx: Executor, grupoId: string | null, lojaId: string) => tx.execute(sql`
+const fichaComLoja = (tx: Executor, grupoId: string | null, lojaId: string) => idDoInsert(tx, sql`
   insert into adesoes_mova (loja, responsavel, celular, cnpj_arquivo_path, store_login, usuarios, grupo_id, loja_id)
-  values ('Loja', 'Resp', '35999999999', 'x', 'login', '[]'::jsonb, ${grupoId}, ${lojaId})`)
+  values ('Loja', 'Resp', '35999999999', 'x', 'login', '[]'::jsonb, ${grupoId}, ${lojaId}) returning id`)
 
 // Tudo da linha, menos o que a 0256 acrescenta: igual antes e depois, se a migração só preencheu a loja.
 const cobrancasSemLoja = (tx: Executor, grupoId: string) =>
@@ -105,6 +105,9 @@ const fichasSemLoja = (tx: Executor, grupoId: string) =>
   linhas(tx, sql`select to_jsonb(a) - 'loja_id' - 'loja_ligada_em' as linha from adesoes_mova a where a.grupo_id = ${grupoId}`)
 const lojaDaFicha = async (tx: Executor, grupoId: string) =>
   (await linhas<{ loja_id: string | null; loja_ligada_em: string | null }>(tx, sql`select loja_id, loja_ligada_em from adesoes_mova where grupo_id = ${grupoId}`))[0]
+const fichaPorId = async (tx: Executor, id: string) =>
+  (await linhas<{ grupo_id: string | null; loja_id: string | null; loja_ligada_em: string | null }>(tx, sql`
+    select grupo_id, loja_id, loja_ligada_em from adesoes_mova where id = ${id}`))[0]
 
 const rodarMigracao = (tx: Executor) => tx.execute(sql.raw(MIGRACAO))
 // Aborta no savepoint: a transação do teste segue de pé para conferir que nada ficou. P0001 é o `raise exception` sem código.
@@ -273,19 +276,85 @@ test('loja de CD ou de outro grupo (da mesma Conta ou de outra) é recusada na c
   }
 }))
 
-test('trocar a loja para a de CD ou a de outro grupo, ou mudar o grupo da linha deixando a loja, é recusado na cobrança e na ficha', () => emTransacaoDesfeita(async tx => {
+test('trocar a loja para a de CD ou a de outro grupo é recusado na cobrança e na ficha; mudar o grupo da cobrança deixando a loja também', () => emTransacaoDesfeita(async tx => {
   const base = await novoGrupo(tx, 'Trocas')
   const cd = await semearCd(tx, base.grupoId)
   const outro = await novoGrupo(tx, 'Outro')
   await mensalidadeComLoja(tx, base.grupoId, base.lojaId)
   await fichaComLoja(tx, base.grupoId, base.lojaId)
   for (const tabela of ['mensalidades', 'adesoes_mova']) {
-    const atualizar = (sp: Executor, coluna: 'loja_id' | 'grupo_id', valor: string) =>
-      sp.execute(sql`update ${sql.raw(tabela)} set ${sql.raw(coluna)} = ${valor} where grupo_id = ${base.grupoId}`)
-    await recusado(tx, sp => atualizar(sp, 'loja_id', cd), { codigo: '23514', mensagem: FRASE_CD })
-    await recusado(tx, sp => atualizar(sp, 'loja_id', outro.lojaId), { codigo: '23514', mensagem: FRASE_OUTRO_GRUPO })
-    await recusado(tx, sp => atualizar(sp, 'grupo_id', outro.grupoId), { codigo: '23514', mensagem: FRASE_OUTRO_GRUPO })
+    const atualizar = (sp: Executor, valor: string) => sp.execute(sql`update ${sql.raw(tabela)} set loja_id = ${valor} where grupo_id = ${base.grupoId}`)
+    await recusado(tx, sp => atualizar(sp, cd), { codigo: '23514', mensagem: FRASE_CD })
+    await recusado(tx, sp => atualizar(sp, outro.lojaId), { codigo: '23514', mensagem: FRASE_OUTRO_GRUPO })
   }
+  await recusado(tx, sp => sp.execute(sql`update mensalidades set grupo_id = ${outro.grupoId} where grupo_id = ${base.grupoId}`),
+    { codigo: '23514', mensagem: FRASE_OUTRO_GRUPO })
+}))
+
+// /admin/adesoes liga, troca e desliga o grupo da ficha mexendo só em grupo_id (vincularGrupoAction). A loja que o backfill
+// pôs na ficha não pode prendê-la ao grupo antigo: a ficha acompanha o grupo, como no backfill, e perde a data de ligação.
+const fichaDeUmaLoja = async (tx: Executor, nome: string) => {
+  const base = await novoGrupo(tx, nome)
+  const ficha = await fichaComLoja(tx, base.grupoId, base.lojaId)
+  await tx.execute(sql`update adesoes_mova set loja_ligada_em = now() where id = ${ficha}`)
+  assert.notEqual((await fichaPorId(tx, ficha)).loja_ligada_em, null)
+  return ficha
+}
+const mudarGrupoDaFicha = (tx: Executor, ficha: string, grupoId: string | null) =>
+  tx.execute(sql`update adesoes_mova set grupo_id = ${grupoId} where id = ${ficha}`)
+
+test('ficha com a loja do grupo: desligar o grupo grava, e a ficha fica sem loja e sem data de ligação', () => emTransacaoDesfeita(async tx => {
+  const ficha = await fichaDeUmaLoja(tx, 'Desligar')
+
+  await mudarGrupoDaFicha(tx, ficha, null)
+
+  assert.deepEqual(await fichaPorId(tx, ficha), { grupo_id: null, loja_id: null, loja_ligada_em: null })
+}))
+
+test('ficha com a loja do grupo: trocar para um grupo de uma loja (e um CD) grava com a loja desse grupo', () => emTransacaoDesfeita(async tx => {
+  const ficha = await fichaDeUmaLoja(tx, 'Trocar')
+  const destino = await novoGrupo(tx, 'Destino')
+  await semearCd(tx, destino.grupoId)
+
+  await mudarGrupoDaFicha(tx, ficha, destino.grupoId)
+
+  assert.deepEqual(await fichaPorId(tx, ficha), { grupo_id: destino.grupoId, loja_id: destino.lojaId, loja_ligada_em: null })
+}))
+
+test('ficha com a loja do grupo: trocar para um grupo de duas lojas pagantes grava sem loja', () => emTransacaoDesfeita(async tx => {
+  const ficha = await fichaDeUmaLoja(tx, 'Trocar duas')
+  const destino = await novoGrupo(tx, 'Destino duas')
+  await semearLoja(tx, destino.grupoId, nomeDeTeste(PREFIXO, 'Destino duas', 'Segunda'))
+
+  await mudarGrupoDaFicha(tx, ficha, destino.grupoId)
+
+  assert.deepEqual(await fichaPorId(tx, ficha), { grupo_id: destino.grupoId, loja_id: null, loja_ligada_em: null })
+}))
+
+test('ficha sem grupo: ligar a um grupo de uma loja grava com a loja dele', () => emTransacaoDesfeita(async tx => {
+  const ficha = await idDoInsert(tx, sql`insert into adesoes_mova (loja, responsavel, celular, cnpj_arquivo_path, store_login, usuarios)
+    values ('Loja', 'Resp', '35999999999', 'x', 'login', '[]'::jsonb) returning id`)
+  const destino = await novoGrupo(tx, 'Ligar')
+  assert.deepEqual(await fichaPorId(tx, ficha), { grupo_id: null, loja_id: null, loja_ligada_em: null })
+
+  await mudarGrupoDaFicha(tx, ficha, destino.grupoId)
+
+  assert.deepEqual(await fichaPorId(tx, ficha), { grupo_id: destino.grupoId, loja_id: destino.lojaId, loja_ligada_em: null })
+}))
+
+test('ficha: trocar o grupo e a loja no mesmo update vale a loja informada, com a data de ligação, e ela é conferida', () => emTransacaoDesfeita(async tx => {
+  const ficha = await fichaDeUmaLoja(tx, 'Trocar e ligar')
+  const destino = await novoGrupo(tx, 'Destino ligar')
+  const segunda = await semearLoja(tx, destino.grupoId, nomeDeTeste(PREFIXO, 'Destino ligar', 'Segunda'))
+  const outro = await novoGrupo(tx, 'Outro ligar')
+
+  await recusado(tx, sp => sp.execute(sql`update adesoes_mova set grupo_id = ${destino.grupoId}, loja_id = ${outro.lojaId} where id = ${ficha}`),
+    { codigo: '23514', mensagem: FRASE_OUTRO_GRUPO })
+  await tx.execute(sql`update adesoes_mova set grupo_id = ${destino.grupoId}, loja_id = ${segunda}, loja_ligada_em = now() where id = ${ficha}`)
+
+  const depois = await fichaPorId(tx, ficha)
+  assert.deepEqual([depois.grupo_id, depois.loja_id], [destino.grupoId, segunda])
+  assert.notEqual(depois.loja_ligada_em, null)
 }))
 
 test('ficha: ligar à loja do grupo passa; loja sem grupo na ficha é recusada pelo check; ficha de grupo sem loja segue possível', () => emTransacaoDesfeita(async tx => {

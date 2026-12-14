@@ -75,9 +75,19 @@ end $$;
 create trigger mensalidades_loja_padrao before insert or update of loja_id, grupo_id on mensalidades
   for each row execute function mensalidades_loja_padrao();
 
--- A ficha só confere: não preenche, porque grupo sem loja pagante tem ficha sem loja.
+-- A ficha nova só confere: grupo sem loja pagante tem ficha sem loja. Mas /admin/adesoes liga, troca e desliga o grupo da
+-- ficha mexendo só em grupo_id (vincularGrupoAction): com a loja do backfill presa nela, o check e o confere recusariam.
+-- Então, no update que muda o grupo e não a loja, a ficha acompanha o grupo: leva a loja única dele, como no backfill
+-- (nula se não há grupo ou loja única), e perde a data de ligação. Loja informada no update segue só conferida.
+-- IFs aninhados: o SQL não garante a ordem do AND, e `old` não existe no insert.
 create or replace function adesoes_mova_loja_confere() returns trigger language plpgsql as $$
 begin
+  if tg_op = 'UPDATE' then
+    if new.grupo_id is distinct from old.grupo_id and new.loja_id is not distinct from old.loja_id then
+      new.loja_id := case when new.grupo_id is null then null else loja_unica_do_grupo(new.grupo_id) end;
+      new.loja_ligada_em := null;
+    end if;
+  end if;
   perform confere_loja_da_cobranca(new.loja_id, new.grupo_id);
   return new;
 end $$;
