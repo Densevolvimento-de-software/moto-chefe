@@ -361,7 +361,7 @@ export const modeloApelidos = pgTable('modelo_apelidos', {
 // O índice real é NULLS NOT DISTINCT (0143); o IndexBuilder do Drizzle não declara isso.
 }, t => [uniqueIndex('modelo_apelidos_conta_apelido_key').on(t.contaId, t.apelido)])
 
-// ─── notagateway_config (credencial da emissao propria, por grupo) ───────
+// ─── notagateway_config (credencial da emissão própria, por CNPJ) ───────
 // empresaId vem do cadastro na API e e
 // usado em toda chamada seguinte. Ver src/lib/notagateway/.
 // ─── notas_fiscais_saida (NF-e própria emitida pela Nota Gateway) ───────────
@@ -523,7 +523,7 @@ export const mercadopagoConfig = pgTable('mercadopago_config', {
 
 // Token não é mais gravado: vem da variável NOTAGATEWAY_TOKEN (#628). A coluna segue só por causa do token antigo.
 export const notagatewayConfig = pgTable('notagateway_config', {
-  grupoId:              uuid('grupo_id').primaryKey().references(() => grupos.id, { onDelete: 'cascade' }),
+  grupoId:              uuid('grupo_id').notNull().references(() => grupos.id, { onDelete: 'cascade' }),
   token:                text('token'),
   empresaId:            text('empresa_id'),
   ambiente:             text('ambiente').notNull().default('Homologacao'),
@@ -534,8 +534,9 @@ export const notagatewayConfig = pgTable('notagateway_config', {
   logoEnviadaEm:        timestamp('logo_enviada_em', { withTimezone: true }),
   logoEnviadaPor:       uuid('logo_enviada_por').references(() => usuarios.id, { onDelete: 'set null' }),
   siteDanfe:            text('site_danfe'),
-  cnpjGrupoId:          uuid('cnpj_grupo_id'),
+  cnpjGrupoId:          uuid('cnpj_grupo_id').primaryKey(),
 }, t => [
+  index('notagateway_config_grupo_id_idx').on(t.grupoId),
   foreignKey({ name: 'notagateway_config_cnpj_grupo_fkey', columns: [t.cnpjGrupoId, t.grupoId], foreignColumns: [cnpjsGrupo.id, cnpjsGrupo.grupoId] }),
 ])
 

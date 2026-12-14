@@ -1357,14 +1357,14 @@ test('aviso de CNPJ sem credencial ou com a credencial noutro ambiente: 200 e se
   })
 })
 
-test('aviso de NF do CNPJ B em grupo de 2 CNPJs: a consulta vai à NG com a empresa da B', async t => {
+test('aviso de NF do CNPJ B com os dois CNPJs configurados: consulta a empresa de B', async t => {
   await emTransacaoDesfeita(async tx => {
-    const { cifrar } = await import('@/lib/cripto')
     const a = await semearConta(tx, 'A', '00000000066010')
     const nota = await semearNotaNegada(tx, a.grupoId, 966010, '974')
     const cnpjB = await semearSegundoCnpj(tx, a.grupoId)
     await tx.execute(sql`update notas_fiscais_saida set cnpj_grupo_id = ${cnpjB} where id = ${nota}`)
-    await tx.execute(sql`update notagateway_config set cnpj_grupo_id = ${cnpjB}, token = ${cifrar('tok-cifrado')}, empresa_id = 'emp-B' where grupo_id = ${a.grupoId}`)
+    await tx.execute(sql`insert into notagateway_config (grupo_id, cnpj_grupo_id, empresa_id, ambiente)
+      values (${a.grupoId}, ${cnpjB}, 'emp-B', 'Homologacao')`)
     assert.ok((await m.prepararInutilizacao(tx, a.socio, nota, JUSTIFICATIVA)).ok)
     const [pedido] = await inutilizacoes(tx, nota)
     const ng = ngQueResponde(AUTORIZADA)

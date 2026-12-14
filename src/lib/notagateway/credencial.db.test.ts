@@ -127,12 +127,12 @@ test('admin_socio não grava o empresaId e a NG nem é consultada', async () => 
   }), Desfazer)
 })
 
-test('CNPJ da empresa na NG diferente do grupo bloqueia, sem mostrar o CNPJ de lá', async () => {
+test('CNPJ da empresa na NG diferente do selecionado bloqueia, sem mostrar o CNPJ de lá', async () => {
   await assert.rejects(db.transaction(async tx => {
     const c = await cenario(tx)
     const ng = ngFalsa({ '66666666-7777-4888-9999-000000000000': '11222333000181' })
     const r = await salvarCredencial(c.geral, { ...payload(c.grupo), empresaId: '66666666-7777-4888-9999-000000000000' }, ng.deps, tx)
-    assert.deepEqual(r, { ok: false, erro: 'Essa empresa da Nota Gateway tem outro CNPJ, diferente do CNPJ deste grupo.' })
+    assert.deepEqual(r, { ok: false, erro: 'O CNPJ da empresa na Nota Gateway é diferente do CNPJ selecionado.' })
     assert.equal(await configDoGrupo(tx, c.grupo), null)
     throw new Desfazer()
   }), Desfazer)
@@ -144,7 +144,7 @@ test('empresaId já ligado a grupo de outra Conta bloqueia, com frase que não d
     await tx.execute(sql`insert into notagateway_config (grupo_id, token, empresa_id) values (${c.grupoB}, 'cifrado', '11111111-2222-4333-8444-555555555555')`)
     const ng = ngFalsa({ '11111111-2222-4333-8444-555555555555': '49366097000140' })
     const r = await salvarCredencial(c.geral, { ...payload(c.grupo), empresaId: '11111111-2222-4333-8444-555555555555' }, ng.deps, tx)
-    assert.deepEqual(r, { ok: false, erro: 'Essa empresa da Nota Gateway já está ligada a outro grupo.' })
+    assert.deepEqual(r, { ok: false, erro: 'Essa empresa da Nota Gateway já está vinculada a outro CNPJ.' })
     assert.ok(!/Teresina|Conta B/.test(r.ok ? '' : r.erro))
     assert.deepEqual(ng.chamadas, [], 'duplicado não chega a consultar a NG')
     assert.equal(await empresaDoGrupo(tx, c.grupo), null)
@@ -349,21 +349,6 @@ test('configNotaGatewayDoCnpj: CNPJ de outra Conta, sem config gravada, devolve 
   }), Desfazer)
 })
 
-test('configNotaGatewayDoCnpj: config sem CNPJ gravado (grupo com 2 CNPJs no insert) devolve null; configNotaGateway do grupo acha', async () => {
-  const { cifrar } = await import('@/lib/cripto')
-  const { configNotaGateway, configNotaGatewayDoCnpj } = await import('@/lib/notagateway/client')
-  await assert.rejects(db.transaction(async tx => {
-    const c = await cenario(tx)
-    const cnpj1 = await cnpjIdDoGrupo(tx, c.grupo)
-    await semearSegundoCnpj(tx, c.grupo)
-    await tx.execute(sql`insert into notagateway_config (grupo_id, token, empresa_id, ambiente)
-      values (${c.grupo}, ${cifrar('credencial-sintetica')}, ${EMPRESA_SINTETICA}, 'Homologacao')`)
-    assert.equal(await configNotaGatewayDoCnpj(cnpj1, tx), null)
-    assert.equal((await configNotaGateway(c.grupo, tx))?.empresaId, EMPRESA_SINTETICA)
-    throw new Desfazer()
-  }), Desfazer)
-})
-
 // Grupo com 2 CNPJs (#628): a credencial serve a um CNPJ, o do pedido ou o único do grupo.
 const EMPRESA_DO_CNPJ_A = 'empresa-cnpj-a'
 const EMPRESA_DO_CNPJ_B = 'empresa-cnpj-b'
@@ -388,18 +373,28 @@ test('grupo com 2 CNPJs, pedido sem o CNPJ: recusa "Escolha o CNPJ", sem gravar 
   }), Desfazer)
 })
 
-test('grupo com 2 CNPJs: credencial já gravada no 1º CNPJ não passa a ser a do 2º', async () => {
+test('grupo com 2 CNPJs: gravar e editar a credencial do 2º preserva a do 1º', async () => {
+  const { configNotaGatewayDoCnpj } = await import('@/lib/notagateway/client')
   await assert.rejects(db.transaction(async tx => {
     const c = await cenario(tx)
     const cnpjA = await cnpjIdDoGrupo(tx, c.grupo)
     const cnpjB = await semearSegundoCnpj(tx, c.grupo)
     await tx.execute(sql`insert into notagateway_config (grupo_id, token, empresa_id, ambiente, cnpj_grupo_id)
       values (${c.grupo}, 'cifrado-antigo', ${EMPRESA_DO_CNPJ_A}, 'Homologacao', ${cnpjA})`)
-    const ng = ngFalsa({ [EMPRESA_DO_CNPJ_B]: '49366097000140' })
-    const r = await salvarCredencial(c.geral, { ...payload(c.grupo), empresaId: EMPRESA_DO_CNPJ_B, cnpjGrupoId: cnpjB }, ng.deps, tx)
-    assert.deepEqual(r, { ok: false, erro: modCredencial.FRASE_CNPJ_JA_TEM_CREDENCIAL })
-    assert.deepEqual(await linhaDaConfig(tx, c.grupo), { empresa_id: EMPRESA_DO_CNPJ_A, ambiente: 'Homologacao', cnpj_grupo_id: cnpjA })
-    assert.deepEqual(ng.chamadas, [])
+    const ng = ngFalsa({ [EMPRESA_DO_CNPJ_B]: await cnpjDoId(tx, cnpjB) })
+    const cnpjBPayload = { ...payload(c.grupo), cnpjGrupoId: cnpjB }
+    assert.deepEqual(await salvarCredencial(c.geral, { ...cnpjBPayload, empresaId: EMPRESA_DO_CNPJ_B }, ng.deps, tx), { ok: true })
+    const configA = await configNotaGatewayDoCnpj(cnpjA, tx)
+    const configB = await configNotaGatewayDoCnpj(cnpjB, tx)
+    assert.equal(configA?.empresaId, EMPRESA_DO_CNPJ_A)
+    assert.equal(configA?.ambiente, 'Homologacao')
+    assert.equal(configB?.empresaId, EMPRESA_DO_CNPJ_B)
+    assert.equal(configB?.ambiente, 'Producao')
+
+    assert.deepEqual(await salvarCredencial(c.geral, { ...cnpjBPayload, ambiente: 'Homologacao' }, ng.deps, tx), { ok: true })
+    assert.deepEqual(await configNotaGatewayDoCnpj(cnpjA, tx), configA)
+    assert.deepEqual(await configNotaGatewayDoCnpj(cnpjB, tx), { ...configB, ambiente: 'Homologacao' })
+    assert.deepEqual(ng.chamadas, [EMPRESA_DO_CNPJ_B])
     throw new Desfazer()
   }), Desfazer)
 })
@@ -416,15 +411,35 @@ test('grupo com 2 CNPJs: o 2º CNPJ grava a linha com o id dele, com a empresa c
   }), Desfazer)
 })
 
-test('admin_geral com CNPJ de outra Conta: "CNPJ não encontrado neste grupo.", sem mexer na linha de lá', async () => {
+test('empresa da NG já vinculada a outro CNPJ do mesmo grupo é recusada sem consultar a NG nem trocar a credencial', async () => {
+  await assert.rejects(db.transaction(async tx => {
+    const c = await cenario(tx)
+    const cnpjA = await cnpjIdDoGrupo(tx, c.grupo)
+    const cnpjB = await semearSegundoCnpj(tx, c.grupo)
+    await tx.execute(sql`insert into notagateway_config (grupo_id, cnpj_grupo_id, empresa_id, ambiente)
+      values (${c.grupo}, ${cnpjA}, ${EMPRESA_DO_CNPJ_A}, 'Homologacao')`)
+    const ng = ngFalsa({ [EMPRESA_DO_CNPJ_A]: await cnpjDoId(tx, cnpjA) })
+    const r = await salvarCredencial(c.geral, { ...payload(c.grupo), empresaId: EMPRESA_DO_CNPJ_A, cnpjGrupoId: cnpjB }, ng.deps, tx)
+    assert.deepEqual(r, { ok: false, erro: 'Essa empresa da Nota Gateway já está vinculada a outro CNPJ.' })
+    assert.deepEqual(ng.chamadas, [])
+    const { rows } = await tx.execute(sql`select empresa_id, ambiente, cnpj_grupo_id from notagateway_config where grupo_id = ${c.grupo}`)
+    assert.deepEqual(rows, [{ empresa_id: EMPRESA_DO_CNPJ_A, ambiente: 'Homologacao', cnpj_grupo_id: cnpjA }])
+    throw new Desfazer()
+  }), Desfazer)
+})
+
+test('admin_geral com CNPJ de outra Conta ou inexistente: mesma recusa e nenhuma alteração', async () => {
   await assert.rejects(db.transaction(async tx => {
     const c = await cenario(tx)
     await tx.execute(sql`insert into notagateway_config (grupo_id, token, empresa_id, ambiente) values (${c.grupoB}, 'cifrado-b', ${EMPRESA_DO_CNPJ_B}, 'Homologacao')`)
     const cnpjDeB = await cnpjIdDoGrupo(tx, c.grupoB)
     const antes = await linhaDaConfig(tx, c.grupoB)
     const ng = ngFalsa({ [EMPRESA]: '49366097000140' })
-    const r = await salvarCredencial(c.geral, { ...payload(c.grupo), empresaId: EMPRESA, cnpjGrupoId: cnpjDeB }, ng.deps, tx)
-    assert.deepEqual(r, { ok: false, erro: FRASE_CNPJ_NAO_ENCONTRADO })
+    for (const cnpjGrupoId of [cnpjDeB, '00000000-0000-0000-0000-000000000000']) {
+      const r = await salvarCredencial(c.geral, { ...payload(c.grupo), empresaId: EMPRESA, cnpjGrupoId }, ng.deps, tx)
+      assert.deepEqual(r, { ok: false, erro: FRASE_CNPJ_NAO_ENCONTRADO })
+    }
+    assert.equal(await linhaDaConfig(tx, c.grupo), null)
     assert.deepEqual(await linhaDaConfig(tx, c.grupoB), antes)
     assert.deepEqual(ng.chamadas, [])
     throw new Desfazer()
@@ -442,40 +457,16 @@ test('grupo com 1 CNPJ e pedido sem o CNPJ: grava a linha com o único CNPJ do g
   }), Desfazer)
 })
 
-test('linha sem CNPJ gravado (grupo de 1 CNPJ) recebe o CNPJ único quando o salvar traz a empresa', async () => {
-  await assert.rejects(db.transaction(async tx => {
-    const c = await cenario(tx)
-    const unico = await cnpjIdDoGrupo(tx, c.grupo)
-    await tx.execute(sql`insert into notagateway_config (grupo_id, token, empresa_id, ambiente) values (${c.grupo}, 'cifrado-antigo', ${EMPRESA_DO_CNPJ_A}, 'Homologacao')`)
-    await tx.execute(sql`update notagateway_config set cnpj_grupo_id = null where grupo_id = ${c.grupo}`)
-    const ng = ngFalsa({ [EMPRESA_DO_CNPJ_A]: '49366097000140' })
-    assert.deepEqual(await salvarCredencial(c.geral, { ...payload(c.grupo), empresaId: EMPRESA_DO_CNPJ_A }, ng.deps, tx), { ok: true })
-    assert.equal((await linhaDaConfig(tx, c.grupo))?.cnpj_grupo_id, unico)
-    throw new Desfazer()
-  }), Desfazer)
-})
-
-test('linha sem CNPJ gravado: salvar só o ambiente troca o ambiente, não consulta a NG e deixa o CNPJ vazio', async () => {
-  await assert.rejects(db.transaction(async tx => {
-    const c = await cenario(tx)
-    await tx.execute(sql`insert into notagateway_config (grupo_id, token, empresa_id, ambiente) values (${c.grupo}, 'cifrado-antigo', ${EMPRESA_DO_CNPJ_A}, 'Homologacao')`)
-    await tx.execute(sql`update notagateway_config set cnpj_grupo_id = null where grupo_id = ${c.grupo}`)
-    const ng = ngFalsa({})
-    assert.deepEqual(await salvarCredencial(c.geral, payload(c.grupo), ng.deps, tx), { ok: true })
-    assert.deepEqual(await linhaDaConfig(tx, c.grupo), { empresa_id: EMPRESA_DO_CNPJ_A, ambiente: 'Producao', cnpj_grupo_id: null })
-    assert.deepEqual(ng.chamadas, [])
-    throw new Desfazer()
-  }), Desfazer)
-})
-
 test('grupo com 2 CNPJs: empresa que a NG diz ser do 1º CNPJ é recusada quando o pedido é o 2º', async () => {
   await assert.rejects(db.transaction(async tx => {
     const c = await cenario(tx)
     const cnpjB = await semearSegundoCnpj(tx, c.grupo)
+    await tx.execute(sql`insert into notagateway_config (grupo_id, cnpj_grupo_id, empresa_id, ambiente)
+      values (${c.grupo}, ${cnpjB}, ${EMPRESA_DO_CNPJ_B}, 'Homologacao')`)
     const ng = ngFalsa({ [EMPRESA]: '49366097000140' })
     const r = await salvarCredencial(c.geral, { ...payload(c.grupo), empresaId: EMPRESA, cnpjGrupoId: cnpjB }, ng.deps, tx)
-    assert.deepEqual(r, { ok: false, erro: 'Essa empresa da Nota Gateway tem outro CNPJ, diferente do CNPJ deste grupo.' })
-    assert.equal(await configDoGrupo(tx, c.grupo), null)
+    assert.deepEqual(r, { ok: false, erro: 'O CNPJ da empresa na Nota Gateway é diferente do CNPJ selecionado.' })
+    assert.deepEqual(await linhaDaConfig(tx, c.grupo), { empresa_id: EMPRESA_DO_CNPJ_B, ambiente: 'Homologacao', cnpj_grupo_id: cnpjB })
     throw new Desfazer()
   }), Desfazer)
 })

@@ -123,11 +123,27 @@ test('insert sem cnpj_grupo_id em grupo de 1 CNPJ: nas 7 tabelas, a linha recebe
   assert.deepEqual(await cnpjsDasTabelas(tx, base.grupoId), Object.fromEntries(SEMEADORES.map(s => [s.tabela, [cnpj]])))
 }))
 
-test('insert sem cnpj_grupo_id em grupo de 2 CNPJs: nas 7 tabelas, a linha fica sem CNPJ', () => emTransacaoDesfeita(async tx => {
+test('em grupo de 2 CNPJs, a configuração exige CNPJ e as seis tabelas fiscais restantes aceitam o campo vazio', () => emTransacaoDesfeita(async tx => {
   const base = await semearContaBase(tx, { prefixo: PREFIXO, nome: 'Dois CNPJs', cnpj: cnpjDeTeste() })
   await semearSegundoCnpj(tx, base.grupoId)
-  for (const s of SEMEADORES) await s.inserir(tx, base.grupoId)
-  assert.deepEqual(await cnpjsDasTabelas(tx, base.grupoId), Object.fromEntries(SEMEADORES.map(s => [s.tabela, [null]])))
+  await assert.rejects(tx.transaction(sp => sp.execute(sql`insert into notagateway_config (grupo_id) values (${base.grupoId})`)),
+    (e: unknown) => (e as { cause?: { code?: string } }).cause?.code === '23502')
+  assert.deepEqual(await cnpjsNaTabela(tx, 'notagateway_config', base.grupoId), [])
+  for (const s of SEMEADORES.filter(s => s.tabela !== 'notagateway_config')) {
+    await s.inserir(tx, base.grupoId)
+    assert.deepEqual(await cnpjsNaTabela(tx, s.tabela, base.grupoId), [null], s.tabela)
+  }
+}))
+
+test('a configuração aceita dois CNPJs do mesmo grupo e recusa repetir o CNPJ', () => emTransacaoDesfeita(async tx => {
+  const base = await semearContaBase(tx, { prefixo: PREFIXO, nome: 'Configuração por CNPJ', cnpj: cnpjDeTeste() })
+  const cnpjA = await cnpjIdDoGrupo(tx, base.grupoId)
+  const cnpjB = await semearSegundoCnpj(tx, base.grupoId)
+  await tx.execute(sql`insert into notagateway_config (grupo_id, cnpj_grupo_id)
+    values (${base.grupoId}, ${cnpjA}), (${base.grupoId}, ${cnpjB})`)
+  await recusado(tx, sp => sp.execute(sql`insert into notagateway_config (grupo_id, cnpj_grupo_id) values (${base.grupoId}, ${cnpjA})`),
+    { codigo: '23505', constraint: 'notagateway_config_pkey' })
+  assert.deepEqual(new Set(await cnpjsNaTabela(tx, 'notagateway_config', base.grupoId)), new Set([cnpjA, cnpjB]))
 }))
 
 test('linha com CNPJ de outro grupo da mesma Conta ou de outra Conta é recusada nas 7 tabelas pela FK composta', () => emTransacaoDesfeita(async tx => {

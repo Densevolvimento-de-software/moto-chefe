@@ -346,22 +346,25 @@ async function registroDoCnpj(tx: Tx, cnpjId: string) {
   return r.rows[0]?.logo_enviada_em ?? null
 }
 
-/** A config do grupo sai do CNPJ 1 para o CNPJ dado (a linha é uma por grupo até o PR15). */
+/** Move a única config do cenário para montar casos com o primeiro CNPJ sem configuração. */
 async function configNoCnpj(tx: Tx, grupoId: string, cnpjId: string, empresa: string) {
   await tx.execute(sql`update notagateway_config set cnpj_grupo_id = ${cnpjId}, empresa_id = ${empresa} where grupo_id = ${grupoId}`)
 }
 
 const RECUSA_CNPJ_NAO_ENCONTRADO = { ok: false, erro: 'CNPJ não encontrado neste grupo.' }
 
-test('grupo com 2 CNPJs: a logo vai para a empresa da config do CNPJ escolhido e grava o registro nessa linha', async () => {
+test('grupo com dois CNPJs configurados: envia a logo à empresa escolhida e registra só nessa linha', async () => {
   await assert.rejects(db.transaction(async tx => {
     const c = await cenario(tx)
+    const primeiro = await cnpjIdDoGrupo(tx, c.grupoA)
     const segundo = await semearSegundoCnpj(tx, c.grupoA)
-    await configNoCnpj(tx, c.grupoA, segundo, 'empresa-a2')
+    await tx.execute(sql`insert into notagateway_config (grupo_id, cnpj_grupo_id, empresa_id)
+      values (${c.grupoA}, ${segundo}, 'empresa-a2')`)
     const d = dependencias(tx, { cnpjNaNg: await cnpjDoId(tx, segundo) })
     const r = await enviarLogoDanfe({ id: c.socioA.id, papel: 'admin_geral', contaId: null }, c.grupoA, segundo, png, '', d.deps, tx)
     assert.equal(r.ok, true)
     assert.deepEqual(d.ng, ['empresa-a2'])
+    assert.equal(await registroDoCnpj(tx, primeiro), null)
     assert.ok(await registroDoCnpj(tx, segundo))
     throw new Desfazer()
   }), Desfazer)

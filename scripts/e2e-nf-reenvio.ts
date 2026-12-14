@@ -29,7 +29,8 @@ import { homedir } from 'node:os'
 import { chromium, type Page } from 'playwright'
 import { sql } from 'drizzle-orm'
 import { db, execRows } from '@/lib/db'
-import { cancelarNfe, configNotaGateway, consultarNfe } from '@/lib/notagateway/client'
+import { cnpjDoGrupoEscolhido } from '@/lib/grupo'
+import { cancelarNfe, configNotaGatewayDoCnpj, consultarNfe } from '@/lib/notagateway/client'
 import { STATUS_MORTOS } from '@/lib/notagateway/status'
 import { motivoRecusaForaDoStaging } from './lib/alvo-banco'
 import { motivoRecusa } from './lib/e2e-mensalidade'
@@ -66,7 +67,7 @@ function confere(ok: boolean, descricao: string, detalhe = '') {
   console.log(`  ${ok ? '✓' : '✗'} ${descricao}${!ok && detalhe ? ` (${detalhe})` : ''}`)
 }
 
-type Ctx = { lojaId: string; grupoId: string; auxId: string; modeloId: string; ambiente: string }
+type Ctx = { lojaId: string; grupoId: string; cnpjGrupoId: string; auxId: string; modeloId: string; ambiente: string }
 type Caso = { sufixo: string; motivo: string; numero: string; documento: string; venda?: { id: string; numero: number; chassi: string; motoId: string } }
 
 const CPF = '529.982.247-25'
@@ -293,7 +294,7 @@ async function denegadaNumeroNovo(pagina: Page, c: Ctx) {
  */
 async function cancelarAutorizadas(c: Ctx): Promise<string[]> {
   const naoCanceladas: string[] = []
-  const cfg = await configNotaGateway(c.grupoId)
+  const cfg = await configNotaGatewayDoCnpj(c.cnpjGrupoId)
   if (!cfg || cfg.ambiente !== 'Homologacao') return naoCanceladas
   const autorizadas = (await execRows(sql`select n.id_externo from notas_fiscais_saida n join vendas v on v.id = n.venda_id
     join motos m on m.id = v.moto_id where m.chassi like ${MARCA + '%'} and n.status = 'Autorizada'`)) as { id_externo: string }[]
@@ -342,14 +343,18 @@ async function limpar() {
 }
 
 async function main() {
-  const [aux] = (await execRows(sql`select u.id, u.loja_id, l.grupo_id from usuarios u join lojas l on l.id = u.loja_id where u.email = ${AUX}`)) as
-    { id: string; loja_id: string; grupo_id: string }[]
+  const [aux] = (await execRows(sql`select u.id, u.loja_id, l.grupo_id, g.conta_id
+    from usuarios u join lojas l on l.id = u.loja_id join grupos g on g.id = l.grupo_id where u.email = ${AUX}`)) as
+    { id: string; loja_id: string; grupo_id: string; conta_id: string }[]
   const [modelo] = (await execRows(sql`select id from modelos order by id limit 1`)) as { id: string }[]
   if (!aux || !modelo) throw new Error(`staging sem ${AUX} ou sem modelo`)
-  const [cfg] = (await execRows(sql`select ambiente from notagateway_config where grupo_id = ${aux.grupo_id}`)) as { ambiente: string }[]
-  if (!cfg) throw new Error('o grupo do aux.sul não tem a Nota Gateway configurada no staging')
-  if (cfg.ambiente === 'Producao') throw new Error('o grupo do aux.sul está em produção na Nota Gateway: recuso')
-  const c: Ctx = { lojaId: aux.loja_id, grupoId: aux.grupo_id, auxId: aux.id, modeloId: modelo.id, ambiente: cfg.ambiente }
+  const escolhido = await cnpjDoGrupoEscolhido(aux.conta_id, aux.grupo_id, undefined)
+  if (!escolhido.ok) throw new Error('o grupo do aux.sul precisa ter exatamente um CNPJ')
+  const cnpjGrupoId = escolhido.cnpj.id
+  const [cfg] = (await execRows(sql`select ambiente from notagateway_config where cnpj_grupo_id = ${cnpjGrupoId}`)) as { ambiente: string }[]
+  if (!cfg) throw new Error('o CNPJ do aux.sul não tem a Nota Gateway configurada no staging')
+  if (cfg.ambiente !== 'Homologacao') throw new Error('o CNPJ do aux.sul precisa estar em homologação na Nota Gateway')
+  const c: Ctx = { lojaId: aux.loja_id, grupoId: aux.grupo_id, cnpjGrupoId, auxId: aux.id, modeloId: modelo.id, ambiente: cfg.ambiente }
 
   await mkdir(PASTA, { recursive: true })
   const navegador = await chromium.launch({ headless: !VER, slowMo: VER ? 400 : 0 })

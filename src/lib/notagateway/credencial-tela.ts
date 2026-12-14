@@ -4,7 +4,7 @@
 import { ambienteDaNg } from './ambiente'
 
 /**
- * Empresa gravada: é o cadastro que configNotaGateway exige. A variável do token não entra aqui:
+ * Empresa gravada: é o cadastro que configNotaGatewayDoCnpj exige. A variável do token não entra aqui:
  * a falta dela é do servidor e aparece na ação (tokenDaNotaGateway), não como falta de cadastro.
  */
 export function credencialCompleta(cfg: { empresaId: string | null }): boolean {
