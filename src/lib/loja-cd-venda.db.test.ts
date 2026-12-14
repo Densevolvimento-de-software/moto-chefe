@@ -58,7 +58,7 @@ const gravadoDaMoto = async (motoId: string) => (await execRows(sql`select m.dis
   from motos m where m.id = ${motoId}`))[0]
 const NADA_GRAVADO = { disponibilidade: 'disponivel', reservas: 0, pedidos: 0, vendas: 0, aprovacoes: 0 }
 
-// A guarda vem primeiro e já passa: a loja comum segue vendendo, com ou sem CD no grupo.
+// Guarda: a regra decide pelo tipo da loja (D1 = a), então sem CD no grupo nada muda para ninguém.
 test('grupo sem CD: reservar, vender, pedir venda, pedir aprovação e ver o preço mínimo seguem como sempre', async () => {
   const c = await novaConta({ comCd: false })
   for (const p of [PERSONAS['vendedor'], PERSONAS['admin_socio']]) {
@@ -92,7 +92,7 @@ test('moto que o CD transfere para uma loja vende normalmente na loja', async ()
 })
 
 for (const [rotulo, p] of Object.entries(PERSONAS)) {
-  test(`${rotulo}: reservar, vender, pedir venda, pedir aprovação e ver o preço mínimo de moto do CD recusam com a frase do CD, e nada é gravado`, async () => {
+  test(`${rotulo}: reservar, vender, pedir venda e pedir aprovação de moto do CD recusam com a frase do CD, o preço mínimo não sai, e nada é gravado`, async () => {
     const c = await novaConta()
     const moto = await novaMoto(c, c.cdId!)
     entrarComo(c, p)

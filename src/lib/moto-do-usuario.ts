@@ -67,11 +67,10 @@ export async function travarMotoNaoArquivada(
 }
 
 /**
- * A moto vai para esta loja (transferir, aceitar, Editar moto, Reatribuir loja)? O CD não vende (ADR-0030), então não
- * recebe moto com reserva ativa, pedido de aprovação pendente ou faturada: a venda dela ficaria no CD (D6 do #631). Destino
- * que não é CD: nada muda. Lê pelo id, sem Conta: quem chama já conferiu a moto (lojaDaMotoParaGravar) e o destino
- * (destinoDeTransferenciaPermitido, podeAbrirRegistroDaLoja, conferirVinculosDaConta), nessa ordem, para a frase não
- * revelar o CD de outra Conta.
+ * Recusa o destino CD (transferir, aceitar, Editar moto, Reatribuir loja) para a moto com reserva ativa, pedido de aprovação
+ * pendente ou faturada: o CD não vende (ADR-0030) e a venda dela ficaria nele (D6 do #631). Destino que não é CD: nada muda.
+ * Lê pelo id, sem Conta: quem chama já conferiu a moto (lojaDaMotoParaGravar) e o destino (destinoDeTransferenciaPermitido,
+ * podeAbrirRegistroDaLoja, conferirVinculosDaConta), nessa ordem, para a frase não revelar o CD de outra Conta.
  */
 export async function exigirMotoPodeIrAoDestino(exec: Executor, motoId: string, lojaDestinoId: string): Promise<void> {
   if (!(await lojaIdEhCd(lojaDestinoId, exec))) return
