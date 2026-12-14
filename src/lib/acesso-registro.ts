@@ -87,7 +87,7 @@ export async function podeEditarVendaDaLoja(usuario: UsuarioDeAcesso, lojaId: st
 
 // A loja é CD (lojas.tipo = 'cd', ADR-0030)? Lê pelo id, sem Conta: quem chama já conferiu a Conta
 // (no where da moto) ou o acesso à loja. Loja inexistente não é CD.
-export async function lojaEhCd(lojaId: string, exec: Executor = db): Promise<boolean> {
+export async function lojaIdEhCd(lojaId: string, exec: Executor = db): Promise<boolean> {
   const [loja] = await exec.select({ tipo: lojas.tipo }).from(lojas).where(eq(lojas.id, lojaId)).limit(1)
   return ehLojaCd(loja?.tipo)
 }
@@ -97,13 +97,13 @@ export async function lojaEhCd(lojaId: string, exec: Executor = db): Promise<boo
 // a tela já aplica; aqui ela vale também para quem chama a action direto.
 // A moto do CD não se vende nem se reserva, em nenhum papel (admin_geral incluído): a trava vem antes das
 // duas regras. O `false` é o mesmo de quem não tem acesso; quem quiser dar a frase do CD (motoDoUsuario)
-// pergunta por lojaEhCd só depois de conferir a Conta.
+// pergunta por lojaIdEhCd só depois de conferir a Conta.
 export async function podeVenderMotoDaLoja(
   usuario: { papel: string; papeisExtras?: readonly string[] | null; lojaId: string | null; gruposAcesso?: readonly string[] | null; contaId: string | null; grupoLiberado?: string | null },
   lojaId: string,
   exec: Executor = db,
 ): Promise<boolean> {
-  if (await lojaEhCd(lojaId, exec)) return false
+  if (await lojaIdEhCd(lojaId, exec)) return false
   if (await podeAgirNaLoja(usuario, lojaId, exec)) return true
   const vende = usuario.papel === 'vendedor' || (usuario.papeisExtras ?? []).includes('vendedor')
   return vende && podeVendedorReservarForaDaLoja(lojaId) && (await podeAbrirRegistroDaLoja(usuario, lojaId, exec))

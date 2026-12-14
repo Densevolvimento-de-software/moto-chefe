@@ -1,7 +1,7 @@
 import { and, eq } from 'drizzle-orm'
 import { db } from '@/lib/db'
-import { motos } from '@/lib/db/schema'
-import { lojaEhCd, podeAgirNaLoja, podeVenderMotoDaLoja } from '@/lib/acesso-registro'
+import { aprovacoesVenda, motos, reservas } from '@/lib/db/schema'
+import { lojaIdEhCd, podeAgirNaLoja, podeVenderMotoDaLoja } from '@/lib/acesso-registro'
 import { lojaNoEscopo } from '@/lib/conta'
 import { RecusaUsuario } from '@/lib/resultado-action'
 import { MOTO_ARQUIVADA } from '@/lib/arquivar-moto-regras'
@@ -34,7 +34,7 @@ export async function motoDoUsuario(
   if (!moto) return null
   if (!(await podeVenderMotoDaLoja(usuario, moto.lojaId, exec))) {
     // Só aqui, depois da Conta no where: o tipo da loja de outra Conta nunca é lido por esta rota.
-    if (await lojaEhCd(moto.lojaId, exec)) throw new RecusaUsuario(FRASE_CD_SO_MOTO)
+    if (await lojaIdEhCd(moto.lojaId, exec)) throw new RecusaUsuario(FRASE_CD_SO_MOTO)
     return null
   }
   if (moto.arquivadaEm) throw new RecusaUsuario(MOTO_ARQUIVADA)
@@ -64,6 +64,23 @@ export async function travarMotoNaoArquivada(
   }
   if (moto.arquivadaEm) throw new RecusaUsuario(MOTO_ARQUIVADA)
   return moto
+}
+
+/**
+ * A moto vai para esta loja (transferir, aceitar, Editar moto, Reatribuir loja)? O CD não vende (ADR-0030), então não
+ * recebe moto com reserva ativa, pedido de aprovação pendente ou faturada: a venda dela ficaria no CD (D6 do #631). Destino
+ * que não é CD: nada muda. Lê pelo id, sem Conta: quem chama já conferiu a moto (lojaDaMotoParaGravar) e o destino
+ * (destinoDeTransferenciaPermitido, podeAbrirRegistroDaLoja, conferirVinculosDaConta), nessa ordem, para a frase não
+ * revelar o CD de outra Conta.
+ */
+export async function exigirMotoPodeIrAoDestino(exec: Executor, motoId: string, lojaDestinoId: string): Promise<void> {
+  if (!(await lojaIdEhCd(lojaDestinoId, exec))) return
+  const [moto] = await exec.select({ status: motos.status }).from(motos).where(eq(motos.id, motoId)).limit(1)
+  const [reserva] = await exec.select({ id: reservas.id }).from(reservas)
+    .where(and(eq(reservas.motoId, motoId), eq(reservas.status, 'ativa'))).limit(1)
+  const [pedido] = await exec.select({ id: aprovacoesVenda.id }).from(aprovacoesVenda)
+    .where(and(eq(aprovacoesVenda.motoId, motoId), eq(aprovacoesVenda.status, 'pendente'))).limit(1)
+  if (moto?.status === 'faturada' || reserva || pedido) throw new RecusaUsuario(FRASE_CD_SO_MOTO)
 }
 
 /**

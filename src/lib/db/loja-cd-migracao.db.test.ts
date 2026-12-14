@@ -3,7 +3,7 @@
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
-import { cnpjDeTeste, idDoInsert, nomeDeTeste, semearContaBase, semearLoja, semearMoto, semearUsuario, type Executor } from '@/test/semear-conta'
+import { cnpjDeTeste, idDoInsert, nomeDeTeste, semearCd, semearContaBase, semearLoja, semearMoto, semearUsuario, type Executor } from '@/test/semear-conta'
 import { FRASE_CD_SO_MOTO } from '@/lib/loja-cd'
 
 const url = process.env.TEST_DATABASE_URL
@@ -54,8 +54,7 @@ const TABELAS = [
 
 async function cenario(tx: Tx) {
   const base = await semearContaBase(tx, { prefixo: P, nome: 'Conta', cnpj: cnpjDeTeste() })
-  const cdId = await idDoInsert(tx, sql`insert into lojas (nome, cidade, endereco, grupo_id, tipo)
-    values (${nomeDeTeste(P, 'CD', 'Loja')}, 'C', 'R', ${base.grupoId}, 'cd') returning id`)
+  const cdId = await semearCd(tx, base.grupoId, nomeDeTeste(P, 'CD', 'Loja'))
   const outraLojaId = await semearLoja(tx, base.grupoId, nomeDeTeste(P, 'Outra', 'Loja'))
   const vendedorId = await semearUsuario(tx, base, { papel: 'vendedor' })
   return { base, cdId, outraLojaId, c: { lojaId: base.lojaId, vendedorId } satisfies Ctx }

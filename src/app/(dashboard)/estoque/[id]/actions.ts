@@ -3,7 +3,7 @@
 import { mudarStatusMoto } from '@/lib/mudar-status-moto'
 import { hojeBrt } from '@/lib/data-venda'
 import { getUsuarioLogado } from '@/lib/auth'
-import { lojaDaMotoParaGravar, travarMotoNaoArquivada } from '@/lib/moto-do-usuario'
+import { exigirMotoPodeIrAoDestino, lojaDaMotoParaGravar, travarMotoNaoArquivada } from '@/lib/moto-do-usuario'
 import { podeAbrirRegistroDaLoja } from '@/lib/acesso-registro'
 import { db } from '@/lib/db'
 import { motos, reservas } from '@/lib/db/schema'
@@ -177,6 +177,7 @@ export async function editarMotoAction(
   const destinationId = dados.lojaId !== undefined && dados.lojaId !== moto.lojaId ? dados.lojaId : null
   if (destinationId !== null) {
     if (!(await podeAbrirRegistroDaLoja(usuario, destinationId))) throw new Error('Loja fora do seu grupo')
+    await exigirMotoPodeIrAoDestino(db, motoId, destinationId)
     updates.lojaId = destinationId
   }
   if (dados.modeloId !== undefined && dados.modeloId !== moto.modeloId) {

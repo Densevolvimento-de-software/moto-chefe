@@ -56,6 +56,10 @@ export const semearModelo = (tx: Executor, rotulo: string) =>
 export const semearLoja = (tx: Executor, grupoId: string, nome: string, cnpjGrupoId: string | null = null) =>
   idDoInsert(tx, sql`insert into lojas (nome, cidade, endereco, grupo_id, cnpj_grupo_id) values (${nome}, 'C', 'R', ${grupoId}, ${cnpjGrupoId}) returning id`)
 
+/** CD do grupo: loja do tipo 'cd', sem CNPJ (o CHECK `lojas_cnpj_por_tipo_check` exige `cnpj_grupo_id` nulo). Criar CD pelo app é do #632. */
+export const semearCd = (tx: Executor, grupoId: string, nome: string) =>
+  idDoInsert(tx, sql`insert into lojas (nome, cidade, endereco, grupo_id, tipo) values (${nome}, 'C', 'R', ${grupoId}, 'cd') returning id`)
+
 /** Id do CNPJ de grupo de 1 CNPJ (o único de `cnpjs_grupo`). Lança se o grupo tiver outro número de linhas. */
 export const cnpjIdDoGrupo = async (tx: Executor, grupoId: string) => {
   const { rows } = (await tx.execute(sql`select id from cnpjs_grupo where grupo_id = ${grupoId}`)) as unknown as { rows: { id: string }[] }

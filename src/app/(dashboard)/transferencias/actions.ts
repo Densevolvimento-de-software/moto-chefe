@@ -1,6 +1,6 @@
 'use server'
 import { getUsuarioLogado } from '@/lib/auth'
-import { lojaDaMotoParaGravar, travarMotoNaoArquivada } from '@/lib/moto-do-usuario'
+import { exigirMotoPodeIrAoDestino, lojaDaMotoParaGravar, travarMotoNaoArquivada } from '@/lib/moto-do-usuario'
 import { revalidatePath } from 'next/cache'
 import { db } from '@/lib/db'
 import { transferencias } from '@/lib/db/schema'
@@ -20,18 +20,19 @@ type Usuario = Awaited<ReturnType<typeof getUsuarioLogado>>
 // Admin responde só por destino em grupo que ele vê.
 async function checarLojaDestino(usuario: Usuario, transferenciaId: string) {
   const [t] = await db
-    .select({ lojaDestinoId: transferencias.lojaDestinoId })
+    .select({ motoId: transferencias.motoId, lojaDestinoId: transferencias.lojaDestinoId })
     .from(transferencias)
     .where(eq(transferencias.id, transferenciaId))
     .limit(1)
   if (!t) throw new Error('Transferência não encontrada')
   if (ADMINS.includes(usuario.papel)) {
     if (!(await podeAbrirRegistroDaLoja(usuario, t.lojaDestinoId))) throw new Error('Transferência não encontrada')
-    return
+    return t
   }
   if (t.lojaDestinoId !== usuario.lojaId) {
     throw new Error('Sem permissão para responder transferência de outra loja')
   }
+  return t
 }
 
 // Recusa volta como valor ({ ok: false, erro }): em produção o React troca a mensagem do throw (#404).
@@ -62,6 +63,8 @@ async function solicitarTransferencia(
     const { status } = await travarMotoNaoArquivada(tx, motoId)
     const naoTransfere = motivoParaNaoTransferir(status)
     if (naoTransfere) throw new RecusaUsuario(naoTransfere)
+    // A moto travada acima não ganha reserva nem pedido de aprovação até o commit.
+    await exigirMotoPodeIrAoDestino(tx, motoId, lojaDestinoId)
     await tx.execute(sql`select solicitar_transferencia(${motoId}::uuid, ${lojaDestinoId}::uuid, ${usuario.id}::uuid, ${observacao ?? null}::text)`)
   })
   revalidatePath('/transferencias')
@@ -73,7 +76,9 @@ export async function aceitarTransferenciaAction(transferenciaId: string) {
   if (!['admin_geral', 'admin_socio', 'aux_adm'].includes(usuario.papel)) {
     throw new Error('Sem permissão para aceitar transferência')
   }
-  await checarLojaDestino(usuario, transferenciaId)
+  const { motoId, lojaDestinoId } = await checarLojaDestino(usuario, transferenciaId)
+  // A transferência pendente não segura a moto: ela pode ter ganhado reserva ou pedido de aprovação depois do pedido.
+  await exigirMotoPodeIrAoDestino(db, motoId, lojaDestinoId)
   await db.execute(sql`select aceitar_transferencia(${transferenciaId}::uuid, ${usuario.id}::uuid)`)
   revalidatePath('/transferencias')
   revalidatePath('/estoque')

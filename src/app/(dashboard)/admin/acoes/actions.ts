@@ -6,6 +6,7 @@ import { getUsuarioLogado } from '@/lib/auth'
 import { mudarStatusMoto } from '@/lib/mudar-status-moto'
 import { revalidatePath } from 'next/cache'
 import { conferirVinculosDaConta } from '@/lib/vinculos-da-conta'
+import { exigirMotoPodeIrAoDestino } from '@/lib/moto-do-usuario'
 
 async function assertAdmin() {
   const u = await getUsuarioLogado()
@@ -22,6 +23,7 @@ export async function reatribuirLojaMotaAction(motoId: string, novaLojaId: strin
   if (!observacao) throw new Error('Observação obrigatória para reatribuição de loja')
   // Reatribuir é trocar de loja dentro da mesma Conta; levar a moto para outra Conta, não.
   await conferirVinculosDaConta(moto.lojaId, { novaLojaId }, admin.grupoLiberado)
+  await exigirMotoPodeIrAoDestino(db, motoId, novaLojaId)
 
   await db.transaction(async tx => {
     const [updated] = await tx.update(motos).set({ lojaId: novaLojaId })
