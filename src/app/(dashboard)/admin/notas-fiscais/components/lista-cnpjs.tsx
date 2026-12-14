@@ -26,7 +26,7 @@ function Ponto({ tom, texto }: Resumo) {
 function Selo({ faltas }: { faltas: readonly string[] }) {
   const { pronto, texto } = seloDaLinha(faltas)
   return (
-    <Badge className={pronto ? 'bg-success/15 text-success hover:bg-success/15' : 'bg-warning/15 text-warning hover:bg-warning/15'}>
+    <Badge className={pronto ? 'bg-success/15 text-success' : 'bg-warning/15 text-warning'}>
       {texto}
       {!pronto && <span className="sr-only">. Falta: {textoDasFaltas(faltas)}</span>}
     </Badge>
