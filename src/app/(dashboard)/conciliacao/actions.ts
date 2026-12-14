@@ -139,7 +139,8 @@ async function importarRelatorio(formData: FormData) {
 
   const maquininhaId = formData.get('maquininhaId')
   const file = formData.get('file') as File
-  if (!file || !maquininhaId) throw new RecusaUsuario('Arquivo ou operadora não informados')
+  if (!maquininhaId) throw new RecusaUsuario('Escolha a maquininha.')
+  if (!file) throw new RecusaUsuario('Arquivo não informado')
   // A maquininha escolhida dá o CNPJ da linha (#633). Só vale a ativa do grupo ativo e com CNPJ: a de outra Conta, a de
   // outro grupo, o id inexistente e o que não é uuid recebem a mesma frase, e a comparação em memória nunca vai ao SQL.
   const doGrupo = await maquininhasDoGrupoComCnpj(db, grupo.id)

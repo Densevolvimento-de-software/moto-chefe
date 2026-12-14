@@ -292,6 +292,34 @@ test('maquininha de fora do grupo (de outra Conta, de outro grupo da Conta, inex
   for (const grupoId of [c.grupoId, b.grupoId, irmao]) assert.equal(await linhaPeloNsu(grupoId, stoneId), undefined)
 })
 
+// Pedido montado à mão, sem um dos campos: cada falta recusa com a sua frase.
+test('formulário sem maquininha, ausente ou vazia: recusa com "Escolha a maquininha." e nada grava', async () => {
+  const c = await grupoComDoisCnpjs()
+  entrarComo(c)
+  await maquininhaStone(c, c.cnpjAId)
+  const stoneId = `SG${randomUUID().slice(0, 10)}`
+  const arquivo = new File([relatorioStone([{ stoneId, valor: '166,10' }])], 'stone.csv')
+  const ausente = new FormData()
+  ausente.set('file', arquivo)
+  const vazia = new FormData()
+  vazia.set('maquininhaId', '')
+  vazia.set('file', arquivo)
+
+  for (const fd of [ausente, vazia]) {
+    assert.deepEqual(await actions.importarRelatorioAction(fd), { ok: false, erro: 'Escolha a maquininha.' })
+  }
+  assert.equal(await linhaPeloNsu(c.grupoId, stoneId), undefined)
+})
+
+test('formulário com a maquininha e sem arquivo: recusa com "Arquivo não informado", sem citar a operadora', async () => {
+  const c = await grupoComDoisCnpjs()
+  entrarComo(c)
+  const fd = new FormData()
+  fd.set('maquininhaId', await maquininhaStone(c, c.cnpjAId))
+
+  assert.deepEqual(await actions.importarRelatorioAction(fd), { ok: false, erro: 'Arquivo não informado' })
+})
+
 // O arquivo vale mais que a maquininha escolhida (o formato é detectado), mas só dentro do CNPJ dela.
 test('arquivo da Stone com a Rede escolhida: usa a Stone do mesmo CNPJ e grava a linha como Stone, no CNPJ da Rede escolhida', async () => {
   const c = await grupoComDoisCnpjs()
