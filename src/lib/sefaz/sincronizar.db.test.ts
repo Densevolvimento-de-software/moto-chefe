@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import https, { type RequestOptions } from 'node:https'
 import { EventEmitter } from 'node:events'
 import { gzipSync } from 'node:zlib'
-import { randomUUID } from 'node:crypto'
+import { randomInt, randomUUID } from 'node:crypto'
 import { eq, inArray, sql } from 'drizzle-orm'
 import { cnpjDeTeste, cnpjIdDoGrupo, idDoInsert, semearContaBase, semearGrupo } from '@/test/semear-conta'
 import { createTestPfx } from '@/test/certificado-pfx'
@@ -14,7 +14,7 @@ if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) throw n
 process.env.DATABASE_URL = url
 process.env.CERT_MASTER_KEY = 'b'.repeat(64)
 let db: typeof import('@/lib/db')['db']
-let sync: typeof import('./sincronizar')['sincronizarGrupo']
+let sync: typeof import('./sincronizar')['sincronizarCnpj']
 let save: typeof import('./certificado')['salvarCertificado']
 let load: typeof import('./certificado')['carregarCertificado']
 const requests: { body: string; pfx: Buffer }[] = []
@@ -42,7 +42,7 @@ const transport = mock.method(https, 'request', ((options: RequestOptions, callb
 
 before(async () => {
   ;({ db } = await import('@/lib/db'))
-  ;({ sincronizarGrupo: sync } = await import('./sincronizar'))
+  ;({ sincronizarCnpj: sync } = await import('./sincronizar'))
   ;({ salvarCertificado: save, carregarCertificado: load } = await import('./certificado'))
 })
 after(async () => {
@@ -52,7 +52,9 @@ after(async () => {
 const runId = randomUUID()
 let sequence = 0
 async function fixture(kind: 'parent' | 'own' | 'foreign' | 'absent' | 'different') {
-  const root = `8191${String(++sequence).padStart(4, '0')}`
+  sequence += 1
+  // Raiz sorteada: o CNPJ é único no banco e o arquivo não apaga a semente, então raiz fixa quebra na 2ª execução no mesmo banco.
+  const root = String(randomInt(10 ** 7, 10 ** 8))
   const parentCnpj = `${root}000195`
   const branchCnpj = `${root}000276`
   const target = await semearContaBase(db, { prefixo: 'RAD819', nome: `filial-${runId}-${sequence}`, cnpj: branchCnpj })
@@ -79,7 +81,7 @@ for (const kind of ['parent', 'own'] as const) {
   test(`Radar ${kind}: consulta o grupo, mantém A1 e não altera outra Conta`, async () => {
     const f = await fixture(kind)
     const previousOther = await snapshot(f.other.grupoId)
-    const result = await sync({ id: f.target.grupoId, nome: f.target.nome })
+    const result = await sync({ id: f.target.grupoId, contaId: f.target.contaId }, undefined)
     assert.equal(result.status, 'ok')
     assert.equal(result.documentos, 1)
     const target = await snapshot(f.target.grupoId)
@@ -99,7 +101,7 @@ test('Radar recusa A1 de outra Conta ou sem grupo titular sem revelar existênci
   for (const kind of ['foreign', 'absent', 'different'] as const) {
     const f = await fixture(kind)
     const beforeOther = await snapshot(f.other.grupoId)
-    const result = await sync({ id: f.target.grupoId, nome: f.target.nome })
+    const result = await sync({ id: f.target.grupoId, contaId: f.target.contaId }, undefined)
     assert.equal(result.status, 'erro')
     errors.push(result.erro)
     assert.deepEqual(requests, [], 'nenhum pedido externo com vínculo inválido')
@@ -122,7 +124,7 @@ for (const raiz of ['outra', 'mesma'] as const) {
     const idB = await idDoInsert(db, sql`insert into cnpjs_grupo (grupo_id, cnpj) values (${base.grupoId}, ${cnpjB}) returning id`)
     assert.equal((await save(base.grupoId, idB, createTestPfx(cnpjB), 'senha-a1', 'MG')).ok, true)
     requests.length = 0
-    const result = await sync({ id: base.grupoId, nome: base.nome })
+    const result = await sync({ id: base.grupoId, contaId: base.contaId }, undefined)
     assert.equal(result.status, 'sem_certificado')
     assert.deepEqual(requests, [])
   })
@@ -137,7 +139,7 @@ test('Radar em grupo de 1 CNPJ cujo cadastro difere da linha de cnpjs_grupo: usa
   await db.execute(sql`update cnpjs_grupo set cnpj = ${cnpjDaLinha} where id = ${idUnico}`)
   await save(base.grupoId, idUnico, createTestPfx(cnpjDaLinha), 'senha-a1', 'MG')
   requests.length = 0
-  const result = await sync({ id: base.grupoId, nome: base.nome })
+  const result = await sync({ id: base.grupoId, contaId: base.contaId }, undefined)
   assert.equal(result.status, 'erro')
   assert.equal(result.erro, 'Certificado incompatível com o grupo. Envie o certificado em /admin/certificados.')
   assert.deepEqual(requests, [])

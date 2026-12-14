@@ -4,7 +4,7 @@ import { nfeRecebidas, nfeDfeSync, grupos } from '@/lib/db/schema'
 import { eq, sql } from 'drizzle-orm'
 import { carregarCertificado } from './certificado'
 import { certificateIsAllowedForCnpj } from '@/lib/certificado-conta'
-import { cnpjsDoGrupo } from '@/lib/grupo'
+import { cnpjsDoGrupo, type Grupo } from '@/lib/grupo'
 import { acharCnpjNaLista, unicoOuNada } from '@/lib/grupo-cnpj'
 import { consultarDistribuicao } from './distribuicao'
 import { proximoEstado, deveContinuarDrenando, proximaConsultaEmDrenagem, estadoInicialDaLeitura, TETO_ITERACOES_DRENAGEM } from './nsu'
@@ -85,8 +85,9 @@ async function reivindicarJanela(grupoId: string, agora: Date): Promise<{ ultNsu
  * primeira coisa a rodar, e uma releitura gasta a janela como qualquer outra
  * consulta.
  */
-export async function sincronizarGrupo(
-  grupo: { id: string; nome: string },
+export async function sincronizarCnpj(
+  grupo: Pick<Grupo, 'id' | 'contaId'>,
+  cnpjGrupoId: string | undefined,
   agora = new Date(),
   opts: { desdeZero?: boolean } = {},
 ): Promise<ResultadoSync> {

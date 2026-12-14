@@ -3,7 +3,7 @@
 import { getUsuarioLogado } from '@/lib/auth'
 import { usuarioPodeAcessar } from '@/lib/navegacao-servidor'
 import { getGrupoAtivo } from '@/lib/grupo'
-import { sincronizarGrupo } from '@/lib/sefaz/sincronizar'
+import { sincronizarCnpj } from '@/lib/sefaz/sincronizar'
 import { CSTAT_DOCUMENTO_LOCALIZADO, CSTAT_NENHUM_DOCUMENTO, CSTAT_CONSUMO_INDEVIDO } from '@/lib/sefaz/nsu'
 import { revalidatePath } from 'next/cache'
 
@@ -15,7 +15,7 @@ export type ResultadoAtualizacao = { ok: boolean; mensagem: string }
  * hora de consultar é a hora em que alguém clica nesta tela.
  *
  * A reivindicação atômica da janela não é reimplementada aqui, nem
- * contornada: se a janela de 1 hora estiver fechada, `sincronizarGrupo`
+ * contornada: se a janela de 1 hora estiver fechada, `sincronizarCnpj`
  * devolve 'esperando' sem mandar nada pra SEFAZ. O botão desabilitado na tela
  * é conveniência, não é a defesa — quem garante é o UPSERT condicional lá
  * dentro, único ponto capaz de barrar duas execuções simultâneas (duas abas,
@@ -31,7 +31,7 @@ export async function atualizarLeituraSefaz(desdeZero = false): Promise<Resultad
   if (!usuarioPodeAcessar(usuario, '/radar-fiscal')) return { ok: false, mensagem: 'Sem permissão' }
 
   const grupo = await getGrupoAtivo(usuario)
-  const r = await sincronizarGrupo(grupo, new Date(), { desdeZero })
+  const r = await sincronizarCnpj(grupo, undefined, new Date(), { desdeZero })
   revalidatePath('/radar-fiscal')
 
   if (r.status === 'esperando') {

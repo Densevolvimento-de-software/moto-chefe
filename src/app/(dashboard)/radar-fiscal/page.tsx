@@ -23,7 +23,7 @@ import { diaValido } from '@/lib/data-venda'
 // `ultimo_erro` esteja nulo — foi exatamente o caso real de hoje: cStat 656
 // gravado com sucesso (o INSERT não falhou), `ultimo_erro` nulo, e a tela
 // não dizia nada de errado.
-// A atualização (actions.ts) roda `sincronizarGrupo` neste mesmo segmento, e o
+// A atualização (actions.ts) roda `sincronizarCnpj` neste mesmo segmento, e o
 // laço de drenagem tem orçamento de 45s. Com o padrão da plataforma a action
 // morreria antes de terminar um backlog — e morrer no meio não perde nota
 // (cada iteração commita), mas devolve erro na cara de quem clicou. 60s é o
