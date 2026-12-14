@@ -640,6 +640,7 @@ export const motos = pgTable('motos', {
   chassi: text('chassi').notNull().unique(),
   modeloId: uuid('modelo_id').notNull().references(() => modelos.id),
   lojaId: uuid('loja_id').notNull().references(() => lojas.id),
+  revisaoLoja: integer('revisao_loja').notNull().default(0),
   // Grupo que comprou a moto (NF de entrada). Trigger do banco preenche pelo grupo da
   // loja no insert (migração 0168); a NF de saída sai por ele com a chave da Conta (#552).
   // O `.default` só torna o campo opcional no insert do Drizzle: quem preenche é o trigger.
@@ -847,6 +848,7 @@ export const transferencias = pgTable('transferencias', {
 export const historicoEstoque = pgTable('historico_estoque', {
   id: uuid('id').primaryKey().defaultRandom(),
   motoId: uuid('moto_id').notNull().references(() => motos.id),
+  revisaoLoja: integer('revisao_loja'),
   lojaOrigemId: uuid('loja_origem_id').references(() => lojas.id),
   lojaDestinoId: uuid('loja_destino_id').references(() => lojas.id),
   usuarioId: uuid('usuario_id').notNull().references(() => usuarios.id),

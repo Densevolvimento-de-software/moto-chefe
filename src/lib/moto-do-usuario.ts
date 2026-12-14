@@ -37,16 +37,24 @@ export async function motoDoUsuario(
 /**
  * Trava a moto até o commit e recusa a arquivada (#688). Quem grava venda, reserva, pedido,
  * aprovação, transferência ou garantia chama isto dentro da transação, antes de gravar: a
- * conferência feita antes da transação não segura um arquivar que termine no meio. Lê só
- * pelo id; quem chama já conferiu a Conta (motoDoUsuario, lojaDaMotoParaGravar).
+ * conferência feita antes da transação não segura um arquivar que termine no meio. Quem precisa
+ * fixar a loja conferida passa a autorização para revalidá-la antes da recusa de arquivamento.
  */
-export async function travarMotoNaoArquivada(tx: Tx, motoId: string) {
+export async function travarMotoNaoArquivada(
+  tx: Tx,
+  motoId: string,
+  authorization?: { storeId: string; user: Parameters<typeof podeAgirNaLoja>[0] },
+) {
+  const scope = authorization ? daContaDo(authorization.user) : undefined
+  if (scope === null) throw new RecusaUsuario('Moto não encontrada')
   const [moto] = await tx
     .select({ lojaId: motos.lojaId, status: motos.status, disponibilidade: motos.disponibilidade, arquivadaEm: motos.arquivadaEm })
     .from(motos)
-    .where(eq(motos.id, motoId))
+    .where(and(eq(motos.id, motoId), scope, authorization ? eq(motos.lojaId, authorization.storeId) : undefined))
     .for('update')
-  if (!moto) throw new RecusaUsuario('Moto não encontrada')
+  if (!moto || (authorization && !(await podeAgirNaLoja(authorization.user, moto.lojaId, tx)))) {
+    throw new RecusaUsuario('Moto não encontrada')
+  }
   if (moto.arquivadaEm) throw new RecusaUsuario(MOTO_ARQUIVADA)
   return moto
 }

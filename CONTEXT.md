@@ -176,6 +176,9 @@ Solicitação para mudar uma moto de loja, que a loja de destino aceita ou recus
 **Entrada de motos**:
 Recebimento das motos de uma nota de entrada no estoque da loja (tela "Entrada").
 
+**Data de entrada na loja**:
+Data comprovada em que a moto iniciou sua permanência na loja atual. Em uma transferência, é a data em que a loja de destino aceitou a moto.
+
 **RADAR**:
 Busca de qualquer moto pelo chassi, inclusive as vendidas.
 _Evitar_: Radar Fiscal (é a tela de notas recebidas)
