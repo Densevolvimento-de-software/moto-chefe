@@ -168,7 +168,7 @@ test('isolamento: o sócio da Conta A não vê grupo, CNPJ nem Rede da Conta B, 
     await deixarPronto(tx, b1g.grupoId, b1g.cnpjId)
     const doSocio = await tela.linhasPorCnpj(socio(a, a1g.lojaId, [a2g.grupoId, b1g.grupoId]), tx)
     assert.deepEqual(doSocio.map(g => g.grupoId).sort(), [a1g.grupoId, a2g.grupoId].sort())
-    assert.ok(!JSON.stringify(doSocio).includes('L5B'), 'nada de B (nome da Rede, do grupo ou do CNPJ) na lista de A')
+    assert.ok(!JSON.stringify(doSocio).includes('L5B'), 'nada de B (nome da Rede ou do grupo) na lista de A')
     const nossos = [a1g.grupoId, a2g.grupoId, b1g.grupoId]
     const doAdmin = (await tela.linhasPorCnpj(adminGeral, tx)).filter(g => nossos.includes(g.grupoId))
     assert.deepEqual(doAdmin.map(g => g.grupoId).sort(), [...nossos].sort())
@@ -185,7 +185,7 @@ test('isolamento na consulta: grupo de outra Conta no pedido não volta; sem Con
     await deixarPronto(tx, gb.grupoId, gb.cnpjId)
     const daContaA = await tela.linhasDosGrupos([ga.grupoId, gb.grupoId], a, tx)
     assert.deepEqual(daContaA.map(g => g.grupoId), [ga.grupoId])
-    assert.ok(!JSON.stringify(daContaA).includes('L5CB'), 'nem o nome do grupo, nem o da Rede, nem o CNPJ de B')
+    assert.ok(!JSON.stringify(daContaA).includes('L5CB'), 'nem o nome do grupo nem o da Rede de B no que voltou para a Conta A')
     const semConta = await tela.linhasDosGrupos([ga.grupoId, gb.grupoId], null, tx)
     assert.deepEqual(semConta.map(g => g.grupoId).sort(), [ga.grupoId, gb.grupoId].sort())
   })
