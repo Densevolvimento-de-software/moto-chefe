@@ -16,12 +16,12 @@ type Executor = Pick<typeof db, 'select' | 'insert' | 'update'>
 
 const FRASE_VARIOS_CNPJS = 'Este grupo tem mais de um CNPJ. Escolha o CNPJ da maquininha.'
 
-export type MaquininhaDoCadastro = { id: string; nome: string; operadora: string; ativo: boolean }
+export type MaquininhaDoCadastro = { id: string; nome: string; operadora: string; ativo: boolean; cnpjGrupoId: string | null }
 export type DadosMaquininha = { escolha: string; nome: string; cnpjGrupoId?: string }
 export type GrupoDoCadastro = { id: string; contaId: string }
 
 export async function listarMaquininhasDoCadastro(exec: Executor, grupoId: string): Promise<MaquininhaDoCadastro[]> {
-  return exec.select({ id: maquininhas.id, nome: maquininhas.nome, operadora: maquininhas.operadora, ativo: maquininhas.ativo })
+  return exec.select({ id: maquininhas.id, nome: maquininhas.nome, operadora: maquininhas.operadora, ativo: maquininhas.ativo, cnpjGrupoId: maquininhas.cnpjGrupoId })
     .from(maquininhas).where(eq(maquininhas.grupoId, grupoId)).orderBy(asc(maquininhas.nome))
 }
 

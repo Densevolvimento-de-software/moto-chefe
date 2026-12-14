@@ -11,6 +11,7 @@ import { podeAbrirRegistroDaLoja } from '@/lib/acesso-registro'
 import { podeForcarConciliacao, podeGerirConciliacao } from '@/lib/conciliacao-papeis'
 import { auxAdmPodeForcarDaLoja, fraseCompletaForcadaDoGrupo, podeForcarNoGrupo } from '@/lib/conciliacao-forcar-opcao'
 import { getGrupoAtivo, listarLojaIdsDoGrupoAtivo } from '@/lib/grupo'
+import { unicoOuNada } from '@/lib/grupo-cnpj'
 import { INICIO_CONCILIACAO, INICIO_CONCILIACAO_EM } from '@/lib/conciliacao-periodo'
 import { ehTransferenciaInterna } from '@/lib/pix-internos'
 import { alvoValido, colunasDoAlvo, semAlvos, tipoDoAlvo, type AlvoConciliacao, type AlvoTipo } from '@/lib/conciliacao-alvo'
@@ -136,9 +137,16 @@ async function importarRelatorio(formData: FormData) {
   if (!podeGerirConciliacao(usuario.papel)) throw new RecusaUsuario('Sem permissão')
   const grupo = await getGrupoAtivo(usuario)
 
-  const operadoraSelecionada = formData.get('operadora') as string
+  const maquininhaId = formData.get('maquininhaId')
   const file = formData.get('file') as File
-  if (!file || !operadoraSelecionada) throw new RecusaUsuario('Arquivo ou operadora não informados')
+  if (!maquininhaId) throw new RecusaUsuario('Escolha a maquininha.')
+  if (!file) throw new RecusaUsuario('Arquivo não informado')
+  // A maquininha escolhida dá o CNPJ da linha (#633). Só vale a ativa do grupo ativo e com CNPJ: a de outra Conta, a de
+  // outro grupo, o id inexistente e o que não é uuid recebem a mesma frase, e a comparação em memória nunca vai ao SQL.
+  const doGrupo = await maquininhasDoGrupoComCnpj(db, grupo.id)
+  const escolhida = doGrupo.find(m => m.id === maquininhaId)
+  if (!escolhida?.cnpjGrupoId) throw new RecusaUsuario('Maquininha não encontrada')
+  const cnpjGrupoId = escolhida.cnpjGrupoId
 
   // Tenta UTF-8; se falhar, tenta latin1 (comum em arquivos Windows brasileiros)
   let text: string
@@ -152,10 +160,10 @@ async function importarRelatorio(formData: FormData) {
 
   // Auto-detecta o formato pelo cabeçalho
   const formatoDetectado = detectarFormato(text)
-  const operadora = formatoDetectado ?? operadoraSelecionada
+  const operadora = formatoDetectado ?? escolhida.operadora
 
-  if (formatoDetectado && formatoDetectado !== operadoraSelecionada) {
-    console.log(`[conciliacao] formato detectado: ${formatoDetectado} (selecionado: ${operadoraSelecionada})`)
+  if (formatoDetectado && formatoDetectado !== escolhida.operadora) {
+    console.log(`[conciliacao] formato detectado: ${formatoDetectado} (selecionado: ${escolhida.operadora})`)
   }
 
   let rows: LinhaRelatorio[] = []
@@ -183,9 +191,10 @@ async function importarRelatorio(formData: FormData) {
     rows = lido.transacoes.map(comoLinhaDoRelatorio)
   }
   else throw new RecusaUsuario(`Formato não reconhecido. Verifique se o arquivo é da operadora correta.`)
-  // A linha é do CNPJ da maquininha da operadora; sem CNPJ, a maquininha não conta (#633).
-  const cnpjGrupoId = (await maquininhasDoGrupoComCnpj(db, grupo.id)).find(m => m.operadora === operadora)?.cnpjGrupoId
-  if (!cnpjGrupoId) throw new RecusaUsuario('Maquininha não encontrada')
+  // O arquivo vale mais que a maquininha escolhida, mas só dentro do CNPJ dela: a linha nunca muda de CNPJ pelo formato.
+  if (operadora !== escolhida.operadora && !unicoOuNada(doGrupo.filter(m => m.operadora === operadora && m.cnpjGrupoId === cnpjGrupoId))) {
+    throw new RecusaUsuario('Maquininha não encontrada')
+  }
   const lojaIdsDoCnpj = (await lojasDoCnpjGrupo(grupo.id, cnpjGrupoId)).map(l => l.id)
 
   // ── Trava de grupo errado ───────────────────────────────────────────────────

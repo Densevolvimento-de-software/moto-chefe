@@ -53,10 +53,14 @@ async function vendaNaLoja(c: { usuarioId: string }, lojaId: string, valor: numb
   return id as string
 }
 
-// Maquininha Stone do CNPJ dado (null: sem CNPJ, só com 2 CNPJs no grupo). O índice (grupo_id, operadora) da 0154 ainda vale: uma Stone por grupo.
-async function maquininhaStone(c: { grupoId: string }, cnpjGrupoId: string | null) {
-  await linhas(sql`insert into maquininhas (grupo_id, nome, operadora, cnpj_grupo_id) values (${c.grupoId}, 'Stone', 'stone', ${cnpjGrupoId})`)
+// Maquininha do CNPJ dado (null: sem CNPJ, só com 2 CNPJs no grupo); devolve o id, que a tela manda no formulário.
+// O índice (grupo_id, operadora) da 0154 ainda vale: uma por operadora no grupo, então as operadoras dos CNPJs diferem.
+async function maquininha(c: { grupoId: string }, operadora: string, cnpjGrupoId: string | null) {
+  const [m] = await linhas(sql`insert into maquininhas (grupo_id, nome, operadora, cnpj_grupo_id)
+    values (${c.grupoId}, ${operadora}, ${operadora}, ${cnpjGrupoId}) returning id`)
+  return m.id as string
 }
+const maquininhaStone = (c: { grupoId: string }, cnpjGrupoId: string | null) => maquininha(c, 'stone', cnpjGrupoId)
 
 // Relatório Stone no formato que a action lê: cabeçalho que a detecta e 16 colunas por venda (STONE ID na 6ª, serial na 15ª).
 const CABECALHO_STONE = 'DOCUMENTO;STONECODE;DATA;BANDEIRA;PRODUTO;STONE ID;PARCELAS;VALOR;LIQUIDO;A;B;C;PORTADOR;D;N DE SERIE;STATUS'
@@ -64,9 +68,9 @@ function relatorioStone(vendas: { stoneId: string; valor: string; serial?: strin
   const corpo = vendas.map(v => ['', '', '05/11/2026 10:00', 'visa', 'Crédito à vista', v.stoneId, '1', v.valor, v.valor, '', '', '', 'portador', '', v.serial ?? '', 'Aprovada'].join(';'))
   return [CABECALHO_STONE, ...corpo].join('\n')
 }
-function importarStone(texto: string) {
+function importarStone(texto: string, maquininhaId: string) {
   const fd = new FormData()
-  fd.set('operadora', 'stone')
+  fd.set('maquininhaId', maquininhaId)
   fd.set('file', new File([texto], 'stone.csv'))
   return actions.importarRelatorioAction(fd)
 }
@@ -197,11 +201,11 @@ test('com alvo da loja A, as listas de pendentes só trazem linhas do CNPJ A; se
 test('relatório da maquininha de A casa com a venda da loja A e grava a linha com o CNPJ A', async () => {
   const c = await grupoComDoisCnpjs()
   entrarComo(c)
-  await maquininhaStone(c, c.cnpjAId)
+  const stone = await maquininhaStone(c, c.cnpjAId)
   const stoneId = `SA${randomUUID().slice(0, 10)}`
   const vendaA = await vendaNaLoja(c, c.lojaId, 150.1, `ClienteCN7 ${stoneId}`, stoneId)
 
-  const r = await importarStone(relatorioStone([{ stoneId, valor: '150,10' }]))
+  const r = await importarStone(relatorioStone([{ stoneId, valor: '150,10' }]), stone)
 
   assert.equal(r.ok, true)
   assert.deepEqual(await linhaPeloNsu(c.grupoId, stoneId), { conciliado: true, venda_id: vendaA, cnpj_grupo_id: c.cnpjAId })
@@ -210,11 +214,11 @@ test('relatório da maquininha de A casa com a venda da loja A e grava a linha c
 test('relatório da maquininha de A não casa com a venda da loja B de mesma autorização', async () => {
   const c = await grupoComDoisCnpjs()
   entrarComo(c)
-  await maquininhaStone(c, c.cnpjAId)
+  const stone = await maquininhaStone(c, c.cnpjAId)
   const stoneId = `SB${randomUUID().slice(0, 10)}`
   await vendaNaLoja(c, c.lojaBId, 160.2, `ClienteCN8 ${stoneId}`, stoneId)
 
-  const r = await importarStone(relatorioStone([{ stoneId, valor: '160,20' }]))
+  const r = await importarStone(relatorioStone([{ stoneId, valor: '160,20' }]), stone)
 
   assert.equal(r.ok, true)
   assert.deepEqual(await linhaPeloNsu(c.grupoId, stoneId), { conciliado: false, venda_id: null, cnpj_grupo_id: c.cnpjAId })
@@ -223,12 +227,12 @@ test('relatório da maquininha de A não casa com a venda da loja B de mesma aut
 test('trava de serial: relatório da maquininha de A com serial já visto em linha do CNPJ B é recusado e nada grava', async () => {
   const c = await grupoComDoisCnpjs()
   entrarComo(c)
-  await maquininhaStone(c, c.cnpjAId)
+  const stone = await maquininhaStone(c, c.cnpjAId)
   const serial = `SERB${randomUUID().slice(0, 8)}`
   await linhaComSerial(c, c.cnpjBId, serial, `JaB${randomUUID().slice(0, 8)}`)
   const stoneId = `SN${randomUUID().slice(0, 10)}`
 
-  const r = await importarStone(relatorioStone([{ stoneId, valor: '170,30', serial }]))
+  const r = await importarStone(relatorioStone([{ stoneId, valor: '170,30', serial }]), stone)
 
   assert.equal(r.ok, false)
   assert.equal(r.erro, 'Esse relatório parece ser de outro CNPJ do grupo. Confira a maquininha; nada foi gravado.')
@@ -238,22 +242,111 @@ test('trava de serial: relatório da maquininha de A com serial já visto em lin
 test('trava de serial: serial de linha do próprio CNPJ A passa; serial de outro grupo da mesma Conta segue recusado com a frase de hoje', async () => {
   const c = await grupoComDoisCnpjs()
   entrarComo(c)
-  await maquininhaStone(c, c.cnpjAId)
+  const stone = await maquininhaStone(c, c.cnpjAId)
   const serialA = `SERA${randomUUID().slice(0, 8)}`
   await linhaComSerial(c, c.cnpjAId, serialA, `JaA${randomUUID().slice(0, 8)}`)
   const stoneA = `SP${randomUUID().slice(0, 10)}`
-  assert.equal((await importarStone(relatorioStone([{ stoneId: stoneA, valor: '180,40', serial: serialA }]))).ok, true)
+  assert.equal((await importarStone(relatorioStone([{ stoneId: stoneA, valor: '180,40', serial: serialA }]), stone)).ok, true)
 
   // Outro grupo da mesma Conta (a trava de grupo errado só enxerga a Conta do grupo ativo).
   const { grupoId: outroGrupo } = await semearGrupo(db, c.contaId, { prefixo: 'CNPJRELAT', nome: randomUUID(), cnpj: cnpjDeTeste() })
   const serialOutro = `SERO${randomUUID().slice(0, 8)}`
   await linhaComSerial({ grupoId: outroGrupo }, await cnpjIdDoGrupo(db, outroGrupo), serialOutro, `JaO${randomUUID().slice(0, 8)}`)
   const stoneOutro = `SO${randomUUID().slice(0, 10)}`
-  const recusa = await importarStone(relatorioStone([{ stoneId: stoneOutro, valor: '190,50', serial: serialOutro }]))
+  const recusa = await importarStone(relatorioStone([{ stoneId: stoneOutro, valor: '190,50', serial: serialOutro }]), stone)
 
   assert.equal(recusa.ok, false)
   assert.equal(recusa.erro, 'Esse relatório parece ser de outro grupo. Confira o grupo ativo; nada foi gravado.')
   assert.equal(await linhaPeloNsu(c.grupoId, stoneOutro), undefined)
+})
+
+test('maquininha escolhida do CNPJ B: a linha grava com o CNPJ B e casa com a venda da loja B, não com a da loja A de mesma autorização', async () => {
+  const c = await grupoComDoisCnpjs()
+  entrarComo(c)
+  await maquininha(c, 'rede', c.cnpjAId)
+  const stoneB = await maquininhaStone(c, c.cnpjBId)
+  const stoneId = `SQ${randomUUID().slice(0, 10)}`
+  const vendaB = await vendaNaLoja(c, c.lojaBId, 155.5, `ClienteCN39B ${stoneId}`, stoneId)
+  await vendaNaLoja(c, c.lojaId, 155.5, `ClienteCN39A ${stoneId}`, stoneId)
+
+  const r = await importarStone(relatorioStone([{ stoneId, valor: '155,50' }]), stoneB)
+
+  assert.equal(r.ok, true)
+  assert.deepEqual(await linhaPeloNsu(c.grupoId, stoneId), { conciliado: true, venda_id: vendaB, cnpj_grupo_id: c.cnpjBId })
+})
+
+test('maquininha de fora do grupo (de outra Conta, de outro grupo da Conta, inexistente ou id fora do formato): mesma frase e nada grava', async () => {
+  const c = await grupoComDoisCnpjs()
+  entrarComo(c)
+  await maquininhaStone(c, c.cnpjAId)
+  const b = await contaDeOutraRede()
+  const deOutraConta = await maquininhaStone(b, b.cnpjId)
+  const { grupoId: irmao } = await semearGrupo(db, c.contaId, { prefixo: 'CNPJRELAT', nome: randomUUID(), cnpj: cnpjDeTeste() })
+  const deOutroGrupo = await maquininhaStone({ grupoId: irmao }, await cnpjIdDoGrupo(db, irmao))
+  const stoneId = `SF${randomUUID().slice(0, 10)}`
+
+  for (const maquininhaId of [deOutraConta, deOutroGrupo, randomUUID(), 'nao-e-uuid']) {
+    const r = await importarStone(relatorioStone([{ stoneId, valor: '165,40' }]), maquininhaId)
+    assert.deepEqual(r, { ok: false, erro: 'Maquininha não encontrada' }, maquininhaId)
+  }
+  for (const grupoId of [c.grupoId, b.grupoId, irmao]) assert.equal(await linhaPeloNsu(grupoId, stoneId), undefined)
+})
+
+// Pedido montado à mão, sem um dos campos: cada falta recusa com a sua frase.
+test('formulário sem maquininha, ausente ou vazia: recusa com "Escolha a maquininha." e nada grava', async () => {
+  const c = await grupoComDoisCnpjs()
+  entrarComo(c)
+  await maquininhaStone(c, c.cnpjAId)
+  const stoneId = `SG${randomUUID().slice(0, 10)}`
+  const arquivo = new File([relatorioStone([{ stoneId, valor: '166,10' }])], 'stone.csv')
+  const ausente = new FormData()
+  ausente.set('file', arquivo)
+  const vazia = new FormData()
+  vazia.set('maquininhaId', '')
+  vazia.set('file', arquivo)
+
+  for (const fd of [ausente, vazia]) {
+    assert.deepEqual(await actions.importarRelatorioAction(fd), { ok: false, erro: 'Escolha a maquininha.' })
+  }
+  assert.equal(await linhaPeloNsu(c.grupoId, stoneId), undefined)
+})
+
+test('formulário com a maquininha e sem arquivo: recusa com "Arquivo não informado", sem citar a operadora', async () => {
+  const c = await grupoComDoisCnpjs()
+  entrarComo(c)
+  const fd = new FormData()
+  fd.set('maquininhaId', await maquininhaStone(c, c.cnpjAId))
+
+  assert.deepEqual(await actions.importarRelatorioAction(fd), { ok: false, erro: 'Arquivo não informado' })
+})
+
+// O arquivo vale mais que a maquininha escolhida (o formato é detectado), mas só dentro do CNPJ dela.
+test('arquivo da Stone com a Rede escolhida: usa a Stone do mesmo CNPJ e grava a linha como Stone, no CNPJ da Rede escolhida', async () => {
+  const c = await grupoComDoisCnpjs()
+  entrarComo(c)
+  const rede = await maquininha(c, 'rede', c.cnpjAId)
+  await maquininhaStone(c, c.cnpjAId)
+  const stoneId = `SR${randomUUID().slice(0, 10)}`
+  const vendaA = await vendaNaLoja(c, c.lojaId, 175.2, `ClienteM2 ${stoneId}`, stoneId)
+
+  const r = await importarStone(relatorioStone([{ stoneId, valor: '175,20' }]), rede)
+
+  assert.equal(r.ok, true)
+  assert.deepEqual(await linhaPeloNsu(c.grupoId, stoneId), { conciliado: true, venda_id: vendaA, cnpj_grupo_id: c.cnpjAId })
+  assert.equal((await linhas(sql`select operadora from conciliacoes_cartao where grupo_id = ${c.grupoId} and nsu = ${stoneId}`))[0].operadora, 'stone')
+})
+
+test('arquivo da Stone com a Rede do CNPJ A escolhida e a Stone só no CNPJ B: recusa e nada grava, em nenhum dos dois CNPJs', async () => {
+  const c = await grupoComDoisCnpjs()
+  entrarComo(c)
+  const rede = await maquininha(c, 'rede', c.cnpjAId)
+  await maquininhaStone(c, c.cnpjBId)
+  const stoneId = `ST${randomUUID().slice(0, 10)}`
+
+  const r = await importarStone(relatorioStone([{ stoneId, valor: '185,30' }]), rede)
+
+  assert.deepEqual(r, { ok: false, erro: 'Maquininha não encontrada' })
+  assert.equal(await linhaPeloNsu(c.grupoId, stoneId), undefined)
 })
 
 // Guarda: casarPorValor não muda neste PR; o teste fixa o resultado com as lojas do CNPJ A passadas pelo chamador.
@@ -272,10 +365,10 @@ test('casarPorValor com as lojas do CNPJ A não casa a venda da loja B de mesmo 
 test('relatório de maquininha sem CNPJ recusa com "Maquininha não encontrada" e não grava nada', async () => {
   const c = await grupoComDoisCnpjs()
   entrarComo(c)
-  await maquininhaStone(c, null)
+  const stone = await maquininhaStone(c, null)
   const stoneId = `SM${randomUUID().slice(0, 10)}`
 
-  const r = await importarStone(relatorioStone([{ stoneId, valor: '195,60' }]))
+  const r = await importarStone(relatorioStone([{ stoneId, valor: '195,60' }]), stone)
 
   assert.equal(r.ok, false)
   assert.equal(r.erro, 'Maquininha não encontrada')
