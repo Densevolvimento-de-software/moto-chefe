@@ -223,3 +223,11 @@ test('"Criar pedido" lista a moto disponível da loja', async () => {
   const { listarMotosParaPedido } = await import('@/lib/queries/vendas')
   assert.deepEqual((await listarMotosParaPedido([c.lojaId])).map(m => m.id), [daLoja])
 })
+
+test('"Criar pedido" não lista a moto do CD, mesmo com o CD entre as lojas pedidas', async () => {
+  const c = await novaConta()
+  const daLoja = await novaMoto(c, c.lojaId)
+  await novaMoto(c, c.cdId!)
+  const { listarMotosParaPedido } = await import('@/lib/queries/vendas')
+  assert.deepEqual((await listarMotosParaPedido([c.lojaId, c.cdId!])).map(m => m.id), [daLoja])
+})
