@@ -215,3 +215,11 @@ test('aprovar a venda de moto que foi para o CD depois do pedido de aprovação 
   assert.deepEqual(await gravadoDaMoto(moto), { ...NADA_GRAVADO, disponibilidade: 'aguardando_aprovacao', aprovacoes: 1 })
   assert.equal((await execRows(sql`select status from aprovacoes_venda where id = ${pedido}`))[0].status, 'pendente')
 })
+
+// A lista do "Criar pedido" da tela Vendas (vendas/page.tsx) é esta consulta.
+test('"Criar pedido" lista a moto disponível da loja', async () => {
+  const c = await novaConta()
+  const daLoja = await novaMoto(c, c.lojaId)
+  const { listarMotosParaPedido } = await import('@/lib/queries/vendas')
+  assert.deepEqual((await listarMotosParaPedido([c.lojaId])).map(m => m.id), [daLoja])
+})

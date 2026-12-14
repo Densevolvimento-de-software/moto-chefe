@@ -5,6 +5,7 @@ import { condicoesDeNfVivaDeProducao } from '@/lib/notagateway/nf-viva'
 import { eq, and, ilike, inArray, desc, sql, gte, lte } from 'drizzle-orm'
 import { inicioDoDiaBrt, fimDoDiaBrt } from '@/lib/data-venda'
 import { pixCobertoSql } from '@/lib/queries/pix-coberto'
+import { motoNaoArquivada } from '@/lib/queries/showroom'
 import { podeAgirNaLoja, podeLerNaLoja } from '@/lib/acesso-registro'
 import { vendasComCertificadoBateria } from '@/lib/queries/certificado-bateria'
 import { assinadasComData, sinalDoChecklist } from '@/lib/checklist-pendencia'
@@ -181,6 +182,24 @@ export async function listarTodosPedidos(lojaIds?: string[]) {
     .innerJoin(usuarios, eq(pedidosVenda.vendedorId, usuarios.id))
     .where(lojaIds !== undefined ? inArray(pedidosVenda.lojaId, lojaIds) : undefined)
     .orderBy(pedidosVenda.dataPedido)
+}
+
+/** Motos que o "Criar pedido" oferece nas lojas pedidas: as disponíveis e não arquivadas. */
+export async function listarMotosParaPedido(lojaIds: string[]) {
+  return db
+    .select({
+      id:       motos.id,
+      chassi:   motos.chassi,
+      cor:      motos.cor,
+      marca:    modelos.marca,
+      modelo:   nomeDoModeloNaLoja(motos.lojaId),
+      lojaNome: lojas.nome,
+      lojaId:   motos.lojaId,
+    })
+    .from(motos)
+    .innerJoin(modelos, eq(motos.modeloId, modelos.id))
+    .innerJoin(lojas,   eq(motos.lojaId,   lojas.id))
+    .where(and(eq(motos.disponibilidade, 'disponivel'), motoNaoArquivada(), inArray(motos.lojaId, lojaIds)))
 }
 
 export async function buscarPedido(id: string) {
