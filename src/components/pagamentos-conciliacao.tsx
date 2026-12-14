@@ -157,14 +157,14 @@ export function PagamentosConciliacao({ alvo, pagamentos, dados, papel, podeForc
         // PIX entra pela maquininha Mercado Pago (#51) ou pelo banco (#90): procura nas duas. Fora do grupo ativo
         // nenhuma lista: o servidor não vincula o alvo de outro grupo.
         const [maquininha, { esperado, taxa, noGrupoAtivo, pix }] = await Promise.all([
-          buscarConciliacoesPorValor(valor, 'pix'),
+          buscarConciliacoesPorValor(valor, 'pix', alvo),
           buscarPixParaOAlvo(alvo, valor),
         ])
         setContextoPix({ esperado, taxa, noGrupoAtivo })
         setCandidatos(noGrupoAtivo ? maquininha : [])
         setCandidatosPix(pix)
       } else {
-        setCandidatos(await buscarConciliacoesPorValor(valor, 'cartao'))
+        setCandidatos(await buscarConciliacoesPorValor(valor, 'cartao', alvo))
       }
     } catch {
       toast.error(ehPix ? 'Erro ao buscar recebimentos PIX' : 'Erro ao buscar transações')
@@ -180,7 +180,7 @@ export function PagamentosConciliacao({ alvo, pagamentos, dados, papel, podeForc
     setBuscouLivre(false)
     try {
       const [maquininha, banco] = await Promise.all([
-        buscarConciliacoesLivres(buscaLivre, buscandoPix ? 'pix' : 'cartao'),
+        buscarConciliacoesLivres(buscaLivre, buscandoPix ? 'pix' : 'cartao', alvo),
         buscandoPix ? buscarPixLivres(buscaLivre) : [],
       ])
       setLivres(maquininha)
