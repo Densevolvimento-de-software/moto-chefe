@@ -31,6 +31,8 @@ export function UploadRelatorio({ maquininhas: doGrupo, cnpjs, podeImportar }: {
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
+    // Com 2+ CNPJs a escolha começa em branco: avisa antes de subir o arquivo, que o servidor recusaria do mesmo jeito.
+    if (!maquininhaId) { toast.error('Escolha a maquininha.'); return }
     const file = fileRef.current?.files?.[0]
     if (!file) { toast.error('Selecione um arquivo CSV'); return }
 

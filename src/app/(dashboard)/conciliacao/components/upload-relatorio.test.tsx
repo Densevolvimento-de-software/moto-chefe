@@ -1,6 +1,6 @@
 // Envio do relatório de cartão na /conciliacao (#51): aparece só para quem gere a conciliação, a mesma regra com que
 // `importarRelatorio` recusa (importar-relatorio.db.test.ts). Escolhe a maquininha pelo id (#633): em grupo de 2 CNPJs
-// duas maquininhas da mesma operadora se distinguem pelo CNPJ. A action é a fronteira de fora.
+// duas maquininhas da mesma operadora se distinguem pelo CNPJ. A action e o aviso (sonner) são a fronteira de fora.
 import { test, after, afterEach, mock } from 'node:test'
 import assert from 'node:assert/strict'
 import { montarDom } from '@/test/montar-dom'
@@ -11,12 +11,17 @@ const { desmontar: desmontarDom } = montarDom()
 after(desmontarDom)
 
 const importar = mock.fn(async (_fd: FormData) => ({ ok: true as const, dados: { importadas: 0, conciliadas: 0, duplicadas: 0, semCodigo: 0, incompletas: 0 } }))
-const mocks = [mock.module('../actions', { namedExports: { importarRelatorioAction: (fd: FormData) => importar(fd) } })]
+const erros: string[] = []
+const mocks = [
+  mock.module('../actions', { namedExports: { importarRelatorioAction: (fd: FormData) => importar(fd) } }),
+  mock.module('sonner', { namedExports: { toast: { error: (m: string) => { erros.push(m) }, success: () => {} } } }),
+]
 after(() => { for (const m of mocks) m.restore() })
 
 const montados: (() => Promise<void>)[] = []
 afterEach(async () => {
   importar.mock.resetCalls()
+  erros.length = 0
   for (const d of montados.splice(0)) await d()
 })
 
@@ -101,6 +106,14 @@ test('o envio leva o id da maquininha escolhida, a segunda das duas Stone, e nã
   assert.equal(importar.mock.callCount(), 1)
   const enviado = importar.mock.calls[0].arguments[0]
   assert.deepEqual([enviado.get('maquininhaId'), enviado.get('operadora')], ['m-stone-bairro', null])
+})
+
+test('grupo de 2 CNPJs, arquivo escolhido e nenhuma maquininha: o Importar avisa "Escolha a maquininha." e não envia', async () => {
+  const t = await montar({ maquininhas: [STONE, { ...STONE, id: 'm-stone-bairro', cnpjGrupoId: 'c2' }], cnpjs: CNPJS })
+
+  await enviarArquivo(t)
+
+  assert.deepEqual([erros, importar.mock.callCount()], [['Escolha a maquininha.'], 0])
 })
 
 test('"Conciliação manual" cita o CNPJ de cada maquininha só em grupo de 2 CNPJs', async () => {
