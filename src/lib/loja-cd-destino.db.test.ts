@@ -71,6 +71,13 @@ async function motoComPedidoDeAprovacao(c: ContaComCd) {
   return moto
 }
 const motoFaturada = (c: ContaComCd) => novaMoto(c, c.lojaId, 'faturada')
+// Fica fora de motosQueNaoVaoParaOCd: pedir a transferência para uma loja comum já é recusado pela função do banco quando há pedido de venda pendente.
+async function motoComPedidoDeVenda(c: ContaComCd) {
+  const moto = await novaMoto(c, c.lojaId)
+  entrarComo(c, PERSONAS['vendedor'])
+  ok(await vendas.criarPedidoVendaAction(moto), 'criar pedido de venda')
+  return moto
+}
 
 async function motosQueNaoVaoParaOCd(c: ContaComCd) {
   return {
@@ -181,6 +188,17 @@ test('Editar moto trocando a loja para o CD: moto com reserva ativa, com pedido 
   }
   await estoque.editarMotoAction(livre, { lojaId: c.cdId! })
   assert.equal(await lojaDaMoto(livre), c.cdId)
+})
+
+test('Editar moto trocando a loja para o CD: moto com pedido de venda pendente recusa com a frase e fica na loja; para outra loja comum segue como sempre', async () => {
+  const c = await novaConta()
+  const outraLoja = await semearLoja(db, c.grupoId, nomeDeTeste(P, 'Outra', 'Loja'))
+  const moto = await motoComPedidoDeVenda(c)
+  entrarComo(c, PERSONAS['admin_socio'])
+  await assert.rejects(estoque.editarMotoAction(moto, { lojaId: c.cdId! }), { message: FRASE_CD_SO_MOTO })
+  assert.equal(await lojaDaMoto(moto), c.lojaId)
+  await estoque.editarMotoAction(moto, { lojaId: outraLoja })
+  assert.equal(await lojaDaMoto(moto), outraLoja)
 })
 
 // O Editar moto não aceita o status faturada (valor antigo do enum, fora dos editáveis): com a loja do CD no mesmo envio, o resultado

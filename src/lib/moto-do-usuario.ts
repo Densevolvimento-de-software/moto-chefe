@@ -1,6 +1,6 @@
 import { and, eq } from 'drizzle-orm'
 import { db } from '@/lib/db'
-import { aprovacoesVenda, motos, reservas } from '@/lib/db/schema'
+import { aprovacoesVenda, motos, pedidosVenda, reservas } from '@/lib/db/schema'
 import { lojaIdEhCd, podeAgirNaLoja, podeVenderMotoDaLoja } from '@/lib/acesso-registro'
 import { lojaNoEscopo } from '@/lib/conta'
 import { RecusaUsuario } from '@/lib/resultado-action'
@@ -68,18 +68,21 @@ export async function travarMotoNaoArquivada(
 
 /**
  * Recusa o destino CD (transferir, aceitar, Editar moto, Reatribuir loja) para a moto com reserva ativa, pedido de aprovação
- * pendente ou faturada: o CD não vende (ADR-0030) e a venda dela ficaria nele (D6 do #631). Destino que não é CD: nada muda.
- * Lê pelo id, sem Conta: quem chama já conferiu a moto (lojaDaMotoParaGravar) e o destino (destinoDeTransferenciaPermitido,
- * podeAbrirRegistroDaLoja, conferirVinculosDaConta), nessa ordem, para a frase não revelar o CD de outra Conta.
+ * pendente, pedido de venda pendente ou faturada: o CD não vende (ADR-0030) e a venda dela ficaria nele (D6 do #631). Destino que
+ * não é CD: nada muda. Lê pelo id, sem Conta: quem chama já conferiu a moto (lojaDaMotoParaGravar) e o destino
+ * (destinoDeTransferenciaPermitido, podeAbrirRegistroDaLoja, conferirVinculosDaConta), nessa ordem, para a frase não revelar o CD
+ * de outra Conta.
  */
 export async function exigirMotoPodeIrAoDestino(exec: Executor, motoId: string, lojaDestinoId: string): Promise<void> {
   if (!(await lojaIdEhCd(lojaDestinoId, exec))) return
   const [moto] = await exec.select({ status: motos.status }).from(motos).where(eq(motos.id, motoId)).limit(1)
   const [reserva] = await exec.select({ id: reservas.id }).from(reservas)
     .where(and(eq(reservas.motoId, motoId), eq(reservas.status, 'ativa'))).limit(1)
-  const [pedido] = await exec.select({ id: aprovacoesVenda.id }).from(aprovacoesVenda)
+  const [aprovacao] = await exec.select({ id: aprovacoesVenda.id }).from(aprovacoesVenda)
     .where(and(eq(aprovacoesVenda.motoId, motoId), eq(aprovacoesVenda.status, 'pendente'))).limit(1)
-  if (moto?.status === 'faturada' || reserva || pedido) throw new RecusaUsuario(FRASE_CD_SO_MOTO)
+  const [pedidoDeVenda] = await exec.select({ id: pedidosVenda.id }).from(pedidosVenda)
+    .where(and(eq(pedidosVenda.motoId, motoId), eq(pedidosVenda.status, 'pendente'))).limit(1)
+  if (moto?.status === 'faturada' || reserva || aprovacao || pedidoDeVenda) throw new RecusaUsuario(FRASE_CD_SO_MOTO)
 }
 
 /**
