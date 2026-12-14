@@ -46,6 +46,8 @@ export async function motoDoUsuario(
  * aprovação, transferência ou garantia chama isto dentro da transação, antes de gravar: a
  * conferência feita antes da transação não segura um arquivar que termine no meio. Quem precisa
  * fixar a loja conferida passa a autorização para revalidá-la antes da recusa de arquivamento.
+ * Sem ela, lê só pelo id: quem chama já conferiu a Conta (motoDoUsuario, lojaDaMotoParaGravar).
+ * Quem grava a loja que leu antes da transação usa travarMotoNaLoja.
  */
 export async function travarMotoNaoArquivada(
   tx: Tx,
@@ -63,6 +65,19 @@ export async function travarMotoNaoArquivada(
     throw new RecusaUsuario('Moto não encontrada')
   }
   if (moto.arquivadaEm) throw new RecusaUsuario(MOTO_ARQUIVADA)
+  return moto
+}
+
+/**
+ * Como travarMotoNaoArquivada, e com a linha já travada confere a loja que a ação leu antes da transação (motoDoUsuario): reservar,
+ * vender e pedir aprovação gravam essa loja, e um aceite de transferência que comita no intervalo deixa a moto em outra. O gatilho
+ * da 0260 só olha o loja_id gravado, então não pega a gravação na loja antiga com a moto já no CD. Loja do CD: a frase do CD; loja
+ * diferente da lida: "Moto não encontrada", a frase de moto fora do que a ação conferiu.
+ */
+export async function travarMotoNaLoja(tx: Tx, motoId: string, lojaIdLida: string) {
+  const moto = await travarMotoNaoArquivada(tx, motoId)
+  if (await lojaIdEhCd(moto.lojaId, tx)) throw new RecusaUsuario(FRASE_CD_SO_MOTO)
+  if (moto.lojaId !== lojaIdLida) throw new RecusaUsuario('Moto não encontrada')
   return moto
 }
 

@@ -6,6 +6,8 @@ import { after, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
+import { ate, sessaoQueSegura, type SessaoDeCorrida } from '@/test/corrida'
+import { nomeDeTeste, semearLoja } from '@/test/semear-conta'
 import { PERSONAS, reservaDe, semearContaComCd, semearMotoDisponivel, sessaoDaPersona, vendaDe, type ContaComCd, type Persona } from '@/test/semear-loja-cd'
 import { FRASE_CD_SO_MOTO } from '@/lib/loja-cd'
 
@@ -179,4 +181,73 @@ test('"Criar pedido" não lista a moto do CD, mesmo com o CD entre as lojas pedi
   await novaMoto(c, c.cdId!)
   const { listarMotosParaPedido } = await import('@/lib/queries/vendas')
   assert.deepEqual((await listarMotosParaPedido([c.lojaId, c.cdId!])).map(m => m.id), [daLoja])
+})
+
+// Corrida com a ordem fixada pela fila da linha da moto: `segurar` roda numa sessão à parte, sem comitar, e a gravação (como o
+// vendedor) começa depois. Ela lê a moto na loja de origem, espera a linha, que reservar, vender e pedir aprovação travam antes de
+// gravar, e só quando a sessão comita vê o que ela fez. Quem grava a loja lida antes da trava grava na loja antiga uma moto que
+// já saiu dela (o gatilho da 0260 só olha o loja_id que se grava).
+type Resposta = { ok: boolean; erro?: string }
+const gravarComAMotoSegurada = async (
+  c: ContaComCd,
+  segurar: (segura: SessaoDeCorrida, motoId: string) => Promise<unknown>,
+  gravar: (c: ContaComCd, motoId: string) => Promise<Resposta>,
+) => {
+  const moto = await novaMoto(c, c.lojaId)
+  const segura = await sessaoQueSegura(url)
+  try {
+    await segurar(segura, moto)
+    entrarComo(c, PERSONAS['vendedor'])
+    const gravacao = gravar(c, moto)
+    await ate(async () => (await segura.esperandoPor([segura.pid])).length === 1, 'a gravação esperando a linha da moto')
+    await segura.soltar()
+    return { moto, resposta: await gravacao }
+  } finally {
+    await segura.fim()
+  }
+}
+
+// O aceite da transferência para `destinoId` ainda sem commit: a função do banco que o app chama trava a transferência e a moto e muda a loja dela.
+const aceiteSemCommit = (c: ContaComCd, destinoId: string) => async (segura: SessaoDeCorrida, motoId: string) => {
+  const socio = PERSONAS['admin_socio']
+  entrarComo(c, socio)
+  assert.deepEqual(await transferencias.solicitarTransferenciaAction(motoId, destinoId), { ok: true, dados: undefined })
+  const [{ id: transferenciaId }] = await execRows(sql`select id from transferencias where moto_id = ${motoId}`)
+  await segura.travar('select aceitar_transferencia($1::uuid, $2::uuid)', [transferenciaId, c.usuarioIds[socio.chave]])
+}
+
+const GRAVADORES: Record<string, (c: ContaComCd, motoId: string) => Promise<Resposta>> = {
+  'reservar': (_c, motoId) => vendas.registrarReservaAction(reservaDe(motoId)),
+  'vender': (c, motoId) => vendas.registrarVendaCompletaAction(vendaDe(c, motoId)),
+  'pedir aprovação': (c, motoId) => vendas.solicitarAprovacaoVendaAction(vendaDe(c, motoId, 'transferencia'), '', 'pagamento_sensivel'),
+}
+const lojaDaMoto = async (motoId: string) => (await execRows(sql`select loja_id from motos where id = ${motoId}`))[0].loja_id as string
+
+for (const [rotulo, gravar] of Object.entries(GRAVADORES)) {
+  test(`${rotulo} enquanto o aceite da transferência para o CD ainda não comitou: espera a linha, vê a moto no CD e recusa com a frase do CD; nada é gravado`, async () => {
+    const c = await novaConta()
+    const { moto, resposta } = await gravarComAMotoSegurada(c, aceiteSemCommit(c, c.cdId!), gravar)
+    assert.deepEqual(resposta, { ok: false, erro: FRASE_CD_SO_MOTO })
+    assert.deepEqual(await gravadoDaMoto(moto), NADA_GRAVADO)
+    assert.equal(await lojaDaMoto(moto), c.cdId)
+  })
+
+  test(`${rotulo} enquanto o aceite da transferência para outra loja comum ainda não comitou: espera a linha, vê a moto na outra loja e recusa; nada é gravado na loja antiga`, async () => {
+    const c = await novaConta()
+    const outraLoja = await semearLoja(db, c.grupoId, nomeDeTeste('CD631V', 'Outra', 'Loja'))
+    const { moto, resposta } = await gravarComAMotoSegurada(c, aceiteSemCommit(c, outraLoja), gravar)
+    assert.deepEqual(resposta, { ok: false, erro: 'Moto não encontrada' })
+    assert.deepEqual(await gravadoDaMoto(moto), NADA_GRAVADO)
+    assert.equal(await lojaDaMoto(moto), outraLoja)
+  })
+}
+
+// Guarda: esperar a linha não basta para recusar. Se a sessão que a segura só muda a cor e a moto segue na loja, a reserva grava nela.
+test('reservar com outra sessão segurando a moto e comitando só a cor: espera a linha e reserva na loja, como sempre', async () => {
+  const c = await novaConta()
+  const { moto, resposta } = await gravarComAMotoSegurada(
+    c, (segura, motoId) => segura.travar(`update motos set cor = 'AZUL' where id = $1`, [motoId]), GRAVADORES['reservar'])
+  assert.equal(resposta.ok, true, resposta.erro ?? '')
+  assert.equal((await gravadoDaMoto(moto)).reservas, 1)
+  assert.equal(await lojaDaMoto(moto), c.lojaId)
 })
