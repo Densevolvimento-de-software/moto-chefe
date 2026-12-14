@@ -137,6 +137,10 @@ export function BotaoDesvincular({ conciliacaoId, rotulo, tamanho, onForcada }: 
 // #307 (protótipo P7, variante C): textos da linha de saldo MP.
 const AVISO_SALDO = 'O saldo do Mercado Pago só liga a venda com PIX. Venda com o mesmo valor não é ligada sozinha.'
 const VAZIO_SALDO = 'Nenhuma venda com PIX para este valor e data. A linha de saldo segue pendente até ter uma venda com PIX.'
+const VAZIO_PIX = 'Nenhuma venda com PIX no valor exato encontrada.'
+const VAZIO_CARTAO = 'Nenhuma venda com cartão no valor exato encontrada.'
+// Só em grupo de 2 CNPJs (#633): a frase diz que a busca foi dentro do CNPJ da linha.
+const VAZIO_CARTAO_DO_CNPJ = 'Nenhuma venda desse CNPJ com cartão no valor exato encontrada.'
 
 export function VincularVendaButton({ conciliacaoId, dataRef, valorRef, vendaVinculada, tipoVinculado, tipoLinha, cnpj, tamanho }: Props) {
   const tiposDaLinha = tiposDePagamentoDaLinha(tipoLinha)
@@ -314,7 +318,7 @@ export function VincularVendaButton({ conciliacaoId, dataRef, valorRef, vendaVin
 
             {!carregando && vendas.length === 0 && (
               <p className="text-sm text-muted-foreground py-2">
-                {linhaSaldo ? VAZIO_SALDO : linhaPix ? 'Nenhuma venda com PIX no valor exato encontrada.' : cnpj ? 'Nenhuma venda desse CNPJ com cartão no valor exato encontrada.' : 'Nenhuma venda com cartão no valor exato encontrada.'}
+                {linhaSaldo ? VAZIO_SALDO : linhaPix ? VAZIO_PIX : cnpj ? VAZIO_CARTAO_DO_CNPJ : VAZIO_CARTAO}
               </p>
             )}
 
