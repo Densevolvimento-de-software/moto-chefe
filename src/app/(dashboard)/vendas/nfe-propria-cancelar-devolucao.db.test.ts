@@ -57,9 +57,10 @@ async function notaComDevolucoes(
   payload: unknown = {},
 ) {
   const { cifrar } = await import('@/lib/cripto')
-  await db.execute(sql`insert into notagateway_config (grupo_id, token, empresa_id, ambiente)
-    values (${conta.grupoId}, ${cifrar('credencial-sintetica')}, ${`empresa-706-${conta.suffix}`}, ${ambiente})
-    on conflict (grupo_id) do nothing`)
+  const cnpjGrupoId = await cnpjIdDoGrupo(db, conta.grupoId)
+  await db.execute(sql`insert into notagateway_config (grupo_id, cnpj_grupo_id, token, empresa_id, ambiente)
+    values (${conta.grupoId}, ${cnpjGrupoId}, ${cifrar('credencial-sintetica')}, ${`empresa-706-${conta.suffix}`}, ${ambiente})
+    on conflict (cnpj_grupo_id) do nothing`)
   const sufixo = randomUUID()
   const modeloId = await insertId(sql`insert into modelos (marca, modelo, categoria, potencia_w, motor, velocidade_max) values ('Teste', ${sufixo}, 'ciclomotor', '1000W', 'Brushless', '45') returning id`)
   const motoId = await insertId(sql`insert into motos (chassi, modelo_id, loja_id, cor, nota_fiscal_entrada, status)
@@ -555,7 +556,7 @@ test('DELETE aceito e a consulta cai na rede: a tela recebe o pedido enviado, a 
   assert.ok(erros.some(args => args.includes('fetch failed')), 'a causa da queda vai ao log')
 })
 
-// Grupo com 2 CNPJs e a NF no 2º (B). A config do grupo segue sendo só uma (PK por grupo até o PR15): a que existe é a do 1º (A).
+// Preserva a credencial de A para que cada cenário decida se B também terá credencial.
 async function notaNoSegundoCnpj(conta: Awaited<ReturnType<typeof contaComOperador>>, notaId: string): Promise<string> {
   const cnpjB = await semearSegundoCnpj(db, conta.grupoId)
   await db.execute(sql`update notas_fiscais_saida set cnpj_grupo_id = ${cnpjB} where id = ${notaId}`)
