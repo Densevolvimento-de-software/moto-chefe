@@ -120,7 +120,7 @@ for (const raiz of ['outra', 'mesma'] as const) {
     const cnpjB = raiz === 'mesma' ? `${raizDoA}000276` : cnpjDeTeste()
     const base = await semearContaBase(db, { prefixo: 'RAD819', nome: `dois-${raiz}-${runId}-${++sequence}`, cnpj: `${raizDoA}000195` })
     const idB = await idDoInsert(db, sql`insert into cnpjs_grupo (grupo_id, cnpj) values (${base.grupoId}, ${cnpjB}) returning id`)
-    await save(base.grupoId, idB, createTestPfx(cnpjB), 'senha-a1', 'MG')
+    assert.equal((await save(base.grupoId, idB, createTestPfx(cnpjB), 'senha-a1', 'MG')).ok, true)
     requests.length = 0
     const result = await sync({ id: base.grupoId, nome: base.nome })
     assert.equal(result.status, 'sem_certificado')
