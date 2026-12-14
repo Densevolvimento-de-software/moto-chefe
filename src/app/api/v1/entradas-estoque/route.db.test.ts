@@ -273,7 +273,8 @@ test('a GET inclui só veículos físicos da marca e de lojas elegíveis e prese
   const excluded = await Promise.all([
     seedMotorcycle('VENDIDA', { status: 'vendida' }), seedMotorcycle('TRANSPORTE', { status: 'em_transporte' }),
     seedMotorcycle('GARANTIA', { status: 'em_garantia' }), seedMotorcycle('EXTERNA', { somenteGarantia: true }),
-    seedMotorcycle('ARQUIVADA', { arquivadaEm: new Date() }), seedMotorcycle('OUTRAMARCA', { modeloId: otherModelId }),
+    seedMotorcycle('ARQUIVADA', { arquivadaEm: new Date(), arquivadaPor: administrator, motivoArquivo: 'Retirada do estoque' }),
+    seedMotorcycle('OUTRAMARCA', { modeloId: otherModelId }),
     seedMotorcycle('LOJAFORA', { lojaId: unmarked }), seedMotorcycle('GRUPOINATIVO', { lojaId: inactive }),
     seedMotorcycle('CONTASEMLOJAMARCADA', { lojaId: otherAccount }),
   ])
