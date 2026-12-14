@@ -1,0 +1,274 @@
+// Teste de banco: a lista de CNPJs de Notas fiscais (#628, PR20). Postgres descartável, como grupo-emissor.db.test.ts.
+import { after, before, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { sql } from 'drizzle-orm'
+import { cnpjDeTeste, cnpjDoId, cnpjIdDoGrupo, nomeDeTeste, semearContaVazia, semearGrupo, semearLoja, semearSegundoCnpj } from '@/test/semear-conta'
+
+const url = process.env.TEST_DATABASE_URL
+if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
+if (!['localhost', '127.0.0.1'].includes(new URL(url).hostname)) {
+  throw new Error('TEST_DATABASE_URL precisa ser loopback (Postgres descartável)')
+}
+process.env.DATABASE_URL = url
+
+type Db = typeof import('@/lib/db')
+type Tx = Parameters<Parameters<Db['db']['transaction']>[0]>[0]
+type Usuario = Parameters<typeof import('@/lib/notagateway/notas-fiscais-tela').linhasPorCnpj>[0]
+let db: Db['db']
+let tela: typeof import('@/lib/notagateway/notas-fiscais-tela')
+let emissor: typeof import('@/lib/notagateway/grupo-emissor')
+
+before(async () => {
+  ;({ db } = await import('@/lib/db'))
+  tela = await import('@/lib/notagateway/notas-fiscais-tela')
+  emissor = await import('@/lib/notagateway/grupo-emissor')
+})
+
+after(async () => {
+  await (globalThis as { __pgPool?: { end(): Promise<void> } }).__pgPool?.end()
+})
+
+class Desfazer extends Error {}
+
+async function emTransacaoDesfeita(fn: (tx: Tx) => Promise<void>) {
+  await assert.rejects(db.transaction(async tx => { await fn(tx); throw new Desfazer() }), Desfazer)
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const linhas = async (tx: Tx, q: ReturnType<typeof sql>) => ((await tx.execute(q)) as unknown as { rows: any[] }).rows
+
+const SEMENTE = { prefixo: 'LC628' }
+
+/** Grupo com 1 CNPJ (o do cadastro) e a loja dele. */
+async function grupoDeUmCnpj(tx: Tx, contaId: string, nome: string) {
+  const g = await semearGrupo(tx, contaId, { ...SEMENTE, nome, cnpj: cnpjDeTeste() })
+  return { ...g, cnpjId: await cnpjIdDoGrupo(tx, g.grupoId) }
+}
+
+/** Grupo com 2 CNPJs, cada um com a sua loja. O id do 1º sai antes de semear o 2º, e não há `update` em `grupos` depois. */
+async function grupoComDoisCnpjs(tx: Tx, contaId: string, nome: string) {
+  const g = await grupoDeUmCnpj(tx, contaId, nome)
+  const cnpj2 = await semearSegundoCnpj(tx, g.grupoId)
+  const loja2 = await semearLoja(tx, g.grupoId, nomeDeTeste(SEMENTE.prefixo, nome, 'Loja 2'), cnpj2)
+  return { grupoId: g.grupoId, loja1: g.lojaId, loja2, cnpj1: g.cnpjId, cnpj2 }
+}
+
+async function a1(tx: Tx, grupoId: string, cnpjId: string, valido = true) {
+  await linhas(tx, sql`insert into certificados_digitais (grupo_id, cnpj_grupo_id, arquivo, senha, cnpj, titular, uf, valido_ate)
+    values (${grupoId}, ${cnpjId}, 'x', 'x', '0', 'T', 'MG', ${valido ? sql`now() + interval '30 days'` : sql`now() - interval '1 day'`})`)
+}
+
+async function config(tx: Tx, grupoId: string, cnpjId: string, o: { ambiente?: string; logoEnviadaEm?: string | null; empresa?: string } = {}) {
+  await linhas(tx, sql`insert into notagateway_config (grupo_id, cnpj_grupo_id, token, empresa_id, ambiente, logo_enviada_em)
+    values (${grupoId}, ${cnpjId}, 'x', ${o.empresa ?? 'e'}, ${o.ambiente ?? 'Homologacao'}, ${o.logoEnviadaEm ?? null})`)
+}
+
+async function regra(tx: Tx, grupoId: string, cnpjId: string) {
+  await linhas(tx, sql`insert into regras_fiscais_saida (grupo_id, cnpj_grupo_id, natureza_operacao, cfop_interno, cst_icms_interno,
+    cfop_interestadual, cst_icms_interestadual, cst_pis, cst_cofins)
+    values (${grupoId}, ${cnpjId}, 'Venda', '5102', '00', '6102', '00', '49', '49')`)
+}
+
+/** A1 válido, empresa na Nota Gateway e regra fiscal: o CNPJ fica pronto para emitir. */
+async function deixarPronto(tx: Tx, grupoId: string, cnpjId: string, ambiente = 'Homologacao') {
+  await a1(tx, grupoId, cnpjId)
+  await config(tx, grupoId, cnpjId, { ambiente })
+  await regra(tx, grupoId, cnpjId)
+}
+
+const socio = (contaId: string, lojaId: string | null, gruposAcesso: string[] = []): Usuario => ({ papel: 'admin_socio', lojaId, contaId, gruposAcesso })
+const adminGeral: Usuario = { papel: 'admin_geral', lojaId: null, contaId: null, gruposAcesso: [] }
+
+const TRES_FALTAS = () => [emissor.SEM_CERTIFICADO_A1, emissor.SEM_EMPRESA_NOTA_GATEWAY, emissor.SEM_REGRA_FISCAL]
+
+test('grupo com 2 CNPJs: uma linha por CNPJ, em ordem de número, e o A pronto não torna o B pronto', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const contaId = await semearContaVazia(tx, { ...SEMENTE, nome: 'L1' })
+    const g = await grupoComDoisCnpjs(tx, contaId, 'L1')
+    await deixarPronto(tx, g.grupoId, g.cnpj1)
+    const res = await tela.linhasPorCnpj(socio(contaId, g.loja1), tx)
+    assert.equal(res.length, 1)
+    assert.equal(res[0].grupoId, g.grupoId)
+    assert.equal(res[0].cnpjs.length, 2)
+    const a = res[0].cnpjs.find(c => c.cnpjGrupoId === g.cnpj1)!
+    const b = res[0].cnpjs.find(c => c.cnpjGrupoId === g.cnpj2)!
+    assert.deepEqual(a.faltas, [])
+    assert.deepEqual([a.a1?.valido, a.ng, a.regra], [true, { ambiente: 'Homologacao' }, true])
+    assert.deepEqual(b.faltas, TRES_FALTAS())
+    assert.deepEqual([b.a1, b.ng, b.regra, b.logoEnviadaEm], [null, null, false, null], 'o B não tem A1, empresa, regra nem logo')
+    assert.deepEqual(res[0].cnpjs.map(c => c.cnpj), res[0].cnpjs.map(c => c.cnpj).sort())
+  })
+})
+
+test('cada CNPJ mostra o ambiente e a data da logo do seu próprio cadastro na Nota Gateway', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const contaId = await semearContaVazia(tx, { ...SEMENTE, nome: 'L2' })
+    const g = await grupoComDoisCnpjs(tx, contaId, 'L2')
+    await config(tx, g.grupoId, g.cnpj1, { ambiente: 'Producao', logoEnviadaEm: '2026-12-02T15:00:00Z' })
+    await config(tx, g.grupoId, g.cnpj2, { ambiente: 'Homologacao', logoEnviadaEm: '2026-12-04T15:00:00Z' })
+    const [grupo] = await tela.linhasPorCnpj(socio(contaId, g.loja1), tx)
+    assert.equal(grupo.cnpjs.length, 2)
+    const a = grupo.cnpjs.find(c => c.cnpjGrupoId === g.cnpj1)!
+    const b = grupo.cnpjs.find(c => c.cnpjGrupoId === g.cnpj2)!
+    assert.deepEqual([a.ng, b.ng], [{ ambiente: 'Producao' }, { ambiente: 'Homologacao' }])
+    assert.deepEqual([a.logoEnviadaEm, b.logoEnviadaEm], ['2026-12-02T15:00:00.000Z', '2026-12-04T15:00:00.000Z'])
+  })
+})
+
+test('grupo com 1 CNPJ: uma linha com o cadastro, as lojas e o estado do único CNPJ', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const contaId = await semearContaVazia(tx, { ...SEMENTE, nome: 'L3' })
+    const g = await grupoDeUmCnpj(tx, contaId, 'L3')
+    await linhas(tx, sql`update cnpjs_grupo set razao_social = 'Razão L3' where id = ${g.cnpjId}`)
+    await deixarPronto(tx, g.grupoId, g.cnpjId, 'Producao')
+    const res = await tela.linhasPorCnpj(socio(contaId, g.lojaId), tx)
+    assert.equal(res.length, 1)
+    assert.equal(res[0].grupoNome, nomeDeTeste(SEMENTE.prefixo, 'L3'))
+    assert.equal(res[0].contaNome, nomeDeTeste(SEMENTE.prefixo, 'L3'))
+    assert.equal(res[0].cnpjs.length, 1)
+    const [c] = res[0].cnpjs
+    assert.equal(c.cnpjGrupoId, g.cnpjId)
+    assert.equal(c.cnpj, await cnpjDoId(tx, g.cnpjId))
+    assert.equal(c.razaoSocial, 'Razão L3')
+    assert.deepEqual(c.lojas, [nomeDeTeste(SEMENTE.prefixo, 'L3', 'Loja')])
+    assert.equal(c.a1?.valido, true)
+    assert.match(c.a1!.validoAte, /^\d{4}-\d{2}-\d{2}$/)
+    assert.deepEqual(c.ng, { ambiente: 'Producao' })
+    assert.equal(c.regra, true)
+    assert.equal(c.logoEnviadaEm, null)
+    assert.deepEqual(c.faltas, [])
+  })
+})
+
+test('o A1 do grupo é do CNPJ A: a linha do B não mostra A1 nenhum e acusa a falta, mesmo com config e regra do B', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const contaId = await semearContaVazia(tx, { ...SEMENTE, nome: 'L4' })
+    const g = await grupoComDoisCnpjs(tx, contaId, 'L4')
+    await a1(tx, g.grupoId, g.cnpj1)
+    await config(tx, g.grupoId, g.cnpj2)
+    await regra(tx, g.grupoId, g.cnpj2)
+    const [grupo] = await tela.linhasPorCnpj(socio(contaId, g.loja1), tx)
+    assert.equal(grupo.cnpjs.length, 2)
+    const a = grupo.cnpjs.find(c => c.cnpjGrupoId === g.cnpj1)!
+    const b = grupo.cnpjs.find(c => c.cnpjGrupoId === g.cnpj2)!
+    assert.equal(a.a1?.valido, true)
+    assert.equal(b.a1, null)
+    assert.deepEqual(b.faltas, [emissor.SEM_CERTIFICADO_A1])
+    assert.deepEqual(a.faltas, [emissor.SEM_EMPRESA_NOTA_GATEWAY, emissor.SEM_REGRA_FISCAL])
+  })
+})
+
+test('isolamento: o sócio da Conta A não vê grupo, CNPJ nem Rede da Conta B, nem com o grupo de B no grupos_acesso; o admin_geral vê as duas', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await semearContaVazia(tx, { ...SEMENTE, nome: 'L5A' })
+    const b = await semearContaVazia(tx, { ...SEMENTE, nome: 'L5B' })
+    const a1g = await grupoDeUmCnpj(tx, a, 'L5A1')
+    const a2g = await grupoDeUmCnpj(tx, a, 'L5A2')
+    const b1g = await grupoDeUmCnpj(tx, b, 'L5B1')
+    await deixarPronto(tx, b1g.grupoId, b1g.cnpjId)
+    const doSocio = await tela.linhasPorCnpj(socio(a, a1g.lojaId, [a2g.grupoId, b1g.grupoId]), tx)
+    assert.deepEqual(doSocio.map(g => g.grupoId).sort(), [a1g.grupoId, a2g.grupoId].sort())
+    assert.ok(!JSON.stringify(doSocio).includes('L5B'), 'nada de B (nome da Rede, do grupo ou do CNPJ) na lista de A')
+    const nossos = [a1g.grupoId, a2g.grupoId, b1g.grupoId]
+    const doAdmin = (await tela.linhasPorCnpj(adminGeral, tx)).filter(g => nossos.includes(g.grupoId))
+    assert.deepEqual(doAdmin.map(g => g.grupoId).sort(), [...nossos].sort())
+    assert.equal(doAdmin.find(g => g.grupoId === b1g.grupoId)!.cnpjs[0].cnpjGrupoId, b1g.cnpjId)
+  })
+})
+
+test('isolamento na consulta: grupo de outra Conta no pedido não volta; sem Conta no escopo (admin_geral) volta', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await semearContaVazia(tx, { ...SEMENTE, nome: 'L5CA' })
+    const b = await semearContaVazia(tx, { ...SEMENTE, nome: 'L5CB' })
+    const ga = await grupoDeUmCnpj(tx, a, 'L5CA1')
+    const gb = await grupoDeUmCnpj(tx, b, 'L5CB1')
+    await deixarPronto(tx, gb.grupoId, gb.cnpjId)
+    const daContaA = await tela.linhasDosGrupos([ga.grupoId, gb.grupoId], a, tx)
+    assert.deepEqual(daContaA.map(g => g.grupoId), [ga.grupoId])
+    assert.ok(!JSON.stringify(daContaA).includes('L5CB'), 'nem o nome do grupo, nem o da Rede, nem o CNPJ de B')
+    const semConta = await tela.linhasDosGrupos([ga.grupoId, gb.grupoId], null, tx)
+    assert.deepEqual(semConta.map(g => g.grupoId).sort(), [ga.grupoId, gb.grupoId].sort())
+  })
+})
+
+test('quem não é admin_geral nem sócio recebe lista vazia, mesmo com grupo na loja e no grupos_acesso; sócio sem Conta também', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const contaId = await semearContaVazia(tx, { ...SEMENTE, nome: 'L6' })
+    const g = await grupoDeUmCnpj(tx, contaId, 'L6')
+    await deixarPronto(tx, g.grupoId, g.cnpjId)
+    for (const papel of ['aux_adm', 'vendedor', 'mecanico', 'motorista']) {
+      assert.deepEqual(await tela.linhasPorCnpj({ papel, lojaId: g.lojaId, contaId, gruposAcesso: [g.grupoId] }, tx), [], papel)
+    }
+    assert.deepEqual(await tela.linhasPorCnpj({ papel: 'admin_socio', lojaId: g.lojaId, contaId: null, gruposAcesso: [g.grupoId] }, tx), [])
+    assert.equal((await tela.linhasPorCnpj(socio(contaId, g.lojaId), tx)).length, 1, 'o sócio da mesma Conta vê')
+  })
+})
+
+test('as faltas de cada linha são as da emissão (faltasParaEmitir), CNPJ a CNPJ', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const contaId = await semearContaVazia(tx, { ...SEMENTE, nome: 'L7' })
+    const dois = await grupoComDoisCnpjs(tx, contaId, 'L7a')
+    await deixarPronto(tx, dois.grupoId, dois.cnpj1)
+    const um = await grupoDeUmCnpj(tx, contaId, 'L7b')
+    await a1(tx, um.grupoId, um.cnpjId, false)
+    await config(tx, um.grupoId, um.cnpjId)
+    const res = await tela.linhasPorCnpj(socio(contaId, dois.loja1, [um.grupoId]), tx)
+    const todas = res.flatMap(g => g.cnpjs.map(c => ({ grupoId: g.grupoId, c })))
+    assert.deepEqual(todas.map(x => x.c.faltas.length).sort(), [0, 2, 3], 'pronto, A1 vencido e sem regra, e sem nada')
+    for (const { grupoId, c } of todas) {
+      assert.deepEqual(c.faltas, await emissor.faltasParaEmitir(grupoId, c.cnpjGrupoId, tx), c.cnpjGrupoId)
+    }
+  })
+})
+
+test('grupo sem CNPJ ativo aparece sem linhas; o CNPJ inativo de um grupo com 2 não aparece', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const contaId = await semearContaVazia(tx, { ...SEMENTE, nome: 'L8' })
+    const semAtivo = await grupoDeUmCnpj(tx, contaId, 'L8a')
+    await linhas(tx, sql`update cnpjs_grupo set ativo = false where id = ${semAtivo.cnpjId}`)
+    const dois = await grupoComDoisCnpjs(tx, contaId, 'L8b')
+    await linhas(tx, sql`update cnpjs_grupo set ativo = false where id = ${dois.cnpj2}`)
+    const res = await tela.linhasPorCnpj(socio(contaId, semAtivo.lojaId, [dois.grupoId]), tx)
+    assert.equal(res.length, 2)
+    assert.deepEqual(res.find(g => g.grupoId === semAtivo.grupoId)!.cnpjs, [])
+    assert.deepEqual(res.find(g => g.grupoId === dois.grupoId)!.cnpjs.map(c => c.cnpjGrupoId), [dois.cnpj1])
+  })
+})
+
+test('lojas do CNPJ: só as ativas, por nome; CNPJ sem loja volta com lista vazia', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const contaId = await semearContaVazia(tx, { ...SEMENTE, nome: 'L9' })
+    const g = await grupoDeUmCnpj(tx, contaId, 'L9')
+    const cnpjSemLoja = await semearSegundoCnpj(tx, g.grupoId)
+    await semearLoja(tx, g.grupoId, nomeDeTeste(SEMENTE.prefixo, 'L9', 'Loja Z'), g.cnpjId)
+    const inativa = await semearLoja(tx, g.grupoId, nomeDeTeste(SEMENTE.prefixo, 'L9', 'Loja Inativa'), g.cnpjId)
+    await linhas(tx, sql`update lojas set ativa = false where id = ${inativa}`)
+    const [grupo] = await tela.linhasPorCnpj(socio(contaId, g.lojaId), tx)
+    assert.equal(grupo.cnpjs.length, 2)
+    assert.deepEqual(grupo.cnpjs.find(c => c.cnpjGrupoId === g.cnpjId)!.lojas, [nomeDeTeste(SEMENTE.prefixo, 'L9', 'Loja'), nomeDeTeste(SEMENTE.prefixo, 'L9', 'Loja Z')])
+    assert.deepEqual(grupo.cnpjs.find(c => c.cnpjGrupoId === cnpjSemLoja)!.lojas, [])
+  })
+})
+
+test('o número de consultas não cresce com os grupos e os CNPJs (sem N+1)', async () => {
+  await emTransacaoDesfeita(async tx => {
+    let consultas = 0
+    const contada = new Proxy(tx, {
+      get(alvo, nome, receptor) {
+        const valor = Reflect.get(alvo, nome, receptor)
+        if (nome !== 'select' && nome !== 'execute') return valor
+        consultas++
+        return (valor as (...a: unknown[]) => unknown).bind(alvo)
+      },
+    })
+    const contaId = await semearContaVazia(tx, { ...SEMENTE, nome: 'L10' })
+    const pequeno = await grupoDeUmCnpj(tx, contaId, 'L10a')
+    await tela.linhasPorCnpj(socio(contaId, pequeno.lojaId), contada)
+    const dasConsultasDeUm = consultas
+    const outros = [await grupoComDoisCnpjs(tx, contaId, 'L10b'), await grupoComDoisCnpjs(tx, contaId, 'L10c'), await grupoComDoisCnpjs(tx, contaId, 'L10d')]
+    consultas = 0
+    const res = await tela.linhasPorCnpj(socio(contaId, pequeno.lojaId, outros.map(o => o.grupoId)), contada)
+    assert.equal(res.flatMap(g => g.cnpjs).length, 7, '1 CNPJ do primeiro grupo e 2 de cada um dos outros 3')
+    assert.equal(consultas, dasConsultasDeUm)
+  })
+})
