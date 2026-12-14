@@ -6,11 +6,9 @@ import { ADMINS } from '@/lib/navegacao'
 import { ambienteDaNg } from './ambiente'
 import { estadosDosCnpjsParaEmitir, faltasDe } from './grupo-emissor'
 
-/**
- * Lista de CNPJs de /admin/notas-fiscais (#628): uma linha por CNPJ ativo dos grupos que o usuário vê, com o que a
- * tela mostra de cada um. Sem `empresaId`, token nem titular do A1: só se existem. O selo "pronto" sai das mesmas
- * faltas que a emissão confere (`faltasDe`), nunca de uma regra repetida na tela.
- */
+// Lista de CNPJs de /admin/notas-fiscais (#628): uma linha por CNPJ ativo dos grupos que o usuário vê. Sem `empresaId`,
+// token nem titular do A1: a tela só sabe se existem. O selo "pronto" sai das mesmas faltas que a emissão confere
+// (`faltasDe`), nunca de uma regra repetida na tela.
 
 type Executor = Pick<typeof db, 'select' | 'execute'>
 
