@@ -141,6 +141,14 @@ test('o painel aberto acompanha a lista que o servidor manda de novo, e fecha se
   assert.equal(painel(), null)
 })
 
+test('CNPJ sem razão social mostra só o número, na linha e no título do painel', async () => {
+  const semRazao = linha({ cnpjGrupoId: 'c9', cnpj: '44444444000144', razaoSocial: '  ', lojas: ['Praça'], faltas: [SEM_REGRA_FISCAL] })
+  const t = await montar([{ grupoId: 'g9', grupoNome: 'Grupo Sem Razão', contaNome: 'Rede Exemplo', cnpjs: [semRazao] }])
+  assert.equal(celulas('44.444.444/0001-44')[0], '44.444.444/0001-44Lojas: Praça')
+  await t.act(async () => { clicar(botaoDaTabela('44.444.444/0001-44')); await esperar(50) })
+  assert.equal(titulo(), '44.444.444/0001-44')
+})
+
 test('sem grupo nenhum, a lista não desenha nada', async () => {
   await montar([])
   assert.equal(textoDaTela(), '')
