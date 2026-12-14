@@ -217,8 +217,7 @@ for (const raiz of ['outra', 'mesma'] as const) {
   })
 }
 
-// O Radar consulta o CNPJ da linha de cnpjs_grupo (ADR-0026: a linha é a verdade), não o do cadastro (`grupos.cnpj`). Antes (#818)
-// consultava o do cadastro, e o A1 da linha era recusado como incompatível (`erro`, sem pedido à SEFAZ).
+// O Radar consulta o CNPJ da linha de cnpjs_grupo (ADR-0026: a linha é a verdade), não o do cadastro (`grupos.cnpj`).
 test('Radar em grupo de 1 CNPJ cujo cadastro difere da linha de cnpjs_grupo: consulta o CNPJ da linha com o A1 dela', async () => {
   const cnpjDaLinha = cnpjDeTeste()
   const base = await semearContaBase(db, { prefixo: 'RAD819', nome: `cadastro-${runId}-${++sequence}`, cnpj: cnpjDeTeste() })
