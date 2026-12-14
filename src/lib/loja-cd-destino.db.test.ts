@@ -81,6 +81,7 @@ async function motosQueNaoVaoParaOCd(c: ContaComCd) {
 }
 
 const lojaDaMoto = async (motoId: string) => (await execRows(sql`select loja_id from motos where id = ${motoId}`))[0].loja_id as string
+const statusDaMoto = async (motoId: string) => (await execRows(sql`select status from motos where id = ${motoId}`))[0].status as string
 const transferenciasDaMoto = async (motoId: string) => (await execRows(sql`select status from transferencias where moto_id = ${motoId}`)).map(t => t.status as string)
 
 test('pedir a transferência para o CD: moto com reserva ativa, com pedido de aprovação pendente ou faturada recusa com a frase e não grava; a livre vai', async () => {
@@ -180,6 +181,17 @@ test('Editar moto trocando a loja para o CD: moto com reserva ativa, com pedido 
   }
   await estoque.editarMotoAction(livre, { lojaId: c.cdId! })
   assert.equal(await lojaDaMoto(livre), c.cdId)
+})
+
+// O Editar moto não aceita o status faturada (valor antigo do enum, fora dos editáveis): com a loja do CD no mesmo envio, o resultado
+// é a recusa do status e nada grava. Se faturada virar editável, a regra do CD precisa olhar o status que a edição grava.
+test('Editar moto com o status faturada e a loja do CD no mesmo envio recusa o status e não grava nada', async () => {
+  const c = await novaConta()
+  const moto = await novaMoto(c, c.lojaId)
+  entrarComo(c, PERSONAS['admin_socio'])
+  await assert.rejects(estoque.editarMotoAction(moto, { status: 'faturada', lojaId: c.cdId! }), { message: 'Status inválido' })
+  assert.equal(await lojaDaMoto(moto), c.lojaId)
+  assert.equal(await statusDaMoto(moto), 'montada')
 })
 
 test('Editar moto trocando a loja para outra loja comum: moto com reserva, com pedido de aprovação ou faturada segue como sempre', async () => {
