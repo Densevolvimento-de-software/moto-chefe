@@ -33,7 +33,7 @@ const textoDaLista = (props: Props<'ListaMensalidades'>) => texto('ListaMensalid
 // Adesão em aberto da Loja Centro, vencida há 10 dias: sem multa e sem "Bloqueado" na linha.
 const ADESAO = {
   m: {
-    id: 'a-1', grupoId: 'g-1', tipo: 'adesao' as const, competencia: null, valor: '399.00', taxaImplantacao: '399.00', acrescimo: '0',
+    id: 'a-1', grupoId: 'g-1', lojaId: 'l-1', tipo: 'adesao' as const, competencia: null, valor: '399.00', taxaImplantacao: '399.00', acrescimo: '0',
     vencimento: '2026-11-09', status: 'aberta' as const, mpPreferenceId: null, mpPaymentId: null, linkPagamento: null,
     pagoEm: null, criadoEm: new Date('2026-11-09T15:00:00Z'), avisoVencimentoEm: null,
   },
