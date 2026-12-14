@@ -64,7 +64,7 @@ function regraDe(grupoId: string, extra: Partial<RegraPayload> = {}): RegraPaylo
   }
 }
 
-/** Linha que já estava no banco antes do pedido, com o CNPJ que ela tem (ou nulo). */
+/** Linha que já estava no banco antes do pedido, com o CNPJ dela; nulo só em grupo de 1 CNPJ, onde o gatilho preenche. */
 async function gravarLinha(tx: Tx, grupoId: string, cnpjGrupoId: string | null, natureza: string) {
   await tx.execute(sql`insert into regras_fiscais_saida (grupo_id, cnpj_grupo_id, natureza_operacao, cfop_interno, cst_icms_interno,
     cfop_interestadual, cst_icms_interestadual, cst_pis, cst_cofins)
@@ -116,16 +116,6 @@ test('grupo de 2 CNPJs sem CNPJ no pedido: recusa pedindo a escolha e não grava
     const r = await mod.salvarRegraFiscal(admin, regraDe(g.grupoId), semNg, tx)
     assert.deepEqual(r, { ok: false, erro: mod.FRASE_REGRA_ESCOLHER_CNPJ })
     assert.equal(await contarRegras(tx, g.grupoId), 0)
-  })
-})
-
-test('grupo de 2 CNPJs com linha sem CNPJ: gravar com o CNPJ escolhido preenche o CNPJ e troca os valores', async () => {
-  await emTransacaoDesfeita(async tx => {
-    const g = await grupoDeDoisCnpjs(tx, 'LinhaNula')
-    await gravarLinha(tx, g.grupoId, null, 'Venda antiga')
-    const r = await mod.salvarRegraFiscal(admin, regraDe(g.grupoId, { cnpjGrupoId: g.cnpjB, naturezaOperacao: 'Venda nova' }), semNg, tx)
-    assert.deepEqual(r, { ok: true })
-    assert.deepEqual(await linhaDaRegra(tx, g.grupoId), { cnpj_grupo_id: g.cnpjB, natureza_operacao: 'Venda nova' })
   })
 })
 
