@@ -47,6 +47,7 @@ const botaoVincular = (l: LinhaNaTela, tamanho?: 'toque' | 'largo') => (
     vendaVinculada={l.alvo}
     tipoVinculado={l.alvo?.tipo}
     tipoLinha={l.tipo}
+    cnpj={l.cnpj?.cnpj}
     tamanho={tamanho}
   />
 )

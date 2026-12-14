@@ -97,6 +97,18 @@ test('folha de grupo de 2 CNPJs: a linha CNPJ traz o número e as lojas embaixo'
   assert.equal(valorDaFolha('CNPJ'), '00.000.002/0001-00Loja Bairro')
 })
 
+test('Vincular de grupo de 2 CNPJs: o diálogo traz o CNPJ da linha que o abriu, uma de cada CNPJ', async () => {
+  const doBairro: LinhaNaTela = { ...BASE, id: 'c4', valor: 120, liquido: 118, cnpj: BAIRRO }
+  for (const [linha, cnpj] of [[COM_CNPJ[0], CENTRO.cnpj], [doBairro, BAIRRO.cnpj]] as const) {
+    const t = await montar([linha])
+    const abrir = [...document.querySelector('table tbody tr')!.querySelectorAll('button')].find(b => texto(b) === 'Vincular')
+    await t.act(async () => { clicar(abrir); await esperar(50) })
+    const cabecalho = texto(document.querySelector('[data-slot="dialog-header"]'))
+    assert.ok(cabecalho.includes(`Vendas das lojas do CNPJ ${cnpj}`), cabecalho)
+    await t.desmontar()
+  }
+})
+
 test('grupo de 1 CNPJ: a tabela, a lista e a folha não citam CNPJ', async () => {
   const t = await montar()
   await abrirFolha(t, 'R$ 8.900,00')
