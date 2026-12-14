@@ -4,7 +4,7 @@ import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { cnpjDeTeste, semearContaBase } from '@/test/semear-conta'
+import { apagarContasSemeadas, cnpjDeTeste, semearContaBase, semearContaVazia } from '@/test/semear-conta'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) throw new Error('Use somente Postgres descartável local')
@@ -47,6 +47,19 @@ test('grupo com chave própria devolve a chave dele e só os ids dele', async ()
 test('grupo na chave global ignora ids que estejam gravados', async () => {
   const g = await grupo({ chave: null, ids: ['conta-gravada-por-fora'] })
   assert.deepEqual(await credencialMcpPeloGrupoId(g.grupoId), { url: GLOBAL, chavePropria: false, contasPixIds: [] })
+})
+
+// #632: o grupo pode nascer sem CNPJ (0253). Sem chave própria, a busca varre todos os grupos pelo CNPJ e não pode quebrar por ele.
+// O grupo sem CNPJ é gravado de verdade (a leitura usa o `db` global, que não enxerga transação aberta) e apagado no fim.
+test('grupo na chave global: outro grupo sem CNPJ não derruba a busca', async () => {
+  const g = await grupo({ chave: null, ids: [] })
+  const contaId = await semearContaVazia(db, { prefixo: 'MCPCRED', nome: randomUUID() })
+  try {
+    await db.execute(sql`insert into grupos (nome, cnpj, conta_id) values (${`MCPCRED sem CNPJ ${randomUUID()}`}, null, ${contaId})`)
+    assert.deepEqual(await credencialMcpPeloGrupoId(g.grupoId), { url: GLOBAL, chavePropria: false, contasPixIds: [] })
+  } finally {
+    await apagarContasSemeadas(db, { contaIds: [contaId], prefixo: 'MCPCRED' })
+  }
 })
 
 test('grupo inativo e id inexistente lançam "Grupo ativo não encontrado"', async () => {
