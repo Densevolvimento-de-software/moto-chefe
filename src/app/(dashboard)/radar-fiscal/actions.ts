@@ -3,11 +3,15 @@
 import { getUsuarioLogado } from '@/lib/auth'
 import { usuarioPodeAcessar } from '@/lib/navegacao-servidor'
 import { getGrupoAtivo } from '@/lib/grupo'
+import { FRASE_CNPJ_NAO_ENCONTRADO } from '@/lib/grupo-cnpj'
 import { sincronizarCnpj } from '@/lib/sefaz/sincronizar'
 import { CSTAT_DOCUMENTO_LOCALIZADO, CSTAT_NENHUM_DOCUMENTO, CSTAT_CONSUMO_INDEVIDO } from '@/lib/sefaz/nsu'
 import { revalidatePath } from 'next/cache'
 
 export type ResultadoAtualizacao = { ok: boolean; mensagem: string }
+
+// Provisória: o Atualizar ainda não escolhe o CNPJ (a tela do Radar por CNPJ troca esta frase). Só aparece com 2 ou mais CNPJs no grupo.
+const FRASE_ESCOLHER_CNPJ_DA_LEITURA = 'Este grupo tem mais de um CNPJ. Escolha o CNPJ da leitura.'
 
 /**
  * Leitura da SEFAZ para o grupo ativo — o ÚNICO caminho que fala com a
@@ -25,6 +29,8 @@ export type ResultadoAtualizacao = { ok: boolean; mensagem: string }
  * inteira dos últimos 90 dias. É o que alcança documento que a SEFAZ já
  * entregou e que não virou nota — o ponteiro normal só anda pra frente e
  * nunca voltaria lá sozinho.
+ *
+ * Sem CNPJ escolhido: lê o único CNPJ do grupo (hoje todo grupo tem um só).
  */
 export async function atualizarLeituraSefaz(desdeZero = false): Promise<ResultadoAtualizacao> {
   const usuario = await getUsuarioLogado()
@@ -42,6 +48,9 @@ export async function atualizarLeituraSefaz(desdeZero = false): Promise<Resultad
   }
   if (r.status === 'erro') {
     return { ok: false, mensagem: r.erro ?? 'Falha ao falar com a SEFAZ.' }
+  }
+  if (r.status === 'cnpj_recusado') {
+    return { ok: false, mensagem: r.motivo === 'varios' ? FRASE_ESCOLHER_CNPJ_DA_LEITURA : FRASE_CNPJ_NAO_ENCONTRADO }
   }
 
   // status 'ok' NÃO quer dizer que a SEFAZ aceitou: a chamada foi bem-sucedida

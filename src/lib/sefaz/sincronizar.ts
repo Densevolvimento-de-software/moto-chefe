@@ -1,19 +1,22 @@
 // src/lib/sefaz/sincronizar.ts
 import { db, execRows } from '@/lib/db'
-import { nfeRecebidas, nfeDfeSync, grupos } from '@/lib/db/schema'
-import { eq, sql } from 'drizzle-orm'
+import { nfeRecebidas, nfeDfeSync } from '@/lib/db/schema'
+import { and, eq, sql } from 'drizzle-orm'
 import { carregarCertificado } from './certificado'
 import { certificateIsAllowedForCnpj } from '@/lib/certificado-conta'
-import { cnpjsDoGrupo, type Grupo } from '@/lib/grupo'
-import { acharCnpjNaLista, unicoOuNada } from '@/lib/grupo-cnpj'
+import { cnpjDoGrupoEscolhido, type Grupo } from '@/lib/grupo'
+import type { EscolhaDeCnpj } from '@/lib/grupo-cnpj'
 import { consultarDistribuicao } from './distribuicao'
 import { proximoEstado, deveContinuarDrenando, proximaConsultaEmDrenagem, estadoInicialDaLeitura, TETO_ITERACOES_DRENAGEM } from './nsu'
 
 /** 110111 = Cancelamento de NF-e. Vem mesmo sem manifestação. */
 const EVENTO_CANCELAMENTO = '110111'
 
+type MotivoDoCnpj = Extract<EscolhaDeCnpj<unknown>, { ok: false }>['motivo']
+
 export type ResultadoSync = {
-  status: 'ok' | 'esperando' | 'sem_certificado' | 'erro'
+  /** `cnpj_recusado`: o CNPJ pedido não serve (`motivo`), e a recusa vem antes da janela: nada foi pedido à SEFAZ nem gravado. */
+  status: 'ok' | 'esperando' | 'sem_certificado' | 'erro' | 'cnpj_recusado'
   documentos: number
   /**
    * Documentos que a SEFAZ entregou e que o parser não conseguiu virar nota
@@ -26,10 +29,12 @@ export type ResultadoSync = {
   descartados: number
   cStat?: number
   erro?: string
+  /** Só com `status: 'cnpj_recusado'`: `varios` (grupo com 2+ CNPJs e nenhum escolhido), `nenhum` (grupo sem CNPJ) ou `fora`. */
+  motivo?: MotivoDoCnpj
 }
 
 /**
- * Reivindica a janela de consulta do grupo, num UPSERT condicional: só grava
+ * Reivindica a janela de consulta do CNPJ, num UPDATE condicional: só grava
  * — e só devolve linha — se `proxima_consulta_em` estiver livre (nulo, ou já
  * no passado). Isto substitui a checagem de `podeConsultar` feita ANTES da
  * chamada de rede: aquele padrão (SELECT → decide em JS → grava DEPOIS da
@@ -39,7 +44,7 @@ export type ResultadoSync = {
  * qualquer um gravar a trava — e consultarem a mesma faixa de NSU. Foi
  * exatamente essa corrida que causou o cStat 656 de hoje.
  *
- * O UPSERT é atômico: o Postgres serializa duas execuções concorrentes que
+ * O UPDATE é atômico: o Postgres serializa duas execuções concorrentes que
  * cheguem juntas nesta linha, e só a primeira enxerga a condição do WHERE
  * como verdadeira — pra segunda a condição já não bate mais, o UPDATE não
  * acha o que atualizar, e o RETURNING vem vazio. Zero linhas = outro
@@ -49,26 +54,41 @@ export type ResultadoSync = {
  * referência da regra (a mesma condição, em JS). O claim aqui é só o guarda
  * de corrida na frente — a regra em si não mudou.
  *
- * Quando o grupo ainda não tem linha em `nfe_dfe_sync`, o INSERT cria a linha
- * (com os defaults de `ult_nsu`/`max_nsu` = '0') e a devolve — antes disso o
- * `podeConsultar` nem chegava a ser chamado, e a primeira consulta do grupo
- * furava a checagem por simplesmente não ter estado nenhum pra checar.
+ * Quando o CNPJ ainda não tem linha em `nfe_dfe_sync`, o INSERT cria a linha
+ * (com os defaults de `ult_nsu`/`max_nsu` = '0') e a devolve. Ele não nomeia
+ * a chave do ON CONFLICT: não depende de qual unique a tabela tem (o grupo até
+ * a 0259, o CNPJ depois). Se não pôs nada, a linha já existe com a janela
+ * fechada, ou outro pedido do mesmo CNPJ a criou agora: nos dois casos
+ * `esperando`. Antes da 0259 o 2º CNPJ de um grupo também cai aqui, porque a
+ * PK por grupo não deixa criar a linha dele.
  */
-async function reivindicarJanela(grupoId: string, agora: Date): Promise<{ ultNsu: string; maxNsu: string } | null> {
+async function reivindicarJanela(grupoId: string, cnpjGrupoId: string, agora: Date): Promise<{ ultNsu: string; maxNsu: string } | null> {
   const agoraIso = agora.toISOString()
-  const linhas = await execRows(sql`
-    INSERT INTO nfe_dfe_sync (grupo_id, proxima_consulta_em)
-    VALUES (${grupoId}, ${agoraIso}::timestamptz + interval '1 hour')
-    ON CONFLICT (grupo_id) DO UPDATE SET proxima_consulta_em = ${agoraIso}::timestamptz + interval '1 hour'
-      WHERE nfe_dfe_sync.proxima_consulta_em IS NULL
-         OR nfe_dfe_sync.proxima_consulta_em <= ${agoraIso}::timestamptz
+  const trava = sql`${agoraIso}::timestamptz + interval '1 hour'`
+  let linhas = await execRows(sql`
+    UPDATE nfe_dfe_sync SET proxima_consulta_em = ${trava}
+    WHERE grupo_id = ${grupoId} AND cnpj_grupo_id = ${cnpjGrupoId}
+      AND (proxima_consulta_em IS NULL OR proxima_consulta_em <= ${agoraIso}::timestamptz)
     RETURNING ult_nsu, max_nsu
   `)
+  if (linhas.length === 0) {
+    linhas = await execRows(sql`
+      INSERT INTO nfe_dfe_sync (grupo_id, cnpj_grupo_id, proxima_consulta_em)
+      VALUES (${grupoId}, ${cnpjGrupoId}, ${trava})
+      ON CONFLICT DO NOTHING
+      RETURNING ult_nsu, max_nsu
+    `)
+  }
   if (linhas.length === 0) return null
   return { ultNsu: String(linhas[0].ult_nsu), maxNsu: String(linhas[0].max_nsu) }
 }
 
 /**
+ * Lê UM CNPJ do grupo por chamada: o escolhido, ou o único do grupo. Cada CNPJ
+ * tem o seu A1, o seu NSU e a sua janela, e as notas ficam gravadas no CNPJ que
+ * as leu. O CNPJ consultado é o da linha de `cnpjs_grupo` (ADR-0026), não o
+ * `grupos.cnpj` do cadastro.
+ *
  * `desdeZero` relê a fila inteira dos últimos 90 dias em vez de continuar do
  * NSU guardado.
  *
@@ -82,8 +102,8 @@ async function reivindicarJanela(grupoId: string, agora: Date): Promise<{ ultNsu
  * nada: só preenche o que faltou.
  *
  * Isso NÃO fura a trava de 1 hora — `reivindicarJanela` continua sendo a
- * primeira coisa a rodar, e uma releitura gasta a janela como qualquer outra
- * consulta.
+ * primeira coisa a rodar (depois de escolher o CNPJ), e uma releitura gasta a
+ * janela como qualquer outra consulta.
  */
 export async function sincronizarCnpj(
   grupo: Pick<Grupo, 'id' | 'contaId'>,
@@ -94,7 +114,16 @@ export async function sincronizarCnpj(
   const grupoId = grupo.id
   const inicioMs = Date.now()
 
-  const claim = await reivindicarJanela(grupoId, agora)
+  // `cnpjGrupoId` pode vir do navegador: só escolhe entre os CNPJs deste grupo, e a Conta entra na consulta. Id de outra Conta,
+  // de outro grupo, inexistente ou que nem é UUID recebe a mesma recusa, antes da janela, da SEFAZ e de qualquer gravação.
+  const escolhido = await cnpjDoGrupoEscolhido(grupo.contaId, grupoId, cnpjGrupoId)
+  if (!escolhido.ok) return { status: 'cnpj_recusado', motivo: escolhido.motivo, documentos: 0, descartados: 0 }
+  const cnpj = escolhido.cnpj
+  // A linha de estado deste CNPJ: a janela a cria antes de qualquer gravação abaixo. O par grupo + CNPJ serve às duas chaves únicas
+  // (a por grupo de hoje e a por CNPJ da 0259), então nenhum update depende de qual delas a tabela tem.
+  const estadoDoCnpj = and(eq(nfeDfeSync.grupoId, grupoId), eq(nfeDfeSync.cnpjGrupoId, cnpj.id))
+
+  const claim = await reivindicarJanela(grupoId, cnpj.id, agora)
   if (!claim) return { status: 'esperando', documentos: 0, descartados: 0 }
 
   // Na releitura o estado ANTERIOR também volta a zero, não só o NSU enviado —
@@ -111,20 +140,15 @@ export async function sincronizarCnpj(
   let ultimoCstat: number | undefined
 
   try {
-    const [grupoEmissor] = await db.select({ cnpj: grupos.cnpj, contaId: grupos.contaId })
-      .from(grupos).where(eq(grupos.id, grupoId)).limit(1)
-    // O CNPJ consultado é o do cadastro do grupo (o que vai na consulta à SEFAZ abaixo), e o A1 é o desse CNPJ: o A1 de
-    // outro CNPJ do grupo não serve. O `unicoOuNada` mantém o grupo de 1 CNPJ cujo cadastro difere da linha de cnpjs_grupo.
-    const cnpjs = grupoEmissor ? await cnpjsDoGrupo(grupoEmissor.contaId, grupoId) : []
-    const consultado = acharCnpjNaLista(cnpjs, grupoEmissor?.cnpj) ?? unicoOuNada(cnpjs)
     // C3(a): `carregarCertificado` decifra com CERT_MASTER_KEY. Se a chave
     // mestra estiver ausente/errada na Vercel, isto lança — e antes ficava
     // FORA deste try/catch: a exceção subia sem nada gravado em `ultimo_erro`,
     // e a tela ficava muda sobre o motivo (só um 500 em log que ninguém lê).
     // Estar dentro do try é o que faz a falha aparecer pro Cesar.
-    const cert = consultado ? await carregarCertificado(grupoId, consultado.id) : null
+    // O A1 é o do CNPJ consultado: o A1 de outro CNPJ do grupo não serve.
+    const cert = await carregarCertificado(grupoId, cnpj.id)
     if (!cert) return { status: 'sem_certificado', documentos: 0, descartados: 0 }
-    if (!grupoEmissor?.cnpj || !(await certificateIsAllowedForCnpj(cert.cnpj, grupoEmissor.cnpj, grupoEmissor.contaId))) {
+    if (!(await certificateIsAllowedForCnpj(cert.cnpj, cnpj.cnpj, grupo.contaId))) {
       return { status: 'erro', documentos: totalDocumentos, descartados: totalDescartados, erro: 'Certificado incompatível com o grupo. Envie o certificado em /admin/certificados.' }
     }
 
@@ -140,7 +164,7 @@ export async function sincronizarCnpj(
       const retorno = await consultarDistribuicao({
         pfx: cert.pfx,
         senha: cert.senha,
-        cnpj: grupoEmissor.cnpj,
+        cnpj: cnpj.cnpj,
         uf: cert.uf,
         ultNSU: ultNsuAtual,
       })
@@ -240,6 +264,7 @@ export async function sincronizarCnpj(
               await tx.insert(nfeRecebidas)
                 .values({
                   grupoId,
+                  cnpjGrupoId: cnpj.id,
                   chave: doc.chave,
                   nsu: doc.nsu,
                   emitenteCnpj: doc.emitenteCnpj,
@@ -263,6 +288,7 @@ export async function sincronizarCnpj(
           await tx.insert(nfeRecebidas)
             .values({
               grupoId,
+              cnpjGrupoId: cnpj.id,
               chave: doc.chave,
               nsu: doc.nsu,
               emitenteCnpj: doc.emitenteCnpj,
@@ -278,7 +304,8 @@ export async function sincronizarCnpj(
             // descritivos (emitente, valor, data) são sempre atualizados
             // aqui: se o cancelamento chegou primeiro e criou a linha com
             // emitente vazio, é quando a nota de verdade chega que esses
-            // campos são preenchidos.
+            // campos são preenchidos. O `set` não troca o `cnpj_grupo_id`: a
+            // nota aparece uma vez no grupo, no 1º CNPJ que a leu.
             .onConflictDoUpdate({
               target: [nfeRecebidas.grupoId, nfeRecebidas.chave],
               set: {
@@ -292,9 +319,9 @@ export async function sincronizarCnpj(
             })
         }
 
-        await tx.insert(nfeDfeSync)
-          .values({
-            grupoId,
+        // UPDATE, e não upsert: a linha existe (a janela a criou) e o upsert teria de nomear a chave única.
+        await tx.update(nfeDfeSync)
+          .set({
             ultNsu: proximo.ultNSU,
             maxNsu: proximo.maxNSU,
             proximaConsultaEm: proximaConsultaEmGravar,
@@ -302,17 +329,7 @@ export async function sincronizarCnpj(
             ultimoErro: ultimoErroGravar,
             atualizadoEm: agora,
           })
-          .onConflictDoUpdate({
-            target: nfeDfeSync.grupoId,
-            set: {
-              ultNsu: proximo.ultNSU,
-              maxNsu: proximo.maxNSU,
-              proximaConsultaEm: proximaConsultaEmGravar,
-              ultimoCstat: retorno.cStat,
-              ultimoErro: ultimoErroGravar,
-              atualizadoEm: agora,
-            },
-          })
+          .where(estadoDoCnpj)
       })
 
       ultNsuAtual = proximo.ultNSU
@@ -339,9 +356,7 @@ export async function sincronizarCnpj(
     // hora, então um retry imediato não martela a SEFAZ com o mesmo erro de
     // rede. De todo modo, só registra o motivo aqui, pra tela poder dizer
     // que a sincronização está parada, em vez de ficar muda.
-    await db.insert(nfeDfeSync)
-      .values({ grupoId, ultimoErro: erro, atualizadoEm: agora })
-      .onConflictDoUpdate({ target: nfeDfeSync.grupoId, set: { ultimoErro: erro, atualizadoEm: agora } })
+    await db.update(nfeDfeSync).set({ ultimoErro: erro, atualizadoEm: agora }).where(estadoDoCnpj)
     return { status: 'erro', documentos: totalDocumentos, descartados: totalDescartados, erro }
   }
 

@@ -71,7 +71,14 @@ export default async function RadarFiscalPage({
       busca: busca || undefined,
       soNaoLancadas,
     }),
-    db.select().from(nfeDfeSync).where(eq(nfeDfeSync.grupoId, grupo.id)).limit(1),
+    // Colunas explícitas, sem `cnpjGrupoId`: um select de tudo leria a coluna da 0258, e o staging (o banco do preview) só a recebe
+    // quando a feature chega na dev. Hoje todo grupo tem um CNPJ só e uma linha de estado.
+    db.select({
+      proximaConsultaEm: nfeDfeSync.proximaConsultaEm,
+      ultimoCstat: nfeDfeSync.ultimoCstat,
+      ultimoErro: nfeDfeSync.ultimoErro,
+      atualizadoEm: nfeDfeSync.atualizadoEm,
+    }).from(nfeDfeSync).where(eq(nfeDfeSync.grupoId, grupo.id)).limit(1),
   ])
 
   const pendentes = notas.filter(n => !n.jaLancada && n.situacao !== 'cancelada')
