@@ -186,3 +186,32 @@ test('Conta B com a moto e o pedido de aprovação do CD da Conta A forjados: me
   assert.deepEqual(await gravadoDaMoto(motoDoCdDeA), NADA_GRAVADO)
   assert.deepEqual(await gravadoDaMoto(motoComPedidoDeA), { ...NADA_GRAVADO, disponibilidade: 'aguardando_aprovacao', aprovacoes: 1 })
 })
+
+async function pedidoDeAprovacao(c: Conta, motoId: string) {
+  entrarComo(c, PERSONAS['vendedor'])
+  const r = await vendas.solicitarAprovacaoVendaAction(venda(c, motoId, 'transferencia'), '', 'pagamento_sensivel')
+  assert.equal(r.ok, true, r.ok ? '' : r.erro)
+  return (await execRows(sql`select id from aprovacoes_venda where moto_id = ${motoId}`))[0].id as string
+}
+
+test('aprovar a venda de moto que segue na loja grava a venda na loja', async () => {
+  const c = await novaConta()
+  const moto = await novaMoto(c, c.lojaId)
+  const pedido = await pedidoDeAprovacao(c, moto)
+  entrarComo(c, PERSONAS['admin_socio'])
+  const r = await vendas.aprovarVendaAction(pedido)
+  assert.equal(r.ok, true, r.ok ? '' : r.erro)
+  assert.deepEqual((await execRows(sql`select loja_id from vendas where moto_id = ${moto}`)).map(v => v.loja_id), [c.lojaId])
+})
+
+test('aprovar a venda de moto que foi para o CD depois do pedido de aprovação recusa com a frase do CD; a venda não é gravada e o pedido segue pendente', async () => {
+  const c = await novaConta()
+  const moto = await novaMoto(c, c.lojaId)
+  const pedido = await pedidoDeAprovacao(c, moto)
+  // Forjado: nenhuma ação do app leva a moto com pedido pendente ao CD (D6), mas o banco pode ter uma assim (SQL, script, dado antigo).
+  await db.execute(sql`update motos set loja_id = ${c.cdId} where id = ${moto}`)
+  entrarComo(c, PERSONAS['admin_socio'])
+  assert.deepEqual(await vendas.aprovarVendaAction(pedido), { ok: false, erro: FRASE_CD_SO_MOTO })
+  assert.deepEqual(await gravadoDaMoto(moto), { ...NADA_GRAVADO, disponibilidade: 'aguardando_aprovacao', aprovacoes: 1 })
+  assert.equal((await execRows(sql`select status from aprovacoes_venda where id = ${pedido}`))[0].status, 'pendente')
+})

@@ -14,7 +14,8 @@ import { revalidatePath } from 'next/cache'
 import { calcLiquidoRecebido, mensagemAbaixoDoMinimo, type PgtoCalc, type TaxasVenda } from '@/lib/preco-minimo'
 import { fraseEntradaMinimaServidor, validarReserva } from '@/lib/entrada-minima-reserva'
 import { pagamentosFecham, somaPagamentos, descreverPagamentos, type PagamentoEntrada } from '@/lib/pagamentos-entrada'
-import { podeAbrirRegistroDaLoja, podeEditarVendaDaLoja, podeVenderMotoDaLoja } from '@/lib/acesso-registro'
+import { lojaEhCd, podeAbrirRegistroDaLoja, podeEditarVendaDaLoja, podeVenderMotoDaLoja } from '@/lib/acesso-registro'
+import { FRASE_CD_SO_MOTO } from '@/lib/loja-cd'
 import { clientesDoEscopo, contaDaLoja, lojaDoEscopo, lojasDoEscopo } from '@/lib/conta'
 import { conferirComprador, conferirCompradorDaVenda, gravarCompradorDaVenda } from '@/lib/venda-comprador'
 import { contaDoGrupoAtivo, getGrupoIdDaLoja, podeAprovarVendaBaixoValor, podeAprovarPagamentoSensivelNaLoja, podeUsuarioVerGrupo } from '@/lib/grupo'
@@ -1839,6 +1840,8 @@ async function aprovarVenda(aprovacaoId: string) {
   if (!aprovacao.motoId) throw new Error('Aprovação de moto sem moto_id')
   const [moto] = await db.select().from(motos).where(eq(motos.id, aprovacao.motoId)).limit(1)
   if (!moto) throw new RecusaUsuario('Moto não encontrada')
+  // A moto pode ter ido para o CD depois do pedido (ADR-0030). Só o tipo da loja atual: quem aprova segue o que já podia.
+  if (await lojaEhCd(moto.lojaId)) throw new RecusaUsuario(FRASE_CD_SO_MOTO)
 
   const data = aprovacao.dadosVenda as unknown as DadosVendaCompleta
   const dataVendaFinal = data.dataVenda ? parseDataInput(data.dataVenda) : new Date()
