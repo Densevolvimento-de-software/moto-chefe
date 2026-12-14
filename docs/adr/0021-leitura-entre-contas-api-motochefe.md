@@ -43,6 +43,11 @@ ativo, e só devolve o que está listado abaixo.
     loja e ativo. Sem e-mail, documento, telefone ou dado de folha. A plataforma (`admin_geral`) fica de
     fora. Decidido pelo Luis em 28/11 (#324): o sócio (`admin_socio`) entra, e o `admin_geral` fica fora.
     Desenho do plano, sem decisão do Luis: o sócio entra pela Conta que tem loja marcada, e a loja dele sai nula.
+  - **Entradas no estoque (#815):** `chassi`, loja atual (`id` e `nome`) e `dataEntrada`, em dia de Brasília
+    ou `null` quando a permanência atual não puder ser comprovada. Só motos MotoChefe na caixa ou montadas,
+    inclusive reservadas e aguardando aprovação. A chegada ou o aceite da transferência data a entrada na revisão
+    atual da loja. Toda troca de loja cria uma revisão. A migração mantém os eventos antigos sem revisão, então
+    o estoque existente pode retornar `null` até uma nova chegada ou um aceite comprovado.
   - **Vendas de moto:** só motos da marca MotoChefe (mesma regra de marca do Painel Fábrica). Data,
     número, loja, vendedor, modelo, cor, chassi, valor da moto, custo de compra (só Conta
     autorizada), CEP do cliente e número da NF de saída. Sem forma de pagamento. Venda cancelada não

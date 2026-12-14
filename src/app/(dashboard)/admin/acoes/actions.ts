@@ -1,7 +1,7 @@
 'use server'
 import { db } from '@/lib/db'
 import { motos, historicoEstoque } from '@/lib/db/schema'
-import { eq } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
 import { getUsuarioLogado } from '@/lib/auth'
 import { mudarStatusMoto } from '@/lib/mudar-status-moto'
 import { revalidatePath } from 'next/cache'
@@ -23,16 +23,21 @@ export async function reatribuirLojaMotaAction(motoId: string, novaLojaId: strin
   // Reatribuir é trocar de loja dentro da mesma Conta; levar a moto para outra Conta, não.
   await conferirVinculosDaConta(moto.lojaId, { novaLojaId }, admin.grupoLiberado)
 
-  const lojaAnteriorId = moto.lojaId
+  await db.transaction(async tx => {
+    const [updated] = await tx.update(motos).set({ lojaId: novaLojaId })
+      .where(and(eq(motos.id, motoId), eq(motos.lojaId, moto.lojaId), eq(motos.status, moto.status)))
+      .returning({ id: motos.id })
+    if (!updated) throw new Error('Moto não encontrada')
 
-  await db.update(motos).set({ lojaId: novaLojaId }).where(eq(motos.id, motoId))
-  await db.insert(historicoEstoque).values({
-    motoId,
-    lojaOrigemId: lojaAnteriorId,
-    lojaDestinoId: novaLojaId,
-    usuarioId: admin.id,
-    tipo: 'transferencia_enviada',
-    observacao: `Reatribuição de loja pelo Admin: ${observacao}`,
+    await tx.insert(historicoEstoque).values({
+      motoId,
+      lojaOrigemId: moto.lojaId,
+      lojaDestinoId: novaLojaId,
+      usuarioId: admin.id,
+      tipo: 'transferencia_enviada',
+      observacao: `Reatribuição de loja pelo Admin: ${observacao}`,
+      data: sql`clock_timestamp()`,
+    })
   })
 
   revalidatePath('/estoque')
