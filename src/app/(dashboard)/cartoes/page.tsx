@@ -219,7 +219,7 @@ export default async function CartoesPage({ searchParams }: {
         key={`${contaParam}|${faturaParam}`}
         fallback={<p className="text-sm text-muted-foreground">Buscando as faturas no banco…</p>}
       >
-        <CartoesConteudo grupo={grupo} contaParam={contaParam} faturaParam={faturaParam} />
+        <CartoesConteudo grupo={{ id: grupo.id, nome: grupo.nome, cnpj: grupo.cnpj ?? '' }} contaParam={contaParam} faturaParam={faturaParam} />
       </Suspense>
     </div>
   )

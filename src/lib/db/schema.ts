@@ -72,7 +72,9 @@ export const cargos = pgTable('cargos', {
 export const grupos = pgTable('grupos', {
   id:                 uuid('id').primaryKey().defaultRandom(),
   nome:               text('nome').notNull(),
-  cnpj:               text('cnpj').notNull(),
+  // Anulável desde a 0253 (#632): o grupo pode nascer sem CNPJ; o CNPJ é o da loja (cnpjs_grupo). Nulo é "sem CNPJ":
+  // quem lê não pode supor texto. A coluna sai no #636.
+  cnpj:               text('cnpj'),
   ativo:              boolean('ativo').notNull().default(true),
   blingClientId:      text('bling_client_id'),
   blingClientSecret:  text('bling_client_secret'),
