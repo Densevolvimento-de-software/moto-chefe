@@ -4,8 +4,8 @@ import https, { type RequestOptions } from 'node:https'
 import { EventEmitter } from 'node:events'
 import { gzipSync } from 'node:zlib'
 import { randomUUID } from 'node:crypto'
-import { eq, inArray } from 'drizzle-orm'
-import { cnpjDeTeste, cnpjIdDoGrupo, semearContaBase, semearGrupo } from '@/test/semear-conta'
+import { eq, inArray, sql } from 'drizzle-orm'
+import { cnpjDeTeste, cnpjIdDoGrupo, idDoInsert, semearContaBase, semearGrupo } from '@/test/semear-conta'
 import { createTestPfx } from '@/test/certificado-pfx'
 import { nfeRecebidas, nfeDfeSync } from '@/lib/db/schema'
 
@@ -88,7 +88,7 @@ for (const kind of ['parent', 'own'] as const) {
     assert.match(requests[0].body, new RegExp(`<CNPJ>${f.branchCnpj}</CNPJ>`))
     assert.match(requests[0].body, /<ultNSU>000000000000007<\/ultNSU>/)
     assert.deepEqual(requests[0].pfx, f.pfx)
-    assert.equal((await load(f.target.grupoId))?.cnpj, kind === 'own' ? f.branchCnpj : f.parentCnpj)
+    assert.equal((await load(f.target.grupoId, await cnpjIdDoGrupo(db, f.target.grupoId)))?.cnpj, kind === 'own' ? f.branchCnpj : f.parentCnpj)
     assert.deepEqual(await snapshot(f.other.grupoId), previousOther)
     if (f.parent) assert.deepEqual(await snapshot(f.parent.grupoId), { notes: [], state: [] })
   })
@@ -110,4 +110,35 @@ test('Radar recusa A1 de outra Conta ou sem grupo titular sem revelar existênci
     assert.equal(notes.length, 1)
   }
   assert.deepEqual(new Set(errors), new Set(['Certificado incompatível com o grupo. Envie o certificado em /admin/certificados.']))
+})
+
+// O Radar consulta o CNPJ do cadastro do grupo (`grupos.cnpj`, o A). Com 2 CNPJs e o A1 só do B, ele não usa esse A1 e
+// não consulta a SEFAZ, seja a raiz do B diferente da do A (o titular não serviria ao A) ou a mesma.
+for (const raiz of ['outra', 'mesma'] as const) {
+  test(`Radar com 2 CNPJs no grupo e o A1 só do outro CNPJ (raiz ${raiz}): devolve sem_certificado e não consulta a SEFAZ`, async () => {
+    const raizDoA = cnpjDeTeste().slice(0, 8)
+    const cnpjB = raiz === 'mesma' ? `${raizDoA}000276` : cnpjDeTeste()
+    const base = await semearContaBase(db, { prefixo: 'RAD819', nome: `dois-${raiz}-${runId}-${++sequence}`, cnpj: `${raizDoA}000195` })
+    const idB = await idDoInsert(db, sql`insert into cnpjs_grupo (grupo_id, cnpj) values (${base.grupoId}, ${cnpjB}) returning id`)
+    await save(base.grupoId, idB, createTestPfx(cnpjB), 'senha-a1', 'MG')
+    requests.length = 0
+    const result = await sync({ id: base.grupoId, nome: base.nome })
+    assert.equal(result.status, 'sem_certificado')
+    assert.deepEqual(requests, [])
+  })
+}
+
+// Grupo de 1 CNPJ cujo cadastro (`grupos.cnpj`) difere da linha de cnpjs_grupo: o Radar segue com o único A1 do grupo, e a
+// recusa é a de titular incompatível com o cadastro, não a de "sem certificado".
+test('Radar em grupo de 1 CNPJ cujo cadastro difere da linha de cnpjs_grupo: usa o único A1 do grupo e recusa como incompatível', async () => {
+  const cnpjDaLinha = cnpjDeTeste()
+  const base = await semearContaBase(db, { prefixo: 'RAD819', nome: `cadastro-${runId}-${++sequence}`, cnpj: cnpjDeTeste() })
+  const idUnico = await cnpjIdDoGrupo(db, base.grupoId)
+  await db.execute(sql`update cnpjs_grupo set cnpj = ${cnpjDaLinha} where id = ${idUnico}`)
+  await save(base.grupoId, idUnico, createTestPfx(cnpjDaLinha), 'senha-a1', 'MG')
+  requests.length = 0
+  const result = await sync({ id: base.grupoId, nome: base.nome })
+  assert.equal(result.status, 'erro')
+  assert.equal(result.erro, 'Certificado incompatível com o grupo. Envie o certificado em /admin/certificados.')
+  assert.deepEqual(requests, [])
 })

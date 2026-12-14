@@ -76,15 +76,17 @@ export async function salvarCertificado(
 }
 
 /**
- * null = grupo sem certificado cadastrado. Quem chama decide o que fazer.
+ * null = o CNPJ do grupo não tem certificado cadastrado. Quem chama decide o que fazer.
+ * Carrega só o A1 do CNPJ pedido: o par (grupo, CNPJ) tem no máximo uma linha, tanto com o unique por
+ * grupo quanto com o unique por CNPJ, então não há escolha a fazer entre dois.
  *
  * `cnpj` vai junto no retorno (além de dentro do banco cifrado como parte dos
  * metadados em claro) porque as tasks seguintes que falam com a SEFAZ e casam
  * NF-e com o grupo certo precisam dele sem decifrar mais nada.
  */
-export async function carregarCertificado(grupoId: string) {
+export async function carregarCertificado(grupoId: string, cnpjGrupoId: string) {
   const [linha] = await db.select().from(certificadosDigitais)
-    .where(eq(certificadosDigitais.grupoId, grupoId)).limit(1)
+    .where(and(eq(certificadosDigitais.grupoId, grupoId), eq(certificadosDigitais.cnpjGrupoId, cnpjGrupoId)))
   if (!linha) return null
   return {
     pfx: decifrar(linha.arquivo),

@@ -4,6 +4,8 @@ import { nfeRecebidas, nfeDfeSync, grupos } from '@/lib/db/schema'
 import { eq, sql } from 'drizzle-orm'
 import { carregarCertificado } from './certificado'
 import { certificateIsAllowedForCnpj } from '@/lib/certificado-conta'
+import { cnpjsDoGrupo } from '@/lib/grupo'
+import { acharCnpjNaLista, unicoOuNada } from '@/lib/grupo-cnpj'
 import { consultarDistribuicao } from './distribuicao'
 import { proximoEstado, deveContinuarDrenando, proximaConsultaEmDrenagem, estadoInicialDaLeitura, TETO_ITERACOES_DRENAGEM } from './nsu'
 
@@ -108,15 +110,19 @@ export async function sincronizarGrupo(
   let ultimoCstat: number | undefined
 
   try {
+    const [grupoEmissor] = await db.select({ cnpj: grupos.cnpj, contaId: grupos.contaId })
+      .from(grupos).where(eq(grupos.id, grupoId)).limit(1)
+    // O CNPJ consultado é o do cadastro do grupo (o que vai na consulta à SEFAZ abaixo), e o A1 é o desse CNPJ: o A1 de
+    // outro CNPJ do grupo não serve. O `unicoOuNada` mantém o grupo de 1 CNPJ cujo cadastro difere da linha de cnpjs_grupo.
+    const cnpjs = grupoEmissor ? await cnpjsDoGrupo(grupoEmissor.contaId, grupoId) : []
+    const consultado = acharCnpjNaLista(cnpjs, grupoEmissor?.cnpj) ?? unicoOuNada(cnpjs)
     // C3(a): `carregarCertificado` decifra com CERT_MASTER_KEY. Se a chave
     // mestra estiver ausente/errada na Vercel, isto lança — e antes ficava
     // FORA deste try/catch: a exceção subia sem nada gravado em `ultimo_erro`,
     // e a tela ficava muda sobre o motivo (só um 500 em log que ninguém lê).
     // Estar dentro do try é o que faz a falha aparecer pro Cesar.
-    const cert = await carregarCertificado(grupoId)
+    const cert = consultado ? await carregarCertificado(grupoId, consultado.id) : null
     if (!cert) return { status: 'sem_certificado', documentos: 0, descartados: 0 }
-    const [grupoEmissor] = await db.select({ cnpj: grupos.cnpj, contaId: grupos.contaId })
-      .from(grupos).where(eq(grupos.id, grupoId)).limit(1)
     if (!grupoEmissor || !(await certificateIsAllowedForCnpj(cert.cnpj, grupoEmissor.cnpj, grupoEmissor.contaId))) {
       return { status: 'erro', documentos: totalDocumentos, descartados: totalDescartados, erro: 'Certificado incompatível com o grupo. Envie o certificado em /admin/certificados.' }
     }
