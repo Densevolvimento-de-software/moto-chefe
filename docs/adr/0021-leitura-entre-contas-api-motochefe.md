@@ -58,6 +58,11 @@ ativo, e só devolve o que está listado abaixo.
     O id, o número, o total e o `valorUnitario` do item entram por decisão do Luis de 30/11 (#315).
   - **Metas:** loja, ano, mês e valor (só Conta autorizada). Um pedido cobre no máximo 12 meses
     (decisão do Luis de 30/11, #326).
+  - **Saldo de fim de mês (#813).** Um fechamento por loja e mês encerrado em Brasília, com saldo
+    total e saldos positivos por modelo quando o corte é comprovável. Um modelo ausente em
+    fechamento comprovado tem saldo zero. Loja com fechamento comprovado e sem unidades tem saldo
+    zero e lista vazia. Mês sem atestado fica indisponível, com saldo e modelos nulos. A captura
+    dos fechamentos fica na #814. A marcação atual da loja vale também para os fechamentos antigos.
   - **Despesas:** soma por mês, loja, categoria, grupo do DRE e `cnpj` (só na linha da empresa geral, decisão
     do Luis de 28/11, #326; só Conta autorizada). Sem lançamento
     individual, descrição ou beneficiário. O nome da categoria sai como a Conta cadastrou. Um pedido
