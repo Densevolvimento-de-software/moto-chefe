@@ -1,4 +1,4 @@
-import { eq, isNull, or, sql } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { grupos, regrasFiscaisSaida } from '@/lib/db/schema'
 import { cnpjDoGrupoEscolhido, podeUsuarioVerGrupo } from '@/lib/grupo'
@@ -15,7 +15,7 @@ import { avisoDoRegime } from './avisos-cadastro'
  * da NG (só com credencial no CNPJ). É aviso: não impede a gravação.
  */
 
-type Executor = Pick<typeof db, 'select' | 'insert'>
+type Executor = Pick<typeof db, 'select' | 'insert' | 'update'>
 
 export type DependenciasRegra = {
   /** Cadastro da empresa na NG (Consultar Empresa), para o aviso de regime. */
@@ -103,16 +103,23 @@ export async function salvarRegraFiscal(
     atualizadoEm: sql`NOW()` as unknown as Date,
   }
 
-  // A PK ainda é grupo_id (até o PR17 do #628): a linha de outro CNPJ não é trocada em silêncio, e o returning vazio é essa recusa.
-  const gravada = await exec
-    .insert(regrasFiscaisSaida)
-    .values({ grupoId: data.grupoId, cnpjGrupoId: alvo.id, ...valores })
-    .onConflictDoUpdate({
-      target: regrasFiscaisSaida.grupoId,
-      set: { ...valores, cnpjGrupoId: alvo.id },
-      setWhere: or(isNull(regrasFiscaisSaida.cnpjGrupoId), eq(regrasFiscaisSaida.cnpjGrupoId, alvo.id)),
-    })
+  // Sem alvo de ON CONFLICT: não depende de qual chave única a tabela tem (por grupo até a etapa B do #628, por CNPJ
+  // depois). Só toca a linha deste CNPJ, nunca a de outro. Atualiza; sem linha, insere; se o insert não pôs nada, ou um
+  // pedido do mesmo CNPJ gravou agora (o 2º update pega) ou o grupo já tem a regra de outro CNPJ (segue vazio: recusa).
+  const atualizar = () => exec
+    .update(regrasFiscaisSaida)
+    .set(valores)
+    .where(and(eq(regrasFiscaisSaida.grupoId, data.grupoId), eq(regrasFiscaisSaida.cnpjGrupoId, alvo.id)))
     .returning({ grupoId: regrasFiscaisSaida.grupoId })
+  let gravada = await atualizar()
+  if (!gravada.length) {
+    gravada = await exec
+      .insert(regrasFiscaisSaida)
+      .values({ grupoId: data.grupoId, cnpjGrupoId: alvo.id, ...valores })
+      .onConflictDoNothing()
+      .returning({ grupoId: regrasFiscaisSaida.grupoId })
+  }
+  if (!gravada.length) gravada = await atualizar()
   if (!gravada.length) return { ok: false, erro: FRASE_REGRA_JA_TEM_OUTRO_CNPJ }
 
   // Depois de gravar: a NG lenta só atrasa a resposta; fora, com erro ou sem credencial, a regra fica gravada e volta sem aviso.

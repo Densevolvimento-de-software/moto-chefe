@@ -164,6 +164,50 @@ async function grupoDeDoisCnpjs() {
   return { base, cnpjA, cnpjB, idA, idB }
 }
 
+class Desfazer extends Error {}
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0]
+
+// Uma falha dentro de `fn` sai como ela mesma, não como "esperava Desfazer".
+async function emTransacaoDesfeita(fn: (tx: Tx) => Promise<void>) {
+  let falha: { erro: unknown } | null = null
+  await db.transaction(async tx => {
+    try { await fn(tx) } catch (e) { falha = { erro: e } }
+    throw new Desfazer()
+  }).catch((e: unknown) => { if (!(e instanceof Desfazer)) throw e })
+  if (falha) throw (falha as { erro: unknown }).erro
+}
+
+/** A1 do grupo em `schema.certificados_digitais` (`public` = a tabela real, `pg_temp` = a temporária da transação). */
+async function a1sDoGrupo(tx: Tx, schema: 'public' | 'pg_temp', grupoId: string) {
+  const r = (await tx.execute(sql`select cnpj_grupo_id, uf from ${sql.raw(`${schema}.certificados_digitais`)}
+    where grupo_id = ${grupoId} order by uf, cnpj_grupo_id`)) as unknown as { rows: { cnpj_grupo_id: string; uf: string }[] }
+  return r.rows
+}
+
+// A etapa B do #628 troca o unique do A1 de `grupo_id` para `cnpj_grupo_id`. Aqui uma temporária com o nome da real e o
+// unique novo faz esse papel, e o gravador roda na MESMA transação (a temporária só existe nessa conexão): ele não pode
+// depender de qual índice único existe. A tabela real tem de ficar sem a linha, senão o teste não provaria nada.
+test('com o unique por CNPJ numa tabela temporária, o A1 de cada CNPJ do grupo grava, regravar muda só o do CNPJ e o de A fica', async () => {
+  await emTransacaoDesfeita(async tx => {
+    await tx.execute(sql`create temp table certificados_digitais (like public.certificados_digitais including all) on commit drop`)
+    await tx.execute(sql`alter table pg_temp.certificados_digitais drop constraint certificados_digitais_grupo_id_key,
+      add constraint certificados_digitais_cnpj_grupo_id_key unique (cnpj_grupo_id)`)
+    const raiz = cnpjDeTeste().slice(0, 8)
+    const base = await semearContaBase(tx, { prefixo: 'CERT819', nome: `unique-por-cnpj-${runId}`, cnpj: `${raiz}000195` })
+    const idA = await cnpjIdDoGrupo(tx, base.grupoId)
+    const idB = await idDoInsert(tx, sql`insert into cnpjs_grupo (grupo_id, cnpj) values (${base.grupoId}, ${`${raiz}000276`}) returning id`)
+    // A fica em MG, B começa em MG e é regravado em SP: a UF é o que mostra qual linha mudou.
+    assert.equal((await save(base.grupoId, idA, createTestPfx(`${raiz}000195`), 'senha-a1', 'MG', tx)).ok, true)
+    assert.equal((await save(base.grupoId, idB, createTestPfx(`${raiz}000276`), 'senha-a1', 'MG', tx)).ok, true)
+    assert.equal((await save(base.grupoId, idB, createTestPfx(`${raiz}000276`), 'senha-a1', 'SP', tx)).ok, true)
+    assert.deepEqual(await a1sDoGrupo(tx, 'pg_temp', base.grupoId), [
+      { cnpj_grupo_id: idA, uf: 'MG' },
+      { cnpj_grupo_id: idB, uf: 'SP' },
+    ])
+    assert.deepEqual(await a1sDoGrupo(tx, 'public', base.grupoId), [])
+  })
+})
+
 test('upload: A1 do CNPJ A serve ao CNPJ B do mesmo grupo: aceito, a linha grava o CNPJ B, e só o CNPJ B deixa de ter a falta do A1', async () => {
   const g = await grupoDeDoisCnpjs()
   assert.deepEqual(await upload(form(createTestPfx(g.cnpjA), 'senha-a1', 'MG', g.idB)), { ok: true, titular: 'EMPRESA TESTE' })
