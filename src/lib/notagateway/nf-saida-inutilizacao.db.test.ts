@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { inspect } from 'node:util'
 import { sql } from 'drizzle-orm'
-import { cnpjDeTeste, cnpjIdDoGrupo, semearContaBase, semearGrupo, semearSegundoCnpj, semearUsuario } from '@/test/semear-conta'
+import { cnpjDeTeste, cnpjIdDoGrupo, recusado, semearContaBase, semearGrupo, semearSegundoCnpj, semearUsuario } from '@/test/semear-conta'
 import { limiteDaRotina } from '@/lib/notagateway/inutilizacao'
 
 const url = process.env.TEST_DATABASE_URL
@@ -248,15 +248,32 @@ test('número ocupado só por nota de outro CNPJ da Conta não recusa o pedido',
   })
 })
 
-test('NF sem CNPJ gravado num grupo de 2 CNPJs: recusa com a frase de nota sem CNPJ, sem linha de pedido', async () => {
+test('dois CNPJs do mesmo grupo registram pedidos para o mesmo número no mesmo ambiente e série', async () => {
   await emTransacaoDesfeita(async tx => {
-    const a = await semearConta(tx, 'A', '00000000050493')
-    const nota = await semearNotaNegada(tx, a.grupoId, 950493, '974')
-    await semearSegundoCnpj(tx, a.grupoId)
-    await tx.execute(sql`update notas_fiscais_saida set cnpj_grupo_id = null where id = ${nota}`)
-    assert.deepEqual(await m.prepararInutilizacao(tx, a.socio, nota, JUSTIFICATIVA),
-      { ok: false, erro: 'Esta nota está sem o CNPJ gravado. Avise a equipe do MOVA.' })
-    assert.equal((await inutilizacoes(tx, nota)).length, 0)
+    const a = await semearConta(tx, 'A', cnpjDeTeste())
+    const cnpjA = await cnpjIdDoGrupo(tx, a.grupoId)
+    const notaA = await semearNotaNegada(tx, a.grupoId, 950498, '16')
+    const notaB = await semearNotaNegada(tx, a.grupoId, 950499, '16')
+    const outraNotaA = await semearNotaNegada(tx, a.grupoId, 950500, '16')
+    const cnpjB = await semearSegundoCnpj(tx, a.grupoId)
+    await tx.execute(sql`update notas_fiscais_saida set cnpj_grupo_id = ${cnpjB} where id = ${notaB}`)
+    await tx.execute(sql`insert into notagateway_config (grupo_id, cnpj_grupo_id, empresa_id) values (${a.grupoId}, ${cnpjB}, 'empresa-b')`)
+
+    const pedidoA = await m.prepararInutilizacao(tx, a.socio, notaA, JUSTIFICATIVA)
+    const pedidoB = await m.prepararInutilizacao(tx, a.socio, notaB, JUSTIFICATIVA)
+    assert.ok(pedidoA.ok, pedidoA.ok ? undefined : pedidoA.erro)
+    assert.ok(pedidoB.ok, pedidoB.ok ? undefined : pedidoB.erro)
+    for (const [nota, cnpj] of [[notaA, cnpjA], [notaB, cnpjB]]) {
+      const pedidos = await inutilizacoes(tx, nota)
+      assert.deepEqual(pedidos.map(p => [p.cnpj_grupo_id, p.ambiente, p.serie, p.numero_inicial, p.numero_final]),
+        [[cnpj, 'Homologacao', '1', 16, 16]])
+    }
+
+    await recusado(tx, sp => sp.execute(sql`
+      insert into notas_fiscais_saida_inutilizacoes
+        (nota_id, grupo_id, cnpj_grupo_id, id_externo, ambiente, serie, numero_inicial, numero_final, justificativa)
+      values (${outraNotaA}, ${a.grupoId}, ${cnpjA}, ${randomUUID()}, 'Homologacao', '1', 16, 16, ${JUSTIFICATIVA})
+    `), { codigo: '23505', constraint: 'notas_fiscais_saida_inutilizacoes_numero_idx' })
   })
 })
 
@@ -319,12 +336,10 @@ test('a única outra NF viva da venda é de grupo de outra Conta: não conta, e 
   })
 })
 
-test('NF autorizada sem CNPJ gravado: o preparo recusa com a frase de só nota rejeitada, sem linha de pedido', async () => {
+test('NF autorizada: o preparo recusa com a frase de só nota rejeitada, sem linha de pedido', async () => {
   await emTransacaoDesfeita(async tx => {
     const a = await semearConta(tx, 'A', cnpjDeTeste())
     const nota = await semearNota(tx, a.grupoId, 950701, { status: 'Autorizada', numero: '16' })
-    await semearSegundoCnpj(tx, a.grupoId)
-    await tx.execute(sql`update notas_fiscais_saida set cnpj_grupo_id = null where id = ${nota}`)
     assert.deepEqual(await m.prepararInutilizacao(tx, a.socio, nota, JUSTIFICATIVA), { ok: false, erro: 'Só se inutiliza o número de nota rejeitada pela SEFAZ.' })
     assert.equal((await inutilizacoes(tx, nota)).length, 0)
   })
@@ -558,20 +573,6 @@ test('a situação na lista fica presa ao filtro da lista: nota de outro grupo o
     assert.deepEqual((await anexarSituacaoDeInutilizacao(listaA, { ...filtroA, ambiente: 'Producao' }, tx)).map(n => n.inutilizacao), [foraDoEscopo])
     // Com o próprio filtro: a situação de verdade.
     assert.equal((await anexarSituacaoDeInutilizacao(listaA, filtroA, tx))[0].inutilizacao.tipo, 'pendente')
-  })
-})
-
-test('lista: NF recusada sem CNPJ gravado não ganha botão e mostra a frase de nota sem CNPJ', async () => {
-  await emTransacaoDesfeita(async tx => {
-    const { anexarSituacaoDeInutilizacao, listarNotasEmitidas } = await import('@/lib/queries/notas-emitidas')
-    const { hojeBrt } = await import('@/lib/data-venda')
-    const a = await semearConta(tx, 'A', '00000000050496')
-    const nota = await semearNotaNegada(tx, a.grupoId, 950496, '974')
-    await semearSegundoCnpj(tx, a.grupoId)
-    await tx.execute(sql`update notas_fiscais_saida set cnpj_grupo_id = null where id = ${nota}`)
-    const filtro = { grupoId: a.grupoId, contaId: a.socio.contaId, ambiente: 'Homologacao' as const, de: '2000-01-01', ate: hojeBrt() }
-    const [situacao] = await anexarSituacaoDeInutilizacao(await listarNotasEmitidas(filtro, tx), filtro, tx)
-    assert.deepEqual(situacao.inutilizacao, { tipo: 'sem_cnpj', erro: 'Esta nota está sem o CNPJ gravado. Avise a equipe do MOVA.' })
   })
 })
 
@@ -1030,23 +1031,6 @@ test('consulta (clique) de linha já resolvida: devolve o gravado sem ir à NG',
   })
 })
 
-test('consulta (clique) de linha pendente sem CNPJ gravado: devolve a frase de sem CNPJ e não vai à NG, mesmo com credencial', async () => {
-  await emTransacaoDesfeita(async tx => {
-    const a = await semearConta(tx, 'A', cnpjDeTeste())
-    const linha = await inutilizacaoComIdade(tx, a.grupoId, 0)
-    await tx.execute(sql`update notas_fiscais_saida_inutilizacoes set cnpj_grupo_id = null where id_externo = ${linha.idExterno}`)
-    const lida = await m.inutilizacaoPeloIdExterno(tx, linha.idExterno)
-    assert.ok(lida)
-    const ng = ngQueResponde(AUTORIZADA)
-    const credencial = async () => ({ cfg: { token: 't', empresaId: 'e', ambiente: 'Homologacao' as const } })
-
-    assert.deepEqual(await m.consultarResultadoDaLinha(lida, { exec: tx, config: credencial, consultar: ng.consultar, agora: () => AGORA }),
-      { ok: false, erro: 'Esta nota está sem o CNPJ gravado. Avise a equipe do MOVA.' })
-    assert.equal(ng.chamadas.length, 0)
-    assert.equal((await linha.linha()).situacao, 'pendente')
-  })
-})
-
 // Rotina de hora em hora (#67): a pendente que passou das 4 h de reenvio do aviso, de todos os grupos.
 type RespostaDaNg = Awaited<ReturnType<Consultar>>
 
@@ -1148,25 +1132,6 @@ test('rotina: NG sem resposta no tempo limite, grupo sem credencial ou credencia
     for (const proibido of ['emp-', 'rotina67-', 'tok-cifrado', 'token-de-teste', 'sem resposta de']) {
       assert.ok(textos.every(texto => !texto.includes(proibido)), proibido)
     }
-  })
-})
-
-test('rotina: pendente vencida sem CNPJ gravado não vai à NG, mesmo com credencial, e conta como falha', async t => {
-  await emTransacaoDesfeita(async tx => {
-    await semPendenteVencidaDeFora(tx)
-    const a = await semearConta(tx, 'A', cnpjDeTeste())
-    const semCnpj = await inutilizacaoComIdade(tx, a.grupoId, 5 * HORA)
-    await tx.execute(sql`update notas_fiscais_saida_inutilizacoes set cnpj_grupo_id = null where id_externo = ${semCnpj.idExterno}`)
-    const ng = ngQueResponde(AUTORIZADA)
-    const credencial = async () => ({ cfg: { token: 't', empresaId: 'e', ambiente: 'Homologacao' as const } })
-    consoleDe(t)
-    const { resolverPendentesSemAviso } = await import('@/lib/notagateway/rotina-inutilizacao')
-
-    const resumo = await resolverPendentesSemAviso(AGORA, { exec: tx, config: credencial, consultar: ng.consultar, relogioMs: () => 0 })
-
-    assert.deepEqual(resumo, { consultadas: 1, resolvidas: 0, falhas: 1, adiadas: 0 })
-    assert.equal(ng.chamadas.length, 0)
-    assert.equal((await semCnpj.linha()).situacao, 'pendente')
   })
 })
 
@@ -1396,23 +1361,6 @@ test('aviso de linha do CNPJ B com a credencial só do CNPJ A: 200, segue penden
     assert.equal(ng.chamadas.length, 0)
     assert.equal((await inutilizacoes(tx, nota))[0].situacao, 'pendente')
     assert.deepEqual(escrito(), linhasDoAviso('ignorado: CNPJ sem credencial no ambiente da inutilização'))
-  })
-})
-
-test('aviso de linha sem CNPJ gravado: 200 com a frase de linha sem CNPJ, sem consultar a NG, e segue pendente', async t => {
-  await emTransacaoDesfeita(async tx => {
-    const a = await semearConta(tx, 'A', '00000000066020')
-    const nota = await semearNotaNegada(tx, a.grupoId, 966020, '974')
-    assert.ok((await m.prepararInutilizacao(tx, a.socio, nota, JUSTIFICATIVA)).ok)
-    const [pedido] = await inutilizacoes(tx, nota)
-    await tx.execute(sql`update notas_fiscais_saida_inutilizacoes set cnpj_grupo_id = null where id = ${pedido.id}`)
-    const ng = ngQueResponde(AUTORIZADA)
-    const escrito = consoleDe(t)
-
-    assert.equal((await receber(tx, avisoDe(pedido.id_externo), { consultar: ng.consultar })).status, 200)
-    assert.equal(ng.chamadas.length, 0)
-    assert.equal((await inutilizacoes(tx, nota))[0].situacao, 'pendente')
-    assert.deepEqual(escrito(), linhasDoAviso('ignorado: linha sem CNPJ gravado'))
   })
 })
 

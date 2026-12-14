@@ -150,6 +150,16 @@ test('decide: nota não elegível não mostra nada, e o servidor recebe o motivo
   }
 })
 
+test('decide: sem CNPJ gravado, só a nota elegível recebe o aviso de CNPJ', () => {
+  const nota = { ...notaBase, cnpjGrupoId: null }
+  assert.deepEqual(decidirInutilizacao({ ...ctxBase, nota }), {
+    tipo: 'sem_cnpj', erro: 'Esta nota está sem o CNPJ gravado. Avise a equipe do MOVA.',
+  })
+  assert.deepEqual(decidirInutilizacao({ ...ctxBase, nota: { ...nota, status: 'Autorizada' } }), {
+    tipo: 'nenhuma', erro: 'Só se inutiliza o número de nota rejeitada pela SEFAZ.',
+  })
+})
+
 test('decide: "0974" série "001" é o mesmo número e série que "974" série "1" (C4)', () => {
   assert.equal(decidirInutilizacao({ ...ctxBase, outrasNotas: [outra({ numero: '0974', serie: '001' })] }).tipo, 'numero_usado')
   assert.equal(decidirInutilizacao({ ...ctxBase, pedidos: [pedido({ serie: '001' })] }).tipo, 'pendente')

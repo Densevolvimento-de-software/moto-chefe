@@ -399,7 +399,7 @@ export const notasFiscaisSaida = pgTable('notas_fiscais_saida', {
   cancelamentoProtocolo: text('cancelamento_protocolo'),
   /** Contador que pediu à SEFAZ a liberação do cancelamento extemporâneo (#176). */
   cancelamentoContador: text('cancelamento_contador'),
-  cnpjGrupoId: uuid('cnpj_grupo_id'),
+  cnpjGrupoId: uuid('cnpj_grupo_id').notNull(),
 }, t => [
   foreignKey({ name: 'notas_fiscais_saida_cnpj_grupo_fkey', columns: [t.cnpjGrupoId, t.grupoId], foreignColumns: [cnpjsGrupo.id, cnpjsGrupo.grupoId] }),
 ])
@@ -434,7 +434,7 @@ export const notasFiscaisDevolucao = pgTable('notas_fiscais_devolucao', {
   emitidaPor:     uuid('emitida_por').references(() => usuarios.id),
   criadoEm:       timestamp('criado_em', { withTimezone: true }).notNull().defaultNow(),
   atualizadoEm:   timestamp('atualizado_em', { withTimezone: true }).notNull().defaultNow(),
-  cnpjGrupoId:    uuid('cnpj_grupo_id'),
+  cnpjGrupoId:    uuid('cnpj_grupo_id').notNull(),
 }, t => [
   foreignKey({ name: 'notas_fiscais_devolucao_cnpj_grupo_fkey', columns: [t.cnpjGrupoId, t.grupoId], foreignColumns: [cnpjsGrupo.id, cnpjsGrupo.grupoId] }),
 ])
@@ -456,7 +456,7 @@ export const notasFiscaisSaidaCartas = pgTable('notas_fiscais_saida_cartas', {
   emitidaPor:   uuid('emitida_por').references(() => usuarios.id),
   criadoEm:     timestamp('criado_em', { withTimezone: true }).notNull().defaultNow(),
   atualizadoEm: timestamp('atualizado_em', { withTimezone: true }).notNull().defaultNow(),
-  cnpjGrupoId:  uuid('cnpj_grupo_id'),
+  cnpjGrupoId:  uuid('cnpj_grupo_id').notNull(),
 }, t => [
   foreignKey({ name: 'notas_fiscais_saida_cartas_cnpj_grupo_fkey', columns: [t.cnpjGrupoId, t.grupoId], foreignColumns: [cnpjsGrupo.id, cnpjsGrupo.grupoId] }),
 ])
@@ -481,9 +481,12 @@ export const notasFiscaisSaidaInutilizacoes = pgTable('notas_fiscais_saida_inuti
   pedidaPor:     uuid('pedida_por').references(() => usuarios.id),
   criadoEm:      timestamp('criado_em', { withTimezone: true }).notNull().defaultNow(),
   atualizadoEm:  timestamp('atualizado_em', { withTimezone: true }).notNull().defaultNow(),
-  cnpjGrupoId:   uuid('cnpj_grupo_id'),
+  cnpjGrupoId:   uuid('cnpj_grupo_id').notNull(),
 }, t => [
   foreignKey({ name: 'notas_fiscais_saida_inutilizacoes_cnpj_grupo_fkey', columns: [t.cnpjGrupoId, t.grupoId], foreignColumns: [cnpjsGrupo.id, cnpjsGrupo.grupoId] }),
+  uniqueIndex('notas_fiscais_saida_inutilizacoes_numero_idx')
+    .on(t.cnpjGrupoId, t.ambiente, t.serie, t.numeroInicial)
+    .where(sql`${t.situacao} <> 'negada' and ${t.notaId} is not null`),
 ])
 
 // Acervo das NF-e de saída do Bling no Storage (bucket nfe-bling, migração

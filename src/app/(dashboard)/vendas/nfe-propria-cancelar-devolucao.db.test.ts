@@ -589,18 +589,6 @@ test('NF de B com os dois CNPJs configurados: o DELETE sai para a empresa de B (
   assert.deepEqual(ng.chamadas.filter(c => c.startsWith('DELETE ')).map(c => c.includes(`/empresas/${empresaB}/`)), [true])
 })
 
-test('NF sem CNPJ gravado num grupo de 2 CNPJs: cancelar recusa com a frase de NF sem CNPJ, sem gravar a marca e sem chamar a NG (#628 item 2)', async () => {
-  const conta = await contaComOperador()
-  const f = await notaComDevolucoes(conta, 'Homologacao', 0)
-  await semearSegundoCnpj(db, conta.grupoId)
-  await db.execute(sql`update notas_fiscais_saida set cnpj_grupo_id = null where id = ${f.notaId}`)
-  user = conta.user
-  const ng = redeNg()
-  assert.deepEqual(await actions.cancelarNfePropriaAction(f.notaId, 'venda desfeita'), { ok: false, error: 'Esta nota está sem o CNPJ gravado. Avise a equipe do MOVA.' })
-  assert.deepEqual(await motivoGravado(f.notaId), [{ cancelamento_motivo: null, status: 'Autorizada' }])
-  assert.deepEqual(ng.chamadas, [])
-})
-
 test('Conta B pedindo a consulta da NF da Conta A: "Nota não encontrada", sem chamar a NG (#628 S30)', async () => {
   const contaA = await contaComOperador()
   const contaB = await contaComOperador()
