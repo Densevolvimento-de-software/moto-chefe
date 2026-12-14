@@ -2,6 +2,7 @@ import { and, eq, inArray, or, sql, type SQL } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 import { db } from '@/lib/db'
 import { cnpjsGrupo, contas, grupos, lojas, motos } from '@/lib/db/schema'
+import { plural } from '@/lib/texto'
 
 type Executor = Pick<typeof db, 'execute'>
 
@@ -111,6 +112,11 @@ export async function estadosDosCnpjsParaEmitir(pares: ParDoCnpj[], exec: Execut
     from unnest(${sql.param(pares.map(p => p.grupoId))}::uuid[], ${sql.param(pares.map(p => p.cnpjGrupoId))}::uuid[]) with ordinality as p(grupo_id, cnpj_grupo_id, ordem)
     left join certificados_digitais d on d.grupo_id = p.grupo_id and d.cnpj_grupo_id = p.cnpj_grupo_id
     order by p.ordem`)
+  // Estado e CNPJ casam pela posição: uma linha a mais (dois A1 no mesmo CNPJ, se a chave do A1 deixar de ser única por
+  // grupo) deslocaria o estado de todos os CNPJs seguintes, e a lista mostraria "pronto" para quem não está.
+  if (rows.length !== pares.length) {
+    throw new Error(`Estados dos CNPJs: a consulta devolveu ${plural(rows.length, 'linha', 'linhas')} para ${plural(pares.length, 'CNPJ', 'CNPJs')}; o lote casa linha e CNPJ pela posição e precisa de uma por CNPJ (dois A1 no mesmo CNPJ?)`)
+  }
   return rows.map(r => ({
     a1: r.temA1 ? { titular: r.titular, validoAte: r.validoAte, valido: r.valido } : null,
     empresa: !!r.empresa,
