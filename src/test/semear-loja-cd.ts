@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm'
 import { randomUUID } from 'node:crypto'
 import { type Base, type Executor, cnpjDeTeste, idDoInsert, semearCd, semearContaBase, semearModelo, semearUsuario } from '@/test/semear-conta'
+import { sessaoDe } from '@/test/sessao'
 
 /**
  * Cenário dos testes de banco do CD (#631): uma Conta com loja comum, CD sem CNPJ e um usuário por persona. A persona é o
@@ -43,9 +44,10 @@ export async function semearContaComCd(tx: Executor, { prefixo, comCd = true }: 
 
 export function sessaoDaPersona(c: ContaComCd, p: Persona): Record<string, unknown> {
   return {
-    id: c.usuarioIds[p.chave], nome: `${p.papel} de teste`, email: `${p.chave}@teste.invalid`, papel: p.papel, papeisExtras: p.papeisExtras ?? [],
-    lojaId: p.semLoja ? null : p.noCd ? c.cdId : c.lojaId, contaId: p.papel === 'admin_geral' ? null : c.contaId,
-    gruposAcesso: [c.grupoId], gruposAprovacao: [], grupoLiberado: null, aprovaPagamentoSensivel: p.papel === 'admin_socio',
+    ...sessaoDe(c, p.papel, c.usuarioIds[p.chave], {
+      lojaId: p.semLoja ? null : p.noCd ? c.cdId : c.lojaId, contaId: p.papel === 'admin_geral' ? null : c.contaId, gruposAcesso: [c.grupoId],
+    }),
+    email: `${p.chave}@teste.invalid`, papeisExtras: p.papeisExtras ?? [], grupoLiberado: null, aprovaPagamentoSensivel: p.papel === 'admin_socio',
   }
 }
 
