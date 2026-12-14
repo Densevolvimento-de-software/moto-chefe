@@ -77,8 +77,8 @@ export async function grupoEmissorDaVenda(motoId: string, lojaIdDaVenda: string,
   return (await grupoEmissorDasMotos(lojaIdDaVenda, [motoId], exec)).get(motoId) ?? null
 }
 
-/** Faltas de "pronto para emitir": a frase da recusa e a guarda de corrida usam estes textos, sem repeti-los. */
-const SEM_CERTIFICADO_A1 = 'sem certificado A1 válido'
+/** Faltas de "pronto para emitir": a frase da recusa, a guarda de corrida e a lista de Notas fiscais usam estes textos, sem repeti-los. */
+export const SEM_CERTIFICADO_A1 = 'sem certificado A1 válido'
 export const SEM_EMPRESA_NOTA_GATEWAY = 'sem empresa na Nota Gateway'
 export const SEM_REGRA_FISCAL = 'sem regra fiscal'
 
@@ -93,23 +93,37 @@ export type EstadoDoCnpjParaEmitir = {
   regra: boolean
 }
 
-export async function estadoDoCnpjParaEmitir(grupoId: string, cnpjGrupoId: string, exec: Executor = db): Promise<EstadoDoCnpjParaEmitir> {
-  const [r] = await linhas<{ temA1: boolean; titular: string; validoAte: string; valido: boolean; empresa: boolean; regra: boolean }>(exec, sql`
+/** Um CNPJ do grupo: o par que a config, a regra e o A1 amarram (FK composta com o grupo). */
+export type ParDoCnpj = { grupoId: string; cnpjGrupoId: string }
+
+/**
+ * O estado de vários CNPJs numa consulta só, na ordem dos pares: um estado por par, mesmo sem A1.
+ * A lista de Notas fiscais lê o selo por aqui; a emissão e o checklist, pela versão de um CNPJ só, que é
+ * esta com um par. Os ids entram por `sql.param`: um array solto no `sql` viraria `($1,$2)` e quebraria o cast.
+ */
+export async function estadosDosCnpjsParaEmitir(pares: ParDoCnpj[], exec: Executor = db): Promise<EstadoDoCnpjParaEmitir[]> {
+  if (pares.length === 0) return []
+  const rows = await linhas<{ temA1: boolean; titular: string; validoAte: string; valido: boolean; empresa: boolean; regra: boolean }>(exec, sql`
     select
       d.grupo_id is not null as "temA1", d.titular, to_char(d.valido_ate at time zone 'UTC', 'YYYY-MM-DD') as "validoAte", d.valido_ate > now() as valido,
-      exists (select 1 from notagateway_config n where n.grupo_id = ${grupoId} and n.cnpj_grupo_id = ${cnpjGrupoId} and coalesce(n.empresa_id, '') <> '') as empresa,
-      exists (select 1 from regras_fiscais_saida r where r.grupo_id = ${grupoId} and r.cnpj_grupo_id = ${cnpjGrupoId}) as regra
-    from (values (1)) x(um)
-    left join certificados_digitais d on d.grupo_id = ${grupoId} and d.cnpj_grupo_id = ${cnpjGrupoId}`)
-  return {
-    a1: r?.temA1 ? { titular: r.titular, validoAte: r.validoAte, valido: r.valido } : null,
-    empresa: !!r?.empresa,
-    regra: !!r?.regra,
-  }
+      exists (select 1 from notagateway_config n where n.grupo_id = p.grupo_id and n.cnpj_grupo_id = p.cnpj_grupo_id and coalesce(n.empresa_id, '') <> '') as empresa,
+      exists (select 1 from regras_fiscais_saida r where r.grupo_id = p.grupo_id and r.cnpj_grupo_id = p.cnpj_grupo_id) as regra
+    from unnest(${sql.param(pares.map(p => p.grupoId))}::uuid[], ${sql.param(pares.map(p => p.cnpjGrupoId))}::uuid[]) with ordinality as p(grupo_id, cnpj_grupo_id, ordem)
+    left join certificados_digitais d on d.grupo_id = p.grupo_id and d.cnpj_grupo_id = p.cnpj_grupo_id
+    order by p.ordem`)
+  return rows.map(r => ({
+    a1: r.temA1 ? { titular: r.titular, validoAte: r.validoAte, valido: r.valido } : null,
+    empresa: !!r.empresa,
+    regra: !!r.regra,
+  }))
+}
+
+export async function estadoDoCnpjParaEmitir(grupoId: string, cnpjGrupoId: string, exec: Executor = db): Promise<EstadoDoCnpjParaEmitir> {
+  return (await estadosDosCnpjsParaEmitir([{ grupoId, cnpjGrupoId }], exec))[0]
 }
 
 // Regra pura: as faltas do estado, na ordem de sempre; vazio = pronto para emitir.
-function faltasDe(e: EstadoDoCnpjParaEmitir): string[] {
+export function faltasDe(e: EstadoDoCnpjParaEmitir): string[] {
   const faltas: string[] = []
   if (!e.a1?.valido) faltas.push(SEM_CERTIFICADO_A1)
   if (!e.empresa) faltas.push(SEM_EMPRESA_NOTA_GATEWAY)
