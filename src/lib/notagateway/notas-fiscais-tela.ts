@@ -1,4 +1,4 @@
-import { and, eq, inArray, sql, type AnyColumn } from 'drizzle-orm'
+import { and, eq, inArray, or, sql, type AnyColumn } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 import { db } from '@/lib/db'
 import { certificadosDigitais, cnpjsGrupo, contas, grupos, lojas, motos, motosFiscal, notagatewayConfig, regrasFiscaisSaida, usuarios } from '@/lib/db/schema'
@@ -55,25 +55,27 @@ export type GrupoDaTela = { grupoId: string; grupoNome: string; contaNome: strin
 const daContaDoEscopo = (contaDoGrupo: AnyColumn, contaDoEscopo: string | null) => (contaDoEscopo === null ? undefined : eq(contaDoGrupo, contaDoEscopo))
 
 /**
- * Motos em estoque (disponíveis, não arquivadas) de cada CNPJ e quantas têm ficha fiscal, numa consulta só. Conta no CNPJ que emite
- * a moto: o de entrada e, sem ele, o da loja (`grupoEmissorDaLinha`, que não agrega). Moto com CNPJ de entrada de outra Conta não conta.
+ * Motos em estoque (disponíveis, não arquivadas) de cada CNPJ e quantas têm ficha fiscal, numa consulta só. Conta no CNPJ que emite a moto,
+ * pela regra de `grupoEmissorDasMotos` (que não agrega, então os joins se repetem aqui; o teste compara as duas): o CNPJ de entrada da moto,
+ * se ele é do grupo da loja onde ela está ou, com `contas.transferencia_entre_grupos` ligada, do grupo de entrada da mesma Conta; senão, o
+ * CNPJ da loja. CNPJ de entrada de outra Conta não vale, e CD fora do grupo de entrada não tem emissor: a moto não conta.
  */
 async function fichasDosCnpjs(cnpjIds: string[], contaDoEscopo: string | null, exec: Executor) {
   if (cnpjIds.length === 0) return new Map<string, { total: number; comFicha: number }>()
   const grupoDaLoja = alias(grupos, 'grupo_da_loja')
-  const grupoDoCnpj = alias(grupos, 'grupo_do_cnpj')
+  const grupoDeEntrada = alias(grupos, 'grupo_de_entrada')
+  const cnpjDeEntrada = alias(cnpjsGrupo, 'cnpj_de_entrada')
   const rows = await exec
     .select({ cnpjGrupoId: cnpjsGrupo.id, total: sql<number>`count(*)::int`, comFicha: sql<number>`count(${motosFiscal.motoId})::int` })
     .from(motos)
     .innerJoin(lojas, eq(lojas.id, motos.lojaId))
     .innerJoin(grupoDaLoja, eq(grupoDaLoja.id, lojas.grupoId))
-    .innerJoin(cnpjsGrupo, eq(cnpjsGrupo.id, sql`coalesce(${motos.cnpjEntradaId}, ${lojas.cnpjGrupoId})`))
-    .innerJoin(grupoDoCnpj, eq(grupoDoCnpj.id, cnpjsGrupo.grupoId))
+    .innerJoin(contas, eq(contas.id, grupoDaLoja.contaId))
+    .leftJoin(grupoDeEntrada, and(eq(grupoDeEntrada.id, motos.grupoEntradaId), eq(grupoDeEntrada.contaId, grupoDaLoja.contaId), eq(contas.transferenciaEntreGrupos, true)))
+    .leftJoin(cnpjDeEntrada, and(eq(cnpjDeEntrada.id, motos.cnpjEntradaId), or(eq(cnpjDeEntrada.grupoId, grupoDeEntrada.id), eq(cnpjDeEntrada.grupoId, grupoDaLoja.id))))
+    .innerJoin(cnpjsGrupo, eq(cnpjsGrupo.id, sql`coalesce(${cnpjDeEntrada.id}, ${lojas.cnpjGrupoId})`))
     .leftJoin(motosFiscal, eq(motosFiscal.motoId, motos.id))
-    .where(and(
-      eq(motos.disponibilidade, 'disponivel'), motoNaoArquivada(), inArray(cnpjsGrupo.id, cnpjIds),
-      eq(grupoDaLoja.contaId, grupoDoCnpj.contaId), daContaDoEscopo(grupoDoCnpj.contaId, contaDoEscopo),
-    ))
+    .where(and(eq(motos.disponibilidade, 'disponivel'), motoNaoArquivada(), inArray(cnpjsGrupo.id, cnpjIds), daContaDoEscopo(grupoDaLoja.contaId, contaDoEscopo)))
     .groupBy(cnpjsGrupo.id)
   return new Map(rows.map(r => [r.cnpjGrupoId, { total: r.total, comFicha: r.comFicha }]))
 }

@@ -313,27 +313,51 @@ test('TE1: as fichas de cada CNPJ são as das motos que ele emite (o CNPJ de ent
   })
 })
 
-test('TE2: moto de outra Conta, arquivada ou que não está disponível não conta em nenhum CNPJ', async () => {
+test('TE2: moto arquivada ou fora de "disponível" não conta; moto com o CNPJ de entrada de outra Conta conta no CNPJ da loja, como a emissão, e nunca no da outra Conta', async () => {
   await emTransacaoDesfeita(async tx => {
     const contaA = await semearContaVazia(tx, { ...SEMENTE, nome: 'TE2A' })
     const contaB = await semearContaVazia(tx, { ...SEMENTE, nome: 'TE2B' })
+    // Chave ligada nas duas: o que barra o CNPJ de entrada de outra Conta é a Conta do grupo de entrada, não a chave desligada.
+    await linhas(tx, sql`update contas set transferencia_entre_grupos = true where id in (${contaA}, ${contaB})`)
     const a = await grupoDeUmCnpj(tx, contaA, 'TE2A')
     const b = await grupoDeUmCnpj(tx, contaB, 'TE2B')
     await motoNaLoja(tx, a.lojaId, a.cnpjId, { comFicha: true })
     await motoNaLoja(tx, b.lojaId, b.cnpjId)
     // Dado forjado: o banco só exige que o CNPJ de entrada seja do grupo de entrada, não que seja da Conta da loja.
-    await motoNaLoja(tx, b.lojaId, a.cnpjId)
-    await motoNaLoja(tx, a.lojaId, b.cnpjId)
+    const naLojaDeB = await motoNaLoja(tx, b.lojaId, a.cnpjId)
+    const naLojaDeA = await motoNaLoja(tx, a.lojaId, b.cnpjId)
     await motoNaLoja(tx, a.lojaId, a.cnpjId, { arquivada: true })
     await motoNaLoja(tx, a.lojaId, a.cnpjId, { disponibilidade: 'reservada' })
     await motoNaLoja(tx, a.lojaId, a.cnpjId, { disponibilidade: null })
+    assert.equal((await emissor.grupoEmissorDaVenda(naLojaDeB, b.lojaId, tx))?.cnpjGrupoId, b.cnpjId, 'a emissão cai no CNPJ da loja')
+    assert.equal((await emissor.grupoEmissorDaVenda(naLojaDeA, a.lojaId, tx))?.cnpjGrupoId, a.cnpjId, 'a emissão cai no CNPJ da loja')
     const doSocioDeA = await tela.linhasPorCnpj(socio(contaA, a.lojaId), tx)
-    assert.deepEqual(fichasDe(doSocioDeA, a.cnpjId), { total: 1, comFicha: 1 })
+    assert.deepEqual(fichasDe(doSocioDeA, a.cnpjId), { total: 2, comFicha: 1 })
     const doAdmin = await tela.linhasPorCnpj(adminGeral, tx)
-    assert.deepEqual(fichasDe(doAdmin, a.cnpjId), { total: 1, comFicha: 1 })
-    assert.deepEqual(fichasDe(doAdmin, b.cnpjId), { total: 1, comFicha: 0 })
+    assert.deepEqual(fichasDe(doAdmin, a.cnpjId), { total: 2, comFicha: 1 })
+    assert.deepEqual(fichasDe(doAdmin, b.cnpjId), { total: 2, comFicha: 0 })
   })
 })
+
+// A moto comprada pelo grupo 1 e parada na loja do grupo 2 da mesma Conta: a NF sai pelo CNPJ que a comprou só com a chave de transferência da
+// Conta ligada; desligada, sai pelo da loja onde ela está (`grupoEmissorDasMotos`). A contagem das fichas tem de pôr a moto no mesmo CNPJ.
+for (const ligada of [true, false]) {
+  test(`TE3: moto comprada por outro grupo da Conta, com a chave de transferência ${ligada ? 'ligada' : 'desligada'}, conta no CNPJ ${ligada ? 'que a comprou' : 'da loja onde está'}, o mesmo por onde a emissão a emite`, async () => {
+    await emTransacaoDesfeita(async tx => {
+      const contaId = await semearContaVazia(tx, { ...SEMENTE, nome: `TE3 ${ligada}` })
+      await linhas(tx, sql`update contas set transferencia_entre_grupos = ${ligada} where id = ${contaId}`)
+      const comprou = await grupoDeUmCnpj(tx, contaId, `TE3 ${ligada} comprou`)
+      const loja = await grupoDeUmCnpj(tx, contaId, `TE3 ${ligada} loja`)
+      const motoId = await motoNaLoja(tx, loja.lojaId, comprou.cnpjId, { comFicha: true })
+      const res = await tela.linhasPorCnpj(socio(contaId, comprou.lojaId, [loja.grupoId]), tx)
+      const conta = { total: 1, comFicha: 1 }
+      const naoConta = { total: 0, comFicha: 0 }
+      assert.deepEqual([fichasDe(res, comprou.cnpjId), fichasDe(res, loja.cnpjId)], ligada ? [conta, naoConta] : [naoConta, conta])
+      const ondeContou = [comprou, loja].find(g => fichasDe(res, g.cnpjId).total === 1)
+      assert.equal((await emissor.grupoEmissorDaVenda(motoId, loja.lojaId, tx))?.cnpjGrupoId, ondeContou?.cnpjId, 'a emissão sai pelo CNPJ em que a contagem pôs a moto')
+    })
+  })
+}
 
 const uma = (res: Awaited<ReturnType<typeof tela.linhasPorCnpj>>, cnpjGrupoId: string) => res.flatMap(g => g.cnpjs).find(c => c.cnpjGrupoId === cnpjGrupoId)!
 
