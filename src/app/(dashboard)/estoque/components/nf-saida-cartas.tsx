@@ -180,7 +180,7 @@ export function NfSaidaCartas({ nota, formAberto, onFecharForm }: Props) {
                 {c.situacao === 'recusada' && (
                   // O motivo vem como "Código: 215\r\nDescrição: ...": a quebra de linha separa os dois.
                   <div className="text-destructive">
-                    <p className="whitespace-pre-line">{motivoDaCartaRecusada(c.motivoStatus)}</p>
+                    <p className="whitespace-pre-line wrap-anywhere">{motivoDaCartaRecusada(c.motivoStatus)}</p>
                     {recusadaPor573(c.motivoStatus) ? (
                       <p>A SEFAZ já tem este número: a próxima carta usa o seguinte.</p>
                     ) : (
@@ -211,7 +211,7 @@ export function NfSaidaCartas({ nota, formAberto, onFecharForm }: Props) {
         </div>
       )}
 
-      {erro && <p className="whitespace-pre-line text-xs text-destructive">{erro}</p>}
+      {erro && <p className="whitespace-pre-line text-xs text-destructive wrap-anywhere">{erro}</p>}
     </>
   )
 }

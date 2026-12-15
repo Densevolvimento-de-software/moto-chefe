@@ -275,7 +275,7 @@ export function NfSaidaCard({ nota, onAtualizada, podeAdministrar, papel }: Prop
       </div>
     )
   } else if (ehRecusada(nota.status)) {
-    corpo = nota.motivoStatus && <p className="text-xs text-destructive">{nota.motivoStatus}</p>
+    corpo = nota.motivoStatus && <p className="text-xs text-destructive wrap-anywhere">{nota.motivoStatus}</p>
   } else if (!ehFinal(nota.status)) {
     corpo = podeDescartarTentativa(nota, new Date()) && podeAdministrar ? (
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-muted p-3">
@@ -340,7 +340,7 @@ export function NfSaidaCard({ nota, onAtualizada, podeAdministrar, papel }: Prop
         <NfSaidaCartas nota={nota} formAberto={cartaAberta} onFecharForm={() => setCartaAberta(false)} />
       )}
       {corpo}
-      {erro && <p className="whitespace-pre-line text-xs text-destructive">{erro}</p>}
+      {erro && <p className="whitespace-pre-line text-xs text-destructive wrap-anywhere">{erro}</p>}
       {devolvendo && <DevolucaoNfDialog nota={nota} onFechar={r => { setDevolvendo(false); if (r) onAtualizada({ ...nota, devolucaoViva: ehDevolucaoViva(r.status) }) }} />}
     </div>
   )
