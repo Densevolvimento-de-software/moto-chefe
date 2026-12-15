@@ -6,7 +6,7 @@ import { after, before, beforeEach, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { cnpjDeTeste, cnpjIdDoGrupo, semearContaBase, semearGrupo, semearSegundoCnpj, semearUsuario, type Base } from '@/test/semear-conta'
+import { cnpjDeTeste, cnpjIdDoGrupo, idDoInsert, semearContaBase, semearContaVazia, semearGrupo, semearSegundoCnpj, semearUsuario, type Base } from '@/test/semear-conta'
 import { FRASE_GRUPO_COM_VARIOS_CNPJS } from '@/lib/grupo-cnpj'
 import { formatarCpfCnpj } from '@/lib/documento'
 
@@ -271,6 +271,24 @@ test('Mercado Pago sem o documento do titular: grava nulo e não avisa', async (
   await editar(a.grupoId, { mpToken: tokenDeConta().token })
   assert.equal((await config(a.grupoId)).titular_documento, null)
   assert.equal((await acoes.listarGruposAction()).find(g => g.id === a.grupoId)!.mpOutroCnpj, false)
+})
+
+// #632 (Q7): grupo sem CNPJ não tem com qual comparar o titular da credencial: a lista não avisa.
+test('grupo sem CNPJ com credencial do Mercado Pago de qualquer titular: a lista não avisa de outro CNPJ', async () => {
+  comoAdmin(await conta('A'))
+  const contaId = await semearContaVazia(db, { prefixo: 'MPCRED', nome: `Sem CNPJ ${randomUUID()}` })
+  const grupoId = await idDoInsert(db, sql`insert into grupos (nome, cnpj, conta_id) values (${`MPCRED Sem CNPJ ${randomUUID()}`}, null, ${contaId}) returning id`)
+  try {
+    await db.execute(sql`insert into mercadopago_config (grupo_id, token, user_id, titular_documento)
+      values (${grupoId}, 'cifrado-de-teste', ${tokenDeConta().userId}, ${cnpjDeTeste()})`)
+
+    const linha = (await acoes.listarGruposAction()).find(g => g.id === grupoId)!
+    assert.equal(linha.mpConectado, true)
+    assert.equal(linha.mpOutroCnpj, false)
+  } finally {
+    await db.execute(sql`delete from grupos where id = ${grupoId}`)
+    await db.execute(sql`delete from contas where id = ${contaId}`)
+  }
 })
 
 // #236: contas de outro CNPJ liberadas para a tela PIX. Só grupo com chave própria do mcp.ai.

@@ -1,6 +1,6 @@
 'use server'
 import { db } from '@/lib/db'
-import { grupos, lojas, motos, usuarios } from '@/lib/db/schema'
+import { lojas, motos, usuarios } from '@/lib/db/schema'
 import { eq, and, ne, count } from 'drizzle-orm'
 import { getUsuarioLogado } from '@/lib/auth'
 import { revalidatePath } from 'next/cache'
@@ -8,7 +8,7 @@ import { geoDaLoja } from '@/lib/frete'
 import { cifrarSenhaFabrica } from '@/lib/fabrica-senha'
 import { motoNaoArquivada } from '@/lib/queries/showroom'
 import { acao, RecusaUsuario, type ResultadoAction } from '@/lib/resultado-action'
-import { criarCnpjDoGrupo, type DadosDoCnpj } from '@/lib/cnpj-da-loja-cadastro'
+import { criarCnpjDoGrupo, editarCnpjDoGrupo, travarGrupo, type DadosDaEmpresa, type DadosDoCnpj } from '@/lib/cnpj-da-loja-cadastro'
 import { escolherCnpjDoGrupo, FRASE_CNPJ_NAO_ENCONTRADO } from '@/lib/grupo-cnpj'
 import { cnpjsDoGrupo } from '@/lib/grupo'
 import { CHAVE_GRUPO_VARIOS_CNPJS } from '@/lib/liberacao-gradual-lista'
@@ -45,16 +45,20 @@ function texto(formData: FormData, campo: string): string | null {
   return typeof valor === 'string' ? valor.trim() || null : null
 }
 
-// Os 6 campos de um CNPJ novo, se algum veio preenchido (só a razão social, sem o número, também é pedido de CNPJ novo).
-function cnpjNovoDoFormulario(formData: FormData): DadosDoCnpj | null {
-  const dados = {
-    cnpj: texto(formData, 'cnpj'),
+// Os 5 dados da empresa de um CNPJ. O número não passa por aqui: não muda depois de cadastrado.
+function dadosDaEmpresa(formData: FormData): DadosDaEmpresa {
+  return {
     razaoSocial: texto(formData, 'razaoSocial'),
     enderecoSede: texto(formData, 'enderecoSede'),
     cidadeSede: texto(formData, 'cidadeSede'),
     comarcaForo: texto(formData, 'comarcaForo'),
     emailContador: texto(formData, 'emailContador'),
   }
+}
+
+// Os 6 campos de um CNPJ novo, se algum veio preenchido (só a razão social, sem o número, também é pedido de CNPJ novo).
+function cnpjNovoDoFormulario(formData: FormData): DadosDoCnpj | null {
+  const dados = { cnpj: texto(formData, 'cnpj'), ...dadosDaEmpresa(formData) }
   return Object.values(dados).some(Boolean) ? { ...dados, cnpj: dados.cnpj ?? '' } : null
 }
 
@@ -80,12 +84,7 @@ async function criarLoja(formData: FormData) {
   const variosCnpjs = await liberadaParaGrupo(CHAVE_GRUPO_VARIOS_CNPJS, grupoId)
 
   await db.transaction(async tx => {
-    // A linha do grupo fica trancada até o fim: duas lojas criadas juntas não contam os CNPJs de antes uma da outra.
-    // `no key update` deixa passar quem só aponta para o grupo por chave estrangeira.
-    const [grupo] = ehUuid(grupoId)
-      ? await tx.select({ id: grupos.id, contaId: grupos.contaId }).from(grupos).where(eq(grupos.id, grupoId)).for('no key update')
-      : []
-    if (!grupo) throw new RecusaUsuario('Grupo não encontrado')
+    const grupo = await travarGrupo(tx, grupoId)
     const cnpjs = await cnpjsDoGrupo(grupo.contaId, grupo.id, tx)
 
     // O CNPJ vai explícito: o gatilho da 0227 só fica para o código antigo.
@@ -115,6 +114,47 @@ async function criarLoja(formData: FormData) {
   })
   revalidatePath('/admin/lojas')
   return { geocodificado }
+}
+
+/**
+ * Corrige os 5 dados da empresa de um CNPJ do grupo (`razaoSocial`, `enderecoSede`, `cidadeSede`, `comarcaForo`,
+ * `emailContador`). O número não muda: o servidor monta o que grava com esses 5 campos e nunca lê `cnpj` do formulário.
+ */
+export async function editarCnpjDoGrupoAction(grupoId: string, cnpjGrupoId: string, formData: FormData): Promise<ResultadoAction> {
+  return acao(() => editarCnpj(grupoId, cnpjGrupoId, formData))
+}
+async function editarCnpj(grupoId: string, cnpjGrupoId: string, formData: FormData) {
+  await assertAdmin()
+  await db.transaction(async tx => {
+    const grupo = await travarGrupo(tx, grupoId)
+    await editarCnpjDoGrupo(tx, grupo.id, cnpjGrupoId, dadosDaEmpresa(formData))
+  })
+  revalidatePath('/admin/grupos')
+  revalidatePath('/admin/lojas')
+}
+
+/**
+ * Passa a loja para outro CNPJ do mesmo grupo, só com a chave `grupo_varios_cnpjs` ligada para o grupo dela. Só muda o CNPJ da
+ * loja: o CNPJ de entrada das motos que ela já recebeu continua o que era (a NF de saída sai por ele, #552).
+ */
+export async function trocarCnpjDaLojaAction(lojaId: string, cnpjGrupoId: string): Promise<ResultadoAction> {
+  return acao(() => trocarCnpjDaLoja(lojaId, cnpjGrupoId))
+}
+async function trocarCnpjDaLoja(lojaId: string, cnpjGrupoId: string) {
+  await assertAdmin()
+  const [loja] = ehUuid(lojaId) ? await db.select({ grupoId: lojas.grupoId, tipo: lojas.tipo }).from(lojas).where(eq(lojas.id, lojaId)).limit(1) : []
+  if (!loja) throw new RecusaUsuario('Loja não encontrada')
+  if (loja.tipo === 'cd') throw new RecusaUsuario(FRASE_CD_SEM_CNPJ)
+  // O grupo vem da loja lida no servidor, nunca do pedido; a chave é lida antes da transação, como em criarLoja.
+  if (!(await liberadaParaGrupo(CHAVE_GRUPO_VARIOS_CNPJS, loja.grupoId))) throw new RecusaUsuario(FRASE_UM_CNPJ_SO)
+
+  await db.transaction(async tx => {
+    const grupo = await travarGrupo(tx, loja.grupoId)
+    const escolha = escolherCnpjDoGrupo(await cnpjsDoGrupo(grupo.contaId, grupo.id, tx), cnpjGrupoId)
+    if (!escolha.ok) throw new RecusaUsuario(FRASE_CNPJ_NAO_ENCONTRADO)
+    await tx.update(lojas).set({ cnpjGrupoId: escolha.cnpj.id }).where(eq(lojas.id, lojaId))
+  })
+  revalidatePath('/admin/lojas')
 }
 
 export async function editarLojaAction(id: string, formData: FormData): Promise<ResultadoAction<{ geocodificado: boolean }>> {

@@ -199,7 +199,7 @@ async function editarGrupo(id: string, dados: GrupoInput) {
   })
   if (!idsPix.ok) throw new RecusaUsuario(idsPix.erro)
   // O Mercado Pago é consultado antes, fora da transação; grupo e credencial gravam juntos ou nada grava.
-  const mp = await conferirCredencialMp({ mpToken: dados.mpToken, mpRemover: dados.mpRemover }, dados.cnpj, DEPENDENCIAS_CREDENCIAL_MP)
+  const mp = await conferirCredencialMp({ mpToken: dados.mpToken, mpRemover: dados.mpRemover }, [dados.cnpj], DEPENDENCIAS_CREDENCIAL_MP)
   if (!mp.ok) throw new RecusaUsuario(mp.erro)
 
   const razaoSocial = dados.razaoSocial?.trim() || null
