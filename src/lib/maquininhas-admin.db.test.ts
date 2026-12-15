@@ -88,9 +88,9 @@ test('Conta B não lista, não edita nem desativa maquininha da Conta A; mesma f
 
     assert.deepEqual(await mod.listarMaquininhasDoCadastro(tx, b), [])
     const naoEncontrada = { message: 'Maquininha não encontrada' }
-    await assert.rejects(mod.editarMaquininha(tx, b, daA.id, { escolha: 'rede', nome: 'Tomada' }), naoEncontrada)
+    await assert.rejects(mod.editarMaquininha(tx, await doGestor(tx, b), daA.id, { escolha: 'rede', nome: 'Tomada' }), naoEncontrada)
     await assert.rejects(mod.definirMaquininhaAtiva(tx, b, daA.id, false), naoEncontrada)
-    await assert.rejects(mod.editarMaquininha(tx, b, '00000000-0000-0000-0000-000000000000', { escolha: 'rede', nome: 'X' }), naoEncontrada)
+    await assert.rejects(mod.editarMaquininha(tx, await doGestor(tx, b), '00000000-0000-0000-0000-000000000000', { escolha: 'rede', nome: 'X' }), naoEncontrada)
 
     // B pode cadastrar a mesma operadora no próprio grupo; a da A segue intacta.
     await mod.criarMaquininha(tx, await doGestor(tx, b), { escolha: 'stone', nome: 'Stone B' })
@@ -105,9 +105,9 @@ test('editar troca nome e operadora; não pode virar operadora já cadastrada no
     await mod.criarMaquininha(tx, await doGestor(tx, g), { escolha: 'cielo', nome: 'Cielo' })
     const lista = await mod.listarMaquininhasDoCadastro(tx, g)
     const cielo = lista.find(m => m.operadora === 'cielo')!
-    await assert.rejects(mod.editarMaquininha(tx, g, cielo.id, { escolha: 'stone', nome: 'Cielo' }),
+    await assert.rejects(mod.editarMaquininha(tx, await doGestor(tx, g), cielo.id, { escolha: 'stone', nome: 'Cielo' }),
       { message: 'Essa operadora já está cadastrada no grupo' })
-    await mod.editarMaquininha(tx, g, cielo.id, { escolha: 'rede', nome: 'Rede da loja' })
+    await mod.editarMaquininha(tx, await doGestor(tx, g), cielo.id, { escolha: 'rede', nome: 'Rede da loja' })
     assert.deepEqual(await maquininhasDoGrupo(tx, g), [
       { operadora: 'rede', nome: 'Rede da loja' }, { operadora: 'stone', nome: 'Stone' },
     ])
@@ -202,8 +202,56 @@ test('editar não troca o CNPJ da maquininha, mesmo com outro CNPJ do grupo no p
     const d = await semearDoisCnpjs(tx, { prefixo: 'MQ633A', nome: 'Edita CNPJ' })
     await mod.criarMaquininha(tx, gestorDe(d), { escolha: 'stone', nome: 'Stone A', cnpjGrupoId: d.cnpjAId })
     const [stone] = await mod.listarMaquininhasDoCadastro(tx, d.grupoId)
-    await mod.editarMaquininha(tx, d.grupoId, stone.id, { escolha: 'stone', nome: 'Stone renomeada', cnpjGrupoId: d.cnpjBId })
+    await mod.editarMaquininha(tx, gestorDe(d), stone.id, { escolha: 'stone', nome: 'Stone renomeada', cnpjGrupoId: d.cnpjBId })
     const [depois] = await linhas(tx, sql`select nome, cnpj_grupo_id from maquininhas where id = ${stone.id}`)
     assert.deepEqual([depois.nome, depois.cnpj_grupo_id], ['Stone renomeada', d.cnpjAId])
+  })
+})
+
+// A unicidade da operadora é por CNPJ (0247): com 2 CNPJs, cada um tem a sua; com 1, a frase segue a de sempre ("no grupo").
+const comoLista = (lista: { nome: string; operadora: string; cnpjGrupoId: string | null }[]) => lista.map(m => [m.nome, m.operadora, m.cnpjGrupoId])
+
+test('grupo de 2 CNPJs: cada CNPJ cadastra a mesma operadora (#633)', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const d = await semearDoisCnpjs(tx, { prefixo: 'MQ633A', nome: 'Mesma operadora' })
+    await mod.criarMaquininha(tx, gestorDe(d), { escolha: 'stone', nome: 'Stone A', cnpjGrupoId: d.cnpjAId })
+    await mod.criarMaquininha(tx, gestorDe(d), { escolha: 'stone', nome: 'Stone B', cnpjGrupoId: d.cnpjBId })
+    assert.deepEqual(comoLista(await mod.listarMaquininhasDoCadastro(tx, d.grupoId)),
+      [['Stone A', 'stone', d.cnpjAId], ['Stone B', 'stone', d.cnpjBId]])
+  })
+})
+
+test('grupo de 2 CNPJs: a mesma operadora de novo no mesmo CNPJ é recusada com a frase do CNPJ (#633)', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const d = await semearDoisCnpjs(tx, { prefixo: 'MQ633A', nome: 'Repete no CNPJ' })
+    await mod.criarMaquininha(tx, gestorDe(d), { escolha: 'stone', nome: 'Stone A', cnpjGrupoId: d.cnpjAId })
+    await assert.rejects(mod.criarMaquininha(tx, gestorDe(d), { escolha: 'stone', nome: 'Stone A de novo', cnpjGrupoId: d.cnpjAId }),
+      { message: 'Essa operadora já está cadastrada neste CNPJ.' })
+    assert.deepEqual(comoLista(await mod.listarMaquininhasDoCadastro(tx, d.grupoId)), [['Stone A', 'stone', d.cnpjAId]])
+  })
+})
+
+test('grupo de 2 CNPJs: editar a maquininha de B para uma operadora que só o CNPJ A tem é aceito (#633)', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const d = await semearDoisCnpjs(tx, { prefixo: 'MQ633A', nome: 'Edita para a de A' })
+    await mod.criarMaquininha(tx, gestorDe(d), { escolha: 'stone', nome: 'Stone A', cnpjGrupoId: d.cnpjAId })
+    await mod.criarMaquininha(tx, gestorDe(d), { escolha: 'rede', nome: 'Rede B', cnpjGrupoId: d.cnpjBId })
+    const redeB = (await mod.listarMaquininhasDoCadastro(tx, d.grupoId)).find(m => m.operadora === 'rede')!
+    await mod.editarMaquininha(tx, gestorDe(d), redeB.id, { escolha: 'stone', nome: 'Stone B' })
+    assert.deepEqual(comoLista(await mod.listarMaquininhasDoCadastro(tx, d.grupoId)),
+      [['Stone A', 'stone', d.cnpjAId], ['Stone B', 'stone', d.cnpjBId]])
+  })
+})
+
+test('grupo de 2 CNPJs: editar para uma operadora que o próprio CNPJ já tem é recusado com a frase do CNPJ, e a maquininha não muda (#633)', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const d = await semearDoisCnpjs(tx, { prefixo: 'MQ633A', nome: 'Edita para a do CNPJ' })
+    await mod.criarMaquininha(tx, gestorDe(d), { escolha: 'stone', nome: 'Stone A', cnpjGrupoId: d.cnpjAId })
+    await mod.criarMaquininha(tx, gestorDe(d), { escolha: 'rede', nome: 'Rede A', cnpjGrupoId: d.cnpjAId })
+    const redeA = (await mod.listarMaquininhasDoCadastro(tx, d.grupoId)).find(m => m.operadora === 'rede')!
+    await assert.rejects(mod.editarMaquininha(tx, gestorDe(d), redeA.id, { escolha: 'stone', nome: 'Rede A' }),
+      { message: 'Essa operadora já está cadastrada neste CNPJ.' })
+    assert.deepEqual(comoLista(await mod.listarMaquininhasDoCadastro(tx, d.grupoId)),
+      [['Rede A', 'rede', d.cnpjAId], ['Stone A', 'stone', d.cnpjAId]])
   })
 })
