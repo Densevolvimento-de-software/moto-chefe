@@ -1,5 +1,6 @@
-// Faixa do topo do sócio (#704, variante A do protótipo): uma linha por loja atrasada, cada uma com "Pagar" para a /mensalidade; o grupo
-// de uma loja só mantém a frase de antes de ser por loja. Os valores e as datas são os do protótipo aprovado (hoje = 14/12/2026).
+// Faixa do topo do sócio (#704, variante A do protótipo): uma linha por loja com cobrança em aberto, a vencer ou vencida, cada uma com
+// "Pagar" para a /mensalidade; o grupo de uma loja só mantém a frase de antes de ser por loja. Os valores e as datas são os do protótipo
+// aprovado (hoje = 14/12/2026).
 import { createElement } from 'react'
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -78,6 +79,6 @@ test('adesão aberta da loja nova: vermelha, com o valor sem multa e a frase de 
   ])
 })
 
-test('sem loja atrasada nem outro grupo, a faixa não aparece', () => {
+test('sem loja com cobrança em aberto nem outro grupo, a faixa não aparece', () => {
   assert.deepEqual(faixa({}), [])
 })

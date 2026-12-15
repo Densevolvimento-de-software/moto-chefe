@@ -151,7 +151,7 @@ mensalidade é uma cobrança por grupo e competência (`src/lib/mensalidade/gera
   adesão, 1º acesso, link do Mercado Pago e e-mails) e o bloqueio por loja. A regra de quem cai na
   tela é uma função só (`deveCairNaTela`, `src/lib/mensalidade/regras.ts`), usada pelo layout, pela
   `/mensalidade` e pelo acesso liberado do `admin_rede`; a faixa do topo mostra uma linha por loja
-  atrasada, cada uma com o link para pagar.
+  com cobrança em aberto (também a que ainda vai vencer), cada uma com o link para pagar.
 - Por fazer no #704: Admin > Mensalidades e Admin > Adesões por loja (inclusive ligar a ficha à
   loja, que grava `loja_ligada_em`) e a migração 0257, que tira as uniques por grupo. Até ela, o
   grupo tem uma ficha só, ou seja, uma loja que paga.
