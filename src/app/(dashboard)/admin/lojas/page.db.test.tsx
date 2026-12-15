@@ -37,8 +37,11 @@ const propsDe = <T,>(html: string, seletor: string) => {
 }
 const colunas = (html: string) => [...html.matchAll(/<th[^>]*>([^<]*)<\/th>/g)].map(m => m[1])
 const cartoes = (html: string) => (html.match(/<li[ >]/g) ?? []).length
+const classesDe = (html: string, abertura: RegExp) => (abertura.exec(html)?.[1] ?? '').split(' ').filter(Boolean)
 const nomeDaLoja = async (id: string) =>
   ((await pagina.db().execute(sql`select nome from lojas where id = ${id}`)) as unknown as { rows: { nome: string }[] }).rows[0].nome
+const grupoDaLoja = async (id: string) =>
+  ((await pagina.db().execute(sql`select g.nome from lojas l join grupos g on g.id = l.grupo_id where l.id = ${id}`)) as unknown as { rows: { nome: string }[] }).rows[0].nome
 const cnpjDe = async (grupoId: string) =>
   ((await pagina.db().execute(sql`select cnpj from cnpjs_grupo where grupo_id = ${grupoId}`)) as unknown as { rows: { cnpj: string }[] }).rows[0].cnpj
 
@@ -131,4 +134,28 @@ test('admin_geral: o Nova Loja recebe os grupos ativos e o grupo da barra; o Edi
   const editar = propsDe<Editar>(html, `data-editar="${c.a1.lojaId}"`)!
   assert.deepEqual([editar.loja.cep, editar.loja.fabricaEmail, editar.loja.temFabricaSenha], ['37550000', 'portal@fabrica.example', true])
   assert.equal('fabricaSenha' in editar.loja, false)
+})
+
+// A tabela do admin_geral mede 1075 px e a caixa dela tem 974 px aos 1280 px (Etapa 6): abaixo de 1280 px o Desativar só aparecia rolando
+// a tabela para o lado. O JSDOM não mede largura; o que dá para observar é o ponto de corte que a página escreve, e a medida em px fica
+// para o navegador.
+test('lista em cartões até 1279 px e tabela só a partir de 1280 px (xl), não a partir de 1024 px (lg)', async () => {
+  const { a1 } = await cenario()
+  const html = await pagina.renderizarComo(Pagina, a1, 'admin_geral', 'geral-corte')
+
+  const lista = classesDe(html, /<ul class="([^"]*)"/)
+  const caixaDaTabela = classesDe(html, /<div class="([^"]*)"><div data-slot="table-container"/)
+  assert.ok(lista.includes('xl:hidden'), `lista em cartões: ${lista.join(' ')}`)
+  assert.ok(caixaDaTabela.includes('hidden') && caixaDaTabela.includes('xl:block'), `caixa da tabela: ${caixaDaTabela.join(' ')}`)
+  assert.deepEqual([...lista, ...caixaDaTabela].filter(classe => classe.startsWith('lg:')), [])
+})
+
+// Nome, grupo e cidade passam a ser cortados na largura da coluna (é o que faz a tabela caber aos 1280 px): o texto inteiro tem de ficar no title.
+test('admin_geral: nome, grupo e cidade que a coluna corta ficam inteiros no title da tabela', async () => {
+  const { a1 } = await cenario()
+  const cidade = `Cidade com nome comprido ${randomUUID().slice(0, 8)}`
+  await pagina.db().execute(sql`update lojas set cidade = ${cidade} where id = ${a1.lojaId}`)
+  const html = await pagina.renderizarComo(Pagina, a1, 'admin_geral', 'geral-title')
+
+  for (const texto of [await nomeDaLoja(a1.lojaId), await grupoDaLoja(a1.lojaId), cidade]) assert.ok(html.includes(`title="${texto}"`), texto)
 })

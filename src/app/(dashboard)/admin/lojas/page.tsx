@@ -49,8 +49,8 @@ export default async function LojasPage() {
         </div>
         {cadastro && <NovaLojaDialog grupos={cadastro.grupos} grupoIdDefault={cadastro.grupoIdDefault} />}
       </div>
-      {/* Celular e tablet: um cartão por loja. */}
-      <ul className="divide-y overflow-hidden rounded-lg border bg-card lg:hidden">
+      {/* Celular, tablet e telas até 1279 px: um cartão por loja. */}
+      <ul className="divide-y overflow-hidden rounded-lg border bg-card xl:hidden">
         {lista.map(loja => (
           <li key={loja.id} className={`space-y-1 px-3.5 py-3${loja.ativa ? '' : ' opacity-60'}`}>
             <div className="flex items-center justify-between gap-2 font-semibold">
@@ -65,7 +65,9 @@ export default async function LojasPage() {
           </li>
         ))}
       </ul>
-      <div className="hidden rounded-lg border bg-card lg:block">
+      {/* Aos 1280 px a caixa mede 974 px e a tabela do admin_geral, sem corte, 1075 px: o Desativar só aparecia rolando a tabela (Etapa 6 do #632).
+          Nome, grupo e cidade cortam num teto de largura, com o texto inteiro no title, para ela caber daí em diante; com mais largura as colunas se alargam e o corte diminui. */}
+      <div className="hidden rounded-lg border bg-card xl:block">
         <Table>
           <TableHeader>
             <TableRow>
@@ -81,11 +83,11 @@ export default async function LojasPage() {
           <TableBody>
             {lista.map(loja => (
               <TableRow key={loja.id} className={loja.ativa ? undefined : 'opacity-60'}>
-                <TableCell className="font-medium">{loja.nome}</TableCell>
-                {comGrupo && <TableCell><Badge variant="outline">{loja.grupoNome}</Badge></TableCell>}
+                <TableCell className="max-w-42 truncate font-medium" title={loja.nome}>{loja.nome}</TableCell>
+                {comGrupo && <TableCell className="max-w-40"><Badge variant="outline" className="max-w-full" title={loja.grupoNome}><span className="truncate">{loja.grupoNome}</span></Badge></TableCell>}
                 <TableCell className="tabular-nums">{loja.cnpj ?? SEM_CNPJ}</TableCell>
                 <TableCell><TipoBadge tipo={loja.tipo} /></TableCell>
-                <TableCell>{loja.cidade}</TableCell>
+                <TableCell className="max-w-36 truncate" title={loja.cidade}>{loja.cidade}</TableCell>
                 <TableCell><StatusBadge ativa={loja.ativa} /></TableCell>
                 {isSuperAdmin && <TableCell>{acoes(loja)}</TableCell>}
               </TableRow>
