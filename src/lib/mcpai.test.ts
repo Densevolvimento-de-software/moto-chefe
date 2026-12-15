@@ -115,6 +115,13 @@ test('PIX: Sicredi do Sul de Minas continua fora — não é conta de receber ve
   assert.equal(bancoEntraNoPix('Sicoob Empresas', '57.113.017/0001-72'), true)
 })
 
+// #632 (PR5b): o Editar Grupo grava `grupos.cnpj` só com dígitos (o número vem da linha de cnpjs_grupo); a trava tem de valer igual.
+test('PIX: a Sicredi do Sul de Minas segue fora com o CNPJ do grupo só em dígitos, e a trava não pega o de outro grupo', () => {
+  assert.equal(bancoEntraNoPix('Sicredi Empresas', '57113017000172'), false)
+  assert.equal(bancoEntraNoPix('Sicoob Empresas', '57113017000172'), true)
+  assert.equal(bancoEntraNoPix('Sicredi Empresas', '63009605000163'), true)
+})
+
 test('PIX: a Sicredi da BH entra — a trava é só do Sul de Minas', () => {
   assert.equal(bancoEntraNoPix('Sicredi Empresas', '63.009.605/0001-63'), true)
 })

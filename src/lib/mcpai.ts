@@ -513,7 +513,9 @@ const BANCOS_FORA_DO_PIX_POR_CNPJ: Record<string, string[]> = {
 }
 
 export function bancoEntraNoPix(banco: string, cnpjGrupo: string): boolean {
-  return !(BANCOS_FORA_DO_PIX_POR_CNPJ[cnpjGrupo] ?? []).includes(banco)
+  // Pelos dígitos dos dois lados: o CNPJ do grupo chega com ou sem máscara (o Editar Grupo o grava só com dígitos).
+  const fora = Object.entries(BANCOS_FORA_DO_PIX_POR_CNPJ).find(([cnpj]) => mesmoCnpj(cnpj, cnpjGrupo))?.[1] ?? []
+  return !fora.includes(banco)
 }
 
 type TransacaoPix = {
