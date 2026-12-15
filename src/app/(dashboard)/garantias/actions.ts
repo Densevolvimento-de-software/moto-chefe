@@ -1,7 +1,7 @@
 'use server'
 import { getUsuarioLogado } from '@/lib/auth'
 import { lojaDaMotoParaGravar, travarMotoNaoArquivada } from '@/lib/moto-do-usuario'
-import { podeAbrirRegistroDaLoja } from '@/lib/acesso-registro'
+import { exigirLojaQueLanca, podeAbrirRegistroDaLoja } from '@/lib/acesso-registro'
 import { contaDoGrupoAtivo, listarLojaIdsDoGrupoAtivo } from '@/lib/grupo'
 import { lojasDoUsuario } from '@/lib/lojas-do-escopo-grupo'
 import { motoDaContaPorChassi } from '@/lib/busca-chassi'
@@ -77,6 +77,8 @@ async function gravarGarantia(g: {
   dataPedidoPeca?: string
   numeroPedidoFabrica?: string
 }) {
+  // A loja da garantia é a da moto, que quem chama já achou na Conta e na loja que o usuário opera.
+  await exigirLojaQueLanca(g.lojaId)
   const dataFim = addDias(g.dataInicio, 30)
 
   // A função do banco roda na transação que já travou a moto: um arquivar no meio faz recusar (#688).

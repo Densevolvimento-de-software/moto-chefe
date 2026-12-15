@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
 import { idDoInsert } from '@/test/semear-conta'
 import { semearDespesa, semearSaidaDoExtrato } from '@/test/semear-despesas'
-import { PERSONAS, semearContaComCd, sessaoDaPersona, type ContaComCd, type Persona } from '@/test/semear-loja-cd'
+import { PERSONAS, semearContaComCd, semearMotoDisponivel, sessaoDaPersona, type ContaComCd, type Persona } from '@/test/semear-loja-cd'
 import { FRASE_CD_SO_MOTO } from '@/lib/loja-cd'
 import type { ResultadoAction } from '@/lib/resultado-action'
 
@@ -26,6 +26,7 @@ let agenda: typeof import('@/app/(dashboard)/agenda/actions')
 let cupons: typeof import('@/app/(dashboard)/cupons/actions')
 let despesas: typeof import('@/app/(dashboard)/despesas/actions')
 let contasPagar: typeof import('@/app/(dashboard)/contas-pagar/actions')
+let garantias: typeof import('@/app/(dashboard)/garantias/actions')
 let usuario: Record<string, unknown> = {}
 let grupoAtivoNoCookie: string | null = null
 const subidosAoStorage: string[] = []
@@ -51,6 +52,7 @@ before(async () => {
   cupons = await import('@/app/(dashboard)/cupons/actions')
   despesas = await import('@/app/(dashboard)/despesas/actions')
   contasPagar = await import('@/app/(dashboard)/contas-pagar/actions')
+  garantias = await import('@/app/(dashboard)/garantias/actions')
 })
 after(async () => {
   for (const m of mocks) m.restore()
@@ -183,6 +185,15 @@ const LANCAMENTOS: Lancamento[] = [
     // A saída e a despesa dela: as duas guardam a loja e a categoria.
     retrato: async saidaId => (await execRows(sql`select o.categoria, o.loja_id, o.despesa_id, d.categoria as despesa_categoria, d.loja_id as despesa_loja
       from despesas_open_finance o join despesas d on d.id = o.despesa_id where o.id = ${saidaId}`))[0],
+  },
+  {
+    rotulo: 'garantia aberta à mão',
+    comOCd: ['aux_adm com o CD como loja'],
+    // A loja da garantia é a da moto: a do CD já pode estar lá (entrada, montagem) quando alguém tenta abrir a garantia.
+    semear: (c, lojaAlvo) => semearMotoDisponivel(db, c, lojaAlvo),
+    chamar: (_lojaAlvo, marca, _c, motoId) => garantias.abrirGarantiaAction({ motoId, descricao: marca, dataInicio: '2026-12-01' }),
+    gravados: marca => lojasGravadas('garantias', 'descricao', marca),
+    retrato: id => linhaDe('motos', id),
   },
   {
     rotulo: 'conta a pagar',
