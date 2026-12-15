@@ -122,7 +122,7 @@ test('aceitar de novo a transferência já aceita recusa com o motivo do banco e
   assert.deepEqual(await estadoTransferencia(id), { status: 'aceita', respondido_por: quem.socio.id, loja_id: s.destinoId })
 })
 
-// Guarda do teste de outra Conta, mais abaixo: a frase de "outra loja" segue valendo dentro da mesma Conta.
+// Guarda: dentro da mesma Conta a frase de permissão segue valendo (a de outra Conta está mais abaixo).
 test('aux_adm de outra loja da mesma Conta não aceita nem recusa a transferência: a frase de permissão de sempre', async () => {
   const id = await transferenciaPendente(await novaMoto())
   usuarioDaSessao = quem.aux
@@ -222,7 +222,7 @@ describe('usuário de outra Conta', () => {
     assert.deepEqual(await estadoTransferencia(id), { status: 'pendente', respondido_por: null, loja_id: s.lojaId })
   })
 
-  // O aux_adm só responde pela transferência da própria loja; a frase de "outra loja" é da Conta dele, não pode valer para a da Conta A.
+  // A frase de permissão ("outra loja") só vale dentro da Conta do aux_adm: a transferência da Conta A recebe a do id inexistente.
   test('aux_adm de outra Conta não aceita nem recusa transferência da Conta A: a mesma frase do id inexistente', async () => {
     const id = await transferenciaPendente(await novaMoto())
     usuarioDaSessao = quem.auxB
