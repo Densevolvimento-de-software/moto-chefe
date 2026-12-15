@@ -245,7 +245,7 @@ export function PainelCnpj({ grupoId, c, logoUrl, podeEditarCredencial }: { grup
   )
 }
 
-/** O que a Nota Gateway diz da empresa do CNPJ, lido quando o painel abre e de novo quando a empresa é trocada com ele aberto (N13): a lista nunca chama a NG, e o resto do painel aparece sem esperar por ela. */
+/** O que a Nota Gateway diz da empresa do CNPJ, lido quando o painel abre e de novo quando a empresa é cadastrada ou trocada com ele aberto (N13): a lista nunca chama a NG, e o resto do painel aparece sem esperar por ela. */
 function SituacaoDaEmpresa({ grupoId, cnpjGrupoId }: { grupoId: string; cnpjGrupoId: string }) {
   const [situacao, setSituacao] = useState<SituacaoNaNg | null>(null)
   useEffect(() => {
