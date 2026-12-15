@@ -104,9 +104,9 @@ No código de hoje:
   `conferirLinhasPecas`, que devolve a frase na lista de erros da nota; a abertura da garantia, na
   trava da moto, `travarMotoNaLoja`). O agendamento público do CD responde como loja que não
   existe, e a importação das garantias da fábrica pula a moto do CD e mostra o chassi dela.
+- No #632, o `admin_geral` cria o CD na tela de Lojas, no grupo com a chave `grupo_varios_cnpjs`.
 - Falta: o menu de quem tem o CD como loja no cadastro, as listas de lojas com e sem o CD, e o
-  Showroom e o selo, no #631; o campo de CD na tela de Lojas, no #632 (a ação de criar loja já
-  aceita o tipo). A junção está no #637.
+  Showroom e o selo, no #631. A junção está no #637.
 - Antes da junção, a contagem confere se o grupo do CD tem venda, reserva, caixa, despesa, OS,
   garantia ou peça, que o CD não aceita; o que houver é decidido com o Luis antes do ensaio.
 - Fase 0 do #637: o que é uma linha por grupo e precisa continuar. O Mercado Pago, por exemplo, é um
