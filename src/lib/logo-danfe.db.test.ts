@@ -62,7 +62,8 @@ async function cenario(tx: Tx) {
   return {
     grupoA: grupoA.id, grupoB: grupoB.id, contaA: contaA.id, lojaA,
     socioA: await usuario('socioA', 'admin_socio', contaA.id, lojaA),
-    socioB: await usuario('socioB', 'admin_socio', contaB.id, lojaB),
+    // O grupo A está no `grupos_acesso` do sócio B: a recusa só pode vir da Conta, não da lista dele.
+    socioB: { ...(await usuario('socioB', 'admin_socio', contaB.id, lojaB)), gruposAcesso: [grupoA.id] },
     auxA: await usuario('auxA', 'aux_adm', contaA.id, lojaA),
   }
 }

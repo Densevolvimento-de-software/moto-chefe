@@ -121,10 +121,12 @@ test('isolamento: sócio de outra Conta recebe "Grupo não encontrado", igual a 
     const a = await contaComEmpresa(tx, 'IsoA')
     const b = await contaComEmpresa(tx, 'IsoB')
     const ng = ngFalsa({ [EMPRESA]: { cnpj: CNPJ_NA_NG, optanteSimplesNacional: true } })
-    const doAlheio = await mod.situacaoNaNg(b.socio, a.grupoId, a.cnpjId, ng.deps, tx)
+    // O grupo de A está no `grupos_acesso` do sócio de B: a recusa só pode vir da Conta, não da lista dele.
+    const socioB = { ...b.socio, gruposAcesso: [a.grupoId] }
+    const doAlheio = await mod.situacaoNaNg(socioB, a.grupoId, a.cnpjId, ng.deps, tx)
     assert.deepEqual(doAlheio, { ok: false, erro: 'Grupo não encontrado' })
-    assert.deepEqual(await mod.situacaoNaNg(b.socio, randomUUID(), a.cnpjId, ng.deps, tx), doAlheio)
-    assert.deepEqual(await mod.situacaoNaNg(b.socio, 'nao-e-uuid', a.cnpjId, ng.deps, tx), doAlheio)
+    assert.deepEqual(await mod.situacaoNaNg(socioB, randomUUID(), a.cnpjId, ng.deps, tx), doAlheio)
+    assert.deepEqual(await mod.situacaoNaNg(socioB, 'nao-e-uuid', a.cnpjId, ng.deps, tx), doAlheio)
     assert.deepEqual(ng.chamadas, [])
   })
 })
