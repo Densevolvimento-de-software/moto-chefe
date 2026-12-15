@@ -54,9 +54,9 @@ async function grupoComDoisCnpjs(tx: Tx, contaId: string, nome: string) {
   return { grupoId: g.grupoId, loja1: g.lojaId, loja2, cnpj1: g.cnpjId, cnpj2 }
 }
 
-async function a1(tx: Tx, grupoId: string, cnpjId: string, valido = true, titular = 'T', uf = 'MG') {
+async function a1(tx: Tx, grupoId: string, cnpjId: string, valido = true, titular = 'T', uf = 'MG', cnpj = '0') {
   await linhas(tx, sql`insert into certificados_digitais (grupo_id, cnpj_grupo_id, arquivo, senha, cnpj, titular, uf, valido_ate)
-    values (${grupoId}, ${cnpjId}, 'x', 'x', '0', ${titular}, ${uf}, ${valido ? sql`now() + interval '30 days'` : sql`now() - interval '1 day'`})`)
+    values (${grupoId}, ${cnpjId}, 'x', 'x', ${cnpj}, ${titular}, ${uf}, ${valido ? sql`now() + interval '30 days'` : sql`now() - interval '1 day'`})`)
 }
 
 async function config(tx: Tx, grupoId: string, cnpjId: string, o: { ambiente?: string; logoEnviadaEm?: string | null; empresa?: string | null; token?: string; site?: string; logoEnviadaPor?: string } = {}) {
@@ -396,6 +396,18 @@ test('regra e A1 são de cada CNPJ: o CNPJ sem regra e sem A1 volta com valores 
     assert.equal(uma(res, g.cnpj1).valoresDaRegra?.naturezaOperacao, 'Venda')
     const b = uma(res, g.cnpj2)
     assert.deepEqual([b.valoresDaRegra, b.a1, b.regra, b.siteDanfe, b.logoEnviadaPor], [null, null, false, null, null])
+  })
+})
+
+test('o A1 traz o CNPJ do certificado, que pode ser outro da mesma raiz, e não o da linha', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const contaId = await semearContaVazia(tx, { ...SEMENTE, nome: 'A1CNPJ' })
+    const g = await grupoDeUmCnpj(tx, contaId, 'A1CNPJ')
+    const daLinha = await cnpjDoId(tx, g.cnpjId)
+    const doCertificado = `${daLinha.slice(0, 8)}${daLinha.slice(8, 12) === '0001' ? '0002' : '0001'}00`
+    await a1(tx, g.grupoId, g.cnpjId, true, 'MATRIZ A1CNPJ LTDA', 'MG', doCertificado)
+    const c = uma(await tela.linhasPorCnpj(socio(contaId, g.lojaId), tx), g.cnpjId)
+    assert.deepEqual([c.cnpj, c.a1?.cnpj], [daLinha, doCertificado])
   })
 })
 

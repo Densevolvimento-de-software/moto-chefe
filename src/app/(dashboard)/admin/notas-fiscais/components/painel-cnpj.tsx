@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { LogoDanfeSecao } from './logo-danfe'
 import { dataPuraBr } from '@/lib/data-venda'
+import { formatarCpfCnpj } from '@/lib/documento'
 import { salvarCredencialAction, salvarRegraAction, situacaoNaNgAction } from '../actions'
 import type { LinhaCnpj, RegraDoCnpj } from '@/lib/notagateway/notas-fiscais-tela'
 import type { SituacaoNaNg } from '@/lib/notagateway/situacao-na-ng'
@@ -90,7 +91,7 @@ export function PainelCnpj({ grupoId, c, logoUrl, podeEditarCredencial }: { grup
               ok={!!c.a1?.valido}
               titulo="Certificado A1"
               detalhe={c.a1
-                ? `${c.a1.titular} · ${c.a1.uf} · ${c.a1.valido ? 'válido até' : 'venceu em'} ${dataPuraBr(c.a1.validoAte)}`
+                ? `${c.a1.titular} · CNPJ ${formatarCpfCnpj(c.a1.cnpj)} · ${c.a1.uf} · ${c.a1.valido ? 'válido até' : 'venceu em'} ${dataPuraBr(c.a1.validoAte)}`
                 : 'Nenhum certificado cadastrado para este CNPJ. Envie em Configuração > Certificados.'}
             />
           </div>

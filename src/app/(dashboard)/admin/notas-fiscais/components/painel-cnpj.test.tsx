@@ -47,15 +47,16 @@ const REGRA_A: NonNullable<LinhaCnpj['valoresDaRegra']> = {
 }
 const REGRA_EM_BRANCO = Object.fromEntries(Object.keys(REGRA_A).map(k => [k, ''])) as typeof REGRA_A
 
-// O grupo g1 tem 2 CNPJs: o A já configurado (A1 válido, produção, com regra) e o B sem nada. O grupo g2 tem o C, com A1 vencido, em homologação e sem regra.
+// O grupo g1 tem 2 CNPJs: o A já configurado (A1 válido, produção, com regra) e o B sem nada. O grupo g2 tem o C, com A1 vencido, em homologação e sem regra;
+// o certificado do C é de outro CNPJ da mesma raiz (a regra do A1 aceita), não do CNPJ da linha.
 const A = linha({
-  cnpjGrupoId: 'cnpj-a', cnpj: '11111111000111', a1: { titular: 'Vale Motos Ltda', uf: 'MG', validoAte: '2027-10-14', valido: true },
+  cnpjGrupoId: 'cnpj-a', cnpj: '11111111000111', a1: { titular: 'Vale Motos Ltda', cnpj: '11111111000111', uf: 'MG', validoAte: '2027-10-14', valido: true },
   ng: { ambiente: 'Producao' }, regra: true, valoresDaRegra: REGRA_A, siteDanfe: 'www.a.com.br', logoEnviadaEm: '2026-12-02T15:00:00.000Z', logoEnviadaPor: 'Ana',
   fichas: { total: 5, comFicha: 3 },
 })
 const B = linha({ cnpjGrupoId: 'cnpj-b', cnpj: '11111111000292' })
 const C = linha({
-  cnpjGrupoId: 'cnpj-c', cnpj: '33333333000133', a1: { titular: 'Exemplo Comércio Ltda', uf: 'SP', validoAte: '2026-11-30', valido: false }, ng: { ambiente: 'Homologacao' },
+  cnpjGrupoId: 'cnpj-c', cnpj: '33333333000133', a1: { titular: 'Exemplo Comércio Ltda', cnpj: '33333333000214', uf: 'SP', validoAte: '2026-11-30', valido: false }, ng: { ambiente: 'Homologacao' },
   fichas: { total: 2, comFicha: 2 },
 })
 const GRUPOS: GrupoDaTela[] = [
@@ -173,14 +174,15 @@ test('depois de gravar, o painel e a lista mostram o que o servidor mandou de vo
   assert.deepEqual([...linhaB.querySelectorAll('td')].slice(2, 4).map(td => td.textContent), ['Produção', 'Cadastrada'])
 })
 
-test('o painel diz o titular, a UF e a validade do A1 do próprio CNPJ; sem A1 diz onde enviar, e o A1 do outro CNPJ do grupo não vale', async () => {
+test('o painel diz o titular, o CNPJ do certificado, a UF e a validade do A1 do próprio CNPJ; sem A1 diz onde enviar, e o A1 do outro CNPJ do grupo não vale', async () => {
   const t = await montar()
   await abrir(t, '11.111.111/0001-11')
-  assert.ok(textoDaTela().includes('Certificado A1Vale Motos Ltda · MG · válido até 14/10/2027'))
+  assert.ok(textoDaTela().includes('Certificado A1Vale Motos Ltda · CNPJ 11.111.111/0001-11 · MG · válido até 14/10/2027'))
   await t.clique('Fechar', DEPOIS_DA_ANIMACAO_MS)
 
   await abrir(t, '33.333.333/0001-33')
-  assert.ok(textoDaTela().includes('Exemplo Comércio Ltda · SP · venceu em 30/11/2026'))
+  assert.ok(textoDaTela().includes('Exemplo Comércio Ltda · CNPJ 33.333.333/0002-14 · SP · venceu em 30/11/2026'))
+  assert.ok(!textoDaTela().includes('CNPJ 33.333.333/0001-33'), 'o CNPJ do certificado, não o da linha')
   await t.clique('Fechar', DEPOIS_DA_ANIMACAO_MS)
 
   await abrir(t, '11.111.111/0002-92')

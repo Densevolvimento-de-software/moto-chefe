@@ -24,8 +24,8 @@ test('o que falta, depois de "Falta:", sai sem o "sem" das frases da emissão e 
 
 test('A1: sem A1 é "Não cadastrado"; valendo mostra o mês e o ano; vencido diz que venceu', () => {
   assert.deepEqual(resumoDoA1(null), { tom: 'ambar', texto: 'Não cadastrado' })
-  assert.deepEqual(resumoDoA1({ titular: 'Vale Motos Ltda', uf: 'MG', validoAte: '2027-10-14', valido: true }), { tom: 'verde', texto: 'Até 10/2027' })
-  assert.deepEqual(resumoDoA1({ titular: 'Vale Motos Ltda', uf: 'MG', validoAte: '2026-11-02', valido: false }), { tom: 'ambar', texto: 'Vencido em 11/2026' })
+  assert.deepEqual(resumoDoA1({ titular: 'Vale Motos Ltda', cnpj: '11111111000111', uf: 'MG', validoAte: '2027-10-14', valido: true }), { tom: 'verde', texto: 'Até 10/2027' })
+  assert.deepEqual(resumoDoA1({ titular: 'Vale Motos Ltda', cnpj: '11111111000111', uf: 'MG', validoAte: '2026-11-02', valido: false }), { tom: 'ambar', texto: 'Vencido em 11/2026' })
 })
 
 test('Nota Gateway: sem empresa é "Não configurada"; com empresa mostra o ambiente', () => {
