@@ -80,7 +80,7 @@ export function ListaMensalidades({ paga, linhas, hoje, leituraFalhou, unico }: 
       {[...Map.groupBy(linhas, l => l.m.grupoId).values()].map(doGrupo => (
         <section key={doGrupo[0].m.grupoId} className="space-y-3">
           <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
-            <h2 className="flex items-center gap-2 text-base font-semibold"><Building2 aria-hidden className="size-4" />{doGrupo[0].grupoNome}</h2>
+            <h2 className="flex items-center gap-2 text-base font-semibold"><Building2 aria-hidden className="size-4 shrink-0" />{doGrupo[0].grupoNome}</h2>
             <span className="text-sm text-muted-foreground">
               {plural(doGrupo.length, 'cobrança em aberto', 'cobranças em aberto')} · R$ {formatarNumeroBR(doGrupo.reduce((soma, l) => soma + l.total, 0))}
             </span>
