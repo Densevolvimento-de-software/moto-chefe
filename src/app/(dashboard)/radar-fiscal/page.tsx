@@ -6,7 +6,6 @@ import { db } from '@/lib/db'
 import { nfeDfeSync } from '@/lib/db/schema'
 import { eq } from 'drizzle-orm'
 import { listarNotasRecebidas } from '@/lib/queries/nfe-recebidas'
-import { CSTAT_DOCUMENTO_LOCALIZADO, CSTAT_NENHUM_DOCUMENTO } from '@/lib/sefaz/nsu'
 import { Card, CardContent } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Badge } from '@/components/ui/badge'
@@ -14,7 +13,7 @@ import { AlertTriangle, Radar } from 'lucide-react'
 import { RadarFiltros } from './components/radar-filtros'
 import { NotaDownloads } from './components/nota-downloads'
 import { AtualizarSefaz } from './components/atualizar-sefaz'
-import { podeConsultar } from '@/lib/sefaz/nsu'
+import { cstatNormal, podeConsultar } from '@/lib/sefaz/nsu'
 import { diaValido } from '@/lib/data-venda'
 
 // cStat "bom" é só um destes dois: 138 (documento localizado) ou 137 (nenhum
@@ -29,8 +28,6 @@ import { diaValido } from '@/lib/data-venda'
 // (cada iteração commita), mas devolve erro na cara de quem clicou. 60s é o
 // teto do plano Hobby.
 export const maxDuration = 60
-
-const CSTAT_BONS = new Set([CSTAT_DOCUMENTO_LOCALIZADO, CSTAT_NENHUM_DOCUMENTO])
 
 const brl = (v: string | null) =>
   v == null ? '—' : Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
@@ -93,7 +90,7 @@ export default async function RadarFiscalPage({
   // cron, a consulta só sai quando alguém clica, e ficar dias sem clicar é uso
   // normal — não é sintoma de nada quebrado. Alertar por tempo aqui viraria um
   // banner vermelho permanente, que é como um aviso deixa de ser lido.
-  const sefazRecusou = sync != null && (sync.ultimoCstat == null || !CSTAT_BONS.has(sync.ultimoCstat))
+  const sefazRecusou = sync != null && (sync.ultimoCstat == null || !cstatNormal(sync.ultimoCstat))
 
   return (
     <div className="space-y-6">

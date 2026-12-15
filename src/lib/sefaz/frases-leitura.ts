@@ -2,7 +2,7 @@
 import { dataEHoraBrt } from '@/lib/data-venda'
 import { formatarCpfCnpj } from '@/lib/documento'
 import { grupoTemVariosCnpjs } from '@/lib/grupo-cnpj'
-import { CSTAT_CONSUMO_INDEVIDO, CSTAT_DOCUMENTO_LOCALIZADO, CSTAT_NENHUM_DOCUMENTO } from './nsu'
+import { CSTAT_CONSUMO_INDEVIDO, cstatNormal } from './nsu'
 
 export const FRASE_CNPJ_INATIVO = 'CNPJ inativo: a SEFAZ não é mais consultada.'
 
@@ -34,7 +34,7 @@ export function avisosDaLeitura(estado: { ultimoCstat: number | null; ultimoErro
   const avisos: AvisoDaLeitura[] = []
   if (estado.ultimoErro) avisos.push({ tipo: 'alerta', texto: fraseDoUltimoErro(estado.ultimoErro) })
   const { ultimoCstat } = estado
-  if (ultimoCstat !== null && ultimoCstat !== CSTAT_DOCUMENTO_LOCALIZADO && ultimoCstat !== CSTAT_NENHUM_DOCUMENTO) {
+  if (ultimoCstat !== null && !cstatNormal(ultimoCstat)) {
     avisos.push({
       tipo: 'erro',
       texto: ultimoCstat === CSTAT_CONSUMO_INDEVIDO

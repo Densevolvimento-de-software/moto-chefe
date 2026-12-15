@@ -7,7 +7,7 @@ import { escolherCnpjDoGrupo, FRASE_CNPJ_NAO_ENCONTRADO } from '@/lib/grupo-cnpj
 import { cnpjsComCertificado } from '@/lib/queries/leitura-sefaz'
 import { FRASE_CNPJ_INATIVO, fraseSemCertificado } from '@/lib/sefaz/frases-leitura'
 import { sincronizarCnpj } from '@/lib/sefaz/sincronizar'
-import { CSTAT_DOCUMENTO_LOCALIZADO, CSTAT_NENHUM_DOCUMENTO, CSTAT_CONSUMO_INDEVIDO } from '@/lib/sefaz/nsu'
+import { CSTAT_CONSUMO_INDEVIDO, cstatNormal } from '@/lib/sefaz/nsu'
 import { revalidatePath } from 'next/cache'
 
 export type ResultadoAtualizacao = { ok: boolean; mensagem: string }
@@ -76,7 +76,7 @@ export async function atualizarLeituraSefaz(desdeZero = false, cnpjGrupoId?: str
         'recentemente, possivelmente por outro sistema. A próxima tentativa só sai daqui a 1 hora.',
     }
   }
-  if (r.cStat !== undefined && r.cStat !== CSTAT_DOCUMENTO_LOCALIZADO && r.cStat !== CSTAT_NENHUM_DOCUMENTO) {
+  if (r.cStat !== undefined && !cstatNormal(r.cStat)) {
     return { ok: false, mensagem: `A SEFAZ respondeu cStat ${r.cStat}, que não é um retorno normal. Nada foi lido.` }
   }
 

@@ -11,6 +11,7 @@ import {
   LEASE_DRENAGEM_MS,
   estadoInicialDaLeitura,
   CSTAT_CONSUMO_INDEVIDO,
+  cstatNormal,
 } from './nsu'
 
 const AGORA = new Date('2026-09-14T12:00:00.000Z')
@@ -291,4 +292,10 @@ test('137 e 138 continuam movendo o ponteiro normalmente', () => {
   )
   assert.equal(filaEmDia.ultNSU, '000000000000184')
   assert.equal(filaEmDia.proximaConsultaEm?.getTime(), AGORA.getTime() + ESPERA_APOS_VAZIO_MS)
+})
+
+// A leitura, a resposta do clique e os avisos da tela usam esta função: o que é um retorno normal se define num lugar só.
+test('cStat normal é só o 138 (documento localizado) e o 137 (nenhum documento)', () => {
+  assert.deepEqual([138, 137].map(cstatNormal), [true, true])
+  assert.deepEqual([656, 589, 108, 139, 0].map(cstatNormal), [false, false, false, false, false])
 })
