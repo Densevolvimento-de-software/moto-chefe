@@ -1,6 +1,6 @@
 // Importação da maquininha Mercado Pago (Point) de um grupo (#51): cartão e Pix viram linhas de
 // conciliacoes_cartao do grupo, do CNPJ do titular da credencial (#633), casadas com a venda das lojas desse CNPJ;
-// o estorno marca a linha que já existe nesse CNPJ.
+// o estorno marca a linha que já existe.
 // A credencial é do grupo (mercadopago_config) e toda leitura e gravação leva o grupo_id.
 import { and, asc, eq, isNull, lt, or, sql } from 'drizzle-orm'
 import type { AnyPgColumn } from 'drizzle-orm/pg-core'
@@ -98,21 +98,21 @@ async function desfechoDoPagamento(tx: Tx, grupoId: string, cnpjGrupoId: string,
   switch (c.tipo) {
     case 'ignorar': return 'ignorados'
     case 'nao_tratado': return 'naoTratados'
-    case 'estorno': return marcarEstorno(tx, grupoId, cnpjGrupoId, c.chave)
+    case 'estorno': return marcarEstorno(tx, grupoId, c.chave)
     case 'transacao': return gravarLinha(tx, grupoId, cnpjGrupoId, lojaIds, c.transacao, agora)
   }
 }
 
-const chaveDaLinha = (grupoId: string, cnpjGrupoId: string, nsu: string) => and(
-  eq(conciliacoesCartao.grupoId, grupoId), eq(conciliacoesCartao.cnpjGrupoId, cnpjGrupoId),
-  eq(conciliacoesCartao.operadora, OPERADORA), eq(conciliacoesCartao.nsu, nsu),
-)
+// Por grupo, sem o CNPJ: o id do pagamento é da conta do Mercado Pago e não se repete entre os CNPJs do grupo. Se o titular da
+// credencial passa a ser outro CNPJ do grupo, o pagamento já gravado no anterior não duplica e o estorno dele ainda acha a linha.
+const chaveDaLinha = (grupoId: string, nsu: string) =>
+  and(eq(conciliacoesCartao.grupoId, grupoId), eq(conciliacoesCartao.operadora, OPERADORA), eq(conciliacoesCartao.nsu, nsu))
 
 async function gravarLinha(tx: Tx, grupoId: string, cnpjGrupoId: string, lojaIds: string[], t: TransacaoCartao, agora: Date): Promise<Contagem> {
   const nsu = t.nsu!
-  // Já gravada neste CNPJ: não casa de novo nem mexe no vínculo.
+  // Já gravada neste grupo: não casa de novo nem mexe no vínculo.
   const [existente] = await tx.select({ id: conciliacoesCartao.id }).from(conciliacoesCartao)
-    .where(chaveDaLinha(grupoId, cnpjGrupoId, nsu)).limit(1)
+    .where(chaveDaLinha(grupoId, nsu)).limit(1)
   if (existente) return 'duplicadas'
 
   const porAutorizacao = t.autorizacao ? await casarPorAutorizacao(tx, lojaIds, t.autorizacao, t.dataTransacao) : null
@@ -137,14 +137,14 @@ async function gravarLinha(tx: Tx, grupoId: string, cnpjGrupoId: string, lojaIds
  * (nada muda, como a venda que já estava aqui). Sem linha: aprovado e estornado antes de uma rodada o ver;
  * nada a marcar, mas o resumo mostra.
  */
-async function marcarEstorno(tx: Tx, grupoId: string, cnpjGrupoId: string, nsu: string): Promise<Contagem> {
+async function marcarEstorno(tx: Tx, grupoId: string, nsu: string): Promise<Contagem> {
   const marcadas = await tx.update(conciliacoesCartao)
     .set({ status: CARTAO_ESTORNADO, conciliado: false, conciliadoEm: null })
-    .where(and(chaveDaLinha(grupoId, cnpjGrupoId, nsu), cartaoNaoEstornado))
+    .where(and(chaveDaLinha(grupoId, nsu), cartaoNaoEstornado))
     .returning({ id: conciliacoesCartao.id })
   if (marcadas.length > 0) return 'estornos'
   const [jaEstornada] = await tx.select({ id: conciliacoesCartao.id }).from(conciliacoesCartao)
-    .where(chaveDaLinha(grupoId, cnpjGrupoId, nsu)).limit(1)
+    .where(chaveDaLinha(grupoId, nsu)).limit(1)
   return jaEstornada ? 'duplicadas' : 'estornosSemLinha'
 }
 

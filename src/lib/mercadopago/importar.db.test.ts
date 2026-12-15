@@ -6,7 +6,7 @@ import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomInt, randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { cnpjDeTeste, cnpjIdDoGrupo, semearContaBase, semearDoisCnpjs, semearModelo, semearUsuario, semearVenda } from '@/test/semear-conta'
+import { cnpjDeTeste, cnpjDoId, cnpjIdDoGrupo, semearContaBase, semearDoisCnpjs, semearModelo, semearSegundoCnpj, semearUsuario, semearVenda } from '@/test/semear-conta'
 import { semearVendaMoto, type Pagamentos } from '@/test/semear-alvos-conciliacao'
 import type { PagamentoMp } from './point'
 import credito3x from '@/test/mercadopago-sintetico/credito-3x.json'
@@ -450,26 +450,36 @@ test('grupo de 1 CNPJ com titular de fora: a linha grava o único CNPJ e casa co
     [{ venda_id: vendaId, cnpj_grupo_id: await cnpjIdDoGrupo(db, a.grupoId) }])
 })
 
-// A linha é identificada pelo CNPJ, a operadora e o NSU: o mesmo id em outro CNPJ do grupo é outra linha, e o estorno só
-// marca a linha do CNPJ do titular.
-test('grupo de 2 CNPJs, titular B: o id que já existe como linha do CNPJ A entra como linha nova no CNPJ B', async () => {
-  const c = await semearContaDoisCnpjs('CH', 'B')
-  const id = novoId()
-  await db.execute(sql`insert into conciliacoes_cartao (grupo_id, cnpj_grupo_id, operadora, data_transacao, nsu, valor_bruto, tipo)
-    values (${c.grupoId}, ${c.cnpjAId}, 'mercadopago', '2026-11-10', ${String(id)}, 900, 'credito')`)
+// Troca de titular: o grupo importou com 1 CNPJ (A, titular de fora), ganha o 2º (B) e a credencial passa a ser dele.
+// O id do pagamento já gravado em A segue sendo a mesma linha: volta como duplicada, sem linha nova em B, e o estorno marca a de A.
+async function trocarTitularParaSegundoCnpj(c: Conta) {
+  const cnpjAId = await cnpjIdDoGrupo(db, c.grupoId) // antes de semear o 2º: o helper só serve a grupo de 1 CNPJ
+  const cnpjBId = await semearSegundoCnpj(db, c.grupoId)
+  await db.execute(sql`update mercadopago_config set titular_documento = ${await cnpjDoId(db, cnpjBId)} where grupo_id = ${c.grupoId}`)
+  return { cnpjAId }
+}
 
+test('troca de titular para o 2º CNPJ do grupo: o id já gravado no CNPJ A volta como duplicada, sem linha nova no CNPJ B', async () => {
+  const c = await semearConta('TT')
+  await db.execute(sql`update mercadopago_config set titular_documento = ${cnpjDeTeste()} where grupo_id = ${c.grupoId}`)
+  const id = novoId()
   assert.deepEqual(await importar(c, [pg(credito3x, { id })]), { ...NADA, pendentes: 1 })
-  assert.deepEqual(await execRows(sql`select cnpj_grupo_id from conciliacoes_cartao where grupo_id = ${c.grupoId} and nsu = ${String(id)} order by cnpj_grupo_id`),
-    [c.cnpjAId, c.cnpjBId].sort().map(cnpj_grupo_id => ({ cnpj_grupo_id })))
+  const { cnpjAId } = await trocarTitularParaSegundoCnpj(c)
+
+  assert.deepEqual(await importar(c, [pg(credito3x, { id })]), { ...NADA, duplicadas: 1 })
+  assert.deepEqual(await execRows(sql`select cnpj_grupo_id from conciliacoes_cartao where grupo_id = ${c.grupoId} and nsu = ${String(id)}`),
+    [{ cnpj_grupo_id: cnpjAId }])
 })
 
-test('grupo de 2 CNPJs, titular B: o estorno de um id que só existe como linha do CNPJ A não marca a linha de A', async () => {
-  const c = await semearContaDoisCnpjs('ES', 'B')
+test('troca de titular para o 2º CNPJ do grupo: o estorno do id gravado no CNPJ A marca a linha de A', async () => {
+  const c = await semearConta('TE')
+  await db.execute(sql`update mercadopago_config set titular_documento = ${cnpjDeTeste()} where grupo_id = ${c.grupoId}`)
+  const vendaId = await venda(c, [{ tipo: 'cartao_credito', valor: 200, parcelas: 1 }])
   const id = novoId()
-  await db.execute(sql`insert into conciliacoes_cartao (grupo_id, cnpj_grupo_id, operadora, data_transacao, nsu, valor_bruto, tipo)
-    values (${c.grupoId}, ${c.cnpjAId}, 'mercadopago', '2026-11-10', ${String(id)}, 900, 'credito')`)
+  assert.deepEqual(await importar(c, [aprovado(creditoEstornado, id)]), { ...NADA, conciliadas: 1 })
+  const { cnpjAId } = await trocarTitularParaSegundoCnpj(c)
 
-  assert.deepEqual(await importar(c, [pg(creditoEstornado, { id })]), { ...NADA, estornosSemLinha: 1 })
-  assert.deepEqual(await execRows(sql`select cnpj_grupo_id, status from conciliacoes_cartao where grupo_id = ${c.grupoId} and nsu = ${String(id)}`),
-    [{ cnpj_grupo_id: c.cnpjAId, status: 'aprovado' }])
+  assert.deepEqual(await importar(c, [pg(creditoEstornado, { id })]), { ...NADA, estornos: 1 })
+  assert.deepEqual(await execRows(sql`select cnpj_grupo_id, status, conciliado, venda_id from conciliacoes_cartao where grupo_id = ${c.grupoId} and nsu = ${String(id)}`),
+    [{ cnpj_grupo_id: cnpjAId, status: 'estornado', conciliado: false, venda_id: vendaId }])
 })
