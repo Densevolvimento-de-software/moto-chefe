@@ -25,6 +25,7 @@ let ordens: typeof import('@/app/(dashboard)/ordens-servico/actions')
 let agenda: typeof import('@/app/(dashboard)/agenda/actions')
 let cupons: typeof import('@/app/(dashboard)/cupons/actions')
 let despesas: typeof import('@/app/(dashboard)/despesas/actions')
+let contasPagar: typeof import('@/app/(dashboard)/contas-pagar/actions')
 let usuario: Record<string, unknown> = {}
 let grupoAtivoNoCookie: string | null = null
 const subidosAoStorage: string[] = []
@@ -49,6 +50,7 @@ before(async () => {
   agenda = await import('@/app/(dashboard)/agenda/actions')
   cupons = await import('@/app/(dashboard)/cupons/actions')
   despesas = await import('@/app/(dashboard)/despesas/actions')
+  contasPagar = await import('@/app/(dashboard)/contas-pagar/actions')
 })
 after(async () => {
   for (const m of mocks) m.restore()
@@ -87,6 +89,11 @@ const linhaDe = async (tabela: string, id: string) => (await execRows(sql`select
 
 const despesaDe = (lojaId: string, marca: string, categoria = CATEGORIA_DESPESA) =>
   ({ lojaId, categoria, descricao: marca, valor: '10.00', data: '2026-12-01', formaPagamento: 'Pix', banco: 'Banco' })
+
+const contaPagarDe = (lojaId: string, marca: string) => ({
+  descricao: marca, categoria: '', lojaId, tipo: 'unica', valor: 10, dataVencimento: '2026-12-20', diaVencimento: null,
+  formulaBase: null, formulaPercentual: null, formulaMesRef: 'anterior', inicio: null, fim: null, observacao: '',
+})
 
 // A resposta como a tela a recebe: a recusa devolvida, a mensagem do erro lançado ou, se gravou, só `ok` (o id gerado muda a cada chamada).
 const resposta = (p: Promise<ResultadoAction<unknown>>) =>
@@ -176,6 +183,11 @@ const LANCAMENTOS: Lancamento[] = [
     // A saída e a despesa dela: as duas guardam a loja e a categoria.
     retrato: async saidaId => (await execRows(sql`select o.categoria, o.loja_id, o.despesa_id, d.categoria as despesa_categoria, d.loja_id as despesa_loja
       from despesas_open_finance o join despesas d on d.id = o.despesa_id where o.id = ${saidaId}`))[0],
+  },
+  {
+    rotulo: 'conta a pagar',
+    chamar: (lojaId, marca) => contasPagar.criarContaAction(contaPagarDe(lojaId, marca)),
+    gravados: marca => lojasGravadas('contas_pagar', 'descricao', marca),
   },
 ]
 
