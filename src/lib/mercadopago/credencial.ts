@@ -37,7 +37,7 @@ const pistaDoErro = (e: unknown) =>
  * remover vence, token novo só passa com a conta conferida no /users/me. Não grava nada (ver aplicarCredencialMp).
  */
 export async function conferirCredencialMp(
-  pedido: PedidoCredencialMp, cnpjDoGrupo: string, deps: DependenciasCredencialMp,
+  pedido: PedidoCredencialMp, cnpjsDoGrupo: readonly string[], deps: DependenciasCredencialMp,
 ): Promise<{ ok: true; plano: PlanoCredencialMp } | { ok: false; erro: string }> {
   if (pedido.mpRemover === true) return { ok: true, plano: { acao: 'remover' } }
   const token = normalizarToken(pedido.mpToken)
@@ -65,14 +65,14 @@ export async function conferirCredencialMp(
   if (mensalidade === conta.id) return { ok: false, erro: FRASES_MP.mensalidade }
 
   const titularDocumento = conta.documento === null ? null : somenteDigitos(conta.documento)
-  // Com 2+ CNPJs o save do grupo já recusa (#788); com 1, dados.cnpj é o que vai para a linha única.
-  const aviso = titularDeOutroCnpj(titularDocumento, [cnpjDoGrupo]) ? FRASES_MP.outroCnpj : null
+  const aviso = titularDeOutroCnpj(titularDocumento, cnpjsDoGrupo) ? FRASES_MP.outroCnpj : null
   return { ok: true, plano: { acao: 'gravar', token, userId: conta.id, titularDocumento, aviso } }
 }
 
-// Sem documento do Mercado Pago, não há o que comparar: sem aviso. O titular é do grupo se for um dos CNPJs dele (#633).
+// Sem documento do Mercado Pago ou sem CNPJ no grupo (#632), não há o que comparar: sem aviso. O titular é do grupo se for um dos
+// CNPJs dele (#633).
 const titularDeOutroCnpj = (titularDocumento: string | null, cnpjsDoGrupo: readonly string[]) =>
-  titularDocumento !== null && !cnpjsDoGrupo.map(somenteDigitos).includes(somenteDigitos(titularDocumento))
+  titularDocumento !== null && cnpjsDoGrupo.length > 0 && !cnpjsDoGrupo.map(somenteDigitos).includes(somenteDigitos(titularDocumento))
 
 /**
  * O que a lista de grupos leva da credencial: se há, o final do id da conta e se o titular é de outro CNPJ (comparado
