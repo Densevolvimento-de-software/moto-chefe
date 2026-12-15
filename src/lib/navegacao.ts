@@ -200,7 +200,8 @@ export const ITENS: ItemNav[] = [
 
   // ── Plataforma: administração do MOVA como produto, só admin_geral.
   { id: 'grupos',         href: '/admin/grupos',   label: 'Grupos',            icon: Layers,        categoria: 'plataforma', papeis: SUPER, soAdminGeral: true },
-  { id: 'lojas',          href: '/admin/lojas',    label: 'Lojas',             icon: Building2,     categoria: 'plataforma', papeis: SUPER, soAdminGeral: true },
+  // O admin_geral edita; o admin_socio (e o admin_rede, que chega como sócio) só lê, com o CNPJ de cada loja (#632). Só pelo papel.
+  { id: 'lojas',          href: '/admin/lojas',    label: 'Lojas',             icon: Building2,     categoria: 'plataforma', papeis: ADMINS, soPeloPapel: true },
   { id: 'adesoes',        href: '/admin/adesoes',  label: 'Adesões',           icon: FileSignature, categoria: 'plataforma', papeis: SUPER },
   { id: 'mensalidades',   href: '/admin/mensalidades', label: 'Mensalidades',  icon: BadgeDollarSign, categoria: 'plataforma', papeis: SUPER },
   // Tabela de preço sugerido da MotoChefe (#522): da plataforma, só admin_geral carrega.

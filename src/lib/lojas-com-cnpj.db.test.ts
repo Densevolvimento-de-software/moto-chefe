@@ -134,3 +134,16 @@ test('grupo inativo some para o sócio e o admin_rede; o admin_geral segue lendo
   const geral = await lidasPor(sessaoDe('admin_geral', { contaId: null }), tx)
   assert.deepEqual(geral[c.a2.lojaId], doA2(c)[c.a2.lojaId])
 }))
+
+// A tela de Lojas passa ao Editar loja o CEP e o login do portal da fábrica; a senha nunca sai do banco, só se há uma. Só o admin_geral os recebe.
+test('CEP e login do portal da fábrica só chegam ao admin_geral; a senha nunca, só se há uma', () => emTransacaoDesfeita(async tx => {
+  const c = await cenario(tx)
+  await tx.execute(sql`update lojas set cep = '37550000', fabrica_email = 'portal@fabrica.example', fabrica_senha = 'cifrada' where id = ${c.a1.lojaId}`)
+  const portalDe = async (sessao: Sessao) =>
+    (await listarLojasComCnpj(sessao, tx)).filter(l => l.id === c.a1.lojaId).map(({ cep, fabricaEmail, temFabricaSenha, ...resto }) => ({ cep, fabricaEmail, temFabricaSenha, senhaNaLinha: 'fabricaSenha' in resto }))
+
+  assert.deepEqual(await portalDe(sessaoDe('admin_geral', { contaId: null })), [{ cep: '37550000', fabricaEmail: 'portal@fabrica.example', temFabricaSenha: true, senhaNaLinha: false }])
+  for (const papel of ['admin_socio', 'admin_rede']) {
+    assert.deepEqual(await portalDe(sessaoDe(papel, { contaId: c.a1.contaId, gruposAcesso: [c.a1.grupoId] })), [{ cep: null, fabricaEmail: null, temFabricaSenha: false, senhaNaLinha: false }], papel)
+  }
+}))
