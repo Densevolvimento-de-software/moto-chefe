@@ -1,5 +1,5 @@
-// As lojas com o CNPJ de cada uma, só leitura (#632, Q4): a tela de Lojas do admin_socio e do admin_rede. Gravar segue só do
-// admin_geral, nas actions de admin/lojas.
+// As lojas com o CNPJ de cada uma, só leitura (#632, Q4): a lista da tela de Lojas, com todas as lojas para o admin_geral e as dos
+// grupos que enxergam para o admin_socio e o admin_rede. Gravar é só do admin_geral, nas actions de admin/lojas.
 import { and, eq, inArray, sql, type SQL } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { cnpjsGrupo, grupos, lojas } from '@/lib/db/schema'

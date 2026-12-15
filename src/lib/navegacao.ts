@@ -198,7 +198,7 @@ export const ITENS: ItemNav[] = [
   { id: 'origens',        href: '/admin/origens',  label: 'Origens',           icon: Tag,           categoria: 'configuracao', secao: 'Cadastros', papeis: GESTORES },
   { id: 'kommo',          href: '/admin/kommo',    label: 'Kommo',             icon: Headset,       categoria: 'configuracao', secao: 'Cadastros', papeis: SUPER, soAdminGeral: true, oculto: true },
 
-  // ── Plataforma: administração do MOVA como produto, só admin_geral.
+  // ── Plataforma: administração do MOVA como produto, só admin_geral (salvo Lojas, que o admin_socio lê, #632).
   { id: 'grupos',         href: '/admin/grupos',   label: 'Grupos',            icon: Layers,        categoria: 'plataforma', papeis: SUPER, soAdminGeral: true },
   // O admin_geral edita; o admin_socio (e o admin_rede, que chega como sócio) só lê, com o CNPJ de cada loja (#632). Só pelo papel.
   { id: 'lojas',          href: '/admin/lojas',    label: 'Lojas',             icon: Building2,     categoria: 'plataforma', papeis: ADMINS, soPeloPapel: true },
