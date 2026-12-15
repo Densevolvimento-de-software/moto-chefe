@@ -1,7 +1,5 @@
-// O que a tela de /admin/notas-fiscais recebe da credencial da NG (#439). Vai no
-// HTML/RSC da página: empresaId nunca entra, só se está cadastrado. O token vem da variável (#628).
-
-import { ambienteDaNg } from './ambiente'
+// A credencial da NG de um CNPJ está completa? O `empresaId` nunca vai para a tela (#439): ela só sabe se o CNPJ tem empresa, pelo leitor
+// de /admin/notas-fiscais. O token vem da variável (#628).
 
 /**
  * Empresa gravada: é o cadastro que configNotaGatewayDoCnpj exige. A variável do token não entra aqui:
@@ -9,22 +7,4 @@ import { ambienteDaNg } from './ambiente'
  */
 export function credencialCompleta(cfg: { empresaId: string | null }): boolean {
   return !!cfg.empresaId
-}
-
-export type CredencialTela = {
-  temEmpresa: boolean
-  ambiente: 'Homologacao' | 'Producao'
-  certificadoEnviadoEm: string | null
-}
-
-export function credencialParaTela(cfg: {
-  empresaId: string | null
-  ambiente: string
-  certificadoEnviadoEm: Date | null
-}): CredencialTela {
-  return {
-    temEmpresa: !!cfg.empresaId,
-    ambiente: ambienteDaNg(cfg.ambiente),
-    certificadoEnviadoEm: cfg.certificadoEnviadoEm?.toISOString() ?? null,
-  }
 }

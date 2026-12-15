@@ -16,7 +16,7 @@ import { cnpjDeEntradaQueVale, cnpjEmissorDaMoto, estadosDosCnpjsParaEmitir, fal
 type Executor = Pick<typeof db, 'select' | 'execute'>
 
 /** Os campos da regra como o formulário os mostra: texto, e vazio no lugar de nulo. O `crt` fica de fora: o regime vem da NG (Q6a). */
-export const regraParaTela = (r: typeof regrasFiscaisSaida.$inferSelect) => ({
+const regraParaTela = (r: typeof regrasFiscaisSaida.$inferSelect) => ({
   naturezaOperacao: r.naturezaOperacao, cfopInterno: r.cfopInterno, cstIcmsInterno: r.cstIcmsInterno,
   cfopInterestadual: r.cfopInterestadual, cstIcmsInterestadual: r.cstIcmsInterestadual, aliquotaIcmsInterestadual: r.aliquotaIcmsInterestadual ?? '',
   cstPis: r.cstPis, aliquotaPis: r.aliquotaPis ?? '', cstCofins: r.cstCofins, aliquotaCofins: r.aliquotaCofins ?? '',
