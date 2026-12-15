@@ -1,4 +1,4 @@
-import { and, eq, inArray, or, sql, type AnyColumn } from 'drizzle-orm'
+import { and, eq, inArray, sql, type AnyColumn } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 import { db } from '@/lib/db'
 import { certificadosDigitais, cnpjsGrupo, contas, grupos, lojas, motos, motosFiscal, notagatewayConfig, regrasFiscaisSaida, usuarios } from '@/lib/db/schema'
@@ -7,7 +7,7 @@ import { caminhosDaLogo } from '@/lib/logo-danfe'
 import { motoNaoArquivada } from '@/lib/queries/showroom'
 import { ADMINS } from '@/lib/navegacao'
 import { ambienteDaNg } from './ambiente'
-import { estadosDosCnpjsParaEmitir, faltasDe } from './grupo-emissor'
+import { cnpjDeEntradaQueVale, cnpjEmissorDaMoto, estadosDosCnpjsParaEmitir, faltasDe, grupoDeEntradaQueVale } from './grupo-emissor'
 
 // Lista de CNPJs de /admin/notas-fiscais (#628): uma linha por CNPJ ativo dos grupos que o usuário vê, com o que o painel do CNPJ
 // mostra. Sem `empresaId` nem token: a tela só sabe se a empresa existe. O selo "pronto" sai das mesmas faltas que a emissão confere
@@ -55,9 +55,8 @@ export type GrupoDaTela = { grupoId: string; grupoNome: string; contaNome: strin
 const daContaDoEscopo = (contaDoGrupo: AnyColumn, contaDoEscopo: string | null) => (contaDoEscopo === null ? undefined : eq(contaDoGrupo, contaDoEscopo))
 
 /**
- * Motos em estoque (disponíveis, não arquivadas) de cada CNPJ e quantas têm ficha fiscal, numa consulta só. Conta no CNPJ que emite a moto, pela
- * regra de `grupoEmissorDasMotos` (que não agrega: os joins se repetem aqui e o teste compara as duas): o CNPJ de entrada, se é do grupo da loja
- * onde ela está ou, com `contas.transferencia_entre_grupos` ligada, do grupo de entrada da mesma Conta; senão, o da loja (o CD não tem: não conta).
+ * Motos em estoque (disponíveis, não arquivadas) de cada CNPJ e quantas têm ficha fiscal, numa consulta só. Conta no CNPJ que emite a moto, pelos
+ * mesmos predicados de `grupoEmissorDasMotos` (em `grupo-emissor.ts`; ele não agrega): o de entrada, se vale; senão, o da loja onde ela está (o CD não tem: não conta).
  */
 async function fichasDosCnpjs(cnpjIds: string[], contaDoEscopo: string | null, exec: Executor) {
   if (cnpjIds.length === 0) return new Map<string, { total: number; comFicha: number }>()
@@ -70,9 +69,9 @@ async function fichasDosCnpjs(cnpjIds: string[], contaDoEscopo: string | null, e
     .innerJoin(lojas, eq(lojas.id, motos.lojaId))
     .innerJoin(grupoDaLoja, eq(grupoDaLoja.id, lojas.grupoId))
     .innerJoin(contas, eq(contas.id, grupoDaLoja.contaId))
-    .leftJoin(grupoDeEntrada, and(eq(grupoDeEntrada.id, motos.grupoEntradaId), eq(grupoDeEntrada.contaId, grupoDaLoja.contaId), eq(contas.transferenciaEntreGrupos, true)))
-    .leftJoin(cnpjDeEntrada, and(eq(cnpjDeEntrada.id, motos.cnpjEntradaId), or(eq(cnpjDeEntrada.grupoId, grupoDeEntrada.id), eq(cnpjDeEntrada.grupoId, grupoDaLoja.id))))
-    .innerJoin(cnpjsGrupo, eq(cnpjsGrupo.id, sql`coalesce(${cnpjDeEntrada.id}, ${lojas.cnpjGrupoId})`))
+    .leftJoin(grupoDeEntrada, grupoDeEntradaQueVale(grupoDeEntrada, grupoDaLoja))
+    .leftJoin(cnpjDeEntrada, cnpjDeEntradaQueVale(cnpjDeEntrada, grupoDeEntrada, grupoDaLoja))
+    .innerJoin(cnpjsGrupo, eq(cnpjsGrupo.id, cnpjEmissorDaMoto(cnpjDeEntrada)))
     .leftJoin(motosFiscal, eq(motosFiscal.motoId, motos.id))
     .where(and(eq(motos.disponibilidade, 'disponivel'), motoNaoArquivada(), inArray(cnpjsGrupo.id, cnpjIds), daContaDoEscopo(grupoDaLoja.contaId, contaDoEscopo)))
     .groupBy(cnpjsGrupo.id)
