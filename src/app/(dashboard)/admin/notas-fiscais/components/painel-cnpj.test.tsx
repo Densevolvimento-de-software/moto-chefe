@@ -1,9 +1,11 @@
-// Painel do CNPJ de Notas fiscais (#628, PR21): o que ele mostra e o que cada gravação, a leitura da Nota Gateway e o envio da logo levam ao
-// servidor. As ações do servidor e o aviso são a fronteira de fora; o painel abre pela lista, como no uso.
+// Painel do CNPJ de Notas fiscais (#628, PR21 e PR22): o que ele mostra e o que cada gravação, a leitura da Nota Gateway, o envio da logo e o envio do
+// certificado A1 levam ao servidor. As ações do servidor e o aviso são a fronteira de fora; o painel abre pela lista, como no uso.
 import test, { after, afterEach, mock } from 'node:test'
 import assert from 'node:assert/strict'
 import { montarDom } from '@/test/montar-dom'
 import { DEPOIS_DA_ANIMACAO_MS, apertarEscape, botao, clicar, dialogoAberto, esperar, montarDialogo, textoDaTela } from '@/test/dialogo-em-tela'
+import { addDias } from '@/lib/calendario'
+import { hojeBrt } from '@/lib/data-venda'
 import type { GrupoDaTela, LinhaCnpj } from '@/lib/notagateway/notas-fiscais-tela'
 import type { SituacaoNaNg } from '@/lib/notagateway/situacao-na-ng'
 import { FRASE_CADASTRO_NAO_LIDO } from '@/lib/notagateway/avisos-cadastro'
@@ -16,6 +18,7 @@ const credencial = mock.fn(async (_d: Pedido): Promise<{ ok: true; aviso?: strin
 const regra = mock.fn(async (_d: Pedido): Promise<{ ok: true; aviso?: string } | { ok: false; erro: string }> => ({ ok: true }))
 const previa = mock.fn(async (_fd: FormData) => ({ ok: true as const, dataUrl: 'data:image/png;base64,AAAA', kb: 7 }))
 const envio = mock.fn(async (_fd: FormData): Promise<{ ok: true; kb: number } | { ok: false; erro: string }> => ({ ok: true, kb: 7 }))
+const certificado = mock.fn(async (_fd: FormData): Promise<{ ok: true; titular: string } | { ok: false; erro: string }> => ({ ok: true, titular: 'Empresa Nova Ltda' }))
 const SEM_NOVIDADE: SituacaoNaNg = { ok: true, aviso: null, simples: null }
 const situacao = mock.fn(async (_grupoId: string, _cnpjGrupoId: string): Promise<SituacaoNaNg> => SEM_NOVIDADE)
 const toast = { success: mock.fn(), error: mock.fn(), warning: mock.fn() }
@@ -23,7 +26,7 @@ const mocks = [
   mock.module('../actions', {
     namedExports: {
       salvarCredencialAction: (d: Pedido) => credencial(d), salvarRegraAction: (d: Pedido) => regra(d), situacaoNaNgAction: (g: string, c: string) => situacao(g, c),
-      previaLogoDanfeAction: (fd: FormData) => previa(fd), enviarLogoDanfeAction: (fd: FormData) => envio(fd),
+      previaLogoDanfeAction: (fd: FormData) => previa(fd), enviarLogoDanfeAction: (fd: FormData) => envio(fd), enviarA1Action: (fd: FormData) => certificado(fd),
     },
   }),
   mock.module('sonner', { namedExports: { toast } }),
@@ -32,7 +35,7 @@ after(() => { for (const m of mocks) m.restore() })
 
 const montados: (() => Promise<void>)[] = []
 afterEach(async () => {
-  for (const m of [credencial, regra, situacao, previa, envio, ...Object.values(toast)]) { m.mock.resetCalls(); m.mock.restore() }
+  for (const m of [credencial, regra, situacao, previa, envio, certificado, ...Object.values(toast)]) { m.mock.resetCalls(); m.mock.restore() }
   for (const d of montados.splice(0)) await d()
 })
 
@@ -118,7 +121,7 @@ test('P7: o painel do CNPJ de outro grupo manda o grupo dele; o ambiente e a reg
   assert.deepEqual(pedidos(regra).map(p => [p.grupoId, p.cnpjGrupoId, p.naturezaOperacao]), [['g1', 'cnpj-a', 'Venda A'], ['g2', 'cnpj-c', '']])
 })
 
-test('TC: o sócio vê a credencial só para leitura e tem o botão da regra; o admin_geral tem os dois botões; nenhum dos dois tem o envio do certificado', async () => {
+test('TC: o sócio vê a credencial só para leitura e tem o botão da regra; o admin_geral tem os dois botões; só o admin_geral tem o envio do certificado', async () => {
   const socio = await montar(GRUPOS, false)
   await abrir(socio, '11.111.111/0001-11')
   const doSocio = textoDaTela()
@@ -126,7 +129,10 @@ test('TC: o sócio vê a credencial só para leitura e tem o botão da regra; o 
   assert.equal(botao('Salvar credencial'), undefined)
   assert.equal(campo('Ambiente'), undefined)
   assert.ok(botao('Salvar tributação'), 'o sócio tem o botão da regra')
-  assert.equal(document.querySelector('input[type="file"]'), null)
+  // `=== null`: se falhar, o `assert.equal` imprimiria o nó inteiro do JSDOM, o que leva minutos.
+  assert.ok(document.querySelector('input[type="file"]') === null && document.querySelector('input[type="password"]') === null, 'o sócio não tem os campos do certificado')
+  assert.equal(botao('Trocar certificado'), undefined)
+  assert.ok(doSocio.includes('Só o Admin Geral envia ou troca o certificado.'))
   await socio.clique('Fechar', DEPOIS_DA_ANIMACAO_MS)
   await socio.desmontar()
 
@@ -135,7 +141,8 @@ test('TC: o sócio vê a credencial só para leitura e tem o botão da regra; o 
   assert.ok(botao('Salvar credencial') && botao('Trocar') && botao('Salvar tributação'))
   assert.ok(campo('Ambiente'))
   assert.ok(!textoDaTela().includes('Só o Admin Geral altera'))
-  assert.equal(document.querySelector('input[type="file"]'), null)
+  assert.ok(document.querySelector('input[type="file"]') && document.querySelector('input[type="password"]') && botao('Trocar certificado'))
+  assert.ok(!textoDaTela().includes('Só o Admin Geral envia ou troca o certificado.'))
 })
 
 test('R1: CNPJ sem regra abre em branco e diz que o MOVA não copia a de outro; com regra mostra os valores dela; o painel não tem o seletor de CRT', async () => {
@@ -174,7 +181,7 @@ test('quando o servidor manda a linha do CNPJ com a empresa e a regra gravadas, 
   assert.deepEqual([...linhaB.querySelectorAll('td')].slice(2, 4).map(td => td.textContent), ['Produção', 'Cadastrada'])
 })
 
-test('o painel diz o titular, o CNPJ do certificado, a UF e a validade do A1 do próprio CNPJ; sem A1 diz onde enviar, e o A1 do outro CNPJ do grupo não vale', async () => {
+test('o painel diz o titular, o CNPJ do certificado, a UF e a validade do A1 do próprio CNPJ; sem A1 diz que não há certificado, e o A1 do outro CNPJ do grupo não vale', async () => {
   const t = await montar()
   await abrir(t, '11.111.111/0001-11')
   assert.ok(textoDaTela().includes('Certificado A1Vale Motos Ltda · CNPJ 11.111.111/0001-11 · MG · válido até 14/10/2027'))
@@ -186,10 +193,8 @@ test('o painel diz o titular, o CNPJ do certificado, a UF e a validade do A1 do 
   await t.clique('Fechar', DEPOIS_DA_ANIMACAO_MS)
 
   await abrir(t, '11.111.111/0002-92')
-  assert.ok(textoDaTela().includes('Certificado A1Nenhum certificado cadastrado para este CNPJ. Envie em Configuração > Certificados.'))
-  assert.ok(!textoDaTela().includes('Vale Motos Ltda'))
-  assert.equal(botao('Enviar certificado'), undefined)
-  assert.equal(document.querySelector('input[type="file"]'), null)
+  assert.ok(textoDaTela().includes('Certificado A1Nenhum certificado cadastrado para este CNPJ.'))
+  assert.ok(!textoDaTela().includes('Vale Motos Ltda') && !textoDaTela().includes('Configuração > Certificados'))
 })
 
 const fecharEEsperar = (t: Tela) => t.clique('Fechar', DEPOIS_DA_ANIMACAO_MS)
@@ -419,4 +424,137 @@ test('as fichas fiscais do estoque são as do CNPJ do painel: quantas motos têm
   assert.ok(doC.includes('Fichas fiscais do estoque2 de 2 motos') && !doC.includes('sem ficha'))
   const doB = await fichas('11.111.111/0002-92')
   assert.ok(doB.includes('Fichas fiscais do estoque0 de 0 motos') && !doB.includes('sem ficha'))
+})
+
+// ─── Envio do certificado A1 (#628, PR22) ───────────────────────────────────
+
+/** O conteúdo começa em "0" (byte 0x30): é o que a conferência do cabeçalho do .pfx pede. */
+const arquivoA1 = (nome = 'a1.pfx', conteudo: BlobPart = '0conteudo-do-a1') => new File([conteudo], nome)
+
+const escolherA1 = (t: Tela, arquivo: File) => t.act(async () => {
+  const entrada = campo('Arquivo .pfx / .p12') as HTMLInputElement
+  Object.defineProperty(entrada, 'files', { value: [arquivo], configurable: true })
+  entrada.dispatchEvent(new window.Event('change', { bubbles: true }))
+})
+
+/** Preenche o painel aberto e aperta o botão do envio (o rótulo muda com o A1 que o CNPJ já tem). */
+async function enviarA1Pelo(t: Tela, { arquivo = arquivoA1(), senha = 'segredo-a1', uf = 'MG', botaoDoEnvio = 'Enviar certificado' } = {}) {
+  await escolherA1(t, arquivo)
+  await digitar(t, 'Senha do certificado', senha)
+  await escolherOpcao(t, 'UF da empresa', uf)
+  await t.clique(botaoDoEnvio)
+}
+const doFormA1 = async (fd: FormData) => {
+  const arquivo = fd.get('arquivo') as File
+  return { grupoId: fd.get('grupoId'), cnpjGrupoId: fd.get('cnpjGrupoId'), uf: fd.get('uf'), senha: fd.get('senha'), arquivo: [arquivo.name, await arquivo.text()] }
+}
+const camposDoA1 = () => ({
+  arquivo: campo('Arquivo .pfx / .p12') as HTMLInputElement,
+  senha: campo('Senha do certificado') as HTMLInputElement,
+  uf: campo('UF da empresa') as HTMLSelectElement,
+})
+
+test('A1 sem certificado: o envio manda ao servidor o grupo e o CNPJ do painel, a UF, o arquivo e a senha; o aviso diz o titular e o CNPJ, e arquivo e senha ficam vazios', async () => {
+  const t = await montar()
+  await abrir(t, '11.111.111/0002-92')
+  assert.ok(botao('Enviar certificado') && !botao('Trocar certificado'))
+  assert.equal(camposDoA1().uf.value, '', 'sem A1 a UF começa sem escolha')
+  const antes = camposDoA1().arquivo
+  await enviarA1Pelo(t)
+  assert.deepEqual(await Promise.all(certificado.mock.calls.map(c => doFormA1(c.arguments[0]))),
+    [{ grupoId: 'g1', cnpjGrupoId: 'cnpj-b', uf: 'MG', senha: 'segredo-a1', arquivo: ['a1.pfx', '0conteudo-do-a1'] }])
+  assert.deepEqual(toast.success.mock.calls.map(c => c.arguments[0]), ['Certificado de Empresa Nova Ltda guardado no CNPJ 11.111.111/0002-92.'])
+  const depois = camposDoA1()
+  assert.equal(depois.senha.value, '')
+  assert.equal(depois.arquivo.files!.length, 0)
+  // `ok` com `===`, e não `equal`: ao falhar, o `assert.equal` imprimiria o nó inteiro do JSDOM, o que leva minutos.
+  assert.ok(depois.arquivo !== antes, 'o campo do arquivo recomeça')
+})
+
+test('A1: a recusa do servidor vira aviso de erro com a frase dele, e o arquivo, a senha e a UF ficam', async () => {
+  certificado.mock.mockImplementationOnce(async () => ({ ok: false, erro: 'Recusa do servidor' }))
+  const t = await montar()
+  await abrir(t, '11.111.111/0002-92')
+  const antes = camposDoA1().arquivo
+  await enviarA1Pelo(t)
+  assert.deepEqual(toast.error.mock.calls.map(c => c.arguments[0]), ['Recusa do servidor'])
+  assert.equal(toast.success.mock.callCount(), 0)
+  const depois = camposDoA1()
+  assert.ok(depois.arquivo === antes, 'o campo do arquivo é o mesmo')
+  assert.equal(depois.arquivo.files![0].name, 'a1.pfx')
+  assert.equal(depois.senha.value, 'segredo-a1')
+  assert.equal(depois.uf.value, 'MG')
+})
+
+test('A1: enquanto o envio não volta o botão diz "Enviando…" e fica parado; se a action lança, a frase é a fixa e o botão volta ao que era', async () => {
+  let falhar!: () => void
+  certificado.mock.mockImplementationOnce(() => new Promise<never>((_, rejeitar) => { falhar = () => rejeitar(new Error('ERRO-BRUTO-DA-ACTION')) }))
+  const t = await montar()
+  await abrir(t, '11.111.111/0002-92')
+  await enviarA1Pelo(t)
+  assert.equal(botao('Enviando…')?.disabled, true)
+  await t.act(async () => { falhar(); await esperar(50) })
+  assert.deepEqual(toast.error.mock.calls.map(c => c.arguments[0]), ['Não foi possível guardar o certificado. Tente de novo.'])
+  assert.equal(botao('Enviar certificado')?.disabled, false)
+  assert.equal(camposDoA1().senha.value, 'segredo-a1')
+})
+
+test('A1: arquivo acima de 512 KB ou que não é .pfx/.p12 é recusado na tela, com a frase do servidor, sem chamar a action', async () => {
+  const t = await montar()
+  await abrir(t, '11.111.111/0002-92')
+  const grande = new Uint8Array(512 * 1024 + 1)
+  grande[0] = 0x30
+  await enviarA1Pelo(t, { arquivo: arquivoA1('a1.pfx', grande) })
+  await enviarA1Pelo(t, { arquivo: arquivoA1('a1.txt') })
+  assert.deepEqual(toast.error.mock.calls.map(c => c.arguments[0]), ['Certificado maior que 512 KB', 'O certificado precisa ser um arquivo A1 (.pfx ou .p12)'])
+  assert.equal(certificado.mock.callCount(), 0)
+})
+
+test('A1 já cadastrado: o botão é "Trocar certificado", a UF começa na do A1, e a linha nova que o servidor manda muda a situação do painel aberto', async () => {
+  const t = await montar()
+  await abrir(t, '11.111.111/0001-11')
+  assert.ok(botao('Trocar certificado') && !botao('Enviar certificado'))
+  assert.equal(camposDoA1().uf.value, 'MG')
+  await enviarA1Pelo(t, { uf: 'SP', botaoDoEnvio: 'Trocar certificado' })
+  assert.deepEqual(certificado.mock.calls.map(c => [c.arguments[0].get('grupoId'), c.arguments[0].get('cnpjGrupoId'), c.arguments[0].get('uf')]), [['g1', 'cnpj-a', 'SP']])
+  assert.ok(textoDaTela().includes('Vale Motos Ltda · CNPJ 11.111.111/0001-11 · MG · válido até 14/10/2027'))
+  const renovado = { ...A, a1: { ...A.a1!, uf: 'SP', validoAte: '2028-10-20' } }
+  await t.redesenhar(props({ grupos: [{ ...GRUPOS[0], cnpjs: [renovado, B] }, GRUPOS[1]] }))
+  assert.ok(textoDaTela().includes('Vale Motos Ltda · CNPJ 11.111.111/0001-11 · SP · válido até 20/10/2028'))
+})
+
+test('A1: fechar o painel com o envio pendente e abrir outro CNPJ: o aviso cita o CNPJ que foi enviado, e o painel novo não mostra nada do envio', async () => {
+  let responder!: () => void
+  certificado.mock.mockImplementationOnce(() => new Promise<{ ok: true; titular: string }>(resolver => { responder = () => resolver({ ok: true, titular: 'Empresa do A' }) }))
+  const t = await montar()
+  await abrir(t, '11.111.111/0001-11')
+  await enviarA1Pelo(t, { botaoDoEnvio: 'Trocar certificado' })
+  await fecharEEsperar(t)
+  await abrir(t, '33.333.333/0001-33')
+  assert.equal(camposDoA1().senha.value, '')
+  assert.equal(camposDoA1().arquivo.files!.length, 0)
+  assert.ok(!botao('Enviando…') && !textoDaTela().includes('Empresa do A'))
+  await t.act(async () => { responder(); await esperar(50) })
+  assert.deepEqual(toast.success.mock.calls.map(c => c.arguments[0]), ['Certificado de Empresa do A guardado no CNPJ 11.111.111/0001-11.'])
+  assert.equal(camposDoA1().senha.value, '')
+  assert.ok(!botao('Enviando…'))
+})
+
+test('o sócio e o admin_geral veem o aviso de vencimento do A1 a partir de 30 dias; com 31 dias ou vencido, o painel não traz o aviso', async () => {
+  const comValidade = (dias: number, valido = true) => linha({ cnpjGrupoId: 'cnpj-v', cnpj: '44444444000144', a1: { titular: 'Vale Motos Ltda', cnpj: '44444444000144', uf: 'MG', validoAte: addDias(hojeBrt(), dias), valido } })
+  const avisoDe = async (c: LinhaCnpj, podeEditar: boolean) => {
+    const t = await montar([{ grupoId: 'g9', grupoNome: 'Grupo Nove', contaNome: 'Rede', cnpjs: [c] }], podeEditar)
+    await abrir(t, '44.444.444/0001-44')
+    const tela = textoDaTela()
+    await fecharEEsperar(t)
+    await t.desmontar()
+    return tela
+  }
+  for (const podeEditar of [false, true]) {
+    assert.ok((await avisoDe(comValidade(10), podeEditar)).includes('Vence em 10 dias. Sem certificado válido, a emissão e o Radar param.'))
+    assert.ok((await avisoDe(comValidade(0), podeEditar)).includes('Vence hoje. Sem certificado válido, a emissão e o Radar param.'))
+    assert.ok(!(await avisoDe(comValidade(31), podeEditar)).includes('Vence'))
+    const vencido = await avisoDe(comValidade(-3, false), podeEditar)
+    assert.ok(vencido.includes('venceu em') && !vencido.includes('Vence'))
+  }
 })

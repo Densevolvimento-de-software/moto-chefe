@@ -1,5 +1,6 @@
 // O que a lista de CNPJs de Notas fiscais escreve de cada linha, sem React: a tela e o teste leem daqui.
 // Fica fora do leitor (`notas-fiscais-tela.ts`) porque o leitor importa o banco, que não pode ir ao navegador.
+import { diffDias } from '@/lib/calendario'
 import { dataPuraBr, diaBrt } from '@/lib/data-venda'
 import type { LinhaCnpj } from '@/lib/notagateway/notas-fiscais-tela'
 import { emLista, palavraPara, plural } from '@/lib/texto'
@@ -13,6 +14,19 @@ const mesEAno = (dia: string) => dataPuraBr(dia.slice(0, 7))
 export function resumoDoA1(a1: LinhaCnpj['a1']): Resumo {
   if (!a1) return { tom: 'ambar', texto: 'Não cadastrado' }
   return a1.valido ? { tom: 'verde', texto: `Até ${mesEAno(a1.validoAte)}` } : { tom: 'ambar', texto: `Vencido em ${mesEAno(a1.validoAte)}` }
+}
+
+const DIAS_DE_AVISO = 30
+
+/**
+ * Aviso do painel para o A1 que vence em até 30 dias (`hoje` é o dia de Brasília, AAAA-MM-DD). Para todos os papéis do painel, então
+ * não manda enviar: quem lê pode ser o sócio. A1 vencido não leva aviso: a linha do A1 já diz que venceu.
+ */
+export function avisoDeVencimento(a1: LinhaCnpj['a1'], hoje: string): string | null {
+  if (!a1 || !a1.valido) return null
+  const dias = diffDias(hoje, a1.validoAte)
+  if (dias > DIAS_DE_AVISO) return null
+  return `${dias === 0 ? 'Vence hoje.' : `Vence em ${plural(dias, 'dia', 'dias')}.`} Sem certificado válido, a emissão e o Radar param.`
 }
 
 export function resumoDaNg(ng: LinhaCnpj['ng']): Resumo {
