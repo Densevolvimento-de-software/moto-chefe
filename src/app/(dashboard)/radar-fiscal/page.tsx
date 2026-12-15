@@ -111,8 +111,9 @@ export default async function RadarFiscalPage({
       ...quem.get(c.id)!,
       ativo: c.ativo,
       semCertificado: leitura.comA1.has(c.id) ? null : fraseSemCertificado(cnpjs, leitura.comA1, c.id),
-      // Sem cStat gravado (linha criada só pela janela) a SEFAZ nunca respondeu: não houve leitura.
-      ultimaLeitura: estado?.ultimoCstat != null ? dataEHoraBrt(estado.atualizadoEm) : null,
+      // Sem cStat e sem erro gravados (linha criada só pela janela) não houve leitura nem tentativa.
+      ultimaLeitura: estado && (estado.ultimoCstat !== null || estado.ultimoErro) ? dataEHoraBrt(estado.atualizadoEm) : null,
+      comErro: !!estado?.ultimoErro,
       proximaConsultaEmIso: proximaConsultaEm?.toISOString() ?? null,
       liberadoNoServidor: podeConsultar({ proximaConsultaEm }, new Date()),
       avisos: avisosDaLeitura(estado),

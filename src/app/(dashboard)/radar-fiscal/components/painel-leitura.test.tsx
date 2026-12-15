@@ -31,7 +31,7 @@ afterEach(async () => {
 
 const linha = (extra: Partial<LinhaLeitura> = {}): LinhaLeitura => ({
   id: 'id-a', razao: 'Horizonte Veículos Ltda.', cnpj: '11.222.333/0001-81', ativo: true, semCertificado: null,
-  ultimaLeitura: '15/12/2026 08:47', proximaConsultaEmIso: null, liberadoNoServidor: true, avisos: [], ...extra,
+  ultimaLeitura: '15/12/2026 08:47', comErro: false, proximaConsultaEmIso: null, liberadoNoServidor: true, avisos: [], ...extra,
 })
 const A = linha()
 const B = linha({ id: 'id-b', razao: 'Horizonte Peças Ltda.', cnpj: '45.997.418/0001-53', ultimaLeitura: '14/12/2026 17:20' })
@@ -78,6 +78,14 @@ test('CNPJ sem razão social mostra só o CNPJ, uma vez; CNPJ que nunca foi lido
   const texto = t.deste('07.526.557/0001-00').textContent ?? ''
   assert.equal(texto.split('07.526.557/0001-00').length, 2, 'o CNPJ aparece uma vez só')
   assert.match(texto, /Ainda não foi lido/)
+})
+
+test('erro gravado na última leitura: a hora é da "Última tentativa", e só na linha daquele CNPJ', async () => {
+  const t = await montar([A, { ...B, comErro: true }])
+  const texto = t.deste('Horizonte Peças Ltda.').textContent ?? ''
+  assert.match(texto, /Última tentativa: 14\/12\/2026 17:20/)
+  assert.doesNotMatch(texto, /Última leitura/)
+  assert.match(t.deste('Horizonte Veículos Ltda.').textContent ?? '', /Última leitura: 15\/12\/2026 08:47/)
 })
 
 test('sem certificado: selo, a frase e o link "Enviar certificado" no lugar dos botões', async () => {

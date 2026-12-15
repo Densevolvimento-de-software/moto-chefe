@@ -83,6 +83,27 @@ test('grupo de 2 CNPJs: cada nota mostra o CNPJ que a recebeu, e o filtro, o pai
   assert.equal(doB.semCertificado, `O CNPJ ${cnpjB} não tem certificado digital. O grupo tem o de ${cnpjA}, que não serve para ler as notas deste. Envie o certificado dele em /admin/certificados.`)
 })
 
+test('leitura que falhou: a linha leva a hora e a marca de erro, mesmo quando a SEFAZ nunca respondeu a este CNPJ', async () => {
+  const s = await pagina.doisCnpjs(nome())
+  const doA = async () => propsDe<{ linhas: LinhaLeitura[] }>(await abrir(s), 'painel').linhas.find(l => l.id === s.cnpjAId)!
+  const comEstado = async (cStat: number | null, erro: string | null) => {
+    await pagina.db().execute(sql`delete from nfe_dfe_sync where cnpj_grupo_id = ${s.cnpjAId}`)
+    await pagina.db().execute(sql`insert into nfe_dfe_sync (grupo_id, cnpj_grupo_id, ultimo_cstat, ultimo_erro, atualizado_em)
+      values (${s.grupoId}, ${s.cnpjAId}, ${cStat}, ${erro}, '2026-12-15T13:20:00Z')`)
+  }
+  const casos: [number | null, string | null, string | null, boolean][] = [
+    [null, null, null, false], // linha criada só pela janela: ninguém falou com a SEFAZ
+    [null, 'Falha de rede', '15/12/2026 10:20', true],
+    [138, 'Falha de rede', '15/12/2026 10:20', true],
+    [138, null, '15/12/2026 10:20', false],
+  ]
+  for (const [cStat, erro, hora, comErro] of casos) {
+    await comEstado(cStat, erro)
+    const linha = await doA()
+    assert.deepEqual([linha.ultimaLeitura, linha.comErro], [hora, comErro], `cStat ${cStat}, erro ${erro}`)
+  }
+})
+
 test('?cnpj= de um CNPJ do grupo: só as notas dele, o filtro vem selecionado e os números acompanham a lista', async () => {
   const s = await pagina.doisCnpjs(nome())
   await nota(s.grupoId, s.cnpjAId, 'EMITENTE DO A')

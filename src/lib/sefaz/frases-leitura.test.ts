@@ -72,12 +72,19 @@ test('avisos da linha: leitura normal, sem estado ou só com a janela gravada n�
   assert.deepEqual(avisosDaLeitura({ ultimoCstat: null, ultimoErro: null, atualizadoEm: em }), [])
 })
 
-test('avisos da linha: cStat fora de 137/138 e erro gravado viram um aviso cada, com a hora de Brasília', () => {
+test('avisos da linha: cStat fora de 137/138 vira um aviso, com a hora de Brasília', () => {
   assert.deepEqual(avisosDaLeitura({ ultimoCstat: 656, ultimoErro: null, atualizadoEm: em }), [
     { tipo: 'erro', texto: 'A SEFAZ recusou a última leitura deste CNPJ por consumo indevido (656). A lista dele pode estar desatualizada.' },
   ])
+  assert.deepEqual(avisosDaLeitura({ ultimoCstat: 589, ultimoErro: null, atualizadoEm: em }), [
+    { tipo: 'erro', texto: 'A SEFAZ respondeu cStat 589 em 15/12/2026 10:02, que não é um retorno normal (137/138) — a última leitura não trouxe nada. A lista deste CNPJ pode estar desatualizada até isso ser resolvido.' },
+  ])
+})
+
+// A falha de rede grava a hora dela e deixa o cStat da resposta anterior: essa hora não é a da resposta da SEFAZ.
+test('avisos da linha: com erro gravado, um aviso para cada, e o do cStat sai sem data', () => {
   assert.deepEqual(avisosDaLeitura({ ultimoCstat: 589, ultimoErro: 'Falha de rede', atualizadoEm: em }), [
     { tipo: 'alerta', texto: 'Última sincronização falhou: Falha de rede' },
-    { tipo: 'erro', texto: 'A SEFAZ respondeu cStat 589 em 15/12/2026 10:02, que não é um retorno normal (137/138) — a última leitura não trouxe nada. A lista deste CNPJ pode estar desatualizada até isso ser resolvido.' },
+    { tipo: 'erro', texto: 'A SEFAZ respondeu cStat 589, que não é um retorno normal (137/138) — a última leitura não trouxe nada. A lista deste CNPJ pode estar desatualizada até isso ser resolvido.' },
   ])
 })

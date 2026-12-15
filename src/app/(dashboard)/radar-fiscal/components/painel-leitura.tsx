@@ -16,6 +16,7 @@ export type LinhaLeitura = {
   ativo: boolean
   semCertificado: string | null // a frase da linha; nulo = o CNPJ tem A1
   ultimaLeitura: string | null
+  comErro: boolean // há erro gravado: a hora é a da tentativa, que pode não ter lido nada
   proximaConsultaEmIso: string | null
   liberadoNoServidor: boolean
   avisos: AvisoDaLeitura[]
@@ -64,7 +65,7 @@ function Linha({ linha, emAndamento, enfileirar }: {
         </p>
         {linha.razao && <p className="text-xs tabular-nums text-muted-foreground">{linha.cnpj}</p>}
       </div>
-      <p className="text-xs text-muted-foreground">{linha.ultimaLeitura ? `Última leitura: ${linha.ultimaLeitura}` : 'Ainda não foi lido'}</p>
+      <p className="text-xs text-muted-foreground">{linha.ultimaLeitura ? `${linha.comErro ? 'Última tentativa' : 'Última leitura'}: ${linha.ultimaLeitura}` : 'Ainda não foi lido'}</p>
       <div className="flex flex-wrap gap-2 lg:justify-end">
         {linha.ativo && linha.semCertificado && (
           <Link href="/admin/certificados" className={buttonVariants({ variant: 'outline', size: 'lg', className: `${ALVO} flex-1 lg:flex-none` })}>
