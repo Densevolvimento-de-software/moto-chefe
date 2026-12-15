@@ -13,7 +13,7 @@ import { grupoQueOUsuarioVe } from '@/lib/notagateway/grupo-visivel'
 
 /**
  * Logo do DANFE (#428). Só admin_geral (todos os grupos) e admin_socio, nos grupos que `podeUsuarioVerGrupo` aceita (como na regra fiscal): o da
- * loja dele, os do `grupos_acesso` e, para o admin_rede, todo grupo liberado a ele, sem conferir `grupos.ativo`. A lista de Notas fiscais traz só
+ * loja dele, os do `grupos_acesso` que são da Conta dele e, para o admin_rede, todo grupo liberado a ele, sem conferir `grupos.ativo`. A lista de Notas fiscais traz só
  * grupos ativos e, dos liberados, o da persona. A logo e o site vão à empresa do CNPJ escolhido (#628); a cópia fica na pasta desse CNPJ e, no
  * grupo de 1 CNPJ, também na por grupo de antes do #628, até o "sem volta".
  * A NG é a fonte da verdade: a cópia no Storage serve só para a tela mostrar a logo atual, porque a NG não tem como consultá-la.
