@@ -1,4 +1,5 @@
 import { getUsuarioLogado } from '@/lib/auth'
+import { usuarioPodeAcessar } from '@/lib/navegacao-servidor'
 import { redirect } from 'next/navigation'
 import { carregarRelatorioFabrica } from '@/lib/queries/relatorio-fabrica'
 import { PrintButtons } from './print-buttons'
@@ -14,7 +15,7 @@ export default async function RelatorioFabricaImprimirPage({
   searchParams: Promise<{ de?: string; ate?: string }>
 }) {
   const usuario = await getUsuarioLogado()
-  if (!PAPEIS.includes(usuario.papel)) redirect('/dashboard')
+  if (!PAPEIS.includes(usuario.papel) || !usuarioPodeAcessar(usuario, '/relatorio-fabrica')) redirect('/dashboard')
 
   const params = await searchParams
   const { de, ate, grupo, grupos, totalQtd, totalValor, lojasForaNoGrupo } =
