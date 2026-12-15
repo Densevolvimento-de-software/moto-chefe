@@ -188,10 +188,10 @@ test('Editar moto trocando a loja para o CD: moto com reserva ativa, com pedido 
   const livre = await novaMoto(c, c.lojaId)
   entrarComo(c, PERSONAS['admin_socio'])
   for (const [estado, moto] of Object.entries(barradas)) {
-    await assert.rejects(estoque.editarMotoAction(moto, { lojaId: c.cdId! }), { message: FRASE_MOTO_COM_VENDA_NAO_VAI_AO_CD }, `moto ${estado}`)
+    assert.deepEqual(await estoque.editarMotoAction(moto, { lojaId: c.cdId! }), { ok: false, erro: FRASE_MOTO_COM_VENDA_NAO_VAI_AO_CD }, `moto ${estado}`)
     assert.equal(await lojaDaMoto(db, moto), c.lojaId, `moto ${estado}: continua na loja`)
   }
-  await estoque.editarMotoAction(livre, { lojaId: c.cdId! })
+  ok(await estoque.editarMotoAction(livre, { lojaId: c.cdId! }), 'Editar moto')
   assert.equal(await lojaDaMoto(db, livre), c.cdId)
 })
 
@@ -200,7 +200,7 @@ test('Editar moto trocando a loja para o CD enquanto outra sessão segura a moto
   const moto = await novaMoto(c, c.lojaId)
   entrarComo(c, PERSONAS['admin_socio'])
   await comReservaSemCommit(c, moto, async segura => {
-    const edicao = estoque.editarMotoAction(moto, { lojaId: c.cdId! }).then(() => 'editou', (e: Error) => e.message)
+    const edicao = estoque.editarMotoAction(moto, { lojaId: c.cdId! }).then(r => (r.ok ? 'editou' : r.erro), (e: Error) => e.message)
     await ate(async () => (await segura.esperandoPor([segura.pid])).length === 1, 'a edição esperando a linha da moto')
     await segura.soltar()
     assert.equal(await edicao, FRASE_MOTO_COM_VENDA_NAO_VAI_AO_CD)
@@ -213,9 +213,9 @@ test('Editar moto trocando a loja para o CD: moto com pedido de venda pendente r
   const outraLoja = await semearLoja(db, c.grupoId, nomeDeTeste(P, 'Outra', 'Loja'))
   const moto = await motoComPedidoDeVenda(c)
   entrarComo(c, PERSONAS['admin_socio'])
-  await assert.rejects(estoque.editarMotoAction(moto, { lojaId: c.cdId! }), { message: FRASE_MOTO_COM_VENDA_NAO_VAI_AO_CD })
+  assert.deepEqual(await estoque.editarMotoAction(moto, { lojaId: c.cdId! }), { ok: false, erro: FRASE_MOTO_COM_VENDA_NAO_VAI_AO_CD })
   assert.equal(await lojaDaMoto(db, moto), c.lojaId)
-  await estoque.editarMotoAction(moto, { lojaId: outraLoja })
+  ok(await estoque.editarMotoAction(moto, { lojaId: outraLoja }), 'Editar moto')
   assert.equal(await lojaDaMoto(db, moto), outraLoja)
 })
 
@@ -225,7 +225,7 @@ test('Editar moto com o status faturada e a loja do CD no mesmo envio recusa o s
   const c = await novaConta()
   const moto = await novaMoto(c, c.lojaId)
   entrarComo(c, PERSONAS['admin_socio'])
-  await assert.rejects(estoque.editarMotoAction(moto, { status: 'faturada', lojaId: c.cdId! }), { message: 'Status inválido' })
+  assert.deepEqual(await estoque.editarMotoAction(moto, { status: 'faturada', lojaId: c.cdId! }), { ok: false, erro: 'Status inválido' })
   assert.equal(await lojaDaMoto(db, moto), c.lojaId)
   assert.equal(await statusDaMoto(moto), 'montada')
 })
@@ -236,7 +236,7 @@ test('Editar moto trocando a loja para outra loja comum: moto com reserva, com p
   const motos = await motosQueNaoVaoParaOCd(c)
   entrarComo(c, PERSONAS['admin_socio'])
   for (const [estado, moto] of Object.entries(motos)) {
-    await estoque.editarMotoAction(moto, { lojaId: outraLoja })
+    ok(await estoque.editarMotoAction(moto, { lojaId: outraLoja }), `moto ${estado}`)
     assert.equal(await lojaDaMoto(db, moto), outraLoja, `moto ${estado}`)
   }
 })
@@ -266,7 +266,7 @@ test('Conta B com o CD da Conta A forjado como destino: a recusa de destino de s
 
   entrarComo(b, PERSONAS['admin_socio'])
   assert.deepEqual(await transferencias.solicitarTransferenciaAction(comReservaDeB, a.cdId!), { ok: false, erro: 'Loja de destino fora do seu grupo' })
-  await assert.rejects(estoque.editarMotoAction(comReservaDeB, { lojaId: a.cdId! }), { message: 'Loja fora do seu grupo' })
+  assert.deepEqual(await estoque.editarMotoAction(comReservaDeB, { lojaId: a.cdId! }), { ok: false, erro: 'Loja fora do seu grupo' })
   assert.deepEqual(await transferencias.aceitarTransferenciaAction(transferenciaDeA), { ok: false, erro: 'Transferência não encontrada' })
   entrarComo(b, PERSONAS['admin_geral'])
   await assert.rejects(acoes.reatribuirLojaMotaAction(faturadaDeB, a.cdId!, 'x'), { message: 'Loja não encontrada' })

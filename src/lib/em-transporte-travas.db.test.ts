@@ -219,7 +219,7 @@ const estoque = () => import('@/app/(dashboard)/estoque/[id]/actions')
 test('o admin corrige Caixa → Em transporte pelo Editar moto; o histórico guarda antes, depois e quem', async () => {
   usuarioDaSessao = sessoes.socioA
   const moto = await novaMoto('EDT', 'caixa')
-  await (await estoque()).editarMotoAction(moto, { status: 'em_transporte' })
+  assert.deepEqual(await (await estoque()).editarMotoAction(moto, { status: 'em_transporte' }), { ok: true, dados: undefined })
   assert.equal((await estadoDa(moto)).status, 'em_transporte')
   const historico = await linhas(sql`select status_anterior, status_novo, usuario_id from historico_estoque where moto_id = ${moto}`)
   assert.deepEqual(historico, [{ status_anterior: 'caixa', status_novo: 'em_transporte', usuario_id: sessoes.socioA.id }])
@@ -230,7 +230,7 @@ test('aux_adm não põe moto em transporte: nem pela troca de status, nem pelo E
   const moto = await novaMoto('AUX', 'caixa')
   const acoes = await estoque()
   await assert.rejects(acoes.alterarStatusAction(moto, 'em_transporte'), { message: 'Transição caixa → em_transporte não permitida' })
-  await assert.rejects(acoes.editarMotoAction(moto, { status: 'em_transporte' }), { message: 'Sem permissão para editar moto' })
+  assert.deepEqual(await acoes.editarMotoAction(moto, { status: 'em_transporte' }), { ok: false, erro: 'Sem permissão para editar moto' })
   assert.deepEqual(await estadoDa(moto), intacta('caixa', null))
 })
 
@@ -238,9 +238,29 @@ test('status fora da lista, forjado: Editar moto e troca de status recusam; a mo
   usuarioDaSessao = sessoes.socioA
   const moto = await novaMoto('XYZ', 'em_transporte')
   const acoes = await estoque()
-  await assert.rejects(acoes.editarMotoAction(moto, { status: 'xyz' }), { message: 'Status inválido' })
+  assert.deepEqual(await acoes.editarMotoAction(moto, { status: 'xyz' }), { ok: false, erro: 'Status inválido' })
   await assert.rejects(acoes.alterarStatusAction(moto, 'xyz'), { message: 'Status inválido' })
   assert.deepEqual(await estadoDa(moto), intacta('em_transporte', null))
+})
+
+test('Editar moto: disponibilidade fora da lista, modelo que não existe e moto com venda de pé voltam como recusa com a frase; nada muda', async () => {
+  usuarioDaSessao = sessoes.socioA
+  const { editarMotoAction } = await estoque()
+  const moto = await novaMoto('EDREC', 'montada', 'disponivel')
+  assert.deepEqual(await editarMotoAction(moto, { disponibilidade: 'xyz' }), { ok: false, erro: 'Disponibilidade inválida' })
+  assert.deepEqual(await editarMotoAction(moto, { modeloId: '00000000-0000-4000-8000-000000000009' }), { ok: false, erro: 'Modelo não encontrado' })
+  assert.deepEqual(await estadoDa(moto), intacta('montada', 'disponivel'))
+
+  // A venda é gravada à mão: o que se prova aqui é a recusa do Editar moto, não o fluxo de vender.
+  const vendida = await novaMoto('EDVND', 'vendida')
+  const [{ id: pedidoId }] = await linhas(sql`insert into pedidos_venda (moto_id, loja_id, vendedor_id, status)
+    values (${vendida}, ${semente.lojaA}, ${sessoes.socioA.id}, 'efetivado') returning id`)
+  await linhas(sql`insert into vendas (pedido_venda_id, moto_id, loja_id, vendedor_id, efetivado_por, cliente_nome, cliente_cpf, cliente_email, valor, forma_pagamento)
+    values (${pedidoId}, ${vendida}, ${semente.lojaA}, ${sessoes.socioA.id}, ${sessoes.socioA.id}, 'Cliente', ${CPF}, 'c@teste.invalid', 1000, 'pix')`)
+  const r = await editarMotoAction(vendida, { status: 'caixa' })
+  assert.equal(r.ok, false)
+  assert.match(r.ok ? '' : r.erro, /^Moto já vendida na venda nº \d+ — não pode voltar ao estoque\./)
+  assert.equal((await estadoDa(vendida)).status, 'vendida')
 })
 
 test('Conta B não vende, não transfere nem edita moto em transporte da Conta A: a mesma frase do id inexistente', async () => {
@@ -253,7 +273,7 @@ test('Conta B não vende, não transfere nem edita moto em transporte da Conta A
   for (const id of [moto, inexistente]) {
     assert.deepEqual(await registrarVendaCompletaAction(venda(id)), { ok: false, erro: 'Moto não encontrada' })
     assert.deepEqual(await solicitarTransferenciaAction(id, semente.destinoA), { ok: false, erro: 'Moto não encontrada' })
-    await assert.rejects(editarMotoAction(id, { status: 'caixa' }), { message: 'Moto não encontrada' })
+    assert.deepEqual(await editarMotoAction(id, { status: 'caixa' }), { ok: false, erro: 'Moto não encontrada' })
   }
   assert.deepEqual(await estadoDa(moto), intacta('em_transporte', 'disponivel'))
 })

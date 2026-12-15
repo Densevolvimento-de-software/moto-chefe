@@ -128,7 +128,12 @@ async function marcarChegada(motoId: string) {
   revalidatePath('/estoque')
 }
 
-export async function editarMotoAction(
+// Recusa volta como valor ({ ok: false, erro }): em produção o React troca a mensagem do throw (#404).
+export async function editarMotoAction(...a: Parameters<typeof editarMoto>) {
+  return acao(() => editarMoto(...a))
+}
+
+async function editarMoto(
   motoId: string,
   dados: {
     chassi?: string
@@ -143,25 +148,25 @@ export async function editarMotoAction(
 ) {
   const usuario = await getUsuarioLogado()
   if (!['admin_geral', 'admin_socio'].includes(usuario.papel)) {
-    throw new Error('Sem permissão para editar moto')
+    throw new RecusaUsuario('Sem permissão para editar moto')
   }
 
   const [moto] = await db.select().from(motos).where(eq(motos.id, motoId)).limit(1)
-  if (!moto || !(await podeAbrirRegistroDaLoja(usuario, moto.lojaId))) throw new Error('Moto não encontrada')
+  if (!moto || !(await podeAbrirRegistroDaLoja(usuario, moto.lojaId))) throw new RecusaUsuario('Moto não encontrada')
 
   // Esta action é a ferramenta de correção do admin, e por isso aceita pular a
   // máquina de estados. O que ela NÃO pode fazer é aceitar valor fora do enum
   // nem tirar do estado vendido uma moto que tem venda de pé.
   const statusEditaveis = new Set([...Object.keys(statusLabel), 'vendida'])
   if (dados.status !== undefined && !statusEditaveis.has(dados.status)) {
-    throw new Error('Status inválido')
+    throw new RecusaUsuario('Status inválido')
   }
   if (
     dados.disponibilidade !== undefined &&
     dados.disponibilidade !== null &&
     !(dados.disponibilidade in disponibilidadeLabel)
   ) {
-    throw new Error('Disponibilidade inválida')
+    throw new RecusaUsuario('Disponibilidade inválida')
   }
 
   const updates: Record<string, unknown> = {}
@@ -176,11 +181,11 @@ export async function editarMotoAction(
   if (dados.motor !== undefined && dados.motor !== moto.motor) updates.motor = dados.motor || null
   const destinationId = dados.lojaId !== undefined && dados.lojaId !== moto.lojaId ? dados.lojaId : null
   if (destinationId !== null) {
-    if (!(await podeAbrirRegistroDaLoja(usuario, destinationId))) throw new Error('Loja fora do seu grupo')
+    if (!(await podeAbrirRegistroDaLoja(usuario, destinationId))) throw new RecusaUsuario('Loja fora do seu grupo')
     updates.lojaId = destinationId
   }
   if (dados.modeloId !== undefined && dados.modeloId !== moto.modeloId) {
-    if (!(await modeloUsavelNaLoja(dados.lojaId ?? moto.lojaId, dados.modeloId))) throw new Error('Modelo não encontrado')
+    if (!(await modeloUsavelNaLoja(dados.lojaId ?? moto.lojaId, dados.modeloId))) throw new RecusaUsuario('Modelo não encontrado')
     updates.modeloId = dados.modeloId
   }
   if (dados.notaFiscalEntrada !== undefined && dados.notaFiscalEntrada !== moto.notaFiscalEntrada) updates.notaFiscalEntrada = dados.notaFiscalEntrada
@@ -195,7 +200,7 @@ export async function editarMotoAction(
     status: updates.status as string | undefined,
     disponibilidade: updates.disponibilidade as string | null | undefined,
   })
-  if (bloqueioVenda) throw new Error(bloqueioVenda)
+  if (bloqueioVenda) throw new RecusaUsuario(bloqueioVenda)
 
   // Toda edição por aqui deixa rastro. A alteração silenciosa de 24/08/2026 na
   // LYDAE3936T1207627 saiu desta action e não gerou linha nenhuma no histórico:
