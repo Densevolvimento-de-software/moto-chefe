@@ -1,28 +1,12 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { RefreshCw, History } from 'lucide-react'
-import { podeConsultar } from '@/lib/sefaz/nsu'
 import { atualizarLeituraSefaz } from '../actions'
-
-const INTERVALO_DE_CHECAGEM_MS = 15_000
-
-function horaDeLiberacao(quando: Date): string {
-  return quando.toLocaleTimeString('pt-BR', {
-    timeZone: 'America/Sao_Paulo',
-    hour: '2-digit',
-    minute: '2-digit',
-  })
-}
+import { useJanelaSefaz } from './use-janela-sefaz'
 
 /**
- * `liberadoNoServidor` vem calculado da página, e é o estado INICIAL daqui.
- *
- * Não dá pra começar com `new Date()` no cliente: o primeiro render tem que
- * bater com o HTML que o servidor mandou, e dois relógios diferentes gerariam
- * rótulos diferentes (erro de hidratação). O relógio do cliente só entra
- * depois, no efeito abaixo, que é o que faz o botão liberar sozinho quando a
- * hora chega — sem recarregar a página e sem ficar perguntando ao servidor.
+ * Leitura do único CNPJ do grupo; a janela de 1 hora é a de `useJanelaSefaz`, a mesma das linhas do painel com 2 ou mais CNPJs.
  *
  * São dois botões sobre a mesma janela de 1 hora: o de cima continua de onde a
  * leitura parou (o dia a dia), o de baixo relê os últimos 90 dias inteiros. O
@@ -37,28 +21,16 @@ export function AtualizarSefaz({
   proximaConsultaEmIso: string | null
   liberadoNoServidor: boolean
 }) {
-  const proximaConsultaEm = proximaConsultaEmIso ? new Date(proximaConsultaEmIso) : null
-  const [liberado, setLiberado] = useState(liberadoNoServidor)
+  const { liberado, fechar, liberaAs } = useJanelaSefaz(proximaConsultaEmIso, liberadoNoServidor)
   const [consultando, setConsultando] = useState<'normal' | 'releitura' | null>(null)
   const [msg, setMsg] = useState<{ ok: boolean; texto: string } | null>(null)
-
-  useEffect(() => {
-    if (liberado) return
-    const id = setInterval(() => {
-      if (podeConsultar({ proximaConsultaEm }, new Date())) setLiberado(true)
-    }, INTERVALO_DE_CHECAGEM_MS)
-    return () => clearInterval(id)
-  }, [liberado, proximaConsultaEmIso]) // eslint-disable-line react-hooks/exhaustive-deps
 
   async function clicar(desdeZero: boolean) {
     setConsultando(desdeZero ? 'releitura' : 'normal')
     setMsg(null)
     const r = await atualizarLeituraSefaz(desdeZero)
     setMsg({ ok: r.ok, texto: r.mensagem })
-    // A consulta que dá certo fecha a janela por 1 hora; a que é recusada
-    // também. Nos dois casos os botões voltam a ficar cinza — o horário exato
-    // chega no próximo render, com o dado novo do banco.
-    setLiberado(false)
+    fechar()
     setConsultando(null)
   }
 
@@ -67,8 +39,8 @@ export function AtualizarSefaz({
     ? 'Consultando a SEFAZ…'
     : liberado || ocupado
       ? 'Atualizar leitura da SEFAZ'
-      : proximaConsultaEm
-        ? `Atualizar — liberado às ${horaDeLiberacao(proximaConsultaEm)}`
+      : liberaAs
+        ? `Atualizar — liberado às ${liberaAs}`
         : 'Atualizar leitura da SEFAZ'
 
   return (

@@ -1,0 +1,77 @@
+// Botões da tela de Notas Recebidas com 1 CNPJ (#629, guarda da tela de hoje): "Atualizar leitura da SEFAZ" e "Reler os últimos 90 dias" leem
+// o único CNPJ do grupo (a action sem CNPJ), travam enquanto a janela de 1 hora está fechada e liberam sozinhos na hora. A action é a fronteira.
+import { createElement } from 'react'
+import test, { after, afterEach, mock } from 'node:test'
+import assert from 'node:assert/strict'
+import { montarDom } from '@/test/montar-dom'
+
+const { desmontar: desmontarDom } = montarDom()
+
+type Resultado = { ok: boolean; mensagem: string }
+const chamadas: { args: unknown[]; resolver: (r: Resultado) => void }[] = []
+const mocks = [
+  mock.module('../actions', {
+    namedExports: { atualizarLeituraSefaz: (...args: unknown[]) => new Promise<Resultado>(resolver => chamadas.push({ args, resolver })) },
+  }),
+]
+after(() => { mocks.forEach(m => m.restore()); desmontarDom() })
+
+const montados: (() => Promise<void>)[] = []
+afterEach(async () => {
+  chamadas.length = 0
+  mock.timers.reset()
+  for (const desmontar of montados.splice(0)) await desmontar()
+})
+
+async function montar(props: { proximaConsultaEmIso: string | null; liberadoNoServidor: boolean }) {
+  const { act } = await import('react')
+  const { createRoot } = await import('react-dom/client')
+  const { AtualizarSefaz } = await import('./atualizar-sefaz')
+  const container = document.createElement('div')
+  document.body.appendChild(container)
+  const root = createRoot(container)
+  await act(async () => { root.render(createElement(AtualizarSefaz, props)) })
+  montados.push(() => act(async () => { root.unmount(); container.remove() }))
+  const botoes = () => [...container.querySelectorAll('button')]
+  const botao = (parte: string) => {
+    const achado = botoes().find(b => b.textContent?.includes(parte))
+    assert.ok(achado, `botão "${parte}" não está na tela`)
+    return achado
+  }
+  const clicar = (b: HTMLButtonElement) => act(async () => { b.click() })
+  return { act, container, botoes, botao, clicar }
+}
+
+test('janela liberada: os dois botões leem o único CNPJ do grupo, sem mandar CNPJ à action', async () => {
+  const t = await montar({ proximaConsultaEmIso: null, liberadoNoServidor: true })
+  assert.deepEqual(t.botoes().map(b => [b.textContent, b.disabled]), [['Atualizar leitura da SEFAZ', false], ['Reler os últimos 90 dias', false]])
+  await t.clicar(t.botao('Atualizar leitura'))
+  assert.deepEqual(chamadas.map(c => c.args), [[false]])
+  await t.act(async () => { chamadas[0].resolver({ ok: true, mensagem: 'Nenhum documento novo na SEFAZ.' }) })
+  await t.clicar(t.botao('Reler os últimos'))
+  assert.deepEqual(chamadas.map(c => c.args), [[false]], 'depois de uma leitura a janela fecha e o botão não chama de novo')
+})
+
+test('Reler os últimos 90 dias manda desdeZero, e o resultado aparece embaixo com os botões travados', async () => {
+  const t = await montar({ proximaConsultaEmIso: null, liberadoNoServidor: true })
+  await t.clicar(t.botao('Reler os últimos'))
+  assert.deepEqual(chamadas.map(c => c.args), [[true]])
+  assert.deepEqual(t.botoes().map(b => [b.textContent, b.disabled]), [['Atualizar leitura da SEFAZ', true], ['Relendo os últimos 90 dias…', true]])
+  await t.act(async () => { chamadas[0].resolver({ ok: true, mensagem: '3 documentos lidos da SEFAZ.' }) })
+  assert.match(t.container.textContent ?? '', /3 documentos lidos da SEFAZ\./)
+  assert.deepEqual(t.botoes().map(b => b.disabled), [true, true])
+})
+
+test('janela fechada: o rótulo diz a hora de liberar (Brasília) e os dois botões ficam desabilitados', async () => {
+  const t = await montar({ proximaConsultaEmIso: '2026-12-15T14:31:00.000Z', liberadoNoServidor: false })
+  assert.deepEqual(t.botoes().map(b => [b.textContent, b.disabled]), [['Atualizar — liberado às 11:31', true], ['Reler os últimos 90 dias', true]])
+})
+
+test('janela fechada: na hora de liberar os botões voltam sozinhos, sem recarregar a página', async () => {
+  mock.timers.enable({ apis: ['setInterval', 'Date'], now: Date.parse('2026-12-15T14:00:00.000Z') })
+  const t = await montar({ proximaConsultaEmIso: '2026-12-15T14:31:00.000Z', liberadoNoServidor: false })
+  await t.act(async () => { mock.timers.tick(30 * 60_000) })
+  assert.deepEqual(t.botoes().map(b => b.disabled), [true, true], 'ainda antes da hora')
+  await t.act(async () => { mock.timers.tick(60_000) })
+  assert.deepEqual(t.botoes().map(b => [b.textContent, b.disabled]), [['Atualizar leitura da SEFAZ', false], ['Reler os últimos 90 dias', false]])
+})
