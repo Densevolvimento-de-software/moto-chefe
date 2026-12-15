@@ -166,6 +166,19 @@ test('duas fichas sem loja num grupo de uma loja só: nenhuma é ligada, porque 
   assert.deepEqual([await lojaDaFicha(tx, a), await lojaDaFicha(tx, b)], [null, null])
 }))
 
+test('loja desativada com a ficha dela, em grupo em que outra loja cobra: sem linha; sem a outra, uma linha por ficha', () => noEspelho(async tx => {
+  const g = await grupoComDuasFichas(tx, 'FechouUma')
+  await tx.execute(sql`update adesoes_mova set loja = 'Ficha A' where id = ${g.fichaA}`)
+  await tx.execute(sql`update adesoes_mova set loja = 'Ficha B' where id = ${g.fichaB}`)
+  await comAcesso(tx, g.grupoId)
+  await tx.execute(sql`update lojas set ativa = false where id = ${g.lojaId}`)
+  assert.deepEqual(await fichasSemLojaDoCron(tx), [])
+  await tx.execute(sql`update lojas set ativa = false where id = ${g.segunda}`)
+  assert.deepEqual((await fichasSemLojaDoCron(tx)).map(x => x.erro), [
+    `adesão de Ficha A ligada à loja desativada ${nomeDeTeste(PREFIXO, 'FechouUma', 'Loja')}: não foi cobrada`,
+    `adesão de Ficha B ligada à loja desativada ${nomeDeTeste(PREFIXO, 'FechouUma', 'Segunda')}: não foi cobrada`])
+}))
+
 // Cada falha forçada precisa de uma ficha que o passo ligaria: grupo de uma loja, ficha sem loja.
 async function fichaQueOPassoLigaria(tx: Executor, nome: string) {
   const g = await semearContaBase(tx, { prefixo: PREFIXO, nome, cnpj: cnpjDeTeste() })

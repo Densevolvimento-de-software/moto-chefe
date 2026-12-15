@@ -21,21 +21,23 @@ export async function ligarFichasSemLoja(exec: Pick<typeof db, 'execute'>, grupo
 }
 
 /**
- * Passo do cron antes de escolher quem paga: liga as fichas sem loja e devolve um erro por ficha que segue sem ela e que cobraria
- * se tivesse (grupo que paga, ficha com valor mensal): sem a linha, ela deixaria de ser cobrada em silêncio. A falha do passo
- * também vira linha e não derruba o cron.
+ * Passo do cron antes de escolher quem paga: liga as fichas sem loja e devolve um erro por ficha de grupo que paga, com valor mensal,
+ * que não foi cobrada: sem loja, ou ligada a loja desativada quando nenhuma loja do grupo cobra (o cron não troca a ficha de loja).
+ * Sem a linha ela deixaria de ser cobrada em silêncio. A falha do passo também vira linha e não derruba o cron.
  */
 export async function fichasSemLojaDoCron(exec: Pick<typeof db, 'execute' | 'transaction'> = db): Promise<ResultadoGrupo[]> {
   try {
     // Savepoint (ou transação, na `db`): se falhar, só esta gravação se desfaz.
     await exec.transaction(sp => ligarFichasSemLoja(sp))
     const { rows } = await exec.execute(sql`
-      select g.nome as grupo, a.loja as ficha from adesoes_mova a
-      join grupos g on g.id = a.grupo_id left join mensalidade_config c on c.grupo_id = g.id
-      where a.loja_id is null and a.valor_mensal is not null and ${grupoQuePaga}
+      select g.nome as grupo, a.loja as ficha, s.nome as loja from adesoes_mova a
+      join grupos g on g.id = a.grupo_id left join mensalidade_config c on c.grupo_id = g.id left join lojas s on s.id = a.loja_id
+      where a.valor_mensal is not null and ${grupoQuePaga}
+        and (a.loja_id is null or not exists (select 1 from lojas l join adesoes_mova o on o.loja_id = l.id where l.grupo_id = g.id and ${lojaQuePaga}))
       order by g.nome, a.loja
-    `) as unknown as { rows: { grupo: string; ficha: string }[] }
-    return rows.map(r => ({ grupo: r.grupo, criadas: 0, links: 0, erro: `adesão de ${r.ficha} sem loja: não foi cobrada` }))
+    `) as unknown as { rows: { grupo: string; ficha: string; loja: string | null }[] }
+    return rows.map(r => ({ grupo: r.grupo, criadas: 0, links: 0,
+      erro: `adesão de ${r.ficha} ${r.loja === null ? 'sem loja' : `ligada à loja desativada ${r.loja}`}: não foi cobrada` }))
   } catch (e) {
     return [{ grupo: 'fichas sem loja', criadas: 0, links: 0, erro: `passo das fichas sem loja falhou: ${e instanceof Error ? e.message : 'erro desconhecido'}` }]
   }
