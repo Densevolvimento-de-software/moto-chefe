@@ -2,7 +2,7 @@
 // nem o de quem tem o CD como loja no cadastro nem o do sócio que o escolhe. As Server Actions rodam de verdade; só a fronteira
 // de fora é simulada: sessão, cookie do grupo ativo, revalidatePath e o Storage. O CD é semeado direto (tipo 'cd', sem CNPJ):
 // criar o CD é do #632. O que cada teste grava leva uma marca própria, e a conferência é por ela, nunca pela tabela inteira.
-import { after, before, mock, test } from 'node:test'
+import { after, before, describe, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
@@ -10,6 +10,9 @@ import { idDoInsert } from '@/test/semear-conta'
 import { NaoEncontrada } from '@/test/pagina-por-conta'
 import { semearDespesa, semearSaidaDoExtrato } from '@/test/semear-despesas'
 import { PERSONAS, semearContaComCd, semearMotoDisponivel, sessaoDaPersona, type ContaComCd, type Persona } from '@/test/semear-loja-cd'
+import { desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
+import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
+import { CHAVE_CATALOGO_PECAS_POR_LOJA } from '@/lib/liberacao-gradual-lista'
 import { FRASE_CD_SO_MOTO } from '@/lib/loja-cd'
 import type { ResultadoAction } from '@/lib/resultado-action'
 
@@ -436,3 +439,143 @@ test('entrada: Conta B com o CD da Conta A como destino recebe a resposta da loj
   assert.ok(!JSON.stringify([daNota, daPlanilha]).includes(FRASE_CD_SO_MOTO), 'a frase do CD não pode aparecer')
   assert.deepEqual(await gravadoDaEntrada(marcaDeA, marcaDeA), NADA)
 })
+
+// ── Criar e atualizar peça (D4): o catálogo por loja ligado ou desligado não muda a recusa ─────────────────────────────────
+
+const PECA = (nome: string, quantidadeEstoque = 0, lojaId?: string) => ({ nome, valor: 10, quantidadeEstoque, lojaId })
+const pecasComNome = (nome: string) => contar(sql`select count(*) as n from pecas_catalogo where nome = ${nome}`)
+const saldosDaPeca = (nome: string) => execRows(sql`select s.loja_id, s.quantidade from pecas_estoque_loja s join pecas_catalogo p on p.id = s.peca_id where p.nome = ${nome}`)
+const idDaPeca = async (c: ContaComCd, nome: string, saldoNaLoja?: string) => {
+  const id = await idDoInsert(db, sql`insert into pecas_catalogo (nome, valor, conta_id) values (${nome}, 10, ${c.contaId}) returning id`)
+  if (saldoNaLoja) await db.execute(sql`insert into pecas_estoque_loja (peca_id, loja_id, quantidade) values (${id}, ${saldoNaLoja}, 4)`)
+  return id
+}
+
+for (const catalogoPorLoja of [false, true]) {
+  describe(`peças no CD, com o catálogo por loja ${catalogoPorLoja ? 'ligado' : 'desligado'}`, () => {
+    let soltarTrava: () => Promise<void>
+    before(async () => { soltarTrava = await travarChaveDeTeste() })
+    after(async () => {
+      try { await desligarLiberacao(db, CHAVE_CATALOGO_PECAS_POR_LOJA) } finally { await soltarTrava() }
+    })
+
+    // A chave vale por grupo: liga para as Contas do teste (uma ou duas).
+    async function contas(quantas = 1, opcoes: { comCd?: boolean } = {}) {
+      const lista = await Promise.all(Array.from({ length: quantas }, () => novaConta(opcoes)))
+      if (catalogoPorLoja) await ligarLiberacao(db, CHAVE_CATALOGO_PECAS_POR_LOJA, 'escolhidos', lista.map(c => c.grupoId))
+      else await desligarLiberacao(db, CHAVE_CATALOGO_PECAS_POR_LOJA)
+      return lista
+    }
+
+    for (const persona of ['aux_adm com o CD como loja', 'vendedor com o CD como loja']) {
+      test(`criar peça: ${persona} recebe a frase do CD, com ou sem estoque, e nada é gravado`, async () => {
+        const [c] = await contas()
+        entrarComo(c, PERSONAS[persona])
+        for (const [quantidade, lojaId] of [[0, undefined], [0, c.cdId!], [3, c.cdId!]] as const) {
+          const nome = novaMarca()
+          assert.deepEqual(await pecas.criarPecaAction(PECA(nome, quantidade, lojaId)), { ok: false, erro: FRASE_CD_SO_MOTO })
+          assert.equal(await pecasComNome(nome), 0)
+        }
+      })
+    }
+
+    test('criar peça: o sócio que escolhe o CD recebe a frase do CD, com ou sem estoque, e nada é gravado', async () => {
+      const [c] = await contas()
+      for (const quem of ['admin_socio', 'admin_geral']) {
+        entrarComo(c, PERSONAS[quem])
+        for (const quantidade of [0, 3]) {
+          const nome = novaMarca()
+          assert.deepEqual(await pecas.criarPecaAction(PECA(nome, quantidade, c.cdId!)), { ok: false, erro: FRASE_CD_SO_MOTO })
+          assert.equal(await pecasComNome(nome), 0)
+          assert.deepEqual(await saldosDaPeca(nome), [])
+        }
+      }
+    })
+
+    // A loja de cadastro do sócio é o CD, então a loja padrão de lojaDoEstoque também: ele não escolheu o CD.
+    test('criar peça: o sócio com o CD no cadastro, sem loja escolhida e sem estoque, não é recusado e a peça nasce sem saldo no CD', async () => {
+      const [c] = await contas()
+      entrarComo(c, PERSONAS['admin_socio'], { lojaId: c.cdId })
+      const nome = novaMarca()
+      assert.equal((await pecas.criarPecaAction(PECA(nome))).ok, true)
+      assert.equal(await pecasComNome(nome), 1)
+      assert.deepEqual(await saldosDaPeca(nome), [])
+    })
+
+    test('criar peça: o sócio com o CD no cadastro, sem loja escolhida e com estoque, é recusado e nada é gravado', async () => {
+      const [c] = await contas()
+      entrarComo(c, PERSONAS['admin_socio'], { lojaId: c.cdId })
+      const nome = novaMarca()
+      const r = await pecas.criarPecaAction(PECA(nome, 3))
+      assert.equal(r.ok, false)
+      assert.equal(await pecasComNome(nome), 0)
+    })
+
+    test('criar peça: em grupo sem CD, a administração e o aux_adm criam como sempre', async () => {
+      const [c] = await contas(1, { comCd: false })
+      entrarComo(c, PERSONAS['admin_socio'])
+      const doSocio = novaMarca()
+      assert.equal((await pecas.criarPecaAction(PECA(doSocio, 5, c.lojaId))).ok, true)
+      assert.deepEqual((await saldosDaPeca(doSocio)).map(l => [l.loja_id, Number(l.quantidade)]), [[c.lojaId, 5]])
+      entrarComo(c, PERSONAS['aux_adm'])
+      const doAux = novaMarca()
+      assert.equal((await pecas.criarPecaAction(PECA(doAux))).ok, true)
+      assert.equal(await pecasComNome(doAux), 1)
+    })
+
+    test('criar peça: Conta B com o CD da Conta A forjado recebe a resposta do id inexistente, nunca a frase do CD, e nada é gravado no CD', async () => {
+      const [a, b] = await contas(2)
+      entrarComo(b, PERSONAS['admin_socio'])
+      const marcaDeA = novaMarca()
+      const marcaInexistente = novaMarca()
+      const doCdDeA = await resposta(pecas.criarPecaAction(PECA(marcaDeA, 0, a.cdId!)))
+      assert.deepEqual(doCdDeA, await resposta(pecas.criarPecaAction(PECA(marcaInexistente, 0, randomUUID()))))
+      assert.ok(!JSON.stringify(doCdDeA).includes(FRASE_CD_SO_MOTO), 'a frase do CD não pode aparecer')
+      assert.deepEqual(await saldosDaPeca(marcaDeA), [])
+      const comEstoque = novaMarca()
+      assert.deepEqual(await resposta(pecas.criarPecaAction(PECA(comEstoque, 3, a.cdId!))), await resposta(pecas.criarPecaAction(PECA(novaMarca(), 3, randomUUID()))))
+      assert.equal(await pecasComNome(comEstoque), 0)
+    })
+
+    test('atualizar peça: o sócio que manda o estoque do CD recebe a frase do CD e a peça fica como estava', async () => {
+      const [c] = await contas()
+      const nome = novaMarca()
+      const peca = await idDaPeca(c, nome, c.lojaId)
+      for (const quem of ['admin_socio', 'admin_geral']) {
+        entrarComo(c, PERSONAS[quem])
+        assert.deepEqual(await pecas.atualizarPecaAction(peca, { nome: novaMarca(), valor: 99, quantidadeEstoque: 7, lojaId: c.cdId! }), { ok: false, erro: FRASE_CD_SO_MOTO })
+        assert.equal(await pecasComNome(nome), 1)
+        assert.deepEqual((await saldosDaPeca(nome)).map(l => [l.loja_id, Number(l.quantidade)]), [[c.lojaId, 4]])
+      }
+    })
+
+    test('atualizar peça: sem loja no pedido (só nome e valor), o sócio com o CD no cadastro atualiza como sempre', async () => {
+      const [c] = await contas()
+      const nome = novaMarca()
+      const peca = await idDaPeca(c, nome, c.lojaId)
+      entrarComo(c, PERSONAS['admin_socio'], { lojaId: c.cdId })
+      const novoNome = novaMarca()
+      assert.equal((await pecas.atualizarPecaAction(peca, { nome: novoNome, valor: 99, quantidadeEstoque: 0 })).ok, true)
+      assert.equal(await pecasComNome(novoNome), 1)
+    })
+
+    test('atualizar peça: em grupo sem CD, o sócio muda nome, valor e estoque da loja como sempre', async () => {
+      const [c] = await contas(1, { comCd: false })
+      const peca = await idDaPeca(c, novaMarca(), c.lojaId)
+      entrarComo(c, PERSONAS['admin_socio'])
+      const novoNome = novaMarca()
+      assert.equal((await pecas.atualizarPecaAction(peca, { nome: novoNome, valor: 99, quantidadeEstoque: 9, lojaId: c.lojaId })).ok, true)
+      assert.deepEqual((await saldosDaPeca(novoNome)).map(l => [l.loja_id, Number(l.quantidade)]), [[c.lojaId, 9]])
+    })
+
+    test('atualizar peça: Conta B com o CD da Conta A forjado como loja recebe a resposta da loja inexistente, nunca a frase do CD, e nada é gravado no CD', async () => {
+      const [a, b] = await contas(2)
+      entrarComo(b, PERSONAS['admin_socio'])
+      const daB = await idDaPeca(b, novaMarca(), b.lojaId)
+      const doCdDeA = await resposta(pecas.atualizarPecaAction(daB, { nome: novaMarca(), valor: 1, quantidadeEstoque: 7, lojaId: a.cdId! }))
+      assert.deepEqual(doCdDeA, await resposta(pecas.atualizarPecaAction(daB, { nome: novaMarca(), valor: 1, quantidadeEstoque: 7, lojaId: randomUUID() })))
+      assert.ok(!JSON.stringify(doCdDeA).includes(FRASE_CD_SO_MOTO), 'a frase do CD não pode aparecer')
+      assert.deepEqual(await execRows(sql`select 1 from pecas_estoque_loja where loja_id = ${a.cdId}`), [])
+    })
+  })
+}
