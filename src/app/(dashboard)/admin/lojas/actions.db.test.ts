@@ -32,7 +32,7 @@ mock.module('@/lib/supabase/server', { namedExports: {
 mock.module('next/cache', { namedExports: { revalidatePath: () => {}, revalidateTag: () => {} } })
 // Sem rede: a geocodificação do CEP não entra no teste.
 mock.module('@/lib/frete', { namedExports: {
-  geoDaLoja: async () => ({ cep: null, latitude: null, longitude: null }),
+  geocodificarSeInformado: async () => ({ geo: { cep: null, latitude: null, longitude: null }, geocodificado: true }),
 } })
 
 let actions: typeof import('./actions')

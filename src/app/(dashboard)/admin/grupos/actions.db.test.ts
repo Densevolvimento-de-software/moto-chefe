@@ -1,5 +1,6 @@
-// Teste de banco: credencial do Mercado Pago no Editar Grupo (#51, PR5) e recusas que voltam como valor
-// (#404). Fronteira simulada: sessão, next/cache e a rede do Mercado Pago (fetch do /users/me); grupo,
+// Teste de banco: credencial do Mercado Pago no Editar Grupo (#51, PR5), recusas que voltam como valor
+// (#404) e o Novo Grupo, que cria numa transação só o grupo, o CNPJ dele e a 1ª loja (#632, PR5a). Fronteira
+// simulada: sessão, next/cache e a rede (Mercado Pago, mcp.ai e CEP, pelo fetch); grupo, loja, CNPJ,
 // credencial cifrada e transação rodam no Postgres descartável. Conta já ligada a outro grupo: mesma frase e
 // nada grava (barrada pela consulta antes do insert; a corrida que cai no índice único não é reproduzida aqui).
 import { after, before, beforeEach, mock, test } from 'node:test'
@@ -8,10 +9,14 @@ import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
 import { cnpjDeTeste, cnpjIdDoGrupo, idDoInsert, semearContaBase, semearContaVazia, semearGrupo, semearSegundoCnpj, semearUsuario, type Base } from '@/test/semear-conta'
 import { FRASE_GRUPO_COM_VARIOS_CNPJS } from '@/lib/grupo-cnpj'
+import { decifrar } from '@/lib/cripto'
 import { formatarCpfCnpj } from '@/lib/documento'
 
 const CNPJ_VALIDO = '11111111000111'
 const FRASE_CNPJ_REPETIDO = 'Este CNPJ já está em outro grupo. Cada CNPJ fica em um grupo só.'
+// Frases do Novo Grupo, por extenso: se o texto mudar, o teste avisa (a 1ª está no TEXTOS.md do protótipo; a 2ª é a de criarLojaDaAdesao).
+const FRASE_CNPJ_INVALIDO = 'O CNPJ não é válido. Confira os números.'
+const FRASE_LOJA_INCOMPLETA = 'Preencha nome, cidade e endereço da loja'
 const valor = <T,>(p: Promise<T>) => p.catch((e: Error) => ({ lancou: e.message }))
 
 const url = process.env.TEST_DATABASE_URL
@@ -46,10 +51,20 @@ const mocks = [
 // /users/me: cada token responde a sua conta; token desconhecido = 401.
 const contasNoMp = new Map<string, { id: number; nickname: string; tags: string[]; identification?: { type: string; number: string } }>()
 let chamadasMp = 0
+// CEP: o ViaCEP só acha o CEP_ACHADO e o Nominatim devolve sempre as mesmas coordenadas.
+const CEP_ACHADO = '37550000'
+const CEP_NAO_ACHADO = '00000000'
+let consultasDeCep = 0
 const fetchOriginal = globalThis.fetch
 before(() => {
   globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
-    if (String(_url).startsWith(MCP_FALSO)) return mcpFalso(String(_url), init)
+    const alvo = String(_url)
+    if (alvo.startsWith(MCP_FALSO)) return mcpFalso(alvo, init)
+    if (alvo.includes('viacep.com.br')) {
+      consultasDeCep++
+      return new Response(JSON.stringify(alvo.includes(CEP_ACHADO) ? { logradouro: 'Rua Nova', bairro: 'Centro', localidade: 'Cidade Nova', uf: 'MG' } : { erro: true }))
+    }
+    if (alvo.includes('nominatim.openstreetmap.org')) return new Response(JSON.stringify([{ lat: '-22.43', lon: '-45.45' }]))
     chamadasMp++
     const token = String((init?.headers as Record<string, string>).Authorization).replace('Bearer ', '')
     const conta = contasNoMp.get(token)
@@ -71,7 +86,7 @@ after(async () => {
   for (const m of mocks) m.restore()
   await (globalThis as { __pgPool?: { end(): Promise<void> } }).__pgPool?.end()
 })
-beforeEach(() => { chamadasMp = 0; chavesUsadas.length = 0; mcpFalha = false })
+beforeEach(() => { chamadasMp = 0; consultasDeCep = 0; chavesUsadas.length = 0; mcpFalha = false })
 
 /** Token novo no MP, de uma conta nova (id único: os arquivos do test:db rodam em paralelo). */
 function tokenDeConta(o: { tags?: string[]; documento?: string } = {}) {
@@ -92,6 +107,24 @@ async function conta(nome: string): Promise<Base & { adminId: string; auxId: str
   return { ...base, adminId, auxId }
 }
 const comoAdmin = (c: { adminId: string }) => { sessao = { id: c.adminId, papel: 'admin_geral' } }
+
+// Novo Grupo (#632, PR5a): grupo + CNPJ + 1ª loja. Cada pedido leva nomes únicos (a Conta nova leva o nome do grupo).
+type NovoGrupo = Parameters<typeof acoes.criarGrupoAction>[0]
+const novoGrupo = (extra: Partial<NovoGrupo> = {}): NovoGrupo => ({
+  nome: `MPCRED novo ${randomUUID()}`, cnpj: cnpjDeTeste(), ativo: true,
+  razaoSocial: 'EMPRESA NOVA LTDA', enderecoSede: 'Rua Nova, 10', cidadeSede: 'Cidade Nova', comarcaForo: 'Comarca Nova', emailContador: 'contador@teste.invalid',
+  loja: { nome: `Loja MPCRED ${randomUUID()}`, cidade: 'Cidade Nova', endereco: 'Rua Nova, 10', cep: '' },
+  ...extra,
+})
+const recusaCom = (erro: string) => ({ ok: false, erro })
+/** O que um pedido deixou no banco, pelo nome do grupo: a Conta nova leva o mesmo nome; a loja e a linha do CNPJ só existem dentro de um grupo. */
+const doPedido = async (nome: string) => ({
+  contas: await execRows(sql`select id from contas where nome = ${nome}`),
+  grupos: await execRows(sql`select id from grupos where nome = ${nome}`),
+  lojas: await execRows(sql`select l.id from lojas l join grupos g on g.id = l.grupo_id where g.nome = ${nome}`),
+  cnpjs: await execRows(sql`select c.id from cnpjs_grupo c join grupos g on g.id = c.grupo_id where g.nome = ${nome}`),
+})
+const NADA = { contas: [], grupos: [], lojas: [], cnpjs: [] }
 
 const dadosDoGrupo = async (grupoId: string) => (await execRows(sql`select nome, cnpj from grupos where id = ${grupoId}`))[0] as { nome: string; cnpj: string }
 const siglaDo = async (grupoId: string) => (await execRows(sql`select sigla from grupos where id = ${grupoId}`))[0].sigla as string | null
@@ -150,9 +183,9 @@ test('pedido forjado: conta, autor e grupo saem do servidor, nunca dos campos a 
 test('criar grupo com token forjado não grava credencial do Mercado Pago', async () => {
   const a = await conta('A')
   comoAdmin(a)
-  const nome = `MPCRED novo ${randomUUID()}`
-  const r = await acoes.criarGrupoAction({ nome, cnpj: cnpjDeTeste(), ativo: true, mpToken: tokenDeConta().token } as Parameters<typeof acoes.criarGrupoAction>[0])
-  assert.deepEqual(r, { ok: true, dados: undefined })
+  const { nome, ...resto } = novoGrupo()
+  const r = await acoes.criarGrupoAction({ nome, ...resto, mpToken: tokenDeConta().token } as NovoGrupo)
+  assert.deepEqual(r, { ok: true, dados: { geocodificado: true } })
   const [novo] = await execRows(sql`select g.id, c.grupo_id as cfg from grupos g left join mercadopago_config c on c.grupo_id = g.id where g.nome = ${nome}`)
   assert.equal(novo.cfg, null)
   assert.equal(chamadasMp, 0)
@@ -187,8 +220,11 @@ test('CNPJ do grupo com 13 ou 15 números: a action recusa com a frase, na cria�
   const frase = { ok: false, erro: 'CNPJ precisa ter 14 números (com ou sem pontos, barra e traço).' }
   const treze = CNPJ_VALIDO.slice(0, 13)
   const quinze = `${CNPJ_VALIDO}2`
-  assert.deepEqual(await valor(acoes.criarGrupoAction({ nome: 'X', cnpj: treze, ativo: true })), frase)
-  assert.deepEqual(await valor(acoes.criarGrupoAction({ nome: 'X', cnpj: quinze, ativo: true })), frase)
+  for (const errado of [treze, quinze]) {
+    const dados = novoGrupo({ cnpj: errado })
+    assert.deepEqual(await valor(acoes.criarGrupoAction(dados)), recusaCom(FRASE_CNPJ_INVALIDO))
+    assert.deepEqual(await doPedido(dados.nome), NADA)
+  }
   assert.deepEqual(await valor(acoes.editarGrupoAction(a.grupoId, { nome: 'X', cnpj: treze, ativo: true })), frase)
   assert.equal((await dadosDoGrupo(a.grupoId)).cnpj, antes)
   assert.equal((await execRows(sql`select id from grupos where cnpj in (${treze}, ${quinze})`)).length, 0)
@@ -197,8 +233,10 @@ test('CNPJ do grupo com 13 ou 15 números: a action recusa com a frase, na cria�
 test('recusas de criar e editar voltam como valor: nome vazio, Conta inexistente, grupo inexistente', async () => {
   const a = await conta('A')
   comoAdmin(a)
-  assert.deepEqual(await valor(acoes.criarGrupoAction({ nome: ' ', cnpj: CNPJ_VALIDO, ativo: true })), { ok: false, erro: 'Nome obrigatório' })
-  assert.deepEqual(await valor(acoes.criarGrupoAction({ nome: 'X', cnpj: CNPJ_VALIDO, ativo: true, contaId: randomUUID() })), { ok: false, erro: 'Conta não encontrada' })
+  assert.deepEqual(await valor(acoes.criarGrupoAction(novoGrupo({ nome: ' ' }))), { ok: false, erro: 'Nome obrigatório' })
+  const semConta = novoGrupo({ contaId: randomUUID() })
+  assert.deepEqual(await valor(acoes.criarGrupoAction(semConta)), { ok: false, erro: 'Conta não encontrada' })
+  assert.deepEqual(await doPedido(semConta.nome), NADA)
   assert.deepEqual(await valor(acoes.editarGrupoAction(a.grupoId, { nome: 'X', cnpj: '', ativo: true })), { ok: false, erro: 'CNPJ obrigatório' })
   chamadasMp = 0
   for (const id of [randomUUID(), 'nao-e-uuid']) {
@@ -478,12 +516,12 @@ test('sigla do grupo: grava normalizada na criação e na edição, e recusa mai
   assert.equal(await siglaDo(a.grupoId), null)
 
   const nome = `SIGLA novo ${randomUUID()}`
-  assert.deepEqual(await valor(acoes.criarGrupoAction({ nome, cnpj: cnpjDeTeste(), ativo: true, sigla: 'nv' })), { ok: true, dados: undefined })
+  assert.deepEqual(await valor(acoes.criarGrupoAction(novoGrupo({ nome, sigla: 'nv' }))), { ok: true, dados: { geocodificado: true } })
   const [novo] = await execRows(sql`select sigla from grupos where nome = ${nome}`)
   assert.equal(novo.sigla, 'NV')
-  assert.deepEqual(await valor(acoes.criarGrupoAction({ nome: `${nome} 2`, cnpj: cnpjDeTeste(), ativo: true, sigla: 'SETEEEE' })),
-    { ok: false, erro: 'A sigla tem no máximo 6 caracteres.' })
-  assert.equal((await execRows(sql`select id from grupos where nome = ${nome + ' 2'}`)).length, 0)
+  const longa = novoGrupo({ nome: `${nome} 2`, sigla: 'SETEEEE' })
+  assert.deepEqual(await valor(acoes.criarGrupoAction(longa)), { ok: false, erro: 'A sigla tem no máximo 6 caracteres.' })
+  assert.deepEqual(await doPedido(longa.nome), NADA)
 })
 
 // #691: a sigla do grupo da Conta A não muda por quem é de outra Conta. Só admin_geral edita (assertAdmin),
@@ -501,14 +539,12 @@ test('sigla do grupo da Conta A: aux_adm e admin_socio da Conta B são recusados
 })
 
 // #626: o banco recusa CNPJ que já está em outro grupo (0232); a action devolve a frase, sem dizer de qual grupo.
-test('criar grupo com CNPJ de outro grupo: a frase volta como valor, e nem grupo nem Conta nova grava', async () => {
+test('criar grupo com CNPJ de outro grupo: a frase volta como valor, e nem Conta nova, grupo, CNPJ nem loja grava', async () => {
   const a = await conta('A')
   comoAdmin(a)
-  const nome = `MPCRED repetido ${randomUUID()}`
-  const cnpjDoOutro = (await dadosDoGrupo(a.grupoId)).cnpj
-  assert.deepEqual(await valor(acoes.criarGrupoAction({ nome, cnpj: cnpjDoOutro, ativo: true })), { ok: false, erro: FRASE_CNPJ_REPETIDO })
-  assert.deepEqual(await execRows(sql`select id from grupos where nome = ${nome}`), [])
-  assert.deepEqual(await execRows(sql`select id from contas where nome = ${nome}`), [])
+  const dados = novoGrupo({ cnpj: (await dadosDoGrupo(a.grupoId)).cnpj })
+  assert.deepEqual(await valor(acoes.criarGrupoAction(dados)), { ok: false, erro: FRASE_CNPJ_REPETIDO })
+  assert.deepEqual(await doPedido(dados.nome), NADA)
 })
 
 test('a frase do CNPJ repetido é a mesma para a mesma Conta e para outra Conta', async () => {
@@ -517,10 +553,11 @@ test('a frase do CNPJ repetido é a mesma para a mesma Conta e para outra Conta'
   const irmao = await semearGrupo(db, a.contaId, { prefixo: 'MPCRED', nome: `Irmao ${randomUUID()}`, cnpj: cnpjDeTeste() })
   comoAdmin(a)
   const cnpjDoIrmao = (await dadosDoGrupo(irmao.grupoId)).cnpj
-  assert.deepEqual(await valor(acoes.criarGrupoAction({ nome: `Novo ${randomUUID()}`, cnpj: cnpjDoIrmao, ativo: true, contaId: a.contaId })),
-    { ok: false, erro: FRASE_CNPJ_REPETIDO })
-  assert.deepEqual(await valor(acoes.criarGrupoAction({ nome: `Novo ${randomUUID()}`, cnpj: cnpjDoIrmao, ativo: true, contaId: b.contaId })),
-    { ok: false, erro: FRASE_CNPJ_REPETIDO })
+  for (const contaId of [a.contaId, b.contaId]) {
+    const dados = novoGrupo({ cnpj: cnpjDoIrmao, contaId })
+    assert.deepEqual(await valor(acoes.criarGrupoAction(dados)), { ok: false, erro: FRASE_CNPJ_REPETIDO })
+    assert.deepEqual(await doPedido(dados.nome), NADA)
+  }
 })
 
 test('editar grupo com CNPJ de outro grupo: a frase volta, e o grupo mantém nome e CNPJ', async () => {
@@ -618,4 +655,161 @@ test('titular de CNPJ de outra Conta avisa na lista de grupos (#633)', async () 
   const r = await editar(a.grupoId, { mpToken: token })
   assert.equal(r.ok && r.dados.aviso, FRASES_MP.outroCnpj)
   assert.equal((await acoes.listarGruposAction()).find(g => g.id === a.grupoId)!.mpOutroCnpj, true)
+})
+
+// ─── Novo Grupo: o grupo, o CNPJ e a 1ª loja numa transação só (#632, PR5a) ───────────────────────────────────────────────
+// Qualquer recusa (CNPJ inválido ou de outro grupo, Conta que não existe, loja incompleta) não deixa nada: nem a Conta nova, nem o grupo, nem a linha do CNPJ, nem a loja.
+
+test('Novo Grupo grava o grupo, a linha do CNPJ com os 6 campos e a 1ª loja ligada a ela, numa Conta nova com o nome do grupo', async () => {
+  comoAdmin(await conta('A'))
+  const dados = novoGrupo({ sigla: 'nv' })
+  const digitos = dados.cnpj
+  // O CNPJ chega com máscara: só os dígitos ficam gravados.
+  const r = await acoes.criarGrupoAction({ ...dados, cnpj: formatarCpfCnpj(digitos) })
+  assert.deepEqual(r, { ok: true, dados: { geocodificado: true } })
+
+  const [g] = await execRows(sql`select id, conta_id, ativo, sigla, cnpj, razao_social, endereco_sede, cidade_sede, comarca_foro, email_contador
+    from grupos where nome = ${dados.nome}`)
+  assert.deepEqual(await execRows(sql`select nome from contas where id = ${g.conta_id}`), [{ nome: dados.nome }])
+  assert.deepEqual([g.ativo, g.sigla], [true, 'NV'])
+
+  const campos = { cnpj: digitos, razao_social: 'EMPRESA NOVA LTDA', endereco_sede: 'Rua Nova, 10', cidade_sede: 'Cidade Nova', comarca_foro: 'Comarca Nova', email_contador: 'contador@teste.invalid' }
+  const linhas = await execRows(sql`select id, cnpj, razao_social, endereco_sede, cidade_sede, comarca_foro, email_contador from cnpjs_grupo where grupo_id = ${g.id}`)
+  assert.equal(linhas.length, 1)
+  const { id: cnpjId, ...linha } = linhas[0]
+  assert.deepEqual(linha, campos)
+  // Enquanto o grupo tem 1 CNPJ, `grupos` leva os mesmos 6 campos: o código anterior e os leitores ainda não migrados leem dali.
+  assert.deepEqual({ cnpj: g.cnpj, razao_social: g.razao_social, endereco_sede: g.endereco_sede, cidade_sede: g.cidade_sede, comarca_foro: g.comarca_foro, email_contador: g.email_contador }, campos)
+
+  assert.deepEqual(await execRows(sql`select nome, cidade, endereco, tipo, ativa, cnpj_grupo_id from lojas where grupo_id = ${g.id}`),
+    [{ nome: dados.loja.nome, cidade: 'Cidade Nova', endereco: 'Rua Nova, 10', tipo: 'loja', ativa: true, cnpj_grupo_id: cnpjId }])
+})
+
+test('grupo criado inativo: a linha do CNPJ nasce inativa também, e a loja fica ligada a ela', async () => {
+  comoAdmin(await conta('A'))
+  const dados = novoGrupo({ ativo: false })
+  assert.equal((await acoes.criarGrupoAction(dados)).ok, true)
+  const [g] = await execRows(sql`select id, ativo from grupos where nome = ${dados.nome}`)
+  assert.equal(g.ativo, false)
+  const linhas = await execRows(sql`select id, ativo from cnpjs_grupo where grupo_id = ${g.id}`)
+  assert.deepEqual(linhas.map(l => l.ativo), [false])
+  assert.deepEqual(await execRows(sql`select cnpj_grupo_id from lojas where grupo_id = ${g.id}`), [{ cnpj_grupo_id: linhas[0].id }])
+})
+
+test('Conta existente: o grupo nasce nela, com o CNPJ e a loja, e nenhuma Conta nova é criada', async () => {
+  const a = await conta('A')
+  comoAdmin(a)
+  const dados = novoGrupo({ contaId: a.contaId })
+  assert.equal((await acoes.criarGrupoAction(dados)).ok, true)
+  const resto = await doPedido(dados.nome)
+  assert.deepEqual([resto.contas.length, resto.grupos.length, resto.lojas.length, resto.cnpjs.length], [0, 1, 1, 1])
+  assert.deepEqual(await execRows(sql`select conta_id from grupos where nome = ${dados.nome}`), [{ conta_id: a.contaId }])
+})
+
+test('CEP da loja: localizado grava as coordenadas; não localizado grava o CEP sem elas e a tela é avisada; sem CEP não há aviso', async () => {
+  comoAdmin(await conta('A'))
+  const criarComCep = async (cep: string) => {
+    const dados = novoGrupo()
+    dados.loja.cep = cep
+    const r = await acoes.criarGrupoAction(dados)
+    const [loja] = await execRows(sql`select l.cep, l.latitude, l.longitude from lojas l join grupos g on g.id = l.grupo_id where g.nome = ${dados.nome}`)
+    return { r, loja }
+  }
+  const achado = await criarComCep(CEP_ACHADO)
+  assert.deepEqual(achado.r, { ok: true, dados: { geocodificado: true } })
+  assert.deepEqual([achado.loja.cep, Number(achado.loja.latitude), Number(achado.loja.longitude)], [CEP_ACHADO, -22.43, -45.45])
+
+  const perdido = await criarComCep(CEP_NAO_ACHADO)
+  assert.deepEqual(perdido.r, { ok: true, dados: { geocodificado: false } })
+  assert.deepEqual(perdido.loja, { cep: CEP_NAO_ACHADO, latitude: null, longitude: null })
+
+  consultasDeCep = 0
+  const sem = await criarComCep('')
+  assert.deepEqual(sem.r, { ok: true, dados: { geocodificado: true } })
+  assert.deepEqual(sem.loja, { cep: null, latitude: null, longitude: null })
+  assert.equal(consultasDeCep, 0)
+})
+
+test('CNPJ com dígito errado: a frase volta, nada grava (nem a Conta nova) e o CEP da loja nem é consultado', async () => {
+  comoAdmin(await conta('A'))
+  const dados = novoGrupo({ cnpj: '12345678000199' })
+  dados.loja.cep = CEP_ACHADO
+  assert.deepEqual(await acoes.criarGrupoAction(dados), recusaCom(FRASE_CNPJ_INVALIDO))
+  assert.deepEqual(await doPedido(dados.nome), NADA)
+  assert.equal(consultasDeCep, 0)
+})
+
+test('loja incompleta (sem nome, cidade ou endereço): a frase volta e nada grava, nem a Conta nova', async () => {
+  comoAdmin(await conta('A'))
+  for (const campo of ['nome', 'cidade', 'endereco'] as const) {
+    const dados = novoGrupo()
+    dados.loja[campo] = '   '
+    assert.deepEqual(await acoes.criarGrupoAction(dados), recusaCom(FRASE_LOJA_INCOMPLETA), campo)
+    assert.deepEqual(await doPedido(dados.nome), NADA, campo)
+  }
+})
+
+// A chave do mcp.ai é conferida antes da rede, como o CNPJ e a loja.
+test('chave do mcp.ai sem https:// no Novo Grupo: a frase volta, nada grava (nem a Conta nova) e o CEP da loja nem é consultado', async () => {
+  comoAdmin(await conta('A'))
+  const dados = novoGrupo({ mcpaiEndpointUrl: 'http://x' })
+  dados.loja.cep = CEP_ACHADO
+  assert.deepEqual(await acoes.criarGrupoAction(dados), recusaCom('A chave do mcp.ai precisa ser a URL do endpoint, começando com https://'))
+  assert.deepEqual(await doPedido(dados.nome), NADA)
+  assert.equal(consultasDeCep, 0)
+})
+
+test('chave do mcp.ai https no Novo Grupo: a coluna não guarda a URL em claro e decifra para a URL colada', async () => {
+  comoAdmin(await conta('A'))
+  const chave = chaveDe('novo')
+  const dados = novoGrupo({ mcpaiEndpointUrl: chave })
+  assert.equal((await acoes.criarGrupoAction(dados)).ok, true)
+  const [g] = await execRows(sql`select mcpai_endpoint_url as chave from grupos where nome = ${dados.nome}`)
+  assert.equal(String(g.chave).includes(chave), false)
+  assert.equal(decifrar(String(g.chave)).toString('utf8'), chave)
+})
+
+test('quem não é admin_geral não cria grupo, CNPJ nem loja: a recusa vem antes de tudo, nem o CEP é consultado', async () => {
+  const a = await conta('A')
+  const dados = novoGrupo()
+  dados.loja.cep = CEP_ACHADO
+  for (const papel of ['aux_adm', 'admin_socio', 'admin_rede']) {
+    sessao = { id: a.auxId, papel }
+    assert.deepEqual(await acoes.criarGrupoAction(dados), recusaCom('Acesso restrito ao Admin Geral'), papel)
+  }
+  assert.deepEqual(await doPedido(dados.nome), NADA)
+  assert.equal(consultasDeCep, 0)
+})
+
+// #891: o servidor monta a loja campo a campo: o grupo, o tipo e o CNPJ dela saem dele, nunca do pedido.
+test('pedido forjado: campos a mais (tipo, grupo, CNPJ e loja de outra Conta) não mudam o que o servidor grava', async () => {
+  const a = await conta('A')
+  const b = await conta('B')
+  comoAdmin(a)
+  const antesB = await fotoDoGrupo(b.grupoId)
+  const lojasDeB = await execRows(sql`select id, nome, tipo, cnpj_grupo_id from lojas where grupo_id = ${b.grupoId} order by id`)
+  const cnpjDoB = await cnpjIdDoGrupo(db, b.grupoId)
+  const dados = novoGrupo()
+  const extras = { tipo: 'cd', grupoId: b.grupoId, cnpjGrupoId: cnpjDoB, id: b.lojaId, ativa: false }
+  assert.equal((await acoes.criarGrupoAction({ ...dados, ...extras, loja: { ...dados.loja, ...extras } } as NovoGrupo)).ok, true)
+
+  const [g] = await execRows(sql`select id from grupos where nome = ${dados.nome}`)
+  assert.notEqual(g.id, b.grupoId)
+  const [linha] = await execRows(sql`select id from cnpjs_grupo where grupo_id = ${g.id}`)
+  assert.deepEqual(await execRows(sql`select tipo, ativa, cnpj_grupo_id from lojas where grupo_id = ${g.id}`), [{ tipo: 'loja', ativa: true, cnpj_grupo_id: linha.id }])
+  assert.deepEqual(await fotoDoGrupo(b.grupoId), antesB)
+  assert.deepEqual(await execRows(sql`select id, nome, tipo, cnpj_grupo_id from lojas where grupo_id = ${b.grupoId} order by id`), lojasDeB)
+})
+
+test('duas criações ao mesmo tempo com o mesmo CNPJ: só uma grava; a outra volta com a frase e não deixa Conta, grupo, CNPJ nem loja', async () => {
+  comoAdmin(await conta('A'))
+  const cnpj = cnpjDeTeste()
+  const pedidos = [novoGrupo({ cnpj }), novoGrupo({ cnpj })]
+  const respostas = await Promise.all(pedidos.map(p => acoes.criarGrupoAction(p)))
+  assert.deepEqual(respostas.map(r => r.ok).sort(), [false, true])
+  const [feito, recusado] = respostas[0].ok ? [0, 1] : [1, 0]
+  assert.deepEqual(respostas[recusado], recusaCom(FRASE_CNPJ_REPETIDO))
+  assert.equal((await doPedido(pedidos[feito].nome)).grupos.length, 1)
+  assert.deepEqual(await doPedido(pedidos[recusado].nome), NADA)
+  assert.equal((await execRows(sql`select id from cnpjs_grupo where cnpj = ${cnpj}`)).length, 1)
 })

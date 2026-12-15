@@ -8,7 +8,7 @@ import { and, eq } from 'drizzle-orm'
 import type { db } from '@/lib/db'
 import { cnpjsGrupo, grupos } from '@/lib/db/schema'
 import { cnpjValido } from '@/lib/documento'
-import { FRASE_CNPJ_EM_OUTRO_GRUPO, FRASE_CNPJ_NAO_ENCONTRADO, somenteDigitos } from '@/lib/grupo-cnpj'
+import { FRASE_CNPJ_EM_OUTRO_GRUPO, FRASE_CNPJ_INVALIDO, FRASE_CNPJ_JA_E_DO_GRUPO, FRASE_CNPJ_NAO_ENCONTRADO, somenteDigitos } from '@/lib/grupo-cnpj'
 import { RecusaUsuario } from '@/lib/resultado-action'
 import { ehUuid } from '@/lib/uuid'
 
@@ -27,9 +27,6 @@ export type DadosDoCnpj = {
 /** Os 5 dados da empresa de um CNPJ que já existe. O número não está aqui porque não muda (Q5). */
 export type DadosDaEmpresa = Omit<DadosDoCnpj, 'cnpj'>
 
-const FRASE_CNPJ_INVALIDO = 'O CNPJ não é válido. Confira os números.'
-const FRASE_CNPJ_JA_E_DO_GRUPO = 'Este CNPJ já é deste grupo. Escolha ele na lista, em "CNPJ da loja".'
-
 // As mesmas 6 propriedades em `cnpjs_grupo` e em `grupos`: o que a linha tem vai para o grupo sem remapear campo.
 const CAMPOS_DO_CNPJ = {
   cnpj: cnpjsGrupo.cnpj,
@@ -40,13 +37,19 @@ const CAMPOS_DO_CNPJ = {
   emailContador: cnpjsGrupo.emailContador,
 }
 
+/** Recusa o CNPJ que não tem 14 números ou cujo dígito verificador não bate, e devolve só os dígitos. */
+export function exigirCnpjValido(cnpj: string): string {
+  if (!cnpjValido(cnpj)) throw new RecusaUsuario(FRASE_CNPJ_INVALIDO)
+  return somenteDigitos(cnpj)
+}
+
 /**
- * Cria o CNPJ no grupo e devolve o id da linha. Com o CNPJ já em outro grupo (de qualquer Rede) ou neste, recusa com a
- * frase de cada caso e nada grava; uma corrida com outra gravação do mesmo número cai na mesma frase, nunca no erro 23505 cru.
+ * Cria o CNPJ no grupo e devolve o id da linha, ativa ou não (`ativo`: no grupo que nasce inativo, a linha também). Com o CNPJ já
+ * em outro grupo (de qualquer Rede) ou neste, recusa com a frase de cada caso e nada grava; uma corrida com outra gravação do
+ * mesmo número cai na mesma frase, nunca no erro 23505 cru.
  */
-export async function criarCnpjDoGrupo(tx: Escritor, grupoId: string, dados: DadosDoCnpj): Promise<string> {
-  if (!cnpjValido(dados.cnpj)) throw new RecusaUsuario(FRASE_CNPJ_INVALIDO)
-  const cnpj = somenteDigitos(dados.cnpj)
+export async function criarCnpjDoGrupo(tx: Escritor, grupoId: string, dados: DadosDoCnpj, ativo = true): Promise<string> {
+  const cnpj = exigirCnpjValido(dados.cnpj)
   const [nova] = await tx.insert(cnpjsGrupo).values({
     grupoId,
     cnpj,
@@ -55,6 +58,7 @@ export async function criarCnpjDoGrupo(tx: Escritor, grupoId: string, dados: Dad
     cidadeSede: dados.cidadeSede,
     comarcaForo: dados.comarcaForo,
     emailContador: dados.emailContador,
+    ativo,
   }).onConflictDoNothing().returning({ id: cnpjsGrupo.id })
   if (!nova) {
     // Só olho o próprio grupo: o dono de um CNPJ de outro grupo, da mesma Rede ou de outra, nem é lido nem aparece na frase.

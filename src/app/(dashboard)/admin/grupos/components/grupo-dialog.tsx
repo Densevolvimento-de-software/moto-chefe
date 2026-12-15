@@ -9,8 +9,11 @@ import { Plus, Pencil, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { criarGrupoAction, editarGrupoAction, rotulosDosIdsAction } from '../actions'
 import { AVISO_OUTRO_CNPJ, ehRecusaDoMp } from '@/lib/mercadopago/frases'
+import { ehRecusaDoCnpj } from '@/lib/grupo-cnpj'
 import { chavePropriaAposSalvar } from '@/lib/pix-contas-liberadas'
 import { FALHA_AO_ROTULAR, NAO_ENCONTRADO } from '@/lib/rotulos-contas-mcp'
+import { AJUDA_CIDADE_DA_SEDE, CamposDoCnpj, CNPJ_EM_BRANCO } from '../../components/campos-do-cnpj'
+import { CamposDaLoja, LOJA_EM_BRANCO } from '../../components/campos-da-loja'
 
 type Grupo = {
   id: string
@@ -49,6 +52,10 @@ type Props = {
   onOpenChange?: (v: boolean) => void
 }
 
+// A loja nasce com o grupo, e o CEP que o mapa não achou deixa o frete sem cálculo: avisa como o Nova Loja.
+const AVISO_CEP_NAO_LOCALIZADO = 'Grupo criado, mas não foi possível localizar o CEP da loja no mapa. O frete não poderá ser calculado até ajustar o endereço.'
+const TITULO_DO_BLOCO = 'text-xs font-medium uppercase tracking-wide text-muted-foreground'
+
 /** Linhas dos campos de ID em texto para a action: sem espaço nas pontas e sem linha vazia (o servidor valida cada ID). */
 const textoDosIdsPix = (linhas: readonly string[]) => linhas.map(l => l.trim()).filter(Boolean).join(', ')
 
@@ -61,7 +68,10 @@ export function GrupoDialog({ modo, inicial, contas = [], open, onOpenChange }: 
   const [contaId, setContaId] = useState('')
   const contaEscolhida = contas.find(c => c.id === contaId)
   const [sigla, setSigla] = useState(inicial?.sigla ?? '')
+  // Editar: o CNPJ e os dados para contrato do grupo (até o PR5b). Criar: o CNPJ da empresa e a 1ª loja, nos campos dos admin/components.
   const [cnpj, setCnpj] = useState(inicial?.cnpj ?? '')
+  const [cnpjNovo, setCnpjNovo] = useState(CNPJ_EM_BRANCO)
+  const [loja, setLoja] = useState(LOJA_EM_BRANCO)
   const [ativo, setAtivo] = useState(inicial?.ativo ?? true)
   const [blingClientId, setBlingClientId] = useState(inicial?.blingClientId ?? '')
   const [blingClientSecret, setBlingClientSecret] = useState(inicial?.blingClientSecret ?? '')
@@ -123,6 +133,8 @@ export function GrupoDialog({ modo, inicial, contas = [], open, onOpenChange }: 
 
   // Recusa do Mercado Pago fica embaixo do campo dele (protótipo V1); as outras, no rodapé.
   const erroDoMp = erro !== null && ehRecusaDoMp(erro)
+  // A recusa sobre o número do CNPJ vai ao rodapé e deixa o campo CNPJ em vermelho (protótipo, estados 3 e 4); mudar um campo do CNPJ a tira.
+  const erroDoCnpj = erro !== null && ehRecusaDoCnpj(erro)
 
   // Mesma regra do servidor: id de conta só vale com chave própria depois de salvar (colar chave liga, remover desliga).
   const chavePropria = chavePropriaAposSalvar({ jaTinha: !!inicial?.mcpaiConfigurado, chaveNova: mcpaiEndpointUrl.trim() !== '', remover: mcpaiRemover })
@@ -130,30 +142,34 @@ export function GrupoDialog({ modo, inicial, contas = [], open, onOpenChange }: 
   const contratoIncompleto = !razaoSocial.trim() || !enderecoSede.trim() || !cidadeSede.trim() || !comarcaForo.trim()
 
   async function handleSalvar() {
-    if (!nome.trim() || !cnpj.trim()) {
-      toast.error('Preencha nome e CNPJ')
+    const criando = modo === 'criar'
+    if (criando ? !nome.trim() || !cnpjNovo.cnpj.trim() || !loja.nome.trim() || !loja.cidade.trim() || !loja.endereco.trim() : !nome.trim() || !cnpj.trim()) {
+      toast.error(criando ? 'Preencha todos os campos' : 'Preencha nome e CNPJ')
       return
     }
     setLoading(true)
     setErro(null)
     try {
-      const dados = {
-        nome, cnpj, ativo, blingClientId, blingClientSecret,
-        mcpaiEndpointUrl, mcpaiRemover,
-        razaoSocial, enderecoSede, cidadeSede, comarcaForo, sigla,
-      }
+      const dados = { nome, ativo, blingClientId, blingClientSecret, mcpaiEndpointUrl, mcpaiRemover, sigla }
       // As actions devolvem a recusa como valor: lançada, ela some no build de produção (#404).
-      const r = modo === 'criar'
-        ? await criarGrupoAction({ ...dados, contaId: contaId || null })
-        : await editarGrupoAction(inicial!.id, { ...dados, mpToken, mpRemover, mcpaiContasPix: chavePropria ? textoDosIdsPix(linhasPix) : '' })
+      const r = criando
+        ? await criarGrupoAction({ ...dados, ...cnpjNovo, loja, contaId: contaId || null })
+        : await editarGrupoAction(inicial!.id, { ...dados, cnpj, razaoSocial, enderecoSede, cidadeSede, comarcaForo, mpToken, mpRemover, mcpaiContasPix: chavePropria ? textoDosIdsPix(linhasPix) : '' })
       if (!r.ok) {
         setErro(r.erro)
         return
       }
-      toast.success(modo === 'criar' ? 'Grupo criado!' : 'Grupo atualizado!')
-      const aviso = r.dados && 'aviso' in r.dados ? r.dados.aviso : null
+      const aviso = 'aviso' in r.dados ? r.dados.aviso : null
+      const semMapa = 'geocodificado' in r.dados && !r.dados.geocodificado && loja.cep.trim() !== ''
+      if (semMapa) toast.warning(AVISO_CEP_NAO_LOCALIZADO)
+      else toast.success(criando ? 'Grupo criado!' : 'Grupo atualizado!')
       if (aviso) toast.warning(aviso, { duration: 15000 })
       mudarAberto(false)
+      // O diálogo segue montado entre aberturas: depois de criar, reabrir mostra o formulário vazio (o que `mudarAberto` limpa não entra aqui).
+      if (criando) {
+        setNome(''); setSigla(''); setContaId(''); setAtivo(true); setCnpjNovo(CNPJ_EM_BRANCO); setLoja(LOJA_EM_BRANCO)
+        setBlingClientId(''); setBlingClientSecret(''); setIntegracoesAbertas(false)
+      }
       router.refresh()
     } catch {
       setErro('Não deu para salvar agora. Tente de novo.')
@@ -173,7 +189,9 @@ export function GrupoDialog({ modo, inicial, contas = [], open, onOpenChange }: 
         </DialogHeader>
 
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6">
-          <div className="grid gap-x-4 gap-y-3 sm:grid-cols-2">
+          {/* Novo Grupo: cada bloco é um grupo com o título por nome; sem isso, o leitor de tela anuncia o "Nome" do grupo e o da loja sem dizer de quem é cada um. */}
+          <div className="grid gap-x-4 gap-y-3 sm:grid-cols-2" role={modo === 'criar' ? 'group' : undefined} aria-labelledby={modo === 'criar' ? 'grupo-bloco-grupo-titulo' : undefined}>
+            {modo === 'criar' && <p id="grupo-bloco-grupo-titulo" className={`${TITULO_DO_BLOCO} sm:col-span-2`}>Grupo</p>}
             <div className="space-y-1.5">
               <Label htmlFor="grupo-nome" className="text-xs">Nome *</Label>
               <Input id="grupo-nome" value={nome} onChange={e => setNome(e.target.value)} placeholder="Ex: BH" className="h-9 text-sm" />
@@ -190,10 +208,12 @@ export function GrupoDialog({ modo, inicial, contas = [], open, onOpenChange }: 
               />
               <p className="text-[11px] text-muted-foreground">No seletor de empresa, no lugar da cidade. Até 6 caracteres.</p>
             </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="grupo-cnpj" className="text-xs">CNPJ *</Label>
-              <Input id="grupo-cnpj" value={cnpj} onChange={e => setCnpj(e.target.value)} placeholder="00.000.000/0001-00" className="h-9 text-sm" />
-            </div>
+            {modo === 'editar' && (
+              <div className="space-y-1.5">
+                <Label htmlFor="grupo-cnpj" className="text-xs">CNPJ *</Label>
+                <Input id="grupo-cnpj" value={cnpj} onChange={e => setCnpj(e.target.value)} placeholder="00.000.000/0001-00" className="h-9 text-sm" />
+              </div>
+            )}
 
             {modo === 'criar' && (
               <div className="space-y-1.5 sm:col-span-2">
@@ -202,7 +222,7 @@ export function GrupoDialog({ modo, inicial, contas = [], open, onOpenChange }: 
                 <select
                   id="grupo-conta"
                   value={contaId}
-                  onChange={e => setContaId(e.target.value)}
+                  onChange={e => { setErro(null); setContaId(e.target.value) }}
                   className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
                 >
                   <option value="">Conta nova</option>
@@ -224,50 +244,52 @@ export function GrupoDialog({ modo, inicial, contas = [], open, onOpenChange }: 
               </div>
             )}
 
-            <p className="border-t pt-3 text-xs font-medium uppercase tracking-wide text-muted-foreground sm:col-span-2">Dados para contrato</p>
-            <div className="space-y-1.5 sm:col-span-2">
-              <Label className="text-xs">Razão social</Label>
-              <Input
-                value={razaoSocial}
-                onChange={e => setRazaoSocial(e.target.value)}
-                placeholder="MOTOCHEFE SUL DE MINAS LTDA."
-                className="h-9 text-sm"
-              />
-            </div>
-            <div className="space-y-1.5 sm:col-span-2">
-              <Label className="text-xs">Endereço da sede</Label>
-              <Input
-                value={enderecoSede}
-                onChange={e => setEnderecoSede(e.target.value)}
-                placeholder="Avenida X, n° 000, Bairro, CEP: 00.000-000, Cidade – UF"
-                className="h-9 text-sm"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label className="text-xs">Cidade da sede</Label>
-              <Input
-                value={cidadeSede}
-                onChange={e => setCidadeSede(e.target.value)}
-                placeholder="Pouso Alegre"
-                className="h-9 text-sm"
-              />
-              <p className="text-[11px] text-muted-foreground">
-                Sai no fecho do contrato ("Pouso Alegre, 11/08/2026"), independente da loja que vendeu.
-              </p>
-            </div>
-            <div className="space-y-1.5">
-              <Label className="text-xs">Comarca do foro</Label>
-              <Input
-                value={comarcaForo}
-                onChange={e => setComarcaForo(e.target.value)}
-                placeholder="Pouso Alegre, Minas Gerais"
-                className="h-9 text-sm"
-              />
-            </div>
-            {contratoIncompleto && (
-              <p className="rounded border border-warning/40 bg-warning/10 px-2 py-1.5 text-[11px] text-warning sm:col-span-2">
-                Sem estes três campos, o envio de contrato para assinatura fica bloqueado neste grupo.
-              </p>
+            {modo === 'editar' && (
+              <>
+                <p className={`border-t pt-3 ${TITULO_DO_BLOCO} sm:col-span-2`}>Dados para contrato</p>
+                <div className="space-y-1.5 sm:col-span-2">
+                  <Label className="text-xs">Razão social</Label>
+                  <Input
+                    value={razaoSocial}
+                    onChange={e => setRazaoSocial(e.target.value)}
+                    placeholder="MOTOCHEFE SUL DE MINAS LTDA."
+                    className="h-9 text-sm"
+                  />
+                </div>
+                <div className="space-y-1.5 sm:col-span-2">
+                  <Label className="text-xs">Endereço da sede</Label>
+                  <Input
+                    value={enderecoSede}
+                    onChange={e => setEnderecoSede(e.target.value)}
+                    placeholder="Avenida X, n° 000, Bairro, CEP: 00.000-000, Cidade – UF"
+                    className="h-9 text-sm"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label className="text-xs">Cidade da sede</Label>
+                  <Input
+                    value={cidadeSede}
+                    onChange={e => setCidadeSede(e.target.value)}
+                    placeholder="Pouso Alegre"
+                    className="h-9 text-sm"
+                  />
+                  <p className="text-[11px] text-muted-foreground">{AJUDA_CIDADE_DA_SEDE}</p>
+                </div>
+                <div className="space-y-1.5">
+                  <Label className="text-xs">Comarca do foro</Label>
+                  <Input
+                    value={comarcaForo}
+                    onChange={e => setComarcaForo(e.target.value)}
+                    placeholder="Pouso Alegre, Minas Gerais"
+                    className="h-9 text-sm"
+                  />
+                </div>
+                {contratoIncompleto && (
+                  <p className="rounded border border-warning/40 bg-warning/10 px-2 py-1.5 text-[11px] text-warning sm:col-span-2">
+                    Sem estes três campos, o envio de contrato para assinatura fica bloqueado neste grupo.
+                  </p>
+                )}
+              </>
             )}
 
             {/* Com remoção pendente, abre e o título avisa: recolhida, a remoção não passa calada. */}
@@ -439,6 +461,21 @@ export function GrupoDialog({ modo, inicial, contas = [], open, onOpenChange }: 
               <Label htmlFor="ativo" className="text-xs">Grupo ativo</Label>
             </div>
           </div>
+          {modo === 'criar' && (
+            <>
+              <div role="group" aria-labelledby="grupo-bloco-cnpj-titulo" className="mt-3 space-y-3 border-t pt-3">
+                <div className="space-y-1">
+                  <p id="grupo-bloco-cnpj-titulo" className={TITULO_DO_BLOCO}>CNPJ da empresa</p>
+                  <p className="text-xs text-muted-foreground">O grupo não tem CNPJ próprio: o CNPJ fica na loja. Todo grupo nasce com um CNPJ e a primeira loja.</p>
+                </div>
+                <CamposDoCnpj idBase="grupo-cnpj" valores={cnpjNovo} cnpjInvalido={erroDoCnpj} onChange={(campo, valor) => { setErro(null); setCnpjNovo(prev => ({ ...prev, [campo]: valor })) }} />
+              </div>
+              <div role="group" aria-labelledby="grupo-bloco-loja-titulo" className="mt-3 space-y-3 border-t pt-3">
+                <p id="grupo-bloco-loja-titulo" className={TITULO_DO_BLOCO}>Primeira loja</p>
+                <CamposDaLoja idBase="grupo-loja" valores={loja} onChange={(campo, valor) => setLoja(prev => ({ ...prev, [campo]: valor }))} />
+              </div>
+            </>
+          )}
         </div>
 
         {erro && !erroDoMp && (
@@ -447,7 +484,7 @@ export function GrupoDialog({ modo, inicial, contas = [], open, onOpenChange }: 
         <div className="flex justify-end gap-2 border-t bg-muted/40 px-4 py-3 sm:px-6">
           <Button variant="outline" className="flex-1 sm:flex-none" onClick={() => mudarAberto(false)} disabled={loading}>Cancelar</Button>
           <Button className="flex-1 sm:flex-none" onClick={handleSalvar} disabled={loading}>
-            {loading ? 'Salvando...' : modo === 'criar' ? 'Criar' : 'Salvar'}
+            {loading ? 'Salvando...' : modo === 'criar' ? 'Criar grupo' : 'Salvar'}
           </Button>
         </div>
       </DialogContent>
