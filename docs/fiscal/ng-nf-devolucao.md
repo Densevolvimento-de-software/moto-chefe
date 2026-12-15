@@ -2,7 +2,7 @@
 
 Resumo escrito à mão: o que a doc oficial diz (com página e trecho), o que ela não diz e onde isso vive no MOVA. Cite sempre a página oficial, não este arquivo.
 
-## Fontes lidas em 10/12/2026
+## Fontes lidas de 10/12 a 15/12/2026
 
 - Nota Gateway, [Emitir Nota Fiscal (NF-e)](https://docs.notagateway.com.br/v2/reference/emitir-nota-fiscal-nfe) (`updatedAt` 2026-11-26T22:18:05Z; lida na versão `.md` da mesma página).
 - Nota Gateway, [NF-e Produto - Exemplos de JSON](https://docs.notagateway.com.br/v2/docs/exemplos-de-emiss%C3%A3o-de-nf-e-produto-ou-conjugada) (`updatedAt` 2026-11-26T22:17:27Z), exemplo #3 "NF-e de Devolução" e exemplo #9.
@@ -14,7 +14,8 @@ Resumo escrito à mão: o que a doc oficial diz (com página e trecho), o que el
 - Nota Gateway, [Consultar Nota Fiscal (NFC-e)](https://docs.notagateway.com.br/v2/reference/consultar-nota-fiscal-nfce) (`updatedAt` 2026-11-26T22:17:51Z): o schema da resposta descreve `pedido.pagamento.tipo`.
 - XML autorizado de uma NF de devolução emitida em **produção** em 10/12/2026 direto na NG (fora do MOVA) por uma loja da rede (`cStat` 100, `tpAmb` 1). O XML fica fora do repo (tem dados do cliente); abaixo, só as tags que importam.
 - SEFAZ, MOC 7.0 Anexo I (leiaute e regras de validação), [PDF na Confaz](https://www.confaz.fazenda.gov.br/legislacao/arquivo-manuais/moc7-anexo-i-leiaute-e-rv.pdf). Baixado pela URL; o md5 é igual ao da cópia local `moc-7.0-anexo-I-leiaute-regras.pdf` (5d25be4d...), que foi lida com extração de texto. Página = numeração impressa (conferida: Z03 `infCpl` cai na p. 63, a mesma citada em `ng-informacoes-adicionais.md`).
-- Suporte da Nota Gateway, resposta por mensagem ao Luis em 11/12/2026 às duas dúvidas abertas em 10/12 (e-mail e DIFAL). Não é doc oficial: vale até a NG documentar; detalhe em "Respostas do suporte (11/12/2026)".
+- Suporte da Nota Gateway, resposta por mensagem ao Luis em 11/12/2026 às duas dúvidas abertas em 10/12 (e-mail e DIFAL). Não é doc oficial: vale até a NG documentar; detalhe em "Respostas do suporte (11/12 e 15/12/2026)".
+- Suporte da Nota Gateway, segunda resposta por mensagem ao Luis em 15/12/2026: onde ler `enviarEmailCliente` e o valor dele nas nossas empresas.
 
 ## Documentado
 
@@ -66,7 +67,7 @@ Emitida direto na NG (não pelo MOVA; o JSON enviado não está conosco). O XML 
 3. **`pedido.pagamento` sem `tipo`**: o padrão é `PagamentoAVista` (Consultar NFC-e, schema da resposta), que vira `indPag` 0, o mesmo da NF de produção.
 4. **Chave da presença**: o artigo 169805 documenta `presencaConsumidor`; sem ela a NG usa `NaoSeAplica` (`indPres` 0). A NF de produção saiu com `indPres` 1. Falta conferir no XML da primeira devolução do MOVA que `pedido.presencaConsumidor` chega como `indPres` 1.
 5. **`tipoOperacao: 'Entrada'` → `tpNF=0`**: a NF de produção saiu com `tpNF` 0 e o exemplo #3 usa `Entrada`; conferir de novo no XML da primeira devolução do MOVA.
-6. **`enviarPorEmail: false`**: não envia, salvo com `enviarEmailCliente: true` no cadastro da empresa (artigo 170286). Esse campo não aparece em [Consultar empresa](https://docs.notagateway.com.br/v2/reference/consultar-empresa) nem em [Incluir ou alterar empresa](https://docs.notagateway.com.br/v2/reference/incluiralterar-empresa): não sabemos o valor dele nas nossas empresas. O suporte confirmou a regra em 11/12/2026, mas não disse como ler o campo nem o valor dele nas nossas empresas: **segue aberta**. Vale também para a regra "homologação nunca manda e-mail ao cliente" da NF de venda. Em produção a devolução manda `true` quando o cliente tem e-mail, como a venda (#706).
+6. **`enviarPorEmail: false`**: não envia, salvo com `enviarEmailCliente: true` no cadastro da empresa (artigo 170286). Esse campo não aparece em [Consultar empresa](https://docs.notagateway.com.br/v2/reference/consultar-empresa) nem em [Incluir ou alterar empresa](https://docs.notagateway.com.br/v2/reference/incluiralterar-empresa). **Fechada em 15/12/2026** pelo suporte: o campo vem na resposta de Consultar empresa, e todas as nossas empresas estão com `false` (ver "Respostas do suporte"). Vale também para a regra "homologação nunca manda e-mail ao cliente" da NF de venda. Em produção a devolução manda `true` quando o cliente tem e-mail, como a venda (#706).
 
 ## Risco no código (não depende da NG)
 
@@ -77,12 +78,12 @@ Emitida direto na NG (não pelo MOVA; o JSON enviado não está conosco). O XML 
 ## O que a doc NÃO diz
 
 - Se a NG exige `pedido` numa devolução (o exemplo #3 não manda). O código manda, com `SemPagamento` e valor 0, que é o que a SEFAZ aceitou (`tPag` 90, `vPag` 0.00).
-- Como ler ou mudar `enviarEmailCliente` no cadastro da empresa (só citado no artigo 170286).
+- Como ler ou mudar `enviarEmailCliente` no cadastro da empresa (só citado no artigo 170286). Ler: vem na resposta real de Consultar empresa, segundo o suporte em 15/12/2026, mesmo sem aparecer na página lida em 10/12. Mudar: a doc segue sem dizer.
 - O que a NG faz com o grupo do DIFAL (`ICMSUFDest`) numa devolução interestadual sem os campos `*Difal`. Na venda ela monta o grupo sozinha, com alíquotas que ela escolhe (`ng-difal.md`, comentário da #247). Respondido pelo suporte em 11/12/2026 (abaixo); a doc oficial segue sem dizer.
 - `naoCalcularDifal` e `naoCalcularFCP`: só o suporte citou (11/12/2026).
 - `percentualPartilhaInterestadualDifal` não está na doc (`ng-difal.md`); a devolução passa a mandar 100, como a venda (#706).
 
-## Respostas do suporte (11/12/2026)
+## Respostas do suporte (11/12 e 15/12/2026)
 
 Resposta por mensagem ao Luis. Vale até a NG documentar; se a doc oficial disser outra coisa, ela vence.
 
@@ -91,7 +92,9 @@ Resposta por mensagem ao Luis. Vale até a NG documentar; se a doc oficial disse
 - `enviarEmailCliente: true` no cadastro da empresa é global: a NG manda o e-mail mesmo com `"enviarPorEmail": false` na emissão. Confirma o artigo 170286.
 - O suporte recomenda: para controlar nota a nota, deixar o cadastro em `false` e mandar `"enviarPorEmail": true` só nas emissões que devem ir ao cliente. Para mandar sempre, deixar o cadastro em `true` e não mandar o campo.
 - O MOVA controla nota a nota (`enviarPorEmailAoCliente`, `payload.ts`): `true` só em produção e com e-mail do cliente. Então o cadastro de cada empresa tem de estar em `false`. Senão a homologação manda e-mail ao cliente, o que fere a regra "homologação nunca manda e-mail ao cliente" (vale para a venda também).
-- **Sem resposta:** como ler o campo (não aparece em Consultar empresa nem em Incluir ou alterar empresa) e qual o valor dele hoje nas nossas empresas. O painel da NG também não mostra essa opção na configuração da empresa (conferido pelo Luis em 11/12/2026). Só a NG consegue confirmar o valor.
+- O painel da NG não mostra essa opção na configuração da empresa (conferido pelo Luis em 11/12/2026).
+- **15/12/2026, segunda resposta do suporte:** o campo vem na resposta de [Consultar empresa](https://docs.notagateway.com.br/v2/reference/consultar-empresa) (`"enviarEmailCliente": false`, ao lado de `certificadoDigital`). O suporte conferiu: todas as nossas empresas estão com `false`. Então o `enviarPorEmail` do MOVA é o que vale, e a homologação não manda e-mail ao cliente.
+- Empresa nova cadastrada na NG: confira o campo em Consultar empresa antes da primeira emissão.
 
 ### DIFAL na devolução interestadual
 
