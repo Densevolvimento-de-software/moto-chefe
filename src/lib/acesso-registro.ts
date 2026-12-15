@@ -93,7 +93,7 @@ export async function lojaIdEhCd(lojaId: string, exec: Executor = db): Promise<b
   return ehLojaCd(loja?.tipo)
 }
 
-// Lançamento novo que grava em loja (caixa, OS, agenda, cupom, despesa, conta a pagar, garantia, peças) não grava no CD
+// Lançamento novo que grava em loja (caixa, OS, agenda, cupom, despesa, conta a pagar, demanda, garantia, peças) não grava no CD
 // (ADR-0030, #631), nem para quem o tem como loja no cadastro nem para o sócio que o escolhe. Quem chama já conferiu a Conta
 // e o acesso à loja: a frase do CD de outra Conta revelaria que o id existe.
 export async function exigirLojaQueLanca(lojaId: string, exec: Executor = db): Promise<void> {

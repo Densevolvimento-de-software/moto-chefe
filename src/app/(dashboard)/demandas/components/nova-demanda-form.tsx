@@ -69,8 +69,9 @@ export function NovaDemandaForm({ lojas, lojaIdFixa, modelos, cores }: Props) {
             }
           : null,
       })
+      if (!res.ok) { toast.error(res.erro); return }
       if (sinalRecebido) {
-        setReciboId(res.id)
+        setReciboId(res.dados.id)
       } else {
         toast.success('Demanda registrada')
       }

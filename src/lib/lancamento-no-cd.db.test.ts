@@ -31,6 +31,7 @@ let agenda: typeof import('@/app/(dashboard)/agenda/actions')
 let cupons: typeof import('@/app/(dashboard)/cupons/actions')
 let despesas: typeof import('@/app/(dashboard)/despesas/actions')
 let contasPagar: typeof import('@/app/(dashboard)/contas-pagar/actions')
+let demandas: typeof import('@/app/(dashboard)/demandas/actions')
 let garantias: typeof import('@/app/(dashboard)/garantias/actions')
 let veiculoGarantia: typeof import('@/app/(dashboard)/garantias/buscar-veiculo-action')
 let pecas: typeof import('@/app/(dashboard)/pecas/actions')
@@ -64,6 +65,7 @@ before(async () => {
   cupons = await import('@/app/(dashboard)/cupons/actions')
   despesas = await import('@/app/(dashboard)/despesas/actions')
   contasPagar = await import('@/app/(dashboard)/contas-pagar/actions')
+  demandas = await import('@/app/(dashboard)/demandas/actions')
   garantias = await import('@/app/(dashboard)/garantias/actions')
   veiculoGarantia = await import('@/app/(dashboard)/garantias/buscar-veiculo-action')
   pecas = await import('@/app/(dashboard)/pecas/actions')
@@ -120,6 +122,17 @@ const contaPagarDe = (lojaId: string, marca: string) => ({
   descricao: marca, categoria: '', lojaId, tipo: 'unica', valor: 10, dataVencimento: '2026-12-20', diaVencimento: null,
   formulaBase: null, formulaPercentual: null, formulaMesRef: 'anterior', inicio: null, fim: null, observacao: '',
 })
+
+// Demanda: a marca vai na cor (sem sinal) e, com sinal, também no nome do cliente do recibo.
+const demandaDe = (c: ContaComCd, lojaId: string, marca: string) => ({ modelo: 'CD631L Modelo', modeloId: c.modeloId, cor: marca, lojaId })
+const sinalDe = (marca: string) => ({
+  clienteNome: marca, clienteCpf: '52998224725', clienteCelular: '35999990631', clienteEmail: '', clienteCep: '', clienteLogradouro: '',
+  clienteNumero: '', clienteComplemento: '', clienteBairro: '', clienteCidade: '', clienteEstado: '', valorSinal: 100, pagamentos: [{ tipo: 'pix', valor: 100 }],
+})
+// Nenhuma tela cria demanda no CD, mas uma antiga (de uma loja que virou CD) pode estar nele: semeada direto no banco.
+const semearDemanda = (c: ContaComCd, lojaId: string, marca: string, comSinal = false) =>
+  idDoInsert(db, sql`insert into demandas (modelo, modelo_id, cor, loja_id, solicitante_id, sinal_recebido, valor_sinal)
+    values ('CD631L Modelo', ${c.modeloId}, ${marca}, ${lojaId}, ${c.usuarioIds['socio']}, ${comSinal}, ${comSinal ? '100.00' : null}) returning id`)
 
 // A resposta como a tela a recebe: a recusa devolvida, a mensagem do erro lançado ou, se gravou, só `ok` (o id gerado muda a cada chamada).
 const resposta = (p: Promise<ResultadoAction<unknown>>) =>
@@ -244,6 +257,27 @@ const LANCAMENTOS: Lancamento[] = [
     chamar: (lojaId, marca) => contasPagar.criarContaAction(contaPagarDe(lojaId, marca)),
     gravados: marca => lojasGravadas('contas_pagar', 'descricao', marca),
   },
+  {
+    rotulo: 'demanda',
+    comOCd: ['aux_adm com o CD como loja', 'vendedor com o CD como loja'],
+    chamar: (lojaId, marca, c) => demandas.criarDemandaAction(demandaDe(c, lojaId, marca)),
+    gravados: marca => lojasGravadas('demandas', 'cor', marca),
+  },
+  {
+    rotulo: 'demanda com sinal',
+    comOCd: ['aux_adm com o CD como loja', 'vendedor com o CD como loja'],
+    chamar: (lojaId, marca, c) => demandas.criarDemandaAction({ ...demandaDe(c, lojaId, marca), sinal: sinalDe(marca) }),
+    gravados: marca => lojasGravadas('demandas', 'cor', marca),
+  },
+  {
+    rotulo: 'sinal marcado em demanda que já está no CD',
+    comOCd: ['aux_adm com o CD como loja', 'vendedor com o CD como loja'],
+    semear: (c, lojaAlvo, marca) => semearDemanda(c, lojaAlvo, marca),
+    chamar: (_lojaAlvo, marca, _c, demandaId) => demandas.marcarSinalDemandaAction(demandaId, sinalDe(marca)),
+    // O sinal grava o cliente (a marca) na demanda; a demanda semeada tem só a cor.
+    gravados: marca => lojasGravadas('demandas', 'cliente_nome', marca),
+    retrato: id => linhaDe('demandas', id),
+  },
 ]
 
 const semearOuNada = (l: Lancamento, c: ContaComCd, lojaAlvo: string, marca: string) => (l.semear ? l.semear(c, lojaAlvo, marca) : Promise.resolve(''))
@@ -317,6 +351,23 @@ test('OS: o sócio com o CD no cadastro, sem escolher a loja, recebe a frase do 
   const marca = novaMarca()
   assert.deepEqual(await ordens.abrirOSAction({ lojaId: '', descricao: marca }), { ok: false, erro: FRASE_CD_SO_MOTO })
   assert.deepEqual(await lojasGravadas('ordens_servico', 'descricao', marca), [])
+})
+
+// Guarda: o que já estava no CD (a loja virou CD com demanda aberta) segue podendo ser limpo; só o lançamento novo é recusado.
+test('demanda que já está no CD: o sócio dá baixa e a demanda sai', async () => {
+  const c = await novaConta()
+  entrarComo(c, PERSONAS['admin_socio'])
+  const demandaId = await semearDemanda(c, c.cdId!, novaMarca())
+  await demandas.darBaixaAction(demandaId)
+  assert.equal(await linhaDe('demandas', demandaId), undefined)
+})
+
+test('demanda com sinal que já está no CD: o sócio desmarca o sinal e a demanda fica, sem o sinal', async () => {
+  const c = await novaConta()
+  entrarComo(c, PERSONAS['admin_socio'])
+  const demandaId = await semearDemanda(c, c.cdId!, novaMarca(), true)
+  await demandas.desmarcarSinalDemandaAction(demandaId)
+  assert.equal((await linhaDe('demandas', demandaId))?.sinal_recebido, false)
 })
 
 // Comprovante: o arquivo sobe ao Storage antes da gravação; no CD a recusa vem antes dele (nada fica órfão no bucket).
