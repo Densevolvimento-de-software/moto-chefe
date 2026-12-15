@@ -1,8 +1,7 @@
-// Teste de banco da página /admin/lojas (#632, PR4a), contra o Postgres descartável: quem abre (o admin_geral edita; o admin_socio e o
-// admin_rede só leem; os demais voltam ao Dashboard), o que cada um vê e o que a página manda aos diálogos de hoje (os grupos e o grupo
-// ativo ao Nova loja; a loja, com o CEP e o login do portal, ao Editar). Só a fronteira de fora é simulada (sessão, cookies e redirect do
-// Next, em `paginaPorConta`) e os dois diálogos de cliente, trocados por um que escreve as props que recebem; a lista e os papéis rodam
-// de verdade.
+// Teste de banco da página /admin/lojas (#632, PR4), contra o Postgres descartável: quem abre (o admin_geral edita; o admin_socio e o
+// admin_rede só leem; os demais voltam ao Dashboard), o que cada um vê e o que a página manda aos diálogos (por grupo, se a chave
+// grupo_varios_cnpjs vale e os CNPJs). Só a fronteira de fora é simulada (sessão, cookies e redirect do Next, em `paginaPorConta`) e
+// os dois diálogos de cliente, trocados por um que escreve as props que recebem; a lista, os papéis e a chave rodam de verdade.
 import { after, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -12,8 +11,11 @@ import { sql } from 'drizzle-orm'
 import { formatarCpfCnpj } from '@/lib/documento'
 import { paginaPorConta } from '@/test/pagina-por-conta'
 import { cnpjDeTeste, idDoInsert, semearGrupo } from '@/test/semear-conta'
+import { desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
+import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
 
 const PREFIXO = 'LOJ632P'
+const CHAVE = 'grupo_varios_cnpjs'
 const pagina = paginaPorConta(PREFIXO)
 const stubs = [
   mock.module('./components/nova-loja-dialog', { namedExports: { NovaLojaDialog: (props: object) => createElement('output', { id: 'nova' }, JSON.stringify(props)) } }),
@@ -58,6 +60,18 @@ async function cenario() {
 const comoRede = async (c: Awaited<ReturnType<typeof cenario>>, grupoNaBarra: string | undefined) => {
   pagina.entrar(usuarioDaRede({ papel: 'admin_rede', lojaId: null, contaId: c.a1.contaId, gruposAcesso: [c.a1.grupoId, c.a2.grupoId], gruposAprovacao: [] }, [], grupoNaBarra ?? null) as unknown as Record<string, unknown>, grupoNaBarra)
   return renderToStaticMarkup(createElement('div', null, await Pagina()))
+}
+
+// A trava segura cada teste e é solta antes do `after` do paginaPorConta: o pool só fecha quando não há cliente emprestado.
+async function comChave(grupoIds: string[], corpo: () => Promise<void>) {
+  const soltar = await travarChaveDeTeste()
+  try {
+    await (grupoIds.length ? ligarLiberacao(pagina.db(), CHAVE, 'escolhidos', grupoIds) : desligarLiberacao(pagina.db(), CHAVE))
+    await corpo()
+  } finally {
+    await desligarLiberacao(pagina.db(), CHAVE)
+    await soltar()
+  }
 }
 
 // Guarda: o mesmo caminho de hoje, que segue valendo.
@@ -121,19 +135,44 @@ test('admin_geral edita: Nova Loja, Editar em toda loja e Desativar nas ativas, 
   assert.ok(html.includes('Inativa'))
 })
 
-type Editar = { loja: { id: string; cep: string | null; fabricaEmail: string | null; temFabricaSenha: boolean } }
+type GrupoDoDialogo = { id: string; nome: string; variosCnpjs: boolean; cnpjs: { id: string; cnpj: string; razaoSocial: string | null; lojas: number }[] }
+type Editar = { loja: { id: string; cnpjGrupoId: string | null; cep: string | null; fabricaEmail: string | null; temFabricaSenha: boolean }; cnpjs?: GrupoDoDialogo['cnpjs'] }
 
-test('admin_geral: o Nova Loja recebe os grupos ativos e o grupo da barra; o Editar, o CEP e o login do portal da fábrica, e a senha nunca, só se há uma', async () => {
+test('admin_geral, chave ligada no A1: o Nova Loja recebe, por grupo, se a chave vale e os CNPJs com quantas lojas usam cada um; o Editar só os CNPJs de loja de grupo com a chave', async () => {
   const c = await cenario()
-  await pagina.db().execute(sql`update lojas set cep = '37550000', fabrica_email = 'portal@fabrica.example', fabrica_senha = 'x' where id = ${c.a1.lojaId}`)
-  const html = await pagina.renderizarComo(Pagina, c.a1, 'admin_geral', 'geral-dialogos')
+  await pagina.db().execute(sql`update lojas set fabrica_email = 'portal@fabrica.example', fabrica_senha = 'x' where id = ${c.a1.lojaId}`)
+  await comChave([c.a1.grupoId], async () => {
+    const html = await pagina.renderizarComo(Pagina, c.a1, 'admin_geral', 'geral-chave')
 
-  const nova = propsDe<{ grupos: { id: string; nome: string }[]; grupoIdDefault: string }>(html, 'id="nova"')!
-  assert.equal(nova.grupoIdDefault, c.a1.grupoId)
-  for (const g of [c.a1, c.a2, c.b]) assert.ok(nova.grupos.some(n => n.id === g.grupoId), `grupo ${g.grupoId} entre as opções`)
-  const editar = propsDe<Editar>(html, `data-editar="${c.a1.lojaId}"`)!
-  assert.deepEqual([editar.loja.cep, editar.loja.fabricaEmail, editar.loja.temFabricaSenha], ['37550000', 'portal@fabrica.example', true])
-  assert.equal('fabricaSenha' in editar.loja, false)
+    const nova = propsDe<{ grupos: GrupoDoDialogo[]; grupoIdDefault: string }>(html, 'id="nova"')!
+    assert.equal(nova.grupoIdDefault, c.a1.grupoId)
+    const doGrupo = (id: string) => nova.grupos.find(g => g.id === id)!
+    assert.deepEqual([c.a1, c.a2, c.b].map(g => doGrupo(g.grupoId).variosCnpjs), [true, false, false])
+    assert.deepEqual(doGrupo(c.a1.grupoId).cnpjs.map(n => [n.id, n.cnpj, n.razaoSocial, n.lojas]),
+      [[c.a1.cnpjAId, c.a1.cnpjA, 'EMPRESA A', 1], [c.a1.cnpjBId, c.a1.cnpjB, 'EMPRESA B', 1]].sort((x, y) => String(x[1]).localeCompare(String(y[1]))))
+    assert.equal(doGrupo(c.a2.grupoId).cnpjs.length, 1)
+
+    const editar = (loja: string) => propsDe<Editar>(html, `data-editar="${loja}"`)!
+    assert.deepEqual(editar(c.a1.lojaId).cnpjs?.map(n => n.id).sort(), [c.a1.cnpjAId, c.a1.cnpjBId].sort())
+    assert.equal(editar(c.a1.lojaId).loja.cnpjGrupoId, c.a1.cnpjAId)
+    assert.equal(editar(c.a1.lojaBId).loja.cnpjGrupoId, c.a1.cnpjBId)
+    for (const semTroca of [c.cd, c.a2.lojaId, c.b.lojaId]) assert.equal(editar(semTroca).cnpjs, undefined, `loja ${semTroca}`)
+    assert.equal(editar(c.cd).loja.cnpjGrupoId, null)
+    // O login do portal da fábrica vai ao Editar do admin_geral; a senha nunca, só se há uma.
+    assert.deepEqual([editar(c.a1.lojaId).loja.fabricaEmail, editar(c.a1.lojaId).loja.temFabricaSenha], ['portal@fabrica.example', true])
+    assert.equal('fabricaSenha' in editar(c.a1.lojaId).loja, false)
+  })
+})
+
+test('admin_geral, chave desligada: nenhum grupo vale e o Editar não recebe CNPJ para trocar', async () => {
+  const c = await cenario()
+  await comChave([], async () => {
+    const html = await pagina.renderizarComo(Pagina, c.a1, 'admin_geral', 'geral-sem-chave')
+
+    const nova = propsDe<{ grupos: GrupoDoDialogo[] }>(html, 'id="nova"')!
+    assert.deepEqual(nova.grupos.filter(g => g.id === c.a1.grupoId).map(g => g.variosCnpjs), [false])
+    assert.equal(propsDe<Editar>(html, `data-editar="${c.a1.lojaId}"`)!.cnpjs, undefined)
+  })
 })
 
 // A tabela do admin_geral mede 1075 px e a caixa dela tem 974 px aos 1280 px (Etapa 6): abaixo de 1280 px o Desativar só aparecia rolando
