@@ -9,6 +9,7 @@ import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
 import { cnpjDeTeste, cnpjIdDoGrupo, idDoInsert, semearContaBase, semearContaVazia, semearGrupo, semearSegundoCnpj, semearUsuario, type Base } from '@/test/semear-conta'
 import { FRASE_GRUPO_COM_VARIOS_CNPJS } from '@/lib/grupo-cnpj'
+import { decifrar } from '@/lib/cripto'
 import { formatarCpfCnpj } from '@/lib/documento'
 
 const CNPJ_VALIDO = '11111111000111'
@@ -746,6 +747,26 @@ test('loja incompleta (sem nome, cidade ou endereço): a frase volta e nada grav
     assert.deepEqual(await acoes.criarGrupoAction(dados), recusaCom(FRASE_LOJA_INCOMPLETA), campo)
     assert.deepEqual(await doPedido(dados.nome), NADA, campo)
   }
+})
+
+// A chave do mcp.ai é conferida antes da rede, como o CNPJ e a loja.
+test('chave do mcp.ai sem https:// no Novo Grupo: a frase volta, nada grava (nem a Conta nova) e o CEP da loja nem é consultado', async () => {
+  comoAdmin(await conta('A'))
+  const dados = novoGrupo({ mcpaiEndpointUrl: 'http://x' })
+  dados.loja.cep = CEP_ACHADO
+  assert.deepEqual(await acoes.criarGrupoAction(dados), recusaCom('A chave do mcp.ai precisa ser a URL do endpoint, começando com https://'))
+  assert.deepEqual(await doPedido(dados.nome), NADA)
+  assert.equal(consultasDeCep, 0)
+})
+
+test('chave do mcp.ai https no Novo Grupo: a coluna não guarda a URL em claro e decifra para a URL colada', async () => {
+  comoAdmin(await conta('A'))
+  const chave = chaveDe('novo')
+  const dados = novoGrupo({ mcpaiEndpointUrl: chave })
+  assert.equal((await acoes.criarGrupoAction(dados)).ok, true)
+  const [g] = await execRows(sql`select mcpai_endpoint_url as chave from grupos where nome = ${dados.nome}`)
+  assert.equal(String(g.chave).includes(chave), false)
+  assert.equal(decifrar(String(g.chave)).toString('utf8'), chave)
 })
 
 test('quem não é admin_geral não cria grupo, CNPJ nem loja: a recusa vem antes de tudo, nem o CEP é consultado', async () => {
