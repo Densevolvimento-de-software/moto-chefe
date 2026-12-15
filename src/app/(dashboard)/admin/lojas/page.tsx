@@ -1,7 +1,7 @@
-import type { ReactNode } from 'react'
 import { exigirAcessoPagina } from '../components/admin-guard'
 import { getGrupoAtivo, listarGruposAtivos } from '@/lib/grupo'
 import { listarLojasComCnpj } from '@/lib/lojas-com-cnpj'
+import { LinhaDeDetalhe } from '@/components/linha-de-detalhe'
 import { Badge } from '@/components/ui/badge'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { DesativarLojaButton } from './components/desativar-loja-button'
@@ -15,9 +15,8 @@ const TipoBadge = ({ tipo }: { tipo: string }) => tipo === 'cd'
   ? <Badge variant="outline" className="border-info/30 bg-info/10 text-info">CD</Badge>
   : <Badge variant="outline">Loja</Badge>
 const StatusBadge = ({ ativa }: { ativa: boolean }) => <Badge variant={ativa ? 'default' : 'secondary'}>{ativa ? 'Ativa' : 'Inativa'}</Badge>
-const Linha = ({ rotulo, children }: { rotulo: string; children: ReactNode }) => (
-  <div className="flex justify-between gap-3 text-[13px]"><span className="text-muted-foreground">{rotulo}</span><span className="min-w-0 text-right">{children}</span></div>
-)
+// A linha do cartão é a do detalhe (rótulo e valor), compacta e sem divisória.
+const LINHA_DO_CARTAO = 'border-0 py-0 text-[13px]'
 
 // Só o admin_geral edita: o que o Nova loja precisa (os grupos e o ativo) é lido só para ele.
 async function dadosDoCadastro(usuario: Parameters<typeof getGrupoAtivo>[0]) {
@@ -58,9 +57,9 @@ export default async function LojasPage() {
               <span className="min-w-0 truncate">{loja.nome}</span>
               <span className="flex gap-1"><TipoBadge tipo={loja.tipo} /><StatusBadge ativa={loja.ativa} /></span>
             </div>
-            {comGrupo && <Linha rotulo="Grupo">{loja.grupoNome}</Linha>}
-            <Linha rotulo="CNPJ">{loja.cnpj ?? SEM_CNPJ}</Linha>
-            <Linha rotulo="Cidade">{loja.cidade}</Linha>
+            {comGrupo && <LinhaDeDetalhe rotulo="Grupo" className={LINHA_DO_CARTAO}>{loja.grupoNome}</LinhaDeDetalhe>}
+            <LinhaDeDetalhe rotulo="CNPJ" className={LINHA_DO_CARTAO}>{loja.cnpj ?? SEM_CNPJ}</LinhaDeDetalhe>
+            <LinhaDeDetalhe rotulo="Cidade" className={LINHA_DO_CARTAO}>{loja.cidade}</LinhaDeDetalhe>
             {/* 44 px de altura nos botões só aqui, no cartão (alvo de toque do celular, como no protótipo); a tabela do desktop não leva a classe. */}
             {isSuperAdmin && <div className="pt-2 [&_button]:h-11">{acoes(loja)}</div>}
           </li>
