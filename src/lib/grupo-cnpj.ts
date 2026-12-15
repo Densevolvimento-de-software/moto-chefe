@@ -74,6 +74,9 @@ export const ehRecusaDoCnpj = (erro: string) => RECUSAS_DO_CNPJ.includes(erro)
 // do servidor (CNPJ novo e troca de CNPJ); fica aqui e não em actions.ts: arquivo 'use server' só pode exportar função.
 export const FRASE_UM_CNPJ_SO = 'Este grupo usa um CNPJ só. A loja usa ele.'
 
+// Loja sem nome, cidade ou endereço: Novo Grupo (1ª loja) e a ativação da adesão (criarLojaDaAdesao) recusam com esta frase. Uma só fonte.
+export const FRASE_LOJA_INCOMPLETA = 'Preencha nome, cidade e endereço da loja'
+
 // Quem escolhe o CNPJ da linha do Mercado Pago é o titular da credencial (#633). Com 1 CNPJ, o único vale com
 // titular de fora ou nulo; com 2 ou mais, o de dígitos iguais aos do titular; sem ele, 'fora'.
 export function escolherCnpjPeloTitular<T extends { cnpj: string }>(cnpjs: readonly T[], titular: string | null): EscolhaDeCnpj<T> {

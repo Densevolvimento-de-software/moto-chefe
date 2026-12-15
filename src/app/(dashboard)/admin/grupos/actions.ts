@@ -23,6 +23,7 @@ import { liberadaParaGrupo } from '@/lib/liberacao-gradual'
 import { lojasOndeVale } from '@/lib/lojas-onde-vale'
 import { geocodificarSeInformado } from '@/lib/frete'
 import { LIMITE_SIGLA, normalizarSigla } from '@/lib/grupo-sigla'
+import { FRASE_LOJA_INCOMPLETA } from '@/lib/grupo-cnpj'
 import {
   aplicarCredencialMp, conferirCredencialMp, credencialMpParaTela, DEPENDENCIAS_CREDENCIAL_MP,
 } from '@/lib/mercadopago/credencial'
@@ -151,9 +152,6 @@ type NovoGrupoInput = Omit<GrupoInput, 'mpToken' | 'mpRemover'> & {
   emailContador?: string
   loja: { nome: string; cidade: string; endereco: string; cep?: string }
 }
-
-// A mesma frase de criarLojaDaAdesao.
-const FRASE_LOJA_INCOMPLETA = 'Preencha nome, cidade e endereço da loja'
 
 /** Cria o grupo, o CNPJ e a 1ª loja numa transação só. Devolve se o CEP da loja foi localizado: a tela avisa, como no Nova Loja. */
 export async function criarGrupoAction(dados: NovoGrupoInput): Promise<ResultadoAction<{ geocodificado: boolean }>> {
