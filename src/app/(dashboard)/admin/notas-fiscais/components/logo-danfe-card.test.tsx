@@ -46,7 +46,7 @@ const GRUPOS: GrupoDaTela[] = [
 const LINKS = { c1: 'https://storage.teste.invalid/c1.png' }
 
 async function montar() {
-  const { LogoDanfeCard } = await import('./logo-danfe-card')
+  const { LogoDanfeCard } = await import('./logo-danfe')
   const t = await montarDialogo(LogoDanfeCard, { grupos: GRUPOS, links: LINKS })
   montados.push(t.desmontar)
   return t
