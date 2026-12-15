@@ -162,7 +162,7 @@ test('a recusa do servidor ao gravar a regra vira aviso de erro, e o que foi dig
   assert.equal((campo('Natureza da operação') as HTMLInputElement).value, 'Venda B')
 })
 
-test('depois de gravar, o painel e a lista mostram o que o servidor mandou de volta', async () => {
+test('quando o servidor manda a linha do CNPJ com a empresa e a regra gravadas, o painel aberto e a lista passam a mostrá-las', async () => {
   const t = await montar()
   await abrir(t, '11.111.111/0002-92')
   assert.ok(textoDaTela().includes('ainda não cadastrada') && textoDaTela().includes('Sem regra cadastrada'))
@@ -371,7 +371,7 @@ test('P7: trocar a logo de um CNPJ do grupo com 2 CNPJs manda o CNPJ dele e o si
   assert.deepEqual(previa.mock.calls.map(c => doForm(c.arguments[0])), [{ grupoId: 'g1', cnpjGrupoId: 'cnpj-a', site: 'www.a.com.br' }])
 })
 
-test('depois de enviar a logo, o painel mostra a nova miniatura e a data que o servidor mandou', async () => {
+test('quando o servidor manda a linha com a logo enviada e o link da miniatura, o painel aberto mostra a miniatura e a data', async () => {
   const t = await montar()
   await abrir(t, '33.333.333/0001-33')
   const enviada = { ...C, logoEnviadaEm: '2026-12-15T21:30:00.000Z', logoEnviadaPor: 'Bia' }
