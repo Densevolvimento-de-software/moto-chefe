@@ -5,7 +5,7 @@ import test, { after, afterEach, mock } from 'node:test'
 import assert from 'node:assert/strict'
 import type { ResultadoAction } from '@/lib/resultado-action'
 import { montarDom } from '@/test/montar-dom'
-import { DEPOIS_DA_ANIMACAO_MS, dialogoAberto, esperar, montarDialogo, textoDaTela } from '@/test/dialogo-em-tela'
+import { apertarEscape, botao, DEPOIS_DA_ANIMACAO_MS, dialogoAberto, esperar, montarDialogo, textoDaTela } from '@/test/dialogo-em-tela'
 import { escolher } from '@/test/eventos-dom'
 import type { NovaLojaDialog as Dialogo } from './nova-loja-dialog'
 
@@ -211,4 +211,20 @@ test('criou: avisa, fecha o diálogo e limpa o que foi digitado', async () => {
 
   await t.clique('Nova Loja')
   assert.equal(campo<HTMLInputElement>('loja-nome')!.value, '')
+})
+
+test('enquanto salva: o Esc não fecha o diálogo e o Cancelar fica desabilitado; a resposta que chega depois cai no diálogo aberto', async () => {
+  let responder: (r: ResultadoAction<{ geocodificado: boolean }>) => void = () => {}
+  criar.mock.mockImplementation(() => new Promise(resolver => { responder = resolver }))
+  const t = await montar('g-horizonte')
+  await preencherLoja(t)
+  await t.clique('Criar')
+
+  assert.equal(botao('Cancelar')?.disabled, true)
+  await t.act(async () => { apertarEscape(); await esperar(DEPOIS_DA_ANIMACAO_MS) })
+  assert.equal(dialogoAberto(), true)
+
+  await t.act(async () => { responder({ ok: false, erro: 'Grupo não encontrado' }); await esperar(50) })
+  assert.equal(document.querySelector('[role="alert"]')?.textContent, 'Grupo não encontrado')
+  assert.equal(botao('Cancelar')?.disabled, false)
 })
