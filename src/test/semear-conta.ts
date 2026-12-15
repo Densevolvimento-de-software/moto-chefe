@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm'
 import { randomInt } from 'node:crypto'
 import assert from 'node:assert/strict'
+import { cnpjValido } from '@/lib/documento'
 
 /**
  * Parte comum da semente dos testes de banco: Conta, grupo, loja e usuários.
@@ -13,8 +14,17 @@ import assert from 'node:assert/strict'
  */
 export type Executor = { execute(q: ReturnType<typeof sql>): Promise<unknown> }
 
-/** CNPJ de 14 números, único na prática; o banco recusa grupo com CNPJ fora de 14 números (0227). */
-export const cnpjDeTeste = (): string => String(randomInt(10 ** 13, 10 ** 14))
+/**
+ * CNPJ de 14 números com dígito verificador válido, único na prática: só 1 sorteio em cerca de 100 passa no `cnpjValido`, e
+ * ainda sobram uns 10^12 números. O banco recusa grupo com CNPJ fora de 14 números (0227) e a criação de loja recusa o
+ * dígito errado (#632).
+ */
+export const cnpjDeTeste = (): string => {
+  for (;;) {
+    const candidato = String(randomInt(10 ** 13, 10 ** 14))
+    if (cnpjValido(candidato)) return candidato
+  }
+}
 
 export type Base = { prefixo: string; nome: string; contaId: string; grupoId: string; lojaId: string }
 
