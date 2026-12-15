@@ -1,9 +1,9 @@
-// Leitura da carta, do emitente que o PDF da carta (#396) precisa e do cadastro (CNPJ, situação e regime) que os salvares de credencial e de regra leem (#628): o que sai de cada resposta da NG.
+// Leitura da carta, do emitente que o PDF da carta (#396) precisa e do cadastro (CNPJ, situação e regime) que os salvares de credencial e de regra leem (#628): o que sai de cada resposta da NG e, no cadastro, o que acontece quando ela não responde.
 // Corpos sintéticos, no formato do exemplo da doc oficial (Consultar Carta de Correção e Consultar Empresa).
 import { afterEach, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { cadastroDaEmpresaNaNg, consultarCartaCorrecao, dadosDaEmpresaNaNg } from './client'
-import { cfgDeTeste as cfg, responderComFetch as responder, restaurarFetch } from './fetch-de-teste'
+import { cadastroDaEmpresaNaNg, consultarCartaCorrecao, dadosDaEmpresaNaNg, serieEUfDaEmpresaNaNg, ufDaEmpresa } from './client'
+import { cfgDeTeste as cfg, pendurarFetch, responderComFetch as responder, restaurarFetch } from './fetch-de-teste'
 
 afterEach(restaurarFetch)
 
@@ -75,6 +75,22 @@ test('cadastro sem CNPJ na resposta: a leitura lança', async () => {
 test('cadastro com erro HTTP: o erro leva só o status, sem o corpo nem o empresaId', async () => {
   responder(404, 'Rota /empresas/EMPRESA-SECRETA-456 nao encontrada')
   await assert.rejects(cadastroDaEmpresaNaNg(cfg), (e: Error) => e.message === 'Consultar Empresa respondeu HTTP 404')
+})
+
+test('cadastro sem resposta da NG: desiste no tempo limite com TimeoutError, sem ficar presa', { timeout: 2_000 }, async () => {
+  pendurarFetch()
+  await assert.rejects(cadastroDaEmpresaNaNg(cfg, 20), { name: 'TimeoutError' })
+})
+
+test('só a leitura do cadastro tem tempo limite: as da UF, da série e do emitente do DANFE (emissão, inutilização e carta) saem sem', async () => {
+  const pedidos = responder(200, JSON.stringify({
+    cnpj: '11111111000191', razaoSocial: 'EMITENTE TESTE LTDA', endereco: { uf: 'MG' }, emissaoNFeProduto: { ambienteHomologacao: { serieNFe: '9' } },
+  }))
+  await cadastroDaEmpresaNaNg(cfg)
+  await ufDaEmpresa(cfg)
+  await serieEUfDaEmpresaNaNg(cfg)
+  await dadosDaEmpresaNaNg(cfg)
+  assert.deepEqual(pedidos.map(p => p.init.signal instanceof AbortSignal), [true, false, false, false])
 })
 
 test('chave e condições de uso que não são texto contam como ausentes', async () => {

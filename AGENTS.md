@@ -348,7 +348,7 @@ função para todos por alguns minutos, com o código antigo ainda no ar.
   cita a página oficial da NG e o trecho; assunto sem resumo, crie no mesmo PR; divergência entre
   doc e código, pergunte.
 - NF-e própria via **Nota Gateway** (`src/lib/notagateway/`,
-  `/admin/notas-fiscais`). Ambiente por grupo; **homologação nunca fatura a venda
+  `/admin/notas-fiscais`). Ambiente por CNPJ; **homologação nunca fatura a venda
   nem manda e-mail ao cliente**. Não apague linhas de `notas_fiscais_saida`
   (o número da próxima tentativa sai do histórico).
 - **Status da NF de saída**: para saber se a nota trava a venda, se ainda está em

@@ -1,6 +1,6 @@
 // Lista de CNPJs de Notas fiscais (#628): uma linha por CNPJ, agrupada, e o painel que "Configurar" abre.
-// Sem nada a simular: a tela só lê o que o servidor manda.
-import test, { after, afterEach } from 'node:test'
+// O que o painel grava e lê do servidor é de `painel-cnpj.test.tsx`; aqui as ações só precisam existir.
+import test, { after, afterEach, mock } from 'node:test'
 import assert from 'node:assert/strict'
 import { montarDom } from '@/test/montar-dom'
 import { DEPOIS_DA_ANIMACAO_MS, botao, clicar, esperar, montarDialogo, textoDaTela } from '@/test/dialogo-em-tela'
@@ -10,16 +10,24 @@ import type { GrupoDaTela, LinhaCnpj } from '@/lib/notagateway/notas-fiscais-tel
 const { desmontar: desmontarDom } = montarDom()
 after(desmontarDom)
 
+const acoes = mock.module('../actions', {
+  namedExports: {
+    salvarCredencialAction: async () => ({ ok: true }), salvarRegraAction: async () => ({ ok: true }), situacaoNaNgAction: async () => ({ ok: true, aviso: null, simples: null }),
+    previaLogoDanfeAction: async () => ({ ok: false, erro: '' }), enviarLogoDanfeAction: async () => ({ ok: false, erro: '' }),
+  },
+})
+after(() => acoes.restore())
+
 const montados: (() => Promise<void>)[] = []
 afterEach(async () => { for (const d of montados.splice(0)) await d() })
 
 const linha = (o: Partial<LinhaCnpj>): LinhaCnpj => ({
-  cnpjGrupoId: 'c', cnpj: '11111111000111', razaoSocial: null, lojas: [], a1: null, ng: null, regra: false, valoresDaRegra: null, siteDanfe: null, logoEnviadaEm: null, logoEnviadaPor: null, caminhosDaLogo: [], fichas: { total: 0, comFicha: 0 }, faltas: [], ...o,
+  cnpjGrupoId: 'c', cnpj: '11111111000111', razaoSocial: null, lojas: [], a1: null, ng: null, ambienteGravado: o.ng?.ambiente ?? null, regra: false, valoresDaRegra: null, siteDanfe: null, logoEnviadaEm: null, logoEnviadaPor: null, caminhosDaLogo: [], fichas: { total: 0, comFicha: 0 }, faltas: [], ...o,
 })
 
 const PRONTO = linha({
   cnpjGrupoId: 'c1', cnpj: '11111111000111', razaoSocial: 'Vale Motos Ltda', lojas: ['Centro', 'Norte'],
-  a1: { titular: 'Vale Motos Ltda', uf: 'MG', validoAte: '2027-10-14', valido: true }, ng: { ambiente: 'Producao' }, regra: true, logoEnviadaEm: '2026-12-02T15:00:00.000Z',
+  a1: { titular: 'Vale Motos Ltda', cnpj: '11111111000111', uf: 'MG', validoAte: '2027-10-14', valido: true }, ng: { ambiente: 'Producao' }, regra: true, logoEnviadaEm: '2026-12-02T15:00:00.000Z',
 })
 const FALTA_DOIS = linha({
   cnpjGrupoId: 'c2', cnpj: '11111111000292', razaoSocial: 'Vale Motos Ltda', lojas: ['Sul'], ng: { ambiente: 'Homologacao' },
@@ -31,7 +39,7 @@ const FALTA_TRES = linha({
 })
 const OUTRO_PRONTO = linha({
   cnpjGrupoId: 'c4', cnpj: '33333333000133', razaoSocial: 'Litoral Motos Ltda', lojas: ['Praia'],
-  a1: { titular: 'Litoral Motos Ltda', uf: 'RJ', validoAte: '2027-06-30', valido: true }, ng: { ambiente: 'Producao' }, regra: true,
+  a1: { titular: 'Litoral Motos Ltda', cnpj: '33333333000133', uf: 'RJ', validoAte: '2027-06-30', valido: true }, ng: { ambiente: 'Producao' }, regra: true,
 })
 
 const GRUPOS: GrupoDaTela[] = [
@@ -42,7 +50,7 @@ const GRUPOS: GrupoDaTela[] = [
 
 async function montar(grupos: GrupoDaTela[], mostrarRede = true) {
   const { ListaCnpjs } = await import('./lista-cnpjs')
-  const t = await montarDialogo(ListaCnpjs, { grupos, mostrarRede })
+  const t = await montarDialogo(ListaCnpjs, { grupos, links: {}, mostrarRede, podeEditarCredencial: true })
   montados.push(t.desmontar)
   return t
 }
@@ -132,11 +140,11 @@ test('o painel aberto acompanha a lista que o servidor manda de novo, e fecha se
   assert.ok((painel()!.textContent ?? '').includes('Faltam 2 itens'))
 
   const resolvido = { ...FALTA_DOIS, faltas: [] }
-  await t.redesenhar({ grupos: [{ ...GRUPOS[0], cnpjs: [PRONTO, resolvido, FALTA_TRES] }, GRUPOS[1], GRUPOS[2]], mostrarRede: true })
+  await t.redesenhar({ grupos: [{ ...GRUPOS[0], cnpjs: [PRONTO, resolvido, FALTA_TRES] }, GRUPOS[1], GRUPOS[2]], links: {}, mostrarRede: true, podeEditarCredencial: true })
   assert.ok((painel()!.textContent ?? '').includes('Pronto para emitir'))
   assert.ok(!(painel()!.textContent ?? '').includes('Falta:'))
 
-  await t.redesenhar({ grupos: [{ ...GRUPOS[0], cnpjs: [PRONTO, FALTA_TRES] }, GRUPOS[1], GRUPOS[2]], mostrarRede: true })
+  await t.redesenhar({ grupos: [{ ...GRUPOS[0], cnpjs: [PRONTO, FALTA_TRES] }, GRUPOS[1], GRUPOS[2]], links: {}, mostrarRede: true, podeEditarCredencial: true })
   await t.act(async () => { await esperar(DEPOIS_DA_ANIMACAO_MS) })
   assert.equal(painel(), null)
 })
