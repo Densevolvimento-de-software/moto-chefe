@@ -15,6 +15,7 @@ import { desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
 import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
 import { CHAVE_CATALOGO_PECAS_POR_LOJA } from '@/lib/liberacao-gradual-lista'
 import { FRASE_CD_SO_MOTO } from '@/lib/loja-cd'
+import { acessaModulo, type UsuarioNav } from '@/lib/navegacao'
 import type { ResultadoAction } from '@/lib/resultado-action'
 
 const url = process.env.TEST_DATABASE_URL
@@ -92,7 +93,7 @@ async function novaConta(opcoes: { comCd?: boolean } = {}) {
 }
 
 function entrarComo(c: ContaComCd, p: Persona, extra: Record<string, unknown> = {}) {
-  usuario = { ...sessaoDaPersona(c, p), ...extra }
+  usuario = sessaoDaPersona(c, p, extra)
   grupoAtivoNoCookie = c.grupoId
 }
 
@@ -547,6 +548,8 @@ test('o aux_adm com o CD como loja dá entrada, monta e transfere para a loja; a
   }
 
   entrarComo(c, PERSONAS['aux_adm com o CD como loja'], COM_ENTRADA)
+  // Entrada aberta (pela liberação) e Caixa fechado: a sessão está sob a regra do menu do CD. Sem o tipo da loja nela, o Caixa abriria.
+  assert.deepEqual([acessaModulo(usuario as UsuarioNav, 'entrada'), acessaModulo(usuario as UsuarioNav, 'caixa')], [true, false])
   assert.match((await entrada.registrarEntradaLote({ lojaId: c.cdId!, motos: [motoDeEntrada(c, chassi)], fiscais: [] } as Parameters<typeof entrada.registrarEntradaLote>[0])).success ?? '', /^1 moto\(s\) inserida\(s\) com sucesso!/)
   assert.deepEqual(await estadoDaMoto(), { loja_id: c.cdId, status: 'caixa' })
 

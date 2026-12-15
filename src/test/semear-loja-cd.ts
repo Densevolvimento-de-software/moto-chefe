@@ -42,13 +42,20 @@ export async function semearContaComCd(tx: Executor, { prefixo, comCd = true }: 
   return { ...base, cdId, modeloId, origemId, usuarioIds }
 }
 
-export function sessaoDaPersona(c: ContaComCd, p: Persona): Record<string, unknown> {
-  return {
+/**
+ * `extra` troca campos da sessão à mão (`lojaId`, `modulosExtras`...). O `lojaTipo` sai da loja que a sessão tem no fim, como o
+ * `getUsuarioLogado` o lê (nulo sem loja): quem troca a loja em `extra` não precisa lembrar do tipo, e o teste que roda no CD não
+ * deixa de passar pela regra do menu do CD (D3, ADR-0030) sem ninguém ver.
+ */
+export function sessaoDaPersona(c: ContaComCd, p: Persona, extra: Record<string, unknown> = {}): Record<string, unknown> {
+  const sessao = {
     ...sessaoDe(c, p.papel, c.usuarioIds[p.chave], {
       lojaId: p.semLoja ? null : p.noCd ? c.cdId : c.lojaId, contaId: p.papel === 'admin_geral' ? null : c.contaId, gruposAcesso: [c.grupoId],
     }),
     email: `${p.chave}@teste.invalid`, papeisExtras: p.papeisExtras ?? [], grupoLiberado: null, aprovaPagamentoSensivel: p.papel === 'admin_socio',
+    ...extra,
   }
+  return { lojaTipo: sessao.lojaId === null ? null : sessao.lojaId === c.cdId ? 'cd' : 'loja', ...sessao }
 }
 
 /** Moto montada e disponível na loja (a comum ou o CD). */
