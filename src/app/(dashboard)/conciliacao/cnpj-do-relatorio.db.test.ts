@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
 import { cnpjDeTeste, cnpjIdDoGrupo, recusadoPorNulo, semearContaBase, semearDoisCnpjs, semearGrupo, semearUsuario, semearVenda } from '@/test/semear-conta'
 import { sessaoDe, type Sessao } from '@/test/sessao'
+import { cartaoInfinitePay, montarRelatorioInfinitePay } from '@/test/relatorio-infinitepay-sintetico'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) throw new Error('Use somente Postgres descartável local')
@@ -347,6 +348,51 @@ test('arquivo da Stone com a Rede do CNPJ A escolhida e a Stone só no CNPJ B: r
 
   assert.deepEqual(r, { ok: false, erro: 'Maquininha não encontrada' })
   assert.equal(await linhaPeloNsu(c.grupoId, stoneId), undefined)
+})
+
+// A duplicada é a do mesmo CNPJ: a mesma transação em outro CNPJ do grupo é outra linha. Cada maquininha tem o serial dela
+// (a trava de serial recusa o relatório de um serial já visto em outro CNPJ).
+const importou = (importadas: number, duplicadas: number) =>
+  ({ ok: true, dados: { importadas, duplicadas, conciliadas: 0, semCodigo: 0, incompletas: 0 } })
+const cnpjsDasLinhas = async (grupoId: string, nsu: string) =>
+  (await linhas(sql`select cnpj_grupo_id from conciliacoes_cartao where grupo_id = ${grupoId} and nsu = ${nsu} order by cnpj_grupo_id`))
+    .map(l => l.cnpj_grupo_id as string)
+
+test('o mesmo STONE ID nas maquininhas de A e de B entra uma vez em cada CNPJ; reimportar o relatório de A não duplica', async () => {
+  const c = await grupoComDoisCnpjs()
+  entrarComo(c)
+  const stoneA = await maquininhaStone(c, c.cnpjAId)
+  const stoneB = await maquininhaStone(c, c.cnpjBId)
+  const stoneId = `SD${randomUUID().slice(0, 10)}`
+  const deA = relatorioStone([{ stoneId, valor: '150,10', serial: `SERA${randomUUID().slice(0, 8)}` }])
+  const deB = relatorioStone([{ stoneId, valor: '150,10', serial: `SERB${randomUUID().slice(0, 8)}` }])
+
+  assert.deepEqual(await importarArquivo(deA, stoneA), importou(1, 0))
+  assert.deepEqual(await importarArquivo(deB, stoneB), importou(1, 0))
+  assert.deepEqual(await cnpjsDasLinhas(c.grupoId, stoneId), [c.cnpjAId, c.cnpjBId].sort())
+
+  assert.deepEqual(await importarArquivo(deA, stoneA), importou(0, 1))
+  assert.deepEqual(await cnpjsDasLinhas(c.grupoId, stoneId), [c.cnpjAId, c.cnpjBId].sort())
+})
+
+test('relatório sem NSU (InfinitePay) de mesma data, valor, tipo e parcelas nas maquininhas de A e de B entra uma vez em cada CNPJ; reimportar o de A não duplica', async () => {
+  const c = await grupoComDoisCnpjs()
+  entrarComo(c)
+  const infinityA = await maquininha(c, 'infinitypay', c.cnpjAId)
+  const infinityB = await maquininha(c, 'infinitypay', c.cnpjBId)
+  const venda = (serial: string) => montarRelatorioInfinitePay([cartaoInfinitePay({ 'NSU': '', 'Tipo - Dados adicionais': `NS: ${serial}`, 'Valor (R$)': '321,45', 'Líquido (R$)': '321,45' })])
+  const deA = venda(`SERA${randomUUID().slice(0, 8)}`)
+  const deB = venda(`SERB${randomUUID().slice(0, 8)}`)
+  const cnpjsDasLinhasSemNsu = async () =>
+    (await linhas(sql`select cnpj_grupo_id from conciliacoes_cartao where grupo_id = ${c.grupoId} and operadora = 'infinitypay' and nsu is null order by cnpj_grupo_id`))
+      .map(l => l.cnpj_grupo_id as string)
+
+  assert.deepEqual(await importarArquivo(deA, infinityA), importou(1, 0))
+  assert.deepEqual(await importarArquivo(deB, infinityB), importou(1, 0))
+  assert.deepEqual(await cnpjsDasLinhasSemNsu(), [c.cnpjAId, c.cnpjBId].sort())
+
+  assert.deepEqual(await importarArquivo(deA, infinityA), importou(0, 1))
+  assert.deepEqual(await cnpjsDasLinhasSemNsu(), [c.cnpjAId, c.cnpjBId].sort())
 })
 
 // Guarda: casarPorValor não muda neste PR; o teste fixa o resultado com as lojas do CNPJ A passadas pelo chamador.

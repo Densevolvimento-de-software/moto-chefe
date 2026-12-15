@@ -228,25 +228,27 @@ async function importarRelatorio(formData: FormData) {
   for (const r of rows) {
     if (!r.valorBruto || r.valorBruto <= 0) continue
 
-    // Evita duplicata por NSU (Stone, PagueVeloz), Código da venda (Cielo) ou Código (Rendimento)
+    // Evita duplicata, dentro do CNPJ da maquininha, por NSU (Stone, PagueVeloz), Código da venda (Cielo) ou Código (Rendimento)
     if (r.nsu) {
       const [ex] = await db
         .select({ id: conciliacoesCartao.id })
         .from(conciliacoesCartao)
         .where(and(
           eq(conciliacoesCartao.grupoId, grupo.id),
+          eq(conciliacoesCartao.cnpjGrupoId, cnpjGrupoId),
           eq(conciliacoesCartao.operadora, operadora),
           eq(conciliacoesCartao.nsu, r.nsu),
         ))
         .limit(1)
       if (ex) { duplicadas++; continue }
     } else {
-      // InfinityPay: NSU mascarado — deduplica por (operadora, data, valor_bruto, tipo, parcelas)
+      // InfinityPay: NSU mascarado — deduplica por (CNPJ, operadora, data, valor_bruto, tipo, parcelas)
       const [ex] = await db
         .select({ id: conciliacoesCartao.id })
         .from(conciliacoesCartao)
         .where(and(
           eq(conciliacoesCartao.grupoId,        grupo.id),
+          eq(conciliacoesCartao.cnpjGrupoId,    cnpjGrupoId),
           eq(conciliacoesCartao.operadora,      operadora),
           isNull(conciliacoesCartao.nsu),
           eq(conciliacoesCartao.dataTransacao,  r.dataTransacao),
