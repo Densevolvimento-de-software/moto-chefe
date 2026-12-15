@@ -79,7 +79,7 @@ export default async function NotasFiscaisPage() {
       grupoId: g.id,
       grupoNome: g.nome,
       credencial: cfg ? credencialParaTela(cfg) : null,
-      regra: regra ? { ...regraParaTela(regra), crt: regra.crt } : null,
+      regra: regra ? regraParaTela(regra) : null,
       certificado: cert
         ? {
             titular: cert.titular,
@@ -101,7 +101,7 @@ export default async function NotasFiscaisPage() {
             Uma linha por CNPJ. Configurar abre o certificado, a credencial, a tributação e o logo daquele CNPJ.
           </p>
         </div>
-        <ListaCnpjs grupos={cnpjs} mostrarRede={usuario.papel === 'admin_geral'} />
+        <ListaCnpjs grupos={cnpjs} mostrarRede={usuario.papel === 'admin_geral'} podeEditarCredencial={podeGravarCredencialNg(usuario.papel)} />
         <NotasFiscaisClient grupos={linhas} podeEditarCredencial={podeGravarCredencialNg(usuario.papel)} />
         <LogoDanfeCard grupos={cnpjs} links={links} />
       </div>

@@ -1,0 +1,153 @@
+// Painel do CNPJ de Notas fiscais (#628, PR21): o que ele mostra e o que cada gravação leva ao servidor. As ações do servidor e o aviso são a
+// fronteira de fora; o painel abre pela lista, como no uso.
+import test, { after, afterEach, mock } from 'node:test'
+import assert from 'node:assert/strict'
+import { montarDom } from '@/test/montar-dom'
+import { DEPOIS_DA_ANIMACAO_MS, botao, clicar, esperar, montarDialogo, textoDaTela } from '@/test/dialogo-em-tela'
+import type { GrupoDaTela, LinhaCnpj } from '@/lib/notagateway/notas-fiscais-tela'
+
+const { desmontar: desmontarDom } = montarDom()
+after(desmontarDom)
+
+type Pedido = Record<string, unknown>
+const credencial = mock.fn(async (_d: Pedido): Promise<{ ok: true; aviso?: string } | { ok: false; erro: string }> => ({ ok: true }))
+const regra = mock.fn(async (_d: Pedido): Promise<{ ok: true; aviso?: string } | { ok: false; erro: string }> => ({ ok: true }))
+const toast = { success: mock.fn(), error: mock.fn(), warning: mock.fn() }
+const mocks = [
+  mock.module('../actions', { namedExports: { salvarCredencialAction: (d: Pedido) => credencial(d), salvarRegraAction: (d: Pedido) => regra(d) } }),
+  mock.module('sonner', { namedExports: { toast } }),
+]
+after(() => { for (const m of mocks) m.restore() })
+
+const montados: (() => Promise<void>)[] = []
+afterEach(async () => {
+  for (const m of [credencial, regra, ...Object.values(toast)]) { m.mock.resetCalls(); m.mock.restore() }
+  for (const d of montados.splice(0)) await d()
+})
+
+const linha = (o: Partial<LinhaCnpj>): LinhaCnpj => ({
+  cnpjGrupoId: 'c', cnpj: '11111111000111', razaoSocial: null, lojas: [], a1: null, ng: null, regra: false, valoresDaRegra: null,
+  siteDanfe: null, logoEnviadaEm: null, logoEnviadaPor: null, caminhosDaLogo: [], fichas: { total: 0, comFicha: 0 }, faltas: [], ...o,
+})
+
+const REGRA_A: NonNullable<LinhaCnpj['valoresDaRegra']> = {
+  naturezaOperacao: 'Venda A', cfopInterno: '5405', cstIcmsInterno: '60', cfopInterestadual: '6404', cstIcmsInterestadual: '00', aliquotaIcmsInterestadual: '12.00',
+  cstPis: '01', aliquotaPis: '0.6500', cstCofins: '01', aliquotaCofins: '3.0000', cstIpi: '', cstIbsCbs: '', classTribIbsCbs: '', origemFixa: '0', ibptFederal: '31.60', ibptEstadual: '',
+}
+const REGRA_EM_BRANCO = Object.fromEntries(Object.keys(REGRA_A).map(k => [k, ''])) as typeof REGRA_A
+
+// O grupo g1 tem 2 CNPJs: o A já configurado (produção, com regra) e o B sem nada. O grupo g2 tem o C, em homologação e sem regra.
+const A = linha({ cnpjGrupoId: 'cnpj-a', cnpj: '11111111000111', ng: { ambiente: 'Producao' }, regra: true, valoresDaRegra: REGRA_A })
+const B = linha({ cnpjGrupoId: 'cnpj-b', cnpj: '11111111000292' })
+const C = linha({ cnpjGrupoId: 'cnpj-c', cnpj: '33333333000133', ng: { ambiente: 'Homologacao' } })
+const GRUPOS: GrupoDaTela[] = [
+  { grupoId: 'g1', grupoNome: 'Grupo Um', contaNome: 'Rede', cnpjs: [A, B] },
+  { grupoId: 'g2', grupoNome: 'Grupo Dois', contaNome: 'Rede', cnpjs: [C] },
+]
+
+async function montar(grupos = GRUPOS, podeEditarCredencial = true) {
+  const { ListaCnpjs } = await import('./lista-cnpjs')
+  const t = await montarDialogo(ListaCnpjs, { grupos, mostrarRede: false, podeEditarCredencial })
+  montados.push(t.desmontar)
+  return t
+}
+type Tela = Awaited<ReturnType<typeof montar>>
+
+const abrir = (t: Tela, cnpjFormatado: string) =>
+  t.act(async () => { clicar(document.querySelector(`button[aria-label="Configurar ${cnpjFormatado}"]`)); await esperar(50) })
+
+/** O campo do rótulo dado: o rótulo e o campo ficam no mesmo bloco. */
+const campo = (rotulo: string) =>
+  [...document.querySelectorAll('label')].find(l => l.textContent === rotulo)?.parentElement?.querySelector('input, select') as HTMLInputElement | HTMLSelectElement | undefined
+
+const digitar = (t: Tela, rotulo: string, valor: string) => t.act(async () => {
+  const el = campo(rotulo)
+  assert.ok(el, `campo ${rotulo}`)
+  Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(el, valor)
+  el.dispatchEvent(new window.Event('input', { bubbles: true }))
+})
+
+const pedidos = (m: typeof credencial) => m.mock.calls.map(c => c.arguments[0])
+
+test('P7: o painel do 2º CNPJ do grupo manda o grupo e o CNPJ dele ao gravar a credencial e a regra, e a regra sem o CRT', async () => {
+  const t = await montar()
+  await abrir(t, '11.111.111/0002-92')
+  await t.clique('Cadastrar')
+  await digitar(t, 'Id da empresa na Nota Gateway', 'EMPRESA-B')
+  await t.clique('Salvar credencial')
+  assert.deepEqual(pedidos(credencial), [{ grupoId: 'g1', cnpjGrupoId: 'cnpj-b', empresaId: 'EMPRESA-B', ambiente: 'Homologacao' }])
+
+  await digitar(t, 'Natureza da operação', 'Venda B')
+  await t.clique('Salvar tributação')
+  assert.deepEqual(pedidos(regra), [{ grupoId: 'g1', cnpjGrupoId: 'cnpj-b', ...REGRA_EM_BRANCO, naturezaOperacao: 'Venda B' }])
+})
+
+test('P7: o painel do CNPJ de outro grupo manda o grupo dele; o ambiente e a regra que o servidor mandou aparecem no formulário', async () => {
+  const t = await montar()
+  await abrir(t, '11.111.111/0001-11')
+  assert.equal((campo('Ambiente') as HTMLSelectElement).value, 'Producao')
+  assert.equal((campo('Natureza da operação') as HTMLInputElement).value, 'Venda A')
+  await t.clique('Salvar tributação')
+  await t.clique('Fechar', DEPOIS_DA_ANIMACAO_MS)
+
+  await abrir(t, '33.333.333/0001-33')
+  assert.equal((campo('Ambiente') as HTMLSelectElement).value, 'Homologacao')
+  await t.clique('Salvar tributação')
+  assert.deepEqual(pedidos(regra).map(p => [p.grupoId, p.cnpjGrupoId, p.naturezaOperacao]), [['g1', 'cnpj-a', 'Venda A'], ['g2', 'cnpj-c', '']])
+})
+
+test('TC: o sócio vê a credencial só para leitura e tem o botão da regra; o admin_geral tem os dois botões; nenhum dos dois tem o envio do certificado', async () => {
+  const socio = await montar(GRUPOS, false)
+  await abrir(socio, '11.111.111/0001-11')
+  const doSocio = textoDaTela()
+  for (const texto of ['Empresa na Nota Gateway: cadastrada', 'Ambiente: Produção (nota valendo)', 'Só o Admin Geral altera a credencial da Nota Gateway.']) assert.ok(doSocio.includes(texto), texto)
+  assert.equal(botao('Salvar credencial'), undefined)
+  assert.equal(campo('Ambiente'), undefined)
+  assert.ok(botao('Salvar tributação'), 'o sócio tem o botão da regra')
+  assert.equal(document.querySelector('input[type="file"]'), null)
+  await socio.clique('Fechar', DEPOIS_DA_ANIMACAO_MS)
+  await socio.desmontar()
+
+  const geral = await montar(GRUPOS, true)
+  await abrir(geral, '11.111.111/0001-11')
+  assert.ok(botao('Salvar credencial') && botao('Trocar') && botao('Salvar tributação'))
+  assert.ok(campo('Ambiente'))
+  assert.ok(!textoDaTela().includes('Só o Admin Geral altera'))
+  assert.equal(document.querySelector('input[type="file"]'), null)
+})
+
+test('R1: CNPJ sem regra abre em branco e diz que o MOVA não copia a de outro; com regra mostra os valores dela; o painel não tem o seletor de CRT', async () => {
+  const t = await montar()
+  await abrir(t, '11.111.111/0002-92')
+  assert.ok(textoDaTela().includes('Sem regra cadastrada. Preencha do zero: o MOVA não copia a regra de outro CNPJ.'))
+  assert.equal((campo('Natureza da operação') as HTMLInputElement).value, '')
+  assert.equal(campo('CRT do emitente'), undefined)
+  await t.clique('Fechar', DEPOIS_DA_ANIMACAO_MS)
+
+  await abrir(t, '11.111.111/0001-11')
+  assert.ok(!textoDaTela().includes('Sem regra cadastrada'))
+  assert.deepEqual(['Natureza da operação', 'CFOP', 'Alíquota COFINS (%)'].map(r => (campo(r) as HTMLInputElement).value), ['Venda A', '5405', '3.0000'])
+})
+
+test('a recusa do servidor ao gravar a regra vira aviso de erro, e o que foi digitado fica', async () => {
+  regra.mock.mockImplementation(async () => ({ ok: false, erro: 'Recusa do servidor' }))
+  const t = await montar()
+  await abrir(t, '11.111.111/0002-92')
+  await digitar(t, 'Natureza da operação', 'Venda B')
+  await t.clique('Salvar tributação')
+  assert.deepEqual(toast.error.mock.calls.map(c => c.arguments[0]), ['Recusa do servidor'])
+  assert.equal(toast.success.mock.callCount(), 0)
+  assert.equal((campo('Natureza da operação') as HTMLInputElement).value, 'Venda B')
+})
+
+test('depois de gravar, o painel e a lista mostram o que o servidor mandou de volta', async () => {
+  const t = await montar()
+  await abrir(t, '11.111.111/0002-92')
+  assert.ok(textoDaTela().includes('ainda não cadastrada') && textoDaTela().includes('Sem regra cadastrada'))
+  const gravado = { ...B, ng: { ambiente: 'Producao' as const }, regra: true, valoresDaRegra: { ...REGRA_A, naturezaOperacao: 'Venda B' } }
+  await t.redesenhar({ grupos: [{ ...GRUPOS[0], cnpjs: [A, gravado] }, GRUPOS[1]], mostrarRede: false, podeEditarCredencial: true })
+  assert.ok(botao('Trocar'), 'a empresa passou a estar cadastrada')
+  assert.ok(!textoDaTela().includes('Sem regra cadastrada'))
+  const linhaB = [...document.querySelectorAll('tbody tr')].find(tr => (tr.textContent ?? '').includes('11.111.111/0002-92'))!
+  assert.deepEqual([...linhaB.querySelectorAll('td')].slice(2, 4).map(td => td.textContent), ['Produção', 'Cadastrada'])
+})
