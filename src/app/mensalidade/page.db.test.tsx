@@ -95,7 +95,7 @@ const lotadoCentro = () => sessaoDe('vendedor', norte.lojaId)
 const lotadoNoCd = () => sessaoDe('aux_adm', cdNorte)
 const lotadoNaUnica = () => sessaoDe('aux_adm', sul.lojaId)
 
-/** O HTML da página vira texto corrido, e a asserção confere frases inteiras. */
+/** `tem` confere frases inteiras no texto corrido da página; `nada` procura no HTML inteiro, para pegar nome ou valor num atributo (`title`, `aria-label`, `data-*`). */
 async function abrir(usuario: Record<string, unknown>, grupoAtivo: string = norte.grupoId) {
   sessao = usuario
   grupoNoCookie = grupoAtivo
@@ -106,8 +106,8 @@ const SUSPENSO_DA_LOJA = (loja: string) => `Acesso suspenso A mensalidade da loj
 const SUSPENSO_DO_GRUPO = (grupo: string) => `Acesso suspenso A mensalidade de ${grupo} está vencida há mais de 5 dias. Os dados estão guardados e o acesso volta sozinho assim que o pagamento for confirmado.`
 const AVISO_AO_LOTADO = 'Fale com o responsável da sua empresa para regularizar.'
 
-function nada(pagina: { texto: string }, ...proibidos: string[]) {
-  for (const p of proibidos) assert.ok(!pagina.texto.includes(p), `não devia ter "${p}": ${pagina.texto}`)
+function nada(pagina: { html: string }, ...proibidos: string[]) {
+  for (const p of proibidos) assert.ok(!pagina.html.includes(p), `não devia ter "${p}": ${pagina.html}`)
 }
 function tem(pagina: { texto: string }, ...esperados: string[]) {
   for (const e of esperados) assert.ok(pagina.texto.includes(e), `faltou "${e}": ${pagina.texto}`)
