@@ -87,6 +87,35 @@ export function podePagarMensalidade(papel: string): boolean {
   return papel === 'admin_socio' || papel === 'admin_geral'
 }
 
+/** Cobrança em aberto de uma loja: o que a regra de quem cai na /mensalidade lê (a linha de `mensalidades` serve). */
+export type AbertaDaLoja = { lojaId: string; tipo: TipoCobranca; vencimento: string }
+
+/** Lojas bloqueadas hoje: `estaBloqueado` das cobranças em aberto de cada uma. */
+export function lojasBloqueadas(abertas: AbertaDaLoja[], hoje: string): Set<string> {
+  return new Set([...Map.groupBy(abertas, c => c.lojaId)].filter(([, daLoja]) => estaBloqueado(daLoja, hoje)).map(([lojaId]) => lojaId))
+}
+
+/**
+ * Quem cai na /mensalidade (#704, ADR-0028), a única regra de layout, /mensalidade e acesso liberado. `usuario.papel` é o efetivo
+ * (admin_rede, persona e cargo de base sócio chegam como `admin_socio`). `pagantes` são as lojas do grupo que pagam: ativas, com a
+ * ficha ligada e o valor mensal. O `admin_geral` nunca cai. O sócio cai quando há loja bloqueada e nenhuma loja que paga está em
+ * dia, o que mantém o grupo de uma loja como era. Os demais caem quando a própria loja está bloqueada; quem é do CD ou de loja em
+ * dia não cai, mesmo agindo num registro da loja atrasada.
+ */
+export function deveCairNaTela(
+  usuario: { papel: string; lojaId: string | null }, grupo: { abertas: AbertaDaLoja[]; pagantes: string[] }, hoje: string,
+): boolean {
+  if (usuario.papel === 'admin_geral') return false
+  const bloqueadas = lojasBloqueadas(grupo.abertas, hoje)
+  if (usuario.papel === 'admin_socio') return bloqueadas.size > 0 && grupo.pagantes.every(id => bloqueadas.has(id))
+  return usuario.lojaId !== null && bloqueadas.has(usuario.lojaId)
+}
+
+/** A faixa do topo é de quem paga e não é admin_rede (que paga pela /mensalidade, quando cai nela): decide `papelReal`, não o efetivo. */
+export function veFaixaDaMensalidade(usuario: { papel: string; papelReal: string }): boolean {
+  return podePagarMensalidade(usuario.papel) && usuario.papelReal !== 'admin_rede'
+}
+
 /**
  * Única resposta do "Pagar" quando a mensalidade não está na lista do usuário: outra Conta, id
  * inexistente e já paga não se distinguem (#773).

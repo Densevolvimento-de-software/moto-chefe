@@ -1,6 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { vencimento, cobrancasDevidas, valorBase, acrescimoAtraso, bloqueiaEm, competencia, estaBloqueado, podePagarMensalidade, valorAtualizado, adesaoACobrar, ehRegimeNovo, basePrimeiraMensalidade, taxaDaPrimeiraMensalidade } from './regras'
+import { vencimento, cobrancasDevidas, valorBase, acrescimoAtraso, bloqueiaEm, competencia, estaBloqueado, podePagarMensalidade, valorAtualizado, adesaoACobrar, ehRegimeNovo, basePrimeiraMensalidade, taxaDaPrimeiraMensalidade, deveCairNaTela, lojasBloqueadas, veFaixaDaMensalidade, type AbertaDaLoja } from './regras'
+import { usuarioDaRede } from '@/lib/grupos-liberados'
+import { usuarioComCargo } from '@/lib/usuario-com-cargo'
 
 // 15/03/2027 às 10h em Brasília.
 const ACESSO = new Date('2027-03-15T13:00:00Z')
@@ -146,4 +148,109 @@ test('adesão já gravada decide, mesmo que a taxa da ficha tenha sido zerada de
   const comum = { regimeNovo: true, cobraAdesao: false, primeiroAcesso: PRIMEIRO_ACESSO }
   assert.equal(basePrimeiraMensalidade({ ...comum, adesao: { status: 'paga', pagoEm: PAGO_EM } }), PAGO_EM)
   assert.equal(basePrimeiraMensalidade({ ...comum, adesao: { status: 'aberta', pagoEm: null } }), null)
+})
+
+// ─── Quem cai na /mensalidade (#704): a regra única de layout, /mensalidade e acesso liberado ─────────────────────────────────────────
+// Hoje é 14/12/2026: a mensalidade vencida em 08/12 bloqueia desde hoje (6º dia); a de 09/12 só amanhã (5º dia).
+const HOJE = '2026-12-14'
+const A = 'loja-a'
+const B = 'loja-b'
+const CD = 'cd'
+const mensalidade = (lojaId: string, vencimento: string): AbertaDaLoja => ({ lojaId, tipo: 'mensalidade', vencimento })
+const adesao = (lojaId: string): AbertaDaLoja => ({ lojaId, tipo: 'adesao', vencimento: HOJE })
+const BLOQUEADA = '2026-12-08'
+const NO_5O_DIA = '2026-12-09'
+const cai = (u: { papel: string; lojaId: string | null }, abertas: AbertaDaLoja[], pagantes: string[]) => deveCairNaTela(u, { abertas, pagantes }, HOJE)
+const SOCIO = { papel: 'admin_socio', lojaId: null }
+const LOTADOS = ['aux_adm', 'vendedor', 'mecanico', 'motorista', 'cargo']
+
+test('lojas bloqueadas: a mensalidade no 6º dia e a adesão aberta na hora, uma conta por loja', () => {
+  assert.deepEqual([...lojasBloqueadas([mensalidade(A, NO_5O_DIA), mensalidade(B, BLOQUEADA)], HOJE)], [B])
+  assert.deepEqual([...lojasBloqueadas([adesao(A)], HOJE)], [A])
+  // A loja com uma cobrança bloqueada está bloqueada, ainda que outra dela esteja no prazo.
+  assert.deepEqual([...lojasBloqueadas([mensalidade(A, NO_5O_DIA), mensalidade(A, BLOQUEADA)], HOJE)], [A])
+  assert.deepEqual([...lojasBloqueadas([], HOJE)], [])
+})
+
+test('admin_geral nunca cai, nem com todas as lojas bloqueadas', () => {
+  assert.equal(cai({ papel: 'admin_geral', lojaId: A }, [mensalidade(A, BLOQUEADA), adesao(B)], [A, B]), false)
+})
+
+test('sócio: cai quando há loja bloqueada e nenhuma loja que paga está em dia; com uma em dia, não cai', () => {
+  assert.equal(cai(SOCIO, [], [A, B]), false, 'sem cobrança em aberto')
+  assert.equal(cai(SOCIO, [], []), false, 'sem cobrança em aberto nem loja que pague')
+  assert.equal(cai(SOCIO, [mensalidade(B, NO_5O_DIA)], [A, B]), false, 'B no 5º dia ainda não bloqueia')
+  assert.equal(cai(SOCIO, [mensalidade(B, BLOQUEADA)], [A, B]), false, 'B bloqueada, A em dia')
+  assert.equal(cai(SOCIO, [mensalidade(B, BLOQUEADA), mensalidade(A, NO_5O_DIA)], [A, B]), false, 'A atrasada, mas no 5º dia, conta como em dia')
+  assert.equal(cai(SOCIO, [mensalidade(B, BLOQUEADA), mensalidade(A, BLOQUEADA)], [A, B]), true, 'as duas bloqueadas')
+})
+
+test('grupo de uma loja (guarda): o sócio cai no 6º dia e não no 5º, e a adesão aberta bloqueia na hora', () => {
+  assert.equal(cai(SOCIO, [mensalidade(A, NO_5O_DIA)], [A]), false)
+  assert.equal(cai(SOCIO, [mensalidade(A, BLOQUEADA)], [A]), true)
+  assert.equal(cai(SOCIO, [adesao(A)], [A]), true)
+})
+
+test('sócio cai quando a única loja que paga está bloqueada, ainda que o grupo tenha outra loja sem ficha ou o CD', () => {
+  // `pagantes` só traz as lojas com ficha ligada, ativas e com valor mensal: a outra loja, sem ficha, não conta como em dia.
+  assert.equal(cai(SOCIO, [mensalidade(B, BLOQUEADA)], [B]), true)
+})
+
+test('loja desativada com cobrança vencida: sem outra loja que paga em dia o sócio cai; com outra em dia, não', () => {
+  assert.equal(cai(SOCIO, [mensalidade(B, BLOQUEADA)], []), true)
+  assert.equal(cai(SOCIO, [mensalidade(B, BLOQUEADA)], [A]), false)
+})
+
+test('adesão aberta da loja nova: o sócio segue se outra loja está em dia; com uma loja só, cai', () => {
+  assert.equal(cai(SOCIO, [adesao(B)], [A, B]), false)
+  assert.equal(cai(SOCIO, [adesao(B)], [B]), true)
+})
+
+test('o sócio responde pelo grupo e não pela loja que tem no cadastro, ainda que seja a bloqueada', () => {
+  assert.equal(cai({ papel: 'admin_socio', lojaId: B }, [mensalidade(B, BLOQUEADA)], [A, B]), false)
+  assert.equal(cai({ papel: 'admin_socio', lojaId: A }, [mensalidade(B, BLOQUEADA), mensalidade(A, BLOQUEADA)], [A, B]), true)
+})
+
+test('quem não é sócio cai quando a própria loja está bloqueada, no 6º dia e não no 5º', () => {
+  for (const papel of LOTADOS) {
+    assert.equal(cai({ papel, lojaId: B }, [mensalidade(B, NO_5O_DIA)], [A, B]), false, `${papel} no 5º dia`)
+    assert.equal(cai({ papel, lojaId: B }, [mensalidade(B, BLOQUEADA)], [A, B]), true, `${papel} no 6º dia`)
+    assert.equal(cai({ papel, lojaId: B }, [adesao(B)], [A, B]), true, `${papel} com a adesão aberta`)
+  }
+})
+
+test('lotado em loja em dia, no CD ou em loja sem cobrança não cai, mesmo com a outra loja do grupo bloqueada', () => {
+  const abertas = [mensalidade(B, BLOQUEADA)]
+  for (const papel of LOTADOS) {
+    assert.equal(cai({ papel, lojaId: A }, abertas, [A, B]), false, `${papel} na loja em dia`)
+    assert.equal(cai({ papel, lojaId: CD }, abertas, [A, B]), false, `${papel} no CD`)
+    assert.equal(cai({ papel, lojaId: 'loja-sem-ficha' }, abertas, [B]), false, `${papel} em loja sem cobrança`)
+  }
+  assert.equal(cai({ papel: 'aux_adm', lojaId: null }, abertas, [B]), false, 'sem loja no cadastro')
+})
+
+test('o papel efetivo decide: admin_rede (na própria Conta ou na persona) e cargo de base sócio caem pela regra do sócio', () => {
+  const base = { lojaId: B, contaId: 'conta-a', gruposAcesso: [], gruposAprovacao: [] }
+  const efetivos = {
+    'admin_rede na própria Conta': usuarioDaRede({ ...base, papel: 'admin_rede' }, [], null),
+    'admin_rede na persona do grupo liberado': usuarioDaRede({ ...base, papel: 'admin_rede' }, [{ grupoId: 'g-liberado', contaId: 'conta-b' }], 'g-liberado'),
+    'cargo de base sócio': usuarioComCargo(usuarioDaRede({ ...base, papel: 'cargo' }, [], null), { nome: 'Gerente', papelBase: 'admin_socio' }),
+  }
+  for (const [quem, u] of Object.entries(efetivos)) {
+    assert.equal(cai(u, [mensalidade(B, BLOQUEADA)], [A, B]), false, `${quem}: com A em dia, não cai`)
+    assert.equal(cai(u, [mensalidade(B, BLOQUEADA), mensalidade(A, BLOQUEADA)], [A, B]), true, `${quem}: com as duas bloqueadas, cai`)
+  }
+  // O cargo de base de loja (vendedor) segue a loja dele.
+  const vendedor = usuarioComCargo(usuarioDaRede({ ...base, papel: 'cargo' }, [], null), { nome: 'Vendedor sênior', papelBase: 'vendedor' })
+  assert.equal(cai(vendedor, [mensalidade(B, BLOQUEADA)], [A, B]), true)
+  assert.equal(cai({ ...vendedor, lojaId: A }, [mensalidade(B, BLOQUEADA)], [A, B]), false)
+})
+
+test('a faixa do topo é de quem paga e não é admin_rede, na própria Conta ou na persona', () => {
+  const base = { lojaId: null, contaId: 'conta-a', gruposAcesso: [], gruposAprovacao: [] }
+  assert.equal(veFaixaDaMensalidade(usuarioDaRede({ ...base, papel: 'admin_socio' }, [], null)), true)
+  assert.equal(veFaixaDaMensalidade(usuarioDaRede({ ...base, papel: 'admin_rede' }, [], null)), false)
+  assert.equal(veFaixaDaMensalidade(usuarioDaRede({ ...base, papel: 'admin_rede' }, [{ grupoId: 'g-liberado', contaId: 'conta-b' }], 'g-liberado')), false)
+  assert.equal(veFaixaDaMensalidade(usuarioComCargo(usuarioDaRede({ ...base, papel: 'cargo' }, [], null), { nome: 'Gerente', papelBase: 'admin_socio' })), true)
+  for (const papel of LOTADOS) assert.equal(veFaixaDaMensalidade(usuarioDaRede({ ...base, papel }, [], null)), false, papel)
 })
