@@ -7,3 +7,9 @@ import { sql } from 'drizzle-orm'
 export const versaoAssinadaDaAdesao = sql`(
   select max(c.versao_cobranca) from contratos_adesao c where c.adesao_id = a.id and c.status = 'assinado'
 )`
+
+/**
+ * A loja `l` (lojas) paga mensalidade: é loja, não CD, e está ativa (loja desativada não gera cobrança nova). Com a ficha
+ * ligada a ela (`a.loja_id = l.id`), é o que faz uma loja cobrar (#704). Trecho único para o cron e o 1º acesso.
+ */
+export const lojaQuePaga = sql`(l.tipo = 'loja' and l.ativa)`

@@ -1,7 +1,7 @@
 // Teste de banco: Postgres descartável. Cobrança da adesão no 1º acesso (#803): só o grupo com
 // contrato assinado na versão 2 ganha a cobrança, uma só, no valor da taxa da ficha; ela bloqueia
-// o grupo na hora e a baixa libera. Regime antigo, taxa zero/vazia e grupo isento não cobram. Com duas lojas
-// pagantes (#704, 0256) a adesão não nasce, mas a data do 1º acesso fica.
+// o grupo na hora e a baixa libera. Regime antigo, taxa zero/vazia e grupo isento não cobram. A adesão é da loja
+// que a ficha cobra (#704): ficha sem loja não cria adesão, e a adesão que falha não desfaz a data do 1º acesso.
 // Fronteira mockada: cookie do grupo ativo (next/headers), sessão, Mercado Pago e e-mail; o resto é banco.
 import { after, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -44,14 +44,14 @@ const ACESSO = new Date('2026-11-10T01:00:00Z')
 
 let cnpjSeq = 0
 async function grupoComAdesao(
-  nome: string, o: { versao?: 1 | 2; status?: string; taxa?: string | null; isento?: boolean; taxaConfig?: string; contaId?: string } = {},
+  nome: string, o: { versao?: 1 | 2; status?: string; taxa?: string | null; isento?: boolean; taxaConfig?: string; contaId?: string; semLoja?: boolean } = {},
 ): Promise<Base> {
   const cnpj = `0000000080${String(++cnpjSeq).padStart(4, '0')}`
   const g = o.contaId
     ? { prefixo: P, nome, contaId: o.contaId, ...(await semearGrupo(db, o.contaId, { prefixo: P, nome, cnpj })) }
     : await semearContaBase(db, { prefixo: P, nome, cnpj })
   const [a] = await linhas(sql`insert into adesoes_mova (loja, responsavel, celular, cnpj_arquivo_path, store_login, usuarios, grupo_id, loja_id, taxa_implantacao, valor_mensal, email)
-    values (${g.nome}, 'Resp', '35999999999', 'x', 'login', '[]'::jsonb, ${g.grupoId}, ${g.lojaId}, ${o.taxa === undefined ? '399.00' : o.taxa}, 499, 'resp@teste.invalid') returning id`)
+    values (${g.nome}, 'Resp', '35999999999', 'x', 'login', '[]'::jsonb, ${g.grupoId}, ${o.semLoja ? null : g.lojaId}, ${o.taxa === undefined ? '399.00' : o.taxa}, 499, 'resp@teste.invalid') returning id`)
   if (o.versao) {
     await db.execute(sql`insert into contratos_adesao (adesao_id, token, status, html_snapshot, snapshot_hash, email_destino, expira_em, versao_cobranca)
       values (${a.id}, ${`${P}-${nome}-${randomUUID()}`}, ${o.status ?? 'assinado'}, '<p>c</p>', 'h', 'resp@teste.invalid', now() + interval '7 days', ${o.versao})`)
@@ -97,17 +97,45 @@ test('acessos repetidos e simultâneos: uma adesão só, e a data do 1º acesso 
   assert.equal((await primeiroAcessoDo(g.grupoId))?.toISOString(), ACESSO.toISOString())
 })
 
-test('regime novo com duas lojas pagantes: o 1º acesso grava a data e não cria a adesão; com uma loja, grava os dois', async () => {
+const lojaDasAdesoes = async (grupoId: string) => (await linhas(sql`select loja_id from mensalidades where grupo_id = ${grupoId} and tipo = 'adesao'`)).map(l => l.loja_id as string)
+
+test('grupo de duas lojas, com a ficha ligada a uma: o 1º acesso grava a data e a adesão dessa loja, e só dela', async () => {
   const duas = await grupoComAdesao('DuasLojas', { versao: 2 })
   await semearLoja(db, duas.grupoId, nomeDeTeste(P, 'DuasLojas', 'Segunda'))
-  assert.deepEqual(await registrarPrimeiroAcesso(duas.grupoId, ACESSO), { adesaoId: null })
+  const { adesaoId } = await registrarPrimeiroAcesso(duas.grupoId, ACESSO)
+  assert.equal(adesaoId, (await adesoesDo(duas.grupoId))[0].id)
+  assert.deepEqual(await lojaDasAdesoes(duas.grupoId), [duas.lojaId])
   assert.equal((await primeiroAcessoDo(duas.grupoId))?.toISOString(), ACESSO.toISOString())
-  assert.deepEqual(await adesoesDo(duas.grupoId), [])
+})
 
+test('ficha ainda não ligada a uma loja: o 1º acesso grava a data e não cria adesão', async () => {
+  const g = await grupoComAdesao('SemLoja', { versao: 2, semLoja: true })
+  assert.deepEqual(await registrarPrimeiroAcesso(g.grupoId, ACESSO), { adesaoId: null })
+  assert.deepEqual(await adesoesDo(g.grupoId), [])
+  assert.equal((await primeiroAcessoDo(g.grupoId))?.toISOString(), ACESSO.toISOString())
+})
+
+test('a adesão que o banco recusa não desfaz a data do 1º acesso: o erro vai para o log e a adesão fica para o cron', async () => {
+  // A unique por grupo (até a 0257) barra a adesão da 2ª loja do grupo quando a de outra loja já existe.
+  const g = await grupoComAdesao('Barrada', { versao: 2 })
+  const outra = await semearLoja(db, g.grupoId, nomeDeTeste(P, 'Barrada', 'Outra'))
+  await db.execute(sql`insert into mensalidades (grupo_id, loja_id, tipo, competencia, valor, vencimento) values (${g.grupoId}, ${outra}, 'adesao', null, 399, '2026-11-09')`)
+  const log = mock.method(console, 'error', () => {})
+  try {
+    assert.deepEqual(await registrarPrimeiroAcesso(g.grupoId, ACESSO), { adesaoId: null })
+  } finally {
+    log.mock.restore()
+  }
+  assert.match(String(log.mock.calls[0]?.arguments[0]), /\[primeiro-acesso\] adesão não criada, fica para o cron/)
+  assert.deepEqual(await lojaDasAdesoes(g.grupoId), [outra], 'só a que já estava lá')
+  assert.equal((await primeiroAcessoDo(g.grupoId))?.toISOString(), ACESSO.toISOString())
+})
+
+test('grupo de uma loja com a ficha ligada: grava a data e a adesão, e o 1º acesso devolve a adesão para o link', async () => {
   const uma = await grupoComAdesao('UmaLoja', { versao: 2 })
   assert.ok((await registrarPrimeiroAcesso(uma.grupoId, ACESSO)).adesaoId)
   assert.equal((await primeiroAcessoDo(uma.grupoId))?.toISOString(), ACESSO.toISOString())
-  assert.equal((await adesoesDo(uma.grupoId)).length, 1)
+  assert.deepEqual(await lojaDasAdesoes(uma.grupoId), [uma.lojaId])
 })
 
 test('falha fora da adesão (a gravação da data) segue subindo', async () => {

@@ -1,7 +1,7 @@
 import { and, eq, isNull } from 'drizzle-orm'
 import { db } from '@/lib/db'
-import { grupos } from '@/lib/db/schema'
-import { criarAdesaoDoGrupo } from '@/lib/mensalidade/adesao'
+import { adesoesMova, grupos, lojas } from '@/lib/db/schema'
+import { criarAdesaoDaLoja } from '@/lib/mensalidade/adesao'
 
 // Marca o 1º acesso do grupo que o usuário está usando (#207). É o grupo ativo, e não
 // o da loja, para contar também o sócio sem loja e quem troca de grupo no seletor.
@@ -28,26 +28,36 @@ export async function registrarSePrimeiroAcesso(
 }
 
 /**
- * Grava a data do 1º acesso e, no regime novo, a cobrança da adesão (#803), na mesma transação. A falha da adesão
- * não desfaz a data: grupo sem uma loja pagante única (#704) nunca consegue a adesão, e sem a data ele ficaria sem
- * adesão e sem mensalidade, calado, porque as duas partem dela. Com a data, a rede do cron (`recuperarAdesoes`, #804)
- * acha o grupo sem adesão, tenta de novo todo dia e põe o erro no resultado. Falha fora da adesão (a gravação da
- * data) sobe. Devolve o id da adesão criada, ou null, para o link do Mercado Pago ser pedido fora daqui.
+ * Grava a data do 1º acesso e, no regime novo, a cobrança da adesão de cada loja do grupo que tem ficha ligada (#803, #704),
+ * na mesma transação. A falha de uma adesão não desfaz a data nem as outras: loja que a unique por grupo ainda barra (a 2ª
+ * loja do grupo, até a 0257) nunca consegue a sua, e sem a data o grupo ficaria sem adesão e sem mensalidade, calado, porque
+ * as duas partem dela. Com a data, a rede do cron (`recuperarAdesoes`, #804) acha a loja sem adesão, tenta de novo todo dia e
+ * põe o erro no resultado. Falha fora da adesão (a gravação da data) sobe. Devolve o id da 1ª adesão criada, ou null, para o
+ * link do Mercado Pago ser pedido fora daqui (a unique por grupo deixa uma só até a 0257: com mais, o layout cobra a 1ª e o
+ * cron ou o "Pagar", as outras).
  */
-export async function registrarPrimeiroAcesso(grupoId: string, agora: Date = new Date()): Promise<{ adesaoId: string | null }> {
-  return db.transaction(async tx => {
+export async function registrarPrimeiroAcesso(
+  grupoId: string, agora: Date = new Date(), exec: Pick<typeof db, 'transaction'> = db,
+): Promise<{ adesaoId: string | null }> {
+  return exec.transaction(async tx => {
     // Acesso simultâneo espera o outro terminar e já não acha a data nula.
     const marcado = await tx.update(grupos).set({ primeiroAcessoEm: agora })
       .where(and(eq(grupos.id, grupoId), isNull(grupos.primeiroAcessoEm)))
       .returning({ id: grupos.id })
     if (marcado.length === 0) return { adesaoId: null }
 
-    // Savepoint: o erro do insert aborta a transação inteira no Postgres; só assim a data vale mesmo quando a adesão falha.
-    try {
-      return { adesaoId: await tx.transaction(sp => criarAdesaoDoGrupo(sp, grupoId, agora)) }
-    } catch (e) {
-      console.error('[primeiro-acesso] adesão não criada, fica para o cron:', e instanceof Error ? e.message : e)
-      return { adesaoId: null }
+    const comFicha = await tx.select({ id: lojas.id }).from(lojas)
+      .innerJoin(adesoesMova, eq(adesoesMova.lojaId, lojas.id)).where(eq(lojas.grupoId, grupoId)).orderBy(lojas.nome)
+    let adesaoId: string | null = null
+    for (const loja of comFicha) {
+      // Savepoint por loja: o erro do insert aborta a transação inteira no Postgres; só assim a data e as outras adesões
+      // valem mesmo quando uma falha.
+      try {
+        adesaoId ??= await tx.transaction(sp => criarAdesaoDaLoja(sp, loja.id, agora))
+      } catch (e) {
+        console.error('[primeiro-acesso] adesão não criada, fica para o cron:', e instanceof Error ? e.message : e)
+      }
     }
+    return { adesaoId }
   })
 }

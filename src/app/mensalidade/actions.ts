@@ -1,4 +1,7 @@
 'use server'
+import { and, eq } from 'drizzle-orm'
+import { db } from '@/lib/db'
+import { lojas } from '@/lib/db/schema'
 import { getUsuarioLogado } from '@/lib/auth'
 import { grupoAtivoDaRequisicao } from '@/lib/grupo'
 import { ehUuid } from '@/lib/uuid'
@@ -42,7 +45,9 @@ export async function linkPagamentoAction(mensalidadeId: string): Promise<{ ok: 
     return r.url ? { ok: true, url: r.url } : { ok: false, erro: LINK_INDISPONIVEL }
   }
   try {
-    return { ok: true, url: (await gerarLink(m.m, m.grupoNome, u.email, hoje)).url }
+    // O título do link leva o nome da loja da cobrança, lida no grupo dela (o mesmo que a lista da tela já escopou).
+    const [loja] = await db.select({ nome: lojas.nome }).from(lojas).where(and(eq(lojas.id, m.m.lojaId), eq(lojas.grupoId, m.m.grupoId)))
+    return { ok: true, url: (await gerarLink(m.m, loja.nome, u.email, hoje)).url }
   } catch {
     return { ok: false, erro: LINK_INDISPONIVEL }
   }
