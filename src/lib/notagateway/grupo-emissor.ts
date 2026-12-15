@@ -44,7 +44,7 @@ function grupoEmissorDaLinha(r: LinhaDoEmissor): GrupoEmissor | null {
 export const grupoDeEntradaQueVale = (entrada: { id: AnyColumn; contaId: AnyColumn }, daLoja: { contaId: AnyColumn }) =>
   and(eq(entrada.id, motos.grupoEntradaId), eq(entrada.contaId, daLoja.contaId), eq(contas.transferenciaEntreGrupos, true))
 
-/** O CNPJ de entrada da moto só vale se é do grupo de entrada ou do grupo da loja: nunca de outra Conta (R-f). */
+/** O CNPJ de entrada da moto só vale se é do grupo de entrada ou do grupo da loja: nunca de outra Conta (R-f), se `entrada` foi juntada por `grupoDeEntradaQueVale`. `motos` sem alias. */
 export const cnpjDeEntradaQueVale = (cnpj: { id: AnyColumn; grupoId: AnyColumn }, entrada: { id: AnyColumn }, daLoja: { id: AnyColumn }) =>
   and(eq(cnpj.id, motos.cnpjEntradaId), or(eq(cnpj.grupoId, entrada.id), eq(cnpj.grupoId, daLoja.id)))
 

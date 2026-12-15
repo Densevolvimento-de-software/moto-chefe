@@ -37,7 +37,7 @@ async function emTransacaoDesfeita(fn: (tx: Tx) => Promise<void>) {
 
 const SEMENTE = { prefixo: 'GV628' }
 
-/** O executor cujas consultas anotam as linhas que devolveram ao servidor: prova o que a consulta traz, e não só o que a função devolve. */
+/** O executor cujas consultas anotam as linhas que devolveram ao servidor: prova o que a consulta traz, e não só o que a função devolve. Não vê leitura feita pelo `db` global. */
 function comLeituraRegistrada(tx: Tx) {
   const lidas: unknown[][] = []
   const envolver = (alvo: object): object => new Proxy(alvo, {
