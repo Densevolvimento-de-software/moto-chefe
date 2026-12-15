@@ -437,11 +437,24 @@ test('Novo Grupo tem 3 blocos (Grupo, CNPJ da empresa, Primeira loja) e o botão
   assert.equal(document.getElementById('grupo-cnpj')?.outerHTML, undefined, 'o CNPJ do Novo Grupo é o do bloco da empresa, não o campo do Editar')
 })
 
+// Leitor de tela: o "Nome" do grupo e o da loja têm o mesmo nome acessível no mesmo diálogo; o bloco (role="group" com o título por nome) diz de quem é cada um.
+const blocoDe = (id: string) => {
+  const bloco = document.getElementById(id)?.closest('[role="group"]')
+  return document.getElementById(bloco?.getAttribute('aria-labelledby') ?? '')?.textContent
+}
+
+test('Novo Grupo: cada bloco é um grupo com o título por nome, e o "Nome" do grupo e o da loja ficam em blocos diferentes', async () => {
+  await montar({ modo: 'criar', contas: [] })
+  const campos = ['grupo-nome', 'grupo-sigla', 'grupo-conta', 'ativo', 'grupo-cnpj-cnpj', 'grupo-cnpj-emailContador', 'grupo-loja-nome', 'grupo-loja-cep']
+  assert.deepEqual(campos.map(blocoDe), ['Grupo', 'Grupo', 'Grupo', 'Grupo', 'CNPJ da empresa', 'CNPJ da empresa', 'Primeira loja', 'Primeira loja'])
+})
+
 test('Editar segue com o CNPJ e os dados para contrato no bloco do grupo, sem os blocos do Novo Grupo', async () => {
   await montar({ modo: 'editar', inicial: GRUPO })
   assert.equal((document.getElementById('grupo-cnpj') as HTMLInputElement).value, GRUPO.cnpj)
   assert.match(textoDaTela(), /Dados para contrato/)
   assert.deepEqual(titulosDosBlocos(), [])
+  assert.deepEqual(['grupo-nome', 'grupo-cnpj'].map(id => document.getElementById(id)?.closest('[role="group"]')?.tagName), [undefined, undefined], 'o Editar não tem bloco com nome')
   assert.equal(document.getElementById('grupo-loja-nome')?.outerHTML, undefined)
   assert.ok(botao('Salvar'))
 })

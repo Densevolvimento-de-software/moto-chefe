@@ -189,8 +189,9 @@ export function GrupoDialog({ modo, inicial, contas = [], open, onOpenChange }: 
         </DialogHeader>
 
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6">
-          <div className="grid gap-x-4 gap-y-3 sm:grid-cols-2">
-            {modo === 'criar' && <p className={`${TITULO_DO_BLOCO} sm:col-span-2`}>Grupo</p>}
+          {/* Novo Grupo: cada bloco é um grupo com o título por nome; sem isso, o leitor de tela anuncia o "Nome" do grupo e o da loja sem dizer de quem é cada um. */}
+          <div className="grid gap-x-4 gap-y-3 sm:grid-cols-2" role={modo === 'criar' ? 'group' : undefined} aria-labelledby={modo === 'criar' ? 'grupo-bloco-grupo-titulo' : undefined}>
+            {modo === 'criar' && <p id="grupo-bloco-grupo-titulo" className={`${TITULO_DO_BLOCO} sm:col-span-2`}>Grupo</p>}
             <div className="space-y-1.5">
               <Label htmlFor="grupo-nome" className="text-xs">Nome *</Label>
               <Input id="grupo-nome" value={nome} onChange={e => setNome(e.target.value)} placeholder="Ex: BH" className="h-9 text-sm" />
@@ -459,23 +460,22 @@ export function GrupoDialog({ modo, inicial, contas = [], open, onOpenChange }: 
               <input type="checkbox" id="ativo" checked={ativo} onChange={e => setAtivo(e.target.checked)} />
               <Label htmlFor="ativo" className="text-xs">Grupo ativo</Label>
             </div>
-
-            {modo === 'criar' && (
-              <>
-                <div className="space-y-3 border-t pt-3 sm:col-span-2">
-                  <div className="space-y-1">
-                    <p className={TITULO_DO_BLOCO}>CNPJ da empresa</p>
-                    <p className="text-xs text-muted-foreground">O grupo não tem CNPJ próprio: o CNPJ fica na loja. Todo grupo nasce com um CNPJ e a primeira loja.</p>
-                  </div>
-                  <CamposDoCnpj idBase="grupo-cnpj" valores={cnpjNovo} cnpjInvalido={erroDoCnpj} onChange={(campo, valor) => { setErro(null); setCnpjNovo(prev => ({ ...prev, [campo]: valor })) }} />
-                </div>
-                <div className="space-y-3 border-t pt-3 sm:col-span-2">
-                  <p className={TITULO_DO_BLOCO}>Primeira loja</p>
-                  <CamposDaLoja idBase="grupo-loja" valores={loja} onChange={(campo, valor) => setLoja(prev => ({ ...prev, [campo]: valor }))} />
-                </div>
-              </>
-            )}
           </div>
+          {modo === 'criar' && (
+            <>
+              <div role="group" aria-labelledby="grupo-bloco-cnpj-titulo" className="mt-3 space-y-3 border-t pt-3">
+                <div className="space-y-1">
+                  <p id="grupo-bloco-cnpj-titulo" className={TITULO_DO_BLOCO}>CNPJ da empresa</p>
+                  <p className="text-xs text-muted-foreground">O grupo não tem CNPJ próprio: o CNPJ fica na loja. Todo grupo nasce com um CNPJ e a primeira loja.</p>
+                </div>
+                <CamposDoCnpj idBase="grupo-cnpj" valores={cnpjNovo} cnpjInvalido={erroDoCnpj} onChange={(campo, valor) => { setErro(null); setCnpjNovo(prev => ({ ...prev, [campo]: valor })) }} />
+              </div>
+              <div role="group" aria-labelledby="grupo-bloco-loja-titulo" className="mt-3 space-y-3 border-t pt-3">
+                <p id="grupo-bloco-loja-titulo" className={TITULO_DO_BLOCO}>Primeira loja</p>
+                <CamposDaLoja idBase="grupo-loja" valores={loja} onChange={(campo, valor) => setLoja(prev => ({ ...prev, [campo]: valor }))} />
+              </div>
+            </>
+          )}
         </div>
 
         {erro && !erroDoMp && (
