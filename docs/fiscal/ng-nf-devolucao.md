@@ -2,7 +2,7 @@
 
 Resumo escrito à mão: o que a doc oficial diz (com página e trecho), o que ela não diz e onde isso vive no MOVA. Cite sempre a página oficial, não este arquivo.
 
-## Fontes lidas em 10/12/2026
+## Fontes lidas de 10/12 a 15/12/2026
 
 - Nota Gateway, [Emitir Nota Fiscal (NF-e)](https://docs.notagateway.com.br/v2/reference/emitir-nota-fiscal-nfe) (`updatedAt` 2026-11-26T22:18:05Z; lida na versão `.md` da mesma página).
 - Nota Gateway, [NF-e Produto - Exemplos de JSON](https://docs.notagateway.com.br/v2/docs/exemplos-de-emiss%C3%A3o-de-nf-e-produto-ou-conjugada) (`updatedAt` 2026-11-26T22:17:27Z), exemplo #3 "NF-e de Devolução" e exemplo #9.
@@ -14,7 +14,7 @@ Resumo escrito à mão: o que a doc oficial diz (com página e trecho), o que el
 - Nota Gateway, [Consultar Nota Fiscal (NFC-e)](https://docs.notagateway.com.br/v2/reference/consultar-nota-fiscal-nfce) (`updatedAt` 2026-11-26T22:17:51Z): o schema da resposta descreve `pedido.pagamento.tipo`.
 - XML autorizado de uma NF de devolução emitida em **produção** em 10/12/2026 direto na NG (fora do MOVA) por uma loja da rede (`cStat` 100, `tpAmb` 1). O XML fica fora do repo (tem dados do cliente); abaixo, só as tags que importam.
 - SEFAZ, MOC 7.0 Anexo I (leiaute e regras de validação), [PDF na Confaz](https://www.confaz.fazenda.gov.br/legislacao/arquivo-manuais/moc7-anexo-i-leiaute-e-rv.pdf). Baixado pela URL; o md5 é igual ao da cópia local `moc-7.0-anexo-I-leiaute-regras.pdf` (5d25be4d...), que foi lida com extração de texto. Página = numeração impressa (conferida: Z03 `infCpl` cai na p. 63, a mesma citada em `ng-informacoes-adicionais.md`).
-- Suporte da Nota Gateway, resposta por mensagem ao Luis em 11/12/2026 às duas dúvidas abertas em 10/12 (e-mail e DIFAL). Não é doc oficial: vale até a NG documentar; detalhe em "Respostas do suporte (11/12/2026)".
+- Suporte da Nota Gateway, resposta por mensagem ao Luis em 11/12/2026 às duas dúvidas abertas em 10/12 (e-mail e DIFAL). Não é doc oficial: vale até a NG documentar; detalhe em "Respostas do suporte (11/12 e 15/12/2026)".
 - Suporte da Nota Gateway, segunda resposta por mensagem ao Luis em 15/12/2026: onde ler `enviarEmailCliente` e o valor dele nas nossas empresas.
 
 ## Documentado
@@ -83,7 +83,7 @@ Emitida direto na NG (não pelo MOVA; o JSON enviado não está conosco). O XML 
 - `naoCalcularDifal` e `naoCalcularFCP`: só o suporte citou (11/12/2026).
 - `percentualPartilhaInterestadualDifal` não está na doc (`ng-difal.md`); a devolução passa a mandar 100, como a venda (#706).
 
-## Respostas do suporte (11/12/2026)
+## Respostas do suporte (11/12 e 15/12/2026)
 
 Resposta por mensagem ao Luis. Vale até a NG documentar; se a doc oficial disser outra coisa, ela vence.
 
