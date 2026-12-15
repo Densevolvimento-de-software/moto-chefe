@@ -591,7 +591,8 @@ for (const catalogoPorLoja of [false, true]) {
       const [c] = await contas()
       entrarComo(c, PERSONAS['admin_socio'], { lojaId: c.cdId })
       const nome = novaMarca()
-      assert.deepEqual(await pecas.criarPecaAction(PECA(nome, 3)), { ok: false, erro: FRASE_CD_SO_MOTO })
+      // Desligado, a loja padrão não vale: sem loja no pedido, a recusa é a de sempre, a de escolher a loja.
+      assert.deepEqual(await pecas.criarPecaAction(PECA(nome, 3)), { ok: false, erro: catalogoPorLoja ? FRASE_CD_SO_MOTO : 'Escolha a loja do estoque' })
       assert.equal(await pecasComNome(nome), 0)
     })
 
