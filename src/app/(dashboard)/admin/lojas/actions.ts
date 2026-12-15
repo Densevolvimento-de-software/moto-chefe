@@ -4,7 +4,7 @@ import { lojas, motos, usuarios } from '@/lib/db/schema'
 import { eq, and, ne, count } from 'drizzle-orm'
 import { getUsuarioLogado } from '@/lib/auth'
 import { revalidatePath } from 'next/cache'
-import { geoDaLoja } from '@/lib/frete'
+import { geocodificarSeInformado } from '@/lib/frete'
 import { cifrarSenhaFabrica } from '@/lib/fabrica-senha'
 import { motoNaoArquivada } from '@/lib/queries/showroom'
 import { acao, RecusaUsuario, type ResultadoAction } from '@/lib/resultado-action'
@@ -20,11 +20,6 @@ async function assertAdmin() {
   const u = await getUsuarioLogado()
   if (u.papel !== 'admin_geral') throw new RecusaUsuario('Acesso restrito ao Admin Geral')
   return u
-}
-
-async function geocodificarSeInformado(cep: string | null) {
-  const geo = await geoDaLoja(cep)
-  return { geo, geocodificado: !geo.cep || geo.latitude !== null }
 }
 
 // A tela esconde o que a liberação do grupo não dá (CD, outro CNPJ); o servidor recusa o pedido forjado mesmo assim.
