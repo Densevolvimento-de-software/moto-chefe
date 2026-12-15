@@ -112,6 +112,11 @@ _Evitar_: adm, para se referir a ele
 Quem opera a loja no dia a dia: muda o estado físico das motos e finaliza vendas.
 Quando se diz "adm", quase sempre é o aux_adm.
 
+**Lotado**:
+Quem tem a loja no cadastro de usuário: lotado na Loja Centro, lotado no CD. O bloqueio por falta de
+pagamento pega o lotado na loja atrasada, ainda que ele aja num registro de outra; o lotado no CD ou
+numa loja em dia não cai (ADR-0028).
+
 **Motorista**:
 Funcionário que entra no sistema só para pegar o holerite.
 
@@ -362,9 +367,10 @@ moto e retirada de sócio não contam). Despesas e caixa são do grupo, abertos 
 
 **Mensalidade**:
 Cobrança mensal que o MOVA faz por loja contratada (o CD não paga), paga por PIX ou boleto num
-link do Mercado Pago. Sem pagamento, a loja é bloqueada no 6º dia após o vencimento, e as outras
-lojas do grupo seguem (ADR-0028, a construir; hoje cobrança e bloqueio são do grupo, e cada grupo
-que paga tem uma loja só).
+link do Mercado Pago. Sem pagamento, a loja é bloqueada no 6º dia após o vencimento (a adesão em
+aberto bloqueia na hora): quem é lotado nela cai na tela da mensalidade, e as outras lojas do grupo
+seguem (ADR-0028). O sócio só cai quando há loja bloqueada e nenhuma loja que paga está em dia; no
+grupo de uma loja só, cai como o grupo caía antes.
 _Evitar_: assinatura (é a assinatura eletrônica de documento), conta a pagar (é despesa do grupo)
 
 **Conta a pagar**:

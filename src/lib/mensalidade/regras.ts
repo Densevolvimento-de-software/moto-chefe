@@ -66,7 +66,7 @@ export function acrescimoAtraso(valor: number, venc: string, hoje: string): numb
   return Math.round((valor * MULTA_ATRASO + juros) * 100) / 100
 }
 
-/** Data a partir da qual o grupo fica bloqueado sem pagamento (contrato 4.5). */
+/** Data a partir da qual a loja da cobrança fica bloqueada sem pagamento (contrato 4.5). */
 export function bloqueiaEm(venc: string): string {
   return somarDias(venc, DIAS_ATE_BLOQUEIO + 1)
 }
@@ -75,8 +75,9 @@ export function bloqueiaEm(venc: string): string {
 export type TipoCobranca = 'mensalidade' | 'adesao'
 
 /**
- * Grupo bloqueado: a adesão em aberto bloqueia na hora, porque libera o sistema (contrato 3.4,
- * versão 2); a mensalidade, só depois da data de bloqueio.
+ * Alguma das cobranças em aberto bloqueia: a adesão bloqueia na hora, porque libera o sistema (contrato 3.4,
+ * versão 2); a mensalidade, só depois da data de bloqueio. Quem chama passa as cobranças de uma loja (`lojasBloqueadas`)
+ * ou, no Admin > Mensalidades, as do grupo.
  */
 export function estaBloqueado(abertas: { tipo: TipoCobranca; vencimento: string }[], hoje: string): boolean {
   return abertas.some(c => c.tipo === 'adesao' || hoje >= bloqueiaEm(c.vencimento))
@@ -85,6 +86,35 @@ export function estaBloqueado(abertas: { tipo: TipoCobranca; vencimento: string 
 /** Quem vê valor e link e paga (decisão de 17/10/2026, Q5 da #166). Os demais só veem o aviso. */
 export function podePagarMensalidade(papel: string): boolean {
   return papel === 'admin_socio' || papel === 'admin_geral'
+}
+
+/** Cobrança em aberto de uma loja: o que a regra de quem cai na /mensalidade lê (a linha de `mensalidades` serve). */
+export type AbertaDaLoja = { lojaId: string; tipo: TipoCobranca; vencimento: string }
+
+/** Lojas bloqueadas hoje: `estaBloqueado` das cobranças em aberto de cada uma. */
+export function lojasBloqueadas(abertas: AbertaDaLoja[], hoje: string): Set<string> {
+  return new Set([...Map.groupBy(abertas, c => c.lojaId)].filter(([, daLoja]) => estaBloqueado(daLoja, hoje)).map(([lojaId]) => lojaId))
+}
+
+/**
+ * Quem cai na /mensalidade (#704, ADR-0028), a única regra de layout, /mensalidade e acesso liberado. `usuario.papel` é o efetivo
+ * (admin_rede, persona e cargo de base sócio chegam como `admin_socio`). `pagantes` são as lojas do grupo que pagam: ativas, com a
+ * ficha ligada e o valor mensal. O `admin_geral` nunca cai. O sócio cai quando há loja bloqueada e nenhuma loja que paga está em
+ * dia, o que mantém o grupo de uma loja como era. Os demais caem quando a própria loja está bloqueada; quem é do CD ou de loja em
+ * dia não cai, mesmo agindo num registro da loja atrasada.
+ */
+export function deveCairNaTela(
+  usuario: { papel: string; lojaId: string | null }, grupo: { abertas: AbertaDaLoja[]; pagantes: string[] }, hoje: string,
+): boolean {
+  if (usuario.papel === 'admin_geral') return false
+  const bloqueadas = lojasBloqueadas(grupo.abertas, hoje)
+  if (usuario.papel === 'admin_socio') return bloqueadas.size > 0 && grupo.pagantes.every(id => bloqueadas.has(id))
+  return usuario.lojaId !== null && bloqueadas.has(usuario.lojaId)
+}
+
+/** A faixa do topo é de quem paga e não é admin_rede (que paga pela /mensalidade, quando cai nela): decide `papelReal`, não o efetivo. */
+export function veFaixaDaMensalidade(usuario: { papel: string; papelReal: string }): boolean {
+  return podePagarMensalidade(usuario.papel) && usuario.papelReal !== 'admin_rede'
 }
 
 /**

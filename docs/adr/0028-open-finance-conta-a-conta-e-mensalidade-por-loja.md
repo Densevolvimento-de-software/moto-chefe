@@ -145,6 +145,35 @@ mensalidade é uma cobrança por grupo e competência (`src/lib/mensalidade/gera
 - Depois de a chave sair: contração (ids liberados no PIX do grupo, linha por banco de Despesas e
   custo do PIX do grupo), e o ADR-0023 passa a "Substituída por 0028".
 
+## Situação em 2026-12-15
+
+- Mensalidade e bloqueio por loja (#704), no código: a cobrança por loja (migração 0256; geração,
+  adesão, 1º acesso, link do Mercado Pago e e-mails) e o bloqueio por loja. A regra de quem cai na
+  tela é uma função só (`deveCairNaTela`, `src/lib/mensalidade/regras.ts`), usada pelo layout, pela
+  `/mensalidade` e pelo acesso liberado do `admin_rede`; a faixa do topo mostra uma linha por loja
+  com cobrança em aberto (também a que ainda vai vencer), cada uma com o link para pagar.
+- Por fazer no #704: Admin > Mensalidades e Admin > Adesões por loja (inclusive ligar a ficha à
+  loja, que grava `loja_ligada_em`) e a migração 0257, que tira as uniques por grupo. Até ela, o
+  grupo tem uma ficha só, ou seja, uma loja que paga.
+- Venda, OS e caixa não recusam a loja bloqueada: a decisão do #704 é só a tela.
+
+## Adendo de 2026-12-14: quando o sócio cai, a faixa e o acesso liberado (#704)
+
+Decidido com o Luis ao detalhar o bloqueio por loja:
+
+- **D1:** o sócio e o `admin_rede` caem na tela da mensalidade quando há loja bloqueada e nenhuma
+  loja que paga está em dia. Loja que paga é ativa, com a ficha de adesão ligada a ela e o valor
+  mensal: a loja sem ficha não conta como em dia, e a desativada com cobrança vencida conta como
+  bloqueada (desativar a loja não libera o sócio). No grupo de uma loja só, que é todo grupo que
+  paga hoje, o resultado é o de antes: cai no 6º dia, e a adesão aberta bloqueia na hora. Quem não
+  é sócio cai quando a própria loja está bloqueada; o lotado no CD ou numa loja em dia não cai. O
+  `admin_geral` nunca cai.
+- **D3:** a 1ª cobrança de uma loja ligada depois do 1º acesso do grupo conta da data em que a
+  ficha foi ligada a ela (`loja_ligada_em`), sem cobrança retroativa.
+- **D4:** o `admin_rede` não vê a faixa do topo (decide o papel gravado, `papelReal`) e paga pela
+  tela da mensalidade quando cai nela. O acesso liberado a um grupo de outra Rede cai só quando o
+  sócio cairia nele, contando só a mensalidade: a adesão aberta não derruba, como antes.
+
 ## Quando revisar
 
 - O mcp.ai trocar o id da conta ao reconectar o banco ou em outra URL: as respostas se guardam pelo

@@ -43,6 +43,8 @@ const linhas = async (q: ReturnType<typeof sql>) => ((await db.execute(q)) as un
 
 // 09/11/2026 às 22h em Brasília: já é dia 10 no UTC.
 const ACESSO = new Date('2026-11-10T01:00:00Z')
+// Quem cai na /mensalidade por um grupo de uma loja só (a regra do sócio, `deveCairNaTela`): é o que estes testes leem de `bloqueado`.
+const SOCIO = { papel: 'admin_socio', papelReal: 'admin_socio', lojaId: null }
 
 let cnpjSeq = 0
 async function grupoComAdesao(
@@ -186,7 +188,7 @@ test('sem cobrança e sem bloqueio: taxa zero, taxa vazia ou grupo isento', asyn
     const g = await grupoComAdesao(nome, { versao: 2, ...o })
     await registrarPrimeiroAcesso(g.grupoId, ACESSO)
     assert.deepEqual(await adesoesDo(g.grupoId), [], nome)
-    assert.equal((await situacaoMensalidade(g.grupoId, [], ACESSO)).bloqueado, false, nome)
+    assert.equal((await situacaoMensalidade(g.grupoId, [], SOCIO, ACESSO)).bloqueado, false, nome)
     assert.notEqual(await primeiroAcessoDo(g.grupoId), null, nome)
   }
 })
@@ -202,7 +204,7 @@ test('regime antigo: sem contrato, contrato v1 assinado ou v2 só enviado não c
 test('adesão em aberto bloqueia o grupo na hora; o pagamento aprovado libera; notificação repetida não baixa de novo', async () => {
   const g = await grupoComAdesao('Bloqueio', { versao: 2 })
   await registrarPrimeiroAcesso(g.grupoId, ACESSO)
-  assert.equal((await situacaoMensalidade(g.grupoId, [], ACESSO)).bloqueado, true)
+  assert.equal((await situacaoMensalidade(g.grupoId, [], SOCIO, ACESSO)).bloqueado, true)
 
   const { mensalidades } = await import('@/lib/db/schema')
   const { and, eq } = await import('drizzle-orm')
@@ -211,12 +213,12 @@ test('adesão em aberto bloqueia o grupo na hora; o pagamento aprovado libera; n
   assert.equal((await aplicarBaixa({ ...pg, status: 'pending' }, adesao, false)).acao, 'ignorar')
   assert.equal((await aplicarBaixa({ ...pg, transaction_amount: 300 }, adesao, false)).acao, 'erro')
   assert.equal((await aplicarBaixa({ ...pg, live_mode: true }, adesao, false)).acao, 'erro')
-  assert.equal((await situacaoMensalidade(g.grupoId, [], ACESSO)).bloqueado, true)
+  assert.equal((await situacaoMensalidade(g.grupoId, [], SOCIO, ACESSO)).bloqueado, true)
 
   assert.equal((await aplicarBaixa(pg, adesao, false)).acao, 'pagar')
   assert.equal((await aplicarBaixa(pg, adesao, false)).acao, 'ignorar')
   assert.deepEqual((await adesoesDo(g.grupoId)).map(a => a.status), ['paga'])
-  assert.equal((await situacaoMensalidade(g.grupoId, [], ACESSO)).bloqueado, false)
+  assert.equal((await situacaoMensalidade(g.grupoId, [], SOCIO, ACESSO)).bloqueado, false)
 })
 
 test('sócio com dois grupos da mesma Conta: a faixa mostra a adesão em aberto do outro grupo como bloqueado', async () => {
@@ -225,9 +227,9 @@ test('sócio com dois grupos da mesma Conta: a faixa mostra a adesão em aberto 
   const filial = await grupoComAdesao('Filial', { versao: 2, contaId: matriz.contaId })
   await registrarPrimeiroAcesso(matriz.grupoId, ACESSO)
   await registrarPrimeiroAcesso(filial.grupoId, ACESSO)
-  const s = await situacaoMensalidade(matriz.grupoId, [matriz.grupoId, filial.grupoId], ACESSO)
-  assert.deepEqual({ bloqueado: s.bloqueado, aberta: s.aberta, outros: s.outros },
-    { bloqueado: false, aberta: null, outros: [{ nome: `${P} Filial`, bloqueado: true }] })
+  const s = await situacaoMensalidade(matriz.grupoId, [matriz.grupoId, filial.grupoId], SOCIO, ACESSO)
+  assert.deepEqual({ bloqueado: s.bloqueado, lojas: s.lojas, outros: s.outros },
+    { bloqueado: false, lojas: [], outros: [{ nome: `${P} Filial`, bloqueado: true }] })
 })
 
 test('admin_rede na persona do grupo liberado B cria a adesão de B, continua com B e paga; fora da persona não mexe nem acha a adesão', async () => {
@@ -265,7 +267,7 @@ test('admin_rede na persona do grupo liberado B cria a adesão de B, continua co
   // Próxima página: B continua liberado, a persona continua em B e o Pagar acha a adesão.
   assert.deepEqual((await gruposLiberadosVivos(id, ACESSO)).map(l => l.grupoId), [b.grupoId])
   assert.equal((await entrar(b.grupoId)).id, b.grupoId)
-  assert.equal((await situacaoMensalidade(b.grupoId, [], ACESSO)).bloqueado, true)
+  assert.equal((await situacaoMensalidade(b.grupoId, [], SOCIO, ACESSO)).bloqueado, true)
   assert.deepEqual(await linkPagamentoAction(adesao.id), { ok: true, url: `https://mp.teste/${adesao.id}` })
 
   // Fora da persona: a mesma adesão não é achada.

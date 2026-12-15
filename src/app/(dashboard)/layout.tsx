@@ -17,7 +17,7 @@ import { origemDaRequisicao, registrarSemFalhar } from '@/lib/log-acoes'
 import { grupoAtivoDaRequisicao, gruposVisiveisDaRequisicao } from '@/lib/grupo'
 import { situacaoMensalidade, SEM_MENSALIDADE } from '@/lib/mensalidade/bloqueio'
 import { cobrarAdesao } from '@/lib/mensalidade/link'
-import { podePagarMensalidade } from '@/lib/mensalidade/regras'
+import { veFaixaDaMensalidade } from '@/lib/mensalidade/regras'
 import { hojeBrt } from '@/lib/data-venda'
 import { AvisoMensalidade } from '@/components/layout/aviso-mensalidade'
 import { itensDoUsuario } from '@/lib/navegacao-servidor'
@@ -63,7 +63,8 @@ export default async function DashboardLayout({ children }: { children: React.Re
   const grupoAtivo = await withTimeout(grupoAtivoDaRequisicao(usuario), 3000).catch(() => null)
 
   // Antes do bloqueio: no regime novo o 1º acesso cria a adesão, que já bloqueia esta página.
-  // A cobrança depende disto, mas a página não: se falhar, tenta de novo no próximo acesso.
+  // A cobrança depende disto, mas a página não: a adesão que falhar não desfaz a data do 1º acesso, e quem tenta de novo é o
+  // cron (`recuperarAdesoes`); se a falha for a da própria data, o próximo acesso repete.
   if (grupoAtivo) {
     const registro = await withTimeout(registrarSePrimeiroAcesso(usuario.papel, grupoAtivo), 3000)
       .catch(e => { console.error('[primeiro-acesso] falha ao registrar:', e instanceof Error ? e.message : e); return null })
@@ -77,15 +78,15 @@ export default async function DashboardLayout({ children }: { children: React.Re
     }
   }
 
-  // Mensalidade do grupo ativo vencida há mais de 5 dias (contrato 4.5). Fail-open de
+  // Cai na /mensalidade quem a regra de `deveCairNaTela` manda (contrato 4.5, por loja: #704). Fail-open de
   // propósito: bloquear quem paga porque o banco piscou é pior que deixar entrar quem deve.
-  // Quem paga vê também os outros grupos que enxerga, na faixa do topo.
-  const paga = podePagarMensalidade(usuario.papel)
+  // A faixa do topo, com as lojas do grupo ativo e os outros grupos que ele enxerga, é do sócio que não é admin_rede.
+  const faixa = veFaixaDaMensalidade(usuario)
   let mensalidade = SEM_MENSALIDADE
   if (grupoAtivo && usuario.papel !== 'admin_geral') {
     mensalidade = await withTimeout((async () => {
-      const visiveis = paga ? (await gruposVisiveisDaRequisicao(usuario)).map(g => g.id) : []
-      return situacaoMensalidade(grupoAtivo.id, visiveis)
+      const visiveis = faixa ? (await gruposVisiveisDaRequisicao(usuario)).map(g => g.id) : []
+      return situacaoMensalidade(grupoAtivo.id, visiveis, usuario)
     })(), 3000).catch(() => SEM_MENSALIDADE)
     if (mensalidade.bloqueado) redirect('/mensalidade')
   }
@@ -127,7 +128,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
           <MenuMobile itensIds={itensIds} conecta={usuario.conecta} usuario={usuarioMenu} />
           <GroupSelector usuario={usuario} />
           <BotaoTema local="canto" />
-          {paga && grupoAtivo && <AvisoMensalidade situacao={mensalidade} grupoAtivo={grupoAtivo.nome} hoje={hojeBrt()} />}
+          {faixa && grupoAtivo && <AvisoMensalidade situacao={mensalidade} grupoAtivo={grupoAtivo.nome} hoje={hojeBrt()} />}
           <main className="min-w-0 flex-1 p-4 lg:p-6">
             <BotaoVoltar />
             {children}
