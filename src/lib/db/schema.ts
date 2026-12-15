@@ -2206,6 +2206,13 @@ export const adesoesMova = pgTable('adesoes_mova', {
   // Grupo que esta adesão gerou: a mensalidade dele sai daqui (#207). Um grupo,
   // uma adesão (índice único parcial na 0127).
   grupoId: uuid('grupo_id').references(() => grupos.id),
+  // Loja que esta ficha cobra (#704, 0256): uma ficha por loja. A 0256 e o gatilho (quando a ficha troca de grupo) a
+  // preenchem com a loja pagante única do grupo; fora disso fica nula, até o código gravar a loja (PR2 do #704) ou a
+  // 0257 reaplicar o preenchimento. O gatilho confere que a loja é do grupo e não é CD.
+  lojaId: uuid('loja_id').references(() => lojas.id),
+  // Quando a ficha foi ligada à loja: de onde vai contar a 1ª cobrança de uma loja que entra depois do 1º acesso do
+  // grupo (PR2 do #704). Ainda nada a grava, e o gatilho a zera quando a ficha troca de grupo.
+  lojaLigadaEm: timestamp('loja_ligada_em', { withTimezone: true }),
   // Endereço da sede em campos (#292); endereco_sede é a linha montada deles.
   sedeCep: text('sede_cep'),
   sedeLogradouro: text('sede_logradouro'),
@@ -2216,7 +2223,9 @@ export const adesoesMova = pgTable('adesoes_mova', {
   sedeUf: text('sede_uf'),
   certificadoAplicadoEm: timestamp('certificado_aplicado_em', { withTimezone: true }),
   portalAplicadoEm: timestamp('portal_aplicado_em', { withTimezone: true }),
-})
+}, t => [
+  uniqueIndex('adesoes_mova_loja_id_unico').on(t.lojaId).where(sql`loja_id is not null`),
+])
 
 // ─── contratos_adesao ────────────────────────────────────────────────────────
 // Contrato de adesão ao MOVA assinado pelo lojista (#165, migração 0121). Mesma
@@ -2284,6 +2293,9 @@ export const mensalidadeConfig = pgTable('mensalidade_config', {
 export const mensalidades = pgTable('mensalidades', {
   id:              uuid('id').primaryKey().defaultRandom(),
   grupoId:         uuid('grupo_id').notNull().references(() => grupos.id),
+  // Loja que paga a cobrança (#704, 0256). NOT NULL no banco: o gatilho da 0256 preenche a loja única do grupo enquanto
+  // o código não grava a loja. O `.default` só torna o campo opcional no insert do Drizzle (sai com a 0257).
+  lojaId:          uuid('loja_id').notNull().default(sql`null`).references(() => lojas.id),
   // Adesão (#802) reusa a tabela: competência nula só nela, uma por grupo (migração 0179).
   tipo:            text('tipo').$type<TipoCobranca>().notNull().default('mensalidade'),
   competencia:     text('competencia'),
@@ -2302,6 +2314,8 @@ export const mensalidades = pgTable('mensalidades', {
 }, t => [
   unique('mensalidades_grupo_competencia').on(t.grupoId, t.competencia),
   uniqueIndex('mensalidades_uma_adesao_por_grupo').on(t.grupoId).where(sql`tipo = 'adesao'`),
+  unique('mensalidades_loja_competencia').on(t.lojaId, t.competencia),
+  uniqueIndex('mensalidades_uma_adesao_por_loja').on(t.lojaId).where(sql`tipo = 'adesao'`),
 ])
 
 // Log cru das notificações do Mercado Pago: idempotência e diagnóstico.

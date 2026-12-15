@@ -63,11 +63,16 @@ export const semearSegundoCnpj = (tx: Executor, grupoId: string) =>
 /** O `Tx` do drizzle: serve de executor e abre savepoint. */
 export type ExecutorComSavepoint = Executor & { transaction(fn: (sp: Executor) => Promise<unknown>): Promise<unknown> }
 
-// Savepoint: a recusa do banco fica dentro dele e a transação externa segue usável.
-export async function recusado(tx: ExecutorComSavepoint, fn: (sp: Executor) => Promise<unknown>, esperado: { codigo: string; constraint: string }) {
+// Savepoint: a recusa do banco fica dentro dele e a transação externa segue usável. Além do código, confere o que
+// `esperado` citar: a constraint, a coluna (NOT NULL) ou a mensagem (gatilho que levanta com `raise exception`).
+export async function recusado(tx: ExecutorComSavepoint, fn: (sp: Executor) => Promise<unknown>,
+  esperado: { codigo: string; constraint?: string; coluna?: string; mensagem?: string }) {
   await assert.rejects(tx.transaction(fn), (e: unknown) => {
-    const causa = (e as { cause?: { code?: string; constraint?: string } }).cause
-    return causa?.code === esperado.codigo && causa?.constraint === esperado.constraint
+    const causa = (e as { cause?: { code?: string; constraint?: string; column?: string; message?: string } }).cause
+    return causa?.code === esperado.codigo
+      && (esperado.constraint === undefined || causa.constraint === esperado.constraint)
+      && (esperado.coluna === undefined || causa.column === esperado.coluna)
+      && (esperado.mensagem === undefined || causa.message === esperado.mensagem)
   })
 }
 

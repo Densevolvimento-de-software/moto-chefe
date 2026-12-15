@@ -1,12 +1,13 @@
 // Teste de banco: Postgres descartável. Cobrança da adesão no 1º acesso (#803): só o grupo com
 // contrato assinado na versão 2 ganha a cobrança, uma só, no valor da taxa da ficha; ela bloqueia
-// o grupo na hora e a baixa libera. Regime antigo, taxa zero/vazia e grupo isento não cobram.
+// o grupo na hora e a baixa libera. Regime antigo, taxa zero/vazia e grupo isento não cobram. Com duas lojas
+// pagantes (#704, 0256) a adesão não nasce, mas a data do 1º acesso fica.
 // Fronteira mockada: cookie do grupo ativo (next/headers), sessão, Mercado Pago e e-mail; o resto é banco.
 import { after, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { semearContaBase, semearGrupo, semearUsuario, type Base } from '@/test/semear-conta'
+import { nomeDeTeste, semearContaBase, semearGrupo, semearLoja, semearUsuario, type Base } from '@/test/semear-conta'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -94,6 +95,23 @@ test('acessos repetidos e simultâneos: uma adesão só, e a data do 1º acesso 
   await registrarPrimeiroAcesso(g.grupoId, new Date('2026-12-01T12:00:00Z'))
   assert.equal((await adesoesDo(g.grupoId)).length, 1)
   assert.equal((await primeiroAcessoDo(g.grupoId))?.toISOString(), ACESSO.toISOString())
+})
+
+test('regime novo com duas lojas pagantes: o 1º acesso grava a data e não cria a adesão; com uma loja, grava os dois', async () => {
+  const duas = await grupoComAdesao('DuasLojas', { versao: 2 })
+  await semearLoja(db, duas.grupoId, nomeDeTeste(P, 'DuasLojas', 'Segunda'))
+  assert.deepEqual(await registrarPrimeiroAcesso(duas.grupoId, ACESSO), { adesaoId: null })
+  assert.equal((await primeiroAcessoDo(duas.grupoId))?.toISOString(), ACESSO.toISOString())
+  assert.deepEqual(await adesoesDo(duas.grupoId), [])
+
+  const uma = await grupoComAdesao('UmaLoja', { versao: 2 })
+  assert.ok((await registrarPrimeiroAcesso(uma.grupoId, ACESSO)).adesaoId)
+  assert.equal((await primeiroAcessoDo(uma.grupoId))?.toISOString(), ACESSO.toISOString())
+  assert.equal((await adesoesDo(uma.grupoId)).length, 1)
+})
+
+test('falha fora da adesão (a gravação da data) segue subindo', async () => {
+  await assert.rejects(registrarPrimeiroAcesso('nao-e-um-uuid', ACESSO))
 })
 
 test('a taxa da configuração de mensalidade não vale para a adesão: vale a da ficha', async () => {
