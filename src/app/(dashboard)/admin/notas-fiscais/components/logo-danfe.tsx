@@ -52,6 +52,8 @@ function EnviarLogoForm({ grupoId, c, onFechar }: { grupoId: string; c: LinhaCnp
   const [previa, setPrevia] = useState<Previa | null>(null)
   const [erro, setErro] = useState<string | null>(null)
   const [pendente, iniciar] = useTransition()
+  // `pendente` vale também para a prévia, que não grava nada e pode ser abandonada: ali `previa` ainda é nula.
+  const enviando = pendente && previa !== null
 
   function fechar() {
     setArquivo(null); setPrevia(null); setErro(null)
@@ -88,7 +90,7 @@ function EnviarLogoForm({ grupoId, c, onFechar }: { grupoId: string; c: LinhaCnp
   }
 
   return (
-    <Dialog open onOpenChange={aberto => { if (!aberto && !pendente) fechar() }} disablePointerDismissal>
+    <Dialog open onOpenChange={aberto => { if (!aberto && !enviando) fechar() }} disablePointerDismissal>
       <DialogContent className="sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>Enviar logo do DANFE · {formatarCpfCnpj(c.cnpj)}</DialogTitle>

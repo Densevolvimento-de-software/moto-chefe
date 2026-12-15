@@ -363,6 +363,20 @@ test('enquanto o envio da logo está pendente, Escape, o X e Cancelar não fecha
   assert.ok(!dialogoAberto(), 'com o envio terminado, Escape fecha')
 })
 
+test('com a prévia da logo ainda sem resposta, Escape fecha o diálogo', async () => {
+  let responder!: () => void
+  previa.mock.mockImplementationOnce(() => new Promise(resolver => { responder = () => resolver({ ok: true, dataUrl: 'data:image/png;base64,AAAA', kb: 7 }) }))
+  const t = await montar()
+  await abrir(t, '33.333.333/0001-33')
+  await t.clique('Enviar logo')
+  await escolherArquivo(t)
+  assert.ok(textoDaTela().includes('Ajustando a imagem...'))
+  await t.act(async () => { apertarEscape(); await esperar(DEPOIS_DA_ANIMACAO_MS) })
+  assert.ok(!dialogoAberto())
+  await t.act(async () => { responder(); await esperar(50) })
+  assert.equal(envio.mock.callCount(), 0)
+})
+
 test('P7: trocar a logo de um CNPJ do grupo com 2 CNPJs manda o CNPJ dele e o site gravado nele', async () => {
   const t = await montar()
   await abrir(t, '11.111.111/0001-11')
