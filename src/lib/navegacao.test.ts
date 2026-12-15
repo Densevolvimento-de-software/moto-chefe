@@ -33,7 +33,7 @@ test('admin_socio vê tudo menos o que é exclusivo do admin_geral', () => {
     'calendario-categorias', 'canais', 'categorias-caixa', 'clientes',
     'cartoes', 'coletiva', 'comunicados', 'compras', 'conciliacao', 'contas-pagar', 'contratos', 'cupons', 'dados-funcionarios', 'dashboard', 'meus-documentos',
     'demandas', 'despesas', 'dre', 'entrada', 'fechamento', 'financeiro', 'folha', 'garantias', 'individual', 'log', 'maquininhas',
-    'marketing', 'metas', 'modelos', 'montagens', 'notas-emitidas', 'notas-fiscais', 'ordens-servico',
+    'lojas', 'marketing', 'metas', 'modelos', 'montagens', 'notas-emitidas', 'notas-fiscais', 'ordens-servico',
     'origens', 'pecas', 'pecas-fabrica', 'pix', 'precificacao', 'radar',
     'relatorio-fabrica', 'servicos', 'showroom', 'simulador',
     'transferencias', 'usuarios', 'vendas', 'veiculos-historico',
@@ -170,19 +170,27 @@ test('todo item tem href único', () => {
   }
 })
 
-test('Grupos e Lojas: só o admin_geral, nem com liberação individual (#306)', () => {
-  const liberado: UsuarioNav = { papel: 'admin_socio', modulosExtras: ['grupos', 'lojas'] }
-  for (const u of [SOCIO, AUX, liberado]) {
-    assert.equal(podeAcessar(u, '/admin/grupos', SEM_REGRA_PROPRIA), false)
-    assert.equal(podeAcessar(u, '/admin/lojas', SEM_REGRA_PROPRIA), false)
-  }
+test('Grupos: só o admin_geral, nem com liberação individual (#306)', () => {
+  const liberado: UsuarioNav = { papel: 'admin_socio', modulosExtras: ['grupos'] }
+  for (const u of [SOCIO, AUX, liberado]) assert.equal(podeAcessar(u, '/admin/grupos', SEM_REGRA_PROPRIA), false)
   const papelExtra: UsuarioNav = { papel: 'admin_socio', papeisExtras: ['admin_geral'] }
   assert.equal(podeAcessar(papelExtra, '/admin/grupos', SEM_REGRA_PROPRIA), false, 'admin_geral só como papel extra não abre')
-  assert.equal(podeAcessar(papelExtra, '/admin/lojas', SEM_REGRA_PROPRIA), false)
   assert.equal(podeAcessar(ADMIN_GERAL, '/admin/grupos', SEM_REGRA_PROPRIA), true)
-  assert.equal(podeAcessar(ADMIN_GERAL, '/admin/lojas', SEM_REGRA_PROPRIA), true)
-  const menu = itensDoMenu(ADMIN_GERAL, SEM_REGRA_PROPRIA).map(i => i.id)
-  assert.ok(menu.includes('grupos') && menu.includes('lojas'), 'aparecem no menu do admin_geral')
+  assert.ok(itensDoMenu(ADMIN_GERAL, SEM_REGRA_PROPRIA).some(i => i.id === 'grupos'), 'aparece no menu do admin_geral')
+})
+
+// A página decide o que cada um faz: o admin_geral edita; o admin_socio (e o admin_rede, que chega como admin_socio) só lê.
+test('Lojas: abre para o admin_geral e o admin_socio, nunca para os demais papéis, nem com liberação individual (#632)', () => {
+  for (const u of [ADMIN_GERAL, SOCIO]) {
+    assert.equal(podeAcessar(u, '/admin/lojas', SEM_REGRA_PROPRIA), true, u.papel)
+    assert.ok(itensDoMenu(u, SEM_REGRA_PROPRIA).some(i => i.id === 'lojas'), `${u.papel} vê no menu`)
+  }
+  const liberados: UsuarioNav[] = [AUX, VENDEDOR, MECANICO, MOTORISTA].map(u => ({ ...u, modulosExtras: ['lojas'] }))
+  for (const u of [AUX, VENDEDOR, MECANICO, MOTORISTA, ...liberados]) {
+    assert.equal(podeAcessar(u, '/admin/lojas', SEM_REGRA_PROPRIA), false, u.papel)
+    assert.equal(itensDoMenu(u, SEM_REGRA_PROPRIA).some(i => i.id === 'lojas'), false, `${u.papel} não vê no menu`)
+  }
+  assert.equal(podeAcessar({ papel: 'admin_socio', modulosBloqueados: ['lojas'] }, '/admin/lojas', SEM_REGRA_PROPRIA), false, 'bloqueio individual ganha')
 })
 
 test('Notas Emitidas: só quem emite NF de saída, nunca por liberação individual (#348)', () => {
@@ -224,10 +232,11 @@ test('itens da mesma seção ficam juntos na categoria, senão o subtítulo se r
   }
 })
 
-test('Plataforma: papel só admin_geral', () => {
+// Lojas é a exceção (#632): o admin_geral edita e o admin_socio abre para ler.
+test('Plataforma: papel só admin_geral, salvo Lojas, que o admin_socio também abre', () => {
   const itens = ITENS.filter(i => i.categoria === 'plataforma')
   assert.ok(itens.length > 0)
-  for (const i of itens) assert.deepStrictEqual(i.papeis, ['admin_geral'], i.id)
+  for (const i of itens) assert.deepStrictEqual(i.papeis, i.id === 'lojas' ? ['admin_geral', 'admin_socio'] : ['admin_geral'], i.id)
 })
 
 test('Gerenciar cargos: admin_geral sempre; sócio só com a liberação individual (#617)', () => {

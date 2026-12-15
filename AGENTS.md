@@ -239,6 +239,8 @@ leitura e gravação:
 - Papéis: `admin_geral` e `admin_socio` (sócios — não operam a rotina),
   **`aux_adm` (quem opera a loja)**, vendedor, mecânico etc. Ação administrativa
   de rotina **inclui `aux_adm`**. Quando o Cesar diz "adm", quase sempre é `aux_adm`.
+- Admin › Lojas (`/admin/lojas`): o `admin_socio` e o `admin_rede` leem as lojas dos grupos que enxergam, com o CNPJ de cada uma
+  (`listarLojasComCnpj`); só leitura, escrever é do `admin_geral` (#632).
 - Liberou um módulo? O item do menu aparece para **todos** que têm a permissão,
   inclusive admin — senão o Cesar não consegue validar. Menu e permissão de rota
   ficam em `src/lib/navegacao.ts`.
