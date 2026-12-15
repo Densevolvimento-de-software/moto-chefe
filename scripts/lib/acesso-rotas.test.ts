@@ -20,6 +20,11 @@ test('permissão sem tela (Gerenciar cargos) não vira rota da matriz (#617)', (
 test('o esperado segue a regra do papel', () => {
   assert.equal(esperado('admin_geral', '/admin/grupos'), 'abre')
   assert.equal(esperado('admin_socio', '/admin/grupos'), 'volta')
+  // Lojas: o admin_socio só lê, e a página abre (#632); aux_adm e os demais voltam.
+  assert.equal(esperado('admin_geral', '/admin/lojas'), 'abre')
+  assert.equal(esperado('admin_socio', '/admin/lojas'), 'abre')
+  assert.equal(esperado('aux_adm', '/admin/lojas'), 'volta')
+  assert.equal(esperado('vendedor', '/admin/lojas'), 'volta')
   assert.equal(esperado('vendedor', '/admin/kommo'), 'volta')
   // Bling e Kommo: só admin_geral, igual às actions (#579).
   assert.equal(esperado('admin_socio', '/admin/bling'), 'volta')

@@ -1,6 +1,6 @@
-// As lojas com o CNPJ de cada uma, só leitura (#632, Q4): a tela de Lojas do admin_socio e do admin_rede. Gravar segue só do
-// admin_geral, nas actions de admin/lojas.
-import { and, eq, inArray, type SQL } from 'drizzle-orm'
+// As lojas com o CNPJ de cada uma, só leitura (#632, Q4): a lista da tela de Lojas, com todas as lojas para o admin_geral e as dos
+// grupos que enxergam para o admin_socio e o admin_rede. Gravar é só do admin_geral, nas actions de admin/lojas.
+import { and, eq, inArray, sql, type SQL } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { cnpjsGrupo, grupos, lojas } from '@/lib/db/schema'
 import { formatarCpfCnpj } from '@/lib/documento'
@@ -21,18 +21,28 @@ async function filtroDeLeitura(usuario: Usuario, exec: Leitor): Promise<SQL | un
   return ids.length ? and(inArray(lojas.grupoId, ids), eq(grupos.contaId, usuario.contaId))! : null
 }
 
-/** Cada loja com o CNPJ dela (número com máscara e razão social); o CD não tem CNPJ. Ativas ou não, como a tela de hoje lista. */
+/**
+ * Cada loja com o CNPJ dela (número com máscara e razão social); o CD não tem CNPJ. Ativas ou não, como a tela de hoje lista.
+ * O CEP e o login do portal da fábrica são do Editar loja, que é só do admin_geral: os demais papéis os recebem vazios. A senha
+ * nunca é lida, só se há uma.
+ */
 export async function listarLojasComCnpj(usuario: Usuario, exec: Leitor = db) {
   const filtro = await filtroDeLeitura(usuario, exec)
   if (filtro === null) return []
   const linhas = await exec.select({
     id: lojas.id, nome: lojas.nome, cidade: lojas.cidade, endereco: lojas.endereco, ativa: lojas.ativa, tipo: lojas.tipo,
     grupoId: lojas.grupoId, grupoNome: grupos.nome, cnpjGrupoId: lojas.cnpjGrupoId, cnpj: cnpjsGrupo.cnpj, razaoSocial: cnpjsGrupo.razaoSocial,
+    cep: lojas.cep, fabricaEmail: lojas.fabricaEmail, temFabricaSenha: sql<boolean>`${lojas.fabricaSenha} is not null`,
   })
     .from(lojas)
     .innerJoin(grupos, eq(grupos.id, lojas.grupoId))
     .leftJoin(cnpjsGrupo, eq(cnpjsGrupo.id, lojas.cnpjGrupoId))
     .where(filtro)
     .orderBy(lojas.nome)
-  return linhas.map(({ cnpj, ...loja }) => ({ ...loja, cnpj: cnpj ? formatarCpfCnpj(cnpj) : null }))
+  const doPortal = usuario.papel === 'admin_geral'
+  return linhas.map(({ cnpj, cep, fabricaEmail, temFabricaSenha, ...loja }) => ({
+    ...loja,
+    cnpj: cnpj ? formatarCpfCnpj(cnpj) : null,
+    ...(doPortal ? { cep, fabricaEmail, temFabricaSenha } : { cep: null, fabricaEmail: null, temFabricaSenha: false }),
+  }))
 }
