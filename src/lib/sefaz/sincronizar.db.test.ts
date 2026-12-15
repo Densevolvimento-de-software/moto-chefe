@@ -1,12 +1,10 @@
-import { after, before, mock, test } from 'node:test'
+import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
-import https, { type RequestOptions } from 'node:https'
-import { EventEmitter } from 'node:events'
-import { gzipSync } from 'node:zlib'
 import { randomInt, randomUUID } from 'node:crypto'
 import { eq, inArray, sql } from 'drizzle-orm'
 import { cnpjDeTeste, cnpjIdDoGrupo, idDoInsert, semearContaBase, semearContaVazia, semearGrupo } from '@/test/semear-conta'
 import { createTestPfx } from '@/test/certificado-pfx'
+import { sefazHttpsFalsa } from '@/test/sefaz-https-falsa'
 import { nfeRecebidas, nfeDfeSync } from '@/lib/db/schema'
 
 const url = process.env.TEST_DATABASE_URL
@@ -17,34 +15,8 @@ let db: typeof import('@/lib/db')['db']
 let sync: typeof import('./sincronizar')['sincronizarCnpj']
 let save: typeof import('./certificado')['salvarCertificado']
 let load: typeof import('./certificado')['carregarCertificado']
-const requests: { body: string; pfx: Buffer }[] = []
-const documents = new Map<string, string>()
-// CNPJs cuja consulta perde a conexão (erro de rede), para provar o que fica gravado quando a SEFAZ não responde.
-const falhas = new Set<string>()
-// A fronteira HTTPS devolve documentos distintos conforme o CNPJ que o XML realmente pediu.
-const transport = mock.method(https, 'request', ((options: RequestOptions, callback: (res: EventEmitter) => void) => {
-  const request = new EventEmitter()
-  return Object.assign(request, {
-    end(body: string) {
-      requests.push({ body, pfx: options.pfx as Buffer })
-      const cnpj = /<CNPJ>([^<]+)<\/CNPJ>/.exec(body)?.[1] ?? ''
-      if (falhas.has(cnpj)) {
-        queueMicrotask(() => request.emit('error', new Error('Falha de rede de teste')))
-        return request
-      }
-      const key = documents.get(cnpj)
-      const xml = `<resNFe><chNFe>${key}</chNFe><CNPJ>11111111000191</CNPJ><xNome>FORNECEDOR TESTE</xNome><vNF>100.00</vNF><dhEmi>2026-11-09T12:00:00-03:00</dhEmi></resNFe>`
-      const zipped = key ? `<loteDistDFeInt><docZip NSU="9" schema="resNFe_v1.01.xsd">${gzipSync(xml).toString('base64')}</docZip></loteDistDFeInt>` : ''
-      const response = Object.assign(new EventEmitter(), { statusCode: 200 })
-      queueMicrotask(() => {
-        callback(response)
-        response.emit('data', Buffer.from(`<retDistDFeInt><cStat>${key ? 138 : 137}</cStat><xMotivo>Teste</xMotivo><ultNSU>9</ultNSU><maxNSU>9</maxNSU>${zipped}</retDistDFeInt>`))
-        response.emit('end')
-      })
-      return request
-    },
-  })
-}) as typeof https.request)
+// A fronteira HTTPS devolve documentos distintos conforme o CNPJ que o XML realmente pediu; `falhas` são os CNPJs cuja consulta perde a conexão.
+const { requests, documents, falhas, restaurar } = sefazHttpsFalsa()
 
 before(async () => {
   ;({ db } = await import('@/lib/db'))
@@ -52,7 +24,7 @@ before(async () => {
   ;({ salvarCertificado: save, carregarCertificado: load } = await import('./certificado'))
 })
 after(async () => {
-  transport.mock.restore()
+  restaurar()
   await (globalThis as { __pgPool?: { end(): Promise<void> } }).__pgPool?.end()
 })
 const runId = randomUUID()

@@ -2,19 +2,28 @@
 
 import { getUsuarioLogado } from '@/lib/auth'
 import { usuarioPodeAcessar } from '@/lib/navegacao-servidor'
-import { getGrupoAtivo } from '@/lib/grupo'
-import { FRASE_CNPJ_NAO_ENCONTRADO } from '@/lib/grupo-cnpj'
+import { cnpjsDoGrupo, getGrupoAtivo, type Grupo } from '@/lib/grupo'
+import { escolherCnpjDoGrupo, FRASE_CNPJ_NAO_ENCONTRADO } from '@/lib/grupo-cnpj'
+import { cnpjsComCertificado } from '@/lib/queries/leitura-sefaz'
+import { FRASE_CNPJ_INATIVO, fraseSemCertificado } from '@/lib/sefaz/frases-leitura'
 import { sincronizarCnpj } from '@/lib/sefaz/sincronizar'
 import { CSTAT_DOCUMENTO_LOCALIZADO, CSTAT_NENHUM_DOCUMENTO, CSTAT_CONSUMO_INDEVIDO } from '@/lib/sefaz/nsu'
 import { revalidatePath } from 'next/cache'
 
 export type ResultadoAtualizacao = { ok: boolean; mensagem: string }
 
-// Provisória: o Atualizar ainda não escolhe o CNPJ (a tela do Radar por CNPJ troca esta frase). Só aparece com 2 ou mais CNPJs no grupo.
+// A tela sempre manda o CNPJ do clique: esta frase só aparece numa chamada sem CNPJ em grupo de 2 ou mais.
 const FRASE_ESCOLHER_CNPJ_DA_LEITURA = 'Este grupo tem mais de um CNPJ. Escolha o CNPJ da leitura.'
 
+// O CNPJ que o clique tentou ler (o escolhido, ou o único do grupo) e quem mais tem A1: a mesma frase da linha do CNPJ na tela.
+async function fraseSemCertificadoDoClique(grupo: Pick<Grupo, 'id' | 'contaId'>, cnpjGrupoId: string | undefined) {
+  const cnpjs = await cnpjsDoGrupo(grupo.contaId, grupo.id)
+  const alvo = escolherCnpjDoGrupo(cnpjs, cnpjGrupoId)
+  return alvo.ok ? fraseSemCertificado(cnpjs, await cnpjsComCertificado(grupo.id), alvo.cnpj.id) : FRASE_CNPJ_NAO_ENCONTRADO
+}
+
 /**
- * Leitura da SEFAZ para o grupo ativo — o ÚNICO caminho que fala com a
+ * Leitura da SEFAZ de um CNPJ do grupo ativo — o ÚNICO caminho que fala com a
  * Distribuição DF-e. Não existe mais cron: nada consulta a SEFAZ sozinho, a
  * hora de consultar é a hora em que alguém clica nesta tela.
  *
@@ -30,21 +39,24 @@ const FRASE_ESCOLHER_CNPJ_DA_LEITURA = 'Este grupo tem mais de um CNPJ. Escolha 
  * entregou e que não virou nota — o ponteiro normal só anda pra frente e
  * nunca voltaria lá sozinho.
  *
- * Sem CNPJ escolhido: lê o único CNPJ do grupo (hoje todo grupo tem um só).
+ * `cnpjGrupoId` vem do navegador e quem o valida é `sincronizarCnpj` (grupo e Conta). Sem ele, lê o único CNPJ do grupo.
  */
-export async function atualizarLeituraSefaz(desdeZero = false): Promise<ResultadoAtualizacao> {
+export async function atualizarLeituraSefaz(desdeZero = false, cnpjGrupoId?: string): Promise<ResultadoAtualizacao> {
   const usuario = await getUsuarioLogado()
   if (!usuarioPodeAcessar(usuario, '/radar-fiscal')) return { ok: false, mensagem: 'Sem permissão' }
 
   const grupo = await getGrupoAtivo(usuario)
-  const r = await sincronizarCnpj(grupo, undefined, new Date(), { desdeZero })
+  const r = await sincronizarCnpj(grupo, cnpjGrupoId, new Date(), { desdeZero })
   revalidatePath('/radar-fiscal')
 
   if (r.status === 'esperando') {
     return { ok: false, mensagem: 'Ainda dentro da janela de 1 hora da SEFAZ — nada foi consultado.' }
   }
   if (r.status === 'sem_certificado') {
-    return { ok: false, mensagem: 'Este grupo não tem certificado digital cadastrado. Envie em /admin/certificados.' }
+    return { ok: false, mensagem: await fraseSemCertificadoDoClique(grupo, cnpjGrupoId) }
+  }
+  if (r.status === 'cnpj_inativo') {
+    return { ok: false, mensagem: FRASE_CNPJ_INATIVO }
   }
   if (r.status === 'erro') {
     return { ok: false, mensagem: r.erro ?? 'Falha ao falar com a SEFAZ.' }
