@@ -5,6 +5,8 @@ import assert from 'node:assert/strict'
 import { montarDom } from '@/test/montar-dom'
 import { DEPOIS_DA_ANIMACAO_MS, botao, clicar, esperar, montarDialogo, textoDaTela } from '@/test/dialogo-em-tela'
 import type { GrupoDaTela, LinhaCnpj } from '@/lib/notagateway/notas-fiscais-tela'
+import type { SituacaoNaNg } from '@/lib/notagateway/situacao-na-ng'
+import { FRASE_CADASTRO_NAO_LIDO } from '@/lib/notagateway/avisos-cadastro'
 
 const { desmontar: desmontarDom } = montarDom()
 after(desmontarDom)
@@ -12,16 +14,22 @@ after(desmontarDom)
 type Pedido = Record<string, unknown>
 const credencial = mock.fn(async (_d: Pedido): Promise<{ ok: true; aviso?: string } | { ok: false; erro: string }> => ({ ok: true }))
 const regra = mock.fn(async (_d: Pedido): Promise<{ ok: true; aviso?: string } | { ok: false; erro: string }> => ({ ok: true }))
+const SEM_NOVIDADE: SituacaoNaNg = { ok: true, aviso: null, simples: null }
+const situacao = mock.fn(async (_grupoId: string, _cnpjGrupoId: string): Promise<SituacaoNaNg> => SEM_NOVIDADE)
 const toast = { success: mock.fn(), error: mock.fn(), warning: mock.fn() }
 const mocks = [
-  mock.module('../actions', { namedExports: { salvarCredencialAction: (d: Pedido) => credencial(d), salvarRegraAction: (d: Pedido) => regra(d) } }),
+  mock.module('../actions', {
+    namedExports: {
+      salvarCredencialAction: (d: Pedido) => credencial(d), salvarRegraAction: (d: Pedido) => regra(d), situacaoNaNgAction: (g: string, c: string) => situacao(g, c),
+    },
+  }),
   mock.module('sonner', { namedExports: { toast } }),
 ]
 after(() => { for (const m of mocks) m.restore() })
 
 const montados: (() => Promise<void>)[] = []
 afterEach(async () => {
-  for (const m of [credencial, regra, ...Object.values(toast)]) { m.mock.resetCalls(); m.mock.restore() }
+  for (const m of [credencial, regra, situacao, ...Object.values(toast)]) { m.mock.resetCalls(); m.mock.restore() }
   for (const d of montados.splice(0)) await d()
 })
 
@@ -172,4 +180,70 @@ test('o painel diz o titular, a UF e a validade do A1 do próprio CNPJ; sem A1 d
   assert.ok(!textoDaTela().includes('Vale Motos Ltda'))
   assert.equal(botao('Enviar certificado'), undefined)
   assert.equal(document.querySelector('input[type="file"]'), null)
+})
+
+const fecharEEsperar = (t: Tela) => t.clique('Fechar', DEPOIS_DA_ANIMACAO_MS)
+
+test('N13: montar a lista não lê a Nota Gateway; o painel do CNPJ com empresa lê uma vez, com o grupo e o CNPJ dele; o do CNPJ sem empresa não lê', async () => {
+  const t = await montar()
+  assert.equal(situacao.mock.callCount(), 0)
+  await abrir(t, '11.111.111/0002-92')
+  assert.equal(situacao.mock.callCount(), 0, 'B não tem empresa')
+  await fecharEEsperar(t)
+
+  await abrir(t, '33.333.333/0001-33')
+  assert.deepEqual(situacao.mock.calls.map(c => c.arguments), [['g2', 'cnpj-c']])
+  await t.redesenhar({ grupos: GRUPOS, mostrarRede: false, podeEditarCredencial: true })
+  assert.equal(situacao.mock.callCount(), 1, 'desenhar de novo não lê de novo')
+})
+
+test('a situação lida na Nota Gateway aparece no painel: o aviso e o Simples Nacional (Sim, Não ou nada); NG fora mostra a frase e o resto do painel segue', async () => {
+  const t = await montar()
+  const abrirEVer = async (cnpjFormatado: string, resposta: () => Promise<SituacaoNaNg>) => {
+    situacao.mock.mockImplementationOnce(resposta)
+    await abrir(t, cnpjFormatado)
+    const tela = textoDaTela()
+    await fecharEEsperar(t)
+    return tela
+  }
+  const com = await abrirEVer('33.333.333/0001-33', async () => ({ ok: true, aviso: 'AVISO DA NG', simples: true }))
+  assert.ok(com.includes('AVISO DA NG') && com.includes('Simples Nacional na NG: Sim'))
+  const nao = await abrirEVer('11.111.111/0001-11', async () => ({ ok: true, aviso: null, simples: false }))
+  assert.ok(nao.includes('Simples Nacional na NG: Não') && !nao.includes('AVISO'))
+  const nada = await abrirEVer('33.333.333/0001-33', async () => SEM_NOVIDADE)
+  assert.ok(!nada.includes('Simples Nacional na NG'))
+  const recusa = await abrirEVer('11.111.111/0001-11', async () => ({ ok: false, erro: 'Frase do servidor' }))
+  assert.ok(recusa.includes('Frase do servidor') && recusa.includes('Salvar tributação'))
+  const caiu = await abrirEVer('33.333.333/0001-33', async () => { throw new Error('ERRO-BRUTO-DO-FETCH') })
+  assert.ok(caiu.includes(FRASE_CADASTRO_NAO_LIDO) && !caiu.includes('ERRO-BRUTO-DO-FETCH') && caiu.includes('Salvar tributação'))
+})
+
+test('trocar de CNPJ com o painel aberto não leva o rascunho nem a situação da Nota Gateway do anterior', async () => {
+  situacao.mock.mockImplementationOnce(async () => ({ ok: true, aviso: 'AVISO DO A', simples: true }), 0)
+  situacao.mock.mockImplementationOnce(() => new Promise<SituacaoNaNg>(() => {}), 1)
+  const t = await montar()
+  await abrir(t, '11.111.111/0001-11')
+  await t.clique('Trocar')
+  await digitar(t, 'Id da empresa na Nota Gateway', 'EMPRESA-DO-A')
+  await digitar(t, 'Natureza da operação', 'RASCUNHO DO A')
+  assert.ok(textoDaTela().includes('AVISO DO A'))
+
+  await abrir(t, '33.333.333/0001-33')
+  assert.equal((campo('Natureza da operação') as HTMLInputElement).value, '')
+  assert.equal(campo('Id da empresa na Nota Gateway'), undefined, 'o campo da empresa recomeça fechado')
+  assert.ok(!textoDaTela().includes('AVISO DO A') && !textoDaTela().includes('Simples Nacional na NG'))
+})
+
+test('a resposta atrasada da Nota Gateway de um CNPJ não aparece no painel do outro', async () => {
+  const respostas = new Map<string, (r: SituacaoNaNg) => void>()
+  situacao.mock.mockImplementation((_g, cnpjGrupoId) => new Promise<SituacaoNaNg>(resolver => { respostas.set(cnpjGrupoId, resolver) }))
+  const { PainelCnpj } = await import('./painel-cnpj')
+  // O mesmo painel recebe outro CNPJ, sem o `key` da lista: só a guarda da leitura separa as duas respostas.
+  const t = await montarDialogo(PainelCnpj, { grupoId: 'g1', c: A, podeEditarCredencial: true })
+  montados.push(t.desmontar)
+  await t.redesenhar({ grupoId: 'g2', c: C, podeEditarCredencial: true })
+  await t.act(async () => { respostas.get('cnpj-c')!({ ok: true, aviso: 'AVISO DO C', simples: null }) })
+  await t.act(async () => { respostas.get('cnpj-a')!({ ok: true, aviso: 'AVISO DO A', simples: true }) })
+  assert.ok(textoDaTela().includes('AVISO DO C'))
+  assert.ok(!textoDaTela().includes('AVISO DO A') && !textoDaTela().includes('Simples Nacional na NG'))
 })

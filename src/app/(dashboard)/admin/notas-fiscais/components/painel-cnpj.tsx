@@ -1,14 +1,16 @@
 'use client'
-import { useState, useTransition } from 'react'
+import { useEffect, useState, useTransition } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { dataPuraBr } from '@/lib/data-venda'
-import { salvarCredencialAction, salvarRegraAction } from '../actions'
+import { salvarCredencialAction, salvarRegraAction, situacaoNaNgAction } from '../actions'
 import type { CredencialTela } from '@/lib/notagateway/credencial-tela'
 import type { LinhaCnpj, RegraDoCnpj } from '@/lib/notagateway/notas-fiscais-tela'
+import type { SituacaoNaNg } from '@/lib/notagateway/situacao-na-ng'
+import { FRASE_CADASTRO_NAO_LIDO } from '@/lib/notagateway/avisos-cadastro'
 import { ShieldCheck, ShieldAlert, FileCheck2, AlertTriangle, ChevronDown, ChevronRight } from 'lucide-react'
 
 type Credencial = CredencialTela
@@ -348,6 +350,7 @@ export function PainelCnpj({ grupoId, c, podeEditarCredencial }: { grupoId: stri
           {/* Credencial */}
           <div className="px-6 py-5 space-y-3">
             <h3 className="font-medium text-foreground text-sm">Credencial da Nota Gateway</h3>
+            {c.ng && <SituacaoDaEmpresa grupoId={grupoId} cnpjGrupoId={c.cnpjGrupoId} />}
             {!podeEditarCredencial ? (
               // Só o admin_geral grava a credencial (#446); o sócio vê se está cadastrada.
               <div className="text-sm space-y-1">
@@ -478,6 +481,27 @@ export function PainelCnpj({ grupoId, c, podeEditarCredencial }: { grupoId: stri
         </div>
       </div>
     </div>
+  )
+}
+
+/** O que a Nota Gateway diz da empresa do CNPJ, lido uma vez quando o painel abre (N13): a lista nunca chama a NG, e a demora dela não prende o resto do painel. */
+function SituacaoDaEmpresa({ grupoId, cnpjGrupoId }: { grupoId: string; cnpjGrupoId: string }) {
+  const [situacao, setSituacao] = useState<SituacaoNaNg | null>(null)
+  useEffect(() => {
+    // Só a resposta da leitura deste CNPJ vale: se o painel passou para outro, a que chega depois é descartada.
+    let vale = true
+    situacaoNaNgAction(grupoId, cnpjGrupoId)
+      .catch((): SituacaoNaNg => ({ ok: false, erro: FRASE_CADASTRO_NAO_LIDO }))
+      .then(r => { if (vale) setSituacao(r) })
+    return () => { vale = false }
+  }, [grupoId, cnpjGrupoId])
+  if (!situacao) return null
+  if (!situacao.ok) return <p className="text-sm text-warning">{situacao.erro}</p>
+  return (
+    <>
+      {situacao.aviso && <p className="rounded-md border border-warning/50 bg-warning/10 px-3 py-2 text-sm">{situacao.aviso}</p>}
+      {situacao.simples !== null && <p className="text-sm">Simples Nacional na NG: {situacao.simples ? 'Sim' : 'Não'}</p>}
+    </>
   )
 }
 

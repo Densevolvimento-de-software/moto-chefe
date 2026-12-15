@@ -10,7 +10,7 @@ import type { GrupoDaTela, LinhaCnpj } from '@/lib/notagateway/notas-fiscais-tel
 const { desmontar: desmontarDom } = montarDom()
 after(desmontarDom)
 
-const acoes = mock.module('../actions', { namedExports: { salvarCredencialAction: async () => ({ ok: true }), salvarRegraAction: async () => ({ ok: true }) } })
+const acoes = mock.module('../actions', { namedExports: { salvarCredencialAction: async () => ({ ok: true }), salvarRegraAction: async () => ({ ok: true }), situacaoNaNgAction: async () => ({ ok: true, aviso: null, simples: null }) } })
 after(() => acoes.restore())
 
 const montados: (() => Promise<void>)[] = []
