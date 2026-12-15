@@ -190,9 +190,22 @@ test('1º acesso: a falha ao ligar a ficha não desfaz a data: vai para o log e 
 
 test('cron: a falha ao ligar as fichas vira uma linha de erro no resultado, e o resto da transação segue usável', () => noEspelho(async tx => {
   const g = await fichaQueOPassoLigaria(tx, 'FalhaNoCron')
+  await comAcesso(tx, g.grupoId)
   const r = await fichasSemLojaDoCron(tx)
   assert.equal(r.length, 1)
   assert.equal(r[0].grupo, 'fichas sem loja')
   assert.match(r[0].erro ?? '', /^passo das fichas sem loja falhou: /)
   assert.equal(await lojaDaFicha(tx, g.ficha), null, 'o savepoint isolou a falha: a transação do teste responde')
+}))
+
+test('o 1º acesso de um grupo só liga a ficha dele: a de outro grupo que paga, também sem loja, fica como estava até o cron', () => noEspelho(async tx => {
+  const a = await semearContaBase(tx, { prefixo: PREFIXO, nome: 'EscopoA', cnpj: cnpjDeTeste() })
+  const b = await semearContaBase(tx, { prefixo: PREFIXO, nome: 'EscopoB', cnpj: cnpjDeTeste() })
+  const fichaA = await semearAdesao(tx, a)
+  const fichaB = await semearAdesao(tx, b)
+  await comAcesso(tx, b.grupoId)
+  await registrarPrimeiroAcesso(a.grupoId, AGORA, tx)
+  assert.deepEqual([await lojaDaFicha(tx, fichaA), await lojaDaFicha(tx, fichaB)], [a.lojaId, null])
+  assert.deepEqual(await fichasSemLojaDoCron(tx), [], 'o cron liga a que sobrou')
+  assert.equal(await lojaDaFicha(tx, fichaB), b.lojaId)
 }))

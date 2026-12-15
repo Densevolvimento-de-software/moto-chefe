@@ -120,18 +120,15 @@ async function grupoSemLojaComFicha(nome: string) {
 }
 const fichaDa = async (id: string) => (await linhas(sql`select loja_id, loja_ligada_em is not null as ligada from adesoes_mova where id = ${id}`))[0]
 
-test('ficha vinculada a um grupo sem loja, que ganha a loja depois: o 1º acesso liga a ficha a ela e a adesão nasce, só para esse grupo', async () => {
+test('ficha vinculada a um grupo sem loja, que ganha a loja depois: o 1º acesso liga a ficha a ela e a adesão nasce', async () => {
   const g = await grupoSemLojaComFicha('LojaDepois')
-  const outro = await grupoSemLojaComFicha('OutroGrupo') // a mesma situação, em grupo que não teve o 1º acesso
   const lojaId = await g.criarLoja()
-  await outro.criarLoja()
   const { adesaoId } = await registrarPrimeiroAcesso(g.grupoId, ACESSO)
   assert.deepEqual((await adesoesDo(g.grupoId)).map(({ id, valor, vencimento, status }) => ({ id, valor, vencimento, status })),
     [{ id: adesaoId, valor: '399.00', vencimento: '2026-11-09', status: 'aberta' }])
   assert.deepEqual(await lojaDasAdesoes(g.grupoId), [lojaId])
   // A cobrança conta do 1º acesso, como hoje: sem data de ligação.
   assert.deepEqual(await fichaDa(g.fichaId), { loja_id: lojaId, ligada: false })
-  assert.deepEqual(await fichaDa(outro.fichaId), { loja_id: null, ligada: false }, 'o 1º acesso de um grupo só liga a ficha dele')
 })
 
 test('grupo de duas lojas pagantes e ficha sem loja: o 1º acesso grava a data e não liga a ficha nem cria adesão', async () => {

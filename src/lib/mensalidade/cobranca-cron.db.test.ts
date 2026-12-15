@@ -10,7 +10,7 @@
 // Cobrança por loja (#704, PR2): só a loja com ficha ligada, ativa e de grupo ativo e não isento cobra; o valor vem da ficha
 // (a configuração só vale para a isenção); a 1ª cobrança de uma loja ligada depois do 1º acesso conta da ligação; o rótulo
 // do resultado, o título do Mercado Pago e os e-mails citam a loja. Aviso do dia do vencimento: ficha pela loja e grupo ativo.
-// Ficha vinculada a um grupo antes de ele ter loja (#704, M1): o cron a liga à loja única do grupo e cobra como antes do PR2; a que
+// Ficha vinculada a um grupo antes de ele ter loja (#704): o cron a liga à loja única do grupo e cobra como antes do PR2; a que
 // segue sem loja (grupo com duas pagantes) aparece como erro no resultado, só se o grupo é ativo, não isento, com 1º acesso e valor.
 // Todos os testes que rodam o cron (global) ficam neste arquivo, para dois crons não rodarem ao mesmo
 // tempo. Isso não isola dos outros arquivos: o cron daqui pega qualquer grupo com 1º acesso e adesão
@@ -451,6 +451,26 @@ test('ficha sem loja que não cobra não vira erro: grupo isento, desativado, se
   const r = await gerarCobrancas(CRON)
   for (const g of [isento, inativo, semAcesso, semValor]) assert.deepEqual(linhasDoGrupo(r, g.nome), [], g.nome)
   assert.equal(linhasDoGrupo(r, devendo.nome).length, 1)
+})
+
+test('o cron só liga a ficha de grupo que paga: grupo isento, desativado ou sem 1º acesso a deixa sem loja', async () => {
+  const isento = await grupoComFichaSemLoja('LigaIsento')
+  await db.execute(sql`insert into mensalidade_config (grupo_id, isento) values (${isento.grupoId}, true)`)
+  const inativo = await grupoComFichaSemLoja('LigaInativo')
+  await db.execute(sql`update grupos set ativo = false where id = ${inativo.grupoId}`)
+  const semAcesso = await grupoComFichaSemLoja('LigaSemAcesso', { acesso: null })
+  await gerarCobrancas(CRON)
+  for (const g of [isento, inativo, semAcesso]) assert.deepEqual(await fichaDa(g.fichaId), { loja_id: null, ligada: false }, g.nome)
+})
+
+test('ficha que já tem loja não é trocada pelo cron, mesmo quando a loja única do grupo passa a ser outra', async () => {
+  const g = await grupoComAcesso('JaTemLoja', 1) // ficha ligada à loja do grupo
+  const nova = await semearLoja(db, g.grupoId, nomeDeTeste(P, 'JaTemLoja', 'Nova'))
+  await db.execute(sql`update lojas set ativa = false where id = ${g.lojaId}`) // agora a única loja ativa é a nova
+  await gerarCobrancas(CRON)
+  const [ficha] = await linhas(sql`select loja_id from adesoes_mova where grupo_id = ${g.grupoId}`)
+  assert.equal(ficha.loja_id, g.lojaId)
+  assert.notEqual(ficha.loja_id, nova)
 })
 
 test('Conta A x Conta B: a ficha de A não ganha a loja livre de B; a ficha de B ganha só a loja de B', async () => {

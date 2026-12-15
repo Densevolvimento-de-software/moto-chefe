@@ -6,18 +6,20 @@ import type { ResultadoGrupo } from './gerar'
 /**
  * Liga à loja única do grupo a ficha vinculada ao grupo e sem loja (#704). A 0256 só preenche a loja da ficha quando ela troca
  * de grupo; se a loja nasce depois do vínculo (`/admin/lojas`, ou a ativação do código anterior), a ficha segue sem loja e o
- * grupo, que pagava, deixa de pagar calado. Roda no 1º acesso (só o grupo dele) e no cron (todos). A loja é a da regra do banco
- * (`loja_unica_do_grupo`, a do backfill da 0256). Não liga se a loja já tem outra ficha, nem se o grupo tem 2+ fichas sem loja:
- * a ficha ligada bateria no índice único e desfaria o comando inteiro, o dos outros grupos junto. `loja_ligada_em` fica nulo:
- * a cobrança conta do 1º acesso, como contava.
+ * grupo, que pagava, deixa de pagar calado. Só nos grupos que pagam (`grupoQuePaga`), os mesmos que o cron lê: ficha de grupo
+ * isento, desativado ou sem 1º acesso não cobra. Roda no 1º acesso (só o grupo dele) e no cron (todos). A loja é a da regra do
+ * banco (`loja_unica_do_grupo`, a do backfill da 0256). Não liga se a loja já tem outra ficha, nem se o grupo tem 2+ fichas sem
+ * loja: a ficha ligada bateria no índice único e desfaria o comando inteiro, o dos outros grupos junto. `loja_ligada_em` fica
+ * nulo: a cobrança conta do 1º acesso, como contava.
  */
 export async function ligarFichasSemLoja(exec: Pick<typeof db, 'execute'>, grupoId?: string): Promise<void> {
   await exec.execute(sql`
-    update adesoes_mova a set loja_id = loja_unica_do_grupo(a.grupo_id)
-    where a.loja_id is null and a.grupo_id is not null ${grupoId === undefined ? sql`` : sql`and a.grupo_id = ${grupoId}`}
-      and loja_unica_do_grupo(a.grupo_id) is not null
-      and not exists (select 1 from adesoes_mova o where o.loja_id = loja_unica_do_grupo(a.grupo_id))
-      and not exists (select 1 from adesoes_mova o where o.grupo_id = a.grupo_id and o.loja_id is null and o.id <> a.id)
+    update adesoes_mova a set loja_id = loja_unica_do_grupo(g.id)
+    from grupos g left join mensalidade_config c on c.grupo_id = g.id
+    where g.id = a.grupo_id and ${grupoQuePaga} ${grupoId === undefined ? sql`` : sql`and g.id = ${grupoId}`}
+      and a.loja_id is null and loja_unica_do_grupo(g.id) is not null
+      and not exists (select 1 from adesoes_mova o where o.loja_id = loja_unica_do_grupo(g.id))
+      and not exists (select 1 from adesoes_mova o where o.grupo_id = g.id and o.loja_id is null and o.id <> a.id)
   `)
 }
 
