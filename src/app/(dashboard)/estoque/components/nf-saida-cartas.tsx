@@ -101,8 +101,8 @@ export function NfSaidaCartas({ nota, formAberto, onFecharForm }: Props) {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-xs text-destructive">Não deu para carregar as cartas. {carga.erro}</p>
               <div className="flex flex-wrap gap-2">
-                <Button variant="outline" size="sm" onClick={carregar}>Tentar de novo</Button>
-                <Button variant="outline" size="sm" onClick={onFecharForm}>Voltar</Button>
+                <Button variant="outline" size="sm" wrap onClick={carregar}>Tentar de novo</Button>
+                <Button variant="outline" size="sm" wrap onClick={onFecharForm}>Voltar</Button>
               </div>
             </div>
           ) : proximo.ok ? (
@@ -130,10 +130,11 @@ export function NfSaidaCartas({ nota, formAberto, onFecharForm }: Props) {
                 mudem quem é o remetente ou o destinatário, nem a data de emissão ou saída. A nota não muda; a carta fica
                 vinculada a ela{nota.ambiente === 'Producao' ? '' : ' (homologação: sem valor fiscal)'}.
               </p>
-              <div className="flex justify-end gap-2 pt-1">
-                <Button variant="outline" size="sm" onClick={() => { onFecharForm(); setErro('') }}>Voltar</Button>
+              <div className="flex flex-wrap justify-end gap-2 pt-1">
+                <Button variant="outline" size="sm" wrap onClick={() => { onFecharForm(); setErro('') }}>Voltar</Button>
                 <Button
                   size="sm"
+                  wrap
                   disabled={!validacao.ok}
                   onClick={() => executar('Enviando a carta de correção à SEFAZ…', () => emitirCartaCorrecaoAction(nota.id, texto), true)}
                 >
@@ -144,7 +145,7 @@ export function NfSaidaCartas({ nota, formAberto, onFecharForm }: Props) {
           ) : (
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-xs text-muted-foreground">{proximo.erro}</p>
-              <Button variant="outline" size="sm" onClick={onFecharForm}>Voltar</Button>
+              <Button variant="outline" size="sm" wrap onClick={onFecharForm}>Voltar</Button>
             </div>
           )}
         </div>
@@ -164,10 +165,10 @@ export function NfSaidaCartas({ nota, formAberto, onFecharForm }: Props) {
                   <span><b>Carta nº {c.numero}</b> · {diaEHoraBrt(c.criadoEm)} · {c.por ?? '—'}</span>
                   <span className={`inline-flex h-5 items-center rounded-full border px-2 font-medium ${cor}`}>{rotulo}</span>
                 </div>
-                <p className="whitespace-pre-wrap text-foreground">{c.correcao}</p>
+                <p className="whitespace-pre-wrap text-foreground wrap-anywhere">{c.correcao}</p>
                 {c.situacao === 'autorizada' && (
                   <div className="flex flex-wrap items-center gap-3 text-muted-foreground">
-                    {c.protocolo && <span>Protocolo {c.protocolo}</span>}
+                    {c.protocolo && <span className="wrap-anywhere">Protocolo {c.protocolo}</span>}
                     <a href={`/api/nf-saida/cartas/${c.id}/xml`} className="flex items-center gap-1 text-primary-text hover:underline">
                       <FileDown size={12} /> XML da carta
                     </a>
@@ -190,14 +191,14 @@ export function NfSaidaCartas({ nota, formAberto, onFecharForm }: Props) {
                 {c.situacao === 'pendente' && (
                   <div className="flex flex-wrap items-center justify-between gap-2 text-muted-foreground">
                     <span>A SEFAZ ainda não respondeu.</span>
-                    <div className="flex gap-2">
+                    <div className="flex flex-wrap gap-2">
                       {podeDescartarCarta(c, agora) && (
-                        <Button variant="outline" size="sm" className="gap-1" disabled={!!andamento}
+                        <Button variant="outline" size="sm" wrap className="gap-1" disabled={!!andamento}
                           onClick={() => executar('Conferindo com a Nota Gateway…', () => descartarCartaAction(nota.id, c.id))}>
                           <Trash2 size={13} /> Descartar
                         </Button>
                       )}
-                      <Button variant="outline" size="sm" className="gap-1" disabled={!!andamento}
+                      <Button variant="outline" size="sm" wrap className="gap-1" disabled={!!andamento}
                         onClick={() => executar('Consultando a Nota Gateway…', () => reconsultarCartasAction(nota.id))}>
                         <RefreshCw size={13} /> Reconsultar
                       </Button>
