@@ -1,5 +1,4 @@
-// A credencial da NG de um CNPJ está completa? O `empresaId` nunca vai para a tela (#439): ela só sabe se o CNPJ tem empresa, pelo leitor
-// de /admin/notas-fiscais. O token vem da variável (#628).
+// O nome é da época em que a tela recebia a credencial (#439); hoje só sobrou a conferência de credencial completa.
 
 /**
  * Empresa gravada: é o cadastro que configNotaGatewayDoCnpj exige. A variável do token não entra aqui:
