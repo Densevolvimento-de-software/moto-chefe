@@ -12,7 +12,7 @@ import { revalidatePath } from 'next/cache'
 
 export type ResultadoAtualizacao = { ok: boolean; mensagem: string }
 
-// A tela sempre manda o CNPJ do clique: esta frase só aparece numa chamada sem CNPJ em grupo de 2 ou mais.
+// Esta frase só aparece numa chamada sem CNPJ em grupo de 2 ou mais: tela de 1 CNPJ aberta antes de o grupo ganhar o 2º CNPJ, ou pedido direto à action.
 const FRASE_ESCOLHER_CNPJ_DA_LEITURA = 'Este grupo tem mais de um CNPJ. Escolha o CNPJ da leitura.'
 
 // O CNPJ que o clique tentou ler (o escolhido, ou o único do grupo) e quem mais tem A1: a mesma frase da linha do CNPJ na tela.
