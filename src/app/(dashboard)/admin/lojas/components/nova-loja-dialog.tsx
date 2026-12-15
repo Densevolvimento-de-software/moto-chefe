@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input'
 import { CepInput } from '@/components/ui/cep-input'
 import { Info, Plus } from 'lucide-react'
 import { toast } from 'sonner'
+import { regrasDaLojaNova } from '@/lib/grupo-cnpj'
 import { criarLojaAction } from '../actions'
 import { CAMPOS_DO_CNPJ, CamposDoCnpj, CNPJ_EM_BRANCO } from '../../components/campos-do-cnpj'
 import { CLASSE_DO_SELECT, CnpjDaLojaFixo, CnpjDaLojaSelect, NOVO_CNPJ, type CnpjDoGrupo } from './cnpj-da-loja-campo'
@@ -34,9 +35,9 @@ export function NovaLojaDialog({ grupos, grupoIdDefault }: { grupos: Grupo[]; gr
   const grupo = grupos.find(g => g.id === grupoId)
   const cnpjs = grupo?.cnpjs ?? []
   const varios = grupo?.variosCnpjs ?? false
-  const ehCd = varios && tipo === 'cd'
-  const podeNovo = varios || cnpjs.length === 0
-  const escolha = (cnpjId === NOVO_CNPJ && podeNovo) || cnpjs.some(c => c.id === cnpjId) ? cnpjId : (cnpjs[0]?.id ?? NOVO_CNPJ)
+  const { aceitaCd, aceitaCnpjNovo } = regrasDaLojaNova(varios, cnpjs.length)
+  const ehCd = aceitaCd && tipo === 'cd'
+  const escolha = (cnpjId === NOVO_CNPJ && aceitaCnpjNovo) || cnpjs.some(c => c.id === cnpjId) ? cnpjId : (cnpjs[0]?.id ?? NOVO_CNPJ)
   const cadastraCnpj = !ehCd && escolha === NOVO_CNPJ
 
   function mudarAberto(aberto: boolean) {
@@ -58,7 +59,7 @@ export function NovaLojaDialog({ grupos, grupoIdDefault }: { grupos: Grupo[]; gr
       formData.set('endereco', endereco)
       formData.set('cep', cep)
       formData.set('grupoId', grupoId)
-      if (varios) formData.set('tipo', tipo)
+      if (aceitaCd) formData.set('tipo', tipo)
       if (cadastraCnpj) for (const campo of CAMPOS_DO_CNPJ) formData.set(campo, cnpjNovo[campo])
       else if (!ehCd) formData.set('cnpjGrupoId', escolha)
       // A recusa volta como valor: lançada, a frase some no build de produção (#404).
@@ -99,7 +100,7 @@ export function NovaLojaDialog({ grupos, grupoIdDefault }: { grupos: Grupo[]; gr
                 {grupos.map(g => <option key={g.id} value={g.id}>{g.nome}</option>)}
               </select>
             </div>
-            {varios && (
+            {aceitaCd && (
               <div className="space-y-1.5">
                 <Label htmlFor="loja-tipo" className="text-xs">Tipo *</Label>
                 <select id="loja-tipo" value={tipo} onChange={e => setTipo(e.target.value === 'cd' ? 'cd' : 'loja')} className={CLASSE_DO_SELECT}>
@@ -136,7 +137,7 @@ export function NovaLojaDialog({ grupos, grupoIdDefault }: { grupos: Grupo[]; gr
             ) : (
               <>
                 {cnpjs.length > 0 && (
-                  <CnpjDaLojaSelect cnpjs={cnpjs} valor={escolha} onChange={setCnpjId} comNovo={podeNovo}
+                  <CnpjDaLojaSelect cnpjs={cnpjs} valor={escolha} onChange={setCnpjId} comNovo={aceitaCnpjNovo}
                     ajuda={escolha === NOVO_CNPJ ? undefined : 'Para corrigir os dados deste CNPJ, use Editar Grupo › CNPJs do grupo.'} />
                 )}
                 {cadastraCnpj && (

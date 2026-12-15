@@ -9,7 +9,7 @@ import { cifrarSenhaFabrica } from '@/lib/fabrica-senha'
 import { motoNaoArquivada } from '@/lib/queries/showroom'
 import { acao, RecusaUsuario, type ResultadoAction } from '@/lib/resultado-action'
 import { criarCnpjDoGrupo, editarCnpjDoGrupo, travarGrupo, type DadosDaEmpresa, type DadosDoCnpj } from '@/lib/cnpj-da-loja-cadastro'
-import { escolherCnpjDoGrupo, FRASE_CNPJ_NAO_ENCONTRADO, FRASE_UM_CNPJ_SO } from '@/lib/grupo-cnpj'
+import { escolherCnpjDoGrupo, FRASE_CNPJ_NAO_ENCONTRADO, FRASE_UM_CNPJ_SO, regrasDaLojaNova } from '@/lib/grupo-cnpj'
 import { cnpjsDoGrupo } from '@/lib/grupo'
 import { CHAVE_GRUPO_VARIOS_CNPJS } from '@/lib/liberacao-gradual-lista'
 import { liberadaParaGrupo } from '@/lib/liberacao-gradual'
@@ -85,15 +85,16 @@ async function criarLoja(formData: FormData) {
   await db.transaction(async tx => {
     const grupo = await travarGrupo(tx, grupoId)
     const cnpjs = await cnpjsDoGrupo(grupo.contaId, grupo.id, tx)
+    const { aceitaCd, aceitaCnpjNovo } = regrasDaLojaNova(variosCnpjs, cnpjs.length)
 
     // O CNPJ vai explícito: o gatilho da 0227 só fica para o código antigo.
     let cnpjGrupoId: string | null = null
     if (tipo === 'cd') {
-      if (!variosCnpjs) throw new RecusaUsuario(FRASE_CD_NAO_LIBERADO)
+      if (!aceitaCd) throw new RecusaUsuario(FRASE_CD_NAO_LIBERADO)
       if (cnpjEscolhido || cnpjNovo) throw new RecusaUsuario(FRASE_CD_SEM_CNPJ)
     } else if (cnpjNovo) {
       // Chave desligada: um CNPJ por grupo, e a 1ª loja é quem traz o CNPJ de um grupo que ainda não tem.
-      if (!variosCnpjs && cnpjs.length > 0) throw new RecusaUsuario(FRASE_UM_CNPJ_SO)
+      if (!aceitaCnpjNovo) throw new RecusaUsuario(FRASE_UM_CNPJ_SO)
       cnpjGrupoId = await criarCnpjDoGrupo(tx, grupo.id, cnpjNovo)
     } else {
       const escolha = escolherCnpjDoGrupo(cnpjs, cnpjEscolhido ?? undefined)

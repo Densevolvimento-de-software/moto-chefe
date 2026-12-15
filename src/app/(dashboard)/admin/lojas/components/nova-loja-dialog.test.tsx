@@ -181,6 +181,21 @@ test('trocar o grupo refaz a tela: de um grupo com a chave ligada (em CD) para u
   assert.deepEqual([campos.grupoId, campos.cnpjGrupoId], ['g-aurora', 'c-aur'])
 })
 
+test('trocar o grupo refaz a tela: de "Cadastrar novo CNPJ…" num grupo com a chave para um sem ela, o pedido leva o CNPJ do grupo e não o novo', async () => {
+  const t = await montar('g-horizonte')
+  await escolherNoSelect('loja-cnpj', 'novo')
+  await t.preencher('cnpj-novo-cnpj', '12.345.678/0001-95')
+  await escolherNoSelect('loja-grupo', 'g-aurora')
+
+  assert.equal(campo('cnpj-novo-cnpj'), null)
+  await preencherLoja(t)
+  await t.clique('Criar')
+
+  const { campos, chaves } = enviado()
+  assert.deepEqual([campos.grupoId, campos.cnpjGrupoId], ['g-aurora', 'c-aur'])
+  assert.deepEqual(chaves.filter(c => CHAVES_DO_CNPJ_NOVO.includes(c)), [])
+})
+
 test('grupo ainda sem CNPJ: os campos do CNPJ novo vêm abertos, sem select, e o pedido os leva', async () => {
   const t = await montar('g-novo')
   assert.equal(campo('loja-cnpj'), null)

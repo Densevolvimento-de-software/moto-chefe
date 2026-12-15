@@ -47,6 +47,17 @@ export function escolherCnpjDoGrupo<T extends { id: string }>(cnpjs: readonly T[
   return unico ? { ok: true, cnpj: unico } : { ok: false, motivo: 'nenhum' }
 }
 
+// Loja nova (#632): o que a chave `grupo_varios_cnpjs` do grupo e os CNPJs que ele já tem deixam escolher. A tela (Nova loja) só oferece
+// o que vale e `criarLoja` recusa o resto por esta mesma função. Fica fora daqui o CD sem CNPJ, que não depende do grupo.
+export function regrasDaLojaNova(variosCnpjs: boolean, qtdCnpjs: number) {
+  return {
+    /** CD só com a chave ligada para o grupo. */
+    aceitaCd: variosCnpjs,
+    /** CNPJ novo só com a chave ligada, ou no grupo que ainda não tem CNPJ (a 1ª loja traz o dele). Desligada, o grupo usa um CNPJ só. */
+    aceitaCnpjNovo: variosCnpjs || qtdCnpjs === 0,
+  }
+}
+
 // CNPJ fora do grupo (de outra Conta, de grupo inexistente ou de grupo sem CNPJ): a mesma frase, sem dizer de qual Conta é.
 export const FRASE_CNPJ_NAO_ENCONTRADO = 'CNPJ não encontrado neste grupo.'
 
