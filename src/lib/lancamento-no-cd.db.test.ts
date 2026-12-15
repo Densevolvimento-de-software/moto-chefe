@@ -310,6 +310,15 @@ for (const l of LANCAMENTOS) {
   }
 }
 
+// O sócio que não escolhe a loja abre a OS na loja do cadastro (abrirOS: input.lojaId || usuario.lojaId); se ela é o CD, a OS recusa também.
+test('OS: o sócio com o CD no cadastro, sem escolher a loja, recebe a frase do CD e nada é gravado', async () => {
+  const c = await novaConta()
+  entrarComo(c, PERSONAS['admin_socio'], { lojaId: c.cdId })
+  const marca = novaMarca()
+  assert.deepEqual(await ordens.abrirOSAction({ lojaId: '', descricao: marca }), { ok: false, erro: FRASE_CD_SO_MOTO })
+  assert.deepEqual(await lojasGravadas('ordens_servico', 'descricao', marca), [])
+})
+
 // Comprovante: o arquivo sobe ao Storage antes da gravação; no CD a recusa vem antes dele (nada fica órfão no bucket).
 const comprovante = () => {
   const form = new FormData()
