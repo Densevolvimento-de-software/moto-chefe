@@ -6,6 +6,7 @@ import { after, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
+import { idDoInsert } from '@/test/semear-conta'
 import { PERSONAS, semearContaComCd, sessaoDaPersona, type ContaComCd, type Persona } from '@/test/semear-loja-cd'
 import { FRASE_CD_SO_MOTO } from '@/lib/loja-cd'
 import type { ResultadoAction } from '@/lib/resultado-action'
@@ -20,6 +21,7 @@ let execRows: Db['execRows']
 let admin: typeof import('@/lib/categorias-admin')
 let caixa: typeof import('@/app/(dashboard)/caixa/actions')
 let ordens: typeof import('@/app/(dashboard)/ordens-servico/actions')
+let agenda: typeof import('@/app/(dashboard)/agenda/actions')
 let usuario: Record<string, unknown> = {}
 let grupoAtivoNoCookie: string | null = null
 const subidosAoStorage: string[] = []
@@ -41,6 +43,7 @@ before(async () => {
   admin = await import('@/lib/categorias-admin')
   caixa = await import('@/app/(dashboard)/caixa/actions')
   ordens = await import('@/app/(dashboard)/ordens-servico/actions')
+  agenda = await import('@/app/(dashboard)/agenda/actions')
 })
 after(async () => {
   for (const m of mocks) m.restore()
@@ -68,8 +71,9 @@ const novaMarca = () => `CD631L${randomUUID().replaceAll('-', '').toUpperCase()}
 const lojasGravadas = async (tabela: string, coluna: string, marca: string): Promise<(string | null)[]> =>
   (await execRows(sql`select loja_id from ${sql.raw(tabela)} where ${sql.raw(coluna)} = ${marca}`)).map(r => r.loja_id)
 
-// A resposta como a tela a recebe: o valor da action, ou a mensagem do erro que ela lançou.
-const resposta = (p: Promise<unknown>) => p.then(valor => ({ valor }), (e: unknown) => ({ lancou: (e as Error).message }))
+// A resposta como a tela a recebe: a recusa devolvida, a mensagem do erro lançado ou, se gravou, só `ok` (o id gerado muda a cada chamada).
+const resposta = (p: Promise<ResultadoAction<unknown>>) =>
+  p.then(r => (r.ok ? { ok: true } : r), (e: unknown) => ({ lancou: (e as Error).message }))
 
 type Lancamento = {
   rotulo: string
@@ -93,6 +97,23 @@ const LANCAMENTOS: Lancamento[] = [
     rotulo: 'OS',
     comOCd: 'aux_adm com o CD como loja',
     chamar: (lojaId, marca) => ordens.abrirOSAction({ lojaId, descricao: marca }),
+    gravados: marca => lojasGravadas('ordens_servico', 'descricao', marca),
+  },
+  {
+    rotulo: 'agendamento',
+    comOCd: 'aux_adm com o CD como loja',
+    chamar: (lojaId, marca) => agenda.criarAgendamentoAction({
+      lojaId, clienteNome: marca, clienteFone: '35999990631', tipoServico: 'Revisão geral', dataHoraInicio: '2026-12-20T13:00:00Z',
+    }),
+    gravados: marca => lojasGravadas('agendamentos', 'cliente_nome', marca),
+  },
+  {
+    rotulo: 'agendamento virando OS',
+    comOCd: 'aux_adm com o CD como loja',
+    // Nenhuma tela cria agendamento no CD, mas um antigo (ou gravado por script) pode estar nele.
+    alvo: (_c, lojaId) => idDoInsert(db, sql`insert into agendamentos (loja_id, cliente_nome, cliente_fone, tipo_servico, data_hora_inicio)
+      values (${lojaId}, 'Cliente CD631L', '35999990631', 'Revisão geral', '2026-12-20T13:00:00Z') returning id`),
+    chamar: (agendamentoId, marca) => agenda.agendamentoVirarOSAction(agendamentoId, { descricao: marca }),
     gravados: marca => lojasGravadas('ordens_servico', 'descricao', marca),
   },
 ]

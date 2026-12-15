@@ -1,6 +1,6 @@
 'use server'
 import { getUsuarioLogado } from '@/lib/auth'
-import { podeAgirNaLoja } from '@/lib/acesso-registro'
+import { exigirLojaQueLanca, podeAgirNaLoja } from '@/lib/acesso-registro'
 import { db } from '@/lib/db'
 import { agendamentos, ordensServico, lojas } from '@/lib/db/schema'
 import { eq } from 'drizzle-orm'
@@ -42,6 +42,7 @@ async function criarAgendamento(input: CriarAgendamentoInput) {
   const lojaId  = isAdmin ? input.lojaId : usuario.lojaId
   if (!lojaId) throw new RecusaUsuario('Loja não identificada')
   if (!(await podeAgirNaLoja(usuario, lojaId))) throw new RecusaUsuario('Sem permissão para esta loja')
+  await exigirLojaQueLanca(lojaId)
   await conferirVinculosDaConta(lojaId, { mecanicoId: input.mecanicoId }, usuario.grupoLiberado)
 
   const [ag] = await db.insert(agendamentos).values({
@@ -116,6 +117,7 @@ async function agendamentoVirarOS(agendamentoId: string, input: VirarOSInput = {
     throw new RecusaUsuario('Sem permissão')
   }
   const ag = await verificarTenantAgendamento(agendamentoId, usuario)
+  await exigirLojaQueLanca(ag.lojaId)
 
   if (ag.osId) throw new RecusaUsuario('Este agendamento já tem uma OS vinculada')
 
