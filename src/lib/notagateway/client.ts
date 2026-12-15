@@ -165,8 +165,8 @@ export async function consultarNfe(cfg: ConfigNotaGateway, idExterno: string, { 
  * Consultar Empresa: a única leitura do cadastro do emitente (https://docs.notagateway.com.br/v2/reference/consultar-empresa).
  * Erro só com o status: a resposta traz o empresaId.
  */
-async function consultarEmpresa(cfg: ConfigNotaGateway): Promise<unknown> {
-  const r = await chamar(cfg, 'GET', `/empresas/${encodeURIComponent(cfg.empresaId)}`)
+async function consultarEmpresa(cfg: ConfigNotaGateway, signal?: AbortSignal): Promise<unknown> {
+  const r = await chamar(cfg, 'GET', `/empresas/${encodeURIComponent(cfg.empresaId)}`, undefined, signal)
   if (r.status >= 400) throw new Error(`Consultar Empresa respondeu HTTP ${r.status}`)
   return r.json
 }
@@ -194,12 +194,13 @@ export type CadastroDaEmpresaNg = {
 }
 
 /**
- * Leitura dos salvares de credencial e de regra: CNPJ, situação e regime saem da mesma consulta.
+ * Leitura do painel do CNPJ, ao abrir, e dos salvares de credencial e de regra: CNPJ, situação e regime saem da mesma consulta.
+ * Com tempo limite (`TEMPO_LIMITE_DA_CONSULTA_MS`): sem resposta, lança `TimeoutError`.
  * DANFE e carta usam `dadosDaEmpresaNaNg`. Erro só com o status: a resposta traz o empresaId.
  * https://docs.notagateway.com.br/v2/reference/consultar-empresa
  */
-export async function cadastroDaEmpresaNaNg(cfg: ConfigNotaGateway): Promise<CadastroDaEmpresaNg> {
-  const j = ((await consultarEmpresa(cfg)) ?? {}) as Record<string, unknown>
+export async function cadastroDaEmpresaNaNg(cfg: ConfigNotaGateway, tempoLimiteMs = TEMPO_LIMITE_DA_CONSULTA_MS): Promise<CadastroDaEmpresaNg> {
+  const j = ((await consultarEmpresa(cfg, AbortSignal.timeout(tempoLimiteMs))) ?? {}) as Record<string, unknown>
   if (typeof j.cnpj !== 'string' || !j.cnpj) throw new Error('Consultar Empresa sem CNPJ na resposta')
   return {
     cnpj: j.cnpj,
@@ -328,9 +329,10 @@ export async function pedirInutilizacao(
 export type InutilizacaoConsultada = { status: string; motivoStatus: string | null; protocolo: string | null }
 
 /**
- * Tempo limite só nesta consulta, da qual a rotina de hora em hora (#67) depende para não ficar presa até o fim da
- * função. O GET não muda nada na NG, então desistir e consultar de novo é seguro. POST e DELETE não têm, porque sem
- * resposta não se sabe se a NG recebeu.
+ * Tempo limite das duas consultas (GET) que desistem: a da inutilização, da qual a rotina de hora em hora (#67) depende para não ficar
+ * presa até o fim da função, e a do cadastro da empresa, que o painel do CNPJ dispara ao abrir e que, sem limite, seguraria o "Salvar"
+ * seguinte na fila de Server Actions do Next. Desistir e consultar de novo é seguro: o GET não muda nada na NG. POST e DELETE não têm
+ * (sem resposta, não se sabe se a NG recebeu), nem as leituras da empresa da emissão e do DANFE: a emissão segue como estava.
  */
 const TEMPO_LIMITE_DA_CONSULTA_MS = 15_000
 
