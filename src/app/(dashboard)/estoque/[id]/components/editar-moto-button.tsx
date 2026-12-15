@@ -73,7 +73,7 @@ export function EditarMotoButton({ moto, lojas, modelos, temVenda }: Props) {
     }
     setLoading(true)
     try {
-      await editarMotoAction(moto.id, {
+      const r = await editarMotoAction(moto.id, {
         chassi: chassi.trim(),
         cor: cor.trim().toUpperCase(),
         motor: motor.trim(),
@@ -83,6 +83,7 @@ export function EditarMotoButton({ moto, lojas, modelos, temVenda }: Props) {
         status,
         disponibilidade: disponibilidade === '__null__' ? null : disponibilidade,
       })
+      if (!r.ok) { toast.error(r.erro); return }
       toast.success('Moto atualizada!')
       setOpen(false)
     } catch (e: unknown) {

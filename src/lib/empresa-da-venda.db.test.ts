@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
 import {
-  cnpjDeTeste, idDoInsert, semearContaVazia, semearDoisCnpjs, semearGrupo, semearUsuario, semearVenda,
+  cnpjDeTeste, semearContaVazia, semearDoisCnpjs, semearGrupo, semearLoja, semearUsuario, semearVenda,
 } from '@/test/semear-conta'
 import { formatarCpfCnpj } from '@/lib/documento'
 
@@ -233,8 +233,10 @@ test('loja marcada com grupo da mesma Conta vence o CNPJ da loja de 2 CNPJs', as
 test('loja de CD: a empresa sai sem razão nem CNPJ, e o cadastro conta como incompleto', async () => {
   await emTransacaoDesfeita(async tx => {
     const s = await semearContas(tx)
-    const cdId = await idDoInsert(tx, sql`insert into lojas (nome, cidade, endereco, grupo_id, tipo) values ('CD', 'C', 'R', ${s.g1.grupoId}, 'cd') returning id`)
-    const v = await semearVenda(tx, cdId, s.usuarioId)
+    // Venda que já estava na loja quando ela virou CD: o gatilho da 0260 (#631) não deixa gravar venda direto num CD, mas a antiga segue legível.
+    const lojaId = await semearLoja(tx, s.g1.grupoId, 'Loja que vira CD')
+    const v = await semearVenda(tx, lojaId, s.usuarioId)
+    await tx.execute(sql`update lojas set tipo = 'cd', cnpj_grupo_id = null where id = ${lojaId}`)
     const e = await mod.empresaDaVenda(v, tx)
     assert.equal(e?.empresa.cnpj, null)
     assert.equal(e?.empresa.razaoSocial, null)

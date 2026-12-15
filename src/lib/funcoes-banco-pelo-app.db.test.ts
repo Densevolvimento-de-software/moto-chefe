@@ -103,7 +103,7 @@ const estadoTransferencia = (id: string) => umaLinha(sql`
 
 test('aceitar transferência leva a moto para a loja de destino', async () => {
   const id = await transferenciaPendente(await novaMoto())
-  await transf.aceitarTransferenciaAction(id)
+  assert.deepEqual(await transf.aceitarTransferenciaAction(id), { ok: true, dados: undefined })
   assert.deepEqual(await estadoTransferencia(id), { status: 'aceita', respondido_por: quem.socio.id, loja_id: s.destinoId })
 })
 
@@ -116,10 +116,26 @@ test('recusar transferência deixa a moto na loja de origem, com a observação'
 
 test('aceitar de novo a transferência já aceita recusa com o motivo do banco e não muda nada', async () => {
   const id = await transferenciaPendente(await novaMoto())
-  await transf.aceitarTransferenciaAction(id)
+  assert.deepEqual(await transf.aceitarTransferenciaAction(id), { ok: true, dados: undefined })
   await assert.rejects(transf.aceitarTransferenciaAction(id),
     (e: { cause?: { message?: string } }) => /não está pendente/.test(e.cause?.message ?? ''))
   assert.deepEqual(await estadoTransferencia(id), { status: 'aceita', respondido_por: quem.socio.id, loja_id: s.destinoId })
+})
+
+// Guarda: dentro da mesma Conta a frase de permissão segue valendo (a de outra Conta está mais abaixo).
+test('aux_adm de outra loja da mesma Conta não aceita nem recusa a transferência: a frase de permissão de sempre', async () => {
+  const id = await transferenciaPendente(await novaMoto())
+  usuarioDaSessao = quem.aux
+  assert.deepEqual(await transf.aceitarTransferenciaAction(id), { ok: false, erro: 'Sem permissão para responder transferência de outra loja' })
+  await assert.rejects(transf.recusarTransferenciaAction(id, 'x'), { message: 'Sem permissão para responder transferência de outra loja' })
+  assert.deepEqual(await estadoTransferencia(id), { status: 'pendente', respondido_por: null, loja_id: s.lojaId })
+})
+
+test('vendedor não aceita transferência: a frase de permissão volta como valor e a transferência segue pendente', async () => {
+  const id = await transferenciaPendente(await novaMoto())
+  usuarioDaSessao = { ...quem.aux, papel: 'vendedor' }
+  assert.deepEqual(await transf.aceitarTransferenciaAction(id), { ok: false, erro: 'Sem permissão para aceitar transferência' })
+  assert.deepEqual(await estadoTransferencia(id), { status: 'pendente', respondido_por: null, loja_id: s.lojaId })
 })
 
 test('encerrar garantia fecha a garantia e devolve a moto, com a data informada', async () => {
@@ -186,8 +202,12 @@ test('correção de status pelo admin grava o status e o histórico', async () =
 describe('usuário de outra Conta', () => {
   const inexistente = '00000000-0000-4000-8000-000000000891'
   const recusaIgualAInexistente = async (agir: (id: string) => Promise<unknown>, id: string) => {
+    // A frase vem da recusa devolvida como valor ({ ok: false, erro }) ou da lançada (message).
     const frase = async (alvo: string) => {
-      try { await agir(alvo); return 'aceitou' } catch (e) { return (e as Error).message }
+      try {
+        const r = (await agir(alvo)) as { ok?: boolean; erro?: string } | undefined
+        return r?.ok === false ? String(r.erro) : 'aceitou'
+      } catch (e) { return (e as Error).message }
     }
     const paraInexistente = await frase(inexistente)
     assert.match(paraInexistente, /não encontrad[oa]$/)
@@ -197,6 +217,15 @@ describe('usuário de outra Conta', () => {
   test('não aceita nem recusa transferência da Conta A', async () => {
     const id = await transferenciaPendente(await novaMoto())
     usuarioDaSessao = quem.socioB
+    await recusaIgualAInexistente(alvo => transf.aceitarTransferenciaAction(alvo), id)
+    await recusaIgualAInexistente(alvo => transf.recusarTransferenciaAction(alvo, 'x'), id)
+    assert.deepEqual(await estadoTransferencia(id), { status: 'pendente', respondido_por: null, loja_id: s.lojaId })
+  })
+
+  // A frase de permissão ("outra loja") só vale dentro da Conta do aux_adm: a transferência da Conta A recebe a do id inexistente.
+  test('aux_adm de outra Conta não aceita nem recusa transferência da Conta A: a mesma frase do id inexistente', async () => {
+    const id = await transferenciaPendente(await novaMoto())
+    usuarioDaSessao = quem.auxB
     await recusaIgualAInexistente(alvo => transf.aceitarTransferenciaAction(alvo), id)
     await recusaIgualAInexistente(alvo => transf.recusarTransferenciaAction(alvo, 'x'), id)
     assert.deepEqual(await estadoTransferencia(id), { status: 'pendente', respondido_por: null, loja_id: s.lojaId })

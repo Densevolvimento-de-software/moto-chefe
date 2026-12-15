@@ -24,7 +24,8 @@ export function ReatribuirLojaForm({ motos, lojas }: { motos: Moto[]; lojas: Loj
     if (!motoId || !novaLojaId || !observacao) return
     setLoading(true)
     try {
-      await reatribuirLojaMotaAction(motoId, novaLojaId, observacao)
+      const r = await reatribuirLojaMotaAction(motoId, novaLojaId, observacao)
+      if (!r.ok) { toast.error(r.erro); return }
       setMotoId(''); setNovaLojaId(''); setObservacao('')
       toast.success('Loja reatribuída com sucesso.')
     } catch (e: any) {

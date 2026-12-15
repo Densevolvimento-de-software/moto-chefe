@@ -44,7 +44,7 @@ import { acao, RecusaUsuario } from '@/lib/resultado-action'
 import { pedidoDoUsuario } from '@/lib/pedido-do-usuario'
 import { podeEntrarNaConclusao, podeEfetivarPedido } from '@/lib/efetivar-pedido-permissao'
 import { lojasLiberadasParaConcluir } from '@/lib/nf-saida-vendedor-lista'
-import { daContaDo, motoDoUsuario, travarMotoNaoArquivada } from '@/lib/moto-do-usuario'
+import { daContaDo, motoDoUsuario, travarMotoNaLoja } from '@/lib/moto-do-usuario'
 import { aprovacaoDoUsuario } from '@/lib/aprovacao-do-usuario'
 import { voltarMotoAoEstoque } from '@/lib/motos-vendidas-sem-venda'
 import { vendedorDaConta } from '@/lib/vendedor-da-conta'
@@ -311,8 +311,8 @@ async function criarVendaTx(
 ): Promise<{ vendaId: string }> {
   const { moto, data, vendedorId, efetivadoPor, dataVendaFinal, origem, grupoLiberado } = params
   const pagamentos = pagamentosParaGravar(data.pagamentos, CAMPOS_PAGAMENTO_VENDA, [])
-  // A aprovação grava bem depois do pedido: o status se confere de novo na linha travada.
-  const naoVende = motivoParaNaoVender((await travarMotoNaoArquivada(tx, moto.id)).status)
+  // A aprovação grava bem depois do pedido: o status e a loja se conferem de novo na linha travada.
+  const naoVende = motivoParaNaoVender((await travarMotoNaLoja(tx, moto.id, moto.lojaId)).status)
   if (naoVende) throw new RecusaUsuario(naoVende)
   // Aqui, e não só na action: a aprovação guardada chega direto (#460).
   await conferirMaquininhas(tx, moto.lojaId, pagamentos)
@@ -1159,7 +1159,7 @@ async function registrarReserva(data: DadosReserva) {
   let reservaId = ''
 
   await db.transaction(async (tx) => {
-    await travarMotoNaoArquivada(tx, data.motoId)
+    await travarMotoNaLoja(tx, data.motoId, moto.lojaId)
     const valorTotalNum = parseFloat(data.valorTotalVenda)
 
     const dataReservaFinal = data.dataReserva ? new Date(data.dataReserva + 'T12:00:00') : new Date()
@@ -1731,7 +1731,7 @@ async function solicitarAprovacaoVenda(
   }
 
   await db.transaction(async (tx) => {
-    await travarMotoNaoArquivada(tx, moto.id)
+    await travarMotoNaLoja(tx, moto.id, moto.lojaId)
     await tx.insert(aprovacoesVenda).values({
       motoId: moto.id,
       lojaId: moto.lojaId,
