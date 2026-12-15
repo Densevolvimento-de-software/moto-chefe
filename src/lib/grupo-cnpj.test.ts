@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   acharCnpjNaLista, cnpjTem14Digitos, ehRecusaDoCnpj, escolherCnpjDoGrupo, escolherCnpjPeloTitular, FRASE_CNPJ_EM_OUTRO_GRUPO, FRASE_CNPJ_INVALIDO,
-  FRASE_CNPJ_JA_E_DO_GRUPO, FRASE_CNPJ_NAO_ENCONTRADO, FRASE_UM_CNPJ_SO, grupoTemVariosCnpjs, regrasDaLojaNova, somenteDigitos, unicoOuNada,
+  FRASE_CNPJ_JA_E_DO_GRUPO, FRASE_CNPJ_NAO_ENCONTRADO, FRASE_UM_CNPJ_SO, grupoTemVariosCnpjs, regrasDaLojaNova, rotuloDoCnpj, somenteDigitos, unicoOuNada,
 } from './grupo-cnpj'
 
 test('acha a linha do CNPJ na lista, com ou sem máscara; nulo, vazio, 13 dígitos e fora da lista dão nada', () => {
@@ -105,4 +105,10 @@ test('loja nova: CNPJ novo com a chave ligada, ou na chave desligada só se o gr
   assert.equal(regrasDaLojaNova(false, 1).aceitaCnpjNovo, false)
   assert.equal(regrasDaLojaNova(false, 2).aceitaCnpjNovo, false)
   for (const qtd of [0, 1, 3]) assert.equal(regrasDaLojaNova(true, qtd).aceitaCnpjNovo, true, `chave ligada, ${qtd} CNPJs`)
+})
+
+test('rótulo do CNPJ: razão social e CNPJ formatado, ou só o CNPJ quando não há razão social', () => {
+  assert.equal(rotuloDoCnpj({ cnpj: '45997418000153', razaoSocial: ' Horizonte Veículos Ltda. ' }), 'Horizonte Veículos Ltda. · 45.997.418/0001-53')
+  assert.equal(rotuloDoCnpj({ cnpj: '45997418000153', razaoSocial: null }), '45.997.418/0001-53')
+  assert.equal(rotuloDoCnpj({ cnpj: '45.997.418/0001-53', razaoSocial: '  ' }), '45.997.418/0001-53')
 })

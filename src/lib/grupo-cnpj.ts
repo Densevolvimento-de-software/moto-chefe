@@ -1,3 +1,5 @@
+import { formatarCpfCnpj } from '@/lib/documento'
+
 // Um CNPJ que chega de fora pode vir com pontuação diferente da que está em
 // `grupos.cnpj`. Comparar como string exata faz a busca falhar sem aviso se o
 // cadastro tiver sido digitado com máscara diferente (só dígitos, espaço
@@ -18,6 +20,12 @@ export function cnpjTem14Digitos(cnpj: string): boolean {
 // Grupo com 2 ou mais CNPJs: a Entrada e a tela pedem o CNPJ comprador. Tela e servidor usam esta função.
 export function grupoTemVariosCnpjs(cnpjs: readonly unknown[]): boolean {
   return cnpjs.length > 1
+}
+
+// Rótulo do CNPJ nos selects (Entrada, filtro de Notas Recebidas): "Razão social · 11.222.333/0001-81", ou só o CNPJ sem razão social.
+export function rotuloDoCnpj({ cnpj, razaoSocial }: { cnpj: string; razaoSocial: string | null }): string {
+  const documento = formatarCpfCnpj(cnpj)
+  return razaoSocial?.trim() ? `${razaoSocial.trim()} · ${documento}` : documento
 }
 
 // Busca na Conta com dois candidatos é ambígua: sem dono certo, devolve nada.
