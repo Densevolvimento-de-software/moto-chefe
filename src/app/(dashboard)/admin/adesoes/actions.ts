@@ -278,7 +278,7 @@ export async function aplicarCertificadoAction(adesaoId: string, uf: string) {
   const u = await assertAdmin()
   if (!(await contratoAssinado(adesaoId))) return { ok: false as const, erro: 'O contrato desta adesão ainda não foi assinado' }
   const r = await aplicarCertificadoDaAdesao({ adesaoId, uf, usuarioId: u.id })
-  if (r.ok) { revalidatePath('/admin/adesoes'); revalidatePath('/admin/certificados') }
+  if (r.ok) { revalidatePath('/admin/adesoes'); revalidatePath('/admin/notas-fiscais') }
   return r
 }
 

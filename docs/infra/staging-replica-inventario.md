@@ -193,7 +193,7 @@ Não testado; tempo não medido.
   recusadas no staging pela trava de `src/lib/notagateway/ambiente.ts`.
 - Certificados A1 (`certificados_digitais` e `adesoes_mova.cert_arquivo`): os arquivos ficam no Storage, que
   não entra na réplica. Não testado: se a `CERT_MASTER_KEY` do staging for diferente da de produção, os
-  certificados copiados não abrem e a emissão de NF-e falha. O A1 não é copiado: o Luis envia pela tela no staging.
+  certificados copiados não abrem e a emissão de NF-e falha. O A1 não é copiado: o Luis envia pelo painel do CNPJ, em Notas Fiscais, no staging.
 - Integrações (Bling, Mercado Pago, Kommo, Vercel): credencial apagada, integração desligada. Sincronismo
   não roda, e isso é o esperado.
 - Login: e-mails reais trocados. Só entram os 16 usuários `@teste.meumova.com` do seed, com a senha de `SEED_SENHA`.

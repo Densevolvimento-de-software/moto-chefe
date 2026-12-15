@@ -236,7 +236,7 @@ function PassoCertificado({ adesaoId, dados, aoAplicar }: Passo) {
       {dados.certificadoAplicadoEm ? (
         <p className="text-sm text-muted-foreground">Aplicado em {formatarData(dados.certificadoAplicadoEm)} e apagado da adesão.</p>
       ) : !dados.temCertificadoNaAdesao ? (
-        <p className="text-sm text-muted-foreground">A adesão não tem certificado. Envie em <Link href="/admin/certificados" className="underline">/admin/certificados</Link>.</p>
+        <p className="text-sm text-muted-foreground">A adesão não tem certificado. Envie em <Link href="/admin/notas-fiscais" className="underline">/admin/notas-fiscais</Link>.</p>
       ) : (
         <div className="flex flex-wrap items-end gap-2">
           <div className="space-y-1">
