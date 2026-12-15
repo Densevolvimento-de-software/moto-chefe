@@ -45,6 +45,8 @@ const sha256 = (texto: string) => createHash('sha256').update(texto).digest('hex
 const CLAUSULA_34_NOVA = '3.4. Taxa de implantação: R$ 399,00, paga no primeiro acesso do CLIENTE ao sistema.'
 const CLAUSULA_34_ZERO = '<p>3.4. Não há taxa de implantação. O acesso ao sistema é liberado ao fim da implantação.</p>'
 const ACESSO = new Date('2026-11-09T15:00:00Z')
+// Quem cai na /mensalidade por um grupo de uma loja só (a regra do sócio): é o que estes testes leem de `bloqueado`.
+const SOCIO = { papel: 'admin_socio', papelReal: 'admin_socio', lojaId: null }
 const FICHA = {
   razaoSocial: 'ISENTA LTDA',
   cnpj: '11.222.333/0001-81',
@@ -179,7 +181,7 @@ test('taxa zero com contrato assinado: o contrato sai sem taxa, o 1º acesso nã
   await db.execute(sql`update contratos_adesao set status = 'assinado', assinado_em = now() where adesao_id = ${a.adesaoId}`)
   assert.deepEqual(await registrarPrimeiroAcesso(a.grupoId, ACESSO), { adesaoId: null })
   assert.deepEqual(await linhas(sql`select tipo from mensalidades where grupo_id = ${a.grupoId}`), [])
-  assert.equal((await situacaoMensalidade(a.grupoId, [], ACESSO)).bloqueado, false)
+  assert.equal((await situacaoMensalidade(a.grupoId, [], SOCIO, ACESSO)).bloqueado, false)
 })
 
 test('isenção na Conta A não toca a Conta B: B mantém a taxa de 399 e, no 1º acesso, ganha a adesão aberta que bloqueia', async () => {
@@ -192,8 +194,8 @@ test('isenção na Conta A não toca a Conta B: B mantém a taxa de 399 e, no 1�
   assert.deepEqual(await linhas(sql`select taxa_implantacao::text as taxa from adesoes_mova where id = ${b.adesaoId}`), [{ taxa: '399.00' }])
   assert.deepEqual(await linhas(sql`select grupo_id, tipo, valor::text as valor, status from mensalidades where grupo_id in (${a.grupoId}, ${b.grupoId})`),
     [{ grupo_id: b.grupoId, tipo: 'adesao', valor: '399.00', status: 'aberta' }])
-  assert.equal((await situacaoMensalidade(a.grupoId, [], ACESSO)).bloqueado, false)
-  assert.equal((await situacaoMensalidade(b.grupoId, [], ACESSO)).bloqueado, true)
+  assert.equal((await situacaoMensalidade(a.grupoId, [], SOCIO, ACESSO)).bloqueado, false)
+  assert.equal((await situacaoMensalidade(b.grupoId, [], SOCIO, ACESSO)).bloqueado, true)
 })
 
 test('isentarTaxa como texto "true" não isenta: taxa 0,00 é recusada como sem a flag e a ficha não muda', async () => {

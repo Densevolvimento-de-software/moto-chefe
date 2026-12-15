@@ -4,14 +4,14 @@ import { grupoAtivoDaRequisicao } from '@/lib/grupo'
 import { hojeBrt } from '@/lib/data-venda'
 import { logoutAction } from '@/app/(auth)/login/actions'
 import { GroupSelector } from '@/components/layout/group-selector'
-import { estaBloqueado, podePagarMensalidade, valorAtualizado } from '@/lib/mensalidade/regras'
-import { abertasCobraveis } from '@/lib/mensalidade/bloqueio'
+import { podePagarMensalidade, valorAtualizado } from '@/lib/mensalidade/regras'
+import { abertasCobraveis, SEM_MENSALIDADE, situacaoDasAbertas } from '@/lib/mensalidade/bloqueio'
 import { gruposDaMensalidade } from '@/lib/mensalidade/grupos'
 import { CabecalhoMensalidade, ListaMensalidades } from './lista'
 
-// Fora do layout do painel de propósito: é a única tela aberta para o grupo bloqueado.
-// O bloqueio é do grupo ativo; quem paga vê as mensalidades de todos os grupos que enxerga
-// e troca de grupo pelo seletor para sair de um bloqueado. Layout: variante 3 (19/10/2026).
+// Fora do layout do painel de propósito: é a única tela aberta para quem caiu na mensalidade.
+// Quem cai é o que a regra do layout diz (`situacaoDasAbertas`, por loja: #704); quem paga vê as mensalidades de todos os
+// grupos que enxerga, agrupadas por grupo, e troca de grupo pelo seletor para sair de um bloqueado. Variante A (14/12/2026).
 export default async function MensalidadePage() {
   const usuario = await getUsuarioLogado()
   const ativo = await grupoAtivoDaRequisicao(usuario).catch(() => null)
@@ -22,22 +22,25 @@ export default async function MensalidadePage() {
       console.error('[mensalidade] leitura da página:', e instanceof Error ? e.message : e)
       return { abertas: [], falhou: true }
     })
-  const { abertas } = leitura
   const hoje = hojeBrt()
-  const doAtivo = abertas.filter(a => a.m.grupoId === ativo?.id).map(a => a.m)
-  const bloqueado = estaBloqueado(doAtivo, hoje)
-  const adesaoEmAberto = doAtivo.some(m => m.tipo === 'adesao')
-  const linhas = abertas.map(a => ({ ...a, ...valorAtualizado(a.m, hoje) }))
+  // Quem cai e se o grupo é de uma loja só vêm da mesma função do layout, sobre tudo o que a leitura trouxe. Quem não paga só recebe a
+  // cobrança da própria loja: nome e valor de outra loja não chegam nem ao HTML.
+  const { bloqueado, unico } = ativo ? situacaoDasAbertas(leitura.abertas, ativo.id, usuario, hoje) : SEM_MENSALIDADE
+  const linhas = (paga ? leitura.abertas : leitura.abertas.filter(a => a.m.lojaId === usuario.lojaId)).map(a => ({ ...a, ...valorAtualizado(a.m, hoje) }))
+  const doAtivo = linhas.filter(l => l.m.grupoId === ativo?.id)
   const totalAberto = linhas.reduce((s, l) => s + l.total, 0)
 
   return (
     <div className="min-h-screen bg-background">
       <GroupSelector usuario={usuario} />
 
-      <CabecalhoMensalidade grupo={ativo?.nome ?? null} adesaoEmAberto={adesaoEmAberto} bloqueado={bloqueado} totalAberto={totalAberto} paga={paga} />
+      <CabecalhoMensalidade
+        grupo={ativo?.nome ?? null} unico={unico} adesoes={doAtivo.filter(l => l.m.tipo === 'adesao').map(l => l.lojaNome)}
+        loja={paga ? null : doAtivo[0]?.lojaNome ?? null} bloqueado={bloqueado} totalAberto={totalAberto} paga={paga}
+      />
 
       <main className="mx-auto max-w-6xl space-y-3 px-4 py-6 sm:px-6">
-        <ListaMensalidades paga={paga} linhas={linhas} hoje={hoje} leituraFalhou={leitura.falhou} />
+        <ListaMensalidades paga={paga} linhas={linhas} hoje={hoje} leituraFalhou={leitura.falhou} unico={unico} />
 
         <div className="flex justify-between pt-2 text-sm">
           {!bloqueado ? <Link href="/dashboard" className="text-primary-text underline">Voltar ao sistema</Link> : <span />}

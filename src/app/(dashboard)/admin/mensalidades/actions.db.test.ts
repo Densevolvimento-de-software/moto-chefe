@@ -40,6 +40,8 @@ let situacaoMensalidade: typeof import('@/lib/mensalidade/bloqueio')['situacaoMe
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const linhas = async (q: ReturnType<typeof sql>) => ((await db.execute(q)) as unknown as { rows: any[] }).rows
+// Quem cai na /mensalidade por um grupo de uma loja só (a regra do sócio): é o que o teste lê de `bloqueado`.
+const SOCIO = { papel: 'admin_socio', papelReal: 'admin_socio', lojaId: null }
 
 let cnpjSeq = 0
 async function grupoComAdesaoAberta(nome: string): Promise<Base & { adesaoId: string }> {
@@ -82,7 +84,7 @@ test('"Conferir agora" acha o pagamento aprovado da adesão, dá baixa e o grupo
   pagamentosNoMercadoPago = [pagamento(g.adesaoId)]
   assert.deepEqual(await conferirPagamentoAction(g.adesaoId), { ok: true, paga: true, motivo: 'Pagamento aprovado encontrado; baixa feita' })
   assert.equal(await statusDa(g.adesaoId), 'paga')
-  assert.equal((await situacaoMensalidade(g.grupoId, [], new Date('2026-11-10T15:00:00Z'))).bloqueado, false)
+  assert.equal((await situacaoMensalidade(g.grupoId, [], SOCIO, new Date('2026-11-10T15:00:00Z'))).bloqueado, false)
 })
 
 test('"Conferir agora" com pagamento pendente ou menor que a taxa não dá baixa e diz por quê', async () => {
