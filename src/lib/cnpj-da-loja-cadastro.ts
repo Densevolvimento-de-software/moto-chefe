@@ -8,8 +8,9 @@ import { and, eq } from 'drizzle-orm'
 import type { db } from '@/lib/db'
 import { cnpjsGrupo, grupos } from '@/lib/db/schema'
 import { cnpjValido } from '@/lib/documento'
-import { FRASE_CNPJ_EM_OUTRO_GRUPO, somenteDigitos } from '@/lib/grupo-cnpj'
+import { FRASE_CNPJ_EM_OUTRO_GRUPO, FRASE_CNPJ_NAO_ENCONTRADO, somenteDigitos } from '@/lib/grupo-cnpj'
 import { RecusaUsuario } from '@/lib/resultado-action'
+import { ehUuid } from '@/lib/uuid'
 
 type Escritor = Pick<typeof db, 'select' | 'insert' | 'update'>
 
@@ -22,6 +23,9 @@ export type DadosDoCnpj = {
   comarcaForo: string | null
   emailContador: string | null
 }
+
+/** Os 5 dados da empresa de um CNPJ que já existe. O número não está aqui porque não muda (Q5). */
+export type DadosDaEmpresa = Omit<DadosDoCnpj, 'cnpj'>
 
 const FRASE_CNPJ_INVALIDO = 'O CNPJ não é válido. Confira os números.'
 const FRASE_CNPJ_JA_E_DO_GRUPO = 'Este CNPJ já é deste grupo. Escolha ele na lista, em "CNPJ da loja".'
@@ -60,6 +64,34 @@ export async function criarCnpjDoGrupo(tx: Escritor, grupoId: string, dados: Dad
   }
   await copiarCnpjUnicoParaOGrupo(tx, grupoId)
   return nova.id
+}
+
+/**
+ * Lê o grupo pelo id e tranca a linha dele até o fim da transação de quem chama: duas gravações no mesmo grupo não contam os CNPJs
+ * de antes uma da outra. `no key update` deixa passar quem só aponta para o grupo por chave estrangeira. Grupo que não existe e
+ * id que nem é um UUID recebem a mesma recusa.
+ */
+export async function travarGrupo(tx: Pick<typeof db, 'select'>, grupoId: string) {
+  const [grupo] = ehUuid(grupoId)
+    ? await tx.select({ id: grupos.id, contaId: grupos.contaId }).from(grupos).where(eq(grupos.id, grupoId)).for('no key update')
+    : []
+  if (!grupo) throw new RecusaUsuario('Grupo não encontrado')
+  return grupo
+}
+
+/**
+ * Corrige os dados da empresa de um CNPJ do grupo; vale para todas as lojas dele, que leem a empresa pela linha. A linha tem de
+ * ser do grupo: de outro (da mesma Rede ou de outra), inexistente ou nem um id recebe a mesma frase, e nada grava. Com 1 CNPJ só,
+ * o grupo recebe a mesma cópia (escrita dupla).
+ */
+export async function editarCnpjDoGrupo(tx: Escritor, grupoId: string, cnpjGrupoId: string, dados: DadosDaEmpresa): Promise<void> {
+  const { razaoSocial, enderecoSede, cidadeSede, comarcaForo, emailContador } = dados
+  const [linha] = ehUuid(cnpjGrupoId)
+    ? await tx.update(cnpjsGrupo).set({ razaoSocial, enderecoSede, cidadeSede, comarcaForo, emailContador })
+      .where(and(eq(cnpjsGrupo.id, cnpjGrupoId), eq(cnpjsGrupo.grupoId, grupoId))).returning({ id: cnpjsGrupo.id })
+    : []
+  if (!linha) throw new RecusaUsuario(FRASE_CNPJ_NAO_ENCONTRADO)
+  await copiarCnpjUnicoParaOGrupo(tx, grupoId)
 }
 
 /**

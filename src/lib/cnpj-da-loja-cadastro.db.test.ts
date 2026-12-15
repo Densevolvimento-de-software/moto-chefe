@@ -5,11 +5,11 @@ import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { cnpjDeTeste, cnpjDoId, cnpjIdDoGrupo, idDoInsert, semearContaBase, semearContaVazia, semearGrupo, semearSegundoCnpj } from '@/test/semear-conta'
+import { cnpjDeTeste, cnpjDoId, cnpjIdDoGrupo, idDoInsert, semearContaBase, semearContaVazia, semearDoisCnpjs, semearGrupo, semearLoja, semearSegundoCnpj } from '@/test/semear-conta'
 import { novoEsperando, sessaoQueSegura } from '@/test/corrida'
 import { formatarCpfCnpj } from '@/lib/documento'
 import { RecusaUsuario } from '@/lib/resultado-action'
-import { copiarCnpjUnicoParaOGrupo, criarCnpjDoGrupo } from './cnpj-da-loja-cadastro'
+import { copiarCnpjUnicoParaOGrupo, criarCnpjDoGrupo, editarCnpjDoGrupo } from './cnpj-da-loja-cadastro'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -19,9 +19,11 @@ if (!['localhost', '127.0.0.1'].includes(new URL(url).hostname)) {
 process.env.DATABASE_URL = url
 
 let db: typeof import('@/lib/db')['db']
+let cnpjDaLoja: typeof import('@/lib/grupo')['cnpjDaLoja']
 
 before(async () => {
   ;({ db } = await import('@/lib/db'))
+  ;({ cnpjDaLoja } = await import('@/lib/grupo'))
 })
 
 after(async () => {
@@ -194,4 +196,61 @@ test('copiar o CNPJ único para o grupo leva o que a linha tem agora; com 2 CNPJ
   const grupoAntes = await doGrupo(tx, base.grupoId)
   await copiarCnpjUnicoParaOGrupo(tx, base.grupoId)
   assert.deepEqual(await doGrupo(tx, base.grupoId), grupoAntes)
+}))
+
+// ─── #632 (PR3): corrigir os dados de um CNPJ que o grupo já tem ──────────────────────────────────────────────────────
+// Só os 5 dados da empresa; o número não muda (Q5). Como em criarCnpjDoGrupo, quem chama já trancou a linha do grupo.
+const FRASE_NAO_ENCONTRADO = 'CNPJ não encontrado neste grupo.'
+const corrigido = {
+  razaoSocial: 'EMPRESA CORRIGIDA LTDA', enderecoSede: 'Rua Corrigida, 20', cidadeSede: 'Cidade Corrigida', comarcaForo: 'Comarca Corrigida',
+  emailContador: 'corrigido@teste.invalid',
+}
+// Os mesmos 5 campos como saem do banco.
+const corrigidoNoBanco = {
+  razao_social: 'EMPRESA CORRIGIDA LTDA', endereco_sede: 'Rua Corrigida, 20', cidade_sede: 'Cidade Corrigida', comarca_foro: 'Comarca Corrigida',
+  email_contador: 'corrigido@teste.invalid',
+}
+const linhaDoCnpj = async (exec: Exec, id: string) => (await linhas(exec, sql`select ${CAMPOS} from cnpjs_grupo where id = ${id}`))[0]
+
+// C6
+test('grupo com 2 CNPJs: corrigir um muda só a linha dele (o número fica), vale para as lojas dele, e o outro CNPJ e o grupo ficam como estão', () => emTransacaoDesfeita(async tx => {
+  const g = await semearDoisCnpjs(tx, { prefixo: PREFIXO, nome: `Corrige ${randomUUID()}` })
+  const outraLojaDeA = await semearLoja(tx, g.grupoId, `Loja ${PREFIXO} A2 ${randomUUID()}`, g.cnpjAId)
+  const antesDeB = await linhaDoCnpj(tx, g.cnpjBId)
+  const grupoAntes = await doGrupo(tx, g.grupoId)
+
+  await editarCnpjDoGrupo(tx, g.grupoId, g.cnpjAId, corrigido)
+
+  assert.deepEqual(await linhaDoCnpj(tx, g.cnpjAId), { cnpj: g.cnpjA, ...corrigidoNoBanco })
+  assert.deepEqual(await linhaDoCnpj(tx, g.cnpjBId), antesDeB)
+  assert.deepEqual(await doGrupo(tx, g.grupoId), grupoAntes)
+  // Quem lê pela loja (contrato, comprovantes) vê a empresa corrigida nas duas lojas do CNPJ A, e a de sempre na do CNPJ B.
+  const razaoDa = async (lojaId: string) => (await cnpjDaLoja(g.contaId, lojaId, tx))?.razaoSocial
+  assert.deepEqual([await razaoDa(g.lojaId), await razaoDa(outraLojaDeA), await razaoDa(g.lojaBId)], ['EMPRESA CORRIGIDA LTDA', 'EMPRESA CORRIGIDA LTDA', 'EMPRESA B'])
+}))
+
+test('grupo com 1 CNPJ: corrigir os dados leva os mesmos 5 campos para o grupo (escrita dupla), com o número como estava', () => emTransacaoDesfeita(async tx => {
+  const base = await semearContaBase(tx, { prefixo: PREFIXO, nome: `Unico ${randomUUID()}`, cnpj: cnpjDeTeste() })
+  const cnpjId = await cnpjIdDoGrupo(tx, base.grupoId)
+  const cnpj = await cnpjDoId(tx, cnpjId)
+
+  await editarCnpjDoGrupo(tx, base.grupoId, cnpjId, corrigido)
+
+  assert.deepEqual(await doCnpj(tx, base.grupoId), [{ cnpj, ...corrigidoNoBanco }])
+  assert.deepEqual(await doGrupo(tx, base.grupoId), [{ cnpj, ...corrigidoNoBanco }])
+}))
+
+// C10: CNPJ que não é do grupo pedido. Da mesma Conta, de outra, inexistente ou nem um id: a mesma frase, e nada grava.
+test('CNPJ de outro grupo (da mesma Conta ou de outra), inexistente ou nem um id: a mesma frase, e nada grava, nem no outro grupo', () => emTransacaoDesfeita(async tx => {
+  const a = await semearContaBase(tx, { prefixo: PREFIXO, nome: `Alvo ${randomUUID()}`, cnpj: cnpjDeTeste() })
+  const irmao = await semearGrupo(tx, a.contaId, { prefixo: PREFIXO, nome: `Irmao ${randomUUID()}`, cnpj: cnpjDeTeste() })
+  const b = await semearContaBase(tx, { prefixo: PREFIXO, nome: `Outra ${randomUUID()}`, cnpj: cnpjDeTeste() })
+  const fotoDe = async (...grupoIds: string[]) => Promise.all(grupoIds.map(async id => [await doCnpj(tx, id), await doGrupo(tx, id)]))
+  const antes = await fotoDe(a.grupoId, irmao.grupoId, b.grupoId)
+
+  for (const cnpjGrupoId of [await cnpjIdDoGrupo(tx, irmao.grupoId), await cnpjIdDoGrupo(tx, b.grupoId), randomUUID(), 'nao-e-um-id', '']) {
+    await assert.rejects(editarCnpjDoGrupo(tx, a.grupoId, cnpjGrupoId, corrigido), recusa(FRASE_NAO_ENCONTRADO), cnpjGrupoId)
+  }
+
+  assert.deepEqual(await fotoDe(a.grupoId, irmao.grupoId, b.grupoId), antes)
 }))
