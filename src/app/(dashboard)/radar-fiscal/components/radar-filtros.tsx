@@ -35,6 +35,7 @@ export function RadarFiltros({
 
   const [emitente, setEmitente] = useState(emitenteInicial)
   const [busca, setBusca] = useState(buscaInicial)
+  const [cnpj, setCnpj] = useState(cnpjInicial)
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   // Os últimos parâmetros PEDIDOS. A navegação do Next demora: até a página responder, `searchParams` ainda é a URL de antes, e montar a
@@ -42,6 +43,8 @@ export function RadarFiltros({
   // o atualiza; quando a URL muda (a página respondeu, ou o usuário voltou pelo navegador, sem pedido nosso), o que vale é a URL.
   const pedidos = useRef(urlAtual)
   useEffect(() => { pedidos.current = urlAtual }, [urlAtual])
+  // O seletor de CNPJ guarda a escolha até a página responder; depois mostra o que ela devolveu, mesmo que a escolha não tenha chegado à URL.
+  useEffect(() => { setCnpj(cnpjInicial) }, [urlAtual, cnpjInicial])
 
   function pedir(proximos: URLSearchParams) {
     const consulta = proximos.toString()
@@ -82,6 +85,7 @@ export function RadarFiltros({
   function limpar() {
     setEmitente('')
     setBusca('')
+    setCnpj('')
     pedir(new URLSearchParams())
   }
 
@@ -106,13 +110,11 @@ export function RadarFiltros({
       </div>
 
       {grupoTemVariosCnpjs(cnpjs) && (
-        // Select nativo: o valor é o id do CNPJ e o Select do design system mostraria o UUID. Sem estado: a chave faz o select
-        // nascer de novo com o CNPJ que a página devolveu, e até lá ele guarda a escolha em vez de voltar ao valor antigo.
+        // Select nativo: o valor é o id do CNPJ e o Select do design system mostraria o UUID.
         // 44 px abaixo de `lg` (alvo de toque no celular e no tablet); a partir de `lg`, a altura do resto do filtro.
         <select
-          key={cnpjInicial}
-          defaultValue={cnpjInicial}
-          onChange={e => atualizarParametro('cnpj', e.target.value)}
+          value={cnpj}
+          onChange={e => { setCnpj(e.target.value); atualizarParametro('cnpj', e.target.value) }}
           aria-label="CNPJ que recebeu a nota"
           className="h-11 w-full rounded-lg border border-input bg-card px-2.5 text-sm text-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 sm:w-72 lg:h-9"
         >

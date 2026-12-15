@@ -197,3 +197,32 @@ test('o usuário volta pelo navegador (a URL muda sem pedido do filtro): a mudan
   await digitar(t.data(1), '2026-12-15')
   assert.deepEqual(parametros(), { de: '2026-12-01', ate: '2026-12-15' })
 })
+
+test('o seletor de CNPJ acompanha a página quando a escolha é desfeita antes da resposta: "Limpar filtros" e voltar pelo navegador', async () => {
+  enderecoAtual = 'de=2026-12-01'
+  const limpando = await montar({ cnpjs: CNPJS, deInicial: '2026-12-01' })
+  await limpando.escolherCnpj('id-a')
+  assert.equal(limpando.seletorNaTela().value, 'id-a', 'até a página responder, o seletor guarda a escolha')
+  await clicar(limpando.botao('Limpar filtros'))
+  enderecoAtual = ''
+  await limpando.renderizar({ cnpjs: CNPJS })
+  assert.equal(limpando.seletorNaTela().value, '', 'limpar')
+  await montados.pop()!()
+
+  enderecoAtual = 'de=2026-12-01&pendentes=1'
+  const voltando = await montar({ cnpjs: CNPJS, deInicial: '2026-12-01' })
+  await voltando.escolherCnpj('id-a')
+  enderecoAtual = 'de=2026-12-01'
+  await voltando.renderizar({ cnpjs: CNPJS, deInicial: '2026-12-01' })
+  assert.equal(voltando.seletorNaTela().value, '', 'voltar')
+})
+
+test('a resposta da página troca o valor do seletor de CNPJ sem recriar o elemento', async () => {
+  const t = await montar({ cnpjs: CNPJS })
+  const antes = t.seletorNaTela()
+  await t.escolherCnpj('id-a')
+  enderecoAtual = 'cnpj=id-a'
+  await t.renderizar({ cnpjs: CNPJS, cnpjInicial: 'id-a' })
+  assert.equal(t.seletorNaTela().value, 'id-a')
+  assert.ok(t.seletorNaTela() === antes, 'o mesmo elemento: quem está com ele aberto ou em foco não o perde')
+})
