@@ -3,9 +3,11 @@ import { db } from '@/lib/db'
 import { notagatewayConfig, regrasFiscaisSaida, certificadosDigitais, motos, motosFiscal, lojas } from '@/lib/db/schema'
 import { eq, sql, and, isNull } from 'drizzle-orm'
 import { NotasFiscaisClient } from './components/notas-fiscais-client'
+import { ListaCnpjs } from './components/lista-cnpjs'
 import { getUsuarioLogado } from '@/lib/auth'
 import { listarGruposVisiveis } from '@/lib/grupo'
 import { credencialParaTela } from '@/lib/notagateway/credencial-tela'
+import { linhasPorCnpj } from '@/lib/notagateway/notas-fiscais-tela'
 import { podeGravarCredencialNg } from '@/lib/notagateway/credencial'
 import { clienteSupabaseAdmin } from '@/lib/supabase/admin'
 import { caminhoLogoDanfe, gruposParaLogo } from '@/lib/logo-danfe'
@@ -30,16 +32,16 @@ async function linhasDaLogo(usuario: Awaited<ReturnType<typeof getUsuarioLogado>
 }
 
 /**
- * Configuração fiscal por grupo, para a emissão de NF-e própria.
+ * Configuração fiscal para a emissão de NF-e própria.
  *
- * Por grupo e não global porque cada um é um CNPJ com contabilidade separada —
- * e porque o MOVA vai ser vendido para outros lojistas, cada um com a sua
- * credencial, o seu certificado e a regra que o contador dele definir.
+ * No topo, uma linha por CNPJ (#628): cada CNPJ tem contabilidade separada, e o MOVA vai ser vendido para outros
+ * lojistas, cada um com a sua credencial, o seu certificado e a regra que o contador dele definir. Os cartões
+ * abaixo ainda são por grupo, até o painel de cada CNPJ ocupar o lugar deles.
  */
 export default async function NotasFiscaisPage() {
   await exigirAcessoPagina('/admin/notas-fiscais')
   const usuario = await getUsuarioLogado()
-  const [todosGrupos, configs, regras, certificados, prontidao, logos] = await Promise.all([
+  const [todosGrupos, configs, regras, certificados, prontidao, logos, cnpjs] = await Promise.all([
     // Só os grupos que o usuário vê: o sócio não enxerga nem mexe na configuração fiscal de outro CNPJ.
     listarGruposVisiveis(usuario),
     db.select().from(notagatewayConfig),
@@ -67,6 +69,7 @@ export default async function NotasFiscaisPage() {
       .where(and(eq(motos.disponibilidade, 'disponivel'), motoNaoArquivada()))
       .groupBy(lojas.grupoId),
     linhasDaLogo(usuario),
+    linhasPorCnpj(usuario),
   ])
 
   const porGrupo = new Map(configs.map(c => [c.grupoId, c]))
@@ -122,10 +125,10 @@ export default async function NotasFiscaisPage() {
         <div>
           <h1 className="text-2xl font-bold">Notas Fiscais</h1>
           <p className="text-muted-foreground text-sm">
-            Credencial, certificado e regra de tributação de saída — um conjunto por grupo, porque
-            cada grupo é um CNPJ com contabilidade própria.
+            Uma linha por CNPJ. Configurar abre o certificado, a credencial, a tributação e o logo daquele CNPJ.
           </p>
         </div>
+        <ListaCnpjs grupos={cnpjs} mostrarRede={usuario.papel === 'admin_geral'} />
         <NotasFiscaisClient grupos={linhas} podeEditarCredencial={podeGravarCredencialNg(usuario.papel)} />
         <LogoDanfeCard grupos={logos} />
       </div>
