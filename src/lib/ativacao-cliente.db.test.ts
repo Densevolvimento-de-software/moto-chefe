@@ -233,6 +233,23 @@ test('loja criada no grupo da adesão; grupo que já tem loja recusa a segunda',
   }), Desfazer)
 })
 
+test('a loja criada na ativação fica ligada à ficha, sem data de ligação (é a 1ª loja do grupo: a cobrança conta do 1º acesso)', async () => {
+  await assert.rejects(db.transaction(async tx => {
+    const c = await cenario(tx)
+    const ficha = () => rows<{ loja_id: string | null; loja_ligada_em: string | null }>(tx, sql`select loja_id, loja_ligada_em::text from adesoes_mova where id = ${c.adesao}`)
+    // Recusada (o grupo já tem a loja Centro): a ficha segue sem loja.
+    const recusada = await criarLojaDaAdesao({ adesaoId: c.adesao, nome: 'Nova', cidade: 'Cuiabá', endereco: 'Av. B', cep: '' }, tx, geoSemCoordenadas)
+    assert.equal(recusada.ok, false)
+    assert.deepEqual(await ficha(), [{ loja_id: null, loja_ligada_em: null }])
+
+    await tx.execute(sql`delete from lojas where id = ${c.loja}`)
+    const r = await criarLojaDaAdesao({ adesaoId: c.adesao, nome: 'Nova', cidade: 'Cuiabá', endereco: 'Av. B', cep: '' }, tx, geoSemCoordenadas)
+    assert.ok(r.ok)
+    assert.deepEqual(await ficha(), [{ loja_id: r.lojaId, loja_ligada_em: null }])
+    throw new Desfazer()
+  }), Desfazer)
+})
+
 test('loja sem CEP é criada, mas volta como não localizada (a tela avisa)', async () => {
   await assert.rejects(db.transaction(async tx => {
     const c = await cenario(tx)
