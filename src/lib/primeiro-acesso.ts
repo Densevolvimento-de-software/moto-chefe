@@ -53,7 +53,8 @@ export async function registrarPrimeiroAcesso(
       // Savepoint por loja: o erro do insert aborta a transação inteira no Postgres; só assim a data e as outras adesões
       // valem mesmo quando uma falha.
       try {
-        adesaoId ??= await tx.transaction(sp => criarAdesaoDaLoja(sp, loja.id, agora))
+        const criada = await tx.transaction(sp => criarAdesaoDaLoja(sp, loja.id, agora))
+        adesaoId ??= criada
       } catch (e) {
         console.error('[primeiro-acesso] adesão não criada, fica para o cron:', e instanceof Error ? e.message : e)
       }
