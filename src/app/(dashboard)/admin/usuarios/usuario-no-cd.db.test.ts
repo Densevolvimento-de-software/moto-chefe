@@ -1,7 +1,7 @@
-// Teste de banco: Postgres descartável. Quem tem o CD como loja pode ter qualquer papel (#631, C14, ADR-0030): o sócio escolhe o CD no
-// seletor de lojas, cria e edita usuário com o CD como loja para cada papel que a tela de /admin/usuarios oferece, e o que fica gravado
-// é o papel e a loja CD. O CD é semeado direto (tipo 'cd', sem CNPJ): criar o CD é do #632. Fronteira mockada: sessão do Supabase,
-// cabeçalhos e redirect do Next, next/cache, Supabase admin.
+// Teste de banco: Postgres descartável. Quem tem o CD como loja pode ter qualquer papel (#631, C14, ADR-0030): a lista de lojas do sócio
+// inclui o CD, e ele cria e edita usuário com o CD como loja para cada papel de `limitesDaTela`, e o que fica gravado é o papel e a loja
+// CD. O CD é semeado direto (tipo 'cd', sem CNPJ): criar o CD é do #632. Fronteira mockada: sessão do Supabase, cabeçalhos e redirect do
+// Next, next/cache, Supabase admin.
 import { after, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -51,7 +51,7 @@ const contasSemeadas: string[] = []
 const u = () => randomUUID().slice(0, 8)
 const logado = (id: string) => { idDaSessao = id }
 
-// O que a tela oferece a um sócio que tem "Gerenciar cargos" (o admin_geral liga): é a mesma função que a página usa para montar o formulário.
+// Os papéis que `limitesDaTela` dá a um sócio que tem "Gerenciar cargos" (o admin_geral liga).
 const PAPEIS_DA_TELA = limitesDaTela({
   id: 'socio', papel: 'admin_socio', gruposVisiveis: [], gruposAprovacao: [], itensLiberaveis: [], aprovaPagamentoSensivel: false, podeCargos: true,
 }).papeis
@@ -111,7 +111,7 @@ after(async () => {
   }
 })
 
-test('o seletor de lojas do sócio oferece o CD', async () => {
+test('a lista de lojas do sócio (lojasDosGruposVisiveis) inclui o CD', async () => {
   assert.ok((await lojasDosGruposVisiveis([contaA.grupoId])).some(l => l.id === cdDeA))
 })
 
@@ -136,7 +136,7 @@ for (const papel of PAPEIS_DA_TELA) {
     assert.deepEqual(await gravadoDe(id), {
       nome: pedido.nome, papel, loja_id: cdDeA, conta_id: contaA.contaId, cargo_id: papel === 'cargo' ? cargoDeA : null, ativo: true,
     })
-    // Quem já está no CD: o sócio o lê e o grava de novo (cadastroAtual lê o grupo da loja do usuário).
+    // Quem já está no CD: o sócio também o edita (nome novo), e o papel e a loja ficam.
     assert.deepEqual(await acoes.editarUsuarioAction(id, { ...pedido, nome: `Renomeado ${papel}` }), { ok: true })
     assert.deepEqual(await gravadoDe(id), {
       nome: `Renomeado ${papel}`, papel, loja_id: cdDeA, conta_id: contaA.contaId, cargo_id: papel === 'cargo' ? cargoDeA : null, ativo: true,
