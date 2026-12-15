@@ -30,7 +30,7 @@ export function AtualizarSefaz({
     setMsg(null)
     const r = await atualizarLeituraSefaz(desdeZero)
     setMsg({ ok: r.ok, texto: r.mensagem })
-    fechar()
+    if (!r.janelaIntacta) fechar()
     setConsultando(null)
   }
 

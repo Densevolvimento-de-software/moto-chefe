@@ -10,7 +10,8 @@ import { sincronizarCnpj } from '@/lib/sefaz/sincronizar'
 import { CSTAT_CONSUMO_INDEVIDO, cstatNormal } from '@/lib/sefaz/nsu'
 import { revalidatePath } from 'next/cache'
 
-export type ResultadoAtualizacao = { ok: boolean; mensagem: string }
+/** `janelaIntacta`: recusa que veio antes da janela de 1 hora. Ela segue aberta, e a tela não trava os botões. */
+export type ResultadoAtualizacao = { ok: boolean; mensagem: string; janelaIntacta?: true }
 
 // Esta frase só aparece numa chamada sem CNPJ em grupo de 2 ou mais: tela de 1 CNPJ aberta antes de o grupo ganhar o 2º CNPJ, ou pedido direto à action.
 const FRASE_ESCOLHER_CNPJ_DA_LEITURA = 'Este grupo tem mais de um CNPJ. Escolha o CNPJ da leitura.'
@@ -43,7 +44,7 @@ async function fraseSemCertificadoDoClique(grupo: Pick<Grupo, 'id' | 'contaId'>,
  */
 export async function atualizarLeituraSefaz(desdeZero = false, cnpjGrupoId?: string): Promise<ResultadoAtualizacao> {
   const usuario = await getUsuarioLogado()
-  if (!usuarioPodeAcessar(usuario, '/radar-fiscal')) return { ok: false, mensagem: 'Sem permissão' }
+  if (!usuarioPodeAcessar(usuario, '/radar-fiscal')) return { ok: false, mensagem: 'Sem permissão', janelaIntacta: true }
 
   const grupo = await getGrupoAtivo(usuario)
   const r = await sincronizarCnpj(grupo, cnpjGrupoId, new Date(), { desdeZero })
@@ -56,13 +57,13 @@ export async function atualizarLeituraSefaz(desdeZero = false, cnpjGrupoId?: str
     return { ok: false, mensagem: await fraseSemCertificadoDoClique(grupo, cnpjGrupoId) }
   }
   if (r.status === 'cnpj_inativo') {
-    return { ok: false, mensagem: FRASE_CNPJ_INATIVO }
+    return { ok: false, mensagem: FRASE_CNPJ_INATIVO, janelaIntacta: true }
   }
   if (r.status === 'erro') {
     return { ok: false, mensagem: r.erro ?? 'Falha ao falar com a SEFAZ.' }
   }
   if (r.status === 'cnpj_recusado') {
-    return { ok: false, mensagem: r.motivo === 'varios' ? FRASE_ESCOLHER_CNPJ_DA_LEITURA : FRASE_CNPJ_NAO_ENCONTRADO }
+    return { ok: false, mensagem: r.motivo === 'varios' ? FRASE_ESCOLHER_CNPJ_DA_LEITURA : FRASE_CNPJ_NAO_ENCONTRADO, janelaIntacta: true }
   }
 
   // status 'ok' NÃO quer dizer que a SEFAZ aceitou: a chamada foi bem-sucedida

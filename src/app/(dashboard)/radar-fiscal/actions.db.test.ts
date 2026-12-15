@@ -51,7 +51,7 @@ test('id de CNPJ de outra Conta recebe a mesma recusa que id inexistente, sem pe
   const antes = { a: await comoEstava(a.grupoId), b: await comoEstava(b.grupoId) }
   sefaz.requests.length = 0
   const inexistente = await atualizar(false, randomUUID())
-  assert.deepEqual(inexistente, { ok: false, mensagem: FRASE_CNPJ_NAO_ENCONTRADO })
+  assert.deepEqual(inexistente, { ok: false, mensagem: FRASE_CNPJ_NAO_ENCONTRADO, janelaIntacta: true })
   assert.deepEqual(await atualizar(false, idA), inexistente)
   assert.equal(sefaz.requests.length, 0, 'pedido à SEFAZ com id de CNPJ que a Conta não tem')
   assert.deepEqual({ a: await comoEstava(a.grupoId), b: await comoEstava(b.grupoId) }, antes)
@@ -101,6 +101,6 @@ test('CNPJ inativo, com A1 válido: a resposta é a frase do inativo, sem pedido
   sefaz.documents.set(s.cnpjB, CHAVE)
   sefaz.requests.length = 0
   await entrarComo(s)
-  assert.deepEqual(await atualizar(false, s.cnpjBId), { ok: false, mensagem: FRASE_CNPJ_INATIVO })
+  assert.deepEqual(await atualizar(false, s.cnpjBId), { ok: false, mensagem: FRASE_CNPJ_INATIVO, janelaIntacta: true })
   assert.equal(sefaz.requests.length, 0)
 })

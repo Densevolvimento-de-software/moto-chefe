@@ -7,7 +7,7 @@ import { montarDom } from '@/test/montar-dom'
 
 const { desmontar: desmontarDom } = montarDom()
 
-type Resultado = { ok: boolean; mensagem: string }
+type Resultado = { ok: boolean; mensagem: string; janelaIntacta?: true }
 const chamadas: { args: unknown[]; resolver: (r: Resultado) => void }[] = []
 const mocks = [
   mock.module('../actions', {
@@ -54,6 +54,18 @@ test('janela liberada: os dois botões leem o único CNPJ do grupo, sem mandar C
   await t.act(async () => { chamadas[0].resolver({ ok: true, mensagem: 'Nenhum documento novo na SEFAZ.' }) })
   await t.clicar(t.botao('Reler os últimos'))
   assert.deepEqual(chamadas.map(c => c.args), [[false]], 'depois de uma leitura a janela fecha e o botão não chama de novo')
+})
+
+// Recusa que vem antes da janela (sem permissão, CNPJ recusado ou inativo) não gasta a hora: as props da página voltam iguais e nada destravaria os botões.
+test('recusa que não gastou a janela mostra a frase e deixa os botões liberados; a que gastou trava', async () => {
+  const t = await montar({ proximaConsultaEmIso: null, liberadoNoServidor: true })
+  await t.clicar(t.botao('Atualizar leitura'))
+  await t.act(async () => { chamadas[0].resolver({ ok: false, mensagem: 'Recusa sem gastar a janela.', janelaIntacta: true }) })
+  assert.match(t.container.textContent ?? '', /Recusa sem gastar a janela\./)
+  assert.deepEqual(t.botoes().map(b => b.disabled), [false, false])
+  await t.clicar(t.botao('Atualizar leitura'))
+  await t.act(async () => { chamadas[1].resolver({ ok: false, mensagem: 'Falha depois da janela.' }) })
+  assert.deepEqual(t.botoes().map(b => b.disabled), [true, true])
 })
 
 test('Reler os últimos 90 dias manda desdeZero, e o resultado aparece embaixo com os botões travados', async () => {

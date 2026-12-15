@@ -5,7 +5,7 @@ import { podeConsultar } from '@/lib/sefaz/nsu'
 /**
  * A janela de 1 hora de um CNPJ na tela. `liberadoNoServidor` é o estado INICIAL: o 1º render tem que bater com o HTML do servidor,
  * e um `new Date()` do cliente daria outro rótulo (erro de hidratação). O relógio do cliente só entra no efeito, que libera o botão
- * sozinho na hora. `fechar` é para depois de uma leitura: a que dá certo fecha a janela, e a recusada também.
+ * sozinho na hora. `fechar` é para depois de uma leitura que gastou a janela, com sucesso ou não; a recusada antes dela não fecha nada.
  */
 export function useJanelaSefaz(proximaConsultaEmIso: string | null, liberadoNoServidor: boolean) {
   const [liberado, setLiberado] = useState(liberadoNoServidor)
