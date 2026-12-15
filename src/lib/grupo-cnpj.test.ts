@@ -1,8 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  acharCnpjNaLista, cnpjTem14Digitos, ehCnpjEmOutroGrupo, ehRecusaDoCnpj, escolherCnpjDoGrupo, escolherCnpjPeloTitular, FRASE_CNPJ_EM_OUTRO_GRUPO, FRASE_CNPJ_INVALIDO,
-  FRASE_CNPJ_JA_E_DO_GRUPO, FRASE_CNPJ_NAO_ENCONTRADO, FRASE_GRUPO_COM_VARIOS_CNPJS, FRASE_UM_CNPJ_SO, grupoTemVariosCnpjs, regrasDaLojaNova, somenteDigitos, unicoOuNada,
+  acharCnpjNaLista, cnpjTem14Digitos, ehRecusaDoCnpj, escolherCnpjDoGrupo, escolherCnpjPeloTitular, FRASE_CNPJ_EM_OUTRO_GRUPO, FRASE_CNPJ_INVALIDO,
+  FRASE_CNPJ_JA_E_DO_GRUPO, FRASE_CNPJ_NAO_ENCONTRADO, FRASE_UM_CNPJ_SO, grupoTemVariosCnpjs, regrasDaLojaNova, somenteDigitos, unicoOuNada,
 } from './grupo-cnpj'
 
 test('acha a linha do CNPJ na lista, com ou sem máscara; nulo, vazio, 13 dígitos e fora da lista dão nada', () => {
@@ -66,22 +66,10 @@ test('escolha do CNPJ: a escolhida do grupo, o único sem escolha, e nada com 2 
   assert.deepEqual(escolherCnpjDoGrupo([], undefined), { ok: false, motivo: 'nenhum' })
 })
 
-// O índice único de cnpjs_grupo (0232) diz de quem é a violação; o Drizzle embrulha o erro do banco em cause.
-test('reconhece a violação do índice de CNPJ único do grupo', () => {
-  assert.equal(ehCnpjEmOutroGrupo({ cause: { code: '23505', constraint: 'cnpjs_grupo_cnpj_unico' } }), true)
-})
-
-test('outro índice, outro código ou erro sem causa não são CNPJ em outro grupo', () => {
-  assert.equal(ehCnpjEmOutroGrupo({ cause: { code: '23505', constraint: 'cnpjs_grupo_grupo_cnpj_key' } }), false)
-  assert.equal(ehCnpjEmOutroGrupo({ cause: { code: '23514', constraint: 'cnpjs_grupo_cnpj_unico' } }), false)
-  assert.equal(ehCnpjEmOutroGrupo(new Error('cnpjs_grupo_cnpj_unico')), false)
-  assert.equal(ehCnpjEmOutroGrupo(null), false)
-})
-
 // As telas de Novo Grupo e Nova loja reconhecem por estas frases a recusa sobre o número digitado e marcam o campo CNPJ (como o ehRecusaDoMp, no Mercado Pago).
 test('recusa sobre o número do CNPJ: dígito errado, de outro grupo e já deste grupo; as outras frases, também as que citam o CNPJ, não', () => {
   for (const frase of [FRASE_CNPJ_INVALIDO, FRASE_CNPJ_EM_OUTRO_GRUPO, FRASE_CNPJ_JA_E_DO_GRUPO]) assert.equal(ehRecusaDoCnpj(frase), true, frase)
-  for (const frase of [FRASE_CNPJ_NAO_ENCONTRADO, FRASE_UM_CNPJ_SO, FRASE_GRUPO_COM_VARIOS_CNPJS, 'Preencha nome, cidade e endereço da loja', 'Conta não encontrada']) {
+  for (const frase of [FRASE_CNPJ_NAO_ENCONTRADO, FRASE_UM_CNPJ_SO, 'Preencha nome, cidade e endereço da loja', 'Conta não encontrada']) {
     assert.equal(ehRecusaDoCnpj(frase), false, frase)
   }
 })

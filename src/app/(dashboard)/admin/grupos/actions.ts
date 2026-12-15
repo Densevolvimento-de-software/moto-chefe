@@ -16,9 +16,11 @@ import { alterarTransferenciaEntreGrupos } from '@/lib/transferencia-grupos'
 import { count } from 'drizzle-orm'
 import { acao, RecusaUsuario, type ResultadoAction } from '@/lib/resultado-action'
 import { ehUuid } from '@/lib/uuid'
-import { cnpjTem14Digitos, ehCnpjEmOutroGrupo, FRASE_CNPJ_EM_OUTRO_GRUPO, FRASE_GRUPO_COM_VARIOS_CNPJS, somenteDigitos } from '@/lib/grupo-cnpj'
 import { cnpjsDoGrupo } from '@/lib/grupo'
-import { criarCnpjDoGrupo, exigirCnpjValido } from '@/lib/cnpj-da-loja-cadastro'
+import { copiarCnpjUnicoParaOGrupo, criarCnpjDoGrupo, editarCnpjDoGrupo, exigirCnpjValido, travarGrupo, type DadosDaEmpresa } from '@/lib/cnpj-da-loja-cadastro'
+import { CHAVE_GRUPO_VARIOS_CNPJS } from '@/lib/liberacao-gradual-lista'
+import { liberadaParaGrupo } from '@/lib/liberacao-gradual'
+import { lojasOndeVale } from '@/lib/lojas-onde-vale'
 import { geocodificarSeInformado } from '@/lib/frete'
 import { LIMITE_SIGLA, normalizarSigla } from '@/lib/grupo-sigla'
 import {
@@ -48,20 +50,29 @@ export async function listarGruposAction() {
     .innerJoin(contas, eq(contas.id, grupos.contaId))
     .leftJoin(mercadopagoConfig, eq(mercadopagoConfig.grupoId, grupos.id))
     .orderBy(grupos.nome)
-  // Os CNPJs de todos os grupos numa consulta só, ativos ou não (#633): o aviso do Mercado Pago compara com cada um.
-  const cnpjsDeTodos = await db.select({ grupoId: cnpjsGrupo.grupoId, cnpj: cnpjsGrupo.cnpj }).from(cnpjsGrupo)
-  const cnpjsPorGrupo = new Map<string, string[]>()
+  // Os CNPJs de todos os grupos numa consulta só, ativos ou não (#633), com os nomes das lojas que usam cada um (as inativas também): o aviso do
+  // Mercado Pago compara com cada um, e o Editar Grupo (#632) mostra um cartão por CNPJ.
+  const cnpjsDeTodos = await db.select({
+    id: cnpjsGrupo.id, grupoId: cnpjsGrupo.grupoId, cnpj: cnpjsGrupo.cnpj, razaoSocial: cnpjsGrupo.razaoSocial, enderecoSede: cnpjsGrupo.enderecoSede,
+    cidadeSede: cnpjsGrupo.cidadeSede, comarcaForo: cnpjsGrupo.comarcaForo, emailContador: cnpjsGrupo.emailContador,
+    lojas: sql<string[]>`coalesce(array_agg(${lojas.nome} order by ${lojas.nome}) filter (where ${lojas.id} is not null), '{}')`,
+  }).from(cnpjsGrupo).leftJoin(lojas, eq(lojas.cnpjGrupoId, cnpjsGrupo.id)).groupBy(cnpjsGrupo.id).orderBy(cnpjsGrupo.cnpj)
+  const cnpjsPorGrupo = new Map<string, (typeof cnpjsDeTodos)[number][]>()
   for (const c of cnpjsDeTodos) {
     const lista = cnpjsPorGrupo.get(c.grupoId)
-    if (lista) lista.push(c.cnpj)
-    else cnpjsPorGrupo.set(c.grupoId, [c.cnpj])
+    if (lista) lista.push(c)
+    else cnpjsPorGrupo.set(c.grupoId, [c])
   }
+  // Em quais grupos a chave de vários CNPJs vale (muda a ajuda sob o número do CNPJ), em lote como em admin/lojas/page.tsx.
+  const valem = await lojasOndeVale(linhas.map(l => l.g.id), g => liberadaParaGrupo(CHAVE_GRUPO_VARIOS_CNPJS, g))
   return linhas.map(({ g: { mcpaiEndpointUrl, ...g }, contaNome, mpUserId, mpTitular }) => ({
     ...g,
     contaNome,
     mcpaiConfigurado: !!mcpaiEndpointUrl,
     mcpaiResumo: mcpaiEndpointUrl ? resumoDaChave(mcpaiEndpointUrl) : null,
-    ...credencialMpParaTela(mpUserId, mpTitular, cnpjsPorGrupo.get(g.id) ?? []),
+    cnpjs: cnpjsPorGrupo.get(g.id) ?? [],
+    variosCnpjs: valem.has(g.id),
+    ...credencialMpParaTela(mpUserId, mpTitular, (cnpjsPorGrupo.get(g.id) ?? []).map(c => c.cnpj)),
   }))
 }
 
@@ -115,7 +126,7 @@ type GrupoInput = {
  * cifrado. A URL do mcp.ai carrega o segredo de acesso dentro dela, por isso
  * nunca é gravada em claro (mesmo cofre do certificado A1).
  */
-function cifrarChaveMcp(dados: GrupoInput): string | null | undefined {
+function cifrarChaveMcp(dados: Pick<GrupoInput, 'mcpaiRemover' | 'mcpaiEndpointUrl'>): string | null | undefined {
   if (dados.mcpaiRemover) return null
   const url = dados.mcpaiEndpointUrl?.trim()
   if (!url) return undefined
@@ -129,21 +140,8 @@ function exigirNome(dados: Pick<GrupoInput, 'nome'>) {
   if (!dados.nome.trim()) throw new RecusaUsuario('Nome obrigatório')
 }
 
-function exigirNomeECnpj(dados: Pick<GrupoInput, 'nome' | 'cnpj'>) {
-  exigirNome(dados)
-  if (!dados.cnpj.trim()) throw new RecusaUsuario('CNPJ obrigatório')
-  // O banco também recusa (0227); a frase aqui é a que a tela mostra, com o motivo.
-  if (!cnpjTem14Digitos(dados.cnpj)) throw new RecusaUsuario('CNPJ precisa ter 14 números (com ou sem pontos, barra e traço).')
-}
-
 function exigirSigla(dados: Pick<GrupoInput, 'sigla'>) {
   if ((normalizarSigla(dados.sigla)?.length ?? 0) > LIMITE_SIGLA) throw new RecusaUsuario(`A sigla tem no máximo ${LIMITE_SIGLA} caracteres.`)
-}
-
-// O banco recusa CNPJ que já está em outro grupo (0232): a frase vai para a tela; o resto do erro segue.
-function recusarSeCnpjRepetido(e: unknown): never {
-  if (ehCnpjEmOutroGrupo(e)) throw new RecusaUsuario(FRASE_CNPJ_EM_OUTRO_GRUPO)
-  throw e
 }
 
 // Sem o Mercado Pago: o campo só existe no Editar Grupo (decisão do Luis, #51). Todo grupo nasce com um CNPJ e a 1ª loja (#632):
@@ -206,41 +204,64 @@ export async function listarContasAction() {
   return contasParaNovoGrupo()
 }
 
+/** Um CNPJ editado no Editar Grupo: o id da linha e os 5 dados da empresa. O número do CNPJ não muda. */
+type CnpjEditado = { id: string } & Record<keyof DadosDaEmpresa, string>
+// O CNPJ e os dados fiscais saíram do grupo (#632): o Editar leva, no lugar deles, os CNPJs que a pessoa mudou.
+type EditarGrupoInput = Omit<GrupoInput, 'cnpj' | 'razaoSocial' | 'enderecoSede' | 'cidadeSede' | 'comarcaForo'> & { cnpjs: CnpjEditado[] }
+
+// Só chega a uma tela aberta antes desta versão ou a um pedido forjado: a tela manda sempre `cnpjs`, com os 5 dados de cada CNPJ.
+const FRASE_PEDIDO_INCOMPLETO = 'O pedido está incompleto ou desatualizado. Recarregue a página e tente de novo.'
+
 /**
- * `aviso`: a credencial gravou, mas há o que conferir (CNPJ do titular diferente, decisão do Luis).
- * Com 2 ou mais CNPJs no grupo, recusa a edição inteira: o espelho da 0227 colide com duas linhas (sai no #632).
+ * Os CNPJs editados, campo a campo. Campo que não é texto (ausente, nulo, número) recusa o pedido inteiro: nunca vira `null`, que apagaria o dado
+ * salvo. Texto vazio apaga, de propósito: foi a pessoa que esvaziou o campo.
  */
-export async function editarGrupoAction(id: string, dados: GrupoInput): Promise<ResultadoAction<{ aviso: string | null }>> {
+function lerCnpjsEditados(brutos: unknown): { id: string; dados: DadosDaEmpresa }[] {
+  if (!Array.isArray(brutos)) throw new RecusaUsuario(FRASE_PEDIDO_INCOMPLETO)
+  const texto = (v: unknown) => (typeof v === 'string' ? v.trim() || null : undefined)
+  return brutos.map((c: Record<string, unknown> | null) => {
+    const dados = {
+      razaoSocial: texto(c?.razaoSocial), enderecoSede: texto(c?.enderecoSede), cidadeSede: texto(c?.cidadeSede),
+      comarcaForo: texto(c?.comarcaForo), emailContador: texto(c?.emailContador),
+    }
+    if (typeof c?.id !== 'string' || Object.values(dados).includes(undefined)) throw new RecusaUsuario(FRASE_PEDIDO_INCOMPLETO)
+    return { id: c.id, dados: dados as DadosDaEmpresa }
+  })
+}
+
+/**
+ * Grava o grupo e os dados dos CNPJs editados (`cnpjs`) numa transação só: uma recusa desfaz tudo. `aviso`: a credencial gravou, mas há o que
+ * conferir (CNPJ do titular diferente, decisão do Luis).
+ */
+export async function editarGrupoAction(id: string, dados: EditarGrupoInput): Promise<ResultadoAction<{ aviso: string | null }>> {
   return acao(() => editarGrupo(id, dados))
 }
-async function editarGrupo(id: string, dados: GrupoInput) {
+async function editarGrupo(id: string, dados: EditarGrupoInput) {
   const usuario = await assertAdmin()
-  exigirNomeECnpj(dados)
+  exigirNome(dados)
   exigirSigla(dados)
+  const cnpjsEditados = lerCnpjsEditados(dados.cnpjs)
   const [existe] = ehUuid(id) ? await db.select({ id: grupos.id, contaId: grupos.contaId, chave: grupos.mcpaiEndpointUrl }).from(grupos).where(eq(grupos.id, id)).limit(1) : []
   if (!existe) throw new RecusaUsuario('Grupo não encontrado')
-  // Antes de qualquer consulta externa: com 2 ou mais CNPJs o espelho da 0227 colide, e não há linha única para gravar.
-  const cnpjs = await cnpjsDoGrupo(existe.contaId, id)
-  if (cnpjs.length > 1) throw new RecusaUsuario(FRASE_GRUPO_COM_VARIOS_CNPJS)
 
   const chaveMcp = cifrarChaveMcp(dados)
   const idsPix = idsContasPixDoPedido({
     texto: dados.mcpaiContasPix, jaTinha: !!existe.chave, chaveNova: typeof chaveMcp === 'string', remover: chaveMcp === null,
   })
   if (!idsPix.ok) throw new RecusaUsuario(idsPix.erro)
-  // O Mercado Pago é consultado antes, fora da transação; grupo e credencial gravam juntos ou nada grava.
-  const mp = await conferirCredencialMp({ mpToken: dados.mpToken, mpRemover: dados.mpRemover }, [dados.cnpj], DEPENDENCIAS_CREDENCIAL_MP)
+  // O Mercado Pago é consultado antes, fora da transação, com os CNPJs que o grupo tem no banco (o titular vale se for qualquer um deles, #633).
+  const mp = await conferirCredencialMp({ mpToken: dados.mpToken, mpRemover: dados.mpRemover }, (await cnpjsDoGrupo(existe.contaId, id)).map(c => c.cnpj), DEPENDENCIAS_CREDENCIAL_MP)
   if (!mp.ok) throw new RecusaUsuario(mp.erro)
 
-  const razaoSocial = dados.razaoSocial?.trim() || null
-  const enderecoSede = dados.enderecoSede?.trim() || null
-  const cidadeSede = dados.cidadeSede?.trim() || null
-  const comarcaForo = dados.comarcaForo?.trim() || null
-
   await db.transaction(async tx => {
+    // Tranca o grupo e só então lê os CNPJs: o que outra gravação criou enquanto este pedido esperava já conta (achado do Unblocked no #828).
+    const grupo = await travarGrupo(tx, id)
+    const linhas = await cnpjsDoGrupo(grupo.contaId, grupo.id, tx)
+    // Com 1 CNPJ, todo update de `grupos` regrava a linha do CNPJ com o que está em `grupos` (espelho da 0253). A linha é a verdade: o grupo
+    // recebe a cópia dela antes, para o update não desfazer um conserto feito só na linha, e os CNPJs editados são gravados por último.
+    await copiarCnpjUnicoParaOGrupo(tx, grupo.id)
     await tx.update(grupos).set({
       nome: dados.nome.trim(),
-      cnpj: dados.cnpj.trim(),
       ativo: dados.ativo,
       // Espalhamento condicional: sem chave nova e sem pedido de remoção, a
       // coluna nem entra no UPDATE — é o que faz "campo em branco" preservar a
@@ -249,27 +270,16 @@ async function editarGrupo(id: string, dados: GrupoInput) {
       ...(idsPix.ids !== undefined ? { mcpaiContasPixIds: idsPix.ids } : {}),
       blingClientId: dados.blingClientId?.trim() || null,
       blingClientSecret: dados.blingClientSecret?.trim() || null,
-      razaoSocial,
-      enderecoSede,
-      cidadeSede,
-      comarcaForo,
       sigla: normalizarSigla(dados.sigla),
     }).where(eq(grupos.id, id))
-    // Grupo de 1 CNPJ: a linha de cnpjs_grupo recebe o mesmo cadastro, pelo id lido no servidor. O espelho da 0227
-    // grava o mesmo hoje; esta escrita fica para quando ele sair (#632). Sem linha, só grupos, como antes.
-    if (cnpjs.length === 1) {
-      await tx.update(cnpjsGrupo).set({
-        cnpj: somenteDigitos(dados.cnpj),
-        ativo: dados.ativo,
-        razaoSocial,
-        enderecoSede,
-        cidadeSede,
-        comarcaForo,
-      }).where(and(eq(cnpjsGrupo.id, cnpjs[0].id), eq(cnpjsGrupo.grupoId, id)))
-    }
+    // Com 1 CNPJ, a linha dele acompanha o `ativo` do grupo, pelo id lido acima. O espelho da 0253 faz o mesmo hoje; esta escrita fica para
+    // quando ele sair (0254). Com 2 ou mais, cada CNPJ guarda o seu.
+    if (linhas.length === 1) await tx.update(cnpjsGrupo).set({ ativo: dados.ativo }).where(and(eq(cnpjsGrupo.id, linhas[0].id), eq(cnpjsGrupo.grupoId, grupo.id)))
+    for (const c of cnpjsEditados) await editarCnpjDoGrupo(tx, grupo.id, c.id, c.dados)
     await aplicarCredencialMp(tx, id, usuario.id, mp.plano)
-  }).catch(recusarSeCnpjRepetido)
+  })
   revalidatePath('/admin/grupos')
+  revalidatePath('/admin/lojas')
   revalidatePath('/', 'layout')
   return { aviso: mp.plano.acao === 'gravar' ? mp.plano.aviso : null }
 }

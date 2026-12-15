@@ -44,8 +44,8 @@ afterEach(async () => {
 })
 
 const GRUPO = {
-  id: 'g-1', nome: 'Grupo Exemplo', cnpj: '11.222.333/0001-81', ativo: true, blingClientId: null, blingClientSecret: null,
-  mcpaiConfigurado: false, mcpaiResumo: null, mcpaiContasPixIds: [] as string[], razaoSocial: null, enderecoSede: null, cidadeSede: null, comarcaForo: null, sigla: null,
+  id: 'g-1', nome: 'Grupo Exemplo', ativo: true, blingClientId: null, blingClientSecret: null,
+  mcpaiConfigurado: false, mcpaiResumo: null, mcpaiContasPixIds: [] as string[], sigla: null,
   mpConectado: true, mpFinal: '482', mpOutroCnpj: false,
 }
 
@@ -449,26 +449,23 @@ test('Novo Grupo: cada bloco é um grupo com o título por nome, e o "Nome" do g
   assert.deepEqual(campos.map(blocoDe), ['Grupo', 'Grupo', 'Grupo', 'Grupo', 'CNPJ da empresa', 'CNPJ da empresa', 'Primeira loja', 'Primeira loja'])
 })
 
-test('Editar segue com o CNPJ e os dados para contrato no bloco do grupo, sem os blocos do Novo Grupo', async () => {
+// O grupo não guarda CNPJ nem dados fiscais (#632): o Editar perde o CNPJ e os "Dados para contrato" e continua sem os blocos do Novo Grupo.
+test('Editar não tem o CNPJ nem os dados para contrato do grupo, e segue sem os blocos do Novo Grupo', async () => {
   await montar({ modo: 'editar', inicial: GRUPO })
-  assert.equal((document.getElementById('grupo-cnpj') as HTMLInputElement).value, GRUPO.cnpj)
-  assert.match(textoDaTela(), /Dados para contrato/)
+  assert.equal(document.getElementById('grupo-cnpj')?.outerHTML, undefined)
+  assert.doesNotMatch(textoDaTela(), /Dados para contrato|Razão social|Endereço da sede|Comarca do foro|envio de contrato para assinatura/)
   assert.deepEqual(titulosDosBlocos(), [])
-  assert.deepEqual(['grupo-nome', 'grupo-cnpj'].map(id => document.getElementById(id)?.closest('[role="group"]')?.tagName), [undefined, undefined], 'o Editar não tem bloco com nome')
+  assert.deepEqual(['grupo-nome', 'grupo-sigla'].map(id => document.getElementById(id)?.closest('[role="group"]')?.tagName), [undefined, undefined], 'o Editar não tem bloco com nome')
   assert.equal(document.getElementById('grupo-loja-nome')?.outerHTML, undefined)
   assert.ok(botao('Salvar'))
 })
 
-// O Editar (dados para contrato) e o Novo Grupo (CNPJ da empresa) mostram a mesma ajuda da "Cidade da sede".
-const MODOS: [string, Omit<Props, 'open' | 'onOpenChange'>][] = [['Editar', { modo: 'editar', inicial: GRUPO }], ['Novo Grupo', { modo: 'criar', contas: [] }]]
-for (const [titulo, props] of MODOS) {
-  test(`${titulo} mostra a ajuda da Cidade da sede que o CNPJ da loja também usa`, async () => {
-    // Import dinâmico: o componente carrega a biblioteca de UI, que precisa do JSDOM (montarDom) já de pé.
-    const { AJUDA_CIDADE_DA_SEDE } = await import('../../components/campos-do-cnpj')
-    await montar(props)
-    assert.ok(textoDaTela().includes(AJUDA_CIDADE_DA_SEDE))
-  })
-}
+test('Novo Grupo mostra a ajuda da Cidade da sede que o CNPJ da loja também usa', async () => {
+  // Import dinâmico: o componente carrega a biblioteca de UI, que precisa do JSDOM (montarDom) já de pé.
+  const { AJUDA_CIDADE_DA_SEDE } = await import('../../components/campos-do-cnpj')
+  await montar({ modo: 'criar', contas: [] })
+  assert.ok(textoDaTela().includes(AJUDA_CIDADE_DA_SEDE))
+})
 
 test('Novo Grupo envia o grupo, o CNPJ da empresa e a 1ª loja num pedido só, e avisa que criou', async () => {
   const t = await montar({ modo: 'criar', contas: [] })
