@@ -49,3 +49,18 @@ test('chave e condições de uso que não são texto contam como ausentes', asyn
   assert.equal(c?.chaveAcesso, null)
   assert.equal(c?.condicoesUso, null)
 })
+
+test('consultar carta que a Nota Gateway ainda não conhece (400 com NFe0001): devolve nulo, sem erro', async () => {
+  responder(400, JSON.stringify([{ codigo: 'NFe0001', mensagem: 'A Nota fiscal não foi encontrada. Por favor, verifique se o id foi informado corretamente' }]))
+  assert.equal(await consultarCartaCorrecao(cfg, 'correcao-1'), null)
+})
+
+test('consultar carta com 404 sem o código NFe0001: erro com só o status, sem o empresaId que o corpo traz', async () => {
+  responder(404, JSON.stringify({ caminho: `/v2/empresas/${cfg.empresaId}/nf-e/cartaCorrecao/correcao-1` }))
+  await assert.rejects(consultarCartaCorrecao(cfg, 'correcao-1'), { message: 'Falha ao consultar a carta de correção: HTTP 404' })
+})
+
+test('consultar carta com 400 de outro código: erro com a mensagem da lista da Nota Gateway', async () => {
+  responder(400, JSON.stringify([{ codigo: 'X1', mensagem: 'Nota inválida' }]))
+  await assert.rejects(consultarCartaCorrecao(cfg, 'correcao-1'), { message: 'Falha ao consultar a carta de correção: Nota inválida' })
+})
