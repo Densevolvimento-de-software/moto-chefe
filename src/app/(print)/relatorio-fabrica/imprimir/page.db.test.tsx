@@ -3,6 +3,7 @@
 // consultas rodam de verdade no Postgres; só a sessão, o cookie e o redirect são simulados (paginaPorConta).
 import { before, test } from 'node:test'
 import assert from 'node:assert/strict'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { paginaPorConta } from '@/test/pagina-por-conta'
 import { cnpjDeTeste, semearCd, type Base } from '@/test/semear-conta'
 import { sessaoDe } from '@/test/sessao'
@@ -19,9 +20,9 @@ before(async () => {
   cdId = await semearCd(p.db(), a.grupoId, `CD ${P}`)
 })
 
-const abrirComo = (papel: string, extra: Record<string, unknown> = {}) => {
+const abrirComo = async (papel: string, extra: Record<string, unknown> = {}) => {
   p.entrar({ ...sessaoDe(a, papel, `${P}-${papel}`), ...extra }, a.grupoId)
-  return Page({ searchParams: Promise.resolve({}) })
+  return renderToStaticMarkup(await Page({ searchParams: Promise.resolve({}) }))
 }
 
 test('aux_adm com o CD como loja volta ao Dashboard', async () => {
@@ -29,8 +30,8 @@ test('aux_adm com o CD como loja volta ao Dashboard', async () => {
 })
 
 test('aux_adm de loja comum e admin_socio com o CD como loja abrem o relatório, como sempre', async () => {
-  await abrirComo('aux_adm', { lojaTipo: 'loja' })
-  await abrirComo('admin_socio', { lojaId: cdId, lojaTipo: 'cd' })
+  assert.match(await abrirComo('aux_adm', { lojaTipo: 'loja' }), /Relatório de Vendas — Fábrica/)
+  assert.match(await abrirComo('admin_socio', { lojaId: cdId, lojaTipo: 'cd' }), /Relatório de Vendas — Fábrica/)
 })
 
 test('aux_adm com o Relatório Fábrica bloqueado por pessoa volta ao Dashboard', async () => {

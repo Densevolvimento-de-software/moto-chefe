@@ -101,7 +101,8 @@ test('admin_socio e admin_rede com o CD como loja entram com lojaTipo cd e segue
   assert.equal(rede.papel, 'admin_socio')
   assert.equal(rede.lojaTipo, 'cd')
   for (const u of [socio, rede]) {
-    assert.ok((await idDoMenu(u)).includes('vendas') && (await idDoMenu(u)).includes('caixa'), u.papelReal)
+    const menu = await idDoMenu(u)
+    assert.ok(menu.includes('vendas') && menu.includes('caixa'), u.papelReal)
     assert.equal(navegacaoServidor.usuarioPodeAcessar(u, '/caixa'), true, u.papelReal)
   }
 })
