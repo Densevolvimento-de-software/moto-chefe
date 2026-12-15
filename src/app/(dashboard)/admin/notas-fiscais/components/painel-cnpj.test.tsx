@@ -3,7 +3,7 @@
 import test, { after, afterEach, mock } from 'node:test'
 import assert from 'node:assert/strict'
 import { montarDom } from '@/test/montar-dom'
-import { DEPOIS_DA_ANIMACAO_MS, botao, clicar, esperar, montarDialogo, textoDaTela } from '@/test/dialogo-em-tela'
+import { DEPOIS_DA_ANIMACAO_MS, apertarEscape, botao, clicar, dialogoAberto, esperar, montarDialogo, textoDaTela } from '@/test/dialogo-em-tela'
 import type { GrupoDaTela, LinhaCnpj } from '@/lib/notagateway/notas-fiscais-tela'
 import type { SituacaoNaNg } from '@/lib/notagateway/situacao-na-ng'
 import { FRASE_CADASTRO_NAO_LIDO } from '@/lib/notagateway/avisos-cadastro'
@@ -15,7 +15,7 @@ type Pedido = Record<string, unknown>
 const credencial = mock.fn(async (_d: Pedido): Promise<{ ok: true; aviso?: string } | { ok: false; erro: string }> => ({ ok: true }))
 const regra = mock.fn(async (_d: Pedido): Promise<{ ok: true; aviso?: string } | { ok: false; erro: string }> => ({ ok: true }))
 const previa = mock.fn(async (_fd: FormData) => ({ ok: true as const, dataUrl: 'data:image/png;base64,AAAA', kb: 7 }))
-const envio = mock.fn(async (_fd: FormData) => ({ ok: true as const, kb: 7 }))
+const envio = mock.fn(async (_fd: FormData): Promise<{ ok: true; kb: number } | { ok: false; erro: string }> => ({ ok: true, kb: 7 }))
 const SEM_NOVIDADE: SituacaoNaNg = { ok: true, aviso: null, simples: null }
 const situacao = mock.fn(async (_grupoId: string, _cnpjGrupoId: string): Promise<SituacaoNaNg> => SEM_NOVIDADE)
 const toast = { success: mock.fn(), error: mock.fn(), warning: mock.fn() }
@@ -342,6 +342,25 @@ test('P7: o diálogo da logo manda o grupo e o CNPJ do painel na prévia e no en
   await t.clique('Enviar para a nota fiscal')
   assert.deepEqual(envio.mock.calls.map(c => doForm(c.arguments[0])), [{ grupoId: 'g2', cnpjGrupoId: 'cnpj-c', site: '' }])
   assert.deepEqual(toast.success.mock.calls.map(c => c.arguments[0]), ['Logo de 33.333.333/0001-33 enviada. Vale para as próximas notas.'])
+})
+
+test('enquanto o envio da logo está pendente, Escape, o X e Cancelar não fecham o diálogo, e a recusa chega a quem está olhando', async () => {
+  let recusar!: () => void
+  envio.mock.mockImplementationOnce(() => new Promise<{ ok: false; erro: string }>(resolver => { recusar = () => resolver({ ok: false, erro: 'Recusa do envio' }) }))
+  const t = await montar()
+  await abrir(t, '33.333.333/0001-33')
+  await t.clique('Enviar logo')
+  await escolherArquivo(t)
+  await t.clique('Enviar para a nota fiscal')
+  assert.equal(botao('Cancelar')?.disabled, true)
+  for (const fechar of [apertarEscape, () => clicar(botao('Close')), () => clicar(botao('Cancelar'))]) {
+    await t.act(async () => { fechar(); await esperar(DEPOIS_DA_ANIMACAO_MS) })
+    assert.ok(dialogoAberto(), 'o envio ainda não voltou')
+  }
+  await t.act(async () => { recusar(); await esperar(50) })
+  assert.ok(textoDaTela().includes('Recusa do envio'))
+  await t.act(async () => { apertarEscape(); await esperar(DEPOIS_DA_ANIMACAO_MS) })
+  assert.ok(!dialogoAberto(), 'com o envio terminado, Escape fecha')
 })
 
 test('P7: trocar a logo de um CNPJ do grupo com 2 CNPJs manda o CNPJ dele e o site gravado nele', async () => {

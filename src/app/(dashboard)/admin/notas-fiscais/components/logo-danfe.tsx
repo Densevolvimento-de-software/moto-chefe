@@ -88,7 +88,7 @@ function EnviarLogoForm({ grupoId, c, onFechar }: { grupoId: string; c: LinhaCnp
   }
 
   return (
-    <Dialog open onOpenChange={aberto => { if (!aberto) fechar() }} disablePointerDismissal>
+    <Dialog open onOpenChange={aberto => { if (!aberto && !pendente) fechar() }} disablePointerDismissal>
       <DialogContent className="sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>Enviar logo do DANFE · {formatarCpfCnpj(c.cnpj)}</DialogTitle>
