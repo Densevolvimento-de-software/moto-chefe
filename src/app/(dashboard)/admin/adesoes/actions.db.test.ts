@@ -57,7 +57,7 @@ const FICHA = {
 let cnpjSeq = 0
 async function adesaoCompleta(nome: string): Promise<Base & { adesaoId: string }> {
   const g = await semearContaBase(db, { prefixo: P, nome, cnpj: `0000000086${String(++cnpjSeq).padStart(4, '0')}` })
-  const adesaoId = await semearAdesao(db, g)
+  const adesaoId = await semearAdesao(db, g, { lojaId: g.lojaId })
   await db.execute(sql`update adesoes_mova set status = 'dados_completos', razao_social = ${`${nome} LTDA`}, cnpj = '11222333000181',
     endereco_sede = 'Rua A, 100, Centro, Lavras/MG', responsavel_cpf = '52998224725' where id = ${adesaoId}`)
   return { ...g, adesaoId }
@@ -76,7 +76,7 @@ const contratosDa = (adesaoId: string) => linhas(sql`
 /** Adesão com a taxa gravada e sem a ficha (razão social, CNPJ, sede, CPF). E-mail e mensalidade vêm do semeador, por SQL; a ficha entra pela action, nos testes que a usam. */
 async function adesaoPendente(nome: string, taxa = '399.00', o: Parameters<typeof semearAdesao>[2] = {}): Promise<Base & { adesaoId: string }> {
   const g = await semearContaBase(db, { prefixo: P, nome, cnpj: cnpjDeTeste() })
-  return { ...g, adesaoId: await semearAdesao(db, g, { taxa, ...o }) }
+  return { ...g, adesaoId: await semearAdesao(db, g, { taxa, lojaId: g.lojaId, ...o }) }
 }
 
 before(async () => {
@@ -242,4 +242,11 @@ test('trocar o grupo de uma ficha que tem a loja do grupo: a action devolve ok; 
   assert.deepEqual(await grupoELojaDa(a.adesaoId), [{ grupo_id: umaLoja.grupoId, loja_id: umaLoja.lojaId }])
   assert.deepEqual(await vincularGrupoAction(a.adesaoId, duasLojas.grupoId), { ok: true, aviso: null })
   assert.deepEqual(await grupoELojaDa(a.adesaoId), [{ grupo_id: duasLojas.grupoId, loja_id: null }])
+})
+
+test('a recusa da 2ª ficha no grupo continua: o grupo já ligado a outra adesão não recebe a ficha, e ela não muda', async () => {
+  const dona = await fichaComALojaDoGrupo('Dona')
+  const outra = await semearAdesao(db, await semearContaBase(db, { prefixo: P, nome: 'Outra', cnpj: cnpjDeTeste() }), { versao: 1 })
+  assert.deepEqual(await vincularGrupoAction(outra, dona.grupoId), { ok: false, erro: `Este grupo já está ligado à adesão de ${dona.nome}` })
+  assert.deepEqual((await grupoELojaDa(outra))[0].loja_id, null)
 })

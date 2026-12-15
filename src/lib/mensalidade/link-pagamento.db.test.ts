@@ -5,7 +5,7 @@
 import { after, before, beforeEach, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
-import { semearContaBase, semearUsuario, type Base } from '@/test/semear-conta'
+import { nomeDeTeste, semearContaBase, semearLoja, semearUsuario, type Base } from '@/test/semear-conta'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -17,6 +17,7 @@ process.env.DATABASE_URL = url
 const P = 'MEN773'
 let usuarioDaSessao: Record<string, unknown> = {}
 let preferenciasCriadas: string[] = []
+let titulosCriados: string[] = []
 let grupoDoCookie: string | undefined
 let emailsEnviados: { para: string; assunto: string }[] = []
 const mocks = [
@@ -24,8 +25,9 @@ const mocks = [
   mock.module('next/headers', { namedExports: { cookies: async () => ({ get: (nome: string) => (nome === 'grupoAtivo' && grupoDoCookie ? { value: grupoDoCookie } : undefined) }) } }),
   mock.module('@/lib/mercadopago/cliente', {
     namedExports: {
-      criarPreferencia: async (p: { mensalidadeId: string }) => {
+      criarPreferencia: async (p: { mensalidadeId: string; titulo: string }) => {
         preferenciasCriadas = [...preferenciasCriadas, p.mensalidadeId]
+        titulosCriados = [...titulosCriados, p.titulo]
         return { id: `pref-${P}`, init_point: `https://mp.teste/${P}` }
       },
       expirarPreferencia: async () => {},
@@ -74,7 +76,7 @@ before(async () => {
   }
 })
 
-beforeEach(() => { preferenciasCriadas = []; emailsEnviados = []; usuarioDaSessao = socioA; grupoDoCookie = undefined })
+beforeEach(() => { preferenciasCriadas = []; titulosCriados = []; emailsEnviados = []; usuarioDaSessao = socioA; grupoDoCookie = undefined })
 
 after(async () => {
   const grupoIds = [semente.a?.grupoId, semente.b?.grupoId].filter((id): id is string => !!id)
@@ -180,8 +182,8 @@ test('adesão da Conta B: o sócio da Conta A recebe a mesma frase; a da própri
 test('"Pagar" da adesão que ainda não tinha link manda o e-mail de adesão uma vez; a mensalidade, não', async () => {
   const { a } = semente
   assert.ok(a)
-  await db.execute(sql`insert into adesoes_mova (loja, responsavel, celular, cnpj_arquivo_path, store_login, usuarios, grupo_id, taxa_implantacao, valor_mensal, email)
-    values ('Loja', 'Resp', '35999999999', 'x', 'login', '[]'::jsonb, ${a.grupoId}, 399, 499, ${`adesao-${P.toLowerCase()}@teste.invalid`})
+  await db.execute(sql`insert into adesoes_mova (loja, responsavel, celular, cnpj_arquivo_path, store_login, usuarios, grupo_id, loja_id, taxa_implantacao, valor_mensal, email)
+    values ('Loja', 'Resp', '35999999999', 'x', 'login', '[]'::jsonb, ${a.grupoId}, ${a.lojaId}, 399, 499, ${`adesao-${P.toLowerCase()}@teste.invalid`})
     on conflict do nothing`)
   await db.execute(sql`delete from mensalidades where grupo_id = ${a.grupoId} and tipo = 'adesao'`)
   const [adesao] = await linhas(sql`insert into mensalidades (grupo_id, tipo, competencia, valor, vencimento)
@@ -194,4 +196,24 @@ test('"Pagar" da adesão que ainda não tinha link manda o e-mail de adesão uma
     values (${a.grupoId}, '2097-05', 499, '2097-05-10') returning id`)
   assert.equal((await linkPagamentoAction(mensalidade.id)).ok, true)
   assert.deepEqual(emailsEnviados, [])
+})
+
+test('grupo de duas lojas da Conta A, com uma cobrança por loja: o sócio da Conta B não paga nenhuma; o da A paga a da 2ª loja, e o título do link cita a loja', async () => {
+  const { a, b } = semente
+  assert.ok(a && b)
+  const segunda = await semearLoja(db, a.grupoId, nomeDeTeste(P, 'A', 'Segunda'))
+  // Outra competência que a da `mensalidadeA`: a unique por grupo (até a 0257) deixa uma cobrança por competência.
+  const [daSegunda] = await linhas(sql`insert into mensalidades (grupo_id, loja_id, competencia, valor, vencimento)
+    values (${a.grupoId}, ${segunda}, '2098-11', 499, '2098-11-10') returning id`)
+  usuarioDaSessao = { ...socioA, gruposAcesso: [b.grupoId], contaId: b.contaId }
+  for (const id of [daSegunda.id, semente.mensalidadeA]) {
+    assert.deepEqual(await linkPagamentoAction(id), { ok: false, erro: MENSALIDADE_NAO_ENCONTRADA })
+  }
+  assert.deepEqual(preferenciasCriadas, [])
+  assert.deepEqual(await gravadoNa(daSegunda.id), { link_pagamento: null, mp_preference_id: null, acrescimo: '0.00' })
+
+  usuarioDaSessao = socioA
+  assert.deepEqual(await linkPagamentoAction(daSegunda.id), { ok: true, url: `https://mp.teste/${P}` })
+  assert.deepEqual(preferenciasCriadas, [daSegunda.id])
+  assert.deepEqual(titulosCriados, [`Mensalidade MOVA 2098-11 — ${nomeDeTeste(P, 'A', 'Segunda')}`])
 })

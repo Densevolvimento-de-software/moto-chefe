@@ -41,7 +41,7 @@ export type CobrancaDevida = { n: number; vencimento: string; competencia: strin
 /**
  * Cobranças que já deviam existir em `hoje`: todas cujo vencimento está a 10 dias
  * ou menos. Devolve também as atrasadas, para um cron que ficou parado criar o que
- * faltou; a unicidade (grupo, competência) no banco descarta as que já existem.
+ * faltou; a unicidade (loja, competência) no banco descarta as que já existem.
  */
 export function cobrancasDevidas(base: Date, hoje: string): CobrancaDevida[] {
   const limite = somarDias(hoje, DIAS_ANTECEDENCIA_COBRANCA)

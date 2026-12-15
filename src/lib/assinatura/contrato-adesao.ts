@@ -10,6 +10,8 @@ import { taxaIsentaGravada, type StatusAdesao } from '@/lib/adesao-campos'
 // eletrônico só do lojista. Revisado pelo advogado. Cláusulas 3.4 e 4.1 com a
 // taxa de implantação paga no 1º acesso (#806, texto validado pelo Luis em
 // 09/11/2026); contratos enviados antes guardam o texto antigo no snapshot.
+// Cláusulas 2.2, 4.1 e 4.5 por loja (#704, ADR-0028, textos validados pelo Luis em
+// 14/12/2026): a licença, a mensalidade e o bloqueio são da loja, não do CNPJ.
 
 /**
  * Valores fechados com o Cesar na call de 16/10/2026. Os 7 dias de backup são
@@ -91,7 +93,7 @@ export function montarContratoAdesao(d: DadosContratoAdesao): string {
 
     <h2>2. Objeto</h2>
     <p>2.1. O MOVA concede ao CLIENTE licença de uso não exclusiva, intransferível e temporária do sistema MOVA, acessado pela internet, enquanto este Contrato estiver vigente e as mensalidades em dia.</p>
-    <p>2.2. A licença cobre um CNPJ e todas as lojas (filiais) desse CNPJ, sem limite de usuários. Outro CNPJ, ainda que do mesmo grupo econômico, exige contratação própria.</p>
+    <p>2.2. A licença cobre a loja contratada, sem limite de usuários. Outra loja, ainda que do mesmo CNPJ ou grupo, exige contratação própria.</p>
     <p>2.3. Estão incluídos os módulos disponíveis na data da contratação — estoque, vendas, ordens de serviço, peças, financeiro, folha e fiscal — e as atualizações que o MOVA lançar durante a vigência.</p>
     <p>2.4. Não estão incluídos: serviços de terceiros contratados pelo CLIENTE (Cláusula 7), desenvolvimento sob encomenda, treinamento presencial e migração de dados de outros sistemas além do previsto na Cláusula 3, que podem ser orçados à parte. Treinamento presencial pedido pelo CLIENTE tem valor por hora combinado entre as partes antes da visita, e as despesas de passagem, hospedagem e alimentação ficam por conta do CLIENTE.</p>
     <p>2.5. Esta licença não transfere ao CLIENTE a propriedade do software, do código-fonte ou da marca MOVA.</p>
@@ -103,11 +105,11 @@ export function montarContratoAdesao(d: DadosContratoAdesao): string {
     <p>3.4. ${clausulaTaxa}</p>
 
     <h2>4. Preço, cobrança e bloqueio</h2>
-    <p>4.1. O CLIENTE paga mensalidade de ${reais(d.valorMensal!)} por CNPJ. A primeira mensalidade vence 30 (trinta) dias corridos após ${marcoPrimeiraMensalidade}, e as seguintes no mesmo dia dos meses subsequentes. Quando esse dia for 29, 30 ou 31, o vencimento passa a ser o dia 28.</p>
+    <p>4.1. O CLIENTE paga mensalidade de ${reais(d.valorMensal!)} por loja. A primeira mensalidade vence 30 (trinta) dias corridos após ${marcoPrimeiraMensalidade}, e as seguintes no mesmo dia dos meses subsequentes. Quando esse dia for 29, 30 ou 31, o vencimento passa a ser o dia 28.</p>
     <p>4.2. A cobrança é enviada pelo MOVA por link de pagamento (Mercado Pago), para pagamento por PIX ou boleto. O pagamento só se considera feito quando confirmado pela instituição de pagamento.</p>
     <p>4.3. O valor será reajustado todo ano em fevereiro, a partir de fevereiro do ano seguinte ao da assinatura, pelo ${esc(t.indiceReajuste)}, ou pelo índice que o substituir, com aviso ao CLIENTE de pelo menos 30 dias.</p>
     <p>4.4. Atraso gera multa de ${esc(t.multaAtrasoPct)} e juros de 1% ao mês sobre o valor devido, calculados dia a dia.</p>
-    <p>4.5. Bloqueio: passados 5 (cinco) dias corridos do vencimento sem pagamento, o acesso ao sistema será suspenso. Durante a suspensão, o responsável do CLIENTE acessa apenas a tela de pagamento. Os dados não são apagados, e o acesso volta automaticamente após a confirmação do pagamento.</p>
+    <p>4.5. Bloqueio: passados 5 (cinco) dias corridos do vencimento sem pagamento, o acesso da loja em atraso ao sistema será suspenso: quem trabalha nela acessa apenas a tela de pagamento, e as demais lojas do CLIENTE seguem funcionando. Os dados não são apagados, e o acesso volta automaticamente após a confirmação do pagamento.</p>
     <p>4.6. Atraso superior a ${t.diasAtrasoParaRescisao} dias autoriza o MOVA a rescindir o Contrato, observada a Cláusula 10 quanto à devolução dos dados.</p>
 
     <h2>5. Obrigações do MOVA</h2>

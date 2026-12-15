@@ -72,9 +72,17 @@ async function prepararFixture(): Promise<{ grupo: Grupo; ref: Mensalidade }> {
 
   await db.execute(sql`delete from mensalidades where grupo_id = ${grupo.id} and competencia <> ${COMPETENCIA_REF}`)
   await db.execute(sql`update mensalidades set status = 'paga', pago_em = coalesce(pago_em, now()) where id = ${ref.id}`)
+  // Quem cobra é a ficha ligada à loja, e o valor e a taxa são os dela (#704); a configuração só decide a isenção.
   await db.execute(sql`
-    insert into mensalidade_config (grupo_id, valor_mensal, taxa_implantacao, isento) values (${grupo.id}, 499, 999, false)
-    on conflict (grupo_id) do update set valor_mensal = 499, taxa_implantacao = 999, isento = false`)
+    insert into mensalidade_config (grupo_id, isento) values (${grupo.id}, false)
+    on conflict (grupo_id) do update set isento = false`)
+  const [ficha] = await q<{ id: string }>(sql`
+    update adesoes_mova set loja_id = ${grupo.loja_id}, valor_mensal = 499, taxa_implantacao = 999 where grupo_id = ${grupo.id} returning id`)
+  if (!ficha) {
+    await db.execute(sql`
+      insert into adesoes_mova (loja, responsavel, celular, cnpj_arquivo_path, store_login, usuarios, grupo_id, loja_id, valor_mensal, taxa_implantacao)
+      values (${GRUPO}, 'E2E', '35999999999', 'e2e', 'e2e', '[]'::jsonb, ${grupo.id}, ${grupo.loja_id}, 499, 999)`)
+  }
   await db.execute(sql`update grupos set primeiro_acesso_em = now() - interval '25 days' where id = ${grupo.id}`)
   return { grupo, ref }
 }
@@ -83,7 +91,8 @@ async function rodarCron(): Promise<{ status: number; doGrupo?: { criadas: numbe
   const r = await fetch(`${base}/api/cron/mensalidades`, { headers: { Authorization: `Bearer ${process.env.CRON_SECRET}` } })
   if (!r.ok) return { status: r.status }
   const corpo = await r.json() as { resultados: { grupo: string; criadas: number; links: number; erro?: string }[] }
-  return { status: r.status, doGrupo: corpo.resultados.find(x => x.grupo === GRUPO) }
+  // O rótulo do resultado é "{grupo} — {loja}"; o da adesão leva "(adesão)" no fim.
+  return { status: r.status, doGrupo: corpo.resultados.find(x => x.grupo.startsWith(`${GRUPO} — `) && !x.grupo.endsWith('(adesão)')) }
 }
 
 async function aberta(grupoId: string): Promise<Mensalidade | undefined> {

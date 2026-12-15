@@ -152,7 +152,13 @@ export async function criarLojaDaAdesao(
   if (existente) return { ok: false, erro: `O grupo já tem a loja ${existente.nome}. Outras lojas: /admin/lojas.` }
 
   const geo = await geocodificar(cep)
-  const [loja] = await exec.insert(lojas).values({ nome, cidade, endereco, grupoId: a.grupo.id, cnpjGrupoId: contrato.cnpj.id, ...geo }).returning({ id: lojas.id })
+  // A ficha passa a cobrar a loja (#704), na mesma transação: sem a ligação a loja não paga. É a 1ª loja do grupo, então não há
+  // data de ligação e a cobrança conta do 1º acesso.
+  const loja = await exec.transaction(async tx => {
+    const [nova] = await tx.insert(lojas).values({ nome, cidade, endereco, grupoId: a.grupo.id, cnpjGrupoId: contrato.cnpj.id, ...geo }).returning({ id: lojas.id })
+    await tx.update(adesoesMova).set({ lojaId: nova.id }).where(eq(adesoesMova.id, p.adesaoId))
+    return nova
+  })
   // Sem coordenadas (sem CEP ou não localizado) o frete não calcula: a tela avisa.
   return { ok: true, lojaId: loja.id, geocodificado: geo.latitude !== null }
 }
