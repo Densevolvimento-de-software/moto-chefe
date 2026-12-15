@@ -27,9 +27,10 @@ let decrypt: typeof import('@/lib/cripto')['decifrar']
 let save: typeof import('@/lib/sefaz/certificado')['salvarCertificado']
 let certificadoPodeParaCnpj: typeof import('@/lib/certificado-conta')['certificateIsAllowedForCnpj']
 let faltas: typeof import('@/lib/notagateway/grupo-emissor')['faltasParaEmitir']
+let estadoDoCnpj: typeof import('@/lib/notagateway/grupo-emissor')['estadoDoCnpjParaEmitir']
 before(async () => {
   ;({ db } = await import('@/lib/db'))
-  ;({ faltasParaEmitir: faltas } = await import('@/lib/notagateway/grupo-emissor'))
+  ;({ faltasParaEmitir: faltas, estadoDoCnpjParaEmitir: estadoDoCnpj } = await import('@/lib/notagateway/grupo-emissor'))
   ;({ certificateIsAllowedForCnpj: certificadoPodeParaCnpj } = await import('@/lib/certificado-conta'))
   ;({ enviarA1Action: upload } = await import('@/app/(dashboard)/admin/notas-fiscais/actions'))
   ;({ aplicarCertificadoAction: apply } = await import('@/app/(dashboard)/admin/adesoes/actions'))
@@ -332,6 +333,13 @@ test('upload: A1 vencido é recusado com o dia de Brasília do vencimento, e o A
   const vencido = createTestPfx(f.parentCnpj, 'senha-a1', { desde: new Date('2020-01-01T00:00:00Z'), ate: new Date('2021-01-02T02:30:00Z') })
   assert.deepEqual(await upload(form(f.target.grupoId, vencido)), { ok: false, erro: 'Este certificado venceu em 01/01/2021. Envie o atual.' })
   assert.deepEqual(await certificates([f.target.grupoId]), antes)
+})
+
+test('o dia de validade do A1 no estado do CNPJ é o de Brasília: vence às 02:30 UTC do dia 15, e o dia é 14', async () => {
+  const g = await grupoSemA1()
+  const pfx = createTestPfx(g.cnpj, 'senha-a1', { desde: new Date('2026-01-01T00:00:00Z'), ate: new Date('2035-10-15T02:30:00Z') })
+  assert.deepEqual(await upload(form(g.base.grupoId, pfx, { cnpjGrupoId: g.cnpjGrupoId })), { ok: true, titular: 'EMPRESA TESTE' })
+  assert.deepEqual((await estadoDoCnpj(g.base.grupoId, g.cnpjGrupoId)).a1, { titular: 'EMPRESA TESTE', validoAte: '2035-10-14', valido: true })
 })
 
 test('upload: falha do banco ao gravar devolve a frase fixa, sem o texto do erro, e o log leva só o nome do erro', async () => {

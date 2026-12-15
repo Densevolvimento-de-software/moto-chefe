@@ -7,7 +7,7 @@ import { emLista, palavraPara, plural } from '@/lib/texto'
 export type Tom = 'verde' | 'ambar' | 'cinza'
 export type Resumo = { tom: Tom; texto: string }
 
-// `validoAte` chega como AAAA-MM-DD (o dia em UTC, como a emissão lê): o mês é só o texto reordenado, sem `new Date`.
+// `validoAte` chega como AAAA-MM-DD (o dia em Brasília): o mês é só o texto reordenado, sem `new Date`.
 const mesEAno = (dia: string) => dataPuraBr(dia.slice(0, 7))
 
 export function resumoDoA1(a1: LinhaCnpj['a1']): Resumo {
