@@ -4,13 +4,12 @@ import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Label } from '@/components/ui/label'
-import { Input } from '@/components/ui/input'
-import { CepInput } from '@/components/ui/cep-input'
 import { Info, Plus } from 'lucide-react'
 import { toast } from 'sonner'
 import { regrasDaLojaNova } from '@/lib/grupo-cnpj'
 import { criarLojaAction } from '../actions'
 import { CAMPOS_DO_CNPJ, CamposDoCnpj, CNPJ_EM_BRANCO } from '../../components/campos-do-cnpj'
+import { CamposDaLoja, LOJA_EM_BRANCO } from '../../components/campos-da-loja'
 import { CLASSE_DO_SELECT, CnpjDaLojaFixo, CnpjDaLojaSelect, NOVO_CNPJ, type CnpjDoGrupo } from './cnpj-da-loja-campo'
 
 /** `variosCnpjs`: a chave `grupo_varios_cnpjs` vale para o grupo (lida no servidor). Sem ela, a tela esconde o Tipo e o CNPJ novo; o servidor recusa o resto. */
@@ -20,10 +19,7 @@ export function NovaLojaDialog({ grupos, grupoIdDefault }: { grupos: Grupo[]; gr
   const router = useRouter()
   const [open, setOpen] = useState(false)
   const [loading, setLoading] = useState(false)
-  const [nome, setNome] = useState('')
-  const [cidade, setCidade] = useState('')
-  const [endereco, setEndereco] = useState('')
-  const [cep, setCep] = useState('')
+  const [loja, setLoja] = useState(LOJA_EM_BRANCO)
   const [grupoId, setGrupoId] = useState(grupoIdDefault)
   const [tipo, setTipo] = useState<'loja' | 'cd'>('loja')
   const [cnpjId, setCnpjId] = useState('')
@@ -46,7 +42,7 @@ export function NovaLojaDialog({ grupos, grupoIdDefault }: { grupos: Grupo[]; gr
   }
 
   async function handleSalvar() {
-    if (!nome.trim() || !cidade.trim() || !endereco.trim() || !grupoId || (cadastraCnpj && !cnpjNovo.cnpj.trim())) {
+    if (!loja.nome.trim() || !loja.cidade.trim() || !loja.endereco.trim() || !grupoId || (cadastraCnpj && !cnpjNovo.cnpj.trim())) {
       toast.error('Preencha todos os campos')
       return
     }
@@ -54,10 +50,10 @@ export function NovaLojaDialog({ grupos, grupoIdDefault }: { grupos: Grupo[]; gr
     setErro(null)
     try {
       const formData = new FormData()
-      formData.set('nome', nome)
-      formData.set('cidade', cidade)
-      formData.set('endereco', endereco)
-      formData.set('cep', cep)
+      formData.set('nome', loja.nome)
+      formData.set('cidade', loja.cidade)
+      formData.set('endereco', loja.endereco)
+      formData.set('cep', loja.cep)
       formData.set('grupoId', grupoId)
       if (aceitaCd) formData.set('tipo', tipo)
       if (cadastraCnpj) for (const campo of CAMPOS_DO_CNPJ) formData.set(campo, cnpjNovo[campo])
@@ -69,13 +65,13 @@ export function NovaLojaDialog({ grupos, grupoIdDefault }: { grupos: Grupo[]; gr
         return
       }
       const { geocodificado } = r.dados
-      if (cep.trim() && !geocodificado) {
+      if (loja.cep.trim() && !geocodificado) {
         toast.warning('Loja criada, mas não foi possível localizar o CEP no mapa. O frete não poderá ser calculado até ajustar o endereço.')
       } else {
         toast.success('Loja criada!')
       }
       setOpen(false)
-      setNome(''); setCidade(''); setEndereco(''); setCep(''); setTipo('loja'); setCnpjId(''); setCnpjNovo(CNPJ_EM_BRANCO)
+      setLoja(LOJA_EM_BRANCO); setTipo('loja'); setCnpjId(''); setCnpjNovo(CNPJ_EM_BRANCO)
       router.refresh()
     } catch {
       setErro('Não deu para salvar agora. Tente de novo.')
@@ -110,24 +106,7 @@ export function NovaLojaDialog({ grupos, grupoIdDefault }: { grupos: Grupo[]; gr
                 <p className="text-[11px] text-muted-foreground">O tipo não muda depois de criado.</p>
               </div>
             )}
-            <div className="grid gap-x-4 gap-y-3 sm:grid-cols-2">
-              <div className="space-y-1.5">
-                <Label htmlFor="loja-nome" className="text-xs">Nome *</Label>
-                <Input id="loja-nome" value={nome} onChange={e => setNome(e.target.value)} className="h-9 text-sm" />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="loja-cidade" className="text-xs">Cidade *</Label>
-                <Input id="loja-cidade" value={cidade} onChange={e => setCidade(e.target.value)} className="h-9 text-sm" />
-              </div>
-              <div className="space-y-1.5 sm:col-span-2">
-                <Label htmlFor="loja-endereco" className="text-xs">Endereço *</Label>
-                <Input id="loja-endereco" value={endereco} onChange={e => setEndereco(e.target.value)} className="h-9 text-sm" />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="loja-cep" className="text-xs">CEP</Label>
-                <CepInput id="loja-cep" value={cep} onChange={setCep} className="h-9 text-sm" />
-              </div>
-            </div>
+            <CamposDaLoja idBase="loja" valores={loja} onChange={(campo, valor) => setLoja(prev => ({ ...prev, [campo]: valor }))} />
             {ehCd ? (
               <p role="note" className="flex gap-2 rounded-md border bg-muted px-2.5 py-2 text-xs text-muted-foreground">
                 <Info size={14} className="mt-px shrink-0" aria-hidden />O CD guarda motos. Não vende e não tem CNPJ.
