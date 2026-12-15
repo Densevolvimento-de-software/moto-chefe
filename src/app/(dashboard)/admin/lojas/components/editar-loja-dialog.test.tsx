@@ -5,7 +5,7 @@ import test, { after, afterEach, mock } from 'node:test'
 import assert from 'node:assert/strict'
 import type { ResultadoAction } from '@/lib/resultado-action'
 import { montarDom } from '@/test/montar-dom'
-import { DEPOIS_DA_ANIMACAO_MS, dialogoAberto, esperar, montarDialogo, textoDaTela } from '@/test/dialogo-em-tela'
+import { apertarEscape, botao, DEPOIS_DA_ANIMACAO_MS, dialogoAberto, esperar, montarDialogo, textoDaTela } from '@/test/dialogo-em-tela'
 import { escolher } from '@/test/eventos-dom'
 import type { EditarLojaDialog as Dialogo } from './editar-loja-dialog'
 
@@ -131,6 +131,38 @@ test('recusa da edição: a frase aparece no diálogo e a troca não é chamada'
   assert.equal(document.querySelector('[role="alert"]')?.textContent, frase)
   assert.deepEqual(chamadas, ['editar'])
   assert.equal(dialogoAberto(), true)
+})
+
+test('enquanto salva a edição: o Esc não fecha o diálogo e o Cancelar fica desabilitado; a resposta que chega depois cai no diálogo aberto', async () => {
+  let responder: (r: ResultadoAction<{ geocodificado: boolean }>) => void = () => {}
+  editar.mock.mockImplementation(() => new Promise(resolver => { responder = resolver }))
+  const t = await montar()
+  await t.clique('Salvar')
+
+  assert.equal(botao('Cancelar')?.disabled, true)
+  await t.act(async () => { apertarEscape(); await esperar(DEPOIS_DA_ANIMACAO_MS) })
+  assert.equal(dialogoAberto(), true)
+
+  await t.act(async () => { responder({ ok: false, erro: 'Acesso restrito ao Admin Geral' }); await esperar(50) })
+  assert.equal(document.querySelector('[role="alert"]')?.textContent, 'Acesso restrito ao Admin Geral')
+  assert.equal(botao('Cancelar')?.disabled, false)
+})
+
+test('enquanto a troca do CNPJ roda, com a edição já gravada: o Esc não fecha o diálogo e o Cancelar fica desabilitado', async () => {
+  let responder: (r: ResultadoAction) => void = () => {}
+  trocar.mock.mockImplementation(() => new Promise(resolver => { responder = resolver }))
+  const t = await montar()
+  await trocarPara('c-h2')
+  await t.clique('Salvar')
+  assert.deepEqual(chamadas, ['editar', 'trocar'])
+
+  assert.equal(botao('Cancelar')?.disabled, true)
+  await t.act(async () => { apertarEscape(); await esperar(DEPOIS_DA_ANIMACAO_MS) })
+  assert.equal(dialogoAberto(), true)
+
+  await t.act(async () => { responder({ ok: false, erro: 'CNPJ não encontrado neste grupo.' }); await esperar(50) })
+  assert.equal(document.querySelector('[role="alert"]')?.textContent, 'CNPJ não encontrado neste grupo.')
+  assert.equal(botao('Cancelar')?.disabled, false)
 })
 
 const campoDoRotulo = (texto: string) => {

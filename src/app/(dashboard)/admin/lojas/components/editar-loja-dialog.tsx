@@ -102,7 +102,8 @@ export function EditarLojaDialog({ loja, cnpjs }: { loja: Loja; cnpjs?: CnpjDoGr
       <Button onClick={handleOpen} size="sm" variant="outline" className="gap-1.5">
         <Pencil size={14} /> Editar
       </Button>
-      <Dialog open={open} onOpenChange={setOpen}>
+      {/* Enquanto salva (editar e, se mudou o CNPJ, trocar), Esc e clique fora não fecham: a resposta que chegasse depois cairia no diálogo reaberto. */}
+      <Dialog open={open} onOpenChange={aberto => { if (aberto || !loading) setOpen(aberto) }}>
         <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
           <DialogHeader><DialogTitle>Editar Loja</DialogTitle></DialogHeader>
           <div className="space-y-4 py-2">
@@ -158,7 +159,7 @@ export function EditarLojaDialog({ loja, cnpjs }: { loja: Loja; cnpjs?: CnpjDoGr
           </div>
           {erro && <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">{erro}</p>}
           <div className="flex justify-end gap-2 pt-2">
-            <Button variant="outline" onClick={() => setOpen(false)}>Cancelar</Button>
+            <Button variant="outline" onClick={() => setOpen(false)} disabled={loading}>Cancelar</Button>
             <Button onClick={handleSalvar} disabled={loading}>{loading ? 'Salvando...' : 'Salvar'}</Button>
           </div>
         </DialogContent>
