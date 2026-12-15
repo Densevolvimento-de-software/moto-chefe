@@ -9,9 +9,9 @@ import { ADMINS } from '@/lib/navegacao'
 import { ambienteDaNg } from './ambiente'
 import { estadosDosCnpjsParaEmitir, faltasDe } from './grupo-emissor'
 
-// Lista de CNPJs de /admin/notas-fiscais (#628): uma linha por CNPJ ativo dos grupos que o usuário vê, com o que o painel do
-// CNPJ mostra. Sem `empresaId` nem token: a tela só sabe se a empresa existe. O selo "pronto" sai das mesmas faltas que a
-// emissão confere (`faltasDe`), nunca de uma regra repetida na tela.
+// Lista de CNPJs de /admin/notas-fiscais (#628): uma linha por CNPJ ativo dos grupos que o usuário vê, com o que o painel do CNPJ
+// mostra. Sem `empresaId` nem token: a tela só sabe se a empresa existe. O selo "pronto" sai das mesmas faltas que a emissão confere
+// (`faltasDe`), nunca de uma regra repetida na tela.
 
 type Executor = Pick<typeof db, 'select' | 'execute'>
 
@@ -55,10 +55,9 @@ export type GrupoDaTela = { grupoId: string; grupoNome: string; contaNome: strin
 const daContaDoEscopo = (contaDoGrupo: AnyColumn, contaDoEscopo: string | null) => (contaDoEscopo === null ? undefined : eq(contaDoGrupo, contaDoEscopo))
 
 /**
- * Motos em estoque (disponíveis, não arquivadas) de cada CNPJ e quantas têm ficha fiscal, numa consulta só. Conta no CNPJ que emite a moto,
- * pela regra de `grupoEmissorDasMotos` (que não agrega, então os joins se repetem aqui; o teste compara as duas): o CNPJ de entrada da moto,
- * se ele é do grupo da loja onde ela está ou, com `contas.transferencia_entre_grupos` ligada, do grupo de entrada da mesma Conta; senão, o
- * CNPJ da loja. CNPJ de entrada de outra Conta não vale, e CD fora do grupo de entrada não tem emissor: a moto não conta.
+ * Motos em estoque (disponíveis, não arquivadas) de cada CNPJ e quantas têm ficha fiscal, numa consulta só. Conta no CNPJ que emite a moto, pela
+ * regra de `grupoEmissorDasMotos` (que não agrega: os joins se repetem aqui e o teste compara as duas): o CNPJ de entrada, se é do grupo da loja
+ * onde ela está ou, com `contas.transferencia_entre_grupos` ligada, do grupo de entrada da mesma Conta; senão, o da loja (o CD não tem: não conta).
  */
 async function fichasDosCnpjs(cnpjIds: string[], contaDoEscopo: string | null, exec: Executor) {
   if (cnpjIds.length === 0) return new Map<string, { total: number; comFicha: number }>()
@@ -92,10 +91,10 @@ async function regrasDosCnpjs(cnpjIds: string[], contaDoEscopo: string | null, e
 }
 
 /**
- * Os grupos dados, cada um com os seus CNPJs ativos, em poucas consultas (os dados, o estado de prontidão, a regra e as
- * fichas), qualquer que seja o número de grupos. `contaDoEscopo` é a Conta do usuário; nulo é só o admin_geral, que vê
- * todas. Grupo de outra Conta que venha nos ids não volta: a Conta está na consulta, não depende de quem montou a lista
- * de ids. Grupo sem CNPJ ativo volta com `cnpjs` vazio.
+ * Os grupos dados, cada um com os seus CNPJs ativos, em poucas consultas (os dados, o estado de prontidão, a regra e as fichas),
+ * qualquer que seja o número de grupos. `contaDoEscopo` é a Conta do usuário; nulo é só o admin_geral, que vê todas. Grupo de
+ * outra Conta que venha nos ids não volta: a Conta está na consulta, não depende de quem montou a lista de ids.
+ * Grupo sem CNPJ ativo volta com `cnpjs` vazio.
  */
 export async function linhasDosGrupos(grupoIds: string[], contaDoEscopo: string | null, exec: Executor = db): Promise<GrupoDaTela[]> {
   if (grupoIds.length === 0) return []
