@@ -1,7 +1,7 @@
 // Teste de banco: Postgres descartável. D6 do #631: o CD não vende, então não recebe moto com reserva ativa, pedido de aprovação
-// pendente ou faturada, que a venda dela ficaria no CD. Pedir a transferência, aceitá-la, Editar moto e Reatribuir loja recusam o
-// destino CD com a frase da venda em andamento; para uma loja comum nada muda. Só a fronteira de fora é simulada: sessão, cookie do grupo ativo,
-// revalidatePath, Kommo e WhatsApp.
+// pendente, pedido de venda pendente ou faturada, que a venda dela ficaria no CD. Pedir a transferência, aceitá-la, Editar moto e
+// Reatribuir loja recusam o destino CD com a frase da venda em andamento; para uma loja comum nada muda. Só a fronteira de fora é
+// simulada: sessão, cookie do grupo ativo, revalidatePath, Kommo e WhatsApp.
 import { after, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
