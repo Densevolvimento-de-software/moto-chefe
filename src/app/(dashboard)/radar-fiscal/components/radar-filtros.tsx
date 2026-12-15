@@ -31,44 +31,61 @@ export function RadarFiltros({
   const router = useRouter()
   const pathname = usePathname()
   const searchParams = useSearchParams()
+  const urlAtual = searchParams.toString()
 
   const [emitente, setEmitente] = useState(emitenteInicial)
   const [busca, setBusca] = useState(buscaInicial)
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  // Os últimos parâmetros PEDIDOS. A navegação do Next demora: até a página responder, `searchParams` ainda é a URL de antes, e montar a
+  // próxima mudança a partir dela desfaz a anterior (escolher o CNPJ e logo digitar no Emitente perdia o CNPJ). Toda mudança parte daqui e
+  // o atualiza; quando a URL muda (a página respondeu, ou o usuário voltou pelo navegador, sem pedido nosso), o que vale é a URL.
+  const pedidos = useRef(urlAtual)
+  useEffect(() => { pedidos.current = urlAtual }, [urlAtual])
+
+  function pedir(proximos: URLSearchParams) {
+    const consulta = proximos.toString()
+    if (consulta === pedidos.current) return // nada mudou em relação ao último pedido (abrir a tela, ou "Limpar filtros" durante a espera)
+    pedidos.current = consulta
+    router.push(consulta ? `${pathname}?${consulta}` : pathname)
+  }
+
+  function alterar(mudar: (params: URLSearchParams) => void) {
+    const params = new URLSearchParams(pedidos.current)
+    mudar(params)
+    pedir(params)
+  }
 
   // Debounce dos dois campos de texto juntos: digitar num não pode disparar
   // navegação enquanto o outro ainda está sendo editado na mesma leva.
   useEffect(() => {
     if (debounceRef.current) clearTimeout(debounceRef.current)
     debounceRef.current = setTimeout(() => {
-      const params = new URLSearchParams(searchParams.toString())
-      if (emitente.trim()) params.set('emitente', emitente.trim()); else params.delete('emitente')
-      if (busca.trim()) params.set('busca', busca.trim()); else params.delete('busca')
-      router.push(`${pathname}?${params.toString()}`)
+      alterar(params => {
+        if (emitente.trim()) params.set('emitente', emitente.trim()); else params.delete('emitente')
+        if (busca.trim()) params.set('busca', busca.trim()); else params.delete('busca')
+      })
     }, 350)
     return () => { if (debounceRef.current) clearTimeout(debounceRef.current) }
   }, [emitente, busca])
 
   function atualizarParametro(chave: 'de' | 'ate' | 'cnpj', valor: string) {
-    const params = new URLSearchParams(searchParams.toString())
-    if (valor) params.set(chave, valor); else params.delete(chave)
-    router.push(`${pathname}?${params.toString()}`)
+    alterar(params => { if (valor) params.set(chave, valor); else params.delete(chave) })
   }
 
+  // O botão mostra o que a página já tem (a URL); o clique decide pelo último pedido, para dois cliques seguidos ligarem e desligarem.
   const pendentesAtivo = searchParams.get('pendentes') === '1'
   function togglePendentes() {
-    const params = new URLSearchParams(searchParams.toString())
-    if (pendentesAtivo) params.delete('pendentes'); else params.set('pendentes', '1')
-    router.push(`${pathname}?${params.toString()}`)
+    alterar(params => { if (params.get('pendentes') === '1') params.delete('pendentes'); else params.set('pendentes', '1') })
   }
 
   function limpar() {
     setEmitente('')
     setBusca('')
-    router.push(pathname)
+    pedir(new URLSearchParams())
   }
 
-  const temFiltro = searchParams.toString() !== ''
+  const temFiltro = urlAtual !== ''
 
   return (
     <div className="flex flex-wrap items-center gap-2">
