@@ -108,12 +108,13 @@ export function RadarFiltros({
       {grupoTemVariosCnpjs(cnpjs) && (
         // Select nativo: o valor é o id do CNPJ e o Select do design system mostraria o UUID. Sem estado: a chave faz o select
         // nascer de novo com o CNPJ que a página devolveu, e até lá ele guarda a escolha em vez de voltar ao valor antigo.
+        // 44 px abaixo de `lg` (alvo de toque no celular e no tablet); a partir de `lg`, a altura do resto do filtro.
         <select
           key={cnpjInicial}
           defaultValue={cnpjInicial}
           onChange={e => atualizarParametro('cnpj', e.target.value)}
           aria-label="CNPJ que recebeu a nota"
-          className="h-9 w-full rounded-lg border border-input bg-card px-2.5 text-sm text-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 sm:w-72"
+          className="h-11 w-full rounded-lg border border-input bg-card px-2.5 text-sm text-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 sm:w-72 lg:h-9"
         >
           <option value="">Todos os CNPJs</option>
           {cnpjs.map(c => (
