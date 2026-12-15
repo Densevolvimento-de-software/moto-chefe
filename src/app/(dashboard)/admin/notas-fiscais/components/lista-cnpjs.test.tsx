@@ -14,12 +14,12 @@ const montados: (() => Promise<void>)[] = []
 afterEach(async () => { for (const d of montados.splice(0)) await d() })
 
 const linha = (o: Partial<LinhaCnpj>): LinhaCnpj => ({
-  cnpjGrupoId: 'c', cnpj: '11111111000111', razaoSocial: null, lojas: [], a1: null, ng: null, regra: false, logoEnviadaEm: null, fichas: { total: 0, comFicha: 0 }, faltas: [], ...o,
+  cnpjGrupoId: 'c', cnpj: '11111111000111', razaoSocial: null, lojas: [], a1: null, ng: null, regra: false, valoresDaRegra: null, siteDanfe: null, logoEnviadaEm: null, logoEnviadaPor: null, caminhosDaLogo: [], fichas: { total: 0, comFicha: 0 }, faltas: [], ...o,
 })
 
 const PRONTO = linha({
   cnpjGrupoId: 'c1', cnpj: '11111111000111', razaoSocial: 'Vale Motos Ltda', lojas: ['Centro', 'Norte'],
-  a1: { validoAte: '2027-10-14', valido: true }, ng: { ambiente: 'Producao' }, regra: true, logoEnviadaEm: '2026-12-02T15:00:00.000Z',
+  a1: { titular: 'Vale Motos Ltda', uf: 'MG', validoAte: '2027-10-14', valido: true }, ng: { ambiente: 'Producao' }, regra: true, logoEnviadaEm: '2026-12-02T15:00:00.000Z',
 })
 const FALTA_DOIS = linha({
   cnpjGrupoId: 'c2', cnpj: '11111111000292', razaoSocial: 'Vale Motos Ltda', lojas: ['Sul'], ng: { ambiente: 'Homologacao' },
@@ -31,7 +31,7 @@ const FALTA_TRES = linha({
 })
 const OUTRO_PRONTO = linha({
   cnpjGrupoId: 'c4', cnpj: '33333333000133', razaoSocial: 'Litoral Motos Ltda', lojas: ['Praia'],
-  a1: { validoAte: '2027-06-30', valido: true }, ng: { ambiente: 'Producao' }, regra: true,
+  a1: { titular: 'Litoral Motos Ltda', uf: 'RJ', validoAte: '2027-06-30', valido: true }, ng: { ambiente: 'Producao' }, regra: true,
 })
 
 const GRUPOS: GrupoDaTela[] = [

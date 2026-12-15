@@ -7,28 +7,20 @@ import { ListaCnpjs } from './components/lista-cnpjs'
 import { getUsuarioLogado } from '@/lib/auth'
 import { listarGruposVisiveis } from '@/lib/grupo'
 import { credencialParaTela } from '@/lib/notagateway/credencial-tela'
-import { linhasPorCnpj } from '@/lib/notagateway/notas-fiscais-tela'
+import { linhasPorCnpj, regraParaTela, type GrupoDaTela } from '@/lib/notagateway/notas-fiscais-tela'
 import { podeGravarCredencialNg } from '@/lib/notagateway/credencial'
 import { clienteSupabaseAdmin } from '@/lib/supabase/admin'
-import { caminhoLogoDanfe, gruposParaLogo } from '@/lib/logo-danfe'
-import { LogoDanfeCard, type LinhaLogo } from './components/logo-danfe-card'
+import { linksDasLogos } from '@/lib/logo-danfe'
+import { LogoDanfeCard } from './components/logo-danfe-card'
 import { motoNaoArquivada } from '@/lib/queries/showroom'
 
-/** Miniatura da logo atual: link assinado de 10 min, só para os grupos que o usuário já pode ver. */
-async function linhasDaLogo(usuario: Awaited<ReturnType<typeof getUsuarioLogado>>): Promise<LinhaLogo[]> {
-  const grupos = await gruposParaLogo(usuario)
-  const comLogo = grupos.filter(g => g.logoEnviadaEm).map(g => caminhoLogoDanfe(g.id))
-  const urls = new Map<string, string>()
-  if (comLogo.length) {
-    const admin = clienteSupabaseAdmin()
-    const { data } = await admin.storage.from('logos-danfe').createSignedUrls(comLogo, 600)
-    for (const d of data ?? []) if (d.path && d.signedUrl) urls.set(d.path, d.signedUrl)
-  }
-  return grupos.map(g => ({
-    ...g,
-    logoEnviadaEm: g.logoEnviadaEm?.toISOString() ?? null,
-    logoUrl: urls.get(caminhoLogoDanfe(g.id)) ?? null,
-  }))
+/** Link assinado de 10 min da miniatura da logo de cada CNPJ: a cópia dele ou, só com vínculo inequívoco, a por grupo. */
+async function linksDaLogo(grupos: GrupoDaTela[]) {
+  const links = await linksDasLogos(grupos.flatMap(g => g.cnpjs), async caminhos => {
+    const { data } = await clienteSupabaseAdmin().storage.from('logos-danfe').createSignedUrls(caminhos, 600)
+    return data ?? []
+  })
+  return Object.fromEntries(links)
 }
 
 /**
@@ -41,7 +33,7 @@ async function linhasDaLogo(usuario: Awaited<ReturnType<typeof getUsuarioLogado>
 export default async function NotasFiscaisPage() {
   await exigirAcessoPagina('/admin/notas-fiscais')
   const usuario = await getUsuarioLogado()
-  const [todosGrupos, configs, regras, certificados, prontidao, logos, cnpjs] = await Promise.all([
+  const [todosGrupos, configs, regras, certificados, prontidao, { cnpjs, links }] = await Promise.all([
     // Só os grupos que o usuário vê: o sócio não enxerga nem mexe na configuração fiscal de outro CNPJ.
     listarGruposVisiveis(usuario),
     db.select().from(notagatewayConfig),
@@ -68,8 +60,7 @@ export default async function NotasFiscaisPage() {
       .leftJoin(motosFiscal, eq(motosFiscal.motoId, motos.id))
       .where(and(eq(motos.disponibilidade, 'disponivel'), motoNaoArquivada()))
       .groupBy(lojas.grupoId),
-    linhasDaLogo(usuario),
-    linhasPorCnpj(usuario),
+    linhasPorCnpj(usuario).then(async cnpjs => ({ cnpjs, links: await linksDaLogo(cnpjs) })),
   ])
 
   const porGrupo = new Map(configs.map(c => [c.grupoId, c]))
@@ -86,27 +77,7 @@ export default async function NotasFiscaisPage() {
       grupoId: g.id,
       grupoNome: g.nome,
       credencial: cfg ? credencialParaTela(cfg) : null,
-      regra: regra
-        ? {
-            naturezaOperacao: regra.naturezaOperacao,
-            cfopInterno: regra.cfopInterno,
-            cstIcmsInterno: regra.cstIcmsInterno,
-            cfopInterestadual: regra.cfopInterestadual,
-            cstIcmsInterestadual: regra.cstIcmsInterestadual,
-            aliquotaIcmsInterestadual: regra.aliquotaIcmsInterestadual ?? '',
-            cstPis: regra.cstPis,
-            aliquotaPis: regra.aliquotaPis ?? '',
-            cstCofins: regra.cstCofins,
-            aliquotaCofins: regra.aliquotaCofins ?? '',
-            cstIpi: regra.cstIpi ?? '',
-            cstIbsCbs: regra.cstIbsCbs ?? '',
-            classTribIbsCbs: regra.classTribIbsCbs ?? '',
-            crt: regra.crt,
-            origemFixa: regra.origemFixa ?? '',
-            ibptFederal: regra.ibptFederal ?? '',
-            ibptEstadual: regra.ibptEstadual ?? '',
-          }
-        : null,
+      regra: regra ? { ...regraParaTela(regra), crt: regra.crt } : null,
       certificado: cert
         ? {
             titular: cert.titular,
@@ -130,7 +101,7 @@ export default async function NotasFiscaisPage() {
         </div>
         <ListaCnpjs grupos={cnpjs} mostrarRede={usuario.papel === 'admin_geral'} />
         <NotasFiscaisClient grupos={linhas} podeEditarCredencial={podeGravarCredencialNg(usuario.papel)} />
-        <LogoDanfeCard grupos={logos} />
+        <LogoDanfeCard grupos={cnpjs} links={links} />
       </div>
     </AdminGuard>
   )

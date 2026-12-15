@@ -51,9 +51,9 @@ const depsLogo: DependenciasLogo = {
   configNg: configNotaGatewayDoCnpj,
   dadosDaEmpresaNaNg,
   vincularNaNg: vincularLogoNaNg,
-  salvarCopia: async (grupoId, png) => {
+  salvarCopia: async (pasta, png) => {
     const admin = clienteSupabaseAdmin()
-    const { error } = await admin.storage.from('logos-danfe').upload(caminhoLogoDanfe(grupoId), png, { contentType: 'image/png', upsert: true })
+    const { error } = await admin.storage.from('logos-danfe').upload(caminhoLogoDanfe(pasta), png, { contentType: 'image/png', upsert: true })
     if (error) throw new Error(error.message)
   },
 }

@@ -10,6 +10,8 @@ export const FRASE_AGUARDANDO_AVALIACAO = 'A empresa está Aguardando avaliaçã
 export const FRASE_DESABILITADA = 'A empresa está Desabilitada na Nota Gateway. A emissão pode ser recusada até ela ser habilitada.'
 export const FRASE_NAO_HABILITADA = 'A empresa não está habilitada na Nota Gateway. A emissão pode ser recusada até ela ser habilitada.'
 export const FRASE_DADOS_FALTANDO = 'Faltam dados obrigatórios no cadastro da empresa na Nota Gateway. A emissão pode ser recusada até eles serem preenchidos.'
+/** A NG não respondeu à leitura do cadastro da empresa: a frase fixa da tela, sem o erro (que pode trazer o token ou o empresaId). */
+export const FRASE_CADASTRO_NAO_LIDO = 'Não deu para ler o cadastro da empresa na Nota Gateway agora. Tente de novo em alguns minutos.'
 export const FRASE_REGIME_SIMPLES = 'A Nota Gateway diz que a empresa é do Simples Nacional, mas o ICMS da regra usa CST de 2 dígitos, e não CSOSN. A SEFAZ pode recusar a nota. Confira com o contador.'
 export const FRASE_REGIME_NORMAL = 'A Nota Gateway diz que a empresa não é do Simples Nacional, mas o ICMS da regra usa CSOSN de 3 dígitos, e não CST. A SEFAZ pode recusar a nota. Confira com o contador.'
 
