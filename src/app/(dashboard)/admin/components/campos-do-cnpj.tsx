@@ -1,8 +1,8 @@
 'use client'
-import { Lock } from 'lucide-react'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { formatarCpfCnpj } from '@/lib/documento'
+import { CampoTravado } from './campo-travado'
 
 // Os 6 campos de um CNPJ (#632), com os nomes que `criarLojaAction` lê no formulário. Ficam em admin/components para a tela do grupo usar os mesmos.
 export const CAMPOS_DA_EMPRESA = ['razaoSocial', 'enderecoSede', 'cidadeSede', 'comarcaForo', 'emailContador'] as const
@@ -33,12 +33,8 @@ export function CamposDoCnpj({ idBase, valores, onChange, cnpjInvalido, numeroTr
       {CAMPOS_DO_CNPJ.map(campo => {
         const { rotulo, exemplo, ajuda, larga } = CAMPOS[campo]
         if (campo === 'cnpj' && numeroTravado !== undefined) return (
-          <div key={campo} className="space-y-1.5 sm:col-span-2">
-            <Label id={`${idBase}-${campo}-rotulo`} className="text-xs">CNPJ</Label>
-            <div id={`${idBase}-${campo}`} role="group" aria-labelledby={`${idBase}-${campo}-rotulo`} className="flex min-h-9 items-center gap-2 rounded-lg border bg-muted px-2.5 py-1.5 text-sm tabular-nums text-muted-foreground">
-              <Lock size={14} className="shrink-0" aria-hidden />{formatarCpfCnpj(valores.cnpj)}
-            </div>
-            <p className="text-[11px] text-muted-foreground">{numeroTravado}</p>
+          <div key={campo} className="sm:col-span-2">
+            <CampoTravado id={`${idBase}-${campo}`} rotulo="CNPJ" texto={formatarCpfCnpj(valores.cnpj)} ajuda={numeroTravado} className="tabular-nums" />
           </div>
         )
         return (
