@@ -39,7 +39,7 @@ Cada item vira ADR curto em `docs/adr/` na fase 11; aqui é o registro de refer�
 - D4. Tabela `schema_migrations` + `scripts/migrate.ts`: aplica em ordem só os arquivos pendentes, registra, baseline marcado como 0000–0110 aplicadas. Automático no staging a cada push em `dev`; produção manual com `--prod`.
 - D5. `.env.local` → staging nas máquinas do Luis **e do Cesar**. Produção só via `.env.production.local` explícito. `scripts/sql.ts` imprime o host e exige `--prod` quando for produção.
 - D6. Vercel: Preview = staging. Variáveis de Preview apontam para `mova-staging`. Domínio `dev.meumova.com` atribuído à branch `dev`. Deployment Protection **desligada** nos previews (o app tem login próprio; no Hobby só o Cesar veria previews protegidos). *Revisto em 2026-10-07: proteção mantida (ADR 0003, "Situação em 2026-10-07").* Node 24 via `engines`. Cesar configura com checklist do Luis; Vercel Pro vai como item separado (uso comercial no Hobby).
-- D7. Integrações no staging: Nota Gateway em **homologação** (configurada por grupo em `/admin/notas-fiscais` do staging, certificado de teste); Resend em teste; Bling, Kommo, Telegram, WhatsApp/mcp.ai, Jarvis e cron **desligados**.
+- D7. Integrações no staging: Nota Gateway em **homologação** (configurada por CNPJ em `/admin/notas-fiscais` do staging, certificado de teste); Resend em teste; Bling, Kommo, Telegram, WhatsApp/mcp.ai, Jarvis e cron **desligados**.
 - D8. Segredos do staging gerados pelo Luis (`CERT_MASTER_KEY` nova, `CRON_SECRET` novo, chaves do projeto novo). Compartilhamento só por **Bitwarden organização Free**, coleções "MOVA staging" e "MOVA infra". Nunca WhatsApp.
 
 **Git**

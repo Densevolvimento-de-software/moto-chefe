@@ -151,7 +151,7 @@ Bitwarden; não são as da prod; a `CERT_MASTER_KEY` tem de ser a mesma em toda 
 uma nova não decifra o que já está cifrado no banco), `MOVA_URL` e `NEXT_PUBLIC_APP_URL` (`http://localhost:3000`). É o
 bloco "Mínimo" do [`.env.example`](../../.env.example).
 Open Finance, Bling, Kommo e WhatsApp ficam desligados no staging. Pela D7, a Nota Gateway em
-homologação se configura por grupo em `/admin/notas-fiscais` do próprio staging (ambiente e id da
+homologação se configura por CNPJ em `/admin/notas-fiscais` do próprio staging (ambiente e id da
 empresa, no banco); o token vem da variável `NOTAGATEWAY_TOKEN` (ADR-0010, "Situação em
 2026-12-12"). O Resend entra em modo de teste quando for preciso.
 
