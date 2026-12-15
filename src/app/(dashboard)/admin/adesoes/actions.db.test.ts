@@ -57,7 +57,7 @@ const FICHA = {
 let cnpjSeq = 0
 async function adesaoCompleta(nome: string): Promise<Base & { adesaoId: string }> {
   const g = await semearContaBase(db, { prefixo: P, nome, cnpj: `0000000086${String(++cnpjSeq).padStart(4, '0')}` })
-  const adesaoId = await semearAdesao(db, g)
+  const adesaoId = await semearAdesao(db, g, { lojaId: g.lojaId })
   await db.execute(sql`update adesoes_mova set status = 'dados_completos', razao_social = ${`${nome} LTDA`}, cnpj = '11222333000181',
     endereco_sede = 'Rua A, 100, Centro, Lavras/MG', responsavel_cpf = '52998224725' where id = ${adesaoId}`)
   return { ...g, adesaoId }
@@ -76,7 +76,7 @@ const contratosDa = (adesaoId: string) => linhas(sql`
 /** Adesão com a taxa gravada e sem a ficha (razão social, CNPJ, sede, CPF). E-mail e mensalidade vêm do semeador, por SQL; a ficha entra pela action, nos testes que a usam. */
 async function adesaoPendente(nome: string, taxa = '399.00', o: Parameters<typeof semearAdesao>[2] = {}): Promise<Base & { adesaoId: string }> {
   const g = await semearContaBase(db, { prefixo: P, nome, cnpj: cnpjDeTeste() })
-  return { ...g, adesaoId: await semearAdesao(db, g, { taxa, ...o }) }
+  return { ...g, adesaoId: await semearAdesao(db, g, { taxa, lojaId: g.lojaId, ...o }) }
 }
 
 before(async () => {

@@ -180,8 +180,8 @@ test('adesão da Conta B: o sócio da Conta A recebe a mesma frase; a da própri
 test('"Pagar" da adesão que ainda não tinha link manda o e-mail de adesão uma vez; a mensalidade, não', async () => {
   const { a } = semente
   assert.ok(a)
-  await db.execute(sql`insert into adesoes_mova (loja, responsavel, celular, cnpj_arquivo_path, store_login, usuarios, grupo_id, taxa_implantacao, valor_mensal, email)
-    values ('Loja', 'Resp', '35999999999', 'x', 'login', '[]'::jsonb, ${a.grupoId}, 399, 499, ${`adesao-${P.toLowerCase()}@teste.invalid`})
+  await db.execute(sql`insert into adesoes_mova (loja, responsavel, celular, cnpj_arquivo_path, store_login, usuarios, grupo_id, loja_id, taxa_implantacao, valor_mensal, email)
+    values ('Loja', 'Resp', '35999999999', 'x', 'login', '[]'::jsonb, ${a.grupoId}, ${a.lojaId}, 399, 499, ${`adesao-${P.toLowerCase()}@teste.invalid`})
     on conflict do nothing`)
   await db.execute(sql`delete from mensalidades where grupo_id = ${a.grupoId} and tipo = 'adesao'`)
   const [adesao] = await linhas(sql`insert into mensalidades (grupo_id, tipo, competencia, valor, vencimento)

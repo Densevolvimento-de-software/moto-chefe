@@ -50,8 +50,8 @@ async function grupoComAdesao(
   const g = o.contaId
     ? { prefixo: P, nome, contaId: o.contaId, ...(await semearGrupo(db, o.contaId, { prefixo: P, nome, cnpj })) }
     : await semearContaBase(db, { prefixo: P, nome, cnpj })
-  const [a] = await linhas(sql`insert into adesoes_mova (loja, responsavel, celular, cnpj_arquivo_path, store_login, usuarios, grupo_id, taxa_implantacao, valor_mensal, email)
-    values (${g.nome}, 'Resp', '35999999999', 'x', 'login', '[]'::jsonb, ${g.grupoId}, ${o.taxa === undefined ? '399.00' : o.taxa}, 499, 'resp@teste.invalid') returning id`)
+  const [a] = await linhas(sql`insert into adesoes_mova (loja, responsavel, celular, cnpj_arquivo_path, store_login, usuarios, grupo_id, loja_id, taxa_implantacao, valor_mensal, email)
+    values (${g.nome}, 'Resp', '35999999999', 'x', 'login', '[]'::jsonb, ${g.grupoId}, ${g.lojaId}, ${o.taxa === undefined ? '399.00' : o.taxa}, 499, 'resp@teste.invalid') returning id`)
   if (o.versao) {
     await db.execute(sql`insert into contratos_adesao (adesao_id, token, status, html_snapshot, snapshot_hash, email_destino, expira_em, versao_cobranca)
       values (${a.id}, ${`${P}-${nome}-${randomUUID()}`}, ${o.status ?? 'assinado'}, '<p>c</p>', 'h', 'resp@teste.invalid', now() + interval '7 days', ${o.versao})`)

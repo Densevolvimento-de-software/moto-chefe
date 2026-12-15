@@ -61,7 +61,7 @@ let cnpjSeq = 0
 // global de cobranca-cron.db.test.ts, que roda em paralelo, não pega esta adesão (#804).
 async function adesaoAberta(nome: string): Promise<string> {
   const g = await semearContaBase(db, { prefixo: P, nome, cnpj: `0000000081${String(++cnpjSeq).padStart(4, '0')}` })
-  await semearAdesao(db, g, { email: `resp-${nome}@teste.invalid`, versao: 2 })
+  await semearAdesao(db, g, { email: `resp-${nome}@teste.invalid`, versao: 2, lojaId: g.lojaId })
   const [a] = await linhas(sql`insert into mensalidades (grupo_id, tipo, competencia, valor, taxa_implantacao, vencimento)
     values (${g.grupoId}, 'adesao', null, 399, 399, '2026-11-09') returning id`)
   return a.id

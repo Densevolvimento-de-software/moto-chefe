@@ -69,7 +69,7 @@ let cnpjSeq = 0
 async function grupoComAcesso(nome: string, versao: 1 | 2): Promise<Base & { email: string }> {
   const g = await semearContaBase(db, { prefixo: P, nome, cnpj: `0000000082${String(++cnpjSeq).padStart(4, '0')}` })
   const email = `${nome.toLowerCase()}-${P.toLowerCase()}@teste.invalid`
-  await semearAdesao(db, g, { email, versao })
+  await semearAdesao(db, g, { email, versao, lojaId: g.lojaId })
   const { registrarPrimeiroAcesso } = await import('@/lib/primeiro-acesso')
   await registrarPrimeiroAcesso(g.grupoId, ACESSO)
   return { ...g, email }
@@ -132,7 +132,7 @@ const CRON_804 = new Date('2026-11-20T15:00:00Z')
 async function grupoSemAdesao(nome: string, o: Parameters<typeof semearAdesao>[2] & { comAcesso?: boolean } = {}): Promise<Base & { email: string }> {
   const g = await semearContaBase(db, { prefixo: P, nome, cnpj: `0000000084${String(++cnpjSeq).padStart(4, '0')}` })
   const email = `adesao-${P.toLowerCase()}-${nome.toLowerCase()}@teste.invalid`
-  await semearAdesao(db, g, { email, versao: 2, ...o })
+  await semearAdesao(db, g, { email, versao: 2, lojaId: g.lojaId, ...o })
   // 1º acesso gravado sem a adesão: o estado que o cron precisa recuperar.
   if (o.comAcesso !== false) await db.execute(sql`update grupos set primeiro_acesso_em = ${ACESSO_804} where id = ${g.grupoId}`)
   return { ...g, email }
