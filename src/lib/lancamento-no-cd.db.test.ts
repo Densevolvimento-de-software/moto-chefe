@@ -591,8 +591,7 @@ for (const catalogoPorLoja of [false, true]) {
       const [c] = await contas()
       entrarComo(c, PERSONAS['admin_socio'], { lojaId: c.cdId })
       const nome = novaMarca()
-      const r = await pecas.criarPecaAction(PECA(nome, 3))
-      assert.equal(r.ok, false)
+      assert.deepEqual(await pecas.criarPecaAction(PECA(nome, 3)), { ok: false, erro: FRASE_CD_SO_MOTO })
       assert.equal(await pecasComNome(nome), 0)
     })
 

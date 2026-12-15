@@ -72,9 +72,10 @@ export async function travarMotoNaoArquivada(
 }
 
 /**
- * Como travarMotoNaoArquivada, e com a linha já travada confere a loja que a ação leu antes da transação (motoDoUsuario): reservar,
- * vender e pedir aprovação gravam essa loja, e um aceite de transferência que comita no intervalo deixa a moto em outra. O gatilho
- * da 0260 só olha o loja_id gravado, então não pega a gravação na loja antiga com a moto já no CD. Loja do CD: a frase do CD; loja
+ * Como travarMotoNaoArquivada, e com a linha já travada confere a loja que a ação leu antes da transação (motoDoUsuario; na garantia,
+ * lojaDaMotoParaGravar ou a busca por chassi da importação): reservar, vender, pedir aprovação e abrir garantia gravam essa loja, e um
+ * aceite de transferência que comita no intervalo deixa a moto em outra. O gatilho da 0260 (venda, pedido e reserva) só olha o
+ * loja_id gravado, então não pega a gravação na loja antiga com a moto já no CD. Loja do CD: a frase do CD; loja
  * diferente da lida: a frase de que a moto mudou de loja (a Conta já foi conferida antes, então não revela nada).
  */
 export async function travarMotoNaLoja(tx: Tx, motoId: string, lojaIdLida: string) {
