@@ -43,6 +43,7 @@ function Linha({ linha, emAndamento, enfileirar }: {
   const nome = linha.razao ?? linha.cnpj
   const lendo = pedido !== null && emAndamento === linha.id
   const rotulo = pedido === 'normal' && lendo ? 'Consultando a SEFAZ…' : pedido && !lendo ? 'Na fila…' : !liberado && liberaAs ? `Atualizar: liberado às ${liberaAs}` : 'Atualizar'
+  const rotuloReler = pedido === 'tudo' && lendo ? 'Relendo…' : 'Reler 90 dias'
   const travado = !liberado || pedido !== null
 
   async function ler(desdeZero: boolean) {
@@ -75,8 +76,8 @@ function Linha({ linha, emAndamento, enfileirar }: {
             <Button size="lg" className={`${ALVO} flex-1 lg:flex-none`} disabled={travado} onClick={() => ler(false)} aria-label={`${rotulo}, ${nome}`}>
               <RefreshCw className={pedido === 'normal' && lendo ? 'animate-spin' : undefined} />{rotulo}
             </Button>
-            <Button variant="outline" size="lg" className={`${ALVO} flex-1 lg:flex-none`} disabled={travado} onClick={() => ler(true)} aria-label={`Reler 90 dias, ${nome}`}>
-              <History className={pedido === 'tudo' && lendo ? 'animate-spin' : undefined} />{pedido === 'tudo' && lendo ? 'Relendo…' : 'Reler 90 dias'}
+            <Button variant="outline" size="lg" className={`${ALVO} flex-1 lg:flex-none`} disabled={travado} onClick={() => ler(true)} aria-label={`${rotuloReler}, ${nome}`}>
+              <History className={pedido === 'tudo' && lendo ? 'animate-spin' : undefined} />{rotuloReler}
             </Button>
           </>
         )}
@@ -91,9 +92,9 @@ function Linha({ linha, emAndamento, enfileirar }: {
 }
 
 /**
- * Leitura da SEFAZ de cada CNPJ do grupo (2 ou mais). Uma leitura por vez: o orçamento de 45 s de uma leitura (e o `maxDuration` de
- * 60 s da página) não comporta duas. Quem é clicado durante outra leitura espera na fila, que anda sozinha na ordem dos cliques e
- * segue mesmo se uma leitura falhar; o servidor continua sendo quem barra a janela de cada CNPJ.
+ * Leitura da SEFAZ de cada CNPJ do grupo (2 ou mais). Uma leitura por vez, na ordem dos cliques: quem é clicado durante outra
+ * leitura fica "Na fila…" e roda quando a da frente termina, mesmo que ela falhe. O servidor continua sendo quem barra a janela
+ * de cada CNPJ.
  */
 export function PainelLeitura({ linhas }: { linhas: LinhaLeitura[] }) {
   const [emAndamento, setEmAndamento] = useState<string | null>(null)

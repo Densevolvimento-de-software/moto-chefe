@@ -152,6 +152,26 @@ test('uma leitura por vez: o 2º clique fica "Na fila…", roda quando o 1º ter
   assert.deepEqual(t.avisos('Horizonte Peças Ltda.'), ['Ainda dentro da janela de 1 hora da SEFAZ — nada foi consultado.'])
 })
 
+test('o nome acessível de cada botão acompanha o texto que ele mostra: Consultando…, Na fila… e Relendo…', async () => {
+  const t = await montar([A, B])
+  const nomes = (razao: string) => [...t.deste(razao).querySelectorAll('button')].map(b => [b.textContent, b.getAttribute('aria-label')])
+  await t.clicar(t.botao('Horizonte Veículos Ltda.', 'Reler 90 dias'))
+  assert.deepEqual(nomes('Horizonte Veículos Ltda.'), [
+    ['Atualizar', 'Atualizar, Horizonte Veículos Ltda.'],
+    ['Relendo…', 'Relendo…, Horizonte Veículos Ltda.'],
+  ])
+  await t.clicar(t.botao('Horizonte Peças Ltda.', 'Atualizar'))
+  assert.deepEqual(nomes('Horizonte Peças Ltda.'), [
+    ['Na fila…', 'Na fila…, Horizonte Peças Ltda.'],
+    ['Reler 90 dias', 'Reler 90 dias, Horizonte Peças Ltda.'],
+  ])
+  await t.act(async () => { chamadas[0].resolver({ ok: true, mensagem: 'Nenhum documento novo na SEFAZ.' }) })
+  assert.deepEqual(nomes('Horizonte Peças Ltda.'), [
+    ['Consultando a SEFAZ…', 'Consultando a SEFAZ…, Horizonte Peças Ltda.'],
+    ['Reler 90 dias', 'Reler 90 dias, Horizonte Peças Ltda.'],
+  ])
+})
+
 test('a fila anda na ordem dos cliques e segue mesmo quando a leitura da frente lança erro: o erro aparece na linha dela', async () => {
   const t = await montar([A, B, linha({ id: 'id-c', razao: 'Horizonte Norte Ltda.', cnpj: '07.526.557/0001-00' })])
   await t.clicar(t.botao('Horizonte Peças Ltda.', 'Atualizar'))
