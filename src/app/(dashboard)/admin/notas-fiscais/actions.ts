@@ -7,6 +7,7 @@ import { clienteSupabaseAdmin } from '@/lib/supabase/admin'
 import { caminhoLogoDanfe, enviarLogoDanfe, previaLogoDanfe, type DependenciasLogo, type ResultadoLogo } from '@/lib/logo-danfe'
 import { cadastroDaEmpresaNaNg, configNotaGatewayDoCnpj, dadosDaEmpresaNaNg } from '@/lib/notagateway/client'
 import { vincularLogoNaNg } from '@/lib/notagateway/logo-ng'
+import { situacaoNaNg, type SituacaoNaNg } from '@/lib/notagateway/situacao-na-ng'
 
 /**
  * Configuração fiscal por CNPJ do grupo. Cada CNPJ tem contabilidade
@@ -28,6 +29,11 @@ export async function salvarRegraAction(data: RegraPayload): Promise<{ ok: true;
   const r = await salvarRegraFiscal(await getUsuarioLogado(), data, { cadastroDaEmpresaNaNg })
   if (r.ok) revalidatePath('/admin/notas-fiscais')
   return r
+}
+
+/** Situação da empresa do CNPJ na Nota Gateway e se ela é do Simples, lidas ao abrir o painel dele; papel, grupo e CNPJ são conferidos no helper. */
+export async function situacaoNaNgAction(grupoId: string, cnpjGrupoId: string): Promise<SituacaoNaNg> {
+  return situacaoNaNg(await getUsuarioLogado(), grupoId, cnpjGrupoId, { cadastroDaEmpresaNaNg })
 }
 
 // ─── Logo do DANFE (#428) ────────────────────────────────────────────────
