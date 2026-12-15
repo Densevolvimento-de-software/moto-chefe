@@ -526,15 +526,28 @@ for (const catalogoPorLoja of [false, true]) {
       }
     })
 
-    // A loja de cadastro do sócio é o CD, então a loja padrão de lojaDoEstoque também: ele não escolheu o CD.
-    test('criar peça: o sócio com o CD no cadastro, sem loja escolhida e sem estoque, não é recusado e a peça nasce sem saldo no CD', async () => {
-      const [c] = await contas()
-      entrarComo(c, PERSONAS['admin_socio'], { lojaId: c.cdId })
-      const nome = novaMarca()
-      assert.equal((await pecas.criarPecaAction(PECA(nome))).ok, true)
-      assert.equal(await pecasComNome(nome), 1)
-      assert.deepEqual(await saldosDaPeca(nome), [])
-    })
+    // A loja de cadastro do sócio é o CD, então a loja padrão de lojaDoEstoque também, sem ele ter escolhido o CD. Ligado, o dono da
+    // peça é a loja com saldo nela e o CD não pode ter: recusa. Desligado, a peça é da Conta e a lista de peças a mostra.
+    if (catalogoPorLoja) {
+      test('criar peça: o sócio com o CD no cadastro, sem loja escolhida e sem estoque, recebe a frase do CD e nada é gravado', async () => {
+        const [c] = await contas()
+        entrarComo(c, PERSONAS['admin_socio'], { lojaId: c.cdId })
+        const nome = novaMarca()
+        assert.deepEqual(await pecas.criarPecaAction(PECA(nome)), { ok: false, erro: FRASE_CD_SO_MOTO })
+        assert.equal(await pecasComNome(nome), 0)
+        assert.deepEqual(await saldosDaPeca(nome), [])
+      })
+    } else {
+      test('criar peça: o sócio com o CD no cadastro, sem loja escolhida e sem estoque, cria a peça e ela aparece na lista de peças', async () => {
+        const [c] = await contas()
+        entrarComo(c, PERSONAS['admin_socio'], { lojaId: c.cdId })
+        const nome = novaMarca()
+        assert.equal((await pecas.criarPecaAction(PECA(nome))).ok, true)
+        assert.equal(await pecasComNome(nome), 1)
+        assert.deepEqual(await saldosDaPeca(nome), [])
+        assert.deepEqual((await pecas.listarPecasAction()).filter(p => p.nome === nome).map(p => Number(p.quantidadeEstoque)), [0])
+      })
+    }
 
     test('criar peça: o sócio com o CD no cadastro, sem loja escolhida e com estoque, é recusado e nada é gravado', async () => {
       const [c] = await contas()

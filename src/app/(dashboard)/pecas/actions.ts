@@ -1,6 +1,6 @@
 'use server'
 import { getUsuarioLogado } from '@/lib/auth'
-import { exigirLojaQueLanca, lojaIdEhCd, podeAgirNaLoja } from '@/lib/acesso-registro'
+import { exigirLojaQueLanca, podeAgirNaLoja } from '@/lib/acesso-registro'
 import { db } from '@/lib/db'
 import { pecasCatalogo, pecasEstoqueLoja, vendasPecas, vendasPecasItens, lojas, usuarios, aprovacoesVenda } from '@/lib/db/schema'
 import { eq, and, gte, lte, desc, inArray, sql } from 'drizzle-orm'
@@ -110,16 +110,12 @@ async function criarPeca(input: PecaInput) {
   // Com o catálogo por loja ligado (#641), a peça nova nasce com linha de saldo na loja de quem cadastra, mesmo zero.
   const lojaDoUsuario = await lojaDoEstoqueDoUsuario(usuario, input.lojaId)
   const porLoja = !!lojaDoUsuario && (await liberadaParaLoja(CHAVE_CATALOGO_PECAS_POR_LOJA, lojaDoUsuario))
-  let lojaId = porLoja ? lojaDoUsuario : await lojaPedidaNoForm(usuario, input.lojaId)
+  const lojaId = porLoja ? lojaDoUsuario : await lojaPedidaNoForm(usuario, input.lojaId)
 
-  // O CD não recebe peça (D4, #631), nem no saldo nem como loja de quem cadastra: recusa quem é preso a ele (com o catálogo por
-  // loja ligado ou não), quem escolheu a loja dele e quem grava saldo nele. O sócio que não escolheu loja e não grava saldo cai na
-  // loja padrão de lojaDoEstoque, que pode ser o CD sem que ele o tenha pedido: a peça nasce sem saldo, em vez de recusada.
+  // O CD não recebe peça (D4, #631): recusa quem é preso a ele e a loja onde a peça nasceria, até a padrão do sócio
+  // (com o catálogo por loja ligado, peça sem linha de saldo some das listas).
   if (!escolheLojaDoEstoque(usuario.papel) && usuario.lojaId) await exigirLojaQueLanca(usuario.lojaId)
-  if (lojaId) {
-    if (input.lojaId || input.quantidadeEstoque !== 0) await exigirLojaQueLanca(lojaId)
-    else if (await lojaIdEhCd(lojaId)) lojaId = null
-  }
+  if (lojaId) await exigirLojaQueLanca(lojaId)
 
   if (input.quantidadeEstoque !== 0 && !lojaId) throw new RecusaUsuario('Escolha a loja do estoque')
 
