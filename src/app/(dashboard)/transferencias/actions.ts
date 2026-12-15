@@ -5,6 +5,7 @@ import { revalidatePath } from 'next/cache'
 import { db } from '@/lib/db'
 import { motos, transferencias } from '@/lib/db/schema'
 import { podeAbrirRegistroDaLoja } from '@/lib/acesso-registro'
+import { lojaDoEscopo } from '@/lib/conta'
 import { destinoDeTransferenciaPermitido } from '@/lib/transferencia-grupos'
 import { eq, sql } from 'drizzle-orm'
 import { acao, RecusaUsuario } from '@/lib/resultado-action'
@@ -30,6 +31,8 @@ async function checarLojaDestino(usuario: Usuario, transferenciaId: string) {
     return t
   }
   if (t.lojaDestinoId !== usuario.lojaId) {
+    // Transferência de outra Conta recebe a frase do id inexistente: a de permissão revelaria que ela existe.
+    if (!(await lojaDoEscopo(usuario, t.lojaDestinoId))) throw new Error('Transferência não encontrada')
     throw new Error('Sem permissão para responder transferência de outra loja')
   }
   return t

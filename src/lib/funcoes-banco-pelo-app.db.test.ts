@@ -122,6 +122,15 @@ test('aceitar de novo a transferência já aceita recusa com o motivo do banco e
   assert.deepEqual(await estadoTransferencia(id), { status: 'aceita', respondido_por: quem.socio.id, loja_id: s.destinoId })
 })
 
+// Guarda do teste de outra Conta, mais abaixo: a frase de "outra loja" segue valendo dentro da mesma Conta.
+test('aux_adm de outra loja da mesma Conta não aceita nem recusa a transferência: a frase de permissão de sempre', async () => {
+  const id = await transferenciaPendente(await novaMoto())
+  usuarioDaSessao = quem.aux
+  await assert.rejects(transf.aceitarTransferenciaAction(id), { message: 'Sem permissão para responder transferência de outra loja' })
+  await assert.rejects(transf.recusarTransferenciaAction(id, 'x'), { message: 'Sem permissão para responder transferência de outra loja' })
+  assert.deepEqual(await estadoTransferencia(id), { status: 'pendente', respondido_por: null, loja_id: s.lojaId })
+})
+
 test('encerrar garantia fecha a garantia e devolve a moto, com a data informada', async () => {
   const motoId = await novaMoto()
   usuarioDaSessao = quem.socio
@@ -197,6 +206,15 @@ describe('usuário de outra Conta', () => {
   test('não aceita nem recusa transferência da Conta A', async () => {
     const id = await transferenciaPendente(await novaMoto())
     usuarioDaSessao = quem.socioB
+    await recusaIgualAInexistente(alvo => transf.aceitarTransferenciaAction(alvo), id)
+    await recusaIgualAInexistente(alvo => transf.recusarTransferenciaAction(alvo, 'x'), id)
+    assert.deepEqual(await estadoTransferencia(id), { status: 'pendente', respondido_por: null, loja_id: s.lojaId })
+  })
+
+  // O aux_adm só responde pela transferência da própria loja; a frase de "outra loja" é da Conta dele, não pode valer para a da Conta A.
+  test('aux_adm de outra Conta não aceita nem recusa transferência da Conta A: a mesma frase do id inexistente', async () => {
+    const id = await transferenciaPendente(await novaMoto())
+    usuarioDaSessao = quem.auxB
     await recusaIgualAInexistente(alvo => transf.aceitarTransferenciaAction(alvo), id)
     await recusaIgualAInexistente(alvo => transf.recusarTransferenciaAction(alvo, 'x'), id)
     assert.deepEqual(await estadoTransferencia(id), { status: 'pendente', respondido_por: null, loja_id: s.lojaId })
