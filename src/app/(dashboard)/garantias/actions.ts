@@ -1,7 +1,7 @@
 'use server'
 import { getUsuarioLogado } from '@/lib/auth'
 import { lojaDaMotoParaGravar, travarMotoNaoArquivada } from '@/lib/moto-do-usuario'
-import { exigirLojaQueLanca, podeAbrirRegistroDaLoja } from '@/lib/acesso-registro'
+import { exigirLojaQueLanca, lojaIdEhCd, podeAbrirRegistroDaLoja } from '@/lib/acesso-registro'
 import { contaDoGrupoAtivo, listarLojaIdsDoGrupoAtivo } from '@/lib/grupo'
 import { lojasDoUsuario } from '@/lib/lojas-do-escopo-grupo'
 import { motoDaContaPorChassi } from '@/lib/busca-chassi'
@@ -167,7 +167,8 @@ export async function sincronizarFabricaAction(): Promise<{
 }
 
 export type ResultadoImportacaoFabrica = {
-  porLoja: { loja: string; importadas: number; semChassi: number; erro?: string }[]
+  /** `noCd`: chassis das motos que estão no CD e por isso ficaram sem garantia, para quem importa mandá-las a uma loja. */
+  porLoja: { loja: string; importadas: number; semChassi: number; noCd: string[]; erro?: string }[]
   semCredencial: string[]
 }
 
@@ -195,6 +196,7 @@ export async function importarGarantiasFabricaAction(): Promise<ResultadoImporta
   for (const conta of contas) {
     let importadas = 0
     let semChassi = 0
+    const noCd: string[] = []
 
     try {
       const session = await loginFabrica({ email: conta.email, senha: conta.senha })
@@ -236,6 +238,12 @@ export async function importarGarantiasFabricaAction(): Promise<ResultadoImporta
           semChassi++
           continue
         }
+        // O CD não recebe garantia (ADR-0030, D5 do #631). A moto nele não conta como importada nem como sem chassi, e o pedido
+        // não entra em `jaCadastrados`: a próxima importação, depois da transferência para uma loja, abre a garantia dela.
+        if (await lojaIdEhCd(moto.lojaId)) {
+          if (!noCd.includes(moto.chassi)) noCd.push(moto.chassi)
+          continue
+        }
 
         await gravarGarantia({
           motoId: moto.id,
@@ -267,13 +275,14 @@ export async function importarGarantiasFabricaAction(): Promise<ResultadoImporta
         }
       }
 
-      porLoja.push({ loja: conta.lojaNome, importadas, semChassi })
+      porLoja.push({ loja: conta.lojaNome, importadas, semChassi, noCd })
     } catch (e) {
       // Falha numa loja não pode calar as outras; o que já entrou fica.
       porLoja.push({
         loja: conta.lojaNome,
         importadas,
         semChassi,
+        noCd,
         erro: motivoDoErro(e),
       })
     }

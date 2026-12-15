@@ -4,7 +4,7 @@
 import { after, before, describe, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
-import { semearContaBase, semearGrupo, semearUsuario } from '@/test/semear-conta'
+import { semearCd, semearContaBase, semearGrupo, semearUsuario } from '@/test/semear-conta'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -16,7 +16,7 @@ process.env.DATABASE_URL = url
 const P = 'FBA891'
 let usuarioDaSessao: Record<string, unknown> = {}
 // O portal da fábrica é a fronteira de fora: devolve os pedidos que cada teste define.
-let portal = { pedidos: [] as { numeroPedido: string; dataAbertura: string; status: string }[], chassi: '' }
+let portal = { pedidos: [] as { numeroPedido: string; dataAbertura: string; status: string }[], chassi: '', chassiPorPedido: {} as Record<string, string> }
 const mocks = [
   mock.module('@/lib/auth', { namedExports: { getUsuarioLogado: async () => usuarioDaSessao } }),
   mock.module('next/cache', { namedExports: { revalidatePath: () => {} } }),
@@ -24,7 +24,7 @@ const mocks = [
   mock.module('@/lib/fabrica-scraper', { namedExports: {
     loginFabrica: async () => ({ cookie: 'sessao' }),
     listarPedidosGarantiaFabrica: async () => portal.pedidos,
-    buscarDetalhePedidoGarantia: async () => ({ chassi: portal.chassi, peca: 'Bateria', status: 'Pedido enviado' }),
+    buscarDetalhePedidoGarantia: async (_sessao: unknown, numeroPedido: string) => ({ chassi: portal.chassiPorPedido[numeroPedido] ?? portal.chassi, peca: 'Bateria', status: 'Pedido enviado' }),
     buscarStatusGarantiaFabrica: async () => null,
   } }),
 ]
@@ -36,14 +36,14 @@ let transf: typeof import('@/app/(dashboard)/transferencias/actions')
 let garantiasActions: typeof import('@/app/(dashboard)/garantias/actions')
 let alterarStatusAction: typeof import('@/app/(dashboard)/estoque/[id]/actions')['alterarStatusAction']
 let correcaoStatusAdminAction: typeof import('@/app/(dashboard)/admin/acoes/actions')['correcaoStatusAdminAction']
-const s = { contaId: '', grupoId: '', lojaId: '', destinoId: '', modeloId: '', contaBId: '', grupoBId: '', mecanicoA: '', mecanicoB: '', grupoA2Id: '', mecanicoA2: '' }
+const s = { contaId: '', grupoId: '', lojaId: '', destinoId: '', cdId: '', modeloId: '', contaBId: '', grupoBId: '', mecanicoA: '', mecanicoB: '', grupoA2Id: '', mecanicoA2: '' }
 const quem = { socio: {}, aux: {}, admin: {}, socioB: {}, auxB: {} } as Record<'socio' | 'aux' | 'admin' | 'socioB' | 'auxB', Record<string, unknown>>
 
 const umaLinha = async (q: ReturnType<typeof sql>) => (await execRows(q))[0]
 
 let chassis = 0
-const novaMoto = async (status = 'montada') => (await umaLinha(sql`insert into motos (chassi, modelo_id, loja_id, cor, nota_fiscal_entrada, status, disponibilidade)
-  values (${`${P}${++chassis}`}, ${s.modeloId}, ${s.lojaId}, 'CINZA', '1', ${status}, 'disponivel') returning id`)).id as string
+const novaMoto = async (status = 'montada', lojaId = s.lojaId) => (await umaLinha(sql`insert into motos (chassi, modelo_id, loja_id, cor, nota_fiscal_entrada, status, disponibilidade)
+  values (${`${P}${++chassis}`}, ${s.modeloId}, ${lojaId}, 'CINZA', '1', ${status}, 'disponivel') returning id`)).id as string
 
 const ultimoHistorico = (motoId: string) => umaLinha(sql`select status_anterior, status_novo, observacao, usuario_id
   from historico_estoque where moto_id = ${motoId} and tipo = 'mudanca_status' order by data desc limit 1`)
@@ -58,7 +58,7 @@ before(async () => {
   const base = await semearContaBase(db, { prefixo: P, nome: 'A', cnpj: '00000000089111' })
   const destino = await umaLinha(sql`insert into lojas (nome, cidade, endereco, grupo_id) values (${'Destino ' + P}, 'C', 'R', ${base.grupoId}) returning id`)
   const modelo = await umaLinha(sql`insert into modelos (marca, modelo, categoria, potencia_w, motor, velocidade_max) values ('M', ${P}, 'autopropelido', '1000', 'hub', '32') returning id`)
-  Object.assign(s, { contaId: base.contaId, grupoId: base.grupoId, lojaId: base.lojaId, destinoId: destino.id, modeloId: modelo.id })
+  Object.assign(s, { contaId: base.contaId, grupoId: base.grupoId, lojaId: base.lojaId, destinoId: destino.id, modeloId: modelo.id, cdId: await semearCd(db, base.grupoId, 'CD ' + P) })
   const comum = { gruposAcesso: [base.grupoId], contaId: base.contaId, grupoLiberado: null }
   quem.socio = { ...comum, id: await semearUsuario(db, base, { papel: 'admin_socio', rotulo: 'socio', semLoja: true, comGrupo: true }), papel: 'admin_socio', lojaId: null }
   quem.aux = { ...comum, id: await semearUsuario(db, base, { papel: 'aux_adm', rotulo: 'aux' }), papel: 'aux_adm', lojaId: base.lojaId }
@@ -262,11 +262,60 @@ describe('usuário de outra Conta', () => {
 describe('importar garantias da fábrica', () => {
   const importar = async (motoId: string, numeroPedido: string) => {
     portal = { pedidos: [{ numeroPedido, dataAbertura: '2026-11-03', status: 'Pedido enviado' }],
-      chassi: (await umaLinha(sql`select chassi from motos where id = ${motoId}`)).chassi }
+      chassi: (await umaLinha(sql`select chassi from motos where id = ${motoId}`)).chassi, chassiPorPedido: {} }
     await db.execute(sql`update lojas set fabrica_email = 'loja@teste.invalid', fabrica_senha = 'senha' where id = ${s.lojaId}`)
     usuarioDaSessao = quem.aux
     return garantiasActions.importarGarantiasFabricaAction()
   }
+
+  // Duas motos da mesma conta, cada uma no seu pedido: o falso do portal devolve o chassi do pedido.
+  const importarDuas = async (pedidos: { numero: string; motoId: string }[]) => {
+    const chassiDe = async (motoId: string) => (await umaLinha(sql`select chassi from motos where id = ${motoId}`)).chassi as string
+    portal = {
+      pedidos: pedidos.map(p => ({ numeroPedido: p.numero, dataAbertura: '2026-11-03', status: 'Pedido enviado' })),
+      chassi: '',
+      chassiPorPedido: Object.fromEntries(await Promise.all(pedidos.map(async p => [p.numero, await chassiDe(p.motoId)]))),
+    }
+    await db.execute(sql`update lojas set fabrica_email = 'loja@teste.invalid', fabrica_senha = 'senha' where id = ${s.lojaId}`)
+    usuarioDaSessao = quem.aux
+    return garantiasActions.importarGarantiasFabricaAction()
+  }
+  const garantiasDaMoto = async (motoId: string) => (await execRows(sql`select loja_id from garantias where moto_id = ${motoId}`)).map(g => g.loja_id)
+
+  test('moto no CD não ganha garantia: sai em noCd, não conta como importada nem sem chassi, e a da loja entra', async () => {
+    const noCd = await novaMoto('montada', s.cdId)
+    const naLoja = await novaMoto('montada')
+    const r = await importarDuas([{ numero: `${P}-3`, motoId: noCd }, { numero: `${P}-4`, motoId: naLoja }])
+    const chassiDoCd = (await umaLinha(sql`select chassi from motos where id = ${noCd}`)).chassi
+    assert.deepEqual(r.porLoja.map(l => [l.importadas, l.semChassi, l.erro, l.noCd]), [[1, 0, undefined, [chassiDoCd]]])
+    assert.deepEqual(await garantiasDaMoto(noCd), [])
+    assert.deepEqual(await garantiasDaMoto(naLoja), [s.lojaId])
+    assert.equal((await umaLinha(sql`select status from motos where id = ${noCd}`)).status, 'montada')
+  })
+
+  test('depois de levar a moto do CD para a loja, a nova importação abre a garantia dela', async () => {
+    const motoId = await novaMoto('montada', s.cdId)
+    const chassi = (await umaLinha(sql`select chassi from motos where id = ${motoId}`)).chassi
+    assert.deepEqual((await importarDuas([{ numero: `${P}-5`, motoId }])).porLoja.map(l => [l.importadas, l.noCd]), [[0, [chassi]]])
+    await db.execute(sql`update motos set loja_id = ${s.lojaId} where id = ${motoId}`)
+    assert.deepEqual((await importarDuas([{ numero: `${P}-5`, motoId }])).porLoja.map(l => [l.importadas, l.noCd]), [[1, []]])
+    assert.deepEqual(await garantiasDaMoto(motoId), [s.lojaId])
+  })
+
+  test('o mesmo chassi em dois pedidos aparece uma vez só em noCd', async () => {
+    const motoId = await novaMoto('montada', s.cdId)
+    const chassi = (await umaLinha(sql`select chassi from motos where id = ${motoId}`)).chassi
+    const r = await importarDuas([{ numero: `${P}-6`, motoId }, { numero: `${P}-7`, motoId }])
+    assert.deepEqual(r.porLoja.map(l => [l.importadas, l.semChassi, l.noCd]), [[0, 0, [chassi]]])
+  })
+
+  test('falha numa moto da conta: o resultado com erro leva também os chassis do CD já vistos', async () => {
+    const noCd = await novaMoto('montada', s.cdId)
+    const reservada = await novaMoto('reservada')
+    const chassi = (await umaLinha(sql`select chassi from motos where id = ${noCd}`)).chassi
+    const r = await importarDuas([{ numero: `${P}-8`, motoId: noCd }, { numero: `${P}-9`, motoId: reservada }])
+    assert.deepEqual(r.porLoja.map(l => [l.importadas, l.erro, l.noCd]), [[0, 'Garantia não pode ser aberta para moto com status "reservada"', [chassi]]])
+  })
 
   test('abre a garantia da moto do pedido, com prazo de 30 dias', async () => {
     const motoId = await novaMoto('montada')
