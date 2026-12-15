@@ -42,7 +42,8 @@ const buttonVariants = cva(
     compoundVariants: [
       { wrap: true, size: "default", className: "min-h-8" },
       { wrap: true, size: "xs", className: "min-h-6" },
-      { wrap: true, size: "sm", className: "min-h-7" },
+      // py-0.5: com o py-1 da base, o texto de 0,8rem numa linha de text-sm passava de 28 px (28,3).
+      { wrap: true, size: "sm", className: "min-h-7 py-0.5" },
       { wrap: true, size: "lg", className: "min-h-9" },
     ],
     defaultVariants: {
