@@ -8,8 +8,8 @@ export const FRASE_CNPJ_INATIVO = 'CNPJ inativo: a SEFAZ não é mais consultada
 
 /**
  * CNPJ sem certificado A1. Com 1 CNPJ no grupo, a frase de sempre. Com 2 ou mais a frase é do CNPJ, e se outro CNPJ do grupo tem
- * A1 ela avisa que o dele não serve: a consulta é pelo CNPJ do certificado. O outro citado é o de menor número, para a ação (lista
- * sem ordem) e a tela (lista ordenada) dizerem o mesmo.
+ * A1 ela avisa que o dele não serve: cada CNPJ lê as notas com o A1 gravado na linha dele (decisão D4 do Luis, 15/12). O outro
+ * citado é o de menor número, para a ação (lista sem ordem) e a tela (lista ordenada) dizerem o mesmo.
  */
 export function fraseSemCertificado(cnpjs: readonly { id: string; cnpj: string }[], idsComA1: ReadonlySet<string>, cnpjGrupoId: string): string {
   if (!grupoTemVariosCnpjs(cnpjs)) return 'Este grupo não tem certificado digital cadastrado. Envie em /admin/certificados.'
