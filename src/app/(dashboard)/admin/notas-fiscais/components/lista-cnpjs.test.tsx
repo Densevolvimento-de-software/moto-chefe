@@ -14,7 +14,7 @@ const montados: (() => Promise<void>)[] = []
 afterEach(async () => { for (const d of montados.splice(0)) await d() })
 
 const linha = (o: Partial<LinhaCnpj>): LinhaCnpj => ({
-  cnpjGrupoId: 'c', cnpj: '11111111000111', razaoSocial: null, lojas: [], a1: null, ng: null, regra: false, logoEnviadaEm: null, faltas: [], ...o,
+  cnpjGrupoId: 'c', cnpj: '11111111000111', razaoSocial: null, lojas: [], a1: null, ng: null, regra: false, logoEnviadaEm: null, fichas: { total: 0, comFicha: 0 }, faltas: [], ...o,
 })
 
 const PRONTO = linha({

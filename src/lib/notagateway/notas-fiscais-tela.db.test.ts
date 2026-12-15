@@ -2,7 +2,8 @@
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
-import { cnpjDeTeste, cnpjDoId, cnpjIdDoGrupo, nomeDeTeste, semearContaVazia, semearGrupo, semearLoja, semearSegundoCnpj } from '@/test/semear-conta'
+import { randomInt } from 'node:crypto'
+import { cnpjDeTeste, cnpjDoId, cnpjIdDoGrupo, idDoInsert, nomeDeTeste, semearContaVazia, semearGrupo, semearLoja, semearModelo, semearSegundoCnpj } from '@/test/semear-conta'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -270,5 +271,66 @@ test('o número de consultas não cresce com os grupos e os CNPJs (sem N+1)', as
     const res = await tela.linhasPorCnpj(socio(contaId, pequeno.lojaId, outros.map(o => o.grupoId)), contada)
     assert.equal(res.flatMap(g => g.cnpjs).length, 7, '1 CNPJ do primeiro grupo e 2 de cada um dos outros 3')
     assert.equal(consultas, dasConsultasDeUm)
+  })
+})
+
+/**
+ * Moto da loja com o CNPJ de entrada dado. O grupo de entrada é o do CNPJ (a FK do banco exige o par), e por isso dá para
+ * montar a moto de uma Conta com o CNPJ de outra, que o banco não proíbe e a tela nunca deve contar.
+ */
+async function motoNaLoja(tx: Tx, lojaId: string, cnpjEntradaId: string, o: { disponibilidade?: string | null; arquivada?: boolean; comFicha?: boolean } = {}) {
+  const chassi = `FIC${randomInt(10 ** 9)}`
+  const modeloId = await semearModelo(tx, `FIC ${chassi}`)
+  const disponibilidade = o.disponibilidade === undefined ? 'disponivel' : o.disponibilidade
+  // O banco só aceita moto arquivada com quem arquivou e o motivo (motos_arquivo_completo).
+  const arquivadaPor = o.arquivada
+    ? await idDoInsert(tx, sql`insert into usuarios (id, nome, email, papel) values (gen_random_uuid(), 'Arquivou', ${`fic-${chassi}@teste.invalid`.toLowerCase()}, 'admin_geral') returning id`)
+    : null
+  const motoId = await idDoInsert(tx, sql`insert into motos (chassi, modelo_id, loja_id, cor, nota_fiscal_entrada, disponibilidade, cnpj_entrada_id, grupo_entrada_id, arquivada_em, arquivada_por, motivo_arquivo)
+    values (${chassi}, ${modeloId}, ${lojaId}, 'AZUL', '1', ${disponibilidade}, ${cnpjEntradaId}, (select grupo_id from cnpjs_grupo where id = ${cnpjEntradaId}),
+      ${o.arquivada ? sql`now()` : null}, ${arquivadaPor}, ${o.arquivada ? 'teste' : null})
+    returning id`)
+  if (o.comFicha) await linhas(tx, sql`insert into motos_fiscal (moto_id, emitente_cnpj, ncm) values (${motoId}, '1', '87116000')`)
+  return motoId
+}
+
+const fichasDe = (grupos: Awaited<ReturnType<typeof tela.linhasPorCnpj>>, cnpjGrupoId: string) =>
+  grupos.flatMap(g => g.cnpjs).find(c => c.cnpjGrupoId === cnpjGrupoId)!.fichas
+
+test('TE1: as fichas de cada CNPJ são as das motos que ele emite (o CNPJ de entrada), onde quer que a moto esteja', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const contaId = await semearContaVazia(tx, { ...SEMENTE, nome: 'TE1' })
+    const g = await grupoComDoisCnpjs(tx, contaId, 'TE1')
+    const cd = await idDoInsert(tx, sql`insert into lojas (nome, cidade, endereco, grupo_id, tipo) values (${nomeDeTeste(SEMENTE.prefixo, 'TE1', 'CD')}, 'C', 'R', ${g.grupoId}, 'cd') returning id`)
+    await motoNaLoja(tx, g.loja1, g.cnpj1, { comFicha: true })
+    await motoNaLoja(tx, g.loja1, g.cnpj1)
+    await motoNaLoja(tx, g.loja2, g.cnpj1, { comFicha: true }) // comprada pelo CNPJ 1 e parada na loja do CNPJ 2: emite o CNPJ 1
+    await motoNaLoja(tx, g.loja2, g.cnpj2)
+    await motoNaLoja(tx, cd, g.cnpj2, { comFicha: true }) // no CD (sem CNPJ): quem emite é o de entrada
+    const res = await tela.linhasPorCnpj(socio(contaId, g.loja1), tx)
+    assert.deepEqual(fichasDe(res, g.cnpj1), { total: 3, comFicha: 2 })
+    assert.deepEqual(fichasDe(res, g.cnpj2), { total: 2, comFicha: 1 })
+  })
+})
+
+test('TE2: moto de outra Conta, arquivada ou que não está disponível não conta em nenhum CNPJ', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const contaA = await semearContaVazia(tx, { ...SEMENTE, nome: 'TE2A' })
+    const contaB = await semearContaVazia(tx, { ...SEMENTE, nome: 'TE2B' })
+    const a = await grupoDeUmCnpj(tx, contaA, 'TE2A')
+    const b = await grupoDeUmCnpj(tx, contaB, 'TE2B')
+    await motoNaLoja(tx, a.lojaId, a.cnpjId, { comFicha: true })
+    await motoNaLoja(tx, b.lojaId, b.cnpjId)
+    // Dado forjado: o banco só exige que o CNPJ de entrada seja do grupo de entrada, não que seja da Conta da loja.
+    await motoNaLoja(tx, b.lojaId, a.cnpjId)
+    await motoNaLoja(tx, a.lojaId, b.cnpjId)
+    await motoNaLoja(tx, a.lojaId, a.cnpjId, { arquivada: true })
+    await motoNaLoja(tx, a.lojaId, a.cnpjId, { disponibilidade: 'reservada' })
+    await motoNaLoja(tx, a.lojaId, a.cnpjId, { disponibilidade: null })
+    const doSocioDeA = await tela.linhasPorCnpj(socio(contaA, a.lojaId), tx)
+    assert.deepEqual(fichasDe(doSocioDeA, a.cnpjId), { total: 1, comFicha: 1 })
+    const doAdmin = await tela.linhasPorCnpj(adminGeral, tx)
+    assert.deepEqual(fichasDe(doAdmin, a.cnpjId), { total: 1, comFicha: 1 })
+    assert.deepEqual(fichasDe(doAdmin, b.cnpjId), { total: 1, comFicha: 0 })
   })
 })
