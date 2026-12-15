@@ -8,7 +8,7 @@ import { and, eq } from 'drizzle-orm'
 import type { db } from '@/lib/db'
 import { cnpjsGrupo, grupos } from '@/lib/db/schema'
 import { cnpjValido } from '@/lib/documento'
-import { FRASE_CNPJ_EM_OUTRO_GRUPO, FRASE_CNPJ_NAO_ENCONTRADO, somenteDigitos } from '@/lib/grupo-cnpj'
+import { FRASE_CNPJ_EM_OUTRO_GRUPO, FRASE_CNPJ_INVALIDO, FRASE_CNPJ_JA_E_DO_GRUPO, FRASE_CNPJ_NAO_ENCONTRADO, somenteDigitos } from '@/lib/grupo-cnpj'
 import { RecusaUsuario } from '@/lib/resultado-action'
 import { ehUuid } from '@/lib/uuid'
 
@@ -26,9 +26,6 @@ export type DadosDoCnpj = {
 
 /** Os 5 dados da empresa de um CNPJ que já existe. O número não está aqui porque não muda (Q5). */
 export type DadosDaEmpresa = Omit<DadosDoCnpj, 'cnpj'>
-
-const FRASE_CNPJ_INVALIDO = 'O CNPJ não é válido. Confira os números.'
-const FRASE_CNPJ_JA_E_DO_GRUPO = 'Este CNPJ já é deste grupo. Escolha ele na lista, em "CNPJ da loja".'
 
 // As mesmas 6 propriedades em `cnpjs_grupo` e em `grupos`: o que a linha tem vai para o grupo sem remapear campo.
 const CAMPOS_DO_CNPJ = {

@@ -534,6 +534,41 @@ test('recusa do servidor no Novo Grupo: mudar qualquer campo do CNPJ tira a fras
   }
 })
 
+// No protótipo aprovado (estados 3 e 4), a recusa sobre o número deixa o campo CNPJ em vermelho (aria-invalid), além da faixa do rodapé.
+const RECUSAS_SOBRE_O_CNPJ = [
+  'O CNPJ não é válido. Confira os números.',
+  'Este CNPJ já está em outro grupo. Cada CNPJ fica em um grupo só.',
+  'Este CNPJ já é deste grupo. Escolha ele na lista, em "CNPJ da loja".',
+]
+const camposEmVermelho = () => [...document.querySelectorAll('[aria-invalid="true"]')].map(c => c.id)
+
+for (const frase of RECUSAS_SOBRE_O_CNPJ) {
+  test(`recusa do servidor no Novo Grupo (${frase}): só o campo CNPJ fica em vermelho, e volta ao normal junto com a frase`, async () => {
+    api.criar.mock.mockImplementation(async () => ({ ok: false, erro: frase }))
+    const t = await montar({ modo: 'criar', contas: [] })
+    await preencherNovoGrupo(t)
+    assert.deepEqual(camposEmVermelho(), [])
+    await t.clique('Criar grupo')
+    assert.equal(document.querySelector('[role="alert"]')?.textContent, frase)
+    assert.deepEqual(camposEmVermelho(), ['grupo-cnpj-cnpj'])
+
+    await t.preencher('grupo-cnpj-razaoSocial', 'Outra razão social')
+    assert.equal(document.querySelector('[role="alert"]')?.textContent, undefined)
+    assert.deepEqual(camposEmVermelho(), [])
+  })
+}
+
+test('recusa do servidor no Novo Grupo sobre outro assunto: a frase fica na faixa e o campo CNPJ não fica em vermelho', async () => {
+  const t = await montar({ modo: 'criar', contas: [] })
+  await preencherNovoGrupo(t)
+  for (const frase of ['Conta não encontrada', 'Preencha nome, cidade e endereço da loja', 'A chave do mcp.ai precisa ser a URL do endpoint, começando com https://']) {
+    api.criar.mock.mockImplementation(async () => ({ ok: false, erro: frase }))
+    await t.clique('Criar grupo')
+    assert.equal(document.querySelector('[role="alert"]')?.textContent, frase)
+    assert.deepEqual(camposEmVermelho(), [], frase)
+  }
+})
+
 // A frase da Conta ("Conta não encontrada") era sobre a escolha de antes: trocar a Conta a tira, como o Nova Loja faz ao trocar o Grupo.
 test('recusa do servidor no Novo Grupo: escolher outra Conta tira a frase antiga da tela', async () => {
   api.criar.mock.mockImplementation(async () => ({ ok: false, erro: 'Conta não encontrada' }))

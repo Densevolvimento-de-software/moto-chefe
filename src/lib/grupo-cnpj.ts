@@ -65,6 +65,13 @@ export const FRASE_CNPJ_NAO_ENCONTRADO = 'CNPJ não encontrado neste grupo.'
 // serve às actions do admin_geral, que vê todas as Contas. Tela de quem é de uma Conta só não pode reusá-la.
 export const FRASE_CNPJ_EM_OUTRO_GRUPO = 'Este CNPJ já está em outro grupo. Cada CNPJ fica em um grupo só.'
 
+// As outras duas recusas sobre o número digitado. Ficam aqui e não em cnpj-da-loja-cadastro.ts, que importa o banco: o navegador reconhece
+// as 3 por `ehRecusaDoCnpj` e deixa o campo CNPJ em vermelho (como `ehRecusaDoMp` faz com o campo do Mercado Pago).
+export const FRASE_CNPJ_INVALIDO = 'O CNPJ não é válido. Confira os números.'
+export const FRASE_CNPJ_JA_E_DO_GRUPO = 'Este CNPJ já é deste grupo. Escolha ele na lista, em "CNPJ da loja".'
+const RECUSAS_DO_CNPJ: readonly string[] = [FRASE_CNPJ_INVALIDO, FRASE_CNPJ_EM_OUTRO_GRUPO, FRASE_CNPJ_JA_E_DO_GRUPO]
+export const ehRecusaDoCnpj = (erro: string) => RECUSAS_DO_CNPJ.includes(erro)
+
 // Editar grupo com 2 ou mais CNPJs: recusado até o #632, porque o espelho da 0227 regrava todas as linhas com o mesmo CNPJ.
 // Fica aqui e não em actions.ts: arquivo 'use server' só pode exportar função.
 export const FRASE_GRUPO_COM_VARIOS_CNPJS = 'Este grupo tem mais de um CNPJ. Por enquanto, os dados da empresa não podem ser editados aqui.'

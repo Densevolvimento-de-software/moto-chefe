@@ -9,6 +9,7 @@ import { Plus, Pencil, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { criarGrupoAction, editarGrupoAction, rotulosDosIdsAction } from '../actions'
 import { AVISO_OUTRO_CNPJ, ehRecusaDoMp } from '@/lib/mercadopago/frases'
+import { ehRecusaDoCnpj } from '@/lib/grupo-cnpj'
 import { chavePropriaAposSalvar } from '@/lib/pix-contas-liberadas'
 import { FALHA_AO_ROTULAR, NAO_ENCONTRADO } from '@/lib/rotulos-contas-mcp'
 import { AJUDA_CIDADE_DA_SEDE, CamposDoCnpj, CNPJ_EM_BRANCO } from '../../components/campos-do-cnpj'
@@ -132,6 +133,8 @@ export function GrupoDialog({ modo, inicial, contas = [], open, onOpenChange }: 
 
   // Recusa do Mercado Pago fica embaixo do campo dele (protótipo V1); as outras, no rodapé.
   const erroDoMp = erro !== null && ehRecusaDoMp(erro)
+  // A recusa sobre o número do CNPJ vai ao rodapé e deixa o campo CNPJ em vermelho (protótipo, estados 3 e 4); mudar um campo do CNPJ a tira.
+  const erroDoCnpj = erro !== null && ehRecusaDoCnpj(erro)
 
   // Mesma regra do servidor: id de conta só vale com chave própria depois de salvar (colar chave liga, remover desliga).
   const chavePropria = chavePropriaAposSalvar({ jaTinha: !!inicial?.mcpaiConfigurado, chaveNova: mcpaiEndpointUrl.trim() !== '', remover: mcpaiRemover })
@@ -464,7 +467,7 @@ export function GrupoDialog({ modo, inicial, contas = [], open, onOpenChange }: 
                     <p className={TITULO_DO_BLOCO}>CNPJ da empresa</p>
                     <p className="text-xs text-muted-foreground">O grupo não tem CNPJ próprio: o CNPJ fica na loja. Todo grupo nasce com um CNPJ e a primeira loja.</p>
                   </div>
-                  <CamposDoCnpj idBase="grupo-cnpj" valores={cnpjNovo} onChange={(campo, valor) => { setErro(null); setCnpjNovo(prev => ({ ...prev, [campo]: valor })) }} />
+                  <CamposDoCnpj idBase="grupo-cnpj" valores={cnpjNovo} cnpjInvalido={erroDoCnpj} onChange={(campo, valor) => { setErro(null); setCnpjNovo(prev => ({ ...prev, [campo]: valor })) }} />
                 </div>
                 <div className="space-y-3 border-t pt-3 sm:col-span-2">
                   <p className={TITULO_DO_BLOCO}>Primeira loja</p>

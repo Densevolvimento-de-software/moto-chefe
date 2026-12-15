@@ -253,6 +253,43 @@ test('recusa do servidor: digitar no campo CNPJ do CNPJ novo tira a frase antiga
   assert.equal(document.querySelector('[role="alert"]')?.textContent, undefined)
 })
 
+// No protótipo aprovado (estado 10), a recusa sobre o número do CNPJ novo deixa o campo em vermelho (aria-invalid), além da frase.
+const RECUSAS_SOBRE_O_CNPJ = [
+  'O CNPJ não é válido. Confira os números.',
+  'Este CNPJ já está em outro grupo. Cada CNPJ fica em um grupo só.',
+  'Este CNPJ já é deste grupo. Escolha ele na lista, em "CNPJ da loja".',
+]
+const camposEmVermelho = () => [...document.querySelectorAll('[aria-invalid="true"]')].map(c => c.id)
+
+for (const frase of RECUSAS_SOBRE_O_CNPJ) {
+  test(`recusa do servidor sobre o CNPJ novo (${frase}): só o campo CNPJ fica em vermelho, e volta ao normal junto com a frase`, async () => {
+    criar.mock.mockImplementation(async () => ({ ok: false, erro: frase }))
+    const t = await montar('g-horizonte')
+    await escolherNoSelect('loja-cnpj', 'novo')
+    await preencherLoja(t)
+    await t.preencher('cnpj-novo-cnpj', '12.345.678/0001-00')
+    assert.deepEqual(camposEmVermelho(), [])
+    await t.clique('Criar')
+    assert.equal(document.querySelector('[role="alert"]')?.textContent, frase)
+    assert.deepEqual(camposEmVermelho(), ['cnpj-novo-cnpj'])
+
+    await t.preencher('cnpj-novo-razaoSocial', 'Leste Ltda.')
+    assert.equal(document.querySelector('[role="alert"]')?.textContent, undefined)
+    assert.deepEqual(camposEmVermelho(), [])
+  })
+}
+
+test('recusa do servidor sobre outro assunto, com o CNPJ novo aberto: a frase fica no diálogo e o campo CNPJ não fica em vermelho', async () => {
+  criar.mock.mockImplementation(async () => ({ ok: false, erro: 'Grupo não encontrado' }))
+  const t = await montar('g-horizonte')
+  await escolherNoSelect('loja-cnpj', 'novo')
+  await preencherLoja(t)
+  await t.preencher('cnpj-novo-cnpj', '12.345.678/0001-95')
+  await t.clique('Criar')
+  assert.equal(document.querySelector('[role="alert"]')?.textContent, 'Grupo não encontrado')
+  assert.deepEqual(camposEmVermelho(), [])
+})
+
 test('criou: avisa, fecha o diálogo e limpa o que foi digitado', async () => {
   const t = await montar('g-horizonte')
   await preencherLoja(t)

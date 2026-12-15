@@ -6,7 +6,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { Label } from '@/components/ui/label'
 import { Info, Plus } from 'lucide-react'
 import { toast } from 'sonner'
-import { regrasDaLojaNova } from '@/lib/grupo-cnpj'
+import { ehRecusaDoCnpj, regrasDaLojaNova } from '@/lib/grupo-cnpj'
 import { criarLojaAction } from '../actions'
 import { CAMPOS_DO_CNPJ, CamposDoCnpj, CNPJ_EM_BRANCO } from '../../components/campos-do-cnpj'
 import { CamposDaLoja, LOJA_EM_BRANCO } from '../../components/campos-da-loja'
@@ -26,6 +26,8 @@ export function NovaLojaDialog({ grupos, grupoIdDefault }: { grupos: Grupo[]; gr
   const [cnpjNovo, setCnpjNovo] = useState(CNPJ_EM_BRANCO)
   // Recusa do servidor: fica à vista no diálogo, que não fecha. Mudar o grupo, o tipo ou o CNPJ da loja a tira: a frase era sobre a escolha de antes.
   const [erro, setErro] = useState<string | null>(null)
+  // A recusa sobre o número do CNPJ novo deixa o campo CNPJ em vermelho, além da frase (protótipo, estado 10).
+  const erroDoCnpj = erro !== null && ehRecusaDoCnpj(erro)
 
   // Tipo e CNPJ valem pelo grupo escolhido: a escolha de outro grupo não vale neste, e a de CD some onde a chave está desligada.
   const grupo = grupos.find(g => g.id === grupoId)
@@ -122,7 +124,7 @@ export function NovaLojaDialog({ grupos, grupoIdDefault }: { grupos: Grupo[]; gr
                 {cadastraCnpj && (
                   <div className="space-y-3 border-t pt-3">
                     <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Dados do CNPJ novo</p>
-                    <CamposDoCnpj idBase="cnpj-novo" valores={cnpjNovo} onChange={(campo, valor) => { setErro(null); setCnpjNovo(prev => ({ ...prev, [campo]: valor })) }} />
+                    <CamposDoCnpj idBase="cnpj-novo" valores={cnpjNovo} cnpjInvalido={erroDoCnpj} onChange={(campo, valor) => { setErro(null); setCnpjNovo(prev => ({ ...prev, [campo]: valor })) }} />
                   </div>
                 )}
               </>

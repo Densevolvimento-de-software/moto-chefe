@@ -1,6 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { acharCnpjNaLista, cnpjTem14Digitos, ehCnpjEmOutroGrupo, escolherCnpjDoGrupo, escolherCnpjPeloTitular, grupoTemVariosCnpjs, regrasDaLojaNova, somenteDigitos, unicoOuNada } from './grupo-cnpj'
+import {
+  acharCnpjNaLista, cnpjTem14Digitos, ehCnpjEmOutroGrupo, ehRecusaDoCnpj, escolherCnpjDoGrupo, escolherCnpjPeloTitular, FRASE_CNPJ_EM_OUTRO_GRUPO, FRASE_CNPJ_INVALIDO,
+  FRASE_CNPJ_JA_E_DO_GRUPO, FRASE_CNPJ_NAO_ENCONTRADO, FRASE_GRUPO_COM_VARIOS_CNPJS, FRASE_UM_CNPJ_SO, grupoTemVariosCnpjs, regrasDaLojaNova, somenteDigitos, unicoOuNada,
+} from './grupo-cnpj'
 
 test('acha a linha do CNPJ na lista, com ou sem máscara; nulo, vazio, 13 dígitos e fora da lista dão nada', () => {
   const lista = [{ id: 'cg-1', cnpj: '57.113.017/0001-72' }, { id: 'cg-2', cnpj: '63009605000163' }]
@@ -73,6 +76,14 @@ test('outro índice, outro código ou erro sem causa não são CNPJ em outro gru
   assert.equal(ehCnpjEmOutroGrupo({ cause: { code: '23514', constraint: 'cnpjs_grupo_cnpj_unico' } }), false)
   assert.equal(ehCnpjEmOutroGrupo(new Error('cnpjs_grupo_cnpj_unico')), false)
   assert.equal(ehCnpjEmOutroGrupo(null), false)
+})
+
+// As telas de Novo Grupo e Nova loja reconhecem por estas frases a recusa sobre o número digitado e marcam o campo CNPJ (como o ehRecusaDoMp, no Mercado Pago).
+test('recusa sobre o número do CNPJ: dígito errado, de outro grupo e já deste grupo; as outras frases, também as que citam o CNPJ, não', () => {
+  for (const frase of [FRASE_CNPJ_INVALIDO, FRASE_CNPJ_EM_OUTRO_GRUPO, FRASE_CNPJ_JA_E_DO_GRUPO]) assert.equal(ehRecusaDoCnpj(frase), true, frase)
+  for (const frase of [FRASE_CNPJ_NAO_ENCONTRADO, FRASE_UM_CNPJ_SO, FRASE_GRUPO_COM_VARIOS_CNPJS, 'Preencha nome, cidade e endereço da loja', 'Conta não encontrada']) {
+    assert.equal(ehRecusaDoCnpj(frase), false, frase)
+  }
 })
 
 // O titular do Mercado Pago escolhe o CNPJ da linha num grupo de 2 ou mais CNPJs; com 1, o único vale, titular ou não.

@@ -20,7 +20,8 @@ const CAMPOS: Record<CampoDoCnpj, { rotulo: string; exemplo: string; ajuda?: str
   emailContador: { rotulo: 'E-mail do contador', exemplo: 'contador@empresa.com.br', larga: true, ajuda: 'Para onde o sistema envia as notas deste CNPJ, quando você manda ao contador.' },
 }
 
-export function CamposDoCnpj({ idBase, valores, onChange }: { idBase: string; valores: CnpjNovo; onChange: (campo: CampoDoCnpj, valor: string) => void }) {
+/** `cnpjInvalido`: o servidor recusou o número digitado; só o campo CNPJ fica em vermelho (aria-invalid). */
+export function CamposDoCnpj({ idBase, valores, onChange, cnpjInvalido }: { idBase: string; valores: CnpjNovo; onChange: (campo: CampoDoCnpj, valor: string) => void; cnpjInvalido?: boolean }) {
   return (
     <div className="grid gap-x-4 gap-y-3 sm:grid-cols-2">
       {CAMPOS_DO_CNPJ.map(campo => {
@@ -28,7 +29,7 @@ export function CamposDoCnpj({ idBase, valores, onChange }: { idBase: string; va
         return (
           <div key={campo} className={`space-y-1.5${larga ? ' sm:col-span-2' : ''}`}>
             <Label htmlFor={`${idBase}-${campo}`} className="text-xs">{rotulo}</Label>
-            <Input id={`${idBase}-${campo}`} value={valores[campo]} onChange={e => onChange(campo, e.target.value)} placeholder={exemplo} className="h-9 text-sm" />
+            <Input id={`${idBase}-${campo}`} value={valores[campo]} onChange={e => onChange(campo, e.target.value)} placeholder={exemplo} className="h-9 text-sm" aria-invalid={(campo === 'cnpj' && cnpjInvalido) || undefined} />
             {ajuda && <p className="text-[11px] text-muted-foreground">{ajuda}</p>}
           </div>
         )
