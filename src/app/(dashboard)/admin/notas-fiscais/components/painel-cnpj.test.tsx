@@ -315,7 +315,8 @@ test('o primeiro cadastro da empresa do CNPJ lê a Nota Gateway uma vez só, tam
 
 /** Escolhe o arquivo no diálogo aberto: a prévia sai ao escolher. O foco passa antes ao campo do arquivo, como no clique do usuário (o do site refaz a prévia ao perder o foco). */
 const escolherArquivo = (t: Tela) => t.act(async () => {
-  const campoArquivo = document.querySelector('input[type="file"]') as HTMLInputElement
+  // Só o campo do diálogo: o painel pode ter o campo do certificado A1 fora dele.
+  const campoArquivo = document.querySelector('[data-slot="dialog-content"] input[type="file"]') as HTMLInputElement
   campoArquivo.focus()
   Object.defineProperty(campoArquivo, 'files', { value: [new File(['x'], 'logo.png', { type: 'image/png' })], configurable: true })
   campoArquivo.dispatchEvent(new window.Event('change', { bubbles: true }))
