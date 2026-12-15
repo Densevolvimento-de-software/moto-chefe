@@ -27,6 +27,7 @@ let cupons: typeof import('@/app/(dashboard)/cupons/actions')
 let despesas: typeof import('@/app/(dashboard)/despesas/actions')
 let contasPagar: typeof import('@/app/(dashboard)/contas-pagar/actions')
 let garantias: typeof import('@/app/(dashboard)/garantias/actions')
+let veiculoGarantia: typeof import('@/app/(dashboard)/garantias/buscar-veiculo-action')
 let usuario: Record<string, unknown> = {}
 let grupoAtivoNoCookie: string | null = null
 const subidosAoStorage: string[] = []
@@ -53,6 +54,7 @@ before(async () => {
   despesas = await import('@/app/(dashboard)/despesas/actions')
   contasPagar = await import('@/app/(dashboard)/contas-pagar/actions')
   garantias = await import('@/app/(dashboard)/garantias/actions')
+  veiculoGarantia = await import('@/app/(dashboard)/garantias/buscar-veiculo-action')
 })
 after(async () => {
   for (const m of mocks) m.restore()
@@ -194,6 +196,12 @@ const LANCAMENTOS: Lancamento[] = [
     chamar: (_lojaAlvo, marca, _c, motoId) => garantias.abrirGarantiaAction({ motoId, descricao: marca, dataInicio: '2026-12-01' }),
     gravados: marca => lojasGravadas('garantias', 'descricao', marca),
     retrato: id => linhaDe('motos', id),
+  },
+  {
+    rotulo: 'cadastro da moto da garantia',
+    comOCd: ['aux_adm com o CD como loja'],
+    chamar: (lojaId, marca, c) => veiculoGarantia.cadastrarVeiculoGarantiaAction({ chassi: marca, modeloId: c.modeloId, cor: 'PRETA', lojaId, notaFiscalEntrada: '9001' }),
+    gravados: marca => lojasGravadas('motos', 'chassi', marca),
   },
   {
     rotulo: 'conta a pagar',

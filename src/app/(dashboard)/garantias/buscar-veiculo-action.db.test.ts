@@ -1,10 +1,11 @@
 // Teste de banco: Postgres descartável. Garantia (#630): a moto de garantia grava o CNPJ de entrada da loja
-// que a recebe, sem perguntar comprador. Loja CD (sem CNPJ) segue pelo gatilho, como antes. A action é chamada
+// que a recebe, sem perguntar comprador. No CD (sem CNPJ) o cadastro é recusado (#631). A action é chamada
 // direto, como faria quem abre o DevTools; a sessão é a fronteira de fora (mockada).
 import { after, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
 import { apagarContasSemeadas, cnpjDeTeste, cnpjEntradaGravado, idDoInsert, semearContaBase, semearDoisCnpjs, semearUsuario } from '@/test/semear-conta'
+import { FRASE_CD_SO_MOTO } from '@/lib/loja-cd'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -91,30 +92,30 @@ const contaDeMotos = async (chassi: string) =>
 test('aux_adm da loja do 2º CNPJ: a garantia grava esse CNPJ como de entrada, sem pedir comprador', async () => {
   const dois = semente.dois!
   usuarioDaSessao = sessao(semente.auxLojaB, 'aux_adm', dois.contaId, dois.lojaBId, null)
-  const v = await garantia.cadastrarVeiculoGarantiaAction(entradaDeGarantia(P + 'G1', semente.modeloDois, dois.lojaBId))
-  assert.equal(v.lojaId, dois.lojaBId)
+  const r = await garantia.cadastrarVeiculoGarantiaAction(entradaDeGarantia(P + 'G1', semente.modeloDois, dois.lojaBId))
+  assert.equal(r.ok && r.dados.lojaId, dois.lojaBId)
   assert.equal(await cnpjEntradaGravado(db, P + 'G1'), dois.cnpjB)
 })
 
 test('admin_socio escolhe a loja do 2º CNPJ no formulário: a garantia grava esse CNPJ como de entrada', async () => {
   const dois = semente.dois!
   usuarioDaSessao = sessao(semente.socioDois, 'admin_socio', dois.contaId, null, [dois.grupoId])
-  await garantia.cadastrarVeiculoGarantiaAction(entradaDeGarantia(P + 'G2', semente.modeloDois, dois.lojaBId))
+  assert.equal((await garantia.cadastrarVeiculoGarantiaAction(entradaDeGarantia(P + 'G2', semente.modeloDois, dois.lojaBId))).ok, true)
   assert.equal(await cnpjEntradaGravado(db, P + 'G2'), dois.cnpjB)
 })
 
 test('grupo com 1 CNPJ: a garantia grava o único CNPJ do grupo, como antes (guarda)', async () => {
   const um = semente.um!
   usuarioDaSessao = sessao(semente.socioUm, 'admin_socio', um.contaId, null, [um.grupoId])
-  await garantia.cadastrarVeiculoGarantiaAction(entradaDeGarantia(P + 'G3', semente.modeloUm, um.lojaId))
+  assert.equal((await garantia.cadastrarVeiculoGarantiaAction(entradaDeGarantia(P + 'G3', semente.modeloUm, um.lojaId))).ok, true)
   assert.equal(await cnpjEntradaGravado(db, P + 'G3'), CNPJ_UM)
 })
 
-test('loja CD sem CNPJ em grupo de 1 CNPJ: a garantia segue pelo gatilho e grava o único CNPJ (guarda)', async () => {
+test('loja CD em grupo de 1 CNPJ: o cadastro recusa com a frase do CD e nenhuma moto é gravada (#631)', async () => {
   const um = semente.um!
   usuarioDaSessao = sessao(semente.socioUm, 'admin_socio', um.contaId, null, [um.grupoId])
-  await garantia.cadastrarVeiculoGarantiaAction(entradaDeGarantia(P + 'G4', semente.modeloUm, semente.cdUm))
-  assert.equal(await cnpjEntradaGravado(db, P + 'G4'), CNPJ_UM)
+  assert.deepEqual(await garantia.cadastrarVeiculoGarantiaAction(entradaDeGarantia(P + 'G4', semente.modeloUm, semente.cdUm)), { ok: false, erro: FRASE_CD_SO_MOTO })
+  assert.equal(await contaDeMotos(P + 'G4'), 0)
 })
 
 test('Conta B com a loja da Conta A: a mesma frase da loja inexistente, e nada grava', async () => {
