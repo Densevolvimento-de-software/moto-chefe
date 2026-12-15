@@ -114,7 +114,7 @@ export function NfeRecusa({ nota, previa, pending, podeAdministrar, erro, renave
       </div>
 
       <div className={cn('space-y-2 rounded-lg px-3.5 py-3 text-sm leading-relaxed', bloqueada ? 'bg-warning/10' : 'bg-destructive/10')}>
-        <p><b>Por quê?</b> {porque}</p>
+        <p className="wrap-anywhere"><b>Por quê?</b> {porque}</p>
         {n && (
           <p>
             <b>E o número {n}?</b>{' '}
@@ -231,7 +231,7 @@ export function NfeRecusa({ nota, previa, pending, podeAdministrar, erro, renave
 
       <details className="text-xs text-muted-foreground">
         <summary className="cursor-pointer">Detalhes técnicos</summary>
-        <p className="mt-1 whitespace-pre-line">{nota.motivoStatus ?? 'Sem motivo informado.'}</p>
+        <p className="mt-1 whitespace-pre-line wrap-anywhere">{nota.motivoStatus ?? 'Sem motivo informado.'}</p>
       </details>
 
       {vendedorSemCampos && tela.tipo !== 'corrigir' && (
@@ -240,13 +240,13 @@ export function NfeRecusa({ nota, previa, pending, podeAdministrar, erro, renave
       <div className="space-y-2">
         {tela.tipo === 'corrigir' && (
           <>
-            <Button onClick={() => reenviar(correcao())} disabled={pending || (podeAdministrar && (faltamRenave > 0 || anoDaNota.falta)) || faltaDifal || semQuemPreenche} className="h-11 w-full">Salvar e reenviar{n ? ` nº ${n}` : ''}</Button>
+            <Button onClick={() => reenviar(correcao())} disabled={pending || (podeAdministrar && (faltamRenave > 0 || anoDaNota.falta)) || faltaDifal || semQuemPreenche} wrap className="min-h-11 w-full">Salvar e reenviar{n ? ` nº ${n}` : ''}</Button>
             <Button variant="outline" onClick={onVoltar} className="h-11 w-full">Fechar</Button>
           </>
         )}
         {tela.tipo === 'denegada_cliente' && (
           <>
-            <Button onClick={() => reenviar(correcaoIe())} disabled={pending || !ie.indicador || faltaDifal || semQuemPreenche} className="h-11 w-full">Salvar e emitir a nova nota</Button>
+            <Button onClick={() => reenviar(correcaoIe())} disabled={pending || !ie.indicador || faltaDifal || semQuemPreenche} wrap className="min-h-11 w-full">Salvar e emitir a nova nota</Button>
             <Button variant="outline" onClick={onVoltar} className="h-11 w-full">Fechar</Button>
           </>
         )}
