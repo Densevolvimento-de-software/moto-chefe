@@ -246,10 +246,27 @@ test('Reatribuir a loja de moto faturada para o CD recusa com a frase da venda e
   const outraLoja = await semearLoja(db, c.grupoId, nomeDeTeste(P, 'Outra', 'Loja'))
   const faturada = await motoFaturada(c)
   entrarComo(c, PERSONAS['admin_geral'])
-  await assert.rejects(acoes.reatribuirLojaMotaAction(faturada, c.cdId!, 'corrigir a loja'), { message: FRASE_MOTO_COM_VENDA_NAO_VAI_AO_CD })
+  assert.deepEqual(await acoes.reatribuirLojaMotaAction(faturada, c.cdId!, 'corrigir a loja'), { ok: false, erro: FRASE_MOTO_COM_VENDA_NAO_VAI_AO_CD })
   assert.equal(await lojaDaMoto(db, faturada), c.lojaId)
-  await acoes.reatribuirLojaMotaAction(faturada, outraLoja, 'corrigir a loja')
+  ok(await acoes.reatribuirLojaMotaAction(faturada, outraLoja, 'corrigir a loja'), 'Reatribuir')
   assert.equal(await lojaDaMoto(db, faturada), outraLoja)
+})
+
+// As outras recusas do Reatribuir também voltam como valor, cada uma com a frase de sempre, e a moto não muda.
+test('Reatribuir a loja: quem não é admin_geral, moto que não existe, moto que não é faturada e motivo vazio recusam com a frase; a moto fica na loja', async () => {
+  const c = await novaConta()
+  const outraLoja = await semearLoja(db, c.grupoId, nomeDeTeste(P, 'Outra', 'Loja'))
+  const faturada = await motoFaturada(c)
+  const montada = await novaMoto(c, c.lojaId)
+  entrarComo(c, PERSONAS['admin_socio'])
+  assert.deepEqual(await acoes.reatribuirLojaMotaAction(faturada, outraLoja, 'corrigir a loja'), { ok: false, erro: 'Acesso restrito ao Admin Geral' })
+  entrarComo(c, PERSONAS['admin_geral'])
+  assert.deepEqual(await acoes.reatribuirLojaMotaAction('00000000-0000-4000-8000-000000000631', outraLoja, 'corrigir a loja'), { ok: false, erro: 'Moto não encontrada' })
+  assert.deepEqual(await acoes.reatribuirLojaMotaAction(montada, outraLoja, 'corrigir a loja'),
+    { ok: false, erro: 'Reatribuição de loja só permitida para motos com status "faturada"' })
+  assert.deepEqual(await acoes.reatribuirLojaMotaAction(faturada, outraLoja, ''), { ok: false, erro: 'Observação obrigatória para reatribuição de loja' })
+  assert.equal(await lojaDaMoto(db, faturada), c.lojaId)
+  assert.equal(await lojaDaMoto(db, montada), c.lojaId)
 })
 
 // Isolamento (CLAUDE.md): o destino é conferido na Conta antes de qualquer regra do CD. A moto da Conta B está num estado que o D6
@@ -269,7 +286,7 @@ test('Conta B com o CD da Conta A forjado como destino: a recusa de destino de s
   assert.deepEqual(await estoque.editarMotoAction(comReservaDeB, { lojaId: a.cdId! }), { ok: false, erro: 'Loja fora do seu grupo' })
   assert.deepEqual(await transferencias.aceitarTransferenciaAction(transferenciaDeA), { ok: false, erro: 'Transferência não encontrada' })
   entrarComo(b, PERSONAS['admin_geral'])
-  await assert.rejects(acoes.reatribuirLojaMotaAction(faturadaDeB, a.cdId!, 'x'), { message: 'Loja não encontrada' })
+  assert.deepEqual(await acoes.reatribuirLojaMotaAction(faturadaDeB, a.cdId!, 'x'), { ok: false, erro: 'Loja não encontrada' })
 
   assert.equal(await lojaDaMoto(db, comReservaDeB), b.lojaId)
   assert.equal(await lojaDaMoto(db, faturadaDeB), b.lojaId)
