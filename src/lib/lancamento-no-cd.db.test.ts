@@ -28,6 +28,8 @@ let despesas: typeof import('@/app/(dashboard)/despesas/actions')
 let contasPagar: typeof import('@/app/(dashboard)/contas-pagar/actions')
 let garantias: typeof import('@/app/(dashboard)/garantias/actions')
 let veiculoGarantia: typeof import('@/app/(dashboard)/garantias/buscar-veiculo-action')
+let pecas: typeof import('@/app/(dashboard)/pecas/actions')
+let orcamentoPecas: typeof import('@/app/(dashboard)/pecas/orcamento-actions')
 let usuario: Record<string, unknown> = {}
 let grupoAtivoNoCookie: string | null = null
 const subidosAoStorage: string[] = []
@@ -55,6 +57,8 @@ before(async () => {
   contasPagar = await import('@/app/(dashboard)/contas-pagar/actions')
   garantias = await import('@/app/(dashboard)/garantias/actions')
   veiculoGarantia = await import('@/app/(dashboard)/garantias/buscar-veiculo-action')
+  pecas = await import('@/app/(dashboard)/pecas/actions')
+  orcamentoPecas = await import('@/app/(dashboard)/pecas/orcamento-actions')
 })
 after(async () => {
   for (const m of mocks) m.restore()
@@ -88,6 +92,9 @@ const lojasGravadas = async (tabela: string, coluna: string, marca: string): Pro
 // A despesa muda de categoria quando a edição vale; a categoria separa a linha editada da que já existia.
 const lojasDeDespesas = async (marca: string, categoria?: string): Promise<(string | null)[]> =>
   (await execRows(sql`select loja_id from despesas where descricao = ${marca} ${categoria ? sql`and categoria = ${categoria}` : sql``}`)).map(r => r.loja_id)
+
+// Peça do catálogo da Conta; o estoque não barra a venda e o catálogo por loja está desligado, então ela serve a qualquer loja da Conta.
+const semearPeca = (c: ContaComCd) => idDoInsert(db, sql`insert into pecas_catalogo (nome, valor, conta_id) values (${`Peça ${novaMarca()}`}, 50, ${c.contaId}) returning id`)
 
 const linhaDe = async (tabela: string, id: string) => (await execRows(sql`select * from ${sql.raw(tabela)} where id = ${id}`))[0]
 
@@ -202,6 +209,20 @@ const LANCAMENTOS: Lancamento[] = [
     comOCd: ['aux_adm com o CD como loja'],
     chamar: (lojaId, marca, c) => veiculoGarantia.cadastrarVeiculoGarantiaAction({ chassi: marca, modeloId: c.modeloId, cor: 'PRETA', lojaId, notaFiscalEntrada: '9001' }),
     gravados: marca => lojasGravadas('motos', 'chassi', marca),
+  },
+  {
+    rotulo: 'orçamento de peças',
+    comOCd: ['aux_adm com o CD como loja', 'vendedor com o CD como loja'],
+    chamar: async (lojaId, marca, c) => orcamentoPecas.gravarOrcamentoPecasAction({ lojaId, cliente: marca, itens: [{ pecaId: await semearPeca(c), quantidade: 1 }] }),
+    gravados: marca => lojasGravadas('orcamentos_pecas', 'cliente_nome', marca),
+  },
+  {
+    rotulo: 'venda de peças',
+    comOCd: ['aux_adm com o CD como loja', 'vendedor com o CD como loja'],
+    chamar: async (lojaId, marca, c) => pecas.registrarVendaPecaAction({
+      lojaId, clienteNome: marca, clienteDocumento: '52998224725', itens: [{ pecaId: await semearPeca(c), quantidade: 1 }], pagamentos: [{ tipo: 'dinheiro', valor: 100 }],
+    }),
+    gravados: marca => lojasGravadas('vendas_pecas', 'cliente_nome', marca),
   },
   {
     rotulo: 'conta a pagar',

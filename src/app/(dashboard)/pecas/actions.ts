@@ -1,6 +1,6 @@
 'use server'
 import { getUsuarioLogado } from '@/lib/auth'
-import { podeAgirNaLoja } from '@/lib/acesso-registro'
+import { exigirLojaQueLanca, podeAgirNaLoja } from '@/lib/acesso-registro'
 import { db } from '@/lib/db'
 import { pecasCatalogo, pecasEstoqueLoja, vendasPecas, vendasPecasItens, lojas, usuarios, aprovacoesVenda } from '@/lib/db/schema'
 import { eq, and, gte, lte, desc, inArray, sql } from 'drizzle-orm'
@@ -233,6 +233,7 @@ async function registrarVendaPeca(input: PedidoVendaPeca) {
   if (!lojaIdsGrupo.includes(input.lojaId)) throw new RecusaUsuario('Sem permissão para esta loja')
   // Como na tela: quem não é admin vende peça só pela própria loja.
   if (!(await podeAgirNaLoja(usuario, input.lojaId))) throw new RecusaUsuario('Sem permissão para esta loja')
+  await exigirLojaQueLanca(input.lojaId)
   const responsavelId = await responsavelDaVendaPeca(usuario, input.lojaId, input.vendedorId)
 
   // Venda para empresa: sem CNPJ o recibo não identifica o tomador, e é justamente
