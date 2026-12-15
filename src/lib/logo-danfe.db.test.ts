@@ -71,7 +71,7 @@ async function cenario(tx: Tx) {
 const adminGeral = (c: { socioA: { id: string } }) => ({ id: c.socioA.id, papel: 'admin_geral', contaId: null, lojaId: null })
 
 /** NG e Storage de mentira: anotam o que receberam. */
-function dependencias(tx: Tx, opcoes: { storageFalha?: boolean; ngFalha?: boolean; configFalha?: boolean; dadosFalha?: boolean; cnpjNaNg?: string } = {}) {
+function dependencias(tx: Tx, opcoes: { storageFalha?: boolean; storageFalhaNaSegunda?: boolean; ngFalha?: boolean; configFalha?: boolean; dadosFalha?: boolean; cnpjNaNg?: string } = {}) {
   const ng: string[] = []
   const storage: string[] = []
   const consultas: string[] = []
@@ -94,7 +94,7 @@ function dependencias(tx: Tx, opcoes: { storageFalha?: boolean; ngFalha?: boolea
       },
       // Anota a pasta do bucket que recebeu a cópia: o id do CNPJ e, na dupla gravação, o do grupo.
       salvarCopia: async (pasta: string) => {
-        if (opcoes.storageFalha) throw new Error('storage fora')
+        if (opcoes.storageFalha || (opcoes.storageFalhaNaSegunda && storage.length > 0)) throw new Error('storage fora')
         storage.push(pasta)
       },
     },
@@ -518,6 +518,21 @@ test('admin_rede na persona do grupo liberado envia a logo dele e não a de outr
     assert.equal((await enviarLogoDanfe(persona, c.grupoA, undefined, png, '', d.deps, tx)).ok, true)
     assert.deepEqual(d.ng, ['empresa-a'])
     assert.equal((await registroDoGrupo(tx, c.grupoA)).logo_enviada_por, persona.id)
+    throw new Desfazer()
+  }), Desfazer)
+})
+
+test('grupo de 1 CNPJ: se só a cópia por grupo falha, avisa que a logo já vale e o registro não é marcado', async () => {
+  await assert.rejects(db.transaction(async tx => {
+    const c = await cenario(tx)
+    const cnpjA = await cnpjIdDoGrupo(tx, c.grupoA)
+    const d = dependencias(tx, { storageFalhaNaSegunda: true })
+    assert.deepEqual(await enviarLogoDanfe(c.socioA, c.grupoA, undefined, png, '', d.deps, tx), {
+      ok: false,
+      erro: 'A logo já vale nas próximas notas, mas a cópia do MOVA não foi salva. Envie de novo para ela aparecer aqui.',
+    })
+    assert.deepEqual(d.storage, [cnpjA], 'a cópia do CNPJ ficou; a do grupo não')
+    assert.equal((await registroDoGrupo(tx, c.grupoA)).logo_enviada_em, null)
     throw new Desfazer()
   }), Desfazer)
 })

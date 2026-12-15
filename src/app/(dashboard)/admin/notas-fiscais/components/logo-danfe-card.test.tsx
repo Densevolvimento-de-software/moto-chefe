@@ -1,5 +1,5 @@
 // Card da logo do DANFE de Notas fiscais (#628, PR21): uma linha por CNPJ, e o diálogo da linha escolhida manda o grupo e o CNPJ
-// dela na prévia e no envio (sem o CNPJ, a logo do 2º CNPJ do grupo cairia no 1º). A prévia, o envio e o aviso são a fronteira de fora.
+// dela na prévia e no envio (o servidor recusa o grupo de 2 CNPJs sem o CNPJ da logo). A prévia, o envio e o aviso são a fronteira de fora.
 import test, { after, afterEach, mock } from 'node:test'
 import assert from 'node:assert/strict'
 import { montarDom } from '@/test/montar-dom'

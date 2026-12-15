@@ -337,7 +337,7 @@ test('TE2: moto de outra Conta, arquivada ou que não está disponível não con
 
 const uma = (res: Awaited<ReturnType<typeof tela.linhasPorCnpj>>, cnpjGrupoId: string) => res.flatMap(g => g.cnpjs).find(c => c.cnpjGrupoId === cnpjGrupoId)!
 
-test('L1C: grupo com 1 CNPJ: o painel recebe o A1, a regra, o site, a logo e o ambiente que os cartões de hoje mostram, sem o id da empresa na NG', async () => {
+test('L1C: grupo com 1 CNPJ: a linha traz o titular e a UF do A1, os valores da regra, o site, quem enviou a logo e o ambiente, sem o id da empresa na NG', async () => {
   await emTransacaoDesfeita(async tx => {
     const contaId = await semearContaVazia(tx, { ...SEMENTE, nome: 'L1C' })
     const g = await grupoDeUmCnpj(tx, contaId, 'L1C')
