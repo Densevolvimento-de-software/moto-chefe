@@ -106,9 +106,9 @@ test('?cnpj= sem nota no período diz qual CNPJ não recebeu nada, e o CNPJ inat
   assert.equal(propsDe<Filtros>(html, 'filtros').cnpjs?.find(c => c.id === s.cnpjAId)?.ativo, false)
 })
 
-// Com 2 ou mais CNPJs e nenhuma nota a lista é um cartão só com a frase, nas duas larguras: a tabela de 7 colunas, mesmo vazia, passa da
-// largura do celular e corta a frase. Com 1 CNPJ a tela segue a de hoje (cabeçalho da tabela e a frase).
-test('2 CNPJs sem nota no período: um cartão só com a frase, sem tabela nem cartões de nota; com o filtro por CNPJ a frase cita o CNPJ', async () => {
+// Com 2 ou mais CNPJs e nenhuma nota, a lista é só a frase (sem tabela nem cartões de nota). Com 1 CNPJ a tela segue a de hoje: a tabela, com o
+// cabeçalho e a frase.
+test('2 CNPJs sem nota no período: só a frase, sem tabela nem cartões de nota; com o filtro por CNPJ a frase cita o CNPJ', async () => {
   const s = await pagina.doisCnpjs(nome())
   for (const [params, frase] of [[{}, 'Nenhuma nota recebida no período'], [{ cnpj: s.cnpjBId }, 'Nenhuma nota recebida por EMPRESA B no período']] as const) {
     const html = await abrir(s, params)
