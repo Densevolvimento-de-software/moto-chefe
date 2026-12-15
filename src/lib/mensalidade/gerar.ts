@@ -57,7 +57,7 @@ async function lojasCobraveis(): Promise<LojaCobravel[]> {
  */
 export async function gerarCobrancas(agora: Date = new Date()): Promise<ResultadoGrupo[]> {
   const hoje = hojeBrt(agora)
-  // Antes de escolher quem paga: liga as fichas que ficaram sem loja; as que seguem sem ela não são cobradas, e o resultado diz quais.
+  // Antes de escolher quem paga: liga as fichas sem loja; as que seguem sem ela ou em loja desativada não cobram, e o resultado diz quais.
   const resultados: ResultadoGrupo[] = await fichasSemLojaDoCron()
 
   for (const l of await lojasCobraveis()) {

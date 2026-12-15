@@ -111,7 +111,7 @@ test('grupo de duas lojas, com a ficha ligada a uma: o 1º acesso grava a data e
 })
 
 // Ficha vinculada a um grupo que ainda não tem nenhuma loja (o admin_geral a vincula antes de a loja existir): fica sem loja
-// e nada a liga depois. A loja nasce quando o teste mandar (`criarLoja`).
+// até o 1º acesso ou o cron ligá-la à loja única que nascer. A loja nasce quando o teste mandar (`criarLoja`).
 async function grupoSemLojaComFicha(nome: string) {
   const contaId = await semearContaVazia(db, { prefixo: P, nome })
   const grupoId = await semearGrupoSemLoja(db, contaId, { prefixo: P, nome, cnpj: cnpjDeTeste() })
@@ -127,7 +127,7 @@ test('ficha vinculada a um grupo sem loja, que ganha a loja depois: o 1º acesso
   assert.deepEqual((await adesoesDo(g.grupoId)).map(({ id, valor, vencimento, status }) => ({ id, valor, vencimento, status })),
     [{ id: adesaoId, valor: '399.00', vencimento: '2026-11-09', status: 'aberta' }])
   assert.deepEqual(await lojaDasAdesoes(g.grupoId), [lojaId])
-  // A cobrança conta do 1º acesso, como hoje: sem data de ligação.
+  // Sem data de ligação: a cobrança conta do 1º acesso.
   assert.deepEqual(await fichaDa(g.fichaId), { loja_id: lojaId, ligada: false })
 })
 

@@ -10,8 +10,9 @@
 // Cobrança por loja (#704, PR2): só a loja com ficha ligada, ativa e de grupo ativo e não isento cobra; o valor vem da ficha
 // (a configuração só vale para a isenção); a 1ª cobrança de uma loja ligada depois do 1º acesso conta da ligação; o rótulo
 // do resultado, o título do Mercado Pago e os e-mails citam a loja. Aviso do dia do vencimento: ficha pela loja e grupo ativo.
-// Ficha vinculada a um grupo antes de ele ter loja (#704): o cron a liga à loja única do grupo e cobra como antes do PR2; a que
-// segue sem loja (grupo com duas pagantes) aparece como erro no resultado, só se o grupo é ativo, não isento, com 1º acesso e valor.
+// Ficha vinculada a um grupo antes de ele ter loja (#704): o cron a liga à loja única do grupo, se ela está ativa e o grupo não
+// cobrou de outra loja, e cobra como em qualquer grupo de uma loja; a que segue sem loja, ou presa a loja desativada sem que outra
+// loja do grupo cobre, aparece como erro no resultado (só em grupo ativo, não isento, com 1º acesso e com o que cobrar).
 // Todos os testes que rodam o cron (global) ficam neste arquivo, para dois crons não rodarem ao mesmo
 // tempo. Isso não isola dos outros arquivos: o cron daqui pega qualquer grupo com 1º acesso e adesão
 // pendente. Os outros arquivos montam a adesão sem o 1º acesso (adesao-link, admin) ou, quando
@@ -282,7 +283,7 @@ const lojaDe = (g: Base) => nomeDeTeste(P, g.nome, 'Loja')
 const idsDe = async (grupoId: string) => (await linhas(sql`select id from mensalidades where grupo_id = ${grupoId}`)).map(l => l.id as string)
 const lojasDasCobrancasDo = async (grupoId: string) => (await linhas(sql`select distinct loja_id from mensalidades where grupo_id = ${grupoId}`)).map(l => l.loja_id as string)
 
-test('grupo de uma loja: a cobrança sai igual à de hoje, e o rótulo do resultado, o título do Mercado Pago e o e-mail citam a loja', async () => {
+test('grupo de uma loja: 1ª mensalidade com a taxa, 30 dias após o 1º acesso, e o rótulo do resultado, o título do Mercado Pago e o e-mail citam a loja', async () => {
   const g = await grupoComAcesso('UmaLoja', 1)
   const r = await gerarCobrancas(CRON)
   assert.deepEqual(r.filter(x => x.grupo === rotuloDa(g)), [{ grupo: rotuloDa(g), criadas: 1, links: 1 }])
@@ -390,8 +391,8 @@ test('aviso do vencimento: a ficha é a da loja da cobrança; cobrança de outra
 })
 
 // ─── #704: ficha vinculada ao grupo antes de ele ter loja ─────────────────────
-// O admin_geral vincula a ficha a um grupo que ainda não tem loja; a loja nasce depois e nada liga a ficha a ela. Antes do PR2 o
-// grupo pagava (a cobrança saía pelo grupo); o cron liga a ficha à loja única e a cobrança sai igual.
+// O admin_geral vincula a ficha a um grupo que ainda não tem loja; a loja nasce depois (em /admin/lojas) e a ficha segue sem loja
+// até o cron (ou o 1º acesso) ligá-la à loja única do grupo; a cobrança sai como a de qualquer grupo de uma loja.
 type OpcoesFichaSemLoja = Parameters<typeof semearAdesao>[2] & { lojas?: number; acesso?: string | null }
 async function grupoComFichaSemLoja(nome: string, o: OpcoesFichaSemLoja = {}) {
   const { lojas = 1, acesso = ACESSO.toISOString(), ...ficha } = o
@@ -408,7 +409,7 @@ async function grupoComFichaSemLoja(nome: string, o: OpcoesFichaSemLoja = {}) {
 const fichaDa = async (id: string) => (await linhas(sql`select loja_id, loja_ligada_em is not null as ligada from adesoes_mova where id = ${id}`))[0]
 const linhasDoGrupo = (r: Awaited<ReturnType<typeof gerarCobrancas>>, nome: string) => r.filter(x => x.grupo === nomeDeTeste(P, nome))
 
-test('regime antigo: o cron liga a ficha à loja única e cria as mesmas cobranças que o código de antes do PR2 criava para o grupo', async () => {
+test('regime antigo: o cron liga a ficha à loja única e cria a 1ª mensalidade com a taxa, 30 dias após o 1º acesso, sem data de ligação', async () => {
   const g = await grupoComFichaSemLoja('LigaAntigo')
   const r = await gerarCobrancas(CRON)
   // Os números do teste "regime antigo sem mudança": 1ª mensalidade com a taxa, 30 dias após o 1º acesso.
@@ -417,7 +418,7 @@ test('regime antigo: o cron liga a ficha à loja única e cria as mesmas cobran�
   assert.deepEqual(r.filter(x => x.grupo === rotuloDa(g)), [{ grupo: rotuloDa(g), criadas: 1, links: 1 }])
   assert.deepEqual(await lojasDasCobrancasDo(g.grupoId), [g.lojaId])
   assert.deepEqual(emails.filter(e => e.para === g.email).map(e => e.assunto), ['Mensalidade do MOVA: R$ 898,00, vence em 09/12/2026'])
-  // Sem data de ligação: a cobrança conta do 1º acesso, como no grupo de antes.
+  // Sem data de ligação: a cobrança conta do 1º acesso.
   assert.deepEqual(await fichaDa(g.fichaId), { loja_id: g.lojaId, ligada: false })
   assert.deepEqual(linhasDoGrupo(r, g.nome), [], 'ficha que ganhou loja não vira erro')
 })
