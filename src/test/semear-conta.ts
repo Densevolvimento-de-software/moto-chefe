@@ -103,6 +103,14 @@ export async function recusado(tx: ExecutorComSavepoint, fn: (sp: Executor) => P
   })
 }
 
+// Como `recusado`, para o NOT NULL: ele não tem constraint com nome, então o Postgres aponta a tabela e a coluna.
+export async function recusadoPorNulo(tx: ExecutorComSavepoint, fn: (sp: Executor) => Promise<unknown>, esperado: { tabela: string; coluna: string }) {
+  await assert.rejects(tx.transaction(fn), (e: unknown) => {
+    const causa = (e as { cause?: { code?: string; table?: string; column?: string } }).cause
+    return causa?.code === '23502' && causa.table === esperado.tabela && causa.column === esperado.coluna
+  }, `${esperado.tabela}.${esperado.coluna}`)
+}
+
 export const semearContaVazia = (tx: Executor, { prefixo, nome }: { prefixo: string; nome: string }) =>
   idDoInsert(tx, sql`insert into contas (nome) values (${nomeDeTeste(prefixo, nome)}) returning id`)
 

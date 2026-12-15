@@ -37,9 +37,8 @@ test('estornada pelo status; sem líquido, sem raw e débito', () => {
   assert.deepEqual([l.estornada, l.liquido, l.bandeira, l.portador, l.rotulo, l.credito], [true, null, '', '', 'Déb', false])
 })
 
-test('cnpj da linha: o número e as lojas do CNPJ dela em grupo de 2 CNPJs; sem a lista (1 CNPJ), sem CNPJ na linha ou com CNPJ fora da lista, nada', () => {
+test('cnpj da linha: o número e as lojas do CNPJ dela em grupo de 2 CNPJs; sem a lista (1 CNPJ) ou com CNPJ fora da lista, nada', () => {
   assert.deepEqual(linhaNaTela({ ...BASE, cnpjGrupoId: 'c2' }, ALVOS, CNPJS).cnpj, { cnpj: '00.000.002/0001-00', lojas: 'Loja Bairro' })
   assert.equal(linhaNaTela({ ...BASE, cnpjGrupoId: 'c2' }, ALVOS, null).cnpj, null)
-  assert.equal(linhaNaTela({ ...BASE, cnpjGrupoId: null }, ALVOS, CNPJS).cnpj, null)
   assert.equal(linhaNaTela({ ...BASE, cnpjGrupoId: 'de-outro-grupo' }, ALVOS, CNPJS).cnpj, null)
 })

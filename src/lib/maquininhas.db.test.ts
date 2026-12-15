@@ -4,7 +4,7 @@
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
-import { cnpjDeTeste, cnpjIdDoGrupo, recusado, semearContaBase, semearDoisCnpjs, semearGrupo, semearSegundoCnpj, semearUsuario } from '@/test/semear-conta'
+import { cnpjDeTeste, cnpjIdDoGrupo, idDoInsert, nomeDeTeste, recusado, recusadoPorNulo, semearContaBase, semearContaVazia, semearDoisCnpjs, semearGrupo, semearUsuario, type Executor } from '@/test/semear-conta'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -148,15 +148,45 @@ test('linha de cartão gravada sem CNPJ, num grupo de 1 CNPJ, recebe o CNPJ do g
   })
 })
 
-test('num grupo de 2 CNPJs, linha gravada sem CNPJ fica sem CNPJ (#633)', async () => {
+// O gatilho só preenche o CNPJ com 1 CNPJ no grupo; com 2 ou com nenhum o NOT NULL (0247) recusa, e o banco não escolhe.
+test('maquininha e linha de cartão sem CNPJ são recusadas pelo banco, num grupo de 2 CNPJs e num grupo sem CNPJ (#633)', async () => {
   await emTransacaoDesfeita(async tx => {
-    const a = await semearConta(tx, 'A', '11111111000191', null)
-    await semearSegundoCnpj(tx, a.grupoId)
-    const [m] = await linhas(tx, sql`insert into maquininhas (grupo_id, nome, operadora) values (${a.grupoId}, 'Maq', 'stone') returning cnpj_grupo_id`)
-    const [c] = await linhas(tx, sql`insert into conciliacoes_cartao (grupo_id, operadora, data_transacao, valor_bruto)
-      values (${a.grupoId}, 'stone', '2026-10-01', 10) returning cnpj_grupo_id`)
-    assert.equal(m.cnpj_grupo_id, null)
-    assert.equal(c.cnpj_grupo_id, null)
+    const dois = await semearDoisCnpjs(tx, { prefixo: 'MQ633', nome: 'Sem CNPJ, dois' })
+    const contaId = await semearContaVazia(tx, { prefixo: 'MQ633', nome: 'Sem CNPJ, nenhum' })
+    const nenhum = await idDoInsert(tx, sql`insert into grupos (nome, cnpj, conta_id) values (${nomeDeTeste('MQ633', 'Sem CNPJ, nenhum')}, null, ${contaId}) returning id`)
+    for (const grupoId of [dois.grupoId, nenhum]) {
+      await recusadoPorNulo(tx, sp => sp.execute(sql`insert into maquininhas (grupo_id, nome, operadora) values (${grupoId}, 'Maq', 'stone')`),
+        { tabela: 'maquininhas', coluna: 'cnpj_grupo_id' })
+      await recusadoPorNulo(tx, sp => sp.execute(sql`insert into conciliacoes_cartao (grupo_id, operadora, data_transacao, valor_bruto)
+        values (${grupoId}, 'stone', '2026-10-01', 10)`), { tabela: 'conciliacoes_cartao', coluna: 'cnpj_grupo_id' })
+    }
+  })
+})
+
+// Depois da 0247 a única trava é a do CNPJ (índices da 0246): o mesmo valor em outro CNPJ do grupo entra.
+test('a operadora da maquininha é única por CNPJ: repetir no mesmo CNPJ é recusado, em outro CNPJ do grupo entra (#633)', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const g = await semearDoisCnpjs(tx, { prefixo: 'MQ633', nome: 'Operadora por CNPJ' })
+    const gravar = (sp: Executor, cnpjId: string) => sp.execute(sql`insert into maquininhas (grupo_id, cnpj_grupo_id, nome, operadora)
+      values (${g.grupoId}, ${cnpjId}, 'Maq', 'stone')`)
+    await gravar(tx, g.cnpjAId)
+    await recusado(tx, sp => gravar(sp, g.cnpjAId), { codigo: '23505', constraint: 'maquininhas_cnpj_grupo_operadora_key' })
+    await gravar(tx, g.cnpjBId)
+    assert.deepEqual(await linhas(tx, sql`select cnpj_grupo_id from maquininhas where grupo_id = ${g.grupoId} order by cnpj_grupo_id`),
+      [g.cnpjAId, g.cnpjBId].sort().map(cnpj_grupo_id => ({ cnpj_grupo_id })))
+  })
+})
+
+test('o NSU da linha de cartão é único por CNPJ: repetir no mesmo CNPJ é recusado, em outro CNPJ do grupo entra (#633)', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const g = await semearDoisCnpjs(tx, { prefixo: 'MQ633', nome: 'NSU por CNPJ' })
+    const gravar = (sp: Executor, cnpjId: string) => sp.execute(sql`insert into conciliacoes_cartao (grupo_id, cnpj_grupo_id, operadora, data_transacao, nsu, valor_bruto)
+      values (${g.grupoId}, ${cnpjId}, 'stone', '2026-10-01', 'NSU-1', 10)`)
+    await gravar(tx, g.cnpjAId)
+    await recusado(tx, sp => gravar(sp, g.cnpjAId), { codigo: '23505', constraint: 'idx_conciliacoes_cartao_cnpj_nsu' })
+    await gravar(tx, g.cnpjBId)
+    assert.deepEqual(await linhas(tx, sql`select cnpj_grupo_id from conciliacoes_cartao where grupo_id = ${g.grupoId} order by cnpj_grupo_id`),
+      [g.cnpjAId, g.cnpjBId].sort().map(cnpj_grupo_id => ({ cnpj_grupo_id })))
   })
 })
 
