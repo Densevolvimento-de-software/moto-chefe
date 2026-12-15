@@ -80,8 +80,7 @@ test('janela fechada: na hora de liberar os botões voltam sozinhos, sem recarre
   assert.deepEqual(t.botoes().map(b => [b.textContent, b.disabled]), [['Atualizar leitura da SEFAZ', false], ['Reler os últimos 90 dias', false]])
 })
 
-// A janela é do servidor: props novas com a janela fechada (outra pessoa leu o CNPJ) travam o botão que estava liberado. O botão
-// desabilitado é conveniência (quem barra é o servidor), mas deixá-lo liberado manda um clique que só volta "Ainda dentro da janela".
+// A janela é do servidor: props novas com a janela fechada (outra pessoa leu o CNPJ) travam os botões que estavam liberados.
 test('props novas com a janela fechada pelo servidor (outra pessoa leu o CNPJ) travam os botões', async () => {
   const t = await montar({ proximaConsultaEmIso: null, liberadoNoServidor: true })
   assert.deepEqual(t.botoes().map(b => b.disabled), [false, false])
@@ -103,7 +102,7 @@ test('o relógio liberou a janela e chega uma janela nova fechada: os botões tr
   assert.deepEqual(t.botoes().map(b => b.disabled), [false, false], 'liberou de novo, na hora nova')
 })
 
-// Hidratação: o 1º render tem de ser o do HTML do servidor. Com o relógio do navegador já depois da hora, o botão só libera na checagem seguinte.
+// O 1º render usa só o que o servidor mandou, mesmo com o relógio do navegador já depois da hora: o botão só libera na checagem seguinte (15 s).
 test('o 1º render segue o servidor mesmo com o relógio do navegador depois da hora; o relógio libera na checagem seguinte', async () => {
   mock.timers.enable({ apis: ['setInterval', 'Date'], now: Date.parse('2026-12-15T15:00:00.000Z') })
   const t = await montar({ proximaConsultaEmIso: '2026-12-15T14:31:00.000Z', liberadoNoServidor: false })
