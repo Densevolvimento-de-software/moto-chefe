@@ -73,6 +73,8 @@ const CNPJ_NA_TELA = {
 const LOJA_NA_TELA = { nome: 'Loja Verde Mar Centro', cidade: 'Pouso Verde', endereco: 'Rua Nova, 10', cep: '37550000' }
 const IDS_DO_NOVO_GRUPO = ['grupo-nome', 'grupo-sigla', ...Object.keys(CNPJ_NA_TELA).map(c => `grupo-cnpj-${c}`), ...Object.keys(LOJA_NA_TELA).map(c => `grupo-loja-${c}`)]
 const valoresDe = (ids: string[]) => ids.map(id => (document.getElementById(id) as HTMLInputElement).value)
+// Os campos do Bling não têm id: o campo é o irmão do rótulo.
+const blingDe = (rotulo: string) => [...document.querySelectorAll('label')].find(l => l.textContent === rotulo)!.nextElementSibling as HTMLInputElement
 
 async function preencherNovoGrupo(t: { preencher: (id: string, valor: string) => Promise<unknown> }) {
   await t.preencher('grupo-nome', 'Verde Mar')
@@ -575,6 +577,72 @@ test('depois de salvar, quando a lista chega com os dados novos, reabrir mostra 
   assert.deepEqual(enviadoNoEditar(), [])
 })
 
+// D2: Cancelar descarta tudo. Nome, sigla, "Grupo ativo" e Bling também: o diálogo segue montado entre aberturas, e quem desmarcou
+// "Grupo ativo", cancelou e reabriu para corrigir uma razão social desativava o grupo no Salvar.
+const GRUPO_COM_BLING = { ...GRUPO, sigla: 'GEX', blingClientId: 'bling-id', blingClientSecret: 'bling-segredo' }
+const SALVO_DO_GRUPO = { nome: 'Grupo Exemplo', sigla: 'GEX', ativo: true, blingClientId: 'bling-id', blingClientSecret: 'bling-segredo' }
+const doGrupoNaTela = () => ({
+  nome: (document.getElementById('grupo-nome') as HTMLInputElement).value,
+  sigla: (document.getElementById('grupo-sigla') as HTMLInputElement).value,
+  ativo: (document.getElementById('ativo') as HTMLInputElement).checked,
+  blingClientId: blingDe('Bling: Client ID').value,
+  blingClientSecret: blingDe('Bling: Client Secret').value,
+})
+const doGrupoEnviado = () => {
+  const { nome, sigla, ativo, blingClientId, blingClientSecret } = api.editar.mock.calls.at(-1)!.arguments[1]
+  return { nome, sigla, ativo, blingClientId, blingClientSecret }
+}
+async function digitarNoGrupo(t: Tela, v: { nome: string; sigla: string; blingClientId: string; blingClientSecret: string }) {
+  await t.preencher('grupo-nome', v.nome)
+  await t.preencher('grupo-sigla', v.sigla)
+  await digitar(blingDe('Bling: Client ID'), v.blingClientId)
+  await digitar(blingDe('Bling: Client Secret'), v.blingClientSecret)
+  await t.act(async () => { clicar(document.getElementById('ativo')) })
+}
+
+test('Cancelar e Esc descartam o nome, a sigla, "Grupo ativo" e o Bling digitados no Editar; reabrir mostra o que está salvo, e o Salvar manda o salvo', async () => {
+  const t = await montar({ modo: 'editar', inicial: GRUPO_COM_BLING })
+  for (const sair of [() => t.clique('Cancelar'), () => t.act(async () => { apertarEscape() })]) {
+    await digitarNoGrupo(t, { nome: 'Abandonado', sigla: 'ZZ', blingClientId: 'id-abandonado', blingClientSecret: 'segredo-abandonado' })
+    assert.equal((document.getElementById('ativo') as HTMLInputElement).checked, false, 'o teste desmarcou o Grupo ativo')
+    await sair()
+    await t.redesenhar({ modo: 'editar', inicial: GRUPO_COM_BLING, open: false, onOpenChange: t.onOpenChange })
+    await t.redesenhar({ modo: 'editar', inicial: GRUPO_COM_BLING, open: true, onOpenChange: t.onOpenChange })
+    assert.deepEqual(doGrupoNaTela(), SALVO_DO_GRUPO)
+    api.editar.mock.resetCalls()
+    await t.clique('Salvar')
+    assert.deepEqual(doGrupoEnviado(), SALVO_DO_GRUPO)
+  }
+})
+
+// O diálogo segue montado até a lista recarregar: sem acompanhar o que ficou salvo, reabrir mostraria o antigo (ou o digitado, que o
+// servidor ajusta: nome e Bling aparados, sigla em maiúsculas).
+test('depois de salvar, quando a lista chega com o que o servidor gravou, reabrir mostra o gravado e o Salvar manda isso', async () => {
+  const t = await montar({ modo: 'editar', inicial: GRUPO_COM_BLING })
+  await digitarNoGrupo(t, { nome: '  Grupo Renomeado ', sigla: 'vm', blingClientId: ' novo-id ', blingClientSecret: ' novo-segredo ' })
+  await t.clique('Salvar')
+  const gravado = { nome: 'Grupo Renomeado', sigla: 'VM', ativo: false, blingClientId: 'novo-id', blingClientSecret: 'novo-segredo' }
+  const recarregada = { ...GRUPO_COM_BLING, ...gravado }
+  await t.redesenhar({ modo: 'editar', inicial: recarregada, open: false, onOpenChange: t.onOpenChange })
+  await t.redesenhar({ modo: 'editar', inicial: recarregada, open: true, onOpenChange: t.onOpenChange })
+  assert.deepEqual(doGrupoNaTela(), gravado)
+  api.editar.mock.resetCalls()
+  await t.clique('Salvar')
+  assert.deepEqual(doGrupoEnviado(), gravado)
+})
+
+// Guarda (decisão do Maestro no PR5a): só o Editar descarta; o Novo Grupo mantém o digitado depois de Cancelar.
+test('Novo Grupo: Cancelar e reabrir mantém o nome, a sigla e o "Grupo ativo" digitados', async () => {
+  const t = await montar({ modo: 'criar', contas: [] })
+  await t.preencher('grupo-nome', 'Rascunho')
+  await t.preencher('grupo-sigla', 'RS')
+  await t.act(async () => { clicar(document.getElementById('ativo')) })
+  await t.clique('Cancelar')
+  await t.redesenhar({ modo: 'criar', contas: [], open: false, onOpenChange: t.onOpenChange })
+  await t.redesenhar({ modo: 'criar', contas: [], open: true, onOpenChange: t.onOpenChange })
+  assert.deepEqual([doGrupoNaTela().nome, doGrupoNaTela().sigla, doGrupoNaTela().ativo], ['Rascunho', 'RS', false])
+})
+
 test('recusa do servidor ao salvar: a frase fica à vista, o diálogo continua aberto, o que foi digitado fica nos cartões e o Salvar de novo manda o mesmo', async () => {
   api.editar.mock.mockImplementation(async () => ({ ok: false, erro: 'CNPJ não encontrado neste grupo.' }))
   const t = await montar({ modo: 'editar', inicial: COM_CNPJS })
@@ -766,8 +834,6 @@ test('depois de criar, reabrir o Novo Grupo mostra o formulário vazio, com Cont
   await preencherNovoGrupo(t)
   await t.preencher('grupo-sigla', 'VMAR')
   await t.preencher('grupo-mcpai', 'https://api.mcp.ai/ficticia')
-  // Os campos do Bling não têm id: o campo é o irmão do rótulo.
-  const blingDe = (rotulo: string) => [...document.querySelectorAll('label')].find(l => l.textContent === rotulo)!.nextElementSibling as HTMLInputElement
   await digitar(blingDe('Bling: Client ID'), 'id-do-bling')
   await digitar(blingDe('Bling: Client Secret'), 'segredo-do-bling')
   await escolher(document.getElementById('grupo-conta') as HTMLSelectElement, 'c-1')

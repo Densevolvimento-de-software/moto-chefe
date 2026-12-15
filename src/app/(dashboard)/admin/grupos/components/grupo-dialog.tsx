@@ -62,17 +62,20 @@ export function GrupoDialog({ modo, inicial, contas = [], open, onOpenChange }: 
   const router = useRouter()
   const [loading, setLoading] = useState(false)
 
-  const [nome, setNome] = useState(inicial?.nome ?? '')
+  // O que o grupo tem salvo (vazio no Novo Grupo). O Editar volta a isto ao fechar sem salvar, e depois do Salvar acompanha a lista recarregada.
+  const salvosDoGrupo = { nome: inicial?.nome ?? '', sigla: inicial?.sigla ?? '', ativo: inicial?.ativo ?? true, blingClientId: inicial?.blingClientId ?? '', blingClientSecret: inicial?.blingClientSecret ?? '' }
+  const [nome, setNome] = useState(salvosDoGrupo.nome)
   // Vazio = Conta nova com o nome do grupo (padrão).
   const [contaId, setContaId] = useState('')
   const contaEscolhida = contas.find(c => c.id === contaId)
-  const [sigla, setSigla] = useState(inicial?.sigla ?? '')
+  const [sigla, setSigla] = useState(salvosDoGrupo.sigla)
   // Só no Novo Grupo: o CNPJ da empresa e a 1ª loja, nos campos de admin/components. O grupo não guarda CNPJ (#632).
   const [cnpjNovo, setCnpjNovo] = useState(CNPJ_EM_BRANCO)
   const [loja, setLoja] = useState(LOJA_EM_BRANCO)
-  const [ativo, setAtivo] = useState(inicial?.ativo ?? true)
-  const [blingClientId, setBlingClientId] = useState(inicial?.blingClientId ?? '')
-  const [blingClientSecret, setBlingClientSecret] = useState(inicial?.blingClientSecret ?? '')
+  const [ativo, setAtivo] = useState(salvosDoGrupo.ativo)
+  const [blingClientId, setBlingClientId] = useState(salvosDoGrupo.blingClientId)
+  const [blingClientSecret, setBlingClientSecret] = useState(salvosDoGrupo.blingClientSecret)
+  const reporDoGrupo = () => { setNome(salvosDoGrupo.nome); setSigla(salvosDoGrupo.sigla); setAtivo(salvosDoGrupo.ativo); setBlingClientId(salvosDoGrupo.blingClientId); setBlingClientSecret(salvosDoGrupo.blingClientSecret) }
   // Começa sempre vazio, mesmo na edição: o valor salvo não chega aqui. Vazio
   // significa "mantém o que está lá".
   const [mcpaiEndpointUrl, setMcpaiEndpointUrl] = useState('')
@@ -108,13 +111,15 @@ export function GrupoDialog({ modo, inicial, contas = [], open, onOpenChange }: 
   // Como o mcp.ai: começa vazio, vazio mantém, remover apaga ao salvar.
   const [mpToken, setMpToken] = useState('')
   const [mpRemover, setMpRemover] = useState(false)
-  // O que está digitado em cada CNPJ do grupo (Editar). Também acompanha a lista recarregada depois do Salvar, pelo mesmo motivo dos ids do PIX.
+  // O que está digitado em cada CNPJ do grupo (Editar). Esse e os campos do grupo acompanham a lista recarregada depois do Salvar, pelo
+  // mesmo motivo dos ids do PIX (e porque o servidor ajusta o que recebe: nome e Bling aparados, sigla em maiúsculas).
   const salvosDosCnpjs = digitadosDosSalvos(inicial?.cnpjs ?? [])
-  const salvosEmTexto = JSON.stringify(salvosDosCnpjs)
+  const salvosEmTexto = JSON.stringify([salvosDoGrupo, salvosDosCnpjs])
   const [salvosVistos, setSalvosVistos] = useState(salvosEmTexto)
   const [digitadosDosCnpjs, setDigitadosDosCnpjs] = useState(salvosDosCnpjs)
   if (salvosVistos !== salvosEmTexto) {
     setSalvosVistos(salvosEmTexto)
+    reporDoGrupo()
     setDigitadosDosCnpjs(salvosDosCnpjs)
   }
   // Recusa do servidor: fica à vista no rodapé e o diálogo não fecha.
@@ -129,6 +134,8 @@ export function GrupoDialog({ modo, inicial, contas = [], open, onOpenChange }: 
     if (!aberto) {
       setMcpaiEndpointUrl(''); setMcpaiRemover(false); setLinhasPix(idsPixSalvos); setRotulos(null); setErroRotulos(null)
       setMpToken(''); setMpRemover(false); setDigitadosDosCnpjs(salvosDosCnpjs)
+      // Cancelar descarta tudo no Editar (D2). O Novo Grupo mantém o digitado: só é limpo depois de criar.
+      if (modo === 'editar') reporDoGrupo()
       setErro(null)
     }
     onOpenChange?.(aberto)
@@ -169,8 +176,7 @@ export function GrupoDialog({ modo, inicial, contas = [], open, onOpenChange }: 
       mudarAberto(false)
       // O diálogo segue montado entre aberturas: depois de criar, reabrir mostra o formulário vazio (o que `mudarAberto` limpa não entra aqui).
       if (criando) {
-        setNome(''); setSigla(''); setContaId(''); setAtivo(true); setCnpjNovo(CNPJ_EM_BRANCO); setLoja(LOJA_EM_BRANCO)
-        setBlingClientId(''); setBlingClientSecret(''); setIntegracoesAbertas(false)
+        reporDoGrupo(); setContaId(''); setCnpjNovo(CNPJ_EM_BRANCO); setLoja(LOJA_EM_BRANCO); setIntegracoesAbertas(false)
       }
       router.refresh()
     } catch {
