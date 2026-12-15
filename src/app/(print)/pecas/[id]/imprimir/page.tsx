@@ -4,6 +4,7 @@ import { vendasPecas, vendasPecasItens, lojas, usuarios, grupos } from '@/lib/db
 import { eq, asc } from 'drizzle-orm'
 import { getUsuarioLogado } from '@/lib/auth'
 import { cnpjDaLoja, listarLojaIdsDoGrupoAtivo } from '@/lib/grupo'
+import { usuarioPodeAcessar } from '@/lib/navegacao-servidor'
 import { nomeDoEmitente } from '@/lib/orcamento-pecas'
 import { podeVenderPeca } from '@/app/(dashboard)/pecas/papeis'
 import { formatarCpfCnpj } from '@/lib/documento'
@@ -24,8 +25,8 @@ type Pgto = { tipo: string; valor: number; parcelas?: number; autorizacao?: stri
 export default async function ReciboVendaPecaPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
   const usuario = await getUsuarioLogado()
-  // Rota de impressão sem gate é rota aberta: mesma permissão da tela de Peças.
-  if (!podeVenderPeca(usuario.papel)) redirect('/dashboard')
+  // Rota de impressão sem gate é rota aberta: mesma permissão da tela de Peças, a do papel e a do menu (CD e bloqueio por pessoa).
+  if (!podeVenderPeca(usuario.papel) || !usuarioPodeAcessar(usuario, '/pecas')) redirect('/dashboard')
 
   const [venda] = await db
     .select({

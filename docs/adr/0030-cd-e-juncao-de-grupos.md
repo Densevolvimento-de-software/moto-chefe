@@ -113,8 +113,8 @@ No código de hoje:
   Montagens, Usuários, Folha, Calendário, Ações e Lojas, cada uma ainda pelo papel. A lista só tira:
   nem a liberação por pessoa nem o papel extra abrem tela de fora dela. A regra olha `lojas.tipo`,
   que `getUsuarioLogado` traz como `lojaTipo` na mesma consulta do usuário, sem ler a chave
-  `grupo_varios_cnpjs`. O Novo lançamento do Caixa e as impressões do Relatório Fábrica e das
-  Garantias seguem a mesma regra.
+  `grupo_varios_cnpjs`. O Novo lançamento do Caixa e as impressões do Relatório Fábrica, das
+  Garantias e do recibo de venda de Peças seguem a mesma regra.
 - No #632, o `admin_geral` cria o CD na tela de Lojas, no grupo com a chave `grupo_varios_cnpjs`.
 - Falta: as listas de lojas com e sem o CD, e o Showroom e o selo, no #631. A junção está no #637.
 - Antes da junção, a contagem confere se o grupo do CD tem venda, reserva, caixa, despesa, OS,
