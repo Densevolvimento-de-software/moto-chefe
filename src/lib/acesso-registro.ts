@@ -3,7 +3,8 @@ import { db } from '@/lib/db'
 import { grupos, lojas } from '@/lib/db/schema'
 import { podeVerGrupo } from '@/lib/acesso-grupo'
 import { podeVendedorReservarForaDaLoja } from '@/lib/loja-galpao'
-import { ehLojaCd } from '@/lib/loja-cd'
+import { ehLojaCd, FRASE_CD_SO_MOTO } from '@/lib/loja-cd'
+import { RecusaUsuario } from '@/lib/resultado-action'
 
 type Executor = Pick<typeof db, 'select'>
 
@@ -90,6 +91,13 @@ export async function podeEditarVendaDaLoja(usuario: UsuarioDeAcesso, lojaId: st
 export async function lojaIdEhCd(lojaId: string, exec: Executor = db): Promise<boolean> {
   const [loja] = await exec.select({ tipo: lojas.tipo }).from(lojas).where(eq(lojas.id, lojaId)).limit(1)
   return ehLojaCd(loja?.tipo)
+}
+
+// Lançamento novo que grava em loja (caixa, OS, agenda, cupom, despesa, conta a pagar, garantia, peças) não grava no CD
+// (ADR-0030, #631), nem para quem o tem como loja no cadastro nem para o sócio que o escolhe. Quem chama já conferiu a Conta
+// e o acesso à loja: a frase do CD de outra Conta revelaria que o id existe.
+export async function exigirLojaQueLanca(lojaId: string, exec: Executor = db): Promise<void> {
+  if (await lojaIdEhCd(lojaId, exec)) throw new RecusaUsuario(FRASE_CD_SO_MOTO)
 }
 
 // Reservar, vender ou pedir venda de uma moto: como podeAgirNaLoja, mais a exceção
