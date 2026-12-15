@@ -288,7 +288,7 @@ export default async function RadarFiscalPage({
                 <span className="text-muted-foreground">Recebida por</span>
                 <div className="text-right"><QuemRecebeu {...quemRecebeu(n)} /></div>
               </div>
-              <NotaDownloads chave={n.chave} temXml={n.temXml} />
+              <NotaDownloads chave={n.chave} temXml={n.temXml} tamanho="toque" />
             </li>
           ))}
         </ul>
