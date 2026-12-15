@@ -78,6 +78,6 @@ test('adesão aberta da loja nova: vermelha, com o valor sem multa e a frase de 
   ])
 })
 
-test('sem loja atrasada nem outro grupo (quem não vê a faixa recebe tudo vazio), nada aparece', () => {
+test('sem loja atrasada nem outro grupo, a faixa não aparece', () => {
   assert.deepEqual(faixa({}), [])
 })
