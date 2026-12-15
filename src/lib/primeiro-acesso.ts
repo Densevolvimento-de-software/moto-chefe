@@ -2,6 +2,7 @@ import { and, eq, isNull } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { adesoesMova, grupos, lojas } from '@/lib/db/schema'
 import { criarAdesaoDaLoja } from '@/lib/mensalidade/adesao'
+import { ligarFichasSemLoja } from '@/lib/mensalidade/ficha-sem-loja'
 
 // Marca o 1º acesso do grupo que o usuário está usando (#207). É o grupo ativo, e não
 // o da loja, para contar também o sócio sem loja e quem troca de grupo no seletor.
@@ -29,7 +30,8 @@ export async function registrarSePrimeiroAcesso(
 
 /**
  * Grava a data do 1º acesso e, no regime novo, a cobrança da adesão de cada loja do grupo que tem ficha ligada (#803, #704),
- * na mesma transação. A falha de uma adesão (a unique por grupo, que fica até a 0257, barra a de uma loja quando outra loja do
+ * na mesma transação. Antes, liga à loja única do grupo a ficha que foi vinculada a ele sem loja (`ligarFichasSemLoja`). A falha
+ * de uma adesão (a unique por grupo, que fica até a 0257, barra a de uma loja quando outra loja do
  * grupo já tem a sua) não desfaz a data nem as outras: sem a data o grupo ficaria sem adesão e sem mensalidade, calado,
  * porque as duas partem dela. Com a data, a rede do cron (`recuperarAdesoes`, #804) acha a loja sem adesão, tenta de novo todo
  * dia e põe o erro no resultado. Falha fora da adesão (a gravação da data) sobe. Devolve o id da 1ª adesão criada, ou null,
@@ -45,6 +47,13 @@ export async function registrarPrimeiroAcesso(
       .where(and(eq(grupos.id, grupoId), isNull(grupos.primeiroAcessoEm)))
       .returning({ id: grupos.id })
     if (marcado.length === 0) return { adesaoId: null }
+
+    // Falhar aqui também não desfaz a data: o cron liga as fichas de todos os grupos e mostra o erro.
+    try {
+      await tx.transaction(sp => ligarFichasSemLoja(sp, grupoId))
+    } catch (e) {
+      console.error('[primeiro-acesso] ficha sem loja não ligada, fica para o cron:', e instanceof Error ? e.message : e)
+    }
 
     const comFicha = await tx.select({ id: lojas.id }).from(lojas)
       .innerJoin(adesoesMova, eq(adesoesMova.lojaId, lojas.id)).where(eq(lojas.grupoId, grupoId)).orderBy(lojas.nome)

@@ -4,10 +4,11 @@ import { mensalidades } from '@/lib/db/schema'
 import { hojeBrt } from '@/lib/data-venda'
 import { enviarEmail } from '@/lib/email'
 import { adesaoACobrar, basePrimeiraMensalidade, cobrancasDevidas, ehRegimeNovo, taxaDaPrimeiraMensalidade, valorBase } from './regras'
-import { lojaQuePaga, versaoAssinadaDaAdesao } from './regime'
+import { grupoQuePaga, lojaQuePaga, versaoAssinadaDaAdesao } from './regime'
 import { emailVencimento } from './mensagens'
 import { enviarCobranca, gerarLink } from './link'
 import { recuperarAdesoes } from './adesao'
+import { fichasSemLojaDoCron } from './ficha-sem-loja'
 
 type LojaCobravel = {
   loja_id: string
@@ -43,23 +44,21 @@ async function lojasCobraveis(): Promise<LojaCobravel[]> {
     join grupos g on g.id = l.grupo_id
     left join mensalidade_config c on c.grupo_id = g.id
     left join mensalidades ad on ad.loja_id = l.id and ad.tipo = 'adesao'
-    where g.ativo
-      and g.primeiro_acesso_em is not null
-      and coalesce(c.isento, false) = false
-      and a.valor_mensal is not null
+    where ${grupoQuePaga} and a.valor_mensal is not null
     order by g.nome, l.nome
   `) as Promise<LojaCobravel[]>
 }
 
 /**
- * Cria as cobranças que já deviam existir e o link de cada uma; no fim, recupera a adesão
- * (`recuperarAdesoes`, #804). Seguro para rodar
+ * Liga as fichas sem loja (`fichasSemLojaDoCron`); cria as cobranças que já deviam existir e o link de cada uma; no fim, recupera
+ * a adesão (`recuperarAdesoes`, #804). Seguro para rodar
  * mais de uma vez: a cobrança é única por (loja, competência), e cobrança aberta
  * sem link (o Mercado Pago falhou antes) ganha o link na próxima rodada.
  */
 export async function gerarCobrancas(agora: Date = new Date()): Promise<ResultadoGrupo[]> {
   const hoje = hojeBrt(agora)
-  const resultados: ResultadoGrupo[] = []
+  // Antes de escolher quem paga: liga as fichas que ficaram sem loja; as que seguem sem ela não são cobradas, e o resultado diz quais.
+  const resultados: ResultadoGrupo[] = await fichasSemLojaDoCron()
 
   for (const l of await lojasCobraveis()) {
     const r: ResultadoGrupo = { grupo: `${l.grupo_nome} — ${l.loja_nome}`, criadas: 0, links: 0 }

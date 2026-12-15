@@ -3,7 +3,7 @@ import { db, execRows } from '@/lib/db'
 import { mensalidades } from '@/lib/db/schema'
 import { hojeBrt } from '@/lib/data-venda'
 import { adesaoACobrar, VERSAO_COBRANCA_ADESAO_NO_ACESSO } from './regras'
-import { lojaQuePaga, versaoAssinadaDaAdesao } from './regime'
+import { grupoQuePaga, lojaQuePaga, versaoAssinadaDaAdesao } from './regime'
 import { cobrarAdesao } from './link'
 import type { ResultadoGrupo } from './gerar'
 
@@ -54,7 +54,7 @@ function adesoesPendentes(): Promise<Pendente[]> {
     join grupos g on g.id = l.grupo_id
     left join mensalidades m on m.loja_id = l.id and m.tipo = 'adesao'
     left join mensalidade_config c on c.grupo_id = g.id
-    where g.ativo and g.primeiro_acesso_em is not null and not coalesce(c.isento, false)
+    where ${grupoQuePaga}
       and ((m.id is null and ${versaoAssinadaDaAdesao} = ${VERSAO_COBRANCA_ADESAO_NO_ACESSO})
         or (m.status = 'aberta' and m.link_pagamento is null))
     order by g.nome, l.nome

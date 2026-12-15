@@ -13,3 +13,10 @@ export const versaoAssinadaDaAdesao = sql`(
  * ligada a ela (`a.loja_id = l.id`), é o que faz uma loja cobrar (#704). Trecho único das consultas da cobrança: cron, adesão e 1º acesso.
  */
 export const lojaQuePaga = sql`(l.tipo = 'loja' and l.ativa)`
+
+/**
+ * O grupo `g` (grupos) paga: está ativo, já teve o 1º acesso e não é isento. `c` é a linha dele em `mensalidade_config` (left join):
+ * sem linha, o grupo não é isento (só os do Cesar foram marcados, 0128). Junto com `lojaQuePaga`, o que o cron, a adesão e o aviso
+ * de ficha sem loja leem para saber quem cobrar (#704).
+ */
+export const grupoQuePaga = sql`(g.ativo and g.primeiro_acesso_em is not null and not coalesce(c.isento, false))`

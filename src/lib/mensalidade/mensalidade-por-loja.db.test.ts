@@ -3,7 +3,8 @@
 // grupo, e cada teste numa transação desfeita (como `mensalidade-por-loja-migracao.db.test.ts`: o DDL no schema real seguraria
 // lock em tabelas que os outros arquivos do test:db usam). A cópia (`like ... including all`) leva colunas, defaults, checks e
 // índices, e não leva gatilhos nem chaves estrangeiras.
-// Prova só o que recebe o executor da transação: `criarAdesaoDaLoja`, `registrarPrimeiroAcesso` e `ligarFichaALoja`. O cron
+// Prova só o que recebe o executor da transação: `criarAdesaoDaLoja`, `registrarPrimeiroAcesso`, `ligarFichaALoja` e o passo das
+// fichas sem loja (`fichasSemLojaDoCron`, o mesmo `ligarFichasSemLoja` do 1º acesso). O cron
 // (`gerarCobrancas`) usa o `db` global e só mostra a mensalidade de duas lojas pagantes do mesmo grupo depois da 0257 (PR6).
 import { after, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -27,6 +28,7 @@ let db: Db
 let criarAdesaoDaLoja: typeof import('@/lib/mensalidade/adesao')['criarAdesaoDaLoja']
 let registrarPrimeiroAcesso: typeof import('@/lib/primeiro-acesso')['registrarPrimeiroAcesso']
 let ligarFichaALoja: typeof import('@/lib/mensalidade/ligar-loja')['ligarFichaALoja']
+let fichasSemLojaDoCron: typeof import('@/lib/mensalidade/ficha-sem-loja')['fichasSemLojaDoCron']
 
 const espelho = `mpl704b_${process.pid}`
 const TABELAS = ['contas', 'grupos', 'lojas', 'mensalidades', 'adesoes_mova', 'contratos_adesao', 'mensalidade_config']
@@ -44,6 +46,9 @@ async function criarEspelho() {
   await db.execute(sql.raw(`alter index ${espelho}.adesoes_mova_loja_id_idx rename to adesoes_mova_loja_id_unico`))
   // O gatilho do CNPJ do grupo (0227) não vem na cópia, e sem ele a loja não ganha `cnpj_grupo_id`.
   await db.execute(sql.raw(`alter table ${espelho}.lojas drop constraint lojas_cnpj_por_tipo_check`))
+  // A regra da loja única é a função da 0256: a cópia dela, feita da definição que está no banco, lê as lojas do espelho.
+  const [{ def }] = await linhas<{ def: string }>(db, sql`select pg_get_functiondef('public.loja_unica_do_grupo(uuid)'::regprocedure) as def`)
+  await db.execute(sql.raw(def.replace('public.loja_unica_do_grupo', `${espelho}.loja_unica_do_grupo`)))
 }
 
 before(async () => {
@@ -51,6 +56,7 @@ before(async () => {
   ;({ criarAdesaoDaLoja } = await import('@/lib/mensalidade/adesao'))
   ;({ registrarPrimeiroAcesso } = await import('@/lib/primeiro-acesso'))
   ;({ ligarFichaALoja } = await import('@/lib/mensalidade/ligar-loja'))
+  ;({ fichasSemLojaDoCron } = await import('@/lib/mensalidade/ficha-sem-loja'))
   await criarEspelho()
 })
 
@@ -149,4 +155,72 @@ test('duas fichas no grupo que já teve o 1º acesso: ligar cada uma à sua loja
   }
   assert.deepEqual((await adesoesDo(tx, g.grupoId)).map(x => [x.loja_id, x.valor, x.vencimento]),
     [[g.lojaId, '399.00', '2026-12-15'], [segunda, '599.00', '2026-12-15']])
+}))
+
+// ─── Ficha sem loja que o grupo não deixa ligar ────────────────────────────────
+const nomeDoGrupo = (nome: string) => nomeDeTeste(PREFIXO, nome)
+const lojaDaFicha = async (tx: Executor, id: string) => (await linhas<{ loja_id: string | null }>(tx, sql`select loja_id from adesoes_mova where id = ${id}`))[0].loja_id
+const comAcesso = (tx: Executor, grupoId: string) => tx.execute(sql`update grupos set primeiro_acesso_em = '2026-11-09T15:00:00Z' where id = ${grupoId}`)
+
+test('a loja única do grupo já tem outra ficha: a 2ª ficha, sem loja, não é ligada (sem 23505), o 1º acesso segue e o cron a mostra como não cobrada', () => noEspelho(async tx => {
+  const g = await semearContaBase(tx, { prefixo: PREFIXO, nome: 'LojaTomada', cnpj: cnpjDeTeste() })
+  const dona = await semearAdesao(tx, g, { versao: 2, lojaId: g.lojaId })
+  const espera = await semearAdesao(tx, g) // a 2ª ficha do grupo (depois da 0257), à espera de outra loja
+  await tx.execute(sql`update adesoes_mova set loja = 'Ficha da espera' where id = ${espera}`)
+  const log = mock.method(console, 'error', () => {})
+  let adesaoId: string | null
+  try {
+    ;({ adesaoId } = await registrarPrimeiroAcesso(g.grupoId, AGORA, tx))
+  } finally {
+    log.mock.restore()
+  }
+  assert.equal(log.mock.callCount(), 0, 'sem erro no 1º acesso')
+  assert.deepEqual((await adesoesDo(tx, g.grupoId)).map(x => [x.id, x.loja_id]), [[adesaoId, g.lojaId]])
+  assert.equal(await lojaDaFicha(tx, dona), g.lojaId)
+  assert.equal(await lojaDaFicha(tx, espera), null)
+  assert.deepEqual(await fichasSemLojaDoCron(tx),
+    [{ grupo: nomeDoGrupo('LojaTomada'), criadas: 0, links: 0, erro: 'adesão de Ficha da espera sem loja: não foi cobrada' }])
+}))
+
+test('duas fichas sem loja num grupo de uma loja só: nenhuma é ligada, porque o banco não escolhe entre duas, e as duas aparecem como não cobradas', () => noEspelho(async tx => {
+  const g = await semearContaBase(tx, { prefixo: PREFIXO, nome: 'DuasSemLoja', cnpj: cnpjDeTeste() })
+  const a = await semearAdesao(tx, g)
+  const b = await semearAdesao(tx, g)
+  await tx.execute(sql`update adesoes_mova set loja = 'Ficha A' where id = ${a}`)
+  await tx.execute(sql`update adesoes_mova set loja = 'Ficha B' where id = ${b}`)
+  await comAcesso(tx, g.grupoId)
+  const r = await fichasSemLojaDoCron(tx)
+  assert.deepEqual(r.map(x => x.erro), ['adesão de Ficha A sem loja: não foi cobrada', 'adesão de Ficha B sem loja: não foi cobrada'])
+  assert.deepEqual([await lojaDaFicha(tx, a), await lojaDaFicha(tx, b)], [null, null])
+}))
+
+// Cada falha forçada precisa de uma ficha que o passo ligaria: grupo de uma loja, ficha sem loja.
+async function fichaQueOPassoLigaria(tx: Executor, nome: string) {
+  const g = await semearContaBase(tx, { prefixo: PREFIXO, nome, cnpj: cnpjDeTeste() })
+  const ficha = await semearAdesao(tx, g, { versao: 2 })
+  await tx.execute(sql.raw(`alter table adesoes_mova add constraint falha_forcada check (loja_id is null)`))
+  return { ...g, ficha }
+}
+
+test('1º acesso: a falha ao ligar a ficha não desfaz a data: vai para o log e a ficha fica para o cron', () => noEspelho(async tx => {
+  const g = await fichaQueOPassoLigaria(tx, 'FalhaNoAcesso')
+  const log = mock.method(console, 'error', () => {})
+  try {
+    assert.deepEqual(await registrarPrimeiroAcesso(g.grupoId, AGORA, tx), { adesaoId: null })
+  } finally {
+    log.mock.restore()
+  }
+  assert.equal(log.mock.callCount(), 1)
+  assert.match(String(log.mock.calls[0].arguments[0]), /\[primeiro-acesso\] ficha sem loja não ligada, fica para o cron/)
+  assert.equal(new Date((await primeiroAcessoDe(tx, g.grupoId))!).toISOString(), AGORA.toISOString())
+  assert.equal(await lojaDaFicha(tx, g.ficha), null)
+}))
+
+test('cron: a falha ao ligar as fichas vira uma linha de erro no resultado, e o resto da transação segue usável', () => noEspelho(async tx => {
+  const g = await fichaQueOPassoLigaria(tx, 'FalhaNoCron')
+  const r = await fichasSemLojaDoCron(tx)
+  assert.equal(r.length, 1)
+  assert.equal(r[0].grupo, 'fichas sem loja')
+  assert.match(r[0].erro ?? '', /^passo das fichas sem loja falhou: /)
+  assert.equal(await lojaDaFicha(tx, g.ficha), null, 'o savepoint isolou a falha: a transação do teste responde')
 }))

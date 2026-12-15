@@ -106,9 +106,13 @@ export async function recusado(tx: ExecutorComSavepoint, fn: (sp: Executor) => P
 export const semearContaVazia = (tx: Executor, { prefixo, nome }: { prefixo: string; nome: string }) =>
   idDoInsert(tx, sql`insert into contas (nome) values (${nomeDeTeste(prefixo, nome)}) returning id`)
 
-export async function semearGrupo(tx: Executor, contaId: string, { prefixo, nome, cnpj }: { prefixo: string; nome: string; cnpj: string }) {
-  const grupoId = await idDoInsert(tx, sql`insert into grupos (nome, cnpj, conta_id) values (${nomeDeTeste(prefixo, nome)}, ${cnpj}, ${contaId}) returning id`)
-  return { grupoId, lojaId: await semearLoja(tx, grupoId, nomeDeTeste(prefixo, nome, 'Loja')) }
+/** Grupo sem nenhuma loja: onde o admin_geral vincula a ficha de adesão antes de a loja existir (#704). Devolve o id do grupo. */
+export const semearGrupoSemLoja = (tx: Executor, contaId: string, { prefixo, nome, cnpj }: { prefixo: string; nome: string; cnpj: string }) =>
+  idDoInsert(tx, sql`insert into grupos (nome, cnpj, conta_id) values (${nomeDeTeste(prefixo, nome)}, ${cnpj}, ${contaId}) returning id`)
+
+export async function semearGrupo(tx: Executor, contaId: string, o: { prefixo: string; nome: string; cnpj: string }) {
+  const grupoId = await semearGrupoSemLoja(tx, contaId, o)
+  return { grupoId, lojaId: await semearLoja(tx, grupoId, nomeDeTeste(o.prefixo, o.nome, 'Loja')) }
 }
 
 export async function semearContaBase(tx: Executor, { prefixo, nome, cnpj }: { prefixo: string; nome: string; cnpj: string }): Promise<Base> {
@@ -144,7 +148,7 @@ export function semearUsuario(tx: Executor, base: Base, { papel, rotulo = papel,
  * cobrança passa a loja (a da `base`, no grupo de uma loja). Sem `lojaId` o insert nem cita a coluna, para
  * servir também ao espelho "de antes" do teste da migração.
  */
-export function semearAdesao(tx: Executor, base: Base, o: {
+export function semearAdesao(tx: Executor, base: Pick<Base, 'prefixo' | 'nome' | 'grupoId'>, o: {
   taxa?: string | null; valorMensal?: string | null; email?: string | null; versao?: 1 | 2; statusContrato?: string; lojaId?: string
 } = {}) {
   const email = o.email === undefined ? emailDeTeste(base.prefixo, base.nome, 'adesao') : o.email

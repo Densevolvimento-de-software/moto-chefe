@@ -1,13 +1,15 @@
 // Teste de banco: Postgres descartável. Cobrança da adesão no 1º acesso (#803): só o grupo com
 // contrato assinado na versão 2 ganha a cobrança, uma só, no valor da taxa da ficha; ela bloqueia
 // o grupo na hora e a baixa libera. Regime antigo, taxa zero/vazia e grupo isento não cobram. A adesão é da loja
-// que a ficha cobra (#704): ficha sem loja não cria adesão, e a adesão que falha não desfaz a data do 1º acesso.
+// que a ficha cobra (#704): a ficha vinculada a um grupo que ainda não tinha loja ganha a loja única dele no 1º acesso (a regra da 0256,
+// `loja_unica_do_grupo`) e só então a adesão nasce; sem loja única (duas pagantes) a ficha fica sem loja e sem adesão; e a adesão
+// que falha não desfaz a data do 1º acesso.
 // Fronteira mockada: cookie do grupo ativo (next/headers), sessão, Mercado Pago e e-mail; o resto é banco.
 import { after, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { nomeDeTeste, semearContaBase, semearGrupo, semearLoja, semearUsuario, type Base } from '@/test/semear-conta'
+import { cnpjDeTeste, nomeDeTeste, semearAdesao, semearContaBase, semearContaVazia, semearGrupo, semearGrupoSemLoja, semearLoja, semearUsuario, type Base } from '@/test/semear-conta'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -108,11 +110,45 @@ test('grupo de duas lojas, com a ficha ligada a uma: o 1º acesso grava a data e
   assert.equal((await primeiroAcessoDo(duas.grupoId))?.toISOString(), ACESSO.toISOString())
 })
 
-test('ficha ainda não ligada a uma loja: o 1º acesso grava a data e não cria adesão', async () => {
+// Ficha vinculada a um grupo que ainda não tem nenhuma loja (o admin_geral a vincula antes de a loja existir): fica sem loja
+// e nada a liga depois. A loja nasce quando o teste mandar (`criarLoja`).
+async function grupoSemLojaComFicha(nome: string) {
+  const contaId = await semearContaVazia(db, { prefixo: P, nome })
+  const grupoId = await semearGrupoSemLoja(db, contaId, { prefixo: P, nome, cnpj: cnpjDeTeste() })
+  const g = { prefixo: P, nome, contaId, grupoId }
+  return { ...g, fichaId: await semearAdesao(db, g, { versao: 2 }), criarLoja: () => semearLoja(db, grupoId, nomeDeTeste(P, nome, 'Loja')) }
+}
+const fichaDa = async (id: string) => (await linhas(sql`select loja_id, loja_ligada_em is not null as ligada from adesoes_mova where id = ${id}`))[0]
+
+test('ficha vinculada a um grupo sem loja, que ganha a loja depois: o 1º acesso liga a ficha a ela e a adesão nasce, só para esse grupo', async () => {
+  const g = await grupoSemLojaComFicha('LojaDepois')
+  const outro = await grupoSemLojaComFicha('OutroGrupo') // a mesma situação, em grupo que não teve o 1º acesso
+  const lojaId = await g.criarLoja()
+  await outro.criarLoja()
+  const { adesaoId } = await registrarPrimeiroAcesso(g.grupoId, ACESSO)
+  assert.deepEqual((await adesoesDo(g.grupoId)).map(({ id, valor, vencimento, status }) => ({ id, valor, vencimento, status })),
+    [{ id: adesaoId, valor: '399.00', vencimento: '2026-11-09', status: 'aberta' }])
+  assert.deepEqual(await lojaDasAdesoes(g.grupoId), [lojaId])
+  // A cobrança conta do 1º acesso, como hoje: sem data de ligação.
+  assert.deepEqual(await fichaDa(g.fichaId), { loja_id: lojaId, ligada: false })
+  assert.deepEqual(await fichaDa(outro.fichaId), { loja_id: null, ligada: false }, 'o 1º acesso de um grupo só liga a ficha dele')
+})
+
+test('grupo de duas lojas pagantes e ficha sem loja: o 1º acesso grava a data e não liga a ficha nem cria adesão', async () => {
   const g = await grupoComAdesao('SemLoja', { versao: 2, semLoja: true })
+  await semearLoja(db, g.grupoId, nomeDeTeste(P, 'SemLoja', 'Segunda'))
   assert.deepEqual(await registrarPrimeiroAcesso(g.grupoId, ACESSO), { adesaoId: null })
   assert.deepEqual(await adesoesDo(g.grupoId), [])
+  assert.deepEqual((await linhas(sql`select loja_id from adesoes_mova where grupo_id = ${g.grupoId}`)), [{ loja_id: null }])
   assert.equal((await primeiroAcessoDo(g.grupoId))?.toISOString(), ACESSO.toISOString())
+})
+
+test('grupo de duas lojas, uma desativada: a ficha sem loja vai para a ativa, a mesma regra do backfill da 0256', async () => {
+  const g = await grupoComAdesao('UmaAtiva', { versao: 2, semLoja: true })
+  const desativada = await semearLoja(db, g.grupoId, nomeDeTeste(P, 'UmaAtiva', 'Desativada'))
+  await db.execute(sql`update lojas set ativa = false where id = ${desativada}`)
+  await registrarPrimeiroAcesso(g.grupoId, ACESSO)
+  assert.deepEqual(await lojaDasAdesoes(g.grupoId), [g.lojaId])
 })
 
 test('a adesão que o banco recusa não desfaz a data do 1º acesso: o erro vai para o log e a adesão fica para o cron', async () => {
