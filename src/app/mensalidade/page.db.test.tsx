@@ -95,7 +95,7 @@ const lotadoCentro = () => sessaoDe('vendedor', norte.lojaId)
 const lotadoNoCd = () => sessaoDe('aux_adm', cdNorte)
 const lotadoNaUnica = () => sessaoDe('aux_adm', sul.lojaId)
 
-/** `tem` confere frases inteiras no texto corrido da página; `nada` procura no HTML inteiro, para pegar nome ou valor num atributo (`title`, `aria-label`, `data-*`). */
+/** Devolve o HTML e o texto corrido (sem as tags): `tem` confere frases inteiras no texto; `nada` procura no HTML inteiro, atributos (`title`, `aria-label`, `data-*`) incluídos. */
 async function abrir(usuario: Record<string, unknown>, grupoAtivo: string = norte.grupoId) {
   sessao = usuario
   grupoNoCookie = grupoAtivo
