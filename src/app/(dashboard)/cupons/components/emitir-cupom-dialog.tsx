@@ -42,16 +42,17 @@ export function EmitirCupomDialog({ lojas, lojaUsuarioId, isAdmin }: Props) {
   function salvar() {
     start(async () => {
       try {
-        const novo = await emitirCupomAction({
+        const r = await emitirCupomAction({
           lojaId,
           clienteNome: clienteNome.trim() || undefined,
           chassi: chassi.trim() || undefined,
           validoAte,
           observacao: observacao.trim() || undefined,
         })
+        if (!r.ok) { toast.error(r.erro); return }
         // O código só existe depois de gravado, e é ele que vai escrito no papel
         // entregue ao cliente. Fechar o dialog direto perderia o número.
-        setEmitido(novo.codigo)
+        setEmitido(r.dados.codigo)
       } catch (e: unknown) {
         toast.error(e instanceof Error ? e.message : 'Erro ao emitir cupom')
       }

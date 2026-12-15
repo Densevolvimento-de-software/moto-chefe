@@ -5,6 +5,8 @@ import { eq, and, desc, inArray, ilike, or, sql } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 import { revalidatePath } from 'next/cache'
 import { getUsuarioLogado } from '@/lib/auth'
+import { exigirLojaQueLanca } from '@/lib/acesso-registro'
+import { acao } from '@/lib/resultado-action'
 import { getGrupoAtivo, listarLojaIdsDoGrupoAtivo } from '@/lib/grupo'
 import { motoDaContaPorChassi } from '@/lib/busca-chassi'
 import { hojeBrt } from '@/lib/data-venda'
@@ -91,11 +93,18 @@ export type EmitirCupomInput = {
   observacao?: string
 }
 
+// Só a recusa do CD volta como { ok: false, erro }: lançada, a frase some no build de produção (#404). Os `throw new Error`
+// daqui seguem lançados, como antes.
 export async function emitirCupomAction(input: EmitirCupomInput) {
+  return acao(() => emitirCupom(input))
+}
+
+async function emitirCupom(input: EmitirCupomInput) {
   const usuario = await checarEmissao()
   const grupo = await getGrupoAtivo(usuario)
   const lojaIdsGrupo = await listarLojaIdsDoGrupoAtivo(usuario)
   if (!lojaIdsGrupo.includes(input.lojaId)) throw new Error('Loja fora do grupo ativo')
+  await exigirLojaQueLanca(input.lojaId)
 
   if (!/^\d{4}-\d{2}-\d{2}$/.test(input.validoAte)) throw new Error('Validade inválida')
   if (input.validoAte < hojeBrt()) throw new Error('A validade não pode ser no passado')

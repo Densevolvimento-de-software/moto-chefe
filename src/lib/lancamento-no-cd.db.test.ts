@@ -22,6 +22,7 @@ let admin: typeof import('@/lib/categorias-admin')
 let caixa: typeof import('@/app/(dashboard)/caixa/actions')
 let ordens: typeof import('@/app/(dashboard)/ordens-servico/actions')
 let agenda: typeof import('@/app/(dashboard)/agenda/actions')
+let cupons: typeof import('@/app/(dashboard)/cupons/actions')
 let usuario: Record<string, unknown> = {}
 let grupoAtivoNoCookie: string | null = null
 const subidosAoStorage: string[] = []
@@ -44,6 +45,7 @@ before(async () => {
   caixa = await import('@/app/(dashboard)/caixa/actions')
   ordens = await import('@/app/(dashboard)/ordens-servico/actions')
   agenda = await import('@/app/(dashboard)/agenda/actions')
+  cupons = await import('@/app/(dashboard)/cupons/actions')
 })
 after(async () => {
   for (const m of mocks) m.restore()
@@ -115,6 +117,12 @@ const LANCAMENTOS: Lancamento[] = [
       values (${lojaId}, 'Cliente CD631L', '35999990631', 'Revisão geral', '2026-12-20T13:00:00Z') returning id`),
     chamar: (agendamentoId, marca) => agenda.agendamentoVirarOSAction(agendamentoId, { descricao: marca }),
     gravados: marca => lojasGravadas('ordens_servico', 'descricao', marca),
+  },
+  {
+    rotulo: 'cupom',
+    comOCd: 'aux_adm com o CD como loja',
+    chamar: (lojaId, marca) => cupons.emitirCupomAction({ lojaId, clienteNome: marca, validoAte: '2099-12-31' }),
+    gravados: marca => lojasGravadas('cupons_revisao', 'cliente_nome', marca),
   },
 ]
 
