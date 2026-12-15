@@ -19,7 +19,7 @@ test('contrato traz licenciante, licenciada formatada e os valores da adesão', 
   assert.match(html, /13\.481\.112\/0001-53/)
   assert.match(html, /ECOMOTO LAVRAS COMERCIO LTDA, inscrita no CNPJ sob o nº 11\.222\.333\/0001-81/)
   assert.match(html, /representada por Bruno Lima, CPF 529\.982\.247-25/)
-  assert.match(html, /mensalidade de R\$ 499,00 por CNPJ/)
+  assert.match(html, /mensalidade de R\$ 499,00 por loja/)
   assert.match(html, /Pouso Alegre\/MG/)
 })
 
@@ -48,7 +48,7 @@ test('montarContratoAdesao recusa dados incompletos', () => {
 test('franqueado MotoChefe: contrato sai com os valores gravados na adesão (799/399)', () => {
   const html = montarContratoAdesao({ ...DADOS, taxaImplantacao: '799.00', valorMensal: '399.00' })
   assert.match(html, /Taxa de implantação: R\$ 799,00/)
-  assert.match(html, /mensalidade de R\$ 399,00 por CNPJ/)
+  assert.match(html, /mensalidade de R\$ 399,00 por loja/)
 })
 
 test('com os termos confirmados, nenhum valor pendente sobra no contrato', () => {
@@ -98,7 +98,7 @@ test('3.4: taxa de implantação paga no primeiro acesso, como condição de lib
 
 test('4.1: 1ª mensalidade 30 dias corridos após o pagamento da taxa de implantação; seguintes no mesmo dia, 28 quando 29/30/31', () => {
   const html = montarContratoAdesao(DADOS)
-  assert.ok(html.includes('<p>4.1. O CLIENTE paga mensalidade de R$ 499,00 por CNPJ. A primeira mensalidade vence 30 (trinta) dias corridos após a confirmação do pagamento da taxa de implantação, e as seguintes no mesmo dia dos meses subsequentes. Quando esse dia for 29, 30 ou 31, o vencimento passa a ser o dia 28.</p>'))
+  assert.ok(html.includes('<p>4.1. O CLIENTE paga mensalidade de R$ 499,00 por loja. A primeira mensalidade vence 30 (trinta) dias corridos após a confirmação do pagamento da taxa de implantação, e as seguintes no mesmo dia dos meses subsequentes. Quando esse dia for 29, 30 ou 31, o vencimento passa a ser o dia 28.</p>'))
   assert.doesNotMatch(html, /após o primeiro acesso do CLIENTE/)
 })
 
@@ -115,8 +115,30 @@ test('dadosContratoCompletos aceita taxa zero (isenção na ficha); taxa negativ
 test('taxa zero: 3.4 diz que não há taxa, 4.1 conta a 1ª mensalidade do 1º acesso, e o contrato não traz "Taxa de implantação: R$"', () => {
   const html = montarContratoAdesao({ ...DADOS, taxaImplantacao: '0.00' })
   assert.ok(html.includes('<p>3.4. Não há taxa de implantação. O acesso ao sistema é liberado ao fim da implantação.</p>'))
-  assert.ok(html.includes('<p>4.1. O CLIENTE paga mensalidade de R$ 499,00 por CNPJ. A primeira mensalidade vence 30 (trinta) dias corridos após o primeiro acesso do CLIENTE ao sistema, e as seguintes no mesmo dia dos meses subsequentes. Quando esse dia for 29, 30 ou 31, o vencimento passa a ser o dia 28.</p>'))
+  assert.ok(html.includes('<p>4.1. O CLIENTE paga mensalidade de R$ 499,00 por loja. A primeira mensalidade vence 30 (trinta) dias corridos após o primeiro acesso do CLIENTE ao sistema, e as seguintes no mesmo dia dos meses subsequentes. Quando esse dia for 29, 30 ou 31, o vencimento passa a ser o dia 28.</p>'))
   assert.doesNotMatch(html, /Taxa de implantação: R\$/)
+})
+
+// Contrato por loja (#704, ADR-0028): a licença, a mensalidade e o bloqueio são da loja. Contrato já assinado guarda o texto
+// antigo no snapshot; este é o texto dos próximos.
+test('2.2: a licença cobre a loja contratada; outra loja, do mesmo CNPJ ou grupo, exige contratação própria', () => {
+  const html = montarContratoAdesao(DADOS)
+  assert.ok(html.includes('<p>2.2. A licença cobre a loja contratada, sem limite de usuários. Outra loja, ainda que do mesmo CNPJ ou grupo, exige contratação própria.</p>'))
+  assert.doesNotMatch(html, /um CNPJ e todas as lojas/)
+})
+
+test('4.1: a mensalidade é por loja, com e sem taxa de implantação', () => {
+  for (const taxaImplantacao of ['999.00', '0.00']) {
+    const html = montarContratoAdesao({ ...DADOS, taxaImplantacao })
+    assert.match(html, /<p>4\.1\. O CLIENTE paga mensalidade de R\$ 499,00 por loja\. A primeira mensalidade vence/, taxaImplantacao)
+    assert.doesNotMatch(html, /por CNPJ/, taxaImplantacao)
+  }
+})
+
+test('4.5: o bloqueio suspende só a loja em atraso, e as demais lojas do CLIENTE seguem funcionando', () => {
+  const html = montarContratoAdesao(DADOS)
+  assert.ok(html.includes('<p>4.5. Bloqueio: passados 5 (cinco) dias corridos do vencimento sem pagamento, o acesso da loja em atraso ao sistema será suspenso: quem trabalha nela acessa apenas a tela de pagamento, e as demais lojas do CLIENTE seguem funcionando. Os dados não são apagados, e o acesso volta automaticamente após a confirmação do pagamento.</p>'))
+  assert.doesNotMatch(html, /o responsável do CLIENTE acessa apenas a tela de pagamento/)
 })
 
 test('envio: taxa zero libera (isenção na ficha); mensalidade zero continua bloqueando', () => {
