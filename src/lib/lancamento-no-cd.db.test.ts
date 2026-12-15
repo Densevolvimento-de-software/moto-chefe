@@ -6,7 +6,7 @@ import { after, before, describe, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { idDoInsert } from '@/test/semear-conta'
+import { idDoInsert, semearUsuario } from '@/test/semear-conta'
 import { NaoEncontrada } from '@/test/pagina-por-conta'
 import { semearDespesa, semearSaidaDoExtrato } from '@/test/semear-despesas'
 import { PERSONAS, semearContaComCd, semearMotoDisponivel, sessaoDaPersona, type ContaComCd, type Persona } from '@/test/semear-loja-cd'
@@ -35,6 +35,8 @@ let veiculoGarantia: typeof import('@/app/(dashboard)/garantias/buscar-veiculo-a
 let pecas: typeof import('@/app/(dashboard)/pecas/actions')
 let orcamentoPecas: typeof import('@/app/(dashboard)/pecas/orcamento-actions')
 let entrada: typeof import('@/app/(dashboard)/entrada/actions')
+let transferencias: typeof import('@/app/(dashboard)/transferencias/actions')
+let estoque: typeof import('@/app/(dashboard)/estoque/[id]/actions')
 let usuario: Record<string, unknown> = {}
 let grupoAtivoNoCookie: string | null = null
 const subidosAoStorage: string[] = []
@@ -66,6 +68,8 @@ before(async () => {
   pecas = await import('@/app/(dashboard)/pecas/actions')
   orcamentoPecas = await import('@/app/(dashboard)/pecas/orcamento-actions')
   entrada = await import('@/app/(dashboard)/entrada/actions')
+  transferencias = await import('@/app/(dashboard)/transferencias/actions')
+  estoque = await import('@/app/(dashboard)/estoque/[id]/actions')
 })
 after(async () => {
   for (const m of mocks) m.restore()
@@ -438,6 +442,36 @@ test('entrada: Conta B com o CD da Conta A como destino recebe a resposta da loj
   assert.deepEqual(daPlanilha, await entrada.registrarEntradaPlanilhaPecas(planilhaDePecas(randomUUID(), [pecaNovaDeEntrada(marcaInexistente)])))
   assert.ok(!JSON.stringify([daNota, daPlanilha]).includes(FRASE_CD_SO_MOTO), 'a frase do CD não pode aparecer')
   assert.deepEqual(await gravadoDaEntrada(marcaDeA, marcaDeA), NADA)
+})
+
+// Guarda (C13): a trava dos lançamentos não pega a moto. O CD segue recebendo, montando e transferindo, nas duas pontas.
+test('o aux_adm com o CD como loja dá entrada, monta e transfere para a loja; a loja devolve ao CD e ele aceita', async () => {
+  const c = await novaConta()
+  const mecanicoId = await semearUsuario(db, c, { papel: 'mecanico', rotulo: 'mec', comConta: true })
+  const chassi = novaMarca()
+  const motoId = async () => (await execRows(sql`select id from motos where chassi = ${chassi}`))[0].id as string
+  const lojaDaMoto = async () => (await execRows(sql`select loja_id, status from motos where chassi = ${chassi}`))[0]
+  const responder = async (motoDe: string, quem: Persona, aceitar: boolean) => {
+    const [{ id }] = await execRows(sql`select id from transferencias where moto_id = ${motoDe} and status = 'pendente'`)
+    entrarComo(c, quem)
+    assert.deepEqual(await (aceitar ? transferencias.aceitarTransferenciaAction(id) : transferencias.recusarTransferenciaAction(id, 'não')), { ok: true, dados: undefined })
+  }
+
+  entrarComo(c, PERSONAS['aux_adm com o CD como loja'], COM_ENTRADA)
+  assert.match((await entrada.registrarEntradaLote({ lojaId: c.cdId!, motos: [motoDeEntrada(c, chassi)], fiscais: [] } as Parameters<typeof entrada.registrarEntradaLote>[0])).success ?? '', /^1 moto\(s\) inserida\(s\) com sucesso!/)
+  assert.deepEqual(await lojaDaMoto(), { loja_id: c.cdId, status: 'caixa' })
+
+  await estoque.alterarStatusAction(await motoId(), 'montada', 'montagem no CD', mecanicoId)
+  assert.deepEqual(await lojaDaMoto(), { loja_id: c.cdId, status: 'montada' })
+
+  assert.deepEqual(await transferencias.solicitarTransferenciaAction(await motoId(), c.lojaId), { ok: true, dados: undefined })
+  await responder(await motoId(), PERSONAS['aux_adm'], true)
+  assert.deepEqual(await lojaDaMoto(), { loja_id: c.lojaId, status: 'montada' })
+
+  entrarComo(c, PERSONAS['aux_adm'])
+  assert.deepEqual(await transferencias.solicitarTransferenciaAction(await motoId(), c.cdId!), { ok: true, dados: undefined })
+  await responder(await motoId(), PERSONAS['aux_adm com o CD como loja'], true)
+  assert.deepEqual(await lojaDaMoto(), { loja_id: c.cdId, status: 'montada' })
 })
 
 // ── Criar e atualizar peça (D4): o catálogo por loja ligado ou desligado não muda a recusa ─────────────────────────────────
