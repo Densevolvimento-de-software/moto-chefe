@@ -1,6 +1,7 @@
 'use server'
 import { getUsuarioLogado } from '@/lib/auth'
 import { exigirLojaQueLanca, podeAgirNaLoja } from '@/lib/acesso-registro'
+import { ehLojaCd } from '@/lib/loja-cd'
 import { db } from '@/lib/db'
 import { agendamentos, ordensServico, lojas } from '@/lib/db/schema'
 import { eq } from 'drizzle-orm'
@@ -200,13 +201,14 @@ async function agendarPublico(input: {
   const maxData = new Date(); maxData.setDate(maxData.getDate() + 90)
   if (data > maxData) throw new RecusaUsuario('Data muito distante')
 
-  // Verificar que a loja existe e aceita agendamentos públicos
+  // Verificar que a loja existe e aceita agendamentos públicos. O CD não recebe: responde como loja que não existe,
+  // porque a frase do CD, numa página sem login, mostraria a qualquer um que o id é de um CD.
   const [loja] = await db
-    .select({ id: lojas.id })
+    .select({ id: lojas.id, tipo: lojas.tipo })
     .from(lojas)
     .where(eq(lojas.id, input.lojaId))
     .limit(1)
-  if (!loja) throw new RecusaUsuario('Loja não encontrada')
+  if (!loja || ehLojaCd(loja.tipo)) throw new RecusaUsuario('Loja não encontrada')
 
   const [ag] = await db.insert(agendamentos).values({
     lojaId:           loja.id,                                          // loja verificada, não do input

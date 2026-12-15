@@ -7,6 +7,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
 import { idDoInsert } from '@/test/semear-conta'
+import { NaoEncontrada } from '@/test/pagina-por-conta'
 import { semearDespesa, semearSaidaDoExtrato } from '@/test/semear-despesas'
 import { PERSONAS, semearContaComCd, semearMotoDisponivel, sessaoDaPersona, type ContaComCd, type Persona } from '@/test/semear-loja-cd'
 import { FRASE_CD_SO_MOTO } from '@/lib/loja-cd'
@@ -37,6 +38,7 @@ const subidosAoStorage: string[] = []
 const mocks = [
   mock.module('@/lib/auth', { namedExports: { getUsuarioLogado: async () => usuario, podeCategorizarDespesaBanco: () => true } }),
   mock.module('next/cache', { namedExports: { revalidatePath: () => {} } }),
+  mock.module('next/navigation', { namedExports: { redirect: (destino: string) => { throw new Error(`redirect ${destino}`) }, notFound: () => { throw new NaoEncontrada() } } }),
   mock.module('next/headers', {
     namedExports: { cookies: async () => ({ get: (n: string) => (n === 'grupoAtivo' && grupoAtivoNoCookie ? { value: grupoAtivoNoCookie } : undefined) }) },
   }),
@@ -322,4 +324,34 @@ test('caixa: saída com comprovante no CD recusa com a frase do CD, nada sobe ao
   assert.deepEqual(await saidaComArquivo(c.cdId!, marca), { ok: false, erro: FRASE_CD_SO_MOTO })
   assert.equal(subidosAoStorage.length, 0)
   assert.deepEqual(await lojasGravadas('lancamentos_caixa', 'descricao', marca), [])
+})
+
+// Agendamento público (sem login): o CD não aparece, e responde como loja que não existe, nunca com a frase do CD. A página é
+// aberta por quem não tem conta, então a frase também revelaria que o id é de um CD, de qualquer Conta.
+const agendamentoPublico = (lojaId: string, marca: string) => agenda.agendarPublicoAction({
+  lojaId, clienteNome: marca, clienteFone: '35999990631', tipoServico: 'Revisão geral', dataHoraInicio: new Date(Date.now() + 7 * 24 * 3600 * 1000).toISOString(),
+})
+const paginaDeAgendar = async (lojaId: string) => (await import('@/app/agendar/[lojaId]/page')).default({ params: Promise.resolve({ lojaId }) })
+
+test('agendamento público: a loja comum agenda e a página abre', async () => {
+  const c = await novaConta()
+  const marca = novaMarca()
+  assert.equal((await agendamentoPublico(c.lojaId, marca)).ok, true)
+  assert.deepEqual(await lojasGravadas('agendamentos', 'cliente_nome', marca), [c.lojaId])
+  assert.ok(await paginaDeAgendar(c.lojaId))
+})
+
+test('agendamento público: o CD responde "Loja não encontrada", igual a id inexistente, e nada é gravado', async () => {
+  const c = await novaConta()
+  const marca = novaMarca()
+  const inexistente = await agendamentoPublico(randomUUID(), novaMarca())
+  assert.deepEqual(inexistente, { ok: false, erro: 'Loja não encontrada' })
+  assert.deepEqual(await agendamentoPublico(c.cdId!, marca), inexistente)
+  assert.deepEqual(await lojasGravadas('agendamentos', 'cliente_nome', marca), [])
+})
+
+test('agendamento público: a página do CD dá notFound(), como a de id inexistente', async () => {
+  const c = await novaConta()
+  await assert.rejects(paginaDeAgendar(randomUUID()), NaoEncontrada)
+  await assert.rejects(paginaDeAgendar(c.cdId!), NaoEncontrada)
 })
