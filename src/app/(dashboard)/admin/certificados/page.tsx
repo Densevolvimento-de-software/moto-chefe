@@ -5,7 +5,7 @@ import { getGrupoAtivo } from '@/lib/grupo'
 import { db } from '@/lib/db'
 import { certificadosDigitais } from '@/lib/db/schema'
 import { eq } from 'drizzle-orm'
-import { UploadForm } from './components/upload-form'
+import { UploadForm } from '../notas-fiscais/components/envio-a1'
 import { Card, CardContent } from '@/components/ui/card'
 import { AlertTriangle } from 'lucide-react'
 

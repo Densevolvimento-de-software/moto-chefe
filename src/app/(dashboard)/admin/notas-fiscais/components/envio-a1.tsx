@@ -1,6 +1,6 @@
 'use client'
 import { useState } from 'react'
-import { enviarCertificado } from '../actions'
+import { enviarCertificado } from '../../certificados/actions'
 import { UFS } from '@/lib/sefaz/uf'
 import { Card, CardContent } from '@/components/ui/card'
 
