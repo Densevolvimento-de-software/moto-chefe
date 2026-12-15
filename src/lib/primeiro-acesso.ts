@@ -30,8 +30,7 @@ export async function registrarSePrimeiroAcesso(
 
 /**
  * Grava a data do 1º acesso e, no regime novo, a cobrança da adesão de cada loja do grupo que tem ficha ligada (#803, #704),
- * na mesma transação. Antes, liga à loja única do grupo a ficha que foi vinculada a ele sem loja (`ligarFichasSemLoja`). A falha
- * de uma adesão (a unique por grupo, que fica até a 0257, barra a de uma loja quando outra loja do
+ * na mesma transação. A falha de uma adesão (a unique por grupo, que fica até a 0257, barra a de uma loja quando outra loja do
  * grupo já tem a sua) não desfaz a data nem as outras: sem a data o grupo ficaria sem adesão e sem mensalidade, calado,
  * porque as duas partem dela. Com a data, a rede do cron (`recuperarAdesoes`, #804) acha a loja sem adesão, tenta de novo todo
  * dia e põe o erro no resultado. Falha fora da adesão (a gravação da data) sobe. Devolve o id da 1ª adesão criada, ou null,
@@ -48,7 +47,7 @@ export async function registrarPrimeiroAcesso(
       .returning({ id: grupos.id })
     if (marcado.length === 0) return { adesaoId: null }
 
-    // Falhar aqui também não desfaz a data: o cron liga as fichas de todos os grupos e mostra o erro.
+    // A ficha vinculada ao grupo antes de ele ter loja ganha a loja única dele. Falhar aqui também não desfaz a data: o cron tenta de novo.
     try {
       await tx.transaction(sp => ligarFichasSemLoja(sp, grupoId))
     } catch (e) {

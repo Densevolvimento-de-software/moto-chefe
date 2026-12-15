@@ -50,8 +50,8 @@ async function lojasCobraveis(): Promise<LojaCobravel[]> {
 }
 
 /**
- * Liga as fichas sem loja (`fichasSemLojaDoCron`); cria as cobranças que já deviam existir e o link de cada uma; no fim, recupera
- * a adesão (`recuperarAdesoes`, #804). Seguro para rodar
+ * Cria as cobranças que já deviam existir e o link de cada uma; no fim, recupera a adesão
+ * (`recuperarAdesoes`, #804). Seguro para rodar
  * mais de uma vez: a cobrança é única por (loja, competência), e cobrança aberta
  * sem link (o Mercado Pago falhou antes) ganha o link na próxima rodada.
  */
