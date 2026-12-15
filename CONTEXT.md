@@ -167,11 +167,17 @@ emitida.
 O conjunto de motos do grupo à venda, com status e disponibilidade.
 _Evitar_: estoque, quando a intenção é "o que está à venda"
 
+**Saldo de fim de mês**:
+Quantidade comprovada de motos por loja e modelo no fechamento do mês. Conta as motos na caixa e montadas, inclusive as reservadas e as que aguardam aprovação. O saldo é indisponível quando não há evidência suficiente para apurá-lo.
+
 **Transferência**:
 Solicitação para mudar uma moto de loja, que a loja de destino aceita ou recusa.
 
 **Entrada de motos**:
 Recebimento das motos de uma nota de entrada no estoque da loja (tela "Entrada").
+
+**Data de entrada na loja**:
+Data comprovada em que a moto iniciou sua permanência na loja atual. Em uma transferência, é a data em que a loja de destino aceitou a moto.
 
 **RADAR**:
 Busca de qualquer moto pelo chassi, inclusive as vendidas.

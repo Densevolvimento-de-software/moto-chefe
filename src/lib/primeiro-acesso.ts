@@ -28,9 +28,11 @@ export async function registrarSePrimeiroAcesso(
 }
 
 /**
- * Grava a data do 1º acesso e, no regime novo, a cobrança da adesão (#803), na mesma transação:
- * se a cobrança falhar, a data também não fica, e o próximo acesso tenta de novo. Devolve o id
- * da adesão criada, para o link do Mercado Pago ser pedido fora daqui.
+ * Grava a data do 1º acesso e, no regime novo, a cobrança da adesão (#803), na mesma transação. A falha da adesão
+ * não desfaz a data: grupo sem uma loja pagante única (#704) nunca consegue a adesão, e sem a data ele ficaria sem
+ * adesão e sem mensalidade, calado, porque as duas partem dela. Com a data, a rede do cron (`recuperarAdesoes`, #804)
+ * acha o grupo sem adesão, tenta de novo todo dia e põe o erro no resultado. Falha fora da adesão (a gravação da
+ * data) sobe. Devolve o id da adesão criada, ou null, para o link do Mercado Pago ser pedido fora daqui.
  */
 export async function registrarPrimeiroAcesso(grupoId: string, agora: Date = new Date()): Promise<{ adesaoId: string | null }> {
   return db.transaction(async tx => {
@@ -40,6 +42,12 @@ export async function registrarPrimeiroAcesso(grupoId: string, agora: Date = new
       .returning({ id: grupos.id })
     if (marcado.length === 0) return { adesaoId: null }
 
-    return { adesaoId: await criarAdesaoDoGrupo(tx, grupoId, agora) }
+    // Savepoint: o erro do insert aborta a transação inteira no Postgres; só assim a data vale mesmo quando a adesão falha.
+    try {
+      return { adesaoId: await tx.transaction(sp => criarAdesaoDoGrupo(sp, grupoId, agora)) }
+    } catch (e) {
+      console.error('[primeiro-acesso] adesão não criada, fica para o cron:', e instanceof Error ? e.message : e)
+      return { adesaoId: null }
+    }
   })
 }

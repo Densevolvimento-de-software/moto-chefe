@@ -67,6 +67,8 @@ const cartasNoBanco = (notaId: string) => db.select().from(notasFiscaisSaidaCart
 
 const envioOk = () => Response.json({}, { status: 200 })
 const autorizada = () => Response.json({ status: 'Autorizada', motivoStatus: null, protocolo: '135260000000001' })
+/** Como a Nota Gateway responde a carta que não conhece: 400 com NFe0001, não 404. */
+const naoEncontradaNaNg = () => Response.json([{ codigo: 'NFe0001', mensagem: 'A Nota fiscal não foi encontrada. Por favor, verifique se o id foi informado corretamente' }], { status: 400 })
 
 /** As rotas da carta na Nota Gateway: envio e consulta, cada teste troca a resposta que precisa. */
 function ngDasCartas(rede: ReturnType<typeof network>, { envio = envioOk, consulta = autorizada }: {
@@ -270,16 +272,51 @@ test('descartar com a rede caída na consulta: a tela recebe a frase genérica, 
   assert.ok(foiAoLog(erros, 'fetch failed'))
 })
 
-test('descartar carta pendente antiga que a Nota Gateway não tem: fica recusada e o número volta para a próxima', async () => {
+test('descartar carta pendente antiga que a Nota Gateway não conhece (NFe0001): fica recusada com o motivo de envio não recebido', async () => {
   const c = await cenario('CARTA733Y')
   const id = await c.carta('pendente', 1)
   await db.update(notasFiscaisSaidaCartas).set({ criadoEm: sql`now() - interval '1 hour'` }).where(eq(notasFiscaisSaidaCartas.id, id))
   operador(c)
   const rede = network()
-  ngDasCartas(rede, { consulta: () => new Response(null, { status: 404 }) })
+  ngDasCartas(rede, { consulta: naoEncontradaNaNg })
   const r = await cartas.descartarCartaAction(c.notaId, id)
   assert.equal(r.ok, true)
   assert.deepEqual(r.cartas?.map(x => x.situacao), ['recusada'])
+  assert.equal((await cartasNoBanco(c.notaId))[0].motivoStatus, 'Descartada: o envio não chegou à Nota Gateway')
+})
+
+test('descartar carta pendente antiga com 404 sem o código NFe0001: a frase de falha da consulta, e a carta segue pendente', async () => {
+  const c = await cenario('CARTA831D')
+  const id = await c.carta('pendente', 1)
+  await db.update(notasFiscaisSaidaCartas).set({ criadoEm: sql`now() - interval '1 hour'` }).where(eq(notasFiscaisSaidaCartas.id, id))
+  operador(c)
+  const rede = network()
+  ngDasCartas(rede, { consulta: () => new Response(null, { status: 404 }) })
+  assert.equal(erroDe(await cartas.descartarCartaAction(c.notaId, id)), 'Falha ao consultar a carta de correção: HTTP 404')
+  assert.equal((await cartasNoBanco(c.notaId))[0].situacao, 'pendente')
+})
+
+test('reconsultar carta que a Nota Gateway ainda não conhece (NFe0001): ok, e a carta segue pendente sem frase de erro', async () => {
+  const c = await cenario('CARTA831R')
+  await c.carta('pendente', 1)
+  operador(c)
+  const rede = network()
+  ngDasCartas(rede, { consulta: naoEncontradaNaNg })
+  const r = await cartas.reconsultarCartasAction(c.notaId)
+  assert.equal(r.ok, true)
+  assert.deepEqual(r.cartas?.map(x => x.situacao), ['pendente'])
+})
+
+test('emitir com a carta ainda fora da consulta da Nota Gateway (NFe0001): ok, a carta fica pendente e o envio não se repete', async () => {
+  const c = await cenario('CARTA831E')
+  operador(c)
+  const rede = network()
+  let envios = 0
+  ngDasCartas(rede, { envio: () => { envios++; return envioOk() }, consulta: naoEncontradaNaNg })
+  const r = await cartas.emitirCartaCorrecaoAction(c.notaId, TEXTO)
+  assert.equal(envios, 1)
+  assert.equal(r.ok, true)
+  assert.deepEqual(r.cartas?.map(x => [x.numero, x.situacao]), [[1, 'pendente']])
 })
 
 test('descartar carta que a Nota Gateway já tem: a frase de que existe lá, e a carta segue pendente', async () => {

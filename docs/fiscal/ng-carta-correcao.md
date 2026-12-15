@@ -16,6 +16,8 @@ Resumo escrito à mão para decidir mudanças na carta de correção e no PDF de
 - **Consultar**: `GET /v2/empresas/{empresaId}/nf-e/cartaCorrecao/{id}`. O exemplo da resposta traz `id`, `ambienteEmissao`, `status` (`Autorizada`), `motivoStatus`, `numero`, `correcao`, `condicoesUso` (o texto legal), `nfe` (`id`, `chaveAcesso`), `protocoloAutorizacao`, `dataCriacao`, `dataUltimaAlteracao`. Nenhum campo de link ou PDF.
 - **XML**: `GET /v2/empresas/{empresaId}/nf-e/cartaCorrecao/{id}/xml`. O exemplo da resposta 200 é um `retEnvEvento` (retorno do lote) com `idLote`, `tpAmb`, `verAplic`, `cOrgao`, `cStat` 128, `retEvento/infEvento` (`cStat` 135, `xMotivo` "Evento registrado e vinculado a NF-e", `chNFe`, `tpEvento` 110110, `xEvento`, `nSeqEvento`, `dhRegEvento`, `nProt`).
 
+- **Respostas da Consultar**: a página documenta só 200, 400, 401, 403 e 500. Não existe 404 (conferido pelo Luis na página em 15/12/2026).
+
 A página não diz: nenhum campo ou rota de PDF ou de link público da carta; nenhum prazo para emitir; os status possíveis da carta além de `Autorizada`.
 
 ## O que a doc NÃO diz
@@ -25,6 +27,7 @@ Cada item tem fonte escrita.
 - **A NG não entrega PDF da carta**: só o XML, pela API. Não há modelo oficial de layout; "o que tem validade fiscal é o XML. O PDF é só a representação desse documento". A SEFAZ mostra e imprime a carta na consulta pela chave. Fonte: suporte da NG, [comentários da #396](https://github.com/Densevolvimento-de-software/moto-chefe/issues/396), 01/12/2026. Orientação informal (não oficial): montar o PDF cruzando o XML com a consulta da SEFAZ.
 - **Status finais**: "Autorizada" e "Negada" (a rejeição da SEFAZ chega como Negada na consulta, não como 4xx do envio); outro é andamento. Fonte: suporte da NG, 19/10/2026, comentário no código de `src/lib/notagateway/carta-correcao.ts` (#187).
 - **Sequência sem salto**: a próxima é a última autorizada + 1 (rejeição 594 se saltar). Mesma fonte.
+- **Carta que não existe**: a Consultar responde **400** com `[{ "codigo": "NFe0001", "mensagem": "A Nota fiscal não foi encontrada. Por favor, verifique se o id foi informado corretamente" }]`, não 404. O corpo é o exemplo do 400 na página oficial de [Consultar Carta de Correção](https://docs.notagateway.com.br/v2/reference/consultar-carta-de-corre%C3%A7%C3%A3o). Só o suporte disse que esse 400 é a resposta para carta que não existe: a mensagem fala em "Nota fiscal", mas vale para o id da carta (mensagem ao Luis em 15/12/2026). É a mesma regra da Consultar NF-e: `consultarCartaCorrecao` e `consultarNfe` reconhecem o "não existe" pelo mesmo helper (`naoEncontradaNaNg`, `client.ts`). Um 404 sem `NFe0001` é erro, e não descarta a carta (#831).
 
 ## O que o XML da carta NÃO traz (e de onde o MOVA tira para o PDF)
 

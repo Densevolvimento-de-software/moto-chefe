@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm'
 import { randomInt } from 'node:crypto'
+import assert from 'node:assert/strict'
 
 /**
  * Parte comum da semente dos testes de banco: Conta, grupo, loja e usuários.
@@ -43,6 +44,37 @@ export const semearModelo = (tx: Executor, rotulo: string) =>
 
 export const semearLoja = (tx: Executor, grupoId: string, nome: string) =>
   idDoInsert(tx, sql`insert into lojas (nome, cidade, endereco, grupo_id) values (${nome}, 'C', 'R', ${grupoId}) returning id`)
+
+/** Id do CNPJ de grupo de 1 CNPJ (o único de `cnpjs_grupo`). Lança se o grupo tiver outro número de linhas. */
+export const cnpjIdDoGrupo = async (tx: Executor, grupoId: string) => {
+  const { rows } = (await tx.execute(sql`select id from cnpjs_grupo where grupo_id = ${grupoId}`)) as unknown as { rows: { id: string }[] }
+  if (rows.length !== 1) throw new Error(`cnpjIdDoGrupo: ${rows.length} linhas em cnpjs_grupo; o helper só serve a grupo de 1 CNPJ`)
+  return rows[0].id
+}
+
+/**
+ * 2º CNPJ do grupo (o 1º é o do cadastro). Insere direto: o espelho da 0227 (`grupos_espelha_cnpj_do_grupo`)
+ * regrava todas as linhas de `cnpjs_grupo` com o CNPJ de `grupos` e colide com `cnpjs_grupo_grupo_cnpj_key`.
+ * Por isso, no mesmo teste, não faça `update` em `grupos` depois de semear o 2º.
+ */
+export const semearSegundoCnpj = (tx: Executor, grupoId: string) =>
+  idDoInsert(tx, sql`insert into cnpjs_grupo (grupo_id, cnpj) values (${grupoId}, ${cnpjDeTeste()}) returning id`)
+
+/** O `Tx` do drizzle: serve de executor e abre savepoint. */
+export type ExecutorComSavepoint = Executor & { transaction(fn: (sp: Executor) => Promise<unknown>): Promise<unknown> }
+
+// Savepoint: a recusa do banco fica dentro dele e a transação externa segue usável. Além do código, confere o que
+// `esperado` citar: a constraint, a coluna (NOT NULL) ou a mensagem (gatilho que levanta com `raise exception`).
+export async function recusado(tx: ExecutorComSavepoint, fn: (sp: Executor) => Promise<unknown>,
+  esperado: { codigo: string; constraint?: string; coluna?: string; mensagem?: string }) {
+  await assert.rejects(tx.transaction(fn), (e: unknown) => {
+    const causa = (e as { cause?: { code?: string; constraint?: string; column?: string; message?: string } }).cause
+    return causa?.code === esperado.codigo
+      && (esperado.constraint === undefined || causa.constraint === esperado.constraint)
+      && (esperado.coluna === undefined || causa.column === esperado.coluna)
+      && (esperado.mensagem === undefined || causa.message === esperado.mensagem)
+  })
+}
 
 export const semearContaVazia = (tx: Executor, { prefixo, nome }: { prefixo: string; nome: string }) =>
   idDoInsert(tx, sql`insert into contas (nome) values (${nomeDeTeste(prefixo, nome)}) returning id`)
