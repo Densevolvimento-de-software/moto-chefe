@@ -208,7 +208,7 @@ test('editar não troca o CNPJ da maquininha, mesmo com outro CNPJ do grupo no p
   })
 })
 
-// A unicidade da operadora é por CNPJ (0247): com 2 CNPJs, cada um tem a sua; com 1, a frase segue a de sempre ("no grupo").
+// Com 2 CNPJs a operadora é única por CNPJ (0247): cada um cadastra a sua, e repetir dentro do CNPJ é recusado com a frase do CNPJ.
 const comoLista = (lista: { nome: string; operadora: string; cnpjGrupoId: string | null }[]) => lista.map(m => [m.nome, m.operadora, m.cnpjGrupoId])
 
 test('grupo de 2 CNPJs: cada CNPJ cadastra a mesma operadora (#633)', async () => {
