@@ -3,9 +3,9 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { avisosDaLeitura, fraseDoCstat, fraseDoUltimoErro, fraseSemCertificado } from './frases-leitura'
 
-const A = { id: 'a', cnpj: '11222333000181' }
-const B = { id: 'b', cnpj: '45997418000153' }
-const C = { id: 'c', cnpj: '07526557000100' }
+const A = { id: 'a', cnpj: '11222333000181', ativo: true }
+const B = { id: 'b', cnpj: '45997418000153', ativo: true }
+const C = { id: 'c', cnpj: '07526557000100', ativo: true }
 
 test('1 CNPJ no grupo: a frase de sempre, sem citar CNPJ', () => {
   assert.equal(fraseSemCertificado([A], new Set(), 'a'), 'Este grupo não tem certificado digital cadastrado. Envie em /admin/certificados.')
@@ -29,6 +29,20 @@ test('3 CNPJs e o A1 em dois: cita o de menor número, qualquer que seja a ordem
     assert.match(frase, /O grupo tem o de 07\.526\.557\/0001-00,/)
     assert.doesNotMatch(frase, /11\.222\.333/)
   }
+})
+
+// O A1 de um CNPJ inativo não ajuda quem lê (o protótipo só citava CNPJ ativo): a frase pede o certificado deste CNPJ.
+test('o único A1 de outro CNPJ é de um CNPJ inativo: a frase não o cita e pede o certificado deste CNPJ', () => {
+  assert.equal(
+    fraseSemCertificado([A, { ...B, ativo: false }], new Set(['b']), 'a'),
+    'O CNPJ 11.222.333/0001-81 não tem certificado digital cadastrado. Envie em /admin/certificados.',
+  )
+})
+
+test('um inativo (menor número) e um ativo com A1: cita o ativo', () => {
+  const frase = fraseSemCertificado([A, B, { ...C, ativo: false }], new Set(['a', 'c']), 'b')
+  assert.match(frase, /O grupo tem o de 11\.222\.333\/0001-81,/)
+  assert.doesNotMatch(frase, /07\.526\.557/)
 })
 
 test('o A1 do próprio CNPJ não conta como "o de outro": a frase pede o certificado, sem citar ninguém', () => {

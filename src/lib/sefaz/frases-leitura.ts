@@ -7,14 +7,15 @@ import { CSTAT_CONSUMO_INDEVIDO, CSTAT_DOCUMENTO_LOCALIZADO, CSTAT_NENHUM_DOCUME
 export const FRASE_CNPJ_INATIVO = 'CNPJ inativo: a SEFAZ não é mais consultada.'
 
 /**
- * CNPJ sem certificado A1. Com 1 CNPJ no grupo, a frase de sempre. Com 2 ou mais a frase é do CNPJ, e se outro CNPJ do grupo tem
- * A1 ela avisa que o dele não serve: cada CNPJ lê as notas com o A1 gravado na linha dele (decisão D4 do Luis, 15/12). O outro
- * citado é o de menor número, para a ação (lista sem ordem) e a tela (lista ordenada) dizerem o mesmo.
+ * CNPJ sem certificado A1. Com 1 CNPJ no grupo, a frase de sempre. Com 2 ou mais a frase é do CNPJ, e se outro CNPJ ATIVO do grupo
+ * tem A1 ela avisa que o dele não serve: cada CNPJ lê as notas com o A1 gravado na linha dele (decisão D4 do Luis, 15/12). O A1 de
+ * um CNPJ inativo não entra (como no protótipo): não ajuda quem lê. O outro citado é o de menor número, para a ação (lista sem
+ * ordem) e a tela (lista ordenada) dizerem o mesmo.
  */
-export function fraseSemCertificado(cnpjs: readonly { id: string; cnpj: string }[], idsComA1: ReadonlySet<string>, cnpjGrupoId: string): string {
+export function fraseSemCertificado(cnpjs: readonly { id: string; cnpj: string; ativo: boolean }[], idsComA1: ReadonlySet<string>, cnpjGrupoId: string): string {
   if (!grupoTemVariosCnpjs(cnpjs)) return 'Este grupo não tem certificado digital cadastrado. Envie em /admin/certificados.'
   const deste = formatarCpfCnpj(cnpjs.find(c => c.id === cnpjGrupoId)?.cnpj)
-  const outro = cnpjs.filter(c => c.id !== cnpjGrupoId && idsComA1.has(c.id)).sort((a, b) => a.cnpj.localeCompare(b.cnpj))[0]
+  const outro = cnpjs.filter(c => c.ativo && c.id !== cnpjGrupoId && idsComA1.has(c.id)).sort((a, b) => a.cnpj.localeCompare(b.cnpj))[0]
   if (!outro) return `O CNPJ ${deste} não tem certificado digital cadastrado. Envie em /admin/certificados.`
   return `O CNPJ ${deste} não tem certificado digital. O grupo tem o de ${formatarCpfCnpj(outro.cnpj)}, que não serve para ler as notas deste. Envie o certificado dele em /admin/certificados.`
 }
