@@ -285,7 +285,7 @@ test('grupo que já teve o 1º acesso: a ligação cria a adesão da loja ligada
   assert.deepEqual(await adesoesDoGrupo(g.grupoId), [{ loja_id: g.segunda, valor: '399.00', vencimento: hojeBrt(), status: 'aberta' }])
 })
 
-test('ligação sem adesão a cobrar: taxa zero, contrato v1 ou grupo sem 1º acesso não criam a adesão', async () => {
+test('ligação sem adesão a cobrar: com taxa zero ou contrato v1, mesmo no grupo que já teve o 1º acesso, a ficha liga e a adesão não nasce', async () => {
   const semTaxa = await fichaDoGrupoDeDuasLojas('LigaSemTaxa', { primeiroAcesso: true, taxa: '0' })
   const v1 = await fichaDoGrupoDeDuasLojas('LigaV1', { primeiroAcesso: true, versao: 1 })
   for (const g of [semTaxa, v1]) {

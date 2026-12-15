@@ -310,6 +310,13 @@ test('loja desativada não gera cobrança nova', async () => {
   assert.deepEqual(r.filter(x => x.grupo.startsWith(nomeDeTeste(P, g.nome))), [])
 })
 
+test('grupo desativado não gera cobrança, mesmo com a ficha ligada à loja ativa', async () => {
+  const g = await grupoComAcesso('GrupoInativo', 1)
+  await db.execute(sql`update grupos set ativo = false where id = ${g.grupoId}`)
+  await gerarCobrancas(CRON)
+  assert.deepEqual(await cobrancasDo(g.grupoId), [])
+})
+
 test('o valor e a taxa vêm da ficha da loja, mesmo com outro valor na configuração do grupo; a isenção segue do grupo', async () => {
   const g = await grupoComAcesso('Override', 1)
   await db.execute(sql`insert into mensalidade_config (grupo_id, valor_mensal, taxa_implantacao, isento) values (${g.grupoId}, 999, 777, false)`)
