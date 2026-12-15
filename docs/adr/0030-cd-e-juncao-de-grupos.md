@@ -107,9 +107,16 @@ No código de hoje:
   CD: é como se limpa o que a loja deixou antes de virar CD. O agendamento público do CD responde
   como loja que não existe, e a importação das garantias da fábrica pula a moto do CD e mostra o
   chassi dela.
+- No #631, quem tem o CD como loja no cadastro e não é `admin_geral` nem `admin_socio` (o
+  `admin_rede` chega como sócio) vê e abre só as telas da lista do CD (`ITENS_DO_CD`, em
+  `src/lib/navegacao.ts`): Dashboard, Meus Documentos, Showroom, Entrada, Transferências, Compras,
+  Montagens, Usuários, Folha, Calendário, Ações e Lojas, cada uma ainda pelo papel. A lista só tira:
+  nem a liberação por pessoa nem o papel extra abrem tela de fora dela. A regra olha `lojas.tipo`,
+  que `getUsuarioLogado` traz como `lojaTipo` na mesma consulta do usuário, sem ler a chave
+  `grupo_varios_cnpjs`. O Novo lançamento do Caixa e as impressões do Relatório Fábrica e das
+  Garantias seguem a mesma regra.
 - No #632, o `admin_geral` cria o CD na tela de Lojas, no grupo com a chave `grupo_varios_cnpjs`.
-- Falta: o menu de quem tem o CD como loja no cadastro, as listas de lojas com e sem o CD, e o
-  Showroom e o selo, no #631. A junção está no #637.
+- Falta: as listas de lojas com e sem o CD, e o Showroom e o selo, no #631. A junção está no #637.
 - Antes da junção, a contagem confere se o grupo do CD tem venda, reserva, caixa, despesa, OS,
   garantia ou peça, que o CD não aceita; o que houver é decidido com o Luis antes do ensaio.
 - Fase 0 do #637: o que é uma linha por grupo e precisa continuar. O Mercado Pago, por exemplo, é um
