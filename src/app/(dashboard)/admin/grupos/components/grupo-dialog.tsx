@@ -144,8 +144,9 @@ export function GrupoDialog({ modo, inicial, contas = [], open, onOpenChange }: 
 
   async function handleSalvar() {
     const criando = modo === 'criar'
+    // No Editar só o nome é obrigatório: a frase é a do servidor (`exigirNome`), não a que manda preencher o que é opcional.
     if (!nome.trim() || (criando && (!cnpjNovo.cnpj.trim() || !loja.nome.trim() || !loja.cidade.trim() || !loja.endereco.trim()))) {
-      toast.error('Preencha todos os campos')
+      toast.error(criando ? 'Preencha todos os campos' : 'Nome obrigatório')
       return
     }
     setLoading(true)

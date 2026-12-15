@@ -445,12 +445,13 @@ type Tela = Awaited<ReturnType<typeof montar>>
 /** Clica no botão do cartão: "Editar" abre, "Fechar" recolhe. */
 const alternar = (t: Tela, id: string) => t.act(async () => { clicar(botaoDo(id)) })
 
-test('Editar sem o nome do grupo: não chama o servidor e pede para preencher', async () => {
+// No Editar só o nome é obrigatório: a frase é a que o servidor já usa, e não manda preencher o que é opcional.
+test('Editar sem o nome do grupo: não chama o servidor e diz "Nome obrigatório"', async () => {
   const t = await montar({ modo: 'editar', inicial: GRUPO })
   await t.preencher('grupo-nome', '   ')
   await t.clique('Salvar')
   assert.equal(api.editar.mock.callCount(), 0)
-  assert.deepEqual(toast.error.mock.calls.map(c => c.arguments[0]), ['Preencha todos os campos'])
+  assert.deepEqual(toast.error.mock.calls.map(c => c.arguments[0]), ['Nome obrigatório'])
 })
 
 test('Editar mostra a seção "CNPJs do grupo" com um cartão por CNPJ: razão social, número com máscara, as lojas que o usam e o botão Editar', async () => {
