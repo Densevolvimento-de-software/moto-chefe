@@ -35,7 +35,7 @@ export type ResultadoLogo = { ok: true; kb: number } | { ok: false; erro: string
 
 const PAPEIS = ['admin_geral', 'admin_socio']
 
-/** Grupo com 2 ou mais CNPJs e sem o CNPJ da logo no pedido. O card manda o CNPJ de cada linha; a frase cobre o pedido que chega sem ele. */
+/** Grupo com 2 ou mais CNPJs e sem o CNPJ da logo no pedido. O painel manda o CNPJ aberto; a frase cobre o pedido que chega sem ele. */
 export const FRASE_LOGO_VARIOS_CNPJS = 'Este grupo tem mais de um CNPJ. Escolha o CNPJ da logo.'
 
 /** Caminho no bucket privado `logos-danfe`: `<pasta>/logo.png`, com a pasta lida no servidor (CNPJ ou grupo), nunca de entrada do usuário. */

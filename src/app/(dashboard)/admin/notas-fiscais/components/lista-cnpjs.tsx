@@ -11,6 +11,7 @@ import {
   lojasDoCnpj, razaoDoCnpj, resumoDaLogo, resumoDaNg, resumoDaRegra, resumoDoA1, resumoDoGrupo, seloDaLinha, textoDasFaltas,
   type Resumo, type Tom,
 } from './resumo-cnpj'
+import { PainelCnpj } from './painel-cnpj'
 
 const COR_DO_PONTO: Record<Tom, string> = { verde: 'bg-success', ambar: 'bg-warning', cinza: 'bg-input' }
 
@@ -80,9 +81,9 @@ function CartaoDoCnpj({ c, onAbrir }: { c: LinhaCnpj; onAbrir: () => void }) {
 
 /**
  * Uma linha por CNPJ dos grupos que o usuário vê (#628), com o selo "pronto para emitir" que a emissão confere.
- * Tabela a partir de 1280 px, cartões abaixo. "Configurar" abre o painel do CNPJ, por ora só com o cabeçalho.
+ * Tabela a partir de 1280 px, cartões abaixo. "Configurar" abre o painel do CNPJ, com o que ele grava.
  */
-export function ListaCnpjs({ grupos, mostrarRede }: { grupos: GrupoDaTela[]; mostrarRede: boolean }) {
+export function ListaCnpjs({ grupos, links, mostrarRede, podeEditarCredencial }: { grupos: GrupoDaTela[]; links: Record<string, string>; mostrarRede: boolean; podeEditarCredencial: boolean }) {
   // O painel guarda o id, não a linha: o que ele mostra é sempre o da lista que o servidor mandou por último.
   const [painel, setPainel] = useState<{ aberto: boolean; cnpjGrupoId: string | null }>({ aberto: false, cnpjGrupoId: null })
   const abrir = (cnpjGrupoId: string) => setPainel({ aberto: true, cnpjGrupoId })
@@ -140,7 +141,7 @@ export function ListaCnpjs({ grupos, mostrarRede }: { grupos: GrupoDaTela[]; mos
         ))}
       </div>
 
-      {/* Painel do CNPJ: 576 px à direita no computador e a tela inteira no celular. O corpo fica vazio até o PR do conteúdo. */}
+      {/* Painel do CNPJ: 576 px à direita no computador e a tela inteira no celular. O `key` recomeça o corpo a cada CNPJ: nada do anterior fica. */}
       <Sheet open={painel.aberto && !!alvo} onOpenChange={aberto => { if (!aberto) setPainel(p => ({ ...p, aberto: false })) }}>
         {alvo && (
           <SheetContent side="right" showCloseButton={false} className="gap-0 p-0 data-[side=right]:w-full data-[side=right]:sm:max-w-xl">
@@ -156,6 +157,7 @@ export function ListaCnpjs({ grupos, mostrarRede }: { grupos: GrupoDaTela[]; mos
               </div>
               <SheetClose render={<Button variant="outline" size="sm" />}>Fechar</SheetClose>
             </SheetHeader>
+            <PainelCnpj key={alvo.cnpj.cnpjGrupoId} grupoId={alvo.grupo.grupoId} c={alvo.cnpj} logoUrl={links[alvo.cnpj.cnpjGrupoId] ?? null} podeEditarCredencial={podeEditarCredencial} />
           </SheetContent>
         )}
       </Sheet>

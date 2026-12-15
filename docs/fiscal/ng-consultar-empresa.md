@@ -1,6 +1,6 @@
 # Consultar Empresa na Nota Gateway
 
-Resumo escrito à mão para conferir o CNPJ da empresa e ler a situação e o regime dela ao salvar a credencial e a regra fiscal. Cite sempre a página oficial, não este arquivo.
+Resumo escrito à mão para conferir o CNPJ da empresa e ler a situação e o regime dela ao salvar a credencial e a regra fiscal e ao abrir o painel do CNPJ. Cite sempre a página oficial, não este arquivo.
 
 - Página oficial: https://docs.notagateway.com.br/v2/reference/consultar-empresa
 - `updatedAt` da página na consulta: `2026-11-26T22:17:48.000Z` (consultado em 13/12/2026). Para saber se este resumo está velho: `curl -s https://docs.notagateway.com.br/v2/reference/consultar-empresa.md | head -3`.
@@ -42,7 +42,9 @@ Resumo escrito à mão para conferir o CNPJ da empresa e ler a situação e o re
 ## Onde vive no MOVA
 
 - `src/lib/notagateway/client.ts`: `cadastroDaEmpresaNaNg` faz o `GET` (via `consultarEmpresa`) e devolve `cnpj`, `status`, `dadosObrigatoriosPreenchidos` e `optanteSimplesNacional`. `dadosDaEmpresaNaNg` (DANFE e carta) não recebe a situação.
+- Tempo limite: só `cadastroDaEmpresaNaNg` tem, o mesmo de 15 s da consulta de inutilização (`TEMPO_LIMITE_DA_CONSULTA_MS`); sem resposta, lança `TimeoutError`. O painel do CNPJ a dispara ao abrir, e o Next despacha as Server Actions uma por vez por cliente (`node_modules/next/dist/docs/app/guides/server-actions.md`, "Sequential dispatch on the client"): sem limite, uma NG lenta seguraria o "Salvar" seguinte sem fim. `ufDaEmpresa`, `serieEUfDaEmpresaNaNg` e `dadosDaEmpresaNaNg` seguem sem limite: a emissão não muda. No estouro, cada uso mostra a frase fixa que já mostra para qualquer falha da NG: o salvar da credencial recusa e não grava nada, o da regra já gravou e volta sem o aviso de regime, e o painel mostra `FRASE_CADASTRO_NAO_LIDO`.
 - `src/lib/notagateway/credencial.ts`: `salvarCredencial` confere o `cnpj` com o CNPJ do grupo e devolve o aviso de situação, da mesma consulta.
 - `src/lib/notagateway/regra-fiscal.ts`: `salvarRegraFiscal` consulta a empresa depois de gravar, só se o CNPJ tem credencial, e devolve o aviso de regime.
+- `src/lib/notagateway/situacao-na-ng.ts`, chamada por `situacaoNaNgAction` (`admin/notas-fiscais/actions.ts`): com o painel de um CNPJ que tem empresa aberto, o painel lê a NG e mostra o aviso de situação e "Simples Nacional na NG: Sim/Não" (`optanteSimplesNacional`; `null`, a NG não disse, não mostra a linha). É uma leitura por abertura do painel, e outra quando a empresa é cadastrada ou trocada com o painel aberto; a lista nunca chama a NG. Só `admin_geral` e `admin_socio`, com o grupo e o CNPJ conferidos no servidor. NG fora ou sem resposta: `FRASE_CADASTRO_NAO_LIDO`, e o resto do painel segue.
 - `src/lib/notagateway/avisos-cadastro.ts`: as frases e as funções `avisoDaSituacao` e `avisoDoRegime`.
-- Fora daqui: UF e séries (`ufDaEmpresa` e `serieEUfDaEmpresaNaNg` em `client.ts`).
+- Fora daqui: UF e séries (`ufDaEmpresa` e `serieEUfDaEmpresaNaNg` em `client.ts`), sem tempo limite.

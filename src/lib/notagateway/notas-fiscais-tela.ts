@@ -16,7 +16,7 @@ import { cnpjDeEntradaQueVale, cnpjEmissorDaMoto, estadosDosCnpjsParaEmitir, fal
 type Executor = Pick<typeof db, 'select' | 'execute'>
 
 /** Os campos da regra como o formulário os mostra: texto, e vazio no lugar de nulo. O `crt` fica de fora: o regime vem da NG (Q6a). */
-export const regraParaTela = (r: typeof regrasFiscaisSaida.$inferSelect) => ({
+const regraParaTela = (r: typeof regrasFiscaisSaida.$inferSelect) => ({
   naturezaOperacao: r.naturezaOperacao, cfopInterno: r.cfopInterno, cstIcmsInterno: r.cstIcmsInterno,
   cfopInterestadual: r.cfopInterestadual, cstIcmsInterestadual: r.cstIcmsInterestadual, aliquotaIcmsInterestadual: r.aliquotaIcmsInterestadual ?? '',
   cstPis: r.cstPis, aliquotaPis: r.aliquotaPis ?? '', cstCofins: r.cstCofins, aliquotaCofins: r.aliquotaCofins ?? '',
@@ -31,10 +31,12 @@ export type LinhaCnpj = {
   razaoSocial: string | null
   /** Só as lojas ativas que usam o CNPJ. */
   lojas: string[]
-  /** Nulo quando o CNPJ não tem A1: o A1 de outro CNPJ do grupo não conta para este. */
-  a1: { titular: string; uf: string; validoAte: string; valido: boolean } | null
+  /** Nulo quando o CNPJ não tem A1: o A1 de outro CNPJ do grupo não conta para este. O `cnpj` é o do certificado, que pode ser outro da mesma raiz. */
+  a1: { titular: string; cnpj: string; uf: string; validoAte: string; valido: boolean } | null
   /** Nulo quando o CNPJ não tem empresa na Nota Gateway. */
   ng: { ambiente: 'Homologacao' | 'Producao' } | null
+  /** O gravado, também sem empresa: o formulário parte dele, senão cadastrar a empresa trocaria Produção por Homologação sem avisar. */
+  ambienteGravado: 'Homologacao' | 'Producao' | null
   regra: boolean
   /** Os valores da regra como o formulário do painel os mostra; nulo sem regra. */
   valoresDaRegra: RegraDoCnpj | null
@@ -110,6 +112,7 @@ export async function linhasDosGrupos(grupoIds: string[], contaDoEscopo: string 
       logoEnviadaEm: notagatewayConfig.logoEnviadaEm,
       logoEnviadaPor: usuarios.nome,
       ufDoA1: certificadosDigitais.uf,
+      cnpjDoA1: certificadosDigitais.cnpj,
       // Todas as linhas do grupo, ativas ou não: é o que diz se a cópia da logo por grupo, de antes do #628, é deste CNPJ.
       totalDeCnpjs: sql<number>`(select count(*)::int from cnpjs_grupo todos where todos.grupo_id = ${grupos.id})`,
       lojas: sql<string[]>`coalesce(array_agg(${lojas.nome} order by ${lojas.nome}) filter (where ${lojas.id} is not null), '{}')`,
@@ -122,7 +125,7 @@ export async function linhasDosGrupos(grupoIds: string[], contaDoEscopo: string 
     .leftJoin(certificadosDigitais, and(eq(certificadosDigitais.grupoId, cnpjsGrupo.grupoId), eq(certificadosDigitais.cnpjGrupoId, cnpjsGrupo.id)))
     .leftJoin(lojas, and(eq(lojas.grupoId, cnpjsGrupo.grupoId), eq(lojas.cnpjGrupoId, cnpjsGrupo.id), eq(lojas.ativa, true)))
     .where(and(inArray(grupos.id, grupoIds), daContaDoEscopo(grupos.contaId, contaDoEscopo)))
-    .groupBy(grupos.id, grupos.nome, contas.nome, cnpjsGrupo.id, cnpjsGrupo.cnpj, cnpjsGrupo.razaoSocial, notagatewayConfig.ambiente, notagatewayConfig.siteDanfe, notagatewayConfig.logoEnviadaEm, usuarios.nome, certificadosDigitais.uf)
+    .groupBy(grupos.id, grupos.nome, contas.nome, cnpjsGrupo.id, cnpjsGrupo.cnpj, cnpjsGrupo.razaoSocial, notagatewayConfig.ambiente, notagatewayConfig.siteDanfe, notagatewayConfig.logoEnviadaEm, usuarios.nome, certificadosDigitais.uf, certificadosDigitais.cnpj)
     .orderBy(grupos.nome, grupos.id, cnpjsGrupo.cnpj)
 
   const doCnpj = rows.flatMap(r => (r.cnpjGrupoId !== null && r.cnpj !== null ? [{ ...r, cnpjGrupoId: r.cnpjGrupoId, cnpj: r.cnpj }] : []))
@@ -143,8 +146,9 @@ export async function linhasDosGrupos(grupoIds: string[], contaDoEscopo: string 
       cnpj: r.cnpj,
       razaoSocial: r.razaoSocial,
       lojas: r.lojas,
-      a1: e.a1 && r.ufDoA1 !== null ? { ...e.a1, uf: r.ufDoA1 } : null,
+      a1: e.a1 && r.ufDoA1 !== null && r.cnpjDoA1 !== null ? { ...e.a1, uf: r.ufDoA1, cnpj: r.cnpjDoA1 } : null,
       ng: e.empresa ? { ambiente: ambienteDaNg(r.ambiente ?? '') } : null,
+      ambienteGravado: r.ambiente === null ? null : ambienteDaNg(r.ambiente),
       regra: e.regra,
       valoresDaRegra: regras.get(r.cnpjGrupoId) ?? null,
       siteDanfe: r.siteDanfe,

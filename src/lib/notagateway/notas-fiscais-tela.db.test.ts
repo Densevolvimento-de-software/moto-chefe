@@ -54,14 +54,14 @@ async function grupoComDoisCnpjs(tx: Tx, contaId: string, nome: string) {
   return { grupoId: g.grupoId, loja1: g.lojaId, loja2, cnpj1: g.cnpjId, cnpj2 }
 }
 
-async function a1(tx: Tx, grupoId: string, cnpjId: string, valido = true, titular = 'T', uf = 'MG') {
+async function a1(tx: Tx, grupoId: string, cnpjId: string, valido = true, titular = 'T', uf = 'MG', cnpj = '0') {
   await linhas(tx, sql`insert into certificados_digitais (grupo_id, cnpj_grupo_id, arquivo, senha, cnpj, titular, uf, valido_ate)
-    values (${grupoId}, ${cnpjId}, 'x', 'x', '0', ${titular}, ${uf}, ${valido ? sql`now() + interval '30 days'` : sql`now() - interval '1 day'`})`)
+    values (${grupoId}, ${cnpjId}, 'x', 'x', ${cnpj}, ${titular}, ${uf}, ${valido ? sql`now() + interval '30 days'` : sql`now() - interval '1 day'`})`)
 }
 
-async function config(tx: Tx, grupoId: string, cnpjId: string, o: { ambiente?: string; logoEnviadaEm?: string | null; empresa?: string; site?: string; logoEnviadaPor?: string } = {}) {
+async function config(tx: Tx, grupoId: string, cnpjId: string, o: { ambiente?: string; logoEnviadaEm?: string | null; empresa?: string | null; token?: string; site?: string; logoEnviadaPor?: string } = {}) {
   await linhas(tx, sql`insert into notagateway_config (grupo_id, cnpj_grupo_id, token, empresa_id, ambiente, logo_enviada_em, site_danfe, logo_enviada_por)
-    values (${grupoId}, ${cnpjId}, 'x', ${o.empresa ?? 'e'}, ${o.ambiente ?? 'Homologacao'}, ${o.logoEnviadaEm ?? null}, ${o.site ?? null}, ${o.logoEnviadaPor ?? null})`)
+    values (${grupoId}, ${cnpjId}, ${o.token ?? 'x'}, ${o.empresa === undefined ? 'e' : o.empresa}, ${o.ambiente ?? 'Homologacao'}, ${o.logoEnviadaEm ?? null}, ${o.site ?? null}, ${o.logoEnviadaPor ?? null})`)
 }
 
 async function regra(tx: Tx, grupoId: string, cnpjId: string) {
@@ -361,13 +361,13 @@ for (const ligada of [true, false]) {
 
 const uma = (res: Awaited<ReturnType<typeof tela.linhasPorCnpj>>, cnpjGrupoId: string) => res.flatMap(g => g.cnpjs).find(c => c.cnpjGrupoId === cnpjGrupoId)!
 
-test('L1C: grupo com 1 CNPJ: a linha traz o titular e a UF do A1, os valores da regra, o site, quem enviou a logo e o ambiente, sem o id da empresa na NG', async () => {
+test('L1C: grupo com 1 CNPJ: a linha traz o titular e a UF do A1, os valores da regra, o site, quem enviou a logo e o ambiente, sem o id da empresa na NG nem o token', async () => {
   await emTransacaoDesfeita(async tx => {
     const contaId = await semearContaVazia(tx, { ...SEMENTE, nome: 'L1C' })
     const g = await grupoDeUmCnpj(tx, contaId, 'L1C')
     const quem = await idDoInsert(tx, sql`insert into usuarios (id, nome, email, papel) values (gen_random_uuid(), 'Quem Enviou', ${`l1c-${randomInt(10 ** 9)}@teste.invalid`}, 'admin_geral') returning id`)
     await a1(tx, g.grupoId, g.cnpjId, true, 'EMPRESA L1C LTDA', 'MG')
-    await config(tx, g.grupoId, g.cnpjId, { ambiente: 'Producao', empresa: 'empresa-secreta-l1c', logoEnviadaEm: '2026-12-02T15:00:00Z', site: 'www.l1c.com.br', logoEnviadaPor: quem })
+    await config(tx, g.grupoId, g.cnpjId, { ambiente: 'Producao', empresa: 'empresa-secreta-l1c', token: 'token-secreto-l1c', logoEnviadaEm: '2026-12-02T15:00:00Z', site: 'www.l1c.com.br', logoEnviadaPor: quem })
     await linhas(tx, sql`insert into regras_fiscais_saida (grupo_id, cnpj_grupo_id, natureza_operacao, cfop_interno, cst_icms_interno, cfop_interestadual, cst_icms_interestadual,
       aliquota_icms_interestadual, cst_pis, aliquota_pis, cst_cofins, origem_fixa, ibpt_federal, crt)
       values (${g.grupoId}, ${g.cnpjId}, 'Venda L1C', '5405', '60', '6404', '00', 12, '01', 0.65, '01', '0', 31.6, 1)`)
@@ -382,6 +382,7 @@ test('L1C: grupo com 1 CNPJ: a linha traz o titular e a UF do A1, os valores da 
     })
     assert.deepEqual([c.siteDanfe, c.logoEnviadaPor, c.logoEnviadaEm], ['www.l1c.com.br', 'Quem Enviou', '2026-12-02T15:00:00.000Z'])
     assert.ok(!JSON.stringify(res).includes('empresa-secreta-l1c'), 'a lista vai para a tela: sem o id da empresa na NG')
+    assert.ok(!JSON.stringify(res).includes('token-secreto-l1c'), 'nem o token')
     assert.ok(!('crt' in c.valoresDaRegra!), 'o regime vem da NG (Q6a): o CRT não vai para o painel')
   })
 })
@@ -395,6 +396,18 @@ test('regra e A1 são de cada CNPJ: o CNPJ sem regra e sem A1 volta com valores 
     assert.equal(uma(res, g.cnpj1).valoresDaRegra?.naturezaOperacao, 'Venda')
     const b = uma(res, g.cnpj2)
     assert.deepEqual([b.valoresDaRegra, b.a1, b.regra, b.siteDanfe, b.logoEnviadaPor], [null, null, false, null, null])
+  })
+})
+
+test('o A1 traz o CNPJ do certificado, que pode ser outro da mesma raiz, e não o da linha', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const contaId = await semearContaVazia(tx, { ...SEMENTE, nome: 'A1CNPJ' })
+    const g = await grupoDeUmCnpj(tx, contaId, 'A1CNPJ')
+    const daLinha = await cnpjDoId(tx, g.cnpjId)
+    const doCertificado = `${daLinha.slice(0, 8)}${daLinha.slice(8, 12) === '0001' ? '0002' : '0001'}00`
+    await a1(tx, g.grupoId, g.cnpjId, true, 'MATRIZ A1CNPJ LTDA', 'MG', doCertificado)
+    const c = uma(await tela.linhasPorCnpj(socio(contaId, g.lojaId), tx), g.cnpjId)
+    assert.deepEqual([c.cnpj, c.a1?.cnpj], [daLinha, doCertificado])
   })
 })
 
@@ -418,5 +431,19 @@ test('P2/P3: a cópia por grupo de antes do #628 só vale para o CNPJ do grupo d
     assert.deepEqual(uma(res, dois.cnpj1).caminhosDaLogo, [`${dois.cnpj1}/logo.png`], 'com 2 CNPJs o legado não é de nenhum')
     assert.deepEqual(uma(res, dois.cnpj2).caminhosDaLogo, [`${dois.cnpj2}/logo.png`])
     assert.deepEqual(uma(res, desativado.cnpjId).caminhosDaLogo, [`${desativado.cnpjId}/logo.png`], 'o CNPJ desativado também conta como CNPJ do grupo')
+  })
+})
+
+test('credencial gravada sem o id da empresa na NG: o CNPJ fica sem empresa na linha, com o ambiente gravado, e a falta aparece; o token gravado não vai para a tela', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const contaId = await semearContaVazia(tx, { ...SEMENTE, nome: 'SEMEMP' })
+    const g = await grupoDeUmCnpj(tx, contaId, 'SEMEMP')
+    await config(tx, g.grupoId, g.cnpjId, { empresa: null, token: 'token-legado-sememp', ambiente: 'Producao' })
+    const res = await tela.linhasPorCnpj(socio(contaId, g.lojaId), tx)
+    const c = uma(res, g.cnpjId)
+    assert.equal(c.ng, null)
+    assert.equal(c.ambienteGravado, 'Producao')
+    assert.ok(c.faltas.includes(emissor.SEM_EMPRESA_NOTA_GATEWAY))
+    assert.ok(!JSON.stringify(res).includes('token-legado-sememp'))
   })
 })
