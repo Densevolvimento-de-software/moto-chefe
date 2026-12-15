@@ -25,15 +25,15 @@ async function checarLojaDestino(usuario: Usuario, transferenciaId: string) {
     .from(transferencias)
     .where(eq(transferencias.id, transferenciaId))
     .limit(1)
-  if (!t) throw new Error('Transferência não encontrada')
+  if (!t) throw new RecusaUsuario('Transferência não encontrada')
   if (ADMINS.includes(usuario.papel)) {
-    if (!(await podeAbrirRegistroDaLoja(usuario, t.lojaDestinoId))) throw new Error('Transferência não encontrada')
+    if (!(await podeAbrirRegistroDaLoja(usuario, t.lojaDestinoId))) throw new RecusaUsuario('Transferência não encontrada')
     return t
   }
   if (t.lojaDestinoId !== usuario.lojaId) {
     // Transferência de outra Conta recebe a frase do id inexistente: a de permissão revelaria que ela existe.
-    if (!(await lojaDoEscopo(usuario, t.lojaDestinoId))) throw new Error('Transferência não encontrada')
-    throw new Error('Sem permissão para responder transferência de outra loja')
+    if (!(await lojaDoEscopo(usuario, t.lojaDestinoId))) throw new RecusaUsuario('Transferência não encontrada')
+    throw new RecusaUsuario('Sem permissão para responder transferência de outra loja')
   }
   return t
 }
@@ -74,10 +74,15 @@ async function solicitarTransferencia(
   revalidatePath('/estoque')
 }
 
-export async function aceitarTransferenciaAction(transferenciaId: string) {
+// Como o pedir: a recusa volta como valor (#404).
+export async function aceitarTransferenciaAction(...a: Parameters<typeof aceitarTransferencia>) {
+  return acao(() => aceitarTransferencia(...a))
+}
+
+async function aceitarTransferencia(transferenciaId: string) {
   const usuario = await getUsuarioLogado()
   if (!['admin_geral', 'admin_socio', 'aux_adm'].includes(usuario.papel)) {
-    throw new Error('Sem permissão para aceitar transferência')
+    throw new RecusaUsuario('Sem permissão para aceitar transferência')
   }
   const { motoId, lojaDestinoId } = await checarLojaDestino(usuario, transferenciaId)
   // A transferência pendente não segura a moto: ela pode ter ganhado reserva ou pedido de aprovação depois do pedido.

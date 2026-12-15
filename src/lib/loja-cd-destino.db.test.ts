@@ -126,11 +126,11 @@ test('aceitar a transferência para o CD de moto que ganhou reserva depois do pe
   const transferenciaDe = async (moto: string) => (await execRows(sql`select id from transferencias where moto_id = ${moto}`))[0].id as string
 
   entrarComo(c, PERSONAS['admin_socio'])
-  await assert.rejects(transferencias.aceitarTransferenciaAction(await transferenciaDe(comReserva)), { message: FRASE_MOTO_COM_VENDA_NAO_VAI_AO_CD })
+  assert.deepEqual(await transferencias.aceitarTransferenciaAction(await transferenciaDe(comReserva)), { ok: false, erro: FRASE_MOTO_COM_VENDA_NAO_VAI_AO_CD })
   assert.equal(await lojaDaMoto(db, comReserva), c.lojaId)
   assert.deepEqual(await transferenciasDaMoto(comReserva), ['pendente'])
 
-  await transferencias.aceitarTransferenciaAction(await transferenciaDe(livre))
+  ok(await transferencias.aceitarTransferenciaAction(await transferenciaDe(livre)), 'aceitar a transferência')
   assert.equal(await lojaDaMoto(db, livre), c.cdId)
 })
 
@@ -144,7 +144,7 @@ test('aceitar a transferência para outra loja comum de moto com reserva segue c
   ok(await vendas.registrarReservaAction(reservaDe(moto)), 'reservar')
   entrarComo(c, PERSONAS['admin_socio'])
   const [{ id }] = await execRows(sql`select id from transferencias where moto_id = ${moto}`)
-  await transferencias.aceitarTransferenciaAction(id)
+  ok(await transferencias.aceitarTransferenciaAction(id), 'aceitar a transferência')
   assert.equal(await lojaDaMoto(db, moto), outraLoja)
 })
 
@@ -173,7 +173,7 @@ test('aceitar a transferência para o CD enquanto outra sessão segura a moto co
   const [{ id: transferenciaId }] = await execRows(sql`select id from transferencias where moto_id = ${moto}`)
 
   await comReservaSemCommit(c, moto, async segura => {
-    const aceite = transferencias.aceitarTransferenciaAction(transferenciaId).then(() => 'aceitou', (e: Error) => e.message)
+    const aceite = transferencias.aceitarTransferenciaAction(transferenciaId).then(r => (r.ok ? 'aceitou' : r.erro), (e: Error) => e.message)
     await ate(async () => (await segura.esperandoPor([segura.pid])).length === 1, 'o aceite esperando a linha da moto')
     await segura.soltar()
     assert.equal(await aceite, FRASE_MOTO_COM_VENDA_NAO_VAI_AO_CD)
@@ -267,7 +267,7 @@ test('Conta B com o CD da Conta A forjado como destino: a recusa de destino de s
   entrarComo(b, PERSONAS['admin_socio'])
   assert.deepEqual(await transferencias.solicitarTransferenciaAction(comReservaDeB, a.cdId!), { ok: false, erro: 'Loja de destino fora do seu grupo' })
   await assert.rejects(estoque.editarMotoAction(comReservaDeB, { lojaId: a.cdId! }), { message: 'Loja fora do seu grupo' })
-  await assert.rejects(transferencias.aceitarTransferenciaAction(transferenciaDeA), { message: 'Transferência não encontrada' })
+  assert.deepEqual(await transferencias.aceitarTransferenciaAction(transferenciaDeA), { ok: false, erro: 'Transferência não encontrada' })
   entrarComo(b, PERSONAS['admin_geral'])
   await assert.rejects(acoes.reatribuirLojaMotaAction(faturadaDeB, a.cdId!, 'x'), { message: 'Loja não encontrada' })
 
