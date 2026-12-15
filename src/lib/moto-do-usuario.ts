@@ -5,7 +5,7 @@ import { lojaIdEhCd, podeAgirNaLoja, podeVenderMotoDaLoja } from '@/lib/acesso-r
 import { lojaNoEscopo } from '@/lib/conta'
 import { RecusaUsuario } from '@/lib/resultado-action'
 import { MOTO_ARQUIVADA } from '@/lib/arquivar-moto-regras'
-import { FRASE_CD_SO_MOTO } from '@/lib/loja-cd'
+import { FRASE_CD_SO_MOTO, FRASE_MOTO_COM_VENDA_NAO_VAI_AO_CD } from '@/lib/loja-cd'
 
 type Executor = Pick<typeof db, 'select'>
 // Só dentro de transação: fora dela o FOR UPDATE soltaria a moto logo depois da leitura.
@@ -97,7 +97,7 @@ export async function exigirMotoPodeIrAoDestino(exec: Executor, motoId: string, 
     .where(and(eq(aprovacoesVenda.motoId, motoId), eq(aprovacoesVenda.status, 'pendente'))).limit(1)
   const [pedidoDeVenda] = await exec.select({ id: pedidosVenda.id }).from(pedidosVenda)
     .where(and(eq(pedidosVenda.motoId, motoId), eq(pedidosVenda.status, 'pendente'))).limit(1)
-  if (moto?.status === 'faturada' || reserva || aprovacao || pedidoDeVenda) throw new RecusaUsuario(FRASE_CD_SO_MOTO)
+  if (moto?.status === 'faturada' || reserva || aprovacao || pedidoDeVenda) throw new RecusaUsuario(FRASE_MOTO_COM_VENDA_NAO_VAI_AO_CD)
 }
 
 /**

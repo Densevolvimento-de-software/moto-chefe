@@ -1,6 +1,6 @@
 // Teste de banco: Postgres descartável. D6 do #631: o CD não vende, então não recebe moto com reserva ativa, pedido de aprovação
 // pendente ou faturada, que a venda dela ficaria no CD. Pedir a transferência, aceitá-la, Editar moto e Reatribuir loja recusam o
-// destino CD com a frase do CD; para uma loja comum nada muda. Só a fronteira de fora é simulada: sessão, cookie do grupo ativo,
+// destino CD com a frase da venda em andamento; para uma loja comum nada muda. Só a fronteira de fora é simulada: sessão, cookie do grupo ativo,
 // revalidatePath, Kommo e WhatsApp.
 import { after, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -8,7 +8,7 @@ import { sql } from 'drizzle-orm'
 import { ate, sessaoQueSegura, type SessaoDeCorrida } from '@/test/corrida'
 import { nomeDeTeste, semearLoja } from '@/test/semear-conta'
 import { PERSONAS, lojaDaMoto, reservaDe, semearContaComCd, semearMotoDisponivel, sessaoDaPersona, vendaDe, type ContaComCd, type Persona } from '@/test/semear-loja-cd'
-import { FRASE_CD_SO_MOTO } from '@/lib/loja-cd'
+import { FRASE_MOTO_COM_VENDA_NAO_VAI_AO_CD } from '@/lib/loja-cd'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) throw new Error('Use somente Postgres descartável local')
@@ -90,13 +90,13 @@ async function motosQueNaoVaoParaOCd(c: ContaComCd) {
 const statusDaMoto = async (motoId: string) => (await execRows(sql`select status from motos where id = ${motoId}`))[0].status as string
 const transferenciasDaMoto = async (motoId: string) => (await execRows(sql`select status from transferencias where moto_id = ${motoId}`)).map(t => t.status as string)
 
-test('pedir a transferência para o CD: moto com reserva ativa, com pedido de aprovação pendente ou faturada recusa com a frase e não grava; a livre vai', async () => {
+test('pedir a transferência para o CD: moto com reserva ativa, com pedido de aprovação pendente ou faturada recusa com a frase da venda em andamento e não grava; a livre vai', async () => {
   const c = await novaConta()
   const barradas = await motosQueNaoVaoParaOCd(c)
   const livre = await novaMoto(c, c.lojaId)
   entrarComo(c, PERSONAS['admin_socio'])
   for (const [estado, moto] of Object.entries(barradas)) {
-    assert.deepEqual(await transferencias.solicitarTransferenciaAction(moto, c.cdId!), { ok: false, erro: FRASE_CD_SO_MOTO }, `moto ${estado}`)
+    assert.deepEqual(await transferencias.solicitarTransferenciaAction(moto, c.cdId!), { ok: false, erro: FRASE_MOTO_COM_VENDA_NAO_VAI_AO_CD }, `moto ${estado}`)
     assert.deepEqual(await transferenciasDaMoto(moto), [], `moto ${estado}: nada gravado`)
   }
   assert.deepEqual(await transferencias.solicitarTransferenciaAction(livre, c.cdId!), { ok: true, dados: undefined })
@@ -114,7 +114,7 @@ test('pedir a transferência para outra loja comum: moto com reserva, com pedido
   }
 })
 
-test('aceitar a transferência para o CD de moto que ganhou reserva depois do pedido recusa com a frase e deixa a moto na loja; sem reserva, a moto vai ao CD', async () => {
+test('aceitar a transferência para o CD de moto que ganhou reserva depois do pedido recusa com a frase da venda em andamento e deixa a moto na loja; sem reserva, a moto vai ao CD', async () => {
   const c = await novaConta()
   const comReserva = await novaMoto(c, c.lojaId)
   const livre = await novaMoto(c, c.lojaId)
@@ -126,7 +126,7 @@ test('aceitar a transferência para o CD de moto que ganhou reserva depois do pe
   const transferenciaDe = async (moto: string) => (await execRows(sql`select id from transferencias where moto_id = ${moto}`))[0].id as string
 
   entrarComo(c, PERSONAS['admin_socio'])
-  await assert.rejects(transferencias.aceitarTransferenciaAction(await transferenciaDe(comReserva)), { message: FRASE_CD_SO_MOTO })
+  await assert.rejects(transferencias.aceitarTransferenciaAction(await transferenciaDe(comReserva)), { message: FRASE_MOTO_COM_VENDA_NAO_VAI_AO_CD })
   assert.equal(await lojaDaMoto(db, comReserva), c.lojaId)
   assert.deepEqual(await transferenciasDaMoto(comReserva), ['pendente'])
 
@@ -176,19 +176,19 @@ test('aceitar a transferência para o CD enquanto outra sessão segura a moto co
     const aceite = transferencias.aceitarTransferenciaAction(transferenciaId).then(() => 'aceitou', (e: Error) => e.message)
     await ate(async () => (await segura.esperandoPor([segura.pid])).length === 1, 'o aceite esperando a linha da moto')
     await segura.soltar()
-    assert.equal(await aceite, FRASE_CD_SO_MOTO)
+    assert.equal(await aceite, FRASE_MOTO_COM_VENDA_NAO_VAI_AO_CD)
   })
   assert.equal(await lojaDaMoto(db, moto), c.lojaId)
   assert.deepEqual(await transferenciasDaMoto(moto), ['pendente'])
 })
 
-test('Editar moto trocando a loja para o CD: moto com reserva ativa, com pedido de aprovação pendente ou faturada recusa com a frase; a livre vai', async () => {
+test('Editar moto trocando a loja para o CD: moto com reserva ativa, com pedido de aprovação pendente ou faturada recusa com a frase da venda em andamento; a livre vai', async () => {
   const c = await novaConta()
   const barradas = await motosQueNaoVaoParaOCd(c)
   const livre = await novaMoto(c, c.lojaId)
   entrarComo(c, PERSONAS['admin_socio'])
   for (const [estado, moto] of Object.entries(barradas)) {
-    await assert.rejects(estoque.editarMotoAction(moto, { lojaId: c.cdId! }), { message: FRASE_CD_SO_MOTO }, `moto ${estado}`)
+    await assert.rejects(estoque.editarMotoAction(moto, { lojaId: c.cdId! }), { message: FRASE_MOTO_COM_VENDA_NAO_VAI_AO_CD }, `moto ${estado}`)
     assert.equal(await lojaDaMoto(db, moto), c.lojaId, `moto ${estado}: continua na loja`)
   }
   await estoque.editarMotoAction(livre, { lojaId: c.cdId! })
@@ -203,17 +203,17 @@ test('Editar moto trocando a loja para o CD enquanto outra sessão segura a moto
     const edicao = estoque.editarMotoAction(moto, { lojaId: c.cdId! }).then(() => 'editou', (e: Error) => e.message)
     await ate(async () => (await segura.esperandoPor([segura.pid])).length === 1, 'a edição esperando a linha da moto')
     await segura.soltar()
-    assert.equal(await edicao, FRASE_CD_SO_MOTO)
+    assert.equal(await edicao, FRASE_MOTO_COM_VENDA_NAO_VAI_AO_CD)
   })
   assert.equal(await lojaDaMoto(db, moto), c.lojaId)
 })
 
-test('Editar moto trocando a loja para o CD: moto com pedido de venda pendente recusa com a frase e fica na loja; para outra loja comum segue como sempre', async () => {
+test('Editar moto trocando a loja para o CD: moto com pedido de venda pendente recusa com a frase da venda em andamento e fica na loja; para outra loja comum segue como sempre', async () => {
   const c = await novaConta()
   const outraLoja = await semearLoja(db, c.grupoId, nomeDeTeste(P, 'Outra', 'Loja'))
   const moto = await motoComPedidoDeVenda(c)
   entrarComo(c, PERSONAS['admin_socio'])
-  await assert.rejects(estoque.editarMotoAction(moto, { lojaId: c.cdId! }), { message: FRASE_CD_SO_MOTO })
+  await assert.rejects(estoque.editarMotoAction(moto, { lojaId: c.cdId! }), { message: FRASE_MOTO_COM_VENDA_NAO_VAI_AO_CD })
   assert.equal(await lojaDaMoto(db, moto), c.lojaId)
   await estoque.editarMotoAction(moto, { lojaId: outraLoja })
   assert.equal(await lojaDaMoto(db, moto), outraLoja)
@@ -241,12 +241,12 @@ test('Editar moto trocando a loja para outra loja comum: moto com reserva, com p
   }
 })
 
-test('Reatribuir a loja de moto faturada para o CD recusa com a frase; para outra loja comum segue como sempre', async () => {
+test('Reatribuir a loja de moto faturada para o CD recusa com a frase da venda em andamento; para outra loja comum segue como sempre', async () => {
   const c = await novaConta()
   const outraLoja = await semearLoja(db, c.grupoId, nomeDeTeste(P, 'Outra', 'Loja'))
   const faturada = await motoFaturada(c)
   entrarComo(c, PERSONAS['admin_geral'])
-  await assert.rejects(acoes.reatribuirLojaMotaAction(faturada, c.cdId!, 'corrigir a loja'), { message: FRASE_CD_SO_MOTO })
+  await assert.rejects(acoes.reatribuirLojaMotaAction(faturada, c.cdId!, 'corrigir a loja'), { message: FRASE_MOTO_COM_VENDA_NAO_VAI_AO_CD })
   assert.equal(await lojaDaMoto(db, faturada), c.lojaId)
   await acoes.reatribuirLojaMotaAction(faturada, outraLoja, 'corrigir a loja')
   assert.equal(await lojaDaMoto(db, faturada), outraLoja)
