@@ -4,7 +4,7 @@
 import { after, before, beforeEach, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
-import { semearAdesao, semearContaBase } from '@/test/semear-conta'
+import { nomeDeTeste, semearAdesao, semearContaBase, semearLoja } from '@/test/semear-conta'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -88,6 +88,22 @@ test('gera o link da adesão no valor da taxa e manda o e-mail de adesão para o
   assert.deepEqual(preferencias.map(p => ({ id: p.mensalidadeId, tipo: p.tipo, valor: p.valor })), [{ id, tipo: 'adesao', valor: 399 }])
   assert.deepEqual(await gravada(id), { status: 'aberta', link_pagamento: `https://mp.teste/${id}`, mp_preference_id: `pref-${id}` })
   assert.deepEqual(emails, [{ para: 'resp-Ok@teste.invalid', assunto: 'Adesão ao MOVA: R$ 399,00' }])
+})
+
+test('o título do link da adesão no Mercado Pago cita a loja', async () => {
+  const id = await adesaoAberta('Titulo')
+  await cobrarAdesao(id)
+  assert.deepEqual(preferencias.map(p => p.titulo), [`Adesão ao MOVA da loja ${nomeDeTeste(P, 'Titulo', 'Loja')}`])
+})
+
+test('adesão de uma loja sem ficha ligada: o link sai, mas o e-mail não vai para a ficha da outra loja do grupo', async () => {
+  const g = await semearContaBase(db, { prefixo: P, nome: 'Vizinha', cnpj: `0000000081${String(++cnpjSeq).padStart(4, '0')}` })
+  await semearAdesao(db, g, { email: 'resp-vizinha@teste.invalid', versao: 2, lojaId: g.lojaId })
+  const outra = await semearLoja(db, g.grupoId, nomeDeTeste(P, 'Vizinha', 'Outra'))
+  const [a] = await linhas(sql`insert into mensalidades (grupo_id, loja_id, tipo, competencia, valor, taxa_implantacao, vencimento)
+    values (${g.grupoId}, ${outra}, 'adesao', null, 399, 399, '2026-11-09') returning id`)
+  assert.deepEqual(await cobrarAdesao(a.id), { url: `https://mp.teste/${a.id}`, falha: 'adesão sem e-mail' })
+  assert.deepEqual(emails, [])
 })
 
 test('Mercado Pago fora: a adesão continua gravada, aberta e sem link, e nenhum e-mail sai', async () => {
