@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
-import { grupoQuePaga, lojaQuePaga } from './regime'
+import { grupoQuePaga, lojaQuePaga, versaoAssinadaDaAdesao } from './regime'
+import { VERSAO_COBRANCA_ADESAO_NO_ACESSO } from './regras'
 import type { ResultadoGrupo } from './gerar'
 
 /**
@@ -21,9 +22,9 @@ export async function ligarFichasSemLoja(exec: Pick<typeof db, 'execute'>, grupo
 }
 
 /**
- * Passo do cron antes de escolher quem paga: liga as fichas sem loja e devolve um erro por ficha de grupo que paga, com valor mensal,
- * que não foi cobrada: sem loja, ou ligada a loja desativada quando nenhuma loja do grupo cobra (o cron não troca a ficha de loja).
- * Sem a linha ela deixaria de ser cobrada em silêncio. A falha do passo também vira linha e não derruba o cron.
+ * Passo do cron antes de escolher quem paga: liga as fichas sem loja e devolve um erro por ficha de grupo que paga e que cobraria
+ * (valor mensal, ou taxa com o contrato da adesão no acesso) e não foi cobrada: sem loja, ou ligada a loja desativada quando nenhuma
+ * loja do grupo cobra (o cron não troca a ficha de loja). A falha do passo também vira linha e não derruba o cron.
  */
 export async function fichasSemLojaDoCron(exec: Pick<typeof db, 'execute' | 'transaction'> = db): Promise<ResultadoGrupo[]> {
   try {
@@ -32,7 +33,8 @@ export async function fichasSemLojaDoCron(exec: Pick<typeof db, 'execute' | 'tra
     const { rows } = await exec.execute(sql`
       select g.nome as grupo, a.loja as ficha, s.nome as loja from adesoes_mova a
       join grupos g on g.id = a.grupo_id left join mensalidade_config c on c.grupo_id = g.id left join lojas s on s.id = a.loja_id
-      where a.valor_mensal is not null and ${grupoQuePaga}
+      where ${grupoQuePaga}
+        and (a.valor_mensal is not null or (a.taxa_implantacao > 0 and ${versaoAssinadaDaAdesao} = ${VERSAO_COBRANCA_ADESAO_NO_ACESSO}))
         and (a.loja_id is null or not exists (select 1 from lojas l join adesoes_mova o on o.loja_id = l.id where l.grupo_id = g.id and ${lojaQuePaga}))
       order by g.nome, a.loja
     `) as unknown as { rows: { grupo: string; ficha: string; loja: string | null }[] }

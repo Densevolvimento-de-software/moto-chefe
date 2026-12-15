@@ -443,17 +443,30 @@ test('grupo de duas lojas pagantes e ficha sem loja: nada é cobrado, e o result
   assert.deepEqual(emails.filter(e => e.para === g.email), [])
 })
 
-test('ficha sem loja que não cobra não vira erro: grupo isento, desativado, sem 1º acesso ou sem valor mensal', async () => {
+test('ficha sem loja que não cobra não vira erro: grupo isento, desativado, sem 1º acesso, sem valor mensal (contrato v1) ou sem valor mensal e com taxa zero ou vazia (v2)', async () => {
   const isento = await grupoComFichaSemLoja('SemLojaIsento', { lojas: 2 })
   await db.execute(sql`insert into mensalidade_config (grupo_id, isento) values (${isento.grupoId}, true)`)
   const inativo = await grupoComFichaSemLoja('SemLojaInativo', { lojas: 2 })
   await db.execute(sql`update grupos set ativo = false where id = ${inativo.grupoId}`)
   const semAcesso = await grupoComFichaSemLoja('SemLojaSemAcesso', { lojas: 2, acesso: null })
   const semValor = await grupoComFichaSemLoja('SemLojaSemValor', { lojas: 2, valorMensal: null })
+  const taxaZero = await grupoComFichaSemLoja('SemLojaTaxaZero', { lojas: 2, valorMensal: null, versao: 2, taxa: '0' })
+  const taxaVazia = await grupoComFichaSemLoja('SemLojaTaxaVazia', { lojas: 2, valorMensal: null, versao: 2, taxa: null })
   const devendo = await grupoComFichaSemLoja('SemLojaDevendo', { lojas: 2 }) // o mesmo grupo, sem nenhuma das exceções
   const r = await gerarCobrancas(CRON)
-  for (const g of [isento, inativo, semAcesso, semValor]) assert.deepEqual(linhasDoGrupo(r, g.nome), [], g.nome)
+  for (const g of [isento, inativo, semAcesso, semValor, taxaZero, taxaVazia]) assert.deepEqual(linhasDoGrupo(r, g.nome), [], g.nome)
   assert.equal(linhasDoGrupo(r, devendo.nome).length, 1)
+})
+
+test('ficha sem valor mensal, com contrato v2 e taxa, também vira erro: sem loja ou ligada a loja desativada', async () => {
+  const semLoja = await grupoComFichaSemLoja('SoAdesaoSemLoja', { lojas: 2, versao: 2, valorMensal: null })
+  const desativada = await grupoSemAdesao('SoAdesaoDesativada', { valorMensal: null }) // ficha v2 ligada à loja do grupo
+  await db.execute(sql`update lojas set ativa = false where id = ${desativada.lojaId}`)
+  const r = await gerarCobrancas(CRON)
+  assert.deepEqual(linhasDoGrupo(r, semLoja.nome).map(x => x.erro), ['adesão de SoAdesaoSemLoja sem loja: não foi cobrada'])
+  assert.deepEqual(linhasDoGrupo(r, desativada.nome).map(x => x.erro),
+    [`adesão de ${desativada.nome} ligada à loja desativada ${lojaDe(desativada)}: não foi cobrada`])
+  assert.deepEqual(await adesoesDo(desativada.grupoId), [], 'a loja desativada não gera a adesão')
 })
 
 test('o cron só liga a ficha de grupo que paga: grupo isento, desativado ou sem 1º acesso a deixa sem loja', async () => {
