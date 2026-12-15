@@ -2159,13 +2159,19 @@ export const certificadosDigitais = pgTable('certificados_digitais', {
 
 // ─── nfe_recebidas / nfe_dfe_sync ────────────────────────────────────────────
 // O que a SEFAZ entregou (nfe_recebidas), e de onde continuar lendo (nfe_dfe_sync).
+// Cada CNPJ do grupo lê com o seu A1, e o NSU e a janela são dele (#629, ADR-0026, 0258).
 // `ultNsu` é o ponto de leitura na fila da SEFAZ: pular NSU perde a nota para
 // sempre (a SEFAZ não reoferece o mesmo NSU). `proximaConsultaEm` é a trava que
 // impede consumo indevido — consultar antes da hora depois de um retorno vazio
 // faz a SEFAZ bloquear o CNPJ da empresa.
 //
 // UNIQUE (grupoId, chave) em nfe_recebidas é o que torna inofensivo reprocessar
-// um lote: reinserir a mesma chave não duplica.
+// um lote: reinserir a mesma chave não duplica. A nota aparece uma vez no grupo,
+// no 1º CNPJ que a leu: no conflito o `cnpjGrupoId` não troca.
+//
+// A PK de nfe_dfe_sync segue em `grupoId` até a 0259 (etapa B do #629, release
+// posterior), porque o código anterior faz ON CONFLICT (grupo_id). Até lá o grupo
+// guarda o estado de 1 CNPJ só; o 2º CNPJ do grupo só lê depois da 0259.
 //
 // "Já lançada no MOVA" não é coluna aqui, é junção com motos.nota_fiscal_entrada
 // na hora de montar a tela — como campo, viraria uma segunda verdade que
@@ -2188,17 +2194,27 @@ export const nfeRecebidas = pgTable('nfe_recebidas', {
   // fila zerar) — precisa sobreviver entre rodadas, por isso é coluna e não
   // depende do estado momentâneo da fila.
   avisadoEm:     timestamp('avisado_em', { withTimezone: true }),
-}, t => [unique('nfe_recebidas_grupo_id_chave_key').on(t.grupoId, t.chave)])
+  /** CNPJ do grupo que leu a nota na SEFAZ (0258). Fica no 1º CNPJ que a leu: o conflito em (grupoId, chave) não o troca. */
+  cnpjGrupoId:   uuid('cnpj_grupo_id').notNull(),
+}, t => [
+  unique('nfe_recebidas_grupo_id_chave_key').on(t.grupoId, t.chave),
+  foreignKey({ name: 'nfe_recebidas_cnpj_grupo_fkey', columns: [t.cnpjGrupoId, t.grupoId], foreignColumns: [cnpjsGrupo.id, cnpjsGrupo.grupoId] }),
+  index('nfe_recebidas_cnpj_grupo_data_idx').on(t.cnpjGrupoId, t.dataEmissao.desc()),
+])
 
 export const nfeDfeSync = pgTable('nfe_dfe_sync', {
   grupoId:           uuid('grupo_id').primaryKey().references(() => grupos.id, { onDelete: 'cascade' }),
+  /** CNPJ do grupo a que o estado pertence (0258). A PK segue em `grupoId` até a 0259, que a passa para este campo. */
+  cnpjGrupoId:       uuid('cnpj_grupo_id').notNull(),
   ultNsu:            text('ult_nsu').notNull().default('0'),
   maxNsu:            text('max_nsu').notNull().default('0'),
   proximaConsultaEm: timestamp('proxima_consulta_em', { withTimezone: true }),
   ultimoCstat:       integer('ultimo_cstat'),
   ultimoErro:        text('ultimo_erro'),
   atualizadoEm:      timestamp('atualizado_em', { withTimezone: true }).notNull().defaultNow(),
-})
+}, t => [
+  foreignKey({ name: 'nfe_dfe_sync_cnpj_grupo_fkey', columns: [t.cnpjGrupoId, t.grupoId], foreignColumns: [cnpjsGrupo.id, cnpjsGrupo.grupoId] }),
+])
 
 // ─── leads_convencao (captação da antiga landing /convencao, removida) ────────
 // Sem uso no código; a tabela fica só pelo histórico dos leads já captados.

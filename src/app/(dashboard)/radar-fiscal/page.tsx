@@ -23,7 +23,7 @@ import { diaValido } from '@/lib/data-venda'
 // `ultimo_erro` esteja nulo — foi exatamente o caso real de hoje: cStat 656
 // gravado com sucesso (o INSERT não falhou), `ultimo_erro` nulo, e a tela
 // não dizia nada de errado.
-// A atualização (actions.ts) roda `sincronizarGrupo` neste mesmo segmento, e o
+// A atualização (actions.ts) roda `sincronizarCnpj` neste mesmo segmento, e o
 // laço de drenagem tem orçamento de 45s. Com o padrão da plataforma a action
 // morreria antes de terminar um backlog — e morrer no meio não perde nota
 // (cada iteração commita), mas devolve erro na cara de quem clicou. 60s é o
@@ -71,7 +71,14 @@ export default async function RadarFiscalPage({
       busca: busca || undefined,
       soNaoLancadas,
     }),
-    db.select().from(nfeDfeSync).where(eq(nfeDfeSync.grupoId, grupo.id)).limit(1),
+    // Colunas explícitas, sem `cnpjGrupoId`: um select de tudo leria a coluna da 0258, e o staging (o banco do preview) só a recebe
+    // quando a feature chega na dev. Hoje todo grupo tem um CNPJ só e uma linha de estado.
+    db.select({
+      proximaConsultaEm: nfeDfeSync.proximaConsultaEm,
+      ultimoCstat: nfeDfeSync.ultimoCstat,
+      ultimoErro: nfeDfeSync.ultimoErro,
+      atualizadoEm: nfeDfeSync.atualizadoEm,
+    }).from(nfeDfeSync).where(eq(nfeDfeSync.grupoId, grupo.id)).limit(1),
   ])
 
   const pendentes = notas.filter(n => !n.jaLancada && n.situacao !== 'cancelada')
