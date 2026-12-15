@@ -463,6 +463,33 @@ test('o cron só liga a ficha de grupo que paga: grupo isento, desativado ou sem
   for (const g of [isento, inativo, semAcesso]) assert.deepEqual(await fichaDa(g.fichaId), { loja_id: null, ligada: false }, g.nome)
 })
 
+test('ficha sem loja num grupo cuja única loja está desativada: não é ligada a ela, o resultado avisa, e ao reativar a loja o cron seguinte liga e cobra', async () => {
+  const g = await grupoComFichaSemLoja('SoDesativada')
+  await db.execute(sql`update lojas set ativa = false where id = ${g.lojaId}`)
+  const r = await gerarCobrancas(CRON)
+  assert.deepEqual(await fichaDa(g.fichaId), { loja_id: null, ligada: false })
+  assert.deepEqual(await cobrancasDo(g.grupoId), [])
+  assert.deepEqual(linhasDoGrupo(r, g.nome).map(x => x.erro), ['adesão de SoDesativada sem loja: não foi cobrada'])
+
+  await db.execute(sql`update lojas set ativa = true where id = ${g.lojaId}`)
+  const depois = await gerarCobrancas(CRON)
+  assert.deepEqual(await fichaDa(g.fichaId), { loja_id: g.lojaId, ligada: false })
+  assert.deepEqual(await cobrancasDo(g.grupoId),
+    [{ tipo: 'mensalidade', competencia: '2026-12', valor: '898.00', vencimento: '2026-12-09', tem_link: true }])
+  assert.deepEqual(linhasDoGrupo(depois, g.nome), [])
+})
+
+test('ficha sem loja num grupo que já cobrou de outra loja, agora desativada: não é ligada à loja ativa, o resultado avisa e a loja ativa não ganha cobrança', async () => {
+  const g = await grupoComFichaSemLoja('JaCobrou', { lojas: 2 })
+  await db.execute(sql`insert into mensalidades (grupo_id, loja_id, competencia, valor, vencimento, status)
+    values (${g.grupoId}, ${g.lojaId}, '2026-11', 898, '2026-11-09', 'paga')`)
+  await db.execute(sql`update lojas set ativa = false where id = ${g.lojaId}`) // a única ativa passa a ser a 2ª loja, sem cobrança
+  const r = await gerarCobrancas(CRON)
+  assert.deepEqual(await fichaDa(g.fichaId), { loja_id: null, ligada: false })
+  assert.deepEqual(await lojasDasCobrancasDo(g.grupoId), [g.lojaId], 'só a cobrança que já existia')
+  assert.deepEqual(linhasDoGrupo(r, g.nome).map(x => x.erro), ['adesão de JaCobrou sem loja: não foi cobrada'])
+})
+
 test('ficha que já tem loja não é trocada pelo cron, mesmo quando a loja única do grupo passa a ser outra', async () => {
   const g = await grupoComAcesso('JaTemLoja', 1) // ficha ligada à loja do grupo
   const nova = await semearLoja(db, g.grupoId, nomeDeTeste(P, 'JaTemLoja', 'Nova'))
