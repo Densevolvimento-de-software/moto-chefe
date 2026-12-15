@@ -534,6 +534,18 @@ test('recusa do servidor no Novo Grupo: mudar qualquer campo do CNPJ tira a fras
   }
 })
 
+// A frase da Conta ("Conta não encontrada") era sobre a escolha de antes: trocar a Conta a tira, como o Nova Loja faz ao trocar o Grupo.
+test('recusa do servidor no Novo Grupo: escolher outra Conta tira a frase antiga da tela', async () => {
+  api.criar.mock.mockImplementation(async () => ({ ok: false, erro: 'Conta não encontrada' }))
+  const t = await montar({ modo: 'criar', contas: [{ id: 'c-1', nome: 'Conta Verde', grupos: ['Grupo Verde'] }] })
+  await preencherNovoGrupo(t)
+  await t.clique('Criar grupo')
+  assert.equal(document.querySelector('[role="alert"]')?.textContent, 'Conta não encontrada')
+
+  await escolher(document.getElementById('grupo-conta') as HTMLSelectElement, 'c-1')
+  assert.equal(document.querySelector('[role="alert"]')?.textContent, undefined)
+})
+
 test('depois de criar, reabrir o Novo Grupo mostra o formulário vazio, com Conta nova, ativo e as integrações recolhidas', async () => {
   const { NovoGrupoButton } = await import('./grupo-dialog')
   const t = await montarDialogo(NovoGrupoButton, { contas: [{ id: 'c-1', nome: 'Conta Verde', grupos: ['Grupo Verde'] }] })

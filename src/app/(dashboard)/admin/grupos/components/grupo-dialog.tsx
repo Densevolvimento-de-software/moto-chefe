@@ -218,7 +218,7 @@ export function GrupoDialog({ modo, inicial, contas = [], open, onOpenChange }: 
                 <select
                   id="grupo-conta"
                   value={contaId}
-                  onChange={e => setContaId(e.target.value)}
+                  onChange={e => { setErro(null); setContaId(e.target.value) }}
                   className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
                 >
                   <option value="">Conta nova</option>
