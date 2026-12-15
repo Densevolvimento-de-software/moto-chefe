@@ -238,6 +238,32 @@ test('Radar em grupo de 1 CNPJ cujo cadastro difere da linha de cnpjs_grupo: con
   assert.deepEqual((await snapshot(base.grupoId)).notes.map(n => ({ key: n.chave, cnpjGrupoId: n.cnpjGrupoId })), [{ key, cnpjGrupoId: idUnico }])
 })
 
+// CNPJ inativo não é lido na SEFAZ (decisão do Luis, 15/12). A recusa vem antes da janela: nada é pedido e o estado não é criado
+// nem mudado. O CNPJ inativo tem A1 válido nos dois casos, então sem a recusa o Radar consultaria.
+test('Radar: CNPJ inativo sozinho no grupo não é consultado: sem pedido à SEFAZ e sem linha de estado', async () => {
+  const cnpj = cnpjDeTeste()
+  const base = await semearContaBase(db, { prefixo: 'RAD819', nome: `inativo-${runId}-${++sequence}`, cnpj })
+  const id = await cnpjIdDoGrupo(db, base.grupoId)
+  assert.equal((await save(base.grupoId, id, createTestPfx(cnpj), 'senha-a1', 'MG')).ok, true)
+  await db.execute(sql`update cnpjs_grupo set ativo = false where id = ${id}`)
+  documents.clear()
+  documents.set(cnpj, `${sequence}`.padStart(44, '0'))
+  requests.length = 0
+  assert.deepEqual(await sync({ id: base.grupoId, contaId: base.contaId }, undefined), { status: 'cnpj_inativo', documentos: 0, descartados: 0 })
+  assert.equal(requests.length, 0)
+  assert.deepEqual(await snapshot(base.grupoId), { notes: [], state: [] })
+})
+
+test('Radar: CNPJ inativo escolhido num grupo de 2 não é consultado: sem pedido à SEFAZ e com a linha de estado dele intacta', async () => {
+  const d = await doisCnpjsComA1SoDoB('outra')
+  await db.insert(nfeDfeSync).values({ grupoId: d.grupo.id, cnpjGrupoId: d.idB, ultNsu: '5', maxNsu: '9' })
+  await db.execute(sql`update cnpjs_grupo set ativo = false where id = ${d.idB}`)
+  const antes = await snapshot(d.grupo.id)
+  assert.deepEqual(await sync(d.grupo, d.idB), { status: 'cnpj_inativo', documentos: 0, descartados: 0 })
+  assert.equal(requests.length, 0)
+  assert.deepEqual(await snapshot(d.grupo.id), antes)
+})
+
 // Sem escolha, o Radar não adivinha: o grupo de 2 CNPJs pede a escolha e o grupo sem CNPJ não tem o que ler. Nos dois casos a
 // recusa vem antes da janela: nada é pedido à SEFAZ e nenhuma linha de estado nasce.
 test('Radar sem CNPJ escolhido: grupo de 2 CNPJs e grupo sem CNPJ são recusados, sem pedido à SEFAZ e sem estado', async () => {
