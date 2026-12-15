@@ -303,6 +303,8 @@ export function PainelCnpj({ grupoId, c, logoUrl, podeEditarCredencial }: { grup
 
   const setR = (campo: keyof Regra) => (v: string) => setRegra(r => ({ ...r, [campo]: v }))
 
+  const semFicha = c.fichas.total - c.fichas.comFicha
+
   function salvarCredencial() {
     startCred(async () => {
       try {
@@ -481,6 +483,16 @@ export function PainelCnpj({ grupoId, c, logoUrl, podeEditarCredencial }: { grup
           </div>
 
           <LogoDanfeSecao grupoId={grupoId} c={c} logoUrl={logoUrl} />
+
+          {/* Fichas fiscais do estoque */}
+          <div className="px-6 py-4">
+            <Situacao
+              ok={semFicha === 0}
+              titulo="Fichas fiscais do estoque"
+              detalhe={`${c.fichas.comFicha} de ${c.fichas.total} motos`}
+              aviso={semFicha > 0 ? `${semFicha} sem ficha. Confira na emissão.` : undefined}
+            />
+          </div>
         </div>
       </div>
     </div>

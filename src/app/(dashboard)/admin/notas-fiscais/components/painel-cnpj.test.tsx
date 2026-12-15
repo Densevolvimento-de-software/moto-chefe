@@ -51,10 +51,12 @@ const REGRA_EM_BRANCO = Object.fromEntries(Object.keys(REGRA_A).map(k => [k, '']
 const A = linha({
   cnpjGrupoId: 'cnpj-a', cnpj: '11111111000111', a1: { titular: 'Vale Motos Ltda', uf: 'MG', validoAte: '2027-10-14', valido: true },
   ng: { ambiente: 'Producao' }, regra: true, valoresDaRegra: REGRA_A, siteDanfe: 'www.a.com.br', logoEnviadaEm: '2026-12-02T15:00:00.000Z', logoEnviadaPor: 'Ana',
+  fichas: { total: 5, comFicha: 3 },
 })
 const B = linha({ cnpjGrupoId: 'cnpj-b', cnpj: '11111111000292' })
 const C = linha({
   cnpjGrupoId: 'cnpj-c', cnpj: '33333333000133', a1: { titular: 'Exemplo Comércio Ltda', uf: 'SP', validoAte: '2026-11-30', valido: false }, ng: { ambiente: 'Homologacao' },
+  fichas: { total: 2, comFicha: 2 },
 })
 const GRUPOS: GrupoDaTela[] = [
   { grupoId: 'g1', grupoNome: 'Grupo Um', contaNome: 'Rede', cnpjs: [A, B] },
@@ -310,4 +312,20 @@ test('depois de enviar a logo, o painel mostra a nova miniatura e a data que o s
   await t.redesenhar(props({ grupos: [GRUPOS[0], { ...GRUPOS[1], cnpjs: [enviada] }], links: { ...LINKS, 'cnpj-c': 'https://storage.teste.invalid/c.png' } }))
   assert.equal(document.querySelector('img[alt="Logo de 33.333.333/0001-33"]')?.getAttribute('src'), 'https://storage.teste.invalid/c.png')
   assert.ok(textoDaTela().includes('Enviada em 15/12/2026 18:30 por Bia') && botao('Trocar logo'))
+})
+
+test('as fichas fiscais do estoque são as do CNPJ do painel: quantas motos têm ficha e, se faltam, quantas', async () => {
+  const t = await montar()
+  const fichas = async (cnpjFormatado: string) => {
+    await abrir(t, cnpjFormatado)
+    const tela = textoDaTela()
+    await fecharEEsperar(t)
+    return tela
+  }
+  const doA = await fichas('11.111.111/0001-11')
+  assert.ok(doA.includes('Fichas fiscais do estoque3 de 5 motos2 sem ficha. Confira na emissão.'))
+  const doC = await fichas('33.333.333/0001-33')
+  assert.ok(doC.includes('Fichas fiscais do estoque2 de 2 motos') && !doC.includes('sem ficha'))
+  const doB = await fichas('11.111.111/0002-92')
+  assert.ok(doB.includes('Fichas fiscais do estoque0 de 0 motos') && !doB.includes('sem ficha'))
 })
