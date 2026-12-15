@@ -112,7 +112,7 @@ export function NfSaidaCard({ nota, onAtualizada, podeAdministrar, papel }: Prop
   )
 
   const botaoConsultar = (
-    <Button variant="outline" size="sm" onClick={() => executar('consultar')} className="gap-1">
+    <Button variant="outline" size="sm" wrap onClick={() => executar('consultar')} className="gap-1">
       <RefreshCw size={13} /> Consultar
     </Button>
   )
@@ -155,9 +155,10 @@ export function NfSaidaCard({ nota, onAtualizada, podeAdministrar, papel }: Prop
             <li>Nota de homologação: é cancelada na SEFAZ de teste, e a venda não muda.</li>
           )}
         </ul>
-        <div className="flex justify-end gap-2 pt-1">
-          <Button variant="outline" size="sm" onClick={() => { setFormAberto(false); setErro('') }}>Voltar</Button>
-          <Button variant="destructive" size="sm" onClick={() => executar('cancelar')} disabled={!motivo.trim()} className="gap-1">
+        <div className="flex flex-wrap justify-end gap-2 pt-1">
+          <Button variant="outline" size="sm" wrap onClick={() => { setFormAberto(false); setErro('') }}>Voltar</Button>
+          {/* Com texto grande, "cancelamento" sozinho passa da caixa. O @container do cartão, em rem, só dispara aí; o ícone some para dar espaço ao rótulo. */}
+          <Button variant="destructive" size="sm" wrap onClick={() => executar('cancelar')} disabled={!motivo.trim()} className="gap-1 @max-[14rem]:[&_svg]:hidden">
             <FileX size={13} /> Confirmar cancelamento
           </Button>
         </div>
@@ -178,9 +179,9 @@ export function NfSaidaCard({ nota, onAtualizada, podeAdministrar, papel }: Prop
           Use só depois que o contador confirmar que a SEFAZ liberou. Fica registrado com o seu nome. Com a nota
           cancelada, a venda fica sem número de NF e a moto volta a &quot;Ag. NF Saída&quot;.
         </p>
-        <div className="flex justify-end gap-2">
-          <Button variant="outline" size="sm" onClick={() => { setExtAberto(false); setErro('') }}>Voltar</Button>
-          <Button variant="destructive" size="sm" onClick={() => executar('extemporaneo')} disabled={!normalizarContador(contador).ok || !motivo.trim()} className="gap-1">
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button variant="outline" size="sm" wrap onClick={() => { setExtAberto(false); setErro('') }}>Voltar</Button>
+          <Button variant="destructive" size="sm" wrap onClick={() => executar('extemporaneo')} disabled={!normalizarContador(contador).ok || !motivo.trim()} className="gap-1">
             <FileX size={13} /> Cancelar NF {nota.numero}
           </Button>
         </div>
@@ -193,9 +194,9 @@ export function NfSaidaCard({ nota, onAtualizada, podeAdministrar, papel }: Prop
           O MOVA consulta a Nota Gateway antes. Se ela não tiver esta nota, a tentativa é descartada e a venda pode
           ter uma nova emissão. Se tiver, nada é descartado e o status dela é atualizado.
         </p>
-        <div className="flex justify-end gap-2">
-          <Button variant="outline" size="sm" onClick={() => setConfirmarDescarte(false)}>Voltar</Button>
-          <Button variant="destructive" size="sm" onClick={() => executar('descartar')} className="gap-1">
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button variant="outline" size="sm" wrap onClick={() => setConfirmarDescarte(false)}>Voltar</Button>
+          <Button variant="destructive" size="sm" wrap onClick={() => executar('descartar')} className="gap-1">
             <Trash2 size={13} /> Descartar tentativa
           </Button>
         </div>
@@ -235,7 +236,7 @@ export function NfSaidaCard({ nota, onAtualizada, podeAdministrar, papel }: Prop
         {comDevolucao ? fraseDevolucao : situacao === 'disponivel' && limite && podeAdministrar ? (
           <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
             <p className="text-xs text-muted-foreground">Ainda dá para pedir de novo até {diaEHoraBrt(limite.toISOString())} (faltam {falta(limite)}).</p>
-            <Button variant="outline" size="sm" onClick={() => abrirForm(nota.cancelamento?.motivo)} className="gap-1 border-destructive/50 text-destructive hover:bg-destructive/10">
+            <Button variant="outline" size="sm" wrap onClick={() => abrirForm(nota.cancelamento?.motivo)} className="gap-1 border-destructive/50 text-destructive hover:bg-destructive/10">
               <RefreshCw size={13} /> Tentar de novo
             </Button>
           </div>
@@ -257,7 +258,7 @@ export function NfSaidaCard({ nota, onAtualizada, podeAdministrar, papel }: Prop
     corpo = (
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-info/30 bg-info/10 p-3">
         <p className="text-xs text-info">Dá para cancelar até <b>{diaEHoraBrt(limite.toISOString())}</b> (faltam {falta(limite)}).</p>
-        <Button variant="destructive" size="sm" onClick={() => abrirForm()} className="gap-1">
+        <Button variant="destructive" size="sm" wrap onClick={() => abrirForm()} className="gap-1">
           <FileX size={13} /> Cancelar NF
         </Button>
       </div>
@@ -279,8 +280,8 @@ export function NfSaidaCard({ nota, onAtualizada, podeAdministrar, papel }: Prop
     corpo = podeDescartarTentativa(nota, new Date()) && podeAdministrar ? (
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-muted p-3">
         <p className="text-xs text-foreground">Parada em &quot;Enviando&quot; há {MINUTOS_PARA_DESCARTAR} minutos ou mais: se a nota não chegou à Nota Gateway, dá para descartar a tentativa e emitir de novo.</p>
-        <div className="flex gap-2">
-          <Button variant="outline" size="sm" onClick={() => { setErro(''); setConfirmarDescarte(true) }} className="gap-1">
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" size="sm" wrap onClick={() => { setErro(''); setConfirmarDescarte(true) }} className="gap-1">
             <Trash2 size={13} /> Descartar tentativa
           </Button>
           {botaoConsultar}
@@ -290,7 +291,7 @@ export function NfSaidaCard({ nota, onAtualizada, podeAdministrar, papel }: Prop
   }
 
   return (
-    <div className="space-y-2 rounded-md border bg-card p-3 text-sm">
+    <div className="@container space-y-2 rounded-md border bg-card p-3 text-sm">
       <div className="flex flex-wrap items-center gap-2">
         <span className={`${CLASSE_BASE_DO_SELO} ${selo.classes}`}>{selo.rotulo}</span>
         <span className={nota.status === 'Cancelada' ? 'font-medium text-muted-foreground line-through' : 'font-medium'}>
@@ -323,12 +324,12 @@ export function NfSaidaCard({ nota, onAtualizada, podeAdministrar, papel }: Prop
           {nota.devolucaoViva ? (
             <>
               <p className="text-xs text-foreground">Esta NF já tem devolução.</p>
-              <Button variant="outline" size="sm" onClick={() => setDevolvendo(true)} className="h-11 gap-1 sm:h-7"><Undo2 size={13} /> Ver devolução</Button>
+              <Button variant="outline" size="sm" wrap onClick={() => setDevolvendo(true)} className="min-h-11 gap-1 sm:min-h-7"><Undo2 size={13} /> Ver devolução</Button>
             </>
           ) : devolucao.ok ? (
             <>
               <p className="text-xs text-foreground">Para desfazer a venda, peça a devolução.</p>
-              <Button variant="outline" size="sm" onClick={() => setDevolvendo(true)} className="h-11 gap-1 sm:h-7"><Undo2 size={13} /> Devolver NF</Button>
+              <Button variant="outline" size="sm" wrap onClick={() => setDevolvendo(true)} className="min-h-11 gap-1 sm:min-h-7"><Undo2 size={13} /> Devolver NF</Button>
             </>
           ) : (
             <p className="text-xs text-foreground">{devolucao.erro}</p>
@@ -348,7 +349,7 @@ export function NfSaidaCard({ nota, onAtualizada, podeAdministrar, papel }: Prop
 function AvisoForaDoPrazo({ producao, limite, onRegistrar }: { producao: boolean; limite: Date | null; onRegistrar: () => void }) {
   return (
     <div className="rounded-md border border-border">
-      <div className="flex items-center justify-between border-b border-border px-3 py-2">
+      <div className="flex flex-wrap items-center justify-between border-b border-border px-3 py-2">
         <span className="font-medium">Prazo de cancelamento encerrado</span>
         {limite && <span className="text-xs text-muted-foreground">{diaEHoraBrt(limite.toISOString())}</span>}
       </div>
@@ -359,7 +360,7 @@ function AvisoForaDoPrazo({ producao, limite, onRegistrar }: { producao: boolean
             liberou, cancele por aqui: o pedido segue como no prazo normal.
           </p>
           <div className="flex justify-end">
-            <Button variant="outline" size="sm" onClick={onRegistrar} className="gap-1">
+            <Button variant="outline" size="sm" wrap onClick={onRegistrar} className="gap-1">
               <FileX size={13} /> Cancelar NF liberada pela SEFAZ
             </Button>
           </div>
