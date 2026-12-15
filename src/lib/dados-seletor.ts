@@ -6,7 +6,7 @@ import { lojas } from '@/lib/db/schema'
 import type { GrupoDoSeletor } from '@/lib/blocos-seletor'
 
 type Executor = Pick<typeof db, 'select'>
-type GrupoVisivel = { id: string; nome: string; cor: string | null; contaId: string; cnpj: string; cidadeSede: string | null; sigla: string | null }
+type GrupoVisivel = { id: string; nome: string; cor: string | null; contaId: string; cnpj: string | null; cidadeSede: string | null; sigla: string | null }
 
 export async function gruposParaOSeletor(
   visiveis: GrupoVisivel[],

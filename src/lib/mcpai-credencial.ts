@@ -107,10 +107,11 @@ export async function credencialMcpPeloGrupoId(grupoId: string): Promise<Credenc
   const credencial = montarCredencial(grupo)
   if (credencial.chavePropria) return credencial
   // Sem chave própria vale a conexão global, que é de uma empresa só e separa as contas pelo CNPJ. Se outro grupo,
-  // ativo ou não (a conexão não sabe de ativo), tem o mesmo CNPJ, o CNPJ não separa mais nada: recusa.
-  const digitos = somenteDigitos(grupo.cnpj)
+  // ativo ou não (a conexão não sabe de ativo), tem o mesmo CNPJ, o CNPJ não separa mais nada: recusa. Grupo sem CNPJ
+  // (0253) não repete o de ninguém.
+  const digitos = somenteDigitos(grupo.cnpj ?? '')
   const todos = await db.select({ id: grupos.id, cnpj: grupos.cnpj }).from(grupos)
-  if (todos.some(g => g.id !== grupoId && somenteDigitos(g.cnpj) === digitos)) {
+  if (digitos && todos.some(g => g.id !== grupoId && somenteDigitos(g.cnpj ?? '') === digitos)) {
     throw new Error(`O grupo ${grupo.nome} não tem chave própria do mcp.ai. Cadastre a chave em /admin/grupos.`)
   }
   return credencial

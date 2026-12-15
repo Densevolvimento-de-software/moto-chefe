@@ -15,7 +15,7 @@ import { FALHA_AO_ROTULAR, NAO_ENCONTRADO } from '@/lib/rotulos-contas-mcp'
 type Grupo = {
   id: string
   nome: string
-  cnpj: string
+  cnpj: string | null
   ativo: boolean
   blingClientId: string | null
   blingClientSecret: string | null

@@ -123,7 +123,7 @@ export async function sincronizarGrupo(
     // Estar dentro do try é o que faz a falha aparecer pro Cesar.
     const cert = consultado ? await carregarCertificado(grupoId, consultado.id) : null
     if (!cert) return { status: 'sem_certificado', documentos: 0, descartados: 0 }
-    if (!grupoEmissor || !(await certificateIsAllowedForCnpj(cert.cnpj, grupoEmissor.cnpj, grupoEmissor.contaId))) {
+    if (!grupoEmissor?.cnpj || !(await certificateIsAllowedForCnpj(cert.cnpj, grupoEmissor.cnpj, grupoEmissor.contaId))) {
       return { status: 'erro', documentos: totalDocumentos, descartados: totalDescartados, erro: 'Certificado incompatível com o grupo. Envie o certificado em /admin/certificados.' }
     }
 
