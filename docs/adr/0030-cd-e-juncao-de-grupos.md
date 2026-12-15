@@ -29,7 +29,8 @@ No código de hoje:
 - 60 chaves estrangeiras do schema apontam para o grupo, 13 delas com cascata. O log de ações aponta
   para o grupo sem cascata e mostra o nome atual dele. O grupo desativado sai do seletor
   (`src/lib/grupo.ts`), o grupo ativo guardado no cookie cai no grupo da loja do usuário, e as
-  rotinas (mensalidade, Mercado Pago, avaliações, pedidos da fábrica) pulam o grupo desativado.
+  rotinas (cobrança e aviso de vencimento da mensalidade, Mercado Pago, avaliações, pedidos da
+  fábrica) pulam o grupo desativado.
 
 ## Decisão
 
