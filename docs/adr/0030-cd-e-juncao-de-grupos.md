@@ -99,11 +99,13 @@ No código de hoje:
 - No #631, o servidor já recusa no CD a reserva, a venda, o pedido de venda e o pedido de aprovação
   da moto (com um gatilho da 0260 na venda, no pedido de venda e na reserva), e garantia (e o
   cadastro da moto que chega para ela), OS, agendamento, cupom, caixa, despesa, conta a pagar,
-  orçamento e venda de peças, a entrada de peças e o cadastro e a edição de peça, com
-  `exigirLojaQueLanca`, depois de conferir a Conta (exceções: a entrada de peças recusa em
+  demanda e o sinal dela, orçamento e venda de peças, a entrada de peças e o cadastro e a edição de
+  peça, com `exigirLojaQueLanca`, depois de conferir a Conta (exceções: a entrada de peças recusa em
   `conferirLinhasPecas`, que devolve a frase na lista de erros da nota; a abertura da garantia, na
-  trava da moto, `travarMotoNaLoja`). O agendamento público do CD responde como loja que não
-  existe, e a importação das garantias da fábrica pula a moto do CD e mostra o chassi dela.
+  trava da moto, `travarMotoNaLoja`). Dar baixa na demanda e desmarcar o sinal seguem possíveis no
+  CD: é como se limpa o que a loja deixou antes de virar CD. O agendamento público do CD responde
+  como loja que não existe, e a importação das garantias da fábrica pula a moto do CD e mostra o
+  chassi dela.
 - No #632, o `admin_geral` cria o CD na tela de Lojas, no grupo com a chave `grupo_varios_cnpjs`.
 - Falta: o menu de quem tem o CD como loja no cadastro, as listas de lojas com e sem o CD, e o
   Showroom e o selo, no #631. A junção está no #637.
