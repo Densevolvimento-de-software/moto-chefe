@@ -37,22 +37,18 @@ export async function ligarFichaALoja(
   if (loja.tipo === 'cd') return naoAchou('O CD não paga mensalidade')
   if (!loja.ativa) return naoAchou('Loja desativada não gera cobrança')
 
-  // A loja é do grupo da ficha, então a outra ficha dela, se houver, é do mesmo grupo (da mesma Conta).
-  const [jaLigada] = await exec.select({ loja: adesoesMova.loja }).from(adesoesMova)
-    .where(and(eq(adesoesMova.lojaId, p.lojaId), ne(adesoesMova.id, p.adesaoId)))
-  const frase = (loja: string) => `Esta loja já está ligada à adesão de ${loja}`
-  if (jaLigada) return naoAchou(frase(jaLigada.loja))
-
+  // Savepoint: se o índice único da loja barrar, só esta gravação se desfaz (na `db` é uma transação de uma gravação só).
   try {
-    const ligada = await exec.update(adesoesMova)
+    const ligada = await exec.transaction(sp => sp.update(adesoesMova)
       .set({ lojaId: p.lojaId, lojaLigadaEm: agora, atualizadoPor: p.usuarioId, atualizadoEm: agora })
       .where(and(eq(adesoesMova.id, p.adesaoId), isNull(adesoesMova.lojaId)))
-      .returning({ id: adesoesMova.id })
+      .returning({ id: adesoesMova.id }))
     if (ligada.length === 0) return naoAchou('Esta adesão já está ligada a outra loja')
   } catch (e) {
-    // Duas ligações ao mesmo tempo: a checagem acima passou nas duas, e o índice único da loja barrou a segunda.
-    if (indiceDeUnicidade(e) === 'adesoes_mova_loja_id_unico') return naoAchou('Esta loja já está ligada a outra adesão')
-    throw e
+    if (indiceDeUnicidade(e) !== 'adesoes_mova_loja_id_unico') throw e
+    // A loja é do grupo da ficha, então a outra ficha dela é do mesmo grupo (da mesma Conta): pode citar o nome.
+    const [dona] = await exec.select({ loja: adesoesMova.loja }).from(adesoesMova).where(and(eq(adesoesMova.lojaId, p.lojaId), ne(adesoesMova.id, p.adesaoId)))
+    return naoAchou(dona ? `Esta loja já está ligada à adesão de ${dona.loja}` : 'Esta loja já está ligada a outra adesão')
   }
 
   // A ligação vale mesmo se a adesão falhar: o cron tenta de novo e põe o erro no resultado dele.
