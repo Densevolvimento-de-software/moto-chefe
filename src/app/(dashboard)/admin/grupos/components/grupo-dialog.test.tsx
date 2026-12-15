@@ -1,7 +1,7 @@
 // Diálogo de grupo (#51, PR5, variante 1): o que o Editar envia da credencial do Mercado Pago, o que a tela
 // mostra dela e a recusa do servidor à vista com o diálogo aberto (#404). O Novo Grupo (#632, PR5a, variante A do
-// protótipo) pede o grupo, o CNPJ da empresa e a 1ª loja num diálogo só. Actions, roteador e toast são a fronteira
-// de fora; o resto roda de verdade.
+// protótipo) pede o grupo, o CNPJ da empresa e a 1ª loja num diálogo só; o Editar Grupo (PR5b) tem a seção
+// "CNPJs do grupo", um cartão por CNPJ. Actions, roteador e toast são a fronteira de fora; o resto roda de verdade.
 import test, { after, afterEach, mock } from 'node:test'
 import assert from 'node:assert/strict'
 import type { ResultadoAction } from '@/lib/resultado-action'
@@ -43,10 +43,17 @@ afterEach(async () => {
   for (const desmontar of montados.splice(0)) await desmontar()
 })
 
+// Cada CNPJ chega da lista de grupos com o número só em dígitos, os 5 dados da empresa e os nomes das lojas que o usam.
+const EMPRESA_A = {
+  id: 'c-a', cnpj: '11222333000181', razaoSocial: 'Horizonte Veículos Ltda.', enderecoSede: 'Rua do Comércio, 250, Centro', cidadeSede: 'Vila Nova',
+  comarcaForo: 'Vila Nova, Minas Gerais', emailContador: 'contabil@horizonte.example', lojas: ['Loja Centro', 'Loja Norte'],
+}
+const EMPRESA_B = { id: 'c-b', cnpj: '44555666000199', razaoSocial: 'Horizonte Peças Ltda.', enderecoSede: null, cidadeSede: null, comarcaForo: null, emailContador: null, lojas: ['Loja Peças'] }
 const GRUPO = {
   id: 'g-1', nome: 'Grupo Exemplo', ativo: true, blingClientId: null, blingClientSecret: null,
   mcpaiConfigurado: false, mcpaiResumo: null, mcpaiContasPixIds: [] as string[], sigla: null,
   mpConectado: true, mpFinal: '482', mpOutroCnpj: false,
+  cnpjs: [EMPRESA_A], variosCnpjs: false,
 }
 
 async function montar(props: Omit<Props, 'open' | 'onOpenChange'>) {
@@ -421,6 +428,157 @@ test('Novo Grupo também envia a sigla digitada', async () => {
   await t.preencher('grupo-sigla', 'NV')
   await t.clique('Criar grupo')
   assert.equal(api.criar.mock.calls[0].arguments[0].sigla, 'NV')
+})
+
+// ─── Editar Grupo (#632, PR5b, variante A, estados 5 e 12): a seção "CNPJs do grupo" ──────────────────────────────────────────────
+
+const COM_CNPJS = { ...GRUPO, cnpjs: [EMPRESA_A, EMPRESA_B] }
+const CAMPOS_DA_EMPRESA = ['razaoSocial', 'enderecoSede', 'cidadeSede', 'comarcaForo', 'emailContador']
+// O que o Salvar manda do CNPJ A sem mudança nenhuma: os 5 dados, como texto de campo.
+const DADOS_DO_A = { razaoSocial: EMPRESA_A.razaoSocial, enderecoSede: EMPRESA_A.enderecoSede, cidadeSede: EMPRESA_A.cidadeSede, comarcaForo: EMPRESA_A.comarcaForo, emailContador: EMPRESA_A.emailContador }
+const cartao = (id: string) => document.getElementById(`cnpj-${id}`)
+const botaoDo = (id: string) => cartao(id)?.querySelector('button')
+const textoDo = (id: string) => cartao(id)?.textContent
+const campoDoCnpj = (id: string, nome: string) => document.getElementById(`cnpj-${id}-${nome}`)
+const enviadoNoEditar = () => api.editar.mock.calls.at(-1)!.arguments[1].cnpjs
+type Tela = Awaited<ReturnType<typeof montar>>
+/** Clica no botão do cartão: "Editar" abre, "Fechar" recolhe. */
+const alternar = (t: Tela, id: string) => t.act(async () => { clicar(botaoDo(id)) })
+
+test('Editar mostra a seção "CNPJs do grupo" com um cartão por CNPJ: razão social, número com máscara, as lojas que o usam e o botão Editar', async () => {
+  await montar({ modo: 'editar', inicial: COM_CNPJS })
+  assert.equal(document.getElementById('grupo-bloco-cnpjs-titulo')?.textContent, 'CNPJs do grupo')
+  assert.equal(blocoDe('cnpj-c-a'), 'CNPJs do grupo')
+  assert.match(textoDaTela(), /Os dados do CNPJ valem para todas as lojas que o usam\./)
+  assert.equal(textoDo('c-a'), 'Horizonte Veículos Ltda.11.222.333/0001-812 lojas: Loja Centro e Loja NorteEditar')
+  assert.equal(textoDo('c-b'), 'Horizonte Peças Ltda.44.555.666/0001-991 loja: Loja PeçasEditar')
+  assert.deepEqual([botaoDo('c-a')?.getAttribute('aria-expanded'), botaoDo('c-b')?.getAttribute('aria-expanded')], ['false', 'false'])
+})
+
+test('o cartão junta 3 lojas com vírgula e "e"; CNPJ sem loja mostra só a contagem e abre sem o aviso; sem razão social mostra só o número', async () => {
+  const tres = { ...EMPRESA_A, lojas: ['Loja Centro', 'Loja Norte', 'Loja Sul'] }
+  const t = await montar({ modo: 'editar', inicial: { ...GRUPO, cnpjs: [tres, { ...EMPRESA_B, lojas: [], razaoSocial: null }] } })
+  assert.equal(textoDo('c-a'), 'Horizonte Veículos Ltda.11.222.333/0001-813 lojas: Loja Centro, Loja Norte e Loja SulEditar')
+  assert.equal(textoDo('c-b'), '44.555.666/0001-990 lojasEditar')
+  await alternar(t, 'c-b')
+  assert.equal(cartao('c-b')?.querySelector('[role="note"]')?.textContent, undefined)
+})
+
+test('Editar no cartão abre o formulário do CNPJ: Fechar, o aviso das lojas, o número só leitura com cadeado e os 5 campos com os dados salvos', async () => {
+  const t = await montar({ modo: 'editar', inicial: COM_CNPJS })
+  await alternar(t, 'c-a')
+  assert.equal(botaoDo('c-a')?.textContent, 'Fechar')
+  assert.equal(botaoDo('c-a')?.getAttribute('aria-expanded'), 'true')
+  assert.equal(cartao('c-a')?.querySelector('[role="note"]')?.textContent, 'Estes dados valem para as 2 lojas que usam este CNPJ: Loja Centro e Loja Norte.')
+  // O número não tem campo para digitar: é um bloco de leitura, com o cadeado e o rótulo "CNPJ".
+  assert.equal(campoDoCnpj('c-a', 'cnpj')?.tagName, 'DIV')
+  assert.equal(campoDoCnpj('c-a', 'cnpj')?.textContent, '11.222.333/0001-81')
+  assert.ok(campoDoCnpj('c-a', 'cnpj')?.querySelector('svg'), 'o cadeado')
+  assert.equal(document.getElementById('cnpj-c-a-cnpj-rotulo')?.textContent, 'CNPJ')
+  const campos = CAMPOS_DA_EMPRESA.map(c => `cnpj-c-a-${c}`)
+  assert.deepEqual([...cartao('c-a')!.querySelectorAll('input')].map(i => i.id), campos)
+  assert.deepEqual(valoresDe(campos), Object.values(DADOS_DO_A))
+  // O outro cartão segue fechado.
+  assert.equal(botaoDo('c-b')?.textContent, 'Editar')
+  assert.equal(cartao('c-b')?.querySelector('input')?.id, undefined)
+})
+
+test('o aviso do cartão diz "a loja que usa este CNPJ" com 1 loja', async () => {
+  const t = await montar({ modo: 'editar', inicial: COM_CNPJS })
+  await alternar(t, 'c-b')
+  assert.equal(cartao('c-b')?.querySelector('[role="note"]')?.textContent, 'Estes dados valem para a loja que usa este CNPJ: Loja Peças.')
+})
+
+test('ajuda sob o número: com a chave desligada para o grupo, só "O número do CNPJ não muda."; ligada, o texto aprovado inteiro', async () => {
+  const t = await montar({ modo: 'editar', inicial: COM_CNPJS })
+  await alternar(t, 'c-a')
+  assert.equal(campoDoCnpj('c-a', 'cnpj')?.nextElementSibling?.textContent, 'O número do CNPJ não muda.')
+  await t.redesenhar({ modo: 'editar', inicial: { ...COM_CNPJS, variosCnpjs: true }, open: true, onOpenChange: t.onOpenChange })
+  assert.equal(campoDoCnpj('c-a', 'cnpj')?.nextElementSibling?.textContent, 'O número do CNPJ não muda. Se foi digitado errado, cadastre o CNPJ certo e troque as lojas que usam este.')
+})
+
+test('Fechar só recolhe o cartão: o que foi digitado fica, aparece como razão social no cartão fechado e volta ao reabrir, e o Salvar do rodapé grava', async () => {
+  const t = await montar({ modo: 'editar', inicial: COM_CNPJS })
+  await alternar(t, 'c-a')
+  await t.preencher('cnpj-c-a-razaoSocial', 'Horizonte Nova Razão Ltda.')
+  await alternar(t, 'c-a')
+
+  assert.equal(botaoDo('c-a')?.textContent, 'Editar')
+  assert.equal(cartao('c-a')?.querySelector('input')?.id, undefined)
+  assert.ok(textoDo('c-a')?.startsWith('Horizonte Nova Razão Ltda.'))
+  assert.equal(api.editar.mock.callCount(), 0)
+  await alternar(t, 'c-a')
+  assert.equal((campoDoCnpj('c-a', 'razaoSocial') as HTMLInputElement).value, 'Horizonte Nova Razão Ltda.')
+  await t.clique('Salvar')
+  assert.deepEqual(enviadoNoEditar(), [{ id: 'c-a', ...DADOS_DO_A, razaoSocial: 'Horizonte Nova Razão Ltda.' }])
+})
+
+test('Salvar sem mexer nos CNPJs manda a lista vazia; mexer e voltar ao que estava também não é mudança', async () => {
+  const t = await montar({ modo: 'editar', inicial: COM_CNPJS })
+  await t.clique('Salvar')
+  assert.deepEqual(enviadoNoEditar(), [])
+
+  await alternar(t, 'c-a')
+  await t.preencher('cnpj-c-a-razaoSocial', 'outra')
+  await t.preencher('cnpj-c-a-razaoSocial', EMPRESA_A.razaoSocial)
+  await t.clique('Salvar')
+  assert.deepEqual(enviadoNoEditar(), [])
+})
+
+test('Salvar manda só os CNPJs que a pessoa mudou, e sempre os 5 campos dele (o vazio vai como texto vazio)', async () => {
+  const t = await montar({ modo: 'editar', inicial: COM_CNPJS })
+  await alternar(t, 'c-b')
+  await t.preencher('cnpj-c-b-cidadeSede', 'Vila Nova')
+  await t.clique('Salvar')
+  assert.deepEqual(enviadoNoEditar(), [{ id: 'c-b', razaoSocial: 'Horizonte Peças Ltda.', enderecoSede: '', cidadeSede: 'Vila Nova', comarcaForo: '', emailContador: '' }])
+  assert.ok(fechou(t.onOpenChange))
+})
+
+test('Cancelar e Esc descartam o que foi digitado nos cartões; ao reabrir, o cartão mostra o que está salvo', async () => {
+  const t = await montar({ modo: 'editar', inicial: COM_CNPJS })
+  for (const sair of [() => t.clique('Cancelar'), () => t.act(async () => { apertarEscape() })]) {
+    await alternar(t, 'c-a')
+    await t.preencher('cnpj-c-a-razaoSocial', 'Abandonada')
+    await sair()
+    await t.redesenhar({ modo: 'editar', inicial: COM_CNPJS, open: false, onOpenChange: t.onOpenChange })
+    await t.redesenhar({ modo: 'editar', inicial: COM_CNPJS, open: true, onOpenChange: t.onOpenChange })
+    assert.doesNotMatch(textoDaTela(), /Abandonada/)
+    assert.ok(textoDo('c-a')?.startsWith(EMPRESA_A.razaoSocial))
+    api.editar.mock.resetCalls()
+    await t.clique('Salvar')
+    assert.deepEqual(enviadoNoEditar(), [])
+  }
+})
+
+// O diálogo segue montado quando a lista é recarregada depois do Salvar: sem acompanhar os dados salvos, reabrir mostraria os antigos.
+test('depois de salvar, quando a lista chega com os dados novos, reabrir mostra os dados novos, e o Salvar não os manda de novo', async () => {
+  const t = await montar({ modo: 'editar', inicial: COM_CNPJS })
+  await alternar(t, 'c-a')
+  await t.preencher('cnpj-c-a-razaoSocial', 'Horizonte Nova Razão Ltda.')
+  await t.clique('Salvar')
+  const recarregada = { ...COM_CNPJS, cnpjs: [{ ...EMPRESA_A, razaoSocial: 'Horizonte Nova Razão Ltda.' }, EMPRESA_B] }
+  await t.redesenhar({ modo: 'editar', inicial: recarregada, open: false, onOpenChange: t.onOpenChange })
+  await t.redesenhar({ modo: 'editar', inicial: recarregada, open: true, onOpenChange: t.onOpenChange })
+
+  assert.ok(textoDo('c-a')?.startsWith('Horizonte Nova Razão Ltda.'))
+  api.editar.mock.resetCalls()
+  await t.clique('Salvar')
+  assert.deepEqual(enviadoNoEditar(), [])
+})
+
+test('recusa do servidor ao salvar: a frase fica à vista, o diálogo continua aberto, o que foi digitado fica nos cartões e o Salvar de novo manda o mesmo', async () => {
+  api.editar.mock.mockImplementation(async () => ({ ok: false, erro: 'CNPJ não encontrado neste grupo.' }))
+  const t = await montar({ modo: 'editar', inicial: COM_CNPJS })
+  await alternar(t, 'c-a')
+  await t.preencher('cnpj-c-a-razaoSocial', 'Horizonte Nova Razão Ltda.')
+  await t.clique('Salvar')
+
+  assert.equal(document.querySelector('[role="alert"]')?.textContent, 'CNPJ não encontrado neste grupo.')
+  assert.equal(fechou(t.onOpenChange), false)
+  assert.equal((campoDoCnpj('c-a', 'razaoSocial') as HTMLInputElement).value, 'Horizonte Nova Razão Ltda.')
+  await t.clique('Salvar')
+  assert.equal(api.editar.mock.callCount(), 2)
+  assert.deepEqual(api.editar.mock.calls[1].arguments[1].cnpjs, api.editar.mock.calls[0].arguments[1].cnpjs)
 })
 
 // ─── Novo Grupo (#632, PR5a, variante A): o grupo, o CNPJ da empresa e a 1ª loja num diálogo só ──────────────────────────────────

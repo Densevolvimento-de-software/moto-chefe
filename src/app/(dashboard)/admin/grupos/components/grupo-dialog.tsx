@@ -14,6 +14,7 @@ import { chavePropriaAposSalvar } from '@/lib/pix-contas-liberadas'
 import { FALHA_AO_ROTULAR, NAO_ENCONTRADO } from '@/lib/rotulos-contas-mcp'
 import { CamposDoCnpj, CNPJ_EM_BRANCO } from '../../components/campos-do-cnpj'
 import { CamposDaLoja, LOJA_EM_BRANCO } from '../../components/campos-da-loja'
+import { CnpjsDoGrupo, cnpjsMudados, digitadosDosSalvos, type CnpjDoGrupoNaTela } from './cnpjs-do-grupo'
 
 type Grupo = {
   id: string
@@ -34,6 +35,9 @@ type Grupo = {
   /** O titular da conta é de outro CNPJ (comparado no servidor; o documento não vem para cá). */
   mpOutroCnpj: boolean
   sigla: string | null
+  /** Os CNPJs do grupo e se a chave de vários CNPJs vale para ele: a lista de grupos os lê no servidor, só para o admin_geral. */
+  cnpjs: CnpjDoGrupoNaTela[]
+  variosCnpjs: boolean
 }
 
 export type ContaOpcao = { id: string; nome: string; grupos: string[] }
@@ -104,6 +108,15 @@ export function GrupoDialog({ modo, inicial, contas = [], open, onOpenChange }: 
   // Como o mcp.ai: começa vazio, vazio mantém, remover apaga ao salvar.
   const [mpToken, setMpToken] = useState('')
   const [mpRemover, setMpRemover] = useState(false)
+  // O que está digitado em cada CNPJ do grupo (Editar). Também acompanha a lista recarregada depois do Salvar, pelo mesmo motivo dos ids do PIX.
+  const salvosDosCnpjs = digitadosDosSalvos(inicial?.cnpjs ?? [])
+  const salvosEmTexto = JSON.stringify(salvosDosCnpjs)
+  const [salvosVistos, setSalvosVistos] = useState(salvosEmTexto)
+  const [digitadosDosCnpjs, setDigitadosDosCnpjs] = useState(salvosDosCnpjs)
+  if (salvosVistos !== salvosEmTexto) {
+    setSalvosVistos(salvosEmTexto)
+    setDigitadosDosCnpjs(salvosDosCnpjs)
+  }
   // Recusa do servidor: fica à vista no rodapé e o diálogo não fecha.
   const [erro, setErro] = useState<string | null>(null)
   // Abre sozinha quando já há integração: o "Configurada" e o "Remover chave" ficam à vista.
@@ -115,7 +128,7 @@ export function GrupoDialog({ modo, inicial, contas = [], open, onOpenChange }: 
   function mudarAberto(aberto: boolean) {
     if (!aberto) {
       setMcpaiEndpointUrl(''); setMcpaiRemover(false); setLinhasPix(idsPixSalvos); setRotulos(null); setErroRotulos(null)
-      setMpToken(''); setMpRemover(false)
+      setMpToken(''); setMpRemover(false); setDigitadosDosCnpjs(salvosDosCnpjs)
       setErro(null)
     }
     onOpenChange?.(aberto)
@@ -142,7 +155,7 @@ export function GrupoDialog({ modo, inicial, contas = [], open, onOpenChange }: 
       // As actions devolvem a recusa como valor: lançada, ela some no build de produção (#404).
       const r = criando
         ? await criarGrupoAction({ ...dados, ...cnpjNovo, loja, contaId: contaId || null })
-        : await editarGrupoAction(inicial!.id, { ...dados, mpToken, mpRemover, mcpaiContasPix: chavePropria ? textoDosIdsPix(linhasPix) : '', cnpjs: [] })
+        : await editarGrupoAction(inicial!.id, { ...dados, mpToken, mpRemover, mcpaiContasPix: chavePropria ? textoDosIdsPix(linhasPix) : '', cnpjs: cnpjsMudados(inicial!.cnpjs, salvosDosCnpjs, digitadosDosCnpjs) })
       if (!r.ok) {
         setErro(r.erro)
         return
@@ -394,6 +407,20 @@ export function GrupoDialog({ modo, inicial, contas = [], open, onOpenChange }: 
               <Label htmlFor="ativo" className="text-xs">Grupo ativo</Label>
             </div>
           </div>
+          {modo === 'editar' && inicial && (
+            <div role="group" aria-labelledby="grupo-bloco-cnpjs-titulo" className="mt-3 space-y-3 border-t pt-3">
+              <div className="space-y-1">
+                <p id="grupo-bloco-cnpjs-titulo" className={TITULO_DO_BLOCO}>CNPJs do grupo</p>
+                <p className="text-xs text-muted-foreground">Os dados do CNPJ valem para todas as lojas que o usam.</p>
+              </div>
+              <CnpjsDoGrupo
+                cnpjs={inicial.cnpjs}
+                digitados={digitadosDosCnpjs}
+                variosCnpjs={inicial.variosCnpjs}
+                onChange={(id, campo, valor) => setDigitadosDosCnpjs(prev => ({ ...prev, [id]: { ...prev[id], [campo]: valor } }))}
+              />
+            </div>
+          )}
           {modo === 'criar' && (
             <>
               <div role="group" aria-labelledby="grupo-bloco-cnpj-titulo" className="mt-3 space-y-3 border-t pt-3">
