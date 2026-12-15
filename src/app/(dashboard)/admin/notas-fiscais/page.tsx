@@ -6,10 +6,13 @@ import { podeGravarCredencialNg } from '@/lib/notagateway/credencial'
 import { clienteSupabaseAdmin } from '@/lib/supabase/admin'
 import { linksDasLogos } from '@/lib/logo-danfe'
 
-/** Link assinado de 10 min da miniatura da logo de cada CNPJ: a cópia dele ou, só com vínculo inequívoco, a por grupo. */
+/**
+ * Link assinado de 1 hora da miniatura da logo de cada CNPJ: a cópia dele ou, só com vínculo inequívoco, a por grupo. O link nasce quando a
+ * página é desenhada e a imagem só é pedida quando o painel abre: com a página aberta além da validade, a miniatura aparece quebrada até recarregar.
+ */
 async function linksDaLogo(grupos: GrupoDaTela[]) {
   const links = await linksDasLogos(grupos.flatMap(g => g.cnpjs), async caminhos => {
-    const { data, error } = await clienteSupabaseAdmin().storage.from('logos-danfe').createSignedUrls(caminhos, 600)
+    const { data, error } = await clienteSupabaseAdmin().storage.from('logos-danfe').createSignedUrls(caminhos, 3600)
     // Só o nome do erro: o caminho leva o id do CNPJ. A tela segue como está: sem miniatura.
     if (error) console.error('[notas-fiscais] links das logos falharam:', error.name)
     return data ?? []
