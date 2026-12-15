@@ -85,6 +85,14 @@ test('chave desligada: sem Tipo, CNPJ do grupo fixo e só leitura; envia o CNPJ 
   })
 })
 
+test('chave desligada: o rótulo "CNPJ da loja" dá nome ao valor fixo, que não é um campo de formulário', async () => {
+  await montar()
+  const rotulo = [...document.querySelectorAll('label')].find(l => l.textContent?.trim() === 'CNPJ da loja')
+  assert.ok(rotulo?.id, 'rótulo sem id para o valor apontar')
+  const valor = document.querySelector(`[aria-labelledby="${rotulo.id}"]`)
+  assert.match(valor?.textContent ?? '', /00\.000\.001\/0001-00 · Aurora Motos Ltda\./)
+})
+
 test('chave ligada: Tipo com a ajuda e o select do CNPJ mostra o texto de cada CNPJ, não o id, com o 1º já escolhido', async () => {
   await montar('g-horizonte')
   assert.match(textoDaTela(), /Tipo/)

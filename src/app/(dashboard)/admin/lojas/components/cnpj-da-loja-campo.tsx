@@ -33,8 +33,8 @@ export function CnpjDaLojaSelect({ cnpjs, valor, onChange, comNovo = false, ajud
 export function CnpjDaLojaFixo({ cnpj }: { cnpj: CnpjDoGrupo }) {
   return (
     <div className="space-y-1.5">
-      <Label className="text-xs">CNPJ da loja</Label>
-      <div className="flex min-h-9 items-center gap-2 rounded-lg border bg-muted px-2.5 py-1.5 text-sm text-muted-foreground">
+      <Label id="loja-cnpj-fixo-rotulo" className="text-xs">CNPJ da loja</Label>
+      <div role="group" aria-labelledby="loja-cnpj-fixo-rotulo" className="flex min-h-9 items-center gap-2 rounded-lg border bg-muted px-2.5 py-1.5 text-sm text-muted-foreground">
         <Lock size={14} className="shrink-0" aria-hidden />{numeroERazao(cnpj)}
       </div>
       <p className="text-[11px] text-muted-foreground">{FRASE_UM_CNPJ_SO}</p>

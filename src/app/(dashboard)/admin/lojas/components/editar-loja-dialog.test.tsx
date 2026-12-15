@@ -132,3 +132,15 @@ test('recusa da edição: a frase aparece no diálogo e a troca não é chamada'
   assert.deepEqual(chamadas, ['editar'])
   assert.equal(dialogoAberto(), true)
 })
+
+const campoDoRotulo = (texto: string) => {
+  const rotulo = [...document.querySelectorAll('label')].find(l => l.textContent?.trim() === texto)
+  assert.ok(rotulo, `rótulo ${texto} não encontrado`)
+  return rotulo.control as HTMLInputElement | null
+}
+
+test('portal da fábrica: o rótulo de E-mail e o de Senha estão ligados aos campos deles', async () => {
+  await montar()
+  assert.equal(campoDoRotulo('E-mail')?.type, 'text')
+  assert.equal(campoDoRotulo('Senha')?.type, 'password')
+})

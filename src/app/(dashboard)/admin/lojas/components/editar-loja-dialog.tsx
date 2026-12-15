@@ -135,12 +135,13 @@ export function EditarLojaDialog({ loja, cnpjs }: { loja: Loja; cnpjs?: CnpjDoGr
             <details className="space-y-3 rounded-lg border px-3 py-2" open={!!loja.fabricaEmail || loja.temFabricaSenha}>
               <summary className="cursor-pointer text-sm font-medium">Portal da fábrica <span className="ml-1 text-xs font-normal text-muted-foreground">e-mail e senha</span></summary>
               <div className="space-y-1.5">
-                <Label className="text-xs">E-mail</Label>
-                <Input value={fabricaEmail} onChange={e => setFabricaEmail(e.target.value)} className="h-9 text-sm" />
+                <Label htmlFor="loja-fabrica-email" className="text-xs">E-mail</Label>
+                <Input id="loja-fabrica-email" value={fabricaEmail} onChange={e => setFabricaEmail(e.target.value)} className="h-9 text-sm" />
               </div>
               <div className="space-y-1.5">
-                <Label className="text-xs">Senha</Label>
+                <Label htmlFor="loja-fabrica-senha" className="text-xs">Senha</Label>
                 <Input
+                  id="loja-fabrica-senha"
                   type="password"
                   autoComplete="new-password"
                   value={fabricaSenha}
