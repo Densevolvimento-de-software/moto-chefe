@@ -8,7 +8,7 @@ import type { LinhaLeitura } from './painel-leitura'
 
 const { desmontar: desmontarDom } = montarDom()
 
-type Resultado = { ok: boolean; mensagem: string }
+type Resultado = { ok: boolean; mensagem: string; janelaIntacta?: true }
 type Chamada = { desdeZero: boolean; cnpjGrupoId: string; resolver: (r: Resultado) => void; falhar: (e: Error) => void }
 const chamadas: Chamada[] = []
 const mocks = [
@@ -194,4 +194,15 @@ test('a fila anda na ordem dos cliques e segue mesmo quando a leitura da frente 
   await t.act(async () => { chamadas[1].resolver({ ok: true, mensagem: '1 documento lido da SEFAZ.' }) })
   assert.deepEqual(chamadas.map(c => c.cnpjGrupoId), ['id-b', 'id-c', 'id-a'])
   assert.deepEqual(t.botoes('Horizonte Veículos Ltda.'), [['Consultando a SEFAZ…', true], ['Reler 90 dias', true]])
+})
+
+test('recusa que não gastou a janela mostra a frase e deixa os botões da linha liberados; a que gastou trava', async () => {
+  const t = await montar([A, B])
+  await t.clicar(t.botao('Horizonte Peças Ltda.', 'Atualizar'))
+  await t.act(async () => { chamadas[0].resolver({ ok: false, mensagem: 'Recusa sem gastar a janela.', janelaIntacta: true }) })
+  assert.deepEqual(t.avisos('Horizonte Peças Ltda.'), ['Recusa sem gastar a janela.'])
+  assert.deepEqual(t.botoes('Horizonte Peças Ltda.'), [['Atualizar', false], ['Reler 90 dias', false]])
+  await t.clicar(t.botao('Horizonte Peças Ltda.', 'Atualizar'))
+  await t.act(async () => { chamadas[1].resolver({ ok: false, mensagem: 'Falha depois da janela.' }) })
+  assert.deepEqual(t.botoes('Horizonte Peças Ltda.').map(([, travado]) => travado), [true, true])
 })

@@ -50,8 +50,9 @@ function Linha({ linha, emAndamento, enfileirar }: {
   async function ler(desdeZero: boolean) {
     setPedido(desdeZero ? 'tudo' : 'normal')
     setResultado(null)
-    setResultado(await enfileirar(linha.id, desdeZero))
-    fechar()
+    const r = await enfileirar(linha.id, desdeZero)
+    setResultado(r)
+    if (!r.janelaIntacta) fechar()
     setPedido(null)
   }
 
