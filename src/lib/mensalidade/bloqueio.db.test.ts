@@ -244,9 +244,6 @@ test('a loja que paga em outro grupo não conta como em dia neste: cada grupo ol
   })
 })
 
-const linhaDaFaixa = (l: { lojaId: string; nome: string; tipo: string; vencimento: string; total: number; bloqueada: boolean }) =>
-  ({ lojaId: l.lojaId, nome: l.nome, tipo: l.tipo, vencimento: l.vencimento, total: l.total, bloqueada: l.bloqueada })
-
 test('a faixa lista uma linha por loja do grupo ativo, a bloqueada primeiro, ainda que a outra esteja vencida há mais tempo', async () => {
   await emTransacao(async tx => {
     const g = await montar(tx, 'FaixaOrdem', { lojaB: true, cd: true })
@@ -254,7 +251,7 @@ test('a faixa lista uma linha por loja do grupo ativo, a bloqueada primeiro, ain
     await g.abrir(g.lojaA, '2026-12-11')
     await g.abrir(loja(g), '2026-12-14', 'adesao')
     const { lojas, bloqueado, unico } = await g.situacao(socio)
-    assert.deepEqual(lojas.map(linhaDaFaixa), [
+    assert.deepEqual(lojas, [
       { lojaId: loja(g), nome: nomeDeTeste('BLQ704', 'FaixaOrdem', 'Loja B'), tipo: 'adesao', vencimento: '2026-12-14', total: 499, bloqueada: true },
       { lojaId: g.lojaA, nome: nomeDeTeste('BLQ704', 'FaixaOrdem', 'Loja'), tipo: 'mensalidade', vencimento: '2026-12-11', total: 509.48, bloqueada: false },
     ])
@@ -269,7 +266,7 @@ test('a linha da loja traz a cobrança mais antiga dela, com o valor do dia, ain
     await g.abrir(g.lojaA, '2027-01-08')
     // Venceu há 6 dias: multa de 9,98 e juros de 1,00 pro rata, acréscimo de 10,98.
     await g.abrir(g.lojaA, DIA_6)
-    assert.deepEqual((await g.situacao(socio)).lojas.map(linhaDaFaixa), [
+    assert.deepEqual((await g.situacao(socio)).lojas, [
       { lojaId: g.lojaA, nome: nomeDeTeste('BLQ704', 'FaixaMaisAntiga', 'Loja'), tipo: 'mensalidade', vencimento: DIA_6, total: 509.98, bloqueada: true },
     ])
   })
