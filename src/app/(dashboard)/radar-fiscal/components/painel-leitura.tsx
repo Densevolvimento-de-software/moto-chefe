@@ -55,7 +55,7 @@ function Linha({ linha, emAndamento, enfileirar }: {
   }
 
   return (
-    <li className="grid gap-x-4 gap-y-2 px-4 py-3 text-sm lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_auto] lg:items-center">
+    <li className="grid gap-x-4 gap-y-2 px-4 py-3 text-sm lg:col-span-3 lg:grid-cols-subgrid lg:items-center">
       <div className="min-w-0">
         <p className="flex flex-wrap items-center gap-2 font-semibold">
           {nome}
@@ -95,6 +95,9 @@ function Linha({ linha, emAndamento, enfileirar }: {
  * Leitura da SEFAZ de cada CNPJ do grupo (2 ou mais). Uma leitura por vez, na ordem dos cliques: quem é clicado durante outra
  * leitura fica "Na fila…" e roda quando a da frente termina, mesmo que ela falhe. O servidor continua sendo quem barra a janela
  * de cada CNPJ.
+ *
+ * No desktop as linhas dividem as 3 colunas do `ul` (subgrid): a coluna dos botões tem a largura do maior bloco, e "Última leitura"
+ * alinha entre as linhas mesmo com botões de largura diferente (janela fechada, "Enviar certificado", CNPJ inativo sem botão).
  */
 export function PainelLeitura({ linhas }: { linhas: LinhaLeitura[] }) {
   const [emAndamento, setEmAndamento] = useState<string | null>(null)
@@ -123,7 +126,7 @@ export function PainelLeitura({ linhas }: { linhas: LinhaLeitura[] }) {
           &quot;Reler 90 dias&quot; pede a fila inteira de novo. Não duplica nota, mas gasta a mesma janela de 1 hora do CNPJ.
         </p>
       </div>
-      <ul className="divide-y">
+      <ul className="divide-y lg:grid lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_auto]">
         {linhas.map(l => <Linha key={l.id} linha={l} emAndamento={emAndamento} enfileirar={enfileirar} />)}
       </ul>
     </section>
