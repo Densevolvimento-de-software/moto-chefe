@@ -1,7 +1,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { db } from '@/lib/db'
-import { usuarios } from '@/lib/db/schema'
-import { eq } from 'drizzle-orm'
+import { lojas, usuarios } from '@/lib/db/schema'
+import { eq, getTableColumns } from 'drizzle-orm'
 import { redirect } from 'next/navigation'
 import { cache } from 'react'
 import { cookies, headers } from 'next/headers'
@@ -51,8 +51,14 @@ export const getUsuarioLogado = cache(async () => {
 
   if (!userId) redirect('/login')
 
+  // O tipo da loja do cadastro vem na mesma consulta, pelo leftJoin: esta função roda primeiro em toda página, e o menu do CD
+  // (#631) decide por ele. As colunas de `usuarios` seguem na raiz, como no select() de antes; sem loja, `lojaTipo` é nulo.
   const [linha] = await withTimeout(
-    db.select().from(usuarios).where(eq(usuarios.id, userId)).limit(1),
+    db.select({ ...getTableColumns(usuarios), lojaTipo: lojas.tipo })
+      .from(usuarios)
+      .leftJoin(lojas, eq(lojas.id, usuarios.lojaId))
+      .where(eq(usuarios.id, userId))
+      .limit(1),
     8000,
     'consulta do usuário no banco',
   )
@@ -61,7 +67,7 @@ export const getUsuarioLogado = cache(async () => {
   if (tokenDeFabrica && linha.papel !== PAPEL_FABRICA) redirect(ROTA_CONTA_DESATIVADA)
   // O servidor não confia na linha: o login da fábrica não tem loja nem Conta, mesmo que alguém
   // grave. Com loja, abriria impressos e registros daquela loja (podeAgirNaLoja).
-  const usuario = linha.papel === PAPEL_FABRICA ? { ...linha, lojaId: null, contaId: null } : linha
+  const usuario = linha.papel === PAPEL_FABRICA ? { ...linha, lojaId: null, contaId: null, lojaTipo: null } : linha
 
   // Conta desativada (funcionário desligado, conta de teste) não pode
   // continuar usando o sistema, mesmo com a sessão do Supabase ainda válida.
