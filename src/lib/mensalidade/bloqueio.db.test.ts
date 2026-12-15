@@ -35,6 +35,8 @@ test('grupo isento com mensalidade vencida não aparece nem bloqueia; o pagante 
     const pagante = await linha(sql`with c as (insert into contas (nome) values ('Pagante') returning id) insert into grupos (nome, cnpj, conta_id) select 'Pagante', '00000000000272', id from c returning id`)
     await tx.execute(sql`insert into mensalidade_config (grupo_id, isento) values (${isento.id}, true)`)
     for (const g of [isento, pagante]) {
+      // Toda cobrança é de uma loja (0256): o gatilho preenche com a única loja do grupo, então o grupo precisa de uma.
+      await tx.execute(sql`insert into lojas (nome, cidade, endereco, grupo_id) values ('Loja', 'C', 'R', ${g.id})`)
       await tx.execute(sql`insert into mensalidades (grupo_id, competencia, valor, vencimento) values (${g.id}, '2026-01', 499, '2026-01-10')`)
     }
 

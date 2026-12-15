@@ -4,12 +4,13 @@
 // contrato novo na versão 2; assinado na versão 2, o 1º acesso cria a adesão.
 // Isenção da taxa na ficha (#672), pela action: com a flag, grava taxa zero; o contrato sai sem taxa, o 1º
 // acesso não cria adesão nem bloqueia; a isenção de uma Conta não muda a taxa da outra.
+// Ligar, trocar e desligar o grupo da ficha (#704): a ficha que a 0256 ligou à loja do grupo acompanha o grupo.
 // Fronteira mockada: sessão, e-mail e next/cache.
 import { after, before, beforeEach, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { cnpjDeTeste, semearAdesao, semearContaBase, semearUsuario, type Base } from '@/test/semear-conta'
+import { cnpjDeTeste, nomeDeTeste, semearAdesao, semearContaBase, semearLoja, semearUsuario, type Base } from '@/test/semear-conta'
 import { emailValido } from '@/lib/email-valido'
 import type { EntradaContrato } from '@/lib/adesao-contrato'
 
@@ -33,6 +34,7 @@ type Db = typeof import('@/lib/db')
 let db: Db['db']
 let enviarContratoAction: typeof import('./actions')['enviarContratoAction']
 let salvarDadosContratoAction: typeof import('./actions')['salvarDadosContratoAction']
+let vincularGrupoAction: typeof import('./actions')['vincularGrupoAction']
 let registrarPrimeiroAcesso: typeof import('@/lib/primeiro-acesso')['registrarPrimeiroAcesso']
 let situacaoMensalidade: typeof import('@/lib/mensalidade/bloqueio')['situacaoMensalidade']
 let geral: Record<string, unknown> = {}
@@ -79,7 +81,7 @@ async function adesaoPendente(nome: string, taxa = '399.00', o: Parameters<typeo
 
 before(async () => {
   ;({ db } = await import('@/lib/db'))
-  ;({ enviarContratoAction, salvarDadosContratoAction } = await import('./actions'))
+  ;({ enviarContratoAction, salvarDadosContratoAction, vincularGrupoAction } = await import('./actions'))
   ;({ registrarPrimeiroAcesso } = await import('@/lib/primeiro-acesso'))
   ;({ situacaoMensalidade } = await import('@/lib/mensalidade/bloqueio'))
   const base = await semearContaBase(db, { prefixo: P, nome: 'Admin', cnpj: '00000000869999' })
@@ -214,4 +216,30 @@ test('campos fora do formulário não são gravados: grupo, recusa e autor não 
   assert.deepEqual(await salvarDadosContratoAction(a.adesaoId, forjado), { ok: true, status: 'dados_completos' })
   assert.deepEqual(await linhas(sql`select grupo_id, status, taxa_implantacao::text as taxa, motivo_recusa, recusada_em, atualizado_por from adesoes_mova where id = ${a.adesaoId}`),
     [{ grupo_id: a.grupoId, status: 'dados_completos', taxa: '799.00', motivo_recusa: null, recusada_em: null, atualizado_por: geral.id }])
+})
+
+/** Ficha com contrato assinado e a loja do grupo gravada: o estado em que o backfill da 0256 deixa as fichas de grupo com uma loja. */
+async function fichaComALojaDoGrupo(nome: string): Promise<Base & { adesaoId: string }> {
+  const g = await semearContaBase(db, { prefixo: P, nome, cnpj: cnpjDeTeste() })
+  const adesaoId = await semearAdesao(db, g, { versao: 1 })
+  await db.execute(sql`update adesoes_mova set loja_id = ${g.lojaId} where id = ${adesaoId}`)
+  return { ...g, adesaoId }
+}
+const grupoELojaDa = (adesaoId: string) => linhas(sql`select grupo_id, loja_id from adesoes_mova where id = ${adesaoId}`)
+
+test('desligar o grupo de uma ficha que tem a loja do grupo: a action devolve ok e a ficha fica sem grupo e sem loja', async () => {
+  const a = await fichaComALojaDoGrupo('Desliga')
+  assert.deepEqual(await vincularGrupoAction(a.adesaoId, null), { ok: true, aviso: null })
+  assert.deepEqual(await grupoELojaDa(a.adesaoId), [{ grupo_id: null, loja_id: null }])
+})
+
+test('trocar o grupo de uma ficha que tem a loja do grupo: a action devolve ok; a ficha leva a loja do grupo novo, ou fica sem loja se ele tem duas pagantes', async () => {
+  const a = await fichaComALojaDoGrupo('Troca')
+  const umaLoja = await semearContaBase(db, { prefixo: P, nome: 'TrocaUma', cnpj: cnpjDeTeste() })
+  const duasLojas = await semearContaBase(db, { prefixo: P, nome: 'TrocaDuas', cnpj: cnpjDeTeste() })
+  await semearLoja(db, duasLojas.grupoId, nomeDeTeste(P, 'TrocaDuas', 'Segunda'))
+  assert.deepEqual(await vincularGrupoAction(a.adesaoId, umaLoja.grupoId), { ok: true, aviso: null })
+  assert.deepEqual(await grupoELojaDa(a.adesaoId), [{ grupo_id: umaLoja.grupoId, loja_id: umaLoja.lojaId }])
+  assert.deepEqual(await vincularGrupoAction(a.adesaoId, duasLojas.grupoId), { ok: true, aviso: null })
+  assert.deepEqual(await grupoELojaDa(a.adesaoId), [{ grupo_id: duasLojas.grupoId, loja_id: null }])
 })

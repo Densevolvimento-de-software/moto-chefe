@@ -7,7 +7,7 @@ import { lojaDaMotoParaGravar, travarMotoNaoArquivada } from '@/lib/moto-do-usua
 import { podeAbrirRegistroDaLoja } from '@/lib/acesso-registro'
 import { db } from '@/lib/db'
 import { motos, reservas } from '@/lib/db/schema'
-import { eq, and } from 'drizzle-orm'
+import { eq, and, sql } from 'drizzle-orm'
 import {
   getTransicoesStatusPermitidas,
   getTransicoesDisponibilidadePermitidas,
@@ -111,13 +111,18 @@ export async function marcarChegadaAction(motoId: string) {
 async function marcarChegada(motoId: string) {
   const usuario = await getUsuarioLogado()
   // Conta no where: moto de outra Conta recebe a mesma frase do id inexistente.
-  if (!(await lojaDaMotoParaGravar(usuario, motoId))) throw new RecusaUsuario('Moto não encontrada')
-  // Status e loja vêm da linha travada, a mesma que a função do banco vai mudar: dois cliques não marcam duas vezes.
+  const authorized = await lojaDaMotoParaGravar(usuario, motoId)
+  if (!authorized) throw new RecusaUsuario('Moto não encontrada')
+  // A leitura sob trava impede duas chegadas concorrentes de gravar a mesma prova.
   await db.transaction(async tx => {
-    const { status, lojaId, arquivadaEm } = await travarMotoNaoArquivada(tx, motoId)
+    const { status, lojaId, arquivadaEm } = await travarMotoNaoArquivada(tx, motoId, { storeId: authorized.lojaId, user: usuario })
     const motivo = motivoParaNaoMarcarChegada({ status, arquivada: arquivadaEm !== null }, usuario, usuario.lojaId === lojaId)
     if (motivo) throw new RecusaUsuario(motivo)
-    await mudarStatusMoto({ motoId, novoStatus: 'caixa', usuarioId: usuario.id, observacao: 'Chegada marcada' }, tx)
+    await tx.update(motos).set({ status: 'caixa' }).where(eq(motos.id, motoId))
+    await tx.insert(historicoEstoque).values({
+      motoId, lojaDestinoId: lojaId, usuarioId: usuario.id, tipo: 'mudanca_status',
+      statusAnterior: status, statusNovo: 'caixa', observacao: 'Chegada marcada', data: sql`clock_timestamp()`,
+    })
   })
   revalidatePath(`/estoque/${motoId}`)
   revalidatePath('/estoque')
@@ -169,9 +174,10 @@ export async function editarMotoAction(
     if (cor !== moto.cor) updates.cor = cor
   }
   if (dados.motor !== undefined && dados.motor !== moto.motor) updates.motor = dados.motor || null
-  if (dados.lojaId !== undefined && dados.lojaId !== moto.lojaId) {
-    if (!(await podeAbrirRegistroDaLoja(usuario, dados.lojaId))) throw new Error('Loja fora do seu grupo')
-    updates.lojaId = dados.lojaId
+  const destinationId = dados.lojaId !== undefined && dados.lojaId !== moto.lojaId ? dados.lojaId : null
+  if (destinationId !== null) {
+    if (!(await podeAbrirRegistroDaLoja(usuario, destinationId))) throw new Error('Loja fora do seu grupo')
+    updates.lojaId = destinationId
   }
   if (dados.modeloId !== undefined && dados.modeloId !== moto.modeloId) {
     if (!(await modeloUsavelNaLoja(dados.lojaId ?? moto.lojaId, dados.modeloId))) throw new Error('Modelo não encontrado')
@@ -205,15 +211,21 @@ export async function editarMotoAction(
     .join(' — ')
 
   await db.transaction(async (tx) => {
-    await tx.update(motos).set(updates).where(eq(motos.id, motoId))
+    const [updated] = await tx.update(motos).set(updates)
+      .where(and(eq(motos.id, motoId), eq(motos.lojaId, moto.lojaId), eq(motos.status, moto.status)))
+      .returning({ id: motos.id })
+    if (!updated) throw new RecusaUsuario('Moto não encontrada')
 
     await tx.insert(historicoEstoque).values({
       motoId,
+      lojaOrigemId: moto.lojaId,
+      lojaDestinoId: destinationId,
       usuarioId: usuario.id,
       tipo: 'mudanca_status',
       statusAnterior: updates.status ? (moto.status as any) : null,
       statusNovo: updates.status ? (updates.status as any) : null,
       observacao: `Edição manual (admin) — ${descricao}`,
+      data: sql`clock_timestamp()`,
     })
   })
 
