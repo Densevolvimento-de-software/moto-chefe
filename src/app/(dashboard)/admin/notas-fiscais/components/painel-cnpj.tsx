@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { dataPuraBr } from '@/lib/data-venda'
 import { salvarCredencialAction, salvarRegraAction } from '../actions'
 import type { CredencialTela } from '@/lib/notagateway/credencial-tela'
 import type { LinhaCnpj, RegraDoCnpj } from '@/lib/notagateway/notas-fiscais-tela'
@@ -333,6 +334,17 @@ export function PainelCnpj({ grupoId, c, podeEditarCredencial }: { grupoId: stri
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="divide-y">
+          {/* Certificado A1: só a situação (o envio é em Configuração > Certificados) */}
+          <div className="px-6 py-4">
+            <Situacao
+              ok={!!c.a1?.valido}
+              titulo="Certificado A1"
+              detalhe={c.a1
+                ? `${c.a1.titular} · ${c.a1.uf} · ${c.a1.valido ? 'válido até' : 'venceu em'} ${dataPuraBr(c.a1.validoAte)}`
+                : 'Nenhum certificado cadastrado para este CNPJ. Envie em Configuração > Certificados.'}
+            />
+          </div>
+
           {/* Credencial */}
           <div className="px-6 py-5 space-y-3">
             <h3 className="font-medium text-foreground text-sm">Credencial da Nota Gateway</h3>
