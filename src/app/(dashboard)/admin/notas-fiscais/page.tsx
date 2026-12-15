@@ -11,7 +11,6 @@ import { linhasPorCnpj, regraParaTela, type GrupoDaTela } from '@/lib/notagatewa
 import { podeGravarCredencialNg } from '@/lib/notagateway/credencial'
 import { clienteSupabaseAdmin } from '@/lib/supabase/admin'
 import { linksDasLogos } from '@/lib/logo-danfe'
-import { LogoDanfeCard } from './components/logo-danfe'
 import { motoNaoArquivada } from '@/lib/queries/showroom'
 
 /** Link assinado de 10 min da miniatura da logo de cada CNPJ: a cópia dele ou, só com vínculo inequívoco, a por grupo. */
@@ -101,9 +100,8 @@ export default async function NotasFiscaisPage() {
             Uma linha por CNPJ. Configurar abre o certificado, a credencial, a tributação e o logo daquele CNPJ.
           </p>
         </div>
-        <ListaCnpjs grupos={cnpjs} mostrarRede={usuario.papel === 'admin_geral'} podeEditarCredencial={podeGravarCredencialNg(usuario.papel)} />
+        <ListaCnpjs grupos={cnpjs} links={links} mostrarRede={usuario.papel === 'admin_geral'} podeEditarCredencial={podeGravarCredencialNg(usuario.papel)} />
         <NotasFiscaisClient grupos={linhas} podeEditarCredencial={podeGravarCredencialNg(usuario.papel)} />
-        <LogoDanfeCard grupos={cnpjs} links={links} />
       </div>
     </AdminGuard>
   )

@@ -83,7 +83,7 @@ function CartaoDoCnpj({ c, onAbrir }: { c: LinhaCnpj; onAbrir: () => void }) {
  * Uma linha por CNPJ dos grupos que o usuário vê (#628), com o selo "pronto para emitir" que a emissão confere.
  * Tabela a partir de 1280 px, cartões abaixo. "Configurar" abre o painel do CNPJ, com o que ele grava.
  */
-export function ListaCnpjs({ grupos, mostrarRede, podeEditarCredencial }: { grupos: GrupoDaTela[]; mostrarRede: boolean; podeEditarCredencial: boolean }) {
+export function ListaCnpjs({ grupos, links, mostrarRede, podeEditarCredencial }: { grupos: GrupoDaTela[]; links: Record<string, string>; mostrarRede: boolean; podeEditarCredencial: boolean }) {
   // O painel guarda o id, não a linha: o que ele mostra é sempre o da lista que o servidor mandou por último.
   const [painel, setPainel] = useState<{ aberto: boolean; cnpjGrupoId: string | null }>({ aberto: false, cnpjGrupoId: null })
   const abrir = (cnpjGrupoId: string) => setPainel({ aberto: true, cnpjGrupoId })
@@ -157,7 +157,7 @@ export function ListaCnpjs({ grupos, mostrarRede, podeEditarCredencial }: { grup
               </div>
               <SheetClose render={<Button variant="outline" size="sm" />}>Fechar</SheetClose>
             </SheetHeader>
-            <PainelCnpj key={alvo.cnpj.cnpjGrupoId} grupoId={alvo.grupo.grupoId} c={alvo.cnpj} podeEditarCredencial={podeEditarCredencial} />
+            <PainelCnpj key={alvo.cnpj.cnpjGrupoId} grupoId={alvo.grupo.grupoId} c={alvo.cnpj} logoUrl={links[alvo.cnpj.cnpjGrupoId] ?? null} podeEditarCredencial={podeEditarCredencial} />
           </SheetContent>
         )}
       </Sheet>

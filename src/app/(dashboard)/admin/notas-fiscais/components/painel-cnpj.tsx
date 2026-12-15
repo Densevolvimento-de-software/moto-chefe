@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { LogoDanfeSecao } from './logo-danfe'
 import { dataPuraBr } from '@/lib/data-venda'
 import { salvarCredencialAction, salvarRegraAction, situacaoNaNgAction } from '../actions'
 import type { CredencialTela } from '@/lib/notagateway/credencial-tela'
@@ -292,7 +293,7 @@ function CartaoGrupo({ linha, podeEditarCredencial, aberto, onToggle }: { linha:
 }
 
 /** O corpo do painel de um CNPJ: tudo o que ele grava leva o `grupoId` e o `cnpjGrupoId` do CNPJ aberto (#628). */
-export function PainelCnpj({ grupoId, c, podeEditarCredencial }: { grupoId: string; c: LinhaCnpj; podeEditarCredencial: boolean }) {
+export function PainelCnpj({ grupoId, c, logoUrl, podeEditarCredencial }: { grupoId: string; c: LinhaCnpj; logoUrl: string | null; podeEditarCredencial: boolean }) {
   const [ambiente, setAmbiente] = useState<'Homologacao' | 'Producao'>(c.ng?.ambiente ?? 'Homologacao')
   const [empresaId, setEmpresaId] = useState('')
   const [trocandoEmpresa, setTrocandoEmpresa] = useState(false)
@@ -478,6 +479,8 @@ export function PainelCnpj({ grupoId, c, podeEditarCredencial }: { grupoId: stri
               {pendRegra ? 'Salvando...' : 'Salvar tributação'}
             </Button>
           </div>
+
+          <LogoDanfeSecao grupoId={grupoId} c={c} logoUrl={logoUrl} />
         </div>
       </div>
     </div>

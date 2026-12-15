@@ -1,5 +1,5 @@
-// Painel do CNPJ de Notas fiscais (#628, PR21): o que ele mostra e o que cada gravação leva ao servidor. As ações do servidor e o aviso são a
-// fronteira de fora; o painel abre pela lista, como no uso.
+// Painel do CNPJ de Notas fiscais (#628, PR21): o que ele mostra e o que cada gravação, a leitura da Nota Gateway e o envio da logo levam ao
+// servidor. As ações do servidor e o aviso são a fronteira de fora; o painel abre pela lista, como no uso.
 import test, { after, afterEach, mock } from 'node:test'
 import assert from 'node:assert/strict'
 import { montarDom } from '@/test/montar-dom'
@@ -14,6 +14,8 @@ after(desmontarDom)
 type Pedido = Record<string, unknown>
 const credencial = mock.fn(async (_d: Pedido): Promise<{ ok: true; aviso?: string } | { ok: false; erro: string }> => ({ ok: true }))
 const regra = mock.fn(async (_d: Pedido): Promise<{ ok: true; aviso?: string } | { ok: false; erro: string }> => ({ ok: true }))
+const previa = mock.fn(async (_fd: FormData) => ({ ok: true as const, dataUrl: 'data:image/png;base64,AAAA', kb: 7 }))
+const envio = mock.fn(async (_fd: FormData) => ({ ok: true as const, kb: 7 }))
 const SEM_NOVIDADE: SituacaoNaNg = { ok: true, aviso: null, simples: null }
 const situacao = mock.fn(async (_grupoId: string, _cnpjGrupoId: string): Promise<SituacaoNaNg> => SEM_NOVIDADE)
 const toast = { success: mock.fn(), error: mock.fn(), warning: mock.fn() }
@@ -21,6 +23,7 @@ const mocks = [
   mock.module('../actions', {
     namedExports: {
       salvarCredencialAction: (d: Pedido) => credencial(d), salvarRegraAction: (d: Pedido) => regra(d), situacaoNaNgAction: (g: string, c: string) => situacao(g, c),
+      previaLogoDanfeAction: (fd: FormData) => previa(fd), enviarLogoDanfeAction: (fd: FormData) => envio(fd),
     },
   }),
   mock.module('sonner', { namedExports: { toast } }),
@@ -29,7 +32,7 @@ after(() => { for (const m of mocks) m.restore() })
 
 const montados: (() => Promise<void>)[] = []
 afterEach(async () => {
-  for (const m of [credencial, regra, situacao, ...Object.values(toast)]) { m.mock.resetCalls(); m.mock.restore() }
+  for (const m of [credencial, regra, situacao, previa, envio, ...Object.values(toast)]) { m.mock.resetCalls(); m.mock.restore() }
   for (const d of montados.splice(0)) await d()
 })
 
@@ -47,7 +50,7 @@ const REGRA_EM_BRANCO = Object.fromEntries(Object.keys(REGRA_A).map(k => [k, '']
 // O grupo g1 tem 2 CNPJs: o A já configurado (A1 válido, produção, com regra) e o B sem nada. O grupo g2 tem o C, com A1 vencido, em homologação e sem regra.
 const A = linha({
   cnpjGrupoId: 'cnpj-a', cnpj: '11111111000111', a1: { titular: 'Vale Motos Ltda', uf: 'MG', validoAte: '2027-10-14', valido: true },
-  ng: { ambiente: 'Producao' }, regra: true, valoresDaRegra: REGRA_A,
+  ng: { ambiente: 'Producao' }, regra: true, valoresDaRegra: REGRA_A, siteDanfe: 'www.a.com.br', logoEnviadaEm: '2026-12-02T15:00:00.000Z', logoEnviadaPor: 'Ana',
 })
 const B = linha({ cnpjGrupoId: 'cnpj-b', cnpj: '11111111000292' })
 const C = linha({
@@ -58,9 +61,12 @@ const GRUPOS: GrupoDaTela[] = [
   { grupoId: 'g2', grupoNome: 'Grupo Dois', contaNome: 'Rede', cnpjs: [C] },
 ]
 
+const LINKS = { 'cnpj-a': 'https://storage.teste.invalid/a.png' }
+const props = (o: { grupos?: GrupoDaTela[]; links?: Record<string, string>; podeEditarCredencial?: boolean } = {}) => ({ grupos: GRUPOS, links: LINKS, mostrarRede: false, podeEditarCredencial: true, ...o })
+
 async function montar(grupos = GRUPOS, podeEditarCredencial = true) {
   const { ListaCnpjs } = await import('./lista-cnpjs')
-  const t = await montarDialogo(ListaCnpjs, { grupos, mostrarRede: false, podeEditarCredencial })
+  const t = await montarDialogo(ListaCnpjs, props({ grupos, podeEditarCredencial }))
   montados.push(t.desmontar)
   return t
 }
@@ -158,7 +164,7 @@ test('depois de gravar, o painel e a lista mostram o que o servidor mandou de vo
   await abrir(t, '11.111.111/0002-92')
   assert.ok(textoDaTela().includes('ainda não cadastrada') && textoDaTela().includes('Sem regra cadastrada'))
   const gravado = { ...B, ng: { ambiente: 'Producao' as const }, regra: true, valoresDaRegra: { ...REGRA_A, naturezaOperacao: 'Venda B' } }
-  await t.redesenhar({ grupos: [{ ...GRUPOS[0], cnpjs: [A, gravado] }, GRUPOS[1]], mostrarRede: false, podeEditarCredencial: true })
+  await t.redesenhar(props({ grupos: [{ ...GRUPOS[0], cnpjs: [A, gravado] }, GRUPOS[1]] }))
   assert.ok(botao('Trocar'), 'a empresa passou a estar cadastrada')
   assert.ok(!textoDaTela().includes('Sem regra cadastrada'))
   const linhaB = [...document.querySelectorAll('tbody tr')].find(tr => (tr.textContent ?? '').includes('11.111.111/0002-92'))!
@@ -193,7 +199,7 @@ test('N13: montar a lista não lê a Nota Gateway; o painel do CNPJ com empresa 
 
   await abrir(t, '33.333.333/0001-33')
   assert.deepEqual(situacao.mock.calls.map(c => c.arguments), [['g2', 'cnpj-c']])
-  await t.redesenhar({ grupos: GRUPOS, mostrarRede: false, podeEditarCredencial: true })
+  await t.redesenhar(props())
   assert.equal(situacao.mock.callCount(), 1, 'desenhar de novo não lê de novo')
 })
 
@@ -239,11 +245,69 @@ test('a resposta atrasada da Nota Gateway de um CNPJ não aparece no painel do o
   situacao.mock.mockImplementation((_g, cnpjGrupoId) => new Promise<SituacaoNaNg>(resolver => { respostas.set(cnpjGrupoId, resolver) }))
   const { PainelCnpj } = await import('./painel-cnpj')
   // O mesmo painel recebe outro CNPJ, sem o `key` da lista: só a guarda da leitura separa as duas respostas.
-  const t = await montarDialogo(PainelCnpj, { grupoId: 'g1', c: A, podeEditarCredencial: true })
+  const t = await montarDialogo(PainelCnpj, { grupoId: 'g1', c: A, logoUrl: null, podeEditarCredencial: true })
   montados.push(t.desmontar)
-  await t.redesenhar({ grupoId: 'g2', c: C, podeEditarCredencial: true })
+  await t.redesenhar({ grupoId: 'g2', c: C, logoUrl: null, podeEditarCredencial: true })
   await t.act(async () => { respostas.get('cnpj-c')!({ ok: true, aviso: 'AVISO DO C', simples: null }) })
   await t.act(async () => { respostas.get('cnpj-a')!({ ok: true, aviso: 'AVISO DO A', simples: true }) })
   assert.ok(textoDaTela().includes('AVISO DO C'))
   assert.ok(!textoDaTela().includes('AVISO DO A') && !textoDaTela().includes('Simples Nacional na NG'))
+})
+
+/** Escolhe o arquivo no diálogo aberto: a prévia sai ao escolher. O foco passa antes ao campo do arquivo, como no clique do usuário (o do site refaz a prévia ao perder o foco). */
+const escolherArquivo = (t: Tela) => t.act(async () => {
+  const campoArquivo = document.querySelector('input[type="file"]') as HTMLInputElement
+  campoArquivo.focus()
+  Object.defineProperty(campoArquivo, 'files', { value: [new File(['x'], 'logo.png', { type: 'image/png' })], configurable: true })
+  campoArquivo.dispatchEvent(new window.Event('change', { bubbles: true }))
+  await esperar(50)
+})
+const doForm = (fd: FormData) => ({ grupoId: fd.get('grupoId'), cnpjGrupoId: fd.get('cnpjGrupoId'), site: fd.get('site') })
+
+test('a logo do CNPJ: miniatura, quando e quem enviou (hora de Brasília), ou "Nenhuma"; sem Nota Gateway no CNPJ, o aviso no lugar do botão', async () => {
+  const t = await montar()
+  await abrir(t, '11.111.111/0001-11')
+  assert.equal(document.querySelector('img[alt="Logo de 11.111.111/0001-11"]')?.getAttribute('src'), LINKS['cnpj-a'])
+  assert.ok(textoDaTela().includes('Enviada em 02/12/2026 12:00 por Ana'))
+  assert.ok(botao('Trocar logo') && !botao('Enviar logo'))
+  await fecharEEsperar(t)
+
+  await abrir(t, '33.333.333/0001-33')
+  assert.equal(document.querySelector('img'), null)
+  assert.ok(textoDaTela().includes('Logo atual:Nenhuma') && botao('Enviar logo') && !textoDaTela().includes('Enviada em'))
+  await fecharEEsperar(t)
+
+  await abrir(t, '11.111.111/0002-92')
+  assert.ok(textoDaTela().includes('Configure a Nota Gateway antes. Depois disso, o envio do logo fica disponível.'))
+  assert.equal(botao('Enviar logo'), undefined)
+  assert.equal(botao('Trocar logo'), undefined)
+})
+
+test('P7: o diálogo da logo manda o grupo e o CNPJ do painel na prévia e no envio, e o aviso de sucesso diz o CNPJ', async () => {
+  const t = await montar()
+  await abrir(t, '33.333.333/0001-33')
+  await t.clique('Enviar logo')
+  assert.ok(textoDaTela().includes('Enviar logo do DANFE · 33.333.333/0001-33'))
+  await escolherArquivo(t)
+  assert.deepEqual(previa.mock.calls.map(c => doForm(c.arguments[0])), [{ grupoId: 'g2', cnpjGrupoId: 'cnpj-c', site: '' }])
+  await t.clique('Enviar para a nota fiscal')
+  assert.deepEqual(envio.mock.calls.map(c => doForm(c.arguments[0])), [{ grupoId: 'g2', cnpjGrupoId: 'cnpj-c', site: '' }])
+  assert.deepEqual(toast.success.mock.calls.map(c => c.arguments[0]), ['Logo de 33.333.333/0001-33 enviada. Vale para as próximas notas.'])
+})
+
+test('P7: trocar a logo de um CNPJ do grupo com 2 CNPJs manda o CNPJ dele e o site gravado nele', async () => {
+  const t = await montar()
+  await abrir(t, '11.111.111/0001-11')
+  await t.clique('Trocar logo')
+  await escolherArquivo(t)
+  assert.deepEqual(previa.mock.calls.map(c => doForm(c.arguments[0])), [{ grupoId: 'g1', cnpjGrupoId: 'cnpj-a', site: 'www.a.com.br' }])
+})
+
+test('depois de enviar a logo, o painel mostra a nova miniatura e a data que o servidor mandou', async () => {
+  const t = await montar()
+  await abrir(t, '33.333.333/0001-33')
+  const enviada = { ...C, logoEnviadaEm: '2026-12-15T21:30:00.000Z', logoEnviadaPor: 'Bia' }
+  await t.redesenhar(props({ grupos: [GRUPOS[0], { ...GRUPOS[1], cnpjs: [enviada] }], links: { ...LINKS, 'cnpj-c': 'https://storage.teste.invalid/c.png' } }))
+  assert.equal(document.querySelector('img[alt="Logo de 33.333.333/0001-33"]')?.getAttribute('src'), 'https://storage.teste.invalid/c.png')
+  assert.ok(textoDaTela().includes('Enviada em 15/12/2026 18:30 por Bia') && botao('Trocar logo'))
 })

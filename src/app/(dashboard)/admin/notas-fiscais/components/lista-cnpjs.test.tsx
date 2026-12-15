@@ -10,7 +10,12 @@ import type { GrupoDaTela, LinhaCnpj } from '@/lib/notagateway/notas-fiscais-tel
 const { desmontar: desmontarDom } = montarDom()
 after(desmontarDom)
 
-const acoes = mock.module('../actions', { namedExports: { salvarCredencialAction: async () => ({ ok: true }), salvarRegraAction: async () => ({ ok: true }), situacaoNaNgAction: async () => ({ ok: true, aviso: null, simples: null }) } })
+const acoes = mock.module('../actions', {
+  namedExports: {
+    salvarCredencialAction: async () => ({ ok: true }), salvarRegraAction: async () => ({ ok: true }), situacaoNaNgAction: async () => ({ ok: true, aviso: null, simples: null }),
+    previaLogoDanfeAction: async () => ({ ok: false, erro: '' }), enviarLogoDanfeAction: async () => ({ ok: false, erro: '' }),
+  },
+})
 after(() => acoes.restore())
 
 const montados: (() => Promise<void>)[] = []
@@ -45,7 +50,7 @@ const GRUPOS: GrupoDaTela[] = [
 
 async function montar(grupos: GrupoDaTela[], mostrarRede = true) {
   const { ListaCnpjs } = await import('./lista-cnpjs')
-  const t = await montarDialogo(ListaCnpjs, { grupos, mostrarRede, podeEditarCredencial: true })
+  const t = await montarDialogo(ListaCnpjs, { grupos, links: {}, mostrarRede, podeEditarCredencial: true })
   montados.push(t.desmontar)
   return t
 }
@@ -135,11 +140,11 @@ test('o painel aberto acompanha a lista que o servidor manda de novo, e fecha se
   assert.ok((painel()!.textContent ?? '').includes('Faltam 2 itens'))
 
   const resolvido = { ...FALTA_DOIS, faltas: [] }
-  await t.redesenhar({ grupos: [{ ...GRUPOS[0], cnpjs: [PRONTO, resolvido, FALTA_TRES] }, GRUPOS[1], GRUPOS[2]], mostrarRede: true, podeEditarCredencial: true })
+  await t.redesenhar({ grupos: [{ ...GRUPOS[0], cnpjs: [PRONTO, resolvido, FALTA_TRES] }, GRUPOS[1], GRUPOS[2]], links: {}, mostrarRede: true, podeEditarCredencial: true })
   assert.ok((painel()!.textContent ?? '').includes('Pronto para emitir'))
   assert.ok(!(painel()!.textContent ?? '').includes('Falta:'))
 
-  await t.redesenhar({ grupos: [{ ...GRUPOS[0], cnpjs: [PRONTO, FALTA_TRES] }, GRUPOS[1], GRUPOS[2]], mostrarRede: true, podeEditarCredencial: true })
+  await t.redesenhar({ grupos: [{ ...GRUPOS[0], cnpjs: [PRONTO, FALTA_TRES] }, GRUPOS[1], GRUPOS[2]], links: {}, mostrarRede: true, podeEditarCredencial: true })
   await t.act(async () => { await esperar(DEPOIS_DA_ANIMACAO_MS) })
   assert.equal(painel(), null)
 })
