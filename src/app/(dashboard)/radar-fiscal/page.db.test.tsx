@@ -180,3 +180,19 @@ test('grupo de 1 CNPJ: sem coluna, sem filtro de CNPJ nem painel, e o botão de 
     assert.match(html, /Toda NF-e emitida contra o CNPJ do grupo/)
   }
 })
+
+// A falha de rede grava a hora dela e deixa o cStat da resposta anterior: a hora guardada só data a resposta da SEFAZ quando não há erro.
+test('1 CNPJ, cStat fora do normal: o aviso leva a hora da resposta, e não leva hora quando a última tentativa falhou', async () => {
+  const base = await pagina.conta(nome(), cnpjDeTeste())
+  const cnpjId = await cnpjIdDoGrupo(pagina.db(), base.grupoId)
+  const casos: [string | null, RegExp][] = [
+    [null, /A SEFAZ respondeu cStat 589 em 15\/12\/2026, 10:20:00, que não é/],
+    ['Falha de rede', /A SEFAZ respondeu cStat 589, que não é/],
+  ]
+  for (const [erro, frase] of casos) {
+    await pagina.db().execute(sql`delete from nfe_dfe_sync where cnpj_grupo_id = ${cnpjId}`)
+    await pagina.db().execute(sql`insert into nfe_dfe_sync (grupo_id, cnpj_grupo_id, ultimo_cstat, ultimo_erro, atualizado_em)
+      values (${base.grupoId}, ${cnpjId}, 589, ${erro}, '2026-12-15T13:20:00Z')`)
+    assert.match(await abrir(base), frase, `erro ${erro}`)
+  }
+})

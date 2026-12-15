@@ -183,7 +183,7 @@ export default async function RadarFiscalPage({
       {sefazRecusou && sync && (
         <p className="flex gap-2 text-sm text-destructive bg-destructive/10 border border-destructive/30 rounded-lg px-4 py-3">
           <AlertTriangle size={16} className="shrink-0 mt-0.5" />
-          <span>{fraseDoCstat(sync.ultimoCstat, sync.atualizadoEm.toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' }), 'A tela')}</span>
+          <span>{fraseDoCstat(sync.ultimoCstat, sync.ultimoErro ? null : sync.atualizadoEm.toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' }), 'A tela')}</span>
         </p>
       )}
 
