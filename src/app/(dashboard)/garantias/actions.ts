@@ -1,7 +1,7 @@
 'use server'
 import { getUsuarioLogado } from '@/lib/auth'
-import { lojaDaMotoParaGravar, travarMotoNaoArquivada } from '@/lib/moto-do-usuario'
-import { exigirLojaQueLanca, lojaIdEhCd, podeAbrirRegistroDaLoja } from '@/lib/acesso-registro'
+import { lojaDaMotoParaGravar, travarMotoNaLoja } from '@/lib/moto-do-usuario'
+import { lojaIdEhCd, podeAbrirRegistroDaLoja } from '@/lib/acesso-registro'
 import { contaDoGrupoAtivo, listarLojaIdsDoGrupoAtivo } from '@/lib/grupo'
 import { lojasDoUsuario } from '@/lib/lojas-do-escopo-grupo'
 import { motoDaContaPorChassi } from '@/lib/busca-chassi'
@@ -77,14 +77,12 @@ async function gravarGarantia(g: {
   dataPedidoPeca?: string
   numeroPedidoFabrica?: string
 }) {
-  // A loja da garantia é a da moto, que quem chama já achou dentro da Conta do usuário.
-  await exigirLojaQueLanca(g.lojaId)
   const dataFim = addDias(g.dataInicio, 30)
 
-  // A função do banco roda na transação que já travou a moto: um arquivar no meio faz recusar (#688).
-  // O status sai da linha travada, a mesma que a função do banco vai ler.
+  // A função do banco roda na transação que já travou a moto: um arquivar (#688) ou um aceite de transferência no meio faz recusar. O
+  // status e o CD saem da linha travada, a mesma que a função do banco vai ler; `g.lojaId` é a loja que quem chama achou na Conta.
   await db.transaction(async tx => {
-    const naoAbre = motivoParaNaoAbrirGarantia((await travarMotoNaoArquivada(tx, g.motoId)).status)
+    const naoAbre = motivoParaNaoAbrirGarantia((await travarMotoNaLoja(tx, g.motoId, g.lojaId)).status)
     if (naoAbre) throw new RecusaUsuario(naoAbre)
     await tx.execute(sql`select abrir_garantia(${g.motoId}::uuid, ${g.lojaId}::uuid, ${g.abertaPor}::uuid,
       ${g.osId ?? null}::uuid, ${g.descricao}::text, ${g.dataInicio}::date, ${dataFim}::date,

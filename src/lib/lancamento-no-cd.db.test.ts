@@ -6,6 +6,7 @@ import { after, before, describe, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
+import { ate, sessaoQueSegura } from '@/test/corrida'
 import { idDoInsert, semearUsuario } from '@/test/semear-conta'
 import { NaoEncontrada } from '@/test/pagina-por-conta'
 import { semearDespesa, semearSaidaDoExtrato } from '@/test/semear-despesas'
@@ -366,6 +367,34 @@ test('agendamento público: a página do CD dá notFound(), como a de id inexist
   const c = await novaConta()
   await assert.rejects(paginaDeAgendar(randomUUID()), NaoEncontrada)
   await assert.rejects(paginaDeAgendar(c.cdId!), NaoEncontrada)
+})
+
+// ── Garantia à mão: o CD é conferido com a moto travada ──────────────────────────────────────────────────────────────────────
+
+// Corrida (molde de loja-cd-venda.db.test.ts): o aceite da transferência para o CD ainda não comitou quando a garantia lê a loja da moto.
+// A garantia espera a linha e, quando o aceite comita, a moto já está no CD: a recusa sai da linha travada, com a frase do CD, e não da
+// função do banco, que só compara a loja e estoura um erro cru.
+test('garantia à mão com o aceite da transferência para o CD ainda sem commit: espera a linha da moto e, quando o aceite comita, recusa com a frase do CD; nada é gravado', async () => {
+  const c = await novaConta()
+  const motoId = await semearMotoDisponivel(db, c, c.lojaId)
+  const marca = novaMarca()
+  const socio = PERSONAS['admin_socio']
+  entrarComo(c, socio)
+  assert.deepEqual(await transferencias.solicitarTransferenciaAction(motoId, c.cdId!), { ok: true, dados: undefined })
+  const [{ id: transferenciaId }] = await execRows(sql`select id from transferencias where moto_id = ${motoId}`)
+  const segura = await sessaoQueSegura(url)
+  try {
+    await segura.travar('select aceitar_transferencia($1::uuid, $2::uuid)', [transferenciaId, c.usuarioIds[socio.chave]])
+    entrarComo(c, PERSONAS['aux_adm'])
+    const garantia = resposta(garantias.abrirGarantiaAction({ motoId, descricao: marca, dataInicio: '2026-12-01' }))
+    await ate(async () => (await segura.esperandoPor([segura.pid])).length === 1, 'a garantia esperando a linha da moto')
+    await segura.soltar()
+    assert.deepEqual(await garantia, { ok: false, erro: FRASE_CD_SO_MOTO })
+  } finally {
+    await segura.fim()
+  }
+  assert.deepEqual(await lojasGravadas('garantias', 'descricao', marca), [])
+  assert.deepEqual(await execRows(sql`select loja_id, status from motos where id = ${motoId}`), [{ loja_id: c.cdId, status: 'montada' }])
 })
 
 // ── Peças no CD (D4): a entrada de peças (nota com peças e planilha) é recusada; a de motos segue ────────────────────────────
