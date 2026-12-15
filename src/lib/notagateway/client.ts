@@ -67,9 +67,12 @@ function mensagensDaLista(json: unknown): string | undefined {
   return msgs.length ? msgs.join('; ') : undefined
 }
 
-/** A NG responde "não encontrada" com 400 e o código NFe0001, não com 404. */
-function naoEncontradaNaNg(json: unknown): boolean {
-  return Array.isArray(json) && json.some((e: { codigo?: string }) => e?.codigo === 'NFe0001')
+/**
+ * A NG responde "não encontrada" com 400 e o código NFe0001, não com 404. Outro status com o
+ * mesmo código não prova nada: o descarte liberaria o número de algo que pode existir lá.
+ */
+function naoEncontradaNaNg(r: { status: number; json: unknown }): boolean {
+  return r.status === 400 && Array.isArray(r.json) && r.json.some((e: { codigo?: string }) => e?.codigo === 'NFe0001')
 }
 
 /** Só os códigos que a tela lê, como " (Código: GW7324)": o corpo pode ecoar outros ids, como o da empresa. */
@@ -138,7 +141,7 @@ function dataIso(valor: unknown): string | null {
  */
 export async function consultarNfe(cfg: ConfigNotaGateway, idExterno: string, { estrito = false }: { estrito?: boolean } = {}): Promise<NfeConsultada | null> {
   const r = await chamar(cfg, 'GET', `/empresas/${cfg.empresaId}/nf-e/${encodeURIComponent(idExterno)}`)
-  if (naoEncontradaNaNg(r.json) || (r.status === 404 && !estrito)) return null
+  if (naoEncontradaNaNg(r) || (r.status === 404 && !estrito)) return null
   if (r.status >= 400) throw new Error(`Falha ao consultar a nota: ${motivoDaNg(r.json, r.status, r.texto)}`)
   const n = r.json as Record<string, any>
   return {
@@ -241,7 +244,7 @@ export type CartaConsultada = {
 /** null = a API ainda não conhece esse id. */
 export async function consultarCartaCorrecao(cfg: ConfigNotaGateway, idExterno: string): Promise<CartaConsultada | null> {
   const r = await chamar(cfg, 'GET', `/empresas/${cfg.empresaId}/nf-e/cartaCorrecao/${encodeURIComponent(idExterno)}`)
-  if (naoEncontradaNaNg(r.json)) return null
+  if (naoEncontradaNaNg(r)) return null
   if (r.status >= 400) throw new Error(`Falha ao consultar a carta de correção: ${motivoDaNg(r.json, r.status, r.texto)}`)
   const c = r.json as Record<string, any>
   return {
