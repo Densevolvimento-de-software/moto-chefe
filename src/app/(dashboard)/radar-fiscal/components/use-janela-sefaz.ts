@@ -10,6 +10,10 @@ import { podeConsultar } from '@/lib/sefaz/nsu'
 export function useJanelaSefaz(proximaConsultaEmIso: string | null, liberadoNoServidor: boolean) {
   const [liberado, setLiberado] = useState(liberadoNoServidor)
 
+  // A janela é do servidor: props novas (a leitura de outra pessoa, ou a desta tela) trazem a janela de agora e valem mais que o estado
+  // daqui. Props iguais não passam por aqui, e o botão que o relógio liberou segue liberado.
+  useEffect(() => { setLiberado(liberadoNoServidor) }, [proximaConsultaEmIso, liberadoNoServidor])
+
   useEffect(() => {
     if (liberado) return
     const proximaConsultaEm = proximaConsultaEmIso ? new Date(proximaConsultaEmIso) : null

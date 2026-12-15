@@ -23,14 +23,18 @@ afterEach(async () => {
   for (const desmontar of montados.splice(0)) await desmontar()
 })
 
-async function montar(props: { proximaConsultaEmIso: string | null; liberadoNoServidor: boolean }) {
+type Props = { proximaConsultaEmIso: string | null; liberadoNoServidor: boolean }
+
+async function montar(props: Props) {
   const { act } = await import('react')
   const { createRoot } = await import('react-dom/client')
   const { AtualizarSefaz } = await import('./atualizar-sefaz')
   const container = document.createElement('div')
   document.body.appendChild(container)
   const root = createRoot(container)
-  await act(async () => { root.render(createElement(AtualizarSefaz, props)) })
+  // Props novas no mesmo componente: o que a página manda de novo depois de uma leitura (a deste usuário ou a de outra pessoa).
+  const renderizar = (novas: Props) => act(async () => { root.render(createElement(AtualizarSefaz, novas)) })
+  await renderizar(props)
   montados.push(() => act(async () => { root.unmount(); container.remove() }))
   const botoes = () => [...container.querySelectorAll('button')]
   const botao = (parte: string) => {
@@ -39,7 +43,7 @@ async function montar(props: { proximaConsultaEmIso: string | null; liberadoNoSe
     return achado
   }
   const clicar = (b: HTMLButtonElement) => act(async () => { b.click() })
-  return { act, container, botoes, botao, clicar }
+  return { act, container, botoes, botao, clicar, renderizar }
 }
 
 test('janela liberada: os dois botões leem o único CNPJ do grupo, sem mandar CNPJ à action', async () => {
@@ -74,4 +78,36 @@ test('janela fechada: na hora de liberar os botões voltam sozinhos, sem recarre
   assert.deepEqual(t.botoes().map(b => b.disabled), [true, true], 'ainda antes da hora')
   await t.act(async () => { mock.timers.tick(60_000) })
   assert.deepEqual(t.botoes().map(b => [b.textContent, b.disabled]), [['Atualizar leitura da SEFAZ', false], ['Reler os últimos 90 dias', false]])
+})
+
+// A janela é do servidor: props novas com a janela fechada (outra pessoa leu o CNPJ) travam o botão que estava liberado. O botão
+// desabilitado é conveniência (quem barra é o servidor), mas deixá-lo liberado manda um clique que só volta "Ainda dentro da janela".
+test('props novas com a janela fechada pelo servidor (outra pessoa leu o CNPJ) travam os botões', async () => {
+  const t = await montar({ proximaConsultaEmIso: null, liberadoNoServidor: true })
+  assert.deepEqual(t.botoes().map(b => b.disabled), [false, false])
+  await t.renderizar({ proximaConsultaEmIso: '2026-12-15T14:31:00.000Z', liberadoNoServidor: false })
+  assert.deepEqual(t.botoes().map(b => [b.textContent, b.disabled]), [['Atualizar — liberado às 11:31', true], ['Reler os últimos 90 dias', true]])
+})
+
+test('o relógio liberou a janela e chega uma janela nova fechada: os botões travam de novo até a hora nova; props iguais não travam', async () => {
+  mock.timers.enable({ apis: ['setInterval', 'Date'], now: Date.parse('2026-12-15T14:00:00.000Z') })
+  const antes = { proximaConsultaEmIso: '2026-12-15T14:31:00.000Z', liberadoNoServidor: false }
+  const t = await montar(antes)
+  await t.act(async () => { mock.timers.tick(32 * 60_000) })
+  assert.deepEqual(t.botoes().map(b => b.disabled), [false, false], 'liberou pelo relógio')
+  await t.renderizar({ ...antes })
+  assert.deepEqual(t.botoes().map(b => b.disabled), [false, false], 'a página mandou as mesmas props: nada a travar')
+  await t.renderizar({ proximaConsultaEmIso: '2026-12-15T15:30:00.000Z', liberadoNoServidor: false })
+  assert.deepEqual(t.botoes().map(b => [b.textContent, b.disabled]), [['Atualizar — liberado às 12:30', true], ['Reler os últimos 90 dias', true]])
+  await t.act(async () => { mock.timers.tick(60 * 60_000) })
+  assert.deepEqual(t.botoes().map(b => b.disabled), [false, false], 'liberou de novo, na hora nova')
+})
+
+// Hidratação: o 1º render tem de ser o do HTML do servidor. Com o relógio do navegador já depois da hora, o botão só libera na checagem seguinte.
+test('o 1º render segue o servidor mesmo com o relógio do navegador depois da hora; o relógio libera na checagem seguinte', async () => {
+  mock.timers.enable({ apis: ['setInterval', 'Date'], now: Date.parse('2026-12-15T15:00:00.000Z') })
+  const t = await montar({ proximaConsultaEmIso: '2026-12-15T14:31:00.000Z', liberadoNoServidor: false })
+  assert.deepEqual(t.botoes().map(b => b.disabled), [true, true])
+  await t.act(async () => { mock.timers.tick(15_000) })
+  assert.deepEqual(t.botoes().map(b => b.disabled), [false, false])
 })
