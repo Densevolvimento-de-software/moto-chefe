@@ -69,7 +69,7 @@ export async function salvarCredencial(
     .where(filtroDaCredencial)
     .limit(1)
   const empresaId = data.empresaId.trim()
-  if (!atual && !empresaId) return { ok: false, erro: 'Informe o id da empresa na Nota Gateway para configurar este grupo.' }
+  if (!atual && !empresaId) return { ok: false, erro: 'Informe o id da empresa na Nota Gateway para configurar este CNPJ.' }
 
   let aviso: string | null = null
   if (empresaId) {

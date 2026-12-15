@@ -2,7 +2,8 @@
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
-import { cnpjDeTeste, cnpjDoId, cnpjIdDoGrupo, nomeDeTeste, semearContaVazia, semearGrupo, semearLoja, semearSegundoCnpj } from '@/test/semear-conta'
+import { randomInt } from 'node:crypto'
+import { cnpjDeTeste, cnpjDoId, cnpjIdDoGrupo, idDoInsert, nomeDeTeste, semearContaVazia, semearGrupo, semearLoja, semearModelo, semearSegundoCnpj } from '@/test/semear-conta'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -53,14 +54,14 @@ async function grupoComDoisCnpjs(tx: Tx, contaId: string, nome: string) {
   return { grupoId: g.grupoId, loja1: g.lojaId, loja2, cnpj1: g.cnpjId, cnpj2 }
 }
 
-async function a1(tx: Tx, grupoId: string, cnpjId: string, valido = true) {
+async function a1(tx: Tx, grupoId: string, cnpjId: string, valido = true, titular = 'T', uf = 'MG') {
   await linhas(tx, sql`insert into certificados_digitais (grupo_id, cnpj_grupo_id, arquivo, senha, cnpj, titular, uf, valido_ate)
-    values (${grupoId}, ${cnpjId}, 'x', 'x', '0', 'T', 'MG', ${valido ? sql`now() + interval '30 days'` : sql`now() - interval '1 day'`})`)
+    values (${grupoId}, ${cnpjId}, 'x', 'x', '0', ${titular}, ${uf}, ${valido ? sql`now() + interval '30 days'` : sql`now() - interval '1 day'`})`)
 }
 
-async function config(tx: Tx, grupoId: string, cnpjId: string, o: { ambiente?: string; logoEnviadaEm?: string | null; empresa?: string } = {}) {
-  await linhas(tx, sql`insert into notagateway_config (grupo_id, cnpj_grupo_id, token, empresa_id, ambiente, logo_enviada_em)
-    values (${grupoId}, ${cnpjId}, 'x', ${o.empresa ?? 'e'}, ${o.ambiente ?? 'Homologacao'}, ${o.logoEnviadaEm ?? null})`)
+async function config(tx: Tx, grupoId: string, cnpjId: string, o: { ambiente?: string; logoEnviadaEm?: string | null; empresa?: string; site?: string; logoEnviadaPor?: string } = {}) {
+  await linhas(tx, sql`insert into notagateway_config (grupo_id, cnpj_grupo_id, token, empresa_id, ambiente, logo_enviada_em, site_danfe, logo_enviada_por)
+    values (${grupoId}, ${cnpjId}, 'x', ${o.empresa ?? 'e'}, ${o.ambiente ?? 'Homologacao'}, ${o.logoEnviadaEm ?? null}, ${o.site ?? null}, ${o.logoEnviadaPor ?? null})`)
 }
 
 async function regra(tx: Tx, grupoId: string, cnpjId: string) {
@@ -270,5 +271,152 @@ test('o número de consultas não cresce com os grupos e os CNPJs (sem N+1)', as
     const res = await tela.linhasPorCnpj(socio(contaId, pequeno.lojaId, outros.map(o => o.grupoId)), contada)
     assert.equal(res.flatMap(g => g.cnpjs).length, 7, '1 CNPJ do primeiro grupo e 2 de cada um dos outros 3')
     assert.equal(consultas, dasConsultasDeUm)
+  })
+})
+
+/**
+ * Moto da loja com o CNPJ de entrada dado. O grupo de entrada é o do CNPJ (a FK do banco exige o par), e por isso dá para
+ * montar a moto de uma Conta com o CNPJ de outra, que o banco não proíbe e a tela nunca deve contar.
+ */
+async function motoNaLoja(tx: Tx, lojaId: string, cnpjEntradaId: string, o: { disponibilidade?: string | null; arquivada?: boolean; comFicha?: boolean } = {}) {
+  const chassi = `FIC${randomInt(10 ** 9)}`
+  const modeloId = await semearModelo(tx, `FIC ${chassi}`)
+  const disponibilidade = o.disponibilidade === undefined ? 'disponivel' : o.disponibilidade
+  // O banco só aceita moto arquivada com quem arquivou e o motivo (motos_arquivo_completo).
+  const arquivadaPor = o.arquivada
+    ? await idDoInsert(tx, sql`insert into usuarios (id, nome, email, papel) values (gen_random_uuid(), 'Arquivou', ${`fic-${chassi}@teste.invalid`.toLowerCase()}, 'admin_geral') returning id`)
+    : null
+  const motoId = await idDoInsert(tx, sql`insert into motos (chassi, modelo_id, loja_id, cor, nota_fiscal_entrada, disponibilidade, cnpj_entrada_id, grupo_entrada_id, arquivada_em, arquivada_por, motivo_arquivo)
+    values (${chassi}, ${modeloId}, ${lojaId}, 'AZUL', '1', ${disponibilidade}, ${cnpjEntradaId}, (select grupo_id from cnpjs_grupo where id = ${cnpjEntradaId}),
+      ${o.arquivada ? sql`now()` : null}, ${arquivadaPor}, ${o.arquivada ? 'teste' : null})
+    returning id`)
+  if (o.comFicha) await linhas(tx, sql`insert into motos_fiscal (moto_id, emitente_cnpj, ncm) values (${motoId}, '1', '87116000')`)
+  return motoId
+}
+
+const fichasDe = (grupos: Awaited<ReturnType<typeof tela.linhasPorCnpj>>, cnpjGrupoId: string) =>
+  grupos.flatMap(g => g.cnpjs).find(c => c.cnpjGrupoId === cnpjGrupoId)!.fichas
+
+test('TE1: as fichas de cada CNPJ são as das motos que ele emite (o CNPJ de entrada), onde quer que a moto esteja', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const contaId = await semearContaVazia(tx, { ...SEMENTE, nome: 'TE1' })
+    const g = await grupoComDoisCnpjs(tx, contaId, 'TE1')
+    const cd = await idDoInsert(tx, sql`insert into lojas (nome, cidade, endereco, grupo_id, tipo) values (${nomeDeTeste(SEMENTE.prefixo, 'TE1', 'CD')}, 'C', 'R', ${g.grupoId}, 'cd') returning id`)
+    await motoNaLoja(tx, g.loja1, g.cnpj1, { comFicha: true })
+    await motoNaLoja(tx, g.loja1, g.cnpj1)
+    await motoNaLoja(tx, g.loja2, g.cnpj1, { comFicha: true }) // comprada pelo CNPJ 1 e parada na loja do CNPJ 2: emite o CNPJ 1
+    await motoNaLoja(tx, g.loja2, g.cnpj2)
+    await motoNaLoja(tx, cd, g.cnpj2, { comFicha: true }) // no CD (sem CNPJ): quem emite é o de entrada
+    const res = await tela.linhasPorCnpj(socio(contaId, g.loja1), tx)
+    assert.deepEqual(fichasDe(res, g.cnpj1), { total: 3, comFicha: 2 })
+    assert.deepEqual(fichasDe(res, g.cnpj2), { total: 2, comFicha: 1 })
+  })
+})
+
+test('TE2: moto arquivada ou fora de "disponível" não conta; moto com o CNPJ de entrada de outra Conta conta no CNPJ da loja, como a emissão, e nunca no da outra Conta', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const contaA = await semearContaVazia(tx, { ...SEMENTE, nome: 'TE2A' })
+    const contaB = await semearContaVazia(tx, { ...SEMENTE, nome: 'TE2B' })
+    // Chave ligada nas duas: o que barra o CNPJ de entrada de outra Conta é a Conta do grupo de entrada, não a chave desligada.
+    await linhas(tx, sql`update contas set transferencia_entre_grupos = true where id in (${contaA}, ${contaB})`)
+    const a = await grupoDeUmCnpj(tx, contaA, 'TE2A')
+    const b = await grupoDeUmCnpj(tx, contaB, 'TE2B')
+    await motoNaLoja(tx, a.lojaId, a.cnpjId, { comFicha: true })
+    await motoNaLoja(tx, b.lojaId, b.cnpjId)
+    // Dado forjado: o banco só exige que o CNPJ de entrada seja do grupo de entrada, não que seja da Conta da loja.
+    const naLojaDeB = await motoNaLoja(tx, b.lojaId, a.cnpjId)
+    const naLojaDeA = await motoNaLoja(tx, a.lojaId, b.cnpjId)
+    await motoNaLoja(tx, a.lojaId, a.cnpjId, { arquivada: true })
+    await motoNaLoja(tx, a.lojaId, a.cnpjId, { disponibilidade: 'reservada' })
+    await motoNaLoja(tx, a.lojaId, a.cnpjId, { disponibilidade: null })
+    assert.equal((await emissor.grupoEmissorDaVenda(naLojaDeB, b.lojaId, tx))?.cnpjGrupoId, b.cnpjId, 'a emissão cai no CNPJ da loja')
+    assert.equal((await emissor.grupoEmissorDaVenda(naLojaDeA, a.lojaId, tx))?.cnpjGrupoId, a.cnpjId, 'a emissão cai no CNPJ da loja')
+    const doSocioDeA = await tela.linhasPorCnpj(socio(contaA, a.lojaId), tx)
+    assert.deepEqual(fichasDe(doSocioDeA, a.cnpjId), { total: 2, comFicha: 1 })
+    const doAdmin = await tela.linhasPorCnpj(adminGeral, tx)
+    assert.deepEqual(fichasDe(doAdmin, a.cnpjId), { total: 2, comFicha: 1 })
+    assert.deepEqual(fichasDe(doAdmin, b.cnpjId), { total: 2, comFicha: 0 })
+  })
+})
+
+// A moto comprada pelo grupo 1 e parada na loja do grupo 2 da mesma Conta: a NF sai pelo CNPJ que a comprou só com a chave de transferência da
+// Conta ligada; desligada, sai pelo da loja onde ela está (`grupoEmissorDasMotos`). A contagem das fichas tem de pôr a moto no mesmo CNPJ.
+for (const ligada of [true, false]) {
+  test(`TE3: moto comprada por outro grupo da Conta, com a chave de transferência ${ligada ? 'ligada' : 'desligada'}, conta no CNPJ ${ligada ? 'que a comprou' : 'da loja onde está'}, o mesmo por onde a emissão a emite`, async () => {
+    await emTransacaoDesfeita(async tx => {
+      const contaId = await semearContaVazia(tx, { ...SEMENTE, nome: `TE3 ${ligada}` })
+      await linhas(tx, sql`update contas set transferencia_entre_grupos = ${ligada} where id = ${contaId}`)
+      const comprou = await grupoDeUmCnpj(tx, contaId, `TE3 ${ligada} comprou`)
+      const loja = await grupoDeUmCnpj(tx, contaId, `TE3 ${ligada} loja`)
+      const motoId = await motoNaLoja(tx, loja.lojaId, comprou.cnpjId, { comFicha: true })
+      const res = await tela.linhasPorCnpj(socio(contaId, comprou.lojaId, [loja.grupoId]), tx)
+      const contou = { total: 1, comFicha: 1 }
+      const naoContou = { total: 0, comFicha: 0 }
+      assert.deepEqual([fichasDe(res, comprou.cnpjId), fichasDe(res, loja.cnpjId)], ligada ? [contou, naoContou] : [naoContou, contou])
+      const ondeContou = [comprou, loja].find(g => fichasDe(res, g.cnpjId).total === 1)
+      assert.equal((await emissor.grupoEmissorDaVenda(motoId, loja.lojaId, tx))?.cnpjGrupoId, ondeContou?.cnpjId, 'a emissão sai pelo CNPJ em que a contagem pôs a moto')
+    })
+  })
+}
+
+const uma = (res: Awaited<ReturnType<typeof tela.linhasPorCnpj>>, cnpjGrupoId: string) => res.flatMap(g => g.cnpjs).find(c => c.cnpjGrupoId === cnpjGrupoId)!
+
+test('L1C: grupo com 1 CNPJ: a linha traz o titular e a UF do A1, os valores da regra, o site, quem enviou a logo e o ambiente, sem o id da empresa na NG', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const contaId = await semearContaVazia(tx, { ...SEMENTE, nome: 'L1C' })
+    const g = await grupoDeUmCnpj(tx, contaId, 'L1C')
+    const quem = await idDoInsert(tx, sql`insert into usuarios (id, nome, email, papel) values (gen_random_uuid(), 'Quem Enviou', ${`l1c-${randomInt(10 ** 9)}@teste.invalid`}, 'admin_geral') returning id`)
+    await a1(tx, g.grupoId, g.cnpjId, true, 'EMPRESA L1C LTDA', 'MG')
+    await config(tx, g.grupoId, g.cnpjId, { ambiente: 'Producao', empresa: 'empresa-secreta-l1c', logoEnviadaEm: '2026-12-02T15:00:00Z', site: 'www.l1c.com.br', logoEnviadaPor: quem })
+    await linhas(tx, sql`insert into regras_fiscais_saida (grupo_id, cnpj_grupo_id, natureza_operacao, cfop_interno, cst_icms_interno, cfop_interestadual, cst_icms_interestadual,
+      aliquota_icms_interestadual, cst_pis, aliquota_pis, cst_cofins, origem_fixa, ibpt_federal, crt)
+      values (${g.grupoId}, ${g.cnpjId}, 'Venda L1C', '5405', '60', '6404', '00', 12, '01', 0.65, '01', '0', 31.6, 1)`)
+    const res = await tela.linhasPorCnpj(socio(contaId, g.lojaId), tx)
+    const c = uma(res, g.cnpjId)
+    assert.deepEqual([c.a1?.titular, c.a1?.uf, c.a1?.valido], ['EMPRESA L1C LTDA', 'MG', true])
+    assert.deepEqual(c.ng, { ambiente: 'Producao' })
+    assert.equal(c.regra, true)
+    assert.deepEqual(c.valoresDaRegra, {
+      naturezaOperacao: 'Venda L1C', cfopInterno: '5405', cstIcmsInterno: '60', cfopInterestadual: '6404', cstIcmsInterestadual: '00', aliquotaIcmsInterestadual: '12.00',
+      cstPis: '01', aliquotaPis: '0.6500', cstCofins: '01', aliquotaCofins: '', cstIpi: '', cstIbsCbs: '', classTribIbsCbs: '', origemFixa: '0', ibptFederal: '31.60', ibptEstadual: '',
+    })
+    assert.deepEqual([c.siteDanfe, c.logoEnviadaPor, c.logoEnviadaEm], ['www.l1c.com.br', 'Quem Enviou', '2026-12-02T15:00:00.000Z'])
+    assert.ok(!JSON.stringify(res).includes('empresa-secreta-l1c'), 'a lista vai para a tela: sem o id da empresa na NG')
+    assert.ok(!('crt' in c.valoresDaRegra!), 'o regime vem da NG (Q6a): o CRT não vai para o painel')
+  })
+})
+
+test('regra e A1 são de cada CNPJ: o CNPJ sem regra e sem A1 volta com valores nulos, mesmo no grupo cujo outro CNPJ tem os dois', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const contaId = await semearContaVazia(tx, { ...SEMENTE, nome: 'RA1' })
+    const g = await grupoComDoisCnpjs(tx, contaId, 'RA1')
+    await deixarPronto(tx, g.grupoId, g.cnpj1)
+    const res = await tela.linhasPorCnpj(socio(contaId, g.loja1), tx)
+    assert.equal(uma(res, g.cnpj1).valoresDaRegra?.naturezaOperacao, 'Venda')
+    const b = uma(res, g.cnpj2)
+    assert.deepEqual([b.valoresDaRegra, b.a1, b.regra, b.siteDanfe, b.logoEnviadaPor], [null, null, false, null, null])
+  })
+})
+
+test('P2/P3: a cópia por grupo de antes do #628 só vale para o CNPJ do grupo de 1 CNPJ; com 2 CNPJs (ativos ou não) nenhum a herda', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const contaId = await semearContaVazia(tx, { ...SEMENTE, nome: 'P23' })
+    const um = await grupoDeUmCnpj(tx, contaId, 'P23a')
+    await config(tx, um.grupoId, um.cnpjId, { logoEnviadaEm: '2026-12-02T15:00:00Z' })
+    const semLogo = await grupoDeUmCnpj(tx, contaId, 'P23b')
+    await config(tx, semLogo.grupoId, semLogo.cnpjId)
+    const dois = await grupoComDoisCnpjs(tx, contaId, 'P23c')
+    await config(tx, dois.grupoId, dois.cnpj1, { logoEnviadaEm: '2026-12-02T15:00:00Z' })
+    await config(tx, dois.grupoId, dois.cnpj2, { logoEnviadaEm: '2026-12-03T15:00:00Z', empresa: 'e2' })
+    const desativado = await grupoDeUmCnpj(tx, contaId, 'P23d')
+    await config(tx, desativado.grupoId, desativado.cnpjId, { logoEnviadaEm: '2026-12-02T15:00:00Z' })
+    const outro = await semearSegundoCnpj(tx, desativado.grupoId)
+    await linhas(tx, sql`update cnpjs_grupo set ativo = false where id = ${outro}`)
+    const res = await tela.linhasPorCnpj(socio(contaId, um.lojaId, [semLogo.grupoId, dois.grupoId, desativado.grupoId]), tx)
+    assert.deepEqual(uma(res, um.cnpjId).caminhosDaLogo, [`${um.cnpjId}/logo.png`, `${um.grupoId}/logo.png`], 'grupo de 1 CNPJ: o dele e o do grupo')
+    assert.deepEqual(uma(res, semLogo.cnpjId).caminhosDaLogo, [], 'sem logo enviada, nada a procurar')
+    assert.deepEqual(uma(res, dois.cnpj1).caminhosDaLogo, [`${dois.cnpj1}/logo.png`], 'com 2 CNPJs o legado não é de nenhum')
+    assert.deepEqual(uma(res, dois.cnpj2).caminhosDaLogo, [`${dois.cnpj2}/logo.png`])
+    assert.deepEqual(uma(res, desativado.cnpjId).caminhosDaLogo, [`${desativado.cnpjId}/logo.png`], 'o CNPJ desativado também conta como CNPJ do grupo')
   })
 })

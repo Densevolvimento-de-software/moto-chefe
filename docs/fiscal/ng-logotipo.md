@@ -33,5 +33,5 @@ Um PNG de 213 KB foi recusado com HTTP 400 (`docs/superpowers/specs/2026-10-26-l
 - `src/lib/notagateway/logo-ng.ts`: o envio multipart (campo `logotipo`), com o status como única mensagem de erro.
 - `src/lib/logo-danfe.ts`: escolhe o CNPJ da logo, lê a config dele, confere o CNPJ da NG com o do CNPJ escolhido e grava o registro na linha desse CNPJ.
 - `src/lib/notagateway/logo.ts`: as dimensões da imagem que o MOVA gera (976x316).
-- Storage: `grupoId/logo.png` (`caminhoLogoDanfe`), por grupo até o PR21.
+- Storage (bucket privado `logos-danfe`): `<cnpjGrupoId>/logo.png` (`caminhoLogoDanfe`), uma cópia por CNPJ. Grupo com um CNPJ só (ativo ou não) grava também `<grupoId>/logo.png`, a de antes do #628, até o "sem volta": a versão anterior do MOVA lê só essa. Na miniatura, o legado só vale se o objeto do CNPJ não existe e o grupo tem um CNPJ só; com dois ou mais ele pode ser de qualquer um e não se usa (`caminhosDaLogo`, `linksDasLogos`).
 - Testes: `src/lib/notagateway/logo-ng.test.ts` e `src/lib/logo-danfe.db.test.ts`.

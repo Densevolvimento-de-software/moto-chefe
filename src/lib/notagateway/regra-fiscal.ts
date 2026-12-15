@@ -1,12 +1,12 @@
 import { and, eq, sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
-import { grupos, regrasFiscaisSaida } from '@/lib/db/schema'
+import { regrasFiscaisSaida } from '@/lib/db/schema'
 import { cnpjDoGrupoEscolhido, podeUsuarioVerGrupo } from '@/lib/grupo'
 import { FRASE_CNPJ_NAO_ENCONTRADO } from '@/lib/grupo-cnpj'
-import { ehUuid } from '@/lib/uuid'
 import { podeConfigurarFiscal } from '@/app/(dashboard)/vendas/papeis-nf-saida'
 import { configNotaGatewayDoCnpj, type CadastroDaEmpresaNg, type ConfigNotaGateway } from './client'
 import { avisoDoRegime } from './avisos-cadastro'
+import { grupoQueOUsuarioVe } from './grupo-visivel'
 
 /**
  * Regra de saída de cada CNPJ do grupo: o que a NOSSA nota leva e não vem do XML de entrada. A do Sul de Minas
@@ -42,7 +42,8 @@ export type RegraPayload = {
   cstIpi: string
   cstIbsCbs: string
   classTribIbsCbs: string
-  crt: number
+  /** Sem ele, a coluna não é tocada: o regime vem da NG (Q6a), e a regra nova fica com o padrão da coluna. */
+  crt?: number
   /** '' = usar a origem real da moto (a da nota de entrada). */
   origemFixa: string
   ibptFederal: string
@@ -58,11 +59,8 @@ export async function salvarRegraFiscal(
   exec: Executor = db,
 ): Promise<{ ok: true; aviso?: string } | { ok: false; erro: string }> {
   if (!podeConfigurarFiscal(usuario.papel)) return { ok: false, erro: 'Acesso restrito a Admin Geral e Sócio' }
-  // Id que não é uuid só chega forjado: a mesma frase do grupo de outra Conta, sem ir ao banco (molde de credencial.ts).
-  const [g] = ehUuid(data.grupoId)
-    ? await exec.select({ id: grupos.id, contaId: grupos.contaId }).from(grupos).where(eq(grupos.id, data.grupoId)).limit(1)
-    : []
-  if (!g || !(await podeUsuarioVerGrupo(usuario, data.grupoId, exec))) return { ok: false, erro: 'Grupo não encontrado' }
+  const g = await grupoQueOUsuarioVe(usuario, data.grupoId, exec)
+  if (!g) return { ok: false, erro: 'Grupo não encontrado' }
 
   const obrigatorios: [string, string][] = [
     ['Natureza da operação', data.naturezaOperacao],
@@ -96,7 +94,7 @@ export async function salvarRegraFiscal(
     cstIpi: ouNulo(data.cstIpi),
     cstIbsCbs: ouNulo(data.cstIbsCbs),
     classTribIbsCbs: ouNulo(data.classTribIbsCbs),
-    crt: data.crt,
+    ...(data.crt === undefined ? {} : { crt: data.crt }),
     origemFixa: ouNulo(data.origemFixa),
     ibptFederal: ouNulo(data.ibptFederal),
     ibptEstadual: ouNulo(data.ibptEstadual),
