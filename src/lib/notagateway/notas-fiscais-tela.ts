@@ -35,6 +35,8 @@ export type LinhaCnpj = {
   a1: { titular: string; cnpj: string; uf: string; validoAte: string; valido: boolean } | null
   /** Nulo quando o CNPJ não tem empresa na Nota Gateway. */
   ng: { ambiente: 'Homologacao' | 'Producao' } | null
+  /** O gravado, também sem empresa: o formulário parte dele, senão cadastrar a empresa trocaria Produção por Homologação sem avisar. */
+  ambienteGravado: 'Homologacao' | 'Producao' | null
   regra: boolean
   /** Os valores da regra como o formulário do painel os mostra; nulo sem regra. */
   valoresDaRegra: RegraDoCnpj | null
@@ -146,6 +148,7 @@ export async function linhasDosGrupos(grupoIds: string[], contaDoEscopo: string 
       lojas: r.lojas,
       a1: e.a1 && r.ufDoA1 !== null && r.cnpjDoA1 !== null ? { ...e.a1, uf: r.ufDoA1, cnpj: r.cnpjDoA1 } : null,
       ng: e.empresa ? { ambiente: ambienteDaNg(r.ambiente ?? '') } : null,
+      ambienteGravado: r.ambiente === null ? null : ambienteDaNg(r.ambiente),
       regra: e.regra,
       valoresDaRegra: regras.get(r.cnpjGrupoId) ?? null,
       siteDanfe: r.siteDanfe,

@@ -37,7 +37,7 @@ function Campo({ label, valor, onChange, placeholder, dica, largura = '' }: {
 
 /** O corpo do painel de um CNPJ: tudo o que ele grava leva o `grupoId` e o `cnpjGrupoId` do CNPJ aberto (#628). */
 export function PainelCnpj({ grupoId, c, logoUrl, podeEditarCredencial }: { grupoId: string; c: LinhaCnpj; logoUrl: string | null; podeEditarCredencial: boolean }) {
-  const [ambiente, setAmbiente] = useState<'Homologacao' | 'Producao'>(c.ng?.ambiente ?? 'Homologacao')
+  const [ambiente, setAmbiente] = useState<'Homologacao' | 'Producao'>(c.ambienteGravado ?? 'Homologacao')
   const [empresaId, setEmpresaId] = useState('')
   const [trocandoEmpresa, setTrocandoEmpresa] = useState(false)
   const [leitura, setLeitura] = useState(0)

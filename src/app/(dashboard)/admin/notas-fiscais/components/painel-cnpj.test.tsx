@@ -37,7 +37,7 @@ afterEach(async () => {
 })
 
 const linha = (o: Partial<LinhaCnpj>): LinhaCnpj => ({
-  cnpjGrupoId: 'c', cnpj: '11111111000111', razaoSocial: null, lojas: [], a1: null, ng: null, regra: false, valoresDaRegra: null,
+  cnpjGrupoId: 'c', cnpj: '11111111000111', razaoSocial: null, lojas: [], a1: null, ng: null, ambienteGravado: o.ng?.ambiente ?? null, regra: false, valoresDaRegra: null,
   siteDanfe: null, logoEnviadaEm: null, logoEnviadaPor: null, caminhosDaLogo: [], fichas: { total: 0, comFicha: 0 }, faltas: [], ...o,
 })
 
@@ -286,6 +286,16 @@ test('salvar só o ambiente da credencial não lê a Nota Gateway de novo', asyn
   await t.clique('Salvar credencial')
   assert.deepEqual(pedidos(credencial), [{ grupoId: 'g1', cnpjGrupoId: 'cnpj-a', empresaId: '', ambiente: 'Homologacao' }])
   assert.equal(situacao.mock.callCount(), 1)
+})
+
+test('credencial antiga sem empresa: o formulário abre no ambiente gravado, e cadastrar a empresa manda esse ambiente', async () => {
+  const t = await montar([{ ...GRUPOS[0], cnpjs: [A, { ...B, ambienteGravado: 'Producao' }] }, GRUPOS[1]])
+  await abrir(t, '11.111.111/0002-92')
+  assert.equal((campo('Ambiente') as HTMLSelectElement).value, 'Producao')
+  await t.clique('Cadastrar')
+  await digitar(t, 'Id da empresa na Nota Gateway', 'EMPRESA-B')
+  await t.clique('Salvar credencial')
+  assert.deepEqual(pedidos(credencial), [{ grupoId: 'g1', cnpjGrupoId: 'cnpj-b', empresaId: 'EMPRESA-B', ambiente: 'Producao' }])
 })
 
 test('o primeiro cadastro da empresa do CNPJ lê a Nota Gateway uma vez só, também quando a lista nova chega antes de a gravação voltar', async () => {

@@ -434,7 +434,7 @@ test('P2/P3: a cópia por grupo de antes do #628 só vale para o CNPJ do grupo d
   })
 })
 
-test('credencial gravada sem o id da empresa na NG: o CNPJ fica sem empresa na linha e a falta aparece; o token gravado não vai para a tela', async () => {
+test('credencial gravada sem o id da empresa na NG: o CNPJ fica sem empresa na linha, com o ambiente gravado, e a falta aparece; o token gravado não vai para a tela', async () => {
   await emTransacaoDesfeita(async tx => {
     const contaId = await semearContaVazia(tx, { ...SEMENTE, nome: 'SEMEMP' })
     const g = await grupoDeUmCnpj(tx, contaId, 'SEMEMP')
@@ -442,6 +442,7 @@ test('credencial gravada sem o id da empresa na NG: o CNPJ fica sem empresa na l
     const res = await tela.linhasPorCnpj(socio(contaId, g.lojaId), tx)
     const c = uma(res, g.cnpjId)
     assert.equal(c.ng, null)
+    assert.equal(c.ambienteGravado, 'Producao')
     assert.ok(c.faltas.includes(emissor.SEM_EMPRESA_NOTA_GATEWAY))
     assert.ok(!JSON.stringify(res).includes('token-legado-sememp'))
   })

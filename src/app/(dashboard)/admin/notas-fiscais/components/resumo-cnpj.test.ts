@@ -6,7 +6,7 @@ import type { LinhaCnpj } from '@/lib/notagateway/notas-fiscais-tela'
 import { lojasDoCnpj, razaoDoCnpj, resumoDaLogo, resumoDaNg, resumoDaRegra, resumoDoA1, resumoDoGrupo, seloDaLinha, textoDasFaltas } from './resumo-cnpj'
 
 const linha = (o: Partial<LinhaCnpj> = {}): LinhaCnpj => ({
-  cnpjGrupoId: 'c', cnpj: '11111111000111', razaoSocial: null, lojas: [], a1: null, ng: null, regra: false, valoresDaRegra: null, siteDanfe: null, logoEnviadaEm: null, logoEnviadaPor: null, caminhosDaLogo: [], fichas: { total: 0, comFicha: 0 }, faltas: [], ...o,
+  cnpjGrupoId: 'c', cnpj: '11111111000111', razaoSocial: null, lojas: [], a1: null, ng: null, ambienteGravado: o.ng?.ambiente ?? null, regra: false, valoresDaRegra: null, siteDanfe: null, logoEnviadaEm: null, logoEnviadaPor: null, caminhosDaLogo: [], fichas: { total: 0, comFicha: 0 }, faltas: [], ...o,
 })
 
 test('selo: sem falta é "Pronto para emitir"; com falta conta os itens no singular e no plural', () => {
