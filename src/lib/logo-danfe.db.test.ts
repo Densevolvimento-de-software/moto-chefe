@@ -52,7 +52,7 @@ async function cenario(tx: Tx) {
   const grupoA = await linha(sql`insert into grupos (nome, cnpj, conta_id) values ('Cuiabá', ${CNPJ_A}, ${contaA.id}) returning id`)
   const grupoB = await linha(sql`insert into grupos (nome, cnpj, conta_id) values ('Teresina', ${CNPJ_B}, ${contaB.id}) returning id`)
   await tx.execute(sql`insert into notagateway_config (grupo_id, token, empresa_id) values (${grupoA.id}, 'cifrado', 'empresa-a'), (${grupoB.id}, 'cifrado', 'empresa-b')`)
-  // Cada usuário é da loja do grupo dele: é por ela que o sócio vê o grupo (a regra da lista de Notas fiscais).
+  // Cada usuário é da loja do grupo dele: é por ela que o sócio passa em `podeUsuarioVerGrupo`.
   const lojaA = await semearLoja(tx, grupoA.id, 'Loja A')
   const lojaB = await semearLoja(tx, grupoB.id, 'Loja B')
   const usuario = async (nome: string, papel: string, contaId: string, lojaId: string) => {

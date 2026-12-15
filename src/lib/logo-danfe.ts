@@ -12,9 +12,11 @@ import { FRASE_CADASTRO_NAO_LIDO } from '@/lib/notagateway/avisos-cadastro'
 import { grupoQueOUsuarioVe } from '@/lib/notagateway/grupo-visivel'
 
 /**
- * Logo do DANFE (#428). Só admin_geral e admin_socio, nos grupos que a lista de Notas fiscais mostra a ele. A logo e o site vão à
- * empresa do CNPJ escolhido (#628) e a cópia fica na pasta desse CNPJ; o grupo de 1 CNPJ grava também a por grupo de antes do
- * #628, até o "sem volta". A NG é a fonte da verdade: a cópia serve só para a tela mostrar a logo atual (a NG não a consulta).
+ * Logo do DANFE (#428). Só admin_geral e admin_socio, nos grupos que `podeUsuarioVerGrupo` aceita, como na regra fiscal: o da loja dele, os do
+ * `grupos_acesso` e, para o admin_rede, todo grupo liberado a ele, sem conferir `grupos.ativo`. A lista de Notas fiscais mostra menos: só grupos
+ * ativos e, dos liberados, o da persona. A logo e o site vão à empresa do CNPJ escolhido (#628) e a cópia fica na pasta desse CNPJ; o grupo de
+ * 1 CNPJ grava também a por grupo de antes do #628, até o "sem volta". A NG é a fonte da verdade: a cópia serve só para a tela mostrar a logo
+ * atual (a NG não a consulta).
  */
 
 type Executor = Pick<typeof db, 'select' | 'update' | 'insert' | 'delete'>
@@ -33,7 +35,7 @@ export type ResultadoLogo = { ok: true; kb: number } | { ok: false; erro: string
 
 const PAPEIS = ['admin_geral', 'admin_socio']
 
-/** Grupo com 2 ou mais CNPJs e sem o da logo no pedido: a tela só manda o campo a partir do PR20. */
+/** Grupo com 2 ou mais CNPJs e sem o CNPJ da logo no pedido. O card manda o CNPJ de cada linha; a frase cobre o pedido que chega sem ele. */
 export const FRASE_LOGO_VARIOS_CNPJS = 'Este grupo tem mais de um CNPJ. Escolha o CNPJ da logo.'
 
 /** Caminho no bucket privado `logos-danfe`: `<pasta>/logo.png`, com a pasta lida no servidor (CNPJ ou grupo), nunca de entrada do usuário. */
