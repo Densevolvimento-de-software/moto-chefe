@@ -1,4 +1,4 @@
-import { and, eq, inArray, or, sql, type SQL } from 'drizzle-orm'
+import { and, eq, inArray, or, sql, type AnyColumn, type SQL } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 import { db } from '@/lib/db'
 import { cnpjsGrupo, contas, grupos, lojas, motos } from '@/lib/db/schema'
@@ -40,6 +40,17 @@ function grupoEmissorDaLinha(r: LinhaDoEmissor): GrupoEmissor | null {
   return { grupoId: r.grupoDaLojaId, cnpjGrupoId: r.cnpjLojaId, cnpj: r.cnpjLoja, razaoSocial: r.razaoSocialLoja, grupoDaLojaId: r.grupoDaLojaId, outroCnpj: false }
 }
 
+/** O grupo de entrada da moto só vale se é da Conta da loja e a Conta liga a transferência entre grupos. A consulta junta `motos` e `contas` sem alias. */
+export const grupoDeEntradaQueVale = (entrada: { id: AnyColumn; contaId: AnyColumn }, daLoja: { contaId: AnyColumn }) =>
+  and(eq(entrada.id, motos.grupoEntradaId), eq(entrada.contaId, daLoja.contaId), eq(contas.transferenciaEntreGrupos, true))
+
+/** O CNPJ de entrada da moto só vale se é do grupo de entrada ou do grupo da loja: nunca de outra Conta (R-f), se `entrada` foi juntada por `grupoDeEntradaQueVale`. `motos` sem alias. */
+export const cnpjDeEntradaQueVale = (cnpj: { id: AnyColumn; grupoId: AnyColumn }, entrada: { id: AnyColumn }, daLoja: { id: AnyColumn }) =>
+  and(eq(cnpj.id, motos.cnpjEntradaId), or(eq(cnpj.grupoId, entrada.id), eq(cnpj.grupoId, daLoja.id)))
+
+/** O id do CNPJ que emite a moto, a forma em SQL de `grupoEmissorDaLinha`: o de entrada, se vale; senão, o da loja (`lojas` sem alias). */
+export const cnpjEmissorDaMoto = (cnpjDeEntrada: { id: AnyColumn }) => sql`coalesce(${cnpjDeEntrada.id}, ${lojas.cnpjGrupoId})`
+
 /**
  * Grupo emissor de cada moto da lista, na loja da venda: um SELECT para a lista inteira (a tela
  * do vendedor decide o botão venda por venda, #535). Moto que não aparece no retorno não tem emissor.
@@ -58,9 +69,8 @@ export async function grupoEmissorDasMotos(lojaIdDaVenda: string, motoIds: strin
     .innerJoin(lojas, eq(lojas.id, lojaIdDaVenda))
     .innerJoin(grupos, eq(grupos.id, lojas.grupoId))
     .innerJoin(contas, eq(contas.id, grupos.contaId))
-    .leftJoin(ge, and(eq(ge.id, motos.grupoEntradaId), eq(ge.contaId, grupos.contaId), eq(contas.transferenciaEntreGrupos, true)))
-    // CNPJ de entrada só do grupo de entrada ou do grupo da loja: nunca de outra Conta (R-f).
-    .leftJoin(ce, and(eq(ce.id, motos.cnpjEntradaId), or(eq(ce.grupoId, ge.id), eq(ce.grupoId, grupos.id))))
+    .leftJoin(ge, grupoDeEntradaQueVale(ge, grupos))
+    .leftJoin(ce, cnpjDeEntradaQueVale(ce, ge, grupos))
     .leftJoin(cl, eq(cl.id, lojas.cnpjGrupoId))
     .where(inArray(motos.id, motoIds))
   return new Map(linhas.flatMap(r => {

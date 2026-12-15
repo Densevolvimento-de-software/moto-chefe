@@ -393,3 +393,23 @@ test('regra de outro CNPJ do grupo recusada: a frase de uma regra por grupo e ne
     assert.deepEqual(ng.chamadas, [])
   })
 })
+
+async function crtDaRegra(tx: Tx, grupoId: string) {
+  const r = (await tx.execute(sql`select crt from regras_fiscais_saida where grupo_id = ${grupoId}`)) as unknown as { rows: { crt: number }[] }
+  return r.rows[0]?.crt
+}
+
+test('CRT opcional: salvar sem crt não muda o crt gravado, a regra nova nasce com o padrão e com crt grava o dele', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const base = await semearContaBase(tx, { prefixo: 'RFISC7', nome: 'CrtOpcional', cnpj: cnpjDeTeste() })
+    const { crt: _fora, ...semCrt } = regraDe(base.grupoId, { naturezaOperacao: 'Venda sem crt' })
+    assert.deepEqual(await mod.salvarRegraFiscal(admin, semCrt, semNg, tx), { ok: true })
+    assert.equal(await crtDaRegra(tx, base.grupoId), 3, 'regra nova sem crt fica com o padrão da coluna')
+    await tx.execute(sql`update regras_fiscais_saida set crt = 1 where grupo_id = ${base.grupoId}`)
+    assert.deepEqual(await mod.salvarRegraFiscal(admin, { ...semCrt, naturezaOperacao: 'Venda editada' }, semNg, tx), { ok: true })
+    assert.deepEqual(await linhaDaRegra(tx, base.grupoId).then(l => l?.natureza_operacao), 'Venda editada')
+    assert.equal(await crtDaRegra(tx, base.grupoId), 1, 'a edição sem crt deixa o crt que estava')
+    assert.deepEqual(await mod.salvarRegraFiscal(admin, { ...semCrt, crt: 2 }, semNg, tx), { ok: true })
+    assert.equal(await crtDaRegra(tx, base.grupoId), 2, 'com crt, grava o crt do pedido')
+  })
+})

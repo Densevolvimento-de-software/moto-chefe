@@ -6,7 +6,7 @@ import type { LinhaCnpj } from '@/lib/notagateway/notas-fiscais-tela'
 import { lojasDoCnpj, razaoDoCnpj, resumoDaLogo, resumoDaNg, resumoDaRegra, resumoDoA1, resumoDoGrupo, seloDaLinha, textoDasFaltas } from './resumo-cnpj'
 
 const linha = (o: Partial<LinhaCnpj> = {}): LinhaCnpj => ({
-  cnpjGrupoId: 'c', cnpj: '11111111000111', razaoSocial: null, lojas: [], a1: null, ng: null, regra: false, logoEnviadaEm: null, faltas: [], ...o,
+  cnpjGrupoId: 'c', cnpj: '11111111000111', razaoSocial: null, lojas: [], a1: null, ng: null, regra: false, valoresDaRegra: null, siteDanfe: null, logoEnviadaEm: null, logoEnviadaPor: null, caminhosDaLogo: [], fichas: { total: 0, comFicha: 0 }, faltas: [], ...o,
 })
 
 test('selo: sem falta é "Pronto para emitir"; com falta conta os itens no singular e no plural', () => {
@@ -24,8 +24,8 @@ test('o que falta, depois de "Falta:", sai sem o "sem" das frases da emissão e 
 
 test('A1: sem A1 é "Não cadastrado"; valendo mostra o mês e o ano; vencido diz que venceu', () => {
   assert.deepEqual(resumoDoA1(null), { tom: 'ambar', texto: 'Não cadastrado' })
-  assert.deepEqual(resumoDoA1({ validoAte: '2027-10-14', valido: true }), { tom: 'verde', texto: 'Até 10/2027' })
-  assert.deepEqual(resumoDoA1({ validoAte: '2026-11-02', valido: false }), { tom: 'ambar', texto: 'Vencido em 11/2026' })
+  assert.deepEqual(resumoDoA1({ titular: 'Vale Motos Ltda', uf: 'MG', validoAte: '2027-10-14', valido: true }), { tom: 'verde', texto: 'Até 10/2027' })
+  assert.deepEqual(resumoDoA1({ titular: 'Vale Motos Ltda', uf: 'MG', validoAte: '2026-11-02', valido: false }), { tom: 'ambar', texto: 'Vencido em 11/2026' })
 })
 
 test('Nota Gateway: sem empresa é "Não configurada"; com empresa mostra o ambiente', () => {

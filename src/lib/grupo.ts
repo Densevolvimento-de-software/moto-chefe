@@ -31,7 +31,7 @@ type UsuarioComConta = { papel: string; lojaId: string | null; contaId: string |
 
 // Seletor e troca de grupo decidem pela identidade da própria Conta: na persona do
 // admin_rede (#517) o usuário da requisição só vê o grupo liberado.
-function identidadeDeOrigem<U extends UsuarioComConta>(usuario: U): U {
+export function identidadeDeOrigem<U extends UsuarioComConta>(usuario: U): U {
   return usuario.origem ? { ...usuario, ...usuario.origem } : usuario
 }
 

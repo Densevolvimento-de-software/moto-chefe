@@ -7,6 +7,7 @@ import { clienteSupabaseAdmin } from '@/lib/supabase/admin'
 import { caminhoLogoDanfe, enviarLogoDanfe, previaLogoDanfe, type DependenciasLogo, type ResultadoLogo } from '@/lib/logo-danfe'
 import { cadastroDaEmpresaNaNg, configNotaGatewayDoCnpj, dadosDaEmpresaNaNg } from '@/lib/notagateway/client'
 import { vincularLogoNaNg } from '@/lib/notagateway/logo-ng'
+import { situacaoNaNg, type SituacaoNaNg } from '@/lib/notagateway/situacao-na-ng'
 
 /**
  * Configuração fiscal por CNPJ do grupo. Cada CNPJ tem contabilidade
@@ -30,6 +31,11 @@ export async function salvarRegraAction(data: RegraPayload): Promise<{ ok: true;
   return r
 }
 
+/** Situação da empresa do CNPJ na Nota Gateway e se ela é do Simples, lidas ao abrir o painel dele; papel, grupo e CNPJ são conferidos no helper. */
+export async function situacaoNaNgAction(grupoId: string, cnpjGrupoId: string): Promise<SituacaoNaNg> {
+  return situacaoNaNg(await getUsuarioLogado(), grupoId, cnpjGrupoId, { cadastroDaEmpresaNaNg })
+}
+
 // ─── Logo do DANFE (#428) ────────────────────────────────────────────────
 // Permissão e Conta ficam em src/lib/logo-danfe.ts (teste de banco); aqui só a ligação
 // com a sessão, a NG e o Storage.
@@ -51,9 +57,9 @@ const depsLogo: DependenciasLogo = {
   configNg: configNotaGatewayDoCnpj,
   dadosDaEmpresaNaNg,
   vincularNaNg: vincularLogoNaNg,
-  salvarCopia: async (grupoId, png) => {
+  salvarCopia: async (pasta, png) => {
     const admin = clienteSupabaseAdmin()
-    const { error } = await admin.storage.from('logos-danfe').upload(caminhoLogoDanfe(grupoId), png, { contentType: 'image/png', upsert: true })
+    const { error } = await admin.storage.from('logos-danfe').upload(caminhoLogoDanfe(pasta), png, { contentType: 'image/png', upsert: true })
     if (error) throw new Error(error.message)
   },
 }

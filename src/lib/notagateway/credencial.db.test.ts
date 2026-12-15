@@ -213,7 +213,7 @@ test('linha nova sem o id da empresa: frase pede o id, sem consultar a NG e sem 
   await assert.rejects(db.transaction(async tx => {
     const c = await cenario(tx)
     const ng = ngFalsa({})
-    assert.deepEqual(await salvarCredencial(c.geral, payload(c.grupo), ng.deps, tx), { ok: false, erro: 'Informe o id da empresa na Nota Gateway para configurar este grupo.' })
+    assert.deepEqual(await salvarCredencial(c.geral, payload(c.grupo), ng.deps, tx), { ok: false, erro: 'Informe o id da empresa na Nota Gateway para configurar este CNPJ.' })
     assert.deepEqual(ng.chamadas, [])
     assert.equal(await configDoGrupo(tx, c.grupo), null)
     throw new Desfazer()
