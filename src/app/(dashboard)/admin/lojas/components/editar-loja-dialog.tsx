@@ -34,7 +34,7 @@ export function EditarLojaDialog({ loja, cnpjs }: { loja: Loja; cnpjs?: CnpjDoGr
   const [fabricaEmail, setFabricaEmail] = useState(loja.fabricaEmail ?? '')
   const [fabricaSenha, setFabricaSenha] = useState('')
   const [cnpjId, setCnpjId] = useState(loja.cnpjGrupoId ?? '')
-  // Recusa do servidor: fica à vista no diálogo, que não fecha.
+  // Recusa do servidor: fica à vista no diálogo, que não fecha. Mudar o CNPJ da loja a tira: a frase era sobre a escolha de antes.
   const [erro, setErro] = useState<string | null>(null)
   // Um CNPJ só no grupo: não há para onde trocar.
   const opcoes = cnpjs ?? []
@@ -126,7 +126,7 @@ export function EditarLojaDialog({ loja, cnpjs }: { loja: Loja; cnpjs?: CnpjDoGr
             </div>
             {podeTrocar && (
               <>
-                <CnpjDaLojaSelect cnpjs={opcoes} valor={cnpjId} onChange={setCnpjId} />
+                <CnpjDaLojaSelect cnpjs={opcoes} valor={cnpjId} onChange={id => { setErro(null); setCnpjId(id) }} />
                 <p role="note" className="flex gap-2 rounded-md border border-warning/40 bg-warning/10 px-2.5 py-2 text-xs text-warning">
                   <TriangleAlert size={14} className="mt-px shrink-0" aria-hidden />
                   Trocar o CNPJ serve para corrigir o cadastro da loja. As motos já compradas continuam com o CNPJ de entrada que tinham.

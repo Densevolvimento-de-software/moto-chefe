@@ -28,7 +28,7 @@ export function NovaLojaDialog({ grupos, grupoIdDefault }: { grupos: Grupo[]; gr
   const [tipo, setTipo] = useState<'loja' | 'cd'>('loja')
   const [cnpjId, setCnpjId] = useState('')
   const [cnpjNovo, setCnpjNovo] = useState(CNPJ_EM_BRANCO)
-  // Recusa do servidor: fica à vista no diálogo, que não fecha.
+  // Recusa do servidor: fica à vista no diálogo, que não fecha. Mudar o grupo, o tipo ou o CNPJ da loja a tira: a frase era sobre a escolha de antes.
   const [erro, setErro] = useState<string | null>(null)
 
   // Tipo e CNPJ valem pelo grupo escolhido: a escolha de outro grupo não vale neste, e a de CD some onde a chave está desligada.
@@ -96,14 +96,14 @@ export function NovaLojaDialog({ grupos, grupoIdDefault }: { grupos: Grupo[]; gr
           <div className="space-y-4 py-2">
             <div className="space-y-1.5">
               <Label htmlFor="loja-grupo" className="text-xs">Grupo *</Label>
-              <select id="loja-grupo" value={grupoId} onChange={e => setGrupoId(e.target.value)} className={CLASSE_DO_SELECT}>
+              <select id="loja-grupo" value={grupoId} onChange={e => { setErro(null); setGrupoId(e.target.value) }} className={CLASSE_DO_SELECT}>
                 {grupos.map(g => <option key={g.id} value={g.id}>{g.nome}</option>)}
               </select>
             </div>
             {aceitaCd && (
               <div className="space-y-1.5">
                 <Label htmlFor="loja-tipo" className="text-xs">Tipo *</Label>
-                <select id="loja-tipo" value={tipo} onChange={e => setTipo(e.target.value === 'cd' ? 'cd' : 'loja')} className={CLASSE_DO_SELECT}>
+                <select id="loja-tipo" value={tipo} onChange={e => { setErro(null); setTipo(e.target.value === 'cd' ? 'cd' : 'loja') }} className={CLASSE_DO_SELECT}>
                   <option value="loja">Loja</option>
                   <option value="cd">CD (guarda motos, sem CNPJ)</option>
                 </select>
@@ -137,7 +137,7 @@ export function NovaLojaDialog({ grupos, grupoIdDefault }: { grupos: Grupo[]; gr
             ) : (
               <>
                 {cnpjs.length > 0 && (
-                  <CnpjDaLojaSelect cnpjs={cnpjs} valor={escolha} onChange={setCnpjId} comNovo={aceitaCnpjNovo}
+                  <CnpjDaLojaSelect cnpjs={cnpjs} valor={escolha} onChange={id => { setErro(null); setCnpjId(id) }} comNovo={aceitaCnpjNovo}
                     ajuda={escolha === NOVO_CNPJ ? undefined : 'Para corrigir os dados deste CNPJ, use Editar Grupo › CNPJs do grupo.'} />
                 )}
                 {cadastraCnpj && (

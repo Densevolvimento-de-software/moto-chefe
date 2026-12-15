@@ -121,6 +121,18 @@ test('recusa da troca: a frase aparece no diálogo, que segue aberto; a edição
   assert.equal(toast.error.mock.callCount(), 0)
 })
 
+test('recusa da troca: mudar o CNPJ no select tira a frase antiga da tela', async () => {
+  const frase = 'CNPJ não encontrado neste grupo.'
+  trocar.mock.mockImplementation(async () => ({ ok: false, erro: frase }))
+  const t = await montar()
+  await trocarPara('c-h2')
+  await t.clique('Salvar')
+  assert.equal(document.querySelector('[role="alert"]')?.textContent, frase)
+
+  await trocarPara('c-h1')
+  assert.equal(document.querySelector('[role="alert"]')?.textContent, undefined)
+})
+
 test('recusa da edição: a frase aparece no diálogo e a troca não é chamada', async () => {
   const frase = 'Acesso restrito ao Admin Geral'
   editar.mock.mockImplementation(async () => ({ ok: false, erro: frase }))

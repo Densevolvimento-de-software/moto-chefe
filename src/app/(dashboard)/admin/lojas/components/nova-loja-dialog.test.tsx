@@ -223,6 +223,21 @@ test('recusa do servidor: a frase aparece no diálogo, sem texto embrulhando, e 
   assert.equal(toast.error.mock.callCount(), 0)
 })
 
+// Depois de uma recusa, mudar o Tipo, o Grupo ou o CNPJ da loja no select tira a frase da tela (Etapa 6).
+for (const [mudanca, id, valor] of [['o Tipo', 'loja-tipo', 'cd'], ['o Grupo', 'loja-grupo', 'g-aurora'], ['o CNPJ da loja', 'loja-cnpj', 'c-h2']] as const) {
+  test(`recusa do servidor: mudar ${mudanca} no select tira a frase antiga da tela`, async () => {
+    const frase = 'Este CNPJ já é deste grupo. Escolha ele na lista, em "CNPJ da loja".'
+    criar.mock.mockImplementation(async () => ({ ok: false, erro: frase }))
+    const t = await montar('g-horizonte')
+    await preencherLoja(t)
+    await t.clique('Criar')
+    assert.equal(document.querySelector('[role="alert"]')?.textContent, frase)
+
+    await escolherNoSelect(id, valor)
+    assert.equal(document.querySelector('[role="alert"]')?.textContent, undefined)
+  })
+}
+
 test('criou: avisa, fecha o diálogo e limpa o que foi digitado', async () => {
   const t = await montar('g-horizonte')
   await preencherLoja(t)
