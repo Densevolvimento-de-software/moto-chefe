@@ -19,6 +19,7 @@ let db: Db['db']
 let execRows: Db['execRows']
 let admin: typeof import('@/lib/categorias-admin')
 let caixa: typeof import('@/app/(dashboard)/caixa/actions')
+let ordens: typeof import('@/app/(dashboard)/ordens-servico/actions')
 let usuario: Record<string, unknown> = {}
 let grupoAtivoNoCookie: string | null = null
 const subidosAoStorage: string[] = []
@@ -39,6 +40,7 @@ before(async () => {
   ;({ db, execRows } = await import('@/lib/db'))
   admin = await import('@/lib/categorias-admin')
   caixa = await import('@/app/(dashboard)/caixa/actions')
+  ordens = await import('@/app/(dashboard)/ordens-servico/actions')
 })
 after(async () => {
   for (const m of mocks) m.restore()
@@ -62,8 +64,9 @@ function entrarComo(c: ContaComCd, p: Persona) {
 // Maiúscula e sem hífen: serve de texto livre e de chassi.
 const novaMarca = () => `CD631L${randomUUID().replaceAll('-', '').toUpperCase()}`
 
-const contar = async (tabela: string, coluna: string, marca: string): Promise<number> =>
-  (await execRows(sql`select count(*)::int as n from ${sql.raw(tabela)} where ${sql.raw(coluna)} = ${marca}`))[0].n
+// Lojas das linhas gravadas com a marca, uma entrada por linha (`null`: linha sem loja, como a despesa "Geral").
+const lojasGravadas = async (tabela: string, coluna: string, marca: string): Promise<(string | null)[]> =>
+  (await execRows(sql`select loja_id from ${sql.raw(tabela)} where ${sql.raw(coluna)} = ${marca}`)).map(r => r.loja_id)
 
 // A resposta como a tela a recebe: o valor da action, ou a mensagem do erro que ela lançou.
 const resposta = (p: Promise<unknown>) => p.then(valor => ({ valor }), (e: unknown) => ({ lancou: (e as Error).message }))
@@ -75,8 +78,8 @@ type Lancamento = {
   /** O que a chamada recebe no lugar da loja: a própria loja (padrão) ou um registro dela (moto, agendamento) semeado para a chamada. */
   alvo?: (c: ContaComCd, lojaId: string, marca: string) => Promise<string>
   chamar: (alvo: string, marca: string, c: ContaComCd) => Promise<ResultadoAction<unknown>>
-  /** Quantas linhas deste lançamento existem com a marca. */
-  gravados: (marca: string) => Promise<number>
+  /** As lojas das linhas deste lançamento gravadas com a marca. */
+  gravados: (marca: string) => Promise<(string | null)[]>
 }
 
 const LANCAMENTOS: Lancamento[] = [
@@ -84,7 +87,13 @@ const LANCAMENTOS: Lancamento[] = [
     rotulo: 'caixa',
     comOCd: 'aux_adm com o CD como loja',
     chamar: (lojaId, marca) => caixa.criarLancamentoAction({ lojaId, tipo: 'entrada', categoria: CATEGORIA, descricao: marca, valor: '10.00', data: '2026-12-01' }),
-    gravados: marca => contar('lancamentos_caixa', 'descricao', marca),
+    gravados: marca => lojasGravadas('lancamentos_caixa', 'descricao', marca),
+  },
+  {
+    rotulo: 'OS',
+    comOCd: 'aux_adm com o CD como loja',
+    chamar: (lojaId, marca) => ordens.abrirOSAction({ lojaId, descricao: marca }),
+    gravados: marca => lojasGravadas('ordens_servico', 'descricao', marca),
   },
 ]
 
@@ -98,7 +107,7 @@ for (const l of LANCAMENTOS) {
     const marca = novaMarca()
     const r = await l.chamar(await alvoDe(l, c, c.lojaId, marca), marca, c)
     assert.equal(r.ok, true, r.ok ? '' : r.erro)
-    assert.equal(await l.gravados(marca), 1)
+    assert.deepEqual(await l.gravados(marca), [c.lojaId])
   })
 
   if (l.comOCd) {
@@ -107,7 +116,7 @@ for (const l of LANCAMENTOS) {
       entrarComo(c, PERSONAS[l.comOCd!])
       const marca = novaMarca()
       assert.deepEqual(await l.chamar(await alvoDe(l, c, c.cdId!, marca), marca, c), { ok: false, erro: FRASE_CD_SO_MOTO })
-      assert.equal(await l.gravados(marca), 0)
+      assert.deepEqual(await l.gravados(marca), [])
     })
   }
 
@@ -117,14 +126,15 @@ for (const l of LANCAMENTOS) {
       entrarComo(c, PERSONAS[quem])
       const marca = novaMarca()
       assert.deepEqual(await l.chamar(await alvoDe(l, c, c.cdId!, marca), marca, c), { ok: false, erro: FRASE_CD_SO_MOTO })
-      assert.equal(await l.gravados(marca), 0)
+      assert.deepEqual(await l.gravados(marca), [])
     })
   }
 
   // Isolamento (CLAUDE.md): a frase do CD só chega a quem já provou que a loja é da sua Conta. Quem forja o CD (ou o registro dele) da
-  // Conta A recebe a mesma resposta do id inexistente; a frase revelaria que o id existe.
+  // Conta A recebe a mesma resposta do id inexistente; a frase revelaria que o id existe. Quem só opera a própria loja (aux_adm) tem a
+  // loja do pedido ignorada em algumas actions: o que grava, grava na loja dele, igual ao que grava com o id inexistente.
   for (const quem of ['admin_socio', ...(l.comOCd ? ['aux_adm'] : [])]) {
-    test(`${l.rotulo}: ${quem} da Conta B com o CD da Conta A forjado recebe a resposta do id inexistente, nunca a frase do CD, e nada é gravado`, async () => {
+    test(`${l.rotulo}: ${quem} da Conta B com o CD da Conta A forjado recebe a resposta do id inexistente, nunca a frase do CD, e nada é gravado na Conta A`, async () => {
       const a = await novaConta()
       const b = await novaConta()
       entrarComo(b, PERSONAS[quem])
@@ -134,8 +144,9 @@ for (const l of LANCAMENTOS) {
       const inexistente = await resposta(l.chamar(randomUUID(), marcaInexistente, b))
       assert.deepEqual(doCdDeA, inexistente)
       assert.ok(!JSON.stringify(doCdDeA).includes(FRASE_CD_SO_MOTO), 'a frase do CD não pode aparecer')
-      assert.equal(await l.gravados(marcaDeA), 0)
-      assert.equal(await l.gravados(marcaInexistente), 0)
+      const gravadosComOCdDeA = await l.gravados(marcaDeA)
+      assert.deepEqual(gravadosComOCdDeA, await l.gravados(marcaInexistente))
+      assert.deepEqual(gravadosComOCdDeA.filter(loja => loja === a.cdId || loja === a.lojaId), [])
     })
   }
 }
@@ -156,7 +167,7 @@ test('caixa: saída com comprovante em grupo sem CD sobe o arquivo ao Storage e 
   const marca = novaMarca()
   assert.equal((await saidaComArquivo(c.lojaId, marca)).ok, true)
   assert.equal(subidosAoStorage.length, 1)
-  assert.equal(await contar('lancamentos_caixa', 'descricao', marca), 1)
+  assert.deepEqual(await lojasGravadas('lancamentos_caixa', 'descricao', marca), [c.lojaId])
 })
 
 test('caixa: saída com comprovante no CD recusa com a frase do CD, nada sobe ao Storage e nada é gravado', async () => {
@@ -166,5 +177,5 @@ test('caixa: saída com comprovante no CD recusa com a frase do CD, nada sobe ao
   const marca = novaMarca()
   assert.deepEqual(await saidaComArquivo(c.cdId!, marca), { ok: false, erro: FRASE_CD_SO_MOTO })
   assert.equal(subidosAoStorage.length, 0)
-  assert.equal(await contar('lancamentos_caixa', 'descricao', marca), 0)
+  assert.deepEqual(await lojasGravadas('lancamentos_caixa', 'descricao', marca), [])
 })
