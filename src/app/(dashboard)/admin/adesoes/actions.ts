@@ -24,6 +24,8 @@ import { colunasSede } from '@/lib/sede-colunas'
 import { aplicarCertificadoDaAdesao, aplicarPortalDaAdesao, criarLojaDaAdesao, dadosDaAtivacao } from '@/lib/ativacao-cliente'
 import { criarUsuariosDaAdesao } from '@/lib/ativacao-usuarios'
 import { cnpjsDoGrupo } from '@/lib/grupo'
+import { indiceDeUnicidade } from '@/lib/erro-pg'
+import { ligarFichaALoja } from '@/lib/mensalidade/ligar-loja'
 
 async function assertAdmin() {
   const u = await getUsuarioLogado()
@@ -248,14 +250,24 @@ export async function vincularGrupoAction(
       .set({ grupoId, atualizadoPor: u.id, atualizadoEm: new Date() })
       .where(eq(adesoesMova.id, id))
   } catch (e) {
-    // Duas gravações ao mesmo tempo: a checagem acima passou nas duas, e o índice único
-    // da 0127 barrou a segunda. A mensagem é a mesma da checagem.
-    const codigo = (e as { code?: string; cause?: { code?: string } }).code ?? (e as { cause?: { code?: string } }).cause?.code
-    if (codigo === '23505') return { ok: false, erro: 'Este grupo já está ligado a outra adesão' }
+    // Duas gravações ao mesmo tempo: a checagem acima passou nas duas, e um índice único barrou a segunda: o do grupo (0127)
+    // ou o da loja (0256), que a ficha leva ao trocar de grupo. A frase serve aos dois.
+    if (indiceDeUnicidade(e)) return { ok: false, erro: 'Já existe outra adesão ligada a este grupo ou à loja dele' }
     throw e
   }
   revalidatePath('/admin/adesoes')
   return { ok: true, aviso }
+}
+
+/**
+ * Liga a adesão à loja que ela cobra (#704): sem isso a loja não paga mensalidade. Só o admin_geral; a tela é de outro PR.
+ * O pedido traz só os dois ids; o resto (grupo, loja do grupo, data, autor) o servidor confere e grava.
+ */
+export async function ligarFichaALojaAction(adesaoId: string, lojaId: string): Promise<{ ok: true } | { ok: false; erro: string }> {
+  const u = await assertAdmin()
+  const r = await ligarFichaALoja({ adesaoId, lojaId, usuarioId: u.id })
+  if (r.ok) revalidatePath('/admin/adesoes')
+  return r
 }
 
 // ─── Ativar cliente (#292) ───────────────────────────────────────────────────
