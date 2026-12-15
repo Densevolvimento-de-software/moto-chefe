@@ -47,6 +47,17 @@ export function escolherCnpjDoGrupo<T extends { id: string }>(cnpjs: readonly T[
   return unico ? { ok: true, cnpj: unico } : { ok: false, motivo: 'nenhum' }
 }
 
+// Loja nova (#632): o que a chave `grupo_varios_cnpjs` do grupo e os CNPJs que ele já tem deixam escolher. A tela (Nova loja) só oferece
+// o que vale e `criarLoja` recusa o resto por esta mesma função. Fica fora daqui o CD sem CNPJ, que não depende do grupo.
+export function regrasDaLojaNova(variosCnpjs: boolean, qtdCnpjs: number) {
+  return {
+    /** CD só com a chave ligada para o grupo. */
+    aceitaCd: variosCnpjs,
+    /** CNPJ novo só com a chave ligada, ou no grupo que ainda não tem CNPJ (a 1ª loja traz o dele). Desligada, o grupo usa um CNPJ só. */
+    aceitaCnpjNovo: variosCnpjs || qtdCnpjs === 0,
+  }
+}
+
 // CNPJ fora do grupo (de outra Conta, de grupo inexistente ou de grupo sem CNPJ): a mesma frase, sem dizer de qual Conta é.
 export const FRASE_CNPJ_NAO_ENCONTRADO = 'CNPJ não encontrado neste grupo.'
 
@@ -57,6 +68,10 @@ export const FRASE_CNPJ_EM_OUTRO_GRUPO = 'Este CNPJ já está em outro grupo. Ca
 // Editar grupo com 2 ou mais CNPJs: recusado até o #632, porque o espelho da 0227 regrava todas as linhas com o mesmo CNPJ.
 // Fica aqui e não em actions.ts: arquivo 'use server' só pode exportar função.
 export const FRASE_GRUPO_COM_VARIOS_CNPJS = 'Este grupo tem mais de um CNPJ. Por enquanto, os dados da empresa não podem ser editados aqui.'
+
+// Chave `grupo_varios_cnpjs` desligada: o grupo usa um CNPJ só e a loja usa ele. É a ajuda sob o CNPJ fixo do Nova loja e a recusa
+// do servidor (CNPJ novo e troca de CNPJ); fica aqui pelo mesmo motivo da frase de cima.
+export const FRASE_UM_CNPJ_SO = 'Este grupo usa um CNPJ só. A loja usa ele.'
 
 const INDICE_CNPJ_UNICO = 'cnpjs_grupo_cnpj_unico'
 
