@@ -140,7 +140,7 @@ type Editar = { loja: { id: string; cnpjGrupoId: string | null; cep: string | nu
 
 test('admin_geral, chave ligada no A1: o Nova Loja recebe, por grupo, se a chave vale e os CNPJs com quantas lojas usam cada um; o Editar só os CNPJs de loja de grupo com a chave', async () => {
   const c = await cenario()
-  await pagina.db().execute(sql`update lojas set fabrica_email = 'portal@fabrica.example', fabrica_senha = 'x' where id = ${c.a1.lojaId}`)
+  await pagina.db().execute(sql`update lojas set cep = '37550000', fabrica_email = 'portal@fabrica.example', fabrica_senha = 'x' where id = ${c.a1.lojaId}`)
   await comChave([c.a1.grupoId], async () => {
     const html = await pagina.renderizarComo(Pagina, c.a1, 'admin_geral', 'geral-chave')
 
@@ -158,8 +158,8 @@ test('admin_geral, chave ligada no A1: o Nova Loja recebe, por grupo, se a chave
     assert.equal(editar(c.a1.lojaBId).loja.cnpjGrupoId, c.a1.cnpjBId)
     for (const semTroca of [c.cd, c.a2.lojaId, c.b.lojaId]) assert.equal(editar(semTroca).cnpjs, undefined, `loja ${semTroca}`)
     assert.equal(editar(c.cd).loja.cnpjGrupoId, null)
-    // O login do portal da fábrica vai ao Editar do admin_geral; a senha nunca, só se há uma.
-    assert.deepEqual([editar(c.a1.lojaId).loja.fabricaEmail, editar(c.a1.lojaId).loja.temFabricaSenha], ['portal@fabrica.example', true])
+    // O CEP e o login do portal da fábrica vão ao Editar do admin_geral; a senha nunca, só se há uma.
+    assert.deepEqual([editar(c.a1.lojaId).loja.cep, editar(c.a1.lojaId).loja.fabricaEmail, editar(c.a1.lojaId).loja.temFabricaSenha], ['37550000', 'portal@fabrica.example', true])
     assert.equal('fabricaSenha' in editar(c.a1.lojaId).loja, false)
   })
 })
