@@ -169,16 +169,18 @@ test('entrada da reserva: pedido com campos a mais grava só tipo, valor, operad
 test('criar demanda com sinal: pedido com campos a mais grava só tipo, valor, operadora e parcelas', async () => {
   const c = await novaConta()
   entrarComo(c, 'vendedor')
-  const { id } = await demandas.criarDemandaAction({ ...demandaSemSinal(c), sinal })
-  assert.deepEqual(await pagamentosDe('demandas', sql`id = ${id}`), [ENTRADA])
+  const criada = await demandas.criarDemandaAction({ ...demandaSemSinal(c), sinal })
+  assert.ok(criada.ok)
+  assert.deepEqual(await pagamentosDe('demandas', sql`id = ${criada.dados.id}`), [ENTRADA])
 })
 
 test('marcar o sinal da demanda: pedido com campos a mais grava só tipo, valor, operadora e parcelas', async () => {
   const c = await novaConta()
   entrarComo(c, 'vendedor')
-  const { id } = await demandas.criarDemandaAction(demandaSemSinal(c))
-  await demandas.marcarSinalDemandaAction(id, sinal)
-  assert.deepEqual(await pagamentosDe('demandas', sql`id = ${id}`), [ENTRADA])
+  const criada = await demandas.criarDemandaAction(demandaSemSinal(c))
+  assert.ok(criada.ok)
+  ok(await demandas.marcarSinalDemandaAction(criada.dados.id, sinal), 'sinal')
+  assert.deepEqual(await pagamentosDe('demandas', sql`id = ${criada.dados.id}`), [ENTRADA])
 })
 
 test('aprovação de venda de moto guardada com campos a mais grava só os campos da tela ao aprovar', async () => {

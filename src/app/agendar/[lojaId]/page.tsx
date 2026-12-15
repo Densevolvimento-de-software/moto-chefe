@@ -2,16 +2,18 @@ import { notFound } from 'next/navigation'
 import { db } from '@/lib/db'
 import { grupos, lojas } from '@/lib/db/schema'
 import { eq } from 'drizzle-orm'
+import { ehLojaCd } from '@/lib/loja-cd'
 import { AgendarForm } from './agendar-form'
 
 export default async function AgendarPage({ params }: { params: Promise<{ lojaId: string }> }) {
   const { lojaId } = await params
-  const [loja] = await db.select({ id: lojas.id, nome: lojas.nome, grupoNome: grupos.nome })
+  const [loja] = await db.select({ id: lojas.id, nome: lojas.nome, tipo: lojas.tipo, grupoNome: grupos.nome })
     .from(lojas)
     .innerJoin(grupos, eq(lojas.grupoId, grupos.id))
     .where(eq(lojas.id, lojaId)).limit(1)
 
-  if (!loja) notFound()
+  // O CD não recebe agendamento: a página dele é a de uma loja que não existe (a mesma resposta de agendarPublico).
+  if (!loja || ehLojaCd(loja.tipo)) notFound()
 
   return (
     <div className="min-h-screen bg-muted flex flex-col">

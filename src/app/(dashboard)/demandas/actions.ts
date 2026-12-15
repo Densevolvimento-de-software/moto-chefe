@@ -1,6 +1,7 @@
 'use server'
 import { getUsuarioLogado } from '@/lib/auth'
-import { podeAgirNaLoja } from '@/lib/acesso-registro'
+import { exigirLojaQueLanca, podeAgirNaLoja } from '@/lib/acesso-registro'
+import { acao } from '@/lib/resultado-action'
 import { db } from '@/lib/db'
 import { conferirMaquininhas } from '@/lib/maquininhas'
 import { demandas } from '@/lib/db/schema'
@@ -84,13 +85,20 @@ function snapshotCols(s: ClienteSnapshot) {
   }
 }
 
-export async function criarDemandaAction(dados: NovaDemanda): Promise<{ id: string }> {
+// Só a recusa (a do CD, a da maquininha) volta como { ok: false, erro }: lançada, a frase some no build de produção (#404). Os
+// `throw new Error` daqui seguem lançados, como antes. Vale para esta action e para marcarSinalDemandaAction.
+export async function criarDemandaAction(dados: NovaDemanda) {
+  return acao(() => criarDemanda(dados))
+}
+
+async function criarDemanda(dados: NovaDemanda): Promise<{ id: string }> {
   const usuario = await getUsuarioLogado()
   if (!PODE.includes(usuario.papel)) throw new Error('Sem permissão')
   // Não-admins só criam na própria loja
   const effectiveLojaId = ADMINS.includes(usuario.papel) ? dados.lojaId : usuario.lojaId
   if (!effectiveLojaId) throw new Error('Usuário sem loja associada')
   if (!(await podeAgirNaLoja(usuario, effectiveLojaId))) throw new Error('Sem permissão para esta loja')
+  await exigirLojaQueLanca(effectiveLojaId)
   if (!dados.modelo.trim() || !dados.cor.trim()) throw new Error('Modelo e cor são obrigatórios')
   if (dados.modeloId && !(await modeloUsavelNaLoja(effectiveLojaId, dados.modeloId))) {
     throw new Error('Modelo não encontrado')
@@ -146,13 +154,18 @@ export async function darBaixaAction(demandaId: string) {
 }
 
 // Registrar o sinal numa demanda existente — passa a exigir o cadastro completo do cliente.
-export async function marcarSinalDemandaAction(demandaId: string, sinal: DadosSinal): Promise<{ id: string }> {
+export async function marcarSinalDemandaAction(demandaId: string, sinal: DadosSinal) {
+  return acao(() => marcarSinalDemanda(demandaId, sinal))
+}
+
+async function marcarSinalDemanda(demandaId: string, sinal: DadosSinal): Promise<{ id: string }> {
   const usuario = await getUsuarioLogado()
   if (!PODE.includes(usuario.papel)) throw new Error('Sem permissão')
 
   const [demanda] = await db.select({ lojaId: demandas.lojaId, sinalRecebido: demandas.sinalRecebido, numero: demandas.numero })
     .from(demandas).where(eq(demandas.id, demandaId)).limit(1)
   if (!demanda || !(await podeAgirNaLoja(usuario, demanda.lojaId))) throw new Error('Demanda não encontrada')
+  await exigirLojaQueLanca(demanda.lojaId)
 
   validarSnapshot(sinal)
   const pagamentos = pagamentosParaGravar(sinal.pagamentos ?? [], CAMPOS_PAGAMENTO_ENTRADA, [])

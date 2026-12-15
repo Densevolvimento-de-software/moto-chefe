@@ -1,6 +1,6 @@
 'use server'
 import { getUsuarioLogado } from '@/lib/auth'
-import { podeAgirNaLoja } from '@/lib/acesso-registro'
+import { exigirLojaQueLanca, podeAgirNaLoja } from '@/lib/acesso-registro'
 import { modeloUsavelNaLoja } from '@/lib/modelos-da-conta'
 import { db } from '@/lib/db'
 import { motos, modelos, lojas, historicoEstoque } from '@/lib/db/schema'
@@ -8,6 +8,7 @@ import { eq } from 'drizzle-orm'
 import { cnpjGrupoDaLoja, contaDoGrupoAtivo } from '@/lib/grupo'
 import { contaDaLoja } from '@/lib/conta'
 import { buscarMotosPorChassi } from '@/lib/busca-chassi'
+import { acao } from '@/lib/resultado-action'
 
 const ADMINS = ['admin_geral', 'admin_socio', 'aux_adm']
 
@@ -43,7 +44,13 @@ export async function buscarVeiculoGarantiaAction(chassi: string): Promise<Veicu
   }))
 }
 
-export async function cadastrarVeiculoGarantiaAction(input: {
+// Só a recusa do CD volta como { ok: false, erro }: lançada, a frase some no build de produção (#404). Os `throw new Error`
+// daqui seguem lançados, como antes.
+export async function cadastrarVeiculoGarantiaAction(...a: Parameters<typeof cadastrarVeiculoGarantia>) {
+  return acao(() => cadastrarVeiculoGarantia(...a))
+}
+
+async function cadastrarVeiculoGarantia(input: {
   chassi: string
   modeloId: string
   cor: string
@@ -65,8 +72,9 @@ export async function cadastrarVeiculoGarantiaAction(input: {
     : usuario.lojaId
   if (!lojaId) throw new Error('Loja é obrigatória')
   if (!(await podeAgirNaLoja(usuario, lojaId))) throw new Error('Sem permissão para esta loja')
+  await exigirLojaQueLanca(lojaId)
   if (!(await modeloUsavelNaLoja(lojaId, input.modeloId))) throw new Error('Modelo não encontrado')
-  // Garantia grava o CNPJ de entrada da loja que a recebe, sem perguntar (#630). Loja CD não tem CNPJ: fica sem, e o gatilho decide.
+  // Garantia grava o CNPJ de entrada da loja que a recebe, sem perguntar (#630). O CD, que não tem CNPJ, já foi recusado acima (#631).
   const cnpjDaLoja = await cnpjGrupoDaLoja(await contaDaLoja(lojaId), lojaId)
 
   try {

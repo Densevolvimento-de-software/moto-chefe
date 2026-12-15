@@ -1,7 +1,7 @@
 // Gravação do orçamento de peças (#424). NÃO é Server Action: sem 'use server', o navegador não a alcança. Quem a expõe
 // é a action do PR seguinte, que antes confere login e liberação. Aqui valem a Conta e o preço, que não dependem da tela.
 import { and, eq, inArray, sql } from 'drizzle-orm'
-import { podeAgirNaLoja } from '@/lib/acesso-registro'
+import { exigirLojaQueLanca, podeAgirNaLoja } from '@/lib/acesso-registro'
 import { db } from '@/lib/db'
 import { grupos, lojas, orcamentosPecas, orcamentosPecasItens, orcamentosPecasNumeracao, pecasCatalogo } from '@/lib/db/schema'
 import { cnpjDaLoja, listarLojaIdsDoGrupoAtivo } from '@/lib/grupo'
@@ -30,6 +30,7 @@ async function lojaDoOrcamento(usuario: Gravador, pedida?: string | null): Promi
   // Admin com loja fora do grupo: recusa de permissão. Sem loja nenhuma (usuário sem loja): pede para escolher.
   if (!lojaId) throw new RecusaUsuario(escolheLojaDoEstoque(usuario.papel) ? RECUSA_LOJA : RECUSA_SEM_LOJA)
   if (!doGrupo.includes(lojaId) || !(await podeAgirNaLoja(usuario, lojaId))) throw new RecusaUsuario(RECUSA_LOJA)
+  await exigirLojaQueLanca(lojaId)
   return lojaId
 }
 

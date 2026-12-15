@@ -1,6 +1,6 @@
 'use server'
 import { getUsuarioLogado } from '@/lib/auth'
-import { podeAgirNaLoja } from '@/lib/acesso-registro'
+import { exigirLojaQueLanca, podeAgirNaLoja } from '@/lib/acesso-registro'
 import { db } from '@/lib/db'
 import { lancamentosCaixa } from '@/lib/db/schema'
 import { conferirCategoriaCaixaDaLoja } from '@/lib/categorias-do-grupo'
@@ -46,6 +46,7 @@ async function criarLancamento(dados: LancamentoInput, arquivo: FormDataEntryVal
   const loja = lojaEfetivaDoLancamento(usuario, dados.lojaId)
   if ('erro' in loja) throw new Error(loja.erro)
   if (!(await podeAgirNaLoja(usuario, loja.lojaId))) throw new Error('Sem permissão para esta loja')
+  await exigirLojaQueLanca(loja.lojaId)
   await conferirCategoriaCaixaDaLoja(db, loja.lojaId, dados.categoria, dados.tipo)
 
   const valorNum = parseFloat(dados.valor)

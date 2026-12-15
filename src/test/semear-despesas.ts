@@ -9,13 +9,14 @@ export type DespesaSemente = {
   categoria?: string
   lojaId?: string | null
   beneficiario?: string | null
+  descricao?: string | null
   valor?: string
   data?: string
 }
 
 export const semearDespesa = (tx: Executor, d: DespesaSemente) =>
-  idDoInsert(tx, sql`insert into despesas (grupo_id, loja_id, usuario_id, categoria, beneficiario, valor, data, forma_pagamento, banco)
-    values (${d.grupoId}, ${d.lojaId ?? null}, ${d.usuarioId}, ${d.categoria ?? 'Outros'}, ${d.beneficiario ?? null},
+  idDoInsert(tx, sql`insert into despesas (grupo_id, loja_id, usuario_id, categoria, beneficiario, descricao, valor, data, forma_pagamento, banco)
+    values (${d.grupoId}, ${d.lojaId ?? null}, ${d.usuarioId}, ${d.categoria ?? 'Outros'}, ${d.beneficiario ?? null}, ${d.descricao ?? null},
       ${d.valor ?? '10.00'}, ${d.data ?? '2026-09-10'}, 'Pix', 'Banco') returning id`)
 
 export type SaidaSemente = {
@@ -24,12 +25,13 @@ export type SaidaSemente = {
   lojaId?: string | null
   despesaId?: string | null
   lancadoPorId?: string | null
+  descricao?: string | null
   data?: string
 }
 
 export const semearSaidaDoExtrato = (tx: Executor, s: SaidaSemente) =>
-  idDoInsert(tx, sql`insert into despesas_open_finance (grupo_id, conta_id, banco, transacao_id, data, valor, categoria, loja_id, despesa_id, lancado_por_id)
-    values (${s.grupoId}, 'c', 'Banco', ${randomUUID()}, ${(s.data ?? '2026-09-13') + 'T12:00:00Z'}::timestamptz, '30.00',
+  idDoInsert(tx, sql`insert into despesas_open_finance (grupo_id, conta_id, banco, transacao_id, data, valor, descricao, categoria, loja_id, despesa_id, lancado_por_id)
+    values (${s.grupoId}, 'c', 'Banco', ${randomUUID()}, ${(s.data ?? '2026-09-13') + 'T12:00:00Z'}::timestamptz, '30.00', ${s.descricao ?? null},
       ${s.categoria ?? null}, ${s.lojaId ?? null}, ${s.despesaId ?? null}, ${s.lancadoPorId ?? null}) returning id`)
 
 export type LancamentoCaixaSemente = {

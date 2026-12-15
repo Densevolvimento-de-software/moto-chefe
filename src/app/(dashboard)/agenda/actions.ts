@@ -1,6 +1,7 @@
 'use server'
 import { getUsuarioLogado } from '@/lib/auth'
-import { podeAgirNaLoja } from '@/lib/acesso-registro'
+import { exigirLojaQueLanca, podeAgirNaLoja } from '@/lib/acesso-registro'
+import { ehLojaCd } from '@/lib/loja-cd'
 import { db } from '@/lib/db'
 import { agendamentos, ordensServico, lojas } from '@/lib/db/schema'
 import { eq } from 'drizzle-orm'
@@ -42,6 +43,7 @@ async function criarAgendamento(input: CriarAgendamentoInput) {
   const lojaId  = isAdmin ? input.lojaId : usuario.lojaId
   if (!lojaId) throw new RecusaUsuario('Loja não identificada')
   if (!(await podeAgirNaLoja(usuario, lojaId))) throw new RecusaUsuario('Sem permissão para esta loja')
+  await exigirLojaQueLanca(lojaId)
   await conferirVinculosDaConta(lojaId, { mecanicoId: input.mecanicoId }, usuario.grupoLiberado)
 
   const [ag] = await db.insert(agendamentos).values({
@@ -116,6 +118,7 @@ async function agendamentoVirarOS(agendamentoId: string, input: VirarOSInput = {
     throw new RecusaUsuario('Sem permissão')
   }
   const ag = await verificarTenantAgendamento(agendamentoId, usuario)
+  await exigirLojaQueLanca(ag.lojaId)
 
   if (ag.osId) throw new RecusaUsuario('Este agendamento já tem uma OS vinculada')
 
@@ -198,13 +201,14 @@ async function agendarPublico(input: {
   const maxData = new Date(); maxData.setDate(maxData.getDate() + 90)
   if (data > maxData) throw new RecusaUsuario('Data muito distante')
 
-  // Verificar que a loja existe e aceita agendamentos públicos
+  // Verificar que a loja existe e aceita agendamentos públicos. O CD não recebe: responde como loja que não existe,
+  // porque a frase do CD, numa página sem login, mostraria a qualquer um que o id é de um CD.
   const [loja] = await db
-    .select({ id: lojas.id })
+    .select({ id: lojas.id, tipo: lojas.tipo })
     .from(lojas)
     .where(eq(lojas.id, input.lojaId))
     .limit(1)
-  if (!loja) throw new RecusaUsuario('Loja não encontrada')
+  if (!loja || ehLojaCd(loja.tipo)) throw new RecusaUsuario('Loja não encontrada')
 
   const [ag] = await db.insert(agendamentos).values({
     lojaId:           loja.id,                                          // loja verificada, não do input

@@ -76,14 +76,15 @@ export function VeiculoGarantiaLookup({ modelos, lojas, isAdmin, lojaUsuarioNome
     }
     startCadastro(async () => {
       try {
-        const v = await cadastrarVeiculoGarantiaAction({
+        const r = await cadastrarVeiculoGarantiaAction({
           chassi,
           modeloId: novo.modeloId,
           cor: novo.cor,
           lojaId: novo.lojaId,
           notaFiscalEntrada: novo.notaFiscalEntrada,
         })
-        selecionar(v)
+        if (!r.ok) { setErro(r.erro); return }
+        selecionar(r.dados)
         setNovo({ modeloId: '', cor: '', lojaId: '', notaFiscalEntrada: '' })
       } catch (e: unknown) {
         setErro(e instanceof Error ? e.message : 'Erro ao cadastrar veículo')
