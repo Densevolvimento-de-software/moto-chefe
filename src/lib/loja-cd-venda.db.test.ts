@@ -10,6 +10,7 @@ import { ate, sessaoQueSegura, type SessaoDeCorrida } from '@/test/corrida'
 import { nomeDeTeste, semearLoja } from '@/test/semear-conta'
 import { PERSONAS, lojaDaMoto, reservaDe, semearContaComCd, semearMotoDisponivel, sessaoDaPersona, vendaDe, type ContaComCd, type Persona } from '@/test/semear-loja-cd'
 import { FRASE_CD_SO_MOTO } from '@/lib/loja-cd'
+import { MOTO_MUDOU_DE_LOJA } from '@/lib/moto-do-usuario'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) throw new Error('Use somente Postgres descartável local')
@@ -230,11 +231,11 @@ for (const [rotulo, gravar] of Object.entries(GRAVADORES)) {
     assert.equal(await lojaDaMoto(db, moto), c.cdId)
   })
 
-  test(`${rotulo} com o aceite da transferência para outra loja comum ainda sem commit: espera a linha da moto e, quando o aceite comita, recusa com "Moto não encontrada"; nada é gravado na loja antiga`, async () => {
+  test(`${rotulo} com o aceite da transferência para outra loja comum ainda sem commit: espera a linha da moto e, quando o aceite comita, recusa com a frase de que a moto mudou de loja; nada é gravado na loja antiga`, async () => {
     const c = await novaConta()
     const outraLoja = await semearLoja(db, c.grupoId, nomeDeTeste('CD631V', 'Outra', 'Loja'))
     const { moto, resposta } = await gravarComAMotoSegurada(c, aceiteSemCommit(c, outraLoja), gravar)
-    assert.deepEqual(resposta, { ok: false, erro: 'Moto não encontrada' })
+    assert.deepEqual(resposta, { ok: false, erro: MOTO_MUDOU_DE_LOJA })
     assert.deepEqual(await gravadoDaMoto(moto), NADA_GRAVADO)
     assert.equal(await lojaDaMoto(db, moto), outraLoja)
   })

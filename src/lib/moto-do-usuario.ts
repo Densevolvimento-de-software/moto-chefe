@@ -7,6 +7,9 @@ import { RecusaUsuario } from '@/lib/resultado-action'
 import { MOTO_ARQUIVADA } from '@/lib/arquivar-moto-regras'
 import { FRASE_CD_SO_MOTO, FRASE_MOTO_COM_VENDA_NAO_VAI_AO_CD } from '@/lib/loja-cd'
 
+// Recusa de travarMotoNaLoja quando a moto já está em outra loja comum: a frase manda recarregar, não diz que a moto sumiu.
+export const MOTO_MUDOU_DE_LOJA = 'A moto mudou de loja. Recarregue a página.'
+
 type Executor = Pick<typeof db, 'select'>
 // Só dentro de transação: fora dela o FOR UPDATE soltaria a moto logo depois da leitura.
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0]
@@ -72,12 +75,12 @@ export async function travarMotoNaoArquivada(
  * Como travarMotoNaoArquivada, e com a linha já travada confere a loja que a ação leu antes da transação (motoDoUsuario): reservar,
  * vender e pedir aprovação gravam essa loja, e um aceite de transferência que comita no intervalo deixa a moto em outra. O gatilho
  * da 0260 só olha o loja_id gravado, então não pega a gravação na loja antiga com a moto já no CD. Loja do CD: a frase do CD; loja
- * diferente da lida: "Moto não encontrada", a frase de moto fora do que a ação conferiu.
+ * diferente da lida: a frase de que a moto mudou de loja (a Conta já foi conferida antes, então não revela nada).
  */
 export async function travarMotoNaLoja(tx: Tx, motoId: string, lojaIdLida: string) {
   const moto = await travarMotoNaoArquivada(tx, motoId)
   if (await lojaIdEhCd(moto.lojaId, tx)) throw new RecusaUsuario(FRASE_CD_SO_MOTO)
-  if (moto.lojaId !== lojaIdLida) throw new RecusaUsuario('Moto não encontrada')
+  if (moto.lojaId !== lojaIdLida) throw new RecusaUsuario(MOTO_MUDOU_DE_LOJA)
   return moto
 }
 
