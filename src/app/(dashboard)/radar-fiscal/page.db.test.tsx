@@ -106,6 +106,28 @@ test('?cnpj= sem nota no período diz qual CNPJ não recebeu nada, e o CNPJ inat
   assert.equal(propsDe<Filtros>(html, 'filtros').cnpjs?.find(c => c.id === s.cnpjAId)?.ativo, false)
 })
 
+// Com 2 ou mais CNPJs e nenhuma nota a lista é um cartão só com a frase, nas duas larguras: a tabela de 7 colunas, mesmo vazia, passa da
+// largura do celular e corta a frase. Com 1 CNPJ a tela segue a de hoje (cabeçalho da tabela e a frase).
+test('2 CNPJs sem nota no período: um cartão só com a frase, sem tabela nem cartões de nota; com o filtro por CNPJ a frase cita o CNPJ', async () => {
+  const s = await pagina.doisCnpjs(nome())
+  for (const [params, frase] of [[{}, 'Nenhuma nota recebida no período'], [{ cnpj: s.cnpjBId }, 'Nenhuma nota recebida por EMPRESA B no período']] as const) {
+    const html = await abrir(s, params)
+    assert.equal(html.split(frase).length - 1, 1, `${frase}: a frase aparece uma vez`)
+    assert.equal(html.includes('<table') || html.includes('<th'), false, `${frase}: sem tabela`)
+    assert.equal(html.includes('CNPJ que recebeu'), false, `${frase}: sem a coluna do CNPJ`)
+    assert.equal(html.includes('Recebida por'), false, `${frase}: sem cartão de nota`)
+  }
+})
+
+test('1 CNPJ sem nota no período: a tabela de hoje, com o cabeçalho e a frase', async () => {
+  const base = await pagina.conta(nome(), cnpjDeTeste())
+  const html = await abrir(base)
+  assert.equal(html.split('Nenhuma nota recebida no período').length - 1, 1)
+  assert.ok(html.includes('<table') && html.includes('<th'), 'a tabela e o cabeçalho continuam')
+  assert.ok(html.includes('Emitente') && html.includes('Situação'))
+  assert.equal(html.includes('CNPJ que recebeu'), false)
+})
+
 // O id vem do endereço da página. De outra Conta, inexistente ou lixo, a página responde igual: ignora o filtro, avisa uma vez, e nunca mostra
 // nota de outra Conta.
 test('?cnpj= de outra Conta, inexistente ou lixo: filtro ignorado, aviso único e nenhuma nota de outra Conta', async () => {

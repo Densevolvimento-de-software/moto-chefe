@@ -119,6 +119,8 @@ export default async function RadarFiscalPage({
     }
   })
   const vazio = cnpjFiltrado ? `Nenhuma nota recebida por ${cnpjFiltrado.razaoSocial?.trim() || formatarCpfCnpj(cnpjFiltrado.cnpj)} no período` : 'Nenhuma nota recebida no período'
+  // Com 2 ou mais CNPJs e nenhuma nota, a lista é um cartão só com a frase: a tabela de 7 colunas, mesmo vazia, passa da largura do celular.
+  const soAFrase = varios && notas.length === 0
 
   const pendentes = notas.filter(n => !n.jaLancada && n.situacao !== 'cancelada')
 
@@ -219,7 +221,8 @@ export default async function RadarFiscalPage({
 
       <Card className={varios && notas.length > 0 ? 'hidden lg:flex' : undefined}>
         <CardContent className="p-0">
-          <Table>
+          {soAFrase && <p className="px-4 py-8 text-center text-muted-foreground">{vazio}</p>}
+          {!soAFrase && <Table>
             <TableHeader>
               <TableRow>
                 <TableHead className="pl-4">Emissão</TableHead>
@@ -258,18 +261,18 @@ export default async function RadarFiscalPage({
               ))}
               {notas.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={varios ? 7 : 6} className="text-center text-muted-foreground py-12">
+                  <TableCell colSpan={6} className="text-center text-muted-foreground py-12">
                     <Radar size={32} className="mx-auto mb-2 opacity-20" />
                     {vazio}
                   </TableCell>
                 </TableRow>
               )}
             </TableBody>
-          </Table>
+          </Table>}
         </CardContent>
       </Card>
 
-      {varios && (
+      {varios && notas.length > 0 && (
         <ul className="space-y-3 lg:hidden">
           {notas.map(n => (
             <li key={n.chave} className="space-y-2 rounded-xl bg-card p-4 text-sm ring-1 ring-foreground/10">
