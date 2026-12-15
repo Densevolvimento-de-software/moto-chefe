@@ -42,7 +42,8 @@ export type RegraPayload = {
   cstIpi: string
   cstIbsCbs: string
   classTribIbsCbs: string
-  crt: number
+  /** Sem ele, a coluna não é tocada: o regime vem da NG (Q6a), e a regra nova fica com o padrão da coluna. */
+  crt?: number
   /** '' = usar a origem real da moto (a da nota de entrada). */
   origemFixa: string
   ibptFederal: string
@@ -93,7 +94,7 @@ export async function salvarRegraFiscal(
     cstIpi: ouNulo(data.cstIpi),
     cstIbsCbs: ouNulo(data.cstIbsCbs),
     classTribIbsCbs: ouNulo(data.classTribIbsCbs),
-    crt: data.crt,
+    ...(data.crt === undefined ? {} : { crt: data.crt }),
     origemFixa: ouNulo(data.origemFixa),
     ibptFederal: ouNulo(data.ibptFederal),
     ibptEstadual: ouNulo(data.ibptEstadual),
