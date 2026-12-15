@@ -20,21 +20,21 @@ const LOJA_NAO_ENCONTRADA = 'Loja não encontrada neste grupo'
 export async function ligarFichaALoja(
   p: { adesaoId: string; lojaId: string; usuarioId: string }, exec: Executor = db, agora: Date = new Date(),
 ): Promise<ResultadoLigacao> {
-  const naoAchou = (erro: string): ResultadoLigacao => ({ ok: false, erro })
+  const recusar = (erro: string): ResultadoLigacao => ({ ok: false, erro })
   const [ficha] = ehUuid(p.adesaoId)
     ? await exec.select({ grupoId: adesoesMova.grupoId, lojaId: adesoesMova.lojaId }).from(adesoesMova).where(eq(adesoesMova.id, p.adesaoId))
     : []
-  if (!ficha) return naoAchou('Adesão não encontrada')
-  if (!ficha.grupoId) return naoAchou('Vincule a adesão a um grupo antes')
+  if (!ficha) return recusar('Adesão não encontrada')
+  if (!ficha.grupoId) return recusar('Vincule a adesão a um grupo antes')
   if (ficha.lojaId === p.lojaId) return { ok: true }
 
   // Do grupo da ficha, na consulta: a loja de outro grupo ou de outra Conta e o id que não existe dão a mesma resposta.
   const [loja] = ehUuid(p.lojaId)
     ? await exec.select({ tipo: lojas.tipo, ativa: lojas.ativa }).from(lojas).where(and(eq(lojas.id, p.lojaId), eq(lojas.grupoId, ficha.grupoId)))
     : []
-  if (!loja) return naoAchou(LOJA_NAO_ENCONTRADA)
-  if (loja.tipo === 'cd') return naoAchou('O CD não paga mensalidade')
-  if (!loja.ativa) return naoAchou('Loja desativada não gera cobrança')
+  if (!loja) return recusar(LOJA_NAO_ENCONTRADA)
+  if (loja.tipo === 'cd') return recusar('O CD não paga mensalidade')
+  if (!loja.ativa) return recusar('Loja desativada não gera cobrança')
 
   // Só liga ficha sem loja (trocar a loja de uma ficha ligada fica de fora). Savepoint: se o índice único da loja barrar, só esta
   // gravação se desfaz (na `db` é uma transação de uma gravação só).
@@ -43,12 +43,12 @@ export async function ligarFichaALoja(
       .set({ lojaId: p.lojaId, lojaLigadaEm: agora, atualizadoPor: p.usuarioId, atualizadoEm: agora })
       .where(and(eq(adesoesMova.id, p.adesaoId), isNull(adesoesMova.lojaId)))
       .returning({ id: adesoesMova.id }))
-    if (ligada.length === 0) return naoAchou('Esta adesão já está ligada a outra loja')
+    if (ligada.length === 0) return recusar('Esta adesão já está ligada a outra loja')
   } catch (e) {
     if (indiceDeUnicidade(e) !== 'adesoes_mova_loja_id_unico') throw e
     // A loja é do grupo da ficha, então a outra ficha dela é do mesmo grupo (da mesma Conta): pode citar o nome.
     const [dona] = await exec.select({ loja: adesoesMova.loja }).from(adesoesMova).where(and(eq(adesoesMova.lojaId, p.lojaId), ne(adesoesMova.id, p.adesaoId)))
-    return naoAchou(dona ? `Esta loja já está ligada à adesão de ${dona.loja}` : 'Esta loja já está ligada a outra adesão')
+    return recusar(dona ? `Esta loja já está ligada à adesão de ${dona.loja}` : 'Esta loja já está ligada a outra adesão')
   }
 
   // A ligação vale mesmo se a adesão falhar: o cron tenta de novo e põe o erro no resultado dele.
