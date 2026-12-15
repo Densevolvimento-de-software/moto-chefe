@@ -1,91 +1,98 @@
-import { AdminGuard, exigirAcessoPagina } from '../components/admin-guard'
-import { getUsuarioLogado } from '@/lib/auth'
+import type { ReactNode } from 'react'
+import { exigirAcessoPagina } from '../components/admin-guard'
 import { getGrupoAtivo, listarGruposAtivos } from '@/lib/grupo'
-import { db } from '@/lib/db'
-import { lojas, grupos } from '@/lib/db/schema'
-import { eq, sql } from 'drizzle-orm'
+import { listarLojasComCnpj } from '@/lib/lojas-com-cnpj'
 import { Badge } from '@/components/ui/badge'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { DesativarLojaButton } from './components/desativar-loja-button'
 import { NovaLojaDialog } from './components/nova-loja-dialog'
 import { EditarLojaDialog } from './components/editar-loja-dialog'
 
+type Loja = Awaited<ReturnType<typeof listarLojasComCnpj>>[number]
+
+const SEM_CNPJ = <span className="text-muted-foreground">sem CNPJ</span>
+const TipoBadge = ({ tipo }: { tipo: string }) => tipo === 'cd'
+  ? <Badge variant="outline" className="border-info/30 bg-info/10 text-info">CD</Badge>
+  : <Badge variant="outline">Loja</Badge>
+const StatusBadge = ({ ativa }: { ativa: boolean }) => <Badge variant={ativa ? 'default' : 'secondary'}>{ativa ? 'Ativa' : 'Inativa'}</Badge>
+const Linha = ({ rotulo, children }: { rotulo: string; children: ReactNode }) => (
+  <div className="flex justify-between gap-3 text-[13px]"><span className="text-muted-foreground">{rotulo}</span><span className="min-w-0 text-right">{children}</span></div>
+)
+
+// Só o admin_geral edita: o que o Nova loja precisa (os grupos e o ativo) é lido só para ele.
+async function dadosDoCadastro(usuario: Parameters<typeof getGrupoAtivo>[0]) {
+  const [gruposAtivos, grupoAtivo] = await Promise.all([listarGruposAtivos(), getGrupoAtivo(usuario)])
+  return { grupoIdDefault: grupoAtivo.id, grupos: gruposAtivos.map(g => ({ id: g.id, nome: g.nome })) }
+}
+
 export default async function LojasPage() {
-  await exigirAcessoPagina('/admin/lojas')
-  const usuario = await getUsuarioLogado()
+  const usuario = await exigirAcessoPagina('/admin/lojas')
   const isSuperAdmin = usuario.papel === 'admin_geral'
+  // A lista mostra de uma vez as lojas de todos os grupos que a pessoa enxerga; o seletor de grupo da barra não a filtra.
+  const [lista, cadastro] = await Promise.all([listarLojasComCnpj(usuario), isSuperAdmin ? dadosDoCadastro(usuario) : null])
+  const comGrupo = isSuperAdmin || new Set(lista.map(l => l.grupoId)).size > 1
 
-  // grupoAtivo precisa vir ANTES da consulta de lojas: para quem não é
-  // admin_geral, a lista tem que ficar restrita ao grupo ativo do usuário —
-  // sem isto, qualquer admin_socio via nome/cidade/endereço das lojas de
-  // TODOS os tenants, não só do próprio. admin_geral continua vendo todas.
-  const [gruposOpts, grupoAtivo] = await Promise.all([
-    isSuperAdmin ? listarGruposAtivos() : Promise.resolve([]),
-    getGrupoAtivo(usuario),
-  ])
-
-  const todas = await db
-    .select({
-      id: lojas.id, nome: lojas.nome, cidade: lojas.cidade, endereco: lojas.endereco,
-      ativa: lojas.ativa, grupoNome: grupos.nome, cep: lojas.cep,
-      // A senha do portal nunca vai para o navegador; a tela só sabe se há uma.
-      fabricaEmail: lojas.fabricaEmail, temFabricaSenha: sql<boolean>`${lojas.fabricaSenha} is not null`,
-    })
-    .from(lojas)
-    .innerJoin(grupos, eq(lojas.grupoId, grupos.id))
-    .where(isSuperAdmin ? undefined : eq(lojas.grupoId, grupoAtivo.id))
-    .orderBy(lojas.nome)
+  const acoes = (loja: Loja) => (
+    <div className="flex items-center gap-2">
+      <EditarLojaDialog loja={{ id: loja.id, nome: loja.nome, cidade: loja.cidade, endereco: loja.endereco, cep: loja.cep, fabricaEmail: loja.fabricaEmail, temFabricaSenha: loja.temFabricaSenha }} />
+      {loja.ativa && <DesativarLojaButton lojaId={loja.id} />}
+    </div>
+  )
 
   return (
-    <AdminGuard href="/admin/lojas">
-      <div className="space-y-6">
-        <div className="flex items-center justify-between">
-          <div>
-            <h1 className="text-2xl font-bold">Lojas</h1>
-            {!isSuperAdmin && (
-              <p className="text-sm text-muted-foreground mt-1">Visualização — alterações restritas ao Admin Geral</p>
-            )}
-          </div>
-          {isSuperAdmin && <NovaLojaDialog grupos={gruposOpts} grupoIdDefault={grupoAtivo.id} />}
+    <div className="space-y-6">
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-2xl font-bold">Lojas</h1>
+          {!isSuperAdmin && (
+            <p className="text-sm text-muted-foreground mt-1">Visualização — alterações restritas ao Admin Geral</p>
+          )}
         </div>
-        <div className="bg-card rounded-lg border">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Nome</TableHead>
-                <TableHead>Grupo</TableHead>
-                <TableHead>Cidade</TableHead>
-                <TableHead>Endereço</TableHead>
-                <TableHead>Status</TableHead>
-                {isSuperAdmin && <TableHead />}
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {todas.map(loja => (
-                <TableRow key={loja.id}>
-                  <TableCell className="font-medium">{loja.nome}</TableCell>
-                  <TableCell><Badge variant="outline">{loja.grupoNome}</Badge></TableCell>
-                  <TableCell>{loja.cidade}</TableCell>
-                  <TableCell>{loja.endereco}</TableCell>
-                  <TableCell>
-                    <Badge variant={loja.ativa ? 'default' : 'secondary'}>
-                      {loja.ativa ? 'Ativa' : 'Inativa'}
-                    </Badge>
-                  </TableCell>
-                  {isSuperAdmin && (
-                    <TableCell>
-                      <div className="flex items-center gap-2">
-                        <EditarLojaDialog loja={{ id: loja.id, nome: loja.nome, cidade: loja.cidade, endereco: loja.endereco, cep: loja.cep, fabricaEmail: loja.fabricaEmail, temFabricaSenha: loja.temFabricaSenha }} />
-                        {loja.ativa && <DesativarLojaButton lojaId={loja.id} />}
-                      </div>
-                    </TableCell>
-                  )}
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
+        {cadastro && <NovaLojaDialog grupos={cadastro.grupos} grupoIdDefault={cadastro.grupoIdDefault} />}
       </div>
-    </AdminGuard>
+      {/* Celular e tablet: um cartão por loja. */}
+      <ul className="divide-y overflow-hidden rounded-lg border bg-card lg:hidden">
+        {lista.map(loja => (
+          <li key={loja.id} className={`space-y-1 px-3.5 py-3${loja.ativa ? '' : ' opacity-60'}`}>
+            <div className="flex items-center justify-between gap-2 font-semibold">
+              <span className="min-w-0 truncate">{loja.nome}</span>
+              <span className="flex gap-1"><TipoBadge tipo={loja.tipo} /><StatusBadge ativa={loja.ativa} /></span>
+            </div>
+            {comGrupo && <Linha rotulo="Grupo">{loja.grupoNome}</Linha>}
+            <Linha rotulo="CNPJ">{loja.cnpj ?? SEM_CNPJ}</Linha>
+            <Linha rotulo="Cidade">{loja.cidade}</Linha>
+            {isSuperAdmin && <div className="pt-2">{acoes(loja)}</div>}
+          </li>
+        ))}
+      </ul>
+      <div className="hidden rounded-lg border bg-card lg:block">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Nome</TableHead>
+              {comGrupo && <TableHead>Grupo</TableHead>}
+              <TableHead>CNPJ</TableHead>
+              <TableHead>Tipo</TableHead>
+              <TableHead>Cidade</TableHead>
+              <TableHead>Status</TableHead>
+              {isSuperAdmin && <TableHead />}
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {lista.map(loja => (
+              <TableRow key={loja.id} className={loja.ativa ? undefined : 'opacity-60'}>
+                <TableCell className="font-medium">{loja.nome}</TableCell>
+                {comGrupo && <TableCell><Badge variant="outline">{loja.grupoNome}</Badge></TableCell>}
+                <TableCell className="tabular-nums">{loja.cnpj ?? SEM_CNPJ}</TableCell>
+                <TableCell><TipoBadge tipo={loja.tipo} /></TableCell>
+                <TableCell>{loja.cidade}</TableCell>
+                <TableCell><StatusBadge ativa={loja.ativa} /></TableCell>
+                {isSuperAdmin && <TableCell>{acoes(loja)}</TableCell>}
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </div>
+    </div>
   )
 }
