@@ -2284,11 +2284,11 @@ export const adesoesMova = pgTable('adesoes_mova', {
   // Loja que esta ficha cobra (#704, 0256): uma ficha por loja, e ficha sem loja não cobra nenhuma. A 0256 e o gatilho (quando
   // a ficha troca de grupo) a preenchem com a loja pagante única do grupo; a ficha vinculada a um grupo que ainda não tinha loja
   // a recebe no 1º acesso do grupo e no cron (`ligarFichasSemLoja`), e o que seguir sem loja é erro no resultado do cron. A
-  // ativação grava a loja que cria (`criarLojaDaAdesao`) e o admin_geral liga uma loja do grupo (`ligarFichaALoja`). O gatilho
-  // confere que a loja é do grupo e não é CD.
+  // ativação grava a loja que cria (`criarLojaDaAdesao`). O gatilho confere que a loja é do grupo e não é CD.
   lojaId: uuid('loja_id').references(() => lojas.id),
-  // Quando `ligarFichaALoja` ligou a ficha à loja: a 1ª cobrança da loja conta do que vier depois, o 1º acesso do grupo ou esta
-  // data. Nula na ficha que a 0256, a ativação, o 1º acesso ou o cron ligaram (conta do 1º acesso); o gatilho a zera quando a ficha troca de grupo.
+  // Quando a ficha foi ligada à loja depois do 1º acesso do grupo: a 1ª cobrança da loja conta do que vier depois, o 1º acesso ou
+  // esta data. Nula na ficha que a 0256, a ativação, o 1º acesso ou o cron ligaram (conta do 1º acesso); o gatilho a zera quando a
+  // ficha troca de grupo. Nenhum código a grava ainda: a ligação feita à mão vem depois (#704).
   lojaLigadaEm: timestamp('loja_ligada_em', { withTimezone: true }),
   // Endereço da sede em campos (#292); endereco_sede é a linha montada deles.
   sedeCep: text('sede_cep'),

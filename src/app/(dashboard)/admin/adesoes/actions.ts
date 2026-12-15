@@ -25,7 +25,6 @@ import { aplicarCertificadoDaAdesao, aplicarPortalDaAdesao, criarLojaDaAdesao, d
 import { criarUsuariosDaAdesao } from '@/lib/ativacao-usuarios'
 import { cnpjsDoGrupo } from '@/lib/grupo'
 import { indiceDeUnicidade } from '@/lib/erro-pg'
-import { ligarFichaALoja } from '@/lib/mensalidade/ligar-loja'
 
 async function assertAdmin() {
   const u = await getUsuarioLogado()
@@ -257,17 +256,6 @@ export async function vincularGrupoAction(
   }
   revalidatePath('/admin/adesoes')
   return { ok: true, aviso }
-}
-
-/**
- * Liga a adesão à loja que ela cobra (#704): sem isso a loja não paga mensalidade. Só o admin_geral; a tela é de outro PR.
- * O pedido traz só os dois ids; o resto (grupo, loja do grupo, data, autor) o servidor confere e grava.
- */
-export async function ligarFichaALojaAction(adesaoId: string, lojaId: string): Promise<{ ok: true } | { ok: false; erro: string }> {
-  const u = await assertAdmin()
-  const r = await ligarFichaALoja({ adesaoId, lojaId, usuarioId: u.id })
-  if (r.ok) revalidatePath('/admin/adesoes')
-  return r
 }
 
 // ─── Ativar cliente (#292) ───────────────────────────────────────────────────

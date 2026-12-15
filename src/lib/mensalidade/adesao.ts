@@ -13,8 +13,8 @@ type DadosDaAdesao = { grupo_id: string; versao_assinada: number | null; taxa_fi
 /**
  * Cria a cobrança da adesão da loja, se ela paga (`lojaQuePaga`) e está no regime novo (contrato da ficha assinado na versão 2,
  * taxa da ficha > 0, grupo não isento). Idempotente pelo índice de uma adesão por loja. Vence no dia (Brasília) em que é criada:
- * criada depois do 1º acesso (pelo cron, ou na ligação da ficha à loja), não nasce vencida. Usada pelo 1º acesso, dentro da
- * transação dele, pelo cron (#804) e pela ligação da ficha. Devolve o id da adesão criada, ou null se não criou.
+ * criada depois do 1º acesso (pelo cron), não nasce vencida. Usada pelo 1º acesso, dentro da transação dele, e pelo cron (#804).
+ * Devolve o id da adesão criada, ou null se não criou.
  */
 export async function criarAdesaoDaLoja(exec: Executor, lojaId: string, agora: Date): Promise<string | null> {
   const [d] = (await exec.execute(sql`
@@ -78,7 +78,7 @@ async function recuperarUma(p: Pendente, agora: Date): Promise<ResultadoGrupo | 
 }
 
 /**
- * Rede do cron para a adesão (#804): cria a que faltou depois do 1º acesso ou da ligação da ficha à loja e gera o link (e o e-mail,
+ * Rede do cron para a adesão (#804): cria a que faltou depois do 1º acesso ou de a ficha ganhar a loja e gera o link (e o e-mail,
  * uma vez) da que ficou sem, pelo mesmo `cobrarAdesao` do 1º acesso e do "Pagar".
  */
 export async function recuperarAdesoes(agora: Date = new Date()): Promise<ResultadoGrupo[]> {

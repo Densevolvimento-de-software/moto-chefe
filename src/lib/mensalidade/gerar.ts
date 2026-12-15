@@ -15,7 +15,7 @@ type LojaCobravel = {
   loja_nome: string
   grupo_id: string
   grupo_nome: string
-  /** O 1º acesso do grupo ou, se vier depois, a ligação da ficha à loja: de onde conta a 1ª mensalidade. */
+  /** O 1º acesso do grupo ou, se vier depois, `loja_ligada_em` da ficha: de onde conta a 1ª mensalidade. */
   base_em: string
   valor_mensal: string
   email: string | null

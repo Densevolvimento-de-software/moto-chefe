@@ -3,12 +3,11 @@
 // grupo, e cada teste numa transação desfeita (como `mensalidade-por-loja-migracao.db.test.ts`: o DDL no schema real seguraria
 // lock em tabelas que os outros arquivos do test:db usam). A cópia (`like ... including all`) leva colunas, defaults, checks e
 // índices, e não leva gatilhos nem chaves estrangeiras.
-// Prova só o que recebe o executor da transação: `criarAdesaoDaLoja`, `registrarPrimeiroAcesso`, `ligarFichaALoja` e o passo das
-// fichas sem loja (`fichasSemLojaDoCron`, o mesmo `ligarFichasSemLoja` do 1º acesso). O cron
-// (`gerarCobrancas`) usa o `db` global e só mostra a mensalidade de duas lojas pagantes do mesmo grupo depois da 0257 (PR6).
+// Prova só o que recebe o executor da transação: `criarAdesaoDaLoja`, `registrarPrimeiroAcesso` e o passo das fichas sem loja
+// (`fichasSemLojaDoCron`, o mesmo `ligarFichasSemLoja` do 1º acesso). O cron (`gerarCobrancas`) usa o `db` global e só mostra a
+// mensalidade de duas lojas pagantes do mesmo grupo depois da 0257 (PR6).
 import { after, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
 import { cnpjDeTeste, type Executor, nomeDeTeste, semearAdesao, semearContaBase, semearLoja } from '@/test/semear-conta'
 
@@ -27,7 +26,6 @@ type Tx = Parameters<Parameters<Db['transaction']>[0]>[0]
 let db: Db
 let criarAdesaoDaLoja: typeof import('@/lib/mensalidade/adesao')['criarAdesaoDaLoja']
 let registrarPrimeiroAcesso: typeof import('@/lib/primeiro-acesso')['registrarPrimeiroAcesso']
-let ligarFichaALoja: typeof import('@/lib/mensalidade/ligar-loja')['ligarFichaALoja']
 let fichasSemLojaDoCron: typeof import('@/lib/mensalidade/ficha-sem-loja')['fichasSemLojaDoCron']
 
 const espelho = `mpl704b_${process.pid}`
@@ -42,8 +40,6 @@ async function criarEspelho() {
   await db.execute(sql.raw(`alter table ${espelho}.mensalidades drop constraint mensalidades_grupo_id_competencia_key`))
   await db.execute(sql.raw(`drop index ${espelho}.mensalidades_grupo_id_idx`))
   await db.execute(sql.raw(`drop index ${espelho}.adesoes_mova_grupo_id_idx`))
-  // Na cópia o índice único da loja nasce com outro nome; o código da ligação reconhece o do schema real.
-  await db.execute(sql.raw(`alter index ${espelho}.adesoes_mova_loja_id_idx rename to adesoes_mova_loja_id_unico`))
   // O gatilho do CNPJ do grupo (0227) não vem na cópia, e sem ele a loja não ganha `cnpj_grupo_id`.
   await db.execute(sql.raw(`alter table ${espelho}.lojas drop constraint lojas_cnpj_por_tipo_check`))
   // A regra da loja única é a função da 0256: a cópia dela, feita da definição que está no banco, lê as lojas do espelho.
@@ -55,7 +51,6 @@ before(async () => {
   ;({ db } = await import('@/lib/db'))
   ;({ criarAdesaoDaLoja } = await import('@/lib/mensalidade/adesao'))
   ;({ registrarPrimeiroAcesso } = await import('@/lib/primeiro-acesso'))
-  ;({ ligarFichaALoja } = await import('@/lib/mensalidade/ligar-loja'))
   ;({ fichasSemLojaDoCron } = await import('@/lib/mensalidade/ficha-sem-loja'))
   await criarEspelho()
 })
@@ -132,29 +127,6 @@ test('1º acesso: a adesão de uma loja que o banco recusa não desfaz a data ne
   assert.deepEqual(adesoes.map(x => x.loja_id), [g.lojaId])
   assert.equal(adesaoId, adesoes[0].id)
   assert.equal(new Date((await primeiroAcessoDe(tx, g.grupoId))!).toISOString(), AGORA.toISOString())
-}))
-
-test('ligar a ficha a uma loja que já tem outra ficha: a frase diz de quem é, e a ficha não muda', () => noEspelho(async tx => {
-  const g = await semearContaBase(tx, { prefixo: PREFIXO, nome: 'JaLigada', cnpj: cnpjDeTeste() })
-  const primeira = await semearAdesao(tx, g, { lojaId: g.lojaId })
-  const segunda = await semearAdesao(tx, g)
-  await tx.execute(sql`update adesoes_mova set loja = 'Ficha da primeira' where id = ${primeira}`)
-  const r = await ligarFichaALoja({ adesaoId: segunda, lojaId: g.lojaId, usuarioId: randomUUID() }, tx, AGORA)
-  assert.deepEqual(r, { ok: false, erro: 'Esta loja já está ligada à adesão de Ficha da primeira' })
-  assert.deepEqual(await linhas(tx, sql`select loja_id from adesoes_mova where id = ${segunda}`), [{ loja_id: null }])
-}))
-
-test('duas fichas no grupo que já teve o 1º acesso: ligar cada uma à sua loja cria a adesão de cada loja', () => noEspelho(async tx => {
-  const g = await semearContaBase(tx, { prefixo: PREFIXO, nome: 'Liga duas', cnpj: cnpjDeTeste() })
-  const segunda = await semearLoja(tx, g.grupoId, nomeDeTeste(PREFIXO, 'Liga duas', 'Segunda'))
-  const fichaA = await semearAdesao(tx, g, { versao: 2, taxa: '399' })
-  const fichaB = await semearAdesao(tx, g, { versao: 2, taxa: '599' })
-  await tx.execute(sql`update grupos set primeiro_acesso_em = '2026-11-09T15:00:00Z' where id = ${g.grupoId}`)
-  for (const [adesaoId, lojaId] of [[fichaA, g.lojaId], [fichaB, segunda]]) {
-    assert.deepEqual(await ligarFichaALoja({ adesaoId, lojaId, usuarioId: randomUUID() }, tx, AGORA), { ok: true })
-  }
-  assert.deepEqual((await adesoesDo(tx, g.grupoId)).map(x => [x.loja_id, x.valor, x.vencimento]),
-    [[g.lojaId, '399.00', '2026-12-15'], [segunda, '599.00', '2026-12-15']])
 }))
 
 // ─── Ficha sem loja que o grupo não deixa ligar ────────────────────────────────
