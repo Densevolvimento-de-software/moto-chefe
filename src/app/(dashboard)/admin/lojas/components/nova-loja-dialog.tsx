@@ -143,7 +143,7 @@ export function NovaLojaDialog({ grupos, grupoIdDefault }: { grupos: Grupo[]; gr
                 {cadastraCnpj && (
                   <div className="space-y-3 border-t pt-3">
                     <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Dados do CNPJ novo</p>
-                    <CamposDoCnpj idBase="cnpj-novo" valores={cnpjNovo} onChange={(campo, valor) => setCnpjNovo(prev => ({ ...prev, [campo]: valor }))} />
+                    <CamposDoCnpj idBase="cnpj-novo" valores={cnpjNovo} onChange={(campo, valor) => { setErro(null); setCnpjNovo(prev => ({ ...prev, [campo]: valor })) }} />
                   </div>
                 )}
               </>

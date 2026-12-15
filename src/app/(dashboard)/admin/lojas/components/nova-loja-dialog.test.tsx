@@ -238,6 +238,21 @@ for (const [mudanca, id, valor] of [['o Tipo', 'loja-tipo', 'cd'], ['o Grupo', '
   })
 }
 
+// Depois de uma recusa sobre o CNPJ novo (dígito errado), digitar no campo CNPJ tira a frase da tela.
+test('recusa do servidor: digitar no campo CNPJ do CNPJ novo tira a frase antiga da tela', async () => {
+  const frase = 'O CNPJ não é válido. Confira os números.'
+  criar.mock.mockImplementation(async () => ({ ok: false, erro: frase }))
+  const t = await montar('g-horizonte')
+  await escolherNoSelect('loja-cnpj', 'novo')
+  await preencherLoja(t)
+  await t.preencher('cnpj-novo-cnpj', '12.345.678/0001-00')
+  await t.clique('Criar')
+  assert.equal(document.querySelector('[role="alert"]')?.textContent, frase)
+
+  await t.preencher('cnpj-novo-cnpj', '12.345.678/0001-95')
+  assert.equal(document.querySelector('[role="alert"]')?.textContent, undefined)
+})
+
 test('criou: avisa, fecha o diálogo e limpa o que foi digitado', async () => {
   const t = await montar('g-horizonte')
   await preencherLoja(t)
