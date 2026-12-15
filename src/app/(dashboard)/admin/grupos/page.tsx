@@ -5,6 +5,7 @@ import { Badge } from '@/components/ui/badge'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { NovoGrupoButton, EditarGrupoButton } from './components/grupo-dialog'
 import { MoverGrupoButton } from './components/mover-grupo-dialog'
+import { formatarCpfCnpj } from '@/lib/documento'
 
 export default async function GruposPage() {
   await exigirAcessoPagina('/admin/grupos')
@@ -36,7 +37,7 @@ export default async function GruposPage() {
               {lista.map(g => (
                 <TableRow key={g.id}>
                   <TableCell className="font-medium">{g.nome}</TableCell>
-                  <TableCell>{g.cnpj}</TableCell>
+                  <TableCell>{formatarCpfCnpj(g.cnpj)}</TableCell>
                   <TableCell className="text-muted-foreground">{g.contaNome}</TableCell>
                   <TableCell>
                     {g.razaoSocial && g.enderecoSede && g.cidadeSede && g.comarcaForo
