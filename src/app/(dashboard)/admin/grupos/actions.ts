@@ -257,8 +257,8 @@ async function editarGrupo(id: string, dados: EditarGrupoInput) {
     // Tranca o grupo e só então lê os CNPJs: o que outra gravação criou enquanto este pedido esperava já conta (achado do Unblocked no #828).
     const grupo = await travarGrupo(tx, id)
     const linhas = await cnpjsDoGrupo(grupo.contaId, grupo.id, tx)
-    // Com 1 CNPJ, todo update de `grupos` regrava a linha do CNPJ com o que está em `grupos` (espelho da 0253). A linha é a verdade: o grupo
-    // recebe a cópia dela antes, para o update não desfazer um conserto feito só na linha, e os CNPJs editados são gravados por último.
+    // Com 1 CNPJ, o espelho da 0253 regrava a linha do CNPJ com o que está em `grupos` quando o update leva `ativo` ou os dados fiscais. A linha é
+    // a verdade: o grupo recebe a cópia dela antes, para o update não desfazer um conserto feito só na linha, e os CNPJs editados vão por último.
     await copiarCnpjUnicoParaOGrupo(tx, grupo.id)
     await tx.update(grupos).set({
       nome: dados.nome.trim(),

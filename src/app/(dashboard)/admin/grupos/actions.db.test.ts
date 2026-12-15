@@ -626,8 +626,8 @@ test('grupo de 1 CNPJ: a linha do CNPJ e o grupo ficam com o digitado, nos dois 
   assert.deepEqual(grupo, { ...antes, nome: 'Nome novo', sigla: 'NN', ...DADOS_NO_BANCO })
 })
 
-// O espelho da 0253 regrava a linha do CNPJ com o que está em `grupos` a cada update do grupo. Conserto de número errado feito só na linha
-// (o caminho "no banco", sem a chave de vários CNPJs) não pode ser desfeito por um Editar Grupo qualquer.
+// O espelho da 0253 regrava a linha do CNPJ com o que está em `grupos` quando o update do grupo leva `ativo`, como o do Editar Grupo. Conserto
+// de número errado feito só na linha (o caminho "no banco", sem a chave de vários CNPJs) não pode ser desfeito por um Editar Grupo qualquer.
 test('conserto feito só na linha do CNPJ, com o grupo ainda no dado antigo: o Editar Grupo não o desfaz, e o grupo passa a ter o da linha', async () => {
   const a = await conta('A')
   comoAdmin(a)
