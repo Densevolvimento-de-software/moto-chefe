@@ -77,7 +77,7 @@ async function gravarGarantia(g: {
   dataPedidoPeca?: string
   numeroPedidoFabrica?: string
 }) {
-  // A loja da garantia é a da moto, que quem chama já achou na Conta e na loja que o usuário opera.
+  // A loja da garantia é a da moto, que quem chama já achou dentro da Conta do usuário.
   await exigirLojaQueLanca(g.lojaId)
   const dataFim = addDias(g.dataInicio, 30)
 

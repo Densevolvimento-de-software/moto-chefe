@@ -409,7 +409,7 @@ for (const quem of ['aux_adm com o CD como loja', 'admin_socio']) {
   })
 }
 
-test('entrada: nota só com motos no CD entra (as peças em "não dar entrada" saem da lista), sem peça nem saldo', async () => {
+test('entrada: nota só com motos no CD entra, com 0 itens de peça (as peças em "não dar entrada" saem da lista)', async () => {
   const c = await novaConta()
   entrarComo(c, PERSONAS['aux_adm com o CD como loja'], COM_ENTRADA)
   const marca = novaMarca()
@@ -450,7 +450,7 @@ test('o aux_adm com o CD como loja dá entrada, monta e transfere para a loja; a
   const mecanicoId = await semearUsuario(db, c, { papel: 'mecanico', rotulo: 'mec', comConta: true })
   const chassi = novaMarca()
   const motoId = async () => (await execRows(sql`select id from motos where chassi = ${chassi}`))[0].id as string
-  const lojaDaMoto = async () => (await execRows(sql`select loja_id, status from motos where chassi = ${chassi}`))[0]
+  const estadoDaMoto = async () => (await execRows(sql`select loja_id, status from motos where chassi = ${chassi}`))[0]
   const responder = async (motoDe: string, quem: Persona, aceitar: boolean) => {
     const [{ id }] = await execRows(sql`select id from transferencias where moto_id = ${motoDe} and status = 'pendente'`)
     entrarComo(c, quem)
@@ -459,19 +459,19 @@ test('o aux_adm com o CD como loja dá entrada, monta e transfere para a loja; a
 
   entrarComo(c, PERSONAS['aux_adm com o CD como loja'], COM_ENTRADA)
   assert.match((await entrada.registrarEntradaLote({ lojaId: c.cdId!, motos: [motoDeEntrada(c, chassi)], fiscais: [] } as Parameters<typeof entrada.registrarEntradaLote>[0])).success ?? '', /^1 moto\(s\) inserida\(s\) com sucesso!/)
-  assert.deepEqual(await lojaDaMoto(), { loja_id: c.cdId, status: 'caixa' })
+  assert.deepEqual(await estadoDaMoto(), { loja_id: c.cdId, status: 'caixa' })
 
   await estoque.alterarStatusAction(await motoId(), 'montada', 'montagem no CD', mecanicoId)
-  assert.deepEqual(await lojaDaMoto(), { loja_id: c.cdId, status: 'montada' })
+  assert.deepEqual(await estadoDaMoto(), { loja_id: c.cdId, status: 'montada' })
 
   assert.deepEqual(await transferencias.solicitarTransferenciaAction(await motoId(), c.lojaId), { ok: true, dados: undefined })
   await responder(await motoId(), PERSONAS['aux_adm'], true)
-  assert.deepEqual(await lojaDaMoto(), { loja_id: c.lojaId, status: 'montada' })
+  assert.deepEqual(await estadoDaMoto(), { loja_id: c.lojaId, status: 'montada' })
 
   entrarComo(c, PERSONAS['aux_adm'])
   assert.deepEqual(await transferencias.solicitarTransferenciaAction(await motoId(), c.cdId!), { ok: true, dados: undefined })
   await responder(await motoId(), PERSONAS['aux_adm com o CD como loja'], true)
-  assert.deepEqual(await lojaDaMoto(), { loja_id: c.cdId, status: 'montada' })
+  assert.deepEqual(await estadoDaMoto(), { loja_id: c.cdId, status: 'montada' })
 })
 
 // ── Criar e atualizar peça (D4): o catálogo por loja ligado ou desligado não muda a recusa ─────────────────────────────────
@@ -571,7 +571,7 @@ for (const catalogoPorLoja of [false, true]) {
       assert.equal(await pecasComNome(comEstoque), 0)
     })
 
-    test('atualizar peça: o sócio que manda o estoque do CD recebe a frase do CD e a peça fica como estava', async () => {
+    test('atualizar peça: o sócio que manda o estoque do CD recebe a frase do CD, e o nome e o saldo da peça ficam como estavam', async () => {
       const [c] = await contas()
       const nome = novaMarca()
       const peca = await idDaPeca(c, nome, c.lojaId)
