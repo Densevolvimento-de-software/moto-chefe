@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { acharCnpjNaLista, cnpjTem14Digitos, ehCnpjEmOutroGrupo, escolherCnpjDoGrupo, escolherCnpjPeloTitular, grupoTemVariosCnpjs, somenteDigitos, unicoOuNada } from './grupo-cnpj'
+import { acharCnpjNaLista, cnpjTem14Digitos, ehCnpjEmOutroGrupo, escolherCnpjDoGrupo, escolherCnpjPeloTitular, grupoTemVariosCnpjs, regrasDaLojaNova, somenteDigitos, unicoOuNada } from './grupo-cnpj'
 
 test('acha a linha do CNPJ na lista, com ou sem máscara; nulo, vazio, 13 dígitos e fora da lista dão nada', () => {
   const lista = [{ id: 'cg-1', cnpj: '57.113.017/0001-72' }, { id: 'cg-2', cnpj: '63009605000163' }]
@@ -90,4 +90,20 @@ test('escolha pelo titular: com 2 ou mais, o de dígitos iguais ao titular (com 
   assert.deepEqual(escolherCnpjPeloTitular(dois, '11222333000181'), { ok: true, cnpj: dois[0] })
   assert.deepEqual(escolherCnpjPeloTitular(dois, '99888777000166'), { ok: false, motivo: 'fora' })
   assert.deepEqual(escolherCnpjPeloTitular(dois, null), { ok: false, motivo: 'fora' })
+})
+
+// Loja nova, função pura que a tela (Nova loja) e o servidor (criarLoja) dividem: o CD só existe com a chave do grupo ligada, e o CNPJ
+// novo só com a chave ligada ou num grupo que ainda não tem CNPJ (a 1ª loja traz o dele).
+test('loja nova: CD só com a chave ligada', () => {
+  for (const qtd of [0, 1, 3]) {
+    assert.equal(regrasDaLojaNova(false, qtd).aceitaCd, false, `chave desligada, ${qtd} CNPJs`)
+    assert.equal(regrasDaLojaNova(true, qtd).aceitaCd, true, `chave ligada, ${qtd} CNPJs`)
+  }
+})
+
+test('loja nova: CNPJ novo com a chave ligada, ou na chave desligada só se o grupo ainda não tem CNPJ', () => {
+  assert.equal(regrasDaLojaNova(false, 0).aceitaCnpjNovo, true)
+  assert.equal(regrasDaLojaNova(false, 1).aceitaCnpjNovo, false)
+  assert.equal(regrasDaLojaNova(false, 2).aceitaCnpjNovo, false)
+  for (const qtd of [0, 1, 3]) assert.equal(regrasDaLojaNova(true, qtd).aceitaCnpjNovo, true, `chave ligada, ${qtd} CNPJs`)
 })

@@ -1,6 +1,6 @@
 // As lojas com o CNPJ de cada uma, só leitura (#632, Q4): a lista da tela de Lojas, com todas as lojas para o admin_geral e as dos
 // grupos que enxergam para o admin_socio e o admin_rede. Gravar é só do admin_geral, nas actions de admin/lojas.
-import { and, eq, inArray, sql, type SQL } from 'drizzle-orm'
+import { and, count, eq, inArray, sql, type SQL } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { cnpjsGrupo, grupos, lojas } from '@/lib/db/schema'
 import { formatarCpfCnpj } from '@/lib/documento'
@@ -45,4 +45,17 @@ export async function listarLojasComCnpj(usuario: Usuario, exec: Leitor = db) {
     cnpj: cnpj ? formatarCpfCnpj(cnpj) : null,
     ...(doPortal ? { cep, fabricaEmail, temFabricaSenha } : { cep: null, fabricaEmail: null, temFabricaSenha: false }),
   }))
+}
+
+/**
+ * Os CNPJs de todos os grupos, com quantas lojas usam cada um (as inativas contam; o CD não tem CNPJ): as opções do "CNPJ da loja".
+ * Lê todas as Contas, por isso só o admin_geral recebe; os demais papéis, nada.
+ */
+export async function cnpjsDosGrupos(usuario: Usuario, exec: Leitor = db) {
+  if (usuario.papel !== 'admin_geral') return []
+  return exec.select({ id: cnpjsGrupo.id, grupoId: cnpjsGrupo.grupoId, cnpj: cnpjsGrupo.cnpj, razaoSocial: cnpjsGrupo.razaoSocial, lojas: count(lojas.id) })
+    .from(cnpjsGrupo)
+    .leftJoin(lojas, eq(lojas.cnpjGrupoId, cnpjsGrupo.id))
+    .groupBy(cnpjsGrupo.id)
+    .orderBy(cnpjsGrupo.cnpj)
 }

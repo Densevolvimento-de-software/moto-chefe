@@ -6,7 +6,7 @@ import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { cnpjDeTeste, idDoInsert, semearContaBase, semearDoisCnpjs, semearGrupo, semearLoja } from '@/test/semear-conta'
+import { cnpjDeTeste, cnpjIdDoGrupo, idDoInsert, semearContaBase, semearDoisCnpjs, semearGrupo, semearLoja, semearSegundoCnpj } from '@/test/semear-conta'
 import { formatarCpfCnpj } from '@/lib/documento'
 
 const url = process.env.TEST_DATABASE_URL
@@ -20,11 +20,12 @@ type Db = typeof import('@/lib/db')
 type Tx = Parameters<Parameters<Db['db']['transaction']>[0]>[0]
 let db: Db['db']
 let listarLojasComCnpj: typeof import('./lojas-com-cnpj')['listarLojasComCnpj']
+let cnpjsDosGrupos: typeof import('./lojas-com-cnpj')['cnpjsDosGrupos']
 let usuarioDaRede: typeof import('@/lib/grupos-liberados')['usuarioDaRede']
 
 before(async () => {
   ;({ db } = await import('@/lib/db'))
-  ;({ listarLojasComCnpj } = await import('./lojas-com-cnpj'))
+  ;({ listarLojasComCnpj, cnpjsDosGrupos } = await import('./lojas-com-cnpj'))
   ;({ usuarioDaRede } = await import('@/lib/grupos-liberados'))
 })
 
@@ -145,5 +146,24 @@ test('CEP e login do portal da fábrica só chegam ao admin_geral; a senha nunca
   assert.deepEqual(await portalDe(sessaoDe('admin_geral', { contaId: null })), [{ cep: '37550000', fabricaEmail: 'portal@fabrica.example', temFabricaSenha: true, senhaNaLinha: false }])
   for (const papel of ['admin_socio', 'admin_rede']) {
     assert.deepEqual(await portalDe(sessaoDe(papel, { contaId: c.a1.contaId, gruposAcesso: [c.a1.grupoId] })), [{ cep: null, fabricaEmail: null, temFabricaSenha: false, senhaNaLinha: false }], papel)
+  }
+}))
+
+// As opções do "CNPJ da loja" no cadastro de loja: os CNPJs de todos os grupos, com quantas lojas usam cada um (inativas contam, o CD não tem CNPJ).
+test('os CNPJs de cada grupo com quantas lojas usam cada um, inclusive as inativas, e 0 para o CNPJ sem loja', () => emTransacaoDesfeita(async tx => {
+  const c = await cenario(tx)
+  const semLoja = await semearSegundoCnpj(tx, c.a2.grupoId)
+
+  const lidos = await cnpjsDosGrupos(sessaoDe('admin_geral', { contaId: null }), tx)
+  const doGrupo = (grupoId: string) => lidos.filter(l => l.grupoId === grupoId).map(l => [l.id, l.cnpj, l.razaoSocial, l.lojas])
+
+  const aOuB = [[c.a1.cnpjAId, c.a1.cnpjA, 'EMPRESA A', 2], [c.a1.cnpjBId, c.a1.cnpjB, 'EMPRESA B', 1]].sort((x, y) => String(x[1]).localeCompare(String(y[1])))
+  assert.deepEqual(doGrupo(c.a1.grupoId), aOuB)
+  assert.deepEqual(doGrupo(c.a2.grupoId).map(l => l[3]).sort(), [0, 1])
+  assert.equal(doGrupo(c.a2.grupoId).some(l => l[0] === semLoja && l[3] === 0), true)
+  assert.deepEqual(doGrupo(c.b.grupoId), [[await cnpjIdDoGrupo(tx, c.b.grupoId), c.cnpjB, null, 1]])
+  // Lê todas as Contas: o admin_socio e o admin_rede, mesmo dentro do próprio grupo, não recebem nada.
+  for (const papel of ['admin_socio', 'admin_rede', 'aux_adm']) {
+    assert.deepEqual(await cnpjsDosGrupos(sessaoDe(papel, { contaId: c.a1.contaId, gruposAcesso: [c.a1.grupoId] }), tx), [], papel)
   }
 }))

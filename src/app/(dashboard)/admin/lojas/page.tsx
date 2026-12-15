@@ -1,6 +1,9 @@
 import { exigirAcessoPagina } from '../components/admin-guard'
 import { getGrupoAtivo, listarGruposAtivos } from '@/lib/grupo'
-import { listarLojasComCnpj } from '@/lib/lojas-com-cnpj'
+import { liberadaParaGrupo } from '@/lib/liberacao-gradual'
+import { CHAVE_GRUPO_VARIOS_CNPJS } from '@/lib/liberacao-gradual-lista'
+import { cnpjsDosGrupos, listarLojasComCnpj } from '@/lib/lojas-com-cnpj'
+import { lojasOndeVale } from '@/lib/lojas-onde-vale'
 import { LinhaDeDetalhe } from '@/components/linha-de-detalhe'
 import { Badge } from '@/components/ui/badge'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
@@ -18,10 +21,14 @@ const StatusBadge = ({ ativa }: { ativa: boolean }) => <Badge variant={ativa ? '
 // A linha do cartão é a do detalhe (rótulo e valor), compacta e sem divisória.
 const LINHA_DO_CARTAO = 'border-0 py-0 text-[13px]'
 
-// Só o admin_geral edita: o que o Nova loja precisa (os grupos e o ativo) é lido só para ele.
+// Só o admin_geral edita: o que o Nova e o Editar loja precisam (cada grupo, se a chave vale para ele e os CNPJs) é lido só para ele.
 async function dadosDoCadastro(usuario: Parameters<typeof getGrupoAtivo>[0]) {
-  const [gruposAtivos, grupoAtivo] = await Promise.all([listarGruposAtivos(), getGrupoAtivo(usuario)])
-  return { grupoIdDefault: grupoAtivo.id, grupos: gruposAtivos.map(g => ({ id: g.id, nome: g.nome })) }
+  const [gruposAtivos, grupoAtivo, cnpjs] = await Promise.all([listarGruposAtivos(), getGrupoAtivo(usuario), cnpjsDosGrupos(usuario)])
+  const valem = await lojasOndeVale(gruposAtivos.map(g => g.id), g => liberadaParaGrupo(CHAVE_GRUPO_VARIOS_CNPJS, g))
+  return {
+    grupoIdDefault: grupoAtivo.id,
+    grupos: gruposAtivos.map(g => ({ id: g.id, nome: g.nome, variosCnpjs: valem.has(g.id), cnpjs: cnpjs.filter(c => c.grupoId === g.id) })),
+  }
 }
 
 export default async function LojasPage() {
@@ -31,12 +38,18 @@ export default async function LojasPage() {
   const [lista, cadastro] = await Promise.all([listarLojasComCnpj(usuario), isSuperAdmin ? dadosDoCadastro(usuario) : null])
   const comGrupo = isSuperAdmin || new Set(lista.map(l => l.grupoId)).size > 1
 
-  const acoes = (loja: Loja) => (
-    <div className="flex items-center gap-2">
-      <EditarLojaDialog loja={{ id: loja.id, nome: loja.nome, cidade: loja.cidade, endereco: loja.endereco, cep: loja.cep, fabricaEmail: loja.fabricaEmail, temFabricaSenha: loja.temFabricaSenha }} />
-      {loja.ativa && <DesativarLojaButton lojaId={loja.id} />}
-    </div>
-  )
+  const acoes = (loja: Loja) => {
+    const grupo = cadastro?.grupos.find(g => g.id === loja.grupoId)
+    return (
+      <div className="flex items-center gap-2">
+        <EditarLojaDialog
+          loja={{ id: loja.id, nome: loja.nome, cidade: loja.cidade, endereco: loja.endereco, cep: loja.cep, fabricaEmail: loja.fabricaEmail, temFabricaSenha: loja.temFabricaSenha, cnpjGrupoId: loja.cnpjGrupoId }}
+          cnpjs={grupo?.variosCnpjs && loja.tipo === 'loja' ? grupo.cnpjs : undefined}
+        />
+        {loja.ativa && <DesativarLojaButton lojaId={loja.id} />}
+      </div>
+    )
+  }
 
   return (
     <div className="space-y-6">
