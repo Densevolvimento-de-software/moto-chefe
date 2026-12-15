@@ -17,7 +17,9 @@ import { motoNaoArquivada } from '@/lib/queries/showroom'
 /** Link assinado de 10 min da miniatura da logo de cada CNPJ: a cópia dele ou, só com vínculo inequívoco, a por grupo. */
 async function linksDaLogo(grupos: GrupoDaTela[]) {
   const links = await linksDasLogos(grupos.flatMap(g => g.cnpjs), async caminhos => {
-    const { data } = await clienteSupabaseAdmin().storage.from('logos-danfe').createSignedUrls(caminhos, 600)
+    const { data, error } = await clienteSupabaseAdmin().storage.from('logos-danfe').createSignedUrls(caminhos, 600)
+    // Só o nome do erro: o caminho leva o id do CNPJ. A tela segue como está: sem miniatura.
+    if (error) console.error('[notas-fiscais] links das logos falharam:', error.name)
     return data ?? []
   })
   return Object.fromEntries(links)
