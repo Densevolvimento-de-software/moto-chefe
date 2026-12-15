@@ -350,9 +350,9 @@ for (const ligada of [true, false]) {
       const loja = await grupoDeUmCnpj(tx, contaId, `TE3 ${ligada} loja`)
       const motoId = await motoNaLoja(tx, loja.lojaId, comprou.cnpjId, { comFicha: true })
       const res = await tela.linhasPorCnpj(socio(contaId, comprou.lojaId, [loja.grupoId]), tx)
-      const conta = { total: 1, comFicha: 1 }
-      const naoConta = { total: 0, comFicha: 0 }
-      assert.deepEqual([fichasDe(res, comprou.cnpjId), fichasDe(res, loja.cnpjId)], ligada ? [conta, naoConta] : [naoConta, conta])
+      const contou = { total: 1, comFicha: 1 }
+      const naoContou = { total: 0, comFicha: 0 }
+      assert.deepEqual([fichasDe(res, comprou.cnpjId), fichasDe(res, loja.cnpjId)], ligada ? [contou, naoContou] : [naoContou, contou])
       const ondeContou = [comprou, loja].find(g => fichasDe(res, g.cnpjId).total === 1)
       assert.equal((await emissor.grupoEmissorDaVenda(motoId, loja.lojaId, tx))?.cnpjGrupoId, ondeContou?.cnpjId, 'a emissão sai pelo CNPJ em que a contagem pôs a moto')
     })
