@@ -10,6 +10,6 @@ export const versaoAssinadaDaAdesao = sql`(
 
 /**
  * A loja `l` (lojas) paga mensalidade: é loja, não CD, e está ativa (loja desativada não gera cobrança nova). Com a ficha
- * ligada a ela (`a.loja_id = l.id`), é o que faz uma loja cobrar (#704). Trecho único para o cron e o 1º acesso.
+ * ligada a ela (`a.loja_id = l.id`), é o que faz uma loja cobrar (#704). Trecho único das consultas da cobrança: cron, adesão e 1º acesso.
  */
 export const lojaQuePaga = sql`(l.tipo = 'loja' and l.ativa)`

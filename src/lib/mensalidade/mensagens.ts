@@ -10,7 +10,7 @@ export function emailCobranca(p: { tipo: TipoCobranca; responsavel: string | nul
   const assunto = adesao
     ? `Adesão ao MOVA: ${valor}`
     : `Mensalidade do MOVA: ${valor}, vence em ${dataPuraBr(p.vencimento)}`
-  // A adesão vence no 1º acesso e libera o sistema: o texto diz isso em vez do vencimento.
+  // A adesão vence no dia em que nasce e libera o sistema: o texto diz isso em vez do vencimento.
   const frase = (loja: string, grupo: string, v: string, venc: string) => adesao
     ? `A adesão ao MOVA da loja ${loja} (${grupo}), no valor de ${v}, libera o acesso ao sistema assim que o pagamento for confirmado.`
     : `A mensalidade do MOVA da loja ${loja} (${grupo}), no valor de ${v}, vence em ${venc}.`

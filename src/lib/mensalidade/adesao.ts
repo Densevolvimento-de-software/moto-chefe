@@ -30,7 +30,8 @@ export async function criarAdesaoDaLoja(exec: Executor, lojaId: string, agora: D
   const valor = adesaoACobrar({ versaoAssinada: d.versao_assinada, taxaFicha: d.taxa_ficha, isento: d.isento })
   if (valor === null) return null
 
-  // O alvo é o índice da loja, não o do grupo (que fica até a 0257): a adesão da 2ª loja que bate nele dá erro, não "nada criado".
+  // O alvo é o índice da loja, e o da unique por grupo (que fica até a 0257) não: se a adesão de outra loja do grupo já existe,
+  // esta dá erro em vez de "nada criado" calado.
   const [criada] = await exec.insert(mensalidades).values({
     grupoId: d.grupo_id, lojaId, tipo: 'adesao', competencia: null,
     valor: valor.toFixed(2), taxaImplantacao: valor.toFixed(2), vencimento: hojeBrt(agora),

@@ -29,12 +29,12 @@ export async function registrarSePrimeiroAcesso(
 
 /**
  * Grava a data do 1º acesso e, no regime novo, a cobrança da adesão de cada loja do grupo que tem ficha ligada (#803, #704),
- * na mesma transação. A falha de uma adesão não desfaz a data nem as outras: loja que a unique por grupo ainda barra (a 2ª
- * loja do grupo, até a 0257) nunca consegue a sua, e sem a data o grupo ficaria sem adesão e sem mensalidade, calado, porque
- * as duas partem dela. Com a data, a rede do cron (`recuperarAdesoes`, #804) acha a loja sem adesão, tenta de novo todo dia e
- * põe o erro no resultado. Falha fora da adesão (a gravação da data) sobe. Devolve o id da 1ª adesão criada, ou null, para o
- * link do Mercado Pago ser pedido fora daqui (a unique por grupo deixa uma só até a 0257: com mais, o layout cobra a 1ª e o
- * cron ou o "Pagar", as outras).
+ * na mesma transação. A falha de uma adesão (a unique por grupo, que fica até a 0257, barra a de uma loja quando outra loja do
+ * grupo já tem a sua) não desfaz a data nem as outras: sem a data o grupo ficaria sem adesão e sem mensalidade, calado,
+ * porque as duas partem dela. Com a data, a rede do cron (`recuperarAdesoes`, #804) acha a loja sem adesão, tenta de novo todo
+ * dia e põe o erro no resultado. Falha fora da adesão (a gravação da data) sobe. Devolve o id da 1ª adesão criada, ou null,
+ * para o link do Mercado Pago ser pedido fora daqui; as outras (só com 2+ fichas por grupo, depois da 0257) saem pelo cron
+ * ou pelo "Pagar".
  */
 export async function registrarPrimeiroAcesso(
   grupoId: string, agora: Date = new Date(), exec: Pick<typeof db, 'transaction'> = db,

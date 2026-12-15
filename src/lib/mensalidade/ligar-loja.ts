@@ -6,10 +6,10 @@ import { ehUuid } from '@/lib/uuid'
 import { criarAdesaoDaLoja } from './adesao'
 
 type Executor = Pick<typeof db, 'select' | 'update' | 'transaction'>
-export type ResultadoLigacao = { ok: true } | { ok: false; erro: string }
+type ResultadoLigacao = { ok: true } | { ok: false; erro: string }
 
 // Uma frase só para a loja que não existe, a de outro grupo e a de outra Conta: quem pergunta não descobre onde ela está.
-export const LOJA_NAO_ENCONTRADA = 'Loja não encontrada neste grupo'
+const LOJA_NAO_ENCONTRADA = 'Loja não encontrada neste grupo'
 
 /**
  * Liga a ficha à loja que ela cobra (#704): sem a ligação a loja não paga mensalidade. A loja tem de ser do grupo da ficha,
