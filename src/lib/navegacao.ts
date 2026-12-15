@@ -7,6 +7,7 @@ import { ROTA_CHAVE_MOTOCHEFE, ROTA_LOJAS_MOTOCHEFE } from '@/lib/motochefe-marc
 import { ROTA_METAS_INDIVIDUAIS, TITULO_METAS_E_COMISSAO } from '@/lib/metas-individuais-opcao'
 import { ROTA_DEFINIR_METAS_INDIVIDUAIS } from '@/lib/metas-individuais'
 import { CHAVE_PENDENCIAS_CHECKLIST, type ChaveLiberacao } from '@/lib/liberacao-gradual-lista'
+import { ehLojaCd } from '@/lib/loja-cd'
 import {
   ArrowLeftRight, BarChart3, Bike, Building2, CalendarDays, CalendarRange,
   ClipboardList, CreditCard, Database, FileBarChart, FileSpreadsheet, FileText, Receipt,
@@ -82,6 +83,8 @@ export type UsuarioNav = {
   modulosBloqueados?: string[] | null
   /** Persona do admin_rede num grupo liberado de outra Conta (#517). */
   grupoLiberado?: string | null
+  /** `lojas.tipo` da loja do cadastro. 'cd' restringe o menu de quem não é de ADMINS à lista ITENS_DO_CD (#631). */
+  lojaTipo?: string | null
 }
 
 // Telas da Conta inteira (dado pessoal, log): a persona do admin_rede (#517) não
@@ -223,6 +226,14 @@ export const ITENS: ItemNav[] = [
   { id: 'certificados',   href: '/admin/certificados', label: 'Certificados', icon: Shield, categoria: 'plataforma', papeis: SUPER, soAdminGeral: true },
 ]
 
+// Telas que quem tem o CD como loja e não é de ADMINS abre (#631, D3, ADR-0030): lista branca de ids de ITENS. A lista só tira,
+// nunca dá: cada tela continua dependendo do papel (o aux_adm no CD não ganha Compras, que é de ADMINS). Item novo em ITENS
+// fica fora do CD até entrar aqui.
+export const ITENS_DO_CD: readonly string[] = [
+  'dashboard', 'meus-documentos', 'showroom', 'entrada', 'transferencias', 'compras', 'montagens',
+  'usuarios', 'folha', 'calendario', 'acoes', 'lojas',
+]
+
 // Cópia deliberada de temPapel em @/lib/auth:68 — este arquivo não pode
 // importar @/lib/auth (carrega o db no topo do módulo). As duas funções
 // precisam mudar juntas se a regra de papel/papeisExtras mudar.
@@ -241,6 +252,9 @@ function visivel(item: ItemNav, usuario: UsuarioNav, regras: RegrasProprias): bo
   // Login da fábrica: só o painel dela, nem com liberação individual (rotas da API que
   // liberam por modulosExtras não passam pelo middleware).
   if (usuario.papel === PAPEL_FABRICA) return item.href === ROTA_PAINEL_FABRICA
+  // CD: o papel principal fora de ADMINS só passa com a tela na lista do CD, antes de tudo o mais para que nem a liberação
+  // individual, nem o papel extra, nem a regra do grupo abram tela fora dela. Decide pelo tipo da loja, sem ler a chave do grupo.
+  if (ehLojaCd(usuario.lojaTipo) && !ADMINS.some(p => p === usuario.papel) && !ITENS_DO_CD.includes(item.id)) return false
   if (usuario.grupoLiberado && FORA_DA_PERSONA.includes(item.id)) return false
   if (item.liberacao || item.opcaoDoGrupo) {
     if (regras[item.id] !== true) return false

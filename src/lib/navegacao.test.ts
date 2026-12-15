@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert'
-import { ITENS, acessaModulo, itensDoMenu, itensVisiveis, liberavelPara, podeAcessar, rotaAtivaDoMenu, type ItemNav, type Papel, type UsuarioNav } from './navegacao'
+import { ITENS, ITENS_DO_CD, acessaModulo, itensDoMenu, itensVisiveis, liberavelPara, podeAcessar, rotaAtivaDoMenu, type ItemNav, type Papel, type UsuarioNav } from './navegacao'
 import { CHAVE_DOS_TESTES } from '@/test/semear-liberacao'
 import { podeOperarNfSaida } from '@/app/(dashboard)/vendas/papeis-nf-saida'
 import { ROTA_PAINEL_FABRICA } from './painel-fabrica'
@@ -452,4 +452,85 @@ test('Pendências de checklist: o item governa pela chave de liberação e fica 
   assert.equal(item.liberacao, 'pendencias_checklist')
   assert.equal(item.regraPropria, true)
   assert.equal(item.href, '/pendencias-checklist')
+})
+
+// CD (#631, D3): quem tem o CD como loja no cadastro e não é de ADMINS só vê e só abre as telas do CD. A lista só tira: cada
+// tela continua dependendo do papel. As listas esperadas abaixo estão escritas à mão, de propósito.
+const noCd = (u: UsuarioNav): UsuarioNav => ({ ...u, lojaTipo: 'cd' })
+const PRESOS_A_LOJA = [AUX, VENDEDOR, MECANICO, MOTORISTA]
+
+test('no CD, aux_adm, vendedor, mecânico, motorista e cargo veem só as telas do CD que o papel dá (C15)', () => {
+  assert.deepEqual(ids(noCd(AUX)), ['calendario', 'dashboard', 'meus-documentos', 'montagens', 'showroom', 'transferencias'])
+  assert.deepEqual(ids(noCd(VENDEDOR)), ['calendario', 'dashboard', 'meus-documentos', 'showroom', 'transferencias'])
+  assert.deepEqual(ids(noCd(MECANICO)), ['calendario', 'dashboard', 'meus-documentos'])
+  assert.deepEqual(ids(noCd(MOTORISTA)), ['calendario', 'dashboard', 'meus-documentos'])
+  assert.deepEqual(ids(noCd({ papel: 'cargo' })), ['calendario', 'dashboard', 'meus-documentos'])
+})
+
+test('no CD, o menu, os hubs, a rota e acessaModulo recusam o que está fora da lista (C15)', () => {
+  for (const u of PRESOS_A_LOJA.map(noCd)) {
+    for (const href of ['/caixa', '/vendas']) assert.equal(podeAcessar(u, href, SEM_REGRA_PROPRIA), false, `${u.papel} ${href}`)
+    assert.equal(acessaModulo(u, 'caixa'), false, u.papel)
+    assert.equal(acessaModulo(u, 'vendas'), false, u.papel)
+  }
+  const aux = noCd(AUX)
+  assert.ok(acessaModulo(AUX, 'clientes') && !acessaModulo(aux, 'clientes'), 'o aux_adm de loja comum abre Clientes; no CD não')
+  assert.ok(acessaModulo(aux, 'montagens'), 'o que a lista dá segue pelo papel')
+  // Os hubs agrupam por categoria: só as do que sobra (Estoque, Gestão, Oficina), nenhuma de Comercial ou Financeiro.
+  assert.deepEqual(itensDoMenu(aux, SEM_REGRA_PROPRIA).map(i => i.categoria).filter(c => c !== null).sort(), ['estoque', 'estoque', 'gestao', 'oficina'])
+})
+
+test('no CD, liberação individual e papel extra não abrem tela fora da lista; dentro dela valem (C15)', () => {
+  const liberado = noCd({ papel: 'vendedor', modulosExtras: ['caixa', 'marketing', 'clientes'] })
+  assert.deepEqual(ids(liberado), ['calendario', 'dashboard', 'meus-documentos', 'showroom', 'transferencias'])
+  assert.equal(podeAcessar(liberado, '/caixa', SEM_REGRA_PROPRIA), false)
+  assert.equal(acessaModulo(liberado, 'marketing'), false)
+
+  // O papel extra dá Montagens (dentro da lista) e não dá Caixa, Vendas nem Clientes (fora dela).
+  const comPapelExtra = noCd({ papel: 'vendedor', papeisExtras: ['aux_adm'] })
+  assert.deepEqual(ids(comPapelExtra), ['calendario', 'dashboard', 'meus-documentos', 'montagens', 'showroom', 'transferencias'])
+
+  const comEntrada = noCd({ papel: 'aux_adm', modulosExtras: ['entrada'] })
+  assert.deepEqual(ids(comEntrada), ['calendario', 'dashboard', 'entrada', 'meus-documentos', 'montagens', 'showroom', 'transferencias'])
+  assert.ok(podeAcessar(comEntrada, '/entrada', SEM_REGRA_PROPRIA) && acessaModulo(comEntrada, 'entrada'), 'Entrada liberada abre')
+  assert.equal(acessaModulo(noCd(AUX), 'entrada'), false, 'sem a liberação, não')
+})
+
+test('no CD, o bloqueio individual continua ganhando, até da liberação de uma tela do CD (C15)', () => {
+  assert.ok(!ids(noCd({ papel: 'aux_adm', modulosBloqueados: ['showroom'] })).includes('showroom'))
+  const entradaLiberadaEBloqueada = noCd({ papel: 'aux_adm', modulosExtras: ['entrada'], modulosBloqueados: ['entrada'] })
+  assert.ok(!ids(entradaLiberadaEBloqueada).includes('entrada'))
+  assert.equal(podeAcessar(noCd({ papel: 'aux_adm', modulosBloqueados: ['transferencias'] }), '/transferencias', SEM_REGRA_PROPRIA), false)
+})
+
+test('admin_socio e admin_geral com o CD como loja veem e abrem o mesmo que sem ele (C16)', () => {
+  for (const u of [ADMIN_GERAL, SOCIO]) {
+    assert.deepEqual(ids(noCd(u)), ids(u), u.papel)
+    for (const href of ['/caixa', '/vendas', '/admin/dre', '/clientes']) assert.equal(podeAcessar(noCd(u), href, SEM_REGRA_PROPRIA), true, `${u.papel} ${href}`)
+  }
+})
+
+test('lojaTipo de loja comum, nulo ou ausente não muda o menu de nenhum papel (C19)', () => {
+  for (const u of [ADMIN_GERAL, SOCIO, AUX, VENDEDOR, MECANICO, MOTORISTA, { papel: 'cargo' }]) {
+    for (const lojaTipo of ['loja', null, undefined]) {
+      assert.deepEqual(ids({ ...u, lojaTipo }), ids(u), `${u.papel} com lojaTipo ${String(lojaTipo)}`)
+    }
+  }
+  assert.ok(podeAcessar({ ...AUX, lojaTipo: 'loja' }, '/caixa', SEM_REGRA_PROPRIA) && podeAcessar({ ...VENDEDOR, lojaTipo: null }, '/vendas', SEM_REGRA_PROPRIA))
+})
+
+test('no CD, Pendências de checklist e Metas individuais somem mesmo com a regra do grupo ligada', () => {
+  const ligadas = { 'pendencias-checklist': true, 'definir-metas-individuais': true }
+  // Fora do CD o mesmo usuário os vê; o papel extra de sócio é só para o aux_adm alcançar as Metas individuais, que são de ADMINS.
+  const comPapelDeSocio: UsuarioNav = { papel: 'aux_adm', papeisExtras: ['admin_socio'] }
+  assert.ok(ids(comPapelDeSocio, ligadas).includes('pendencias-checklist') && ids(comPapelDeSocio, ligadas).includes('definir-metas-individuais'))
+  assert.equal(ids(noCd(AUX), ligadas).includes('pendencias-checklist'), false)
+  assert.equal(ids(noCd(comPapelDeSocio), ligadas).includes('definir-metas-individuais'), false)
+  assert.equal(podeAcessar(noCd(AUX), '/pendencias-checklist', ligadas), false)
+})
+
+test('todo id da lista do CD existe em ITENS e não se repete', () => {
+  const existentes = new Set(ITENS.map(i => i.id))
+  for (const id of ITENS_DO_CD) assert.ok(existentes.has(id), `${id} não existe em ITENS`)
+  assert.equal(new Set(ITENS_DO_CD).size, ITENS_DO_CD.length)
 })
