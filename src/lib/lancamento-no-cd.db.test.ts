@@ -31,6 +31,7 @@ let garantias: typeof import('@/app/(dashboard)/garantias/actions')
 let veiculoGarantia: typeof import('@/app/(dashboard)/garantias/buscar-veiculo-action')
 let pecas: typeof import('@/app/(dashboard)/pecas/actions')
 let orcamentoPecas: typeof import('@/app/(dashboard)/pecas/orcamento-actions')
+let entrada: typeof import('@/app/(dashboard)/entrada/actions')
 let usuario: Record<string, unknown> = {}
 let grupoAtivoNoCookie: string | null = null
 const subidosAoStorage: string[] = []
@@ -61,6 +62,7 @@ before(async () => {
   veiculoGarantia = await import('@/app/(dashboard)/garantias/buscar-veiculo-action')
   pecas = await import('@/app/(dashboard)/pecas/actions')
   orcamentoPecas = await import('@/app/(dashboard)/pecas/orcamento-actions')
+  entrada = await import('@/app/(dashboard)/entrada/actions')
 })
 after(async () => {
   for (const m of mocks) m.restore()
@@ -79,10 +81,13 @@ async function novaConta(opcoes: { comCd?: boolean } = {}) {
   return c
 }
 
-function entrarComo(c: ContaComCd, p: Persona) {
-  usuario = sessaoDaPersona(c, p)
+function entrarComo(c: ContaComCd, p: Persona, extra: Record<string, unknown> = {}) {
+  usuario = { ...sessaoDaPersona(c, p), ...extra }
   grupoAtivoNoCookie = c.grupoId
 }
+
+// O aux_adm só abre a Entrada com o módulo liberado para ele (liberavelPara em navegacao.ts).
+const COM_ENTRADA = { modulosExtras: ['entrada'] }
 
 // Maiúscula e sem hífen: serve de texto livre e de chassi.
 const novaMarca = () => `CD631L${randomUUID().replaceAll('-', '').toUpperCase()}`
@@ -354,4 +359,80 @@ test('agendamento público: a página do CD dá notFound(), como a de id inexist
   const c = await novaConta()
   await assert.rejects(paginaDeAgendar(randomUUID()), NaoEncontrada)
   await assert.rejects(paginaDeAgendar(c.cdId!), NaoEncontrada)
+})
+
+// ── Peças no CD (D4): a entrada de peças (nota com peças e planilha) é recusada; a de motos segue ────────────────────────────
+
+const numeroDeNota = () => String(Math.floor(Math.random() * 1e12)).padStart(12, '0')
+const chaveDeNota = () => numeroDeNota().padEnd(44, '7')
+const motoDeEntrada = (c: ContaComCd, chassi: string) => ({ chassi, cor: 'CINZA', motor: '', modeloId: c.modeloId, precoCompra: '6400', notaFiscal: '4631' })
+const pecaNovaDeEntrada = (marca: string) => ({ codigo: 'P1', nomeXml: marca, quantidade: 2, custoUnitario: 10, nova: { nome: marca, valor: 50 } })
+const notaDeEntrada = (lojaId: string, motos: object[], pecas: object[], chaveAcesso = chaveDeNota()) =>
+  ({ lojaId, nota: { chaveAcesso, numero: '4631', fornecedorCnpj: '12345678000199' }, motos, pecas }) as Parameters<typeof entrada.registrarEntradaNota>[0]
+const planilhaDePecas = (lojaId: string, pecas: object[]) => ({ lojaId, fornecedorCnpj: null, linhas: pecas }) as Parameters<typeof entrada.registrarEntradaPlanilhaPecas>[0]
+
+const contar = async (q: ReturnType<typeof sql>) => Number((await execRows(q))[0].n)
+// O que uma entrada recusada não pode deixar: a moto, a peça nova, o saldo dela e o registro da nota.
+const gravadoDaEntrada = async (chassi: string, nomeDaPeca: string, chaveAcesso?: string) => ({
+  motos: await contar(sql`select count(*) as n from motos where chassi = ${chassi}`),
+  pecas: await contar(sql`select count(*) as n from pecas_catalogo where nome = ${nomeDaPeca}`),
+  saldos: await contar(sql`select count(*) as n from pecas_estoque_loja where peca_id in (select id from pecas_catalogo where nome = ${nomeDaPeca})`),
+  notas: chaveAcesso ? await contar(sql`select count(*) as n from notas_entrada where chave_acesso = ${chaveAcesso}`) : 0,
+})
+const NADA = { motos: 0, pecas: 0, saldos: 0, notas: 0 }
+
+for (const quem of ['aux_adm com o CD como loja', 'admin_socio']) {
+  test(`entrada: nota com peças no CD recusa com a frase do CD, para ${quem}, e nenhuma moto, peça, saldo ou registro da nota é gravado`, async () => {
+    const c = await novaConta()
+    entrarComo(c, PERSONAS[quem], COM_ENTRADA)
+    const marca = novaMarca()
+    const chave = chaveDeNota()
+    assert.deepEqual(await entrada.registrarEntradaNota(notaDeEntrada(c.cdId!, [motoDeEntrada(c, marca)], [pecaNovaDeEntrada(marca)], chave)),
+      { error: `Nada foi gravado. Corrija:\n${FRASE_CD_SO_MOTO}` })
+    assert.deepEqual(await gravadoDaEntrada(marca, marca, chave), NADA)
+  })
+
+  test(`entrada: planilha de peças no CD recusa com a frase do CD, para ${quem}, e nenhuma peça, saldo ou registro da planilha é gravado`, async () => {
+    const c = await novaConta()
+    entrarComo(c, PERSONAS[quem], COM_ENTRADA)
+    const marca = novaMarca()
+    assert.deepEqual(await entrada.registrarEntradaPlanilhaPecas(planilhaDePecas(c.cdId!, [pecaNovaDeEntrada(marca)])), { error: `Nada foi gravado. ${FRASE_CD_SO_MOTO}` })
+    assert.deepEqual(await gravadoDaEntrada(marca, marca), NADA)
+    assert.equal(await contar(sql`select count(*) as n from notas_entrada where conta_id = ${c.contaId}`), 0)
+  })
+}
+
+test('entrada: nota só com motos no CD entra (as peças em "não dar entrada" saem da lista), sem peça nem saldo', async () => {
+  const c = await novaConta()
+  entrarComo(c, PERSONAS['aux_adm com o CD como loja'], COM_ENTRADA)
+  const marca = novaMarca()
+  assert.match((await entrada.registrarEntradaNota(notaDeEntrada(c.cdId!, [motoDeEntrada(c, marca)], []))).success ?? '', /^Nota lançada: 1 moto\(s\) e 0 item\(ns\) de peça\./)
+  assert.deepEqual(await lojasGravadas('motos', 'chassi', marca), [c.cdId])
+})
+
+test('entrada: em grupo sem CD, a nota com peças e a planilha de peças gravam na loja como sempre', async () => {
+  const c = await novaConta({ comCd: false })
+  entrarComo(c, PERSONAS['admin_socio'], COM_ENTRADA)
+  const daNota = novaMarca()
+  const chave = chaveDeNota()
+  assert.match((await entrada.registrarEntradaNota(notaDeEntrada(c.lojaId, [motoDeEntrada(c, daNota)], [pecaNovaDeEntrada(daNota)], chave))).success ?? '', /^Nota lançada: 1 moto\(s\) e 1 item\(ns\) de peça\./)
+  assert.deepEqual(await gravadoDaEntrada(daNota, daNota, chave), { motos: 1, pecas: 1, saldos: 1, notas: 1 })
+  const daPlanilha = novaMarca()
+  assert.match((await entrada.registrarEntradaPlanilhaPecas(planilhaDePecas(c.lojaId, [pecaNovaDeEntrada(daPlanilha)]))).success ?? '', /^Planilha lançada: 1 item\(ns\) de peça\./)
+  assert.deepEqual(await gravadoDaEntrada(daPlanilha, daPlanilha), { motos: 0, pecas: 1, saldos: 1, notas: 0 })
+})
+
+// Isolamento: a frase do CD só chega a quem já provou que a loja é da sua Conta (podeAbrirRegistroDaLoja vem antes da conferência das linhas).
+test('entrada: Conta B com o CD da Conta A como destino recebe a resposta da loja inexistente, nunca a frase do CD, e nada é gravado', async () => {
+  const a = await novaConta()
+  const b = await novaConta()
+  entrarComo(b, PERSONAS['admin_socio'], COM_ENTRADA)
+  const marcaDeA = novaMarca()
+  const marcaInexistente = novaMarca()
+  const daNota = await entrada.registrarEntradaNota(notaDeEntrada(a.cdId!, [motoDeEntrada(b, marcaDeA)], [pecaNovaDeEntrada(marcaDeA)]))
+  assert.deepEqual(daNota, await entrada.registrarEntradaNota(notaDeEntrada(randomUUID(), [motoDeEntrada(b, marcaInexistente)], [pecaNovaDeEntrada(marcaInexistente)])))
+  const daPlanilha = await entrada.registrarEntradaPlanilhaPecas(planilhaDePecas(a.cdId!, [pecaNovaDeEntrada(marcaDeA)]))
+  assert.deepEqual(daPlanilha, await entrada.registrarEntradaPlanilhaPecas(planilhaDePecas(randomUUID(), [pecaNovaDeEntrada(marcaInexistente)])))
+  assert.ok(!JSON.stringify([daNota, daPlanilha]).includes(FRASE_CD_SO_MOTO), 'a frase do CD não pode aparecer')
+  assert.deepEqual(await gravadoDaEntrada(marcaDeA, marcaDeA), NADA)
 })
