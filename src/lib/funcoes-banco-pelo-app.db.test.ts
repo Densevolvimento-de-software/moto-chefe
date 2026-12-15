@@ -36,7 +36,7 @@ let transf: typeof import('@/app/(dashboard)/transferencias/actions')
 let garantiasActions: typeof import('@/app/(dashboard)/garantias/actions')
 let alterarStatusAction: typeof import('@/app/(dashboard)/estoque/[id]/actions')['alterarStatusAction']
 let correcaoStatusAdminAction: typeof import('@/app/(dashboard)/admin/acoes/actions')['correcaoStatusAdminAction']
-const s = { contaId: '', grupoId: '', lojaId: '', destinoId: '', cdId: '', modeloId: '', contaBId: '', grupoBId: '', mecanicoA: '', mecanicoB: '', grupoA2Id: '', mecanicoA2: '' }
+const s = { contaId: '', grupoId: '', lojaId: '', destinoId: '', cdId: '', modeloId: '', contaBId: '', grupoBId: '', lojaBId: '', mecanicoA: '', mecanicoB: '', grupoA2Id: '', mecanicoA2: '' }
 const quem = { socio: {}, aux: {}, admin: {}, socioB: {}, auxB: {} } as Record<'socio' | 'aux' | 'admin' | 'socioB' | 'auxB', Record<string, unknown>>
 
 const umaLinha = async (q: ReturnType<typeof sql>) => (await execRows(q))[0]
@@ -64,7 +64,7 @@ before(async () => {
   quem.aux = { ...comum, id: await semearUsuario(db, base, { papel: 'aux_adm', rotulo: 'aux' }), papel: 'aux_adm', lojaId: base.lojaId }
   quem.admin = { ...comum, id: await semearUsuario(db, base, { papel: 'admin_geral', rotulo: 'admin', semLoja: true }), papel: 'admin_geral', lojaId: null }
   const contaB = await semearContaBase(db, { prefixo: P, nome: 'B', cnpj: '00000000089112' })
-  Object.assign(s, { contaBId: contaB.contaId, grupoBId: contaB.grupoId })
+  Object.assign(s, { contaBId: contaB.contaId, grupoBId: contaB.grupoId, lojaBId: contaB.lojaId })
   const comumB = { gruposAcesso: [contaB.grupoId], contaId: contaB.contaId, grupoLiberado: null }
   quem.socioB = { ...comumB, id: await semearUsuario(db, contaB, { papel: 'admin_socio', rotulo: 'socio', semLoja: true, comGrupo: true }), papel: 'admin_socio', lojaId: null }
   quem.auxB = { ...comumB, id: await semearUsuario(db, contaB, { papel: 'aux_adm', rotulo: 'aux' }), papel: 'aux_adm', lojaId: contaB.lojaId }
@@ -268,17 +268,22 @@ describe('importar garantias da fábrica', () => {
     return garantiasActions.importarGarantiasFabricaAction()
   }
 
-  // Duas motos da mesma conta, cada uma no seu pedido: o falso do portal devolve o chassi do pedido.
-  const importarDuas = async (pedidos: { numero: string; motoId: string }[]) => {
-    const chassiDe = async (motoId: string) => (await umaLinha(sql`select chassi from motos where id = ${motoId}`)).chassi as string
+  // O aux_adm da loja dada importa os pedidos: o falso do portal devolve o chassi de cada um.
+  const importarComo = async (importador: { lojaId: string; usuario: Record<string, unknown> }, pedidos: { numero: string; chassi: string }[]) => {
     portal = {
       pedidos: pedidos.map(p => ({ numeroPedido: p.numero, dataAbertura: '2026-11-03', status: 'Pedido enviado' })),
       chassi: '',
-      chassiPorPedido: Object.fromEntries(await Promise.all(pedidos.map(async p => [p.numero, await chassiDe(p.motoId)]))),
+      chassiPorPedido: Object.fromEntries(pedidos.map(p => [p.numero, p.chassi])),
     }
-    await db.execute(sql`update lojas set fabrica_email = 'loja@teste.invalid', fabrica_senha = 'senha' where id = ${s.lojaId}`)
-    usuarioDaSessao = quem.aux
+    await db.execute(sql`update lojas set fabrica_email = 'loja@teste.invalid', fabrica_senha = 'senha' where id = ${importador.lojaId}`)
+    usuarioDaSessao = importador.usuario
     return garantiasActions.importarGarantiasFabricaAction()
+  }
+
+  // Duas motos da mesma conta, cada uma no seu pedido.
+  const importarDuas = async (pedidos: { numero: string; motoId: string }[]) => {
+    const chassiDe = async (motoId: string) => (await umaLinha(sql`select chassi from motos where id = ${motoId}`)).chassi as string
+    return importarComo({ lojaId: s.lojaId, usuario: quem.aux }, await Promise.all(pedidos.map(async p => ({ numero: p.numero, chassi: await chassiDe(p.motoId) }))))
   }
   const garantiasDaMoto = async (motoId: string) => (await execRows(sql`select loja_id from garantias where moto_id = ${motoId}`)).map(g => g.loja_id)
 
@@ -307,6 +312,20 @@ describe('importar garantias da fábrica', () => {
     const chassi = (await umaLinha(sql`select chassi from motos where id = ${motoId}`)).chassi
     const r = await importarDuas([{ numero: `${P}-6`, motoId }, { numero: `${P}-7`, motoId }])
     assert.deepEqual(r.porLoja.map(l => [l.importadas, l.semChassi, l.noCd]), [[0, 0, [chassi]]])
+  })
+
+  // Isolamento: "no CD" diria à Conta B que o chassi existe na Conta A; a resposta é a do chassi que não existe.
+  test('a Conta B com o chassi de moto do CD da Conta A no pedido recebe semChassi, igual a chassi inexistente: noCd vazio e nada gravado', async () => {
+    const motoDoCdDeA = await novaMoto('montada', s.cdId)
+    const chassiDeA = (await umaLinha(sql`select chassi from motos where id = ${motoDoCdDeA}`)).chassi as string
+    const daContaB = { lojaId: s.lojaBId, usuario: quem.auxB }
+    const doCdDeA = await importarComo(daContaB, [{ numero: `${P}-10`, chassi: chassiDeA }])
+    const inexistente = await importarComo(daContaB, [{ numero: `${P}-11`, chassi: `${P}INEXISTENTE` }])
+    assert.deepEqual(doCdDeA.porLoja.map(l => [l.importadas, l.semChassi, l.erro, l.noCd]), [[0, 1, undefined, []]])
+    assert.deepEqual(doCdDeA, inexistente)
+    assert.deepEqual(await garantiasDaMoto(motoDoCdDeA), [])
+    assert.equal((await umaLinha(sql`select status from motos where id = ${motoDoCdDeA}`)).status, 'montada')
+    assert.equal((await umaLinha(sql`select count(*)::int as n from garantias where numero_pedido_fabrica in (${`${P}-10`}, ${`${P}-11`})`)).n, 0)
   })
 
   test('falha numa moto da conta: o resultado com erro leva também os chassis do CD já vistos', async () => {
