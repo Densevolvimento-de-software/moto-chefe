@@ -1,4 +1,5 @@
 import { getUsuarioLogado } from '@/lib/auth'
+import { usuarioPodeAcessar } from '@/lib/navegacao-servidor'
 import { getGrupoAtivo, listarLojasDoGrupoAtivo } from '@/lib/grupo'
 import { db } from '@/lib/db'
 import { categoriasCaixaDoGrupo } from '@/lib/categorias-do-grupo'
@@ -8,7 +9,8 @@ import { NovoLancamentoForm } from './components/novo-lancamento-form'
 
 export default async function NovoLancamentoPage() {
   const usuario = await getUsuarioLogado()
-  if (!['admin_geral', 'admin_socio', 'aux_adm'].includes(usuario.papel)) redirect('/dashboard')
+  // O papel de lançar é o da action; a regra do menu tira, além, quem está no CD e quem tem o Caixa bloqueado por pessoa (#631).
+  if (!['admin_geral', 'admin_socio', 'aux_adm'].includes(usuario.papel) || !usuarioPodeAcessar(usuario, '/caixa')) redirect('/dashboard')
 
   const grupo = await getGrupoAtivo(usuario)
   const [lojasOpts, doGrupo] = await Promise.all([
