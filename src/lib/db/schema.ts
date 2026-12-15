@@ -11,6 +11,7 @@ import type { PapelBase } from '@/lib/gestao-usuarios'
 import type { PadraoSimulador } from '@/lib/simulador-padrao'
 import type { SituacaoInutilizacao } from '@/lib/notagateway/inutilizacao'
 import type { TipoCobranca } from '@/lib/mensalidade/regras'
+import type { ModelStockBalance } from '@/lib/api-leitura-estoque-mensal'
 
 
 // ─── Enums ───────────────────────────────────────────────────────────────────
@@ -650,6 +651,7 @@ export const motos = pgTable('motos', {
   chassi: text('chassi').notNull().unique(),
   modeloId: uuid('modelo_id').notNull().references(() => modelos.id),
   lojaId: uuid('loja_id').notNull().references(() => lojas.id),
+  revisaoLoja: integer('revisao_loja').notNull().default(0),
   // Grupo que comprou a moto (NF de entrada). Trigger do banco preenche pelo grupo da
   // loja no insert (migração 0168); a NF de saída sai por ele com a chave da Conta (#552).
   // O `.default` só torna o campo opcional no insert do Drizzle: quem preenche é o trigger.
@@ -857,6 +859,7 @@ export const transferencias = pgTable('transferencias', {
 export const historicoEstoque = pgTable('historico_estoque', {
   id: uuid('id').primaryKey().defaultRandom(),
   motoId: uuid('moto_id').notNull().references(() => motos.id),
+  revisaoLoja: integer('revisao_loja'),
   lojaOrigemId: uuid('loja_origem_id').references(() => lojas.id),
   lojaDestinoId: uuid('loja_destino_id').references(() => lojas.id),
   usuarioId: uuid('usuario_id').notNull().references(() => usuarios.id),
@@ -868,6 +871,20 @@ export const historicoEstoque = pgTable('historico_estoque', {
   data: timestamp('data', { withTimezone: true }).notNull().defaultNow(),
   observacao: text('observacao'),
 })
+
+// Uma linha atesta que o fechamento inteiro foi comprovado. Uma lista vazia comprova saldo zero.
+export const monthlyStockClosures = pgTable('fechamentos_estoque_mensal', {
+  storeId:     uuid('loja_id').notNull().references(() => lojas.id),
+  groupId:     uuid('grupo_id').notNull().references(() => grupos.id),
+  month:       date('competencia').notNull(),
+  cutoffAt:    timestamp('corte_em', { withTimezone: true }).notNull(),
+  models:      jsonb('modelos').$type<ModelStockBalance[]>().notNull(),
+}, t => [
+  primaryKey({ name: 'fechamentos_estoque_mensal_pkey', columns: [t.storeId, t.groupId, t.month] }),
+  check('fechamentos_estoque_competencia_check', sql`extract(day from ${t.month}) = 1`),
+  check('fechamentos_estoque_corte_check', sql`${t.cutoffAt} = ((${t.month} + interval '1 month') at time zone 'America/Sao_Paulo')`),
+  check('fechamentos_estoque_modelos_check', sql`jsonb_typeof(${t.models}) = 'array'`),
+])
 
 // ─── ordens_servico ──────────────────────────────────────────────────────────
 export const ordensServico = pgTable('ordens_servico', {
@@ -2264,6 +2281,13 @@ export const adesoesMova = pgTable('adesoes_mova', {
   // Grupo que esta adesão gerou: a mensalidade dele sai daqui (#207). Um grupo,
   // uma adesão (índice único parcial na 0127).
   grupoId: uuid('grupo_id').references(() => grupos.id),
+  // Loja que esta ficha cobra (#704, 0256): uma ficha por loja. A 0256 e o gatilho (quando a ficha troca de grupo) a
+  // preenchem com a loja pagante única do grupo; fora disso fica nula, até o código gravar a loja (PR2 do #704) ou a
+  // 0257 reaplicar o preenchimento. O gatilho confere que a loja é do grupo e não é CD.
+  lojaId: uuid('loja_id').references(() => lojas.id),
+  // Quando a ficha foi ligada à loja: de onde vai contar a 1ª cobrança de uma loja que entra depois do 1º acesso do
+  // grupo (PR2 do #704). Ainda nada a grava, e o gatilho a zera quando a ficha troca de grupo.
+  lojaLigadaEm: timestamp('loja_ligada_em', { withTimezone: true }),
   // Endereço da sede em campos (#292); endereco_sede é a linha montada deles.
   sedeCep: text('sede_cep'),
   sedeLogradouro: text('sede_logradouro'),
@@ -2274,7 +2298,9 @@ export const adesoesMova = pgTable('adesoes_mova', {
   sedeUf: text('sede_uf'),
   certificadoAplicadoEm: timestamp('certificado_aplicado_em', { withTimezone: true }),
   portalAplicadoEm: timestamp('portal_aplicado_em', { withTimezone: true }),
-})
+}, t => [
+  uniqueIndex('adesoes_mova_loja_id_unico').on(t.lojaId).where(sql`loja_id is not null`),
+])
 
 // ─── contratos_adesao ────────────────────────────────────────────────────────
 // Contrato de adesão ao MOVA assinado pelo lojista (#165, migração 0121). Mesma
@@ -2342,6 +2368,9 @@ export const mensalidadeConfig = pgTable('mensalidade_config', {
 export const mensalidades = pgTable('mensalidades', {
   id:              uuid('id').primaryKey().defaultRandom(),
   grupoId:         uuid('grupo_id').notNull().references(() => grupos.id),
+  // Loja que paga a cobrança (#704, 0256). NOT NULL no banco: o gatilho da 0256 preenche a loja única do grupo enquanto
+  // o código não grava a loja. O `.default` só torna o campo opcional no insert do Drizzle (sai com a 0257).
+  lojaId:          uuid('loja_id').notNull().default(sql`null`).references(() => lojas.id),
   // Adesão (#802) reusa a tabela: competência nula só nela, uma por grupo (migração 0179).
   tipo:            text('tipo').$type<TipoCobranca>().notNull().default('mensalidade'),
   competencia:     text('competencia'),
@@ -2360,6 +2389,8 @@ export const mensalidades = pgTable('mensalidades', {
 }, t => [
   unique('mensalidades_grupo_competencia').on(t.grupoId, t.competencia),
   uniqueIndex('mensalidades_uma_adesao_por_grupo').on(t.grupoId).where(sql`tipo = 'adesao'`),
+  unique('mensalidades_loja_competencia').on(t.lojaId, t.competencia),
+  uniqueIndex('mensalidades_uma_adesao_por_loja').on(t.lojaId).where(sql`tipo = 'adesao'`),
 ])
 
 // Log cru das notificações do Mercado Pago: idempotência e diagnóstico.

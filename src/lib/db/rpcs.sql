@@ -125,19 +125,19 @@ SECURITY DEFINER
 AS $$
 DECLARE
   v_moto_id uuid;
-  v_loja_origem_id uuid;
+  v_loja_atual_id uuid;
   v_loja_destino_id uuid;
   v_status_transferencia transferencia_status;
 BEGIN
-  SELECT moto_id, loja_origem_id, loja_destino_id, status
-  INTO v_moto_id, v_loja_origem_id, v_loja_destino_id, v_status_transferencia
+  SELECT moto_id, loja_destino_id, status
+  INTO v_moto_id, v_loja_destino_id, v_status_transferencia
   FROM transferencias WHERE id = p_transferencia_id FOR UPDATE;
 
   IF v_status_transferencia != 'pendente' THEN
     RAISE EXCEPTION 'Transferência não está pendente (status: %)', v_status_transferencia;
   END IF;
 
-  PERFORM id FROM motos WHERE id = v_moto_id FOR UPDATE;
+  SELECT loja_id INTO v_loja_atual_id FROM motos WHERE id = v_moto_id FOR UPDATE;
 
   UPDATE motos SET loja_id = v_loja_destino_id WHERE id = v_moto_id;
 
@@ -145,10 +145,11 @@ BEGIN
   SET status = 'aceita', respondido_por = p_respondido_por, data_resposta = now()
   WHERE id = p_transferencia_id;
 
+  -- Um pedido antigo pode ser aceito depois de a moto já ter mudado de loja.
   INSERT INTO historico_estoque (moto_id, loja_origem_id, loja_destino_id, usuario_id, tipo, referencia_tipo, referencia_id)
   VALUES
-    (v_moto_id, v_loja_origem_id, v_loja_destino_id, p_respondido_por, 'transferencia_enviada', 'transferencia', p_transferencia_id),
-    (v_moto_id, v_loja_origem_id, v_loja_destino_id, p_respondido_por, 'transferencia_recebida', 'transferencia', p_transferencia_id);
+    (v_moto_id, v_loja_atual_id, v_loja_destino_id, p_respondido_por, 'transferencia_enviada', 'transferencia', p_transferencia_id),
+    (v_moto_id, v_loja_atual_id, v_loja_destino_id, p_respondido_por, 'transferencia_recebida', 'transferencia', p_transferencia_id);
 END;
 $$;
 

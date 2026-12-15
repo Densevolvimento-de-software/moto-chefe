@@ -5,7 +5,8 @@
 // adesão, sem taxa; sem cobrança de adesão (taxa zero), 30 dias após o 1º acesso.
 // Recuperação da adesão (#804): cria a que faltou depois do 1º acesso, gera o link
 // da que ficou sem (inclusive em grupo sem valor mensal) e manda o e-mail uma vez; isento, regime
-// antigo e sem 1º acesso ficam de fora; um grupo com problema não para os outros.
+// antigo e sem 1º acesso ficam de fora; um grupo com problema não para os outros (por exemplo, o de duas lojas
+// pagantes, cuja adesão o 1º acesso não consegue criar: #704, 0256).
 // Todos os testes que rodam o cron (global) ficam neste arquivo, para dois crons não rodarem ao mesmo
 // tempo. Isso não isola dos outros arquivos: o cron daqui pega qualquer grupo com 1º acesso e adesão
 // pendente. Os outros arquivos montam a adesão sem o 1º acesso (adesao-link, admin) ou, quando
@@ -14,7 +15,7 @@
 import { after, before, beforeEach, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
-import { semearAdesao, semearContaBase, type Base } from '@/test/semear-conta'
+import { nomeDeTeste, semearAdesao, semearContaBase, semearLoja, type Base } from '@/test/semear-conta'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -201,6 +202,16 @@ test('Mercado Pago falha só para um grupo: o erro fica nele e o outro ganha o l
   assert.match(resultadoDo(r, quebrado).map(x => x.erro ?? '').join(';'), /503/)
   assert.deepEqual((await adesoesDo(bom.grupoId)).map(a => a.tem_link), [true])
   assert.equal(emails.filter(e => e.para === bom.email).length, 1)
+})
+
+test('1º acesso gravado sem adesão em grupo de duas lojas pagantes: a adesão não nasce, o erro aparece no resultado dele e o outro grupo ganha a sua', async () => {
+  const duas = await grupoSemAdesao('DuasLojas')
+  await semearLoja(db, duas.grupoId, nomeDeTeste(P, 'DuasLojas', 'Segunda'))
+  const bom = await grupoSemAdesao('UmaLojaBoa')
+  const r = await gerarCobrancas(CRON_804)
+  assert.deepEqual(await adesoesDo(duas.grupoId), [])
+  assert.equal(resultadoDo(r, duas).filter(x => x.erro).length, 1)
+  assert.deepEqual((await adesoesDo(bom.grupoId)).map(a => a.tem_link), [true])
 })
 
 test('Conta A x Conta B, as duas sem adesão: cada grupo ganha a sua, com o link dela, e cada ficha recebe um e-mail', async () => {
