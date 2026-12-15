@@ -720,7 +720,7 @@ test('editar o grupo atualiza a lista de grupos e a de lojas', async () => {
   assert.ok(['/admin/grupos', '/admin/lojas'].every(rota => revalidados.includes(rota)), `revalidou: ${revalidados.join(', ')}`)
 })
 
-test('a recusa no 2º CNPJ do pedido desfaz o grupo, o 1º CNPJ e a credencial do Mercado Pago', async () => {
+test('a recusa no 2º CNPJ do pedido desfaz o grupo e o 1º CNPJ, e a credencial do Mercado Pago não é gravada',async () => {
   const g = await contaComDoisCnpjs('Desfaz')
   comoAdmin(g)
   const antes = await fotoDoGrupo(g.grupoId)
