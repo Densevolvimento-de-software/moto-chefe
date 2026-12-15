@@ -7,6 +7,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
 import { idDoInsert } from '@/test/semear-conta'
+import { semearDespesa, semearSaidaDoExtrato } from '@/test/semear-despesas'
 import { PERSONAS, semearContaComCd, sessaoDaPersona, type ContaComCd, type Persona } from '@/test/semear-loja-cd'
 import { FRASE_CD_SO_MOTO } from '@/lib/loja-cd'
 import type { ResultadoAction } from '@/lib/resultado-action'
@@ -23,6 +24,7 @@ let caixa: typeof import('@/app/(dashboard)/caixa/actions')
 let ordens: typeof import('@/app/(dashboard)/ordens-servico/actions')
 let agenda: typeof import('@/app/(dashboard)/agenda/actions')
 let cupons: typeof import('@/app/(dashboard)/cupons/actions')
+let despesas: typeof import('@/app/(dashboard)/despesas/actions')
 let usuario: Record<string, unknown> = {}
 let grupoAtivoNoCookie: string | null = null
 const subidosAoStorage: string[] = []
@@ -46,6 +48,7 @@ before(async () => {
   ordens = await import('@/app/(dashboard)/ordens-servico/actions')
   agenda = await import('@/app/(dashboard)/agenda/actions')
   cupons = await import('@/app/(dashboard)/cupons/actions')
+  despesas = await import('@/app/(dashboard)/despesas/actions')
 })
 after(async () => {
   for (const m of mocks) m.restore()
@@ -53,11 +56,14 @@ after(async () => {
 })
 
 const CATEGORIA = 'CD631L Categoria'
+const CATEGORIA_DESPESA = 'CD631L Despesa'
+const OUTRA_CATEGORIA_DESPESA = 'CD631L Despesa 2'
 
-// Conta nova por teste, com a categoria de caixa que o lançamento precisa.
+// Conta nova por teste, com as categorias de caixa e de despesa que o lançamento precisa.
 async function novaConta(opcoes: { comCd?: boolean } = {}) {
   const c = await semearContaComCd(db, { prefixo: 'CD631L', ...opcoes })
   await admin.criarCategoriaCaixa(db, c.grupoId, { nome: CATEGORIA, tipo: 'ambos' })
+  for (const nome of [CATEGORIA_DESPESA, OUTRA_CATEGORIA_DESPESA]) await admin.criarCategoriaDespesa(db, c.grupoId, { nome, contaComoDespesa: true })
   return c
 }
 
@@ -73,37 +79,52 @@ const novaMarca = () => `CD631L${randomUUID().replaceAll('-', '').toUpperCase()}
 const lojasGravadas = async (tabela: string, coluna: string, marca: string): Promise<(string | null)[]> =>
   (await execRows(sql`select loja_id from ${sql.raw(tabela)} where ${sql.raw(coluna)} = ${marca}`)).map(r => r.loja_id)
 
+// A despesa muda de categoria quando a edição vale; a categoria separa a linha editada da que já existia.
+const lojasDeDespesas = async (marca: string, categoria?: string): Promise<(string | null)[]> =>
+  (await execRows(sql`select loja_id from despesas where descricao = ${marca} ${categoria ? sql`and categoria = ${categoria}` : sql``}`)).map(r => r.loja_id)
+
+const linhaDe = async (tabela: string, id: string) => (await execRows(sql`select * from ${sql.raw(tabela)} where id = ${id}`))[0]
+
+const despesaDe = (lojaId: string, marca: string, categoria = CATEGORIA_DESPESA) =>
+  ({ lojaId, categoria, descricao: marca, valor: '10.00', data: '2026-12-01', formaPagamento: 'Pix', banco: 'Banco' })
+
 // A resposta como a tela a recebe: a recusa devolvida, a mensagem do erro lançado ou, se gravou, só `ok` (o id gerado muda a cada chamada).
 const resposta = (p: Promise<ResultadoAction<unknown>>) =>
   p.then(r => (r.ok ? { ok: true } : r), (e: unknown) => ({ lancou: (e as Error).message }))
 
 type Lancamento = {
   rotulo: string
-  /** Chave de `PERSONAS` de quem tem o CD como loja no cadastro e faz este lançamento; ausente quando só a administração o faz. */
-  comOCd?: string
-  /** O que a chamada recebe no lugar da loja: a própria loja (padrão) ou um registro dela (moto, agendamento) semeado para a chamada. */
-  alvo?: (c: ContaComCd, lojaId: string, marca: string) => Promise<string>
-  chamar: (alvo: string, marca: string, c: ContaComCd) => Promise<ResultadoAction<unknown>>
+  /** Chaves de `PERSONAS` de quem tem o CD como loja no cadastro e faz este lançamento; ausente quando só a administração o faz. */
+  comOCd?: string[]
+  /**
+   * Registro que já existe antes da chamada e que ela altera (o agendamento que vira OS, a despesa que muda de loja). Nasce na
+   * `lojaAlvo` ou numa loja da Conta dela, e devolve o id.
+   */
+  semear?: (c: ContaComCd, lojaAlvo: string, marca: string) => Promise<string>
+  /** `lojaAlvo` é a loja que o pedido manda gravar; `registroId`, o que `semear` devolveu (vazio sem ele). */
+  chamar: (lojaAlvo: string, marca: string, c: ContaComCd, registroId: string) => Promise<ResultadoAction<unknown>>
   /** As lojas das linhas deste lançamento gravadas com a marca. */
   gravados: (marca: string) => Promise<(string | null)[]>
+  /** O registro semeado como está agora: a recusa não pode mudá-lo. */
+  retrato?: (registroId: string) => Promise<unknown>
 }
 
 const LANCAMENTOS: Lancamento[] = [
   {
     rotulo: 'caixa',
-    comOCd: 'aux_adm com o CD como loja',
+    comOCd: ['aux_adm com o CD como loja'],
     chamar: (lojaId, marca) => caixa.criarLancamentoAction({ lojaId, tipo: 'entrada', categoria: CATEGORIA, descricao: marca, valor: '10.00', data: '2026-12-01' }),
     gravados: marca => lojasGravadas('lancamentos_caixa', 'descricao', marca),
   },
   {
     rotulo: 'OS',
-    comOCd: 'aux_adm com o CD como loja',
+    comOCd: ['aux_adm com o CD como loja'],
     chamar: (lojaId, marca) => ordens.abrirOSAction({ lojaId, descricao: marca }),
     gravados: marca => lojasGravadas('ordens_servico', 'descricao', marca),
   },
   {
     rotulo: 'agendamento',
-    comOCd: 'aux_adm com o CD como loja',
+    comOCd: ['aux_adm com o CD como loja'],
     chamar: (lojaId, marca) => agenda.criarAgendamentoAction({
       lojaId, clienteNome: marca, clienteFone: '35999990631', tipoServico: 'Revisão geral', dataHoraInicio: '2026-12-20T13:00:00Z',
     }),
@@ -111,22 +132,55 @@ const LANCAMENTOS: Lancamento[] = [
   },
   {
     rotulo: 'agendamento virando OS',
-    comOCd: 'aux_adm com o CD como loja',
+    comOCd: ['aux_adm com o CD como loja'],
     // Nenhuma tela cria agendamento no CD, mas um antigo (ou gravado por script) pode estar nele.
-    alvo: (_c, lojaId) => idDoInsert(db, sql`insert into agendamentos (loja_id, cliente_nome, cliente_fone, tipo_servico, data_hora_inicio)
-      values (${lojaId}, 'Cliente CD631L', '35999990631', 'Revisão geral', '2026-12-20T13:00:00Z') returning id`),
-    chamar: (agendamentoId, marca) => agenda.agendamentoVirarOSAction(agendamentoId, { descricao: marca }),
+    semear: (_c, lojaAlvo) => idDoInsert(db, sql`insert into agendamentos (loja_id, cliente_nome, cliente_fone, tipo_servico, data_hora_inicio)
+      values (${lojaAlvo}, 'Cliente CD631L', '35999990631', 'Revisão geral', '2026-12-20T13:00:00Z') returning id`),
+    chamar: (_lojaAlvo, marca, _c, agendamentoId) => agenda.agendamentoVirarOSAction(agendamentoId, { descricao: marca }),
     gravados: marca => lojasGravadas('ordens_servico', 'descricao', marca),
+    retrato: id => linhaDe('agendamentos', id),
   },
   {
     rotulo: 'cupom',
-    comOCd: 'aux_adm com o CD como loja',
+    comOCd: ['aux_adm com o CD como loja'],
     chamar: (lojaId, marca) => cupons.emitirCupomAction({ lojaId, clienteNome: marca, validoAte: '2099-12-31' }),
     gravados: marca => lojasGravadas('cupons_revisao', 'cliente_nome', marca),
   },
+  {
+    rotulo: 'despesa',
+    chamar: (lojaId, marca) => despesas.criarDespesaAction(despesaDe(lojaId, marca)),
+    gravados: marca => lojasDeDespesas(marca),
+  },
+  {
+    rotulo: 'despesa editada para o CD',
+    semear: (c, _lojaAlvo, marca) => semearDespesa(db, { grupoId: c.grupoId, usuarioId: c.usuarioIds['socio'], lojaId: c.lojaId, categoria: CATEGORIA_DESPESA, descricao: marca }),
+    chamar: (lojaId, marca, _c, id) => despesas.editarDespesaAction(id, despesaDe(lojaId, marca, OUTRA_CATEGORIA_DESPESA)),
+    gravados: marca => lojasDeDespesas(marca, OUTRA_CATEGORIA_DESPESA),
+    retrato: id => linhaDe('despesas', id),
+  },
+  {
+    rotulo: 'despesa lançada do extrato',
+    semear: (c, _lojaAlvo, marca) => semearSaidaDoExtrato(db, { grupoId: c.grupoId, descricao: marca }),
+    chamar: (lojaId, _marca, _c, saidaId) => despesas.lancarDespesaOpenFinanceAction(saidaId, CATEGORIA_DESPESA, lojaId),
+    gravados: marca => lojasDeDespesas(marca),
+    retrato: id => linhaDe('despesas_open_finance', id),
+  },
+  {
+    rotulo: 'categorização do extrato editada para o CD',
+    semear: async (c, _lojaAlvo, marca) => {
+      const despesaId = await semearDespesa(db, { grupoId: c.grupoId, usuarioId: c.usuarioIds['socio'], lojaId: c.lojaId, categoria: CATEGORIA_DESPESA, descricao: marca })
+      return semearSaidaDoExtrato(db, { grupoId: c.grupoId, categoria: CATEGORIA_DESPESA, lojaId: c.lojaId, despesaId, lancadoPorId: c.usuarioIds['socio'], descricao: marca })
+    },
+    chamar: (lojaId, _marca, _c, saidaId) => despesas.editarCategorizacaoOpenFinanceAction(saidaId, OUTRA_CATEGORIA_DESPESA, lojaId),
+    gravados: marca => lojasDeDespesas(marca, OUTRA_CATEGORIA_DESPESA),
+    // A saída e a despesa dela: as duas guardam a loja e a categoria.
+    retrato: async saidaId => (await execRows(sql`select o.categoria, o.loja_id, o.despesa_id, d.categoria as despesa_categoria, d.loja_id as despesa_loja
+      from despesas_open_finance o join despesas d on d.id = o.despesa_id where o.id = ${saidaId}`))[0],
+  },
 ]
 
-const alvoDe = (l: Lancamento, c: ContaComCd, lojaId: string, marca: string) => (l.alvo ? l.alvo(c, lojaId, marca) : Promise.resolve(lojaId))
+const semearOuNada = (l: Lancamento, c: ContaComCd, lojaAlvo: string, marca: string) => (l.semear ? l.semear(c, lojaAlvo, marca) : Promise.resolve(''))
+const retratoOuNada = (l: Lancamento, registroId: string) => (l.retrato ? l.retrato(registroId) : Promise.resolve(undefined))
 
 for (const l of LANCAMENTOS) {
   // Guarda: a regra decide pelo tipo da loja, então sem CD no grupo nada muda.
@@ -134,18 +188,21 @@ for (const l of LANCAMENTOS) {
     const c = await novaConta({ comCd: false })
     entrarComo(c, PERSONAS['admin_socio'])
     const marca = novaMarca()
-    const r = await l.chamar(await alvoDe(l, c, c.lojaId, marca), marca, c)
+    const r = await l.chamar(c.lojaId, marca, c, await semearOuNada(l, c, c.lojaId, marca))
     assert.equal(r.ok, true, r.ok ? '' : r.erro)
     assert.deepEqual(await l.gravados(marca), [c.lojaId])
   })
 
-  if (l.comOCd) {
-    test(`${l.rotulo}: quem tem o CD como loja recebe a frase do CD e nada é gravado`, async () => {
+  for (const persona of l.comOCd ?? []) {
+    test(`${l.rotulo}: ${persona} recebe a frase do CD e nada é gravado`, async () => {
       const c = await novaConta()
-      entrarComo(c, PERSONAS[l.comOCd!])
+      entrarComo(c, PERSONAS[persona])
       const marca = novaMarca()
-      assert.deepEqual(await l.chamar(await alvoDe(l, c, c.cdId!, marca), marca, c), { ok: false, erro: FRASE_CD_SO_MOTO })
+      const registroId = await semearOuNada(l, c, c.cdId!, marca)
+      const antes = await retratoOuNada(l, registroId)
+      assert.deepEqual(await l.chamar(c.cdId!, marca, c, registroId), { ok: false, erro: FRASE_CD_SO_MOTO })
       assert.deepEqual(await l.gravados(marca), [])
+      assert.deepEqual(await retratoOuNada(l, registroId), antes)
     })
   }
 
@@ -154,28 +211,34 @@ for (const l of LANCAMENTOS) {
       const c = await novaConta()
       entrarComo(c, PERSONAS[quem])
       const marca = novaMarca()
-      assert.deepEqual(await l.chamar(await alvoDe(l, c, c.cdId!, marca), marca, c), { ok: false, erro: FRASE_CD_SO_MOTO })
+      const registroId = await semearOuNada(l, c, c.cdId!, marca)
+      const antes = await retratoOuNada(l, registroId)
+      assert.deepEqual(await l.chamar(c.cdId!, marca, c, registroId), { ok: false, erro: FRASE_CD_SO_MOTO })
       assert.deepEqual(await l.gravados(marca), [])
+      assert.deepEqual(await retratoOuNada(l, registroId), antes)
     })
   }
 
   // Isolamento (CLAUDE.md): a frase do CD só chega a quem já provou que a loja é da sua Conta. Quem forja o CD (ou o registro dele) da
   // Conta A recebe a mesma resposta do id inexistente; a frase revelaria que o id existe. Quem só opera a própria loja (aux_adm) tem a
   // loja do pedido ignorada em algumas actions: o que grava, grava na loja dele, igual ao que grava com o id inexistente.
-  for (const quem of ['admin_socio', ...(l.comOCd ? ['aux_adm'] : [])]) {
+  for (const quem of ['admin_socio', ...(l.comOCd?.length ? ['aux_adm'] : [])]) {
     test(`${l.rotulo}: ${quem} da Conta B com o CD da Conta A forjado recebe a resposta do id inexistente, nunca a frase do CD, e nada é gravado na Conta A`, async () => {
       const a = await novaConta()
       const b = await novaConta()
       entrarComo(b, PERSONAS[quem])
       const marcaDeA = novaMarca()
       const marcaInexistente = novaMarca()
-      const doCdDeA = await resposta(l.chamar(await alvoDe(l, a, a.cdId!, marcaDeA), marcaDeA, b))
-      const inexistente = await resposta(l.chamar(randomUUID(), marcaInexistente, b))
+      const registroDeA = await semearOuNada(l, a, a.cdId!, marcaDeA)
+      const antes = await retratoOuNada(l, registroDeA)
+      const doCdDeA = await resposta(l.chamar(a.cdId!, marcaDeA, b, registroDeA))
+      const inexistente = await resposta(l.chamar(randomUUID(), marcaInexistente, b, l.semear ? randomUUID() : ''))
       assert.deepEqual(doCdDeA, inexistente)
       assert.ok(!JSON.stringify(doCdDeA).includes(FRASE_CD_SO_MOTO), 'a frase do CD não pode aparecer')
       const gravadosComOCdDeA = await l.gravados(marcaDeA)
       assert.deepEqual(gravadosComOCdDeA, await l.gravados(marcaInexistente))
       assert.deepEqual(gravadosComOCdDeA.filter(loja => loja === a.cdId || loja === a.lojaId), [])
+      assert.deepEqual(await retratoOuNada(l, registroDeA), antes)
     })
   }
 }
