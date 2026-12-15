@@ -27,7 +27,6 @@ export async function ligarFichaALoja(
   if (!ficha) return naoAchou('Adesão não encontrada')
   if (!ficha.grupoId) return naoAchou('Vincule a adesão a um grupo antes')
   if (ficha.lojaId === p.lojaId) return { ok: true }
-  if (ficha.lojaId) return naoAchou('Esta adesão já está ligada a outra loja')
 
   // Do grupo da ficha, na consulta: a loja de outro grupo ou de outra Conta e o id que não existe dão a mesma resposta.
   const [loja] = ehUuid(p.lojaId)
@@ -37,7 +36,8 @@ export async function ligarFichaALoja(
   if (loja.tipo === 'cd') return naoAchou('O CD não paga mensalidade')
   if (!loja.ativa) return naoAchou('Loja desativada não gera cobrança')
 
-  // Savepoint: se o índice único da loja barrar, só esta gravação se desfaz (na `db` é uma transação de uma gravação só).
+  // Só liga ficha sem loja (trocar a loja de uma ficha ligada fica de fora). Savepoint: se o índice único da loja barrar, só esta
+  // gravação se desfaz (na `db` é uma transação de uma gravação só).
   try {
     const ligada = await exec.transaction(sp => sp.update(adesoesMova)
       .set({ lojaId: p.lojaId, lojaLigadaEm: agora, atualizadoPor: p.usuarioId, atualizadoEm: agora })
