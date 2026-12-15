@@ -9,7 +9,7 @@ import { cifrarSenhaFabrica } from '@/lib/fabrica-senha'
 import { motoNaoArquivada } from '@/lib/queries/showroom'
 import { acao, RecusaUsuario, type ResultadoAction } from '@/lib/resultado-action'
 import { criarCnpjDoGrupo, editarCnpjDoGrupo, travarGrupo, type DadosDaEmpresa, type DadosDoCnpj } from '@/lib/cnpj-da-loja-cadastro'
-import { escolherCnpjDoGrupo, FRASE_CNPJ_NAO_ENCONTRADO } from '@/lib/grupo-cnpj'
+import { escolherCnpjDoGrupo, FRASE_CNPJ_NAO_ENCONTRADO, FRASE_UM_CNPJ_SO } from '@/lib/grupo-cnpj'
 import { cnpjsDoGrupo } from '@/lib/grupo'
 import { CHAVE_GRUPO_VARIOS_CNPJS } from '@/lib/liberacao-gradual-lista'
 import { liberadaParaGrupo } from '@/lib/liberacao-gradual'
@@ -32,7 +32,6 @@ const FRASE_TIPO = 'Escolha se é Loja ou CD.'
 const FRASE_CNPJ_DUPLO = 'Escolha um CNPJ da lista ou cadastre um novo, não os dois.'
 const FRASE_CD_NAO_LIBERADO = 'O CD ainda não está liberado para este grupo.'
 const FRASE_CD_SEM_CNPJ = 'O CD não tem CNPJ.'
-const FRASE_UM_CNPJ_SO = 'Este grupo usa um CNPJ só. A loja usa ele.'
 const FRASE_DA_ESCOLHA = {
   fora: FRASE_CNPJ_NAO_ENCONTRADO,
   varios: 'Escolha o CNPJ da loja.',

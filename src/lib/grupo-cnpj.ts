@@ -58,6 +58,10 @@ export const FRASE_CNPJ_EM_OUTRO_GRUPO = 'Este CNPJ já está em outro grupo. Ca
 // Fica aqui e não em actions.ts: arquivo 'use server' só pode exportar função.
 export const FRASE_GRUPO_COM_VARIOS_CNPJS = 'Este grupo tem mais de um CNPJ. Por enquanto, os dados da empresa não podem ser editados aqui.'
 
+// Chave `grupo_varios_cnpjs` desligada: o grupo usa um CNPJ só e a loja usa ele. É a ajuda sob o CNPJ fixo do Nova loja e a recusa
+// do servidor (CNPJ novo e troca de CNPJ); fica aqui pelo mesmo motivo da frase de cima.
+export const FRASE_UM_CNPJ_SO = 'Este grupo usa um CNPJ só. A loja usa ele.'
+
 const INDICE_CNPJ_UNICO = 'cnpjs_grupo_cnpj_unico'
 
 export function ehCnpjEmOutroGrupo(e: unknown): boolean {

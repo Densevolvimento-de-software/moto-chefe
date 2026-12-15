@@ -2,6 +2,7 @@
 import { Lock } from 'lucide-react'
 import { Label } from '@/components/ui/label'
 import { formatarCpfCnpj } from '@/lib/documento'
+import { FRASE_UM_CNPJ_SO } from '@/lib/grupo-cnpj'
 
 export type CnpjDoGrupo = { id: string; cnpj: string; razaoSocial: string | null; lojas: number }
 
@@ -36,7 +37,7 @@ export function CnpjDaLojaFixo({ cnpj }: { cnpj: CnpjDoGrupo }) {
       <div className="flex min-h-9 items-center gap-2 rounded-lg border bg-muted px-2.5 py-1.5 text-sm text-muted-foreground">
         <Lock size={14} className="shrink-0" aria-hidden />{numeroERazao(cnpj)}
       </div>
-      <p className="text-[11px] text-muted-foreground">Este grupo usa um CNPJ só. A loja usa ele.</p>
+      <p className="text-[11px] text-muted-foreground">{FRASE_UM_CNPJ_SO}</p>
     </div>
   )
 }
