@@ -760,7 +760,7 @@ test('quem não é admin_geral não cria grupo, CNPJ nem loja: a recusa vem ante
   assert.equal(consultasDeCep, 0)
 })
 
-// #891: o servidor monta o que grava campo a campo; Conta, grupo, tipo e o CNPJ da loja saem dele, nunca do pedido.
+// #891: o servidor monta a loja campo a campo: o grupo, o tipo e o CNPJ dela saem dele, nunca do pedido.
 test('pedido forjado: campos a mais (tipo, grupo, CNPJ e loja de outra Conta) não mudam o que o servidor grava', async () => {
   const a = await conta('A')
   const b = await conta('B')
@@ -788,7 +788,7 @@ test('duas criações ao mesmo tempo com o mesmo CNPJ: só uma grava; a outra vo
   assert.deepEqual(respostas.map(r => r.ok).sort(), [false, true])
   const [feito, recusado] = respostas[0].ok ? [0, 1] : [1, 0]
   assert.deepEqual(respostas[recusado], recusaCom(FRASE_CNPJ_REPETIDO))
-  assert.deepEqual((await doPedido(pedidos[feito].nome)).grupos.length, 1)
+  assert.equal((await doPedido(pedidos[feito].nome)).grupos.length, 1)
   assert.deepEqual(await doPedido(pedidos[recusado].nome), NADA)
   assert.equal((await execRows(sql`select id from cnpjs_grupo where cnpj = ${cnpj}`)).length, 1)
 })

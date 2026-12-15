@@ -242,7 +242,7 @@ export function GrupoDialog({ modo, inicial, contas = [], open, onOpenChange }: 
 
             {modo === 'editar' && (
               <>
-                <p className="border-t pt-3 text-xs font-medium uppercase tracking-wide text-muted-foreground sm:col-span-2">Dados para contrato</p>
+                <p className={`border-t pt-3 ${TITULO_DO_BLOCO} sm:col-span-2`}>Dados para contrato</p>
                 <div className="space-y-1.5 sm:col-span-2">
                   <Label className="text-xs">Razão social</Label>
                   <Input

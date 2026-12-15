@@ -446,7 +446,7 @@ test('Editar segue com o CNPJ e os dados para contrato no bloco do grupo, sem os
   assert.ok(botao('Salvar'))
 })
 
-// A "Cidade da sede" tem uma ajuda só: o Editar (dados para contrato) e o Novo Grupo (CNPJ da empresa) mostram o mesmo texto.
+// O Editar (dados para contrato) e o Novo Grupo (CNPJ da empresa) mostram a mesma ajuda da "Cidade da sede".
 const MODOS: [string, Omit<Props, 'open' | 'onOpenChange'>][] = [['Editar', { modo: 'editar', inicial: GRUPO }], ['Novo Grupo', { modo: 'criar', contas: [] }]]
 for (const [titulo, props] of MODOS) {
   test(`${titulo} mostra a ajuda da Cidade da sede que o CNPJ da loja também usa`, async () => {
@@ -561,7 +561,7 @@ test('depois de criar, reabrir o Novo Grupo mostra o formulário vazio, com Cont
   assert.equal(document.querySelector('details')?.open, false)
 })
 
-// Criar grupo não tem volta: com o pedido a caminho, o botão e o Esc não deixam fechar nem repetir (o índice único do CNPJ é só a última rede).
+// Criar grupo não tem volta: com o pedido a caminho, não dá para repetir o clique nem fechar o diálogo.
 test('enquanto cria: Criar grupo e Cancelar ficam desabilitados, o 2º clique não envia, o Esc não fecha; fecha quando o servidor responde', async () => {
   let responder: (r: ResultadoAction<{ geocodificado: boolean }>) => void = () => {}
   api.criar.mock.mockImplementation(() => new Promise(r => { responder = r }))
