@@ -1,11 +1,13 @@
 // Diálogo de grupo (#51, PR5, variante 1): o que o Editar envia da credencial do Mercado Pago, o que a tela
-// mostra dela e a recusa do servidor à vista com o diálogo aberto (#404). Actions, roteador e toast são a
-// fronteira de fora; o resto roda de verdade.
+// mostra dela e a recusa do servidor à vista com o diálogo aberto (#404). O Novo Grupo (#632, PR5a, variante A do
+// protótipo) pede o grupo, o CNPJ da empresa e a 1ª loja num diálogo só. Actions, roteador e toast são a fronteira
+// de fora; o resto roda de verdade.
 import test, { after, afterEach, mock } from 'node:test'
 import assert from 'node:assert/strict'
 import type { ResultadoAction } from '@/lib/resultado-action'
 import { montarDom } from '@/test/montar-dom'
-import { apertarEscape, botao, clicar, montarDialogo, textoDaTela } from '@/test/dialogo-em-tela'
+import { apertarEscape, botao, clicar, DEPOIS_DA_ANIMACAO_MS, dialogoAberto, esperar, montarDialogo, textoDaTela } from '@/test/dialogo-em-tela'
+import { digitar, escolher } from '@/test/eventos-dom'
 import { AVISO_OUTRO_CNPJ, FRASES_MP } from '@/lib/mercadopago/frases'
 import type { GrupoDialog as Dialogo } from './grupo-dialog'
 
@@ -16,7 +18,7 @@ after(desmontarDom)
 
 type Dados = Record<string, unknown>
 const api = {
-  criar: mock.fn(async (_d: Dados): Promise<ResultadoAction> => ({ ok: true, dados: undefined })),
+  criar: mock.fn(async (_d: Dados): Promise<ResultadoAction<{ geocodificado: boolean }>> => ({ ok: true, dados: { geocodificado: true } })),
   editar: mock.fn(async (_id: string, _d: Dados): Promise<ResultadoAction<{ aviso: string | null }>> => ({ ok: true, dados: { aviso: null } })),
   rotulos: mock.fn(async (_id: string): Promise<ResultadoAction<{ id: string; texto: string }[]>> => ({ ok: true, dados: [] })),
 }
@@ -35,7 +37,7 @@ after(() => { for (const m of mocks) m.restore() })
 const montados: (() => Promise<void>)[] = []
 afterEach(async () => {
   for (const m of [...Object.values(api), ...Object.values(toast)]) m.mock.resetCalls()
-  api.criar.mock.mockImplementation(async () => ({ ok: true, dados: undefined }))
+  api.criar.mock.mockImplementation(async () => ({ ok: true, dados: { geocodificado: true } }))
   api.editar.mock.mockImplementation(async () => ({ ok: true, dados: { aviso: null } }))
   api.rotulos.mock.mockImplementation(async () => ({ ok: true, dados: [] }))
   for (const desmontar of montados.splice(0)) await desmontar()
@@ -55,6 +57,21 @@ async function montar(props: Omit<Props, 'open' | 'onOpenChange'>) {
   return { ...t, onOpenChange }
 }
 const fechou = (onOpenChange: ReturnType<typeof mock.fn>) => onOpenChange.mock.calls.some(c => c.arguments[0] === false)
+
+// Novo Grupo: os campos do CNPJ e da 1ª loja têm id `grupo-cnpj-<campo>` e `grupo-loja-<campo>`.
+const CNPJ_NA_TELA = {
+  cnpj: '11.222.333/0001-81', razaoSocial: 'Verde Mar Motos Ltda.', enderecoSede: 'Rua Nova, 10, Centro', cidadeSede: 'Pouso Verde',
+  comarcaForo: 'Pouso Verde, Minas Gerais', emailContador: 'contador@verdemar.example',
+}
+const LOJA_NA_TELA = { nome: 'Loja Verde Mar Centro', cidade: 'Pouso Verde', endereco: 'Rua Nova, 10', cep: '37550000' }
+const IDS_DO_NOVO_GRUPO = ['grupo-nome', 'grupo-sigla', ...Object.keys(CNPJ_NA_TELA).map(c => `grupo-cnpj-${c}`), ...Object.keys(LOJA_NA_TELA).map(c => `grupo-loja-${c}`)]
+const valoresDe = (ids: string[]) => ids.map(id => (document.getElementById(id) as HTMLInputElement).value)
+
+async function preencherNovoGrupo(t: { preencher: (id: string, valor: string) => Promise<unknown> }) {
+  await t.preencher('grupo-nome', 'Verde Mar')
+  for (const [campo, valor] of Object.entries(CNPJ_NA_TELA)) await t.preencher(`grupo-cnpj-${campo}`, valor)
+  for (const [campo, valor] of Object.entries(LOJA_NA_TELA)) await t.preencher(`grupo-loja-${campo}`, valor)
+}
 
 test('Editar mostra só o final da conta e envia o token colado', async () => {
   const t = await montar({ modo: 'editar', inicial: GRUPO })
@@ -111,9 +128,8 @@ test('recusa do servidor no Novo Grupo também aparece, e o Novo Grupo não tem 
   const t = await montar({ modo: 'criar', contas: [] })
   // Compara texto, nunca o nó: o assert tenta imprimir o nó do JSDOM e trava o arquivo em vez de falhar.
   assert.equal(document.getElementById('grupo-mp-token')?.outerHTML ?? null, null)
-  await t.preencher('grupo-nome', 'Novo')
-  await t.preencher('grupo-cnpj', '00.000.000/0001-91')
-  await t.clique('Criar')
+  await preencherNovoGrupo(t)
+  await t.clique('Criar grupo')
   assert.equal('mpToken' in api.criar.mock.calls[0].arguments[0], false)
   assert.equal(document.querySelector('[role="alert"]')?.textContent, 'Conta não encontrada')
   assert.equal(fechou(t.onOpenChange), false)
@@ -245,9 +261,8 @@ test('Remover chave desliga os campos e o Salvar manda os ids vazios (o servidor
 test('Novo Grupo não tem os campos nem manda os ids', async () => {
   const t = await montar({ modo: 'criar', contas: [] })
   assert.equal(camposPix().length, 0)
-  await t.preencher('grupo-nome', 'Novo')
-  await t.preencher('grupo-cnpj', '00.000.000/0001-91')
-  await t.clique('Criar')
+  await preencherNovoGrupo(t)
+  await t.clique('Criar grupo')
   assert.equal('mcpaiContasPix' in api.criar.mock.calls[0].arguments[0], false)
 })
 
@@ -402,9 +417,166 @@ test('Sigla vai à action no Editar, e o campo aceita até 6 caracteres', async 
 
 test('Novo Grupo também envia a sigla digitada', async () => {
   const t = await montar({ modo: 'criar', contas: [] })
-  await t.preencher('grupo-nome', 'Novo')
-  await t.preencher('grupo-cnpj', '00.000.000/0001-91')
+  await preencherNovoGrupo(t)
   await t.preencher('grupo-sigla', 'NV')
-  await t.clique('Criar')
+  await t.clique('Criar grupo')
   assert.equal(api.criar.mock.calls[0].arguments[0].sigla, 'NV')
+})
+
+// ─── Novo Grupo (#632, PR5a, variante A): o grupo, o CNPJ da empresa e a 1ª loja num diálogo só ──────────────────────────────────
+
+const AVISO_CEP = 'Grupo criado, mas não foi possível localizar o CEP da loja no mapa. O frete não poderá ser calculado até ajustar o endereço.'
+const titulosDosBlocos = () => [...document.querySelectorAll('p')].map(p => p.textContent).filter(t => ['Grupo', 'CNPJ da empresa', 'Primeira loja'].includes(t ?? ''))
+
+test('Novo Grupo tem 3 blocos (Grupo, CNPJ da empresa, Primeira loja) e o botão Criar grupo, sem os campos que o Editar tem', async () => {
+  await montar({ modo: 'criar', contas: [] })
+  assert.deepEqual(titulosDosBlocos(), ['Grupo', 'CNPJ da empresa', 'Primeira loja'])
+  assert.match(textoDaTela(), /O grupo não tem CNPJ próprio: o CNPJ fica na loja\. Todo grupo nasce com um CNPJ e a primeira loja\./)
+  assert.ok(botao('Criar grupo'), 'o botão tem o texto aprovado')
+  assert.doesNotMatch(textoDaTela(), /Dados para contrato/)
+  assert.equal(document.getElementById('grupo-cnpj')?.outerHTML, undefined, 'o CNPJ do Novo Grupo é o do bloco da empresa, não o campo do Editar')
+})
+
+test('Editar segue com o CNPJ e os dados para contrato no bloco do grupo, sem os blocos do Novo Grupo', async () => {
+  await montar({ modo: 'editar', inicial: GRUPO })
+  assert.equal((document.getElementById('grupo-cnpj') as HTMLInputElement).value, GRUPO.cnpj)
+  assert.match(textoDaTela(), /Dados para contrato/)
+  assert.deepEqual(titulosDosBlocos(), [])
+  assert.equal(document.getElementById('grupo-loja-nome')?.outerHTML, undefined)
+  assert.ok(botao('Salvar'))
+})
+
+// A "Cidade da sede" tem uma ajuda só: o Editar (dados para contrato) e o Novo Grupo (CNPJ da empresa) mostram o mesmo texto.
+const MODOS: [string, Omit<Props, 'open' | 'onOpenChange'>][] = [['Editar', { modo: 'editar', inicial: GRUPO }], ['Novo Grupo', { modo: 'criar', contas: [] }]]
+for (const [titulo, props] of MODOS) {
+  test(`${titulo} mostra a ajuda da Cidade da sede que o CNPJ da loja também usa`, async () => {
+    // Import dinâmico: o componente carrega a biblioteca de UI, que precisa do JSDOM (montarDom) já de pé.
+    const { AJUDA_CIDADE_DA_SEDE } = await import('../../components/campos-do-cnpj')
+    await montar(props)
+    assert.ok(textoDaTela().includes(AJUDA_CIDADE_DA_SEDE))
+  })
+}
+
+test('Novo Grupo envia o grupo, o CNPJ da empresa e a 1ª loja num pedido só, e avisa que criou', async () => {
+  const t = await montar({ modo: 'criar', contas: [] })
+  await preencherNovoGrupo(t)
+  await t.preencher('grupo-sigla', 'VMAR')
+  await t.clique('Criar grupo')
+
+  assert.equal(api.criar.mock.callCount(), 1)
+  assert.deepEqual(api.criar.mock.calls[0].arguments[0], {
+    nome: 'Verde Mar', sigla: 'VMAR', contaId: null, ativo: true,
+    blingClientId: '', blingClientSecret: '', mcpaiEndpointUrl: '', mcpaiRemover: false,
+    ...CNPJ_NA_TELA,
+    loja: { ...LOJA_NA_TELA, cep: '37550-000' },
+  })
+  assert.deepEqual(toast.success.mock.calls.map(c => c.arguments[0]), ['Grupo criado!'])
+  assert.equal(toast.warning.mock.callCount(), 0)
+  assert.ok(fechou(t.onOpenChange))
+})
+
+test('Novo Grupo na Conta existente e inativo: o pedido leva a Conta escolhida e ativo falso', async () => {
+  const t = await montar({ modo: 'criar', contas: [{ id: 'c-1', nome: 'Conta Verde', grupos: ['Grupo Verde'] }] })
+  await preencherNovoGrupo(t)
+  await escolher(document.getElementById('grupo-conta') as HTMLSelectElement, 'c-1')
+  await t.act(async () => { clicar(document.getElementById('ativo')) })
+  await t.clique('Criar grupo')
+  const pedido = api.criar.mock.calls[0].arguments[0]
+  assert.deepEqual([pedido.contaId, pedido.ativo], ['c-1', false])
+})
+
+test('CEP que o servidor não localizou: avisa do frete no lugar do "Grupo criado!", e o grupo já está criado', async () => {
+  api.criar.mock.mockImplementation(async () => ({ ok: true, dados: { geocodificado: false } }))
+  const t = await montar({ modo: 'criar', contas: [] })
+  await preencherNovoGrupo(t)
+  await t.clique('Criar grupo')
+  assert.deepEqual(toast.warning.mock.calls.map(c => c.arguments[0]), [AVISO_CEP])
+  assert.equal(toast.success.mock.callCount(), 0)
+  assert.ok(fechou(t.onOpenChange))
+})
+
+for (const [falta, id] of [['o nome do grupo', 'grupo-nome'], ['o CNPJ', 'grupo-cnpj-cnpj'], ['o nome da loja', 'grupo-loja-nome'],
+  ['a cidade da loja', 'grupo-loja-cidade'], ['o endereço da loja', 'grupo-loja-endereco']] as const) {
+  test(`Novo Grupo sem ${falta}: não chama o servidor e pede para preencher`, async () => {
+    const t = await montar({ modo: 'criar', contas: [] })
+    await preencherNovoGrupo(t)
+    await t.preencher(id, '   ')
+    await t.clique('Criar grupo')
+    assert.equal(api.criar.mock.callCount(), 0)
+    assert.deepEqual(toast.error.mock.calls.map(c => c.arguments[0]), ['Preencha todos os campos'])
+  })
+}
+
+test('recusa do servidor no Novo Grupo: a frase fica na faixa do rodapé, o diálogo continua aberto e o que foi digitado não se perde', async () => {
+  const frase = 'Este CNPJ já está em outro grupo. Cada CNPJ fica em um grupo só.'
+  api.criar.mock.mockImplementation(async () => ({ ok: false, erro: frase }))
+  const t = await montar({ modo: 'criar', contas: [] })
+  await preencherNovoGrupo(t)
+  await t.preencher('grupo-sigla', 'VMAR')
+  await t.clique('Criar grupo')
+
+  assert.equal(document.querySelector('[role="alert"]')?.textContent, frase)
+  assert.equal(fechou(t.onOpenChange), false)
+  assert.equal(toast.success.mock.callCount(), 0)
+  assert.deepEqual(valoresDe(IDS_DO_NOVO_GRUPO), ['Verde Mar', 'VMAR', ...Object.values(CNPJ_NA_TELA), LOJA_NA_TELA.nome, LOJA_NA_TELA.cidade, LOJA_NA_TELA.endereco, '37550-000'])
+})
+
+// Mesma correção do Nova Loja (#838): depois da recusa, corrigir o CNPJ tira a frase, que era sobre o que estava escrito antes.
+test('recusa do servidor no Novo Grupo: mudar qualquer campo do CNPJ tira a frase antiga da tela', async () => {
+  api.criar.mock.mockImplementation(async () => ({ ok: false, erro: 'O CNPJ não é válido. Confira os números.' }))
+  const t = await montar({ modo: 'criar', contas: [] })
+  await preencherNovoGrupo(t)
+  for (const campo of Object.keys(CNPJ_NA_TELA)) {
+    await t.clique('Criar grupo')
+    assert.equal(document.querySelector('[role="alert"]')?.textContent, 'O CNPJ não é válido. Confira os números.', campo)
+    await t.preencher(`grupo-cnpj-${campo}`, `${CNPJ_NA_TELA[campo as keyof typeof CNPJ_NA_TELA]} x`)
+    assert.equal(document.querySelector('[role="alert"]')?.textContent, undefined, campo)
+  }
+})
+
+test('depois de criar, reabrir o Novo Grupo mostra o formulário vazio, com Conta nova, ativo e as integrações recolhidas', async () => {
+  const { NovoGrupoButton } = await import('./grupo-dialog')
+  const t = await montarDialogo(NovoGrupoButton, { contas: [{ id: 'c-1', nome: 'Conta Verde', grupos: ['Grupo Verde'] }] })
+  montados.push(t.desmontar)
+  await t.clique('Novo Grupo')
+  await preencherNovoGrupo(t)
+  await t.preencher('grupo-sigla', 'VMAR')
+  await t.preencher('grupo-mcpai', 'https://api.mcp.ai/ficticia')
+  // Os campos do Bling não têm id: o campo é o irmão do rótulo.
+  const blingDe = (rotulo: string) => [...document.querySelectorAll('label')].find(l => l.textContent === rotulo)!.nextElementSibling as HTMLInputElement
+  await digitar(blingDe('Bling: Client ID'), 'id-do-bling')
+  await digitar(blingDe('Bling: Client Secret'), 'segredo-do-bling')
+  await escolher(document.getElementById('grupo-conta') as HTMLSelectElement, 'c-1')
+  await t.act(async () => { clicar(document.getElementById('ativo')); clicar(document.querySelector('summary')) })
+  assert.equal(document.querySelector('details')?.open, true, 'a seção de integrações estava aberta')
+  await t.clique('Criar grupo')
+  await esperar(DEPOIS_DA_ANIMACAO_MS)
+  assert.equal(dialogoAberto(), false)
+
+  await t.clique('Novo Grupo')
+  assert.deepEqual(valoresDe([...IDS_DO_NOVO_GRUPO, 'grupo-mcpai']), [...IDS_DO_NOVO_GRUPO, 'grupo-mcpai'].map(() => ''))
+  assert.deepEqual([blingDe('Bling: Client ID').value, blingDe('Bling: Client Secret').value], ['', ''])
+  assert.equal((document.getElementById('grupo-conta') as HTMLSelectElement).value, '')
+  assert.equal((document.getElementById('ativo') as HTMLInputElement).checked, true)
+  assert.equal(document.querySelector('details')?.open, false)
+})
+
+// Criar grupo não tem volta: com o pedido a caminho, o botão e o Esc não deixam fechar nem repetir (o índice único do CNPJ é só a última rede).
+test('enquanto cria: Criar grupo e Cancelar ficam desabilitados, o 2º clique não envia, o Esc não fecha; fecha quando o servidor responde', async () => {
+  let responder: (r: ResultadoAction<{ geocodificado: boolean }>) => void = () => {}
+  api.criar.mock.mockImplementation(() => new Promise(r => { responder = r }))
+  const t = await montar({ modo: 'criar', contas: [] })
+  await preencherNovoGrupo(t)
+  await t.clique('Criar grupo')
+
+  assert.equal(botao('Cancelar')?.disabled, true)
+  assert.equal(botao('Salvando...')?.disabled, true)
+  await t.clique('Salvando...')
+  await t.act(async () => { apertarEscape() })
+  assert.equal(api.criar.mock.callCount(), 1)
+  assert.equal(fechou(t.onOpenChange), false)
+
+  await t.act(async () => { responder({ ok: true, dados: { geocodificado: true } }) })
+  assert.ok(fechou(t.onOpenChange))
+  assert.equal(api.criar.mock.callCount(), 1)
 })

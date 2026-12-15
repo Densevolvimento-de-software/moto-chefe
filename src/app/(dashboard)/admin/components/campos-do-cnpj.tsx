@@ -8,11 +8,14 @@ export type CampoDoCnpj = (typeof CAMPOS_DO_CNPJ)[number]
 export type CnpjNovo = Record<CampoDoCnpj, string>
 export const CNPJ_EM_BRANCO = Object.fromEntries(CAMPOS_DO_CNPJ.map(c => [c, ''])) as CnpjNovo
 
+/** A ajuda da "Cidade da sede": a mesma no CNPJ da loja e, até o Editar Grupo mudar (#632, PR5b), nos dados para contrato dele. */
+export const AJUDA_CIDADE_DA_SEDE = 'Sai no fecho do contrato ("Pouso Verde, 11/08/2026"), independente da loja que vendeu.'
+
 const CAMPOS: Record<CampoDoCnpj, { rotulo: string; exemplo: string; ajuda?: string; larga?: true }> = {
   cnpj: { rotulo: 'CNPJ *', exemplo: '00.000.000/0001-00' },
   razaoSocial: { rotulo: 'Razão social', exemplo: 'EMPRESA EXEMPLO LTDA.', larga: true },
   enderecoSede: { rotulo: 'Endereço da sede', exemplo: 'Avenida X, n° 000, Bairro, CEP: 00.000-000, Cidade – UF', larga: true },
-  cidadeSede: { rotulo: 'Cidade da sede', exemplo: 'Pouso Verde', ajuda: 'Sai no fecho do contrato ("Pouso Verde, 11/08/2026"), independente da loja que vendeu.' },
+  cidadeSede: { rotulo: 'Cidade da sede', exemplo: 'Pouso Verde', ajuda: AJUDA_CIDADE_DA_SEDE },
   comarcaForo: { rotulo: 'Comarca do foro', exemplo: 'Pouso Verde, Minas Gerais' },
   emailContador: { rotulo: 'E-mail do contador', exemplo: 'contador@empresa.com.br', larga: true, ajuda: 'Para onde o sistema envia as notas deste CNPJ, quando você manda ao contador.' },
 }

@@ -1,7 +1,7 @@
 'use server'
 import { contasParaNovoGrupo, criarGrupo } from '@/lib/grupo-novo'
 import { db } from '@/lib/db'
-import { cnpjsGrupo, contas, grupos, mercadopagoConfig } from '@/lib/db/schema'
+import { cnpjsGrupo, contas, grupos, lojas, mercadopagoConfig } from '@/lib/db/schema'
 import { and, asc, eq, isNull, sql } from 'drizzle-orm'
 import { moverGrupo, previaMoverGrupo } from '@/lib/mover-grupo'
 import { origemDaRequisicaoAtual } from '@/lib/log-acoes'
@@ -18,6 +18,8 @@ import { acao, RecusaUsuario, type ResultadoAction } from '@/lib/resultado-actio
 import { ehUuid } from '@/lib/uuid'
 import { cnpjTem14Digitos, ehCnpjEmOutroGrupo, FRASE_CNPJ_EM_OUTRO_GRUPO, FRASE_GRUPO_COM_VARIOS_CNPJS, somenteDigitos } from '@/lib/grupo-cnpj'
 import { cnpjsDoGrupo } from '@/lib/grupo'
+import { criarCnpjDoGrupo, exigirCnpjValido } from '@/lib/cnpj-da-loja-cadastro'
+import { geocodificarSeInformado } from '@/lib/frete'
 import { LIMITE_SIGLA, normalizarSigla } from '@/lib/grupo-sigla'
 import {
   aplicarCredencialMp, conferirCredencialMp, credencialMpParaTela, DEPENDENCIAS_CREDENCIAL_MP,
@@ -123,8 +125,12 @@ function cifrarChaveMcp(dados: GrupoInput): string | null | undefined {
   return cifrar(url)
 }
 
-function exigirNomeECnpj(dados: Pick<GrupoInput, 'nome' | 'cnpj'>) {
+function exigirNome(dados: Pick<GrupoInput, 'nome'>) {
   if (!dados.nome.trim()) throw new RecusaUsuario('Nome obrigatório')
+}
+
+function exigirNomeECnpj(dados: Pick<GrupoInput, 'nome' | 'cnpj'>) {
+  exigirNome(dados)
   if (!dados.cnpj.trim()) throw new RecusaUsuario('CNPJ obrigatório')
   // O banco também recusa (0227); a frase aqui é a que a tela mostra, com o motivo.
   if (!cnpjTem14Digitos(dados.cnpj)) throw new RecusaUsuario('CNPJ precisa ter 14 números (com ou sem pontos, barra e traço).')
@@ -140,35 +146,59 @@ function recusarSeCnpjRepetido(e: unknown): never {
   throw e
 }
 
-// Sem o Mercado Pago: o campo só existe no Editar Grupo (decisão do Luis, #51).
-type NovoGrupoInput = Omit<GrupoInput, 'mpToken' | 'mpRemover'> & { contaId?: string | null }
+// Sem o Mercado Pago: o campo só existe no Editar Grupo (decisão do Luis, #51). Todo grupo nasce com um CNPJ e a 1ª loja (#632):
+// os dados do CNPJ são os de `GrupoInput` mais o e-mail do contador, e a loja leva os mesmos 4 campos do Nova Loja.
+type NovoGrupoInput = Omit<GrupoInput, 'mpToken' | 'mpRemover'> & {
+  contaId?: string | null
+  emailContador?: string
+  loja: { nome: string; cidade: string; endereco: string; cep?: string }
+}
 
-export async function criarGrupoAction(dados: NovoGrupoInput): Promise<ResultadoAction> {
+// A mesma frase de criarLojaDaAdesao.
+const FRASE_LOJA_INCOMPLETA = 'Preencha nome, cidade e endereço da loja'
+
+/** Cria o grupo, o CNPJ e a 1ª loja numa transação só. Devolve se o CEP da loja foi localizado: a tela avisa, como no Nova Loja. */
+export async function criarGrupoAction(dados: NovoGrupoInput): Promise<ResultadoAction<{ geocodificado: boolean }>> {
   return acao(() => gravarNovoGrupo(dados))
 }
 async function gravarNovoGrupo(dados: NovoGrupoInput) {
   await assertAdmin()
-  exigirNomeECnpj(dados)
+  exigirNome(dados)
   exigirSigla(dados)
+  const loja = { nome: dados.loja.nome.trim(), cidade: dados.loja.cidade.trim(), endereco: dados.loja.endereco.trim() }
+  if (!loja.nome || !loja.cidade || !loja.endereco) throw new RecusaUsuario(FRASE_LOJA_INCOMPLETA)
+  // Nome, sigla, loja, CNPJ (14 números e dígito) e chave do mcp.ai são conferidos antes da rede: pedido com erro desses não consulta o CEP.
+  const cnpj = {
+    cnpj: exigirCnpjValido(dados.cnpj),
+    razaoSocial: dados.razaoSocial?.trim() || null,
+    enderecoSede: dados.enderecoSede?.trim() || null,
+    cidadeSede: dados.cidadeSede?.trim() || null,
+    comarcaForo: dados.comarcaForo?.trim() || null,
+    emailContador: dados.emailContador?.trim() || null,
+  }
+  const mcpaiEndpointUrl = cifrarChaveMcp(dados) ?? null
+  // A rede (CEP) fica fora da transação, como em criarLoja.
+  const { geo, geocodificado } = await geocodificarSeInformado(dados.loja.cep ?? null)
 
-  // Conta nova (padrão) ou uma existente escolhida pelo admin_geral (#199, ADR-0018).
+  // Conta nova (padrão) ou uma existente escolhida pelo admin_geral (#199, ADR-0018). A recusa de qualquer passo desfaz todos.
   await db.transaction(async tx => {
-    await criarGrupo(tx, {
+    // Sem `cnpj` no grupo, o gatilho da 0227 não cria a linha do CNPJ: ela nasce abaixo, junto com a cópia dos campos para `grupos`.
+    const { grupoId } = await criarGrupo(tx, {
       nome: dados.nome.trim(),
-      cnpj: dados.cnpj.trim(),
+      cnpj: null,
       ativo: dados.ativo,
       blingClientId: dados.blingClientId?.trim() || null,
       blingClientSecret: dados.blingClientSecret?.trim() || null,
-      mcpaiEndpointUrl: cifrarChaveMcp(dados) ?? null,
-      razaoSocial: dados.razaoSocial?.trim() || null,
-      enderecoSede: dados.enderecoSede?.trim() || null,
-      cidadeSede: dados.cidadeSede?.trim() || null,
-      comarcaForo: dados.comarcaForo?.trim() || null,
+      mcpaiEndpointUrl,
       sigla: normalizarSigla(dados.sigla),
     }, dados.contaId || null)
-  }).catch(recusarSeCnpjRepetido)
+    const cnpjGrupoId = await criarCnpjDoGrupo(tx, grupoId, cnpj, dados.ativo)
+    await tx.insert(lojas).values({ nome: loja.nome, cidade: loja.cidade, endereco: loja.endereco, grupoId, tipo: 'loja', cnpjGrupoId, ...geo })
+  })
   revalidatePath('/admin/grupos')
+  revalidatePath('/admin/lojas')
   revalidatePath('/', 'layout')
+  return { geocodificado }
 }
 
 export async function listarContasAction() {
