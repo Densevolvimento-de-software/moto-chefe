@@ -61,7 +61,8 @@ export default async function LojasPage() {
             {comGrupo && <Linha rotulo="Grupo">{loja.grupoNome}</Linha>}
             <Linha rotulo="CNPJ">{loja.cnpj ?? SEM_CNPJ}</Linha>
             <Linha rotulo="Cidade">{loja.cidade}</Linha>
-            {isSuperAdmin && <div className="pt-2">{acoes(loja)}</div>}
+            {/* 44 px de altura nos botões só aqui, no cartão (alvo de toque do celular, como no protótipo); a tabela do desktop não leva a classe. */}
+            {isSuperAdmin && <div className="pt-2 [&_button]:h-11">{acoes(loja)}</div>}
           </li>
         ))}
       </ul>
