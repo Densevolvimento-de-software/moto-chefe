@@ -470,6 +470,34 @@ test('ficha sem valor mensal, com contrato v2 e taxa, também vira erro: sem loj
   assert.deepEqual(await adesoesDo(desativada.grupoId), [], 'a loja desativada não gera a adesão')
 })
 
+// A adesão do grupo (a única da unique por grupo) já saiu: a ficha sem valor mensal não tem mais o que cobrar (#704, PR4).
+const adesaoJaCriada = (g: { grupoId: string; lojaId: string }, status = 'aberta') => db.execute(sql`
+  insert into mensalidades (grupo_id, loja_id, tipo, competencia, valor, vencimento, status)
+  values (${g.grupoId}, ${g.lojaId}, 'adesao', null, 399, '2026-11-09', ${status})`)
+
+test('ficha sem valor mensal cuja adesão do grupo já foi criada não vira erro, sem loja ou em loja desativada; sem a adesão, ou com só uma mensalidade, ainda vira', async () => {
+  const semLoja = await grupoComFichaSemLoja('JaAdesaoSemLoja', { lojas: 2, versao: 2, valorMensal: null })
+  await adesaoJaCriada(semLoja)
+  const desativada = await grupoSemAdesao('JaAdesaoDesativada', { valorMensal: null })
+  await adesaoJaCriada(desativada, 'paga')
+  await db.execute(sql`update lojas set ativa = false where id = ${desativada.lojaId}`)
+  const semAdesao = await grupoComFichaSemLoja('SemAdesaoNenhuma', { lojas: 2, versao: 2, valorMensal: null }) // o mesmo caso, sem a adesão
+  const soMensalidade = await grupoComFichaSemLoja('SoMensalidade', { lojas: 2, versao: 2, valorMensal: null })
+  await db.execute(sql`insert into mensalidades (grupo_id, loja_id, competencia, valor, vencimento)
+    values (${soMensalidade.grupoId}, ${soMensalidade.lojaId}, '2026-11', 100, '2026-11-09')`)
+  const r = await gerarCobrancas(CRON)
+  for (const g of [semLoja, desativada]) assert.deepEqual(linhasDoGrupo(r, g.nome), [], g.nome)
+  for (const g of [semAdesao, soMensalidade]) assert.equal(linhasDoGrupo(r, g.nome).length, 1, g.nome)
+})
+
+test('ficha com valor mensal e sem loja continua vindo como erro, tenha ou não a adesão do grupo já criada', async () => {
+  const comAdesao = await grupoComFichaSemLoja('MensalComAdesao', { lojas: 2, versao: 2 })
+  await adesaoJaCriada(comAdesao)
+  const semAdesao = await grupoComFichaSemLoja('MensalSemAdesao', { lojas: 2, versao: 2 })
+  const r = await gerarCobrancas(CRON)
+  for (const g of [comAdesao, semAdesao]) assert.deepEqual(linhasDoGrupo(r, g.nome).map(x => x.erro), [`adesão de ${g.nome} sem loja: não foi cobrada`], g.nome)
+})
+
 test('o cron só liga a ficha de grupo que paga: grupo isento, desativado ou sem 1º acesso a deixa sem loja', async () => {
   const isento = await grupoComFichaSemLoja('LigaIsento')
   await db.execute(sql`insert into mensalidade_config (grupo_id, isento) values (${isento.grupoId}, true)`)
