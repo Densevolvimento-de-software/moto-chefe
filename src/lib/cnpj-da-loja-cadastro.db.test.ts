@@ -159,6 +159,25 @@ test('CNPJ que outra sessão está gravando em outro grupo agora: a frase, sem e
   assert.deepEqual(await doGrupo(db, alvo.grupoId), grupoAntes)
 })
 
+// O mesmo, com a outra sessão gravando o CNPJ no PRÓPRIO grupo: a frase é a de "já é deste grupo". O que ela gravou fica; a nossa
+// tentativa não grava nada.
+test('CNPJ que outra sessão está gravando neste mesmo grupo agora: a frase de CNPJ já do grupo, sem erro cru', async () => {
+  const alvo = await semearContaBase(db, { prefixo: PREFIXO, nome: `Mesmo ${randomUUID()}`, cnpj: cnpjDeTeste() })
+  const disputado = cnpjDeTeste()
+  const cnpjsAntes = await doCnpj(db, alvo.grupoId)
+  const outra = await sessaoQueSegura(url)
+  try {
+    await outra.travar('insert into cnpjs_grupo (grupo_id, cnpj) values ($1, $2)', [alvo.grupoId, disputado])
+    const nossa = db.transaction(tx => criarCnpjDoGrupo(tx, alvo.grupoId, dadosDe(disputado))).then(() => null, (e: unknown) => e)
+    await novoEsperando(outra, [outra.pid])
+    await outra.soltar()
+    recusa(FRASE_JA_E_DO_GRUPO)(await nossa)
+  } finally {
+    await outra.fim()
+  }
+  assert.deepEqual((await doCnpj(db, alvo.grupoId)).map(l => l.cnpj).sort(), [...cnpjsAntes.map(l => l.cnpj), disputado].sort())
+})
+
 test('copiar o CNPJ único para o grupo leva o que a linha tem agora; com 2 CNPJs, o grupo fica como está', () => emTransacaoDesfeita(async tx => {
   const base = await semearContaBase(tx, { prefixo: PREFIXO, nome: `Copia ${randomUUID()}`, cnpj: cnpjDeTeste() })
   const cnpj = await cnpjDoId(tx, await cnpjIdDoGrupo(tx, base.grupoId))
