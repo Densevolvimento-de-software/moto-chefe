@@ -39,6 +39,7 @@ export function PainelCnpj({ grupoId, c, logoUrl, podeEditarCredencial }: { grup
   const [ambiente, setAmbiente] = useState<'Homologacao' | 'Producao'>(c.ng?.ambiente ?? 'Homologacao')
   const [empresaId, setEmpresaId] = useState('')
   const [trocandoEmpresa, setTrocandoEmpresa] = useState(false)
+  const [leitura, setLeitura] = useState(0)
   const [regra, setRegra] = useState<Regra>(c.valoresDaRegra ?? REGRA_VAZIA)
   const [pendCred, startCred] = useTransition()
   const [pendRegra, startRegra] = useTransition()
@@ -54,6 +55,8 @@ export function PainelCnpj({ grupoId, c, logoUrl, podeEditarCredencial }: { grup
           grupoId, cnpjGrupoId: c.cnpjGrupoId, empresaId, ambiente,
         })
         if (!r.ok) { toast.error(r.erro); return }
+        // Outra empresa num CNPJ que já tinha uma: o que foi lido na NG era da antiga. Sem empresa antes, o bloco monta agora e já lê.
+        if (c.ng && empresaId.trim()) setLeitura(n => n + 1)
         setEmpresaId('')
         setTrocandoEmpresa(false)
         toast.success('Credencial salva')
@@ -95,7 +98,7 @@ export function PainelCnpj({ grupoId, c, logoUrl, podeEditarCredencial }: { grup
           {/* Credencial */}
           <div className="px-6 py-5 space-y-3">
             <h3 className="font-medium text-foreground text-sm">Credencial da Nota Gateway</h3>
-            {c.ng && <SituacaoDaEmpresa grupoId={grupoId} cnpjGrupoId={c.cnpjGrupoId} />}
+            {c.ng && <SituacaoDaEmpresa key={leitura} grupoId={grupoId} cnpjGrupoId={c.cnpjGrupoId} />}
             {!podeEditarCredencial ? (
               // Só o admin_geral grava a credencial (#446); o sócio vê se está cadastrada.
               <div className="text-sm space-y-1">
@@ -241,7 +244,7 @@ export function PainelCnpj({ grupoId, c, logoUrl, podeEditarCredencial }: { grup
   )
 }
 
-/** O que a Nota Gateway diz da empresa do CNPJ, lido uma vez quando o painel abre (N13): a lista nunca chama a NG, e o resto do painel aparece sem esperar por ela. */
+/** O que a Nota Gateway diz da empresa do CNPJ, lido quando o painel abre e de novo quando a empresa é trocada com ele aberto (N13): a lista nunca chama a NG, e o resto do painel aparece sem esperar por ela. */
 function SituacaoDaEmpresa({ grupoId, cnpjGrupoId }: { grupoId: string; cnpjGrupoId: string }) {
   const [situacao, setSituacao] = useState<SituacaoNaNg | null>(null)
   useEffect(() => {

@@ -256,6 +256,51 @@ test('a resposta atrasada da Nota Gateway de um CNPJ não aparece no painel do o
   assert.ok(!textoDaTela().includes('AVISO DO A') && !textoDaTela().includes('Simples Nacional na NG'))
 })
 
+const escolherOpcao = (t: Tela, rotulo: string, valor: string) => t.act(async () => {
+  const el = campo(rotulo) as HTMLSelectElement
+  Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value')!.set!.call(el, valor)
+  el.dispatchEvent(new window.Event('change', { bubbles: true }))
+})
+
+test('trocar a empresa do CNPJ com o painel aberto lê a Nota Gateway de novo, uma vez, e mostra só a situação da empresa nova', async () => {
+  situacao.mock.mockImplementationOnce(async () => ({ ok: true, aviso: 'AVISO DA EMPRESA ANTIGA', simples: true }), 0)
+  situacao.mock.mockImplementationOnce(async () => ({ ok: true, aviso: 'AVISO DA EMPRESA NOVA', simples: false }), 1)
+  const t = await montar()
+  await abrir(t, '11.111.111/0001-11')
+  assert.ok(textoDaTela().includes('AVISO DA EMPRESA ANTIGA') && textoDaTela().includes('Simples Nacional na NG: Sim'))
+  await t.clique('Trocar')
+  await digitar(t, 'Id da empresa na Nota Gateway', 'EMPRESA-NOVA')
+  await t.clique('Salvar credencial')
+  assert.deepEqual(situacao.mock.calls.map(c => c.arguments), [['g1', 'cnpj-a'], ['g1', 'cnpj-a']])
+  const tela = textoDaTela()
+  assert.ok(tela.includes('AVISO DA EMPRESA NOVA') && tela.includes('Simples Nacional na NG: Não'))
+  assert.ok(!tela.includes('AVISO DA EMPRESA ANTIGA') && !tela.includes('Simples Nacional na NG: Sim'))
+})
+
+test('salvar só o ambiente da credencial não lê a Nota Gateway de novo', async () => {
+  const t = await montar()
+  await abrir(t, '11.111.111/0001-11')
+  await escolherOpcao(t, 'Ambiente', 'Homologacao')
+  await t.clique('Salvar credencial')
+  assert.deepEqual(pedidos(credencial), [{ grupoId: 'g1', cnpjGrupoId: 'cnpj-a', empresaId: '', ambiente: 'Homologacao' }])
+  assert.equal(situacao.mock.callCount(), 1)
+})
+
+test('o primeiro cadastro da empresa do CNPJ lê a Nota Gateway uma vez só, também quando a lista nova chega antes de a gravação voltar', async () => {
+  let gravacaoVolta!: () => void
+  credencial.mock.mockImplementationOnce(() => new Promise<{ ok: true }>(resolver => { gravacaoVolta = () => resolver({ ok: true }) }))
+  const t = await montar()
+  await abrir(t, '11.111.111/0002-92')
+  await t.clique('Cadastrar')
+  await digitar(t, 'Id da empresa na Nota Gateway', 'EMPRESA-B')
+  await t.clique('Salvar credencial')
+  assert.equal(situacao.mock.callCount(), 0, 'sem empresa, nada a ler')
+  const comEmpresa = { ...B, ng: { ambiente: 'Homologacao' as const } }
+  await t.redesenhar(props({ grupos: [{ ...GRUPOS[0], cnpjs: [A, comEmpresa] }, GRUPOS[1]] }))
+  await t.act(async () => { gravacaoVolta(); await esperar(50) })
+  assert.deepEqual(situacao.mock.calls.map(c => c.arguments), [['g1', 'cnpj-b']])
+})
+
 /** Escolhe o arquivo no diálogo aberto: a prévia sai ao escolher. O foco passa antes ao campo do arquivo, como no clique do usuário (o do site refaz a prévia ao perder o foco). */
 const escolherArquivo = (t: Tela) => t.act(async () => {
   const campoArquivo = document.querySelector('input[type="file"]') as HTMLInputElement
