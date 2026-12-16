@@ -23,3 +23,8 @@ export function numeracaoDaEmpresa(empresa: unknown): Record<Ambiente, Numeracao
   }
   return { Producao: doAmbiente('Producao'), Homologacao: doAmbiente('Homologacao') }
 }
+
+/** N06 (#628): só a homologação que ainda não tem numeração ganha sugestão; a de produção vem da última nota emitida, nunca de um palpite. */
+export function sugestaoDaNumeracao(ambiente: Ambiente, atual: Numeracao | null): Numeracao | null {
+  return ambiente === 'Homologacao' && atual === null ? { serie: '2', proximoNumero: 1 } : null
+}
