@@ -619,6 +619,24 @@ test('CNPJ sem credencial da NG recusa sem chamar a NG; sem a variável do token
   })
 })
 
+test('credencial em produção fora do deploy de produção: o pedido de homologação recebe a frase do ambiente, sem nenhum fetch nem log', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const c = await contaComEmpresa(tx, 'ForaDaProducao', 'Producao')
+    const pedidos = responderEmSequencia([])
+    const antes = process.env.VERCEL_ENV
+    process.env.VERCEL_ENV = 'preview'
+    try {
+      const r = await gravar(tx, pedidoDe(c, { ambiente: 'Homologacao', serie: '2', proximoNumero: 9, esperado: { serie: '2', proximoNumero: 5 } }))
+      assert.deepEqual(r, { ok: false, erro: 'Fora da produção, a Nota Gateway só roda em homologação: troque o ambiente do grupo em Admin → Notas fiscais' })
+    } finally {
+      if (antes === undefined) delete process.env.VERCEL_ENV
+      else process.env.VERCEL_ENV = antes
+    }
+    assert.deepEqual(pedidos, [])
+    assert.deepEqual(await logDaNumeracao(tx, c.grupoId), [])
+  })
+})
+
 test('pedido forjado: série e número fora do limite, ambiente fora da lista e campos a mais não chegam à NG nem mudam a empresa que ela recebe', async () => {
   await emTransacaoDesfeita(async tx => {
     const c = await contaComEmpresa(tx, 'Forjado', 'Homologacao')
