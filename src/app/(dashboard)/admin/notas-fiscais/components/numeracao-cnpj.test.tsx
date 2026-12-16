@@ -443,6 +443,28 @@ test('T14: trocar a empresa do CNPJ recomeça o bloco com os números da empresa
   assert.ok(textoDo(cartao('Produção')).includes('Na Nota Gateway: série 9, próximo número 5000'), 'a releitura da empresa antiga é descartada')
 })
 
+test('T14: trocar a empresa do CNPJ com o envio pendente: a resposta sai no aviso do canto com o CNPJ e o ambiente enviados, e o bloco novo não mostra o número antigo nem lê de novo', async () => {
+  let responder!: () => void
+  gravar.mock.mockImplementationOnce(() => new Promise<ResultadoNumeracao>(resolver => { responder = () => resolver({ ok: true, numeracao: { serie: '2', proximoNumero: 20 } }) }))
+  situacao.mock.mockImplementationOnce(async () => lida(painelDe({ Producao: { atual: { serie: '9', proximoNumero: 5000 }, ultimaDoMova: null }, Homologacao: { atual: null, sugestao: { serie: '2', proximoNumero: 1 } } })), 1)
+  const t = await abrir()
+  await preencher('Homologação', 'Próximo número', '20')
+  await t.act(async () => { clicar(botao('Salvar numeração de homologação')); await esperar(50) })
+  await t.clique('Trocar')
+  await digitar(campoSolto('Id da empresa na Nota Gateway'), 'EMPRESA-NOVA')
+  await t.clique('Salvar credencial')
+  assert.equal(situacao.mock.callCount(), 2, 'a leitura da empresa nova')
+  const antes = situacao.mock.callCount()
+
+  await t.act(async () => { responder(); await esperar(50) })
+  assert.deepEqual(toast.success.mock.calls.map(c => c.arguments[0]), ['Credencial salva', 'Numeração de homologação do CNPJ 11.111.111/0001-11 gravada: série 2, próximo número 20.'])
+  assert.equal(situacao.mock.callCount(), antes, 'nenhuma releitura por causa da gravação da empresa antiga')
+  const homologacao = cartao('Homologação')
+  assert.ok(textoDo(homologacao).includes('Na Nota Gateway: não configurada') && !textoDo(homologacao).includes('Gravada na Nota Gateway'))
+  assert.deepEqual([campoDo(homologacao, 'Série').value, campoDo(homologacao, 'Próximo número').value], ['2', '1'])
+  assert.ok(textoDo(cartao('Produção')).includes('Na Nota Gateway: série 9, próximo número 5000'))
+})
+
 // ─── "Falta: numeração" no topo do painel (N12) ─────────────────────────────
 
 const painelAberto = () => document.querySelector('[data-slot="sheet-content"]')?.textContent ?? ''
