@@ -9,7 +9,7 @@ const linha = {
   gruposAcesso: [], gruposAprovacao: [], papeisExtras: [], modulosExtras: [], modulosBloqueados: [],
 }
 let cargoAtual: { nome: string; papelBase: string } | null = null
-const db = { select: () => ({ from: () => ({ where: () => ({ limit: async () => [linha] }) }) }) }
+const db = { select: () => ({ from: () => ({ leftJoin: () => ({ where: () => ({ limit: async () => [linha] }) }) }) }) }
 
 mock.module('@/lib/supabase/server', { namedExports: { createClient: async () => ({ auth: { getClaims: async () => ({ data: { claims: { sub: 'u1' } } }) } }) } })
 mock.module('@/lib/db', { namedExports: { db } })

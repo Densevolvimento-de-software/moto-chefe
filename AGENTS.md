@@ -248,6 +248,9 @@ leitura e gravação:
 - Liberou um módulo? O item do menu aparece para **todos** que têm a permissão,
   inclusive admin — senão o Cesar não consegue validar. Menu e permissão de rota
   ficam em `src/lib/navegacao.ts`.
+- Tela nova em `ITENS` fica fora do menu e da rota de quem tem o CD como loja e não é de `ADMINS` até o id
+  entrar em `ITENS_DO_CD` (`navegacao.ts`, ADR-0030); página ou impressão que confere o papel à mão, sem
+  `usuarioPodeAcessar`, abre para ele.
 - Quem aprova o quê se configura em `/admin/usuarios`, não com e-mail no código.
 
 ## Liberação gradual

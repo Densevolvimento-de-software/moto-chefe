@@ -1,12 +1,14 @@
-// Teste de banco do recibo de venda de peças (#627), contra o Postgres descartável.
+// Teste de banco do recibo de venda de peças (#627 e #631, PR3), contra o Postgres descartável.
 // Só a fronteira de fora é simulada (sessão, cookies, redirect e notFound do Next, em `paginaPorConta`). Escopo, empresa e consulta rodam de verdade.
 import { before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { formatarCpfCnpj } from '@/lib/documento'
 import { NaoEncontrada, paginaPorConta } from '@/test/pagina-por-conta'
-import { type Base, cnpjDeTeste, idDoInsert, semearGrupo, semearUsuario } from '@/test/semear-conta'
+import { type Base, cnpjDeTeste, idDoInsert, nomeDeTeste, semearCd, semearGrupo, semearLoja, semearUsuario } from '@/test/semear-conta'
+import { sessaoDe } from '@/test/sessao'
 
 const pagina = paginaPorConta('PEC627')
 let Pagina: typeof import('./page')['default']
@@ -82,4 +84,45 @@ test('loja CD, sem CNPJ: o cabeçalho do recibo sai sem a linha de CNPJ, nunca c
   const html = await renderizar({ ...base, lojaId: cdId }, await vendaDePecas(cdId, vendedorId))
   assert.ok(html.includes(`${base.prefixo} ${base.nome}`), 'a razão cai no nome do grupo')
   assert.equal(/CNPJ\s*<\/p>/.test(html), false)
+})
+
+// ── CD (#631, PR3): Peças está fora da lista do menu de quem tem o CD como loja (D3), então o recibo não abre para ele. O escopo do gestor
+// é o grupo inteiro: sem a regra do menu, o aux_adm do CD abriria pela URL o recibo, com nome e documento do cliente, de outra loja. ──
+
+/** Grupo com a loja da base, o CD e uma 2ª loja comum; o vendedor da base fez a venda de peças da 2ª loja. */
+async function grupoComCd() {
+  const base = await pagina.conta(randomUUID().slice(0, 8), cnpjDeTeste())
+  const cdId = await semearCd(pagina.db(), base.grupoId, nomeDeTeste('PEC627', base.nome, 'CD'))
+  const outraLojaId = await semearLoja(pagina.db(), base.grupoId, nomeDeTeste('PEC627', base.nome, 'Outra'))
+  const vendedorId = await semearUsuario(pagina.db(), base, { papel: 'vendedor', rotulo: 'vend' })
+  return { base, cdId, vendedorId, vendaDeOutraLoja: await vendaDePecas(outraLojaId, vendedorId) }
+}
+
+// `extra` põe a loja e o tipo dela como o getUsuarioLogado os devolveria; o grupo ativo é o do cookie.
+const abrirComo = async (base: Base, vendaId: string, papel: string, extra: Record<string, unknown>) => {
+  pagina.entrar({ ...sessaoDe(base, papel, `${base.prefixo}-${papel}`), ...extra }, base.grupoId)
+  return renderToStaticMarkup(await Pagina({ params: Promise.resolve({ id: vendaId }) }))
+}
+
+test('aux_adm com o CD como loja volta ao Dashboard ao abrir o recibo de venda de peças de outra loja do grupo', async () => {
+  const { base, cdId, vendaDeOutraLoja } = await grupoComCd()
+  await assert.rejects(abrirComo(base, vendaDeOutraLoja, 'aux_adm', { lojaId: cdId, lojaTipo: 'cd' }), /redirect \/dashboard/)
+})
+
+test('vendedor com o CD como loja volta ao Dashboard, mesmo com a venda de peças antiga da loja dele', async () => {
+  const { base, cdId, vendedorId } = await grupoComCd()
+  const vendaAntigaDoCd = await vendaDePecas(cdId, vendedorId)
+  await assert.rejects(abrirComo(base, vendaAntigaDoCd, 'vendedor', { lojaId: cdId, lojaTipo: 'cd' }), /redirect \/dashboard/)
+})
+
+test('aux_adm de loja comum e sócio com o CD como loja abrem o recibo de outra loja do grupo, e o vendedor o da loja dele, como sempre', async () => {
+  const { base, cdId, vendedorId, vendaDeOutraLoja } = await grupoComCd()
+  assert.match(await abrirComo(base, vendaDeOutraLoja, 'aux_adm', { lojaTipo: 'loja' }), /Recibo de venda/)
+  assert.match(await abrirComo(base, vendaDeOutraLoja, 'admin_socio', { lojaId: cdId, lojaTipo: 'cd' }), /Recibo de venda/)
+  assert.match(await abrirComo(base, await vendaDePecas(base.lojaId, vendedorId), 'vendedor', { lojaTipo: 'loja' }), /Recibo de venda/)
+})
+
+test('aux_adm com Peças bloqueada por pessoa volta ao Dashboard, como na tela de Peças', async () => {
+  const { base, vendaDeOutraLoja } = await grupoComCd()
+  await assert.rejects(abrirComo(base, vendaDeOutraLoja, 'aux_adm', { lojaTipo: 'loja', modulosBloqueados: ['pecas'] }), /redirect \/dashboard/)
 })
