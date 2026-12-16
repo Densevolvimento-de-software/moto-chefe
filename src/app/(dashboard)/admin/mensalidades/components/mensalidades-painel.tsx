@@ -1,6 +1,6 @@
 'use client'
 import { useState, useTransition } from 'react'
-import { ChevronDown, ChevronUp } from 'lucide-react'
+import { ChevronDown } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -96,14 +96,15 @@ function CartaoDoGrupo({ g, hoje, pendente, onIsentar, onConferir }: {
   // Vem aberto quando algo pede atenção (loja bloqueada, vencida, sem ficha ou sem valor, ou grupo isento); em dia ou a vencer, recolhido.
   const [aberto, setAberto] = useState(situacoes.some(s => s !== 'em-dia' && s !== 'aberta'))
   const cds = g.lojas.filter(l => l.tipo === 'cd').length
+  const idDasLojas = `lojas-${g.id}`
   return (
     <section className="bg-card rounded-lg border p-4 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           {g.lojas.length > 0 && (
-            <button type="button" aria-expanded={aberto} aria-label={`${aberto ? 'Recolher' : 'Expandir'} ${g.nome}`} className="text-muted-foreground" onClick={() => setAberto(!aberto)}>
-              {aberto ? <ChevronUp className="size-[18px]" /> : <ChevronDown className="size-[18px]" />}
-            </button>
+            <Button variant="ghost" size="icon" className="size-11 text-muted-foreground sm:size-8" aria-expanded={aberto} aria-controls={aberto ? idDasLojas : undefined} aria-label={`Ver lojas de ${g.nome}`} onClick={() => setAberto(!aberto)}>
+              <ChevronDown aria-hidden className={`size-[18px] ${aberto ? 'rotate-180' : ''}`} />
+            </Button>
           )}
           <h2 className="font-semibold">{g.nome}</h2>
           <SeloDoGrupo g={g} situacoes={situacoes} />
@@ -119,7 +120,7 @@ function CartaoDoGrupo({ g, hoje, pendente, onIsentar, onConferir }: {
         {g.isento && ' · não cobra e não bloqueia'}
       </p>
       {aberto && (
-        <ul className="space-y-2">
+        <ul id={idDasLojas} className="space-y-2">
           {g.lojas.map(l => (
             <li key={l.id} className={`rounded-md border p-2 text-sm ${l.paga ? '' : 'border-dashed bg-muted/50 text-muted-foreground'}`}>
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1">

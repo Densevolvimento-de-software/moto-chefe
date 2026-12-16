@@ -79,6 +79,20 @@ test('o chevron abre e recolhe o grupo, sem mexer nos outros', async () => {
   assert.match(textoDaTela(), /Loja Única/)
 })
 
+test('a seta do grupo é um botão de 44 px no celular, com o mesmo rótulo aberta ou recolhida e aria-controls que aponta para a lista de lojas aberta', async () => {
+  const t = await montar([norte(), sul()])
+  const seta = (nome: string) => chevron(nome) as HTMLButtonElement
+  const listaDe = (nome: string) => document.getElementById(seta(nome).getAttribute('aria-controls') ?? 'sem-id')
+  assert.ok(seta('Grupo Norte').className.includes('size-11'), 'alvo de toque de 44 px no celular')
+  assert.deepEqual([seta('Grupo Norte').getAttribute('aria-label'), seta('Grupo Norte').getAttribute('aria-expanded')], ['Ver lojas de Grupo Norte', 'true'])
+  assert.ok(listaDe('Grupo Norte')?.querySelector('li'), 'aberta: aria-controls aponta para a lista de lojas')
+  assert.deepEqual([seta('Grupo Sul').getAttribute('aria-label'), seta('Grupo Sul').getAttribute('aria-expanded'), seta('Grupo Sul').getAttribute('aria-controls')],
+    ['Ver lojas de Grupo Sul', 'false', null], 'recolhida: o mesmo rótulo, e nada para apontar')
+  await t.act(async () => clicar(seta('Grupo Sul')))
+  assert.deepEqual([seta('Grupo Sul').getAttribute('aria-label'), seta('Grupo Sul').getAttribute('aria-expanded')], ['Ver lojas de Grupo Sul', 'true'], 'o rótulo não muda ao abrir')
+  assert.ok(listaDe('Grupo Sul')?.querySelector('li'))
+})
+
 test('grupo isento: selo "Isento", "Voltar a cobrar", as lojas isentas, "não cobra e não bloqueia" e nenhuma linha vermelha; a cobrança vencida segue com "Conferir agora"', async () => {
   await montar([norte({ isento: true }), sul()])
   const tela = textoDaTela()
