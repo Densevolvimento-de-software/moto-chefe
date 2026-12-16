@@ -14,6 +14,7 @@ type Loja = GrupoMensalidade['lojas'][number]
 const SELOS = {
   isento: ['border-border text-muted-foreground', 'Isento'],
   'sem-ficha': ['border-border text-muted-foreground', 'Sem ficha'],
+  'sem-valor': ['border-border text-muted-foreground', 'Sem valor'],
   'sem-acesso': ['border-border text-muted-foreground', 'Sem 1º acesso'],
   bloqueada: ['border-destructive text-destructive', 'Bloqueada'],
   vencida: ['border-warning text-warning', 'Vencida'],
@@ -25,7 +26,7 @@ type Situacao = keyof typeof SELOS
 const Selo = ({ s, texto = SELOS[s][1] }: { s: Situacao; texto?: string }) => <Badge variant="outline" className={SELOS[s][0]}>{texto}</Badge>
 
 const situacaoDaLoja = (g: GrupoMensalidade, l: Loja, hoje: string): Situacao =>
-  g.isento ? 'isento' : l.bloqueada ? 'bloqueada' : l.abertas.some(m => m.vencimento < hoje) ? 'vencida' : l.abertas.length ? 'aberta' : l.valor_mensal ? 'em-dia' : 'sem-ficha'
+  g.isento ? 'isento' : l.bloqueada ? 'bloqueada' : l.abertas.some(m => m.vencimento < hoje) ? 'vencida' : l.abertas.length ? 'aberta' : l.valor_mensal ? 'em-dia' : l.tem_ficha ? 'sem-valor' : 'sem-ficha'
 
 /** O pior caso das lojas que pagam: quantas estão bloqueadas, depois quantas vencidas. */
 function SeloDoGrupo({ g, situacoes }: { g: GrupoMensalidade; situacoes: Situacao[] }) {
@@ -122,7 +123,8 @@ function CartaoDoGrupo({ g, hoje, pendente, onIsentar, onConferir }: {
                 <span className="font-semibold">{l.nome}</span>
                 {l.paga ? <Selo s={situacaoDaLoja(g, l, hoje)} /> : <Badge variant="outline" className={SELOS.isento[0]}>{l.tipo === 'cd' ? 'CD' : 'Desativada'}</Badge>}
                 <span className="text-muted-foreground">
-                  {!l.paga ? 'não paga' : l.valor_mensal ? `R$ ${formatarNumeroBR(Number(l.valor_mensal))} por mês` : 'Sem valor (ligue uma ficha à loja em Adesões)'}
+                  {!l.paga ? 'não paga' : l.valor_mensal ? `R$ ${formatarNumeroBR(Number(l.valor_mensal))} por mês`
+                    : l.tem_ficha ? 'Sem valor (preencha na ficha, em Adesões)' : 'Sem valor (ligue uma ficha à loja em Adesões)'}
                 </span>
               </div>
               {l.abertas.map(m => (

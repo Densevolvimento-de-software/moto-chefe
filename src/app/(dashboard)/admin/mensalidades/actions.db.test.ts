@@ -185,6 +185,14 @@ test('loja desativada só aparece com cobrança em aberto', async () => {
     [[nomeDeTeste(P, 'Fechadas', 'Loja'), true, true, 0], [nomeDeTeste(P, 'Fechadas', 'ComCobranca'), false, false, 1]])
 })
 
+test('a loja diz se tem ficha: a ficha ligada sem valor mensal tem ficha e valor nulo, e a loja sem ficha não tem nem uma coisa nem outra', async () => {
+  const g = await semearContaBase(db, { prefixo: P, nome: 'SemValor', cnpj: cnpjDeTeste() })
+  await semearLoja(db, g.grupoId, nomeDeTeste(P, 'SemValor', 'Segunda'))
+  await semearAdesao(db, g, { lojaId: g.lojaId, valorMensal: null })
+  assert.deepEqual((await doGrupo(g.grupoId))[0].lojas.map(l => [l.nome, l.tem_ficha, l.valor_mensal]),
+    [[nomeDeTeste(P, 'SemValor', 'Loja'), true, null], [nomeDeTeste(P, 'SemValor', 'Segunda'), false, null]])
+})
+
 test('o valor mostrado é o da ficha ligada à loja: a configuração do grupo não o muda nem o inventa para loja sem ficha', async () => {
   const comFicha = await semearContaBase(db, { prefixo: P, nome: 'Override', cnpj: cnpjDeTeste() })
   await semearAdesao(db, comFicha, { lojaId: comFicha.lojaId, valorMensal: '499' })

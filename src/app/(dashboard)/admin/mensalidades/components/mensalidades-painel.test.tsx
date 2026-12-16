@@ -35,7 +35,7 @@ const cobranca = (o: Partial<Cobranca> = {}): Cobranca => ({
   id: 'c-1', grupoId: 'g', lojaId: 'l', tipo: 'mensalidade', competencia: '2026-12', valor: '399.00', acrescimo: '8.78', vencimento: '2026-12-08', temLink: true, total: 407.78, ...o,
 })
 const loja = (nome: string, o: Partial<GrupoMensalidade['lojas'][number]> = {}): GrupoMensalidade['lojas'][number] => ({
-  id: `id-${nome}`, nome, tipo: 'loja', ativa: true, paga: true, valor_mensal: '399.00', bloqueada: false, abertas: [], ...o,
+  id: `id-${nome}`, nome, tipo: 'loja', ativa: true, paga: true, valor_mensal: '399.00', tem_ficha: true, bloqueada: false, abertas: [], ...o,
 })
 const grupo = (nome: string, lojas: GrupoMensalidade['lojas'], o: Partial<GrupoMensalidade> = {}): GrupoMensalidade => ({
   id: `g-${nome}`, nome, isento: false, primeiro_acesso_em: '2026-10-10', lojas, ...o,
@@ -99,9 +99,15 @@ test('adesão aberta: a loja aparece bloqueada e a cobrança, sem competência, 
 })
 
 test('loja sem ficha: "Sem ficha" e a ordem de ligar uma em Adesões, sem cobrança; o grupo sem problema fica "Em dia"', async () => {
-  await montar([norte({}, { valor_mensal: null }), sul()])
+  await montar([norte({}, { valor_mensal: null, tem_ficha: false }), sul()])
   assert.match(textoDaTela(), /Loja BairroSem fichaSem valor \(ligue uma ficha à loja em Adesões\)/)
   assert.match(textoDaTela(), /Grupo NorteEm dia/)
+})
+
+test('loja com ficha e sem valor mensal: "Sem valor" e a ordem de preencher a ficha, não "Sem ficha"; o grupo vem aberto por causa dela', async () => {
+  await montar([norte({}, { valor_mensal: null, tem_ficha: true }), sul()])
+  assert.match(textoDaTela(), /Loja BairroSem valorSem valor \(preencha na ficha, em Adesões\)/)
+  assert.ok(!textoDaTela().includes('Sem ficha') && !textoDaTela().includes('ligue uma ficha'))
 })
 
 test('a linha vermelha conta lojas, não grupos: duas lojas vencidas do mesmo grupo e uma de outro somam três', async () => {

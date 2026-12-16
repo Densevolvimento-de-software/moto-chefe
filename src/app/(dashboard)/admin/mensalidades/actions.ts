@@ -28,12 +28,12 @@ export async function listarMensalidadesAction() {
   `) as { id: string; nome: string; isento: boolean; primeiro_acesso_em: string | null }[]
   // As lojas em consulta à parte: a ficha é única por loja (índice), então o join não a repete, e o grupo não multiplica por loja.
   const lojasLinhas = await execRows(sql`
-    select l.id, l.grupo_id, l.nome, l.tipo, l.ativa, ${lojaQuePaga} as paga, a.valor_mensal::text as valor_mensal
+    select l.id, l.grupo_id, l.nome, l.tipo, l.ativa, ${lojaQuePaga} as paga, a.valor_mensal::text as valor_mensal, a.id is not null as tem_ficha
     from lojas l
     join grupos g on g.id = l.grupo_id and g.ativo
     left join adesoes_mova a on a.loja_id = l.id
     order by ${lojaQuePaga} desc, l.nome
-  `) as { id: string; grupo_id: string; nome: string; tipo: string; ativa: boolean; paga: boolean; valor_mensal: string | null }[]
+  `) as { id: string; grupo_id: string; nome: string; tipo: string; ativa: boolean; paga: boolean; valor_mensal: string | null; tem_ficha: boolean }[]
   const abertas = await db.select({
     id: mensalidades.id, grupoId: mensalidades.grupoId, lojaId: mensalidades.lojaId, tipo: mensalidades.tipo, competencia: mensalidades.competencia,
     valor: mensalidades.valor, acrescimo: mensalidades.acrescimo, vencimento: mensalidades.vencimento,
