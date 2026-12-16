@@ -16,7 +16,6 @@ import { sql } from 'drizzle-orm'
 import { cnpjDeTeste, nomeDeTeste, semearAdesao, semearCd, semearContaBase, semearLoja, semearUsuario, type Base } from '@/test/semear-conta'
 import { novoEsperando, sessaoQueSegura } from '@/test/corrida'
 import { emailValido } from '@/lib/email-valido'
-import { hojeBrt } from '@/lib/data-venda'
 import type { EntradaContrato } from '@/lib/adesao-contrato'
 
 const url = process.env.TEST_DATABASE_URL
@@ -281,8 +280,10 @@ const fichaDa = async (id: string) => (await linhas(sql`
   select grupo_id, loja_id, loja_ligada_em is not null as ligada, valor_mensal::text as valor, taxa_implantacao::text as taxa, status,
     atualizado_por, atualizado_em is not null as atualizada
   from adesoes_mova where id = ${id}`))[0]
+// Só o que o cron do outro arquivo, que roda em paralelo e pega qualquer grupo com 1º acesso, não muda: a loja e a taxa. O dia do vencimento
+// e o link da adesão (que ele cria ou preenche) se provam no espelho, em `mensalidade-por-loja.db.test.ts`.
 const adesoesDoGrupo = (grupoId: string) => linhas(sql`
-  select loja_id, valor::text as valor, vencimento::text as vencimento, status, link_pagamento is not null as tem_link
+  select loja_id, valor::text as valor
   from mensalidades where grupo_id = ${grupoId} and tipo = 'adesao'`)
 const FRASE_LOJA_NAO_ENCONTRADA = 'Loja não encontrada neste grupo'
 
@@ -296,11 +297,11 @@ test('admin_geral liga a ficha à loja do grupo: grava a loja, a data da ligaç�
   assert.deepEqual(revalidadas, ['/admin/adesoes'], 'a tela recarrega e mostra a loja ligada')
 })
 
-test('grupo que já teve o 1º acesso: a ligação cria a adesão da loja ligada, com a taxa da ficha e vencendo no dia, sem link nem e-mail', async () => {
+test('grupo que já teve o 1º acesso: a ligação cria a adesão da loja ligada, com a taxa da ficha, sem pedir link nem mandar e-mail', async () => {
   const g = await fichaDoGrupoDeDuasLojas('LigaComAcesso', { primeiroAcesso: true })
   const [emails, links] = [emailsEnviados, linksPedidos]
   assert.deepEqual(await ligarFichaALojaAction(g.adesaoId, g.segunda), { ok: true })
-  assert.deepEqual(await adesoesDoGrupo(g.grupoId), [{ loja_id: g.segunda, valor: '399.00', vencimento: hojeBrt(), status: 'aberta', tem_link: false }])
+  assert.deepEqual(await adesoesDoGrupo(g.grupoId), [{ loja_id: g.segunda, valor: '399.00' }])
   assert.deepEqual([emailsEnviados, linksPedidos], [emails, links], 'o link e o e-mail saem pelo cron do dia seguinte ou pelo "Pagar" do sócio')
 })
 

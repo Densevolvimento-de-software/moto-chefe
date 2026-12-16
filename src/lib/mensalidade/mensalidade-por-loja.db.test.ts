@@ -80,8 +80,8 @@ async function noEspelho(corpo: (tx: Tx) => Promise<void>) {
 }
 
 const linhas = async <T>(tx: Executor, q: ReturnType<typeof sql>) => ((await tx.execute(q)) as unknown as { rows: T[] }).rows
-const adesoesDo = (tx: Executor, grupoId: string) => linhas<{ id: string; loja_id: string; valor: string; vencimento: string }>(tx, sql`
-  select id, loja_id, valor::text as valor, vencimento::text as vencimento from mensalidades
+const adesoesDo = (tx: Executor, grupoId: string) => linhas<{ id: string; loja_id: string; valor: string; vencimento: string; tem_link: boolean }>(tx, sql`
+  select id, loja_id, valor::text as valor, vencimento::text as vencimento, link_pagamento is not null as tem_link from mensalidades
   where grupo_id = ${grupoId} and tipo = 'adesao' order by valor`)
 const primeiroAcessoDe = async (tx: Executor, grupoId: string) =>
   (await linhas<{ primeiro_acesso_em: string | null }>(tx, sql`select primeiro_acesso_em from grupos where id = ${grupoId}`))[0].primeiro_acesso_em
@@ -242,7 +242,7 @@ test('ligar a ficha a uma loja que já tem outra ficha: a frase diz de quem é, 
 }))
 
 // A loja A, com ficha e cobrança, não impede ligar a ficha da B: a trava do grupo que já cobrou é só para a cobrança em loja sem ficha.
-test('duas fichas no grupo que já teve o 1º acesso: ligar cada uma à sua loja cria a adesão de cada loja', () => noEspelho(async tx => {
+test('duas fichas no grupo que já teve o 1º acesso: ligar cada uma à sua loja cria a adesão de cada loja, que vence no dia da ligação e nasce sem link', () => noEspelho(async tx => {
   const g = await semearContaBase(tx, { prefixo: PREFIXO, nome: 'LigaDuas', cnpj: cnpjDeTeste() })
   const segunda = await semearLoja(tx, g.grupoId, nomeDeTeste(PREFIXO, 'LigaDuas', 'Segunda'))
   const fichaA = await semearAdesao(tx, g, { versao: 2, taxa: '399' })
@@ -251,8 +251,9 @@ test('duas fichas no grupo que já teve o 1º acesso: ligar cada uma à sua loja
   for (const [adesaoId, lojaId] of [[fichaA, g.lojaId], [fichaB, segunda]]) {
     assert.deepEqual(await ligarFichaALoja({ adesaoId, lojaId, usuarioId: randomUUID() }, tx, AGORA), { ok: true })
   }
-  assert.deepEqual((await adesoesDo(tx, g.grupoId)).map(x => [x.loja_id, x.valor, x.vencimento]),
-    [[g.lojaId, '399.00', '2026-12-15'], [segunda, '599.00', '2026-12-15']])
+  // Aqui o cron do outro arquivo não alcança (transação desfeita): o dia e o link da adesão ficam como a ligação os deixou.
+  assert.deepEqual((await adesoesDo(tx, g.grupoId)).map(x => [x.loja_id, x.valor, x.vencimento, x.tem_link]),
+    [[g.lojaId, '399.00', '2026-12-15', false], [segunda, '599.00', '2026-12-15', false]])
 }))
 
 test('a adesão que o banco recusa não desfaz a ligação: a ficha fica ligada, a falha vai para o log e a transação segue usável', () => noEspelho(async tx => {
