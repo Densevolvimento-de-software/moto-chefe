@@ -290,9 +290,12 @@ async function editarGrupo(id: string, dados: EditarGrupoInput) {
       blingClientSecret: dados.blingClientSecret?.trim() || null,
       sigla: normalizarSigla(dados.sigla),
     }).where(eq(grupos.id, id))
-    // Com 1 CNPJ, a linha dele acompanha o `ativo` do grupo, pelo id lido acima. O espelho da 0253 faz o mesmo hoje; esta escrita fica para
-    // quando ele sair (0254). Com 2 ou mais, cada CNPJ guarda o seu.
-    if (linhas.length === 1) await tx.update(cnpjsGrupo).set({ ativo: dados.ativo }).where(and(eq(cnpjsGrupo.id, linhas[0].id), eq(cnpjsGrupo.grupoId, grupo.id)))
+    // O grupo que volta de inativo para ativo reativa todos os CNPJs dele: nenhuma tela desativa um CNPJ sozinho, e o 1º que ficou inativo junto com
+    // o grupo (regra abaixo) sumiria da tela de notas fiscais por CNPJ depois de o 2º nascer. O `ativo` de antes vem da leitura trancada acima.
+    // Fora disso, com 1 CNPJ a linha dele acompanha o `ativo` do grupo, pelo id lido acima (o espelho da 0253 faz o mesmo hoje; esta escrita fica
+    // para quando ele sair, 0254); com 2 ou mais, cada CNPJ guarda o seu.
+    if (!grupo.ativo && dados.ativo) await tx.update(cnpjsGrupo).set({ ativo: true }).where(eq(cnpjsGrupo.grupoId, grupo.id))
+    else if (linhas.length === 1) await tx.update(cnpjsGrupo).set({ ativo: dados.ativo }).where(and(eq(cnpjsGrupo.id, linhas[0].id), eq(cnpjsGrupo.grupoId, grupo.id)))
     for (const c of cnpjsEditados) await editarCnpjDoGrupo(tx, grupo.id, c.id, c.dados)
     await aplicarCredencialMp(tx, id, usuario.id, mp.plano)
     // Por último: uma recusa dele desfaz tudo o que este Salvar gravou. Nasce ativo, qualquer que seja o `ativo` do grupo aqui, e sem loja. As regras do grupo

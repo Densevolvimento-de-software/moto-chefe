@@ -1057,6 +1057,75 @@ test('grupo desativado no mesmo Salvar em que nasce o 2º CNPJ: a linha do 1º a
   assert.deepEqual(grupo, { ...antes, ativo: false, ...DADOS_NO_BANCO })
 })
 
+// Reativar o grupo reativa os CNPJs dele (Luis, 16/12): nenhuma tela desativa um CNPJ sozinho, então não há escolha da pessoa a preservar. Sem isto, o 1º CNPJ
+// que ficou inativo ao desativar o grupo (regra do grupo de 1 CNPJ) some da tela de notas fiscais por CNPJ e só o banco o conserta.
+const ativosDosCnpjs = async (grupoId: string) => (await execRows(sql`select ativo from cnpjs_grupo where grupo_id = ${grupoId}`)).map(c => c.ativo)
+
+test('o grupo é desativado e o 2º CNPJ nasce no mesmo Salvar: reativar o grupo depois deixa os dois CNPJs ativos', async () => {
+  const a = await conta('A')
+  comoAdmin(a)
+  const cnpjId = await cnpjIdDoGrupo(db, a.grupoId)
+
+  await comChave([a.grupoId], async () => {
+    assert.deepEqual(await editar(a.grupoId, { ativo: false, cnpjs: [empresa(cnpjId)], cnpjNovo: cnpjNovo() }), SEM_AVISO)
+  })
+  assert.deepEqual((await ativosDosCnpjs(a.grupoId)).sort(), [false, true])
+
+  assert.deepEqual(await editar(a.grupoId, { ativo: true }), SEM_AVISO)
+  assert.deepEqual(await ativosDosCnpjs(a.grupoId), [true, true])
+  assert.equal((await fotoDoGrupo(a.grupoId)).grupo.ativo, true)
+})
+
+test('o 2º CNPJ nasce num grupo que já estava inativo: reativar o grupo depois deixa os dois CNPJs ativos', async () => {
+  const a = await conta('A')
+  comoAdmin(a)
+  assert.deepEqual(await editar(a.grupoId, { ativo: false }), SEM_AVISO)
+  assert.deepEqual(await ativosDosCnpjs(a.grupoId), [false])
+
+  await comChave([a.grupoId], async () => {
+    assert.deepEqual(await editar(a.grupoId, { ativo: false, cnpjNovo: cnpjNovo() }), SEM_AVISO)
+  })
+  assert.deepEqual((await ativosDosCnpjs(a.grupoId)).sort(), [false, true])
+
+  assert.deepEqual(await editar(a.grupoId, { ativo: true }), SEM_AVISO)
+  assert.deepEqual(await ativosDosCnpjs(a.grupoId), [true, true])
+})
+
+// Guarda: já passa sem a correção. Só a volta de inativo para ativo reativa; um Salvar comum não liga a linha que está inativa por baixo da tela.
+test('Salvar num grupo que já está ativo não liga o CNPJ que está inativo', async () => {
+  const g = await contaComDoisCnpjs('Ativo')
+  comoAdmin(g)
+  await db.execute(sql`update cnpjs_grupo set ativo = false where id = ${g.cnpjBId}`)
+
+  assert.deepEqual(await editar(g.grupoId, { ativo: true, cnpjs: [empresa(g.cnpjAId)] }), SEM_AVISO)
+  const porId = Object.fromEntries((await execRows(sql`select id, ativo from cnpjs_grupo where grupo_id = ${g.grupoId}`)).map(c => [c.id, c.ativo]))
+  assert.deepEqual(porId, { [g.cnpjAId]: true, [g.cnpjBId]: false })
+})
+
+// O `ativo` de antes é lido depois do lock do grupo: se outra gravação o ativou enquanto este pedido esperava, o grupo já estava ativo e nenhuma linha muda.
+// Guarda: um `ativo` lido antes do lock reativaria o CNPJ. A outra sessão ativa só o grupo, e o CNPJ inativo é o que sobrou de antes.
+test('reativar espera quem está mexendo no grupo: o grupo que a outra gravação já ativou não reativa os CNPJs', async () => {
+  const g = await contaComDoisCnpjs('Espera')
+  comoAdmin(g)
+  await db.execute(sql`update grupos set ativo = false where id = ${g.grupoId}`)
+  await db.execute(sql`update cnpjs_grupo set ativo = false where id = ${g.cnpjBId}`)
+  const sessaoQueMexe = await sessaoQueSegura(url)
+  try {
+    await sessaoQueMexe.travar('select id from grupos where id = $1 for no key update', [g.grupoId])
+    const nossa = editar(g.grupoId, { ativo: true, cnpjs: [empresa(g.cnpjAId)] }).then(r => r, (e: unknown) => e)
+    await novoEsperando(sessaoQueMexe, [sessaoQueMexe.pid])
+    await sessaoQueMexe.travar('update grupos set ativo = true where id = $1', [g.grupoId])
+    await sessaoQueMexe.soltar()
+
+    assert.deepEqual(await nossa, SEM_AVISO)
+  } finally {
+    await sessaoQueMexe.fim()
+  }
+  assert.equal((await fotoDoGrupo(g.grupoId)).grupo.ativo, true)
+  const porId = Object.fromEntries((await execRows(sql`select id, ativo from cnpjs_grupo where grupo_id = ${g.grupoId}`)).map(c => [c.id, c.ativo]))
+  assert.deepEqual(porId, { [g.cnpjAId]: true, [g.cnpjBId]: false })
+})
+
 test('editar com o CNPJ novo atualiza a lista de grupos e a de lojas', async () => {
   const a = await conta('A')
   comoAdmin(a)
