@@ -489,3 +489,15 @@ test('T16 (N12): a falta de um CNPJ não aparece no painel do outro, nem enquant
   assert.ok(painelAberto().includes('Lendo a numeração na Nota Gateway...'))
   assert.ok(!cabecalho().includes('numeração') && !cabecalho().includes('Falta'))
 })
+
+test('T16 (N12): o painel avisa a lista da falta quando a lê e avisa que não há mais falta quando é desmontado, para o topo do painel seguinte não nascer com ela', async () => {
+  situacao.mock.mockImplementation(async () => lida(painelDe({ Producao: { atual: null, ultimaDoMova: null } })))
+  const avisos: boolean[] = []
+  const { PainelCnpj } = await import('./painel-cnpj')
+  const t = await montarDialogo(PainelCnpj, { grupoId: 'g1', c: COM_EMPRESA, logoUrl: null, podeEditarCredencial: true, onFaltaNumeracao: (falta: boolean) => { avisos.push(falta) } })
+  montados.push(t.desmontar)
+  await t.act(async () => { await esperar(50) })
+  assert.equal(avisos.at(-1), true)
+  await t.desmontar()
+  assert.equal(avisos.at(-1), false)
+})
