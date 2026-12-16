@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   acharCnpjNaLista, cnpjTem14Digitos, ehRecusaDoCnpj, escolherCnpjDoGrupo, escolherCnpjPeloTitular, FRASE_CNPJ_EM_OUTRO_GRUPO, FRASE_CNPJ_INVALIDO,
-  FRASE_CNPJ_JA_E_DO_GRUPO, FRASE_CNPJ_NAO_ENCONTRADO, FRASE_UM_CNPJ_SO, grupoTemVariosCnpjs, regrasDaLojaNova, rotuloDoCnpj, somenteDigitos, unicoOuNada,
+  FRASE_CNPJ_JA_E_DO_GRUPO, FRASE_CNPJ_JA_NA_LISTA, FRASE_CNPJ_NAO_ENCONTRADO, FRASE_UM_CNPJ_SO, grupoTemVariosCnpjs, regrasDaLojaNova, rotuloDoCnpj, somenteDigitos, unicoOuNada,
 } from './grupo-cnpj'
 
 test('acha a linha do CNPJ na lista, com ou sem máscara; nulo, vazio, 13 dígitos e fora da lista dão nada', () => {
@@ -67,8 +67,8 @@ test('escolha do CNPJ: a escolhida do grupo, o único sem escolha, e nada com 2 
 })
 
 // As telas de Novo Grupo e Nova loja reconhecem por estas frases a recusa sobre o número digitado e marcam o campo CNPJ (como o ehRecusaDoMp, no Mercado Pago).
-test('recusa sobre o número do CNPJ: dígito errado, de outro grupo e já deste grupo; as outras frases, também as que citam o CNPJ, não', () => {
-  for (const frase of [FRASE_CNPJ_INVALIDO, FRASE_CNPJ_EM_OUTRO_GRUPO, FRASE_CNPJ_JA_E_DO_GRUPO]) assert.equal(ehRecusaDoCnpj(frase), true, frase)
+test('recusa sobre o número do CNPJ: dígito errado, de outro grupo e já deste grupo (nas duas telas); as outras frases, também as que citam o CNPJ, não', () => {
+  for (const frase of [FRASE_CNPJ_INVALIDO, FRASE_CNPJ_EM_OUTRO_GRUPO, FRASE_CNPJ_JA_E_DO_GRUPO, FRASE_CNPJ_JA_NA_LISTA]) assert.equal(ehRecusaDoCnpj(frase), true, frase)
   for (const frase of [FRASE_CNPJ_NAO_ENCONTRADO, FRASE_UM_CNPJ_SO, 'Preencha nome, cidade e endereço da loja', 'Conta não encontrada']) {
     assert.equal(ehRecusaDoCnpj(frase), false, frase)
   }

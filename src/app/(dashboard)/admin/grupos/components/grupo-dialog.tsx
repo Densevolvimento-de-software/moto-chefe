@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -12,9 +12,10 @@ import { AVISO_OUTRO_CNPJ, ehRecusaDoMp } from '@/lib/mercadopago/frases'
 import { ehRecusaDoCnpj } from '@/lib/grupo-cnpj'
 import { chavePropriaAposSalvar } from '@/lib/pix-contas-liberadas'
 import { FALHA_AO_ROTULAR, NAO_ENCONTRADO } from '@/lib/rotulos-contas-mcp'
-import { CamposDoCnpj, CNPJ_EM_BRANCO } from '../../components/campos-do-cnpj'
+import { CamposDoCnpj, CNPJ_EM_BRANCO, type CnpjNovo } from '../../components/campos-do-cnpj'
 import { CamposDaLoja, LOJA_EM_BRANCO } from '../../components/campos-da-loja'
-import { CnpjsDoGrupo, cnpjsMudados, digitadosDosSalvos, type CnpjDoGrupoNaTela } from './cnpjs-do-grupo'
+import { BotaoDaLista } from './botao-da-lista'
+import { CartaoDoCnpjNovo, CnpjsDoGrupo, cnpjsMudados, digitadosDosSalvos, type CnpjDoGrupoNaTela } from './cnpjs-do-grupo'
 
 type Grupo = {
   id: string
@@ -117,6 +118,17 @@ export function GrupoDialog({ modo, inicial, contas = [], open, onOpenChange }: 
   const salvosEmTexto = JSON.stringify([salvosDoGrupo, salvosDosCnpjs])
   const [salvosVistos, setSalvosVistos] = useState(salvosEmTexto)
   const [digitadosDosCnpjs, setDigitadosDosCnpjs] = useState(salvosDosCnpjs)
+  // "Cadastrar CNPJ" (só no Editar, com a chave ligada): o cartão novo no fim da lista. Nulo = fechado. O Salvar do rodapé o grava; um CNPJ novo por Salvar.
+  const [cartaoNovo, setCartaoNovo] = useState<CnpjNovo | null>(null)
+  // Só o Desistir devolve o foco ao botão que reaparece no lugar do cartão; Cancelar e Salvar fecham o diálogo e o foco não vai para dentro dele.
+  const botaoCadastrarRef = useRef<HTMLButtonElement>(null)
+  const devolverFocoAoBotao = useRef(false)
+  useEffect(() => {
+    if (cartaoNovo === null && devolverFocoAoBotao.current) {
+      devolverFocoAoBotao.current = false
+      botaoCadastrarRef.current?.focus()
+    }
+  }, [cartaoNovo])
   if (salvosVistos !== salvosEmTexto) {
     setSalvosVistos(salvosEmTexto)
     reporDoGrupo()
@@ -133,7 +145,7 @@ export function GrupoDialog({ modo, inicial, contas = [], open, onOpenChange }: 
   function mudarAberto(aberto: boolean) {
     if (!aberto) {
       setMcpaiEndpointUrl(''); setMcpaiRemover(false); setLinhasPix(idsPixSalvos); setRotulos(null); setErroRotulos(null)
-      setMpToken(''); setMpRemover(false); setDigitadosDosCnpjs(salvosDosCnpjs)
+      setMpToken(''); setMpRemover(false); setDigitadosDosCnpjs(salvosDosCnpjs); setCartaoNovo(null)
       // Cancelar descarta tudo no Editar (D2). O Novo Grupo mantém o digitado: só é limpo depois de criar.
       if (modo === 'editar') reporDoGrupo()
       setErro(null)
@@ -156,6 +168,10 @@ export function GrupoDialog({ modo, inicial, contas = [], open, onOpenChange }: 
       toast.error(criando ? 'Preencha todos os campos' : 'Nome obrigatório')
       return
     }
+    if (cartaoNovo && !cartaoNovo.cnpj.trim()) {
+      toast.error('CNPJ obrigatório')
+      return
+    }
     setLoading(true)
     setErro(null)
     try {
@@ -163,7 +179,7 @@ export function GrupoDialog({ modo, inicial, contas = [], open, onOpenChange }: 
       // As actions devolvem a recusa como valor: lançada, ela some no build de produção (#404).
       const r = criando
         ? await criarGrupoAction({ ...dados, ...cnpjNovo, loja, contaId: contaId || null })
-        : await editarGrupoAction(inicial!.id, { ...dados, mpToken, mpRemover, mcpaiContasPix: chavePropria ? textoDosIdsPix(linhasPix) : '', cnpjs: cnpjsMudados(inicial!.cnpjs, salvosDosCnpjs, digitadosDosCnpjs) })
+        : await editarGrupoAction(inicial!.id, { ...dados, mpToken, mpRemover, mcpaiContasPix: chavePropria ? textoDosIdsPix(linhasPix) : '', cnpjs: cnpjsMudados(inicial!.cnpjs, salvosDosCnpjs, digitadosDosCnpjs), ...(cartaoNovo ? { cnpjNovo: cartaoNovo } : {}) })
       if (!r.ok) {
         setErro(r.erro)
         return
@@ -426,6 +442,17 @@ export function GrupoDialog({ modo, inicial, contas = [], open, onOpenChange }: 
                 variosCnpjs={inicial.variosCnpjs}
                 onChange={(id, campo, valor) => setDigitadosDosCnpjs(prev => ({ ...prev, [id]: { ...prev[id], [campo]: valor } }))}
               />
+              {cartaoNovo ? (
+                <CartaoDoCnpjNovo
+                  valores={cartaoNovo}
+                  cnpjInvalido={erroDoCnpj}
+                  salvando={loading}
+                  onChange={(campo, valor) => { setErro(null); setCartaoNovo(prev => prev && { ...prev, [campo]: valor }) }}
+                  onDesistir={() => { setErro(null); devolverFocoAoBotao.current = true; setCartaoNovo(null) }}
+                />
+              ) : inicial.variosCnpjs && (
+                <Button ref={botaoCadastrarRef} type="button" variant="outline" size="sm" onClick={() => setCartaoNovo(CNPJ_EM_BRANCO)}><Plus />Cadastrar CNPJ</Button>
+              )}
             </div>
           )}
           {modo === 'criar' && (
@@ -471,13 +498,12 @@ export function NovoGrupoButton({ contas }: { contas: ContaOpcao[] }) {
   )
 }
 
-export function EditarGrupoButton({ grupo }: { grupo: Grupo }) {
+/** `comTexto`: o botão do cartão da lista no celular (ícone e texto); sem ele, só o ícone da tabela. */
+export function EditarGrupoButton({ grupo, comTexto }: { grupo: Grupo; comTexto?: boolean }) {
   const [open, setOpen] = useState(false)
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)} className="text-muted-foreground hover:text-foreground p-1" title="Editar">
-        <Pencil size={14} />
-      </button>
+      <BotaoDaLista icone={<Pencil size={14} />} rotulo="Editar" titulo="Editar" comTexto={comTexto} onClick={() => setOpen(true)} />
       <GrupoDialog key={grupo.id} modo="editar" inicial={grupo} open={open} onOpenChange={setOpen} />
     </>
   )

@@ -25,9 +25,10 @@ const CAMPOS: Record<CampoDoCnpj, { rotulo: string; exemplo: string; ajuda?: str
 
 /**
  * `cnpjInvalido`: o servidor recusou o número digitado; só o campo CNPJ fica em vermelho (aria-invalid). `numeroTravado`: a ajuda sob o número,
- * que vira só leitura, com cadeado e sem campo para digitar (o número de um CNPJ já cadastrado não muda).
+ * que vira só leitura, com cadeado e sem campo para digitar (o número de um CNPJ já cadastrado não muda). `focarNumero`: o cursor já abre no número,
+ * para o cartão que acabou de aparecer no lugar do botão que o abriu.
  */
-export function CamposDoCnpj({ idBase, valores, onChange, cnpjInvalido, numeroTravado }: { idBase: string; valores: CnpjNovo; onChange: (campo: CampoDoCnpj, valor: string) => void; cnpjInvalido?: boolean; numeroTravado?: string }) {
+export function CamposDoCnpj({ idBase, valores, onChange, cnpjInvalido, numeroTravado, focarNumero }: { idBase: string; valores: CnpjNovo; onChange: (campo: CampoDoCnpj, valor: string) => void; cnpjInvalido?: boolean; numeroTravado?: string; focarNumero?: boolean }) {
   return (
     <div className="grid gap-x-4 gap-y-3 sm:grid-cols-2">
       {CAMPOS_DO_CNPJ.map(campo => {
@@ -40,7 +41,7 @@ export function CamposDoCnpj({ idBase, valores, onChange, cnpjInvalido, numeroTr
         return (
           <div key={campo} className={`space-y-1.5${larga ? ' sm:col-span-2' : ''}`}>
             <Label htmlFor={`${idBase}-${campo}`} className="text-xs">{rotulo}</Label>
-            <Input id={`${idBase}-${campo}`} value={valores[campo]} onChange={e => onChange(campo, e.target.value)} placeholder={exemplo} className="h-9 text-sm" aria-invalid={(campo === 'cnpj' && cnpjInvalido) || undefined} />
+            <Input id={`${idBase}-${campo}`} value={valores[campo]} onChange={e => onChange(campo, e.target.value)} placeholder={exemplo} className="h-9 text-sm" aria-invalid={(campo === 'cnpj' && cnpjInvalido) || undefined} autoFocus={(campo === 'cnpj' && focarNumero) || undefined} />
             {ajuda && <p className="text-[11px] text-muted-foreground">{ajuda}</p>}
           </div>
         )

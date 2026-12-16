@@ -71,11 +71,13 @@ export const FRASE_CNPJ_NAO_ENCONTRADO = 'CNPJ não encontrado neste grupo.'
 // serve às actions do admin_geral, que vê todas as Contas. Tela de quem é de uma Conta só não pode reusá-la.
 export const FRASE_CNPJ_EM_OUTRO_GRUPO = 'Este CNPJ já está em outro grupo. Cada CNPJ fica em um grupo só.'
 
-// As outras duas recusas sobre o número digitado. Ficam aqui e não em cnpj-da-loja-cadastro.ts, que importa o banco: o navegador reconhece
-// as 3 por `ehRecusaDoCnpj` e deixa o campo CNPJ em vermelho (como `ehRecusaDoMp` faz com o campo do Mercado Pago).
+// As outras recusas sobre o número digitado. Ficam aqui e não em cnpj-da-loja-cadastro.ts, que importa o banco: o navegador reconhece
+// todas por `ehRecusaDoCnpj` e deixa o campo CNPJ em vermelho (como `ehRecusaDoMp` faz com o campo do Mercado Pago).
 export const FRASE_CNPJ_INVALIDO = 'O CNPJ não é válido. Confira os números.'
 export const FRASE_CNPJ_JA_E_DO_GRUPO = 'Este CNPJ já é deste grupo. Escolha ele na lista, em "CNPJ da loja".'
-const RECUSAS_DO_CNPJ: readonly string[] = [FRASE_CNPJ_INVALIDO, FRASE_CNPJ_EM_OUTRO_GRUPO, FRASE_CNPJ_JA_E_DO_GRUPO]
+// A mesma recusa no Editar Grupo (#632): lá o CNPJ já cadastrado aparece na lista de cartões, e não existe "CNPJ da loja" para escolher.
+export const FRASE_CNPJ_JA_NA_LISTA = 'Este CNPJ já é deste grupo. Ele já aparece na lista de CNPJs.'
+const RECUSAS_DO_CNPJ: readonly string[] = [FRASE_CNPJ_INVALIDO, FRASE_CNPJ_EM_OUTRO_GRUPO, FRASE_CNPJ_JA_E_DO_GRUPO, FRASE_CNPJ_JA_NA_LISTA]
 export const ehRecusaDoCnpj = (erro: string) => RECUSAS_DO_CNPJ.includes(erro)
 
 // Chave `grupo_varios_cnpjs` desligada: o grupo usa um CNPJ só e a loja usa ele. É a ajuda sob o CNPJ fixo do Nova loja e a recusa
