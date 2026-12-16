@@ -13,6 +13,7 @@ import { formatarCpfCnpj } from '@/lib/documento'
 import { formatarNumeroBR } from '@/lib/numero-br'
 import { precoSugerido } from '@/lib/mova-empresa'
 import { mensagemRecusa } from '@/lib/adesao-recusa'
+import { rotuloDoGrupo } from '@/lib/adesao-grupo'
 import {
   CAMPOS_CONTRATO, ROTULO_STATUS_ADESAO, ROTULO_SITUACAO_CONTRATO, camposFaltando, situacaoContrato, taxaIsentaGravada,
   type CampoContrato, type StatusAdesao, type SituacaoContrato,
@@ -359,7 +360,7 @@ function Detalhe({ adesao: a, grupos, envioTravado, onFechar }: { adesao: Adesao
             <LojaDaFicha key={a.grupoId ?? ''} adesao={a} grupos={grupos} />
             {ativavel
               ? <AtivacaoLoja adesaoId={a.id} ativacao={ativacao} />
-              : <p className="text-sm text-muted-foreground">A loja se cria depois do contrato assinado e do grupo ligado.</p>}
+              : <p className="text-sm text-muted-foreground">A loja do grupo aparece aqui depois do contrato assinado e do grupo ligado.</p>}
           </TabsContent>
 
           <TabsContent value="acessos" keepMounted>
@@ -475,7 +476,7 @@ function GrupoVinculado({ adesao: a, grupos }: { adesao: AdesaoLinha; grupos: Gr
       >
         <option value="">Ainda não criado</option>
         {opcoes.map(g => (
-          <option key={g.id} value={g.id}>{g.nome} ({formatarCpfCnpj(g.cnpj)}){g.ativo ? '' : ' — inativo'}</option>
+          <option key={g.id} value={g.id}>{rotuloDoGrupo(g)}</option>
         ))}
       </select>
       <p className="text-xs text-muted-foreground">

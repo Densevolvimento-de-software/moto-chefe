@@ -9,12 +9,14 @@
 // grava a loja, a data e o autor e, se o grupo já teve o 1º acesso, cria a adesão da loja, sem pedir link nem mandar e-mail; ficha
 // recusada e grupo que já cobrou de uma loja que ficou sem ficha não ligam; a lista de fichas traz a loja ligada, se o grupo é isento e
 // as lojas do grupo de cada ficha.
+// A lista de grupos da ficha (#704): cada grupo uma vez, em ordem de nome, com os CNPJs que `cnpjs_grupo` guarda (1, 2 ou nenhum),
+// sem misturar os de outra Conta; só o admin_geral lê.
 // Fronteira mockada: sessão, e-mail, Mercado Pago e next/cache.
 import { after, before, beforeEach, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { cnpjDeTeste, nomeDeTeste, semearAdesao, semearCd, semearContaBase, semearLoja, semearUsuario, type Base } from '@/test/semear-conta'
+import { cnpjDeTeste, nomeDeTeste, semearAdesao, semearCd, semearContaBase, semearContaVazia, semearLoja, semearSegundoCnpj, semearUsuario, type Base } from '@/test/semear-conta'
 import { novoEsperando, sessaoQueSegura } from '@/test/corrida'
 import { emailValido } from '@/lib/email-valido'
 import type { EntradaContrato } from '@/lib/adesao-contrato'
@@ -49,6 +51,7 @@ let vincularGrupoAction: typeof import('./actions')['vincularGrupoAction']
 let recusarAdesaoAction: typeof import('./actions')['recusarAdesaoAction']
 let ligarFichaALojaAction: typeof import('./actions')['ligarFichaALojaAction']
 let listarAdesoesAction: typeof import('./actions')['listarAdesoesAction']
+let listarGruposAction: typeof import('./actions')['listarGruposAction']
 let registrarPrimeiroAcesso: typeof import('@/lib/primeiro-acesso')['registrarPrimeiroAcesso']
 let situacaoMensalidade: typeof import('@/lib/mensalidade/bloqueio')['situacaoMensalidade']
 let geral: Record<string, unknown> = {}
@@ -97,7 +100,7 @@ async function adesaoPendente(nome: string, taxa = '399.00', o: Parameters<typeo
 
 before(async () => {
   ;({ db } = await import('@/lib/db'))
-  ;({ enviarContratoAction, salvarDadosContratoAction, vincularGrupoAction, recusarAdesaoAction, ligarFichaALojaAction, listarAdesoesAction } = await import('./actions'))
+  ;({ enviarContratoAction, salvarDadosContratoAction, vincularGrupoAction, recusarAdesaoAction, ligarFichaALojaAction, listarAdesoesAction, listarGruposAction } = await import('./actions'))
   ;({ registrarPrimeiroAcesso } = await import('@/lib/primeiro-acesso'))
   ;({ situacaoMensalidade } = await import('@/lib/mensalidade/bloqueio'))
   const base = await semearContaBase(db, { prefixo: P, nome: 'Admin', cnpj: '00000000869999' })
@@ -511,4 +514,77 @@ test('a lista de fichas traz a loja ligada, a versão do contrato e, de cada fic
 
   usuarioDaSessao = { ...geral, papel: 'aux_adm' }
   await assert.rejects(listarAdesoesAction(), /Acesso restrito ao Admin Geral/)
+})
+
+/** Grupo sem nenhum CNPJ: o gatilho da 0253 não cria linha em `cnpjs_grupo` quando `grupos.cnpj` é nulo. */
+const grupoSemCnpj = async (nome: string) => {
+  const contaId = await semearContaVazia(db, { prefixo: P, nome })
+  const [g] = await linhas(sql`insert into grupos (nome, conta_id) values (${nomeDeTeste(P, nome)}, ${contaId}) returning id`)
+  return { contaId, grupoId: g.id as string, nome: nomeDeTeste(P, nome) }
+}
+/** O mesmo grupo na lista de grupos da ficha: o que a tela recebe de cada um. */
+const opcaoDoGrupo = async (grupoId: string) => (await listarGruposAction()).filter(g => g.id === grupoId)
+/** Os CNPJs que o banco guarda do grupo, na ordem do número (a da lista). */
+const cnpjsGravados = async (grupoId: string) => (await linhas(sql`select cnpj from cnpjs_grupo where grupo_id = ${grupoId} order by cnpj`)).map(r => r.cnpj as string)
+
+test('a lista de grupos da ficha traz, de cada grupo, os CNPJs de cnpjs_grupo: 1, 2 ou nenhum, cada grupo uma vez', async () => {
+  const um = await semearContaBase(db, { prefixo: P, nome: 'GrupoUm', cnpj: cnpjDeTeste() })
+  const dois = await semearContaBase(db, { prefixo: P, nome: 'GrupoDois', cnpj: cnpjDeTeste() })
+  await semearSegundoCnpj(db, dois.grupoId)
+  const nenhum = await grupoSemCnpj('GrupoNenhum')
+
+  const [doUm, doDois] = [await cnpjsGravados(um.grupoId), await cnpjsGravados(dois.grupoId)]
+  assert.deepEqual([doUm.length, doDois.length], [1, 2])
+  assert.deepEqual(await opcaoDoGrupo(um.grupoId), [{ id: um.grupoId, nome: nomeDeTeste(P, 'GrupoUm'), ativo: true, cnpjs: doUm }])
+  assert.deepEqual(await opcaoDoGrupo(dois.grupoId), [{ id: dois.grupoId, nome: nomeDeTeste(P, 'GrupoDois'), ativo: true, cnpjs: doDois }])
+  assert.deepEqual(await opcaoDoGrupo(nenhum.grupoId), [{ id: nenhum.grupoId, nome: nenhum.nome, ativo: true, cnpjs: [] }])
+})
+
+test('a lista de grupos da ficha segue a ordem do nome, também com grupo sem CNPJ e com grupo de 2 CNPJs', async () => {
+  // Criados do último nome ao primeiro, para a ordem do nome não coincidir com a de inserção.
+  const zeta = await grupoSemCnpj('OrdemZeta')
+  const meio = await semearContaBase(db, { prefixo: P, nome: 'OrdemMeio', cnpj: cnpjDeTeste() })
+  await semearSegundoCnpj(db, meio.grupoId)
+  const alfa = await semearContaBase(db, { prefixo: P, nome: 'OrdemAlfa', cnpj: cnpjDeTeste() })
+  const nossos = [alfa.grupoId, meio.grupoId, zeta.grupoId]
+  const lista = (await listarGruposAction()).map(g => g.id)
+  assert.deepEqual(lista.filter(id => nossos.includes(id)), nossos)
+  assert.equal(new Set(lista).size, lista.length)
+})
+
+test('a lista de grupos da ficha não leva os CNPJs de um grupo para outro, nem de outra Conta', async () => {
+  const a = await semearContaBase(db, { prefixo: P, nome: 'IsolaA', cnpj: cnpjDeTeste() })
+  await semearSegundoCnpj(db, a.grupoId)
+  const b = await semearContaBase(db, { prefixo: P, nome: 'IsolaB', cnpj: cnpjDeTeste() })
+  const semCnpj = await grupoSemCnpj('IsolaC')
+  const [gravadosA, gravadosB] = [await cnpjsGravados(a.grupoId), await cnpjsGravados(b.grupoId)]
+  assert.deepEqual([gravadosA.length, gravadosB.length], [2, 1])
+  assert.deepEqual(gravadosA.filter(c => gravadosB.includes(c)), [])
+  const cnpjsDe = async (grupoId: string) => (await opcaoDoGrupo(grupoId)).map(o => o.cnpjs)
+  assert.deepEqual(await cnpjsDe(a.grupoId), [gravadosA])
+  assert.deepEqual(await cnpjsDe(b.grupoId), [gravadosB])
+  assert.deepEqual(await cnpjsDe(semCnpj.grupoId), [[]])
+})
+
+test('a lista de grupos da ficha mostra o CNPJ de cnpjs_grupo, não o de grupos.cnpj, quando os dois diferem', async () => {
+  const g = await semearContaBase(db, { prefixo: P, nome: 'Diverge', cnpj: cnpjDeTeste() })
+  const novo = cnpjDeTeste()
+  // O gatilho da 0227 espelha grupos -> cnpjs_grupo, nunca o contrário: dá para divergir pelo lado de cnpjs_grupo.
+  await db.execute(sql`update cnpjs_grupo set cnpj = ${novo} where grupo_id = ${g.grupoId}`)
+  const [grupo] = await linhas(sql`select cnpj from grupos where id = ${g.grupoId}`)
+  assert.notEqual(grupo.cnpj, novo)
+  assert.deepEqual((await opcaoDoGrupo(g.grupoId)).map(o => o.cnpjs), [[novo]])
+})
+
+test('a lista de grupos da ficha leva o estado ativo de cada grupo', async () => {
+  const g = await semearContaBase(db, { prefixo: P, nome: 'Inativo', cnpj: cnpjDeTeste() })
+  await db.execute(sql`update grupos set ativo = false where id = ${g.grupoId}`)
+  assert.deepEqual((await opcaoDoGrupo(g.grupoId)).map(o => o.ativo), [false])
+})
+
+test('só o admin_geral lê a lista de grupos da ficha: aux_adm, admin_socio e admin_rede são recusados', async () => {
+  for (const papel of ['aux_adm', 'admin_socio', 'admin_rede']) {
+    usuarioDaSessao = { ...geral, papel }
+    await assert.rejects(listarGruposAction(), /Acesso restrito ao Admin Geral/, papel)
+  }
 })

@@ -24,6 +24,7 @@ import { colunasSede } from '@/lib/sede-colunas'
 import { aplicarCertificadoDaAdesao, aplicarPortalDaAdesao, criarLojaDaAdesao, dadosDaAtivacao } from '@/lib/ativacao-cliente'
 import { criarUsuariosDaAdesao } from '@/lib/ativacao-usuarios'
 import { cnpjsDoGrupo } from '@/lib/grupo'
+import { cnpjsDosGrupos } from '@/lib/lojas-com-cnpj'
 import { indiceDeUnicidade } from '@/lib/erro-pg'
 import { ligarFichaALoja } from '@/lib/mensalidade/ligar-loja'
 import { lojaQuePaga } from '@/lib/mensalidade/regime'
@@ -228,8 +229,12 @@ export async function enviarContratoAction(id: string): Promise<{ ok: true } | {
 }
 
 export async function listarGruposAction() {
-  await assertAdmin()
-  return db.select({ id: grupos.id, nome: grupos.nome, cnpj: grupos.cnpj, ativo: grupos.ativo }).from(grupos).orderBy(grupos.nome)
+  const u = await assertAdmin()
+  const lista = await db.select({ id: grupos.id, nome: grupos.nome, ativo: grupos.ativo }).from(grupos).orderBy(grupos.nome)
+  // `grupos.cnpj` fica velho com 2 ou mais CNPJs e some na 0254: os CNPJs vêm de `cnpjs_grupo`, numa consulta só para todos os grupos.
+  const cnpjsPorGrupo = new Map<string, string[]>()
+  for (const c of await cnpjsDosGrupos(u)) cnpjsPorGrupo.set(c.grupoId, [...(cnpjsPorGrupo.get(c.grupoId) ?? []), c.cnpj])
+  return lista.map(g => ({ ...g, cnpjs: cnpjsPorGrupo.get(g.id) ?? [] }))
 }
 
 export type GrupoOpcao = Awaited<ReturnType<typeof listarGruposAction>>[number]

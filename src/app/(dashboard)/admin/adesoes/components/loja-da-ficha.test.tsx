@@ -39,8 +39,8 @@ afterEach(async () => {
 
 type LojaDoGrupo = AdesaoLinha['lojas'][number]
 const loja = (nome: string, o: Partial<LojaDoGrupo> = {}): LojaDoGrupo => ({ id: `id-${nome}`, nome, paga: true, adesaoId: null, ...o })
-const GRUPO_NORTE: GrupoOpcao = { id: 'g-norte', nome: 'Grupo Norte', cnpj: '11222333000181', ativo: true }
-const GRUPO_SUL: GrupoOpcao = { id: 'g-sul', nome: 'Grupo Sul', cnpj: '11222333000262', ativo: true }
+const GRUPO_NORTE: GrupoOpcao = { id: 'g-norte', nome: 'Grupo Norte', cnpjs: ['11222333000181'], ativo: true }
+const GRUPO_SUL: GrupoOpcao = { id: 'g-sul', nome: 'Grupo Sul', cnpjs: ['11222333000262'], ativo: true }
 const NORTE = [loja('CD Norte', { paga: false }), loja('Loja Bairro'), loja('Loja Centro', { adesaoId: 'outra-ficha' }), loja('Loja Fechada', { paga: false })]
 
 const ficha = (o: Partial<AdesaoLinha> = {}): AdesaoLinha => ({
