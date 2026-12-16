@@ -8,13 +8,13 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { dataPuraBr } from '@/lib/data-venda'
 import { formatarCpfCnpj } from '@/lib/documento'
+import { NOME_DO_AMBIENTE } from '@/lib/notagateway/ambiente'
 import type { ConfigNotaGateway } from '@/lib/notagateway/client'
 import type { PedidoDeGravacao, ResultadoNumeracao } from '@/lib/notagateway/gravar-numeracao'
 import { confirmouTudo, FRASE_NAO_CONFIRMOU, FRASE_SERIE, validarNumeracaoPedida, type Numeracao, type NumeracaoNoPainel, type UltimaDoBling } from '@/lib/notagateway/numeracao'
 import type { LinhaCnpj } from '@/lib/notagateway/notas-fiscais-tela'
 import type { SituacaoNaNg } from '@/lib/notagateway/situacao-na-ng'
 import { gravarNumeracaoAction } from '../actions'
-import { NOME_DO_AMBIENTE } from './resumo-cnpj'
 
 type Ambiente = ConfigNotaGateway['ambiente']
 const AMBIENTES: readonly Ambiente[] = ['Producao', 'Homologacao']

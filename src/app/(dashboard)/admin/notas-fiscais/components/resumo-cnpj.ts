@@ -2,6 +2,7 @@
 // Fica fora do leitor (`notas-fiscais-tela.ts`) porque o leitor importa o banco, que não pode ir ao navegador.
 import { diffDias } from '@/lib/calendario'
 import { dataPuraBr, diaBrt } from '@/lib/data-venda'
+import { NOME_DO_AMBIENTE } from '@/lib/notagateway/ambiente'
 import type { ConfigNotaGateway } from '@/lib/notagateway/client'
 import type { LinhaCnpj } from '@/lib/notagateway/notas-fiscais-tela'
 import type { SituacaoNaNg } from '@/lib/notagateway/situacao-na-ng'
@@ -31,9 +32,6 @@ export function avisoDeVencimento(a1: LinhaCnpj['a1'], hoje: string): string | n
   if (dias < 0 || dias > DIAS_DE_AVISO) return null
   return `${dias === 0 ? 'Vence hoje.' : `Vence em ${plural(dias, 'dia', 'dias')}.`} Sem certificado válido, a emissão e o Radar param.`
 }
-
-/** Como a tela chama o ambiente da Nota Gateway. */
-export const NOME_DO_AMBIENTE = { Producao: 'Produção', Homologacao: 'Homologação' } as const
 
 export function resumoDaNg(ng: LinhaCnpj['ng']): Resumo {
   if (!ng) return { tom: 'ambar', texto: 'Não configurada' }
