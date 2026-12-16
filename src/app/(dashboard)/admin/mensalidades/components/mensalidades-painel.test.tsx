@@ -123,6 +123,8 @@ test('grupo sem 1º acesso e grupo sem loja: "ainda sem 1º acesso", "Sem 1º ac
   const tela = textoDaTela()
   assert.match(tela, /Grupo NovoSem 1º acessoIsentar1 loja pagante · ainda sem 1º acesso/)
   assert.match(tela, /Grupo VazioSem fichaIsentar0 lojas pagantes · 1º acesso em 10\/10\/2026/)
+  assert.ok(chevron('Grupo Novo'), 'o grupo com loja tem como abrir a lista')
+  assert.ok(!chevron('Grupo Vazio'), 'o grupo sem loja não tem lista para abrir')
 })
 
 test('grupo com 1º acesso em que nenhuma loja está em dia mostra "Sem ficha", não "Em dia"; com uma loja em dia, volta a "Em dia"', async () => {

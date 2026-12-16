@@ -100,9 +100,11 @@ function CartaoDoGrupo({ g, hoje, pendente, onIsentar, onConferir }: {
     <section className="bg-card rounded-lg border p-4 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <button type="button" aria-expanded={aberto} aria-label={`${aberto ? 'Recolher' : 'Expandir'} ${g.nome}`} className="text-muted-foreground" onClick={() => setAberto(!aberto)}>
-            {aberto ? <ChevronUp className="size-[18px]" /> : <ChevronDown className="size-[18px]" />}
-          </button>
+          {g.lojas.length > 0 && (
+            <button type="button" aria-expanded={aberto} aria-label={`${aberto ? 'Recolher' : 'Expandir'} ${g.nome}`} className="text-muted-foreground" onClick={() => setAberto(!aberto)}>
+              {aberto ? <ChevronUp className="size-[18px]" /> : <ChevronDown className="size-[18px]" />}
+            </button>
+          )}
           <h2 className="font-semibold">{g.nome}</h2>
           <SeloDoGrupo g={g} situacoes={situacoes} />
         </div>
