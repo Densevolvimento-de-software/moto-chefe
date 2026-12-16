@@ -17,7 +17,8 @@ import { temNotaEmEnvio, ultimaDoMova } from './numeracao-banco'
 /**
  * Gravação da numeração da NF-e (série e próximo número) de UM ambiente do CNPJ na Nota Gateway (#628, PR11b), só pelo admin_geral. O
  * servidor refaz tudo o que a tela mostrou: papel, grupo, CNPJ, limites, o que o MOVA já usou na série e as frases que pedem confirmação.
- * O que fala com a NG, e a trava de ambiente, está em `gravarNumeracaoNaNg` (client.ts).
+ * O que fala com a NG, e a trava de ambiente, está em `gravarNumeracaoNaNg` (client.ts). O executor não tem `transaction`: nenhuma
+ * transação do banco fica aberta durante a chamada à NG.
  */
 
 type Executor = Pick<typeof db, 'select' | 'insert' | 'delete'>
@@ -40,16 +41,11 @@ export type ResultadoNumeracao =
   | { ok: false; confirmar: string[] }
   | { ok: false; erro: string; atual?: Numeracao | null }
 
-export type DependenciasGravacao = { gravarNumeracaoNaNg: typeof gravarNumeracaoNaNg }
-
-const DEPENDENCIAS: DependenciasGravacao = { gravarNumeracaoNaNg }
-
 const erro = (frase: string): ResultadoNumeracao => ({ ok: false, erro: frase })
 
 export async function gravarNumeracao(
   usuario: Parameters<typeof grupoQueOUsuarioVe>[0] & { id: string },
   p: PedidoDeGravacao,
-  deps: DependenciasGravacao = DEPENDENCIAS,
   exec: Executor = db,
 ): Promise<ResultadoNumeracao> {
   if (!podeGravarCredencialNg(usuario.papel)) return erro(FRASE_SO_ADMIN_GERAL)
@@ -89,7 +85,7 @@ export async function gravarNumeracao(
 
   let r: Awaited<ReturnType<typeof gravarNumeracaoNaNg>>
   try {
-    r = await deps.gravarNumeracaoNaNg(cfg, { cnpj: alvo.cnpj.cnpj, ambiente, ...nova, esperado: p.esperado }, antesDeEnviar)
+    r = await gravarNumeracaoNaNg(cfg, { cnpj: alvo.cnpj.cnpj, ambiente, ...nova, esperado: p.esperado }, antesDeEnviar)
   } catch (e) {
     if (e instanceof ForaDaProducao) return erro(mensagemDeErroDaNg(e, true))
     throw e

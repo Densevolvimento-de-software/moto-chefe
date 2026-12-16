@@ -132,7 +132,7 @@ export function conferirNumeracaoDeProducao(
     pulo = { de: e.maior + 1, ate: e.numero - 1 }
     confirmar.push(frasePulo(pulo, e.uf))
   }
-  // Voltar para antes do que a NG tem, mas depois do último do MOVA: pode haver nota de outro sistema nesse trecho (Dúvida 3 do PR11).
+  // Voltar para antes do que a NG tem, mas depois do último do MOVA: pode haver nota emitida fora do MOVA nesse trecho, e recusar deixaria um erro de digitação sem volta.
   if (e.atual && semZerosAEsquerda(e.atual.serie) === semZerosAEsquerda(e.serie) && e.numero < e.atual.proximoNumero) {
     confirmar.push(`A Nota Gateway está no número ${e.atual.proximoNumero}. Voltar para ${e.numero} pode repetir um número já usado por outro sistema. Confira antes de gravar.`)
   }

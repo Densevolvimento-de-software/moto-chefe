@@ -390,7 +390,7 @@ type Conta = Awaited<ReturnType<typeof contaComEmpresa>>
 const pedidoDe = (c: Conta, o: Partial<Parameters<typeof gravacao.gravarNumeracao>[1]> = {}): Parameters<typeof gravacao.gravarNumeracao>[1] =>
   ({ grupoId: c.grupoId, cnpjGrupoId: c.cnpjId, ambiente: 'Producao', serie: '1', proximoNumero: 31, esperado: NUMERACAO_1, ...o })
 const gravar = (tx: Tx, p: Parameters<typeof gravacao.gravarNumeracao>[1], usuario: Parameters<typeof gravacao.gravarNumeracao>[0] = admin) =>
-  gravacao.gravarNumeracao(usuario, p, undefined, tx)
+  gravacao.gravarNumeracao(usuario, p, tx)
 const emProducao = <T>(fn: () => Promise<T>) => comDeployDeProducao(fn)
 
 async function logDaNumeracao(tx: Tx, grupoId: string) {
