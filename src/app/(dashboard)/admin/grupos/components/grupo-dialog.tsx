@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -120,6 +120,15 @@ export function GrupoDialog({ modo, inicial, contas = [], open, onOpenChange }: 
   const [digitadosDosCnpjs, setDigitadosDosCnpjs] = useState(salvosDosCnpjs)
   // "Cadastrar CNPJ" (só no Editar, com a chave ligada): o cartão novo no fim da lista. Nulo = fechado. O Salvar do rodapé o grava; um CNPJ novo por Salvar.
   const [cartaoNovo, setCartaoNovo] = useState<CnpjNovo | null>(null)
+  // Só o Desistir devolve o foco ao botão que reaparece no lugar do cartão; Cancelar e Salvar fecham o diálogo e o foco não vai para dentro dele.
+  const botaoCadastrarRef = useRef<HTMLButtonElement>(null)
+  const devolverFocoAoBotao = useRef(false)
+  useEffect(() => {
+    if (cartaoNovo === null && devolverFocoAoBotao.current) {
+      devolverFocoAoBotao.current = false
+      botaoCadastrarRef.current?.focus()
+    }
+  }, [cartaoNovo])
   if (salvosVistos !== salvosEmTexto) {
     setSalvosVistos(salvosEmTexto)
     reporDoGrupo()
@@ -439,10 +448,10 @@ export function GrupoDialog({ modo, inicial, contas = [], open, onOpenChange }: 
                   cnpjInvalido={erroDoCnpj}
                   salvando={loading}
                   onChange={(campo, valor) => { setErro(null); setCartaoNovo(prev => prev && { ...prev, [campo]: valor }) }}
-                  onDesistir={() => { setErro(null); setCartaoNovo(null) }}
+                  onDesistir={() => { setErro(null); devolverFocoAoBotao.current = true; setCartaoNovo(null) }}
                 />
               ) : inicial.variosCnpjs && (
-                <Button type="button" variant="outline" size="sm" onClick={() => setCartaoNovo(CNPJ_EM_BRANCO)}><Plus />Cadastrar CNPJ</Button>
+                <Button ref={botaoCadastrarRef} type="button" variant="outline" size="sm" onClick={() => setCartaoNovo(CNPJ_EM_BRANCO)}><Plus />Cadastrar CNPJ</Button>
               )}
             </div>
           )}

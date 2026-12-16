@@ -678,11 +678,27 @@ test('Desistir fecha o cartão novo, o botão Cadastrar CNPJ volta, o Salvar nã
 
   assert.equal(temCartaoNovo(), false)
   assert.equal(temBotaoCadastrar(), true)
+  // Quem usa teclado ou leitor de tela não perde o lugar no formulário: o foco vai ao botão que reapareceu (booleano: o nó imprime e trava o JSDOM).
+  assert.equal(document.activeElement === botao(CADASTRAR), true)
   await t.clique('Salvar')
   assert.equal('cnpjNovo' in api.editar.mock.calls.at(-1)!.arguments[1], false)
 
   await abrirCartaoNovo(t)
   assert.deepEqual(valoresDe(idsDoCartaoNovo), ['', '', '', '', '', ''])
+})
+
+// Guarda: só o Desistir devolve o foco ao botão. Cancelar e Salvar fecham o diálogo, e o foco não é puxado para dentro dele.
+test('o foco não vai ao botão Cadastrar CNPJ quando o cartão novo some por Cancelar ou por Salvar', async () => {
+  const t = await montar({ modo: 'editar', inicial: COM_CHAVE_DE_CNPJS })
+  for (const sair of ['Cancelar', 'Salvar']) {
+    await abrirCartaoNovo(t)
+    await digitarNoCartaoNovo(t)
+    await t.clique(sair)
+
+    assert.equal(temCartaoNovo(), false)
+    assert.equal(temBotaoCadastrar(), true)
+    assert.equal(document.activeElement === botao(CADASTRAR), false, sair)
+  }
 })
 
 // Salvar não tem volta: o pedido já levou o CNPJ novo, e fechar o cartão no meio mostraria que a pessoa desistiu de um CNPJ que vai nascer.
