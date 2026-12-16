@@ -80,7 +80,7 @@ test('grupo de 2 CNPJs: cada nota mostra o CNPJ que a recebeu, e o filtro, o pai
   assert.deepEqual(doA.avisos.map(a => a.tipo), ['erro'])
   assert.match(doA.avisos[0].texto, /consumo indevido \(656\)/)
   assert.deepEqual([doB.razao, doB.ultimaLeitura, doB.liberadoNoServidor, doB.avisos], ['EMPRESA B', null, true, []])
-  assert.equal(doB.semCertificado, `O CNPJ ${cnpjB} não tem certificado digital. O grupo tem o de ${cnpjA}, que não serve para ler as notas deste. Envie o certificado dele em /admin/certificados.`)
+  assert.equal(doB.semCertificado, `O CNPJ ${cnpjB} não tem certificado digital. O grupo tem o de ${cnpjA}, que não serve para ler as notas deste. Envie o certificado dele em /admin/notas-fiscais, no painel do CNPJ.`)
 })
 
 test('leitura que falhou: a linha leva a hora e a marca de erro, mesmo quando a SEFAZ nunca respondeu a este CNPJ', async () => {

@@ -89,13 +89,13 @@ test('erro gravado na última leitura: a hora é da "Última tentativa", e só n
 })
 
 test('sem certificado: selo, a frase e o link "Enviar certificado" no lugar dos botões', async () => {
-  const frase = 'O CNPJ 45.997.418/0001-53 não tem certificado digital cadastrado. Envie em /admin/certificados.'
+  const frase = 'O CNPJ 45.997.418/0001-53 não tem certificado digital cadastrado. Envie em /admin/notas-fiscais, no painel do CNPJ.'
   const t = await montar([A, { ...B, semCertificado: frase, ultimaLeitura: null }])
   const sem = t.deste('Horizonte Peças Ltda.')
   assert.deepEqual(t.botoes('Horizonte Peças Ltda.'), [])
   assert.match(sem.textContent ?? '', /Sem certificado/)
   assert.ok((sem.textContent ?? '').includes(frase))
-  assert.equal(sem.querySelector('a')?.getAttribute('href'), '/admin/certificados')
+  assert.equal(sem.querySelector('a')?.getAttribute('href'), '/admin/notas-fiscais')
   assert.match(sem.querySelector('a')?.textContent ?? '', /Enviar certificado/)
   assert.deepEqual(t.botoes('Horizonte Veículos Ltda.'), [['Atualizar', false], ['Reler 90 dias', false]], 'o outro CNPJ segue com os botões')
 })

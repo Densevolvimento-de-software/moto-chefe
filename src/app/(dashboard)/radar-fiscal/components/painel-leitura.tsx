@@ -69,7 +69,7 @@ function Linha({ linha, emAndamento, enfileirar }: {
       <p className="text-xs text-muted-foreground">{linha.ultimaLeitura ? `${linha.comErro ? 'Última tentativa' : 'Última leitura'}: ${linha.ultimaLeitura}` : 'Ainda não foi lido'}</p>
       <div className="flex flex-wrap gap-2 lg:justify-end">
         {linha.ativo && linha.semCertificado && (
-          <Link href="/admin/certificados" className={buttonVariants({ variant: 'outline', size: 'lg', className: `${ALVO} flex-1 lg:flex-none` })}>
+          <Link href="/admin/notas-fiscais" className={buttonVariants({ variant: 'outline', size: 'lg', className: `${ALVO} flex-1 lg:flex-none` })}>
             <Upload />Enviar certificado
           </Link>
         )}

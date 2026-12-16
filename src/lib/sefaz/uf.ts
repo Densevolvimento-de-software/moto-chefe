@@ -4,7 +4,7 @@
 //
 // Esta tabela é constante do país, não configuração de cliente — por isso mora
 // no código. O que é config (QUAL UF cada empresa usa) vive no banco, junto do
-// certificado, e é editável em /admin/certificados. Antes desta separação a UF
+// certificado, e é editável em /admin/notas-fiscais, no painel do CNPJ. Antes desta separação a UF
 // era um mapa por CNPJ aqui dentro: cada CNPJ novo exigia deploy, e o grupo
 // esquecido só aparecia quando a sincronização quebrava.
 
@@ -55,7 +55,7 @@ export function codigoDaUf(sigla: string): string {
   const uf = UFS.find(u => u.sigla === sigla)
   if (!uf) {
     throw new Error(
-      `UF "${sigla}" não é uma sigla válida — cadastre a UF do certificado em /admin/certificados. ` +
+      `UF "${sigla}" não é uma sigla válida — cadastre a UF do certificado em /admin/notas-fiscais, no painel do CNPJ. ` +
       'Sem isso a consulta não sai pra SEFAZ, que devolveria rejeição genérica em vez de dizer que é a UF.',
     )
   }

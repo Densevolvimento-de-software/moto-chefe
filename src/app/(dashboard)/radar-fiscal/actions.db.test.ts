@@ -75,7 +75,7 @@ test('grupo de 2 CNPJs: o clique do B consulta o B, com o A1 dele, e a nota fica
 test('CNPJ sem certificado, 1 CNPJ no grupo: a frase de sempre', async () => {
   sefaz.requests.length = 0
   await entrarComo(await pagina.conta(nome(), cnpjDeTeste()))
-  assert.deepEqual(await atualizar(false), { ok: false, mensagem: 'Este grupo não tem certificado digital cadastrado. Envie em /admin/certificados.' })
+  assert.deepEqual(await atualizar(false), { ok: false, mensagem: 'Este grupo não tem certificado digital cadastrado. Envie em /admin/notas-fiscais, no painel do CNPJ.' })
   assert.equal(sefaz.requests.length, 0)
 })
 
@@ -87,8 +87,8 @@ for (const comOutroA1 of [true, false]) {
     await entrarComo(s)
     const [a, b] = [formatarCpfCnpj(s.cnpjA), formatarCpfCnpj(s.cnpjB)]
     const esperada = comOutroA1
-      ? `O CNPJ ${a} não tem certificado digital. O grupo tem o de ${b}, que não serve para ler as notas deste. Envie o certificado dele em /admin/certificados.`
-      : `O CNPJ ${a} não tem certificado digital cadastrado. Envie em /admin/certificados.`
+      ? `O CNPJ ${a} não tem certificado digital. O grupo tem o de ${b}, que não serve para ler as notas deste. Envie o certificado dele em /admin/notas-fiscais, no painel do CNPJ.`
+      : `O CNPJ ${a} não tem certificado digital cadastrado. Envie em /admin/notas-fiscais, no painel do CNPJ.`
     assert.deepEqual(await atualizar(false, s.cnpjAId), { ok: false, mensagem: esperada })
     assert.equal(sefaz.requests.length, 0)
   })

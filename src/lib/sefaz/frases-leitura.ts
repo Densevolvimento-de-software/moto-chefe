@@ -13,11 +13,11 @@ export const FRASE_CNPJ_INATIVO = 'CNPJ inativo: a SEFAZ não é mais consultada
  * ordem) e a tela (lista ordenada) dizerem o mesmo.
  */
 export function fraseSemCertificado(cnpjs: readonly { id: string; cnpj: string; ativo: boolean }[], idsComA1: ReadonlySet<string>, cnpjGrupoId: string): string {
-  if (!grupoTemVariosCnpjs(cnpjs)) return 'Este grupo não tem certificado digital cadastrado. Envie em /admin/certificados.'
+  if (!grupoTemVariosCnpjs(cnpjs)) return 'Este grupo não tem certificado digital cadastrado. Envie em /admin/notas-fiscais, no painel do CNPJ.'
   const deste = formatarCpfCnpj(cnpjs.find(c => c.id === cnpjGrupoId)?.cnpj)
   const outro = cnpjs.filter(c => c.ativo && c.id !== cnpjGrupoId && idsComA1.has(c.id)).sort((a, b) => a.cnpj.localeCompare(b.cnpj))[0]
-  if (!outro) return `O CNPJ ${deste} não tem certificado digital cadastrado. Envie em /admin/certificados.`
-  return `O CNPJ ${deste} não tem certificado digital. O grupo tem o de ${formatarCpfCnpj(outro.cnpj)}, que não serve para ler as notas deste. Envie o certificado dele em /admin/certificados.`
+  if (!outro) return `O CNPJ ${deste} não tem certificado digital cadastrado. Envie em /admin/notas-fiscais, no painel do CNPJ.`
+  return `O CNPJ ${deste} não tem certificado digital. O grupo tem o de ${formatarCpfCnpj(outro.cnpj)}, que não serve para ler as notas deste. Envie o certificado dele em /admin/notas-fiscais, no painel do CNPJ.`
 }
 
 /** `quando` nulo: não se sabe a hora da resposta. `desatualizada` é o sujeito da última frase: "A tela" na página de 1 CNPJ, "A lista deste CNPJ" na linha do CNPJ. */
