@@ -14,6 +14,7 @@ import { cnpjsDoGrupo } from '@/lib/grupo'
 import { CHAVE_GRUPO_VARIOS_CNPJS } from '@/lib/liberacao-gradual-lista'
 import { liberadaParaGrupo } from '@/lib/liberacao-gradual'
 import { ehUuid } from '@/lib/uuid'
+import { ehLojaCd, TIPO_CD } from '@/lib/loja-cd'
 
 // RecusaUsuario + acao(): lançada, a frase vira "Minified React error #441" no build de produção (#404).
 async function assertAdmin() {
@@ -69,7 +70,7 @@ async function criarLoja(formData: FormData) {
   const grupoId = formData.get('grupoId') as string
   if (!grupoId) throw new RecusaUsuario('Selecione o grupo')
   const tipo = texto(formData, 'tipo') ?? 'loja'
-  if (tipo !== 'loja' && tipo !== 'cd') throw new RecusaUsuario(FRASE_TIPO)
+  if (tipo !== 'loja' && tipo !== TIPO_CD) throw new RecusaUsuario(FRASE_TIPO)
   const cnpjEscolhido = texto(formData, 'cnpjGrupoId')
   const cnpjNovo = cnpjNovoDoFormulario(formData)
   if (cnpjEscolhido && cnpjNovo) throw new RecusaUsuario(FRASE_CNPJ_DUPLO)
@@ -84,7 +85,7 @@ async function criarLoja(formData: FormData) {
 
     // O CNPJ vai explícito: o gatilho da 0227 só fica para o código antigo.
     let cnpjGrupoId: string | null = null
-    if (tipo === 'cd') {
+    if (ehLojaCd(tipo)) {
       if (!aceitaCd) throw new RecusaUsuario(FRASE_CD_NAO_LIBERADO)
       if (cnpjEscolhido || cnpjNovo) throw new RecusaUsuario(FRASE_CD_SEM_CNPJ)
     } else if (cnpjNovo) {
@@ -122,7 +123,7 @@ async function trocarCnpjDaLoja(lojaId: string, cnpjGrupoId: string) {
   await assertAdmin()
   const [loja] = ehUuid(lojaId) ? await db.select({ grupoId: lojas.grupoId, tipo: lojas.tipo }).from(lojas).where(eq(lojas.id, lojaId)).limit(1) : []
   if (!loja) throw new RecusaUsuario('Loja não encontrada')
-  if (loja.tipo === 'cd') throw new RecusaUsuario(FRASE_CD_SEM_CNPJ)
+  if (ehLojaCd(loja.tipo)) throw new RecusaUsuario(FRASE_CD_SEM_CNPJ)
   // O grupo vem da loja lida no servidor, nunca do pedido; a chave é lida antes da transação, como em criarLoja.
   if (!(await liberadaParaGrupo(CHAVE_GRUPO_VARIOS_CNPJS, loja.grupoId))) throw new RecusaUsuario(FRASE_UM_CNPJ_SO)
 
