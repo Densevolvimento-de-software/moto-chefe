@@ -106,3 +106,17 @@ test('grupo de 2 CNPJs sem nenhum envio: "nenhum ainda" e sem aviso do envio ant
   assert.equal(propsDe<{ resumo: ResumoPorCnpj }>(html, 'varios').resumo.envioAntigo, null)
   assert.equal(ULTIMO.exec(html)![1], '02/12/2026, EMPRESA B, para b@escritorio.test, 1 nota')
 })
+
+test('o aviso do envio antigo olha só os CNPJs que aparecem na lista: o inativo sem nota no período não o mantém', async () => {
+  const s = await pagina.doisCnpjs(nome())
+  const cnpjDId = await semearSegundoCnpj(db(), s.grupoId)
+  await db().execute(sql`update cnpjs_grupo set razao_social = 'EMPRESA D', ativo = false where id = ${cnpjDId}`)
+  await nota(s.grupoId, s.cnpjAId, 'Autorizada')
+  await nota(s.grupoId, s.cnpjBId, 'Autorizada')
+  await envio(s, '2026-11-20T15:00:00Z', { para: 'velho@escritorio.test', notas: 40 })
+  await envio(s, '2026-12-01T15:00:00Z', { para: 'a@escritorio.test', notas: 5, cnpjGrupoId: s.cnpjAId })
+  await envio(s, '2026-12-02T15:00:00Z', { para: 'b@escritorio.test', notas: 1, cnpjGrupoId: s.cnpjBId })
+  const { resumo } = propsDe<{ resumo: ResumoPorCnpj }>(await abrir(s), 'varios')
+  assert.deepEqual(resumo.linhas.map(l => l.razao), ['EMPRESA A', 'EMPRESA B'], 'D, inativo e sem nota, não aparece')
+  assert.equal(resumo.envioAntigo, null)
+})
