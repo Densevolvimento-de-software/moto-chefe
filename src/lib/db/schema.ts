@@ -2278,13 +2278,14 @@ export const adesoesMova = pgTable('adesoes_mova', {
   atualizadoEm: timestamp('atualizado_em', { withTimezone: true }),
   franqueadoMotochefe: boolean('franqueado_motochefe').notNull().default(false),
   taxaImplantacao: numeric('taxa_implantacao', { precision: 12, scale: 2 }),
-  // Grupo que esta adesão gerou: a mensalidade dele sai daqui (#207). Um grupo,
-  // uma adesão (índice único parcial na 0127).
+  // Grupo que esta adesão gerou: a mensalidade dele sai daqui (#207). Cada loja do grupo tem a sua ficha (#704);
+  // o índice único parcial por grupo da 0127 saiu na 0257.
   grupoId: uuid('grupo_id').references(() => grupos.id),
-  // Loja que esta ficha cobra (#704, 0256): uma ficha por loja; sem loja, ou em loja desativada, ela não cobra. A 0256 e o gatilho
-  // (quando a ficha troca de grupo) a preenchem com a loja pagante única do grupo; a ficha vinculada a um grupo que ainda não tinha
-  // loja a recebe no 1º acesso e no cron (`ligarFichasSemLoja`); o que seguir sem loja, ou em loja desativada, é erro no resultado
-  // do cron, se o grupo paga e a ficha cobraria. A ativação grava a loja que cria (`criarLojaDaAdesao`). O gatilho confere grupo e CD.
+  // Loja que esta ficha cobra (#704, 0256): uma ficha por loja, e o grupo pode ter várias (a unique por grupo saiu na 0257); sem loja,
+  // ou em loja desativada, ela não cobra. A 0256 e o gatilho (quando a ficha troca de grupo) a preenchem com a loja pagante única do
+  // grupo; a ficha vinculada a um grupo que ainda não tinha loja a recebe no 1º acesso e no cron (`ligarFichasSemLoja`); o que seguir
+  // sem loja, ou em loja desativada, é erro no resultado do cron, se o grupo paga e a ficha cobraria. A ativação grava a loja que
+  // cria (`criarLojaDaAdesao`). O gatilho confere grupo e CD.
   // O admin_geral liga as demais em /admin/adesoes (`ligarFichaALoja`); ficha ligada não troca de loja.
   lojaId: uuid('loja_id').references(() => lojas.id),
   // Quando a ficha foi ligada à loja depois do 1º acesso do grupo: a 1ª cobrança da loja conta do que vier depois, o 1º acesso ou
@@ -2372,9 +2373,9 @@ export const mensalidades = pgTable('mensalidades', {
   id:              uuid('id').primaryKey().defaultRandom(),
   grupoId:         uuid('grupo_id').notNull().references(() => grupos.id),
   // Loja que paga a cobrança (#704, 0256). NOT NULL no banco: o código grava a loja; o gatilho da 0256 só preenche a loja única
-  // do grupo para o código anterior, que grava sem ela. O `.default` só torna o campo opcional no insert do Drizzle (sai com a 0257).
+  // do grupo para quem grava sem ela (o código anterior, scripts e testes). O `.default` só torna o campo opcional no insert do Drizzle.
   lojaId:          uuid('loja_id').notNull().default(sql`null`).references(() => lojas.id),
-  // Adesão (#802) reusa a tabela: competência nula só nela, uma por grupo (0179) e uma por loja (0256).
+  // Adesão (#802) reusa a tabela: competência nula só nela, uma por loja (0256; a unique por grupo da 0179 saiu na 0257).
   tipo:            text('tipo').$type<TipoCobranca>().notNull().default('mensalidade'),
   competencia:     text('competencia'),
   valor:           numeric('valor', { precision: 12, scale: 2 }).notNull(),
@@ -2390,8 +2391,6 @@ export const mensalidades = pgTable('mensalidades', {
   // E-mail do dia do vencimento já enviado: o cron não repete.
   avisoVencimentoEm: timestamp('aviso_vencimento_em', { withTimezone: true }),
 }, t => [
-  unique('mensalidades_grupo_competencia').on(t.grupoId, t.competencia),
-  uniqueIndex('mensalidades_uma_adesao_por_grupo').on(t.grupoId).where(sql`tipo = 'adesao'`),
   unique('mensalidades_loja_competencia').on(t.lojaId, t.competencia),
   uniqueIndex('mensalidades_uma_adesao_por_loja').on(t.lojaId).where(sql`tipo = 'adesao'`),
 ])

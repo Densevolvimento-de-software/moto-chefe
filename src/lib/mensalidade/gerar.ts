@@ -78,8 +78,7 @@ export async function gerarCobrancas(agora: Date = new Date()): Promise<Resultad
       if (l.adesao_status === 'paga' && !l.adesao_paga_em) falhas.push('adesão paga sem data do pagamento')
       const devidas = base ? cobrancasDevidas(base, hoje) : []
       for (const c of devidas) {
-        // O alvo é por loja de propósito: sem ele, o `do nothing` engoliria calada a colisão com a unique por grupo (que fica
-        // até a 0257) quando a 2ª loja do grupo cobra a mesma competência. Assim ela aparece como erro no resultado.
+        // O alvo é por loja: duas lojas do mesmo grupo cobram a mesma competência (0257 tirou a unique por grupo).
         const criada = await db.insert(mensalidades).values({
           grupoId: l.grupo_id,
           lojaId: l.loja_id,

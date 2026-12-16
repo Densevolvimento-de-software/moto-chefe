@@ -155,8 +155,10 @@ mensalidade é uma cobrança por grupo e competência (`src/lib/mensalidade/gera
 - Admin > Mensalidades e Admin > Adesões por loja (#704), no código: a lista mostra as lojas de
   cada grupo, com o valor da ficha ligada a cada uma, e o `admin_geral` liga a ficha à loja
   (grava `loja_ligada_em`; ficha ligada não troca de loja).
-- Por fazer no #704: a migração 0257, que tira as uniques por grupo. Até ela, o grupo tem uma
-  ficha só, ou seja, uma loja que paga.
+- Migração 0257 (#704), no código: tira as três uniques por grupo (uma cobrança por mês, uma adesão
+  e uma ficha por grupo). Um grupo com várias lojas que pagam tem uma ficha e uma cobrança por
+  mês para cada loja, que é o estado em que a junção (#637) deixa o grupo. O código anterior à v1.64.0 só cobra grupo de uma loja:
+  voltar a ele com um grupo de várias lojas deixa as outras sem cobrança (o NOT NULL recusa).
 - Venda, OS e caixa não recusam a loja bloqueada: a decisão do #704 é só a tela.
 
 ## Adendo de 2026-12-14: quando o sócio cai, a faixa e o acesso liberado (#704)
