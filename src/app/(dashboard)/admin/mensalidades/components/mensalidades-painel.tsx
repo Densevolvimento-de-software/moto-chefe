@@ -35,7 +35,8 @@ function SeloDoGrupo({ g, situacoes }: { g: GrupoMensalidade; situacoes: Situaca
   if (n('bloqueada')) return <Selo s="bloqueada" texto={plural(n('bloqueada'), 'loja bloqueada', 'lojas bloqueadas')} />
   if (n('vencida')) return <Selo s="vencida" texto={plural(n('vencida'), 'loja vencida', 'lojas vencidas')} />
   if (n('aberta')) return <Selo s="aberta" />
-  return <Selo s={g.primeiro_acesso_em ? 'em-dia' : 'sem-acesso'} />
+  // "Em dia" só com uma loja em dia: o grupo em que nenhuma loja cobra é o que a tela deve apontar.
+  return <Selo s={!g.primeiro_acesso_em ? 'sem-acesso' : n('em-dia') ? 'em-dia' : 'sem-ficha'} />
 }
 
 export function MensalidadesPainel({ grupos, hoje }: { grupos: GrupoMensalidade[]; hoje: string }) {

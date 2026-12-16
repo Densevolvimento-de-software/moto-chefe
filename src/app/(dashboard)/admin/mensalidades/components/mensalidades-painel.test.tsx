@@ -122,7 +122,17 @@ test('grupo sem 1º acesso e grupo sem loja: "ainda sem 1º acesso", "Sem 1º ac
   await montar([grupo('Grupo Novo', [loja('Loja Nova')], { primeiro_acesso_em: null }), grupo('Grupo Vazio', [])])
   const tela = textoDaTela()
   assert.match(tela, /Grupo NovoSem 1º acessoIsentar1 loja pagante · ainda sem 1º acesso/)
-  assert.match(tela, /Grupo VazioEm diaIsentar0 lojas pagantes · 1º acesso em 10\/10\/2026/)
+  assert.match(tela, /Grupo VazioSem fichaIsentar0 lojas pagantes · 1º acesso em 10\/10\/2026/)
+})
+
+test('grupo com 1º acesso em que nenhuma loja está em dia mostra "Sem ficha", não "Em dia"; com uma loja em dia, volta a "Em dia"', async () => {
+  const semFicha = { valor_mensal: null, tem_ficha: false }
+  await montar([
+    grupo('Grupo Sem', [loja('Loja A', semFicha), loja('Loja B', semFicha)]),
+    grupo('Grupo Metade', [loja('Loja C', semFicha), loja('Loja D')]),
+  ])
+  assert.match(textoDaTela(), /Grupo SemSem fichaIsentar2 lojas pagantes/)
+  assert.match(textoDaTela(), /Grupo MetadeEm diaIsentar2 lojas pagantes/)
 })
 
 test('loja desativada com cobrança em aberto: aparece como "Desativada" e "não paga", com a cobrança e "Conferir agora"', async () => {
