@@ -157,7 +157,9 @@ mensalidade é uma cobrança por grupo e competência (`src/lib/mensalidade/gera
   (grava `loja_ligada_em`; ficha ligada não troca de loja).
 - Migração 0257 (#704), no código: tira as três uniques por grupo (uma cobrança por mês, uma adesão
   e uma ficha por grupo). Um grupo com várias lojas que pagam tem uma ficha e uma cobrança por
-  mês para cada loja, que é o estado em que a junção (#637) deixa o grupo. O código anterior à v1.64.0 só cobra grupo de uma loja:
+  mês para cada loja, que é o estado em que a junção (#637) deixa o grupo. A loja trazida de outro
+  grupo leva a ficha e as cobranças; o cron não cria cobrança de antes da 1ª que ela já tem nem
+  cobra a taxa da 1ª mensalidade de novo. O código anterior à v1.64.0 só cobra grupo de uma loja:
   voltar a ele com um grupo de várias lojas deixa as outras sem cobrança (o NOT NULL recusa).
 - Venda, OS e caixa não recusam a loja bloqueada: a decisão do #704 é só a tela.
 
