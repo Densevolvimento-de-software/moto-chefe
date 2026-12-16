@@ -4,6 +4,7 @@ import { liberadaParaGrupo } from '@/lib/liberacao-gradual'
 import { CHAVE_GRUPO_VARIOS_CNPJS } from '@/lib/liberacao-gradual-lista'
 import { cnpjsDosGrupos, listarLojasComCnpj } from '@/lib/lojas-com-cnpj'
 import { lojasOndeVale } from '@/lib/lojas-onde-vale'
+import { ehLojaCd } from '@/lib/loja-cd'
 import { LinhaDeDetalhe } from '@/components/linha-de-detalhe'
 import { Badge } from '@/components/ui/badge'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
@@ -14,7 +15,7 @@ import { EditarLojaDialog } from './components/editar-loja-dialog'
 type Loja = Awaited<ReturnType<typeof listarLojasComCnpj>>[number]
 
 const SEM_CNPJ = <span className="text-muted-foreground">sem CNPJ</span>
-const TipoBadge = ({ tipo }: { tipo: string }) => tipo === 'cd'
+const TipoBadge = ({ tipo }: { tipo: string }) => ehLojaCd(tipo)
   ? <Badge variant="outline" className="border-info/30 bg-info/10 text-info">CD</Badge>
   : <Badge variant="outline">Loja</Badge>
 const StatusBadge = ({ ativa }: { ativa: boolean }) => <Badge variant={ativa ? 'default' : 'secondary'}>{ativa ? 'Ativa' : 'Inativa'}</Badge>
