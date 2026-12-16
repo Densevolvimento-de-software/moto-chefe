@@ -8,6 +8,7 @@
 import { XMLParser } from 'fast-xml-parser'
 import { formatarCpfCnpj } from '@/lib/documento'
 import { dataEHoraComSegundosBrt } from '@/lib/data-venda'
+import { ehObjeto as ehNo } from '@/lib/objeto'
 import { cepFormatado, foneFormatado, montarEndereco, type EmitenteDanfe } from './emitente-danfe'
 
 export type EntradaCartaPdf = {
@@ -76,8 +77,6 @@ export const CONDICOES_DE_USO_PADRAO = [
 const ERRO_XML = 'O XML da carta veio em formato inesperado.'
 
 type No = Record<string, unknown>
-
-const ehNo = (v: unknown): v is No => typeof v === 'object' && v !== null && !Array.isArray(v)
 
 /** Texto de uma folha do XML, ou de um objeto que tem atributo (`#text`). */
 function texto(v: unknown): string | null {

@@ -8,6 +8,7 @@ import { serieEUfDaEmpresa, ufDaEmpresaLida } from './inutilizacao'
 import { FRASE_CADASTRO_NAO_LIDO } from './avisos-cadastro'
 import { emissaoParaGravar, FRASE_EMPRESA_COM_PRODUCAO, FRASE_NUMERACAO_MUDOU, FRASE_OUTRA_EMPRESA, FRASE_PRODUCAO_SO_NA_PRODUCAO, CHAVE_DO_AMBIENTE, mesmaNumeracao, numeracaoDaEmpresa, type Barreira, type Numeracao } from './numeracao'
 import { somenteDigitos } from '@/lib/grupo-cnpj'
+import { ehObjeto } from '@/lib/objeto'
 import { codigoDocumentado, codigosDaRecusa } from './recusa'
 import { tokenDaNotaGateway } from './token'
 import { RecusaUsuario } from '@/lib/resultado-action'
@@ -404,8 +405,8 @@ export async function gravarNumeracaoNaNg(cfg: ConfigNotaGateway, p: PedidoDeNum
   let empresa: Record<string, unknown>
   try {
     const lida = await consultarEmpresa(cfg, AbortSignal.timeout(tempoLimiteMs))
-    if (typeof lida !== 'object' || lida === null || Array.isArray(lida)) throw new Error('Consultar Empresa sem objeto')
-    empresa = lida as Record<string, unknown>
+    if (!ehObjeto(lida)) throw new Error('Consultar Empresa sem objeto')
+    empresa = lida
   } catch (e) {
     if (e instanceof ForaDaProducao) throw e
     console.error('[numeracao] Consultar Empresa falhou:', e instanceof Error ? e.name : 'erro desconhecido')

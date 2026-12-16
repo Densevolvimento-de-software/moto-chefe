@@ -1,4 +1,5 @@
 // Numeração da NF-e na Nota Gateway (#628, PR11): o que a empresa tem configurado e o que o painel do CNPJ mostra dela.
+import { ehObjeto } from '@/lib/objeto'
 import { semZerosAEsquerda } from '@/lib/texto'
 import type { ConfigNotaGateway } from './client'
 import { NUMERO_MAXIMO, ufPermiteInutilizacao } from './inutilizacao'
@@ -59,7 +60,6 @@ export const FRASE_NAO_CONFIRMOU = 'Não deu para confirmar a gravação. Reabra
 /** O que a tela e o servidor pedem à gravação antes de o POST sair: recusa (com a numeração que a NG tem agora, se mudou) ou as frases a confirmar. */
 export type Barreira = { erro: string; atual?: Numeracao | null } | { confirmar: string[] }
 
-const ehObjeto = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 const ausente = (v: unknown) => v === undefined || v === null
 // Valor de quem ainda não configurou: o que a NG ou o C# põem de padrão (texto em branco, zero), como o `null` do ambiente inteiro.
 const emBranco = (v: unknown) => ausente(v) || v === 0 || (typeof v === 'string' && v.trim() === '')
