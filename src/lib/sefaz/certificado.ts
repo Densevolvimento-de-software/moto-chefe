@@ -8,7 +8,6 @@ import type { SiglaUf } from './uf'
 export type DadosCertificado = { cnpj: string; titular: string; validoAte: Date }
 
 export const FRASE_A1_ESCOLHER_CNPJ = 'Este grupo tem mais de um CNPJ. Escolha o CNPJ do certificado A1.'
-const FRASE_A1_JA_TEM_OUTRO_CNPJ = 'Este grupo já tem o certificado A1 de outro CNPJ. Por enquanto, cada grupo guarda só um.'
 
 /**
  * Abre o PKCS#12 e lê o que interessa do certificado do titular.
@@ -47,19 +46,18 @@ export function lerDadosDoPfx(pfx: Buffer, senha: string): DadosCertificado {
  * subject, mas o de AC privada (o do Vale, por exemplo) não tem nenhum dos
  * dois. Por isso é parâmetro obrigatório, e não algo lido do .pfx.
  *
- * `cnpjGrupoId` é o CNPJ para o qual o A1 serve. A linha do grupo guarda um CNPJ só:
- * se ela já é de outro CNPJ, não troca, e o retorno é a recusa.
+ * `cnpjGrupoId` é o CNPJ para o qual o A1 serve: o grupo guarda um A1 por CNPJ, e gravar o de um não toca o do outro.
  */
 export async function salvarCertificado(
   grupoId: string, cnpjGrupoId: string, pfx: Buffer, senha: string, uf: SiglaUf,
   exec: Pick<typeof db, 'insert' | 'update'> = db,
-): Promise<{ ok: true; dados: DadosCertificado } | { ok: false; erro: string }> {
+): Promise<DadosCertificado> {
   const dados = lerDadosDoPfx(pfx, senha)
   // Cifra uma vez só: o mesmo pacote serve ao update e ao insert.
   const valores = { arquivo: cifrar(pfx), senha: cifrar(senha), cnpj: dados.cnpj, titular: dados.titular, uf, validoAte: dados.validoAte }
-  // Sem alvo de ON CONFLICT: não depende de qual chave única a tabela tem (por grupo até a etapa B do #628, por CNPJ
-  // depois). Só toca a linha deste CNPJ, nunca a de outro. Atualiza; sem linha, insere; se o insert não pôs nada, ou um
-  // pedido do mesmo CNPJ gravou agora (o 2º update pega) ou o grupo já tem o A1 de outro CNPJ (segue vazio: recusa).
+  // Sem alvo de ON CONFLICT: não depende de a 0239 já estar no banco (o preview usa o staging, que só a recebe no push na
+  // `dev`). Atualiza a linha deste CNPJ; sem linha, insere; se o insert não pôs nada, um pedido do mesmo CNPJ gravou agora
+  // e o 2º update a pega. Só toca a linha deste CNPJ, nunca a de outro.
   const atualizar = () => exec.update(certificadosDigitais)
     .set({ ...valores, criadoEm: new Date() })
     .where(and(eq(certificadosDigitais.grupoId, grupoId), eq(certificadosDigitais.cnpjGrupoId, cnpjGrupoId)))
@@ -72,13 +70,14 @@ export async function salvarCertificado(
       .returning({ grupoId: certificadosDigitais.grupoId })
   }
   if (!gravada.length) gravada = await atualizar()
-  return gravada.length ? { ok: true, dados } : { ok: false, erro: FRASE_A1_JA_TEM_OUTRO_CNPJ }
+  // Sem recusa a mostrar: só chega aqui se a linha do CNPJ sumir no meio da gravação. Erro do servidor, sem texto de tela.
+  if (!gravada.length) throw new Error('Certificado não gravado: a linha do CNPJ sumiu durante a gravação')
+  return dados
 }
 
 /**
  * null = o CNPJ do grupo não tem certificado cadastrado. Quem chama decide o que fazer.
- * Carrega só o A1 do CNPJ pedido: o par (grupo, CNPJ) tem no máximo uma linha, tanto com o unique por
- * grupo quanto com o unique por CNPJ, então não há escolha a fazer entre dois.
+ * Carrega só o A1 do CNPJ pedido: o CNPJ tem no máximo uma linha (unique por CNPJ), então não há escolha a fazer entre dois.
  *
  * `cnpj` vai junto no retorno (além de dentro do banco cifrado como parte dos
  * metadados em claro) porque as tasks seguintes que falam com a SEFAZ e casam

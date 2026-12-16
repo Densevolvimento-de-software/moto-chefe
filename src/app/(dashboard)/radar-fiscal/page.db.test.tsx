@@ -53,7 +53,7 @@ test('grupo de 2 CNPJs: cada nota mostra o CNPJ que a recebeu, e o filtro, o pai
   const s = await pagina.doisCnpjs(nome())
   await nota(s.grupoId, s.cnpjAId, 'EMITENTE DO A')
   await nota(s.grupoId, s.cnpjBId, 'EMITENTE DO B')
-  assert.equal((await salvarCertificado(s.grupoId, s.cnpjAId, createTestPfx(s.cnpjA), 'senha-a1', 'MG')).ok, true)
+  await salvarCertificado(s.grupoId, s.cnpjAId, createTestPfx(s.cnpjA), 'senha-a1', 'MG')
   await estado(s.grupoId, s.cnpjAId, 656)
   const html = await abrir(s)
   const [cnpjA, cnpjB] = [formatarCpfCnpj(s.cnpjA), formatarCpfCnpj(s.cnpjB)]

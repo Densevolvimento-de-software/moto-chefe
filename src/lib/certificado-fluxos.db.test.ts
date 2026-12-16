@@ -76,7 +76,7 @@ function form(grupoId: string, pfx: Buffer, { senha = 'senha-a1', uf = 'MG', cnp
   if (cnpjGrupoId) data.set('cnpjGrupoId', cnpjGrupoId)
   return data
 }
-const certificates = (ids: string[]) => db.select().from(certificadosDigitais).where(inArray(certificadosDigitais.grupoId, ids)).orderBy(certificadosDigitais.grupoId)
+const certificates = (ids: string[]) => db.select().from(certificadosDigitais).where(inArray(certificadosDigitais.grupoId, ids)).orderBy(certificadosDigitais.grupoId, certificadosDigitais.cnpj)
 const enrollment = async (id: string) => (await db.select().from(adesoesMova).where(eq(adesoesMova.id, id)))[0]
 
 for (const flow of ['upload', 'adesao'] as const) {
@@ -183,34 +183,27 @@ async function emTransacaoDesfeita(fn: (tx: Tx) => Promise<void>) {
   if (falha) throw (falha as { erro: unknown }).erro
 }
 
-/** A1 do grupo em `schema.certificados_digitais` (`public` = a tabela real, `pg_temp` = a temporária da transação). */
-async function a1sDoGrupo(tx: Tx, schema: 'public' | 'pg_temp', grupoId: string) {
-  const r = (await tx.execute(sql`select cnpj_grupo_id, uf from ${sql.raw(`${schema}.certificados_digitais`)}
+/** A1 do grupo, um por CNPJ, em ordem fixa de UF. */
+async function a1sDoGrupo(tx: Tx, grupoId: string) {
+  const r = (await tx.execute(sql`select cnpj_grupo_id, uf from certificados_digitais
     where grupo_id = ${grupoId} order by uf, cnpj_grupo_id`)) as unknown as { rows: { cnpj_grupo_id: string; uf: string }[] }
   return r.rows
 }
 
-// A etapa B do #628 troca o unique do A1 de `grupo_id` para `cnpj_grupo_id`. Aqui uma temporária com o nome da real e o
-// unique novo faz esse papel, e o gravador roda na MESMA transação (a temporária só existe nessa conexão): ele não pode
-// depender de qual índice único existe. A tabela real tem de ficar sem a linha, senão o teste não provaria nada.
-test('com o unique por CNPJ numa tabela temporária, o A1 de cada CNPJ do grupo grava, regravar muda só o do CNPJ e o de A fica', async () => {
+test('o A1 de cada CNPJ do grupo grava, e regravar muda só o do CNPJ: o do outro fica como estava', async () => {
   await emTransacaoDesfeita(async tx => {
-    await tx.execute(sql`create temp table certificados_digitais (like public.certificados_digitais including all) on commit drop`)
-    await tx.execute(sql`alter table pg_temp.certificados_digitais drop constraint certificados_digitais_grupo_id_key,
-      add constraint certificados_digitais_cnpj_grupo_id_key unique (cnpj_grupo_id)`)
     const raiz = cnpjDeTeste().slice(0, 8)
     const base = await semearContaBase(tx, { prefixo: 'CERT819', nome: `unique-por-cnpj-${runId}`, cnpj: `${raiz}000195` })
     const idA = await cnpjIdDoGrupo(tx, base.grupoId)
     const idB = await idDoInsert(tx, sql`insert into cnpjs_grupo (grupo_id, cnpj) values (${base.grupoId}, ${`${raiz}000276`}) returning id`)
     // A fica em MG, B começa em MG e é regravado em SP: a UF é o que mostra qual linha mudou.
-    assert.equal((await save(base.grupoId, idA, createTestPfx(`${raiz}000195`), 'senha-a1', 'MG', tx)).ok, true)
-    assert.equal((await save(base.grupoId, idB, createTestPfx(`${raiz}000276`), 'senha-a1', 'MG', tx)).ok, true)
-    assert.equal((await save(base.grupoId, idB, createTestPfx(`${raiz}000276`), 'senha-a1', 'SP', tx)).ok, true)
-    assert.deepEqual(await a1sDoGrupo(tx, 'pg_temp', base.grupoId), [
+    await save(base.grupoId, idA, createTestPfx(`${raiz}000195`), 'senha-a1', 'MG', tx)
+    await save(base.grupoId, idB, createTestPfx(`${raiz}000276`), 'senha-a1', 'MG', tx)
+    await save(base.grupoId, idB, createTestPfx(`${raiz}000276`), 'senha-a1', 'SP', tx)
+    assert.deepEqual(await a1sDoGrupo(tx, base.grupoId), [
       { cnpj_grupo_id: idA, uf: 'MG' },
       { cnpj_grupo_id: idB, uf: 'SP' },
     ])
-    assert.deepEqual(await a1sDoGrupo(tx, 'public', base.grupoId), [])
   })
 })
 
@@ -230,17 +223,37 @@ test('upload: A1 do CNPJ B, titular de outro CNPJ da Conta, serve ao CNPJ A com 
   assert.equal(linha.cnpjGrupoId, g.idA)
 })
 
-test('upload: A1 de outro CNPJ não troca o A1 que o grupo já tem: recusa, e a linha fica como estava', async () => {
+test('upload pelo painel do 2º CNPJ: o A1 dele grava ao lado do A1 do 1º, que fica como estava, e cada CNPJ fica pronto pelo seu', async () => {
   const g = await grupoDeDoisCnpjs()
   assert.deepEqual(await upload(form(g.base.grupoId, createTestPfx(g.cnpjA), { cnpjGrupoId: g.idA })), { ok: true, titular: 'EMPRESA TESTE' })
   const [antes] = await certificates([g.base.grupoId])
-  assert.deepEqual(await upload(form(g.base.grupoId, createTestPfx(g.cnpjB), { cnpjGrupoId: g.idB })),
-    { ok: false, erro: 'Este grupo já tem o certificado A1 de outro CNPJ. Por enquanto, cada grupo guarda só um.' })
-  const [depois] = await certificates([g.base.grupoId])
+  assert.deepEqual(await upload(form(g.base.grupoId, createTestPfx(g.cnpjB), { cnpjGrupoId: g.idB })), { ok: true, titular: 'EMPRESA TESTE' })
+  const linhas = await certificates([g.base.grupoId])
+  assert.deepEqual(linhas.map(l => ({ cnpjGrupoId: l.cnpjGrupoId, cnpj: l.cnpj })).sort((a, b) => a.cnpj.localeCompare(b.cnpj)), [
+    { cnpjGrupoId: g.idA, cnpj: g.cnpjA },
+    { cnpjGrupoId: g.idB, cnpj: g.cnpjB },
+  ])
+  const depoisDeA = linhas.find(l => l.cnpjGrupoId === g.idA)!
   assert.deepEqual(
-    { cnpj: depois.cnpj, titular: depois.titular, validoAte: depois.validoAte, cnpjGrupoId: depois.cnpjGrupoId, arquivo: depois.arquivo },
-    { cnpj: antes.cnpj, titular: antes.titular, validoAte: antes.validoAte, cnpjGrupoId: antes.cnpjGrupoId, arquivo: antes.arquivo },
+    { cnpj: depoisDeA.cnpj, titular: depoisDeA.titular, validoAte: depoisDeA.validoAte, arquivo: depoisDeA.arquivo, uf: depoisDeA.uf },
+    { cnpj: antes.cnpj, titular: antes.titular, validoAte: antes.validoAte, arquivo: antes.arquivo, uf: antes.uf },
   )
+  // Sem empresa e sem regra, mas com o A1: a falta do A1 sumiu dos dois CNPJs, cada um pela sua linha.
+  assert.deepEqual(await faltas(g.base.grupoId, g.idA), ['sem empresa na Nota Gateway', 'sem regra fiscal'])
+  assert.deepEqual(await faltas(g.base.grupoId, g.idB), ['sem empresa na Nota Gateway', 'sem regra fiscal'])
+})
+
+test('upload do mesmo A1 para os dois CNPJs do grupo (mesma raiz): cada CNPJ guarda a sua cópia, e regravar um não mexe no outro', async () => {
+  const g = await grupoDeDoisCnpjs()
+  const pfx = createTestPfx(g.cnpjA)
+  assert.deepEqual(await upload(form(g.base.grupoId, pfx, { cnpjGrupoId: g.idA })), { ok: true, titular: 'EMPRESA TESTE' })
+  assert.deepEqual(await upload(form(g.base.grupoId, pfx, { cnpjGrupoId: g.idB })), { ok: true, titular: 'EMPRESA TESTE' })
+  assert.deepEqual(await upload(form(g.base.grupoId, pfx, { cnpjGrupoId: g.idB, uf: 'SP' })), { ok: true, titular: 'EMPRESA TESTE' })
+  const linhas = await certificates([g.base.grupoId])
+  assert.deepEqual(linhas.map(l => ({ cnpjGrupoId: l.cnpjGrupoId, uf: l.uf })).sort((a, b) => a.uf.localeCompare(b.uf)), [
+    { cnpjGrupoId: g.idA, uf: 'MG' },
+    { cnpjGrupoId: g.idB, uf: 'SP' },
+  ])
 })
 
 test('upload: grupo de 2 CNPJs sem CNPJ escolhido: recusa com a frase de escolha, e nada é gravado', async () => {

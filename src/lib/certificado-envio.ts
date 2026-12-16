@@ -62,8 +62,8 @@ export async function enviarA1(usuario: Parameters<typeof grupoQueOUsuarioVe>[0]
   }
 
   try {
-    const gravado = await salvarCertificado(grupo.id, alvo.id, pfx, senha, uf)
-    return gravado.ok ? { ok: true, titular: dados.titular } : recusa(gravado.erro)
+    await salvarCertificado(grupo.id, alvo.id, pfx, senha, uf)
+    return { ok: true, titular: dados.titular }
   } catch (e) {
     // Só o nome do erro: a mensagem do Drizzle traz a consulta com os parâmetros, e eles são o pacote cifrado do A1 e da senha.
     console.error('[certificado-envio] gravação falhou:', e instanceof Error ? e.name : 'erro desconhecido')

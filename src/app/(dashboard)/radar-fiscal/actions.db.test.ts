@@ -29,7 +29,7 @@ before(async () => {
 const nome = () => randomUUID().slice(0, 8)
 const CHAVE = '8'.repeat(44)
 const comA1 = async (grupoId: string, cnpjGrupoId: string, cnpj: string) =>
-  assert.equal((await salvarCertificado(grupoId, cnpjGrupoId, createTestPfx(cnpj), 'senha-a1', 'MG')).ok, true)
+  await salvarCertificado(grupoId, cnpjGrupoId, createTestPfx(cnpj), 'senha-a1', 'MG')
 // Quem clica é o admin_geral da Conta, com o grupo no seletor.
 async function entrarComo(base: Base) {
   const id = await semearUsuario(pagina.db(), base, { papel: 'admin_geral', rotulo: 'admin', semLoja: true, comGrupo: true })

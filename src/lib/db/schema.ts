@@ -546,11 +546,11 @@ export const notagatewayConfig = pgTable('notagateway_config', {
   foreignKey({ name: 'notagateway_config_cnpj_grupo_fkey', columns: [t.cnpjGrupoId, t.grupoId], foreignColumns: [cnpjsGrupo.id, cnpjsGrupo.grupoId] }),
 ])
 
-// ─── regras_fiscais_saida (o que a NOSSA nota leva, por grupo) ──────────
+// ─── regras_fiscais_saida (o que a NOSSA nota leva, por CNPJ) ───────────
 // Nao vem do XML de entrada: 5405 e CFOP de entrada e a saida tem o seu. A do
 // Sul de Minas foi extraida das ~200 notas ja aceitas pela SEFAZ.
 export const regrasFiscaisSaida = pgTable('regras_fiscais_saida', {
-  grupoId:                  uuid('grupo_id').primaryKey().references(() => grupos.id, { onDelete: 'cascade' }),
+  grupoId:                  uuid('grupo_id').notNull().references(() => grupos.id, { onDelete: 'cascade' }),
   naturezaOperacao:         text('natureza_operacao').notNull(),
   cfopInterno:              text('cfop_interno').notNull(),
   cstIcmsInterno:           text('cst_icms_interno').notNull(),
@@ -573,9 +573,10 @@ export const regrasFiscaisSaida = pgTable('regras_fiscais_saida', {
   /** #439: informações adicionais com a revisão "o que acontecer primeiro" e o ano da moto. Desligado por padrão. */
   nfAnoRevisao:             boolean('nf_ano_revisao').notNull().default(false),
   atualizadoEm:             timestamp('atualizado_em', { withTimezone: true }).notNull().defaultNow(),
-  /** CNPJ a que a regra serve (obrigatório desde a 0238). A PK segue em `grupoId` até a etapa B do #628 (PR18). */
-  cnpjGrupoId:              uuid('cnpj_grupo_id').notNull(),
+  /** CNPJ a que a regra serve: um por CNPJ (PK desde a 0239). */
+  cnpjGrupoId:              uuid('cnpj_grupo_id').primaryKey(),
 }, t => [
+  index('regras_fiscais_saida_grupo_id_idx').on(t.grupoId),
   foreignKey({ name: 'regras_fiscais_saida_cnpj_grupo_fkey', columns: [t.cnpjGrupoId, t.grupoId], foreignColumns: [cnpjsGrupo.id, cnpjsGrupo.grupoId] }),
 ])
 
@@ -2153,11 +2154,11 @@ export const beneficiariosDespesa = pgTable('beneficiarios_despesa', {
 
 
 // ─── certificados_digitais ───────────────────────────────────────────────────
-// Um certificado A1 por grupo. `arquivo` e `senha` são o pacote cifrado de
+// Um certificado A1 por CNPJ do grupo. `arquivo` e `senha` são o pacote cifrado de
 // src/lib/cripto.ts — nunca o conteúdo cru.
 export const certificadosDigitais = pgTable('certificados_digitais', {
   id:        uuid('id').primaryKey().defaultRandom(),
-  grupoId:   uuid('grupo_id').notNull().unique().references(() => grupos.id, { onDelete: 'cascade' }),
+  grupoId:   uuid('grupo_id').notNull().references(() => grupos.id, { onDelete: 'cascade' }),
   arquivo:   text('arquivo').notNull(),
   senha:     text('senha').notNull(),
   cnpj:      text('cnpj').notNull(),
@@ -2167,9 +2168,11 @@ export const certificadosDigitais = pgTable('certificados_digitais', {
   uf:        text('uf').notNull(),
   validoAte: timestamp('valido_ate', { withTimezone: true }).notNull(),
   criadoEm:  timestamp('criado_em', { withTimezone: true }).notNull().defaultNow(),
-  /** CNPJ a que o A1 serve (obrigatório desde a 0238). O unique segue em `grupoId` até a etapa B do #628 (PR18). */
+  /** CNPJ a que o A1 serve: um por CNPJ (unique desde a 0239). */
   cnpjGrupoId: uuid('cnpj_grupo_id').notNull(),
 }, t => [
+  unique('certificados_digitais_cnpj_grupo_id_key').on(t.cnpjGrupoId),
+  index('certificados_digitais_grupo_id_idx').on(t.grupoId),
   foreignKey({ name: 'certificados_digitais_cnpj_grupo_fkey', columns: [t.cnpjGrupoId, t.grupoId], foreignColumns: [cnpjsGrupo.id, cnpjsGrupo.grupoId] }),
 ])
 
