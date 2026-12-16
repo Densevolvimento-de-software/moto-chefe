@@ -192,6 +192,33 @@ test('e-mail digitado em outra linha e o resultado das já enviadas sobrevivem �
   assert.ok(t.linhaDe('Horizonte Veículos Ltda.').querySelector('[role="status"]'))
 })
 
+const NOVEMBRO = { de: '2026-11-01', ate: '2026-11-30', periodo: '01/11/2026 a 30/11/2026' }
+
+test('trocar o período durante a fila fecha o diálogo e para a fila; reaberto, o envio leva o período novo', async () => {
+  const t = await abrir([A, B])
+  await t.apertar(botao('Enviar todos (2)'))
+  await t.redesenhar({ resumo: resumoDe([A, B], NOVEMBRO) })
+  await t.responder(0, 200, OK)
+  assert.equal(pedidos.length, 1, 'o 2º pedido não sai com o período antigo')
+  assert.equal(dialogoAberto(), false)
+
+  await t.clique('Enviar ao contador')
+  assert.match(textoDaTela(), /01\/11\/2026 a 30\/11\/2026/)
+  await t.apertar(t.botaoDe('Horizonte Peças Ltda.'))
+  assert.deepEqual(pedidos.map(p => p.corpo), [
+    { email: 'contabil@escritorio.test', de: '2026-12-01', ate: '2026-12-16', cnpjGrupoId: 'id-a' },
+    { email: 'fiscal@assessoria.test', de: '2026-11-01', ate: '2026-11-30', cnpjGrupoId: 'id-b' },
+  ])
+})
+
+test('sair da tela com a fila andando: o pedido em curso termina e nenhum outro sai', async () => {
+  const t = await abrir([A, B, C])
+  await t.apertar(botao('Enviar todos (3)'))
+  await t.desmontar()
+  await t.responder(0, 200, OK)
+  assert.equal(pedidos.length, 1)
+})
+
 test('o aviso do envio de antes da separação por CNPJ aparece só quando a página o manda', async () => {
   const t = await abrir([A, B], { envioAntigo: '01/12/2026, para contabil@escritorio.test, 38 notas' })
   assert.match(textoDaTela(), /O último envio antes da separação por CNPJ foi do grupo inteiro: 01\/12\/2026, para contabil@escritorio\.test, 38 notas\./)

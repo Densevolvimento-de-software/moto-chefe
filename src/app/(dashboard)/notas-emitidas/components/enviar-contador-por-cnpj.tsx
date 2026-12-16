@@ -1,6 +1,6 @@
 'use client'
 
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { AlertTriangle, Check, Info, Loader2, Mail } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
@@ -73,11 +73,18 @@ function Linha({ l, email, estado, mensagem, onEmail, onEnviar }: {
  * não para os outros e "Parar a fila" solta só quem espera.
  */
 export function EnviarContadorPorCnpj({ resumo }: { resumo: ResumoPorCnpj }) {
+  // Uma instância por período: o Voltar do navegador troca o período sem desmontar, e a fila mandaria as notas do período errado.
+  return <DialogoPorCnpj key={`${resumo.de}|${resumo.ate}`} resumo={resumo} />
+}
+
+function DialogoPorCnpj({ resumo }: { resumo: ResumoPorCnpj }) {
   const router = useRouter()
   const [aberto, setAberto] = useState(false)
   const [andamento, setAndamento] = useState<Record<string, Andamento>>({})
   const fila = useRef<{ id: string; email: string }[]>([])
   const rodando = useRef(false)
+  // Sair da tela esvazia a fila; o pedido em curso termina e nenhum outro sai.
+  useEffect(() => { const pendentes = fila.current; return () => { pendentes.length = 0 } }, [])
   const estadoDe = (l: LinhaDoCnpj) => andamento[l.id]?.estado ?? 'ocioso'
   const emailDe = (l: LinhaDoCnpj) => andamento[l.id]?.email ?? l.emailSalvo ?? ''
   const mudar = (id: string, parte: Andamento) => setAndamento(a => ({ ...a, [id]: { ...a[id], ...parte } }))
