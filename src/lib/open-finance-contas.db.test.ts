@@ -245,6 +245,34 @@ test('titular que o banco deixa de informar mantém o guardado; um titular novo 
   assert.equal((await linhaDe(g.grupoId, b)).titular_documento, '22222222222222')
 })
 
+test('cartão já guardado com titular: a conexão passar a ter dois titulares apaga o dele', async () => {
+  const g = await grupoComUrl('A')
+  const [b1, b2, c1] = [novoId('b1'), novoId('b2'), novoId('c1')]
+  instalar({ contas: { BANK: [banco(b1, { taxNumber: '11111111111111' })], CREDIT: [cartao(c1)] } })
+  await lerContasDoGrupo(g.grupoId)
+  assert.equal((await linhaDe(g.grupoId, c1)).titular_documento, '11111111111111')
+  falso!.restaurar()
+  instalar({ contas: { BANK: [banco(b1, { taxNumber: '11111111111111' }), banco(b2, { taxNumber: '22222222222222' })], CREDIT: [cartao(c1)] } })
+  await lerContasDoGrupo(g.grupoId)
+  const depois = await linhas(g.grupoId)
+  assert.deepEqual(depois.map(l => [l.conta_mcpai, l.titular_documento]).sort(),
+    [[b1, '11111111111111'], [b2, '22222222222222'], [c1, null]].sort())
+})
+
+test('cartão já guardado com titular: a conexão sem nenhum titular informado mantém o dele', async () => {
+  const g = await grupoComUrl('A')
+  const [b1, c1] = [novoId('b1'), novoId('c1')]
+  instalar({ contas: { BANK: [banco(b1, { taxNumber: '11111111111111' })], CREDIT: [cartao(c1)] } })
+  await lerContasDoGrupo(g.grupoId)
+  falso!.restaurar()
+  instalar({ contas: { BANK: [banco(b1, { taxNumber: undefined })], CREDIT: [cartao(c1)] } })
+  await lerContasDoGrupo(g.grupoId)
+  assert.deepEqual(
+    (await linhas(g.grupoId)).map(l => [l.conta_mcpai, l.titular_documento]).sort(),
+    [[b1, '11111111111111'], [c1, '11111111111111']].sort(),
+  )
+})
+
 test('conta que segue vindo atualiza banco, tipo, final e data da leitura, e não toca nas respostas', async () => {
   const g = await grupoComUrl('A')
   const b = novoId('b')

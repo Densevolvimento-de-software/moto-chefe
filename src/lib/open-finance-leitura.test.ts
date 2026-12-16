@@ -71,6 +71,26 @@ test('cartão herda o titular da conexão; com dois titulares na conexão, ou se
   )
 })
 
+test('titular em conflito: só o cartão cuja conexão tem dois titulares; sem titular na conexão é só "não informado"', () => {
+  const linhas = lida([
+    banco({ id: 'b1', item_id: 'cx1', taxNumber: '11111111111111' }),
+    banco({ id: 'b2', item_id: 'cx1', taxNumber: '22222222222222' }),
+    banco({ id: 'b3', item_id: 'cx2', taxNumber: '11111111111111' }),
+    banco({ id: 'b4', item_id: 'cx3', taxNumber: undefined }),
+    cartao({ id: 'c1', item_id: 'cx1' }),
+    cartao({ id: 'c2', item_id: 'cx2' }),
+    cartao({ id: 'c3', item_id: 'cx3' }),
+    cartao({ id: 'c4', item_id: 'cx4' }),
+  ])
+  assert.deepEqual(
+    linhas.map(l => [l.contaMcpai, l.titularDocumento, l.titularEmConflito]),
+    [
+      ['b1', '11111111111111', false], ['b2', '22222222222222', false], ['b3', '11111111111111', false], ['b4', null, false],
+      ['c1', null, true], ['c2', '11111111111111', false], ['c3', null, false], ['c4', null, false],
+    ],
+  )
+})
+
 test('conta repetida na resposta vira uma linha só, a primeira', () => {
   const linhas = lida([banco({ id: 'b1', bank: 'Primeiro' }), banco({ id: 'b2' }), banco({ id: 'b1', bank: 'Repetida' })])
   assert.deepEqual(linhas.map(l => [l.contaMcpai, l.banco]), [['b1', 'Primeiro'], ['b2', 'Banco A']])

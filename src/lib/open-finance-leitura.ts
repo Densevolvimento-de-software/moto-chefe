@@ -11,6 +11,9 @@ export type LinhaLida = {
   tipo: TipoDaConta
   final: string | null
   titularDocumento: string | null
+  // Vazio com `false` é "não informado": a casca mantém o titular guardado. Com `true` a conexão do cartão tem dois titulares:
+  // a casca apaga o guardado, porque titular errado é pior que vazio (a trava entre Redes decidiria pelo CNPJ errado).
+  titularEmConflito: boolean
 }
 
 export type LeituraDasContas =
@@ -43,10 +46,11 @@ function titularesPorConexao(contas: ContaDaUrl[]): Map<string, Set<string>> {
   return porConexao
 }
 
-function titularDaLinha(c: ContaDaUrl, porConexao: Map<string, Set<string>>): string | null {
-  if (c.tipo !== 'CREDIT') return titularDe(c.taxNumber)
+function titularDaLinha(c: ContaDaUrl, porConexao: Map<string, Set<string>>): Pick<LinhaLida, 'titularDocumento' | 'titularEmConflito'> {
+  if (c.tipo !== 'CREDIT') return { titularDocumento: titularDe(c.taxNumber), titularEmConflito: false }
   const daConexao = porConexao.get(c.item_id ?? '')
-  return daConexao?.size === 1 ? [...daConexao][0] : null
+  if (daConexao?.size === 1) return { titularDocumento: [...daConexao][0], titularEmConflito: false }
+  return { titularDocumento: null, titularEmConflito: (daConexao?.size ?? 0) > 1 }
 }
 
 export function linhasDaLeitura(contas: ContaDaUrl[]): LeituraDasContas {
@@ -63,7 +67,7 @@ export function linhasDaLeitura(contas: ContaDaUrl[]): LeituraDasContas {
       banco: nomeDaConta({ bank: c.bank, name: c.name }),
       tipo: c.tipo === 'CREDIT' ? 'cartao' : c.subtype === 'SAVINGS_ACCOUNT' ? 'poupanca' : 'corrente',
       final: finalDe(c.number),
-      titularDocumento: titularDaLinha(c, porConexao),
+      ...titularDaLinha(c, porConexao),
     })
   }
   return { situacao: 'lida', linhas: [...linhas.values()] }

@@ -114,6 +114,13 @@ async function guardarLeitura({ grupoId, url, linhas, leituraEm }: {
         setWhere: eq(openFinanceContas.contaId, grupo.contaId),
       })
 
+    // O cartão cuja conexão passou a ter dois titulares perde o guardado: o coalesce acima só cobre o "não informado".
+    const emConflito = linhas.filter(l => l.titularEmConflito).map(l => l.contaMcpai)
+    if (emConflito.length > 0) {
+      await tx.update(openFinanceContas).set({ titularDocumento: null })
+        .where(and(eq(openFinanceContas.grupoId, grupo.id), inArray(openFinanceContas.contaMcpai, emConflito)))
+    }
+
     if (sumidas.length > 0) {
       await tx.update(openFinanceContas).set({ ausenteDesde: leituraEm })
         .where(and(eq(openFinanceContas.grupoId, grupo.id), inArray(openFinanceContas.contaMcpai, sumidas)))
