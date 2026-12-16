@@ -2,7 +2,7 @@
 // mostra a adesão pelo tipo, sem competência, com a loja bloqueada; o "Conferir agora" dá baixa nela
 // pela mesma regra do webhook (aprovado, valor, ambiente) e desbloqueia; só o admin_geral usa.
 // Lista por loja (#704, PR4): cada grupo aparece uma vez, com as suas lojas (o CD como loja que não paga; a desativada só com cobrança
-// em aberto), o valor mensal da ficha ligada a cada uma, as cobranças em aberto dela com o total do dia e se ela está bloqueada;
+// em aberto), se cada uma tem ficha e o valor mensal dela, as cobranças em aberto dela com o total do dia e se ela está bloqueada;
 // grupo isento não bloqueia; a configuração do grupo não muda o valor mostrado.
 // Fronteira mockada: sessão, Mercado Pago e next/cache.
 import { after, before, beforeEach, mock, test } from 'node:test'

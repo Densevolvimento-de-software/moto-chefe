@@ -1,7 +1,9 @@
 // "Loja cobrada por esta ficha" na aba "Grupo e loja" de Admin > Adesões (#704, PR4): os 5 estados do protótipo (sem grupo, sem loja,
 // escolhendo, ligada, grupo de 1 loja), só as lojas que o servidor manda (que pagam e ainda sem ficha), nada de trocar a loja de
-// ficha ligada, os controles travados enquanto envia, o erro do servidor no toast e a confirmação dada uma vez quando a ficha volta
-// recarregada com a loja ligada. Só a Server Action e o toast são a fronteira de fora.
+// ficha ligada, a pergunta antes de ligar, os controles travados enquanto envia, o erro do servidor no toast e a confirmação dada uma
+// vez quando a ficha volta recarregada com a loja ligada. A ficha recusada e o grupo sem loja não têm campo, e a frase da ficha ligada só
+// promete o que o servidor cobra (grupo isento, sem valor mensal, contrato assinado, taxa do contrato antigo). Só a Server Action e o
+// toast são a fronteira de fora.
 import test, { after, afterEach, mock } from 'node:test'
 import assert from 'node:assert/strict'
 import { montarDom } from '@/test/montar-dom'

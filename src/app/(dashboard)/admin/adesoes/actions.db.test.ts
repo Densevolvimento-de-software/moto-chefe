@@ -6,8 +6,9 @@
 // acesso não cria adesão nem bloqueia; a isenção de uma Conta não muda a taxa da outra.
 // Ligar, trocar e desligar o grupo da ficha (#704): a ficha que a 0256 ligou à loja do grupo acompanha o grupo.
 // Ligar a ficha à loja que ela cobra (#704, PR4): só o admin_geral; a loja tem de ser do grupo da ficha, loja e ativa; a ligação
-// grava a loja, a data e o autor e, se o grupo já teve o 1º acesso, cria a adesão da loja, sem link nem e-mail; a lista de fichas
-// traz a loja ligada e as lojas do grupo de cada ficha.
+// grava a loja, a data e o autor e, se o grupo já teve o 1º acesso, cria a adesão da loja, sem pedir link nem mandar e-mail; ficha
+// recusada e grupo que já cobrou de uma loja que ficou sem ficha não ligam; a lista de fichas traz a loja ligada, se o grupo é isento e
+// as lojas do grupo de cada ficha.
 // Fronteira mockada: sessão, e-mail, Mercado Pago e next/cache.
 import { after, before, beforeEach, mock, test } from 'node:test'
 import assert from 'node:assert/strict'

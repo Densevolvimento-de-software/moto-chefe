@@ -1,6 +1,7 @@
 // Admin > Mensalidades por loja (#704, PR4, variante A): o grupo com as lojas embaixo. O selo do grupo é o pior caso das lojas, o CD
-// aparece como loja que não paga, a loja sem ficha manda ligar uma em Adesões, o grupo isento "não cobra e não bloqueia" e a linha
-// vermelha do topo conta lojas, não grupos. Só as Server Actions e o toast são a fronteira de fora.
+// aparece como loja que não paga, a loja sem ficha manda ligar uma em Adesões (a que tem ficha e não tem valor manda preencher a
+// ficha), o grupo isento "não cobra e não bloqueia" e a linha vermelha do topo conta lojas, não grupos. Só as Server Actions e o toast
+// são a fronteira de fora.
 import test, { after, afterEach, mock } from 'node:test'
 import assert from 'node:assert/strict'
 import { montarDom } from '@/test/montar-dom'
