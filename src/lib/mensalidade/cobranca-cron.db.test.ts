@@ -12,7 +12,8 @@
 // do resultado, o título do Mercado Pago e os e-mails citam a loja. Aviso do dia do vencimento: ficha pela loja e grupo ativo.
 // Ficha vinculada a um grupo antes de ele ter loja (#704): o cron a liga à loja única do grupo, se ela está ativa e o grupo não
 // cobrou de outra loja, e cobra como em qualquer grupo de uma loja; a que segue sem loja, ou presa a loja desativada sem que outra
-// loja do grupo cobre, aparece como erro no resultado (só em grupo ativo, não isento, com 1º acesso e com o que cobrar).
+// loja do grupo cobre, aparece como erro no resultado (só em grupo ativo, não isento, com 1º acesso e com o que cobrar: o valor mensal,
+// ou a taxa enquanto a adesão do grupo não foi criada). A ficha ligada pela ação do admin (#704, PR4) cobra da data da ligação.
 // Todos os testes que rodam o cron (global) ficam neste arquivo, para dois crons não rodarem ao mesmo
 // tempo. Isso não isola dos outros arquivos: o cron daqui pega qualquer grupo com 1º acesso e adesão
 // pendente. Os outros arquivos montam a adesão sem o 1º acesso (adesao-link, admin) ou, quando
