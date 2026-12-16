@@ -19,6 +19,9 @@ const aceita: TransferenciaParaComprovante = {
   empresaNome: 'Grupo Exemplo',
   empresaRazaoSocial: 'Empresa Exemplo Ltda',
   empresaCnpj: '00000000000100',
+  destinoEmpresaNome: 'Grupo Norte',
+  destinoEmpresaRazaoSocial: 'Norte Ltda',
+  destinoEmpresaCnpj: '00000000000200',
 }
 
 test('transferência aceita: empresa, data, status, moto, origem e destino, quem pediu e quem aprovou', () => {
@@ -65,4 +68,16 @@ test('lista única de status: valor e rótulo', () => {
   assert.deepEqual(STATUS_TRANSFERENCIA.map(s => [s.value, s.label]), [['pendente', 'Pendente'], ['aceita', 'Aceita'], ['recusada', 'Recusada']])
   assert.equal(rotuloStatusTransferencia('aceita'), 'Aceita')
   assert.equal(rotuloStatusTransferencia('desconhecido'), 'desconhecido')
+})
+
+test('origem em CD: o comprovante sai com a empresa e o CNPJ da loja de destino', () => {
+  const c = comprovanteDaTransferencia({ ...aceita, empresaRazaoSocial: null, empresaCnpj: null })
+  assert.equal(c.empresa, 'Norte Ltda')
+  assert.equal(c.cnpj, '00.000.000/0002-00')
+})
+
+test('CD para CD: sai o nome do grupo da origem e nenhuma linha de CNPJ', () => {
+  const c = comprovanteDaTransferencia({ ...aceita, empresaRazaoSocial: null, empresaCnpj: null, destinoEmpresaRazaoSocial: null, destinoEmpresaCnpj: null })
+  assert.equal(c.empresa, 'Grupo Exemplo')
+  assert.equal(c.cnpj, null)
 })

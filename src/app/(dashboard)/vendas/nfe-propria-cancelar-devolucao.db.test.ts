@@ -3,7 +3,8 @@ import { after, afterEach, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { cnpjDeTeste, semearContaBase, semearUsuario } from '@/test/semear-conta'
+import { cnpjDeTeste, cnpjDoId, cnpjIdDoGrupo, semearContaBase, semearSegundoCnpj, semearUsuario } from '@/test/semear-conta'
+import { formatarCpfCnpj } from '@/lib/documento'
 import { comDeployDeProducao } from '@/test/deploy-de-producao'
 import { capturarErros } from '@/test/capturar-erros'
 
@@ -11,6 +12,7 @@ const url = process.env.TEST_DATABASE_URL
 if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) throw new Error('Use somente Postgres descartável local')
 process.env.DATABASE_URL = url
 process.env.CERT_MASTER_KEY = 'a'.repeat(64)
+process.env.NOTAGATEWAY_TOKEN = 'token-de-teste-nao-real'
 
 const FRASE = 'Esta NF tem NF de devolução: não dá para cancelar'
 
@@ -55,9 +57,10 @@ async function notaComDevolucoes(
   payload: unknown = {},
 ) {
   const { cifrar } = await import('@/lib/cripto')
-  await db.execute(sql`insert into notagateway_config (grupo_id, token, empresa_id, ambiente)
-    values (${conta.grupoId}, ${cifrar('credencial-sintetica')}, ${`empresa-706-${conta.suffix}`}, ${ambiente})
-    on conflict (grupo_id) do nothing`)
+  const cnpjGrupoId = await cnpjIdDoGrupo(db, conta.grupoId)
+  await db.execute(sql`insert into notagateway_config (grupo_id, cnpj_grupo_id, token, empresa_id, ambiente)
+    values (${conta.grupoId}, ${cnpjGrupoId}, ${cifrar('credencial-sintetica')}, ${`empresa-706-${conta.suffix}`}, ${ambiente})
+    on conflict (cnpj_grupo_id) do nothing`)
   const sufixo = randomUUID()
   const modeloId = await insertId(sql`insert into modelos (marca, modelo, categoria, potencia_w, motor, velocidade_max) values ('Teste', ${sufixo}, 'ciclomotor', '1000W', 'Brushless', '45') returning id`)
   const motoId = await insertId(sql`insert into motos (chassi, modelo_id, loja_id, cor, nota_fiscal_entrada, status)
@@ -488,7 +491,7 @@ test('grupo sem configuração da NG: a frase de configuração aparece e a NG n
   user = conta.user
   const ng = redeNg()
   const res = await actions.cancelarNfePropriaAction(f.notaId, 'venda desfeita')
-  assert.match(res.ok ? '' : res.error, /^Emissão pelo MOVA não configurada para este grupo\. /)
+  assert.equal(res.ok ? '' : res.error, `Esta NF é do CNPJ ${formatarCpfCnpj(await cnpjDoId(db, await cnpjIdDoGrupo(db, conta.grupoId)))}, que está sem empresa na Nota Gateway. Peça à administração.`)
   assert.deepEqual(ng.chamadas, [])
 })
 
@@ -551,4 +554,47 @@ test('DELETE aceito e a consulta cai na rede: a tela recebe o pedido enviado, a 
   assert.equal(ng.chamadas.filter(c => c.startsWith('DELETE ')).length, 1)
   assert.equal(await statusDaNota(f.notaId), 'SolicitandoCancelamento')
   assert.ok(erros.some(args => args.includes('fetch failed')), 'a causa da queda vai ao log')
+})
+
+// Preserva a credencial de A para que cada cenário decida se B também terá credencial.
+async function notaNoSegundoCnpj(conta: Awaited<ReturnType<typeof contaComOperador>>, notaId: string): Promise<string> {
+  const cnpjB = await semearSegundoCnpj(db, conta.grupoId)
+  await db.execute(sql`update notas_fiscais_saida set cnpj_grupo_id = ${cnpjB} where id = ${notaId}`)
+  return cnpjB
+}
+
+test('NF de B com a config de A na linha: cancelar recusa com a frase de configuração, sem gravar a marca e sem chamar a NG (#628 S34, S35)', async () => {
+  const conta = await contaComOperador()
+  const f = await notaComDevolucoes(conta, 'Homologacao', 0)
+  const cnpjB = await notaNoSegundoCnpj(conta, f.notaId)
+  user = conta.user
+  const ng = redeNg()
+  const res = await actions.cancelarNfePropriaAction(f.notaId, 'venda desfeita')
+  assert.equal(res.ok ? '' : res.error, `Esta NF é do CNPJ ${formatarCpfCnpj(await cnpjDoId(db, cnpjB))}, que está sem empresa na Nota Gateway. Peça à administração.`)
+  assert.deepEqual(await motivoGravado(f.notaId), [{ cancelamento_motivo: null, status: 'Autorizada' }])
+  assert.deepEqual(ng.chamadas, [])
+})
+
+test('NF de B com os dois CNPJs configurados: o DELETE sai para a empresa de B (#628 S34)', async () => {
+  const conta = await contaComOperador()
+  const f = await notaComDevolucoes(conta, 'Homologacao', 0)
+  const cnpjB = await notaNoSegundoCnpj(conta, f.notaId)
+  const empresaB = `empresa-706-B-${conta.suffix}`
+  await db.execute(sql`insert into notagateway_config (grupo_id, cnpj_grupo_id, empresa_id, ambiente)
+    values (${conta.grupoId}, ${cnpjB}, ${empresaB}, 'Homologacao')`)
+  user = conta.user
+  const ng = redeNg()
+  const res = await actions.cancelarNfePropriaAction(f.notaId, 'venda desfeita')
+  assert.equal(res.ok, true, JSON.stringify(res))
+  assert.deepEqual(ng.chamadas.filter(c => c.startsWith('DELETE ')).map(c => c.includes(`/empresas/${empresaB}/`)), [true])
+})
+
+test('Conta B pedindo a consulta da NF da Conta A: "Nota não encontrada", sem chamar a NG (#628 S30)', async () => {
+  const contaA = await contaComOperador()
+  const contaB = await contaComOperador()
+  const notaA = await notaComDevolucoes(contaA, 'Homologacao', 0)
+  user = contaB.user
+  const ng = redeNg()
+  assert.deepEqual(await actions.consultarNfePropriaAction(notaA.notaId), { ok: false, error: 'Nota não encontrada' })
+  assert.deepEqual(ng.chamadas, [])
 })

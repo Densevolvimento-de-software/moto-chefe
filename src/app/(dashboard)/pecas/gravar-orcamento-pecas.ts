@@ -1,10 +1,10 @@
 // Gravação do orçamento de peças (#424). NÃO é Server Action: sem 'use server', o navegador não a alcança. Quem a expõe
 // é a action do PR seguinte, que antes confere login e liberação. Aqui valem a Conta e o preço, que não dependem da tela.
 import { and, eq, inArray, sql } from 'drizzle-orm'
-import { podeAgirNaLoja } from '@/lib/acesso-registro'
+import { exigirLojaQueLanca, podeAgirNaLoja } from '@/lib/acesso-registro'
 import { db } from '@/lib/db'
 import { grupos, lojas, orcamentosPecas, orcamentosPecasItens, orcamentosPecasNumeracao, pecasCatalogo } from '@/lib/db/schema'
-import { listarLojaIdsDoGrupoAtivo } from '@/lib/grupo'
+import { cnpjDaLoja, listarLojaIdsDoGrupoAtivo } from '@/lib/grupo'
 import type { ItemLinha } from '@/lib/itens-peca'
 import { dadosDaFolhaGravada, linhasDoOrcamento, nomeDoEmitente, type DadosDaFolha } from '@/lib/orcamento-pecas'
 import { VALOR_MAXIMO, validarPedidoOrcamento, type PedidoOrcamento } from '@/lib/orcamento-pecas-pedido'
@@ -30,6 +30,7 @@ async function lojaDoOrcamento(usuario: Gravador, pedida?: string | null): Promi
   // Admin com loja fora do grupo: recusa de permissão. Sem loja nenhuma (usuário sem loja): pede para escolher.
   if (!lojaId) throw new RecusaUsuario(escolheLojaDoEstoque(usuario.papel) ? RECUSA_LOJA : RECUSA_SEM_LOJA)
   if (!doGrupo.includes(lojaId) || !(await podeAgirNaLoja(usuario, lojaId))) throw new RecusaUsuario(RECUSA_LOJA)
+  await exigirLojaQueLanca(lojaId)
   return lojaId
 }
 
@@ -52,9 +53,11 @@ export async function gravarOrcamentoPecas(usuario: Gravador, pedido: PedidoOrca
     if (pecas.length !== ids.length) throw new RecusaUsuario('Peça não encontrada')
 
     const [emitente] = await tx.select({
-      grupoId: grupos.id, razaoSocial: grupos.razaoSocial, grupoNome: grupos.nome, lojaNome: lojas.nome, lojaEndereco: lojas.endereco,
+      grupoId: grupos.id, contaId: grupos.contaId, grupoNome: grupos.nome, lojaNome: lojas.nome, lojaEndereco: lojas.endereco,
     }).from(lojas).innerJoin(grupos, eq(grupos.id, lojas.grupoId)).where(eq(lojas.id, lojaId)).limit(1)
     if (!emitente) throw new RecusaUsuario(RECUSA_LOJA)
+    // Razão do CNPJ da loja (#627): sem marca; o nome do grupo só entra se a razão faltar.
+    const empresa = await cnpjDaLoja(emitente.contaId, lojaId, tx)
 
     // Preço e subtotal pela mesma função da tela e da folha; o catálogo é o lido aqui, na Conta da loja.
     const comSaldo = pecas.map(p => ({ ...p, quantidadeEstoque: 0 }))
@@ -73,7 +76,7 @@ export async function gravarOrcamentoPecas(usuario: Gravador, pedido: PedidoOrca
       .onConflictDoUpdate({ target: orcamentosPecasNumeracao.grupoId, set: { ultimo: sql.raw('"orcamentos_pecas_numeracao"."ultimo" + 1') } })
       .returning({ ultimo: orcamentosPecasNumeracao.ultimo })
 
-    const razaoSocial = nomeDoEmitente({ razaoSocial: emitente.razaoSocial, nome: emitente.grupoNome })
+    const razaoSocial = nomeDoEmitente({ razaoSocial: empresa?.razaoSocial ?? null, nome: emitente.grupoNome })
     // Campo a campo (#891): grupo, loja, número, autor e datas saem do servidor; nada do pedido entra por espalhamento.
     const [orcamento] = await tx.insert(orcamentosPecas).values({
       grupoId: emitente.grupoId,

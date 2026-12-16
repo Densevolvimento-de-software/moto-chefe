@@ -5,7 +5,7 @@ import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { idDoInsert, semearContaBase, semearGrupo } from '@/test/semear-conta'
+import { cnpjDoId, idDoInsert, semearContaBase, semearGrupo, semearSegundoCnpj } from '@/test/semear-conta'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -66,24 +66,21 @@ test('busca com 13 números não acha nada, mesmo que exista um CNPJ parecido', 
   assert.equal(await mod.grupoDoCnpjNaConta(base.contaId, '1111111100011', tx), null)
 }))
 
-test('dois grupos ativos da mesma Conta com o mesmo CNPJ: ambíguo, devolve nada', () => emTransacaoDesfeita(async tx => {
-  const base = await semearContaBase(tx, { prefixo: PREFIXO, nome: 'Ambiguo', cnpj: CNPJ_A })
+test('grupo inativo não entra na busca: o CNPJ dele, depois de desativado, não acha grupo', () => emTransacaoDesfeita(async tx => {
+  const base = await semearContaBase(tx, { prefixo: PREFIXO, nome: 'Inativo', cnpj: CNPJ_A })
+  // Controle positivo: enquanto ativo, a busca acha o grupo; desativado, o mesmo CNPJ não acha nada.
   assert.equal((await mod.grupoDoCnpjNaConta(base.contaId, DIGITOS_A, tx))?.grupoId, base.grupoId)
-  await semearGrupo(tx, base.contaId, { prefixo: PREFIXO, nome: 'Ambiguo2', cnpj: CNPJ_A })
+  await tx.execute(sql`update grupos set ativo = false where id = ${base.grupoId}`)
   assert.equal(await mod.grupoDoCnpjNaConta(base.contaId, DIGITOS_A, tx), null)
 }))
 
-test('grupo inativo não entra na busca: com um inativo e um ativo com o mesmo CNPJ, acha o ativo', () => emTransacaoDesfeita(async tx => {
-  const base = await semearContaBase(tx, { prefixo: PREFIXO, nome: 'Inativo', cnpj: CNPJ_A })
-  const inativo = await semearGrupo(tx, base.contaId, { prefixo: PREFIXO, nome: 'Inativo2', cnpj: CNPJ_A })
-  await tx.execute(sql`update grupos set ativo = false where id = ${inativo.grupoId}`)
-  assert.equal((await mod.grupoDoCnpjNaConta(base.contaId, DIGITOS_A, tx))?.grupoId, base.grupoId)
-}))
-
-test('cnpjDaLoja: a loja da Conta devolve o CNPJ e o tipo; loja de outra Conta ou inexistente devolve nada', () => emTransacaoDesfeita(async tx => {
+test('cnpjDaLoja: a loja da Conta devolve o CNPJ, o tipo e a empresa; loja de outra Conta ou inexistente devolve nada', () => emTransacaoDesfeita(async tx => {
   const base = await semearContaBase(tx, { prefixo: PREFIXO, nome: 'Loja', cnpj: CNPJ_A })
   const outra = await semearContaBase(tx, { prefixo: PREFIXO, nome: 'LojaOutra', cnpj: DIGITOS_C })
-  assert.deepEqual(await mod.cnpjDaLoja(base.contaId, base.lojaId, tx), { cnpj: DIGITOS_A, tipo: 'loja' })
+  await tx.execute(sql`update grupos set razao_social = 'Empresa Loja', endereco_sede = 'Rua L', cidade_sede = 'Cidade L', comarca_foro = 'Comarca L' where id = ${base.grupoId}`)
+  assert.deepEqual(await mod.cnpjDaLoja(base.contaId, base.lojaId, tx), {
+    grupoId: base.grupoId, cnpj: DIGITOS_A, tipo: 'loja', razaoSocial: 'Empresa Loja', enderecoSede: 'Rua L', cidadeSede: 'Cidade L', comarcaForo: 'Comarca L',
+  })
   assert.equal(await mod.cnpjDaLoja(outra.contaId, base.lojaId, tx), null)
   assert.equal(await mod.cnpjDaLoja(base.contaId, randomUUID(), tx), null)
 }))
@@ -92,7 +89,7 @@ test('cnpjDaLoja: CD (sem CNPJ) devolve tipo cd e CNPJ nulo', () => emTransacaoD
   const base = await semearContaBase(tx, { prefixo: PREFIXO, nome: 'Cd', cnpj: CNPJ_A })
   const cdId = await idDoInsert(tx, sql`insert into lojas (nome, cidade, endereco, grupo_id, tipo)
     values ('CD', 'C', 'R', ${base.grupoId}, 'cd') returning id`)
-  assert.deepEqual(await mod.cnpjDaLoja(base.contaId, cdId, tx), { cnpj: null, tipo: 'cd' })
+  assert.deepEqual(await mod.cnpjDaLoja(base.contaId, cdId, tx), { grupoId: base.grupoId, cnpj: null, tipo: 'cd', razaoSocial: null, enderecoSede: null, cidadeSede: null, comarcaForo: null })
 }))
 
 test('Conta B não lê o CD da Conta A: cnpjDaLoja devolve nada, igual a uma loja inexistente', () => emTransacaoDesfeita(async tx => {
@@ -101,7 +98,7 @@ test('Conta B não lê o CD da Conta A: cnpjDaLoja devolve nada, igual a uma loj
   const cdId = await idDoInsert(tx, sql`insert into lojas (nome, cidade, endereco, grupo_id, tipo)
     values ('CD', 'C', 'R', ${base.grupoId}, 'cd') returning id`)
   // Controle positivo: a própria Conta lê o CD; sem ele, o nulo da Conta B passaria por isolamento.
-  assert.deepEqual(await mod.cnpjDaLoja(base.contaId, cdId, tx), { cnpj: null, tipo: 'cd' })
+  assert.deepEqual(await mod.cnpjDaLoja(base.contaId, cdId, tx), { grupoId: base.grupoId, cnpj: null, tipo: 'cd', razaoSocial: null, enderecoSede: null, cidadeSede: null, comarcaForo: null })
   assert.equal(await mod.cnpjDaLoja(outra.contaId, cdId, tx), null)
   assert.equal(await mod.cnpjDaLoja(outra.contaId, randomUUID(), tx), null)
 }))
@@ -113,6 +110,17 @@ test('cnpjsDoGrupo: lista o CNPJ do grupo da Conta; grupo de outra Conta e grupo
   assert.deepEqual(doGrupo.map(c => ({ cnpj: c.cnpj, ativo: c.ativo })), [{ cnpj: DIGITOS_A, ativo: true }])
   assert.deepEqual(await mod.cnpjsDoGrupo(outra.contaId, base.grupoId, tx), [])
   assert.deepEqual(await mod.cnpjsDoGrupo(base.contaId, randomUUID(), tx), [])
+}))
+
+test('cnpjsDaConta: traz os CNPJs de todos os grupos da Conta e nenhum CNPJ de outra Conta', () => emTransacaoDesfeita(async tx => {
+  const base = await semearContaBase(tx, { prefixo: PREFIXO, nome: 'Conta2', cnpj: DIGITOS_A })
+  const segundo = await semearSegundoCnpj(tx, base.grupoId)
+  await semearGrupo(tx, base.contaId, { prefixo: PREFIXO, nome: 'Conta2Grupo2', cnpj: DIGITOS_C })
+  const outra = await semearContaBase(tx, { prefixo: PREFIXO, nome: 'Conta2Outra', cnpj: DIGITOS_B })
+  const daConta = (await mod.cnpjsDaConta(base.contaId, tx)).map(c => c.cnpj).sort()
+  assert.deepEqual(daConta, [DIGITOS_A, await cnpjDoId(tx, segundo), DIGITOS_C].sort())
+  assert.deepEqual((await mod.cnpjsDaConta(outra.contaId, tx)).map(c => c.cnpj), [DIGITOS_B])
+  assert.deepEqual(await mod.cnpjsDaConta(randomUUID(), tx), [])
 }))
 
 // Só leitura: a chave não tem linha em liberacoes_gradual, e um grupo sem linha vê a chave desligada.

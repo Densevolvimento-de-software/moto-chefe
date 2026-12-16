@@ -1,6 +1,7 @@
 'use server'
 import { getUsuarioLogado, podeCategorizarDespesaBanco } from '@/lib/auth'
 import { getGrupoAtivo, listarLojaIdsDoGrupoAtivo } from '@/lib/grupo'
+import { exigirLojaQueLanca } from '@/lib/acesso-registro'
 import { db } from '@/lib/db'
 import { despesas, despesasOpenFinance, beneficiariosDespesa } from '@/lib/db/schema'
 import { conferirCategoriaDespesa } from '@/lib/categorias-do-grupo'
@@ -81,7 +82,10 @@ function parseValor(v: string) {
 async function lojaIdValidaNoGrupo(usuario: { papel: string; lojaId: string | null; gruposAcesso: string[] | null; contaId: string | null }, lojaId: string | null) {
   if (!lojaId) return null
   const lojaIdsGrupo = await listarLojaIdsDoGrupoAtivo(usuario)
-  return lojaIdsGrupo.includes(lojaId) ? lojaId : null
+  if (!lojaIdsGrupo.includes(lojaId)) return null
+  // No CD a recusa lança: devolver null viraria despesa "Geral", sem loja (#631). Loja fora do grupo segue como sempre.
+  await exigirLojaQueLanca(lojaId)
+  return lojaId
 }
 
 async function criarDespesa(dados: DespesaInput) {

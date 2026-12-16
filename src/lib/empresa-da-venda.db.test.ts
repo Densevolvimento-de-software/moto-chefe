@@ -4,7 +4,10 @@ import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { semearContaVazia, semearGrupo, semearModelo, semearUsuario } from '@/test/semear-conta'
+import {
+  cnpjDeTeste, semearContaVazia, semearDoisCnpjs, semearGrupo, semearLoja, semearUsuario, semearVenda,
+} from '@/test/semear-conta'
+import { formatarCpfCnpj } from '@/lib/documento'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -66,19 +69,6 @@ async function semearContas(tx: Tx) {
 
 const cnpj = () => String(Math.floor(10 ** 13 + Math.random() * 9 * 10 ** 13))
 
-/** Venda de uma moto na loja, com pedido, como os testes de contrato. Devolve o id da venda. */
-async function venda(tx: Tx, lojaId: string, usuarioId: string) {
-  const chassi = 'EV750' + Math.floor(Math.random() * 1e9)
-  const modeloId = await semearModelo(tx, 'EV ' + chassi)
-  const [moto] = await linhas(tx, sql`insert into motos (chassi, modelo_id, loja_id, cor, nota_fiscal_entrada, status)
-    values (${chassi}, ${modeloId}, ${lojaId}, 'AZUL', '1', 'vendida') returning id`)
-  const [pedido] = await linhas(tx, sql`insert into pedidos_venda (moto_id, loja_id, vendedor_id, status)
-    values (${moto.id}, ${lojaId}, ${usuarioId}, 'efetivado') returning id`)
-  const [v] = await linhas(tx, sql`insert into vendas (pedido_venda_id, moto_id, loja_id, vendedor_id, efetivado_por, cliente_nome, cliente_cpf, valor, forma_pagamento)
-    values (${pedido.id}, ${moto.id}, ${lojaId}, ${usuarioId}, ${usuarioId}, 'Cliente', '52998224725', 1000, 'pix') returning id`)
-  return v.id as string
-}
-
 async function marcar(tx: Tx, lojaId: string, grupoContratoId: string | null) {
   await linhas(tx, sql`update lojas set grupo_contrato_id = ${grupoContratoId} where id = ${lojaId}`)
 }
@@ -93,7 +83,7 @@ const DADOS_BASE = {
 test('loja marcada com grupo da mesma Conta: contrato sai com razão, CNPJ, sede, foro e logo desse grupo', async () => {
   await emTransacaoDesfeita(async tx => {
     const s = await semearContas(tx)
-    const v = await venda(tx, s.g1.lojaId, s.usuarioId)
+    const v = await semearVenda(tx, s.g1.lojaId, s.usuarioId)
     await marcar(tx, s.g1.lojaId, s.g2.grupoId)
     const e = await mod.empresaDaVenda(v, tx)
     assert.equal(e?.grupoDaLojaId, s.g1.grupoId)
@@ -113,7 +103,7 @@ test('loja marcada com grupo da mesma Conta: contrato sai com razão, CNPJ, sede
 test('loja sem marca: a empresa é o grupo da loja, e o contrato sai sem logo', async () => {
   await emTransacaoDesfeita(async tx => {
     const s = await semearContas(tx)
-    const v = await venda(tx, s.g1.lojaId, s.usuarioId)
+    const v = await semearVenda(tx, s.g1.lojaId, s.usuarioId)
     const e = await mod.empresaDaVenda(v, tx)
     assert.equal(e?.empresa.grupoId, s.g1.grupoId)
     assert.equal(e?.empresa.razaoSocial, 'EMPRESA A1')
@@ -125,7 +115,7 @@ test('loja sem marca: a empresa é o grupo da loja, e o contrato sai sem logo', 
 test('marca de grupo de outra Conta é ignorada: a empresa segue a da loja', async () => {
   await emTransacaoDesfeita(async tx => {
     const s = await semearContas(tx)
-    const v = await venda(tx, s.g1.lojaId, s.usuarioId)
+    const v = await semearVenda(tx, s.g1.lojaId, s.usuarioId)
     await marcar(tx, s.g1.lojaId, s.g3.grupoId)
     const e = await mod.empresaDaVenda(v, tx)
     assert.equal(e?.empresa.grupoId, s.g1.grupoId)
@@ -137,7 +127,7 @@ test('marca de grupo de outra Conta é ignorada: a empresa segue a da loja', asy
 test('modelo do contrato continua o do grupo da loja, mesmo com empresa marcada', async () => {
   await emTransacaoDesfeita(async tx => {
     const s = await semearContas(tx)
-    const v = await venda(tx, s.g1.lojaId, s.usuarioId)
+    const v = await semearVenda(tx, s.g1.lojaId, s.usuarioId)
     await marcar(tx, s.g1.lojaId, s.g2.grupoId)
     const [do1] = await linhas(tx, sql`insert into contratos_grupo (grupo_id, categoria, versao, texto)
       values (${s.g1.grupoId}, 'autopropelido', 1, 'MODELO DO GRUPO UM {chassi}') returning id`)
@@ -153,7 +143,7 @@ test('modelo do contrato continua o do grupo da loja, mesmo com empresa marcada'
 test('modelo do grupo da loja com empresa marcada: a logo da marcada sai antes do texto; sem logo na marcada, sem <img>', async () => {
   await emTransacaoDesfeita(async tx => {
     const s = await semearContas(tx)
-    const v = await venda(tx, s.g1.lojaId, s.usuarioId)
+    const v = await semearVenda(tx, s.g1.lojaId, s.usuarioId)
     await marcar(tx, s.g1.lojaId, s.g2.grupoId)
     const [do1] = await linhas(tx, sql`insert into contratos_grupo (grupo_id, categoria, versao, texto)
       values (${s.g1.grupoId}, 'autopropelido', 1, 'MODELO DO GRUPO UM {chassi}') returning id`)
@@ -183,7 +173,7 @@ test('grupo marcado sem sede e foro: o aviso de cadastro incompleto aparece (dad
   await emTransacaoDesfeita(async tx => {
     const s = await semearContas(tx)
     await linhas(tx, sql`update grupos set endereco_sede = null, comarca_foro = null where id = ${s.g2.grupoId}`)
-    const v = await venda(tx, s.g1.lojaId, s.usuarioId)
+    const v = await semearVenda(tx, s.g1.lojaId, s.usuarioId)
     await marcar(tx, s.g1.lojaId, s.g2.grupoId)
     const e = await mod.empresaDaVenda(v, tx)
     assert.equal(e?.empresa.grupoId, s.g2.grupoId)
@@ -195,5 +185,61 @@ test('grupo marcado sem sede e foro: o aviso de cadastro incompleto aparece (dad
 test('venda que não existe: nada devolvido, sem erro', async () => {
   await emTransacaoDesfeita(async tx => {
     assert.equal(await mod.empresaDaVenda(randomUUID(), tx), null)
+  })
+})
+
+test('loja do CNPJ A com moto de entrada no CNPJ B: a empresa e o contrato saem com a razão e o CNPJ de A', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const s = await semearDoisCnpjs(tx, { prefixo: 'EV750', nome: 'Dois' })
+    const usuarioId = await semearUsuario(tx, s, { papel: 'aux_adm', rotulo: 'dois', comConta: true })
+    const v = await semearVenda(tx, s.lojaId, usuarioId, s.cnpjBId)
+    const e = await mod.empresaDaVenda(v, tx)
+    assert.equal(e?.empresa.razaoSocial, 'EMPRESA A')
+    const campos = mod.vendedoraDoDocumento(e!.empresa)
+    assert.equal(campos.vendedoraCnpj, s.cnpjA)
+    const html = documento.montarHtmlDocumento('contrato_venda', { ...DADOS_BASE, ...campos })
+    assert.ok(html.includes('EMPRESA A'))
+    assert.equal(html.includes('EMPRESA B'), false)
+    assert.equal(html.includes('EMPRESA GRUPO'), false)
+    assert.equal(html.includes(formatarCpfCnpj(s.cnpjB)), false)
+  })
+})
+
+test('loja do CNPJ B: a empresa e o contrato saem com a razão e o CNPJ de B, não os do grupo', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const s = await semearDoisCnpjs(tx, { prefixo: 'EV750', nome: 'Dois' })
+    const usuarioId = await semearUsuario(tx, s, { papel: 'aux_adm', rotulo: 'dois', comConta: true })
+    const v = await semearVenda(tx, s.lojaBId, usuarioId, s.cnpjBId)
+    const e = await mod.empresaDaVenda(v, tx)
+    assert.equal(e?.empresa.razaoSocial, 'EMPRESA B')
+    assert.equal(mod.vendedoraDoDocumento(e!.empresa).vendedoraCnpj, s.cnpjB)
+  })
+})
+
+test('loja marcada com grupo da mesma Conta vence o CNPJ da loja de 2 CNPJs', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const s = await semearDoisCnpjs(tx, { prefixo: 'EV750', nome: 'Dois' })
+    const usuarioId = await semearUsuario(tx, s, { papel: 'aux_adm', rotulo: 'dois', comConta: true })
+    const voe = await semearGrupo(tx, s.contaId, { prefixo: 'EV750', nome: 'Voe', cnpj: cnpjDeTeste() })
+    await cadastrar(tx, voe.grupoId, 'EMPRESA VOE', null)
+    const v = await semearVenda(tx, s.lojaId, usuarioId, s.cnpjAId)
+    await marcar(tx, s.lojaId, voe.grupoId)
+    const e = await mod.empresaDaVenda(v, tx)
+    assert.equal(e?.empresa.grupoId, voe.grupoId)
+    assert.equal(e?.empresa.razaoSocial, 'EMPRESA VOE')
+  })
+})
+
+test('loja de CD: a empresa sai sem razão nem CNPJ, e o cadastro conta como incompleto', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const s = await semearContas(tx)
+    // Venda que já estava na loja quando ela virou CD: o gatilho da 0260 (#631) não deixa gravar venda direto num CD, mas a antiga segue legível.
+    const lojaId = await semearLoja(tx, s.g1.grupoId, 'Loja que vira CD')
+    const v = await semearVenda(tx, lojaId, s.usuarioId)
+    await tx.execute(sql`update lojas set tipo = 'cd', cnpj_grupo_id = null where id = ${lojaId}`)
+    const e = await mod.empresaDaVenda(v, tx)
+    assert.equal(e?.empresa.cnpj, null)
+    assert.equal(e?.empresa.razaoSocial, null)
+    assert.equal(documento.dadosVendedoraCompletos({ ...DADOS_BASE, ...mod.vendedoraDoDocumento(e!.empresa) }), false)
   })
 })

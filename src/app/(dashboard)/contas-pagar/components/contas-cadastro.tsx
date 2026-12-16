@@ -58,7 +58,7 @@ export function ContasCadastro({ contas, lojas, mes }: {
 
     start(async () => {
       try {
-        await criarContaAction({
+        const r = await criarContaAction({
           descricao,
           categoria,
           lojaId: lojaId || null,
@@ -74,6 +74,7 @@ export function ContasCadastro({ contas, lojas, mes }: {
           fim: ehUnica ? null : (fim || null),
           observacao,
         })
+        if (!r.ok) { toast.error(r.erro); return }
         toast.success('Conta cadastrada')
         setDescricao('')
         setValor('')

@@ -3,7 +3,7 @@
 
 export type GrupoDoSeletor = {
   id: string; nome: string; cor: string | null; contaId: string; contaNome: string
-  cidade: string | null; cnpj: string
+  cidade: string | null; cnpj: string | null
   /** Sigla do grupo (#691): quando existe, é o que a linha cinza mostra. */
   sigla: string | null
   /** Lojas do grupo: a pessoa pensa na loja ("Varginha"), não no grupo. */
@@ -61,7 +61,7 @@ export function filtrarBlocos(blocos: BlocoDoSeletor[], busca: string): BlocoDoS
       ...b,
       grupos: b.grupos.filter(g =>
         semAcento([g.nome, g.sigla ?? '', g.contaNome, g.cidade ?? '', b.titulo ?? '', ...g.lojas].join(' ')).includes(q)
-        || (digitos.length >= 3 && g.cnpj.replace(/\D/g, '').includes(digitos))),
+        || (digitos.length >= 3 && (g.cnpj ?? '').replace(/\D/g, '').includes(digitos))),
     }))
     .filter(b => b.grupos.length)
 }

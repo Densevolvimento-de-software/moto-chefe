@@ -29,10 +29,12 @@ export async function receberAvisoDaNg(req: Request, deps: DependenciasAviso): P
   try {
     const decisao = decidirAviso(aviso, await inutilizacaoPeloIdExterno(deps.exec, aviso.id))
     if (decisao.acao === 'ignorar') return responder(200, `ignorado: ${decisao.motivo}`)
+    // Pendente sem CNPJ gravado não tem empresa na NG para consultar: segue pendente, como no clique (#628).
+    if (decisao.linha.situacao === 'pendente' && !decisao.linha.cnpjGrupoId) return responder(200, 'ignorado: linha sem CNPJ gravado')
     // Linha que já não está pendente (aviso repetido) volta com o que está gravado, sem ir à NG.
     const r = await consultarResultadoDaLinha(decisao.linha, deps)
     // Sem credencial no ambiente da linha: segue pendente, como no clique; reenviar não muda nada.
-    if (!r.ok) return responder(200, 'ignorado: grupo sem credencial no ambiente da inutilização')
+    if (!r.ok) return responder(200, 'ignorado: CNPJ sem credencial no ambiente da inutilização')
     // A NG avisou, mas a consulta ainda diz pendente (atraso dela): 500 para reenviar. Ela tenta "até receber o
     // status HTTP 200", 15 vezes em cerca de 4 h (https://docs.notagateway.com.br/v2/docs/webhook); depois
     // disso resolve o clique ou a rotina do #67. Decisão do Luis no #66.

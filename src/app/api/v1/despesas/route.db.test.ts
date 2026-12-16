@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { inArray, sql } from 'drizzle-orm'
 import { NextRequest } from 'next/server'
-import { apagarContasSemeadas, cnpjDeTeste, semearUsuario } from '@/test/semear-conta'
+import { apagarContasSemeadas, cnpjDeTeste, cnpjDoId, idDoInsert, semearLoja, semearSegundoCnpj, semearUsuario } from '@/test/semear-conta'
 import { mockAfterDaResposta } from '@/test/after-resposta'
 import { semearChaveDaApi, semearContaDaApi, semearLojaDaApi } from '@/test/api-leitura-semear'
 
@@ -57,8 +57,9 @@ async function chamar(query: string, token: string | null = TOKEN) {
 // E: autorizada, só loja sem marca (sem empresa geral na API). F: autorizada, com loja marcada e empresa geral.
 // CNPJ sintéticos. O do grupo A vem formatado, como o cadastro grava (grupos.cnpj é texto livre); os outros só com dígitos.
 const CNPJ = { a: '32.600.000/0001-11', b: '32600000000012', c: '32600000000013', d: '32600000000014', e: '32600000000015', f: '32600000000016', h: '32.600.000/0000-16' }
-// A empresa geral sai uma linha por grupo, com o CNPJ como está no cadastro (decisão do Luis, issue 326).
-const CNPJ_SAIDA = { a: CNPJ.a, f: CNPJ.f }
+// A API lê o CNPJ de cnpjs_grupo (só dígitos no banco) e devolve sempre com pontuação (decisão do Luis, 14/12/2026, #635).
+// Era "como está no cadastro" (issue 326): o grupo F, que o cadastro tem só com dígitos, passa a sair formatado.
+const CNPJ_SAIDA = { a: CNPJ.a, f: '32.600.000/0000-16' }
 const G = {} as Record<'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'H', { contaId: string; grupoId: string; usuarioId: string }>
 const L = { a1: '', a2: '', b1: '', c1: '', d1: '', e1: '', f1: '' }
 let idLancadoNoBanco = ''
@@ -156,7 +157,8 @@ after(async () => {
   await (globalThis as { __pgPool?: { end(): Promise<void> } }).__pgPool?.end()
 })
 
-// Grupos extras deste arquivo: CNPJ com pontuação, vazio, curto e com letra, e repetido entre grupos.
+// Grupos extras deste arquivo, cada um numa Conta própria: o teste escolhe a autorização da Conta e a marcação
+// da loja sem mexer nos grupos de `G`.
 type Grupo = { contaId: string; grupoId: string; lojaId: string; usuarioId: string }
 const extras: Grupo[] = []
 async function grupoExtra(rotulo: string, cnpj: string, { autorizada = true, marcada = true }: { autorizada?: boolean; marcada?: boolean } = {}): Promise<Grupo> {
@@ -178,8 +180,12 @@ async function lancarNoGrupo(g: Grupo, o: { lojaId: string | null; categoria: st
   })
 }
 
-const deNossas = (linhas: Linha[] = []) => linhas.filter(l => l.loja?.id === L.a1 || l.cnpj === CNPJ_SAIDA.a)
+const deNossas = (linhas: Linha[] = []) => linhas.filter(l => l.loja?.id === L.a1 || (l.loja === null && l.cnpj === CNPJ_SAIDA.a))
 const chaveDaLinha = (l: Linha) => `${l.ano}-${String(l.mes).padStart(2, '0')}|${l.loja ? l.loja.id : `geral:${l.cnpj}`}|${l.categoria}|${l.valor}`
+// 00.000.000/0000-00 por fatias, de propósito diferente do formatarCpfCnpj do código: o formato esperado vem de outra conta.
+const comPontuacao = (cnpj: string) => `${cnpj.slice(0, 2)}.${cnpj.slice(2, 5)}.${cnpj.slice(5, 8)}/${cnpj.slice(8, 12)}-${cnpj.slice(12)}`
+// Quem sai e com qual CNPJ, uma entrada por linha (uma linha repetida aparece), em ordem fixa.
+const quemEComCnpj = (linhas: Linha[]) => linhas.map(l => `${l.loja?.id ?? 'geral'} ${l.cnpj}`).sort()
 
 test('chave válida: sai a despesa somada por mês, loja e categoria, com o grupo do DRE e a empresa geral por grupo', async () => {
   const { status, corpo } = await chamar('?de=2026-01&ate=2026-02')
@@ -204,9 +210,11 @@ test('lançamento individual, descrição, beneficiário, banco e id interno nã
   }
 })
 
-test('loja marcada de Conta não autorizada, desmarcada, de Conta desativada e de grupo inativo não saem', async () => {
+test('loja marcada de Conta não autorizada, desmarcada, de Conta desativada e de grupo inativo não saem, nem o CNPJ delas', async () => {
   const { texto } = await chamar('?de=2026-01&ate=2026-02')
-  for (const id of [L.b1, L.c1, L.d1, CNPJ.b, CNPJ.c, CNPJ.d, L.a2, L.e1]) assert.ok(!texto.includes(id), id)
+  // O CNPJ sai com pontuação: sem conferir o formato dos dois lados, um vazamento passaria pela busca só de dígitos.
+  const cnpjs = [CNPJ.b, CNPJ.c, CNPJ.d].flatMap(c => [c, comPontuacao(c)])
+  for (const id of [L.b1, L.c1, L.d1, L.a2, L.e1, ...cnpjs]) assert.ok(!texto.includes(id), id)
 })
 
 test('retirada (categoria fora do cálculo) não entra na soma; a loja não marcada não entra', async () => {
@@ -225,9 +233,17 @@ test('empresa geral sai uma linha por grupo com loja marcada; grupo sem loja mar
   const { corpo, texto } = await chamar('?de=2026-02&ate=2026-02')
   const geraisA = (corpo.despesas ?? []).filter(l => l.loja === null && l.cnpj === CNPJ_SAIDA.a)
   assert.deepEqual(geraisA.map(l => [l.categoria, l.valor]), [['Seguro DS326', 300]])
-  assert.ok(!texto.includes(CNPJ.e))
+  for (const cnpj of [CNPJ.e, comPontuacao(CNPJ.e)]) assert.ok(!texto.includes(cnpj), cnpj)
   const geraisF = (corpo.despesas ?? []).filter(l => l.loja === null && l.cnpj === CNPJ_SAIDA.f)
   assert.deepEqual(geraisF.map(l => [l.categoria, l.valor]), [['Seguro DS326', 150]])
+})
+
+test('linha de loja sai com o CNPJ da loja, sempre com pontuação, mesmo com o cadastro do grupo só em dígitos', async () => {
+  const { corpo } = await chamar('?de=2026-02&ate=2026-02')
+  const cnpjsDaLoja = (lojaId: string) => (corpo.despesas ?? []).filter(l => l.loja?.id === lojaId).map(l => l.cnpj)
+  // A1 tem 3 categorias em fevereiro (Aluguel, Luz e Água); F1, uma. O cadastro do grupo F tem só dígitos.
+  assert.deepEqual(cnpjsDaLoja(L.a1), [CNPJ_SAIDA.a, CNPJ_SAIDA.a, CNPJ_SAIDA.a])
+  assert.deepEqual(cnpjsDaLoja(L.f1), [CNPJ_SAIDA.f])
 })
 
 // Mesmo SQL do total do banco, com a retirada pelo nome da categoria. Prova a regra de não somar duas vezes e de tirar
@@ -345,7 +361,7 @@ test('fontes do banco e do caixa: só as lojas que saem entram; retirada pela de
   ])
   const { status, corpo } = await chamar('?de=2033-07&ate=2033-07')
   assert.equal(status, 200)
-  const ours = (corpo.despesas ?? []).filter(l => l.loja?.id === L.a1 || l.loja?.id === L.a2 || l.cnpj === CNPJ_SAIDA.a)
+  const ours = (corpo.despesas ?? []).filter(l => l.loja?.id === L.a1 || l.loja?.id === L.a2 || (l.loja === null && l.cnpj === CNPJ_SAIDA.a))
   // Ordem exata, sem sort: o somarDespesas põe as categorias do maior valor para o menor (Banco 33 antes de Aluguel 22),
   // e a ordem por nome (Aluguel antes de Banco) é a da página: sem a ordenação, o teste falha.
   assert.deepEqual(ours.map(chaveDaLinha), [
@@ -367,7 +383,7 @@ test('página seguinte que começa num mês: o mês anterior, já paginado, não
   assert.ok(primeira.corpo.proximaPagina)
   const segunda = await chamar(`?de=2031-04&ate=2031-05&cursor=${primeira.corpo.proximaPagina}`)
   assert.equal(segunda.status, 200)
-  const todas = [...(primeira.corpo.despesas ?? []), ...(segunda.corpo.despesas ?? [])].filter(l => l.loja?.id === L.a1 || l.cnpj === CNPJ_SAIDA.a)
+  const todas = [...(primeira.corpo.despesas ?? []), ...(segunda.corpo.despesas ?? [])].filter(l => l.loja?.id === L.a1 || (l.loja === null && l.cnpj === CNPJ_SAIDA.a))
   // 500 de loja (498 de maio da carga, 1 do banco de maio, 1 de abril) e 5 da empresa geral de maio: 505, sem repetir nem perder.
   assert.equal(todas.length, 505)
   assert.equal(new Set(todas.map(chaveDaLinha)).size, todas.length)
@@ -383,44 +399,78 @@ test('categoria que só existe no catálogo de outra Conta: a despesa sai com o 
   assert.deepEqual(nossas.map(l => [l.categoria, l.grupoDre, l.valor]), [['Categoria Outra Conta DS326', 'outras', 61]])
 })
 
-test('dois grupos autorizados com o mesmo CNPJ: uma linha por grupo, cada uma com o seu valor e o seu grupo do DRE', async () => {
-  const y = await grupoExtra('Y', '32.600.000/0002-22')
-  const z = await grupoExtra('Z', '32.600.000/0002-22')
-  await categoria(y.grupoId, 'Seguro Mesmo326', 'comerciais')
-  await categoria(z.grupoId, 'Seguro Mesmo326', 'pessoal')
-  await lancarNoGrupo(y, { lojaId: null, categoria: 'Seguro Mesmo326', valor: 150, data: '2040-03-10' })
-  await lancarNoGrupo(z, { lojaId: null, categoria: 'Seguro Mesmo326', valor: 40, data: '2040-03-10' })
-  const { status, corpo } = await chamar('?de=2040-03&ate=2040-03')
-  assert.equal(status, 200)
-  const gerais = (corpo.despesas ?? []).filter(l => l.loja === null && l.cnpj === '32.600.000/0002-22')
-  assert.deepEqual(gerais.map(l => [l.categoria, l.grupoDre, l.valor]).sort(), [
-    ['Seguro Mesmo326', 'comerciais', 150],
-    ['Seguro Mesmo326', 'pessoal', 40],
-  ])
-})
-
-test('mesmo CNPJ numa Conta não autorizada ou num grupo sem loja marcada: não entra', async () => {
+test('grupo de Conta não autorizada ou grupo sem loja marcada não entra; só o autorizado e marcado aparece', async () => {
   // Período próprio (2044-03), com um só grupo autorizado: não depende das linhas de outros testes.
-  const cnpj = '32.600.000/0002-22'
-  const autorizado = await grupoExtra('Y2', cnpj)
-  const q = await grupoExtra('Q', cnpj, { autorizada: false })
-  const r = await grupoExtra('R', cnpj, { marcada: false })
+  const autorizado = await grupoExtra('Y2', cnpjDeTeste())
+  const q = await grupoExtra('Q', cnpjDeTeste(), { autorizada: false })
+  const r = await grupoExtra('R', cnpjDeTeste(), { marcada: false })
   await lancarNoGrupo(autorizado, { lojaId: null, categoria: 'Seguro Isolado326', valor: 40, data: '2044-03-10' })
   await lancarNoGrupo(q, { lojaId: null, categoria: 'Seguro Isolado326', valor: 999, data: '2044-03-10' })
   await lancarNoGrupo(r, { lojaId: null, categoria: 'Seguro Isolado326', valor: 777, data: '2044-03-10' })
   const { corpo, texto } = await chamar('?de=2044-03&ate=2044-03')
-  const gerais = (corpo.despesas ?? []).filter(l => l.loja === null && l.cnpj === cnpj)
+  const gerais = (corpo.despesas ?? []).filter(l => l.loja === null && l.categoria === 'Seguro Isolado326')
   assert.deepEqual(gerais.map(l => [l.categoria, l.valor]), [['Seguro Isolado326', 40]])
   assert.ok(!texto.includes(q.grupoId) && !texto.includes(r.grupoId))
 })
 
-// Virada de página exatamente numa linha de empresa geral, com CNPJ de 14 números. 498 linhas de loja
-// mais 3 gerais: a 500ª linha é a 2ª geral; a página seguinte começa na 3ª. Antes da 0227 o grupo também
+test('grupo com lojas de 2 CNPJs: cada loja sai com o seu CNPJ e a empresa geral sai sem CNPJ', async () => {
+  const cnpjA = cnpjDeTeste()
+  const g = await grupoExtra('G2', cnpjA)
+  // A loja do grupo já ficou no 1º CNPJ. Daqui para a frente, sem `update` em grupos: o espelho da 0227 colidiria com o 2º.
+  const cnpjBId = await semearSegundoCnpj(db, g.grupoId)
+  const cnpjB = await cnpjDoId(db, cnpjBId)
+  const lojaB = await semearLoja(db, g.grupoId, 'Loja Sintética 326 G2 B', cnpjBId)
+  lojaIds.push(lojaB)
+  await db.execute(sql`update lojas set loja_motochefe = true where id = ${lojaB}`)
+  await lancarNoGrupo(g, { lojaId: g.lojaId, categoria: 'Luz A G2326', valor: 11, data: '2045-03-10' })
+  await lancarNoGrupo(g, { lojaId: lojaB, categoria: 'Luz B G2326', valor: 22, data: '2045-03-10' })
+  await lancarNoGrupo(g, { lojaId: null, categoria: 'Seguro G2326', valor: 33, data: '2045-03-10' })
+  const { status, corpo } = await chamar('?de=2045-03&ate=2045-03')
+  assert.equal(status, 200)
+  const doGrupo = (corpo.despesas ?? []).filter(l => l.categoria.endsWith('G2326'))
+  assert.deepEqual(quemEComCnpj(doGrupo), [`${g.lojaId} ${comPontuacao(cnpjA)}`, `${lojaB} ${comPontuacao(cnpjB)}`, 'geral null'].sort())
+  // O CNPJ não entra na soma: 11 + 22 + 33, sem linha repetida pelas lojas de 2 CNPJs.
+  assert.equal(doGrupo.reduce((soma, l) => soma + l.valor, 0), 66)
+})
+
+test('CD marcado, sem CNPJ: a linha dele sai com cnpj nulo e não some; a loja e a empresa geral saem com o CNPJ do grupo', async () => {
+  const cnpj = cnpjDeTeste()
+  const g = await grupoExtra('CD', cnpj)
+  // O CD é a loja sem CNPJ (cnpj_grupo_id nulo): o gatilho da 0227 só preenche o CNPJ da loja comum.
+  const cd = await idDoInsert(db, sql`insert into lojas (nome, cidade, endereco, grupo_id, tipo, loja_motochefe)
+    values ('Loja Sintética 326 CD', 'C', 'R', ${g.grupoId}, 'cd', true) returning id`)
+  lojaIds.push(cd)
+  await lancarNoGrupo(g, { lojaId: g.lojaId, categoria: 'Luz CD326', valor: 11, data: '2046-03-10' })
+  await lancarNoGrupo(g, { lojaId: cd, categoria: 'Frete CD326', valor: 22, data: '2046-03-10' })
+  await lancarNoGrupo(g, { lojaId: null, categoria: 'Seguro CD326', valor: 33, data: '2046-03-10' })
+  const { status, corpo } = await chamar('?de=2046-03&ate=2046-03')
+  assert.equal(status, 200)
+  const doGrupo = (corpo.despesas ?? []).filter(l => l.categoria.endsWith('CD326'))
+  assert.deepEqual(quemEComCnpj(doGrupo), [`${g.lojaId} ${comPontuacao(cnpj)}`, `${cd} null`, `geral ${comPontuacao(cnpj)}`].sort())
+})
+
+test('grupo sem nenhuma linha em cnpjs_grupo (só CD): a loja e a empresa geral saem com cnpj nulo, e a resposta segue 200', async () => {
+  const g = await grupoExtra('S0', cnpjDeTeste())
+  // Só CD, sem CNPJ: nenhuma loja aponta mais para a linha de cnpjs_grupo, que sai. O grupos.cnpj do cadastro fica gravado
+  // de propósito: a empresa geral não pode lê-lo.
+  await db.execute(sql`update lojas set tipo = 'cd', cnpj_grupo_id = null where grupo_id = ${g.grupoId}`)
+  await db.execute(sql`delete from cnpjs_grupo where grupo_id = ${g.grupoId}`)
+  await lancarNoGrupo(g, { lojaId: g.lojaId, categoria: 'Luz S0326', valor: 11, data: '2047-03-10' })
+  await lancarNoGrupo(g, { lojaId: null, categoria: 'Seguro S0326', valor: 33, data: '2047-03-10' })
+  const { status, corpo } = await chamar('?de=2047-03&ate=2047-03')
+  assert.equal(status, 200)
+  const doGrupo = (corpo.despesas ?? []).filter(l => l.categoria.endsWith('S0326'))
+  assert.deepEqual(quemEComCnpj(doGrupo), [`${g.lojaId} null`, 'geral null'].sort())
+})
+
+// Virada de página exatamente numa linha de empresa geral, com o CNPJ de 14 números do grupo, com pontuação. 498 linhas
+// de loja mais 3 gerais: a 500ª linha é a 2ª geral; a página seguinte começa na 3ª. Antes da 0227 o grupo também
 // podia ter CNPJ vazio, curto ou com letra; o banco recusa isso agora, então esses casos saíram.
 test('a linha da empresa geral sai e a página seguinte funciona na virada exatamente nela', async () => {
   const mes = '2041-05'
-  const esperado = cnpjDeTeste()
-  const g = await grupoExtra(`V${mes.replace('-', '')}`, esperado)
+  const cnpj = cnpjDeTeste()
+  const esperado = comPontuacao(cnpj)
+  const g = await grupoExtra(`V${mes.replace('-', '')}`, cnpj)
   await db.insert(despesas).values([
     ...Array.from({ length: 498 }, (_, i) => ({
       grupoId: G.A.grupoId, lojaId: L.a1, usuarioId: G.A.usuarioId, categoria: `Cat${mes} ${String(i).padStart(3, '0')}`,

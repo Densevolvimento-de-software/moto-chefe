@@ -36,7 +36,7 @@ export function Comprovante({ c }: { c: ComprovanteTransferencia }) {
       <header className="cab">
         <div>
           <h1>COMPROVANTE DE TRANSFERÊNCIA</h1>
-          <p className="emp">{c.empresa} · CNPJ {c.cnpj}</p>
+          <p className="emp">{c.empresa}{c.cnpj && <> · CNPJ {c.cnpj}</>}</p>
         </div>
         <div className="num">
           Transferência<b>{c.data}</b>Status: {c.status}

@@ -1,4 +1,5 @@
-import { maquininhasDoGrupo } from '@/lib/maquininhas'
+import { maquininhasDoGrupoComCnpj } from '@/lib/maquininhas'
+import { cnpjsDaTelaDoGrupo } from '@/lib/cnpj-na-tela'
 import { db } from '@/lib/db'
 import { conciliacoesCartao } from '@/lib/db/schema'
 import { resumosDoAlvoCartao } from '@/lib/rotulos-alvo'
@@ -54,6 +55,7 @@ export default async function ConciliacaoPage({
       nsu:           conciliacoesCartao.nsu,
       status:        conciliacoesCartao.status,
       conciliado:    conciliacoesCartao.conciliado,
+      cnpjGrupoId:   conciliacoesCartao.cnpjGrupoId,
       vendaId:       conciliacoesCartao.vendaId,
       pecaVendaId:   conciliacoesCartao.pecaVendaId,
       osId:          conciliacoesCartao.osId,
@@ -69,24 +71,28 @@ export default async function ConciliacaoPage({
   const alvos =
     await resumosDoAlvoCartao(grupo, { vendaIds: idsDe('vendaId'), pecaVendaIds: idsDe('pecaVendaId'), osIds: idsDe('osId') })
 
-  // A faixa do Mercado Pago só aparece no grupo ativo com credencial (#51).
-  const [totalPendentes, totalConciliadas, faixaMp] = await Promise.all([
+  const [totalPendentes, totalConciliadas, faixaMp, maquininhas, cnpjs] = await Promise.all([
     db.$count(conciliacoesCartao, and(doPeriodo, cartaoPendente)),
     db.$count(conciliacoesCartao, and(doPeriodo, eq(conciliacoesCartao.conciliado, true))),
+    // A faixa do Mercado Pago só aparece no grupo ativo com credencial (#51).
     estadoDaFaixaMp(grupo.id),
+    maquininhasDoGrupoComCnpj(db, grupo.id),
+    // Só em grupo de 2 CNPJs; com 1, nenhuma tela mostra CNPJ (#633).
+    cnpjsDaTelaDoGrupo(grupo),
   ])
 
   return (
     <div className="space-y-6">
-      {/* Até o xl, título em cima e o envio do relatório embaixo: lado a lado estoura (390 px; 1024 px com o menu). */}
-      <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+      {/* Até o xl, título em cima e o envio do relatório embaixo: lado a lado estoura (390 px; 1024 px com o menu).
+          Com CNPJs o select da maquininha é mais largo e o corte passa para o 2xl. */}
+      <div className={cn('flex flex-col gap-3', cnpjs ? '2xl:flex-row 2xl:items-center 2xl:justify-between' : 'xl:flex-row xl:items-center xl:justify-between')}>
         <div>
           <h1 className="text-2xl font-bold">Conciliação de Cartão</h1>
           <p className="text-sm text-muted-foreground mt-0.5">
             {totalPendentes} pendente{totalPendentes !== 1 ? 's' : ''} · {totalConciliadas} conciliada{totalConciliadas !== 1 ? 's' : ''}
           </p>
         </div>
-        <UploadRelatorio maquininhas={await maquininhasDoGrupo(db, grupo.id)} podeImportar={podeGerirConciliacao(usuario.papel)} />
+        <UploadRelatorio maquininhas={maquininhas} cnpjs={cnpjs} podeImportar={podeGerirConciliacao(usuario.papel)} />
       </div>
 
       {faixaMp && <FaixaMercadoPago estado={faixaMp} podeImportar={podeGerirConciliacao(usuario.papel)} />}
@@ -119,7 +125,7 @@ export default async function ConciliacaoPage({
           </p>
         </div>
       ) : (
-        <TransacoesConciliacao linhas={transacoes.map(t => linhaNaTela(t, alvos))} podeVincular={podeGerirConciliacao(usuario.papel)} />
+        <TransacoesConciliacao linhas={transacoes.map(t => linhaNaTela(t, alvos, cnpjs))} podeVincular={podeGerirConciliacao(usuario.papel)} />
       )}
     </div>
   )

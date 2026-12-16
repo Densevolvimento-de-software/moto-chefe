@@ -39,7 +39,7 @@ export function MarcarSinalButton({ demandaId, sinalRecebido, valorSinal, isAdmi
     if (!valido) return
     startTransition(async () => {
       try {
-        await marcarSinalDemandaAction(demandaId, {
+        const r = await marcarSinalDemandaAction(demandaId, {
           ...cliente,
           valorSinal: valorNum,
           pagamentos: pgtos.map(p => ({
@@ -49,6 +49,7 @@ export function MarcarSinalButton({ demandaId, sinalRecebido, valorSinal, isAdmi
             ...(p.parcelas ? { parcelas: parseInt(p.parcelas) } : {}),
           })),
         })
+        if (!r.ok) { toast.error(r.erro); return }
         toast.success('Sinal registrado — recibo disponível')
         setOpen(false)
         setValor(''); setPgtos([{ id: '1', tipo: '', valor: '' }]); setCliente(CLIENTE_VAZIO)

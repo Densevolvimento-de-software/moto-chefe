@@ -6,7 +6,8 @@ import { eq, desc } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 import { getUsuarioLogado } from '@/lib/auth'
 import { usuarioPodeAcessar } from '@/lib/navegacao-servidor'
-import { listarLojaIdsDoGrupoAtivo } from '@/lib/grupo'
+import { cnpjDaLoja, listarLojaIdsDoGrupoAtivo } from '@/lib/grupo'
+import { nomeDoEmitente } from '@/lib/orcamento-pecas'
 import { formatarCpfCnpj, soDigitosDoc } from '@/lib/documento'
 import { PrintTrigger } from '@/components/print-trigger'
 import { dataPuraBr } from '@/lib/data-venda'
@@ -45,8 +46,7 @@ export default async function ComprovanteGarantiaPage({ params }: { params: Prom
       lojaEndereco: lojas.endereco,
       lojaCidade: lojas.cidade,
       grupoNome: grupos.nome,
-      grupoRazaoSocial: grupos.razaoSocial,
-      grupoCnpj: grupos.cnpj,
+      contaId: grupos.contaId,
       chassi: motos.chassi,
       cor: motos.cor,
       marca: modelos.marca,
@@ -81,6 +81,10 @@ export default async function ComprovanteGarantiaPage({ params }: { params: Prom
   // ao cliente um papel dizendo que o atendimento acabou quando ele não acabou.
   if (g.status !== 'encerrada') notFound()
 
+  // Empresa do CNPJ da loja da garantia (#627): sem marca. O nome do grupo só entra se a razão faltar.
+  const empresa = await cnpjDaLoja(g.contaId, g.lojaId)
+  const razao = nomeDoEmitente({ razaoSocial: empresa?.razaoSocial ?? null, nome: g.grupoNome })
+
   // A venda guarda um campo só de documento; 14 dígitos é CNPJ, o resto é CPF.
   const ehPJ = soDigitosDoc(g.clienteDoc).length === 14
   const emitidoEm = new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })
@@ -113,8 +117,8 @@ export default async function ComprovanteGarantiaPage({ params }: { params: Prom
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/motochefe-logo.png" alt="MotoChefe" style={{ height: 44, width: 'auto' }} />
           <div>
-            <p style={{ fontWeight: 700 }}>{g.grupoRazaoSocial ?? g.grupoNome}</p>
-            <p style={{ fontSize: 10, color: 'var(--muted-foreground)' }}>CNPJ {formatarCpfCnpj(g.grupoCnpj)}</p>
+            <p style={{ fontWeight: 700 }}>{razao}</p>
+            {empresa?.cnpj && <p style={{ fontSize: 10, color: 'var(--muted-foreground)' }}>CNPJ {formatarCpfCnpj(empresa.cnpj)}</p>}
             <p style={{ fontSize: 10, color: 'var(--muted-foreground)' }}>
               {g.lojaNome} — {g.lojaEndereco}, {g.lojaCidade}
             </p>
@@ -193,7 +197,7 @@ export default async function ComprovanteGarantiaPage({ params }: { params: Prom
         <div className="sig"><p className="sigline">{g.clienteNome ?? 'Cliente'}</p></div>
       </div>
 
-      <p className="ftr">Emitido em {emitidoEm} · {g.grupoRazaoSocial ?? g.grupoNome}</p>
+      <p className="ftr">Emitido em {emitidoEm} · {razao}</p>
     </>
   )
 }

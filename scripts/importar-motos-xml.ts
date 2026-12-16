@@ -17,11 +17,14 @@
  * - preco: preço de compra (6400.00 ou 6.400,00).
  * Os XMLs e a lista têm dado fiscal: ficam fora do repositório.
  *
- * Moto comprada por outro CNPJ que o do grupo da loja: a NF de saída sai pelo grupo de entrada
+ * Moto comprada por CNPJ que não é de loja do grupo da loja: a NF de saída sai pelo grupo de entrada
  * da moto (#552), então o --aplicar recusa, salvo as compradas pelo CNPJ dado em
  * --aceito-cnpj-de-outro-grupo <CNPJ> (qualquer outro CNPJ, ou nota sem CNPJ, recusa sempre). Essa flag
  * existe para a exceção da #731 (decisão do Cesar aceita pelo Luis, com o OK
  * do contador antes de aplicar), não como caminho normal de entrada.
+ * Em grupo com 2 ou mais CNPJs a flag não vale, e a compra de fora recusa sem ela: o --aplicar recusa antes de
+ * gravar, e a simulação mostra a recusa. A moto entra pelo CNPJ que a comprou (a exceção não tem CNPJ de entrada
+ * definido; #630, decisão do Luis em 13/12).
  */
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
@@ -55,17 +58,21 @@ async function main() {
   // Depois da checagem do alvo: o db abre o pool com a DATABASE_URL.
   const { db } = await import('../src/lib/db')
   const { and, eq, or, sql } = await import('drizzle-orm')
-  const { grupos, lojas, usuarios } = await import('../src/lib/db/schema')
+  const { lojas, usuarios } = await import('../src/lib/db/schema')
   const { contaDaLoja, usuarioDaConta } = await import('../src/lib/conta')
+  const { cnpjsDoGrupo } = await import('../src/lib/grupo')
+  const { formatarCpfCnpj } = await import('../src/lib/documento')
   const { apelidosDosModelos, listarApelidosDaConta, listarModelosDaConta } = await import('../src/lib/modelos-da-conta')
   const { lerListaDeChassis, motosDeOutroCnpj, planejarEntradaDeXmls, recusaPorCnpjComprador } = await import('../src/lib/entrada-xml-lote')
   const { conferirMotosDaEntrada, gravarLoteDeEntrada } = await import('../src/lib/entrada-motos')
   const { preencherGruposComPrecoPadrao } = await import('../src/lib/tabela-preco-padrao')
 
-  const [loja] = await db.select({ id: lojas.id, nome: lojas.nome, grupoId: lojas.grupoId, cnpjDoGrupo: grupos.cnpj })
-    .from(lojas).innerJoin(grupos, eq(grupos.id, lojas.grupoId)).where(eq(lojas.id, lojaId!)).limit(1)
+  const [loja] = await db.select({ id: lojas.id, nome: lojas.nome, grupoId: lojas.grupoId })
+    .from(lojas).where(eq(lojas.id, lojaId!)).limit(1)
   if (!loja) throw new Error('Loja não encontrada')
   const contaId = await contaDaLoja(loja.id)
+  // Todos os CNPJs do grupo, como a tela (#674): com 2 CNPJs, o 2º não pode virar "outro CNPJ".
+  const cnpjsDaLoja = await cnpjsDoGrupo(contaId, loja.grupoId)
 
   // Quem fica no histórico: usuário ativo da Conta da loja (ADR-0018), ou o admin_geral da plataforma.
   const [usuario] = await db.select({ id: usuarios.id, nome: usuarios.nome }).from(usuarios)
@@ -89,8 +96,8 @@ async function main() {
 
   const nomeDoModelo = new Map(modelos.map(m => [m.id, m.modelo]))
   const compradorDe = new Map(plano.compradores.map(c => [c.chassi, c.cnpj]))
-  const deOutroCnpj = new Set(motosDeOutroCnpj(plano, loja.cnpjDoGrupo))
-  console.log(`\nLoja: ${loja.nome} (grupo do CNPJ ${loja.cnpjDoGrupo}) · ${xmls.length} XMLs · ${escolhidas.length} chassis na lista · histórico em nome de ${usuario.nome}\n`)
+  const deOutroCnpj = new Set(motosDeOutroCnpj(plano, cnpjsDaLoja))
+  console.log(`\nLoja: ${loja.nome} (CNPJs do grupo: ${cnpjsDaLoja.map(c => formatarCpfCnpj(c.cnpj)).join(', ')}) · ${xmls.length} XMLs · ${escolhidas.length} chassis na lista · histórico em nome de ${usuario.nome}\n`)
   for (const m of plano.motos) {
     const marcas = [
       deOutroCnpj.has(m.chassi) ? 'COMPRADA POR OUTRO CNPJ' : '',
@@ -111,12 +118,14 @@ async function main() {
     recusasDaGravacao.forEach(e => console.log(`  - ${e}`))
   }
 
+  // A recusa que o --aplicar aplicaria: a simulação a mostra antes da linha de gravar, sem gravar nada.
+  const recusa = recusaPorCnpjComprador(plano, cnpjsDaLoja, cnpjAceito)
   if (!aplicar) {
+    if (recusa) console.log(`\nO --aplicar vai recusar: ${recusa}`)
     console.log('\nSimulação. Para gravar, rode de novo com --aplicar.')
     return
   }
   if (plano.problemas.length) throw new Error('Há chassis fora do lote: corrija a lista (ou tire as linhas) antes de gravar')
-  const recusa = recusaPorCnpjComprador(plano, loja.cnpjDoGrupo, cnpjAceito)
   if (recusa) throw new Error(recusa)
   if (deOutroCnpj.size) {
     console.warn(`\nATENÇÃO: ${deOutroCnpj.size} moto(s) compradas pelo CNPJ ${cnpjAceito} entram com o grupo desta loja como grupo de entrada, e a NF de saída sai por ele (exceção da #731 à regra do #552).`)

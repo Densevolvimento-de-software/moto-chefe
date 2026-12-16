@@ -10,7 +10,8 @@ import { daLoja, inserirPeca, pecaUsavelNaLoja } from '@/lib/pecas-da-conta'
 import { moverSaldo } from '@/lib/estoque-pecas-loja'
 import { liberadaParaLoja } from '@/lib/liberacao-gradual'
 import { CHAVE_CATALOGO_PECAS_POR_LOJA } from '@/lib/liberacao-gradual-lista'
-import { podeAbrirRegistroDaLoja, podeAgirNaLoja } from '@/lib/acesso-registro'
+import { lojaIdEhCd, podeAbrirRegistroDaLoja, podeAgirNaLoja } from '@/lib/acesso-registro'
+import { FRASE_CD_SO_MOTO } from '@/lib/loja-cd'
 import { cnpjValido } from '@/lib/documento'
 import { somenteDigitos } from '@/lib/grupo-cnpj'
 import { createHash } from 'node:crypto'
@@ -37,9 +38,11 @@ export class EntradaPecasRecusada extends Error {}
 
 /**
  * O que impede cada linha de entrar, sem gravar nada. Peça de outra Conta e id
- * inexistente recebem a mesma frase.
+ * inexistente recebem a mesma frase. O CD não recebe peça (ADR-0030, #631): com ao menos uma linha, a lista é só a
+ * frase dele, sem as de cada linha; nota sem linha de peça entra com as motos. Quem chama já conferiu o acesso à loja.
  */
 export async function conferirLinhasPecas(exec: Executor, lojaId: string, linhas: LinhaEntradaPeca[]): Promise<string[]> {
+  if (linhas.length > 0 && (await lojaIdEhCd(lojaId, exec))) return [FRASE_CD_SO_MOTO]
   const erros: string[] = []
   for (const linha of linhas) {
     if (!Number.isInteger(linha.quantidade) || linha.quantidade <= 0) {

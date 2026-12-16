@@ -18,6 +18,8 @@ export type NotaRecebida = {
   // ainda distribuída) — `xml` fica nulo pra elas, e os botões de XML/DANFE na
   // tela precisam saber disso pra ficar desabilitados em vez de dar erro.
   temXml: boolean
+  // O CNPJ do grupo que recebeu a nota (id de `cnpjs_grupo`). Só vem quando a consulta o pede (`comCnpj` ou `cnpjGrupoId`).
+  cnpjGrupoId?: string
 }
 
 export type FiltrosNotas = {
@@ -32,6 +34,12 @@ export type FiltrosNotas = {
   busca?: string
   // Só o que ainda não virou entrada no estoque e não está cancelada.
   soNaoLancadas?: boolean
+  // Traz o CNPJ que recebeu cada nota. Só com 2 ou mais CNPJs no grupo: com 1 a consulta não cita `cnpj_grupo_id`, porque o staging
+  // (o banco do preview) só recebe a 0258 quando a feature chega na dev.
+  comCnpj?: boolean
+  // Só as notas recebidas por este CNPJ (id de `cnpjs_grupo`); traz o CNPJ de cada nota também. O grupo continua no where: quem
+  // passa o id já o conferiu contra a lista do grupo, e id de outro grupo ou Conta não casa com nota nenhuma daqui.
+  cnpjGrupoId?: string
 }
 
 // Início/fim do dia em BRT, como string ISO pro driver — mesmo padrão usado
@@ -71,6 +79,8 @@ export const numeroDaNfDaMoto = (coluna: SQL) => sql`regexp_replace(COALESCE(${c
 
 export async function listarNotasRecebidas(grupoId: string, filtros: FiltrosNotas = {}): Promise<NotaRecebida[]> {
   const condicoes: SQL[] = [sql`n.grupo_id = ${grupoId}`]
+  const comCnpj = filtros.comCnpj || !!filtros.cnpjGrupoId
+  if (filtros.cnpjGrupoId) condicoes.push(sql`n.cnpj_grupo_id = ${filtros.cnpjGrupoId}`)
 
   if (filtros.de && filtros.ate) {
     const { ini, fim } = janela(filtros.de, filtros.ate)
@@ -109,6 +119,7 @@ export async function listarNotasRecebidas(grupoId: string, filtros: FiltrosNota
 
   const linhas = await execRows(sql`
     SELECT n.chave, n.emitente_nome, n.emitente_cnpj, n.valor, n.data_emissao, n.situacao,
+           ${comCnpj ? sql`n.cnpj_grupo_id,` : sql``}
            n.xml IS NOT NULL AS tem_xml,
            ${jaLancadaExiste} AS ja_lancada
       FROM nfe_recebidas n
@@ -125,6 +136,7 @@ export async function listarNotasRecebidas(grupoId: string, filtros: FiltrosNota
     situacao: String(l.situacao),
     jaLancada: Boolean(l.ja_lancada),
     temXml: Boolean(l.tem_xml),
+    ...(comCnpj ? { cnpjGrupoId: String(l.cnpj_grupo_id) } : {}),
   }))
 }
 

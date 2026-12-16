@@ -1,5 +1,5 @@
 import { agruparEmFaturas, type Fatura, type FaturaBruta, type LancamentoBruto } from './cartao-fatura'
-import { credencialMcpDoGrupo, credencialMcpPeloGrupoId, endpointMcpDoGrupo } from './mcpai-credencial'
+import { credencialMcpPeloGrupoId } from './mcpai-credencial'
 import { contaEntraNoPix } from './pix-contas-liberadas'
 import { FALHA_AO_ROTULAR, montarRotulos, type ContaDaChave, type RotuloConta } from './rotulos-contas-mcp'
 import { idsContasLiberadas, saidaEntraNaDespesa, type ContaLiberadaDespesa } from './despesa-contas-liberadas'
@@ -74,8 +74,8 @@ function parseSse(texto: string): RespostaMcp['json'] {
   return JSON.parse(linha.slice('data:'.length).trim())
 }
 
-// A URL vem de fora, resolvida uma vez por operação a partir do CNPJ do grupo
-// (`endpointMcpDoGrupo`, em mcpai-credencial.ts). Antes era lida da env aqui
+// A URL vem de fora, resolvida uma vez por operação a partir do id do grupo
+// (`credencialMcpPeloGrupoId`, em mcpai-credencial.ts). Antes era lida da env aqui
 // dentro: com uma conta do mcp.ai por empresa, deixar a origem da credencial
 // escondida no fundo do módulo faria toda chamada falar com a conta do primeiro
 // lojista, independentemente de qual grupo a tela está mostrando.
@@ -95,7 +95,10 @@ async function chamarMcp(url: string, sessionId: string | null, body: Record<str
 
 type SessaoMcp = { ok: true; sessionId: string } | { ok: false; erro: string }
 
-/** Abre a sessão MCP (initialize). Devolve a frase de erro pronta para quem chama repassar. */
+/**
+ * Abre a sessão MCP (initialize). Devolve a frase de erro pronta para quem chama repassar.
+ * A mensagem que o mcp.ai devolve pode trazer a própria URL (a credencial): ela não sai daqui.
+ */
 async function abrirSessaoMcp(url: string, tempoLimiteMs?: number): Promise<SessaoMcp> {
   const init = await chamarMcp(url, null, {
     jsonrpc: '2.0',
@@ -107,12 +110,12 @@ async function abrirSessaoMcp(url: string, tempoLimiteMs?: number): Promise<Sess
       clientInfo: { name: 'moto-chefe', version: '1.0' },
     },
   }, tempoLimiteMs)
-  if (init.json.error) return { ok: false, erro: init.json.error.message ?? 'Erro ao iniciar sessão com mcp.ai' }
+  if (init.json.error) return { ok: false, erro: 'Erro ao iniciar sessão com mcp.ai' }
   if (!init.sessionId) return { ok: false, erro: 'mcp.ai não retornou identificador de sessão' }
   return { ok: true, sessionId: init.sessionId }
 }
 
-/** `openfinance_list_accounts` de um tipo, cru: cada leitor trata o erro e o formato do seu jeito. */
+/** `openfinance_list_accounts` de um tipo, cru: quem trata o erro e o formato é listarContasDaUrl. */
 function listarContasMcp(url: string, sessionId: string, tipo: 'BANK' | 'CREDIT', tempoLimiteMs?: number): Promise<RespostaMcp> {
   return chamarMcp(url, sessionId, {
     jsonrpc: '2.0',
@@ -120,6 +123,70 @@ function listarContasMcp(url: string, sessionId: string, tipo: 'BANK' | 'CREDIT'
     method: 'tools/call',
     params: { name: 'openfinance_list_accounts', arguments: { type: tipo } },
   }, tempoLimiteMs)
+}
+
+type TipoConta = 'BANK' | 'CREDIT'
+
+// Campos do openfinance_list_accounts como os leitores já os liam. Ausente fica ausente (nada é inventado).
+type ContaDoMcp = {
+  id?: string
+  account_id?: string
+  item_id?: string
+  subtype?: string
+  bank?: string | null
+  name?: string | null
+  marketingName?: string | null
+  number: string
+  taxNumber?: string
+  creditData?: { creditLimit?: string | null; usedAmount?: string | null }
+}
+
+/** Conta da URL, sem filtro e sem rótulo: `id` é o da BANK ou o `account_id` do CREDIT. Quem lê decide o resto. */
+export type ContaDaUrl = ContaDoMcp & { id: string; tipo: TipoConta }
+
+type FalhaContas =
+  | { motivo: 'sessao'; erro: string }
+  | { motivo: 'recusa'; tipo: TipoConta; erro: string }
+  | { motivo: 'sem_conteudo'; tipo: TipoConta }
+  | { motivo: 'json_invalido'; tipo: TipoConta; causa: unknown }
+
+export type ResultadoContasDaUrl = { ok: true; sessionId: string; contas: ContaDaUrl[] } | ({ ok: false } & FalhaContas)
+
+// Uma lista de cada vez, na ordem pedida, e para na primeira falha: respostas simultâneas na mesma sessão chegam
+// cruzadas (ver buscarFaturasCartao). A exceção (rede, tempo limite, SSE) sobe; cada leitor tem o próprio catch.
+export async function listarContasDaUrl(
+  url: string,
+  tipos: TipoConta[],
+  opcoes: { tempo?: { initialize?: number; lista?: number }; origem?: 'bancos' | 'pix' | 'despesas' } = {},
+): Promise<ResultadoContasDaUrl> {
+  const { origem, tempo } = opcoes
+  const tInit = agora()
+  const sessao = await abrirSessaoMcp(url, tempo?.initialize)
+  if (origem) logTempo({ origem, etapa: 'initialize', ms: decorrido(tInit) })
+  if (!sessao.ok) return { ok: false, motivo: 'sessao', erro: sessao.erro }
+
+  const contas: ContaDaUrl[] = []
+  for (const tipo of tipos) {
+    const tLista = agora()
+    const chamada = await listarContasMcp(url, sessao.sessionId, tipo, tempo?.lista)
+    if (origem) logTempo({ origem, etapa: 'listar_contas', ms: decorrido(tLista), bytes: chamada.bytes })
+    if (chamada.json.error) {
+      return { ok: false, motivo: 'recusa', tipo, erro: 'Erro ao buscar contas no mcp.ai' }
+    }
+    const texto = (chamada.json.result as { content?: { text?: string }[] } | undefined)?.content?.[0]?.text
+    if (!texto) return { ok: false, motivo: 'sem_conteudo', tipo }
+    let contasDoTipo: ContaDoMcp[]
+    try {
+      // `null` lança no acesso a `results` (o `!` é de propósito) e vira json_invalido; PIX e Bancos mostram esse TypeError.
+      contasDoTipo = (JSON.parse(texto) as { results?: ContaDoMcp[] } | null)!.results ?? []
+    } catch (causa) {
+      return { ok: false, motivo: 'json_invalido', tipo, causa }
+    }
+    for (const c of contasDoTipo) {
+      contas.push({ ...c, id: (tipo === 'BANK' ? c.id : c.account_id) ?? '', tipo })
+    }
+  }
+  return { ok: true, sessionId: sessao.sessionId, contas }
 }
 
 async function forcarSyncContas(url: string, sessionId: string, ids: string[]): Promise<void> {
@@ -290,35 +357,20 @@ type ResultadoTransacoesBrutas =
 // por buscarSaidasOpenFinance (filtra débito), pra não bater duas vezes na
 // API do mcp.ai pra cada sincronização.
 // `idsDespesa`: contas de outro CNPJ liberadas por id em Despesas (#400); só valem na origem 'despesas'.
-async function listarTransacoesBrutas(dataInicio: Date, dataFim: Date, cnpjGrupo: string, origem: 'pix' | 'despesas', idsDespesa: string[] = []): Promise<ResultadoTransacoesBrutas> {
+async function listarTransacoesBrutas(dataInicio: Date, dataFim: Date, grupo: { id: string; cnpj: string }, origem: 'pix' | 'despesas', idsDespesa: string[] = []): Promise<ResultadoTransacoesBrutas> {
   const t0 = agora()
   logTempo({ origem, etapa: 'inicio' })
   try {
-    const { url, chavePropria, contasPixIds } = await credencialMcpDoGrupo(cnpjGrupo)
+    const { url, chavePropria, contasPixIds } = await credencialMcpPeloGrupoId(grupo.id)
     // Conta de outro CNPJ: ids do PIX (#236) ou, em Despesas, ids por conta (#400). Nos dois, só com chave própria.
     const liberacao = { chavePropria, ids: origem === 'pix' ? contasPixIds : idsDespesa }
-    const tInit = agora()
-    const sessao = await abrirSessaoMcp(url)
-    logTempo({ origem, etapa: 'initialize', ms: decorrido(tInit) })
-    if (!sessao.ok) return sessao
-    const sessionId = sessao.sessionId
-
-    const tContas = agora()
-    const contasChamada = await listarContasMcp(url, sessionId, 'BANK')
-    logTempo({ origem, etapa: 'listar_contas', ms: decorrido(tContas), bytes: contasChamada.bytes })
-    if (contasChamada.json.error) {
-      return { ok: false, erro: contasChamada.json.error.message ?? 'Erro ao buscar contas no mcp.ai' }
+    const lista = await listarContasDaUrl(url, ['BANK'], { origem })
+    if (!lista.ok) {
+      if (lista.motivo === 'json_invalido') throw lista.causa
+      if (lista.motivo === 'sem_conteudo') return { ok: false, erro: 'Resposta inesperada do mcp.ai ao listar contas' }
+      return { ok: false, erro: lista.erro }
     }
-    const contasResult = contasChamada.json.result as { content?: { text?: string }[] } | undefined
-    const contasConteudo = contasResult?.content?.[0]?.text
-    if (!contasConteudo) return { ok: false, erro: 'Resposta inesperada do mcp.ai ao listar contas' }
-
-    const contasPayload = JSON.parse(contasConteudo) as {
-      results?: Array<{
-        id: string; item_id?: string; bank?: string | null; marketingName?: string | null; name?: string | null
-        subtype: string; taxNumber: string
-      }>
-    }
+    const { sessionId } = lista
     // Cada CNPJ conectado aparece como um "item" próprio no mcp.ai — filtramos
     // pelo CNPJ do grupo ativo pra não misturar contas de grupos diferentes
     // (ex: Sicredi do Sul de Minas vs Sicredi da BH, ambas com o mesmo nome de
@@ -327,8 +379,8 @@ async function listarTransacoesBrutas(dataInicio: Date, dataFim: Date, cnpjGrupo
     // ponto foi o que sumiu com a Sicredi do Sul de Minas das despesas.
     // Em Despesas o id liberado vale só como id da CONTA: sem `itemId`, a via da credencial do PIX (todas as
     // correntes da conexão) não se aplica.
-    const contas = (contasPayload.results ?? [])
-      .map(c => ({ ...c, bank: nomeDaConta(c), doCnpjDoGrupo: mesmoCnpj(c.taxNumber, cnpjGrupo) }))
+    const contas = lista.contas
+      .map(c => ({ ...c, bank: nomeDaConta(c), doCnpjDoGrupo: mesmoCnpj(c.taxNumber, grupo.cnpj) }))
       .filter(c => c.subtype !== 'SAVINGS_ACCOUNT'
         && contaEntraNoPix({ id: c.id, itemId: origem === 'pix' ? c.item_id : undefined, subtype: c.subtype, doCnpjDoGrupo: c.doCnpjDoGrupo }, liberacao))
 
@@ -461,7 +513,9 @@ const BANCOS_FORA_DO_PIX_POR_CNPJ: Record<string, string[]> = {
 }
 
 export function bancoEntraNoPix(banco: string, cnpjGrupo: string): boolean {
-  return !(BANCOS_FORA_DO_PIX_POR_CNPJ[cnpjGrupo] ?? []).includes(banco)
+  // Pelos dígitos dos dois lados: o CNPJ do grupo chega com ou sem máscara (o Editar Grupo o grava só com dígitos).
+  const fora = Object.entries(BANCOS_FORA_DO_PIX_POR_CNPJ).find(([cnpj]) => mesmoCnpj(cnpj, cnpjGrupo))?.[1] ?? []
+  return !fora.includes(banco)
 }
 
 type TransacaoPix = {
@@ -527,13 +581,13 @@ export function nomeDaConta(c: { bank?: string | null; marketingName?: string | 
   return c.bank || c.name || c.marketingName || 'Banco não informado'
 }
 
-export async function buscarPixRecebidos(dataInicio: Date, dataFim: Date, cnpjGrupo: string): Promise<ResultadoPix> {
-  const bruto = await listarTransacoesBrutas(dataInicio, dataFim, cnpjGrupo, 'pix')
+export async function buscarPixRecebidos(dataInicio: Date, dataFim: Date, grupo: { id: string; cnpj: string }): Promise<ResultadoPix> {
+  const bruto = await listarTransacoesBrutas(dataInicio, dataFim, grupo, 'pix')
   if (!bruto.ok) return bruto
 
   const transacoes = bruto.transacoes.flatMap(t => {
     const tipoOperacao = tipoDoCreditoConciliavel(t)
-    if (!tipoOperacao || !bancoEntraNoPix(t.banco, cnpjGrupo)) return []
+    if (!tipoOperacao || !bancoEntraNoPix(t.banco, grupo.cnpj)) return []
     return [{
       contaId: t.contaId,
       banco: t.banco,
@@ -547,7 +601,7 @@ export async function buscarPixRecebidos(dataInicio: Date, dataFim: Date, cnpjGr
   })
 
   // Só interessa a conta pulada que a PIX usaria: banco fora do filtro não muda o que ela mostra.
-  return { ok: true, transacoes, contasPuladas: bruto.contasPuladas.filter(b => bancoEntraNoPix(b, cnpjGrupo)) }
+  return { ok: true, transacoes, contasPuladas: bruto.contasPuladas.filter(b => bancoEntraNoPix(b, grupo.cnpj)) }
 }
 
 export type TransacaoSaida = {
@@ -565,8 +619,8 @@ type ResultadoSaidas =
   | { ok: true; transacoes: TransacaoSaida[]; contasPuladas: string[] }
   | { ok: false; erro: string }
 
-export async function buscarSaidasOpenFinance(dataInicio: Date, dataFim: Date, cnpjGrupo: string, liberadas: ContaLiberadaDespesa[]): Promise<ResultadoSaidas> {
-  const bruto = await listarTransacoesBrutas(dataInicio, dataFim, cnpjGrupo, 'despesas', idsContasLiberadas(liberadas))
+export async function buscarSaidasOpenFinance(dataInicio: Date, dataFim: Date, grupo: { id: string; cnpj: string }, liberadas: ContaLiberadaDespesa[]): Promise<ResultadoSaidas> {
+  const bruto = await listarTransacoesBrutas(dataInicio, dataFim, grupo, 'despesas', idsContasLiberadas(liberadas))
   if (!bruto.ok) return bruto
 
   const transacoes = bruto.transacoes
@@ -605,35 +659,18 @@ export async function buscarSaldosBancarios(grupo: { id: string; cnpj: string },
   logTempo({ origem: 'bancos', etapa: 'inicio' })
   try {
     const { url, contasPixIds } = await credencialMcpPeloGrupoId(grupo.id)
-    const tInit = agora()
-    const sessao = await abrirSessaoMcp(url, TEMPO_LIMITE_BANCOS.initialize)
-    logTempo({ origem: 'bancos', etapa: 'initialize', ms: decorrido(tInit) })
-    if (!sessao.ok) return sessao
-    const sessionId = sessao.sessionId
-
-    const tContas = agora()
-    const chamada = await listarContasMcp(url, sessionId, 'BANK', TEMPO_LIMITE_BANCOS.listarContas)
-    logTempo({ origem: 'bancos', etapa: 'listar_contas', ms: decorrido(tContas), bytes: chamada.bytes })
-    if (chamada.json.error) {
-      return { ok: false, erro: chamada.json.error.message ?? 'Erro ao buscar contas no mcp.ai' }
+    const lista = await listarContasDaUrl(url, ['BANK'], {
+      tempo: { initialize: TEMPO_LIMITE_BANCOS.initialize, lista: TEMPO_LIMITE_BANCOS.listarContas },
+      origem: 'bancos',
+    })
+    if (!lista.ok) {
+      if (lista.motivo === 'json_invalido') throw lista.causa
+      if (lista.motivo === 'sem_conteudo') return { ok: false, erro: 'Resposta inesperada do mcp.ai' }
+      return { ok: false, erro: lista.erro }
     }
+    const { sessionId } = lista
 
-    const result = chamada.json.result as { content?: { text?: string }[] } | undefined
-    const conteudo = result?.content?.[0]?.text
-    if (!conteudo) return { ok: false, erro: 'Resposta inesperada do mcp.ai' }
-
-    const payload = JSON.parse(conteudo) as { results?: Array<{
-      id: string
-      item_id?: string
-      bank?: string | null
-      marketingName?: string | null
-      name?: string | null
-      subtype: string
-      number: string
-      balance: string
-      taxNumber: string
-    }> }
-    const todas = payload.results ?? []
+    const todas = lista.contas
     const resultados = todas.filter(
       r => r.subtype !== 'SAVINGS_ACCOUNT' && mesmoCnpj(r.taxNumber, cnpjGrupo),
     )
@@ -662,7 +699,7 @@ export async function buscarSaldosBancarios(grupo: { id: string; cnpj: string },
       tipo: 'corrente',
       numero: r.number,
       saldo: saldosAoVivo.get(r.id) ?? null,
-      cnpj: r.taxNumber,
+      cnpj: r.taxNumber as string,
     }))
 
     logTempo({ origem: 'bancos', etapa: 'fim', total_ms: decorrido(t0), contas: contas.length, outro_cnpj: contasDeOutroCnpjLidas.length })
@@ -748,32 +785,22 @@ async function buscarLancamentosCartao(url: string, sessionId: string, accountId
  * Sem esse filtro a tela do Sul de Minas mostraria o cartão da BH, que foi
  * exatamente o que aconteceu com os saldos em 20/08/2026.
  */
-export async function buscarFaturasCartao(cnpjGrupo: string): Promise<ResultadoCartoes> {
+export async function buscarFaturasCartao(grupo: { id: string; cnpj: string }): Promise<ResultadoCartoes> {
   try {
-    const url = await endpointMcpDoGrupo(cnpjGrupo)
-    const sessao = await abrirSessaoMcp(url)
-    if (!sessao.ok) return sessao
-    const sessionId = sessao.sessionId
-
-    const contas = payloadDe(await listarContasMcp(url, sessionId, 'BANK')) as { results?: { item_id: string; taxNumber: string }[] } | null
-    if (!contas) return { ok: false, erro: 'Não foi possível identificar as conexões do grupo' }
+    const { url } = await credencialMcpPeloGrupoId(grupo.id)
+    const lista = await listarContasDaUrl(url, ['BANK', 'CREDIT'])
+    if (!lista.ok) {
+      if (lista.motivo === 'sessao') return { ok: false, erro: lista.erro }
+      return { ok: false, erro: lista.tipo === 'BANK' ? 'Não foi possível identificar as conexões do grupo' : 'Erro ao buscar os cartões no mcp.ai' }
+    }
+    const { sessionId } = lista
 
     const cnpjPorItem = new Map<string, string>()
-    for (const c of contas.results ?? []) {
-      if (c.item_id && c.taxNumber) cnpjPorItem.set(c.item_id, c.taxNumber)
+    for (const c of lista.contas) {
+      if (c.tipo === 'BANK' && c.item_id && c.taxNumber) cnpjPorItem.set(c.item_id, c.taxNumber)
     }
 
-    const cartoesBrutos = payloadDe(await listarContasMcp(url, sessionId, 'CREDIT')) as { results?: Array<{
-      account_id: string
-      bank: string
-      name: string
-      number: string
-      item_id: string
-      creditData?: { creditLimit?: string | null; usedAmount?: string | null }
-    }> } | null
-    if (!cartoesBrutos) return { ok: false, erro: 'Erro ao buscar os cartões no mcp.ai' }
-
-    const doGrupo = (cartoesBrutos.results ?? []).filter(c => mesmoCnpj(cnpjPorItem.get(c.item_id), cnpjGrupo))
+    const doGrupo = lista.contas.filter(c => c.tipo === 'CREDIT' && mesmoCnpj(cnpjPorItem.get(c.item_id ?? ''), grupo.cnpj))
 
     // Um cartão de cada vez, e NÃO em Promise.all.
     //
@@ -790,16 +817,17 @@ export async function buscarFaturasCartao(cnpjGrupo: string): Promise<ResultadoC
         method: 'tools/call',
         params: {
           name: 'openfinance_list_credit_card_bills',
-          arguments: { account_id: c.account_id, include_open_bill: true, page_size: 12 },
+          arguments: { account_id: c.id, include_open_bill: true, page_size: 12 },
         },
       })) as { results?: FaturaBruta[] } | null
-      const lancamentos = await buscarLancamentosCartao(url, sessionId, c.account_id)
+      const lancamentos = await buscarLancamentosCartao(url, sessionId, c.id)
 
       const numero = (v: string | null | undefined) => (v == null || v === '' ? null : Number(v))
+      // Sem `??`: a tela mostra o valor como veio (ausente aparece como texto), como sempre foi.
       cartoes.push({
-        accountId: c.account_id,
-        banco: c.bank,
-        nome: c.name,
+        accountId: c.id,
+        banco: c.bank as string,
+        nome: c.name as string,
         final: c.number,
         limite: numero(c.creditData?.creditLimit),
         usado: numero(c.creditData?.usedAmount),
@@ -815,14 +843,10 @@ export async function buscarFaturasCartao(cnpjGrupo: string): Promise<ResultadoC
 
 type ResultadoRotulos = { ok: true; rotulos: RotuloConta[] } | { ok: false; erro: string }
 
-// BANK traz o identificador em `id`; CREDIT, em `account_id` (o mesmo que buscarFaturasCartao lê).
-type ContaBruta = { id?: string; account_id?: string; item_id?: string; subtype?: string; bank?: string | null; marketingName?: string | null; name?: string | null }
-
 /** Só o que o rótulo usa: o resto da conta (número, agência, CNPJ) fica para trás já aqui, na fronteira. */
-const paraContaDaChave = (lista: ContaDaChave['lista']) => (c: ContaBruta): ContaDaChave[] => {
-  const id = lista === 'CREDIT' ? c.account_id : c.id
+const paraContaDaChave = (c: ContaDaUrl): ContaDaChave[] => {
   // Sem o marketingName: em Londrina ele é "Agência: … | Conta: …" e iria para a tela.
-  return id ? [{ id, itemId: c.item_id, subtype: c.subtype ?? '', banco: nomeDaConta({ bank: c.bank, name: c.name }), lista }] : []
+  return c.id ? [{ id: c.id, itemId: c.item_id, subtype: c.subtype ?? '', banco: nomeDaConta({ bank: c.bank, name: c.name }), lista: c.tipo }] : []
 }
 
 /**
@@ -832,16 +856,9 @@ const paraContaDaChave = (lista: ContaDaChave['lista']) => (c: ContaBruta): Cont
  */
 export async function rotulosDasContasDaChave(url: string): Promise<ResultadoRotulos> {
   try {
-    const sessao = await abrirSessaoMcp(url)
-    if (!sessao.ok) return { ok: false, erro: FALHA_AO_ROTULAR }
-    const bank = payloadDe(await listarContasMcp(url, sessao.sessionId, 'BANK')) as { results?: ContaBruta[] } | null
-    const credit = payloadDe(await listarContasMcp(url, sessao.sessionId, 'CREDIT')) as { results?: ContaBruta[] } | null
-    if (!bank || !credit) return { ok: false, erro: FALHA_AO_ROTULAR }
-    const contas = [
-      ...(bank.results ?? []).flatMap(paraContaDaChave('BANK')),
-      ...(credit.results ?? []).flatMap(paraContaDaChave('CREDIT')),
-    ]
-    return { ok: true, rotulos: montarRotulos(contas) }
+    const lista = await listarContasDaUrl(url, ['BANK', 'CREDIT'])
+    if (!lista.ok) return { ok: false, erro: FALHA_AO_ROTULAR }
+    return { ok: true, rotulos: montarRotulos(lista.contas.flatMap(paraContaDaChave)) }
   } catch {
     return { ok: false, erro: FALHA_AO_ROTULAR }
   }

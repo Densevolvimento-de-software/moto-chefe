@@ -42,7 +42,8 @@ export async function linkPagamentoAction(mensalidadeId: string): Promise<{ ok: 
     return r.url ? { ok: true, url: r.url } : { ok: false, erro: LINK_INDISPONIVEL }
   }
   try {
-    return { ok: true, url: (await gerarLink(m.m, m.grupoNome, u.email, hoje)).url }
+    // O título do link leva o nome da loja da cobrança, que a mesma consulta da lista da tela já trouxe, no grupo dela.
+    return { ok: true, url: (await gerarLink(m.m, m.lojaNome, u.email, hoje)).url }
   } catch {
     return { ok: false, erro: LINK_INDISPONIVEL }
   }

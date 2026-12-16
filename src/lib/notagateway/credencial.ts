@@ -1,109 +1,113 @@
 import { and, eq, ne, sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { grupos, notagatewayConfig } from '@/lib/db/schema'
-import { cifrar, decifrar } from '@/lib/cripto'
-import type { ConfigNotaGateway } from './client'
+import type { CadastroDaEmpresaNg, ConfigNotaGateway } from './client'
 import { ehUuid } from '@/lib/uuid'
-import { normalizarToken } from '@/lib/token-colado'
+import { acao } from '@/lib/resultado-action'
+import { cnpjDoGrupoEscolhido } from '@/lib/grupo'
+import { FRASE_CNPJ_NAO_ENCONTRADO, somenteDigitos } from '@/lib/grupo-cnpj'
+import { tokenDaNotaGateway } from './token'
+import { avisoDaSituacao } from './avisos-cadastro'
 
 /**
- * Credencial da Nota Gateway do grupo (#446). Só o admin_geral grava: o token
- * emite NF-e em nome do CNPJ e o ambiente decide se a nota vale. O sócio segue
- * com as regras fiscais e a logo do DANFE, mas vê a credencial só para leitura.
- * Token e empresaId são só de escrita: nunca voltam para a tela.
+ * Credencial da Nota Gateway de um CNPJ do grupo (#446; por CNPJ desde o #628). Só o admin_geral
+ * grava: a empresa define de qual CNPJ sai a nota e o ambiente decide se ela vale. O sócio segue
+ * com as regras fiscais e a logo do DANFE, mas vê a credencial só para leitura. O token não é
+ * gravado aqui: vem da variável NOTAGATEWAY_TOKEN (#628). empresaId é só de escrita: nunca volta
+ * para a tela. A situação da empresa na NG sai da mesma consulta que confere o CNPJ e só vira aviso:
+ * não trava a gravação.
  */
 
 type Executor = Pick<typeof db, 'select' | 'update' | 'insert'>
 
 export type CredencialPayload = {
   grupoId: string
-  /** Vazio = não mexer no token já gravado. */
-  token: string
   /** Vazio = não mexer na empresa já gravada. */
   empresaId: string
   ambiente: 'Homologacao' | 'Producao'
+  /** CNPJ do grupo que a credencial serve. Sem ele, o grupo tem de ter um CNPJ só. */
+  cnpjGrupoId?: string
 }
 
+export const FRASE_CNPJ_ESCOLHER = 'Este grupo tem mais de um CNPJ. Escolha o CNPJ da credencial.'
+
 export type DependenciasCredencial = {
-  /** CNPJ cadastrado na NG para a empresa (Consultar Empresa). Lança se a NG não responder. */
-  cnpjDaEmpresaNaNg: (cfg: ConfigNotaGateway) => Promise<string>
+  /** Cadastro da empresa na NG (Consultar Empresa). Lança se a NG não responder. */
+  cadastroDaEmpresaNaNg: (cfg: ConfigNotaGateway) => Promise<CadastroDaEmpresaNg>
 }
 
 export const podeGravarCredencialNg = (papel: string) => papel === 'admin_geral'
 
 // A doc da NG diz só 'string': não depende de uuid, mas nada que mude o caminho da URL.
 const ID_EMPRESA_NG = /^[A-Za-z0-9_-]{1,64}$/
-const digitos = (s: string) => s.replace(/\D/g, '')
-// A doc da NG diz só "string segura e única" (/v2/reference/autenticação). Depois de normalizado (#126), só caracteres
-// visíveis: token de API em header de autenticação é ASCII (token68, RFC 7235); o resto não chega à NG.
-const TOKEN_NG = /^[\x21-\x7e]+$/
 
 export async function salvarCredencial(
   usuario: { papel: string },
   data: CredencialPayload,
   deps: DependenciasCredencial,
   exec: Executor = db,
-): Promise<{ ok: true } | { ok: false; erro: string }> {
+): Promise<{ ok: true; aviso?: string } | { ok: false; erro: string }> {
   if (!podeGravarCredencialNg(usuario.papel)) return { ok: false, erro: 'Acesso restrito ao Admin Geral' }
   const [g] = ehUuid(data.grupoId)
-    ? await exec.select({ id: grupos.id, cnpj: grupos.cnpj }).from(grupos).where(eq(grupos.id, data.grupoId)).limit(1)
+    ? await exec.select({ id: grupos.id, contaId: grupos.contaId }).from(grupos).where(eq(grupos.id, data.grupoId)).limit(1)
     : []
   if (!g) return { ok: false, erro: 'Grupo não encontrado' }
 
-  const [atual] = await exec
-    .select({ token: notagatewayConfig.token, empresaId: notagatewayConfig.empresaId })
-    .from(notagatewayConfig)
-    .where(eq(notagatewayConfig.grupoId, data.grupoId))
-    .limit(1)
-  const token = normalizarToken(data.token)
-  if (!atual && !token) return { ok: false, erro: 'Informe o token da Nota Gateway para configurar este grupo' }
-  if (token && !TOKEN_NG.test(token)) {
-    return { ok: false, erro: 'Esse token não está no formato da Nota Gateway. Copie de novo o Token Basic inteiro no painel da Nota Gateway.' }
-  }
+  // A Conta vem do grupo, não do usuário: o admin_geral não tem Conta.
+  const escolhido = await cnpjDoGrupoEscolhido(g.contaId, data.grupoId, data.cnpjGrupoId, exec)
+  if (!escolhido.ok) return { ok: false, erro: escolhido.motivo === 'varios' ? FRASE_CNPJ_ESCOLHER : FRASE_CNPJ_NAO_ENCONTRADO }
+  const alvo = escolhido.cnpj
 
+  // Sem a variável o servidor não fala com a NG: recusa antes de gravar ou consultar.
+  const tokenNg = await acao(async () => tokenDaNotaGateway())
+  if (!tokenNg.ok) return tokenNg
+
+  const filtroDaCredencial = and(eq(notagatewayConfig.grupoId, g.id), eq(notagatewayConfig.cnpjGrupoId, alvo.id))
+  const [atual] = await exec
+    .select({ cnpjGrupoId: notagatewayConfig.cnpjGrupoId })
+    .from(notagatewayConfig)
+    .where(filtroDaCredencial)
+    .limit(1)
   const empresaId = data.empresaId.trim()
+  if (!atual && !empresaId) return { ok: false, erro: 'Informe o id da empresa na Nota Gateway para configurar este CNPJ.' }
+
+  let aviso: string | null = null
   if (empresaId) {
     // O id vai no caminho da URL da NG: fora do formato (../, ?) nem chega lá.
     if (!ID_EMPRESA_NG.test(empresaId)) {
       return { ok: false, erro: 'O id da empresa na Nota Gateway não está no formato certo. Copie de novo do painel da Nota Gateway.' }
     }
-    // Mesma frase para qualquer outro grupo: não diz de qual Conta ele é.
+    // A recusa não identifica a Conta do vínculo existente.
     const [outro] = await exec
-      .select({ grupoId: notagatewayConfig.grupoId })
+      .select({ cnpjGrupoId: notagatewayConfig.cnpjGrupoId })
       .from(notagatewayConfig)
-      .where(and(eq(notagatewayConfig.empresaId, empresaId), ne(notagatewayConfig.grupoId, data.grupoId)))
+      .where(and(eq(notagatewayConfig.empresaId, empresaId), ne(notagatewayConfig.cnpjGrupoId, alvo.id)))
       .limit(1)
-    if (outro) return { ok: false, erro: 'Essa empresa da Nota Gateway já está ligada a outro grupo.' }
-  }
+    if (outro) return { ok: false, erro: 'Essa empresa da Nota Gateway já está vinculada a outro CNPJ.' }
 
-  // Token novo com a empresa já gravada também reconfere: um token de outra conta da NG
-  // enxergaria outra empresa com o mesmo id.
-  const empresaAConferir = empresaId || (token ? atual?.empresaId : null)
-  if (empresaAConferir) {
-    let cnpjNaNg: string
+    let cadastro: CadastroDaEmpresaNg
     try {
-      const tokenNg = token || normalizarToken(decifrar(atual!.token).toString('utf8'))
-      cnpjNaNg = await deps.cnpjDaEmpresaNaNg({ token: tokenNg, empresaId: empresaAConferir, ambiente: data.ambiente })
+      cadastro = await deps.cadastroDaEmpresaNaNg({ token: tokenNg.dados, empresaId, ambiente: data.ambiente })
     } catch (e) {
       // Só o nome do erro (#126; a pista com o status fica para a #140).
       console.error('[credencial-ng] Consultar Empresa falhou:', e instanceof Error ? e.name : 'erro desconhecido')
-      return { ok: false, erro: 'Não deu para confirmar a empresa na Nota Gateway agora. Confira o token e o id e tente de novo.' }
+      return { ok: false, erro: 'Não deu para confirmar a empresa na Nota Gateway agora. Confira o id e tente de novo. Se continuar, avise a equipe do MOVA.' }
     }
-    if (digitos(cnpjNaNg) !== digitos(g.cnpj)) {
-      return { ok: false, erro: 'Essa empresa da Nota Gateway tem outro CNPJ, diferente do CNPJ deste grupo.' }
+    if (somenteDigitos(cadastro.cnpj) !== somenteDigitos(alvo.cnpj)) {
+      return { ok: false, erro: 'O CNPJ da empresa na Nota Gateway é diferente do CNPJ selecionado.' }
     }
+    aviso = avisoDaSituacao(cadastro)
   }
 
   const mudancas = {
     ambiente: data.ambiente,
     atualizadoEm: sql`NOW()` as unknown as Date,
-    ...(token ? { token: cifrar(token) } : {}),
     ...(empresaId ? { empresaId } : {}),
   }
   if (atual) {
-    await exec.update(notagatewayConfig).set(mudancas).where(eq(notagatewayConfig.grupoId, data.grupoId))
+    await exec.update(notagatewayConfig).set(mudancas).where(filtroDaCredencial)
   } else {
-    await exec.insert(notagatewayConfig).values({ grupoId: data.grupoId, token: cifrar(token), ...mudancas })
+    await exec.insert(notagatewayConfig).values({ grupoId: data.grupoId, cnpjGrupoId: alvo.id, ...mudancas })
   }
-  return { ok: true }
+  return aviso ? { ok: true, aviso } : { ok: true }
 }

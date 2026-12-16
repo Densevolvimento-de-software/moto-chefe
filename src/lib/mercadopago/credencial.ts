@@ -37,7 +37,7 @@ const pistaDoErro = (e: unknown) =>
  * remover vence, token novo só passa com a conta conferida no /users/me. Não grava nada (ver aplicarCredencialMp).
  */
 export async function conferirCredencialMp(
-  pedido: PedidoCredencialMp, cnpjDoGrupo: string, deps: DependenciasCredencialMp,
+  pedido: PedidoCredencialMp, cnpjsDoGrupo: readonly string[], deps: DependenciasCredencialMp,
 ): Promise<{ ok: true; plano: PlanoCredencialMp } | { ok: false; erro: string }> {
   if (pedido.mpRemover === true) return { ok: true, plano: { acao: 'remover' } }
   const token = normalizarToken(pedido.mpToken)
@@ -65,22 +65,23 @@ export async function conferirCredencialMp(
   if (mensalidade === conta.id) return { ok: false, erro: FRASES_MP.mensalidade }
 
   const titularDocumento = conta.documento === null ? null : somenteDigitos(conta.documento)
-  const aviso = titularDeOutroCnpj(titularDocumento, cnpjDoGrupo) ? FRASES_MP.outroCnpj : null
+  const aviso = titularDeOutroCnpj(titularDocumento, cnpjsDoGrupo) ? FRASES_MP.outroCnpj : null
   return { ok: true, plano: { acao: 'gravar', token, userId: conta.id, titularDocumento, aviso } }
 }
 
-// Sem documento do Mercado Pago, não há o que comparar: sem aviso.
-const titularDeOutroCnpj = (titularDocumento: string | null, cnpjDoGrupo: string) =>
-  titularDocumento !== null && somenteDigitos(titularDocumento) !== somenteDigitos(cnpjDoGrupo)
+// Sem documento do Mercado Pago ou sem CNPJ no grupo (#632), não há o que comparar: sem aviso. O titular é do grupo se for um dos
+// CNPJs dele (#633).
+const titularDeOutroCnpj = (titularDocumento: string | null, cnpjsDoGrupo: readonly string[]) =>
+  titularDocumento !== null && cnpjsDoGrupo.length > 0 && !cnpjsDoGrupo.map(somenteDigitos).includes(somenteDigitos(titularDocumento))
 
 /**
  * O que a lista de grupos leva da credencial: se há, o final do id da conta e se o titular é de outro CNPJ (comparado
- * na hora, então acompanha a edição do CNPJ do grupo). Nunca o token, o id inteiro nem o documento do titular.
+ * na hora com os CNPJs do grupo, então acompanha a edição deles). Nunca o token, o id inteiro nem o documento do titular.
  */
-export const credencialMpParaTela = (userId: string | null, titularDocumento: string | null, cnpjDoGrupo: string) => ({
+export const credencialMpParaTela = (userId: string | null, titularDocumento: string | null, cnpjsDoGrupo: readonly string[]) => ({
   mpConectado: userId !== null,
   mpFinal: userId === null ? null : userId.slice(-3),
-  mpOutroCnpj: userId !== null && titularDeOutroCnpj(titularDocumento, cnpjDoGrupo),
+  mpOutroCnpj: userId !== null && titularDeOutroCnpj(titularDocumento, cnpjsDoGrupo),
 })
 
 export const DEPENDENCIAS_CREDENCIAL_MP: DependenciasCredencialMp = {

@@ -18,6 +18,8 @@ import {
 import { casarModelo, precoDaPlanilha, type ModeloSugestao } from './entrada-preco'
 import type { MotoEntradaLote } from './entrada-motos'
 import { soDigitosDoc } from './documento'
+import { cnpjGrupoDoDestinatario, type CnpjDoGrupo } from './entrada-destinatario'
+import { grupoTemVariosCnpjs } from './grupo-cnpj'
 
 /**
  * Id do modelo cadastrado para o nome que veio na nota, ou '' (o mesmo de-para da tela,
@@ -105,7 +107,7 @@ export function planejarEntradaDeXmls(
     if (!(Number(precoCompra) > 0)) { plano.problemas.push(`${chassi}: preço de compra inválido`); continue }
 
     usadasDaNota.set(naNota, chassi)
-    plano.motos.push({ chassi, cor: moto.cor, motor: moto.motor, modeloId, precoCompra, notaFiscal: nNF })
+    plano.motos.push({ chassi, cor: moto.cor, motor: moto.motor, modeloId, precoCompra, notaFiscal: nNF, destinatarioCnpj: comprador })
     plano.compradores.push({ chassi, cnpj: comprador })
     if (ficha) plano.fiscais.push({ chassi, emitente, ficha })
     else plano.semFicha.push(chassi)
@@ -114,26 +116,37 @@ export function planejarEntradaDeXmls(
 }
 
 /**
- * Motos do lote compradas por outro CNPJ que o do grupo da loja. A NF de saída sai pelo grupo
- * de entrada da moto (#552); entrar por outro CNPJ é exceção que alguém precisa aceitar (#731).
+ * Motos do lote compradas por CNPJ que não é de loja do grupo (cnpjsDoGrupo traz todos os CNPJs dele:
+ * um grupo com 2 CNPJs não pode apontar o 2º como outro). A NF de saída sai pelo grupo de entrada da
+ * moto (#552); entrar por outro CNPJ é exceção que alguém precisa aceitar (#731).
  */
-export function motosDeOutroCnpj(plano: Pick<PlanoDeEntrada, 'compradores'>, cnpjDoGrupo: string): string[] {
-  const doGrupo = soDigitosDoc(cnpjDoGrupo)
-  return plano.compradores.filter(c => soDigitosDoc(c.cnpj) !== doGrupo).map(c => c.chassi)
+export function motosDeOutroCnpj(plano: Pick<PlanoDeEntrada, 'compradores'>, cnpjsDoGrupo: readonly CnpjDoGrupo[]): string[] {
+  return plano.compradores.filter(c => cnpjGrupoDoDestinatario(c.cnpj, cnpjsDoGrupo) === null).map(c => c.chassi)
 }
+
+/** Frase da recusa da flag de exceção em grupo com 2 ou mais CNPJs (#630): a entrada vai pelo CNPJ que comprou. */
+export const FRASE_EXCECAO_EM_GRUPO_COM_VARIOS_CNPJS =
+  'Grupo com 2 ou mais CNPJs: a exceção --aceito-cnpj-de-outro-grupo não vale. Dê a entrada no grupo que comprou e transfira a moto.'
 
 /**
  * Motivo para recusar a gravação do lote pelo CNPJ comprador, ou null se pode gravar. Compra de
- * outro CNPJ só entra se for do CNPJ aceito explicitamente (exceção da #731); um 3º CNPJ ou nota
- * sem CNPJ no destinatário recusam sempre.
+ * outro CNPJ só entra se for do CNPJ aceito explicitamente (exceção da #731) e o grupo tiver 1 CNPJ;
+ * em grupo de 2 ou mais a flag recusa sempre, e a compra de fora recusa sem ela, com a frase que
+ * manda dar a entrada no grupo que comprou (#630). Um 3º CNPJ ou nota sem CNPJ no destinatário
+ * também recusam.
  */
 export function recusaPorCnpjComprador(
   plano: Pick<PlanoDeEntrada, 'compradores'>,
-  cnpjDoGrupo: string,
+  cnpjsDoGrupo: readonly CnpjDoGrupo[],
   cnpjAceito: string | undefined,
 ): string | null {
-  const deOutro = new Set(motosDeOutroCnpj(plano, cnpjDoGrupo))
+  const variosCnpjs = grupoTemVariosCnpjs(cnpjsDoGrupo)
+  if (cnpjAceito !== undefined && variosCnpjs) return FRASE_EXCECAO_EM_GRUPO_COM_VARIOS_CNPJS
+  const deOutro = new Set(motosDeOutroCnpj(plano, cnpjsDoGrupo))
   if (!deOutro.size) return null
+  if (variosCnpjs) {
+    return `${deOutro.size} moto(s) compradas por outro CNPJ que o do grupo. Grupo com 2 ou mais CNPJs: a compra não entra pelo script. Dê a entrada no grupo que comprou e transfira a moto.`
+  }
   const aceito = soDigitosDoc(cnpjAceito)
   if (!aceito) {
     return `${deOutro.size} moto(s) compradas por outro CNPJ que o do grupo. A NF de saída sai pelo grupo de entrada da moto (#552): `
@@ -141,7 +154,7 @@ export function recusaPorCnpjComprador(
   }
   const fora = plano.compradores.filter(c => deOutro.has(c.chassi) && soDigitosDoc(c.cnpj) !== aceito)
   if (!fora.length) return null
-  return `Compradas por CNPJ que não é o do grupo nem o aceito: ${fora.map(c => `${c.chassi} (comprador ${c.cnpj || 'sem CNPJ'})`).join(', ')}.`
+  return `Compradas por CNPJ que não é de loja do grupo nem o aceito: ${fora.map(c => `${c.chassi} (comprador ${c.cnpj || 'sem CNPJ'})`).join(', ')}.`
 }
 
 /**

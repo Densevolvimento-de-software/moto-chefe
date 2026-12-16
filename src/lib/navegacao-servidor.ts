@@ -4,8 +4,9 @@ import { ITENS, itensDoMenu, podeAcessar, type ItemNav, type RegrasProprias, typ
 import { liberadaNaSessao } from '@/lib/liberacao-gradual-uso'
 import { opcaoLigadaNaSessao } from '@/lib/metas-individuais-acesso'
 
-// lojaId e contaId: o grupo ativo (liberação gradual) sai da loja e da Conta de quem pede.
-export type UsuarioServidor = UsuarioNav & { email: string; lojaId: string | null; contaId: string | null }
+// lojaId e contaId: o grupo ativo (liberação gradual) sai da loja e da Conta de quem pede. lojaTipo é o da loja do cadastro
+// e é obrigatório: quem monta o usuário à mão e esquece o tipo ganharia o menu de loja comum no CD (#631).
+export type UsuarioServidor = UsuarioNav & { email: string; lojaId: string | null; contaId: string | null; lojaTipo: string | null }
 
 const SEM_REGRAS_PROPRIAS = {}
 

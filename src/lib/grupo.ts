@@ -11,7 +11,7 @@ import {
   type UsuarioAprovador,
 } from '@/lib/aprovacao-permissao'
 import { grupoNoEscopo } from '@/lib/conta'
-import { cnpjTem14Digitos, somenteDigitos, unicoOuNada } from '@/lib/grupo-cnpj'
+import { cnpjTem14Digitos, escolherCnpjDoGrupo, somenteDigitos, unicoOuNada } from '@/lib/grupo-cnpj'
 import { ehUuid } from '@/lib/uuid'
 import { escolherGrupoPadrao, gruposVisiveis, podeVerGrupo, UsuarioSemGrupo, type UsuarioAcessoGrupo } from '@/lib/acesso-grupo'
 
@@ -31,7 +31,7 @@ type UsuarioComConta = { papel: string; lojaId: string | null; contaId: string |
 
 // Seletor e troca de grupo decidem pela identidade da própria Conta: na persona do
 // admin_rede (#517) o usuário da requisição só vê o grupo liberado.
-function identidadeDeOrigem<U extends UsuarioComConta>(usuario: U): U {
+export function identidadeDeOrigem<U extends UsuarioComConta>(usuario: U): U {
   return usuario.origem ? { ...usuario, ...usuario.origem } : usuario
 }
 
@@ -66,11 +66,12 @@ export async function grupoIdDaPropriaLoja(lojaId: string | null, exec: Leitor =
 export async function podeUsuarioVerGrupo(
   usuario: UsuarioComConta,
   grupoId: string,
+  exec: Leitor = db,
 ): Promise<boolean> {
   usuario = identidadeDeOrigem(usuario)
   const [grupoDaPropriaLoja, [grupo]] = await Promise.all([
-    grupoIdDaPropriaLoja(usuario.lojaId),
-    db.select({ id: grupos.id, contaId: grupos.contaId }).from(grupos).where(eq(grupos.id, grupoId)).limit(1),
+    grupoIdDaPropriaLoja(usuario.lojaId, exec),
+    exec.select({ id: grupos.id, contaId: grupos.contaId }).from(grupos).where(eq(grupos.id, grupoId)).limit(1),
   ])
   return !!grupo && podeVerGrupo(usuario, grupoDaPropriaLoja, grupo)
 }
@@ -193,11 +194,11 @@ export async function listarGruposVisiveis(
 export async function listarLojasDoGrupoAtivo(
   usuario: { papel: string; lojaId: string | null } & UsuarioComAcessoObrigatorio,
   opts?: { somenteAtivas?: boolean },
-): Promise<{ id: string; nome: string; endereco: string; grupoId: string }[]> {
+): Promise<{ id: string; nome: string; endereco: string; grupoId: string; ativa: boolean }[]> {
   const grupo = await getGrupoAtivo(usuario)
   const somenteAtivas = opts?.somenteAtivas ?? true
   return db
-    .select({ id: lojas.id, nome: lojas.nome, endereco: lojas.endereco, grupoId: lojas.grupoId })
+    .select({ id: lojas.id, nome: lojas.nome, endereco: lojas.endereco, grupoId: lojas.grupoId, ativa: lojas.ativa })
     .from(lojas)
     .where(somenteAtivas ? and(eq(lojas.grupoId, grupo.id), eq(lojas.ativa, true)) : eq(lojas.grupoId, grupo.id))
     .orderBy(lojas.nome)
@@ -307,10 +308,24 @@ export const gruposDoSeletorDaRequisicao = cache((usuario: UsuarioComConta) => l
 // CNPJs do grupo (#626, ADR-0026). A Conta entra na consulta: grupo de outra Conta responde igual a inexistente.
 export async function cnpjsDoGrupo(contaId: string, grupoId: string, exec: Leitor = db) {
   if (!ehUuid(grupoId)) return []
-  return exec.select({ id: cnpjsGrupo.id, cnpj: cnpjsGrupo.cnpj, ativo: cnpjsGrupo.ativo })
+  return exec.select({ id: cnpjsGrupo.id, cnpj: cnpjsGrupo.cnpj, razaoSocial: cnpjsGrupo.razaoSocial, ativo: cnpjsGrupo.ativo })
     .from(cnpjsGrupo)
     .innerJoin(grupos, eq(grupos.id, cnpjsGrupo.grupoId))
     .where(and(eq(grupos.id, grupoId), eq(grupos.contaId, contaId)))
+}
+
+// Todos os CNPJs da Conta, de todos os grupos e sem filtro de ativo: a lista que confere o titular do A1 (#628).
+export async function cnpjsDaConta(contaId: string, exec: Leitor = db) {
+  if (!ehUuid(contaId)) return []
+  return exec.select({ id: cnpjsGrupo.id, cnpj: cnpjsGrupo.cnpj })
+    .from(cnpjsGrupo)
+    .innerJoin(grupos, eq(grupos.id, cnpjsGrupo.grupoId))
+    .where(eq(grupos.contaId, contaId))
+}
+
+// O CNPJ que o pedido escolheu, ou o único do grupo (a regra está em grupo-cnpj.ts).
+export async function cnpjDoGrupoEscolhido(contaId: string, grupoId: string, cnpjGrupoId: string | undefined, exec: Leitor = db) {
+  return escolherCnpjDoGrupo(await cnpjsDoGrupo(contaId, grupoId, exec), cnpjGrupoId)
 }
 
 // Grupo e linha do CNPJ da loja, para gravar a moto no CNPJ que a comprou (ADR-0026). Loja de outra Conta,
@@ -326,10 +341,14 @@ export async function cnpjGrupoDaLoja(contaId: string, lojaId: string, exec: Lei
   return linha && linha.cnpjGrupoId ? { grupoId: linha.grupoId, cnpjGrupoId: linha.cnpjGrupoId, cnpj: linha.cnpj } : null
 }
 
-// CNPJ e tipo da loja (#626, ADR-0026). Loja de outra Conta e loja inexistente devolvem o mesmo: nada.
+// CNPJ, tipo e empresa (razão e sede de cnpjs_grupo) da loja (#626, ADR-0026; #627). Loja de outra Conta e loja
+// inexistente devolvem o mesmo: nada. CD não tem CNPJ: cnpj e campos da empresa vêm nulos.
 export async function cnpjDaLoja(contaId: string, lojaId: string, exec: Leitor = db) {
   if (!ehUuid(lojaId)) return null
-  const [linha] = await exec.select({ cnpj: cnpjsGrupo.cnpj, tipo: lojas.tipo })
+  const [linha] = await exec.select({
+    grupoId: lojas.grupoId, tipo: lojas.tipo, cnpj: cnpjsGrupo.cnpj, razaoSocial: cnpjsGrupo.razaoSocial,
+    enderecoSede: cnpjsGrupo.enderecoSede, cidadeSede: cnpjsGrupo.cidadeSede, comarcaForo: cnpjsGrupo.comarcaForo,
+  })
     .from(lojas)
     .innerJoin(grupos, eq(grupos.id, lojas.grupoId))
     .leftJoin(cnpjsGrupo, eq(cnpjsGrupo.id, lojas.cnpjGrupoId))

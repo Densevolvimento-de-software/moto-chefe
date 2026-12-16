@@ -1,7 +1,7 @@
 import { after, before, mock } from 'node:test'
 import { createElement, type ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { apagarContasSemeadas, semearContaBase, semearUsuario, type Base } from '@/test/semear-conta'
+import { apagarContasSemeadas, semearContaBase, semearDoisCnpjs, semearUsuario, type Base } from '@/test/semear-conta'
 
 /**
  * Teste de banco de uma página (Server Component) renderizada na sessão de quem é de cada Conta.
@@ -47,6 +47,12 @@ export function paginaPorConta(prefixo: string) {
     entrar(usuario: Record<string, unknown>, grupoAtivo?: string) { sessao = usuario; grupoNoCookie = grupoAtivo },
     async conta(nome: string, cnpj: string) {
       const base = await semearContaBase(db, { prefixo, nome, cnpj })
+      contas.push(base)
+      return base
+    },
+    /** Conta de grupo com 2 CNPJs (`semearDoisCnpjs`): a loja da base é a do CNPJ A; `lojaBId` é a do B. */
+    async doisCnpjs(nome: string) {
+      const base = await semearDoisCnpjs(db, { prefixo, nome })
       contas.push(base)
       return base
     },

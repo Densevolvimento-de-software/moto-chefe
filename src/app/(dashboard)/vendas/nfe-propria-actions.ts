@@ -8,13 +8,15 @@ import { getUsuarioLogado } from '@/lib/auth'
 import { registrarAcaoSensivelSemFalhar } from '@/lib/log-acoes'
 import { getGrupoIdDaLoja, podeUsuarioVerGrupo } from '@/lib/grupo'
 import { RecusaUsuario } from '@/lib/resultado-action'
-import { faltasParaEmitir, grupoEmissorDaVenda } from '@/lib/notagateway/grupo-emissor'
+import { faltasParaEmitir, grupoEmissorDaVenda, SEM_EMPRESA_NOTA_GATEWAY, SEM_REGRA_FISCAL } from '@/lib/notagateway/grupo-emissor'
+import { avisoDoCnpjEmissor, fraseNaoPronto } from '@/lib/notagateway/frase-emissao'
 import { grupoEmissorIdDaVenda, recusaDaVendaNf } from './nf-saida-vendedor-acesso'
 import { liberadaParaGrupo, liberadaParaLoja } from '@/lib/liberacao-gradual'
 import { CHAVE_CANCELAR_VENDA_DEVOLVIDA } from '@/lib/liberacao-gradual-lista'
 import { MENSAGEM_LIBERACAO_DESLIGADA } from '@/lib/liberacao-gradual-regra'
 import { complementoDeConfiguracao, mudancasDaTela, podeReceberPermissaoNfSaida, recusaCamposFiscaisDoVendedor, recusaCorrecaoDoVendedor, recusaDoAnoDoVendedor, type BaseDaTela, type CadastroDaVenda, type RecusaDaVendaNf } from '@/lib/nf-saida-vendedor'
 import { configDaNotaExistente } from '@/lib/notagateway/emissor-da-nota'
+import { configDaNotaDoPapel } from '@/lib/notagateway/config-da-nota'
 import { lojaNoEscopo } from '@/lib/conta'
 import { vendasComCertificadoBateria } from '@/lib/queries/certificado-bateria'
 import { situacaoNfDaVenda } from '@/lib/assinatura/consulta'
@@ -26,9 +28,9 @@ import { payloadDaVenda } from '@/lib/notagateway/devolucao'
 import { compradorParaDifal, vendaExigeDifal, type EntradaDifal } from '@/lib/notagateway/difal'
 import { formaPagamentoNfe, idExternoNfe, pendenciasDaVenda, tipoPessoa, type PagamentoMova } from '@/lib/notagateway/venda'
 import { escolherTentativa, gravarEnvio, registrarEnvio } from '@/lib/notagateway/tentativa'
-import { cancelarNfe, configNotaGateway, consultarNfe, enviarNfe, ufDaEmpresa, CancelamentoRecusado, NfeRecusada, type NfeConsultada } from '@/lib/notagateway/client'
+import { cancelarNfe, configNotaGatewayDoCnpj, consultarNfe, enviarNfe, ufDaEmpresa, CancelamentoRecusado, NfeRecusada, type NfeConsultada } from '@/lib/notagateway/client'
 import { podeConfigurarFiscal, podeOperarNfSaida } from './papeis-nf-saida'
-import { condicoesDeNfVivaDeProducao, filtroDeNfDaConta, notasDaVendaOnde } from '@/lib/notagateway/nf-viva'
+import { condicoesDeNfVivaDeProducao, filtroDeNfDaConta, notasDaVendaOnde, ultimaNfDaVenda } from '@/lib/notagateway/nf-viva'
 import { devolucoesDaNota, devolucoesDaTravaDaVenda } from '@/lib/notagateway/devolucao-banco'
 import { indiceDeUnicidade } from '@/lib/erro-pg'
 import { motivoDoErro } from '@/lib/erro-motivo'
@@ -38,7 +40,7 @@ import { acompanhar } from '@/lib/notagateway/acompanhar'
 import { ambienteLiberado, divergenciaDeAmbiente, ForaDaProducao } from '@/lib/notagateway/ambiente'
 import { mensagemVendaComNf, travaDoPapel } from '@/lib/cancelar-venda'
 import { disponibilidadeDoGrupo, SEM_EMISSAO, type DisponibilidadeNf } from '@/lib/notagateway/disponibilidade'
-import { formatarCpfCnpj, isIndicadorIe } from '@/lib/documento'
+import { isIndicadorIe } from '@/lib/documento'
 import { conferirRenave, exigeRenave, montarVeiculoNovo, operacaoExigeEntrega, validarAnosDaNota, type AnosDaNota, type DadosRenave, type OrigemRenave } from '@/lib/notagateway/veiculo'
 import { gravarRenaveDaMoto, renaveComOrigem, SEM_VENDA } from '@/lib/renave-da-moto'
 import { gravarCorrecaoDaNf, type CorrecaoNf } from '@/lib/notagateway/correcao'
@@ -186,17 +188,15 @@ const cadastroDaVenda = (e: Parameters<typeof correcaoAtualDe>[0]): CadastroDaVe
   }
 }
 
-const avisoEmissor = (e: { nome: string; cnpj: string }) => `A NF desta moto sai pelo CNPJ de ${e.nome} (${formatarCpfCnpj(e.cnpj)})`
-
 const numOuNulo = (v: string | null) => (v == null ? null : v)
 
 const mensagemFichaFaltando = (papel: string) =>
   podeOperarNfSaida(papel) ? 'Moto sem ficha fiscal. Preencha a ficha antes de transmitir.' : 'Moto sem ficha fiscal. Peça à administração.'
 
 /** Pendências da emissão com a venda como está gravada: a prévia, a transmissão e a correção usam esta conta. */
-function pendenciasDaVendaNaNf(v: typeof vendas.$inferSelect, temFicha: boolean, temRegra: boolean, complemento: string): string[] {
+function pendenciasDaVendaNaNf(v: typeof vendas.$inferSelect, temFicha: boolean): string[] {
   const pagamentos = ((v.pagamentos as PagamentoMova[] | null) ?? []).map(p => ({ ...p, valor: Number(p.valor) }))
-  const pendencias = pendenciasDaVenda({
+  return pendenciasDaVenda({
     clienteNome: v.clienteNome, clienteCpf: v.clienteCpf,
     clienteLogradouro: v.clienteLogradouro, clienteNumero: v.clienteNumero,
     clienteBairro: v.clienteBairro, clienteCidade: v.clienteCidade,
@@ -204,8 +204,6 @@ function pendenciasDaVendaNaNf(v: typeof vendas.$inferSelect, temFicha: boolean,
     clienteIndicadorIe: v.clienteIndicadorIe, clienteInscricaoEstadual: v.clienteInscricaoEstadual,
     valor: Number(v.valor), pagamentos, temFicha,
   })
-  if (!temRegra) pendencias.push(`Regra fiscal de saída do grupo não cadastrada. ${complemento}.`)
-  return pendencias
 }
 
 /** Frase para o vendedor quando a venda tem NF viva de outra Conta: não diz que a NF existe nem de quem é (#536). */
@@ -227,16 +225,13 @@ async function montarEmissao(motoId: string, usuario: Usuario) {
   // A permissão é na loja da venda; o grupo que emite é o que comprou a moto (#552).
   await exigirGrupo(usuario, emissor.grupoDaLojaId)
   const grupoId = emissor.grupoId
-  // O que falta (A1, empresa na Nota Gateway) é dito antes de qualquer gravação, para o grupo próprio também (#535, critério 8; #553).
-  const faltas = await faltasParaEmitir(grupoId)
-  if (faltas.length) {
-    const complemento = complementoDeConfiguracao(podeConfigurarFiscal(usuario.papel))
-    throw new RecusaUsuario(emissor.outroCnpj
-      ? `${avisoEmissor(emissor)}, que ainda não está pronto para emitir: ${faltas.join(' e ')}. ${complemento}`
-      : `A emissão pelo MOVA deste grupo não está pronta: ${faltas.join(' e ')}. ${complemento}`)
-  }
-  const cfg = await configNotaGateway(grupoId)
-  if (!cfg) throw new RecusaUsuario(`Emissão pelo MOVA não configurada para este grupo. ${complementoDeConfiguracao(podeConfigurarFiscal(usuario.papel))}`)
+  // O que falta (A1, empresa na Nota Gateway, regra fiscal) é dito antes de qualquer gravação, para o grupo próprio também (#535, critério 8; #553).
+  const podeAdministrar = podeConfigurarFiscal(usuario.papel)
+  const faltas = await faltasParaEmitir(grupoId, emissor.cnpjGrupoId)
+  if (faltas.length) throw new RecusaUsuario(fraseNaoPronto(emissor, faltas, podeAdministrar))
+  // Corrida: a linha da config pode sumir entre a leitura das faltas e esta.
+  const cfg = await configNotaGatewayDoCnpj(emissor.cnpjGrupoId)
+  if (!cfg) throw new RecusaUsuario(fraseNaoPronto(emissor, [SEM_EMPRESA_NOTA_GATEWAY], podeAdministrar))
 
   const [moto] = await db
     .select({ chassi: motos.chassi, cor: motos.cor, motor: motos.motor, modeloId: motos.modeloId })
@@ -248,34 +243,37 @@ async function montarEmissao(motoId: string, usuario: Usuario) {
     .from(modelos).where(eq(modelos.id, moto.modeloId)).limit(1)
 
   const [ficha] = await db.select().from(motosFiscal).where(eq(motosFiscal.motoId, motoId)).limit(1)
-  const [regraRow] = await db.select().from(regrasFiscaisSaida).where(eq(regrasFiscaisSaida.grupoId, grupoId)).limit(1)
+  // A regra é do CNPJ que emite: a de outro CNPJ do mesmo grupo não vale para esta NF.
+  const [regraRow] = await db.select().from(regrasFiscaisSaida)
+    .where(and(eq(regrasFiscaisSaida.grupoId, grupoId), eq(regrasFiscaisSaida.cnpjGrupoId, emissor.cnpjGrupoId)))
+    .limit(1)
+  // Corrida: a regra pode sumir depois de `faltas`; sem ela a NF não sai.
+  if (!regraRow) throw new RecusaUsuario(fraseNaoPronto(emissor, [SEM_REGRA_FISCAL], podeAdministrar))
 
   const pagamentosMova = ((venda.pagamentos as PagamentoMova[] | null) ?? []).map(p => ({ ...p, valor: Number(p.valor) }))
   const valor = Number(venda.valor)
 
-  const pendencias = pendenciasDaVendaNaNf(venda, !!ficha, !!regraRow, complementoDeConfiguracao(podeConfigurarFiscal(usuario.papel)))
+  const pendencias = pendenciasDaVendaNaNf(venda, !!ficha)
 
-  const regra: RegraSaida | null = regraRow
-    ? {
-        naturezaOperacao: regraRow.naturezaOperacao,
-        cfopInterno: regraRow.cfopInterno,
-        cstIcmsInterno: regraRow.cstIcmsInterno,
-        cfopInterestadual: regraRow.cfopInterestadual,
-        cstIcmsInterestadual: regraRow.cstIcmsInterestadual,
-        aliquotaIcmsInterestadual: numOuNulo(regraRow.aliquotaIcmsInterestadual),
-        cstPis: regraRow.cstPis,
-        aliquotaPis: numOuNulo(regraRow.aliquotaPis),
-        cstCofins: regraRow.cstCofins,
-        aliquotaCofins: numOuNulo(regraRow.aliquotaCofins),
-        cstIpi: regraRow.cstIpi,
-        cstIbsCbs: regraRow.cstIbsCbs,
-        classTribIbsCbs: regraRow.classTribIbsCbs,
-        crt: regraRow.crt,
-        origemFixa: regraRow.origemFixa,
-        ibptFederal: numOuNulo(regraRow.ibptFederal),
-        ibptEstadual: numOuNulo(regraRow.ibptEstadual),
-      }
-    : null
+  const regra: RegraSaida = {
+    naturezaOperacao: regraRow.naturezaOperacao,
+    cfopInterno: regraRow.cfopInterno,
+    cstIcmsInterno: regraRow.cstIcmsInterno,
+    cfopInterestadual: regraRow.cfopInterestadual,
+    cstIcmsInterestadual: regraRow.cstIcmsInterestadual,
+    aliquotaIcmsInterestadual: numOuNulo(regraRow.aliquotaIcmsInterestadual),
+    cstPis: regraRow.cstPis,
+    aliquotaPis: numOuNulo(regraRow.aliquotaPis),
+    cstCofins: regraRow.cstCofins,
+    aliquotaCofins: numOuNulo(regraRow.aliquotaCofins),
+    cstIpi: regraRow.cstIpi,
+    cstIbsCbs: regraRow.cstIbsCbs,
+    classTribIbsCbs: regraRow.classTribIbsCbs,
+    crt: regraRow.crt,
+    origemFixa: regraRow.origemFixa,
+    ibptFederal: numOuNulo(regraRow.ibptFederal),
+    ibptEstadual: numOuNulo(regraRow.ibptEstadual),
+  }
 
   const dadosObservacao: DadosObservacaoMoto = {
     marca: modelo?.marca ?? null,
@@ -344,8 +342,8 @@ function anosDoPedido(anos: unknown): AnosDaNota | null {
   return typeof a?.anoFabricacao === 'string' && typeof a.anoModelo === 'string' ? { anoFabricacao: a.anoFabricacao, anoModelo: a.anoModelo } : null
 }
 
-const cfgDaNota = (grupoId: string, e: Pick<Emissao, 'grupoId' | 'cfg'>, complemento: string) =>
-  configDaNotaExistente(grupoId, e, configNotaGateway, complemento)
+const cfgDaNota = (cnpjGrupoIdDaNota: string | null, e: Pick<Emissao, 'emissor' | 'cfg'>, complemento: string) =>
+  configDaNotaExistente(cnpjGrupoIdDaNota, { cnpjGrupoId: e.emissor.cnpjGrupoId, cfg: e.cfg }, configNotaGatewayDoCnpj, complemento)
 
 function dadosDaVenda(e: Emissao, ufEmitente: string, idExterno: string, transporte?: DadosTransporte): DadosVendaMoto {
   const v = e.venda
@@ -414,11 +412,12 @@ async function resumos(filtro: SQL | undefined): Promise<NotaResumo[]> {
 
 const notasDaVenda = (vendaId: string, filtroDaConta?: SQL) => resumos(notasDaVendaOnde(vendaId, filtroDaConta))
 
-/** Só a última tentativa, e só se ainda está recusada: é a que o reenvio reaproveita. */
+/**
+ * Só a última tentativa, e só se ainda está recusada: é a que o reenvio reaproveita. Procura em toda a Conta do grupo
+ * que emite: se o emissor mudou entre duas tentativas, a edição da recusada não se perde (#628). NF de outra Conta fica de fora (#536).
+ */
 async function payloadDaRecusa(vendaId: string, grupoId: string, ambiente: 'Homologacao' | 'Producao'): Promise<unknown> {
-  const [ultima] = await db.select({ status: notasFiscaisSaida.status, payload: notasFiscaisSaida.payload }).from(notasFiscaisSaida)
-    .where(and(eq(notasFiscaisSaida.vendaId, vendaId), eq(notasFiscaisSaida.grupoId, grupoId), eq(notasFiscaisSaida.ambiente, ambiente)))
-    .orderBy(desc(notasFiscaisSaida.criadoEm)).limit(1)
+  const ultima = await ultimaNfDaVenda(db, { vendaId, grupoId, ambiente })
   return ultima && ehRecusada(ultima.status) ? ultima.payload : null
 }
 
@@ -457,7 +456,7 @@ export async function previsualizarNfePropriaAction(motoId: string): Promise<Pre
     let resumo: Extract<PreviaNfe, { ok: true }>['resumo'] = null
     let exigeDifal = false
     let ufEmitente: string | null = null
-    if (e.ficha && e.regra && !e.pendencias.length) {
+    if (e.ficha && !e.pendencias.length) {
       const uf = await ufDaEmpresa(e.cfg)
       ufEmitente = uf
       // O veículo ainda vai ser preenchido na tela: a prévia é o resto da nota.
@@ -526,7 +525,7 @@ export async function previsualizarNfePropriaAction(motoId: string): Promise<Pre
       notas,
       correcao: correcaoAtualDe(e),
       podeConfigurarFiscal: podeConfigurarFiscal(usuario.papel),
-      avisoEmissor: e.emissor.outroCnpj ? avisoEmissor(e.emissor) : null,
+      avisoEmissor: e.emissor.outroCnpj ? avisoDoCnpjEmissor(e.emissor) : null,
       nfAnoRevisao: e.nfAnoRevisao,
       observacaoDados: e.dadosObservacao,
     }
@@ -628,9 +627,8 @@ export async function corrigirEReenviarNfAction(
       // A correção pode trocar o cadastro, a UF ou o indicador do comprador: pendência e DIFAL são
       // conferidos com o cadastro já corrigido. Qualquer recusa desfaz a correção inteira (#247).
       const [depois] = await tx.select().from(vendas).where(eq(vendas.id, e.venda.id)).limit(1)
-      const pendenciasDepois = pendenciasDaVendaNaNf(depois, !!e.ficha, !!e.regra, complemento)
+      const pendenciasDepois = pendenciasDaVendaNaNf(depois, !!e.ficha)
       if (pendenciasDepois.length) throw new RecusaUsuario(pendenciasDepois.join('\n'))
-      if (!e.regra) return
       const { indicadorIe, uf } = compradorParaDifal(depois)
       const d = difalDaVenda({ ufEmitente, cliente: { indicadorIe, endereco: { uf } } }, e.regra, difal, complemento)
       if (!d.ok) throw new RecusaUsuario(d.erro)
@@ -743,7 +741,6 @@ export async function transmitirNfePropriaAction(
       if (!t.ok) return { ok: false, error: t.erro }
       transporteValidado = t.dados
     }
-    if (!e.regra) return { ok: false, error: 'Regra fiscal do grupo não cadastrada' }
     // A mesma recusa aberta que a tela usa: a última tentativa, não uma antiga já seguida de outra (#535).
     if (!podeOperarNfSaida(usuario.papel)) {
       const notas = await db.select({ status: notasFiscaisSaida.status, motivoStatus: notasFiscaisSaida.motivoStatus, ambiente: notasFiscaisSaida.ambiente })
@@ -766,7 +763,7 @@ export async function transmitirNfePropriaAction(
         filtroDaConta,
       )).limit(1)
       if (viva) {
-        const n = await acompanhar(await cfgDaNota(viva.grupoId, e, complementoDeConfiguracao(podeConfigurarFiscal(usuario.papel))), viva.idExterno, 3)
+        const n = await acompanhar(await cfgDaNota(viva.cnpjGrupoId, e, complementoDeConfiguracao(podeConfigurarFiscal(usuario.papel))), viva.idExterno, 3)
         if (n) await aplicarRetorno(viva.id, n, viva.ambiente, e.venda.id, motoId)
         return { ok: true, nota: await resumoDaNota(viva.id) }
       }
@@ -785,14 +782,14 @@ export async function transmitirNfePropriaAction(
         filtroDaConta,
       ))
       for (const d of descartadas) {
-        const n = await consultarNfe(await cfgDaNota(d.grupoId, e, complementoDeConfiguracao(podeConfigurarFiscal(usuario.papel))), d.idExterno)
+        const n = await consultarNfe(await cfgDaNota(d.cnpjGrupoId, e, complementoDeConfiguracao(podeConfigurarFiscal(usuario.papel))), d.idExterno)
         if (!n) continue
         await aplicarRetorno(d.id, n, d.ambiente, e.venda.id, motoId)
         return { ok: true, nota: await resumoDaNota(d.id) }
       }
     }
 
-    const escolha = await escolherTentativa(db, { vendaId: e.venda.id, grupoId: e.grupoId, numeroVenda: e.venda.numero, ambiente: e.cfg.ambiente })
+    const escolha = await escolherTentativa(db, { vendaId: e.venda.id, grupoId: e.grupoId, cnpjGrupoId: e.emissor.cnpjGrupoId, numeroVenda: e.venda.numero, ambiente: e.cfg.ambiente })
     if (escolha.notaId) {
       // A recusa pode ter mudado na Nota Gateway depois da última consulta: só
       // reenvia o mesmo id se lá ela ainda estiver recusada ou nem existir (4xx).
@@ -826,7 +823,7 @@ export async function transmitirNfePropriaAction(
     try {
       notaId = await db.transaction(async tx => {
         const id = await gravarEnvio(tx, escolha, {
-          vendaId: e.venda.id, vendaNumero: e.venda.numero, grupoId: e.grupoId, ambiente: e.cfg.ambiente, payload, emitidaPor: usuario.id,
+          vendaId: e.venda.id, vendaNumero: e.venda.numero, grupoId: e.grupoId, cnpjGrupoId: e.emissor.cnpjGrupoId, ambiente: e.cfg.ambiente, payload, emitidaPor: usuario.id,
         })
         if (e.renaveExigido && renaveValidado) {
           const g = await gravarRenaveDaMoto(usuario, motoId, renaveValidado, usuario.id, tx)
@@ -910,7 +907,7 @@ async function exigirGrupoDaMoto(motoId: string, usuario: Usuario) {
   if (!moto || !(await podeUsuarioVerGrupo(usuario, await getGrupoIdDaLoja(moto.lojaId)))) throw new RecusaUsuario('Moto não encontrada')
 }
 
-/** A nota, a configuração do grupo dela e a moto da venda, com a permissão no grupo da nota. */
+/** A nota, a configuração do CNPJ dela e a moto da venda, com a permissão no grupo da nota. */
 async function carregarNota(notaId: string, usuario: Usuario) {
   // Id que não é UUID só chega forjado: a mesma frase da nota de outra Conta, em vez do erro do Postgres com o SQL.
   if (!ehUuid(notaId)) throw new RecusaUsuario('Nota não encontrada')
@@ -921,8 +918,7 @@ async function carregarNota(notaId: string, usuario: Usuario) {
   if (!v) throw new RecusaUsuario(recusaSemVenda(r.vendaNumero))
   // A permissão vem antes da configuração: nota de outra loja responde como inexistente (#535).
   await exigirVendaDoVendedor(usuario, v, await grupoEmissorIdDaVenda(v.motoId, v.lojaId), 'Nota não encontrada', 'consultar')
-  const cfg = await configNotaGateway(r.grupoId)
-  if (!cfg) throw new RecusaUsuario(`Emissão pelo MOVA não configurada para este grupo. ${complementoDeConfiguracao(podeConfigurarFiscal(usuario.papel))}`)
+  const cfg = await configDaNotaDoPapel(r.cnpjGrupoId, usuario.papel)
   return { r: { ...r, vendaId: v.id }, cfg, motoId: v.motoId }
 }
 
@@ -1261,11 +1257,14 @@ export async function nfePropriaDisponivelAction(motoId: string): Promise<Dispon
     if (!podeOperarNfSaida(usuario.papel) && !podeReceberPermissaoNfSaida(usuario.papel)) return SEM_EMISSAO
     const v = await vendaDoUsuarioParaNf(usuario, eq(vendas.motoId, motoId))
     if (!v) return SEM_EMISSAO
-    // Permissão no grupo da loja; configuração e nome pelo grupo que emite (#552).
+    // Permissão no grupo da loja; configuração e faltas pelo CNPJ que emite (#552).
     const emissor = await grupoEmissorDaVenda(motoId, v.lojaId)
     if (!emissor || !(await podeUsuarioVerGrupo(usuario, emissor.grupoDaLojaId))) return SEM_EMISSAO
     if (await recusaDaVendaNf(usuario, v, emissor.grupoId)) return SEM_EMISSAO
-    return await disponibilidadeDoGrupo(emissor.nome, () => configNotaGateway(emissor.grupoId), podeConfigurarFiscal(usuario.papel), podeReceberPermissaoNfSaida(usuario.papel), emissor.outroCnpj)
+    return await disponibilidadeDoGrupo(
+      emissor, () => configNotaGatewayDoCnpj(emissor.cnpjGrupoId), () => faltasParaEmitir(emissor.grupoId, emissor.cnpjGrupoId),
+      podeReceberPermissaoNfSaida(usuario.papel), emissor.outroCnpj,
+    )
   } catch (err) {
     unstable_rethrow(err)
     console.error('[nf-disponivel]', motivoDoErro(err))

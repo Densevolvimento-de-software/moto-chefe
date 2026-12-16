@@ -2,7 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { listarArquivos } from './listar-arquivos'
-import { emailDeTeste, nomeDeTeste } from './semear-conta'
+import { cnpjValido } from '@/lib/documento'
+import { cnpjDeTeste, emailDeTeste, nomeDeTeste } from './semear-conta'
 
 test('e-mail muda com o prefixo, o nome e o rótulo, e se repete com os mesmos três', () => {
   const base = emailDeTeste('AG404', 'A', 'aux_adm')
@@ -20,6 +21,15 @@ test('prefixos que começam igual não geram o mesmo e-mail (CG x CG449)', () =>
 test('nome da loja e da Conta carregam o prefixo e diferem entre si', () => {
   assert.equal(nomeDeTeste('AG404', 'A'), 'AG404 A')
   assert.equal(nomeDeTeste('AG404', 'A', 'Loja'), 'Loja AG404 A')
+})
+
+// A criação de loja recusa CNPJ com dígito verificador errado (#632, Q9): o CNPJ de teste tem de passar por ela.
+test('cnpjDeTeste sorteia CNPJ de 14 números com dígito verificador válido', () => {
+  for (let i = 0; i < 200; i++) {
+    const cnpj = cnpjDeTeste()
+    assert.match(cnpj, /^\d{14}$/)
+    assert.equal(cnpjValido(cnpj), true, cnpj)
+  }
 })
 
 test('prefixo vazio é recusado', () => {

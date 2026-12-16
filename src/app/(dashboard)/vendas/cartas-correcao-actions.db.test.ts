@@ -5,7 +5,8 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { eq, sql } from 'drizzle-orm'
 import { notasFiscaisSaida, notasFiscaisSaidaCartas, notagatewayConfig } from '@/lib/db/schema'
-import { cnpjDeTeste, semearContaBase, semearUsuario, type Base } from '@/test/semear-conta'
+import { cnpjDeTeste, cnpjDoId, cnpjIdDoGrupo, semearContaBase, semearSegundoCnpj, semearUsuario, type Base } from '@/test/semear-conta'
+import { formatarCpfCnpj } from '@/lib/documento'
 import { sessaoDe, type Sessao } from '@/test/sessao'
 import { semearNotaDeCartas } from '@/test/semear-carta-correcao'
 import { erroDe, foiAoLog, GENERICA, network } from '@/test/nota-gateway-rede'
@@ -16,6 +17,7 @@ const url = process.env.TEST_DATABASE_URL
 if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) throw new Error('Use somente Postgres descartável local')
 process.env.DATABASE_URL = url
 process.env.CERT_MASTER_KEY = 'a'.repeat(64)
+process.env.NOTAGATEWAY_TOKEN = 'token-de-teste-nao-real'
 
 // Quem está logado: lido a cada chamada, como o servidor lê o usuário na ação.
 let sessao: Sessao | null = null
@@ -56,12 +58,16 @@ async function cenario(prefixo: string, ambiente: 'Homologacao' | 'Producao' = '
   const aux = await semearUsuario(db, base, { papel: 'aux_adm', rotulo: 'aux', comConta: true })
   const vendedor = await semearUsuario(db, base, { papel: 'vendedor', rotulo: 'vendedor', comConta: true })
   await db.insert(notagatewayConfig).values({
-    grupoId: base.grupoId, token: cifrar('credencial-sintetica'), empresaId: `empresa-${suf}`, ambiente,
+    grupoId: base.grupoId, cnpjGrupoId: await cnpjIdDoGrupo(db, base.grupoId),
+    token: cifrar('credencial-sintetica'), empresaId: `empresa-${suf}`, ambiente,
   })
   const nota = await semearNotaDeCartas(db, base.grupoId, { sufixo: suf, chave: chaveSintetica(), cliente: {} })
   return { base, aux, vendedor, notaId: nota.notaId, carta: nota.carta }
 }
 
+/** A frase da NF gravada quando o CNPJ da nota não tem empresa na Nota Gateway. */
+const fraseSemEmpresa = async (cnpjGrupoId: string, complemento: string) =>
+  `Esta NF é do CNPJ ${formatarCpfCnpj(await cnpjDoId(db, cnpjGrupoId))}, que está sem empresa na Nota Gateway. ${complemento}.`
 const operador = (c: { base: Base; aux: string }) => { sessao = sessaoDe(c.base, 'aux_adm', c.aux) }
 const cartasNoBanco = (notaId: string) => db.select().from(notasFiscaisSaidaCartas).where(eq(notasFiscaisSaidaCartas.notaId, notaId))
 
@@ -231,13 +237,18 @@ test('ambiente de produção fora do deploy de produção: a frase de ambiente, 
   assert.equal(rede.chamadas, 0)
 })
 
-test('credencial que não abre: a lista recebe a frase genérica, e a causa vai ao log', async () => {
+test('variável presente e token gravado que não abre: a carta sai com a variável, sem log de decifrar', async () => {
   const c = await cenario('CARTA733K')
   await db.update(notagatewayConfig).set({ token: 'nao-e-cifra' }).where(eq(notagatewayConfig.grupoId, c.base.grupoId))
   operador(c)
+  const rede = network()
+  ngDasCartas(rede, {})
   const erros = capturarErros()
-  assert.equal(erroDe(await cartas.cartasDaNotaAction(c.notaId)), GENERICA)
-  assert.ok(foiAoLog(erros, 'Pacote cifrado malformado'))
+  const r = await cartas.emitirCartaCorrecaoAction(c.notaId, TEXTO)
+  assert.equal(r.ok, true, JSON.stringify(r))
+  assert.ok(rede.autorizacoes.length > 0, 'a Nota Gateway foi chamada')
+  assert.deepEqual([...new Set(rede.autorizacoes)], ['Basic token-de-teste-nao-real'])
+  assert.equal(foiAoLog(erros, 'Pacote cifrado malformado'), false)
 })
 
 test('sem configuração de emissão no grupo: a frase de configuração, sem log', async () => {
@@ -245,8 +256,52 @@ test('sem configuração de emissão no grupo: a frase de configuração, sem lo
   await db.delete(notagatewayConfig).where(eq(notagatewayConfig.grupoId, c.base.grupoId))
   operador(c)
   const erros = capturarErros()
-  assert.equal(erroDe(await cartas.cartasDaNotaAction(c.notaId)), 'Emissão pelo MOVA não configurada para este grupo')
+  assert.equal(erroDe(await cartas.cartasDaNotaAction(c.notaId)), await fraseSemEmpresa(await cnpjIdDoGrupo(db, c.base.grupoId), 'Peça à administração'))
   assert.equal(erros.length, 0)
+})
+
+test('NF do 2º CNPJ com a configuração só do 1º: a frase de configuração, e a Nota Gateway não recebe nada', async () => {
+  const c = await cenario('CARTA733CB')
+  const cnpjB = await semearSegundoCnpj(db, c.base.grupoId)
+  await db.update(notasFiscaisSaida).set({ cnpjGrupoId: cnpjB }).where(eq(notasFiscaisSaida.id, c.notaId))
+  operador(c)
+  const rede = network()
+  ngDasCartas(rede)
+  assert.equal(erroDe(await cartas.emitirCartaCorrecaoAction(c.notaId, TEXTO)),
+    await fraseSemEmpresa(cnpjB, 'Peça à administração'))
+  assert.equal(rede.chamadas, 0)
+  assert.equal((await cartasNoBanco(c.notaId)).length, 0)
+})
+
+test('NF do 2º CNPJ com os dois CNPJs configurados: envia carta pela empresa do 2º e fica autorizada', async () => {
+  const c = await cenario('CARTA733CC')
+  const cnpjB = await semearSegundoCnpj(db, c.base.grupoId)
+  await db.update(notasFiscaisSaida).set({ cnpjGrupoId: cnpjB }).where(eq(notasFiscaisSaida.id, c.notaId))
+  const empresaB = `empresa-${cnpjB}`
+  await db.insert(notagatewayConfig).values({ grupoId: c.base.grupoId, cnpjGrupoId: cnpjB, empresaId: empresaB })
+  operador(c)
+  const rede = network()
+  const responder = ngDasCartas(rede).responder!
+  const envios: string[] = []
+  rede.responder = (metodo, caminho) => {
+    if (metodo === 'POST' && caminho.endsWith('/nf-e/cartaCorrecao')) envios.push(caminho)
+    return responder(metodo, caminho)
+  }
+  const r = await cartas.emitirCartaCorrecaoAction(c.notaId, TEXTO)
+  assert.equal(r.ok, true, JSON.stringify(r))
+  assert.deepEqual(envios, [`/v2/empresas/${empresaB}/nf-e/cartaCorrecao`])
+  assert.deepEqual(r.cartas?.map(x => [x.numero, x.situacao]), [[1, 'autorizada']])
+})
+
+test('carta emitida de NF do 2º CNPJ grava na linha da carta o CNPJ da NF', async () => {
+  const c = await cenario('CARTA733CL')
+  const cnpjB = await semearSegundoCnpj(db, c.base.grupoId)
+  await db.update(notasFiscaisSaida).set({ cnpjGrupoId: cnpjB }).where(eq(notasFiscaisSaida.id, c.notaId))
+  await db.update(notagatewayConfig).set({ cnpjGrupoId: cnpjB }).where(eq(notagatewayConfig.grupoId, c.base.grupoId))
+  operador(c)
+  ngDasCartas(network())
+  assert.equal((await cartas.emitirCartaCorrecaoAction(c.notaId, TEXTO)).ok, true)
+  assert.equal((await cartasNoBanco(c.notaId))[0].cnpjGrupoId, cnpjB)
 })
 
 test('reconsultar com a rede caída: a tela recebe a frase genérica, e a causa vai ao log', async () => {

@@ -4,6 +4,7 @@
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
+import { cnpjDeTeste } from '@/test/semear-conta'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -46,7 +47,7 @@ async function cenario(tx: Tx) {
   }
   const rede = await linha(tx, sql`insert into contas (nome) values ('Conta da rede 617') returning id`)
   const dona = await linha(tx, sql`insert into contas (nome) values ('Conta dona 617') returning id`)
-  const casa = await grupoComLoja(rede.id, 'Casa 617', '00000000000617')
+  const casa = await grupoComLoja(rede.id, 'Casa 617', cnpjDeTeste())
   const irmao = await grupoComLoja(rede.id, 'Irmao 617', '00000000000717')
   const liberado = await grupoComLoja(dona.id, 'Liberado 617', '00000000000817')
   const geral = await linha(tx, sql`insert into usuarios (id, nome, email, papel) values (gen_random_uuid(), 'Geral', 'geral-617@teste.invalid', 'admin_geral') returning id`)

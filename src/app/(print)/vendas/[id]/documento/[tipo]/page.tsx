@@ -39,7 +39,7 @@ export default async function DocumentoImpressoPage({
 
   if (!(await podeLerNaLoja(usuario, venda.lojaId))) notFound()
 
-  // Empresa que assina: a marcada na loja (mesma Conta) ou a da própria loja.
+  // Empresa que assina: a marcada na loja (mesma Conta) ou a do CNPJ da loja.
   const empresa = await empresaDaVenda(id)
   if (!empresa) notFound()
 

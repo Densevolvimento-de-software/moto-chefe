@@ -1,120 +1,38 @@
 import { AdminGuard, exigirAcessoPagina } from '../components/admin-guard'
-import { db } from '@/lib/db'
-import { notagatewayConfig, regrasFiscaisSaida, certificadosDigitais, motos, motosFiscal, lojas } from '@/lib/db/schema'
-import { eq, sql, and, isNull } from 'drizzle-orm'
-import { NotasFiscaisClient } from './components/notas-fiscais-client'
+import { ListaCnpjs } from './components/lista-cnpjs'
 import { getUsuarioLogado } from '@/lib/auth'
-import { listarGruposVisiveis } from '@/lib/grupo'
-import { credencialParaTela } from '@/lib/notagateway/credencial-tela'
+import { linhasPorCnpj, type GrupoDaTela } from '@/lib/notagateway/notas-fiscais-tela'
 import { podeGravarCredencialNg } from '@/lib/notagateway/credencial'
 import { clienteSupabaseAdmin } from '@/lib/supabase/admin'
-import { caminhoLogoDanfe, gruposParaLogo } from '@/lib/logo-danfe'
-import { LogoDanfeCard, type LinhaLogo } from './components/logo-danfe-card'
-import { motoNaoArquivada } from '@/lib/queries/showroom'
+import { linksDasLogos } from '@/lib/logo-danfe'
 
-/** Miniatura da logo atual: link assinado de 10 min, só para os grupos que o usuário já pode ver. */
-async function linhasDaLogo(usuario: Awaited<ReturnType<typeof getUsuarioLogado>>): Promise<LinhaLogo[]> {
-  const grupos = await gruposParaLogo(usuario)
-  const comLogo = grupos.filter(g => g.logoEnviadaEm).map(g => caminhoLogoDanfe(g.id))
-  const urls = new Map<string, string>()
-  if (comLogo.length) {
-    const admin = clienteSupabaseAdmin()
-    const { data } = await admin.storage.from('logos-danfe').createSignedUrls(comLogo, 600)
-    for (const d of data ?? []) if (d.path && d.signedUrl) urls.set(d.path, d.signedUrl)
-  }
-  return grupos.map(g => ({
-    ...g,
-    logoEnviadaEm: g.logoEnviadaEm?.toISOString() ?? null,
-    logoUrl: urls.get(caminhoLogoDanfe(g.id)) ?? null,
-  }))
+/**
+ * Link assinado de 1 hora da miniatura da logo de cada CNPJ: a cópia dele ou, só com vínculo inequívoco, a por grupo. O link nasce quando a
+ * página é desenhada e a imagem só é pedida quando o painel abre: com a página aberta além da validade, a miniatura aparece quebrada até recarregar.
+ */
+async function linksDaLogo(grupos: GrupoDaTela[]) {
+  const links = await linksDasLogos(grupos.flatMap(g => g.cnpjs), async caminhos => {
+    const { data, error } = await clienteSupabaseAdmin().storage.from('logos-danfe').createSignedUrls(caminhos, 3600)
+    // Só o nome do erro: o caminho leva o id do CNPJ. A tela segue como está: sem miniatura.
+    if (error) console.error('[notas-fiscais] links das logos falharam:', error.name)
+    return data ?? []
+  })
+  return Object.fromEntries(links)
 }
 
 /**
- * Configuração fiscal por grupo, para a emissão de NF-e própria.
+ * Configuração fiscal para a emissão de NF-e própria.
  *
- * Por grupo e não global porque cada um é um CNPJ com contabilidade separada —
- * e porque o MOVA vai ser vendido para outros lojistas, cada um com a sua
- * credencial, o seu certificado e a regra que o contador dele definir.
+ * Uma linha por CNPJ (#628): cada CNPJ tem contabilidade separada, e o MOVA vai ser vendido para outros
+ * lojistas, cada um com a sua credencial, o seu certificado e a regra que o contador dele definir. O que cada
+ * CNPJ grava fica no painel dele.
  */
 export default async function NotasFiscaisPage() {
   await exigirAcessoPagina('/admin/notas-fiscais')
   const usuario = await getUsuarioLogado()
-  const [todosGrupos, configs, regras, certificados, prontidao, logos] = await Promise.all([
-    // Só os grupos que o usuário vê: o sócio não enxerga nem mexe na configuração fiscal de outro CNPJ.
-    listarGruposVisiveis(usuario),
-    db.select().from(notagatewayConfig),
-    db.select().from(regrasFiscaisSaida),
-    db
-      .select({
-        grupoId: certificadosDigitais.grupoId,
-        titular: certificadosDigitais.titular,
-        cnpj: certificadosDigitais.cnpj,
-        validoAte: certificadosDigitais.validoAte,
-        uf: certificadosDigitais.uf,
-      })
-      .from(certificadosDigitais),
-    // Quantas motos em estoque já têm ficha fiscal — é o que diz se o grupo
-    // consegue emitir hoje ou vai esbarrar em conferência manual.
-    db
-      .select({
-        grupoId: lojas.grupoId,
-        emEstoque: sql<number>`count(*)::int`,
-        comFicha: sql<number>`count(${motosFiscal.motoId})::int`,
-      })
-      .from(motos)
-      .innerJoin(lojas, eq(lojas.id, motos.lojaId))
-      .leftJoin(motosFiscal, eq(motosFiscal.motoId, motos.id))
-      .where(and(eq(motos.disponibilidade, 'disponivel'), motoNaoArquivada()))
-      .groupBy(lojas.grupoId),
-    linhasDaLogo(usuario),
-  ])
-
-  const porGrupo = new Map(configs.map(c => [c.grupoId, c]))
-  const regraPorGrupo = new Map(regras.map(r => [r.grupoId, r]))
-  const certPorGrupo = new Map(certificados.map(c => [c.grupoId, c]))
-  const prontoPorGrupo = new Map(prontidao.map(p => [p.grupoId, p]))
-
-  const linhas = todosGrupos.map(g => {
-    const cfg = porGrupo.get(g.id)
-    const regra = regraPorGrupo.get(g.id)
-    const cert = certPorGrupo.get(g.id)
-    const pr = prontoPorGrupo.get(g.id)
-    return {
-      grupoId: g.id,
-      grupoNome: g.nome,
-      credencial: cfg ? credencialParaTela(cfg) : null,
-      regra: regra
-        ? {
-            naturezaOperacao: regra.naturezaOperacao,
-            cfopInterno: regra.cfopInterno,
-            cstIcmsInterno: regra.cstIcmsInterno,
-            cfopInterestadual: regra.cfopInterestadual,
-            cstIcmsInterestadual: regra.cstIcmsInterestadual,
-            aliquotaIcmsInterestadual: regra.aliquotaIcmsInterestadual ?? '',
-            cstPis: regra.cstPis,
-            aliquotaPis: regra.aliquotaPis ?? '',
-            cstCofins: regra.cstCofins,
-            aliquotaCofins: regra.aliquotaCofins ?? '',
-            cstIpi: regra.cstIpi ?? '',
-            cstIbsCbs: regra.cstIbsCbs ?? '',
-            classTribIbsCbs: regra.classTribIbsCbs ?? '',
-            crt: regra.crt,
-            origemFixa: regra.origemFixa ?? '',
-            ibptFederal: regra.ibptFederal ?? '',
-            ibptEstadual: regra.ibptEstadual ?? '',
-          }
-        : null,
-      certificado: cert
-        ? {
-            titular: cert.titular,
-            cnpj: cert.cnpj,
-            uf: cert.uf,
-            validoAte: cert.validoAte.toISOString(),
-          }
-        : null,
-      estoque: { total: pr?.emEstoque ?? 0, comFicha: pr?.comFicha ?? 0 },
-    }
-  })
+  // Só os grupos que o usuário vê: o sócio não enxerga nem mexe na configuração fiscal de outro CNPJ.
+  const grupos = await linhasPorCnpj(usuario)
+  const links = await linksDaLogo(grupos)
 
   return (
     <AdminGuard href="/admin/notas-fiscais">
@@ -122,12 +40,10 @@ export default async function NotasFiscaisPage() {
         <div>
           <h1 className="text-2xl font-bold">Notas Fiscais</h1>
           <p className="text-muted-foreground text-sm">
-            Credencial, certificado e regra de tributação de saída — um conjunto por grupo, porque
-            cada grupo é um CNPJ com contabilidade própria.
+            Uma linha por CNPJ. Configurar abre o certificado, a credencial, a tributação e o logo daquele CNPJ.
           </p>
         </div>
-        <NotasFiscaisClient grupos={linhas} podeEditarCredencial={podeGravarCredencialNg(usuario.papel)} />
-        <LogoDanfeCard grupos={logos} />
+        <ListaCnpjs grupos={grupos} links={links} mostrarRede={usuario.papel === 'admin_geral'} podeEditarCredencial={podeGravarCredencialNg(usuario.papel)} />
       </div>
     </AdminGuard>
   )

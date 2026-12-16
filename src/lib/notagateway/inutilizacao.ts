@@ -2,6 +2,7 @@
 import { ehDenegada, ehDuplicidade, ehRecusada, MINUTOS_PARA_DESCARTAR, numeroLivre } from './status'
 import { semZerosAEsquerda } from '@/lib/texto'
 import { ambienteDaNg, divergenciaDeAmbiente } from './ambiente'
+import { SEM_CNPJ_GRAVADO } from './emissor-da-nota'
 
 /** Irreversível na produção: sócios, admin_geral e admin_rede (decisões do Luis, #504 e #597). Tela e servidor leem daqui. */
 const PAPEIS_QUE_PEDEM = ['admin_geral', 'admin_socio', 'admin_rede'] as const
@@ -94,6 +95,8 @@ export type NotaParaInutilizar = {
   numero: string | null
   serie: string | null
   vendaId: string | null
+  /** Nula em nota gravada antes do CNPJ (#628) ou sem CNPJ: sem escopo, não há o que consultar. */
+  cnpjGrupoId: string | null
 }
 
 export type Elegibilidade = { ok: true; serie: string; numero: number } | { ok: false; erro: string }
@@ -102,9 +105,11 @@ export type Elegibilidade = { ok: true; serie: string; numero: number } | { ok: 
  * Só a recusada pela SEFAZ gasta número sem nota: a Descartada nunca chegou à NG
  * (o número vem da resposta dela). A denegada também chega como "Negada" e já
  * usou o número, como a 539. Recusada de venda ativa ainda vai ser reenviada com
- * o mesmo número, salvo se a venda já tem outra nota viva com número diferente.
+ * o mesmo número, salvo se a venda já tem outra nota viva noutro CNPJ (o número vale
+ * por CNPJ emitente e série: MOC 7.0, Anexo I, regras 2B08-10 e 3B08-100;
+ * ver `docs/fiscal/ng-inutilizar-numeracao.md`) ou com número diferente.
  */
-export function elegivelParaInutilizar(nota: NotaParaInutilizar, outraNotaVivaDaVenda: { numero: string | null } | null): Elegibilidade {
+export function elegivelParaInutilizar(nota: NotaParaInutilizar, outraNotaVivaDaVenda: { numero: string | null; cnpjGrupoId: string | null } | null): Elegibilidade {
   if (!ehRecusada(nota.status)) return { ok: false, erro: 'Só se inutiliza o número de nota rejeitada pela SEFAZ.' }
   const numero = Number(nota.numero)
   if (!nota.serie?.trim() || !Number.isInteger(numero) || numero < 1) {
@@ -112,7 +117,10 @@ export function elegivelParaInutilizar(nota: NotaParaInutilizar, outraNotaVivaDa
   }
   if (ehDenegada(nota) || ehDuplicidade(nota)) return { ok: false, erro: 'O número desta nota já foi usado na SEFAZ e não pode ser inutilizado.' }
   // "0974" e "974" são o mesmo número; a série vai sem zeros à esquerda, como a SEFAZ compara.
-  const substituida = !!outraNotaVivaDaVenda && semZerosAEsquerda(outraNotaVivaDaVenda.numero) !== semZerosAEsquerda(nota.numero)
+  const outra = outraNotaVivaDaVenda
+  const substituida = outra !== null && (
+    (outra.cnpjGrupoId !== null && nota.cnpjGrupoId !== null && outra.cnpjGrupoId !== nota.cnpjGrupoId)
+    || semZerosAEsquerda(outra.numero) !== semZerosAEsquerda(nota.numero))
   if (nota.vendaId && !substituida) return { ok: false, erro: 'A venda desta nota continua ativa: corrija e reenvie a nota em vez de inutilizar o número.' }
   return { ok: true, serie: semZerosAEsquerda(nota.serie), numero }
 }
@@ -145,23 +153,23 @@ export function conflitosDaFaixa(
 
 /**
  * Tudo o que a decisão precisa, carregado uma vez (inutilizar.ts) para o pedido e para a
- * lista: a regra mora aqui, e o SQL só traz candidatos do mesmo grupo e ambiente.
+ * lista: a regra mora aqui, e o SQL só traz candidatos do mesmo CNPJ e ambiente (a outra NF viva da venda sai da Conta).
  */
 export type ContextoInutilizacao = {
   nota: NotaParaInutilizar & { id: string; ambiente: string }
-  /** Outra nota viva da mesma venda (reenvio que saiu com número novo). */
-  outraNotaVivaDaVenda: { numero: string | null } | null
+  /** Outra nota viva da mesma venda, na Conta (reenvio com número novo, ou nota de outro CNPJ da venda). */
+  outraNotaVivaDaVenda: { numero: string | null; cnpjGrupoId: string | null } | null
   /** Notas com o mesmo número, em qualquer série; a própria pode vir junto. */
   outrasNotas: NotaDoNumero[]
   /** Pedidos de inutilização do mesmo número, de qualquer nota e série. */
   pedidos: PedidoDoNumero[]
-  /** Ambiente da credencial da NG do grupo (notagateway_config, sem decifrar); null = sem credencial. */
-  ambienteDoGrupo: string | null
+  /** Ambiente da credencial da NG do CNPJ da nota (notagateway_config, sem decifrar); null = sem credencial. */
+  ambienteDoCnpj: string | null
 }
 
 /** Contexto de nota que não vai ao loader: a elegibilidade (status) decide antes de olhar o resto. */
 export function contextoVazio(nota: ContextoInutilizacao['nota']): ContextoInutilizacao {
-  return { nota, outraNotaVivaDaVenda: null, outrasNotas: [], pedidos: [], ambienteDoGrupo: null }
+  return { nota, outraNotaVivaDaVenda: null, outrasNotas: [], pedidos: [], ambienteDoCnpj: null }
 }
 
 export const ERRO_JA_PEDIDA = 'Este número já tem um pedido de inutilização.'
@@ -175,7 +183,7 @@ export const ACAO_INUTILIZAR = 'inutilizar o número'
  */
 export type DecisaoInutilizacao =
   | { tipo: 'pode'; serie: string; numero: number; ultimaNegada: string | null }
-  | { tipo: 'pendente' | 'autorizada' | 'numero_usado' | 'nenhuma' | 'sem_configuracao' | 'ambiente_divergente'; erro: string }
+  | { tipo: 'pendente' | 'autorizada' | 'numero_usado' | 'nenhuma' | 'sem_cnpj' | 'sem_configuracao' | 'ambiente_divergente'; erro: string }
 
 type SerieENumero = { serie: string | null; numero: string | number | null }
 
@@ -189,24 +197,25 @@ const maisRecentePrimeiro = (a: PedidoDoNumero, b: PedidoDoNumero) => new Date(b
 /**
  * O que a linha mostra e o que o servidor aceita, pela mesma regra (#597): a nota tem de
  * ser elegível; um pedido não negado do número, desta ou de outra nota, esconde o botão
- * (C5); o grupo tem de estar no ambiente da nota (a credencial vai ao ambiente dela);
+ * (C5); o CNPJ da nota tem de estar no ambiente dela (a credencial vai ao ambiente dela);
  * outra nota que ocupa o número (numeroLivre) também esconde (C4); a última negada aparece
  * com o motivo e deixa pedir de novo.
  */
 export function decidirInutilizacao(ctx: ContextoInutilizacao): DecisaoInutilizacao {
   const elegivel = elegivelParaInutilizar(ctx.nota, ctx.outraNotaVivaDaVenda)
   if (!elegivel.ok) return { tipo: 'nenhuma', erro: elegivel.erro }
+  if (!ctx.nota.cnpjGrupoId) return { tipo: 'sem_cnpj', erro: SEM_CNPJ_GRAVADO }
   // Pedido em faixa cobre o número se ele cai entre o inicial e o final (o individual tem os dois iguais).
   const pedidos = ctx.pedidos.filter(p => semZerosAEsquerda(p.serie) === semZerosAEsquerda(elegivel.serie)
     && elegivel.numero >= p.numeroInicial && elegivel.numero <= p.numeroFinal)
   const vivo = pedidos.find(p => p.situacao !== 'negada')
   if (vivo?.situacao === 'autorizada') return { tipo: 'autorizada', erro: 'Este número já foi inutilizado.' }
   if (vivo) return { tipo: 'pendente', erro: ERRO_JA_PEDIDA }
-  if (ctx.ambienteDoGrupo === null) return { tipo: 'sem_configuracao', erro: ERRO_SEM_CONFIGURACAO }
-  const divergencia = divergenciaDeAmbiente(ctx.nota.ambiente, ambienteDaNg(ctx.ambienteDoGrupo), ACAO_INUTILIZAR)
+  if (ctx.ambienteDoCnpj === null) return { tipo: 'sem_configuracao', erro: ERRO_SEM_CONFIGURACAO }
+  const divergencia = divergenciaDeAmbiente(ctx.nota.ambiente, ambienteDaNg(ctx.ambienteDoCnpj), ACAO_INUTILIZAR)
   if (divergencia) return { tipo: 'ambiente_divergente', erro: divergencia }
   const ocupado = ctx.outrasNotas.some(o => o.id !== ctx.nota.id && mesmaSerieENumero(o, elegivel) && !numeroLivre(o))
-  if (ocupado) return { tipo: 'numero_usado', erro: `O número ${elegivel.numero} está em outra nota deste grupo (autorizada, cancelada, denegada ou em andamento). Não há o que inutilizar.` }
+  if (ocupado) return { tipo: 'numero_usado', erro: `O número ${elegivel.numero} está em outra nota deste CNPJ (autorizada, cancelada, denegada ou em andamento). Não há o que inutilizar.` }
   const ultima = [...pedidos].sort(maisRecentePrimeiro)[0]
   return { tipo: 'pode', serie: elegivel.serie, numero: elegivel.numero, ultimaNegada: ultima ? ultima.motivoStatus?.trim() || 'sem motivo informado' : null }
 }
@@ -236,7 +245,7 @@ export function orcamentoEsgotado(decorridoMs: number): boolean {
   return decorridoMs >= ORCAMENTO_DA_ROTINA_MS
 }
 
-/** `ok: false` = grupo sem credencial no ambiente da linha (a consulta nem vai à NG). */
+/** `ok: false` = CNPJ sem credencial no ambiente da linha, ou linha sem CNPJ gravado (a consulta nem vai à NG). */
 export function desfechoDaConsulta(r: { ok: true; situacao: SituacaoInutilizacao } | { ok: false }): DesfechoDaRotina {
   if (!r.ok) return 'falha'
   return r.situacao === 'pendente' ? 'pendente' : 'resolvida'

@@ -3,17 +3,20 @@
 import type { ResumoDoAlvo, ResumosDoAlvoCartao } from '@/lib/rotulos-alvo'
 import type { AlvoTipo } from '@/lib/conciliacao-alvo'
 import type { conciliacoesCartao } from '@/lib/db/schema'
+import type { CnpjDaTela } from '@/lib/cnpj-na-tela'
 import { linhaEstornada, rotuloCurtoDaLinha } from '@/lib/conciliacao-cartao'
 import { nomeOperadora } from '@/lib/operadoras'
 
 export type AlvoDaLinha = ResumoDoAlvo & { tipo: AlvoTipo }
+/** `cnpj`: só em grupo de 2 CNPJs (#633); com 1, null, e nenhuma tela mostra CNPJ. */
 export type LinhaNaTela = {
   id: string; data: string; operadora: string; tipo: string; rotulo: string; credito: boolean; bandeira: string; portador: string
   valor: number; liquido: number | null; nsu: string | null; estornada: boolean; alvo: AlvoDaLinha | null
+  cnpj: Pick<CnpjDaTela, 'cnpj' | 'lojas'> | null
 }
 export type LinhaDoBanco = Pick<typeof conciliacoesCartao.$inferSelect,
   'id' | 'operadora' | 'dataTransacao' | 'tipo' | 'parcelas' | 'valorBruto' | 'valorLiquido' | 'nsu' | 'status' | 'vendaId'
-  | 'pecaVendaId' | 'osId' | 'rawData'>
+  | 'pecaVendaId' | 'osId' | 'rawData' | 'cnpjGrupoId'>
 
 // Id sem resumo (alvo de outro grupo: o resumo só lê o grupo da linha) fica sem alvo.
 function alvoDaLinha(t: LinhaDoBanco, alvos: ResumosDoAlvoCartao): AlvoDaLinha | null {
@@ -25,8 +28,9 @@ function alvoDaLinha(t: LinhaDoBanco, alvos: ResumosDoAlvoCartao): AlvoDaLinha |
   return achado?.resumo ? { ...achado.resumo, tipo: achado.tipo } : null
 }
 
-export function linhaNaTela(t: LinhaDoBanco, alvos: ResumosDoAlvoCartao): LinhaNaTela {
+export function linhaNaTela(t: LinhaDoBanco, alvos: ResumosDoAlvoCartao, cnpjs: readonly CnpjDaTela[] | null): LinhaNaTela {
   const raw = (t.rawData ?? {}) as Record<string, string | undefined>
+  const cnpj = cnpjs?.find(c => c.id === t.cnpjGrupoId)
   return {
     id: t.id,
     data: t.dataTransacao,
@@ -41,5 +45,6 @@ export function linhaNaTela(t: LinhaDoBanco, alvos: ResumosDoAlvoCartao): LinhaN
     nsu: t.nsu,
     estornada: linhaEstornada(t.status),
     alvo: alvoDaLinha(t, alvos),
+    cnpj: cnpj ? { cnpj: cnpj.cnpj, lojas: cnpj.lojas } : null,
   }
 }

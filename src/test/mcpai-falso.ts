@@ -1,0 +1,95 @@
+// mcp.ai falso só na fronteira de fora (fetch): responde em SSE como o mcp.ai real e simula cada etapa
+// (initialize, openfinance_list_accounts por tipo, saldo, force_sync). Não guarda a URL em nada que vá para o
+// console nem para a mensagem de um teste: quem chama só passa a URL, o helper não a lê.
+
+export type RespostaLista =
+  | 'ok' | 'sem-conteudo' | 'json-invalido' | 'sem-sse'
+  | { recusa: string } | { http: number } | { texto: string }
+
+export type CenarioMcpai = {
+  contas?: { BANK?: unknown[]; CREDIT?: unknown[] }
+  saldos?: { account_id: string; balance?: unknown; realtime?: boolean; updatedAt?: string }[]
+  initialize?: 'ok' | 'sem-sessao' | { recusa: string } | { http: number }
+  lista?: { BANK?: RespostaLista; CREDIT?: RespostaLista }
+  /** Não responde até o AbortSignal do chamador disparar (o tempo limite dele). */
+  demora?: 'initialize' | 'lista' | 'saldo'
+  /** Faturas e lançamentos dos cartões (openfinance_list_credit_card_bills e list_transactions). */
+  cartoes?: { faturas?: unknown[]; lancamentos?: unknown[] }
+}
+
+export type ChamadaMcpai = { metodo: string; ferramenta?: string; tipo?: string }
+
+const sse = (corpo: unknown, sessao?: string) => new Response(
+  `event: message\ndata: ${JSON.stringify(corpo)}\n\n`,
+  { headers: sessao ? { 'mcp-session-id': sessao } : {} },
+)
+
+const semSse = (texto: string, status = 200) => new Response(texto, { status })
+
+const resultado = (id: number, payload: unknown) => sse({ jsonrpc: '2.0', id, result: { content: [{ text: JSON.stringify(payload) }] } })
+
+// Como o mcp.ai lento: só responde quando o sinal de cancelamento (o tempo limite de quem chama) dispara.
+function naoResponde(req?: RequestInit): Promise<Response> {
+  return new Promise<Response>((_, rejeitar) => {
+    if (!req?.signal) return rejeitar(new Error('demora sem tempo limite no teste'))
+    req.signal.addEventListener('abort', () => rejeitar(req.signal?.reason), { once: true })
+  })
+}
+
+export function instalarMcpaiFalso(cenario: CenarioMcpai = {}): { chamadas: ChamadaMcpai[]; restaurar(): void } {
+  const original = globalThis.fetch
+  const chamadas: ChamadaMcpai[] = []
+
+  globalThis.fetch = (async (_alvo: string | URL | Request, req?: RequestInit) => {
+    const corpo = JSON.parse(String(req?.body ?? '{}')) as {
+      id: number
+      method: string
+      params?: { name?: string; arguments?: { type?: 'BANK' | 'CREDIT'; account_ids?: string[] } }
+    }
+    const ferramenta = corpo.params?.name
+    chamadas.push({ metodo: corpo.method, ferramenta, tipo: corpo.params?.arguments?.type })
+
+    if (corpo.method === 'initialize') {
+      if (cenario.demora === 'initialize') return naoResponde(req)
+      const init = cenario.initialize ?? 'ok'
+      if (init === 'ok') return sse({ jsonrpc: '2.0', id: corpo.id, result: {} }, 's1')
+      if (init === 'sem-sessao') return sse({ jsonrpc: '2.0', id: corpo.id, result: {} })
+      if ('recusa' in init) return sse({ jsonrpc: '2.0', id: corpo.id, error: { message: init.recusa } })
+      return semSse('erro do servidor', init.http)
+    }
+
+    if (ferramenta === 'openfinance_list_accounts') {
+      if (cenario.demora === 'lista') return naoResponde(req)
+      const tipo = corpo.params?.arguments?.type ?? 'BANK'
+      const resposta: RespostaLista = cenario.lista?.[tipo] ?? 'ok'
+      const contas = cenario.contas?.[tipo] ?? []
+      if (resposta === 'ok') return resultado(corpo.id, { results: contas })
+      if (resposta === 'sem-conteudo') return sse({ jsonrpc: '2.0', id: corpo.id, result: {} })
+      if (resposta === 'json-invalido') {
+        return sse({ jsonrpc: '2.0', id: corpo.id, result: { content: [{ text: 'resposta fora do formato' }] } })
+      }
+      if (resposta === 'sem-sse') return semSse('sem linha de dados')
+      if ('recusa' in resposta) return sse({ jsonrpc: '2.0', id: corpo.id, error: { message: resposta.recusa } })
+      if ('texto' in resposta) return sse({ jsonrpc: '2.0', id: corpo.id, result: { content: [{ text: resposta.texto }] } })
+      return semSse('erro do servidor', resposta.http)
+    }
+
+    if (ferramenta === 'openfinance_get_account_balance') {
+      if (cenario.demora === 'saldo') return naoResponde(req)
+      const ids = corpo.params?.arguments?.account_ids ?? []
+      return resultado(corpo.id, { results: (cenario.saldos ?? []).filter(s => ids.includes(s.account_id)) })
+    }
+
+    if (ferramenta === 'openfinance_list_credit_card_bills') return resultado(corpo.id, { results: cenario.cartoes?.faturas ?? [] })
+    if (ferramenta === 'openfinance_list_transactions') {
+      const lancamentos = cenario.cartoes?.lancamentos ?? []
+      return resultado(corpo.id, { total: lancamentos.length, totalPages: 1, results: lancamentos })
+    }
+
+    if (ferramenta === 'openfinance_force_sync') return sse({ jsonrpc: '2.0', id: corpo.id, result: {} })
+
+    throw new Error(`chamada inesperada ao mcp.ai falso: ${ferramenta ?? corpo.method}`)
+  }) as typeof fetch
+
+  return { chamadas, restaurar: () => { globalThis.fetch = original } }
+}

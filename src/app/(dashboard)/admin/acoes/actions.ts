@@ -6,22 +6,30 @@ import { getUsuarioLogado } from '@/lib/auth'
 import { mudarStatusMoto } from '@/lib/mudar-status-moto'
 import { revalidatePath } from 'next/cache'
 import { conferirVinculosDaConta } from '@/lib/vinculos-da-conta'
+import { exigirMotoPodeIrAoDestino } from '@/lib/moto-do-usuario'
+import { acao, RecusaUsuario } from '@/lib/resultado-action'
 
 async function assertAdmin() {
   const u = await getUsuarioLogado()
-  if (u.papel !== 'admin_geral') throw new Error('Acesso restrito ao Admin Geral')
+  if (u.papel !== 'admin_geral') throw new RecusaUsuario('Acesso restrito ao Admin Geral')
   return u
 }
 
-export async function reatribuirLojaMotaAction(motoId: string, novaLojaId: string, observacao: string) {
+// Recusa volta como valor ({ ok: false, erro }): em produção o React troca a mensagem do throw (#404).
+export async function reatribuirLojaMotaAction(...a: Parameters<typeof reatribuirLojaMota>) {
+  return acao(() => reatribuirLojaMota(...a))
+}
+
+async function reatribuirLojaMota(motoId: string, novaLojaId: string, observacao: string) {
   const admin = await assertAdmin()
 
   const [moto] = await db.select().from(motos).where(eq(motos.id, motoId)).limit(1)
-  if (!moto) throw new Error('Moto não encontrada')
-  if (moto.status !== 'faturada') throw new Error('Reatribuição de loja só permitida para motos com status "faturada"')
-  if (!observacao) throw new Error('Observação obrigatória para reatribuição de loja')
+  if (!moto) throw new RecusaUsuario('Moto não encontrada')
+  if (moto.status !== 'faturada') throw new RecusaUsuario('Reatribuição de loja só permitida para motos com status "faturada"')
+  if (!observacao) throw new RecusaUsuario('Observação obrigatória para reatribuição de loja')
   // Reatribuir é trocar de loja dentro da mesma Conta; levar a moto para outra Conta, não.
   await conferirVinculosDaConta(moto.lojaId, { novaLojaId }, admin.grupoLiberado)
+  await exigirMotoPodeIrAoDestino(db, motoId, novaLojaId)
 
   await db.transaction(async tx => {
     const [updated] = await tx.update(motos).set({ lojaId: novaLojaId })

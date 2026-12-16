@@ -4,7 +4,7 @@
  * cancelar dentro das 24 h e consultar até Cancelada. Status esperado de cada passo
  * é asserção na coleção scripts/postman/nf-regressao-homologacao.postman_collection.json.
  * O payload sai do MESMO código do MOVA (montarNfeVendaMoto) com a regra de
- * regras_fiscais_saida do grupo; comprador e moto são sintéticos. Payload, token e
+ * regras_fiscais_saida do CNPJ da configuração; comprador e moto são sintéticos. Payload, token e
  * empresaId vão à coleção por um environment temporário (0600).
  *
  * Uso (só staging; credencial do "Grupo Teste Sul", que precisa estar em Homologacao):
@@ -100,7 +100,7 @@ async function main() {
     '--bail',
   ]
 
-  log(`Grupo: ${GRUPO} | ambiente: ${ambiente} | empresaId: ${mascarar(empresaId)} | token: decifrado (${token.length} caracteres)`)
+  log(`Grupo: ${GRUPO} | ambiente: ${ambiente} | empresaId: ${mascarar(empresaId)} | token: da variável (${token.length} caracteres)`)
   const exibido = ['postman', ...args('<tmp>/ng.postman_environment.json (token=****, empresaId=' + mascarar(empresaId) + ', payload*)')]
   log(`Comando: ${exibido.join(' ')}`)
 

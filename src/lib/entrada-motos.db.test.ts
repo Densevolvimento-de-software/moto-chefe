@@ -4,7 +4,7 @@
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
-import { nomeDeTeste, semearContaBase, semearGrupo, semearLoja, semearUsuario } from '@/test/semear-conta'
+import { cnpjDeTeste, cnpjDoId, cnpjEntradaGravado, cnpjIdDoGrupo, nomeDeTeste, semearContaBase, semearGrupo, semearLoja, semearSegundoCnpj, semearUsuario } from '@/test/semear-conta'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -57,12 +57,13 @@ const ficha = { codigo: 'GIGA', descricao: 'GIGA MOTO CHEFE', ncm: '87116000', c
 const emitente = { cnpj: '11222333000181', nome: 'Fornecedor EM', nfNumero: '9901', nfChave: '35261011222333000181550010000099011000000010' }
 
 async function cenarioLote(tx: Tx) {
-  const a = await semearContaBase(tx, { prefixo: 'EMLOTE', nome: 'A', cnpj: '33333333000191' })
-  const b = await semearContaBase(tx, { prefixo: 'EMLOTE', nome: 'B', cnpj: '44444444000191' })
+  const cnpjA = cnpjDeTeste()
+  const a = await semearContaBase(tx, { prefixo: 'EMLOTE', nome: 'A', cnpj: cnpjA })
+  const b = await semearContaBase(tx, { prefixo: 'EMLOTE', nome: 'B', cnpj: cnpjDeTeste() })
   const usuarioId = await semearUsuario(tx, a, { papel: 'admin_socio' })
   const r = (await tx.execute(sql`insert into modelos (marca, modelo, categoria, potencia_w, motor, velocidade_max) values ('M', 'EMLOTE GIGA', 'autopropelido', '1000', 'hub', '32') returning id`)) as unknown as { rows: { id: string }[] }
   const moto = (chassi: string) => ({ chassi, cor: 'CINZA', motor: '', modeloId: r.rows[0].id, precoCompra: '6400', notaFiscal: '9901' })
-  return { a, b, usuarioId, moto }
+  return { a, b, cnpjA, usuarioId, moto }
 }
 
 const motosDoLote = async (tx: Tx, chassis: string[]) => ((await tx.execute(sql`
@@ -213,7 +214,7 @@ async function cenarioPersona(tx: Tx) {
   await arquivar(tx, 'EMLOTE00000000I2', c.usuarioId)
   await gravar(c.a.lojaId, 'EMLOTE00000000L1')
   const neutra = (chassi: string) => `${chassi}: não deu para registrar este chassi. Confira o número.`
-  return { c, rede, chassis: ['EMLOTE00000000I1', 'EMLOTE00000000I2', 'EMLOTE00000000L1'],
+  return { c, rede, irmao, chassis: ['EMLOTE00000000I1', 'EMLOTE00000000I2', 'EMLOTE00000000L1'],
     esperado: [neutra('EMLOTE00000000I1'), neutra('EMLOTE00000000I2'), 'EMLOTE00000000L1: chassi já existe no sistema'] }
 }
 
@@ -252,5 +253,63 @@ test('lote do onboarding: loja inativa ou inexistente não recebe moto', async (
       await assert.rejects(entrada.gravarLoteDeEntrada(tx, { lojaId, usuarioId: c.usuarioId, motos: [c.moto('EMLOTE0000000004')], fiscais: [] }), /Loja não encontrada/)
     }
     assert.deepEqual(await motosDoLote(tx, ['EMLOTE0000000004']), [])
+  })
+})
+
+test('admin_rede na persona (#517, #630): comprador do CNPJ do grupo irmão não liberado recebe a frase de CNPJ não encontrado', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const p = await cenarioPersona(tx)
+    const doIrmao = await cnpjIdDoGrupo(tx, p.irmao.grupoId)
+    const r = await entrada.conferirComContexto(tx, await entrada.contextoDaEntrada(tx, p.c.a.lojaId), [p.c.moto('EMLOTE00000000C1')], p.rede, doIrmao)
+    assert.deepEqual(r.erros, ['CNPJ não encontrado neste grupo.'])
+    assert.deepEqual(await motosDoLote(tx, ['EMLOTE00000000C1']), [])
+  })
+})
+
+test('lote do onboarding com 2 CNPJs: moto com o destinatário do 2º CNPJ grava esse CNPJ como de entrada (#630)', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const c = await cenarioLote(tx)
+    const segundo = await semearSegundoCnpj(tx, c.a.grupoId)
+    const cnpj = await cnpjDoId(tx, segundo)
+    const r = await entrada.gravarLoteDeEntrada(tx, {
+      lojaId: c.a.lojaId, usuarioId: c.usuarioId,
+      motos: [{ ...c.moto('EMLOTE00000000D2'), destinatarioCnpj: cnpj }], fiscais: [],
+    })
+    assert.deepEqual(r, { motos: 1, fichas: 0 })
+    assert.equal(await cnpjEntradaGravado(tx, 'EMLOTE00000000D2'), cnpj)
+  })
+})
+
+// XML mínimo de uma moto, emitido para `dest` (o campo que a Entrada lê do destinatário).
+const nfeDeUmaMoto = (nNF: string, dest: string, chassi: string) =>
+  `<nfeProc><NFe><infNFe Id="NFe35261011222333000181550010000${nNF.padStart(5, '0')}1000000001"><ide><nNF>${nNF}</nNF></ide><emit><CNPJ>11222333000181</CNPJ><xNome>Fornecedor Teste</xNome></emit><dest><CNPJ>${dest}</CNPJ></dest>`
+  + `<det nItem="1"><prod><cProd>GIGA</cProd><xProd>GIGA MOTO CHEFE</xProd><NCM>87116000</NCM><CEST>2600100</CEST><CFOP>5405</CFOP><uCom>UN</uCom><qCom>1.0000</qCom><vUnCom>6400.0000000000</vUnCom></prod><imposto><ICMS><ICMS60><orig>4</orig><CST>60</CST></ICMS60></ICMS><PIS><PISAliq><CST>01</CST></PISAliq></PIS><COFINS><COFINSAliq><CST>01</CST></COFINSAliq></COFINS></imposto></det>`
+  + `<infAdic><infCpl>GIGA ${chassi} CINZA</infCpl></infAdic></infNFe></NFe></nfeProc>`
+
+// Do XML ao gravar, pelo plano de planejarEntradaDeXmls, a moto do 2º CNPJ leva esse CNPJ.
+test('onboarding com 2 CNPJs, do XML à gravação: a moto do destinatário do 2º CNPJ grava esse CNPJ como de entrada (#630)', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const c = await cenarioLote(tx)
+    const segundo = await semearSegundoCnpj(tx, c.a.grupoId)
+    const cnpj = await cnpjDoId(tx, segundo)
+    const { planejarEntradaDeXmls } = await import('@/lib/entrada-xml-lote')
+    const modelos = [{ id: c.moto('EMLOTE00000000D3').modeloId, modelo: 'GIGA' }]
+    const plano = planejarEntradaDeXmls([nfeDeUmaMoto('9951', cnpj, 'EMLOTE00000000D3')], [{ chassi: 'EMLOTE00000000D3', precoCompra: '6400' }], modelos)
+    assert.deepEqual(plano.problemas, [])
+    const r = await entrada.gravarLoteDeEntrada(tx, { lojaId: c.a.lojaId, usuarioId: c.usuarioId, motos: plano.motos, fiscais: plano.fiscais })
+    assert.equal(r.motos, 1)
+    assert.equal(await cnpjEntradaGravado(tx, 'EMLOTE00000000D3'), cnpj)
+  })
+})
+
+test('lote do onboarding: moto de XML com destinatário de fora do grupo grava com o único CNPJ do grupo, como antes (guarda, #731)', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const c = await cenarioLote(tx)
+    const r = await entrada.gravarLoteDeEntrada(tx, {
+      lojaId: c.a.lojaId, usuarioId: c.usuarioId,
+      motos: [{ ...c.moto('EMLOTE00000000X1'), destinatarioCnpj: cnpjDeTeste() }], fiscais: [],
+    })
+    assert.deepEqual(r, { motos: 1, fichas: 0 })
+    assert.equal(await cnpjEntradaGravado(tx, 'EMLOTE00000000X1'), c.cnpjA)
   })
 })

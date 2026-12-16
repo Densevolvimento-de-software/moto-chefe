@@ -1,6 +1,6 @@
 'use server'
 import { getUsuarioLogado } from '@/lib/auth'
-import { podeAgirNaLoja } from '@/lib/acesso-registro'
+import { exigirLojaQueLanca, podeAgirNaLoja } from '@/lib/acesso-registro'
 import { db } from '@/lib/db'
 import { pecasCatalogo, pecasEstoqueLoja, vendasPecas, vendasPecasItens, lojas, usuarios, aprovacoesVenda } from '@/lib/db/schema'
 import { eq, and, gte, lte, desc, inArray, sql } from 'drizzle-orm'
@@ -111,6 +111,12 @@ async function criarPeca(input: PecaInput) {
   const lojaDoUsuario = await lojaDoEstoqueDoUsuario(usuario, input.lojaId)
   const porLoja = !!lojaDoUsuario && (await liberadaParaLoja(CHAVE_CATALOGO_PECAS_POR_LOJA, lojaDoUsuario))
   const lojaId = porLoja ? lojaDoUsuario : await lojaPedidaNoForm(usuario, input.lojaId)
+
+  // O CD não recebe peça (D4, #631): recusa quem é preso a ele e a loja onde a peça nasceria, até a padrão do sócio
+  // (com o catálogo por loja ligado, peça sem linha de saldo some das listas).
+  if (!escolheLojaDoEstoque(usuario.papel) && usuario.lojaId) await exigirLojaQueLanca(usuario.lojaId)
+  if (lojaId) await exigirLojaQueLanca(lojaId)
+
   if (input.quantidadeEstoque !== 0 && !lojaId) throw new RecusaUsuario('Escolha a loja do estoque')
 
   const contaId = await contaDoGrupoAtivo(usuario)
@@ -139,6 +145,8 @@ async function atualizarPeca(id: string, input: PecaInput) {
 
   // Sem loja, grava só nome e valor: usuário sem loja vinculada, ou estoque que não mudou no form.
   const lojaId = await lojaPedidaNoForm(usuario, input.lojaId)
+  // O CD não recebe peça (D4, #631): o estoque que o pedido manda para ele é recusado antes de qualquer gravação.
+  if (lojaId) await exigirLojaQueLanca(lojaId)
   const quem = await quemVePecas(usuario)
   const donos = await donosDaPecaParaAlterar(usuario)
   await db.transaction(async tx => {
@@ -233,6 +241,7 @@ async function registrarVendaPeca(input: PedidoVendaPeca) {
   if (!lojaIdsGrupo.includes(input.lojaId)) throw new RecusaUsuario('Sem permissão para esta loja')
   // Como na tela: quem não é admin vende peça só pela própria loja.
   if (!(await podeAgirNaLoja(usuario, input.lojaId))) throw new RecusaUsuario('Sem permissão para esta loja')
+  await exigirLojaQueLanca(input.lojaId)
   const responsavelId = await responsavelDaVendaPeca(usuario, input.lojaId, input.vendedorId)
 
   // Venda para empresa: sem CNPJ o recibo não identifica o tomador, e é justamente

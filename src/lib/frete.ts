@@ -85,6 +85,12 @@ export async function geoDaLoja(cep: string | null) {
   }
 }
 
+/** `geoDaLoja` mais o aviso da tela: `geocodificado` só é falso quando havia CEP e ele não foi localizado (sem CEP, não há o que avisar). */
+export async function geocodificarSeInformado(cep: string | null) {
+  const geo = await geoDaLoja(cep)
+  return { geo, geocodificado: !geo.cep || geo.latitude !== null }
+}
+
 function toRad(graus: number): number {
   return (graus * Math.PI) / 180
 }

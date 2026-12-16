@@ -3,7 +3,7 @@ import { useState, useTransition } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Info, Link2, Link2Off, Loader2, CheckCircle2, Search } from 'lucide-react'
+import { Building2, Info, Link2, Link2Off, Loader2, CheckCircle2, Search } from 'lucide-react'
 import { buscarVendasParaVincular, buscarVendaManual, vincularVendaAction, desvincularVendaAction, forcadaDaLinhaAction } from '../actions'
 import { ConfirmarForcadaDaLinha } from './forcada-da-linha'
 import { dataPuraBr } from '@/lib/data-venda'
@@ -33,6 +33,8 @@ type Props = {
   tipoVinculado?: AlvoTipo
   /** Tipo da linha: a linha pix da maquininha procura e mostra o pagamento PIX da venda (#51). */
   tipoLinha?: string
+  /** CNPJ da linha, só em grupo de 2 CNPJs (#633): o servidor já limita as vendas às lojas dele, e o diálogo diz isso. */
+  cnpj?: string
   tamanho?: Tamanho
 }
 
@@ -135,8 +137,12 @@ export function BotaoDesvincular({ conciliacaoId, rotulo, tamanho, onForcada }: 
 // #307 (protótipo P7, variante C): textos da linha de saldo MP.
 const AVISO_SALDO = 'O saldo do Mercado Pago só liga a venda com PIX. Venda com o mesmo valor não é ligada sozinha.'
 const VAZIO_SALDO = 'Nenhuma venda com PIX para este valor e data. A linha de saldo segue pendente até ter uma venda com PIX.'
+const VAZIO_PIX = 'Nenhuma venda com PIX no valor exato encontrada.'
+const VAZIO_CARTAO = 'Nenhuma venda com cartão no valor exato encontrada.'
+// Só em grupo de 2 CNPJs (#633): a frase diz que a busca foi dentro do CNPJ da linha.
+const VAZIO_CARTAO_DO_CNPJ = 'Nenhuma venda desse CNPJ com cartão no valor exato encontrada.'
 
-export function VincularVendaButton({ conciliacaoId, dataRef, valorRef, vendaVinculada, tipoVinculado, tipoLinha, tamanho }: Props) {
+export function VincularVendaButton({ conciliacaoId, dataRef, valorRef, vendaVinculada, tipoVinculado, tipoLinha, cnpj, tamanho }: Props) {
   const tiposDaLinha = tiposDePagamentoDaLinha(tipoLinha)
   const linhaPix = tipoLinha === LINHA_PIX
   const linhaSaldo = tipoLinha === MP_BALANCE_LINE_TYPE
@@ -170,7 +176,7 @@ export function VincularVendaButton({ conciliacaoId, dataRef, valorRef, vendaVin
     setBuscandoManual(true)
     setBuscouManual(false)
     try {
-      const res = await buscarVendaManual(buscaQuery)
+      const res = await buscarVendaManual(buscaQuery, conciliacaoId)
       setBuscaResultados(res)
       setBuscouManual(true)
     } finally {
@@ -283,6 +289,12 @@ export function VincularVendaButton({ conciliacaoId, dataRef, valorRef, vendaVin
                 </>
               )}
             </p>
+            {cnpj && (
+              <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                <Building2 size={12} className="shrink-0" />
+                Vendas das lojas do CNPJ {cnpj}
+              </p>
+            )}
           </DialogHeader>
 
           {/* ── Sugestões automáticas ── */}
@@ -306,7 +318,7 @@ export function VincularVendaButton({ conciliacaoId, dataRef, valorRef, vendaVin
 
             {!carregando && vendas.length === 0 && (
               <p className="text-sm text-muted-foreground py-2">
-                {linhaSaldo ? VAZIO_SALDO : linhaPix ? 'Nenhuma venda com PIX no valor exato encontrada.' : 'Nenhuma venda com cartão no valor exato encontrada.'}
+                {linhaSaldo ? VAZIO_SALDO : linhaPix ? VAZIO_PIX : cnpj ? VAZIO_CARTAO_DO_CNPJ : VAZIO_CARTAO}
               </p>
             )}
 

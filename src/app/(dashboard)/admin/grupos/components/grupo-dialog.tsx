@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -9,13 +9,17 @@ import { Plus, Pencil, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { criarGrupoAction, editarGrupoAction, rotulosDosIdsAction } from '../actions'
 import { AVISO_OUTRO_CNPJ, ehRecusaDoMp } from '@/lib/mercadopago/frases'
+import { ehRecusaDoCnpj } from '@/lib/grupo-cnpj'
 import { chavePropriaAposSalvar } from '@/lib/pix-contas-liberadas'
 import { FALHA_AO_ROTULAR, NAO_ENCONTRADO } from '@/lib/rotulos-contas-mcp'
+import { CamposDoCnpj, CNPJ_EM_BRANCO, type CnpjNovo } from '../../components/campos-do-cnpj'
+import { CamposDaLoja, LOJA_EM_BRANCO } from '../../components/campos-da-loja'
+import { BotaoDaLista } from './botao-da-lista'
+import { CartaoDoCnpjNovo, CnpjsDoGrupo, cnpjsMudados, digitadosDosSalvos, type CnpjDoGrupoNaTela } from './cnpjs-do-grupo'
 
 type Grupo = {
   id: string
   nome: string
-  cnpj: string
   ativo: boolean
   blingClientId: string | null
   blingClientSecret: string | null
@@ -31,11 +35,10 @@ type Grupo = {
   mpFinal: string | null
   /** O titular da conta é de outro CNPJ (comparado no servidor; o documento não vem para cá). */
   mpOutroCnpj: boolean
-  razaoSocial: string | null
-  enderecoSede: string | null
-  cidadeSede: string | null
-  comarcaForo: string | null
   sigla: string | null
+  /** Os CNPJs do grupo e se a chave de vários CNPJs vale para ele: a lista de grupos os lê no servidor, só para o admin_geral. */
+  cnpjs: CnpjDoGrupoNaTela[]
+  variosCnpjs: boolean
 }
 
 export type ContaOpcao = { id: string; nome: string; grupos: string[] }
@@ -49,6 +52,10 @@ type Props = {
   onOpenChange?: (v: boolean) => void
 }
 
+// A loja nasce com o grupo, e o CEP que o mapa não achou deixa o frete sem cálculo: avisa como o Nova Loja.
+const AVISO_CEP_NAO_LOCALIZADO = 'Grupo criado, mas não foi possível localizar o CEP da loja no mapa. O frete não poderá ser calculado até ajustar o endereço.'
+const TITULO_DO_BLOCO = 'text-xs font-medium uppercase tracking-wide text-muted-foreground'
+
 /** Linhas dos campos de ID em texto para a action: sem espaço nas pontas e sem linha vazia (o servidor valida cada ID). */
 const textoDosIdsPix = (linhas: readonly string[]) => linhas.map(l => l.trim()).filter(Boolean).join(', ')
 
@@ -56,15 +63,20 @@ export function GrupoDialog({ modo, inicial, contas = [], open, onOpenChange }: 
   const router = useRouter()
   const [loading, setLoading] = useState(false)
 
-  const [nome, setNome] = useState(inicial?.nome ?? '')
+  // O que o grupo tem salvo (vazio no Novo Grupo). O Editar volta a isto ao fechar sem salvar, e depois do Salvar acompanha a lista recarregada.
+  const salvosDoGrupo = { nome: inicial?.nome ?? '', sigla: inicial?.sigla ?? '', ativo: inicial?.ativo ?? true, blingClientId: inicial?.blingClientId ?? '', blingClientSecret: inicial?.blingClientSecret ?? '' }
+  const [nome, setNome] = useState(salvosDoGrupo.nome)
   // Vazio = Conta nova com o nome do grupo (padrão).
   const [contaId, setContaId] = useState('')
   const contaEscolhida = contas.find(c => c.id === contaId)
-  const [sigla, setSigla] = useState(inicial?.sigla ?? '')
-  const [cnpj, setCnpj] = useState(inicial?.cnpj ?? '')
-  const [ativo, setAtivo] = useState(inicial?.ativo ?? true)
-  const [blingClientId, setBlingClientId] = useState(inicial?.blingClientId ?? '')
-  const [blingClientSecret, setBlingClientSecret] = useState(inicial?.blingClientSecret ?? '')
+  const [sigla, setSigla] = useState(salvosDoGrupo.sigla)
+  // Só no Novo Grupo: o CNPJ da empresa e a 1ª loja, nos campos de admin/components. O grupo não guarda CNPJ (#632).
+  const [cnpjNovo, setCnpjNovo] = useState(CNPJ_EM_BRANCO)
+  const [loja, setLoja] = useState(LOJA_EM_BRANCO)
+  const [ativo, setAtivo] = useState(salvosDoGrupo.ativo)
+  const [blingClientId, setBlingClientId] = useState(salvosDoGrupo.blingClientId)
+  const [blingClientSecret, setBlingClientSecret] = useState(salvosDoGrupo.blingClientSecret)
+  const reporDoGrupo = () => { setNome(salvosDoGrupo.nome); setSigla(salvosDoGrupo.sigla); setAtivo(salvosDoGrupo.ativo); setBlingClientId(salvosDoGrupo.blingClientId); setBlingClientSecret(salvosDoGrupo.blingClientSecret) }
   // Começa sempre vazio, mesmo na edição: o valor salvo não chega aqui. Vazio
   // significa "mantém o que está lá".
   const [mcpaiEndpointUrl, setMcpaiEndpointUrl] = useState('')
@@ -100,22 +112,42 @@ export function GrupoDialog({ modo, inicial, contas = [], open, onOpenChange }: 
   // Como o mcp.ai: começa vazio, vazio mantém, remover apaga ao salvar.
   const [mpToken, setMpToken] = useState('')
   const [mpRemover, setMpRemover] = useState(false)
+  // O que está digitado em cada CNPJ do grupo (Editar). Esse e os campos do grupo acompanham a lista recarregada depois do Salvar, pelo
+  // mesmo motivo dos ids do PIX (e porque o servidor ajusta o que recebe: nome e Bling aparados, sigla em maiúsculas).
+  const salvosDosCnpjs = digitadosDosSalvos(inicial?.cnpjs ?? [])
+  const salvosEmTexto = JSON.stringify([salvosDoGrupo, salvosDosCnpjs])
+  const [salvosVistos, setSalvosVistos] = useState(salvosEmTexto)
+  const [digitadosDosCnpjs, setDigitadosDosCnpjs] = useState(salvosDosCnpjs)
+  // "Cadastrar CNPJ" (só no Editar, com a chave ligada): o cartão novo no fim da lista. Nulo = fechado. O Salvar do rodapé o grava; um CNPJ novo por Salvar.
+  const [cartaoNovo, setCartaoNovo] = useState<CnpjNovo | null>(null)
+  // Só o Desistir devolve o foco ao botão que reaparece no lugar do cartão; Cancelar e Salvar fecham o diálogo e o foco não vai para dentro dele.
+  const botaoCadastrarRef = useRef<HTMLButtonElement>(null)
+  const devolverFocoAoBotao = useRef(false)
+  useEffect(() => {
+    if (cartaoNovo === null && devolverFocoAoBotao.current) {
+      devolverFocoAoBotao.current = false
+      botaoCadastrarRef.current?.focus()
+    }
+  }, [cartaoNovo])
+  if (salvosVistos !== salvosEmTexto) {
+    setSalvosVistos(salvosEmTexto)
+    reporDoGrupo()
+    setDigitadosDosCnpjs(salvosDosCnpjs)
+  }
   // Recusa do servidor: fica à vista no rodapé e o diálogo não fecha.
   const [erro, setErro] = useState<string | null>(null)
   // Abre sozinha quando já há integração: o "Configurada" e o "Remover chave" ficam à vista.
   const integracaoConfigurada = !!(inicial?.blingClientId || inicial?.mcpaiConfigurado || inicial?.mpConectado)
   const [integracoesAbertas, setIntegracoesAbertas] = useState(integracaoConfigurada)
-  const [razaoSocial, setRazaoSocial] = useState(inicial?.razaoSocial ?? '')
-  const [enderecoSede, setEnderecoSede] = useState(inicial?.enderecoSede ?? '')
-  const [cidadeSede, setCidadeSede] = useState(inicial?.cidadeSede ?? '')
-  const [comarcaForo, setComarcaForo] = useState(inicial?.comarcaForo ?? '')
 
   // O diálogo de editar é o mesmo componente entre aberturas: ao fechar, o que era desta abertura (credencial
   // colada, remoção marcada, recusa) não pode valer na próxima.
   function mudarAberto(aberto: boolean) {
     if (!aberto) {
       setMcpaiEndpointUrl(''); setMcpaiRemover(false); setLinhasPix(idsPixSalvos); setRotulos(null); setErroRotulos(null)
-      setMpToken(''); setMpRemover(false)
+      setMpToken(''); setMpRemover(false); setDigitadosDosCnpjs(salvosDosCnpjs); setCartaoNovo(null)
+      // Cancelar descarta tudo no Editar (D2). O Novo Grupo mantém o digitado: só é limpo depois de criar.
+      if (modo === 'editar') reporDoGrupo()
       setErro(null)
     }
     onOpenChange?.(aberto)
@@ -123,37 +155,45 @@ export function GrupoDialog({ modo, inicial, contas = [], open, onOpenChange }: 
 
   // Recusa do Mercado Pago fica embaixo do campo dele (protótipo V1); as outras, no rodapé.
   const erroDoMp = erro !== null && ehRecusaDoMp(erro)
+  // A recusa sobre o número do CNPJ vai ao rodapé e deixa o campo CNPJ em vermelho (protótipo, estados 3 e 4); mudar um campo do CNPJ a tira.
+  const erroDoCnpj = erro !== null && ehRecusaDoCnpj(erro)
 
   // Mesma regra do servidor: id de conta só vale com chave própria depois de salvar (colar chave liga, remover desliga).
   const chavePropria = chavePropriaAposSalvar({ jaTinha: !!inicial?.mcpaiConfigurado, chaveNova: mcpaiEndpointUrl.trim() !== '', remover: mcpaiRemover })
 
-  const contratoIncompleto = !razaoSocial.trim() || !enderecoSede.trim() || !cidadeSede.trim() || !comarcaForo.trim()
-
   async function handleSalvar() {
-    if (!nome.trim() || !cnpj.trim()) {
-      toast.error('Preencha nome e CNPJ')
+    const criando = modo === 'criar'
+    // No Editar só o nome é obrigatório: a frase é a do servidor (`exigirNome`), não a que manda preencher o que é opcional.
+    if (!nome.trim() || (criando && (!cnpjNovo.cnpj.trim() || !loja.nome.trim() || !loja.cidade.trim() || !loja.endereco.trim()))) {
+      toast.error(criando ? 'Preencha todos os campos' : 'Nome obrigatório')
+      return
+    }
+    if (cartaoNovo && !cartaoNovo.cnpj.trim()) {
+      toast.error('CNPJ obrigatório')
       return
     }
     setLoading(true)
     setErro(null)
     try {
-      const dados = {
-        nome, cnpj, ativo, blingClientId, blingClientSecret,
-        mcpaiEndpointUrl, mcpaiRemover,
-        razaoSocial, enderecoSede, cidadeSede, comarcaForo, sigla,
-      }
+      const dados = { nome, ativo, blingClientId, blingClientSecret, mcpaiEndpointUrl, mcpaiRemover, sigla }
       // As actions devolvem a recusa como valor: lançada, ela some no build de produção (#404).
-      const r = modo === 'criar'
-        ? await criarGrupoAction({ ...dados, contaId: contaId || null })
-        : await editarGrupoAction(inicial!.id, { ...dados, mpToken, mpRemover, mcpaiContasPix: chavePropria ? textoDosIdsPix(linhasPix) : '' })
+      const r = criando
+        ? await criarGrupoAction({ ...dados, ...cnpjNovo, loja, contaId: contaId || null })
+        : await editarGrupoAction(inicial!.id, { ...dados, mpToken, mpRemover, mcpaiContasPix: chavePropria ? textoDosIdsPix(linhasPix) : '', cnpjs: cnpjsMudados(inicial!.cnpjs, salvosDosCnpjs, digitadosDosCnpjs), ...(cartaoNovo ? { cnpjNovo: cartaoNovo } : {}) })
       if (!r.ok) {
         setErro(r.erro)
         return
       }
-      toast.success(modo === 'criar' ? 'Grupo criado!' : 'Grupo atualizado!')
-      const aviso = r.dados && 'aviso' in r.dados ? r.dados.aviso : null
+      const aviso = 'aviso' in r.dados ? r.dados.aviso : null
+      const semMapa = 'geocodificado' in r.dados && !r.dados.geocodificado && loja.cep.trim() !== ''
+      if (semMapa) toast.warning(AVISO_CEP_NAO_LOCALIZADO)
+      else toast.success(criando ? 'Grupo criado!' : 'Grupo atualizado!')
       if (aviso) toast.warning(aviso, { duration: 15000 })
       mudarAberto(false)
+      // O diálogo segue montado entre aberturas: depois de criar, reabrir mostra o formulário vazio (o que `mudarAberto` limpa não entra aqui).
+      if (criando) {
+        reporDoGrupo(); setContaId(''); setCnpjNovo(CNPJ_EM_BRANCO); setLoja(LOJA_EM_BRANCO); setIntegracoesAbertas(false)
+      }
       router.refresh()
     } catch {
       setErro('Não deu para salvar agora. Tente de novo.')
@@ -173,7 +213,9 @@ export function GrupoDialog({ modo, inicial, contas = [], open, onOpenChange }: 
         </DialogHeader>
 
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6">
-          <div className="grid gap-x-4 gap-y-3 sm:grid-cols-2">
+          {/* Novo Grupo: cada bloco é um grupo com o título por nome; sem isso, o leitor de tela anuncia o "Nome" do grupo e o da loja sem dizer de quem é cada um. */}
+          <div className="grid gap-x-4 gap-y-3 sm:grid-cols-2" role={modo === 'criar' ? 'group' : undefined} aria-labelledby={modo === 'criar' ? 'grupo-bloco-grupo-titulo' : undefined}>
+            {modo === 'criar' && <p id="grupo-bloco-grupo-titulo" className={`${TITULO_DO_BLOCO} sm:col-span-2`}>Grupo</p>}
             <div className="space-y-1.5">
               <Label htmlFor="grupo-nome" className="text-xs">Nome *</Label>
               <Input id="grupo-nome" value={nome} onChange={e => setNome(e.target.value)} placeholder="Ex: BH" className="h-9 text-sm" />
@@ -190,11 +232,6 @@ export function GrupoDialog({ modo, inicial, contas = [], open, onOpenChange }: 
               />
               <p className="text-[11px] text-muted-foreground">No seletor de empresa, no lugar da cidade. Até 6 caracteres.</p>
             </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="grupo-cnpj" className="text-xs">CNPJ *</Label>
-              <Input id="grupo-cnpj" value={cnpj} onChange={e => setCnpj(e.target.value)} placeholder="00.000.000/0001-00" className="h-9 text-sm" />
-            </div>
-
             {modo === 'criar' && (
               <div className="space-y-1.5 sm:col-span-2">
                 <Label htmlFor="grupo-conta" className="text-xs">Conta</Label>
@@ -202,7 +239,7 @@ export function GrupoDialog({ modo, inicial, contas = [], open, onOpenChange }: 
                 <select
                   id="grupo-conta"
                   value={contaId}
-                  onChange={e => setContaId(e.target.value)}
+                  onChange={e => { setErro(null); setContaId(e.target.value) }}
                   className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
                 >
                   <option value="">Conta nova</option>
@@ -222,52 +259,6 @@ export function GrupoDialog({ modo, inicial, contas = [], open, onOpenChange }: 
                   {contaId ? 'O grupo entra nesta Conta e compartilha usuários, clientes e modelos com os grupos dela.' : 'Cria uma Conta só para este grupo.'}
                 </p>
               </div>
-            )}
-
-            <p className="border-t pt-3 text-xs font-medium uppercase tracking-wide text-muted-foreground sm:col-span-2">Dados para contrato</p>
-            <div className="space-y-1.5 sm:col-span-2">
-              <Label className="text-xs">Razão social</Label>
-              <Input
-                value={razaoSocial}
-                onChange={e => setRazaoSocial(e.target.value)}
-                placeholder="MOTOCHEFE SUL DE MINAS LTDA."
-                className="h-9 text-sm"
-              />
-            </div>
-            <div className="space-y-1.5 sm:col-span-2">
-              <Label className="text-xs">Endereço da sede</Label>
-              <Input
-                value={enderecoSede}
-                onChange={e => setEnderecoSede(e.target.value)}
-                placeholder="Avenida X, n° 000, Bairro, CEP: 00.000-000, Cidade – UF"
-                className="h-9 text-sm"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label className="text-xs">Cidade da sede</Label>
-              <Input
-                value={cidadeSede}
-                onChange={e => setCidadeSede(e.target.value)}
-                placeholder="Pouso Alegre"
-                className="h-9 text-sm"
-              />
-              <p className="text-[11px] text-muted-foreground">
-                Sai no fecho do contrato ("Pouso Alegre, 11/08/2026"), independente da loja que vendeu.
-              </p>
-            </div>
-            <div className="space-y-1.5">
-              <Label className="text-xs">Comarca do foro</Label>
-              <Input
-                value={comarcaForo}
-                onChange={e => setComarcaForo(e.target.value)}
-                placeholder="Pouso Alegre, Minas Gerais"
-                className="h-9 text-sm"
-              />
-            </div>
-            {contratoIncompleto && (
-              <p className="rounded border border-warning/40 bg-warning/10 px-2 py-1.5 text-[11px] text-warning sm:col-span-2">
-                Sem estes três campos, o envio de contrato para assinatura fica bloqueado neste grupo.
-              </p>
             )}
 
             {/* Com remoção pendente, abre e o título avisa: recolhida, a remoção não passa calada. */}
@@ -439,6 +430,46 @@ export function GrupoDialog({ modo, inicial, contas = [], open, onOpenChange }: 
               <Label htmlFor="ativo" className="text-xs">Grupo ativo</Label>
             </div>
           </div>
+          {modo === 'editar' && inicial && (
+            <div role="group" aria-labelledby="grupo-bloco-cnpjs-titulo" className="mt-3 space-y-3 border-t pt-3">
+              <div className="space-y-1">
+                <p id="grupo-bloco-cnpjs-titulo" className={TITULO_DO_BLOCO}>CNPJs do grupo</p>
+                <p className="text-xs text-muted-foreground">Os dados do CNPJ valem para todas as lojas que o usam.</p>
+              </div>
+              <CnpjsDoGrupo
+                cnpjs={inicial.cnpjs}
+                digitados={digitadosDosCnpjs}
+                variosCnpjs={inicial.variosCnpjs}
+                onChange={(id, campo, valor) => setDigitadosDosCnpjs(prev => ({ ...prev, [id]: { ...prev[id], [campo]: valor } }))}
+              />
+              {cartaoNovo ? (
+                <CartaoDoCnpjNovo
+                  valores={cartaoNovo}
+                  cnpjInvalido={erroDoCnpj}
+                  salvando={loading}
+                  onChange={(campo, valor) => { setErro(null); setCartaoNovo(prev => prev && { ...prev, [campo]: valor }) }}
+                  onDesistir={() => { setErro(null); devolverFocoAoBotao.current = true; setCartaoNovo(null) }}
+                />
+              ) : inicial.variosCnpjs && (
+                <Button ref={botaoCadastrarRef} type="button" variant="outline" size="sm" onClick={() => setCartaoNovo(CNPJ_EM_BRANCO)}><Plus />Cadastrar CNPJ</Button>
+              )}
+            </div>
+          )}
+          {modo === 'criar' && (
+            <>
+              <div role="group" aria-labelledby="grupo-bloco-cnpj-titulo" className="mt-3 space-y-3 border-t pt-3">
+                <div className="space-y-1">
+                  <p id="grupo-bloco-cnpj-titulo" className={TITULO_DO_BLOCO}>CNPJ da empresa</p>
+                  <p className="text-xs text-muted-foreground">O grupo não tem CNPJ próprio: o CNPJ fica na loja. Todo grupo nasce com um CNPJ e a primeira loja.</p>
+                </div>
+                <CamposDoCnpj idBase="grupo-cnpj" valores={cnpjNovo} cnpjInvalido={erroDoCnpj} onChange={(campo, valor) => { setErro(null); setCnpjNovo(prev => ({ ...prev, [campo]: valor })) }} />
+              </div>
+              <div role="group" aria-labelledby="grupo-bloco-loja-titulo" className="mt-3 space-y-3 border-t pt-3">
+                <p id="grupo-bloco-loja-titulo" className={TITULO_DO_BLOCO}>Primeira loja</p>
+                <CamposDaLoja idBase="grupo-loja" valores={loja} onChange={(campo, valor) => setLoja(prev => ({ ...prev, [campo]: valor }))} />
+              </div>
+            </>
+          )}
         </div>
 
         {erro && !erroDoMp && (
@@ -447,7 +478,7 @@ export function GrupoDialog({ modo, inicial, contas = [], open, onOpenChange }: 
         <div className="flex justify-end gap-2 border-t bg-muted/40 px-4 py-3 sm:px-6">
           <Button variant="outline" className="flex-1 sm:flex-none" onClick={() => mudarAberto(false)} disabled={loading}>Cancelar</Button>
           <Button className="flex-1 sm:flex-none" onClick={handleSalvar} disabled={loading}>
-            {loading ? 'Salvando...' : modo === 'criar' ? 'Criar' : 'Salvar'}
+            {loading ? 'Salvando...' : modo === 'criar' ? 'Criar grupo' : 'Salvar'}
           </Button>
         </div>
       </DialogContent>
@@ -467,13 +498,12 @@ export function NovoGrupoButton({ contas }: { contas: ContaOpcao[] }) {
   )
 }
 
-export function EditarGrupoButton({ grupo }: { grupo: Grupo }) {
+/** `comTexto`: o botão do cartão da lista no celular (ícone e texto); sem ele, só o ícone da tabela. */
+export function EditarGrupoButton({ grupo, comTexto }: { grupo: Grupo; comTexto?: boolean }) {
   const [open, setOpen] = useState(false)
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)} className="text-muted-foreground hover:text-foreground p-1" title="Editar">
-        <Pencil size={14} />
-      </button>
+      <BotaoDaLista icone={<Pencil size={14} />} rotulo="Editar" titulo="Editar" comTexto={comTexto} onClick={() => setOpen(true)} />
       <GrupoDialog key={grupo.id} modo="editar" inicial={grupo} open={open} onOpenChange={setOpen} />
     </>
   )

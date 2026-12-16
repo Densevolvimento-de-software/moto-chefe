@@ -1,7 +1,7 @@
 'use server'
 import { randomBytes } from 'node:crypto'
-import { db } from '@/lib/db'
-import { adesoesMova, contratosAdesao, contratosAdesaoEventos, grupos } from '@/lib/db/schema'
+import { db, execRows } from '@/lib/db'
+import { adesoesMova, contratosAdesao, contratosAdesaoEventos, grupos, mensalidadeConfig } from '@/lib/db/schema'
 import { and, desc, eq, inArray, sql } from 'drizzle-orm'
 import { revalidatePath } from 'next/cache'
 import { clienteSupabaseAdmin } from '@/lib/supabase/admin'
@@ -23,6 +23,11 @@ import { avisoCnpjDoGrupo, motivoBloqueioVinculo } from '@/lib/adesao-grupo'
 import { colunasSede } from '@/lib/sede-colunas'
 import { aplicarCertificadoDaAdesao, aplicarPortalDaAdesao, criarLojaDaAdesao, dadosDaAtivacao } from '@/lib/ativacao-cliente'
 import { criarUsuariosDaAdesao } from '@/lib/ativacao-usuarios'
+import { cnpjsDoGrupo } from '@/lib/grupo'
+import { cnpjsDosGrupos } from '@/lib/lojas-com-cnpj'
+import { indiceDeUnicidade } from '@/lib/erro-pg'
+import { ligarFichaALoja } from '@/lib/mensalidade/ligar-loja'
+import { lojaQuePaga } from '@/lib/mensalidade/regime'
 
 async function assertAdmin() {
   const u = await getUsuarioLogado()
@@ -58,7 +63,11 @@ export async function listarAdesoesAction() {
     recusadaEm: adesoesMova.recusadaEm,
     avisoRecusa: adesoesMova.avisoRecusa,
     grupoId: adesoesMova.grupoId,
-  }).from(adesoesMova).orderBy(desc(adesoesMova.criadoEm))
+    lojaId: adesoesMova.lojaId,
+    lojaLigadaEm: adesoesMova.lojaLigadaEm,
+    // Grupo sem linha na configuração não é isento (a configuração é única por grupo: o join não repete a ficha).
+    isento: sql<boolean>`coalesce(${mensalidadeConfig.isento}, false)`,
+  }).from(adesoesMova).leftJoin(mensalidadeConfig, eq(mensalidadeConfig.grupoId, adesoesMova.grupoId)).orderBy(desc(adesoesMova.criadoEm))
 
   // Só o contrato mais recente de cada adesão importa para a lista. Token e HTML
   // ficam de fora: esta lista vai para o navegador.
@@ -69,6 +78,7 @@ export async function listarAdesoesAction() {
     expiraEm: contratosAdesao.expiraEm,
     criadoEm: contratosAdesao.criadoEm,
     assinadoEm: contratosAdesao.assinadoEm,
+    versaoCobranca: contratosAdesao.versaoCobranca,
   }).from(contratosAdesao).orderBy(contratosAdesao.adesaoId, desc(contratosAdesao.criadoEm))
   // Resultado do último convite de cada contrato: e-mail que falhou não pode
   // aparecer como "Contrato enviado" (#183).
@@ -81,7 +91,14 @@ export async function listarAdesoesAction() {
     .orderBy(contratosAdesaoEventos.contratoId, desc(contratosAdesaoEventos.criadoEm))
   const envioPorContrato = new Map(envios.map(e => [e.contratoId, e.envio]))
   const porAdesao = new Map(contratos.map(c => [c.adesaoId, { ...c, ultimoEnvio: envioPorContrato.get(c.id) ?? null }]))
-  return linhas.map(a => ({ ...a, contrato: porAdesao.get(a.id) ?? null }))
+  // Cada ficha leva só as lojas do grupo dela: se paga é decisão do servidor (`lojaQuePaga`), e `adesaoId` é a ficha que já cobra a loja.
+  const lojasDoGrupo = new Map((await execRows(sql`
+    select l.grupo_id, json_agg(json_build_object('id', l.id, 'nome', l.nome, 'paga', ${lojaQuePaga}, 'adesaoId', o.id) order by l.nome) as lojas
+    from lojas l left join adesoes_mova o on o.loja_id = l.id
+    where l.grupo_id in (select grupo_id from adesoes_mova)
+    group by l.grupo_id
+  `) as { grupo_id: string; lojas: { id: string; nome: string; paga: boolean; adesaoId: string | null }[] }[]).map(r => [r.grupo_id, r.lojas]))
+  return linhas.map(a => ({ ...a, contrato: porAdesao.get(a.id) ?? null, lojas: lojasDoGrupo.get(a.grupoId ?? '') ?? [] }))
 }
 
 export type AdesaoLinha = Awaited<ReturnType<typeof listarAdesoesAction>>[number]
@@ -212,8 +229,12 @@ export async function enviarContratoAction(id: string): Promise<{ ok: true } | {
 }
 
 export async function listarGruposAction() {
-  await assertAdmin()
-  return db.select({ id: grupos.id, nome: grupos.nome, cnpj: grupos.cnpj, ativo: grupos.ativo }).from(grupos).orderBy(grupos.nome)
+  const u = await assertAdmin()
+  const lista = await db.select({ id: grupos.id, nome: grupos.nome, ativo: grupos.ativo }).from(grupos).orderBy(grupos.nome)
+  // `grupos.cnpj` fica velho com 2 ou mais CNPJs e some na 0254: os CNPJs vêm de `cnpjs_grupo`, numa consulta só para todos os grupos.
+  const cnpjsPorGrupo = new Map<string, string[]>()
+  for (const c of await cnpjsDosGrupos(u)) cnpjsPorGrupo.set(c.grupoId, [...(cnpjsPorGrupo.get(c.grupoId) ?? []), c.cnpj])
+  return lista.map(g => ({ ...g, cnpjs: cnpjsPorGrupo.get(g.id) ?? [] }))
 }
 
 export type GrupoOpcao = Awaited<ReturnType<typeof listarGruposAction>>[number]
@@ -233,13 +254,13 @@ export async function vincularGrupoAction(
 
   let aviso: string | null = null
   if (grupoId) {
-    const [g] = await db.select({ cnpj: grupos.cnpj, ativo: grupos.ativo }).from(grupos).where(eq(grupos.id, grupoId))
+    const [g] = await db.select({ contaId: grupos.contaId, ativo: grupos.ativo }).from(grupos).where(eq(grupos.id, grupoId))
     if (!g) return { ok: false, erro: 'Grupo não encontrado' }
     if (!g.ativo) return { ok: false, erro: 'Grupo inativo não gera mensalidade' }
     const [adesaoJaLigada] = await db.select({ loja: adesoesMova.loja }).from(adesoesMova)
       .where(and(eq(adesoesMova.grupoId, grupoId), sql`${adesoesMova.id} <> ${id}`)).limit(1)
     if (adesaoJaLigada) return { ok: false, erro: `Este grupo já está ligado à adesão de ${adesaoJaLigada.loja}` }
-    aviso = avisoCnpjDoGrupo(a.cnpj, g.cnpj)
+    aviso = avisoCnpjDoGrupo(a.cnpj, await cnpjsDoGrupo(g.contaId, grupoId))
   }
 
   try {
@@ -247,14 +268,24 @@ export async function vincularGrupoAction(
       .set({ grupoId, atualizadoPor: u.id, atualizadoEm: new Date() })
       .where(eq(adesoesMova.id, id))
   } catch (e) {
-    // Duas gravações ao mesmo tempo: a checagem acima passou nas duas, e o índice único
-    // da 0127 barrou a segunda. A mensagem é a mesma da checagem.
-    const codigo = (e as { code?: string; cause?: { code?: string } }).code ?? (e as { cause?: { code?: string } }).cause?.code
-    if (codigo === '23505') return { ok: false, erro: 'Este grupo já está ligado a outra adesão' }
+    // Duas gravações ao mesmo tempo: a checagem acima passou nas duas, e um índice único barrou a segunda: o do grupo (0127)
+    // ou o da loja (0256), que a ficha leva ao trocar de grupo. A frase serve aos dois.
+    if (indiceDeUnicidade(e)) return { ok: false, erro: 'Já existe outra adesão ligada a este grupo ou à loja dele' }
     throw e
   }
   revalidatePath('/admin/adesoes')
   return { ok: true, aviso }
+}
+
+/**
+ * Liga a adesão à loja que ela cobra (#704): sem isso a loja não paga mensalidade. Só o admin_geral. O pedido traz só os dois ids;
+ * o resto (grupo, loja do grupo, data, autor) o servidor confere e grava.
+ */
+export async function ligarFichaALojaAction(adesaoId: string, lojaId: string): Promise<{ ok: true } | { ok: false; erro: string }> {
+  const u = await assertAdmin()
+  const r = await ligarFichaALoja({ adesaoId, lojaId, usuarioId: u.id })
+  if (r.ok) revalidatePath('/admin/adesoes')
+  return r
 }
 
 // ─── Ativar cliente (#292) ───────────────────────────────────────────────────
@@ -277,7 +308,7 @@ export async function aplicarCertificadoAction(adesaoId: string, uf: string) {
   const u = await assertAdmin()
   if (!(await contratoAssinado(adesaoId))) return { ok: false as const, erro: 'O contrato desta adesão ainda não foi assinado' }
   const r = await aplicarCertificadoDaAdesao({ adesaoId, uf, usuarioId: u.id })
-  if (r.ok) { revalidatePath('/admin/adesoes'); revalidatePath('/admin/certificados') }
+  if (r.ok) { revalidatePath('/admin/adesoes'); revalidatePath('/admin/notas-fiscais') }
   return r
 }
 

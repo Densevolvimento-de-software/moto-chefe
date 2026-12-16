@@ -49,9 +49,11 @@ Toda moto está em uma loja ou num CD, e todo funcionário de loja pertence a um
 só.
 
 **CD** (centro de distribuição):
-Espaço do grupo, sem CNPJ, que recebe a entrada de motos e transfere para as lojas. Vendedor não
-reserva nem vende moto do CD, e não é lotado nele; mecânico e `aux_adm` podem ser. Quem cria é o
-`admin_geral` (ADR-0026, a construir).
+Espaço do grupo, sem CNPJ, que só recebe, monta e transfere motos. Ninguém reserva nem vende moto do
+CD, em nenhum papel: para vender, a moto vai antes para uma loja. Garantia, OS, caixa, despesa,
+demanda e peças ficam nas lojas: o servidor recusa no CD a venda e esses lançamentos, com uma frase
+que manda usar uma loja. Qualquer papel pode ter o CD como loja no cadastro. Quem cria é o
+`admin_geral`, na tela de Lojas (ADR-0026 e ADR-0030).
 _Evitar_: galpão, Galpão Matriz (é loja, e lá qualquer vendedor vende), depósito
 
 **Loja MotoChefe**:
@@ -66,8 +68,8 @@ _Evitar_: loja da fábrica, loja do painel
 Funcionalidade nova que o `admin_geral` liga primeiro para alguns grupos e depois para todos. Tem
 três estados: desligada, ligada para os grupos escolhidos e ligada para todos. É temporária e da
 plataforma: quando vale para todos, deixa de existir. Para o grupo sem ela, a funcionalidade não
-aparece e o servidor recusa. Não é **opção** do cliente (maquininha, categoria, quem pode forçar
-conciliação), que é permanente e de cada grupo ou Rede.
+aparece e o servidor recusa. Não é **opção** do cliente (categoria, quem pode forçar conciliação), que
+é permanente e de cada grupo ou Rede.
 _Evitar_: flag, feature flag, canary, opção
 
 **Galpão Matriz**:
@@ -109,6 +111,11 @@ _Evitar_: adm, para se referir a ele
 **Auxiliar administrativo** (`aux_adm`):
 Quem opera a loja no dia a dia: muda o estado físico das motos e finaliza vendas.
 Quando se diz "adm", quase sempre é o aux_adm.
+
+**Lotado**:
+Quem tem a loja no cadastro de usuário: lotado na Loja Centro, lotado no CD. O bloqueio por falta de
+pagamento pega o lotado na loja atrasada, ainda que ele aja num registro de outra; o lotado no CD ou
+numa loja em dia não cai (ADR-0028).
 
 **Motorista**:
 Funcionário que entra no sistema só para pegar o holerite.
@@ -360,9 +367,10 @@ moto e retirada de sócio não contam). Despesas e caixa são do grupo, abertos 
 
 **Mensalidade**:
 Cobrança mensal que o MOVA faz por loja contratada (o CD não paga), paga por PIX ou boleto num
-link do Mercado Pago. Sem pagamento, a loja é bloqueada no 6º dia após o vencimento, e as outras
-lojas do grupo seguem (ADR-0028, a construir; hoje cobrança e bloqueio são do grupo, e cada grupo
-que paga tem uma loja só).
+link do Mercado Pago. Sem pagamento, a loja é bloqueada no 6º dia após o vencimento (a adesão em
+aberto bloqueia na hora): quem é lotado nela cai na tela da mensalidade, e as outras lojas do grupo
+seguem (ADR-0028). O sócio só cai quando há loja bloqueada e nenhuma loja que paga está em dia; no
+grupo de uma loja só, cai como o grupo caía antes.
 _Evitar_: assinatura (é a assinatura eletrônica de documento), conta a pagar (é despesa do grupo)
 
 **Conta a pagar**:
@@ -407,8 +415,12 @@ Os dados fiscais de cada moto, copiados da nota de entrada. O nome do produto va
 NF de saída.
 
 **NF de saída**:
-Nota fiscal que o grupo emite ao vender a moto, pela Nota Gateway.
+Nota fiscal que o CNPJ de entrada da moto emite ao vendê-la (sem ele, o CNPJ da loja), pela Nota Gateway.
 _Evitar_: nota, nota fiscal (sozinhos), quando houver dúvida entre entrada e saída
+
+**Pronto para emitir**:
+O CNPJ emissor tem o que a NF de saída exige, tudo do próprio CNPJ: certificado A1 válido, empresa na Nota Gateway e regra fiscal de saída. Sem uma delas, a prévia não abre e a tela diz o que falta e quem pode resolver.
+_Evitar_: configurado, habilitado (para o CNPJ)
 
 **Cancelamento da NF de saída**:
 Anulação de uma NF de saída autorizada junto à SEFAZ, possível só dentro do prazo legal (24h,

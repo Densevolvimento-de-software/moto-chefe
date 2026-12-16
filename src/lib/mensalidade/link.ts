@@ -1,6 +1,6 @@
 import { and, eq, isNull } from 'drizzle-orm'
 import { db } from '@/lib/db'
-import { adesoesMova, grupos, mensalidades } from '@/lib/db/schema'
+import { adesoesMova, grupos, lojas, mensalidades } from '@/lib/db/schema'
 import { hojeBrt } from '@/lib/data-venda'
 import { enviarEmail } from '@/lib/email'
 import { urlBase } from '@/lib/assinatura/url'
@@ -11,8 +11,8 @@ import { emailCobranca } from './mensagens'
 type Mensalidade = typeof mensalidades.$inferSelect
 
 // Título que o pagador vê no Mercado Pago.
-const titulo = (m: Mensalidade, grupo: string) =>
-  m.tipo === 'adesao' ? `Adesão ao MOVA de ${grupo}` : `Mensalidade MOVA ${m.competencia} — ${grupo}`
+const titulo = (m: Mensalidade, loja: string) =>
+  m.tipo === 'adesao' ? `Adesão ao MOVA da loja ${loja}` : `Mensalidade MOVA ${m.competencia} — ${loja}`
 
 /**
  * Pede o link do Mercado Pago no valor do dia (vencida, com multa e juros; adesão, sem) e grava
@@ -22,11 +22,11 @@ const titulo = (m: Mensalidade, grupo: string) =>
  * não se sobrescrevem; quem chegou depois recebe o link gravado e `gravou: false`.
  */
 export async function gerarLink(
-  m: Mensalidade, grupo: string, emailPagador: string | null, hoje: string,
+  m: Mensalidade, loja: string, emailPagador: string | null, hoje: string,
 ): Promise<{ url: string; total: number; gravou: boolean }> {
   const { acrescimo, total } = valorAtualizado(m, hoje)
   const pref = await criarPreferencia({
-    mensalidadeId: m.id, tipo: m.tipo, titulo: titulo(m, grupo), valor: total, emailPagador,
+    mensalidadeId: m.id, tipo: m.tipo, titulo: titulo(m, loja), valor: total, emailPagador,
     urlNotificacao: `${urlBase()}/api/webhooks/mercadopago`,
   })
   const linkLido = m.linkPagamento === null ? isNull(mensalidades.linkPagamento) : eq(mensalidades.linkPagamento, m.linkPagamento)
@@ -45,10 +45,10 @@ export async function gerarLink(
 
 /** Manda o e-mail da cobrança com o link. Devolve o motivo da falha, ou null se saiu. */
 export async function enviarCobranca(
-  m: Mensalidade, dest: { grupo: string; email: string | null; responsavel: string | null }, link: { url: string; total: number },
+  m: Mensalidade, dest: { loja: string; grupo: string; email: string | null; responsavel: string | null }, link: { url: string; total: number },
 ): Promise<string | null> {
   if (!dest.email) return 'adesão sem e-mail'
-  const e = emailCobranca({ tipo: m.tipo, responsavel: dest.responsavel, grupo: dest.grupo, valor: link.total, vencimento: m.vencimento, link: link.url })
+  const e = emailCobranca({ tipo: m.tipo, responsavel: dest.responsavel, loja: dest.loja, grupo: dest.grupo, valor: link.total, vencimento: m.vencimento, link: link.url })
   const envio = await enviarEmail({ para: dest.email, assunto: e.assunto, texto: e.texto, html: e.html })
   return envio.status === 'enviado' ? null : `e-mail ${envio.status}`
 }
@@ -60,15 +60,16 @@ export async function enviarCobranca(
  * Adesão paga ou inexistente: `url` nulo. `falha` diz por que o link ou o e-mail não saiu.
  */
 export async function cobrarAdesao(adesaoId: string, agora: Date = new Date()): Promise<{ url: string | null; falha: string | null }> {
-  const [l] = await db.select({ m: mensalidades, grupo: grupos.nome, email: adesoesMova.email, responsavel: adesoesMova.responsavel })
+  const [l] = await db.select({ m: mensalidades, loja: lojas.nome, grupo: grupos.nome, email: adesoesMova.email, responsavel: adesoesMova.responsavel })
     .from(mensalidades)
     .innerJoin(grupos, eq(grupos.id, mensalidades.grupoId))
-    .leftJoin(adesoesMova, eq(adesoesMova.grupoId, mensalidades.grupoId))
+    .innerJoin(lojas, eq(lojas.id, mensalidades.lojaId))
+    .leftJoin(adesoesMova, eq(adesoesMova.lojaId, mensalidades.lojaId))
     .where(and(eq(mensalidades.id, adesaoId), eq(mensalidades.tipo, 'adesao'), eq(mensalidades.status, 'aberta')))
   if (!l) return { url: null, falha: null }
   if (l.m.linkPagamento) return { url: l.m.linkPagamento, falha: null }
   const motivo = (e: unknown) => e instanceof Error ? e.message : 'erro desconhecido'
-  const link = await gerarLink(l.m, l.grupo, l.email, hojeBrt(agora)).catch((e: unknown) => motivo(e))
+  const link = await gerarLink(l.m, l.loja, l.email, hojeBrt(agora)).catch((e: unknown) => motivo(e))
   if (typeof link === 'string') return { url: null, falha: link }
   if (!link.gravou) return { url: link.url, falha: null }
   // O link já está gravado: falha do e-mail não pode escondê-lo de quem pediu.

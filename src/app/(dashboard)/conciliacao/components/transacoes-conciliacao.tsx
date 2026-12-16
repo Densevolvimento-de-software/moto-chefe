@@ -47,6 +47,7 @@ const botaoVincular = (l: LinhaNaTela, tamanho?: 'toque' | 'largo') => (
     vendaVinculada={l.alvo}
     tipoVinculado={l.alvo?.tipo}
     tipoLinha={l.tipo}
+    cnpj={l.cnpj?.cnpj}
     tamanho={tamanho}
   />
 )
@@ -89,7 +90,10 @@ function Tabela({ linhas, podeVincular }: Props) {
           {linhas.map(l => (
             <tr key={l.id} className={cn('transition-colors hover:bg-muted', l.estornada && 'bg-muted/60 text-muted-foreground')}>
               <td className="whitespace-nowrap px-4 py-3">{dataPuraBr(l.data)}</td>
-              <td className="px-4 py-3 text-muted-foreground">{l.operadora}</td>
+              <td className={cn('px-4 py-3 text-muted-foreground', l.cnpj && 'whitespace-nowrap')} title={l.cnpj?.lojas || undefined}>
+                {l.operadora}
+                {l.cnpj && <span className="block text-xs tabular-nums">{l.cnpj.cnpj}</span>}
+              </td>
               <td className="px-4 py-3">
                 <div className="flex items-center gap-1.5">
                   <SeloDoTipo l={l} />
@@ -137,6 +141,7 @@ function ListaDoCelular({ linhas, podeVincular }: Props) {
               <span className="flex flex-wrap gap-x-2.5 text-[13px] tabular-nums text-muted-foreground">
                 <span>{diaMesBr(l.data)}</span>
                 <span>{l.operadora}</span>
+                {l.cnpj && <span>{l.cnpj.cnpj}</span>}
                 {l.estornada && <span>{NAO_SE_VINCULA}</span>}
               </span>
             </button>
@@ -204,6 +209,12 @@ function FolhaDaLinha({ l, podeVincular, onTravar }: FolhaProps & { onTravar: (t
         <LinhaDeDetalhe rotulo="Operadora">
           {l.operadora}{l.bandeira && <>, <span className="capitalize">{l.bandeira}</span></>}
         </LinhaDeDetalhe>
+        {l.cnpj && (
+          <LinhaDeDetalhe rotulo="CNPJ">
+            {l.cnpj.cnpj}
+            {l.cnpj.lojas && <span className="block text-xs text-muted-foreground">{l.cnpj.lojas}</span>}
+          </LinhaDeDetalhe>
+        )}
         {l.liquido !== null && <LinhaDeDetalhe rotulo="Líquido"><Valor valor={l.liquido} riscado={l.estornada} /></LinhaDeDetalhe>}
         {l.nsu && <LinhaDeDetalhe rotulo="NSU">{l.nsu}</LinhaDeDetalhe>}
         {l.portador && <LinhaDeDetalhe rotulo="Portador">{l.portador}</LinhaDeDetalhe>}

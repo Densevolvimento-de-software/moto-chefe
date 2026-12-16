@@ -8,16 +8,13 @@ import { lojasLiberadasParaConcluir, vendasComNfDoUsuario, vendasComNfVivaDoUsua
 import { listarLojasDoGrupoAtivo, podeAprovarVendaBaixoValor, podeAprovarPagamentoSensivelNoGrupoAtivo, getGrupoAtivo, contaDoGrupoAtivo } from '@/lib/grupo'
 import { listarUsuariosDoGrupo } from '@/lib/usuarios-do-grupo'
 import { PAPEIS_VENDE } from '@/lib/papeis-vende'
-import { listarModelosDaConta, nomeDoModeloNaLoja } from '@/lib/modelos-da-conta'
+import { listarModelosDaConta } from '@/lib/modelos-da-conta'
 import { listarOrigensAtivasDoGrupo } from '@/lib/queries/origens-venda'
-import { listarPedidosPorLoja, listarTodosPedidos, listarVendas } from '@/lib/queries/vendas'
+import { listarMotosParaPedido, listarPedidosPorLoja, listarTodosPedidos, listarVendas } from '@/lib/queries/vendas'
 import { checklistDasVendas } from '@/lib/checklist-vendas'
 import { lojasOndeVale } from '@/lib/lojas-onde-vale'
 import { pedidosEfetivaveisIds } from '@/lib/efetivar-pedido-permissao'
 import { listarAprovacoesPendentes } from '@/lib/queries/motos'
-import { db } from '@/lib/db'
-import { motos, modelos, lojas } from '@/lib/db/schema'
-import { eq, inArray, and } from 'drizzle-orm'
 import { PedidoCard } from './components/pedido-card'
 import { CriarPedidoDialog } from './components/criar-pedido-dialog'
 import { VendasFiltros } from './components/vendas-filtros'
@@ -29,7 +26,6 @@ import type { VendaComDetalhes } from '@/lib/queries/vendas'
 import { TIPOS_CARTAO, valorConciliadoManual } from '@/lib/conciliacao-status'
 import { descontosDasVendas } from '@/lib/queries/descontos'
 import { percentualDesconto, periodoAnteriorAoRegistro } from '@/lib/desconto'
-import { motoNaoArquivada } from '@/lib/queries/showroom'
 import { podeGerirConciliacao } from '@/lib/conciliacao-papeis'
 import { ehAdminDeLojas, filtrosDaLista, podeImprimirRelatorioVendas } from '@/lib/vendas-relatorio'
 import { escopoDeLojas } from '@/lib/vendas-escopo'
@@ -106,20 +102,7 @@ export default async function VendasPage({
   const [pedidos, vendasDoBanco, motosDisponiveis, lojasOpts, modelosOpts, vendedoresOpts, aprovacoesPendentes, podeAprovarValorMinimo] = await Promise.all([
     isAdmin ? listarTodosPedidos(lojaIdsGrupo) : listarPedidosPorLoja(usuario.lojaId!),
     listarVendas(filtros),
-    db
-      .select({
-        id:       motos.id,
-        chassi:   motos.chassi,
-        cor:      motos.cor,
-        marca:    modelos.marca,
-        modelo:   nomeDoModeloNaLoja(motos.lojaId),
-        lojaNome: lojas.nome,
-        lojaId:   motos.lojaId,
-      })
-      .from(motos)
-      .innerJoin(modelos, eq(motos.modeloId, modelos.id))
-      .innerJoin(lojas,   eq(motos.lojaId,   lojas.id))
-      .where(and(eq(motos.disponibilidade, 'disponivel'), motoNaoArquivada(), inArray(motos.lojaId, lojaIdsGrupo.length ? lojaIdsGrupo : lojaValues.length ? lojaValues : [usuario.lojaId ?? '']))),
+    listarMotosParaPedido(lojaIdsGrupo.length ? lojaIdsGrupo : lojaValues.length ? lojaValues : [usuario.lojaId ?? '']),
     listarLojasDoGrupoAtivo(usuario),
     contaDoGrupoAtivo(usuario).then(c => listarModelosDaConta(c)),
     listarUsuariosDoGrupo(grupoAtivo.id, { papeis: PAPEIS_VENDE }),
