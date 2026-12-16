@@ -9,9 +9,6 @@ import { grupoQuePaga } from './regime'
 type Executor = Pick<typeof db, 'select' | 'update' | 'transaction' | 'execute'>
 type ResultadoLigacao = { ok: true } | { ok: false; erro: string }
 
-// Uma frase só para a loja que não existe, a de outro grupo e a de outra Conta: quem pergunta não descobre onde ela está.
-const LOJA_NAO_ENCONTRADA = 'Loja não encontrada neste grupo'
-
 /**
  * Liga a ficha à loja que ela cobra (#704): sem a ligação a loja não paga mensalidade. A loja tem de ser do grupo da ficha, do tipo
  * loja (o CD não paga) e ativa. A cobrança dela conta daqui (`loja_ligada_em`), sem retroativas. Se o grupo já cobra (teve o 1º
@@ -29,11 +26,12 @@ export async function ligarFichaALoja(
   if (!ficha) return recusar('Adesão não encontrada')
   if (!ficha.grupoId) return recusar('Vincule a adesão a um grupo antes')
 
-  // Do grupo da ficha, na consulta: a loja de outro grupo ou de outra Conta e o id que não existe dão a mesma resposta.
+  // Do grupo da ficha, na consulta: a loja de outro grupo ou de outra Conta e o id que não existe dão uma frase só, e quem pergunta
+  // não descobre onde a loja está.
   const [loja] = ehUuid(p.lojaId)
     ? await exec.select({ tipo: lojas.tipo, ativa: lojas.ativa }).from(lojas).where(and(eq(lojas.id, p.lojaId), eq(lojas.grupoId, ficha.grupoId)))
     : []
-  if (!loja) return recusar(LOJA_NAO_ENCONTRADA)
+  if (!loja) return recusar('Loja não encontrada neste grupo')
   if (loja.tipo === 'cd') return recusar('O CD não paga mensalidade')
   if (!loja.ativa) return recusar('Loja desativada não gera cobrança')
 
@@ -52,9 +50,8 @@ export async function ligarFichaALoja(
   }
 
   // A ligação vale mesmo se a adesão falhar: o cron tenta de novo e põe o erro no resultado dele.
-  const { rows } = await exec.execute(sql`
-    select 1 from grupos g left join mensalidade_config c on c.grupo_id = g.id where g.id = ${ficha.grupoId} and ${grupoQuePaga}
-  `) as unknown as { rows: unknown[] }
+  const { rows } = await exec.execute(sql`select 1 from grupos g left join mensalidade_config c on c.grupo_id = g.id
+    where g.id = ${ficha.grupoId} and ${grupoQuePaga}`) as unknown as { rows: unknown[] }
   if (rows.length === 0) return { ok: true }
   try {
     await exec.transaction(sp => criarAdesaoDaLoja(sp, p.lojaId, agora))

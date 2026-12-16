@@ -49,13 +49,8 @@ export function LojaDaFicha({ adesao: a, grupos }: { adesao: AdesaoLinha; grupos
         <>
           <div className="flex flex-wrap items-start gap-2">
             {/* select nativo: o value é o id da loja, e o Select do design system mostraria o UUID. */}
-            <select
-              aria-label="Loja cobrada por esta ficha"
-              value={lojaId}
-              disabled={pendente}
-              onChange={e => setLojaId(e.target.value)}
-              className="min-w-[200px] flex-1 rounded-md border border-input bg-background px-3 py-2 text-sm"
-            >
+            <select aria-label="Loja cobrada por esta ficha" value={lojaId} disabled={pendente} onChange={e => setLojaId(e.target.value)}
+              className="min-w-[200px] flex-1 rounded-md border border-input bg-background px-3 py-2 text-sm">
               <option value="">Escolha a loja</option>
               {a.lojas.filter(l => l.paga && !l.adesaoId).map(l => <option key={l.id} value={l.id}>{l.nome}</option>)}
             </select>

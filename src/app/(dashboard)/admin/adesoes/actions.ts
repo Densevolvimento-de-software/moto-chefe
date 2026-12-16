@@ -89,15 +89,12 @@ export async function listarAdesoesAction() {
   const envioPorContrato = new Map(envios.map(e => [e.contratoId, e.envio]))
   const porAdesao = new Map(contratos.map(c => [c.adesaoId, { ...c, ultimoEnvio: envioPorContrato.get(c.id) ?? null }]))
   // Cada ficha leva só as lojas do grupo dela: se paga é decisão do servidor (`lojaQuePaga`), e `adesaoId` é a ficha que já cobra a loja.
-  const lojasDoGrupo = new Map<string, { id: string; nome: string; paga: boolean; adesaoId: string | null }[]>()
-  for (const { grupo_id, ...loja } of await execRows(sql`
-    select l.grupo_id, l.id, l.nome, ${lojaQuePaga} as paga, o.id as "adesaoId"
+  const lojasDoGrupo = new Map((await execRows(sql`
+    select l.grupo_id, json_agg(json_build_object('id', l.id, 'nome', l.nome, 'paga', ${lojaQuePaga}, 'adesaoId', o.id) order by l.nome) as lojas
     from lojas l left join adesoes_mova o on o.loja_id = l.id
     where l.grupo_id in (select grupo_id from adesoes_mova)
-    order by l.nome
-  `) as { grupo_id: string; id: string; nome: string; paga: boolean; adesaoId: string | null }[]) {
-    lojasDoGrupo.set(grupo_id, [...(lojasDoGrupo.get(grupo_id) ?? []), loja])
-  }
+    group by l.grupo_id
+  `) as { grupo_id: string; lojas: { id: string; nome: string; paga: boolean; adesaoId: string | null }[] }[]).map(r => [r.grupo_id, r.lojas]))
   return linhas.map(a => ({ ...a, contrato: porAdesao.get(a.id) ?? null, lojas: lojasDoGrupo.get(a.grupoId ?? '') ?? [] }))
 }
 
