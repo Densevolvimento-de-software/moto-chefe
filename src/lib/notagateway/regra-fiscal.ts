@@ -117,8 +117,9 @@ export async function salvarRegraFiscal(
       .returning({ grupoId: regrasFiscaisSaida.grupoId })
   }
   if (!gravada.length) gravada = await atualizar()
-  // Sem recusa a mostrar: só chega aqui se a linha do CNPJ sumir no meio da gravação. Erro do servidor, sem texto de tela.
-  if (!gravada.length) throw new Error('Regra fiscal não gravada: a linha do CNPJ sumiu durante a gravação')
+  // Sem recusa a mostrar: só chega aqui se a linha do CNPJ sumir no meio da gravação, ou no 2º CNPJ do grupo em banco ainda sem
+  // a 0239 (a chave antiga, por grupo, barra o insert). Erro do servidor, sem texto de tela.
+  if (!gravada.length) throw new Error('Regra fiscal não gravada: a linha do CNPJ sumiu durante a gravação ou falta a migração 0239')
 
   // Depois de gravar: a NG lenta só atrasa a resposta; fora, com erro ou sem credencial, a regra fica gravada e volta sem aviso.
   let aviso: string | null = null
