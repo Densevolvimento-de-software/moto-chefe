@@ -599,20 +599,52 @@ async function enviarSemResposta(t: Tela, resposta: ResultadoNumeracao) {
   return () => t.act(async () => { responder(); await esperar(50) })
 }
 
-test('T19: a resposta da gravação não tira o foco de quem digita em outro campo durante o envio (o outro cartão ou a regra), seja recusa, sucesso ou pedido de confirmação', async () => {
-  const foraDoCartao = { 'no outro cartão': () => campoDo(cartao('Produção'), 'Próximo número'), 'na regra': () => campoSolto('Natureza da operação') }
-  for (const [tipo, resposta] of RESPOSTAS_DA_GRAVACAO) {
-    for (const [onde, campo] of Object.entries(foraDoCartao)) {
-      const t = await abrir()
-      const responder = await enviarSemResposta(t, resposta)
-      const fora = campo()
-      fora.focus()
-      assert.ok(ehOMesmo(document.activeElement, fora), `${tipo}: o foco começou ${onde}`)
-      await responder()
-      assert.ok(ehOMesmo(document.activeElement, fora), `${tipo}: o foco ficou ${onde}`)
-      await t.desmontar()
-    }
+test('T19: a resposta da gravação não tira o foco de quem está em outro campo, botão ou link durante o envio, seja recusa, sucesso ou pedido de confirmação', async () => {
+  // Um link da página (o menu, por exemplo): o painel não tem nenhum.
+  const link = document.body.appendChild(document.createElement('a'))
+  link.href = '#fora-do-painel'
+  link.textContent = 'Link da página'
+  const foraDoCartao: Record<string, () => HTMLElement | undefined> = {
+    'no outro cartão': () => campoDo(cartao('Produção'), 'Próximo número'),
+    'na regra': () => campoSolto('Natureza da operação'),
+    'no botão Fechar': () => botao('Fechar'),
+    'num link da página': () => link,
   }
+  try {
+    for (const [tipo, resposta] of RESPOSTAS_DA_GRAVACAO) {
+      for (const [onde, achar] of Object.entries(foraDoCartao)) {
+        const t = await abrir()
+        const responder = await enviarSemResposta(t, resposta)
+        const fora = achar()
+        assert.ok(fora, `${tipo}: o alvo do foco existe ${onde}`)
+        fora.focus()
+        assert.ok(ehOMesmo(document.activeElement, fora), `${tipo}: o foco começou ${onde}`)
+        await responder()
+        assert.ok(ehOMesmo(document.activeElement, fora), `${tipo}: o foco ficou ${onde}`)
+        await t.desmontar()
+      }
+    }
+  } finally {
+    link.remove()
+  }
+})
+
+test('T19: a resposta de um cartão não tira o foco da caixa de confirmação do outro cartão', async () => {
+  gravar.mock.mockImplementationOnce(async () => ({ ok: false, confirmar: ['Uma frase'] }), 0)
+  let responder!: () => void
+  gravar.mock.mockImplementationOnce(() => new Promise<ResultadoNumeracao>(resolver => { responder = () => resolver({ ok: false, erro: 'Frase do servidor' }) }), 1)
+  const t = await abrir()
+  await preencher('Produção', 'Próximo número', '1350')
+  await t.clique('Salvar numeração de produção')
+  const caixaDaProducao = caixaDe(cartao('Produção'))
+  assert.ok(caixaDaProducao, 'a caixa da produção abriu')
+  await preencher('Homologação', 'Próximo número', '20')
+  await t.act(async () => { clicar(botao('Salvar numeração de homologação')); await esperar(50) })
+  caixaDaProducao.focus()
+  assert.ok(ehOMesmo(document.activeElement, caixaDaProducao), 'o foco começou na caixa da produção')
+  await t.act(async () => { responder(); await esperar(50) })
+  assert.equal(cartao('Homologação').querySelector('[role="alert"]')?.textContent, 'Frase do servidor', 'a resposta da homologação chegou')
+  assert.ok(ehOMesmo(document.activeElement, caixaDaProducao), 'o foco ficou na caixa da produção')
 })
 
 test('T19: com o foco em outro campo, o pedido de confirmação deixa a região de status dizendo "Confirmar antes de gravar", e ela volta a ficar vazia quando a caixa fecha', async () => {

@@ -60,14 +60,13 @@ function avisarNoCanto(r: ResultadoNumeracao, ambiente: Ambiente, cnpj: string) 
 type Mensagem = { tipo: 'sucesso' | 'erro'; texto: string; campo?: 'serie' | 'proximo' }
 type AlvoDoFoco = 'salvar' | 'serie' | 'proximo' | 'caixa'
 const TITULO_DA_CAIXA = 'Confirmar antes de gravar'
-const CONTROLE_QUE_RECEBE_FOCO = 'a[href], button, input, select, textarea'
 /**
- * A resposta pode levar até 45 s e o resto da tela segue editável: quem foi digitar no outro cartão, na regra ou na credencial não perde o foco quando ela chega.
- * Corpo da página, o próprio painel (que recebe o foco quando o botão trava) e o próprio cartão seguem como sempre.
+ * A resposta pode levar até 45 s e o resto da tela segue editável: quem foi digitar no outro cartão, na regra ou na credencial, ou está na caixa de confirmação do outro cartão, não perde o foco quando ela chega.
+ * Corpo da página e o próprio painel (que recebe o foco quando o botão trava) contêm o cartão, e o próprio cartão e o que há nele: com esses o foco segue como sempre.
  */
 function focoEstaForaDoCartao(cartao: HTMLElement | null) {
   const foco = document.activeElement
-  return !!cartao && !!foco && !cartao.contains(foco) && foco.matches(CONTROLE_QUE_RECEBE_FOCO)
+  return !!cartao && !!foco && !cartao.contains(foco) && !foco.contains(cartao)
 }
 /** O pedido que o servidor quer ver confirmado e as frases dele, como vieram; `mudou` é a segunda leitura das frases que não bate com a primeira. */
 type Confirmacao = { pedido: PedidoDeGravacao; frases: string[]; mudou: boolean }
