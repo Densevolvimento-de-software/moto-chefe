@@ -296,16 +296,16 @@ export function NfSaidaButton({ motoId, descricao, blingNfeId, gatilho, abrirAoM
               onVoltar={() => (blingUrl ? setEtapa('aguardando') : fechar())}
               outrasFormas={podeAdministrar && !blingUrl && (
                 <div className="border-t border-border">
-                  <button type="button" onClick={() => setOutras(!outras)} aria-expanded={outras} className="flex w-full items-center justify-between py-3 text-sm text-muted-foreground">
+                  <button type="button" onClick={() => setOutras(!outras)} aria-expanded={outras} className="flex w-full items-center justify-between gap-2 py-3 text-left text-sm text-muted-foreground">
                     Emitir de outro jeito (Bling ou nota já emitida)
-                    <ChevronDown className={cn('size-4 transition-transform', !outras && '-rotate-90')} />
+                    <ChevronDown className={cn('size-4 shrink-0 transition-transform', !outras && '-rotate-90')} />
                   </button>
                   {outras && (
-                    <div className="grid grid-cols-2 gap-2 pb-3">
-                      <Button variant="outline" onClick={criarNoBling} disabled={pending} className="h-11">
+                    <div className="flex flex-wrap gap-2 pb-3">
+                      <Button variant="outline" onClick={criarNoBling} disabled={pending} className="h-11 flex-1">
                         {pending ? 'Criando…' : 'Rascunho no Bling'}
                       </Button>
-                      <Button variant="outline" onClick={() => setEtapa('manual')} disabled={pending} className="h-11">Nota já emitida</Button>
+                      <Button variant="outline" onClick={() => setEtapa('manual')} disabled={pending} className="h-11 flex-1">Nota já emitida</Button>
                     </div>
                   )}
                   {erro && <p className="pb-3 text-sm text-destructive">{erro}</p>}

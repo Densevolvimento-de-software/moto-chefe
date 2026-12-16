@@ -325,8 +325,8 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
         <RenaveForm dados={renave} origem={renaveOrigem} parte={parte.id} onChange={atualizarRenave} />
         {erro && <p className="whitespace-pre-line border-l-2 border-l-destructive pl-3 text-sm text-destructive">{erro}</p>}
         <div className="sticky bottom-0 -mx-4 mt-auto flex gap-2 border-t border-border bg-background px-4 py-3">
-          <Button variant="outline" onClick={() => (passo === 0 ? onVoltar() : setPasso(passo - 1))} className="h-11">Voltar</Button>
-          <Button onClick={avancarDoRenave} className="h-11 flex-1">
+          <Button variant="outline" onClick={() => (passo === 0 ? onVoltar() : setPasso(passo - 1))} wrap className="min-h-11">Voltar</Button>
+          <Button wrap onClick={avancarDoRenave} className="min-h-11 flex-1">
             Avançar{porParte[parte.id] ? ` (faltam ${porParte[parte.id]} aqui)` : ''}
           </Button>
         </div>
@@ -341,8 +341,8 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
         <TransporteForm dados={transporte} onChange={atualizar => setTransporte(prev => atualizar(prev))} />
         {erro && <p className="whitespace-pre-line border-l-2 border-l-destructive pl-3 text-sm text-destructive">{erro}</p>}
         <div className="sticky bottom-0 -mx-4 mt-auto flex gap-2 border-t border-border bg-background px-4 py-3">
-          <Button variant="outline" onClick={() => setPasso(PARTES_RENAVE.length - 1)} className="h-11">Voltar</Button>
-          <Button onClick={avancarDoTransporte} className="h-11 flex-1">Conferir nota</Button>
+          <Button variant="outline" onClick={() => setPasso(PARTES_RENAVE.length - 1)} wrap className="min-h-11">Voltar</Button>
+          <Button wrap onClick={avancarDoTransporte} className="min-h-11 flex-1">Conferir nota</Button>
         </div>
       </div>
     )
@@ -419,7 +419,7 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
               </select>
             </div>
           </div>
-          <Button onClick={salvarFicha} disabled={pending} className="h-11 w-full">
+          <Button wrap onClick={salvarFicha} disabled={pending} className="min-h-11 w-full">
             {pending ? 'Salvando…' : 'Salvar ficha e continuar'}
           </Button>
         </div>
@@ -432,7 +432,7 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
             <p>{r.cliente.nome}</p>
             <p className="text-muted-foreground">{r.cliente.documento}</p>
             <p className="text-muted-foreground">{r.cliente.endereco}</p>
-            {r.cliente.email && !teste && <p className="text-muted-foreground">DANFE vai para {r.cliente.email}</p>}
+            {r.cliente.email && !teste && <p className="text-muted-foreground wrap-anywhere">DANFE vai para {r.cliente.email}</p>}
           </Bloco>
           <Bloco titulo="Moto" resumo={r.produto.descricao}>
             <p>{r.produto.descricao}</p>
@@ -450,7 +450,7 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
               </Button>
             )}
             {cestEdicao != null && (
-              <div className="flex items-end gap-2 pt-1">
+              <div className="flex flex-wrap items-end gap-2 pt-1">
                 <div className="space-y-1">
                   <Label htmlFor="cest-edicao" className="text-xs">CEST (7 dígitos)</Label>
                   <Input id="cest-edicao" inputMode="numeric" className="w-36" value={cestEdicao} onChange={e => setCestEdicao(e.target.value)} placeholder="2600100" />
@@ -540,7 +540,7 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
         {!r || bloqueadaProducao ? (
           <Button variant="outline" onClick={onVoltar} disabled={pending} className="h-11 flex-1">Voltar</Button>
         ) : (
-          <Button onClick={transmitir} disabled={pending || !conferido || faltamRenave > 0 || faltamTransporte || faltaDifal || faltaAno || bloqueiaPelaAdministracao} className="h-12 flex-1 gap-2 text-base">
+          <Button onClick={transmitir} disabled={pending || !conferido || faltamRenave > 0 || faltamTransporte || faltaDifal || faltaAno || bloqueiaPelaAdministracao} wrap className="min-h-12 flex-1 gap-2 text-base">
             <Send className="size-4" /> {teste ? 'Transmitir teste' : 'Emitir pelo MOVA'} · {brl(r.valor)}
           </Button>
         )}
@@ -663,9 +663,9 @@ function Historico({ notas, onAtualizada, podeAdministrar, papel }: { notas: Not
   const [aberto, setAberto] = useState(false)
   return (
     <div className="border-t border-border">
-      <button type="button" onClick={() => setAberto(!aberto)} aria-expanded={aberto} className="flex w-full items-center justify-between py-3 text-sm text-muted-foreground">
+      <button type="button" onClick={() => setAberto(!aberto)} aria-expanded={aberto} className="flex w-full items-center justify-between gap-2 py-3 text-left text-sm text-muted-foreground">
         Tentativas anteriores ({notas.length})
-        <ChevronDown className={cn('size-4 transition-transform', !aberto && '-rotate-90')} />
+        <Seta aberto={aberto} />
       </button>
       {aberto && <div className="space-y-2 pb-3">{notas.map(n => <NfSaidaCard key={n.id} nota={n} podeAdministrar={podeAdministrar} papel={papel} onAtualizada={onAtualizada} />)}</div>}
     </div>
