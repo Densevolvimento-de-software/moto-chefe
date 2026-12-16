@@ -146,14 +146,14 @@ export function EnviarContadorPorCnpj({ resumo }: { resumo: ResumoPorCnpj }) {
               ))}
             </ul>
           </div>
-          <DialogFooter className="mx-0 mb-0 items-center rounded-b-xl px-4">
-            <p className="text-xs text-muted-foreground sm:mr-auto">
+          <DialogFooter className="mx-0 mb-0 flex-row flex-wrap items-center rounded-b-xl px-4">
+            <p className="basis-full text-xs text-muted-foreground sm:flex-1 sm:basis-0">
               {naFila ? 'Um CNPJ por vez, na ordem.' : `O e-mail fica salvo no CNPJ quando você envia.${prontos.length > 1 && semEmail > 0
                 ? ` ${semEmail === 1 ? '1 CNPJ sem e-mail fica' : `${semEmail} CNPJs sem e-mail ficam`} de fora do envio de todos.` : ''}`}
             </p>
-            <Button variant="outline" size="lg" className={ALVO} disabled={ocupado} onClick={() => abrir(false)}>Fechar</Button>
-            {naFila && <Button variant="outline" size="lg" className={ALVO} onClick={parar}>Parar a fila</Button>}
-            {!ocupado && prontos.length > 1 && <Button size="lg" className={ALVO} onClick={() => enfileirar(prontos)}><Mail /> Enviar todos ({prontos.length})</Button>}
+            <Button variant="outline" size="lg" className={`${ALVO} flex-1 sm:flex-none`} disabled={ocupado} onClick={() => abrir(false)}>Fechar</Button>
+            {naFila && <Button variant="outline" size="lg" className={`${ALVO} flex-1 sm:flex-none`} onClick={parar}>Parar a fila</Button>}
+            {!ocupado && prontos.length > 1 && <Button size="lg" className={`${ALVO} flex-1 sm:flex-none`} onClick={() => enfileirar(prontos)}><Mail /> Enviar todos ({prontos.length})</Button>}
           </DialogFooter>
         </DialogContent>
       </Dialog>
