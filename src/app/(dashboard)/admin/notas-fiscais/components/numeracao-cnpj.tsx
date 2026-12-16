@@ -170,7 +170,7 @@ function CartaoDeNumeracao({ grupoId, c, ambiente, dados, aoMudarAtual, aoReler 
 
   const apontado = (campo: 'serie' | 'proximo') => mensagem?.campo === campo
   return (
-    <form ref={cartaoRef} role="group" aria-labelledby={`${id}-nome`} onSubmit={salvar} className="space-y-3 rounded-lg border bg-muted/60 p-3">
+    <form ref={cartaoRef} aria-labelledby={`${id}-nome`} onSubmit={salvar} className="space-y-3 rounded-lg border bg-muted/60 p-3">
       <p id={`${id}-nome`} className="text-xs font-medium text-muted-foreground">{nome}</p>
       <div className="space-y-1 text-sm">
         <p>
@@ -199,21 +199,25 @@ function CartaoDeNumeracao({ grupoId, c, ambiente, dados, aoMudarAtual, aoReler 
       {mensagem?.tipo === 'erro' && <p id={`${id}-erro`} role="alert" className="text-sm text-destructive">{mensagem.texto}</p>}
       {confirmacao && (
         <div
-          ref={caixaRef} role="group" aria-labelledby={`${id}-confirmar`} tabIndex={-1}
+          ref={caixaRef} role="group" aria-labelledby={`${id}-confirmar`} aria-describedby={`${id}-frases`} tabIndex={-1}
           className="space-y-2 rounded-lg border border-warning/50 bg-warning/10 p-3 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
         >
           <p id={`${id}-confirmar`} className="font-semibold">Confirmar antes de gravar</p>
-          {confirmacao.mudou && <p>Os números mudaram desde a última conferência. Leia de novo antes de gravar.</p>}
-          {/* A linha do Bling é só para conferir: o servidor não a conhece, e `confirmado` leva só as frases dele. */}
-          {ambiente === 'Producao' && dados.ultimasDoBling.filter(u => u.serie === confirmacao.pedido.serie).map(u => <p key={u.serie}>{linhaDoBling(u)}</p>)}
-          {confirmacao.frases.map(f => <p key={f}>{f}</p>)}
+          {/* O leitor de tela lê o título ao entrar na caixa e estas frases como a descrição dela: sem isso, "Gravar na Nota Gateway" viria antes de ouvi-las. */}
+          <div id={`${id}-frases`} className="space-y-2">
+            {confirmacao.mudou && <p>Os números mudaram desde a última conferência. Leia de novo antes de gravar.</p>}
+            {/* A linha do Bling é só para conferir: o servidor não a conhece, e `confirmado` leva só as frases dele. */}
+            {ambiente === 'Producao' && dados.ultimasDoBling.filter(u => u.serie === confirmacao.pedido.serie).map(u => <p key={u.serie}>{linhaDoBling(u)}</p>)}
+            {confirmacao.frases.map(f => <p key={f}>{f}</p>)}
+          </div>
           <div className="flex flex-wrap justify-end gap-2">
             <Button type="button" variant="outline" size="sm" wrap disabled={gravando} onClick={voltar} className={AREA_DE_TOQUE_NO_CELULAR}>Voltar</Button>
             <Button type="button" size="sm" wrap disabled={gravando} onClick={() => void enviar({ ...confirmacao.pedido, confirmado: confirmacao.frases })} className={AREA_DE_TOQUE_NO_CELULAR}>Gravar na Nota Gateway</Button>
           </div>
         </div>
       )}
-      <p role="status" className="text-sm empty:hidden">{gravando ? 'Gravando...' : mensagem?.tipo === 'sucesso' ? mensagem.texto : ''}</p>
+      {/* Vazia, a região fica fora da vista mas na árvore de acessibilidade: com `hidden` ela só nasceria junto do texto, e o leitor de tela não o anunciaria. */}
+      <p role="status" className="text-sm empty:sr-only">{gravando ? 'Gravando...' : mensagem?.tipo === 'sucesso' ? mensagem.texto : ''}</p>
       <Button ref={salvarRef} type="submit" size="sm" wrap disabled={gravando} className={AREA_DE_TOQUE_NO_CELULAR}>{`Salvar numeração de ${nome.toLowerCase()}`}</Button>
     </form>
   )

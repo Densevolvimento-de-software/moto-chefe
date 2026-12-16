@@ -65,9 +65,9 @@ async function abrir(c: LinhaCnpj = COM_EMPRESA, podeEditarCredencial = true, ou
   return Object.assign(t, { abrirOutro })
 }
 
-/** O cartão do ambiente: o grupo (`<form role="group">`) cujo nome acessível é o do ambiente. A caixa de confirmação também é um grupo, por isso o `form`. */
+/** O cartão do ambiente: o `<form>` cujo nome acessível (`aria-labelledby`) é o do ambiente. */
 function cartao(nome: 'Produção' | 'Homologação'): HTMLElement {
-  const achado = [...document.querySelectorAll('form[role="group"]')].find(f => document.getElementById(f.getAttribute('aria-labelledby') ?? '')?.textContent === nome)
+  const achado = [...document.querySelectorAll('form[aria-labelledby]')].find(f => document.getElementById(f.getAttribute('aria-labelledby') ?? '')?.textContent === nome)
   assert.ok(achado, `cartão de ${nome}`)
   return achado as HTMLElement
 }
@@ -132,7 +132,7 @@ test('T3: última do MOVA nula e Bling vazio dizem "sem informação", nunca "ne
 })
 
 test('T4: sem empresa, lendo, leitura que falhou e numeração nula: cada um diz a sua frase e nenhum mostra campo; sem empresa nem chega a ler', async () => {
-  const camposNoPainel = () => document.querySelectorAll('form[role="group"]').length
+  const camposNoPainel = () => document.querySelectorAll('form[aria-labelledby]').length
   const t = await abrir(SEM_EMPRESA)
   assert.ok(textoDaTela().includes('Cadastre a empresa na Nota Gateway acima para ler e gravar a numeração.'))
   assert.equal(camposNoPainel(), 0)
@@ -278,6 +278,12 @@ test('T7: quando o servidor pede confirmação, as frases aparecem ao pé da let
     ...frases,
   ])
   assert.equal(pedidos()[0].confirmado, undefined)
+  const descricao = document.getElementById(caixa.getAttribute('aria-describedby') ?? '')
+  assert.ok(descricao && caixa.contains(descricao), 'a caixa tem uma descrição dentro dela')
+  assert.deepEqual([...descricao.querySelectorAll('p')].map(p => p.textContent), [
+    'Última nota do Bling guardada no MOVA, série 1: nº 1100, de 05/11/2026. Pode haver outra depois.',
+    ...frases,
+  ], 'a descrição reúne a linha do Bling e as frases do servidor')
 
   await t.clique('Voltar')
   assert.equal(caixaDe(cartao('Produção')), undefined)
@@ -310,6 +316,7 @@ test('T8: se o segundo envio pede outras frases, a caixa troca as frases, avisa 
   await t.clique('Gravar na Nota Gateway')
   const caixa = caixaDe(cartao('Produção'))!
   assert.ok(textoDo(caixa).includes('Os números mudaram desde a última conferência. Leia de novo antes de gravar.'))
+  assert.ok(document.getElementById(caixa.getAttribute('aria-describedby') ?? '')?.textContent?.includes('Os números mudaram'), 'o aviso de números mudados também está na descrição da caixa')
   assert.ok(textoDo(caixa).includes('Frase B do servidor') && !textoDo(caixa).includes('Frase A do servidor'))
   assert.ok(ehOMesmo(document.activeElement, caixa), 'o foco voltou à caixa')
   await t.clique('Gravar na Nota Gateway')
@@ -525,7 +532,7 @@ test('T16 (N12): o painel avisa a lista da falta quando a lê e avisa que não h
   assert.equal(avisos.at(-1), false)
 })
 
-test('T18: cada cartão tem nome e a região de status já na tela, cada campo tem rótulo ligado e teclado numérico, o erro do limite é um alerta ligado ao campo e some ao digitar, e depois de gravar o foco volta ao botão', async () => {
+test('T18: cada cartão tem nome e uma região de status vazia no DOM, cada campo tem rótulo ligado e teclado numérico, o erro do limite é um alerta ligado ao campo e some ao digitar, e depois de gravar o foco volta ao botão', async () => {
   const t = await abrir()
   for (const nome of ['Produção', 'Homologação'] as const) {
     const c = cartao(nome)
@@ -534,7 +541,8 @@ test('T18: cada cartão tem nome e a região de status já na tela, cada campo t
       assert.equal(campo.getAttribute('inputmode'), 'numeric')
       assert.notEqual(campo.type, 'number', 'type=number aceitaria "1e3" e rolaria o valor com a roda')
     }
-    assert.ok(c.querySelector('[role="status"]'), 'o leitor de tela precisa da região antes do texto entrar nela')
+    assert.equal(c.getAttribute('role'), null, 'o <form> com nome já tem papel; role="group" nele não é aceito')
+    assert.equal(c.querySelector('[role="status"]')?.textContent, '', 'a região de status existe no DOM, vazia, antes de a mensagem entrar nela')
   }
 
   await preencher('Homologação', 'Próximo número', 'x')
