@@ -6,10 +6,12 @@ import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
 import { semearLoja } from '@/test/semear-conta'
 import { PERSONAS, semearContaComCd, sessaoDaPersona, type ContaComCd } from '@/test/semear-loja-cd'
+import { cifrar } from '@/lib/cripto'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) throw new Error('Use somente Postgres descartável local')
 process.env.DATABASE_URL = url
+process.env.CERT_MASTER_KEY ??= 'd'.repeat(64)
 
 // Quem entrou no portal, na ordem em que entrou: é o que prova que o CD sem login nunca foi tentado.
 const logins: string[] = []
@@ -23,10 +25,11 @@ let db: Db['db']
 let fabricaPorLoja: typeof import('./fabrica-por-loja')
 let fabricaContas: typeof import('./fabrica-contas')
 let pedidosFabrica: typeof import('./queries/pedidos-fabrica')
-// A: loja com login, loja sem login e CD sem login. B: loja com login e CD com login.
+// A: loja com login, loja sem login e CD sem login. B: loja com login e CD com login. C: loja com login e CD com login de senha ilegível.
 let a: ContaComCd
 let lojaSemLogin: string
 let b: ContaComCd
+let c: ContaComCd
 
 const comLogin = (lojaId: string, email: string) =>
   db.execute(sql`update lojas set fabrica_email = ${email}, fabrica_senha = 'senha' where id = ${lojaId}`)
@@ -42,6 +45,12 @@ before(async () => {
   await comLogin(a.lojaId, 'loja-a@teste.invalid')
   await comLogin(b.lojaId, 'loja-b@teste.invalid')
   await comLogin(b.cdId!, 'cd-b@teste.invalid')
+  c = await semearContaComCd(db, { prefixo: 'CD631B' })
+  await comLogin(c.lojaId, 'loja-c@teste.invalid')
+  // Pacote no formato da senha cifrada, mas com a tag trocada: não decifra (chave trocada ou dado corrompido).
+  const [iv, , dados] = cifrar('senha').split(':')
+  const ilegivel = [iv, Buffer.alloc(16).toString('base64'), dados].join(':')
+  await db.execute(sql`update lojas set fabrica_email = 'cd-c@teste.invalid', fabrica_senha = ${ilegivel} where id = ${c.cdId!}`)
 })
 
 after(async () => {
@@ -61,6 +70,12 @@ test('Garantias: o CD com login vira conta do portal, e a loja dele também', as
   const { contas, semCredencial } = await fabricaContas.listarContasFabrica(socio(b))
   assert.deepEqual(contas.map(c => c.lojaId).sort(), [b.lojaId, b.cdId!].sort())
   assert.deepEqual(semCredencial, [])
+})
+
+test('Garantias: o CD com login cuja senha não decifra volta ao aviso "sem credencial", como a loja comum, e não vira conta', async () => {
+  const { contas, semCredencial } = await fabricaContas.listarContasFabrica(socio(c))
+  assert.deepEqual(contas.map(x => x.lojaId), [c.lojaId])
+  assert.deepEqual(semCredencial, [await nomeDa(c.cdId!)])
 })
 
 test('Peças e pedidos da fábrica: o CD sem login some da leitura por loja, e a loja sem login continua como "sem_credencial"', async () => {

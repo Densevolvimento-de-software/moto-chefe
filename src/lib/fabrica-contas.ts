@@ -15,8 +15,6 @@ export type ContaFabrica = {
 export type LojaCredencial = {
   id: string
   nome: string
-  /** `lojas.tipo`; sem ele a loja vale como comum. */
-  tipo?: string
   fabricaEmail: string | null
   fabricaSenha: string | null
 }
@@ -31,7 +29,8 @@ const PAPEIS_GRUPO_INTEIRO = ['admin_geral', 'admin_socio']
 
 /**
  * O CD sem login no portal não é pendência (ADR-0030): ele não lança nem pede peça, então ninguém precisa cadastrar o login dele.
- * Com login, segue sendo lido, por causa das garantias antigas da conta.
+ * Com login, segue sendo lido, por causa das garantias antigas da conta. Vale o que está GRAVADO, antes de decifrar a senha: o CD
+ * com login e senha ilegível tem login, e a falha dele aparece como a de qualquer loja.
  */
 export function cdSemLoginNaFabrica(loja: { tipo?: string; fabricaEmail: string | null; fabricaSenha: string | null }): boolean {
   return ehLojaCd(loja.tipo) && !(loja.fabricaEmail?.trim() && loja.fabricaSenha?.trim())
@@ -67,7 +66,7 @@ export function filtrarContasDoUsuario(
     const senha = loja.fabricaSenha?.trim()
     if (email && senha) {
       contas.push({ lojaId: loja.id, lojaNome: loja.nome, email, senha })
-    } else if (!cdSemLoginNaFabrica(loja)) {
+    } else {
       semCredencial.push(loja.nome)
     }
   }
@@ -109,7 +108,10 @@ export async function listarContasFabrica(
     .where(and(eq(lojas.grupoId, grupo.id), eq(lojas.ativa, true)))
     .orderBy(lojas.nome)
 
-  return filtrarContasDoUsuario(usuario, doGrupo.map(l => ({ ...l, fabricaSenha: senhaOuNada(l) })))
+  return filtrarContasDoUsuario(
+    usuario,
+    doGrupo.filter(l => !cdSemLoginNaFabrica(l)).map(l => ({ ...l, fabricaSenha: senhaOuNada(l) })),
+  )
 }
 
 // Senha que não decifra (chave trocada, dado corrompido) deixa só esta loja sem

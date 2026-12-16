@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { filtrarContasDoUsuario, lojaDaContaDaGarantia, type LojaCredencial } from './fabrica-contas'
+import { cdSemLoginNaFabrica, filtrarContasDoUsuario, lojaDaContaDaGarantia, type LojaCredencial } from './fabrica-contas'
 
 const LOJAS: LojaCredencial[] = [
   { id: 'l1', nome: 'Pouso Alegre', fabricaEmail: 'pouso@x.com',    fabricaSenha: 's' },
@@ -80,27 +80,14 @@ test('pedido antigo de Varginha sincroniza pela conta velha, não pela de Vargin
 // ── CD (ADR-0030) ────────────────────────────────────────────────────────────
 // O CD não lança nem pede peça: sem login, ninguém precisa cadastrar um. Com login, é lido por causa das garantias antigas da conta.
 
-test('CD sem login não vira pendência "sem credencial"; a loja comum sem login continua nela', () => {
-  const { contas, semCredencial } = filtrarContasDoUsuario(GERAL, [
-    { id: 'cd', nome: 'CD', tipo: 'cd', fabricaEmail: null, fabricaSenha: null },
-    { id: 'l3', nome: 'Lavras', tipo: 'loja', fabricaEmail: null, fabricaSenha: null },
-  ])
-  assert.deepEqual(contas, [])
-  assert.deepEqual(semCredencial, ['Lavras'])
+test('CD sem login no portal conta como "sem login"; a loja comum sem login não', () => {
+  assert.equal(cdSemLoginNaFabrica({ tipo: 'cd', fabricaEmail: null, fabricaSenha: null }), true)
+  assert.equal(cdSemLoginNaFabrica({ tipo: 'loja', fabricaEmail: null, fabricaSenha: null }), false)
+  assert.equal(cdSemLoginNaFabrica({ fabricaEmail: null, fabricaSenha: null }), false)
 })
 
-test('CD com login segue virando conta do portal, com o mesmo e-mail e senha cadastrados', () => {
-  const { contas, semCredencial } = filtrarContasDoUsuario(GERAL, [
-    { id: 'cd', nome: 'CD', tipo: 'cd', fabricaEmail: 'cd@x.com', fabricaSenha: 's' },
-  ])
-  assert.deepEqual(contas.map(c => [c.lojaId, c.email]), [['cd', 'cd@x.com']])
-  assert.deepEqual(semCredencial, [])
-})
-
-test('CD com e-mail e senha só de espaço conta como sem login e fica fora do aviso', () => {
-  const { contas, semCredencial } = filtrarContasDoUsuario(GERAL, [
-    { id: 'cd', nome: 'CD', tipo: 'cd', fabricaEmail: '  ', fabricaSenha: '  ' },
-  ])
-  assert.deepEqual(contas, [])
-  assert.deepEqual(semCredencial, [])
+test('CD com e-mail e senha gravados tem login; e-mail ou senha só de espaço não conta', () => {
+  assert.equal(cdSemLoginNaFabrica({ tipo: 'cd', fabricaEmail: 'cd@x.com', fabricaSenha: 's' }), false)
+  assert.equal(cdSemLoginNaFabrica({ tipo: 'cd', fabricaEmail: '  ', fabricaSenha: '  ' }), true)
+  assert.equal(cdSemLoginNaFabrica({ tipo: 'cd', fabricaEmail: 'cd@x.com', fabricaSenha: null }), true)
 })
