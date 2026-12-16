@@ -5,8 +5,10 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { EnvioA1 } from './envio-a1'
 import { LogoDanfeSecao } from './logo-danfe'
-import { dataPuraBr } from '@/lib/data-venda'
+import { avisoDeVencimento } from './resumo-cnpj'
+import { dataPuraBr, hojeBrt } from '@/lib/data-venda'
 import { formatarCpfCnpj } from '@/lib/documento'
 import { salvarCredencialAction, salvarRegraAction, situacaoNaNgAction } from '../actions'
 import type { LinhaCnpj, RegraDoCnpj } from '@/lib/notagateway/notas-fiscais-tela'
@@ -85,15 +87,19 @@ export function PainelCnpj({ grupoId, c, logoUrl, podeEditarCredencial }: { grup
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="divide-y">
-          {/* Certificado A1: só a situação (o envio é em Configuração > Certificados) */}
-          <div className="px-6 py-4">
+          {/* Certificado A1: a situação para todos; o envio e a troca, só para o admin_geral (#628) */}
+          <div className="px-6 py-5 space-y-3">
             <Situacao
               ok={!!c.a1?.valido}
               titulo="Certificado A1"
               detalhe={c.a1
                 ? `${c.a1.titular} · CNPJ ${formatarCpfCnpj(c.a1.cnpj)} · ${c.a1.uf} · ${c.a1.valido ? 'válido até' : 'venceu em'} ${dataPuraBr(c.a1.validoAte)}`
-                : 'Nenhum certificado cadastrado para este CNPJ. Envie em Configuração > Certificados.'}
+                : 'Nenhum certificado cadastrado para este CNPJ.'}
+              aviso={avisoDeVencimento(c.a1, hojeBrt()) ?? undefined}
             />
+            {podeEditarCredencial
+              ? <EnvioA1 grupoId={grupoId} c={c} />
+              : <p className="text-[11px] text-muted-foreground">Só o Admin Geral envia ou troca o certificado.</p>}
           </div>
 
           {/* Credencial */}

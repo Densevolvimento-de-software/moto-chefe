@@ -98,7 +98,7 @@ export const SEM_REGRA_FISCAL = 'sem regra fiscal'
  * o CNPJ não tem linha de A1 (o grupo pode ter o A1 de outro CNPJ).
  */
 export type EstadoDoCnpjParaEmitir = {
-  /** `validoAte` é o dia (AAAA-MM-DD, em UTC), como a tela sempre mostrou. */
+  /** `validoAte` é o dia (AAAA-MM-DD, em Brasília): o do aviso de vencimento e o da recusa do A1 vencido no envio. */
   a1: { titular: string; validoAte: string; valido: boolean } | null
   empresa: boolean
   regra: boolean
@@ -116,7 +116,7 @@ export async function estadosDosCnpjsParaEmitir(pares: ParDoCnpj[], exec: Execut
   if (pares.length === 0) return []
   const rows = await linhas<{ temA1: boolean; titular: string; validoAte: string; valido: boolean; empresa: boolean; regra: boolean }>(exec, sql`
     select
-      d.grupo_id is not null as "temA1", d.titular, to_char(d.valido_ate at time zone 'UTC', 'YYYY-MM-DD') as "validoAte", d.valido_ate > now() as valido,
+      d.grupo_id is not null as "temA1", d.titular, to_char(d.valido_ate at time zone 'America/Sao_Paulo', 'YYYY-MM-DD') as "validoAte", d.valido_ate > now() as valido,
       exists (select 1 from notagateway_config n where n.grupo_id = p.grupo_id and n.cnpj_grupo_id = p.cnpj_grupo_id and coalesce(n.empresa_id, '') <> '') as empresa,
       exists (select 1 from regras_fiscais_saida r where r.grupo_id = p.grupo_id and r.cnpj_grupo_id = p.cnpj_grupo_id) as regra
     from unnest(${sql.param(pares.map(p => p.grupoId))}::uuid[], ${sql.param(pares.map(p => p.cnpjGrupoId))}::uuid[]) with ordinality as p(grupo_id, cnpj_grupo_id, ordem)

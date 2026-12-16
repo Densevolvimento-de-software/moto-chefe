@@ -43,7 +43,7 @@ e Vale ([Grupo](../../CONTEXT.md#organização)).
 
 | Papel | Quem é | Papel na rotina |
 |---|---|---|
-| `admin_geral` | Administrador do sistema | Configura grupos, usuários e certificados; vê tudo |
+| `admin_geral` | Administrador do sistema | Configura grupos e usuários e envia o certificado A1 de cada CNPJ (em Notas Fiscais); vê tudo |
 | `admin_socio` | Sócio | Acompanha resultados e aprova exceções (ex.: venda abaixo do preço mínimo); não opera a rotina |
 | `aux_adm` | Quem opera a loja | Estado físico das motos, finalização das vendas, caixa e conciliação |
 | vendedor | Vendedor da loja | Atende o cliente: reserva, venda e demanda |
@@ -138,7 +138,7 @@ loja, contas a pagar, pedidos da fábrica) e **Meus Documentos** (holerites do p
 | Bancos | Saldo das contas do grupo (Open Finance) |
 | Canais, Origens | Canais do relatório de Marketing; origens da venda ("por onde o cliente chegou") |
 | Kommo | Conexão com o CRM |
-| Notas Fiscais, Certificados | Configuração fiscal do grupo e certificado A1 para emitir a NF-e |
+| Notas Fiscais | Configuração fiscal de cada CNPJ do grupo, com o certificado A1 para emitir a NF-e |
 | Bling | Conexão com o ERP antigo, em desligamento |
 
 ## Integrações
