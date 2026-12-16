@@ -6,11 +6,13 @@ import test, { after, afterEach, mock } from 'node:test'
 import assert from 'node:assert/strict'
 import { montarDom } from '@/test/montar-dom'
 import { escolher } from '@/test/eventos-dom'
-import { botao, clicar, esperar, montarDialogo, textoDaTela } from '@/test/dialogo-em-tela'
+import { botao, clicar, esperar, montarDialogo, textoDaTela as textoBruto } from '@/test/dialogo-em-tela'
 import type { AdesaoLinha, GrupoOpcao } from '../actions'
 
 const { desmontar: desmontarDom } = montarDom()
 after(desmontarDom)
+// O app escreve o valor com `moeda()`: o espaço depois do "R$" é o não separável. Os testes leem com espaço comum, menos um que o confere.
+const textoDaTela = () => textoBruto().replace(/\u00a0/g, ' ')
 
 const ligar = mock.fn(async (_adesaoId: string, _lojaId: string): Promise<{ ok: true } | { ok: false; erro: string }> => ({ ok: true }))
 const toast = { success: mock.fn(), error: mock.fn() }
@@ -123,6 +125,7 @@ test('loja ligada: o nome, o selo, a data e os valores da ficha, sem campo nem b
   const tela = textoDaTela()
   assert.match(tela, /Loja BairroLigadaem 14\/12\/2026/)
   assert.ok(tela.includes('A cobrança desta loja segue os valores desta ficha: adesão de R$ 399,00 e mensalidade de R$ 499,00, a 1ª 30 dias depois do pagamento da adesão.'))
+  assert.ok(textoBruto().includes('mensalidade de R$\u00a0499,00'), 'o valor sai de moeda(), com o espaço não separável do app')
   assert.ok(tela.includes('Lojas do grupo: CD Norte (não paga), Loja Bairro (esta ficha), Loja Centro (ficha própria), Loja Fechada (não paga).'))
   assert.equal(seletor(), null)
   assert.equal(botao('Ligar à loja'), undefined)

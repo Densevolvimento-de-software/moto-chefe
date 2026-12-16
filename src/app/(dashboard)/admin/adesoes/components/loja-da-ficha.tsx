@@ -7,10 +7,9 @@ import { Button } from '@/components/ui/button'
 import { motivoBloqueioVinculo } from '@/lib/adesao-grupo'
 import { diaBrt } from '@/lib/data-venda'
 import { adesaoACobrar } from '@/lib/mensalidade/regras'
-import { formatarNumeroBR } from '@/lib/numero-br'
+import { moeda } from '@/lib/moeda'
 import { ligarFichaALojaAction, type AdesaoLinha, type GrupoOpcao } from '../actions'
 
-const reais = (valor: string | number | null) => `R$ ${formatarNumeroBR(valor ?? 0)}`
 const DICA = 'text-xs text-muted-foreground'
 
 /** A loja que a ficha cobra (#704): sem a ligação a loja não paga. Só oferece o que o servidor mandou; o servidor confere de novo. */
@@ -46,7 +45,7 @@ export function LojaDaFicha({ adesao: a, grupos }: { adesao: AdesaoLinha; grupos
             {!ligada.paga ? 'A loja está desativada: esta ficha não gera cobrança.'
               : !a.lojaLigadaEm && unica
               ? `O ${grupos.find(g => g.id === a.grupoId)?.nome ?? 'grupo'} tem 1 loja pagante: ela foi ligada a esta ficha na hora, sem escolher.`
-              : `A cobrança desta loja segue os valores desta ficha: ${cobraAdesao ? `adesão de ${reais(cobraAdesao)} e ` : ''}mensalidade de ${reais(a.valorMensal)}${cobraAdesao ? ', a 1ª 30 dias depois do pagamento da adesão' : ''}.`}
+              : `A cobrança desta loja segue os valores desta ficha: ${cobraAdesao ? `adesão de ${moeda(cobraAdesao)} e ` : ''}mensalidade de ${moeda(a.valorMensal ?? 0)}${cobraAdesao ? ', a 1ª 30 dias depois do pagamento da adesão' : ''}.`}
           </p>
         </>
       ) : bloqueio ? <p className={DICA}>{bloqueio}</p> : (
