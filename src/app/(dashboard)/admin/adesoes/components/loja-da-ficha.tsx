@@ -35,7 +35,7 @@ export function LojaDaFicha({ adesao: a, grupos }: { adesao: AdesaoLinha; grupos
         <>
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <Store aria-hidden className="size-[18px] text-muted-foreground" />
-            <span className="font-medium">{ligada.nome}</span>
+            <span className="font-semibold">{ligada.nome}</span>
             <Badge variant="outline" className="border-primary text-primary-text">Ligada</Badge>
             {a.lojaLigadaEm && <span className="text-muted-foreground">em {diaBrt(a.lojaLigadaEm)}</span>}
           </div>

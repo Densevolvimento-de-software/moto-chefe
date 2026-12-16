@@ -119,7 +119,7 @@ function CartaoDoGrupo({ g, hoje, pendente, onIsentar, onConferir }: {
             <li key={l.id} className={`rounded-md border p-2 text-sm ${l.paga ? '' : 'border-dashed bg-muted/50 text-muted-foreground'}`}>
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <span className="font-semibold">{l.nome}</span>
-                {l.paga ? <Selo s={situacaoDaLoja(g, l, hoje)} /> : <Badge variant="outline">{l.tipo === 'cd' ? 'CD' : 'Desativada'}</Badge>}
+                {l.paga ? <Selo s={situacaoDaLoja(g, l, hoje)} /> : <Badge variant="outline" className={SELOS.isento[0]}>{l.tipo === 'cd' ? 'CD' : 'Desativada'}</Badge>}
                 <span className="text-muted-foreground">
                   {!l.paga ? 'não paga' : l.valor_mensal ? `R$ ${formatarNumeroBR(Number(l.valor_mensal))} por mês` : 'Sem valor (ligue uma ficha à loja em Adesões)'}
                 </span>
