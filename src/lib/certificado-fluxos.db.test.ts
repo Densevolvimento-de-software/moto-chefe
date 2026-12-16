@@ -223,7 +223,7 @@ test('upload: A1 do CNPJ B, titular de outro CNPJ da Conta, serve ao CNPJ A com 
   assert.equal(linha.cnpjGrupoId, g.idA)
 })
 
-test('upload pelo painel do 2º CNPJ: o A1 dele grava ao lado do A1 do 1º, que fica como estava, e cada CNPJ fica pronto pelo seu', async () => {
+test('upload pelo painel do 2º CNPJ: o A1 dele grava ao lado do A1 do 1º, que fica como estava, e a falta do A1 some dos dois CNPJs', async () => {
   const g = await grupoDeDoisCnpjs()
   assert.deepEqual(await upload(form(g.base.grupoId, createTestPfx(g.cnpjA), { cnpjGrupoId: g.idA })), { ok: true, titular: 'EMPRESA TESTE' })
   const [antes] = await certificates([g.base.grupoId])
@@ -238,7 +238,7 @@ test('upload pelo painel do 2º CNPJ: o A1 dele grava ao lado do A1 do 1º, que 
     { cnpj: depoisDeA.cnpj, titular: depoisDeA.titular, validoAte: depoisDeA.validoAte, arquivo: depoisDeA.arquivo, uf: depoisDeA.uf },
     { cnpj: antes.cnpj, titular: antes.titular, validoAte: antes.validoAte, arquivo: antes.arquivo, uf: antes.uf },
   )
-  // Sem empresa e sem regra, mas com o A1: a falta do A1 sumiu dos dois CNPJs, cada um pela sua linha.
+  // Ainda sem empresa e sem regra, mas cada CNPJ já tem o A1 pela sua linha.
   assert.deepEqual(await faltas(g.base.grupoId, g.idA), ['sem empresa na Nota Gateway', 'sem regra fiscal'])
   assert.deepEqual(await faltas(g.base.grupoId, g.idB), ['sem empresa na Nota Gateway', 'sem regra fiscal'])
 })

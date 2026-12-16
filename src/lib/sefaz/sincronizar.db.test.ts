@@ -189,7 +189,7 @@ for (const raiz of ['outra', 'mesma'] as const) {
   })
 }
 
-// Os dois CNPJs do grupo têm o seu A1, e o do B é gravado antes: a ordem de gravação não decide qual A1 o Radar usa.
+// Os dois CNPJs do grupo têm o seu A1, com o do B gravado antes: o Radar usa o do CNPJ consultado, não o primeiro gravado.
 for (const consultado of ['A', 'B'] as const) {
   test(`Radar com 2 CNPJs e um A1 em cada: o Atualizar do ${consultado} consulta o ${consultado} com o A1 dele`, async () => {
     const raiz = cnpjDeTeste().slice(0, 8)
