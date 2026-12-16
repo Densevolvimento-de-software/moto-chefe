@@ -276,6 +276,21 @@ test('cartão já guardado com titular: a conexão sem nenhum titular informado 
   )
 })
 
+test('titular apagado do cartão num grupo não apaga o do mesmo cartão em outro grupo', async () => {
+  const a = await grupoComUrl('A', 'https://mcp.invalido.test/mcp/segredo-ficticio-a')
+  const b = await grupoComUrl('B', 'https://mcp.invalido.test/mcp/segredo-ficticio-b')
+  const [b1, b2, c1] = [novoId('b1'), novoId('b2'), novoId('c1')]
+  instalar({ contas: { BANK: [banco(b1, { taxNumber: '11111111111111' })], CREDIT: [cartao(c1)] } })
+  await lerContasDoGrupo(a.grupoId)
+  await lerContasDoGrupo(b.grupoId)
+  const antesDeB = await linhas(b.grupoId)
+  falso!.restaurar()
+  instalar({ contas: { BANK: [banco(b1, { taxNumber: '11111111111111' }), banco(b2, { taxNumber: '22222222222222' })], CREDIT: [cartao(c1)] } })
+  await lerContasDoGrupo(a.grupoId)
+  assert.equal((await linhaDe(a.grupoId, c1)).titular_documento, null)
+  assert.deepEqual(await linhas(b.grupoId), antesDeB)
+})
+
 test('conta que segue vindo atualiza banco, tipo, final e data da leitura, e não toca nas respostas', async () => {
   const g = await grupoComUrl('A')
   const b = novoId('b')
