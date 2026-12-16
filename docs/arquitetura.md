@@ -11,7 +11,6 @@ flowchart LR
   subgraph Usuarios["Quem usa"]
     Loja["Lojas e sócios<br/>(navegador)"]
     Cliente["Cliente<br/>(assinatura por link)"]
-    Agente["Agente no PC da loja<br/>(conciliação de cartão)"]
   end
 
   subgraph Vercel["Vercel — time MOVA (Pro), região gru1"]
@@ -27,7 +26,6 @@ flowchart LR
 
   Loja --> App
   Cliente --> App
-  Agente -->|"fila e resultado<br/>(CRON_SECRET)"| App
   Cron --> App
   App -->|"Drizzle + pg<br/>(pooler 6543)"| DB
   App --> Auth
@@ -54,8 +52,8 @@ fora. Roda no Fluid Compute da Vercel, na região `gru1` (`vercel.json`).
 - Ficam fora do middleware:
   - `/assinar` (o cliente entra com o token do link);
   - `/adesao` (formulário público de adesão de loja ao MOVA);
-  - **todas as rotas `/api/*`**, e cada uma se autentica sozinha: `CRON_SECRET` (cron e
-    conciliação), `JARVIS_API_TOKEN`, assinatura do webhook do Resend ou usuário logado (DANFE,
+  - **todas as rotas `/api/*`**, e cada uma se autentica sozinha: `CRON_SECRET` (cron),
+    `JARVIS_API_TOKEN`, assinatura do webhook do Resend ou usuário logado (DANFE,
     XML, relatório contábil).
 - `/api/health` é pública e só testa o banco.
 
@@ -76,26 +74,25 @@ fora. Roda no Fluid Compute da Vercel, na região `gru1` (`vercel.json`).
 
 | Serviço | Para quê | Direção | Credencial | Onde no código |
 |---|---|---|---|---|
-| Nota Gateway | Emitir NF-e de saída (homologação ou produção, por grupo) | app → serviço | por grupo, no banco, cifrada | `src/lib/notagateway/` |
+| Nota Gateway | Emitir NF-e de saída (homologação ou produção, por CNPJ) | app → serviço | token em env global (`NOTAGATEWAY_TOKEN`, conta única); `empresaId` por CNPJ, no banco | `src/lib/notagateway/` |
 | SEFAZ | Ler NF-e emitidas contra o CNPJ (notas recebidas), pelo botão da tela | app → SEFAZ, com certificado A1 | certificado A1 por grupo, cifrado | `src/lib/sefaz/` |
 | mcp.ai (Open Finance) | PIX recebidos, despesas, saldos e faturas das contas do grupo | app → serviço | endpoint por grupo, no banco, cifrado (fallback em env) | `src/lib/mcpai*.ts` |
 | mcp.ai (WhatsApp) | Avisos de venda e de pedidos da fábrica | app → serviço | **env global** (`MCPAI_WHATSAPP_URL`, `WHATSAPP_ALERTA_NUMERO`) | `src/lib/whatsapp/` |
 | Kommo | Leads, atividade e funis para Atendimento e Marketing | app → Kommo (OAuth ou token de longa duração) | **uma conexão global**, no banco, sem cifra | `src/lib/kommo.ts`, `/api/kommo/*` |
 | Resend | E-mail (contrato e códigos de assinatura, aviso de nova adesão) e webhook de status | app ↔ serviço | env (`RESEND_API_KEY`, `EMAIL_FROM`, `RESEND_WEBHOOK_SECRET`) | `src/lib/email.ts`, `/api/webhooks/resend` |
 | Portal da fábrica | Pedidos de peças, pedidos aguardando pagamento e garantias (leitura do portal com login por loja) | app → portal | por loja, no banco, sem cifra | `src/lib/fabrica-scraper.ts`, `src/lib/fabrica-por-loja.ts` |
-| Operadoras de cartão (Stone, PagueVeloz, InfinitePay) | Importar vendas de cartão para a conciliação | agente no PC da loja → operadora → app | sessão do navegador no PC da loja | `scripts/conciliacao/`, `/api/conciliacao/*` |
 | Bling | ERP antigo, ainda em convivência e a ser desligado | app → Bling (OAuth) | por grupo, no banco, sem cifra | `src/lib/bling.ts`, `/api/bling/*` |
 | Jarvis | Assistente que responde perguntas sobre o negócio consultando o MOVA | Jarvis → app | `JARVIS_API_TOKEN` | `/api/jarvis/*`, `src/lib/jarvis/` |
 
-Três integrações fogem do [ADR 0010](adr/0010-credencial-de-integracao-no-banco-cifrada.md)
+Quatro integrações fogem do [ADR 0010](adr/0010-credencial-de-integracao-no-banco-cifrada.md)
 (credencial por grupo, no banco, cifrada):
 - o WhatsApp usa env global;
+- o token da Nota Gateway é env global (`NOTAGATEWAY_TOKEN`, conta única da NG; ADR 0010, "Situação em 2026-12-12"); o `empresaId` segue por CNPJ, no banco;
 - o Kommo tem uma conexão só para todos os grupos;
 - Bling e fábrica não cifram.
 
 **Telegram:** o bot e os avisos por Telegram foram aposentados em 2026-08-10 (`952c29a`), e os
-avisos passaram para o WhatsApp. Sobraram restos: o agente de conciliação ainda avisa por
-Telegram (`scripts/conciliacao/navegador.ts`), a coluna `grupos.telegram_chat_id` e as variáveis
+avisos passaram para o WhatsApp. Sobraram restos: a coluna `grupos.telegram_chat_id` e as variáveis
 `TELEGRAM_*` ([`infra/segredos.md`](infra/segredos.md)).
 
 **Riscos conhecidos:**
@@ -109,9 +106,6 @@ Telegram (`scripts/conciliacao/navegador.ts`), a coluna `grupos.telegram_chat_id
 - **Cron da Vercel**, diário às 12h UTC (9h de Brasília): `/api/cron/pedidos-fabrica` lê o
   portal da fábrica de cada loja, grava os pedidos aguardando pagamento e avisa no WhatsApp. O
   botão "Atualizar" do dashboard faz a mesma leitura, sem avisar.
-- **Agente de conciliação**, no PC da loja: pergunta à fila (`/api/conciliacao/fila`) se há
-  pedido de importação, entra nos painéis das operadoras com a sessão do navegador e devolve as
-  vendas (`/api/conciliacao/cartao`). Ele lê o `.env.local` da máquina.
 - **Sincronizações sob demanda**, disparadas por quem abre a tela:
   - Kommo (Atendimento e Marketing, cache de 15 min);
   - PIX e despesas do Open Finance (cache de 10 min; saldos e faturas sempre ao vivo);

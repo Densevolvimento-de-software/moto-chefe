@@ -58,7 +58,8 @@ export function TransferenciaCard({ transferencia: t, papel, lojaIdUsuario }: Pr
   async function handleAceitar() {
     setLoading(true)
     try {
-      await aceitarTransferenciaAction(t.id)
+      const r = await aceitarTransferenciaAction(t.id)
+      if (!r.ok) toast.error(r.erro)
     } catch (e: unknown) {
       toast.error(e instanceof Error ? e.message : 'Erro ao aceitar transferência')
     } finally {

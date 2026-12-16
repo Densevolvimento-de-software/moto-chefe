@@ -189,11 +189,11 @@ Não testado; tempo não medido.
 - Nota Gateway: a chave de produção não vai para o staging (token apagado, `notagateway_config` sem
   segredo). O grupo "Grupo Teste Sul", da homologação da #66, não existe na produção: a restauração o
   apaga. Refazer os passos 2 a 5 de "Nota Gateway em homologação" (`docs/infra/staging.md`) depois da
-  réplica; a chave entra só pela tela. Configurações de grupo de produção com ambiente `Producao` são
+  réplica; o token vem da variável `NOTAGATEWAY_TOKEN`, não da réplica nem da tela. Configurações de grupo de produção com ambiente `Producao` são
   recusadas no staging pela trava de `src/lib/notagateway/ambiente.ts`.
 - Certificados A1 (`certificados_digitais` e `adesoes_mova.cert_arquivo`): os arquivos ficam no Storage, que
   não entra na réplica. Não testado: se a `CERT_MASTER_KEY` do staging for diferente da de produção, os
-  certificados copiados não abrem e a emissão de NF-e falha. O A1 não é copiado: o Luis envia pela tela no staging.
+  certificados copiados não abrem e a emissão de NF-e falha. O A1 não é copiado: o Luis envia pelo painel do CNPJ, em Notas Fiscais, no staging.
 - Integrações (Bling, Mercado Pago, Kommo, Vercel): credencial apagada, integração desligada. Sincronismo
   não roda, e isso é o esperado.
 - Login: e-mails reais trocados. Só entram os 16 usuários `@teste.meumova.com` do seed, com a senha de `SEED_SENHA`.

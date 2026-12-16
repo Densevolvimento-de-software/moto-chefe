@@ -1,6 +1,5 @@
-// Tipos e regras comuns aos coletores das três operadoras. Ficam aqui, e não
-// dentro do route handler, porque os scripts de coleta precisam importá-los
-// sem arrastar next/server e a conexão de banco junto.
+// Regras puras da conciliação de cartão, sem banco nem next/server: o servidor e
+// a tela leem a mesma regra.
 
 export const LINHA_PIX = 'pix'
 export const MP_BALANCE_LINE_TYPE = 'saldo_mp'
@@ -35,15 +34,6 @@ export function tipoDoCartao(texto: string): 'credito' | 'debito' | null {
   return null
 }
 
-export type Operadora = 'infinitypay' | 'stone' | 'pagueveloz' | 'mercadopago'
-
-export type PayloadConciliacao = {
-  operadora: Operadora
-  // CNPJ do grupo dono das maquininhas, com pontuação, como em grupos.cnpj.
-  grupoCnpj: string
-  transacoes: TransacaoCartao[]
-}
-
 const TRES_HORAS_MS = 3 * 60 * 60 * 1000
 
 /**
@@ -59,18 +49,6 @@ export function dataBrt(iso: string): string {
   const instante = new Date(iso)
   if (Number.isNaN(instante.getTime())) throw new Error(`Data inválida: ${iso}`)
   return new Date(instante.getTime() - TRES_HORAS_MS).toISOString().slice(0, 10)
-}
-
-/**
- * Chave de deduplicação. O NSU é a chave natural, mas a Stone não manda NSU —
- * nesse caso o id da operadora (guardado em rawData) evita reinserir a mesma
- * venda a cada rodada.
- */
-export function chaveDedup(t: TransacaoCartao): { campo: 'nsu' | 'id'; valor: string } | null {
-  if (t.nsu) return { campo: 'nsu', valor: t.nsu }
-  const id = t.rawData?.id
-  if (id != null && id !== '') return { campo: 'id', valor: String(id) }
-  return null
 }
 
 // Rótulos da linha da conciliação: a lista (curto) e a sugestão do painel de pagamentos.

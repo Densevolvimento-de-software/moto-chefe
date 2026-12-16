@@ -1,4 +1,5 @@
 import { getUsuarioLogado } from '@/lib/auth'
+import { usuarioPodeAcessar } from '@/lib/navegacao-servidor'
 import { exportarRelatorioGarantias } from '@/lib/queries/garantias'
 import { listarLojasDoGrupoAtivo, getGrupoAtivo } from '@/lib/grupo'
 import { redirect } from 'next/navigation'
@@ -38,7 +39,7 @@ export default async function GarantiasRelatorioPage({
   }>
 }) {
   const usuario = await getUsuarioLogado()
-  if (!['admin_geral', 'admin_socio', 'aux_adm'].includes(usuario.papel)) {
+  if (!['admin_geral', 'admin_socio', 'aux_adm'].includes(usuario.papel) || !usuarioPodeAcessar(usuario, '/garantias')) {
     redirect('/dashboard')
   }
 

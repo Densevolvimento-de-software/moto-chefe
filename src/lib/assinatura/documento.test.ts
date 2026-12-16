@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import {
   montarHtmlDocumento, CLAUSULA_ACEITE, LABEL_TIPO, ITENS_CARTILHA_BATERIA,
-  dadosVendedoraCompletos, avisoEmpresaIncompleta, checklistCompleto, descreverPagamentos, ITENS_CHECKLIST,
+  dadosVendedoraCompletos, contratoDoGrupoConfigurado, avisoEmpresaIncompleta, checklistCompleto, descreverPagamentos, ITENS_CHECKLIST,
   type DadosDocumento, type RespostasChecklist,
 } from './documento'
 
@@ -206,6 +206,28 @@ test('grupo sem qualificação cadastrada não pode emitir contrato', () => {
   assert.equal(dadosVendedoraCompletos({ ...DADOS, comarcaForo: '  ' }), false)
   assert.equal(dadosVendedoraCompletos({ ...DADOS, cidadeSede: '' }), false)
   assert.equal(dadosVendedoraCompletos(DADOS), true)
+})
+
+// Selo Contrato da lista de grupos (#632, D3): o contrato sai por qualquer CNPJ do grupo, então todos precisam da qualificação completa.
+const CNPJ_COMPLETO = { cnpj: '00000001000100', razaoSocial: 'EMPRESA UM LTDA', enderecoSede: 'Rua Um, 1', cidadeSede: 'Cidade Um', comarcaForo: 'Comarca Um' }
+
+test('selo Contrato: 1 CNPJ completo é configurado; sem razão social, endereço, cidade ou comarca, não', () => {
+  assert.equal(contratoDoGrupoConfigurado([CNPJ_COMPLETO]), true)
+  for (const campo of ['razaoSocial', 'enderecoSede', 'cidadeSede', 'comarcaForo'] as const) {
+    assert.equal(contratoDoGrupoConfigurado([{ ...CNPJ_COMPLETO, [campo]: null }]), false, `${campo} nulo`)
+    assert.equal(contratoDoGrupoConfigurado([{ ...CNPJ_COMPLETO, [campo]: '  ' }]), false, `${campo} só com espaços`)
+  }
+})
+
+test('selo Contrato: com 2 CNPJs, um incompleto deixa o grupo pendente, na ordem que for; os 2 completos, configurado', () => {
+  const incompleto = { ...CNPJ_COMPLETO, cnpj: '00000002000100', comarcaForo: null }
+  assert.equal(contratoDoGrupoConfigurado([CNPJ_COMPLETO, incompleto]), false)
+  assert.equal(contratoDoGrupoConfigurado([incompleto, CNPJ_COMPLETO]), false)
+  assert.equal(contratoDoGrupoConfigurado([CNPJ_COMPLETO, { ...CNPJ_COMPLETO, cnpj: '00000002000100' }]), true)
+})
+
+test('selo Contrato: grupo sem nenhum CNPJ é pendente', () => {
+  assert.equal(contratoDoGrupoConfigurado([]), false)
 })
 
 test('aviso de cadastro incompleto nomeia a empresa do contrato, não "este grupo"', () => {

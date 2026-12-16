@@ -4,7 +4,7 @@
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
-import { cnpjDeTeste, cnpjIdDoGrupo, recusado, semearContaBase, semearGrupo, semearSegundoCnpj, semearUsuario } from '@/test/semear-conta'
+import { cnpjDeTeste, cnpjIdDoGrupo, recusado, semearContaBase, semearDoisCnpjs, semearGrupo, semearSegundoCnpj, semearUsuario } from '@/test/semear-conta'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -200,5 +200,47 @@ test('trava de grupo errado só enxerga terminal da própria Conta (#460)', asyn
 
     assert.deepEqual(await gruposDoTerminalNaConta(tx, contaB, 'SERIAL-A'), [])
     assert.deepEqual(await gruposDoTerminalNaConta(tx, contaB, 'SERIAL-B2'), [outroB.id])
+  })
+})
+
+test('num grupo de 2 CNPJs, cada loja lista só as maquininhas do próprio CNPJ (#633)', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const g = await semearDoisCnpjs(tx, { prefixo: 'MQ633', nome: 'Listagem' })
+    await linhas(tx, sql`insert into maquininhas (grupo_id, cnpj_grupo_id, nome, operadora) values (${g.grupoId}, ${g.cnpjAId}, 'Stone A', 'stone')`)
+    await linhas(tx, sql`insert into maquininhas (grupo_id, cnpj_grupo_id, nome, operadora) values (${g.grupoId}, ${g.cnpjBId}, 'Pague B', 'pagueveloz')`)
+    assert.deepEqual((await mod.maquininhasDaLoja(tx, g.lojaId)).map(m => m.operadora), ['stone'])
+    assert.deepEqual((await mod.maquininhasDaLoja(tx, g.lojaBId)).map(m => m.operadora), ['pagueveloz'])
+  })
+})
+
+test('num grupo de 2 CNPJs, a loja recusa operadora que só existe no outro CNPJ (#633)', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const g = await semearDoisCnpjs(tx, { prefixo: 'MQ633', nome: 'Recusa' })
+    await linhas(tx, sql`insert into maquininhas (grupo_id, cnpj_grupo_id, nome, operadora) values (${g.grupoId}, ${g.cnpjAId}, 'Stone A', 'stone')`)
+    await linhas(tx, sql`insert into maquininhas (grupo_id, cnpj_grupo_id, nome, operadora) values (${g.grupoId}, ${g.cnpjBId}, 'Pague B', 'pagueveloz')`)
+    await assert.rejects(mod.conferirMaquininhas(tx, g.lojaId, [{ operadora: 'pagueveloz' }]), /Maquininha não encontrada/)
+    await assert.rejects(mod.conferirMaquininhas(tx, g.lojaBId, [{ operadora: 'stone' }]), /Maquininha não encontrada/)
+    await mod.conferirMaquininhas(tx, g.lojaId, [{ operadora: 'stone' }])
+    await mod.conferirMaquininhas(tx, g.lojaBId, [{ operadora: 'pagueveloz' }])
+  })
+})
+
+test('num grupo de 2 CNPJs, edição de venda antiga mantém a operadora gravada e recusa a nova do outro CNPJ (#633)', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const g = await semearDoisCnpjs(tx, { prefixo: 'MQ633', nome: 'Edicao' })
+    await linhas(tx, sql`insert into maquininhas (grupo_id, cnpj_grupo_id, nome, operadora) values (${g.grupoId}, ${g.cnpjAId}, 'Stone A', 'stone')`)
+    await linhas(tx, sql`insert into maquininhas (grupo_id, cnpj_grupo_id, nome, operadora) values (${g.grupoId}, ${g.cnpjBId}, 'Pague B', 'pagueveloz')`)
+    await linhas(tx, sql`insert into maquininhas (grupo_id, cnpj_grupo_id, nome, operadora) values (${g.grupoId}, ${g.cnpjBId}, 'Infinity B', 'infinitypay')`)
+    await mod.conferirMaquininhas(tx, g.lojaId, [{ operadora: 'pagueveloz' }], ['pagueveloz'])
+    await assert.rejects(mod.conferirMaquininhas(tx, g.lojaId, [{ operadora: 'infinitypay' }], ['pagueveloz']), /Maquininha não encontrada/)
+  })
+})
+
+test('CD (sem CNPJ) de grupo de 1 CNPJ não lista nem aceita maquininha do grupo (#633)', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await semearConta(tx, 'A', '11111111000191', 'stone')
+    const [cd] = await linhas(tx, sql`insert into lojas (nome, cidade, endereco, grupo_id, tipo) values ('CD MQ633', 'C', 'R', ${a.grupoId}, 'cd') returning id`)
+    assert.deepEqual(await mod.maquininhasDaLoja(tx, cd.id), [])
+    await assert.rejects(mod.conferirMaquininhas(tx, cd.id, [{ operadora: 'stone' }]), /Maquininha não encontrada/)
   })
 })

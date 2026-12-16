@@ -3,6 +3,8 @@ import { db } from '@/lib/db'
 import { grupos, lojas } from '@/lib/db/schema'
 import { podeVerGrupo } from '@/lib/acesso-grupo'
 import { podeVendedorReservarForaDaLoja } from '@/lib/loja-galpao'
+import { ehLojaCd, FRASE_CD_SO_MOTO } from '@/lib/loja-cd'
+import { RecusaUsuario } from '@/lib/resultado-action'
 
 type Executor = Pick<typeof db, 'select'>
 
@@ -84,14 +86,32 @@ export async function podeEditarVendaDaLoja(usuario: UsuarioDeAcesso, lojaId: st
   return podeAbrirRegistroDaLoja(usuario, lojaId, exec)
 }
 
+// A loja é CD (lojas.tipo = 'cd', ADR-0030)? Lê pelo id, sem Conta: quem chama já conferiu a Conta
+// (no where da moto) ou o acesso à loja. Loja inexistente não é CD.
+export async function lojaIdEhCd(lojaId: string, exec: Executor = db): Promise<boolean> {
+  const [loja] = await exec.select({ tipo: lojas.tipo }).from(lojas).where(eq(lojas.id, lojaId)).limit(1)
+  return ehLojaCd(loja?.tipo)
+}
+
+// Lançamento novo que grava em loja (caixa, OS, agenda, cupom, despesa, conta a pagar, demanda, garantia, peças) não grava no CD
+// (ADR-0030, #631), nem para quem o tem como loja no cadastro nem para o sócio que o escolhe. Quem chama já conferiu a Conta
+// e o acesso à loja: a frase do CD de outra Conta revelaria que o id existe.
+export async function exigirLojaQueLanca(lojaId: string, exec: Executor = db): Promise<void> {
+  if (await lojaIdEhCd(lojaId, exec)) throw new RecusaUsuario(FRASE_CD_SO_MOTO)
+}
+
 // Reservar, vender ou pedir venda de uma moto: como podeAgirNaLoja, mais a exceção
 // do Galpão Matriz para quem vende (CONTEXT.md), dentro do grupo dele. É a regra que
 // a tela já aplica; aqui ela vale também para quem chama a action direto.
+// A moto do CD não se vende nem se reserva, em nenhum papel (admin_geral incluído): a trava vem antes das
+// duas regras. O `false` é o mesmo de quem não tem acesso; quem quiser dar a frase do CD (motoDoUsuario)
+// pergunta por lojaIdEhCd só depois de conferir a Conta.
 export async function podeVenderMotoDaLoja(
   usuario: { papel: string; papeisExtras?: readonly string[] | null; lojaId: string | null; gruposAcesso?: readonly string[] | null; contaId: string | null; grupoLiberado?: string | null },
   lojaId: string,
   exec: Executor = db,
 ): Promise<boolean> {
+  if (await lojaIdEhCd(lojaId, exec)) return false
   if (await podeAgirNaLoja(usuario, lojaId, exec)) return true
   const vende = usuario.papel === 'vendedor' || (usuario.papeisExtras ?? []).includes('vendedor')
   return vende && podeVendedorReservarForaDaLoja(lojaId) && (await podeAbrirRegistroDaLoja(usuario, lojaId, exec))

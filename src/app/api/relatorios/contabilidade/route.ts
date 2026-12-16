@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server'
 import * as XLSX from 'xlsx'
 import { getUsuarioLogado } from '@/lib/auth'
+import { usuarioPodeAcessar } from '@/lib/navegacao-servidor'
 import { getGrupoAtivo, listarLojaIdsDoGrupoAtivo } from '@/lib/grupo'
 import { dadosExportContabil, competenciaTexto } from '@/lib/queries/export-contabil'
 import { competenciasEntre, MAX_MESES_EXPORT } from '@/lib/export-contabil'
 
-// Mesmo gate da tela do DRE e da rota de impressão. Demonstrativo com despesa
+// Além do papel, vale a regra do menu da tela do DRE (bloqueio por pessoa). Demonstrativo com despesa
 // linha a linha não é assunto de balcão.
 const PAPEIS = ['admin_geral', 'admin_socio']
 
@@ -35,7 +36,7 @@ export async function GET(req: NextRequest) {
   } catch {
     return NextResponse.redirect(new URL('/login', req.url))
   }
-  if (!PAPEIS.includes(usuario.papel)) {
+  if (!PAPEIS.includes(usuario.papel) || !usuarioPodeAcessar(usuario, '/admin/dre')) {
     return NextResponse.json({ error: 'Sem permissão' }, { status: 403 })
   }
 

@@ -196,6 +196,8 @@ export const COLUNAS: Record<string, Regra> = {
   'despesas_open_finance.favorecido_nome': { k: 'mapa', tipo: 'nome' },
   'despesas_open_finance.descricao': { k: 'texto' },
   'open_finance_contas_despesa.conta_id': { k: 'mapa', tipo: 'id_externo' },
+  'open_finance_contas.conta_mcpai': { k: 'mapa', tipo: 'id_externo' },
+  'open_finance_contas.titular_documento': { k: 'mapa', tipo: 'doc' },
   'beneficiarios_despesa.nome': { k: 'mapa', tipo: 'nome' },
   'favorecidos_nao_operacionais.cnpj': { k: 'mapa', tipo: 'doc' },
   'favorecidos_nao_operacionais.nome_padrao': { k: 'mapa', tipo: 'nome' },

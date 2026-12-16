@@ -13,6 +13,9 @@ export const CHAVE_CATALOGO_PECAS_POR_LOJA = 'catalogo_pecas_por_loja' as const
 export const CHAVE_MOVER_MOTO_OUTRO_CNPJ = 'mover_moto_outro_cnpj' as const
 // "Cancelar venda" com a NF de devolução Autorizada (#713). Decide pelo grupo da loja da venda; desligada, é o comportamento de antes da #713.
 export const CHAVE_CANCELAR_VENDA_DEVOLVIDA = 'cancelar_venda_devolvida' as const
+// Grupo com mais de um CNPJ e CD no cadastro (ADR-0026, #632). Decide pelo grupo da loja que se cria. Desligada, o grupo
+// usa um CNPJ só e não tem CD, como antes.
+export const CHAVE_GRUPO_VARIOS_CNPJS = 'grupo_varios_cnpjs' as const
 
 // Lista única das Liberações gradual (ADR-0022). A chave fica gravada no banco: renomear uma chave
 // perde o estado dela. Tirar uma chave daqui é o passo de remoção (#365).
@@ -24,7 +27,7 @@ export const LIBERACOES_GRADUAIS = [
   { chave: CHAVE_NF_SAIDA_VENDEDOR, nome: 'NF de saída pelo vendedor' },
   { chave: CHAVE_DASHBOARD_MECANICO_SEM_FATURAMENTO, nome: 'Dashboard do mecânico: sem faturamento da loja' },
   { chave: CHAVE_CATALOGO_PECAS_POR_LOJA, nome: 'Peças: catálogo por loja' },
-  { chave: 'grupo_varios_cnpjs', nome: 'Grupo com vários CNPJs' },
+  { chave: CHAVE_GRUPO_VARIOS_CNPJS, nome: 'Grupo com vários CNPJs' },
   { chave: CHAVE_MOVER_MOTO_OUTRO_CNPJ, nome: 'Entrada: moto de outro CNPJ do grupo' },
   { chave: CHAVE_CANCELAR_VENDA_DEVOLVIDA, nome: 'Vendas: cancelar venda com NF devolvida' },
 ] as const

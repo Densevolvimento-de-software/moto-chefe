@@ -7,7 +7,8 @@ import { getUsuarioLogado } from '@/lib/auth'
 import { hojeBrt } from '@/lib/data-venda'
 import { buscarPagamentos, consultarPagamento } from '@/lib/mercadopago/cliente'
 import { aplicarBaixa } from '@/lib/mensalidade/baixa'
-import { estaBloqueado, valorAtualizado } from '@/lib/mensalidade/regras'
+import { lojasBloqueadas, valorAtualizado } from '@/lib/mensalidade/regras'
+import { lojaQuePaga } from '@/lib/mensalidade/regime'
 
 async function assertAdmin() {
   const u = await getUsuarioLogado()
@@ -19,30 +20,40 @@ export async function listarMensalidadesAction() {
   await assertAdmin()
   const hoje = hojeBrt()
   const gruposLinhas = await execRows(sql`
-    select g.id, g.nome, coalesce(c.isento, false) as isento, g.primeiro_acesso_em::text as primeiro_acesso_em,
-           coalesce(c.valor_mensal, a.valor_mensal)::text as valor_mensal
+    select g.id, g.nome, coalesce(c.isento, false) as isento, g.primeiro_acesso_em::text as primeiro_acesso_em
     from grupos g
     left join mensalidade_config c on c.grupo_id = g.id
-    left join adesoes_mova a on a.grupo_id = g.id
     where g.ativo
     order by g.nome
-  `) as { id: string; nome: string; isento: boolean; primeiro_acesso_em: string | null; valor_mensal: string | null }[]
+  `) as { id: string; nome: string; isento: boolean; primeiro_acesso_em: string | null }[]
+  // As lojas em consulta à parte: a ficha é única por loja (índice), então o join não a repete, e o grupo não multiplica por loja.
+  const lojasLinhas = await execRows(sql`
+    select l.id, l.grupo_id, l.nome, l.tipo, l.ativa, ${lojaQuePaga} as paga, a.valor_mensal::text as valor_mensal, a.id is not null as tem_ficha
+    from lojas l
+    join grupos g on g.id = l.grupo_id and g.ativo
+    left join adesoes_mova a on a.loja_id = l.id
+    order by ${lojaQuePaga} desc, l.nome
+  `) as { id: string; grupo_id: string; nome: string; tipo: string; ativa: boolean; paga: boolean; valor_mensal: string | null; tem_ficha: boolean }[]
   const abertas = await db.select({
-    id: mensalidades.id, grupoId: mensalidades.grupoId, tipo: mensalidades.tipo, competencia: mensalidades.competencia,
+    id: mensalidades.id, grupoId: mensalidades.grupoId, lojaId: mensalidades.lojaId, tipo: mensalidades.tipo, competencia: mensalidades.competencia,
     valor: mensalidades.valor, acrescimo: mensalidades.acrescimo, vencimento: mensalidades.vencimento,
     temLink: sql<boolean>`${mensalidades.linkPagamento} is not null`,
   }).from(mensalidades).where(eq(mensalidades.status, 'aberta')).orderBy(mensalidades.vencimento)
 
   return gruposLinhas.map(g => {
-    // Valor do dia, com multa e juros: o mesmo que o lojista vê em /mensalidade.
     const doGrupo = abertas.filter(m => m.grupoId === g.id)
-      .map(m => ({ ...m, total: valorAtualizado(m, hoje).total }))
+    // Grupo isento não bloqueia: as cobranças seguem abertas, mas nenhuma loja cai.
+    const bloqueadas = g.isento ? new Set<string>() : lojasBloqueadas(doGrupo, hoje)
     return {
       ...g,
       // timestamptz::text vem em UTC; o dia mostrado é o de Brasília.
       primeiro_acesso_em: g.primeiro_acesso_em ? hojeBrt(new Date(g.primeiro_acesso_em)) : null,
-      abertas: doGrupo,
-      bloqueado: !g.isento && estaBloqueado(doGrupo, hoje),
+      lojas: lojasLinhas.filter(l => l.grupo_id === g.id).flatMap(({ grupo_id: _, ...l }) => {
+        // Valor do dia, com multa e juros: o mesmo que o lojista vê em /mensalidade.
+        const daLoja = doGrupo.filter(m => m.lojaId === l.id).map(m => ({ ...m, total: valorAtualizado(m, hoje).total }))
+        // Loja desativada só aparece enquanto tem cobrança em aberto.
+        return l.ativa || daLoja.length > 0 ? [{ ...l, abertas: daLoja, bloqueada: bloqueadas.has(l.id) }] : []
+      }),
     }
   })
 }

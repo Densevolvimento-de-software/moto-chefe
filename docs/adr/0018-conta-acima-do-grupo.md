@@ -27,7 +27,8 @@ configurações são globais e apareceriam para qualquer cliente novo.
   fora (WhatsApp); não há fluxo de pedido no sistema. A autorização guarda quem concedeu, para quem,
   grupo, papel, quando e quando foi revogada, com o aceite, por clique, de um texto fixo pelo
   `admin_socio` que concede. Vale até ser revogada; a revogação corta o acesso na hora.
-  Não gera cobrança; o bloqueio do grupo por falta de pagamento derruba também quem entra por ela.
+  Não gera cobrança; o bloqueio do grupo por falta de pagamento derruba também quem entra por ela (desde o #704,
+  só quando o sócio cairia no grupo: [ADR-0028](0028-open-finance-conta-a-conta-e-mensalidade-por-loja.md), adendo de 2026-12-14, D4).
 - **Adesão de CNPJ novo**: o `admin_geral` escolhe "Conta nova" ou "Conta existente". O lojista
   não escolhe.
 - **Isolamento**: banco único, filtro por Conta/grupo no app e RLS por Conta como segunda camada.

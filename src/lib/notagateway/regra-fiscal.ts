@@ -1,0 +1,135 @@
+import { and, eq, sql } from 'drizzle-orm'
+import { db } from '@/lib/db'
+import { regrasFiscaisSaida } from '@/lib/db/schema'
+import { cnpjDoGrupoEscolhido, podeUsuarioVerGrupo } from '@/lib/grupo'
+import { FRASE_CNPJ_NAO_ENCONTRADO } from '@/lib/grupo-cnpj'
+import { podeConfigurarFiscal } from '@/app/(dashboard)/vendas/papeis-nf-saida'
+import { configNotaGatewayDoCnpj, type CadastroDaEmpresaNg, type ConfigNotaGateway } from './client'
+import { avisoDoRegime } from './avisos-cadastro'
+import { grupoQueOUsuarioVe } from './grupo-visivel'
+
+/**
+ * Regra de saída de cada CNPJ do grupo: o que a NOSSA nota leva e não vem do XML de entrada. A do Sul de Minas
+ * nasceu das ~200 notas já aceitas pela SEFAZ; a de um lojista novo começa vazia e quem preenche é o
+ * contador dele. Depois de gravar, o aviso de regime compara o ICMS da regra com o optanteSimplesNacional
+ * da NG (só com credencial no CNPJ). É aviso: não impede a gravação.
+ */
+
+type Executor = Pick<typeof db, 'select' | 'insert' | 'update'>
+
+export type DependenciasRegra = {
+  /** Cadastro da empresa na NG (Consultar Empresa), para o aviso de regime. */
+  cadastroDaEmpresaNaNg: (cfg: ConfigNotaGateway) => Promise<CadastroDaEmpresaNg>
+}
+
+export const FRASE_REGRA_ESCOLHER_CNPJ = 'Este grupo tem mais de um CNPJ. Escolha o CNPJ da regra fiscal.'
+export const FRASE_REGRA_JA_TEM_OUTRO_CNPJ = 'Este grupo já tem a regra fiscal de outro CNPJ. Por enquanto, cada grupo guarda só uma.'
+
+export type RegraPayload = {
+  grupoId: string
+  /** CNPJ do grupo que a regra serve. Sem ele, o grupo tem de ter um CNPJ só. */
+  cnpjGrupoId?: string
+  naturezaOperacao: string
+  cfopInterno: string
+  cstIcmsInterno: string
+  cfopInterestadual: string
+  cstIcmsInterestadual: string
+  aliquotaIcmsInterestadual: string
+  cstPis: string
+  aliquotaPis: string
+  cstCofins: string
+  aliquotaCofins: string
+  cstIpi: string
+  cstIbsCbs: string
+  classTribIbsCbs: string
+  /** Sem ele, a coluna não é tocada: o regime vem da NG (Q6a), e a regra nova fica com o padrão da coluna. */
+  crt?: number
+  /** '' = usar a origem real da moto (a da nota de entrada). */
+  origemFixa: string
+  ibptFederal: string
+  ibptEstadual: string
+}
+
+const ouNulo = (v: string) => (v.trim() === '' ? null : v.trim())
+
+export async function salvarRegraFiscal(
+  usuario: Parameters<typeof podeUsuarioVerGrupo>[0],
+  data: RegraPayload,
+  deps: DependenciasRegra,
+  exec: Executor = db,
+): Promise<{ ok: true; aviso?: string } | { ok: false; erro: string }> {
+  if (!podeConfigurarFiscal(usuario.papel)) return { ok: false, erro: 'Acesso restrito a Admin Geral e Sócio' }
+  const g = await grupoQueOUsuarioVe(usuario, data.grupoId, exec)
+  if (!g) return { ok: false, erro: 'Grupo não encontrado' }
+
+  const obrigatorios: [string, string][] = [
+    ['Natureza da operação', data.naturezaOperacao],
+    ['CFOP dentro da UF', data.cfopInterno],
+    ['CST do ICMS dentro da UF', data.cstIcmsInterno],
+    ['CFOP fora da UF', data.cfopInterestadual],
+    ['CST do ICMS fora da UF', data.cstIcmsInterestadual],
+    ['CST do PIS', data.cstPis],
+    ['CST da COFINS', data.cstCofins],
+  ]
+  const faltando = obrigatorios.filter(([, v]) => !v.trim()).map(([n]) => n)
+  if (faltando.length) return { ok: false, erro: `Preencha: ${faltando.join(', ')}` }
+
+  const escolhido = await cnpjDoGrupoEscolhido(g.contaId, data.grupoId, data.cnpjGrupoId, exec)
+  if (!escolhido.ok) {
+    return { ok: false, erro: escolhido.motivo === 'varios' ? FRASE_REGRA_ESCOLHER_CNPJ : FRASE_CNPJ_NAO_ENCONTRADO }
+  }
+  const alvo = escolhido.cnpj
+
+  const valores = {
+    naturezaOperacao: data.naturezaOperacao.trim(),
+    cfopInterno: data.cfopInterno.trim(),
+    cstIcmsInterno: data.cstIcmsInterno.trim(),
+    cfopInterestadual: data.cfopInterestadual.trim(),
+    cstIcmsInterestadual: data.cstIcmsInterestadual.trim(),
+    aliquotaIcmsInterestadual: ouNulo(data.aliquotaIcmsInterestadual),
+    cstPis: data.cstPis.trim(),
+    aliquotaPis: ouNulo(data.aliquotaPis),
+    cstCofins: data.cstCofins.trim(),
+    aliquotaCofins: ouNulo(data.aliquotaCofins),
+    cstIpi: ouNulo(data.cstIpi),
+    cstIbsCbs: ouNulo(data.cstIbsCbs),
+    classTribIbsCbs: ouNulo(data.classTribIbsCbs),
+    ...(data.crt === undefined ? {} : { crt: data.crt }),
+    origemFixa: ouNulo(data.origemFixa),
+    ibptFederal: ouNulo(data.ibptFederal),
+    ibptEstadual: ouNulo(data.ibptEstadual),
+    atualizadoEm: sql`NOW()` as unknown as Date,
+  }
+
+  // Sem alvo de ON CONFLICT: não depende de qual chave única a tabela tem (por grupo até a etapa B do #628, por CNPJ
+  // depois). Só toca a linha deste CNPJ, nunca a de outro. Atualiza; sem linha, insere; se o insert não pôs nada, ou um
+  // pedido do mesmo CNPJ gravou agora (o 2º update pega) ou o grupo já tem a regra de outro CNPJ (segue vazio: recusa).
+  const atualizar = () => exec
+    .update(regrasFiscaisSaida)
+    .set(valores)
+    .where(and(eq(regrasFiscaisSaida.grupoId, data.grupoId), eq(regrasFiscaisSaida.cnpjGrupoId, alvo.id)))
+    .returning({ grupoId: regrasFiscaisSaida.grupoId })
+  let gravada = await atualizar()
+  if (!gravada.length) {
+    gravada = await exec
+      .insert(regrasFiscaisSaida)
+      .values({ grupoId: data.grupoId, cnpjGrupoId: alvo.id, ...valores })
+      .onConflictDoNothing()
+      .returning({ grupoId: regrasFiscaisSaida.grupoId })
+  }
+  if (!gravada.length) gravada = await atualizar()
+  if (!gravada.length) return { ok: false, erro: FRASE_REGRA_JA_TEM_OUTRO_CNPJ }
+
+  // Depois de gravar: a NG lenta só atrasa a resposta; fora, com erro ou sem credencial, a regra fica gravada e volta sem aviso.
+  let aviso: string | null = null
+  try {
+    const cfg = await configNotaGatewayDoCnpj(alvo.id, exec)
+    if (cfg) {
+      const cadastro = await deps.cadastroDaEmpresaNaNg(cfg)
+      aviso = avisoDoRegime({ optanteSimplesNacional: cadastro.optanteSimplesNacional, cstIcmsInterno: valores.cstIcmsInterno, cstIcmsInterestadual: valores.cstIcmsInterestadual })
+    }
+  } catch (e) {
+    console.error('[regra-fiscal-ng] Consultar Empresa falhou:', e instanceof Error ? e.name : 'erro desconhecido')
+  }
+  return aviso ? { ok: true, aviso } : { ok: true }
+}

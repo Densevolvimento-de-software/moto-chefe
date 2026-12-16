@@ -104,11 +104,11 @@ function TabelaLancamentos({ fatura }: { fatura: Fatura }) {
 }
 
 async function CartoesConteudo({ grupo, contaParam, faturaParam }: {
-  grupo: { nome: string; cnpj: string }
+  grupo: { id: string; nome: string; cnpj: string }
   contaParam: string
   faturaParam: string
 }) {
-  const resultado = await buscarFaturasCartao(grupo.cnpj)
+  const resultado = await buscarFaturasCartao(grupo)
 
   if (!resultado.ok) {
     return <p className="text-sm text-destructive">Não foi possível buscar as faturas: {resultado.erro}</p>
@@ -219,7 +219,7 @@ export default async function CartoesPage({ searchParams }: {
         key={`${contaParam}|${faturaParam}`}
         fallback={<p className="text-sm text-muted-foreground">Buscando as faturas no banco…</p>}
       >
-        <CartoesConteudo grupo={grupo} contaParam={contaParam} faturaParam={faturaParam} />
+        <CartoesConteudo grupo={{ id: grupo.id, nome: grupo.nome, cnpj: grupo.cnpj ?? '' }} contaParam={contaParam} faturaParam={faturaParam} />
       </Suspense>
     </div>
   )

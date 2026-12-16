@@ -68,8 +68,9 @@ ativo, e só devolve o que está listado abaixo.
     fechamento comprovado tem saldo zero. Loja com fechamento comprovado e sem unidades tem saldo
     zero e lista vazia. Mês sem atestado fica indisponível, com saldo e modelos nulos. A captura
     dos fechamentos fica na #814. A marcação atual da loja vale também para os fechamentos antigos.
-  - **Despesas:** soma por mês, loja, categoria, grupo do DRE e `cnpj` (só na linha da empresa geral, decisão
-    do Luis de 28/11, #326; só Conta autorizada). Sem lançamento
+  - **Despesas:** soma por mês, loja, categoria, grupo do DRE e `cnpj` (na linha de loja, o CNPJ da loja, nulo no CD;
+    na linha da empresa geral, o CNPJ do grupo quando ele tem um só, nulo com dois ou mais; sempre com pontuação;
+    revisto pelo Luis em 14/12/2026, #635, ver "Revisão de 2026-12-14"; só Conta autorizada). Sem lançamento
     individual, descrição ou beneficiário. O nome da categoria sai como a Conta cadastrou. Um pedido
     cobre no máximo 12 meses (decisão do Luis de 30/11, #326).
   - Em todos, o id que sai é o identificador do MOVA de loja, de pessoa e de ordem de serviço (decisão do
@@ -78,9 +79,10 @@ ativo, e só devolve o que está listado abaixo.
 - **Vendedor e técnico fora de Pessoas.** Nas vendas de moto e de peça, o `vendedor` sai nulo quando o
   vendedor não é pessoa que sai; na OS, o `tecnico` sai nulo pela mesma regra. A venda ou a OS continua
   na resposta. Decisão do Luis de 30/11 (#324 e #325).
-- **Despesa "empresa geral"** (sem loja). Sai uma linha por grupo, com o CNPJ do grupo, somada, e só de
-  Conta autorizada, quando o grupo tem ao menos uma loja marcada (decisão do Luis de 30/11, #315; confirma
-  o que foi feito na #326). Efeito: a despesa geral do grupo aparece quando ele tem uma loja marcada.
+- **Despesa "empresa geral"** (sem loja). Sai uma linha por grupo, com o CNPJ do grupo quando ele tem um só (nulo com
+  dois ou mais), somada, e só de Conta autorizada, quando o grupo tem ao menos uma loja marcada (decisão do Luis
+  de 30/11, #315; confirma o que foi feito na #326; o CNPJ foi revisto em 14/12/2026, #635). Efeito: a despesa geral
+  do grupo aparece quando ele tem uma loja marcada.
 - **Listas de valores de contrato (v1).** O `status` da OS (`aberta`, `oficina`, `em_andamento`,
   `finalizada`, `pendente_pagamento`, `concluida`, `cancelada`) e a `funcao` da pessoa (`vendedor`,
   `aux_adm`, `mecanico`, `admin_socio`) saem com os valores atuais. Essas listas são contrato da v1 e só
@@ -140,7 +142,7 @@ tickets #317 a #326. O PR #358 (feature para o `dev`) está aberto.
 ### Decisões do Luis de 30/11 (comentário na #315)
 
 - `valorUnitario` (peça e itens da OS) e `id`, `numero` e `total` da OS entram na lista do que sai.
-- Despesa da empresa geral: uma linha por grupo, com o CNPJ do grupo.
+- Despesa da empresa geral: uma linha por grupo, com o CNPJ do grupo quando ele tem um só (revisto em 14/12/2026, #635).
 - `status` da OS e `funcao` da pessoa saem com os valores atuais, que são contrato da v1.
 - `/lojas` traz `proximaPagina: null`; os nomes das listas (`vendas`, `itens`, `ordens`) ficam como estão.
 - O cursor de `/despesas` mantém o identificador que carrega hoje (decisão do Luis, comentário de 30/11 na #315,
@@ -148,6 +150,20 @@ tickets #317 a #326. O PR #358 (feature para o `dev`) está aberto.
   alternativa mantinha a paginação sem repetir nem pular linha. Por desenho, o cursor só é devolvido a quem já
   tem a chave (esse ponto é do desenho, não é a razão citada pelo Luis).
 - O campo de página do registro de acesso sai (já feito).
+
+## Revisão de 2026-12-14: o `cnpj` da despesa (#635)
+
+O grupo deixa de ter CNPJ e a loja passa a ter ([0027](0027-rede-grupo-loja-e-cnpj.md)). O `cnpj` de `/despesas` passa
+a vir de `cnpjs_grupo`, não de `grupos.cnpj`. Decisão do Luis de 14/12/2026:
+
+- **Linha de loja:** o CNPJ da loja. O CD, que não tem CNPJ, sai nulo.
+- **Linha da empresa geral:** o CNPJ do grupo quando ele tem um só; nulo quando tem dois ou mais, porque a linha é do
+  grupo todo e escolher um CNPJ diria que a despesa é dele.
+- **Formato:** sempre com pontuação (`00.000.000/0000-00`).
+- Antes (decisão do Luis de 28/11, #326): só a linha da empresa geral levava `cnpj`, como o cadastro do grupo tinha
+  digitado, e a linha de loja saía nula.
+- Mesmas colunas e mesmo tipo (`string | null`). Um campo de grupo na linha da empresa geral, para distinguir dois
+  grupos de 2 CNPJs, fica fora por enquanto (assunto da junção de grupos, #637).
 
 ## O que muda em relação ao #892 e ao ADR-0018
 

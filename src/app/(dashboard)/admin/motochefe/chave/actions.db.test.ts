@@ -77,10 +77,13 @@ const atuaisDoAdmin = () => execRows(sql`select 1 from api_chaves where gerada_p
 const logsDoAdmin = () => execRows(sql`select tipo, detalhe, grupo_id, conta_id from log_acoes where usuario_id = ${adminId} order by criado_em, id`)
 const apagarLogsDoAdmin = () => db.execute(sql`delete from log_acoes where usuario_id = ${adminId}`)
 
-// Espera, sem relógio fixo, até outra sessão ficar presa numa trava do Postgres (a corrida acontece de verdade).
-async function esperarBloqueio(): Promise<void> {
+// Espera, sem relógio fixo, até outra sessão ficar presa numa trava desta transação (a corrida acontece de verdade).
+// Só conta quem esta transação bloqueia: os arquivos de teste rodam em paralelo no mesmo banco, e a trava de outro
+// arquivo fazia a espera voltar antes da hora.
+async function esperarBloqueio(tx: { execute: typeof db.execute }): Promise<void> {
+  const [{ pid }] = (await tx.execute(sql`select pg_backend_pid() as pid`)).rows as { pid: number }[]
   for (let i = 0; i < 200; i++) {
-    const [linha] = await execRows(sql`select count(*)::int as n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`)
+    const [linha] = await execRows(sql`select count(*)::int as n from pg_stat_activity where ${pid}::int = any(pg_blocking_pids(pid))`)
     if (linha.n > 0) return
     await new Promise(r => setTimeout(r, 25))
   }
@@ -236,7 +239,7 @@ test('revogação que espera uma troca em curso: a chave que a troca gravou tamb
     if (!troca.ok) return
     novaChave = troca.chave
     revogacao = consulta.revogarChaves(new Date())
-    await esperarBloqueio()
+    await esperarBloqueio(tx)
   })
   await revogacao
   assert.equal((await naoRevogadasDoAdmin()).length, 0, 'nenhuma chave segue valendo')
@@ -294,7 +297,7 @@ test('corrida de gerar: a segunda ação recebe a frase de recarregar, e sobra u
   await db.transaction(async tx => {
     await tx.insert(apiChaves).values({ hash: sha256(randomUUID()), geradaPor: adminId })
     pendente = actions.gerarChaveAction()
-    await esperarBloqueio()
+    await esperarBloqueio(tx)
   })
   assert.deepEqual(await pendente, { ok: false, erro: FRASE_CHAVE_TROCADA_AGORA })
   assert.equal((await atuaisDoAdmin()).length, 1)

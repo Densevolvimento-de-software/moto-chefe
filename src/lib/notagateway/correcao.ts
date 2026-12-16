@@ -1,10 +1,10 @@
-import { and, desc, eq } from 'drizzle-orm'
+import { eq } from 'drizzle-orm'
 import type { db } from '@/lib/db'
-import { motosFiscal, notasFiscaisSaida, vendas } from '@/lib/db/schema'
+import { motosFiscal, vendas } from '@/lib/db/schema'
 import { normalizarCest } from '@/lib/nfe-fiscal'
-import { codigoRecusa, ehDenegada } from '@/lib/notagateway/status'
-import { escolherTentativa } from '@/lib/notagateway/tentativa'
+import { codigoRecusa, ehDenegada, reenviaMesmoNumero } from '@/lib/notagateway/status'
 import { grupoEmissorDaVenda } from '@/lib/notagateway/grupo-emissor'
+import { ultimaNfDaVenda } from '@/lib/notagateway/nf-viva'
 import { conferirCompradorDaVenda, gravarCompradorDaVenda, type CompradorVenda } from '@/lib/venda-comprador'
 import { vendaDoUsuarioParaNf } from '@/lib/venda-do-usuario'
 import { RecusaUsuario } from '@/lib/resultado-action'
@@ -39,11 +39,8 @@ export async function gravarCorrecaoDaNf(
   // Mesmo grupo da montagem da nota: o que comprou a moto, quando é o caso (#552).
   const emissor = venda && await grupoEmissorDaVenda(venda.motoId, venda.lojaId, tx)
   if (!venda || !emissor) throw new RecusaUsuario('Venda não encontrada')
-  const grupoId = emissor.grupoId
 
-  const [ultima] = await tx.select({ status: notasFiscaisSaida.status, motivoStatus: notasFiscaisSaida.motivoStatus }).from(notasFiscaisSaida)
-    .where(and(eq(notasFiscaisSaida.vendaId, venda.id), eq(notasFiscaisSaida.grupoId, grupoId), eq(notasFiscaisSaida.ambiente, ambiente)))
-    .orderBy(desc(notasFiscaisSaida.criadoEm)).limit(1)
+  const ultima = await ultimaNfDaVenda(tx, { vendaId: venda.id, grupoId: emissor.grupoId, ambiente })
   const codigo = ultima ? codigoRecusa(ultima.motivoStatus) : null
   if (ultima && ehDenegada(ultima) && (codigo === 302 || codigo === 303)) {
     // O número já ficou na SEFAZ: corrige o cadastro e a próxima nota sai com outro.
@@ -58,8 +55,8 @@ export async function gravarCorrecaoDaNf(
     return
   }
 
-  const tentativa = await escolherTentativa(tx, { vendaId: venda.id, grupoId, numeroVenda: venda.numero, ambiente })
-  if (!tentativa.notaId || correcao.ieComprador) throw new RecusaUsuario('A última nota desta venda não está recusada: não há o que corrigir')
+  // A última NF da venda na Conta que emite, de qualquer CNPJ: a correção grava o cadastro, e o próximo envio sai pelo CNPJ que emite (#628).
+  if (!ultima || !reenviaMesmoNumero(ultima) || correcao.ieComprador) throw new RecusaUsuario('A última nota desta venda não está recusada: não há o que corrigir')
 
   let ficha: { ncm: string; cest: string | null } | null = null
   if (correcao.moto) {

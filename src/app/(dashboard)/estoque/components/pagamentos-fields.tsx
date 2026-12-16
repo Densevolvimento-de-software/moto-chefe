@@ -67,7 +67,7 @@ type Props = {
   comAutorizacao?: boolean
   /** Rótulo acima de uma linha específica (ex.: "Entrada recebida"). */
   rotulo?: (idx: number) => string | null
-  /** Do grupo da loja do registro (useMaquininhas); `null` enquanto carrega. */
+  /** Do CNPJ da loja do registro (useMaquininhas); `null` enquanto carrega. */
   maquininhas: Maquininha[] | null
 }
 

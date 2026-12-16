@@ -22,8 +22,8 @@ test('só as motos escolhidas entram, com cor, motor e NF do XML e ficha por cha
   ], MODELOS)
   assert.deepEqual(p.problemas, [])
   assert.deepEqual(p.motos, [
-    { chassi: 'TESTEGIGA0000002', cor: 'PRETO', motor: '', modeloId: 'm-giga', precoCompra: '6400', notaFiscal: '9901' },
-    { chassi: 'TESTEFAM00000004', cor: 'AMARELO', motor: 'TSTM0348V350W24"99990001', modeloId: 'm-family', precoCompra: '2410.41', notaFiscal: '9902' },
+    { chassi: 'TESTEGIGA0000002', cor: 'PRETO', motor: '', modeloId: 'm-giga', precoCompra: '6400', notaFiscal: '9901', destinatarioCnpj: '33333333000191' },
+    { chassi: 'TESTEFAM00000004', cor: 'AMARELO', motor: 'TSTM0348V350W24"99990001', modeloId: 'm-family', precoCompra: '2410.41', notaFiscal: '9902', destinatarioCnpj: '33333333000191' },
   ])
   assert.deepEqual(p.fiscais.map(f => [f.chassi, f.ficha.cest, f.ficha.origem, f.emitente.nfNumero]), [
     ['TESTEGIGA0000002', '2600100', '4', '9901'],
@@ -108,19 +108,48 @@ test('compra por outro CNPJ (#731): cada moto leva o CNPJ que comprou, e as de o
     { chassi: 'TESTEGIGA0000002', cnpj: '33333333000191' },
     { chassi: 'TESTEGIGA0000005', cnpj: '44444444000191' },
   ])
-  assert.deepEqual(motosDeOutroCnpj(p, '33.333.333/0001-91'), ['TESTEGIGA0000005'])
-  assert.deepEqual(motosDeOutroCnpj(p, '44444444000191'), ['TESTEGIGA0000002'])
+  assert.deepEqual(motosDeOutroCnpj(p, [{ id: 'g1', cnpj: '33.333.333/0001-91' }]), ['TESTEGIGA0000005'])
+  assert.deepEqual(motosDeOutroCnpj(p, [{ id: 'g2', cnpj: '44444444000191' }]), ['TESTEGIGA0000002'])
+})
+
+test('grupo com 2 CNPJs: a moto comprada pelo 2º CNPJ do grupo não aparece como de outro CNPJ', () => {
+  const deSegundo = nota('9904', det(1, 'GIGA', 'GIGA MOTO CHEFE', 1, '2600100', '4'), 'GIGA TESTEGIGA0000007 AZUL', '44444444000191')
+  const p = planejarEntradaDeXmls([NF_9901, deSegundo], [
+    { chassi: 'TESTEGIGA0000002', precoCompra: '6400' },
+    { chassi: 'TESTEGIGA0000007', precoCompra: '6400' },
+  ], MODELOS)
+  const doGrupo = [{ id: 'g1', cnpj: '33333333000191' }, { id: 'g2', cnpj: '44444444000191' }]
+  assert.deepEqual(motosDeOutroCnpj(p, doGrupo), [])
 })
 
 test('aplicar com compra de outro CNPJ (#731): só passa o CNPJ aceito pela flag', () => {
   const compradores = (...cnpjs: string[]) => ({ compradores: cnpjs.map((cnpj, i) => ({ chassi: `TESTECNPJ000000${i}`, cnpj })) })
   const GRUPO = '33333333000191'
+  const DO_GRUPO = [{ id: 'g1', cnpj: GRUPO }]
   const ACEITO = '44444444000191'
-  assert.equal(recusaPorCnpjComprador(compradores(GRUPO), GRUPO, undefined), null, 'tudo do grupo: passa sem flag')
-  assert.match(recusaPorCnpjComprador(compradores(GRUPO, ACEITO), GRUPO, undefined) ?? '', /--aceito-cnpj-de-outro-grupo/, 'outro CNPJ sem flag recusa')
-  assert.equal(recusaPorCnpjComprador(compradores(GRUPO, ACEITO), GRUPO, '44.444.444/0001-91'), null, 'CNPJ aceito passa')
-  assert.match(recusaPorCnpjComprador(compradores(ACEITO, '55555555000191'), GRUPO, ACEITO) ?? '', /TESTECNPJ0000001 \(comprador 55555555000191\)/, '3º CNPJ recusa')
-  assert.match(recusaPorCnpjComprador(compradores(ACEITO, ''), GRUPO, ACEITO) ?? '', /TESTECNPJ0000001 \(comprador sem CNPJ\)/, 'nota sem CNPJ no destinatário recusa')
+  assert.equal(recusaPorCnpjComprador(compradores(GRUPO), DO_GRUPO, undefined), null, 'tudo do grupo: passa sem flag')
+  assert.match(recusaPorCnpjComprador(compradores(GRUPO, ACEITO), DO_GRUPO, undefined) ?? '', /--aceito-cnpj-de-outro-grupo/, 'outro CNPJ sem flag recusa')
+  assert.equal(recusaPorCnpjComprador(compradores(GRUPO, ACEITO), DO_GRUPO, '44.444.444/0001-91'), null, 'CNPJ aceito passa')
+  assert.match(recusaPorCnpjComprador(compradores(ACEITO, '55555555000191'), DO_GRUPO, ACEITO) ?? '', /TESTECNPJ0000001 \(comprador 55555555000191\)/, '3º CNPJ recusa')
+  assert.match(recusaPorCnpjComprador(compradores(ACEITO, ''), DO_GRUPO, ACEITO) ?? '', /TESTECNPJ0000001 \(comprador sem CNPJ\)/, 'nota sem CNPJ no destinatário recusa')
+})
+
+test('grupo com 2 CNPJs: a flag --aceito-cnpj-de-outro-grupo não vale: a função devolve a recusa, mesmo com compra só do grupo (#630)', () => {
+  const compradores = (...cnpjs: string[]) => ({ compradores: cnpjs.map((cnpj, i) => ({ chassi: `TESTECNPJ000000${i}`, cnpj })) })
+  const DOIS = [{ id: 'g1', cnpj: '33333333000191' }, { id: 'g2', cnpj: '44444444000191' }]
+  const FRASE = 'Grupo com 2 ou mais CNPJs: a exceção --aceito-cnpj-de-outro-grupo não vale. Dê a entrada no grupo que comprou e transfira a moto.'
+  assert.equal(recusaPorCnpjComprador(compradores('33333333000191'), DOIS, '55555555000191'), FRASE, 'compra só do grupo, com a flag: recusa')
+  assert.equal(recusaPorCnpjComprador(compradores('55555555000191'), DOIS, '55555555000191'), FRASE, 'compra de 3º CNPJ, com a flag igual a ele: recusa')
+  assert.equal(recusaPorCnpjComprador(compradores('33333333000191', '44444444000191'), DOIS, undefined), null, 'sem a flag, compra só do grupo: passa')
+})
+
+test('grupo com 2 CNPJs, sem a flag: compra de CNPJ de fora recusa, e a frase manda dar a entrada no grupo que comprou (#630)', () => {
+  const compradores = (...cnpjs: string[]) => ({ compradores: cnpjs.map((cnpj, i) => ({ chassi: `TESTECNPJ000000${i}`, cnpj })) })
+  const DOIS = [{ id: 'g1', cnpj: '33333333000191' }, { id: 'g2', cnpj: '44444444000191' }]
+  assert.equal(
+    recusaPorCnpjComprador(compradores('55555555000191'), DOIS, undefined),
+    '1 moto(s) compradas por outro CNPJ que o do grupo. Grupo com 2 ou mais CNPJs: a compra não entra pelo script. Dê a entrada no grupo que comprou e transfira a moto.',
+  )
 })
 
 test('aspas do motor escritas como &quot; no XML: o motor não vira cor', () => {
@@ -141,7 +170,7 @@ test('planejador escolhe o modelo pelo apelido sem modelo explícito na lista', 
   const plano = planejarEntradaDeXmls([xml], escolhidas, modelos, [{ nome: 'B3', canonico: 'STYLE' }])
   assert.deepEqual(plano.problemas, [])
   assert.deepEqual(plano.motos, [
-    { chassi: 'TESTESTYLE000001', modeloId: 'm-style', motor: '', cor: 'CINZA', precoCompra: '1000', notaFiscal: '99006' },
+    { chassi: 'TESTESTYLE000001', modeloId: 'm-style', motor: '', cor: 'CINZA', precoCompra: '1000', notaFiscal: '99006', destinatarioCnpj: '33333333000191' },
   ])
   assert.deepEqual(plano.semFicha, [])
   assert.deepEqual(plano.fiscais.map(f => [f.chassi, f.ficha.codigo, f.ficha.descricao]), [

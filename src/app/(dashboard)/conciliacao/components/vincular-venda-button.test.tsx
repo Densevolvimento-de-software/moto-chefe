@@ -4,6 +4,7 @@ import test, { after, afterEach, mock } from 'node:test'
 import assert from 'node:assert/strict'
 import { montarDom } from '@/test/montar-dom'
 import { botao, clicar, dialogoAberto, esperar, montarDialogo, DEPOIS_DA_ANIMACAO_MS } from '@/test/dialogo-em-tela'
+import { digitar } from '@/test/eventos-dom'
 import type { AlvoConciliacao } from '@/lib/conciliacao-alvo'
 import type { ResultadoAction } from '@/lib/resultado-action'
 import { COMPLETA_FORCADA_PEDIR_A_GESTOR } from '@/lib/conciliacao-status'
@@ -17,10 +18,11 @@ const SUGESTOES = [item('venda-1', 'moto', 321), item('peca-1', 'peca', 654), it
 const OK: ResultadoAction = { ok: true, dados: undefined }
 const vincular = mock.fn(async (_id: string, _alvo: AlvoConciliacao): Promise<ResultadoAction> => OK)
 const desvincular = mock.fn(async (_id: string): Promise<ResultadoAction> => OK)
+const buscarManual = mock.fn(async (_texto: string, _conciliacaoId?: string): Promise<typeof SUGESTOES> => [])
 let listaDaBusca = SUGESTOES
 const actionsMock = mock.module('../actions', { namedExports: {
   buscarVendasParaVincular: async () => listaDaBusca,
-  buscarVendaManual: async () => [],
+  buscarVendaManual: (texto: string, conciliacaoId?: string) => buscarManual(texto, conciliacaoId),
   vincularVendaAction: (c: string, a: AlvoConciliacao) => vincular(c, a),
   desvincularVendaAction: (c: string) => desvincular(c),
 } })
@@ -34,24 +36,26 @@ after(() => { actionsMock.restore(); sonnerMock.restore() })
 
 const desmontagens: (() => Promise<void>)[] = []
 afterEach(async () => {
-  for (const f of [vincular, desvincular]) { f.mock.resetCalls(); f.mock.restore() }
+  for (const f of [vincular, desvincular, buscarManual]) { f.mock.resetCalls(); f.mock.restore() }
   listaDaBusca = SUGESTOES
   erros.length = 0
   sucessos.length = 0
   for (const desmontar of desmontagens.splice(0)) await desmontar()
 })
 
-async function montar(vinculada = false, tipoLinha?: string) {
+/** `cnpj`: o CNPJ da linha, que a tela só manda em grupo de 2 CNPJs (#633). */
+async function montar(vinculada = false, tipoLinha?: string, cnpj?: string) {
   const { VincularVendaButton } = await import('./vincular-venda-button')
   const props = {
     conciliacaoId: 'conc-1', dataRef: '2026-11-12', valorRef: 1000,
     ...(tipoLinha ? { tipoLinha } : {}),
+    ...(cnpj ? { cnpj } : {}),
     ...(vinculada ? { vendaVinculada: { id: 'venda-1', numero: 321, clienteNome: 'Cliente Exemplo', valor: '1000.00' }, tipoVinculado: 'moto' as const } : {}),
   }
   const tela = await montarDialogo(VincularVendaButton, props)
   desmontagens.push(tela.desmontar)
   const tocar = (el: Element | undefined) => tela.act(async () => { clicar(el); await esperar(50) })
-  return { tocar }
+  return { tocar, act: tela.act }
 }
 
 const itemDaLista = (texto: string) => [...document.querySelectorAll('button')].find(b => (b.textContent ?? '').includes(texto))
@@ -140,4 +144,56 @@ test('guarda (#307): vincular pela linha de saldo envia o mesmo que pela linha p
   await tocar(itemDaLista('Venda #321'))
   await esperar(DEPOIS_DA_ANIMACAO_MS)
   assert.deepEqual(vincular.mock.calls.map(c => c.arguments), [['conc-1', { tipo: 'moto', id: 'venda-1' }]])
+})
+
+// #633: em grupo de 2 CNPJs o diálogo diz de que CNPJ são as vendas e manda o id da linha à busca manual; com 1 CNPJ não há CNPJ na tela.
+const CNPJ_DA_LINHA = '00.000.001/0001-00'
+const VAZIO_CARTAO = 'Nenhuma venda com cartão no valor exato encontrada.'
+const VAZIO_CARTAO_DO_CNPJ = 'Nenhuma venda desse CNPJ com cartão no valor exato encontrada.'
+const VAZIO_PIX = 'Nenhuma venda com PIX no valor exato encontrada.'
+const cabecalho = () => document.querySelector('[data-slot="dialog-header"]')?.textContent ?? ''
+
+test('grupo de 2 CNPJs: o cabeçalho do diálogo diz de que CNPJ são as vendas, na linha de cartão, na pix e na de saldo', async () => {
+  for (const tipoLinha of [undefined, 'pix', 'saldo_mp']) {
+    const { tocar } = await montar(false, tipoLinha, CNPJ_DA_LINHA)
+    await tocar(botao('Vincular'))
+    assert.ok(cabecalho().includes(`Vendas das lojas do CNPJ ${CNPJ_DA_LINHA}`), `${tipoLinha}: ${cabecalho()}`)
+    for (const desmontar of desmontagens.splice(0)) await desmontar()
+  }
+})
+
+test('grupo de 1 CNPJ: o diálogo não cita CNPJ e o vazio da linha de cartão é o de hoje', async () => {
+  listaDaBusca = []
+  const { tocar } = await montar()
+  await tocar(botao('Vincular'))
+  assert.equal(texto().includes('CNPJ'), false, texto())
+  assert.equal(texto().includes(VAZIO_CARTAO), true, texto())
+})
+
+test('grupo de 2 CNPJs sem venda no valor: a linha de cartão diz "desse CNPJ"; a pix e a de saldo seguem com o texto de hoje', async () => {
+  listaDaBusca = []
+  const vazios = new Map<string | undefined, string>([[undefined, VAZIO_CARTAO_DO_CNPJ], ['pix', VAZIO_PIX], ['saldo_mp', VAZIO_SALDO]])
+  for (const [tipoLinha, vazio] of vazios) {
+    const { tocar } = await montar(false, tipoLinha, CNPJ_DA_LINHA)
+    await tocar(botao('Vincular'))
+    assert.equal(texto().includes(vazio), true, `${tipoLinha}: ${texto()}`)
+    for (const desmontar of desmontagens.splice(0)) await desmontar()
+  }
+  assert.equal(texto().includes(VAZIO_CARTAO), false, 'a frase sem CNPJ não aparece com 2 CNPJs')
+})
+
+test('a busca manual manda ao servidor o texto digitado e o id da linha; sem resultado o texto é o de sempre, com 1 ou 2 CNPJs', async () => {
+  for (const cnpj of [undefined, CNPJ_DA_LINHA]) {
+    buscarManual.mock.resetCalls()
+    const { tocar, act } = await montar(false, undefined, cnpj)
+    await tocar(botao('Vincular'))
+    await digitar(document.querySelector<HTMLInputElement>('input[placeholder="Nº da venda ou nome do cliente"]')!, 'MARIA')
+    await act(async () => {
+      document.querySelector('input[placeholder="Nº da venda ou nome do cliente"]')!.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+      await esperar(30)
+    })
+    assert.deepEqual(buscarManual.mock.calls.map(c => c.arguments), [['MARIA', 'conc-1']], String(cnpj))
+    assert.equal(texto().includes('Nenhuma venda encontrada.'), true, String(cnpj))
+    for (const desmontar of desmontagens.splice(0)) await desmontar()
+  }
 })

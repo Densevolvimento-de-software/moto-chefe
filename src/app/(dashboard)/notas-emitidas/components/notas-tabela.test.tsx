@@ -14,7 +14,7 @@ after(desmontar)
 const g = globalThis as Record<string, unknown>
 
 const NOTA: NotaEmitidaComInutilizacao = {
-  id: 'nota-1', grupoId: 'grupo-1', numero: '974', serie: '1', status: 'Negada', categoria: 'recusada', motivoStatus: '225 - Falha no schema',
+  id: 'nota-1', grupoId: 'grupo-1', cnpjGrupoId: 'cnpj-1', numero: '974', serie: '1', status: 'Negada', categoria: 'recusada', motivoStatus: '225 - Falha no schema',
   ambiente: 'Homologacao', criadoEm: '2026-10-29T12:00:00Z', linkDanfe: null, linkXml: null,
   vendaId: null, vendaNumero: 31601, clienteNome: null, chassi: null, dataVenda: null,
   inutilizacao: { tipo: 'pode', serie: '1', numero: 974, ultimaNegada: null },
@@ -219,7 +219,7 @@ test('menu da linha: baixar só com documento, e "Inutilizar número" só na ele
 
 test('a situação da inutilização vira um selo na linha; a frase inteira fica em "Ver motivo completo" (C5, C8)', async () => {
   const t = await montar()
-  const numeroUsado = 'O número 974 está em outra nota deste grupo (autorizada, cancelada, denegada ou em andamento). Não há o que inutilizar.'
+  const numeroUsado = 'O número 974 está em outra nota deste CNPJ (autorizada, cancelada, denegada ou em andamento). Não há o que inutilizar.'
   const casos: [NotaEmitidaComInutilizacao['inutilizacao'], string, string][] = [
     [PENDENTE.inutilizacao, 'Inutilização pendente', 'Este número já tem um pedido de inutilização.'],
     [{ tipo: 'autorizada', erro: 'Este número já foi inutilizado.' }, 'Número inutilizado', 'Este número já foi inutilizado.'],

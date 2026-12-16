@@ -9,10 +9,10 @@ import { RecusaUsuario } from '@/lib/resultado-action'
 import { ehUuid } from '@/lib/uuid'
 import { diaBrt } from '@/lib/data-venda'
 import { notaSaidaDoUsuario } from '@/lib/nota-saida-do-usuario'
-import { complementoDeConfiguracao } from '@/lib/nf-saida-vendedor'
 import { acompanhar } from '@/lib/notagateway/acompanhar'
 import { ambienteDaNg, divergenciaDeAmbiente } from '@/lib/notagateway/ambiente'
-import { configNotaGateway, consultarNfe, enviarNfe, NfeRecusada, type ConfigNotaGateway, type NfeConsultada } from '@/lib/notagateway/client'
+import { consultarNfe, enviarNfe, NfeRecusada, type ConfigNotaGateway, type NfeConsultada } from '@/lib/notagateway/client'
+import { configDaNotaDoPapel } from '@/lib/notagateway/config-da-nota'
 import { fraseDeErroNf } from './erro-nf-tela'
 import {
   camposIniciais, JA_EXISTE_DEVOLUCAO, montarNfeDevolucao, payloadDaVenda, SEM_DADOS_DA_VENDA, validarCampos, validarMotivo,
@@ -24,7 +24,7 @@ import {
 } from '@/lib/notagateway/devolucao-banco'
 import { filtroDeNfDaConta } from '@/lib/notagateway/nf-viva'
 import { ehDevolucaoViva, ehFinal, ehRecusada, MINUTOS_PARA_DESCARTAR, podeDescartarTentativa, STATUS_QUE_VALEM_NA_SEFAZ } from '@/lib/notagateway/status'
-import { podeConfigurarFiscal, podeDevolverNf, podeDevolverNota } from './papeis-nf-saida'
+import { podeDevolverNf, podeDevolverNota } from './papeis-nf-saida'
 
 /**
  * NF de devolução de uma NF de saída do MOVA. Só quem opera a NF de saída (admin_geral, admin_socio, aux_adm).
@@ -81,12 +81,6 @@ async function devolucaoDoUsuarioOuErro(usuario: Usuario, devolucaoId: unknown):
   const d = await devolucaoDoUsuario(usuario, devolucaoId)
   if (!d) throw new RecusaUsuario(NAO_ACHOU_DEVOLUCAO)
   return d
-}
-
-async function configDoGrupo(grupoId: string, papel: string): Promise<ConfigNotaGateway> {
-  const cfg = await configNotaGateway(grupoId)
-  if (!cfg) throw new RecusaUsuario(`Emissão pelo MOVA não configurada para este grupo. ${complementoDeConfiguracao(podeConfigurarFiscal(papel))}`)
-  return cfg
 }
 
 const resumoDe = (l: Linha): DevolucaoResumo => ({
@@ -224,8 +218,8 @@ export async function transmitirDevolucaoAction(notaId: string, motivo: string, 
     const payloadOriginal = payloadDaVenda(nota.payload)
     if (!payloadOriginal) return { ok: false, error: SEM_DADOS_DA_VENDA }
 
-    // A credencial é a do grupo da nota original, e o ambiente dela tem de ser o da nota.
-    const cfg = await configDoGrupo(nota.grupoId, usuario.papel)
+    // A credencial é a do CNPJ da nota original, e o ambiente dela tem de ser o da nota.
+    const cfg = await configDaNotaDoPapel(nota.cnpjGrupoId, usuario.papel)
     const divergencia = divergenciaDeAmbiente(nota.ambiente, cfg.ambiente, 'devolvê-la')
     if (divergencia) return { ok: false, error: divergencia }
 
@@ -349,7 +343,7 @@ export async function consultarDevolucaoAction(devolucaoId: string): Promise<Res
     const usuario = await exigirPapel('consultar')
     papel = usuario.papel
     const d = await devolucaoDoUsuarioOuErro(usuario, devolucaoId)
-    const cfg = await configDoGrupo(d.grupoId, usuario.papel)
+    const cfg = await configDaNotaDoPapel(d.cnpjGrupoId, usuario.papel)
     const divergencia = divergenciaDeAmbiente(d.ambiente, cfg.ambiente, 'consultá-la')
     if (divergencia) return { ok: false, error: divergencia, devolucao: resumoDe(d) }
     await reconsultar(d, cfg, usuario.id)
@@ -372,7 +366,7 @@ export async function descartarDevolucaoAction(devolucaoId: string): Promise<Res
     if (!podeDescartarTentativa({ status: d.status, criadoEm: d.atualizadoEm.toISOString() }, new Date())) {
       return { ok: false, error: `Só a tentativa parada em "Enviando" há ${MINUTOS_PARA_DESCARTAR} minutos ou mais pode ser descartada`, devolucao: resumoDe(d) }
     }
-    const cfg = await configDoGrupo(d.grupoId, usuario.papel)
+    const cfg = await configDaNotaDoPapel(d.cnpjGrupoId, usuario.papel)
     // Consultar com a configuração de outro ambiente pode dar um "não encontrada" falso.
     const divergencia = divergenciaDeAmbiente(d.ambiente, cfg.ambiente, 'descartá-la')
     if (divergencia) return { ok: false, error: divergencia, devolucao: resumoDe(d) }

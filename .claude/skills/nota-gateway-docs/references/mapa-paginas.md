@@ -46,10 +46,10 @@ Não achei página de XML da NF-e autorizada nem de DANFE na referência v2 (a �
 | Operação | Página | Arquivo local | Método e caminho |
 |---|---|---|---|
 | Listar empresas | https://docs.notagateway.com.br/v2/reference/listar-empresas | sem resumo ainda | `GET /v2/empresas` |
-| Consultar empresa | https://docs.notagateway.com.br/v2/reference/consultar-empresa | sem resumo ainda | `GET /v2/empresas/{Id}`: CNPJ, razão social, endereço, certificado, configurações de NF-e |
+| Consultar empresa | https://docs.notagateway.com.br/v2/reference/consultar-empresa | `docs/fiscal/ng-consultar-empresa.md` (só o `cnpj`) | `GET /v2/empresas/{Id}`: CNPJ, razão social, endereço, certificado, configurações de NF-e |
 | Incluir ou alterar empresa | https://docs.notagateway.com.br/v2/reference/incluiralterar-empresa | sem resumo ainda | `POST /v2/empresas` |
 | Vincular certificado | https://docs.notagateway.com.br/v2/reference/vincular-certificado | `docs/fiscal/ng-certificado-digital.md` | Certificado A1 da empresa | Certificado A1 da empresa |
-| Vincular logotipo | https://docs.notagateway.com.br/v2/reference/vincular-logotipo | sem resumo ainda | Logo que sai na nota |
+| Vincular logotipo | https://docs.notagateway.com.br/v2/reference/vincular-logotipo | `docs/fiscal/ng-logotipo.md` | Logo que sai na nota |
 
 ## Rejeições da SEFAZ (base de conhecimento)
 

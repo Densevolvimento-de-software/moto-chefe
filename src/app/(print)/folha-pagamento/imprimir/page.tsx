@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation'
 import { mesBrt } from '@/lib/data-venda'
 import { rotuloMes, textoDaBaseDaComissao } from '@/lib/folha-tela'
 import { getUsuarioLogado } from '@/lib/auth'
+import { usuarioPodeAcessar } from '@/lib/navegacao-servidor'
 import { getGrupoAtivo, listarLojaIdsDoGrupoAtivo } from '@/lib/grupo'
 import { db } from '@/lib/db'
 import { usuariosDados } from '@/lib/db/schema'
@@ -24,8 +25,8 @@ export default async function FolhaImprimirPage({
   searchParams: Promise<Record<string, string | undefined>>
 }) {
   const usuario = await getUsuarioLogado()
-  // Mesmo gate da tela. Rota de impressão sem gate é rota aberta.
-  if (!ADMINS.includes(usuario.papel)) redirect('/dashboard')
+  // Rota de impressão sem gate é rota aberta: o papel e a regra do menu da tela (bloqueio por pessoa).
+  if (!ADMINS.includes(usuario.papel) || !usuarioPodeAcessar(usuario, '/folha-pagamento')) redirect('/dashboard')
 
   const grupo = await getGrupoAtivo(usuario)
   const lojaIdsGrupo = await listarLojaIdsDoGrupoAtivo(usuario)

@@ -2,12 +2,14 @@ import { NextRequest, NextResponse } from 'next/server'
 import { getUsuarioLogado } from '@/lib/auth'
 import { contaDoEditor, podeUsuarioVerGrupo } from '@/lib/grupo'
 import { ehUuid } from '@/lib/uuid'
-import { configNotaGateway, consultarCartaCorrecao, dadosDaEmpresaNaNg, xmlCartaCorrecao } from '@/lib/notagateway/client'
+import { consultarCartaCorrecao, dadosDaEmpresaNaNg, xmlCartaCorrecao } from '@/lib/notagateway/client'
+import { configDaNotaDoPapel } from '@/lib/notagateway/config-da-nota'
 import { cartaAutorizadaDaConta } from '@/lib/notagateway/carta-pdf-leitura'
 import { divergenciaDeAmbiente } from '@/lib/notagateway/ambiente'
 import { montarCartaPdf } from '@/lib/notagateway/carta-pdf-dados'
 import { gerarCartaPdf } from '@/lib/notagateway/carta-pdf'
 import { podeOperarNfSaida } from '@/app/(dashboard)/vendas/papeis-nf-saida'
+import { acao } from '@/lib/resultado-action'
 
 const NAO_ENCONTRADA = { error: 'Não encontrada' }
 const FALHA_NA_MONTAGEM = 'Não deu para montar o PDF da carta agora. Tente de novo em alguns minutos ou baixe o XML da carta.'
@@ -31,8 +33,9 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   if (!linha || !(await podeUsuarioVerGrupo(usuario, linha.carta.grupoId))) return NextResponse.json(NAO_ENCONTRADA, { status: 404 })
   const { carta } = linha
 
-  const cfg = await configNotaGateway(carta.grupoId)
-  if (!cfg) return NextResponse.json({ error: 'Emissão pelo MOVA não configurada para este grupo' }, { status: 409 })
+  const lida = await acao(() => configDaNotaDoPapel(carta.cnpjGrupoId, usuario.papel))
+  if (!lida.ok) return NextResponse.json({ error: lida.erro }, { status: 409 })
+  const cfg = lida.dados
   const divergencia = divergenciaDeAmbiente(carta.ambiente, cfg.ambiente, 'baixar o PDF')
   if (divergencia) return NextResponse.json({ error: divergencia }, { status: 409 })
 

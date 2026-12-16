@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm'
 import { randomInt } from 'node:crypto'
 import assert from 'node:assert/strict'
+import { cnpjValido } from '@/lib/documento'
 
 /**
  * Parte comum da semente dos testes de banco: Conta, grupo, loja e usuários.
@@ -13,8 +14,17 @@ import assert from 'node:assert/strict'
  */
 export type Executor = { execute(q: ReturnType<typeof sql>): Promise<unknown> }
 
-/** CNPJ de 14 números, único na prática; o banco recusa grupo com CNPJ fora de 14 números (0227). */
-export const cnpjDeTeste = (): string => String(randomInt(10 ** 13, 10 ** 14))
+/**
+ * CNPJ de 14 números com dígito verificador válido, único na prática: só 1 sorteio em cerca de 100 passa no `cnpjValido`, e
+ * ainda sobram uns 10^12 números. O banco recusa grupo com CNPJ fora de 14 números (0227) e a criação de loja recusa o
+ * dígito errado (#632).
+ */
+export const cnpjDeTeste = (): string => {
+  for (;;) {
+    const candidato = String(randomInt(10 ** 13, 10 ** 14))
+    if (cnpjValido(candidato)) return candidato
+  }
+}
 
 export type Base = { prefixo: string; nome: string; contaId: string; grupoId: string; lojaId: string }
 
@@ -42,8 +52,13 @@ export const semearModelo = (tx: Executor, rotulo: string) =>
   idDoInsert(tx, sql`insert into modelos (marca, modelo, categoria, potencia_w, motor, velocidade_max)
     values ('M', ${rotulo}, 'autopropelido', '1000', 'hub', '32') returning id`)
 
-export const semearLoja = (tx: Executor, grupoId: string, nome: string) =>
-  idDoInsert(tx, sql`insert into lojas (nome, cidade, endereco, grupo_id) values (${nome}, 'C', 'R', ${grupoId}) returning id`)
+/** Com 2 CNPJs no grupo, passe o `cnpjGrupoId` da loja: sem ele o trigger deixa nulo e o CHECK recusa. */
+export const semearLoja = (tx: Executor, grupoId: string, nome: string, cnpjGrupoId: string | null = null) =>
+  idDoInsert(tx, sql`insert into lojas (nome, cidade, endereco, grupo_id, cnpj_grupo_id) values (${nome}, 'C', 'R', ${grupoId}, ${cnpjGrupoId}) returning id`)
+
+/** CD do grupo: loja do tipo 'cd', sem CNPJ (o CHECK `lojas_cnpj_por_tipo_check` exige `cnpj_grupo_id` nulo). Criar CD pelo app é do #632. */
+export const semearCd = (tx: Executor, grupoId: string, nome: string) =>
+  idDoInsert(tx, sql`insert into lojas (nome, cidade, endereco, grupo_id, tipo) values (${nome}, 'C', 'R', ${grupoId}, 'cd') returning id`)
 
 /** Id do CNPJ de grupo de 1 CNPJ (o único de `cnpjs_grupo`). Lança se o grupo tiver outro número de linhas. */
 export const cnpjIdDoGrupo = async (tx: Executor, grupoId: string) => {
@@ -52,10 +67,22 @@ export const cnpjIdDoGrupo = async (tx: Executor, grupoId: string) => {
   return rows[0].id
 }
 
+/** CNPJ gravado numa linha de `cnpjs_grupo`, pelo id. */
+export const cnpjDoId = async (tx: Executor, id: string): Promise<string> => {
+  const { rows } = (await tx.execute(sql`select cnpj from cnpjs_grupo where id = ${id}`)) as unknown as { rows: { cnpj: string }[] }
+  return rows[0].cnpj
+}
+
+/** CNPJ gravado como de entrada na moto, pelo chassi. */
+export const cnpjEntradaGravado = async (tx: Executor, chassi: string): Promise<string | undefined> => {
+  const { rows } = (await tx.execute(sql`select c.cnpj from motos m join cnpjs_grupo c on c.id = m.cnpj_entrada_id where m.chassi = ${chassi}`)) as unknown as { rows: { cnpj: string }[] }
+  return rows[0]?.cnpj
+}
+
 /**
- * 2º CNPJ do grupo (o 1º é o do cadastro). Insere direto: o espelho da 0227 (`grupos_espelha_cnpj_do_grupo`)
- * regrava todas as linhas de `cnpjs_grupo` com o CNPJ de `grupos` e colide com `cnpjs_grupo_grupo_cnpj_key`.
- * Por isso, no mesmo teste, não faça `update` em `grupos` depois de semear o 2º.
+ * 2º CNPJ do grupo (o 1º é o do cadastro). Insere direto em `cnpjs_grupo`. Com 2 linhas, o espelho da 0227
+ * (`grupos_espelha_cnpj_do_grupo`) não mexe em nenhuma: `update` em `grupos` depois de semear o 2º só grava em `grupos`
+ * (antes da 0253 ele regravava as 2 linhas com o mesmo CNPJ e colidia com `cnpjs_grupo_grupo_cnpj_key`).
  */
 export const semearSegundoCnpj = (tx: Executor, grupoId: string) =>
   idDoInsert(tx, sql`insert into cnpjs_grupo (grupo_id, cnpj) values (${grupoId}, ${cnpjDeTeste()}) returning id`)
@@ -79,9 +106,13 @@ export async function recusado(tx: ExecutorComSavepoint, fn: (sp: Executor) => P
 export const semearContaVazia = (tx: Executor, { prefixo, nome }: { prefixo: string; nome: string }) =>
   idDoInsert(tx, sql`insert into contas (nome) values (${nomeDeTeste(prefixo, nome)}) returning id`)
 
-export async function semearGrupo(tx: Executor, contaId: string, { prefixo, nome, cnpj }: { prefixo: string; nome: string; cnpj: string }) {
-  const grupoId = await idDoInsert(tx, sql`insert into grupos (nome, cnpj, conta_id) values (${nomeDeTeste(prefixo, nome)}, ${cnpj}, ${contaId}) returning id`)
-  return { grupoId, lojaId: await semearLoja(tx, grupoId, nomeDeTeste(prefixo, nome, 'Loja')) }
+/** Grupo sem nenhuma loja: onde o admin_geral vincula a ficha de adesão antes de a loja existir (#704). Devolve o id do grupo. */
+export const semearGrupoSemLoja = (tx: Executor, contaId: string, { prefixo, nome, cnpj }: { prefixo: string; nome: string; cnpj: string }) =>
+  idDoInsert(tx, sql`insert into grupos (nome, cnpj, conta_id) values (${nomeDeTeste(prefixo, nome)}, ${cnpj}, ${contaId}) returning id`)
+
+export async function semearGrupo(tx: Executor, contaId: string, o: { prefixo: string; nome: string; cnpj: string }) {
+  const grupoId = await semearGrupoSemLoja(tx, contaId, o)
+  return { grupoId, lojaId: await semearLoja(tx, grupoId, nomeDeTeste(o.prefixo, o.nome, 'Loja')) }
 }
 
 export async function semearContaBase(tx: Executor, { prefixo, nome, cnpj }: { prefixo: string; nome: string; cnpj: string }): Promise<Base> {
@@ -113,17 +144,22 @@ export function semearUsuario(tx: Executor, base: Base, { papel, rotulo = papel,
 /**
  * Ficha de adesão ligada ao grupo da `base` e, com `versao`, o contrato de adesão nessa versão da
  * cobrança (2 = adesão no 1º acesso, #802). Padrões: taxa 399, mensal 499, contrato assinado.
+ * Só a ficha com `lojaId` cobra uma loja (#704): sem ele fica como a de antes da 0256, e quem testa a
+ * cobrança passa a loja (a da `base`, no grupo de uma loja). Sem `lojaId` o insert nem cita a coluna, para
+ * servir também ao espelho "de antes" do teste da migração.
  */
-export function semearAdesao(tx: Executor, base: Base, o: {
-  taxa?: string | null; valorMensal?: string | null; email?: string | null; versao?: 1 | 2; statusContrato?: string
+export function semearAdesao(tx: Executor, base: Pick<Base, 'prefixo' | 'nome' | 'grupoId'>, o: {
+  taxa?: string | null; valorMensal?: string | null; email?: string | null; versao?: 1 | 2; statusContrato?: string; lojaId?: string
 } = {}) {
   const email = o.email === undefined ? emailDeTeste(base.prefixo, base.nome, 'adesao') : o.email
   const taxa = o.taxa === undefined ? '399' : o.taxa
   const mensal = o.valorMensal === undefined ? '499' : o.valorMensal
+  const colunaLoja = o.lojaId ? sql`, loja_id` : sql``
+  const valorLoja = o.lojaId ? sql`, ${o.lojaId}` : sql``
   return idDoInsert(tx, sql`
     with a as (
-      insert into adesoes_mova (loja, responsavel, celular, cnpj_arquivo_path, store_login, usuarios, grupo_id, taxa_implantacao, valor_mensal, email)
-      values (${base.nome}, 'Resp', '35999999999', 'x', 'login', '[]'::jsonb, ${base.grupoId}, ${taxa}, ${mensal}, ${email}) returning id
+      insert into adesoes_mova (loja, responsavel, celular, cnpj_arquivo_path, store_login, usuarios, grupo_id, taxa_implantacao, valor_mensal, email${colunaLoja})
+      values (${base.nome}, 'Resp', '35999999999', 'x', 'login', '[]'::jsonb, ${base.grupoId}, ${taxa}, ${mensal}, ${email}${valorLoja}) returning id
     ), c as (
       insert into contratos_adesao (adesao_id, token, status, html_snapshot, snapshot_hash, email_destino, expira_em, versao_cobranca)
       select a.id, gen_random_uuid()::text, ${o.statusContrato ?? 'assinado'}, '<p>c</p>', 'h', coalesce(${email}, 'x@teste.invalid'), now() + interval '7 days', ${o.versao ?? 1}
@@ -133,9 +169,10 @@ export function semearAdesao(tx: Executor, base: Base, o: {
 }
 
 /**
- * Apaga as Contas semeadas e o que os testes de Serviços e OS penduram nelas (itens e ordens de serviço,
- * serviços do catálogo, usuários do `prefixo`, taxas, lojas e grupos). Para teste que grava pelo `db`
- * global, fora de transação desfeita: sem isto a semente fica no banco e o arquivo não roda duas vezes.
+ * Apaga as Contas semeadas e o que os testes penduram nelas (itens e ordens de serviço, garantias, vendas de peças
+ * e motos das lojas, serviços do catálogo, usuários do `prefixo`, taxas, maquininhas, linhas de cartão, lojas e grupos).
+ * Para teste que grava pelo `db` global, fora de transação desfeita: sem isto a semente fica no banco e o arquivo não roda
+ * duas vezes.
  */
 export async function apagarContasSemeadas(tx: Executor, { contaIds, prefixo }: { contaIds: string[]; prefixo: string }) {
   const contas = sql.param(contaIds)
@@ -144,10 +181,54 @@ export async function apagarContasSemeadas(tx: Executor, { contaIds, prefixo }: 
   const ordens = sql`(select id from ordens_servico where loja_id in ${lojas})`
   await tx.execute(sql`delete from os_itens where os_id in ${ordens}`)
   await tx.execute(sql`delete from ordens_servico where loja_id in ${lojas}`)
+  await tx.execute(sql`delete from garantias where loja_id in ${lojas}`)
+  await tx.execute(sql`delete from vendas_pecas where loja_id in ${lojas}`)
+  await tx.execute(sql`delete from motos where loja_id in ${lojas}`)
   await tx.execute(sql`delete from servicos_catalogo where conta_id = any(${contas}::uuid[])`)
   await tx.execute(sql`delete from usuarios where email like ${`%-${prefixo.toLowerCase()}-%`}`)
   await tx.execute(sql`delete from configuracao_taxas where grupo_id in ${grupos}`)
+  await tx.execute(sql`delete from conciliacoes_cartao where grupo_id in ${grupos}`)
+  await tx.execute(sql`delete from maquininhas where grupo_id in ${grupos}`)
   await tx.execute(sql`delete from lojas where grupo_id in ${grupos}`)
   await tx.execute(sql`delete from grupos where conta_id = any(${contas}::uuid[])`)
   await tx.execute(sql`delete from contas where id = any(${contas}::uuid[])`)
+}
+
+/**
+ * Moto vendida na loja. Com 2 CNPJs no grupo, `cnpjEntradaId` é obrigatório: o banco recusa entrada sem CNPJ;
+ * com 1, o trigger põe o do grupo. Devolve o id da moto.
+ */
+export async function semearMoto(tx: Executor, lojaId: string, cnpjEntradaId: string | null = null): Promise<string> {
+  const chassi = `VND${randomInt(10 ** 9)}`
+  const modeloId = await semearModelo(tx, `VND ${chassi}`)
+  return idDoInsert(tx, sql`insert into motos (chassi, modelo_id, loja_id, cor, nota_fiscal_entrada, status, cnpj_entrada_id)
+    values (${chassi}, ${modeloId}, ${lojaId}, 'AZUL', '1', 'vendida', ${cnpjEntradaId}) returning id`)
+}
+
+/** Venda efetivada da moto da loja, com cliente de CPF e e-mail válidos. Devolve o id da venda. */
+export async function semearVenda(tx: Executor, lojaId: string, usuarioId: string, cnpjEntradaId: string | null = null): Promise<string> {
+  const motoId = await semearMoto(tx, lojaId, cnpjEntradaId)
+  const pedidoId = await idDoInsert(tx, sql`insert into pedidos_venda (moto_id, loja_id, vendedor_id, status)
+    values (${motoId}, ${lojaId}, ${usuarioId}, 'efetivado') returning id`)
+  return idDoInsert(tx, sql`insert into vendas (pedido_venda_id, moto_id, loja_id, vendedor_id, efetivado_por, cliente_nome, cliente_cpf, cliente_email, valor, forma_pagamento)
+    values (${pedidoId}, ${motoId}, ${lojaId}, ${usuarioId}, ${usuarioId}, 'Cliente', '52998224725', 'c@teste.invalid', 1000, 'pix') returning id`)
+}
+
+/**
+ * Grupo com 2 CNPJs, cada um com razão, sede, cidade e foro próprios (A, B). O grupo tem cadastro completo ("EMPRESA GRUPO"),
+ * que só sai onde hoje o documento lê o grupo: o teste fica vermelho por razão errada, não por cadastro vazio.
+ * A loja da `base` fica no CNPJ A; `lojaBId` fica no B. Não faz `update grupos` depois do 2º CNPJ.
+ */
+export async function semearDoisCnpjs(tx: Executor, { prefixo, nome }: { prefixo: string; nome: string }) {
+  const base = await semearContaBase(tx, { prefixo, nome, cnpj: cnpjDeTeste() })
+  await tx.execute(sql`update grupos set razao_social = 'EMPRESA GRUPO', endereco_sede = 'Sede GRUPO',
+    cidade_sede = 'Cidade GRUPO', comarca_foro = 'Comarca GRUPO' where id = ${base.grupoId}`)
+  const cnpjAId = await cnpjIdDoGrupo(tx, base.grupoId)
+  const cnpjBId = await semearSegundoCnpj(tx, base.grupoId)
+  await tx.execute(sql`update cnpjs_grupo set razao_social = 'EMPRESA A', endereco_sede = 'Sede A',
+    cidade_sede = 'Cidade A', comarca_foro = 'Comarca A' where id = ${cnpjAId}`)
+  await tx.execute(sql`update cnpjs_grupo set razao_social = 'EMPRESA B', endereco_sede = 'Sede B',
+    cidade_sede = 'Cidade B', comarca_foro = 'Comarca B' where id = ${cnpjBId}`)
+  const lojaBId = await semearLoja(tx, base.grupoId, nomeDeTeste(prefixo, nome, 'Loja B'), cnpjBId)
+  return { ...base, cnpjAId, cnpjBId, lojaBId, cnpjA: await cnpjDoId(tx, cnpjAId), cnpjB: await cnpjDoId(tx, cnpjBId) }
 }

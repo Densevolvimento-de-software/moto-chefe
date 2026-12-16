@@ -7,6 +7,8 @@ import {
 import { and, eq, gte, lte, lt, inArray, isNotNull, desc, asc, sql } from 'drizzle-orm'
 import { revalidatePath } from 'next/cache'
 import { getUsuarioLogado } from '@/lib/auth'
+import { exigirLojaQueLanca } from '@/lib/acesso-registro'
+import { acao } from '@/lib/resultado-action'
 import { getGrupoAtivo, listarLojaIdsDoGrupoAtivo } from '@/lib/grupo'
 import { hojeBrt, inicioDoDiaBrt, fimDoDiaBrt } from '@/lib/data-venda'
 import { ultimoDiaIsoDoMes } from '@/lib/calendario'
@@ -340,7 +342,13 @@ export type NovaContaInput = {
   observacao: string
 }
 
+// Só a recusa do CD volta como { ok: false, erro }: lançada, a frase some no build de produção (#404). Os `throw new Error`
+// daqui seguem lançados, como antes.
 export async function criarContaAction(input: NovaContaInput) {
+  return acao(() => criarConta(input))
+}
+
+async function criarConta(input: NovaContaInput) {
   const { usuario, grupo } = await checarAdmin()
 
   if (!input.descricao.trim()) throw new Error('Informe a descrição da conta')
@@ -349,6 +357,7 @@ export async function criarContaAction(input: NovaContaInput) {
   if (input.lojaId) {
     const lojaIdsGrupo = await listarLojaIdsDoGrupoAtivo(usuario)
     if (!lojaIdsGrupo.includes(input.lojaId)) throw new Error('Loja fora do grupo ativo')
+    await exigirLojaQueLanca(input.lojaId)
   }
 
   if (input.tipo === 'unica') {

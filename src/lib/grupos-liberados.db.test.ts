@@ -3,6 +3,7 @@
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
+import { semearAdesao } from '@/test/semear-conta'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -137,6 +138,47 @@ test('revogar corta na hora; grupo bloqueado por mensalidade também', async () 
     const semPersona = usuarioDaRede(c.cadastro, vivos, c.liberado.grupo)
     assert.equal(semPersona.contaId, c.rede)
     assert.equal(await agendamentoDoUsuario(semPersona, c.liberado.ag, tx), null)
+    throw new Desfazer()
+  }), Desfazer)
+})
+
+// Mensalidade por loja (#704): o acesso liberado cai pela mesma regra do sócio (`deveCairNaTela`), só com a mensalidade. Até a 0257
+// o grupo tem uma ficha só: a loja do cenário (A) é a que paga, e a B só tem cobrança.
+async function grupoLiberadoComDuasLojas(tx: Tx) {
+  const c = await cenario(tx)
+  const lojaB = (await linha(tx, sql`insert into lojas (nome, cidade, endereco, grupo_id) values ('Loja B Liberado', 'C', 'R', ${c.liberado.grupo}) returning id`)).id
+  await semearAdesao(tx, { prefixo: 'LIB517', nome: 'Liberado', grupoId: c.liberado.grupo }, { lojaId: c.liberado.loja })
+  const abrir = (loja: string, competencia: string, vencimento: string, tipo = 'mensalidade') => tx.execute(sql`
+    insert into mensalidades (grupo_id, loja_id, tipo, competencia, valor, vencimento)
+    values (${c.liberado.grupo}, ${loja}, ${tipo}, ${tipo === 'adesao' ? null : competencia}, 499, ${vencimento})`)
+  return { ...c, lojaA: c.liberado.loja, lojaB, abrir }
+}
+
+test('grupo liberado com duas lojas: uma bloqueada e a outra que paga em dia, o acesso segue; as duas bloqueadas, cai', async () => {
+  await assert.rejects(db.transaction(async tx => {
+    const g = await grupoLiberadoComDuasLojas(tx)
+    const agora = new Date('2026-10-29T12:00:00Z')
+    await g.abrir(g.lojaB, '2026-01', '2026-01-10')
+    assert.deepEqual((await gruposLiberadosVivos(g.usuarioId, agora, tx)).map(l => l.grupoId), [g.liberado.grupo], 'B bloqueada, A em dia')
+    await g.abrir(g.lojaA, '2026-02', '2026-01-10')
+    assert.deepEqual(await gruposLiberadosVivos(g.usuarioId, agora, tx), [], 'as duas bloqueadas')
+    throw new Desfazer()
+  }), Desfazer)
+})
+
+test('grupo liberado: a adesão aberta, da loja nova ou da que paga, não derruba o acesso, e a mensalidade no 5º dia também não', async () => {
+  await assert.rejects(db.transaction(async tx => {
+    const g = await grupoLiberadoComDuasLojas(tx)
+    const agora = new Date('2026-10-29T12:00:00Z')
+    const vivos = async () => (await gruposLiberadosVivos(g.usuarioId, agora, tx)).length
+    await g.abrir(g.lojaB, '', '2026-10-29', 'adesao')
+    assert.equal(await vivos(), 1, 'adesão da loja B')
+    // Só a adesão da loja que paga: antes de ser por loja ela também não derrubava, e continua assim (a mensalidade é que conta).
+    await tx.execute(sql`delete from mensalidades where grupo_id = ${g.liberado.grupo}`)
+    await g.abrir(g.lojaA, '', '2026-10-29', 'adesao')
+    assert.equal(await vivos(), 1, 'adesão da loja A, a que paga')
+    await g.abrir(g.lojaA, '2026-09', '2026-10-24')
+    assert.equal(await vivos(), 1, 'mensalidade da loja A no 5º dia, com a adesão aberta')
     throw new Desfazer()
   }), Desfazer)
 })

@@ -1,19 +1,19 @@
-import { normalizarToken } from '@/lib/token-colado'
 import { db } from '@/lib/db'
 import { notagatewayConfig } from '@/lib/db/schema'
 import { eq } from 'drizzle-orm'
-import { decifrar } from '@/lib/cripto'
 import { ambienteDaNg, ambienteLiberado, ForaDaProducao } from './ambiente'
 import type { EmitenteDanfe } from './emitente-danfe'
 import { credencialCompleta } from './credencial-tela'
 import { serieEUfDaEmpresa } from './inutilizacao'
+import { numeracaoDaEmpresa, type Numeracao } from './numeracao'
 import { codigoDocumentado, codigosDaRecusa } from './recusa'
+import { tokenDaNotaGateway } from './token'
 import { RecusaUsuario } from '@/lib/resultado-action'
 
 /**
- * Cliente HTTP da Nota Gateway (API v2). A credencial é do GRUPO, porque o MOVA
- * vai ser vendido para outros lojistas; hoje os nossos grupos usam a chave da
- * mesma conta.
+ * Cliente HTTP da Nota Gateway (API v2). O token é um só, da conta do MOVA, na variável
+ * `NOTAGATEWAY_TOKEN` (ADR-0010, "Situação em 2026-12-12"); de cada CNPJ são a empresa e o
+ * ambiente, na linha de `notagateway_config`.
  *
  * A emissão é assíncrona: o POST devolve 200 sem corpo útil e a SEFAZ responde
  * segundos depois, lida pelo GET com o NOSSO id.
@@ -27,15 +27,24 @@ export type ConfigNotaGateway = {
   ambiente: 'Homologacao' | 'Producao'
 }
 
-export async function configNotaGateway(grupoId: string, exec: Pick<typeof db, 'select'> = db): Promise<ConfigNotaGateway | null> {
-  const [cfg] = await exec.select().from(notagatewayConfig).where(eq(notagatewayConfig.grupoId, grupoId)).limit(1)
+type LinhaDaConfig = typeof notagatewayConfig.$inferSelect
+
+function configDaLinha(cfg: LinhaDaConfig | undefined): ConfigNotaGateway | null {
   if (!cfg || !credencialCompleta(cfg)) return null
   return {
-    // Gravado antes da #126, o token pode ter vindo com quebra de linha da cópia.
-    token: normalizarToken(decifrar(cfg.token).toString('utf8')),
+    token: tokenDaNotaGateway(),
     empresaId: cfg.empresaId!,
     ambiente: ambienteDaNg(cfg.ambiente),
   }
+}
+
+/**
+ * Config do CNPJ que emite. O id tem de sair de registro lido no servidor (moto pelo join com a
+ * Conta, ou NF lida com o filtro da Conta).
+ */
+export async function configNotaGatewayDoCnpj(cnpjGrupoId: string, exec: Pick<typeof db, 'select'> = db): Promise<ConfigNotaGateway | null> {
+  const [cfg] = await exec.select().from(notagatewayConfig).where(eq(notagatewayConfig.cnpjGrupoId, cnpjGrupoId)).limit(1)
+  return configDaLinha(cfg)
 }
 
 async function chamar(cfg: ConfigNotaGateway, method: 'GET' | 'POST' | 'DELETE', caminho: string, corpo?: unknown, signal?: AbortSignal) {
@@ -163,8 +172,8 @@ export async function consultarNfe(cfg: ConfigNotaGateway, idExterno: string, { 
  * Consultar Empresa: a única leitura do cadastro do emitente (https://docs.notagateway.com.br/v2/reference/consultar-empresa).
  * Erro só com o status: a resposta traz o empresaId.
  */
-async function consultarEmpresa(cfg: ConfigNotaGateway): Promise<unknown> {
-  const r = await chamar(cfg, 'GET', `/empresas/${encodeURIComponent(cfg.empresaId)}`)
+async function consultarEmpresa(cfg: ConfigNotaGateway, signal?: AbortSignal): Promise<unknown> {
+  const r = await chamar(cfg, 'GET', `/empresas/${encodeURIComponent(cfg.empresaId)}`, undefined, signal)
   if (r.status >= 400) throw new Error(`Consultar Empresa respondeu HTTP ${r.status}`)
   return r.json
 }
@@ -183,11 +192,32 @@ export async function serieEUfDaEmpresaNaNg(cfg: ConfigNotaGateway): Promise<{ s
   return dados
 }
 
-/** CNPJ da empresa como a NG tem cadastrado (#446). Erro só com o status: a resposta pode trazer o empresaId. */
-export async function cnpjDaEmpresaNaNg(cfg: ConfigNotaGateway): Promise<string> {
-  const cnpj = ((await consultarEmpresa(cfg)) as { cnpj?: unknown } | null)?.cnpj
-  if (typeof cnpj !== 'string' || !cnpj) throw new Error('Consultar Empresa sem CNPJ na resposta')
-  return cnpj
+/** Campo ausente ou de outro tipo vira null: a doc não diz se os campos podem faltar. */
+export type CadastroDaEmpresaNg = {
+  cnpj: string
+  status: string | null
+  dadosObrigatoriosPreenchidos: boolean | null
+  optanteSimplesNacional: boolean | null
+  /** Série e próximo número de cada ambiente; null = "não configurada" (ver `numeracaoDaEmpresa`). */
+  numeracao: Record<ConfigNotaGateway['ambiente'], Numeracao | null>
+}
+
+/**
+ * Leitura do painel do CNPJ, ao abrir, e dos salvares de credencial e de regra: CNPJ, situação, regime e numeração da NF-e saem da mesma consulta.
+ * Com tempo limite (`TEMPO_LIMITE_DA_CONSULTA_MS`): sem resposta, lança `TimeoutError`.
+ * DANFE e carta usam `dadosDaEmpresaNaNg`. Erro só com o status: a resposta traz o empresaId.
+ * https://docs.notagateway.com.br/v2/reference/consultar-empresa
+ */
+export async function cadastroDaEmpresaNaNg(cfg: ConfigNotaGateway, tempoLimiteMs = TEMPO_LIMITE_DA_CONSULTA_MS): Promise<CadastroDaEmpresaNg> {
+  const j = ((await consultarEmpresa(cfg, AbortSignal.timeout(tempoLimiteMs))) ?? {}) as Record<string, unknown>
+  if (typeof j.cnpj !== 'string' || !j.cnpj) throw new Error('Consultar Empresa sem CNPJ na resposta')
+  return {
+    cnpj: j.cnpj,
+    status: typeof j.status === 'string' ? j.status : null,
+    dadosObrigatoriosPreenchidos: typeof j.dadosObrigatoriosPreenchidos === 'boolean' ? j.dadosObrigatoriosPreenchidos : null,
+    optanteSimplesNacional: typeof j.optanteSimplesNacional === 'boolean' ? j.optanteSimplesNacional : null,
+    numeracao: numeracaoDaEmpresa(j),
+  }
 }
 
 /**
@@ -309,9 +339,10 @@ export async function pedirInutilizacao(
 export type InutilizacaoConsultada = { status: string; motivoStatus: string | null; protocolo: string | null }
 
 /**
- * Tempo limite só nesta consulta, da qual a rotina de hora em hora (#67) depende para não ficar presa até o fim da
- * função. O GET não muda nada na NG, então desistir e consultar de novo é seguro. POST e DELETE não têm, porque sem
- * resposta não se sabe se a NG recebeu.
+ * Tempo limite das duas consultas (GET) que desistem: a da inutilização, da qual a rotina de hora em hora (#67) depende para não ficar
+ * presa até o fim da função, e a do cadastro da empresa, que o painel do CNPJ dispara ao abrir e que, sem limite, seguraria o "Salvar"
+ * seguinte na fila de Server Actions do Next. Desistir e consultar de novo é seguro: o GET não muda nada na NG. POST e DELETE não têm
+ * (sem resposta, não se sabe se a NG recebeu), nem as leituras da empresa da emissão e do DANFE: a emissão segue como estava.
  */
 const TEMPO_LIMITE_DA_CONSULTA_MS = 15_000
 

@@ -41,6 +41,14 @@ test('busca por nome, Conta, cidade ou parte do CNPJ, sem acento; bloco vazio so
   assert.deepEqual(filtrarBlocos(blocos, 'zzz'), [])
 })
 
+// #632: o grupo pode nascer sem CNPJ (0253). Ele segue achado pelo nome e não aparece na busca por números.
+test('grupo sem CNPJ: a busca por números não quebra nem o acha; pelo nome ele segue achado', () => {
+  const blocos = blocosDoSeletor([g('Novo', 'A', { cnpj: null }), g('Antigo', 'A', { cnpj: '12345678000199' })], null)
+  const ids = (q: string) => filtrarBlocos(blocos, q).flatMap(b => b.grupos.map(x => x.id))
+  assert.deepEqual(ids('12.345'), ['Antigo'])
+  assert.deepEqual(ids('nov'), ['Novo'])
+})
+
 test('iniciais: duas palavras; uma palavra, duas letras; número no fim entra', () => {
   assert.equal(iniciaisDoGrupo('LOOP - Contagem'), 'LC')
   assert.equal(iniciaisDoGrupo('caratinga'), 'CA')

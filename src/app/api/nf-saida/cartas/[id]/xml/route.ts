@@ -1,12 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { eq } from 'drizzle-orm'
-import { db } from '@/lib/db'
-import { notasFiscaisSaida, notasFiscaisSaidaCartas } from '@/lib/db/schema'
 import { getUsuarioLogado } from '@/lib/auth'
-import { podeUsuarioVerGrupo } from '@/lib/grupo'
-import { configNotaGateway, xmlCartaCorrecao } from '@/lib/notagateway/client'
+import { contaDoEditor, podeUsuarioVerGrupo } from '@/lib/grupo'
+import { ehUuid } from '@/lib/uuid'
+import { xmlCartaCorrecao } from '@/lib/notagateway/client'
+import { configDaNotaDoPapel } from '@/lib/notagateway/config-da-nota'
+import { cartaAutorizadaDaConta } from '@/lib/notagateway/carta-pdf-leitura'
 import { divergenciaDeAmbiente } from '@/lib/notagateway/ambiente'
 import { podeOperarNfSaida } from '@/app/(dashboard)/vendas/papeis-nf-saida'
+import { acao } from '@/lib/resultado-action'
 
 /**
  * XML da carta de correção (#187). A Nota Gateway só entrega o XML com a chave
@@ -23,17 +24,15 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   if (!podeOperarNfSaida(usuario.papel)) return NextResponse.json({ error: 'Sem permissão' }, { status: 403 })
 
   const { id } = await params
-  const [linha] = await db.select({ carta: notasFiscaisSaidaCartas, numeroNf: notasFiscaisSaida.numero })
-    .from(notasFiscaisSaidaCartas)
-    .innerJoin(notasFiscaisSaida, eq(notasFiscaisSaida.id, notasFiscaisSaidaCartas.notaId))
-    .where(eq(notasFiscaisSaidaCartas.id, id)).limit(1)
-  if (!linha || linha.carta.situacao !== 'autorizada' || !(await podeUsuarioVerGrupo(usuario, linha.carta.grupoId))) {
+  const linha = ehUuid(id) ? await cartaAutorizadaDaConta(id, await contaDoEditor(usuario)) : undefined
+  if (!linha || !(await podeUsuarioVerGrupo(usuario, linha.carta.grupoId))) {
     return NextResponse.json({ error: 'Não encontrada' }, { status: 404 })
   }
   const { carta, numeroNf } = linha
 
-  const cfg = await configNotaGateway(carta.grupoId)
-  if (!cfg) return NextResponse.json({ error: 'Emissão pelo MOVA não configurada para este grupo' }, { status: 409 })
+  const lida = await acao(() => configDaNotaDoPapel(carta.cnpjGrupoId, usuario.papel))
+  if (!lida.ok) return NextResponse.json({ error: lida.erro }, { status: 409 })
+  const cfg = lida.dados
   const divergencia = divergenciaDeAmbiente(carta.ambiente, cfg.ambiente, 'baixar o XML')
   if (divergencia) return NextResponse.json({ error: divergencia }, { status: 409 })
 

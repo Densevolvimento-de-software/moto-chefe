@@ -6,7 +6,9 @@
  */
 import type { db } from '@/lib/db'
 import { podeAbrirRegistroDaLoja } from '@/lib/acesso-registro'
-import { conferirMotosDaEntrada, gravarMotosConferidas, type MotoEntradaLote, type QuemDaEntrada } from '@/lib/entrada-motos'
+import { conferirComContexto, contextoDaEntrada, gravarMotosConferidas, motosForaDoGrupoDaLoja, type MotoEntradaLote, type QuemDaEntrada } from '@/lib/entrada-motos'
+import { ehMotoDeXml, fraseDaNotaForaDoGrupo } from '@/lib/entrada-destinatario'
+import { soDigitosDoc } from '@/lib/documento'
 import { conferirLinhasPecas, gravarEntradaPecas, type EntradaPecas, type LinhaEntradaPeca } from '@/lib/entrada-pecas'
 import type { FichaDaMoto } from '@/lib/nfe-fiscal'
 import type { StatusNaEntrada } from '@/lib/entrada-motos-regras'
@@ -29,6 +31,8 @@ export type NotaComPecas = {
   motos: MotoEntradaLote[]
   fiscais?: FichaDaMoto[]
   pecas: LinhaEntradaPeca[]
+  /** CNPJ comprador do pedido, para as motos da nota sem destinatário de XML (#630). */
+  cnpjComprador?: string
 }
 
 export async function registrarNotaComPecas(exec: Executor, e: NotaComPecas): Promise<{ motos: number; pecas: number }> {
@@ -37,8 +41,12 @@ export async function registrarNotaComPecas(exec: Executor, e: NotaComPecas): Pr
     throw new NotaRecusada(['Loja de destino não encontrada'])
   }
 
-  const { prontas, erros: errosDasMotos } = await conferirMotosDaEntrada(exec, e.lojaId, e.motos, e.usuario)
-  const erros = [...errosDasMotos, ...await conferirLinhasPecas(exec, e.lojaId, e.pecas)]
+  const ctx = await contextoDaEntrada(exec, e.lojaId)
+  // Moto de XML (#674) tem que ter destinatário de loja do grupo; a planilha da nota passa como antes. Uma frase por CNPJ.
+  const foraDoGrupo = await motosForaDoGrupoDaLoja(exec, ctx, e.usuario, e.motos.filter(ehMotoDeXml))
+  const doDestinatario = [...new Set(foraDoGrupo.map(m => soDigitosDoc(m.destinatarioCnpj)))].map(fraseDaNotaForaDoGrupo)
+  const { prontas, erros: errosDasMotos } = await conferirComContexto(exec, ctx, e.motos, e.usuario, e.cnpjComprador)
+  const erros = [...doDestinatario, ...errosDasMotos, ...await conferirLinhasPecas(exec, e.lojaId, e.pecas)]
   if (erros.length) throw new NotaRecusada(erros)
 
   await gravarMotosConferidas(exec, { lojaId: e.lojaId, usuarioId: e.usuario.id, status: e.status, prontas, fiscais: e.fiscais ?? [] })

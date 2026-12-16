@@ -24,15 +24,21 @@ export function ImportarFabricaButton() {
         ? `\nSem login cadastrado: ${res.semCredencial.join(', ')}`
         : ''
 
+      // Moto no CD fica sem garantia até ir para uma loja: o aviso diz quais chassis transferir.
+      const noCd = [...new Set(res.porLoja.flatMap(l => l.noCd))]
+      const motosNoCd = noCd.length > 0 ? `\nMoto no CD, transfira para uma loja: ${noCd.join(', ')}` : ''
+
       if (res.porLoja.length === 0) {
         toast.info(`Nenhuma loja com login da fábrica cadastrado${semLogin}`)
-      } else if (total === 0 && comErro.length === 0) {
+      } else if (total === 0 && comErro.length === 0 && noCd.length === 0) {
         toast.info(`Nenhuma garantia nova na fábrica${semLogin}`)
       } else {
         const plural = total !== 1 ? 's' : ''
-        const resumo = `${total} garantia${plural} importada${plural}${detalhe ? `\n${detalhe}` : ''}${semLogin}`
+        const resumo = `${total} garantia${plural} importada${plural}${detalhe ? `\n${detalhe}` : ''}${semLogin}${motosNoCd}`
         if (comErro.length > 0) {
           toast.warning(`${resumo}\nFalhou em: ${comErro.map(l => l.loja).join(', ')}`)
+        } else if (total === 0) {
+          toast.warning(resumo)
         } else {
           toast.success(resumo)
         }

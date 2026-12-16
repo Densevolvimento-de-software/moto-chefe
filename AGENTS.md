@@ -214,10 +214,14 @@ leitura e gravação:
   tela conta só as linhas que de fato entraram.
 - Gravação que referencia outro registro (moto, cliente, loja) confere no servidor que ele é
   da Conta.
+- Lançamento novo que grava em loja chama `exigirLojaQueLanca` (`src/lib/acesso-registro.ts`)
+  depois de conferir a Conta e o acesso: o CD não recebe lançamento (ADR-0030), e a frase dele
+  antes da conferência diria a quem forja um id que a loja de outra Conta é um CD.
 - Arquivo com dado pessoal ou fiscal no Storage: bucket privado, caminho montado a partir do
-  `grupoId` (nunca de entrada do usuário), acesso por link assinado com validade, e já nasce
-  com expiração e uma rotina que limpa os vencidos de todos os grupos (cron). Limpeza que só
-  roda na próxima ação do próprio grupo deixa arquivo para sempre no grupo que não volta (#402).
+  `grupoId` ou do CNPJ dele (`cnpjGrupoId`), lido no servidor (nunca de entrada do usuário),
+  acesso por link assinado com validade, e já nasce com expiração e uma rotina que limpa os
+  vencidos de todos os grupos (cron). Limpeza que só roda na próxima ação do próprio grupo
+  deixa arquivo para sempre no grupo que não volta (#402).
 - Todo fluxo novo ou alterado tem teste de banco provando que a Conta B não lê nem sobrescreve
   dado da Conta A. Isso custou os hotfixes v1.8.1 e v1.8.2 (#320, #325).
 - **Opção que depende do cliente é dado do grupo no banco**: maquininha, banco, categoria,
@@ -233,15 +237,20 @@ leitura e gravação:
   funcionalidade nova nasce separada por grupo**: tabela com
   `grupo_id not null references grupos(id)`, consulta filtrada por
   `getGrupoAtivo()` / `listarLojaIdsDoGrupoAtivo()` (`src/lib/grupo.ts`),
-  configuração e credencial de integração por grupo — nunca env var global.
+  configuração e credencial de integração por grupo — nunca env var global, salvo o token da Nota Gateway (conta única, ADR-0010, #628).
 - Permissão de venda/OS/peça é avaliada no **grupo da loja do registro**, não
   no grupo ativo da sessão.
 - Papéis: `admin_geral` e `admin_socio` (sócios — não operam a rotina),
   **`aux_adm` (quem opera a loja)**, vendedor, mecânico etc. Ação administrativa
   de rotina **inclui `aux_adm`**. Quando o Cesar diz "adm", quase sempre é `aux_adm`.
+- Admin › Lojas (`/admin/lojas`): o `admin_socio` e o `admin_rede` leem as lojas dos grupos que enxergam, com o CNPJ de cada uma
+  (`listarLojasComCnpj`); só leitura, escrever é do `admin_geral` (#632).
 - Liberou um módulo? O item do menu aparece para **todos** que têm a permissão,
   inclusive admin — senão o Cesar não consegue validar. Menu e permissão de rota
   ficam em `src/lib/navegacao.ts`.
+- Tela nova em `ITENS` fica fora do menu e da rota de quem tem o CD como loja e não é de `ADMINS` até o id
+  entrar em `ITENS_DO_CD` (`navegacao.ts`, ADR-0030); página ou impressão que confere o papel à mão, sem
+  `usuarioPodeAcessar`, abre para ele.
 - Quem aprova o quê se configura em `/admin/usuarios`, não com e-mail no código.
 
 ## Liberação gradual
@@ -274,7 +283,7 @@ release (ADR-0022, termo no `CONTEXT.md`).
 - Ação sobre venda, OS ou peça: o grupo da **loja do registro**, por `liberadaParaLoja(chave, lojaId)`
   (`src/lib/liberacao-gradual.ts`). `exigirLiberacaoAcao` não serve aí. O `lojaId` sai do registro
   lido no servidor, nunca do pedido.
-- Chave fiscal da NF de moto (`nf_ano_revisao`, #498) decide pelo grupo que emite a NF (`grupoEmissorDaVenda`: o grupo de entrada da moto, com a transferência entre grupos da Conta ligada e o grupo da mesma Conta; senão, o da loja). Exceção do ADR-0022.
+- Chave fiscal da NF de moto (`nf_ano_revisao`, #498) decide pelo grupo do CNPJ que emite a NF (`grupoEmissorDaVenda`: o CNPJ de entrada da moto (`motos.cnpj_entrada_id`), que é do grupo de entrada quando a transferência entre grupos da mesma Conta está ligada, senão do grupo da loja; sem CNPJ de entrada, o CNPJ da loja). Exceção do ADR-0022.
 - Usuário sem grupo enxerga a função desligada (`liberadaNaSessao` trata `UsuarioSemGrupo` num ponto só);
   qualquer outra falha estoura, não vira "o item sumiu".
 - A mudança vale em até 30 segundos por servidor (`JANELA_LIBERACOES_MS`). Tela aberta segue até a
@@ -342,7 +351,7 @@ função para todos por alguns minutos, com o código antigo ainda no ar.
   cita a página oficial da NG e o trecho; assunto sem resumo, crie no mesmo PR; divergência entre
   doc e código, pergunte.
 - NF-e própria via **Nota Gateway** (`src/lib/notagateway/`,
-  `/admin/notas-fiscais`). Ambiente por grupo; **homologação nunca fatura a venda
+  `/admin/notas-fiscais`). Ambiente por CNPJ; **homologação nunca fatura a venda
   nem manda e-mail ao cliente**. Não apague linhas de `notas_fiscais_saida`
   (o número da próxima tentativa sai do histórico).
 - **Status da NF de saída**: para saber se a nota trava a venda, se ainda está em
@@ -352,7 +361,7 @@ função para todos por alguns minutos, com o código antigo ainda no ar.
 - O **nome fiscal do produto na NF de saída é SEMPRE o literal da nota de
   entrada** (`motos_fiscal.x_prod`) — decisão firme do Cesar; não "padronize".
 - Origem na saída: entrada 1 sai 2; 0, 2 e 4 saem iguais (regra do contador).
-- **A NF de saída da moto sai SEMPRE pelo CNPJ que a comprou** (`motos.grupo_entrada_id`),
+- **A NF de saída da moto sai SEMPRE pelo CNPJ que a comprou** (`motos.cnpj_entrada_id`),
   não pelo da loja que vende. Regra inquebrável, confirmada pelo Cesar e pela rede (#552).
   A transferência do MOVA é só física, sem nota, e não muda o dono fiscal da moto. Por isso
   ninguém escolhe o CNPJ da NF, nem na transferência nem na venda. Mudar o dono exige NF de

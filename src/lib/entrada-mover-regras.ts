@@ -1,7 +1,8 @@
 /**
  * Moto que já existe na Conta e chega por NF de compra de outro CNPJ do mesmo dono (Cesar,
  * 08/12/2026; ADR-0026). Entra só se a cadeia fiscal fecha: a NF sai do CNPJ que tem a moto hoje
- * e vai para o CNPJ da loja de destino. A venda vigente só passa se for a própria NF que chega:
+ * e vai para um CNPJ do grupo da loja de destino (o destinatário da nota). A venda vigente só passa
+ * se for a própria NF que chega:
  * a venda entre CNPJs do mesmo dono fica no histórico (decisão do Luis, 08/12).
  */
 import { soDigitosDoc } from '@/lib/documento'
@@ -25,16 +26,19 @@ export type EntradaQueChega = {
   destinatarioCnpj: string
 }
 
+/** Frase da recusa quando a NF não é de CNPJ do grupo da loja de destino (ou o grupo não tem CNPJ). */
+export const FRASE_NF_FORA_DO_GRUPO_DE_DESTINO = 'a NF não é de CNPJ do grupo da loja de destino'
+
 /** Motivo para recusar a movimentação, ou null se ela pode entrar. */
 export function motivoParaMoverMoto(
   moto: MotoParaMover,
   entrada: EntradaQueChega,
-  cnpjDaLojaDestino: string | null,
+  cnpjsDoGrupoDestino: readonly string[],
 ): string | null {
   if (moto.arquivada) return 'moto arquivada'
   if (moto.nfEntradaAtual === entrada.numero) return 'a moto já tem entrada com esta NF'
-  const destino = soDigitosDoc(cnpjDaLojaDestino)
-  if (!destino || soDigitosDoc(entrada.destinatarioCnpj) !== destino) return 'a NF não é do CNPJ da loja de destino'
+  const destino = soDigitosDoc(entrada.destinatarioCnpj)
+  if (!destino || !cnpjsDoGrupoDestino.some(c => soDigitosDoc(c) === destino)) return FRASE_NF_FORA_DO_GRUPO_DE_DESTINO
   const atual = soDigitosDoc(moto.cnpjEntradaAtual)
   if (!atual) return 'moto sem CNPJ de entrada'
   if (soDigitosDoc(entrada.emitenteCnpj) !== atual) return 'a NF não saiu do CNPJ que tem a moto hoje'

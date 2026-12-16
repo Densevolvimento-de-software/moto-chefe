@@ -3,7 +3,7 @@ import { db } from '@/lib/db'
 import { fimDoDiaBrt, inicioDoDiaBrt } from '@/lib/data-venda'
 import { grupos, motos, notasFiscaisSaida, vendas } from '@/lib/db/schema'
 import { classificarNota, notasDoLote, type CategoriaNota, type Situacao } from '@/lib/notas-emitidas'
-import { contextoVazio, decidirInutilizacao, type DecisaoInutilizacao } from '@/lib/notagateway/inutilizacao'
+import { type ContextoInutilizacao, contextoVazio, decidirInutilizacao, type DecisaoInutilizacao } from '@/lib/notagateway/inutilizacao'
 import { contextoDeInutilizacao } from '@/lib/notagateway/inutilizar'
 
 type Executor = Pick<typeof db, 'select'>
@@ -11,6 +11,8 @@ type Executor = Pick<typeof db, 'select'>
 export type NotaEmitida = {
   id: string
   grupoId: string
+  /** CNPJ que emitiu a nota (#628); nulo se a nota não tem CNPJ gravado. A inutilização decide por ele. */
+  cnpjGrupoId: string | null
   numero: string | null
   serie: string | null
   status: string
@@ -60,6 +62,7 @@ export async function listarNotasEmitidas(
     .select({
       id: notasFiscaisSaida.id,
       grupoId: notasFiscaisSaida.grupoId,
+      cnpjGrupoId: notasFiscaisSaida.cnpjGrupoId,
       numero: notasFiscaisSaida.numero,
       serie: notasFiscaisSaida.serie,
       status: notasFiscaisSaida.status,
@@ -93,15 +96,22 @@ const FORA_DO_FILTRO: DecisaoInutilizacao = { tipo: 'nenhuma', erro: 'Nota de ou
 /**
  * Situação da inutilização de cada nota da tela (#597), pela mesma decisão do pedido, com o
  * MESMO filtro da lista: nota fora do grupo e do ambiente do filtro não vai ao loader e não
- * mostra nada. Só as recusadas vão ao loader, numa ida ao banco para todas; as demais decidem
- * sem consulta, porque a elegibilidade (status) vem antes da credencial do grupo.
+ * mostra nada. Só as recusadas vão ao loader, uma ida ao banco por CNPJ; as demais decidem
+ * sem consulta, porque a elegibilidade (status) vem antes da credencial do CNPJ.
  */
 export async function anexarSituacaoDeInutilizacao(
   notas: NotaEmitida[], filtro: FiltroNotas, exec: Executor = db,
 ): Promise<NotaEmitidaComInutilizacao[]> {
   const noFiltro = (n: NotaEmitida) => n.grupoId === filtro.grupoId && n.ambiente === filtro.ambiente
-  const escopo = { grupoId: filtro.grupoId, ambiente: filtro.ambiente }
-  const contexto = await contextoDeInutilizacao(exec, escopo, notas.filter(n => noFiltro(n) && n.categoria === 'recusada'))
+  const recusadasPorCnpj = new Map<string | null, NotaEmitida[]>()
+  for (const n of notas.filter(x => noFiltro(x) && x.categoria === 'recusada')) {
+    recusadasPorCnpj.set(n.cnpjGrupoId, [...(recusadasPorCnpj.get(n.cnpjGrupoId) ?? []), n])
+  }
+  // Número ocupado conta dentro do CNPJ da nota: uma ida por CNPJ, na mesma regra do pedido.
+  const contexto = new Map<string, ContextoInutilizacao>()
+  for (const [cnpjGrupoId, recusadas] of recusadasPorCnpj) {
+    for (const [id, ctx] of await contextoDeInutilizacao(exec, { cnpjGrupoId, ambiente: filtro.ambiente }, recusadas)) contexto.set(id, ctx)
+  }
   return notas.map(n => ({
     ...n,
     inutilizacao: noFiltro(n) ? decidirInutilizacao(contexto.get(n.id) ?? contextoVazio(n)) : FORA_DO_FILTRO,

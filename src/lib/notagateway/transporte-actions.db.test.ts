@@ -2,7 +2,7 @@ import { after, afterEach, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { cnpjDeTeste, nomeDeTeste, semearContaBase, semearLoja, semearUsuario } from '@/test/semear-conta'
+import { cnpjDeTeste, nomeDeTeste, semearContaBase, semearGrupo, semearLoja, semearUsuario } from '@/test/semear-conta'
 import { RENAVE_COMPLETO_FATURAMENTO_DIRETO } from '@/test/renave-completo'
 import { desligarLiberacao } from '@/test/semear-liberacao'
 import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
@@ -13,6 +13,7 @@ const url = process.env.TEST_DATABASE_URL
 if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) throw new Error('Use somente Postgres descartável local')
 process.env.DATABASE_URL = url
 process.env.CERT_MASTER_KEY = 'a'.repeat(64)
+process.env.NOTAGATEWAY_TOKEN = 'token-de-teste-nao-real'
 
 type Db = typeof import('@/lib/db')
 type Payload = ReturnType<typeof montarNfeVendaMoto>
@@ -422,6 +423,31 @@ test('recusa com observação editada: a prévia devolve o texto e o reenvio o l
   assert.equal(net.payloads[0].informacoesAdicionais, EDITADA)
   const notes = (await snapshot(f)).notes as { id: string; payload: Payload }[]
   assert.deepEqual(notes.map(n => [n.id, n.payload.informacoesAdicionais]), [[f.noteId, EDITADA]])
+})
+
+test('prévia com recusa em outro grupo da mesma Conta: devolve a observação editada dela (#628)', async () => {
+  const f = await fixture(false, {}, 'autopropelido')
+  const outro = await semearGrupo(db, f.contaId, { prefixo: 'TR650', nome: randomUUID(), cnpj: cnpjDeTeste() })
+  const [venda] = await rows<{ numero: number }>(sql`select numero from vendas where id = ${f.saleId}`)
+  await db.execute(sql`insert into notas_fiscais_saida (venda_id, venda_numero, grupo_id, id_externo, ambiente, status, motivo_status, payload)
+    values (${f.saleId}, ${venda.numero}, ${outro.grupoId}, ${f.externalId}, 'Homologacao', 'Negada', '478 - UF de entrega ausente',
+      ${JSON.stringify({ informacoesAdicionais: EDITADA })}::jsonb)`)
+  user = f.user
+  network(f)
+  assert.equal((await previaOk(f.motoId)).observacaoAnterior, EDITADA)
+})
+
+test('prévia da Conta A devolve a observação da própria recusa, não a de outra Conta mais nova (#536)', async () => {
+  const a = await fixture(true, { informacoesAdicionais: EDITADA }, 'autopropelido')
+  const b = await semearContaBase(db, { prefixo: 'TR650', nome: randomUUID(), cnpj: cnpjDeTeste() })
+  const [venda] = await rows<{ numero: number }>(sql`select numero from vendas where id = ${a.saleId}`)
+  // A recusa da Conta B é a mais nova: se a leitura não a deixasse de fora, ela viraria a observação da prévia da Conta A.
+  await db.execute(sql`insert into notas_fiscais_saida (venda_id, venda_numero, grupo_id, id_externo, ambiente, status, motivo_status, payload, criado_em)
+    values (${a.saleId}, ${venda.numero}, ${b.grupoId}, ${`${a.externalId}-b`}, 'Homologacao', 'Negada', '478 - UF de entrega ausente',
+      ${JSON.stringify({ informacoesAdicionais: 'TEXTO DA CONTA B' })}::jsonb, now() + make_interval(secs => 10))`)
+  user = a.user
+  network(a)
+  assert.equal((await previaOk(a.motoId)).observacaoAnterior, EDITADA)
 })
 
 test('recusa que levou o texto padrão não aparece como observação editada (#849)', async () => {

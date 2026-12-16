@@ -10,6 +10,9 @@ Quem cadastra: `admin_geral` ou `admin_socio` (o menu Cadastros → Maquininhas 
 
 - Operadora: **Mercado Pago**.
 - Nome na tela: o nome que o vendedor escolhe no pagamento (ex.: "Point loja").
+- CNPJ da maquininha: o campo só aparece em grupo com 2 ou mais CNPJs. Escolha o CNPJ da loja que usa a Point;
+  sem escolher, o cadastro é recusado. Depois de cadastrada, a maquininha não troca de CNPJ: para mudar, desative
+  e cadastre de novo. Em grupo de 1 CNPJ não há o campo, e a maquininha fica no único CNPJ.
 
 A coluna "Conciliação" mostra:
 
@@ -25,6 +28,7 @@ token".
 ## Conferir
 
 - Em `/admin/maquininhas`, a coluna mostra "Integração" (não "Manual").
+- Em grupo com 2 ou mais CNPJs, a coluna "CNPJ" da lista mostra o CNPJ escolhido no cadastro.
 - Em `/conciliacao`, o bloco "Conciliação manual" não cita o Mercado Pago.
 - A faixa do Mercado Pago aparece em `/conciliacao` com a data da última importação.
 

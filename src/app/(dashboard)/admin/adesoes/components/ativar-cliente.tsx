@@ -236,7 +236,7 @@ function PassoCertificado({ adesaoId, dados, aoAplicar }: Passo) {
       {dados.certificadoAplicadoEm ? (
         <p className="text-sm text-muted-foreground">Aplicado em {formatarData(dados.certificadoAplicadoEm)} e apagado da adesão.</p>
       ) : !dados.temCertificadoNaAdesao ? (
-        <p className="text-sm text-muted-foreground">A adesão não tem certificado. Envie em <Link href="/admin/certificados" className="underline">/admin/certificados</Link>.</p>
+        <p className="text-sm text-muted-foreground">A adesão não tem certificado. Envie em <Link href="/admin/notas-fiscais" className="underline">/admin/notas-fiscais</Link>.</p>
       ) : (
         <div className="flex flex-wrap items-end gap-2">
           <div className="space-y-1">
@@ -255,7 +255,7 @@ function PassoCertificado({ adesaoId, dados, aoAplicar }: Passo) {
           <Button onClick={aplicar} disabled={pendente || !uf}>Aplicar certificado</Button>
           <p className="w-full text-xs text-muted-foreground">
             {dados.ufSugerida ? `UF sugerida pelo endereço da sede (${dados.ufSugerida}); confirme.` : 'Não deu para ler a UF do endereço; escolha.'}{' '}
-            O CNPJ do certificado tem de ser o do grupo.
+            O CNPJ do certificado tem de ser o do contrato da adesão.
           </p>
         </div>
       )}
@@ -338,12 +338,18 @@ function PassoPortal({ adesaoId, dados, aoAplicar }: Passo) {
   )
 }
 
+const TEXTO_CNPJ_DO_CONTRATO = {
+  sem_cnpj: 'CNPJ do contrato: a adesão está sem CNPJ',
+  fora_do_grupo: 'CNPJ do contrato: não é um dos CNPJs deste grupo',
+} as const
+
 function Resumo({ dados }: { dados: DadosAtivacao }) {
   const r = dados.resumo
   const itens: { feito: boolean; texto: string; href?: string }[] = [
-    { feito: !!r.certificado, texto: r.certificado ? `Certificado A1 · ${r.certificado.titular} · válido até ${dataPuraBr(r.certificado.validoAte)}` : 'Certificado A1' },
+    ...(r.cnpjDoContrato === 'ok' ? [] : [{ feito: false, texto: TEXTO_CNPJ_DO_CONTRATO[r.cnpjDoContrato] }]),
+    { feito: !!r.certificado?.valido, texto: r.certificado ? `Certificado A1 · ${r.certificado.titular} · ${r.certificado.valido ? 'válido até' : 'vencido em'} ${dataPuraBr(r.certificado.validoAte)}` : 'Certificado A1' },
     { feito: r.portal, texto: 'Login do portal da fábrica numa loja' },
-    { feito: r.notaGateway, texto: 'Nota Gateway: token e empresa', href: '/admin/notas-fiscais' },
+    { feito: r.notaGateway, texto: 'Nota Gateway: empresa', href: '/admin/notas-fiscais' },
     { feito: r.regraFiscal, texto: 'Regra fiscal de saída (contador do cliente)', href: '/admin/notas-fiscais' },
     { feito: r.motos > 0, texto: r.motos > 0 ? `Primeira entrada de motos (${r.motos} no grupo)` : 'Primeira entrada de motos', href: '/entrada' },
   ]

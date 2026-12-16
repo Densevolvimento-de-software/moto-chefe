@@ -1,6 +1,22 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { escopoDeLojas } from './lojas-do-escopo'
+import { escopoDeLojas, lojaPedidaDoGrupo } from './lojas-do-escopo'
+
+const DO_GRUPO = ['loja-a', 'loja-b']
+
+test('loja pedida do grupo ativo volta como ela mesma', () => {
+  assert.equal(lojaPedidaDoGrupo(DO_GRUPO, 'loja-b'), 'loja-b')
+})
+
+test('loja de outra Conta ou de outro grupo pedida na URL não vira escolha', () => {
+  assert.equal(lojaPedidaDoGrupo(DO_GRUPO, 'loja-de-outra-conta'), null)
+})
+
+test('loja inexistente, vazia, sem valor, a palavra geral ou lixo não vira escolha', () => {
+  for (const pedida of ['loja-inexistente', '', null, undefined, 'geral', 'x; drop table lojas']) {
+    assert.equal(lojaPedidaDoGrupo(DO_GRUPO, pedida), null, String(pedida))
+  }
+})
 
 test('admin_geral e admin_socio veem as lojas do grupo ativo', () => {
   for (const papel of ['admin_geral', 'admin_socio']) {

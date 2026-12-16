@@ -29,7 +29,7 @@ export const ORCAMENTO_DRENAGEM_MS = 45_000
 // Lease renovado a cada iteração do dreno ENQUANTO a fila não zerou de
 // verdade E o NSU está avançando (parada por teto ou por tempo — só faltou
 // fôlego, não é NSU travado). Curto o bastante pra não travar o próximo
-// `sincronizarGrupo` por muito tempo se este processo morrer no meio do
+// `sincronizarCnpj` por muito tempo se este processo morrer no meio do
 // dreno; longo o bastante pra cobrir o intervalo normal entre duas
 // iterações do laço.
 export const LEASE_DRENAGEM_MS = 2 * 60 * 1000
@@ -108,6 +108,11 @@ export function estadoInicialDaLeitura(
 }
 
 /**
+ * Retorno normal da Distribuição DF-e: 138 (documento localizado) ou 137
+ * (nenhum documento — fila em dia). É a única definição disso: a leitura
+ * (abaixo), a resposta do clique e os avisos da tela chamam esta função, e
+ * nenhuma delas pode discordar das outras sobre o que é um retorno normal.
+ *
  * O ponteiro só anda quando a SEFAZ ENTREGOU alguma coisa — 138 (documento
  * localizado) ou 137 (fila em dia). Em qualquer outro retorno o estado
  * guardado fica como está.
@@ -126,7 +131,7 @@ export function estadoInicialDaLeitura(
  * notas de 1 até ali nunca foram pedidas. A tela ficou vazia sem nenhum erro
  * aparente — o ponteiro dizia que estava tudo em dia.
  */
-function retornoEntregaDocumento(cStat: number): boolean {
+export function cstatNormal(cStat: number): boolean {
   return cStat === CSTAT_DOCUMENTO_LOCALIZADO || cStat === CSTAT_NENHUM_DOCUMENTO
 }
 
@@ -146,8 +151,8 @@ export function proximoEstado(retorno: RetornoSefaz, agora: Date, estadoAtual: E
     ultNSU < maxNSU
 
   // Rejeição (656 e qualquer outra): o estado guardado não se mexe. Ver
-  // `retornoEntregaDocumento` acima — é o ponto onde BH e Vale se perderam.
-  if (!retornoEntregaDocumento(retorno.cStat)) {
+  // `cstatNormal` acima — é o ponto onde BH e Vale se perderam.
+  if (!cstatNormal(retorno.cStat)) {
     return {
       ultNSU: estadoAtual.ultNSU,
       maxNSU: estadoAtual.maxNSU,
@@ -160,7 +165,7 @@ export function proximoEstado(retorno: RetornoSefaz, agora: Date, estadoAtual: E
     maxNSU: nsuNormalizado(retorno.maxNSU, estadoAtual.maxNSU),
     // Enquanto ultNSU < maxNSU ainda tem documento na fila: devolve nulo pra
     // quem chama poder emendar a próxima consulta na mesma execução, sem
-    // esperar a hora — é o laço de drenagem de `sincronizarGrupo`
+    // esperar a hora — é o laço de drenagem de `sincronizarCnpj`
     // (sincronizar.ts) que faz essa emenda de verdade, consultando de novo
     // até a fila zerar ou bater no teto de iterações/tempo. Aqui só mora a
     // decisão pura de que emendar é permitido.
@@ -171,7 +176,7 @@ export function proximoEstado(retorno: RetornoSefaz, agora: Date, estadoAtual: E
 export type MotivoParadaDrenagem = 'fila_zerou' | 'sem_progresso' | 'teto' | 'tempo' | null
 
 /**
- * Decide se o laço de drenagem (`sincronizarGrupo`, sincronizar.ts) faz mais
+ * Decide se o laço de drenagem (`sincronizarCnpj`, sincronizar.ts) faz mais
  * uma iteração, ou para — e por quê. É a decisão CRITICAL que faltava: antes,
  * o laço só saía quando `proximaConsultaEm` (calculado acima, em cima do
  * `ultNSU`/`maxNSU` BRUTOS que a SEFAZ devolveu) virava não-nulo, por teto de

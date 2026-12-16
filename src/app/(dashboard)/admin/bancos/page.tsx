@@ -146,7 +146,7 @@ export default async function BancosPage() {
 
         {/* Os saldos são consulta ao vivo no mcp.ai, que leva segundos. Fora do Suspense a página inteira esperava por eles. */}
         <Suspense fallback={<BancosEsqueleto />}>
-          <BancosConteudo grupo={grupo} usuario={usuario} />
+          <BancosConteudo grupo={{ id: grupo.id, nome: grupo.nome, cnpj: grupo.cnpj ?? '' }} usuario={usuario} />
         </Suspense>
       </div>
     </AdminGuard>

@@ -387,7 +387,7 @@ test('PIX pendente procura na maquininha e no banco; lista única com a origem; 
   } as PixLivre] }))
   const t = await montar('aux_adm', [{ tipo: 'pix', valor: 3550 }])
   await t.tocar(linha('PIX'))
-  assert.deepEqual(buscarConciliacoesPorValor.mock.calls.map(c => c.arguments), [[3550, 'pix']])
+  assert.deepEqual(buscarConciliacoesPorValor.mock.calls.map(c => c.arguments), [[3550, 'pix', ALVO]])
   assert.deepEqual(paraOAlvo.mock.calls.map(c => c.arguments), [[ALVO, 3550]])
 
   const sugestoes = [...document.querySelectorAll('button[aria-label^="Vincular"]')].map(b => b.getAttribute('aria-label'))
@@ -407,7 +407,7 @@ test('PIX pendente procura na maquininha e no banco; lista única com a origem; 
 test('cartão pendente procura só a linha de cartão, sem o PIX do banco', async () => {
   const t = await montar('aux_adm', [{ tipo: 'cartao_credito', valor: 1200, parcelas: 3 }])
   await t.tocar(linha('Cartão de Crédito'))
-  assert.deepEqual(buscarConciliacoesPorValor.mock.calls.map(c => c.arguments), [[1200, 'cartao']])
+  assert.deepEqual(buscarConciliacoesPorValor.mock.calls.map(c => c.arguments), [[1200, 'cartao', ALVO]])
   assert.equal(paraOAlvo.mock.callCount(), 0)
 })
 
@@ -435,7 +435,7 @@ test('PIX sem nada nas duas origens: o vazio diz onde procurou; a busca livre pr
   assert.ok((document.body.textContent ?? '').includes('nem na maquininha nem no extrato do banco'), document.body.textContent ?? '')
   await digitar(document.querySelector<HTMLInputElement>('input[type="search"]')!, 'MARIA')
   await t.tocar(botao('Buscar'))
-  assert.deepEqual(buscarConciliacoesLivres.mock.calls.map(c => c.arguments), [['MARIA', 'pix']])
+  assert.deepEqual(buscarConciliacoesLivres.mock.calls.map(c => c.arguments), [['MARIA', 'pix', ALVO]])
   assert.deepEqual(buscarPixLivres.mock.calls.map(c => c.arguments), [['MARIA']])
 })
 

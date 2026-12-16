@@ -53,7 +53,7 @@ async function registrarEvento(documentoId: string, tipo: string, detalhe?: unkn
 }
 
 // Monta o snapshot com tudo que o documento precisa. A vendedora é a empresa que assina
-// (empresaDaVenda: a marcada na loja ou a da loja); o grupo gravado é o da loja.
+// (empresaDaVenda: a marcada na loja ou a do CNPJ da loja); o grupo gravado é o da loja.
 async function montarDados(vendaId: string): Promise<{ dados: DadosDocumento; grupoId: string; lojaId: string | null; celular: string | null; email: string | null } | null> {
   const venda = await buscarVenda(vendaId)
   if (!venda) return null

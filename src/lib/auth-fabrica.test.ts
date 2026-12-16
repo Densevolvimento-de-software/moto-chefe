@@ -14,7 +14,7 @@ let papelNoToken: string | undefined = 'fabrica'
 mock.module('@/lib/supabase/server', { namedExports: { createClient: async () => ({ auth: {
   getClaims: async () => ({ data: { claims: { sub: 'u1', app_metadata: papelNoToken ? { papel: papelNoToken } : {} } } }),
 } }) } })
-mock.module('@/lib/db', { namedExports: { db: { select: () => ({ from: () => ({ where: () => ({ limit: async () => (linha ? [linha] : []) }) }) }) } } })
+mock.module('@/lib/db', { namedExports: { db: { select: () => ({ from: () => ({ leftJoin: () => ({ where: () => ({ limit: async () => (linha ? [linha] : []) }) }) }) }) } } })
 mock.module('next/navigation', { namedExports: { redirect: (destino: string) => { throw new Error(`redirect ${destino}`) } } })
 mock.module('next/headers', { namedExports: { cookies: async () => ({ get: () => undefined }), headers: async () => new Headers() } })
 mock.module('@/lib/cargos', { namedExports: { cargoDoUsuario: async () => null } })
@@ -47,4 +47,10 @@ test('linha de fábrica com loja e Conta: a sessão sai sem as duas', async () =
   const u = await entrar()
   assert.equal(u.lojaId, null)
   assert.equal(u.contaId, null)
+})
+
+// Sem loja, nada a dizer sobre o menu do CD (#631): a sessão zera também o tipo da loja que a linha traga.
+test('linha de fábrica com loja de tipo cd: a sessão sai com lojaTipo nulo', async () => {
+  papelNoToken = 'fabrica'; linha = { ...base, lojaId: 'loja', contaId: 'conta', lojaTipo: 'cd' }
+  assert.equal((await entrar()).lojaTipo, null)
 })

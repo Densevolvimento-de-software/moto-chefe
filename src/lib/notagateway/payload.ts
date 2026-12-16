@@ -9,7 +9,7 @@
  *    por modelo. O nome sai exatamente como o fornecedor escreveu: decisão do
  *    Cesar, que considera errado o que o Bling fazia (padronizar para "X MOTO
  *    CHEFE").
- * 2. **A regra de saída do grupo** (`regras_fiscais_saida`) — CFOP, CST, PIS,
+ * 2. **A regra de saída do CNPJ** (`regras_fiscais_saida`) — CFOP, CST, PIS,
  *    COFINS e IBS/CBS. Não vem da entrada: `5405` é CFOP de entrada e a saída
  *    tem o seu. Foi extraída das ~200 notas que o grupo já emitiu pelo Bling e
  *    a SEFAZ aceitou.

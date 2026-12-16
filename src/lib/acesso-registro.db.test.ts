@@ -3,6 +3,7 @@
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
+import { semearCd } from '@/test/semear-conta'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -17,10 +18,11 @@ let db: Db['db']
 let podeAbrirRegistroDaLoja: Acesso['podeAbrirRegistroDaLoja']
 let podeAgirNaLoja: Acesso['podeAgirNaLoja']
 let podeVenderMotoDaLoja: Acesso['podeVenderMotoDaLoja']
+let lojaIdEhCd: Acesso['lojaIdEhCd']
 
 before(async () => {
   ;({ db } = await import('@/lib/db'))
-  ;({ podeAbrirRegistroDaLoja, podeAgirNaLoja, podeVenderMotoDaLoja } = await import('@/lib/acesso-registro'))
+  ;({ lojaIdEhCd, podeAbrirRegistroDaLoja, podeAgirNaLoja, podeVenderMotoDaLoja } = await import('@/lib/acesso-registro'))
 })
 
 after(async () => {
@@ -117,6 +119,44 @@ test('vender moto: própria loja, e o Galpão Matriz para quem vende no grupo de
     assert.equal(await podeVenderMotoDaLoja(aux, LOJA_GALPAO_MATRIZ_ID, tx), false, 'aux sem papel de vendedor não usa a exceção')
     assert.equal(await podeVenderMotoDaLoja(vendedorBh, LOJA_GALPAO_MATRIZ_ID, tx), false, 'vendedor de outro grupo não vende moto do Galpão')
     assert.equal(await podeVenderMotoDaLoja(socio, norte.id, tx), true, 'sócio vende em qualquer loja do grupo')
+    throw new Desfazer()
+  }), Desfazer)
+})
+
+test('vender moto no CD (ADR-0030): ninguém vende, nem admin_geral; a loja comum e o Galpão Matriz do mesmo grupo seguem como sempre', async () => {
+  const { LOJA_GALPAO_MATRIZ_ID } = await import('@/lib/loja-galpao')
+  await assert.rejects(db.transaction(async tx => {
+    const linha = async (q: ReturnType<typeof sql>) => ((await tx.execute(q)) as unknown as { rows: { id: string }[] }).rows[0]
+    const conta = await linha(sql`insert into contas (nome) values ('Conta do dono') returning id`)
+    const sul = await linha(sql`insert into grupos (nome, cnpj, conta_id) values ('Sul', '00000000000191', ${conta.id}) returning id`)
+    const centro = await linha(sql`insert into lojas (nome, endereco, cidade, grupo_id) values ('Centro', 'Rua 1', 'X', ${sul.id}) returning id`)
+    const norte = await linha(sql`insert into lojas (nome, endereco, cidade, grupo_id) values ('Norte', 'Rua 2', 'X', ${sul.id}) returning id`)
+    await tx.execute(sql`insert into lojas (id, nome, endereco, cidade, grupo_id) values (${LOJA_GALPAO_MATRIZ_ID}, 'Galpão', 'Rua 3', 'X', ${sul.id})`)
+    const cdId = await semearCd(tx, sul.id, 'CD')
+
+    const noCd = { lojaId: cdId, gruposAcesso: [], contaId: conta.id }
+    const quemVende = {
+      'admin_geral': { papel: 'admin_geral', papeisExtras: [], lojaId: null, gruposAcesso: [], contaId: null },
+      'admin_socio': { papel: 'admin_socio', papeisExtras: [], lojaId: centro.id, gruposAcesso: [], contaId: conta.id },
+      'aux_adm': { papel: 'aux_adm', papeisExtras: [], lojaId: centro.id, gruposAcesso: [], contaId: conta.id },
+      'vendedor': { papel: 'vendedor', papeisExtras: [], lojaId: centro.id, gruposAcesso: [], contaId: conta.id },
+      'aux_adm com papel extra de vendedor': { papel: 'aux_adm', papeisExtras: ['vendedor'], lojaId: centro.id, gruposAcesso: [], contaId: conta.id },
+      'aux_adm com o CD como loja': { papel: 'aux_adm', papeisExtras: [], ...noCd },
+      'vendedor com o CD como loja': { papel: 'vendedor', papeisExtras: [], ...noCd },
+    }
+    for (const [quem, usuario] of Object.entries(quemVende)) {
+      assert.equal(await podeVenderMotoDaLoja(usuario, cdId, tx), false, `${quem} não vende moto do CD`)
+    }
+
+    // Guarda: com o CD no grupo, a regra do resto fica como era.
+    assert.equal(await podeVenderMotoDaLoja(quemVende['vendedor'], centro.id, tx), true, 'vendedor vende na própria loja')
+    assert.equal(await podeVenderMotoDaLoja(quemVende['vendedor'], LOJA_GALPAO_MATRIZ_ID, tx), true, 'vendedor vende moto do Galpão Matriz')
+    assert.equal(await podeVenderMotoDaLoja(quemVende['admin_socio'], norte.id, tx), true, 'sócio vende em qualquer loja do grupo')
+    assert.equal(await podeVenderMotoDaLoja(quemVende['admin_geral'], norte.id, tx), true, 'admin_geral vende em loja comum')
+
+    assert.equal(await lojaIdEhCd(cdId, tx), true)
+    assert.equal(await lojaIdEhCd(centro.id, tx), false)
+    assert.equal(await lojaIdEhCd('00000000-0000-0000-0000-000000000000', tx), false, 'loja inexistente não é CD')
     throw new Desfazer()
   }), Desfazer)
 })
