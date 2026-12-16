@@ -21,7 +21,7 @@ export type NumeracaoNoPainel = {
   sugestao: Numeracao | null
 }
 
-const CHAVE_DO_AMBIENTE = { Producao: 'ambienteProducao', Homologacao: 'ambienteHomologacao' } as const
+export const CHAVE_DO_AMBIENTE = { Producao: 'ambienteProducao', Homologacao: 'ambienteHomologacao' } as const
 
 /**
  * A numeração dos dois ambientes na resposta de Consultar Empresa. A doc não diz se os campos podem faltar: ambiente ausente, nulo,
@@ -42,4 +42,28 @@ export function numeracaoDaEmpresa(empresa: unknown): Record<Ambiente, Numeracao
 /** N06 (#628): só a homologação que ainda não tem numeração ganha sugestão; a de produção vem da última nota emitida, nunca de um palpite. */
 export function sugestaoDaNumeracao(ambiente: Ambiente, atual: Numeracao | null): Numeracao | null {
   return ambiente === 'Homologacao' && atual === null ? { serie: '2', proximoNumero: 1 } : null
+}
+
+// ─── Gravação (PR11b) ────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+export const FRASE_PRODUCAO_SO_NA_PRODUCAO = 'A numeração de produção só é gravada no MOVA em produção.'
+export const FRASE_EMPRESA_COM_PRODUCAO = 'Esta empresa tem numeração de produção. Fora da produção, o MOVA não grava a numeração dela.'
+
+/** O que a tela e o servidor pedem à gravação antes de o POST sair: recusa (com a numeração que a NG tem agora, se mudou) ou as frases a confirmar. */
+export type Barreira = { erro: string; atual?: Numeracao | null } | { confirmar: string[] }
+
+const ehObjeto = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+const ausente = (v: unknown) => v === undefined || v === null
+
+/**
+ * O bloco `emissaoNFeProduto` da empresa como a gravação o usa. `null` quando o que está lá não dá para mesclar (não é objeto): quem chama
+ * recusa, em vez de gravar por cima. `temProducao` vale para qualquer coisa que não seja ausente ou nula, mesmo ilegível: fora da produção,
+ * ler "não há nada" onde há algo deixaria a homologação passar sobre uma empresa de verdade.
+ */
+export function emissaoParaGravar(empresa: Record<string, unknown>, ambiente: Ambiente): { bloco: Record<string, unknown>; temProducao: boolean } | null {
+  const bloco = empresa.emissaoNFeProduto ?? {}
+  if (!ehObjeto(bloco)) return null
+  const doAmbiente = bloco[CHAVE_DO_AMBIENTE[ambiente]]
+  if (!ausente(doAmbiente) && !ehObjeto(doAmbiente)) return null
+  return { bloco, temProducao: !ausente(bloco[CHAVE_DO_AMBIENTE.Producao]) }
 }

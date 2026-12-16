@@ -5,7 +5,8 @@ import { ambienteDaNg, ambienteLiberado, ForaDaProducao } from './ambiente'
 import type { EmitenteDanfe } from './emitente-danfe'
 import { credencialCompleta } from './credencial-tela'
 import { serieEUfDaEmpresa } from './inutilizacao'
-import { numeracaoDaEmpresa, type Numeracao } from './numeracao'
+import { FRASE_CADASTRO_NAO_LIDO } from './avisos-cadastro'
+import { emissaoParaGravar, FRASE_EMPRESA_COM_PRODUCAO, FRASE_PRODUCAO_SO_NA_PRODUCAO, numeracaoDaEmpresa, type Barreira, type Numeracao } from './numeracao'
 import { codigoDocumentado, codigosDaRecusa } from './recusa'
 import { tokenDaNotaGateway } from './token'
 import { RecusaUsuario } from '@/lib/resultado-action'
@@ -360,4 +361,49 @@ export async function consultarInutilizacaoNaNg(
     motivoStatus: c?.motivoStatus ?? null,
     protocolo: c?.protocoloAutorizacao ?? null,
   }
+}
+
+/** O que a gravação pede ao client: o CNPJ do grupo (só dígitos, que a NG tem de repetir), o ambiente e a numeração nova, e a que a tela mostrou. */
+export type PedidoDeNumeracao = {
+  cnpj: string
+  ambiente: ConfigNotaGateway['ambiente']
+  serie: string
+  proximoNumero: number
+  esperado: Numeracao | null
+}
+
+/** O que o banco confere depois do GET e antes do POST: devolve a recusa ou as frases a confirmar, ou null para seguir. Erro lançado aqui sai sem POST. */
+export type AntesDeEnviar = (lido: { atual: Numeracao | null; uf: string | null }) => Promise<Barreira | null>
+
+export type GravacaoNaNg =
+  | { tipo: 'barrada'; barreira: Barreira }
+
+const barrada = (barreira: Barreira): GravacaoNaNg => ({ tipo: 'barrada', barreira })
+
+/**
+ * Grava série e próximo número de UM ambiente da empresa na NG: GET, troca só aquele ambiente, POST do objeto inteiro e releitura.
+ * Encerra tudo o que toca o objeto da empresa: nada dele sai daqui, nem em retorno, nem em erro, nem em log.
+ * https://docs.notagateway.com.br/v2/reference/incluiralterar-empresa
+ *
+ * A trava de ambiente fica aqui dentro, e não em quem chama, para nenhum chamador contorná-la: staging e preview usam o mesmo token da
+ * produção, e o corpo leva os DOIS ambientes, então uma credencial em homologação reescreveria o contador de produção.
+ */
+export async function gravarNumeracaoNaNg(cfg: ConfigNotaGateway, p: PedidoDeNumeracao, antesDeEnviar: AntesDeEnviar, tempoLimiteMs = TEMPO_LIMITE_DA_CONSULTA_MS): Promise<GravacaoNaNg> {
+  const vercelEnv = process.env.VERCEL_ENV
+  if (!ambienteLiberado(p.ambiente, vercelEnv)) return barrada({ erro: FRASE_PRODUCAO_SO_NA_PRODUCAO })
+
+  let empresa: Record<string, unknown>
+  try {
+    const lida = await consultarEmpresa(cfg, AbortSignal.timeout(tempoLimiteMs))
+    if (typeof lida !== 'object' || lida === null || Array.isArray(lida)) throw new Error('Consultar Empresa sem objeto')
+    empresa = lida as Record<string, unknown>
+  } catch (e) {
+    if (e instanceof ForaDaProducao) throw e
+    console.error('[numeracao] Consultar Empresa falhou:', e instanceof Error ? e.name : 'erro desconhecido')
+    return barrada({ erro: FRASE_CADASTRO_NAO_LIDO })
+  }
+  const emissao = emissaoParaGravar(empresa, p.ambiente)
+  if (!emissao) return barrada({ erro: FRASE_CADASTRO_NAO_LIDO })
+  if (!ambienteLiberado('Producao', vercelEnv) && emissao.temProducao) return barrada({ erro: FRASE_EMPRESA_COM_PRODUCAO })
+  throw new Error('POST ainda não implementado')
 }
