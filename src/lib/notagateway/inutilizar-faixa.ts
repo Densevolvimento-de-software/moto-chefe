@@ -2,9 +2,9 @@ import { createHash } from 'node:crypto'
 import { and, desc, eq, gte, isNull, lte, sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { grupos, notasFiscaisDevolucao, notasFiscaisSaida, notasFiscaisSaidaInutilizacoes } from '@/lib/db/schema'
-import { semZerosAEsquerda } from '@/lib/texto'
 import { ambienteLiberado, FORA_DA_PRODUCAO } from './ambiente'
 import { devolucoesDoCnpj } from './devolucao-banco'
+import { serieIgual } from './numeracao-banco'
 import { pedirInutilizacao, serieEUfDaEmpresaNaNg, type ConfigNotaGateway } from './client'
 import { conflitosDaFaixa, ERRO_SEM_CONFIGURACAO, FAIXAS_NO_HISTORICO, ufPermiteInutilizacao, validarFaixaInutilizacao, type FaixaInutilizacao } from './inutilizacao'
 import { configDoAmbiente, enviarPedido, grupoVisivel, lerConfigDoAmbiente, type DependenciasInutilizacao, type PedidoInutilizacao, type Resultado, type UsuarioInutilizacao } from './inutilizar'
@@ -106,19 +106,19 @@ async function conflitosNoBanco(exec: Pick<typeof db, 'select'>, cnpjGrupoId: st
       status: notasFiscaisSaida.status, motivoStatus: notasFiscaisSaida.motivoStatus,
     }).from(notasFiscaisSaida).where(and(
       eq(notasFiscaisSaida.cnpjGrupoId, cnpjGrupoId), eq(notasFiscaisSaida.ambiente, ambiente),
-      sql`ltrim(${notasFiscaisSaida.serie}, '0') = ${semZerosAEsquerda(faixa.serie)}`,
+      serieIgual(notasFiscaisSaida.serie, faixa.serie),
       // CASE: o Postgres não garante a ordem do AND, e o cast quebraria com número não numérico.
       sql`CASE WHEN ${notasFiscaisSaida.numero} ~ '^[0-9]+$' THEN ${notasFiscaisSaida.numero}::numeric BETWEEN ${faixa.numeroInicial} AND ${faixa.numeroFinal} ELSE false END`,
     )),
     // A NF de devolução é nota de entrada nossa, na mesma série do emitente: o número dela também ocupa a faixa.
-    devolucoesDoCnpj(exec, cnpjGrupoId, ambiente, sql`ltrim(${notasFiscaisDevolucao.serie}, '0') = ${semZerosAEsquerda(faixa.serie)}`,
+    devolucoesDoCnpj(exec, cnpjGrupoId, ambiente, serieIgual(notasFiscaisDevolucao.serie, faixa.serie),
       sql`CASE WHEN ${notasFiscaisDevolucao.numero} ~ '^[0-9]+$' THEN ${notasFiscaisDevolucao.numero}::numeric BETWEEN ${faixa.numeroInicial} AND ${faixa.numeroFinal} ELSE false END`),
     exec.select({
       situacao: notasFiscaisSaidaInutilizacoes.situacao, motivoStatus: notasFiscaisSaidaInutilizacoes.motivoStatus, serie: notasFiscaisSaidaInutilizacoes.serie,
       numeroInicial: notasFiscaisSaidaInutilizacoes.numeroInicial, numeroFinal: notasFiscaisSaidaInutilizacoes.numeroFinal, criadoEm: notasFiscaisSaidaInutilizacoes.criadoEm,
     }).from(notasFiscaisSaidaInutilizacoes).where(and(
       eq(notasFiscaisSaidaInutilizacoes.cnpjGrupoId, cnpjGrupoId), eq(notasFiscaisSaidaInutilizacoes.ambiente, ambiente),
-      sql`ltrim(${notasFiscaisSaidaInutilizacoes.serie}, '0') = ${semZerosAEsquerda(faixa.serie)}`,
+      serieIgual(notasFiscaisSaidaInutilizacoes.serie, faixa.serie),
       lte(notasFiscaisSaidaInutilizacoes.numeroInicial, faixa.numeroFinal), gte(notasFiscaisSaidaInutilizacoes.numeroFinal, faixa.numeroInicial),
     )),
   ])
