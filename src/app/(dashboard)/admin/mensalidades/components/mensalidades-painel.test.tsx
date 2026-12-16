@@ -135,22 +135,35 @@ test('a linha vermelha conta lojas, não grupos: duas lojas vencidas do mesmo gr
 })
 
 test('grupo sem 1º acesso e grupo sem loja: "ainda sem 1º acesso", "Sem 1º acesso" e "0 lojas pagantes"', async () => {
-  await montar([grupo('Grupo Novo', [loja('Loja Nova')], { primeiro_acesso_em: null }), grupo('Grupo Vazio', [])])
+  const semValor = { valor_mensal: null, tem_ficha: true }
+  await montar([
+    grupo('Grupo Novo', [loja('Loja Nova')], { primeiro_acesso_em: null }),
+    grupo('Grupo Rascunho Novo', [loja('Loja Rascunho', semValor)], { primeiro_acesso_em: null }),
+    grupo('Grupo Vazio', []),
+  ])
   const tela = textoDaTela()
   assert.match(tela, /Grupo NovoSem 1º acessoIsentar1 loja pagante · ainda sem 1º acesso/)
+  assert.match(tela, /Grupo Rascunho NovoSem 1º acessoIsentar1 loja pagante · ainda sem 1º acesso/, 'sem 1º acesso vale mais que "Sem valor"')
   assert.match(tela, /Grupo VazioSem fichaIsentar0 lojas pagantes · 1º acesso em 10\/10\/2026/)
   assert.ok(chevron('Grupo Novo'), 'o grupo com loja tem como abrir a lista')
   assert.ok(!chevron('Grupo Vazio'), 'o grupo sem loja não tem lista para abrir')
 })
 
-test('grupo com 1º acesso em que nenhuma loja está em dia mostra "Sem ficha", não "Em dia"; com uma loja em dia, volta a "Em dia"', async () => {
+test('grupo com 1º acesso em que nenhuma loja está em dia mostra "Sem valor" se alguma loja tem ficha sem valor, senão "Sem ficha", nunca "Em dia"; com uma loja em dia, volta a "Em dia"', async () => {
   const semFicha = { valor_mensal: null, tem_ficha: false }
+  const semValor = { valor_mensal: null, tem_ficha: true }
   await montar([
     grupo('Grupo Sem', [loja('Loja A', semFicha), loja('Loja B', semFicha)]),
+    grupo('Grupo Rascunho', [loja('Loja V', semValor)]),
+    grupo('Grupo Misto', [loja('Loja E', semFicha), loja('Loja F', semValor)]),
     grupo('Grupo Metade', [loja('Loja C', semFicha), loja('Loja D')]),
+    grupo('Grupo Outra', [loja('Loja G', semValor), loja('Loja H')]),
   ])
   assert.match(textoDaTela(), /Grupo SemSem fichaIsentar2 lojas pagantes/)
+  assert.match(textoDaTela(), /Grupo RascunhoSem valorIsentar1 loja pagante/)
+  assert.match(textoDaTela(), /Grupo MistoSem valorIsentar2 lojas pagantes/, 'uma loja com ficha sem valor basta, mesmo com outra sem ficha')
   assert.match(textoDaTela(), /Grupo MetadeEm diaIsentar2 lojas pagantes/)
+  assert.match(textoDaTela(), /Grupo OutraEm diaIsentar2 lojas pagantes/, 'a loja em dia vale mais que a de ficha sem valor')
 })
 
 test('loja desativada com cobrança em aberto: aparece como "Desativada" e "não paga", com a cobrança e "Conferir agora"', async () => {
@@ -179,6 +192,23 @@ test('cobrança sem link: "o cron tenta de novo" só para loja que paga em grupo
   assert.match(tela, /Loja PagaVencida.*?vence 08\/12\/2026 · sem link \(o cron tenta de novo\)Conferir agora/)
   assert.match(tela, /Loja FechadaDesativadanão paga.*?vence 08\/12\/2026 · sem linkConferir agora/)
   assert.match(tela, /Loja IsentaIsento.*?vence 08\/12\/2026 · sem linkConferir agora/)
+})
+
+// A frase "(o cron tenta de novo)" só aparece onde o cron pede o link (`adesoesPendentes`, `lojasCobraveis`): loja com ficha ligada; a
+// mensalidade também precisa de valor na ficha, a adesão não. O teste lê só o texto da tela, nas quatro combinações.
+test('cobrança sem link de loja sem ficha ou de ficha sem valor: a tela só promete o cron para a adesão de ficha sem valor', async () => {
+  const sem = (id: string, o: Partial<Cobranca> = {}) => [cobranca({ id, temLink: false, ...o })]
+  const adesao = { tipo: 'adesao', competencia: null } as const
+  const linhaDaLoja = (nome: string) => [...document.querySelectorAll('li')].find(li => li.textContent?.startsWith(nome))?.textContent ?? ''
+  const lojas = {
+    'Solta Mensal': { tem_ficha: false, valor_mensal: null, abertas: sem('a') },
+    'Solta Adesao': { tem_ficha: false, valor_mensal: null, abertas: sem('b', adesao) },
+    'Rascunho Mensal': { tem_ficha: true, valor_mensal: null, abertas: sem('c') },
+    'Rascunho Adesao': { tem_ficha: true, valor_mensal: null, abertas: sem('d', adesao) },
+  }
+  await montar([grupo('Grupo Fichas', Object.entries(lojas).map(([nome, o]) => loja(nome, o)))])
+  for (const nome of Object.keys(lojas)) assert.ok(linhaDaLoja(nome).includes('sem link'), `${nome}: a cobrança sem link aparece`)
+  assert.deepEqual(Object.keys(lojas).map(nome => linhaDaLoja(nome).includes('sem link (o cron tenta de novo)')), [false, false, false, true])
 })
 
 test('"Conferir agora" pede a conferência da cobrança dela e mostra o resultado; o erro do servidor aparece no toast', async () => {

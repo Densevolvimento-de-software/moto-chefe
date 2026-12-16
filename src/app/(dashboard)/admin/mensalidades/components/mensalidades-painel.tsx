@@ -28,6 +28,9 @@ const Selo = ({ s, texto = SELOS[s][1] }: { s: Situacao; texto?: string }) => <B
 const situacaoDaLoja = (g: GrupoMensalidade, l: Loja, hoje: string): Situacao =>
   g.isento ? 'isento' : l.bloqueada ? 'bloqueada' : l.abertas.some(m => m.vencimento < hoje) ? 'vencida' : l.abertas.length ? 'aberta' : l.valor_mensal ? 'em-dia' : l.tem_ficha ? 'sem-valor' : 'sem-ficha'
 
+/** O cron só pede o link da cobrança de loja que paga, com ficha ligada, em grupo que cobra (`adesoesPendentes`, `lojasCobraveis`); a mensalidade também precisa de valor na ficha, a adesão não. */
+const cronTenta = (g: GrupoMensalidade, l: Loja, m: Loja['abertas'][number]) => l.paga && !g.isento && l.tem_ficha && (m.tipo === 'adesao' || !!l.valor_mensal)
+
 /** O pior caso das lojas, menos o CD (a desativada com cobrança em aberto conta): quantas estão bloqueadas, depois quantas vencidas. */
 function SeloDoGrupo({ g, situacoes }: { g: GrupoMensalidade; situacoes: Situacao[] }) {
   if (g.isento) return <Selo s="isento" />
@@ -35,8 +38,8 @@ function SeloDoGrupo({ g, situacoes }: { g: GrupoMensalidade; situacoes: Situaca
   if (n('bloqueada')) return <Selo s="bloqueada" texto={plural(n('bloqueada'), 'loja bloqueada', 'lojas bloqueadas')} />
   if (n('vencida')) return <Selo s="vencida" texto={plural(n('vencida'), 'loja vencida', 'lojas vencidas')} />
   if (n('aberta')) return <Selo s="aberta" />
-  // "Em dia" só com uma loja em dia: o grupo em que nenhuma loja cobra é o que a tela deve apontar.
-  return <Selo s={!g.primeiro_acesso_em ? 'sem-acesso' : n('em-dia') ? 'em-dia' : 'sem-ficha'} />
+  // "Em dia" só com uma loja em dia; sem nenhuma, o selo diz por quê: "Sem valor" se alguma loja tem ficha sem valor mensal, senão "Sem ficha".
+  return <Selo s={!g.primeiro_acesso_em ? 'sem-acesso' : n('em-dia') ? 'em-dia' : n('sem-valor') ? 'sem-valor' : 'sem-ficha'} />
 }
 
 export function MensalidadesPainel({ grupos, hoje }: { grupos: GrupoMensalidade[]; hoje: string }) {
@@ -136,7 +139,7 @@ function CartaoDoGrupo({ g, hoje, pendente, onIsentar, onConferir }: {
                 <div key={m.id} className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t pt-2">
                   <span className="text-foreground">
                     {m.competencia ?? 'Adesão'} · R$ {formatarNumeroBR(m.total)} · vence {dataPuraBr(m.vencimento)}
-                    {!m.temLink && <span className="text-warning"> · sem link{l.paga && !g.isento && ' (o cron tenta de novo)'}</span>}
+                    {!m.temLink && <span className="text-warning"> · sem link{cronTenta(g, l, m) && ' (o cron tenta de novo)'}</span>}
                   </span>
                   <Button variant="outline" size="sm" disabled={pendente} onClick={() => onConferir(m.id)}>
                     Conferir agora
