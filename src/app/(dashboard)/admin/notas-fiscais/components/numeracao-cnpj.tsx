@@ -26,14 +26,14 @@ const linhaDoBling = (u: UltimaDoBling) =>
  * Numeração da NF-e do CNPJ aberto no painel, só para o admin_geral: o que a Nota Gateway tem em cada ambiente, ao lado do que o MOVA já usou.
  * Os números são os da leitura do servidor; sem ela, não há campo nenhum, porque sem o que a NG tem não há o que conferir na gravação.
  */
-export function NumeracaoCnpj({ grupoId, c, situacao, aoMudarAtual, aoGravar }: {
+export function NumeracaoCnpj({ grupoId, c, situacao, aoMudarAtual, aoReler }: {
   grupoId: string
   c: LinhaCnpj
   situacao: SituacaoNaNg | null
   /** O que a NG tem agora num ambiente, segundo a resposta de uma gravação. */
   aoMudarAtual: (ambiente: Ambiente, atual: Numeracao | null) => void
-  /** Uma gravação deu certo: o painel relê a NG. */
-  aoGravar: () => void
+  /** A resposta de uma gravação trouxe a numeração nova da NG, por sucesso ou por recusa: o painel relê a NG. */
+  aoReler: () => void
 }) {
   const numeracao = situacao?.ok ? situacao.numeracao : null
   return (
@@ -43,7 +43,7 @@ export function NumeracaoCnpj({ grupoId, c, situacao, aoMudarAtual, aoGravar }: 
       {!c.ng ? <p className="text-sm">Cadastre a empresa na Nota Gateway acima para ler e gravar a numeração.</p>
         : !situacao ? <p className="text-sm">Lendo a numeração na Nota Gateway...</p>
         : !numeracao ? <p className="text-sm text-warning">Sem a leitura da Nota Gateway, não dá para mostrar nem gravar a numeração. Feche e abra o painel para tentar de novo.</p>
-        : AMBIENTES.map(a => <CartaoDeNumeracao key={a} grupoId={grupoId} c={c} ambiente={a} dados={numeracao[a]} aoMudarAtual={aoMudarAtual} aoGravar={aoGravar} />)}
+        : AMBIENTES.map(a => <CartaoDeNumeracao key={a} grupoId={grupoId} c={c} ambiente={a} dados={numeracao[a]} aoMudarAtual={aoMudarAtual} aoReler={aoReler} />)}
     </div>
   )
 }
@@ -71,10 +71,10 @@ function focoEstaForaDoCartao(cartao: HTMLElement | null) {
 /** O pedido que o servidor quer ver confirmado e as frases dele, como vieram; `mudou` é a segunda leitura das frases que não bate com a primeira. */
 type Confirmacao = { pedido: PedidoDeGravacao; frases: string[]; mudou: boolean }
 
-function CartaoDeNumeracao({ grupoId, c, ambiente, dados, aoMudarAtual, aoGravar }: {
+function CartaoDeNumeracao({ grupoId, c, ambiente, dados, aoMudarAtual, aoReler }: {
   grupoId: string; c: LinhaCnpj; ambiente: Ambiente; dados: NumeracaoNoPainel
   aoMudarAtual: (ambiente: Ambiente, atual: Numeracao | null) => void
-  aoGravar: () => void
+  aoReler: () => void
 }) {
   const id = useId()
   const nome = NOME_DO_AMBIENTE[ambiente]
@@ -152,13 +152,14 @@ function CartaoDeNumeracao({ grupoId, c, ambiente, dados, aoMudarAtual, aoGravar
     setConfirmacao(antes => 'confirmar' in r ? { pedido, frases: r.confirmar, mudou: !!antes && !confirmouTudo(antes.frases, r.confirmar) } : null)
     if (r.ok) {
       aoMudarAtual(ambiente, r.numeracao)
-      aoGravar()
+      aoReler()
       setSerie(r.numeracao.serie)
       setProximo('')
       setMensagem({ tipo: 'sucesso', texto: `Gravada na Nota Gateway: série ${r.numeracao.serie}, próximo número ${r.numeracao.proximoNumero}.` })
       pedirFocoDaResposta('salvar')
     } else if ('erro' in r) {
-      if (r.atual !== undefined) aoMudarAtual(ambiente, r.atual)
+      // A última do MOVA lida era da numeração antiga da NG: com a recusa trazendo a nova, ela só vale depois de outra leitura.
+      if (r.atual !== undefined) { aoMudarAtual(ambiente, r.atual); aoReler() }
       setMensagem({ tipo: 'erro', texto: r.erro })
       pedirFocoDaResposta('salvar')
     } else {

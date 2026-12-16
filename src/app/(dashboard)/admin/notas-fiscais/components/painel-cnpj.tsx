@@ -169,7 +169,7 @@ export function PainelCnpj({ grupoId, c, logoUrl, podeEditarCredencial, onFaltaN
             <Button onClick={salvarCredencial} disabled={pendCred} size="sm">
               {pendCred ? 'Salvando...' : 'Salvar credencial'}
             </Button>
-            <NumeracaoCnpj key={leitura} grupoId={grupoId} c={c} situacao={situacao} aoMudarAtual={corrigirAtual} aoGravar={reler} />
+            <NumeracaoCnpj key={leitura} grupoId={grupoId} c={c} situacao={situacao} aoMudarAtual={corrigirAtual} aoReler={reler} />
             </>)}
           </div>
 
@@ -298,7 +298,7 @@ function useSituacaoNaNg(grupoId: string, cnpjGrupoId: string, leitura: number, 
     })
   }, [chave])
 
-  /** Lê de novo depois de uma gravação, sem desmontar nada: a última do MOVA da série nova e o outro ambiente vêm daqui. Se falhar, fica o que a gravação devolveu. */
+  /** Lê de novo depois de uma gravação ou de uma recusa que trouxe a numeração da NG, sem desmontar nada: a última do MOVA da série nova e o outro ambiente vêm daqui. Se falhar, fica o que a resposta devolveu. */
   const reler = useCallback(() => {
     const minha = ++sequencia.current
     situacaoNaNgAction(grupoId, cnpjGrupoId)

@@ -212,6 +212,9 @@ test('T9: a recusa do servidor aparece no cartão com a frase dele, o digitado f
 test('T9: recusa que traz a numeração nova da NG faz o cartão mostrá-la, e o próximo envio já a leva como esperado; com a numeração nula, o cartão volta a "não configurada" e leva esperado nulo', async () => {
   gravar.mock.mockImplementationOnce(async () => ({ ok: false, erro: 'A numeração mudou', atual: { serie: '2', proximoNumero: 30 } }), 0)
   gravar.mock.mockImplementationOnce(async () => ({ ok: false, erro: 'A numeração mudou', atual: null }), 1)
+  // A releitura que a recusa pede vê a Nota Gateway como a recusa a descreveu.
+  situacao.mock.mockImplementationOnce(async () => lida(painelDe({ Homologacao: { atual: { serie: '2', proximoNumero: 30 }, ultimaDoMova: 29 } })), 1)
+  situacao.mock.mockImplementationOnce(async () => lida(painelDe({ Homologacao: { atual: null, ultimaDoMova: null } })), 2)
   const t = await abrir()
   await preencher('Homologação', 'Próximo número', '20')
   await t.clique('Salvar numeração de homologação')
@@ -364,6 +367,24 @@ test('T12: a releitura de uma gravação anterior que chega depois da releitura 
   await t.act(async () => { primeira(lida(painelDe({ Homologacao: { atual: { serie: '2', proximoNumero: 20 }, ultimaDoMova: 19 } }))); await esperar(50) })
   const homologacao = textoDo(cartao('Homologação'))
   assert.ok(homologacao.includes('Na Nota Gateway: série 2, próximo número 21') && homologacao.includes('Último número usado pelo MOVA na série 2: 20'))
+})
+
+test('T12: a recusa que traz a numeração da Nota Gateway pede uma leitura nova e o cartão mostra a última do MOVA dela; a recusa sem a numeração não pede; nada digitado se perde', async () => {
+  gravar.mock.mockImplementationOnce(async () => ({ ok: false, erro: 'A numeração mudou', atual: { serie: '2', proximoNumero: 30 } }), 0)
+  gravar.mock.mockImplementationOnce(async () => ({ ok: false, erro: 'Frase do servidor' }), 1)
+  situacao.mock.mockImplementationOnce(async () => lida(painelDe({ Homologacao: { atual: { serie: '2', proximoNumero: 30 }, ultimaDoMova: 29 } })), 1)
+  const t = await abrir()
+  await preencher('Produção', 'Próximo número', '1400')
+  await preencher('Homologação', 'Próximo número', '20')
+  await t.clique('Salvar numeração de homologação')
+  assert.equal(situacao.mock.callCount(), 2, 'a leitura do painel e uma releitura')
+  const homologacao = textoDo(cartao('Homologação'))
+  assert.ok(homologacao.includes('Na Nota Gateway: série 2, próximo número 30') && homologacao.includes('Último número usado pelo MOVA na série 2: 29'))
+  assert.equal(campoDo(cartao('Homologação'), 'Próximo número').value, '20')
+  assert.equal(campoDo(cartao('Produção'), 'Próximo número').value, '1400')
+
+  await t.clique('Salvar numeração de homologação')
+  assert.equal(situacao.mock.callCount(), 2, 'recusa sem a numeração da Nota Gateway não lê de novo')
 })
 
 test('T13: fechar o painel e abrir outro CNPJ com o envio pendente: a resposta (gravada, recusada ou pedindo confirmação) sai no aviso do canto com o CNPJ enviado e o ambiente, e nada aparece nem é relido no painel novo', async () => {
