@@ -23,7 +23,7 @@ export async function ligarFichasSemLoja(exec: Pick<typeof db, 'execute'>, grupo
 
 /**
  * Passo do cron antes de escolher quem paga: liga as fichas sem loja e devolve um erro por ficha de grupo que paga e que cobraria
- * (valor mensal, ou taxa com o contrato da adesão no acesso, se a adesão do grupo ainda não foi criada) e não foi cobrada: sem loja,
+ * (valor mensal, ou taxa com o contrato da adesão no acesso, se a adesão do grupo ainda não foi criada ou está aberta sem link) e não foi cobrada: sem loja,
  * ou ligada a loja desativada quando nenhuma loja do grupo cobra (o cron não troca a ficha de loja). A falha do passo também vira
  * linha e não derruba o cron.
  */
@@ -36,7 +36,7 @@ export async function fichasSemLojaDoCron(exec: Pick<typeof db, 'execute' | 'tra
       join grupos g on g.id = a.grupo_id left join mensalidade_config c on c.grupo_id = g.id left join lojas s on s.id = a.loja_id
       where ${grupoQuePaga}
         and (a.valor_mensal is not null or (a.taxa_implantacao > 0 and ${versaoAssinadaDaAdesao} = ${VERSAO_COBRANCA_ADESAO_NO_ACESSO}
-          and not exists (select 1 from mensalidades m where m.grupo_id = g.id and m.tipo = 'adesao')))
+          and not exists (select 1 from mensalidades m where m.grupo_id = g.id and m.tipo = 'adesao' and (m.status <> 'aberta' or m.link_pagamento is not null))))
         and (a.loja_id is null or not exists (select 1 from lojas l join adesoes_mova o on o.loja_id = l.id where l.grupo_id = g.id and ${lojaQuePaga}))
       order by g.nome, a.loja
     `) as unknown as { rows: { grupo: string; ficha: string; loja: string | null }[] }
