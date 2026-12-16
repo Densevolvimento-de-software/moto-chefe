@@ -16,6 +16,9 @@ export const CHAVE_CANCELAR_VENDA_DEVOLVIDA = 'cancelar_venda_devolvida' as cons
 // Grupo com mais de um CNPJ e CD no cadastro (ADR-0026, #632). Decide pelo grupo da loja que se cria. Desligada, o grupo
 // usa um CNPJ só e não tem CD, como antes.
 export const CHAVE_GRUPO_VARIOS_CNPJS = 'grupo_varios_cnpjs' as const
+// Open Finance conta a conta (#634, ADR-0028): leitura e lista das contas da URL do mcp.ai, por grupo. Decide pelo grupo do
+// registro, nunca pelo grupo ativo do menu. Desligada, a rota recusa e nenhuma tela de hoje muda.
+export const CHAVE_OPEN_FINANCE_POR_CONTA = 'open_finance_por_conta' as const
 
 // Lista única das Liberações gradual (ADR-0022). A chave fica gravada no banco: renomear uma chave
 // perde o estado dela. Tirar uma chave daqui é o passo de remoção (#365).
@@ -28,6 +31,7 @@ export const LIBERACOES_GRADUAIS = [
   { chave: CHAVE_DASHBOARD_MECANICO_SEM_FATURAMENTO, nome: 'Dashboard do mecânico: sem faturamento da loja' },
   { chave: CHAVE_CATALOGO_PECAS_POR_LOJA, nome: 'Peças: catálogo por loja' },
   { chave: CHAVE_GRUPO_VARIOS_CNPJS, nome: 'Grupo com vários CNPJs' },
+  { chave: CHAVE_OPEN_FINANCE_POR_CONTA, nome: 'Open Finance: respostas por conta' },
   { chave: CHAVE_MOVER_MOTO_OUTRO_CNPJ, nome: 'Entrada: moto de outro CNPJ do grupo' },
   { chave: CHAVE_CANCELAR_VENDA_DEVOLVIDA, nome: 'Vendas: cancelar venda com NF devolvida' },
 ] as const
