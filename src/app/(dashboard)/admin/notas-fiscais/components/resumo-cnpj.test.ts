@@ -75,5 +75,6 @@ test('aviso de vencimento do A1: a partir de 30 dias e em 0 e 1 dia, no singular
   assert.equal(avisoDeVencimento(a1('2026-12-16'), hoje), `Vence em 1 dia. ${FIM}`)
   assert.equal(avisoDeVencimento(a1('2026-12-15'), hoje), `Vence hoje. ${FIM}`)
   assert.equal(avisoDeVencimento(a1('2026-12-10', false), hoje), null, 'vencido: a linha do A1 já diz "venceu em"')
+  assert.equal(avisoDeVencimento(a1('2026-12-14'), hoje), null, 'lido como válido ontem, página ainda aberta hoje')
   assert.equal(avisoDeVencimento(null, hoje), null)
 })

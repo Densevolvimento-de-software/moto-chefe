@@ -25,7 +25,8 @@ const DIAS_DE_AVISO = 30
 export function avisoDeVencimento(a1: LinhaCnpj['a1'], hoje: string): string | null {
   if (!a1 || !a1.valido) return null
   const dias = diffDias(hoje, a1.validoAte)
-  if (dias > DIAS_DE_AVISO) return null
+  // Negativo: a página ficou aberta de um dia para o outro, com o `valido` lido antes de o A1 vencer.
+  if (dias < 0 || dias > DIAS_DE_AVISO) return null
   return `${dias === 0 ? 'Vence hoje.' : `Vence em ${plural(dias, 'dia', 'dias')}.`} Sem certificado válido, a emissão e o Radar param.`
 }
 

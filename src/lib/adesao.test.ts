@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { adesaoSchema, validarArquivoCnpj, validarArquivoCert, emailNovaAdesao } from './adesao'
+import { adesaoSchema, validarArquivoCnpj, emailNovaAdesao } from './adesao'
+import { validarArquivoCert } from './certificado-arquivo'
 
 const base = {
   loja: 'Loja Centro', responsavel: 'Carlos', celular: '(35) 99999-0000',

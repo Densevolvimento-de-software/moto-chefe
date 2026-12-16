@@ -510,6 +510,15 @@ test('A1: arquivo acima de 512 KB ou que não é .pfx/.p12 é recusado na tela, 
   assert.equal(certificado.mock.callCount(), 0)
 })
 
+test('A1: arquivo vazio vai à action, e o aviso é a frase que ela devolve', async () => {
+  certificado.mock.mockImplementationOnce(async () => ({ ok: false, erro: 'Recusa do servidor' }))
+  const t = await montar()
+  await abrir(t, '11.111.111/0002-92')
+  await enviarA1Pelo(t, { arquivo: arquivoA1('a1.pfx', new Uint8Array()) })
+  assert.equal(certificado.mock.callCount(), 1)
+  assert.deepEqual(toast.error.mock.calls.map(c => c.arguments[0]), ['Recusa do servidor'])
+})
+
 test('A1 já cadastrado: o botão é "Trocar certificado", a UF começa na do A1, e a linha nova que o servidor manda muda a situação do painel aberto', async () => {
   const t = await montar()
   await abrir(t, '11.111.111/0001-11')

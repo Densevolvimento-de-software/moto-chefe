@@ -4,8 +4,7 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { LIMITE_CERT_BYTES, validarArquivoCert } from '@/lib/adesao'
-import { FRASE_A1_NAO_GUARDADO } from '@/lib/certificado-frases'
+import { FRASE_A1_NAO_GUARDADO, LIMITE_CERT_BYTES, validarArquivoCert } from '@/lib/certificado-arquivo'
 import { formatarCpfCnpj } from '@/lib/documento'
 import type { LinhaCnpj } from '@/lib/notagateway/notas-fiscais-tela'
 import { UFS } from '@/lib/sefaz/uf'
@@ -31,14 +30,15 @@ export function EnvioA1({ grupoId, c }: { grupoId: string; c: LinhaCnpj }) {
   const [chaveDoArquivo, setChaveDoArquivo] = useState(0)
   const [senha, setSenha] = useState('')
   const [uf, setUf] = useState(c.a1?.uf ?? '')
-  // useState e não useTransition: com o `startTransition` dentro do `onSubmit`, o React 19 monta um `new FormData(form)` por conta própria.
+  // useState e não useTransition: com o `startTransition` dentro do `onSubmit`, o React 19 monta um `new FormData(form)` por conta própria, que quebra no JSDOM dos testes.
   const [pendente, setPendente] = useState(false)
 
   async function enviar(e: FormEvent) {
     e.preventDefault()
     setPendente(true)
     try {
-      const recusado = arquivo ? await erroDoArquivo(arquivo) : null
+      // Sem arquivo, ou com ele vazio, quem responde é o servidor ("Escolha o arquivo...").
+      const recusado = arquivo?.size ? await erroDoArquivo(arquivo) : null
       if (recusado) { toast.error(recusado); return }
       const form = new FormData()
       form.set('grupoId', grupoId)

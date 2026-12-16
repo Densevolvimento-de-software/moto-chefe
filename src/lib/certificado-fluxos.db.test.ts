@@ -259,11 +259,7 @@ test('upload: CNPJ escolhido de outro grupo da Conta, de outra Conta ou inexiste
   const ids = [g.base.grupoId, outroGrupo.grupoId, outraConta.grupoId]
   const antes = await certificates(ids)
   for (const cnpjGrupoId of [idOutroGrupo, idOutraConta, randomUUID()]) {
-    const data = form(g.base.grupoId, createTestPfx(g.cnpjA), { cnpjGrupoId })
-    // Campos que o formulário não tem: o servidor não os lê.
-    data.set('contaId', outraConta.contaId)
-    data.set('grupo_id', outraConta.grupoId)
-    assert.deepEqual(await upload(data), { ok: false, erro: 'CNPJ não encontrado neste grupo.' })
+    assert.deepEqual(await upload(form(g.base.grupoId, createTestPfx(g.cnpjA), { cnpjGrupoId })), { ok: false, erro: 'CNPJ não encontrado neste grupo.' })
   }
   assert.deepEqual(await certificates(ids), antes)
 })

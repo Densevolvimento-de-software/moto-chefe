@@ -1,6 +1,5 @@
-import { validarArquivoCert } from '@/lib/adesao'
+import { FRASE_A1_NAO_GUARDADO, validarArquivoCert } from '@/lib/certificado-arquivo'
 import { certificateIsAllowedForCnpj } from '@/lib/certificado-conta'
-import { FRASE_A1_NAO_GUARDADO } from '@/lib/certificado-frases'
 import { diaBrt } from '@/lib/data-venda'
 import { formatarCpfCnpj } from '@/lib/documento'
 import { cnpjDoGrupoEscolhido } from '@/lib/grupo'
