@@ -39,7 +39,7 @@ const B = linha({ id: 'id-b', razao: 'Horizonte Peças Ltda.', cnpj: '45.997.418
   tamanho: { texto: 'menos de 1 MB', porLink: false } })
 const C = linha({ id: 'id-c', razao: 'Horizonte Vila Nova Ltda.', cnpj: '07.526.557/0001-00', autorizadas: 3, canceladas: 1, emailSalvo: 'vila@escritorio.test' })
 const resumoDe = (linhas: LinhaDoCnpj[], extra: Partial<ResumoPorCnpj> = {}): ResumoPorCnpj =>
-  ({ de: '2026-12-01', ate: '2026-12-16', periodo: '01/12/2026 a 16/12/2026', linhas, envioAntigo: null, ...extra })
+  ({ chave: '|', de: '2026-12-01', ate: '2026-12-16', periodo: '01/12/2026 a 16/12/2026', linhas, envioAntigo: null, ...extra })
 
 async function abrir(linhas: LinhaDoCnpj[], extra: Partial<ResumoPorCnpj> = {}) {
   const { EnviarContadorPorCnpj } = await import('./enviar-contador-por-cnpj')
@@ -192,7 +192,10 @@ test('e-mail digitado em outra linha e o resultado das já enviadas sobrevivem �
   assert.ok(t.linhaDe('Horizonte Veículos Ltda.').querySelector('[role="status"]'))
 })
 
-const NOVEMBRO = { de: '2026-11-01', ate: '2026-11-30', periodo: '01/11/2026 a 30/11/2026' }
+// `chave` são os parâmetros crus da URL: o período de novembro só chega com `de` e `ate` escolhidos, e a chave muda junto.
+const NOVEMBRO = { chave: '2026-11-01|2026-11-30', de: '2026-11-01', ate: '2026-11-30', periodo: '01/11/2026 a 30/11/2026' }
+// Virada do dia sem `de`/`ate` na URL: a página recalcula `ate` (hoje) a cada render, mas a chave não muda.
+const VIRADA = { ate: '2026-12-17', periodo: '01/12/2026 a 17/12/2026' }
 
 test('trocar o período durante a fila fecha o diálogo e para a fila; reaberto, o envio leva o período novo', async () => {
   const t = await abrir([A, B])
@@ -209,6 +212,29 @@ test('trocar o período durante a fila fecha o diálogo e para a fila; reaberto,
     { email: 'contabil@escritorio.test', de: '2026-12-01', ate: '2026-12-16', cnpjGrupoId: 'id-a' },
     { email: 'fiscal@assessoria.test', de: '2026-11-01', ate: '2026-11-30', cnpjGrupoId: 'id-b' },
   ])
+})
+
+test('virada do dia sem parâmetro na URL durante a fila: o diálogo fica aberto, a fila vai até o fim e cada pedido leva o período de quando foi enfileirado', async () => {
+  const t = await abrir([A, B, C])
+  await t.apertar(botao('Enviar todos (3)'))
+  await t.redesenhar({ resumo: resumoDe([A, B, C], VIRADA) })
+  await t.responder(0, 200, OK)
+  assert.equal(dialogoAberto(), true, 'a virada do dia não fecha o diálogo')
+  assert.equal(pedidos.length, 2, 'o 2º pedido entrou depois do 1º')
+  await t.responder(1, 200, OK)
+  await t.responder(2, 200, OK)
+  assert.deepEqual(pedidos.map(p => [p.corpo.cnpjGrupoId, p.corpo.de, p.corpo.ate]), [['id-a', '2026-12-01', '2026-12-16'], ['id-b', '2026-12-01', '2026-12-16'], ['id-c', '2026-12-01', '2026-12-16']])
+  assert.deepEqual([A, B, C].map(l => t.rotulo(l.razao!)), ['Enviado', 'Enviado', 'Enviado'])
+})
+
+test('linha enfileirada depois da virada do dia, com outra já em curso, leva o período do momento em que entrou na fila', async () => {
+  const t = await abrir([A, B])
+  await t.apertar(t.botaoDe('Horizonte Veículos Ltda.'))
+  await t.redesenhar({ resumo: resumoDe([A, B], VIRADA) })
+  assert.equal(dialogoAberto(), true, 'a virada do dia não fecha o diálogo')
+  await t.apertar(t.botaoDe('Horizonte Peças Ltda.'))
+  await t.responder(0, 200, OK)
+  assert.deepEqual(pedidos.map(p => [p.corpo.cnpjGrupoId, p.corpo.ate]), [['id-a', '2026-12-16'], ['id-b', '2026-12-17']])
 })
 
 test('sair da tela com a fila andando: o pedido em curso termina e nenhum outro sai', async () => {

@@ -10,12 +10,12 @@ import { Input } from '@/components/ui/input'
 import { plural } from '@/lib/texto'
 import { pedirEnvioAoContador } from './pedido-ao-contador'
 
-// `cnpj` já com a máscara; `ultimoEnvio` é "01/12/2026, 38 notas"; `envioAntigo`, o envio de antes da separação por CNPJ (some quando todos têm o seu).
+// `cnpj` já com a máscara; `ultimoEnvio` é "01/12/2026, 38 notas"; `envioAntigo`, o envio de antes da separação por CNPJ (some quando todos têm o seu); `chave`, os parâmetros crus da URL.
 export type LinhaDoCnpj = {
   id: string; razao: string | null; cnpj: string; ativo: boolean; autorizadas: number; canceladas: number
   tamanho: { texto: string; porLink: boolean }; emailSalvo: string | null; ultimoEnvio: string | null
 }
-export type ResumoPorCnpj = { de: string; ate: string; periodo: string; linhas: LinhaDoCnpj[]; envioAntigo: string | null }
+export type ResumoPorCnpj = { chave: string; de: string; ate: string; periodo: string; linhas: LinhaDoCnpj[]; envioAntigo: string | null }
 
 type Estado = 'ocioso' | 'fila' | 'enviando' | 'ok' | 'erro'
 // Só o que muda com o uso; o resto vem das props, que o servidor renova a cada envio (router.refresh) sem apagar isto.
@@ -72,15 +72,15 @@ function Linha({ l, email, estado, mensagem, onEmail, onEnviar }: {
  * CNPJ, um por vez ("Enviar todos" põe os prontos na fila): cada envio leva minutos e tem prazo próprio na rota.
  */
 export function EnviarContadorPorCnpj({ resumo }: { resumo: ResumoPorCnpj }) {
-  // Uma instância por período: o Voltar do navegador troca o período sem desmontar, e a fila mandaria o período errado. Ao sair, a fila esvazia.
-  return <DialogoPorCnpj key={`${resumo.de}|${resumo.ate}`} resumo={resumo} />
+  // Uma instância por período escolhido na URL: o Voltar troca o período sem desmontar, e a fila mandaria o período errado. A chave são os parâmetros crus, não o período calculado: sem `de`/`ate`, a virada do dia muda o `ate` e não pode fechar o diálogo.
+  return <DialogoPorCnpj key={resumo.chave} resumo={resumo} />
 }
 
 function DialogoPorCnpj({ resumo }: { resumo: ResumoPorCnpj }) {
   const router = useRouter()
   const [aberto, setAberto] = useState(false)
   const [andamento, setAndamento] = useState<Record<string, Andamento>>({})
-  const fila = useRef<{ id: string; email: string; notas: number }[]>([])
+  const fila = useRef<{ id: string; email: string; notas: number; de: string; ate: string }[]>([])
   const rodando = useRef(false)
   useEffect(() => { const pendentes = fila.current; return () => { pendentes.length = 0 } }, [])
   const estadoDe = (l: LinhaDoCnpj) => andamento[l.id]?.estado ?? 'ocioso'
@@ -105,7 +105,7 @@ function DialogoPorCnpj({ resumo }: { resumo: ResumoPorCnpj }) {
     try {
       for (let vez = fila.current.shift(); vez; vez = fila.current.shift()) {
         mudar(vez.id, { estado: 'enviando' })
-        const r = await pedirEnvioAoContador({ email: vez.email, de: resumo.de, ate: resumo.ate, cnpjGrupoId: vez.id }, vez.notas)
+        const r = await pedirEnvioAoContador({ email: vez.email, de: vez.de, ate: vez.ate, cnpjGrupoId: vez.id }, vez.notas)
         mudar(vez.id, { estado: r.ok ? 'ok' : 'erro', mensagem: r.mensagem })
         if (r.ok) router.refresh()
       }
@@ -117,7 +117,7 @@ function DialogoPorCnpj({ resumo }: { resumo: ResumoPorCnpj }) {
   // O e-mail da fila é o do campo nesta hora; a linha trava aqui e o campo não muda mais até ela sair da fila.
   function enfileirar(linhas: LinhaDoCnpj[]) {
     for (const l of linhas) {
-      fila.current.push({ id: l.id, email: emailDe(l).trim(), notas: total(l) })
+      fila.current.push({ id: l.id, email: emailDe(l).trim(), notas: total(l), de: resumo.de, ate: resumo.ate })
       mudar(l.id, { estado: 'fila', email: emailDe(l), mensagem: undefined })
     }
     void rodar()

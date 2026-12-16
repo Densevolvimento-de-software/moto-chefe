@@ -36,7 +36,8 @@ let Pagina: typeof import('./page')['default']
 before(async () => { ;({ default: Pagina } = await import('./page')) })
 
 const nome = () => randomUUID().slice(0, 8)
-const abrir = (base: Base, papel: PapelDaSessao = 'admin_geral') => pagina.renderizarComo(() => Pagina({ searchParams: Promise.resolve({}) }), base, papel, nome())
+const abrir = (base: Base, papel: PapelDaSessao = 'admin_geral', params: { de?: string; ate?: string } = {}) =>
+  pagina.renderizarComo(() => Pagina({ searchParams: Promise.resolve(params) }), base, papel, nome())
 const db = () => pagina.db()
 
 let sequencia = 0
@@ -139,4 +140,21 @@ test('aux_adm de um grupo de 2 CNPJs vê o diálogo por CNPJ com o que é do gru
     [[meu.cnpjAId, 1, 'meu@escritorio.test', '01/12/2026, 1 nota'], [meu.cnpjBId, 0, null, null]])
   assert.equal(ULTIMO.exec(html)![1], '01/12/2026, EMPRESA A, para meu@escritorio.test, 1 nota')
   assert.equal(html.includes('outro@escritorio.test'), false)
+})
+
+test('a chave do diálogo sai dos parâmetros da URL: a mesma sem parâmetros em dias diferentes, outra com de/ate', async () => {
+  const s = await pagina.doisCnpjs(nome())
+  // Só o relógio é simulado (a página usa o dia de hoje de Brasília quando a URL não traz o período).
+  const resumoEm = async (dia: string, params: { de?: string; ate?: string } = {}) => {
+    mock.timers.enable({ apis: ['Date'], now: new Date(`${dia}T15:00:00Z`) })
+    try { return propsDe<{ resumo: ResumoPorCnpj }>(await abrir(s, 'admin_geral', params), 'varios').resumo } finally { mock.timers.reset() }
+  }
+  const ontem = await resumoEm('2026-12-15')
+  const hoje = await resumoEm('2026-12-16')
+  assert.deepEqual([ontem.ate, hoje.ate], ['2026-12-15', '2026-12-16'], 'o período calculado anda com o dia')
+  assert.equal(ontem.chave, hoje.chave)
+  const novembro = await resumoEm('2026-12-16', { de: '2026-11-01', ate: '2026-11-30' })
+  const outro = await resumoEm('2026-12-16', { de: '2026-11-01', ate: '2026-11-29' })
+  assert.deepEqual([novembro.de, novembro.ate], ['2026-11-01', '2026-11-30'])
+  assert.equal(new Set([hoje.chave, novembro.chave, outro.chave]).size, 3, 'outro de/ate na URL, outra chave')
 })
