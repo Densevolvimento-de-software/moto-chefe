@@ -312,7 +312,8 @@ export default async function FinanceiroPage({ searchParams }: { searchParams: P
   // uma faturou. Calculado ANTES dos cards de propósito: quando há uma loja no
   // filtro, o card de despesa lê a linha dela aqui, pra card e tabela saírem da
   // mesma fonte. As vendas por loja nunca são filtradas (a query traz as seis),
-  // então a proporção do rateio não se distorce com o filtro ligado.
+  // então a proporção do rateio não se distorce com o filtro ligado. Limite: sem faturamento no período o rateio é em partes iguais, e
+  // com filtro de loja a despesa antiga do CD não é lida (a consulta traz só a da loja e a sem loja), então a divisão não conta o CD.
   const linhasDoResultado = resumoPorLoja.filter(r =>
     !cdSemMovimento({ tipo: r.lojaTipo, qtdVendas: Number(r.qtdVendas), despesa: resumoDespesas.porLoja.get(r.lojaId) ?? 0 }))
   const resultadoLojas = calcularResultadoPorLoja(
