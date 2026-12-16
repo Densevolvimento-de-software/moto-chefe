@@ -8,7 +8,7 @@ import { Label } from '@/components/ui/label'
 import { EnvioA1 } from './envio-a1'
 import { NumeracaoCnpj } from './numeracao-cnpj'
 import { LogoDanfeSecao } from './logo-danfe'
-import { avisoDeVencimento } from './resumo-cnpj'
+import { avisoDeVencimento, faltaNumeracaoDoPainel } from './resumo-cnpj'
 import { dataPuraBr, hojeBrt } from '@/lib/data-venda'
 import { formatarCpfCnpj } from '@/lib/documento'
 import { salvarCredencialAction, salvarRegraAction, situacaoNaNgAction } from '../actions'
@@ -41,7 +41,11 @@ function Campo({ label, valor, onChange, placeholder, dica, largura = '' }: {
 }
 
 /** O corpo do painel de um CNPJ: tudo o que ele grava leva o `grupoId` e o `cnpjGrupoId` do CNPJ aberto (#628). */
-export function PainelCnpj({ grupoId, c, logoUrl, podeEditarCredencial }: { grupoId: string; c: LinhaCnpj; logoUrl: string | null; podeEditarCredencial: boolean }) {
+export function PainelCnpj({ grupoId, c, logoUrl, podeEditarCredencial, onFaltaNumeracao }: {
+  grupoId: string; c: LinhaCnpj; logoUrl: string | null; podeEditarCredencial: boolean
+  /** O topo do painel mora na lista: é ela que fala "Falta: numeração". */
+  onFaltaNumeracao?: (falta: boolean) => void
+}) {
   const [ambiente, setAmbiente] = useState<'Homologacao' | 'Producao'>(c.ambienteGravado ?? 'Homologacao')
   const [empresaId, setEmpresaId] = useState('')
   const [trocandoEmpresa, setTrocandoEmpresa] = useState(false)
@@ -50,6 +54,12 @@ export function PainelCnpj({ grupoId, c, logoUrl, podeEditarCredencial }: { grup
   const [pendCred, startCred] = useTransition()
   const [pendRegra, startRegra] = useTransition()
   const { situacao, corrigirAtual, reler } = useSituacaoNaNg(grupoId, c.cnpjGrupoId, leitura, !!c.ng)
+  const faltaNumeracao = faltaNumeracaoDoPainel(situacao, c.ng?.ambiente, podeEditarCredencial)
+  useEffect(() => {
+    onFaltaNumeracao?.(faltaNumeracao)
+    // Fechar o painel ou abrir o de outro CNPJ não deixa a falta de um no topo do outro.
+    return () => onFaltaNumeracao?.(false)
+  }, [faltaNumeracao, onFaltaNumeracao])
 
   const setR = (campo: keyof Regra) => (v: string) => setRegra(r => ({ ...r, [campo]: v }))
 

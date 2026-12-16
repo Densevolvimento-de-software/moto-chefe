@@ -412,3 +412,80 @@ test('T14: trocar a empresa do CNPJ recomeça o bloco com os números da empresa
   await t.act(async () => { relerAntiga(lida(painelDe({ Producao: { atual: { serie: '1', proximoNumero: 1300 } } }))); await esperar(50) })
   assert.ok(textoDo(cartao('Produção')).includes('Na Nota Gateway: série 9, próximo número 5000'), 'a releitura da empresa antiga é descartada')
 })
+
+// ─── "Falta: numeração" no topo do painel (N12) ─────────────────────────────
+
+const painelAberto = () => document.querySelector('[data-slot="sheet-content"]')?.textContent ?? ''
+/** O selo e as linhas de falta do cabeçalho do painel; a lista fica de fora (o conteúdo do painel é de outro ramo do DOM). */
+const cabecalho = () => painelAberto().slice(0, painelAberto().indexOf('Certificado A1'))
+const listaDaTabela = () => document.querySelector('tbody')?.textContent ?? ''
+
+test('T15 (N12): o sócio vê "Falta: numeração." no topo do painel, sozinha ou junto de outra falta, com o selo do painel contando-a e o da lista não; sem leitura boa ou sem falta, nada aparece; ele não vê o bloco nem os números', async () => {
+  situacao.mock.mockImplementation(async () => lida(null, true))
+  const t = await abrir(COM_EMPRESA, false)
+  assert.ok(cabecalho().includes('Falta 1 item') && cabecalho().includes('Falta: numeração.'))
+  assert.ok(listaDaTabela().includes('Pronto para emitir') && !listaDaTabela().includes('Falta 1 item'), 'o selo da lista não conta a numeração')
+  assert.ok(!painelAberto().includes('Numeração da NF-e') && !painelAberto().includes('próximo número'), 'o sócio não vê o bloco')
+  await t.desmontar()
+
+  const comOutraFalta = await abrir({ ...COM_EMPRESA, faltas: ['sem regra fiscal'] }, false)
+  assert.ok(cabecalho().includes('Faltam 2 itens') && cabecalho().includes('Falta: regra fiscal e numeração.'))
+  assert.ok(listaDaTabela().includes('Falta 1 item'))
+  await comOutraFalta.desmontar()
+
+  for (const resposta of [lida(null, false), { ok: false as const, erro: 'Frase do servidor' }]) {
+    situacao.mock.mockImplementation(async () => resposta)
+    const semFalta = await abrir(COM_EMPRESA, false)
+    assert.ok(!cabecalho().includes('numeração') && !cabecalho().includes('Falta'))
+    await semFalta.desmontar()
+  }
+  situacao.mock.mockImplementation(() => new Promise<SituacaoNaNg>(() => {}))
+  const lendo = await abrir(COM_EMPRESA, false)
+  assert.ok(!cabecalho().includes('numeração'), 'lendo não é falta')
+  await lendo.desmontar()
+})
+
+test('T15 (N12): o Admin Geral vê a falta quando o ambiente da credencial não tem numeração na Nota Gateway, e não a vê quando ele tem; a numeração de outro ambiente não conta', async () => {
+  situacao.mock.mockImplementationOnce(async () => lida(painelDe({ Producao: { atual: null, ultimaDoMova: null } })))
+  const faltando = await abrir()
+  assert.ok(cabecalho().includes('Falta: numeração.'))
+  await faltando.desmontar()
+
+  situacao.mock.mockImplementationOnce(async () => lida(painelDe({ Homologacao: { atual: null, ultimaDoMova: null } })))
+  const completa = await abrir()
+  assert.ok(!cabecalho().includes('numeração'), 'a credencial está em produção; a falta é da homologação')
+  await completa.desmontar()
+})
+
+test('T16 (N12): o Admin Geral grava e a falta some; trocar o ambiente da credencial com o painel aberto faz a falta seguir o ambiente novo', async () => {
+  const naNg: Record<Ambiente, { serie: string; proximoNumero: number } | null> = { Producao: null, Homologacao: null }
+  situacao.mock.mockImplementation(async () => lida(painelDe({ Producao: { atual: naNg.Producao, ultimaDoMova: null }, Homologacao: { atual: naNg.Homologacao, ultimaDoMova: null } })))
+  gravar.mock.mockImplementation(async p => {
+    naNg[p.ambiente] = { serie: p.serie, proximoNumero: p.proximoNumero }
+    return { ok: true, numeracao: naNg[p.ambiente]! }
+  })
+  const t = await abrir()
+  assert.ok(cabecalho().includes('Falta: numeração.'))
+  await preencher('Produção', 'Série', '1')
+  await preencher('Produção', 'Próximo número', '100')
+  await t.clique('Salvar numeração de produção')
+  assert.ok(!cabecalho().includes('numeração') && !cabecalho().includes('Falta'), 'gravar a produção resolve a falta da credencial em produção')
+
+  await t.redesenhar(props([{ ...COM_EMPRESA, ng: { ambiente: 'Homologacao' } }]))
+  assert.ok(cabecalho().includes('Falta: numeração.'), 'a credencial passou para a homologação, que não tem numeração')
+  await preencher('Homologação', 'Série', '2')
+  await preencher('Homologação', 'Próximo número', '1')
+  await t.clique('Salvar numeração de homologação')
+  assert.ok(!cabecalho().includes('numeração'))
+})
+
+test('T16 (N12): a falta de um CNPJ não aparece no painel do outro, nem enquanto o outro ainda lê a Nota Gateway', async () => {
+  situacao.mock.mockImplementationOnce(async () => lida(painelDe({ Producao: { atual: null, ultimaDoMova: null } })), 0)
+  situacao.mock.mockImplementationOnce(() => new Promise<SituacaoNaNg>(() => {}), 1)
+  const t = await abrir(COM_EMPRESA, true, [OUTRO_CNPJ])
+  assert.ok(cabecalho().includes('Falta: numeração.'))
+  await fecharPainel(t)
+  await t.abrirOutro('11.111.111/0002-92')
+  assert.ok(painelAberto().includes('Lendo a numeração na Nota Gateway...'))
+  assert.ok(!cabecalho().includes('numeração') && !cabecalho().includes('Falta'))
+})

@@ -8,7 +8,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { formatarCpfCnpj } from '@/lib/documento'
 import type { GrupoDaTela, LinhaCnpj } from '@/lib/notagateway/notas-fiscais-tela'
 import {
-  lojasDoCnpj, razaoDoCnpj, resumoDaLogo, resumoDaNg, resumoDaRegra, resumoDoA1, resumoDoGrupo, seloDaLinha, textoDasFaltas,
+  lojasDoCnpj, razaoDoCnpj, resumoDaLogo, resumoDaNg, resumoDaRegra, resumoDoA1, resumoDoGrupo, SEM_NUMERACAO, seloDaLinha, textoDasFaltas,
   type Resumo, type Tom,
 } from './resumo-cnpj'
 import { PainelCnpj } from './painel-cnpj'
@@ -87,8 +87,11 @@ export function ListaCnpjs({ grupos, links, mostrarRede, podeEditarCredencial }:
   // O painel guarda o id, não a linha: o que ele mostra é sempre o da lista que o servidor mandou por último.
   const [painel, setPainel] = useState<{ aberto: boolean; cnpjGrupoId: string | null }>({ aberto: false, cnpjGrupoId: null })
   const abrir = (cnpjGrupoId: string) => setPainel({ aberto: true, cnpjGrupoId })
+  // Só o topo do painel conta a numeração, que vem da leitura da Nota Gateway que o painel faz; o selo da lista segue o das faltas da emissão.
+  const [faltaNumeracao, setFaltaNumeracao] = useState(false)
   const alvo = grupos.flatMap(grupo => grupo.cnpjs.map(cnpj => ({ grupo, cnpj }))).find(x => x.cnpj.cnpjGrupoId === painel.cnpjGrupoId)
   if (grupos.length === 0) return null
+  const faltasDoTopo = [...(alvo?.cnpj.faltas ?? []), ...(faltaNumeracao ? [SEM_NUMERACAO] : [])]
 
   return (
     <section className="space-y-5">
@@ -152,12 +155,12 @@ export function ListaCnpjs({ grupos, links, mostrarRede, podeEditarCredencial }:
                   {[formatarCpfCnpj(alvo.cnpj.cnpj), razaoDoCnpj(alvo.cnpj)].filter(Boolean).join(' · ')}
                 </SheetTitle>
                 <p className="text-xs text-muted-foreground">{lojasDoCnpj(alvo.cnpj)}</p>
-                <div className="pt-1"><Selo faltas={alvo.cnpj.faltas} /></div>
-                {alvo.cnpj.faltas.length > 0 && <p className="text-sm text-warning">Falta: {textoDasFaltas(alvo.cnpj.faltas)}.</p>}
+                <div className="pt-1"><Selo faltas={faltasDoTopo} /></div>
+                {faltasDoTopo.length > 0 && <p className="text-sm text-warning">Falta: {textoDasFaltas(faltasDoTopo)}.</p>}
               </div>
               <SheetClose render={<Button variant="outline" size="sm" />}>Fechar</SheetClose>
             </SheetHeader>
-            <PainelCnpj key={alvo.cnpj.cnpjGrupoId} grupoId={alvo.grupo.grupoId} c={alvo.cnpj} logoUrl={links[alvo.cnpj.cnpjGrupoId] ?? null} podeEditarCredencial={podeEditarCredencial} />
+            <PainelCnpj key={alvo.cnpj.cnpjGrupoId} grupoId={alvo.grupo.grupoId} c={alvo.cnpj} logoUrl={links[alvo.cnpj.cnpjGrupoId] ?? null} podeEditarCredencial={podeEditarCredencial} onFaltaNumeracao={setFaltaNumeracao} />
           </SheetContent>
         )}
       </Sheet>
