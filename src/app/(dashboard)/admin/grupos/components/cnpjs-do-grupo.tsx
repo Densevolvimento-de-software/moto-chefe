@@ -1,6 +1,6 @@
 'use client'
 import { useState } from 'react'
-import { Pencil, TriangleAlert } from 'lucide-react'
+import { Info, Pencil, TriangleAlert } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { formatarCpfCnpj } from '@/lib/documento'
 import { emLista, plural } from '@/lib/texto'
@@ -35,6 +35,26 @@ export function CnpjsDoGrupo({ cnpjs, digitados, variosCnpjs, onChange }: {
       {cnpjs.map(c => (
         <CartaoDoCnpj key={c.id} cnpj={c} valores={digitados[c.id]} ajudaDoNumero={variosCnpjs ? AJUDA_DO_NUMERO_COM_CHAVE : AJUDA_DO_NUMERO} onChange={(campo, valor) => onChange(c.id, campo, valor)} />
       ))}
+    </div>
+  )
+}
+
+/** O cartão que "Cadastrar CNPJ" abre no fim da lista: já aberto, com os 6 campos e o número para digitar. O Salvar do diálogo o grava junto com o resto. */
+export function CartaoDoCnpjNovo({ valores, cnpjInvalido, onChange, onDesistir }: {
+  valores: CnpjNovo; cnpjInvalido: boolean; onChange: (campo: CampoDoCnpj, valor: string) => void; onDesistir: () => void
+}) {
+  return (
+    <div id="cnpj-novo" role="group" aria-labelledby="cnpj-novo-titulo" className="rounded-lg border border-primary bg-card px-3 py-2.5 ring-1 ring-primary">
+      <div className="flex items-start justify-between gap-2">
+        <p id="cnpj-novo-titulo" className="font-semibold">Novo CNPJ</p>
+        <Button type="button" variant="ghost" size="sm" onClick={onDesistir}>Desistir</Button>
+      </div>
+      <div className="mt-3 space-y-3">
+        <p role="note" className="flex gap-2 rounded-md border bg-muted px-2.5 py-2 text-xs text-muted-foreground">
+          <Info size={14} className="mt-px shrink-0" aria-hidden />O CNPJ novo fica sem loja até você criar ou trocar uma loja para ele.
+        </p>
+        <CamposDoCnpj idBase="cnpj-novo" valores={valores} onChange={onChange} cnpjInvalido={cnpjInvalido} focarNumero />
+      </div>
     </div>
   )
 }

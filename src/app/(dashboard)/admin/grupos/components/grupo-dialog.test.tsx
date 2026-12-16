@@ -577,6 +577,186 @@ test('depois de salvar, quando a lista chega com os dados novos, reabrir mostra 
   assert.deepEqual(enviadoNoEditar(), [])
 })
 
+// "Cadastrar CNPJ" (#632, PR5c, D6): só com a chave de vários CNPJs ligada para o grupo. O clique abre um cartão novo no fim da lista, com os 6 campos;
+// o Salvar do rodapé o grava junto com o resto (um CNPJ novo por Salvar), e o CNPJ nasce sem loja.
+const COM_CHAVE_DE_CNPJS = { ...COM_CNPJS, variosCnpjs: true }
+const CADASTRAR = 'Cadastrar CNPJ'
+const CAMPOS_DO_CNPJ_NOVO = ['cnpj', ...CAMPOS_DA_EMPRESA]
+const idsDoCartaoNovo = CAMPOS_DO_CNPJ_NOVO.map(c => `cnpj-novo-${c}`)
+const cartaoNovo = () => document.getElementById('cnpj-novo')
+// Booleanos, nunca o nó: o assert tenta imprimir o nó do JSDOM e trava o arquivo em vez de falhar.
+const temCartaoNovo = () => cartaoNovo() !== null
+const temBotaoCadastrar = () => botao(CADASTRAR) !== undefined
+const DIGITADO_NO_NOVO = {
+  cnpj: '00.000.001/0001-00', razaoSocial: 'Horizonte Serviços Ltda.', enderecoSede: 'Rua Nova, 30', cidadeSede: 'Vila Nova', comarcaForo: 'Vila Nova, Minas Gerais', emailContador: 'novo@horizonte.example',
+}
+const enviadoNoCnpjNovo = () => api.editar.mock.calls.at(-1)!.arguments[1].cnpjNovo
+const digitarNoCartaoNovo = async (t: Tela, dados: Record<string, string> = DIGITADO_NO_NOVO) => {
+  for (const [campo, valor] of Object.entries(dados)) await t.preencher(`cnpj-novo-${campo}`, valor)
+}
+const abrirCartaoNovo = (t: Tela) => t.clique(CADASTRAR)
+
+test('"Cadastrar CNPJ" só aparece no Editar com a chave ligada para o grupo; no Novo Grupo e com a chave desligada, não', async () => {
+  const sem = await montar({ modo: 'editar', inicial: COM_CNPJS })
+  assert.equal(temBotaoCadastrar(), false)
+  await sem.redesenhar({ modo: 'editar', inicial: COM_CHAVE_DE_CNPJS, open: true, onOpenChange: sem.onOpenChange })
+  assert.equal(temBotaoCadastrar(), true)
+  await sem.desmontar()
+
+  await montar({ modo: 'criar', contas: [] })
+  assert.equal(temBotaoCadastrar(), false)
+})
+
+test('o botão fica depois dos cartões; o clique abre o cartão novo no fim da lista, com os 6 campos vazios, o aviso de sem loja e o botão Desistir', async () => {
+  const t = await montar({ modo: 'editar', inicial: COM_CHAVE_DE_CNPJS })
+  assert.equal(temCartaoNovo(), false)
+  assert.ok(cartao('c-b')!.compareDocumentPosition(botao(CADASTRAR)!) & window.Node.DOCUMENT_POSITION_FOLLOWING, 'o botão vem depois do último cartão')
+
+  await abrirCartaoNovo(t)
+
+  assert.ok(cartao('c-b')!.compareDocumentPosition(cartaoNovo()!) & window.Node.DOCUMENT_POSITION_FOLLOWING, 'o cartão novo vem depois do último cartão')
+  assert.deepEqual([...cartaoNovo()!.querySelectorAll('input')].map(i => i.id), idsDoCartaoNovo)
+  assert.deepEqual(valoresDe(idsDoCartaoNovo), ['', '', '', '', '', ''])
+  // O número é digitado aqui (nos cartões salvos ele é só leitura), e o cursor já fica nele.
+  assert.equal(document.getElementById('cnpj-novo-cnpj')?.tagName, 'INPUT')
+  assert.equal(document.activeElement?.id, 'cnpj-novo-cnpj')
+  assert.equal(cartaoNovo()!.querySelector('[role="note"]')?.textContent, 'O CNPJ novo fica sem loja até você criar ou trocar uma loja para ele.')
+  assert.ok(botao('Desistir'))
+  // Um CNPJ novo por Salvar: enquanto o cartão está aberto, o botão não se repete.
+  assert.equal(temBotaoCadastrar(), false)
+})
+
+test('Salvar com o cartão novo envia o CNPJ novo, com os 6 campos como digitados, junto com os CNPJs mudados; sem o cartão, o pedido não leva "cnpjNovo"', async () => {
+  const t = await montar({ modo: 'editar', inicial: COM_CHAVE_DE_CNPJS })
+  await t.clique('Salvar')
+  assert.equal('cnpjNovo' in api.editar.mock.calls.at(-1)!.arguments[1], false)
+
+  await alternar(t, 'c-b')
+  await t.preencher('cnpj-c-b-cidadeSede', 'Vila Nova')
+  await abrirCartaoNovo(t)
+  await digitarNoCartaoNovo(t)
+  await t.clique('Salvar')
+
+  assert.deepEqual(enviadoNoCnpjNovo(), DIGITADO_NO_NOVO)
+  assert.deepEqual((enviadoNoEditar() as { id: string }[]).map(c => c.id), ['c-b'])
+  assert.ok(fechou(t.onOpenChange))
+})
+
+test('cartão novo sem o número: não chama o servidor e diz "Preencha todos os campos"', async () => {
+  const t = await montar({ modo: 'editar', inicial: COM_CHAVE_DE_CNPJS })
+  await abrirCartaoNovo(t)
+  await t.preencher('cnpj-novo-razaoSocial', 'Sem número Ltda.')
+  await t.clique('Salvar')
+  assert.equal(api.editar.mock.callCount(), 0)
+  assert.deepEqual(toast.error.mock.calls.map(c => c.arguments[0]), ['Preencha todos os campos'])
+})
+
+test('Desistir fecha o cartão novo, o botão Cadastrar CNPJ volta, o Salvar não manda o CNPJ, e abrir de novo mostra o cartão vazio', async () => {
+  const t = await montar({ modo: 'editar', inicial: COM_CHAVE_DE_CNPJS })
+  await abrirCartaoNovo(t)
+  await digitarNoCartaoNovo(t)
+  await t.clique('Desistir')
+
+  assert.equal(temCartaoNovo(), false)
+  assert.equal(temBotaoCadastrar(), true)
+  await t.clique('Salvar')
+  assert.equal('cnpjNovo' in api.editar.mock.calls.at(-1)!.arguments[1], false)
+
+  await abrirCartaoNovo(t)
+  assert.deepEqual(valoresDe(idsDoCartaoNovo), ['', '', '', '', '', ''])
+})
+
+test('Cancelar e Esc descartam o cartão novo e o que foi digitado nele; ao reabrir, sem o cartão e com o botão, e o Salvar não manda o CNPJ', async () => {
+  const t = await montar({ modo: 'editar', inicial: COM_CHAVE_DE_CNPJS })
+  for (const sair of [() => t.clique('Cancelar'), () => t.act(async () => { apertarEscape() })]) {
+    await abrirCartaoNovo(t)
+    await digitarNoCartaoNovo(t)
+    await sair()
+    await t.redesenhar({ modo: 'editar', inicial: COM_CHAVE_DE_CNPJS, open: false, onOpenChange: t.onOpenChange })
+    await t.redesenhar({ modo: 'editar', inicial: COM_CHAVE_DE_CNPJS, open: true, onOpenChange: t.onOpenChange })
+
+    assert.equal(temCartaoNovo(), false)
+    assert.doesNotMatch(textoDaTela(), /Horizonte Serviços/)
+    assert.equal(temBotaoCadastrar(), true)
+    api.editar.mock.resetCalls()
+    await t.clique('Salvar')
+    assert.equal('cnpjNovo' in api.editar.mock.calls.at(-1)!.arguments[1], false)
+  }
+})
+
+// O diálogo segue montado quando a lista é recarregada depois do Salvar: o cartão novo some e o CNPJ criado aparece como um cartão da lista.
+test('depois de salvar o CNPJ novo, quando a lista chega com ele, o cartão novo não volta, o CNPJ é um cartão da lista e o Salvar não o manda de novo', async () => {
+  const t = await montar({ modo: 'editar', inicial: COM_CHAVE_DE_CNPJS })
+  await abrirCartaoNovo(t)
+  await digitarNoCartaoNovo(t)
+  await t.clique('Salvar')
+  assert.ok(fechou(t.onOpenChange))
+  const criado = { id: 'c-c', cnpj: '00000001000100', razaoSocial: DIGITADO_NO_NOVO.razaoSocial, enderecoSede: DIGITADO_NO_NOVO.enderecoSede, cidadeSede: DIGITADO_NO_NOVO.cidadeSede,
+    comarcaForo: DIGITADO_NO_NOVO.comarcaForo, emailContador: DIGITADO_NO_NOVO.emailContador, lojas: [] }
+  const recarregada = { ...COM_CHAVE_DE_CNPJS, cnpjs: [EMPRESA_A, EMPRESA_B, criado] }
+  await t.redesenhar({ modo: 'editar', inicial: recarregada, open: false, onOpenChange: t.onOpenChange })
+  await t.redesenhar({ modo: 'editar', inicial: recarregada, open: true, onOpenChange: t.onOpenChange })
+
+  assert.equal(temCartaoNovo(), false)
+  assert.equal(textoDo('c-c'), 'Horizonte Serviços Ltda.00.000.001/0001-000 lojasEditar')
+  assert.equal(temBotaoCadastrar(), true)
+  api.editar.mock.resetCalls()
+  await t.clique('Salvar')
+  assert.equal('cnpjNovo' in api.editar.mock.calls.at(-1)!.arguments[1], false)
+  assert.deepEqual(enviadoNoEditar(), [])
+})
+
+// A recusa sobre o número do CNPJ novo deixa em vermelho só o campo do cartão novo (os cartões salvos não têm campo de número), além da faixa do rodapé.
+const RECUSAS_DO_EDITAR_SOBRE_O_NUMERO = [
+  'O CNPJ não é válido. Confira os números.',
+  'Este CNPJ já está em outro grupo. Cada CNPJ fica em um grupo só.',
+  'Este CNPJ já é deste grupo. Ele já aparece na lista de CNPJs.',
+]
+for (const frase of RECUSAS_DO_EDITAR_SOBRE_O_NUMERO) {
+  test(`recusa do servidor sobre o CNPJ novo (${frase}): só o campo do número do cartão novo fica em vermelho, o digitado fica, e mudar um campo dele tira a frase`, async () => {
+    api.editar.mock.mockImplementation(async () => ({ ok: false, erro: frase }))
+    const t = await montar({ modo: 'editar', inicial: COM_CHAVE_DE_CNPJS })
+    await abrirCartaoNovo(t)
+    await digitarNoCartaoNovo(t)
+    assert.deepEqual(camposEmVermelho(), [])
+    await t.clique('Salvar')
+
+    assert.equal(document.querySelector('[role="alert"]')?.textContent, frase)
+    assert.deepEqual(camposEmVermelho(), ['cnpj-novo-cnpj'])
+    assert.equal(fechou(t.onOpenChange), false)
+    assert.deepEqual(valoresDe(idsDoCartaoNovo), Object.values(DIGITADO_NO_NOVO))
+
+    await t.preencher('cnpj-novo-cnpj', '00.000.002/0001-00')
+    assert.equal(document.querySelector('[role="alert"]')?.textContent, undefined)
+    assert.deepEqual(camposEmVermelho(), [])
+  })
+}
+
+test('recusa do servidor sobre outro assunto no Editar com o cartão novo: a frase fica na faixa e o número do cartão novo não fica em vermelho', async () => {
+  const t = await montar({ modo: 'editar', inicial: COM_CHAVE_DE_CNPJS })
+  await abrirCartaoNovo(t)
+  await digitarNoCartaoNovo(t)
+  for (const frase of ['Este grupo usa um CNPJ só. A loja usa ele.', 'O pedido está incompleto ou desatualizado. Recarregue a página e tente de novo.']) {
+    api.editar.mock.mockImplementation(async () => ({ ok: false, erro: frase }))
+    await t.clique('Salvar')
+    assert.equal(document.querySelector('[role="alert"]')?.textContent, frase)
+    assert.deepEqual(camposEmVermelho(), [], frase)
+  }
+})
+
+test('Desistir depois de uma recusa sobre o número tira a frase e o vermelho', async () => {
+  api.editar.mock.mockImplementation(async () => ({ ok: false, erro: RECUSAS_DO_EDITAR_SOBRE_O_NUMERO[0] }))
+  const t = await montar({ modo: 'editar', inicial: COM_CHAVE_DE_CNPJS })
+  await abrirCartaoNovo(t)
+  await digitarNoCartaoNovo(t)
+  await t.clique('Salvar')
+  assert.deepEqual(camposEmVermelho(), ['cnpj-novo-cnpj'])
+
+  await t.clique('Desistir')
+  assert.equal(document.querySelector('[role="alert"]')?.textContent, undefined)
+  assert.deepEqual(camposEmVermelho(), [])
+})
+
 // D2: Cancelar descarta tudo. Nome, sigla, "Grupo ativo" e Bling também: o diálogo segue montado entre aberturas, e quem desmarcou
 // "Grupo ativo", cancelou e reabriu para corrigir uma razão social desativava o grupo no Salvar.
 const GRUPO_COM_BLING = { ...GRUPO, sigla: 'GEX', blingClientId: 'bling-id', blingClientSecret: 'bling-segredo' }
