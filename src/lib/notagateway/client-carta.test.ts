@@ -47,6 +47,7 @@ test('consultar o cadastro faz uma GET só e devolve o CNPJ, a situação, os da
   const pedidos = responder(200, JSON.stringify({ cnpj: '11111111000191', status: 'EmAvaliacao', dadosObrigatoriosPreenchidos: false, optanteSimplesNacional: true }))
   assert.deepEqual(await cadastroDaEmpresaNaNg(cfg), {
     cnpj: '11111111000191', status: 'EmAvaliacao', dadosObrigatoriosPreenchidos: false, optanteSimplesNacional: true,
+    numeracao: { Producao: null, Homologacao: null },
   })
   assert.equal(pedidos.length, 1)
   assert.equal(pedidos[0].url, 'https://api.notagateway.com.br/v2/empresas/EMPRESA-SECRETA-456')
@@ -57,6 +58,7 @@ test('cadastro só com o CNPJ: situação, dados obrigatórios e regime vêm nul
   responder(200, JSON.stringify({ cnpj: '11111111000191' }))
   assert.deepEqual(await cadastroDaEmpresaNaNg(cfg), {
     cnpj: '11111111000191', status: null, dadosObrigatoriosPreenchidos: null, optanteSimplesNacional: null,
+    numeracao: { Producao: null, Homologacao: null },
   })
 })
 
@@ -64,6 +66,7 @@ test('situação, dados obrigatórios e regime de outro tipo contam como ausente
   responder(200, JSON.stringify({ cnpj: '11111111000191', status: 1, dadosObrigatoriosPreenchidos: 'false', optanteSimplesNacional: 'true' }))
   assert.deepEqual(await cadastroDaEmpresaNaNg(cfg), {
     cnpj: '11111111000191', status: null, dadosObrigatoriosPreenchidos: null, optanteSimplesNacional: null,
+    numeracao: { Producao: null, Homologacao: null },
   })
 })
 

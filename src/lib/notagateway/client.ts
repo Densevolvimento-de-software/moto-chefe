@@ -5,6 +5,7 @@ import { ambienteDaNg, ambienteLiberado, ForaDaProducao } from './ambiente'
 import type { EmitenteDanfe } from './emitente-danfe'
 import { credencialCompleta } from './credencial-tela'
 import { serieEUfDaEmpresa } from './inutilizacao'
+import { numeracaoDaEmpresa, type Numeracao } from './numeracao'
 import { codigoDocumentado, codigosDaRecusa } from './recusa'
 import { tokenDaNotaGateway } from './token'
 import { RecusaUsuario } from '@/lib/resultado-action'
@@ -197,10 +198,12 @@ export type CadastroDaEmpresaNg = {
   status: string | null
   dadosObrigatoriosPreenchidos: boolean | null
   optanteSimplesNacional: boolean | null
+  /** Série e próximo número de cada ambiente; null = "não configurada" (ver `numeracaoDaEmpresa`). */
+  numeracao: Record<ConfigNotaGateway['ambiente'], Numeracao | null>
 }
 
 /**
- * Leitura do painel do CNPJ, ao abrir, e dos salvares de credencial e de regra: CNPJ, situação e regime saem da mesma consulta.
+ * Leitura do painel do CNPJ, ao abrir, e dos salvares de credencial e de regra: CNPJ, situação, regime e numeração da NF-e saem da mesma consulta.
  * Com tempo limite (`TEMPO_LIMITE_DA_CONSULTA_MS`): sem resposta, lança `TimeoutError`.
  * DANFE e carta usam `dadosDaEmpresaNaNg`. Erro só com o status: a resposta traz o empresaId.
  * https://docs.notagateway.com.br/v2/reference/consultar-empresa
@@ -213,6 +216,7 @@ export async function cadastroDaEmpresaNaNg(cfg: ConfigNotaGateway, tempoLimiteM
     status: typeof j.status === 'string' ? j.status : null,
     dadosObrigatoriosPreenchidos: typeof j.dadosObrigatoriosPreenchidos === 'boolean' ? j.dadosObrigatoriosPreenchidos : null,
     optanteSimplesNacional: typeof j.optanteSimplesNacional === 'boolean' ? j.optanteSimplesNacional : null,
+    numeracao: numeracaoDaEmpresa(j),
   }
 }
 
