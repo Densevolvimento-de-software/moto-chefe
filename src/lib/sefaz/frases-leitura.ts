@@ -13,16 +13,16 @@ export const FRASE_CNPJ_INATIVO = 'CNPJ inativo: a SEFAZ não é mais consultada
  * ordem) e a tela (lista ordenada) dizerem o mesmo.
  */
 export function fraseSemCertificado(cnpjs: readonly { id: string; cnpj: string; ativo: boolean }[], idsComA1: ReadonlySet<string>, cnpjGrupoId: string): string {
-  if (!grupoTemVariosCnpjs(cnpjs)) return 'Este grupo não tem certificado digital cadastrado. Envie em /admin/certificados.'
+  if (!grupoTemVariosCnpjs(cnpjs)) return 'Este grupo não tem certificado digital cadastrado. Envie em /admin/notas-fiscais, no painel do CNPJ.'
   const deste = formatarCpfCnpj(cnpjs.find(c => c.id === cnpjGrupoId)?.cnpj)
   const outro = cnpjs.filter(c => c.ativo && c.id !== cnpjGrupoId && idsComA1.has(c.id)).sort((a, b) => a.cnpj.localeCompare(b.cnpj))[0]
-  if (!outro) return `O CNPJ ${deste} não tem certificado digital cadastrado. Envie em /admin/certificados.`
-  return `O CNPJ ${deste} não tem certificado digital. O grupo tem o de ${formatarCpfCnpj(outro.cnpj)}, que não serve para ler as notas deste. Envie o certificado dele em /admin/certificados.`
+  if (!outro) return `O CNPJ ${deste} não tem certificado digital cadastrado. Envie em /admin/notas-fiscais, no painel do CNPJ.`
+  return `O CNPJ ${deste} não tem certificado digital. O grupo tem o de ${formatarCpfCnpj(outro.cnpj)}, que não serve para ler as notas deste. Envie o certificado dele em /admin/notas-fiscais, no painel do CNPJ.`
 }
 
-/** `desatualizada` é o sujeito da última frase: "A tela" na página de 1 CNPJ, "A lista deste CNPJ" na linha do CNPJ. */
-export const fraseDoCstat = (cStat: number | null, quando: string, desatualizada: string) =>
-  `A SEFAZ respondeu cStat ${cStat ?? '—'} em ${quando}, que não é um retorno normal (137/138) — a última leitura não trouxe nada. ${desatualizada} pode estar desatualizada até isso ser resolvido.`
+/** `quando` nulo: não se sabe a hora da resposta. `desatualizada` é o sujeito da última frase: "A tela" na página de 1 CNPJ, "A lista deste CNPJ" na linha do CNPJ. */
+export const fraseDoCstat = (cStat: number | null, quando: string | null, desatualizada: string) =>
+  `A SEFAZ respondeu cStat ${cStat ?? '—'}${quando ? ` em ${quando}` : ''}, que não é um retorno normal (137/138) — a última leitura não trouxe nada. ${desatualizada} pode estar desatualizada até isso ser resolvido.`
 
 export const fraseDoUltimoErro = (erro: string) => `Última sincronização falhou: ${erro}`
 
@@ -39,7 +39,8 @@ export function avisosDaLeitura(estado: { ultimoCstat: number | null; ultimoErro
       tipo: 'erro',
       texto: ultimoCstat === CSTAT_CONSUMO_INDEVIDO
         ? 'A SEFAZ recusou a última leitura deste CNPJ por consumo indevido (656). A lista dele pode estar desatualizada.'
-        : fraseDoCstat(ultimoCstat, dataEHoraBrt(estado.atualizadoEm), 'A lista deste CNPJ'),
+        // A falha de rede grava a hora dela e deixa o cStat da resposta anterior: com erro, `atualizadoEm` não data a resposta.
+        : fraseDoCstat(ultimoCstat, estado.ultimoErro ? null : dataEHoraBrt(estado.atualizadoEm), 'A lista deste CNPJ'),
     })
   }
   return avisos
