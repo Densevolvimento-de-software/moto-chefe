@@ -39,15 +39,18 @@ export function CnpjsDoGrupo({ cnpjs, digitados, variosCnpjs, onChange }: {
   )
 }
 
-/** O cartão que "Cadastrar CNPJ" abre no fim da lista: já aberto, com os 6 campos e o número para digitar. O Salvar do diálogo o grava junto com o resto. */
-export function CartaoDoCnpjNovo({ valores, cnpjInvalido, onChange, onDesistir }: {
-  valores: CnpjNovo; cnpjInvalido: boolean; onChange: (campo: CampoDoCnpj, valor: string) => void; onDesistir: () => void
+/**
+ * O cartão que "Cadastrar CNPJ" abre no fim da lista: já aberto, com os 6 campos e o número para digitar. O Salvar do diálogo o grava junto com o resto.
+ * `salvando`: o pedido já levou o CNPJ, então desistir não o desfaz; o botão espera a resposta, como o Cancelar do diálogo.
+ */
+export function CartaoDoCnpjNovo({ valores, cnpjInvalido, salvando, onChange, onDesistir }: {
+  valores: CnpjNovo; cnpjInvalido: boolean; salvando: boolean; onChange: (campo: CampoDoCnpj, valor: string) => void; onDesistir: () => void
 }) {
   return (
     <div id="cnpj-novo" role="group" aria-labelledby="cnpj-novo-titulo" className="rounded-lg border border-primary bg-card px-3 py-2.5 ring-1 ring-primary">
       <div className="flex items-start justify-between gap-2">
         <p id="cnpj-novo-titulo" className="font-semibold">Novo CNPJ</p>
-        <Button type="button" variant="ghost" size="sm" onClick={onDesistir}>Desistir</Button>
+        <Button type="button" variant="ghost" size="sm" onClick={onDesistir} disabled={salvando}>Desistir</Button>
       </div>
       <div className="mt-3 space-y-3">
         <p role="note" className="flex gap-2 rounded-md border bg-muted px-2.5 py-2 text-xs text-muted-foreground">

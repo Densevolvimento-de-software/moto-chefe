@@ -685,6 +685,28 @@ test('Desistir fecha o cartão novo, o botão Cadastrar CNPJ volta, o Salvar nã
   assert.deepEqual(valoresDe(idsDoCartaoNovo), ['', '', '', '', '', ''])
 })
 
+// Salvar não tem volta: o pedido já levou o CNPJ novo, e fechar o cartão no meio mostraria que a pessoa desistiu de um CNPJ que vai nascer.
+test('enquanto salva, Desistir fica desabilitado, como o Cancelar: o clique não fecha o cartão novo; fecha quando o servidor responde', async () => {
+  let responder: (r: ResultadoAction<{ aviso: string | null }>) => void = () => {}
+  api.editar.mock.mockImplementation(() => new Promise(r => { responder = r }))
+  const t = await montar({ modo: 'editar', inicial: COM_CHAVE_DE_CNPJS })
+  await abrirCartaoNovo(t)
+  await digitarNoCartaoNovo(t)
+  assert.equal(botao('Desistir')?.disabled, false)
+  await t.clique('Salvar')
+
+  assert.equal(botao('Cancelar')?.disabled, true)
+  assert.equal(botao('Desistir')?.disabled, true)
+  await t.clique('Desistir')
+  assert.equal(temCartaoNovo(), true)
+  assert.deepEqual(valoresDe(idsDoCartaoNovo), Object.values(DIGITADO_NO_NOVO))
+  assert.deepEqual(enviadoNoCnpjNovo(), DIGITADO_NO_NOVO)
+
+  await t.act(async () => { responder({ ok: true, dados: { aviso: null } }) })
+  assert.ok(fechou(t.onOpenChange))
+  assert.equal(temCartaoNovo(), false)
+})
+
 test('Cancelar e Esc descartam o cartão novo e o que foi digitado nele; ao reabrir, sem o cartão e com o botão, e o Salvar não manda o CNPJ', async () => {
   const t = await montar({ modo: 'editar', inicial: COM_CHAVE_DE_CNPJS })
   for (const sair of [() => t.clique('Cancelar'), () => t.act(async () => { apertarEscape() })]) {

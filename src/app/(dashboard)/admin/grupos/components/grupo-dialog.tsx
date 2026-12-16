@@ -437,6 +437,7 @@ export function GrupoDialog({ modo, inicial, contas = [], open, onOpenChange }: 
                 <CartaoDoCnpjNovo
                   valores={cartaoNovo}
                   cnpjInvalido={erroDoCnpj}
+                  salvando={loading}
                   onChange={(campo, valor) => { setErro(null); setCartaoNovo(prev => prev && { ...prev, [campo]: valor }) }}
                   onDesistir={() => { setErro(null); setCartaoNovo(null) }}
                 />
