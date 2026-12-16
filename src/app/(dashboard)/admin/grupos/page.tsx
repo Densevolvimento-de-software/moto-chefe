@@ -15,7 +15,7 @@ type Grupo = Awaited<ReturnType<typeof listarGruposAction>>[number]
 const cnpjDoGrupo = (cnpjs: Grupo['cnpjs']) => cnpjs.length === 0 ? <span className="text-muted-foreground">—</span> : cnpjs.length === 1 ? formatarCpfCnpj(cnpjs[0].cnpj) : `${cnpjs.length} CNPJs`
 const ContratoBadge = ({ cnpjs }: { cnpjs: Grupo['cnpjs'] }) => contratoDoGrupoConfigurado(cnpjs)
   ? <Badge className="bg-success/15 text-success hover:bg-success/15">Configurado</Badge>
-  : <Badge className="bg-warning/15 text-warning hover:bg-warning/15" title="Falta razão social, endereço da sede, cidade da sede ou comarca — o envio de contrato fica bloqueado neste grupo">Pendente</Badge>
+  : <Badge className="bg-warning/15 text-warning hover:bg-warning/15" title="Falta razão social, endereço da sede, cidade da sede ou comarca em algum CNPJ do grupo. O envio de contrato fica bloqueado nas lojas desse CNPJ.">Pendente</Badge>
 const StatusBadge = ({ ativo }: { ativo: boolean }) => <Badge variant={ativo ? 'default' : 'secondary'}>{ativo ? 'Ativo' : 'Inativo'}</Badge>
 const paraMover = (g: Grupo) => ({ id: g.id, nome: g.nome, contaId: g.contaId })
 

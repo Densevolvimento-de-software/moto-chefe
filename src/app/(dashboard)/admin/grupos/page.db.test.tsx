@@ -117,6 +117,19 @@ test('selo Contrato: só "Configurado" com todos os CNPJs completos na linha; um
   }
 })
 
+// O envio de contrato é decidido por CNPJ: com um completo e outro não, só as lojas do incompleto ficam bloqueadas (um CNPJ novo, sem loja, não bloqueia ninguém).
+test('a dica do selo "Pendente" diz o que falta em algum CNPJ do grupo e que o bloqueio vale para as lojas desse CNPJ, não para o grupo todo', async () => {
+  const c = await cenario()
+  await pagina.db().execute(sql`update cnpjs_grupo set comarca_foro = null where id = ${c.a1.cnpjBId}`)
+  const html = await comoAdminGeral(c)
+
+  const dicas = [...html.matchAll(/title="(Falta [^"]*)"/g)].map(m => m[1])
+  assert.ok(dicas.length > 0, 'o selo "Pendente" tem dica')
+  for (const dica of dicas) {
+    assert.equal(dica, 'Falta razão social, endereço da sede, cidade da sede ou comarca em algum CNPJ do grupo. O envio de contrato fica bloqueado nas lojas desse CNPJ.')
+  }
+})
+
 test('cada grupo tem um cartão no celular com Editar e Mover em texto e uma linha na tabela com os dois só em ícone', async () => {
   const c = await cenario()
   const html = await comoAdminGeral(c)
