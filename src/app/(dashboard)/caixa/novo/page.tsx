@@ -5,6 +5,7 @@ import { db } from '@/lib/db'
 import { categoriasCaixaDoGrupo } from '@/lib/categorias-do-grupo'
 import { serveAoLancamento } from '@/lib/categoria-caixa-tipo'
 import { redirect } from 'next/navigation'
+import { lojaInicialDoFormulario } from '@/lib/loja-inicial'
 import { NovoLancamentoForm } from './components/novo-lancamento-form'
 
 export default async function NovoLancamentoPage() {
@@ -18,6 +19,7 @@ export default async function NovoLancamentoPage() {
     categoriasCaixaDoGrupo(db, grupo.id),
   ])
   const cats = doGrupo.filter(c => c.ativo)
+  const isAdmin = ['admin_geral', 'admin_socio'].includes(usuario.papel)
 
   const categoriasEntrada = cats.filter(c => serveAoLancamento(c.tipo, 'entrada')).map(c => c.nome)
   const categoriasSaida   = cats.filter(c => serveAoLancamento(c.tipo, 'saida')).map(c => c.nome)
@@ -30,8 +32,8 @@ export default async function NovoLancamentoPage() {
       </div>
       <NovoLancamentoForm
         lojas={lojasOpts}
-        lojaUsuarioId={usuario.lojaId ?? null}
-        isAdmin={['admin_geral', 'admin_socio'].includes(usuario.papel)}
+        lojaUsuarioId={lojaInicialDoFormulario(usuario.lojaId ?? null, lojasOpts, isAdmin)}
+        isAdmin={isAdmin}
         categoriasEntrada={categoriasEntrada}
         categoriasSaida={categoriasSaida}
       />
