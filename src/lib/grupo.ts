@@ -2,7 +2,7 @@ import { cache } from 'react'
 import { cookies } from 'next/headers'
 import { db } from '@/lib/db'
 import { cnpjsGrupo, grupos, lojas } from '@/lib/db/schema'
-import { eq, and } from 'drizzle-orm'
+import { eq, and, ne } from 'drizzle-orm'
 import { transferenciaEntreGruposLigada } from '@/lib/transferencia-grupos'
 import {
   aprovaEmGrupoExtra,
@@ -13,6 +13,7 @@ import {
 import { grupoNoEscopo } from '@/lib/conta'
 import { cnpjTem14Digitos, escolherCnpjDoGrupo, somenteDigitos, unicoOuNada } from '@/lib/grupo-cnpj'
 import { ehUuid } from '@/lib/uuid'
+import { TIPO_CD } from '@/lib/loja-cd'
 import { escolherGrupoPadrao, gruposVisiveis, podeVerGrupo, UsuarioSemGrupo, type UsuarioAcessoGrupo } from '@/lib/acesso-grupo'
 
 // Usuário com o campo de acesso OBRIGATÓRIO (mesmo que null) — diferente de
@@ -191,16 +192,19 @@ export async function listarGruposVisiveis(
   return todos.filter(g => idsVisiveis.has(g.id))
 }
 
+// Filtro e seletor de loja ficam sem o CD, que não recebe lançamento (ADR-0030); a tela em que ele aparece (estoque,
+// transferência, entrada, montagem...) pede `comCd`. Total e permissão não saem daqui: use listarLojaIdsDoGrupoAtivo, que traz o CD.
 export async function listarLojasDoGrupoAtivo(
   usuario: { papel: string; lojaId: string | null } & UsuarioComAcessoObrigatorio,
-  opts?: { somenteAtivas?: boolean },
-): Promise<{ id: string; nome: string; endereco: string; grupoId: string; ativa: boolean }[]> {
+  opts?: { somenteAtivas?: boolean; comCd?: boolean },
+): Promise<{ id: string; nome: string; endereco: string; grupoId: string; ativa: boolean; tipo: string }[]> {
   const grupo = await getGrupoAtivo(usuario)
   const somenteAtivas = opts?.somenteAtivas ?? true
+  const comCd = opts?.comCd ?? false
   return db
-    .select({ id: lojas.id, nome: lojas.nome, endereco: lojas.endereco, grupoId: lojas.grupoId, ativa: lojas.ativa })
+    .select({ id: lojas.id, nome: lojas.nome, endereco: lojas.endereco, grupoId: lojas.grupoId, ativa: lojas.ativa, tipo: lojas.tipo })
     .from(lojas)
-    .where(somenteAtivas ? and(eq(lojas.grupoId, grupo.id), eq(lojas.ativa, true)) : eq(lojas.grupoId, grupo.id))
+    .where(and(eq(lojas.grupoId, grupo.id), somenteAtivas ? eq(lojas.ativa, true) : undefined, comCd ? undefined : ne(lojas.tipo, TIPO_CD)))
     .orderBy(lojas.nome)
 }
 
