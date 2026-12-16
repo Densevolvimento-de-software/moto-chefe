@@ -138,6 +138,8 @@ function CartaoDeNumeracao({ grupoId, c, ambiente, dados, aoMudarAtual, aoReler 
     if (emVoo.current) return
     emVoo.current = true
     setGravando(true)
+    // A recusa anterior sai já no envio: se a mesma frase voltar, o alerta nasce de novo; sem mudança na tela, o leitor de tela não teria o que anunciar.
+    setMensagem(null)
     let r: Awaited<ReturnType<typeof gravarNumeracaoAction>>
     try {
       r = await gravarNumeracaoAction(pedido)

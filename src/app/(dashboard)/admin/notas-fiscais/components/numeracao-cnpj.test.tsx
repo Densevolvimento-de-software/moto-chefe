@@ -226,6 +226,23 @@ test('T9: recusa que traz a numeração nova da NG faz o cartão mostrá-la mesm
   assert.deepEqual(pedidos().map(p => p.esperado), [{ serie: '2', proximoNumero: 15 }, { serie: '2', proximoNumero: 30 }, null])
 })
 
+test('T9: mandar de novo depois de uma recusa tira a frase antiga da tela durante o envio, e a mesma recusa volta num alerta novo', async () => {
+  gravar.mock.mockImplementationOnce(async () => ({ ok: false, erro: 'Frase do servidor' }), 0)
+  let responder!: (r: ResultadoNumeracao) => void
+  gravar.mock.mockImplementationOnce(() => new Promise<ResultadoNumeracao>(resolver => { responder = resolver }), 1)
+  const t: Tela = await abrir()
+  await preencher('Homologação', 'Próximo número', '20')
+  await t.clique('Salvar numeração de homologação')
+  const alerta = () => cartao('Homologação').querySelector('[role="alert"]')
+  const primeiro = alerta()
+  assert.equal(primeiro?.textContent, 'Frase do servidor')
+  await t.clique('Salvar numeração de homologação')
+  assert.equal(alerta()?.textContent, undefined, 'durante o envio não há recusa na tela')
+  await t.act(async () => { responder({ ok: false, erro: 'Frase do servidor' }); await esperar(50) })
+  assert.equal(alerta()?.textContent, 'Frase do servidor')
+  assert.ok(!ehOMesmo(alerta(), primeiro), 'o alerta é outro nó')
+})
+
 test('T10: a action que lança mostra a frase de "não deu para confirmar", nunca a mensagem do erro, e solta o botão', async () => {
   gravar.mock.mockImplementationOnce(async () => { throw new Error('ERRO-BRUTO-DA-ACTION') })
   const t = await abrir()
