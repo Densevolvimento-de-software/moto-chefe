@@ -1,6 +1,7 @@
 import { and, eq, isNull, sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { adesoesMova, lojas } from '@/lib/db/schema'
+import { motivoBloqueioVinculo } from '@/lib/adesao-grupo'
 import { indiceDeUnicidade } from '@/lib/erro-pg'
 import { ehUuid } from '@/lib/uuid'
 import { criarAdesaoDaLoja } from './adesao'
@@ -20,11 +21,15 @@ export async function ligarFichaALoja(
 ): Promise<ResultadoLigacao> {
   const recusar = (erro: string): ResultadoLigacao => ({ ok: false, erro })
   const lerFicha = async () => (ehUuid(p.adesaoId)
-    ? await exec.select({ grupoId: adesoesMova.grupoId, lojaId: adesoesMova.lojaId }).from(adesoesMova).where(eq(adesoesMova.id, p.adesaoId))
+    ? await exec.select({ grupoId: adesoesMova.grupoId, lojaId: adesoesMova.lojaId, status: adesoesMova.status }).from(adesoesMova).where(eq(adesoesMova.id, p.adesaoId))
     : [])[0]
   const ficha = await lerFicha()
   if (!ficha) return recusar('Adesão não encontrada')
   if (!ficha.grupoId) return recusar('Vincule a adesão a um grupo antes')
+  // A mesma regra do vínculo do grupo: ficha recusada não define a mensalidade. O contrato assinado não se exige aqui, para não travar a
+  // ficha de antes dessa regra.
+  const bloqueio = motivoBloqueioVinculo({ grupoId: ficha.grupoId, statusAdesao: ficha.status, contratoAssinado: true })
+  if (bloqueio) return recusar(bloqueio)
 
   // Do grupo da ficha, na consulta: a loja de outro grupo ou de outra Conta e o id que não existe dão uma frase só, e quem pergunta
   // não descobre onde a loja está.

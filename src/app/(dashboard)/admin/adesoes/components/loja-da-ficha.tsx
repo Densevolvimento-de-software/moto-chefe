@@ -4,6 +4,7 @@ import { Store } from 'lucide-react'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { motivoBloqueioVinculo } from '@/lib/adesao-grupo'
 import { diaBrt } from '@/lib/data-venda'
 import { adesaoACobrar } from '@/lib/mensalidade/regras'
 import { formatarNumeroBR } from '@/lib/numero-br'
@@ -19,6 +20,8 @@ export function LojaDaFicha({ adesao: a, grupos }: { adesao: AdesaoLinha; grupos
   const ligada = a.lojas.find(l => l.id === a.lojaId)
   const cobraAdesao = adesaoACobrar({ versaoAssinada: a.contrato?.versaoCobranca ?? null, taxaFicha: a.taxaImplantacao, isento: false })
   const unica = a.lojas.filter(l => l.paga).length === 1
+  // A mesma regra e a mesma frase do servidor: ficha recusada não escolhe loja.
+  const bloqueio = a.grupoId ? motivoBloqueioVinculo({ grupoId: a.grupoId, statusAdesao: a.status, contratoAssinado: true }) : null
 
   function ligar() {
     iniciar(async () => {
@@ -46,7 +49,7 @@ export function LojaDaFicha({ adesao: a, grupos }: { adesao: AdesaoLinha; grupos
               : `A cobrança desta loja segue os valores desta ficha: ${cobraAdesao ? `adesão de ${reais(cobraAdesao)} e ` : ''}mensalidade de ${reais(a.valorMensal)}${cobraAdesao ? ', a 1ª 30 dias depois do pagamento da adesão' : ''}.`}
           </p>
         </>
-      ) : (
+      ) : bloqueio ? <p className={DICA}>{bloqueio}</p> : (
         <>
           <div className="flex flex-wrap items-start gap-2">
             {/* select nativo: o value é o id da loja, e o Select do design system mostraria o UUID. */}

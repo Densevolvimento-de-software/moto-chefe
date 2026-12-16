@@ -46,6 +46,7 @@ let db: Db['db']
 let enviarContratoAction: typeof import('./actions')['enviarContratoAction']
 let salvarDadosContratoAction: typeof import('./actions')['salvarDadosContratoAction']
 let vincularGrupoAction: typeof import('./actions')['vincularGrupoAction']
+let recusarAdesaoAction: typeof import('./actions')['recusarAdesaoAction']
 let ligarFichaALojaAction: typeof import('./actions')['ligarFichaALojaAction']
 let listarAdesoesAction: typeof import('./actions')['listarAdesoesAction']
 let registrarPrimeiroAcesso: typeof import('@/lib/primeiro-acesso')['registrarPrimeiroAcesso']
@@ -96,7 +97,7 @@ async function adesaoPendente(nome: string, taxa = '399.00', o: Parameters<typeo
 
 before(async () => {
   ;({ db } = await import('@/lib/db'))
-  ;({ enviarContratoAction, salvarDadosContratoAction, vincularGrupoAction, ligarFichaALojaAction, listarAdesoesAction } = await import('./actions'))
+  ;({ enviarContratoAction, salvarDadosContratoAction, vincularGrupoAction, recusarAdesaoAction, ligarFichaALojaAction, listarAdesoesAction } = await import('./actions'))
   ;({ registrarPrimeiroAcesso } = await import('@/lib/primeiro-acesso'))
   ;({ situacaoMensalidade } = await import('@/lib/mensalidade/bloqueio'))
   const base = await semearContaBase(db, { prefixo: P, nome: 'Admin', cnpj: '00000000869999' })
@@ -395,6 +396,25 @@ test('o pedido repetido da mesma ligação segue dando ok quando a loja ligada j
   const g = await fichaDoGrupoDeDuasLojas('Repete')
   assert.deepEqual(await ligarFichaALojaAction(g.adesaoId, g.segunda), { ok: true })
   await cobrancaDoGrupo(g.grupoId, g.segunda, { tipo: 'adesao', status: 'aberta' })
+  assert.deepEqual(await ligarFichaALojaAction(g.adesaoId, g.segunda), { ok: true })
+  assert.equal((await fichaDa(g.adesaoId)).loja_id, g.segunda)
+})
+
+test('ficha recusada, com o grupo ainda ligado, não liga a loja: a frase é a da regra do vínculo, e nada é gravado nem cobrado', async () => {
+  const g = await fichaDoGrupoDeDuasLojas('Recusada', { primeiroAcesso: true })
+  assert.deepEqual(await recusarAdesaoAction(g.adesaoId, 'Desistiu do contrato'), { ok: true })
+  const antes = await fichaDa(g.adesaoId)
+  assert.equal(antes.status, 'recusada')
+  revalidadas.length = 0
+  assert.deepEqual(await ligarFichaALojaAction(g.adesaoId, g.segunda), { ok: false, erro: 'Adesão recusada não define a mensalidade de um grupo' })
+  assert.deepEqual(await fichaDa(g.adesaoId), antes)
+  assert.deepEqual(await adesoesDoGrupo(g.grupoId), [], 'sem ficha ligada, nenhuma adesão nasce')
+  assert.deepEqual(revalidadas, [], 'recusa não recarrega a tela')
+})
+
+test('ficha sem contrato assinado, de grupo ligado antes da regra, liga a loja: o contrato assinado não se exige aqui', async () => {
+  const g = await fichaDoGrupoDeDuasLojas('SemContrato', { versao: undefined })
+  assert.deepEqual(await contratosDa(g.adesaoId), [])
   assert.deepEqual(await ligarFichaALojaAction(g.adesaoId, g.segunda), { ok: true })
   assert.equal((await fichaDa(g.adesaoId)).loja_id, g.segunda)
 })

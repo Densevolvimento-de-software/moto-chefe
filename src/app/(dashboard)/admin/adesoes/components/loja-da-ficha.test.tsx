@@ -62,6 +62,14 @@ test('ficha sem grupo: a loja só se liga depois que o grupo for ligado', async 
   assert.ok(!textoDaTela().includes('Lojas do grupo'))
 })
 
+test('ficha recusada, ainda sem loja: não oferece o campo nem o botão e diz a regra do vínculo, a mesma frase do servidor', async () => {
+  await montar(ficha({ status: 'recusada' }))
+  assert.match(textoDaTela(), /Loja cobrada por esta ficha/)
+  assert.ok(textoDaTela().includes('Adesão recusada não define a mensalidade de um grupo'))
+  assert.equal(seletor(), null)
+  assert.equal(botao('Ligar à loja'), undefined)
+})
+
 test('grupo ligado e loja não: o campo oferece só as lojas que pagam e ainda não têm ficha, o botão espera a escolha e as dicas dizem o resto', async () => {
   await montar(ficha())
   assert.deepEqual(opcoes(), ['Escolha a loja', 'Loja Bairro'])
