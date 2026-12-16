@@ -18,6 +18,6 @@ test('sem registro ou sem loja gravada ("Geral"): a lista volta como está', () 
   assert.deepEqual(lojasComAGravada(LOJAS, { lojaId: null, lojaNome: null }), LOJAS)
 })
 
-test('loja gravada sem nome no registro: entra com um nome genérico, nunca o id', () => {
-  assert.deepEqual(lojasComAGravada(LOJAS, { lojaId: 'cd', lojaNome: null }).at(-1), { id: 'cd', nome: 'Loja do lançamento' })
+test('loja gravada sem nome no registro (não é do grupo ativo): a lista volta como está', () => {
+  assert.deepEqual(lojasComAGravada(LOJAS, { lojaId: 'de-fora', lojaNome: null }), LOJAS)
 })
