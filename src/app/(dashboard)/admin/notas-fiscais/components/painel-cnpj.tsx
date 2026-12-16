@@ -1,5 +1,5 @@
 'use client'
-import { useCallback, useEffect, useState, useTransition } from 'react'
+import { useCallback, useEffect, useRef, useState, useTransition } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -49,7 +49,7 @@ export function PainelCnpj({ grupoId, c, logoUrl, podeEditarCredencial }: { grup
   const [regra, setRegra] = useState<Regra>(c.valoresDaRegra ?? REGRA_VAZIA)
   const [pendCred, startCred] = useTransition()
   const [pendRegra, startRegra] = useTransition()
-  const { situacao, corrigirAtual } = useSituacaoNaNg(grupoId, c.cnpjGrupoId, leitura, !!c.ng)
+  const { situacao, corrigirAtual, reler } = useSituacaoNaNg(grupoId, c.cnpjGrupoId, leitura, !!c.ng)
 
   const setR = (campo: keyof Regra) => (v: string) => setRegra(r => ({ ...r, [campo]: v }))
 
@@ -159,7 +159,7 @@ export function PainelCnpj({ grupoId, c, logoUrl, podeEditarCredencial }: { grup
             <Button onClick={salvarCredencial} disabled={pendCred} size="sm">
               {pendCred ? 'Salvando...' : 'Salvar credencial'}
             </Button>
-            <NumeracaoCnpj key={leitura} grupoId={grupoId} c={c} situacao={situacao} aoMudarAtual={corrigirAtual} />
+            <NumeracaoCnpj key={leitura} grupoId={grupoId} c={c} situacao={situacao} aoMudarAtual={corrigirAtual} aoGravar={reler} />
             </>)}
           </div>
 
@@ -273,8 +273,12 @@ function useSituacaoNaNg(grupoId: string, cnpjGrupoId: string, leitura: number, 
     return () => { vale = false }
   }, [grupoId, cnpjGrupoId, leitura, lerAgora, chave])
 
+  // A releitura mais nova é a que vale: o que uma gravação devolve depois dela, ou outra releitura, a torna velha.
+  const sequencia = useRef(0)
+
   /** O que a NG tem agora num ambiente, vindo da resposta de uma gravação: o cartão passa a mostrar isso sem esperar outra leitura. */
   const corrigirAtual = useCallback((ambiente: ConfigNotaGateway['ambiente'], atual: Numeracao | null) => {
+    sequencia.current++
     setGuardada(g => {
       if (g?.chave !== chave || !g.situacao.ok || !g.situacao.numeracao) return g
       const antes = g.situacao.numeracao[ambiente]
@@ -284,7 +288,17 @@ function useSituacaoNaNg(grupoId: string, cnpjGrupoId: string, leitura: number, 
     })
   }, [chave])
 
-  return { situacao: guardada?.chave === chave ? guardada.situacao : null, corrigirAtual }
+  /** Lê de novo depois de uma gravação, sem desmontar nada: a última do MOVA da série nova e o outro ambiente vêm daqui. Se falhar, fica o que a gravação devolveu. */
+  const reler = useCallback(() => {
+    const minha = ++sequencia.current
+    situacaoNaNgAction(grupoId, cnpjGrupoId)
+      .then(r => {
+        if (r.ok && r.numeracao && minha === sequencia.current) setGuardada(g => (g?.chave === chave ? { chave, situacao: r } : g))
+      })
+      .catch(() => {})
+  }, [grupoId, cnpjGrupoId, chave])
+
+  return { situacao: guardada?.chave === chave ? guardada.situacao : null, corrigirAtual, reler }
 }
 
 function SituacaoDaEmpresa({ situacao }: { situacao: SituacaoNaNg | null }) {

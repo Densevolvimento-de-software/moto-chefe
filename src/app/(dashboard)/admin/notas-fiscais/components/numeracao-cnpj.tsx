@@ -1,13 +1,15 @@
 'use client'
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { toast } from 'sonner'
 import { AREA_DE_TOQUE_NO_CELULAR } from '@/components/area-de-toque'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { dataPuraBr } from '@/lib/data-venda'
+import { formatarCpfCnpj } from '@/lib/documento'
 import type { ConfigNotaGateway } from '@/lib/notagateway/client'
-import type { PedidoDeGravacao } from '@/lib/notagateway/gravar-numeracao'
+import type { PedidoDeGravacao, ResultadoNumeracao } from '@/lib/notagateway/gravar-numeracao'
 import { confirmouTudo, FRASE_NAO_CONFIRMOU, FRASE_SERIE, validarNumeracaoPedida, type Numeracao, type NumeracaoNoPainel, type UltimaDoBling } from '@/lib/notagateway/numeracao'
 import type { LinhaCnpj } from '@/lib/notagateway/notas-fiscais-tela'
 import type { SituacaoNaNg } from '@/lib/notagateway/situacao-na-ng'
@@ -24,12 +26,14 @@ const linhaDoBling = (u: UltimaDoBling) =>
  * Numeração da NF-e do CNPJ aberto no painel, só para o admin_geral: o que a Nota Gateway tem em cada ambiente, ao lado do que o MOVA já usou.
  * Os números são os da leitura do servidor; sem ela, não há campo nenhum, porque sem o que a NG tem não há o que conferir na gravação.
  */
-export function NumeracaoCnpj({ grupoId, c, situacao, aoMudarAtual }: {
+export function NumeracaoCnpj({ grupoId, c, situacao, aoMudarAtual, aoGravar }: {
   grupoId: string
   c: LinhaCnpj
   situacao: SituacaoNaNg | null
   /** O que a NG tem agora num ambiente, segundo a resposta de uma gravação. */
   aoMudarAtual: (ambiente: Ambiente, atual: Numeracao | null) => void
+  /** Uma gravação deu certo: o painel relê a NG. */
+  aoGravar: () => void
 }) {
   const numeracao = situacao?.ok ? situacao.numeracao : null
   return (
@@ -39,9 +43,17 @@ export function NumeracaoCnpj({ grupoId, c, situacao, aoMudarAtual }: {
       {!c.ng ? <p className="text-sm">Cadastre a empresa na Nota Gateway acima para ler e gravar a numeração.</p>
         : !situacao ? <p className="text-sm">Lendo a numeração na Nota Gateway...</p>
         : !numeracao ? <p className="text-sm text-warning">Sem a leitura da Nota Gateway, não dá para mostrar nem gravar a numeração. Feche e abra o painel para tentar de novo.</p>
-        : AMBIENTES.map(a => <CartaoDeNumeracao key={a} grupoId={grupoId} cnpjGrupoId={c.cnpjGrupoId} ambiente={a} dados={numeracao[a]} aoMudarAtual={aoMudarAtual} />)}
+        : AMBIENTES.map(a => <CartaoDeNumeracao key={a} grupoId={grupoId} c={c} ambiente={a} dados={numeracao[a]} aoMudarAtual={aoMudarAtual} aoGravar={aoGravar} />)}
     </div>
   )
+}
+
+/** Com o painel já fechado, o resultado da gravação sai no canto da tela, com o CNPJ e o ambiente enviados. */
+function avisarNoCanto(r: ResultadoNumeracao, ambiente: Ambiente, cnpj: string) {
+  const de = `${NOME_DO_AMBIENTE[ambiente].toLowerCase()} do CNPJ ${formatarCpfCnpj(cnpj)}`
+  if (r.ok) toast.success(`Numeração de ${de} gravada: série ${r.numeracao.serie}, próximo número ${r.numeracao.proximoNumero}.`)
+  else if ('erro' in r) toast.error(`Numeração de ${de}: ${r.erro}`)
+  else toast.warning(`A numeração de ${de} não foi gravada: faltou confirmar. Abra o painel e grave de novo.`)
 }
 
 /** Mensagem do cartão: o sucesso fala na região de status, a recusa no alerta. `campo` é o que o limite apontou. */
@@ -50,9 +62,10 @@ type AlvoDoFoco = 'salvar' | 'serie' | 'proximo' | 'caixa'
 /** O pedido que o servidor quer ver confirmado e as frases dele, como vieram; `mudou` é a segunda leitura das frases que não bate com a primeira. */
 type Confirmacao = { pedido: PedidoDeGravacao; frases: string[]; mudou: boolean }
 
-function CartaoDeNumeracao({ grupoId, cnpjGrupoId, ambiente, dados, aoMudarAtual }: {
-  grupoId: string; cnpjGrupoId: string; ambiente: Ambiente; dados: NumeracaoNoPainel
+function CartaoDeNumeracao({ grupoId, c, ambiente, dados, aoMudarAtual, aoGravar }: {
+  grupoId: string; c: LinhaCnpj; ambiente: Ambiente; dados: NumeracaoNoPainel
   aoMudarAtual: (ambiente: Ambiente, atual: Numeracao | null) => void
+  aoGravar: () => void
 }) {
   const id = useId()
   const nome = NOME_DO_AMBIENTE[ambiente]
@@ -64,6 +77,12 @@ function CartaoDeNumeracao({ grupoId, cnpjGrupoId, ambiente, dados, aoMudarAtual
   const [gravando, setGravando] = useState(false)
   const [confirmacao, setConfirmacao] = useState<Confirmacao | null>(null)
   const emVoo = useRef(false)
+  // O painel pode fechar, ou a empresa mudar, com a gravação em curso: ela segue no servidor, e quem responde ao usuário passa a ser o aviso do canto.
+  const montado = useRef(true)
+  useEffect(() => {
+    montado.current = true
+    return () => { montado.current = false }
+  }, [])
   const [foco, pedirFoco] = useState<{ alvo: AlvoDoFoco } | null>(null)
   const salvarRef = useRef<HTMLButtonElement>(null)
   const serieRef = useRef<HTMLInputElement>(null)
@@ -97,7 +116,7 @@ function CartaoDeNumeracao({ grupoId, cnpjGrupoId, ambiente, dados, aoMudarAtual
       pedirFoco({ alvo: campo })
       return
     }
-    void enviar({ grupoId, cnpjGrupoId, ambiente, ...pedida.numeracao, esperado: atual })
+    void enviar({ grupoId, cnpjGrupoId: c.cnpjGrupoId, ambiente, ...pedida.numeracao, esperado: atual })
   }
 
   async function enviar(pedido: PedidoDeGravacao) {
@@ -112,11 +131,13 @@ function CartaoDeNumeracao({ grupoId, cnpjGrupoId, ambiente, dados, aoMudarAtual
       r = { ok: false, erro: FRASE_NAO_CONFIRMOU }
     }
     emVoo.current = false
+    if (!montado.current) { avisarNoCanto(r, ambiente, c.cnpj); return }
     setGravando(false)
     // Qualquer resposta que não seja pedir confirmação encerra a que estava aberta.
     setConfirmacao(antes => 'confirmar' in r ? { pedido, frases: r.confirmar, mudou: !!antes && !confirmouTudo(antes.frases, r.confirmar) } : null)
     if (r.ok) {
       aoMudarAtual(ambiente, r.numeracao)
+      aoGravar()
       setSerie(r.numeracao.serie)
       setProximo('')
       setMensagem({ tipo: 'sucesso', texto: `Gravada na Nota Gateway: série ${r.numeracao.serie}, próximo número ${r.numeracao.proximoNumero}.` })

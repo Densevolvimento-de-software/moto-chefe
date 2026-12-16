@@ -3,7 +3,7 @@
 import test, { after, afterEach, mock } from 'node:test'
 import assert from 'node:assert/strict'
 import { montarDom } from '@/test/montar-dom'
-import { botao, clicar, esperar, montarDialogo, textoDaTela } from '@/test/dialogo-em-tela'
+import { DEPOIS_DA_ANIMACAO_MS, botao, clicar, esperar, montarDialogo, textoDaTela } from '@/test/dialogo-em-tela'
 import { digitar } from '@/test/eventos-dom'
 import type { GrupoDaTela, LinhaCnpj } from '@/lib/notagateway/notas-fiscais-tela'
 import type { SituacaoNaNg } from '@/lib/notagateway/situacao-na-ng'
@@ -50,16 +50,17 @@ const COM_EMPRESA: LinhaCnpj = {
 }
 const SEM_EMPRESA: LinhaCnpj = { ...COM_EMPRESA, ng: null, ambienteGravado: null }
 
-const grupos = (c: LinhaCnpj): GrupoDaTela[] => [{ grupoId: 'g1', grupoNome: 'Grupo Um', contaNome: 'Rede', cnpjs: [c] }]
-const props = (c: LinhaCnpj, podeEditarCredencial = true) => ({ grupos: grupos(c), links: {}, mostrarRede: false, podeEditarCredencial })
+const grupos = (...cnpjs: LinhaCnpj[]): GrupoDaTela[] => [{ grupoId: 'g1', grupoNome: 'Grupo Um', contaNome: 'Rede', cnpjs }]
+const props = (cnpjs: LinhaCnpj[], podeEditarCredencial = true) => ({ grupos: grupos(...cnpjs), links: {}, mostrarRede: false, podeEditarCredencial })
 
 /** Monta a lista e abre o painel do CNPJ, como no uso; a leitura da Nota Gateway já voltou quando a função devolve. */
-async function abrir(c: LinhaCnpj = COM_EMPRESA, podeEditarCredencial = true) {
+async function abrir(c: LinhaCnpj = COM_EMPRESA, podeEditarCredencial = true, outros: LinhaCnpj[] = []) {
   const { ListaCnpjs } = await import('./lista-cnpjs')
-  const t = await montarDialogo(ListaCnpjs, props(c, podeEditarCredencial))
+  const t = await montarDialogo(ListaCnpjs, props([c, ...outros], podeEditarCredencial))
   montados.push(t.desmontar)
-  await t.act(async () => { clicar(document.querySelector('button[aria-label="Configurar 11.111.111/0001-11"]')); await esperar(50) })
-  return t
+  const abrirOutro = (cnpjFormatado: string) => t.act(async () => { clicar(document.querySelector(`button[aria-label="Configurar ${cnpjFormatado}"]`)); await esperar(50) })
+  await abrirOutro('11.111.111/0001-11')
+  return Object.assign(t, { abrirOutro })
 }
 
 /** O cartão do ambiente: o grupo (`<form role="group">`) cujo nome acessível é o do ambiente. A caixa de confirmação também é um grupo, por isso o `form`. */
@@ -233,6 +234,7 @@ test('T10: a action que lança mostra a frase de "não deu para confirmar", nunc
 test('T11: dois cliques seguidos mandam um pedido só; enquanto envia, o cartão diz "Gravando..." e campos e botões ficam travados', async () => {
   let responder!: (r: ResultadoNumeracao) => void
   gravar.mock.mockImplementationOnce(() => new Promise<ResultadoNumeracao>(resolver => { responder = resolver }))
+  situacao.mock.mockImplementationOnce(async () => lida(painelDe({ Homologacao: { atual: { serie: '2', proximoNumero: 20 }, ultimaDoMova: 19 } })), 1)
   const t: Tela = await abrir()
   await preencher('Homologação', 'Próximo número', '20')
   await t.act(async () => { clicar(botao('Salvar numeração de homologação')); clicar(botao('Salvar numeração de homologação')); await esperar(50) })
@@ -307,4 +309,106 @@ test('T8: se o segundo envio pede outras frases, a caixa troca as frases, avisa 
   assert.ok(ehOMesmo(document.activeElement, caixa), 'o foco voltou à caixa')
   await t.clique('Gravar na Nota Gateway')
   assert.deepEqual(pedidos().map(p => p.confirmado), [undefined, ['Frase A do servidor'], ['Frase B do servidor']])
+})
+
+/** O campo de um rótulo que não está ligado ao campo por `htmlFor` (os da regra e da credencial): o rótulo e o campo ficam no mesmo bloco. */
+const campoSolto = (rotulo: string) =>
+  [...document.querySelectorAll('label')].find(l => l.textContent === rotulo)?.parentElement?.querySelector('input') as HTMLInputElement
+const OUTRO_CNPJ: LinhaCnpj = { ...COM_EMPRESA, cnpjGrupoId: 'cnpj-b', cnpj: '11111111000292', ng: { ambiente: 'Homologacao' }, ambienteGravado: 'Homologacao' }
+const fecharPainel = (t: Tela) => t.clique('Fechar', DEPOIS_DA_ANIMACAO_MS)
+
+test('T12: gravar atualiza o cartão e relê a Nota Gateway uma vez, em silêncio: o digitado no outro cartão, na regra e na credencial fica, e a releitura que falha não apaga os cartões', async () => {
+  gravar.mock.mockImplementation(async p => ({ ok: true, numeracao: { serie: p.serie, proximoNumero: p.proximoNumero } }))
+  situacao.mock.mockImplementationOnce(async () => lida(painelDe({ Homologacao: { atual: { serie: '2', proximoNumero: 20 }, ultimaDoMova: 19 } })), 1)
+  situacao.mock.mockImplementationOnce(async () => ({ ok: false as const, erro: 'A Nota Gateway não respondeu' }), 2)
+  situacao.mock.mockImplementationOnce(async () => { throw new Error('ERRO-BRUTO-DA-LEITURA') }, 3)
+  const t = await abrir()
+  await preencher('Produção', 'Próximo número', '1400')
+  await t.clique('Trocar')
+  await digitar(campoSolto('Id da empresa na Nota Gateway'), 'EMPRESA-EM-DIGITACAO')
+  await digitar(campoSolto('Natureza da operação'), 'RASCUNHO DA REGRA')
+  await preencher('Homologação', 'Próximo número', '20')
+  await t.clique('Salvar numeração de homologação')
+  assert.equal(situacao.mock.callCount(), 2, 'a leitura do painel e uma releitura')
+  const homologacao = textoDo(cartao('Homologação'))
+  assert.ok(homologacao.includes('Na Nota Gateway: série 2, próximo número 20') && homologacao.includes('Último número usado pelo MOVA na série 2: 19'))
+  assert.equal(campoDo(cartao('Homologação'), 'Próximo número').value, '')
+  assert.equal(campoDo(cartao('Produção'), 'Próximo número').value, '1400')
+  assert.equal(campoSolto('Id da empresa na Nota Gateway').value, 'EMPRESA-EM-DIGITACAO')
+  assert.equal(campoSolto('Natureza da operação').value, 'RASCUNHO DA REGRA')
+
+  // Gravar em outra série: a última do MOVA lida era da série antiga e não vale até a releitura, que aqui falha de duas formas.
+  for (const proximo of ['7', '8']) {
+    await preencher('Homologação', 'Série', '5')
+    await preencher('Homologação', 'Próximo número', proximo)
+    await t.clique('Salvar numeração de homologação')
+    const depois = textoDo(cartao('Homologação'))
+    assert.ok(depois.includes(`Na Nota Gateway: série 5, próximo número ${proximo}`) && depois.includes('Último número usado pelo MOVA na série 5: sem informação'))
+    assert.ok(textoDo(cartao('Produção')).includes('Na Nota Gateway: série 1, próximo número 1300'), 'a falha da releitura não apaga o outro cartão')
+  }
+  assert.equal(situacao.mock.callCount(), 4)
+})
+
+test('T12: a releitura de uma gravação anterior que chega depois da releitura da mais nova não a desfaz', async () => {
+  gravar.mock.mockImplementation(async p => ({ ok: true, numeracao: { serie: p.serie, proximoNumero: p.proximoNumero } }))
+  let primeira!: (s: SituacaoNaNg) => void
+  situacao.mock.mockImplementationOnce(() => new Promise<SituacaoNaNg>(resolver => { primeira = resolver }), 1)
+  situacao.mock.mockImplementationOnce(async () => lida(painelDe({ Homologacao: { atual: { serie: '2', proximoNumero: 21 }, ultimaDoMova: 20 } })), 2)
+  const t = await abrir()
+  for (const proximo of ['20', '21']) {
+    await preencher('Homologação', 'Próximo número', proximo)
+    await t.clique('Salvar numeração de homologação')
+  }
+  await t.act(async () => { primeira(lida(painelDe({ Homologacao: { atual: { serie: '2', proximoNumero: 20 }, ultimaDoMova: 19 } }))); await esperar(50) })
+  const homologacao = textoDo(cartao('Homologação'))
+  assert.ok(homologacao.includes('Na Nota Gateway: série 2, próximo número 21') && homologacao.includes('Último número usado pelo MOVA na série 2: 20'))
+})
+
+test('T13: fechar o painel e abrir outro CNPJ com o envio pendente: a resposta (gravada, recusada ou pedindo confirmação) sai no aviso do canto com o CNPJ enviado e o ambiente, e nada aparece nem é relido no painel novo', async () => {
+  const respostas: [ResultadoNumeracao, 'success' | 'error' | 'warning', string][] = [
+    [{ ok: true, numeracao: { serie: '2', proximoNumero: 20 } }, 'success', 'Numeração de homologação do CNPJ 11.111.111/0001-11 gravada: série 2, próximo número 20.'],
+    [{ ok: false, erro: 'Frase do servidor' }, 'error', 'Numeração de homologação do CNPJ 11.111.111/0001-11: Frase do servidor'],
+    [{ ok: false, confirmar: ['Uma frase'] }, 'warning', 'A numeração de homologação do CNPJ 11.111.111/0001-11 não foi gravada: faltou confirmar. Abra o painel e grave de novo.'],
+  ]
+  for (const [resposta, tipo, aviso] of respostas) {
+    let responder!: () => void
+    gravar.mock.mockImplementationOnce(() => new Promise<ResultadoNumeracao>(resolver => { responder = () => resolver(resposta) }))
+    const t = await abrir(COM_EMPRESA, true, [OUTRO_CNPJ])
+    await preencher('Homologação', 'Próximo número', '20')
+    await t.act(async () => { clicar(botao('Salvar numeração de homologação')); await esperar(50) })
+    await fecharPainel(t)
+    await t.abrirOutro('11.111.111/0002-92')
+    const antes = situacao.mock.callCount()
+    await t.act(async () => { responder(); await esperar(50) })
+    assert.deepEqual([toast.success, toast.error, toast.warning].map(m => m.mock.calls.map(c => c.arguments[0])), [
+      tipo === 'success' ? [aviso] : [], tipo === 'error' ? [aviso] : [], tipo === 'warning' ? [aviso] : [],
+    ])
+    assert.ok(!textoDaTela().includes('Gravada na Nota Gateway') && !textoDaTela().includes('Frase do servidor') && !textoDaTela().includes('Confirmar antes de gravar'))
+    assert.equal(situacao.mock.callCount(), antes, 'nenhuma releitura depois de fechado')
+    assert.ok(!todosTravados(cartao('Homologação')) && campoDo(cartao('Homologação'), 'Próximo número').value === '')
+    await t.desmontar()
+    for (const m of [toast.success, toast.error, toast.warning]) m.mock.resetCalls()
+  }
+})
+
+test('T14: trocar a empresa do CNPJ recomeça o bloco com os números da empresa nova, sem o digitado antes, e a releitura atrasada de antes da troca não os sobrescreve', async () => {
+  let relerAntiga!: (s: SituacaoNaNg) => void
+  situacao.mock.mockImplementationOnce(() => new Promise<SituacaoNaNg>(resolver => { relerAntiga = resolver }), 1)
+  situacao.mock.mockImplementationOnce(async () => lida(painelDe({ Producao: { atual: { serie: '9', proximoNumero: 5000 }, ultimaDoMova: null }, Homologacao: { atual: null, sugestao: { serie: '2', proximoNumero: 1 } } })), 2)
+  const t = await abrir()
+  await preencher('Produção', 'Próximo número', '1400')
+  await preencher('Homologação', 'Próximo número', '20')
+  await t.clique('Salvar numeração de homologação')
+  assert.equal(situacao.mock.callCount(), 2, 'a releitura de depois da gravação está pendente')
+  await t.clique('Trocar')
+  await digitar(campoSolto('Id da empresa na Nota Gateway'), 'EMPRESA-NOVA')
+  await t.clique('Salvar credencial')
+  assert.equal(situacao.mock.callCount(), 3)
+  const producao = cartao('Produção')
+  assert.ok(textoDo(producao).includes('Na Nota Gateway: série 9, próximo número 5000'))
+  assert.equal(campoDo(producao, 'Próximo número').value, '', 'o que foi digitado para a empresa antiga não fica')
+  assert.deepEqual([campoDo(cartao('Homologação'), 'Série').value, campoDo(cartao('Homologação'), 'Próximo número').value], ['2', '1'])
+
+  await t.act(async () => { relerAntiga(lida(painelDe({ Producao: { atual: { serie: '1', proximoNumero: 1300 } } }))); await esperar(50) })
+  assert.ok(textoDo(cartao('Produção')).includes('Na Nota Gateway: série 9, próximo número 5000'), 'a releitura da empresa antiga é descartada')
 })
