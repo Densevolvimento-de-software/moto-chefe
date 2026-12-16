@@ -450,8 +450,10 @@ function GrupoVinculado({ adesao: a, grupos }: { adesao: AdesaoLinha; grupos: Gr
   const opcoes = grupos.filter(g => g.ativo || g.id === a.grupoId)
 
   function vincular(grupoId: string) {
+    // O gatilho da 0256 solta a loja ligada ao trocar ou desligar o grupo, e `ligarFichaALoja` pode recusar a ligação de volta.
+    const solta = a.lojaId ? ' A loja ligada a esta ficha se solta e, se o grupo já teve cobrança, pode não dar para ligar de novo por aqui.' : ''
     if (a.grupoId && grupoId !== a.grupoId
-      && !window.confirm('Trocar ou desligar o grupo muda de onde vêm os valores das próximas mensalidades dele. Continuar?')) return
+      && !window.confirm(`Trocar ou desligar o grupo muda de onde vêm os valores das próximas mensalidades dele.${solta} Continuar?`)) return
     iniciar(async () => {
       const r = await vincularGrupoAction(a.id, grupoId || null)
       if (!r.ok) { toast.error(r.erro); return }

@@ -26,11 +26,11 @@ export function LojaDaFicha({ adesao: a, grupos }: { adesao: AdesaoLinha; grupos
   const escolhida = a.lojas.find(l => l.id === lojaId)
   // A mesma regra e a mesma frase do servidor: ficha recusada não escolhe loja. Sem loja no grupo também não há o que escolher.
   const bloqueio = a.grupoId ? motivoBloqueioVinculo({ grupoId: a.grupoId, statusAdesao: a.status, contratoAssinado: true }) : null
-  const semCampo = bloqueio ?? (a.lojas.length === 0 ? 'O grupo ainda não tem loja: a ficha se liga a uma depois que ela for criada.' : null)
+  const semCampo = bloqueio ?? (a.lojas.length === 0 ? 'O grupo ainda não tem loja: crie a loja primeiro.' : null)
 
   function ligar() {
-    // Ligar não se desfaz aqui e, se o grupo já usa o MOVA, a adesão a cobrar bloqueia a loja na hora: o admin confirma antes.
-    const bloqueia = cobraAdesao ? ` Se o grupo já usa o MOVA, ela fica bloqueada até o pagamento da adesão de ${moeda(cobraAdesao)}.` : ''
+    // Ligar não se desfaz aqui e, se o grupo já usa o MOVA, a adesão a cobrar bloqueia a loja e o sócio na hora: o admin confirma antes.
+    const bloqueia = cobraAdesao ? ` Se o grupo já usa o MOVA, a loja e o sócio ficam bloqueados até o pagamento da adesão de ${moeda(cobraAdesao)}.` : ''
     if (!escolhida || !window.confirm(`Ligar esta ficha à loja ${escolhida.nome}? A loja não se troca depois.${bloqueia}`)) return
     iniciar(async () => {
       const r = await ligarFichaALojaAction(a.id, lojaId)
@@ -51,7 +51,7 @@ export function LojaDaFicha({ adesao: a, grupos }: { adesao: AdesaoLinha; grupos
             {a.lojaLigadaEm && <span className="text-muted-foreground">em {diaBrt(a.lojaLigadaEm)}</span>}
           </div>
           <p className={DICA}>
-            {/* Só o que o servidor cobra: a loja desativada, o grupo isento e a ficha sem valor mensal não geram cobrança. */}
+            {/* Só o que o servidor cobra: a loja desativada e o grupo isento não geram cobrança; a ficha sem valor mensal não gera mensalidade, mas a adesão sai mesmo assim. */}
             {!ligada.paga ? 'A loja está desativada: esta ficha não gera cobrança.'
               : a.isento ? 'O grupo é isento: esta ficha não gera cobrança.'
               : a.valorMensal === null ? 'A ficha está sem valor mensal: preencha na aba Contrato.'
@@ -73,7 +73,7 @@ export function LojaDaFicha({ adesao: a, grupos }: { adesao: AdesaoLinha; grupos
             <Button disabled={!escolhida || pendente} onClick={ligar}>Ligar à loja</Button>
           </div>
           <p className={DICA}>Só aparecem as lojas do grupo que pagam e ainda não têm ficha. O CD não paga.</p>
-          <p className={DICA}>Se o grupo já usa o MOVA e a ficha tem adesão a cobrar, a loja fica bloqueada assim que for ligada, até o pagamento. O link vai por e-mail no dia seguinte, ou sai na hora quando o sócio clicar em &quot;Pagar&quot;.</p>
+          <p className={DICA}>Se o grupo já usa o MOVA e a ficha tem adesão a cobrar, a loja e o sócio ficam bloqueados assim que ela for ligada, até o pagamento. Nesse caso, o link vai por e-mail na próxima rodada da cobrança, às 8h, ou sai na hora quando o sócio clicar em &quot;Pagar&quot;.</p>
         </>
       )}
       {a.grupoId && a.lojas.length > 0 && (

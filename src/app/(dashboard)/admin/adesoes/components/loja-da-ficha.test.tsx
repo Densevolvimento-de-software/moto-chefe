@@ -82,7 +82,7 @@ test('ficha recusada, ainda sem loja: não oferece o campo nem o botão e diz a 
 
 test('grupo ainda sem loja: diz que o grupo não tem loja, sem campo, sem botão e sem a lista vazia de lojas', async () => {
   await montar(ficha({ lojas: [] }))
-  assert.ok(textoDaTela().includes('O grupo ainda não tem loja: a ficha se liga a uma depois que ela for criada.'))
+  assert.ok(textoDaTela().includes('O grupo ainda não tem loja: crie a loja primeiro.'))
   assert.ok(!seletor())
   assert.ok(!botao('Ligar à loja'))
   assert.ok(!textoDaTela().includes('Lojas do grupo'))
@@ -94,11 +94,11 @@ test('grupo ligado e loja não: o campo oferece só as lojas que pagam e ainda n
   assert.equal((botao('Ligar à loja') as HTMLButtonElement).disabled, true)
   const tela = textoDaTela()
   assert.ok(tela.includes('Só aparecem as lojas do grupo que pagam e ainda não têm ficha. O CD não paga.'))
-  assert.ok(tela.includes('Se o grupo já usa o MOVA e a ficha tem adesão a cobrar, a loja fica bloqueada assim que for ligada, até o pagamento. O link vai por e-mail no dia seguinte, ou sai na hora quando o sócio clicar em "Pagar".'))
+  assert.ok(tela.includes('Se o grupo já usa o MOVA e a ficha tem adesão a cobrar, a loja e o sócio ficam bloqueados assim que ela for ligada, até o pagamento. Nesse caso, o link vai por e-mail na próxima rodada da cobrança, às 8h, ou sai na hora quando o sócio clicar em "Pagar".'))
   assert.ok(tela.includes(LISTA_NORTE))
 })
 
-test('antes de ligar, pergunta com o nome da loja, avisa que ela não se troca depois e, com adesão a cobrar, que fica bloqueada até o pagamento; cancelar não chama a action', async () => {
+test('antes de ligar, pergunta com o nome da loja, avisa que ela não se troca depois e, com adesão a cobrar, que a loja e o sócio ficam bloqueados até o pagamento; cancelar não chama a action', async () => {
   const t = await montar(ficha())
   await escolher(seletor()!, 'id-Loja Bairro')
   resposta = false
@@ -107,7 +107,7 @@ test('antes de ligar, pergunta com o nome da loja, avisa que ela não se troca d
   assert.equal(toast.success.mock.callCount() + toast.error.mock.callCount(), 0)
   assert.equal(seletor()!.value, 'id-Loja Bairro', 'a escolha fica para o admin rever')
   assert.deepEqual(perguntou.map(p => p.replace(/\u00a0/g, ' ')),
-    ['Ligar esta ficha à loja Loja Bairro? A loja não se troca depois. Se o grupo já usa o MOVA, ela fica bloqueada até o pagamento da adesão de R$ 399,00.'])
+    ['Ligar esta ficha à loja Loja Bairro? A loja não se troca depois. Se o grupo já usa o MOVA, a loja e o sócio ficam bloqueados até o pagamento da adesão de R$ 399,00.'])
   resposta = true
   await t.clique('Ligar à loja')
   assert.deepEqual(ligar.mock.calls.map(c => c.arguments), [['ficha-1', 'id-Loja Bairro']])
