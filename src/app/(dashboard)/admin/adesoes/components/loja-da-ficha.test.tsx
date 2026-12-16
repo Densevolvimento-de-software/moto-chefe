@@ -9,8 +9,12 @@ import { escolher } from '@/test/eventos-dom'
 import { botao, clicar, esperar, montarDialogo, textoDaTela as textoBruto } from '@/test/dialogo-em-tela'
 import type { AdesaoLinha, GrupoOpcao } from '../actions'
 
-const { desmontar: desmontarDom } = montarDom()
+const { dom, desmontar: desmontarDom } = montarDom()
 after(desmontarDom)
+// O JSDOM não implementa `window.confirm`: o teste guarda o texto perguntado e responde o que o caso pede.
+const perguntou: string[] = []
+let resposta = true
+;(dom.window as unknown as { confirm: (t: string) => boolean }).confirm = texto => { perguntou.push(texto); return resposta }
 // O app escreve o valor com `moeda()`: o espaço depois do "R$" é o não separável. Os testes leem com espaço comum, menos um que o confere.
 const textoDaTela = () => textoBruto().replace(/\u00a0/g, ' ')
 
@@ -26,6 +30,8 @@ const montados: (() => Promise<void>)[] = []
 afterEach(async () => {
   for (const m of [ligar, ...Object.values(toast)]) m.mock.resetCalls()
   ligar.mock.mockImplementation(async () => ({ ok: true }))
+  perguntou.length = 0
+  resposta = true
   for (const d of montados.splice(0)) await d()
 })
 
@@ -78,8 +84,34 @@ test('grupo ligado e loja não: o campo oferece só as lojas que pagam e ainda n
   assert.equal((botao('Ligar à loja') as HTMLButtonElement).disabled, true)
   const tela = textoDaTela()
   assert.ok(tela.includes('Só aparecem as lojas do grupo que pagam e ainda não têm ficha. O CD não paga.'))
-  assert.ok(tela.includes('Ligar não manda link nem e-mail agora: a cobrança sai pelo cron do dia seguinte ou pelo "Pagar" do sócio.'))
+  assert.ok(tela.includes('Se o grupo já usa o MOVA e a ficha tem adesão a cobrar, a loja fica bloqueada assim que for ligada, até o pagamento. O link vai por e-mail no dia seguinte, ou sai na hora quando o sócio clicar em "Pagar".'))
   assert.ok(tela.includes(LISTA_NORTE))
+})
+
+test('antes de ligar, pergunta com o nome da loja, avisa que ela não se troca depois e, com adesão a cobrar, que fica bloqueada até o pagamento; cancelar não chama a action', async () => {
+  const t = await montar(ficha())
+  await escolher(seletor()!, 'id-Loja Bairro')
+  resposta = false
+  await t.clique('Ligar à loja')
+  assert.equal(ligar.mock.callCount(), 0, 'cancelar não liga')
+  assert.equal(toast.success.mock.callCount() + toast.error.mock.callCount(), 0)
+  assert.equal(seletor()!.value, 'id-Loja Bairro', 'a escolha fica para o admin rever')
+  assert.deepEqual(perguntou.map(p => p.replace(/\u00a0/g, ' ')),
+    ['Ligar esta ficha à loja Loja Bairro? A loja não se troca depois. Se o grupo já usa o MOVA, ela fica bloqueada até o pagamento da adesão de R$ 399,00.'])
+  resposta = true
+  await t.clique('Ligar à loja')
+  assert.deepEqual(ligar.mock.calls.map(c => c.arguments), [['ficha-1', 'id-Loja Bairro']])
+  assert.equal(perguntou.length, 2)
+})
+
+test('sem adesão a cobrar (taxa zero ou contrato antigo), a pergunta só diz que a loja não se troca depois', async () => {
+  for (const o of [{ taxaImplantacao: '0.00' }, { contrato: { ...ficha().contrato!, versaoCobranca: 1 } }]) {
+    const t = await montar(ficha(o))
+    await escolher(seletor()!, 'id-Loja Bairro')
+    await t.clique('Ligar à loja')
+    await montados.pop()!()
+  }
+  assert.deepEqual(perguntou, Array(2).fill('Ligar esta ficha à loja Loja Bairro? A loja não se troca depois.'))
 })
 
 test('escolhendo e ligando: pede a ligação da ficha à loja escolhida, trava o campo e o botão enquanto envia e confirma no toast', async () => {

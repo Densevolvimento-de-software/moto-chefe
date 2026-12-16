@@ -19,10 +19,14 @@ export function LojaDaFicha({ adesao: a, grupos }: { adesao: AdesaoLinha; grupos
   const ligada = a.lojas.find(l => l.id === a.lojaId)
   const cobraAdesao = adesaoACobrar({ versaoAssinada: a.contrato?.versaoCobranca ?? null, taxaFicha: a.taxaImplantacao, isento: false })
   const unica = a.lojas.filter(l => l.paga).length === 1
+  const escolhida = a.lojas.find(l => l.id === lojaId)
   // A mesma regra e a mesma frase do servidor: ficha recusada não escolhe loja.
   const bloqueio = a.grupoId ? motivoBloqueioVinculo({ grupoId: a.grupoId, statusAdesao: a.status, contratoAssinado: true }) : null
 
   function ligar() {
+    // Ligar não se desfaz aqui e, se o grupo já usa o MOVA, a adesão a cobrar bloqueia a loja na hora: o admin confirma antes.
+    const bloqueia = cobraAdesao ? ` Se o grupo já usa o MOVA, ela fica bloqueada até o pagamento da adesão de ${moeda(cobraAdesao)}.` : ''
+    if (!escolhida || !window.confirm(`Ligar esta ficha à loja ${escolhida.nome}? A loja não se troca depois.${bloqueia}`)) return
     iniciar(async () => {
       const r = await ligarFichaALojaAction(a.id, lojaId)
       if (r.ok) toast.success('Loja ligada à adesão')
@@ -57,10 +61,10 @@ export function LojaDaFicha({ adesao: a, grupos }: { adesao: AdesaoLinha; grupos
               <option value="">Escolha a loja</option>
               {a.lojas.filter(l => l.paga && !l.adesaoId).map(l => <option key={l.id} value={l.id}>{l.nome}</option>)}
             </select>
-            <Button disabled={!lojaId || pendente} onClick={ligar}>Ligar à loja</Button>
+            <Button disabled={!escolhida || pendente} onClick={ligar}>Ligar à loja</Button>
           </div>
           <p className={DICA}>Só aparecem as lojas do grupo que pagam e ainda não têm ficha. O CD não paga.</p>
-          <p className={DICA}>Ligar não manda link nem e-mail agora: a cobrança sai pelo cron do dia seguinte ou pelo &quot;Pagar&quot; do sócio.</p>
+          <p className={DICA}>Se o grupo já usa o MOVA e a ficha tem adesão a cobrar, a loja fica bloqueada assim que for ligada, até o pagamento. O link vai por e-mail no dia seguinte, ou sai na hora quando o sócio clicar em &quot;Pagar&quot;.</p>
         </>
       )}
       {a.grupoId && (
