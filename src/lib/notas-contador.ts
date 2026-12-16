@@ -18,6 +18,11 @@ export function tamanhoEstimado(notas: number): { texto: string; porLink: boolea
   return { texto: mb < 1 ? 'menos de 1 MB' : `cerca de ${mb} MB`, porLink: bytes > LIMITE_ANEXO_BYTES }
 }
 
+export type UltimoEnvio = { em: string; para: string; notas: number }
+
+/** Último envio de cada CNPJ (pelo id) e o último sem CNPJ gravado, de antes da separação por CNPJ (#629). */
+export type EnviosAoContador = { porCnpj: Record<string, UltimoEnvio>; antigo: UltimoEnvio | null }
+
 /** Quem assina as notas no e-mail: o grupo (com 1 CNPJ, como sempre) ou "razão (CNPJ)" no grupo de 2 ou mais; sem razão social, só o CNPJ (D7). */
 export function nomeNoEmail(grupo: string, { cnpj, razaoSocial }: { cnpj: string; razaoSocial: string | null }, variosCnpjs: boolean): string {
   if (!variosCnpjs) return grupo

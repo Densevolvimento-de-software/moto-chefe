@@ -35,13 +35,22 @@ export type NotaEmitida = {
 /** Teto da lista: a tela não pagina ainda, e um grupo emite poucas centenas de notas por ano. */
 export const LIMITE_DA_LISTA = 500
 
-export type FiltroNotas = { grupoId: string; contaId: string | null; ambiente: 'Producao' | 'Homologacao'; de: string; ate: string }
+export type FiltroNotas = {
+  grupoId: string
+  contaId: string | null
+  ambiente: 'Producao' | 'Homologacao'
+  de: string
+  ate: string
+  /** Só as notas emitidas por este CNPJ do grupo (#629); sem ele, as do grupo inteiro. */
+  cnpjGrupoId?: string
+}
 
 // Pede o join com grupos: a Conta é conferida pelo grupo da nota.
 function doFiltro(filtro: FiltroNotas) {
   return and(
     eq(notasFiscaisSaida.grupoId, filtro.grupoId),
     eq(notasFiscaisSaida.ambiente, filtro.ambiente),
+    filtro.cnpjGrupoId === undefined ? undefined : eq(notasFiscaisSaida.cnpjGrupoId, filtro.cnpjGrupoId),
     sql`${notasFiscaisSaida.criadoEm} >= ${inicioDoDiaBrt(filtro.de).toISOString()}::timestamptz`,
     sql`${notasFiscaisSaida.criadoEm} <= ${fimDoDiaBrt(filtro.ate).toISOString()}::timestamptz`,
     filtro.contaId === null ? undefined : eq(grupos.contaId, filtro.contaId),
@@ -127,6 +136,8 @@ export async function notasParaBaixar(
   return notasDoLote(await listarNotasEmitidas(filtro, exec, null), pedido)
 }
 
+const contagemVazia = (): Record<CategoriaNota, number> => ({ autorizada: 0, cancelada: 0, recusada: 0, em_andamento: 0, descartada: 0 })
+
 /** Total do filtro por categoria, sem o teto da lista: a tela mostra o total mesmo acima de 500 (#402). */
 export async function contarPorCategoria(filtro: FiltroNotas, exec: Executor = db): Promise<Record<CategoriaNota, number>> {
   const linhas = await exec
@@ -135,7 +146,20 @@ export async function contarPorCategoria(filtro: FiltroNotas, exec: Executor = d
     .innerJoin(grupos, eq(grupos.id, notasFiscaisSaida.grupoId))
     .where(doFiltro(filtro))
     .groupBy(notasFiscaisSaida.status)
-  const contagem: Record<CategoriaNota, number> = { autorizada: 0, cancelada: 0, recusada: 0, em_andamento: 0, descartada: 0 }
+  const contagem = contagemVazia()
   for (const l of linhas) contagem[classificarNota(l.status)] += l.total
   return contagem
+}
+
+/** A mesma contagem de cada CNPJ do grupo, pelo id da linha, numa consulta só (#629). O CNPJ sem nota no filtro não aparece. */
+export async function contarPorCategoriaDeCadaCnpj(filtro: FiltroNotas, exec: Executor = db): Promise<Record<string, Record<CategoriaNota, number>>> {
+  const linhas = await exec
+    .select({ cnpjGrupoId: notasFiscaisSaida.cnpjGrupoId, status: notasFiscaisSaida.status, total: sql<number>`count(*)::int` })
+    .from(notasFiscaisSaida)
+    .innerJoin(grupos, eq(grupos.id, notasFiscaisSaida.grupoId))
+    .where(doFiltro(filtro))
+    .groupBy(notasFiscaisSaida.cnpjGrupoId, notasFiscaisSaida.status)
+  const porCnpj: Record<string, Record<CategoriaNota, number>> = {}
+  for (const l of linhas) (porCnpj[l.cnpjGrupoId] ??= contagemVazia())[classificarNota(l.status)] += l.total
+  return porCnpj
 }
