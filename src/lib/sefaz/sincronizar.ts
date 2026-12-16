@@ -15,8 +15,11 @@ const EVENTO_CANCELAMENTO = '110111'
 type MotivoDoCnpj = Extract<EscolhaDeCnpj<unknown>, { ok: false }>['motivo']
 
 export type ResultadoSync = {
-  /** `cnpj_recusado`: o CNPJ pedido não serve (`motivo`), e a recusa vem antes da janela: nada foi pedido à SEFAZ nem gravado. */
-  status: 'ok' | 'esperando' | 'sem_certificado' | 'erro' | 'cnpj_recusado'
+  /**
+   * `cnpj_recusado`: o CNPJ pedido não serve (`motivo`). `cnpj_inativo`: o CNPJ está desativado e a SEFAZ não é mais consultada por ele.
+   * As duas recusas vêm antes da janela: nada foi pedido à SEFAZ nem gravado.
+   */
+  status: 'ok' | 'esperando' | 'sem_certificado' | 'erro' | 'cnpj_recusado' | 'cnpj_inativo'
   documentos: number
   /**
    * Documentos que a SEFAZ entregou e que o parser não conseguiu virar nota
@@ -89,6 +92,8 @@ async function reivindicarJanela(grupoId: string, cnpjGrupoId: string, agora: Da
  * as leu. O CNPJ consultado é o da linha de `cnpjs_grupo` (ADR-0026), não o
  * `grupos.cnpj` do cadastro.
  *
+ * CNPJ inativo não é lido (`cnpj_inativo`), mesmo sozinho no grupo.
+ *
  * `desdeZero` relê a fila inteira dos últimos 90 dias em vez de continuar do
  * NSU guardado.
  *
@@ -119,6 +124,7 @@ export async function sincronizarCnpj(
   const escolhido = await cnpjDoGrupoEscolhido(grupo.contaId, grupoId, cnpjGrupoId)
   if (!escolhido.ok) return { status: 'cnpj_recusado', motivo: escolhido.motivo, documentos: 0, descartados: 0 }
   const cnpj = escolhido.cnpj
+  if (!cnpj.ativo) return { status: 'cnpj_inativo', documentos: 0, descartados: 0 }
   // A linha de estado deste CNPJ: a janela a cria antes de qualquer gravação abaixo. O par grupo + CNPJ serve às duas chaves únicas
   // (a por grupo de hoje e a por CNPJ da 0259), então nenhum update depende de qual delas a tabela tem.
   const estadoDoCnpj = and(eq(nfeDfeSync.grupoId, grupoId), eq(nfeDfeSync.cnpjGrupoId, cnpj.id))

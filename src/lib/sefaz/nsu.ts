@@ -108,6 +108,11 @@ export function estadoInicialDaLeitura(
 }
 
 /**
+ * Retorno normal da Distribuição DF-e: 138 (documento localizado) ou 137
+ * (nenhum documento — fila em dia). É a única definição disso: a leitura
+ * (abaixo), a resposta do clique e os avisos da tela chamam esta função, e
+ * nenhuma delas pode discordar das outras sobre o que é um retorno normal.
+ *
  * O ponteiro só anda quando a SEFAZ ENTREGOU alguma coisa — 138 (documento
  * localizado) ou 137 (fila em dia). Em qualquer outro retorno o estado
  * guardado fica como está.
@@ -126,7 +131,7 @@ export function estadoInicialDaLeitura(
  * notas de 1 até ali nunca foram pedidas. A tela ficou vazia sem nenhum erro
  * aparente — o ponteiro dizia que estava tudo em dia.
  */
-function retornoEntregaDocumento(cStat: number): boolean {
+export function cstatNormal(cStat: number): boolean {
   return cStat === CSTAT_DOCUMENTO_LOCALIZADO || cStat === CSTAT_NENHUM_DOCUMENTO
 }
 
@@ -146,8 +151,8 @@ export function proximoEstado(retorno: RetornoSefaz, agora: Date, estadoAtual: E
     ultNSU < maxNSU
 
   // Rejeição (656 e qualquer outra): o estado guardado não se mexe. Ver
-  // `retornoEntregaDocumento` acima — é o ponto onde BH e Vale se perderam.
-  if (!retornoEntregaDocumento(retorno.cStat)) {
+  // `cstatNormal` acima — é o ponto onde BH e Vale se perderam.
+  if (!cstatNormal(retorno.cStat)) {
     return {
       ultNSU: estadoAtual.ultNSU,
       maxNSU: estadoAtual.maxNSU,
