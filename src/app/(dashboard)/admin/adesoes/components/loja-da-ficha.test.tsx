@@ -1,7 +1,7 @@
 // "Loja cobrada por esta ficha" na aba "Grupo e loja" de Admin > Adesões (#704, PR4): os 5 estados do protótipo (sem grupo, sem loja,
 // escolhendo, ligada, grupo de 1 loja), só as lojas que o servidor manda (que pagam e ainda sem ficha), nada de trocar a loja de
-// ficha ligada, os controles travados enquanto envia, o erro do servidor no toast e a confirmação que sobrevive ao recarregamento
-// que a action provoca. Só a Server Action e o toast são a fronteira de fora.
+// ficha ligada, os controles travados enquanto envia, o erro do servidor no toast e a confirmação dada uma vez quando a ficha volta
+// recarregada com a loja ligada. Só a Server Action e o toast são a fronteira de fora.
 import test, { after, afterEach, mock } from 'node:test'
 import assert from 'node:assert/strict'
 import { montarDom } from '@/test/montar-dom'
@@ -65,8 +65,8 @@ test('ficha sem grupo: a loja só se liga depois que o grupo for ligado', async 
   await montar(ficha({ grupoId: null, lojas: [] }))
   assert.match(textoDaTela(), /Loja cobrada por esta ficha/)
   assert.match(textoDaTela(), /A loja se liga depois que o grupo for ligado\./)
-  assert.equal(seletor(), null)
-  assert.equal(botao('Ligar à loja'), undefined)
+  assert.ok(!seletor())
+  assert.ok(!botao('Ligar à loja'))
   assert.ok(!textoDaTela().includes('Lojas do grupo'))
 })
 
@@ -74,15 +74,15 @@ test('ficha recusada, ainda sem loja: não oferece o campo nem o botão e diz a 
   await montar(ficha({ status: 'recusada' }))
   assert.match(textoDaTela(), /Loja cobrada por esta ficha/)
   assert.ok(textoDaTela().includes('Adesão recusada não define a mensalidade de um grupo'))
-  assert.equal(seletor(), null)
-  assert.equal(botao('Ligar à loja'), undefined)
+  assert.ok(!seletor())
+  assert.ok(!botao('Ligar à loja'))
 })
 
 test('grupo ainda sem loja: diz que o grupo não tem loja, sem campo, sem botão e sem a lista vazia de lojas', async () => {
   await montar(ficha({ lojas: [] }))
   assert.ok(textoDaTela().includes('O grupo ainda não tem loja: a ficha se liga a uma depois que ela for criada.'))
-  assert.equal(seletor(), null)
-  assert.equal(botao('Ligar à loja'), undefined)
+  assert.ok(!seletor())
+  assert.ok(!botao('Ligar à loja'))
   assert.ok(!textoDaTela().includes('Lojas do grupo'))
 })
 
@@ -161,7 +161,7 @@ test('a recusa do servidor aparece no toast com a frase dele, a escolha fica e o
   assert.equal((botao('Ligar à loja') as HTMLButtonElement).disabled, false)
 })
 
-test('depois de ligar, o recarregamento da tela troca o campo pela loja ligada, e a confirmação não some', async () => {
+test('ligar dá a confirmação uma vez, e a ficha recarregada com a loja ligada troca o campo pela loja, no mesmo componente', async () => {
   const t = await montar(ficha())
   await escolher(seletor()!, 'id-Loja Bairro')
   await t.clique('Ligar à loja')
@@ -169,7 +169,7 @@ test('depois de ligar, o recarregamento da tela troca o campo pela loja ligada, 
   await t.redesenhar({ adesao: ficha({ lojaId: 'id-Loja Bairro', lojaLigadaEm: new Date('2026-12-14T15:00:00Z'), lojas: NORTE.map(l => (l.nome === 'Loja Bairro' ? { ...l, adesaoId: 'ficha-1' } : l)) }), grupos: [GRUPO_NORTE] })
   assert.deepEqual(toast.success.mock.calls.map(c => c.arguments[0]), ['Loja ligada à adesão'])
   assert.match(textoDaTela(), /Loja BairroLigadaem 14\/12\/2026/)
-  assert.equal(seletor(), null)
+  assert.ok(!seletor())
 })
 
 test('loja ligada: o nome, o selo, a data e os valores da ficha, sem campo nem botão para trocar a loja', async () => {
@@ -179,8 +179,8 @@ test('loja ligada: o nome, o selo, a data e os valores da ficha, sem campo nem b
   assert.ok(tela.includes('A cobrança desta loja segue os valores desta ficha: adesão de R$ 399,00 e mensalidade de R$ 499,00, a 1ª 30 dias depois do pagamento da adesão.'))
   assert.ok(textoBruto().includes('mensalidade de R$\u00a0499,00'), 'o valor sai de moeda(), com o espaço não separável do app')
   assert.ok(tela.includes('Lojas do grupo: CD Norte (não paga), Loja Bairro (esta ficha), Loja Centro (ficha própria), Loja Fechada (não paga).'))
-  assert.equal(seletor(), null)
-  assert.equal(botao('Ligar à loja'), undefined)
+  assert.ok(!seletor())
+  assert.ok(!botao('Ligar à loja'))
 })
 
 const LIGADA = { lojaId: 'id-Loja Bairro', lojaLigadaEm: new Date('2026-12-14T15:00:00Z') }

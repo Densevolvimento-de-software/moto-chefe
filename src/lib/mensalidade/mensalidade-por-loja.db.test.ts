@@ -229,7 +229,6 @@ test('o 1º acesso de um grupo só liga a ficha dele: a de outro grupo que paga,
 }))
 
 // ─── Ligar a ficha à loja (admin_geral, #704 PR4) ──────────────────────────────
-const lojaDe = (tx: Executor, id: string) => linhas<{ loja_id: string | null }>(tx, sql`select loja_id from adesoes_mova where id = ${id}`).then(r => r[0].loja_id)
 
 test('ligar a ficha a uma loja que já tem outra ficha: a frase diz de quem é, e a ficha não muda', () => noEspelho(async tx => {
   const g = await semearContaBase(tx, { prefixo: PREFIXO, nome: 'JaLigada', cnpj: cnpjDeTeste() })
@@ -238,7 +237,7 @@ test('ligar a ficha a uma loja que já tem outra ficha: a frase diz de quem é, 
   await tx.execute(sql`update adesoes_mova set loja = 'Ficha da primeira' where id = ${primeira}`)
   const r = await ligarFichaALoja({ adesaoId: segunda, lojaId: g.lojaId, usuarioId: randomUUID() }, tx, AGORA)
   assert.deepEqual(r, { ok: false, erro: 'Esta loja já está ligada à adesão de Ficha da primeira' })
-  assert.equal(await lojaDe(tx, segunda), null)
+  assert.equal(await lojaDaFicha(tx, segunda), null)
 }))
 
 // A loja A, com ficha e cobrança, não impede ligar a ficha da B: a trava do grupo que já cobrou é só para a cobrança em loja sem ficha.
@@ -269,6 +268,6 @@ test('a adesão que o banco recusa não desfaz a ligação: a ficha fica ligada,
   }
   assert.equal(log.mock.callCount(), 1)
   assert.match(String(log.mock.calls[0].arguments[0]), /\[ligar-loja\] adesão não criada, fica para o cron/)
-  assert.equal(await lojaDe(tx, ficha), g.lojaId)
+  assert.equal(await lojaDaFicha(tx, ficha), g.lojaId)
   assert.deepEqual(await adesoesDo(tx, g.grupoId), [])
 }))
