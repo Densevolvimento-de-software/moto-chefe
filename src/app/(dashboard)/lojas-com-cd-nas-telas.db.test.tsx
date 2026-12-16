@@ -99,3 +99,8 @@ test('a impressão do Showroom filtrada pelo CD escreve o nome dele no cabeçalh
   assert.match(html, /CD CD631T/)
   assert.doesNotMatch(html, /Nenhuma loja/)
 })
+
+test('estoque: a lista de motos do Showroom segue com a moto do CD, que é de onde ela sai para a loja (C18)', async () => {
+  const html = await pagina.renderizarComo(() => telas.estoque({ searchParams: Promise.resolve({}), params: Promise.resolve({ id: motoNoCd }) }), base, 'admin_socio', 'estoque-motos')
+  assert.deepEqual(propsDe<{ motos: { id: string }[] }>(html, 'estoqueTabela').motos.map(m => m.id), [motoNoCd])
+})
