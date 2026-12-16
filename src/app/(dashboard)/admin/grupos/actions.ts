@@ -300,8 +300,9 @@ async function editarGrupo(id: string, dados: EditarGrupoInput) {
     else if (linhas.length === 1) await tx.update(cnpjsGrupo).set({ ativo: dados.ativo }).where(and(eq(cnpjsGrupo.id, linhas[0].id), eq(cnpjsGrupo.grupoId, grupo.id)))
     for (const c of cnpjsEditados) await editarCnpjDoGrupo(tx, grupo.id, c.id, c.dados)
     await aplicarCredencialMp(tx, id, usuario.id, mp.plano)
-    // Por último: uma recusa dele desfaz tudo o que este Salvar gravou. Nasce ativo, qualquer que seja o `ativo` do grupo aqui, e sem loja. As regras do grupo
-    // de 1 CNPJ acima valeram para o grupo como entrou; com 2 CNPJs a cópia para `grupos` não acontece, e o número do grupo e a linha do 1º ficam como estão.
+    // Por último: uma recusa dele desfaz tudo o que este Salvar gravou. Nasce ativo e sem loja, qualquer que seja o `ativo` do grupo. Exceção: grupo sem CNPJ e
+    // inativo, em que o espelho da 0253 regrava a linha nova como inativa (some com a 0254; reativar o grupo a liga). As regras do grupo de 1 CNPJ acima
+    // valeram para o grupo como entrou; com 2 CNPJs a cópia para `grupos` não acontece, e o número do grupo e a linha do 1º ficam como estão.
     if (cnpjNovo) {
       await criarCnpjDoGrupo(tx, grupo.id, cnpjNovo).catch((e: unknown) => {
         // A frase de "CNPJ da loja" não serve aqui: neste diálogo o CNPJ que o grupo já tem aparece na lista de cartões.
