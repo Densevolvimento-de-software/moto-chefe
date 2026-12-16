@@ -6,6 +6,7 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Label } from '@/components/ui/label'
+import { BotaoDaLista } from './botao-da-lista'
 import { contasDestinoAction, moverGrupoAction, previaMoverGrupoAction } from '../actions'
 import type { PreviaMover } from '@/lib/mover-grupo'
 
@@ -21,7 +22,7 @@ const CONFLITOS: [keyof PreviaMover['conflitos'], string][] = [
   ['apelidos', 'Apelido de modelo'], ['chassis', 'Chassi no histórico'], ['vinculosPeca', 'Vínculo de peça'], ['ajustesModelo', 'Ajuste de modelo'], ['cargos', 'Cargo'],
 ]
 
-export function MoverGrupoButton({ grupo }: { grupo: { id: string; nome: string; contaId: string } }) {
+export function MoverGrupoButton({ grupo, comTexto }: { grupo: { id: string; nome: string; contaId: string }; comTexto?: boolean }) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
   const [contas, setContas] = useState<Conta[]>([])
@@ -60,9 +61,7 @@ export function MoverGrupoButton({ grupo }: { grupo: { id: string; nome: string;
 
   return (
     <>
-      <button type="button" onClick={abrir} className="text-muted-foreground hover:text-foreground p-1" title="Mover para outra Conta">
-        <ArrowRightLeft size={14} />
-      </button>
+      <BotaoDaLista icone={<ArrowRightLeft size={14} />} rotulo="Mover" titulo="Mover para outra Conta" comTexto={comTexto} onClick={abrir} />
       <Dialog open={open} onOpenChange={o => !movendo && setOpen(o)}>
         <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 p-0 sm:max-w-xl">
           <DialogHeader className="border-b py-4 pr-12 pl-4 sm:pl-6">

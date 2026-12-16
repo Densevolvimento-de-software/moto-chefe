@@ -5,7 +5,7 @@ import { CHAVE_GRUPO_VARIOS_CNPJS } from '@/lib/liberacao-gradual-lista'
 import { cnpjsDosGrupos, listarLojasComCnpj } from '@/lib/lojas-com-cnpj'
 import { lojasOndeVale } from '@/lib/lojas-onde-vale'
 import { ehLojaCd } from '@/lib/loja-cd'
-import { LinhaDeDetalhe } from '@/components/linha-de-detalhe'
+import { LINHA_DO_CARTAO, LinhaDeDetalhe } from '@/components/linha-de-detalhe'
 import { Badge } from '@/components/ui/badge'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { DesativarLojaButton } from './components/desativar-loja-button'
@@ -19,8 +19,6 @@ const TipoBadge = ({ tipo }: { tipo: string }) => ehLojaCd(tipo)
   ? <Badge variant="outline" className="border-info/30 bg-info/10 text-info">CD</Badge>
   : <Badge variant="outline">Loja</Badge>
 const StatusBadge = ({ ativa }: { ativa: boolean }) => <Badge variant={ativa ? 'default' : 'secondary'}>{ativa ? 'Ativa' : 'Inativa'}</Badge>
-// A linha do cartão é a do detalhe (rótulo e valor), compacta e sem divisória.
-const LINHA_DO_CARTAO = 'border-0 py-0 text-[13px]'
 
 // Só o admin_geral edita: o que o Nova e o Editar loja precisam (cada grupo, se a chave vale para ele e os CNPJs) é lido só para ele.
 async function dadosDoCadastro(usuario: Parameters<typeof getGrupoAtivo>[0]) {

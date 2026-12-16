@@ -14,6 +14,7 @@ import { chavePropriaAposSalvar } from '@/lib/pix-contas-liberadas'
 import { FALHA_AO_ROTULAR, NAO_ENCONTRADO } from '@/lib/rotulos-contas-mcp'
 import { CamposDoCnpj, CNPJ_EM_BRANCO, type CnpjNovo } from '../../components/campos-do-cnpj'
 import { CamposDaLoja, LOJA_EM_BRANCO } from '../../components/campos-da-loja'
+import { BotaoDaLista } from './botao-da-lista'
 import { CartaoDoCnpjNovo, CnpjsDoGrupo, cnpjsMudados, digitadosDosSalvos, type CnpjDoGrupoNaTela } from './cnpjs-do-grupo'
 
 type Grupo = {
@@ -487,13 +488,12 @@ export function NovoGrupoButton({ contas }: { contas: ContaOpcao[] }) {
   )
 }
 
-export function EditarGrupoButton({ grupo }: { grupo: Grupo }) {
+/** `comTexto`: o botão do cartão da lista no celular (ícone e texto); sem ele, só o ícone da tabela. */
+export function EditarGrupoButton({ grupo, comTexto }: { grupo: Grupo; comTexto?: boolean }) {
   const [open, setOpen] = useState(false)
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)} className="text-muted-foreground hover:text-foreground p-1" title="Editar">
-        <Pencil size={14} />
-      </button>
+      <BotaoDaLista icone={<Pencil size={14} />} rotulo="Editar" titulo="Editar" comTexto={comTexto} onClick={() => setOpen(true)} />
       <GrupoDialog key={grupo.id} modo="editar" inicial={grupo} open={open} onOpenChange={setOpen} />
     </>
   )

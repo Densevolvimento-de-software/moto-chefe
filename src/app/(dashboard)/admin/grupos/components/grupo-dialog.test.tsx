@@ -577,6 +577,25 @@ test('depois de salvar, quando a lista chega com os dados novos, reabrir mostra 
   assert.deepEqual(enviadoNoEditar(), [])
 })
 
+// Lista de grupos (#632, PR5c): na tabela o botão é só o ícone (title "Editar"); no cartão do celular, com o texto "Editar". Os dois abrem o mesmo diálogo.
+test('o botão Editar da lista: só o ícone na tabela, ícone e texto no cartão do celular, e os dois abrem o Editar Grupo', async () => {
+  const { EditarGrupoButton } = await import('./grupo-dialog')
+  for (const comTexto of [false, true]) {
+    const t = await montarDialogo(EditarGrupoButton, { grupo: GRUPO, comTexto })
+    montados.push(t.desmontar)
+    const iconeSo = document.querySelector('button[title="Editar"]')
+    assert.equal(botao('Editar') !== undefined, comTexto, `texto "Editar" visível: ${comTexto}`)
+    assert.equal(iconeSo !== null, !comTexto, `só o ícone, com title: ${!comTexto}`)
+
+    await t.act(async () => { clicar(comTexto ? botao('Editar') : iconeSo) })
+    assert.equal(dialogoAberto(), true)
+    assert.match(textoDaTela(), /Editar Grupo/)
+    await t.act(async () => { apertarEscape() })
+    await esperar(DEPOIS_DA_ANIMACAO_MS)
+    await t.desmontar()
+  }
+})
+
 // "Cadastrar CNPJ" (#632, PR5c, D6): só com a chave de vários CNPJs ligada para o grupo. O clique abre um cartão novo no fim da lista, com os 6 campos;
 // o Salvar do rodapé o grava junto com o resto (um CNPJ novo por Salvar), e o CNPJ nasce sem loja.
 const COM_CHAVE_DE_CNPJS = { ...COM_CNPJS, variosCnpjs: true }
