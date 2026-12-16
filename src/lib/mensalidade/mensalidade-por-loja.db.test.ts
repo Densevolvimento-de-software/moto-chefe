@@ -241,6 +241,7 @@ test('ligar a ficha a uma loja que já tem outra ficha: a frase diz de quem é, 
   assert.equal(await lojaDe(tx, segunda), null)
 }))
 
+// A loja A, com ficha e cobrança, não impede ligar a ficha da B: a trava do grupo que já cobrou é só para a cobrança em loja sem ficha.
 test('duas fichas no grupo que já teve o 1º acesso: ligar cada uma à sua loja cria a adesão de cada loja', () => noEspelho(async tx => {
   const g = await semearContaBase(tx, { prefixo: PREFIXO, nome: 'LigaDuas', cnpj: cnpjDeTeste() })
   const segunda = await semearLoja(tx, g.grupoId, nomeDeTeste(PREFIXO, 'LigaDuas', 'Segunda'))

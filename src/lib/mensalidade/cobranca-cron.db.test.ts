@@ -446,6 +446,27 @@ test('ficha ligada pela ação do admin depois do 1º acesso do grupo: a data da
   assert.deepEqual(linhasDoGrupo(r, g.nome), [], 'ficha ligada não vira erro')
 })
 
+test('contrato antigo, grupo desligado da ficha e ligado de novo depois de cobrar: a ligação à loja é recusada e o cron não cobra a taxa outra vez', async () => {
+  const g = await grupoComFichaSemLoja('Religa', { lojas: 2, versao: 1 }) // contrato antigo: a taxa vai na 1ª mensalidade
+  const admin = await semearUsuario(db, g, { papel: 'admin_geral', semLoja: true })
+  const ligar = (lojaId: string, quando: Date) => ligarFichaALoja({ adesaoId: g.fichaId, lojaId, usuarioId: admin }, db, quando)
+  assert.deepEqual(await ligar(g.lojaIds[0], ACESSO), { ok: true })
+  await gerarCobrancas(CRON)
+  await db.execute(sql`update mensalidades set status = 'paga', pago_em = '2026-12-09T15:00:00Z' where grupo_id = ${g.grupoId}`)
+  // Em Adesões, desligar o grupo e ligar de novo: o gatilho da 0256 solta a ficha da loja (são 2 lojas, nenhuma é a única).
+  await db.execute(sql`update adesoes_mova set grupo_id = null where id = ${g.fichaId}`)
+  await db.execute(sql`update adesoes_mova set grupo_id = ${g.grupoId} where id = ${g.fichaId}`)
+  assert.deepEqual(await fichaDa(g.fichaId), { loja_id: null, ligada: false })
+
+  assert.deepEqual(await ligar(g.lojaIds[0], new Date('2026-12-15T15:00:00Z')),
+    { ok: false, erro: 'Este grupo já tem cobrança de uma loja que ficou sem ficha. Ligar de novo recomeçaria a cobrança: fale com o suporte do MOVA.' })
+  // Ligada em 15/12, a 1ª mensalidade nova venceria em 14/01 e levaria a taxa de novo: R$ 898, não R$ 499.
+  const r = await gerarCobrancas(new Date('2027-01-05T15:00:00Z'))
+  assert.deepEqual((await cobrancasDo(g.grupoId)).map(c => [c.competencia, c.valor]), [['2026-12', '898.00']], 'só a 1ª, sem 2ª taxa')
+  assert.deepEqual(await fichaDa(g.fichaId), { loja_id: null, ligada: false })
+  assert.deepEqual(linhasDoGrupo(r, g.nome).map(x => x.erro), [`adesão de ${g.nome} sem loja: não foi cobrada`], 'o cron segue avisando que a ficha não cobra')
+})
+
 test('grupo de duas lojas pagantes e ficha sem loja: nada é cobrado, e o resultado diz o grupo e que a ficha está sem loja e não foi cobrada', async () => {
   const g = await grupoComFichaSemLoja('DuasPagantes', { lojas: 2 })
   const r = await gerarCobrancas(CRON)

@@ -357,6 +357,48 @@ test('ficha já ligada: a mesma loja de novo não muda nada; outra loja é recus
   assert.deepEqual(await linhas(sql`select loja_id, loja_ligada_em::text as quando from adesoes_mova where id = ${g.adesaoId}`), [{ loja_id: g.segunda, quando: antes.quando }])
 })
 
+// ─── Grupo que já cobrou de uma loja que ficou sem ficha ─────────────────────
+const FRASE_COBRANCA_SEM_FICHA = 'Este grupo já tem cobrança de uma loja que ficou sem ficha. Ligar de novo recomeçaria a cobrança: fale com o suporte do MOVA.'
+/** Cobrança que o grupo já teve numa loja. Os grupos daqui ficam sem 1º acesso: o cron global do outro arquivo não os toca. */
+const cobrancaDoGrupo = (grupoId: string, lojaId: string, o: { tipo: 'mensalidade' | 'adesao'; status: string }) => db.execute(sql`
+  insert into mensalidades (grupo_id, loja_id, tipo, competencia, valor, vencimento, status)
+  values (${grupoId}, ${lojaId}, ${o.tipo}, ${o.tipo === 'adesao' ? null : '2026-12'}, 399, '2026-12-09', ${o.status})`)
+
+test('grupo que já pagou a 1ª mensalidade (contrato antigo), desligado da ficha e ligado de novo: ligar à mesma loja ou a outra é recusado, e a ficha segue sem loja nem data', async () => {
+  const g = await fichaDoGrupoDeDuasLojas('Religa', { versao: 1 })
+  assert.deepEqual(await ligarFichaALojaAction(g.adesaoId, g.lojaId), { ok: true })
+  await cobrancaDoGrupo(g.grupoId, g.lojaId, { tipo: 'mensalidade', status: 'paga' })
+  // O que o admin faz em Adesões: desliga o grupo da ficha e liga de novo. Com 2 lojas, o gatilho da 0256 deixa a ficha sem loja.
+  assert.deepEqual(await vincularGrupoAction(g.adesaoId, null), { ok: true, aviso: null })
+  assert.deepEqual(await vincularGrupoAction(g.adesaoId, g.grupoId), { ok: true, aviso: null })
+  const solta = await fichaDa(g.adesaoId)
+  assert.equal(solta.loja_id, null)
+  revalidadas.length = 0
+  for (const lojaId of [g.lojaId, g.segunda]) assert.deepEqual(await ligarFichaALojaAction(g.adesaoId, lojaId), { ok: false, erro: FRASE_COBRANCA_SEM_FICHA })
+  assert.deepEqual(await fichaDa(g.adesaoId), solta, 'nada mudou: sem loja, sem data de ligação e sem autor novo')
+  assert.deepEqual(revalidadas, [], 'recusa não recarrega a tela')
+})
+
+test('cobrança do grupo numa loja sem ficha barra a ligação, de qualquer tipo e status, inclusive a adesão que já está na outra loja (contrato novo)', async () => {
+  for (const tipo of ['mensalidade', 'adesao'] as const) {
+    for (const status of ['aberta', 'paga', 'cancelada']) {
+      const g = await fichaDoGrupoDeDuasLojas(`Barra-${tipo}-${status}`, { versao: 2 })
+      await cobrancaDoGrupo(g.grupoId, g.lojaId, { tipo, status })
+      assert.deepEqual(await ligarFichaALojaAction(g.adesaoId, g.segunda), { ok: false, erro: FRASE_COBRANCA_SEM_FICHA }, `${tipo} ${status}`)
+      assert.equal((await fichaDa(g.adesaoId)).loja_id, null, `${tipo} ${status}`)
+      assert.deepEqual((await adesoesDoGrupo(g.grupoId)).map(a => a.loja_id), tipo === 'adesao' ? [g.lojaId] : [], `${tipo} ${status}: nada nasce na loja pedida`)
+    }
+  }
+})
+
+test('o pedido repetido da mesma ligação segue dando ok quando a loja ligada já tem cobrança: a loja tem ficha, então não é uma loja que ficou sem ela', async () => {
+  const g = await fichaDoGrupoDeDuasLojas('Repete')
+  assert.deepEqual(await ligarFichaALojaAction(g.adesaoId, g.segunda), { ok: true })
+  await cobrancaDoGrupo(g.grupoId, g.segunda, { tipo: 'adesao', status: 'aberta' })
+  assert.deepEqual(await ligarFichaALojaAction(g.adesaoId, g.segunda), { ok: true })
+  assert.equal((await fichaDa(g.adesaoId)).loja_id, g.segunda)
+})
+
 test('só admin_geral liga: aux_adm, admin_socio e admin_rede são recusados e a ficha não muda', async () => {
   const g = await fichaDoGrupoDeDuasLojas('SoGeralLiga')
   for (const papel of ['aux_adm', 'admin_socio', 'admin_rede']) {

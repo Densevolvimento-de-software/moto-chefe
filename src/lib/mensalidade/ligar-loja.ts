@@ -35,6 +35,13 @@ export async function ligarFichaALoja(
   if (loja.tipo === 'cd') return recusar('O CD não paga mensalidade')
   if (!loja.ativa) return recusar('Loja desativada não gera cobrança')
 
+  // O grupo já cobrou de uma loja que hoje não tem ficha: a ficha foi solta depois de cobrar (o grupo foi desligado dela e ligado de novo).
+  // Ligar de novo recomeçaria a cobrança (a taxa do contrato antigo outra vez) ou nunca cobraria (a adesão do grupo já está na outra loja).
+  // Até a 0257 há uma ficha por grupo; com 2+, o PR6 revê esta regra.
+  const { rows: soltas } = await exec.execute(sql`select 1 from mensalidades m where m.grupo_id = ${ficha.grupoId}
+    and not exists (select 1 from adesoes_mova o where o.loja_id = m.loja_id) limit 1`) as unknown as { rows: unknown[] }
+  if (soltas.length > 0) return recusar('Este grupo já tem cobrança de uma loja que ficou sem ficha. Ligar de novo recomeçaria a cobrança: fale com o suporte do MOVA.')
+
   // Savepoint: se o índice único da loja barrar, só esta gravação se desfaz (na `db` é uma transação de uma gravação só).
   try {
     const ligada = await exec.transaction(sp => sp.update(adesoesMova)
