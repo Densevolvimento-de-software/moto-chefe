@@ -245,3 +245,66 @@ test('T11: dois cliques seguidos mandam um pedido só; enquanto envia, o cartão
   assert.ok(textoDo(cartao('Homologação')).includes('Na Nota Gateway: série 2, próximo número 20'))
   assert.equal(campoDo(cartao('Homologação'), 'Próximo número').value, '')
 })
+
+/** O servidor de mentira da confirmação: pede as frases até o pedido voltar com elas, ao pé da letra, em `confirmado`. */
+const pedeConfirmar = (frases: string[]) => async (p: PedidoDeGravacao): Promise<ResultadoNumeracao> =>
+  p.confirmado?.length === frases.length && frases.every(f => p.confirmado?.includes(f))
+    ? { ok: true, numeracao: { serie: p.serie, proximoNumero: p.proximoNumero } }
+    : { ok: false, confirmar: frases }
+
+const caixaDe = (c: HTMLElement) =>
+  [...c.querySelectorAll('div[role="group"]')].find(d => document.getElementById(d.getAttribute('aria-labelledby') ?? '')?.textContent === 'Confirmar antes de gravar') as HTMLElement | undefined
+
+test('T7: quando o servidor pede confirmação, as frases aparecem ao pé da letra com a linha do Bling da série digitada, o foco vai à caixa, "Voltar" fecha sem gravar e mexer num campo também; "Gravar na Nota Gateway" reenvia o mesmo pedido com as frases', async () => {
+  const frases = ['Os números 1301 a 1349 não têm nota do MOVA. Se não foram usados por outro sistema, precisam ser inutilizados até o dia 10 do mês seguinte.', 'A Nota Gateway está no número 1300. Confira antes de gravar.']
+  gravar.mock.mockImplementation(pedeConfirmar(frases))
+  situacao.mock.mockImplementation(async () => lida(painelDe({ Producao: { ultimasDoBling: [{ serie: '1', numero: 1100, data: '2026-11-05' }, { serie: '3', numero: 40, data: null }] } })))
+  const t = await abrir()
+  await preencher('Produção', 'Próximo número', '1350')
+  await t.clique('Salvar numeração de produção')
+  const caixa = caixaDe(cartao('Produção'))
+  assert.ok(caixa, 'a caixa de confirmação abriu')
+  assert.ok(ehOMesmo(document.activeElement, caixa), 'o foco está na caixa')
+  assert.deepEqual([...caixa.querySelectorAll('p')].map(p => p.textContent), [
+    'Confirmar antes de gravar',
+    'Última nota do Bling guardada no MOVA, série 1: nº 1100, de 05/11/2026. Pode haver outra depois.',
+    ...frases,
+  ])
+  assert.equal(pedidos()[0].confirmado, undefined)
+
+  await t.clique('Voltar')
+  assert.equal(caixaDe(cartao('Produção')), undefined)
+  assert.equal(gravar.mock.callCount(), 1, 'Voltar não grava')
+  assert.equal(campoDo(cartao('Produção'), 'Próximo número').value, '1350')
+  assert.ok(ehOMesmo(document.activeElement, botao('Salvar numeração de produção')))
+
+  await t.clique('Salvar numeração de produção')
+  assert.ok(caixaDe(cartao('Produção')))
+  await preencher('Produção', 'Próximo número', '1351')
+  assert.equal(caixaDe(cartao('Produção')), undefined, 'mexer num campo fecha a confirmação')
+  assert.equal(gravar.mock.callCount(), 2)
+
+  await t.clique('Salvar numeração de produção')
+  await t.clique('Gravar na Nota Gateway')
+  assert.deepEqual(pedidos()[3], { ...pedidos()[2], confirmado: frases })
+  assert.equal(pedidos()[2].proximoNumero, 1351)
+  assert.ok(textoDo(cartao('Produção')).includes('Gravada na Nota Gateway: série 1, próximo número 1351.'))
+  assert.equal(caixaDe(cartao('Produção')), undefined)
+})
+
+test('T8: se o segundo envio pede outras frases, a caixa troca as frases, avisa que os números mudaram e leva o foco de volta; o terceiro envio leva as frases novas', async () => {
+  gravar.mock.mockImplementationOnce(async () => ({ ok: false, confirmar: ['Frase A do servidor'] }), 0)
+  gravar.mock.mockImplementationOnce(async () => ({ ok: false, confirmar: ['Frase B do servidor'] }), 1)
+  const t = await abrir()
+  await preencher('Produção', 'Próximo número', '1350')
+  await t.clique('Salvar numeração de produção')
+  assert.ok(!textoDaTela().includes('Os números mudaram'), 'a primeira vez não avisa')
+  campoDo(cartao('Produção'), 'Série').focus()
+  await t.clique('Gravar na Nota Gateway')
+  const caixa = caixaDe(cartao('Produção'))!
+  assert.ok(textoDo(caixa).includes('Os números mudaram desde a última conferência. Leia de novo antes de gravar.'))
+  assert.ok(textoDo(caixa).includes('Frase B do servidor') && !textoDo(caixa).includes('Frase A do servidor'))
+  assert.ok(ehOMesmo(document.activeElement, caixa), 'o foco voltou à caixa')
+  await t.clique('Gravar na Nota Gateway')
+  assert.deepEqual(pedidos().map(p => p.confirmado), [undefined, ['Frase A do servidor'], ['Frase B do servidor']])
+})

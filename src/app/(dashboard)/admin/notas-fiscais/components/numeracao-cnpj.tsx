@@ -7,7 +7,8 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { dataPuraBr } from '@/lib/data-venda'
 import type { ConfigNotaGateway } from '@/lib/notagateway/client'
-import { FRASE_NAO_CONFIRMOU, FRASE_SERIE, validarNumeracaoPedida, type Numeracao, type NumeracaoNoPainel, type UltimaDoBling } from '@/lib/notagateway/numeracao'
+import type { PedidoDeGravacao } from '@/lib/notagateway/gravar-numeracao'
+import { confirmouTudo, FRASE_NAO_CONFIRMOU, FRASE_SERIE, validarNumeracaoPedida, type Numeracao, type NumeracaoNoPainel, type UltimaDoBling } from '@/lib/notagateway/numeracao'
 import type { LinhaCnpj } from '@/lib/notagateway/notas-fiscais-tela'
 import type { SituacaoNaNg } from '@/lib/notagateway/situacao-na-ng'
 import { gravarNumeracaoAction } from '../actions'
@@ -45,7 +46,9 @@ export function NumeracaoCnpj({ grupoId, c, situacao, aoMudarAtual }: {
 
 /** Mensagem do cartão: o sucesso fala na região de status, a recusa no alerta. `campo` é o que o limite apontou. */
 type Mensagem = { tipo: 'sucesso' | 'erro'; texto: string; campo?: 'serie' | 'proximo' }
-type AlvoDoFoco = 'salvar' | 'serie' | 'proximo'
+type AlvoDoFoco = 'salvar' | 'serie' | 'proximo' | 'caixa'
+/** O pedido que o servidor quer ver confirmado e as frases dele, como vieram; `mudou` é a segunda leitura das frases que não bate com a primeira. */
+type Confirmacao = { pedido: PedidoDeGravacao; frases: string[]; mudou: boolean }
 
 function CartaoDeNumeracao({ grupoId, cnpjGrupoId, ambiente, dados, aoMudarAtual }: {
   grupoId: string; cnpjGrupoId: string; ambiente: Ambiente; dados: NumeracaoNoPainel
@@ -59,22 +62,30 @@ function CartaoDeNumeracao({ grupoId, cnpjGrupoId, ambiente, dados, aoMudarAtual
   const [mensagem, setMensagem] = useState<Mensagem | null>(null)
   // useState e não useTransition, pelo motivo de `envio-a1.tsx`. A ref fecha o intervalo entre o clique e o desenho do botão travado.
   const [gravando, setGravando] = useState(false)
+  const [confirmacao, setConfirmacao] = useState<Confirmacao | null>(null)
   const emVoo = useRef(false)
   const [foco, pedirFoco] = useState<{ alvo: AlvoDoFoco } | null>(null)
   const salvarRef = useRef<HTMLButtonElement>(null)
   const serieRef = useRef<HTMLInputElement>(null)
   const proximoRef = useRef<HTMLInputElement>(null)
+  const caixaRef = useRef<HTMLDivElement>(null)
   // O foco só vai depois do desenho: com o botão ainda travado, `focus()` não faz nada.
   useEffect(() => {
-    if (foco) ({ salvar: salvarRef, serie: serieRef, proximo: proximoRef })[foco.alvo].current?.focus()
+    if (foco) ({ salvar: salvarRef, serie: serieRef, proximo: proximoRef, caixa: caixaRef })[foco.alvo].current?.focus()
   }, [foco])
 
   function mexer(atualizar: () => void) {
     atualizar()
     setMensagem(null)
+    setConfirmacao(null)
   }
 
-  async function gravar(e: FormEvent) {
+  function voltar() {
+    setConfirmacao(null)
+    pedirFoco({ alvo: 'salvar' })
+  }
+
+  function salvar(e: FormEvent) {
     e.preventDefault()
     if (emVoo.current) return
     // Só dígitos viram número: `Number('1e3')` daria 1000 e "1.300" não é número para o servidor.
@@ -86,17 +97,24 @@ function CartaoDeNumeracao({ grupoId, cnpjGrupoId, ambiente, dados, aoMudarAtual
       pedirFoco({ alvo: campo })
       return
     }
+    void enviar({ grupoId, cnpjGrupoId, ambiente, ...pedida.numeracao, esperado: atual })
+  }
+
+  async function enviar(pedido: PedidoDeGravacao) {
+    if (emVoo.current) return
     emVoo.current = true
     setGravando(true)
     let r: Awaited<ReturnType<typeof gravarNumeracaoAction>>
     try {
-      r = await gravarNumeracaoAction({ grupoId, cnpjGrupoId, ambiente, ...pedida.numeracao, esperado: atual })
+      r = await gravarNumeracaoAction(pedido)
     } catch {
       // A resposta pode ter caído depois de o POST sair: não se diz que nada foi gravado.
       r = { ok: false, erro: FRASE_NAO_CONFIRMOU }
     }
     emVoo.current = false
     setGravando(false)
+    // Qualquer resposta que não seja pedir confirmação encerra a que estava aberta.
+    setConfirmacao(antes => 'confirmar' in r ? { pedido, frases: r.confirmar, mudou: !!antes && !confirmouTudo(antes.frases, r.confirmar) } : null)
     if (r.ok) {
       aoMudarAtual(ambiente, r.numeracao)
       setSerie(r.numeracao.serie)
@@ -107,12 +125,15 @@ function CartaoDeNumeracao({ grupoId, cnpjGrupoId, ambiente, dados, aoMudarAtual
       if (r.atual !== undefined) aoMudarAtual(ambiente, r.atual)
       setMensagem({ tipo: 'erro', texto: r.erro })
       pedirFoco({ alvo: 'salvar' })
+    } else {
+      setMensagem(null)
+      pedirFoco({ alvo: 'caixa' })
     }
   }
 
   const apontado = (campo: 'serie' | 'proximo') => mensagem?.campo === campo
   return (
-    <form role="group" aria-labelledby={`${id}-nome`} onSubmit={gravar} className="space-y-3 rounded-lg border bg-muted/60 p-3">
+    <form role="group" aria-labelledby={`${id}-nome`} onSubmit={salvar} className="space-y-3 rounded-lg border bg-muted/60 p-3">
       <p id={`${id}-nome`} className="text-xs font-medium text-muted-foreground">{nome}</p>
       <div className="space-y-1 text-sm">
         <p>
@@ -139,6 +160,22 @@ function CartaoDeNumeracao({ grupoId, cnpjGrupoId, ambiente, dados, aoMudarAtual
         />
       </div>
       {mensagem?.tipo === 'erro' && <p id={`${id}-erro`} role="alert" className="text-sm text-destructive">{mensagem.texto}</p>}
+      {confirmacao && (
+        <div
+          ref={caixaRef} role="group" aria-labelledby={`${id}-confirmar`} tabIndex={-1}
+          className="space-y-2 rounded-lg border border-warning/50 bg-warning/10 p-3 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+        >
+          <p id={`${id}-confirmar`} className="font-semibold">Confirmar antes de gravar</p>
+          {confirmacao.mudou && <p>Os números mudaram desde a última conferência. Leia de novo antes de gravar.</p>}
+          {/* A linha do Bling é só para conferir: o servidor não a conhece, e `confirmado` leva só as frases dele. */}
+          {ambiente === 'Producao' && dados.ultimasDoBling.filter(u => u.serie === confirmacao.pedido.serie).map(u => <p key={u.serie}>{linhaDoBling(u)}</p>)}
+          {confirmacao.frases.map(f => <p key={f}>{f}</p>)}
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button type="button" variant="outline" size="sm" wrap disabled={gravando} onClick={voltar} className={AREA_DE_TOQUE_NO_CELULAR}>Voltar</Button>
+            <Button type="button" size="sm" wrap disabled={gravando} onClick={() => void enviar({ ...confirmacao.pedido, confirmado: confirmacao.frases })} className={AREA_DE_TOQUE_NO_CELULAR}>Gravar na Nota Gateway</Button>
+          </div>
+        </div>
+      )}
       <p role="status" className="text-sm empty:hidden">{gravando ? 'Gravando...' : mensagem?.tipo === 'sucesso' ? mensagem.texto : ''}</p>
       <Button ref={salvarRef} type="submit" size="sm" wrap disabled={gravando} className={AREA_DE_TOQUE_NO_CELULAR}>{`Salvar numeração de ${nome.toLowerCase()}`}</Button>
     </form>
