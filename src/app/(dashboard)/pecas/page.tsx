@@ -53,7 +53,10 @@ export default async function PecasPage({
   // Estoque por loja (#195): o catálogo mostra o saldo de uma loja só. Admin escolhe
   // entre as do grupo ativo (?estoque=); os outros veem a própria.
   const lojaIdsGrupo = await listarLojaIdsDoGrupoAtivo(usuario)
-  const lojaEstoqueId = lojaDoEstoque(usuario, lojaIdsGrupo, params.estoque)
+  // O CD não guarda peça (ADR-0030): não é loja de estoque aqui, e `?estoque=<CD>` cai no caminho de loja inválida. Lojas desativadas
+  // seguem escolhíveis, como sempre; o saldo e os totais (`escopo`) continuam contando o grupo inteiro.
+  const lojaIdsDoEstoque = (await listarLojasDoGrupoAtivo(usuario, { somenteAtivas: false })).map(l => l.id)
+  const lojaEstoqueId = lojaDoEstoque(usuario, lojaIdsDoEstoque, params.estoque)
 
   const [pecas, lojasOpts, vendas] = await Promise.all([
     contaDoGrupoAtivo(usuario).then(contaId => listarPecas(db, { papel: usuario.papel, contaId }, { lojaId: lojaEstoqueId, escopo: lojaIdsGrupo })),
