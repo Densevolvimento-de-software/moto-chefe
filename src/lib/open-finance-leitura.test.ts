@@ -82,8 +82,10 @@ test('conta sem id, com id vazio ou com espaço (inclusive tab e quebra de linha
   }
 })
 
-test('resposta sem nenhuma conta é "sem contas", e não uma lista vazia', () => {
+test('resposta sem nenhuma conta bancária é "sem contas", com ou sem cartão', () => {
   assert.deepEqual(linhasDaLeitura([]), { situacao: 'sem_contas' })
+  assert.deepEqual(linhasDaLeitura([cartao()]), { situacao: 'sem_contas' })
+  assert.equal(linhasDaLeitura([cartao(), banco()]).situacao, 'lida')
 })
 
 test('sumidas: guardada que não veio e ainda não estava marcada; a já marcada e a que veio ficam de fora', () => {

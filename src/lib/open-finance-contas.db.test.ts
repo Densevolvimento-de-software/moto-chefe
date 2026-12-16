@@ -205,16 +205,22 @@ test('conta sem id ou com espaço no id: a leitura falha e nada grava', async ()
   assert.deepEqual(await linhas(g.grupoId), [])
 })
 
+// Sem nenhuma conta BANCÁRIA, nada se grava e ninguém é riscado, mesmo que a lista de cartões venha cheia: sem a lista de
+// contas, não dá para saber o que sumiu.
+const cartaoDaResposta = novoId('c-resposta')
 for (const [nome, cenario] of [
   ['listas vazias', { contas: { BANK: [], CREDIT: [] } }],
   ['texto sem o campo da lista', { lista: { BANK: { texto: '{}' }, CREDIT: { texto: '{"total":0}' } } }],
+  ['contas vazias e um cartão', { contas: { BANK: [], CREDIT: [cartao(cartaoDaResposta)] } }],
+  ['contas sem o campo da lista e um cartão', { lista: { BANK: { texto: '{}' } }, contas: { CREDIT: [cartao(cartaoDaResposta)] } }],
 ] as [string, CenarioMcpai][]) {
-  test(`URL sem nenhuma conta (${nome}): avisa e ninguém vira sumido`, async () => {
+  test(`URL sem nenhuma conta bancária (${nome}): avisa e ninguém vira sumido`, async () => {
     const g = await grupoComUrl('A')
-    const [b1, b2] = [novoId('b1'), novoId('b2')]
-    instalar({ contas: { BANK: [banco(b1), banco(b2)] } })
+    const [b1, b2, c1] = [novoId('b1'), novoId('b2'), novoId('c1')]
+    instalar({ contas: { BANK: [banco(b1), banco(b2)], CREDIT: [cartao(c1)] } })
     await lerContasDoGrupo(g.grupoId)
     const antes = await linhas(g.grupoId)
+    assert.equal(antes.length, 3)
     falso!.restaurar()
     instalar(cenario)
     assert.deepEqual(await lerContasDoGrupo(g.grupoId), {

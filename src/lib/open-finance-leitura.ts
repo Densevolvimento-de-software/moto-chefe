@@ -15,7 +15,8 @@ export type LinhaLida = {
 
 export type LeituraDasContas =
   | { situacao: 'lida'; linhas: LinhaLida[] }
-  // O mcp.ai respondeu sem nenhuma conta (teste grátis vencido responde assim, sem erro): não há o que guardar nem quem riscar.
+  // O mcp.ai respondeu sem nenhuma conta BANCÁRIA (teste grátis vencido responde assim, sem erro), mesmo que traga cartões:
+  // sem a lista de contas não dá para saber o que sumiu, então não há o que guardar nem quem riscar.
   | { situacao: 'sem_contas' }
   // Conta sem id, ou com espaço no id: o banco recusa (0249), então a leitura inteira conta como falha.
   | { situacao: 'invalida' }
@@ -49,7 +50,7 @@ function titularDaLinha(c: ContaDaUrl, porConexao: Map<string, Set<string>>): st
 }
 
 export function linhasDaLeitura(contas: ContaDaUrl[]): LeituraDasContas {
-  if (contas.length === 0) return { situacao: 'sem_contas' }
+  if (!contas.some(c => c.tipo === 'BANK')) return { situacao: 'sem_contas' }
   if (!contas.every(c => idValido(c.id))) return { situacao: 'invalida' }
 
   const porConexao = titularesPorConexao(contas)
