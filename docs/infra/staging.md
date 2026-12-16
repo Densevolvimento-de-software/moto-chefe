@@ -194,6 +194,10 @@ local; no Preview da Vercel), nunca por chat, arquivo versionado ou commit.
   mesmo em homologação, a gravação é recusada sem POST. Empresa real ainda sem numeração de produção
   passa pela trava, e o POST muda o cadastro real dela. Para testar, o CNPJ do grupo tem de ser o da empresa de teste, senão a
   conferência do CNPJ recusa (`docs/fiscal/ng-incluir-alterar-empresa.md`).
+  A tela do painel (Admin › Notas fiscais) não muda fora da produção: os dois cartões da numeração aparecem
+  e a recusa do servidor sai no cartão com a frase dela ("A numeração de produção só é gravada no MOVA em
+  produção." ou "Esta empresa tem numeração de produção..."). Com a credencial em produção, a própria leitura é
+  recusada e o bloco fica sem campos.
 - Sem webhook na Nota Gateway: o cadastro vale para a conta inteira, e os eventos da produção
   viriam para o staging.
 - O seed esvazia o `public` inteiro, `notagateway_config` junto: depois dele, refaça a partir do
