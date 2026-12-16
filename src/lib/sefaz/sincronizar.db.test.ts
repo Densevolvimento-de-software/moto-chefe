@@ -261,9 +261,9 @@ test('Radar com 2 CNPJs: o B lê com a janela do A fechada, cada um guarda o seu
   assert.equal(requests.length, 0)
 })
 
-// Junção de grupos (#637): o CNPJ passa para outro grupo da mesma Conta levando a loja, a linha de estado e o A1 (o que o script de junção
-// faz, numa instrução só: as FKs compostas conferem no fim). O destino já tem um CNPJ com linha de estado, e a PK por grupo recusaria a
-// 2ª linha. O CNPJ que chegou continua do NSU em que parou, e o que já estava lá segue com o dele.
+// Junção de grupos (#637): o CNPJ passa para outro grupo da mesma Conta levando a loja, a linha de estado e o A1, numa instrução só (as FKs
+// compostas conferem no fim). O destino já tem um CNPJ com linha de estado: com a PK por grupo a 2ª linha do grupo não entraria. O CNPJ que
+// chegou continua do NSU em que parou, e o que já estava lá segue com o dele.
 test('Radar: CNPJ que muda de grupo leva a linha de estado e continua do NSU em que parou, sem mexer na linha do CNPJ que já estava lá', async () => {
   const [cnpjX, cnpjY] = [cnpjDeTeste(), cnpjDeTeste()]
   const origem = await semearContaBase(db, { prefixo: 'RAD819', nome: `juncao-origem-${runId}-${++sequence}`, cnpj: cnpjX })
