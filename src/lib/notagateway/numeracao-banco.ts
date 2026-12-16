@@ -34,9 +34,11 @@ async function ultimaDoMova(exec: Leitor, cnpjGrupoId: string, ambiente: Ambient
 }
 
 /**
- * O maior número por série que o Bling emitiu para o CNPJ, com a data dele. O acervo não tem CNPJ nem Conta: o CNPJ sai da chave
- * (posições 7 a 20; série 23 a 25; número 26 a 34, MOC 7.0 Visão Geral, tabela 2-1) e a Conta, do grupo da linha. Qualquer situação
- * conta: a rejeitada também pode ter gasto o número. Sem chave de 44 números, não dá para saber de quem é, e a linha fica de fora.
+ * O maior número por série das NF-e de saída guardadas do Bling para o CNPJ, com a data dele. O último número usado lá pode ser maior:
+ * o acervo não tem nota de entrada própria (devolução) nem o que saiu depois da carga. Ele não tem CNPJ nem Conta: o CNPJ sai da chave
+ * (posições 7 a 20; modelo 21 e 22; série 23 a 25; número 26 a 34, MOC 7.0 Visão Geral, tabela 2-1) e a Conta, do grupo da linha.
+ * Qualquer situação conta: a rejeitada também pode ter gasto o número. Sem chave de 44 números, não dá para saber de quem é, e a linha
+ * fica de fora; a de outro modelo (65, NFC-e) também, porque a numeração dela é outra.
  */
 async function ultimasDoBling(exec: Leitor, contaId: string, cnpj: string): Promise<UltimaDoBling[]> {
   const t = nfeBlingArquivo
@@ -48,6 +50,7 @@ async function ultimasDoBling(exec: Leitor, contaId: string, cnpj: string): Prom
     data: sql<string | null>`(array_agg(to_char(${t.dataEmissao}, 'YYYY-MM-DD') order by ${numero} desc))[1]`,
   }).from(t).innerJoin(grupos, eq(grupos.id, t.grupoId)).where(and(
     eq(grupos.contaId, contaId), sql`${t.chave} ~ '^[0-9]{44}$'`, sql`substring(${t.chave} from 7 for 14) = ${cnpj}`,
+    sql`substring(${t.chave} from 21 for 2) = '55'`,
   )).groupBy(serie).orderBy(serie)
   return linhas.map(l => ({ serie: semZerosAEsquerda(l.serie), numero: l.numero, data: l.data }))
 }

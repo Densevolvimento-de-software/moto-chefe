@@ -13,9 +13,9 @@ export type UltimaDoBling = { serie: string; numero: number; data: string | null
 export type NumeracaoNoPainel = {
   /** Série e próximo número na NG; null = "não configurada". */
   atual: Numeracao | null
-  /** Maior número usado pelo MOVA na série de `atual`; null = nenhuma nota (ou sem série). */
+  /** Maior número usado pelo MOVA na série de `atual`; null = nenhuma nota, sem série ou a consulta ao banco falhou. */
   ultimaDoMova: number | null
-  /** Só em produção: as notas que o Bling emitiu antes do MOVA; vazio na homologação. */
+  /** Só em produção: NF-e de saída guardadas do Bling, a maior por série. Vazio na homologação, sem nota guardada ou se a consulta falhou. */
   ultimasDoBling: UltimaDoBling[]
   /** Só a homologação não configurada; ver `sugestaoDaNumeracao`. */
   sugestao: Numeracao | null

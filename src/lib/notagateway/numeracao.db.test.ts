@@ -94,8 +94,8 @@ async function faixa(tx: Tx, e: Escopo, o: { inicial: number; final: number; sit
 }
 
 /** Chave de 44 dígitos: cUF(2) AAMM(4) CNPJ(14) modelo(2) série(3) número(9) tpEmis(1) cNF(8) DV(1). */
-const chaveDe = (cnpj: string, serie: string, numero: number) =>
-  `31${'2603'}${cnpj}55${serie.padStart(3, '0')}${String(numero).padStart(9, '0')}1${'12345678'}0`
+const chaveDe = (cnpj: string, serie: string, numero: number, modelo = '55') =>
+  `31${'2603'}${cnpj}${modelo}${serie.padStart(3, '0')}${String(numero).padStart(9, '0')}1${'12345678'}0`
 
 /** Nota do acervo do Bling do grupo; `chave` nula é a nota sem chave. */
 async function noAcervo(tx: Tx, grupoId: string, o: { chave: string | null; data?: string | null; situacao?: string }) {
@@ -168,7 +168,7 @@ test('a última do MOVA é só do CNPJ e do ambiente da numeração: nota de out
   })
 })
 
-test('N05b: o acervo do Bling mostra só as notas da chave com o CNPJ pedido e do grupo da Conta dele; sem chave ou com chave inválida fica de fora', async () => {
+test('N05b: o acervo do Bling mostra só as NF-e (modelo 55) da chave com o CNPJ pedido e do grupo da Conta dele; sem chave ou com chave inválida fica de fora', async () => {
   await emTransacaoDesfeita(async tx => {
     const a = await contaComEmpresa(tx, 'BlingA', 'Producao')
     const b = await contaComEmpresa(tx, 'BlingB', 'Producao')
@@ -181,6 +181,8 @@ test('N05b: o acervo do Bling mostra só as notas da chave com o CNPJ pedido e d
     await noAcervo(tx, a.grupoId, { chave: chaveDe(cnpjOutro, '1', 9000), data: '2026-03-05' })
     // Outra Conta com o CNPJ de A na chave: o acervo também não tem Conta, e ela sai do grupo da linha.
     await noAcervo(tx, b.grupoId, { chave: chaveDe(a.cnpj, '1', 7000), data: '2026-03-06' })
+    // NFC-e (modelo 65) do mesmo CNPJ e série: a numeração dela é outra.
+    await noAcervo(tx, a.grupoId, { chave: chaveDe(a.cnpj, '1', 6000, '65'), data: '2026-03-07' })
     await noAcervo(tx, a.grupoId, { chave: null })
     await noAcervo(tx, a.grupoId, { chave: chaveDe(a.cnpj, '1', 99999).slice(0, 40) })
     await noAcervo(tx, a.grupoId, { chave: `${chaveDe(a.cnpj, '1', 99999).slice(0, 43)}X` })
