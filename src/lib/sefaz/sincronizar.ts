@@ -59,11 +59,9 @@ export type ResultadoSync = {
  *
  * Quando o CNPJ ainda não tem linha em `nfe_dfe_sync`, o INSERT cria a linha
  * (com os defaults de `ult_nsu`/`max_nsu` = '0') e a devolve. Ele não nomeia
- * a chave do ON CONFLICT: não depende de qual unique a tabela tem (o grupo até
- * a 0259, o CNPJ depois). Se não pôs nada, a linha já existe com a janela
- * fechada, ou outro pedido do mesmo CNPJ a criou agora: nos dois casos
- * `esperando`. Antes da 0259 o 2º CNPJ de um grupo também cai aqui, porque a
- * PK por grupo não deixa criar a linha dele.
+ * a chave do ON CONFLICT: o `DO NOTHING` vale para qualquer unique, e a PK é o
+ * CNPJ (0259). Se não pôs nada, a linha já existe com a janela fechada, ou
+ * outro pedido do mesmo CNPJ a criou agora: nos dois casos `esperando`.
  */
 async function reivindicarJanela(grupoId: string, cnpjGrupoId: string, agora: Date): Promise<{ ultNsu: string; maxNsu: string } | null> {
   const agoraIso = agora.toISOString()
@@ -125,8 +123,7 @@ export async function sincronizarCnpj(
   if (!escolhido.ok) return { status: 'cnpj_recusado', motivo: escolhido.motivo, documentos: 0, descartados: 0 }
   const cnpj = escolhido.cnpj
   if (!cnpj.ativo) return { status: 'cnpj_inativo', documentos: 0, descartados: 0 }
-  // A linha de estado deste CNPJ: a janela a cria antes de qualquer gravação abaixo. O par grupo + CNPJ serve às duas chaves únicas
-  // (a por grupo de hoje e a por CNPJ da 0259), então nenhum update depende de qual delas a tabela tem.
+  // A linha de estado deste CNPJ: a janela a cria antes de qualquer gravação abaixo.
   const estadoDoCnpj = and(eq(nfeDfeSync.grupoId, grupoId), eq(nfeDfeSync.cnpjGrupoId, cnpj.id))
 
   const claim = await reivindicarJanela(grupoId, cnpj.id, agora)
