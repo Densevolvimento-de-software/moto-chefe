@@ -48,22 +48,38 @@ export function sugestaoDaNumeracao(ambiente: Ambiente, atual: Numeracao | null)
 
 export const FRASE_PRODUCAO_SO_NA_PRODUCAO = 'A numeração de produção só é gravada no MOVA em produção.'
 export const FRASE_EMPRESA_COM_PRODUCAO = 'Esta empresa tem numeração de produção. Fora da produção, o MOVA não grava a numeração dela.'
+export const FRASE_OUTRA_EMPRESA = 'A empresa na Nota Gateway não é deste CNPJ. Confira a credencial.'
+export const FRASE_NUMERACAO_MUDOU = 'A numeração mudou na Nota Gateway desde que você abriu o painel. Confira os números e grave de novo.'
 
 /** O que a tela e o servidor pedem à gravação antes de o POST sair: recusa (com a numeração que a NG tem agora, se mudou) ou as frases a confirmar. */
 export type Barreira = { erro: string; atual?: Numeracao | null } | { confirmar: string[] }
 
 const ehObjeto = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 const ausente = (v: unknown) => v === undefined || v === null
+// Valor de quem ainda não configurou: o que a NG ou o C# põem de padrão (texto em branco, zero), como o `null` do ambiente inteiro.
+const emBranco = (v: unknown) => ausente(v) || v === 0 || (typeof v === 'string' && v.trim() === '')
+
+/** O pedido vem do navegador: o que não é uma numeração (ou o `null` de "não configurada") nunca é igual à da NG. */
+export function mesmaNumeracao(pedida: unknown, naNg: Numeracao | null): boolean {
+  if (pedida === null || naNg === null) return pedida === naNg
+  return ehObjeto(pedida) && pedida.serie === naNg.serie && pedida.proximoNumero === naNg.proximoNumero
+}
 
 /**
- * O bloco `emissaoNFeProduto` da empresa como a gravação o usa. `null` quando o que está lá não dá para mesclar (não é objeto): quem chama
- * recusa, em vez de gravar por cima. `temProducao` vale para qualquer coisa que não seja ausente ou nula, mesmo ilegível: fora da produção,
- * ler "não há nada" onde há algo deixaria a homologação passar sobre uma empresa de verdade.
+ * O que a gravação lê do cadastro da empresa: o bloco `emissaoNFeProduto` para mesclar, a numeração atual do ambiente e se há numeração de
+ * produção. `null` quando o que está lá não dá para mesclar com segurança, e quem chama recusa em vez de gravar por cima: bloco ou ambiente
+ * que não é objeto, ou numeração que tem valor mas o MOVA não lê (série vazia com número, número em texto): ler "não há nada" ali
+ * deixaria a gravação passar por cima de um valor que o painel nem mostrou. `temProducao` vale para qualquer coisa que não seja ausente
+ * ou nula, ilegível ou não, pelo mesmo motivo: fora da produção, ele decide se a homologação pode gravar.
  */
-export function emissaoParaGravar(empresa: Record<string, unknown>, ambiente: Ambiente): { bloco: Record<string, unknown>; temProducao: boolean } | null {
+export function emissaoParaGravar(
+  empresa: Record<string, unknown>, ambiente: Ambiente,
+): { bloco: Record<string, unknown>; atual: Numeracao | null; temProducao: boolean } | null {
   const bloco = empresa.emissaoNFeProduto ?? {}
   if (!ehObjeto(bloco)) return null
   const doAmbiente = bloco[CHAVE_DO_AMBIENTE[ambiente]]
   if (!ausente(doAmbiente) && !ehObjeto(doAmbiente)) return null
-  return { bloco, temProducao: !ausente(bloco[CHAVE_DO_AMBIENTE.Producao]) }
+  const atual = numeracaoDaEmpresa(empresa)[ambiente]
+  if (atual === null && ehObjeto(doAmbiente) && !(emBranco(doAmbiente.serieNFe) && emBranco(doAmbiente.sequencialNFe))) return null
+  return { bloco, atual, temProducao: !ausente(bloco[CHAVE_DO_AMBIENTE.Producao]) }
 }

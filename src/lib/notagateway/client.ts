@@ -4,9 +4,10 @@ import { eq } from 'drizzle-orm'
 import { ambienteDaNg, ambienteLiberado, ForaDaProducao } from './ambiente'
 import type { EmitenteDanfe } from './emitente-danfe'
 import { credencialCompleta } from './credencial-tela'
-import { serieEUfDaEmpresa } from './inutilizacao'
+import { serieEUfDaEmpresa, ufDaEmpresaLida } from './inutilizacao'
 import { FRASE_CADASTRO_NAO_LIDO } from './avisos-cadastro'
-import { emissaoParaGravar, FRASE_EMPRESA_COM_PRODUCAO, FRASE_PRODUCAO_SO_NA_PRODUCAO, numeracaoDaEmpresa, type Barreira, type Numeracao } from './numeracao'
+import { emissaoParaGravar, FRASE_EMPRESA_COM_PRODUCAO, FRASE_NUMERACAO_MUDOU, FRASE_OUTRA_EMPRESA, FRASE_PRODUCAO_SO_NA_PRODUCAO, CHAVE_DO_AMBIENTE, mesmaNumeracao, numeracaoDaEmpresa, type Barreira, type Numeracao } from './numeracao'
+import { somenteDigitos } from '@/lib/grupo-cnpj'
 import { codigoDocumentado, codigosDaRecusa } from './recusa'
 import { tokenDaNotaGateway } from './token'
 import { RecusaUsuario } from '@/lib/resultado-action'
@@ -377,6 +378,14 @@ export type AntesDeEnviar = (lido: { atual: Numeracao | null; uf: string | null 
 
 export type GravacaoNaNg =
   | { tipo: 'barrada'; barreira: Barreira }
+  /** A NG já tinha esta numeração: nada a gravar, nem log. */
+  | { tipo: 'igual'; numeracao: Numeracao }
+  /** Relido = pedido. */
+  | { tipo: 'gravada'; numeracao: Numeracao }
+  /** POST 4xx: a NG não aceitou e não mudou nada. */
+  | { tipo: 'recusada_pela_ng' }
+  /** Não se sabe se a NG gravou: o POST pode chegar depois. */
+  | { tipo: 'sem_resposta' }
 
 const barrada = (barreira: Barreira): GravacaoNaNg => ({ tipo: 'barrada', barreira })
 
@@ -402,8 +411,34 @@ export async function gravarNumeracaoNaNg(cfg: ConfigNotaGateway, p: PedidoDeNum
     console.error('[numeracao] Consultar Empresa falhou:', e instanceof Error ? e.name : 'erro desconhecido')
     return barrada({ erro: FRASE_CADASTRO_NAO_LIDO })
   }
+  // `id` presente e igual ao da credencial: sem ele o POST poderia criar outra empresa, em vez de alterar esta.
+  const daEmpresa = typeof empresa.cnpj === 'string' && somenteDigitos(empresa.cnpj) === somenteDigitos(p.cnpj) && empresa.id === cfg.empresaId
+  if (!daEmpresa) return barrada({ erro: FRASE_OUTRA_EMPRESA })
   const emissao = emissaoParaGravar(empresa, p.ambiente)
   if (!emissao) return barrada({ erro: FRASE_CADASTRO_NAO_LIDO })
   if (!ambienteLiberado('Producao', vercelEnv) && emissao.temProducao) return barrada({ erro: FRASE_EMPRESA_COM_PRODUCAO })
-  throw new Error('POST ainda não implementado')
+  if (!mesmaNumeracao(p.esperado, emissao.atual)) return barrada({ erro: FRASE_NUMERACAO_MUDOU, atual: emissao.atual })
+  const pedida = { serie: p.serie, proximoNumero: p.proximoNumero }
+  if (mesmaNumeracao(pedida, emissao.atual)) return { tipo: 'igual', numeracao: pedida }
+  const barreira = await antesDeEnviar({ atual: emissao.atual, uf: ufDaEmpresaLida(empresa) })
+  if (barreira) return barrada(barreira)
+
+  const chave = CHAVE_DO_AMBIENTE[p.ambiente]
+  const corpo = { ...empresa, emissaoNFeProduto: { ...emissao.bloco, [chave]: { ...(emissao.bloco[chave] as object | undefined), serieNFe: p.serie, sequencialNFe: p.proximoNumero } } }
+  // Um POST só, nunca repetido sozinho. A resposta (traz o `empresaId`) não é lida: o que vale é a releitura.
+  let status: number | null = null
+  try {
+    status = (await chamar(cfg, 'POST', '/empresas', corpo, AbortSignal.timeout(tempoLimiteMs))).status
+  } catch (e) {
+    console.error('[numeracao] POST da empresa sem resposta:', e instanceof Error ? e.name : 'erro desconhecido')
+  }
+  if (status !== null && status >= 400 && status < 500) return { tipo: 'recusada_pela_ng' }
+
+  let relida: Numeracao | null = null
+  try {
+    relida = numeracaoDaEmpresa(await consultarEmpresa(cfg, AbortSignal.timeout(tempoLimiteMs)))[p.ambiente]
+  } catch (e) {
+    console.error('[numeracao] releitura da empresa falhou:', e instanceof Error ? e.name : 'erro desconhecido')
+  }
+  return mesmaNumeracao(pedida, relida) ? { tipo: 'gravada', numeracao: pedida } : { tipo: 'sem_resposta' }
 }
