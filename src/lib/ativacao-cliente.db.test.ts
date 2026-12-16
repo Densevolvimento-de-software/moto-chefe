@@ -232,6 +232,21 @@ test('loja criada no grupo da adesão; grupo que já tem loja recusa a segunda',
   }), Desfazer)
 })
 
+// #882: a loja só tem de onde copiar taxas e preços quando o grupo já tem outra; a da ativação é a 1ª (o grupo recusa a segunda), então nasce sem linha.
+test('a loja criada na ativação nasce sem linha de taxa nem de preço, e a criação não dá erro', async () => {
+  await assert.rejects(db.transaction(async tx => {
+    const c = await cenario(tx)
+    await tx.execute(sql`delete from lojas where id = ${c.loja}`)
+    const r = await criarLojaDaAdesao({ adesaoId: c.adesao, nome: 'Nova', cidade: 'Cuiabá', endereco: 'Av. B', cep: '' }, tx, geoSemCoordenadas)
+    assert.ok(r.ok)
+    const [{ taxas, precos }] = await rows<{ taxas: number; precos: number }>(tx, sql`select
+      (select count(*)::int from configuracao_taxas_loja where loja_id = ${r.lojaId}) as taxas,
+      (select count(*)::int from precificacao_loja where loja_id = ${r.lojaId}) as precos`)
+    assert.deepEqual({ taxas, precos }, { taxas: 0, precos: 0 })
+    throw new Desfazer()
+  }), Desfazer)
+})
+
 test('a loja criada na ativação fica ligada à ficha, sem data de ligação (é a 1ª loja do grupo: a cobrança conta do 1º acesso)', async () => {
   await assert.rejects(db.transaction(async tx => {
     const c = await cenario(tx)

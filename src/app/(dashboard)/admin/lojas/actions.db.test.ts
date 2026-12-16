@@ -7,7 +7,7 @@ import { after, before, beforeEach, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { cnpjDeTeste, cnpjIdDoGrupo, idDoInsert, semearContaBase, semearContaVazia, semearDoisCnpjs, semearGrupo, semearLoja, semearMoto, semearUsuario } from '@/test/semear-conta'
+import { cnpjDeTeste, cnpjIdDoGrupo, idDoInsert, semearContaBase, semearContaVazia, semearDoisCnpjs, semearGrupo, semearGrupoSemLoja, semearLoja, semearMoto, semearUsuario } from '@/test/semear-conta'
 import { semearContaComMotos } from '@/test/semear-motos'
 import { desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
 import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
@@ -658,4 +658,99 @@ test('trocar o CNPJ da loja espera quem está mexendo no grupo e vê o CNPJ que 
   }
 
   assert.equal(await cnpjDaLoja(conta.lojaId), novoId)
+})
+
+// ─── #882 (PR1): a loja nova já nasce com as taxas e os preços de uma loja irmã ───────────────────────────────────────
+// As tabelas por loja (0262) ainda não têm leitor; o que se confere aqui é o que a criação grava. A origem e as recusas em detalhe estão
+// em src/lib/loja-nova.db.test.ts.
+const semearTaxasEPrecos = async (lojaId: string, marca: number, modelo = `Modelo MCL8 ${randomUUID()}`) => {
+  await db.execute(sql`insert into configuracao_taxas_loja (loja_id, taxas_cartao, frete_km_gratis) values (${lojaId}, ${JSON.stringify({ 12: marca })}::jsonb, ${marca})`)
+  await db.execute(sql`insert into precificacao_loja (loja_id, nome, valor_minimo, ativo) values
+    (${lojaId}, ${modelo}, ${10000 + marca}, true), (${lojaId}, ${`${modelo} inativo`}, ${9000 + marca}, false)`)
+  return modelo
+}
+const taxasEPrecosDaLoja = async (lojaId: string) => ({
+  taxas: await execRows(sql`select to_jsonb(t) - 'loja_id' - 'atualizado_em' as linha from configuracao_taxas_loja t where t.loja_id = ${lojaId}`),
+  precos: await execRows(sql`select to_jsonb(p) - 'id' - 'loja_id' - 'criado_em' as linha from precificacao_loja p where p.loja_id = ${lojaId} order by p.nome`),
+})
+const idDaLojaCriada = async (nome: string) => (await execRows(sql`select id from lojas where nome = ${nome}`))[0]?.id as string | undefined
+const linhasDasLojasDoGrupo = async (grupoId: string) =>
+  (await execRows(sql`select count(*)::int as n from configuracao_taxas_loja where loja_id in (select id from lojas where grupo_id = ${grupoId})`))[0].n
+
+// Cenário 8 do plano.
+test('loja nova em grupo com loja nasce com as mesmas taxas e preços, ativos e inativos, da loja que já existe', async () => {
+  await logarAdmin('MCL8a')
+  const conta = await contaDe('Copia')
+  await semearTaxasEPrecos(conta.lojaId, 3)
+  const origem = await taxasEPrecosDaLoja(conta.lojaId)
+  assert.equal(origem.precos.length, 2)
+  const nome = nomeDaLoja()
+
+  assert.equal((await criar(conta.grupoId, nome)).ok, true)
+
+  const nova = await idDaLojaCriada(nome)
+  assert.ok(nova)
+  assert.deepEqual(await taxasEPrecosDaLoja(nova), origem)
+  assert.deepEqual(await taxasEPrecosDaLoja(conta.lojaId), origem)
+})
+
+test('loja nova num CNPJ do grupo copia da loja desse CNPJ, e não da outra', async () => {
+  await logarAdmin('MCL8a')
+  const g = await semearDoisCnpjs(db, { prefixo: 'MCL8', nome: `Dois ${u()}` })
+  await ligarLiberacao(db, CHAVE, 'escolhidos', [g.grupoId])
+  await semearTaxasEPrecos(g.lojaId, 1)
+  await semearTaxasEPrecos(g.lojaBId, 2)
+  const nome = nomeDaLoja()
+
+  assert.equal((await criar(g.grupoId, nome, { cnpjGrupoId: g.cnpjAId })).ok, true)
+
+  const nova = await idDaLojaCriada(nome)
+  assert.ok(nova)
+  assert.deepEqual(await taxasEPrecosDaLoja(nova), await taxasEPrecosDaLoja(g.lojaId))
+  assert.notDeepEqual(await taxasEPrecosDaLoja(nova), await taxasEPrecosDaLoja(g.lojaBId))
+})
+
+// Cenário 10 do plano (a metade do preço padrão é do PR3).
+test('CD novo não recebe linha de taxa nem de preço, mesmo com loja irmã que tem as duas', async () => {
+  await logarAdmin('MCL8a')
+  const conta = await contaDe('CdSemLinha')
+  await ligarLiberacao(db, CHAVE, 'escolhidos', [conta.grupoId])
+  await semearTaxasEPrecos(conta.lojaId, 3)
+  const nome = `CD MCL8 ${randomUUID()}`
+
+  assert.equal((await criar(conta.grupoId, nome, { tipo: 'cd' })).ok, true)
+
+  const cd = await idDaLojaCriada(nome)
+  assert.ok(cd)
+  assert.deepEqual(await taxasEPrecosDaLoja(cd), { taxas: [], precos: [] })
+})
+
+test('a 1ª loja de um grupo sem loja irmã nasce sem linha de taxa nem de preço, e a criação não dá erro', async () => {
+  await logarAdmin('MCL8a')
+  const contaId = await semearContaVazia(db, { prefixo: 'MCL8', nome: `SemIrma ${u()}` })
+  const grupoId = await semearGrupoSemLoja(db, contaId, { prefixo: 'MCL8', nome: `SemIrma ${u()}`, cnpj: cnpjDeTeste() })
+  const nome = nomeDaLoja()
+
+  assert.equal((await criar(grupoId, nome)).ok, true)
+
+  const nova = await idDaLojaCriada(nome)
+  assert.ok(nova)
+  assert.deepEqual(await taxasEPrecosDaLoja(nova), { taxas: [], precos: [] })
+})
+
+test('se a cópia falha, a loja não fica criada nem deixa taxa gravada (tudo ou nada)', async () => {
+  await logarAdmin('MCL8a')
+  const conta = await contaDe('CopiaFalha')
+  const modelo = await semearTaxasEPrecos(conta.lojaId, 3)
+  const nome = nomeDaLoja()
+  const desfazer = await falharInsertQuando(db, 'precificacao_loja', `new.nome = '${modelo}'`)
+  try {
+    await assert.rejects(criar(conta.grupoId, nome),
+      (e: unknown) => (e as { cause?: { message?: string } }).cause?.message === MENSAGEM_DA_FALHA)
+  } finally {
+    await desfazer()
+  }
+
+  assert.equal(await idDaLojaCriada(nome), undefined)
+  assert.equal(await linhasDasLojasDoGrupo(conta.grupoId), 1)
 })
