@@ -137,6 +137,17 @@ test('escolhendo e ligando: pede a ligação da ficha à loja escolhida, trava o
   assert.deepEqual(toast.success.mock.calls.map(c => c.arguments[0]), ['Loja ligada à adesão'])
 })
 
+test('trocar o grupo da ficha com uma loja já escolhida: o botão volta a esperar a escolha, e a loja do grupo antigo não vai ao servidor', async () => {
+  const t = await montar(ficha())
+  await escolher(seletor()!, 'id-Loja Bairro')
+  assert.equal((botao('Ligar à loja') as HTMLButtonElement).disabled, false)
+  await t.redesenhar({ adesao: ficha({ grupoId: GRUPO_SUL.id, lojas: [loja('Loja Sul 1'), loja('Loja Sul 2')] }), grupos: [GRUPO_NORTE, GRUPO_SUL] })
+  assert.deepEqual(opcoes(), ['Escolha a loja', 'Loja Sul 1', 'Loja Sul 2'])
+  assert.equal((botao('Ligar à loja') as HTMLButtonElement).disabled, true)
+  await t.clique('Ligar à loja')
+  assert.equal(ligar.mock.callCount() + perguntou.length, 0)
+})
+
 test('a recusa do servidor aparece no toast com a frase dele, a escolha fica e os controles voltam', async () => {
   const frase = 'Esta loja já está ligada à adesão de Loja Centro'
   ligar.mock.mockImplementation(async () => ({ ok: false, erro: frase }))

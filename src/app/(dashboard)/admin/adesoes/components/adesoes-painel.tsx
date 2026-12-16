@@ -355,7 +355,8 @@ function Detalhe({ adesao: a, grupos, envioTravado, onFechar }: { adesao: Adesao
 
           <TabsContent value="grupo" keepMounted className="space-y-4">
             <GrupoVinculado adesao={a} grupos={grupos} />
-            <LojaDaFicha adesao={a} grupos={grupos} />
+            {/* key: trocar o grupo da ficha zera a loja que estava escolhida no grupo antigo. */}
+            <LojaDaFicha key={a.grupoId ?? ''} adesao={a} grupos={grupos} />
             {ativavel
               ? <AtivacaoLoja adesaoId={a.id} ativacao={ativacao} />
               : <p className="text-sm text-muted-foreground">A loja se cria depois do contrato assinado e do grupo ligado.</p>}
