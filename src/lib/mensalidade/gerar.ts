@@ -24,8 +24,6 @@ type LojaCobravel = {
   adesao_status: 'aberta' | 'paga' | 'cancelada' | null
   adesao_paga_em: string | null
   taxa_ficha: string | null
-  /** A 1ª competência de mensalidade que a loja já tem, de qualquer status: ela já cobrou, de onde ela veio. */
-  primeira_competencia: string | null
 }
 
 export type ResultadoGrupo = { grupo: string; criadas: number; links: number; erro?: string }
@@ -40,8 +38,7 @@ async function lojasCobraveis(): Promise<LojaCobravel[]> {
     select l.id as loja_id, l.nome as loja_nome, g.id as grupo_id, g.nome as grupo_nome,
            greatest(g.primeiro_acesso_em, a.loja_ligada_em)::text as base_em,
            a.valor_mensal::text as valor_mensal, a.email, a.responsavel, ${versaoAssinadaDaAdesao} as versao_assinada,
-           ad.status as adesao_status, ad.pago_em::text as adesao_paga_em, a.taxa_implantacao::text as taxa_ficha,
-           (select min(m.competencia) from mensalidades m where m.loja_id = l.id and m.tipo = 'mensalidade') as primeira_competencia
+           ad.status as adesao_status, ad.pago_em::text as adesao_paga_em, a.taxa_implantacao::text as taxa_ficha
     from adesoes_mova a
     join lojas l on l.id = a.loja_id and ${lojaQuePaga}
     join grupos g on g.id = l.grupo_id
@@ -79,19 +76,15 @@ export async function gerarCobrancas(agora: Date = new Date()): Promise<Resultad
       })
       // Só por SQL manual: sem a data, não há de onde contar a 1ª mensalidade.
       if (l.adesao_status === 'paga' && !l.adesao_paga_em) falhas.push('adesão paga sem data do pagamento')
-      // A loja que já cobrou segue de onde parou. A base dela vem do 1º acesso do grupo, e a loja trazida de outro grupo (a junção,
-      // #637) passa a contar do 1º acesso do grupo novo: se ele for anterior, as competências de antes da loja sairiam vencidas,
-      // e a taxa, que já foi na 1ª dela, iria de novo na primeira que o grupo novo contar como 1ª.
-      const jaCobrou = l.primeira_competencia !== null
-      const devidas = (base ? cobrancasDevidas(base, hoje) : []).filter(c => !jaCobrou || c.competencia >= l.primeira_competencia!)
+      const devidas = base ? cobrancasDevidas(base, hoje) : []
       for (const c of devidas) {
         // O alvo é por loja: duas lojas do mesmo grupo cobram a mesma competência (0257 tirou a unique por grupo).
         const criada = await db.insert(mensalidades).values({
           grupoId: l.grupo_id,
           lojaId: l.loja_id,
           competencia: c.competencia,
-          valor: valorBase(c.n, mensal, jaCobrou ? 0 : taxa).toFixed(2),
-          taxaImplantacao: (c.n === 0 && !jaCobrou ? taxa : 0).toFixed(2),
+          valor: valorBase(c.n, mensal, taxa).toFixed(2),
+          taxaImplantacao: (c.n === 0 ? taxa : 0).toFixed(2),
           vencimento: c.vencimento,
         }).onConflictDoNothing({ target: [mensalidades.lojaId, mensalidades.competencia] }).returning({ id: mensalidades.id })
         r.criadas += criada.length

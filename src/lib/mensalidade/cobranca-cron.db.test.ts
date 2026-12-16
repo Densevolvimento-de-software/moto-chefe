@@ -15,8 +15,7 @@
 // ou a taxa enquanto a adesão do grupo não foi criada ou está aberta sem link). A ficha ligada pela ação do admin (#704, PR4) cobra da
 // data da ligação; o grupo desligado da ficha e ligado de novo depois de cobrar não a liga outra vez, e o cron não cobra a taxa de novo.
 // Grupo com várias lojas que pagam (#704, PR6, 0257): cada loja cobra pela ficha e pelo valor dela, uma vez por competência; o atraso de
-// uma não bloqueia as outras; a loja trazida de outro grupo (a junção, #637) leva a ficha e as cobranças e não ganha cobrança repetida,
-// retroativa nem taxa de adesão de novo.
+// uma não bloqueia as outras.
 // Todos os testes que rodam o cron (global) ficam neste arquivo, para dois crons não rodarem ao mesmo
 // tempo. Isso não isola dos outros arquivos: o cron daqui pega qualquer grupo com 1º acesso e adesão
 // pendente. Os outros arquivos montam a adesão sem o 1º acesso (adesao-link, admin) ou, quando
@@ -473,83 +472,6 @@ test('grupo que já cobra a loja A: ligar a ficha da loja B cria a adesão de B,
   const r = await gerarCobrancas(CRON)
   assert.deepEqual(r.filter(x => x.grupo.startsWith(nomeDeTeste(P, g.nome)) && x.erro), [])
   assert.deepEqual((await linhas(sql`select link_pagamento is not null as tem_link from mensalidades where grupo_id = ${g.grupoId} and tipo = 'adesao' order by valor`)).map(a => a.tem_link), [true, true])
-})
-
-// O que o script da junção (#637) faz com uma loja, como o ensaio na cópia local: o CNPJ, a loja, a ficha e as cobranças passam para
-// o grupo que recebe, com os gatilhos desligados (`replica`: sem ele, a chave do CNPJ da loja impede mover um antes do outro).
-async function trazerLoja(o: { de: string; para: string; lojaId: string }) {
-  await db.transaction(async tx => {
-    await tx.execute(sql`set local session_replication_role = replica`)
-    await tx.execute(sql`update cnpjs_grupo set grupo_id = ${o.para} where grupo_id = ${o.de}`)
-    await tx.execute(sql`update lojas set grupo_id = ${o.para} where id = ${o.lojaId}`)
-    await tx.execute(sql`update adesoes_mova set grupo_id = ${o.para} where loja_id = ${o.lojaId}`)
-    await tx.execute(sql`update mensalidades set grupo_id = ${o.para} where loja_id = ${o.lojaId}`)
-  })
-}
-const APROXIMADAMENTE_ABRIL = new Date('2026-04-01T15:00:00Z')
-const JUNHO = new Date('2026-06-01T15:00:00Z')
-
-test('loja trazida de um grupo mais novo para um mais antigo, contrato antigo: o cron não cria cobrança do tempo anterior à loja, não repete a taxa nem muda as que ela já tem', async () => {
-  const destino = await grupoComVariasLojas('JuntaDestino', 1, [{ taxa: '399', valorMensal: '499' }], APROXIMADAMENTE_ABRIL)
-  const origem = await grupoComVariasLojas('JuntaOrigem', 1, [{ taxa: '199', valorMensal: '300' }], JUNHO)
-  await gerarCobrancas(CRON)
-  const antes = await cobrancasDaLoja(origem.lojaId)
-  assert.deepEqual(antes.map(c => [c.competencia, c.valor]),
-    [['2026-07', '499.00'], ['2026-08', '300.00'], ['2026-09', '300.00'], ['2026-10', '300.00'], ['2026-11', '300.00'], ['2026-12', '300.00']], 'a taxa só na 1ª')
-
-  await trazerLoja({ de: origem.grupoId, para: destino.grupoId, lojaId: origem.lojaId })
-  const r = await gerarCobrancas(CRON)
-
-  assert.deepEqual(await cobrancasDaLoja(origem.lojaId), antes, 'as mesmas linhas, sem 2026-05, 2026-06 nem taxa de novo')
-  assert.equal((await cobrancasDaLoja(destino.lojaId)).length, 8, 'a loja que já estava no grupo não muda')
-  assert.deepEqual(doGrupoJunto(r, destino).filter(x => x.erro || x.criadas > 0), [])
-  // O mês seguinte sai uma vez para cada loja do grupo junto, só com o valor mensal.
-  await gerarCobrancas(new Date('2026-12-29T15:00:00Z'))
-  assert.deepEqual((await cobrancasDaLoja(origem.lojaId)).slice(antes.length).map(c => [c.competencia, c.valor, c.taxa]), [['2027-01', '300.00', '0.00']])
-  assert.deepEqual((await cobrancasDaLoja(destino.lojaId)).slice(8).map(c => [c.competencia, c.valor, c.taxa]), [['2027-01', '499.00', '0.00']])
-})
-
-test('loja trazida no contrato novo, com a adesão paga: a adesão não é cobrada de novo e a 1ª mensalidade continua a que era', async () => {
-  const destino = await grupoComVariasLojas('JuntaNovoDestino', 2, [{ taxa: '399', valorMensal: '499' }], APROXIMADAMENTE_ABRIL)
-  const origem = await grupoComVariasLojas('JuntaNovoOrigem', 2, [{ taxa: '199', valorMensal: '300' }], JUNHO)
-  for (const [g, pago] of [[destino, '2026-04-02T15:00:00Z'], [origem, '2026-06-02T15:00:00Z']] as const) {
-    await db.execute(sql`insert into mensalidades (grupo_id, loja_id, tipo, competencia, valor, taxa_implantacao, vencimento, status, pago_em)
-      values (${g.grupoId}, ${g.lojaId}, 'adesao', null, 100, 100, '2026-01-01', 'paga', ${pago})`)
-  }
-  await gerarCobrancas(CRON)
-  const antes = await cobrancasDaLoja(origem.lojaId)
-  assert.equal(antes.filter(c => c.tipo === 'adesao').length, 1)
-  assert.deepEqual(antes.filter(c => c.tipo === 'mensalidade').map(c => c.competencia), ['2026-07', '2026-08', '2026-09', '2026-10', '2026-11', '2026-12'])
-
-  await trazerLoja({ de: origem.grupoId, para: destino.grupoId, lojaId: origem.lojaId })
-  const r = await gerarCobrancas(CRON)
-
-  assert.deepEqual(await cobrancasDaLoja(origem.lojaId), antes)
-  assert.deepEqual(doGrupoJunto(r, destino).filter(x => x.erro || x.criadas > 0), [])
-  assert.deepEqual(await linhas(sql`select 1 from mensalidades where grupo_id = ${destino.grupoId} and tipo = 'adesao' and loja_id <> ${destino.lojaId} and status <> 'paga'`), [])
-})
-
-test('loja trazida para um grupo cujo 1º acesso é depois da última cobrança dela: a próxima mensalidade sai só com o valor mensal, sem a taxa da 1ª', async () => {
-  const destino = await grupoComVariasLojas('JuntaRecenteDestino', 1, [{ taxa: '399', valorMensal: '499' }], new Date('2026-12-05T15:00:00Z'))
-  const origem = await grupoComVariasLojas('JuntaRecenteOrigem', 1, [{ taxa: '199', valorMensal: '300' }], JUNHO)
-  await gerarCobrancas(CRON)
-  const antes = await cobrancasDaLoja(origem.lojaId)
-  await trazerLoja({ de: origem.grupoId, para: destino.grupoId, lojaId: origem.lojaId })
-  // O grupo que recebe tem a 1ª vez em 2027-01 (vence em 04/01); para a loja trazida, 2027-01 é a 8ª mensalidade, não a 1ª.
-  await gerarCobrancas(new Date('2026-12-29T15:00:00Z'))
-  assert.deepEqual((await cobrancasDaLoja(origem.lojaId)).slice(antes.length).map(c => [c.competencia, c.valor, c.taxa]), [['2027-01', '300.00', '0.00']])
-  assert.deepEqual((await cobrancasDaLoja(destino.lojaId)).map(c => [c.competencia, c.valor, c.taxa]), [['2027-01', '898.00', '399.00']], 'a loja que o grupo já tinha cobra a 1ª, com a taxa dela')
-})
-
-test('loja trazida de um grupo mais antigo para um mais novo: nada novo para ela', async () => {
-  const destino = await grupoComVariasLojas('JuntaNovoGrupo', 1, [{ taxa: '399', valorMensal: '499' }], JUNHO)
-  const origem = await grupoComVariasLojas('JuntaVelhoGrupo', 1, [{ taxa: '199', valorMensal: '300' }], APROXIMADAMENTE_ABRIL)
-  await gerarCobrancas(CRON)
-  const antes = await cobrancasDaLoja(origem.lojaId)
-  await trazerLoja({ de: origem.grupoId, para: destino.grupoId, lojaId: origem.lojaId })
-  const r = await gerarCobrancas(CRON)
-  assert.deepEqual(await cobrancasDaLoja(origem.lojaId), antes)
-  assert.deepEqual(doGrupoJunto(r, destino).filter(x => x.erro || x.criadas > 0), [])
 })
 
 test('ficha ligada à loja depois do 1º acesso do grupo: a 1ª mensalidade conta da ligação, sem retroativas', async () => {
