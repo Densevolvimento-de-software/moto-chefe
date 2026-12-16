@@ -387,19 +387,27 @@ test('grupo sem URL própria, com URL global no ambiente: nenhuma chamada ao mcp
 test('dois grupos de Redes diferentes com a mesma conta do mcp.ai: uma linha em cada e um não mexe no outro', async () => {
   const a = await grupoComUrl('A', 'https://mcp.invalido.test/mcp/segredo-ficticio-a')
   const b = await grupoComUrl('B', 'https://mcp.invalido.test/mcp/segredo-ficticio-b')
-  const [comum, soDeA] = [novoId('comum'), novoId('so-a')]
+  const [comum, soDeA, soDeB] = [novoId('comum'), novoId('so-a'), novoId('so-b')]
   instalar({ contas: { BANK: [banco(comum), banco(soDeA)] } })
   await lerContasDoGrupo(a.grupoId)
   const antesDeA = await linhas(a.grupoId)
   await pausa()
   falso!.restaurar()
-  // O grupo B lê só a conta comum: a conta que só A tinha não é do B e não pode sumir na leitura dele.
-  instalar({ contas: { BANK: [banco(comum, { bank: 'Banco do B' })] } })
+  // O grupo B guarda a conta comum, com outro nome de banco: a linha do A não muda.
+  instalar({ contas: { BANK: [banco(comum, { bank: 'Banco do B' }), banco(soDeB)] } })
   await lerContasDoGrupo(b.grupoId)
   assert.deepEqual(await linhas(a.grupoId), antesDeA)
-  assert.deepEqual((await linhas(b.grupoId)).map(l => [l.conta_mcpai, l.banco]), [[comum, 'Banco do B']])
+  assert.deepEqual((await linhas(b.grupoId)).map(l => [l.conta_mcpai, l.banco, l.ausente_desde]).sort(),
+    [[comum, 'Banco do B', null], [soDeB, 'Banco A', null]].sort())
   const contasDasLinhas = await execRows(sql`select conta_id from open_finance_contas where conta_mcpai = ${comum} order by conta_id`)
   assert.deepEqual(contasDasLinhas.map(l => l.conta_id).sort(), [a.contaId, b.contaId].sort())
+  await pausa()
+  falso!.restaurar()
+  // Depois o B perde a conta comum: ela fica riscada só no B, e a linha do A segue idêntica.
+  instalar({ contas: { BANK: [banco(soDeB)] } })
+  await lerContasDoGrupo(b.grupoId)
+  assert.notEqual((await linhaDe(b.grupoId, comum)).ausente_desde, null)
+  assert.deepEqual(await linhas(a.grupoId), antesDeA)
 })
 
 test('grupo sem CNPJ e grupo com dois CNPJs leem e gravam', async () => {
