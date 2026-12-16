@@ -21,7 +21,7 @@
 import { after, before, beforeEach, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
-import { cnpjDeTeste, nomeDeTeste, semearAdesao, semearContaBase, semearContaVazia, semearGrupoSemLoja, semearLoja, type Base } from '@/test/semear-conta'
+import { cnpjDeTeste, nomeDeTeste, semearAdesao, semearContaBase, semearContaVazia, semearGrupoSemLoja, semearLoja, semearUsuario, type Base } from '@/test/semear-conta'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -65,6 +65,7 @@ let db: Db['db']
 let gerarCobrancas: typeof import('@/lib/mensalidade/gerar')['gerarCobrancas']
 let avisarVencimentos: typeof import('@/lib/mensalidade/gerar')['avisarVencimentos']
 let recuperarAdesoes: typeof import('@/lib/mensalidade/adesao')['recuperarAdesoes']
+let ligarFichaALoja: typeof import('@/lib/mensalidade/ligar-loja')['ligarFichaALoja']
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const linhas = async (q: ReturnType<typeof sql>) => ((await db.execute(q)) as unknown as { rows: any[] }).rows
@@ -91,6 +92,7 @@ before(async () => {
   ;({ db } = await import('@/lib/db'))
   ;({ gerarCobrancas, avisarVencimentos } = await import('@/lib/mensalidade/gerar'))
   ;({ recuperarAdesoes } = await import('@/lib/mensalidade/adesao'))
+  ;({ ligarFichaALoja } = await import('@/lib/mensalidade/ligar-loja'))
 })
 
 beforeEach(() => { emails = []; preferencias = []; durantePedido = null; emailsQueFalham = []; adesoesSemMercadoPago = [] })
@@ -404,7 +406,7 @@ async function grupoComFichaSemLoja(nome: string, o: OpcoesFichaSemLoja = {}) {
   const lojaIds: string[] = []
   for (let i = 0; i < lojas; i++) lojaIds.push(await semearLoja(db, grupoId, nomeDeTeste(P, nome, i === 0 ? 'Loja' : `Loja ${i + 1}`)))
   if (acesso) await db.execute(sql`update grupos set primeiro_acesso_em = ${acesso} where id = ${grupoId}`)
-  return { ...g, lojaId: lojaIds[0], fichaId, email }
+  return { ...g, lojaId: lojaIds[0], lojaIds, fichaId, email }
 }
 const fichaDa = async (id: string) => (await linhas(sql`select loja_id, loja_ligada_em is not null as ligada from adesoes_mova where id = ${id}`))[0]
 const linhasDoGrupo = (r: Awaited<ReturnType<typeof gerarCobrancas>>, nome: string) => r.filter(x => x.grupo === nomeDeTeste(P, nome))
@@ -430,6 +432,17 @@ test('regime novo: o cron liga a ficha à loja única e cria a adesão da loja, 
     [{ valor: '399.00', vencimento: '2026-11-20', status: 'aberta', tem_link: true }])
   assert.deepEqual(await lojasDasCobrancasDo(g.grupoId), [g.lojaId])
   assert.deepEqual(emails.filter(e => e.para === g.email).map(e => e.assunto), ['Adesão ao MOVA: R$ 399,00'])
+})
+
+test('ficha ligada pela ação do admin depois do 1º acesso do grupo: a data da ligação entra na conta e o cron não cobra o que já passou', async () => {
+  const g = await grupoComFichaSemLoja('LigaPelaAcao', { lojas: 2, versao: 2, taxa: '0', acesso: '2026-08-01T15:00:00Z' })
+  const admin = await semearUsuario(db, g, { papel: 'admin_geral', semLoja: true })
+  assert.deepEqual(await ligarFichaALoja({ adesaoId: g.fichaId, lojaId: g.lojaIds[1], usuarioId: admin }, db, new Date('2026-11-20T15:00:00Z')), { ok: true })
+  // Sem taxa, a 1ª mensalidade vence 30 dias depois da ligação (20/11): 20/12. Do 1º acesso (01/08) seriam cinco, de agosto a dezembro.
+  const r = await gerarCobrancas(new Date('2026-12-12T15:00:00Z'))
+  assert.deepEqual(await cobrancasDoGrupo(g.grupoId), [{ tipo: 'mensalidade', competencia: '2026-12', valor: '499.00', taxa: '0.00', vencimento: '2026-12-20' }])
+  assert.deepEqual(await lojasDasCobrancasDo(g.grupoId), [g.lojaIds[1]])
+  assert.deepEqual(linhasDoGrupo(r, g.nome), [], 'ficha ligada não vira erro')
 })
 
 test('grupo de duas lojas pagantes e ficha sem loja: nada é cobrado, e o resultado diz o grupo e que a ficha está sem loja e não foi cobrada', async () => {

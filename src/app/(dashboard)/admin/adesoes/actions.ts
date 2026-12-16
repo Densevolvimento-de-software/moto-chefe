@@ -1,6 +1,6 @@
 'use server'
 import { randomBytes } from 'node:crypto'
-import { db } from '@/lib/db'
+import { db, execRows } from '@/lib/db'
 import { adesoesMova, contratosAdesao, contratosAdesaoEventos, grupos } from '@/lib/db/schema'
 import { and, desc, eq, inArray, sql } from 'drizzle-orm'
 import { revalidatePath } from 'next/cache'
@@ -25,6 +25,8 @@ import { aplicarCertificadoDaAdesao, aplicarPortalDaAdesao, criarLojaDaAdesao, d
 import { criarUsuariosDaAdesao } from '@/lib/ativacao-usuarios'
 import { cnpjsDoGrupo } from '@/lib/grupo'
 import { indiceDeUnicidade } from '@/lib/erro-pg'
+import { ligarFichaALoja } from '@/lib/mensalidade/ligar-loja'
+import { lojaQuePaga } from '@/lib/mensalidade/regime'
 
 async function assertAdmin() {
   const u = await getUsuarioLogado()
@@ -60,6 +62,8 @@ export async function listarAdesoesAction() {
     recusadaEm: adesoesMova.recusadaEm,
     avisoRecusa: adesoesMova.avisoRecusa,
     grupoId: adesoesMova.grupoId,
+    lojaId: adesoesMova.lojaId,
+    lojaLigadaEm: adesoesMova.lojaLigadaEm,
   }).from(adesoesMova).orderBy(desc(adesoesMova.criadoEm))
 
   // Só o contrato mais recente de cada adesão importa para a lista. Token e HTML
@@ -71,6 +75,7 @@ export async function listarAdesoesAction() {
     expiraEm: contratosAdesao.expiraEm,
     criadoEm: contratosAdesao.criadoEm,
     assinadoEm: contratosAdesao.assinadoEm,
+    versaoCobranca: contratosAdesao.versaoCobranca,
   }).from(contratosAdesao).orderBy(contratosAdesao.adesaoId, desc(contratosAdesao.criadoEm))
   // Resultado do último convite de cada contrato: e-mail que falhou não pode
   // aparecer como "Contrato enviado" (#183).
@@ -83,7 +88,17 @@ export async function listarAdesoesAction() {
     .orderBy(contratosAdesaoEventos.contratoId, desc(contratosAdesaoEventos.criadoEm))
   const envioPorContrato = new Map(envios.map(e => [e.contratoId, e.envio]))
   const porAdesao = new Map(contratos.map(c => [c.adesaoId, { ...c, ultimoEnvio: envioPorContrato.get(c.id) ?? null }]))
-  return linhas.map(a => ({ ...a, contrato: porAdesao.get(a.id) ?? null }))
+  // Cada ficha leva só as lojas do grupo dela: se paga é decisão do servidor (`lojaQuePaga`), e `adesaoId` é a ficha que já cobra a loja.
+  const lojasDoGrupo = new Map<string, { id: string; nome: string; paga: boolean; adesaoId: string | null }[]>()
+  for (const { grupo_id, ...loja } of await execRows(sql`
+    select l.grupo_id, l.id, l.nome, ${lojaQuePaga} as paga, o.id as "adesaoId"
+    from lojas l left join adesoes_mova o on o.loja_id = l.id
+    where l.grupo_id in (select grupo_id from adesoes_mova)
+    order by l.nome
+  `) as { grupo_id: string; id: string; nome: string; paga: boolean; adesaoId: string | null }[]) {
+    lojasDoGrupo.set(grupo_id, [...(lojasDoGrupo.get(grupo_id) ?? []), loja])
+  }
+  return linhas.map(a => ({ ...a, contrato: porAdesao.get(a.id) ?? null, lojas: lojasDoGrupo.get(a.grupoId ?? '') ?? [] }))
 }
 
 export type AdesaoLinha = Awaited<ReturnType<typeof listarAdesoesAction>>[number]
@@ -256,6 +271,17 @@ export async function vincularGrupoAction(
   }
   revalidatePath('/admin/adesoes')
   return { ok: true, aviso }
+}
+
+/**
+ * Liga a adesão à loja que ela cobra (#704): sem isso a loja não paga mensalidade. Só o admin_geral. O pedido traz só os dois ids;
+ * o resto (grupo, loja do grupo, data, autor) o servidor confere e grava.
+ */
+export async function ligarFichaALojaAction(adesaoId: string, lojaId: string): Promise<{ ok: true } | { ok: false; erro: string }> {
+  const u = await assertAdmin()
+  const r = await ligarFichaALoja({ adesaoId, lojaId, usuarioId: u.id })
+  if (r.ok) revalidatePath('/admin/adesoes')
+  return r
 }
 
 // ─── Ativar cliente (#292) ───────────────────────────────────────────────────
