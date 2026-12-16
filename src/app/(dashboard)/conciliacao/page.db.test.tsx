@@ -4,14 +4,13 @@
 import { after, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { createElement } from 'react'
 import { sql } from 'drizzle-orm'
 import { formatarCpfCnpj } from '@/lib/documento'
 import { paginaPorConta } from '@/test/pagina-por-conta'
+import { escreveProps, propsDe } from '@/test/props-de-saida'
 import { cnpjDeTeste, cnpjIdDoGrupo, type Base } from '@/test/semear-conta'
 
 const pagina = paginaPorConta('CNP633')
-const escreveProps = (id: string) => (props: object) => createElement('output', { id }, JSON.stringify(props))
 const mocks = [
   mock.module('./components/upload-relatorio', { namedExports: { UploadRelatorio: escreveProps('upload') } }),
   mock.module('./components/transacoes-conciliacao', { namedExports: { TransacoesConciliacao: escreveProps('linhas') } }),
@@ -25,8 +24,6 @@ before(async () => {
 
 type Upload = { maquininhas: { id: string; nome: string; cnpjGrupoId: string | null }[]; cnpjs: { id: string; cnpj: string; lojas: string; rotulo: string }[] | null }
 type Linhas = { linhas: { valor: number; cnpj: { cnpj: string; lojas: string } | null }[] }
-const destrocar = (html: string) => html.replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')
-const propsDe = <T,>(html: string, id: string) => JSON.parse(destrocar(new RegExp(`<output id="${id}">([^<]*)</output>`).exec(html)![1])) as T
 
 const abrir = (base: Base, rotulo = 'socio') =>
   pagina.renderizarComo(() => Pagina({ searchParams: Promise.resolve({ filtro: 'todas' }) }), base, 'admin_socio', rotulo)
