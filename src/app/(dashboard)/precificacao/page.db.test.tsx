@@ -4,7 +4,7 @@ import { before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
 import { paginaPorConta } from '@/test/pagina-por-conta'
-import { semearLoja, type Base } from '@/test/semear-conta'
+import { semearCd, semearLoja, type Base } from '@/test/semear-conta'
 import { ENTRADA_MINIMA_PADRAO_PCT } from '@/lib/entrada-minima-reserva'
 
 const pagina = paginaPorConta('PP089')
@@ -55,6 +55,15 @@ test('o bloco da entrada mínima lista só as lojas ativas do grupo, com a porce
   assert.equal(campoDaLoja(html, 'PP089 Loja Norte D'), '30')
   assert.equal(campoDaLoja(html, 'PP089 Loja Fechada D'), undefined)
   assert.equal(campoDaLoja(html, 'PP089 Loja Centro E'), undefined)
+})
+
+test('o bloco da entrada mínima não lista o CD, que não reserva moto (#631)', async () => {
+  const f = await pagina.conta('F', '00000000008906')
+  await semearLoja(pagina.db(), f.grupoId, 'PP089 Loja Centro F')
+  await semearCd(pagina.db(), f.grupoId, 'PP089 CD F')
+  const html = await pagina.renderizarComo(Pagina, f, 'admin_socio', 'socio-f')
+  assert.equal(campoDaLoja(html, 'PP089 Loja Centro F'), '30')
+  assert.equal(campoDaLoja(html, 'PP089 CD F'), undefined)
 })
 
 test('o padrão da loja no banco é o da constante que a tela usa no rodapé', async () => {

@@ -4,10 +4,11 @@ import { catalogoDePrecificacao, chaveNome } from '@/lib/precificacao-modelos'
 import { getUsuarioLogado } from '@/lib/auth'
 import { usuarioPodeAcessar } from '@/lib/navegacao-servidor'
 import { getGrupoAtivo, listarLojaIdsDoGrupoAtivo } from '@/lib/grupo'
-import { asc, eq, and, inArray, sql } from 'drizzle-orm'
+import { asc, eq, and, inArray, ne, sql } from 'drizzle-orm'
 import { PrecificacaoClient } from './components/precificacao-client'
 import { redirect } from 'next/navigation'
 import { motoNaoArquivada } from '@/lib/queries/showroom'
+import { TIPO_CD } from '@/lib/loja-cd'
 
 export default async function PrecificacaoPage() {
   const usuario = await getUsuarioLogado()
@@ -26,11 +27,11 @@ export default async function PrecificacaoPage() {
       .innerJoin(modelosTable, eq(motos.modeloId, modelosTable.id))
       .where(and(eq(motos.disponibilidade, 'disponivel'), motoNaoArquivada(), inArray(motos.lojaId, lojaIdsGrupo)))
       .groupBy(modelosTable.modelo),
-    // Só as lojas que reservam (ativas); listarLojasDoGrupoAtivo não traz a porcentagem.
+    // Só as lojas que reservam (ativas, sem o CD, que não reserva moto); listarLojasDoGrupoAtivo não traz a porcentagem.
     db
       .select({ id: lojas.id, nome: lojas.nome, pct: lojas.entradaMinimaReservaPct })
       .from(lojas)
-      .where(and(eq(lojas.grupoId, grupo.id), eq(lojas.ativa, true)))
+      .where(and(eq(lojas.grupoId, grupo.id), eq(lojas.ativa, true), ne(lojas.tipo, TIPO_CD)))
       .orderBy(asc(lojas.nome)),
   ])
 
