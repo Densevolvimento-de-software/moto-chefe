@@ -385,6 +385,15 @@ const ngQueGrava = (c: { cnpj: string }, antes: NumeracoesNaNg, depois: Numeraco
 /** NG que só é lida: qualquer POST a mais cai como "pedido a mais do que respostas". */
 const ngSoLida = (c: { cnpj: string }, antes: NumeracoesNaNg, uf?: string) => responderEmSequencia([respostaNg(c, antes, uf)])
 const metodosDe = (pedidos: { init: RequestInit }[]) => pedidos.map(p => p.init.method)
+/** Roda `efeito` quando a NG falsa recebe o 1º pedido (o GET), antes de responder: o que muda no banco enquanto o MOVA espera a leitura. Vem depois de `ngQueGrava` ou `ngSoLida`. */
+function noPrimeiroPedido(efeito: () => Promise<unknown>) {
+  const ng = globalThis.fetch
+  let rodou = false
+  globalThis.fetch = (async (...args: Parameters<typeof fetch>) => {
+    if (!rodou) { rodou = true; await efeito() }
+    return ng(...args)
+  }) as typeof fetch
+}
 
 type Conta = Awaited<ReturnType<typeof contaComEmpresa>>
 const pedidoDe = (c: Conta, o: Partial<Parameters<typeof gravacao.gravarNumeracao>[1]> = {}): Parameters<typeof gravacao.gravarNumeracao>[1] =>
@@ -635,7 +644,7 @@ test('pedido forjado: série e número fora do limite, ambiente fora da lista e 
   })
 })
 
-test('C1: venda ou devolução em envio recente, em qualquer ambiente, segura a gravação; a de 16 minutos, a autorizada e a em cancelamento não', async () => {
+test('C1: venda ou devolução em envio recente, em qualquer ambiente, segura a gravação antes de a NG ser lida; a de 16 minutos, a autorizada e a em cancelamento não', async () => {
   const segura: [string, (tx: Tx, e: Escopo) => Promise<unknown>][] = [
     ['venda Enviando de produção', (tx, e) => notaDeSaida(tx, e, { numero: null, status: 'Enviando', ambiente: 'Producao', minutosAtras: 1 })],
     ['venda Enviando de homologação', (tx, e) => notaDeSaida(tx, e, { numero: null, status: 'Enviando', ambiente: 'Homologacao', minutosAtras: 14 })],
@@ -660,7 +669,7 @@ test('C1: venda ou devolução em envio recente, em qualquer ambiente, segura a 
         if (seguraOuNao) {
           const pedidos = ngSoLida(c, { Producao: NG_EM_25 })
           assert.deepEqual(await emProducao(() => gravar(tx, pedidoDe(c, { esperado: NG_EM_25 }))), { ok: false, erro: FRASE_EM_ENVIO }, nome)
-          assert.deepEqual(metodosDe(pedidos), ['GET'], nome)
+          assert.deepEqual(metodosDe(pedidos), [], nome)
           assert.deepEqual(await logDaNumeracao(tx, c.grupoId), [], nome)
         } else {
           ngQueGrava(c, { Producao: NG_EM_25 }, { Producao: { serie: '1', proximoNumero: 31 } })
@@ -684,15 +693,45 @@ test('C1: nota em envio de outro CNPJ ou de outra Conta não segura a gravação
   })
 })
 
-test('erro do banco ao conferir a trava (o maior usado ou a nota em envio): não grava e a NG recebe só o GET, sem log', async () => {
-  for (const tabela of ['notas_fiscais_saida_inutilizacoes', 'notas_fiscais_saida', 'notas_fiscais_devolucao']) {
+test('C1: nota de produção em envio que termina enquanto o GET responde segura o pedido de homologação: o contador de produção não volta ao valor lido', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const c = await contaComEmpresa(tx, 'EnvioTerminaNoGet', 'Homologacao')
+    const e = { grupoId: c.grupoId, cnpjId: c.cnpjId }
+    const nota = await notaDeSaida(tx, e, { numero: null, status: 'Enviando', ambiente: 'Producao', minutosAtras: 1 })
+    const antes = { serie: '2', proximoNumero: 5 }
+    // A NG leu a produção em 31; a nota gasta o 31 e fica Autorizada antes de a leitura chegar ao MOVA.
+    const pedidos = ngQueGrava(c, { Producao: NUMERACAO_1, Homologacao: antes }, { Producao: { serie: '1', proximoNumero: 32 }, Homologacao: { serie: '2', proximoNumero: 9 } })
+    noPrimeiroPedido(() => tx.execute(sql`update notas_fiscais_saida set status = 'Autorizada', numero = '31', atualizado_em = now() where id = ${nota}`))
+    const r = await emProducao(() => gravar(tx, pedidoDe(c, { ambiente: 'Homologacao', serie: '2', proximoNumero: 9, esperado: antes })))
+    assert.deepEqual(r, { ok: false, erro: FRASE_EM_ENVIO })
+    assert.deepEqual(metodosDe(pedidos), [])
+    assert.deepEqual(await logDaNumeracao(tx, c.grupoId), [])
+  })
+})
+
+test('C1: nota que entra em envio enquanto o GET responde segura a gravação antes do POST, sem log', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const c = await contaComEmpresa(tx, 'EnvioEntraNoGet', 'Producao')
+    const e = { grupoId: c.grupoId, cnpjId: c.cnpjId }
+    await notaDeSaida(tx, e, { numero: '30' })
+    const pedidos = ngSoLida(c, { Producao: NG_EM_25 })
+    noPrimeiroPedido(() => notaDeSaida(tx, e, { numero: null, status: 'Enviando', minutosAtras: 0 }))
+    assert.deepEqual(await emProducao(() => gravar(tx, pedidoDe(c, { esperado: NG_EM_25 }))), { ok: false, erro: FRASE_EM_ENVIO })
+    assert.deepEqual(metodosDe(pedidos), ['GET'])
+    assert.deepEqual(await logDaNumeracao(tx, c.grupoId), [])
+  })
+})
+
+test('erro do banco ao conferir a trava (o maior usado ou a nota em envio): não grava e a NG não recebe POST, sem log', async () => {
+  // A nota em envio é conferida também antes do GET: o erro nas tabelas de nota sai antes de a NG ser lida; o do maior usado, depois.
+  for (const [tabela, esperado] of [['notas_fiscais_saida_inutilizacoes', ['GET']], ['notas_fiscais_saida', []], ['notas_fiscais_devolucao', []]] as const) {
     await emTransacaoDesfeita(async tx => {
       const c = await contaComEmpresa(tx, `BancoCai${contador++}`, 'Producao')
       await notaDeSaida(tx, { grupoId: c.grupoId, cnpjId: c.cnpjId }, { numero: '30' })
       const pedidos = ngSoLida(c, { Producao: NG_EM_25 })
       const { exec } = executorObservado(tx, [tabela])
       await assert.rejects(emProducao(() => gravar(exec, pedidoDe(c, { esperado: NG_EM_25 }))), /SEGREDO-DO-BANCO/, tabela)
-      assert.deepEqual(metodosDe(pedidos), ['GET'], tabela)
+      assert.deepEqual(metodosDe(pedidos), esperado, tabela)
       assert.deepEqual(await logDaNumeracao(tx, c.grupoId), [], tabela)
     })
   }

@@ -72,6 +72,9 @@ export async function gravarNumeracao(
   const { ambiente } = p
   const nova = pedida.numeracao
   let pulo: Pulo | null = null
+  // A nota em envio é conferida antes do GET e de novo antes do POST: a de depois não vê a nota que começa e termina enquanto a NG responde ao GET
+  // (o contador lido nele já está velho e o POST o devolveria), e a de antes não vê a que começa depois do GET. Erro do banco lança, sem chamar a NG.
+  if (await temNotaEmEnvio(exec, alvo.cnpj.id)) return erro(FRASE_NOTA_EM_ENVIO)
   // Roda depois do GET e antes do POST, o mais perto dele possível. Erro do banco aqui lança: sem POST, e nunca lido como "nenhuma nota".
   const antesDeEnviar: AntesDeEnviar = async ({ atual, uf }) => {
     if (await temNotaEmEnvio(exec, alvo.cnpj.id)) return { erro: FRASE_NOTA_EM_ENVIO }
