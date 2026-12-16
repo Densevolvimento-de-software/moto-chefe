@@ -193,7 +193,8 @@ export async function listarGruposVisiveis(
 }
 
 // Filtro e seletor de loja ficam sem o CD, que não recebe lançamento (ADR-0030); a tela em que ele aparece (estoque,
-// transferência, entrada, montagem...) pede `comCd`. Total e permissão não saem daqui: use listarLojaIdsDoGrupoAtivo, que traz o CD.
+// transferência, entrada, montagem...) pede `comCd`. Total e permissão nunca saem desta lista sem `comCd`: o DRE a pede com `comCd`, e
+// os totais e as permissões usam listarLojaIdsDoGrupoAtivo, que traz o CD.
 export async function listarLojasDoGrupoAtivo(
   usuario: { papel: string; lojaId: string | null } & UsuarioComAcessoObrigatorio,
   opts?: { somenteAtivas?: boolean; comCd?: boolean },

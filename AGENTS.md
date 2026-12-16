@@ -249,7 +249,7 @@ leitura e gravação:
   inclusive admin — senão o Cesar não consegue validar. Menu e permissão de rota
   ficam em `src/lib/navegacao.ts`.
 - `listarLojasDoGrupoAtivo` devolve as lojas sem o CD (ADR-0030): a tela em que ele aparece pede `comCd`, e total ou
-  permissão nunca saem dessa lista (use `listarLojaIdsDoGrupoAtivo`, que traz o CD).
+  permissão nunca saem dela sem `comCd` (o DRE a pede com `comCd`; os demais usam `listarLojaIdsDoGrupoAtivo`, que traz o CD).
 - Tela nova em `ITENS` fica fora do menu e da rota de quem tem o CD como loja e não é de `ADMINS` até o id
   entrar em `ITENS_DO_CD` (`navegacao.ts`, ADR-0030); página ou impressão que confere o papel à mão, sem
   `usuarioPodeAcessar`, abre para ele.

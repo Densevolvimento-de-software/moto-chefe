@@ -118,8 +118,9 @@ No código de hoje:
 - No #631, a lista de lojas de filtro e seletor (`listarLojasDoGrupoAtivo`) deixa o CD de fora por
   padrão e devolve o `tipo` de cada loja; as telas em que ele aparece (Showroom, detalhe da moto,
   Entrada, Transferências, Compras, Dashboard, Montagens, Calendário, Usuários e Ações) pedem
-  `comCd`. Total e permissão não saem dessa lista: `listarLojaIdsDoGrupoAtivo` conta o CD sempre, e o
-  DRE e o Financeiro seguem somando a despesa antiga de loja que virou CD. Metas, a entrada mínima da
+  `comCd`. Total e permissão nunca saem dessa lista sem `comCd`: `listarLojaIdsDoGrupoAtivo` conta o CD
+  sempre, o DRE pede a lista com `comCd`, e o DRE e o Financeiro seguem somando a despesa antiga de
+  loja que virou CD. Metas, a entrada mínima da
   Precificação e o painel das Avaliações do Google não o listam. No portal da fábrica, o CD sem login
   não entra nos avisos de "sem login" e "sem leitura"; com login, segue lido. Quem escolhe a loja e
   tem o CD no cadastro não recebe o CD como loja inicial de Caixa, OS e Agenda. Na Entrada, o destino CD com peça a
