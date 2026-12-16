@@ -156,33 +156,16 @@ test(`em grupo de 2 CNPJs, as ${SEMEADORES.length} tabelas exigem o CNPJ: o inse
   }
 }))
 
-// Trava do #629 (sai no PR5, junto com a troca da PK de nfe_dfe_sync para o CNPJ): o SQL que o Radar anterior ao CNPJ usa para a
-// janela (`reivindicarJanela`, `on conflict (grupo_id)`) e para a nota (`on conflict (grupo_id, chave)`), sem CNPJ, segue valendo em
-// grupo de 1 CNPJ, com a coluna obrigatória e as chaves únicas por grupo. Prova esse SQL, não o módulo antigo; com a PK já por CNPJ
-// a janela dá 42P10 e este teste fica vermelho.
-test('o SQL do Radar anterior (janela e nota, sem CNPJ, on conflict) roda duas vezes em grupo de 1 CNPJ e o CNPJ vem do gatilho', () => emTransacaoDesfeita(async tx => {
-  const base = await semearContaBase(tx, { prefixo: PREFIXO, nome: 'Radar anterior', cnpj: cnpjDeTeste() })
-  const cnpj = await cnpjIdDoGrupo(tx, base.grupoId)
-  const chave = `ce629-${randomUUID()}`
-  // 2 horas entre as duas: a 2ª já passou da trava de 1 hora que a 1ª gravou, então o upsert condicional atualiza a linha.
-  for (const [rotulo, agora] of [['primeira', '2026-12-01T12:00:00Z'], ['segunda', '2026-12-01T14:00:00Z']]) {
-    const janela = (await tx.execute(sql`
-      INSERT INTO nfe_dfe_sync (grupo_id, proxima_consulta_em)
-      VALUES (${base.grupoId}, ${agora}::timestamptz + interval '1 hour')
-      ON CONFLICT (grupo_id) DO UPDATE SET proxima_consulta_em = ${agora}::timestamptz + interval '1 hour'
-        WHERE nfe_dfe_sync.proxima_consulta_em IS NULL
-           OR nfe_dfe_sync.proxima_consulta_em <= ${agora}::timestamptz
-      RETURNING ult_nsu, max_nsu`)) as unknown as { rows: unknown[] }
-    assert.equal(janela.rows.length, 1, `janela ${rotulo}`)
-    await tx.execute(sql`insert into nfe_recebidas (grupo_id, chave, nsu, emitente_cnpj, emitente_nome, data_emissao, situacao)
-      values (${base.grupoId}, ${chave}, '1', '11111111000191', ${`Fornecedor ${rotulo}`}, now(), 'resumo')
-      on conflict (grupo_id, chave) do update set emitente_nome = excluded.emitente_nome`)
-  }
-  const linhas = async (tabela: string, coluna: string) =>
-    ((await tx.execute(sql`select cnpj_grupo_id, ${sql.raw(coluna)} as valor from ${sql.raw(tabela)} where grupo_id = ${base.grupoId}`)) as unknown as
-      { rows: { cnpj_grupo_id: string; valor: string }[] }).rows
-  assert.deepEqual(await linhas('nfe_dfe_sync', 'ult_nsu'), [{ cnpj_grupo_id: cnpj, valor: '0' }])
-  assert.deepEqual(await linhas('nfe_recebidas', 'emitente_nome'), [{ cnpj_grupo_id: cnpj, valor: 'Fornecedor segunda' }])
+// 0259 (#629): o estado de leitura da SEFAZ é um por CNPJ. Dois CNPJs do mesmo grupo guardam o seu NSU e a sua janela cada um, e o mesmo
+// CNPJ não guarda dois. O Radar anterior ao CNPJ (`on conflict (grupo_id)`, sem CNPJ) deixou de ser compatível com a tabela.
+test('nfe_dfe_sync: dois CNPJs do mesmo grupo guardam a linha de estado de cada um, e o mesmo CNPJ não guarda duas', () => emTransacaoDesfeita(async tx => {
+  const base = await semearContaBase(tx, { prefixo: PREFIXO, nome: 'Estado por CNPJ', cnpj: cnpjDeTeste() })
+  const cnpjA = await cnpjIdDoGrupo(tx, base.grupoId)
+  const cnpjB = await semearSegundoCnpj(tx, base.grupoId)
+  await tx.execute(sql`insert into nfe_dfe_sync (grupo_id, cnpj_grupo_id, ult_nsu) values (${base.grupoId}, ${cnpjA}, '4'), (${base.grupoId}, ${cnpjB}, '9')`)
+  assert.deepEqual(new Set(await cnpjsNaTabela(tx, 'nfe_dfe_sync', base.grupoId)), new Set([cnpjA, cnpjB]))
+  await recusado(tx, sp => sp.execute(sql`insert into nfe_dfe_sync (grupo_id, cnpj_grupo_id) values (${base.grupoId}, ${cnpjB})`),
+    { codigo: '23505', constraint: 'nfe_dfe_sync_pkey' })
 }))
 
 test('a configuração aceita dois CNPJs do mesmo grupo e recusa repetir o CNPJ', () => emTransacaoDesfeita(async tx => {

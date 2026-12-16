@@ -76,6 +76,15 @@ async function doisCnpjsComA1SoDoB(raiz: 'outra' | 'mesma') {
   return { grupo: { id: base.grupoId, contaId: base.contaId }, idA, idB, cnpjA, cnpjB, pfxB, key }
 }
 
+// Cada CNPJ tem o seu A1 (0239): grava o do CNPJ pedido sem tirar o dos outros do grupo.
+async function passarA1Para(grupoId: string, cnpjGrupoId: string, cnpj: string) {
+  const pfx = createTestPfx(cnpj)
+  await save(grupoId, cnpjGrupoId, pfx, 'senha-a1', 'MG')
+  return pfx
+}
+const estadoDoCnpj = async (cnpjGrupoId: string) => (await db.select().from(nfeDfeSync).where(eq(nfeDfeSync.cnpjGrupoId, cnpjGrupoId)))[0]
+const nsuPedido = (ultNsu: string) => new RegExp(`<ultNSU>${ultNsu.padStart(15, '0')}</ultNSU>`)
+
 for (const kind of ['parent', 'own'] as const) {
   test(`Radar ${kind}: consulta o CNPJ do grupo, grava nota e estado nele, mantém A1 e não altera outra Conta`, async () => {
     const f = await fixture(kind)
@@ -127,7 +136,7 @@ test('Radar: o 2º Atualizar do mesmo CNPJ dentro da janela de 1 hora devolve es
 // Dois cliques ao mesmo tempo no mesmo CNPJ (duas abas, duas pessoas): só um chega à SEFAZ e os outros esperam. A janela é o que impede
 // o consumo indevido (656). Duas variantes: com a linha de estado já criada (a janela se decide no UPDATE) e sem ela (no INSERT da linha).
 for (const comLinha of [true, false]) {
-  test(`Radar: vários Atualizar ao mesmo tempo no mesmo CNPJ, ${comLinha ? 'com' : 'sem'} linha de estado: um consulta e os outros esperam`, async () => {
+  test(`Radar: vários Atualizar ao mesmo tempo no mesmo CNPJ, ${comLinha ? 'com' : 'sem'} linha de estado${comLinha ? '' : ' (e o outro CNPJ já lido)'}: um consulta e os outros esperam`, async () => {
     let grupo: { id: string; contaId: string }
     let cnpjGrupoId: string | undefined
     if (comLinha) {
@@ -137,13 +146,15 @@ for (const comLinha of [true, false]) {
       const d = await doisCnpjsComA1SoDoB('outra')
       grupo = d.grupo
       cnpjGrupoId = d.idB
+      // O A já foi lido e está dentro da janela: a linha dele não pode impedir o B de criar a sua.
+      await db.insert(nfeDfeSync).values({ grupoId: d.grupo.id, cnpjGrupoId: d.idA, ultNsu: '4', maxNsu: '8', proximaConsultaEm: new Date(Date.now() + 3600_000) })
     }
     // Conexões abertas de antemão, para as quatro chamadas chegarem juntas ao banco (com o pool frio, abrir cada conexão as escalona).
     await Promise.all(Array.from({ length: 8 }, () => db.execute(sql`select pg_sleep(0.05)`)))
     const resultados = await Promise.all(Array.from({ length: 4 }, () => sync(grupo, cnpjGrupoId)))
     assert.deepEqual(resultados.map(r => r.status).sort(), ['esperando', 'esperando', 'esperando', 'ok'])
     assert.equal(requests.length, 1)
-    assert.equal((await snapshot(grupo.id)).state.length, 1)
+    assert.equal((await snapshot(grupo.id)).state.length, comLinha ? 1 : 2, 'uma linha por CNPJ: o B criou a dele uma vez só')
   })
 }
 
@@ -216,6 +227,78 @@ for (const consultado of ['A', 'B'] as const) {
   })
 }
 
+// Cada CNPJ lê com o próprio NSU e a própria janela de 1 hora (0259: a PK de nfe_dfe_sync é o CNPJ). O A foi lido e a janela dele está
+// fechada; o B, que ainda não tinha linha, lê do zero com o A1 dele e cria a sua. A leitura do B não mexe em nada da linha do A.
+test('Radar com 2 CNPJs: o B lê com a janela do A fechada, cada um guarda o seu NSU e a leitura de um não mexe na linha do outro', async () => {
+  const d = await doisCnpjsComA1SoDoB('outra')
+  await db.insert(nfeDfeSync).values({ grupoId: d.grupo.id, cnpjGrupoId: d.idA, ultNsu: '4', maxNsu: '8' })
+
+  await passarA1Para(d.grupo.id, d.idA, d.cnpjA)
+  assert.equal((await sync(d.grupo, d.idA)).status, 'ok')
+  assert.match(requests[0].body, new RegExp(`<CNPJ>${d.cnpjA}</CNPJ>`))
+  assert.match(requests[0].body, nsuPedido('4'))
+  const doAdepois = await estadoDoCnpj(d.idA)
+  assert.equal(doAdepois.ultNsu, '9')
+  assert.ok(doAdepois.proximaConsultaEm && doAdepois.proximaConsultaEm > new Date(), 'a janela do A está fechada')
+
+  const pfxB = await passarA1Para(d.grupo.id, d.idB, d.cnpjB)
+  requests.length = 0
+  assert.equal((await sync(d.grupo, d.idB)).status, 'ok')
+  assert.equal(requests.length, 1)
+  assert.match(requests[0].body, new RegExp(`<CNPJ>${d.cnpjB}</CNPJ>`))
+  assert.match(requests[0].body, nsuPedido('0'), 'o B começa do NSU dele, não do NSU 9 que o A guardou')
+  assert.ok(requests[0].pfx.equals(pfxB), 'A1 do B')
+
+  assert.deepEqual(await estadoDoCnpj(d.idA), doAdepois, 'a linha do A não mudou com a leitura do B')
+  assert.equal((await estadoDoCnpj(d.idB)).ultNsu, '9')
+  const gravado = await snapshot(d.grupo.id)
+  assert.deepEqual(gravado.state.map(e => e.cnpjGrupoId).sort(), [d.idA, d.idB].sort())
+  assert.deepEqual(new Set(gravado.notes.map(n => n.cnpjGrupoId)), new Set([d.idA, d.idB]), 'cada nota fica no CNPJ que a leu')
+
+  // A janela do A segue fechada depois da leitura do B: o 2º pedido do A não chega à SEFAZ.
+  requests.length = 0
+  assert.equal((await sync(d.grupo, d.idA)).status, 'esperando')
+  assert.equal(requests.length, 0)
+})
+
+// Junção de grupos (#637): o CNPJ passa para outro grupo da mesma Conta levando a loja, a linha de estado e o A1 (o que o script de junção
+// faz, numa instrução só: as FKs compostas conferem no fim). O destino já tem um CNPJ com linha de estado, e a PK por grupo recusaria a
+// 2ª linha. O CNPJ que chegou continua do NSU em que parou, e o que já estava lá segue com o dele.
+test('Radar: CNPJ que muda de grupo leva a linha de estado e continua do NSU em que parou, sem mexer na linha do CNPJ que já estava lá', async () => {
+  const [cnpjX, cnpjY] = [cnpjDeTeste(), cnpjDeTeste()]
+  const origem = await semearContaBase(db, { prefixo: 'RAD819', nome: `juncao-origem-${runId}-${++sequence}`, cnpj: cnpjX })
+  const destino = await semearGrupo(db, origem.contaId, { prefixo: 'RAD819', nome: `juncao-destino-${runId}-${sequence}`, cnpj: cnpjY })
+  const [idX, idY] = [await cnpjIdDoGrupo(db, origem.grupoId), await cnpjIdDoGrupo(db, destino.grupoId)]
+  const pfxX = createTestPfx(cnpjX)
+  await save(origem.grupoId, idX, pfxX, 'senha-a1', 'MG')
+  const janelaDoY = new Date(Date.now() + 3600_000)
+  await db.insert(nfeDfeSync).values([
+    { grupoId: origem.grupoId, cnpjGrupoId: idX, ultNsu: '7', maxNsu: '9' },
+    { grupoId: destino.grupoId, cnpjGrupoId: idY, ultNsu: '4', maxNsu: '8', proximaConsultaEm: janelaDoY },
+  ])
+  const doYantes = await estadoDoCnpj(idY)
+  documents.clear()
+  documents.set(cnpjX, `${sequence}`.padStart(44, '0'))
+  requests.length = 0
+
+  await db.execute(sql`with c as (update cnpjs_grupo set grupo_id = ${destino.grupoId} where id = ${idX} returning id),
+      e as (update nfe_dfe_sync set grupo_id = ${destino.grupoId} where cnpj_grupo_id = ${idX} returning 1),
+      k as (update certificados_digitais set grupo_id = ${destino.grupoId} where cnpj_grupo_id = ${idX} returning 1),
+      l as (update lojas set grupo_id = ${destino.grupoId} where cnpj_grupo_id = ${idX} returning 1)
+    select (select count(*) from c) + (select count(*) from e) + (select count(*) from k) + (select count(*) from l)`)
+
+  const grupoJuntado = { id: destino.grupoId, contaId: origem.contaId }
+  assert.equal((await sync(grupoJuntado, idX)).status, 'ok')
+  assert.equal(requests.length, 1)
+  assert.match(requests[0].body, new RegExp(`<CNPJ>${cnpjX}</CNPJ>`))
+  assert.match(requests[0].body, nsuPedido('7'), 'o CNPJ que chegou continua do NSU em que parou')
+  assert.ok(requests[0].pfx.equals(pfxX), 'o A1 foi junto')
+  assert.equal((await estadoDoCnpj(idX)).ultNsu, '9')
+  assert.deepEqual(await estadoDoCnpj(idY), doYantes, 'a linha do CNPJ que já estava no grupo não mudou')
+  assert.deepEqual((await snapshot(destino.grupoId)).state.map(e => e.cnpjGrupoId).sort(), [idX, idY].sort())
+  assert.deepEqual((await snapshot(origem.grupoId)).state, [])
+})
+
 // O Radar consulta o CNPJ da linha de cnpjs_grupo (ADR-0026: a linha é a verdade), não o do cadastro (`grupos.cnpj`).
 test('Radar em grupo de 1 CNPJ cujo cadastro difere da linha de cnpjs_grupo: consulta o CNPJ da linha com o A1 dela', async () => {
   const cnpjDaLinha = cnpjDeTeste()
@@ -284,6 +367,7 @@ test('Radar: id de CNPJ de outra Conta, de outro grupo ou inexistente tem a mesm
   const f = await fixture('parent')
   const grupo = { id: f.target.grupoId, contaId: f.target.contaId }
   const outroGrupoDaConta = await cnpjIdDoGrupo(db, f.parent!.grupoId)
+  await db.insert(nfeDfeSync).values({ grupoId: f.parent!.grupoId, cnpjGrupoId: outroGrupoDaConta, ultNsu: '3', maxNsu: '6' })
   const antes = { target: await snapshot(f.target.grupoId), other: await snapshot(f.other.grupoId), parent: await snapshot(f.parent!.grupoId) }
   const inexistente = await sync(grupo, randomUUID())
   assert.equal(requests.length, 0, 'pedido à SEFAZ com id de CNPJ que o grupo não tem')
