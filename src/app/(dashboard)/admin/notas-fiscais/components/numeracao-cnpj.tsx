@@ -59,6 +59,15 @@ function avisarNoCanto(r: ResultadoNumeracao, ambiente: Ambiente, cnpj: string) 
 /** Mensagem do cartão: o sucesso fala na região de status, a recusa no alerta. `campo` é o que o limite apontou. */
 type Mensagem = { tipo: 'sucesso' | 'erro'; texto: string; campo?: 'serie' | 'proximo' }
 type AlvoDoFoco = 'salvar' | 'serie' | 'proximo' | 'caixa'
+const CONTROLE_QUE_RECEBE_FOCO = 'a[href], button, input, select, textarea'
+/**
+ * A resposta pode levar até 45 s e o resto da tela segue editável: quem foi digitar no outro cartão, na regra ou na credencial não perde o foco quando ela chega.
+ * Corpo da página, o próprio painel (que recebe o foco quando o botão trava) e o próprio cartão seguem como sempre.
+ */
+function focoEstaForaDoCartao(cartao: HTMLElement | null) {
+  const foco = document.activeElement
+  return !!cartao && !!foco && !cartao.contains(foco) && foco.matches(CONTROLE_QUE_RECEBE_FOCO)
+}
 /** O pedido que o servidor quer ver confirmado e as frases dele, como vieram; `mudou` é a segunda leitura das frases que não bate com a primeira. */
 type Confirmacao = { pedido: PedidoDeGravacao; frases: string[]; mudou: boolean }
 
@@ -88,6 +97,7 @@ function CartaoDeNumeracao({ grupoId, c, ambiente, dados, aoMudarAtual, aoGravar
   const serieRef = useRef<HTMLInputElement>(null)
   const proximoRef = useRef<HTMLInputElement>(null)
   const caixaRef = useRef<HTMLDivElement>(null)
+  const cartaoRef = useRef<HTMLFormElement>(null)
   // O foco só vai depois do desenho: com o botão ainda travado, `focus()` não faz nada.
   useEffect(() => {
     if (foco) ({ salvar: salvarRef, serie: serieRef, proximo: proximoRef, caixa: caixaRef })[foco.alvo].current?.focus()
@@ -97,6 +107,11 @@ function CartaoDeNumeracao({ grupoId, c, ambiente, dados, aoMudarAtual, aoGravar
     atualizar()
     setMensagem(null)
     setConfirmacao(null)
+  }
+
+  /** O foco que o resultado do servidor pede; só o clique da pessoa dentro do cartão (limites, "Voltar") o move sem esta conferência. */
+  function pedirFocoDaResposta(alvo: AlvoDoFoco) {
+    if (!focoEstaForaDoCartao(cartaoRef.current)) pedirFoco({ alvo })
   }
 
   function voltar() {
@@ -141,20 +156,20 @@ function CartaoDeNumeracao({ grupoId, c, ambiente, dados, aoMudarAtual, aoGravar
       setSerie(r.numeracao.serie)
       setProximo('')
       setMensagem({ tipo: 'sucesso', texto: `Gravada na Nota Gateway: série ${r.numeracao.serie}, próximo número ${r.numeracao.proximoNumero}.` })
-      pedirFoco({ alvo: 'salvar' })
+      pedirFocoDaResposta('salvar')
     } else if ('erro' in r) {
       if (r.atual !== undefined) aoMudarAtual(ambiente, r.atual)
       setMensagem({ tipo: 'erro', texto: r.erro })
-      pedirFoco({ alvo: 'salvar' })
+      pedirFocoDaResposta('salvar')
     } else {
       setMensagem(null)
-      pedirFoco({ alvo: 'caixa' })
+      pedirFocoDaResposta('caixa')
     }
   }
 
   const apontado = (campo: 'serie' | 'proximo') => mensagem?.campo === campo
   return (
-    <form role="group" aria-labelledby={`${id}-nome`} onSubmit={salvar} className="space-y-3 rounded-lg border bg-muted/60 p-3">
+    <form ref={cartaoRef} role="group" aria-labelledby={`${id}-nome`} onSubmit={salvar} className="space-y-3 rounded-lg border bg-muted/60 p-3">
       <p id={`${id}-nome`} className="text-xs font-medium text-muted-foreground">{nome}</p>
       <div className="space-y-1 text-sm">
         <p>

@@ -60,6 +60,8 @@ async function abrir(c: LinhaCnpj = COM_EMPRESA, podeEditarCredencial = true, ou
   montados.push(t.desmontar)
   const abrirOutro = (cnpjFormatado: string) => t.act(async () => { clicar(document.querySelector(`button[aria-label="Configurar ${cnpjFormatado}"]`)); await esperar(50) })
   await abrirOutro('11.111.111/0001-11')
+  // O painel põe o foco em "Fechar" ao abrir; no navegador, o primeiro clique ou toque na tela o tira de lá, e o `clicar` do JSDOM não.
+  ;(document.activeElement as HTMLElement | null)?.blur()
   return Object.assign(t, { abrirOutro })
 }
 
@@ -528,4 +530,71 @@ test('T18: cada cartão tem nome e a região de status já na tela, cada campo t
   await t.clique('Salvar numeração de homologação')
   assert.ok(textoDo(cartao('Homologação')).includes('Gravada na Nota Gateway'))
   assert.ok(ehOMesmo(document.activeElement, botao('Salvar numeração de homologação')), 'depois do sucesso o foco volta ao botão')
+})
+
+// ─── Foco depois da resposta da gravação (rodada 1) ─────────────────────────
+
+const RESPOSTAS_DA_GRAVACAO: [string, ResultadoNumeracao][] = [
+  ['recusa', { ok: false, erro: 'Frase do servidor' }],
+  ['sucesso', { ok: true, numeracao: { serie: '2', proximoNumero: 20 } }],
+  ['pedido de confirmação', { ok: false, confirmar: ['Uma frase'] }],
+]
+/** Deixa o envio da homologação pendente e devolve como responder a ele; o cartão da homologação está travado até lá. */
+async function enviarSemResposta(t: Tela, resposta: ResultadoNumeracao) {
+  let responder!: () => void
+  gravar.mock.mockImplementationOnce(() => new Promise<ResultadoNumeracao>(resolver => { responder = () => resolver(resposta) }))
+  await preencher('Homologação', 'Próximo número', '20')
+  await t.act(async () => { clicar(botao('Salvar numeração de homologação')); await esperar(50) })
+  return () => t.act(async () => { responder(); await esperar(50) })
+}
+
+test('T19: a resposta da gravação não tira o foco de quem digita em outro campo durante o envio (o outro cartão ou a regra), seja recusa, sucesso ou pedido de confirmação', async () => {
+  const foraDoCartao = { 'no outro cartão': () => campoDo(cartao('Produção'), 'Próximo número'), 'na regra': () => campoSolto('Natureza da operação') }
+  for (const [tipo, resposta] of RESPOSTAS_DA_GRAVACAO) {
+    for (const [onde, campo] of Object.entries(foraDoCartao)) {
+      const t = await abrir()
+      const responder = await enviarSemResposta(t, resposta)
+      const fora = campo()
+      fora.focus()
+      assert.ok(ehOMesmo(document.activeElement, fora), `${tipo}: o foco começou ${onde}`)
+      await responder()
+      assert.ok(ehOMesmo(document.activeElement, fora), `${tipo}: o foco ficou ${onde}`)
+      await t.desmontar()
+    }
+  }
+})
+
+test('T19: com o foco no corpo da página ou no próprio cartão, a resposta da gravação leva o foco ao lugar de sempre: o botão de salvar, ou a caixa quando pede confirmação', async () => {
+  for (const [tipo, resposta] of RESPOSTAS_DA_GRAVACAO) {
+    const t = await abrir()
+    const responder = await enviarSemResposta(t, resposta)
+    assert.ok(ehOMesmo(document.activeElement, document.body), `${tipo}: o foco está no corpo`)
+    await responder()
+    const esperado = 'confirmar' in resposta ? caixaDe(cartao('Homologação')) : botao('Salvar numeração de homologação')
+    assert.ok(esperado, `${tipo}: o alvo do foco existe`)
+    assert.ok(ehOMesmo(document.activeElement, esperado), `${tipo}: foco no lugar de sempre`)
+    await t.desmontar()
+  }
+
+  // O painel recebe o foco quando o botão que o tinha trava: não é campo nem botão, então o foco vai ao botão de salvar.
+  const comPainel = await abrir()
+  const responderComPainel = await enviarSemResposta(comPainel, { ok: false, erro: 'Frase do servidor' })
+  const painel = document.querySelector<HTMLElement>('[data-slot="sheet-content"]')!
+  painel.focus()
+  assert.ok(ehOMesmo(document.activeElement, painel), 'o foco está no painel')
+  await responderComPainel()
+  assert.ok(ehOMesmo(document.activeElement, botao('Salvar numeração de homologação')), 'do painel, o foco vai ao botão')
+  await comPainel.desmontar()
+
+  // A caixa de confirmação é do próprio cartão: quem está nela e manda gravar volta ao botão.
+  gravar.mock.mockImplementationOnce(async () => ({ ok: false, confirmar: ['Uma frase'] }))
+  const t = await abrir()
+  await preencher('Homologação', 'Próximo número', '20')
+  await t.clique('Salvar numeração de homologação')
+  const caixa = caixaDe(cartao('Homologação'))!
+  caixa.focus()
+  assert.ok(ehOMesmo(document.activeElement, caixa))
+  gravar.mock.mockImplementationOnce(async () => ({ ok: false, erro: 'Frase do servidor' }))
+  await t.clique('Gravar na Nota Gateway')
+  assert.ok(ehOMesmo(document.activeElement, botao('Salvar numeração de homologação')), 'da caixa de confirmação, o foco volta ao botão')
 })
