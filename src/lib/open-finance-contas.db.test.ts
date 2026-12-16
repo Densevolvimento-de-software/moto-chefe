@@ -108,10 +108,13 @@ test('segunda leitura sem uma conta marca a data da leitura; a terceira não mud
   instalar({ contas: { BANK: [banco(b1)] } })
   await lerContasDoGrupo(g.grupoId)
   const segunda = await linhaDe(g.grupoId, b2)
-  assert.notEqual(segunda.ausente_desde, null)
-  assert.equal((await linhaDe(g.grupoId, b1)).ausente_desde, null)
+  const daSegundaLeitura = await linhaDe(g.grupoId, b1)
+  // A data de ausência é a hora da leitura que notou a falta: a mesma que a conta que veio nela ganhou em vista_em.
+  assert.deepEqual(segunda.ausente_desde, daSegundaLeitura.vista_em)
+  assert.equal(daSegundaLeitura.ausente_desde, null)
   await pausa()
   await lerContasDoGrupo(g.grupoId)
+  assert.ok((await linhaDe(g.grupoId, b1)).vista_em > daSegundaLeitura.vista_em, 'a 3ª leitura é mais nova que a 2ª')
   assert.deepEqual((await linhaDe(g.grupoId, b2)).ausente_desde, segunda.ausente_desde)
 })
 
