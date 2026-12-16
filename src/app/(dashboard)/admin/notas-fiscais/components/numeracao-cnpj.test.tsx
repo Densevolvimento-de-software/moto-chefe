@@ -615,6 +615,22 @@ test('T19: a resposta da gravação não tira o foco de quem digita em outro cam
   }
 })
 
+test('T19: com o foco em outro campo, o pedido de confirmação deixa a região de status dizendo "Confirmar antes de gravar", e ela volta a ficar vazia quando a caixa fecha', async () => {
+  const t = await abrir()
+  const responder = await enviarSemResposta(t, { ok: false, confirmar: ['Uma frase'] })
+  const fora = campoSolto('Natureza da operação')
+  fora.focus()
+  await responder()
+  assert.ok(ehOMesmo(document.activeElement, fora), 'o foco ficou onde estava')
+  const status = cartao('Homologação').querySelector('[role="status"]')!
+  assert.ok(caixaDe(cartao('Homologação')), 'a caixa abriu')
+  assert.equal(status.textContent, 'Confirmar antes de gravar')
+  assert.ok(status.classList.contains('sr-only'), 'o texto repete o título da caixa: só para o leitor de tela')
+
+  await t.clique('Voltar')
+  assert.equal(status.textContent, '')
+})
+
 test('T19: com o foco no corpo da página ou no próprio cartão, a resposta da gravação leva o foco ao lugar de sempre: o botão de salvar, ou a caixa quando pede confirmação', async () => {
   for (const [tipo, resposta] of RESPOSTAS_DA_GRAVACAO) {
     const t = await abrir()

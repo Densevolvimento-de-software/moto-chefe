@@ -59,6 +59,7 @@ function avisarNoCanto(r: ResultadoNumeracao, ambiente: Ambiente, cnpj: string) 
 /** Mensagem do cartão: o sucesso fala na região de status, a recusa no alerta. `campo` é o que o limite apontou. */
 type Mensagem = { tipo: 'sucesso' | 'erro'; texto: string; campo?: 'serie' | 'proximo' }
 type AlvoDoFoco = 'salvar' | 'serie' | 'proximo' | 'caixa'
+const TITULO_DA_CAIXA = 'Confirmar antes de gravar'
 const CONTROLE_QUE_RECEBE_FOCO = 'a[href], button, input, select, textarea'
 /**
  * A resposta pode levar até 45 s e o resto da tela segue editável: quem foi digitar no outro cartão, na regra ou na credencial não perde o foco quando ela chega.
@@ -202,7 +203,7 @@ function CartaoDeNumeracao({ grupoId, c, ambiente, dados, aoMudarAtual, aoReler 
           ref={caixaRef} role="group" aria-labelledby={`${id}-confirmar`} aria-describedby={`${id}-frases`} tabIndex={-1}
           className="space-y-2 rounded-lg border border-warning/50 bg-warning/10 p-3 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
         >
-          <p id={`${id}-confirmar`} className="font-semibold">Confirmar antes de gravar</p>
+          <p id={`${id}-confirmar`} className="font-semibold">{TITULO_DA_CAIXA}</p>
           {/* O leitor de tela lê o título ao entrar na caixa e estas frases como a descrição dela: sem isso, "Gravar na Nota Gateway" viria antes de ouvi-las. */}
           <div id={`${id}-frases`} className="space-y-2">
             {confirmacao.mudou && <p>Os números mudaram desde a última conferência. Leia de novo antes de gravar.</p>}
@@ -216,8 +217,11 @@ function CartaoDeNumeracao({ grupoId, c, ambiente, dados, aoMudarAtual, aoReler 
           </div>
         </div>
       )}
-      {/* Vazia, a região fica fora da vista mas na árvore de acessibilidade: com `hidden` ela só nasceria junto do texto, e o leitor de tela não o anunciaria. */}
-      <p role="status" className="text-sm empty:sr-only">{gravando ? 'Gravando...' : mensagem?.tipo === 'sucesso' ? mensagem.texto : ''}</p>
+      {/* Vazia, a região fica fora da vista mas na árvore de acessibilidade: com `hidden` ela só nasceria junto do texto, e o leitor de tela não o anunciaria.
+          Com a caixa aberta e sem envio ela repete o título da caixa só para o leitor de tela: quem está com o foco em outro lugar fica sabendo que falta confirmar. */}
+      <p role="status" className={`text-sm ${confirmacao && !gravando ? 'sr-only' : 'empty:sr-only'}`}>
+        {gravando ? 'Gravando...' : mensagem?.tipo === 'sucesso' ? mensagem.texto : confirmacao ? TITULO_DA_CAIXA : ''}
+      </p>
       <Button ref={salvarRef} type="submit" size="sm" wrap disabled={gravando} className={AREA_DE_TOQUE_NO_CELULAR}>{`Salvar numeração de ${nome.toLowerCase()}`}</Button>
     </form>
   )
