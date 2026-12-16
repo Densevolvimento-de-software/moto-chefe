@@ -383,6 +383,18 @@ test('recusada: título Devolução da NF, com o bloco NF original e a correçã
   assert.ok(botao('Corrigir e transmitir de novo'), 'a correção abre com o formulário')
 })
 
+test('recusada com 539 (número já usado): manda pedir a um Admin Geral para acertar a numeração, sem mandar corrigir campos; outra recusa continua mandando corrigir', async () => {
+  const CORRIJA = 'Corrija os campos e transmita de novo.'
+  const FRASE_539 = 'O número desta nota já foi usado em outra. Peça a um Admin Geral para acertar a numeração da NF-e em Admin › Notas fiscais e transmita de novo. Se voltar a mesma recusa, é preciso pedir à Nota Gateway.'
+  await abrir(previaDaNota({ devolucoes: [devolucao({ status: 'Negada', motivoStatus: '539 - Rejeição: Duplicidade de NF-e' })] }))
+  assert.ok(textoDaTela().includes(FRASE_539) && !textoDaTela().includes(CORRIJA))
+  assert.ok(textoDaTela().includes('539 - Rejeição: Duplicidade de NF-e'), 'o motivo da SEFAZ continua na tela')
+  await montados.pop()!()
+
+  await abrir(previaDaNota({ devolucoes: [devolucao({ status: 'Negada', motivoStatus: '225 - Falha no Schema' })] }))
+  assert.ok(textoDaTela().includes(CORRIJA) && !textoDaTela().includes('acertar a numeração'))
+})
+
 test('recusada: selo Não autorizada e a linha Nota Gateway com o status que a NG devolveu', async () => {
   await abrir(previaDaNota({ devolucoes: [devolucao({ status: 'Denegada', motivoStatus: '301: Uso denegado' })] }))
   assert.match(textoDaTela(), /Não autorizada/)
