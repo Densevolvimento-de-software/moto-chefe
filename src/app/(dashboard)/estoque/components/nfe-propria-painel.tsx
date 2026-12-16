@@ -341,8 +341,8 @@ export function NfePropriaPainel({ motoId, onVoltar, outrasFormas, onOcupado, po
         <TransporteForm dados={transporte} onChange={atualizar => setTransporte(prev => atualizar(prev))} />
         {erro && <p className="whitespace-pre-line border-l-2 border-l-destructive pl-3 text-sm text-destructive">{erro}</p>}
         <div className="sticky bottom-0 -mx-4 mt-auto flex gap-2 border-t border-border bg-background px-4 py-3">
-          <Button variant="outline" onClick={() => setPasso(PARTES_RENAVE.length - 1)} className="h-11">Voltar</Button>
-          <Button onClick={avancarDoTransporte} className="h-11 flex-1">Conferir nota</Button>
+          <Button variant="outline" onClick={() => setPasso(PARTES_RENAVE.length - 1)} wrap className="min-h-11">Voltar</Button>
+          <Button wrap onClick={avancarDoTransporte} className="min-h-11 flex-1">Conferir nota</Button>
         </div>
       </div>
     )
