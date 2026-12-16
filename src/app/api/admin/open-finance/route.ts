@@ -5,7 +5,7 @@ import { CHAVE_OPEN_FINANCE_POR_CONTA } from '@/lib/liberacao-gradual-lista'
 import { MENSAGEM_LIBERACAO_DESLIGADA } from '@/lib/liberacao-gradual-regra'
 import { FRASE_FALHOU, grupoExiste, lerContasDoGrupo, type ResultadoLeituraOpenFinance } from '@/lib/open-finance-contas'
 
-// Route Handler, não Server Action (como o PIX): a leitura passa de 1 min e uma Server Action demorada travaria as outras da tela.
+// Route Handler, não Server Action (como o PIX): a leitura pode passar de 1 min e uma Server Action demorada travaria as outras da tela.
 // Pior caso de 90 s (sessão, contas e cartões, 30 s cada); 300 s dá folga de mais de 3 vezes.
 export const maxDuration = 300
 export const dynamic = 'force-dynamic'

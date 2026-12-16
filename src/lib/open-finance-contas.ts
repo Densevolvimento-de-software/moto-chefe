@@ -82,7 +82,7 @@ async function guardarLeitura({ grupoId, url, linhas, leituraEm }: {
 
     // A data de ausência também conta: uma leitura mais nova pode só ter riscado contas, sem tocar em nenhuma vista_em.
     const [maisNova] = await tx.select({ id: openFinanceContas.id }).from(openFinanceContas)
-      .where(and(eq(openFinanceContas.grupoId, grupo.id), sql`greatest(${openFinanceContas.vistaEm}, ${openFinanceContas.ausenteDesde}) > ${leituraEm}`))
+      .where(and(eq(openFinanceContas.grupoId, grupo.id), sql`greatest(${openFinanceContas.vistaEm}, ${openFinanceContas.ausenteDesde}) > ${leituraEm.toISOString()}::timestamptz`))
       .limit(1)
     if (maisNova) return false
 
