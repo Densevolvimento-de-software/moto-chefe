@@ -885,7 +885,7 @@ test('chave ligada, grupo de 1 CNPJ: um Salvar grava o nome, a edição do 1º C
   assert.deepEqual(grupo, { ...antes, nome: 'Nome novo', ...DADOS_NO_BANCO })
 })
 
-test('chave ligada, grupo com 2 CNPJs: o 3º nasce ao lado dos outros, que e o grupo seguem como estavam', async () => {
+test('chave ligada, grupo com 2 CNPJs: o 3º nasce ao lado dos outros, e eles e o grupo seguem como estavam', async () => {
   const g = await contaComDoisCnpjs('Tres')
   comoAdmin(g)
   const antes = await fotoDoGrupo(g.grupoId)
