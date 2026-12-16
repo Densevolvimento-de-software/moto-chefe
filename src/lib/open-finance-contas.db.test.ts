@@ -55,12 +55,12 @@ const cartao = (id: string, o: Record<string, unknown> = {}) =>
  * Instala o mcp.ai falso e confere que toda chamada leva sinal de cancelamento (o tempo limite): sem ele, um mcp.ai preso
  * seguraria a função até o limite da Vercel. `aoChamar` roda antes de cada resposta (uma mudança que acontece no meio da leitura).
  */
-function instalar(cenario: CenarioMcpai, aoChamar?: () => Promise<void>) {
+function instalar(cenario: CenarioMcpai, aoChamar?: (req?: RequestInit) => Promise<void>) {
   falso = instalarMcpaiFalso(cenario)
   const doFalso = globalThis.fetch
   globalThis.fetch = (async (alvo: string | URL | Request, req?: RequestInit) => {
     if (!req?.signal) semSinal += 1
-    await aoChamar?.()
+    await aoChamar?.(req)
     return doFalso(alvo, req)
   }) as typeof fetch
   return falso
@@ -338,6 +338,37 @@ test('leitura mais antiga que a data de ausência já gravada também é descart
   instalar({ contas: { BANK: [banco(b1), banco(b2)] } })
   assert.deepEqual(await lerContasDoGrupo(g.grupoId), { ok: true, situacao: 'descartada' })
   assert.deepEqual(await linhas(g.grupoId), antes)
+})
+
+test('leitura presa nos cartões que termina depois de outra mais nova é descartada e não risca a conta que a mais nova trouxe', async () => {
+  const g = await grupoComUrl('A')
+  const [b1, b2] = [novoId('b1'), novoId('b2')]
+  const cenario = { contas: { BANK: [banco(b1)] } }
+  let chegouNosCartoes!: () => void
+  let soltar!: () => void
+  const presaNosCartoes = new Promise<void>(r => { chegouNosCartoes = r })
+  const podeTerminar = new Promise<void>(r => { soltar = r })
+  let jaPrendeu = false
+  // Só a 1ª leitura prende, na lista de cartões; a lista de contas dela já veio sem a conta nova (o falso lê o cenário na hora).
+  instalar(cenario, async req => {
+    const { params } = JSON.parse(String(req?.body)) as { params?: { arguments?: { type?: string } } }
+    if (params?.arguments?.type !== 'CREDIT' || jaPrendeu) return
+    jaPrendeu = true
+    chegouNosCartoes()
+    await podeTerminar
+  })
+  const primeira = lerContasDoGrupo(g.grupoId)
+  await presaNosCartoes
+  // A hora da leitura tem milissegundos: a 2ª só começa depois que o relógio passou da hora em que a 1ª já tinha começado.
+  const marco = Date.now()
+  while (Date.now() === marco) await new Promise(r => setImmediate(r))
+  cenario.contas.BANK = [banco(b1), banco(b2)]
+  assert.deepEqual(await lerContasDoGrupo(g.grupoId), { ok: true, situacao: 'lida' })
+  const depoisDaSegunda = await linhas(g.grupoId)
+  assert.deepEqual(depoisDaSegunda.map(l => [l.conta_mcpai, l.ausente_desde]).sort(), [[b1, null], [b2, null]].sort())
+  soltar()
+  assert.deepEqual(await primeira, { ok: true, situacao: 'descartada' })
+  assert.deepEqual(await linhas(g.grupoId), depoisDaSegunda)
 })
 
 test('grupo sem URL própria, com URL global no ambiente: nenhuma chamada ao mcp.ai e nada grava', async () => {

@@ -39,9 +39,11 @@ function falhou(motivo: string): ResultadoLeituraOpenFinance {
 // Rede, tempo limite e resposta fora do formato sobem como exceção de listarContasDaUrl: aqui viram motivo.
 async function lerDaUrl(url: string): Promise<{ leitura: LeituraDasContas; leituraEm: Date } | { motivo: string }> {
   try {
-    const lista = await listarContasDaUrl(url, ['BANK', 'CREDIT'], { tempo: TEMPO_LEITURA })
-    // A hora vale da resposta, não do pedido: é com ela que se descarta a leitura que chegou mais velha que outra já gravada.
+    // A hora é a do começo, antes de chamar o mcp.ai. Com a da resposta, a leitura lenta que começou antes terminaria "mais
+    // nova" e riscaria a conta que uma leitura mais nova acabou de trazer. Assim a lista guardada nunca é anterior ao início da
+    // última leitura gravada; o preço é descartar, às vezes, uma leitura igualmente boa.
     const leituraEm = new Date()
+    const lista = await listarContasDaUrl(url, ['BANK', 'CREDIT'], { tempo: TEMPO_LEITURA })
     if (!lista.ok) return { motivo: lista.motivo }
     return { leitura: linhasDaLeitura(lista.contas), leituraEm }
   } catch (e) {
