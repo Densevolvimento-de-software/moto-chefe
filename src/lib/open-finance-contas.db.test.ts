@@ -28,7 +28,13 @@ before(async () => {
 const contaIds: string[] = []
 let falso: ReturnType<typeof instalarMcpaiFalso> | undefined
 let semSinal = 0
-afterEach(() => { falso?.restaurar(); falso = undefined })
+afterEach(() => {
+  falso?.restaurar()
+  falso = undefined
+  const sem = semSinal
+  semSinal = 0
+  assert.equal(sem, 0, 'chamada ao mcp.ai sem sinal de cancelamento (sem tempo limite)')
+})
 after(async () => {
   if (envOriginal === undefined) delete process.env.MCPAI_ENDPOINT_URL
   else process.env.MCPAI_ENDPOINT_URL = envOriginal
@@ -41,7 +47,7 @@ const URL_DO_GRUPO = 'https://mcp.invalido.test/mcp/segredo-ficticio-do-grupo'
 // Cada teste usa ids de conta do mcp.ai só dele: as travas de PIX e Despesas são globais entre grupos.
 const novoId = (rotulo: string) => `${rotulo}-${randomUUID()}`
 const banco = (id: string, o: Record<string, unknown> = {}) =>
-  ({ id, item_id: 'cx1', subtype: 'CHECKING_ACCOUNT', bank: 'Banco A', number: '12345-6', taxNumber: '00000000000191', ...o })
+  ({ id, item_id: 'cx1', subtype: 'CHECKING_ACCOUNT', bank: 'Banco A', number: '12345-6', taxNumber: '11111111111111', ...o })
 const cartao = (id: string, o: Record<string, unknown> = {}) =>
   ({ account_id: id, item_id: 'cx1', subtype: 'CREDIT_CARD', bank: 'Banco A', number: '4000', ...o })
 
@@ -81,7 +87,7 @@ test('conta nova vira linha nova na Conta do grupo, sem resposta, com tipo, fina
   assert.deepEqual(await lerContasDoGrupo(g.grupoId), { ok: true, situacao: 'lida' })
   const l = await linhas(g.grupoId)
   assert.deepEqual(l.map(x => [x.conta_mcpai, x.banco, x.tipo, x.final, x.titular_documento, x.ausente_desde]).sort(),
-    [[b, 'Banco A', 'corrente', '3456', '00000000000191', null], [c, 'Banco A', 'cartao', '4000', '00000000000191', null]].sort())
+    [[b, 'Banco A', 'corrente', '3456', '11111111111111', null], [c, 'Banco A', 'cartao', '4000', '11111111111111', null]].sort())
   for (const x of l) {
     assert.deepEqual([x.pix, x.despesa, x.despesa_desde, x.pix_custo_taxa, x.legado_pix, x.legado_despesa, x.respondido_em, x.respondido_por],
       [false, false, null, '0.000000', false, false, null, null])
@@ -89,7 +95,6 @@ test('conta nova vira linha nova na Conta do grupo, sem resposta, com tipo, fina
   const [{ conta_id: contaDaLinha }] = await execRows(sql`select conta_id from open_finance_contas where grupo_id = ${g.grupoId} limit 1`)
   assert.equal(contaDaLinha, g.contaId)
   assert.deepEqual(falso!.chamadas.filter(x => x.tipo).map(x => x.tipo), ['BANK', 'CREDIT'])
-  assert.equal(semSinal, 0)
 })
 
 test('segunda leitura sem uma conta marca a data da leitura; a terceira não muda a data', async () => {
@@ -222,16 +227,16 @@ for (const [nome, cenario] of [
 test('titular que o banco deixa de informar mantém o guardado; um titular novo troca', async () => {
   const g = await grupoComUrl('A')
   const b = novoId('b')
-  instalar({ contas: { BANK: [banco(b, { taxNumber: '00000000000191' })] } })
+  instalar({ contas: { BANK: [banco(b, { taxNumber: '11111111111111' })] } })
   await lerContasDoGrupo(g.grupoId)
   falso!.restaurar()
   instalar({ contas: { BANK: [banco(b, { taxNumber: undefined })] } })
   await lerContasDoGrupo(g.grupoId)
-  assert.equal((await linhaDe(g.grupoId, b)).titular_documento, '00000000000191')
+  assert.equal((await linhaDe(g.grupoId, b)).titular_documento, '11111111111111')
   falso!.restaurar()
-  instalar({ contas: { BANK: [banco(b, { taxNumber: '11111111000191' })] } })
+  instalar({ contas: { BANK: [banco(b, { taxNumber: '22222222222222' })] } })
   await lerContasDoGrupo(g.grupoId)
-  assert.equal((await linhaDe(g.grupoId, b)).titular_documento, '11111111000191')
+  assert.equal((await linhaDe(g.grupoId, b)).titular_documento, '22222222222222')
 })
 
 test('conta que segue vindo atualiza banco, tipo, final e data da leitura, e não toca nas respostas', async () => {

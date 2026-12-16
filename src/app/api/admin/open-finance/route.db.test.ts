@@ -63,7 +63,7 @@ after(async () => {
 
 const novoId = (rotulo: string) => `${rotulo}-${randomUUID()}`
 const banco = (id: string, o: Record<string, unknown> = {}) =>
-  ({ id, item_id: 'cx-secreta', subtype: 'CHECKING_ACCOUNT', bank: 'Banco A', number: '987654321-0', taxNumber: '00000000000191', ...o })
+  ({ id, item_id: 'cx-secreta', subtype: 'CHECKING_ACCOUNT', bank: 'Banco A', number: '987654321-0', taxNumber: '11111111111111', ...o })
 
 function instalar(cenario: CenarioMcpai) {
   falso = instalarMcpaiFalso(cenario)

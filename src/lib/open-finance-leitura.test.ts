@@ -5,7 +5,7 @@ import type { ContaDaUrl } from './mcpai'
 import { contasSumidas, linhasDaLeitura, type LinhaLida } from './open-finance-leitura'
 
 const banco = (o: Partial<ContaDaUrl> = {}): ContaDaUrl =>
-  ({ id: 'b1', tipo: 'BANK', item_id: 'cx1', subtype: 'CHECKING_ACCOUNT', bank: 'Banco A', number: '12345-6', taxNumber: '00000000000191', ...o })
+  ({ id: 'b1', tipo: 'BANK', item_id: 'cx1', subtype: 'CHECKING_ACCOUNT', bank: 'Banco A', number: '12345-6', taxNumber: '11111111111111', ...o })
 const cartao = (o: Partial<ContaDaUrl> = {}): ContaDaUrl =>
   ({ id: 'c1', tipo: 'CREDIT', item_id: 'cx1', subtype: 'CREDIT_CARD', bank: 'Banco A', number: '4000', ...o })
 
@@ -46,20 +46,20 @@ test('final: os 4 últimos dígitos do número, nunca o número inteiro; sem dí
 
 test('titular da conta bancária: só os dígitos de um CPF ou CNPJ; com 10 dígitos ou ausente fica vazio', () => {
   const linhas = lida([
-    banco({ id: 'b1', taxNumber: '00.000.000/0001-91' }),
-    banco({ id: 'b2', taxNumber: '000.000.000-00' }),
+    banco({ id: 'b1', taxNumber: '11.111.111/1111-11' }),
+    banco({ id: 'b2', taxNumber: '333.333.333-33' }),
     banco({ id: 'b3', taxNumber: '0000000000' }),
     banco({ id: 'b4', taxNumber: undefined }),
   ])
-  assert.deepEqual(linhas.map(l => l.titularDocumento), ['00000000000191', '00000000000', null, null])
+  assert.deepEqual(linhas.map(l => l.titularDocumento), ['11111111111111', '33333333333', null, null])
 })
 
 test('cartão herda o titular da conexão; com dois titulares na conexão, ou sem conexão, fica vazio', () => {
   const linhas = lida([
-    banco({ id: 'b1', item_id: 'cx1', taxNumber: '00000000000191' }),
-    banco({ id: 'b2', item_id: 'cx1', taxNumber: '00.000.000/0001-91' }),
-    banco({ id: 'b3', item_id: 'cx2', taxNumber: '00000000000191' }),
-    banco({ id: 'b4', item_id: 'cx2', taxNumber: '11111111000191' }),
+    banco({ id: 'b1', item_id: 'cx1', taxNumber: '11111111111111' }),
+    banco({ id: 'b2', item_id: 'cx1', taxNumber: '11.111.111/1111-11' }),
+    banco({ id: 'b3', item_id: 'cx2', taxNumber: '11111111111111' }),
+    banco({ id: 'b4', item_id: 'cx2', taxNumber: '22222222222222' }),
     cartao({ id: 'c1', item_id: 'cx1' }),
     cartao({ id: 'c2', item_id: 'cx2' }),
     cartao({ id: 'c3', item_id: 'cx3' }),
@@ -67,7 +67,7 @@ test('cartão herda o titular da conexão; com dois titulares na conexão, ou se
   ])
   assert.deepEqual(
     linhas.filter(l => l.tipo === 'cartao').map(l => [l.contaMcpai, l.titularDocumento]),
-    [['c1', '00000000000191'], ['c2', null], ['c3', null], ['c4', null]],
+    [['c1', '11111111111111'], ['c2', null], ['c3', null], ['c4', null]],
   )
 })
 
