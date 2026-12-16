@@ -24,8 +24,9 @@ export function LojaDaFicha({ adesao: a, grupos }: { adesao: AdesaoLinha; grupos
   const taxa = Number(a.taxaImplantacao ?? 0)
   const unica = a.lojas.filter(l => l.paga).length === 1
   const escolhida = a.lojas.find(l => l.id === lojaId)
-  // A mesma regra e a mesma frase do servidor: ficha recusada não escolhe loja.
+  // A mesma regra e a mesma frase do servidor: ficha recusada não escolhe loja. Sem loja no grupo também não há o que escolher.
   const bloqueio = a.grupoId ? motivoBloqueioVinculo({ grupoId: a.grupoId, statusAdesao: a.status, contratoAssinado: true }) : null
+  const semCampo = bloqueio ?? (a.lojas.length === 0 ? 'O grupo ainda não tem loja: a ficha se liga a uma depois que ela for criada.' : null)
 
   function ligar() {
     // Ligar não se desfaz aqui e, se o grupo já usa o MOVA, a adesão a cobrar bloqueia a loja na hora: o admin confirma antes.
@@ -60,7 +61,7 @@ export function LojaDaFicha({ adesao: a, grupos }: { adesao: AdesaoLinha; grupos
                 cobraAdesao ? ', a 1ª 30 dias depois do pagamento da adesão' : taxa > 0 ? `, e a 1ª mensalidade leva a taxa de ${moeda(taxa)}` : ''}.`}
           </p>
         </>
-      ) : bloqueio ? <p className={DICA}>{bloqueio}</p> : (
+      ) : semCampo ? <p className={DICA}>{semCampo}</p> : (
         <>
           <div className="flex flex-wrap items-start gap-2">
             {/* select nativo: o value é o id da loja, e o Select do design system mostraria o UUID. */}
@@ -75,7 +76,7 @@ export function LojaDaFicha({ adesao: a, grupos }: { adesao: AdesaoLinha; grupos
           <p className={DICA}>Se o grupo já usa o MOVA e a ficha tem adesão a cobrar, a loja fica bloqueada assim que for ligada, até o pagamento. O link vai por e-mail no dia seguinte, ou sai na hora quando o sócio clicar em &quot;Pagar&quot;.</p>
         </>
       )}
-      {a.grupoId && (
+      {a.grupoId && a.lojas.length > 0 && (
         <p className={DICA}>
           Lojas do grupo: {a.lojas.map(l => `${l.nome} (${l.adesaoId === a.id ? 'esta ficha' : !l.paga ? 'não paga' : l.adesaoId ? 'ficha própria' : 'sem ficha'})`).join(', ')}.
         </p>

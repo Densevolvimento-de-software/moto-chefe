@@ -78,6 +78,14 @@ test('ficha recusada, ainda sem loja: não oferece o campo nem o botão e diz a 
   assert.equal(botao('Ligar à loja'), undefined)
 })
 
+test('grupo ainda sem loja: diz que o grupo não tem loja, sem campo, sem botão e sem a lista vazia de lojas', async () => {
+  await montar(ficha({ lojas: [] }))
+  assert.ok(textoDaTela().includes('O grupo ainda não tem loja: a ficha se liga a uma depois que ela for criada.'))
+  assert.equal(seletor(), null)
+  assert.equal(botao('Ligar à loja'), undefined)
+  assert.ok(!textoDaTela().includes('Lojas do grupo'))
+})
+
 test('grupo ligado e loja não: o campo oferece só as lojas que pagam e ainda não têm ficha, o botão espera a escolha e as dicas dizem o resto', async () => {
   await montar(ficha())
   assert.deepEqual(opcoes(), ['Escolha a loja', 'Loja Bairro'])
