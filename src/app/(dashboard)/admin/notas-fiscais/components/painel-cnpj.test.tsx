@@ -27,6 +27,7 @@ const mocks = [
     namedExports: {
       salvarCredencialAction: (d: Pedido) => credencial(d), salvarRegraAction: (d: Pedido) => regra(d), situacaoNaNgAction: (g: string, c: string) => situacao(g, c),
       previaLogoDanfeAction: (fd: FormData) => previa(fd), enviarLogoDanfeAction: (fd: FormData) => envio(fd), enviarA1Action: (fd: FormData) => certificado(fd),
+      gravarNumeracaoAction: async () => ({ ok: false as const, erro: '' }),
     },
   }),
   mock.module('sonner', { namedExports: { toast } }),

@@ -46,6 +46,7 @@ export function PainelCnpj({ grupoId, c, logoUrl, podeEditarCredencial }: { grup
   const [regra, setRegra] = useState<Regra>(c.valoresDaRegra ?? REGRA_VAZIA)
   const [pendCred, startCred] = useTransition()
   const [pendRegra, startRegra] = useTransition()
+  const situacao = useSituacaoNaNg(grupoId, c.cnpjGrupoId, leitura, !!c.ng)
 
   const setR = (campo: keyof Regra) => (v: string) => setRegra(r => ({ ...r, [campo]: v }))
 
@@ -105,7 +106,7 @@ export function PainelCnpj({ grupoId, c, logoUrl, podeEditarCredencial }: { grup
           {/* Credencial */}
           <div className="px-6 py-5 space-y-3">
             <h3 className="font-medium text-foreground text-sm">Credencial da Nota Gateway</h3>
-            {c.ng && <SituacaoDaEmpresa key={leitura} grupoId={grupoId} cnpjGrupoId={c.cnpjGrupoId} />}
+            {c.ng && <SituacaoDaEmpresa situacao={situacao} />}
             {!podeEditarCredencial ? (
               // Só o admin_geral grava a credencial (#446); o sócio vê se está cadastrada.
               <div className="text-sm space-y-1">
@@ -251,17 +252,26 @@ export function PainelCnpj({ grupoId, c, logoUrl, podeEditarCredencial }: { grup
   )
 }
 
-/** O que a Nota Gateway diz da empresa do CNPJ, lido quando o painel abre e de novo quando a empresa é cadastrada ou trocada com ele aberto (N13): a lista nunca chama a NG, e o resto do painel aparece sem esperar por ela. */
-function SituacaoDaEmpresa({ grupoId, cnpjGrupoId }: { grupoId: string; cnpjGrupoId: string }) {
-  const [situacao, setSituacao] = useState<SituacaoNaNg | null>(null)
+/**
+ * O que a Nota Gateway diz da empresa do CNPJ, lido quando o painel abre e de novo quando a empresa é cadastrada ou trocada com ele aberto (N13): a lista nunca chama a NG,
+ * e o resto do painel aparece sem esperar por ela. `lerAgora` é falso enquanto o CNPJ não tem empresa. Devolve nulo enquanto lê.
+ */
+function useSituacaoNaNg(grupoId: string, cnpjGrupoId: string, leitura: number, lerAgora: boolean): SituacaoNaNg | null {
+  const chave = `${grupoId}/${cnpjGrupoId}/${leitura}`
+  const [guardada, setGuardada] = useState<{ chave: string; situacao: SituacaoNaNg } | null>(null)
   useEffect(() => {
-    // Só a resposta da leitura deste CNPJ vale: se o painel passou para outro, a que chega depois é descartada.
+    if (!lerAgora) return
+    // Só a resposta da leitura desta chave vale: se o painel passou para outro CNPJ ou outra empresa, a que chega depois é descartada.
     let vale = true
     situacaoNaNgAction(grupoId, cnpjGrupoId)
       .catch((): SituacaoNaNg => ({ ok: false, erro: FRASE_CADASTRO_NAO_LIDO }))
-      .then(r => { if (vale) setSituacao(r) })
+      .then(r => { if (vale) setGuardada({ chave, situacao: r }) })
     return () => { vale = false }
-  }, [grupoId, cnpjGrupoId])
+  }, [grupoId, cnpjGrupoId, leitura, lerAgora, chave])
+  return guardada?.chave === chave ? guardada.situacao : null
+}
+
+function SituacaoDaEmpresa({ situacao }: { situacao: SituacaoNaNg | null }) {
   if (!situacao) return null
   if (!situacao.ok) return <p className="text-sm text-warning">{situacao.erro}</p>
   return (
