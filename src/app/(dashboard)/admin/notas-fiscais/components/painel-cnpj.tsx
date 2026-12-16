@@ -6,6 +6,7 @@ import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { EnvioA1 } from './envio-a1'
+import { NumeracaoCnpj } from './numeracao-cnpj'
 import { LogoDanfeSecao } from './logo-danfe'
 import { avisoDeVencimento } from './resumo-cnpj'
 import { dataPuraBr, hojeBrt } from '@/lib/data-venda'
@@ -156,6 +157,7 @@ export function PainelCnpj({ grupoId, c, logoUrl, podeEditarCredencial }: { grup
             <Button onClick={salvarCredencial} disabled={pendCred} size="sm">
               {pendCred ? 'Salvando...' : 'Salvar credencial'}
             </Button>
+            <NumeracaoCnpj key={leitura} grupoId={grupoId} c={c} situacao={situacao} />
             </>)}
           </div>
 

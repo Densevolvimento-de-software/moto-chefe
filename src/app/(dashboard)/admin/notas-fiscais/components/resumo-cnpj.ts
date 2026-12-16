@@ -30,9 +30,12 @@ export function avisoDeVencimento(a1: LinhaCnpj['a1'], hoje: string): string | n
   return `${dias === 0 ? 'Vence hoje.' : `Vence em ${plural(dias, 'dia', 'dias')}.`} Sem certificado válido, a emissão e o Radar param.`
 }
 
+/** Como a tela chama o ambiente da Nota Gateway. */
+export const NOME_DO_AMBIENTE = { Producao: 'Produção', Homologacao: 'Homologação' } as const
+
 export function resumoDaNg(ng: LinhaCnpj['ng']): Resumo {
   if (!ng) return { tom: 'ambar', texto: 'Não configurada' }
-  return ng.ambiente === 'Producao' ? { tom: 'verde', texto: 'Produção' } : { tom: 'cinza', texto: 'Homologação' }
+  return { tom: ng.ambiente === 'Producao' ? 'verde' : 'cinza', texto: NOME_DO_AMBIENTE[ng.ambiente] }
 }
 
 export const resumoDaRegra = (regra: boolean): Resumo => (regra ? { tom: 'verde', texto: 'Cadastrada' } : { tom: 'ambar', texto: 'Falta' })

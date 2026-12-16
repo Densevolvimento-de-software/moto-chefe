@@ -141,7 +141,7 @@ test('TC: o sócio vê a credencial só para leitura e tem o botão da regra; o 
   await abrir(geral, '11.111.111/0001-11')
   assert.ok(botao('Salvar credencial') && botao('Trocar') && botao('Salvar tributação'))
   assert.ok(campo('Ambiente'))
-  assert.ok(!textoDaTela().includes('Só o Admin Geral altera'))
+  assert.ok(!textoDaTela().includes('Só o Admin Geral altera a credencial da Nota Gateway.'))
   assert.ok(document.querySelector('input[type="file"]') && document.querySelector('input[type="password"]') && botao('Trocar certificado'))
   assert.ok(!textoDaTela().includes('Só o Admin Geral envia ou troca o certificado.'))
 })
