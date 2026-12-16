@@ -501,3 +501,31 @@ test('T16 (N12): o painel avisa a lista da falta quando a lê e avisa que não h
   await t.desmontar()
   assert.equal(avisos.at(-1), false)
 })
+
+test('T18: cada cartão tem nome e a região de status já na tela, cada campo tem rótulo ligado e teclado numérico, o erro do limite é um alerta ligado ao campo e some ao digitar, e depois de gravar o foco volta ao botão', async () => {
+  const t = await abrir()
+  for (const nome of ['Produção', 'Homologação'] as const) {
+    const c = cartao(nome)
+    for (const rotulo of ['Série', 'Próximo número'] as const) {
+      const campo = campoDo(c, rotulo)
+      assert.equal(campo.getAttribute('inputmode'), 'numeric')
+      assert.notEqual(campo.type, 'number', 'type=number aceitaria "1e3" e rolaria o valor com a roda')
+    }
+    assert.ok(c.querySelector('[role="status"]'), 'o leitor de tela precisa da região antes do texto entrar nela')
+  }
+
+  await preencher('Homologação', 'Próximo número', 'x')
+  await t.clique('Salvar numeração de homologação')
+  const campo = campoDo(cartao('Homologação'), 'Próximo número')
+  const alerta = cartao('Homologação').querySelector('[role="alert"]')!
+  assert.equal(alerta.textContent, FRASE_NUMERO)
+  assert.equal(campo.getAttribute('aria-describedby'), alerta.id)
+  assert.equal(campoDo(cartao('Homologação'), 'Série').getAttribute('aria-invalid'), null, 'só o campo apontado fica inválido')
+  await preencher('Homologação', 'Próximo número', '20')
+  assert.equal(campo.getAttribute('aria-invalid'), null)
+  assert.equal(cartao('Homologação').querySelector('[role="alert"]'), null)
+
+  await t.clique('Salvar numeração de homologação')
+  assert.ok(textoDo(cartao('Homologação')).includes('Gravada na Nota Gateway'))
+  assert.ok(ehOMesmo(document.activeElement, botao('Salvar numeração de homologação')), 'depois do sucesso o foco volta ao botão')
+})
