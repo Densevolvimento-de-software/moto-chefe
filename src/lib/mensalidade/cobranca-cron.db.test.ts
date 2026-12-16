@@ -475,7 +475,7 @@ test('grupo que já cobra a loja A: ligar a ficha da loja B cria a adesão de B,
   assert.deepEqual((await linhas(sql`select link_pagamento is not null as tem_link from mensalidades where grupo_id = ${g.grupoId} and tipo = 'adesao' order by valor`)).map(a => a.tem_link), [true, true])
 })
 
-// O que o script da junção (#637) deixa gravado ao trazer uma loja para outro grupo, como o ensaio na cópia local: o CNPJ, a loja, a
+// O que o script da junção (#637) vai deixar gravado ao trazer uma loja para outro grupo, como o ensaio na cópia local: o CNPJ, a loja, a
 // ficha e as cobranças passam para o grupo que recebe, com os gatilhos desligados (`replica`: sem ele, a chave do CNPJ da loja impede
 // mover um antes do outro). Depois de mover, o script grava as datas de início: a base da 1ª cobrança de cada loja é a maior entre o
 // 1º acesso do grupo e `loja_ligada_em` da ficha, então cada ficha do grupo junto, a da casa também, leva a maior entre o 1º acesso
@@ -530,7 +530,7 @@ for (const [i, caso] of CASOS_JUNCAO.entries()) {
       const bloqueada = async (lojaId: string, em: Date) =>
         (await situacaoMensalidade(destino.grupoId, [], { papel: 'aux_adm', papelReal: 'aux_adm', lojaId }, em)).bloqueado
       // O cliente paga em dia: nenhuma cobrança fica aberta de uma rodada para a outra, e o bloqueio só pode vir da data de vencimento.
-      const pagarAsAbertas = () => db.execute(sql`update mensalidades set status = 'paga', pago_em = now() where loja_id in (${dia5.lojaId}, ${dia25.lojaId}) and status = 'aberta'`)
+      const pagarTudoQueEstaAberto = () => db.execute(sql`update mensalidades set status = 'paga', pago_em = now() where loja_id in (${dia5.lojaId}, ${dia25.lojaId}) and status = 'aberta'`)
 
       // Antes da junção, cada grupo cobra no dia dele (cron em 29/11, 10 dias antes de 09/12).
       const parDia5: [string, string][] = ['2026-05', '2026-06', '2026-07', '2026-08', '2026-09', '2026-10', '2026-11', '2026-12'].map(c => [c, `${c}-05`])
@@ -538,7 +538,7 @@ for (const [i, caso] of CASOS_JUNCAO.entries()) {
       await gerarCobrancas(CRON)
       assert.deepEqual(await mensalidadesDe(dia5.lojaId), linhasEsperadas(parDia5, fichaDia5, true))
       assert.deepEqual(await mensalidadesDe(dia25.lojaId), linhasEsperadas(parDia25, fichaDia25, true))
-      await pagarAsAbertas()
+      await pagarTudoQueEstaAberto()
       const antes = { [dia5.lojaId]: await cobrancasDaLoja(dia5.lojaId), [dia25.lojaId]: await cobrancasDaLoja(dia25.lojaId) }
 
       await trazerLoja({ de: origem.grupoId, para: destino.grupoId, lojaId: origem.lojaId })
@@ -554,7 +554,7 @@ for (const [i, caso] of CASOS_JUNCAO.entries()) {
           assert.deepEqual((await cobrancasDaLoja(lojaId)).slice(0, antes[lojaId].length), antes[lojaId], 'o que a loja já tinha não muda')
           assert.equal(await bloqueada(lojaId, new Date(agora)), false, `${agora}: loja de vencimento dia ${lojaId === dia5.lojaId ? 5 : 25} bloqueada`)
         }
-        await pagarAsAbertas()
+        await pagarTudoQueEstaAberto()
       }
       await rodada('2026-12-16T15:00:00Z', [{ loja: dia25.lojaId, ficha: fichaDia25, pares: [['2026-12', '2026-12-25']] }]) // vence 25/12
       await rodada('2026-12-27T15:00:00Z', [{ loja: dia5.lojaId, ficha: fichaDia5, pares: [['2027-01', '2027-01-05']] }])
