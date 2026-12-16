@@ -1136,6 +1136,22 @@ test('editar com o CNPJ novo atualiza a lista de grupos e a de lojas', async () 
   assert.ok(['/admin/grupos', '/admin/lojas'].every(rota => revalidados.includes(rota)), `revalidou: ${revalidados.join(', ')}`)
 })
 
+// O titular do Mercado Pago é conferido contra os CNPJs que o grupo terá depois do Salvar: o CNPJ novo, cadastrado junto com o token da conta dele, não é "outro CNPJ".
+test('Mercado Pago e CNPJ novo no mesmo Salvar: o titular que é o CNPJ novo não avisa; o de um CNPJ que não é do grupo continua avisando', async () => {
+  const a = await conta('A')
+  comoAdmin(a)
+  const doNovo = cnpjDeTeste()
+
+  await comChave([a.grupoId], async () => {
+    assert.deepEqual(await editar(a.grupoId, { mpToken: tokenDeConta({ documento: formatarCpfCnpj(doNovo) }).token, cnpjNovo: cnpjNovo(doNovo) }), SEM_AVISO)
+    assert.equal((await config(a.grupoId)).titular_documento, doNovo)
+    assert.deepEqual(
+      await editar(a.grupoId, { mpToken: tokenDeConta({ documento: formatarCpfCnpj(cnpjDeTeste()) }).token, cnpjNovo: cnpjNovo() }),
+      { ok: true, dados: { aviso: FRASES_MP.outroCnpj } },
+    )
+  })
+})
+
 // A corrida: as duas gravações passam pela linha do grupo, uma de cada vez; a 2ª já enxerga o CNPJ que a 1ª criou.
 test('duas gravações ao mesmo tempo com o mesmo número no mesmo grupo: um CNPJ só, e a outra volta com a frase da lista, sem erro cru', async () => {
   const a = await conta('A')

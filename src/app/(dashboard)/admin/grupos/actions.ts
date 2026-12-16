@@ -267,8 +267,10 @@ async function editarGrupo(id: string, dados: EditarGrupoInput) {
     texto: dados.mcpaiContasPix, jaTinha: !!existe.chave, chaveNova: typeof chaveMcp === 'string', remover: chaveMcp === null,
   })
   if (!idsPix.ok) throw new RecusaUsuario(idsPix.erro)
-  // O Mercado Pago é consultado antes, fora da transação, com os CNPJs que o grupo tem no banco (o titular vale se for qualquer um deles, #633).
-  const mp = await conferirCredencialMp({ mpToken: dados.mpToken, mpRemover: dados.mpRemover }, (await cnpjsDoGrupo(existe.contaId, id)).map(c => c.cnpj), DEPENDENCIAS_CREDENCIAL_MP)
+  // O Mercado Pago é consultado antes, fora da transação, com os CNPJs que o grupo terá depois deste Salvar: os do banco e o CNPJ novo (o titular vale se for
+  // qualquer um deles, #633). Sem o novo, o token da conta dele, colado no mesmo Salvar, avisava de um "outro CNPJ" que acabou de ser cadastrado.
+  const cnpjsDoBanco = (await cnpjsDoGrupo(existe.contaId, id)).map(c => c.cnpj)
+  const mp = await conferirCredencialMp({ mpToken: dados.mpToken, mpRemover: dados.mpRemover }, cnpjNovo ? [...cnpjsDoBanco, cnpjNovo.cnpj] : cnpjsDoBanco, DEPENDENCIAS_CREDENCIAL_MP)
   if (!mp.ok) throw new RecusaUsuario(mp.erro)
 
   await db.transaction(async tx => {
