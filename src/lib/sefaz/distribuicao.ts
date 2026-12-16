@@ -21,7 +21,7 @@ const TP_AMB = '1'
 
 /**
  * `cUFAutor` sai do cadastro do certificado (tabela `certificados_digitais`,
- * editável em /admin/certificados), convertido de sigla para código IBGE por
+ * editável em /admin/notas-fiscais, no painel do CNPJ), convertido de sigla para código IBGE por
  * `codigoDaUf`.
  *
  * Antes disto era um `const C_UF_AUTOR = '31'` fixo, escrito quando só

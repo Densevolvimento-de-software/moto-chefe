@@ -155,7 +155,7 @@ export async function sincronizarCnpj(
     const cert = await carregarCertificado(grupoId, cnpj.id)
     if (!cert) return { status: 'sem_certificado', documentos: 0, descartados: 0 }
     if (!(await certificateIsAllowedForCnpj(cert.cnpj, cnpj.cnpj, grupo.contaId))) {
-      return { status: 'erro', documentos: totalDocumentos, descartados: totalDescartados, erro: 'Certificado incompatível com o grupo. Envie o certificado em /admin/certificados.' }
+      return { status: 'erro', documentos: totalDocumentos, descartados: totalDescartados, erro: 'Certificado incompatível com o grupo. Envie o certificado em /admin/notas-fiscais, no painel do CNPJ.' }
     }
 
     // C1(b): drena a fila numa execução só, em vez de processar um lote e

@@ -8,8 +8,9 @@ import { FileText, FileDown } from 'lucide-react'
 const SEM_XML =
   'A SEFAZ entregou só o resumo desta nota, sem o XML completo — nada para baixar ainda.'
 
-export function NotaDownloads({ chave, temXml }: { chave: string; temXml: boolean }) {
-  const cls = buttonVariants({ variant: 'outline', size: 'xs', className: 'gap-1' })
+// `toque` é o tamanho dos cartões do celular (2 ou mais CNPJs): alvo de 44 px. A tabela e a tela de 1 CNPJ seguem com o botão pequeno.
+export function NotaDownloads({ chave, temXml, tamanho = 'pequeno' }: { chave: string; temXml: boolean; tamanho?: 'pequeno' | 'toque' }) {
+  const cls = buttonVariants({ variant: 'outline', size: 'xs', className: tamanho === 'toque' ? 'h-11 gap-1.5 px-3 text-sm' : 'gap-1' })
 
   if (!temXml) {
     return (

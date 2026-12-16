@@ -111,7 +111,7 @@ test('Radar recusa A1 de outra Conta ou sem grupo titular sem revelar existênci
     const notes = await db.select().from(nfeRecebidas).where(inArray(nfeRecebidas.grupoId, [f.target.grupoId, f.other.grupoId]))
     assert.equal(notes.length, 1)
   }
-  assert.deepEqual(new Set(errors), new Set(['Certificado incompatível com o grupo. Envie o certificado em /admin/certificados.']))
+  assert.deepEqual(new Set(errors), new Set(['Certificado incompatível com o grupo. Envie o certificado em /admin/notas-fiscais, no painel do CNPJ.']))
 })
 
 test('Radar: o 2º Atualizar do mesmo CNPJ dentro da janela de 1 hora devolve esperando, sem pedido à SEFAZ', async () => {
