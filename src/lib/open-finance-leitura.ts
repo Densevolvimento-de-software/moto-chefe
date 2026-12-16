@@ -35,8 +35,9 @@ const finalDe = (numero: string | undefined): string | null => soDigitosDoc(nume
 function titularesPorConexao(contas: ContaDaUrl[]): Map<string, Set<string>> {
   const porConexao = new Map<string, Set<string>>()
   for (const c of contas) {
-    const titular = c.tipo === 'BANK' && c.item_id ? titularDe(c.taxNumber) : null
-    if (titular) porConexao.set(c.item_id!, (porConexao.get(c.item_id!) ?? new Set()).add(titular))
+    if (c.tipo !== 'BANK' || !c.item_id) continue
+    const titular = titularDe(c.taxNumber)
+    if (titular) porConexao.set(c.item_id, (porConexao.get(c.item_id) ?? new Set()).add(titular))
   }
   return porConexao
 }
