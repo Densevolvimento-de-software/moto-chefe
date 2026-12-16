@@ -133,7 +133,9 @@ Não crie label nova sem combinar.
   se houver algum `feat`; major só por marco de negócio decidido pelo Luis e pelo Cesar.
 - Passo a passo:
   1. Na `dev`, por PR, commit `chore(release): vX.Y.Z` atualizando o `version` do
-     `package.json`. No mesmo PR, as **Novidades da versão** (a janela que `admin_geral`,
+     `package.json` e do `package-lock.json`, os dois com
+     `npm version X.Y.Z --no-git-tag-version` (só muda a versão, sem commit nem tag).
+     No mesmo PR, as **Novidades da versão** (a janela que `admin_geral`,
      `admin_socio`, `admin_rede` e `aux_adm` veem ao entrar): o arquivo
      `src/lib/novidades/versoes/X.Y.Z.ts` e a linha dele em `src/lib/novidades/lista.ts`, **ou**,
      se nada mudou para a loja, a frase "Sem novidades para as lojas" no corpo do PR. O Luis
