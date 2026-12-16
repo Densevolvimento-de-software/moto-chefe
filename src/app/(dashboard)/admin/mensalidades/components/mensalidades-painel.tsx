@@ -28,7 +28,7 @@ const Selo = ({ s, texto = SELOS[s][1] }: { s: Situacao; texto?: string }) => <B
 const situacaoDaLoja = (g: GrupoMensalidade, l: Loja, hoje: string): Situacao =>
   g.isento ? 'isento' : l.bloqueada ? 'bloqueada' : l.abertas.some(m => m.vencimento < hoje) ? 'vencida' : l.abertas.length ? 'aberta' : l.valor_mensal ? 'em-dia' : l.tem_ficha ? 'sem-valor' : 'sem-ficha'
 
-/** O pior caso das lojas que pagam: quantas estão bloqueadas, depois quantas vencidas. */
+/** O pior caso das lojas, menos o CD (a desativada com cobrança em aberto conta): quantas estão bloqueadas, depois quantas vencidas. */
 function SeloDoGrupo({ g, situacoes }: { g: GrupoMensalidade; situacoes: Situacao[] }) {
   if (g.isento) return <Selo s="isento" />
   const n = (s: Situacao) => situacoes.filter(x => x === s).length
@@ -93,7 +93,7 @@ function CartaoDoGrupo({ g, hoje, pendente, onIsentar, onConferir }: {
 }) {
   // A loja desativada com cobrança em aberto conta no selo, como no bloqueio (ADR-0028); o CD não.
   const situacoes = g.lojas.filter(l => l.tipo === 'loja').map(l => situacaoDaLoja(g, l, hoje))
-  // Vem aberto quando algo pede atenção (loja bloqueada, vencida ou sem ficha, ou grupo isento); em dia ou a vencer, recolhido.
+  // Vem aberto quando algo pede atenção (loja bloqueada, vencida, sem ficha ou sem valor, ou grupo isento); em dia ou a vencer, recolhido.
   const [aberto, setAberto] = useState(situacoes.some(s => s !== 'em-dia' && s !== 'aberta'))
   const cds = g.lojas.filter(l => l.tipo === 'cd').length
   return (
