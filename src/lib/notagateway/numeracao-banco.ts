@@ -9,8 +9,8 @@ import { sugestaoDaNumeracao, type Numeracao, type NumeracaoNoPainel, type Ultim
 type Leitor = Pick<typeof db, 'select'>
 type Ambiente = ConfigNotaGateway['ambiente']
 
-/** Série igual à pedida: "001" e "1" são a mesma, como a SEFAZ compara. */
-export const serieIgual = (coluna: AnyColumn, serie: string) => sql`ltrim(${coluna}, '0') = ${semZerosAEsquerda(serie)}`
+/** Série igual à pedida: "001" e "1" são a mesma, como a SEFAZ compara. O último zero fica ("000" é "0"), como em `semZerosAEsquerda`. */
+export const serieIgual = (coluna: AnyColumn, serie: string) => sql`regexp_replace(${coluna}, '^0+(?=.)', '') = ${semZerosAEsquerda(serie)}`
 
 /** O maior número da coluna de texto; o que não é número de até 9 dígitos (o limite da NF-e) fica de fora, sem quebrar o cast. */
 const maiorNumero = (numero: AnyColumn) => sql<number | null>`max(CASE WHEN ${numero} ~ '^[0-9]{1,9}$' THEN ${numero}::int END)`

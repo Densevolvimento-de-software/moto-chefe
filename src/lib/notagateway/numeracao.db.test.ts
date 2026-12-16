@@ -109,7 +109,7 @@ const numeracaoLida = async (tx: Tx, c: { grupoId: string; cnpjId: string }, ng:
   return r
 }
 
-test('N01c: a última do MOVA trata a série "001" e a "1" como uma só e deixa de fora o número nulo ou com letra, sem erro de SQL', async () => {
+test('N01c: a última do MOVA trata a série "001" e a "1" como uma só, e a "000" e a "0" também, e deixa de fora o número nulo ou com letra, sem erro de SQL', async () => {
   await emTransacaoDesfeita(async tx => {
     const c = await contaComEmpresa(tx, 'Serie', 'Producao')
     const e = { grupoId: c.grupoId, cnpjId: c.cnpjId }
@@ -121,11 +121,15 @@ test('N01c: a última do MOVA trata a série "001" e a "1" como uma só e deixa 
     await notaDeSaida(tx, e, { numero: '', serie: '1' })
     await notaDeSaida(tx, e, { numero: '7000', serie: null })
     await devolucao(tx, e, { numero: 'B1', serie: '1' })
+    await notaDeSaida(tx, e, { numero: '5', serie: '000' })
     const ultima = async (serieNaNg: string) =>
       (await numeracaoLida(tx, c, ngComNumeracao({ Producao: { serie: serieNaNg, proximoNumero: 31 } }))).numeracao?.Producao.ultimaDoMova
     assert.equal(await ultima('1'), 30)
     assert.equal(await ultima('001'), 30)
     assert.equal(await ultima('2'), 99)
+    // Só zeros é a série 0, e a nota sem série não entra nela.
+    assert.equal(await ultima('0'), 5)
+    assert.equal(await ultima('000'), 5)
   })
 })
 
