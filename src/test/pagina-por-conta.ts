@@ -22,7 +22,11 @@ export function paginaPorConta(prefixo: string) {
   let sessao: Record<string, unknown> = {}
   let grupoNoCookie: string | undefined
   const mocks = [
-    mock.module('@/lib/auth', { namedExports: { getUsuarioLogado: async () => sessao } }),
+    mock.module('@/lib/auth', { namedExports: {
+      getUsuarioLogado: async () => sessao,
+      // Mesma regra de `temPapel` em auth.ts (o módulo inteiro está trocado): telas de estoque e dashboard a chamam.
+      temPapel: (u: { papel: string; papeisExtras?: string[] | null }, papel: string) => u.papel === papel || (u.papeisExtras ?? []).includes(papel),
+    } }),
     mock.module('next/headers', { namedExports: { cookies: async () => ({ get: (nome: string) => (nome === 'grupoAtivo' && grupoNoCookie ? { value: grupoNoCookie } : undefined) }) } }),
     mock.module('next/navigation', { namedExports: {
       redirect: (destino: string) => { throw new Error(`redirect ${destino}`) },

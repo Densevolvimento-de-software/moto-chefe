@@ -25,7 +25,7 @@ export default async function MontagensPage({
   const dataInicio = params.de ?? inicioDoMes()
   const dataFim = params.ate || undefined
 
-  const lojasGrupo = await listarLojasDoGrupoAtivo(usuario)
+  const lojasGrupo = await listarLojasDoGrupoAtivo(usuario, { comCd: true })
   const idsGrupo = await listarLojaIdsDoGrupoAtivo(usuario)
   const lojaSel = params.loja?.split(',').filter(Boolean) ?? []
   // Loja fora do grupo ativo é ignorada — o filtro nunca amplia o escopo.

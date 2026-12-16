@@ -59,10 +59,10 @@ export default async function MotoDetailPage({ params }: { params: Promise<{ id:
 
   const [mecanicos, lojasOpts, lojasTransferencia, usuariosOpts, modelosOpts, precRow, taxasRow] = await Promise.all([
     listarUsuariosDoGrupo(grupoIdDaMoto, { papeis: ['mecanico'] }),
-    listarLojasDoGrupoAtivo(usuario),
+    listarLojasDoGrupoAtivo(usuario, { comCd: true }),
     // Igual a /transferencias e /estoque: destino do botão "Transferir" inclui todos
     // os grupos só pra quem tem a exceção; lojasOpts (filtro/editar) segue por grupo.
-    acessoMultiGrupo ? listarLojasAtivasDaConta(usuario) : listarLojasDoGrupoAtivo(usuario),
+    acessoMultiGrupo ? listarLojasAtivasDaConta(usuario) : listarLojasDoGrupoAtivo(usuario, { comCd: true }),
     listarUsuariosDoGrupo(grupoIdDaMoto),
     // O modelo atual da moto fica na lista mesmo se a marca estiver escondida para a Conta.
     contaDoGrupoAtivo(usuario).then(c => listarModelosDaConta(c)).then(lista =>

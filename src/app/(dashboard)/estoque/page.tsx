@@ -55,11 +55,11 @@ export default async function EstoquePage({
   const grupo = await withTimeout(getGrupoAtivo(usuario), 8000)
   const [motosList, lojasOpts, lojasTransferencia, modelosOpts, coresOpts, usuariosOpts, mecanicosOpts] = await withTimeout(Promise.all([
     listarMotos(filtros),
-    listarLojasDoGrupoAtivo(usuario),
+    listarLojasDoGrupoAtivo(usuario, { comCd: true }),
     // Lojas oferecidas como destino no botão "Transferir" — igual a /transferencias,
     // o usuário com a exceção multi-grupo vê lojas de todos os grupos aqui; o filtro
     // "Loja" acima (lojasOpts) continua escopado ao grupo ativo pra todo mundo.
-    acessoMultiGrupo ? listarLojasAtivasDaConta(usuario) : listarLojasDoGrupoAtivo(usuario),
+    acessoMultiGrupo ? listarLojasAtivasDaConta(usuario) : listarLojasDoGrupoAtivo(usuario, { comCd: true }),
     contaDoGrupoAtivo(usuario).then(c => listarModelosDaConta(c)),
     db.selectDistinct({ cor: motos.cor }).from(motos).orderBy(motos.cor),
     listarUsuariosDoGrupo(grupo.id),

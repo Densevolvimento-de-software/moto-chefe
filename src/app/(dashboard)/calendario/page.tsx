@@ -26,7 +26,7 @@ export default async function CalendarioPage({
     getGrupoAtivo(usuario),
     listarEventosDoMes(usuario, mes),
     listarCategoriasAtivas(usuario),
-    listarLojasDoGrupoAtivo(usuario),
+    listarLojasDoGrupoAtivo(usuario, { comCd: true }),
     listarUsuariosDoGrupo(usuario),
     veContas ? listarContasDoCalendarioAction(mes) : Promise.resolve([]),
   ])
