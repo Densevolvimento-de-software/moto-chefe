@@ -4,8 +4,8 @@ import { lojasComAGravada } from './lojas-com-a-gravada'
 
 const LOJAS = [{ id: 'l1', nome: 'Loja Centro' }, { id: 'l2', nome: 'Loja Norte' }]
 
-test('loja gravada que a lista não tem entra no fim, com o nome do registro', () => {
-  assert.deepEqual(lojasComAGravada(LOJAS, { lojaId: 'cd', lojaNome: 'Depósito Central' }), [...LOJAS, { id: 'cd', nome: 'Depósito Central' }])
+test('loja gravada que a lista não tem entra na ordem do nome, com o nome do registro', () => {
+  assert.deepEqual(lojasComAGravada(LOJAS, { lojaId: 'cd', lojaNome: 'Depósito Central' }), [{ id: 'cd', nome: 'Depósito Central' }, ...LOJAS])
 })
 
 test('loja gravada que a lista já tem: a lista volta como está, sem repetir', () => {
