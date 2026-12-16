@@ -54,8 +54,10 @@ export default async function PecasPage({
   // entre as do grupo ativo (?estoque=); os outros veem a própria.
   const lojaIdsGrupo = await listarLojaIdsDoGrupoAtivo(usuario)
   // O CD não guarda peça (ADR-0030): não é loja de estoque aqui, e `?estoque=<CD>` cai no caminho de loja inválida. Lojas desativadas
-  // seguem escolhíveis, como sempre; o saldo e os totais (`escopo`) continuam contando o grupo inteiro.
-  const lojaIdsDoEstoque = (await listarLojasDoGrupoAtivo(usuario, { somenteAtivas: false })).map(l => l.id)
+  // seguem escolhíveis, como sempre; o saldo e os totais (`escopo`) continuam contando o grupo inteiro. Parte de `lojaIdsGrupo` e só
+  // tira o CD, para a loja inicial de quem não tem loja no cadastro (a 1ª da lista) ser a de sempre.
+  const lojasDoEstoque = new Set((await listarLojasDoGrupoAtivo(usuario, { somenteAtivas: false })).map(l => l.id))
+  const lojaIdsDoEstoque = lojaIdsGrupo.filter(id => lojasDoEstoque.has(id))
   const lojaEstoqueId = lojaDoEstoque(usuario, lojaIdsDoEstoque, params.estoque)
 
   const [pecas, lojasOpts, vendas] = await Promise.all([

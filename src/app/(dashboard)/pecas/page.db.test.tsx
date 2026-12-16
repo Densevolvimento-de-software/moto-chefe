@@ -28,25 +28,36 @@ const stubs = [
 after(() => { for (const m of stubs) m.restore() })
 
 let Pagina: typeof import('./page')['default']
+let listarLojaIdsDoGrupoAtivo: typeof import('@/lib/grupo')['listarLojaIdsDoGrupoAtivo']
 let comCd: Base
 let cdId: string
 let semCd: Base
 let comDesativada: Base
 let lojaDesativada: string
+let comDuasLojas: Base
+let desativadaPrimeiraPorNome: string
 
 before(async () => {
   ;({ default: Pagina } = await import('./page'))
+  ;({ listarLojaIdsDoGrupoAtivo } = await import('@/lib/grupo'))
   comCd = await pagina.conta('A', cnpjDeTeste())
   cdId = await semearCd(pagina.db(), comCd.grupoId, `CD ${P}`)
   semCd = await pagina.conta('B', cnpjDeTeste())
   comDesativada = await pagina.conta('C', cnpjDeTeste())
   lojaDesativada = await semearLoja(pagina.db(), comDesativada.grupoId, `Fechada ${P}`)
   await pagina.db().execute(sql`update lojas set ativa = false where id = ${lojaDesativada}`)
+  // Grupo sem CD: a loja da base vem primeiro no banco; a desativada é criada por último e é a 1ª por nome.
+  comDuasLojas = await pagina.conta('D', cnpjDeTeste())
+  desativadaPrimeiraPorNome = await semearLoja(pagina.db(), comDuasLojas.grupoId, `Aaa ${P}`)
+  await pagina.db().execute(sql`update lojas set ativa = false where id = ${desativadaPrimeiraPorNome}`)
 })
 
 type Pedido = { papel: string; lojaId: string | null; estoque?: string; base?: Base }
-async function abrir({ papel, lojaId, estoque, base = comCd }: Pedido) {
-  pagina.entrar({ ...sessaoDe(base, papel, `${P}-${papel}-${lojaId}`, { lojaId, gruposAcesso: [base.grupoId] }), lojaTipo: lojaId === cdId ? 'cd' : 'loja', grupoLiberado: null, papeisExtras: [] }, base.grupoId)
+const sessaoDoPedido = ({ papel, lojaId, base = comCd }: Pedido) =>
+  ({ ...sessaoDe(base, papel, `${P}-${papel}-${lojaId}`, { lojaId, gruposAcesso: [base.grupoId] }), lojaTipo: lojaId === cdId ? 'cd' : 'loja', grupoLiberado: null, papeisExtras: [] })
+async function abrir(pedido: Pedido) {
+  const { estoque, base = comCd } = pedido
+  pagina.entrar(sessaoDoPedido(pedido), base.grupoId)
   return renderToStaticMarkup(createElement('div', null, await Pagina({ searchParams: Promise.resolve(estoque ? { estoque } : {}) })))
 }
 const lojaDoCatalogo = async (pedido: Pedido) => propsDe<{ lojaId: string | null }>(await abrir(pedido), 'orcamento').lojaId
@@ -78,4 +89,11 @@ test('aux_adm da loja comum, preso à loja, vê o estoque da dele', async () => 
 
 test('grupo sem CD: o sócio abre na loja dele, como sempre (C19)', async () => {
   assert.equal(await lojaDoCatalogo({ papel: 'admin_socio', lojaId: semCd.lojaId, base: semCd }), semCd.lojaId)
+})
+
+test('grupo sem CD, sócio sem loja no cadastro: a loja inicial é a 1ª da lista do grupo, como antes, e não a 1ª por nome (que está desativada)', async () => {
+  const pedido: Pedido = { papel: 'admin_socio', lojaId: null, base: comDuasLojas }
+  const lista = await listarLojaIdsDoGrupoAtivo(sessaoDoPedido(pedido) as Parameters<typeof listarLojaIdsDoGrupoAtivo>[0])
+  assert.deepEqual([...lista].sort(), [comDuasLojas.lojaId, desativadaPrimeiraPorNome].sort())
+  assert.equal(await lojaDoCatalogo(pedido), lista[0])
 })
