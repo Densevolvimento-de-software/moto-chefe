@@ -101,8 +101,9 @@ function CartaoDoGrupo({ g, hoje, pendente, onIsentar, onConferir }: {
     <section className="bg-card rounded-lg border p-4 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
+          {/* Alvo de 44 px no celular, com a caixa ocupando só o ícone: assim o "Isentar" fica na linha do nome, como no protótipo. */}
           {g.lojas.length > 0 && (
-            <Button variant="ghost" size="icon" className="size-11 text-muted-foreground sm:size-8" aria-expanded={aberto} aria-controls={aberto ? idDasLojas : undefined} aria-label={`Ver lojas de ${g.nome}`} onClick={() => setAberto(!aberto)}>
+            <Button variant="ghost" size="icon" className="-mx-2.5 size-11 text-muted-foreground sm:mx-0 sm:size-8" aria-expanded={aberto} aria-controls={aberto ? idDasLojas : undefined} aria-label={`Ver lojas de ${g.nome}`} onClick={() => setAberto(!aberto)}>
               <ChevronDown aria-hidden className={`size-[18px] ${aberto ? 'rotate-180' : ''}`} />
             </Button>
           )}

@@ -84,7 +84,8 @@ test('a seta do grupo é um botão de 44 px no celular, com o mesmo rótulo aber
   const t = await montar([norte(), sul()])
   const seta = (nome: string) => chevron(nome) as HTMLButtonElement
   const listaDe = (nome: string) => document.getElementById(seta(nome).getAttribute('aria-controls') ?? 'sem-id')
-  assert.ok(seta('Grupo Norte').className.includes('size-11'), 'alvo de toque de 44 px no celular')
+  // Em 390 px o alvo de 44 px com a caixa inteira empurraria o "Isentar" para a linha de baixo (o protótipo o põe na linha do nome).
+  assert.ok(['size-11', '-mx-2.5'].every(c => seta('Grupo Norte').className.includes(c)), 'alvo de 44 px no celular, com a caixa ocupando só o ícone')
   assert.deepEqual([seta('Grupo Norte').getAttribute('aria-label'), seta('Grupo Norte').getAttribute('aria-expanded')], ['Ver lojas de Grupo Norte', 'true'])
   assert.ok(listaDe('Grupo Norte')?.querySelector('li'), 'aberta: aria-controls aponta para a lista de lojas')
   assert.deepEqual([seta('Grupo Sul').getAttribute('aria-label'), seta('Grupo Sul').getAttribute('aria-expanded'), seta('Grupo Sul').getAttribute('aria-controls')],
