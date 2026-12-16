@@ -22,6 +22,7 @@ import {
   type AdesaoLinha, type GrupoOpcao,
 } from '../actions'
 import { AtivacaoAcessos, AtivacaoLoja, useAtivacao } from './ativar-cliente'
+import { LojaDaFicha } from './loja-da-ficha'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { EnderecoSedeCampos } from './endereco-sede-campos'
 import { deEnderecoGravado, limparEnderecoSede, montarEnderecoSede, type EnderecoSede } from '@/lib/endereco-sede'
@@ -354,6 +355,7 @@ function Detalhe({ adesao: a, grupos, envioTravado, onFechar }: { adesao: Adesao
 
           <TabsContent value="grupo" keepMounted className="space-y-4">
             <GrupoVinculado adesao={a} grupos={grupos} />
+            <LojaDaFicha adesao={a} grupos={grupos} />
             {ativavel
               ? <AtivacaoLoja adesaoId={a.id} ativacao={ativacao} />
               : <p className="text-sm text-muted-foreground">A loja se cria depois do contrato assinado e do grupo ligado.</p>}
@@ -476,7 +478,7 @@ function GrupoVinculado({ adesao: a, grupos }: { adesao: AdesaoLinha; grupos: Gr
       <p className="text-xs text-muted-foreground">
         {recusada ? 'Adesão recusada não define mensalidade.'
           : !assinado && !a.grupoId ? 'Disponível depois que o contrato for assinado.'
-          : 'A mensalidade deste grupo sai dos valores desta adesão.'}
+          : 'O grupo define a isenção; o valor sai da ficha da loja ligada abaixo.'}
       </p>
     </div>
   )

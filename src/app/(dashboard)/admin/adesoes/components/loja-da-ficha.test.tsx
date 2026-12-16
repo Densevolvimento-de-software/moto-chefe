@@ -1,0 +1,146 @@
+// "Loja cobrada por esta ficha" na aba "Grupo e loja" de Admin > Adesões (#704, PR4): os 5 estados do protótipo (sem grupo, sem loja,
+// escolhendo, ligada, grupo de 1 loja), só as lojas que o servidor manda (que pagam e ainda sem ficha), nada de trocar a loja de
+// ficha ligada, os controles travados enquanto envia, o erro do servidor no toast e a confirmação que sobrevive ao recarregamento
+// que a action provoca. Só a Server Action e o toast são a fronteira de fora.
+import test, { after, afterEach, mock } from 'node:test'
+import assert from 'node:assert/strict'
+import { montarDom } from '@/test/montar-dom'
+import { escolher } from '@/test/eventos-dom'
+import { botao, clicar, esperar, montarDialogo, textoDaTela } from '@/test/dialogo-em-tela'
+import type { AdesaoLinha, GrupoOpcao } from '../actions'
+
+const { desmontar: desmontarDom } = montarDom()
+after(desmontarDom)
+
+const ligar = mock.fn(async (_adesaoId: string, _lojaId: string): Promise<{ ok: true } | { ok: false; erro: string }> => ({ ok: true }))
+const toast = { success: mock.fn(), error: mock.fn() }
+const mocks = [
+  mock.module('../actions', { namedExports: { ligarFichaALojaAction: (a: string, l: string) => ligar(a, l) } }),
+  mock.module('sonner', { namedExports: { toast } }),
+]
+after(() => { for (const m of mocks) m.restore() })
+
+const montados: (() => Promise<void>)[] = []
+afterEach(async () => {
+  for (const m of [ligar, ...Object.values(toast)]) m.mock.resetCalls()
+  ligar.mock.mockImplementation(async () => ({ ok: true }))
+  for (const d of montados.splice(0)) await d()
+})
+
+type LojaDoGrupo = AdesaoLinha['lojas'][number]
+const loja = (nome: string, o: Partial<LojaDoGrupo> = {}): LojaDoGrupo => ({ id: `id-${nome}`, nome, paga: true, adesaoId: null, ...o })
+const GRUPO_NORTE: GrupoOpcao = { id: 'g-norte', nome: 'Grupo Norte', cnpj: '11222333000181', ativo: true }
+const GRUPO_SUL: GrupoOpcao = { id: 'g-sul', nome: 'Grupo Sul', cnpj: '11222333000262', ativo: true }
+const NORTE = [loja('CD Norte', { paga: false }), loja('Loja Bairro'), loja('Loja Centro', { adesaoId: 'outra-ficha' }), loja('Loja Fechada', { paga: false })]
+
+const ficha = (o: Partial<AdesaoLinha> = {}): AdesaoLinha => ({
+  id: 'ficha-1', loja: 'Loja Bairro', responsavel: 'Sócio Exemplo', celular: '(00) 90000-0000', usuarios: [], status: 'dados_completos',
+  criadoEm: new Date('2026-12-10T12:00:00Z'), razaoSocial: null, cnpj: null, enderecoSede: null,
+  sede: { cep: null, logradouro: null, numero: null, complemento: null, bairro: null, cidade: null, uf: null },
+  email: null, responsavelCpf: null, valorMensal: '499.00', taxaImplantacao: '399.00', franqueadoMotochefe: false, motivoRecusa: null, recusadaEm: null, avisoRecusa: null,
+  grupoId: GRUPO_NORTE.id, lojaId: null, lojaLigadaEm: null, lojas: NORTE,
+  contrato: { id: 'c-1', adesaoId: 'ficha-1', status: 'assinado', expiraEm: new Date('2026-12-20T12:00:00Z'), criadoEm: new Date('2026-12-10T12:00:00Z'), assinadoEm: new Date('2026-12-11T12:00:00Z'), versaoCobranca: 2, ultimoEnvio: 'enviado' },
+  ...o,
+})
+
+async function montar(a: AdesaoLinha) {
+  const { LojaDaFicha } = await import('./loja-da-ficha')
+  const t = await montarDialogo(LojaDaFicha, { adesao: a, grupos: [GRUPO_NORTE, GRUPO_SUL] })
+  montados.push(t.desmontar)
+  return t
+}
+const seletor = () => document.querySelector('select') as HTMLSelectElement | null
+const opcoes = () => [...(seletor()?.options ?? [])].map(o => o.textContent)
+const LISTA_NORTE = 'Lojas do grupo: CD Norte (não paga), Loja Bairro (sem ficha), Loja Centro (ficha própria), Loja Fechada (não paga).'
+
+test('ficha sem grupo: a loja só se liga depois que o grupo for ligado', async () => {
+  await montar(ficha({ grupoId: null, lojas: [] }))
+  assert.match(textoDaTela(), /Loja cobrada por esta ficha/)
+  assert.match(textoDaTela(), /A loja se liga depois que o grupo for ligado\./)
+  assert.equal(seletor(), null)
+  assert.equal(botao('Ligar à loja'), undefined)
+  assert.ok(!textoDaTela().includes('Lojas do grupo'))
+})
+
+test('grupo ligado e loja não: o campo oferece só as lojas que pagam e ainda não têm ficha, o botão espera a escolha e as dicas dizem o resto', async () => {
+  await montar(ficha())
+  assert.deepEqual(opcoes(), ['Escolha a loja', 'Loja Bairro'])
+  assert.equal((botao('Ligar à loja') as HTMLButtonElement).disabled, true)
+  const tela = textoDaTela()
+  assert.ok(tela.includes('Só aparecem as lojas do grupo que pagam e ainda não têm ficha. O CD não paga.'))
+  assert.ok(tela.includes('Ligar não manda link nem e-mail agora: a cobrança sai pelo cron do dia seguinte ou pelo "Pagar" do sócio.'))
+  assert.ok(tela.includes(LISTA_NORTE))
+})
+
+test('escolhendo e ligando: pede a ligação da ficha à loja escolhida, trava o campo e o botão enquanto envia e confirma no toast', async () => {
+  let liberar: () => void = () => {}
+  ligar.mock.mockImplementationOnce(() => new Promise(ok => { liberar = () => ok({ ok: true }) }))
+  const t = await montar(ficha())
+  await escolher(seletor()!, 'id-Loja Bairro')
+  assert.equal((botao('Ligar à loja') as HTMLButtonElement).disabled, false)
+  await t.act(async () => { clicar(botao('Ligar à loja')); await esperar(20) })
+  assert.deepEqual(ligar.mock.calls.map(c => c.arguments), [['ficha-1', 'id-Loja Bairro']])
+  assert.equal((botao('Ligar à loja') as HTMLButtonElement).disabled, true, 'botão travado enquanto envia')
+  assert.equal(seletor()!.disabled, true, 'campo travado enquanto envia')
+  await t.act(async () => { liberar(); await esperar(20) })
+  assert.deepEqual(toast.success.mock.calls.map(c => c.arguments[0]), ['Loja ligada à adesão'])
+})
+
+test('a recusa do servidor aparece no toast com a frase dele, a escolha fica e os controles voltam', async () => {
+  const frase = 'Esta loja já está ligada à adesão de Loja Centro'
+  ligar.mock.mockImplementation(async () => ({ ok: false, erro: frase }))
+  const t = await montar(ficha())
+  await escolher(seletor()!, 'id-Loja Bairro')
+  await t.clique('Ligar à loja')
+  assert.deepEqual(toast.error.mock.calls.map(c => c.arguments[0]), [frase])
+  assert.equal(toast.success.mock.callCount(), 0)
+  assert.equal(seletor()!.value, 'id-Loja Bairro')
+  assert.equal(seletor()!.disabled, false)
+  assert.equal((botao('Ligar à loja') as HTMLButtonElement).disabled, false)
+})
+
+test('depois de ligar, o recarregamento da tela troca o campo pela loja ligada, e a confirmação não some', async () => {
+  const t = await montar(ficha())
+  await escolher(seletor()!, 'id-Loja Bairro')
+  await t.clique('Ligar à loja')
+  // A action chama o revalidatePath: a tela volta com a ficha já ligada, no mesmo componente.
+  await t.redesenhar({ adesao: ficha({ lojaId: 'id-Loja Bairro', lojaLigadaEm: new Date('2026-12-14T15:00:00Z'), lojas: NORTE.map(l => (l.nome === 'Loja Bairro' ? { ...l, adesaoId: 'ficha-1' } : l)) }), grupos: [GRUPO_NORTE] })
+  assert.deepEqual(toast.success.mock.calls.map(c => c.arguments[0]), ['Loja ligada à adesão'])
+  assert.match(textoDaTela(), /Loja BairroLigadaem 14\/12\/2026/)
+  assert.equal(seletor(), null)
+})
+
+test('loja ligada: o nome, o selo, a data e os valores da ficha, sem campo nem botão para trocar a loja', async () => {
+  await montar(ficha({ lojaId: 'id-Loja Bairro', lojaLigadaEm: new Date('2026-12-14T15:00:00Z'), lojas: NORTE.map(l => (l.nome === 'Loja Bairro' ? { ...l, adesaoId: 'ficha-1' } : l)) }))
+  const tela = textoDaTela()
+  assert.match(tela, /Loja BairroLigadaem 14\/12\/2026/)
+  assert.ok(tela.includes('A cobrança desta loja segue os valores desta ficha: adesão de R$ 399,00 e mensalidade de R$ 499,00, a 1ª 30 dias depois do pagamento da adesão.'))
+  assert.ok(tela.includes('Lojas do grupo: CD Norte (não paga), Loja Bairro (esta ficha), Loja Centro (ficha própria), Loja Fechada (não paga).'))
+  assert.equal(seletor(), null)
+  assert.equal(botao('Ligar à loja'), undefined)
+})
+
+test('loja ligada sem adesão a cobrar (taxa zero, ou contrato antigo): só a mensalidade, sem falar da adesão', async () => {
+  const ligada = { lojaId: 'id-Loja Bairro', lojaLigadaEm: new Date('2026-12-14T15:00:00Z') }
+  await montar(ficha({ ...ligada, taxaImplantacao: '0.00' }))
+  assert.ok(textoDaTela().includes('A cobrança desta loja segue os valores desta ficha: mensalidade de R$ 499,00.'))
+  await montados.pop()!()
+  await montar(ficha({ ...ligada, contrato: { ...ficha().contrato!, versaoCobranca: 1 } }))
+  assert.ok(textoDaTela().includes('A cobrança desta loja segue os valores desta ficha: mensalidade de R$ 499,00.'))
+})
+
+test('grupo de 1 loja pagante, ligada na hora pelo sistema (sem data de ligação): diz que foi sem escolher', async () => {
+  await montar(ficha({ grupoId: GRUPO_SUL.id, lojaId: 'id-Loja Única', lojas: [loja('Loja Única', { adesaoId: 'ficha-1' })] }))
+  const tela = textoDaTela()
+  assert.match(tela, /Loja ÚnicaLigada/)
+  assert.doesNotMatch(tela, /Ligadaem/, 'sem data: o sistema não grava a data nessa ligação')
+  assert.ok(tela.includes('O Grupo Sul tem 1 loja pagante: ela foi ligada a esta ficha na hora, sem escolher.'))
+  assert.ok(tela.includes('Lojas do grupo: Loja Única (esta ficha).'))
+})
+
+test('ligada pela tela num grupo que hoje tem 1 loja pagante: a data aparece e a frase é a dos valores, não a da ligação na hora', async () => {
+  await montar(ficha({ grupoId: GRUPO_SUL.id, lojaId: 'id-Loja Única', lojaLigadaEm: new Date('2026-12-14T15:00:00Z'), lojas: [loja('Loja Única', { adesaoId: 'ficha-1' }), loja('Loja Antiga', { paga: false })] }))
+  assert.match(textoDaTela(), /Loja ÚnicaLigadaem 14\/12\/2026/)
+  assert.ok(textoDaTela().includes('A cobrança desta loja segue os valores desta ficha: adesão de R$ 399,00 e mensalidade de R$ 499,00'))
+  assert.ok(!textoDaTela().includes('ligada a esta ficha na hora'))
+})
