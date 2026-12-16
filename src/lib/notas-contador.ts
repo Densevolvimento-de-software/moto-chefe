@@ -1,4 +1,5 @@
 // Envio das notas ao contador (#402): regras sem banco nem rede.
+import { formatarCpfCnpj } from '@/lib/documento'
 import { periodoBr, type CategoriaNota } from '@/lib/notas-emitidas'
 import { zipDasNotas, type Baixar } from '@/lib/notas-emitidas-arquivos'
 import { plural } from '@/lib/texto'
@@ -15,6 +16,13 @@ export function tamanhoEstimado(notas: number): { texto: string; porLink: boolea
   const bytes = notas * BYTES_POR_NOTA
   const mb = Math.round(bytes / (1024 * 1024))
   return { texto: mb < 1 ? 'menos de 1 MB' : `cerca de ${mb} MB`, porLink: bytes > LIMITE_ANEXO_BYTES }
+}
+
+/** Quem assina as notas no e-mail: o grupo (com 1 CNPJ, como sempre) ou "razão (CNPJ)" no grupo de 2 ou mais; sem razão social, só o CNPJ (D7). */
+export function nomeNoEmail(grupo: string, { cnpj, razaoSocial }: { cnpj: string; razaoSocial: string | null }, variosCnpjs: boolean): string {
+  if (!variosCnpjs) return grupo
+  const documento = formatarCpfCnpj(cnpj)
+  return razaoSocial?.trim() ? `${razaoSocial.trim()} (${documento})` : documento
 }
 
 export function emailAoContador(p: {

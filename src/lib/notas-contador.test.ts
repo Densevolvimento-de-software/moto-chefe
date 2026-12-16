@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { strToU8, unzipSync } from 'fflate'
-import { emailAoContador, enviarAoContador, tamanhoEstimado } from './notas-contador'
+import { emailAoContador, enviarAoContador, nomeNoEmail, tamanhoEstimado } from './notas-contador'
 
 test('emailAoContador: assunto com grupo e período; texto com as contagens', () => {
   const e = emailAoContador({ grupo: 'Grupo Sul', de: '2026-10-01', ate: '2026-10-31', autorizadas: 3, canceladas: 1, faltaram: 0 })
@@ -74,4 +74,24 @@ test('tamanhoEstimado: menos de 1 MB, MB arredondado, e se passa do anexo', () =
   assert.deepEqual(tamanhoEstimado(10), { texto: 'menos de 1 MB', porLink: false })
   assert.deepEqual(tamanhoEstimado(300), { texto: 'cerca de 9 MB', porLink: false })
   assert.equal(tamanhoEstimado(1000).porLink, true)
+})
+
+const HORIZONTE = { cnpj: '11222333000181', razaoSocial: 'Horizonte Veículos Ltda.' }
+
+test('nomeNoEmail: 2 ou mais CNPJs levam razão e CNPJ; sem razão social só o CNPJ; com 1 CNPJ segue o nome do grupo', () => {
+  assert.equal(nomeNoEmail('Grupo Sul', HORIZONTE, true), 'Horizonte Veículos Ltda. (11.222.333/0001-81)')
+  assert.equal(nomeNoEmail('Grupo Sul', { ...HORIZONTE, razaoSocial: ' ' }, true), '11.222.333/0001-81')
+  assert.equal(nomeNoEmail('Grupo Sul', { ...HORIZONTE, razaoSocial: null }, true), '11.222.333/0001-81')
+  assert.equal(nomeNoEmail('Grupo Sul', HORIZONTE, false), 'Grupo Sul')
+})
+
+test('e-mail de um CNPJ do grupo de 2: assunto e texto citam razão e CNPJ, no lugar do nome do grupo; com 1 fica igual a hoje', () => {
+  const base = { de: '2026-10-01', ate: '2026-10-31', autorizadas: 3, canceladas: 1, faltaram: 0 }
+  const varios = emailAoContador({ ...base, grupo: nomeNoEmail('Grupo Sul', HORIZONTE, true) })
+  assert.equal(varios.assunto, 'Notas fiscais Horizonte Veículos Ltda. (11.222.333/0001-81) 01/10/2026 a 31/10/2026')
+  assert.match(varios.texto, /notas fiscais de saída de Horizonte Veículos Ltda\. \(11\.222\.333\/0001-81\), emitidas em 01\/10\/2026 a 31\/10\/2026/)
+  assert.doesNotMatch(varios.texto, /Grupo Sul/)
+  const um = emailAoContador({ ...base, grupo: nomeNoEmail('Grupo Sul', HORIZONTE, false) })
+  assert.deepEqual(um, emailAoContador({ ...base, grupo: 'Grupo Sul' }))
+  assert.equal(um.assunto, 'Notas fiscais Grupo Sul 01/10/2026 a 31/10/2026')
 })
