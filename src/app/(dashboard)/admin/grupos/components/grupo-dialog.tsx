@@ -169,7 +169,7 @@ export function GrupoDialog({ modo, inicial, contas = [], open, onOpenChange }: 
       return
     }
     if (cartaoNovo && !cartaoNovo.cnpj.trim()) {
-      toast.error('Preencha todos os campos')
+      toast.error('CNPJ obrigatório')
       return
     }
     setLoading(true)

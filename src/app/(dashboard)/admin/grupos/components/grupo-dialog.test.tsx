@@ -661,13 +661,14 @@ test('Salvar com o cartão novo envia o CNPJ novo, com os 6 campos como digitado
   assert.ok(fechou(t.onOpenChange))
 })
 
-test('cartão novo sem o número: não chama o servidor e diz "Preencha todos os campos"', async () => {
+// Só o número é obrigatório no cartão novo; os outros 5 campos são opcionais, então a frase não manda preenchê-los (como o "Nome obrigatório" do Editar).
+test('cartão novo sem o número: não chama o servidor e diz "CNPJ obrigatório"', async () => {
   const t = await montar({ modo: 'editar', inicial: COM_CHAVE_DE_CNPJS })
   await abrirCartaoNovo(t)
   await t.preencher('cnpj-novo-razaoSocial', 'Sem número Ltda.')
   await t.clique('Salvar')
   assert.equal(api.editar.mock.callCount(), 0)
-  assert.deepEqual(toast.error.mock.calls.map(c => c.arguments[0]), ['Preencha todos os campos'])
+  assert.deepEqual(toast.error.mock.calls.map(c => c.arguments[0]), ['CNPJ obrigatório'])
 })
 
 test('Desistir fecha o cartão novo, o botão Cadastrar CNPJ volta, o Salvar não manda o CNPJ, e abrir de novo mostra o cartão vazio', async () => {
