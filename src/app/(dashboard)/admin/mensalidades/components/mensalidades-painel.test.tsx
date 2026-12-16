@@ -44,7 +44,8 @@ const atrasada = (id = 'c-1') => cobranca({ id })
 // Na ordem do servidor: as lojas que pagam primeiro, o CD no fim.
 const norte = (o: Partial<GrupoMensalidade> = {}, bairro: Partial<GrupoMensalidade['lojas'][number]> = { bloqueada: true, abertas: [atrasada()] }) =>
   grupo('Grupo Norte', [loja('Loja Bairro', bairro), loja('Loja Centro'), loja('CD Norte', { tipo: 'cd', paga: false, valor_mensal: null })], o)
-const sul = () => grupo('Grupo Sul', [loja('Loja Única', { abertas: [cobranca({ id: 'c-sul', vencimento: '2026-12-20', total: 399 })] })], { primeiro_acesso_em: '2026-11-03' })
+const sul = () => grupo('Grupo Sul', [loja('Loja Única', { abertas: [cobranca({ id: 'c-sul', vencimento: '2026-12-20', total: 399 })] }), loja('CD Sul', { tipo: 'cd', paga: false, valor_mensal: null })],
+  { primeiro_acesso_em: '2026-11-03' })
 
 async function montar(grupos: GrupoMensalidade[]) {
   const { MensalidadesPainel } = await import('./mensalidades-painel')
@@ -64,8 +65,8 @@ test('visão geral: o grupo com loja bloqueada vem aberto, com as lojas, o selo 
   assert.match(tela, /Loja BairroBloqueadaR\$ 399,00 por mês2026-12 · R\$ 407,78 · vence 08\/12\/2026Conferir agora/)
   assert.match(tela, /CD NorteCDnão paga/)
   assert.match(tela, /Grupo SulEm aberto/)
-  assert.match(tela, /1 loja pagante · 1º acesso em 03\/11\/2026/)
-  assert.ok(!tela.includes('Loja Única'), 'o grupo sem problema vem recolhido')
+  assert.match(tela, /1 loja pagante · 1 CD · 1º acesso em 03\/11\/2026/)
+  assert.ok(!tela.includes('Loja Única'), 'o grupo a vencer, com um CD, vem recolhido: o CD não pede atenção')
 })
 
 test('o chevron abre e recolhe o grupo, sem mexer nos outros', async () => {
@@ -122,6 +123,14 @@ test('loja desativada com cobrança em aberto: aparece como "Desativada" e "não
   await montar([grupo('Grupo Fechou', [loja('Loja Fechada', { ativa: false, paga: false, abertas: [atrasada()] }), loja('Loja Aberta', { bloqueada: true, abertas: [atrasada('b')] })])])
   assert.match(textoDaTela(), /Loja FechadaDesativadanão paga2026-12 · R\$ 407,78 · vence 08\/12\/2026Conferir agora/)
   assert.match(textoDaTela(), /1 loja pagante/)
+})
+
+test('loja desativada com cobrança bloqueada: o selo do grupo e a abertura dele contam com ela, e ela não entra nas lojas pagantes', async () => {
+  await montar([grupo('Grupo Fechou', [loja('Loja Aberta'), loja('Loja Fechada', { ativa: false, paga: false, bloqueada: true, abertas: [atrasada()] })])])
+  const tela = textoDaTela()
+  assert.match(tela, /Grupo Fechou1 loja bloqueada/)
+  assert.match(tela, /1 loja pagante · 1º acesso/)
+  assert.match(tela, /Loja FechadaDesativadanão paga2026-12 · R\$ 407,78/, 'o grupo vem aberto por causa dela')
 })
 
 test('"Conferir agora" pede a conferência da cobrança dela e mostra o resultado; o erro do servidor aparece no toast', async () => {

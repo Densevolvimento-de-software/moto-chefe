@@ -89,7 +89,8 @@ export function MensalidadesPainel({ grupos, hoje }: { grupos: GrupoMensalidade[
 function CartaoDoGrupo({ g, hoje, pendente, onIsentar, onConferir }: {
   g: GrupoMensalidade; hoje: string; pendente: boolean; onIsentar: () => void; onConferir: (id: string) => void
 }) {
-  const situacoes = g.lojas.filter(l => l.paga).map(l => situacaoDaLoja(g, l, hoje))
+  // A loja desativada com cobrança em aberto conta no selo, como no bloqueio (ADR-0028); o CD não.
+  const situacoes = g.lojas.filter(l => l.tipo === 'loja').map(l => situacaoDaLoja(g, l, hoje))
   // Vem aberto quando algo pede atenção (loja bloqueada, vencida ou sem ficha, ou grupo isento); em dia ou a vencer, recolhido.
   const [aberto, setAberto] = useState(situacoes.some(s => s !== 'em-dia' && s !== 'aberta'))
   const cds = g.lojas.filter(l => l.tipo === 'cd').length
@@ -108,7 +109,7 @@ function CartaoDoGrupo({ g, hoje, pendente, onIsentar, onConferir }: {
         </Button>
       </div>
       <p className="text-xs text-muted-foreground">
-        {plural(situacoes.length, 'loja pagante', 'lojas pagantes')}{cds > 0 && ` · ${cds} CD`}
+        {plural(g.lojas.filter(l => l.paga).length, 'loja pagante', 'lojas pagantes')}{cds > 0 && ` · ${cds} CD`}
         {' · '}
         {g.primeiro_acesso_em ? `1º acesso em ${dataPuraBr(g.primeiro_acesso_em)}` : 'ainda sem 1º acesso'}
         {g.isento && ' · não cobra e não bloqueia'}

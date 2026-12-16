@@ -40,7 +40,8 @@ export function LojaDaFicha({ adesao: a, grupos }: { adesao: AdesaoLinha; grupos
             {a.lojaLigadaEm && <span className="text-muted-foreground">em {diaBrt(a.lojaLigadaEm)}</span>}
           </div>
           <p className={DICA}>
-            {!a.lojaLigadaEm && unica
+            {!ligada.paga ? 'A loja está desativada: esta ficha não gera cobrança.'
+              : !a.lojaLigadaEm && unica
               ? `O ${grupos.find(g => g.id === a.grupoId)?.nome ?? 'grupo'} tem 1 loja pagante: ela foi ligada a esta ficha na hora, sem escolher.`
               : `A cobrança desta loja segue os valores desta ficha: ${cobraAdesao ? `adesão de ${reais(cobraAdesao)} e ` : ''}mensalidade de ${reais(a.valorMensal)}${cobraAdesao ? ', a 1ª 30 dias depois do pagamento da adesão' : ''}.`}
           </p>

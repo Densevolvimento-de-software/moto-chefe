@@ -129,6 +129,17 @@ test('loja ligada sem adesão a cobrar (taxa zero, ou contrato antigo): só a me
   assert.ok(textoDaTela().includes('A cobrança desta loja segue os valores desta ficha: mensalidade de R$ 499,00.'))
 })
 
+test('ficha ligada a uma loja que depois foi desativada: diz que a loja não gera cobrança, com ou sem data de ligação, e não fala de valores nem de ligação na hora', async () => {
+  const fechada = (lojaLigadaEm: Date | null) => ficha({ lojaId: 'id-Loja Fechada', lojaLigadaEm, lojas: [loja('Loja Fechada', { paga: false, adesaoId: 'ficha-1' }), loja('Loja Nova')] })
+  await montar(fechada(new Date('2026-12-14T15:00:00Z')))
+  assert.match(textoDaTela(), /Loja FechadaLigadaem 14\/12\/2026/)
+  assert.ok(textoDaTela().includes('A loja está desativada: esta ficha não gera cobrança.'))
+  await montados.pop()!()
+  await montar(fechada(null))
+  assert.ok(textoDaTela().includes('A loja está desativada: esta ficha não gera cobrança.'))
+  assert.ok(!textoDaTela().includes('A cobrança desta loja segue') && !textoDaTela().includes('ligada a esta ficha na hora'))
+})
+
 test('grupo de 1 loja pagante, ligada na hora pelo sistema (sem data de ligação): diz que foi sem escolher', async () => {
   await montar(ficha({ grupoId: GRUPO_SUL.id, lojaId: 'id-Loja Única', lojas: [loja('Loja Única', { adesaoId: 'ficha-1' })] }))
   const tela = textoDaTela()
