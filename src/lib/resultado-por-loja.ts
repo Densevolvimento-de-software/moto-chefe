@@ -9,6 +9,8 @@
 // no Importar do Banco, então a maior parte do custo de operar é uma massa sem dono.
 // Ela é rateada entre as lojas na proporção do que cada uma faturou.
 
+import { ehLojaCd } from '@/lib/loja-cd'
+
 export type VendasDaLoja = {
   lojaId: string
   lojaNome: string
@@ -49,6 +51,14 @@ export type ResumoResultado = {
     lucroLiquido: number
     margem: number | null
   }
+}
+
+/**
+ * O CD não vende nem recebe lançamento (ADR-0030): a linha dele só entra na tabela se tem venda ou despesa, que são de quando a
+ * loja ainda era loja. O Financeiro tira a linha antes de calcular, para o rateio da despesa geral ficar como se o CD não existisse.
+ */
+export function cdSemMovimento({ tipo, qtdVendas, despesa }: { tipo: string; qtdVendas: number; despesa: number }): boolean {
+  return ehLojaCd(tipo) && qtdVendas === 0 && despesa === 0
 }
 
 /**

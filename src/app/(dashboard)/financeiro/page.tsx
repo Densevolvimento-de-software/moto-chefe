@@ -23,7 +23,8 @@ import { ResumoDespesasLojaCategoria } from './components/resumo-despesas-loja-c
 import { ResumoRetiradas } from './components/resumo-retiradas'
 import { somarDespesas, valorDespesa, type MotivoForaDoCalculo } from '@/lib/despesas-operacionais'
 import { configDespesas } from '@/lib/queries/config-despesas'
-import { calcularResultadoPorLoja } from '@/lib/resultado-por-loja'
+import { calcularResultadoPorLoja, cdSemMovimento } from '@/lib/resultado-por-loja'
+import { ehLojaCd } from '@/lib/loja-cd'
 import { despesaDaLojaFiltrada } from '@/lib/despesa-loja-filtrada'
 import { custoPixDaVendaExpr, qtdPixDaVendaExpr, tarifaPixDaVendaExpr, valorLiquidoExpr } from '@/lib/queries/valor-liquido'
 import { deducoesDoFinanceiro } from '@/lib/dre'
@@ -71,7 +72,7 @@ export default async function FinanceiroPage({ searchParams }: { searchParams: P
   const lojaFiltroPecas = escopoGeral ? nenhumaLinha
     : lojaParamValido ? eq(vendasPecas.lojaId, lojaParamValido) : inArray(vendasPecas.lojaId, lojaIdsGrupo)
 
-  const [totaisVendas, resumoPorLoja, lojasOpts, resumoPorVendedor, resumoPorPagamentoRaw, parcelamentoRaw, resumoPorModelo, saidasBanco, manuaisForaDoBanco, config, totaisOS, totaisPecas, taxasOutras, saidasCaixa] = await Promise.all([
+  const [totaisVendas, resumoPorLoja, lojasDoGrupo, resumoPorVendedor, resumoPorPagamentoRaw, parcelamentoRaw, resumoPorModelo, saidasBanco, manuaisForaDoBanco, config, totaisOS, totaisPecas, taxasOutras, saidasCaixa] = await Promise.all([
     db
       .select({
         totalVendas: sql<string>`COALESCE(SUM(${vendas.valor}), '0')`,
@@ -97,6 +98,7 @@ export default async function FinanceiroPage({ searchParams }: { searchParams: P
       .select({
         lojaId: lojas.id,
         lojaNome: lojas.nome,
+        lojaTipo: lojas.tipo,
         totalVendas:   sql<string>`COALESCE(SUM(${vendas.valor}), '0')`,
         totalLiquido:  sql<string>`COALESCE(SUM(${valorLiquidoExpr()}), '0')`,
         totalCusto:    sql<string>`${somaCustoMotoExpr()}`,
@@ -111,10 +113,11 @@ export default async function FinanceiroPage({ searchParams }: { searchParams: P
       ))
       .leftJoin(motos, eq(vendas.motoId, motos.id))
       .where(inArray(lojas.id, lojaIdsGrupo))
-      .groupBy(lojas.id, lojas.nome)
+      .groupBy(lojas.id, lojas.nome, lojas.tipo)
       .orderBy(lojas.nome),
 
-    listarLojasDoGrupoAtivo(usuario),
+    // Com o CD: os nomes das despesas antigas dele. O filtro de loja, mais abaixo, fica sem ele.
+    listarLojasDoGrupoAtivo(usuario, { comCd: true }),
 
     db
       .select({
@@ -297,6 +300,9 @@ export default async function FinanceiroPage({ searchParams }: { searchParams: P
       )),
   ])
 
+  // O filtro de loja não oferece o CD; os nomes das despesas e o cartão por categoria seguem com ele.
+  const lojasDoFiltro = lojasDoGrupo.filter(l => !ehLojaCd(l.tipo))
+
   const receitaVendas = Number(totaisVendas[0]?.totalVendas ?? 0)
   const receitaLiquida = Number(totaisVendas[0]?.totalLiquido ?? 0)
   const qtdVendas = Number(totaisVendas[0]?.qtdVendas ?? 0)
@@ -307,8 +313,10 @@ export default async function FinanceiroPage({ searchParams }: { searchParams: P
   // filtro, o card de despesa lê a linha dela aqui, pra card e tabela saírem da
   // mesma fonte. As vendas por loja nunca são filtradas (a query traz as seis),
   // então a proporção do rateio não se distorce com o filtro ligado.
+  const linhasDoResultado = resumoPorLoja.filter(r =>
+    !cdSemMovimento({ tipo: r.lojaTipo, qtdVendas: Number(r.qtdVendas), despesa: resumoDespesas.porLoja.get(r.lojaId) ?? 0 }))
   const resultadoLojas = calcularResultadoPorLoja(
-    resumoPorLoja.map(r => ({
+    linhasDoResultado.map(r => ({
       lojaId:         r.lojaId,
       lojaNome:       r.lojaNome,
       qtdVendas:      Number(r.qtdVendas),
@@ -387,7 +395,7 @@ export default async function FinanceiroPage({ searchParams }: { searchParams: P
 
   // Em que cada loja gasta. Ordenado pelo total: o card abre na que mais gastou,
   // que é a que alguém vai querer olhar primeiro.
-  const despesasPorLojaCategoria = lojasOpts
+  const despesasPorLojaCategoria = lojasDoGrupo
     .map(l => ({
       lojaId: l.id,
       nome: l.nome,
@@ -429,7 +437,7 @@ export default async function FinanceiroPage({ searchParams }: { searchParams: P
     <div className="space-y-6">
       <h1 className="text-2xl font-bold">Financeiro</h1>
 
-      <FinanceiroFiltros lojas={lojasOpts} de={periodo.de} ate={periodo.ate} lojaAtual={lojaParam} />
+      <FinanceiroFiltros lojas={lojasDoFiltro} de={periodo.de} ate={periodo.ate} lojaAtual={lojaParam} />
 
       {escopoGeral && (
         <p className="text-sm text-muted-foreground bg-muted border rounded-lg px-4 py-2">
@@ -577,7 +585,7 @@ export default async function FinanceiroPage({ searchParams }: { searchParams: P
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <ResumoDespesas resumo={visaoLoja ? { ...resumoDespesas, total: visaoLoja.total, porCategoria: visaoLoja.porCategoria } : resumoDespesas} />
-        {!escopoGeral && <ResumoDespesasPorLoja porLoja={resumoDespesas.porLoja} lojas={lojasOpts} />}
+        {!escopoGeral && <ResumoDespesasPorLoja porLoja={resumoDespesas.porLoja} lojas={lojasDoGrupo} />}
         <ResumoDespesasGeral porCategoriaGeral={resumoDespesas.porCategoriaGeral} />
         {!escopoGeral && <ResumoDespesasLojaCategoria lojas={despesasPorLojaCategoria} />}
         <ResumoRetiradas
