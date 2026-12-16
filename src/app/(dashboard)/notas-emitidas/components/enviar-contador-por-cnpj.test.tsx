@@ -219,6 +219,19 @@ test('sair da tela com a fila andando: o pedido em curso termina e nenhum outro 
   assert.equal(pedidos.length, 1)
 })
 
+test('linha que chega nas props durante um envio e é enviada em seguida sai com o total dela, sem erro', async () => {
+  const t = await abrir([A, B])
+  await t.apertar(t.botaoDe('Horizonte Veículos Ltda.'))
+  const serra = linha({ id: 'id-d', razao: 'Horizonte Serra Ltda.', cnpj: '33.000.167/0001-01', autorizadas: 5, canceladas: 0, emailSalvo: 'serra@escritorio.test' })
+  await t.redesenhar({ resumo: resumoDe([A, B, serra]) })
+  await t.apertar(t.botaoDe('Horizonte Serra Ltda.'))
+  await t.responder(0, 200, OK)
+  assert.deepEqual(pedidos.map(p => p.corpo.cnpjGrupoId), ['id-a', 'id-d'])
+  await t.responder(1, 200, { ok: true, modo: 'anexo', faltaram: 0 })
+  assert.equal(t.rotulo('Horizonte Serra Ltda.'), 'Enviado')
+  assert.equal(t.linhaDe('Horizonte Serra Ltda.').querySelector('[role="status"]')?.textContent, '5 notas enviadas para serra@escritorio.test.')
+})
+
 test('o aviso do envio de antes da separação por CNPJ aparece só quando a página o manda', async () => {
   const t = await abrir([A, B], { envioAntigo: '01/12/2026, para contabil@escritorio.test, 38 notas' })
   assert.match(textoDaTela(), /O último envio antes da separação por CNPJ foi do grupo inteiro: 01\/12\/2026, para contabil@escritorio\.test, 38 notas\./)

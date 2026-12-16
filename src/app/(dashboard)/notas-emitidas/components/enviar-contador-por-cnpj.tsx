@@ -81,7 +81,7 @@ function DialogoPorCnpj({ resumo }: { resumo: ResumoPorCnpj }) {
   const router = useRouter()
   const [aberto, setAberto] = useState(false)
   const [andamento, setAndamento] = useState<Record<string, Andamento>>({})
-  const fila = useRef<{ id: string; email: string }[]>([])
+  const fila = useRef<{ id: string; email: string; notas: number }[]>([])
   const rodando = useRef(false)
   // Sair da tela esvazia a fila; o pedido em curso termina e nenhum outro sai.
   useEffect(() => { const pendentes = fila.current; return () => { pendentes.length = 0 } }, [])
@@ -107,7 +107,7 @@ function DialogoPorCnpj({ resumo }: { resumo: ResumoPorCnpj }) {
     try {
       for (let vez = fila.current.shift(); vez; vez = fila.current.shift()) {
         mudar(vez.id, { estado: 'enviando' })
-        const r = await pedirEnvioAoContador({ email: vez.email, de: resumo.de, ate: resumo.ate, cnpjGrupoId: vez.id }, total(resumo.linhas.find(l => l.id === vez.id)!))
+        const r = await pedirEnvioAoContador({ email: vez.email, de: resumo.de, ate: resumo.ate, cnpjGrupoId: vez.id }, vez.notas)
         mudar(vez.id, { estado: r.ok ? 'ok' : 'erro', mensagem: r.mensagem })
         if (r.ok) router.refresh()
       }
@@ -119,7 +119,7 @@ function DialogoPorCnpj({ resumo }: { resumo: ResumoPorCnpj }) {
   // O e-mail da fila é o do campo nesta hora; a linha trava aqui e o campo não muda mais até ela sair da fila.
   function enfileirar(linhas: LinhaDoCnpj[]) {
     for (const l of linhas) {
-      fila.current.push({ id: l.id, email: emailDe(l).trim() })
+      fila.current.push({ id: l.id, email: emailDe(l).trim(), notas: total(l) })
       mudar(l.id, { estado: 'fila', email: emailDe(l), mensagem: undefined })
     }
     void rodar()
