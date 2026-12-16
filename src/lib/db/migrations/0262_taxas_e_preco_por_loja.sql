@@ -2,7 +2,8 @@
 -- v1.64.0, que faz ON CONFLICT (grupo_id) e lista os preços do grupo. Tabela nova, e não loja_id nas antigas, por esse
 -- motivo: tirar a PK por grupo quebraria o upsert da release anterior. Sem grupo_id nas novas: a linha segue a loja
 -- quando ela troca de grupo (junção, #637). O custo do PIX segue em configuracao_taxas (#634). O CD não vende: não
--- recebe linha (ADR-0030). Nenhum código lê ou grava estas tabelas ainda.
+-- recebe linha (ADR-0030). A v1.64.0 não lê nem grava estas tabelas: preço editado ou loja criada entre esta migração e o
+-- deploy não chega a elas. Conferir por loja depois do deploy, antes de criar loja.
 -- Limita a fila de consultas se uma transação aberta segurar uma dessas tabelas.
 set local lock_timeout = '5s';
 

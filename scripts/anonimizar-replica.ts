@@ -126,8 +126,8 @@ function lerMigracoes(): string {
 /**
  * Regra de coluna que a cópia ainda não tem: a tabela não existe e uma migração do repo a cria
  * (ex.: cnpjs_grupo, 0227; precificacao_loja, 0262). Vale depois da migração; até lá é pulada e listada. Coluna ausente em
- * tabela que existe, ou tabela que nenhuma migração cria, é erro. Vale também para `COLUNAS_DE_VOCABULARIO`, que a varredura
- * pula se a coluna ainda não existe (`varrerResiduos`); as outras listas de mantidos não têm essa tolerância.
+ * tabela que existe, ou tabela que nenhuma migração cria, é erro. Em `COLUNAS_DE_VOCABULARIO` a pendente é só
+ * pulada, aqui e na varredura (`varrerResiduos`), sem entrar na lista; as outras listas de mantidos não têm essa tolerância.
  */
 function validarCatalogo(meta: Map<string, Meta>): string[] {
   for (const [chave, acoes] of Object.entries(JSON_COLUNAS)) {
