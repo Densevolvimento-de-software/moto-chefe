@@ -53,6 +53,9 @@ const EMPRESA_B = '99999999-2222-4333-8444-555555555555'
 const CNPJ_NA_NG = '49366097000140'
 const adminGeral = { id: 'a', papel: 'admin_geral', lojaId: null, contaId: null }
 
+/** Só o aviso e o regime: estes testes são deles. A numeração da NF-e (#628, PR11a) tem o arquivo dela, `numeracao.db.test.ts`. */
+const avisoERegime = (r: Awaited<ReturnType<typeof mod.situacaoNaNg>>) => (r.ok ? { ok: true, aviso: r.aviso, simples: r.simples } : r)
+
 /** Credencial gravada no CNPJ, como o salvar da credencial deixa. */
 async function credencial(tx: Tx, grupoId: string, cnpjGrupoId: string, empresa = EMPRESA) {
   await tx.execute(sql`insert into notagateway_config (grupo_id, cnpj_grupo_id, empresa_id, ambiente) values (${grupoId}, ${cnpjGrupoId}, ${empresa}, 'Homologacao')`)
@@ -70,10 +73,10 @@ test('admin_geral: devolve o aviso da situação e se a NG diz que a empresa é 
   await emTransacaoDesfeita(async tx => {
     const c = await contaComEmpresa(tx, 'Le')
     const ng = ngFalsa({ [EMPRESA]: { cnpj: CNPJ_NA_NG, status: 'EmAvaliacao', optanteSimplesNacional: true } })
-    assert.deepEqual(await mod.situacaoNaNg(adminGeral, c.grupoId, c.cnpjId, ng.deps, tx), { ok: true, aviso: FRASE_EM_AVALIACAO, simples: true })
+    assert.deepEqual(avisoERegime(await mod.situacaoNaNg(adminGeral, c.grupoId, c.cnpjId, ng.deps, tx)), { ok: true, aviso: FRASE_EM_AVALIACAO, simples: true })
     assert.deepEqual(ng.chamadas, [EMPRESA])
     const habilitada = ngFalsa({ [EMPRESA]: { cnpj: CNPJ_NA_NG, optanteSimplesNacional: false } })
-    assert.deepEqual(await mod.situacaoNaNg(adminGeral, c.grupoId, c.cnpjId, habilitada.deps, tx), { ok: true, aviso: null, simples: false })
+    assert.deepEqual(avisoERegime(await mod.situacaoNaNg(adminGeral, c.grupoId, c.cnpjId, habilitada.deps, tx)), { ok: true, aviso: null, simples: false })
   })
 })
 
@@ -81,7 +84,7 @@ test('a NG que não diz o regime devolve simples nulo, e nunca "não" por falta 
   await emTransacaoDesfeita(async tx => {
     const c = await contaComEmpresa(tx, 'SemRegime')
     const ng = ngFalsa({ [EMPRESA]: CNPJ_NA_NG })
-    assert.deepEqual(await mod.situacaoNaNg(adminGeral, c.grupoId, c.cnpjId, ng.deps, tx), { ok: true, aviso: null, simples: null })
+    assert.deepEqual(avisoERegime(await mod.situacaoNaNg(adminGeral, c.grupoId, c.cnpjId, ng.deps, tx)), { ok: true, aviso: null, simples: null })
   })
 })
 
@@ -90,7 +93,7 @@ test('sócio lê a situação do CNPJ do grupo dele; o resultado não leva o id 
     const c = await contaComEmpresa(tx, 'Socio')
     const ng = ngFalsa({ [EMPRESA]: { cnpj: CNPJ_NA_NG, optanteSimplesNacional: true } })
     const r = await mod.situacaoNaNg(c.socio, c.grupoId, c.cnpjId, ng.deps, tx)
-    assert.deepEqual(r, { ok: true, aviso: null, simples: true })
+    assert.deepEqual(r, { ok: true, aviso: null, simples: true, faltaNumeracao: true, numeracao: null })
     assert.ok(!JSON.stringify(r).includes(EMPRESA) && !JSON.stringify(r).includes('token-de-teste'))
   })
 })
@@ -101,7 +104,7 @@ test('grupo de 2 CNPJs: lê a empresa do CNPJ pedido, não a do outro', async ()
     const segundo = await semearSegundoCnpj(tx, c.grupoId)
     await credencial(tx, c.grupoId, segundo, EMPRESA_B)
     const ng = ngFalsa({ [EMPRESA]: { cnpj: CNPJ_NA_NG, optanteSimplesNacional: true }, [EMPRESA_B]: { cnpj: CNPJ_NA_NG, optanteSimplesNacional: false } })
-    assert.deepEqual(await mod.situacaoNaNg(adminGeral, c.grupoId, segundo, ng.deps, tx), { ok: true, aviso: null, simples: false })
+    assert.deepEqual(avisoERegime(await mod.situacaoNaNg(adminGeral, c.grupoId, segundo, ng.deps, tx)), { ok: true, aviso: null, simples: false })
     assert.deepEqual(ng.chamadas, [EMPRESA_B])
   })
 })
@@ -111,7 +114,7 @@ test('CNPJ sem empresa na NG: nada a ler, a NG não é chamada', async () => {
     const c = await contaComEmpresa(tx, 'SemEmpresa')
     const segundo = await semearSegundoCnpj(tx, c.grupoId)
     const ng = ngFalsa({ [EMPRESA]: { cnpj: CNPJ_NA_NG, optanteSimplesNacional: true } })
-    assert.deepEqual(await mod.situacaoNaNg(adminGeral, c.grupoId, segundo, ng.deps, tx), { ok: true, aviso: null, simples: null })
+    assert.deepEqual(await mod.situacaoNaNg(adminGeral, c.grupoId, segundo, ng.deps, tx), { ok: true, aviso: null, simples: null, faltaNumeracao: false, numeracao: null })
     assert.deepEqual(ng.chamadas, [])
   })
 })
@@ -176,7 +179,7 @@ test('admin_rede na persona do grupo liberado lê a situação dele e não a de 
     const ng = ngFalsa({ [EMPRESA]: { cnpj: CNPJ_NA_NG, optanteSimplesNacional: true }, [EMPRESA_B]: { cnpj: CNPJ_NA_NG, optanteSimplesNacional: true } })
     assert.deepEqual(await mod.situacaoNaNg(persona, naoLiberado.grupoId, cnpjNaoLiberado, ng.deps, tx), { ok: false, erro: 'Grupo não encontrado' })
     assert.deepEqual(ng.chamadas, [])
-    assert.deepEqual(await mod.situacaoNaNg(persona, dona.grupoId, dona.cnpjId, ng.deps, tx), { ok: true, aviso: null, simples: true })
+    assert.deepEqual(await mod.situacaoNaNg(persona, dona.grupoId, dona.cnpjId, ng.deps, tx), { ok: true, aviso: null, simples: true, faltaNumeracao: true, numeracao: null })
     assert.deepEqual(ng.chamadas, [EMPRESA])
   })
 })

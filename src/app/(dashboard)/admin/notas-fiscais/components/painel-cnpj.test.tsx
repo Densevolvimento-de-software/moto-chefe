@@ -19,7 +19,7 @@ const regra = mock.fn(async (_d: Pedido): Promise<{ ok: true; aviso?: string } |
 const previa = mock.fn(async (_fd: FormData) => ({ ok: true as const, dataUrl: 'data:image/png;base64,AAAA', kb: 7 }))
 const envio = mock.fn(async (_fd: FormData): Promise<{ ok: true; kb: number } | { ok: false; erro: string }> => ({ ok: true, kb: 7 }))
 const certificado = mock.fn(async (_fd: FormData): Promise<{ ok: true; titular: string } | { ok: false; erro: string }> => ({ ok: true, titular: 'Empresa Nova Ltda' }))
-const SEM_NOVIDADE: SituacaoNaNg = { ok: true, aviso: null, simples: null }
+const SEM_NOVIDADE = { ok: true as const, aviso: null, simples: null, faltaNumeracao: false, numeracao: null } satisfies SituacaoNaNg
 const situacao = mock.fn(async (_grupoId: string, _cnpjGrupoId: string): Promise<SituacaoNaNg> => SEM_NOVIDADE)
 const toast = { success: mock.fn(), error: mock.fn(), warning: mock.fn() }
 const mocks = [
@@ -221,9 +221,9 @@ test('a situação lida na Nota Gateway aparece no painel: o aviso e o Simples N
     await fecharEEsperar(t)
     return tela
   }
-  const com = await abrirEVer('33.333.333/0001-33', async () => ({ ok: true, aviso: 'AVISO DA NG', simples: true }))
+  const com = await abrirEVer('33.333.333/0001-33', async () => ({ ...SEM_NOVIDADE, aviso: 'AVISO DA NG', simples: true }))
   assert.ok(com.includes('AVISO DA NG') && com.includes('Simples Nacional na NG: Sim'))
-  const nao = await abrirEVer('11.111.111/0001-11', async () => ({ ok: true, aviso: null, simples: false }))
+  const nao = await abrirEVer('11.111.111/0001-11', async () => ({ ...SEM_NOVIDADE, aviso: null, simples: false }))
   assert.ok(nao.includes('Simples Nacional na NG: Não') && !nao.includes('AVISO'))
   const nada = await abrirEVer('33.333.333/0001-33', async () => SEM_NOVIDADE)
   assert.ok(!nada.includes('Simples Nacional na NG'))
@@ -234,7 +234,7 @@ test('a situação lida na Nota Gateway aparece no painel: o aviso e o Simples N
 })
 
 test('trocar de CNPJ com o painel aberto não leva o rascunho nem a situação da Nota Gateway do anterior', async () => {
-  situacao.mock.mockImplementationOnce(async () => ({ ok: true, aviso: 'AVISO DO A', simples: true }), 0)
+  situacao.mock.mockImplementationOnce(async () => ({ ...SEM_NOVIDADE, aviso: 'AVISO DO A', simples: true }), 0)
   situacao.mock.mockImplementationOnce(() => new Promise<SituacaoNaNg>(() => {}), 1)
   const t = await montar()
   await abrir(t, '11.111.111/0001-11')
@@ -257,8 +257,8 @@ test('a resposta atrasada da Nota Gateway de um CNPJ não aparece no painel do o
   const t = await montarDialogo(PainelCnpj, { grupoId: 'g1', c: A, logoUrl: null, podeEditarCredencial: true })
   montados.push(t.desmontar)
   await t.redesenhar({ grupoId: 'g2', c: C, logoUrl: null, podeEditarCredencial: true })
-  await t.act(async () => { respostas.get('cnpj-c')!({ ok: true, aviso: 'AVISO DO C', simples: null }) })
-  await t.act(async () => { respostas.get('cnpj-a')!({ ok: true, aviso: 'AVISO DO A', simples: true }) })
+  await t.act(async () => { respostas.get('cnpj-c')!({ ...SEM_NOVIDADE, aviso: 'AVISO DO C', simples: null }) })
+  await t.act(async () => { respostas.get('cnpj-a')!({ ...SEM_NOVIDADE, aviso: 'AVISO DO A', simples: true }) })
   assert.ok(textoDaTela().includes('AVISO DO C'))
   assert.ok(!textoDaTela().includes('AVISO DO A') && !textoDaTela().includes('Simples Nacional na NG'))
 })
@@ -270,8 +270,8 @@ const escolherOpcao = (t: Tela, rotulo: string, valor: string) => t.act(async ()
 })
 
 test('trocar a empresa do CNPJ com o painel aberto lê a Nota Gateway de novo, uma vez, e mostra só a situação da empresa nova', async () => {
-  situacao.mock.mockImplementationOnce(async () => ({ ok: true, aviso: 'AVISO DA EMPRESA ANTIGA', simples: true }), 0)
-  situacao.mock.mockImplementationOnce(async () => ({ ok: true, aviso: 'AVISO DA EMPRESA NOVA', simples: false }), 1)
+  situacao.mock.mockImplementationOnce(async () => ({ ...SEM_NOVIDADE, aviso: 'AVISO DA EMPRESA ANTIGA', simples: true }), 0)
+  situacao.mock.mockImplementationOnce(async () => ({ ...SEM_NOVIDADE, aviso: 'AVISO DA EMPRESA NOVA', simples: false }), 1)
   const t = await montar()
   await abrir(t, '11.111.111/0001-11')
   assert.ok(textoDaTela().includes('AVISO DA EMPRESA ANTIGA') && textoDaTela().includes('Simples Nacional na NG: Sim'))

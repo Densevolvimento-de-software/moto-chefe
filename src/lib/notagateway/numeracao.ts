@@ -6,6 +6,21 @@ type Ambiente = ConfigNotaGateway['ambiente']
 /** Série e próximo número a sair, como a NG os guarda (Consultar Empresa: `serieNFe` e `sequencialNFe`). */
 export type Numeracao = { serie: string; proximoNumero: number }
 
+/** Última nota do acervo do Bling numa série do CNPJ, com a data dela. */
+export type UltimaDoBling = { serie: string; numero: number; data: string | null }
+
+/** O que o painel mostra da numeração de um ambiente. */
+export type NumeracaoNoPainel = {
+  /** Série e próximo número na NG; null = "não configurada". */
+  atual: Numeracao | null
+  /** Maior número usado pelo MOVA na série de `atual`; null = nenhuma nota (ou sem série). */
+  ultimaDoMova: number | null
+  /** Só em produção: as notas que o Bling emitiu antes do MOVA; vazio na homologação. */
+  ultimasDoBling: UltimaDoBling[]
+  /** Só a homologação não configurada; ver `sugestaoDaNumeracao`. */
+  sugestao: Numeracao | null
+}
+
 const CHAVE_DO_AMBIENTE = { Producao: 'ambienteProducao', Homologacao: 'ambienteHomologacao' } as const
 
 /**
