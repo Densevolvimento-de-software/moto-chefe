@@ -3,11 +3,12 @@ import { NextRequest, NextResponse } from 'next/server'
 import { clienteSupabaseAdmin } from '@/lib/supabase/admin'
 import { getUsuarioLogado } from '@/lib/auth'
 import { usuarioPodeAcessar } from '@/lib/navegacao-servidor'
-import { grupoAtivoDaRequisicao } from '@/lib/grupo'
+import { cnpjsDoGrupo, grupoAtivoDaRequisicao } from '@/lib/grupo'
+import { escolherCnpjDoGrupo, FRASE_CNPJ_NAO_ENCONTRADO, grupoTemVariosCnpjs } from '@/lib/grupo-cnpj'
 import { periodoDoMesBrt } from '@/lib/data-venda'
 import { emailValido, enviarEmail } from '@/lib/email'
 import { registrarAcaoSensivelSemFalhar } from '@/lib/log-acoes'
-import { VALIDADE_LINK_DIAS, enviarAoContador } from '@/lib/notas-contador'
+import { FRASE_ESCOLHER_CNPJ_DO_ENVIO, VALIDADE_LINK_DIAS, enviarAoContador, nomeNoEmail } from '@/lib/notas-contador'
 import { notasParaContador, salvarEmailDoContador } from '@/lib/queries/notas-contador'
 import { BUCKET_CONTADOR as BUCKET } from '@/lib/notas-contador-limpeza'
 
@@ -47,7 +48,10 @@ const ERROS = {
   email: [502, 'O e-mail não saiu. Tente de novo em alguns minutos.'],
 } as const
 
-/** "Enviar ao contador" (#402): produção, autorizadas e canceladas do período, do grupo ativo; grava o e-mail no grupo. */
+/**
+ * "Enviar ao contador" (#402): produção, autorizadas e canceladas do período, de um CNPJ do grupo ativo (#629); grava o e-mail nesse CNPJ.
+ * O corpo traz `cnpjGrupoId`; sem ele vale o único CNPJ do grupo. O id só vale se for da lista do grupo, lida com a Conta na consulta.
+ */
 export async function POST(req: NextRequest) {
   let usuario
   try {
@@ -67,12 +71,22 @@ export async function POST(req: NextRequest) {
 
   const grupo = await grupoAtivoDaRequisicao(usuario)
   const doGrupo = { grupoId: grupo.id, contaId: usuario.papel === 'admin_geral' ? null : grupo.contaId }
-  if (!(await salvarEmailDoContador({ ...doGrupo, email }))) return NextResponse.json({ error: 'Sem permissão' }, { status: 403 })
+  // O que não é texto nunca vira "sem escolha": '' não é id de nenhum CNPJ e cai na mesma recusa do inexistente.
+  const pedido = corpo.cnpjGrupoId === undefined ? undefined : typeof corpo.cnpjGrupoId === 'string' ? corpo.cnpjGrupoId : ''
+  const cnpjs = await cnpjsDoGrupo(grupo.contaId, grupo.id)
+  const escolha = escolherCnpjDoGrupo(cnpjs, pedido)
+  if (!escolha.ok) {
+    return escolha.motivo === 'varios'
+      ? NextResponse.json({ error: FRASE_ESCOLHER_CNPJ_DO_ENVIO }, { status: 400 })
+      : NextResponse.json({ error: FRASE_CNPJ_NAO_ENCONTRADO }, { status: 404 })
+  }
+  const { cnpj } = escolha
+  if (!(await salvarEmailDoContador({ ...doGrupo, cnpjGrupoId: cnpj.id, email }))) return NextResponse.json({ error: 'Sem permissão' }, { status: 403 })
 
   const inicio = Date.now()
   const r = await enviarAoContador({
-    grupo: grupo.nome, ...periodo,
-    notas: await notasParaContador({ ...doGrupo, ...periodo }),
+    grupo: nomeNoEmail(grupo.nome, cnpj, grupoTemVariosCnpjs(cnpjs)), ...periodo,
+    notas: await notasParaContador({ ...doGrupo, ...periodo, cnpjGrupoId: cnpj.id }),
     tempoEsgotado: () => Date.now() - inicio > PRAZO_DOWNLOADS_MS,
   }, {
     baixar,
@@ -86,7 +100,7 @@ export async function POST(req: NextRequest) {
 
   await registrarAcaoSensivelSemFalhar({
     tipo: 'notas_enviadas_contador', usuarioId: usuario.id, grupoId: grupo.id,
-    detalhe: { para: email, ...periodo, notas: r.notas, modo: r.modo, faltaram: r.faltaram },
+    detalhe: { para: email, cnpjGrupoId: cnpj.id, ...periodo, notas: r.notas, modo: r.modo, faltaram: r.faltaram },
   })
   return NextResponse.json(r)
 }

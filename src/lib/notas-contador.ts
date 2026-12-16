@@ -9,6 +9,8 @@ export const LIMITE_ANEXO_BYTES = 28 * 1024 * 1024
 
 export const VALIDADE_LINK_DIAS = 7
 
+export const FRASE_ESCOLHER_CNPJ_DO_ENVIO = 'Este grupo tem mais de um CNPJ. Escolha o CNPJ do envio.'
+
 // Média do staging (#402, 26/10): DANFE ~23 KB e XML ~8 KB por nota. Só para o resumo do diálogo.
 const BYTES_POR_NOTA = 31 * 1024
 
