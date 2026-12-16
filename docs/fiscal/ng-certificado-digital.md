@@ -25,7 +25,7 @@ Resumo das fontes oficiais para regras de certificado matriz/filial. Para decis�
 
 ## Onde vive no MOVA
 
-- `src/lib/sefaz/certificado.ts`: lê titular/CNPJ do A1 e salva uma cópia cifrada na linha do CNPJ para o qual o A1 serve (o grupo guarda um A1 só, até o PR18 do #628).
+- `src/lib/sefaz/certificado.ts`: lê titular/CNPJ do A1 e salva uma cópia cifrada na linha do CNPJ para o qual o A1 serve (um A1 por CNPJ do grupo: unique em `cnpj_grupo_id` desde a 0239, e gravar o de um CNPJ não toca o do outro).
 - `src/lib/certificado-envio.ts`: o envio do A1 pelo painel do CNPJ, em Notas Fiscais (`enviarA1`): papel (só o admin_geral), grupo e CNPJ do pedido (nunca o cookie do grupo ativo), titular, e recusa do A1 vencido. Só guarda no MOVA: a Nota Gateway não recebe o certificado.
 - `src/lib/certificado-grupo.ts`: regra pura de raiz igual à do CNPJ alvo + titular entre os CNPJs da mesma Conta.
 - `src/lib/certificado-conta.ts`: lista os CNPJs da Conta; o titular vale para o CNPJ alvo só se for CNPJ da Conta com a mesma raiz.

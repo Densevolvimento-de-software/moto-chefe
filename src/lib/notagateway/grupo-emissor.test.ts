@@ -1,7 +1,6 @@
 // Teste de unidade do lote de estados de prontidão (#628, PR20). O banco só entra pela fronteira (`execute` devolve as
-// linhas): a consulta SQL não roda aqui, quem a roda é o `grupo-emissor.db.test.ts`. Hoje `certificados_digitais.grupo_id`
-// é único e o banco real devolve uma linha por CNPJ; a linha a mais é o que a etapa B do #628 (chave do A1) pode causar, e
-// no banco de teste só o banco falso a produz.
+// linhas): a consulta SQL não roda aqui, quem a roda é o `grupo-emissor.db.test.ts`. O A1 é único por `cnpj_grupo_id`
+// (0239), então o banco real devolve uma linha por CNPJ; a linha a mais é o que só o banco falso produz.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { estadoDoCnpjParaEmitir, estadosDosCnpjsParaEmitir, type ParDoCnpj } from './grupo-emissor'
