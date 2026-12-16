@@ -14,6 +14,7 @@ import { camposFaltando, type DadosRenave, type OrigemRenave } from '@/lib/notag
 import type { CorrecaoNf } from '@/lib/notagateway/correcao'
 import type { NotaResumo, PreviaNfe } from '../../vendas/nfe-propria-actions'
 import { compradorParaDifal, vendaExigeDifal, type EntradaDifal } from '@/lib/notagateway/difal'
+import { NOME_DO_AMBIENTE } from '../../admin/notas-fiscais/components/resumo-cnpj'
 import { DifalForm } from './difal-form'
 import { RenaveForm } from './renave-form'
 import { AnoDaMotoForm, type AnoDaNota } from './ano-da-moto-form'
@@ -121,7 +122,7 @@ export function NfeRecusa({ nota, previa, pending, podeAdministrar, erro, renave
             {bloqueada
               ? 'Fica bloqueado e não volta. A nova nota sai com outro número. Isso é normal.'
               : tela.tipo === 'duplicidade'
-                ? 'A numeração precisa ser acertada na Nota Gateway. Enquanto isso não acontece, reenviar volta com esta mesma recusa.'
+                ? `Já é de outra nota. Acertar a numeração vale para as próximas; no reenvio, esta pode continuar com o nº ${n}.`
               : tela.tipo === 'corrigir'
                 ? `Continua o mesmo. Corrija abaixo e reenvie: a nota sai de novo com o nº ${n}.`
                 : `Continua o mesmo. Depois da correção, a nota sai de novo com o nº ${n}.`}
@@ -189,20 +190,26 @@ export function NfeRecusa({ nota, previa, pending, podeAdministrar, erro, renave
       {tela.tipo === 'empresa' && <OQueFazerEmpresa podeConfigurar={previa.podeConfigurarFiscal} />}
 
       {tela.tipo === 'duplicidade' && (
-        // Sem número sugerido: o MOVA não vê as notas emitidas fora dele (Bling), e
-        // "maior número nosso + 1" poderia repetir a recusa.
+        // Sem número sugerido: o MOVA não vê as notas emitidas fora dele (Bling), e "maior número nosso + 1" poderia repetir a recusa.
+        // Nenhum passo promete que gravar resolve esta nota: o reenvio mantém o número dela (a numeração nova vale para as próximas).
         <div className="space-y-2">
           <p className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">O que fazer</p>
+          {previa.podeGravarNumeracao && previa.avisoEmissor && <p className="text-sm">{previa.avisoEmissor}, que comprou a moto.</p>}
           <ol className="list-decimal space-y-1 pl-5 text-sm">
-            {previa.podeConfigurarFiscal ? (
+            {previa.podeGravarNumeracao ? (
               <>
-                <li>Peça à Nota Gateway para limpar a numeração, informando o próximo número correto: o seguinte ao da última nota emitida pela empresa, somando as do MOVA e as do Bling.</li>
-                <li>Confira o próximo número no cadastro da empresa, no painel da Nota Gateway.</li>
+                <li>Em <Link href="/admin/notas-fiscais" className="text-primary-text underline">Admin › Notas fiscais</Link>, abra o CNPJ que emite esta nota e vá até Numeração da NF-e, em {NOME_DO_AMBIENTE[nota.ambiente as keyof typeof NOME_DO_AMBIENTE] ?? nota.ambiente}.</li>
+                <li>Grave o número seguinte ao da última nota emitida pela empresa nesta série, somando as do MOVA e as de outro sistema, como o Bling.</li>
+                <li>Depois, volte aqui e reenvie.</li>
+                <li>Se voltar a mesma recusa, peça à Nota Gateway para acertar o número desta nota.</li>
               </>
             ) : (
-              <li>Peça a um Admin Geral ou Sócio para acertar a numeração com a Nota Gateway.</li>
+              <>
+                <li>Peça a um Admin Geral para acertar a numeração da NF-e em Admin › Notas fiscais.</li>
+                <li>Depois, volte aqui e reenvie.</li>
+                <li>Se voltar a mesma recusa, avise o Admin Geral: ele precisa pedir à Nota Gateway para acertar o número desta nota.</li>
+              </>
             )}
-            <li>Depois, volte aqui e reenvie.</li>
           </ol>
         </div>
       )}
