@@ -1,5 +1,7 @@
 // Numeração da NF-e na Nota Gateway (#628, PR11): o que a empresa tem configurado e o que o painel do CNPJ mostra dela.
+import { semZerosAEsquerda } from '@/lib/texto'
 import type { ConfigNotaGateway } from './client'
+import { NUMERO_MAXIMO, ufPermiteInutilizacao } from './inutilizacao'
 
 type Ambiente = ConfigNotaGateway['ambiente']
 
@@ -82,4 +84,54 @@ export function emissaoParaGravar(
   const atual = numeracaoDaEmpresa(empresa)[ambiente]
   if (atual === null && ehObjeto(doAmbiente) && !(emBranco(doAmbiente.serieNFe) && emBranco(doAmbiente.sequencialNFe))) return null
   return { bloco, atual, temProducao: !ausente(bloco[CHAVE_DO_AMBIENTE.Producao]) }
+}
+
+/** Série de emitente CNPJ com aplicativo próprio: 0 a 889 no MOC 7.0 (Visão Geral, tabela 2-4); o MOVA aceita de 1 a 889. */
+const SERIE_MAXIMA = 889
+export const FRASE_SERIE = `A série vai de 1 a ${SERIE_MAXIMA}.`
+export const FRASE_NUMERO = `O número vai de 1 a ${NUMERO_MAXIMO.toLocaleString('pt-BR')}.`
+
+/** Antes da NG: a série sai sem zeros à esquerda ("001" e "1" são a mesma para a SEFAZ) e o número é inteiro dentro do limite de 9 dígitos. */
+export function validarNumeracaoPedida(serie: unknown, proximoNumero: unknown): { ok: true; numeracao: Numeracao } | { ok: false; erro: string } {
+  const texto = typeof serie === 'string' ? serie.trim() : ''
+  if (!/^\d{1,3}$/.test(texto) || Number(texto) < 1 || Number(texto) > SERIE_MAXIMA) return { ok: false, erro: FRASE_SERIE }
+  if (typeof proximoNumero !== 'number' || !Number.isInteger(proximoNumero) || proximoNumero < 1 || proximoNumero > NUMERO_MAXIMO) return { ok: false, erro: FRASE_NUMERO }
+  return { ok: true, numeracao: { serie: String(Number(texto)), proximoNumero } }
+}
+
+export const FRASE_PRIMEIRA_VEZ = 'Se este CNPJ já emitiu NF-e por outro sistema nesta série, use o número seguinte ao da última nota de lá, ou uma série que ele não usa.'
+
+/** Números sem nota do MOVA entre o maior usado e o pedido; a lei dá até o dia 10 do mês seguinte para inutilizá-los (Ajuste SINIEF 07/05, cláusula 14ª). */
+export type Pulo = { de: number; ate: number }
+
+function frasePulo({ de, ate }: Pulo, uf: string | null): string {
+  const um = de === ate
+  const quais = um ? `O número ${de} não tem nota do MOVA.` : `Os números ${de} a ${ate} não têm nota do MOVA.`
+  // AC, BA e SP não têm inutilização desde 01/11/2026 (Ajuste SINIEF 40/26, § 6º novo): mandar inutilizar ali seria mandar o que a regra dispensa.
+  if (uf !== null && !ufPermiteInutilizacao(uf)) return `${quais} Neste estado não é preciso inutilizar.`
+  return `${quais} ${um ? 'Se não foi usado por outro sistema, precisa ser inutilizado' : 'Se não foram usados por outro sistema, precisam ser inutilizados'} até o dia 10 do mês seguinte.`
+}
+
+/**
+ * N2: a regra da numeração de produção, pura. `maior` é o maior número que o MOVA usou na série (null = nenhuma nota) e `atual` é o que a NG
+ * tem agora. Número menor ou igual ao maior é recusado sem opção de confirmar; o resto devolve as frases que a tela confirma (vazias quando
+ * não há o que confirmar). Nenhuma frase chama o número do Bling de último usado: o acervo só tem NF-e de saída, até a data da carga.
+ * Na homologação não há trava (N04): quem chama nem chega aqui.
+ */
+export function conferirNumeracaoDeProducao(
+  e: { numero: number; serie: string; maior: number | null; atual: Numeracao | null; uf: string | null },
+): { erro: string } | { confirmar: string[]; pulo: Pulo | null } {
+  if (e.maior !== null && e.numero <= e.maior) return { erro: `O número precisa ser maior que ${e.maior}, o último usado pelo MOVA nesta série.` }
+  const confirmar: string[] = []
+  let pulo: Pulo | null = null
+  if (e.maior === null) confirmar.push(FRASE_PRIMEIRA_VEZ)
+  else if (e.numero > e.maior + 1) {
+    pulo = { de: e.maior + 1, ate: e.numero - 1 }
+    confirmar.push(frasePulo(pulo, e.uf))
+  }
+  // Voltar para antes do que a NG tem, mas depois do último do MOVA: pode haver nota de outro sistema nesse trecho (Dúvida 3 do PR11).
+  if (e.atual && semZerosAEsquerda(e.atual.serie) === semZerosAEsquerda(e.serie) && e.numero < e.atual.proximoNumero) {
+    confirmar.push(`A Nota Gateway está no número ${e.atual.proximoNumero}. Voltar para ${e.numero} pode repetir um número já usado por outro sistema. Confira antes de gravar.`)
+  }
+  return { confirmar, pulo }
 }

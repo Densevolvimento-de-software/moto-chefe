@@ -33,7 +33,8 @@ export function validarJustificativa(bruta: string): ValidacaoJustificativa {
 /** Quantas faixas o histórico da tela lista; ao chegar nele, a tela avisa que há mais antigas. */
 export const FAIXAS_NO_HISTORICO = 20
 export const MAX_NUMEROS_POR_INUTILIZACAO = 10_000 // MOC NF-e, regra I04
-const NUMERO_MAXIMO = 999_999_999
+/** 9 dígitos: MOC 7.0, Anexo I, campo B08. */
+export const NUMERO_MAXIMO = 999_999_999
 
 export type FaixaInutilizacao = { serie: string; numeroInicial: number; numeroFinal: number; justificativa: string }
 export type ValidacaoFaixa = { ok: true; faixa: FaixaInutilizacao } | { ok: false; erro: string }
