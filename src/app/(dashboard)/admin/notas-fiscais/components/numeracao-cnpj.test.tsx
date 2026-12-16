@@ -4,15 +4,18 @@ import test, { after, afterEach, mock } from 'node:test'
 import assert from 'node:assert/strict'
 import { montarDom } from '@/test/montar-dom'
 import { botao, clicar, esperar, montarDialogo, textoDaTela } from '@/test/dialogo-em-tela'
+import { digitar } from '@/test/eventos-dom'
 import type { GrupoDaTela, LinhaCnpj } from '@/lib/notagateway/notas-fiscais-tela'
 import type { SituacaoNaNg } from '@/lib/notagateway/situacao-na-ng'
-import type { NumeracaoNoPainel } from '@/lib/notagateway/numeracao'
+import type { PedidoDeGravacao, ResultadoNumeracao } from '@/lib/notagateway/gravar-numeracao'
+import { FRASE_NAO_CONFIRMOU, FRASE_NUMERO, FRASE_SERIE, type NumeracaoNoPainel } from '@/lib/notagateway/numeracao'
 
 const { desmontar: desmontarDom } = montarDom()
 after(desmontarDom)
 
 type Ambiente = 'Producao' | 'Homologacao'
 const situacao = mock.fn(async (_grupoId: string, _cnpjGrupoId: string): Promise<SituacaoNaNg> => lida())
+const gravar = mock.fn(async (_p: PedidoDeGravacao): Promise<ResultadoNumeracao> => ({ ok: true, numeracao: { serie: '2', proximoNumero: 20 } }))
 const toast = { success: mock.fn(), error: mock.fn(), warning: mock.fn() }
 const mocks = [
   mock.module('../actions', {
@@ -20,7 +23,7 @@ const mocks = [
       situacaoNaNgAction: (g: string, c: string) => situacao(g, c),
       salvarCredencialAction: async () => ({ ok: true }), salvarRegraAction: async () => ({ ok: true }),
       previaLogoDanfeAction: async () => ({ ok: false, erro: '' }), enviarLogoDanfeAction: async () => ({ ok: false, erro: '' }), enviarA1Action: async () => ({ ok: false, erro: '' }),
-      gravarNumeracaoAction: async () => ({ ok: false, erro: '' }),
+      gravarNumeracaoAction: (p: PedidoDeGravacao) => gravar(p),
     },
   }),
   mock.module('sonner', { namedExports: { toast } }),
@@ -29,7 +32,7 @@ after(() => { for (const m of mocks) m.restore() })
 
 const montados: (() => Promise<void>)[] = []
 afterEach(async () => {
-  for (const m of [situacao, ...Object.values(toast)]) { m.mock.resetCalls(); m.mock.restore() }
+  for (const m of [situacao, gravar, ...Object.values(toast)]) { m.mock.resetCalls(); m.mock.restore() }
   for (const d of montados.splice(0)) await d()
 })
 
@@ -148,4 +151,97 @@ test('T4: sem empresa, lendo, leitura que falhou e numeração nula: cada um diz
     assert.equal(camposNoPainel(), 0)
     await outro.desmontar()
   }
+})
+
+type Tela = Awaited<ReturnType<typeof abrir>>
+const preencher = (nome: 'Produção' | 'Homologação', rotulo: 'Série' | 'Próximo número', valor: string) => digitar(campoDo(cartao(nome), rotulo), valor)
+const pedidos = () => gravar.mock.calls.map(c => c.arguments[0])
+/** `assert.equal` entre nós do JSDOM imprimiria a árvore inteira ao falhar, o que leva minutos. */
+const ehOMesmo = (a: unknown, b: unknown) => a === b
+const todosTravados = (c: HTMLElement) => [...c.querySelectorAll('input, button')].every(e => (e as HTMLInputElement | HTMLButtonElement).disabled)
+
+test('T5: gravar a homologação manda ao servidor o grupo, o CNPJ, o ambiente, a série e o número digitados e o que o cartão mostrava como esperado, sem confirmação', async () => {
+  const t = await abrir()
+  await preencher('Homologação', 'Próximo número', '20')
+  await t.clique('Salvar numeração de homologação')
+  assert.deepEqual(pedidos(), [{ grupoId: 'g1', cnpjGrupoId: 'cnpj-a', ambiente: 'Homologacao', serie: '2', proximoNumero: 20, esperado: { serie: '2', proximoNumero: 15 } }])
+})
+
+test('T5: ambiente não configurado manda esperado nulo', async () => {
+  situacao.mock.mockImplementation(async () => lida(painelDe({ Producao: { atual: null, ultimaDoMova: null } })))
+  const t = await abrir()
+  await preencher('Produção', 'Série', '001')
+  await preencher('Produção', 'Próximo número', '7')
+  await t.clique('Salvar numeração de produção')
+  assert.deepEqual(pedidos(), [{ grupoId: 'g1', cnpjGrupoId: 'cnpj-a', ambiente: 'Producao', serie: '1', proximoNumero: 7, esperado: null }])
+})
+
+test('T6: próximo número vazio, com ponto ou em notação científica, e série 0 ou 890, mostram a frase do limite no cartão, põem o foco no campo e não chamam o servidor', async () => {
+  const t = await abrir()
+  const casos: [string, string, string][] = [['2', '', FRASE_NUMERO], ['2', '1.300', FRASE_NUMERO], ['2', '1e3', FRASE_NUMERO], ['0', '5', FRASE_SERIE], ['890', '5', FRASE_SERIE]]
+  for (const [serie, proximo, frase] of casos) {
+    await preencher('Homologação', 'Série', serie)
+    await preencher('Homologação', 'Próximo número', proximo)
+    await t.clique('Salvar numeração de homologação')
+    const cartaoDele = cartao('Homologação')
+    assert.ok(textoDo(cartaoDele).includes(frase), `${serie}/${proximo}`)
+    const campo = campoDo(cartaoDele, frase === FRASE_SERIE ? 'Série' : 'Próximo número')
+    assert.ok(ehOMesmo(document.activeElement, campo), `foco no campo de ${serie}/${proximo}`)
+    assert.equal(campo.getAttribute('aria-invalid'), 'true')
+  }
+  assert.equal(gravar.mock.callCount(), 0)
+})
+
+test('T9: a recusa do servidor aparece no cartão com a frase dele, o digitado fica, o botão volta e o foco vai a ele; o painel aberto não usa o aviso do canto', async () => {
+  gravar.mock.mockImplementationOnce(async () => ({ ok: false, erro: 'Frase do servidor' }))
+  const t = await abrir()
+  await preencher('Homologação', 'Série', '3')
+  await preencher('Homologação', 'Próximo número', '20')
+  await t.clique('Salvar numeração de homologação')
+  const homologacao = cartao('Homologação')
+  assert.equal(homologacao.querySelector('[role="alert"]')?.textContent, 'Frase do servidor')
+  assert.deepEqual([campoDo(homologacao, 'Série').value, campoDo(homologacao, 'Próximo número').value], ['3', '20'])
+  assert.equal(botao('Salvar numeração de homologação')?.disabled, false)
+  assert.ok(ehOMesmo(document.activeElement, botao('Salvar numeração de homologação')))
+  assert.equal(toast.error.mock.callCount() + toast.success.mock.callCount(), 0)
+})
+
+test('T9: recusa que traz a numeração nova da NG faz o cartão mostrá-la, e o próximo envio já a leva como esperado; com a numeração nula, o cartão volta a "não configurada" e leva esperado nulo', async () => {
+  gravar.mock.mockImplementationOnce(async () => ({ ok: false, erro: 'A numeração mudou', atual: { serie: '2', proximoNumero: 30 } }), 0)
+  gravar.mock.mockImplementationOnce(async () => ({ ok: false, erro: 'A numeração mudou', atual: null }), 1)
+  const t = await abrir()
+  await preencher('Homologação', 'Próximo número', '20')
+  await t.clique('Salvar numeração de homologação')
+  assert.ok(textoDo(cartao('Homologação')).includes('Na Nota Gateway: série 2, próximo número 30'))
+  assert.equal(campoDo(cartao('Homologação'), 'Próximo número').value, '20')
+  await t.clique('Salvar numeração de homologação')
+  assert.ok(textoDo(cartao('Homologação')).includes('Na Nota Gateway: não configurada'))
+  await t.clique('Salvar numeração de homologação')
+  assert.deepEqual(pedidos().map(p => p.esperado), [{ serie: '2', proximoNumero: 15 }, { serie: '2', proximoNumero: 30 }, null])
+})
+
+test('T10: a action que lança mostra a frase de "não deu para confirmar", nunca a mensagem do erro, e solta o botão', async () => {
+  gravar.mock.mockImplementationOnce(async () => { throw new Error('ERRO-BRUTO-DA-ACTION') })
+  const t = await abrir()
+  await preencher('Homologação', 'Próximo número', '20')
+  await t.clique('Salvar numeração de homologação')
+  assert.equal(cartao('Homologação').querySelector('[role="alert"]')?.textContent, FRASE_NAO_CONFIRMOU)
+  assert.ok(!textoDaTela().includes('ERRO-BRUTO-DA-ACTION'))
+  assert.equal(botao('Salvar numeração de homologação')?.disabled, false)
+})
+
+test('T11: dois cliques seguidos mandam um pedido só; enquanto envia, o cartão diz "Gravando..." e campos e botões ficam travados', async () => {
+  let responder!: (r: ResultadoNumeracao) => void
+  gravar.mock.mockImplementationOnce(() => new Promise<ResultadoNumeracao>(resolver => { responder = resolver }))
+  const t: Tela = await abrir()
+  await preencher('Homologação', 'Próximo número', '20')
+  await t.act(async () => { clicar(botao('Salvar numeração de homologação')); clicar(botao('Salvar numeração de homologação')); await esperar(50) })
+  assert.equal(gravar.mock.callCount(), 1)
+  assert.ok(textoDo(cartao('Homologação')).includes('Gravando...'))
+  assert.ok(todosTravados(cartao('Homologação')))
+  await t.act(async () => { responder({ ok: true, numeracao: { serie: '2', proximoNumero: 20 } }); await esperar(50) })
+  assert.ok(![...cartao('Homologação').querySelectorAll('input, button')].some(e => (e as HTMLInputElement).disabled) && !textoDaTela().includes('Gravando...'))
+  assert.ok(textoDo(cartao('Homologação')).includes('Gravada na Nota Gateway: série 2, próximo número 20.'))
+  assert.ok(textoDo(cartao('Homologação')).includes('Na Nota Gateway: série 2, próximo número 20'))
+  assert.equal(campoDo(cartao('Homologação'), 'Próximo número').value, '')
 })

@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState, useTransition } from 'react'
+import { useCallback, useEffect, useState, useTransition } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -14,6 +14,8 @@ import { formatarCpfCnpj } from '@/lib/documento'
 import { salvarCredencialAction, salvarRegraAction, situacaoNaNgAction } from '../actions'
 import type { LinhaCnpj, RegraDoCnpj } from '@/lib/notagateway/notas-fiscais-tela'
 import type { SituacaoNaNg } from '@/lib/notagateway/situacao-na-ng'
+import type { ConfigNotaGateway } from '@/lib/notagateway/client'
+import type { Numeracao } from '@/lib/notagateway/numeracao'
 import { FRASE_CADASTRO_NAO_LIDO } from '@/lib/notagateway/avisos-cadastro'
 import { FileCheck2, AlertTriangle } from 'lucide-react'
 
@@ -47,7 +49,7 @@ export function PainelCnpj({ grupoId, c, logoUrl, podeEditarCredencial }: { grup
   const [regra, setRegra] = useState<Regra>(c.valoresDaRegra ?? REGRA_VAZIA)
   const [pendCred, startCred] = useTransition()
   const [pendRegra, startRegra] = useTransition()
-  const situacao = useSituacaoNaNg(grupoId, c.cnpjGrupoId, leitura, !!c.ng)
+  const { situacao, corrigirAtual } = useSituacaoNaNg(grupoId, c.cnpjGrupoId, leitura, !!c.ng)
 
   const setR = (campo: keyof Regra) => (v: string) => setRegra(r => ({ ...r, [campo]: v }))
 
@@ -157,7 +159,7 @@ export function PainelCnpj({ grupoId, c, logoUrl, podeEditarCredencial }: { grup
             <Button onClick={salvarCredencial} disabled={pendCred} size="sm">
               {pendCred ? 'Salvando...' : 'Salvar credencial'}
             </Button>
-            <NumeracaoCnpj key={leitura} grupoId={grupoId} c={c} situacao={situacao} />
+            <NumeracaoCnpj key={leitura} grupoId={grupoId} c={c} situacao={situacao} aoMudarAtual={corrigirAtual} />
             </>)}
           </div>
 
@@ -258,7 +260,7 @@ export function PainelCnpj({ grupoId, c, logoUrl, podeEditarCredencial }: { grup
  * O que a Nota Gateway diz da empresa do CNPJ, lido quando o painel abre e de novo quando a empresa é cadastrada ou trocada com ele aberto (N13): a lista nunca chama a NG,
  * e o resto do painel aparece sem esperar por ela. `lerAgora` é falso enquanto o CNPJ não tem empresa. Devolve nulo enquanto lê.
  */
-function useSituacaoNaNg(grupoId: string, cnpjGrupoId: string, leitura: number, lerAgora: boolean): SituacaoNaNg | null {
+function useSituacaoNaNg(grupoId: string, cnpjGrupoId: string, leitura: number, lerAgora: boolean) {
   const chave = `${grupoId}/${cnpjGrupoId}/${leitura}`
   const [guardada, setGuardada] = useState<{ chave: string; situacao: SituacaoNaNg } | null>(null)
   useEffect(() => {
@@ -270,7 +272,19 @@ function useSituacaoNaNg(grupoId: string, cnpjGrupoId: string, leitura: number, 
       .then(r => { if (vale) setGuardada({ chave, situacao: r }) })
     return () => { vale = false }
   }, [grupoId, cnpjGrupoId, leitura, lerAgora, chave])
-  return guardada?.chave === chave ? guardada.situacao : null
+
+  /** O que a NG tem agora num ambiente, vindo da resposta de uma gravação: o cartão passa a mostrar isso sem esperar outra leitura. */
+  const corrigirAtual = useCallback((ambiente: ConfigNotaGateway['ambiente'], atual: Numeracao | null) => {
+    setGuardada(g => {
+      if (g?.chave !== chave || !g.situacao.ok || !g.situacao.numeracao) return g
+      const antes = g.situacao.numeracao[ambiente]
+      // A última do MOVA lida é da série que a NG tinha; em outra série ela não vale até uma nova leitura.
+      const ultimaDoMova = atual && antes.atual?.serie === atual.serie ? antes.ultimaDoMova : null
+      return { chave, situacao: { ...g.situacao, numeracao: { ...g.situacao.numeracao, [ambiente]: { ...antes, atual, ultimaDoMova } } } }
+    })
+  }, [chave])
+
+  return { situacao: guardada?.chave === chave ? guardada.situacao : null, corrigirAtual }
 }
 
 function SituacaoDaEmpresa({ situacao }: { situacao: SituacaoNaNg | null }) {
