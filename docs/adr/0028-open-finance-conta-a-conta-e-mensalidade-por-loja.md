@@ -152,9 +152,11 @@ mensalidade é uma cobrança por grupo e competência (`src/lib/mensalidade/gera
   tela é uma função só (`deveCairNaTela`, `src/lib/mensalidade/regras.ts`), usada pelo layout, pela
   `/mensalidade` e pelo acesso liberado do `admin_rede`; a faixa do topo mostra uma linha por loja
   com cobrança em aberto (também a que ainda vai vencer), cada uma com o link para pagar.
-- Por fazer no #704: Admin > Mensalidades e Admin > Adesões por loja (inclusive ligar a ficha à
-  loja, que grava `loja_ligada_em`) e a migração 0257, que tira as uniques por grupo. Até ela, o
-  grupo tem uma ficha só, ou seja, uma loja que paga.
+- Admin > Mensalidades e Admin > Adesões por loja (#704), no código: a lista mostra as lojas de
+  cada grupo, com o valor da ficha ligada a cada uma, e o `admin_geral` liga a ficha à loja
+  (grava `loja_ligada_em`; ficha ligada não troca de loja).
+- Por fazer no #704: a migração 0257, que tira as uniques por grupo. Até ela, o grupo tem uma
+  ficha só, ou seja, uma loja que paga.
 - Venda, OS e caixa não recusam a loja bloqueada: a decisão do #704 é só a tela.
 
 ## Adendo de 2026-12-14: quando o sócio cai, a faixa e o acesso liberado (#704)

@@ -5,12 +5,17 @@
 // Isenção da taxa na ficha (#672), pela action: com a flag, grava taxa zero; o contrato sai sem taxa, o 1º
 // acesso não cria adesão nem bloqueia; a isenção de uma Conta não muda a taxa da outra.
 // Ligar, trocar e desligar o grupo da ficha (#704): a ficha que a 0256 ligou à loja do grupo acompanha o grupo.
-// Fronteira mockada: sessão, e-mail e next/cache.
+// Ligar a ficha à loja que ela cobra (#704, PR4): só o admin_geral; a loja tem de ser do grupo da ficha, loja e ativa; a ligação
+// grava a loja, a data e o autor e, se o grupo já teve o 1º acesso, cria a adesão da loja, sem pedir link nem mandar e-mail; ficha
+// recusada e grupo que já cobrou de uma loja que ficou sem ficha não ligam; a lista de fichas traz a loja ligada, se o grupo é isento e
+// as lojas do grupo de cada ficha.
+// Fronteira mockada: sessão, e-mail, Mercado Pago e next/cache.
 import { after, before, beforeEach, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { cnpjDeTeste, nomeDeTeste, semearAdesao, semearContaBase, semearLoja, semearUsuario, type Base } from '@/test/semear-conta'
+import { cnpjDeTeste, nomeDeTeste, semearAdesao, semearCd, semearContaBase, semearLoja, semearUsuario, type Base } from '@/test/semear-conta'
+import { novoEsperando, sessaoQueSegura } from '@/test/corrida'
 import { emailValido } from '@/lib/email-valido'
 import type { EntradaContrato } from '@/lib/adesao-contrato'
 
@@ -23,11 +28,17 @@ process.env.DATABASE_URL = url
 
 const P = 'ENV806'
 let usuarioDaSessao: Record<string, unknown> = {}
+let emailsEnviados = 0
+let linksPedidos = 0
+const revalidadas: string[] = []
 const mocks = [
   mock.module('@/lib/auth', { namedExports: { getUsuarioLogado: async () => usuarioDaSessao } }),
-  mock.module('next/cache', { namedExports: { revalidatePath: () => {} } }),
+  mock.module('next/cache', { namedExports: { revalidatePath: (caminho: string) => { revalidadas.push(caminho) } } }),
   // emailValido vai junto: lerDadosContrato o usa, e a checagem é pura (só o envio é fronteira).
-  mock.module('@/lib/email', { namedExports: { enviarEmail: async () => ({ status: 'enviado', id: 'x' }), emailValido } }),
+  mock.module('@/lib/email', { namedExports: { enviarEmail: async () => { emailsEnviados++; return { status: 'enviado', id: 'x' } }, emailValido } }),
+  mock.module('@/lib/mercadopago/cliente', {
+    namedExports: { criarPreferencia: async (p: { mensalidadeId: string }) => { linksPedidos++; return { id: 'pref', init_point: `https://mp.teste/${p.mensalidadeId}` } }, expirarPreferencia: async () => {} },
+  }),
 ]
 
 type Db = typeof import('@/lib/db')
@@ -35,6 +46,9 @@ let db: Db['db']
 let enviarContratoAction: typeof import('./actions')['enviarContratoAction']
 let salvarDadosContratoAction: typeof import('./actions')['salvarDadosContratoAction']
 let vincularGrupoAction: typeof import('./actions')['vincularGrupoAction']
+let recusarAdesaoAction: typeof import('./actions')['recusarAdesaoAction']
+let ligarFichaALojaAction: typeof import('./actions')['ligarFichaALojaAction']
+let listarAdesoesAction: typeof import('./actions')['listarAdesoesAction']
 let registrarPrimeiroAcesso: typeof import('@/lib/primeiro-acesso')['registrarPrimeiroAcesso']
 let situacaoMensalidade: typeof import('@/lib/mensalidade/bloqueio')['situacaoMensalidade']
 let geral: Record<string, unknown> = {}
@@ -83,14 +97,14 @@ async function adesaoPendente(nome: string, taxa = '399.00', o: Parameters<typeo
 
 before(async () => {
   ;({ db } = await import('@/lib/db'))
-  ;({ enviarContratoAction, salvarDadosContratoAction, vincularGrupoAction } = await import('./actions'))
+  ;({ enviarContratoAction, salvarDadosContratoAction, vincularGrupoAction, recusarAdesaoAction, ligarFichaALojaAction, listarAdesoesAction } = await import('./actions'))
   ;({ registrarPrimeiroAcesso } = await import('@/lib/primeiro-acesso'))
   ;({ situacaoMensalidade } = await import('@/lib/mensalidade/bloqueio'))
   const base = await semearContaBase(db, { prefixo: P, nome: 'Admin', cnpj: '00000000869999' })
   geral = { id: await semearUsuario(db, base, { papel: 'admin_geral', rotulo: 'geral', semLoja: true }), papel: 'admin_geral' }
 })
 
-beforeEach(() => { usuarioDaSessao = geral })
+beforeEach(() => { usuarioDaSessao = geral; revalidadas.length = 0 })
 
 after(async () => {
   for (const m of mocks) m.restore()
@@ -251,4 +265,250 @@ test('a recusa da 2ª ficha no grupo continua: o grupo já ligado a outra adesã
   const outra = await semearAdesao(db, await semearContaBase(db, { prefixo: P, nome: 'Outra', cnpj: cnpjDeTeste() }), { versao: 1 })
   assert.deepEqual(await vincularGrupoAction(outra, dona.grupoId), { ok: false, erro: `Este grupo já está ligado à adesão de ${dona.nome}` })
   assert.deepEqual((await grupoELojaDa(outra))[0].loja_id, null)
+})
+
+// ─── Ligar a ficha à loja ────────────────────────────────────────────────────
+/** Ficha de um grupo com duas lojas pagantes: a 0256 a deixa sem loja, e é o admin_geral quem a liga. */
+async function fichaDoGrupoDeDuasLojas(nome: string, { primeiroAcesso, ...ficha }: Parameters<typeof semearAdesao>[2] & { primeiroAcesso?: boolean } = {}):
+  Promise<Base & { adesaoId: string; segunda: string }> {
+  const g = await semearContaBase(db, { prefixo: P, nome, cnpj: cnpjDeTeste() })
+  const segunda = await semearLoja(db, g.grupoId, nomeDeTeste(P, nome, 'Segunda'))
+  const adesaoId = await semearAdesao(db, g, { versao: 2, ...ficha })
+  if (primeiroAcesso) await db.execute(sql`update grupos set primeiro_acesso_em = '2026-11-09T15:00:00Z' where id = ${g.grupoId}`)
+  return { ...g, adesaoId, segunda }
+}
+const fichaDa = async (id: string) => (await linhas(sql`
+  select grupo_id, loja_id, loja_ligada_em is not null as ligada, valor_mensal::text as valor, taxa_implantacao::text as taxa, status,
+    atualizado_por, atualizado_em is not null as atualizada
+  from adesoes_mova where id = ${id}`))[0]
+// Só o que o cron do outro arquivo, que roda em paralelo e pega qualquer grupo com 1º acesso, não muda: a loja e a taxa. O dia do vencimento
+// e o link da adesão (que ele cria ou preenche) se provam no espelho, em `mensalidade-por-loja.db.test.ts`.
+const adesoesDoGrupo = (grupoId: string) => linhas(sql`
+  select loja_id, valor::text as valor
+  from mensalidades where grupo_id = ${grupoId} and tipo = 'adesao'`)
+const FRASE_LOJA_NAO_ENCONTRADA = 'Loja não encontrada neste grupo'
+
+test('admin_geral liga a ficha à loja do grupo: grava a loja, a data da ligação e o autor, e nada mais', async () => {
+  const g = await fichaDoGrupoDeDuasLojas('Liga')
+  assert.deepEqual(await ligarFichaALojaAction(g.adesaoId, g.segunda), { ok: true })
+  assert.deepEqual(await fichaDa(g.adesaoId), {
+    grupo_id: g.grupoId, loja_id: g.segunda, ligada: true, valor: '499.00', taxa: '399.00', status: 'pendente', atualizado_por: geral.id, atualizada: true,
+  })
+  assert.deepEqual(await adesoesDoGrupo(g.grupoId), [], 'o grupo ainda não teve o 1º acesso: nada a cobrar')
+  assert.deepEqual(revalidadas, ['/admin/adesoes'], 'a tela recarrega e mostra a loja ligada')
+})
+
+test('grupo que já teve o 1º acesso: a ligação cria a adesão da loja ligada, com a taxa da ficha, sem pedir link nem mandar e-mail', async () => {
+  const g = await fichaDoGrupoDeDuasLojas('LigaComAcesso', { primeiroAcesso: true })
+  const [emails, links] = [emailsEnviados, linksPedidos]
+  assert.deepEqual(await ligarFichaALojaAction(g.adesaoId, g.segunda), { ok: true })
+  assert.deepEqual(await adesoesDoGrupo(g.grupoId), [{ loja_id: g.segunda, valor: '399.00' }])
+  assert.deepEqual([emailsEnviados, linksPedidos], [emails, links], 'o link e o e-mail saem pelo cron do dia seguinte ou pelo "Pagar" do sócio')
+})
+
+test('ligação sem adesão a cobrar: com taxa zero, contrato v1, grupo isento ou desativado, mesmo depois do 1º acesso, a ficha liga e a adesão não nasce', async () => {
+  const semTaxa = await fichaDoGrupoDeDuasLojas('LigaSemTaxa', { primeiroAcesso: true, taxa: '0' })
+  const v1 = await fichaDoGrupoDeDuasLojas('LigaV1', { primeiroAcesso: true, versao: 1 })
+  const isento = await fichaDoGrupoDeDuasLojas('LigaIsento', { primeiroAcesso: true })
+  await db.execute(sql`insert into mensalidade_config (grupo_id, isento) values (${isento.grupoId}, true)`)
+  const inativo = await fichaDoGrupoDeDuasLojas('LigaInativo', { primeiroAcesso: true })
+  await db.execute(sql`update grupos set ativo = false where id = ${inativo.grupoId}`)
+  const devendo = await fichaDoGrupoDeDuasLojas('LigaDevendo', { primeiroAcesso: true }) // o mesmo caso, sem nenhuma das exceções
+  for (const g of [semTaxa, v1, isento, inativo, devendo]) assert.deepEqual(await ligarFichaALojaAction(g.adesaoId, g.segunda), { ok: true }, g.nome)
+  for (const g of [semTaxa, v1, isento, inativo]) {
+    assert.equal((await fichaDa(g.adesaoId)).loja_id, g.segunda, g.nome)
+    assert.deepEqual(await adesoesDoGrupo(g.grupoId), [], g.nome)
+  }
+  assert.equal((await adesoesDoGrupo(devendo.grupoId)).length, 1)
+})
+
+test('loja de outro grupo, de outra Conta, id inexistente e id que não é UUID recebem a mesma frase, e a ficha não muda', async () => {
+  const g = await fichaDoGrupoDeDuasLojas('Recusa')
+  const outroGrupoDaConta = await semearContaBase(db, { prefixo: P, nome: 'RecusaOutroGrupo', cnpj: cnpjDeTeste() })
+  await db.execute(sql`update grupos set conta_id = ${g.contaId} where id = ${outroGrupoDaConta.grupoId}`)
+  const outraConta = await semearContaBase(db, { prefixo: P, nome: 'RecusaOutraConta', cnpj: cnpjDeTeste() })
+  const recusas = await Promise.all([outroGrupoDaConta.lojaId, outraConta.lojaId, '00000000-0000-4000-8000-0000000c0704', 'nao-e-uuid']
+    .map(lojaId => ligarFichaALojaAction(g.adesaoId, lojaId)))
+  assert.deepEqual(recusas, Array(4).fill({ ok: false, erro: FRASE_LOJA_NAO_ENCONTRADA }))
+  assert.equal((await fichaDa(g.adesaoId)).loja_id, null)
+})
+
+test('o CD do grupo e a loja desativada são recusados, cada um com a sua frase', async () => {
+  const g = await fichaDoGrupoDeDuasLojas('RecusaTipo')
+  const cd = await semearCd(db, g.grupoId, nomeDeTeste(P, 'RecusaTipo', 'CD'))
+  await db.execute(sql`update lojas set ativa = false where id = ${g.segunda}`)
+  assert.deepEqual(await ligarFichaALojaAction(g.adesaoId, cd), { ok: false, erro: 'O CD não paga mensalidade' })
+  assert.deepEqual(await ligarFichaALojaAction(g.adesaoId, g.segunda), { ok: false, erro: 'Loja desativada não gera cobrança' })
+  assert.equal((await fichaDa(g.adesaoId)).loja_id, null)
+  assert.deepEqual(revalidadas, [], 'recusa não recarrega a tela')
+})
+
+test('ficha sem grupo e ficha inexistente são recusadas', async () => {
+  const g = await fichaDoGrupoDeDuasLojas('SemGrupo')
+  await db.execute(sql`update adesoes_mova set grupo_id = null, loja_id = null where id = ${g.adesaoId}`)
+  assert.deepEqual(await ligarFichaALojaAction(g.adesaoId, g.segunda), { ok: false, erro: 'Vincule a adesão a um grupo antes' })
+  assert.deepEqual(await ligarFichaALojaAction('00000000-0000-4000-8000-0000000c0705', g.segunda), { ok: false, erro: 'Adesão não encontrada' })
+  assert.deepEqual(await ligarFichaALojaAction('nao-e-uuid', g.segunda), { ok: false, erro: 'Adesão não encontrada' })
+})
+
+test('ficha já ligada: a mesma loja de novo não muda nada; outra loja é recusada e a ligação fica como estava', async () => {
+  const g = await fichaDoGrupoDeDuasLojas('JaLigada')
+  await ligarFichaALojaAction(g.adesaoId, g.segunda)
+  const [antes] = await linhas(sql`select loja_ligada_em::text as quando from adesoes_mova where id = ${g.adesaoId}`)
+  assert.deepEqual(await ligarFichaALojaAction(g.adesaoId, g.segunda), { ok: true })
+  assert.deepEqual(await ligarFichaALojaAction(g.adesaoId, g.lojaId), { ok: false, erro: 'Esta adesão já está ligada a outra loja' })
+  assert.deepEqual(await linhas(sql`select loja_id, loja_ligada_em::text as quando from adesoes_mova where id = ${g.adesaoId}`), [{ loja_id: g.segunda, quando: antes.quando }])
+})
+
+// ─── Grupo que já cobrou de uma loja que ficou sem ficha ─────────────────────
+const FRASE_COBRANCA_SEM_FICHA = 'Este grupo já tem cobrança de uma loja que ficou sem ficha. Ligar por aqui erraria a cobrança: o acerto é no banco, com o time técnico.'
+/** Cobrança que o grupo já teve numa loja. Os grupos daqui ficam sem 1º acesso: o cron global do outro arquivo não os toca. */
+const cobrancaDoGrupo = (grupoId: string, lojaId: string, o: { tipo: 'mensalidade' | 'adesao'; status: string }) => db.execute(sql`
+  insert into mensalidades (grupo_id, loja_id, tipo, competencia, valor, vencimento, status)
+  values (${grupoId}, ${lojaId}, ${o.tipo}, ${o.tipo === 'adesao' ? null : '2026-12'}, 399, '2026-12-09', ${o.status})`)
+
+test('grupo que já pagou a 1ª mensalidade (contrato antigo), desligado da ficha e ligado de novo: ligar à mesma loja ou a outra é recusado, e a ficha segue sem loja nem data', async () => {
+  const g = await fichaDoGrupoDeDuasLojas('Religa', { versao: 1 })
+  assert.deepEqual(await ligarFichaALojaAction(g.adesaoId, g.lojaId), { ok: true })
+  await cobrancaDoGrupo(g.grupoId, g.lojaId, { tipo: 'mensalidade', status: 'paga' })
+  // O que o admin faz em Adesões: desliga o grupo da ficha e liga de novo. Com 2 lojas, o gatilho da 0256 deixa a ficha sem loja.
+  assert.deepEqual(await vincularGrupoAction(g.adesaoId, null), { ok: true, aviso: null })
+  assert.deepEqual(await vincularGrupoAction(g.adesaoId, g.grupoId), { ok: true, aviso: null })
+  const solta = await fichaDa(g.adesaoId)
+  assert.equal(solta.loja_id, null)
+  revalidadas.length = 0
+  for (const lojaId of [g.lojaId, g.segunda]) assert.deepEqual(await ligarFichaALojaAction(g.adesaoId, lojaId), { ok: false, erro: FRASE_COBRANCA_SEM_FICHA })
+  assert.deepEqual(await fichaDa(g.adesaoId), solta, 'nada mudou: sem loja, sem data de ligação e sem autor novo')
+  assert.deepEqual(revalidadas, [], 'recusa não recarrega a tela')
+})
+
+test('cobrança do grupo numa loja sem ficha barra a ligação, de qualquer tipo e status, inclusive a adesão que já está na outra loja (contrato novo)', async () => {
+  for (const tipo of ['mensalidade', 'adesao'] as const) {
+    for (const status of ['aberta', 'paga', 'cancelada']) {
+      const g = await fichaDoGrupoDeDuasLojas(`Barra-${tipo}-${status}`, { versao: 2 })
+      await cobrancaDoGrupo(g.grupoId, g.lojaId, { tipo, status })
+      assert.deepEqual(await ligarFichaALojaAction(g.adesaoId, g.segunda), { ok: false, erro: FRASE_COBRANCA_SEM_FICHA }, `${tipo} ${status}`)
+      assert.equal((await fichaDa(g.adesaoId)).loja_id, null, `${tipo} ${status}`)
+      assert.deepEqual((await adesoesDoGrupo(g.grupoId)).map(a => a.loja_id), tipo === 'adesao' ? [g.lojaId] : [], `${tipo} ${status}: nada nasce na loja pedida`)
+    }
+  }
+})
+
+test('o pedido repetido da mesma ligação segue dando ok quando a loja ligada já tem cobrança: a loja tem ficha, então não é uma loja que ficou sem ela', async () => {
+  const g = await fichaDoGrupoDeDuasLojas('Repete')
+  assert.deepEqual(await ligarFichaALojaAction(g.adesaoId, g.segunda), { ok: true })
+  await cobrancaDoGrupo(g.grupoId, g.segunda, { tipo: 'adesao', status: 'aberta' })
+  assert.deepEqual(await ligarFichaALojaAction(g.adesaoId, g.segunda), { ok: true })
+  assert.equal((await fichaDa(g.adesaoId)).loja_id, g.segunda)
+})
+
+test('ficha recusada, com o grupo ainda ligado, não liga a loja: a frase é a da regra do vínculo, e nada é gravado nem cobrado', async () => {
+  const g = await fichaDoGrupoDeDuasLojas('Recusada', { primeiroAcesso: true })
+  assert.deepEqual(await recusarAdesaoAction(g.adesaoId, 'Desistiu do contrato'), { ok: true })
+  const antes = await fichaDa(g.adesaoId)
+  assert.equal(antes.status, 'recusada')
+  revalidadas.length = 0
+  assert.deepEqual(await ligarFichaALojaAction(g.adesaoId, g.segunda), { ok: false, erro: 'Adesão recusada não define a mensalidade de um grupo' })
+  assert.deepEqual(await fichaDa(g.adesaoId), antes)
+  assert.deepEqual(await adesoesDoGrupo(g.grupoId), [], 'sem ficha ligada, nenhuma adesão nasce')
+  assert.deepEqual(revalidadas, [], 'recusa não recarrega a tela')
+})
+
+test('ficha sem contrato assinado, de grupo ligado antes da regra, liga a loja: o contrato assinado não se exige aqui', async () => {
+  const g = await fichaDoGrupoDeDuasLojas('SemContrato', { versao: undefined })
+  assert.deepEqual(await contratosDa(g.adesaoId), [])
+  assert.deepEqual(await ligarFichaALojaAction(g.adesaoId, g.segunda), { ok: true })
+  assert.equal((await fichaDa(g.adesaoId)).loja_id, g.segunda)
+})
+
+test('só admin_geral liga: aux_adm, admin_socio e admin_rede são recusados e a ficha não muda', async () => {
+  const g = await fichaDoGrupoDeDuasLojas('SoGeralLiga')
+  for (const papel of ['aux_adm', 'admin_socio', 'admin_rede']) {
+    usuarioDaSessao = { ...geral, papel }
+    await assert.rejects(ligarFichaALojaAction(g.adesaoId, g.segunda), /Acesso restrito ao Admin Geral/, papel)
+  }
+  assert.equal((await fichaDa(g.adesaoId)).loja_id, null)
+})
+
+test('pedido forjado: campos a mais e o id da loja como objeto não gravam nada além da ligação', async () => {
+  const g = await fichaDoGrupoDeDuasLojas('Forjada')
+  const outra = await semearContaBase(db, { prefixo: P, nome: 'ForjadaOutra', cnpj: cnpjDeTeste() })
+  const forjada = ligarFichaALojaAction as unknown as (...args: unknown[]) => ReturnType<typeof ligarFichaALojaAction>
+  assert.deepEqual(await forjada(g.adesaoId, { id: g.segunda, grupoId: outra.grupoId }), { ok: false, erro: FRASE_LOJA_NAO_ENCONTRADA })
+  assert.equal((await fichaDa(g.adesaoId)).loja_id, null)
+
+  assert.deepEqual(await forjada(g.adesaoId, g.segunda, { grupoId: outra.grupoId, valorMensal: '1.00', taxaImplantacao: '0.00', status: 'processada', lojaId: outra.lojaId }), { ok: true })
+  assert.deepEqual(await fichaDa(g.adesaoId), {
+    grupo_id: g.grupoId, loja_id: g.segunda, ligada: true, valor: '499.00', taxa: '399.00', status: 'pendente', atualizado_por: geral.id, atualizada: true,
+  })
+})
+
+/** Dois pedidos chegam juntos: uma sessão à parte segura a ficha, os dois esperam na gravação (o 2º espera o 1º na fila da linha) e saem na ordem em que o banco os solta. */
+const doisPedidosJuntos = async (adesaoId: string, lojas: [string, string]) => {
+  const sessao = await sessaoQueSegura(url)
+  try {
+    await sessao.travar('select id from adesoes_mova where id = $1 for update', [adesaoId])
+    const primeiro = ligarFichaALojaAction(adesaoId, lojas[0])
+    const esperando = await novoEsperando(sessao, [sessao.pid])
+    const segundo = ligarFichaALojaAction(adesaoId, lojas[1])
+    await novoEsperando(sessao, [sessao.pid, esperando], [esperando])
+    await sessao.soltar()
+    return await Promise.all([primeiro, segundo])
+  } finally {
+    await sessao.fim()
+  }
+}
+
+test('dois cliques ao mesmo tempo na mesma loja: os dois respondem ok, a ligação vale uma vez e nasce uma adesão só', async () => {
+  const g = await fichaDoGrupoDeDuasLojas('CliqueDuplo', { primeiroAcesso: true })
+  assert.deepEqual(await doisPedidosJuntos(g.adesaoId, [g.segunda, g.segunda]), [{ ok: true }, { ok: true }])
+  assert.equal((await fichaDa(g.adesaoId)).loja_id, g.segunda)
+  assert.deepEqual((await adesoesDoGrupo(g.grupoId)).map(a => a.loja_id), [g.segunda])
+})
+
+test('dois pedidos ao mesmo tempo para lojas diferentes: só o primeiro liga, e o outro é recusado sem trocar a loja', async () => {
+  const g = await fichaDoGrupoDeDuasLojas('CorridaLojas', { primeiroAcesso: true })
+  assert.deepEqual(await doisPedidosJuntos(g.adesaoId, [g.segunda, g.lojaId]), [{ ok: true }, { ok: false, erro: 'Esta adesão já está ligada a outra loja' }])
+  assert.equal((await fichaDa(g.adesaoId)).loja_id, g.segunda)
+  assert.deepEqual((await adesoesDoGrupo(g.grupoId)).map(a => a.loja_id), [g.segunda])
+})
+
+test('a lista de fichas diz se o grupo é isento: só a linha da configuração com isento ligado conta, e cada ficha vem uma vez', async () => {
+  const isenta = await fichaDoGrupoDeDuasLojas('ListaIsenta')
+  await db.execute(sql`insert into mensalidade_config (grupo_id, isento) values (${isenta.grupoId}, true)`)
+  const configNaoIsenta = await fichaDoGrupoDeDuasLojas('ListaConfigNaoIsenta')
+  await db.execute(sql`insert into mensalidade_config (grupo_id, isento) values (${configNaoIsenta.grupoId}, false)`)
+  const semConfig = await fichaDoGrupoDeDuasLojas('ListaSemConfig')
+  const semGrupo = await fichaDoGrupoDeDuasLojas('ListaIsentaSemGrupo')
+  await db.execute(sql`update adesoes_mova set grupo_id = null, loja_id = null where id = ${semGrupo.adesaoId}`)
+  const lista = await listarAdesoesAction()
+  const isento = (id: string) => lista.filter(a => a.id === id).map(a => a.isento)
+  assert.deepEqual([isenta, configNaoIsenta, semConfig, semGrupo].map(g => isento(g.adesaoId)), [[true], [false], [false], [false]])
+})
+
+test('a lista de fichas traz a loja ligada, a versão do contrato e, de cada ficha, só as lojas do grupo dela com quem paga e a ficha de cada uma', async () => {
+  const g = await fichaDoGrupoDeDuasLojas('Lista')
+  const cd = await semearCd(db, g.grupoId, nomeDeTeste(P, 'Lista', 'CD'))
+  const fechada = await semearLoja(db, g.grupoId, nomeDeTeste(P, 'Lista', 'Fechada'))
+  await db.execute(sql`update lojas set ativa = false where id = ${fechada}`)
+  await ligarFichaALojaAction(g.adesaoId, g.segunda)
+  const outra = await fichaDoGrupoDeDuasLojas('ListaOutra') // outra Conta: as lojas dela não entram na ficha de cima
+  const semGrupo = await fichaDoGrupoDeDuasLojas('ListaSemGrupo')
+  await db.execute(sql`update adesoes_mova set grupo_id = null, loja_id = null where id = ${semGrupo.adesaoId}`)
+
+  const lista = await listarAdesoesAction()
+  const ficha = lista.find(a => a.id === g.adesaoId)!
+  assert.equal(ficha.lojaId, g.segunda)
+  assert.ok(ficha.lojaLigadaEm instanceof Date)
+  assert.equal(ficha.contrato?.versaoCobranca, 2)
+  const loja = (id: string, rotulo: string, paga: boolean, adesaoId: string | null) => ({ id, nome: nomeDeTeste(P, 'Lista', rotulo), paga, adesaoId })
+  assert.deepEqual(ficha.lojas, [
+    loja(cd, 'CD', false, null), loja(fechada, 'Fechada', false, null), loja(g.lojaId, 'Loja', true, null), loja(g.segunda, 'Segunda', true, g.adesaoId),
+  ])
+  assert.deepEqual(lista.find(a => a.id === outra.adesaoId)!.lojas.map(l => l.id).sort(), [outra.lojaId, outra.segunda].sort())
+  assert.deepEqual(lista.find(a => a.id === semGrupo.adesaoId)!.lojas, [])
+  assert.equal(lista.find(a => a.id === semGrupo.adesaoId)!.lojaId, null)
+
+  usuarioDaSessao = { ...geral, papel: 'aux_adm' }
+  await assert.rejects(listarAdesoesAction(), /Acesso restrito ao Admin Geral/)
 })
