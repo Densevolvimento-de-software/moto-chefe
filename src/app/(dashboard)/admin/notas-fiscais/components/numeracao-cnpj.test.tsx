@@ -209,12 +209,12 @@ test('T9: a recusa do servidor aparece no cartão com a frase dele, o digitado f
   assert.equal(toast.error.mock.callCount() + toast.success.mock.callCount(), 0)
 })
 
-test('T9: recusa que traz a numeração nova da NG faz o cartão mostrá-la, e o próximo envio já a leva como esperado; com a numeração nula, o cartão volta a "não configurada" e leva esperado nulo', async () => {
+test('T9: recusa que traz a numeração nova da NG faz o cartão mostrá-la mesmo com a releitura falhando, e o próximo envio já a leva como esperado; com a numeração nula, o cartão volta a "não configurada" e leva esperado nulo', async () => {
   gravar.mock.mockImplementationOnce(async () => ({ ok: false, erro: 'A numeração mudou', atual: { serie: '2', proximoNumero: 30 } }), 0)
   gravar.mock.mockImplementationOnce(async () => ({ ok: false, erro: 'A numeração mudou', atual: null }), 1)
-  // A releitura que a recusa pede vê a Nota Gateway como a recusa a descreveu.
-  situacao.mock.mockImplementationOnce(async () => lida(painelDe({ Homologacao: { atual: { serie: '2', proximoNumero: 30 }, ultimaDoMova: 29 } })), 1)
-  situacao.mock.mockImplementationOnce(async () => lida(painelDe({ Homologacao: { atual: null, ultimaDoMova: null } })), 2)
+  // As releituras que as recusas pedem falham: o que o cartão mostra e envia como esperado só pode vir da resposta da recusa.
+  situacao.mock.mockImplementationOnce(async () => ({ ok: false as const, erro: 'A Nota Gateway não respondeu' }), 1)
+  situacao.mock.mockImplementationOnce(async () => ({ ok: false as const, erro: 'A Nota Gateway não respondeu' }), 2)
   const t = await abrir()
   await preencher('Homologação', 'Próximo número', '20')
   await t.clique('Salvar numeração de homologação')
