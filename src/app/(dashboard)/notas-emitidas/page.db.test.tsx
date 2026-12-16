@@ -1,0 +1,108 @@
+// Teste de banco da página /notas-emitidas, parte do "Enviar ao contador" por CNPJ (#629, PR3), contra o Postgres descartável. Só a
+// fronteira de fora é simulada (sessão, cookies e redirect do Next, em `paginaPorConta`) e os componentes de cliente, trocados por um que
+// escreve as props que recebem: o que a página manda a cada diálogo, mais a linha "Último envio ao contador" que ela mesma desenha.
+// Com 1 CNPJ a tela é a de sempre; com 2 ou mais, o diálogo por CNPJ.
+import { after, before, mock, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { sql } from 'drizzle-orm'
+import { formatarCpfCnpj } from '@/lib/documento'
+import { paginaPorConta } from '@/test/pagina-por-conta'
+import { escreveProps, propsDe } from '@/test/props-de-saida'
+import { cnpjDeTeste, cnpjIdDoGrupo, nomeDeTeste, semearSegundoCnpj, type Base } from '@/test/semear-conta'
+import type { ResumoEnvio } from './components/enviar-contador'
+import type { ResumoPorCnpj } from './components/enviar-contador-por-cnpj'
+
+const P = 'NEP629'
+// Registrado antes do `after` do paginaPorConta, que apaga as Contas: notas e log apontam para o grupo e saem primeiro.
+after(async () => {
+  const { db } = await import('@/lib/db')
+  const doTeste = sql`(select id from grupos where nome like ${`${P} %`})`
+  await db.execute(sql`delete from notas_fiscais_saida where grupo_id in ${doTeste}`)
+  await db.execute(sql`delete from log_acoes where grupo_id in ${doTeste}`)
+})
+const pagina = paginaPorConta(P)
+const mocks = [
+  mock.module('./components/enviar-contador', { namedExports: { EnviarContador: escreveProps('um') } }),
+  mock.module('./components/enviar-contador-por-cnpj', { namedExports: { EnviarContadorPorCnpj: escreveProps('varios') } }),
+  mock.module('./components/notas-filtros', { namedExports: { NotasFiltros: escreveProps('filtros') } }),
+  mock.module('./components/notas-tabela', { namedExports: { NotasTabela: escreveProps('tabela') } }),
+  mock.module('./components/inutilizar-faixa-dialogo', { namedExports: { InutilizarFaixaDialogo: escreveProps('faixa') } }),
+  mock.module('./components/historico-faixas', { namedExports: { HistoricoFaixas: escreveProps('historico') } }),
+]
+after(() => { for (const m of mocks) m.restore() })
+
+let Pagina: typeof import('./page')['default']
+before(async () => { ;({ default: Pagina } = await import('./page')) })
+
+const nome = () => randomUUID().slice(0, 8)
+const abrir = (base: Base) => pagina.renderizarComo(() => Pagina({ searchParams: Promise.resolve({}) }), base, 'admin_geral', nome())
+const db = () => pagina.db()
+
+let sequencia = 0
+const nota = (grupoId: string, cnpjGrupoId: string, status: string) =>
+  db().execute(sql`insert into notas_fiscais_saida (grupo_id, cnpj_grupo_id, venda_numero, id_externo, ambiente, status, numero, serie, payload)
+    values (${grupoId}, ${cnpjGrupoId}, 1, ${`ext629p${++sequencia}${randomUUID()}`}, 'Producao', ${status}, ${String(sequencia)}, '1', '{}'::jsonb)`)
+const envio = (s: Base, quando: string, detalhe: Record<string, unknown>) =>
+  db().execute(sql`insert into log_acoes (conta_id, grupo_id, usuario_id, tipo, detalhe, dia, criado_em)
+    values (${s.contaId}, ${s.grupoId}, ${randomUUID()}, 'notas_enviadas_contador', ${JSON.stringify(detalhe)}::jsonb, ${quando.slice(0, 10)}, ${quando}::timestamptz)`)
+const ULTIMO = /Último envio ao contador: ([^<]*)</
+
+test('grupo de 1 CNPJ: o diálogo de sempre, com o e-mail do CNPJ e o último envio, mesmo o de antes da separação por CNPJ', async () => {
+  const s = await pagina.conta(nome(), cnpjDeTeste())
+  const cnpjId = await cnpjIdDoGrupo(db(), s.grupoId)
+  await db().execute(sql`update cnpjs_grupo set email_contador = 'unico@escritorio.test' where id = ${cnpjId}`)
+  await nota(s.grupoId, cnpjId, 'Autorizada')
+  await nota(s.grupoId, cnpjId, 'Cancelada')
+
+  let html = await abrir(s)
+  assert.equal(ULTIMO.exec(html)![1], 'nenhum ainda')
+  assert.equal(html.includes('id="varios"'), false)
+  const { resumo } = propsDe<{ resumo: ResumoEnvio }>(html, 'um')
+  assert.deepEqual([resumo.grupo, resumo.autorizadas, resumo.canceladas, resumo.emailSalvo, resumo.ultimoEnvio], [nomeDeTeste(P, s.nome), 1, 1, 'unico@escritorio.test', null])
+
+  await envio(s, '2026-12-01T15:00:00Z', { para: 'velho@escritorio.test', notas: 38 }) // sem cnpjGrupoId: log antigo
+  html = await abrir(s)
+  assert.equal(ULTIMO.exec(html)![1], '01/12/2026, para velho@escritorio.test, 38 notas')
+  assert.equal(propsDe<{ resumo: ResumoEnvio }>(html, 'um').resumo.ultimoEnvio, '01/12/2026, para velho@escritorio.test, 38 notas')
+})
+
+test('grupo de 2 ou mais CNPJs: uma linha por CNPJ na ordem do rótulo, inativo só com nota, e-mail e último envio de cada um, só o envio mais recente na página', async () => {
+  const s = await pagina.doisCnpjs(nome())
+  const cnpjCId = await semearSegundoCnpj(db(), s.grupoId)
+  const cnpjDId = await semearSegundoCnpj(db(), s.grupoId)
+  await db().execute(sql`update cnpjs_grupo set razao_social = 'EMPRESA C', ativo = false where id = ${cnpjCId}`)
+  await db().execute(sql`update cnpjs_grupo set razao_social = 'EMPRESA D', ativo = false where id = ${cnpjDId}`)
+  await db().execute(sql`update cnpjs_grupo set email_contador = 'a@escritorio.test' where id = ${s.cnpjAId}`)
+  for (const [cnpj, status] of [[s.cnpjAId, 'Autorizada'], [s.cnpjAId, 'Autorizada'], [s.cnpjAId, 'Cancelada'], [s.cnpjBId, 'Autorizada'], [cnpjCId, 'Cancelada']]) {
+    await nota(s.grupoId, cnpj, status)
+  }
+  await envio(s, '2026-11-20T15:00:00Z', { para: 'velho@escritorio.test', notas: 40 })
+  await envio(s, '2026-12-01T15:00:00Z', { para: 'a@escritorio.test', notas: 5, cnpjGrupoId: s.cnpjAId })
+
+  const html = await abrir(s)
+  assert.equal(html.includes('id="um"'), false)
+  const { resumo } = propsDe<{ resumo: ResumoPorCnpj }>(html, 'varios')
+  assert.deepEqual(resumo.linhas.map(l => l.razao), ['EMPRESA A', 'EMPRESA B', 'EMPRESA C'], 'o inativo sem nota (D) fica de fora')
+  const [a, b, c] = resumo.linhas
+  assert.deepEqual([a.id, a.cnpj, a.ativo, a.autorizadas, a.canceladas, a.emailSalvo, a.ultimoEnvio], [s.cnpjAId, formatarCpfCnpj(s.cnpjA), true, 2, 1, 'a@escritorio.test', '01/12/2026, 5 notas'])
+  assert.deepEqual([b.autorizadas, b.canceladas, b.emailSalvo, b.ultimoEnvio], [1, 0, null, null])
+  assert.deepEqual([c.ativo, c.autorizadas, c.canceladas, c.tamanho], [false, 0, 1, { texto: 'menos de 1 MB', porLink: false }])
+  assert.deepEqual([resumo.envioAntigo, resumo.periodo.length > 0], ['20/11/2026, para velho@escritorio.test, 40 notas', true], 'B ainda não tem envio próprio')
+  assert.equal(ULTIMO.exec(html)![1], '01/12/2026, EMPRESA A, para a@escritorio.test, 5 notas')
+})
+
+test('grupo de 2 CNPJs sem nenhum envio: "nenhum ainda" e sem aviso do envio antigo; o aviso some quando todos os CNPJs têm envio próprio', async () => {
+  const s = await pagina.doisCnpjs(nome())
+  await nota(s.grupoId, s.cnpjAId, 'Autorizada')
+  let html = await abrir(s)
+  assert.equal(ULTIMO.exec(html)![1], 'nenhum ainda')
+  assert.equal(propsDe<{ resumo: ResumoPorCnpj }>(html, 'varios').resumo.envioAntigo, null)
+
+  await envio(s, '2026-11-20T15:00:00Z', { para: 'velho@escritorio.test', notas: 40 })
+  await envio(s, '2026-12-01T15:00:00Z', { para: 'a@escritorio.test', notas: 5, cnpjGrupoId: s.cnpjAId })
+  await envio(s, '2026-12-02T15:00:00Z', { para: 'b@escritorio.test', notas: 1, cnpjGrupoId: s.cnpjBId })
+  html = await abrir(s)
+  assert.equal(propsDe<{ resumo: ResumoPorCnpj }>(html, 'varios').resumo.envioAntigo, null)
+  assert.equal(ULTIMO.exec(html)![1], '02/12/2026, EMPRESA B, para b@escritorio.test, 1 nota')
+})
