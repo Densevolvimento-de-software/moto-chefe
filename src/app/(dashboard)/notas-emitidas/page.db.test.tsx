@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
 import { formatarCpfCnpj } from '@/lib/documento'
-import { paginaPorConta } from '@/test/pagina-por-conta'
+import { paginaPorConta, type PapelDaSessao } from '@/test/pagina-por-conta'
 import { escreveProps, propsDe } from '@/test/props-de-saida'
 import { cnpjDeTeste, cnpjIdDoGrupo, nomeDeTeste, semearSegundoCnpj, type Base } from '@/test/semear-conta'
 import type { ResumoEnvio } from './components/enviar-contador'
@@ -36,7 +36,7 @@ let Pagina: typeof import('./page')['default']
 before(async () => { ;({ default: Pagina } = await import('./page')) })
 
 const nome = () => randomUUID().slice(0, 8)
-const abrir = (base: Base) => pagina.renderizarComo(() => Pagina({ searchParams: Promise.resolve({}) }), base, 'admin_geral', nome())
+const abrir = (base: Base, papel: PapelDaSessao = 'admin_geral') => pagina.renderizarComo(() => Pagina({ searchParams: Promise.resolve({}) }), base, papel, nome())
 const db = () => pagina.db()
 
 let sequencia = 0
@@ -119,4 +119,24 @@ test('o aviso do envio antigo olha só os CNPJs que aparecem na lista: o inativo
   const { resumo } = propsDe<{ resumo: ResumoPorCnpj }>(await abrir(s), 'varios')
   assert.deepEqual(resumo.linhas.map(l => l.razao), ['EMPRESA A', 'EMPRESA B'], 'D, inativo e sem nota, não aparece')
   assert.equal(resumo.envioAntigo, null)
+})
+
+test('aux_adm de um grupo de 2 CNPJs vê o diálogo por CNPJ com o que é do grupo dele, sem nada do grupo de outra Conta', async () => {
+  const meu = await pagina.doisCnpjs(nome())
+  const outro = await pagina.doisCnpjs(nome())
+  await db().execute(sql`update cnpjs_grupo set email_contador = 'meu@escritorio.test' where id = ${meu.cnpjAId}`)
+  await db().execute(sql`update cnpjs_grupo set email_contador = 'outro@escritorio.test' where id = ${outro.cnpjAId}`)
+  await nota(meu.grupoId, meu.cnpjAId, 'Autorizada')
+  await nota(outro.grupoId, outro.cnpjAId, 'Autorizada')
+  await nota(outro.grupoId, outro.cnpjBId, 'Autorizada')
+  await envio(meu, '2026-12-01T15:00:00Z', { para: 'meu@escritorio.test', notas: 1, cnpjGrupoId: meu.cnpjAId })
+  await envio(outro, '2026-12-03T15:00:00Z', { para: 'outro@escritorio.test', notas: 2, cnpjGrupoId: outro.cnpjAId })
+
+  const html = await abrir(meu, 'aux_adm')
+  assert.equal(html.includes('id="um"'), false)
+  const { resumo } = propsDe<{ resumo: ResumoPorCnpj }>(html, 'varios')
+  assert.deepEqual(resumo.linhas.map(l => [l.id, l.autorizadas, l.emailSalvo, l.ultimoEnvio]),
+    [[meu.cnpjAId, 1, 'meu@escritorio.test', '01/12/2026, 1 nota'], [meu.cnpjBId, 0, null, null]])
+  assert.equal(ULTIMO.exec(html)![1], '01/12/2026, EMPRESA A, para meu@escritorio.test, 1 nota')
+  assert.equal(html.includes('outro@escritorio.test'), false)
 })
