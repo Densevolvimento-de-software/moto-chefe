@@ -68,8 +68,7 @@ export async function POST(req: NextRequest) {
 
   const grupo = await grupoAtivoDaRequisicao(usuario)
   const doGrupo = { grupoId: grupo.id, contaId: usuario.papel === 'admin_geral' ? null : grupo.contaId }
-  // `cnpjGrupoId` ausente vale o único CNPJ do grupo. Outro valor só vale se for um id da lista do grupo (lida com a Conta na consulta);
-  // o que não é texto vira '', que não é id de nenhum CNPJ e cai na recusa do inexistente, nunca em "sem escolha".
+  // Ausente, `cnpjGrupoId` vale o único CNPJ do grupo; senão só vale id da lista do grupo (lida com a Conta). O que não é texto vira '' e cai na recusa do inexistente.
   const pedido = corpo.cnpjGrupoId === undefined ? undefined : typeof corpo.cnpjGrupoId === 'string' ? corpo.cnpjGrupoId : ''
   const cnpjs = await cnpjsDoGrupo(grupo.contaId, grupo.id)
   const escolha = escolherCnpjDoGrupo(cnpjs, pedido)

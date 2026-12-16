@@ -69,11 +69,10 @@ function Linha({ l, email, estado, mensagem, onEmail, onEnviar }: {
 
 /**
  * "Enviar ao contador" do grupo com 2 ou mais CNPJs (#629, variante B): uma linha por CNPJ, com o e-mail do contador dele. Um pedido por
- * CNPJ, um por vez, na ordem da fila ("Enviar todos" põe os prontos): cada envio leva minutos e tem prazo próprio na rota. A falha de um
- * não para os outros e "Parar a fila" solta só quem espera.
+ * CNPJ, um por vez ("Enviar todos" põe os prontos na fila): cada envio leva minutos e tem prazo próprio na rota.
  */
 export function EnviarContadorPorCnpj({ resumo }: { resumo: ResumoPorCnpj }) {
-  // Uma instância por período: o Voltar do navegador troca o período sem desmontar, e a fila mandaria as notas do período errado.
+  // Uma instância por período: o Voltar do navegador troca o período sem desmontar, e a fila mandaria o período errado. Ao sair, a fila esvazia.
   return <DialogoPorCnpj key={`${resumo.de}|${resumo.ate}`} resumo={resumo} />
 }
 
@@ -83,7 +82,6 @@ function DialogoPorCnpj({ resumo }: { resumo: ResumoPorCnpj }) {
   const [andamento, setAndamento] = useState<Record<string, Andamento>>({})
   const fila = useRef<{ id: string; email: string; notas: number }[]>([])
   const rodando = useRef(false)
-  // Sair da tela esvazia a fila; o pedido em curso termina e nenhum outro sai.
   useEffect(() => { const pendentes = fila.current; return () => { pendentes.length = 0 } }, [])
   const estadoDe = (l: LinhaDoCnpj) => andamento[l.id]?.estado ?? 'ocioso'
   const emailDe = (l: LinhaDoCnpj) => andamento[l.id]?.email ?? l.emailSalvo ?? ''
