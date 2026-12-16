@@ -52,6 +52,9 @@ export const FRASE_PRODUCAO_SO_NA_PRODUCAO = 'A numeração de produção só é
 export const FRASE_EMPRESA_COM_PRODUCAO = 'Esta empresa tem numeração de produção. Fora da produção, o MOVA não grava a numeração dela.'
 export const FRASE_OUTRA_EMPRESA = 'A empresa na Nota Gateway não é deste CNPJ. Confira a credencial.'
 export const FRASE_NUMERACAO_MUDOU = 'A numeração mudou na Nota Gateway desde que você abriu o painel. Confira os números e grave de novo.'
+export const FRASE_NOTA_EM_ENVIO = 'Há uma nota em envio neste CNPJ. Espere ela terminar e tente de novo.'
+export const FRASE_NG_NAO_ACEITOU = 'A Nota Gateway não aceitou a numeração. Nada foi alterado.'
+export const FRASE_NAO_CONFIRMOU = 'Não deu para confirmar a gravação. Reabra o painel e confira os números antes de emitir.'
 
 /** O que a tela e o servidor pedem à gravação antes de o POST sair: recusa (com a numeração que a NG tem agora, se mudou) ou as frases a confirmar. */
 export type Barreira = { erro: string; atual?: Numeracao | null } | { confirmar: string[] }
@@ -134,4 +137,9 @@ export function conferirNumeracaoDeProducao(
     confirmar.push(`A Nota Gateway está no número ${e.atual.proximoNumero}. Voltar para ${e.numero} pode repetir um número já usado por outro sistema. Confira antes de gravar.`)
   }
   return { confirmar, pulo }
+}
+
+/** Sem frase a confirmar, nada falta. Com frases, a tela reenvia as que o servidor mandou, e só vale se forem as de agora (a faixa pode ter mudado), na ordem que for. */
+export function confirmouTudo(confirmado: unknown, frases: string[]): boolean {
+  return frases.length === 0 || (Array.isArray(confirmado) && confirmado.length === frases.length && frases.every(f => confirmado.includes(f)))
 }

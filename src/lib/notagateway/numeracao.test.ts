@@ -1,7 +1,7 @@
 // Regras puras da numeração da NF-e no painel do CNPJ (#628, PR11a).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { conferirNumeracaoDeProducao, sugestaoDaNumeracao, validarNumeracaoPedida } from './numeracao'
+import { conferirNumeracaoDeProducao, confirmouTudo, sugestaoDaNumeracao, validarNumeracaoPedida } from './numeracao'
 
 test('homologação sem numeração configurada: sugere série 2, número 1', () => {
   assert.deepEqual(sugestaoDaNumeracao('Homologacao', null), { serie: '2', proximoNumero: 1 })
@@ -106,4 +106,13 @@ test('N2: voltar e pular na mesma gravação pede as duas confirmações; série
 
 test('N2: "001" na NG e "1" no pedido são a mesma série para o "voltar"', () => {
   assert.equal(aConfirmar(em({ numero: 27, maior: 26, atual: { serie: '001', proximoNumero: 30 } })).length, 1)
+})
+
+test('a confirmação vale só com as frases de agora, em qualquer ordem; sem frase a confirmar, não falta nada', () => {
+  assert.equal(confirmouTudo(undefined, []), true)
+  assert.equal(confirmouTudo('qualquer coisa', []), true)
+  assert.equal(confirmouTudo(['a', 'b'], ['b', 'a']), true)
+  for (const confirmado of [undefined, null, 'a', [], ['a'], ['a', 'c'], ['a', 'b', 'c'], [{ a: 1 }, 'b']]) {
+    assert.equal(confirmouTudo(confirmado, ['a', 'b']), false, JSON.stringify(confirmado))
+  }
 })

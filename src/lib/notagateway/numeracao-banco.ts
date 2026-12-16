@@ -3,6 +3,7 @@ import { and, eq, inArray, sql, type AnyColumn } from 'drizzle-orm'
 import type { db } from '@/lib/db'
 import { grupos, nfeBlingArquivo, notasFiscaisDevolucao, notasFiscaisSaida, notasFiscaisSaidaInutilizacoes } from '@/lib/db/schema'
 import { semZerosAEsquerda } from '@/lib/texto'
+import { ehFinal, emCancelamento, MINUTOS_PARA_DESCARTAR } from './status'
 import type { ConfigNotaGateway } from './client'
 import { sugestaoDaNumeracao, type Numeracao, type NumeracaoNoPainel, type UltimaDoBling } from './numeracao'
 
@@ -17,9 +18,10 @@ const maiorNumero = (numero: AnyColumn) => sql<number | null>`max(CASE WHEN ${nu
 
 /**
  * Maior número já usado pelo MOVA no CNPJ, no ambiente e na série: vendas e devoluções em qualquer situação (até a recusada gasta o número)
- * e faixas inutilizadas pendentes ou autorizadas. A negada não ocupa número.
+ * e faixas inutilizadas pendentes ou autorizadas. A negada não ocupa número. Erro do banco LANÇA: a trava da gravação não pode ler
+ * a falha como "nenhuma nota" (a leitura do painel, `numeracaoDosAmbientes`, a engole de propósito).
  */
-async function ultimaDoMova(exec: Leitor, cnpjGrupoId: string, ambiente: Ambiente, serie: string): Promise<number | null> {
+export async function ultimaDoMova(exec: Leitor, cnpjGrupoId: string, ambiente: Ambiente, serie: string): Promise<number | null> {
   const [vendas, devolucoes, faixas] = await Promise.all([
     exec.select({ maior: maiorNumero(notasFiscaisSaida.numero) }).from(notasFiscaisSaida).where(and(
       eq(notasFiscaisSaida.cnpjGrupoId, cnpjGrupoId), eq(notasFiscaisSaida.ambiente, ambiente), serieIgual(notasFiscaisSaida.serie, serie))),
@@ -53,6 +55,18 @@ async function ultimasDoBling(exec: Leitor, contaId: string, cnpj: string): Prom
     sql`substring(${t.chave} from 21 for 2) = '55'`,
   )).groupBy(serie).orderBy(serie)
   return linhas.map(l => ({ serie: semZerosAEsquerda(l.serie), numero: l.numero, data: l.data }))
+}
+
+/**
+ * Venda ou devolução do CNPJ, em qualquer ambiente, ainda em envio e mexida nos últimos `MINUTOS_PARA_DESCARTAR` minutos (depois disso a tela
+ * já deixa descartá-la). A NG pode gastar o número dela a qualquer momento, e o POST do cadastro sobrescreve o contador. A linha "Enviando"
+ * é gravada antes de a nota sair, e a emissão não muda por causa desta consulta. Erro do banco lança.
+ */
+export async function temNotaEmEnvio(exec: Leitor, cnpjGrupoId: string): Promise<boolean> {
+  const recente = (t: typeof notasFiscaisSaida | typeof notasFiscaisDevolucao) =>
+    exec.select({ status: t.status }).from(t).where(and(eq(t.cnpjGrupoId, cnpjGrupoId), sql`${t.atualizadoEm} > now() - make_interval(mins => ${MINUTOS_PARA_DESCARTAR}::int)`))
+  const [vendas, devolucoes] = await Promise.all([recente(notasFiscaisSaida), recente(notasFiscaisDevolucao)])
+  return [...vendas, ...devolucoes].some(n => !ehFinal(n.status) && !emCancelamento(n.status))
 }
 
 /** Erro do banco aqui não derruba a leitura da NG nem vira "a NG não respondeu": o dado some e o log leva só o nome (a mensagem pode ter valores). */

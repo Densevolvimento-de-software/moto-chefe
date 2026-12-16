@@ -1,12 +1,16 @@
-// Teste de banco: a numeração da NF-e que o painel do CNPJ lê ao abrir (#628, PR11a): o que a NG tem configurado, a última nota do MOVA na série
-// e, em produção, as últimas do acervo do Bling. Só leitura. Roda contra o Postgres descartável do CI (job `banco`); cada caso grava numa
-// transação desfeita no fim. A NG é a fronteira de fora (`ngFalsa`).
-import { after, before, test } from 'node:test'
+// Teste de banco: a numeração da NF-e do CNPJ (#628). PR11a: o que o painel lê ao abrir (o que a NG tem configurado, a última nota do MOVA na
+// série e, em produção, as últimas do acervo do Bling). PR11b: a gravação dela na NG (`gravarNumeracao`), com a trava do maior número usado, as
+// confirmações, a corrida com nota em envio e o log. Roda contra o Postgres descartável do CI (job `banco`); cada caso grava numa transação
+// desfeita no fim. A NG é a fronteira de fora: a leitura usa `ngFalsa`; a gravação passa pelo cliente de verdade, com o `fetch` trocado.
+import { after, afterEach, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { getTableName, sql } from 'drizzle-orm'
-import { cnpjDeTeste, cnpjIdDoGrupo, cnpjDoId, idDoInsert, semearContaBase, semearSegundoCnpj } from '@/test/semear-conta'
+import { cnpjDeTeste, cnpjIdDoGrupo, cnpjDoId, idDoInsert, semearContaBase, semearGrupo, semearSegundoCnpj } from '@/test/semear-conta'
 import { ngFalsa } from '@/test/ng-falsa'
+import { comDeployDeProducao } from '@/test/deploy-de-producao'
+import { capturarErros } from '@/test/capturar-erros'
+import { responderEmSequencia, restaurarFetch } from './fetch-de-teste'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -21,11 +25,18 @@ type Db = typeof import('@/lib/db')
 let db: Db['db']
 let mod: typeof import('@/lib/notagateway/situacao-na-ng')
 let usuarioDaRede: typeof import('@/lib/grupos-liberados')['usuarioDaRede']
+let gravacao: typeof import('@/lib/notagateway/gravar-numeracao')
 
 before(async () => {
   ;({ db } = await import('@/lib/db'))
   mod = await import('@/lib/notagateway/situacao-na-ng')
   ;({ usuarioDaRede } = await import('@/lib/grupos-liberados'))
+  gravacao = await import('@/lib/notagateway/gravar-numeracao')
+})
+
+afterEach(() => {
+  restaurarFetch()
+  mock.restoreAll()
 })
 
 after(async () => {
@@ -75,16 +86,18 @@ type Escopo = { grupoId: string; cnpjId: string }
 let contador = 0
 
 /** Venda (NF de saída) do CNPJ: só o que a consulta lê; sem venda, o número da venda é só um contador. */
-async function notaDeSaida(tx: Tx, e: Escopo, o: { numero: string | null; serie?: string | null; ambiente?: string; status?: string }) {
-  return idDoInsert(tx, sql`insert into notas_fiscais_saida (venda_numero, grupo_id, cnpj_grupo_id, id_externo, ambiente, status, numero, serie, payload)
-    values (${++contador}, ${e.grupoId}, ${e.cnpjId}, ${randomUUID()}, ${o.ambiente ?? 'Producao'}, ${o.status ?? 'Autorizada'}, ${o.numero}, ${o.serie === undefined ? '1' : o.serie}, '{}'::jsonb) returning id`)
+async function notaDeSaida(tx: Tx, e: Escopo, o: { numero: string | null; serie?: string | null; ambiente?: string; status?: string; minutosAtras?: number }) {
+  return idDoInsert(tx, sql`insert into notas_fiscais_saida (venda_numero, grupo_id, cnpj_grupo_id, id_externo, ambiente, status, numero, serie, payload, atualizado_em)
+    values (${++contador}, ${e.grupoId}, ${e.cnpjId}, ${randomUUID()}, ${o.ambiente ?? 'Producao'}, ${o.status ?? 'Autorizada'}, ${o.numero}, ${o.serie === undefined ? '1' : o.serie}, '{}'::jsonb,
+      now() - make_interval(mins => ${o.minutosAtras ?? 0}::int)) returning id`)
 }
 
 /** NF de devolução do CNPJ, com a nota de saída de origem que ela exige. */
-async function devolucao(tx: Tx, e: Escopo, o: { numero: string | null; serie?: string; ambiente?: string; status?: string }) {
+async function devolucao(tx: Tx, e: Escopo, o: { numero: string | null; serie?: string; ambiente?: string; status?: string; minutosAtras?: number }) {
   const origem = await notaDeSaida(tx, e, { numero: null, ambiente: o.ambiente })
-  await tx.execute(sql`insert into notas_fiscais_devolucao (nota_original_id, grupo_id, cnpj_grupo_id, venda_numero, cliente_nome, id_externo, ambiente, status, numero, serie, motivo, payload)
-    values (${origem}, ${e.grupoId}, ${e.cnpjId}, ${++contador}, 'Cliente', ${randomUUID()}, ${o.ambiente ?? 'Producao'}, ${o.status ?? 'Autorizada'}, ${o.numero}, ${o.serie ?? '1'}, 'devolução do cliente', '{}'::jsonb)`)
+  await tx.execute(sql`insert into notas_fiscais_devolucao (nota_original_id, grupo_id, cnpj_grupo_id, venda_numero, cliente_nome, id_externo, ambiente, status, numero, serie, motivo, payload, atualizado_em)
+    values (${origem}, ${e.grupoId}, ${e.cnpjId}, ${++contador}, 'Cliente', ${randomUUID()}, ${o.ambiente ?? 'Producao'}, ${o.status ?? 'Autorizada'}, ${o.numero}, ${o.serie ?? '1'}, 'devolução do cliente', '{}'::jsonb,
+      now() - make_interval(mins => ${o.minutosAtras ?? 0}::int))`)
 }
 
 /** Faixa inutilizada (sem nota de origem). */
@@ -343,4 +356,382 @@ test('erro do banco ao buscar as do Bling: a lista some, a última do MOVA e a l
   const linhas = log.mock.calls.map(c => c.arguments.map(String).join(' '))
   assert.equal(linhas.length, 1)
   assert.ok(/falhou: Error$/.test(linhas[0]) && !linhas[0].includes('SEGREDO'), linhas[0])
+})
+
+// ─── Gravação (PR11b) ────────────────────────────────────────────────────────────────────────────────────────────────────────
+// O cliente da NG é o de verdade; só o `fetch` é trocado, por uma NG que responde GET, POST e GET, e guarda o que recebeu.
+
+const FRASE_ADMIN = 'Acesso restrito ao Admin Geral'
+const FRASE_CNPJ = 'CNPJ não encontrado neste grupo.'
+const FRASE_EM_ENVIO = 'Há uma nota em envio neste CNPJ. Espere ela terminar e tente de novo.'
+const FRASE_NG_RECUSOU = 'A Nota Gateway não aceitou a numeração. Nada foi alterado.'
+const FRASE_SEM_CONFIRMAR = 'Não deu para confirmar a gravação. Reabra o painel e confira os números antes de emitir.'
+const FRASE_PRIMEIRA_VEZ = 'Se este CNPJ já emitiu NF-e por outro sistema nesta série, use o número seguinte ao da última nota de lá, ou uma série que ele não usa.'
+const frasePulo = (de: number, ate: number) => `Os números ${de} a ${ate} não têm nota do MOVA. Se não foram usados por outro sistema, precisam ser inutilizados até o dia 10 do mês seguinte.`
+const fraseMaiorQue = (n: number) => `O número precisa ser maior que ${n}, o último usado pelo MOVA nesta série.`
+
+// A gravação é do admin_geral, e o log guarda o id dele: um uuid de verdade.
+const admin = { ...adminGeral, id: randomUUID() }
+
+const entradaNg = (n: { serie: string; proximoNumero: number } | null | undefined) => n ? { sequencialNFe: n.proximoNumero, serieNFe: n.serie, sequencialLoteNFe: 1 } : null
+/** O que a NG devolve da empresa do CNPJ `c`: o `cnpj` é o do grupo e o `id` é o da credencial, senão a gravação recusa. */
+const respostaNg = (c: { cnpj: string }, naNg: NumeracoesNaNg, uf = 'MG') => ({
+  status: 200,
+  corpo: JSON.stringify({ id: EMPRESA, cnpj: c.cnpj, razaoSocial: 'Empresa Sintética Ltda', endereco: { uf }, emissaoNFeProduto: { ambienteProducao: entradaNg(naNg.Producao), ambienteHomologacao: entradaNg(naNg.Homologacao) } }),
+})
+const POST_OK = { status: 200, corpo: '{"empresaId":"x"}' }
+/** NG que grava: GET com `antes`, POST aceito, GET com `depois`. */
+const ngQueGrava = (c: { cnpj: string }, antes: NumeracoesNaNg, depois: NumeracoesNaNg) => responderEmSequencia([respostaNg(c, antes), POST_OK, respostaNg(c, depois)])
+/** NG que só é lida: qualquer POST a mais cai como "pedido a mais do que respostas". */
+const ngSoLida = (c: { cnpj: string }, antes: NumeracoesNaNg, uf?: string) => responderEmSequencia([respostaNg(c, antes, uf)])
+const metodosDe = (pedidos: { init: RequestInit }[]) => pedidos.map(p => p.init.method)
+
+type Conta = Awaited<ReturnType<typeof contaComEmpresa>>
+const pedidoDe = (c: Conta, o: Partial<Parameters<typeof gravacao.gravarNumeracao>[1]> = {}): Parameters<typeof gravacao.gravarNumeracao>[1] =>
+  ({ grupoId: c.grupoId, cnpjGrupoId: c.cnpjId, ambiente: 'Producao', serie: '1', proximoNumero: 31, esperado: NUMERACAO_1, ...o })
+const gravar = (tx: Tx, p: Parameters<typeof gravacao.gravarNumeracao>[1], usuario: Parameters<typeof gravacao.gravarNumeracao>[0] = admin) =>
+  gravacao.gravarNumeracao(usuario, p, undefined, tx)
+const emProducao = <T>(fn: () => Promise<T>) => comDeployDeProducao(fn)
+
+async function logDaNumeracao(tx: Tx, grupoId: string) {
+  const { rows } = (await tx.execute(sql`select usuario_id, grupo_id, detalhe from log_acoes where tipo = 'opcao_grupo_alterada' and grupo_id = ${grupoId} and detalhe->>'opcao' = 'numeracao_nfe' order by criado_em`)) as unknown as
+    { rows: { usuario_id: string; grupo_id: string; detalhe: Record<string, unknown> }[] }
+  return rows
+}
+
+// A NG parada em 25 e o MOVA com a última nota 30: número menor que o da NG não entra, e o seguinte ao 30 grava sem nada a confirmar.
+const NG_EM_25 = { serie: '1', proximoNumero: 25 }
+
+test('N02: em produção, o número seguinte ao maior usado pelo MOVA grava e vai ao log com de e para', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const c = await contaComEmpresa(tx, 'GravaSeguinte', 'Producao')
+    await notaDeSaida(tx, { grupoId: c.grupoId, cnpjId: c.cnpjId }, { numero: '30' })
+    const pedidos = ngQueGrava(c, { Producao: NG_EM_25 }, { Producao: { serie: '1', proximoNumero: 31 } })
+    const r = await emProducao(() => gravar(tx, pedidoDe(c, { esperado: NG_EM_25 })))
+    assert.deepEqual(r, { ok: true, numeracao: { serie: '1', proximoNumero: 31 } })
+    assert.deepEqual(metodosDe(pedidos), ['GET', 'POST', 'GET'])
+    assert.equal(pedidos[1].url, 'https://api.notagateway.com.br/v2/empresas')
+    const linhas = await logDaNumeracao(tx, c.grupoId)
+    assert.equal(linhas.length, 1)
+    assert.equal(linhas[0].usuario_id, admin.id)
+    assert.deepEqual(linhas[0].detalhe, {
+      opcao: 'numeracao_nfe', cnpjGrupoId: c.cnpjId, cnpj: c.cnpj, ambiente: 'Producao',
+      de: NG_EM_25, para: { serie: '1', proximoNumero: 31 }, resultado: 'gravada',
+    })
+  })
+})
+
+test('N01: em produção, número menor ou igual ao maior usado pelo MOVA é recusado, sem POST e sem log, qualquer que seja a nota que o ocupa', async () => {
+  const ocupantes: [string, (tx: Tx, e: Escopo) => Promise<unknown>][] = [
+    ['venda autorizada', (tx, e) => notaDeSaida(tx, e, { numero: '40' })],
+    ['venda cancelada', (tx, e) => notaDeSaida(tx, e, { numero: '40', status: 'Cancelada' })],
+    ['venda recusada', (tx, e) => notaDeSaida(tx, e, { numero: '40', status: 'Negada' })],
+    ['venda em envio', (tx, e) => notaDeSaida(tx, e, { numero: '40', status: 'Enviando', minutosAtras: 60 })],
+    ['devolução', (tx, e) => devolucao(tx, e, { numero: '40' })],
+    ['faixa inutilizada pendente', (tx, e) => faixa(tx, e, { inicial: 35, final: 40, situacao: 'pendente' })],
+    ['faixa inutilizada autorizada', (tx, e) => faixa(tx, e, { inicial: 35, final: 40, situacao: 'autorizada' })],
+    ['venda de 9 dígitos', (tx, e) => notaDeSaida(tx, e, { numero: '000000040' })],
+  ]
+  await emTransacaoDesfeita(async tx => {
+    for (const [nome, ocupar] of ocupantes) {
+      const c = await contaComEmpresa(tx, `Ocupa${contador}`, 'Producao')
+      await ocupar(tx, { grupoId: c.grupoId, cnpjId: c.cnpjId })
+      for (const numero of [40, 39, 1]) {
+        const pedidos = ngSoLida(c, { Producao: { serie: '1', proximoNumero: 45 } })
+        const r = await emProducao(() => gravar(tx, pedidoDe(c, { proximoNumero: numero, esperado: { serie: '1', proximoNumero: 45 } })))
+        assert.deepEqual(r, { ok: false, erro: fraseMaiorQue(40) }, `${nome}, número ${numero}`)
+        assert.deepEqual(metodosDe(pedidos), ['GET'], nome)
+      }
+      assert.deepEqual(await logDaNumeracao(tx, c.grupoId), [], nome)
+    }
+  })
+})
+
+test('N01b: faixa inutilizada negada acima do maior não conta, e o número seguinte ao último da nota grava', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const c = await contaComEmpresa(tx, 'FaixaNegada', 'Producao')
+    const e = { grupoId: c.grupoId, cnpjId: c.cnpjId }
+    await notaDeSaida(tx, e, { numero: '30' })
+    await faixa(tx, e, { inicial: 31, final: 40, situacao: 'negada' })
+    ngQueGrava(c, { Producao: NG_EM_25 }, { Producao: { serie: '1', proximoNumero: 31 } })
+    assert.deepEqual(await emProducao(() => gravar(tx, pedidoDe(c, { esperado: NG_EM_25 }))), { ok: true, numeracao: { serie: '1', proximoNumero: 31 } })
+  })
+})
+
+test('N03: pulo em produção pede a confirmação com a faixa pulada e não grava; confirmado grava e o log leva o pulo; frase de outra faixa pede de novo', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const c = await contaComEmpresa(tx, 'Pulo', 'Producao')
+    await notaDeSaida(tx, { grupoId: c.grupoId, cnpjId: c.cnpjId }, { numero: '30' })
+    const pedir = (o: Partial<Parameters<typeof gravacao.gravarNumeracao>[1]>) => emProducao(() => gravar(tx, pedidoDe(c, { esperado: NG_EM_25, proximoNumero: 35, ...o })))
+
+    let pedidos = ngSoLida(c, { Producao: NG_EM_25 })
+    assert.deepEqual(await pedir({}), { ok: false, confirmar: [frasePulo(31, 34)] })
+    assert.deepEqual(metodosDe(pedidos), ['GET'])
+    assert.deepEqual(await logDaNumeracao(tx, c.grupoId), [])
+
+    // A frase de uma faixa que já mudou (31 a 39) não vale para o pedido de agora (31 a 34): pede de novo, sem POST.
+    pedidos = ngSoLida(c, { Producao: NG_EM_25 })
+    assert.deepEqual(await pedir({ confirmado: [frasePulo(31, 39)] }), { ok: false, confirmar: [frasePulo(31, 34)] })
+    pedidos = ngSoLida(c, { Producao: NG_EM_25 })
+    assert.deepEqual(await pedir({ confirmado: [] }), { ok: false, confirmar: [frasePulo(31, 34)] })
+    assert.deepEqual(metodosDe(pedidos), ['GET'])
+
+    pedidos = ngQueGrava(c, { Producao: NG_EM_25 }, { Producao: { serie: '1', proximoNumero: 35 } })
+    assert.deepEqual(await pedir({ confirmado: [frasePulo(31, 34)] }), { ok: true, numeracao: { serie: '1', proximoNumero: 35 } })
+    assert.deepEqual(metodosDe(pedidos), ['GET', 'POST', 'GET'])
+    const linhas = await logDaNumeracao(tx, c.grupoId)
+    assert.deepEqual(linhas.map(l => [l.detalhe.resultado, l.detalhe.pulo]), [['gravada', { de: 31, ate: 34 }]])
+  })
+})
+
+test('N03b: pulo em estado sem inutilização (UF da NG) confirma com a frase própria; o pedido de 1 número usa o singular', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const c = await contaComEmpresa(tx, 'PuloSp', 'Producao')
+    await notaDeSaida(tx, { grupoId: c.grupoId, cnpjId: c.cnpjId }, { numero: '30' })
+    ngSoLida(c, { Producao: NG_EM_25 }, 'SP')
+    assert.deepEqual(await emProducao(() => gravar(tx, pedidoDe(c, { esperado: NG_EM_25, proximoNumero: 35 }))),
+      { ok: false, confirmar: ['Os números 31 a 34 não têm nota do MOVA. Neste estado não é preciso inutilizar.'] })
+    ngSoLida(c, { Producao: NG_EM_25 })
+    assert.deepEqual(await emProducao(() => gravar(tx, pedidoDe(c, { esperado: NG_EM_25, proximoNumero: 32 }))),
+      { ok: false, confirmar: ['O número 31 não tem nota do MOVA. Se não foi usado por outro sistema, precisa ser inutilizado até o dia 10 do mês seguinte.'] })
+  })
+})
+
+test('N2: voltar para antes do próximo número da NG, mas acima do último do MOVA, pede confirmação com o número da NG', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const c = await contaComEmpresa(tx, 'Voltar', 'Producao')
+    await notaDeSaida(tx, { grupoId: c.grupoId, cnpjId: c.cnpjId }, { numero: '30' })
+    const naNg = { serie: '1', proximoNumero: 50 }
+    const frase = 'A Nota Gateway está no número 50. Voltar para 31 pode repetir um número já usado por outro sistema. Confira antes de gravar.'
+    ngSoLida(c, { Producao: naNg })
+    assert.deepEqual(await emProducao(() => gravar(tx, pedidoDe(c, { esperado: naNg }))), { ok: false, confirmar: [frase] })
+    ngQueGrava(c, { Producao: naNg }, { Producao: { serie: '1', proximoNumero: 31 } })
+    assert.equal((await emProducao(() => gravar(tx, pedidoDe(c, { esperado: naNg, confirmado: [frase] })))).ok, true)
+  })
+})
+
+test('N05: a 1ª vez em produção, sem nota do MOVA na série, pede a confirmação da N2 (sem número do Bling na frase) e então grava', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const c = await contaComEmpresa(tx, 'PrimeiraGrava', 'Producao')
+    await noAcervo(tx, c.grupoId, { chave: chaveDe(c.cnpj, '1', 412), data: '2026-03-04' })
+    const naNg = { serie: '1', proximoNumero: 1 }
+    ngSoLida(c, { Producao: naNg })
+    const r = await emProducao(() => gravar(tx, pedidoDe(c, { esperado: naNg, proximoNumero: 413 })))
+    assert.deepEqual(r, { ok: false, confirmar: [FRASE_PRIMEIRA_VEZ] })
+    assert.ok(!JSON.stringify(r).includes('412'))
+    ngQueGrava(c, { Producao: naNg }, { Producao: { serie: '1', proximoNumero: 413 } })
+    assert.equal((await emProducao(() => gravar(tx, pedidoDe(c, { esperado: naNg, proximoNumero: 413, confirmado: [FRASE_PRIMEIRA_VEZ] })))).ok, true)
+  })
+})
+
+test('N04: na homologação o número pode voltar, sem trava e sem confirmação, e o maior usado em produção não conta', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const c = await contaComEmpresa(tx, 'Homolog', 'Homologacao')
+    const e = { grupoId: c.grupoId, cnpjId: c.cnpjId }
+    await notaDeSaida(tx, e, { numero: '700', ambiente: 'Homologacao', serie: '2' })
+    await notaDeSaida(tx, e, { numero: '9000', ambiente: 'Producao', serie: '2' })
+    const antes = { serie: '2', proximoNumero: 701 }
+    const pedidos = ngQueGrava(c, { Homologacao: antes }, { Homologacao: { serie: '2', proximoNumero: 5 } })
+    const r = await gravar(tx, pedidoDe(c, { ambiente: 'Homologacao', serie: '2', proximoNumero: 5, esperado: antes }))
+    assert.deepEqual(r, { ok: true, numeracao: { serie: '2', proximoNumero: 5 } })
+    assert.deepEqual(metodosDe(pedidos), ['GET', 'POST', 'GET'])
+    assert.equal((await logDaNumeracao(tx, c.grupoId))[0].detalhe.ambiente, 'Homologacao')
+  })
+})
+
+test('numeração igual à da NG: ok sem POST e sem log', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const c = await contaComEmpresa(tx, 'Igual', 'Homologacao')
+    const pedidos = ngSoLida(c, { Homologacao: { serie: '2', proximoNumero: 5 } })
+    assert.deepEqual(await gravar(tx, pedidoDe(c, { ambiente: 'Homologacao', serie: '2', proximoNumero: 5, esperado: { serie: '2', proximoNumero: 5 } })), { ok: true, numeracao: { serie: '2', proximoNumero: 5 } })
+    assert.deepEqual(metodosDe(pedidos), ['GET'])
+    assert.deepEqual(await logDaNumeracao(tx, c.grupoId), [])
+  })
+})
+
+test('N07: só o admin_geral grava; sócio, admin_rede, aux_adm e vendedor são recusados sem chamar a NG nem ir ao log', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const c = await contaComEmpresa(tx, 'PapeisGrava', 'Homologacao')
+    const contaDaRede = await idDoInsert(tx, sql`insert into contas (nome) values (${`Rede ${PREFIXO}G`}) returning id`)
+    const rede = { id: randomUUID(), papel: 'admin_rede', lojaId: null, contaId: contaDaRede, gruposAcesso: [] as string[], gruposAprovacao: [] as string[] }
+    const personaDaRede = usuarioDaRede(rede, [{ grupoId: c.grupoId, contaId: c.contaId }], c.grupoId)
+    const pedidos = ngSoLida(c, { Homologacao: { serie: '2', proximoNumero: 5 } })
+    const quem: [string, Parameters<typeof gravacao.gravarNumeracao>[0]][] = [
+      ['admin_socio', { ...c.socio, id: randomUUID() }], ['admin_rede', personaDaRede],
+      ['aux_adm', { ...c.socio, id: randomUUID(), papel: 'aux_adm' }], ['vendedor', { ...c.socio, id: randomUUID(), papel: 'vendedor' }],
+    ]
+    for (const [nome, usuario] of quem) {
+      assert.deepEqual(await gravar(tx, pedidoDe(c, { ambiente: 'Homologacao', serie: '2', proximoNumero: 9, esperado: { serie: '2', proximoNumero: 5 } }), usuario), { ok: false, erro: FRASE_ADMIN }, nome)
+    }
+    assert.deepEqual(pedidos, [])
+    assert.deepEqual(await logDaNumeracao(tx, c.grupoId), [])
+  })
+})
+
+test('N09: CNPJ de outro grupo, de outra Conta, inexistente ou ausente recebe a mesma frase, sem chamar a NG; grupo que não existe também', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await contaComEmpresa(tx, 'IsoGravaA', 'Homologacao')
+    const b = await contaComEmpresa(tx, 'IsoGravaB', 'Homologacao')
+    const doutroGrupoDaConta = await semearGrupo(tx, a.contaId, { prefixo: PREFIXO, nome: 'OutroGrupoA', cnpj: cnpjDeTeste() })
+    const outroCnpj = await cnpjIdDoGrupo(tx, doutroGrupoDaConta.grupoId)
+    const pedidos = ngSoLida(a, { Homologacao: { serie: '2', proximoNumero: 5 } })
+    const doPedido = { ambiente: 'Homologacao' as const, serie: '2', proximoNumero: 9, esperado: { serie: '2', proximoNumero: 5 } }
+    for (const [nome, cnpjGrupoId] of [['de outro grupo da Conta', outroCnpj], ['de outra Conta', b.cnpjId], ['inexistente', randomUUID()], ['que não é id', 'abc'], ['vazio', ''], ['ausente', undefined]] as const) {
+      assert.deepEqual(await gravar(tx, { ...pedidoDe(a, doPedido), cnpjGrupoId: cnpjGrupoId as string }), { ok: false, erro: FRASE_CNPJ }, nome)
+    }
+    // Com a escolha explícita do CNPJ da outra Conta e o grupo certo ou o errado, nunca grava na empresa dela.
+    assert.deepEqual(await gravar(tx, { ...pedidoDe(b, doPedido), cnpjGrupoId: a.cnpjId }), { ok: false, erro: FRASE_CNPJ })
+    assert.deepEqual(await gravar(tx, { ...pedidoDe(a, doPedido), grupoId: randomUUID() }), { ok: false, erro: 'Grupo não encontrado' })
+    assert.deepEqual(pedidos, [])
+    assert.deepEqual(await logDaNumeracao(tx, a.grupoId), [])
+    assert.deepEqual(await logDaNumeracao(tx, b.grupoId), [])
+  })
+})
+
+test('CNPJ sem credencial da NG recusa sem chamar a NG; sem a variável do token, a frase do servidor', async () => {
+  capturarErros()
+  await emTransacaoDesfeita(async tx => {
+    const c = await contaComEmpresa(tx, 'SemCredGrava', 'Homologacao')
+    const semCredencial = await semearSegundoCnpj(tx, c.grupoId)
+    const pedidos = ngSoLida(c, { Homologacao: { serie: '2', proximoNumero: 5 } })
+    const doPedido = { ambiente: 'Homologacao' as const, serie: '2', proximoNumero: 9, esperado: { serie: '2', proximoNumero: 5 } }
+    assert.deepEqual(await gravar(tx, { ...pedidoDe(c, doPedido), cnpjGrupoId: semCredencial }), { ok: false, erro: 'Nota Gateway não configurada para esta empresa.' })
+    assert.deepEqual(pedidos, [])
+    const token = process.env.NOTAGATEWAY_TOKEN
+    delete process.env.NOTAGATEWAY_TOKEN
+    try {
+      const r = await gravar(tx, pedidoDe(c, doPedido))
+      assert.ok(!r.ok && 'erro' in r && !r.erro.includes('token-de-teste'), JSON.stringify(r))
+      assert.deepEqual(pedidos, [])
+    } finally {
+      process.env.NOTAGATEWAY_TOKEN = token
+    }
+  })
+})
+
+test('pedido forjado: série e número fora do limite, ambiente fora da lista e campos a mais não chegam à NG nem mudam a empresa que ela recebe', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const c = await contaComEmpresa(tx, 'Forjado', 'Homologacao')
+    const antes = { serie: '2', proximoNumero: 5 }
+    const pedidos = responderEmSequencia([])
+    const valido = pedidoDe(c, { ambiente: 'Homologacao', serie: '2', proximoNumero: 9, esperado: antes })
+    const FRASE_SERIE = 'A série vai de 1 a 889.'
+    const FRASE_NUMERO = 'O número vai de 1 a 999.999.999.'
+    const FRASE_MUDOU = 'A numeração mudou na Nota Gateway desde que você abriu o painel. Confira os números e grave de novo.'
+    for (const [forjado, frase] of [
+      [{ serie: '0' }, FRASE_SERIE], [{ serie: '890' }, FRASE_SERIE], [{ serie: '1a' }, FRASE_SERIE],
+      [{ proximoNumero: 0 }, FRASE_NUMERO], [{ proximoNumero: 1_000_000_000 }, FRASE_NUMERO], [{ proximoNumero: 1.5 }, FRASE_NUMERO],
+      [{ ambiente: 'Outro' as 'Producao' }, FRASE_MUDOU],
+    ] as const) {
+      assert.deepEqual(await gravar(tx, { ...valido, ...forjado }), { ok: false, erro: frase }, JSON.stringify(forjado))
+    }
+    assert.deepEqual(pedidos, [])
+    const lidos = ngQueGrava(c, { Homologacao: antes }, { Homologacao: { serie: '2', proximoNumero: 9 } })
+    const comExtras = { ...valido, empresaId: 'OUTRA-EMPRESA', token: 'outro', cnpj: '99999999000199', usuarioId: randomUUID() } as typeof valido
+    assert.equal((await gravar(tx, comExtras)).ok, true)
+    assert.ok(lidos[0].url.endsWith(`/v2/empresas/${EMPRESA}`), 'a empresa lida é a da credencial do CNPJ')
+    assert.ok(!String(lidos[1].init.body).includes('OUTRA-EMPRESA') && !String(lidos[1].init.body).includes('99999999000199'))
+    assert.equal((await logDaNumeracao(tx, c.grupoId))[0].usuario_id, admin.id)
+  })
+})
+
+test('C1: venda ou devolução em envio recente, em qualquer ambiente, segura a gravação; a de 16 minutos, a autorizada e a em cancelamento não', async () => {
+  const segura: [string, (tx: Tx, e: Escopo) => Promise<unknown>][] = [
+    ['venda Enviando de produção', (tx, e) => notaDeSaida(tx, e, { numero: null, status: 'Enviando', ambiente: 'Producao', minutosAtras: 1 })],
+    ['venda Enviando de homologação', (tx, e) => notaDeSaida(tx, e, { numero: null, status: 'Enviando', ambiente: 'Homologacao', minutosAtras: 14 })],
+    ['venda Processando', (tx, e) => notaDeSaida(tx, e, { numero: '30', status: 'Processando', ambiente: 'Producao', minutosAtras: 5 })],
+    ['devolução Enviando de produção', (tx, e) => devolucao(tx, e, { numero: null, status: 'Enviando', ambiente: 'Producao', minutosAtras: 1 })],
+    ['devolução Enviando de homologação', (tx, e) => devolucao(tx, e, { numero: null, status: 'Enviando', ambiente: 'Homologacao', minutosAtras: 1 })],
+  ]
+  const nao: [string, (tx: Tx, e: Escopo) => Promise<unknown>][] = [
+    ['venda Enviando há 16 minutos', (tx, e) => notaDeSaida(tx, e, { numero: null, status: 'Enviando', minutosAtras: 16 })],
+    ['devolução Enviando há 16 minutos', (tx, e) => devolucao(tx, e, { numero: null, status: 'Enviando', minutosAtras: 16 })],
+    ['venda em cancelamento', (tx, e) => notaDeSaida(tx, e, { numero: '30', status: 'SolicitandoCancelamento', minutosAtras: 1 })],
+    ['venda Autorizada agora', (tx, e) => notaDeSaida(tx, e, { numero: '30', status: 'Autorizada', minutosAtras: 0 })],
+    ['venda Negada agora', (tx, e) => notaDeSaida(tx, e, { numero: '30', status: 'Negada', minutosAtras: 0 })],
+  ]
+  await emTransacaoDesfeita(async tx => {
+    for (const [seguraOuNao, casos] of [[true, segura], [false, nao]] as const) {
+      for (const [nome, semear] of casos) {
+        const c = await contaComEmpresa(tx, `Envio${contador}`, 'Producao')
+        const e = { grupoId: c.grupoId, cnpjId: c.cnpjId }
+        await notaDeSaida(tx, e, { numero: '30' })
+        await semear(tx, e)
+        if (seguraOuNao) {
+          const pedidos = ngSoLida(c, { Producao: NG_EM_25 })
+          assert.deepEqual(await emProducao(() => gravar(tx, pedidoDe(c, { esperado: NG_EM_25 }))), { ok: false, erro: FRASE_EM_ENVIO }, nome)
+          assert.deepEqual(metodosDe(pedidos), ['GET'], nome)
+          assert.deepEqual(await logDaNumeracao(tx, c.grupoId), [], nome)
+        } else {
+          ngQueGrava(c, { Producao: NG_EM_25 }, { Producao: { serie: '1', proximoNumero: 31 } })
+          assert.equal((await emProducao(() => gravar(tx, pedidoDe(c, { esperado: NG_EM_25 })))).ok, true, nome)
+        }
+      }
+    }
+  })
+})
+
+test('C1: nota em envio de outro CNPJ ou de outra Conta não segura a gravação', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const a = await contaComEmpresa(tx, 'EnvioOutroA', 'Producao')
+    const b = await contaComEmpresa(tx, 'EnvioOutroB', 'Producao')
+    const outroCnpj = await semearSegundoCnpj(tx, a.grupoId)
+    await notaDeSaida(tx, { grupoId: a.grupoId, cnpjId: a.cnpjId }, { numero: '30' })
+    await notaDeSaida(tx, { grupoId: a.grupoId, cnpjId: outroCnpj }, { numero: null, status: 'Enviando' })
+    await notaDeSaida(tx, { grupoId: b.grupoId, cnpjId: b.cnpjId }, { numero: null, status: 'Enviando' })
+    ngQueGrava(a, { Producao: NG_EM_25 }, { Producao: { serie: '1', proximoNumero: 31 } })
+    assert.equal((await emProducao(() => gravar(tx, pedidoDe(a, { esperado: NG_EM_25 })))).ok, true)
+  })
+})
+
+test('erro do banco ao conferir a trava (o maior usado ou a nota em envio): não grava e a NG recebe só o GET, sem log', async () => {
+  for (const tabela of ['notas_fiscais_saida_inutilizacoes', 'notas_fiscais_saida', 'notas_fiscais_devolucao']) {
+    await emTransacaoDesfeita(async tx => {
+      const c = await contaComEmpresa(tx, `BancoCai${contador++}`, 'Producao')
+      await notaDeSaida(tx, { grupoId: c.grupoId, cnpjId: c.cnpjId }, { numero: '30' })
+      const pedidos = ngSoLida(c, { Producao: NG_EM_25 })
+      const { exec } = executorObservado(tx, [tabela])
+      await assert.rejects(emProducao(() => gravar(exec, pedidoDe(c, { esperado: NG_EM_25 }))), /SEGREDO-DO-BANCO/, tabela)
+      assert.deepEqual(metodosDe(pedidos), ['GET'], tabela)
+      assert.deepEqual(await logDaNumeracao(tx, c.grupoId), [], tabela)
+    })
+  }
+})
+
+test('POST que a NG recusa (4xx) ou que não se sabe se chegou: a frase certa, o log com o resultado, e nada da NG no retorno, no log nem no console', async () => {
+  const erros = capturarErros()
+  const token = process.env.NOTAGATEWAY_TOKEN as string
+  const corpoComSegredos = `empresa ${EMPRESA} negada para ${token} em /v2/empresas/${EMPRESA}`
+  await emTransacaoDesfeita(async tx => {
+    const c = await contaComEmpresa(tx, 'PostFalha', 'Homologacao')
+    const antes = { serie: '2', proximoNumero: 5 }
+    const pedido = pedidoDe(c, { ambiente: 'Homologacao', serie: '2', proximoNumero: 9, esperado: antes })
+    const retornos: unknown[] = []
+
+    responderEmSequencia([respostaNg(c, { Homologacao: antes }), { status: 400, corpo: corpoComSegredos }])
+    retornos.push(await gravar(tx, pedido))
+    responderEmSequencia([respostaNg(c, { Homologacao: antes }), { status: 500, corpo: corpoComSegredos }, respostaNg(c, { Homologacao: antes })])
+    retornos.push(await gravar(tx, pedido))
+    responderEmSequencia([respostaNg(c, { Homologacao: antes }), { falha: new Error(corpoComSegredos) }, { status: 500, corpo: corpoComSegredos }])
+    retornos.push(await gravar(tx, pedido))
+    assert.deepEqual(retornos, [{ ok: false, erro: FRASE_NG_RECUSOU }, { ok: false, erro: FRASE_SEM_CONFIRMAR }, { ok: false, erro: FRASE_SEM_CONFIRMAR }])
+
+    const log = await logDaNumeracao(tx, c.grupoId)
+    assert.deepEqual(log.map(l => l.detalhe.resultado), ['recusada', 'sem_resposta', 'sem_resposta'])
+    assert.deepEqual(log.map(l => l.detalhe.para), [{ serie: '2', proximoNumero: 9 }, { serie: '2', proximoNumero: 9 }, { serie: '2', proximoNumero: 9 }])
+    const tudo = JSON.stringify(retornos) + JSON.stringify(log) + erros.map(l => l.map(String).join(' ')).join('\n')
+    assert.ok(!tudo.includes(token) && !tudo.includes(EMPRESA), tudo)
+  })
+})
+
+test('a NG que não responde ao GET: a frase fixa de cadastro não lido, sem POST e sem log', async () => {
+  capturarErros()
+  await emTransacaoDesfeita(async tx => {
+    const c = await contaComEmpresa(tx, 'GetCai', 'Homologacao')
+    const pedidos = responderEmSequencia([{ status: 500, corpo: `erro em ${EMPRESA}` }])
+    const r = await gravar(tx, pedidoDe(c, { ambiente: 'Homologacao', serie: '2', proximoNumero: 9, esperado: { serie: '2', proximoNumero: 5 } }))
+    assert.deepEqual(r, { ok: false, erro: 'Não deu para ler o cadastro da empresa na Nota Gateway agora. Tente de novo em alguns minutos.' })
+    assert.deepEqual(metodosDe(pedidos), ['GET'])
+    assert.deepEqual(await logDaNumeracao(tx, c.grupoId), [])
+  })
 })
