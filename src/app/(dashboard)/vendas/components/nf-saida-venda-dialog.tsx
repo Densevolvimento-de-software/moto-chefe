@@ -1,7 +1,7 @@
 'use client'
 import { useEffect, useState } from 'react'
 import { Loader2 } from 'lucide-react'
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { DialogoTelaCheia } from '@/components/dialogo-tela-cheia'
 import { situacaoCancelamento } from '@/lib/notagateway/status'
 import { NfSaidaCard } from '../../estoque/components/nf-saida-card'
 import { consultarNfePropriaAction, notasDaVendaAction, type NotaResumo } from '../nfe-propria-actions'
@@ -39,12 +39,12 @@ export function NfSaidaVendaDialog({ nf, onFechar, podeAdministrar, papel }: { n
   const outras = notas?.filter(n => !daNf.includes(n)) ?? []
 
   return (
-    <Dialog open onOpenChange={aberto => { if (!aberto) onFechar() }}>
-      <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>NF de saída {nf.numeroNf}</DialogTitle>
-          <DialogDescription>Venda #{nf.vendaNumero} · {nf.descricao}</DialogDescription>
-        </DialogHeader>
+    // Tela cheia no celular: com texto grande, o X absoluto cobria o título e as caixas aninhadas do cartão não cabiam (#762).
+    // Clicar fora fechava este diálogo antes da troca; o DialogoTelaCheia, por padrão, não fecha.
+    <DialogoTelaCheia aberto onFechar={onFechar} titulo={`NF de saída ${nf.numeroNf}`} descricao={`Venda #${nf.vendaNumero}`} fechaClicandoFora className="sm:max-w-2xl">
+      <div className="flex-1 space-y-3 overflow-y-auto px-4 py-4">
+        {/* O modelo e o chassi ficam no corpo: a descrição do cabeçalho corta com reticências. */}
+        <p className="text-sm text-muted-foreground wrap-anywhere">{nf.descricao}</p>
         {erro ? (
           <p className="text-sm text-destructive">{erro}</p>
         ) : !notas ? (
@@ -71,7 +71,7 @@ export function NfSaidaVendaDialog({ nf, onFechar, podeAdministrar, papel }: { n
             )}
           </div>
         )}
-      </DialogContent>
-    </Dialog>
+      </div>
+    </DialogoTelaCheia>
   )
 }
