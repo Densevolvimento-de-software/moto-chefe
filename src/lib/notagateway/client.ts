@@ -342,10 +342,12 @@ export async function pedirInutilizacao(
 export type InutilizacaoConsultada = { status: string; motivoStatus: string | null; protocolo: string | null }
 
 /**
- * Tempo limite das duas consultas (GET) que desistem: a da inutilização, da qual a rotina de hora em hora (#67) depende para não ficar
- * presa até o fim da função, e a do cadastro da empresa, que o painel do CNPJ dispara ao abrir e que, sem limite, seguraria o "Salvar"
- * seguinte na fila de Server Actions do Next. Desistir e consultar de novo é seguro: o GET não muda nada na NG. POST e DELETE não têm
- * (sem resposta, não se sabe se a NG recebeu), nem as leituras da empresa da emissão e do DANFE: a emissão segue como estava.
+ * Tempo limite das chamadas que desistem: a consulta da inutilização, da qual a rotina de hora em hora (#67) depende para não ficar presa
+ * até o fim da função; a do cadastro da empresa, que o painel do CNPJ dispara ao abrir e que, sem limite, seguraria o "Salvar" seguinte na
+ * fila de Server Actions do Next; e, na gravação da numeração (`gravarNumeracaoNaNg`), o GET, o POST do cadastro e a releitura. Desistir e
+ * consultar de novo é seguro: o GET não muda nada na NG. O POST da numeração também desiste, porque ali a releitura decide se a NG gravou
+ * (sem certeza, o resultado é `sem_resposta`). Os outros POST e DELETE não têm (sem resposta, não se sabe se a NG recebeu), nem as leituras
+ * da empresa da emissão e do DANFE: a emissão segue como estava.
  */
 const TEMPO_LIMITE_DA_CONSULTA_MS = 15_000
 

@@ -1,4 +1,5 @@
-// O que o MOVA sabe da numeração da NF-e do CNPJ, para o painel pôr ao lado do que a Nota Gateway tem (#628, PR11a). Só leitura.
+// O que o MOVA sabe da numeração da NF-e do CNPJ (#628, PR11): o painel o põe ao lado do que a Nota Gateway tem, e a gravação confere por ele o maior
+// número usado e as notas em envio antes de mexer na NG. Só lê o banco.
 import { and, eq, inArray, sql, type AnyColumn } from 'drizzle-orm'
 import type { db } from '@/lib/db'
 import { grupos, nfeBlingArquivo, notasFiscaisDevolucao, notasFiscaisSaida, notasFiscaisSaidaInutilizacoes } from '@/lib/db/schema'
@@ -58,9 +59,12 @@ async function ultimasDoBling(exec: Leitor, contaId: string, cnpj: string): Prom
 }
 
 /**
- * Venda ou devolução do CNPJ, em qualquer ambiente, ainda em envio e mexida nos últimos `MINUTOS_PARA_DESCARTAR` minutos (depois disso a tela
- * já deixa descartá-la). A NG pode gastar o número dela a qualquer momento, e o POST do cadastro sobrescreve o contador. A linha "Enviando"
- * é gravada antes de a nota sair, e a emissão não muda por causa desta consulta. Erro do banco lança.
+ * Venda ou devolução do CNPJ, em qualquer ambiente, ainda em envio (nem final nem em cancelamento) e mexida nos últimos
+ * `MINUTOS_PARA_DESCARTAR` minutos. Os 15 min são o limite escolhido aqui, contado do `atualizado_em`, que o reenvio e cada consulta renovam:
+ * a tela só deixa descartar a tentativa parada em `Enviando`, e na venda conta de `criado_em`. Uma nota em `Processando` sem mexida há mais
+ * que isso passa por esta conferência. A NG pode gastar o número dela a qualquer momento, e o POST do cadastro sobrescreve o contador. A
+ * linha "Enviando" é gravada antes de a nota sair, e a emissão não muda por causa desta consulta. Não fecha a corrida (ver "O que sobra da
+ * corrida" em `docs/fiscal/ng-incluir-alterar-empresa.md`). Erro do banco lança.
  */
 export async function temNotaEmEnvio(exec: Leitor, cnpjGrupoId: string): Promise<boolean> {
   const recente = (t: typeof notasFiscaisSaida | typeof notasFiscaisDevolucao) =>
