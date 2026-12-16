@@ -1309,7 +1309,8 @@ export const openFinanceContasDespesa = pgTable('open_finance_contas_despesa', {
 ])
 
 // ─── open_finance_contas (#634, ADR-0028) ────────────────────────────────────
-// Uma linha por conta do mcp.ai que a URL do grupo já trouxe (0249). Só a expansão: nada lê nem grava ainda.
+// Uma linha por conta do mcp.ai que a URL do grupo já trouxe (0249). Quem grava é a leitura do Open Finance do grupo
+// (src/lib/open-finance-contas.ts): só a lista (banco, tipo, final, titular, vista_em e ausente_desde); as respostas ninguém grava ainda.
 // A FK composta prova no banco que o grupo é da Conta da linha. As travas de PIX e de Despesas entre grupos são
 // índices parciais. Cada flag legado (conta que já está em dois grupos hoje) sai só da trava da sua; a checagem de código cobre o resto.
 export const openFinanceContas = pgTable('open_finance_contas', {
@@ -1320,6 +1321,7 @@ export const openFinanceContas = pgTable('open_finance_contas', {
   contaMcpai:       text('conta_mcpai').notNull(),
   banco:            text('banco').notNull(),
   tipo:             text('tipo').notNull(),
+  // Os 4 últimos dígitos do número da conta (a 0249 aceita até 8): nunca o número inteiro.
   final:            text('final'),
   titularDocumento: text('titular_documento'),
   vistaEm:          timestamp('vista_em', { withTimezone: true }).notNull(),
