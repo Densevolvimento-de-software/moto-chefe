@@ -10,7 +10,7 @@ import { registrarAcaoSensivel } from '@/lib/log-acoes'
 import { geoDaLoja } from '@/lib/frete'
 import { lojaSugerida } from '@/lib/adesao-endereco'
 import { colunasSede } from '@/lib/sede-colunas'
-import { acharCnpjNaLista, somenteDigitos } from '@/lib/grupo-cnpj'
+import { acharCnpjNaLista, FRASE_LOJA_INCOMPLETA, somenteDigitos } from '@/lib/grupo-cnpj'
 import { emailsComAcesso } from '@/lib/ativacao-usuarios'
 import { certificateIsAllowedForCnpj } from '@/lib/certificado-conta'
 import { cnpjsDoGrupo } from '@/lib/grupo'
@@ -141,7 +141,7 @@ export async function criarLojaDaAdesao(
   geocodificar: typeof geoDaLoja = geoDaLoja,
 ): Promise<Resultado<{ lojaId: string; geocodificado: boolean }>> {
   const nome = p.nome.trim(), cidade = p.cidade.trim(), endereco = p.endereco.trim(), cep = p.cep.trim()
-  if (!nome || !cidade || !endereco) return { ok: false, erro: 'Preencha nome, cidade e endereço da loja' }
+  if (!nome || !cidade || !endereco) return { ok: false, erro: FRASE_LOJA_INCOMPLETA }
   const a = await adesaoComGrupo(p.adesaoId, exec)
   if (!a) return { ok: false, erro: 'Adesão não encontrada' }
   if (!('grupo' in a) || !a.grupo) return { ok: false, erro: 'Vincule a adesão a um grupo antes' }

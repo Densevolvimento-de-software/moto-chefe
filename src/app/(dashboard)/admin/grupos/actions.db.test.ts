@@ -1,14 +1,18 @@
 // Teste de banco: credencial do Mercado Pago no Editar Grupo (#51, PR5), recusas que voltam como valor
-// (#404) e o Novo Grupo, que cria numa transação só o grupo, o CNPJ dele e a 1ª loja (#632, PR5a). Fronteira
-// simulada: sessão, next/cache e a rede (Mercado Pago, mcp.ai e CEP, pelo fetch); grupo, loja, CNPJ,
-// credencial cifrada e transação rodam no Postgres descartável. Conta já ligada a outro grupo: mesma frase e
-// nada grava (barrada pela consulta antes do insert; a corrida que cai no índice único não é reproduzida aqui).
+// (#404), o Novo Grupo, que cria numa transação só o grupo, o CNPJ dele e a 1ª loja (#632, PR5a), e o Editar Grupo,
+// que grava o grupo e os CNPJs dele num Salvar só (#632, PR5b). Fronteira simulada: sessão, next/cache e a rede
+// (Mercado Pago, mcp.ai e CEP, pelo fetch); grupo, loja, CNPJ, credencial cifrada e transação rodam no Postgres
+// descartável. Conta já ligada a outro grupo: mesma frase e nada grava (barrada pela consulta antes do insert; a
+// corrida que cai no índice único não é reproduzida aqui).
 import { after, before, beforeEach, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { cnpjDeTeste, cnpjIdDoGrupo, idDoInsert, semearContaBase, semearContaVazia, semearGrupo, semearSegundoCnpj, semearUsuario, type Base } from '@/test/semear-conta'
-import { FRASE_GRUPO_COM_VARIOS_CNPJS } from '@/lib/grupo-cnpj'
+import { cnpjDeTeste, cnpjIdDoGrupo, idDoInsert, nomeDeTeste, semearCd, semearContaBase, semearContaVazia, semearDoisCnpjs, semearGrupo, semearLoja, semearUsuario, type Base } from '@/test/semear-conta'
+import { desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
+import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
+import { novoEsperando, sessaoQueSegura } from '@/test/corrida'
+import { CHAVE_GRUPO_VARIOS_CNPJS } from '@/lib/liberacao-gradual-lista'
 import { decifrar } from '@/lib/cripto'
 import { formatarCpfCnpj } from '@/lib/documento'
 
@@ -43,9 +47,10 @@ function mcpFalso(chave: string, init?: RequestInit): Response {
 }
 
 let sessao: Record<string, unknown> = {}
+const revalidados: string[] = []
 const mocks = [
   mock.module('@/lib/auth', { namedExports: { getUsuarioLogado: async () => sessao } }),
-  mock.module('next/cache', { namedExports: { revalidatePath: () => {} } }),
+  mock.module('next/cache', { namedExports: { revalidatePath: (rota: string) => { revalidados.push(rota) } } }),
 ]
 
 // /users/me: cada token responde a sua conta; token desconhecido = 401.
@@ -76,15 +81,23 @@ let db: typeof import('@/lib/db')['db']
 let execRows: typeof import('@/lib/db')['execRows']
 let acoes: typeof import('./actions')
 let FRASES_MP: typeof import('@/lib/mercadopago/frases')['FRASES_MP']
+let soltarTrava: (() => Promise<void>) | undefined
 before(async () => {
   ;({ db, execRows } = await import('@/lib/db'))
   acoes = await import('./actions')
   ;({ FRASES_MP } = await import('@/lib/mercadopago/frases'))
+  // A lista de grupos diz em quais a chave `grupo_varios_cnpjs` vale: o teste que a liga segura a trava das liberações do banco de teste.
+  soltarTrava = await travarChaveDeTeste()
 })
 after(async () => {
   globalThis.fetch = fetchOriginal
   for (const m of mocks) m.restore()
-  await (globalThis as { __pgPool?: { end(): Promise<void> } }).__pgPool?.end()
+  try {
+    await desligarLiberacao(db, CHAVE_GRUPO_VARIOS_CNPJS)
+  } finally {
+    await soltarTrava?.()
+    await (globalThis as { __pgPool?: { end(): Promise<void> } }).__pgPool?.end()
+  }
 })
 beforeEach(() => { chamadasMp = 0; consultasDeCep = 0; chavesUsadas.length = 0; mcpFalha = false })
 
@@ -128,12 +141,40 @@ const NADA = { contas: [], grupos: [], lojas: [], cnpjs: [] }
 
 const dadosDoGrupo = async (grupoId: string) => (await execRows(sql`select nome, cnpj from grupos where id = ${grupoId}`))[0] as { nome: string; cnpj: string }
 const siglaDo = async (grupoId: string) => (await execRows(sql`select sigla from grupos where id = ${grupoId}`))[0].sigla as string | null
+// Editar Grupo (#632, PR5b): o pedido leva só o que é do grupo e, em `cnpjs`, os CNPJs que a pessoa mudou (o id da linha e os 5 dados da empresa).
 const editar = async (grupoId: string, extra: Record<string, unknown>) => {
   const g = await dadosDoGrupo(grupoId)
-  return acoes.editarGrupoAction(grupoId, { nome: g.nome, cnpj: g.cnpj, ativo: true, ...extra })
+  return acoes.editarGrupoAction(grupoId, { nome: g.nome, ativo: true, cnpjs: [], ...extra })
 }
+const DADOS_DA_EMPRESA = {
+  razaoSocial: 'EMPRESA CORRIGIDA LTDA', enderecoSede: 'Rua Corrigida, 20', cidadeSede: 'Cidade Corrigida', comarcaForo: 'Comarca Corrigida',
+  emailContador: 'corrigido@teste.invalid',
+}
+// Os mesmos 5 campos como saem do banco.
+const DADOS_NO_BANCO = {
+  razao_social: 'EMPRESA CORRIGIDA LTDA', endereco_sede: 'Rua Corrigida, 20', cidade_sede: 'Cidade Corrigida', comarca_foro: 'Comarca Corrigida',
+  email_contador: 'corrigido@teste.invalid',
+}
+const empresa = (id: string, extra: Record<string, unknown> = {}) => ({ id, ...DADOS_DA_EMPRESA, ...extra })
+const SEM_AVISO = { ok: true, dados: { aviso: null } }
+// Frases por extenso: se o texto mudar, o teste avisa (a 1ª é a de editarCnpjDoGrupo, a 2ª só a tela velha ou um pedido forjado chega a ver).
+const FRASE_CNPJ_NAO_ENCONTRADO = 'CNPJ não encontrado neste grupo.'
+const FRASE_PEDIDO_INCOMPLETO = 'O pedido está incompleto ou desatualizado. Recarregue a página e tente de novo.'
+/** Estado do grupo e das suas linhas de cnpjs_grupo: serve para provar que um pedido recusado não mexeu em nada. */
+const fotoDoGrupo = async (grupoId: string) => ({
+  grupo: (await execRows(sql`select nome, cnpj, razao_social, endereco_sede, cidade_sede, comarca_foro, email_contador, sigla, ativo
+    from grupos where id = ${grupoId}`))[0],
+  cnpjs: await execRows(sql`select id, cnpj, razao_social, endereco_sede, cidade_sede, comarca_foro, email_contador, ativo
+    from cnpjs_grupo where grupo_id = ${grupoId} order by id`),
+})
 const config = async (grupoId: string) => (await execRows(sql`select token, user_id, atualizado_por, ultima_importacao_em,
   ultimo_resumo, ultima_falha_em, ultima_falha_erro, titular_documento from mercadopago_config where grupo_id = ${grupoId}`))[0]
+
+/** Conta com um grupo de 2 CNPJs (A na loja da base, B na loja B; cada um com os seus dados), com o admin_geral e o aux_adm do arquivo. */
+async function contaComDoisCnpjs(nome: string) {
+  const g = await semearDoisCnpjs(db, { prefixo: 'MPCRED', nome: `${nome} ${randomUUID()}` })
+  return { ...g, adminId: await semearUsuario(db, g, { papel: 'admin_geral' }), auxId: await semearUsuario(db, g, { papel: 'aux_adm' }) }
+}
 
 test('admin_geral grava o token cifrado e a conta do /users/me; a lista leva só "conectado" e o final', async () => {
   const a = await conta('A')
@@ -197,9 +238,11 @@ test('a conta do Mercado Pago já ligada a um grupo de outra Conta: mesma frase,
   comoAdmin(a)
   const { token } = tokenDeConta()
   await editar(b.grupoId, { mpToken: token })
-  const r = await acoes.editarGrupoAction(a.grupoId, { nome: 'Nome novo que não grava', cnpj: (await dadosDoGrupo(a.grupoId)).cnpj, ativo: true, mpToken: token })
+  const antes = await fotoDoGrupo(a.grupoId)
+  // Os dados do CNPJ já foram gravados quando o Mercado Pago recusa, dentro da mesma transação: a recusa desfaz o grupo e o CNPJ.
+  const r = await editar(a.grupoId, { nome: 'Nome novo que não grava', mpToken: token, cnpjs: [empresa(await cnpjIdDoGrupo(db, a.grupoId))] })
   assert.deepEqual(r, { ok: false, erro: FRASES_MP.jaLigada })
-  assert.notEqual((await dadosDoGrupo(a.grupoId)).nome, 'Nome novo que não grava')
+  assert.deepEqual(await fotoDoGrupo(a.grupoId), antes)
   assert.equal(await config(a.grupoId), undefined)
 })
 
@@ -212,12 +255,9 @@ test('token recusado pelo Mercado Pago volta como frase (não como erro lançado
 })
 
 // #404: com throw, o build de produção troca a frase por "Minified React error #441".
-// #626: CNPJ do grupo com 13 ou 15 números: a action responde com a frase e nenhum grupo grava esse CNPJ.
-test('CNPJ do grupo com 13 ou 15 números: a action recusa com a frase, na criação e na edição, e nada grava', async () => {
-  const a = await conta('A')
-  comoAdmin(a)
-  const antes = (await dadosDoGrupo(a.grupoId)).cnpj
-  const frase = { ok: false, erro: 'CNPJ precisa ter 14 números (com ou sem pontos, barra e traço).' }
+// #626: CNPJ do grupo com 13 ou 15 números: a action responde com a frase e nenhum grupo grava esse CNPJ. O Editar Grupo não leva mais o número (#632, PR5b).
+test('CNPJ com 13 ou 15 números no Novo Grupo: a action recusa com a frase, e nada grava', async () => {
+  comoAdmin(await conta('A'))
   const treze = CNPJ_VALIDO.slice(0, 13)
   const quinze = `${CNPJ_VALIDO}2`
   for (const errado of [treze, quinze]) {
@@ -225,8 +265,6 @@ test('CNPJ do grupo com 13 ou 15 números: a action recusa com a frase, na cria�
     assert.deepEqual(await valor(acoes.criarGrupoAction(dados)), recusaCom(FRASE_CNPJ_INVALIDO))
     assert.deepEqual(await doPedido(dados.nome), NADA)
   }
-  assert.deepEqual(await valor(acoes.editarGrupoAction(a.grupoId, { nome: 'X', cnpj: treze, ativo: true })), frase)
-  assert.equal((await dadosDoGrupo(a.grupoId)).cnpj, antes)
   assert.equal((await execRows(sql`select id from grupos where cnpj in (${treze}, ${quinze})`)).length, 0)
 })
 
@@ -237,13 +275,13 @@ test('recusas de criar e editar voltam como valor: nome vazio, Conta inexistente
   const semConta = novoGrupo({ contaId: randomUUID() })
   assert.deepEqual(await valor(acoes.criarGrupoAction(semConta)), { ok: false, erro: 'Conta não encontrada' })
   assert.deepEqual(await doPedido(semConta.nome), NADA)
-  assert.deepEqual(await valor(acoes.editarGrupoAction(a.grupoId, { nome: 'X', cnpj: '', ativo: true })), { ok: false, erro: 'CNPJ obrigatório' })
+  assert.deepEqual(await valor(editar(a.grupoId, { nome: ' ' })), { ok: false, erro: 'Nome obrigatório' })
   chamadasMp = 0
   for (const id of [randomUUID(), 'nao-e-uuid']) {
-    assert.deepEqual(await valor(acoes.editarGrupoAction(id, { nome: 'X', cnpj: CNPJ_VALIDO, ativo: true, mpToken: tokenDeConta().token })), { ok: false, erro: 'Grupo não encontrado' })
+    assert.deepEqual(await valor(acoes.editarGrupoAction(id, { nome: 'X', ativo: true, cnpjs: [], mpToken: tokenDeConta().token })), { ok: false, erro: 'Grupo não encontrado' })
   }
   assert.equal(chamadasMp, 0)
-  assert.deepEqual(await valor(acoes.editarGrupoAction(a.grupoId, { nome: 'X', cnpj: CNPJ_VALIDO, ativo: true, mcpaiEndpointUrl: 'http://x' })),
+  assert.deepEqual(await valor(editar(a.grupoId, { mcpaiEndpointUrl: 'http://x' })),
     { ok: false, erro: 'A chave do mcp.ai precisa ser a URL do endpoint, começando com https://' })
 })
 
@@ -283,7 +321,7 @@ test('token novo apaga a falha da última rodada; outra conta apaga também o re
 })
 
 // Decisão do Luis (#51): o aviso de CNPJ fica guardado e aparece no diálogo; a lista compara na hora e manda só o booleano.
-test('titular de outro CNPJ: grava só os dígitos, a lista avisa sem mandar o documento e acompanha a edição do CNPJ', async () => {
+test('titular de outro CNPJ: grava só os dígitos e a lista avisa sem mandar o documento', async () => {
   const a = await conta('A')
   comoAdmin(a)
   const digitos = cnpjDeTeste()
@@ -297,10 +335,6 @@ test('titular de outro CNPJ: grava só os dígitos, a lista avisa sem mandar o d
   assert.equal((await linha()).mpOutroCnpj, true)
   assert.equal(JSON.stringify(await linha()).includes(digitos), false)
   assert.equal(JSON.stringify(await linha()).includes(outro), false)
-
-  // O grupo passa a ter o CNPJ do titular: o aviso some sem gravar a credencial de novo.
-  await editar(a.grupoId, { cnpj: outro })
-  assert.equal((await linha()).mpOutroCnpj, false)
 })
 
 test('Mercado Pago sem o documento do titular: grava nulo e não avisa', async () => {
@@ -349,7 +383,7 @@ test('grupo sem chave própria (usa a global da env): recusa os ids e nada grava
   const a = await conta('A')
   comoAdmin(a)
   const antes = await dadosDoGrupo(a.grupoId)
-  const r = await acoes.editarGrupoAction(a.grupoId, { nome: 'Nome que não grava', cnpj: antes.cnpj, ativo: true, mcpaiContasPix: 'conta-1' })
+  const r = await editar(a.grupoId, { nome: 'Nome que não grava', mcpaiContasPix: 'conta-1' })
   assert.equal(r.ok, false)
   assert.match(r.ok ? '' : r.erro, /chave própria/)
   assert.deepEqual(await idsPix(a.grupoId), [])
@@ -560,78 +594,292 @@ test('a frase do CNPJ repetido é a mesma para a mesma Conta e para outra Conta'
   }
 })
 
-test('editar grupo com CNPJ de outro grupo: a frase volta, e o grupo mantém nome e CNPJ', async () => {
+// ─── Editar Grupo: o grupo e os CNPJs dele num Salvar só (#632, PR5b) ───────────────────────────────────────────────────────
+// `cnpjs` leva os CNPJs que a pessoa mudou: o id da linha e os 5 dados da empresa. O número do CNPJ não muda e o grupo não leva mais CNPJ nem
+// dados fiscais. Qualquer recusa (CNPJ que não é do grupo, pedido incompleto, Mercado Pago) não grava nada: nem o grupo, nem os CNPJs.
+
+test('grupo com 2 CNPJs: editar um grava os 5 dados só na linha dele; o outro CNPJ, os números e os dados do grupo ficam como estavam, mesmo com os do grupo forjados', async () => {
+  const g = await contaComDoisCnpjs('Dois')
+  comoAdmin(g)
+  const antes = await fotoDoGrupo(g.grupoId)
+
+  assert.deepEqual(await editar(g.grupoId, {
+    nome: 'Nome novo', sigla: 'nn', cnpj: cnpjDeTeste(), razaoSocial: 'RAZAO FORJADA', enderecoSede: 'FORJADO', cnpjs: [empresa(g.cnpjAId)],
+  }), SEM_AVISO)
+
+  const depois = await fotoDoGrupo(g.grupoId)
+  assert.deepEqual(depois.grupo, { ...antes.grupo, nome: 'Nome novo', sigla: 'NN' })
+  assert.deepEqual(depois.cnpjs.find(c => c.id === g.cnpjAId), { id: g.cnpjAId, cnpj: g.cnpjA, ...DADOS_NO_BANCO, ativo: true })
+  assert.deepEqual(depois.cnpjs.find(c => c.id === g.cnpjBId), antes.cnpjs.find(c => c.id === g.cnpjBId))
+})
+
+test('grupo de 1 CNPJ: a linha do CNPJ e o grupo ficam com o digitado, nos dois lugares, e o nome e a sigla também; o número segue como estava', async () => {
+  const a = await conta('A')
+  comoAdmin(a)
+  const cnpjId = await cnpjIdDoGrupo(db, a.grupoId)
+  const { grupo: antes } = await fotoDoGrupo(a.grupoId)
+
+  assert.deepEqual(await editar(a.grupoId, { nome: 'Nome novo', sigla: 'nn', cnpjs: [empresa(cnpjId)] }), SEM_AVISO)
+
+  const { grupo, cnpjs } = await fotoDoGrupo(a.grupoId)
+  assert.deepEqual(cnpjs, [{ id: cnpjId, cnpj: antes.cnpj, ...DADOS_NO_BANCO, ativo: true }])
+  assert.deepEqual(grupo, { ...antes, nome: 'Nome novo', sigla: 'NN', ...DADOS_NO_BANCO })
+})
+
+// O espelho da 0253 regrava a linha do CNPJ com o que está em `grupos` quando o update do grupo leva `ativo`, como o do Editar Grupo. Conserto
+// de número errado feito só na linha (o caminho "no banco", sem a chave de vários CNPJs) não pode ser desfeito por um Editar Grupo qualquer.
+test('conserto feito só na linha do CNPJ, com o grupo ainda no dado antigo: o Editar Grupo não o desfaz, e o grupo passa a ter o da linha', async () => {
+  const a = await conta('A')
+  comoAdmin(a)
+  const cnpjId = await cnpjIdDoGrupo(db, a.grupoId)
+  const consertado = cnpjDeTeste()
+  await execRows(sql`update cnpjs_grupo set cnpj = ${consertado}, razao_social = 'RAZAO CONSERTADA' where id = ${cnpjId}`)
+
+  assert.equal((await editar(a.grupoId, { nome: 'Nome novo' })).ok, true)
+
+  const { grupo, cnpjs } = await fotoDoGrupo(a.grupoId)
+  assert.deepEqual([cnpjs[0].cnpj, cnpjs[0].razao_social], [consertado, 'RAZAO CONSERTADA'])
+  assert.deepEqual([grupo.cnpj, grupo.razao_social, grupo.nome], [consertado, 'RAZAO CONSERTADA', 'Nome novo'])
+})
+
+test('campo da empresa vazio ou só com espaços apaga o dado (foi a pessoa que esvaziou), nos dois lugares; o texto sai aparado', async () => {
+  const a = await conta('A')
+  comoAdmin(a)
+  const cnpjId = await cnpjIdDoGrupo(db, a.grupoId)
+  await editar(a.grupoId, { cnpjs: [empresa(cnpjId)] })
+  const { grupo: antes } = await fotoDoGrupo(a.grupoId)
+
+  assert.equal((await editar(a.grupoId, { cnpjs: [empresa(cnpjId, { emailContador: '', razaoSocial: '   ', cidadeSede: ' Cidade nova ' })] })).ok, true)
+
+  const esperado = { ...DADOS_NO_BANCO, email_contador: null, razao_social: null, cidade_sede: 'Cidade nova' }
+  const { grupo, cnpjs } = await fotoDoGrupo(a.grupoId)
+  assert.deepEqual(cnpjs, [{ id: cnpjId, cnpj: antes.cnpj, ...esperado, ativo: true }])
+  assert.deepEqual(grupo, { ...antes, ...esperado })
+})
+
+// #891: o servidor monta o que grava campo a campo. O número do CNPJ não muda por aqui, nem o grupo troca de dono.
+test('pedido forjado: o número e os dados fiscais no pedido do grupo, e o número, o ativo e o grupo dentro de um CNPJ, não mudam nada', async () => {
   const a = await conta('A')
   const b = await conta('B')
   comoAdmin(a)
-  const antes = await dadosDoGrupo(a.grupoId)
-  const r = await valor(acoes.editarGrupoAction(a.grupoId, { nome: 'Nome que não grava', cnpj: (await dadosDoGrupo(b.grupoId)).cnpj, ativo: true }))
-  assert.deepEqual(r, { ok: false, erro: FRASE_CNPJ_REPETIDO })
-  assert.deepEqual(await dadosDoGrupo(a.grupoId), antes)
+  const cnpjId = await cnpjIdDoGrupo(db, a.grupoId)
+  const { grupo: antes } = await fotoDoGrupo(a.grupoId)
+  const antesB = await fotoDoGrupo(b.grupoId)
+  const forjado = cnpjDeTeste()
+
+  assert.deepEqual(await editar(a.grupoId, {
+    cnpj: forjado, razaoSocial: 'RAZAO FORJADA', enderecoSede: 'FORJADO', cidadeSede: 'FORJADA', comarcaForo: 'FORJADA', emailContador: 'forjado@teste.invalid',
+    cnpjs: [empresa(cnpjId, { cnpj: forjado, ativo: false, grupoId: b.grupoId })],
+  }), SEM_AVISO)
+
+  const { grupo, cnpjs } = await fotoDoGrupo(a.grupoId)
+  assert.deepEqual(cnpjs, [{ id: cnpjId, cnpj: antes.cnpj, ...DADOS_NO_BANCO, ativo: true }])
+  assert.deepEqual(grupo, { ...antes, ...DADOS_NO_BANCO })
+  assert.deepEqual(await fotoDoGrupo(b.grupoId), antesB)
+  assert.equal((await execRows(sql`select id from cnpjs_grupo where cnpj = ${forjado}`)).length, 0)
 })
 
-test('editar grupo com CNPJ livre grava o novo CNPJ', async () => {
-  const a = await conta('A')
-  comoAdmin(a)
-  const novo = cnpjDeTeste()
-  assert.deepEqual(await valor(acoes.editarGrupoAction(a.grupoId, { nome: 'Nome livre', cnpj: novo, ativo: true })), { ok: true, dados: { aviso: null } })
-  assert.equal((await dadosDoGrupo(a.grupoId)).cnpj, novo)
-})
-
-test('pedido forjado: aux_adm e admin_socio da Conta B não trocam o CNPJ do grupo da Conta A', async () => {
-  const a = await conta('A')
-  const b = await conta('B')
-  const antes = await dadosDoGrupo(a.grupoId)
-  for (const papel of ['aux_adm', 'admin_socio']) {
-    sessao = { id: b.auxId, papel }
-    assert.deepEqual(await valor(acoes.editarGrupoAction(a.grupoId, { nome: antes.nome, cnpj: cnpjDeTeste(), ativo: true })),
-      { ok: false, erro: 'Acesso restrito ao Admin Geral' })
-  }
-  assert.deepEqual(await dadosDoGrupo(a.grupoId), antes)
-})
-
-/** Estado do grupo e das suas linhas de cnpjs_grupo: serve para provar que um pedido recusado não mexeu em nada. */
-const fotoDoGrupo = async (grupoId: string) => ({
-  grupo: (await execRows(sql`select nome, cnpj, razao_social, endereco_sede, cidade_sede, comarca_foro, sigla, ativo
-    from grupos where id = ${grupoId}`))[0],
-  cnpjs: await execRows(sql`select id, cnpj, razao_social, endereco_sede, cidade_sede, comarca_foro, ativo
-    from cnpjs_grupo where grupo_id = ${grupoId} order by id`),
-})
-
-test('grupo com 2 CNPJs: a edição recusa com a frase, e grupos e as duas linhas de cnpjs_grupo ficam iguais', async () => {
-  const a = await conta('A')
-  comoAdmin(a)
-  await cnpjIdDoGrupo(db, a.grupoId)
-  await semearSegundoCnpj(db, a.grupoId)
-  const antes = await fotoDoGrupo(a.grupoId)
-  const { token } = tokenDeConta()
-  assert.deepEqual(await valor(editar(a.grupoId, { nome: 'Nome que não grava', razaoSocial: 'RAZAO QUE NAO GRAVA', mpToken: token })),
-    { ok: false, erro: FRASE_GRUPO_COM_VARIOS_CNPJS })
-  assert.equal(chamadasMp, 0)
-  assert.deepEqual(await fotoDoGrupo(a.grupoId), antes)
-})
-
-test('grupo de 1 CNPJ: a linha do CNPJ leva o cadastro novo com só dígitos, e grupos segue com a máscara digitada', async () => {
-  const a = await conta('A')
-  comoAdmin(a)
-  const cnpj = cnpjDeTeste()
-  const mascarado = `${cnpj.slice(0, 2)}.${cnpj.slice(2, 5)}.${cnpj.slice(5, 8)}/${cnpj.slice(8, 12)}-${cnpj.slice(12)}`
-  assert.deepEqual(await valor(acoes.editarGrupoAction(a.grupoId, { nome: 'Nome novo', cnpj: mascarado, ativo: true, razaoSocial: 'EMPRESA NOVA LTDA',
-    enderecoSede: 'Rua Nova, 1', cidadeSede: 'Cidade Nova', comarcaForo: 'Comarca Nova' })), { ok: true, dados: { aviso: null } })
-  assert.equal((await dadosDoGrupo(a.grupoId)).cnpj, mascarado)
-  assert.deepEqual(await execRows(sql`select cnpj, razao_social, endereco_sede, cidade_sede, comarca_foro from cnpjs_grupo where grupo_id = ${a.grupoId}`),
-    [{ cnpj, razao_social: 'EMPRESA NOVA LTDA', endereco_sede: 'Rua Nova, 1', cidade_sede: 'Cidade Nova', comarca_foro: 'Comarca Nova' }])
-})
-
-test('pedido forjado: admin_geral da Conta A com grupo, conta e linha de CNPJ da Conta B não muda nada na Conta B', async () => {
+test('pedido forjado: admin_geral da Conta A com grupo, conta e linha de CNPJ da Conta B no pedido não muda nada na Conta B', async () => {
   const a = await conta('A')
   const b = await conta('B')
   comoAdmin(a)
   const antesB = await fotoDoGrupo(b.grupoId)
   const cnpjDoB = await cnpjIdDoGrupo(db, b.grupoId)
-  assert.equal((await editar(a.grupoId, { razaoSocial: 'EMPRESA DA A', grupoId: b.grupoId, contaId: b.contaId, cnpjGrupoId: cnpjDoB, id: cnpjDoB })).ok, true)
+  const deB = { grupoId: b.grupoId, contaId: b.contaId, cnpjGrupoId: cnpjDoB }
+  assert.equal((await editar(a.grupoId, { ...deB, id: cnpjDoB, cnpjs: [empresa(await cnpjIdDoGrupo(db, a.grupoId), deB)] })).ok, true)
   assert.deepEqual(await fotoDoGrupo(b.grupoId), antesB)
-  assert.deepEqual(await execRows(sql`select razao_social from cnpjs_grupo where grupo_id = ${a.grupoId}`), [{ razao_social: 'EMPRESA DA A' }])
+  assert.deepEqual(await execRows(sql`select razao_social from cnpjs_grupo where grupo_id = ${a.grupoId}`), [{ razao_social: DADOS_NO_BANCO.razao_social }])
+})
+
+test('pedido incompleto: um CNPJ sem um dos 5 dados ou sem id, ou "cnpjs" que não é uma lista: o pedido inteiro é recusado, e o dado salvo não vira nulo', async () => {
+  const a = await conta('A')
+  comoAdmin(a)
+  const cnpjId = await cnpjIdDoGrupo(db, a.grupoId)
+  await editar(a.grupoId, { cnpjs: [empresa(cnpjId)] })
+  const antes = await fotoDoGrupo(a.grupoId)
+  const { token } = tokenDeConta()
+  const pedidos: unknown[] = [
+    ...Object.keys(DADOS_DA_EMPRESA).flatMap(campo => [undefined, null, 42, ['x']].map(ruim => [empresa(cnpjId, { [campo]: ruim })])),
+    [{ ...DADOS_DA_EMPRESA }], [empresa(cnpjId, { id: 42 })], [null], ['texto'], undefined, null, 'texto', { 0: empresa(cnpjId) },
+  ]
+  chamadasMp = 0
+  for (const cnpjs of pedidos) {
+    assert.deepEqual(await editar(a.grupoId, { nome: 'Nome que não grava', mpToken: token, cnpjs }), recusaCom(FRASE_PEDIDO_INCOMPLETO), JSON.stringify(cnpjs) ?? String(cnpjs))
+  }
+  assert.equal(chamadasMp, 0)
+  assert.deepEqual(await fotoDoGrupo(a.grupoId), antes)
+  assert.equal(await config(a.grupoId), undefined)
+})
+
+// A razão social do CNPJ aparece no seletor "CNPJ da loja" do Nova Loja (admin/lojas): a página velha mostraria a razão de antes.
+test('editar o grupo atualiza a lista de grupos e a de lojas', async () => {
+  const a = await conta('A')
+  comoAdmin(a)
+  revalidados.length = 0
+  assert.equal((await editar(a.grupoId, { cnpjs: [empresa(await cnpjIdDoGrupo(db, a.grupoId))] })).ok, true)
+  assert.ok(['/admin/grupos', '/admin/lojas'].every(rota => revalidados.includes(rota)), `revalidou: ${revalidados.join(', ')}`)
+})
+
+test('a recusa no 2º CNPJ do pedido desfaz o grupo e o 1º CNPJ, e a credencial do Mercado Pago não é gravada', async () => {
+  const g = await contaComDoisCnpjs('Desfaz')
+  comoAdmin(g)
+  const antes = await fotoDoGrupo(g.grupoId)
+
+  const r = await editar(g.grupoId, { nome: 'Nome que não grava', ativo: false, sigla: 'xx', mpToken: tokenDeConta().token, cnpjs: [empresa(g.cnpjAId), empresa(randomUUID())] })
+
+  assert.deepEqual(r, recusaCom(FRASE_CNPJ_NAO_ENCONTRADO))
+  assert.deepEqual(await fotoDoGrupo(g.grupoId), antes)
+  assert.equal(await config(g.grupoId), undefined)
+})
+
+test('CNPJ que não é do grupo (de um grupo irmão da mesma Conta ou de outra Conta, inexistente ou nem um id): a mesma frase, e nada grava em nenhum grupo', async () => {
+  const a = await conta('A')
+  const irmao = await semearGrupo(db, a.contaId, { prefixo: 'MPCRED', nome: `Irmao ${randomUUID()}`, cnpj: cnpjDeTeste() })
+  const b = await conta('B')
+  comoAdmin(a)
+  const doA = await cnpjIdDoGrupo(db, a.grupoId)
+  const fotos = async () => [await fotoDoGrupo(a.grupoId), await fotoDoGrupo(irmao.grupoId), await fotoDoGrupo(b.grupoId)]
+  const antes = await fotos()
+
+  for (const alheio of [await cnpjIdDoGrupo(db, irmao.grupoId), await cnpjIdDoGrupo(db, b.grupoId), randomUUID(), 'nao-e-um-id', '']) {
+    assert.deepEqual(await editar(a.grupoId, { nome: 'Nome que não grava', cnpjs: [empresa(alheio)] }), recusaCom(FRASE_CNPJ_NAO_ENCONTRADO), alheio)
+  }
+  // O CNPJ é deste grupo, mas o pedido aponta o grupo irmão: o par não fecha.
+  assert.deepEqual(await editar(irmao.grupoId, { cnpjs: [empresa(doA)] }), recusaCom(FRASE_CNPJ_NAO_ENCONTRADO))
+
+  assert.deepEqual(await fotos(), antes)
+})
+
+// Guarda (a recusa vem antes de tudo, como antes): quem não é admin_geral não descobre se o grupo existe.
+test('aux_adm, admin_socio e admin_rede da Conta B, e o admin_socio do próprio grupo, não editam o grupo nem os CNPJs; ids que nem existem recebem a mesma recusa', async () => {
+  const a = await conta('A')
+  const b = await conta('B')
+  const antes = await fotoDoGrupo(a.grupoId)
+  const cnpjId = await cnpjIdDoGrupo(db, a.grupoId)
+  const recusa = recusaCom('Acesso restrito ao Admin Geral')
+  const pedidos = async (quem: string) => {
+    assert.deepEqual(await editar(a.grupoId, { nome: 'Nome que não grava', cnpjs: [empresa(cnpjId)] }), recusa, quem)
+    assert.deepEqual(await acoes.editarGrupoAction(randomUUID(), { nome: 'X', ativo: true, cnpjs: [empresa(randomUUID())] }), recusa, quem)
+  }
+  chamadasMp = 0
+
+  for (const papel of ['aux_adm', 'admin_socio', 'admin_rede']) {
+    sessao = { id: b.auxId, papel }
+    await pedidos(`${papel} da Conta B`)
+  }
+  sessao = { id: a.auxId, papel: 'admin_socio' }
+  await pedidos('admin_socio do próprio grupo')
+
+  assert.equal(chamadasMp, 0)
+  assert.deepEqual(await fotoDoGrupo(a.grupoId), antes)
+})
+
+test('grupo inativo: com 1 CNPJ a linha dele acompanha o ativo do grupo, nos dois sentidos; com 2 ou mais, as linhas não mudam de ativo', async () => {
+  const a = await conta('A')
+  comoAdmin(a)
+  const ativos = async (grupoId: string) => { const f = await fotoDoGrupo(grupoId); return { grupo: f.grupo.ativo, linhas: f.cnpjs.map(c => c.ativo) } }
+
+  assert.equal((await editar(a.grupoId, { ativo: false })).ok, true)
+  assert.deepEqual(await ativos(a.grupoId), { grupo: false, linhas: [false] })
+  assert.equal((await editar(a.grupoId, { ativo: true, cnpjs: [empresa(await cnpjIdDoGrupo(db, a.grupoId))] })).ok, true)
+  assert.deepEqual(await ativos(a.grupoId), { grupo: true, linhas: [true] })
+
+  const g = await contaComDoisCnpjs('Inativo')
+  comoAdmin(g)
+  assert.equal((await editar(g.grupoId, { ativo: false, cnpjs: [empresa(g.cnpjAId)] })).ok, true)
+  assert.deepEqual(await ativos(g.grupoId), { grupo: false, linhas: [true, true] })
+})
+
+test('Mercado Pago: o titular que é o 2º CNPJ do grupo não avisa; o de um CNPJ que não é do grupo avisa', async () => {
+  const g = await contaComDoisCnpjs('Titular')
+  comoAdmin(g)
+
+  assert.deepEqual(await editar(g.grupoId, { mpToken: tokenDeConta({ documento: formatarCpfCnpj(g.cnpjB) }).token }), SEM_AVISO)
+  assert.equal((await config(g.grupoId)).titular_documento, g.cnpjB)
+  assert.deepEqual(await editar(g.grupoId, { mpToken: tokenDeConta({ documento: formatarCpfCnpj(cnpjDeTeste()) }).token }), { ok: true, dados: { aviso: FRASES_MP.outroCnpj } })
+})
+
+// A edição lê os CNPJs do grupo depois de trancá-lo: o 2º CNPJ que outra gravação criou enquanto ela esperava já vale. A outra sessão faz o
+// papel de quem cria o 2º CNPJ.
+test('editar espera quem está mexendo no grupo e vê o 2º CNPJ que ele gravou: as linhas não mudam de ativo e o grupo não recebe a cópia', async () => {
+  const a = await conta('A')
+  comoAdmin(a)
+  const cnpjId = await cnpjIdDoGrupo(db, a.grupoId)
+  const antes = await fotoDoGrupo(a.grupoId)
+  const segundo = cnpjDeTeste()
+  const sessaoQueMexe = await sessaoQueSegura(url)
+  try {
+    await sessaoQueMexe.travar('select id from grupos where id = $1 for no key update', [a.grupoId])
+    const nossa = editar(a.grupoId, { ativo: false, cnpjs: [empresa(cnpjId)] }).then(r => r, (e: unknown) => e)
+    await novoEsperando(sessaoQueMexe, [sessaoQueMexe.pid])
+    await sessaoQueMexe.travar('insert into cnpjs_grupo (grupo_id, cnpj) values ($1, $2)', [a.grupoId, segundo])
+    await sessaoQueMexe.soltar()
+
+    assert.deepEqual(await nossa, SEM_AVISO)
+  } finally {
+    await sessaoQueMexe.fim()
+  }
+
+  const depois = await fotoDoGrupo(a.grupoId)
+  assert.equal(depois.cnpjs.length, 2)
+  assert.deepEqual(depois.cnpjs.find(c => c.id === cnpjId), { id: cnpjId, cnpj: antes.grupo.cnpj, ...DADOS_NO_BANCO, ativo: true })
+  assert.equal(depois.cnpjs.find(c => c.cnpj === segundo)?.ativo, true)
+  // Com 2 CNPJs o grupo não recebe a cópia dos dados da linha; só o ativo dele mudou.
+  assert.deepEqual(depois.grupo, { ...antes.grupo, ativo: false })
+})
+
+// Guarda: as duas gravações passam pela mesma linha do grupo, uma de cada vez.
+test('duas edições ao mesmo tempo no mesmo grupo: o grupo e o CNPJ ficam com o que uma delas mandou, inteiro', async () => {
+  const a = await conta('A')
+  comoAdmin(a)
+  const cnpjId = await cnpjIdDoGrupo(db, a.grupoId)
+  const nomes = ['um', 'dois'].map(n => `Edicao ${n} ${randomUUID()}`)
+
+  const respostas = await Promise.all(nomes.map((nome, i) => editar(a.grupoId, { nome, cnpjs: [empresa(cnpjId, { razaoSocial: `RAZAO ${i}` })] })))
+
+  assert.deepEqual(respostas, [SEM_AVISO, SEM_AVISO])
+  const { grupo, cnpjs } = await fotoDoGrupo(a.grupoId)
+  const quem = nomes.indexOf(String(grupo.nome))
+  assert.notEqual(quem, -1)
+  assert.deepEqual([cnpjs[0].razao_social, grupo.razao_social], [`RAZAO ${quem}`, `RAZAO ${quem}`])
+})
+
+// A lista é o que a tela do Editar Grupo lê: os CNPJs de cada grupo (os 5 dados e as lojas que os usam, as inativas também) e se a chave vale.
+test('lista de grupos: cada grupo leva os CNPJs com os 5 dados e os nomes das lojas que os usam, e diz se a chave de vários CNPJs vale para ele', async () => {
+  const g = await contaComDoisCnpjs('Lista')
+  comoAdmin(g)
+  const lojaA = nomeDeTeste('MPCRED', g.nome, 'Loja')
+  const lojaA2 = `Zeta ${lojaA}`
+  await semearLoja(db, g.grupoId, lojaA2, g.cnpjAId)
+  await execRows(sql`update lojas set ativa = false where nome = ${lojaA2}`)
+  await semearCd(db, g.grupoId, `CD ${lojaA}`)
+  const sem = await conta('Sem chave')
+  try {
+    await ligarLiberacao(db, CHAVE_GRUPO_VARIOS_CNPJS, 'escolhidos', [g.grupoId])
+    const lista = await acoes.listarGruposAction()
+    const doGrupo = lista.find(x => x.id === g.grupoId)!
+
+    assert.equal(doGrupo.variosCnpjs, true)
+    assert.deepEqual(doGrupo.cnpjs.find(c => c.id === g.cnpjAId), {
+      id: g.cnpjAId, grupoId: g.grupoId, cnpj: g.cnpjA, razaoSocial: 'EMPRESA A', enderecoSede: 'Sede A', cidadeSede: 'Cidade A', comarcaForo: 'Comarca A', emailContador: null, lojas: [lojaA, lojaA2],
+    })
+    assert.deepEqual(doGrupo.cnpjs.find(c => c.id === g.cnpjBId)?.lojas, [nomeDeTeste('MPCRED', g.nome, 'Loja B')])
+    assert.equal(doGrupo.cnpjs.length, 2)
+    const doSem = lista.find(x => x.id === sem.grupoId)!
+    assert.equal(doSem.variosCnpjs, false)
+    assert.deepEqual(doSem.cnpjs.map(c => c.lojas), [[nomeDeTeste('MPCRED', sem.nome, 'Loja')]])
+  } finally {
+    await desligarLiberacao(db, CHAVE_GRUPO_VARIOS_CNPJS)
+  }
+})
+
+// Guarda: a lista leva dado de todas as Contas, e só o admin_geral a lê.
+test('lista de grupos: aux_adm, admin_socio e admin_rede são recusados', async () => {
+  const a = await conta('A')
+  for (const papel of ['aux_adm', 'admin_socio', 'admin_rede']) {
+    sessao = { id: a.auxId, papel }
+    assert.deepEqual(await valor(acoes.listarGruposAction()), { lancou: 'Acesso restrito ao Admin Geral' }, papel)
+  }
 })
 
 // #633: o titular é o 2º CNPJ do grupo, e não o 1º: a lista não avisa. Antes, comparava com grupos.cnpj.

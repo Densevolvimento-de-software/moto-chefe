@@ -8,7 +8,7 @@ import { geocodificarSeInformado } from '@/lib/frete'
 import { cifrarSenhaFabrica } from '@/lib/fabrica-senha'
 import { motoNaoArquivada } from '@/lib/queries/showroom'
 import { acao, RecusaUsuario, type ResultadoAction } from '@/lib/resultado-action'
-import { criarCnpjDoGrupo, editarCnpjDoGrupo, travarGrupo, type DadosDaEmpresa, type DadosDoCnpj } from '@/lib/cnpj-da-loja-cadastro'
+import { criarCnpjDoGrupo, travarGrupo, type DadosDaEmpresa, type DadosDoCnpj } from '@/lib/cnpj-da-loja-cadastro'
 import { escolherCnpjDoGrupo, FRASE_CNPJ_NAO_ENCONTRADO, FRASE_UM_CNPJ_SO, regrasDaLojaNova } from '@/lib/grupo-cnpj'
 import { cnpjsDoGrupo } from '@/lib/grupo'
 import { CHAVE_GRUPO_VARIOS_CNPJS } from '@/lib/liberacao-gradual-lista'
@@ -109,23 +109,6 @@ async function criarLoja(formData: FormData) {
   })
   revalidatePath('/admin/lojas')
   return { geocodificado }
-}
-
-/**
- * Corrige os 5 dados da empresa de um CNPJ do grupo (`razaoSocial`, `enderecoSede`, `cidadeSede`, `comarcaForo`,
- * `emailContador`). O número não muda: o servidor monta o que grava com esses 5 campos e nunca lê `cnpj` do formulário.
- */
-export async function editarCnpjDoGrupoAction(grupoId: string, cnpjGrupoId: string, formData: FormData): Promise<ResultadoAction> {
-  return acao(() => editarCnpj(grupoId, cnpjGrupoId, formData))
-}
-async function editarCnpj(grupoId: string, cnpjGrupoId: string, formData: FormData) {
-  await assertAdmin()
-  await db.transaction(async tx => {
-    const grupo = await travarGrupo(tx, grupoId)
-    await editarCnpjDoGrupo(tx, grupo.id, cnpjGrupoId, dadosDaEmpresa(formData))
-  })
-  revalidatePath('/admin/grupos')
-  revalidatePath('/admin/lojas')
 }
 
 /**
