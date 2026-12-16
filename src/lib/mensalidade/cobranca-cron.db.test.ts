@@ -460,7 +460,7 @@ test('contrato antigo, grupo desligado da ficha e ligado de novo depois de cobra
   assert.deepEqual(await fichaDa(g.fichaId), { loja_id: null, ligada: false })
 
   assert.deepEqual(await ligar(g.lojaIds[0], new Date('2026-12-15T15:00:00Z')),
-    { ok: false, erro: 'Este grupo já tem cobrança de uma loja que ficou sem ficha. Ligar de novo recomeçaria a cobrança: fale com o suporte do MOVA.' })
+    { ok: false, erro: 'Este grupo já tem cobrança de uma loja que ficou sem ficha. Ligar por aqui erraria a cobrança: o acerto é no banco, com o time técnico.' })
   // Ligada em 15/12, a 1ª mensalidade nova venceria em 14/01 e levaria a taxa de novo: R$ 898, não R$ 499.
   const r = await gerarCobrancas(new Date('2027-01-05T15:00:00Z'))
   assert.deepEqual((await cobrancasDo(g.grupoId)).map(c => [c.competencia, c.valor]), [['2026-12', '898.00']], 'só a 1ª, sem 2ª taxa')

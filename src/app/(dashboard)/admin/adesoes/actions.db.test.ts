@@ -361,7 +361,7 @@ test('ficha já ligada: a mesma loja de novo não muda nada; outra loja é recus
 })
 
 // ─── Grupo que já cobrou de uma loja que ficou sem ficha ─────────────────────
-const FRASE_COBRANCA_SEM_FICHA = 'Este grupo já tem cobrança de uma loja que ficou sem ficha. Ligar de novo recomeçaria a cobrança: fale com o suporte do MOVA.'
+const FRASE_COBRANCA_SEM_FICHA = 'Este grupo já tem cobrança de uma loja que ficou sem ficha. Ligar por aqui erraria a cobrança: o acerto é no banco, com o time técnico.'
 /** Cobrança que o grupo já teve numa loja. Os grupos daqui ficam sem 1º acesso: o cron global do outro arquivo não os toca. */
 const cobrancaDoGrupo = (grupoId: string, lojaId: string, o: { tipo: 'mensalidade' | 'adesao'; status: string }) => db.execute(sql`
   insert into mensalidades (grupo_id, loja_id, tipo, competencia, valor, vencimento, status)

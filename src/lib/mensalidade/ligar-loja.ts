@@ -45,7 +45,7 @@ export async function ligarFichaALoja(
   // Até a 0257 há uma ficha por grupo; com 2+, o PR6 revê esta regra.
   const { rows: soltas } = await exec.execute(sql`select 1 from mensalidades m where m.grupo_id = ${ficha.grupoId}
     and not exists (select 1 from adesoes_mova o where o.loja_id = m.loja_id) limit 1`) as unknown as { rows: unknown[] }
-  if (soltas.length > 0) return recusar('Este grupo já tem cobrança de uma loja que ficou sem ficha. Ligar de novo recomeçaria a cobrança: fale com o suporte do MOVA.')
+  if (soltas.length > 0) return recusar('Este grupo já tem cobrança de uma loja que ficou sem ficha. Ligar por aqui erraria a cobrança: o acerto é no banco, com o time técnico.')
 
   // Savepoint: se o índice único da loja barrar, só esta gravação se desfaz (na `db` é uma transação de uma gravação só).
   try {
