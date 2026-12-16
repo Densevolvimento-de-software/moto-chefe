@@ -221,9 +221,6 @@ export const ITENS: ItemNav[] = [
   { id: 'painel-fabrica', href: ROTA_PAINEL_FABRICA, label: 'Painel Fábrica MotoChefe', icon: FileBarChart, categoria: 'plataforma', papeis: SUPER, soAdminGeral: true },
   // Login e senha da fábrica (papel `fabrica`), fora do /admin/usuarios de propósito (#3).
   { id: 'acessos-fabrica', href: ROTA_ACESSOS_FABRICA, label: 'Acessos da Fábrica', icon: IdCard, categoria: 'plataforma', papeis: SUPER, soAdminGeral: true },
-  // Certificado digital é a credencial fiscal da empresa perante a SEFAZ, não é
-  // item de configuração comum — só admin_geral (SUPER) mexe nisso.
-  { id: 'certificados',   href: '/admin/certificados', label: 'Certificados', icon: Shield, categoria: 'plataforma', papeis: SUPER, soAdminGeral: true },
 ]
 
 // Telas que quem tem o CD como loja e não é de ADMINS abre (#631, D3, ADR-0030): lista branca de ids de ITENS. A lista só tira,

@@ -216,7 +216,7 @@ test('loja criada no grupo da adesão; grupo que já tem loja recusa a segunda',
 
     await tx.execute(sql`delete from lojas where id = ${c.loja}`)
     const vazio = await criarLojaDaAdesao({ adesaoId: c.adesao, nome: 'Nova', cidade: '', endereco: 'Rua A', cep: '' }, tx, geo)
-    assert.equal(vazio.ok, false, 'sem cidade, não cria')
+    assert.deepEqual(vazio, { ok: false, erro: 'Preencha nome, cidade e endereço da loja' }, 'sem cidade, não cria e diz o que falta')
 
     const r = await criarLojaDaAdesao({ adesaoId: c.adesao, nome: ' Nova ', cidade: 'Cuiabá', endereco: 'Av. B, 707', cep: '78010-400' }, tx, geo)
     assert.ok(r.ok && r.geocodificado)

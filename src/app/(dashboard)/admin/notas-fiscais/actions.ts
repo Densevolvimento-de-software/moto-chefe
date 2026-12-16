@@ -8,6 +8,7 @@ import { caminhoLogoDanfe, enviarLogoDanfe, previaLogoDanfe, type DependenciasLo
 import { cadastroDaEmpresaNaNg, configNotaGatewayDoCnpj, dadosDaEmpresaNaNg } from '@/lib/notagateway/client'
 import { vincularLogoNaNg } from '@/lib/notagateway/logo-ng'
 import { situacaoNaNg, type SituacaoNaNg } from '@/lib/notagateway/situacao-na-ng'
+import { enviarA1, type ResultadoA1 } from '@/lib/certificado-envio'
 
 /**
  * Configuração fiscal por CNPJ do grupo. Cada CNPJ tem contabilidade
@@ -40,6 +41,8 @@ export async function situacaoNaNgAction(grupoId: string, cnpjGrupoId: string): 
 // Permissão e Conta ficam em src/lib/logo-danfe.ts (teste de banco); aqui só a ligação
 // com a sessão, a NG e o Storage.
 
+const cnpjGrupoIdDoForm = (form: FormData) => String(form.get('cnpjGrupoId') ?? '').trim() || undefined
+
 async function arquivoDoForm(form: FormData): Promise<{ grupoId: string; cnpjGrupoId: string | undefined; arquivo: Buffer; site: string } | null> {
   const grupoId = form.get('grupoId')
   const arquivo = form.get('arquivo')
@@ -47,7 +50,7 @@ async function arquivoDoForm(form: FormData): Promise<{ grupoId: string; cnpjGru
   if (typeof grupoId !== 'string' || !(arquivo instanceof File)) return null
   return {
     grupoId,
-    cnpjGrupoId: String(form.get('cnpjGrupoId') ?? '').trim() || undefined,
+    cnpjGrupoId: cnpjGrupoIdDoForm(form),
     arquivo: Buffer.from(await arquivo.arrayBuffer()),
     site: typeof site === 'string' ? site.slice(0, 120) : '',
   }
@@ -79,5 +82,22 @@ export async function enviarLogoDanfeAction(form: FormData): Promise<ResultadoLo
   if (!dados) return { ok: false, erro: 'Escolha um arquivo de imagem.' }
   const r = await enviarLogoDanfe(u, dados.grupoId, dados.cnpjGrupoId, dados.arquivo, dados.site, depsLogo)
   revalidatePath('/admin/notas-fiscais')
+  return r
+}
+
+// ─── Certificado A1 (#628, PR22) ─────────────────────────────────────────
+// Papel, grupo, CNPJ e titular ficam em src/lib/certificado-envio.ts (teste de banco); aqui só o que veio do formulário.
+
+export async function enviarA1Action(form: FormData): Promise<ResultadoA1> {
+  const arquivo = form.get('arquivo')
+  const r = await enviarA1(await getUsuarioLogado(), {
+    grupoId: String(form.get('grupoId') ?? ''),
+    cnpjGrupoId: cnpjGrupoIdDoForm(form),
+    nomeDoArquivo: arquivo instanceof File ? arquivo.name : '',
+    pfx: arquivo instanceof File ? Buffer.from(await arquivo.arrayBuffer()) : Buffer.alloc(0),
+    senha: String(form.get('senha') ?? ''),
+    uf: String(form.get('uf') ?? ''),
+  })
+  if (r.ok) revalidatePath('/admin/notas-fiscais')
   return r
 }

@@ -3,7 +3,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { SEM_CERTIFICADO_A1, SEM_EMPRESA_NOTA_GATEWAY, SEM_REGRA_FISCAL } from '@/lib/notagateway/grupo-emissor'
 import type { LinhaCnpj } from '@/lib/notagateway/notas-fiscais-tela'
-import { lojasDoCnpj, razaoDoCnpj, resumoDaLogo, resumoDaNg, resumoDaRegra, resumoDoA1, resumoDoGrupo, seloDaLinha, textoDasFaltas } from './resumo-cnpj'
+import { avisoDeVencimento, lojasDoCnpj, razaoDoCnpj, resumoDaLogo, resumoDaNg, resumoDaRegra, resumoDoA1, resumoDoGrupo, seloDaLinha, textoDasFaltas } from './resumo-cnpj'
 
 const linha = (o: Partial<LinhaCnpj> = {}): LinhaCnpj => ({
   cnpjGrupoId: 'c', cnpj: '11111111000111', razaoSocial: null, lojas: [], a1: null, ng: null, ambienteGravado: o.ng?.ambiente ?? null, regra: false, valoresDaRegra: null, siteDanfe: null, logoEnviadaEm: null, logoEnviadaPor: null, caminhosDaLogo: [], fichas: { total: 0, comFicha: 0 }, faltas: [], ...o,
@@ -64,4 +64,17 @@ test('razão social sem espaço sobrando; vazia ou em branco some', () => {
   assert.equal(razaoDoCnpj(linha({ razaoSocial: ' Vale Motos Ltda ' })), 'Vale Motos Ltda')
   assert.equal(razaoDoCnpj(linha({ razaoSocial: '   ' })), null)
   assert.equal(razaoDoCnpj(linha({ razaoSocial: null })), null)
+})
+
+test('aviso de vencimento do A1: a partir de 30 dias e em 0 e 1 dia, no singular quando for 1; 31 dias, vencido e sem A1 não têm aviso', () => {
+  const a1 = (validoAte: string, valido = true) => ({ titular: 'Vale Motos Ltda', cnpj: '11111111000111', uf: 'MG', validoAte, valido })
+  const hoje = '2026-12-15'
+  const FIM = 'Sem certificado válido, a emissão e o Radar param.'
+  assert.equal(avisoDeVencimento(a1('2027-01-14'), hoje), `Vence em 30 dias. ${FIM}`)
+  assert.equal(avisoDeVencimento(a1('2027-01-15'), hoje), null, '31 dias')
+  assert.equal(avisoDeVencimento(a1('2026-12-16'), hoje), `Vence em 1 dia. ${FIM}`)
+  assert.equal(avisoDeVencimento(a1('2026-12-15'), hoje), `Vence hoje. ${FIM}`)
+  assert.equal(avisoDeVencimento(a1('2026-12-10', false), hoje), null, 'vencido: a linha do A1 já diz "venceu em"')
+  assert.equal(avisoDeVencimento(a1('2026-12-14'), hoje), null, 'lido como válido ontem, página ainda aberta hoje')
+  assert.equal(avisoDeVencimento(null, hoje), null)
 })

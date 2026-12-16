@@ -1,4 +1,4 @@
-import { indiceDeUnicidade } from '@/lib/erro-pg'
+import { formatarCpfCnpj } from '@/lib/documento'
 
 // Um CNPJ que chega de fora pode vir com pontuação diferente da que está em
 // `grupos.cnpj`. Comparar como string exata faz a busca falhar sem aviso se o
@@ -20,6 +20,12 @@ export function cnpjTem14Digitos(cnpj: string): boolean {
 // Grupo com 2 ou mais CNPJs: a Entrada e a tela pedem o CNPJ comprador. Tela e servidor usam esta função.
 export function grupoTemVariosCnpjs(cnpjs: readonly unknown[]): boolean {
   return cnpjs.length > 1
+}
+
+// Rótulo do CNPJ nos selects (Entrada, filtro de Notas Recebidas): "Razão social · 11.222.333/0001-81", ou só o CNPJ sem razão social.
+export function rotuloDoCnpj({ cnpj, razaoSocial }: { cnpj: string; razaoSocial: string | null }): string {
+  const documento = formatarCpfCnpj(cnpj)
+  return razaoSocial?.trim() ? `${razaoSocial.trim()} · ${documento}` : documento
 }
 
 // Busca na Conta com dois candidatos é ambígua: sem dono certo, devolve nada.
@@ -65,26 +71,21 @@ export const FRASE_CNPJ_NAO_ENCONTRADO = 'CNPJ não encontrado neste grupo.'
 // serve às actions do admin_geral, que vê todas as Contas. Tela de quem é de uma Conta só não pode reusá-la.
 export const FRASE_CNPJ_EM_OUTRO_GRUPO = 'Este CNPJ já está em outro grupo. Cada CNPJ fica em um grupo só.'
 
-// As outras duas recusas sobre o número digitado. Ficam aqui e não em cnpj-da-loja-cadastro.ts, que importa o banco: o navegador reconhece
-// as 3 por `ehRecusaDoCnpj` e deixa o campo CNPJ em vermelho (como `ehRecusaDoMp` faz com o campo do Mercado Pago).
+// As outras recusas sobre o número digitado. Ficam aqui e não em cnpj-da-loja-cadastro.ts, que importa o banco: o navegador reconhece
+// todas por `ehRecusaDoCnpj` e deixa o campo CNPJ em vermelho (como `ehRecusaDoMp` faz com o campo do Mercado Pago).
 export const FRASE_CNPJ_INVALIDO = 'O CNPJ não é válido. Confira os números.'
 export const FRASE_CNPJ_JA_E_DO_GRUPO = 'Este CNPJ já é deste grupo. Escolha ele na lista, em "CNPJ da loja".'
-const RECUSAS_DO_CNPJ: readonly string[] = [FRASE_CNPJ_INVALIDO, FRASE_CNPJ_EM_OUTRO_GRUPO, FRASE_CNPJ_JA_E_DO_GRUPO]
+// A mesma recusa no Editar Grupo (#632): lá o CNPJ já cadastrado aparece na lista de cartões, e não existe "CNPJ da loja" para escolher.
+export const FRASE_CNPJ_JA_NA_LISTA = 'Este CNPJ já é deste grupo. Ele já aparece na lista de CNPJs.'
+const RECUSAS_DO_CNPJ: readonly string[] = [FRASE_CNPJ_INVALIDO, FRASE_CNPJ_EM_OUTRO_GRUPO, FRASE_CNPJ_JA_E_DO_GRUPO, FRASE_CNPJ_JA_NA_LISTA]
 export const ehRecusaDoCnpj = (erro: string) => RECUSAS_DO_CNPJ.includes(erro)
 
-// Editar grupo com 2 ou mais CNPJs: recusado até o #632, porque o espelho da 0227 regrava todas as linhas com o mesmo CNPJ.
-// Fica aqui e não em actions.ts: arquivo 'use server' só pode exportar função.
-export const FRASE_GRUPO_COM_VARIOS_CNPJS = 'Este grupo tem mais de um CNPJ. Por enquanto, os dados da empresa não podem ser editados aqui.'
-
 // Chave `grupo_varios_cnpjs` desligada: o grupo usa um CNPJ só e a loja usa ele. É a ajuda sob o CNPJ fixo do Nova loja e a recusa
-// do servidor (CNPJ novo e troca de CNPJ); fica aqui pelo mesmo motivo da frase de cima.
+// do servidor (CNPJ novo e troca de CNPJ); fica aqui e não em actions.ts: arquivo 'use server' só pode exportar função.
 export const FRASE_UM_CNPJ_SO = 'Este grupo usa um CNPJ só. A loja usa ele.'
 
-const INDICE_CNPJ_UNICO = 'cnpjs_grupo_cnpj_unico'
-
-export function ehCnpjEmOutroGrupo(e: unknown): boolean {
-  return indiceDeUnicidade(e) === INDICE_CNPJ_UNICO
-}
+// Loja sem nome, cidade ou endereço: Novo Grupo (1ª loja) e a ativação da adesão (criarLojaDaAdesao) recusam com esta frase. Uma só fonte.
+export const FRASE_LOJA_INCOMPLETA = 'Preencha nome, cidade e endereço da loja'
 
 // Quem escolhe o CNPJ da linha do Mercado Pago é o titular da credencial (#633). Com 1 CNPJ, o único vale com
 // titular de fora ou nulo; com 2 ou mais, o de dígitos iguais aos do titular; sem ele, 'fora'.

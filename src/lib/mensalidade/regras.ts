@@ -76,8 +76,7 @@ export type TipoCobranca = 'mensalidade' | 'adesao'
 
 /**
  * Alguma das cobranças em aberto bloqueia: a adesão bloqueia na hora, porque libera o sistema (contrato 3.4,
- * versão 2); a mensalidade, só depois da data de bloqueio. Quem chama passa as cobranças de uma loja (`lojasBloqueadas`)
- * ou, no Admin > Mensalidades, as do grupo.
+ * versão 2); a mensalidade, só depois da data de bloqueio. Quem chama passa as cobranças de uma loja (`lojasBloqueadas`).
  */
 export function estaBloqueado(abertas: { tipo: TipoCobranca; vencimento: string }[], hoje: string): boolean {
   return abertas.some(c => c.tipo === 'adesao' || hoje >= bloqueiaEm(c.vencimento))

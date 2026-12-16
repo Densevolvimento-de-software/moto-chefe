@@ -98,8 +98,8 @@ export const grupos = pgTable('grupos', {
   cor:                text('cor'),
   // Logo no topo do contrato da venda, em data URI (png ou jpeg). Nula = contrato sem logo.
   logoContrato:       text('logo_contrato'),
-  // Qualificação da pessoa jurídica (CNPJ 1 do grupo). É a origem do espelho da 0227 (cnpjs_grupo, enquanto o grupo
-  // tem 1 CNPJ), que o contrato e os comprovantes leem pela loja (#627). Editável em /admin/grupos.
+  // Qualificação da pessoa jurídica (CNPJ 1 do grupo). A tela edita a linha de `cnpjs_grupo`; com 1 CNPJ, `grupos`
+  // recebe a cópia. O contrato e os comprovantes leem a linha pela loja (#627).
   razaoSocial:        text('razao_social'),
   enderecoSede:       text('endereco_sede'),
   // Cidade da sede: é o local do fecho do contrato ("Pouso Alegre, 11/08/2026").
@@ -2162,7 +2162,7 @@ export const certificadosDigitais = pgTable('certificados_digitais', {
   senha:     text('senha').notNull(),
   cnpj:      text('cnpj').notNull(),
   titular:   text('titular').notNull(),
-  // Sigla da UF do autor da consulta (cUFAutor). Escolhida em /admin/certificados;
+  // Sigla da UF do autor da consulta (cUFAutor). Escolhida no painel do CNPJ, em /admin/notas-fiscais;
   // vira código IBGE em @/lib/sefaz/uf na hora de montar o XML.
   uf:        text('uf').notNull(),
   validoAte: timestamp('valido_ate', { withTimezone: true }).notNull(),
@@ -2285,10 +2285,11 @@ export const adesoesMova = pgTable('adesoes_mova', {
   // (quando a ficha troca de grupo) a preenchem com a loja pagante única do grupo; a ficha vinculada a um grupo que ainda não tinha
   // loja a recebe no 1º acesso e no cron (`ligarFichasSemLoja`); o que seguir sem loja, ou em loja desativada, é erro no resultado
   // do cron, se o grupo paga e a ficha cobraria. A ativação grava a loja que cria (`criarLojaDaAdesao`). O gatilho confere grupo e CD.
+  // O admin_geral liga as demais em /admin/adesoes (`ligarFichaALoja`); ficha ligada não troca de loja.
   lojaId: uuid('loja_id').references(() => lojas.id),
   // Quando a ficha foi ligada à loja depois do 1º acesso do grupo: a 1ª cobrança da loja conta do que vier depois, o 1º acesso ou
   // esta data. Nula na ficha que a 0256, a ativação, o 1º acesso ou o cron ligaram (conta do 1º acesso); o gatilho a zera quando a
-  // ficha troca de grupo. Nenhum código a grava ainda: a ligação feita à mão vem depois (#704).
+  // ficha troca de grupo. Só `ligarFichaALoja`, a ligação feita à mão em /admin/adesoes, a grava (#704).
   lojaLigadaEm: timestamp('loja_ligada_em', { withTimezone: true }),
   // Endereço da sede em campos (#292); endereco_sede é a linha montada deles.
   sedeCep: text('sede_cep'),

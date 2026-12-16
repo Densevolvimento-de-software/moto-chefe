@@ -1,6 +1,7 @@
-// CNPJ da loja no cadastro (#632, ADR-0026 e ADR-0027): o ponto só que grava uma linha de `cnpjs_grupo` e mantém
-// `grupos` com o mesmo valor enquanto o grupo tem 1 CNPJ. Essa escrita dupla é da etapa A: o código anterior (um
-// rollback) e os leitores de `grupos.cnpj` ainda não migrados leem de `grupos`; a etapa B (0254) a tira.
+// CNPJ da loja no cadastro (#632, ADR-0026 e ADR-0027): o ponto só que grava os dados de uma linha de `cnpjs_grupo` (o `ativo` da
+// linha que já existe é gravado em `admin/grupos/actions.ts`) e mantém `grupos` com o mesmo valor enquanto o grupo tem 1 CNPJ. Essa
+// escrita dupla é da etapa A: o código anterior (um rollback) e os leitores de `grupos.cnpj` ainda não migrados leem de `grupos`; a
+// etapa B (0254) a tira.
 // Roda na transação de quem chama, que segura a linha do grupo (`for no key update`) ou acabou de criá-lo. Não confere a
 // Conta: quem chama já leu o grupo no servidor. Só o admin_geral grava por aqui: a frase de CNPJ em outro grupo confirma
 // que ele existe (grupo-cnpj.ts).
@@ -72,12 +73,12 @@ export async function criarCnpjDoGrupo(tx: Escritor, grupoId: string, dados: Dad
 
 /**
  * Lê o grupo pelo id e tranca a linha dele até o fim da transação de quem chama: duas gravações no mesmo grupo não contam os CNPJs
- * de antes uma da outra. `no key update` deixa passar quem só aponta para o grupo por chave estrangeira. Grupo que não existe e
- * id que nem é um UUID recebem a mesma recusa.
+ * de antes uma da outra, e o `ativo` devolvido é o de depois da espera, não o de antes dela. `no key update` deixa passar quem só
+ * aponta para o grupo por chave estrangeira. Grupo que não existe e id que nem é um UUID recebem a mesma recusa.
  */
 export async function travarGrupo(tx: Pick<typeof db, 'select'>, grupoId: string) {
   const [grupo] = ehUuid(grupoId)
-    ? await tx.select({ id: grupos.id, contaId: grupos.contaId }).from(grupos).where(eq(grupos.id, grupoId)).for('no key update')
+    ? await tx.select({ id: grupos.id, contaId: grupos.contaId, ativo: grupos.ativo }).from(grupos).where(eq(grupos.id, grupoId)).for('no key update')
     : []
   if (!grupo) throw new RecusaUsuario('Grupo não encontrado')
   return grupo

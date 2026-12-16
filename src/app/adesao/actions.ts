@@ -6,7 +6,8 @@ import { db } from '@/lib/db'
 import { adesoesMova } from '@/lib/db/schema'
 import { cifrar } from '@/lib/cripto'
 import { enviarEmail } from '@/lib/email'
-import { adesaoSchema, validarArquivoCnpj, validarArquivoCert, emailNovaAdesao } from '@/lib/adesao'
+import { adesaoSchema, validarArquivoCnpj, emailNovaAdesao } from '@/lib/adesao'
+import { validarArquivoCert } from '@/lib/certificado-arquivo'
 
 // Para onde vai o aviso de nova adesão; mesma env que já existia para os leads.
 const EMAIL_EQUIPE = process.env.LEADS_EMAIL_TO || CONTRATADA.email

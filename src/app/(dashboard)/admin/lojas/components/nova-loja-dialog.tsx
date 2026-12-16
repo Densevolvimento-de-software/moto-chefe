@@ -7,6 +7,7 @@ import { Label } from '@/components/ui/label'
 import { Info, Plus } from 'lucide-react'
 import { toast } from 'sonner'
 import { ehRecusaDoCnpj, regrasDaLojaNova } from '@/lib/grupo-cnpj'
+import { ehLojaCd, TIPO_CD } from '@/lib/loja-cd'
 import { criarLojaAction } from '../actions'
 import { CAMPOS_DO_CNPJ, CamposDoCnpj, CNPJ_EM_BRANCO } from '../../components/campos-do-cnpj'
 import { CamposDaLoja, LOJA_EM_BRANCO } from '../../components/campos-da-loja'
@@ -21,7 +22,7 @@ export function NovaLojaDialog({ grupos, grupoIdDefault }: { grupos: Grupo[]; gr
   const [loading, setLoading] = useState(false)
   const [loja, setLoja] = useState(LOJA_EM_BRANCO)
   const [grupoId, setGrupoId] = useState(grupoIdDefault)
-  const [tipo, setTipo] = useState<'loja' | 'cd'>('loja')
+  const [tipo, setTipo] = useState<'loja' | typeof TIPO_CD>('loja')
   const [cnpjId, setCnpjId] = useState('')
   const [cnpjNovo, setCnpjNovo] = useState(CNPJ_EM_BRANCO)
   // Recusa do servidor: fica à vista no diálogo, que não fecha. Mudar o grupo, o tipo ou o CNPJ da loja a tira: a frase era sobre a escolha de antes.
@@ -34,7 +35,7 @@ export function NovaLojaDialog({ grupos, grupoIdDefault }: { grupos: Grupo[]; gr
   const cnpjs = grupo?.cnpjs ?? []
   const varios = grupo?.variosCnpjs ?? false
   const { aceitaCd, aceitaCnpjNovo } = regrasDaLojaNova(varios, cnpjs.length)
-  const ehCd = aceitaCd && tipo === 'cd'
+  const ehCd = aceitaCd && ehLojaCd(tipo)
   const escolha = (cnpjId === NOVO_CNPJ && aceitaCnpjNovo) || cnpjs.some(c => c.id === cnpjId) ? cnpjId : (cnpjs[0]?.id ?? NOVO_CNPJ)
   const cadastraCnpj = !ehCd && escolha === NOVO_CNPJ
 
@@ -101,9 +102,9 @@ export function NovaLojaDialog({ grupos, grupoIdDefault }: { grupos: Grupo[]; gr
             {aceitaCd && (
               <div className="space-y-1.5">
                 <Label htmlFor="loja-tipo" className="text-xs">Tipo *</Label>
-                <select id="loja-tipo" value={tipo} onChange={e => { setErro(null); setTipo(e.target.value === 'cd' ? 'cd' : 'loja') }} className={CLASSE_DO_SELECT}>
+                <select id="loja-tipo" value={tipo} onChange={e => { setErro(null); setTipo(e.target.value === TIPO_CD ? TIPO_CD : 'loja') }} className={CLASSE_DO_SELECT}>
                   <option value="loja">Loja</option>
-                  <option value="cd">CD (guarda motos, sem CNPJ)</option>
+                  <option value={TIPO_CD}>CD (guarda motos, sem CNPJ)</option>
                 </select>
                 <p className="text-[11px] text-muted-foreground">O tipo não muda depois de criado.</p>
               </div>

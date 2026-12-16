@@ -1,12 +1,10 @@
-import { after, before, mock, test } from 'node:test'
+import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
-import https, { type RequestOptions } from 'node:https'
-import { EventEmitter } from 'node:events'
-import { gzipSync } from 'node:zlib'
 import { randomInt, randomUUID } from 'node:crypto'
 import { eq, inArray, sql } from 'drizzle-orm'
 import { cnpjDeTeste, cnpjIdDoGrupo, idDoInsert, semearContaBase, semearContaVazia, semearGrupo } from '@/test/semear-conta'
 import { createTestPfx } from '@/test/certificado-pfx'
+import { sefazHttpsFalsa } from '@/test/sefaz-https-falsa'
 import { nfeRecebidas, nfeDfeSync } from '@/lib/db/schema'
 
 const url = process.env.TEST_DATABASE_URL
@@ -17,34 +15,8 @@ let db: typeof import('@/lib/db')['db']
 let sync: typeof import('./sincronizar')['sincronizarCnpj']
 let save: typeof import('./certificado')['salvarCertificado']
 let load: typeof import('./certificado')['carregarCertificado']
-const requests: { body: string; pfx: Buffer }[] = []
-const documents = new Map<string, string>()
-// CNPJs cuja consulta perde a conexão (erro de rede), para provar o que fica gravado quando a SEFAZ não responde.
-const falhas = new Set<string>()
-// A fronteira HTTPS devolve documentos distintos conforme o CNPJ que o XML realmente pediu.
-const transport = mock.method(https, 'request', ((options: RequestOptions, callback: (res: EventEmitter) => void) => {
-  const request = new EventEmitter()
-  return Object.assign(request, {
-    end(body: string) {
-      requests.push({ body, pfx: options.pfx as Buffer })
-      const cnpj = /<CNPJ>([^<]+)<\/CNPJ>/.exec(body)?.[1] ?? ''
-      if (falhas.has(cnpj)) {
-        queueMicrotask(() => request.emit('error', new Error('Falha de rede de teste')))
-        return request
-      }
-      const key = documents.get(cnpj)
-      const xml = `<resNFe><chNFe>${key}</chNFe><CNPJ>11111111000191</CNPJ><xNome>FORNECEDOR TESTE</xNome><vNF>100.00</vNF><dhEmi>2026-11-09T12:00:00-03:00</dhEmi></resNFe>`
-      const zipped = key ? `<loteDistDFeInt><docZip NSU="9" schema="resNFe_v1.01.xsd">${gzipSync(xml).toString('base64')}</docZip></loteDistDFeInt>` : ''
-      const response = Object.assign(new EventEmitter(), { statusCode: 200 })
-      queueMicrotask(() => {
-        callback(response)
-        response.emit('data', Buffer.from(`<retDistDFeInt><cStat>${key ? 138 : 137}</cStat><xMotivo>Teste</xMotivo><ultNSU>9</ultNSU><maxNSU>9</maxNSU>${zipped}</retDistDFeInt>`))
-        response.emit('end')
-      })
-      return request
-    },
-  })
-}) as typeof https.request)
+// A fronteira HTTPS devolve documentos distintos conforme o CNPJ que o XML realmente pediu; `falhas` são os CNPJs cuja consulta perde a conexão.
+const { requests, documents, falhas, restaurar } = sefazHttpsFalsa()
 
 before(async () => {
   ;({ db } = await import('@/lib/db'))
@@ -52,7 +24,7 @@ before(async () => {
   ;({ salvarCertificado: save, carregarCertificado: load } = await import('./certificado'))
 })
 after(async () => {
-  transport.mock.restore()
+  restaurar()
   await (globalThis as { __pgPool?: { end(): Promise<void> } }).__pgPool?.end()
 })
 const runId = randomUUID()
@@ -139,7 +111,7 @@ test('Radar recusa A1 de outra Conta ou sem grupo titular sem revelar existênci
     const notes = await db.select().from(nfeRecebidas).where(inArray(nfeRecebidas.grupoId, [f.target.grupoId, f.other.grupoId]))
     assert.equal(notes.length, 1)
   }
-  assert.deepEqual(new Set(errors), new Set(['Certificado incompatível com o grupo. Envie o certificado em /admin/certificados.']))
+  assert.deepEqual(new Set(errors), new Set(['Certificado incompatível com o grupo. Envie o certificado em /admin/notas-fiscais, no painel do CNPJ.']))
 })
 
 test('Radar: o 2º Atualizar do mesmo CNPJ dentro da janela de 1 hora devolve esperando, sem pedido à SEFAZ', async () => {
@@ -236,6 +208,32 @@ test('Radar em grupo de 1 CNPJ cujo cadastro difere da linha de cnpjs_grupo: con
   assert.match(requests[0].body, new RegExp(`<CNPJ>${cnpjDaLinha}</CNPJ>`))
   assert.ok(requests[0].pfx.equals(pfx), 'A1 da linha')
   assert.deepEqual((await snapshot(base.grupoId)).notes.map(n => ({ key: n.chave, cnpjGrupoId: n.cnpjGrupoId })), [{ key, cnpjGrupoId: idUnico }])
+})
+
+// CNPJ inativo não é lido na SEFAZ (decisão do Luis, 15/12). A recusa vem antes da janela: nada é pedido e o estado não é criado
+// nem mudado. O CNPJ inativo tem A1 válido nos dois casos, então sem a recusa o Radar consultaria.
+test('Radar: CNPJ inativo sozinho no grupo não é consultado: sem pedido à SEFAZ e sem linha de estado', async () => {
+  const cnpj = cnpjDeTeste()
+  const base = await semearContaBase(db, { prefixo: 'RAD819', nome: `inativo-${runId}-${++sequence}`, cnpj })
+  const id = await cnpjIdDoGrupo(db, base.grupoId)
+  assert.equal((await save(base.grupoId, id, createTestPfx(cnpj), 'senha-a1', 'MG')).ok, true)
+  await db.execute(sql`update cnpjs_grupo set ativo = false where id = ${id}`)
+  documents.clear()
+  documents.set(cnpj, `${sequence}`.padStart(44, '0'))
+  requests.length = 0
+  assert.deepEqual(await sync({ id: base.grupoId, contaId: base.contaId }, undefined), { status: 'cnpj_inativo', documentos: 0, descartados: 0 })
+  assert.equal(requests.length, 0)
+  assert.deepEqual(await snapshot(base.grupoId), { notes: [], state: [] })
+})
+
+test('Radar: CNPJ inativo escolhido num grupo de 2 não é consultado: sem pedido à SEFAZ e com a linha de estado dele intacta', async () => {
+  const d = await doisCnpjsComA1SoDoB('outra')
+  await db.insert(nfeDfeSync).values({ grupoId: d.grupo.id, cnpjGrupoId: d.idB, ultNsu: '5', maxNsu: '9' })
+  await db.execute(sql`update cnpjs_grupo set ativo = false where id = ${d.idB}`)
+  const antes = await snapshot(d.grupo.id)
+  assert.deepEqual(await sync(d.grupo, d.idB), { status: 'cnpj_inativo', documentos: 0, descartados: 0 })
+  assert.equal(requests.length, 0)
+  assert.deepEqual(await snapshot(d.grupo.id), antes)
 })
 
 // Sem escolha, o Radar não adivinha: o grupo de 2 CNPJs pede a escolha e o grupo sem CNPJ não tem o que ler. Nos dois casos a

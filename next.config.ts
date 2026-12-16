@@ -12,7 +12,11 @@ const nextConfig: NextConfig = {
   // A landing /convencao foi aposentada; o QR e os links antigos levam ao formulário de adesão.
   // Redirect de config roda antes do middleware, então não cai no login.
   async redirects() {
-    return [{ source: '/convencao', destination: '/adesao', permanent: true }]
+    return [
+      { source: '/convencao', destination: '/adesao', permanent: true },
+      // O envio do certificado A1 passou para o painel de cada CNPJ (#628). 307 e não 308: o navegador guarda o 308 para sempre.
+      { source: '/admin/certificados', destination: '/admin/notas-fiscais', permanent: false },
+    ]
   },
   // unpdf carrega o pdf.js inteiro para ler o holerite (@/lib/holerite-pdf). Ele
   // só roda no servidor, dentro de um import dinâmico, e empacotá-lo levou o

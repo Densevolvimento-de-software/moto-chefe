@@ -96,9 +96,18 @@ export function descreverPagamentos(pagamentos: PagamentoVenda[] | null | undefi
 
 // Contrato sem a qualificação da vendedora sairia com a empresa errada ou em
 // branco — melhor recusar o envio do que emitir assim.
-export function dadosVendedoraCompletos(d: DadosDocumento): boolean {
+export function dadosVendedoraCompletos(d: Pick<DadosDocumento, 'vendedoraRazaoSocial' | 'vendedoraCnpj' | 'vendedoraEndereco' | 'cidadeSede' | 'comarcaForo'>): boolean {
   return !!(d.vendedoraRazaoSocial?.trim() && d.vendedoraCnpj?.trim()
     && d.vendedoraEndereco?.trim() && d.cidadeSede?.trim() && d.comarcaForo?.trim())
+}
+
+type CnpjDoGrupoParaContrato = { cnpj: string; razaoSocial: string | null; enderecoSede: string | null; cidadeSede: string | null; comarcaForo: string | null }
+
+/** Selo "Contrato" da lista de grupos (#632, D3): "Configurado" só se TODOS os CNPJs do grupo estão completos, pela mesma regra do envio do contrato; sem CNPJ, não. */
+export function contratoDoGrupoConfigurado(cnpjs: readonly CnpjDoGrupoParaContrato[]): boolean {
+  return cnpjs.length > 0 && cnpjs.every(c => dadosVendedoraCompletos({
+    vendedoraRazaoSocial: c.razaoSocial ?? '', vendedoraCnpj: c.cnpj, vendedoraEndereco: c.enderecoSede ?? '', cidadeSede: c.cidadeSede ?? '', comarcaForo: c.comarcaForo ?? '',
+  }))
 }
 
 // Com a empresa do contrato marcada na loja (#750), "este grupo" mandaria completar o grupo errado.
