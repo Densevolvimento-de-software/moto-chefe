@@ -1,7 +1,7 @@
 'use server'
 import { randomBytes } from 'node:crypto'
 import { db, execRows } from '@/lib/db'
-import { adesoesMova, contratosAdesao, contratosAdesaoEventos, grupos } from '@/lib/db/schema'
+import { adesoesMova, contratosAdesao, contratosAdesaoEventos, grupos, mensalidadeConfig } from '@/lib/db/schema'
 import { and, desc, eq, inArray, sql } from 'drizzle-orm'
 import { revalidatePath } from 'next/cache'
 import { clienteSupabaseAdmin } from '@/lib/supabase/admin'
@@ -64,7 +64,9 @@ export async function listarAdesoesAction() {
     grupoId: adesoesMova.grupoId,
     lojaId: adesoesMova.lojaId,
     lojaLigadaEm: adesoesMova.lojaLigadaEm,
-  }).from(adesoesMova).orderBy(desc(adesoesMova.criadoEm))
+    // Grupo sem linha na configuração não é isento (a configuração é única por grupo: o join não repete a ficha).
+    isento: sql<boolean>`coalesce(${mensalidadeConfig.isento}, false)`,
+  }).from(adesoesMova).leftJoin(mensalidadeConfig, eq(mensalidadeConfig.grupoId, adesoesMova.grupoId)).orderBy(desc(adesoesMova.criadoEm))
 
   // Só o contrato mais recente de cada adesão importa para a lista. Token e HTML
   // ficam de fora: esta lista vai para o navegador.

@@ -46,7 +46,7 @@ const ficha = (o: Partial<AdesaoLinha> = {}): AdesaoLinha => ({
   criadoEm: new Date('2026-12-10T12:00:00Z'), razaoSocial: null, cnpj: null, enderecoSede: null,
   sede: { cep: null, logradouro: null, numero: null, complemento: null, bairro: null, cidade: null, uf: null },
   email: null, responsavelCpf: null, valorMensal: '499.00', taxaImplantacao: '399.00', franqueadoMotochefe: false, motivoRecusa: null, recusadaEm: null, avisoRecusa: null,
-  grupoId: GRUPO_NORTE.id, lojaId: null, lojaLigadaEm: null, lojas: NORTE,
+  grupoId: GRUPO_NORTE.id, lojaId: null, lojaLigadaEm: null, isento: false, lojas: NORTE,
   contrato: { id: 'c-1', adesaoId: 'ficha-1', status: 'assinado', expiraEm: new Date('2026-12-20T12:00:00Z'), criadoEm: new Date('2026-12-10T12:00:00Z'), assinadoEm: new Date('2026-12-11T12:00:00Z'), versaoCobranca: 2, ultimoEnvio: 'enviado' },
   ...o,
 })
@@ -104,14 +104,15 @@ test('antes de ligar, pergunta com o nome da loja, avisa que ela não se troca d
   assert.equal(perguntou.length, 2)
 })
 
-test('sem adesão a cobrar (taxa zero ou contrato antigo), a pergunta só diz que a loja não se troca depois', async () => {
-  for (const o of [{ taxaImplantacao: '0.00' }, { contrato: { ...ficha().contrato!, versaoCobranca: 1 } }]) {
+test('sem adesão a cobrar (taxa zero, contrato antigo, contrato ainda não assinado ou grupo isento), a pergunta só diz que a loja não se troca depois', async () => {
+  const naoAssinado = { contrato: { ...ficha().contrato!, status: 'pendente', versaoCobranca: 2 } }
+  for (const o of [{ taxaImplantacao: '0.00' }, { contrato: { ...ficha().contrato!, versaoCobranca: 1 } }, naoAssinado, { isento: true }]) {
     const t = await montar(ficha(o))
     await escolher(seletor()!, 'id-Loja Bairro')
     await t.clique('Ligar à loja')
     await montados.pop()!()
   }
-  assert.deepEqual(perguntou, Array(2).fill('Ligar esta ficha à loja Loja Bairro? A loja não se troca depois.'))
+  assert.deepEqual(perguntou, Array(4).fill('Ligar esta ficha à loja Loja Bairro? A loja não se troca depois.'))
 })
 
 test('escolhendo e ligando: pede a ligação da ficha à loja escolhida, trava o campo e o botão enquanto envia e confirma no toast', async () => {
@@ -163,13 +164,41 @@ test('loja ligada: o nome, o selo, a data e os valores da ficha, sem campo nem b
   assert.equal(botao('Ligar à loja'), undefined)
 })
 
-test('loja ligada sem adesão a cobrar (taxa zero, ou contrato antigo): só a mensalidade, sem falar da adesão', async () => {
-  const ligada = { lojaId: 'id-Loja Bairro', lojaLigadaEm: new Date('2026-12-14T15:00:00Z') }
-  await montar(ficha({ ...ligada, taxaImplantacao: '0.00' }))
+const LIGADA = { lojaId: 'id-Loja Bairro', lojaLigadaEm: new Date('2026-12-14T15:00:00Z') }
+
+test('loja ligada sem adesão a cobrar (taxa zero): só a mensalidade, sem falar da adesão nem de taxa', async () => {
+  await montar(ficha({ ...LIGADA, taxaImplantacao: '0.00' }))
   assert.ok(textoDaTela().includes('A cobrança desta loja segue os valores desta ficha: mensalidade de R$ 499,00.'))
+})
+
+test('contrato antigo com taxa: não há adesão, e a frase diz que a 1ª mensalidade leva a taxa; contrato ainda não assinado conta como antigo', async () => {
+  const antigo = 'A cobrança desta loja segue os valores desta ficha: mensalidade de R$ 499,00, e a 1ª mensalidade leva a taxa de R$ 399,00.'
+  await montar(ficha({ ...LIGADA, contrato: { ...ficha().contrato!, versaoCobranca: 1 } }))
+  assert.ok(textoDaTela().includes(antigo))
   await montados.pop()!()
-  await montar(ficha({ ...ligada, contrato: { ...ficha().contrato!, versaoCobranca: 1 } }))
-  assert.ok(textoDaTela().includes('A cobrança desta loja segue os valores desta ficha: mensalidade de R$ 499,00.'))
+  // O servidor só lê a versão do contrato assinado: um contrato v2 ainda pendente não promete adesão.
+  await montar(ficha({ ...LIGADA, contrato: { ...ficha().contrato!, status: 'pendente', assinadoEm: null, versaoCobranca: 2 } }))
+  assert.ok(textoDaTela().includes(antigo))
+  assert.ok(!textoDaTela().includes('adesão de'))
+})
+
+test('grupo isento: a ficha ligada diz que não gera cobrança, sem prometer valores, também no grupo de 1 loja', async () => {
+  await montar(ficha({ ...LIGADA, isento: true }))
+  assert.ok(textoDaTela().includes('O grupo é isento: esta ficha não gera cobrança.'))
+  assert.ok(!textoDaTela().includes('A cobrança desta loja segue'))
+  await montados.pop()!()
+  await montar(ficha({ grupoId: GRUPO_SUL.id, lojaId: 'id-Loja Única', isento: true, lojas: [loja('Loja Única', { adesaoId: 'ficha-1' })] }))
+  assert.ok(textoDaTela().includes('O grupo é isento: esta ficha não gera cobrança.'))
+  assert.ok(!textoDaTela().includes('ligada a esta ficha na hora'))
+})
+
+test('ficha ligada sem valor mensal: manda preencher na aba Contrato, sem "R$ 0,00", também no grupo de 1 loja', async () => {
+  await montar(ficha({ ...LIGADA, valorMensal: null }))
+  assert.ok(textoDaTela().includes('A ficha está sem valor mensal: preencha na aba Contrato.'))
+  assert.ok(!textoDaTela().includes('R$ 0,00') && !textoDaTela().includes('A cobrança desta loja segue'))
+  await montados.pop()!()
+  await montar(ficha({ grupoId: GRUPO_SUL.id, lojaId: 'id-Loja Única', valorMensal: null, lojas: [loja('Loja Única', { adesaoId: 'ficha-1' })] }))
+  assert.ok(textoDaTela().includes('A ficha está sem valor mensal: preencha na aba Contrato.'))
 })
 
 test('ficha ligada a uma loja que depois foi desativada: diz que a loja não gera cobrança, com ou sem data de ligação, e não fala de valores nem de ligação na hora', async () => {

@@ -17,7 +17,11 @@ export function LojaDaFicha({ adesao: a, grupos }: { adesao: AdesaoLinha; grupos
   const [pendente, iniciar] = useTransition()
   const [lojaId, setLojaId] = useState('')
   const ligada = a.lojas.find(l => l.id === a.lojaId)
-  const cobraAdesao = adesaoACobrar({ versaoAssinada: a.contrato?.versaoCobranca ?? null, taxaFicha: a.taxaImplantacao, isento: false })
+  // O servidor só lê a versão do contrato assinado: contrato enviado e ainda não assinado conta como regime antigo.
+  const versao = a.contrato?.status === 'assinado' ? a.contrato.versaoCobranca : null
+  const cobraAdesao = adesaoACobrar({ versaoAssinada: versao, taxaFicha: a.taxaImplantacao, isento: a.isento })
+  // Com taxa e sem adesão a cobrar (e o grupo não isento), o contrato é o antigo: a taxa vai na 1ª mensalidade.
+  const taxa = Number(a.taxaImplantacao ?? 0)
   const unica = a.lojas.filter(l => l.paga).length === 1
   const escolhida = a.lojas.find(l => l.id === lojaId)
   // A mesma regra e a mesma frase do servidor: ficha recusada não escolhe loja.
@@ -46,10 +50,14 @@ export function LojaDaFicha({ adesao: a, grupos }: { adesao: AdesaoLinha; grupos
             {a.lojaLigadaEm && <span className="text-muted-foreground">em {diaBrt(a.lojaLigadaEm)}</span>}
           </div>
           <p className={DICA}>
+            {/* Só o que o servidor cobra: a loja desativada, o grupo isento e a ficha sem valor mensal não geram cobrança. */}
             {!ligada.paga ? 'A loja está desativada: esta ficha não gera cobrança.'
+              : a.isento ? 'O grupo é isento: esta ficha não gera cobrança.'
+              : a.valorMensal === null ? 'A ficha está sem valor mensal: preencha na aba Contrato.'
               : !a.lojaLigadaEm && unica
               ? `O ${grupos.find(g => g.id === a.grupoId)?.nome ?? 'grupo'} tem 1 loja pagante: ela foi ligada a esta ficha na hora, sem escolher.`
-              : `A cobrança desta loja segue os valores desta ficha: ${cobraAdesao ? `adesão de ${moeda(cobraAdesao)} e ` : ''}mensalidade de ${moeda(a.valorMensal ?? 0)}${cobraAdesao ? ', a 1ª 30 dias depois do pagamento da adesão' : ''}.`}
+              : `A cobrança desta loja segue os valores desta ficha: ${cobraAdesao ? `adesão de ${moeda(cobraAdesao)} e ` : ''}mensalidade de ${moeda(a.valorMensal)}${
+                cobraAdesao ? ', a 1ª 30 dias depois do pagamento da adesão' : taxa > 0 ? `, e a 1ª mensalidade leva a taxa de ${moeda(taxa)}` : ''}.`}
           </p>
         </>
       ) : bloqueio ? <p className={DICA}>{bloqueio}</p> : (

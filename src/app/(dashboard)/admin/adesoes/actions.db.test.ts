@@ -471,6 +471,19 @@ test('dois pedidos ao mesmo tempo para lojas diferentes: só o primeiro liga, e 
   assert.deepEqual((await adesoesDoGrupo(g.grupoId)).map(a => a.loja_id), [g.segunda])
 })
 
+test('a lista de fichas diz se o grupo é isento: só a linha da configuração com isento ligado conta, e cada ficha vem uma vez', async () => {
+  const isenta = await fichaDoGrupoDeDuasLojas('ListaIsenta')
+  await db.execute(sql`insert into mensalidade_config (grupo_id, isento) values (${isenta.grupoId}, true)`)
+  const configNaoIsenta = await fichaDoGrupoDeDuasLojas('ListaConfigNaoIsenta')
+  await db.execute(sql`insert into mensalidade_config (grupo_id, isento) values (${configNaoIsenta.grupoId}, false)`)
+  const semConfig = await fichaDoGrupoDeDuasLojas('ListaSemConfig')
+  const semGrupo = await fichaDoGrupoDeDuasLojas('ListaIsentaSemGrupo')
+  await db.execute(sql`update adesoes_mova set grupo_id = null, loja_id = null where id = ${semGrupo.adesaoId}`)
+  const lista = await listarAdesoesAction()
+  const isento = (id: string) => lista.filter(a => a.id === id).map(a => a.isento)
+  assert.deepEqual([isenta, configNaoIsenta, semConfig, semGrupo].map(g => isento(g.adesaoId)), [[true], [false], [false], [false]])
+})
+
 test('a lista de fichas traz a loja ligada, a versão do contrato e, de cada ficha, só as lojas do grupo dela com quem paga e a ficha de cada uma', async () => {
   const g = await fichaDoGrupoDeDuasLojas('Lista')
   const cd = await semearCd(db, g.grupoId, nomeDeTeste(P, 'Lista', 'CD'))
