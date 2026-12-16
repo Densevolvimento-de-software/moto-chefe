@@ -72,11 +72,14 @@ export async function gravarNumeracao(
   const { ambiente } = p
   const nova = pedida.numeracao
   let pulo: Pulo | null = null
+  // O que a NG tinha quando foi lida: é o `de` do log. O `esperado` vem do navegador e só se compara com ele em série e número.
+  let tinhaNaNg: Numeracao | null = null
   // A nota em envio é conferida antes do GET e de novo antes do POST: a de depois não vê a nota que começa e termina enquanto a NG responde ao GET
   // (o contador lido nele já está velho e o POST o devolveria), e a de antes não vê a que começa depois do GET. Erro do banco lança, sem chamar a NG.
   if (await temNotaEmEnvio(exec, alvo.cnpj.id)) return erro(FRASE_NOTA_EM_ENVIO)
   // Roda depois do GET e antes do POST, o mais perto dele possível. Erro do banco aqui lança: sem POST, e nunca lido como "nenhuma nota".
   const antesDeEnviar: AntesDeEnviar = async ({ atual, uf }) => {
+    tinhaNaNg = atual
     if (await temNotaEmEnvio(exec, alvo.cnpj.id)) return { erro: FRASE_NOTA_EM_ENVIO }
     // A trava do maior número usado só vale em produção: na homologação o teste volta quantas vezes precisar (N04).
     if (ambiente !== 'Producao') return null
@@ -97,7 +100,7 @@ export async function gravarNumeracao(
   // Só o que chegou ao POST vai ao log, depois da NG; o que a NG respondeu (token, empresaId, texto) nunca entra.
   const registrar = (resultado: 'gravada' | 'sem_resposta' | 'recusada') => registrarAcaoSensivelSemFalhar({
     tipo: 'opcao_grupo_alterada', usuarioId: usuario.id, grupoId: g.id,
-    detalhe: { opcao: 'numeracao_nfe', cnpjGrupoId: alvo.cnpj.id, cnpj: alvo.cnpj.cnpj, ambiente, de: p.esperado, para: nova, ...(pulo ? { pulo } : {}), resultado },
+    detalhe: { opcao: 'numeracao_nfe', cnpjGrupoId: alvo.cnpj.id, cnpj: alvo.cnpj.cnpj, ambiente, de: tinhaNaNg, para: nova, ...(pulo ? { pulo } : {}), resultado },
   }, exec)
   switch (r.tipo) {
     case 'barrada': return { ok: false, ...r.barreira }

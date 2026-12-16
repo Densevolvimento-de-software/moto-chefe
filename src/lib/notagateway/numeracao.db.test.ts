@@ -624,7 +624,8 @@ test('pedido forjado: série e número fora do limite, ambiente fora da lista e 
     const c = await contaComEmpresa(tx, 'Forjado', 'Homologacao')
     const antes = { serie: '2', proximoNumero: 5 }
     const pedidos = responderEmSequencia([])
-    const valido = pedidoDe(c, { ambiente: 'Homologacao', serie: '2', proximoNumero: 9, esperado: antes })
+    // Chave a mais no `esperado`: a conferência só compara série e número, e o log não pode levar o que veio do navegador.
+    const valido = pedidoDe(c, { ambiente: 'Homologacao', serie: '2', proximoNumero: 9, esperado: { ...antes, extra: 'DO-NAVEGADOR' } as typeof antes })
     const FRASE_SERIE = 'A série vai de 1 a 889.'
     const FRASE_NUMERO = 'O número vai de 1 a 999.999.999.'
     const FRASE_MUDOU = 'A numeração mudou na Nota Gateway desde que você abriu o painel. Confira os números e grave de novo.'
@@ -641,7 +642,9 @@ test('pedido forjado: série e número fora do limite, ambiente fora da lista e 
     assert.equal((await gravar(tx, comExtras)).ok, true)
     assert.ok(lidos[0].url.endsWith(`/v2/empresas/${EMPRESA}`), 'a empresa lida é a da credencial do CNPJ')
     assert.ok(!String(lidos[1].init.body).includes('OUTRA-EMPRESA') && !String(lidos[1].init.body).includes('99999999000199'))
-    assert.equal((await logDaNumeracao(tx, c.grupoId))[0].usuario_id, admin.id)
+    const [linha] = await logDaNumeracao(tx, c.grupoId)
+    assert.equal(linha.usuario_id, admin.id)
+    assert.deepEqual(linha.detalhe.de, antes)
   })
 })
 
