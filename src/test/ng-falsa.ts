@@ -1,10 +1,11 @@
 import type { CadastroDaEmpresaNg } from '@/lib/notagateway/client'
 
-// Sem situação escrita, a empresa está habilitada, com dados completos e sem regime: nenhum aviso.
+// Sem situação escrita, a empresa está habilitada, com dados completos, sem regime e sem numeração configurada: nenhum aviso.
 const SITUACAO_PADRAO: Omit<CadastroDaEmpresaNg, 'cnpj'> = {
   status: 'Habilitada',
   dadosObrigatoriosPreenchidos: true,
   optanteSimplesNacional: null,
+  numeracao: { Producao: null, Homologacao: null },
 }
 
 /**
