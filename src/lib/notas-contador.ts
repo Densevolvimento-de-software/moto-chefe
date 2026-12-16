@@ -1,4 +1,5 @@
 // Envio das notas ao contador (#402): regras sem banco nem rede.
+import { diaBrt } from '@/lib/data-venda'
 import { formatarCpfCnpj } from '@/lib/documento'
 import { periodoBr, type CategoriaNota } from '@/lib/notas-emitidas'
 import { zipDasNotas, type Baixar } from '@/lib/notas-emitidas-arquivos'
@@ -24,6 +25,31 @@ export type UltimoEnvio = { em: string; para: string; notas: number }
 
 /** Último envio de cada CNPJ (pelo id) e o último sem CNPJ gravado, de antes da separação por CNPJ (#629). */
 export type EnviosAoContador = { porCnpj: Record<string, UltimoEnvio>; antigo: UltimoEnvio | null }
+
+const envioPara = (e: UltimoEnvio, nome?: string) => `${diaBrt(e.em)}, ${nome ? `${nome}, ` : ''}para ${e.para}, ${plural(e.notas, 'nota', 'notas')}`
+
+/**
+ * A linha "Último envio ao contador" da página: só o mais recente entre o de cada CNPJ do grupo e o de antes da separação por CNPJ.
+ * Com 1 CNPJ, o texto de sempre; com 2 ou mais, também a razão do CNPJ ou "(grupo inteiro)" para o envio antigo (N4).
+ */
+export function ultimoEnvioDaPagina(cnpjs: readonly { id: string; nome: string }[], { porCnpj, antigo }: EnviosAoContador): string | null {
+  const todos = [
+    ...cnpjs.flatMap(c => (porCnpj[c.id] ? [{ envio: porCnpj[c.id], nome: c.nome }] : [])),
+    ...(antigo ? [{ envio: antigo, nome: undefined }] : []),
+  ].sort((x, y) => y.envio.em.localeCompare(x.envio.em))
+  const [ultimo] = todos
+  if (!ultimo) return null
+  if (cnpjs.length < 2) return envioPara(ultimo.envio)
+  return ultimo.nome ? envioPara(ultimo.envio, ultimo.nome) : `${envioPara(ultimo.envio)} (grupo inteiro)`
+}
+
+/** O envio de antes da separação por CNPJ, para o aviso do diálogo: enquanto houver CNPJ ainda sem envio próprio (N5). */
+export function avisoDoEnvioAntigo(cnpjs: readonly { id: string }[], { porCnpj, antigo }: EnviosAoContador): string | null {
+  return antigo && cnpjs.some(c => !porCnpj[c.id]) ? envioPara(antigo) : null
+}
+
+/** "Último envio" na linha de um CNPJ do diálogo: a data e as notas. */
+export const envioNaLinha = (e: UltimoEnvio | undefined): string | null => (e ? `${diaBrt(e.em)}, ${plural(e.notas, 'nota', 'notas')}` : null)
 
 /** Quem assina as notas no e-mail: o grupo (com 1 CNPJ, como sempre) ou "razão (CNPJ)" no grupo de 2 ou mais; sem razão social, só o CNPJ (D7). */
 export function nomeNoEmail(grupo: string, { cnpj, razaoSocial }: { cnpj: string; razaoSocial: string | null }, variosCnpjs: boolean): string {
