@@ -402,8 +402,9 @@ const gravar = (tx: Tx, p: Parameters<typeof gravacao.gravarNumeracao>[1], usuar
   gravacao.gravarNumeracao(usuario, p, tx)
 const emProducao = <T>(fn: () => Promise<T>) => comDeployDeProducao(fn)
 
+// Linhas gravadas na mesma transação têm o mesmo `criado_em`: a ordem de leitura não é garantida, e quem compara mais de uma linha as ordena antes.
 async function logDaNumeracao(tx: Tx, grupoId: string) {
-  const { rows } = (await tx.execute(sql`select usuario_id, grupo_id, detalhe from log_acoes where tipo = 'opcao_grupo_alterada' and grupo_id = ${grupoId} and detalhe->>'opcao' = 'numeracao_nfe' order by criado_em`)) as unknown as
+  const { rows } = (await tx.execute(sql`select usuario_id, grupo_id, detalhe from log_acoes where tipo = 'opcao_grupo_alterada' and grupo_id = ${grupoId} and detalhe->>'opcao' = 'numeracao_nfe'`)) as unknown as
     { rows: { usuario_id: string; grupo_id: string; detalhe: Record<string, unknown> }[] }
   return rows
 }
@@ -756,7 +757,7 @@ test('POST que a NG recusa (4xx) ou que não se sabe se chegou: a frase certa, o
     assert.deepEqual(retornos, [{ ok: false, erro: FRASE_NG_RECUSOU }, { ok: false, erro: FRASE_SEM_CONFIRMAR }, { ok: false, erro: FRASE_SEM_CONFIRMAR }])
 
     const log = await logDaNumeracao(tx, c.grupoId)
-    assert.deepEqual(log.map(l => l.detalhe.resultado), ['recusada', 'sem_resposta', 'sem_resposta'])
+    assert.deepEqual(log.map(l => l.detalhe.resultado).sort(), ['recusada', 'sem_resposta', 'sem_resposta'])
     assert.deepEqual(log.map(l => l.detalhe.para), [{ serie: '2', proximoNumero: 9 }, { serie: '2', proximoNumero: 9 }, { serie: '2', proximoNumero: 9 }])
     const tudo = JSON.stringify(retornos) + JSON.stringify(log) + erros.map(l => l.map(String).join(' ')).join('\n')
     assert.ok(!tudo.includes(token) && !tudo.includes(EMPRESA), tudo)
