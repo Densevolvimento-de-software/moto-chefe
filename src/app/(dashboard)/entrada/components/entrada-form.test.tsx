@@ -20,8 +20,11 @@ const registrarEntrada = async (dados: Envio) => { enviados.push({ action: 'manu
 const carregarConferenciaPecas = async () => ({
   conferencia: { pecas: [{ id: 'p1', nome: 'Carregador', valor: '50.00' }], sugestoes: ['p1'], notaJaLancada: null },
 })
+const carregarConferenciaPlanilhaPecas = async () => ({
+  conferencia: { pecas: [{ id: 'p1', nome: 'Carregador', valor: '50.00' }], sugestoes: ['p1'], planilhaJaLancada: null },
+})
 const acoesMock = mock.module('../actions', { namedExports: {
-  registrarEntrada, registrarEntradaLote, registrarEntradaNota, carregarConferenciaPecas,
+  registrarEntrada, registrarEntradaLote, registrarEntradaNota, carregarConferenciaPecas, carregarConferenciaPlanilhaPecas,
 } })
 
 // Aviso com "Desfazer": guarda o botão do último aviso e quais avisos foram fechados.
@@ -124,13 +127,13 @@ async function carregarXml(xml: string, motosNaLista: number) {
   assert.equal(titulo(), `Motos importadas (${motosNaLista})`)
 }
 
-async function escolherLoja() {
+async function escolherLoja(id = 'l1') {
   const { act } = await import('react')
   const loja = document.querySelector<HTMLSelectElement>('select[required]')
   assert.ok(loja)
   await act(async () => {
     const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLSelectElement.prototype, 'value')?.set
-    setter?.call(loja, 'l1')
+    setter?.call(loja, id)
     loja.dispatchEvent(new dom.window.Event('change', { bubbles: true }))
   })
 }
@@ -900,4 +903,79 @@ test('2 CNPJs, nota só com peças: o registro não leva o comprador escolhido a
   await esperar(() => enviados.length === 1)
   assert.equal(enviados[0].action, 'nota')
   assert.equal('cnpjComprador' in enviados[0].dados, false)
+})
+
+// ── CD (#631, PR4, ADR-0030): o servidor recusa peça no CD; a tela avisa antes, sem travar o botão ──
+const COM_CD = [{ id: 'l1', nome: 'Loja Centro', tipo: 'loja' }, { id: 'cd', nome: 'CD Centro', tipo: 'cd' }]
+const AVISO_NOTA_NO_CD = 'O CD só recebe motos. Marque as peças como "Não dar entrada" ou escolha uma loja.'
+const AVISO_PLANILHA_NO_CD = 'O CD só recebe motos. Para dar entrada em peças, escolha uma loja.'
+const avisoNaTela = (texto: string) => [...document.querySelectorAll('p')].find(p => p.textContent?.trim() === texto)
+
+const naoDarEntrada = () => [...document.querySelectorAll<HTMLInputElement>('input[type=radio]')]
+  .find(r => r.closest('label')?.textContent?.includes('Não dar entrada'))
+
+async function notaComPecaNoDestino(destino: string) {
+  await montar([], [], COM_CD)
+  await carregarXml(notaXml('900', ['TESTE0000GG000050'], true), 1)
+  await escolherLoja(destino)
+  await esperar(() => textoDaTela().includes('Peças e acessórios da nota (1)'))
+}
+
+test('nota com peça a lançar e destino CD: o aviso aparece junto da conferência, e o botão não trava', async () => {
+  await notaComPecaNoDestino('cd')
+  assert.ok(avisoNaTela(AVISO_NOTA_NO_CD), 'o aviso aparece')
+  assert.equal(botao('Registrar entrada')?.hasAttribute('disabled'), false, 'o botão segue habilitado: o servidor é quem recusa')
+})
+
+test('nota com peça e destino loja comum: sem aviso', async () => {
+  await notaComPecaNoDestino('l1')
+  assert.equal(avisoNaTela(AVISO_NOTA_NO_CD), undefined)
+})
+
+test('nota com peça e destino CD: o aviso some quando a peça vai para "Não dar entrada", e volta se ela voltar', async () => {
+  await notaComPecaNoDestino('cd')
+  await clicar(naoDarEntrada())
+  assert.equal(avisoNaTela(AVISO_NOTA_NO_CD), undefined, 'todas as linhas em Não dar entrada: sem aviso')
+  await clicar([...document.querySelectorAll<HTMLInputElement>('input[type=radio]')].find(r => r.closest('label')?.textContent?.includes('Peça do catálogo')))
+  assert.ok(avisoNaTela(AVISO_NOTA_NO_CD), 'a linha voltou a entrar: o aviso volta')
+})
+
+test('nota só com motos e destino CD: sem aviso de peça', async () => {
+  await montar([], [], COM_CD)
+  await carregarXml(notaXml('901', ['TESTE0000GG000051']), 1)
+  await escolherLoja('cd')
+  assert.equal(avisoNaTela(AVISO_NOTA_NO_CD), undefined)
+  assert.equal(avisoNaTela(AVISO_PLANILHA_NO_CD), undefined)
+})
+
+async function planilhaDePecasNoDestino(destino: string) {
+  await montar([], [], COM_CD)
+  await escolherLoja(destino)
+  const wb = XLSX.utils.book_new()
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['CÓDIGO', 'DESCRIÇÃO', 'QUANTIDADE'], ['C1', 'Carregador', 1]]), 'Peças')
+  const arquivo = new dom.window.File([XLSX.write(wb, { type: 'array', bookType: 'xlsx' })], 'pecas.xlsx')
+  const entradas = [...document.querySelectorAll<HTMLInputElement>('input[accept=".xlsx,.xls"]')]
+  const { act } = await import('react')
+  const input = entradas.at(-1)
+  assert.ok(input, 'a planilha de peças é o último campo de arquivo')
+  Object.defineProperty(input, 'files', { value: [arquivo], configurable: true })
+  await act(async () => { input.dispatchEvent(new dom.window.Event('change', { bubbles: true })) })
+  await esperar(() => textoDaTela().includes('Peças e acessórios da planilha (1)'))
+}
+
+test('planilha de peças com itens e destino CD: o aviso aparece, e o botão não trava', async () => {
+  await planilhaDePecasNoDestino('cd')
+  assert.ok(avisoNaTela(AVISO_PLANILHA_NO_CD), 'o aviso aparece')
+  assert.equal(botao('Registrar entrada (1 peças)')?.hasAttribute('disabled'), false)
+})
+
+test('planilha de peças com itens e destino loja comum: sem aviso', async () => {
+  await planilhaDePecasNoDestino('l1')
+  assert.equal(avisoNaTela(AVISO_PLANILHA_NO_CD), undefined)
+})
+
+test('planilha de peças e destino CD, sem itens carregados: sem aviso', async () => {
+  await montar([], [], COM_CD)
+  await escolherLoja('cd')
+  assert.equal(avisoNaTela(AVISO_PLANILHA_NO_CD), undefined)
 })
