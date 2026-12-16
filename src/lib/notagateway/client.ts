@@ -383,7 +383,7 @@ export type GravacaoNaNg =
   | { tipo: 'igual'; numeracao: Numeracao }
   /** Relido = pedido. */
   | { tipo: 'gravada'; numeracao: Numeracao }
-  /** POST 4xx: a NG não aceitou e não mudou nada. */
+  /** POST 4xx, menos o 408: a NG não aceitou e não mudou nada. */
   | { tipo: 'recusada_pela_ng' }
   /** Não se sabe se a NG gravou: o POST pode chegar depois. */
   | { tipo: 'sem_resposta' }
@@ -433,7 +433,8 @@ export async function gravarNumeracaoNaNg(cfg: ConfigNotaGateway, p: PedidoDeNum
   } catch (e) {
     console.error('[numeracao] POST da empresa sem resposta:', e instanceof Error ? e.name : 'erro desconhecido')
   }
-  if (status !== null && status >= 400 && status < 500) return { tipo: 'recusada_pela_ng' }
+  // 408 é tempo esgotado no caminho (um proxy, por exemplo): não prova que a NG deixou de receber o POST, e a releitura decide, como no 5xx.
+  if (status !== null && status >= 400 && status < 500 && status !== 408) return { tipo: 'recusada_pela_ng' }
 
   let relida: Numeracao | null = null
   try {

@@ -319,6 +319,22 @@ test('F3: POST 400 é recusada, sem reler: nada foi alterado', async () => {
   assert.deepEqual(metodos(pedidos), ['GET', 'POST'])
 })
 
+test('F3: os outros 4xx do POST (401, 403, 404, 429) seguem recusados, sem reler', async () => {
+  for (const status of [401, 403, 404, 429]) {
+    const pedidos = responderEmSequencia([ANTES, { status }])
+    assert.deepEqual(await gravarNumeracaoNaNg(cfg, pedido(), semBarreira), { tipo: 'recusada_pela_ng' }, String(status))
+    assert.deepEqual(metodos(pedidos), ['GET', 'POST'], String(status))
+  }
+})
+
+test('F3: POST 408 (tempo esgotado no caminho) não prova que a NG não recebeu: relê e decide, como o 5xx', async () => {
+  responderEmSequencia([ANTES, { status: 408 }, DEPOIS])
+  assert.deepEqual(await gravarNumeracaoNaNg(cfg, pedido(), semBarreira), { tipo: 'gravada', numeracao: PEDIDA })
+  const pedidos = responderEmSequencia([ANTES, { status: 408 }, ANTES])
+  assert.deepEqual(await gravarNumeracaoNaNg(cfg, pedido(), semBarreira), { tipo: 'sem_resposta' })
+  assert.deepEqual(metodos(pedidos), ['GET', 'POST', 'GET'])
+})
+
 test('F3: POST 500 relê e decide: com o número pedido é gravada, com o de antes é sem_resposta', async () => {
   responderEmSequencia([ANTES, { status: 500, corpo: 'Erro interno do servidor.' }, DEPOIS])
   assert.deepEqual(await gravarNumeracaoNaNg(cfg, pedido(), semBarreira), { tipo: 'gravada', numeracao: PEDIDA })
