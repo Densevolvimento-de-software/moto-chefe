@@ -151,6 +151,20 @@ test('loja desativada com cobrança bloqueada: o selo do grupo e a abertura dele
   assert.match(tela, /Loja FechadaDesativadanão paga2026-12 · R\$ 407,78/, 'o grupo vem aberto por causa dela')
 })
 
+test('cobrança sem link: "o cron tenta de novo" só para loja que paga em grupo que cobra; loja desativada e grupo isento só dizem "sem link"', async () => {
+  const semLink = [cobranca({ id: 'c-sem-link', temLink: false })]
+  await montar([
+    grupo('Grupo Cobra', [loja('Loja Paga', { abertas: semLink })]),
+    grupo('Grupo Fechou', [loja('Loja Fechada', { ativa: false, paga: false, abertas: semLink }), loja('Loja Aberta')]),
+    grupo('Grupo Isento', [loja('Loja Isenta', { abertas: semLink })], { isento: true }),
+  ])
+  const tela = textoDaTela()
+  assert.equal(tela.split('sem link (o cron tenta de novo)').length - 1, 1, 'só a loja que paga, do grupo que cobra')
+  assert.match(tela, /Loja PagaVencida.*?vence 08\/12\/2026 · sem link \(o cron tenta de novo\)Conferir agora/)
+  assert.match(tela, /Loja FechadaDesativadanão paga.*?vence 08\/12\/2026 · sem linkConferir agora/)
+  assert.match(tela, /Loja IsentaIsento.*?vence 08\/12\/2026 · sem linkConferir agora/)
+})
+
 test('"Conferir agora" pede a conferência da cobrança dela e mostra o resultado; o erro do servidor aparece no toast', async () => {
   const t = await montar([norte()])
   await t.clique('Conferir agora')

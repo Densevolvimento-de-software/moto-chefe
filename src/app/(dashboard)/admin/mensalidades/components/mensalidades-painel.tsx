@@ -134,7 +134,7 @@ function CartaoDoGrupo({ g, hoje, pendente, onIsentar, onConferir }: {
                 <div key={m.id} className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t pt-2">
                   <span className="text-foreground">
                     {m.competencia ?? 'Adesão'} · R$ {formatarNumeroBR(m.total)} · vence {dataPuraBr(m.vencimento)}
-                    {!m.temLink && <span className="text-warning"> · sem link (o cron tenta de novo)</span>}
+                    {!m.temLink && <span className="text-warning"> · sem link{l.paga && !g.isento && ' (o cron tenta de novo)'}</span>}
                   </span>
                   <Button variant="outline" size="sm" disabled={pendente} onClick={() => onConferir(m.id)}>
                     Conferir agora
