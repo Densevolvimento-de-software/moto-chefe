@@ -11,7 +11,7 @@ import { formatarCpfCnpj, tipoPessoaDoDocumento } from '@/lib/documento'
 import { emLista } from '@/lib/texto'
 import { fraseDaRecusa, telaDaRecusa, type GrupoCorrecao } from '@/lib/notagateway/recusa'
 import { camposFaltando, type DadosRenave, type OrigemRenave } from '@/lib/notagateway/veiculo'
-import { NOME_DO_AMBIENTE } from '@/lib/notagateway/ambiente'
+import { ambienteDaNg, NOME_DO_AMBIENTE } from '@/lib/notagateway/ambiente'
 import type { CorrecaoNf } from '@/lib/notagateway/correcao'
 import type { NotaResumo, PreviaNfe } from '../../vendas/nfe-propria-actions'
 import { compradorParaDifal, vendaExigeDifal, type EntradaDifal } from '@/lib/notagateway/difal'
@@ -198,7 +198,7 @@ export function NfeRecusa({ nota, previa, pending, podeAdministrar, erro, renave
           <ol className="list-decimal space-y-1 pl-5 text-sm">
             {previa.podeGravarNumeracao ? (
               <>
-                <li>Em <Link href="/admin/notas-fiscais" className="text-primary-text underline">Admin › Notas fiscais</Link>, abra o CNPJ que emite esta nota e vá até Numeração da NF-e, em {NOME_DO_AMBIENTE[nota.ambiente as keyof typeof NOME_DO_AMBIENTE] ?? nota.ambiente}.</li>
+                <li>Em <Link href="/admin/notas-fiscais" className="text-primary-text underline">Admin › Notas fiscais</Link>, abra o CNPJ que emite esta nota e vá até Numeração da NF-e, em {NOME_DO_AMBIENTE[ambienteDaNg(nota.ambiente)]}.</li>
                 <li>Grave o número seguinte ao da última nota emitida pela empresa nesta série, somando as do MOVA e as de outro sistema, como o Bling.</li>
                 <li>Depois, volte aqui e reenvie.</li>
                 <li>Se voltar a mesma recusa, peça à Nota Gateway para acertar o número desta nota.</li>
