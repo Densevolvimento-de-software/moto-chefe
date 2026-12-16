@@ -2290,7 +2290,8 @@ export const adesoesMova = pgTable('adesoes_mova', {
   lojaId: uuid('loja_id').references(() => lojas.id),
   // Quando a ficha foi ligada à loja depois do 1º acesso do grupo: a 1ª cobrança da loja conta do que vier depois, o 1º acesso ou
   // esta data. Nula na ficha que a 0256, a ativação, o 1º acesso ou o cron ligaram (conta do 1º acesso); o gatilho a zera quando a
-  // ficha troca de grupo. Só `ligarFichaALoja`, a ligação feita à mão em /admin/adesoes, a grava (#704).
+  // ficha troca de grupo. Só `ligarFichaALoja`, a ligação feita à mão em /admin/adesoes, a grava (#704); a junção (#637) tem de
+  // gravá-la em toda ficha do grupo junto, para a loja manter a base dela (ADR-0028, adendo da 0257).
   lojaLigadaEm: timestamp('loja_ligada_em', { withTimezone: true }),
   // Endereço da sede em campos (#292); endereco_sede é a linha montada deles.
   sedeCep: text('sede_cep'),

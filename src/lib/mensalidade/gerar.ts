@@ -15,7 +15,10 @@ type LojaCobravel = {
   loja_nome: string
   grupo_id: string
   grupo_nome: string
-  /** O 1º acesso do grupo ou, se vier depois, `loja_ligada_em` da ficha: de onde conta a 1ª mensalidade. */
+  /**
+   * O 1º acesso do grupo ou, se vier depois, `loja_ligada_em` da ficha: de onde conta a 1ª mensalidade. A loja que muda de grupo
+   * (a junção, #637) só mantém o dia de vencimento se as duas datas forem gravadas para isso (ADR-0028, adendo da 0257).
+   */
   base_em: string
   valor_mensal: string
   email: string | null

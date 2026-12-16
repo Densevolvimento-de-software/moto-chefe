@@ -268,8 +268,9 @@ export async function vincularGrupoAction(
       .set({ grupoId, atualizadoPor: u.id, atualizadoEm: new Date() })
       .where(eq(adesoesMova.id, id))
   } catch (e) {
-    // Duas gravações ao mesmo tempo: a checagem acima passou nas duas, e um índice único barrou a segunda: o do grupo (0127)
-    // ou o da loja (0256), que a ficha leva ao trocar de grupo. A frase serve aos dois.
+    // Duas gravações ao mesmo tempo: a checagem acima passou nas duas. Só o índice da loja (0256) pode barrar a segunda, quando a
+    // ficha leva ao grupo novo a mesma loja única que a outra já tem; o do grupo (0127) saiu na 0257. Em grupo com 2+ lojas que pagam,
+    // a ficha não ganha loja e as duas passam: ficam sem loja, não cobram, e o cron acusa as duas.
     if (indiceDeUnicidade(e)) return { ok: false, erro: 'Já existe outra adesão ligada a este grupo ou à loja dele' }
     throw e
   }

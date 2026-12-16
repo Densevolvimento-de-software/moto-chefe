@@ -159,6 +159,12 @@ mensalidade é uma cobrança por grupo e competência (`src/lib/mensalidade/gera
   e uma ficha por grupo). Um grupo com várias lojas que pagam tem uma ficha e uma cobrança por
   mês para cada loja, que é o estado em que a junção (#637) deixa o grupo. O código anterior à v1.64.0 só cobra grupo de uma loja:
   voltar a ele com um grupo de várias lojas deixa as outras sem cobrança (o NOT NULL recusa).
+- A junção leva a data de início de cada ficha; o cron não muda. A 1ª mensalidade de uma loja conta da maior entre o 1º acesso do
+  grupo e `adesoes_mova.loja_ligada_em` (no contrato novo com a adesão paga, do pagamento dela). Depois de mover as lojas, o
+  script da junção grava `loja_ligada_em` em toda ficha do grupo junto, a da casa também (a maior entre o 1º acesso do grupo de
+  onde a ficha veio e a data que ela já tinha), e o 1º acesso do grupo que recebe passa a ser o mais antigo entre os grupos
+  juntos. Sem isso, a loja trazida conta do 1º acesso do grupo que recebe: vence em outro dia e, se esse grupo é mais antigo,
+  ganha mensalidades de antes dela (no contrato antigo, com a taxa de novo); se é mais novo, fica sem uma competência.
 - Venda, OS e caixa não recusam a loja bloqueada: a decisão do #704 é só a tela.
 
 ## Adendo de 2026-12-14: quando o sócio cai, a faixa e o acesso liberado (#704)
