@@ -74,8 +74,9 @@ export async function gravarNumeracao(
   let pulo: Pulo | null = null
   // O que a NG tinha quando foi lida: é o `de` do log. O `esperado` vem do navegador e só se compara com ele em série e número.
   let tinhaNaNg: Numeracao | null = null
-  // A nota em envio é conferida antes do GET e de novo antes do POST: a de depois não vê a nota que começa e termina enquanto a NG responde ao GET
-  // (o contador lido nele já está velho e o POST o devolveria), e a de antes não vê a que começa depois do GET. Erro do banco lança, sem chamar a NG.
+  // A nota em envio é conferida antes do GET e de novo antes do POST. A de depois não vê a nota que estava em envio e terminou enquanto a NG
+  // respondia ao GET (o contador que ele trouxe já está velho, e o POST o devolveria); a de antes não vê a que começa depois do GET. A que começa
+  // e termina dentro do GET escapa das duas (docs/fiscal/ng-incluir-alterar-empresa.md, "O que sobra da corrida"). Erro do banco lança, sem chamar a NG.
   if (await temNotaEmEnvio(exec, alvo.cnpj.id)) return erro(FRASE_NOTA_EM_ENVIO)
   // Roda depois do GET e antes do POST, o mais perto dele possível. Erro do banco aqui lança: sem POST, e nunca lido como "nenhuma nota".
   const antesDeEnviar: AntesDeEnviar = async ({ atual, uf }) => {
