@@ -1,3 +1,4 @@
+import { formatarCpfCnpj } from '@/lib/documento'
 import { acharCnpjNaLista } from '@/lib/grupo-cnpj'
 
 /**
@@ -19,4 +20,13 @@ export function motivoBloqueioVinculo(p: { grupoId: string | null; statusAdesao:
   if (p.statusAdesao === 'recusada') return 'Adesão recusada não define a mensalidade de um grupo'
   if (!p.contratoAssinado) return 'Ligue o grupo depois que o contrato for assinado'
   return null
+}
+
+/**
+ * Texto da opção do grupo na ficha de adesão: 1 CNPJ mostra o número; 2 ou mais, só a contagem (a lista inteira não cabe
+ * na opção); nenhum, "sem CNPJ" (o grupo pode nascer sem CNPJ, que entra com a loja). Grupo inativo leva "— inativo" no fim.
+ */
+export function rotuloDoGrupo(g: { nome: string; cnpjs: readonly string[]; ativo: boolean }): string {
+  const cnpjs = g.cnpjs.length === 0 ? 'sem CNPJ' : g.cnpjs.length === 1 ? formatarCpfCnpj(g.cnpjs[0]) : `${g.cnpjs.length} CNPJs`
+  return `${g.nome} (${cnpjs})${g.ativo ? '' : ' — inativo'}`
 }
