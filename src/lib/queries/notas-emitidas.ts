@@ -35,15 +35,8 @@ export type NotaEmitida = {
 /** Teto da lista: a tela não pagina ainda, e um grupo emite poucas centenas de notas por ano. */
 export const LIMITE_DA_LISTA = 500
 
-export type FiltroNotas = {
-  grupoId: string
-  contaId: string | null
-  ambiente: 'Producao' | 'Homologacao'
-  de: string
-  ate: string
-  /** Só as notas emitidas por este CNPJ do grupo (#629); sem ele, as do grupo inteiro. */
-  cnpjGrupoId?: string
-}
+// `cnpjGrupoId`: só as notas emitidas por esse CNPJ do grupo (#629); sem ele, as do grupo inteiro.
+export type FiltroNotas = { grupoId: string; contaId: string | null; ambiente: 'Producao' | 'Homologacao'; de: string; ate: string; cnpjGrupoId?: string }
 
 // Pede o join com grupos: a Conta é conferida pelo grupo da nota.
 function doFiltro(filtro: FiltroNotas) {
@@ -151,7 +144,7 @@ export async function contarPorCategoria(filtro: FiltroNotas, exec: Executor = d
   return contagem
 }
 
-/** A mesma contagem de cada CNPJ do grupo, pelo id da linha, numa consulta só (#629). O CNPJ sem nota no filtro não aparece. */
+/** A mesma contagem por CNPJ (id da linha), numa consulta só (#629); CNPJ sem nota no filtro não aparece. */
 export async function contarPorCategoriaDeCadaCnpj(filtro: FiltroNotas, exec: Executor = db): Promise<Record<string, Record<CategoriaNota, number>>> {
   const linhas = await exec
     .select({ cnpjGrupoId: notasFiscaisSaida.cnpjGrupoId, status: notasFiscaisSaida.status, total: sql<number>`count(*)::int` })

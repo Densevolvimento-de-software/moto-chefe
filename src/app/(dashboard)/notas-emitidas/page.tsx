@@ -111,16 +111,13 @@ export default async function NotasEmitidasPage({
         acao={
           <div className="flex items-center gap-3">
             <span className="hidden text-sm text-muted-foreground md:inline">{total(situacao)} {total(situacao) === 1 ? 'nota' : 'notas'}</span>
-            {varios ? (
-              <EnviarContadorPorCnpj resumo={{ ...periodo, periodo: periodoBr(periodo.de, periodo.ate), linhas: linhasDoContador, envioAntigo: avisoDoEnvioAntigo(cnpjs, envios) }} />
-            ) : (
-              <EnviarContador resumo={{
-                grupo: grupo.nome, ...periodo, periodo: periodoBr(periodo.de, periodo.ate),
-                autorizadas: producao.autorizada, canceladas: producao.cancelada,
-                tamanho: tamanhoEstimado(producao.autorizada + producao.cancelada),
-                emailSalvo: Object.values(emails)[0] ?? null, ultimoEnvio,
-              }} />
-            )}
+            {varios && <EnviarContadorPorCnpj resumo={{ ...periodo, periodo: periodoBr(periodo.de, periodo.ate), linhas: linhasDoContador, envioAntigo: avisoDoEnvioAntigo(cnpjs, envios) }} />}
+            {!varios && <EnviarContador resumo={{
+              grupo: grupo.nome, ...periodo, periodo: periodoBr(periodo.de, periodo.ate),
+              autorizadas: producao.autorizada, canceladas: producao.cancelada,
+              tamanho: tamanhoEstimado(producao.autorizada + producao.cancelada),
+              emailSalvo: Object.values(emails)[0] ?? null, ultimoEnvio,
+            }} />}
           </div>
         }
       >

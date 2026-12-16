@@ -48,10 +48,7 @@ const ERROS = {
   email: [502, 'O e-mail não saiu. Tente de novo em alguns minutos.'],
 } as const
 
-/**
- * "Enviar ao contador" (#402): produção, autorizadas e canceladas do período, de um CNPJ do grupo ativo (#629); grava o e-mail nesse CNPJ.
- * O corpo traz `cnpjGrupoId`; sem ele vale o único CNPJ do grupo. O id só vale se for da lista do grupo, lida com a Conta na consulta.
- */
+/** "Enviar ao contador" (#402): produção, autorizadas e canceladas do período de um CNPJ do grupo ativo (#629); grava o e-mail nesse CNPJ. */
 export async function POST(req: NextRequest) {
   let usuario
   try {
@@ -71,14 +68,14 @@ export async function POST(req: NextRequest) {
 
   const grupo = await grupoAtivoDaRequisicao(usuario)
   const doGrupo = { grupoId: grupo.id, contaId: usuario.papel === 'admin_geral' ? null : grupo.contaId }
-  // O que não é texto nunca vira "sem escolha": '' não é id de nenhum CNPJ e cai na mesma recusa do inexistente.
+  // `cnpjGrupoId` ausente vale o único CNPJ do grupo. Outro valor só vale se for um id da lista do grupo (lida com a Conta na consulta);
+  // o que não é texto vira '', que não é id de nenhum CNPJ e cai na recusa do inexistente, nunca em "sem escolha".
   const pedido = corpo.cnpjGrupoId === undefined ? undefined : typeof corpo.cnpjGrupoId === 'string' ? corpo.cnpjGrupoId : ''
   const cnpjs = await cnpjsDoGrupo(grupo.contaId, grupo.id)
   const escolha = escolherCnpjDoGrupo(cnpjs, pedido)
   if (!escolha.ok) {
-    return escolha.motivo === 'varios'
-      ? NextResponse.json({ error: FRASE_ESCOLHER_CNPJ_DO_ENVIO }, { status: 400 })
-      : NextResponse.json({ error: FRASE_CNPJ_NAO_ENCONTRADO }, { status: 404 })
+    const varios = escolha.motivo === 'varios'
+    return NextResponse.json({ error: varios ? FRASE_ESCOLHER_CNPJ_DO_ENVIO : FRASE_CNPJ_NAO_ENCONTRADO }, { status: varios ? 400 : 404 })
   }
   const { cnpj } = escolha
   if (!(await salvarEmailDoContador({ ...doGrupo, cnpjGrupoId: cnpj.id, email }))) return NextResponse.json({ error: 'Sem permissão' }, { status: 403 })

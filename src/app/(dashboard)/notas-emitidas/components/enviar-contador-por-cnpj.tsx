@@ -10,29 +10,12 @@ import { Input } from '@/components/ui/input'
 import { plural } from '@/lib/texto'
 import { pedirEnvioAoContador } from './pedido-ao-contador'
 
+// `cnpj` já com a máscara; `ultimoEnvio` é "01/12/2026, 38 notas"; `envioAntigo`, o envio de antes da separação por CNPJ (some quando todos têm o seu).
 export type LinhaDoCnpj = {
-  id: string
-  razao: string | null
-  /** Já com a máscara. */
-  cnpj: string
-  ativo: boolean
-  autorizadas: number
-  canceladas: number
-  tamanho: { texto: string; porLink: boolean }
-  emailSalvo: string | null
-  /** "01/12/2026, 38 notas". */
-  ultimoEnvio: string | null
+  id: string; razao: string | null; cnpj: string; ativo: boolean; autorizadas: number; canceladas: number
+  tamanho: { texto: string; porLink: boolean }; emailSalvo: string | null; ultimoEnvio: string | null
 }
-
-export type ResumoPorCnpj = {
-  de: string
-  ate: string
-  /** Período em texto ("01/10/2026 a 26/10/2026"). */
-  periodo: string
-  linhas: LinhaDoCnpj[]
-  /** O envio de antes da separação por CNPJ, enquanto algum CNPJ ainda não tem envio próprio. */
-  envioAntigo: string | null
-}
+export type ResumoPorCnpj = { de: string; ate: string; periodo: string; linhas: LinhaDoCnpj[]; envioAntigo: string | null }
 
 type Estado = 'ocioso' | 'fila' | 'enviando' | 'ok' | 'erro'
 // Só o que muda com o uso; o resto vem das props, que o servidor renova a cada envio (router.refresh) sem apagar isto.
@@ -85,9 +68,9 @@ function Linha({ l, email, estado, mensagem, onEmail, onEnviar }: {
 }
 
 /**
- * "Enviar ao contador" do grupo com 2 ou mais CNPJs (#629, variante B): uma linha por CNPJ, cada uma com o e-mail do contador dele. Um pedido
- * por CNPJ, um por vez, na ordem em que entram na fila ("Enviar todos" põe todos os prontos): cada envio leva minutos e tem prazo próprio
- * na rota. A falha de um não para os outros, "Parar a fila" solta só quem espera, e o diálogo não fecha enquanto algo envia ou espera.
+ * "Enviar ao contador" do grupo com 2 ou mais CNPJs (#629, variante B): uma linha por CNPJ, com o e-mail do contador dele. Um pedido por
+ * CNPJ, um por vez, na ordem da fila ("Enviar todos" põe os prontos): cada envio leva minutos e tem prazo próprio na rota. A falha de um
+ * não para os outros e "Parar a fila" solta só quem espera.
  */
 export function EnviarContadorPorCnpj({ resumo }: { resumo: ResumoPorCnpj }) {
   const router = useRouter()

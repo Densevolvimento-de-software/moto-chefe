@@ -2,10 +2,7 @@ import { plural } from '@/lib/texto'
 
 export type RetornoDoEnvio = { ok: boolean; mensagem: string }
 
-/**
- * O pedido de envio e a frase do resultado, os mesmos no diálogo de 1 CNPJ e na linha de cada CNPJ. Route Handler e não Server Action:
- * o envio leva minutos (ver a rota). `notasDoResumo` vale quando a resposta não traz a contagem.
- */
+/** O pedido e a frase do resultado, iguais nos dois diálogos. Route Handler e não Server Action: o envio leva minutos (ver a rota). */
 export async function pedirEnvioAoContador(
   corpo: { email: string; de: string; ate: string; cnpjGrupoId?: string },
   notasDoResumo: number,
