@@ -15,7 +15,8 @@
 // ou a taxa enquanto a adesão do grupo não foi criada ou está aberta sem link). A ficha ligada pela ação do admin (#704, PR4) cobra da
 // data da ligação; o grupo desligado da ficha e ligado de novo depois de cobrar não a liga outra vez, e o cron não cobra a taxa de novo.
 // Grupo com várias lojas que pagam (#704, PR6, 0257): cada loja cobra pela ficha e pelo valor dela, uma vez por competência; o atraso de
-// uma não bloqueia as outras.
+// uma não bloqueia as outras. A loja trazida de outro grupo pela junção (#637) mantém o dia de vencimento, sem cobrança retroativa,
+// mês pulado, taxa repetida nem bloqueio, desde que a junção grave as datas de início de cada ficha e o 1º acesso do grupo que recebe.
 // Todos os testes que rodam o cron (global) ficam neste arquivo, para dois crons não rodarem ao mesmo
 // tempo. Isso não isola dos outros arquivos: o cron daqui pega qualquer grupo com 1º acesso e adesão
 // pendente. Os outros arquivos montam a adesão sem o 1º acesso (adesao-link, admin) ou, quando
@@ -473,6 +474,95 @@ test('grupo que já cobra a loja A: ligar a ficha da loja B cria a adesão de B,
   assert.deepEqual(r.filter(x => x.grupo.startsWith(nomeDeTeste(P, g.nome)) && x.erro), [])
   assert.deepEqual((await linhas(sql`select link_pagamento is not null as tem_link from mensalidades where grupo_id = ${g.grupoId} and tipo = 'adesao' order by valor`)).map(a => a.tem_link), [true, true])
 })
+
+// O que o script da junção (#637) deixa gravado ao trazer uma loja para outro grupo, como o ensaio na cópia local: o CNPJ, a loja, a
+// ficha e as cobranças passam para o grupo que recebe, com os gatilhos desligados (`replica`: sem ele, a chave do CNPJ da loja impede
+// mover um antes do outro). Depois de mover, o script grava as datas de início: a base da 1ª cobrança de cada loja é a maior entre o
+// 1º acesso do grupo e `loja_ligada_em` da ficha, então cada ficha do grupo junto, a da casa também, leva a maior entre o 1º acesso
+// do grupo de onde veio e a data que já tinha, e o grupo que recebe fica com o 1º acesso mais antigo dos dois.
+async function trazerLoja(o: { de: string; para: string; lojaId: string }) {
+  const acessoDo = async (grupoId: string) => (await linhas(sql`select primeiro_acesso_em::text as em from grupos where id = ${grupoId}`))[0].em as string
+  const daOrigem = await acessoDo(o.de)
+  const doDestino = await acessoDo(o.para)
+  await db.transaction(async tx => {
+    await tx.execute(sql`set local session_replication_role = replica`)
+    await tx.execute(sql`update cnpjs_grupo set grupo_id = ${o.para} where grupo_id = ${o.de}`)
+    await tx.execute(sql`update lojas set grupo_id = ${o.para} where id = ${o.lojaId}`)
+    await tx.execute(sql`update adesoes_mova set grupo_id = ${o.para} where loja_id = ${o.lojaId}`)
+    await tx.execute(sql`update mensalidades set grupo_id = ${o.para} where loja_id = ${o.lojaId}`)
+    await tx.execute(sql`update adesoes_mova set loja_ligada_em = greatest(${daOrigem}::timestamptz, loja_ligada_em) where loja_id = ${o.lojaId}`)
+    await tx.execute(sql`update adesoes_mova set loja_ligada_em = greatest(${doDestino}::timestamptz, loja_ligada_em) where grupo_id = ${o.para} and loja_id <> ${o.lojaId}`)
+    await tx.execute(sql`update grupos set primeiro_acesso_em = least(${daOrigem}::timestamptz, ${doDestino}::timestamptz) where id = ${o.para}`)
+  })
+}
+
+// Dois grupos com o dia de vencimento diferente: a 1ª mensalidade vence 30 dias depois do 1º acesso e as seguintes no mesmo dia.
+const ACESSO_DIA_5 = new Date('2026-04-05T15:00:00Z') // 1ª vence em 05/05
+const ACESSO_DIA_25 = new Date('2026-06-25T15:00:00Z') // 1ª vence em 25/07
+const CASOS_JUNCAO = [
+  { contrato: 'contrato antigo', versao: 1, comTaxa: true, adesaoPaga: false },
+  { contrato: 'contrato novo sem taxa de adesão', versao: 2, comTaxa: false, adesaoPaga: false },
+  { contrato: 'contrato novo com a adesão paga', versao: 2, comTaxa: true, adesaoPaga: true },
+] as const
+
+for (const [i, caso] of CASOS_JUNCAO.entries()) {
+  for (const recebe of ['dia5', 'dia25'] as const) {
+    const sentido = recebe === 'dia5' ? 'o que recebe é o mais antigo (vence dia 5; a loja trazida vence dia 25)' : 'o que recebe é o mais novo (vence dia 25; a loja trazida vence dia 5)'
+    test(`loja trazida de outro grupo, ${caso.contrato}, ${sentido}: as duas lojas mantêm o dia de vencimento, sem cobrança retroativa, mês pulado, taxa repetida nem bloqueio`, async () => {
+      const fichaDia5 = { taxa: caso.comTaxa ? '399' : '0', valorMensal: '499' }
+      const fichaDia25 = { taxa: caso.comTaxa ? '180' : '0', valorMensal: '300' }
+      const dia5 = await grupoComVariasLojas(`JuntaDia5C${i}${recebe}`, caso.versao, [fichaDia5], ACESSO_DIA_5)
+      const dia25 = await grupoComVariasLojas(`JuntaDia25C${i}${recebe}`, caso.versao, [fichaDia25], ACESSO_DIA_25)
+      if (caso.adesaoPaga) {
+        for (const [g, f, pago] of [[dia5, fichaDia5, ACESSO_DIA_5], [dia25, fichaDia25, ACESSO_DIA_25]] as const) {
+          await db.execute(sql`insert into mensalidades (grupo_id, loja_id, tipo, competencia, valor, taxa_implantacao, vencimento, status, pago_em)
+            values (${g.grupoId}, ${g.lojaId}, 'adesao', null, ${f.taxa}, ${f.taxa}, '2026-01-01', 'paga', ${pago.toISOString()})`)
+        }
+      }
+      const [destino, origem] = recebe === 'dia5' ? [dia5, dia25] : [dia25, dia5]
+      // A taxa só vai na 1ª mensalidade do contrato antigo; no novo ela foi paga na adesão (ou não existe).
+      const taxaDa1a = (f: FichaDaLoja) => (caso.versao === 1 ? Number(f.taxa) : 0)
+      const linhasEsperadas = (pares: [string, string][], f: FichaDaLoja, comA1a: boolean) => pares.map(([comp, venc], k): [string, string, string, string] => {
+        const taxa = comA1a && k === 0 ? taxaDa1a(f) : 0
+        return [comp, venc, (Number(f.valorMensal) + taxa).toFixed(2), taxa.toFixed(2)]
+      })
+      const mensalidadesDe = async (lojaId: string) => (await cobrancasDaLoja(lojaId)).filter(c => c.tipo === 'mensalidade').map(c => [c.competencia, c.vencimento, c.valor, c.taxa])
+      const bloqueada = async (lojaId: string, em: Date) =>
+        (await situacaoMensalidade(destino.grupoId, [], { papel: 'aux_adm', papelReal: 'aux_adm', lojaId }, em)).bloqueado
+      // O cliente paga em dia: nenhuma cobrança fica aberta de uma rodada para a outra, e o bloqueio só pode vir da data de vencimento.
+      const pagarAsAbertas = () => db.execute(sql`update mensalidades set status = 'paga', pago_em = now() where loja_id in (${dia5.lojaId}, ${dia25.lojaId}) and status = 'aberta'`)
+
+      // Antes da junção, cada grupo cobra no dia dele (cron em 29/11, 10 dias antes de 09/12).
+      const parDia5: [string, string][] = ['2026-05', '2026-06', '2026-07', '2026-08', '2026-09', '2026-10', '2026-11', '2026-12'].map(c => [c, `${c}-05`])
+      const parDia25: [string, string][] = ['2026-07', '2026-08', '2026-09', '2026-10', '2026-11'].map(c => [c, `${c}-25`])
+      await gerarCobrancas(CRON)
+      assert.deepEqual(await mensalidadesDe(dia5.lojaId), linhasEsperadas(parDia5, fichaDia5, true))
+      assert.deepEqual(await mensalidadesDe(dia25.lojaId), linhasEsperadas(parDia25, fichaDia25, true))
+      await pagarAsAbertas()
+      const antes = { [dia5.lojaId]: await cobrancasDaLoja(dia5.lojaId), [dia25.lojaId]: await cobrancasDaLoja(dia25.lojaId) }
+
+      await trazerLoja({ de: origem.grupoId, para: destino.grupoId, lojaId: origem.lojaId })
+
+      // Cada rodada depois da junção cria só a cobrança do mês que chegou, no dia da loja, sem mexer no que já existia.
+      let esperadas = { [dia5.lojaId]: linhasEsperadas(parDia5, fichaDia5, true), [dia25.lojaId]: linhasEsperadas(parDia25, fichaDia25, true) }
+      const rodada = async (agora: string, novas: { loja: string; ficha: FichaDaLoja; pares: [string, string][] }[]) => {
+        const r = await gerarCobrancas(new Date(agora))
+        assert.deepEqual(doGrupoJunto(r, destino).filter(x => x.erro), [], agora)
+        for (const n of novas) esperadas = { ...esperadas, [n.loja]: [...esperadas[n.loja], ...linhasEsperadas(n.pares, n.ficha, false)] }
+        for (const lojaId of [dia5.lojaId, dia25.lojaId]) {
+          assert.deepEqual(await mensalidadesDe(lojaId), esperadas[lojaId], `${agora}: cobranças da loja de vencimento dia ${lojaId === dia5.lojaId ? 5 : 25}`)
+          assert.deepEqual((await cobrancasDaLoja(lojaId)).slice(0, antes[lojaId].length), antes[lojaId], 'o que a loja já tinha não muda')
+          assert.equal(await bloqueada(lojaId, new Date(agora)), false, `${agora}: loja de vencimento dia ${lojaId === dia5.lojaId ? 5 : 25} bloqueada`)
+        }
+        await pagarAsAbertas()
+      }
+      await rodada('2026-12-16T15:00:00Z', [{ loja: dia25.lojaId, ficha: fichaDia25, pares: [['2026-12', '2026-12-25']] }]) // vence 25/12
+      await rodada('2026-12-27T15:00:00Z', [{ loja: dia5.lojaId, ficha: fichaDia5, pares: [['2027-01', '2027-01-05']] }])
+      await rodada('2027-01-16T15:00:00Z', [{ loja: dia25.lojaId, ficha: fichaDia25, pares: [['2027-01', '2027-01-25']] }])
+      await rodada('2027-01-16T16:00:00Z', []) // de novo no mesmo dia: nada duplica
+    })
+  }
+}
 
 test('ficha ligada à loja depois do 1º acesso do grupo: a 1ª mensalidade conta da ligação, sem retroativas', async () => {
   const g = await grupoSemAdesao('LigadaDepois', { taxa: '0' })
