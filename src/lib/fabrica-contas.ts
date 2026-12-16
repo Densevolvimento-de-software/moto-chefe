@@ -3,6 +3,7 @@ import { lojas } from '@/lib/db/schema'
 import { and, eq } from 'drizzle-orm'
 import { getGrupoAtivo } from '@/lib/grupo'
 import { lerSenhaFabrica } from '@/lib/fabrica-senha'
+import { ehLojaCd } from '@/lib/loja-cd'
 
 export type ContaFabrica = {
   lojaId: string
@@ -14,6 +15,8 @@ export type ContaFabrica = {
 export type LojaCredencial = {
   id: string
   nome: string
+  /** `lojas.tipo`; sem ele a loja vale como comum. */
+  tipo?: string
   fabricaEmail: string | null
   fabricaSenha: string | null
 }
@@ -25,6 +28,14 @@ export type EscopoFabrica = {
 }
 
 const PAPEIS_GRUPO_INTEIRO = ['admin_geral', 'admin_socio']
+
+/**
+ * O CD sem login no portal não é pendência (ADR-0030): ele não lança nem pede peça, então ninguém precisa cadastrar o login dele.
+ * Com login, segue sendo lido, por causa das garantias antigas da conta.
+ */
+export function cdSemLoginNaFabrica(loja: { tipo?: string; fabricaEmail: string | null; fabricaSenha: string | null }): boolean {
+  return ehLojaCd(loja.tipo) && !(loja.fabricaEmail?.trim() && loja.fabricaSenha?.trim())
+}
 
 /**
  * Quais contas do portal da fábrica o usuário pode usar.
@@ -56,7 +67,7 @@ export function filtrarContasDoUsuario(
     const senha = loja.fabricaSenha?.trim()
     if (email && senha) {
       contas.push({ lojaId: loja.id, lojaNome: loja.nome, email, senha })
-    } else {
+    } else if (!cdSemLoginNaFabrica(loja)) {
       semCredencial.push(loja.nome)
     }
   }
@@ -90,6 +101,7 @@ export async function listarContasFabrica(
     .select({
       id: lojas.id,
       nome: lojas.nome,
+      tipo: lojas.tipo,
       fabricaEmail: lojas.fabricaEmail,
       fabricaSenha: lojas.fabricaSenha,
     })
