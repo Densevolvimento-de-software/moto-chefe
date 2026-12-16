@@ -58,7 +58,7 @@ export function linhasDaLeitura(contas: ContaDaUrl[]): LeituraDasContas {
     if (linhas.has(c.id)) continue
     linhas.set(c.id, {
       contaMcpai: c.id,
-      // Sem o marketingName: em Londrina ele é "Agência: … | Conta: …" (mesma regra do PIX).
+      // Sem o marketingName: em alguns bancos ele é "Agência: … | Conta: …" (mesma regra do PIX).
       banco: nomeDaConta({ bank: c.bank, name: c.name }),
       tipo: c.tipo === 'CREDIT' ? 'cartao' : c.subtype === 'SAVINGS_ACCOUNT' ? 'poupanca' : 'corrente',
       final: finalDe(c.number),
