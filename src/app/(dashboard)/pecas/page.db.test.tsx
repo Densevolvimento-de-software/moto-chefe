@@ -46,7 +46,7 @@ before(async () => {
   comDesativada = await pagina.conta('C', cnpjDeTeste())
   lojaDesativada = await semearLoja(pagina.db(), comDesativada.grupoId, `Fechada ${P}`)
   await pagina.db().execute(sql`update lojas set ativa = false where id = ${lojaDesativada}`)
-  // Grupo sem CD: a loja da base vem primeiro no banco; a desativada é criada por último e é a 1ª por nome.
+  // Grupo sem CD com duas lojas: a desativada é criada por último e é a 1ª por nome.
   comDuasLojas = await pagina.conta('D', cnpjDeTeste())
   desativadaPrimeiraPorNome = await semearLoja(pagina.db(), comDuasLojas.grupoId, `Aaa ${P}`)
   await pagina.db().execute(sql`update lojas set ativa = false where id = ${desativadaPrimeiraPorNome}`)
