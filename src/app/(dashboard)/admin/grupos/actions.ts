@@ -7,7 +7,8 @@ import { moverGrupo, previaMoverGrupo } from '@/lib/mover-grupo'
 import { origemDaRequisicaoAtual } from '@/lib/log-acoes'
 import { getUsuarioLogado } from '@/lib/auth'
 import { revalidatePath } from 'next/cache'
-import { cifrar, decifrar } from '@/lib/cripto'
+import { decifrar } from '@/lib/cripto'
+import { cifrarChaveMcp } from '@/lib/chave-mcp'
 import { credencialMcpDoGrupoPorId, resumirEndpoint } from '@/lib/mcpai-credencial'
 import { rotulosDasContasDaChave } from '@/lib/mcpai'
 import { idsContasPixDoPedido } from '@/lib/pix-contas-liberadas'
@@ -127,21 +128,6 @@ type GrupoInput = {
   comarcaForo?: string
   /** Sigla do seletor de empresa (#691). Vazia grava null. */
   sigla?: string
-}
-
-/**
- * `undefined` = não mexer na coluna; `null` = apagar; string = novo valor
- * cifrado. A URL do mcp.ai carrega o segredo de acesso dentro dela, por isso
- * nunca é gravada em claro (mesmo cofre do certificado A1).
- */
-function cifrarChaveMcp(dados: Pick<GrupoInput, 'mcpaiRemover' | 'mcpaiEndpointUrl'>): string | null | undefined {
-  if (dados.mcpaiRemover) return null
-  const url = dados.mcpaiEndpointUrl?.trim()
-  if (!url) return undefined
-  if (!/^https:\/\//i.test(url)) {
-    throw new RecusaUsuario('A chave do mcp.ai precisa ser a URL do endpoint, começando com https://')
-  }
-  return cifrar(url)
 }
 
 function exigirNome(dados: Pick<GrupoInput, 'nome'>) {
