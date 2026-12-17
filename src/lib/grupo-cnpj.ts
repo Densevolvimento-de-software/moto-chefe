@@ -33,6 +33,11 @@ export function unicoOuNada<T>(linhas: readonly T[]): T | null {
   return linhas.length === 1 ? linhas[0] : null
 }
 
+// PIX e Despesas (#634): o CNPJ do grupo é o único ATIVO da lista. Com 0 ou 2 ou mais ativos não há, e nenhuma conta entra sozinha.
+export function cnpjUnicoAtivo(cnpjs: readonly { cnpj: string; ativo: boolean }[]): string | null {
+  return unicoOuNada(cnpjs.filter(c => c.ativo))?.cnpj ?? null
+}
+
 // Não confere Conta nem grupo: quem chama passa a lista do grupo certo.
 export function acharCnpjNaLista<T extends { cnpj: string }>(cnpjs: readonly T[], cnpj: string | null | undefined): T | null {
   const d = somenteDigitos(cnpj ?? '')

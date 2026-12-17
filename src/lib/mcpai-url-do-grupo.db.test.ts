@@ -53,7 +53,7 @@ async function grupo(chave: string) {
   const cnpj = cnpjDeTeste()
   const base = await semearContaBase(db, { prefixo: 'MCPURL', nome: randomUUID(), cnpj })
   await db.execute(sql`update grupos set mcpai_endpoint_url = ${cifrar(chave)} where id = ${base.grupoId}`)
-  return { id: base.grupoId, cnpj, cnpjs: [{ cnpj, ativo: true }] }
+  return { id: base.grupoId, contaId: base.contaId, cnpj, cnpjs: [{ cnpj, ativo: true }] }
 }
 
 async function chamandoOMcp<T>(executar: () => Promise<T>): Promise<{ resultado: T; urls: string[] }> {

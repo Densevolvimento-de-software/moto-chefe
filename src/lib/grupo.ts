@@ -11,7 +11,7 @@ import {
   type UsuarioAprovador,
 } from '@/lib/aprovacao-permissao'
 import { grupoNoEscopo } from '@/lib/conta'
-import { cnpjTem14Digitos, escolherCnpjDoGrupo, somenteDigitos, unicoOuNada } from '@/lib/grupo-cnpj'
+import { cnpjTem14Digitos, cnpjUnicoAtivo, escolherCnpjDoGrupo, somenteDigitos, unicoOuNada } from '@/lib/grupo-cnpj'
 import { ehUuid } from '@/lib/uuid'
 import { TIPO_CD } from '@/lib/loja-cd'
 import { escolherGrupoPadrao, gruposVisiveis, podeVerGrupo, UsuarioSemGrupo, type UsuarioAcessoGrupo } from '@/lib/acesso-grupo'
@@ -317,6 +317,11 @@ export async function cnpjsDoGrupo(contaId: string, grupoId: string, exec: Leito
     .from(cnpjsGrupo)
     .innerJoin(grupos, eq(grupos.id, cnpjsGrupo.grupoId))
     .where(and(eq(grupos.id, grupoId), eq(grupos.contaId, contaId)))
+}
+
+// O CNPJ de PIX e Despesas (#634): o único ativo do grupo, ou null. Um ponto só para o sync das duas, com a Conta na consulta.
+export async function cnpjUnicoAtivoDoGrupo(contaId: string, grupoId: string) {
+  return cnpjUnicoAtivo(await cnpjsDoGrupo(contaId, grupoId))
 }
 
 // Todos os CNPJs da Conta, de todos os grupos e sem filtro de ativo: a lista que confere o titular do A1 (#628).
