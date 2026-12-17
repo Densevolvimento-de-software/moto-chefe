@@ -3,20 +3,15 @@ import { after } from 'next/server'
 import { AdminGuard, exigirAcessoPagina } from '../components/admin-guard'
 import { getUsuarioLogado } from '@/lib/auth'
 import { getGrupoAtivo } from '@/lib/grupo'
-import { type ContaBancaria, type ContaDeOutroCnpj } from '@/lib/mcpai'
 import { saldosDaTelaBancos } from '@/lib/bancos-saldos'
-import { diaCurtoBrt, horaBrt } from '@/lib/data-venda'
-import { formatarCpfCnpj } from '@/lib/documento'
+import { moeda } from '@/lib/moeda'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
+import { CardConta } from './components/card-conta'
 
 // Pior caso da busca na tela: soma de initialize, list_accounts e get_account_balance (TEMPO_LIMITE_BANCOS,
 // mcpai.ts), ~30 s. O force_sync das contas sem saldo roda depois da resposta, com o `after`.
 export const maxDuration = 300
-
-function fmt(v: string) {
-  return Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
-}
 
 // Mesmas formas dos cards de BancosConteudo, para a tela não pular quando os saldos chegarem.
 function BancosEsqueleto() {
@@ -29,33 +24,6 @@ function BancosEsqueleto() {
         <Skeleton className="h-24" />
       </div>
     </div>
-  )
-}
-
-// Um card por conta. Na conta de outro CNPJ (#577), o CNPJ do titular (o mcp.ai não devolve o nome).
-function CardConta({ c }: { c: ContaBancaria | ContaDeOutroCnpj }) {
-  return (
-    <Card>
-      <CardHeader className="pb-2">
-        <CardTitle className="text-base">{c.banco}</CardTitle>
-        <p className="text-xs text-muted-foreground">Conta Corrente — {c.numero}</p>
-        {'cnpj' in c && <p className="text-xs text-muted-foreground">CNPJ {formatarCpfCnpj(c.cnpj)}</p>}
-      </CardHeader>
-      <CardContent>
-        {c.saldo != null ? (
-          <>
-            <p className="text-xl font-bold">{fmt(c.saldo.valor)}</p>
-            {!c.saldo.tempoReal && (
-              <p className="text-xs text-muted-foreground">
-                Saldo da última sincronização em {diaCurtoBrt(c.saldo.atualizadoEm)} {horaBrt(c.saldo.atualizadoEm)}
-              </p>
-            )}
-          </>
-        ) : (
-          <p className="text-sm text-warning">Saldo indisponível no momento — tente recarregar.</p>
-        )}
-      </CardContent>
-    </Card>
   )
 }
 
@@ -95,7 +63,7 @@ async function BancosConteudo({ grupo, usuario }: { grupo: { id: string; nome: s
           <Card>
             <CardHeader className="pb-2"><CardTitle className="text-sm text-muted-foreground">Saldo Total</CardTitle></CardHeader>
             <CardContent>
-              <p className="text-2xl font-bold text-success">{fmt(String(total))}</p>
+              <p className="text-2xl font-bold text-success">{moeda(total)}</p>
               {algumIndisponivel && (
                 <p className="text-xs text-warning mt-1">
                   Total parcial — uma ou mais contas estão com saldo indisponível no momento.
