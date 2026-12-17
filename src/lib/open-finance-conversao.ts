@@ -133,14 +133,13 @@ export function respostasDaConversao(o: { contas: ContaDaUrl[]; hoje: ConfigDeHo
     const naDespesa = lidaEmDespesas ? inicioDaContaNaDespesa(daConta, linhas) : { entra: false as const }
     const despesaDesde = naDespesa.entra && naDespesa.inicioEm ? hojeBrt(naDespesa.inicioEm) : null
 
-    if (pix) antes.pix.add(l.contaMcpai)
-    if (naDespesa.entra) antes.despesas.set(l.contaMcpai, despesaDesde)
-
-    const titularDeOutraRede = l.titularDocumento !== null && fora.titularesDeOutraRede.has(l.titularDocumento)
-    if (titularDeOutraRede) {
+    // Titular de outra Rede que entra hoje recusa (P3) e fica fora do antes e do depois: a mesma conta não conta também como divergente.
+    if (l.titularDocumento !== null && fora.titularesDeOutraRede.has(l.titularDocumento)) {
       if (pix || naDespesa.entra) outraRede++
       continue
     }
+    if (pix) antes.pix.add(l.contaMcpai)
+    if (naDespesa.entra) antes.despesas.set(l.contaMcpai, despesaDesde)
     if ((pix && fora.simEmOutraRede.pix.has(l.contaMcpai)) || (naDespesa.entra && fora.simEmOutraRede.despesa.has(l.contaMcpai))) simEmOutraRede++
 
     respostas.push({ contaMcpai: l.contaMcpai, pix, pixCustoTaxa: pix ? String(hoje.custoPixTaxa) : null, despesa: naDespesa.entra, despesaDesde })
@@ -148,7 +147,7 @@ export function respostasDaConversao(o: { contas: ContaDaUrl[]; hoje: ConfigDeHo
     // O depois: as telas da loja lerão a resposta pelas regras do Open Finance por conta, sem travas de outro grupo.
     const nova: ContaDoGrupo = {
       banco: l.banco, final: l.final, tipo: l.tipo, pix, despesa: naDespesa.entra, despesaDesde,
-      respondidoEm: o.agora, ausenteDesde: null, titularDeOutraRede, travadaPix: false, travadaDespesa: false,
+      respondidoEm: o.agora, ausenteDesde: null, titularDeOutraRede: false, travadaPix: false, travadaDespesa: false,
     }
     if (contaEntraNoPix(nova)) depois.pix.add(l.contaMcpai)
     if (contaEntraEmDespesas(nova, DIA_DEPOIS_DE_TODOS)) depois.despesas.set(l.contaMcpai, nova.despesaDesde)

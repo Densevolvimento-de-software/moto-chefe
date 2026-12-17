@@ -197,8 +197,15 @@ test('sobra (P2): id que é só a conexão de uma conta da URL, ou a poupança, 
 test('titular de outra Rede liberado hoje por id recusa (P3) e diz quantas contas', () => {
   const r = converter(CONTAS, { contasPixIds: ['c-outro-id'] }, { titularesDeOutraRede: new Set([OUTRO_CNPJ]) })
   assert.equal(r.ok, false)
-  assert.deepEqual(!r.ok && r.motivos, ['titular_de_outra_rede', 'diverge'])
-  assert.deepEqual([r.contagens.outraRede, r.contagens.divergentes], [1, 1])
+  assert.deepEqual(!r.ok && r.motivos, ['titular_de_outra_rede'])
+  assert.deepEqual([r.contagens.outraRede, r.contagens.divergentes], [1, 0])
+})
+
+test('titular de outra Rede liberado hoje em Despesas e no PIX conta uma conta só, sem divergência', () => {
+  const r = converter(CONTAS, { contasPixIds: ['c-outro-id'], linhasDespesa: [linhaPorConta('c-outro-id', null)] }, { titularesDeOutraRede: new Set([OUTRO_CNPJ]) })
+  assert.equal(r.ok, false)
+  assert.deepEqual(!r.ok && r.motivos, ['titular_de_outra_rede'])
+  assert.deepEqual([r.contagens.outraRede, r.contagens.divergentes], [1, 0])
 })
 
 test('titular de outra Rede que não entra hoje não recusa e fica sem resposta', () => {
