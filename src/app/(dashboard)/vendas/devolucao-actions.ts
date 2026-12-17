@@ -219,10 +219,10 @@ export async function transmitirDevolucaoAction(notaId: string, motivo: string, 
     if (!c.ok) return { ok: false, error: c.erro }
     const payloadOriginal = payloadDaVenda(nota.payload)
     if (!payloadOriginal) return { ok: false, error: SEM_DADOS_DA_VENDA }
-    // A tela não tem o campo da classificação do IBS/CBS: ela sai só da NF de venda, nunca do pedido (que uma chamada direta pode forjar).
-    const classTribIbsCbs = camposIniciais(payloadOriginal).classTribIbsCbs
+    // A tela não tem os campos do IBS/CBS (CST e classificação): eles saem só da NF de venda, nunca do pedido (que uma chamada direta pode forjar).
+    const { cstIbsCbs, classTribIbsCbs } = camposIniciais(payloadOriginal)
     if (!classificacaoIbsCbsValida(classTribIbsCbs)) return { ok: false, error: VENDA_SEM_CLASSIFICACAO_IBSCBS }
-    const camposDaNota: CamposFiscaisTela = { ...c.campos, classTribIbsCbs }
+    const camposDaNota: CamposFiscaisTela = { ...c.campos, cstIbsCbs, classTribIbsCbs }
 
     // A credencial é a do CNPJ da nota original, e o ambiente dela tem de ser o da nota.
     const cfg = await configDaNotaDoPapel(nota.cnpjGrupoId, usuario.papel)
