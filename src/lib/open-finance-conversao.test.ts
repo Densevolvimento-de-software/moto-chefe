@@ -95,6 +95,14 @@ test('PIX: conta que hoje fica fora responde Não, e a resposta existe (P1)', ()
   assert.deepEqual(resposta(respostas, 'c-outro-solta'), { contaMcpai: 'c-outro-solta', pix: false, pixCustoTaxa: null, despesa: false, despesaDesde: null })
 })
 
+test('PIX e Despesas: duas URLs da mesma Rede com as mesmas contas, cada grupo responde Sim nas contas do próprio CNPJ e Não nas do outro', () => {
+  const contas = [conta('c-a'), conta('c-b', { bank: 'Banco B', taxNumber: OUTRO_CNPJ })]
+  const grupoA = respostasOk(contas, { cnpjUnico: CNPJ, linhasDespesa: [linhaPorBanco('Banco A', null)] })
+  const grupoB = respostasOk(contas, { cnpjUnico: OUTRO_CNPJ, linhasDespesa: [linhaPorBanco('Banco B', null)] })
+  assert.deepEqual(grupoA.map(r => [r.contaMcpai, r.pix, r.despesa]), [['c-a', true, true], ['c-b', false, false]])
+  assert.deepEqual(grupoB.map(r => [r.contaMcpai, r.pix, r.despesa]), [['c-a', false, false], ['c-b', true, true]])
+})
+
 // ─── Despesas ────────────────────────────────────────────────────────────────
 
 test('Despesas: linha por banco sem início responde Sim desde o começo, nas contas do CNPJ daquele banco', () => {
