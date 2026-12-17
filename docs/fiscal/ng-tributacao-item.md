@@ -1,0 +1,58 @@
+# Nota Gateway: a tributação do item da NF-e
+
+Resumo escrito à mão para decidir mudanças na tributação da NF-e de saída (#760, #841): o que a doc aceita no item, o que o MOVA manda hoje e de onde vem cada valor. Cite sempre a página oficial, não este arquivo.
+
+- Emitir NF-e: https://docs.notagateway.com.br/v2/reference/emitir-nota-fiscal-nfe, `updatedAt` `2026-12-16T20:48:08.000Z` (lida por inteiro em 16/12/2026).
+- CST ICMS e CSOSN: https://docs.notagateway.com.br/v2/docs/cst-icms-e-csosn, `updatedAt` `2026-11-26T22:17:15.000Z`.
+- CST PIS e COFINS: https://docs.notagateway.com.br/v2/docs/cst-pis-e-cofins, `updatedAt` `2026-11-26T22:17:17.000Z`.
+- CST IPI: https://docs.notagateway.com.br/v2/docs/cst-ipi, `updatedAt` `2026-11-26T22:17:16.000Z`.
+- Para saber se este resumo está velho: `curl -s <página>.md | head -3`.
+
+## O que a doc diz
+
+O corpo da emissão é o JSON da nota, com a tributação em `itens[].impostos`. A página de Emitir mostra um exemplo curto (CSOSN 102, PIS e COFINS 07, IBS/CBS só com `classificacaoTributaria`) e o "JSON Completo". As páginas de CST só listam códigos.
+
+| Campo (`itens[]`) | O que a doc traz | O que o MOVA manda e de onde vem |
+|---|---|---|
+| `cfop`, `ncm`, `cest` | texto; os exemplos usam CFOP de 4 dígitos e NCM de 8 | CFOP da regra, interno ou interestadual conforme a UF do comprador; NCM e CEST da ficha da moto; sem CEST, o campo não vai |
+| `impostos.icms.situacaoTributaria` | CST: 00, 10, 20, 30, 40, 41, 50, 51, 60, 70, 90. CSOSN: 101, 102, 103, 201, 202, 203, 300, 400, 500, 900 | CST da regra, interno ou interestadual conforme a UF do comprador |
+| `icms.origem` | 0 a 7, "o primeiro dígito" do CST (página de CST ICMS). A página descreve o CST com 3 dígitos e o CSOSN com 4, mas os exemplos mandam só a parte da situação e a origem à parte | `origemFixa` da regra, ou a origem da ficha pela regra do contador (entrada 1 sai 2; 0, 2 e 4 saem iguais) |
+| `icms.aliquota`, `icms.baseCalculo` | números, sem dizer quando valem | só na venda interestadual: alíquota da regra e base igual ao valor da venda |
+| outros campos de `icms` (modalidade e redução da base, ST) | estão no "JSON Completo" | não manda |
+| `impostos.pis` e `impostos.cofins` | `situacaoTributaria` e `porAliquota.aliquota`. CST: 01 a 09, 49, 50 a 56, 60 a 67, 70 a 75, 98, 99 | CST e alíquota da regra; a alíquota só vai dentro de `porAliquota` |
+| `impostos.ipi` | `situacaoTributaria` e `porAliquota.aliquota`. Saída: 50 a 55 e 99; o optante do Simples usa 99 ou deixa o IPI em branco | CST da regra com alíquota 0; sem CST na regra, o bloco não vai |
+| `impostos.ibsCbs` | `situacaoTributaria`, `classificacaoTributaria` e alíquotas de IBS e CBS (diferimento e redução). O exemplo curto só traz a classificação | CST e classificação da regra, sem alíquotas; sem classificação, o bloco não vai |
+| `impostos.percentualAproximadoTributos` | `simplificado.percentual`, ou `detalhado` com `percentualFederal`, `percentualEstadual` e `percentualMunicipal`, e `fonte` | `detalhado`, fonte IBPT, dos percentuais da regra; manda também os valores em reais, que a página não lista |
+| `naturezaOperacao` (nota) | texto; o exemplo usa "Venda" | natureza da regra |
+
+O que o MOVA manda sai de `tributacaoDaNota` (um valor só por nota, já resolvido para o destino da venda), e `montarNfeVendaMoto` só o escreve nesse formato.
+
+## O que a doc NÃO diz
+
+Cada item tem fonte escrita. Doc e item divergem? Vale o que foi testado; na dúvida, pergunte (skill `nota-gateway-docs`).
+
+- **Quais campos são obrigatórios.** A definição OpenAPI da página descreve o corpo como `{ "nfe": "string" }`, sem lista de obrigatórios, e os exemplos mandam o objeto direto na raiz, como o MOVA (`enviarNfe`, `client.ts`). Fonte: a própria página, lida em 16/12/2026.
+- **CRT e regime por nota.** A página de Emitir não tem campo de CRT. A página [CRT = 2](https://docs.notagateway.com.br/v2/docs/crt-2-excesso-de-sublimite-da-receita-bruta-no-simples-nacional) manda mudar o cadastro da empresa: "você deve atualizar o cadastro da mesma, informando o campo `optanteSimplesNacionalSubLimiteReceitaBruta`: true". Que a NG derive o CRT da nota desse cadastro é dedução nossa, não escrita. O `crt` da regra do MOVA não vai na nota. Ver `ng-consultar-empresa.md`.
+- **Totais e cálculo.** Nenhum campo de total, e a página não diz se a NG calcula base, imposto ou total.
+- **Validação de coerência (CST ou CSOSN contra o regime, CST contra o comprador).** A página não diz se a NG confere antes da SEFAZ. A nota recusada pelo órgão volta como `Negada` (`ng-consulta-status.md`).
+- **DIFAL e FCP.** Não estão na página de Emitir (nenhuma ocorrência em 16/12/2026). Ver `ng-difal.md`.
+- **O texto do IBPT.** Com `percentualAproximadoTributos`, a NG escreve o total aproximado nas informações complementares. Ver `ng-informacoes-adicionais.md`.
+- **Corrigir tributo depois de autorizada.** A carta de correção não corrige valor de imposto. Ver `ng-carta-correcao.md`.
+- **O que a NG faz com um campo que não conhece.** A página não diz se ignora ou rejeita.
+- **IBS e CBS (provisório).** Respostas do suporte da NG (Hermes), recebidas pelo Luis em 16/12/2026; ele disse que é bem provável que mudem até janeiro de 2027. Não estão na doc pública:
+  1. Sem as alíquotas (`cbs.aliquota` e as outras), a NG calcula sozinha a partir de 01/01/2027, pela `classificacaoTributaria`. Se forem enviadas, ela não recalcula nem corrige, e a SEFAZ recusa alíquota de teste de 2026 em 2027.
+  2. `classificacaoTributaria` é sempre obrigatória, também no modelo detalhado. Omitida, a API rejeita a NF-e. Não há padrão nem derivação.
+  3. `codigoIndicadorOperacao`, na NF-e, só em casos específicos (entes governamentais, leilões judiciais). Sem valor padrão.
+  4. PIS e COFINS em 2027 (Regime Normal): se enviados, a API ignora, sem rejeitar.
+  5. ICMS, IBS e CBS juntos é o padrão na venda de mercadoria; IBS de 0,05% estadual e 0,05% municipal, antes das reduções. O enquadramento final, o contador valida.
+  6. Simples Nacional a partir de 01/03/2027: sem detalhes; a NG vai publicar doc própria.
+  - Não confirmado: se a rejeição sem classificação já vale hoje ou só em 2027, e o que vale para o Simples entre 01/01 e 01/03/2027 e para a devolução, em 2027, de uma venda de 2026.
+
+## Onde vive no MOVA
+
+- A escolha: `tributacaoDaNota` e `TributacaoNota`, `src/lib/notagateway/tributacao.ts` (ADR-0031, #841). A regra vem de `regras_fiscais_saida` (um registro por CNPJ), a ficha de `motos_fiscal`.
+- A escrita no formato da NG: `montarNfeVendaMoto`, `src/lib/notagateway/payload.ts`. A recusa do NCM vazio e a da soma dos pagamentos ficam nele.
+- DIFAL: `src/lib/notagateway/difal.ts`; a UF do comprador decide se a venda é interestadual (`ehInterestadual`), na nota e na prévia.
+- Chamadas: a prévia e a transmissão em `src/app/(dashboard)/vendas/nfe-propria-actions.ts`; o reenvio da recusada passa pela transmissão.
+- Devolução: `src/lib/notagateway/devolucao.ts` parte do payload gravado da venda, não da regra.
+- Cadastro da regra: `src/lib/notagateway/regra-fiscal.ts`.
