@@ -25,7 +25,7 @@ import { somarDespesas, valorDespesa, type MotivoForaDoCalculo } from '@/lib/des
 import { configDespesas } from '@/lib/queries/config-despesas'
 import { calcularResultadoPorLoja, cdSemMovimento } from '@/lib/resultado-por-loja'
 import { ehLojaCd } from '@/lib/loja-cd'
-import { despesaDaLojaFiltrada } from '@/lib/despesa-loja-filtrada'
+import { despesaDaLojaFiltrada, linhasDaLojaFiltrada } from '@/lib/despesa-loja-filtrada'
 import { custoPixDaVendaExpr, qtdPixDaVendaExpr, tarifaPixDaVendaExpr, valorLiquidoExpr } from '@/lib/queries/valor-liquido'
 import { deducoesDoFinanceiro } from '@/lib/dre'
 import { taxasOutrasDoPeriodo } from '@/lib/queries/taxas-receita'
@@ -72,7 +72,7 @@ export default async function FinanceiroPage({ searchParams }: { searchParams: P
   const lojaFiltroPecas = escopoGeral ? nenhumaLinha
     : lojaParamValido ? eq(vendasPecas.lojaId, lojaParamValido) : inArray(vendasPecas.lojaId, lojaIdsGrupo)
 
-  const [totaisVendas, resumoPorLoja, lojasDoGrupo, resumoPorVendedor, resumoPorPagamentoRaw, parcelamentoRaw, resumoPorModelo, saidasBanco, manuaisForaDoBanco, config, totaisOS, totaisPecas, taxasOutras, saidasCaixa] = await Promise.all([
+  const [totaisVendas, resumoPorLoja, lojasDoGrupo, resumoPorVendedor, resumoPorPagamentoRaw, parcelamentoRaw, resumoPorModelo, saidasBancoDoGrupo, manuaisDoGrupo, config, totaisOS, totaisPecas, taxasOutras, saidasCaixaDoGrupo] = await Promise.all([
     db
       .select({
         totalVendas: sql<string>`COALESCE(SUM(${vendas.valor}), '0')`,
@@ -192,9 +192,10 @@ export default async function FinanceiroPage({ searchParams }: { searchParams: P
       ))
       .groupBy(modelos.marca, nomeDoModeloNaLoja(vendas.lojaId)),
 
-    // Saídas do Importar do Banco no período (loja filtrada + as sem loja atribuída,
-    // que são as despesas gerais da empresa). Essa é a base do card de despesas desde
-    // que o Open Finance entrou — os lançamentos manuais viraram complemento.
+    // Saídas do Importar do Banco no período, do grupo inteiro (loja, CD e as sem loja atribuída, que
+    // são as despesas gerais da empresa): o rateio é uma conta do grupo, então o filtro de loja recorta
+    // depois, em memória. Essa é a base do card de despesas desde que o Open Finance entrou — os
+    // lançamentos manuais viraram complemento.
     db
       .select({
         valor:          despesasOpenFinance.valor,
@@ -208,11 +209,7 @@ export default async function FinanceiroPage({ searchParams }: { searchParams: P
         eq(despesasOpenFinance.grupoId, grupo.id),
         gte(despesasOpenFinance.data, inicioTs),
         lte(despesasOpenFinance.data, fimTs),
-        escopoGeral
-          ? sql`${despesasOpenFinance.lojaId} IS NULL`
-          : lojaParamValido
-          ? sql`(${despesasOpenFinance.lojaId} = ${lojaParamValido} OR ${despesasOpenFinance.lojaId} IS NULL)`
-          : undefined,
+        escopoGeral ? sql`${despesasOpenFinance.lojaId} IS NULL` : undefined,
       )),
 
     // Lançamentos manuais que NÃO nasceram de uma saída do banco — as contas pagas
@@ -230,11 +227,7 @@ export default async function FinanceiroPage({ searchParams }: { searchParams: P
         gte(despesas.data, periodo.de),
         lte(despesas.data, periodo.ate),
         sql`NOT EXISTS (SELECT 1 FROM ${despesasOpenFinance} o WHERE o.despesa_id = ${despesas.id})`,
-        escopoGeral
-          ? sql`${despesas.lojaId} IS NULL`
-          : lojaParamValido
-          ? sql`(${despesas.lojaId} = ${lojaParamValido} OR ${despesas.lojaId} IS NULL)`
-          : undefined,
+        escopoGeral ? sql`${despesas.lojaId} IS NULL` : undefined,
       )),
 
     // Regras de exclusão (categorias marcadas, fábrica, empresa do grupo). Sai
@@ -292,11 +285,7 @@ export default async function FinanceiroPage({ searchParams }: { searchParams: P
         lte(lancamentosCaixa.data, periodo.ate),
         ne(lancamentosCaixa.statusAprovacao, 'reprovado'),
         // Caixa é sempre de uma loja — no recorte Geral não entra nenhum.
-        escopoGeral
-          ? nenhumaLinha
-          : lojaParamValido
-          ? eq(lancamentosCaixa.lojaId, lojaParamValido)
-          : inArray(lancamentosCaixa.lojaId, lojaIdsGrupo),
+        escopoGeral ? nenhumaLinha : inArray(lancamentosCaixa.lojaId, lojaIdsGrupo),
       )),
   ])
 
@@ -307,15 +296,22 @@ export default async function FinanceiroPage({ searchParams }: { searchParams: P
   const receitaLiquida = Number(totaisVendas[0]?.totalLiquido ?? 0)
   const qtdVendas = Number(totaisVendas[0]?.qtdVendas ?? 0)
 
-  const resumoDespesas = somarDespesas(saidasBanco, manuaisForaDoBanco, config, saidasCaixa)
+  // As despesas lidas são as do grupo inteiro; com uma loja no filtro, os cards mostram só o recorte dela
+  // (a loja mais a despesa sem loja), e o rateio abaixo conta o grupo todo.
+  const lojaFiltrada = lojaParamValido || null
+  const saidasBanco = linhasDaLojaFiltrada(saidasBancoDoGrupo, lojaFiltrada)
+  const manuaisForaDoBanco = linhasDaLojaFiltrada(manuaisDoGrupo, lojaFiltrada)
+  const saidasCaixa = linhasDaLojaFiltrada(saidasCaixaDoGrupo, lojaFiltrada)
+  const resumoDoGrupo = somarDespesas(saidasBancoDoGrupo, manuaisDoGrupo, config, saidasCaixaDoGrupo)
+  const resumoDespesas = lojaFiltrada ? somarDespesas(saidasBanco, manuaisForaDoBanco, config, saidasCaixa) : resumoDoGrupo
   // Resultado por loja, com a despesa sem dono rateada na proporção do que cada
   // uma faturou. Calculado ANTES dos cards de propósito: quando há uma loja no
   // filtro, o card de despesa lê a linha dela aqui, pra card e tabela saírem da
   // mesma fonte. As vendas por loja nunca são filtradas (a query traz as seis),
-  // então a proporção do rateio não se distorce com o filtro ligado. Limite: sem faturamento no período o rateio é em partes iguais, e
-  // com filtro de loja a despesa antiga do CD não é lida (a consulta traz só a da loja e a sem loja), então a divisão não conta o CD.
+  // então a proporção do rateio não se distorce com o filtro ligado. Com e sem filtro o rateio parte do grupo
+  // inteiro (`resumoDoGrupo`): sem faturamento no período a divisão é em partes iguais e conta o CD que tem despesa antiga.
   const linhasDoResultado = resumoPorLoja.filter(r =>
-    !cdSemMovimento({ tipo: r.lojaTipo, qtdVendas: Number(r.qtdVendas), despesa: resumoDespesas.porLoja.get(r.lojaId) ?? 0 }))
+    !cdSemMovimento({ tipo: r.lojaTipo, qtdVendas: Number(r.qtdVendas), despesa: resumoDoGrupo.porLoja.get(r.lojaId) ?? 0 }))
   const resultadoLojas = calcularResultadoPorLoja(
     linhasDoResultado.map(r => ({
       lojaId:         r.lojaId,
@@ -326,10 +322,10 @@ export default async function FinanceiroPage({ searchParams }: { searchParams: P
       custoMotos:     Number(r.totalCusto),
       qtdSemCusto:    Number(r.qtdSemCusto),
     })),
-    resumoDespesas.porLoja,
+    resumoDoGrupo.porLoja,
   )
 
-  // Com uma loja no filtro, a query de despesa traz a loja MAIS o balde da
+  // Com uma loja no filtro, o recorte de despesa traz a loja MAIS o balde da
   // estrutura (loja_id IS NULL). Somar os dois fazia a loja carregar sozinha a
   // estrutura do grupo inteiro — ver despesa-loja-filtrada.ts.
   const visaoLoja = lojaParamValido

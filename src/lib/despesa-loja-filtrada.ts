@@ -29,6 +29,14 @@ export type DespesaDaLoja = {
   porCategoria: { categoria: string; total: number }[]
 }
 
+/**
+ * O recorte que a loja filtrada enxerga: as linhas dela mais as sem loja (a despesa geral). O Financeiro lê as despesas do
+ * grupo inteiro, porque o rateio é uma conta do grupo, e recorta aqui o que os cartões da loja mostram. `null` = sem filtro.
+ */
+export function linhasDaLojaFiltrada<T extends { lojaId: string | null }>(linhas: T[], lojaId: string | null): T[] {
+  return lojaId === null ? linhas : linhas.filter(l => l.lojaId === lojaId || l.lojaId === null)
+}
+
 export function despesaDaLojaFiltrada(
   resumo: TotalDespesas,
   resultado: ResumoResultado,
