@@ -8,7 +8,7 @@ import { registrarAcaoSensivelSemFalhar } from '@/lib/log-acoes'
 import { registrarTrocaDeVendedor } from '@/lib/troca-vendedor-venda'
 import { db } from '@/lib/db'
 import { conferirMaquininhas, operadorasGravadas } from '@/lib/maquininhas'
-import { motos, modelos, modeloBlingCodigos, pedidosVenda, vendas, reservas, historicoEstoque, lancamentosCaixa, precificacao, usuarios, clientes, aprovacoesVenda, demandas, notasFiscaisSaida, nfeBlingArquivo } from '@/lib/db/schema'
+import { motos, modelos, modeloBlingCodigos, pedidosVenda, vendas, reservas, historicoEstoque, lancamentosCaixa, precificacaoLoja, usuarios, clientes, aprovacoesVenda, demandas, notasFiscaisSaida, nfeBlingArquivo } from '@/lib/db/schema'
 import { eq, and, isNull, isNotNull, notInArray, inArray, desc, sql } from 'drizzle-orm'
 import { revalidatePath } from 'next/cache'
 import { calcLiquidoRecebido, mensagemAbaixoDoMinimo, type PgtoCalc, type TaxasVenda } from '@/lib/preco-minimo'
@@ -137,14 +137,13 @@ async function buscarPrecificacao(usuario: Parameters<typeof lojaDoEscopo>[0], m
   ])
   // Sem a loja no escopo não há como conferir a entrada mínima: recusa, nunca "sem precificação".
   if (!loja) throw new RecusaUsuario('Moto não encontrada')
-  const grupoId = loja.grupoId
   if (!modeloRow) return null
 
-  // O preço ainda é do grupo (#882, PR3); as taxas são da loja da moto, que é a loja da venda.
+  // Preço e taxas são da loja da moto, que é a loja da venda (#882); moto do Galpão Matriz vale o preço do Galpão.
   const [[precRow], taxas] = await Promise.all([
-    db.select({ valorMinimo: precificacao.valorMinimo })
-      .from(precificacao)
-      .where(and(eq(precificacao.nome, modeloRow.modelo), eq(precificacao.ativo, true), eq(precificacao.grupoId, grupoId)))
+    db.select({ valorMinimo: precificacaoLoja.valorMinimo })
+      .from(precificacaoLoja)
+      .where(and(eq(precificacaoLoja.nome, modeloRow.modelo), eq(precificacaoLoja.ativo, true), eq(precificacaoLoja.lojaId, lojaId)))
       .limit(1),
     taxasDaLoja(lojaId).then(taxasDeVenda),
   ])

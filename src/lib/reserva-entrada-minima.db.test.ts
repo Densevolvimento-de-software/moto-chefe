@@ -54,15 +54,15 @@ async function novaConta(porcentagens: number[]): Promise<Cenario> {
   const modelo = 'EM283 ' + suf
   const modeloId = await semearModelo(db, modelo)
   const modeloSemPrecoId = await semearModelo(db, 'EM283 sem preço ' + suf)
-  await db.execute(sql`insert into precificacao (nome, valor_minimo, grupo_id) values (${modelo}, ${PIX}, ${base.grupoId})`)
   const lojas: Record<number, string> = {}
   for (const pct of porcentagens) {
     const lojaId = await semearLoja(db, base.grupoId, `EM283 ${pct}% ${suf}`)
     await db.execute(sql`update lojas set entrada_minima_reserva_pct = ${pct} where id = ${lojaId}`)
     lojas[pct] = lojaId
   }
-  // A taxa é da loja (#882): a reserva só confere o mínimo de loja que tem linha de taxas.
+  // Taxa e preço são da loja (#882): a reserva só confere o mínimo de loja que tem linha de taxas e preço do modelo.
   await db.execute(sql`insert into configuracao_taxas_loja (loja_id) select id from lojas where grupo_id = ${base.grupoId}`)
+  await db.execute(sql`insert into precificacao_loja (loja_id, nome, valor_minimo) select id, ${modelo}, ${PIX} from lojas where grupo_id = ${base.grupoId}`)
   return { base, socioId, vendedorId, modeloId, modeloSemPrecoId, lojas }
 }
 
@@ -119,6 +119,18 @@ test('vale a porcentagem da loja da MOTO, não a da loja de quem reserva', async
   entrarComoSocio(c) // o sócio trabalha na loja da base (30%); a moto está na loja de 20%
   const moto = await novaMoto(c, c.lojas[20])
   assert.equal((await reservar(moto, 3000)).ok, true)
+})
+
+test('cada loja confere a entrada pelo preço PIX da própria loja: a mesma entrada de R$ 2.500,00 passa na de R$ 10.000,00 e é recusada na de R$ 15.000,00', async () => {
+  const c = await novaConta([20, 25])
+  await db.execute(sql`update precificacao_loja set valor_minimo = 10000 where loja_id = ${c.lojas[25]}`)
+  entrarComoSocio(c)
+  const naBarata = await novaMoto(c, c.lojas[25])
+  assert.equal((await reservar(naBarata, 2500)).ok, true)
+  const naCara = await novaMoto(c, c.lojas[20])
+  const r = await reservar(naCara, 2500)
+  assert.deepEqual(r.ok ? r : { ok: false, erro: espacoComum(r.erro) }, { ok: false, erro: 'Entrada mínima de R$ 3.000,00 (20% do preço PIX R$ 15.000,00)' })
+  assert.deepEqual(await reservasDaMoto(naCara), [])
 })
 
 test('modelo sem precificação continua sem conferência da entrada', async () => {
