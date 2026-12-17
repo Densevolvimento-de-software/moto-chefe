@@ -269,6 +269,13 @@ export function acharFichaDoModelo(
   return candidatas.length === 1 ? candidatas[0] : null
 }
 
+/** NCM digitado: 8 dígitos, com ou sem pontos. Uma regra só para a ficha, a correção da recusa e a edição da nota. */
+export function normalizarNcm(bruto: string): { ok: true; ncm: string } | { ok: false; error: string } {
+  const ncm = bruto.replace(/\D/g, '')
+  if (ncm.length !== 8) return { ok: false, error: 'NCM precisa ter 8 dígitos' }
+  return { ok: true, ncm }
+}
+
 /**
  * CEST digitado na emissão: 7 dígitos ou vazio. Vazio grava nulo; o payload
  * então não manda o campo, e a SEFAZ decide se o NCM/CST exige (rejeição 806).
