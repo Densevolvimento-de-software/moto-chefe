@@ -1,5 +1,5 @@
 'use client'
-import { useState, type ReactNode } from 'react'
+import { useState, useTransition, type ReactNode } from 'react'
 import { useRouter } from 'next/navigation'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -29,6 +29,9 @@ function useRespostaDaLinha({ grupoId, convertido, l }: Props) {
   const [custo, setCusto] = useState(l.resposta.custo)
   const [erro, setErro] = useState<string | null>(null)
   const [enviando, setEnviando] = useState(false)
+  // O refresh entra numa transição: `atualizando` fica ligado até a página nova chegar, e é só então que o Salvar volta (sem a janela em que um
+  // segundo clique gravaria de novo, com outro `respondido_em` e outra linha no log).
+  const [atualizando, comecarAtualizacao] = useTransition()
 
   async function salvar() {
     setErro(null)
@@ -36,7 +39,7 @@ function useRespostaDaLinha({ grupoId, convertido, l }: Props) {
     try {
       // "Não" em Despesas apaga a data; "Não" no PIX deixa o custo como está gravado (P4): por isso o pedido só leva o que o "Sim" mostra.
       const r = await salvarRespostaAction(grupoId, l.id, { despesa, despesaDesde: despesa ? desde : null, pix, ...(pix && { custo }) })
-      if (r.ok) router.refresh()
+      if (r.ok) comecarAtualizacao(() => { router.refresh() })
       else setErro(r.erro)
     } catch {
       setErro('Não deu para salvar agora. Tente de novo.')
@@ -46,9 +49,9 @@ function useRespostaDaLinha({ grupoId, convertido, l }: Props) {
   }
 
   return {
-    despesa, desde, pix, custo, erro, enviando, salvar, setDesde, setCusto, setPix,
-    // O grupo ainda não convertido mostra as perguntas sem aceitar resposta (P1); no envio, elas ficam como estavam.
-    travado: enviando || !convertido,
+    despesa, desde, pix, custo, erro, ocupado: enviando || atualizando, salvar, setDesde, setCusto, setPix,
+    // O grupo ainda não convertido mostra as perguntas sem aceitar resposta (P1); no envio e na atualização depois dele, elas ficam como estavam.
+    travado: enviando || atualizando || !convertido,
     podeSalvar: convertido && l.guardadas === null,
     escolherDespesa(v: boolean) { setDespesa(v); if (!v) setDesde('') },
   }
@@ -83,7 +86,7 @@ const Pix = ({ r }: { r: Resposta }) => (
 const Fixo = ({ texto }: { texto: string }) => <p className="text-muted-foreground text-sm">{texto}</p>
 const Erro = ({ erro }: { erro: string | null }) => erro && <p role="alert" className="text-destructive text-sm">{erro}</p>
 const Salvar = ({ r, className }: { r: Resposta; className?: string }) => (
-  <Button type="button" size="sm" disabled={r.enviando || r.despesa === null || r.pix === null} onClick={r.salvar} className={className}>Salvar</Button>
+  <Button type="button" size="sm" disabled={r.ocupado || r.despesa === null || r.pix === null} onClick={r.salvar} className={className}>Salvar</Button>
 )
 
 export function LinhaDaTabela(p: Props) {

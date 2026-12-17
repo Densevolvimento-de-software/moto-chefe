@@ -1,6 +1,7 @@
 // Perguntas por conta na lista do Open Finance do grupo (#634, PR 3b-2): Sim/Não de Despesas e do PIX, "Desde quando", "Custo do PIX" e o
 // Salvar de cada linha, na tabela (desktop) e no cartão (celular). A Server Action e o roteador são a fronteira de fora; a regra de cada linha
 // (`resumoDaLista`) e o componente rodam de verdade. As duas versões ficam no DOM ao mesmo tempo (o CSS esconde uma), cada uma com o seu estado.
+import { startTransition, type ComponentProps, type ComponentType } from 'react'
 import { test, after, afterEach, mock } from 'node:test'
 import assert from 'node:assert/strict'
 import { montarDom } from '@/test/montar-dom'
@@ -29,6 +30,7 @@ const zerarFronteiras = () => {
 }
 afterEach(async () => {
   globalThis.fetch = fetchOriginal
+  roteador.refresh.mock.mockImplementation(() => {})
   zerarFronteiras()
   for (const d of montados.splice(0)) await d()
 })
@@ -39,15 +41,16 @@ const conta = (o: Partial<ContaGuardada> = {}): ContaGuardada =>
     pix: false, despesa: false, despesaDesde: null, pixCustoTaxa: '0.000000', respondidoEm: null, ...o })
 const respondida = (o: Partial<ContaGuardada> = {}) => conta({ respondidoEm: VISTA, ...o })
 
-type Opcoes = { convertido?: boolean; conhecidos?: ReadonlyMap<string, TitularConhecido> }
+type Lista = ComponentType<ComponentProps<typeof import('./contas-do-grupo').ContasDoGrupo>>
+type Opcoes = { convertido?: boolean; conhecidos?: ReadonlyMap<string, TitularConhecido>; envolver?: (lista: Lista) => Promise<Lista> }
 
-// Monta a lista e roda `corpo` uma vez com a tabela e outra com os cartões, cada uma com uma montagem nova.
-async function emCadaLayout(contas: ContaGuardada[], corpo: (c: Camada) => Promise<void>, { convertido = true, conhecidos = new Map() }: Opcoes = {}) {
+// Monta a lista e roda `corpo` uma vez com a tabela e outra com os cartões, cada uma com uma montagem nova. `envolver` põe a lista dentro de outra raiz.
+async function emCadaLayout(contas: ContaGuardada[], corpo: (c: Camada) => Promise<void>, { convertido = true, conhecidos = new Map(), envolver }: Opcoes = {}) {
   for (const raiz of ['table', 'ul'] as const) {
     globalThis.fetch = (async () => ({ json: async () => ({ ok: true, situacao: 'lida' }) })) as unknown as typeof fetch
     const { ContasDoGrupo } = await import('./contas-do-grupo')
     const linhas = resumoDaLista(contas, conhecidos).linhas
-    const t = await montarDialogo(ContasDoGrupo, { grupoId: 'g1', temUrl: true, temIdsPix: false, convertido, linhas, presentes: contas.length, ultimaLeitura: null })
+    const t = await montarDialogo(envolver ? await envolver(ContasDoGrupo) : ContasDoGrupo, { grupoId: 'g1', temUrl: true, temIdsPix: false, convertido, linhas, presentes: contas.length, ultimaLeitura: null })
     await t.act(async () => { await esperar(20) })
     zerarFronteiras()
     try { await corpo(camada(raiz)) } finally { await t.desmontar() }
@@ -190,6 +193,50 @@ test('clique duplo no Salvar: o botão e as perguntas ficam travados enquanto en
     assert.equal(botao.disabled, false)
     assert.equal(roteador.refresh.mock.callCount(), 1)
   })
+})
+
+// Um `router.refresh()` que demora, como o do Next: o roteador abre a própria transição e a atualização suspende até `terminar()`. O roteador do
+// teste é um mock, então a espera tem de vir daqui; o que a tela faz com ela (travar até o fim) é o que o teste confere. A lista também chama o
+// refresh ao abrir (depois da leitura), por isso a espera só vale depois de `ligar()`.
+function refreshQueDemora() {
+  let ligado = false
+  let liberar = () => {}
+  let pedir: (espera: Promise<void>) => void = () => {}
+  const envolver = async (Lista: Lista): Promise<Lista> => {
+    const { createElement, Suspense, use, useEffect, useState } = await import('react')
+    const Espera = ({ espera }: { espera: Promise<void> | null }) => { if (espera) use(espera); return null }
+    return function Raiz(props) {
+      const [espera, setEspera] = useState<Promise<void> | null>(null)
+      useEffect(() => { pedir = setEspera }, [])
+      return createElement(Suspense, { fallback: null }, createElement(Espera, { espera }), createElement(Lista, props))
+    }
+  }
+  roteador.refresh.mock.mockImplementation(() => {
+    if (!ligado) return
+    const espera = new Promise<void>(ok => { liberar = ok })
+    startTransition(() => pedir(espera))
+  })
+  return { envolver, ligar: () => { ligado = true }, terminar: () => { ligado = false; liberar() } }
+}
+
+test('depois de salvar, o Salvar e as perguntas só voltam quando a página termina de atualizar: um segundo clique nessa janela não grava de novo', async () => {
+  const demora = refreshQueDemora()
+  await emCadaLayout([respondida()], async c => {
+    const { act } = await import('react')
+    demora.ligar()
+    const botao = c.botaoSalvar('Banco Ficticio')!
+    await clicar(botao)
+    assert.equal(salvar.mock.callCount(), 1)
+    assert.equal(roteador.refresh.mock.callCount(), 1)
+    assert.equal(botao.disabled, true, 'a action já terminou, mas a página ainda não atualizou')
+    assert.ok(c.radios('Banco Ficticio', PIX).every(r => r.disabled), 'as perguntas seguem travadas')
+    await clicar(botao)
+    assert.equal(salvar.mock.callCount(), 1, 'o segundo clique não grava de novo')
+
+    await act(async () => { demora.terminar(); await esperar(5) })
+    assert.equal(c.botaoSalvar('Banco Ficticio')?.disabled, false)
+    assert.ok(c.radios('Banco Ficticio', PIX).every(r => !r.disabled))
+  }, { envolver: demora.envolver })
 })
 
 test('grupo não convertido: mostra as perguntas travadas, sem Salvar, e a frase que manda converter antes', async () => {
