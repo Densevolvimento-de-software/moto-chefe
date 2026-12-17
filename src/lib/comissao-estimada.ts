@@ -1,5 +1,5 @@
-// Comissão estimada da forma 2 (#513): o cartão que a conciliação ainda não cobriu entra pela taxa do grupo.
-// Pura: sem banco e sem data. Quem chama lê as vendas, a cobertura da conciliação e as taxas do grupo.
+// Comissão estimada da forma 2 (#513): o cartão que a conciliação ainda não cobriu entra pela taxa da loja da venda (#882).
+// Pura: sem banco e sem data. Quem chama lê as vendas, a cobertura da conciliação e as taxas de cada loja.
 import { centavos } from './centavos'
 import { liquidoDoBruto, taxaDoPagamento, type PgtoCalc, type TaxasVenda } from './preco-minimo'
 import type { CoberturaPgto } from './conciliacao-status'
@@ -8,7 +8,7 @@ import { emLista, plural } from './texto'
 export type EstimativaDaVenda = { desconto: number; estimada: boolean; semTaxa: string[] }
 export type EstimativaDoPeriodo = { desconto: number; vendasPendentes: number; semTaxa: string[] }
 
-// Cartão e link de pagamento, como a conciliação (PAGAMENTOS_CARTAO em conciliacao-cartao.ts). Cada um tem a sua taxa do grupo (taxaDoPagamento).
+// Cartão e link de pagamento, como a conciliação (PAGAMENTOS_CARTAO em conciliacao-cartao.ts). Cada um tem a sua taxa da loja (taxaDoPagamento).
 const TIPOS_DE_CARTAO = ['cartao_credito', 'cartao_debito', 'link_pagamento']
 
 const ehDebito = (p: PgtoCalc) => p.tipo === 'cartao_debito'
@@ -36,9 +36,9 @@ export function estimarVenda(pendentes: PgtoCalc[], taxas: TaxasVenda): Estimati
   return { desconto: centavos(desconto), estimada: estimaveis.length > 0, semTaxa }
 }
 
-// O período inteiro: a soma dos descontos e quantas vendas ainda têm cartão estimado.
-export function estimarPeriodo(pendentesPorVenda: PgtoCalc[][], taxas: TaxasVenda): EstimativaDoPeriodo {
-  const porVenda = pendentesPorVenda.map(p => estimarVenda(p, taxas))
+// O período inteiro: a soma dos descontos e quantas vendas ainda têm cartão estimado. Cada venda entra pelas taxas da sua loja.
+export function estimarPeriodo(vendas: { pendentes: PgtoCalc[]; taxas: TaxasVenda }[]): EstimativaDoPeriodo {
+  const porVenda = vendas.map(v => estimarVenda(v.pendentes, v.taxas))
   return {
     desconto: centavos(porVenda.reduce((soma, e) => soma + e.desconto, 0)),
     vendasPendentes: porVenda.filter(e => e.estimada).length,

@@ -9,7 +9,8 @@ import { listarLojasAtivasDaConta, lojaDoEscopo } from '@/lib/conta'
 import { listarLojasDoGrupoAtivo, podeAprovarVendaBaixoValor, podeAprovarPagamentoSensivelNaLoja, podeTransferirEntreGrupos, contaDoGrupoAtivo } from '@/lib/grupo'
 import { listarModelosDaConta } from '@/lib/modelos-da-conta'
 import { db } from '@/lib/db'
-import { precificacao, configuracaoTaxas } from '@/lib/db/schema'
+import { precificacao } from '@/lib/db/schema'
+import { taxasDaLoja, taxasDeVenda } from '@/lib/taxas-da-loja'
 import { eq, and } from 'drizzle-orm'
 import { podeAbrirRegistroDaLoja } from '@/lib/acesso-registro'
 import { listarUsuariosDoGrupo } from '@/lib/usuarios-do-grupo'
@@ -71,7 +72,8 @@ export default async function MotoDetailPage({ params }: { params: Promise<{ id:
       .from(precificacao)
       .where(and(eq(precificacao.nome, moto.modelo), eq(precificacao.ativo, true), eq(precificacao.grupoId, grupoIdDaMoto)))
       .limit(1),
-    db.select().from(configuracaoTaxas).where(eq(configuracaoTaxas.grupoId, grupoIdDaMoto)),
+    // As taxas são da loja da moto, não do grupo (#882).
+    taxasDaLoja(moto.lojaId),
   ])
 
   // Origem da venda: catálogo do grupo da loja da MOTO, que é contra quem a
@@ -84,14 +86,7 @@ export default async function MotoDetailPage({ params }: { params: Promise<{ id:
     : []
 
   const precoMinimoPix = precRow[0] ? parseFloat(precRow[0].valorMinimo) : null
-  const taxasVenda = taxasRow[0]
-    ? {
-        taxasCartao: taxasRow[0].taxasCartao as Record<string, number>,
-        taxasDebito: (taxasRow[0].taxasDebito ?? {}) as Record<string, number>,
-        taxasLink: taxasRow[0].taxasLink as Record<string, number>,
-        taxasFinanciamento: taxasRow[0].taxasFinanciamento as Record<string, number>,
-      }
-    : null
+  const taxasVenda = taxasDeVenda(taxasRow)
 
   return (
     <div className="space-y-6 max-w-4xl">

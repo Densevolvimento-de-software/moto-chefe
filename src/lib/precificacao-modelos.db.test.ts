@@ -3,7 +3,7 @@
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
-import { semearContaVazia, semearGrupo } from '@/test/semear-conta'
+import { semearContaVazia, semearGrupo, semearLoja } from '@/test/semear-conta'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -79,7 +79,8 @@ type Tx = Parameters<Parameters<Db['db']['transaction']>[0]>[0]
 async function duasContas(tx: Tx) {
   const grupoDaConta = async (nome: string, cnpj: string) => {
     const contaId = await semearContaVazia(tx, { prefixo: 'PR683', nome })
-    return { id: (await semearGrupo(tx, contaId, { prefixo: 'PR683', nome, cnpj })).grupoId, contaId }
+    const { grupoId, lojaId } = await semearGrupo(tx, contaId, { prefixo: 'PR683', nome, cnpj })
+    return { id: grupoId, contaId, lojaId }
   }
   const a = await grupoDaConta('A', '00000000068301')
   const b = await grupoDaConta('B', '00000000068302')
@@ -144,23 +145,25 @@ test('valor em 12x: o grupo da Conta B não muda o preço da Conta A pelo id', a
   }), Desfazer)
 })
 
-test('padrão do simulador é por grupo e não mexe nas taxas', async () => {
+test('padrão do simulador é por loja e não mexe nas taxas nem nas outras lojas', async () => {
   await assert.rejects(db.transaction(async tx => {
     const { a, b } = await duasContas(tx)
-    await tx.execute(sql`insert into configuracao_taxas (grupo_id, taxas_cartao) values (${a.id}, '{"12": 0.1}')`)
-    const padrao = async (g: string) => ((await tx.execute(sql`select padrao_simulador, taxas_cartao from configuracao_taxas where grupo_id = ${g}`)) as unknown as {
+    const irmaDeA = await semearLoja(tx, a.id, 'PR683 irmã de A')
+    await tx.execute(sql`insert into configuracao_taxas_loja (loja_id, taxas_cartao) values (${a.lojaId}, '{"12": 0.1}'), (${irmaDeA}, '{"12": 0.1}')`)
+    const padrao = async (lojaId: string) => ((await tx.execute(sql`select padrao_simulador, taxas_cartao from configuracao_taxas_loja where loja_id = ${lojaId}`)) as unknown as {
       rows: { padrao_simulador: string; taxas_cartao: Record<string, number> }[]
     }).rows[0] ?? null
-    assert.equal((await padrao(a.id))!.padrao_simulador, 'taxas', 'quem já existe fica no padrão de hoje')
+    assert.equal((await padrao(a.lojaId))!.padrao_simulador, 'taxas', 'quem já existe fica no padrão de hoje')
 
-    await salvarPadraoSimulador(a.id, 'avista_12x', tx)
-    assert.deepEqual(await padrao(a.id), { padrao_simulador: 'avista_12x', taxas_cartao: { 12: 0.1 } })
-    assert.equal(await padrao(b.id), null, 'o grupo B não ganhou configuração')
+    await salvarPadraoSimulador(a.lojaId, 'avista_12x', tx)
+    assert.deepEqual(await padrao(a.lojaId), { padrao_simulador: 'avista_12x', taxas_cartao: { 12: 0.1 } })
+    assert.equal((await padrao(irmaDeA))!.padrao_simulador, 'taxas', 'a outra loja do grupo não mudou')
+    assert.equal(await padrao(b.lojaId), null, 'a loja B não ganhou configuração')
 
-    await salvarPadraoSimulador(b.id, 'avista_12x', tx)
-    await salvarPadraoSimulador(a.id, 'taxas', tx)
-    assert.equal((await padrao(b.id))!.padrao_simulador, 'avista_12x')
-    assert.equal((await padrao(a.id))!.padrao_simulador, 'taxas')
+    await salvarPadraoSimulador(b.lojaId, 'avista_12x', tx)
+    await salvarPadraoSimulador(a.lojaId, 'taxas', tx)
+    assert.equal((await padrao(b.lojaId))!.padrao_simulador, 'avista_12x')
+    assert.equal((await padrao(a.lojaId))!.padrao_simulador, 'taxas')
     throw new Desfazer()
   }), Desfazer)
 })

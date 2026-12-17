@@ -36,7 +36,8 @@ export async function semearContaComCd(tx: Executor, { prefixo, comCd = true }: 
   }
   const modelo = `${prefixo} ${suf}`
   const modeloId = await semearModelo(tx, modelo)
-  await tx.execute(sql`insert into configuracao_taxas (grupo_id) values (${base.grupoId})`)
+  // Taxa por loja (#882): sem a linha da loja, buscarPrecificacao devolve null e a guarda "a loja vende" não provaria nada. O CD não tem linha.
+  await tx.execute(sql`insert into configuracao_taxas_loja (loja_id) values (${base.lojaId})`)
   await tx.execute(sql`insert into precificacao (nome, valor_minimo, grupo_id) values (${modelo}, 500, ${base.grupoId})`)
   const origemId = await idDoInsert(tx, sql`insert into origens_venda (grupo_id, nome) values (${base.grupoId}, 'Loja') returning id`)
   return { ...base, cdId, modeloId, origemId, usuarioIds }

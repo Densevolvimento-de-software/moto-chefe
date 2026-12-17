@@ -1397,8 +1397,9 @@ export const precificacao = pgTable('precificacao', {
 
 // ─── configuracao_taxas_loja e precificacao_loja (#882, 0262) ────────────────
 // Taxas e preço mínimo por loja. Sem grupo_id de propósito: a linha segue a loja quando ela troca de grupo (junção,
-// #637). O custo do PIX fica em configuracao_taxas (#634). Ninguém lê nem grava estas tabelas ainda: só a cópia da
-// 0262 e a loja nova (src/lib/loja-nova.ts). O CD não tem linha (ADR-0030).
+// #637). O custo do PIX fica em configuracao_taxas (#634). configuracao_taxas_loja é lida e gravada pela venda, pela
+// Precificação, pelo Simulador e pela comissão estimada (src/lib/taxas-da-loja.ts); precificacao_loja ainda só recebe a cópia
+// da 0262 e a loja nova (src/lib/loja-nova.ts), até o preço passar para a loja. O CD não tem linha (ADR-0030).
 export const configuracaoTaxasLoja = pgTable('configuracao_taxas_loja', {
   lojaId: uuid('loja_id').primaryKey().references(() => lojas.id, { onDelete: 'cascade' }),
   taxasCartao: jsonb('taxas_cartao').$type<Record<string, number>>().notNull().default({}),

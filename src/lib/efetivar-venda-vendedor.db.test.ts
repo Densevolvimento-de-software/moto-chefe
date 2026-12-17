@@ -227,15 +227,16 @@ test('pedido forjado: cliente de outra Conta e argumentos a mais não gravam nad
   assert.deepEqual(await estadoDo(pedidoId, motoId), { pedido: 'pendente', vendas: 0 })
 })
 
-// Preço mínimo PIX do modelo da moto no grupo, com a tabela de taxas que a precificação exige. Limpo no fim do teste.
+// Preço mínimo PIX do modelo da moto no grupo, com a tabela de taxas que a precificação exige (a das lojas do grupo, #882).
+// Limpo no fim do teste.
 async function comPrecoMinimo(grupoId: string, minimo: string, teste: () => Promise<void>) {
-  await execRows(sql`insert into configuracao_taxas (grupo_id, taxas_cartao) values (${grupoId}, '{}')`)
+  await execRows(sql`insert into configuracao_taxas_loja (loja_id, taxas_cartao) select id, '{}' from lojas where grupo_id = ${grupoId}`)
   await execRows(sql`insert into precificacao (grupo_id, nome, valor_minimo, ativo) values (${grupoId}, ${P}, ${minimo}, true)`)
   try {
     await teste()
   } finally {
     await execRows(sql`delete from precificacao where grupo_id = ${grupoId} and nome = ${P}`)
-    await execRows(sql`delete from configuracao_taxas where grupo_id = ${grupoId}`)
+    await execRows(sql`delete from configuracao_taxas_loja where loja_id in (select id from lojas where grupo_id = ${grupoId})`)
   }
 }
 

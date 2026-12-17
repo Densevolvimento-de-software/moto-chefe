@@ -1,11 +1,12 @@
 // Teste de banco: Postgres descartável. Conferência do preço mínimo no servidor com cartão (#50):
 // a taxa da maquininha é % do bruto, então 10.900 em 12x a 9% deixa 9.919 para a loja. Chama as
 // Server Actions direto, com o papel real. Cada Conta usa a própria taxa: a Conta B tem 12x a 0%.
+// A taxa é da LOJA da moto (#882): num mesmo grupo, uma loja com 12x a 9% e outra a 0% decidem diferente.
 // Fronteira de fora mockada: sessão, next/cache, Kommo e WhatsApp.
 import { after, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
-import { semearContaBase, semearUsuario, type Base } from '@/test/semear-conta'
+import { semearContaBase, semearLoja, semearUsuario, type Base } from '@/test/semear-conta'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -33,15 +34,18 @@ let acoes: Pick<Vendas, 'registrarVendaCompletaAction' | 'solicitarAprovacaoVend
 
 type Conta = { base: Base; vendedorId: string; socioId: string; origemId: string }
 let modeloId = ''
-const contas: Record<'A' | 'B', Conta> = {} as Record<'A' | 'B', Conta>
+const contas: Record<'A' | 'B' | 'C', Conta> = {} as Record<'A' | 'B' | 'C', Conta>
 
-async function semearConta(nome: 'A' | 'B', cnpj: string, taxa12x: number): Promise<Conta> {
+const taxasDaLoja = (lojaId: string, taxa12x: number) =>
+  db.execute(sql`insert into configuracao_taxas_loja (loja_id, taxas_cartao) values (${lojaId}, ${JSON.stringify({ '12': taxa12x })}::jsonb)`)
+
+async function semearConta(nome: 'A' | 'B' | 'C', cnpj: string, taxa12x: number): Promise<Conta> {
   const base = await semearContaBase(db, { prefixo: P, nome, cnpj })
   const vendedorId = await semearUsuario(db, base, { papel: 'vendedor', comGrupo: true })
   const socioId = await semearUsuario(db, base, { papel: 'admin_socio', rotulo: 'socio', semLoja: true, comGrupo: true })
   const [origem] = await execRows(sql`insert into origens_venda (grupo_id, nome) values (${base.grupoId}, ${'Loja ' + P}) returning id`)
   await db.execute(sql`insert into precificacao (grupo_id, nome, valor_minimo) values (${base.grupoId}, ${P}, '10000.00')`)
-  await db.execute(sql`insert into configuracao_taxas (grupo_id, taxas_cartao) values (${base.grupoId}, ${JSON.stringify({ '12': taxa12x })}::jsonb)`)
+  await taxasDaLoja(base.lojaId, taxa12x)
   return { base, vendedorId, socioId, origemId: origem.id }
 }
 
@@ -52,6 +56,7 @@ before(async () => {
   modeloId = modelo.id
   contas.A = await semearConta('A', '00000000005001', 0.09)
   contas.B = await semearConta('B', '00000000005002', 0)
+  contas.C = await semearConta('C', '00000000005003', 0.09)
 })
 
 after(async () => {
@@ -68,7 +73,6 @@ after(async () => {
     await db.execute(sql`delete from clientes where conta_id = ${contaId}`)
     await db.execute(sql`delete from origens_venda where grupo_id = ${grupoId}`)
     await db.execute(sql`delete from precificacao where grupo_id = ${grupoId}`)
-    await db.execute(sql`delete from configuracao_taxas where grupo_id = ${grupoId}`)
   }
   await db.execute(sql`delete from modelos where modelo = ${P}`)
   await db.execute(sql`delete from usuarios where email like ${'%-' + P.toLowerCase() + '-%'}`)
@@ -144,6 +148,51 @@ test('cada Conta usa a própria taxa: na Conta B, com 12x a 0%, os mesmos 10.900
   const moto = await novaMoto(contas.B, 'CONTAB')
   usuarioDaSessao = sessaoDe(contas.B, 'vendedor')
   const r = await acoes.registrarVendaCompletaAction(vendaNoCartao12x(contas.B, moto, 10900))
+  assert.equal(r.ok, true)
+  assert.equal((await estadoDa(moto)).vendas, 1)
+})
+
+// ─── Taxa por loja (#882): o mesmo grupo, o mesmo preço mínimo, taxas diferentes por loja ───────────────────────────
+
+// A loja 2 do grupo C tem 12x a 0%; a loja 3 não tem linha de taxas. A loja 1 (a da base) está a 9%.
+async function lojaDoGrupoC(rotulo: string, taxa12x: number | null): Promise<Conta> {
+  const { base } = contas.C
+  const lojaId = await semearLoja(db, base.grupoId, `${P} ${rotulo}`)
+  if (taxa12x !== null) await taxasDaLoja(lojaId, taxa12x)
+  const lojaBase = { ...base, lojaId }
+  const vendedorId = await semearUsuario(db, lojaBase, { papel: 'vendedor', rotulo, comGrupo: true })
+  return { ...contas.C, base: lojaBase, vendedorId }
+}
+
+test('mesmo grupo e mesmo mínimo: a loja a 9% recusa os 10.900 em 12x e a loja a 0% grava', async () => {
+  const lojaZero = await lojaDoGrupoC('zero', 0)
+  usuarioDaSessao = sessaoDe(contas.C, 'vendedor')
+  const naNove = await novaMoto(contas.C, 'NOVE')
+  const r9 = await acoes.registrarVendaCompletaAction(vendaNoCartao12x(contas.C, naNove, 10900))
+  assert.equal(r9.ok, false)
+  assert.match(!r9.ok ? r9.erro : '', /^Valor abaixo do mínimo: líquido estimado R\$\s9\.919,00/)
+  assert.deepEqual(await estadoDa(naNove), { disponibilidade: 'disponivel', vendas: 0 })
+
+  usuarioDaSessao = sessaoDe(lojaZero, 'vendedor')
+  const naZero = await novaMoto(lojaZero, 'ZERO')
+  assert.equal((await acoes.registrarVendaCompletaAction(vendaNoCartao12x(lojaZero, naZero, 10900))).ok, true)
+  assert.equal((await estadoDa(naZero)).vendas, 1)
+})
+
+test('o pedido de aprovação usa a taxa da loja da moto: na loja a 0% os 10.900 já cobrem o mínimo e o pedido é recusado', async () => {
+  const lojaZero = await lojaDoGrupoC('zeroapr', 0)
+  const naZero = await novaMoto(lojaZero, 'APRZERO')
+  usuarioDaSessao = sessaoDe(lojaZero, 'vendedor')
+  const r = await acoes.solicitarAprovacaoVendaAction(vendaNoCartao12x(lojaZero, naZero, 10900), 'Cliente pediu 12x')
+  assert.deepEqual(r, { ok: false, erro: 'Valor está dentro do mínimo. Use o fluxo normal de venda' })
+  assert.deepEqual(await execRows(sql`select 1 from aprovacoes_venda where moto_id = ${naZero}`), [])
+})
+
+test('loja sem linha de taxas vende sem conferir o mínimo, como antes, mesmo com outra loja do grupo a 9%', async () => {
+  const semLinha = await lojaDoGrupoC('semlinha', null)
+  usuarioDaSessao = sessaoDe(semLinha, 'vendedor')
+  const moto = await novaMoto(semLinha, 'SEMLINHA')
+  const r = await acoes.registrarVendaCompletaAction({ ...vendaNoCartao12x(semLinha, moto, 5000), pagamentos: [{ tipo: 'pix', valor: 5000 }] })
   assert.equal(r.ok, true)
   assert.equal((await estadoDa(moto)).vendas, 1)
 })

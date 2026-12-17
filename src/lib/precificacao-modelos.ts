@@ -1,6 +1,6 @@
 import { and, eq, inArray, sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
-import { configuracaoTaxas, motos, precificacao } from '@/lib/db/schema'
+import { configuracaoTaxasLoja, motos, precificacao } from '@/lib/db/schema'
 import { listarModelosDaConta } from '@/lib/modelos-da-conta'
 import { travarPrecificacaoDoGrupo } from '@/lib/tabela-preco-padrao'
 import { lerTotal12x, type PadraoSimulador } from '@/lib/simulador-padrao'
@@ -115,17 +115,17 @@ export async function salvarPrecoDoModelo(
   })
 }
 
-/** Padrão de cards do simulador do grupo. Grupo sem configuração nasce com as taxas zeradas. */
+/** Padrão de cards do simulador da loja (#882). Loja sem linha de taxas nasce com as taxas zeradas; o servidor já conferiu a loja. */
 export async function salvarPadraoSimulador(
-  grupoId: string,
+  lojaId: string,
   padrao: PadraoSimulador,
   exec: Pick<typeof db, 'insert'> = db,
 ): Promise<void> {
-  await exec.insert(configuracaoTaxas)
-    .values({ grupoId, padraoSimulador: padrao })
+  await exec.insert(configuracaoTaxasLoja)
+    .values({ lojaId, padraoSimulador: padrao })
     .onConflictDoUpdate({
-      target: configuracaoTaxas.grupoId,
+      target: configuracaoTaxasLoja.lojaId,
       set: { padraoSimulador: padrao, atualizadoEm: sql`now()` },
-      setWhere: eq(configuracaoTaxas.grupoId, grupoId),
+      setWhere: eq(configuracaoTaxasLoja.lojaId, lojaId),
     })
 }

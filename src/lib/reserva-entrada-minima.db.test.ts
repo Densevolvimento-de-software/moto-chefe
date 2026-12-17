@@ -54,7 +54,6 @@ async function novaConta(porcentagens: number[]): Promise<Cenario> {
   const modelo = 'EM283 ' + suf
   const modeloId = await semearModelo(db, modelo)
   const modeloSemPrecoId = await semearModelo(db, 'EM283 sem preço ' + suf)
-  await db.execute(sql`insert into configuracao_taxas (grupo_id) values (${base.grupoId})`)
   await db.execute(sql`insert into precificacao (nome, valor_minimo, grupo_id) values (${modelo}, ${PIX}, ${base.grupoId})`)
   const lojas: Record<number, string> = {}
   for (const pct of porcentagens) {
@@ -62,6 +61,8 @@ async function novaConta(porcentagens: number[]): Promise<Cenario> {
     await db.execute(sql`update lojas set entrada_minima_reserva_pct = ${pct} where id = ${lojaId}`)
     lojas[pct] = lojaId
   }
+  // A taxa é da loja (#882): a reserva só confere o mínimo de loja que tem linha de taxas.
+  await db.execute(sql`insert into configuracao_taxas_loja (loja_id) select id from lojas where grupo_id = ${base.grupoId}`)
   return { base, socioId, vendedorId, modeloId, modeloSemPrecoId, lojas }
 }
 

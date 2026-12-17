@@ -1,6 +1,6 @@
 'use server'
 import { db } from '@/lib/db'
-import { precificacao, configuracaoTaxas, lojas } from '@/lib/db/schema'
+import { precificacao, configuracaoTaxas, configuracaoTaxasLoja, lojas } from '@/lib/db/schema'
 import { getUsuarioLogado } from '@/lib/auth'
 import { getGrupoAtivo } from '@/lib/grupo'
 import { eq, and, inArray, sql } from 'drizzle-orm'
@@ -13,6 +13,7 @@ import { gravarImportacao, previaDaImportacao } from '@/lib/importar-precos'
 import { CUSTO_PIX_FORA_DA_FAIXA, lerCustoPixTaxa } from '@/lib/custo-pix'
 import { lerEntradasMinimas } from '@/lib/entrada-minima-reserva'
 import { lojasDaConta } from '@/lib/conta'
+import { exigirLojaEditavel } from '@/lib/taxas-da-loja'
 
 const ADMINS = ['admin_geral', 'admin_socio']
 
@@ -31,16 +32,20 @@ export type TaxasPayload = {
   freteKmGratis: number
   freteValorFixo: string
   imposto: string
-  /** Custo do PIX em fração (0.002 = 0,20%). */
+  /** Custo do PIX em fração (0.002 = 0,20%). É do grupo, não da loja (#634). */
   custoPixTaxa: string
 }
 
-export async function salvarTaxasAction(data: TaxasPayload) {
+/**
+ * Taxas, frete e imposto vão para a loja escolhida (#882); o custo do PIX, para o grupo ativo, na mesma transação. A loja precisa ser
+ * ativa, do grupo ativo e da Conta dele; qualquer outra recebe "Loja não encontrada".
+ */
+export async function salvarTaxasAction(lojaId: string, data: TaxasPayload) {
   return acao(async () => {
     const grupo = await checarAdmin()
     const custoPixTaxa = lerCustoPixTaxa(data.custoPixTaxa)
     if (custoPixTaxa === null) throw new RecusaUsuario(CUSTO_PIX_FORA_DA_FAIXA)
-    // Só os campos do formulário; o grupo é sempre o ativo do servidor.
+    // Só os campos do formulário; a loja é a conferida na transação e o grupo é sempre o ativo do servidor.
     const taxas = {
       taxasCartao: data.taxasCartao,
       taxasDebito: data.taxasDebito,
@@ -50,16 +55,26 @@ export async function salvarTaxasAction(data: TaxasPayload) {
       freteKmGratis: data.freteKmGratis,
       freteValorFixo: data.freteValorFixo,
       imposto: data.imposto,
-      custoPixTaxa: String(custoPixTaxa),
-    } satisfies Omit<typeof configuracaoTaxas.$inferInsert, 'grupoId' | 'padraoSimulador' | 'atualizadoEm'>
-    await db
-      .insert(configuracaoTaxas)
-      .values({ grupoId: grupo.id, ...taxas })
-      .onConflictDoUpdate({
-        target: configuracaoTaxas.grupoId,
-        set: { ...taxas, atualizadoEm: sql`NOW()` },
-        setWhere: eq(configuracaoTaxas.grupoId, grupo.id),
-      })
+    } satisfies Omit<typeof configuracaoTaxasLoja.$inferInsert, 'lojaId' | 'padraoSimulador' | 'atualizadoEm'>
+    await db.transaction(async tx => {
+      const loja = await exigirLojaEditavel(tx, grupo, lojaId)
+      await tx
+        .insert(configuracaoTaxasLoja)
+        .values({ lojaId: loja, ...taxas })
+        .onConflictDoUpdate({
+          target: configuracaoTaxasLoja.lojaId,
+          set: { ...taxas, atualizadoEm: sql`NOW()` },
+          setWhere: eq(configuracaoTaxasLoja.lojaId, loja),
+        })
+      await tx
+        .insert(configuracaoTaxas)
+        .values({ grupoId: grupo.id, custoPixTaxa: String(custoPixTaxa) })
+        .onConflictDoUpdate({
+          target: configuracaoTaxas.grupoId,
+          set: { custoPixTaxa: String(custoPixTaxa), atualizadoEm: sql`NOW()` },
+          setWhere: eq(configuracaoTaxas.grupoId, grupo.id),
+        })
+    })
     revalidatePath('/precificacao')
     revalidatePath('/simulador')
     revalidatePath('/financeiro')
@@ -106,11 +121,15 @@ export async function salvarPrecoAction(data: {
   })
 }
 
-export async function salvarPadraoSimuladorAction(padrao: string) {
+/** Padrão do Simulador da loja escolhida (#882); a loja é conferida como em salvarTaxasAction. */
+export async function salvarPadraoSimuladorAction(lojaId: string, padrao: string) {
   return acao(async () => {
     const grupo = await checarAdmin()
     if (!ehPadraoSimulador(padrao)) throw new RecusaUsuario('Padrão inválido')
-    await salvarPadraoSimulador(grupo.id, padrao)
+    await db.transaction(async tx => {
+      const loja = await exigirLojaEditavel(tx, grupo, lojaId)
+      await salvarPadraoSimulador(loja, padrao, tx)
+    })
     revalidatePath('/precificacao')
     revalidatePath('/simulador')
   })
