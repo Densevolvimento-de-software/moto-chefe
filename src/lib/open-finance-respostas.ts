@@ -22,14 +22,14 @@ const FRASE_NAO_CONVERTIDO = 'Converta este grupo antes de responder.'
 // Os dois índices parciais da 0249: a mesma conta com "Sim" em dois grupos, no PIX e em Despesas.
 const INDICES_DA_TRAVA = ['open_finance_contas_conta_mcpai_pix_key', 'open_finance_contas_conta_mcpai_despesa_key']
 
-type Pedido = { grupoId: string; linhaId: string; pedido: unknown; usuarioId: string }
+type PedidoDoSalvar = { grupoId: string; linhaId: string; pedido: unknown; usuarioId: string }
 
 /**
  * Grava a resposta de uma linha do grupo. Quem chama já conferiu login e papel (Admin Geral). Recusa vira RecusaUsuario.
  * Dois grupos que dão "Sim" na mesma conta ao mesmo tempo passam juntos pela conferência: o índice parcial barra o segundo
  * (23505) e a 2ª tentativa roda a conferência de novo, já vendo o "Sim" gravado, e devolve a frase da trava com o nome do outro.
  */
-export async function salvarResposta(p: Pedido): Promise<void> {
+export async function salvarResposta(p: PedidoDoSalvar): Promise<void> {
   try {
     await db.transaction(tx => gravar(tx, p))
   } catch (e) {
@@ -38,7 +38,7 @@ export async function salvarResposta(p: Pedido): Promise<void> {
   }
 }
 
-async function gravar(tx: Tx, { grupoId, linhaId, pedido, usuarioId }: Pedido) {
+async function gravar(tx: Tx, { grupoId, linhaId, pedido, usuarioId }: PedidoDoSalvar) {
   const grupo = await travarGrupo(tx, grupoId)
   // A linha tem de ser do grupo do pedido, e desta Conta: de outro grupo, inexistente e id que nem é UUID recebem a mesma frase.
   const [linha] = typeof linhaId === 'string' && ehUuid(linhaId)
