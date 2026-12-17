@@ -2,7 +2,8 @@
 // última leitura. Sem banco: a casca entrega as linhas guardadas e o que o MOVA sabe de cada CNPJ.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { resumoDaLista, type ContaGuardada, type TitularConhecido } from './linhas-da-lista'
+import type { ContaGuardada, TitularConhecido } from '@/lib/open-finance-contas'
+import { resumoDaLista } from './linhas-da-lista'
 
 const CNPJ_DA_REDE = '11222333000181'
 const CNPJ_DE_FORA = '45997418000153'

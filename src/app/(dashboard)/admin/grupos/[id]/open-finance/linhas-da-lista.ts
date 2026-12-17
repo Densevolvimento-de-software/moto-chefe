@@ -3,21 +3,8 @@
 // (nunca a URL, o número inteiro da conta nem o id dela no mcp.ai).
 import { dataEAsHoraBrt, diaBrt } from '@/lib/data-venda'
 import { formatarCpfCnpj } from '@/lib/documento'
-
-export type TipoDaConta = 'corrente' | 'poupanca' | 'cartao'
-
-export type ContaGuardada = {
-  id: string
-  banco: string
-  tipo: TipoDaConta
-  final: string | null
-  titularDocumento: string | null
-  vistaEm: Date
-  ausenteDesde: Date | null
-}
-
-/** O que o MOVA sabe de um CNPJ titular. CNPJ que nenhum grupo cadastrou (ou CPF) fica fora do mapa: é "fora do MOVA". */
-export type TitularConhecido = { tipo: 'rede'; razaoSocial: string | null } | { tipo: 'outra_rede'; rede: string }
+import type { ContaGuardada, TitularConhecido } from '@/lib/open-finance-contas'
+import type { TipoDaConta } from '@/lib/open-finance-leitura'
 
 export type LinhaDaTela = { id: string; rotulo: string; sumiuEm: string | null; titular: string; titularDetalhe: string | null }
 

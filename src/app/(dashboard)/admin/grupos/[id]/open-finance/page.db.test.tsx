@@ -1,0 +1,214 @@
+// Teste de banco da página /admin/grupos/[id]/open-finance (#634, PR3a-2 B), contra o Postgres descartável: quem abre, em que grupo, o que
+// aparece em cada linha e o que nunca vai ao navegador. Só a fronteira de fora é simulada (sessão, cookies, redirect e notFound do Next,
+// em `paginaPorConta`); a lista, o titular, a chave por grupo e os papéis rodam de verdade. A leitura no mcp.ai não é chamada aqui:
+// ela é da rota (PR A) e dispara no navegador.
+process.env.CERT_MASTER_KEY ??= 'c'.repeat(64)
+import { before, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { sql } from 'drizzle-orm'
+import { formatarCpfCnpj } from '@/lib/documento'
+import { NaoEncontrada, paginaPorConta } from '@/test/pagina-por-conta'
+import { cnpjDeTeste, type Base } from '@/test/semear-conta'
+import { sessaoDe } from '@/test/sessao'
+import { desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
+import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
+
+const PREFIXO = 'OFPAG'
+const CHAVE = 'open_finance_por_conta'
+const pagina = paginaPorConta(PREFIXO)
+
+let Pagina: typeof import('./page')['default']
+let cifrar: typeof import('@/lib/cripto')['cifrar']
+before(async () => {
+  ;({ default: Pagina } = await import('./page'))
+  ;({ cifrar } = await import('@/lib/cripto'))
+})
+
+const URL_DO_GRUPO = 'https://mcp.invalido.test/mcp/segredo-ficticio-zq9w4k'
+const ID_NO_MCPAI = 'conta-mcpai-ficticia-7h3v1p'
+
+const tirarTags = (html: string) => html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()
+const abrir = async (id: string) => renderToStaticMarkup(createElement('div', null, await Pagina({ params: Promise.resolve({ id }) })))
+const arvore = async (id: string) => JSON.stringify(await Pagina({ params: Promise.resolve({ id }) }))
+const entrarComo = (base: Base, papel: string) => pagina.entrar({ ...sessaoDe(base, papel, randomUUID()), papeisExtras: [] })
+
+// A trava segura cada teste e é solta antes do `after` do paginaPorConta: o pool só fecha quando não há cliente emprestado.
+async function comChave(grupoIds: string[], corpo: () => Promise<void>) {
+  const soltar = await travarChaveDeTeste()
+  try {
+    await (grupoIds.length ? ligarLiberacao(pagina.db(), CHAVE, 'escolhidos', grupoIds) : desligarLiberacao(pagina.db(), CHAVE))
+    await corpo()
+  } finally {
+    await desligarLiberacao(pagina.db(), CHAVE)
+    await soltar()
+  }
+}
+
+async function grupo(rotulo: string, { comUrl = true }: { comUrl?: boolean } = {}): Promise<Base> {
+  const base = await pagina.conta(`${rotulo} ${randomUUID().slice(0, 8)}`, cnpjDeTeste())
+  if (comUrl) await pagina.db().execute(sql`update grupos set mcpai_endpoint_url = ${cifrar(URL_DO_GRUPO)} where id = ${base.grupoId}`)
+  return base
+}
+
+type Semente = { banco?: string; tipo?: string; final?: string | null; titular?: string | null; vistaEm?: Date; ausenteDesde?: Date | null; contaMcpai?: string }
+async function conta(base: Base, o: Semente = {}) {
+  await pagina.db().execute(sql`insert into open_finance_contas (conta_id, grupo_id, conta_mcpai, banco, tipo, final, titular_documento, vista_em, ausente_desde)
+    values (${base.contaId}, ${base.grupoId}, ${o.contaMcpai ?? `conta-${randomUUID()}`}, ${o.banco ?? 'Banco Ficticio'}, ${o.tipo ?? 'corrente'}, ${o.final === undefined ? '2468' : o.final},
+      ${o.titular ?? null}, ${(o.vistaEm ?? new Date('2026-12-16T20:19:00Z')).toISOString()}::timestamptz, ${o.ausenteDesde ? o.ausenteDesde.toISOString() : null}::timestamptz)`)
+}
+const cnpjDe = async (base: Base) =>
+  ((await pagina.db().execute(sql`select cnpj from cnpjs_grupo where grupo_id = ${base.grupoId}`)) as unknown as { rows: { cnpj: string }[] }).rows[0].cnpj
+const nomeDaConta = async (base: Base) =>
+  ((await pagina.db().execute(sql`select nome from contas where id = ${base.contaId}`)) as unknown as { rows: { nome: string }[] }).rows[0].nome
+const nomeDoGrupo = async (base: Base) =>
+  ((await pagina.db().execute(sql`select nome from grupos where id = ${base.grupoId}`)) as unknown as { rows: { nome: string }[] }).rows[0].nome
+
+// Cenário 17: a recusa é uma só, e nada diz se o grupo existe.
+test('chave desligada, ligada só para outro grupo, id inexistente e id que nem é id: "não encontrada" nos quatro', async () => {
+  const a = await grupo('a')
+  const b = await grupo('b')
+  entrarComo(a, 'admin_geral')
+
+  await comChave([], async () => { await assert.rejects(abrir(a.grupoId), NaoEncontrada, 'chave desligada') })
+  await comChave([b.grupoId], async () => { await assert.rejects(abrir(a.grupoId), NaoEncontrada, 'ligada só para o grupo b') })
+  await comChave([a.grupoId], async () => {
+    await assert.rejects(abrir(randomUUID()), NaoEncontrada, 'id inexistente')
+    await assert.rejects(abrir('nao-e-um-uuid'), NaoEncontrada, 'id que nem é id')
+    await assert.doesNotReject(abrir(a.grupoId), 'ligada para este grupo, abre')
+  })
+})
+
+// Cenário 18: sem erro de carga e sem ler nada do grupo: o redirecionamento vem antes de qualquer consulta.
+test('cada papel que não é admin_geral, das Contas A e B, volta ao painel, com grupo real ou inexistente', async () => {
+  const a = await grupo('a')
+  const b = await grupo('b')
+  await conta(a, { banco: 'Banco Da Conta A' })
+  await comChave([a.grupoId, b.grupoId], async () => {
+    for (const base of [a, b]) {
+      for (const papel of ['admin_socio', 'admin_rede', 'aux_adm', 'vendedor', 'mecanico']) {
+        entrarComo(base, papel)
+        for (const id of [a.grupoId, b.grupoId, randomUUID(), 'nao-e-um-uuid']) {
+          await assert.rejects(abrir(id), /redirect \/dashboard/, `${papel} ${id}`)
+        }
+      }
+    }
+  })
+})
+
+// Cenário 1.
+test('admin_geral vê o grupo com as 3 contas: banco, tipo, final e titular de cada uma, sem as colunas de resposta', async () => {
+  const a = await grupo('a')
+  await pagina.db().execute(sql`update cnpjs_grupo set razao_social = 'Exemplo Motos Ltda' where grupo_id = ${a.grupoId}`)
+  const titular = await cnpjDe(a)
+  await conta(a, { banco: 'Banco Alfa', final: '1234', titular })
+  await conta(a, { banco: 'Banco Beta', tipo: 'poupanca', final: '7744', titular })
+  await conta(a, { banco: 'Banco Gama', tipo: 'cartao', final: '9911', titular })
+  entrarComo(a, 'admin_geral')
+
+  await comChave([a.grupoId], async () => {
+    const html = await abrir(a.grupoId)
+    const texto = tirarTags(html)
+    assert.match(texto, new RegExp(`Open Finance: ${await nomeDoGrupo(a)}`))
+    assert.match(texto, /Contas do grupo \(3\)/)
+    for (const linha of ['Banco Alfa · Corrente · final 1234', 'Banco Beta · Poupança · final 7744', 'Banco Gama · Cartão de crédito · final 9911']) {
+      assert.ok(texto.includes(linha), linha)
+    }
+    assert.equal(texto.split('Exemplo Motos Ltda').length - 1, 6, 'a razão social aparece na tabela e no cartão de cada conta')
+    assert.ok(texto.includes(formatarCpfCnpj(titular)))
+    assert.match(texto, /Última leitura: 16\/12\/2026 às 17h19/)
+    assert.doesNotMatch(texto, /Vira despesa|Entra no PIX/)
+  })
+})
+
+// Cenário 20: a regra do texto é da casca pura; aqui o banco decide de quem é o CNPJ.
+test('titular: da Rede, de outra Rede (grupo inativo também), fora do MOVA e não informado', async () => {
+  const a = await grupo('a')
+  const outra = await grupo('outra')
+  // O grupo e a Rede nascem com o mesmo nome; o grupo ganha outro para o teste provar que só o nome da Rede sai.
+  await pagina.db().execute(sql`update grupos set ativo = false, nome = 'Grupo Interno Da Outra' where id = ${outra.grupoId}`)
+  await pagina.db().execute(sql`update cnpjs_grupo set razao_social = 'Razao Da Outra Rede' where grupo_id = ${outra.grupoId}`)
+  const daRede = await cnpjDe(a)
+  await pagina.db().execute(sql`update cnpjs_grupo set razao_social = 'Razao Da Rede' where grupo_id = ${a.grupoId}`)
+  const deOutraRede = await cnpjDe(outra)
+  const foraDoMova = cnpjDeTeste()
+  await conta(a, { banco: 'Banco Da Rede', titular: daRede })
+  await conta(a, { banco: 'Banco De Outra Rede', titular: deOutraRede })
+  await conta(a, { banco: 'Banco Fora Do Mova', titular: foraDoMova })
+  await conta(a, { banco: 'Banco Sem Titular', titular: null })
+  entrarComo(a, 'admin_geral')
+
+  await comChave([a.grupoId], async () => {
+    const html = await abrir(a.grupoId)
+    const celulas = [...html.matchAll(/<tr[^>]*>(.*?)<\/tr>/g)].map(m => [...m[1].matchAll(/<td[^>]*>(.*?)<\/td>/g)].map(c => tirarTags(c[1])))
+    const titularDe = (banco: string) => celulas.find(cs => cs[0]?.startsWith(banco))?.[1]
+    assert.equal(titularDe('Banco Da Rede'), `Razao Da Rede ${formatarCpfCnpj(daRede)}`)
+    assert.equal(titularDe('Banco De Outra Rede'), `${await nomeDaConta(outra)} titular de outra Rede`)
+    assert.equal(titularDe('Banco Fora Do Mova'), formatarCpfCnpj(foraDoMova))
+    assert.equal(titularDe('Banco Sem Titular'), 'Não informado')
+    // De outra Rede sai só o nome da Rede: nem o grupo, nem a razão social, nem o CNPJ dela.
+    for (const proibido of ['Grupo Interno Da Outra', 'Razao Da Outra Rede', formatarCpfCnpj(deOutraRede), deOutraRede]) assert.equal(html.includes(proibido), false, proibido)
+  })
+})
+
+// Cenário 22: às 23h30 de Brasília o UTC já virou o dia.
+test('conta que sumiu às 23h30 de Brasília aparece riscada com o dia de Brasília e não entra na contagem', async () => {
+  const a = await grupo('a')
+  await conta(a, { banco: 'Banco Presente' })
+  await conta(a, { banco: 'Banco Sumido', final: '5678', ausenteDesde: new Date('2026-12-17T02:30:00Z') })
+  entrarComo(a, 'admin_geral')
+
+  await comChave([a.grupoId], async () => {
+    const html = await abrir(a.grupoId)
+    assert.match(tirarTags(html), /Contas do grupo \(1\)/)
+    assert.match(html, /<s[^>]*>Banco Sumido · Corrente · final 5678<\/s>/)
+    assert.match(tirarTags(html), /não veio na URL desde 16\/12\/2026/)
+    assert.doesNotMatch(html, /<s[^>]*>Banco Presente/)
+  })
+})
+
+// Cenário 23: o que vai ao navegador é o HTML e os dados do componente de cliente.
+test('nem o HTML nem os dados da página levam a URL, o final dela, o id da conta no mcp.ai ou o id da conexão', async () => {
+  const a = await grupo('a')
+  await conta(a, { contaMcpai: ID_NO_MCPAI })
+  entrarComo(a, 'admin_geral')
+
+  await comChave([a.grupoId], async () => {
+    const saidas = [await abrir(a.grupoId), await arvore(a.grupoId)]
+    for (const saida of saidas) {
+      assert.match(saida, /Banco Ficticio/, 'a página tem a lista')
+      for (const proibido of [URL_DO_GRUPO, 'segredo-ficticio-zq9w4k', 'zq9w4k', 'mcp.invalido.test', ID_NO_MCPAI, 'mcpai_endpoint_url']) {
+        assert.equal(saida.includes(proibido), false, proibido)
+      }
+    }
+  })
+})
+
+test('a lista de um grupo não mostra as contas de outro, mesmo de outra Conta', async () => {
+  const a = await grupo('a')
+  const b = await grupo('b')
+  await conta(a, { banco: 'Banco Exclusivo Do A' })
+  await conta(b, { banco: 'Banco Exclusivo Do B' })
+  entrarComo(a, 'admin_geral')
+
+  await comChave([a.grupoId, b.grupoId], async () => {
+    const doA = await abrir(a.grupoId)
+    const doB = await abrir(b.grupoId)
+    assert.ok(doA.includes('Banco Exclusivo Do A') && !doA.includes('Banco Exclusivo Do B'))
+    assert.ok(doB.includes('Banco Exclusivo Do B') && !doB.includes('Banco Exclusivo Do A'))
+  })
+})
+
+test('grupo sem URL: a frase que manda para o Editar grupo, sem "Ler de novo", e a lista guardada fica escondida', async () => {
+  const a = await grupo('a', { comUrl: false })
+  await conta(a, { banco: 'Banco Guardado' })
+  entrarComo(a, 'admin_geral')
+
+  await comChave([a.grupoId], async () => {
+    const texto = tirarTags(await abrir(a.grupoId))
+    assert.match(texto, /Este grupo ainda não tem URL\. Cadastre a URL em Editar grupo\./)
+    assert.doesNotMatch(texto, /Ler de novo|Banco Guardado/)
+  })
+})

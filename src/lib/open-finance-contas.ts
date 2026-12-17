@@ -3,13 +3,13 @@
 // Só a lista é gravada. Nunca se toca em pix, despesa, despesa_desde, custo, legado_* e respondido_*: são as respostas.
 import { and, eq, inArray, sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
-import { grupos, openFinanceContas } from '@/lib/db/schema'
+import { cnpjsGrupo, contas, grupos, openFinanceContas } from '@/lib/db/schema'
 import { decifrar } from '@/lib/cripto'
 import { travarGrupo } from '@/lib/cnpj-da-loja-cadastro'
 import { credencialMcpDoGrupoPorId } from '@/lib/mcpai-credencial'
 import { listarContasDaUrl } from '@/lib/mcpai'
 import { ehUuid } from '@/lib/uuid'
-import { contasSumidas, linhasDaLeitura, type LeituraDasContas, type LinhaLida } from './open-finance-leitura'
+import { contasSumidas, linhasDaLeitura, type LeituraDasContas, type LinhaLida, type TipoDaConta } from './open-finance-leitura'
 
 export const FRASE_SEM_CONTAS = 'A URL respondeu, mas não trouxe nenhuma conta. Confira a conexão no mcp.ai.'
 export const FRASE_FALHOU = 'Não deu para ler agora. A lista de antes continua.'
@@ -129,4 +129,38 @@ async function guardarLeitura({ grupoId, url, linhas, leituraEm }: {
     }
     return true
   })
+}
+
+/** A conta guardada como a página a lê: sem as respostas (pix, despesa, custo) e sem o id dela no mcp.ai. */
+export type ContaGuardada = Pick<typeof openFinanceContas.$inferSelect, 'id' | 'banco' | 'final' | 'titularDocumento' | 'vistaEm' | 'ausenteDesde'> & { tipo: TipoDaConta }
+
+/** O que o MOVA sabe de um CNPJ titular. CNPJ que nenhum grupo cadastrou (ou CPF) fica fora do mapa: é "fora do MOVA". */
+export type TitularConhecido = { tipo: 'rede'; razaoSocial: string | null } | { tipo: 'outra_rede'; rede: string }
+
+/** A lista guardada do grupo. Grupo e Conta no where: o grupo vem de um registro lido no servidor, e a linha só serve se for dessa Conta. */
+export async function listarContasDoGrupo(contaId: string, grupoId: string): Promise<ContaGuardada[]> {
+  const linhas = await db.select({
+    id: openFinanceContas.id, banco: openFinanceContas.banco, tipo: openFinanceContas.tipo, final: openFinanceContas.final,
+    titularDocumento: openFinanceContas.titularDocumento, vistaEm: openFinanceContas.vistaEm, ausenteDesde: openFinanceContas.ausenteDesde,
+  }).from(openFinanceContas)
+    .where(and(eq(openFinanceContas.contaId, contaId), eq(openFinanceContas.grupoId, grupoId)))
+    .orderBy(openFinanceContas.banco, openFinanceContas.final, openFinanceContas.contaMcpai)
+  // A 0249 só aceita os três tipos de TipoDaConta.
+  return linhas.map(l => ({ ...l, tipo: l.tipo as TipoDaConta }))
+}
+
+/**
+ * De quem são os CNPJs titulares da lista. O CNPJ existe em um grupo só, de qualquer Rede, ativo ou não (0232): uma consulta
+ * basta. De outra Rede sai só o nome da Rede, nunca o grupo, a loja nem a razão social. Só a página do Admin Geral a chama.
+ */
+export async function titularesDaLista(contaId: string, documentos: readonly (string | null)[]): Promise<Map<string, TitularConhecido>> {
+  const cnpjs = [...new Set(documentos.filter((d): d is string => d?.length === 14))]
+  if (cnpjs.length === 0) return new Map()
+  const linhas = await db.select({ cnpj: cnpjsGrupo.cnpj, razaoSocial: cnpjsGrupo.razaoSocial, contaId: grupos.contaId, rede: contas.nome })
+    .from(cnpjsGrupo)
+    .innerJoin(grupos, eq(grupos.id, cnpjsGrupo.grupoId))
+    .innerJoin(contas, eq(contas.id, grupos.contaId))
+    .where(inArray(cnpjsGrupo.cnpj, cnpjs))
+  return new Map(linhas.map((l): [string, TitularConhecido] =>
+    [l.cnpj, l.contaId === contaId ? { tipo: 'rede', razaoSocial: l.razaoSocial } : { tipo: 'outra_rede', rede: l.rede }]))
 }
