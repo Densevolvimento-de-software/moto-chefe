@@ -1,4 +1,4 @@
-import { notFound } from 'next/navigation'
+import { notFound, redirect } from 'next/navigation'
 import { eq, sql } from 'drizzle-orm'
 import { exigirAcessoPagina } from '../../../components/admin-guard'
 import { db } from '@/lib/db'
@@ -21,8 +21,10 @@ async function lerGrupo(id: string) {
 }
 
 export default async function OpenFinanceDoGrupoPage({ params }: { params: Promise<{ id: string }> }) {
-  // Rota do PAI: o menu não tem item por id, e o Grupos é só do admin_geral. Antes de qualquer consulta (review.md, #579).
-  await exigirAcessoPagina('/admin/grupos')
+  // Rota do PAI: o menu não tem item por id. Antes de qualquer consulta (review.md, #579). O papel é conferido de novo aqui porque a busca do
+  // titular cruza Redes: o dado de outra Conta não pode depender só de o item Grupos continuar `soAdminGeral` na tabela do menu.
+  const usuario = await exigirAcessoPagina('/admin/grupos')
+  if (usuario.papel !== 'admin_geral') redirect('/dashboard')
   const { id } = await params
   const grupo = await lerGrupo(id)
   // Id que não é id, id inexistente e chave desligada respondem igual. A chave é a do grupo da página, não a do grupo ativo do menu (ADR-0022).

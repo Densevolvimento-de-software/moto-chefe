@@ -2,7 +2,7 @@
 // aparece em cada linha e o que nunca vai ao navegador. Só a fronteira de fora é simulada (sessão, cookies, redirect e notFound do Next,
 // em `paginaPorConta`); a lista, o titular, a chave por grupo e os papéis rodam de verdade. A leitura no mcp.ai não é chamada aqui:
 // ela é da rota (PR A) e dispara no navegador.
-import { before, test } from 'node:test'
+import { after, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { createElement } from 'react'
@@ -20,12 +20,21 @@ const PREFIXO = 'OFPAG'
 const CHAVE = 'open_finance_por_conta'
 const pagina = paginaPorConta(PREFIXO)
 
+// A tabela do menu já barra quem não é admin_geral (item `soAdminGeral`). Esta chave deixa o guard dela passar para todos, só dentro do teste
+// que prova que a página confere o papel por conta própria; fora dele o guard é o de verdade.
+let guardDoMenuAberto = false
 let Pagina: typeof import('./page')['default']
 let cifrar: typeof import('@/lib/cripto')['cifrar']
+let navegacaoDoTeste: ReturnType<typeof mock.module>
 before(async () => {
+  const navegacao = await import('@/lib/navegacao-servidor')
+  navegacaoDoTeste = mock.module('@/lib/navegacao-servidor', {
+    namedExports: { ...navegacao, usuarioPodeAcessar: (...args: Parameters<typeof navegacao.usuarioPodeAcessar>) => guardDoMenuAberto || navegacao.usuarioPodeAcessar(...args) },
+  })
   ;({ default: Pagina } = await import('./page'))
   ;({ cifrar } = await import('@/lib/cripto'))
 })
+after(() => navegacaoDoTeste.restore())
 
 const URL_DO_GRUPO = 'https://mcp.invalido.test/mcp/segredo-ficticio-zq9w4k'
 const ID_NO_MCPAI = 'conta-mcpai-ficticia-7h3v1p'
@@ -94,6 +103,28 @@ test('cada papel que não é admin_geral, das Contas A e B, volta ao painel, com
           await assert.rejects(abrir(id), /redirect \/dashboard/, `${papel} ${id}`)
         }
       }
+    }
+  })
+})
+
+// A busca do titular cruza Redes (nome de outra Conta): o papel não pode depender só do guard da tabela do menu.
+test('com o guard do menu aberto para todos, cada papel que não é admin_geral volta ao painel e só o admin_geral abre', async () => {
+  const a = await grupo('a')
+  const b = await grupo('b')
+  await conta(a, { banco: 'Banco Da Conta A' })
+  await comChave([a.grupoId], async () => {
+    guardDoMenuAberto = true
+    try {
+      for (const base of [a, b]) {
+        for (const papel of ['admin_socio', 'admin_rede', 'aux_adm', 'vendedor', 'mecanico']) {
+          entrarComo(base, papel)
+          await assert.rejects(abrir(a.grupoId), /redirect \/dashboard/, `${papel} da Conta ${base === a ? 'A' : 'B'}`)
+        }
+      }
+      entrarComo(a, 'admin_geral')
+      assert.match(tirarTags(await abrir(a.grupoId)), /Banco Da Conta A/)
+    } finally {
+      guardDoMenuAberto = false
     }
   })
 })
