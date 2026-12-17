@@ -67,6 +67,8 @@ function camada(tag: 'table' | 'ul') {
   return { raiz, linha, erro, radios, marcado, campo, botaoSalvar, escolher, tag }
 }
 type Camada = ReturnType<typeof camada>
+// ok() e não equal(): o diff de um elemento do JSDOM numa asserção que falha leva minutos para ser impresso.
+const ausente = (el: Element | null | undefined, msg?: string) => assert.ok(el === null || el === undefined, msg ?? 'o elemento não devia existir')
 const DESPESAS = 'Entra em Despesas?'
 const PIX = 'Entra no PIX?'
 
@@ -75,8 +77,8 @@ test('conta nova: Despesas e PIX sem nada marcado, sem "Desde quando" nem "Custo
   await emCadaLayout([conta()], async c => {
     assert.equal(c.marcado('Banco Ficticio', DESPESAS), null)
     assert.equal(c.marcado('Banco Ficticio', PIX), null)
-    assert.equal(c.campo('Banco Ficticio', 'Desde quando'), null)
-    assert.equal(c.campo('Banco Ficticio', 'Custo do PIX'), null)
+    ausente(c.campo('Banco Ficticio', 'Desde quando'))
+    ausente(c.campo('Banco Ficticio', 'Custo do PIX'))
     assert.equal(c.botaoSalvar('Banco Ficticio')?.disabled, true, c.tag)
     await c.escolher('Banco Ficticio', DESPESAS, false)
     assert.equal(c.botaoSalvar('Banco Ficticio')?.disabled, true, 'falta o PIX')
@@ -91,8 +93,8 @@ test('conta respondida: a tela começa com o que está gravado (Sim com a data e
     assert.equal(c.campo('Banco Sim', 'Desde quando')?.value, '2026-01-01')
     assert.equal(c.campo('Banco Sim', 'Custo do PIX')?.value, '0,80')
     assert.deepEqual([c.marcado('Banco Nao', DESPESAS), c.marcado('Banco Nao', PIX)], ['Não', 'Não'])
-    assert.equal(c.campo('Banco Nao', 'Desde quando'), null)
-    assert.equal(c.campo('Banco Nao', 'Custo do PIX'), null)
+    ausente(c.campo('Banco Nao', 'Desde quando'))
+    ausente(c.campo('Banco Nao', 'Custo do PIX'))
   })
 })
 
@@ -104,7 +106,7 @@ test('"Desde quando" só aparece com Despesas "Sim"; ao responder "Não" a data 
     await digitar(desde, '2026-03-05')
     assert.equal(c.campo('Banco Ficticio', 'Desde quando')?.value, '2026-03-05')
     await c.escolher('Banco Ficticio', DESPESAS, false)
-    assert.equal(c.campo('Banco Ficticio', 'Desde quando'), null)
+    ausente(c.campo('Banco Ficticio', 'Desde quando'))
     await c.escolher('Banco Ficticio', DESPESAS, true)
     assert.equal(c.campo('Banco Ficticio', 'Desde quando')?.value, '')
   })
@@ -114,7 +116,7 @@ test('"Custo do PIX" só aparece com PIX "Sim"; ao responder "Não" o custo digi
   await emCadaLayout([respondida({ pix: true, pixCustoTaxa: '0.008000' })], async c => {
     await digitar(c.campo('Banco Ficticio', 'Custo do PIX')!, '0,50')
     await c.escolher('Banco Ficticio', PIX, false)
-    assert.equal(c.campo('Banco Ficticio', 'Custo do PIX'), null)
+    ausente(c.campo('Banco Ficticio', 'Custo do PIX'))
     await c.escolher('Banco Ficticio', PIX, true)
     assert.equal(c.campo('Banco Ficticio', 'Custo do PIX')?.value, '0,50')
   })
@@ -192,7 +194,7 @@ test('clique duplo no Salvar: o botão e as perguntas ficam travados enquanto en
 
 test('grupo não convertido: mostra as perguntas travadas, sem Salvar, e a frase que manda converter antes', async () => {
   await emCadaLayout([respondida()], async c => {
-    assert.equal(c.botaoSalvar('Banco Ficticio'), undefined)
+    ausente(c.botaoSalvar('Banco Ficticio'))
     assert.ok(c.radios('Banco Ficticio', DESPESAS).every(r => r.disabled))
     assert.ok(document.body.textContent?.includes('Converta este grupo antes de responder.'))
   }, { convertido: false })
@@ -225,7 +227,7 @@ test('poupança, cartão, conta que sumiu e titular de outra Rede: texto no luga
     assert.ok(textoDe('Banco Sumido').includes('Sim, desde 01/01/2026 (guardado)') && textoDe('Banco Sumido').includes('Sim, custo 0,80% (guardado)'))
     assert.equal(textoDe('Banco Alheio').split('Não entra').length - 1, 2)
     for (const banco of ['Banco Poup', 'Banco Cart', 'Banco Sumido', 'Banco Alheio']) {
-      assert.equal(c.linha(banco).querySelector('[role="radiogroup"], button, input'), null, `${banco}: sem controles (${tag})`)
+      ausente(c.linha(banco).querySelector('[role="radiogroup"], button, input'), `${banco}: sem controles (${tag})`)
     }
   }
 })
