@@ -16,7 +16,7 @@ const AGORA = new Date('2026-09-10T15:00:00.000Z')
 const conta = (id: string, o: Partial<ContaDaUrl> = {}): ContaDaUrl =>
   ({ id, tipo: 'BANK', item_id: `cred-${id}`, subtype: 'CHECKING_ACCOUNT', bank: 'Banco A', name: id, number: '12345-6', taxNumber: CNPJ, ...o })
 
-// As mesmas contas do teste de característica do sync (mcpai-filtro-de-hoje.test.ts): o que o sync lê, a conversão responde "Sim".
+// As mesmas contas do teste de característica do sync (mcpai-filtro-de-hoje.db.test.ts): o que o sync lê, a conversão responde "Sim".
 const CONTAS: ContaDaUrl[] = [
   conta('c-cnpj'),
   conta('c-cnpj-poupanca', { subtype: 'SAVINGS_ACCOUNT' }),
