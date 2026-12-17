@@ -566,3 +566,85 @@ test('credencial com a NG sem status nem dadosObrigatoriosPreenchidos na respost
     throw new Desfazer()
   }), Desfazer)
 })
+
+// Id da empresa sem diferenciar caixa (#940): o banco guarda minúsculas, e a trava de vínculo acha a linha em maiúsculas que já existe.
+const GUID_EMPRESA_MAIUSCULAS = '6F1E2A3B-4C5D-4E6F-8A9B-0C1D2E3F4A5B'
+const GUID_EMPRESA_MINUSCULAS = '6f1e2a3b-4c5d-4e6f-8a9b-0c1d2e3f4a5b'
+
+test('#940: id colado em maiúsculas e com espaços: grava em minúsculas e consulta a NG em minúsculas', async () => {
+  await assert.rejects(db.transaction(async tx => {
+    const c = await cenario(tx)
+    const ng = ngFalsa({ [GUID_EMPRESA_MINUSCULAS]: '49366097000140' })
+    const r = await salvarCredencial(c.geral, { ...payload(c.grupo), empresaId: `  ${GUID_EMPRESA_MAIUSCULAS} ` }, ng.deps, tx)
+    assert.deepEqual(r, { ok: true })
+    assert.deepEqual(ng.chamadas, [GUID_EMPRESA_MINUSCULAS])
+    assert.equal(await empresaDoGrupo(tx, c.grupo), GUID_EMPRESA_MINUSCULAS)
+    throw new Desfazer()
+  }), Desfazer)
+})
+
+test('#940: id em minúsculas já vinculado a outro CNPJ do grupo numa linha antiga em maiúsculas é recusado sem consultar a NG', async () => {
+  await assert.rejects(db.transaction(async tx => {
+    const c = await cenario(tx)
+    const cnpjA = await cnpjIdDoGrupo(tx, c.grupo)
+    const cnpjB = await semearSegundoCnpj(tx, c.grupo)
+    await tx.execute(sql`insert into notagateway_config (grupo_id, cnpj_grupo_id, empresa_id, ambiente)
+      values (${c.grupo}, ${cnpjA}, ${GUID_EMPRESA_MAIUSCULAS}, 'Homologacao')`)
+    const ng = ngFalsa({ [GUID_EMPRESA_MINUSCULAS]: await cnpjDoId(tx, cnpjB) })
+    const r = await salvarCredencial(c.geral, { ...payload(c.grupo), empresaId: GUID_EMPRESA_MINUSCULAS, cnpjGrupoId: cnpjB }, ng.deps, tx)
+    assert.deepEqual(r, { ok: false, erro: 'Essa empresa da Nota Gateway já está vinculada a outro CNPJ.' })
+    assert.deepEqual(ng.chamadas, [])
+    assert.equal(await empresaDoGrupo(tx, c.grupo), GUID_EMPRESA_MAIUSCULAS)
+    throw new Desfazer()
+  }), Desfazer)
+})
+
+test('#940: o mesmo CNPJ regrava o id com outra caixa e não se acha vinculado a si mesmo', async () => {
+  await assert.rejects(db.transaction(async tx => {
+    const c = await cenario(tx)
+    const cnpjA = await cnpjIdDoGrupo(tx, c.grupo)
+    await tx.execute(sql`insert into notagateway_config (grupo_id, cnpj_grupo_id, empresa_id, ambiente)
+      values (${c.grupo}, ${cnpjA}, ${GUID_EMPRESA_MAIUSCULAS}, 'Homologacao')`)
+    const ng = ngFalsa({ [GUID_EMPRESA_MINUSCULAS]: await cnpjDoId(tx, cnpjA) })
+    const r = await salvarCredencial(c.geral, { ...payload(c.grupo), empresaId: GUID_EMPRESA_MINUSCULAS, cnpjGrupoId: cnpjA }, ng.deps, tx)
+    assert.deepEqual(r, { ok: true })
+    assert.equal(await empresaDoGrupo(tx, c.grupo), GUID_EMPRESA_MINUSCULAS)
+    throw new Desfazer()
+  }), Desfazer)
+})
+
+// Id fora do formato GUID é comparado como digitado: só a caixa diferente não conta como vínculo.
+const ID_NAO_GUID_MAIUSCULAS = 'ABC-EMPRESA-940'
+const ID_NAO_GUID_MISTO = 'Abc-Empresa-940'
+
+test('#940: id fora de GUID vinculado em outra caixa a outro CNPJ não barra o id em maiúsculas', async () => {
+  await assert.rejects(db.transaction(async tx => {
+    const c = await cenario(tx)
+    const cnpjA = await cnpjIdDoGrupo(tx, c.grupo)
+    const cnpjB = await semearSegundoCnpj(tx, c.grupo)
+    await tx.execute(sql`insert into notagateway_config (grupo_id, cnpj_grupo_id, empresa_id, ambiente)
+      values (${c.grupo}, ${cnpjA}, ${ID_NAO_GUID_MISTO}, 'Homologacao')`)
+    const ng = ngFalsa({ [ID_NAO_GUID_MAIUSCULAS]: await cnpjDoId(tx, cnpjB) })
+    const r = await salvarCredencial(c.geral, { ...payload(c.grupo), empresaId: ID_NAO_GUID_MAIUSCULAS, cnpjGrupoId: cnpjB }, ng.deps, tx)
+    assert.deepEqual(r, { ok: true })
+    assert.deepEqual(ng.chamadas, [ID_NAO_GUID_MAIUSCULAS])
+    throw new Desfazer()
+  }), Desfazer)
+})
+
+test('#940: id fora de GUID igual a um já vinculado é recusado mesmo com outra linha de caixa diferente antes na tabela', async () => {
+  await assert.rejects(db.transaction(async tx => {
+    const c = await cenario(tx)
+    const cnpjA = await cnpjIdDoGrupo(tx, c.grupo)
+    const cnpjB = await semearSegundoCnpj(tx, c.grupo)
+    const cnpjC = await semearSegundoCnpj(tx, c.grupo)
+    await tx.execute(sql`insert into notagateway_config (grupo_id, cnpj_grupo_id, empresa_id, ambiente)
+      values (${c.grupo}, ${cnpjA}, ${ID_NAO_GUID_MAIUSCULAS}, 'Homologacao'),
+             (${c.grupo}, ${cnpjB}, ${ID_NAO_GUID_MISTO}, 'Homologacao')`)
+    const ng = ngFalsa({ [ID_NAO_GUID_MISTO]: await cnpjDoId(tx, cnpjC) })
+    const r = await salvarCredencial(c.geral, { ...payload(c.grupo), empresaId: ID_NAO_GUID_MISTO, cnpjGrupoId: cnpjC }, ng.deps, tx)
+    assert.deepEqual(r, { ok: false, erro: 'Essa empresa da Nota Gateway já está vinculada a outro CNPJ.' })
+    assert.deepEqual(ng.chamadas, [])
+    throw new Desfazer()
+  }), Desfazer)
+})
