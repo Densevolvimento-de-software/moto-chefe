@@ -10,6 +10,7 @@ import { desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
 import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
 import { erroDe, network } from '@/test/nota-gateway-rede'
 import { MENSAGEM_LIBERACAO_DESLIGADA } from '@/lib/liberacao-gradual-regra'
+import { CHAVE_NF_SAIDA_VENDEDOR, CHAVE_NF_TRIBUTACAO_EDITAVEL } from '@/lib/liberacao-gradual-lista'
 import { SEM_VENDA } from '@/lib/renave-da-moto'
 import { idExternoNfe } from '@/lib/notagateway/venda'
 import type { DadosTransporte } from './transporte'
@@ -34,14 +35,14 @@ const cacheMock = mock.module('next/cache', { namedExports: { revalidatePath: ()
 // Sem cookie de grupo: o sócio com a Conta lê o grupo ativo do cookie, e o teste roda fora de requisição.
 const cookiesMock = mock.module('next/headers', { namedExports: { cookies: async () => ({ get: () => undefined }) } })
 
-const CHAVE = 'nf_tributacao_editavel'
+const CHAVE = CHAVE_NF_TRIBUTACAO_EDITAVEL
 /** Grupos com a chave ligada: `ligarLiberacao` troca a lista inteira, então ela acumula aqui. Só `escolhidos`, nunca `todos`. */
 const gruposComChave = new Set<string>()
 const ligarChave = async (grupoId: string) => {
   gruposComChave.add(grupoId)
   await ligarLiberacao(db, CHAVE, 'escolhidos', [...gruposComChave])
 }
-const CHAVES_DO_ARQUIVO = [CHAVE, 'nf_ano_revisao', 'nf_saida_vendedor']
+const CHAVES_DO_ARQUIVO = [CHAVE, 'nf_ano_revisao', CHAVE_NF_SAIDA_VENDEDOR]
 
 before(async () => {
   ;({ db, execRows } = await import('@/lib/db'))
@@ -121,7 +122,7 @@ async function entrar(f: Cenario, papel: string) {
   const id = await semearUsuario(db, f, { papel, comConta: true })
   if (papel !== 'vendedor') return { id, papel, lojaId: f.lojaId, contaId: f.contaId, gruposAcesso: [] }
   await db.execute(sql`update usuarios set emite_nf_saida = true where id = ${id}`)
-  await ligarLiberacao(db, 'nf_saida_vendedor', 'escolhidos', [f.grupoId])
+  await ligarLiberacao(db, CHAVE_NF_SAIDA_VENDEDOR, 'escolhidos', [f.grupoId])
   return { ...(await lerLinhaDoUsuario(execRows, id)), gruposLiberados: [] }
 }
 
