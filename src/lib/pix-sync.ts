@@ -2,6 +2,7 @@ import { db } from '@/lib/db'
 import { pixRecebimentosMcp, pixMcpSyncStatus } from '@/lib/db/schema'
 import { eq, sql } from 'drizzle-orm'
 import { buscarPixRecebidos } from '@/lib/mcpai'
+import { cnpjUnicoAtivoDoGrupo } from '@/lib/grupo'
 import { desdeDoSync, HISTORICO_DESDE, MARGEM_SYNC_DIAS } from '@/lib/sync-incremental'
 
 // Enquanto a última sincronização com o mcp.ai for mais recente que isso, não
@@ -17,13 +18,14 @@ const tempo = (etapa: string, desde: number, extra = '') =>
 
 export type ResultadoSyncPix = { ok: true; contasPuladas: string[] } | { ok: false; erro: string }
 
-export async function sincronizarPix(grupo: { id: string; cnpj: string }): Promise<ResultadoSyncPix> {
+export async function sincronizarPix(grupo: { id: string; contaId: string }): Promise<ResultadoSyncPix> {
   // Incremental, como a Despesas: só o que veio depois do último sync completo (a data não avança com
   // conta pulada), com folga para o atraso do banco. Sem sync anterior lê o histórico inteiro: foram
   // 12 páginas e 65 a 75 s só no Sicoob a cada "Atualizar agora".
   const desde = desdeDoSync(await ultimaSincronizacaoPix(grupo.id) ?? null, MARGEM_SYNC_DIAS, HISTORICO_DESDE)
   const tBusca = performance.now()
-  const resultado = await buscarPixRecebidos(desde, new Date(), grupo)
+  const cnpj = await cnpjUnicoAtivoDoGrupo(grupo.contaId, grupo.id)
+  const resultado = await buscarPixRecebidos(desde, new Date(), { id: grupo.id, cnpj: cnpj ?? '' })
   tempo('buscar_pix_mcpai', tBusca, `desde=${desde.toISOString().slice(0, 10)} ok=${resultado.ok}${resultado.ok ? ` transacoes=${resultado.transacoes.length}` : ''}`)
   if (!resultado.ok) return { ok: false, erro: resultado.erro }
 

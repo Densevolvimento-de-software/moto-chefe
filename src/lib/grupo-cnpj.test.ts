@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  acharCnpjNaLista, cnpjTem14Digitos, ehRecusaDoCnpj, escolherCnpjDoGrupo, escolherCnpjPeloTitular, FRASE_CNPJ_EM_OUTRO_GRUPO, FRASE_CNPJ_INVALIDO,
+  acharCnpjNaLista, cnpjTem14Digitos, cnpjUnicoAtivo, ehRecusaDoCnpj, escolherCnpjDoGrupo, escolherCnpjPeloTitular, FRASE_CNPJ_EM_OUTRO_GRUPO, FRASE_CNPJ_INVALIDO,
   FRASE_CNPJ_JA_E_DO_GRUPO, FRASE_CNPJ_JA_NA_LISTA, FRASE_CNPJ_NAO_ENCONTRADO, FRASE_UM_CNPJ_SO, grupoTemVariosCnpjs, regrasDaLojaNova, rotuloDoCnpj, somenteDigitos, unicoOuNada,
 } from './grupo-cnpj'
 
@@ -14,6 +14,17 @@ test('acha a linha do CNPJ na lista, com ou sem máscara; nulo, vazio, 13 dígit
   assert.equal(acharCnpjNaLista(lista, ''), null)
   assert.equal(acharCnpjNaLista(lista, '5711301700017'), null)
   assert.equal(acharCnpjNaLista(lista, '99888777000166'), null)
+})
+
+// PIX e Despesas (#634): o CNPJ do grupo é o único ATIVO da lista; com 0 ou 2 ou mais ativos não há, e nenhuma conta entra sozinha.
+test('CNPJ único ativo: o único ativo vale (mesmo com um desativado ao lado); nenhum ativo ou 2 ou mais não dão nada', () => {
+  const a = { cnpj: '11222333000181', ativo: true }
+  const b = { cnpj: '44555666000122', ativo: true }
+  assert.equal(cnpjUnicoAtivo([]), null)
+  assert.equal(cnpjUnicoAtivo([a]), '11222333000181')
+  assert.equal(cnpjUnicoAtivo([{ ...a, ativo: false }]), null)
+  assert.equal(cnpjUnicoAtivo([a, b]), null)
+  assert.equal(cnpjUnicoAtivo([a, { ...b, ativo: false }]), '11222333000181')
 })
 
 // Grupo com 2 ou mais CNPJs pede o CNPJ comprador na Entrada e na tela; com 0 ou 1 não pede.

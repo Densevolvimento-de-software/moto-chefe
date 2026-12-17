@@ -1,0 +1,132 @@
+// Open Finance por conta (#634, ADR-0028): lê as contas que a URL do mcp.ai do grupo traz e guarda a lista em
+// open_finance_contas. Casca fina: a regra (tipo, final, titular, quem sumiu) está em open-finance-leitura.ts.
+// Só a lista é gravada. Nunca se toca em pix, despesa, despesa_desde, custo, legado_* e respondido_*: são as respostas.
+import { and, eq, inArray, sql } from 'drizzle-orm'
+import { db } from '@/lib/db'
+import { grupos, openFinanceContas } from '@/lib/db/schema'
+import { decifrar } from '@/lib/cripto'
+import { travarGrupo } from '@/lib/cnpj-da-loja-cadastro'
+import { credencialMcpDoGrupoPorId } from '@/lib/mcpai-credencial'
+import { listarContasDaUrl } from '@/lib/mcpai'
+import { ehUuid } from '@/lib/uuid'
+import { contasSumidas, linhasDaLeitura, type LeituraDasContas, type LinhaLida } from './open-finance-leitura'
+
+export const FRASE_SEM_CONTAS = 'A URL respondeu, mas não trouxe nenhuma conta. Confira a conexão no mcp.ai.'
+export const FRASE_FALHOU = 'Não deu para ler agora. A lista de antes continua.'
+
+/** O que a rota devolve. Sem id do mcp.ai, sem id da conexão e sem número inteiro: a resposta nunca os carrega. */
+export type ResultadoLeituraOpenFinance =
+  | { ok: true; situacao: 'lida' | 'sem_url' | 'descartada' }
+  | { ok: true; situacao: 'sem_contas'; aviso: string }
+  | { ok: false; situacao: 'falhou'; erro: string }
+
+// 30 s por chamada (sessão, contas, cartões): pior caso de 90 s, dentro dos 300 s da rota.
+const TEMPO_LEITURA = { initialize: 30_000, lista: 30_000 } as const
+
+export async function grupoExiste(grupoId: string): Promise<boolean> {
+  if (!ehUuid(grupoId)) return false
+  const [grupo] = await db.select({ id: grupos.id }).from(grupos).where(eq(grupos.id, grupoId)).limit(1)
+  return !!grupo
+}
+
+// O motivo é uma palavra fixa ou o nome do tipo do erro. A mensagem e a causa do erro do mcp.ai (e as de rede) podem trazer a
+// URL, que é senha: nunca vão para o log nem para a resposta.
+function falhou(motivo: string): ResultadoLeituraOpenFinance {
+  console.error('[open-finance] leitura falhou', motivo)
+  return { ok: false, situacao: 'falhou', erro: FRASE_FALHOU }
+}
+
+// Rede, tempo limite e resposta fora do formato sobem como exceção de listarContasDaUrl: aqui viram motivo.
+async function lerDaUrl(url: string): Promise<{ leitura: LeituraDasContas; leituraEm: Date } | { motivo: string }> {
+  try {
+    // A hora é a do começo, antes de chamar o mcp.ai. Com a da resposta, a leitura lenta que começou antes terminaria "mais
+    // nova" e riscaria a conta que uma leitura mais nova acabou de trazer. Assim a lista guardada nunca é anterior ao início da
+    // última leitura gravada; o preço é descartar, às vezes, uma leitura igualmente boa.
+    const leituraEm = new Date()
+    const lista = await listarContasDaUrl(url, ['BANK', 'CREDIT'], { tempo: TEMPO_LEITURA })
+    if (!lista.ok) return { motivo: lista.motivo }
+    return { leitura: linhasDaLeitura(lista.contas), leituraEm }
+  } catch (e) {
+    return { motivo: e instanceof Error ? e.name : 'desconhecido' }
+  }
+}
+
+/**
+ * Lê as contas da URL PRÓPRIA do grupo (a global é de outra empresa e nunca vale aqui) e guarda a lista. A leitura chama o mcp.ai
+ * fora da transação, que é demorada; só a gravação tranca o grupo. Quem chama já conferiu o papel e a Liberação.
+ */
+export async function lerContasDoGrupo(grupoId: string): Promise<ResultadoLeituraOpenFinance> {
+  const credencial = await credencialMcpDoGrupoPorId(grupoId)
+  if (!credencial?.url) return { ok: true, situacao: 'sem_url' }
+
+  const lido = await lerDaUrl(credencial.url)
+  if ('motivo' in lido) return falhou(lido.motivo)
+  const { leitura, leituraEm } = lido
+  if (leitura.situacao === 'invalida') return falhou('conta_sem_id_valido')
+  if (leitura.situacao === 'sem_contas') return { ok: true, situacao: 'sem_contas', aviso: FRASE_SEM_CONTAS }
+
+  const guardada = await guardarLeitura({ grupoId, url: credencial.url, linhas: leitura.linhas, leituraEm })
+  return { ok: true, situacao: guardada ? 'lida' : 'descartada' }
+}
+
+/** false = a leitura ficou velha (URL trocada ou outra leitura mais nova já gravou) e foi descartada. */
+async function guardarLeitura({ grupoId, url, linhas, leituraEm }: {
+  grupoId: string; url: string; linhas: LinhaLida[]; leituraEm: Date
+}): Promise<boolean> {
+  return db.transaction(async tx => {
+    // A Conta da linha sai do grupo trancado, nunca do pedido.
+    const grupo = await travarGrupo(tx, grupoId)
+
+    const [atual] = await tx.select({ url: grupos.mcpaiEndpointUrl }).from(grupos).where(eq(grupos.id, grupo.id))
+    if (!atual?.url || decifrar(atual.url).toString('utf8').trim() !== url) return false
+
+    // A data de ausência também conta: uma leitura mais nova pode só ter riscado contas, sem tocar em nenhuma vista_em.
+    const [maisNova] = await tx.select({ id: openFinanceContas.id }).from(openFinanceContas)
+      .where(and(eq(openFinanceContas.grupoId, grupo.id), sql`greatest(${openFinanceContas.vistaEm}, ${openFinanceContas.ausenteDesde}) > ${leituraEm.toISOString()}::timestamptz`))
+      .limit(1)
+    if (maisNova) return false
+
+    const guardadas = await tx.select({ contaMcpai: openFinanceContas.contaMcpai, ausenteDesde: openFinanceContas.ausenteDesde })
+      .from(openFinanceContas).where(eq(openFinanceContas.grupoId, grupo.id))
+    const sumidas = contasSumidas(guardadas, linhas)
+
+    await tx.insert(openFinanceContas)
+      .values(linhas.map(l => ({
+        contaId: grupo.contaId,
+        grupoId: grupo.id,
+        contaMcpai: l.contaMcpai,
+        banco: l.banco,
+        tipo: l.tipo,
+        final: l.final,
+        titularDocumento: l.titularDocumento,
+        vistaEm: leituraEm,
+      })))
+      .onConflictDoUpdate({
+        target: [openFinanceContas.grupoId, openFinanceContas.contaMcpai],
+        set: {
+          banco: sql`excluded.banco`,
+          tipo: sql`excluded.tipo`,
+          final: sql`excluded.final`,
+          // O banco que deixou de informar o titular não apaga o guardado: apagar derrubaria, em silêncio, a trava da outra Rede.
+          titularDocumento: sql`coalesce(excluded.titular_documento, ${openFinanceContas.titularDocumento})`,
+          vistaEm: sql`excluded.vista_em`,
+          // A conta voltou: as respostas dela seguem como estavam.
+          ausenteDesde: null,
+        },
+        setWhere: eq(openFinanceContas.contaId, grupo.contaId),
+      })
+
+    // O cartão cuja conexão passou a ter dois titulares perde o guardado: o coalesce acima só cobre o "não informado".
+    const emConflito = linhas.filter(l => l.titularEmConflito).map(l => l.contaMcpai)
+    if (emConflito.length > 0) {
+      await tx.update(openFinanceContas).set({ titularDocumento: null })
+        .where(and(eq(openFinanceContas.grupoId, grupo.id), inArray(openFinanceContas.contaMcpai, emConflito)))
+    }
+
+    if (sumidas.length > 0) {
+      await tx.update(openFinanceContas).set({ ausenteDesde: leituraEm })
+        .where(and(eq(openFinanceContas.grupoId, grupo.id), inArray(openFinanceContas.contaMcpai, sumidas)))
+    }
+    return true
+  })
+}

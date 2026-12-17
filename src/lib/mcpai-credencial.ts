@@ -14,7 +14,6 @@ import { db } from '@/lib/db'
 import { grupos } from '@/lib/db/schema'
 import { and, eq } from 'drizzle-orm'
 import { decifrar } from '@/lib/cripto'
-import { somenteDigitos } from '@/lib/grupo-cnpj'
 
 /**
  * A regra em si, separada do banco para poder ser testada: a chave do grupo
@@ -99,22 +98,14 @@ function montarCredencial(grupo: { nome: string; url: string | null; contasPixId
  */
 export async function credencialMcpPeloGrupoId(grupoId: string): Promise<CredencialMcp> {
   const [grupo] = await db
-    .select({ nome: grupos.nome, cnpj: grupos.cnpj, url: grupos.mcpaiEndpointUrl, contasPixIds: grupos.mcpaiContasPixIds })
+    .select({ nome: grupos.nome, url: grupos.mcpaiEndpointUrl, contasPixIds: grupos.mcpaiContasPixIds })
     .from(grupos)
     .where(and(eq(grupos.id, grupoId), eq(grupos.ativo, true)))
     .limit(1)
   if (!grupo) throw new Error('Grupo ativo não encontrado: não sei com qual conta do mcp.ai falar.')
-  const credencial = montarCredencial(grupo)
-  if (credencial.chavePropria) return credencial
-  // Sem chave própria vale a conexão global, que é de uma empresa só e separa as contas pelo CNPJ. Se outro grupo,
-  // ativo ou não (a conexão não sabe de ativo), tem o mesmo CNPJ, o CNPJ não separa mais nada: recusa. Grupo sem CNPJ
-  // (0253) não repete o de ninguém.
-  const digitos = somenteDigitos(grupo.cnpj ?? '')
-  const todos = await db.select({ id: grupos.id, cnpj: grupos.cnpj }).from(grupos)
-  if (digitos && todos.some(g => g.id !== grupoId && somenteDigitos(g.cnpj ?? '') === digitos)) {
-    throw new Error(`O grupo ${grupo.nome} não tem chave própria do mcp.ai. Cadastre a chave em /admin/grupos.`)
-  }
-  return credencial
+  // Sem chave própria vale a conexão global, que é de uma empresa só e separa as contas pelo CNPJ de `cnpjs_grupo`, único no banco
+  // inteiro (0232): nenhum outro grupo casa com a mesma conta, então não há o que recusar aqui.
+  return montarCredencial(grupo)
 }
 
 /**

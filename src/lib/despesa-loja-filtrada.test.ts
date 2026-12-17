@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { calcularResultadoPorLoja } from './resultado-por-loja'
-import { despesaDaLojaFiltrada, CATEGORIA_RATEIO } from './despesa-loja-filtrada'
+import { despesaDaLojaFiltrada, linhasDaLojaFiltrada, CATEGORIA_RATEIO } from './despesa-loja-filtrada'
 import type { TotalDespesas } from './despesas-operacionais'
 
 // Números reais do Sul de Minas em agosto/2026, que foi como o problema apareceu:
@@ -74,4 +74,17 @@ test('loja que não está no resultado fica com a despesa própria e rateio zero
   assert.equal(visao.propria, 6_181.27)
   assert.equal(visao.rateada, 0)
   assert.equal(visao.total, 6_181.27)
+})
+
+test('o recorte da loja filtrada fica com as linhas dela e as sem loja; sai a de outra loja e a do CD', () => {
+  const linhas = [
+    { id: 1, lojaId: ITAJUBA }, { id: 2, lojaId: POUSO }, { id: 3, lojaId: 'cd' }, { id: 4, lojaId: null },
+  ]
+  assert.deepEqual(linhasDaLojaFiltrada(linhas, ITAJUBA).map(l => l.id), [1, 4])
+  assert.deepEqual(linhasDaLojaFiltrada(linhas, 'cd').map(l => l.id), [3, 4])
+})
+
+test('sem loja filtrada o recorte devolve todas as linhas', () => {
+  const linhas = [{ lojaId: ITAJUBA }, { lojaId: null }]
+  assert.deepEqual(linhasDaLojaFiltrada(linhas, null), linhas)
 })

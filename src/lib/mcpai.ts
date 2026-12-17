@@ -24,8 +24,9 @@ export type ContaBancaria = {
   saldo: SaldoConta | null
 }
 
-// Conta de outro CNPJ cadastrada no grupo (#577): fora do total. O list_accounts não traz o nome do titular, só o CNPJ.
-export type ContaDeOutroCnpj = ContaBancaria & { cnpj: string }
+// Conta de outro CNPJ cadastrada no grupo (#577): fora do total. O list_accounts não traz o nome do titular, só o CNPJ,
+// e nem sempre: null = o banco não informou o titular (#918).
+export type ContaDeOutroCnpj = ContaBancaria & { cnpj: string | null }
 
 type ResultadoSaldos =
   | { ok: true; contas: ContaBancaria[]; contasDeOutroCnpj: ContaDeOutroCnpj[] }
@@ -44,8 +45,9 @@ function mesmoCnpj(a: string | null | undefined, b: string | null | undefined): 
 }
 
 // Bancos e Cartões (#634): a conta é do grupo se o titular é qualquer CNPJ ATIVO dele em `cnpjs_grupo` (ADR-0026). PIX e
-// Despesas seguem com `mesmoCnpj(..., grupo.cnpj)` de propósito: no grupo junto `grupos.cnpj` é nulo e lá só entra a conta
-// escolhida por id; trocar por esta lista faria toda conta de CNPJ do grupo entrar sozinha neles.
+// Despesas comparam com `mesmoCnpj(..., grupo.cnpj)` de propósito, e o `cnpj` que chega é o ÚNICO CNPJ ativo do grupo (vazio com
+// 0 ou 2 ou mais): com vários CNPJs só entra a conta escolhida por id; trocar por esta lista faria toda conta de CNPJ do grupo
+// entrar sozinha neles.
 type CnpjDoGrupo = { cnpj: string; ativo: boolean }
 type GrupoDaTela = { id: string; cnpjs: readonly CnpjDoGrupo[] }
 function titularDoGrupo(taxNumber: string | null | undefined, cnpjs: readonly CnpjDoGrupo[]): boolean {
@@ -388,7 +390,7 @@ async function listarTransacoesBrutas(dataInicio: Date, dataFim: Date, grupo: { 
     // daqui: ver bancoEntraNoPix() e saidaEntraNaDespesa(). Filtrar banco neste
     // ponto foi o que sumiu com a Sicredi do Sul de Minas das despesas.
     // Em Despesas o id liberado vale só como id da CONTA: sem `itemId`, a via da credencial do PIX (todas as
-    // correntes da conexão) não se aplica. O CNPJ do grupo aqui é `grupos.cnpj`, não a lista de `titularDoGrupo` (#634).
+    // correntes da conexão) não se aplica. O CNPJ do grupo aqui é o único ativo (`grupo.cnpj`, vazio com 0 ou 2 ou mais), não a lista de `titularDoGrupo` (#634).
     const contas = lista.contas
       .map(c => ({ ...c, bank: nomeDaConta(c), doCnpjDoGrupo: mesmoCnpj(c.taxNumber, grupo.cnpj) }))
       .filter(c => c.subtype !== 'SAVINGS_ACCOUNT'
@@ -652,8 +654,8 @@ export async function buscarSaidasOpenFinance(dataInicio: Date, dataFim: Date, g
 /**
  * Saldo das contas correntes do grupo.
  *
- * O filtro por CNPJ não é detalhe: sem ele a página somava a Sicredi da BH
- * (00030201-7) no total do Sul de Minas. Entra no total a conta de qualquer CNPJ ativo do grupo (#634).
+ * O filtro por CNPJ não é detalhe: o list_accounts devolve as contas de todos os CNPJs conectados, e sem ele a
+ * conta de outro grupo entraria no total deste. Entra no total a conta de qualquer CNPJ ativo do grupo (#634).
  *
  * `comOutroCnpj` (#577): a tela manda o resultado da Liberação gradual `bancos_conta_outro_cnpj`. Ligada, entra
  * em `contasDeOutroCnpj` a conta corrente de outro CNPJ cujo item_id está em `mcpai_contas_pix_ids` do grupo; a
@@ -708,7 +710,7 @@ export async function buscarSaldosBancarios(grupo: GrupoDaTela, agendar: Agendar
       tipo: 'corrente',
       numero: r.number,
       saldo: saldosAoVivo.get(r.id) ?? null,
-      cnpj: r.taxNumber as string,
+      cnpj: r.taxNumber?.trim() || null,
     }))
 
     logTempo({ origem: 'bancos', etapa: 'fim', total_ms: decorrido(t0), contas: contas.length, outro_cnpj: contasDeOutroCnpjLidas.length })
