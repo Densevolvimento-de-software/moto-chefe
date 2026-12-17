@@ -139,6 +139,12 @@ export function isIndicadorIe(v: string): v is IndicadorIe {
   return v === 'contribuinte' || v === 'isento' || v === 'nao_contribuinte'
 }
 
+/** Como o ICMS do comprador PJ aparece para quem confere a venda (detalhes da venda e conferência da NF de saída). */
+export function descricaoDoIcms(indicador: string | null | undefined, inscricaoEstadual: string | null | undefined): string {
+  if (indicador === 'contribuinte') return `Contribuinte — IE ${inscricaoEstadual || 'não informada'}`
+  return indicador === 'isento' ? 'Isenta de inscrição estadual' : 'Não contribuinte'
+}
+
 /** Lê o que a tela mandou sobre ICMS. Só comprador CNPJ tem indicador; sem
  *  escolha é não contribuinte, o caso mais comum. */
 export function lerContribuinteIcms(

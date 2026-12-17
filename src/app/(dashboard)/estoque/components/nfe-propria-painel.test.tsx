@@ -661,6 +661,9 @@ const nomesDasAbas = (container: Element) => [...container.querySelectorAll('[ro
 const abaDe = (container: Element, nome: string) => [...container.querySelectorAll<HTMLElement>('[role=tab]')].find(t => t.textContent?.trim() === nome)
 const abaAberta = (container: Element) => container.querySelector('[role=tab][aria-selected=true]')?.textContent?.trim()
 const painelDaAba = (container: Element) => container.querySelector('[role=tabpanel]:not([hidden])')
+/** O valor da linha "rótulo e valor" de uma aba só leitura. */
+const valorDa = (container: Element, rotulo: string) =>
+  [...(painelDaAba(container)?.querySelectorAll('dt') ?? [])].find(dt => dt.textContent === rotulo)?.nextElementSibling?.textContent
 const irPara = (container: Element, nome: string) => {
   const aba = abaDe(container, nome)
   assert.ok(aba, `a aba ${nome} deve existir`)
@@ -716,11 +719,10 @@ test('chave ligada: cada aba mostra o que a prévia traz, e a tributação é s�
   await irPara(container, 'Moto e tributação')
   const moto = painelDaAba(container)
   assert.ok(moto)
-  const texto = moto.textContent ?? ''
-  assert.match(texto, /Ciclomotor de teste/)
-  assert.match(texto, /HL5TCAH33S9W66988/)
-  for (const valor of ['Venda de moto elétrica', '5102', '87116000', '0 — Nacional']) assert.match(texto, new RegExp(valor), valor)
-  assert.match(texto, /PIS 49 · 0%|PIS 49/)
+  assert.deepEqual(
+    ['Produto', 'Chassi', 'Natureza da operação', 'CFOP', 'NCM', 'CEST', 'Origem fiscal', 'CST do ICMS', 'PIS', 'COFINS'].map(r => valorDa(container, r)),
+    ['Ciclomotor de teste', 'HL5TCAH33S9W66988', 'Venda de moto elétrica', '5102', '87116000', '—', '0 — Nacional', '102', '49', '49'],
+  )
   assert.equal(moto.querySelector('input, select, textarea'), null, 'nenhum campo da tributação é editável nesta etapa')
   assert.equal(botao(container, /Editar CEST/), undefined)
 
@@ -877,16 +879,19 @@ test('quem administra não lê "peça à administração" na tributação nem no
   assert.doesNotMatch(painelDaAba(container)?.textContent ?? '', /peça à administração/)
 })
 
-test('vendedor reabrindo uma recusa (Reenviar): a observação e o DIFAL ficam só leitura e o Emitir espera a administração (cenário 29)', async () => {
+test('vendedor reabrindo uma recusa (Reenviar): a observação fica só leitura com "peça à administração" e o reenvio leva o texto que já ia (cenário 29)', async () => {
+  const chamadas = pedidoDeTransmitir()
   const empresa: NotaResumo = { ...recusa478, motivoStatus: '209 - Rejeição: dado da empresa' }
-  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas({ tributacao: tributacaoDoGrupo(false), exigeDifal: true, correcao: compradorEm('SP'), notas: [empresa] }) }
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas({ tributacao: tributacaoDoGrupo(false), observacaoAnterior: 'EDITADO ANTES', notas: [empresa] }) }
   const { container, click } = await abrirPainel(false)
   await click(/^Reenviar/)
   await irPara(container, 'Observação')
   assert.equal(caixaDaObservacao(container), null)
+  assert.match(painelDaAba(container)?.textContent ?? '', /EDITADO ANTES/)
   assert.match(painelDaAba(container)?.textContent ?? '', /Para mudar a observação, peça à administração\./)
-  assert.equal(botao(container, /Transmitir teste/)?.disabled, true)
-  assert.match(container.textContent ?? '', /Peça à administração para o RENAVE, o ano ou o DIFAL desta nota\./)
+  await marcarConferido(container)
+  await click(/Transmitir teste/)
+  assert.equal(chamadas[0][3], 'EDITADO ANTES')
 })
 
 test('ciclomotor com a chave ligada: o marcador de passos fica acima das abas, o RENAVE vira lista na aba Moto e a Entrega usa o frete escolhido (cenário 23)', async () => {
@@ -915,7 +920,7 @@ test('moto com a opção do ano: o ano digitado no passo aparece na aba Moto e t
   assert.deepEqual(nomesDasAbas(container), ['Venda', 'Comprador', 'Moto e tributação', 'Entrega', 'Observação'])
   assert.ok(container.querySelector('ol'))
   await irPara(container, 'Moto e tributação')
-  assert.match(painelDaAba(container)?.textContent ?? '', /Ano de fabricação\/modelo: 2026\/2027/)
+  assert.equal(valorDa(container, 'Ano fabricação/modelo'), '2026/2027')
 })
 
 test('venda já faturada na produção: as abas são só leitura e o Voltar ocupa o lugar do Emitir (cenário 23)', async () => {
