@@ -6,7 +6,7 @@ import type { LinhaCnpj } from '@/lib/notagateway/notas-fiscais-tela'
 import { avisoDeVencimento, lojasDoCnpj, razaoDoCnpj, resumoDaLogo, resumoDaNg, resumoDaRegra, resumoDoA1, resumoDoGrupo, seloDaLinha, textoDasFaltas } from './resumo-cnpj'
 
 const linha = (o: Partial<LinhaCnpj> = {}): LinhaCnpj => ({
-  cnpjGrupoId: 'c', cnpj: '11111111000111', razaoSocial: null, lojas: [], a1: null, ng: null, ambienteGravado: o.ng?.ambiente ?? null, regra: false, valoresDaRegra: null, siteDanfe: null, logoEnviadaEm: null, logoEnviadaPor: null, caminhosDaLogo: [], fichas: { total: 0, comFicha: 0 }, faltas: [], ...o,
+  cnpjGrupoId: 'c', cnpj: '11111111000111', razaoSocial: null, lojas: [], a1: null, ng: null, ambienteGravado: o.ng?.ambiente ?? null, regra: false, classificacaoIbsCbs: false, valoresDaRegra: null, siteDanfe: null, logoEnviadaEm: null, logoEnviadaPor: null, caminhosDaLogo: [], fichas: { total: 0, comFicha: 0 }, faltas: [], ...o,
 })
 
 test('selo: sem falta é "Pronto para emitir"; com falta conta os itens no singular e no plural', () => {
@@ -34,9 +34,10 @@ test('Nota Gateway: sem empresa é "Não configurada"; com empresa mostra o ambi
   assert.deepEqual(resumoDaNg({ ambiente: 'Homologacao' }), { tom: 'cinza', texto: 'Homologação' })
 })
 
-test('regra fiscal: cadastrada ou falta', () => {
-  assert.deepEqual(resumoDaRegra(true), { tom: 'verde', texto: 'Cadastrada' })
-  assert.deepEqual(resumoDaRegra(false), { tom: 'ambar', texto: 'Falta' })
+test('regra fiscal: cadastrada, incompleta (sem a classificação do IBS/CBS) ou falta', () => {
+  assert.deepEqual(resumoDaRegra({ regra: true, classificacaoIbsCbs: true }), { tom: 'verde', texto: 'Cadastrada' })
+  assert.deepEqual(resumoDaRegra({ regra: true, classificacaoIbsCbs: false }), { tom: 'ambar', texto: 'Incompleta' })
+  assert.deepEqual(resumoDaRegra({ regra: false, classificacaoIbsCbs: false }), { tom: 'ambar', texto: 'Falta' })
 })
 
 test('logo: sem logo é "Nenhuma"; com logo mostra o dia de Brasília, não o dia em UTC', () => {

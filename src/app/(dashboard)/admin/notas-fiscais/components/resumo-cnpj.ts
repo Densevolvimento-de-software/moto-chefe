@@ -38,7 +38,10 @@ export function resumoDaNg(ng: LinhaCnpj['ng']): Resumo {
   return { tom: ng.ambiente === 'Producao' ? 'verde' : 'cinza', texto: NOME_DO_AMBIENTE[ng.ambiente] }
 }
 
-export const resumoDaRegra = (regra: boolean): Resumo => (regra ? { tom: 'verde', texto: 'Cadastrada' } : { tom: 'ambar', texto: 'Falta' })
+export function resumoDaRegra({ regra, classificacaoIbsCbs }: Pick<LinhaCnpj, 'regra' | 'classificacaoIbsCbs'>): Resumo {
+  if (!regra) return { tom: 'ambar', texto: 'Falta' }
+  return classificacaoIbsCbs ? { tom: 'verde', texto: 'Cadastrada' } : { tom: 'ambar', texto: 'Incompleta' }
+}
 
 export const resumoDaLogo = (logoEnviadaEm: string | null): Resumo =>
   logoEnviadaEm ? { tom: 'verde', texto: diaBrt(logoEnviadaEm) } : { tom: 'cinza', texto: 'Nenhuma' }
