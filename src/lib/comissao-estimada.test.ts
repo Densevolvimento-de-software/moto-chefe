@@ -1,4 +1,4 @@
-// Comissão estimada da forma 2 (#513): o que a conciliação ainda não cobriu entra pela taxa de cartão do grupo.
+// Comissão estimada da forma 2 (#513): o que a conciliação ainda não cobriu entra pela taxa de cartão da loja da venda (#882).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { estimarPeriodo, estimarVenda, notaDaEstimativa, pendentesDeCartao } from './comissao-estimada'
@@ -73,31 +73,41 @@ test('débito sem taxa cadastrada: aparece em semTaxa como débito', () => {
 })
 
 test('período: só as vendas com cartão pendente contam como estimadas; a soma é a do desconto delas', () => {
-  const pendentesPorVenda = [
-    pendentesDeCartao([{ tipo: 'cartao_credito', valor: 1000, parcelas: 1 }], semCobertura(1)),
-    pendentesDeCartao([{ tipo: 'pix', valor: 800 }], semCobertura(1)),
+  const vendas = [
+    { pendentes: pendentesDeCartao([{ tipo: 'cartao_credito', valor: 1000, parcelas: 1 }], semCobertura(1)), taxas: taxas() },
+    { pendentes: pendentesDeCartao([{ tipo: 'pix', valor: 800 }], semCobertura(1)), taxas: taxas() },
   ]
-  assert.deepEqual(estimarPeriodo(pendentesPorVenda, taxas()), { desconto: 30, vendasPendentes: 1, semTaxa: [] })
+  assert.deepEqual(estimarPeriodo(vendas), { desconto: 30, vendasPendentes: 1, semTaxa: [] })
+})
+
+test('período com taxas de lojas diferentes: cada venda desconta pela taxa da sua loja, e a taxa que falta numa loja não vem de outra', () => {
+  const cartao1x = pendentesDeCartao([{ tipo: 'cartao_credito', valor: 1000, parcelas: 1 }], semCobertura(1))
+  const vendas = [
+    { pendentes: cartao1x, taxas: taxas({ taxasCartao: { '1': 0.03 } }) },
+    { pendentes: cartao1x, taxas: taxas({ taxasCartao: { '1': 0.1 } }) },
+    { pendentes: cartao1x, taxas: taxas({ taxasCartao: {} }) },
+  ]
+  assert.deepEqual(estimarPeriodo(vendas), { desconto: 130, vendasPendentes: 3, semTaxa: ['1 parcela'] })
 })
 
 test('período sem nenhuma venda pendente: zero, sem nota', () => {
-  const e = estimarPeriodo([], taxas())
+  const e = estimarPeriodo([])
   assert.deepEqual(e, { desconto: 0, vendasPendentes: 0, semTaxa: [] })
   assert.equal(notaDaEstimativa(e), null)
 })
 
 test('nota com 1 venda: singular', () => {
-  const e = estimarPeriodo([pendentesDeCartao([{ tipo: 'cartao_credito', valor: 1000, parcelas: 1 }], semCobertura(1))], taxas())
+  const e = estimarPeriodo([{ pendentes: pendentesDeCartao([{ tipo: 'cartao_credito', valor: 1000, parcelas: 1 }], semCobertura(1)), taxas: taxas() }])
   assert.equal(notaDaEstimativa(e), 'Taxa de cartão estimada em 1 venda ainda não conciliada.')
 })
 
 test('nota com 2 vendas: plural', () => {
-  const pendente = pendentesDeCartao([{ tipo: 'cartao_credito', valor: 1000, parcelas: 1 }], semCobertura(1))
-  assert.equal(notaDaEstimativa(estimarPeriodo([pendente, pendente], taxas())), 'Taxa de cartão estimada em 2 vendas ainda não conciliadas.')
+  const venda = { pendentes: pendentesDeCartao([{ tipo: 'cartao_credito', valor: 1000, parcelas: 1 }], semCobertura(1)), taxas: taxas() }
+  assert.equal(notaDaEstimativa(estimarPeriodo([venda, venda])), 'Taxa de cartão estimada em 2 vendas ainda não conciliadas.')
 })
 
 test('nota junta a taxa não cadastrada, para o vendedor saber por que a conta é só parcial', () => {
-  const e = estimarPeriodo([pendentesDeCartao([{ tipo: 'cartao_credito', valor: 1000, parcelas: 13 }], semCobertura(1))], taxas())
+  const e = estimarPeriodo([{ pendentes: pendentesDeCartao([{ tipo: 'cartao_credito', valor: 1000, parcelas: 13 }], semCobertura(1)), taxas: taxas() }])
   assert.equal(notaDaEstimativa(e), 'Taxa de cartão estimada em 1 venda ainda não conciliada. Taxa não cadastrada para 13 parcelas; essas vendas ficam pelo valor cheio.')
 })
 

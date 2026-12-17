@@ -8,10 +8,11 @@ import { registrarAcaoSensivelSemFalhar } from '@/lib/log-acoes'
 import { registrarTrocaDeVendedor } from '@/lib/troca-vendedor-venda'
 import { db } from '@/lib/db'
 import { conferirMaquininhas, operadorasGravadas } from '@/lib/maquininhas'
-import { motos, modelos, modeloBlingCodigos, pedidosVenda, vendas, reservas, historicoEstoque, lancamentosCaixa, precificacao, configuracaoTaxas, usuarios, clientes, aprovacoesVenda, demandas, notasFiscaisSaida, nfeBlingArquivo } from '@/lib/db/schema'
+import { motos, modelos, modeloBlingCodigos, pedidosVenda, vendas, reservas, historicoEstoque, lancamentosCaixa, precificacao, usuarios, clientes, aprovacoesVenda, demandas, notasFiscaisSaida, nfeBlingArquivo } from '@/lib/db/schema'
 import { eq, and, isNull, isNotNull, notInArray, inArray, desc, sql } from 'drizzle-orm'
 import { revalidatePath } from 'next/cache'
 import { calcLiquidoRecebido, mensagemAbaixoDoMinimo, type PgtoCalc, type TaxasVenda } from '@/lib/preco-minimo'
+import { taxasDaLoja, taxasDeVenda } from '@/lib/taxas-da-loja'
 import { fraseEntradaMinimaServidor, validarReserva } from '@/lib/entrada-minima-reserva'
 import { pagamentosFecham, somaPagamentos, descreverPagamentos, type PagamentoEntrada } from '@/lib/pagamentos-entrada'
 import { podeAbrirRegistroDaLoja, podeEditarVendaDaLoja, podeVenderMotoDaLoja } from '@/lib/acesso-registro'
@@ -139,25 +140,17 @@ async function buscarPrecificacao(usuario: Parameters<typeof lojaDoEscopo>[0], m
   const grupoId = loja.grupoId
   if (!modeloRow) return null
 
-  const [[precRow], [taxasRow]] = await Promise.all([
+  // O preço ainda é do grupo (#882, PR3); as taxas são da loja da moto, que é a loja da venda.
+  const [[precRow], taxas] = await Promise.all([
     db.select({ valorMinimo: precificacao.valorMinimo })
       .from(precificacao)
       .where(and(eq(precificacao.nome, modeloRow.modelo), eq(precificacao.ativo, true), eq(precificacao.grupoId, grupoId)))
       .limit(1),
-    db.select().from(configuracaoTaxas).where(eq(configuracaoTaxas.grupoId, grupoId)),
+    taxasDaLoja(lojaId).then(taxasDeVenda),
   ])
 
-  if (!precRow || !taxasRow) return null
-  return {
-    valorMinimoPix: parseFloat(precRow.valorMinimo),
-    entradaMinimaPct: loja.entradaMinimaPct,
-    taxas: {
-      taxasCartao: taxasRow.taxasCartao as Record<string, number>,
-      taxasDebito: (taxasRow.taxasDebito ?? {}) as Record<string, number>,
-      taxasLink: taxasRow.taxasLink as Record<string, number>,
-      taxasFinanciamento: taxasRow.taxasFinanciamento as Record<string, number>,
-    },
-  }
+  if (!precRow || !taxas) return null
+  return { valorMinimoPix: parseFloat(precRow.valorMinimo), entradaMinimaPct: loja.entradaMinimaPct, taxas }
 }
 
 export async function criarPedidoVendaAction(...a: Parameters<typeof criarPedidoVenda>) {
