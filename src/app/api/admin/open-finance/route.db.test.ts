@@ -10,6 +10,7 @@ import { desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
 import { sessaoDe } from '@/test/sessao'
 import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
 import { instalarMcpaiFalso, type CenarioMcpai } from '@/test/mcpai-falso'
+import { falharInsertQuando, MENSAGEM_DA_FALHA } from '@/test/falhar-insert'
 
 const urlDoBanco = process.env.TEST_DATABASE_URL
 if (!urlDoBanco || !['localhost', '127.0.0.1'].includes(new URL(urlDoBanco).hostname)) throw new Error('Use somente Postgres descartável local')
@@ -223,6 +224,7 @@ const MESMO_SITE = { origin: 'http://localhost' }
 const OUTRO_SITE = { origin: 'https://atacante.invalido.test' }
 const FRASE_URL_VAZIA = 'Cole a URL do mcp.ai do grupo.'
 const FRASE_SEM_HTTPS = 'A URL precisa começar com https://.'
+const FRASE_FALHOU = 'Não deu para ler agora. A lista de antes continua.'
 const FRASE_NAO_RESPONDEU = 'A URL não respondeu. Confira o endereço no mcp.ai.'
 const FRASE_SEM_CONTAS = 'A URL respondeu, mas não trouxe nenhuma conta. Confira a conexão no mcp.ai.'
 const FRASE_ANTERIOR = ' A URL anterior segue valendo.'
@@ -329,6 +331,29 @@ test('URL que não responde (rede que cai com a URL no texto, recusa, HTTP 500, 
       assert.ok(!(JSON.stringify(r) + textoDosLogs()).includes('segredo-ficticio'), JSON.stringify(cenario))
       assert.deepEqual(await estadoDe(a), antes, JSON.stringify(cenario))
     }
+  }
+})
+
+test('a gravação falha no meio da troca (erro do banco): frase fixa, com "A URL anterior segue valendo." só quando havia uma, sem a URL nem a mensagem do erro, e nada muda', async () => {
+  await ligarLiberacao(db, CHAVE, 'todos')
+  sessao = geral
+  for (const comAnterior of [false, true]) {
+    const a = await grupo('a', comAnterior)
+    if (comAnterior) await guardar(a, novoId('guardada'))
+    const antes = await estadoDe(a)
+    instalar({ contas: { BANK: [banco(novoId('b'))] } })
+    const desfazer = await falharInsertQuando(db, 'open_finance_contas', `new.grupo_id = '${a.grupoId}'`)
+    let r
+    try {
+      r = await chamar({ grupoId: a.grupoId, url: URL_NOVA('x') }, MESMO_SITE)
+    } finally {
+      await desfazer()
+      falso?.restaurar()
+    }
+    assert.deepEqual(r.corpo, { ok: false, situacao: 'falhou', erro: FRASE_FALHOU + (comAnterior ? FRASE_ANTERIOR : '') }, `com anterior ${comAnterior}`)
+    const visivel = JSON.stringify(r) + textoDosLogs()
+    assert.ok(!visivel.includes('segredo-ficticio') && !visivel.includes(MENSAGEM_DA_FALHA), `com anterior ${comAnterior}`)
+    assert.deepEqual(await estadoDe(a), antes, `com anterior ${comAnterior}`)
   }
 })
 

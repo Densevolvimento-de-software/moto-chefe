@@ -86,16 +86,23 @@ export async function lerContasDoGrupo(grupoId: string): Promise<ResultadoLeitur
  * segue valendo. Quem chama já conferiu papel, origem, grupo, Liberação e o formato da URL.
  */
 export async function trocarUrlDoGrupo({ grupoId, url, usuarioId }: { grupoId: string; url: string; usuarioId: string }): Promise<ResultadoLeituraOpenFinance> {
-  // O valor de antes, ainda cifrado: a transação só confere que ele não mudou durante o teste.
-  const [antes] = await db.select({ url: grupos.mcpaiEndpointUrl }).from(grupos).where(eq(grupos.id, grupoId)).limit(1)
-  const urlAntes = antes?.url ?? null
-  const urlNovaCifrada = cifrarUrlMcp(url)
-  const nota = urlAntes?.trim() ? FRASE_URL_ANTERIOR_VALE : ''
+  // Ainda sem saber se havia URL antes: um erro ao ler isso não tem como dizer que a anterior segue valendo.
+  let nota = ''
+  try {
+    // O valor de antes, ainda cifrado: a transação só confere que ele não mudou durante o teste.
+    const [antes] = await db.select({ url: grupos.mcpaiEndpointUrl }).from(grupos).where(eq(grupos.id, grupoId)).limit(1)
+    const urlAntes = antes?.url ?? null
+    const urlNovaCifrada = cifrarUrlMcp(url)
+    nota = urlAntes?.trim() ? FRASE_URL_ANTERIOR_VALE : ''
 
-  const lida = await lerParaGuardar(url, { falhou: FRASE_URL_NAO_RESPONDEU + nota, semContas: FRASE_SEM_CONTAS + nota })
-  if ('ok' in lida) return lida
-  const guardada = await guardarLeitura({ grupoId, troca: { urlAntes, urlNovaCifrada, usuarioId }, ...lida })
-  return { ok: true, situacao: guardada ? 'lida' : 'descartada' }
+    const lida = await lerParaGuardar(url, { falhou: FRASE_URL_NAO_RESPONDEU + nota, semContas: FRASE_SEM_CONTAS + nota })
+    if ('ok' in lida) return lida
+    const guardada = await guardarLeitura({ grupoId, troca: { urlAntes, urlNovaCifrada, usuarioId }, ...lida })
+    return { ok: true, situacao: guardada ? 'lida' : 'descartada' }
+  } catch (e) {
+    // Erro do banco ou da cifra: a transação, se chegou a abrir, desfez tudo, então a URL anterior (se havia) segue valendo. Só o nome do erro vai ao log.
+    return falhou(e instanceof Error ? e.name : 'desconhecido', FRASE_FALHOU + nota)
+  }
 }
 
 type Gravacao = { grupoId: string; linhas: LinhaLida[]; leituraEm: Date } & (
