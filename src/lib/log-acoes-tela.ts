@@ -154,6 +154,12 @@ function resumoDaRespostaOpenFinance(d: Record<string, unknown>, grupo: string):
   return `${base} · PIX ${simNao(pix)} · Despesas ${simNao(despesa)}`
 }
 
+// Só as contagens: o log da conversão não guarda conta, banco nem titular.
+function resumoDaConversaoOpenFinance(d: Record<string, unknown>, grupo: string): string {
+  const n = (campo: string) => (typeof d[campo] === 'number' ? d[campo] : '?')
+  return `Open Finance: grupo convertido ${grupo} · ${n('pix')} contas no PIX · ${n('despesa')} em Despesas`
+}
+
 export function resumoDoEvento(e: EventoLog): string {
   const d = e.detalhe ?? {}
   // Campo ausente (linha antiga) aparece como "?", nunca "undefined"; as condições leem d direto.
@@ -224,6 +230,7 @@ export function resumoDoEvento(e: EventoLog): string {
       }
       if (d.opcao === 'numeracao_nfe') return resumoDaNumeracao(d)
       if (d.opcao === 'open_finance_resposta') return resumoDaRespostaOpenFinance(d, grupo)
+      if (d.opcao === 'open_finance_conversao') return resumoDaConversaoOpenFinance(d, grupo)
       // Nunca o valor da URL: o detalhe só guarda se foi a primeira.
       if (d.opcao === 'url_open_finance') return `URL do Open Finance ${d.primeira === true ? 'cadastrada' : 'trocada'} ${grupo}`
       return `Metas individuais ${d.para ? 'ligadas' : 'desligadas'} ${grupo}`
