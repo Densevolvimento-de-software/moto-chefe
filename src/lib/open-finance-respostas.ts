@@ -87,14 +87,23 @@ async function titularDeOutraRede(tx: Tx, contaId: string, documento: string | n
 // Quem já tem "Sim" nesta conta do mcp.ai, por pergunta. O id do mcp.ai é global: a busca atravessa as Contas de propósito, porque a
 // trava vale entre elas (0249) e só o Admin Geral chega aqui (o nome do outro grupo é dele). Espelha os índices: a linha legado sai da sua trava.
 async function grupoComSim(tx: Tx, grupoId: string, contaMcpai: string): Promise<GrupoComSim> {
-  const outras = await tx.select({
-    nome: grupos.nome, pix: openFinanceContas.pix, legadoPix: openFinanceContas.legadoPix, despesa: openFinanceContas.despesa, legadoDespesa: openFinanceContas.legadoDespesa,
-  }).from(openFinanceContas)
+  const [pix] = await buscaDoSim(tx, 'pix', grupoId, contaMcpai)
+  const [despesa] = await buscaDoSim(tx, 'despesa', grupoId, contaMcpai)
+  return { pix: pix?.nome ?? null, despesa: despesa?.nome ?? null }
+}
+
+// Os índices da 0249 são parciais: o planner só os usa se o WHERE repetir o predicado deles. O unique (grupo_id, conta_mcpai) não ajuda
+// com `grupo_id <>`, e sem o predicado a busca varria o índice inteiro a cada Salvar, com o grupo trancado. Sendo únicos, sobra no
+// máximo uma linha por pergunta (fora o próprio grupo), então `limit 1` e sem ordem.
+const TEM_SIM = {
+  pix: sql`${openFinanceContas.pix} and not ${openFinanceContas.legadoPix}`,
+  despesa: sql`${openFinanceContas.despesa} and not ${openFinanceContas.legadoDespesa}`,
+}
+
+// Exportada só para o teste de plano ler o SQL real que o Salvar monta, não uma cópia dele.
+export function buscaDoSim(tx: Tx, pergunta: keyof typeof TEM_SIM, grupoId: string, contaMcpai: string) {
+  return tx.select({ nome: grupos.nome }).from(openFinanceContas)
     .innerJoin(grupos, eq(grupos.id, openFinanceContas.grupoId))
-    .where(and(eq(openFinanceContas.contaMcpai, contaMcpai), ne(openFinanceContas.grupoId, grupoId)))
-    .orderBy(grupos.nome)
-  return {
-    pix: outras.find(o => o.pix && !o.legadoPix)?.nome ?? null,
-    despesa: outras.find(o => o.despesa && !o.legadoDespesa)?.nome ?? null,
-  }
+    .where(and(eq(openFinanceContas.contaMcpai, contaMcpai), ne(openFinanceContas.grupoId, grupoId), TEM_SIM[pergunta]))
+    .limit(1)
 }
