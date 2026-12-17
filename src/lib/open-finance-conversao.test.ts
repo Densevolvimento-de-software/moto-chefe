@@ -4,8 +4,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { BANCOS_FORA_DO_PIX_POR_CNPJ, type ContaDaUrl } from './mcpai'
 import {
-  conversaoConfere, respostasDaConversao,
-  type ConfigDeHoje, type ForaDoGrupo, type Liberacoes, type RespostaProposta,
+  conversaoConfere, liberacoesDasRespostas, respostasDaConversao,
+  type ConfigDeHoje, type ForaDoGrupo, type Liberacoes, type RespostaGuardada, type RespostaProposta,
 } from './open-finance-conversao'
 
 const CNPJ = '00000000000191'
@@ -285,4 +285,29 @@ test('conversaoConfere: Despesas com dia diferente, ou entrando de um lado só, 
 
 test('conversaoConfere: a conta que diverge no PIX e em Despesas conta uma vez', () => {
   assert.deepEqual(conversaoConfere(liberacoes(['a'], [['a', null]]), liberacoes([], [])), { confere: false, divergentes: 1 })
+})
+
+const guardada = (contaMcpai: string, o: Partial<RespostaGuardada> = {}): RespostaGuardada =>
+  ({ contaMcpai, banco: 'Banco A', final: '1234', tipo: 'corrente', pix: false, despesa: false, despesaDesde: null, respondidoEm: AGORA, ausenteDesde: null, ...o })
+
+test('liberacoesDasRespostas: lê as respostas guardadas como as telas da loja, e só entra a conta corrente respondida e presente', () => {
+  const { pix, despesas } = liberacoesDasRespostas([
+    guardada('sim', { pix: true, despesa: true, despesaDesde: '2026-09-01' }),
+    guardada('desde-o-comeco', { despesa: true }),
+    guardada('nao'),
+    guardada('sem-resposta', { pix: true, respondidoEm: null }),
+    guardada('sumiu', { pix: true, ausenteDesde: AGORA }),
+    guardada('poupanca', { pix: true, tipo: 'poupanca' }),
+  ])
+  assert.deepEqual([...pix], ['sim'])
+  assert.deepEqual([...despesas], [['sim', '2026-09-01'], ['desde-o-comeco', null]])
+})
+
+test('a conversão que confere devolve o que entra hoje, para a casca conferir contra o que leu depois de gravar', () => {
+  const r = converter(CONTAS)
+  assert.ok(r.ok)
+  assert.deepEqual([...r.deHoje.pix].sort(), comPix(r.respostas))
+  assert.deepEqual([...r.deHoje.despesas.keys()].sort(), comDespesa(r.respostas))
+  const lidas = liberacoesDasRespostas(r.respostas.map(x => guardada(x.contaMcpai, { pix: x.pix, despesa: x.despesa, despesaDesde: x.despesaDesde })))
+  assert.equal(conversaoConfere(r.deHoje, lidas).confere, true)
 })

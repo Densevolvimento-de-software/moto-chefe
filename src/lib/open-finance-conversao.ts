@@ -69,13 +69,29 @@ export type Contagens = {
 }
 
 export type ResultadoDaConversao =
-  | { ok: true; respostas: RespostaProposta[]; contagens: Contagens }
+  // `deHoje`: quem entra hoje, o "antes" que a casca confere contra o que releu depois de gravar.
+  | { ok: true; respostas: RespostaProposta[]; contagens: Contagens; deHoje: Liberacoes }
   | { ok: false; motivos: MotivoDaRecusa[]; contagens: Contagens }
 
 const SEM_CONTAGEM: Contagens = { contas: 0, pix: 0, despesa: 0, sobrasPix: 0, sobrasDespesa: 0, outraRede: 0, simEmOutraRede: 0, divergentes: 0 }
 
 // Qualquer dia de início vale até este: serve para perguntar a `contaEntraEmDespesas` só "a conta entra?", sem escolher uma data.
 const DIA_DEPOIS_DE_TODOS = '9999-12-31'
+
+/** A resposta guardada de uma conta, como as telas da loja a leem. */
+export type RespostaGuardada = Pick<ContaDoGrupo, 'banco' | 'final' | 'tipo' | 'pix' | 'despesa' | 'despesaDesde' | 'respondidoEm' | 'ausenteDesde'> & { contaMcpai: string }
+
+/** Quem entra no PIX e em Despesas pelas regras do Open Finance por conta, sem travas de outro grupo: o "depois" da conferência. */
+export function liberacoesDasRespostas(contas: readonly RespostaGuardada[]): Liberacoes {
+  const pix = new Set<string>()
+  const despesas = new Map<string, string | null>()
+  for (const { contaMcpai, ...c } of contas) {
+    const conta: ContaDoGrupo = { ...c, titularDeOutraRede: false, travadaPix: false, travadaDespesa: false }
+    if (contaEntraNoPix(conta)) pix.add(contaMcpai)
+    if (contaEntraEmDespesas(conta, DIA_DEPOIS_DE_TODOS)) despesas.set(contaMcpai, conta.despesaDesde)
+  }
+  return { pix, despesas }
+}
 
 /** PIX e Despesas ficam iguais? Conta que entra de um lado só, ou com dia de início diferente, diverge; conta se conta uma vez. */
 export function conversaoConfere(antes: Liberacoes, depois: Liberacoes): { confere: boolean; divergentes: number } {
@@ -116,7 +132,7 @@ export function respostasDaConversao(o: { contas: ContaDaUrl[]; hoje: ConfigDeHo
   const liberacaoDespesa = { chavePropria, ids: idsContasLiberadas(linhas) }
 
   const antes = { pix: new Set<string>(), despesas: new Map<string, string | null>() }
-  const depois = { pix: new Set<string>(), despesas: new Map<string, string | null>() }
+  const guardadas: RespostaGuardada[] = []
   const respostas: RespostaProposta[] = []
   const lidasEmDespesas: Omit<SaidaDaConta, 'data'>[] = []
   let outraRede = 0
@@ -144,13 +160,7 @@ export function respostasDaConversao(o: { contas: ContaDaUrl[]; hoje: ConfigDeHo
 
     respostas.push({ contaMcpai: l.contaMcpai, pix, pixCustoTaxa: pix ? String(hoje.custoPixTaxa) : null, despesa: naDespesa.entra, despesaDesde })
 
-    // O depois: as telas da loja lerão a resposta pelas regras do Open Finance por conta, sem travas de outro grupo.
-    const nova: ContaDoGrupo = {
-      banco: l.banco, final: l.final, tipo: l.tipo, pix, despesa: naDespesa.entra, despesaDesde,
-      respondidoEm: o.agora, ausenteDesde: null, titularDeOutraRede: false, travadaPix: false, travadaDespesa: false,
-    }
-    if (contaEntraNoPix(nova)) depois.pix.add(l.contaMcpai)
-    if (contaEntraEmDespesas(nova, DIA_DEPOIS_DE_TODOS)) depois.despesas.set(l.contaMcpai, nova.despesaDesde)
+    guardadas.push({ contaMcpai: l.contaMcpai, banco: l.banco, final: l.final, tipo: l.tipo, pix, despesa: naDespesa.entra, despesaDesde, respondidoEm: o.agora, ausenteDesde: null })
   }
 
   // Sobra: o id do Editar grupo, ou a linha de Despesas, que não acha conta na URL; converter a perderia calada. A linha por banco
@@ -162,7 +172,8 @@ export function respostasDaConversao(o: { contas: ContaDaUrl[]; hoje: ConfigDeHo
     l.contaId === null ? !lidasEmDespesas.some(conta => inicioDaContaNaDespesa(conta, [l]).entra) : !idsDaUrl.has(l.contaId),
   ).length
 
-  const { confere, divergentes } = conversaoConfere(antes, depois)
+  // O depois: as telas da loja lerão a resposta pelas regras do Open Finance por conta.
+  const { confere, divergentes } = conversaoConfere(antes, liberacoesDasRespostas(guardadas))
   const contagens: Contagens = {
     contas: respostas.length,
     pix: respostas.filter(r => r.pix).length,
@@ -174,5 +185,5 @@ export function respostasDaConversao(o: { contas: ContaDaUrl[]; hoje: ConfigDeHo
   if (outraRede > 0) motivos.push('titular_de_outra_rede')
   if (simEmOutraRede > 0) motivos.push('sim_em_outra_rede')
   if (!confere) motivos.push('diverge')
-  return motivos.length > 0 ? { ok: false, motivos, contagens } : { ok: true, respostas, contagens }
+  return motivos.length > 0 ? { ok: false, motivos, contagens } : { ok: true, respostas, contagens, deHoje: antes }
 }
