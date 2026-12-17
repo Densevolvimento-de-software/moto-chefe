@@ -1,6 +1,6 @@
 // Perguntas por conta na lista do Open Finance do grupo (#634, PR 3b-2): Sim/Não de Despesas e do PIX, "Desde quando", "Custo do PIX" e o
 // Salvar de cada linha, na tabela (desktop) e no cartão (celular). A Server Action e o roteador são a fronteira de fora; a regra de cada linha
-// (`resumoDaLista`) e o componente rodam de verdade. As duas versões ficam no DOM ao mesmo tempo (o CSS esconde uma), cada uma com o seu estado.
+// (`resumoDaLista`) e o componente rodam de verdade. As duas versões ficam no DOM ao mesmo tempo (o CSS esconde uma) e dividem o mesmo estado por linha.
 import { startTransition, type ComponentProps, type ComponentType } from 'react'
 import { test, after, afterEach, mock } from 'node:test'
 import assert from 'node:assert/strict'
@@ -45,16 +45,22 @@ const respondida = (o: Partial<ContaGuardada> = {}) => conta({ respondidoEm: VIS
 type Lista = ComponentType<ComponentProps<typeof import('./contas-do-grupo').ContasDoGrupo>>
 type Opcoes = { convertido?: boolean; conhecidos?: ReadonlyMap<string, TitularConhecido>; envolver?: (lista: Lista) => Promise<Lista> }
 
+// Monta a lista; `redesenhar` entrega as contas como a página nova as traria depois de um `router.refresh()`.
+async function montarLista(contas: ContaGuardada[], { convertido = true, conhecidos = new Map(), envolver }: Opcoes = {}) {
+  globalThis.fetch = (async () => ({ json: async () => ({ ok: true, situacao: 'lida' }) })) as unknown as typeof fetch
+  const { ContasDoGrupo } = await import('./contas-do-grupo')
+  const props = (cs: ContaGuardada[]) => ({ grupoId: 'g1', temUrl: true, temIdsPix: false, convertido, linhas: resumoDaLista(cs, conhecidos).linhas, presentes: cs.length, ultimaLeitura: null })
+  const t = await montarDialogo(envolver ? await envolver(ContasDoGrupo) : ContasDoGrupo, props(contas))
+  await t.act(async () => { await esperar(20) })
+  zerarFronteiras()
+  return { desmontar: t.desmontar, redesenhar: (cs: ContaGuardada[]) => t.redesenhar(props(cs)) }
+}
+
 // Monta a lista e roda `corpo` uma vez com a tabela e outra com os cartões, cada uma com uma montagem nova. `envolver` põe a lista dentro de outra raiz.
-async function emCadaLayout(contas: ContaGuardada[], corpo: (c: Camada) => Promise<void>, { convertido = true, conhecidos = new Map(), envolver }: Opcoes = {}) {
+async function emCadaLayout(contas: ContaGuardada[], corpo: (c: Camada) => Promise<void>, opcoes: Opcoes = {}) {
   for (const raiz of ['table', 'ul'] as const) {
-    globalThis.fetch = (async () => ({ json: async () => ({ ok: true, situacao: 'lida' }) })) as unknown as typeof fetch
-    const { ContasDoGrupo } = await import('./contas-do-grupo')
-    const linhas = resumoDaLista(contas, conhecidos).linhas
-    const t = await montarDialogo(envolver ? await envolver(ContasDoGrupo) : ContasDoGrupo, { grupoId: 'g1', temUrl: true, temIdsPix: false, convertido, linhas, presentes: contas.length, ultimaLeitura: null })
-    await t.act(async () => { await esperar(20) })
-    zerarFronteiras()
-    try { await corpo(camada(raiz)) } finally { await t.desmontar() }
+    const lista = await montarLista(contas, opcoes)
+    try { await corpo(camada(raiz)) } finally { await lista.desmontar() }
   }
 }
 
@@ -183,6 +189,63 @@ test('falha inesperada da action: frase de "tente de novo" na linha, e o botão 
     await clicar(c.botaoSalvar('Banco Ficticio'))
     assert.equal(c.erro('Banco Ficticio'), 'Não deu para salvar agora. Tente de novo.')
     assert.equal(c.botaoSalvar('Banco Ficticio')?.disabled, false)
+  })
+})
+
+// Os dois layouts da mesma conta ficam montados juntos (o CSS esconde um), então o aparelho que gira a tela ou a janela que muda de largura troca de
+// um para o outro sem desmontar nada: o que um mostra tem de ser o que o outro mostra e envia.
+const BANCO = 'Banco Ficticio'
+async function nosDoisLayouts(contas: ContaGuardada[], corpo: (tabela: Camada, cartao: Camada, redesenhar: (cs: ContaGuardada[]) => Promise<void>) => Promise<void>) {
+  const lista = await montarLista(contas)
+  try { await corpo(camada('table'), camada('ul'), lista.redesenhar) } finally { await lista.desmontar() }
+}
+
+test('o que foi marcado ou digitado e ainda não foi salvo aparece igual na tabela e no cartão, nos dois sentidos', async () => {
+  await nosDoisLayouts([conta()], async (tabela, cartao) => {
+    await tabela.escolher(BANCO, DESPESAS, true)
+    await digitar(tabela.campo(BANCO, 'Desde quando')!, '2026-03-05')
+    await tabela.escolher(BANCO, PIX, true)
+    await digitar(tabela.campo(BANCO, 'Custo do PIX')!, '0,80')
+    assert.deepEqual([cartao.marcado(BANCO, DESPESAS), cartao.campo(BANCO, 'Desde quando')?.value, cartao.marcado(BANCO, PIX), cartao.campo(BANCO, 'Custo do PIX')?.value], ['Sim', '2026-03-05', 'Sim', '0,80'])
+
+    await cartao.escolher(BANCO, DESPESAS, false)
+    await digitar(cartao.campo(BANCO, 'Custo do PIX')!, '0,50')
+    assert.equal(tabela.marcado(BANCO, DESPESAS), 'Não')
+    ausente(tabela.campo(BANCO, 'Desde quando'))
+    assert.equal(tabela.campo(BANCO, 'Custo do PIX')?.value, '0,50')
+  })
+})
+
+test('salvou num layout e a página atualizou: o outro layout mostra o que ficou gravado e o próximo Salvar dele manda esse valor, sem desfazer a resposta', async () => {
+  await nosDoisLayouts([respondida({ id: 'linha-1' })], async (tabela, cartao, redesenhar) => {
+    await tabela.escolher(BANCO, DESPESAS, true)
+    await digitar(tabela.campo(BANCO, 'Desde quando')!, '2026-03-05')
+    await clicar(tabela.botaoSalvar(BANCO))
+    assert.equal(salvar.mock.callCount(), 1)
+    // A página que o `router.refresh()` traz: a conta já com a resposta gravada.
+    await redesenhar([respondida({ id: 'linha-1', despesa: true, despesaDesde: '2026-03-05' })])
+    assert.deepEqual([cartao.marcado(BANCO, DESPESAS), cartao.campo(BANCO, 'Desde quando')?.value], ['Sim', '2026-03-05'])
+
+    salvar.mock.resetCalls()
+    await cartao.escolher(BANCO, PIX, true)
+    await digitar(cartao.campo(BANCO, 'Custo do PIX')!, '0,80')
+    await clicar(cartao.botaoSalvar(BANCO))
+    assert.deepEqual(salvar.mock.calls.map(x => x.arguments), [['g1', 'linha-1', { despesa: true, despesaDesde: '2026-03-05', pix: true, custo: '0,80' }]])
+  })
+})
+
+test('enquanto um layout envia, o outro da mesma linha também fica travado: o Salvar dele não grava de novo', async () => {
+  await nosDoisLayouts([respondida()], async (tabela, cartao) => {
+    let terminar: (r: unknown) => void = () => {}
+    salvar.mock.mockImplementationOnce(() => new Promise(ok => { terminar = ok }))
+    await clicar(tabela.botaoSalvar(BANCO))
+    assert.equal(cartao.botaoSalvar(BANCO)?.disabled, true)
+    assert.ok(cartao.radios(BANCO, PIX).every(r => r.disabled), 'as perguntas do outro layout não mudam no meio do envio')
+    await clicar(cartao.botaoSalvar(BANCO))
+    assert.equal(salvar.mock.callCount(), 1)
+    const { act } = await import('react')
+    await act(async () => { terminar({ ok: true, dados: undefined }); await esperar(5) })
+    assert.equal(cartao.botaoSalvar(BANCO)?.disabled, false)
   })
 })
 

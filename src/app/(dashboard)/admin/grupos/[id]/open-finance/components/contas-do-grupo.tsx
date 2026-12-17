@@ -7,7 +7,7 @@ import { useAcaoDemorada } from '@/hooks/use-acao-demorada'
 import type { ResultadoLeituraOpenFinance } from '@/lib/open-finance-contas'
 import { FRASE_NAO_CONVERTIDO } from '@/lib/open-finance-por-conta'
 import type { LinhaDaTela } from '../linhas-da-lista'
-import { CartaoDaConta, LinhaDaTabela } from './linha-da-conta'
+import { CartaoDaConta, LinhaDaTabela, useRespostasDaLista } from './linha-da-conta'
 import { UrlDoGrupo } from './url-do-grupo'
 
 type Props = { grupoId: string; temUrl: boolean; temIdsPix: boolean; convertido: boolean; linhas: LinhaDaTela[]; presentes: number; ultimaLeitura: string | null }
@@ -20,6 +20,7 @@ export function ContasDoGrupo({ grupoId, temUrl, temIdsPix, convertido, linhas, 
   const [alerta, setAlerta] = useState<string | null>(null)
   const [lendo, setLendo] = useState(false)
   const leuAoAbrir = useRef(false)
+  const respostaDe = useRespostasDaLista({ grupoId, convertido })
 
   async function ler() {
     setAlerta(null)
@@ -65,7 +66,7 @@ export function ContasDoGrupo({ grupoId, temUrl, temIdsPix, convertido, linhas, 
             <>
               {!convertido && <p className="text-muted-foreground text-sm">{FRASE_NAO_CONVERTIDO}</p>}
               <ul className="space-y-3 lg:hidden">
-                {linhas.map(l => <CartaoDaConta key={l.id} grupoId={grupoId} convertido={convertido} l={l} />)}
+                {linhas.map(l => <CartaoDaConta key={l.id} l={l} r={respostaDe(l)} />)}
               </ul>
               <div className="hidden lg:block">
                 <Table>
@@ -73,7 +74,7 @@ export function ContasDoGrupo({ grupoId, temUrl, temIdsPix, convertido, linhas, 
                     <TableRow><TableHead>Conta</TableHead><TableHead>Titular</TableHead><TableHead>Vira despesa</TableHead><TableHead>Entra no PIX</TableHead><TableHead /></TableRow>
                   </TableHeader>
                   <TableBody>
-                    {linhas.map(l => <LinhaDaTabela key={l.id} grupoId={grupoId} convertido={convertido} l={l} />)}
+                    {linhas.map(l => <LinhaDaTabela key={l.id} l={l} r={respostaDe(l)} />)}
                   </TableBody>
                 </Table>
               </div>

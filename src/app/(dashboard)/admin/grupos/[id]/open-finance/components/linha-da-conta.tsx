@@ -9,7 +9,7 @@ import { SimNao } from '@/components/sim-nao'
 import { salvarRespostaAction } from '../actions'
 import type { LinhaDaTela } from '../linhas-da-lista'
 
-type Props = { grupoId: string; convertido: boolean; l: LinhaDaTela }
+type Props = { l: LinhaDaTela; r: Resposta }
 
 // A conta que sumiu segue na lista, riscada, com o dia da primeira falta.
 const Conta = ({ l }: { l: LinhaDaTela }) => l.sumiuEm
@@ -19,44 +19,54 @@ const Titular = ({ l }: { l: LinhaDaTela }) => (
   <>{l.titular}{l.titularDetalhe && <small className="text-muted-foreground block text-xs">{l.titularDetalhe}</small>}</>
 )
 
-// O estado e o envio de uma linha. A tabela e o cartão de cada conta chamam este hook, cada um com o seu estado (só um aparece por vez). O servidor
-// confere tudo de novo: daqui só sai o que o formulário mostra, e é ele que recusa o que não vale (`respostaDoPedido`).
-function useRespostaDaLinha({ grupoId, convertido, l }: Props) {
+// As respostas, a frase de erro e o envio de uma linha, como a tela mostra.
+type EstadoDaLinha = { despesa: boolean | null; desde: string; pix: boolean | null; custo: string; erro: string | null; enviando: boolean }
+const estadoInicial = ({ resposta: r }: LinhaDaTela): EstadoDaLinha => ({ despesa: r.despesa, desde: r.desde ?? '', pix: r.pix, custo: r.custo, erro: null, enviando: false })
+
+// O estado e o envio de todas as linhas, num lugar só (quem chama é a lista): a tabela e o cartão da mesma conta ficam montados juntos (o CSS esconde
+// um) e leem este mesmo estado. Com um estado em cada um, salvar num layout e depois salvar no outro reenviava o valor de antes e desfazia a resposta.
+// O servidor confere tudo de novo: daqui só sai o que o formulário mostra, e é ele que recusa o que não vale (`respostaDoPedido`).
+export function useRespostasDaLista({ grupoId, convertido }: { grupoId: string; convertido: boolean }) {
   const router = useRouter()
-  const [despesa, setDespesa] = useState(l.resposta.despesa)
-  const [desde, setDesde] = useState(l.resposta.desde ?? '')
-  const [pix, setPix] = useState(l.resposta.pix)
-  const [custo, setCusto] = useState(l.resposta.custo)
-  const [erro, setErro] = useState<string | null>(null)
-  const [enviando, setEnviando] = useState(false)
+  // Só entram aqui as linhas que alguém mexeu; as outras seguem o que a página trouxe. Salva a linha, o que está aqui já é o que ficou gravado.
+  const [mexidas, setMexidas] = useState<Record<string, EstadoDaLinha>>({})
+  const [salva, setSalva] = useState<string | null>(null)
   // O refresh entra numa transição: `atualizando` fica ligado até a página nova chegar, e é só então que o Salvar volta (sem a janela em que um
   // segundo clique gravaria de novo, com outro `respondido_em` e outra linha no log).
   const [atualizando, comecarAtualizacao] = useTransition()
 
-  async function salvar() {
-    setErro(null)
-    setEnviando(true)
-    try {
-      // "Não" em Despesas apaga a data; "Não" no PIX deixa o custo como está gravado (P4): por isso o pedido só leva o que o "Sim" mostra.
-      const r = await salvarRespostaAction(grupoId, l.id, { despesa, despesaDesde: despesa ? desde : null, pix, ...(pix && { custo }) })
-      if (r.ok) comecarAtualizacao(() => { router.refresh() })
-      else setErro(r.erro)
-    } catch {
-      setErro('Não deu para salvar agora. Tente de novo.')
-    } finally {
-      setEnviando(false)
+  return (l: LinhaDaTela) => {
+    const e = mexidas[l.id] ?? estadoInicial(l)
+    const mudar = (parte: Partial<EstadoDaLinha>) => setMexidas(antes => ({ ...antes, [l.id]: { ...(antes[l.id] ?? estadoInicial(l)), ...parte } }))
+    const ocupado = e.enviando || (atualizando && salva === l.id)
+
+    async function salvar() {
+      mudar({ erro: null, enviando: true })
+      try {
+        // "Não" em Despesas apaga a data; "Não" no PIX deixa o custo como está gravado (P4): por isso o pedido só leva o que o "Sim" mostra.
+        const r = await salvarRespostaAction(grupoId, l.id, { despesa: e.despesa, despesaDesde: e.despesa ? e.desde : null, pix: e.pix, ...(e.pix && { custo: e.custo }) })
+        if (r.ok) {
+          setSalva(l.id)
+          comecarAtualizacao(() => { router.refresh() })
+        } else mudar({ erro: r.erro })
+      } catch {
+        mudar({ erro: 'Não deu para salvar agora. Tente de novo.' })
+      } finally {
+        mudar({ enviando: false })
+      }
+    }
+
+    return {
+      despesa: e.despesa, desde: e.desde, pix: e.pix, custo: e.custo, erro: e.erro, ocupado, salvar,
+      setDesde: (desde: string) => mudar({ desde }), setCusto: (custo: string) => mudar({ custo }), setPix: (pix: boolean) => mudar({ pix }),
+      // O grupo ainda não convertido mostra as perguntas sem aceitar resposta (P1); no envio e na atualização depois dele, elas ficam como estavam.
+      travado: ocupado || !convertido,
+      podeSalvar: convertido && l.guardadas === null,
+      escolherDespesa: (despesa: boolean) => mudar({ despesa, ...(!despesa && { desde: '' }) }),
     }
   }
-
-  return {
-    despesa, desde, pix, custo, erro, ocupado: enviando || atualizando, salvar, setDesde, setCusto, setPix,
-    // O grupo ainda não convertido mostra as perguntas sem aceitar resposta (P1); no envio e na atualização depois dele, elas ficam como estavam.
-    travado: enviando || atualizando || !convertido,
-    podeSalvar: convertido && l.guardadas === null,
-    escolherDespesa(v: boolean) { setDespesa(v); if (!v) setDesde('') },
-  }
 }
-type Resposta = ReturnType<typeof useRespostaDaLinha>
+type Resposta = ReturnType<ReturnType<typeof useRespostasDaLista>>
 
 const ROTULO_DO_CAMPO = 'text-muted-foreground mt-1.5 flex flex-wrap items-center gap-1.5 text-xs'
 const CAMPO = 'w-auto max-lg:h-11'
@@ -90,9 +100,7 @@ const Salvar = ({ r, className }: { r: Resposta; className?: string }) => (
   <Button type="button" size="sm" disabled={r.ocupado || r.despesa === null || r.pix === null} onClick={r.salvar} className={className}>Salvar</Button>
 )
 
-export function LinhaDaTabela(p: Props) {
-  const { l } = p
-  const r = useRespostaDaLinha(p)
+export function LinhaDaTabela({ l, r }: Props) {
   const fixas = l.guardadas
   return (
     <>
@@ -118,9 +126,7 @@ const Pergunta = ({ titulo, children }: { titulo: string; children: ReactNode })
   <div className="space-y-1 border-t pt-2"><p className="text-sm font-medium">{titulo}</p>{children}</div>
 )
 
-export function CartaoDaConta(p: Props) {
-  const { l } = p
-  const r = useRespostaDaLinha(p)
+export function CartaoDaConta({ l, r }: Props) {
   const fixas = l.guardadas
   return (
     <li className={`space-y-2 rounded-lg border p-3 ${l.sumiuEm ? 'bg-muted/60' : 'bg-card'}`}>
