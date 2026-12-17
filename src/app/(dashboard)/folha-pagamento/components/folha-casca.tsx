@@ -4,7 +4,7 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { PrintButton } from '../../relatorio-fabrica/print-button'
 import { ABAS_FOLHA, avisoDaAba } from '@/lib/folha-tela'
 import { AvisoFolha } from './folha-aviso'
-import { LojaSelectorFolha } from './loja-selector-folha'
+import { SeletorDeLoja } from '@/components/seletor-de-loja'
 import { MesStepperFolha } from './mes-stepper-folha'
 
 // Casca da /folha-pagamento. Tudo dentro dela responde à largura do CONTEÚDO (container query
@@ -37,7 +37,7 @@ export function FolhaCasca({ lojas, lojaAtual, mesAtual, children }: {
         <div className="grid grid-cols-[1fr_auto] items-end gap-2 @[680px]/folha:grid-cols-[minmax(160px,240px)_auto_auto] @[680px]/folha:justify-start @[900px]/folha:ml-auto @[900px]/folha:w-fit">
           <div className="col-span-full flex flex-col gap-1 @[680px]/folha:col-auto">
             <span className={rotulo}>Loja</span>
-            <LojaSelectorFolha lojas={lojas} lojaAtual={lojaAtual} />
+            <SeletorDeLoja lojas={lojas} lojaAtual={lojaAtual} todas className="@[960px]/folha:h-9" />
           </div>
           <div className="flex min-w-max flex-col gap-1">
             <span className={rotulo}>Mês</span>
