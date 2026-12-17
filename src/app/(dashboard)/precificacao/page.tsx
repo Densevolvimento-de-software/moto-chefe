@@ -1,13 +1,13 @@
 import { db } from '@/lib/db'
-import { precificacao, motos, lojas, modelos as modelosTable } from '@/lib/db/schema'
+import { precificacaoLoja, motos, lojas, modelos as modelosTable } from '@/lib/db/schema'
 import { catalogoDePrecificacao, chaveNome } from '@/lib/precificacao-modelos'
 import { getUsuarioLogado } from '@/lib/auth'
 import { usuarioPodeAcessar } from '@/lib/navegacao-servidor'
-import { getGrupoAtivo, listarLojaIdsDoGrupoAtivo } from '@/lib/grupo'
+import { getGrupoAtivo } from '@/lib/grupo'
 import { custoPixTaxaDoGrupo } from '@/lib/custo-pix-grupo'
 import { lojaDaTelaDeTaxas, taxasDaLoja } from '@/lib/taxas-da-loja'
 import { SeletorDeLoja } from '@/components/seletor-de-loja'
-import { asc, eq, and, inArray, ne, sql } from 'drizzle-orm'
+import { asc, eq, and, ne, sql } from 'drizzle-orm'
 import { PrecificacaoClient } from './components/precificacao-client'
 import { redirect } from 'next/navigation'
 import { motoNaoArquivada } from '@/lib/queries/showroom'
@@ -18,7 +18,6 @@ export default async function PrecificacaoPage({ searchParams }: { searchParams?
   if (!usuarioPodeAcessar(usuario, '/precificacao')) redirect('/dashboard')
 
   const grupo = await getGrupoAtivo(usuario)
-  const lojaIdsGrupo = await listarLojaIdsDoGrupoAtivo(usuario)
   // As taxas e o padrão do Simulador são da loja escolhida (#882); o `?loja=` forjado cai na primeira por nome.
   const { lojas: lojasDoSeletor, lojaId } = await lojaDaTelaDeTaxas(usuario, grupo.id, (await searchParams)?.loja)
 
@@ -34,13 +33,14 @@ export default async function PrecificacaoPage({ searchParams }: { searchParams?
   const [taxasRow, custoPixTaxa, precos, catalogo, estoqueDisponivel, lojasEntrada] = await Promise.all([
     taxasDaLoja(lojaId),
     custoPixTaxaDoGrupo(grupo.id),
-    db.select().from(precificacao).where(eq(precificacao.grupoId, grupo.id)).orderBy(asc(precificacao.nome)),
-    catalogoDePrecificacao(grupo.contaId, lojaIdsGrupo),
+    db.select().from(precificacaoLoja).where(eq(precificacaoLoja.lojaId, lojaId)).orderBy(asc(precificacaoLoja.nome)),
+    // O estoque contado é o da loja escolhida: "sem preço" é por loja, e moto de outra loja não tem o que precificar aqui.
+    catalogoDePrecificacao(grupo.contaId, [lojaId]),
     db
       .select({ nome: modelosTable.modelo, qtd: sql<number>`count(*)::int` })
       .from(motos)
       .innerJoin(modelosTable, eq(motos.modeloId, modelosTable.id))
-      .where(and(eq(motos.disponibilidade, 'disponivel'), motoNaoArquivada(), inArray(motos.lojaId, lojaIdsGrupo)))
+      .where(and(eq(motos.disponibilidade, 'disponivel'), motoNaoArquivada(), eq(motos.lojaId, lojaId)))
       .groupBy(modelosTable.modelo),
     // Só as lojas que reservam (ativas, sem o CD, que não reserva moto); listarLojasDoGrupoAtivo não traz a porcentagem.
     db
@@ -118,6 +118,7 @@ export default async function PrecificacaoPage({ searchParams }: { searchParams?
       <PrecificacaoClient
         key={lojaId}
         lojaId={lojaId}
+        lojaNome={lojasDoSeletor.find(l => l.id === lojaId)!.nome}
         taxas={{
           taxasCartao: (taxas.taxasCartao ?? {}) as Record<string, number>,
           taxasDebito: (taxas.taxasDebito ?? {}) as Record<string, number>,
@@ -130,7 +131,6 @@ export default async function PrecificacaoPage({ searchParams }: { searchParams?
           custoPixTaxa: String(custoPixTaxa),
         }}
         modelos={modelos}
-        grupoNome={grupo.nome}
         padraoSimulador={taxasRow?.padraoSimulador ?? 'taxas'}
         lojasEntradaMinima={lojasEntrada}
       />

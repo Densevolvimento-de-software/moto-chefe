@@ -143,3 +143,24 @@ test('grupo sem loja ativa: aviso e nenhum formulário de taxas', async () => {
   assert.equal(padraoMarcado(html), undefined)
   assert.equal(/id="custo-pix"/.test(html), false)
 })
+
+// ─── Preço por loja (#882): a lista de modelos é a da loja escolhida ──────────────────────────────────────────────
+
+const linhaDoModelo = (html: string, nome: string) => html.includes(nome)
+
+test('os preços mostrados são os da loja escolhida; modelo e preço de outra loja ou de outra Conta não chegam ao HTML', async () => {
+  const { base, segunda } = await grupoComDuasLojas('M', '00000000008913')
+  const outra = await grupoComDuasLojas('N', '00000000008914')
+  await pagina.db().execute(sql`insert into precificacao_loja (loja_id, nome, valor_minimo, ativo) values
+    (${base.lojaId}, 'PP089 PRECO DA BASE', 10000, true), (${segunda}, 'PP089 PRECO DA SEGUNDA', 20000, true),
+    (${outra.base.lojaId}, 'PP089 PRECO DA OUTRA CONTA', 99999, true)`)
+  const daBase = await pagina.renderizarComo(comLoja(), base, 'admin_socio', unico('socio-m'))
+  assert.equal(linhaDoModelo(daBase, 'PP089 PRECO DA BASE'), true)
+  assert.equal(linhaDoModelo(daBase, 'PP089 PRECO DA SEGUNDA'), false)
+  const daSegunda = await pagina.renderizarComo(comLoja(segunda), base, 'admin_socio', unico('socio-m'))
+  assert.equal(linhaDoModelo(daSegunda, 'PP089 PRECO DA SEGUNDA'), true)
+  assert.equal(linhaDoModelo(daSegunda, 'PP089 PRECO DA BASE'), false)
+  const forjada = await pagina.renderizarComo(comLoja(outra.base.lojaId), base, 'admin_socio', unico('socio-m'))
+  assert.equal(linhaDoModelo(forjada, 'PP089 PRECO DA OUTRA CONTA'), false)
+  assert.equal(linhaDoModelo(forjada, 'PP089 PRECO DA BASE'), true)
+})

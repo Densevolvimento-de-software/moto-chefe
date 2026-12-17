@@ -4,18 +4,25 @@ import { createElement } from 'react'
 import test, { after, afterEach, mock } from 'node:test'
 import assert from 'node:assert/strict'
 import { montarDom } from '@/test/montar-dom'
+import { clicar } from '@/test/eventos-dom'
 
 const { desmontar: desmontarDom } = montarDom()
 after(desmontarDom)
 
 const nada = async () => ({ ok: true, dados: undefined })
+const alternar = mock.fn(async (..._a: unknown[]) => ({ ok: true, dados: undefined }))
+const excluir = mock.fn(async (..._a: unknown[]) => ({ ok: true, dados: undefined }))
 mock.module('../actions', { namedExports: {
-  salvarTaxasAction: nada, salvarPrecoAction: nada, salvarPadraoSimuladorAction: nada, toggleAtivoAction: nada,
-  excluirModeloAction: nada, previaImportacaoAction: nada, importarPrecosAction: nada, salvarEntradaMinimaReservaAction: nada,
+  salvarTaxasAction: nada, salvarPrecoAction: nada, salvarPadraoSimuladorAction: nada, toggleAtivoAction: alternar,
+  excluirModeloAction: excluir, previaImportacaoAction: nada, importarPrecosAction: nada, salvarEntradaMinimaReservaAction: nada,
 } })
 
 const montados: (() => Promise<void>)[] = []
-afterEach(async () => { for (const desmontar of montados.splice(0)) await desmontar() })
+afterEach(async () => {
+  alternar.mock.resetCalls()
+  excluir.mock.resetCalls()
+  for (const desmontar of montados.splice(0)) await desmontar()
+})
 
 const TAXAS = {
   taxasCartao: {}, taxasDebito: {}, taxasLink: {}, taxasFinanciamento: {},
@@ -40,7 +47,7 @@ async function montar(padraoSimulador: 'taxas' | 'avista_12x') {
   document.body.appendChild(container)
   const root = createRoot(container)
   await act(async () => {
-    root.render(createElement(PrecificacaoClient, { lojaId: 'loja-1', taxas: TAXAS, modelos: MODELOS, grupoNome: 'Grupo A', padraoSimulador, lojasEntradaMinima: [] }))
+    root.render(createElement(PrecificacaoClient, { lojaId: 'loja-1', lojaNome: 'Loja A', taxas: TAXAS, modelos: MODELOS, padraoSimulador, lojasEntradaMinima: [] }))
   })
   let montado = true
   montados.push(() => act(async () => { if (!montado) return; montado = false; root.unmount(); container.remove() }))
@@ -88,4 +95,19 @@ test('lista do celular: custo, PIX e margem com rótulo', async () => {
   assert.match(item, /Valor mínimo \(PIX\)\s*R\$ 10\.000,00/)
   assert.match(item, /Margem\s*R\$ 2\.000,00 \(20\.0%\)/)
   assert.match(texto(itemDaLista('ATIVOSEM')), /Custo\s*Sem custo/)
+})
+
+test('"sem preço" cita a loja da tela, não o grupo', async () => {
+  await montar('taxas')
+  assert.match(texto(document.body), /1 sem preço em Loja A/)
+})
+
+test('ativar e limpar o preço mandam a loja da tela junto com o id do preço', async () => {
+  await montar('taxas')
+  const botaoDe = (nome: string, titulo: string) => linhaDaTabela(nome)!.querySelector(`button[title="${titulo}"]`)
+  await clicar(botaoDe('ATIVOSEM', 'Desativar'))
+  assert.deepEqual(alternar.mock.calls.map(c => c.arguments), [['loja-1', 'p-ATIVOSEM', false]])
+  globalThis.confirm = () => true
+  await clicar(botaoDe('ATIVOSEM', 'Limpar preço'))
+  assert.deepEqual(excluir.mock.calls.map(c => c.arguments), [['loja-1', 'p-ATIVOSEM']])
 })

@@ -4,6 +4,7 @@ import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
 import forge from 'node-forge'
+import { semearPrecoPadrao } from '@/test/semear-preco-padrao'
 import { cnpjDeTeste, cnpjDoId, cnpjIdDoGrupo, semearMoto, semearSegundoCnpj } from '@/test/semear-conta'
 
 const url = process.env.TEST_DATABASE_URL
@@ -232,17 +233,20 @@ test('loja criada no grupo da adesão; grupo que já tem loja recusa a segunda',
   }), Desfazer)
 })
 
-// #882: a loja só tem de onde copiar taxas e preços quando o grupo já tem outra; a da ativação é a 1ª (o grupo recusa a segunda), então nasce sem linha.
-test('a loja criada na ativação nasce sem linha de taxa nem de preço, e a criação não dá erro', async () => {
+// #882: a loja da ativação é a 1ª do grupo (o grupo recusa a segunda), então não há loja irmã de onde copiar: nasce sem taxas e com o
+// preço padrão das marcas da Conta, e a criação não dá erro.
+test('a loja criada na ativação nasce sem linha de taxa e com o preço padrão das marcas da Conta', async () => {
   await assert.rejects(db.transaction(async tx => {
     const c = await cenario(tx)
+    const [{ conta_id: contaId }] = await rows<{ conta_id: string }>(tx, sql`select conta_id from grupos where id = ${c.grupo}`)
+    const padrao = await semearPrecoPadrao(tx, contaId, '8800.00')
     await tx.execute(sql`delete from lojas where id = ${c.loja}`)
     const r = await criarLojaDaAdesao({ adesaoId: c.adesao, nome: 'Nova', cidade: 'Cuiabá', endereco: 'Av. B', cep: '' }, tx, geoSemCoordenadas)
     assert.ok(r.ok)
-    const [{ taxas, precos }] = await rows<{ taxas: number; precos: number }>(tx, sql`select
-      (select count(*)::int from configuracao_taxas_loja where loja_id = ${r.lojaId}) as taxas,
-      (select count(*)::int from precificacao_loja where loja_id = ${r.lojaId}) as precos`)
-    assert.deepEqual({ taxas, precos }, { taxas: 0, precos: 0 })
+    const [{ taxas }] = await rows<{ taxas: number }>(tx, sql`select count(*)::int as taxas from configuracao_taxas_loja where loja_id = ${r.lojaId}`)
+    const precos = await rows<{ nome: string; valor_minimo: string }>(tx, sql`select nome, valor_minimo from precificacao_loja where loja_id = ${r.lojaId}`)
+    assert.equal(taxas, 0)
+    assert.deepEqual(precos, [{ nome: padrao.nome, valor_minimo: '8800.00' }])
     throw new Desfazer()
   }), Desfazer)
 })

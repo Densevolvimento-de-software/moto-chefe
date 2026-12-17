@@ -1,10 +1,10 @@
 import { and, eq, sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
-import { precificacao } from '@/lib/db/schema'
+import { precificacaoLoja } from '@/lib/db/schema'
 import { listarApelidosDaConta, listarModelosDaConta } from '@/lib/modelos-da-conta'
 import { casarComModelos, lerPlanilhaDePrecos } from '@/lib/planilha-precos'
 import { chaveNome } from '@/lib/precificacao-modelos'
-import { travarPrecificacaoDoGrupo } from '@/lib/tabela-preco-padrao'
+import { travarPrecificacaoDaLoja } from '@/lib/tabela-preco-padrao'
 
 type Executor = Pick<typeof db, 'select'>
 
@@ -16,10 +16,11 @@ export type LinhaDaPrevia = {
   tipo: 'novo' | 'muda'
 }
 
-type Dados = { grupoId: string; contaId: string; matriz: unknown[][] }
+/** `lojaId` já conferido pelo servidor (da Conta, ativa e que não é o CD). */
+type Dados = { lojaId: string; contaId: string; matriz: unknown[][] }
 
 /**
- * Planilha de preço do sócio (#522) contra a Precificação do grupo. Casa só com o catálogo
+ * Planilha de preço do sócio (#522) contra a Precificação da loja (#882). Casa só com o catálogo
  * da Conta (nome ajustado, original e apelidos dela e da plataforma); o preço grava no
  * nome original, que é a chave da Precificação.
  */
@@ -30,8 +31,8 @@ export async function previaDaImportacao(dados: Dados, exec: Executor = db) {
   const [catalogo, apelidos, precos] = await Promise.all([
     listarModelosDaConta(dados.contaId, exec),
     listarApelidosDaConta(dados.contaId, exec),
-    exec.select({ id: precificacao.id, nome: precificacao.nome, valorMinimo: precificacao.valorMinimo })
-      .from(precificacao).where(eq(precificacao.grupoId, dados.grupoId)),
+    exec.select({ id: precificacaoLoja.id, nome: precificacaoLoja.nome, valorMinimo: precificacaoLoja.valorMinimo })
+      .from(precificacaoLoja).where(eq(precificacaoLoja.lojaId, dados.lojaId)),
   ])
   const casaveis = catalogo.map(m => ({
     id: m.id,
@@ -77,7 +78,7 @@ export async function gravarImportacao(
   exec: Pick<typeof db, 'select' | 'transaction'> = db,
 ) {
   return exec.transaction(async tx => {
-    await travarPrecificacaoDoGrupo(tx, dados.grupoId)
+    await travarPrecificacaoDaLoja(tx, dados.lojaId)
     const previa = await previaDaImportacao(dados, tx)
     if (!previa.ok) return previa
     const aceitas = new Set(dados.trocar)
@@ -85,14 +86,14 @@ export async function gravarImportacao(
     for (const l of previa.linhas) {
       if (l.precId) {
         if (!aceitas.has(l.modeloId)) continue
-        await tx.update(precificacao).set({ valorMinimo: l.precoNovo })
-          .where(and(eq(precificacao.id, l.precId), eq(precificacao.grupoId, dados.grupoId)))
+        await tx.update(precificacaoLoja).set({ valorMinimo: l.precoNovo })
+          .where(and(eq(precificacaoLoja.id, l.precId), eq(precificacaoLoja.lojaId, dados.lojaId)))
       } else {
-        // Sem índice único em (grupo, nome): outra gravação pode ter criado a linha depois da prévia.
-        const [existe] = await tx.select({ id: precificacao.id }).from(precificacao)
-          .where(and(eq(precificacao.grupoId, dados.grupoId), sql`upper(btrim(${precificacao.nome})) = ${l.nome}`)).limit(1)
+        // Sem índice único em (loja, nome): outra gravação pode ter criado a linha depois da prévia.
+        const [existe] = await tx.select({ id: precificacaoLoja.id }).from(precificacaoLoja)
+          .where(and(eq(precificacaoLoja.lojaId, dados.lojaId), sql`upper(btrim(${precificacaoLoja.nome})) = ${l.nome}`)).limit(1)
         if (existe) continue
-        await tx.insert(precificacao).values({ grupoId: dados.grupoId, nome: l.nome, valorMinimo: l.precoNovo })
+        await tx.insert(precificacaoLoja).values({ lojaId: dados.lojaId, nome: l.nome, valorMinimo: l.precoNovo })
       }
       gravados++
     }

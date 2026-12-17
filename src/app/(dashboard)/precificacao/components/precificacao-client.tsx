@@ -16,7 +16,7 @@ import type { LojaComEntradaMinima } from '@/lib/entrada-minima-reserva'
 
 type Modelo = {
   id: string
-  /** null = modelo do catálogo que ainda não tem preço neste grupo */
+  /** null = modelo do catálogo que ainda não tem preço nesta loja */
   precId: string | null
   doCatalogo: boolean
   nome: string
@@ -29,11 +29,11 @@ type Modelo = {
 }
 
 type Props = {
-  /** Loja das taxas e do padrão do Simulador (#882); o preço dos modelos ainda é do grupo. */
+  /** Loja das taxas, do padrão do Simulador e dos preços dos modelos (#882). */
   lojaId: string
+  lojaNome: string
   taxas: TaxasPayload
   modelos: Modelo[]
-  grupoNome: string
   padraoSimulador: PadraoSimulador
   /** Lojas ativas do grupo com a entrada mínima da reserva de cada uma (#283). */
   lojasEntradaMinima: LojaComEntradaMinima[]
@@ -61,7 +61,7 @@ function corMargem(pct: number) {
   return { badge: 'text-destructive bg-destructive/10 border-destructive/30', text: 'text-destructive' }
 }
 
-export function PrecificacaoClient({ lojaId, taxas, modelos, grupoNome, padraoSimulador, lojasEntradaMinima }: Props) {
+export function PrecificacaoClient({ lojaId, lojaNome, taxas, modelos, padraoSimulador, lojasEntradaMinima }: Props) {
   const [dialogAberto, setDialogAberto] = useState(false)
   const [modeloEdicao, setModeloEdicao] = useState<Modelo | null>(null)
 
@@ -74,7 +74,8 @@ export function PrecificacaoClient({ lojaId, taxas, modelos, grupoNome, padraoSi
       if (!confirmado) return
     }
     try {
-      await toggleAtivoAction(m.precId, !m.ativo)
+      const r = await toggleAtivoAction(lojaId, m.precId, !m.ativo)
+      if (!r.ok) { toast.error(r.erro); return }
       toast.success(m.ativo ? 'Modelo desativado' : 'Modelo ativado')
     } catch {
       toast.error('Erro ao alterar status')
@@ -86,11 +87,12 @@ export function PrecificacaoClient({ lojaId, taxas, modelos, grupoNome, padraoSi
     // Modelo do catálogo não some da lista: excluir aqui apaga só o preço, e a
     // linha volta como "Sem preço". Quem tira o modelo da lista é /admin/modelos.
     const pergunta = m.doCatalogo
-      ? `Limpar o preço de "${m.nome}" neste grupo?\n\nO modelo continua na lista, sem preço, e sai do Simulador.`
+      ? `Limpar o preço de "${m.nome}" nesta loja?\n\nO modelo continua na lista, sem preço, e sai do Simulador.`
       : `Excluir "${m.nome}" permanentemente?`
     if (!confirm(pergunta)) return
     try {
-      await excluirModeloAction(m.precId)
+      const r = await excluirModeloAction(lojaId, m.precId)
+      if (!r.ok) { toast.error(r.erro); return }
       toast.success(m.doCatalogo ? 'Preço removido' : 'Modelo excluído')
     } catch {
       toast.error('Erro ao excluir')
@@ -120,7 +122,7 @@ export function PrecificacaoClient({ lojaId, taxas, modelos, grupoNome, padraoSi
             <p className="text-xs text-muted-foreground mt-0.5">
               {modelos.length} modelo{modelos.length !== 1 ? 's' : ''} no catálogo
               {semPreco.length > 0 && (
-                <> · <span className="text-warning font-medium">{semPreco.length} sem preço em {grupoNome}</span></>
+                <> · <span className="text-warning font-medium">{semPreco.length} sem preço em {lojaNome}</span></>
               )}
               {sem12x.length > 0 && (
                 <> · <span className="text-warning font-medium">{sem12x.length} ativo{sem12x.length !== 1 ? 's' : ''} sem valor em 12x</span></>
@@ -128,7 +130,7 @@ export function PrecificacaoClient({ lojaId, taxas, modelos, grupoNome, padraoSi
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <ImportarPrecos />
+            <ImportarPrecos lojaId={lojaId} />
             <Button onClick={() => editar(null)} className="gap-1.5">
               <Plus size={16} /> Novo Modelo
             </Button>
@@ -255,6 +257,7 @@ export function PrecificacaoClient({ lojaId, taxas, modelos, grupoNome, padraoSi
 
       {dialogAberto && (
         <ModeloDialog
+          lojaId={lojaId}
           modelo={modeloEdicao}
           com12x={com12x}
           onClose={() => { setDialogAberto(false); setModeloEdicao(null) }}
@@ -325,7 +328,7 @@ function StatusModelo({ m, className = '' }: { m: Modelo; className?: string }) 
     <div className={`flex flex-wrap items-center gap-1.5 ${className}`}>
       {m.precId === null ? (
         <span
-          title="Modelo cadastrado em Modelos, mas ainda sem valor mínimo neste grupo — fora do Simulador até ter preço"
+          title="Modelo cadastrado em Modelos, mas ainda sem valor mínimo nesta loja — fora do Simulador até ter preço"
           className="inline-flex items-center gap-1 rounded-full border border-warning/30 bg-warning/10 px-2 py-0.5 text-xs font-bold text-warning"
         >
           <Tag size={12} /> Sem preço

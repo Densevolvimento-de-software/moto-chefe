@@ -80,7 +80,8 @@ async function duasContas(tx: Tx) {
   const grupoDaConta = async (nome: string, cnpj: string) => {
     const contaId = await semearContaVazia(tx, { prefixo: 'PR683', nome })
     const { grupoId, lojaId } = await semearGrupo(tx, contaId, { prefixo: 'PR683', nome, cnpj })
-    return { id: grupoId, contaId, lojaId }
+    // O preço é da loja (#882): `loja` é o que o servidor passa depois de conferir a loja, `id` segue sendo o do grupo.
+    return { id: grupoId, contaId, lojaId, loja: { id: lojaId, contaId } }
   }
   const a = await grupoDaConta('A', '00000000068301')
   const b = await grupoDaConta('B', '00000000068302')
@@ -88,8 +89,8 @@ async function duasContas(tx: Tx) {
   return { a, b }
 }
 
-async function precoDoGrupo(tx: Tx, grupoId: string) {
-  const r = (await tx.execute(sql`select id, valor_minimo, valor_12x from precificacao where grupo_id = ${grupoId} and nome = 'M12X'`)) as unknown as {
+async function precoDaLoja(tx: Tx, lojaId: string) {
+  const r = (await tx.execute(sql`select id, valor_minimo, valor_12x from precificacao_loja where loja_id = ${lojaId} and nome = 'M12X'`)) as unknown as {
     rows: { id: string; valor_minimo: string; valor_12x: string | null }[]
   }
   return r.rows[0] ?? null
@@ -98,49 +99,58 @@ async function precoDoGrupo(tx: Tx, grupoId: string) {
 test('valor em 12x: grava, mantém quando não vem e limpa quando vem vazio', async () => {
   await assert.rejects(db.transaction(async tx => {
     const { a } = await duasContas(tx)
-    await salvarPrecoDoModelo(a, { nome: 'm12x', valorMinimo: '12990', valor12x: '15600' }, tx)
-    const criado = (await precoDoGrupo(tx, a.id))!
+    await salvarPrecoDoModelo(a.loja, { nome: 'm12x', valorMinimo: '12990', valor12x: '15600' }, tx)
+    const criado = (await precoDaLoja(tx, a.lojaId))!
     assert.deepEqual([criado.valor_minimo, criado.valor_12x], ['12990.00', '15600.00'])
 
-    await salvarPrecoDoModelo(a, { precId: criado.id, nome: 'M12X', valorMinimo: '12500', valor12x: '15600.00' }, tx)
-    const editado = (await precoDoGrupo(tx, a.id))!
+    await salvarPrecoDoModelo(a.loja, { precId: criado.id, nome: 'M12X', valorMinimo: '12500', valor12x: '15600.00' }, tx)
+    const editado = (await precoDaLoja(tx, a.lojaId))!
     assert.deepEqual([editado.valor_minimo, editado.valor_12x], ['12500.00', '15600.00'])
 
     // Sem o campo (diálogo no padrão 'taxas', que esconde o 12x): o 12x fica como estava.
-    await salvarPrecoDoModelo(a, { precId: criado.id, nome: 'M12X', valorMinimo: '12400' }, tx)
-    assert.equal((await precoDoGrupo(tx, a.id))!.valor_12x, '15600.00')
+    await salvarPrecoDoModelo(a.loja, { precId: criado.id, nome: 'M12X', valorMinimo: '12400' }, tx)
+    assert.equal((await precoDaLoja(tx, a.lojaId))!.valor_12x, '15600.00')
 
-    await salvarPrecoDoModelo(a, { precId: criado.id, nome: 'M12X', valorMinimo: '12500', valor12x: '' }, tx)
-    assert.equal((await precoDoGrupo(tx, a.id))!.valor_12x, null)
+    await salvarPrecoDoModelo(a.loja, { precId: criado.id, nome: 'M12X', valorMinimo: '12500', valor12x: '' }, tx)
+    assert.equal((await precoDaLoja(tx, a.lojaId))!.valor_12x, null)
 
     // O campo de moeda devolve "0.00" quando o administrador apaga o valor: também limpa, sem erro.
     for (const zero of ['0', '0.00']) {
-      await salvarPrecoDoModelo(a, { precId: criado.id, nome: 'M12X', valorMinimo: '12500', valor12x: '15600' }, tx)
-      await salvarPrecoDoModelo(a, { precId: criado.id, nome: 'M12X', valorMinimo: '12500', valor12x: zero }, tx)
-      assert.equal((await precoDoGrupo(tx, a.id))!.valor_12x, null, zero)
+      await salvarPrecoDoModelo(a.loja, { precId: criado.id, nome: 'M12X', valorMinimo: '12500', valor12x: '15600' }, tx)
+      await salvarPrecoDoModelo(a.loja, { precId: criado.id, nome: 'M12X', valorMinimo: '12500', valor12x: zero }, tx)
+      assert.equal((await precoDaLoja(tx, a.lojaId))!.valor_12x, null, zero)
     }
 
-    await assert.rejects(salvarPrecoDoModelo(a, { precId: criado.id, nome: 'M12X', valorMinimo: '12500', valor12x: '-1' }, tx), /Valor em 12x inválido/)
+    await assert.rejects(salvarPrecoDoModelo(a.loja, { precId: criado.id, nome: 'M12X', valorMinimo: '12500', valor12x: '-1' }, tx), /Valor em 12x inválido/)
     throw new Desfazer()
   }), Desfazer)
 })
 
-test('valor em 12x: o grupo da Conta B não muda o preço da Conta A pelo id', async () => {
+test('preço do modelo: o id de preço de outra Conta ou de outra loja do grupo é recusado, igual ao id inexistente, e nada muda', async () => {
   await assert.rejects(db.transaction(async tx => {
     const { a, b } = await duasContas(tx)
-    await salvarPrecoDoModelo(a, { nome: 'M12X', valorMinimo: '12990', valor12x: '15600' }, tx)
-    const daA = (await precoDoGrupo(tx, a.id))!
+    const irmaDeA = await semearLoja(tx, a.id, 'PR683 irmã de A')
+    await salvarPrecoDoModelo(a.loja, { nome: 'M12X', valorMinimo: '12990', valor12x: '15600' }, tx)
+    const daA = (await precoDaLoja(tx, a.lojaId))!
 
-    // O id de A procurado no grupo de B não acha linha: nada muda, em nenhum dos dois.
-    await salvarPrecoDoModelo(b, { precId: daA.id, nome: 'M12X', valorMinimo: '1', valor12x: '2' }, tx)
-    assert.deepEqual(await precoDoGrupo(tx, a.id), daA, 'o preço da A ficou igual')
-    assert.equal(await precoDoGrupo(tx, b.id), null)
+    // O id de A procurado como se fosse da loja de B, ou da irmã de A, não acha linha: recusa e nada muda, em nenhuma loja.
+    const frase = { message: 'Preço não encontrado' }
+    await assert.rejects(salvarPrecoDoModelo(b.loja, { precId: daA.id, nome: 'M12X', valorMinimo: '1', valor12x: '2' }, tx), frase)
+    await assert.rejects(salvarPrecoDoModelo({ id: irmaDeA, contaId: a.contaId }, { precId: daA.id, nome: 'M12X', valorMinimo: '1', valor12x: '2' }, tx), frase)
+    await assert.rejects(salvarPrecoDoModelo(a.loja, { precId: '00000000-0000-4000-8000-000000000001', nome: 'M12X', valorMinimo: '1' }, tx), frase)
+    await assert.rejects(salvarPrecoDoModelo(a.loja, { precId: 'nao-e-uuid', nome: 'M12X', valorMinimo: '1' }, tx), frase)
+    assert.deepEqual(await precoDaLoja(tx, a.lojaId), daA, 'o preço da A ficou igual')
+    assert.equal(await precoDaLoja(tx, b.lojaId), null)
+    assert.equal(await precoDaLoja(tx, irmaDeA), null)
 
-    // O de B nasce pelo caminho de modelo novo, sem tocar no da A.
-    await salvarPrecoDoModelo(b, { nome: 'M12X', valorMinimo: '1', valor12x: '2' }, tx)
-    const deB = (await precoDoGrupo(tx, b.id))!
+    // O de B e o da irmã nascem pelo caminho de modelo novo, cada um na sua loja, sem tocar no da A.
+    await salvarPrecoDoModelo(b.loja, { nome: 'M12X', valorMinimo: '1', valor12x: '2' }, tx)
+    await salvarPrecoDoModelo({ id: irmaDeA, contaId: a.contaId }, { nome: 'M12X', valorMinimo: '3', valor12x: '4' }, tx)
+    const deB = (await precoDaLoja(tx, b.lojaId))!
+    const daIrma = (await precoDaLoja(tx, irmaDeA))!
     assert.deepEqual([deB.valor_minimo, deB.valor_12x], ['1.00', '2.00'])
-    assert.deepEqual(await precoDoGrupo(tx, a.id), daA)
+    assert.deepEqual([daIrma.valor_minimo, daIrma.valor_12x], ['3.00', '4.00'])
+    assert.deepEqual(await precoDaLoja(tx, a.lojaId), daA)
     throw new Desfazer()
   }), Desfazer)
 })

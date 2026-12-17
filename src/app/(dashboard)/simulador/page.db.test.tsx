@@ -11,9 +11,10 @@ import { paginaPorConta } from '@/test/pagina-por-conta'
 import { semearCd, semearLoja, type Base } from '@/test/semear-conta'
 
 const pagina = paginaPorConta('SI091')
-type Recebido = { taxas: { custoPixTaxa: number; taxasCartao: Record<string, number> }; lojasFrete: { id: string }[]; isAdmin: boolean; lojaUsuarioId: string | null }
+type Recebido = { modelos: { nome: string; valorMinimo: string }[]; taxas: { custoPixTaxa: number; taxasCartao: Record<string, number> }; lojasFrete: { id: string }[]; isAdmin: boolean; lojaUsuarioId: string | null }
 const clienteMock = mock.module('./components/simulador-client', { namedExports: {
-  SimuladorClient: ({ taxas, lojasFrete, isAdmin, lojaUsuarioId }: Recebido) => createElement('div', null,
+  SimuladorClient: ({ modelos, taxas, lojasFrete, isAdmin, lojaUsuarioId }: Recebido) => createElement('div', null,
+    createElement('output', { id: 'modelos' }, JSON.stringify(modelos.map(m => [m.nome, m.valorMinimo]))),
     createElement('output', { id: 'custo-pix' }, String(taxas.custoPixTaxa)),
     createElement('output', { id: 'taxa-12x' }, String(taxas.taxasCartao['12'] ?? '')),
     createElement('output', { id: 'frete' }, JSON.stringify({ lojas: lojasFrete.map(l => l.id), isAdmin, lojaUsuarioId }))),
@@ -110,4 +111,28 @@ test('admin com 1 loja: sem seletor, com as taxas da loja', async () => {
   const html = await pagina.renderizarComo(comLoja(), base, 'admin_socio', unico('socio-i'))
   assert.equal(seletor(html), undefined)
   assert.equal(saida(html, 'taxa-12x'), '0.04')
+})
+
+// ─── Preço por loja (#882): o Simulador lista os modelos ativos da loja escolhida ───────────────────────────────────────
+
+const modelosDaTela = (html: string) => JSON.parse((saida(html, 'modelos') ?? '[]').replaceAll('&quot;', '"')) as [string, string][]
+
+test('os modelos e preços do Simulador são os da loja escolhida: admin troca pelo seletor, vendedor fica com a loja dele', async () => {
+  const { base, segunda } = await grupoComDuasLojas('J', '00000000009110')
+  const outra = await grupoComDuasLojas('K', '00000000009111')
+  await pagina.db().execute(sql`insert into precificacao_loja (loja_id, nome, valor_minimo, ativo) values
+    (${base.lojaId}, 'SI091 A', 10000, true), (${base.lojaId}, 'SI091 B desativado', 11000, false),
+    (${segunda}, 'SI091 A', 20000, true), (${segunda}, 'SI091 C só da segunda', 21000, true),
+    (${outra.base.lojaId}, 'SI091 D da outra Conta', 99999, true)`)
+  const daBase = await pagina.renderizarComo(comLoja(), base, 'admin_socio', unico('socio-j'))
+  assert.deepEqual(modelosDaTela(daBase), [['SI091 A', '10000.00']])
+  const daSegunda = await pagina.renderizarComo(comLoja(segunda), base, 'admin_socio', unico('socio-j'))
+  assert.deepEqual(modelosDaTela(daSegunda), [['SI091 A', '20000.00'], ['SI091 C só da segunda', '21000.00']])
+  // Loja de outra Conta no ?loja= cai na loja padrão: nada do preço da outra Conta chega ao HTML.
+  const forjada = await pagina.renderizarComo(comLoja(outra.base.lojaId), base, 'admin_socio', unico('socio-j'))
+  assert.deepEqual(modelosDaTela(forjada), [['SI091 A', '10000.00']])
+  assert.ok(!forjada.includes('99999'))
+  // Vendedor da base com ?loja= da segunda: vê só a dele.
+  const vendedor = await pagina.renderizarComo(comLoja(segunda), base, 'vendedor', unico('vendedor-j'))
+  assert.deepEqual(modelosDaTela(vendedor), [['SI091 A', '10000.00']])
 })

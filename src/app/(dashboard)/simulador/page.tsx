@@ -1,5 +1,5 @@
 import { db } from '@/lib/db'
-import { precificacao } from '@/lib/db/schema'
+import { precificacaoLoja } from '@/lib/db/schema'
 import { getUsuarioLogado } from '@/lib/auth'
 import { usuarioPodeAcessar } from '@/lib/navegacao-servidor'
 import { getGrupoAtivo } from '@/lib/grupo'
@@ -26,8 +26,8 @@ export default async function SimuladorPage({ searchParams }: { searchParams?: P
 
   const [taxasRow, modelos, custoPixTaxa] = await Promise.all([
     lojaId ? taxasDaLoja(lojaId) : undefined,
-    // O preço ainda é do grupo (PR3 da #882).
-    db.select().from(precificacao).where(and(eq(precificacao.grupoId, grupo.id), eq(precificacao.ativo, true))).orderBy(asc(precificacao.nome)),
+    // O preço também é da loja escolhida (#882).
+    lojaId ? db.select().from(precificacaoLoja).where(and(eq(precificacaoLoja.lojaId, lojaId), eq(precificacaoLoja.ativo, true))).orderBy(asc(precificacaoLoja.nome)) : [],
     // O custo do PIX é do grupo (#634), não da loja.
     custoPixTaxaDoGrupo(grupo.id),
   ])
