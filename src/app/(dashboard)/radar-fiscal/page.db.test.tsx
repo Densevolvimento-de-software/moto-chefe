@@ -83,6 +83,19 @@ test('grupo de 2 CNPJs: cada nota mostra o CNPJ que a recebeu, e o filtro, o pai
   assert.equal(doB.semCertificado, `O CNPJ ${cnpjB} não tem certificado digital. O grupo tem o de ${cnpjA}, que não serve para ler as notas deste. Envie o certificado dele em /admin/notas-fiscais, no painel do CNPJ.`)
 })
 
+// Cada CNPJ tem a sua linha de estado (0259): a tela mostra a de cada um, e a leitura de um não vira o estado do outro.
+test('grupo de 2 CNPJs com leitura nos dois: cada linha do painel mostra o estado do próprio CNPJ', async () => {
+  const s = await pagina.doisCnpjs(nome())
+  await estado(s.grupoId, s.cnpjAId, 656)
+  await pagina.db().execute(sql`insert into nfe_dfe_sync (grupo_id, cnpj_grupo_id, ult_nsu, max_nsu, ultimo_cstat, proxima_consulta_em, atualizado_em)
+    values (${s.grupoId}, ${s.cnpjBId}, '9', '9', 138, null, '2026-12-15T13:20:00Z')`)
+  const { linhas } = propsDe<{ linhas: LinhaLeitura[] }>(await abrir(s), 'painel')
+  const [doA, doB] = [linhas.find(l => l.id === s.cnpjAId)!, linhas.find(l => l.id === s.cnpjBId)!]
+  assert.deepEqual([doA.liberadoNoServidor, doA.avisos.map(a => a.tipo)], [false, ['erro']])
+  assert.match(doA.avisos[0].texto, /consumo indevido \(656\)/)
+  assert.deepEqual([doB.ultimaLeitura, doB.comErro, doB.liberadoNoServidor, doB.avisos, doB.proximaConsultaEmIso], ['15/12/2026 10:20', false, true, [], null])
+})
+
 test('leitura que falhou: a linha leva a hora e a marca de erro, mesmo quando a SEFAZ nunca respondeu a este CNPJ', async () => {
   const s = await pagina.doisCnpjs(nome())
   const doA = async () => propsDe<{ linhas: LinhaLeitura[] }>(await abrir(s), 'painel').linhas.find(l => l.id === s.cnpjAId)!

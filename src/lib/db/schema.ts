@@ -2189,9 +2189,8 @@ export const certificadosDigitais = pgTable('certificados_digitais', {
 // um lote: reinserir a mesma chave não duplica. A nota aparece uma vez no grupo,
 // no 1º CNPJ que a leu: no conflito o `cnpjGrupoId` não troca.
 //
-// A PK de nfe_dfe_sync segue em `grupoId` até a 0259 (etapa B do #629, release
-// posterior), porque o código anterior faz ON CONFLICT (grupo_id). Até lá o grupo
-// guarda o estado de 1 CNPJ só; o 2º CNPJ do grupo só lê depois da 0259.
+// A PK de nfe_dfe_sync é o CNPJ (0259, etapa B do #629): o NSU e a janela de 1 hora
+// são de cada CNPJ, e o grupo guarda uma linha por CNPJ que já leu.
 //
 // "Já lançada no MOVA" não é coluna aqui, é junção com motos.nota_fiscal_entrada
 // na hora de montar a tela — como campo, viraria uma segunda verdade que
@@ -2223,9 +2222,9 @@ export const nfeRecebidas = pgTable('nfe_recebidas', {
 ])
 
 export const nfeDfeSync = pgTable('nfe_dfe_sync', {
-  grupoId:           uuid('grupo_id').primaryKey().references(() => grupos.id, { onDelete: 'cascade' }),
-  /** CNPJ do grupo a que o estado pertence (0258). A PK segue em `grupoId` até a 0259, que a passa para este campo. */
-  cnpjGrupoId:       uuid('cnpj_grupo_id').notNull(),
+  grupoId:           uuid('grupo_id').notNull().references(() => grupos.id, { onDelete: 'cascade' }),
+  /** CNPJ do grupo a que o estado pertence: um por CNPJ (PK desde a 0259). */
+  cnpjGrupoId:       uuid('cnpj_grupo_id').primaryKey(),
   ultNsu:            text('ult_nsu').notNull().default('0'),
   maxNsu:            text('max_nsu').notNull().default('0'),
   proximaConsultaEm: timestamp('proxima_consulta_em', { withTimezone: true }),
@@ -2233,6 +2232,7 @@ export const nfeDfeSync = pgTable('nfe_dfe_sync', {
   ultimoErro:        text('ultimo_erro'),
   atualizadoEm:      timestamp('atualizado_em', { withTimezone: true }).notNull().defaultNow(),
 }, t => [
+  index('nfe_dfe_sync_grupo_id_idx').on(t.grupoId),
   foreignKey({ name: 'nfe_dfe_sync_cnpj_grupo_fkey', columns: [t.cnpjGrupoId, t.grupoId], foreignColumns: [cnpjsGrupo.id, cnpjsGrupo.grupoId] }),
 ])
 
