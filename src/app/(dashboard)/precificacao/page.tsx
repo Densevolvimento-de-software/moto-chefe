@@ -20,10 +20,10 @@ export default async function PrecificacaoPage({ searchParams }: { searchParams?
 
   const grupo = await getGrupoAtivo(usuario)
   // As taxas e o padrão do Simulador são da loja escolhida (#882); o `?loja=` forjado cai na primeira por nome.
-  const { lojas: lojasDoSeletor, lojaId } = await lojaDaTelaDeTaxas(usuario, grupo.id, (await searchParams)?.loja)
+  const { lojas: lojasDoSeletor, lojaId: lojaEscolhida } = await lojaDaTelaDeTaxas(usuario, grupo.id, (await searchParams)?.loja)
 
-  const loja = lojasDoSeletor.find(l => l.id === lojaId)
-  if (!lojaId || !loja) {
+  const loja = lojasDoSeletor.find(l => l.id === lojaEscolhida)
+  if (!loja) {
     return (
       <div className="space-y-2">
         <h1 className="text-2xl font-bold">Precificação</h1>
@@ -35,6 +35,7 @@ export default async function PrecificacaoPage({ searchParams }: { searchParams?
       </div>
     )
   }
+  const lojaId = loja.id
 
   const [taxasRow, custoPixTaxa, precos, catalogo, estoqueDisponivel, lojasEntrada] = await Promise.all([
     taxasDaLoja(lojaId),
