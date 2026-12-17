@@ -217,7 +217,7 @@ export function PainelCnpj({ grupoId, c, logoUrl, podeEditarCredencial, onFaltaN
             <div className="grid gap-3 md:grid-cols-2">
               <Campo label="CST IPI" valor={regra.cstIpi} onChange={setR('cstIpi')} placeholder="99" />
               <Campo label="CST IBS/CBS" valor={regra.cstIbsCbs} onChange={setR('cstIbsCbs')} placeholder="000" dica="Reforma tributária" />
-              <Campo label="Class. trib. IBS/CBS" valor={regra.classTribIbsCbs} onChange={setR('classTribIbsCbs')} placeholder="000001" />
+              <Campo label="Class. trib. IBS/CBS" valor={regra.classTribIbsCbs} onChange={setR('classTribIbsCbs')} placeholder="000001" dica="Obrigatória: 6 números. O código vem do contador" />
             </div>
 
             <div className="grid gap-3 md:grid-cols-2">
