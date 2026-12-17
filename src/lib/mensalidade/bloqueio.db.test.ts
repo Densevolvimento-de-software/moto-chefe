@@ -1,8 +1,8 @@
 // Teste de banco: roda contra o Postgres descartável do CI (job `banco` do ci.yml).
 // Como montar local: ver o cabeçalho de src/lib/efetivar-pedido.db.test.ts.
 // Bloqueio por loja (#704, PR3): quem cai na /mensalidade e o que a faixa do topo mostra, lidos do banco por `situacaoMensalidade`.
-// Até a 0257 o grupo só tem uma ficha (a unique por grupo fica): nos grupos de duas lojas, a loja A é a que tem a ficha ligada (a que
-// paga) e a B só tem cobrança. As contas com duas lojas que pagam estão na regra pura (regras.test.ts).
+// Nos grupos de duas lojas, a loja A é a que tem a ficha ligada (a que paga) e a B só tem cobrança. As contas com duas lojas que pagam
+// estão na regra pura (regras.test.ts) e, lidas do banco depois de o cron cobrar cada uma, em cobranca-cron.db.test.ts (#704, PR6).
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
@@ -58,7 +58,7 @@ const adminRede = (lojaId: string | null = null): Usuario =>
 
 /**
  * Grupo com a loja A (a da base), com ficha ligada que paga; `lojaB` e `cd` opcionais, sem ficha. `abrir` grava uma cobrança em
- * aberto da loja; a competência muda a cada uma porque a unique por grupo (até a 0257) deixa uma cobrança por competência no grupo.
+ * aberto da loja; a competência muda a cada uma só para as linhas do teste serem distinguíveis.
  */
 async function montar(tx: Tx, nome: string, o: { lojaB?: boolean; cd?: boolean; ficha?: false | { valorMensal: string | null } } = {}) {
   const base = await semearContaBase(tx, { prefixo: 'BLQ704', nome, cnpj: cnpjDeTeste() })

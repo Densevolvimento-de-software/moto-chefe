@@ -202,9 +202,9 @@ test('grupo de duas lojas da Conta A, com uma cobrança por loja: o sócio da Co
   const { a, b } = semente
   assert.ok(a && b)
   const segunda = await semearLoja(db, a.grupoId, nomeDeTeste(P, 'A', 'Segunda'))
-  // Outra competência que a da `mensalidadeA`: a unique por grupo (até a 0257) deixa uma cobrança por competência.
+  // A mesma competência que a da `mensalidadeA`: a cobrança é única por loja e competência, não por grupo.
   const [daSegunda] = await linhas(sql`insert into mensalidades (grupo_id, loja_id, competencia, valor, vencimento)
-    values (${a.grupoId}, ${segunda}, '2098-11', 499, '2098-11-10') returning id`)
+    values (${a.grupoId}, ${segunda}, '2099-01', 499, '2099-01-10') returning id`)
   usuarioDaSessao = { ...socioA, gruposAcesso: [b.grupoId], contaId: b.contaId }
   for (const id of [daSegunda.id, semente.mensalidadeA]) {
     assert.deepEqual(await linkPagamentoAction(id), { ok: false, erro: MENSALIDADE_NAO_ENCONTRADA })
@@ -215,5 +215,5 @@ test('grupo de duas lojas da Conta A, com uma cobrança por loja: o sócio da Co
   usuarioDaSessao = socioA
   assert.deepEqual(await linkPagamentoAction(daSegunda.id), { ok: true, url: `https://mp.teste/${P}` })
   assert.deepEqual(preferenciasCriadas, [daSegunda.id])
-  assert.deepEqual(titulosCriados, [`Mensalidade MOVA 2098-11 — ${nomeDeTeste(P, 'A', 'Segunda')}`])
+  assert.deepEqual(titulosCriados, [`Mensalidade MOVA 2099-01 — ${nomeDeTeste(P, 'A', 'Segunda')}`])
 })

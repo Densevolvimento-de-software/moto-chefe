@@ -42,7 +42,7 @@ export async function ligarFichaALoja(
 
   // O grupo já cobrou de uma loja que hoje não tem ficha: a ficha foi solta depois de cobrar (o grupo foi desligado dela e ligado de novo).
   // Ligar de novo recomeçaria a cobrança (a taxa do contrato antigo outra vez) ou nunca cobraria (a adesão do grupo já está na outra loja).
-  // Até a 0257 há uma ficha por grupo; com 2+, o PR6 revê esta regra.
+  // Só a cobrança de loja SEM ficha conta: a loja que tem ficha e cobrança não impede ligar a ficha de outra loja do grupo.
   const { rows: soltas } = await exec.execute(sql`select 1 from mensalidades m where m.grupo_id = ${ficha.grupoId}
     and not exists (select 1 from adesoes_mova o where o.loja_id = m.loja_id) limit 1`) as unknown as { rows: unknown[] }
   if (soltas.length > 0) return recusar('Este grupo já tem cobrança de uma loja que ficou sem ficha. Ligar por aqui erraria a cobrança: o acerto é no banco, com o time técnico.')

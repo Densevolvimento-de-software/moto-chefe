@@ -1,11 +1,11 @@
-// Teste de banco da migração 0256 (mensalidade por loja, ADR-0028, #704), que só expande.
+// Teste de banco das migrações 0256 (mensalidade por loja, ADR-0028, #704), que só expande, e 0257, que tira as três uniques por grupo.
 //
-// Parte 1: o SQL do arquivo da migração sobre dados "de antes". O banco do teste já tem a 0256 aplicada, e os arquivos
+// Parte 1: o SQL do arquivo da migração sobre dados "de antes". O banco do teste já tem a 0256 e a 0257 aplicadas, e os arquivos
 // do test:db rodam em paralelo nele: alterar `mensalidades` ou `adesoes_mova` de verdade seguraria lock que outro arquivo
 // espera. Por isso o `before` cria um schema só deste processo com cópias das tabelas (`create table ... like ... including
 // all`: colunas, defaults, NOT NULL, checks e índices), tira delas o que a 0256 pôs, e cada teste roda o arquivo da migração
 // ali, em transação desfeita, com `search_path = <schema>, pg_catalog`: o SQL só enxerga as cópias.
-// Parte 2: o schema real, como o `migrate.ts` o deixou: o SQL que o código da `dev` ainda manda (insert sem `loja_id` e
+// Parte 2: o schema real, como o `migrate.ts` o deixou (com a 0257): o SQL que o código anterior ainda manda (insert sem `loja_id` e
 // `on conflict do nothing` sem alvo, como em `gerar.ts` e `adesao.ts`) e as recusas do gatilho. Só linhas do próprio teste.
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -22,6 +22,7 @@ process.env.DATABASE_URL = url
 
 const PREFIXO = 'MPL704'
 const MIGRACAO = readFileSync('src/lib/db/migrations/0256_mensalidade_por_loja.sql', 'utf8')
+const MIGRACAO_0257 = readFileSync('src/lib/db/migrations/0257_mensalidade_sem_unique_por_grupo.sql', 'utf8')
 const FRASE_CD = 'O CD não paga mensalidade'
 const FRASE_OUTRO_GRUPO = 'A loja é de outro grupo'
 
@@ -33,13 +34,20 @@ const espelho = `mig704_${process.pid}`
 const TABELAS_ESPELHADAS = ['contas', 'grupos', 'lojas', 'mensalidades', 'adesoes_mova', 'contratos_adesao']
 
 // Estado de antes da 0256: a cópia do schema real traz o que a 0256 pôs, e sai junto com a coluna (levam o NOT NULL, as
-// uniques e o check que a citam). `if exists` deixa o espelho montar também num banco que ainda não tem a 0256.
+// uniques e o check que a citam). `if exists` deixa o espelho montar também num banco que ainda não tem a 0256. As três uniques por
+// grupo (0128, 0179, 0127) a 0257 tirou do schema real: entram de volta na cópia, que é o estado em que a 0256 e a 0257 rodam.
 async function criarEspelho() {
   await db.execute(sql.raw(`drop schema if exists ${espelho} cascade`))
   await db.execute(sql.raw(`create schema ${espelho}`))
   for (const t of TABELAS_ESPELHADAS) await db.execute(sql.raw(`create table ${espelho}.${t} (like public.${t} including all)`))
   await db.execute(sql.raw(`alter table ${espelho}.mensalidades drop column if exists loja_id`))
   await db.execute(sql.raw(`alter table ${espelho}.adesoes_mova drop column if exists loja_id, drop column if exists loja_ligada_em`))
+  await db.execute(sql.raw(`alter table ${espelho}.mensalidades add constraint mensalidades_grupo_competencia unique (grupo_id, competencia)`))
+  await db.execute(sql.raw(`create unique index mensalidades_uma_adesao_por_grupo on ${espelho}.mensalidades (grupo_id) where tipo = 'adesao'`))
+  await db.execute(sql.raw(`create unique index adesoes_mova_grupo_id_unico on ${espelho}.adesoes_mova (grupo_id) where grupo_id is not null`))
+  // Os dois índices por grupo são da 0257 (o `like including all` os copiou do schema real); antes dela não existem.
+  await db.execute(sql.raw(`drop index ${espelho}.mensalidades_grupo_id_idx`))
+  await db.execute(sql.raw(`drop index ${espelho}.adesoes_mova_grupo_id_idx`))
   // Sem os gatilhos de CNPJ do grupo (0227), a cópia não preenche cnpj_grupo_id; este teste não lê CNPJ.
   await db.execute(sql.raw(`alter table ${espelho}.lojas drop constraint if exists lojas_cnpj_por_tipo_check`))
 }
@@ -110,6 +118,7 @@ const fichaPorId = async (tx: Executor, id: string) =>
     select grupo_id, loja_id, loja_ligada_em from adesoes_mova where id = ${id}`))[0]
 
 const rodarMigracao = (tx: Executor) => tx.execute(sql.raw(MIGRACAO))
+const rodarMigracao0257 = (tx: Executor) => tx.execute(sql.raw(MIGRACAO_0257))
 // Aborta no savepoint: a transação do teste segue de pé para conferir que nada ficou. P0001 é o `raise exception` sem código.
 const migracaoAbortada = (tx: ExecutorComSavepoint, frase: string) => recusado(tx, sp => rodarMigracao(sp), { codigo: 'P0001', mensagem: frase })
 const colunasDaLoja = async (tx: Executor) =>
@@ -208,25 +217,64 @@ test('grupo com várias lojas e sem cobrança nem ficha não impede a migração
   assert.deepEqual(await lojaDaFicha(tx, semLoja.grupoId), { loja_id: null, loja_ligada_em: null })
 }))
 
-test('sem as uniques por grupo (a 0257 as tira), a mesma loja não repete competência, adesão nem ficha, e outra loja do grupo cabe', () => noEspelho(async tx => {
+// ─── Parte 1b: a 0257, sobre o estado em que a 0256 deixou as tabelas ─────────
+
+const unicasPorGrupo = (tx: Executor) => linhas<{ nome: string }>(tx, sql`
+  select indexname as nome from pg_indexes where schemaname = ${espelho} and indexname in
+    ('mensalidades_grupo_competencia', 'mensalidades_uma_adesao_por_grupo', 'adesoes_mova_grupo_id_unico') order by 1`)
+const NOMES_POR_GRUPO = ['adesoes_mova_grupo_id_unico', 'mensalidades_grupo_competencia', 'mensalidades_uma_adesao_por_grupo']
+
+test('antes da 0257, a 2ª loja do grupo não cobra a mesma competência, não tem a sua adesão nem a sua ficha; depois dela cabe tudo, e a mesma loja segue sem repetir', () => noEspelho(async tx => {
   const base = await novoGrupo(tx, 'Uniques')
   const segunda = await semearLoja(tx, base.grupoId, nomeDeTeste(PREFIXO, 'Uniques', 'Segunda'))
   await rodarMigracao(tx)
-  // Pelos nomes que o Postgres dá às cópias; se mudarem, o teste falha alto aqui. Com a unique por grupo no lugar, ela
-  // responderia sozinha pela loja única do grupo e este teste não provaria a por loja.
-  await tx.execute(sql`alter table mensalidades drop constraint mensalidades_grupo_id_competencia_key`)
-  await tx.execute(sql`drop index mensalidades_grupo_id_idx`)
-  await tx.execute(sql`drop index adesoes_mova_grupo_id_idx`)
-
   await mensalidadeComLoja(tx, base.grupoId, base.lojaId)
-  await mensalidadeComLoja(tx, base.grupoId, segunda)
-  await recusado(tx, sp => mensalidadeComLoja(sp, base.grupoId, base.lojaId), { codigo: '23505', constraint: 'mensalidades_loja_competencia' })
   await mensalidadeComLoja(tx, base.grupoId, base.lojaId, 'adesao')
-  await mensalidadeComLoja(tx, base.grupoId, segunda, 'adesao')
-  await recusado(tx, sp => mensalidadeComLoja(sp, base.grupoId, base.lojaId, 'adesao'), { codigo: '23505', constraint: 'mensalidades_uma_adesao_por_loja' })
   await fichaComLoja(tx, base.grupoId, base.lojaId)
+  await recusado(tx, sp => mensalidadeComLoja(sp, base.grupoId, segunda), { codigo: '23505', constraint: 'mensalidades_grupo_competencia' })
+  await recusado(tx, sp => mensalidadeComLoja(sp, base.grupoId, segunda, 'adesao'), { codigo: '23505', constraint: 'mensalidades_uma_adesao_por_grupo' })
+  await recusado(tx, sp => fichaComLoja(sp, base.grupoId, segunda), { codigo: '23505', constraint: 'adesoes_mova_grupo_id_unico' })
+  assert.deepEqual((await unicasPorGrupo(tx)).map(u => u.nome), NOMES_POR_GRUPO)
+
+  await rodarMigracao0257(tx)
+
+  assert.deepEqual(await unicasPorGrupo(tx), [])
+  await mensalidadeComLoja(tx, base.grupoId, segunda)
+  await mensalidadeComLoja(tx, base.grupoId, segunda, 'adesao')
   await fichaComLoja(tx, base.grupoId, segunda)
+  // As por loja, da 0256, seguram sozinhas.
+  await recusado(tx, sp => mensalidadeComLoja(sp, base.grupoId, base.lojaId), { codigo: '23505', constraint: 'mensalidades_loja_competencia' })
+  await recusado(tx, sp => mensalidadeComLoja(sp, base.grupoId, base.lojaId, 'adesao'), { codigo: '23505', constraint: 'mensalidades_uma_adesao_por_loja' })
   await recusado(tx, sp => fichaComLoja(sp, base.grupoId, base.lojaId), { codigo: '23505', constraint: 'adesoes_mova_loja_id_unico' })
+}))
+
+test('a 0257 não tira nada se faltar uma trava por loja da 0256, e diz qual', () => noEspelho(async tx => {
+  await rodarMigracao(tx)
+  await tx.execute(sql`alter table mensalidades drop constraint mensalidades_loja_competencia`)
+  await tx.execute(sql`drop index adesoes_mova_loja_id_unico`)
+
+  await recusado(tx, sp => rodarMigracao0257(sp), { codigo: 'P0001', mensagem: '0257: faltam as travas por loja da 0256 (adesoes_mova_loja_id_unico, mensalidades_loja_competencia)' })
+
+  assert.deepEqual((await unicasPorGrupo(tx)).map(u => u.nome), NOMES_POR_GRUPO)
+}))
+
+test('a 0257 sobre dados reais: as cobranças e as fichas ficam como estavam, e ela não mexe nos gatilhos nem nas colunas', () => noEspelho(async tx => {
+  const base = await novoGrupo(tx, 'Dados')
+  await cobrancasDeTodosOsEstados(tx, base.grupoId)
+  await semearAdesao(tx, base)
+  await rodarMigracao(tx)
+  const cobrancas = await cobrancasSemLoja(tx, base.grupoId)
+  const fichas = await fichasSemLoja(tx, base.grupoId)
+  const gatilhos = () => linhas(tx, sql`select tgname as nome from pg_trigger where not tgisinternal and tgrelid in (${sql.raw(`'${espelho}.mensalidades'::regclass, '${espelho}.adesoes_mova'::regclass`)}) order by 1`)
+  const antes = await gatilhos()
+
+  await rodarMigracao0257(tx)
+
+  assert.deepEqual(await cobrancasSemLoja(tx, base.grupoId), cobrancas)
+  assert.deepEqual(await fichasSemLoja(tx, base.grupoId), fichas)
+  assert.deepEqual(await lojasDasCobrancas(tx, base.grupoId), Array(5).fill(base.lojaId))
+  assert.deepEqual(await gatilhos(), antes)
+  assert.ok(antes.length >= 2, 'os dois gatilhos da 0256 seguem')
 }))
 
 // ─── Parte 2: o schema real ──────────────────────────────────────────────────
@@ -366,7 +414,7 @@ test('ficha: ligar à loja do grupo passa; loja sem grupo na ficha é recusada p
   await recusado(tx, sp => fichaComLoja(sp, null, base.lojaId), { codigo: '23514', constraint: 'adesoes_mova_loja_com_grupo' })
 }))
 
-test('schema real: as uniques por grupo ficam, as por loja entram, a FK é simples e as colunas têm a nulidade combinada', async () => {
+test('schema real: as uniques por grupo saíram, as por loja ficam, a FK é simples e as colunas têm a nulidade combinada', async () => {
   const constraints = await linhas<{ nome: string; tipo: string; referencia: string | null }>(db, sql`
     select conname as nome, contype as tipo, case when contype = 'f' then confrelid::regclass::text end as referencia from pg_constraint
     where conrelid in ('public.mensalidades'::regclass, 'public.adesoes_mova'::regclass)
@@ -375,14 +423,17 @@ test('schema real: as uniques por grupo ficam, as por loja entram, a FK é simpl
   assert.deepEqual(constraints.map(c => [c.nome, c.tipo, c.referencia]), [
     ['adesoes_mova_loja_com_grupo', 'c', null],
     ['adesoes_mova_loja_id_fkey', 'f', 'lojas'],
-    ['mensalidades_grupo_competencia', 'u', null],
     ['mensalidades_loja_competencia', 'u', null],
     ['mensalidades_loja_id_fkey', 'f', 'lojas'],
   ])
   const indices = await linhas<{ nome: string }>(db, sql`select indexname as nome from pg_indexes where schemaname = 'public'
     and indexname in ('mensalidades_uma_adesao_por_grupo', 'mensalidades_uma_adesao_por_loja', 'adesoes_mova_grupo_id_unico', 'adesoes_mova_loja_id_unico')
     and indexdef like 'CREATE UNIQUE INDEX%' and indexdef like '% WHERE %' order by 1`)
-  assert.deepEqual(indices.map(i => i.nome), ['adesoes_mova_grupo_id_unico', 'adesoes_mova_loja_id_unico', 'mensalidades_uma_adesao_por_grupo', 'mensalidades_uma_adesao_por_loja'])
+  assert.deepEqual(indices.map(i => i.nome), ['adesoes_mova_loja_id_unico', 'mensalidades_uma_adesao_por_loja'])
+  // As consultas por grupo (layout, ligação das fichas, cron) seguem; sem estes viram varredura da tabela.
+  const porGrupo = await linhas<{ nome: string }>(db, sql`select indexname as nome from pg_indexes where schemaname = 'public'
+    and indexname in ('mensalidades_grupo_id_idx', 'adesoes_mova_grupo_id_idx') and indexdef not like 'CREATE UNIQUE%' order by 1`)
+  assert.deepEqual(porGrupo.map(i => i.nome), ['adesoes_mova_grupo_id_idx', 'mensalidades_grupo_id_idx'])
   const colunas = await linhas<{ tabela: string; coluna: string; nulo: string }>(db, sql`
     select table_name as tabela, column_name as coluna, is_nullable as nulo from information_schema.columns
     where table_schema = 'public' and (table_name, column_name) in (('mensalidades', 'loja_id'), ('adesoes_mova', 'loja_id'), ('adesoes_mova', 'loja_ligada_em')) order by 1, 2`)
@@ -390,3 +441,16 @@ test('schema real: as uniques por grupo ficam, as por loja entram, a FK é simpl
     ['adesoes_mova', 'loja_id', 'YES'], ['adesoes_mova', 'loja_ligada_em', 'YES'], ['mensalidades', 'loja_id', 'NO'],
   ])
 })
+
+test('schema real: um grupo de duas lojas tem uma cobrança por loja na mesma competência, uma adesão e uma ficha por loja; o código anterior segue recusado nele', () => emTransacaoDesfeita(async tx => {
+  const base = await novoGrupo(tx, 'Duas cobram')
+  const segunda = await semearLoja(tx, base.grupoId, nomeDeTeste(PREFIXO, 'Duas cobram', 'Segunda'))
+  for (const lojaId of [base.lojaId, segunda]) {
+    await mensalidadeComLoja(tx, base.grupoId, lojaId)
+    await mensalidadeComLoja(tx, base.grupoId, lojaId, 'adesao')
+    await fichaComLoja(tx, base.grupoId, lojaId)
+  }
+  assert.deepEqual((await lojasDasCobrancas(tx, base.grupoId)).sort(), [base.lojaId, base.lojaId, segunda, segunda].sort())
+  // Sem a loja, o gatilho não escolhe entre duas: a recusa é a mesma de antes (NOT NULL).
+  for (const inserir of CODIGO_ANTERIOR) await recusado(tx, sp => inserir(sp, base.grupoId), { codigo: '23502', coluna: 'loja_id' })
+}))

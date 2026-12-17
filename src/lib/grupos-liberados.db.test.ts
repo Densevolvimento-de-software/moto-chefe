@@ -142,8 +142,8 @@ test('revogar corta na hora; grupo bloqueado por mensalidade também', async () 
   }), Desfazer)
 })
 
-// Mensalidade por loja (#704): o acesso liberado cai pela mesma regra do sócio (`deveCairNaTela`), só com a mensalidade. Até a 0257
-// o grupo tem uma ficha só: a loja do cenário (A) é a que paga, e a B só tem cobrança.
+// Mensalidade por loja (#704): o acesso liberado cai pela mesma regra do sócio (`deveCairNaTela`), só com a mensalidade. A loja do
+// cenário (A) é a que paga, por ter a ficha ligada, e a B só tem cobrança.
 async function grupoLiberadoComDuasLojas(tx: Tx) {
   const c = await cenario(tx)
   const lojaB = (await linha(tx, sql`insert into lojas (nome, cidade, endereco, grupo_id) values ('Loja B Liberado', 'C', 'R', ${c.liberado.grupo}) returning id`)).id
