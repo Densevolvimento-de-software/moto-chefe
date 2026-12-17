@@ -37,8 +37,10 @@ afterEach(async () => {
 })
 
 const VISTA = new Date('2026-12-16T20:19:00Z')
+// Cada conta nasce com um id próprio (quem precisa de um id certo passa `id`).
+let proximoId = 0
 const conta = (o: Partial<ContaGuardada> = {}): ContaGuardada =>
-  ({ id: 'x', banco: 'Banco Ficticio', tipo: 'corrente', final: '2468', titularDocumento: null, vistaEm: VISTA, ausenteDesde: null,
+  ({ id: `conta-${++proximoId}`, banco: 'Banco Ficticio', tipo: 'corrente', final: '2468', titularDocumento: null, vistaEm: VISTA, ausenteDesde: null,
     pix: false, despesa: false, despesaDesde: null, pixCustoTaxa: '0.000000', respondidoEm: null, ...o })
 const respondida = (o: Partial<ContaGuardada> = {}) => conta({ respondidoEm: VISTA, ...o })
 
@@ -49,7 +51,11 @@ type Opcoes = { convertido?: boolean; conhecidos?: ReadonlyMap<string, TitularCo
 async function montarLista(contas: ContaGuardada[], { convertido = true, conhecidos = new Map(), envolver }: Opcoes = {}) {
   globalThis.fetch = (async () => ({ json: async () => ({ ok: true, situacao: 'lida' }) })) as unknown as typeof fetch
   const { ContasDoGrupo } = await import('./contas-do-grupo')
-  const props = (cs: ContaGuardada[]) => ({ grupoId: 'g1', temUrl: true, temIdsPix: false, convertido, linhas: resumoDaLista(cs, conhecidos).linhas, presentes: cs.length, ultimaLeitura: null })
+  const props = (cs: ContaGuardada[]) => {
+    // A lista usa o id da conta como key: duas contas do fixture com o mesmo id repetem key no React e o teste passa a depender de qual linha ele pega.
+    assert.equal(new Set(cs.map(c => c.id)).size, cs.length, 'fixture com id de conta repetido')
+    return { grupoId: 'g1', temUrl: true, temIdsPix: false, convertido, linhas: resumoDaLista(cs, conhecidos).linhas, presentes: cs.length, ultimaLeitura: null }
+  }
   const t = await montarDialogo(envolver ? await envolver(ContasDoGrupo) : ContasDoGrupo, props(contas))
   await t.act(async () => { await esperar(20) })
   zerarFronteiras()
