@@ -6,7 +6,7 @@ import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomInt, randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { cnpjDeTeste, cnpjIdDoGrupo, semearContaBase, semearDoisCnpjs, semearModelo, semearUsuario, semearVenda } from '@/test/semear-conta'
+import { cnpjDeTeste, cnpjDoId, cnpjIdDoGrupo, semearContaBase, semearDoisCnpjs, semearModelo, semearSegundoCnpj, semearUsuario, semearVenda } from '@/test/semear-conta'
 import { semearVendaMoto, type Pagamentos } from '@/test/semear-alvos-conciliacao'
 import type { PagamentoMp } from './point'
 import credito3x from '@/test/mercadopago-sintetico/credito-3x.json'
@@ -448,4 +448,38 @@ test('grupo de 1 CNPJ com titular de fora: a linha grava o único CNPJ e casa co
   assert.deepEqual(await importar(a, [pg(credito3x, { id })]), { ...NADA, conciliadas: 1 })
   assert.deepEqual(await execRows(sql`select venda_id, cnpj_grupo_id from conciliacoes_cartao where grupo_id = ${a.grupoId} and nsu = ${String(id)}`),
     [{ venda_id: vendaId, cnpj_grupo_id: await cnpjIdDoGrupo(db, a.grupoId) }])
+})
+
+// Troca de titular: o grupo importou com 1 CNPJ (A, titular de fora), ganha o 2º (B) e a credencial passa a ser dele.
+// O id do pagamento já gravado em A segue sendo a mesma linha: volta como duplicada, sem linha nova em B, e o estorno marca a de A.
+async function trocarTitularParaSegundoCnpj(c: Conta) {
+  const cnpjAId = await cnpjIdDoGrupo(db, c.grupoId) // antes de semear o 2º: o helper só serve a grupo de 1 CNPJ
+  const cnpjBId = await semearSegundoCnpj(db, c.grupoId)
+  await db.execute(sql`update mercadopago_config set titular_documento = ${await cnpjDoId(db, cnpjBId)} where grupo_id = ${c.grupoId}`)
+  return { cnpjAId }
+}
+
+test('troca de titular para o 2º CNPJ do grupo: o id já gravado no CNPJ A volta como duplicada, sem linha nova no CNPJ B', async () => {
+  const c = await semearConta('TT')
+  await db.execute(sql`update mercadopago_config set titular_documento = ${cnpjDeTeste()} where grupo_id = ${c.grupoId}`)
+  const id = novoId()
+  assert.deepEqual(await importar(c, [pg(credito3x, { id })]), { ...NADA, pendentes: 1 })
+  const { cnpjAId } = await trocarTitularParaSegundoCnpj(c)
+
+  assert.deepEqual(await importar(c, [pg(credito3x, { id })]), { ...NADA, duplicadas: 1 })
+  assert.deepEqual(await execRows(sql`select cnpj_grupo_id from conciliacoes_cartao where grupo_id = ${c.grupoId} and nsu = ${String(id)}`),
+    [{ cnpj_grupo_id: cnpjAId }])
+})
+
+test('troca de titular para o 2º CNPJ do grupo: o estorno do id gravado no CNPJ A marca a linha de A', async () => {
+  const c = await semearConta('TE')
+  await db.execute(sql`update mercadopago_config set titular_documento = ${cnpjDeTeste()} where grupo_id = ${c.grupoId}`)
+  const vendaId = await venda(c, [{ tipo: 'cartao_credito', valor: 200, parcelas: 1 }])
+  const id = novoId()
+  assert.deepEqual(await importar(c, [aprovado(creditoEstornado, id)]), { ...NADA, conciliadas: 1 })
+  const { cnpjAId } = await trocarTitularParaSegundoCnpj(c)
+
+  assert.deepEqual(await importar(c, [pg(creditoEstornado, { id })]), { ...NADA, estornos: 1 })
+  assert.deepEqual(await execRows(sql`select cnpj_grupo_id, status, conciliado, venda_id from conciliacoes_cartao where grupo_id = ${c.grupoId} and nsu = ${String(id)}`),
+    [{ cnpj_grupo_id: cnpjAId, status: 'estornado', conciliado: false, venda_id: vendaId }])
 })

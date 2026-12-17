@@ -103,6 +103,8 @@ async function desfechoDoPagamento(tx: Tx, grupoId: string, cnpjGrupoId: string,
   }
 }
 
+// Por grupo, sem o CNPJ: o id do pagamento é da conta do Mercado Pago e não se repete entre os CNPJs do grupo. Se o titular da
+// credencial passa a ser outro CNPJ do grupo, o pagamento já gravado no anterior não duplica e o estorno dele ainda acha a linha.
 const chaveDaLinha = (grupoId: string, nsu: string) =>
   and(eq(conciliacoesCartao.grupoId, grupoId), eq(conciliacoesCartao.operadora, OPERADORA), eq(conciliacoesCartao.nsu, nsu))
 
@@ -118,9 +120,12 @@ async function gravarLinha(tx: Tx, grupoId: string, cnpjGrupoId: string, lojaIds
   const linha = linhaDaTransacao(grupoId, cnpjGrupoId, OPERADORA, t, alvos, agora)
 
   const inseridas = await tx.insert(conciliacoesCartao).values(linha)
-    // Sem alvo: cobre o índice da 0182 (por grupo) e o da 0246 (por CNPJ) na janela até a 0247, e segue certo depois dela.
-    // Com o alvo só da 0246, a corrida no índice da 0182 virava erro de unicidade.
-    .onConflictDoNothing()
+    // Índice único parcial da 0246, (cnpj_grupo_id, operadora, nsu) where nsu is not null: corrida com outra rodada do mesmo CNPJ.
+    // O select de cima é que dá 'duplicadas' fora da corrida, sem casar de novo nem mexer no vínculo.
+    .onConflictDoNothing({
+      target: [conciliacoesCartao.cnpjGrupoId, conciliacoesCartao.operadora, conciliacoesCartao.nsu],
+      where: sql`nsu is not null`,
+    })
     .returning({ id: conciliacoesCartao.id })
   if (inseridas.length === 0) return 'duplicadas'
   return linha.conciliado ? 'conciliadas' : 'pendentes'
