@@ -45,6 +45,9 @@ async function criarEspelho() {
   await db.execute(sql.raw(`alter table ${espelho}.mensalidades add constraint mensalidades_grupo_competencia unique (grupo_id, competencia)`))
   await db.execute(sql.raw(`create unique index mensalidades_uma_adesao_por_grupo on ${espelho}.mensalidades (grupo_id) where tipo = 'adesao'`))
   await db.execute(sql.raw(`create unique index adesoes_mova_grupo_id_unico on ${espelho}.adesoes_mova (grupo_id) where grupo_id is not null`))
+  // Os dois índices por grupo são da 0257 (o `like including all` os copiou do schema real); antes dela não existem.
+  await db.execute(sql.raw(`drop index ${espelho}.mensalidades_grupo_id_idx`))
+  await db.execute(sql.raw(`drop index ${espelho}.adesoes_mova_grupo_id_idx`))
   // Sem os gatilhos de CNPJ do grupo (0227), a cópia não preenche cnpj_grupo_id; este teste não lê CNPJ.
   await db.execute(sql.raw(`alter table ${espelho}.lojas drop constraint if exists lojas_cnpj_por_tipo_check`))
 }
@@ -427,6 +430,10 @@ test('schema real: as uniques por grupo saíram, as por loja ficam, a FK é simp
     and indexname in ('mensalidades_uma_adesao_por_grupo', 'mensalidades_uma_adesao_por_loja', 'adesoes_mova_grupo_id_unico', 'adesoes_mova_loja_id_unico')
     and indexdef like 'CREATE UNIQUE INDEX%' and indexdef like '% WHERE %' order by 1`)
   assert.deepEqual(indices.map(i => i.nome), ['adesoes_mova_loja_id_unico', 'mensalidades_uma_adesao_por_loja'])
+  // As consultas por grupo (layout, ligação das fichas, cron) seguem; sem estes viram varredura da tabela.
+  const porGrupo = await linhas<{ nome: string }>(db, sql`select indexname as nome from pg_indexes where schemaname = 'public'
+    and indexname in ('mensalidades_grupo_id_idx', 'adesoes_mova_grupo_id_idx') and indexdef not like 'CREATE UNIQUE%' order by 1`)
+  assert.deepEqual(porGrupo.map(i => i.nome), ['adesoes_mova_grupo_id_idx', 'mensalidades_grupo_id_idx'])
   const colunas = await linhas<{ tabela: string; coluna: string; nulo: string }>(db, sql`
     select table_name as tabela, column_name as coluna, is_nullable as nulo from information_schema.columns
     where table_schema = 'public' and (table_name, column_name) in (('mensalidades', 'loja_id'), ('adesoes_mova', 'loja_id'), ('adesoes_mova', 'loja_ligada_em')) order by 1, 2`)

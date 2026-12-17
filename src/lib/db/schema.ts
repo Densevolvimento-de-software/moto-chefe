@@ -2305,6 +2305,7 @@ export const adesoesMova = pgTable('adesoes_mova', {
   portalAplicadoEm: timestamp('portal_aplicado_em', { withTimezone: true }),
 }, t => [
   uniqueIndex('adesoes_mova_loja_id_unico').on(t.lojaId).where(sql`loja_id is not null`),
+  index('adesoes_mova_grupo_id_idx').on(t.grupoId).where(sql`grupo_id is not null`),
 ])
 
 // ─── contratos_adesao ────────────────────────────────────────────────────────
@@ -2394,6 +2395,7 @@ export const mensalidades = pgTable('mensalidades', {
 }, t => [
   unique('mensalidades_loja_competencia').on(t.lojaId, t.competencia),
   uniqueIndex('mensalidades_uma_adesao_por_loja').on(t.lojaId).where(sql`tipo = 'adesao'`),
+  index('mensalidades_grupo_id_idx').on(t.grupoId),
 ])
 
 // Log cru das notificações do Mercado Pago: idempotência e diagnóstico.

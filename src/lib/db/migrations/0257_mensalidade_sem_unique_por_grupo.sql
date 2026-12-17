@@ -21,3 +21,8 @@ end $$;
 alter table mensalidades drop constraint mensalidades_grupo_competencia;
 drop index mensalidades_uma_adesao_por_grupo;
 drop index adesoes_mova_grupo_id_unico;
+
+-- As três que saíram eram os únicos índices começados por grupo_id nestas tabelas, e as consultas por grupo seguem (cobranças abertas do
+-- layout a cada página, ligação das fichas, cron, vínculo da ficha ao grupo). Sem estes, viram varredura da tabela.
+create index mensalidades_grupo_id_idx on mensalidades (grupo_id);
+create index adesoes_mova_grupo_id_idx on adesoes_mova (grupo_id) where grupo_id is not null;
