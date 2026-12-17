@@ -88,9 +88,9 @@ test('com URL no grupo, pede confirmação com a frase da troca; Cancelar e Esca
   assert.equal(roteador.refresh.mock.callCount(), 0)
 })
 
-test('"Trocar URL" na confirmação testa e grava: envia o pedido uma vez, fecha a caixa e esvazia o campo', async () => {
+test('"Trocar URL" na confirmação testa e grava: envia o pedido uma vez, sem os espaços das pontas, fecha a caixa e esvazia o campo', async () => {
   const t = await montar({ temUrl: true })
-  await t.preencher('url-do-grupo', URL_COLADA)
+  await t.preencher('url-do-grupo', `  ${URL_COLADA} `)
   await salvar(t)
   await t.clique('Trocar URL', 30)
   await esperar(DEPOIS_DA_ANIMACAO_MS)

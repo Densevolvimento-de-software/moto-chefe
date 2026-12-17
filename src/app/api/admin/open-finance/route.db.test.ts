@@ -306,21 +306,23 @@ test('URL vazia ou sem https recusa com a frase do protótipo, antes de qualquer
   assert.deepEqual(await estadoDe(a), antes)
 })
 
-test('URL que não responde (recusa com a URL no texto, HTTP 500, sessão que falha, conta sem id): frase fixa, com "A URL anterior segue valendo." só quando havia uma, e nada muda', async () => {
+test('URL que não responde (rede que cai com a URL no texto, recusa, HTTP 500, sessão que falha, conta sem id): frase fixa, com "A URL anterior segue valendo." só quando havia uma, e nada muda', async () => {
   await ligarLiberacao(db, CHAVE, 'todos')
   sessao = geral
-  const cenarios: CenarioMcpai[] = [
-    { lista: { BANK: { recusa: `falhou em ${URL_NOVA('x')}` } } },
-    { lista: { BANK: { http: 500 } } },
-    { initialize: { http: 500 } },
-    { contas: { BANK: [banco('')] } },
+  const caiAConexao = async () => { throw new Error(`falha de rede em ${URL_NOVA('x')}`) }
+  const cenarios: [CenarioMcpai, (() => Promise<unknown>)?][] = [
+    [{}, caiAConexao],
+    [{ lista: { BANK: { recusa: `falhou em ${URL_NOVA('x')}` } } }],
+    [{ lista: { BANK: { http: 500 } } }],
+    [{ initialize: { http: 500 } }],
+    [{ contas: { BANK: [banco('')] } }],
   ]
   for (const comAnterior of [false, true]) {
     const a = await grupo('a', comAnterior)
     if (comAnterior) await guardar(a, novoId('guardada'))
     const antes = await estadoDe(a)
-    for (const cenario of cenarios) {
-      instalar(cenario)
+    for (const [cenario, gancho] of cenarios) {
+      instalar(cenario, gancho)
       const r = await chamar({ grupoId: a.grupoId, url: URL_NOVA('x') }, MESMO_SITE)
       falso?.restaurar()
       assert.deepEqual(r, { status: 502, corpo: { ok: false, situacao: 'falhou', erro: FRASE_NAO_RESPONDEU + (comAnterior ? FRASE_ANTERIOR : '') } }, JSON.stringify(cenario))
