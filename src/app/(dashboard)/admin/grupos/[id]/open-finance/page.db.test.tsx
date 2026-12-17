@@ -2,7 +2,6 @@
 // aparece em cada linha e o que nunca vai ao navegador. Só a fronteira de fora é simulada (sessão, cookies, redirect e notFound do Next,
 // em `paginaPorConta`); a lista, o titular, a chave por grupo e os papéis rodam de verdade. A leitura no mcp.ai não é chamada aqui:
 // ela é da rota (PR A) e dispara no navegador.
-process.env.CERT_MASTER_KEY ??= 'c'.repeat(64)
 import { before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -16,6 +15,7 @@ import { sessaoDe } from '@/test/sessao'
 import { desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
 import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
 
+process.env.CERT_MASTER_KEY ??= 'c'.repeat(64)
 const PREFIXO = 'OFPAG'
 const CHAVE = 'open_finance_por_conta'
 const pagina = paginaPorConta(PREFIXO)
