@@ -378,6 +378,17 @@ test('T12: gravar atualiza o cartão e relê a Nota Gateway uma vez, em silênci
   assert.equal(situacao.mock.callCount(), 4)
 })
 
+test('T12: a NG guarda a série com zeros ("002") e a gravação devolve "2": a última do MOVA continua no cartão, também com a releitura falhando', async () => {
+  situacao.mock.mockImplementationOnce(async () => lida(painelDe({ Homologacao: { atual: { serie: '002', proximoNumero: 15 }, ultimaDoMova: 14 } })), 0)
+  situacao.mock.mockImplementationOnce(async () => ({ ok: false as const, erro: 'A Nota Gateway não respondeu' }), 1)
+  const t = await abrir()
+  assert.ok(textoDo(cartao('Homologação')).includes('Na Nota Gateway: série 002, próximo número 15'))
+  await preencher('Homologação', 'Próximo número', '20')
+  await t.clique('Salvar numeração de homologação')
+  const homologacao = textoDo(cartao('Homologação'))
+  assert.ok(homologacao.includes('Na Nota Gateway: série 2, próximo número 20') && homologacao.includes('Último número usado pelo MOVA na série 2: 14'))
+})
+
 test('T12: a releitura de uma gravação anterior que chega depois da releitura da mais nova não a desfaz', async () => {
   gravar.mock.mockImplementation(async p => ({ ok: true, numeracao: { serie: p.serie, proximoNumero: p.proximoNumero } }))
   let primeira!: (s: SituacaoNaNg) => void

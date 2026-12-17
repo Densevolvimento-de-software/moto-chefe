@@ -11,6 +11,7 @@ import { LogoDanfeSecao } from './logo-danfe'
 import { avisoDeVencimento, faltaNumeracaoDoPainel } from './resumo-cnpj'
 import { dataPuraBr, hojeBrt } from '@/lib/data-venda'
 import { formatarCpfCnpj } from '@/lib/documento'
+import { semZerosAEsquerda } from '@/lib/texto'
 import { salvarCredencialAction, salvarRegraAction, situacaoNaNgAction } from '../actions'
 import type { LinhaCnpj, RegraDoCnpj } from '@/lib/notagateway/notas-fiscais-tela'
 import type { SituacaoNaNg } from '@/lib/notagateway/situacao-na-ng'
@@ -292,8 +293,8 @@ function useSituacaoNaNg(grupoId: string, cnpjGrupoId: string, leitura: number, 
     setGuardada(g => {
       if (g?.chave !== chave || !g.situacao.ok || !g.situacao.numeracao) return g
       const antes = g.situacao.numeracao[ambiente]
-      // A última do MOVA lida é da série que a NG tinha; em outra série ela não vale até uma nova leitura.
-      const ultimaDoMova = atual && antes.atual?.serie === atual.serie ? antes.ultimaDoMova : null
+      // A última do MOVA lida é da série que a NG tinha; em outra série ela não vale até uma nova leitura. "001" da NG e "1" da gravação são a mesma série.
+      const ultimaDoMova = atual && semZerosAEsquerda(antes.atual?.serie) === semZerosAEsquerda(atual.serie) ? antes.ultimaDoMova : null
       return { chave, situacao: { ...g.situacao, numeracao: { ...g.situacao.numeracao, [ambiente]: { ...antes, atual, ultimaDoMova } } } }
     })
   }, [chave])
