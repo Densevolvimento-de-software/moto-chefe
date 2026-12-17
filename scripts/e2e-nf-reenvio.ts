@@ -4,8 +4,9 @@
  * Parte 1, sem Nota Gateway: ao abrir "Emitir NF de saída" de uma venda cuja última
  * tentativa foi recusada, o diálogo abre na tela da recusa com os campos que o código
  * aponta (237 cliente, 778 moto, GW7324 só orientação, 301 só orientação, 302 a IE do
- * cliente; 539 avisa e deixa reenviar, com o passo da numeração só para o sócio), sem
- * travessão e sem "Só salvar", no desktop e no celular.
+ * cliente; 539 avisa e deixa reenviar, e o sócio, que não grava numeração, vê o pedido a um
+ * Admin Geral no lugar do passo e do link da numeração), sem travessão e sem "Só salvar",
+ * no desktop e no celular.
  *
  * Parte 2, com a Nota Gateway REAL em HOMOLOGAÇÃO (Grupo Teste Sul): recusa se o
  * grupo não estiver em homologação. (a) Emite pela tela uma moto com NCM inexistente,
@@ -368,7 +369,7 @@ async function main() {
       await entrar(pagina)
       for (const caso of CASOS) await telaDoCaso(pagina, caso, t.nome)
     }
-    // 539 na visão do sócio: o passo de acertar a numeração é da configuração fiscal.
+    // 539 na visão do sócio: ele não grava numeração, então vê "Peça a um Admin Geral…" no lugar do passo e do link da configuração fiscal.
     for (const t of telas) {
       console.log(`\n▶ sócio ${t.nome}`)
       const pagina = await (await navegador.newContext({ locale: 'pt-BR', ...t.opcoes })).newPage()
