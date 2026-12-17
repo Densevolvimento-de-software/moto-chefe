@@ -1,7 +1,7 @@
 import { agruparEmFaturas, type Fatura, type FaturaBruta, type LancamentoBruto } from './cartao-fatura'
 import { acharCnpjNaLista } from './grupo-cnpj'
 import { credencialMcpPeloGrupoId } from './mcpai-credencial'
-import { contaEntraNoPix } from './pix-contas-liberadas'
+import { contaEntraNoPix, type LiberacaoPix } from './pix-contas-liberadas'
 import { FALHA_AO_ROTULAR, montarRotulos, type ContaDaChave, type RotuloConta } from './rotulos-contas-mcp'
 import { idsContasLiberadas, saidaEntraNaDespesa, type ContaLiberadaDespesa } from './despesa-contas-liberadas'
 import { lerTodasAsPaginas, vaziaSuspeita, type BuscaPagina } from './paginacao-mcpai'
@@ -38,10 +38,27 @@ type ResultadoSaldos =
  * Comparar por dígitos porque o cadastro do grupo pode vir sem pontuação
  * enquanto o mcp.ai devolve formatado.
  */
-function mesmoCnpj(a: string | null | undefined, b: string | null | undefined): boolean {
+export function mesmoCnpj(a: string | null | undefined, b: string | null | undefined): boolean {
   const so = (v: string | null | undefined) => (v ?? '').replace(/\D/g, '')
   const x = so(a)
   return x.length > 0 && x === so(b)
+}
+
+/**
+ * A conta da URL é lida pelo sync de PIX ou de Despesas? Poupança nunca. Do CNPJ do grupo (o ÚNICO ativo, `cnpjUnico`, vazio com
+ * 0 ou 2 ou mais, #634), sempre; de outro CNPJ, só com id liberado E chave própria (`contaEntraNoPix`). Em Despesas o id liberado
+ * vale só como id da CONTA: sem `itemId`, a via da credencial do PIX (todas as correntes da conexão) não se aplica.
+ * Quais dessas contas interessam a cada módulo é decisão dele depois: ver bancoEntraNoPix() e saidaEntraNaDespesa().
+ */
+export function contaLidaNoSync(
+  c: { id: string; item_id?: string; subtype?: string; taxNumber?: string },
+  o: { origem: 'pix' | 'despesas'; cnpjUnico: string; liberacao: LiberacaoPix },
+): boolean {
+  return c.subtype !== 'SAVINGS_ACCOUNT'
+    && contaEntraNoPix(
+      { id: c.id, itemId: o.origem === 'pix' ? c.item_id : undefined, subtype: c.subtype, doCnpjDoGrupo: mesmoCnpj(c.taxNumber, o.cnpjUnico) },
+      o.liberacao,
+    )
 }
 
 // Bancos e Cartões (#634): a conta é do grupo se o titular é qualquer CNPJ ATIVO dele em `cnpjs_grupo` (ADR-0026). PIX e
@@ -389,12 +406,10 @@ async function listarTransacoesBrutas(dataInicio: Date, dataFim: Date, grupo: { 
     // banco). Quais dessas contas interessam é decisão de CADA módulo, não
     // daqui: ver bancoEntraNoPix() e saidaEntraNaDespesa(). Filtrar banco neste
     // ponto foi o que sumiu com a Sicredi do Sul de Minas das despesas.
-    // Em Despesas o id liberado vale só como id da CONTA: sem `itemId`, a via da credencial do PIX (todas as
-    // correntes da conexão) não se aplica. O CNPJ do grupo aqui é o único ativo (`grupo.cnpj`, vazio com 0 ou 2 ou mais), não a lista de `titularDoGrupo` (#634).
+    // O CNPJ do grupo aqui é o único ativo (`grupo.cnpj`), não a lista de `titularDoGrupo` (#634).
     const contas = lista.contas
+      .filter(c => contaLidaNoSync(c, { origem, cnpjUnico: grupo.cnpj, liberacao }))
       .map(c => ({ ...c, bank: nomeDaConta(c), doCnpjDoGrupo: mesmoCnpj(c.taxNumber, grupo.cnpj) }))
-      .filter(c => c.subtype !== 'SAVINGS_ACCOUNT'
-        && contaEntraNoPix({ id: c.id, itemId: origem === 'pix' ? c.item_id : undefined, subtype: c.subtype, doCnpjDoGrupo: c.doCnpjDoGrupo }, liberacao))
 
     const inicioMs = dataInicio.getTime()
     const fimMs = dataFim.getTime()
