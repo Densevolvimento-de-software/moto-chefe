@@ -32,7 +32,9 @@ const CONTAS: ContaDaUrl[] = [
 const HOJE: ConfigDeHoje = {
   ativo: true, chavePropria: true, cnpjUnico: CNPJ, contasPixIds: [], linhasDespesa: [], despesaContaOutroCnpj: true, custoPixTaxa: 0.002,
 }
-const FORA: ForaDoGrupo = { titularesDeOutraRede: new Set(), simEmOutroGrupo: { pix: new Set(), despesa: new Set() } }
+// As contas de CONTAS cujo titular é o OUTRO_CNPJ, que a casca marca como de outra Rede.
+const DE_OUTRA_REDE = new Set(['c-outro-id', 'c-outro-solta', 'c-cred-corrente'])
+const FORA: ForaDoGrupo = { contasDeOutraRede: new Set(), simEmOutroGrupo: { pix: new Set(), despesa: new Set() } }
 
 function converter(contas: ContaDaUrl[], hoje: Partial<ConfigDeHoje> = {}, fora: Partial<ForaDoGrupo> = {}) {
   return respostasDaConversao({ contas, hoje: { ...HOJE, ...hoje }, fora: { ...FORA, ...fora }, agora: AGORA })
@@ -195,22 +197,22 @@ test('sobra (P2): id que é só a conexão de uma conta da URL, ou a poupança, 
 })
 
 test('titular de outra Rede liberado hoje por id recusa (P3) e diz quantas contas', () => {
-  const r = converter(CONTAS, { contasPixIds: ['c-outro-id'] }, { titularesDeOutraRede: new Set([OUTRO_CNPJ]) })
+  const r = converter(CONTAS, { contasPixIds: ['c-outro-id'] }, { contasDeOutraRede: DE_OUTRA_REDE })
   assert.equal(r.ok, false)
   assert.deepEqual(!r.ok && r.motivos, ['titular_de_outra_rede'])
   assert.deepEqual([r.contagens.outraRede, r.contagens.divergentes], [1, 0])
 })
 
 test('titular de outra Rede liberado hoje em Despesas e no PIX conta uma conta só, sem divergência', () => {
-  const r = converter(CONTAS, { contasPixIds: ['c-outro-id'], linhasDespesa: [linhaPorConta('c-outro-id', null)] }, { titularesDeOutraRede: new Set([OUTRO_CNPJ]) })
+  const r = converter(CONTAS, { contasPixIds: ['c-outro-id'], linhasDespesa: [linhaPorConta('c-outro-id', null)] }, { contasDeOutraRede: DE_OUTRA_REDE })
   assert.equal(r.ok, false)
   assert.deepEqual(!r.ok && r.motivos, ['titular_de_outra_rede'])
   assert.deepEqual([r.contagens.outraRede, r.contagens.divergentes], [1, 0])
 })
 
 test('titular de outra Rede que não entra hoje não recusa e fica sem resposta', () => {
-  const respostas = respostasOk(CONTAS, {}, { titularesDeOutraRede: new Set([OUTRO_CNPJ]) })
-  assert.equal(respostas.some(r => ['c-outro-id', 'c-outro-solta', 'c-cred-corrente'].includes(r.contaMcpai)), false)
+  const respostas = respostasOk(CONTAS, {}, { contasDeOutraRede: DE_OUTRA_REDE })
+  assert.equal(respostas.some(r => DE_OUTRA_REDE.has(r.contaMcpai)), false)
 })
 
 test('grupo inativo, sem URL própria ou com custo acima de 10% recusa (P4), sem número de conta', () => {
@@ -299,7 +301,7 @@ test('conversaoConfere: com os custos, a conta no PIX com custo diferente do de 
 })
 
 const guardada = (contaMcpai: string, o: Partial<RespostaGuardada> = {}): RespostaGuardada =>
-  ({ contaMcpai, banco: 'Banco A', final: '1234', tipo: 'corrente', pix: false, despesa: false, despesaDesde: null, respondidoEm: AGORA, ausenteDesde: null, ...o })
+  ({ contaMcpai, banco: 'Banco A', final: '1234', tipo: 'corrente', pix: false, despesa: false, despesaDesde: null, respondidoEm: AGORA, ausenteDesde: null, titularDeOutraRede: false, ...o })
 
 test('liberacoesDasRespostas: lê as respostas guardadas como as telas da loja, e só entra a conta corrente respondida e presente', () => {
   const { pix, despesas } = liberacoesDasRespostas([
@@ -309,6 +311,7 @@ test('liberacoesDasRespostas: lê as respostas guardadas como as telas da loja, 
     guardada('sem-resposta', { pix: true, respondidoEm: null }),
     guardada('sumiu', { pix: true, ausenteDesde: AGORA }),
     guardada('poupanca', { pix: true, tipo: 'poupanca' }),
+    guardada('outra-rede', { pix: true, despesa: true, titularDeOutraRede: true }),
   ])
   assert.deepEqual([...pix], ['sim'])
   assert.deepEqual([...despesas], [['sim', '2026-09-01'], ['desde-o-comeco', null]])

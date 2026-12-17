@@ -144,9 +144,9 @@ const logsDaConversao = (grupoId: string) => execRows(sql`select usuario_id, con
 async function estadoDe(g: Pick<Base, 'grupoId'>) {
   return { linhas: await execRows(sql`select * from open_finance_contas where grupo_id = ${g.grupoId} order by conta_mcpai`), marcador: await marcador(g.grupoId), log: await logsDaConversao(g.grupoId) }
 }
-async function guardarResposta(base: Base, contaMcpai: string, o: { pix?: boolean; despesa?: boolean } = {}) {
+async function guardarResposta(base: Base, contaMcpai: string, o: { pix?: boolean; despesa?: boolean; titular?: string } = {}) {
   await db.execute(sql`insert into open_finance_contas (conta_id, grupo_id, conta_mcpai, banco, tipo, final, titular_documento, vista_em, pix, despesa, respondido_em)
-    values (${base.contaId}, ${base.grupoId}, ${contaMcpai}, 'Banco Guardado', 'corrente', '1111', null, '2026-12-01T12:00:00Z'::timestamptz,
+    values (${base.contaId}, ${base.grupoId}, ${contaMcpai}, 'Banco Guardado', 'corrente', '1111', ${o.titular ?? null}, '2026-12-01T12:00:00Z'::timestamptz,
       ${!!o.pix}, ${!!o.despesa}, ${o.pix || o.despesa ? sql`'2026-12-02T12:00:00Z'::timestamptz` : null})`)
 }
 
@@ -307,6 +307,36 @@ test('o banco grava outro custo do PIX que o do grupo: a releitura diverge e a c
   const antes = await estadoDe(g)
 
   const r = await convertendoComDefeitoNoBanco(g, 'new.pix_custo_taxa := 0.05')
+
+  assert.deepEqual([r.status, r.corpo.situacao, r.corpo.motivos, r.corpo.contagens.divergentes], [409, 'recusada', ['diverge'], 1])
+  assert.deepEqual(await estadoDe(g), antes)
+})
+
+test('K1: o titular guardado vale quando a leitura nova o omite: conta de outra Rede liberada por id recusa (P3), e nada grava', async () => {
+  const idDeOutraRede = novoId('c-de-outra-rede')
+  const g = await grupo('a', { ids: [idDeOutraRede] })
+  const b = await grupo('b')
+  await geralLiga(g)
+  // A leitura anterior guardou o titular (CNPJ de loja de outra Rede); o banco, agora, não informa titular nenhum.
+  await guardarResposta(g, idDeOutraRede, { titular: b.cnpj })
+  instalarContas([conta(novoId('c-cnpj'), { titular: g.cnpj }), conta(idDeOutraRede, { bank: 'Banco B' })])
+  const antes = await estadoDe(g)
+
+  const r = await chamar({ grupoId: g.grupoId })
+
+  assert.deepEqual([r.status, r.corpo.situacao, r.corpo.motivos, r.corpo.contagens.outraRede], [409, 'recusada', ['titular_de_outra_rede'], 1])
+  assert.deepEqual(await estadoDe(g), antes)
+  assert.ok(!(JSON.stringify(r) + textoDosLogs()).includes(idDeOutraRede))
+})
+
+test('K1: o banco grava titular de outra Rede ao gravar a resposta: a releitura diverge e a conversão inteira desfaz', async () => {
+  const g = await grupo('a')
+  const b = await grupo('b')
+  await geralLiga(g)
+  instalarContas([conta(novoId('c-cnpj'), { titular: g.cnpj })])
+  const antes = await estadoDe(g)
+
+  const r = await convertendoComDefeitoNoBanco(g, `new.titular_documento := '${b.cnpj}'`)
 
   assert.deepEqual([r.status, r.corpo.situacao, r.corpo.motivos, r.corpo.contagens.divergentes], [409, 'recusada', ['diverge'], 1])
   assert.deepEqual(await estadoDe(g), antes)

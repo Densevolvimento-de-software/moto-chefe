@@ -27,8 +27,8 @@ export type ConfigDeHoje = {
 
 /** O que a casca lê fora do grupo. */
 export type ForaDoGrupo = {
-  /** Documentos (só dígitos) de titulares que são CNPJ de loja de outra Rede. */
-  titularesDeOutraRede: ReadonlySet<string>
+  /** Contas do mcp.ai cujo titular GUARDADO (o da leitura ou, se o banco não o informa, o de antes) é CNPJ de loja de outra Rede. */
+  contasDeOutraRede: ReadonlySet<string>
   /** Contas do mcp.ai que já têm "Sim" em outro grupo (de qualquer Rede; o legado da mesma Rede fica para o 4b-2), por pergunta. */
   simEmOutroGrupo: { pix: ReadonlySet<string>; despesa: ReadonlySet<string> }
 }
@@ -78,15 +78,15 @@ const SEM_CONTAGEM: Contagens = { contas: 0, pix: 0, despesa: 0, sobrasPix: 0, s
 // Qualquer dia de início vale até este: serve para perguntar a `contaEntraEmDespesas` só "a conta entra?", sem escolher uma data.
 const DIA_DEPOIS_DE_TODOS = '9999-12-31'
 
-/** A resposta guardada de uma conta, como as telas da loja a leem. */
-export type RespostaGuardada = Pick<ContaDoGrupo, 'banco' | 'final' | 'tipo' | 'pix' | 'despesa' | 'despesaDesde' | 'respondidoEm' | 'ausenteDesde'> & { contaMcpai: string }
+/** A resposta guardada de uma conta, como as telas da loja a leem (inclusive o titular de outra Rede, que tira a conta de tudo). */
+export type RespostaGuardada = Pick<ContaDoGrupo, 'banco' | 'final' | 'tipo' | 'pix' | 'despesa' | 'despesaDesde' | 'respondidoEm' | 'ausenteDesde' | 'titularDeOutraRede'> & { contaMcpai: string }
 
-/** Quem entra no PIX e em Despesas pelas regras do Open Finance por conta, sem travas de outro grupo: o "depois" da conferência. */
+/** Quem entra no PIX e em Despesas pelas regras do Open Finance por conta, sem a trava de outro grupo: o "depois" da conferência. */
 export function liberacoesDasRespostas(contas: readonly RespostaGuardada[]): Liberacoes {
   const pix = new Set<string>()
   const despesas = new Map<string, string | null>()
   for (const { contaMcpai, ...c } of contas) {
-    const conta: ContaDoGrupo = { ...c, titularDeOutraRede: false, travadaPix: false, travadaDespesa: false }
+    const conta: ContaDoGrupo = { ...c, travadaPix: false, travadaDespesa: false }
     if (contaEntraNoPix(conta)) pix.add(contaMcpai)
     if (contaEntraEmDespesas(conta, DIA_DEPOIS_DE_TODOS)) despesas.set(contaMcpai, conta.despesaDesde)
   }
@@ -162,7 +162,7 @@ export function respostasDaConversao(o: { contas: ContaDaUrl[]; hoje: ConfigDeHo
     const despesaDesde = naDespesa.entra && naDespesa.inicioEm ? hojeBrt(naDespesa.inicioEm) : null
 
     // Titular de outra Rede que entra hoje recusa (P3) e fica fora do antes e do depois: a mesma conta não conta também como divergente.
-    if (l.titularDocumento !== null && fora.titularesDeOutraRede.has(l.titularDocumento)) {
+    if (fora.contasDeOutraRede.has(l.contaMcpai)) {
       if (pix || naDespesa.entra) outraRede++
       continue
     }
@@ -172,7 +172,7 @@ export function respostasDaConversao(o: { contas: ContaDaUrl[]; hoje: ConfigDeHo
 
     respostas.push({ contaMcpai: l.contaMcpai, pix, pixCustoTaxa: pix ? String(hoje.custoPixTaxa) : null, despesa: naDespesa.entra, despesaDesde })
 
-    guardadas.push({ contaMcpai: l.contaMcpai, banco: l.banco, final: l.final, tipo: l.tipo, pix, despesa: naDespesa.entra, despesaDesde, respondidoEm: o.agora, ausenteDesde: null })
+    guardadas.push({ contaMcpai: l.contaMcpai, banco: l.banco, final: l.final, tipo: l.tipo, pix, despesa: naDespesa.entra, despesaDesde, respondidoEm: o.agora, ausenteDesde: null, titularDeOutraRede: false })
   }
 
   // Sobra: o id do Editar grupo, ou a linha de Despesas, que não acha conta na URL; converter a perderia calada. A linha por banco

@@ -46,7 +46,7 @@ class DesfazerConversao extends Error {
   constructor(readonly resultado: ResultadoDaConversaoNoGrupo) { super('conversão desfeita') }
 }
 
-const NADA_FORA: ForaDoGrupo = { titularesDeOutraRede: new Set(), simEmOutroGrupo: { pix: new Set(), despesa: new Set() } }
+const NADA_FORA: ForaDoGrupo = { contasDeOutraRede: new Set(), simEmOutroGrupo: { pix: new Set(), despesa: new Set() } }
 
 /**
  * O jeito de hoje do grupo, lido como o sync de PIX e o de Despesas o leem; `url` é só a PRÓPRIA (a global é de outra empresa), vazia sem ela.
@@ -67,22 +67,34 @@ async function configDeHoje(grupoId: string, exec: Pick<typeof db, 'select'> = d
 }
 
 /**
- * O que há fora do grupo e impede de converter: titular de loja de outra Rede, e conta que já tem "Sim" em outro grupo. A busca do
- * "Sim" olha qualquer outro grupo, da mesma Rede ou não: o legado (a mesma conta em dois grupos da mesma Rede) fica para o 4b-2, e até lá recusa.
+ * As contas do grupo cujo titular GUARDADO é CNPJ de loja de outra Rede, pela mesma regra do Salvar e da página (`titularDeOutraRede`).
+ * O titular que vale é o que está gravado na lista: o banco que deixa de informá-lo não apaga o guardado (`guardarLeitura`), então
+ * a leitura nova sozinha não diz de quem a conta é.
+ */
+async function contasDeTitularDeOutraRede(tx: Tx, grupo: { id: string; contaId: string }): Promise<Set<string>> {
+  const guardadas = await tx.select({ contaMcpai: openFinanceContas.contaMcpai, titular: openFinanceContas.titularDocumento }).from(openFinanceContas)
+    .where(and(eq(openFinanceContas.grupoId, grupo.id), eq(openFinanceContas.contaId, grupo.contaId)))
+  const deOutraRede = new Set<string>()
+  for (const { contaMcpai, titular } of guardadas) {
+    if (await titularDeOutraRede(tx, grupo.contaId, titular)) deOutraRede.add(contaMcpai)
+  }
+  return deOutraRede
+}
+
+/**
+ * O que há fora do grupo e impede de converter: titular de loja de outra Rede, e conta que já tem "Sim" em outro grupo. Roda depois de a
+ * lista ser guardada (o titular é o gravado). A busca do "Sim" olha qualquer outro grupo, da mesma Rede ou não: o legado (a mesma
+ * conta em dois grupos da mesma Rede) fica para o 4b-2, e até lá recusa.
  */
 async function foraDoGrupo(tx: Tx, grupo: { id: string; contaId: string }, linhas: LinhaLida[]): Promise<ForaDoGrupo> {
   const correntes = linhas.filter(l => l.tipo === 'corrente')
-  const titularesDeOutraRede = new Set<string>()
-  for (const titular of new Set(correntes.flatMap(l => (l.titularDocumento ? [l.titularDocumento] : [])))) {
-    if (await titularDeOutraRede(tx, grupo.contaId, titular)) titularesDeOutraRede.add(titular)
-  }
   const simEmOutroGrupo = { pix: new Set<string>(), despesa: new Set<string>() }
   for (const { contaMcpai } of correntes) {
     for (const pergunta of ['pix', 'despesa'] as const) {
       if ((await buscaDoSim(tx, pergunta, grupo.id, contaMcpai)).length > 0) simEmOutroGrupo[pergunta].add(contaMcpai)
     }
   }
-  return { titularesDeOutraRede, simEmOutroGrupo }
+  return { contasDeOutraRede: await contasDeTitularDeOutraRede(tx, grupo), simEmOutroGrupo }
 }
 
 /**
@@ -107,11 +119,13 @@ export async function converterGrupo({ grupoId, usuarioId }: { grupoId: string; 
       const grupo = await travarGrupo(tx, grupoId)
       if (await grupoConvertido(tx, grupo.id)) return recusada(['ja_convertido'])
       const { hoje: hojeRelido } = await configDeHoje(grupo.id, tx)
-      const proposta = respostasDaConversao({ contas: lido.contas, hoje: hojeRelido, fora: await foraDoGrupo(tx, grupo, linhas), agora: new Date() })
-      if (!proposta.ok) return recusada(proposta.motivos, proposta.contagens)
 
-      // A leitura tem de seguir valendo: URL trocada ou leitura mais nova gravada durante a conversão a descarta.
-      if (!(await guardarLeitura({ grupoId: grupo.id, url, linhas, leituraEm: lido.leituraEm }, tx))) return { ok: false, situacao: 'descartada' }
+      // A leitura tem de seguir valendo: URL trocada ou leitura mais nova gravada durante a conversão a descarta. Ela entra antes da
+      // proposta porque o titular que vale é o gravado; recusar adiante desfaz a lista junto. Sem lista (resposta sem conta, ou com
+      // conta sem id) não há o que guardar, e guardar riscaria todas as contas: quem recusa é a proposta.
+      if (lido.leitura.situacao === 'lida' && !(await guardarLeitura({ grupoId: grupo.id, url, linhas, leituraEm: lido.leituraEm }, tx))) return { ok: false, situacao: 'descartada' }
+      const proposta = respostasDaConversao({ contas: lido.contas, hoje: hojeRelido, fora: await foraDoGrupo(tx, grupo, linhas), agora: new Date() })
+      if (!proposta.ok) throw new DesfazerConversao(recusada(proposta.motivos, proposta.contagens))
 
       for (const r of proposta.respostas) {
         await tx.update(openFinanceContas).set({
@@ -126,7 +140,9 @@ export async function converterGrupo({ grupoId, usuarioId }: { grupoId: string; 
         pixCustoTaxa: openFinanceContas.pixCustoTaxa, despesa: openFinanceContas.despesa, despesaDesde: openFinanceContas.despesaDesde, respondidoEm: openFinanceContas.respondidoEm, ausenteDesde: openFinanceContas.ausenteDesde,
       }).from(openFinanceContas).where(and(eq(openFinanceContas.grupoId, grupo.id), eq(openFinanceContas.contaId, grupo.contaId)))
       const custos = { esperado: hojeRelido.custoPixTaxa, gravados: new Map(relidas.map(r => [r.contaMcpai, r.pixCustoTaxa])) }
-      const { confere, divergentes } = conversaoConfere(proposta.deHoje, liberacoesDasRespostas(relidas), custos)
+      const deOutraRede = await contasDeTitularDeOutraRede(tx, grupo)
+      const guardadas = relidas.map(r => ({ ...r, titularDeOutraRede: deOutraRede.has(r.contaMcpai) }))
+      const { confere, divergentes } = conversaoConfere(proposta.deHoje, liberacoesDasRespostas(guardadas), custos)
       if (!confere) throw new DesfazerConversao(recusada(['diverge'], { ...proposta.contagens, divergentes }))
 
       await tx.insert(openFinanceConversoes).values({ grupoId: grupo.id, conferencia: proposta.contagens, conferidoPor: usuarioId })
