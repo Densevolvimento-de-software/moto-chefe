@@ -22,6 +22,7 @@ import { vendasComCertificadoBateria } from '@/lib/queries/certificado-bateria'
 import { situacaoNfDaVenda } from '@/lib/assinatura/consulta'
 import { motivoBloqueioNf } from '@/lib/assinatura/nf'
 import { normalizarCest, normalizarNcm } from '@/lib/nfe-fiscal'
+import { ehOrigem } from '@/lib/notagateway/tributacao-editada'
 import { anosDaObservacao, observacaoDaNota, observacaoDoPayload, observacoesVendaMoto, tentativaEditada, type DadosObservacaoMoto } from '@/lib/nfe-observacoes'
 import { difalDaVenda, montarNfeVendaMoto, type DadosVendaMoto, type RegraSaida } from '@/lib/notagateway/payload'
 import { tributacaoDaNota } from '@/lib/notagateway/tributacao'
@@ -554,7 +555,7 @@ export async function salvarFichaMotoAction(motoId: string, f: FichaMoto): Promi
     const c = normalizarCest(f.cest)
     if (!c.ok) return c
     if (!f.xProd.trim()) return { ok: false, error: 'Informe a descrição fiscal do produto' }
-    if (!/^[0-8]$/.test(f.origem)) return { ok: false, error: 'Origem inválida' }
+    if (!ehOrigem(f.origem)) return { ok: false, error: 'Origem inválida' }
 
     const valores = {
       xProd: f.xProd.trim().toUpperCase(),
