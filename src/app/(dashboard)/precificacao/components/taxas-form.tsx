@@ -116,7 +116,7 @@ function ExemploPix({ taxa }: { taxa: number }) {
 }
 
 /** `recolhida`: no padrão 'avista_12x' o simulador não usa as taxas de cartão; o card abre só se pedir. */
-export function TaxasForm({ taxas, recolhida = false }: { taxas: TaxasPayload; recolhida?: boolean }) {
+export function TaxasForm({ lojaId, taxas, recolhida = false }: { lojaId: string; taxas: TaxasPayload; recolhida?: boolean }) {
   const [abriu, setAbriu] = useState(false)
   // Fora do padrão novo o card fica sempre aberto, mesmo se o padrão trocar com a tela aberta.
   const aberta = !recolhida || abriu
@@ -141,7 +141,7 @@ export function TaxasForm({ taxas, recolhida = false }: { taxas: TaxasPayload; r
   async function handleSave() {
     setLoading(true)
     try {
-      const r = await salvarTaxasAction({
+      const r = await salvarTaxasAction(lojaId, {
         taxasCartao: buildDecimalMap(cartao),
         taxasDebito: buildDecimalMap(debito),
         taxasLink: buildDecimalMap(link),
@@ -166,10 +166,10 @@ export function TaxasForm({ taxas, recolhida = false }: { taxas: TaxasPayload; r
     <div className="bg-card rounded-xl border shadow-sm">
       <div className={`px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3 ${aberta ? 'border-b' : ''}`}>
         <div>
-          <h2 className="font-semibold text-foreground">Configuração de Taxas Globais</h2>
+          <h2 className="font-semibold text-foreground">Taxas da loja</h2>
           <p className="text-xs text-muted-foreground mt-0.5">
             {recolhida
-              ? 'O simulador deste grupo não usa as taxas de cartão. Frete, imposto e custo do PIX continuam valendo.'
+              ? 'O simulador desta loja não usa as taxas de cartão. Frete, imposto e custo do PIX continuam valendo.'
               : 'Aplicadas sobre o valor mínimo de cada modelo'}
           </p>
         </div>
@@ -214,7 +214,7 @@ export function TaxasForm({ taxas, recolhida = false }: { taxas: TaxasPayload; r
                   value={custoPix}
                   onChange={e => setCustoPix(e.target.value)}
                 />
-                <p className="text-xs text-muted-foreground">Tarifa do banco em cada PIX recebido. Deixe 0 se o banco não cobra.</p>
+                <p className="text-xs text-muted-foreground">Tarifa do banco em cada PIX recebido. Deixe 0 se o banco não cobra. Vale para todas as lojas do grupo.</p>
               </div>
               {custoPixValido === null
                 ? <p role="alert" className="text-xs text-destructive">{CUSTO_PIX_FORA_DA_FAIXA}</p>

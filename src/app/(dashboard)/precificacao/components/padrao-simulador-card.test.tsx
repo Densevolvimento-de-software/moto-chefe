@@ -1,4 +1,4 @@
-// Escolha do padrão do simulador na Precificação (#683): duas abas que salvam ao trocar. A action é a
+// Escolha do padrão do simulador na Precificação (#683): duas abas que salvam ao trocar, na loja escolhida (#882). A action é a
 // fronteira de fora; o resto roda de verdade.
 import { createElement } from 'react'
 import test, { after, afterEach, mock } from 'node:test'
@@ -10,8 +10,8 @@ const { desmontar: desmontarDom } = montarDom()
 after(desmontarDom)
 
 type Resposta = { ok: true; dados: undefined } | { ok: false; erro: string }
-const salvar = mock.fn(async (_p: string): Promise<Resposta> => ({ ok: true, dados: undefined }))
-mock.module('../actions', { namedExports: { salvarPadraoSimuladorAction: (p: string) => salvar(p) } })
+const salvar = mock.fn(async (_loja: string, _p: string): Promise<Resposta> => ({ ok: true, dados: undefined }))
+mock.module('../actions', { namedExports: { salvarPadraoSimuladorAction: (loja: string, p: string) => salvar(loja, p) } })
 
 const montados: (() => Promise<void>)[] = []
 afterEach(async () => {
@@ -31,7 +31,7 @@ async function montar(padrao: 'taxas' | 'avista_12x', sem12x = 0) {
   const container = document.createElement('div')
   document.body.appendChild(container)
   const root = createRoot(container)
-  await act(async () => { root.render(createElement(PadraoSimuladorCard, { padrao, sem12x })) })
+  await act(async () => { root.render(createElement(PadraoSimuladorCard, { lojaId: 'loja-1', padrao, sem12x })) })
   let montado = true
   const desmontar = () => act(async () => { if (!montado) return; montado = false; root.unmount(); container.remove() })
   montados.push(desmontar)
@@ -43,7 +43,7 @@ test('trocar de aba salva o padrão escolhido e a aba fica marcada', async () =>
   assert.deepEqual(marcada(), ['Taxas do cartão'])
   await clicar(aba(/12x fixo/))
   await t.act(() => esperar(20))
-  assert.deepEqual(salvar.mock.calls.map(c => c.arguments[0]), ['avista_12x'])
+  assert.deepEqual(salvar.mock.calls.map(c => c.arguments), [['loja-1', 'avista_12x']])
   assert.deepEqual(marcada(), ['À vista + 12x fixo'])
 })
 

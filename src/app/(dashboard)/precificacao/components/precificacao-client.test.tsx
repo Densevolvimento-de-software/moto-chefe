@@ -40,7 +40,7 @@ async function montar(padraoSimulador: 'taxas' | 'avista_12x') {
   document.body.appendChild(container)
   const root = createRoot(container)
   await act(async () => {
-    root.render(createElement(PrecificacaoClient, { taxas: TAXAS, modelos: MODELOS, grupoNome: 'Grupo A', padraoSimulador, lojasEntradaMinima: [] }))
+    root.render(createElement(PrecificacaoClient, { lojaId: 'loja-1', taxas: TAXAS, modelos: MODELOS, grupoNome: 'Grupo A', padraoSimulador, lojasEntradaMinima: [] }))
   })
   let montado = true
   montados.push(() => act(async () => { if (!montado) return; montado = false; root.unmount(); container.remove() }))

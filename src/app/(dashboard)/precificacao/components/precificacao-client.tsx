@@ -29,6 +29,8 @@ type Modelo = {
 }
 
 type Props = {
+  /** Loja das taxas e do padrão do Simulador (#882); o preço dos modelos ainda é do grupo. */
+  lojaId: string
   taxas: TaxasPayload
   modelos: Modelo[]
   grupoNome: string
@@ -59,7 +61,7 @@ function corMargem(pct: number) {
   return { badge: 'text-destructive bg-destructive/10 border-destructive/30', text: 'text-destructive' }
 }
 
-export function PrecificacaoClient({ taxas, modelos, grupoNome, padraoSimulador, lojasEntradaMinima }: Props) {
+export function PrecificacaoClient({ lojaId, taxas, modelos, grupoNome, padraoSimulador, lojasEntradaMinima }: Props) {
   const [dialogAberto, setDialogAberto] = useState(false)
   const [modeloEdicao, setModeloEdicao] = useState<Modelo | null>(null)
 
@@ -103,10 +105,10 @@ export function PrecificacaoClient({ taxas, modelos, grupoNome, padraoSimulador,
 
   return (
     <div className="space-y-6">
-      <PadraoSimuladorCard padrao={padraoSimulador} sem12x={sem12x.length} />
+      <PadraoSimuladorCard lojaId={lojaId} padrao={padraoSimulador} sem12x={sem12x.length} />
 
-      {/* Taxas globais no topo */}
-      <TaxasForm taxas={taxas} recolhida={com12x} />
+      {/* Taxas da loja escolhida no topo */}
+      <TaxasForm lojaId={lojaId} taxas={taxas} recolhida={com12x} />
 
       <EntradaMinimaCard lojas={lojasEntradaMinima} />
 

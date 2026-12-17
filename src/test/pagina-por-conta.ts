@@ -31,6 +31,10 @@ export function paginaPorConta(prefixo: string) {
     mock.module('next/navigation', { namedExports: {
       redirect: (destino: string) => { throw new Error(`redirect ${destino}`) },
       notFound: () => { throw new NaoEncontrada() },
+      // Componente de cliente que navega (SeletorDeLoja) também renderiza no servidor do teste; ele só lê estes ganchos.
+      useRouter: () => ({ push: () => {} }),
+      usePathname: () => '/',
+      useSearchParams: () => new URLSearchParams(),
     } }),
   ]
   let db: typeof import('@/lib/db')['db']

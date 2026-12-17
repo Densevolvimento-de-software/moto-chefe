@@ -1,24 +1,39 @@
 import { db } from '@/lib/db'
-import { precificacao, configuracaoTaxas, motos, lojas, modelos as modelosTable } from '@/lib/db/schema'
+import { precificacao, motos, lojas, modelos as modelosTable } from '@/lib/db/schema'
 import { catalogoDePrecificacao, chaveNome } from '@/lib/precificacao-modelos'
 import { getUsuarioLogado } from '@/lib/auth'
 import { usuarioPodeAcessar } from '@/lib/navegacao-servidor'
 import { getGrupoAtivo, listarLojaIdsDoGrupoAtivo } from '@/lib/grupo'
+import { custoPixTaxaDoGrupo } from '@/lib/custo-pix-grupo'
+import { lojaDaTelaDeTaxas, taxasDaLoja } from '@/lib/taxas-da-loja'
+import { SeletorDeLoja } from '@/components/seletor-de-loja'
 import { asc, eq, and, inArray, ne, sql } from 'drizzle-orm'
 import { PrecificacaoClient } from './components/precificacao-client'
 import { redirect } from 'next/navigation'
 import { motoNaoArquivada } from '@/lib/queries/showroom'
 import { TIPO_CD } from '@/lib/loja-cd'
 
-export default async function PrecificacaoPage() {
+export default async function PrecificacaoPage({ searchParams }: { searchParams?: Promise<{ loja?: string }> } = {}) {
   const usuario = await getUsuarioLogado()
   if (!usuarioPodeAcessar(usuario, '/precificacao')) redirect('/dashboard')
 
   const grupo = await getGrupoAtivo(usuario)
   const lojaIdsGrupo = await listarLojaIdsDoGrupoAtivo(usuario)
+  // As taxas e o padrão do Simulador são da loja escolhida (#882); o `?loja=` forjado cai na primeira por nome.
+  const { lojas: lojasDoSeletor, lojaId } = await lojaDaTelaDeTaxas(usuario, grupo.id, (await searchParams)?.loja)
 
-  const [taxasRow, precos, catalogo, estoqueDisponivel, lojasEntrada] = await Promise.all([
-    db.select().from(configuracaoTaxas).where(eq(configuracaoTaxas.grupoId, grupo.id)),
+  if (!lojaId) {
+    return (
+      <div className="space-y-2">
+        <h1 className="text-2xl font-bold">Precificação</h1>
+        <p className="text-sm text-muted-foreground">Este grupo não tem loja ativa. Cadastre ou reative uma loja para configurar as taxas.</p>
+      </div>
+    )
+  }
+
+  const [taxasRow, custoPixTaxa, precos, catalogo, estoqueDisponivel, lojasEntrada] = await Promise.all([
+    taxasDaLoja(lojaId),
+    custoPixTaxaDoGrupo(grupo.id),
     db.select().from(precificacao).where(eq(precificacao.grupoId, grupo.id)).orderBy(asc(precificacao.nome)),
     catalogoDePrecificacao(grupo.contaId, lojaIdsGrupo),
     db
@@ -80,7 +95,7 @@ export default async function PrecificacaoPage() {
 
   const modelos = [...doCatalogo, ...avulsos].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'))
 
-  const taxas = taxasRow[0] ?? {
+  const taxas = taxasRow ?? {
     taxasCartao: {} as Record<string, number>,
     taxasDebito: {} as Record<string, number>,
     taxasLink: {} as Record<string, number>,
@@ -89,7 +104,6 @@ export default async function PrecificacaoPage() {
     freteKmGratis: 40,
     freteValorFixo: '0.00',
     imposto: '0.06',
-    custoPixTaxa: '0',
   }
 
   return (
@@ -97,11 +111,13 @@ export default async function PrecificacaoPage() {
       <div>
         <h1 className="text-2xl font-bold">Precificação</h1>
         <p className="text-muted-foreground text-sm">
-          Configure as taxas globais e os valores mínimos por modelo
+          Configure as taxas de cada loja e os valores mínimos por modelo
         </p>
       </div>
+      {lojasDoSeletor.length >= 2 && <SeletorDeLoja rotulo="Loja" lojas={lojasDoSeletor} lojaAtual={lojaId} className="sm:h-9" />}
       <PrecificacaoClient
-        key={grupo.id}
+        key={lojaId}
+        lojaId={lojaId}
         taxas={{
           taxasCartao: (taxas.taxasCartao ?? {}) as Record<string, number>,
           taxasDebito: (taxas.taxasDebito ?? {}) as Record<string, number>,
@@ -111,11 +127,11 @@ export default async function PrecificacaoPage() {
           freteKmGratis: taxas.freteKmGratis ?? 40,
           freteValorFixo: taxas.freteValorFixo ?? '0.00',
           imposto: taxas.imposto ?? '0.06',
-          custoPixTaxa: taxas.custoPixTaxa ?? '0',
+          custoPixTaxa: String(custoPixTaxa),
         }}
         modelos={modelos}
         grupoNome={grupo.nome}
-        padraoSimulador={taxasRow[0]?.padraoSimulador ?? 'taxas'}
+        padraoSimulador={taxasRow?.padraoSimulador ?? 'taxas'}
         lojasEntradaMinima={lojasEntrada}
       />
     </div>

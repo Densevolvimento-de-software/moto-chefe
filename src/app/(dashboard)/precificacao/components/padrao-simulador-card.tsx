@@ -10,8 +10,8 @@ const EXPLICACAO: Record<PadraoSimulador, string> = {
   avista_12x: 'O simulador mostra o preço PIX e o total em 12x que você digita em cada modelo, na tabela abaixo. As taxas de cartão ficam guardadas para quando você voltar ao padrão anterior.',
 }
 
-/** Padrão do simulador do grupo: duas abas que salvam ao trocar. */
-export function PadraoSimuladorCard({ padrao, sem12x }: { padrao: PadraoSimulador; sem12x: number }) {
+/** Padrão do simulador da loja escolhida: duas abas que salvam ao trocar. */
+export function PadraoSimuladorCard({ lojaId, padrao, sem12x }: { lojaId: string; padrao: PadraoSimulador; sem12x: number }) {
   const [escolhido, setEscolhido] = useState<PadraoSimulador>(padrao)
   const [erro, setErro] = useState<string | null>(null)
   const [salvando, setSalvando] = useState(false)
@@ -23,7 +23,7 @@ export function PadraoSimuladorCard({ padrao, sem12x }: { padrao: PadraoSimulado
     setErro(null)
     setSalvando(true)
     try {
-      const r = await salvarPadraoSimuladorAction(novo)
+      const r = await salvarPadraoSimuladorAction(lojaId, novo)
       if (r.ok) {
         toast.success('Padrão do simulador salvo')
         return
@@ -43,7 +43,7 @@ export function PadraoSimuladorCard({ padrao, sem12x }: { padrao: PadraoSimulado
       <div className="px-4 sm:px-6 py-4 border-b flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="font-semibold text-foreground flex items-center gap-2"><Calculator size={16} /> Como o simulador mostra o preço</h2>
-          <p className="text-xs text-muted-foreground mt-0.5">Vale para todas as lojas deste grupo. Salva ao trocar.</p>
+          <p className="text-xs text-muted-foreground mt-0.5">Salva ao trocar.</p>
         </div>
         <div role="radiogroup" aria-label="Padrão do simulador" className="flex w-full sm:w-auto gap-1 rounded-lg border bg-muted p-1">
           {PADROES_SIMULADOR.map(p => (

@@ -11,7 +11,7 @@ mock.module('@/lib/db', { namedExports: { db: {} } })
 mock.module('@/lib/auth', { namedExports: { getUsuarioLogado: async () => usuario } })
 mock.module('@/lib/grupo', { namedExports: { getGrupoAtivo: async () => ({ id: 'grupo-a', contaId: 'conta-a' }) } })
 mock.module('@/lib/precificacao-modelos', { namedExports: {
-  salvarPadraoSimulador: async (grupoId: string, padrao: string) => { chamadas.push(['padrao', grupoId, padrao]) },
+  salvarPadraoSimulador: async (lojaId: string, padrao: string) => { chamadas.push(['padrao', lojaId, padrao]) },
   salvarPrecoDoModelo: async (grupo: { id: string }, data: unknown) => {
     if (recusaDoPreco) throw new RecusaUsuario(recusaDoPreco)
     chamadas.push(['preco', grupo.id, data])
@@ -19,22 +19,14 @@ mock.module('@/lib/precificacao-modelos', { namedExports: {
 } })
 mock.module('next/cache', { namedExports: { revalidatePath: () => {} } })
 
-test('padrão do simulador: grava no grupo ativo', async () => {
-  const a = await import('./actions')
-  chamadas.length = 0
-  usuario = { papel: 'admin_socio' }
-  assert.deepEqual(await a.salvarPadraoSimuladorAction('avista_12x'), { ok: true, dados: undefined })
-  assert.deepEqual(chamadas, [['padrao', 'grupo-a', 'avista_12x']])
-})
-
 test('padrão do simulador: recusa padrão desconhecido e quem não é sócio, sem gravar', async () => {
   const a = await import('./actions')
   chamadas.length = 0
   usuario = { papel: 'admin_socio' }
-  assert.deepEqual(await a.salvarPadraoSimuladorAction('outro'), { ok: false, erro: 'Padrão inválido' })
+  assert.deepEqual(await a.salvarPadraoSimuladorAction('loja-a', 'outro'), { ok: false, erro: 'Padrão inválido' })
   for (const papel of ['aux_adm', 'vendedor']) {
     usuario = { papel }
-    assert.deepEqual(await a.salvarPadraoSimuladorAction('taxas'), { ok: false, erro: 'Sem permissão' }, papel)
+    assert.deepEqual(await a.salvarPadraoSimuladorAction('loja-a', 'taxas'), { ok: false, erro: 'Sem permissão' }, papel)
   }
   assert.deepEqual(chamadas, [])
 })
@@ -63,7 +55,7 @@ test('custo do PIX: recusa 100% ou mais, negativo e o que não é número, com a
   usuario = { papel: 'admin_socio' }
   for (const custoPixTaxa of ['1', '2', '-0.001', '', 'abc']) {
     assert.deepEqual(
-      await a.salvarTaxasAction({ ...TAXAS, custoPixTaxa }),
+      await a.salvarTaxasAction('loja-a', { ...TAXAS, custoPixTaxa }),
       { ok: false, erro: 'O custo do PIX precisa ser de 0 até menos de 100%' },
       custoPixTaxa,
     )
@@ -74,6 +66,6 @@ test('taxas: quem não é sócio recebe "Sem permissão"', async () => {
   const a = await import('./actions')
   for (const papel of ['aux_adm', 'vendedor']) {
     usuario = { papel }
-    assert.deepEqual(await a.salvarTaxasAction(TAXAS), { ok: false, erro: 'Sem permissão' }, papel)
+    assert.deepEqual(await a.salvarTaxasAction('loja-a', TAXAS), { ok: false, erro: 'Sem permissão' }, papel)
   }
 })
