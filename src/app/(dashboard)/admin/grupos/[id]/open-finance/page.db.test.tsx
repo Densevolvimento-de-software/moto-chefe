@@ -242,5 +242,7 @@ test('grupo sem URL: a frase que manda para o Editar grupo, sem "Ler de novo", e
     const texto = tirarTags(await abrir(a.grupoId))
     assert.match(texto, /Este grupo ainda não tem URL\. Cadastre a URL em Editar grupo\./)
     assert.doesNotMatch(texto, /Ler de novo|Banco Guardado/)
+    // O que vai ao componente de cliente também: a lista escondida não pode seguir nos dados da página.
+    assert.doesNotMatch(await arvore(a.grupoId), /Banco Guardado/)
   })
 })
