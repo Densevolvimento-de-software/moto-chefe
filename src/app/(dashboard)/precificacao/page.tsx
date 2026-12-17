@@ -6,6 +6,7 @@ import { usuarioPodeAcessar } from '@/lib/navegacao-servidor'
 import { getGrupoAtivo } from '@/lib/grupo'
 import { custoPixTaxaDoGrupo } from '@/lib/custo-pix-grupo'
 import { lojaDaTelaDeTaxas, taxasDaLoja } from '@/lib/taxas-da-loja'
+import { veOGrupoInteiro } from '@/lib/lojas-do-escopo'
 import { SeletorDeLoja } from '@/components/seletor-de-loja'
 import { asc, eq, and, ne, sql } from 'drizzle-orm'
 import { PrecificacaoClient } from './components/precificacao-client'
@@ -119,7 +120,8 @@ export default async function PrecificacaoPage({ searchParams }: { searchParams?
           Configure as taxas de cada loja e os valores mínimos por modelo
         </p>
       </div>
-      {lojasDoSeletor.length >= 2 && <SeletorDeLoja rotulo="Loja" lojas={lojasDoSeletor} lojaAtual={lojaId} className="sm:h-9" />}
+      {/* Quem não é admin fica com a loja do cadastro (a escolha é ignorada no servidor): o seletor só confundiria. */}
+      {veOGrupoInteiro(usuario.papel) && lojasDoSeletor.length >= 2 && <SeletorDeLoja rotulo="Loja" lojas={lojasDoSeletor} lojaAtual={lojaId} className="sm:h-9" />}
       <PrecificacaoClient
         key={lojaId}
         lojaId={loja.id}

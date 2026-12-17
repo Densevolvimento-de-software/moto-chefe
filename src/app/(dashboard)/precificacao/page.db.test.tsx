@@ -216,6 +216,7 @@ test('papel extra com a loja do cadastro ativa: abre na loja dele, com as taxas 
     assert.equal(padraoMarcado(html), 'À vista + 12x fixo')
     assert.equal(linhaDoModelo(html, 'PP089 PRECO DA SEGUNDA S'), true)
     assert.equal(linhaDoModelo(html, 'PP089 PRECO DA BASE S'), false)
+    assert.equal(seletor(html), undefined)
   }
 })
 
