@@ -821,8 +821,8 @@ export async function transmitirNfePropriaAction(
     const d = difalDaVenda(dados, e.regra, difal, complementoDeConfiguracao(podeConfigurarFiscal(usuario.papel)))
     if (!d.ok) return { ok: false, error: d.erro }
 
-    const venda = { ...dados, ...(d.difal ? { difal: d.difal } : {}) }
-    const payload = montarNfeVendaMoto(venda, tributacaoDaNota(venda, e.regra))
+    const dadosComDifal = { ...dados, ...(d.difal ? { difal: d.difal } : {}) }
+    const payload = montarNfeVendaMoto(dadosComDifal, tributacaoDaNota(dadosComDifal, e.regra))
 
     // A linha da NF e o RENAVE gravam na mesma transação, antes do envio à Nota Gateway: a recusa do
     // índice não deixa RENAVE, e uma falha do RENAVE não deixa NF pendente sem envio (#536).
