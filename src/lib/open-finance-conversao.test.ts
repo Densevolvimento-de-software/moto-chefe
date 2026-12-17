@@ -128,10 +128,11 @@ test('Despesas: linha por conta de outro CNPJ responde Sim com a chave ligada e 
   assert.equal(resposta(desligada, 'c-outro-id').despesa, false)
 })
 
-test('Despesas: a linha por banco não alcança conta de outro CNPJ, e grupo sem CNPJ único só responde Sim pela linha por conta', () => {
-  const linhasDespesa = [linhaPorBanco('Banco B', null), linhaPorBanco('Banco A', null), linhaPorConta('c-outro-id', null)]
-  assert.deepEqual(comDespesa(respostasOk(CONTAS, { linhasDespesa })), ['c-cnpj', 'c-outro-id'])
-  assert.deepEqual(comDespesa(respostasOk(CONTAS, { linhasDespesa, cnpjUnico: '' })), ['c-outro-id'])
+test('Despesas: a linha por banco só responde Sim nas contas do CNPJ do grupo, e grupo sem CNPJ único só responde Sim pela linha por conta', () => {
+  const respostas = respostasOk(CONTAS, { linhasDespesa: [linhaPorBanco('Banco A', null), linhaPorConta('c-outro-id', null)] })
+  assert.deepEqual(comDespesa(respostas), ['c-cnpj', 'c-outro-id'])
+  assert.equal(resposta(respostas, 'c-outro-solta').despesa, false)
+  assert.deepEqual(comDespesa(respostasOk(CONTAS, { linhasDespesa: [linhaPorConta('c-outro-id', null)], cnpjUnico: '' })), ['c-outro-id'])
 })
 
 // ─── Recusas ─────────────────────────────────────────────────────────────────
@@ -148,6 +149,32 @@ test('sobra (P2): linha de Despesas por conta sem conta na URL recusa e conta qu
   assert.equal(r.ok, false)
   assert.deepEqual(!r.ok && r.motivos, ['sobra'])
   assert.equal(r.contagens.sobrasDespesa, 1)
+})
+
+test('sobra (P2): linha de Despesas por banco que não acha nenhuma conta corrente do CNPJ do grupo na URL recusa e conta quantas', () => {
+  // 'Banco Z' não existe na URL; 'Banco B' só existe em conta de outro CNPJ (a linha por banco não a alcança); 'Banco A' acha a c-cnpj.
+  const r = converter(CONTAS, { linhasDespesa: [linhaPorBanco('Banco A', null), linhaPorBanco('Banco Z', null), linhaPorBanco('Banco B', null)] })
+  assert.equal(r.ok, false)
+  assert.deepEqual(!r.ok && r.motivos, ['sobra'])
+  assert.equal(r.contagens.sobrasDespesa, 2)
+})
+
+test('sobra (P2): linha por banco que só acharia a poupança do grupo é sobra, porque o sync não lê poupança', () => {
+  const r = converter([conta('c-poupanca', { subtype: 'SAVINGS_ACCOUNT', bank: 'Banco S' }), conta('c-cnpj')], { linhasDespesa: [linhaPorBanco('Banco S', null)] })
+  assert.equal(r.ok, false)
+  assert.equal(r.contagens.sobrasDespesa, 1)
+})
+
+test('sobra (P2): grupo sem CNPJ único, a linha por banco não acha conta nenhuma e é sobra', () => {
+  const r = converter(CONTAS, { cnpjUnico: '', linhasDespesa: [linhaPorBanco('Banco A', null)] })
+  assert.equal(r.ok, false)
+  assert.deepEqual(!r.ok && r.motivos, ['sobra'])
+  assert.equal(r.contagens.sobrasDespesa, 1)
+})
+
+test('sobra (P2): linha por banco ignorada não existe: com a chave desligada, a linha por conta some e a por banco que acha conta segue valendo', () => {
+  const r = converter(CONTAS, { despesaContaOutroCnpj: false, linhasDespesa: [linhaPorBanco('Banco A', null), linhaPorConta('conta-que-sumiu', null)] })
+  assert.equal(r.ok, true)
 })
 
 test('sobra (P2): linha por conta ignorada pela chave desligada não é sobra', () => {

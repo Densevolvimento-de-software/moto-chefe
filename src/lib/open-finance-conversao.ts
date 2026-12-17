@@ -3,7 +3,7 @@
 // iguais. Regra pura: sem banco, sem rede e sem data atual. A casca lê a configuração do grupo e o que há nas outras Redes e
 // passa tudo por parâmetro; a decisão de hoje é a do próprio sync (`contaLidaNoSync`, `bancoEntraNoPix`, `inicioDaContaNaDespesa`).
 import { hojeBrt } from './data-venda'
-import { idsContasLiberadas, inicioDaContaNaDespesa, linhasEmVigor, type ContaLiberadaDespesa } from './despesa-contas-liberadas'
+import { idsContasLiberadas, inicioDaContaNaDespesa, linhasEmVigor, type ContaLiberadaDespesa, type SaidaDaConta } from './despesa-contas-liberadas'
 import { bancoEntraNoPix, contaLidaNoSync, mesmoCnpj, nomeDaConta, type ContaDaUrl } from './mcpai'
 import { linhasDaLeitura } from './open-finance-leitura'
 import { contaEntraEmDespesas, contaEntraNoPix, TETO_CUSTO_DA_CONTA, type ContaDoGrupo } from './open-finance-por-conta'
@@ -50,7 +50,7 @@ export type MotivoDaRecusa =
   // recusaria custo acima do teto da conta.
   | 'grupo_inativo' | 'sem_url_propria' | 'custo_acima_do_teto'
   | 'sem_contas'
-  | 'sobra' // id do Editar grupo ou linha de Despesas por conta que não acha conta na URL
+  | 'sobra' // id do Editar grupo ou linha de Despesas (por conta ou por banco) que não acha conta na URL
   | 'titular_de_outra_rede' // conta de loja de outra Rede liberada hoje: a regra nova nunca a deixa entrar
   | 'sim_em_outra_rede' // a conta já tem "Sim" em grupo de outra Rede, e os índices do banco recusariam o segundo
   | 'diverge'
@@ -117,6 +117,7 @@ export function respostasDaConversao(o: { contas: ContaDaUrl[]; hoje: ConfigDeHo
   const antes = { pix: new Set<string>(), despesas: new Map<string, string | null>() }
   const depois = { pix: new Set<string>(), despesas: new Map<string, string | null>() }
   const respostas: RespostaProposta[] = []
+  const lidasEmDespesas: Omit<SaidaDaConta, 'data'>[] = []
   let outraRede = 0
   let simEmOutraRede = 0
 
@@ -125,9 +126,10 @@ export function respostasDaConversao(o: { contas: ContaDaUrl[]; hoje: ConfigDeHo
     const c = bancarias.get(l.contaMcpai)
     if (!c) continue
     const pix = contaLidaNoSync(c, { origem: 'pix', cnpjUnico, liberacao: liberacaoPix }) && bancoEntraNoPix(nomeDaConta(c), cnpjUnico)
-    const naDespesa = contaLidaNoSync(c, { origem: 'despesas', cnpjUnico, liberacao: liberacaoDespesa })
-      ? inicioDaContaNaDespesa({ banco: nomeDaConta(c), contaId: c.id, doCnpjDoGrupo: mesmoCnpj(c.taxNumber, cnpjUnico) }, linhas)
-      : { entra: false as const }
+    const lidaEmDespesas = contaLidaNoSync(c, { origem: 'despesas', cnpjUnico, liberacao: liberacaoDespesa })
+    const daConta = { banco: nomeDaConta(c), contaId: c.id, doCnpjDoGrupo: mesmoCnpj(c.taxNumber, cnpjUnico) }
+    if (lidaEmDespesas) lidasEmDespesas.push(daConta)
+    const naDespesa = lidaEmDespesas ? inicioDaContaNaDespesa(daConta, linhas) : { entra: false as const }
     const despesaDesde = naDespesa.entra && naDespesa.inicioEm ? hojeBrt(naDespesa.inicioEm) : null
 
     if (pix) antes.pix.add(l.contaMcpai)
@@ -151,11 +153,14 @@ export function respostasDaConversao(o: { contas: ContaDaUrl[]; hoje: ConfigDeHo
     if (contaEntraEmDespesas(nova, DIA_DEPOIS_DE_TODOS)) depois.despesas.set(l.contaMcpai, nova.despesaDesde)
   }
 
-  // Sobra: o id do Editar grupo, ou a linha de Despesas por conta, que não acha conta na URL; converter a perderia calada.
+  // Sobra: o id do Editar grupo, ou a linha de Despesas, que não acha conta na URL; converter a perderia calada. A linha por banco
+  // acha uma conta quando o sync a leria e a linha a alcança (`inicioDaContaNaDespesa` com só essa linha): conta do CNPJ do grupo.
   const idsDaUrl = new Set(bancarias.keys())
   const conexoesDaUrl = new Set([...bancarias.values()].flatMap(c => (c.item_id ? [c.item_id] : [])))
   const sobrasPix = hoje.contasPixIds.filter(id => !idsDaUrl.has(id) && !conexoesDaUrl.has(id)).length
-  const sobrasDespesa = linhas.filter(l => l.contaId !== null && !idsDaUrl.has(l.contaId)).length
+  const sobrasDespesa = linhas.filter(l =>
+    l.contaId === null ? !lidasEmDespesas.some(conta => inicioDaContaNaDespesa(conta, [l]).entra) : !idsDaUrl.has(l.contaId),
+  ).length
 
   const { confere, divergentes } = conversaoConfere(antes, depois)
   const contagens: Contagens = {
