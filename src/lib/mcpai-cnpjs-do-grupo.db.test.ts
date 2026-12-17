@@ -194,6 +194,8 @@ test('grupo junto, conta sem titular informado: com a liberação ligada fica no
   const ligada = await lerBancos(g)
   assert.deepEqual(ligada.contas, [])
   assert.deepEqual(ids(ligada.contasDeOutroCnpj), ['c-sem'])
+  // Titular ausente sai como null (não informado).
+  assert.equal(ligada.contasDeOutroCnpj[0]?.cnpj, null)
   assert.deepEqual((await lerCartoes(g)).cartoes, [])
   falso?.restaurar()
 
@@ -203,6 +205,21 @@ test('grupo junto, conta sem titular informado: com a liberação ligada fica no
   assert.deepEqual(desligada.contas, [])
   assert.deepEqual(desligada.contasDeOutroCnpj, [])
   assert.deepEqual(saldosPedidos(), [])
+})
+
+test('conta com taxNumber vazio ou só espaços, com a liberação ligada: vai ao bloco à parte com cnpj null', async () => {
+  const g = await semearGrupo({ junto: true, pixIds: ['i-vazio', 'i-espaco'] })
+  await ligarLiberacao(db, CHAVE_BANCOS, 'escolhidos', [g.grupoId])
+  instalar({
+    contas: { BANK: [{ ...corrente('c-vazio', undefined, 'i-vazio'), taxNumber: '' }, { ...corrente('c-espaco', undefined, 'i-espaco'), taxNumber: '  ' }] },
+    saldos: [saldo('c-vazio'), saldo('c-espaco')],
+  })
+  const r = await lerBancos(g)
+  assert.deepEqual(r.contas, [])
+  assert.deepEqual(r.contasDeOutroCnpj.map(c => ({ id: c.id, cnpj: c.cnpj })).sort((a, b) => a.id.localeCompare(b.id)), [
+    { id: 'c-espaco', cnpj: null },
+    { id: 'c-vazio', cnpj: null },
+  ])
 })
 
 test('CNPJ desativado do grupo não conta: a conta e o cartão dele ficam fora de Bancos e Cartões', async () => {
