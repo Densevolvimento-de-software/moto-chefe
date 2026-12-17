@@ -612,3 +612,39 @@ test('#940: o mesmo CNPJ regrava o id com outra caixa e não se acha vinculado a
     throw new Desfazer()
   }), Desfazer)
 })
+
+// Id fora do formato GUID é comparado como digitado: só a caixa diferente não conta como vínculo.
+const ID_NAO_GUID_MAIUSCULAS = 'ABC-EMPRESA-940'
+const ID_NAO_GUID_MISTO = 'Abc-Empresa-940'
+
+test('#940: id fora de GUID vinculado em outra caixa a outro CNPJ não barra o id em maiúsculas', async () => {
+  await assert.rejects(db.transaction(async tx => {
+    const c = await cenario(tx)
+    const cnpjA = await cnpjIdDoGrupo(tx, c.grupo)
+    const cnpjB = await semearSegundoCnpj(tx, c.grupo)
+    await tx.execute(sql`insert into notagateway_config (grupo_id, cnpj_grupo_id, empresa_id, ambiente)
+      values (${c.grupo}, ${cnpjA}, ${ID_NAO_GUID_MISTO}, 'Homologacao')`)
+    const ng = ngFalsa({ [ID_NAO_GUID_MAIUSCULAS]: await cnpjDoId(tx, cnpjB) })
+    const r = await salvarCredencial(c.geral, { ...payload(c.grupo), empresaId: ID_NAO_GUID_MAIUSCULAS, cnpjGrupoId: cnpjB }, ng.deps, tx)
+    assert.deepEqual(r, { ok: true })
+    assert.deepEqual(ng.chamadas, [ID_NAO_GUID_MAIUSCULAS])
+    throw new Desfazer()
+  }), Desfazer)
+})
+
+test('#940: id fora de GUID igual a um já vinculado é recusado mesmo com outra linha de caixa diferente antes na tabela', async () => {
+  await assert.rejects(db.transaction(async tx => {
+    const c = await cenario(tx)
+    const cnpjA = await cnpjIdDoGrupo(tx, c.grupo)
+    const cnpjB = await semearSegundoCnpj(tx, c.grupo)
+    const cnpjC = await semearSegundoCnpj(tx, c.grupo)
+    await tx.execute(sql`insert into notagateway_config (grupo_id, cnpj_grupo_id, empresa_id, ambiente)
+      values (${c.grupo}, ${cnpjA}, ${ID_NAO_GUID_MAIUSCULAS}, 'Homologacao'),
+             (${c.grupo}, ${cnpjB}, ${ID_NAO_GUID_MISTO}, 'Homologacao')`)
+    const ng = ngFalsa({ [ID_NAO_GUID_MISTO]: await cnpjDoId(tx, cnpjC) })
+    const r = await salvarCredencial(c.geral, { ...payload(c.grupo), empresaId: ID_NAO_GUID_MISTO, cnpjGrupoId: cnpjC }, ng.deps, tx)
+    assert.deepEqual(r, { ok: false, erro: 'Essa empresa da Nota Gateway já está vinculada a outro CNPJ.' })
+    assert.deepEqual(ng.chamadas, [])
+    throw new Desfazer()
+  }), Desfazer)
+})
