@@ -20,7 +20,7 @@ const ContratoBadge = ({ cnpjs }: { cnpjs: Grupo['cnpjs'] }) => contratoDoGrupoC
   ? <Badge className="bg-success/15 text-success hover:bg-success/15">Configurado</Badge>
   : <Badge className="bg-warning/15 text-warning hover:bg-warning/15" title="Falta razão social, endereço da sede, cidade da sede ou comarca em algum CNPJ do grupo. O envio de contrato fica bloqueado nas lojas desse CNPJ.">Pendente</Badge>
 const StatusBadge = ({ ativo }: { ativo: boolean }) => <Badge variant={ativo ? 'default' : 'secondary'}>{ativo ? 'Ativo' : 'Inativo'}</Badge>
-// Só nos grupos em que a chave open_finance_por_conta vale. Sem prefetch: a leitura no mcp.ai só começa com a página aberta de verdade.
+// Só nos grupos em que a chave open_finance_por_conta vale. Sem prefetch: o Admin Geral vê muitos grupos de uma vez, e cada botão na tela pediria à toa a página dele (dinâmica).
 const BotaoOpenFinance = ({ id, noCartao }: { id: string; noCartao?: boolean }) => (
   <Link href={`/admin/grupos/${id}/open-finance`} prefetch={false} className={cn(buttonVariants({ variant: 'outline', size: noCartao ? 'default' : 'sm' }), noCartao && 'h-11')}>Open Finance</Link>
 )
