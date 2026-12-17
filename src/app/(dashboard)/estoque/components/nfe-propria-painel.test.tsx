@@ -965,7 +965,7 @@ test('quem não administra e a nota espera RENAVE ou ano: a aba Moto e tributaç
   assert.equal(marcaDeErro(container, 'Observação'), null)
 })
 
-test('quem não administra e a nota espera o DIFAL: a aba DIFAL leva a marca e a Moto e tributação não', async () => {
+test('quem não administra, com a aba DIFAL na nota: a marca vai para a aba DIFAL e não para a Moto e tributação', async () => {
   const container = await abasPedindoAdministracao(true)
   assert.ok(marcaDeErro(container, 'DIFAL'))
   assert.equal(marcaDeErro(container, 'Moto e tributação'), null)
