@@ -59,8 +59,8 @@ function camada(tag: 'table' | 'ul') {
   const linha = (banco: string) => [...raiz.querySelectorAll(tag === 'table' ? 'tbody tr' : 'li')].find(l => l.textContent?.includes(banco))!
   // Na tabela o erro fica na linha seguinte; no cartão, dentro dele.
   const erro = (banco: string) => (tag === 'table' ? linha(banco).nextElementSibling : linha(banco))?.querySelector('[role="alert"]')?.textContent ?? null
-  const radios = (banco: string, rotulo: string) => [...linha(banco).querySelectorAll<HTMLButtonElement>(`[role="radiogroup"][aria-label="${rotulo}"] [role="radio"]`)]
-  const marcado = (banco: string, rotulo: string) => radios(banco, rotulo).map(r => r.getAttribute('aria-checked') === 'true' ? r.textContent : null).filter(Boolean)[0] ?? null
+  const radios = (banco: string, rotulo: string) => [...linha(banco).querySelectorAll<HTMLButtonElement>(`[role="group"][aria-label="${rotulo}"] button`)]
+  const marcado = (banco: string, rotulo: string) => radios(banco, rotulo).map(r => r.getAttribute('aria-pressed') === 'true' ? r.textContent : null).filter(Boolean)[0] ?? null
   const campo = (banco: string, rotulo: string) => [...linha(banco).querySelectorAll('label')].find(l => l.textContent?.startsWith(rotulo))?.querySelector('input') ?? null
   const botaoSalvar = (banco: string) => [...linha(banco).querySelectorAll('button')].find(b => b.textContent === 'Salvar') as HTMLButtonElement | undefined
   const escolher = (banco: string, rotulo: string, sim: boolean) => clicar(radios(banco, rotulo)[sim ? 0 : 1])
@@ -220,7 +220,7 @@ test('poupança, cartão, conta que sumiu e titular de outra Rede: texto no luga
     assert.ok(textoDe('Banco Sumido').includes('Sim, desde 01/01/2026 (guardado)') && textoDe('Banco Sumido').includes('Sim, custo 0,80% (guardado)'))
     assert.equal(textoDe('Banco Alheio').split('Não entra').length - 1, 2)
     for (const banco of ['Banco Poup', 'Banco Cart', 'Banco Sumido', 'Banco Alheio']) {
-      ausente(c.linha(banco).querySelector('[role="radiogroup"], button, input'), `${banco}: sem controles (${c.tag})`)
+      ausente(c.linha(banco).querySelector('[role="group"], button, input'), `${banco}: sem controles (${c.tag})`)
     }
   }, { conhecidos })
 })

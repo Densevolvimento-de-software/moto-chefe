@@ -1,5 +1,5 @@
-// Controle Sim/Não das perguntas por conta: um grupo de rádio (o leitor de tela diz "Sim, selecionado"), sem nada escolhido
-// enquanto a conta não foi respondida.
+// Controle Sim/Não das perguntas por conta: dois botões num grupo rotulado, cada um com `aria-pressed` (o leitor de tela diz "Sim, pressionado"),
+// sem nada pressionado enquanto a conta não foi respondida.
 import { createElement } from 'react'
 import test, { after, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
@@ -23,21 +23,38 @@ async function montar(props: { valor: boolean | null; disabled?: boolean }) {
   await act(async () => { root.render(createElement(SimNao, { rotulo: 'Entra no PIX?', onChange: v => escolhas.push(v), ...props })) })
   let montado = true
   montados.push(() => act(async () => { if (!montado) return; montado = false; root.unmount(); container.remove() }))
-  const radios = () => [...container.querySelectorAll<HTMLButtonElement>('[role="radio"]')]
-  return { escolhas, radios, grupo: () => container.querySelector('[role="radiogroup"]') }
+  const radios = () => [...container.querySelectorAll<HTMLButtonElement>('[role="group"] button')]
+  return { escolhas, radios, grupo: () => container.querySelector('[role="group"]') }
 }
 
-test('é um grupo de rádio com o rótulo da pergunta e duas opções, Sim e Não', async () => {
+test('é um grupo com o rótulo da pergunta e duas opções, Sim e Não', async () => {
   const { grupo, radios } = await montar({ valor: null })
   assert.equal(grupo()?.getAttribute('aria-label'), 'Entra no PIX?')
   assert.deepEqual(radios().map(r => r.textContent), ['Sim', 'Não'])
 })
 
-test('a opção escolhida fica marcada, e sem resposta nenhuma fica marcada', async () => {
+test('a opção escolhida fica pressionada, e sem resposta nenhuma fica pressionada', async () => {
   for (const [valor, marcados] of [[true, ['true', 'false']], [false, ['false', 'true']], [null, ['false', 'false']]] as const) {
     const { radios } = await montar({ valor })
-    assert.deepEqual(radios().map(r => r.getAttribute('aria-checked')), marcados, `valor ${valor}`)
+    assert.deepEqual(radios().map(r => r.getAttribute('aria-pressed')), marcados, `valor ${valor}`)
   }
+})
+
+test('as duas opções são botões nativos, alcançados pelo Tab um a um (nenhum fora da ordem de foco)', async () => {
+  const { radios } = await montar({ valor: true })
+  for (const r of radios()) {
+    assert.equal(r.tagName, 'BUTTON')
+    assert.equal(r.type, 'button')
+    assert.ok(r.tabIndex >= 0, `${r.textContent} fora da ordem de foco`)
+    r.focus()
+    assert.equal(document.activeElement, r, `${r.textContent} não recebe foco`)
+  }
+})
+
+test('não promete o teclado do grupo de rádio: sem role de rádio (setas não trocam a opção)', async () => {
+  const { radios, grupo } = await montar({ valor: true })
+  assert.notEqual(grupo()?.getAttribute('role'), 'radiogroup')
+  assert.deepEqual(radios().map(r => r.getAttribute('role')), [null, null])
 })
 
 test('clicar em Sim ou Não avisa a escolha; clicar de novo na escolhida repete o aviso, sem desmarcar', async () => {
