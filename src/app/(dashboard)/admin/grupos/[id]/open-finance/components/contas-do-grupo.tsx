@@ -2,30 +2,25 @@
 import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { Table, TableBody, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useAcaoDemorada } from '@/hooks/use-acao-demorada'
 import type { ResultadoLeituraOpenFinance } from '@/lib/open-finance-contas'
+import { FRASE_NAO_CONVERTIDO } from '@/lib/open-finance-por-conta'
 import type { LinhaDaTela } from '../linhas-da-lista'
+import { CartaoDaConta, LinhaDaTabela, useRespostasDaLista } from './linha-da-conta'
 import { UrlDoGrupo } from './url-do-grupo'
 
-type Props = { grupoId: string; temUrl: boolean; temIdsPix: boolean; linhas: LinhaDaTela[]; presentes: number; ultimaLeitura: string | null }
-
-// A conta que sumiu segue na lista, riscada, com o dia da primeira falta.
-const Conta = ({ l }: { l: LinhaDaTela }) => l.sumiuEm
-  ? <><s className="font-normal">{l.rotulo}</s><small className="text-muted-foreground block text-xs">não veio na URL desde {l.sumiuEm}</small></>
-  : <>{l.rotulo}</>
-const Titular = ({ l }: { l: LinhaDaTela }) => (
-  <>{l.titular}{l.titularDetalhe && <small className="text-muted-foreground block text-xs">{l.titularDetalhe}</small>}</>
-)
+type Props = { grupoId: string; temUrl: boolean; temIdsPix: boolean; convertido: boolean; linhas: LinhaDaTela[]; presentes: number; ultimaLeitura: string | null }
 
 // A leitura no mcp.ai leva de segundos a mais de 1 min, então roda aqui, depois de a lista guardada já ter aparecido (como o PIX, #126).
-export function ContasDoGrupo({ grupoId, temUrl, temIdsPix, linhas, presentes, ultimaLeitura }: Props) {
+export function ContasDoGrupo({ grupoId, temUrl, temIdsPix, convertido, linhas, presentes, ultimaLeitura }: Props) {
   const router = useRouter()
   // Um hook só para a leitura e para a troca da URL: `pendente` trava os dois botões, porque os dois mexem na mesma lista.
   const { pendente, disparar } = useAcaoDemorada<ResultadoLeituraOpenFinance>('/api/admin/open-finance')
   const [alerta, setAlerta] = useState<string | null>(null)
   const [lendo, setLendo] = useState(false)
   const leuAoAbrir = useRef(false)
+  const respostaDe = useRespostasDaLista({ grupoId, convertido })
 
   async function ler() {
     setAlerta(null)
@@ -69,25 +64,17 @@ export function ContasDoGrupo({ grupoId, temUrl, temIdsPix, linhas, presentes, u
           ? <p className="text-muted-foreground text-sm">Este grupo ainda não tem URL. Cole a URL acima para ver as contas.</p>
           : (
             <>
+              {!convertido && <p className="text-muted-foreground text-sm">{FRASE_NAO_CONVERTIDO}</p>}
               <ul className="space-y-3 lg:hidden">
-                {linhas.map(l => (
-                  <li key={l.id} className={`space-y-2 rounded-lg border p-3 ${l.sumiuEm ? 'bg-muted/60' : 'bg-card'}`}>
-                    <div className="font-semibold"><Conta l={l} /></div>
-                    <span className="text-muted-foreground block text-xs">Titular</span>
-                    <div className="text-sm"><Titular l={l} /></div>
-                  </li>
-                ))}
+                {linhas.map(l => <CartaoDaConta key={l.id} l={l} r={respostaDe(l)} />)}
               </ul>
               <div className="hidden lg:block">
                 <Table>
-                  <TableHeader><TableRow><TableHead>Conta</TableHead><TableHead>Titular</TableHead></TableRow></TableHeader>
+                  <TableHeader>
+                    <TableRow><TableHead>Conta</TableHead><TableHead>Titular</TableHead><TableHead>Vira despesa</TableHead><TableHead>Entra no PIX</TableHead><TableHead /></TableRow>
+                  </TableHeader>
                   <TableBody>
-                    {linhas.map(l => (
-                      <TableRow key={l.id} className={l.sumiuEm ? 'bg-muted/60' : undefined}>
-                        <TableCell className="font-semibold"><Conta l={l} /></TableCell>
-                        <TableCell><Titular l={l} /></TableCell>
-                      </TableRow>
-                    ))}
+                    {linhas.map(l => <LinhaDaTabela key={l.id} l={l} r={respostaDe(l)} />)}
                   </TableBody>
                 </Table>
               </div>

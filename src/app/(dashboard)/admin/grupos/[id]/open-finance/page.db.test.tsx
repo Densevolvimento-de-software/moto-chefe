@@ -68,6 +68,14 @@ async function conta(base: Base, o: Semente = {}) {
     values (${base.contaId}, ${base.grupoId}, ${o.contaMcpai ?? `conta-${randomUUID()}`}, ${o.banco ?? 'Banco Ficticio'}, ${o.tipo ?? 'corrente'}, ${o.final === undefined ? '2468' : o.final},
       ${o.titular ?? null}, ${(o.vistaEm ?? new Date('2026-12-16T20:19:00Z')).toISOString()}::timestamptz, ${o.ausenteDesde ? o.ausenteDesde.toISOString() : null}::timestamptz)`)
 }
+// A conversão do grupo (PR4) ainda não existe: a linha que o Salvar confere é semeada à mão.
+const converter = (base: Base) => pagina.db().execute(sql`insert into open_finance_conversoes (grupo_id, conferencia) values (${base.grupoId}, '{}'::jsonb)`)
+// O que a resposta gravada deixa na linha: as quatro respostas e o `respondido_em` que a checagem da tabela exige.
+const responder = (base: Base, banco: string, r: { pix: boolean; despesa: boolean; desde?: string; custo?: string }) =>
+  pagina.db().execute(sql`update open_finance_contas set pix = ${r.pix}, despesa = ${r.despesa}, despesa_desde = ${r.desde ?? null}, pix_custo_taxa = ${r.custo ?? '0'}, respondido_em = now()
+    where grupo_id = ${base.grupoId} and banco = ${banco}`)
+const botaoSalvar = /<button[^>]*>Salvar<\/button>/
+const FRASE_CONVERTER = 'Converta este grupo antes de responder.'
 const cnpjDe = async (base: Base) =>
   ((await pagina.db().execute(sql`select cnpj from cnpjs_grupo where grupo_id = ${base.grupoId}`)) as unknown as { rows: { cnpj: string }[] }).rows[0].cnpj
 const nomeDaConta = async (base: Base) =>
@@ -130,7 +138,7 @@ test('com o guard do menu aberto para todos, cada papel que não é admin_geral 
 })
 
 // Cenário 1.
-test('admin_geral vê o grupo com as 3 contas: banco, tipo, final e titular de cada uma, sem as colunas de resposta', async () => {
+test('admin_geral vê o grupo com as 3 contas: banco, tipo, final e titular de cada uma, e as colunas de resposta', async () => {
   const a = await grupo('a')
   await pagina.db().execute(sql`update cnpjs_grupo set razao_social = 'Exemplo Motos Ltda' where grupo_id = ${a.grupoId}`)
   const titular = await cnpjDe(a)
@@ -150,7 +158,70 @@ test('admin_geral vê o grupo com as 3 contas: banco, tipo, final e titular de c
     assert.equal(texto.split('Exemplo Motos Ltda').length - 1, 6, 'a razão social aparece na tabela e no cartão de cada conta')
     assert.ok(texto.includes(formatarCpfCnpj(titular)))
     assert.match(texto, /Última leitura: 16\/12\/2026 às 17h19/)
-    assert.doesNotMatch(texto, /Vira despesa|Entra no PIX/)
+    assert.match(texto, /Vira despesa Entra no PIX/)
+  })
+})
+
+// Cenário 23 (dados da página): o Salvar só existe no grupo convertido, o mesmo fato que o servidor confere.
+test('grupo sem conversão: as perguntas aparecem sem Salvar e com a frase que manda converter; convertido, o Salvar aparece e a frase some', async () => {
+  const a = await grupo('a')
+  await conta(a, { banco: 'Banco Corrente' })
+  entrarComo(a, 'admin_geral')
+
+  await comChave([a.grupoId], async () => {
+    const antes = await abrir(a.grupoId)
+    assert.match(tirarTags(antes), /Entra no PIX\?/)
+    assert.ok(tirarTags(antes).includes(FRASE_CONVERTER))
+    assert.doesNotMatch(antes, botaoSalvar)
+    assert.match(await arvore(a.grupoId), /"convertido":false/)
+
+    await converter(a)
+    const depois = await abrir(a.grupoId)
+    assert.match(depois, botaoSalvar)
+    assert.ok(!tirarTags(depois).includes(FRASE_CONVERTER))
+    assert.match(await arvore(a.grupoId), /"convertido":true/)
+  })
+})
+
+test('a conversão de outro grupo não abre o Salvar deste', async () => {
+  const a = await grupo('a')
+  const b = await grupo('b')
+  await conta(a)
+  await converter(b)
+  entrarComo(a, 'admin_geral')
+
+  await comChave([a.grupoId, b.grupoId], async () => {
+    assert.doesNotMatch(await abrir(a.grupoId), botaoSalvar)
+  })
+})
+
+// Cenário 24 (dados da página): cada estado vem do banco pela mesma regra do servidor.
+test('poupança, cartão, conta que sumiu e titular de outra Rede: texto no lugar das perguntas, sem Salvar; a corrente respondida mostra o que está gravado', async () => {
+  const a = await grupo('a')
+  const outra = await grupo('outra')
+  await conta(a, { banco: 'Banco Poup', tipo: 'poupanca' })
+  await conta(a, { banco: 'Banco Cart', tipo: 'cartao' })
+  await conta(a, { banco: 'Banco Sumida', ausenteDesde: new Date('2026-12-10T12:00:00Z') })
+  await conta(a, { banco: 'Banco Alheia', titular: await cnpjDe(outra) })
+  await conta(a, { banco: 'Banco Corrente' })
+  await responder(a, 'Banco Sumida', { pix: true, despesa: true, desde: '2026-01-01', custo: '0.008' })
+  await responder(a, 'Banco Corrente', { pix: true, despesa: false, custo: '0.0025' })
+  await converter(a)
+  entrarComo(a, 'admin_geral')
+
+  await comChave([a.grupoId], async () => {
+    const html = await abrir(a.grupoId)
+    const celulas = [...html.matchAll(/<tr[^>]*>(.*?)<\/tr>/g)].map(m => tirarTags(m[1]))
+    const linha = (banco: string) => celulas.find(c => c.startsWith(banco))!
+    assert.match(linha('Banco Poup'), /poupança fica fora/)
+    assert.match(linha('Banco Cart'), /aparece em Cartões/)
+    assert.match(linha('Banco Sumida'), /Sim, desde 01\/01\/2026 \(guardado\) Sim, custo 0,80% \(guardado\)/)
+    assert.equal(linha('Banco Alheia').split('Não entra').length - 1, 2)
+    for (const semControle of ['Banco Poup', 'Banco Cart', 'Banco Sumida', 'Banco Alheia']) assert.doesNotMatch(linha(semControle), /Salvar|Sim Não/, semControle)
+    // Só a corrente presente e da própria Rede recebe Salvar (um na tabela e outro no cartão); o selo de "nova" também some depois da resposta.
+    assert.equal(html.match(new RegExp(botaoSalvar, 'g'))?.length, 2)
+    assert.doesNotMatch(linha('Banco Corrente'), /nova, sem resposta/)
+    assert.match(await arvore(a.grupoId), /"resposta":\{"despesa":false,"desde":null,"pix":true,"custo":"0,25"\}/)
   })
 })
 

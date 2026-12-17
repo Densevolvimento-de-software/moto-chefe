@@ -59,8 +59,10 @@ export function custoDaContaDoCampo(texto: string): number | null {
 
 export const FRASE_DESDE_QUANDO = 'Informe desde quando esta conta entra em Despesas.'
 export const FRASE_CONTA_SUMIU = 'Não salvo: esta conta não veio na última leitura. Leia de novo antes de responder.'
-// Mesma frase do Editar grupo (grupos/actions.ts): pedido que a tela não monta (campo de outro tipo, conta que não aceita resposta).
+// Pedido que a tela não monta (pedido forjado, tela aberta antes de uma versão, conta que não aceita resposta). Frase única: o Editar grupo (grupos/actions.ts) importa daqui.
 export const FRASE_PEDIDO_INCOMPLETO = 'O pedido está incompleto ou desatualizado. Recarregue a página e tente de novo.'
+// Grupo ainda sem conversão: o servidor recusa o Salvar com esta frase, e a tela a mostra ao Admin Geral antes de ele tentar.
+export const FRASE_NAO_CONVERTIDO = 'Converta este grupo antes de responder.'
 
 /** Recusa da pergunta que outro grupo já tem em "Sim" para a mesma conta (a do protótipo, no PIX; o espelho, em Despesas). */
 export function fraseDaTrava(pergunta: 'pix' | 'despesa', grupo: string): string {
@@ -80,7 +82,7 @@ export type ContaParaResponder = Omit<ContaDoGrupo, 'travadaPix' | 'travadaDespe
 
 /**
  * Lê o pedido do Salvar campo a campo e decide o que gravar. Nada do que vem do navegador vale sem conferir o tipo; campo a mais
- * nunca entra. O servidor decide por esta função, e a tela do Salvar deve usar a mesma. `conta` é a linha como estava guardada: a data só pode ficar nula
+ * nunca entra. O servidor decide por esta função; a tela só manda o que mostra. `conta` é a linha como estava guardada: a data só pode ficar nula
  * se já era nula, e só se responde conta corrente, presente e de titular da própria Rede. "Não" apaga a data e guarda o custo.
  */
 export function respostaDoPedido(pedido: unknown, conta: ContaParaResponder, grupoComSim: GrupoComSim): ResultadoDoPedido {

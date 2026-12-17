@@ -21,6 +21,7 @@ import { cnpjsDoGrupo } from '@/lib/grupo'
 import { copiarCnpjUnicoParaOGrupo, criarCnpjDoGrupo, editarCnpjDoGrupo, exigirCnpjValido, travarGrupo, type DadosDaEmpresa, type DadosDoCnpj } from '@/lib/cnpj-da-loja-cadastro'
 import { CHAVE_GRUPO_VARIOS_CNPJS, CHAVE_OPEN_FINANCE_POR_CONTA } from '@/lib/liberacao-gradual-lista'
 import { liberadaParaGrupo } from '@/lib/liberacao-gradual'
+import { FRASE_PEDIDO_INCOMPLETO } from '@/lib/open-finance-por-conta'
 import { lojasOndeVale } from '@/lib/lojas-onde-vale'
 import { prepararLojaNova } from '@/lib/loja-nova'
 import { geocodificarSeInformado } from '@/lib/frete'
@@ -203,9 +204,6 @@ type EditarGrupoInput = Omit<GrupoInput, 'cnpj' | 'razaoSocial' | 'enderecoSede'
   cnpjs: CnpjEditado[]
   cnpjNovo?: Record<keyof DadosDoCnpj, string> | null
 }
-
-// Só chega a uma tela aberta antes desta versão ou a um pedido forjado: a tela manda sempre `cnpjs`, com os 5 dados de cada CNPJ.
-const FRASE_PEDIDO_INCOMPLETO = 'O pedido está incompleto ou desatualizado. Recarregue a página e tente de novo.'
 
 /**
  * Os 5 dados da empresa de um CNPJ do pedido, campo a campo. Campo que não é texto (ausente, nulo, número) recusa o pedido inteiro: nunca vira `null`,

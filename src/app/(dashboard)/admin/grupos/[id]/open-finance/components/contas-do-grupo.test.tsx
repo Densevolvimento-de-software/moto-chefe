@@ -5,14 +5,17 @@ import assert from 'node:assert/strict'
 import type { ComponentProps } from 'react'
 import { montarDom } from '@/test/montar-dom'
 import { botao, esperar, montarDialogo, textoDaTela } from '@/test/dialogo-em-tela'
+import type { LinhaDaTela } from '../linhas-da-lista'
 
 const { desmontar: desmontarDom } = montarDom()
 after(desmontarDom)
 
 const roteador = { refresh: mock.fn(), replace: mock.fn(), push: mock.fn() }
-const mocks = [mock.module('next/navigation', { namedExports: {
-  useRouter: () => roteador, usePathname: () => '/admin/grupos', useSearchParams: () => new URLSearchParams(),
-} })]
+// A Server Action do Salvar é a fronteira de fora: aqui só a leitura e a troca da URL são provadas (o Salvar é de respostas-da-conta.test.tsx).
+const mocks = [
+  mock.module('next/navigation', { namedExports: { useRouter: () => roteador, usePathname: () => '/admin/grupos', useSearchParams: () => new URLSearchParams() } }),
+  mock.module('../actions', { namedExports: { salvarRespostaAction: async () => ({ ok: true, dados: undefined }) } }),
+]
 after(() => { for (const m of mocks) m.restore() })
 
 const fetchOriginal = globalThis.fetch
@@ -23,9 +26,12 @@ afterEach(async () => {
   for (const d of montados.splice(0)) await d()
 })
 
-const LINHAS = [
-  { id: '1', rotulo: 'Banco Alfa · Corrente · final 1234', sumiuEm: null, titular: 'Exemplo Motos Ltda', titularDetalhe: '11.222.333/0001-81' },
-  { id: '2', rotulo: 'Banco Beta · Poupança · final 7744', sumiuEm: '05/12/2026', titular: 'Não informado', titularDetalhe: null },
+const SEM_RESPOSTA = { despesa: null, desde: null, pix: null, custo: '0,00' }
+const LINHAS: LinhaDaTela[] = [
+  { id: '1', rotulo: 'Banco Alfa · Corrente · final 1234', sumiuEm: null, titular: 'Exemplo Motos Ltda', titularDetalhe: '11.222.333/0001-81',
+    estado: 'nova_sem_resposta', semPerguntas: null, guardadas: null, resposta: SEM_RESPOSTA },
+  { id: '2', rotulo: 'Banco Beta · Poupança · final 7744', sumiuEm: '05/12/2026', titular: 'Não informado', titularDetalhe: null,
+    estado: 'sem_perguntas', semPerguntas: 'poupança fica fora', guardadas: null, resposta: SEM_RESPOSTA },
 ]
 
 function responder(corpo: unknown) {
@@ -39,7 +45,7 @@ function responder(corpo: unknown) {
 
 async function montar(props: Partial<ComponentProps<typeof import('./contas-do-grupo')['ContasDoGrupo']>> = {}) {
   const { ContasDoGrupo } = await import('./contas-do-grupo')
-  const t = await montarDialogo(ContasDoGrupo, { grupoId: 'g1', temUrl: true, temIdsPix: false, linhas: LINHAS, presentes: 1, ultimaLeitura: '16/12/2026 às 17h19', ...props })
+  const t = await montarDialogo(ContasDoGrupo, { grupoId: 'g1', temUrl: true, temIdsPix: false, convertido: true, linhas: LINHAS, presentes: 1, ultimaLeitura: '16/12/2026 às 17h19', ...props })
   montados.push(t.desmontar)
   await t.act(async () => { await esperar(20) })
   return t

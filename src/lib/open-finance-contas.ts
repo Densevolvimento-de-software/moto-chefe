@@ -181,8 +181,9 @@ async function guardarLeitura({ grupoId, url, troca, linhas, leituraEm }: Gravac
   })
 }
 
-/** A conta guardada como a página a lê: sem as respostas (pix, despesa, custo) e sem o id dela no mcp.ai. */
-export type ContaGuardada = Pick<typeof openFinanceContas.$inferSelect, 'id' | 'banco' | 'final' | 'titularDocumento' | 'vistaEm' | 'ausenteDesde'> & { tipo: TipoDaConta }
+/** A conta guardada como a página a lê: com as respostas do grupo (pix, despesa, custo) e sem o id dela no mcp.ai. */
+export type ContaGuardada = Pick<typeof openFinanceContas.$inferSelect,
+  'id' | 'banco' | 'final' | 'titularDocumento' | 'vistaEm' | 'ausenteDesde' | 'pix' | 'despesa' | 'despesaDesde' | 'pixCustoTaxa' | 'respondidoEm'> & { tipo: TipoDaConta }
 
 /** O que o MOVA sabe de um CNPJ titular. CNPJ que nenhum grupo cadastrou (ou CPF) fica fora do mapa: é "fora do MOVA". */
 export type TitularConhecido = { tipo: 'rede'; razaoSocial: string | null } | { tipo: 'outra_rede'; rede: string }
@@ -192,6 +193,8 @@ export async function listarContasDoGrupo(contaId: string, grupoId: string): Pro
   const linhas = await db.select({
     id: openFinanceContas.id, banco: openFinanceContas.banco, tipo: openFinanceContas.tipo, final: openFinanceContas.final,
     titularDocumento: openFinanceContas.titularDocumento, vistaEm: openFinanceContas.vistaEm, ausenteDesde: openFinanceContas.ausenteDesde,
+    pix: openFinanceContas.pix, despesa: openFinanceContas.despesa, despesaDesde: openFinanceContas.despesaDesde,
+    pixCustoTaxa: openFinanceContas.pixCustoTaxa, respondidoEm: openFinanceContas.respondidoEm,
   }).from(openFinanceContas)
     .where(and(eq(openFinanceContas.contaId, contaId), eq(openFinanceContas.grupoId, grupoId)))
     .orderBy(openFinanceContas.banco, openFinanceContas.final, openFinanceContas.contaMcpai)

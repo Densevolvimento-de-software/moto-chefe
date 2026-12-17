@@ -11,14 +11,13 @@ import { liberadaParaGrupo } from '@/lib/liberacao-gradual'
 import { CHAVE_OPEN_FINANCE_POR_CONTA } from '@/lib/liberacao-gradual-lista'
 import { MENSAGEM_LIBERACAO_DESLIGADA } from '@/lib/liberacao-gradual-regra'
 import { registrarAcaoSensivel } from '@/lib/log-acoes'
-import { respostaDoPedido, type GrupoComSim } from '@/lib/open-finance-por-conta'
+import { FRASE_NAO_CONVERTIDO, respostaDoPedido, type GrupoComSim } from '@/lib/open-finance-por-conta'
 import { RecusaUsuario } from '@/lib/resultado-action'
 import { ehUuid } from '@/lib/uuid'
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0]
 
 const FRASE_CONTA_NAO_ENCONTRADA = 'Conta não encontrada.'
-const FRASE_NAO_CONVERTIDO = 'Converta este grupo antes de responder.'
 // Os dois índices parciais da 0249: a mesma conta com "Sim" em dois grupos, no PIX e em Despesas.
 const INDICES_DA_TRAVA = ['open_finance_contas_conta_mcpai_pix_key', 'open_finance_contas_conta_mcpai_despesa_key']
 
