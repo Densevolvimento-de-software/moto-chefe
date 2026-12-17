@@ -830,3 +830,23 @@ test('retrato: reenviar a nota recusada, interestadual com DIFAL, leva o mesmo i
   const notas = (await snapshot(f)).notes as { id: string }[]
   assert.equal(notas[0].id, f.noteId)
 })
+
+// #841: a prévia diz "venda para outro estado" pela UF do comprador, não pela comparação dos CFOPs da regra.
+async function previaComCfopsIguais(uf: string) {
+  const f = await fixture(false, {}, 'autopropelido', { uf, aliquotaInterestadual: '4.00' })
+  await db.execute(sql`update regras_fiscais_saida set cfop_interestadual = cfop_interno where grupo_id = ${f.grupoId}`)
+  user = f.user
+  network(f)
+  const resumo = (await previaOk(f.motoId)).resumo
+  assert.ok(resumo)
+  assert.equal(resumo.produto.cfop, '5102')
+  return resumo
+}
+
+test('prévia com os dois CFOPs da regra iguais e comprador de outro estado: diz que a venda é para fora do estado (#841)', async () => {
+  assert.equal((await previaComCfopsIguais('SP')).interestadual, true)
+})
+
+test('prévia com os dois CFOPs da regra iguais e comprador do mesmo estado: não diz que a venda é para fora do estado (#841)', async () => {
+  assert.equal((await previaComCfopsIguais('MG')).interestadual, false)
+})
