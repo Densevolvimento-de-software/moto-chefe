@@ -1,6 +1,6 @@
 // mcp.ai falso só na fronteira de fora (fetch): responde em SSE como o mcp.ai real e simula cada etapa
-// (initialize, openfinance_list_accounts por tipo, saldo, force_sync). Não guarda a URL em nada que vá para o
-// console nem para a mensagem de um teste: quem chama só passa a URL, o helper não a lê.
+// (initialize, openfinance_list_accounts por tipo, saldo, force_sync). A URL vai só em `chamadas`, para o teste
+// distinguir as conexões; nada vai para o console. Use só URL de teste: um `deepEqual` que falhe imprime `chamadas`.
 
 export type RespostaLista =
   | 'ok' | 'sem-conteudo' | 'json-invalido' | 'sem-sse'
@@ -15,9 +15,11 @@ export type CenarioMcpai = {
   demora?: 'initialize' | 'lista' | 'saldo'
   /** Faturas e lançamentos dos cartões (openfinance_list_credit_card_bills e list_transactions). */
   cartoes?: { faturas?: unknown[]; lancamentos?: unknown[] }
+  /** Extrato por conta (list_transactions); a conta que não está aqui cai nos lançamentos de `cartoes`. */
+  extratos?: Record<string, unknown[]>
 }
 
-export type ChamadaMcpai = { metodo: string; ferramenta?: string; tipo?: string }
+export type ChamadaMcpai = { metodo: string; ferramenta?: string; tipo?: string; url: string; contaIds?: string[] }
 
 const sse = (corpo: unknown, sessao?: string) => new Response(
   `event: message\ndata: ${JSON.stringify(corpo)}\n\n`,
@@ -40,14 +42,16 @@ export function instalarMcpaiFalso(cenario: CenarioMcpai = {}): { chamadas: Cham
   const original = globalThis.fetch
   const chamadas: ChamadaMcpai[] = []
 
-  globalThis.fetch = (async (_alvo: string | URL | Request, req?: RequestInit) => {
+  globalThis.fetch = (async (alvo: string | URL | Request, req?: RequestInit) => {
     const corpo = JSON.parse(String(req?.body ?? '{}')) as {
       id: number
       method: string
-      params?: { name?: string; arguments?: { type?: 'BANK' | 'CREDIT'; account_ids?: string[] } }
+      params?: { name?: string; arguments?: { type?: 'BANK' | 'CREDIT'; account_id?: string; account_ids?: string[] } }
     }
     const ferramenta = corpo.params?.name
-    chamadas.push({ metodo: corpo.method, ferramenta, tipo: corpo.params?.arguments?.type })
+    const argumentos = corpo.params?.arguments
+    const contaIds = argumentos?.account_ids ?? (argumentos?.account_id ? [argumentos.account_id] : undefined)
+    chamadas.push({ metodo: corpo.method, ferramenta, tipo: argumentos?.type, url: String(alvo), contaIds })
 
     if (corpo.method === 'initialize') {
       if (cenario.demora === 'initialize') return naoResponde(req)
@@ -82,7 +86,7 @@ export function instalarMcpaiFalso(cenario: CenarioMcpai = {}): { chamadas: Cham
 
     if (ferramenta === 'openfinance_list_credit_card_bills') return resultado(corpo.id, { results: cenario.cartoes?.faturas ?? [] })
     if (ferramenta === 'openfinance_list_transactions') {
-      const lancamentos = cenario.cartoes?.lancamentos ?? []
+      const lancamentos = cenario.extratos?.[argumentos?.account_id ?? ''] ?? cenario.cartoes?.lancamentos ?? []
       return resultado(corpo.id, { total: lancamentos.length, totalPages: 1, results: lancamentos })
     }
 
