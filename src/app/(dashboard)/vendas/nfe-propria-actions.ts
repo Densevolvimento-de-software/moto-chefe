@@ -24,8 +24,9 @@ import { motivoBloqueioNf } from '@/lib/assinatura/nf'
 import { normalizarCest } from '@/lib/nfe-fiscal'
 import { anosDaObservacao, observacaoDaNota, observacaoDoPayload, observacoesVendaMoto, tentativaEditada, type DadosObservacaoMoto } from '@/lib/nfe-observacoes'
 import { difalDaVenda, montarNfeVendaMoto, type DadosVendaMoto, type RegraSaida } from '@/lib/notagateway/payload'
+import { tributacaoDaNota } from '@/lib/notagateway/tributacao'
 import { payloadDaVenda } from '@/lib/notagateway/devolucao'
-import { compradorParaDifal, vendaExigeDifal, type EntradaDifal } from '@/lib/notagateway/difal'
+import { compradorParaDifal, ehInterestadual, vendaExigeDifal, type EntradaDifal } from '@/lib/notagateway/difal'
 import { formaPagamentoNfe, idExternoNfe, pendenciasDaVenda, tipoPessoa, type PagamentoMova } from '@/lib/notagateway/venda'
 import { escolherTentativa, gravarEnvio, registrarEnvio } from '@/lib/notagateway/tentativa'
 import { cancelarNfe, configNotaGatewayDoCnpj, consultarNfe, enviarNfe, ufDaEmpresa, CancelamentoRecusado, NfeRecusada, type NfeConsultada } from '@/lib/notagateway/client'
@@ -465,7 +466,7 @@ export async function previsualizarNfePropriaAction(motoId: string): Promise<Pre
       // O veículo ainda vai ser preenchido na tela: a prévia é o resto da nota.
       const dados = dadosDaVenda({ ...e, renave: null }, uf, 'previa')
       exigeDifal = vendaExigeDifal(dados)
-      const p = montarNfeVendaMoto(dados, e.regra)
+      const p = montarNfeVendaMoto(dados, tributacaoDaNota(dados, e.regra))
       const item = p.itens[0]
       const v = e.venda
       resumo = {
@@ -498,7 +499,7 @@ export async function previsualizarNfePropriaAction(motoId: string): Promise<Pre
           aproximado: item.impostos.percentualAproximadoTributos?.detalhado.valorTotal ?? null,
         },
         observacao: e.observacao,
-        interestadual: item.cfop === e.regra.cfopInterestadual && e.regra.cfopInterestadual !== e.regra.cfopInterno,
+        interestadual: ehInterestadual(dados),
       }
     }
 
@@ -820,7 +821,8 @@ export async function transmitirNfePropriaAction(
     const d = difalDaVenda(dados, e.regra, difal, complementoDeConfiguracao(podeConfigurarFiscal(usuario.papel)))
     if (!d.ok) return { ok: false, error: d.erro }
 
-    const payload = montarNfeVendaMoto({ ...dados, ...(d.difal ? { difal: d.difal } : {}) }, e.regra)
+    const dadosComDifal = { ...dados, ...(d.difal ? { difal: d.difal } : {}) }
+    const payload = montarNfeVendaMoto(dadosComDifal, tributacaoDaNota(dadosComDifal, e.regra))
 
     // A linha da NF e o RENAVE gravam na mesma transação, antes do envio à Nota Gateway: a recusa do
     // índice não deixa RENAVE, e uma falha do RENAVE não deixa NF pendente sem envio (#536).

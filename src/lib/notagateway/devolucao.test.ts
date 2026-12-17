@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { montarNfeVendaMoto, type DadosVendaMoto, type RegraSaida } from './payload'
+import type { DadosVendaMoto, RegraSaida } from './payload'
+import { montarNotaComRegra } from '@/test/montar-nota-com-regra'
 import { observacoesVendaMoto } from '../nfe-observacoes'
 import {
   camposIniciais, idExternoDevolucao, montarNfeDevolucao, payloadDaVenda, podeDevolver, validarCampos, validarMotivo,
@@ -38,7 +39,7 @@ function venda(extra: Partial<DadosVendaMoto> = {}, obs?: string): DadosVendaMot
 function notaOriginal(extra: Partial<DadosVendaMoto> = {}, obs?: string): NotaOriginal {
   return {
     numero: '1234', chave: '3'.repeat(44), dataAutorizacao: '2026-07-20T15:00:00.000Z',
-    payload: montarNfeVendaMoto(venda(extra, obs), REGRA),
+    payload: montarNotaComRegra(venda(extra, obs), REGRA),
   }
 }
 
@@ -210,7 +211,7 @@ test('ida e volta: o que a tela traz preenchido volta igual (3 casas, DIFAL, int
     difal: { aliquotaInterna: 18, percentualFcp: 2 } as any,
   })
   const regra3 = { ...REGRA, aliquotaIcmsInterestadual: '12.345', aliquotaPis: '1.65' }
-  const payload = montarNfeVendaMoto({ ...venda({ cliente: { ...venda().cliente, endereco: { ...venda().cliente.endereco, uf: 'SP' } }, difal: { aliquotaInterna: 18, percentualFcp: 2 } as any }) }, regra3)
+  const payload = montarNotaComRegra({ ...venda({ cliente: { ...venda().cliente, endereco: { ...venda().cliente.endereco, uf: 'SP' } }, difal: { aliquotaInterna: 18, percentualFcp: 2 } as any }) }, regra3)
   const nota = { ...o, payload }
   const inicial = camposIniciais(payload)
   assert.equal(inicial.aliquotaIcms, '12,345')

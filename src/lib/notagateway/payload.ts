@@ -15,9 +15,8 @@
  *    a SEFAZ aceitou.
  * 3. **A venda** — cliente, valor e formas de pagamento.
  *
- * A UF do cliente decide entre a operação interna e a interestadual, e não é só
- * o CFOP que muda: em MG a venda interna sai CST 60 (ST já recolhida pela
- * fábrica) e a interestadual sai CST 00 com ICMS destacado a 12%.
+ * A regra e a ficha chegam aqui já resolvidas para o destino da venda, em `TributacaoNota`
+ * (./tributacao): esta montagem só as escreve no formato da API.
  */
 
 import { ehCartao, type FormaPagamentoNfe } from './venda'
@@ -25,7 +24,8 @@ import type { IndicadorIe } from '../documento'
 import { operacaoExigeEntrega, type VeiculoNovo } from './veiculo'
 import { validarDadosTransporte, type DadosTransporte } from './transporte'
 import { centavos } from '@/lib/centavos'
-import { camposDifalIcms, ehInterestadual, validarDifalDigitado, vendaExigeDifal, type CamposDifalIcms, type DifalDigitado, type VendaParaDifal } from './difal'
+import { camposDifalIcms, validarDifalDigitado, vendaExigeDifal, type CamposDifalIcms, type DifalDigitado, type VendaParaDifal } from './difal'
+import type { TributacaoNota } from './tributacao'
 import { RecusaUsuario } from '@/lib/resultado-action'
 
 export type RegraSaida = {
@@ -158,19 +158,6 @@ export const num = (v: string | null | undefined): number | undefined => {
   return Number.isFinite(n) ? n : undefined
 }
 
-/**
- * Origem da mercadoria na NOSSA nota a partir da origem da nota de entrada —
- * regra do contador (29/09/2026): 0 sai 0, 1 sai 2, 4 sai 4.
- *
- * A 1 vira 2 porque "importação direta" é de quem importou: na revenda a moto
- * é estrangeira adquirida no mercado interno. O resto passa igual, inclusive a
- * 2, que já é esse caso.
- */
-export function origemDeSaida(origemEntrada: string | null | undefined): string {
-  const o = (origemEntrada ?? '').trim() || '0'
-  return o === '1' ? '2' : o
-}
-
 export function porAliquota(cst: string, aliquota: string | null): TributoPorAliquota {
   const a = num(aliquota)
   return { situacaoTributaria: cst, ...(a !== undefined ? { porAliquota: { aliquota: a } } : {}) }
@@ -191,12 +178,12 @@ export function difalDaVenda(
 /** Nota de teste nunca vai para o e-mail do cliente: o destinatário é real só em produção. Venda e devolução usam esta regra. */
 export const enviarPorEmailAoCliente = (ambiente: string, email: string | undefined) => ambiente === 'Producao' && !!email
 
-export function montarNfeVendaMoto(venda: DadosVendaMoto, regra: RegraSaida) {
+export function montarNfeVendaMoto(venda: DadosVendaMoto, tributacao: TributacaoNota) {
   const { moto, cliente } = venda
 
   // Sem NCM não há nota. Falhar aqui é melhor que a SEFAZ rejeitar depois, e é
   // o que faz a tela pedir a conferência humana para moto sem ficha.
-  if (!moto.ncm) {
+  if (!tributacao.ncm) {
     throw new RecusaUsuario(`Moto sem ficha fiscal (NCM) — confira a nota de entrada antes de emitir`)
   }
 
@@ -211,29 +198,26 @@ export function montarNfeVendaMoto(venda: DadosVendaMoto, regra: RegraSaida) {
   const transporteValidado = operacaoExigeEntrega(moto.veiculo?.tipoOperacao) ? validarDadosTransporte(venda.transporte) : null
   if (transporteValidado && !transporteValidado.ok) throw new RecusaUsuario(transporteValidado.erro)
 
-  const interestadual = ehInterestadual(venda)
-
-  const aliqInterestadual = interestadual ? num(regra.aliquotaIcmsInterestadual) : undefined
+  const aliqIcms = num(tributacao.aliquotaIcms)
   // Sem o DIFAL a NG monta o destino com a interestadual da dupla de UFs e a SEFAZ recusa a origem 2 (#247).
-  const difal = venda.difal && aliqInterestadual !== undefined && vendaExigeDifal(venda)
-    ? camposDifalIcms({ valor: venda.valor, aliquotaInterestadual: aliqInterestadual, difal: venda.difal })
+  const difal = venda.difal && aliqIcms !== undefined && vendaExigeDifal(venda)
+    ? camposDifalIcms({ valor: venda.valor, aliquotaInterestadual: aliqIcms, difal: venda.difal })
     : {}
   const icms: ImpostosItem['icms'] = {
-    situacaoTributaria: interestadual ? regra.cstIcmsInterestadual : regra.cstIcmsInterno,
-    origem: Number(regra.origemFixa ?? origemDeSaida(moto.origem)),
-    ...(aliqInterestadual !== undefined ? { aliquota: aliqInterestadual, baseCalculo: venda.valor } : {}),
+    situacaoTributaria: tributacao.cstIcms,
+    origem: Number(tributacao.origem),
+    ...(aliqIcms !== undefined ? { aliquota: aliqIcms, baseCalculo: venda.valor } : {}),
     ...difal,
   }
 
   const impostos: ImpostosItem = {
     icms,
-    pis: porAliquota(regra.cstPis, regra.aliquotaPis),
-    cofins: porAliquota(regra.cstCofins, regra.aliquotaCofins),
+    pis: porAliquota(tributacao.cstPis, tributacao.aliquotaPis),
+    cofins: porAliquota(tributacao.cstCofins, tributacao.aliquotaCofins),
   }
-  // O Bling manda o IPI CST 99 zerado; sem CST na regra, o bloco fica de fora.
-  if (regra.cstIpi) impostos.ipi = porAliquota(regra.cstIpi, '0')
-  const federal = num(regra.ibptFederal)
-  const estadual = num(regra.ibptEstadual)
+  if (tributacao.cstIpi) impostos.ipi = porAliquota(tributacao.cstIpi, tributacao.aliquotaIpi)
+  const federal = num(tributacao.ibptFederal)
+  const estadual = num(tributacao.ibptEstadual)
   if (federal !== undefined || estadual !== undefined) {
     const valorFederal = centavos((venda.valor * (federal ?? 0)) / 100)
     const valorEstadual = centavos((venda.valor * (estadual ?? 0)) / 100)
@@ -250,32 +234,32 @@ export function montarNfeVendaMoto(venda: DadosVendaMoto, regra: RegraSaida) {
       fonte: 'IBPT',
     }
   }
-  if (regra.classTribIbsCbs) {
+  if (tributacao.classTribIbsCbs) {
     impostos.ibsCbs = {
-      ...(regra.cstIbsCbs ? { situacaoTributaria: regra.cstIbsCbs } : {}),
-      classificacaoTributaria: regra.classTribIbsCbs,
+      ...(tributacao.cstIbsCbs ? { situacaoTributaria: tributacao.cstIbsCbs } : {}),
+      classificacaoTributaria: tributacao.classTribIbsCbs,
     }
   }
 
   // Campo vazio não vai como string vazia: a SEFAZ recusa CEST em branco, e a
   // API repassa o que a gente mandar.
   const item: ItemNfe = {
-    cfop: interestadual ? regra.cfopInterestadual : regra.cfopInterno,
+    cfop: tributacao.cfop,
     codigo: moto.codigo || moto.xProd,
     descricao: moto.xProd,
-    ncm: moto.ncm,
+    ncm: tributacao.ncm,
     quantidade: 1,
     unidadeMedida: moto.unidade || 'UN',
     valorUnitario: venda.valor,
     impostos,
   }
-  if (moto.cest) item.cest = moto.cest
+  if (tributacao.cest) item.cest = tributacao.cest
   if (moto.veiculo) item.veiculoNovo = moto.veiculo
 
   return {
     id: venda.idExterno,
     ambienteEmissao: venda.ambiente,
-    naturezaOperacao: regra.naturezaOperacao,
+    naturezaOperacao: tributacao.naturezaOperacao,
     tipoOperacao: 'Saida' as const,
     finalidade: 'Normal' as const,
     consumidorFinal: true,

@@ -8,7 +8,8 @@ import { cnpjDeTeste, cnpjDoId, semearContaBase, semearSegundoCnpj, semearUsuari
 import { formatarCpfCnpj } from '@/lib/documento'
 import { lerLinhaDoUsuario } from '@/test/sessao'
 import { erroDe } from '@/test/nota-gateway-rede'
-import { montarNfeVendaMoto, type DadosVendaMoto, type RegraSaida } from '@/lib/notagateway/payload'
+import type { DadosVendaMoto, RegraSaida } from '@/lib/notagateway/payload'
+import { montarNotaComRegra } from '@/test/montar-nota-com-regra'
 import { novoEsperando, sessaoQueSegura } from '@/test/corrida'
 
 const url = process.env.TEST_DATABASE_URL
@@ -86,7 +87,7 @@ async function cenario(payload?: unknown, ambienteDaNota: 'Homologacao' | 'Produ
     values (${pedidoId}, ${motoId}, ${base.lojaId}, ${admId}, ${admId}, 'Comprador sintético', '35281765043', ${VALOR}, 'pix', '1234') returning id, numero`)
   const notaIdExterno = `mova-orig-${suffix}`
   const chave = '3'.repeat(44)
-  const corpo = payload ?? montarNfeVendaMoto(dadosDaVenda(notaIdExterno), REGRA)
+  const corpo = payload ?? montarNotaComRegra(dadosDaVenda(notaIdExterno), REGRA)
   const notaId = await insertId(sql`insert into notas_fiscais_saida
       (venda_id, venda_numero, grupo_id, id_externo, ambiente, status, numero, serie, chave, data_autorizacao, payload)
     values (${venda.id}, ${venda.numero}, ${base.grupoId}, ${notaIdExterno}, ${ambienteDaNota}, 'Autorizada', '1234', '1', ${chave},
