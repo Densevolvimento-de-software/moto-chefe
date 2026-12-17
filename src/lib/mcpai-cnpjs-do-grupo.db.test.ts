@@ -425,13 +425,14 @@ test('conexão global, grupos com o mesmo grupos.cnpj no cadastro: nenhum é rec
   const b = await semearGrupo({ chave: null })
   // Cadastro repetido: com 2 linhas o espelho não regrava `cnpjs_grupo`, então o banco aceita o número do cadastro do grupo A.
   await db.execute(sql`update grupos set cnpj = ${a.cnpjA} where id = ${b.grupoId}`)
-  const [cA, cB1, cB2] = [idNovo('conta-a'), idNovo('conta-b1'), idNovo('conta-b2')]
-  const [txA, txB1, txB2] = [idNovo('tx'), idNovo('tx'), idNovo('tx')]
+  const [cA, cB1, cB2, cSem] = [idNovo('conta-a'), idNovo('conta-b1'), idNovo('conta-b2'), idNovo('conta-sem-titular')]
+  const [txA, txB1, txB2, txSem] = [idNovo('tx'), idNovo('tx'), idNovo('tx'), idNovo('tx')]
+  // A conta sem titular informado também fica de fora: sem CNPJ do grupo, "vazio" não casa com "vazio".
   const conexao: CenarioMcpai = {
-    contas: { BANK: [corrente(cA, a.cnpjA, 'i-a'), corrente(cB1, b.cnpjA, 'i-b1'), corrente(cB2, b.cnpjB, 'i-b2')] },
-    extratos: { [cA]: [credito(txA, recente())], [cB1]: [credito(txB1, recente())], [cB2]: [credito(txB2, recente())] },
+    contas: { BANK: [corrente(cA, a.cnpjA, 'i-a'), corrente(cB1, b.cnpjA, 'i-b1'), corrente(cB2, b.cnpjB, 'i-b2'), corrente(cSem, undefined, 'i-sem')] },
+    extratos: { [cA]: [credito(txA, recente())], [cB1]: [credito(txB1, recente())], [cB2]: [credito(txB2, recente())], [cSem]: [credito(txSem, recente())] },
   }
-  const todas = [txA, txB1, txB2]
+  const todas = [txA, txB1, txB2, txSem]
 
   instalar(conexao)
   const rA = await sincronizarPixComoARota(a)
@@ -475,4 +476,25 @@ test('conexão global, Conta B não vê a conta da Conta A: PIX e Despesas de ca
   assert.deepEqual(await despesasGravadas(a.grupoId, todas), [saidaA])
   assert.deepEqual(await pixGravados(b.grupoId, todas), [pixB])
   assert.deepEqual(await despesasGravadas(b.grupoId, todas), [saidaB])
+})
+
+test('PIX e Despesas chamados com a Conta de outro grupo: o CNPJ do grupo não é lido, nenhuma conta entra e nenhum extrato é lido', async () => {
+  const a = await semearGrupo({ umCnpj: true })
+  const b = await semearGrupo({ umCnpj: true })
+  await liberarBanco(a.grupoId, 'Banco A')
+  const { id } = await grupoDaPagina(a)
+  const { contaId: contaDeB } = await grupoDaPagina(b)
+  const cA = idNovo('conta-a')
+  const [txPix, txSaida] = [idNovo('tx'), idNovo('tx')]
+  instalar({
+    contas: { BANK: [corrente(cA, a.cnpjA, 'i-a', 'Banco A')] },
+    extratos: { [cA]: [credito(txPix, recente()), debito(txSaida, recente())] },
+  })
+  const pix = await sincronizarPix({ id, contaId: contaDeB })
+  assert.equal(pix.ok, true, pix.ok ? '' : pix.erro)
+  const saidas = await sincronizarSaidas({ id, contaId: contaDeB }, 'forcado')
+  assert.equal(saidas.ok, true, saidas.ok ? '' : saidas.erro)
+  assert.deepEqual(await pixGravados(a.grupoId, [txPix, txSaida]), [])
+  assert.deepEqual(await despesasGravadas(a.grupoId, [txPix, txSaida]), [])
+  assert.deepEqual(extratosLidos(), [])
 })
