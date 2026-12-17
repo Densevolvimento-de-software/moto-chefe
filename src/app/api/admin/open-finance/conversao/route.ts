@@ -12,12 +12,15 @@ import { converterGrupo, FRASE_CONVERSAO_FALHOU, type ResultadoDaConversaoNoGrup
 export const maxDuration = 300
 export const dynamic = 'force-dynamic'
 
+const liberacaoDesligada = () => NextResponse.json({ error: MENSAGEM_LIBERACAO_DESLIGADA }, { status: 403 })
+
 /**
  * Converte o Open Finance do grupo para as respostas por conta. O navegador manda só `{ grupoId }`: a Rede, a URL e a configuração de
  * hoje saem do banco, e qualquer outro campo do pedido é ignorado. A ordem importa: sessão, papel, origem (a conversão sempre grava),
- * id, grupo, Liberação deste grupo, e só então o que lê o mcp.ai. Quem não é Admin Geral recebe a mesma recusa para id que existe e
- * que não existe. Convertido 200; recusa pela regra (inclusive "já convertido") ou leitura descartada 409; falha da leitura ou da
- * gravação 502; falha interna fora da conversão (conferir o grupo ou a Liberação), 500, como na rota da leitura.
+ * id, grupo, Liberação deste grupo, e só então o que lê o mcp.ai; a Liberação é conferida de novo dentro da gravação, com o grupo
+ * trancado, e desligada no meio da leitura dá o mesmo 403. Quem não é Admin Geral recebe a mesma recusa para id que existe e que não
+ * existe. Convertido 200; recusa pela regra (inclusive "já convertido") ou leitura descartada 409; falha da leitura ou da gravação
+ * 502; falha interna fora da conversão (conferir o grupo ou a Liberação), 500, como na rota da leitura.
  */
 export async function POST(req: NextRequest) {
   let usuario
@@ -40,10 +43,10 @@ export async function POST(req: NextRequest) {
   try {
     if (!(await grupoExiste(grupoId))) return NextResponse.json({ error: 'Grupo não encontrado' }, { status: 404 })
     // O grupo do pedido, não o ativo do menu: ação sobre um registro decide pelo grupo dele (ADR-0022).
-    if (!(await liberadaParaGrupo(CHAVE_OPEN_FINANCE_POR_CONTA, grupoId))) {
-      return NextResponse.json({ error: MENSAGEM_LIBERACAO_DESLIGADA }, { status: 403 })
-    }
+    if (!(await liberadaParaGrupo(CHAVE_OPEN_FINANCE_POR_CONTA, grupoId))) return liberacaoDesligada()
     const resultado = await converterGrupo({ grupoId, usuarioId: usuario.id })
+    // Desligada durante a leitura: a mesma recusa de quem pediu com a Liberação já desligada.
+    if (!resultado.ok && resultado.situacao === 'desligada') return liberacaoDesligada()
     return NextResponse.json(resultado, { status: resultado.ok ? 200 : resultado.situacao === 'falhou' ? 502 : 409 })
   } catch (e) {
     // Sem a mensagem nem a causa: a de uma falha de conexão ou de credencial pode trazer a URL, que é senha.

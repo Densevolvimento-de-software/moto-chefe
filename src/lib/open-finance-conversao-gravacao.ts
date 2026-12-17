@@ -9,6 +9,7 @@ import { travarGrupo } from '@/lib/cnpj-da-loja-cadastro'
 import { custoPixTaxaDoGrupo } from '@/lib/custo-pix-grupo'
 import { cnpjUnicoAtivoDoGrupo } from '@/lib/grupo'
 import { liberadaParaGrupo } from '@/lib/liberacao-gradual'
+import { CHAVE_OPEN_FINANCE_POR_CONTA } from '@/lib/liberacao-gradual-lista'
 import { registrarAcaoSensivel } from '@/lib/log-acoes'
 import { credencialMcpDoGrupoPorId } from '@/lib/mcpai-credencial'
 import { guardarLeitura, lerDaUrl } from '@/lib/open-finance-contas'
@@ -30,6 +31,8 @@ export type ResultadoDaConversaoNoGrupo =
   | { ok: false; situacao: 'recusada'; motivos: (MotivoDaRecusa | 'ja_convertido')[]; contagens: Contagens | null }
   // Outra leitura, ou a troca da URL, passou na frente durante a conversão: nada foi gravado.
   | { ok: false; situacao: 'descartada' }
+  // A Liberação deste grupo foi desligada depois de a rota conferir, durante a leitura do mcp.ai: nada foi gravado.
+  | { ok: false; situacao: 'desligada' }
   | { ok: false; situacao: 'falhou'; erro: string }
 
 const recusada = (motivos: (MotivoDaRecusa | 'ja_convertido')[], contagens: Contagens | null = null): ResultadoDaConversaoNoGrupo =>
@@ -99,7 +102,8 @@ async function foraDoGrupo(tx: Tx, grupo: { id: string; contaId: string }, linha
 
 /**
  * Converte o grupo: lê a URL dele uma vez e grava, conta a conta, as respostas que dão o mesmo PIX e as mesmas Despesas de hoje. Quem chama já
- * conferiu login, papel (Admin Geral), origem do pedido e a Liberação gradual deste grupo. Não há "desfazer"; converter de novo recusa.
+ * conferiu login, papel (Admin Geral), origem do pedido e a Liberação gradual deste grupo (conferida de novo dentro da transação).
+ * Não há "desfazer"; converter de novo recusa.
  */
 export async function converterGrupo({ grupoId, usuarioId }: { grupoId: string; usuarioId: string }): Promise<ResultadoDaConversaoNoGrupo> {
   try {
@@ -117,6 +121,8 @@ export async function converterGrupo({ grupoId, usuarioId }: { grupoId: string; 
     return await db.transaction(async tx => {
       // A Conta e o grupo saem do banco, nunca do pedido. Daqui em diante o grupo está trancado: a configuração é relida.
       const grupo = await travarGrupo(tx, grupoId)
+      // A rota conferiu a Liberação antes da leitura (até 90 s); como o Salvar, confere de novo com o grupo trancado.
+      if (!(await liberadaParaGrupo(CHAVE_OPEN_FINANCE_POR_CONTA, grupo.id))) return { ok: false, situacao: 'desligada' }
       if (await grupoConvertido(tx, grupo.id)) return recusada(['ja_convertido'])
       const { hoje: hojeRelido } = await configDeHoje(grupo.id, tx)
 

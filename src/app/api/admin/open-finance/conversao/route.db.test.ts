@@ -8,7 +8,7 @@ import { NextRequest } from 'next/server'
 import type { Pool } from 'pg'
 import { sql } from 'drizzle-orm'
 import { apagarContasSemeadas, cnpjDeTeste, semearContaBase, semearGrupo, semearUsuario, type Base } from '@/test/semear-conta'
-import { desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
+import { desligarLiberacao, desmarcarGrupoDaLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
 import { sessaoDe } from '@/test/sessao'
 import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
 import { instalarMcpaiFalso, type CenarioMcpai } from '@/test/mcpai-falso'
@@ -529,6 +529,24 @@ test('E22: chave desligada, ou ligada só para outro grupo, antes e depois da co
   assert.equal(urlsChamadas.length, 0)
   assert.deepEqual(await syncDeHoje(a), hoje)
   assert.deepEqual(hoje.pix, [doGrupo])
+})
+
+test('K2: Liberação desligada, ou tirada do grupo, enquanto o mcp.ai é lido: a conversão recusa com a frase da rota, e nada grava', async () => {
+  for (const [rotulo, mudarNoMeio] of [
+    ['chave desligada', () => desligarLiberacao(db, CHAVE)],
+    ['grupo tirado da lista', (g: Rede) => desmarcarGrupoDaLiberacao(db, CHAVE, g.grupoId)],
+  ] as const) {
+    const g = await grupo('a')
+    await geralLiga(g)
+    instalar({ contas: { BANK: [conta(novoId('c-cnpj'), { titular: g.cnpj })] } }, () => mudarNoMeio(g))
+    const antes = await estadoDe(g)
+
+    const r = await chamar({ grupoId: g.grupoId })
+    falso?.restaurar()
+
+    assert.deepEqual(r, { status: 403, corpo: { error: 'Esta função não está disponível' } }, rotulo)
+    assert.deepEqual(await estadoDe(g), antes, rotulo)
+  }
 })
 
 test('o mcp.ai é lido fora da transação: enquanto a URL responde, o grupo não está trancado', async () => {
