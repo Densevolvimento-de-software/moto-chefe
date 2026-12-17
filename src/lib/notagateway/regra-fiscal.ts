@@ -7,6 +7,7 @@ import { podeConfigurarFiscal } from '@/app/(dashboard)/vendas/papeis-nf-saida'
 import { configNotaGatewayDoCnpj, type CadastroDaEmpresaNg, type ConfigNotaGateway } from './client'
 import { avisoDoRegime } from './avisos-cadastro'
 import { grupoQueOUsuarioVe } from './grupo-visivel'
+import { converterCamposNumericos } from './regra-fiscal-numeros'
 
 /**
  * Regra de saída de cada CNPJ do grupo: o que a NOSSA nota leva e não vem do XML de entrada. A do Sul de Minas
@@ -73,6 +74,9 @@ export async function salvarRegraFiscal(
   const faltando = obrigatorios.filter(([, v]) => !v.trim()).map(([n]) => n)
   if (faltando.length) return { ok: false, erro: `Preencha: ${faltando.join(', ')}` }
 
+  const numericos = converterCamposNumericos(data)
+  if (!numericos.ok) return numericos
+
   const escolhido = await cnpjDoGrupoEscolhido(g.contaId, data.grupoId, data.cnpjGrupoId, exec)
   if (!escolhido.ok) {
     return { ok: false, erro: escolhido.motivo === 'varios' ? FRASE_REGRA_ESCOLHER_CNPJ : FRASE_CNPJ_NAO_ENCONTRADO }
@@ -85,18 +89,18 @@ export async function salvarRegraFiscal(
     cstIcmsInterno: data.cstIcmsInterno.trim(),
     cfopInterestadual: data.cfopInterestadual.trim(),
     cstIcmsInterestadual: data.cstIcmsInterestadual.trim(),
-    aliquotaIcmsInterestadual: ouNulo(data.aliquotaIcmsInterestadual),
+    aliquotaIcmsInterestadual: numericos.valores.aliquotaIcmsInterestadual,
     cstPis: data.cstPis.trim(),
-    aliquotaPis: ouNulo(data.aliquotaPis),
+    aliquotaPis: numericos.valores.aliquotaPis,
     cstCofins: data.cstCofins.trim(),
-    aliquotaCofins: ouNulo(data.aliquotaCofins),
+    aliquotaCofins: numericos.valores.aliquotaCofins,
     cstIpi: ouNulo(data.cstIpi),
     cstIbsCbs: ouNulo(data.cstIbsCbs),
     classTribIbsCbs: ouNulo(data.classTribIbsCbs),
     ...(data.crt === undefined ? {} : { crt: data.crt }),
     origemFixa: ouNulo(data.origemFixa),
-    ibptFederal: ouNulo(data.ibptFederal),
-    ibptEstadual: ouNulo(data.ibptEstadual),
+    ibptFederal: numericos.valores.ibptFederal,
+    ibptEstadual: numericos.valores.ibptEstadual,
     atualizadoEm: sql`NOW()` as unknown as Date,
   }
 
