@@ -108,7 +108,7 @@ globalThis.fetch = (async (alvo: string | URL | Request, init?: RequestInit) => 
   return mcpFalso(conexao, init)
 }) as typeof fetch
 
-type Grupo = { cnpj: string; grupoId: string; usuario: ReturnType<typeof sessaoDe> & { email: string } }
+type Grupo = { cnpj: string; grupoId: string; contaId: string; usuario: ReturnType<typeof sessaoDe> & { email: string } }
 
 // Conta real no banco. `chave` nula = sem chave própria; `pixIds` = os item_id cadastrados no grupo.
 async function semearGrupo(chave: string | null, pixIds: string[] = [], cnpj = cnpjNovo()): Promise<Grupo> {
@@ -116,13 +116,13 @@ async function semearGrupo(chave: string | null, pixIds: string[] = [], cnpj = c
   contaIds.push(base.contaId)
   if (chave) await db.execute(sql`update grupos set mcpai_endpoint_url = ${cifrar(chave)} where id = ${base.grupoId}`)
   await db.update(schema.grupos).set({ mcpaiContasPixIds: pixIds }).where(eq(schema.grupos.id, base.grupoId))
-  return { cnpj, grupoId: base.grupoId, usuario: { ...sessaoDe(base, 'aux_adm', randomUUID()), email: `${randomUUID()}@teste.invalid` } }
+  return { cnpj, grupoId: base.grupoId, contaId: base.contaId, usuario: { ...sessaoDe(base, 'aux_adm', randomUUID()), email: `${randomUUID()}@teste.invalid` } }
 }
 
 // Como a página Bancos, com o grupo ativo da sessão no cookie.
 async function lerBancos(g: Grupo) {
   cookieGrupo = g.grupoId
-  return saldosDaTelaBancos(g.usuario, { id: g.grupoId, cnpj: g.cnpj }, () => {})
+  return saldosDaTelaBancos(g.usuario, { id: g.grupoId, contaId: g.contaId }, () => {})
 }
 
 const ids = (contas: { id: string }[]) => contas.map(c => c.id)
