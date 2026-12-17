@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { difalDaVenda, montarNfeVendaMoto, origemDeSaida, type DadosVendaMoto, type RegraSaida } from './payload'
+import { difalDaVenda, origemDeSaida, type DadosVendaMoto, type RegraSaida } from './payload'
+import { montarNotaComRegra } from '@/test/montar-nota-com-regra'
 import { RecusaUsuario } from '@/lib/resultado-action'
 
 // Regra do Sul de Minas, extraída das 198 notas que ele já emitiu pelo Bling.
@@ -49,7 +50,7 @@ const VENDA: DadosVendaMoto = {
 }
 
 test('venda dentro de MG usa CFOP 5405 e CST 60', () => {
-  const p = montarNfeVendaMoto(VENDA, REGRA)
+  const p = montarNotaComRegra(VENDA, REGRA)
   assert.equal(p.itens[0].cfop, '5405')
   assert.equal(p.itens[0].impostos.icms.situacaoTributaria, '60')
   assert.equal(p.naturezaOperacao, 'Venda de mercadoria com ST')
@@ -58,7 +59,7 @@ test('venda dentro de MG usa CFOP 5405 e CST 60', () => {
 })
 
 test('venda para fora da UF vira CFOP 6404 com ICMS destacado', () => {
-  const p = montarNfeVendaMoto(
+  const p = montarNotaComRegra(
     { ...VENDA, cliente: { ...VENDA.cliente, endereco: { ...VENDA.cliente.endereco, uf: 'SP', cidade: 'Campinas' } } },
     REGRA,
   )
@@ -68,7 +69,7 @@ test('venda para fora da UF vira CFOP 6404 com ICMS destacado', () => {
 })
 
 test('o nome fiscal é o LITERAL da nota de entrada, nunca o comercial', () => {
-  const p = montarNfeVendaMoto(
+  const p = montarNotaComRegra(
     { ...VENDA, moto: { ...VENDA.moto, xProd: 'MOTOCICLETA ELETRICA SCOOTER FANTON' } },
     REGRA,
   )
@@ -76,25 +77,25 @@ test('o nome fiscal é o LITERAL da nota de entrada, nunca o comercial', () => {
 })
 
 test('origemFixa vence a origem da moto quando preenchida', () => {
-  const p = montarNfeVendaMoto(VENDA, REGRA)
+  const p = montarNotaComRegra(VENDA, REGRA)
   // A moto entrou com origem 4, mas a regra fixa 0 — é o que o Bling faz hoje.
   assert.equal(p.itens[0].impostos.icms.origem, 0)
 })
 
 test('sem origemFixa, usa a origem real da moto', () => {
-  const p = montarNfeVendaMoto(VENDA, { ...REGRA, origemFixa: null })
+  const p = montarNotaComRegra(VENDA, { ...REGRA, origemFixa: null })
   assert.equal(p.itens[0].impostos.icms.origem, 4)
 })
 
 test('NCM e CEST vêm da ficha da moto, não da regra', () => {
-  const p = montarNfeVendaMoto(VENDA, REGRA)
+  const p = montarNotaComRegra(VENDA, REGRA)
   assert.equal(p.itens[0].ncm, '87116000')
   assert.equal(p.itens[0].cest, '2600100')
   assert.equal(p.itens[0].unidadeMedida, 'UN')
 })
 
 test('PIS, COFINS e IBS/CBS saem da regra', () => {
-  const p = montarNfeVendaMoto(VENDA, REGRA)
+  const p = montarNotaComRegra(VENDA, REGRA)
   assert.equal(p.itens[0].impostos.pis.situacaoTributaria, '01')
   assert.equal(p.itens[0].impostos.pis.porAliquota?.aliquota, 0.65)
   assert.equal(p.itens[0].impostos.cofins.situacaoTributaria, '01')
@@ -103,37 +104,37 @@ test('PIS, COFINS e IBS/CBS saem da regra', () => {
 })
 
 test('moto é sempre quantidade 1 e o valor da venda é o unitário', () => {
-  const p = montarNfeVendaMoto(VENDA, REGRA)
+  const p = montarNotaComRegra(VENDA, REGRA)
   assert.equal(p.itens[0].quantidade, 1)
   assert.equal(p.itens[0].valorUnitario, 8725.85)
 })
 
 test('ambiente vai no payload — é o que separa teste de nota valendo', () => {
-  assert.equal(montarNfeVendaMoto(VENDA, REGRA).ambienteEmissao, 'Homologacao')
-  assert.equal(montarNfeVendaMoto({ ...VENDA, ambiente: 'Producao' }, REGRA).ambienteEmissao, 'Producao')
+  assert.equal(montarNotaComRegra(VENDA, REGRA).ambienteEmissao, 'Homologacao')
+  assert.equal(montarNotaComRegra({ ...VENDA, ambiente: 'Producao' }, REGRA).ambienteEmissao, 'Producao')
 })
 
 test('recusa moto sem NCM em vez de emitir nota incompleta', () => {
   assert.throws(
-    () => montarNfeVendaMoto({ ...VENDA, moto: { ...VENDA.moto, ncm: '' } }, REGRA),
+    () => montarNotaComRegra({ ...VENDA, moto: { ...VENDA.moto, ncm: '' } }, REGRA),
     /sem ficha fiscal/i,
   )
 })
 
 test('recusa venda sem pagamento que feche com o valor', () => {
   assert.throws(
-    () => montarNfeVendaMoto({ ...VENDA, pagamentos: [{ tipo: 'PagamentoInstantaneoPix', valor: 100 }] }, REGRA),
+    () => montarNotaComRegra({ ...VENDA, pagamentos: [{ tipo: 'PagamentoInstantaneoPix', valor: 100 }] }, REGRA),
     /pagamento/i,
   )
 })
 
 test('CEST vazio não vai como string vazia — a SEFAZ rejeita', () => {
-  const p = montarNfeVendaMoto({ ...VENDA, moto: { ...VENDA.moto, cest: '' } }, REGRA)
+  const p = montarNotaComRegra({ ...VENDA, moto: { ...VENDA.moto, cest: '' } }, REGRA)
   assert.equal('cest' in p.itens[0], false)
 })
 
 test('com IBPT na regra, manda o total aproximado de tributos (Lei da Transparência)', () => {
-  const p = montarNfeVendaMoto({ ...VENDA, valor: 12990, pagamentos: [{ tipo: 'Dinheiro', valor: 12990 }] },
+  const p = montarNotaComRegra({ ...VENDA, valor: 12990, pagamentos: [{ tipo: 'Dinheiro', valor: 12990 }] },
     { ...REGRA, ibptFederal: '31.60', ibptEstadual: '12.00' })
   // Valores conferidos na NF 3003 de homologação: 4104,84 + 1558,80 = 5663,64.
   assert.deepEqual(p.itens[0].impostos.percentualAproximadoTributos, {
@@ -148,19 +149,19 @@ test('com IBPT na regra, manda o total aproximado de tributos (Lei da Transparê
 })
 
 test('sem IBPT na regra, a nota sai sem o total de tributos', () => {
-  const p = montarNfeVendaMoto(VENDA, { ...REGRA, ibptFederal: null, ibptEstadual: null })
+  const p = montarNotaComRegra(VENDA, { ...REGRA, ibptFederal: null, ibptEstadual: null })
   assert.equal(p.itens[0].impostos.percentualAproximadoTributos, undefined)
 })
 
 test('PIS, COFINS e IPI levam a alíquota dentro de porAliquota', () => {
-  const { pis, cofins, ipi } = montarNfeVendaMoto(VENDA, REGRA).itens[0].impostos
+  const { pis, cofins, ipi } = montarNotaComRegra(VENDA, REGRA).itens[0].impostos
   assert.deepEqual(pis, { situacaoTributaria: '01', porAliquota: { aliquota: 0.65 } })
   assert.deepEqual(cofins, { situacaoTributaria: '01', porAliquota: { aliquota: 3 } })
   assert.deepEqual(ipi, { situacaoTributaria: '99', porAliquota: { aliquota: 0 } })
 })
 
 test('sem CST de IPI na regra, o bloco de IPI não vai', () => {
-  const p = montarNfeVendaMoto(VENDA, { ...REGRA, cstIpi: null })
+  const p = montarNotaComRegra(VENDA, { ...REGRA, cstIpi: null })
   assert.equal(p.itens[0].impostos.ipi, undefined)
 })
 
@@ -173,28 +174,28 @@ test('origem de saída segue o contador: 0→0, 1→2, 4→4 (e 2 continua 2)', 
 })
 
 test('moto importada direto (origem 1) sai com origem 2', () => {
-  const p = montarNfeVendaMoto({ ...VENDA, moto: { ...VENDA.moto, origem: '1' } }, { ...REGRA, origemFixa: null })
+  const p = montarNotaComRegra({ ...VENDA, moto: { ...VENDA.moto, origem: '1' } }, { ...REGRA, origemFixa: null })
   assert.equal(p.itens[0].impostos.icms.origem, 2)
 })
 
 test('nota de homologação nunca manda e-mail ao cliente; produção manda', () => {
-  assert.equal(montarNfeVendaMoto({ ...VENDA, ambiente: 'Homologacao' }, REGRA).enviarPorEmail, false)
-  assert.equal(montarNfeVendaMoto({ ...VENDA, ambiente: 'Producao' }, REGRA).enviarPorEmail, true)
+  assert.equal(montarNotaComRegra({ ...VENDA, ambiente: 'Homologacao' }, REGRA).enviarPorEmail, false)
+  assert.equal(montarNotaComRegra({ ...VENDA, ambiente: 'Producao' }, REGRA).enviarPorEmail, true)
 })
 
 const CLIENTE_PJ = { ...VENDA.cliente, tipoPessoa: 'J' as const, nome: 'LOCADORA TESTE LTDA', cpfCnpj: '11222333000181' }
 
 test('comprador PJ: o indicador de contribuinte do ICMS sai do cadastro, com a IE quando contribuinte', () => {
-  const contrib = montarNfeVendaMoto({ ...VENDA, cliente: { ...CLIENTE_PJ, indicadorIe: 'contribuinte', inscricaoEstadual: '0623079040081' } }, REGRA)
+  const contrib = montarNotaComRegra({ ...VENDA, cliente: { ...CLIENTE_PJ, indicadorIe: 'contribuinte', inscricaoEstadual: '0623079040081' } }, REGRA)
   assert.equal(contrib.cliente.indicadorContribuinteICMS, 'Contribuinte')
   assert.equal(contrib.cliente.inscricaoEstadual, '0623079040081')
 
-  const isento = montarNfeVendaMoto({ ...VENDA, cliente: { ...CLIENTE_PJ, indicadorIe: 'isento' } }, REGRA)
+  const isento = montarNotaComRegra({ ...VENDA, cliente: { ...CLIENTE_PJ, indicadorIe: 'isento' } }, REGRA)
   // Conferido em homologação (NF 408, 15/10/2026): 'Isento' sai no XML como indIEDest 2.
   assert.equal(isento.cliente.indicadorContribuinteICMS, 'Isento')
   assert.equal('inscricaoEstadual' in isento.cliente, false)
 
-  const nao = montarNfeVendaMoto({ ...VENDA, cliente: { ...CLIENTE_PJ, indicadorIe: 'nao_contribuinte' } }, REGRA)
+  const nao = montarNotaComRegra({ ...VENDA, cliente: { ...CLIENTE_PJ, indicadorIe: 'nao_contribuinte' } }, REGRA)
   assert.equal(nao.cliente.indicadorContribuinteICMS, 'NaoContribuinte')
   assert.equal('inscricaoEstadual' in nao.cliente, false)
 })
@@ -208,15 +209,15 @@ test('ciclomotor leva o grupo veiculoNovo no item; sem ele, o item sai como ante
     anoModelo: 2026, anoFabricacao: 2026, tipoPintura: 'S', tipoVeiculo: '02', especie: 'Passageiro',
     condicaoVin: 'Normal', condicao: 'Acabado', codigoMarcaModelo: '012345', lotacao: 2, restricao: 'NaoHa',
   }
-  const com = montarNfeVendaMoto({ ...VENDA, moto: { ...VENDA.moto, veiculo } }, REGRA)
+  const com = montarNotaComRegra({ ...VENDA, moto: { ...VENDA.moto, veiculo } }, REGRA)
   assert.deepEqual(com.itens[0].veiculoNovo, veiculo)
-  const sem = montarNfeVendaMoto(VENDA, REGRA)
+  const sem = montarNotaComRegra(VENDA, REGRA)
   assert.equal('veiculoNovo' in sem.itens[0], false)
 })
 
 test('faturamento direto envia código IBGE em cidade e não inventa chaves NG', () => {
   const veiculo = { tipoOperacao: 'FaturamentoDiretoConsumidorFinal', chassi: '9C2ABC12345678901' } as DadosVendaMoto['moto']['veiculo']
-  const p = montarNfeVendaMoto({
+  const p = montarNotaComRegra({
     ...VENDA,
     moto: { ...VENDA.moto, veiculo },
     transporte: {
@@ -239,7 +240,7 @@ test('faturamento direto envia código IBGE em cidade e não inventa chaves NG',
 
 test('tpOp de revenda preserva o tipo e não envia transporte: segue como antes', () => {
   const veiculo = { tipoOperacao: 'VendaConcessionaria', chassi: '9C2ABC12345678901' } as DadosVendaMoto['moto']['veiculo']
-  const p = montarNfeVendaMoto({
+  const p = montarNotaComRegra({
     ...VENDA,
     moto: { ...VENDA.moto, veiculo },
     transporte: { modalidade: 'PorContaDoDestinatario' },
@@ -250,7 +251,7 @@ test('tpOp de revenda preserva o tipo e não envia transporte: segue como antes'
 
 test('frete 9 mantém endereço no faturamento direto', () => {
   const veiculo = { tipoOperacao: 'FaturamentoDiretoConsumidorFinal', chassi: '9C2ABC12345678901' } as DadosVendaMoto['moto']['veiculo']
-  const p = montarNfeVendaMoto({
+  const p = montarNotaComRegra({
     ...VENDA,
     moto: { ...VENDA.moto, veiculo },
     transporte: {
@@ -267,7 +268,7 @@ test('frete 9 mantém endereço no faturamento direto', () => {
 
 test('faturamento direto não monta payload sem transporte e endereço de entrega', () => {
   const veiculo = { tipoOperacao: 'FaturamentoDiretoConsumidorFinal', chassi: '9C2ABC12345678901' } as DadosVendaMoto['moto']['veiculo']
-  assert.throws(() => montarNfeVendaMoto({ ...VENDA, moto: { ...VENDA.moto, veiculo } }, REGRA), /Selecione a modalidade do frete/)
+  assert.throws(() => montarNotaComRegra({ ...VENDA, moto: { ...VENDA.moto, veiculo } }, REGRA), /Selecione a modalidade do frete/)
 })
 
 // #247: o DIFAL vai no icms só na venda interestadual a quem não contribui. Origem 2, interestadual 4%.
@@ -284,10 +285,10 @@ const CHAVES_DIFAL = [
   'percentualPartilhaInterestadualDifal', 'baseCalculoFundoCombatePobrezaDifal', 'percentualFCPDifal', 'valorFCPDifal',
 ]
 const chavesDeDifal = (v: DadosVendaMoto, r: RegraSaida) =>
-  Object.keys(montarNfeVendaMoto(v, r).itens[0].impostos.icms).filter(k => CHAVES_DIFAL.includes(k))
+  Object.keys(montarNotaComRegra(v, r).itens[0].impostos.icms).filter(k => CHAVES_DIFAL.includes(k))
 
 test('interestadual para não contribuinte manda o DIFAL no icms, com a interestadual da regra', () => {
-  const icms = montarNfeVendaMoto(PARA_SP, REGRA_DIFAL).itens[0].impostos.icms
+  const icms = montarNotaComRegra(PARA_SP, REGRA_DIFAL).itens[0].impostos.icms
   assert.equal(icms.origem, 2)
   assert.equal(icms.aliquota, 4)
   assert.deepEqual(
@@ -302,7 +303,7 @@ test('interestadual para não contribuinte manda o DIFAL no icms, com a interest
 })
 
 test('o FCP digitado entra no icms', () => {
-  const icms = montarNfeVendaMoto({ ...PARA_SP, difal: { aliquotaInterna: 12, percentualFcp: 2 } }, REGRA_DIFAL).itens[0].impostos.icms
+  const icms = montarNotaComRegra({ ...PARA_SP, difal: { aliquotaInterna: 12, percentualFcp: 2 } }, REGRA_DIFAL).itens[0].impostos.icms
   assert.equal(icms.percentualFCPDifal, 2)
   assert.equal(icms.valorFCPDifal, 198)
 })
@@ -335,17 +336,17 @@ test('difalDaVenda: só a interestadual a não contribuinte exige e devolve o DI
 })
 
 test('NCM vazio na ficha: a montagem recusa com a frase da ficha, que a tela mostra', () => {
-  assert.throws(() => montarNfeVendaMoto({ ...VENDA, moto: { ...VENDA.moto, ncm: '' } }, REGRA), /Moto sem ficha fiscal \(NCM\) — confira a nota de entrada antes de emitir/)
+  assert.throws(() => montarNotaComRegra({ ...VENDA, moto: { ...VENDA.moto, ncm: '' } }, REGRA), /Moto sem ficha fiscal \(NCM\) — confira a nota de entrada antes de emitir/)
 })
 
 test('pagamentos que não fecham com o valor: a montagem recusa com a soma, que a tela mostra', () => {
-  assert.throws(() => montarNfeVendaMoto({ ...VENDA, pagamentos: [{ tipo: 'PagamentoInstantaneoPix', valor: 100 }] }, REGRA), /A soma dos pagamentos \(100\.00\) não fecha com o valor da venda \(8725\.85\)/)
+  assert.throws(() => montarNotaComRegra({ ...VENDA, pagamentos: [{ tipo: 'PagamentoInstantaneoPix', valor: 100 }] }, REGRA), /A soma dos pagamentos \(100\.00\) não fecha com o valor da venda \(8725\.85\)/)
 })
 
 test('faturamento direto com transporte sem modalidade: a montagem recusa com a frase do frete, como RecusaUsuario', () => {
   const veiculo = { tipoOperacao: 'FaturamentoDiretoConsumidorFinal', chassi: '9C2ABC12345678901' } as DadosVendaMoto['moto']['veiculo']
   assert.throws(
-    () => montarNfeVendaMoto({ ...VENDA, moto: { ...VENDA.moto, veiculo }, transporte: { modalidade: '' } as DadosVendaMoto['transporte'] }, REGRA),
+    () => montarNotaComRegra({ ...VENDA, moto: { ...VENDA.moto, veiculo }, transporte: { modalidade: '' } as DadosVendaMoto['transporte'] }, REGRA),
     (e: unknown) => e instanceof RecusaUsuario && e.message === 'Selecione a modalidade do frete.',
   )
 })

@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { montarNfeVendaMoto, type DadosVendaMoto, type RegraSaida } from './payload'
+import type { DadosVendaMoto, RegraSaida } from './payload'
+import { montarNotaComRegra } from '@/test/montar-nota-com-regra'
 
 /**
  * Retrato da nota (#841): o payload inteiro de três vendas, escrito à mão antes de a tributação sair
@@ -36,7 +37,7 @@ const REGRA_COMPLETA: RegraSaida = {
 }
 
 test('retrato 1: venda interna, regra completa (IPI, IBPT, IBS/CBS); origem 1 sai 2; interna sem alíquota nem base', () => {
-  assert.deepEqual(montarNfeVendaMoto(BASE, REGRA_COMPLETA), {
+  assert.deepEqual(montarNotaComRegra(BASE, REGRA_COMPLETA), {
     id: 'mova-venda-retrato',
     ambienteEmissao: 'Homologacao',
     naturezaOperacao: 'Venda de mercadoria',
@@ -103,7 +104,7 @@ test('retrato 2: interestadual a contribuinte, origem fixa; alíquota e base no 
   const regra: RegraSaida = {
     ...REGRA_COMPLETA, cstIpi: null, cstIbsCbs: null, origemFixa: '0', ibptFederal: '13.45', ibptEstadual: null,
   }
-  assert.deepEqual(montarNfeVendaMoto(venda, regra), {
+  assert.deepEqual(montarNotaComRegra(venda, regra), {
     id: 'mova-venda-retrato',
     ambienteEmissao: 'Homologacao',
     naturezaOperacao: 'Venda de mercadoria',
@@ -159,7 +160,7 @@ test('retrato 3: interestadual a não contribuinte com DIFAL e FCP; interestadua
     difal: { aliquotaInterna: 18, percentualFcp: 2 },
   }
   const regra: RegraSaida = { ...REGRA_COMPLETA, aliquotaIcmsInterestadual: '4.00', ibptFederal: null, ibptEstadual: null }
-  assert.deepEqual(montarNfeVendaMoto(venda, regra), {
+  assert.deepEqual(montarNotaComRegra(venda, regra), {
     id: 'mova-venda-retrato',
     ambienteEmissao: 'Producao',
     naturezaOperacao: 'Venda de mercadoria',

@@ -23,6 +23,7 @@ import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { criarRegistro, lerCredencialHomologacao, mascarar, rodarColecao, ufDoEmitente, type Regra } from './lib/postman-ng'
 import { montarNfeVendaMoto, type DadosVendaMoto } from '../src/lib/notagateway/payload'
+import { tributacaoDaNota } from '../src/lib/notagateway/tributacao'
 import { formaPagamentoNfe } from '../src/lib/notagateway/venda'
 
 const GRUPO = 'Grupo Teste Sul'
@@ -63,7 +64,10 @@ function dadosSinteticos(idExterno: string, ufEmitente: string, ncm: string): Da
 }
 
 function payloads(idTeste: string, ufEmitente: string, regra: Regra) {
-  const montar = (sufixo: string, ncm = NCM_MOTO) => montarNfeVendaMoto(dadosSinteticos(`${idTeste}-${sufixo}`, ufEmitente, ncm), regra)
+  const montar = (sufixo: string, ncm = NCM_MOTO) => {
+    const dados = dadosSinteticos(`${idTeste}-${sufixo}`, ufEmitente, ncm)
+    return montarNfeVendaMoto(dados, tributacaoDaNota(dados, regra))
+  }
   const base = montar('a')
   const corrigidoC = montar('c')
   const campoInvalido = montar('d')
