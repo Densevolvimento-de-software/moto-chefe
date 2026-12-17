@@ -4,8 +4,11 @@ import { eq } from 'drizzle-orm'
 import { ambienteDaNg, ambienteLiberado, ForaDaProducao } from './ambiente'
 import type { EmitenteDanfe } from './emitente-danfe'
 import { credencialCompleta } from './credencial-tela'
-import { serieEUfDaEmpresa } from './inutilizacao'
-import { numeracaoDaEmpresa, type Numeracao } from './numeracao'
+import { serieEUfDaEmpresa, ufDaEmpresaLida } from './inutilizacao'
+import { FRASE_CADASTRO_NAO_LIDO } from './avisos-cadastro'
+import { emissaoParaGravar, FRASE_EMPRESA_COM_PRODUCAO, FRASE_NUMERACAO_MUDOU, FRASE_OUTRA_EMPRESA, FRASE_PRODUCAO_SO_NA_PRODUCAO, CHAVE_DO_AMBIENTE, mesmaNumeracao, numeracaoDaEmpresa, type Barreira, type Numeracao } from './numeracao'
+import { somenteDigitos } from '@/lib/grupo-cnpj'
+import { ehObjeto } from '@/lib/objeto'
 import { codigoDocumentado, codigosDaRecusa } from './recusa'
 import { tokenDaNotaGateway } from './token'
 import { RecusaUsuario } from '@/lib/resultado-action'
@@ -339,10 +342,12 @@ export async function pedirInutilizacao(
 export type InutilizacaoConsultada = { status: string; motivoStatus: string | null; protocolo: string | null }
 
 /**
- * Tempo limite das duas consultas (GET) que desistem: a da inutilização, da qual a rotina de hora em hora (#67) depende para não ficar
- * presa até o fim da função, e a do cadastro da empresa, que o painel do CNPJ dispara ao abrir e que, sem limite, seguraria o "Salvar"
- * seguinte na fila de Server Actions do Next. Desistir e consultar de novo é seguro: o GET não muda nada na NG. POST e DELETE não têm
- * (sem resposta, não se sabe se a NG recebeu), nem as leituras da empresa da emissão e do DANFE: a emissão segue como estava.
+ * Tempo limite das chamadas que desistem: a consulta da inutilização, da qual a rotina de hora em hora (#67) depende para não ficar presa
+ * até o fim da função; a do cadastro da empresa, que o painel do CNPJ dispara ao abrir e que, sem limite, seguraria o "Salvar" seguinte na
+ * fila de Server Actions do Next; e, na gravação da numeração (`gravarNumeracaoNaNg`), o GET, o POST do cadastro e a releitura. Desistir e
+ * consultar de novo é seguro: o GET não muda nada na NG. O POST da numeração também desiste, porque ali a releitura decide se a NG gravou
+ * (sem certeza, o resultado é `sem_resposta`). Os outros POST e DELETE não têm (sem resposta, não se sabe se a NG recebeu), nem as leituras
+ * da empresa da emissão e do DANFE: a emissão segue como estava.
  */
 const TEMPO_LIMITE_DA_CONSULTA_MS = 15_000
 
@@ -360,4 +365,84 @@ export async function consultarInutilizacaoNaNg(
     motivoStatus: c?.motivoStatus ?? null,
     protocolo: c?.protocoloAutorizacao ?? null,
   }
+}
+
+/** O que a gravação pede ao client: o CNPJ do grupo (só dígitos, que a NG tem de repetir), o ambiente e a numeração nova, e a que a tela mostrou. */
+export type PedidoDeNumeracao = {
+  cnpj: string
+  ambiente: ConfigNotaGateway['ambiente']
+  serie: string
+  proximoNumero: number
+  esperado: Numeracao | null
+}
+
+/** O que o banco confere depois do GET e antes do POST: devolve a recusa ou as frases a confirmar, ou null para seguir. Erro lançado aqui sai sem POST. */
+export type AntesDeEnviar = (lido: { atual: Numeracao | null; uf: string | null }) => Promise<Barreira | null>
+
+export type GravacaoNaNg =
+  | { tipo: 'barrada'; barreira: Barreira }
+  /** A NG já tinha esta numeração: nada a gravar, nem log. */
+  | { tipo: 'igual'; numeracao: Numeracao }
+  /** Relido = pedido. */
+  | { tipo: 'gravada'; numeracao: Numeracao }
+  /** POST 4xx, menos o 408: a NG não aceitou e não mudou nada. */
+  | { tipo: 'recusada_pela_ng' }
+  /** Não se sabe se a NG gravou: o POST pode chegar depois. */
+  | { tipo: 'sem_resposta' }
+
+const barrada = (barreira: Barreira): GravacaoNaNg => ({ tipo: 'barrada', barreira })
+
+/**
+ * Grava série e próximo número de UM ambiente da empresa na NG: GET, troca só aquele ambiente, POST do objeto inteiro e releitura.
+ * Encerra tudo o que toca o objeto da empresa: nada dele sai daqui, nem em retorno, nem em erro, nem em log.
+ * https://docs.notagateway.com.br/v2/reference/incluiralterar-empresa
+ *
+ * A trava de ambiente fica aqui dentro, e não em quem chama, para nenhum chamador contorná-la: staging e preview usam o mesmo token da
+ * produção, e o corpo leva os DOIS ambientes, então uma credencial em homologação reescreveria o contador de produção.
+ */
+export async function gravarNumeracaoNaNg(cfg: ConfigNotaGateway, p: PedidoDeNumeracao, antesDeEnviar: AntesDeEnviar, tempoLimiteMs = TEMPO_LIMITE_DA_CONSULTA_MS): Promise<GravacaoNaNg> {
+  const vercelEnv = process.env.VERCEL_ENV
+  if (!ambienteLiberado(p.ambiente, vercelEnv)) return barrada({ erro: FRASE_PRODUCAO_SO_NA_PRODUCAO })
+
+  let empresa: Record<string, unknown>
+  try {
+    const lida = await consultarEmpresa(cfg, AbortSignal.timeout(tempoLimiteMs))
+    if (!ehObjeto(lida)) throw new Error('Consultar Empresa sem objeto')
+    empresa = lida
+  } catch (e) {
+    if (e instanceof ForaDaProducao) throw e
+    console.error('[numeracao] Consultar Empresa falhou:', e instanceof Error ? e.name : 'erro desconhecido')
+    return barrada({ erro: FRASE_CADASTRO_NAO_LIDO })
+  }
+  // `id` presente e igual ao da credencial: sem ele o POST poderia criar outra empresa, em vez de alterar esta.
+  const daEmpresa = typeof empresa.cnpj === 'string' && somenteDigitos(empresa.cnpj) === somenteDigitos(p.cnpj) && empresa.id === cfg.empresaId
+  if (!daEmpresa) return barrada({ erro: FRASE_OUTRA_EMPRESA })
+  const emissao = emissaoParaGravar(empresa, p.ambiente)
+  if (!emissao) return barrada({ erro: FRASE_CADASTRO_NAO_LIDO })
+  if (!ambienteLiberado('Producao', vercelEnv) && emissao.temProducao) return barrada({ erro: FRASE_EMPRESA_COM_PRODUCAO })
+  if (!mesmaNumeracao(p.esperado, emissao.atual)) return barrada({ erro: FRASE_NUMERACAO_MUDOU, atual: emissao.atual })
+  const pedida = { serie: p.serie, proximoNumero: p.proximoNumero }
+  if (mesmaNumeracao(pedida, emissao.atual)) return { tipo: 'igual', numeracao: pedida }
+  const barreira = await antesDeEnviar({ atual: emissao.atual, uf: ufDaEmpresaLida(empresa) })
+  if (barreira) return barrada(barreira)
+
+  const chave = CHAVE_DO_AMBIENTE[p.ambiente]
+  const corpo = { ...empresa, emissaoNFeProduto: { ...emissao.bloco, [chave]: { ...(emissao.bloco[chave] as object | undefined), serieNFe: p.serie, sequencialNFe: p.proximoNumero } } }
+  // Um POST só, nunca repetido sozinho. A resposta (traz o `empresaId`) não é lida: o que vale é a releitura.
+  let status: number | null = null
+  try {
+    status = (await chamar(cfg, 'POST', '/empresas', corpo, AbortSignal.timeout(tempoLimiteMs))).status
+  } catch (e) {
+    console.error('[numeracao] POST da empresa sem resposta:', e instanceof Error ? e.name : 'erro desconhecido')
+  }
+  // 408 é tempo esgotado no caminho (um proxy, por exemplo): não prova que a NG deixou de receber o POST, e a releitura decide, como no 5xx.
+  if (status !== null && status >= 400 && status < 500 && status !== 408) return { tipo: 'recusada_pela_ng' }
+
+  let relida: Numeracao | null = null
+  try {
+    relida = numeracaoDaEmpresa(await consultarEmpresa(cfg, AbortSignal.timeout(tempoLimiteMs)))[p.ambiente]
+  } catch (e) {
+    console.error('[numeracao] releitura da empresa falhou:', e instanceof Error ? e.name : 'erro desconhecido')
+  }
+  return mesmaNumeracao(pedida, relida) ? { tipo: 'gravada', numeracao: pedida } : { tipo: 'sem_resposta' }
 }

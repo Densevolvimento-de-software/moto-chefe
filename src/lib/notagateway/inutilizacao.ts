@@ -33,7 +33,8 @@ export function validarJustificativa(bruta: string): ValidacaoJustificativa {
 /** Quantas faixas o histórico da tela lista; ao chegar nele, a tela avisa que há mais antigas. */
 export const FAIXAS_NO_HISTORICO = 20
 export const MAX_NUMEROS_POR_INUTILIZACAO = 10_000 // MOC NF-e, regra I04
-const NUMERO_MAXIMO = 999_999_999
+/** 9 dígitos: MOC 7.0, Anexo I, campo B08. */
+export const NUMERO_MAXIMO = 999_999_999
 
 export type FaixaInutilizacao = { serie: string; numeroInicial: number; numeroFinal: number; justificativa: string }
 export type ValidacaoFaixa = { ok: true; faixa: FaixaInutilizacao } | { ok: false; erro: string }
@@ -58,12 +59,18 @@ export function validarFaixaInutilizacao(entrada: { serie: string; numeroInicial
 const UFS_SEM_INUTILIZACAO = ['AC', 'BA', 'SP']
 export const ufPermiteInutilizacao = (uf: string): boolean => !UFS_SEM_INUTILIZACAO.includes(uf.trim().toUpperCase())
 
+/** UF do emitente na resposta de Consultar Empresa, em maiúsculas; null se faltar. */
+export function ufDaEmpresaLida(empresa: unknown): string | null {
+  const uf = (empresa as { endereco?: { uf?: unknown } } | null)?.endereco?.uf
+  return typeof uf === 'string' && uf.trim() ? uf.trim().toUpperCase() : null
+}
+
 /** Série do ambiente da credencial e UF do emitente, na resposta de Consultar Empresa; null se faltar algum. */
 export function serieEUfDaEmpresa(empresa: unknown, ambiente: 'Producao' | 'Homologacao'): { serie: string; uf: string } | null {
-  const e = empresa as { endereco?: { uf?: unknown }; emissaoNFeProduto?: Record<string, { serieNFe?: unknown } | undefined> } | null
+  const e = empresa as { emissaoNFeProduto?: Record<string, { serieNFe?: unknown } | undefined> } | null
   const serie = e?.emissaoNFeProduto?.[ambiente === 'Producao' ? 'ambienteProducao' : 'ambienteHomologacao']?.serieNFe
-  const uf = e?.endereco?.uf
-  return typeof serie === 'string' && serie.trim() && typeof uf === 'string' && uf.trim() ? { serie: serie.trim(), uf: uf.trim().toUpperCase() } : null
+  const uf = ufDaEmpresaLida(empresa)
+  return typeof serie === 'string' && serie.trim() && uf ? { serie: serie.trim(), uf } : null
 }
 
 export type SituacaoInutilizacao = 'pendente' | 'autorizada' | 'negada'

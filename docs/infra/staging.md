@@ -187,6 +187,13 @@ local; no Preview da Vercel), nunca por chat, arquivo versionado ou commit.
 
 - Ambiente sempre em homologação: fora do app de produção, a trava em
   `src/lib/notagateway/ambiente.ts` recusa `Producao`.
+- Gravar a numeração da NF-e (série e próximo número) pelo MOVA fora da produção: o token é o da
+  produção e o POST em `/v2/empresas` leva os dois ambientes da empresa, então a trava fica dentro de
+  `gravarNumeracaoNaNg` (`client.ts`). Só a homologação grava, e só em empresa sem nenhum valor em
+  `ambienteProducao` na Nota Gateway (a empresa de teste). Com empresa que já tem numeração de produção,
+  mesmo em homologação, a gravação é recusada sem POST. Empresa real ainda sem numeração de produção
+  passa pela trava, e o POST muda o cadastro real dela. Para testar, o CNPJ do grupo tem de ser o da empresa de teste, senão a
+  conferência do CNPJ recusa (`docs/fiscal/ng-incluir-alterar-empresa.md`).
 - Sem webhook na Nota Gateway: o cadastro vale para a conta inteira, e os eventos da produção
   viriam para o staging.
 - O seed esvazia o `public` inteiro, `notagateway_config` junto: depois dele, refaça a partir do

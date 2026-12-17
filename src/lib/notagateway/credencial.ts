@@ -37,6 +37,7 @@ export type DependenciasCredencial = {
 }
 
 export const podeGravarCredencialNg = (papel: string) => papel === 'admin_geral'
+export const FRASE_SO_ADMIN_GERAL = 'Acesso restrito ao Admin Geral'
 
 // A doc da NG diz só 'string': não depende de uuid, mas nada que mude o caminho da URL.
 const ID_EMPRESA_NG = /^[A-Za-z0-9_-]{1,64}$/
@@ -47,7 +48,7 @@ export async function salvarCredencial(
   deps: DependenciasCredencial,
   exec: Executor = db,
 ): Promise<{ ok: true; aviso?: string } | { ok: false; erro: string }> {
-  if (!podeGravarCredencialNg(usuario.papel)) return { ok: false, erro: 'Acesso restrito ao Admin Geral' }
+  if (!podeGravarCredencialNg(usuario.papel)) return { ok: false, erro: FRASE_SO_ADMIN_GERAL }
   const [g] = ehUuid(data.grupoId)
     ? await exec.select({ id: grupos.id, contaId: grupos.contaId }).from(grupos).where(eq(grupos.id, data.grupoId)).limit(1)
     : []

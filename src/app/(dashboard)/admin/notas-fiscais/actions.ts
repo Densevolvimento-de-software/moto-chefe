@@ -7,6 +7,7 @@ import { clienteSupabaseAdmin } from '@/lib/supabase/admin'
 import { caminhoLogoDanfe, enviarLogoDanfe, previaLogoDanfe, type DependenciasLogo, type ResultadoLogo } from '@/lib/logo-danfe'
 import { cadastroDaEmpresaNaNg, configNotaGatewayDoCnpj, dadosDaEmpresaNaNg } from '@/lib/notagateway/client'
 import { vincularLogoNaNg } from '@/lib/notagateway/logo-ng'
+import { gravarNumeracao, type PedidoDeGravacao, type ResultadoNumeracao } from '@/lib/notagateway/gravar-numeracao'
 import { situacaoNaNg, type SituacaoNaNg } from '@/lib/notagateway/situacao-na-ng'
 import { enviarA1, type ResultadoA1 } from '@/lib/certificado-envio'
 
@@ -35,6 +36,11 @@ export async function salvarRegraAction(data: RegraPayload): Promise<{ ok: true;
 /** Situação da empresa do CNPJ na Nota Gateway e se ela é do Simples, lidas ao abrir o painel dele; papel, grupo e CNPJ são conferidos no helper. */
 export async function situacaoNaNgAction(grupoId: string, cnpjGrupoId: string): Promise<SituacaoNaNg> {
   return situacaoNaNg(await getUsuarioLogado(), grupoId, cnpjGrupoId, { cadastroDaEmpresaNaNg })
+}
+
+/** Grava série e próximo número da NF-e de um ambiente do CNPJ na Nota Gateway: só o admin_geral; tudo o que a tela mostrou é refeito no servidor. */
+export async function gravarNumeracaoAction(pedido: PedidoDeGravacao): Promise<ResultadoNumeracao> {
+  return gravarNumeracao(await getUsuarioLogado(), pedido)
 }
 
 // ─── Logo do DANFE (#428) ────────────────────────────────────────────────

@@ -9,6 +9,7 @@
 import { enviarPorEmailAoCliente, montarNfeVendaMoto, num, porAliquota, type ImpostosItem, type TributoPorAliquota } from './payload'
 import { PARTILHA_DESTINO_DIFAL } from './difal'
 import { parseNumeroBR } from '@/lib/numero-br'
+import { ehObjeto } from '@/lib/objeto'
 import { situacaoCancelamento, STATUS_MORTOS } from './status'
 import { diaBrt } from '@/lib/data-venda'
 
@@ -102,7 +103,6 @@ export function camposIniciais(payload: NfeVendaPayload): CamposFiscaisTela {
 }
 
 const temPropria = (o: object, k: string) => Object.prototype.hasOwnProperty.call(o, k)
-const ehObjeto = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 
 /**
  * O payload gravado da NF de venda, se tem o que a devolução lê (item com impostos, cliente e pedido); senão null.

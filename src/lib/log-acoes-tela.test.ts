@@ -228,3 +228,24 @@ test('venda cancelada pela devolução mostra a NF devolvida e a NF de devoluç�
     'Venda #30035 · Fulano · R$ 7.990,00 · “desistiu” · NF 1234 devolvida pela NF 1250',
   )
 })
+
+test('L1: a numeração da NF-e gravada aparece com o ambiente, o CNPJ e de onde para onde, e não como "Metas individuais"', () => {
+  const detalhe = { opcao: 'numeracao_nfe', cnpj: '11111111000191', ambiente: 'Producao', de: { serie: '1', proximoNumero: 10 }, para: { serie: '1', proximoNumero: 123_456_789 }, resultado: 'gravada' }
+  assert.equal(resumoDoEvento(ev({ tipo: 'opcao_grupo_alterada', detalhe })), 'Numeração da NF-e (produção) do CNPJ 11.111.111/0001-91: série 1 nº 10 → série 1 nº 123456789')
+  assert.equal(
+    resumoDoEvento(ev({ tipo: 'opcao_grupo_alterada', detalhe: { ...detalhe, ambiente: 'Homologacao', de: null, para: { serie: '2', proximoNumero: 1 } } })),
+    'Numeração da NF-e (homologação) do CNPJ 11.111.111/0001-91: não configurada → série 2 nº 1',
+  )
+})
+
+test('L1: a numeração que a NG não confirmou ou recusou diz isso na linha, para não parecer gravada', () => {
+  const detalhe = { opcao: 'numeracao_nfe', cnpj: '11111111000191', ambiente: 'Producao', de: { serie: '1', proximoNumero: 10 }, para: { serie: '1', proximoNumero: 25 } }
+  assert.equal(resumoDoEvento(ev({ tipo: 'opcao_grupo_alterada', detalhe: { ...detalhe, resultado: 'sem_resposta' } })),
+    'Numeração da NF-e (produção) do CNPJ 11.111.111/0001-91: série 1 nº 10 → série 1 nº 25 · sem resposta da Nota Gateway')
+  assert.equal(resumoDoEvento(ev({ tipo: 'opcao_grupo_alterada', detalhe: { ...detalhe, resultado: 'recusada' } })),
+    'Numeração da NF-e (produção) do CNPJ 11.111.111/0001-91: série 1 nº 10 → série 1 nº 25 · recusada pela Nota Gateway')
+})
+
+test('L1: linha da numeração com campo ausente mostra "?", nunca "undefined"', () => {
+  assert.equal(resumoDoEvento(ev({ tipo: 'opcao_grupo_alterada', detalhe: { opcao: 'numeracao_nfe' } })), 'Numeração da NF-e (?) do CNPJ ?: série ? nº ? → série ? nº ?')
+})

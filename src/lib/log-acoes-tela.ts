@@ -1,6 +1,7 @@
 // Regras da tela do log (#198): pura, sem banco, para testar sem Postgres.
 import { nomeLegivel } from '@/lib/liberacao-gradual-tela'
 import { descreverForma, type FormaComissao } from '@/lib/comissao-forma'
+import { formatarCpfCnpj } from '@/lib/documento'
 import { rotuloMes } from '@/lib/folha-tela'
 import { periodoBr } from '@/lib/notas-emitidas'
 import { rotuloDoPapelGravado } from '@/lib/rotulo-do-papel'
@@ -132,6 +133,18 @@ function resumoDaLiberacao(d: Record<string, unknown>): string {
   return `${nome} · ${palavraDoEstado(d.de)} → ${palavraDoEstado(d.para)}${apagados}`
 }
 
+// Numeração da NF-e do CNPJ (#628, PR11b). `resultado` só aparece quando a gravação não foi confirmada: sem ele, a linha pareceria gravada.
+function resumoDaNumeracao(d: Record<string, unknown>): string {
+  const numeracao = (n: unknown) => {
+    if (n === null) return 'não configurada'
+    const { serie, proximoNumero } = (n ?? {}) as Record<string, unknown>
+    return `série ${serie ?? '?'} nº ${proximoNumero ?? '?'}`
+  }
+  const ambiente = d.ambiente === 'Producao' ? 'produção' : d.ambiente === 'Homologacao' ? 'homologação' : '?'
+  const resultado = { sem_resposta: 'sem resposta da Nota Gateway', recusada: 'recusada pela Nota Gateway' }[String(d.resultado)]
+  return [`Numeração da NF-e (${ambiente}) do CNPJ ${typeof d.cnpj === 'string' ? formatarCpfCnpj(d.cnpj) : '?'}: ${numeracao(d.de)} → ${numeracao(d.para)}`, resultado].filter(Boolean).join(' · ')
+}
+
 export function resumoDoEvento(e: EventoLog): string {
   const d = e.detalhe ?? {}
   // Campo ausente (linha antiga) aparece como "?", nunca "undefined"; as condições leem d direto.
@@ -200,6 +213,7 @@ export function resumoDoEvento(e: EventoLog): string {
       if (d.opcao === 'simulador_comissao') {
         return `Simulador de ganhos ${d.para ? 'ligado' : 'desligado'} ${grupo}`
       }
+      if (d.opcao === 'numeracao_nfe') return resumoDaNumeracao(d)
       return `Metas individuais ${d.para ? 'ligadas' : 'desligadas'} ${grupo}`
     }
     case 'vendedor_venda_trocado': return `Venda #${v('numeroVenda')} · ${v('vendedorAnterior')} → ${v('vendedor')}`
