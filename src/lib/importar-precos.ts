@@ -71,7 +71,7 @@ export async function previaDaImportacao(dados: Dados, exec: Executor = db) {
 
 /**
  * Grava a importação conferida na prévia. A planilha é lida de novo aqui: o navegador só
- * diz quais trocas aceita. Modelo sem preço no grupo sempre entra.
+ * diz quais trocas aceita. Modelo sem preço na loja sempre entra.
  */
 export async function gravarImportacao(
   dados: Dados & { trocar: string[] },
