@@ -151,3 +151,25 @@ test('enquanto a URL é testada, "Ler de novo" fica travado e a lista não diz q
   assert.equal((botao('Ler de novo') as HTMLButtonElement).disabled, false)
   assert.ok(textoDaTela().includes('URL gravada. Contas atualizadas.'))
 })
+
+test('a frase de falha da leitura some do cartão da lista quando a troca da URL grava; troca que falha deixa a frase onde estava', async () => {
+  const FALHA_DA_LISTA = 'Não deu para ler agora. A lista de antes continua.'
+  const respostas: unknown[] = [
+    { ok: false, situacao: 'falhou', erro: FALHA_DA_LISTA },
+    { ok: false, situacao: 'falhou', erro: 'A URL não respondeu. Confira o endereço no mcp.ai. A URL anterior segue valendo.' },
+    { ok: true, situacao: 'lida' },
+  ]
+  globalThis.fetch = (async () => ({ json: async () => respostas.shift() })) as unknown as typeof fetch
+  const t = await montar()
+  assert.equal(alerta(), FALHA_DA_LISTA)
+
+  await t.preencher('url-do-grupo', 'https://mcp.invalido.test/mcp/segredo-ficticio')
+  await t.clique('Salvar URL')
+  await t.clique('Trocar URL', 30)
+  assert.equal(alerta(), FALHA_DA_LISTA, 'a troca falhou: a lista segue como estava')
+
+  await t.clique('Salvar URL')
+  await t.clique('Trocar URL', 30)
+  assert.ok(textoDaTela().includes('URL gravada. Contas atualizadas.'))
+  assert.equal(alerta(), '', 'a troca gravou e a lista recarregada já não tem a falha da URL antiga')
+})

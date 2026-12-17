@@ -17,12 +17,14 @@ export type Props = {
   /** Leitura da lista em andamento: as duas mexem na mesma lista, então uma trava a outra. */
   ocupado: boolean
   enviar: (corpo: { grupoId: string; url: string }) => Promise<ResultadoAction<ResultadoLeituraOpenFinance>>
+  /** A URL nova foi gravada junto com a lista: o que a lista dizia sobre a leitura da URL antiga já não vale. */
+  aoGravar: () => void
 }
 
 const FRASE_DA_TROCA = 'Este grupo já tem uma URL. A troca vale na hora em PIX, Despesas, Bancos e Cartões.'
 
 // A URL é senha: vai só no corpo do pedido, e depois de gravar o campo esvazia. O servidor confere tudo de novo; aqui só se poupa a ida.
-export function UrlDoGrupo({ grupoId, temUrl, temIdsPix, ocupado, enviar }: Props) {
+export function UrlDoGrupo({ grupoId, temUrl, temIdsPix, ocupado, enviar, aoGravar }: Props) {
   const router = useRouter()
   const campo = useRef<HTMLInputElement>(null)
   const [url, setUrl] = useState('')
@@ -45,7 +47,7 @@ export function UrlDoGrupo({ grupoId, temUrl, temIdsPix, ocupado, enviar }: Prop
     else if (r.dados.situacao === 'sem_contas') setAlerta(r.dados.aviso)
     else {
       // Descartada: a URL mudou no meio (outra aba ou o Editar grupo). O campo fica como estava e a lista recarregada é a que vale.
-      if (r.dados.situacao === 'lida') { setUrl(''); setStatus('URL gravada. Contas atualizadas.') }
+      if (r.dados.situacao === 'lida') { setUrl(''); setStatus('URL gravada. Contas atualizadas.'); aoGravar() }
       router.refresh()
     }
   }

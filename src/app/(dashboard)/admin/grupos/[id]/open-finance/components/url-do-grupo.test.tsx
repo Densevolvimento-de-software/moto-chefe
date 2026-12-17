@@ -28,7 +28,7 @@ async function montar(props: Partial<ComponentProps<typeof import('./url-do-grup
   const { UrlDoGrupo } = await import('./url-do-grupo')
   const corpos: unknown[] = []
   const enviar = async (corpo: { grupoId: string; url: string }) => { corpos.push(corpo); return resposta }
-  const t = await montarDialogo(UrlDoGrupo, { grupoId: 'g1', temUrl: false, temIdsPix: false, ocupado: false, enviar, ...props })
+  const t = await montarDialogo(UrlDoGrupo, { grupoId: 'g1', temUrl: false, temIdsPix: false, ocupado: false, enviar, aoGravar: () => {}, ...props })
   montados.push(t.desmontar)
   return { ...t, corpos }
 }

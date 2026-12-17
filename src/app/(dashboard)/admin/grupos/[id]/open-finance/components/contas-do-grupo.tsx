@@ -50,7 +50,7 @@ export function ContasDoGrupo({ grupoId, temUrl, temIdsPix, linhas, presentes, u
 
   return (
     <>
-      <UrlDoGrupo grupoId={grupoId} temUrl={temUrl} temIdsPix={temIdsPix} ocupado={pendente} enviar={disparar} />
+      <UrlDoGrupo grupoId={grupoId} temUrl={temUrl} temIdsPix={temIdsPix} ocupado={pendente} enviar={disparar} aoGravar={() => setAlerta(null)} />
       <section aria-labelledby="titulo-lista" className="bg-card space-y-3 rounded-lg border p-4">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
