@@ -294,6 +294,19 @@ test('vendedor com edição forjada é recusado sem nota; igual ao padrão não 
   assert.deepEqual(daNota(net.payloads[0]), { naturezaOperacao: 'Venda', cfop: '5102', ncm: '87116000', cest: undefined, origem: 0 })
 })
 
+test('vendedor com edição forjada inválida recebe a frase da administração, não a do campo; o admin segue com a frase do campo (cenário 15)', async () => {
+  const f = await fixture({ chave: true })
+  user = await entrar(f, 'vendedor')
+  const net = network<Payload>()
+  for (const forjada of [{ ncm: '8711601' }, { cfop: '1102' }, { naturezaOperacao: '   ' }, 'texto solto']) {
+    assert.equal(erroDe(await transmitir(f, forjada)), 'A tributação da nota é alterada pela administração.', JSON.stringify(forjada))
+  }
+  assert.deepEqual([net.payloads.length, net.chamadas, (await notas(f)).length], [0, 0, 0])
+
+  user = f.user
+  assert.equal(erroDe(await transmitir(f, { ncm: '8711601' })), 'NCM precisa ter 8 dígitos')
+})
+
 test('#552: moto comprada pelo grupo com a chave e vendida por loja de grupo sem ela: edição aceita, com a regra do emissor (cenário 16)', async () => {
   const f = await fixture()
   const entrada = await outroGrupo(f.contaId, { chave: true, natureza: 'Venda pelo emissor' })
