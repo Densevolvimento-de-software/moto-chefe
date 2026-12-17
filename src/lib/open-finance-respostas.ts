@@ -48,8 +48,7 @@ async function gravar(tx: Tx, { grupoId, linhaId, pedido, usuarioId }: PedidoDoS
 
   // O grupo da linha, não o ativo do menu: ação sobre um registro decide pelo grupo dele (ADR-0022).
   if (!(await liberadaParaGrupo(CHAVE_OPEN_FINANCE_POR_CONTA, grupo.id))) throw new RecusaUsuario(MENSAGEM_LIBERACAO_DESLIGADA)
-  const [convertido] = await tx.select({ grupoId: openFinanceConversoes.grupoId }).from(openFinanceConversoes).where(eq(openFinanceConversoes.grupoId, grupo.id))
-  if (!convertido) throw new RecusaUsuario(FRASE_NAO_CONVERTIDO)
+  if (!(await grupoConvertido(tx, grupo.id))) throw new RecusaUsuario(FRASE_NAO_CONVERTIDO)
 
   const decisao = respostaDoPedido(pedido, { ...linha, titularDeOutraRede: await titularDeOutraRede(tx, grupo.contaId, linha.titularDocumento) }, await grupoComSim(tx, grupo.id, linha.contaMcpai))
   if (!decisao.ok) throw new RecusaUsuario(decisao.erro)
@@ -70,6 +69,12 @@ async function gravar(tx: Tx, { grupoId, linhaId, pedido, usuarioId }: PedidoDoS
   // Sem a conta do mcp.ai, o titular, o banco e o final: o log não é lugar de dado da conta bancária.
   const de = { pix: linha.pix, despesa: linha.despesa, despesaDesde: linha.despesaDesde, custo: linha.pixCustoTaxa }
   await registrarAcaoSensivel({ tipo: 'opcao_grupo_alterada', usuarioId, grupoId: grupo.id, detalhe: { opcao: 'open_finance_resposta', linhaId: linha.id, de, para: nova } }, tx)
+}
+
+/** O grupo já foi convertido para as respostas por conta (há o marcador da 0250). Só a conversão grava o marcador. */
+export async function grupoConvertido(exec: Pick<typeof db, 'select'>, grupoId: string): Promise<boolean> {
+  const [marca] = await exec.select({ grupoId: openFinanceConversoes.grupoId }).from(openFinanceConversoes).where(eq(openFinanceConversoes.grupoId, grupoId))
+  return !!marca
 }
 
 // Titular que é CNPJ de loja de outra Rede (ativo ou não): a conta é de outra empresa e não recebe resposta aqui. CPF e CNPJ fora do

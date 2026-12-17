@@ -17,7 +17,7 @@ import {
   type ConfigDeHoje, type Contagens, type ForaDoGrupo, type MotivoDaRecusa,
 } from '@/lib/open-finance-conversao'
 import type { LinhaLida } from '@/lib/open-finance-leitura'
-import { buscaDoSim, titularDeOutraRede } from '@/lib/open-finance-respostas'
+import { buscaDoSim, grupoConvertido, titularDeOutraRede } from '@/lib/open-finance-respostas'
 import { contasLiberadasDespesa } from '@/lib/queries/despesa-contas-liberadas'
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0]
@@ -48,21 +48,16 @@ class DesfazerConversao extends Error {
 
 const NADA_FORA: ForaDoGrupo = { titularesDeOutraRede: new Set(), simEmOutraRede: { pix: new Set(), despesa: new Set() } }
 
-/** O jeito de hoje do grupo, lido como o sync de PIX e o de Despesas o leem; `url` é só a PRÓPRIA (a global é de outra empresa). */
-async function configDeHoje(grupoId: string): Promise<{ hoje: ConfigDeHoje; url: string | null }> {
+/** O jeito de hoje do grupo, lido como o sync de PIX e o de Despesas o leem; `url` é só a PRÓPRIA (a global é de outra empresa), vazia sem ela. */
+async function configDeHoje(grupoId: string): Promise<{ hoje: ConfigDeHoje; url: string }> {
   const [grupo] = await db.select({ contaId: grupos.contaId, ativo: grupos.ativo, ids: grupos.mcpaiContasPixIds }).from(grupos).where(eq(grupos.id, grupoId))
   if (!grupo) throw new Error('grupo sumiu')
-  const url = (await credencialMcpDoGrupoPorId(grupoId))?.url ?? null
+  const url = (await credencialMcpDoGrupoPorId(grupoId))?.url ?? ''
   const [cnpjUnico, linhasDespesa, despesaContaOutroCnpj, custoPixTaxa] = await Promise.all([
     cnpjUnicoAtivoDoGrupo(grupo.contaId, grupoId), contasLiberadasDespesa(grupoId), liberadaParaGrupo('despesas_conta_outro_cnpj', grupoId), custoPixTaxaDoGrupo(grupoId),
   ])
   // Os ids do Editar grupo só valem com URL própria, como na credencial do sync.
-  return { url, hoje: { ativo: grupo.ativo, chavePropria: url !== null, cnpjUnico: cnpjUnico ?? '', contasPixIds: url ? grupo.ids : [], linhasDespesa, despesaContaOutroCnpj, custoPixTaxa } }
-}
-
-async function jaConvertido(exec: Pick<typeof db, 'select'>, grupoId: string): Promise<boolean> {
-  const [marca] = await exec.select({ grupoId: openFinanceConversoes.grupoId }).from(openFinanceConversoes).where(eq(openFinanceConversoes.grupoId, grupoId))
-  return !!marca
+  return { url, hoje: { ativo: grupo.ativo, chavePropria: url !== '', cnpjUnico: cnpjUnico ?? '', contasPixIds: url ? grupo.ids : [], linhasDespesa, despesaContaOutroCnpj, custoPixTaxa } }
 }
 
 /**
@@ -90,10 +85,9 @@ async function foraDoGrupo(tx: Tx, grupo: { id: string; contaId: string }, linha
  */
 export async function converterGrupo({ grupoId, usuarioId }: { grupoId: string; usuarioId: string }): Promise<ResultadoDaConversaoNoGrupo> {
   try {
-    // Antes de abrir a URL do mcp.ai, sem rede: o grupo que não converte (sem URL própria, inativo, custo acima do teto, já convertido).
+    // Antes de abrir a URL do mcp.ai, sem rede: o grupo que não converte (já convertido, sem URL própria, inativo, custo acima do teto).
     const { hoje, url } = await configDeHoje(grupoId)
-    if (url === null) return recusada(['sem_url_propria'])
-    if (await jaConvertido(db, grupoId)) return recusada(['ja_convertido'])
+    if (await grupoConvertido(db, grupoId)) return recusada(['ja_convertido'])
     // Sem contas, `respostasDaConversao` só recusa pelo grupo; sobrando `sem_contas`, o grupo converte e falta ler a URL.
     const previa = respostasDaConversao({ contas: [], hoje, fora: NADA_FORA, agora: new Date() })
     if (!previa.ok && previa.motivos.some(m => m !== 'sem_contas')) return recusada(previa.motivos, previa.contagens)
@@ -105,7 +99,7 @@ export async function converterGrupo({ grupoId, usuarioId }: { grupoId: string; 
     return await db.transaction(async tx => {
       // A Conta e o grupo saem do banco, nunca do pedido. Daqui em diante o grupo está trancado: a configuração é relida.
       const grupo = await travarGrupo(tx, grupoId)
-      if (await jaConvertido(tx, grupo.id)) return recusada(['ja_convertido'])
+      if (await grupoConvertido(tx, grupo.id)) return recusada(['ja_convertido'])
       const proposta = respostasDaConversao({ contas: lido.contas, hoje: (await configDeHoje(grupo.id)).hoje, fora: await foraDoGrupo(tx, grupo, linhas), agora: new Date() })
       if (!proposta.ok) return recusada(proposta.motivos, proposta.contagens)
 
