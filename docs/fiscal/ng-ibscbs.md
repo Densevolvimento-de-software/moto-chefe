@@ -5,7 +5,7 @@ Resumo escrito à mão: o que a doc oficial diz (com página), o que ela não di
 ## Fontes lidas em 17/12/2026
 
 - Nota Gateway, [Emitir Nota Fiscal (NF-e)](https://docs.notagateway.com.br/v2/reference/emitir-nota-fiscal-nfe) (`updatedAt` 2026-12-16T20:48:08Z; lida na versão `.md` da mesma página).
-- Suporte da Nota Gateway, respostas por mensagem em 16/12/2026. Não é doc oficial e é **provisório**: o suporte disse que é bem provável que mude até janeiro de 2027. Vale até a NG documentar.
+- Suporte da Nota Gateway, respostas por mensagem em 16/12/2026 e 17/12/2026. Não é doc oficial e é **provisório**: o suporte disse que é bem provável que mude até janeiro de 2027. Vale até a NG documentar.
 
 ## Documentado
 
@@ -15,9 +15,10 @@ A página "Emitir NF-e" traz o grupo `itens[].impostos.ibsCbs` só em exemplos d
 
 1. `classificacaoTributaria` é **sempre obrigatória**, também no modelo detalhado. Omitida, a API rejeita a NF-e. Não há valor padrão nem derivação do código.
 2. Sem `cbs.aliquota` e as demais alíquotas, a NG calcula sozinha a partir de 01/01/2027, pela classificação. Alíquota enviada não é recalculada nem corrigida; alíquota de teste de 2026 em 2027 é rejeitada pela SEFAZ.
-3. O CST do IBS/CBS não foi confirmado como obrigatório: a pergunta foi enviada em 16/12 e, até 17/12/2026, não há resposta registrada.
+3. O CST do IBS/CBS **não é obrigatório** (17/12/2026): basta a classificação, e a NG preenche o CST sozinha (aparece no JSON e no XML da nota autorizada).
+4. Simples Nacional: as exigências novas da reforma entram a partir de 01/03/2027; a NG disse que publica a doc detalhada (17/12/2026).
 
-Não confirmado: se a rejeição sem classificação já vale hoje ou só a partir de 01/01/2027; o que vale para o Simples Nacional antes de 01/03/2027; e o que vale, em 2027, para a devolução de uma venda de 2026.
+Não confirmado (o suporte está conferindo com o produto, 17/12/2026): se a rejeição sem classificação no regime normal já vale hoje ou só a partir de 01/01/2027; e o que vale, em 2027, para a devolução de uma venda de 2026 (PIS/COFINS e alíquotas de IBS/CBS).
 
 ## Onde vive no MOVA (#907)
 
@@ -25,5 +26,5 @@ Não confirmado: se a rejeição sem classificação já vale hoje ou só a part
 - O CNPJ só fica "pronto para emitir" com a classificação na regra (`faltasDe` em `src/lib/notagateway/grupo-emissor.ts`: "sem classificação tributária do IBS/CBS na regra fiscal"). Prévia, transmissão e correção da NF de saída param antes de gravar e de chamar a NG; a lista de Notas fiscais mostra a regra como "Incompleta" e o item que falta.
 - A regra de 6 números mora em `src/lib/notagateway/ibscbs.ts`, usada no cadastro da regra, na prontidão e na devolução.
 - Devolução: a NF de venda sem a classificação não gera devolução pelo MOVA (`validarCampos` e a prévia em `src/lib/notagateway/devolucao.ts`).
-- O CST do IBS/CBS segue opcional na regra. O MOVA não envia alíquota de IBS/CBS: já está no modo em que a NG calcula.
+- O CST do IBS/CBS segue opcional na regra (a NG o preenche pela classificação). O MOVA não envia alíquota de IBS/CBS: já está no modo em que a NG calcula.
 - `payload.ts` manda o bloco `ibsCbs` quando a regra tem a classificação; com a regra sempre completa, o bloco sempre vai.
