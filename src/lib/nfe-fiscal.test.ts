@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { extrairCnpjDoDestinatario, extrairFiscalDaNfe, extrairEmitenteDaNfe, normalizarCest } from './nfe-fiscal'
+import { extrairCnpjDoDestinatario, extrairFiscalDaNfe, extrairEmitenteDaNfe, normalizarCest, normalizarNcm } from './nfe-fiscal'
 
 // <det> reais, copiados de notas que o Radar Fiscal já baixou da SEFAZ.
 // O primeiro é a moto GIGA da Q.P.A (a fábrica): ICMS-ST já recolhido por ela,
@@ -77,6 +77,17 @@ test('extrai o emitente: e o CNPJ que explica duas fichas para o mesmo modelo', 
 
 test('emitente ausente devolve campos vazios em vez de quebrar', () => {
   assert.equal(extrairEmitenteDaNfe('<nfeProc></nfeProc>').cnpj, '')
+})
+
+test('normalizarNcm aceita 8 dígitos, com ou sem pontos', () => {
+  assert.deepEqual(normalizarNcm('87116000'), { ok: true, ncm: '87116000' })
+  assert.deepEqual(normalizarNcm(' 8711.60.00 '), { ok: true, ncm: '87116000' })
+})
+
+test('normalizarNcm recusa quantidade de dígitos diferente de 8, com a frase da tela', () => {
+  for (const ncm of ['', '8711600', '871160001']) {
+    assert.deepEqual(normalizarNcm(ncm), { ok: false, error: 'NCM precisa ter 8 dígitos' }, ncm)
+  }
 })
 
 test('normalizarCest aceita 7 dígitos, com ou sem máscara, e vazio vira nulo', () => {

@@ -21,7 +21,7 @@ import { lojaNoEscopo } from '@/lib/conta'
 import { vendasComCertificadoBateria } from '@/lib/queries/certificado-bateria'
 import { situacaoNfDaVenda } from '@/lib/assinatura/consulta'
 import { motivoBloqueioNf } from '@/lib/assinatura/nf'
-import { normalizarCest } from '@/lib/nfe-fiscal'
+import { normalizarCest, normalizarNcm } from '@/lib/nfe-fiscal'
 import { anosDaObservacao, observacaoDaNota, observacaoDoPayload, observacoesVendaMoto, tentativaEditada, type DadosObservacaoMoto } from '@/lib/nfe-observacoes'
 import { difalDaVenda, montarNfeVendaMoto, type DadosVendaMoto, type RegraSaida } from '@/lib/notagateway/payload'
 import { tributacaoDaNota } from '@/lib/notagateway/tributacao'
@@ -549,8 +549,8 @@ export async function salvarFichaMotoAction(motoId: string, f: FichaMoto): Promi
     const usuario = await exigirPapel()
     papel = usuario.papel
     await exigirGrupoDaMoto(motoId, usuario)
-    const ncm = f.ncm.replace(/\D/g, '')
-    if (ncm.length !== 8) return { ok: false, error: 'NCM precisa ter 8 dígitos' }
+    const n = normalizarNcm(f.ncm)
+    if (!n.ok) return n
     const c = normalizarCest(f.cest)
     if (!c.ok) return c
     if (!f.xProd.trim()) return { ok: false, error: 'Informe a descrição fiscal do produto' }
@@ -558,7 +558,7 @@ export async function salvarFichaMotoAction(motoId: string, f: FichaMoto): Promi
 
     const valores = {
       xProd: f.xProd.trim().toUpperCase(),
-      ncm,
+      ncm: n.ncm,
       cest: c.cest,
       unidade: f.unidade.trim().toUpperCase() || 'UN',
       origem: f.origem,
