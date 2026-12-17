@@ -11,7 +11,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { sql } from 'drizzle-orm'
 import { formatarCpfCnpj } from '@/lib/documento'
 import { NaoEncontrada, paginaPorConta } from '@/test/pagina-por-conta'
-import { cnpjDeTeste, type Base } from '@/test/semear-conta'
+import { cnpjDeTeste, semearGrupo, type Base } from '@/test/semear-conta'
 import { sessaoDe } from '@/test/sessao'
 import { desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
 import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
@@ -186,18 +186,19 @@ test('nem o HTML nem os dados da página levam a URL, o final dela, o id da cont
   })
 })
 
-test('a lista de um grupo não mostra as contas de outro, mesmo de outra Conta', async () => {
-  const a = await grupo('a')
+test('a lista de um grupo não mostra as contas de outro, da mesma Conta ou de outra', async () => {
+  const a1 = await grupo('a')
+  const a2 = { ...a1, grupoId: (await semearGrupo(pagina.db(), a1.contaId, { prefixo: PREFIXO, nome: `A2 ${randomUUID().slice(0, 8)}`, cnpj: cnpjDeTeste() })).grupoId }
   const b = await grupo('b')
-  await conta(a, { banco: 'Banco Exclusivo Do A' })
-  await conta(b, { banco: 'Banco Exclusivo Do B' })
-  entrarComo(a, 'admin_geral')
+  for (const [base, banco] of [[a1, 'Banco Exclusivo Do A1'], [a2, 'Banco Exclusivo Do A2'], [b, 'Banco Exclusivo Do B']] as const) await conta(base, { banco })
+  await pagina.db().execute(sql`update grupos set mcpai_endpoint_url = ${cifrar(URL_DO_GRUPO)} where id = ${a2.grupoId}`)
+  entrarComo(a1, 'admin_geral')
 
-  await comChave([a.grupoId, b.grupoId], async () => {
-    const doA = await abrir(a.grupoId)
-    const doB = await abrir(b.grupoId)
-    assert.ok(doA.includes('Banco Exclusivo Do A') && !doA.includes('Banco Exclusivo Do B'))
-    assert.ok(doB.includes('Banco Exclusivo Do B') && !doB.includes('Banco Exclusivo Do A'))
+  await comChave([a1.grupoId, a2.grupoId, b.grupoId], async () => {
+    for (const [base, dele] of [[a1, 'Banco Exclusivo Do A1'], [a2, 'Banco Exclusivo Do A2'], [b, 'Banco Exclusivo Do B']] as const) {
+      const html = await abrir(base.grupoId)
+      for (const banco of ['Banco Exclusivo Do A1', 'Banco Exclusivo Do A2', 'Banco Exclusivo Do B']) assert.equal(html.includes(banco), banco === dele, `${dele} x ${banco}`)
+    }
   })
 })
 
