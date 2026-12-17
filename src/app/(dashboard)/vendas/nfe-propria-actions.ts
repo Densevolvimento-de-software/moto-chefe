@@ -402,14 +402,16 @@ function dadosDaVenda(e: Emissao, ufEmitente: string, idExterno: string, transpo
 /**
  * A edição da tributação que o pedido traz (#842), conferida antes de qualquer gravação ou envio à Nota Gateway. Chave desligada
  * com edição recusa, em vez de emitir pela regra calada (a tela pode ter ficado aberta antes de desligar). O vendedor só vê: a
- * edição dele que muda a nota é recusada, a que repete o padrão não conta.
+ * edição dele que muda a nota é recusada, a que repete o padrão não conta. A recusa do papel vem antes da do campo: a edição
+ * inválida do vendedor é recusada como da administração, sem precisar da UF do emitente para achar o padrão.
  */
 async function edicaoDoPedido(e: Emissao, usuario: Usuario, entrada: unknown): Promise<{ ok: true; edicao: EdicaoTributacao } | { ok: false; error: string }> {
   const lida = lerEdicao(entrada)
   if (lida.ok && Object.keys(lida.edicao).length === 0) return lida
   if (!e.tributacaoEditavel) return { ok: false, error: MENSAGEM_LIBERACAO_DESLIGADA }
-  if (!lida.ok) return { ok: false, error: lida.erro }
-  if (podeOperarNfSaida(usuario.papel)) return lida
+  const edita = podeOperarNfSaida(usuario.papel)
+  if (!lida.ok) return { ok: false, error: edita ? lida.erro : MENSAGEM_TRIBUTACAO_DA_ADMINISTRACAO }
+  if (edita) return lida
   const padrao = tributacaoDaNota(dadosDaVenda({ ...e, renave: null }, await ufDaEmpresa(e.cfg), 'edicao'), e.regra)
   return camposMudados(padrao, lida.edicao).length ? { ok: false, error: MENSAGEM_TRIBUTACAO_DA_ADMINISTRACAO } : { ok: true, edicao: {} }
 }
