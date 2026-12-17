@@ -46,7 +46,7 @@ class DesfazerConversao extends Error {
   constructor(readonly resultado: ResultadoDaConversaoNoGrupo) { super('conversão desfeita') }
 }
 
-const NADA_FORA: ForaDoGrupo = { titularesDeOutraRede: new Set(), simEmOutraRede: { pix: new Set(), despesa: new Set() } }
+const NADA_FORA: ForaDoGrupo = { titularesDeOutraRede: new Set(), simEmOutroGrupo: { pix: new Set(), despesa: new Set() } }
 
 /** O jeito de hoje do grupo, lido como o sync de PIX e o de Despesas o leem; `url` é só a PRÓPRIA (a global é de outra empresa), vazia sem ela. */
 async function configDeHoje(grupoId: string): Promise<{ hoje: ConfigDeHoje; url: string }> {
@@ -70,13 +70,13 @@ async function foraDoGrupo(tx: Tx, grupo: { id: string; contaId: string }, linha
   for (const titular of new Set(correntes.flatMap(l => (l.titularDocumento ? [l.titularDocumento] : [])))) {
     if (await titularDeOutraRede(tx, grupo.contaId, titular)) titularesDeOutraRede.add(titular)
   }
-  const simEmOutraRede = { pix: new Set<string>(), despesa: new Set<string>() }
+  const simEmOutroGrupo = { pix: new Set<string>(), despesa: new Set<string>() }
   for (const { contaMcpai } of correntes) {
     for (const pergunta of ['pix', 'despesa'] as const) {
-      if ((await buscaDoSim(tx, pergunta, grupo.id, contaMcpai)).length > 0) simEmOutraRede[pergunta].add(contaMcpai)
+      if ((await buscaDoSim(tx, pergunta, grupo.id, contaMcpai)).length > 0) simEmOutroGrupo[pergunta].add(contaMcpai)
     }
   }
-  return { titularesDeOutraRede, simEmOutraRede }
+  return { titularesDeOutraRede, simEmOutroGrupo }
 }
 
 /**

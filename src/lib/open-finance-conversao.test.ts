@@ -32,7 +32,7 @@ const CONTAS: ContaDaUrl[] = [
 const HOJE: ConfigDeHoje = {
   ativo: true, chavePropria: true, cnpjUnico: CNPJ, contasPixIds: [], linhasDespesa: [], despesaContaOutroCnpj: true, custoPixTaxa: 0.002,
 }
-const FORA: ForaDoGrupo = { titularesDeOutraRede: new Set(), simEmOutraRede: { pix: new Set(), despesa: new Set() } }
+const FORA: ForaDoGrupo = { titularesDeOutraRede: new Set(), simEmOutroGrupo: { pix: new Set(), despesa: new Set() } }
 
 function converter(contas: ContaDaUrl[], hoje: Partial<ConfigDeHoje> = {}, fora: Partial<ForaDoGrupo> = {}) {
   return respostasDaConversao({ contas, hoje: { ...HOJE, ...hoje }, fora: { ...FORA, ...fora }, agora: AGORA })
@@ -230,14 +230,14 @@ test('custo de exatamente 10% e custo zero convertem', () => {
   assert.equal(converter(CONTAS, { custoPixTaxa: 0 }).ok, true)
 })
 
-test('"Sim" em grupo de outra Rede recusa (P7) só na pergunta em que a conta responderia Sim', () => {
+test('"Sim" em outro grupo recusa (P7) só na pergunta em que a conta responderia Sim', () => {
   const simNoPix = { pix: new Set(['c-cnpj']), despesa: new Set<string>() }
-  const r = converter(CONTAS, {}, { simEmOutraRede: simNoPix })
+  const r = converter(CONTAS, {}, { simEmOutroGrupo: simNoPix })
   assert.equal(r.ok, false)
-  assert.deepEqual(!r.ok && r.motivos, ['sim_em_outra_rede'])
-  assert.equal(r.contagens.simEmOutraRede, 1)
+  assert.deepEqual(!r.ok && r.motivos, ['sim_em_outro_grupo'])
+  assert.equal(r.contagens.simEmOutroGrupo, 1)
   // A conta responde Não em Despesas: o "Sim" de Despesas lá fora não atrapalha.
-  assert.equal(converter(CONTAS, {}, { simEmOutraRede: { pix: new Set(), despesa: new Set(['c-cnpj']) } }).ok, true)
+  assert.equal(converter(CONTAS, {}, { simEmOutroGrupo: { pix: new Set(), despesa: new Set(['c-cnpj']) } }).ok, true)
 })
 
 test('sem nenhuma conta bancária na leitura recusa com o próprio motivo', () => {

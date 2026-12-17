@@ -29,8 +29,8 @@ export type ConfigDeHoje = {
 export type ForaDoGrupo = {
   /** Documentos (só dígitos) de titulares que são CNPJ de loja de outra Rede. */
   titularesDeOutraRede: ReadonlySet<string>
-  /** Contas do mcp.ai que já têm "Sim" em grupo de outra Rede, por pergunta. */
-  simEmOutraRede: { pix: ReadonlySet<string>; despesa: ReadonlySet<string> }
+  /** Contas do mcp.ai que já têm "Sim" em outro grupo (de qualquer Rede; o legado da mesma Rede fica para o 4b-2), por pergunta. */
+  simEmOutroGrupo: { pix: ReadonlySet<string>; despesa: ReadonlySet<string> }
 }
 
 /** Quem entra: contas do PIX e, em Despesas, cada conta com o dia de início em Brasília (nulo = desde o começo). */
@@ -53,7 +53,7 @@ export type MotivoDaRecusa =
   | 'leitura_invalida' // conta da URL sem id, ou com espaço no id: o banco recusaria (0249), a leitura inteira conta como falha
   | 'sobra' // id do Editar grupo ou linha de Despesas (por conta ou por banco) que não acha conta na URL
   | 'titular_de_outra_rede' // conta de loja de outra Rede liberada hoje: a regra nova nunca a deixa entrar
-  | 'sim_em_outra_rede' // a conta já tem "Sim" em grupo de outra Rede, e os índices do banco recusariam o segundo
+  | 'sim_em_outro_grupo' // a conta já tem "Sim" em outro grupo, de qualquer Rede, e os índices do banco recusariam o segundo
   | 'diverge'
 
 /** Só números: é o que a tela mostra. Nunca id, número ou nome de conta. */
@@ -64,7 +64,7 @@ export type Contagens = {
   sobrasPix: number
   sobrasDespesa: number
   outraRede: number
-  simEmOutraRede: number
+  simEmOutroGrupo: number
   divergentes: number
 }
 
@@ -73,7 +73,7 @@ export type ResultadoDaConversao =
   | { ok: true; respostas: RespostaProposta[]; contagens: Contagens; deHoje: Liberacoes }
   | { ok: false; motivos: MotivoDaRecusa[]; contagens: Contagens }
 
-const SEM_CONTAGEM: Contagens = { contas: 0, pix: 0, despesa: 0, sobrasPix: 0, sobrasDespesa: 0, outraRede: 0, simEmOutraRede: 0, divergentes: 0 }
+const SEM_CONTAGEM: Contagens = { contas: 0, pix: 0, despesa: 0, sobrasPix: 0, sobrasDespesa: 0, outraRede: 0, simEmOutroGrupo: 0, divergentes: 0 }
 
 // Qualquer dia de início vale até este: serve para perguntar a `contaEntraEmDespesas` só "a conta entra?", sem escolher uma data.
 const DIA_DEPOIS_DE_TODOS = '9999-12-31'
@@ -136,7 +136,7 @@ export function respostasDaConversao(o: { contas: ContaDaUrl[]; hoje: ConfigDeHo
   const respostas: RespostaProposta[] = []
   const lidasEmDespesas: Omit<SaidaDaConta, 'data'>[] = []
   let outraRede = 0
-  let simEmOutraRede = 0
+  let simEmOutroGrupo = 0
 
   for (const l of leitura.linhas) {
     if (l.tipo !== 'corrente') continue
@@ -156,7 +156,7 @@ export function respostasDaConversao(o: { contas: ContaDaUrl[]; hoje: ConfigDeHo
     }
     if (pix) antes.pix.add(l.contaMcpai)
     if (naDespesa.entra) antes.despesas.set(l.contaMcpai, despesaDesde)
-    if ((pix && fora.simEmOutraRede.pix.has(l.contaMcpai)) || (naDespesa.entra && fora.simEmOutraRede.despesa.has(l.contaMcpai))) simEmOutraRede++
+    if ((pix && fora.simEmOutroGrupo.pix.has(l.contaMcpai)) || (naDespesa.entra && fora.simEmOutroGrupo.despesa.has(l.contaMcpai))) simEmOutroGrupo++
 
     respostas.push({ contaMcpai: l.contaMcpai, pix, pixCustoTaxa: pix ? String(hoje.custoPixTaxa) : null, despesa: naDespesa.entra, despesaDesde })
 
@@ -178,12 +178,12 @@ export function respostasDaConversao(o: { contas: ContaDaUrl[]; hoje: ConfigDeHo
     contas: respostas.length,
     pix: respostas.filter(r => r.pix).length,
     despesa: respostas.filter(r => r.despesa).length,
-    sobrasPix, sobrasDespesa, outraRede, simEmOutraRede, divergentes,
+    sobrasPix, sobrasDespesa, outraRede, simEmOutroGrupo, divergentes,
   }
   const motivos: MotivoDaRecusa[] = []
   if (sobrasPix + sobrasDespesa > 0) motivos.push('sobra')
   if (outraRede > 0) motivos.push('titular_de_outra_rede')
-  if (simEmOutraRede > 0) motivos.push('sim_em_outra_rede')
+  if (simEmOutroGrupo > 0) motivos.push('sim_em_outro_grupo')
   if (!confere) motivos.push('diverge')
   return motivos.length > 0 ? { ok: false, motivos, contagens } : { ok: true, respostas, contagens, deHoje: antes }
 }

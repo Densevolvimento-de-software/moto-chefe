@@ -191,7 +191,7 @@ test('a conversão grava o mesmo PIX e as mesmas Despesas que o sync lê hoje, e
 
   const r = await chamar({ grupoId: g.grupoId })
 
-  const contagens = { contas: 4, pix: 3, despesa: 2, sobrasPix: 0, sobrasDespesa: 0, outraRede: 0, simEmOutraRede: 0, divergentes: 0 }
+  const contagens = { contas: 4, pix: 3, despesa: 2, sobrasPix: 0, sobrasDespesa: 0, outraRede: 0, simEmOutroGrupo: 0, divergentes: 0 }
   assert.deepEqual(r, { status: 200, corpo: { ok: true, situacao: 'convertido', contagens } })
   const l = new Map((await linhas(g.grupoId)).map(x => [x.conta_mcpai as string, x]))
   assert.equal(l.size, 6, 'a lista inteira foi guardada: 4 correntes, a poupança e o cartão')
@@ -223,7 +223,7 @@ test('E23: conta de titular de loja de outra Rede liberada hoje por id recusa a 
 
   const r = await chamar({ grupoId: g.grupoId })
 
-  assert.deepEqual(r, { status: 409, corpo: { ok: false, situacao: 'recusada', motivos: ['titular_de_outra_rede'], contagens: { contas: 1, pix: 1, despesa: 0, sobrasPix: 0, sobrasDespesa: 0, outraRede: 1, simEmOutraRede: 0, divergentes: 0 } } })
+  assert.deepEqual(r, { status: 409, corpo: { ok: false, situacao: 'recusada', motivos: ['titular_de_outra_rede'], contagens: { contas: 1, pix: 1, despesa: 0, sobrasPix: 0, sobrasDespesa: 0, outraRede: 1, simEmOutroGrupo: 0, divergentes: 0 } } })
   assert.deepEqual(await estadoDe(g), antes)
   assert.deepEqual((await estadoDe(g)).linhas, [])
   assert.ok(!(JSON.stringify(r) + textoDosLogs()).includes(idDeOutraRede))
@@ -305,7 +305,7 @@ test('conta em "Sim" em outro grupo da mesma Rede recusa a conversão do segundo
 
   const r = await chamar({ grupoId: b.grupoId })
 
-  assert.deepEqual([r.status, r.corpo.motivos], [409, ['sim_em_outra_rede']])
+  assert.deepEqual([r.status, r.corpo.motivos], [409, ['sim_em_outro_grupo']])
   assert.deepEqual((await estadoDe(b)).linhas, [])
   assert.deepEqual(await estadoDe(a), doA)
 })
@@ -321,7 +321,7 @@ test('P7: conta em "Sim" em grupo de outra Conta recusa a conversão, e nada gra
 
   const r = await chamar({ grupoId: a.grupoId })
 
-  assert.deepEqual([r.status, r.corpo.motivos, r.corpo.contagens.simEmOutraRede], [409, ['sim_em_outra_rede'], 1])
+  assert.deepEqual([r.status, r.corpo.motivos, r.corpo.contagens.simEmOutroGrupo], [409, ['sim_em_outro_grupo'], 1])
   assert.deepEqual((await estadoDe(a)).linhas, [])
   assert.deepEqual(await estadoDe(b), doB)
   assert.ok(!(JSON.stringify(r) + textoDosLogs()).includes(daOutra))

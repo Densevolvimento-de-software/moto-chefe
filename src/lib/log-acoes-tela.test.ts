@@ -238,7 +238,7 @@ test('Open Finance: a resposta salva de uma conta aparece com PIX e Despesas, e 
 })
 
 test('Open Finance: a conversão do grupo aparece com as contagens do PIX e de Despesas, e não como "Metas individuais" (#634)', () => {
-  const detalhe = { opcao: 'open_finance_conversao', contas: 9, pix: 6, despesa: 4, sobrasPix: 0, sobrasDespesa: 0, outraRede: 0, simEmOutraRede: 0, divergentes: 0 }
+  const detalhe = { opcao: 'open_finance_conversao', contas: 9, pix: 6, despesa: 4, sobrasPix: 0, sobrasDespesa: 0, outraRede: 0, simEmOutroGrupo: 0, divergentes: 0 }
   assert.equal(resumoDoEvento(ev({ tipo: 'opcao_grupo_alterada', grupoNome: 'Grupo Sul', detalhe })), 'Open Finance: grupo convertido no grupo Grupo Sul · 6 contas no PIX · 4 em Despesas')
   assert.equal(resumoDoEvento(ev({ tipo: 'opcao_grupo_alterada', grupoNome: null, detalhe: { opcao: 'open_finance_conversao' } })), 'Open Finance: grupo convertido · grupo excluído · ? contas no PIX · ? em Despesas')
 })
