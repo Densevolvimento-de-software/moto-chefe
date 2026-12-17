@@ -93,14 +93,26 @@ export function liberacoesDasRespostas(contas: readonly RespostaGuardada[]): Lib
   return { pix, despesas }
 }
 
-/** PIX e Despesas ficam iguais? Conta que entra de um lado só, ou com dia de início diferente, diverge; conta se conta uma vez. */
-export function conversaoConfere(antes: Liberacoes, depois: Liberacoes): { confere: boolean; divergentes: number } {
+/** O custo do PIX que o grupo tem hoje e o que ficou gravado em cada conta (como o banco devolve, ex. "0.002500"). */
+export type CustosDoPix = { esperado: number; gravados: ReadonlyMap<string, string> }
+
+/**
+ * PIX e Despesas ficam iguais? Conta que entra de um lado só, ou com dia de início diferente, diverge; conta se conta uma vez.
+ * Com `custos`, a conta que entra no PIX com custo diferente do de hoje do grupo também diverge: é o que o PIX desconta de cada
+ * recebimento. Só a casca passa `custos`, com o que releu depois de gravar; a proposta traz o custo do grupo por construção.
+ */
+export function conversaoConfere(antes: Liberacoes, depois: Liberacoes, custos?: CustosDoPix): { confere: boolean; divergentes: number } {
   const divergentes = new Set<string>()
   for (const id of new Set([...antes.pix, ...depois.pix])) {
     if (antes.pix.has(id) !== depois.pix.has(id)) divergentes.add(id)
   }
   for (const id of new Set([...antes.despesas.keys(), ...depois.despesas.keys()])) {
     if (!antes.despesas.has(id) || !depois.despesas.has(id) || antes.despesas.get(id) !== depois.despesas.get(id)) divergentes.add(id)
+  }
+  if (custos) {
+    for (const id of depois.pix) {
+      if (Number(custos.gravados.get(id)) !== custos.esperado) divergentes.add(id)
+    }
   }
   return { confere: divergentes.size === 0, divergentes: divergentes.size }
 }

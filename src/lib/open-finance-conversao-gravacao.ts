@@ -100,7 +100,8 @@ export async function converterGrupo({ grupoId, usuarioId }: { grupoId: string; 
       // A Conta e o grupo saem do banco, nunca do pedido. Daqui em diante o grupo está trancado: a configuração é relida.
       const grupo = await travarGrupo(tx, grupoId)
       if (await grupoConvertido(tx, grupo.id)) return recusada(['ja_convertido'])
-      const proposta = respostasDaConversao({ contas: lido.contas, hoje: (await configDeHoje(grupo.id)).hoje, fora: await foraDoGrupo(tx, grupo, linhas), agora: new Date() })
+      const { hoje: hojeRelido } = await configDeHoje(grupo.id)
+      const proposta = respostasDaConversao({ contas: lido.contas, hoje: hojeRelido, fora: await foraDoGrupo(tx, grupo, linhas), agora: new Date() })
       if (!proposta.ok) return recusada(proposta.motivos, proposta.contagens)
 
       // A leitura tem de seguir valendo: URL trocada ou leitura mais nova gravada durante a conversão a descarta.
@@ -116,9 +117,10 @@ export async function converterGrupo({ grupoId, usuarioId }: { grupoId: string; 
       // A conferência que vale é a das linhas gravadas, relidas: o que as telas da loja vão ler, não as variáveis do cálculo.
       const relidas = await tx.select({
         contaMcpai: openFinanceContas.contaMcpai, banco: openFinanceContas.banco, final: openFinanceContas.final, tipo: openFinanceContas.tipo, pix: openFinanceContas.pix,
-        despesa: openFinanceContas.despesa, despesaDesde: openFinanceContas.despesaDesde, respondidoEm: openFinanceContas.respondidoEm, ausenteDesde: openFinanceContas.ausenteDesde,
+        pixCustoTaxa: openFinanceContas.pixCustoTaxa, despesa: openFinanceContas.despesa, despesaDesde: openFinanceContas.despesaDesde, respondidoEm: openFinanceContas.respondidoEm, ausenteDesde: openFinanceContas.ausenteDesde,
       }).from(openFinanceContas).where(and(eq(openFinanceContas.grupoId, grupo.id), eq(openFinanceContas.contaId, grupo.contaId)))
-      const { confere, divergentes } = conversaoConfere(proposta.deHoje, liberacoesDasRespostas(relidas))
+      const custos = { esperado: hojeRelido.custoPixTaxa, gravados: new Map(relidas.map(r => [r.contaMcpai, r.pixCustoTaxa])) }
+      const { confere, divergentes } = conversaoConfere(proposta.deHoje, liberacoesDasRespostas(relidas), custos)
       if (!confere) throw new DesfazerConversao(recusada(['diverge'], { ...proposta.contagens, divergentes }))
 
       await tx.insert(openFinanceConversoes).values({ grupoId: grupo.id, conferencia: proposta.contagens, conferidoPor: usuarioId })

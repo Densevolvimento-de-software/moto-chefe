@@ -287,6 +287,17 @@ test('conversaoConfere: a conta que diverge no PIX e em Despesas conta uma vez',
   assert.deepEqual(conversaoConfere(liberacoes(['a'], [['a', null]]), liberacoes([], [])), { confere: false, divergentes: 1 })
 })
 
+test('conversaoConfere: com os custos, a conta no PIX com custo diferente do de hoje do grupo diverge; custo igual escrito de outro jeito confere', () => {
+  const pix = liberacoes(['a', 'b'], [])
+  const custos = (a: string, b: string) => ({ esperado: 0.0025, gravados: new Map([['a', a], ['b', b]]) })
+  assert.deepEqual(conversaoConfere(pix, pix, custos('0.002500', '0.0025')), { confere: true, divergentes: 0 })
+  assert.deepEqual(conversaoConfere(pix, pix, custos('0.002500', '0.050000')), { confere: false, divergentes: 1 })
+  assert.deepEqual(conversaoConfere(pix, pix, { esperado: 0.0025, gravados: new Map([['a', '0.002500']]) }), { confere: false, divergentes: 1 }, 'sem custo gravado')
+  // O custo só importa para quem entra no PIX; e a conta que já diverge no PIX conta uma vez.
+  assert.equal(conversaoConfere(liberacoes([], []), liberacoes([], []), custos('0', '0')).confere, true)
+  assert.deepEqual(conversaoConfere(pix, liberacoes(['a'], []), custos('0.050000', '0.002500')), { confere: false, divergentes: 2 })
+})
+
 const guardada = (contaMcpai: string, o: Partial<RespostaGuardada> = {}): RespostaGuardada =>
   ({ contaMcpai, banco: 'Banco A', final: '1234', tipo: 'corrente', pix: false, despesa: false, despesaDesde: null, respondidoEm: AGORA, ausenteDesde: null, ...o })
 

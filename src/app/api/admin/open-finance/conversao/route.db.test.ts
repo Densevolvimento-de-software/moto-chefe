@@ -273,23 +273,40 @@ test('E21: mcp.ai que estoura o tempo, recusa com a URL no texto ou devolve HTTP
   }
 })
 
-test('o banco recusa depois das respostas gravadas (a releitura diverge): a conversão inteira desfaz, inclusive a lista', async () => {
-  const g = await grupo('a')
-  await geralLiga(g)
-  instalarContas([conta(novoId('c-cnpj'), { titular: g.cnpj })])
-  // Um defeito no banco que desfaz o "Sim" do PIX ao gravar a resposta: só a releitura depois de gravar o pega.
-  const funcao = `desfaz_pix_${randomUUID().replace(/-/g, '')}`
+// Um defeito no banco que muda a linha ao gravar a resposta (a primeira do grupo): só a releitura depois de gravar o pega.
+async function convertendoComDefeitoNoBanco(g: Base, atribuicao: string) {
+  const funcao = `defeito_${randomUUID().replace(/-/g, '')}`
   await db.execute(sql.raw(`create function ${funcao}() returns trigger language plpgsql as $f$
-    begin if old.respondido_em is null and new.grupo_id = '${g.grupoId}' then new.pix := false; end if; return new; end $f$`))
+    begin if old.respondido_em is null and new.grupo_id = '${g.grupoId}' then ${atribuicao}; end if; return new; end $f$`))
   await db.execute(sql.raw(`create trigger ${funcao} before update on open_finance_contas for each row execute function ${funcao}()`))
-  const antes = await estadoDe(g)
-  let r
   try {
-    r = await chamar({ grupoId: g.grupoId })
+    return await chamar({ grupoId: g.grupoId })
   } finally {
     await db.execute(sql.raw(`drop trigger ${funcao} on open_finance_contas`))
     await db.execute(sql.raw(`drop function ${funcao}()`))
   }
+}
+
+test('o banco recusa depois das respostas gravadas (a releitura diverge): a conversão inteira desfaz, inclusive a lista', async () => {
+  const g = await grupo('a')
+  await geralLiga(g)
+  instalarContas([conta(novoId('c-cnpj'), { titular: g.cnpj })])
+  const antes = await estadoDe(g)
+
+  const r = await convertendoComDefeitoNoBanco(g, 'new.pix := false')
+
+  assert.deepEqual([r.status, r.corpo.situacao, r.corpo.motivos, r.corpo.contagens.divergentes], [409, 'recusada', ['diverge'], 1])
+  assert.deepEqual(await estadoDe(g), antes)
+})
+
+test('o banco grava outro custo do PIX que o do grupo: a releitura diverge e a conversão inteira desfaz', async () => {
+  const g = await grupo('a', { custo: '0.0025' })
+  await geralLiga(g)
+  instalarContas([conta(novoId('c-cnpj'), { titular: g.cnpj })])
+  const antes = await estadoDe(g)
+
+  const r = await convertendoComDefeitoNoBanco(g, 'new.pix_custo_taxa := 0.05')
+
   assert.deepEqual([r.status, r.corpo.situacao, r.corpo.motivos, r.corpo.contagens.divergentes], [409, 'recusada', ['diverge'], 1])
   assert.deepEqual(await estadoDe(g), antes)
 })
