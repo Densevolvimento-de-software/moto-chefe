@@ -1830,6 +1830,51 @@ test('S06 e S16: moto de B vendida na loja de A, com só a config, a regra e o A
   assert.equal(nf.cnpj_grupo_id, cnpjB, 'a NF grava o CNPJ que emitiu')
 })
 
+/** O 2º CNPJ do grupo pronto por conta própria: empresa na Nota Gateway, A1 e regra com natureza própria (a do 1º é 'Venda'). */
+async function prontoOSegundoCnpj(f: Cenario) {
+  const { cifrar } = await import('@/lib/cripto')
+  const cnpjB = await semearSegundoCnpj(db, f.grupoId)
+  const empresaB = `empresa-sintetica-b-${f.suffix}`
+  await db.execute(sql`insert into notagateway_config (grupo_id, cnpj_grupo_id, token, empresa_id, ambiente)
+    values (${f.grupoId}, ${cnpjB}, ${cifrar('credencial-sintetica')}, ${empresaB}, 'Homologacao')`)
+  await db.execute(sql`insert into certificados_digitais (grupo_id, cnpj_grupo_id, arquivo, senha, cnpj, titular, uf, valido_ate)
+    values (${f.grupoId}, ${cnpjB}, 'x', 'x', '0', 'T', 'MG', now() + interval '30 days')`)
+  await db.execute(sql`insert into regras_fiscais_saida (grupo_id, cnpj_grupo_id, natureza_operacao, cfop_interno, cst_icms_interno,
+    cfop_interestadual, cst_icms_interestadual, cst_pis, cst_cofins)
+    values (${f.grupoId}, ${cnpjB}, 'Venda de B', '5102', '00', '6102', '00', '49', '49')`)
+  return { cnpjB, empresaB }
+}
+
+test('pronto nos dois CNPJs: a NF da moto de B sai pela empresa e pela regra de B, e grava o CNPJ de B', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  const b = await prontoOSegundoCnpj(f)
+  await db.execute(sql`update motos set cnpj_entrada_id = ${b.cnpjB} where id = ${f.motoId}`)
+  logado(f.operadorId)
+  const rede = network<{ id: string; naturezaOperacao: string }>()
+  const r = await emitir(f.motoId)
+  assert.equal(r.ok, true, JSON.stringify(r))
+  assert.deepEqual(rede.empresas, [b.empresaB])
+  assert.equal(rede.payloads.at(-1)?.naturezaOperacao, 'Venda de B')
+  const [nf] = await execRows(sql`select cnpj_grupo_id from notas_fiscais_saida where venda_id = ${f.saleId}`)
+  assert.equal(nf.cnpj_grupo_id, b.cnpjB)
+})
+
+test('pronto nos dois CNPJs: a NF da moto de A segue pela empresa e pela regra de A, com o 2º CNPJ também pronto', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  const cnpjA = await cnpjIdDoGrupo(db, f.grupoId) // antes do 2º CNPJ: o helper só serve a grupo de 1 CNPJ
+  await prontoOSegundoCnpj(f)
+  logado(f.operadorId)
+  const rede = network<{ id: string; naturezaOperacao: string }>()
+  const r = await emitir(f.motoId)
+  assert.equal(r.ok, true, JSON.stringify(r))
+  assert.deepEqual(rede.empresas, [f.empresa])
+  assert.equal(rede.payloads.at(-1)?.naturezaOperacao, 'Venda')
+  const [nf] = await execRows(sql`select cnpj_grupo_id from notas_fiscais_saida where venda_id = ${f.saleId}`)
+  assert.equal(nf.cnpj_grupo_id, cnpjA)
+})
+
 test('moto do CNPJ da loja: a prévia abre sem aviso de outro CNPJ (avisoEmissor nulo)', async () => {
   const f = await cenario()
   await ligarChave(f.grupoId)

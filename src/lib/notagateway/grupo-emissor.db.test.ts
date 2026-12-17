@@ -301,6 +301,24 @@ async function deixarPronto(tx: Tx, grupoId: string, cnpjId: string) {
   await linhas(tx, REGRA_SQL(grupoId, cnpjId))
 }
 
+test('S13: cada CNPJ do grupo com o seu A1: o A1 vencido do 2º CNPJ deixa só ele sem emitir, e o 1º segue pronto', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const contaId = await semearContaVazia(tx, { prefixo: 'GE552', nome: 'S13' })
+    const g = await grupoComDoisCnpjs(tx, contaId, 'S13')
+    for (const cnpj of [g.cnpj1, g.cnpj2]) {
+      await linhas(tx, sql`insert into notagateway_config (grupo_id, token, empresa_id, cnpj_grupo_id) values (${g.grupoId}, 'x', 'e', ${cnpj})`)
+      await linhas(tx, REGRA_SQL(g.grupoId, cnpj))
+    }
+    await linhas(tx, sql`insert into certificados_digitais (grupo_id, cnpj_grupo_id, arquivo, senha, cnpj, titular, uf, valido_ate)
+      values (${g.grupoId}, ${g.cnpj1}, 'x', 'x', '0', 'A', 'MG', now() + interval '30 days'),
+             (${g.grupoId}, ${g.cnpj2}, 'x', 'x', '0', 'B', 'MG', now() - interval '1 day')`)
+    assert.deepEqual(await mod.faltasParaEmitir(g.grupoId, g.cnpj1, tx), [])
+    assert.deepEqual(await mod.faltasParaEmitir(g.grupoId, g.cnpj2, tx), ['sem certificado A1 válido'])
+    const estados = await mod.estadosDosCnpjsParaEmitir([{ grupoId: g.grupoId, cnpjGrupoId: g.cnpj2 }, { grupoId: g.grupoId, cnpjGrupoId: g.cnpj1 }], tx)
+    assert.deepEqual(estados.map(e => ({ titular: e.a1?.titular, valido: e.a1?.valido })), [{ titular: 'B', valido: false }, { titular: 'A', valido: true }])
+  })
+})
+
 test('estados em lote: um por par, na ordem dos pares, e o CNPJ sem nada também tem o seu', async () => {
   await emTransacaoDesfeita(async tx => {
     const contaId = await semearContaVazia(tx, { prefixo: 'GE552', nome: 'LT' })

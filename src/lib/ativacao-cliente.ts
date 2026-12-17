@@ -76,10 +76,9 @@ export async function aplicarCertificadoDaAdesao(
   }
 
   const grupoId = a.grupo.id, uf = p.uf
-  // Tudo ou nada: certificado no grupo, segredo fora da adesão e linha no log. Recusa do certificado sai antes desses passos.
-  const gravado = await exec.transaction(async tx => {
-    const r = await salvarCertificado(grupoId, alvo.id, pfx, senha, uf, tx)
-    if (!r.ok) return r
+  // Tudo ou nada: certificado no grupo, segredo fora da adesão e linha no log.
+  await exec.transaction(async tx => {
+    await salvarCertificado(grupoId, alvo.id, pfx, senha, uf, tx)
     await tx.update(adesoesMova)
       .set({ certArquivo: null, certSenha: null, certificadoAplicadoEm: new Date() })
       .where(eq(adesoesMova.id, p.adesaoId))
@@ -87,9 +86,7 @@ export async function aplicarCertificadoDaAdesao(
       tipo: 'certificado_aplicado', usuarioId: p.usuarioId, grupoId,
       detalhe: { adesaoId: p.adesaoId, titular: dados.titular, validoAte: dados.validoAte.toISOString().slice(0, 10), uf },
     }, tx)
-    return r
   })
-  if (!gravado.ok) return { ok: false, erro: gravado.erro }
   return { ok: true, titular: dados.titular }
 }
 

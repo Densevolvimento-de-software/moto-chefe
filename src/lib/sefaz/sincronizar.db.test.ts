@@ -67,7 +67,7 @@ async function doisCnpjsComA1SoDoB(raiz: 'outra' | 'mesma') {
   const idA = await cnpjIdDoGrupo(db, base.grupoId) // antes de semear o 2º: o helper só serve a grupo de 1 CNPJ
   const idB = await idDoInsert(db, sql`insert into cnpjs_grupo (grupo_id, cnpj) values (${base.grupoId}, ${cnpjB}) returning id`)
   const pfxB = createTestPfx(cnpjB)
-  assert.equal((await save(base.grupoId, idB, pfxB, 'senha-a1', 'MG')).ok, true)
+  await save(base.grupoId, idB, pfxB, 'senha-a1', 'MG')
   const key = `${sequence}`.padStart(44, '0')
   documents.clear()
   documents.set(cnpjB, key)
@@ -189,6 +189,33 @@ for (const raiz of ['outra', 'mesma'] as const) {
   })
 }
 
+// Os dois CNPJs do grupo têm o seu A1, com o do B gravado antes: o Radar usa o do CNPJ consultado, não o primeiro gravado.
+for (const consultado of ['A', 'B'] as const) {
+  test(`Radar com 2 CNPJs e um A1 em cada: o Atualizar do ${consultado} consulta o ${consultado} com o A1 dele`, async () => {
+    const raiz = cnpjDeTeste().slice(0, 8)
+    const cnpjA = `${raiz}000195`
+    const cnpjB = `${raiz}000276`
+    const base = await semearContaBase(db, { prefixo: 'RAD819', nome: `um-a1-cada-${consultado}-${runId}-${++sequence}`, cnpj: cnpjA })
+    const idA = await cnpjIdDoGrupo(db, base.grupoId)
+    const idB = await idDoInsert(db, sql`insert into cnpjs_grupo (grupo_id, cnpj) values (${base.grupoId}, ${cnpjB}) returning id`)
+    const pfxA = createTestPfx(cnpjA)
+    const pfxB = createTestPfx(cnpjB)
+    await save(base.grupoId, idB, pfxB, 'senha-a1', 'MG')
+    await save(base.grupoId, idA, pfxA, 'senha-a1', 'MG')
+    const key = `${sequence}`.padStart(44, '0')
+    documents.clear()
+    documents.set(cnpjA, consultado === 'A' ? key : '9'.repeat(44))
+    documents.set(cnpjB, consultado === 'B' ? key : '9'.repeat(44))
+    requests.length = 0
+    const result = await sync({ id: base.grupoId, contaId: base.contaId }, consultado === 'A' ? idA : idB)
+    assert.equal(result.status, 'ok')
+    assert.equal(requests.length, 1)
+    assert.match(requests[0].body, new RegExp(`<CNPJ>${consultado === 'A' ? cnpjA : cnpjB}</CNPJ>`))
+    assert.ok(requests[0].pfx.equals(consultado === 'A' ? pfxA : pfxB), `A1 do ${consultado}`)
+    assert.deepEqual((await snapshot(base.grupoId)).notes.map(n => ({ key: n.chave, cnpjGrupoId: n.cnpjGrupoId })), [{ key, cnpjGrupoId: consultado === 'A' ? idA : idB }])
+  })
+}
+
 // O Radar consulta o CNPJ da linha de cnpjs_grupo (ADR-0026: a linha é a verdade), não o do cadastro (`grupos.cnpj`).
 test('Radar em grupo de 1 CNPJ cujo cadastro difere da linha de cnpjs_grupo: consulta o CNPJ da linha com o A1 dela', async () => {
   const cnpjDaLinha = cnpjDeTeste()
@@ -216,7 +243,7 @@ test('Radar: CNPJ inativo sozinho no grupo não é consultado: sem pedido à SEF
   const cnpj = cnpjDeTeste()
   const base = await semearContaBase(db, { prefixo: 'RAD819', nome: `inativo-${runId}-${++sequence}`, cnpj })
   const id = await cnpjIdDoGrupo(db, base.grupoId)
-  assert.equal((await save(base.grupoId, id, createTestPfx(cnpj), 'senha-a1', 'MG')).ok, true)
+  await save(base.grupoId, id, createTestPfx(cnpj), 'senha-a1', 'MG')
   await db.execute(sql`update cnpjs_grupo set ativo = false where id = ${id}`)
   documents.clear()
   documents.set(cnpj, `${sequence}`.padStart(44, '0'))

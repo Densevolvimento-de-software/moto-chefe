@@ -23,7 +23,6 @@ export type DependenciasRegra = {
 }
 
 export const FRASE_REGRA_ESCOLHER_CNPJ = 'Este grupo tem mais de um CNPJ. Escolha o CNPJ da regra fiscal.'
-export const FRASE_REGRA_JA_TEM_OUTRO_CNPJ = 'Este grupo já tem a regra fiscal de outro CNPJ. Por enquanto, cada grupo guarda só uma.'
 
 export type RegraPayload = {
   grupoId: string
@@ -101,9 +100,9 @@ export async function salvarRegraFiscal(
     atualizadoEm: sql`NOW()` as unknown as Date,
   }
 
-  // Sem alvo de ON CONFLICT: não depende de qual chave única a tabela tem (por grupo até a etapa B do #628, por CNPJ
-  // depois). Só toca a linha deste CNPJ, nunca a de outro. Atualiza; sem linha, insere; se o insert não pôs nada, ou um
-  // pedido do mesmo CNPJ gravou agora (o 2º update pega) ou o grupo já tem a regra de outro CNPJ (segue vazio: recusa).
+  // Sem alvo de ON CONFLICT: não depende de a 0239 já estar no banco (o preview usa o staging, que só a recebe no push na
+  // `dev`). Atualiza a linha deste CNPJ; sem linha, insere; se o insert não pôs nada, um pedido do mesmo CNPJ gravou agora
+  // e o 2º update a pega. Só toca a linha deste CNPJ, nunca a de outro.
   const atualizar = () => exec
     .update(regrasFiscaisSaida)
     .set(valores)
@@ -118,7 +117,9 @@ export async function salvarRegraFiscal(
       .returning({ grupoId: regrasFiscaisSaida.grupoId })
   }
   if (!gravada.length) gravada = await atualizar()
-  if (!gravada.length) return { ok: false, erro: FRASE_REGRA_JA_TEM_OUTRO_CNPJ }
+  // Sem recusa a mostrar: só chega aqui se a linha do CNPJ sumir no meio da gravação, ou no 2º CNPJ do grupo em banco ainda sem
+  // a 0239 (a chave antiga, por grupo, barra o insert). Erro do servidor, sem texto de tela.
+  if (!gravada.length) throw new Error('Regra fiscal não gravada: a linha do CNPJ sumiu durante a gravação ou falta a migração 0239')
 
   // Depois de gravar: a NG lenta só atrasa a resposta; fora, com erro ou sem credencial, a regra fica gravada e volta sem aviso.
   let aviso: string | null = null
