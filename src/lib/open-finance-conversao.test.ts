@@ -225,11 +225,20 @@ test('"Sim" em grupo de outra Rede recusa (P7) só na pergunta em que a conta re
   assert.equal(converter(CONTAS, {}, { simEmOutraRede: { pix: new Set(), despesa: new Set(['c-cnpj']) } }).ok, true)
 })
 
-test('sem nenhuma conta bancária na leitura, ou com id inválido, recusa', () => {
-  for (const contas of [[], [conta('conta com espaço')]]) {
+test('sem nenhuma conta bancária na leitura recusa com o próprio motivo', () => {
+  for (const contas of [[], [{ id: 'cartao-1', tipo: 'CREDIT' as const, item_id: 'cred-c-cnpj', subtype: 'CREDIT_CARD', bank: 'Banco A', number: '4000' }]]) {
     const r = converter(contas)
     assert.equal(r.ok, false)
     assert.deepEqual(!r.ok && r.motivos, ['sem_contas'])
+  }
+})
+
+test('conta com id inválido (vazio ou com espaço) recusa com motivo próprio, não como "sem contas"', () => {
+  for (const contas of [[conta('conta com espaço')], [conta('c-cnpj'), conta('')]]) {
+    const r = converter(contas)
+    assert.equal(r.ok, false)
+    assert.deepEqual(!r.ok && r.motivos, ['leitura_invalida'])
+    assert.equal(r.contagens.contas, 0)
   }
 })
 

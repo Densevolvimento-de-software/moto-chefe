@@ -50,6 +50,7 @@ export type MotivoDaRecusa =
   // recusaria custo acima do teto da conta.
   | 'grupo_inativo' | 'sem_url_propria' | 'custo_acima_do_teto'
   | 'sem_contas'
+  | 'leitura_invalida' // conta da URL sem id, ou com espaço no id: o banco recusaria (0249), a leitura inteira conta como falha
   | 'sobra' // id do Editar grupo ou linha de Despesas (por conta ou por banco) que não acha conta na URL
   | 'titular_de_outra_rede' // conta de loja de outra Rede liberada hoje: a regra nova nunca a deixa entrar
   | 'sim_em_outra_rede' // a conta já tem "Sim" em grupo de outra Rede, e os índices do banco recusariam o segundo
@@ -104,7 +105,7 @@ export function respostasDaConversao(o: { contas: ContaDaUrl[]; hoje: ConfigDeHo
   if (doGrupo.length > 0) return { ok: false, motivos: doGrupo, contagens: SEM_CONTAGEM }
 
   const leitura = linhasDaLeitura(o.contas)
-  if (leitura.situacao !== 'lida') return { ok: false, motivos: ['sem_contas'], contagens: SEM_CONTAGEM }
+  if (leitura.situacao !== 'lida') return { ok: false, motivos: [leitura.situacao === 'invalida' ? 'leitura_invalida' : 'sem_contas'], contagens: SEM_CONTAGEM }
 
   // O sync só vê as contas BANK; repetida pelo id, vale a primeira, como na leitura que guarda as linhas.
   const bancarias = new Map<string, ContaDaUrl>()
