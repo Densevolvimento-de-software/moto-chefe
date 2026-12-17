@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { montarDom } from '@/test/montar-dom'
 import { clicar, digitar } from '@/test/eventos-dom'
 import { esperar, montarDialogo } from '@/test/dialogo-em-tela'
-import type { ContaGuardada } from '@/lib/open-finance-contas'
+import type { ContaGuardada, TitularConhecido } from '@/lib/open-finance-contas'
 import { resumoDaLista } from '../linhas-da-lista'
 
 const { desmontar: desmontarDom } = montarDom()
@@ -39,14 +39,14 @@ const conta = (o: Partial<ContaGuardada> = {}): ContaGuardada =>
     pix: false, despesa: false, despesaDesde: null, pixCustoTaxa: '0.000000', respondidoEm: null, ...o })
 const respondida = (o: Partial<ContaGuardada> = {}) => conta({ respondidoEm: VISTA, ...o })
 
-type Props = Partial<{ convertido: boolean }>
+type Opcoes = { convertido?: boolean; conhecidos?: ReadonlyMap<string, TitularConhecido> }
 
 // Monta a lista e roda `corpo` uma vez com a tabela e outra com os cartões, cada uma com uma montagem nova.
-async function emCadaLayout(contas: ContaGuardada[], corpo: (c: Camada) => Promise<void>, { convertido = true }: Props = {}) {
+async function emCadaLayout(contas: ContaGuardada[], corpo: (c: Camada) => Promise<void>, { convertido = true, conhecidos = new Map() }: Opcoes = {}) {
   for (const raiz of ['table', 'ul'] as const) {
     globalThis.fetch = (async () => ({ json: async () => ({ ok: true, situacao: 'lida' }) })) as unknown as typeof fetch
     const { ContasDoGrupo } = await import('./contas-do-grupo')
-    const linhas = resumoDaLista(contas, new Map()).linhas
+    const linhas = resumoDaLista(contas, conhecidos).linhas
     const t = await montarDialogo(ContasDoGrupo, { grupoId: 'g1', temUrl: true, temIdsPix: false, convertido, linhas, presentes: contas.length, ultimaLeitura: null })
     await t.act(async () => { await esperar(20) })
     zerarFronteiras()
@@ -212,24 +212,17 @@ test('poupança, cartão, conta que sumiu e titular de outra Rede: texto no luga
     respondida({ id: '3', banco: 'Banco Sumido', ausenteDesde: VISTA, despesa: true, despesaDesde: '2026-01-01', pix: true, pixCustoTaxa: '0.008000' }),
     respondida({ id: '4', banco: 'Banco Alheio', titularDocumento: '45997418000153' }),
   ]
-  // O titular de outra Rede vem do que o servidor sabe do CNPJ: aqui o mapa o põe como de outra Rede.
-  const { ContasDoGrupo } = await import('./contas-do-grupo')
-  globalThis.fetch = (async () => ({ json: async () => ({ ok: true, situacao: 'lida' }) })) as unknown as typeof fetch
-  const linhas = resumoDaLista(contas, new Map([['45997418000153', { tipo: 'outra_rede' as const, rede: 'Rede Outra' }]])).linhas
-  const t = await montarDialogo(ContasDoGrupo, { grupoId: 'g1', temUrl: true, temIdsPix: false, convertido: true, linhas, presentes: 3, ultimaLeitura: null })
-  montados.push(t.desmontar)
-  await t.act(async () => { await esperar(20) })
-  for (const tag of ['table', 'ul'] as const) {
-    const c = camada(tag)
+  const conhecidos = new Map<string, TitularConhecido>([['45997418000153', { tipo: 'outra_rede', rede: 'Rede Outra' }]])
+  await emCadaLayout(contas, async c => {
     const textoDe = (banco: string) => c.linha(banco).textContent ?? ''
     assert.ok(textoDe('Banco Poup').includes('poupança fica fora'))
     assert.ok(textoDe('Banco Cart').includes('aparece em Cartões'))
     assert.ok(textoDe('Banco Sumido').includes('Sim, desde 01/01/2026 (guardado)') && textoDe('Banco Sumido').includes('Sim, custo 0,80% (guardado)'))
     assert.equal(textoDe('Banco Alheio').split('Não entra').length - 1, 2)
     for (const banco of ['Banco Poup', 'Banco Cart', 'Banco Sumido', 'Banco Alheio']) {
-      ausente(c.linha(banco).querySelector('[role="radiogroup"], button, input'), `${banco}: sem controles (${tag})`)
+      ausente(c.linha(banco).querySelector('[role="radiogroup"], button, input'), `${banco}: sem controles (${c.tag})`)
     }
-  }
+  }, { conhecidos })
 })
 
 test('o selo "nova, sem resposta" aparece só na conta corrente que ainda não foi respondida', async () => {
