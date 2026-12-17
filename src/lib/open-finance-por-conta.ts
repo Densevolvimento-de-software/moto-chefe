@@ -46,7 +46,7 @@ export function contaEntraEmDespesas(c: ContaDoGrupo, data: string): boolean {
 }
 
 // Teto da conta, e não o de custoPixDoCampo (99,99%): um "20" digitado no lugar de "0,20" ficaria gravado em cada PIX.
-const TETO_CUSTO_DA_CONTA = 0.1
+export const TETO_CUSTO_DA_CONTA = 0.1
 
 /** Frase da tela quando o custo da conta sai da faixa (texto do protótipo aprovado). */
 export const CUSTO_DA_CONTA_FORA_DA_FAIXA = 'O custo do PIX vai de 0% a 10%.'
