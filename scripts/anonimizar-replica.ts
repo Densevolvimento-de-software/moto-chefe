@@ -20,7 +20,7 @@ import { descreverAlvo, rotuloAlvo } from './lib/alvo-banco'
 import { motivoRecusaCopiaLocal, TABELA_MARCA_COPIA_LOCAL } from './lib/copia-local'
 import { DOMINIO_FALSO_EMAIL, falsosDoTipo, identidadeDe, PLACEHOLDER_GERAL, PLACEHOLDER_TEXTO, semValores, type TipoFalso } from './lib/anonimizacao'
 import {
-  AcaoJson, CAMINHOS_DE_EMPRESA_JSON, CAMINHOS_DE_VOCABULARIO_JSON, COLUNAS, COLUNAS_DE_CIDADE, COLUNAS_DE_VOCABULARIO,
+  AcaoJson, CAMINHOS_DE_EMPRESA_JSON, CAMINHOS_DE_VOCABULARIO_JSON, COLUNAS, COLUNAS_DE_CIDADE, COLUNAS_DE_VOCABULARIO, criadaPorMigracao,
   JSON_COLUNAS, Regra, TIPO_PIX_PARA_FALSO, tipoFalsoDaChavePix,
 } from './lib/anonimizacao-catalogo'
 import {
@@ -125,8 +125,9 @@ function lerMigracoes(): string {
 
 /**
  * Regra de coluna que a cópia ainda não tem: a tabela não existe e uma migração do repo a cria
- * (ex.: cnpjs_grupo, 0227). Vale depois da migração; até lá é pulada e listada. Coluna ausente em
- * tabela que existe, ou tabela que nenhuma migração cria, é erro.
+ * (ex.: cnpjs_grupo, 0227; precificacao_loja, 0262). Vale depois da migração; até lá é pulada e listada. Coluna ausente em
+ * tabela que existe, ou tabela que nenhuma migração cria, é erro. Em `COLUNAS_DE_VOCABULARIO` a pendente é só
+ * pulada, aqui e na varredura (`varrerResiduos`), sem entrar na lista; as outras listas de mantidos não têm essa tolerância.
  */
 function validarCatalogo(meta: Map<string, Meta>): string[] {
   for (const [chave, acoes] of Object.entries(JSON_COLUNAS)) {
@@ -135,28 +136,26 @@ function validarCatalogo(meta: Map<string, Meta>): string[] {
       if (a.matches && a.acao.k === 'remover' && !dividirCaminhoLista(a.caminho)) throw new Error(`remover com regex só existe dentro de lista (${chave} ${a.caminho.join('.')})`)
     }
   }
+  const existentes = new Set([...meta.values()].map(m => nomeTabela(m.schema, m.tabela)))
+  let migracoes: string | null = null
+  const pendenteDeMigracao = (chave: string) => {
+    const tab = separa(chave)[0]
+    if (existentes.has(tab)) return false
+    migracoes ??= lerMigracoes()
+    return criadaPorMigracao(tab, migracoes)
+  }
   const naoExistem = [
-    ...COLUNAS_DE_VOCABULARIO, ...COLUNAS_DE_CIDADE,
+    ...COLUNAS_DE_VOCABULARIO.filter(c => !pendenteDeMigracao(c)), ...COLUNAS_DE_CIDADE,
     ...CAMINHOS_DE_EMPRESA_JSON.map(([c]) => c), ...CAMINHOS_DE_VOCABULARIO_JSON.map(([c]) => c),
   ].filter(c => !meta.has(c))
   if (naoExistem.length > 0) throw new Error(`catálogo de mantidos aponta para colunas que não existem: ${naoExistem.join(', ')}`)
 
-  const existentes = new Set([...meta.values()].map(m => nomeTabela(m.schema, m.tabela)))
   const faltando: string[] = []
   const pendentes: string[] = []
-  let migracoes: string | null = null
   for (const chave of [...Object.keys(COLUNAS), ...Object.keys(JSON_COLUNAS)]) {
     if (meta.has(chave)) continue
-    const tab = separa(chave)[0]
-    if (!existentes.has(tab)) {
-      migracoes ??= lerMigracoes()
-      const nome = tab.split('.').pop()!
-      if (new RegExp(`create table (if not exists )?(public\\.)?${nome}\\b`, 'i').test(migracoes)) {
-        pendentes.push(chave)
-        continue
-      }
-    }
-    faltando.push(chave)
+    if (pendenteDeMigracao(chave)) pendentes.push(chave)
+    else faltando.push(chave)
   }
   if (faltando.length > 0) throw new Error(`catálogo aponta para colunas que não existem nem têm migração pendente: ${faltando.join(', ')}`)
   return pendentes
@@ -464,7 +463,7 @@ async function varrerResiduos(tx: Tx, meta: Map<string, Meta>): Promise<string[]
   // Valor que não é nome de pessoa por decisão (inventário §6): vocabulário e catálogo, cidade e nome de empresa em jsonb.
   // Um original de nome igual a um deles não conta; o mesmo valor em coluna sem regra continua sendo a checagem.
   const mantidos = [
-    ...COLUNAS_DE_VOCABULARIO.map(c => { const [t, col] = separa(c); return `select lower(btrim(${q(col)}::text)) as t from ${tabSql(t)} where ${q(col)} is not null` }),
+    ...COLUNAS_DE_VOCABULARIO.filter(c => meta.has(c)).map(c => { const [t, col] = separa(c); return `select lower(btrim(${q(col)}::text)) as t from ${tabSql(t)} where ${q(col)} is not null` }),
     ...COLUNAS_DE_CIDADE.map(c => { const [t, col] = separa(c); return `select lower(btrim(${q(col)}::text)) as t from ${tabSql(t)} where ${q(col)} is not null` }),
     ...CAMINHOS_DE_EMPRESA_JSON.map(([c, caminho]) => {
       const [t, col] = separa(c)

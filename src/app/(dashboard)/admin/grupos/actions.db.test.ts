@@ -538,6 +538,18 @@ test('erro do mcp.ai vira a frase genérica, sem a chave nem o corpo do erro', a
   assert.equal(JSON.stringify(r).includes('recusou'), false)
 })
 
+// #882: o grupo novo nasce com a 1ª loja, sem loja irmã de onde copiar: sem linha de taxa nem de preço, e sem erro.
+test('criar grupo: a 1ª loja nasce sem linha de taxa nem de preço', async () => {
+  comoAdmin(await conta('A'))
+  const nome = `SEM IRMA ${randomUUID()}`
+  assert.deepEqual(await valor(acoes.criarGrupoAction(novoGrupo({ nome }))), { ok: true, dados: { geocodificado: true } })
+  const [{ lojas, taxas, precos }] = await execRows(sql`select
+    (select count(*)::int from lojas l join grupos g on g.id = l.grupo_id where g.nome = ${nome}) as lojas,
+    (select count(*)::int from configuracao_taxas_loja t join lojas l on l.id = t.loja_id join grupos g on g.id = l.grupo_id where g.nome = ${nome}) as taxas,
+    (select count(*)::int from precificacao_loja p join lojas l on l.id = p.loja_id join grupos g on g.id = l.grupo_id where g.nome = ${nome}) as precos`)
+  assert.deepEqual({ lojas, taxas, precos }, { lojas: 1, taxas: 0, precos: 0 })
+})
+
 // #691: a sigla sai aparada e em maiúsculas; vazia vira null; mais de 6 recusa com a frase e nada grava.
 test('sigla do grupo: grava normalizada na criação e na edição, e recusa mais de 6 caracteres', async () => {
   const a = await conta('A')

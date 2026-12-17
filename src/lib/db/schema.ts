@@ -1395,6 +1395,42 @@ export const precificacao = pgTable('precificacao', {
   criadoEm: timestamp('criado_em', { withTimezone: true }).notNull().defaultNow(),
 })
 
+// ─── configuracao_taxas_loja e precificacao_loja (#882, 0262) ────────────────
+// Taxas e preço mínimo por loja. Sem grupo_id de propósito: a linha segue a loja quando ela troca de grupo (junção,
+// #637). O custo do PIX fica em configuracao_taxas (#634). Ninguém lê nem grava estas tabelas ainda: só a cópia da
+// 0262 e a loja nova (src/lib/loja-nova.ts). O CD não tem linha (ADR-0030).
+export const configuracaoTaxasLoja = pgTable('configuracao_taxas_loja', {
+  lojaId: uuid('loja_id').primaryKey().references(() => lojas.id, { onDelete: 'cascade' }),
+  taxasCartao: jsonb('taxas_cartao').$type<Record<string, number>>().notNull().default({}),
+  taxasDebito: jsonb('taxas_debito').$type<Record<string, number>>().notNull().default({}),
+  taxasLink: jsonb('taxas_link').$type<Record<string, number>>().notNull().default({}),
+  taxasFinanciamento: jsonb('taxas_financiamento').$type<Record<string, number>>().notNull().default({}),
+  freteValorKm: numeric('frete_valor_km', { precision: 6, scale: 2 }).notNull().default('3.00'),
+  freteKmGratis: integer('frete_km_gratis').notNull().default(40),
+  freteValorFixo: numeric('frete_valor_fixo', { precision: 6, scale: 2 }).notNull().default('0.00'),
+  imposto: numeric('imposto', { precision: 6, scale: 4 }).notNull().default('0.06'),
+  padraoSimulador: text('padrao_simulador').$type<PadraoSimulador>().notNull().default('taxas'),
+  atualizadoEm: timestamp('atualizado_em', { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  check('configuracao_taxas_loja_padrao_simulador_check', sql`${t.padraoSimulador} in ('taxas', 'avista_12x')`),
+])
+
+export const precificacaoLoja = pgTable('precificacao_loja', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  lojaId: uuid('loja_id').notNull().references(() => lojas.id, { onDelete: 'cascade' }),
+  nome: text('nome').notNull(),
+  valorMinimo: numeric('valor_minimo', { precision: 12, scale: 2 }).notNull(),
+  custo: numeric('custo', { precision: 12, scale: 2 }),
+  /** Total em 12x, digitado pelo administrador; só o padrão 'avista_12x' do simulador usa. */
+  valor12x: numeric('valor_12x', { precision: 12, scale: 2 }),
+  imagemUrl: text('imagem_url'),
+  ativo: boolean('ativo').notNull().default(true),
+  criadoEm: timestamp('criado_em', { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  check('precificacao_loja_valor_12x_check', sql`${t.valor12x} is null or ${t.valor12x} > 0`),
+  index('precificacao_loja_loja_nome_idx').on(t.lojaId, t.nome),
+])
+
 // ─── tabela_preco_padrao ─────────────────────────────────────────────────────
 // Preço de venda sugerido pela MotoChefe por modelo da plataforma (#522), carregado pelo
 // admin_geral. Só o preço à vista: o cartão sai das taxas do grupo.

@@ -19,6 +19,15 @@ export type Regra =
   | { k: 'senha_teste' } // auth.users.encrypted_password: bcrypt da SEED_SENHA
   | { k: 'manter'; motivo: string }
 
+/**
+ * A tabela não existe na cópia, mas uma migração do repo a cria (ex.: cnpjs_grupo, 0227; precificacao_loja, 0262): a regra dela
+ * vale depois da migração, e até lá é pulada. `\b` impede `precificacao` de casar com `precificacao_loja`.
+ */
+export function criadaPorMigracao(tabela: string, migracoes: string): boolean {
+  const nome = tabela.split('.').pop()!
+  return new RegExp(`create table (if not exists )?(public\\.)?${nome}\\b`, 'i').test(migracoes)
+}
+
 /** Ação numa chave de um jsonb (caminho a partir da raiz). */
 /** `matches`: regex (Postgres `~`) que o valor precisa casar para a ação valer; sem ele, texto comum na mesma chave viraria falso. */
 export type AcaoJson = { caminho: string[]; acao: Regra | { k: 'remover' }; matches?: string }
@@ -33,7 +42,7 @@ export const CEP_NO_LUGAR_DE_CIDADE = '^[0-9]{5}-?[0-9]{3}$'
  */
 export const COLUNAS_DE_VOCABULARIO: string[] = [
   'modelos.modelo', 'ordens_servico.modelo_externo', 'ordens_servico.marca_externa',
-  'veiculos_historico.modelo', 'veiculos_historico.marca', 'precificacao.nome', 'simulador_precos.nome',
+  'veiculos_historico.modelo', 'veiculos_historico.marca', 'precificacao.nome', 'precificacao_loja.nome', 'simulador_precos.nome',
   'motos_fiscal.c_prod', 'os_itens.descricao', 'despesas.categoria', 'despesas_open_finance.categoria',
 ]
 

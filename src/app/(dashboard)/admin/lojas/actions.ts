@@ -15,6 +15,7 @@ import { CHAVE_GRUPO_VARIOS_CNPJS } from '@/lib/liberacao-gradual-lista'
 import { liberadaParaGrupo } from '@/lib/liberacao-gradual'
 import { ehUuid } from '@/lib/uuid'
 import { ehLojaCd, TIPO_CD } from '@/lib/loja-cd'
+import { prepararLojaNova } from '@/lib/loja-nova'
 
 // RecusaUsuario + acao(): lançada, a frase vira "Minified React error #441" no build de produção (#404).
 async function assertAdmin() {
@@ -98,7 +99,7 @@ async function criarLoja(formData: FormData) {
       cnpjGrupoId = escolha.cnpj.id
     }
 
-    await tx.insert(lojas).values({
+    const [nova] = await tx.insert(lojas).values({
       nome: formData.get('nome') as string,
       cidade: formData.get('cidade') as string,
       endereco: formData.get('endereco') as string,
@@ -106,7 +107,8 @@ async function criarLoja(formData: FormData) {
       tipo,
       cnpjGrupoId,
       ...geo,
-    })
+    }).returning({ id: lojas.id })
+    await prepararLojaNova(tx, nova.id)
   })
   revalidatePath('/admin/lojas')
   return { geocodificado }

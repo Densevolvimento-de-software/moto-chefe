@@ -15,6 +15,7 @@ import { emailsComAcesso } from '@/lib/ativacao-usuarios'
 import { certificateIsAllowedForCnpj } from '@/lib/certificado-conta'
 import { cnpjsDoGrupo } from '@/lib/grupo'
 import { estadoDoCnpjParaEmitir, type EstadoDoCnpjParaEmitir } from '@/lib/notagateway/grupo-emissor'
+import { prepararLojaNova } from '@/lib/loja-nova'
 
 // "Ativar cliente" a partir da adesão (#292): leva o certificado A1 para a linha do CNPJ do contrato
 // e o login do portal da fábrica para a loja, sem passar pelo navegador.
@@ -153,6 +154,7 @@ export async function criarLojaDaAdesao(
   // data de ligação e a cobrança conta do 1º acesso.
   const loja = await exec.transaction(async tx => {
     const [nova] = await tx.insert(lojas).values({ nome, cidade, endereco, grupoId: a.grupo.id, cnpjGrupoId: contrato.cnpj.id, ...geo }).returning({ id: lojas.id })
+    await prepararLojaNova(tx, nova.id)
     await tx.update(adesoesMova).set({ lojaId: nova.id }).where(eq(adesoesMova.id, p.adesaoId))
     return nova
   })

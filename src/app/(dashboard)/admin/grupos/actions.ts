@@ -21,6 +21,7 @@ import { copiarCnpjUnicoParaOGrupo, criarCnpjDoGrupo, editarCnpjDoGrupo, exigirC
 import { CHAVE_GRUPO_VARIOS_CNPJS } from '@/lib/liberacao-gradual-lista'
 import { liberadaParaGrupo } from '@/lib/liberacao-gradual'
 import { lojasOndeVale } from '@/lib/lojas-onde-vale'
+import { prepararLojaNova } from '@/lib/loja-nova'
 import { geocodificarSeInformado } from '@/lib/frete'
 import { LIMITE_SIGLA, normalizarSigla } from '@/lib/grupo-sigla'
 import { FRASE_CNPJ_JA_E_DO_GRUPO, FRASE_CNPJ_JA_NA_LISTA, FRASE_LOJA_INCOMPLETA, FRASE_UM_CNPJ_SO } from '@/lib/grupo-cnpj'
@@ -189,7 +190,8 @@ async function gravarNovoGrupo(dados: NovoGrupoInput) {
       sigla: normalizarSigla(dados.sigla),
     }, dados.contaId || null)
     const cnpjGrupoId = await criarCnpjDoGrupo(tx, grupoId, cnpj, dados.ativo)
-    await tx.insert(lojas).values({ nome: loja.nome, cidade: loja.cidade, endereco: loja.endereco, grupoId, tipo: 'loja', cnpjGrupoId, ...geo })
+    const [nova] = await tx.insert(lojas).values({ nome: loja.nome, cidade: loja.cidade, endereco: loja.endereco, grupoId, tipo: 'loja', cnpjGrupoId, ...geo }).returning({ id: lojas.id })
+    await prepararLojaNova(tx, nova.id)
   })
   revalidatePath('/admin/grupos')
   revalidatePath('/admin/lojas')
