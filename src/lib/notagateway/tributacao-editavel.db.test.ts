@@ -1,0 +1,382 @@
+// Teste de banco da edição da tributação só na nota (#842, ADR-0031): chave `nf_tributacao_editavel`, servidor, ficha e regra intactas.
+import { after, afterEach, before, beforeEach, mock, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { sql } from 'drizzle-orm'
+import { cnpjDeTeste, semearContaBase, semearGrupo, semearUsuario } from '@/test/semear-conta'
+import { lerLinhaDoUsuario } from '@/test/sessao'
+import { RENAVE_COMPLETO_FATURAMENTO_DIRETO } from '@/test/renave-completo'
+import { desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
+import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
+import { erroDe, network } from '@/test/nota-gateway-rede'
+import { MENSAGEM_LIBERACAO_DESLIGADA } from '@/lib/liberacao-gradual-regra'
+import { SEM_VENDA } from '@/lib/renave-da-moto'
+import { idExternoNfe } from '@/lib/notagateway/venda'
+import type { DadosTransporte } from './transporte'
+import type { EntradaDifal } from './difal'
+import type { montarNfeVendaMoto } from './payload'
+
+const url = process.env.TEST_DATABASE_URL
+if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) throw new Error('Use somente Postgres descartável local')
+process.env.DATABASE_URL = url
+process.env.CERT_MASTER_KEY = 'a'.repeat(64)
+process.env.NOTAGATEWAY_TOKEN = 'token-de-teste-nao-real'
+
+type Db = typeof import('@/lib/db')
+type Payload = ReturnType<typeof montarNfeVendaMoto>
+let db: Db['db']
+let execRows: Db['execRows']
+let actions: typeof import('@/app/(dashboard)/vendas/nfe-propria-actions')
+let soltarTrava: () => Promise<void>
+let user: object
+const authMock = mock.module('@/lib/auth', { namedExports: { getUsuarioLogado: async () => user } })
+const cacheMock = mock.module('next/cache', { namedExports: { revalidatePath: () => {} } })
+// Sem cookie de grupo: o sócio com a Conta lê o grupo ativo do cookie, e o teste roda fora de requisição.
+const cookiesMock = mock.module('next/headers', { namedExports: { cookies: async () => ({ get: () => undefined }) } })
+
+const CHAVE = 'nf_tributacao_editavel'
+/** Grupos com a chave ligada: `ligarLiberacao` troca a lista inteira, então ela acumula aqui. Só `escolhidos`, nunca `todos`. */
+const gruposComChave = new Set<string>()
+const ligarChave = async (grupoId: string) => {
+  gruposComChave.add(grupoId)
+  await ligarLiberacao(db, CHAVE, 'escolhidos', [...gruposComChave])
+}
+const CHAVES_DO_ARQUIVO = [CHAVE, 'nf_ano_revisao', 'nf_saida_vendedor']
+
+before(async () => {
+  ;({ db, execRows } = await import('@/lib/db'))
+  actions = await import('@/app/(dashboard)/vendas/nfe-propria-actions')
+  soltarTrava = await travarChaveDeTeste()
+})
+beforeEach(async () => {
+  gruposComChave.clear()
+  await desligarLiberacao(db, ...CHAVES_DO_ARQUIVO)
+})
+afterEach(() => mock.restoreAll())
+after(async () => {
+  await desligarLiberacao(db, ...CHAVES_DO_ARQUIVO)
+  await soltarTrava()
+  authMock.restore()
+  cacheMock.restore()
+  cookiesMock.restore()
+  await (globalThis as { __pgPool?: { end(): Promise<void> } }).__pgPool?.end()
+})
+
+async function rows<T>(query: ReturnType<typeof sql>): Promise<T[]> {
+  return ((await db.execute(query)) as unknown as { rows: T[] }).rows
+}
+const insertId = async (query: ReturnType<typeof sql>) => (await rows<{ id: string }>(query))[0].id
+
+const CINCO = { naturezaOperacao: 'Venda de moto elétrica', cfop: '5101', ncm: '87116010', cest: '2100100', origem: '2' }
+const transporte: DadosTransporte = {
+  modalidade: 'TransporteProprioPorContaDoDestinatario',
+  enderecoEntrega: { tipoPessoaDestinatario: 'F', cpfCnpjDestinatario: '35281765043',
+    logradouro: 'Rua Entrega', numero: '20', bairro: 'Centro', cidade: '4106902', uf: 'PR' },
+}
+const DIFAL = { aliquotaInterna: '18', fcp: '2' }
+
+type Opcoes = { chave?: boolean; uf?: string; categoria?: string; semFicha?: boolean; origemFixa?: string; natureza?: string }
+
+/** Grupo que emite: credencial, empresa, A1 válido e a regra fiscal (CFOP 5102 e 6102, CST 00); a chave só quando pedida. */
+async function prontoParaEmitir(grupoId: string, empresa: string, o: Opcoes) {
+  const { cifrar } = await import('@/lib/cripto')
+  await db.execute(sql`insert into notagateway_config (grupo_id, token, empresa_id, ambiente)
+    values (${grupoId}, ${cifrar('credencial-sintetica')}, ${empresa}, 'Homologacao')`)
+  await db.execute(sql`insert into certificados_digitais (grupo_id, arquivo, senha, cnpj, titular, uf, valido_ate)
+    values (${grupoId}, 'x', 'x', '0', 'T', 'MG', now() + interval '30 days')`)
+  await db.execute(sql`insert into regras_fiscais_saida (grupo_id, natureza_operacao, cfop_interno, cst_icms_interno,
+    cfop_interestadual, cst_icms_interestadual, aliquota_icms_interestadual, cst_pis, cst_cofins, origem_fixa)
+    values (${grupoId}, ${o.natureza ?? 'Venda'}, '5102', '00', '6102', '00', '4.00', '49', '49', ${o.origemFixa ?? null})`)
+  if (o.chave) await ligarChave(grupoId)
+}
+
+/** Uma Conta com uma moto vendida, pronta para a NF, e a ficha (NCM 87116000, sem CEST, origem 0). */
+async function fixture(o: Opcoes = {}) {
+  const suffix = randomUUID()
+  const empresa = `empresa-sintetica-${suffix}`
+  const base = await semearContaBase(db, { prefixo: 'TE842', nome: suffix, cnpj: cnpjDeTeste() })
+  const id = await semearUsuario(db, base, { papel: 'aux_adm', comConta: true })
+  await prontoParaEmitir(base.grupoId, empresa, o)
+  const modelId = await insertId(sql`insert into modelos (marca, modelo, categoria, potencia_w, motor, velocidade_max)
+    values ('Teste', ${suffix}, ${o.categoria ?? 'autopropelido'}, '1000W', 'Brushless', '45') returning id`)
+  const motoId = await insertId(sql`insert into motos (chassi, modelo_id, loja_id, cor, nota_fiscal_entrada, status)
+    values (${suffix}, ${modelId}, ${base.lojaId}, 'PRETA', '1', 'vendida') returning id`)
+  if (!o.semFicha) await db.execute(sql`insert into motos_fiscal (moto_id, emitente_cnpj, ncm, x_prod, origem)
+    values (${motoId}, '00000000000000', '87116000', 'DESCRICAO LITERAL TESTE', '0')`)
+  const orderId = await insertId(sql`insert into pedidos_venda (moto_id, loja_id, vendedor_id) values (${motoId}, ${base.lojaId}, ${id}) returning id`)
+  const saleId = await insertId(sql`insert into vendas
+    (pedido_venda_id, moto_id, loja_id, vendedor_id, efetivado_por, cliente_nome, cliente_cpf,
+      cliente_logradouro, cliente_numero, cliente_bairro, cliente_cidade, cliente_estado, cliente_cep,
+      valor, forma_pagamento, pagamentos, nf_liberada_em)
+    values (${orderId}, ${motoId}, ${base.lojaId}, ${id}, ${id}, 'Comprador sintético', '35281765043',
+      'Rua Comprador', '10', 'Centro', 'Varginha', ${o.uf ?? 'MG'}, '37000000', 1000, 'dinheiro',
+      '[{"tipo":"dinheiro","valor":1000}]'::jsonb, now()) returning id`)
+  const sessao = { id, papel: 'aux_adm', lojaId: base.lojaId, contaId: base.contaId, gruposAcesso: [] }
+  return { ...base, suffix, empresa, motoId, saleId, user: sessao }
+}
+type Cenario = Awaited<ReturnType<typeof fixture>>
+
+/** Outro usuário da loja, com o papel pedido (o vendedor com a permissão de NF e a função liberada no grupo). */
+async function entrar(f: Cenario, papel: string) {
+  const id = await semearUsuario(db, f, { papel, comConta: true })
+  if (papel !== 'vendedor') return { id, papel, lojaId: f.lojaId, contaId: f.contaId, gruposAcesso: [] }
+  await db.execute(sql`update usuarios set emite_nf_saida = true where id = ${id}`)
+  await ligarLiberacao(db, 'nf_saida_vendedor', 'escolhidos', [f.grupoId])
+  return { ...(await lerLinhaDoUsuario(execRows, id)), gruposLiberados: [] }
+}
+
+/** Outro grupo da mesma Conta (o que comprou a moto, #552), pronto para emitir. */
+async function outroGrupo(contaId: string, o: Opcoes) {
+  const empresa = `empresa-sintetica-${randomUUID()}`
+  const { grupoId, lojaId } = await semearGrupo(db, contaId, { prefixo: 'TE842', nome: randomUUID(), cnpj: cnpjDeTeste() })
+  await prontoParaEmitir(grupoId, empresa, o)
+  return { grupoId, lojaId, empresa }
+}
+
+const transmitir = (f: Cenario, tributacao?: unknown, difal: EntradaDifal | null = null) =>
+  actions.transmitirNfePropriaAction(f.motoId, null, undefined, null, difal, null, tributacao)
+const notas = (f: Cenario) =>
+  rows<{ id: string; id_externo: string; grupo_id: string; status: string; payload: Payload }>(
+    sql`select id, id_externo, grupo_id, status, payload from notas_fiscais_saida where venda_id = ${f.saleId}`)
+/** O que a ficha e a regra guardam: a edição da nota nunca os muda. */
+const fichaERegra = async (f: Cenario) => ({
+  regra: await rows(sql`select * from regras_fiscais_saida where grupo_id = ${f.grupoId}`),
+  ficha: await rows(sql`select * from motos_fiscal where moto_id = ${f.motoId}`),
+})
+/** Os 5 campos que a edição mexe, como a nota os carrega. */
+const daNota = (p: Payload) => ({
+  naturezaOperacao: p.naturezaOperacao, cfop: p.itens[0].cfop, ncm: p.itens[0].ncm, cest: p.itens[0].cest, origem: p.itens[0].impostos.icms.origem,
+})
+/** O payload sem o que muda de uma fixture para outra (o id de envio e o sufixo da moto). */
+const semIdentidade = (p: Payload, f: Cenario) => JSON.parse(JSON.stringify(p).replaceAll(f.suffix, 'SUFIXO').replaceAll(p.id, 'ID'))
+/** Tentativa recusada gravada, a que "Tentar de novo" e "Salvar e reenviar" reaproveitam. */
+async function recusar(f: Cenario) {
+  const [{ numero }] = await rows<{ numero: number }>(sql`select numero from vendas where id = ${f.saleId}`)
+  const idExterno = idExternoNfe(numero, 1, 'Homologacao')
+  await db.execute(sql`insert into notas_fiscais_saida (venda_id, venda_numero, grupo_id, id_externo, ambiente, status, motivo_status, payload)
+    values (${f.saleId}, ${numero}, ${f.grupoId}, ${idExterno}, 'Homologacao', 'Negada', '539: Duplicidade de NF-e', '{}'::jsonb)`)
+  return idExterno
+}
+
+test('chave desligada e chave ligada sem edição emitem a mesma nota, com a regra e a ficha (cenários 6 e 7)', async () => {
+  const { payloads } = network<Payload>()
+  const desligada = await fixture()
+  const ligada = await fixture({ chave: true })
+  for (const f of [desligada, ligada]) {
+    user = f.user
+    assert.equal((await transmitir(f)).ok, true)
+  }
+  assert.deepEqual(daNota(payloads[1]), { naturezaOperacao: 'Venda', cfop: '5102', ncm: '87116000', cest: undefined, origem: 0 })
+  assert.deepEqual(semIdentidade(payloads[1], ligada), semIdentidade(payloads[0], desligada))
+  assert.deepEqual((await notas(ligada))[0].payload, payloads[1])
+})
+
+test('chave desligada com edição no pedido: recusa com a frase única, sem nota, sem chamar a Nota Gateway (cenário 8)', async () => {
+  const f = await fixture()
+  user = f.user
+  const net = network<Payload>()
+  assert.equal(erroDe(await transmitir(f, { ncm: CINCO.ncm })), MENSAGEM_LIBERACAO_DESLIGADA)
+  assert.equal(erroDe(await transmitir(f, 'não é objeto')), MENSAGEM_LIBERACAO_DESLIGADA)
+  assert.deepEqual([net.payloads.length, net.chamadas, (await notas(f)).length], [0, 0, 0])
+})
+
+test('chave desligada: "Salvar e reenviar" com edição recusa antes de gravar a correção do cadastro (cenário 21)', async () => {
+  const f = await fixture()
+  user = f.user
+  const net = network<Payload>()
+  await recusar(f)
+  const antes = await fichaERegra(f)
+  const r = await actions.corrigirEReenviarNfAction(f.motoId, { moto: { ncm: '87119000', cest: '' } }, null, undefined, null, null, null, { ncm: CINCO.ncm })
+  assert.equal(erroDe(r), MENSAGEM_LIBERACAO_DESLIGADA)
+  assert.deepEqual(await fichaERegra(f), antes)
+  assert.equal(net.chamadas, 0)
+})
+
+test('chave desligada: "Editar CEST" grava na ficha, como hoje (cenário 9)', async () => {
+  const f = await fixture()
+  user = f.user
+  assert.deepEqual(await actions.salvarCestMotoAction(f.motoId, CINCO.cest), { ok: true })
+  assert.deepEqual((await rows(sql`select cest from motos_fiscal where moto_id = ${f.motoId}`)), [{ cest: CINCO.cest }])
+})
+
+for (const papel of ['aux_adm', 'admin_socio', 'admin_geral']) {
+  test(`chave ligada: ${papel} edita os 5 campos e a nota leva os 5; regra e ficha ficam como estavam (cenário 10)`, async () => {
+    const f = await fixture({ chave: true })
+    user = papel === 'aux_adm' ? f.user : await entrar(f, papel)
+    const { payloads } = network<Payload>()
+    const antes = await fichaERegra(f)
+    const r = await transmitir(f, CINCO)
+    assert.equal(r.ok, true, JSON.stringify(r))
+    assert.deepEqual(daNota(payloads[0]), { ...CINCO, origem: 2 })
+    // Só os 5 mudam: o CST do ICMS e do PIS seguem a regra.
+    assert.deepEqual([payloads[0].itens[0].impostos.icms.situacaoTributaria, payloads[0].itens[0].impostos.pis.situacaoTributaria], ['00', '49'])
+    assert.deepEqual((await notas(f))[0].payload, payloads[0])
+    assert.deepEqual(await fichaERegra(f), antes)
+  })
+}
+
+test('chave ligada: o servidor recusa natureza vazia, NCM, CEST e CFOP inválidos antes de gravar o RENAVE, a nota ou chamar a NG (cenário 11)', async () => {
+  const f = await fixture({ chave: true, categoria: 'ciclomotor' })
+  user = f.user
+  const net = network<Payload>()
+  const bloqueios: [object, string][] = [
+    [{ naturezaOperacao: '   ' }, 'Informe a natureza da operação'],
+    [{ ncm: '8711601' }, 'NCM precisa ter 8 dígitos'],
+    [{ cest: '260010' }, 'CEST precisa ter 7 dígitos (ou ficar vazio)'],
+    [{ cfop: '1102' }, 'O CFOP de venda começa com 5 ou 6'],
+    [{ cfop: '510' }, 'CFOP precisa ter 4 números'],
+  ]
+  for (const [edicao, frase] of bloqueios) {
+    const r = await actions.transmitirNfePropriaAction(f.motoId, RENAVE_COMPLETO_FATURAMENTO_DIRETO, transporte, null, null, null, edicao)
+    assert.equal(erroDe(r), frase, JSON.stringify(edicao))
+  }
+  assert.deepEqual([net.payloads.length, net.chamadas, (await notas(f)).length], [0, 0, 0])
+  assert.deepEqual(await rows(sql`select moto_id from motos_renave where moto_id = ${f.motoId}`), [])
+})
+
+test('CFOP 5 com comprador de outro estado só avisa na tela: a nota sai com o CFOP editado e o DIFAL da regra (cenário 12)', async () => {
+  const f = await fixture({ chave: true, uf: 'SP' })
+  user = f.user
+  const { payloads } = network<Payload>()
+  const r = await transmitir(f, { cfop: '5102' }, DIFAL)
+  assert.equal(r.ok, true, JSON.stringify(r))
+  assert.equal(payloads[0].itens[0].cfop, '5102')
+  assert.equal(payloads[0].itens[0].impostos.icms.aliquotaUFDestinoDifal, 18)
+})
+
+test('campo fora da lista no pedido forjado não chega à nota: sai o NCM editado, o resto é da regra (cenário 13)', async () => {
+  const f = await fixture({ chave: true })
+  user = f.user
+  const { payloads } = network<Payload>()
+  const outroGrupoId = randomUUID()
+  const r = await transmitir(f, { ncm: CINCO.ncm, cstIcms: '41', aliquotaIcms: '99', cstPis: '99', grupoId: outroGrupoId })
+  assert.equal(r.ok, true, JSON.stringify(r))
+  const { icms, pis } = payloads[0].itens[0].impostos
+  assert.deepEqual([payloads[0].itens[0].ncm, icms.situacaoTributaria, icms.aliquota, pis.situacaoTributaria], [CINCO.ncm, '00', undefined, '49'])
+  assert.deepEqual((await notas(f)).map(n => n.grupo_id), [f.grupoId])
+})
+
+test('a prévia traz o padrão da nota, de onde vem a origem e quem edita; chave desligada não traz nada (cenário 14)', async () => {
+  network<Payload>()
+  const desligada = await fixture()
+  user = desligada.user
+  const semChave = await actions.previsualizarNfePropriaAction(desligada.motoId)
+  assert.ok(semChave.ok)
+  assert.equal(semChave.tributacao, null)
+
+  const f = await fixture({ chave: true, origemFixa: '4' })
+  const padrao = { naturezaOperacao: 'Venda', cfop: '5102', ncm: '87116000', cest: '', origem: '4' }
+  user = f.user
+  const admin = await actions.previsualizarNfePropriaAction(f.motoId)
+  assert.ok(admin.ok)
+  assert.deepEqual(admin.tributacao, { padrao, origemDaRegra: true, editavel: true })
+  user = await entrar(f, 'vendedor')
+  const vendedor = await actions.previsualizarNfePropriaAction(f.motoId)
+  assert.ok(vendedor.ok)
+  assert.deepEqual(vendedor.tributacao, { padrao, origemDaRegra: true, editavel: false })
+
+  const daFicha = await fixture({ chave: true })
+  user = daFicha.user
+  const previa = await actions.previsualizarNfePropriaAction(daFicha.motoId)
+  assert.ok(previa.ok)
+  assert.deepEqual(previa.tributacao, { padrao: { ...padrao, origem: '0' }, origemDaRegra: false, editavel: true })
+})
+
+test('vendedor com edição forjada é recusado sem nota; igual ao padrão não conta e sem edição emite como hoje (cenário 15)', async () => {
+  const f = await fixture({ chave: true })
+  user = await entrar(f, 'vendedor')
+  const net = network<Payload>()
+  const r = await transmitir(f, { ncm: CINCO.ncm })
+  assert.equal(erroDe(r), 'A tributação da nota é alterada pela administração.')
+  assert.deepEqual([net.payloads.length, (await notas(f)).length], [0, 0])
+  assert.equal((await transmitir(f, { cfop: '5102', ncm: '87116000' })).ok, true)
+  assert.deepEqual(daNota(net.payloads[0]), { naturezaOperacao: 'Venda', cfop: '5102', ncm: '87116000', cest: undefined, origem: 0 })
+})
+
+test('#552: moto comprada pelo grupo com a chave e vendida por loja de grupo sem ela: edição aceita, com a regra do emissor (cenário 16)', async () => {
+  const f = await fixture()
+  const entrada = await outroGrupo(f.contaId, { chave: true, natureza: 'Venda pelo emissor' })
+  await db.execute(sql`update contas set transferencia_entre_grupos = true where id = ${f.contaId}`)
+  await db.execute(sql`update motos set grupo_entrada_id = ${entrada.grupoId}, cnpj_entrada_id = (select id from cnpjs_grupo where grupo_id = ${entrada.grupoId}) where id = ${f.motoId}`)
+  user = f.user
+  const { payloads, empresas } = network<Payload>()
+  const r = await transmitir(f, { ncm: CINCO.ncm })
+  assert.equal(r.ok, true, JSON.stringify(r))
+  assert.deepEqual(empresas, [entrada.empresa])
+  assert.deepEqual([payloads[0].naturezaOperacao, payloads[0].itens[0].ncm], ['Venda pelo emissor', CINCO.ncm])
+})
+
+test('#552, o inverso: moto comprada sem a chave e vendida pela loja de grupo com ela: a edição é recusada (cenário 16)', async () => {
+  const f = await fixture()
+  const outra = await outroGrupo(f.contaId, { chave: true })
+  await db.execute(sql`update contas set transferencia_entre_grupos = true where id = ${f.contaId}`)
+  await db.execute(sql`update vendas set loja_id = ${outra.lojaId} where id = ${f.saleId}`)
+  await db.execute(sql`update pedidos_venda set loja_id = ${outra.lojaId} where moto_id = ${f.motoId}`)
+  await db.execute(sql`update motos set loja_id = ${outra.lojaId} where id = ${f.motoId}`)
+  user = { ...f.user, lojaId: outra.lojaId }
+  const net = network<Payload>()
+  assert.equal(erroDe(await transmitir(f, { ncm: CINCO.ncm })), MENSAGEM_LIBERACAO_DESLIGADA)
+  assert.deepEqual([net.payloads.length, (await notas(f)).length], [0, 0])
+})
+
+test('Conta B com edição na moto da Conta A recebe a resposta de moto inexistente e nada muda na A (cenário 17)', async () => {
+  const a = await fixture({ chave: true })
+  const b = await fixture({ chave: true })
+  user = b.user
+  const net = network<Payload>()
+  const inexistente = { ...a, motoId: randomUUID() }
+  const edicao = { ncm: CINCO.ncm }
+  assert.equal(erroDe(await transmitir(a, edicao)), SEM_VENDA)
+  assert.deepEqual(await transmitir(a, edicao), await transmitir(inexistente, edicao))
+  assert.deepEqual(await actions.previsualizarNfePropriaAction(a.motoId), await actions.previsualizarNfePropriaAction(inexistente.motoId))
+  assert.deepEqual([net.payloads.length, (await notas(a)).length], [0, 0])
+})
+
+test('chave ligada: "Editar CEST" recusa e a ficha fica como estava (cenário 18)', async () => {
+  const f = await fixture({ chave: true })
+  user = f.user
+  const antes = await fichaERegra(f)
+  const r = await actions.salvarCestMotoAction(f.motoId, CINCO.cest)
+  assert.deepEqual(r, { ok: false, error: 'Com a tributação editável, o CEST muda só nesta nota: use Editar tributação.' })
+  assert.deepEqual(await fichaERegra(f), antes)
+})
+
+test('chave ligada: moto sem ficha ainda grava a ficha, como hoje (cenário 19)', async () => {
+  const f = await fixture({ chave: true, semFicha: true })
+  user = f.user
+  const ficha = { xProd: 'descricao da nota de entrada', ncm: '87116000', cest: '', unidade: 'UN', origem: '0' }
+  assert.deepEqual(await actions.salvarFichaMotoAction(f.motoId, ficha), { ok: true })
+  assert.deepEqual(await rows(sql`select ncm, x_prod from motos_fiscal where moto_id = ${f.motoId}`), [{ ncm: '87116000', x_prod: 'DESCRICAO DA NOTA DE ENTRADA' }])
+})
+
+test('"Tentar de novo" na recusa leva a edição no mesmo id e na mesma linha (cenário 21)', async () => {
+  const f = await fixture({ chave: true })
+  user = f.user
+  const { payloads } = network<Payload>()
+  const idExterno = await recusar(f)
+  const r = await transmitir(f, CINCO)
+  assert.equal(r.ok, true, JSON.stringify(r))
+  const gravadas = await notas(f)
+  assert.deepEqual(gravadas.map(n => n.id_externo), [idExterno])
+  assert.deepEqual([payloads[0].id, daNota(gravadas[0].payload)], [idExterno, { ...CINCO, origem: 2 }])
+})
+
+test('"Salvar e reenviar" leva a edição no mesmo id e na mesma linha; o vendedor reenvia sem edição, e a forjada é recusada (cenário 21)', async () => {
+  const f = await fixture({ chave: true })
+  user = f.user
+  const { payloads } = network<Payload>()
+  const idExterno = await recusar(f)
+  const r = await actions.corrigirEReenviarNfAction(f.motoId, {}, null, undefined, null, null, null, CINCO)
+  assert.equal(r.ok, true, JSON.stringify(r))
+  assert.deepEqual([payloads[0].id, daNota(payloads[0])], [idExterno, { ...CINCO, origem: 2 }])
+  assert.deepEqual((await notas(f)).map(n => n.id_externo), [idExterno])
+
+  const v = await fixture({ chave: true })
+  user = await entrar(v, 'vendedor')
+  await recusar(v)
+  const forjada = await actions.corrigirEReenviarNfAction(v.motoId, {}, null, undefined, null, null, null, { ncm: CINCO.ncm })
+  assert.equal(erroDe(forjada), 'A tributação da nota é alterada pela administração.')
+  assert.deepEqual((await notas(v)).map(n => n.status), ['Negada'])
+  assert.equal((await actions.corrigirEReenviarNfAction(v.motoId, {})).ok, true)
+  assert.deepEqual(daNota(payloads[1]), { naturezaOperacao: 'Venda', cfop: '5102', ncm: '87116000', cest: undefined, origem: 0 })
+})

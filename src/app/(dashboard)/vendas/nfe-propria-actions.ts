@@ -22,10 +22,10 @@ import { vendasComCertificadoBateria } from '@/lib/queries/certificado-bateria'
 import { situacaoNfDaVenda } from '@/lib/assinatura/consulta'
 import { motivoBloqueioNf } from '@/lib/assinatura/nf'
 import { normalizarCest, normalizarNcm } from '@/lib/nfe-fiscal'
-import { ehOrigem } from '@/lib/notagateway/tributacao-editada'
+import { ehOrigem, type CampoEditavel } from '@/lib/notagateway/tributacao-editada'
 import { anosDaObservacao, observacaoDaNota, observacaoDoPayload, observacoesVendaMoto, tentativaEditada, type DadosObservacaoMoto } from '@/lib/nfe-observacoes'
 import { difalDaVenda, montarNfeVendaMoto, type DadosVendaMoto, type RegraSaida } from '@/lib/notagateway/payload'
-import { tributacaoDaNota } from '@/lib/notagateway/tributacao'
+import { tributacaoDaNota, type TributacaoNota } from '@/lib/notagateway/tributacao'
 import { payloadDaVenda } from '@/lib/notagateway/devolucao'
 import { compradorParaDifal, ehInterestadual, vendaExigeDifal, type EntradaDifal } from '@/lib/notagateway/difal'
 import { formaPagamentoNfe, idExternoNfe, pendenciasDaVenda, tipoPessoa, type PagamentoMova } from '@/lib/notagateway/venda'
@@ -161,6 +161,11 @@ export type PreviaNfe =
       podeConfigurarFiscal: boolean
       /** Só o Admin Geral grava a numeração da NF-e (o sócio configura o fiscal, mas não a numeração). */
       podeGravarNumeracao: boolean
+      /**
+       * Edição da tributação só nesta nota (#842): o padrão que a regra e a ficha dão, de onde vem a origem e quem edita.
+       * Nulo com a chave `nf_tributacao_editavel` desligada no grupo que emite, ou sem prévia da nota.
+       */
+      tributacao: { padrao: Pick<TributacaoNota, CampoEditavel>; origemDaRegra: boolean; editavel: boolean } | null
       /** A NF sai por outro CNPJ da Conta, o que comprou a moto (#552). */
       avisoEmissor: string | null
       /** Opção do grupo (#439): a tela pede o ano, e a observação mostra a linha do ano digitado. */
@@ -531,6 +536,7 @@ export async function previsualizarNfePropriaAction(motoId: string): Promise<Pre
       correcao: correcaoAtualDe(e),
       podeConfigurarFiscal: podeConfigurarFiscal(usuario.papel),
       podeGravarNumeracao: podeGravarCredencialNg(usuario.papel),
+      tributacao: null,
       avisoEmissor: e.emissor.outroCnpj ? avisoDoCnpjEmissor(e.emissor) : null,
       nfAnoRevisao: e.nfAnoRevisao,
       observacaoDados: e.dadosObservacao,
@@ -599,7 +605,7 @@ export async function salvarCestMotoAction(motoId: string, cestBruto: string): P
  */
 export async function corrigirEReenviarNfAction(
   motoId: string, correcao: CorrecaoNf, renave?: DadosRenave | null, transporte?: DadosTransporte, observacao?: string | null,
-  difal?: EntradaDifal | null, anoNota?: AnosDaNota | null,
+  difal?: EntradaDifal | null, anoNota?: AnosDaNota | null, tributacao?: unknown,
 ): Promise<ResultadoTransmissao> {
   let papel: string | null = null
   try {
@@ -720,7 +726,7 @@ async function resumoDaNota(id: string): Promise<NotaResumo> {
  */
 export async function transmitirNfePropriaAction(
   motoId: string, renave?: DadosRenave | null, transporte?: DadosTransporte, observacao?: string | null,
-  difal?: EntradaDifal | null, anoNota?: AnosDaNota | null,
+  difal?: EntradaDifal | null, anoNota?: AnosDaNota | null, tributacao?: unknown,
 ): Promise<ResultadoTransmissao> {
   let notaId: string | null = null
   let papel: string | null = null
