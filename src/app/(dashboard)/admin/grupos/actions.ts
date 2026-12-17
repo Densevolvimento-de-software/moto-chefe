@@ -18,7 +18,7 @@ import { acao, RecusaUsuario, type ResultadoAction } from '@/lib/resultado-actio
 import { ehUuid } from '@/lib/uuid'
 import { cnpjsDoGrupo } from '@/lib/grupo'
 import { copiarCnpjUnicoParaOGrupo, criarCnpjDoGrupo, editarCnpjDoGrupo, exigirCnpjValido, travarGrupo, type DadosDaEmpresa, type DadosDoCnpj } from '@/lib/cnpj-da-loja-cadastro'
-import { CHAVE_GRUPO_VARIOS_CNPJS } from '@/lib/liberacao-gradual-lista'
+import { CHAVE_GRUPO_VARIOS_CNPJS, CHAVE_OPEN_FINANCE_POR_CONTA } from '@/lib/liberacao-gradual-lista'
 import { liberadaParaGrupo } from '@/lib/liberacao-gradual'
 import { lojasOndeVale } from '@/lib/lojas-onde-vale'
 import { prepararLojaNova } from '@/lib/loja-nova'
@@ -65,8 +65,13 @@ export async function listarGruposAction() {
     if (lista) lista.push(c)
     else cnpjsPorGrupo.set(c.grupoId, [c])
   }
-  // Em quais grupos a chave de vários CNPJs vale (muda a ajuda sob o número do CNPJ), em lote como em admin/lojas/page.tsx.
-  const valem = await lojasOndeVale(linhas.map(l => l.g.id), g => liberadaParaGrupo(CHAVE_GRUPO_VARIOS_CNPJS, g))
+  // Em quais grupos a chave de vários CNPJs vale (muda a ajuda sob o número do CNPJ) e a do Open Finance por conta (mostra o botão da
+  // página dele), em lote como em admin/lojas/page.tsx.
+  const ids = linhas.map(l => l.g.id)
+  const [valem, valemOpenFinance] = await Promise.all([
+    lojasOndeVale(ids, g => liberadaParaGrupo(CHAVE_GRUPO_VARIOS_CNPJS, g)),
+    lojasOndeVale(ids, g => liberadaParaGrupo(CHAVE_OPEN_FINANCE_POR_CONTA, g)),
+  ])
   return linhas.map(({ g: { mcpaiEndpointUrl, ...g }, contaNome, mpUserId, mpTitular }) => ({
     ...g,
     contaNome,
@@ -74,6 +79,7 @@ export async function listarGruposAction() {
     mcpaiResumo: mcpaiEndpointUrl ? resumoDaChave(mcpaiEndpointUrl) : null,
     cnpjs: cnpjsPorGrupo.get(g.id) ?? [],
     variosCnpjs: valem.has(g.id),
+    openFinanceLiberado: valemOpenFinance.has(g.id),
     ...credencialMpParaTela(mpUserId, mpTitular, (cnpjsPorGrupo.get(g.id) ?? []).map(c => c.cnpj)),
   }))
 }

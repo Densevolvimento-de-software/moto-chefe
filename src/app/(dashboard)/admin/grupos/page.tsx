@@ -1,13 +1,16 @@
+import Link from 'next/link'
 import { SuperAdminGuard, exigirAcessoPagina } from '../components/admin-guard'
 import { listarContasAction, listarContasTransferenciaAction, listarGruposAction } from './actions'
 import { TransferenciaContas } from './components/transferencia-contas'
 import { LINHA_DO_CARTAO, LinhaDeDetalhe } from '@/components/linha-de-detalhe'
 import { Badge } from '@/components/ui/badge'
+import { buttonVariants } from '@/components/ui/button'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { NovoGrupoButton, EditarGrupoButton } from './components/grupo-dialog'
 import { MoverGrupoButton } from './components/mover-grupo-dialog'
 import { contratoDoGrupoConfigurado } from '@/lib/assinatura/documento'
 import { formatarCpfCnpj } from '@/lib/documento'
+import { cn } from '@/lib/utils'
 
 type Grupo = Awaited<ReturnType<typeof listarGruposAction>>[number]
 
@@ -17,6 +20,10 @@ const ContratoBadge = ({ cnpjs }: { cnpjs: Grupo['cnpjs'] }) => contratoDoGrupoC
   ? <Badge className="bg-success/15 text-success hover:bg-success/15">Configurado</Badge>
   : <Badge className="bg-warning/15 text-warning hover:bg-warning/15" title="Falta razão social, endereço da sede, cidade da sede ou comarca em algum CNPJ do grupo. O envio de contrato fica bloqueado nas lojas desse CNPJ.">Pendente</Badge>
 const StatusBadge = ({ ativo }: { ativo: boolean }) => <Badge variant={ativo ? 'default' : 'secondary'}>{ativo ? 'Ativo' : 'Inativo'}</Badge>
+// Só nos grupos em que a chave open_finance_por_conta vale. Sem prefetch: a leitura no mcp.ai só começa com a página aberta de verdade.
+const BotaoOpenFinance = ({ id, noCartao }: { id: string; noCartao?: boolean }) => (
+  <Link href={`/admin/grupos/${id}/open-finance`} prefetch={false} className={cn(buttonVariants({ variant: 'outline', size: noCartao ? 'default' : 'sm' }), noCartao && 'h-11')}>Open Finance</Link>
+)
 const paraMover = (g: Grupo) => ({ id: g.id, nome: g.nome, contaId: g.contaId })
 
 export default async function GruposPage() {
@@ -45,7 +52,9 @@ export default async function GruposPage() {
               <LinhaDeDetalhe rotulo="Conta" className={LINHA_DO_CARTAO}>{g.contaNome}</LinhaDeDetalhe>
               <LinhaDeDetalhe rotulo="Contrato" className={LINHA_DO_CARTAO}><ContratoBadge cnpjs={g.cnpjs} /></LinhaDeDetalhe>
               {/* 44 px de altura nos botões só aqui, no cartão (alvo de toque do celular); a tabela do desktop não leva a classe. */}
-              <div className="flex gap-1.5 pt-2 [&_button]:h-11"><EditarGrupoButton grupo={g} comTexto /><MoverGrupoButton grupo={paraMover(g)} comTexto /></div>
+              <div className={cn('flex gap-1.5 pt-2 [&_button]:h-11', g.openFinanceLiberado && 'flex-wrap')}>
+                <EditarGrupoButton grupo={g} comTexto /><MoverGrupoButton grupo={paraMover(g)} comTexto />{g.openFinanceLiberado && <BotaoOpenFinance id={g.id} noCartao />}
+              </div>
             </li>
           ))}
         </ul>
@@ -69,7 +78,7 @@ export default async function GruposPage() {
                   <TableCell className="text-muted-foreground">{g.contaNome}</TableCell>
                   <TableCell><ContratoBadge cnpjs={g.cnpjs} /></TableCell>
                   <TableCell><StatusBadge ativo={g.ativo} /></TableCell>
-                  <TableCell className="whitespace-nowrap"><EditarGrupoButton grupo={g} /><MoverGrupoButton grupo={paraMover(g)} /></TableCell>
+                  <TableCell className="whitespace-nowrap"><EditarGrupoButton grupo={g} /><MoverGrupoButton grupo={paraMover(g)} />{g.openFinanceLiberado && <BotaoOpenFinance id={g.id} />}</TableCell>
                 </TableRow>
               ))}
             </TableBody>
