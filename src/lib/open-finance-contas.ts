@@ -1,6 +1,7 @@
 // Open Finance por conta (#634, ADR-0028): lê as contas que a URL do mcp.ai do grupo traz e guarda a lista em
 // open_finance_contas. Casca fina: a regra (tipo, final, titular, quem sumiu) está em open-finance-leitura.ts.
-// Só a lista é gravada. Nunca se toca em pix, despesa, despesa_desde, custo, legado_* e respondido_*: são as respostas.
+// Só a lista é gravada (e, na troca da URL do grupo, a coluna da URL, na mesma transação). Nunca se toca em pix, despesa, despesa_desde,
+// custo, legado_* e respondido_*: são as respostas.
 import { and, eq, inArray, sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { cnpjsGrupo, contas, grupos, openFinanceContas } from '@/lib/db/schema'
@@ -15,7 +16,7 @@ import { contasSumidas, linhasDaLeitura, type LeituraDasContas, type LinhaLida, 
 
 export const FRASE_SEM_CONTAS = 'A URL respondeu, mas não trouxe nenhuma conta. Confira a conexão no mcp.ai.'
 export const FRASE_FALHOU = 'Não deu para ler agora. A lista de antes continua.'
-export const FRASE_URL_NAO_RESPONDEU = 'A URL não respondeu. Confira o endereço no mcp.ai.'
+const FRASE_URL_NAO_RESPONDEU = 'A URL não respondeu. Confira o endereço no mcp.ai.'
 const FRASE_URL_ANTERIOR_VALE = ' A URL anterior segue valendo.'
 
 /** O que a rota devolve. Sem id do mcp.ai, sem id da conexão e sem número inteiro: a resposta nunca os carrega. */
