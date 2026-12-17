@@ -16,7 +16,8 @@ export const dynamic = 'force-dynamic'
  * Converte o Open Finance do grupo para as respostas por conta. O navegador manda só `{ grupoId }`: a Rede, a URL e a configuração de
  * hoje saem do banco, e qualquer outro campo do pedido é ignorado. A ordem importa: sessão, papel, origem (a conversão sempre grava),
  * id, grupo, Liberação deste grupo, e só então o que lê o mcp.ai. Quem não é Admin Geral recebe a mesma recusa para id que existe e
- * que não existe. Convertido 200; recusa pela regra (inclusive "já convertido") ou leitura descartada 409; falha 502.
+ * que não existe. Convertido 200; recusa pela regra (inclusive "já convertido") ou leitura descartada 409; falha da leitura ou da
+ * gravação 502; falha interna fora da conversão (conferir o grupo ou a Liberação), 500, como na rota da leitura.
  */
 export async function POST(req: NextRequest) {
   let usuario
