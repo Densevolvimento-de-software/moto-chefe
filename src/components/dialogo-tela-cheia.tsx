@@ -16,6 +16,8 @@ type Props = {
   fechaClicandoFora?: boolean
   /** Largura e altura do sm para cima (ex.: `sm:max-w-lg`). */
   className?: string
+  /** Painel preso à direita no desktop (#842). Desligado, o diálogo é o de sempre. */
+  lateral?: boolean
   children: React.ReactNode
 }
 
@@ -23,7 +25,7 @@ type Props = {
  * Diálogo que no celular ocupa a tela, como uma página, com a seta de voltar; do sm para cima é um
  * diálogo comum com o X.
  */
-export function DialogoTelaCheia({ aberto, onFechar, titulo, descricao, travado = false, fechaClicandoFora = false, className, children }: Props) {
+export function DialogoTelaCheia({ aberto, onFechar, titulo, descricao, travado = false, fechaClicandoFora = false, className, lateral = false, children }: Props) {
   return (
     <Dialog open={aberto} onOpenChange={o => { if (!o) onFechar() }} disablePointerDismissal={!fechaClicandoFora}>
       <DialogContent
