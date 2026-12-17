@@ -508,7 +508,7 @@ test('o log registra uma opcao_grupo_alterada com a opção, a linha, o antes e 
   for (const segredo of [contaDoBanco, titular, 'Banco Reservado', '7788']) assert.ok(!texto.includes(segredo), segredo)
 })
 
-test('data salva às 23h30 de Brasília: despesa_desde é o dia digitado, não o do dia seguinte em UTC', async () => {
+test('despesa_desde grava o dia digitado, sem conversão', async () => {
   const g = await semearRede('brt')
   await converter(g.grupoId)
   const alvo = await semearLinha(g)
