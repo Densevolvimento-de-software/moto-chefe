@@ -5,6 +5,7 @@ import { after, afterEach, before, beforeEach, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { NextRequest } from 'next/server'
+import type { Pool } from 'pg'
 import { sql } from 'drizzle-orm'
 import { apagarContasSemeadas, cnpjDeTeste, semearContaBase, semearGrupo, semearUsuario, type Base } from '@/test/semear-conta'
 import { desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
@@ -511,4 +512,22 @@ test('o mcp.ai é lido fora da transação: enquanto a URL responde, o grupo nã
   assert.equal((await chamar({ grupoId: g.grupoId })).status, 200)
 
   assert.equal(trancado, false)
+})
+
+test('dentro da transação a conversão usa só a conexão dela: com o resto do pool ocupado, ainda converte', async () => {
+  const g = await grupo('a', { custo: '0.0025' })
+  await geralLiga(g)
+  instalarContas([conta(novoId('c-cnpj'), { titular: g.cnpj })])
+  // Ocupa todas as conexões livres do pool (`max` de src/lib/db/index.ts) menos uma: a da própria transação. Leitura por `db` lá
+  // dentro esperaria outra. A trava da chave de teste já segura uma conexão desde o `before`.
+  const pool = (globalThis as { __pgPool?: Pool }).__pgPool!
+  const livres = pool.options.max! - (pool.totalCount - pool.idleCount)
+  const ocupadas = await Promise.all(Array.from({ length: livres - 1 }, () => pool.connect()))
+  let r
+  try {
+    r = await chamar({ grupoId: g.grupoId })
+  } finally {
+    for (const c of ocupadas) c.release()
+  }
+  assert.deepEqual([r.status, r.corpo.situacao], [200, 'convertido'])
 })

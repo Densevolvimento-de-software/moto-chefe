@@ -48,14 +48,20 @@ class DesfazerConversao extends Error {
 
 const NADA_FORA: ForaDoGrupo = { titularesDeOutraRede: new Set(), simEmOutroGrupo: { pix: new Set(), despesa: new Set() } }
 
-/** O jeito de hoje do grupo, lido como o sync de PIX e o de Despesas o leem; `url` é só a PRÓPRIA (a global é de outra empresa), vazia sem ela. */
-async function configDeHoje(grupoId: string): Promise<{ hoje: ConfigDeHoje; url: string }> {
-  const [grupo] = await db.select({ contaId: grupos.contaId, ativo: grupos.ativo, ids: grupos.mcpaiContasPixIds }).from(grupos).where(eq(grupos.id, grupoId))
+/**
+ * O jeito de hoje do grupo, lido como o sync de PIX e o de Despesas o leem; `url` é só a PRÓPRIA (a global é de outra empresa), vazia sem ela.
+ * Dentro da transação passa-se `tx`: a leitura vê o grupo trancado e não ocupa outra conexão do pool. Uma consulta por vez, porque a
+ * conexão da transação é uma só.
+ */
+async function configDeHoje(grupoId: string, exec: Pick<typeof db, 'select'> = db): Promise<{ hoje: ConfigDeHoje; url: string }> {
+  const [grupo] = await exec.select({ contaId: grupos.contaId, ativo: grupos.ativo, ids: grupos.mcpaiContasPixIds }).from(grupos).where(eq(grupos.id, grupoId))
   if (!grupo) throw new Error('grupo sumiu')
-  const url = (await credencialMcpDoGrupoPorId(grupoId))?.url ?? ''
-  const [cnpjUnico, linhasDespesa, despesaContaOutroCnpj, custoPixTaxa] = await Promise.all([
-    cnpjUnicoAtivoDoGrupo(grupo.contaId, grupoId), contasLiberadasDespesa(grupoId), liberadaParaGrupo('despesas_conta_outro_cnpj', grupoId), custoPixTaxaDoGrupo(grupoId),
-  ])
+  const url = (await credencialMcpDoGrupoPorId(grupoId, exec))?.url ?? ''
+  const cnpjUnico = await cnpjUnicoAtivoDoGrupo(grupo.contaId, grupoId, exec)
+  const linhasDespesa = await contasLiberadasDespesa(grupoId, exec)
+  // A Liberação gradual não é dado do grupo trancado: vem da memória das liberações, que lê pelo `db` de propósito (liberacao-gradual.ts).
+  const despesaContaOutroCnpj = await liberadaParaGrupo('despesas_conta_outro_cnpj', grupoId)
+  const custoPixTaxa = await custoPixTaxaDoGrupo(grupoId, exec)
   // Os ids do Editar grupo só valem com URL própria, como na credencial do sync.
   return { url, hoje: { ativo: grupo.ativo, chavePropria: url !== '', cnpjUnico: cnpjUnico ?? '', contasPixIds: url ? grupo.ids : [], linhasDespesa, despesaContaOutroCnpj, custoPixTaxa } }
 }
@@ -100,7 +106,7 @@ export async function converterGrupo({ grupoId, usuarioId }: { grupoId: string; 
       // A Conta e o grupo saem do banco, nunca do pedido. Daqui em diante o grupo está trancado: a configuração é relida.
       const grupo = await travarGrupo(tx, grupoId)
       if (await grupoConvertido(tx, grupo.id)) return recusada(['ja_convertido'])
-      const { hoje: hojeRelido } = await configDeHoje(grupo.id)
+      const { hoje: hojeRelido } = await configDeHoje(grupo.id, tx)
       const proposta = respostasDaConversao({ contas: lido.contas, hoje: hojeRelido, fora: await foraDoGrupo(tx, grupo, linhas), agora: new Date() })
       if (!proposta.ok) return recusada(proposta.motivos, proposta.contagens)
 
