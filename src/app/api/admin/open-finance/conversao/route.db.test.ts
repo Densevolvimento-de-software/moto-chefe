@@ -310,6 +310,29 @@ test('conta em "Sim" em outro grupo da mesma Rede recusa a conversão do segundo
   assert.deepEqual(await estadoDe(a), doA)
 })
 
+test('duas URLs da mesma Rede com as mesmas contas: os dois grupos convertem, cada um com "Sim" só na conta do próprio CNPJ', async () => {
+  const [contaDeA, contaDeB] = [novoId('c-cnpj-a'), novoId('c-cnpj-b')]
+  const a = await grupo('a')
+  const b = await grupo('b', { naRedeDe: a })
+  await geralLiga(a, b)
+  // As duas URLs trazem as mesmas contas, com o mesmo id e o mesmo titular (como o par real de grupos da mesma Rede).
+  instalarContas([conta(contaDeA, { titular: a.cnpj }), conta(contaDeB, { titular: b.cnpj })])
+  const simDe = async (g: Rede) => (await linhas(g.grupoId)).filter(x => x.pix).map(x => x.conta_mcpai)
+
+  const doA = await chamar({ grupoId: a.grupoId })
+  const doB = await chamar({ grupoId: b.grupoId })
+
+  assert.deepEqual([doA.status, doA.corpo.situacao, doB.status, doB.corpo.situacao], [200, 'convertido', 200, 'convertido'], JSON.stringify([doA.corpo, doB.corpo]))
+  assert.equal(doB.corpo.contagens.simEmOutroGrupo, 0)
+  assert.deepEqual([await simDe(a), await simDe(b)], [[contaDeA], [contaDeB]])
+  for (const g of [a, b]) {
+    const l = await linhas(g.grupoId)
+    assert.deepEqual(l.map(x => [x.respondida, x.despesa, x.legado_pix, x.legado_despesa]), [[true, false, false, false], [true, false, false, false]])
+    assert.equal((await marcador(g.grupoId)).length, 1)
+  }
+  assert.deepEqual([...new Set(urlsChamadas)].sort(), [URL_DE('a'), URL_DE('b')], 'cada grupo leu a URL própria')
+})
+
 test('P7: conta em "Sim" em grupo de outra Conta recusa a conversão, e nada grava nas duas Contas', async () => {
   const daOutra = novoId('c-da-outra-conta')
   const a = await grupo('a')
