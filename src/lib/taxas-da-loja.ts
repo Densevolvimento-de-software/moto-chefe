@@ -35,7 +35,7 @@ export type LojaDoSeletor = { id: string; nome: string; temCep: boolean }
 /**
  * Loja que a Precificação e o Simulador mostram, e as lojas do seletor (ativas e sem o CD, que não vende). Quem vê o grupo inteiro
  * escolhe pelo `?loja=`; pedido de outra Conta, CD, loja desativada ou lixo cai na primeira por nome. Os demais papéis ficam com
- * a loja do cadastro, seja qual for o pedido (`escopoDeLojas`).
+ * a loja do cadastro, seja qual for o pedido (`escopoDeLojas`), se ela estiver no seletor; desativada ou CD, ficam sem loja.
  */
 export async function lojaDaTelaDeTaxas(
   usuario: { papel: string; lojaId: string | null },
@@ -47,7 +47,9 @@ export async function lojaDaTelaDeTaxas(
     .from(lojas)
     .where(and(eq(lojas.grupoId, grupoId), eq(lojas.ativa, true), ne(lojas.tipo, TIPO_CD)))
     .orderBy(asc(lojas.nome))
-  const [lojaId = null] = escopoDeLojas(usuario, doGrupo.map(l => l.id), pedida)
+  const idsDoSeletor = doGrupo.map(l => l.id)
+  // A loja do cadastro de quem não é admin pode estar fora do seletor (desativada ou CD): `escopoDeLojas` a devolveria mesmo assim.
+  const [lojaId = null] = escopoDeLojas(usuario, idsDoSeletor, pedida).filter(id => idsDoSeletor.includes(id))
   return { lojas: doGrupo, lojaId }
 }
 

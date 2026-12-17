@@ -21,11 +21,16 @@ export default async function PrecificacaoPage({ searchParams }: { searchParams?
   // As taxas e o padrão do Simulador são da loja escolhida (#882); o `?loja=` forjado cai na primeira por nome.
   const { lojas: lojasDoSeletor, lojaId } = await lojaDaTelaDeTaxas(usuario, grupo.id, (await searchParams)?.loja)
 
-  if (!lojaId) {
+  const loja = lojasDoSeletor.find(l => l.id === lojaId)
+  if (!lojaId || !loja) {
     return (
       <div className="space-y-2">
         <h1 className="text-2xl font-bold">Precificação</h1>
-        <p className="text-sm text-muted-foreground">Este grupo não tem loja ativa. Cadastre ou reative uma loja para configurar as taxas.</p>
+        <p className="text-sm text-muted-foreground">
+          {lojasDoSeletor.length === 0
+            ? 'Este grupo não tem loja ativa. Cadastre ou reative uma loja para configurar as taxas.'
+            : 'Sua loja está desativada ou é um CD, que não vende. As taxas e os preços são de cada loja: peça a um administrador para trocar a sua loja no cadastro.'}
+        </p>
       </div>
     )
   }
@@ -117,8 +122,8 @@ export default async function PrecificacaoPage({ searchParams }: { searchParams?
       {lojasDoSeletor.length >= 2 && <SeletorDeLoja rotulo="Loja" lojas={lojasDoSeletor} lojaAtual={lojaId} className="sm:h-9" />}
       <PrecificacaoClient
         key={lojaId}
-        lojaId={lojaId}
-        lojaNome={lojasDoSeletor.find(l => l.id === lojaId)!.nome}
+        lojaId={loja.id}
+        lojaNome={loja.nome}
         taxas={{
           taxasCartao: (taxas.taxasCartao ?? {}) as Record<string, number>,
           taxasDebito: (taxas.taxasDebito ?? {}) as Record<string, number>,
