@@ -1,7 +1,10 @@
 // Open Finance por conta (#634): estado da conta, entrada no PIX e em Despesas, custo e avisos, sem banco e sem data atual.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { avisosDaLoja, contaEntraEmDespesas, contaEntraNoPix, custoDaContaDoCampo, estadoDaConta, type ContaDoGrupo } from './open-finance-por-conta'
+import {
+  avisosDaLoja, contaEntraEmDespesas, contaEntraNoPix, CUSTO_DA_CONTA_FORA_DA_FAIXA, custoDaContaDoCampo, estadoDaConta, FRASE_CONTA_SUMIU, FRASE_DESDE_QUANDO,
+  FRASE_PEDIDO_INCOMPLETO, fraseDaTrava, respostaDoPedido, type ContaDoGrupo, type ContaParaResponder, type GrupoComSim,
+} from './open-finance-por-conta'
 
 const RESPONDIDA = new Date('2026-12-01T12:00:00Z')
 const SUMIU_DESDE = new Date('2026-12-05T12:00:00Z')
@@ -245,4 +248,106 @@ test('conta sem final (nulo ou vazio): o aviso traz só o banco, em conta nova e
       JSON.stringify(final),
     )
   }
+})
+
+// ─── respostaDoPedido: o que o Salvar de uma conta aceita e grava ────────────────────────────────────────────────────
+
+const NINGUEM: GrupoComSim = { pix: null, despesa: null }
+const paraResponder = (o: Partial<ContaParaResponder> = {}): ContaParaResponder => {
+  const { travadaPix: _p, travadaDespesa: _d, ...resto } = conta(o)
+  return resto
+}
+const pedido = (o: Record<string, unknown> = {}) => ({ despesa: false, despesaDesde: '', pix: false, custo: '', ...o })
+const recusa = (erro: string) => ({ ok: false, erro })
+const grava = (resposta: object) => ({ ok: true, resposta })
+
+test('pedido: despesa e PIX em "Não" gravam as duas respostas, sem custo novo', () => {
+  assert.deepEqual(respostaDoPedido(pedido(), paraResponder({ respondidoEm: null }), NINGUEM), grava({ despesa: false, despesaDesde: null, pix: false }))
+})
+
+test('pedido: despesa "Sim" com a data grava o dia digitado, sem passar por Date', () => {
+  assert.deepEqual(respostaDoPedido(pedido({ despesa: true, despesaDesde: '2026-12-01' }), paraResponder(), NINGUEM),
+    grava({ despesa: true, despesaDesde: '2026-12-01', pix: false }))
+})
+
+test('pedido: data no futuro é aceita', () => {
+  const r = respostaDoPedido(pedido({ despesa: true, despesaDesde: '2999-01-01' }), paraResponder(), NINGUEM)
+  assert.deepEqual(r, grava({ despesa: true, despesaDesde: '2999-01-01', pix: false }))
+})
+
+test('pedido: ligar a despesa sem data, ou com data que não existe ou fora do formato, é recusado', () => {
+  for (const despesaDesde of ['', null, undefined, '2026-02-30', '2026-13-01', '01/12/2026', 'ontem', 20261201]) {
+    assert.deepEqual(respostaDoPedido(pedido({ despesa: true, despesaDesde }), paraResponder({ respondidoEm: null }), NINGUEM), recusa(FRASE_DESDE_QUANDO), String(despesaDesde))
+  }
+})
+
+test('pedido: linha que já é "Sim" sem data pode ser salva sem data; a que tem data não volta a ficar sem', () => {
+  const semData = paraResponder({ despesa: true, despesaDesde: null })
+  assert.deepEqual(respostaDoPedido(pedido({ despesa: true }), semData, NINGUEM), grava({ despesa: true, despesaDesde: null, pix: false }))
+  const comData = paraResponder({ despesa: true, despesaDesde: '2026-01-01' })
+  assert.deepEqual(respostaDoPedido(pedido({ despesa: true }), comData, NINGUEM), recusa(FRASE_DESDE_QUANDO))
+})
+
+test('pedido: despesa "Não" apaga a data guardada e ignora a data do pedido, mesmo ilegível', () => {
+  const r = respostaDoPedido(pedido({ despesa: false, despesaDesde: 'lixo' }), paraResponder({ despesa: true, despesaDesde: '2026-01-01' }), NINGUEM)
+  assert.deepEqual(r, grava({ despesa: false, despesaDesde: null, pix: false }))
+})
+
+test('pedido: PIX "Sim" grava o custo em fração: "0,80" vira 0.008, vazio vira 0 e "10" vale 0.1', () => {
+  const custo = (texto: string) => respostaDoPedido(pedido({ pix: true, custo: texto }), paraResponder(), NINGUEM)
+  assert.deepEqual(custo('0,80'), grava({ despesa: false, despesaDesde: null, pix: true, pixCustoTaxa: '0.008' }))
+  assert.deepEqual(custo(''), grava({ despesa: false, despesaDesde: null, pix: true, pixCustoTaxa: '0' }))
+  assert.deepEqual(custo('10'), grava({ despesa: false, despesaDesde: null, pix: true, pixCustoTaxa: '0.1' }))
+})
+
+test('pedido: PIX "Sim" com custo fora de 0 a 10%, ilegível ou que não é texto é recusado', () => {
+  for (const custo of ['10,01', '20', '-1', 'abc', '0,2%', 0.5, 5, null, undefined]) {
+    assert.deepEqual(respostaDoPedido(pedido({ pix: true, custo }), paraResponder(), NINGUEM), recusa(CUSTO_DA_CONTA_FORA_DA_FAIXA), String(custo))
+  }
+})
+
+test('pedido: PIX "Não" guarda o custo (não manda custo novo) e ignora o do pedido, mesmo recusável', () => {
+  const r = respostaDoPedido(pedido({ pix: false, custo: '20' }), paraResponder({ pix: true }), NINGUEM)
+  assert.deepEqual(r, grava({ despesa: false, despesaDesde: null, pix: false }))
+})
+
+test('pedido: "Sim" onde outro grupo já tem "Sim" é recusado com o nome dele, cada pergunta por si', () => {
+  const soPix: GrupoComSim = { pix: 'Grupo H', despesa: null }
+  assert.deepEqual(respostaDoPedido(pedido({ pix: true }), paraResponder(), soPix), recusa('Não salvo: esta conta já entra no PIX de Grupo H. Responda Não lá antes.'))
+  assert.deepEqual(respostaDoPedido(pedido({ despesa: true, despesaDesde: '2026-12-01' }), paraResponder(), soPix),
+    grava({ despesa: true, despesaDesde: '2026-12-01', pix: false }))
+  const soDespesa: GrupoComSim = { pix: null, despesa: 'Grupo H' }
+  assert.deepEqual(respostaDoPedido(pedido({ despesa: true, despesaDesde: '2026-12-01' }), paraResponder(), soDespesa),
+    recusa('Não salvo: esta conta já entra em Despesas de Grupo H. Responda Não lá antes.'))
+  assert.deepEqual(respostaDoPedido(pedido({ pix: true }), paraResponder(), soDespesa), grava({ despesa: false, despesaDesde: null, pix: true, pixCustoTaxa: '0' }))
+})
+
+test('pedido: "Não" onde outro grupo tem "Sim" é aceito (a trava só barra o "Sim")', () => {
+  const r = respostaDoPedido(pedido(), paraResponder({ respondidoEm: null }), { pix: 'Grupo H', despesa: 'Grupo H' })
+  assert.deepEqual(r, grava({ despesa: false, despesaDesde: null, pix: false }))
+})
+
+test('fraseDaTrava: a do PIX é a do protótipo aprovado', () => {
+  assert.equal(fraseDaTrava('pix', 'Grupo Sul'), 'Não salvo: esta conta já entra no PIX de Grupo Sul. Responda Não lá antes.')
+})
+
+test('pedido: conta que sumiu não recebe resposta, com a frase da conta que não veio na leitura', () => {
+  assert.deepEqual(respostaDoPedido(pedido(), paraResponder({ ausenteDesde: SUMIU_DESDE }), NINGUEM), recusa(FRASE_CONTA_SUMIU))
+})
+
+test('pedido: poupança, cartão e conta de titular de outra Rede não recebem resposta, nem com "Sim" forjado', () => {
+  for (const o of [{ tipo: 'poupanca' }, { tipo: 'cartao' }, { titularDeOutraRede: true }] as const) {
+    assert.deepEqual(respostaDoPedido(pedido({ pix: true, despesa: true, despesaDesde: '2026-12-01' }), paraResponder(o), NINGUEM), recusa(FRASE_PEDIDO_INCOMPLETO), JSON.stringify(o))
+  }
+})
+
+test('pedido: o que não é objeto, ou tem despesa ou PIX que não é booleano, é recusado como pedido incompleto', () => {
+  for (const p of [null, undefined, 'texto', 7, [], { ...pedido(), pix: 'true' }, { ...pedido(), despesa: 1 }, { despesaDesde: '', custo: '' }]) {
+    assert.deepEqual(respostaDoPedido(p, paraResponder(), NINGUEM), recusa(FRASE_PEDIDO_INCOMPLETO), JSON.stringify(p))
+  }
+})
+
+test('pedido: campos a mais não entram na resposta', () => {
+  const p = pedido({ pix: true, contaId: 'x', respondidoPor: 'y', legadoPix: true, titularDocumento: '1', vistaEm: 'z', contaMcpai: 'w' })
+  assert.deepEqual(respostaDoPedido(p, paraResponder(), NINGUEM), grava({ despesa: false, despesaDesde: null, pix: true, pixCustoTaxa: '0' }))
 })

@@ -2,6 +2,7 @@
 // open_finance_contas e passa a linha com as travas e a outra Rede já calculadas; a data entra por parâmetro.
 import type { openFinanceContas } from '@/lib/db/schema'
 import { custoPixDoCampo } from './custo-pix'
+import { diaValido } from './data-venda'
 
 type LinhaDaConta = typeof openFinanceContas.$inferSelect
 
@@ -54,6 +55,64 @@ export const CUSTO_DA_CONTA_FORA_DA_FAIXA = 'O custo do PIX vai de 0% a 10%.'
 export function custoDaContaDoCampo(texto: string): number | null {
   const taxa = custoPixDoCampo(texto)
   return taxa !== null && taxa <= TETO_CUSTO_DA_CONTA ? taxa : null
+}
+
+export const FRASE_DESDE_QUANDO = 'Informe desde quando esta conta entra em Despesas.'
+export const FRASE_CONTA_SUMIU = 'Não salvo: esta conta não veio na última leitura. Leia de novo antes de responder.'
+// Mesma frase do Editar grupo (grupos/actions.ts): pedido que a tela não monta (campo de outro tipo, conta que não aceita resposta).
+export const FRASE_PEDIDO_INCOMPLETO = 'O pedido está incompleto ou desatualizado. Recarregue a página e tente de novo.'
+
+/** Recusa da pergunta que outro grupo já tem em "Sim" para a mesma conta (a do protótipo, no PIX; o espelho, em Despesas). */
+export function fraseDaTrava(pergunta: 'pix' | 'despesa', grupo: string): string {
+  return `Não salvo: esta conta já entra ${pergunta === 'pix' ? 'no PIX' : 'em Despesas'} de ${grupo}. Responda Não lá antes.`
+}
+
+/** Nome do outro grupo que já tem "Sim" na mesma conta, por pergunta; null quando nenhum tem. */
+export type GrupoComSim = { pix: string | null; despesa: string | null }
+
+/** O que o Salvar grava. Sem `pixCustoTaxa`, o custo guardado fica como está (PIX "Não" guarda o custo, P4). */
+export type RespostaDaConta = { despesa: boolean; despesaDesde: string | null; pix: boolean; pixCustoTaxa?: string }
+
+export type ResultadoDoPedido = { ok: true; resposta: RespostaDaConta } | { ok: false; erro: string }
+
+/** A conta como a casca a leu; a trava de outro grupo vem à parte, pelo nome do grupo. */
+export type ContaParaResponder = Omit<ContaDoGrupo, 'travadaPix' | 'travadaDespesa'>
+
+/**
+ * Lê o pedido do Salvar campo a campo e decide o que gravar. Nada do que vem do navegador vale sem conferir o tipo; campo a mais
+ * nunca entra. A tela e o servidor decidem por esta função. `conta` é a linha como estava guardada: a data só pode ficar nula
+ * se já era nula, e só se responde conta corrente, presente e de titular da própria Rede. "Não" apaga a data e guarda o custo.
+ */
+export function respostaDoPedido(pedido: unknown, conta: ContaParaResponder, grupoComSim: GrupoComSim): ResultadoDoPedido {
+  const recusa = (erro: string): ResultadoDoPedido => ({ ok: false, erro })
+  const estado = estadoDaConta({ ...conta, travadaPix: grupoComSim.pix !== null, travadaDespesa: grupoComSim.despesa !== null })
+  if (estado === 'sumiu') return recusa(FRASE_CONTA_SUMIU)
+  if (estado === 'titular_outra_rede' || estado === 'sem_perguntas') return recusa(FRASE_PEDIDO_INCOMPLETO)
+
+  if (typeof pedido !== 'object' || pedido === null) return recusa(FRASE_PEDIDO_INCOMPLETO)
+  const { despesa, despesaDesde, pix, custo } = pedido as Record<string, unknown>
+  if (typeof despesa !== 'boolean' || typeof pix !== 'boolean') return recusa(FRASE_PEDIDO_INCOMPLETO)
+
+  let desde: string | null = null
+  if (despesa) {
+    if (grupoComSim.despesa !== null) return recusa(fraseDaTrava('despesa', grupoComSim.despesa))
+    const informada = despesaDesde !== undefined && despesaDesde !== null && despesaDesde !== ''
+    if (informada) {
+      if (typeof despesaDesde !== 'string' || !diaValido(despesaDesde)) return recusa(FRASE_DESDE_QUANDO)
+      desde = despesaDesde
+    } else if (!(conta.despesa && conta.despesaDesde === null)) {
+      return recusa(FRASE_DESDE_QUANDO)
+    }
+  }
+
+  const resposta: RespostaDaConta = { despesa, despesaDesde: desde, pix }
+  if (pix) {
+    if (grupoComSim.pix !== null) return recusa(fraseDaTrava('pix', grupoComSim.pix))
+    const taxa = typeof custo === 'string' ? custoDaContaDoCampo(custo) : null
+    if (taxa === null) return recusa(CUSTO_DA_CONTA_FORA_DA_FAIXA)
+    resposta.pixCustoTaxa = String(taxa)
+  }
+  return { ok: true, resposta }
 }
 
 /** Tela da loja que mostra o aviso: PIX, ou Importar do Banco (Despesas). */
