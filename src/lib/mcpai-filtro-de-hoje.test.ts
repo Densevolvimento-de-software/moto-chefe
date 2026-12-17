@@ -185,10 +185,9 @@ test('Despesas: a linha por banco não traz a conta de outro CNPJ do mesmo banco
   assert.deepEqual((await despesas([{ banco: 'Banco B', contaId: null, inicioEm: null }])).ids, [])
 })
 
-test('Despesas: id de credencial liberado no PIX não faz a conta ser lida em Despesas', async () => {
-  credencial = { ...credencial, contasPixIds: ['cred-x'] }
+test('Despesas: linha por conta com o id da credencial não traz a corrente dela; a via da credencial é só do PIX', async () => {
   instalar(CONTAS)
-  assert.deepEqual((await despesas([{ banco: 'Banco X', contaId: null, inicioEm: null }])).ids, [])
+  assert.deepEqual((await despesas([{ banco: 'Banco X', contaId: 'cred-x', inicioEm: null }])).ids, [])
   assert.deepEqual(lidas(), ['c-cnpj', 'c-cnpj-outro-banco'])
 })
 
