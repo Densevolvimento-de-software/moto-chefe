@@ -1,5 +1,3 @@
-import { parseNumeroBR } from '../numero-br'
-
 // inteiros + casas = precisão da coluna em src/lib/db/schema.ts (numeric(5,2) e numeric(6,4)).
 export const CAMPOS_NUMERICOS_REGRA = {
   aliquotaIcmsInterestadual: { rotulo: 'Alíquota ICMS (%)', exemplo: '12,00', inteiros: 3, casas: 2 },
@@ -11,7 +9,7 @@ export const CAMPOS_NUMERICOS_REGRA = {
 
 export type CampoNumericoRegra = keyof typeof CAMPOS_NUMERICOS_REGRA
 
-// parseNumeroBR aceita lixo como "5,9,3" (lê 5); esta guarda recusa antes de chegar nele.
+// Ponto é sempre decimal aqui: o parseNumeroBR leria "1.650" como milhar (1650) e a precisão recusaria.
 const FORMATO_DECIMAL = /^(\d+|\d*[.,]\d+)$/
 
 export type ValoresNumericos = Record<CampoNumericoRegra, string | null>
@@ -28,7 +26,7 @@ export function converterCamposNumericos(
       valores[campo] = null
       continue
     }
-    const n = FORMATO_DECIMAL.test(texto) ? parseNumeroBR(texto) : null
+    const n = FORMATO_DECIMAL.test(texto) ? Number(texto.replace(',', '.')) : null
     if (n === null || !Number.isFinite(n)) return { ok: false, erro: `${rotulo}: use um número, ex.: ${exemplo}` }
     if (Math.abs(n) >= 10 ** inteiros || Number(n.toFixed(casas)) !== n) {
       return { ok: false, erro: `${rotulo}: use até ${casas} casas decimais e menos de ${10 ** inteiros}, ex.: ${exemplo}` }

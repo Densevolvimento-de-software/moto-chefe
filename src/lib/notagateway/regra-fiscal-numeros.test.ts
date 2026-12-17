@@ -23,6 +23,17 @@ test('ponto decimal continua gravando igual', () => {
   assert.equal(r.ok && r.valores.ibptFederal, '31.60')
 })
 
+test('ponto com três casas é decimal, não milhar: 1.650 em PIS grava 1.6500', () => {
+  for (const texto of ['1.650', '1,650']) {
+    const r = converterCamposNumericos(pedido({ aliquotaPis: texto }))
+    assert.equal(r.ok && r.valores.aliquotaPis, '1.6500', `entrada ${texto}`)
+  }
+  for (const texto of ['7.6', '7,60', '7.600']) {
+    const r = converterCamposNumericos(pedido({ aliquotaCofins: texto }))
+    assert.equal(r.ok && r.valores.aliquotaCofins, '7.6000', `entrada ${texto}`)
+  }
+})
+
 test('zeros à direita além das casas não contam como casa a mais', () => {
   const r = converterCamposNumericos(pedido({ aliquotaIcmsInterestadual: '5,930' }))
   assert.equal(r.ok && r.valores.aliquotaIcmsInterestadual, '5.93')
