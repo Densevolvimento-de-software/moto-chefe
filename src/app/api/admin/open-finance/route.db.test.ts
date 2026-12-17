@@ -428,7 +428,7 @@ test('com URL no pedido, a chave desligada (ou ligada só para outro grupo) recu
   assert.deepEqual(await estadoDe(a), antes)
 })
 
-test('pedido com URL vindo de outro site é recusado antes de tudo, sem chamar o mcp.ai nem mexer em nada; sem URL ele segue, e sem o cabeçalho de origem também', async () => {
+test('pedido com URL vindo de outro site é recusado antes de olhar o grupo, sem chamar o mcp.ai nem mexer em nada; sem URL ele segue, e sem o cabeçalho de origem também', async () => {
   const a = await grupo('a')
   await ligarLiberacao(db, CHAVE, 'todos')
   sessao = geral
