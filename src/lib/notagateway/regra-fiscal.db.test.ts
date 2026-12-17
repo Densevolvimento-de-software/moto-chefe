@@ -414,3 +414,30 @@ test('CRT opcional: salvar sem crt não muda o crt gravado, a regra nova nasce c
     assert.equal(await crtDaRegra(tx, base.grupoId), 2, 'com crt, grava o crt do pedido')
   })
 })
+
+async function numericosDaRegra(tx: Tx, grupoId: string) {
+  const r = (await tx.execute(sql`select ibpt_federal, aliquota_pis from regras_fiscais_saida where grupo_id = ${grupoId}`)) as unknown as {
+    rows: { ibpt_federal: string | null; aliquota_pis: string | null }[]
+  }
+  return r.rows[0] ?? null
+}
+
+test('vírgula decimal num campo numérico grava com ponto, na precisão da coluna', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const base = await semearContaBase(tx, { prefixo: 'RFISC7', nome: 'Virgula939', cnpj: cnpjDeTeste() })
+    const r = await mod.salvarRegraFiscal(admin, regraDe(base.grupoId, { ibptFederal: '5,93', aliquotaPis: '1,65' }), semNg, tx)
+    assert.deepEqual(r, { ok: true })
+    assert.deepEqual(await numericosDaRegra(tx, base.grupoId), { ibpt_federal: '5.93', aliquota_pis: '1.6500' })
+  })
+})
+
+test('texto e número fora da precisão: devolve a frase com o nome do campo e não grava nada', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const base = await semearContaBase(tx, { prefixo: 'RFISC7', nome: 'Recusa939', cnpj: cnpjDeTeste() })
+    assert.deepEqual(await mod.salvarRegraFiscal(admin, regraDe(base.grupoId, { ibptFederal: '5,9,3' }), semNg, tx),
+      { ok: false, erro: 'Tributos aprox. federal (%): use um número, ex.: 5,93' })
+    assert.deepEqual(await mod.salvarRegraFiscal(admin, regraDe(base.grupoId, { aliquotaCofins: '100' }), semNg, tx),
+      { ok: false, erro: 'Alíquota COFINS (%): use até 4 casas decimais e menos de 100, ex.: 3,00' })
+    assert.equal(await contarRegras(tx, base.grupoId), 0)
+  })
+})
