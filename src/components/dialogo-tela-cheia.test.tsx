@@ -30,3 +30,18 @@ test('com `lateral` o diálogo se marca como painel', async () => {
   const popup = await montar({ lateral: true })
   assert.equal(popup?.getAttribute('data-forma'), 'painel')
 })
+
+// O véu é o comum dos diálogos (`bg-black/10`); só o painel o escurece, como no protótipo da P5.
+const veu = () => document.querySelector('[data-slot="dialog-overlay"]')
+
+test('com `lateral` o véu escurece mais que o comum', async () => {
+  await montar({ lateral: true })
+  assert.ok(veu()?.classList.contains('bg-black/45'))
+  assert.equal(veu()?.classList.contains('bg-black/10'), false)
+})
+
+test('sem `lateral` o véu segue o comum dos outros diálogos', async () => {
+  await montar()
+  assert.ok(veu()?.classList.contains('bg-black/10'))
+  assert.equal(veu()?.classList.contains('bg-black/45'), false)
+})
