@@ -8,6 +8,7 @@ import { cnpjDoGrupoEscolhido } from '@/lib/grupo'
 import { FRASE_CNPJ_NAO_ENCONTRADO, somenteDigitos } from '@/lib/grupo-cnpj'
 import { tokenDaNotaGateway } from './token'
 import { avisoDaSituacao } from './avisos-cadastro'
+import { idDaEmpresaNg } from './id-empresa'
 
 /**
  * Credencial da Nota Gateway de um CNPJ do grupo (#446; por CNPJ desde o #628). Só o admin_geral
@@ -69,7 +70,7 @@ export async function salvarCredencial(
     .from(notagatewayConfig)
     .where(filtroDaCredencial)
     .limit(1)
-  const empresaId = data.empresaId.trim()
+  const empresaId = idDaEmpresaNg(data.empresaId)
   if (!atual && !empresaId) return { ok: false, erro: 'Informe o id da empresa na Nota Gateway para configurar este CNPJ.' }
 
   let aviso: string | null = null
@@ -82,7 +83,7 @@ export async function salvarCredencial(
     const [outro] = await exec
       .select({ cnpjGrupoId: notagatewayConfig.cnpjGrupoId })
       .from(notagatewayConfig)
-      .where(and(eq(notagatewayConfig.empresaId, empresaId), ne(notagatewayConfig.cnpjGrupoId, alvo.id)))
+      .where(and(sql`lower(${notagatewayConfig.empresaId}) = lower(${empresaId})`, ne(notagatewayConfig.cnpjGrupoId, alvo.id)))
       .limit(1)
     if (outro) return { ok: false, erro: 'Essa empresa da Nota Gateway já está vinculada a outro CNPJ.' }
 
