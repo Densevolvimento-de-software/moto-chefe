@@ -2,7 +2,7 @@
 // a conferência) está em open-finance-conversao.ts. Aqui entram o banco, o mcp.ai e a transação. O mcp.ai é lido FORA da
 // transação (é demorado); dentro, com o grupo trancado, a configuração de hoje é relida e só se grava o que conferiu: a lista,
 // as respostas, o marcador e o log. Recusa ou falha não gravam nada, nem a lista.
-import { and, eq } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { grupos, openFinanceContas, openFinanceConversoes } from '@/lib/db/schema'
 import { travarGrupo } from '@/lib/cnpj-da-loja-cadastro'
@@ -109,7 +109,7 @@ export async function converterGrupo({ grupoId, usuarioId }: { grupoId: string; 
       for (const r of proposta.respostas) {
         await tx.update(openFinanceContas).set({
           pix: r.pix, pixCustoTaxa: r.pixCustoTaxa ?? undefined, despesa: r.despesa, despesaDesde: r.despesaDesde,
-          respondidoEm: new Date(), respondidoPor: usuarioId,
+          respondidoEm: sql`now()`, respondidoPor: usuarioId,
         }).where(and(eq(openFinanceContas.grupoId, grupo.id), eq(openFinanceContas.contaId, grupo.contaId), eq(openFinanceContas.contaMcpai, r.contaMcpai)))
       }
 
