@@ -460,6 +460,28 @@ test('NF de venda sem a classificação do IBS/CBS: a prévia já fecha o botão
   assert.deepEqual([r.posts.length, r.gets.length], [0, 0])
 })
 
+// A tela não tem o campo da classificação: uma chamada direta à action com outro valor não pode furar a trava nem trocar o da venda.
+test('pedido forjado com classificação do IBS/CBS numa venda que saiu sem ela: recusa, sem linha nem chamada à NG', async () => {
+  const SEM_CLASSIFICACAO = 'A NF de venda saiu sem a classificação tributária do IBS/CBS: a devolução pelo MOVA não sai. Fale com o suporte.'
+  const f = await cenario(montarNfeVendaMoto(dadosDaVenda('mova-orig-forjada-sem'), { ...REGRA, cstIbsCbs: null, classTribIbsCbs: null }))
+  logado(f.admId)
+  const r = rede(f)
+  const res = await actions.transmitirDevolucaoAction(f.notaId, 'Cliente devolveu a moto', camposDaTela({ classTribIbsCbs: '999999' }))
+  assert.deepEqual([res.ok, erroDe(res)], [false, SEM_CLASSIFICACAO])
+  assert.equal((await linhasDaNota(f.notaId)).length, 0)
+  assert.deepEqual([r.posts.length, r.gets.length], [0, 0])
+})
+
+test('pedido forjado com outra classificação do IBS/CBS: a nota sai com a da venda', async () => {
+  const f = await cenario(montarNfeVendaMoto(dadosDaVenda('mova-orig-forjada-com'), { ...REGRA, classTribIbsCbs: '011003' }))
+  logado(f.admId)
+  const r = rede(f)
+  const res = await actions.transmitirDevolucaoAction(f.notaId, 'Cliente devolveu a moto', camposDaTela({ classTribIbsCbs: '999999' }))
+  assert.equal(res.ok, true, erroDe(res))
+  assert.equal(r.posts.length, 1)
+  assert.equal(r.posts[0].itens[0].impostos.ibsCbs.classificacaoTributaria, '011003')
+})
+
 test('descartar: só Enviando há 15 minutos e com a NG sem conhecer o id; se ela conhece, atualiza e não descarta', async () => {
   const f = await cenario()
   logado(f.admId)

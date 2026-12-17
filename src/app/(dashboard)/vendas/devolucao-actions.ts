@@ -219,6 +219,10 @@ export async function transmitirDevolucaoAction(notaId: string, motivo: string, 
     if (!c.ok) return { ok: false, error: c.erro }
     const payloadOriginal = payloadDaVenda(nota.payload)
     if (!payloadOriginal) return { ok: false, error: SEM_DADOS_DA_VENDA }
+    // A tela não tem o campo da classificação do IBS/CBS: ela sai só da NF de venda, nunca do pedido (que uma chamada direta pode forjar).
+    const classTribIbsCbs = camposIniciais(payloadOriginal).classTribIbsCbs
+    if (!classificacaoIbsCbsValida(classTribIbsCbs)) return { ok: false, error: VENDA_SEM_CLASSIFICACAO_IBSCBS }
+    const camposDaNota: CamposFiscaisTela = { ...c.campos, classTribIbsCbs }
 
     // A credencial é a do CNPJ da nota original, e o ambiente dela tem de ser o da nota.
     const cfg = await configDaNotaDoPapel(nota.cnpjGrupoId, usuario.papel)
@@ -282,7 +286,7 @@ export async function transmitirDevolucaoAction(notaId: string, motivo: string, 
           clienteNome: payloadOriginal.cliente.nome, chassi, ambiente, motivo: m.motivo, emitidaPor: usuario.id, aPartirDe,
           filtroDaConta: filtroDeNfDaConta(usuario),
           esperado: { idExterno: escolha.idExterno, reenviaId: escolha.reenvia?.id ?? null },
-          montar: idExterno => montarNfeDevolucao({ idExterno, ambiente, original, campos: c.campos, motivo: m.motivo }),
+          montar: idExterno => montarNfeDevolucao({ idExterno, ambiente, original, campos: camposDaNota, motivo: m.motivo }),
         })
         // O reenvio apagou o motivo da recusa anterior: ele fica no log, na mesma transação (como gravarEnvio, #347).
         // Se o log falhar, o reenvio cai antes de qualquer envio à Nota Gateway.
