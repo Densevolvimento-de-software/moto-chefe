@@ -1316,7 +1316,8 @@ export async function nfePropriaDisponivelAction(motoId: string): Promise<Dispon
       emissor, () => configNotaGatewayDoCnpj(emissor.cnpjGrupoId), () => faltasParaEmitir(emissor.grupoId, emissor.cnpjGrupoId),
       podeReceberPermissaoNfSaida(usuario.papel), emissor.outroCnpj,
     )
-    return { ...emissao, tributacaoEditavel: false }
+    // A forma da janela segue a chave do grupo que emite, a mesma que `montarEmissao` lê para a prévia (#842): janela e conferência não discordam.
+    return { ...emissao, tributacaoEditavel: emissao.disponivel && await liberadaParaGrupo(CHAVE_NF_TRIBUTACAO_EDITAVEL, emissor.grupoId) }
   } catch (err) {
     unstable_rethrow(err)
     console.error('[nf-disponivel]', motivoDoErro(err))
