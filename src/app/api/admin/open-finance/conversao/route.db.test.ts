@@ -344,7 +344,7 @@ test('E19: sem URL própria (só a global no ambiente), inativo, custo acima de 
   for (const [g, motivo] of casos) {
     const r = await chamar({ grupoId: g.grupoId })
     assert.deepEqual([r.status, r.corpo.situacao, r.corpo.motivos], [409, 'recusada', [motivo]], motivo)
-    assert.deepEqual((await estadoDe(g)).linhas.length === 0 || g === convertido, true, motivo)
+    if (g !== convertido) assert.deepEqual((await estadoDe(g)).linhas, [], motivo)
   }
   assert.equal(urlsChamadas.length, abertasAntes, 'nenhuma chamada ao mcp.ai nas recusas')
   assert.deepEqual(await estadoDe(convertido), antes, 'converter de novo não mexe em nada')
@@ -373,10 +373,7 @@ test('E18: outra leitura mais nova, ou a URL trocada, durante a conversão: a le
   ] as const) {
     const g = await grupo('a')
     await geralLiga(g)
-    instalarContas([conta(novoId('c-cnpj'), { titular: g.cnpj })])
-    falso!.restaurar()
     instalar({ contas: { BANK: [conta(novoId('c-cnpj'), { titular: g.cnpj })] } }, () => mudarNoMeio(g))
-    const meio = await estadoDe(g)
 
     const r = await chamar({ grupoId: g.grupoId })
     falso?.restaurar()
@@ -385,7 +382,8 @@ test('E18: outra leitura mais nova, ou a URL trocada, durante a conversão: a le
     const depois = await estadoDe(g)
     assert.deepEqual([depois.marcador, depois.log], [[], []], rotulo)
     assert.ok(depois.linhas.every(l => l.respondido_em === null), rotulo)
-    assert.equal(depois.linhas.length, meio.linhas.length + (rotulo === 'leitura mais nova' ? 1 : 0), rotulo)
+    // A lista da conversão não entrou: só sobra a linha que o próprio teste pôs no meio da leitura.
+    assert.equal(depois.linhas.length, rotulo === 'leitura mais nova' ? 1 : 0, rotulo)
   }
 })
 
