@@ -161,3 +161,38 @@ test('a URL não vai para o HTML nem para a tela depois de gravar', async () => 
   assert.ok(!document.body.innerHTML.includes('segredo-ficticio'))
   assert.ok(!textoDaTela().includes('segredo-ficticio'))
 })
+
+// O texto que o leitor de tela lê junto com o campo: o que cada id de `aria-describedby` aponta.
+const descricaoDoCampo = () => (campo().getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean)
+  .map(id => document.getElementById(id)?.textContent ?? `(id ${id} sem elemento)`).join(' | ')
+const AJUDA = 'Gravada cifrada. Não volta para esta tela, não vai ao log e não aparece em erro.'
+
+test('o campo é descrito pela ajuda, pela frase "Este grupo já tem uma URL." só quando há URL, e pela frase de erro quando há', async () => {
+  const sem = await montar({ temUrl: false }, { ok: true, dados: { ok: false, situacao: 'falhou', erro: 'A URL não respondeu. Confira o endereço no mcp.ai.' } })
+  assert.equal(descricaoDoCampo(), AJUDA)
+  await sem.preencher('url-do-grupo', URL_COLADA)
+  await salvar(sem)
+  assert.equal(descricaoDoCampo(), `A URL não respondeu. Confira o endereço no mcp.ai. | ${AJUDA}`)
+  await sem.desmontar()
+
+  const com = await montar({ temUrl: true })
+  assert.equal(descricaoDoCampo(), `Este grupo já tem uma URL. | ${AJUDA}`)
+})
+
+test('depois de "Trocar URL" que falha o foco fica no campo, com a URL colada, para corrigir; Cancelar devolve o foco a quem abriu a confirmação', async () => {
+  const t = await montar({ temUrl: true }, { ok: true, dados: { ok: false, situacao: 'falhou', erro: 'A URL não respondeu. Confira o endereço no mcp.ai. A URL anterior segue valendo.' } })
+  await t.preencher('url-do-grupo', URL_COLADA)
+
+  await t.act(async () => { botao('Salvar URL')!.focus() })
+  await salvar(t)
+  await t.clique('Cancelar')
+  await esperar(DEPOIS_DA_ANIMACAO_MS)
+  assert.ok(document.activeElement === botao('Salvar URL'), `Cancelar: o foco voltou para ${document.activeElement?.tagName}`)
+
+  await salvar(t)
+  await t.clique('Trocar URL', 30)
+  await esperar(DEPOIS_DA_ANIMACAO_MS)
+  assert.equal(alerta(), 'A URL não respondeu. Confira o endereço no mcp.ai. A URL anterior segue valendo.')
+  assert.ok(document.activeElement === campo(), `Trocar URL que falhou: o foco está em ${document.activeElement?.tagName}`)
+  assert.equal(campo().value, URL_COLADA)
+})
