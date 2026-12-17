@@ -27,6 +27,10 @@ type Props = {
 // Depois de `className`, para a forma do painel vencer a largura e a altura que quem chama pediu para o diálogo de sempre.
 const FORMA_DE_PAINEL = 'sm:h-[94dvh] sm:max-h-[94dvh] sm:max-w-[720px] lg:top-0 lg:right-0 lg:left-auto lg:h-dvh lg:max-h-none lg:w-[760px] lg:max-w-none lg:translate-x-0 lg:translate-y-0 lg:rounded-none lg:border-l lg:border-border lg:ring-0 lg:data-open:slide-in-from-right-12 lg:data-open:zoom-in-100 lg:data-closed:slide-out-to-right-12 lg:data-closed:zoom-out-100 motion-reduce:data-open:animate-none motion-reduce:data-closed:animate-none'
 
+// O protótipo escurece o fundo do painel a ~45% (o desfoque de 4 px já vem do véu comum). Não há token de véu no globals.css e `bg-foreground`
+// clarearia o tema escuro, então é preto, como o véu comum.
+const VEU_DO_PAINEL = 'bg-black/45' // cor-fixa-ok: o véu escurece a página nos dois temas
+
 /**
  * Diálogo que no celular ocupa a tela, como uma página, com a seta de voltar; do sm para cima é um
  * diálogo comum com o X.
@@ -36,6 +40,7 @@ export function DialogoTelaCheia({ aberto, onFechar, titulo, descricao, travado 
     <Dialog open={aberto} onOpenChange={o => { if (!o) onFechar() }} disablePointerDismissal={!fechaClicandoFora}>
       <DialogContent
         showCloseButton={false}
+        overlayClassName={lateral ? VEU_DO_PAINEL : undefined}
         // jsdom não calcula media query: a marca é o que o teste e a Etapa 6 leem; o desenho é o CSS acima.
         data-forma={lateral ? 'painel' : undefined}
         className={cn(
