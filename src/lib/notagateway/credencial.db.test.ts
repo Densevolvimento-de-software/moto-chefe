@@ -583,7 +583,7 @@ test('#940: id colado em maiúsculas e com espaços: grava em minúsculas e cons
   }), Desfazer)
 })
 
-test('#940: o mesmo id em maiúsculas, de outro CNPJ do grupo, já vinculado (linha antiga em maiúsculas), é recusado sem consultar a NG', async () => {
+test('#940: id em minúsculas já vinculado a outro CNPJ do grupo numa linha antiga em maiúsculas é recusado sem consultar a NG', async () => {
   await assert.rejects(db.transaction(async tx => {
     const c = await cenario(tx)
     const cnpjA = await cnpjIdDoGrupo(tx, c.grupo)

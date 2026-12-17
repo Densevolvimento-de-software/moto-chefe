@@ -419,7 +419,7 @@ test('#940: credencial em minúsculas e NG devolvendo o mesmo id em maiúsculas 
   assert.deepEqual(metodos(pedidos), ['GET', 'POST', 'GET'])
 })
 
-test('#940: id realmente diferente (outro GUID, mesmo com caixa igual à da credencial) continua barrado sem POST', async () => {
+test('#940: outro GUID na NG, com a credencial em maiúsculas, continua barrado sem POST', async () => {
   const pedidos = responderEmSequencia([empresaComId(OUTRO_GUID.toLowerCase())])
   assert.deepEqual(await gravarNumeracaoNaNg(cfgComId(GUID_MAIUSCULAS), pedido(), semBarreira), { tipo: 'barrada', barreira: { erro: FRASE_OUTRA_EMPRESA } })
   assert.deepEqual(metodos(pedidos), ['GET'])
