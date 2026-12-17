@@ -148,7 +148,7 @@ function rede(c: Cenario, inicial: Partial<Opcoes> = {}): Rede {
 const camposDaTela = (extra: Record<string, unknown> = {}) => ({
   natureza: 'Devolução de venda', cfop: '1411', cstIcms: '60', aliquotaIcms: '', baseIcms: '',
   cstPis: '01', aliquotaPis: '0,65', cstCofins: '01', aliquotaCofins: '3', cstIpi: '', aliquotaIpi: '',
-  cstIbsCbs: '', classTribIbsCbs: '', difal: {}, levarVeiculo: false, ...extra,
+  cstIbsCbs: '000', classTribIbsCbs: '000001', difal: {}, levarVeiculo: false, ...extra,
 }) as unknown as import('@/lib/notagateway/devolucao').CamposFiscaisTela
 
 const devolver = (notaId: string, motivo = 'Cliente devolveu a moto') => actions.transmitirDevolucaoAction(notaId, motivo, camposDaTela())
@@ -442,6 +442,22 @@ test('prévia: dados da original, campos iniciais com CFOP vazio e podeEmitir fe
   const depois = await actions.previsualizarDevolucaoAction(f.notaId)
   assert.equal(depois.ok && depois.podeEmitir, 'Já existe uma devolução desta nota')
   assert.equal(depois.ok && depois.devolucoes.length, 1)
+})
+
+test('NF de venda sem a classificação do IBS/CBS: a prévia já fecha o botão, e transmitir recusa sem gravar nem chamar a NG', async () => {
+  const SEM_CLASSIFICACAO = 'A NF de venda saiu sem a classificação tributária do IBS/CBS: a devolução pelo MOVA não sai. Fale com o suporte.'
+  const f = await cenario(montarNfeVendaMoto(dadosDaVenda('mova-orig-sem-classificacao'), { ...REGRA, cstIbsCbs: null, classTribIbsCbs: null }))
+  logado(f.admId)
+  const r = rede(f)
+  const previa = await actions.previsualizarDevolucaoAction(f.notaId)
+  assert.equal(previa.ok && previa.podeEmitir, SEM_CLASSIFICACAO)
+  assert.equal(previa.ok && previa.campos.classTribIbsCbs, '')
+
+  // A tela não tem o campo: o pedido leva o que a prévia trouxe, vazio.
+  const res = await actions.transmitirDevolucaoAction(f.notaId, 'Cliente devolveu a moto', camposDaTela({ cstIbsCbs: '', classTribIbsCbs: '' }))
+  assert.deepEqual([res.ok, erroDe(res)], [false, SEM_CLASSIFICACAO])
+  assert.equal((await linhasDaNota(f.notaId)).length, 0)
+  assert.deepEqual([r.posts.length, r.gets.length], [0, 0])
 })
 
 test('descartar: só Enviando há 15 minutos e com a NG sem conhecer o id; se ela conhece, atualiza e não descarta', async () => {

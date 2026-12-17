@@ -15,9 +15,10 @@ import { consultarNfe, enviarNfe, NfeRecusada, type ConfigNotaGateway, type NfeC
 import { configDaNotaDoPapel } from '@/lib/notagateway/config-da-nota'
 import { fraseDeErroNf } from './erro-nf-tela'
 import {
-  camposIniciais, JA_EXISTE_DEVOLUCAO, montarNfeDevolucao, payloadDaVenda, SEM_DADOS_DA_VENDA, validarCampos, validarMotivo,
+  camposIniciais, JA_EXISTE_DEVOLUCAO, montarNfeDevolucao, payloadDaVenda, SEM_DADOS_DA_VENDA, validarCampos, validarMotivo, VENDA_SEM_CLASSIFICACAO_IBSCBS,
   type CamposFiscaisTela, type NfeVendaPayload,
 } from '@/lib/notagateway/devolucao'
+import { classificacaoIbsCbsValida } from '@/lib/notagateway/ibscbs'
 import {
   aplicarRetornoDevolucao, CancelamentoEmAndamento, DevolucaoJaExiste, DevolucaoMudou, devolucaoDoUsuario, devolucoesDaNota, escolherDevolucao,
   gravarDevolucao, type ResultadoGravacao,
@@ -178,6 +179,7 @@ export async function previsualizarDevolucaoAction(notaId: string): Promise<Prev
 
     const pode = podeDevolverANota(usuario.papel, nota)
     let podeEmitir: string | null = pode.ok ? null : pode.erro
+    if (!podeEmitir && !classificacaoIbsCbsValida(campos.classTribIbsCbs)) podeEmitir = VENDA_SEM_CLASSIFICACAO_IBSCBS
     if (!podeEmitir && (await devolucaoViva(usuario, nota.id, nota.ambiente))) podeEmitir = JA_EXISTE_DEVOLUCAO
 
     return {

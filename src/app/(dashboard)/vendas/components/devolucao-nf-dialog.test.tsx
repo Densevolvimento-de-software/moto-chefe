@@ -35,7 +35,7 @@ const nota: NotaResumo = {
 }
 const campos: CamposFiscaisTela = {
   natureza: 'Devolução de venda', cfop: '', cstIcms: '60', aliquotaIcms: '0', baseIcms: '', cstPis: '98', aliquotaPis: '0',
-  cstCofins: '98', aliquotaCofins: '0', cstIpi: '', aliquotaIpi: '', cstIbsCbs: '', classTribIbsCbs: '', difal: {}, levarVeiculo: false,
+  cstCofins: '98', aliquotaCofins: '0', cstIpi: '', aliquotaIpi: '', cstIbsCbs: '000', classTribIbsCbs: '000001', difal: {}, levarVeiculo: false,
 }
 const original = { numero: '1234', serie: '1', data: '10/12/2026', cliente: 'Comprador Sintético', chassi: 'CHASSI-SINTETICO-0001', valor: 9990, emitente: 'Grupo Exemplo' }
 const previaDaNota = (extra: Partial<Extract<Previa, { ok: true }>> = {}): Previa => ({ ok: true, original, campos, interestadual: false, ciclomotor: false, devolucoes: [], podeEmitir: null, ...extra })
