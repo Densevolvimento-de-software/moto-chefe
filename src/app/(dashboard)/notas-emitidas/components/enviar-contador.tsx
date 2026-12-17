@@ -7,6 +7,8 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { plural } from '@/lib/texto'
+import { pedirEnvioAoContador } from './pedido-ao-contador'
 
 export type ResumoEnvio = {
   grupo: string
@@ -20,8 +22,6 @@ export type ResumoEnvio = {
   emailSalvo: string | null
   ultimoEnvio: string | null
 }
-
-const plural = (n: number, s: string, p: string) => `${n} ${n === 1 ? s : p}`
 
 /** "Enviar ao contador" (#402, variante C): resumo do que vai, e-mail editável que fica salvo no grupo. */
 export function EnviarContador({ resumo }: { resumo: ResumoEnvio }) {
@@ -39,29 +39,17 @@ export function EnviarContador({ resumo }: { resumo: ResumoEnvio }) {
     if (o) { setErro(null); setEnviado(null) }
   }
 
-  // Route Handler e não Server Action: o envio leva minutos (ver a rota).
   async function enviar() {
     setEnviando(true)
     setErro(null)
-    try {
-      const r = await fetch('/api/notas-emitidas/contador', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, de: resumo.de, ate: resumo.ate }),
-      })
-      const corpo = await r.json().catch(() => null)
-      if (!r.ok) {
-        setErro(corpo?.error ?? 'O envio falhou. Tente de novo.')
-        return
-      }
-      const faltaram = corpo?.faltaram > 0 ? ` ${plural(corpo.faltaram, 'arquivo não estava disponível', 'arquivos não estavam disponíveis')}; a lista foi no zip.` : ''
-      setEnviado(`${plural(corpo?.notas ?? total, 'nota enviada', 'notas enviadas')} para ${email}${corpo?.modo === 'link' ? ', por link' : ''}.${faltaram}`)
+    const r = await pedirEnvioAoContador({ email, de: resumo.de, ate: resumo.ate }, total)
+    if (r.ok) {
+      setEnviado(r.mensagem)
       router.refresh()
-    } catch {
-      setErro('O envio falhou. Confira a conexão e tente de novo.')
-    } finally {
-      setEnviando(false)
+    } else {
+      setErro(r.mensagem)
     }
+    setEnviando(false)
   }
 
   return (

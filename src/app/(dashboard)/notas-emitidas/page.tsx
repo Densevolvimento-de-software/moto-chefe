@@ -2,19 +2,22 @@ import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { getUsuarioLogado } from '@/lib/auth'
 import { usuarioPodeAcessar } from '@/lib/navegacao-servidor'
-import { grupoAtivoDaRequisicao } from '@/lib/grupo'
+import { cnpjsDoGrupo, grupoAtivoDaRequisicao } from '@/lib/grupo'
+import { grupoTemVariosCnpjs, rotuloDoCnpj } from '@/lib/grupo-cnpj'
 import { db } from '@/lib/db'
-import { anexarSituacaoDeInutilizacao, contarPorCategoria, listarNotasEmitidas } from '@/lib/queries/notas-emitidas'
+import { anexarSituacaoDeInutilizacao, contarPorCategoria, contarPorCategoriaDeCadaCnpj, listarNotasEmitidas } from '@/lib/queries/notas-emitidas'
 import { naSituacao, periodoBr, type Situacao } from '@/lib/notas-emitidas'
-import { diaBrt, periodoDoMesBrt } from '@/lib/data-venda'
+import { periodoDoMesBrt } from '@/lib/data-venda'
 import { podePedirInutilizacao } from '@/lib/notagateway/inutilizacao'
 import { listarFaixas } from '@/lib/notagateway/inutilizar-faixa'
-import { tamanhoEstimado } from '@/lib/notas-contador'
-import { emailDoContador, ultimoEnvioAoContador } from '@/lib/queries/notas-contador'
+import { avisoDoEnvioAntigo, envioNaLinha, tamanhoEstimado, ultimoEnvioDaPagina } from '@/lib/notas-contador'
+import { emailsDoContador, enviosAoContador } from '@/lib/queries/notas-contador'
+import { formatarCpfCnpj } from '@/lib/documento'
 import { Secao } from '../dashboard/components/painel-secoes'
 import { NotasFiltros } from './components/notas-filtros'
 import { NotasTabela } from './components/notas-tabela'
 import { EnviarContador } from './components/enviar-contador'
+import { EnviarContadorPorCnpj } from './components/enviar-contador-por-cnpj'
 import { HistoricoFaixas } from './components/historico-faixas'
 import { InutilizarFaixaDialogo } from './components/inutilizar-faixa-dialogo'
 
@@ -42,15 +45,26 @@ export default async function NotasEmitidasPage({
   const filtro = { grupoId: grupo.id, contaId: usuario.papel === 'admin_geral' ? null : grupo.contaId, ambiente, ...periodo } as const
   const doGrupo = { grupoId: filtro.grupoId, contaId: filtro.contaId }
   const podeInutilizar = podePedirInutilizacao(usuario.papel)
-  const [notas, contagem, contagemProducao, emailSalvo, ultimo, faixas] = await Promise.all([
+  const [notas, contagem, contagemProducao, emails, envios, faixas, cnpjs] = await Promise.all([
     listarNotasEmitidas(filtro), contarPorCategoria(filtro),
     // Ao contador vai só produção, mesmo com a tela em homologação.
     ambiente === 'Producao' ? null : contarPorCategoria({ ...filtro, ambiente: 'Producao' }),
-    emailDoContador(doGrupo), ultimoEnvioAoContador(doGrupo),
+    emailsDoContador(doGrupo), enviosAoContador(doGrupo),
     podeInutilizar ? listarFaixas(db, { grupoId: filtro.grupoId, contaId: filtro.contaId, ambiente }) : [],
+    cnpjsDoGrupo(grupo.contaId, grupo.id).then(l => l.sort((a, b) => rotuloDoCnpj(a).localeCompare(rotuloDoCnpj(b)))),
   ])
   const producao = contagemProducao ?? contagem
-  const ultimoEnvio = ultimo && `${diaBrt(ultimo.em)}, para ${ultimo.para}, ${ultimo.notas} ${ultimo.notas === 1 ? 'nota' : 'notas'}`
+  const varios = grupoTemVariosCnpjs(cnpjs)
+  // Com 2 ou mais CNPJs cada um tem o seu envio; o inativo só entra se tem nota no período (ainda dá para enviar).
+  const producaoPorCnpj = varios ? await contarPorCategoriaDeCadaCnpj({ ...filtro, ambiente: 'Producao' }) : {}
+  const linhasDoContador = cnpjs.flatMap(c => {
+    const { autorizada = 0, cancelada = 0 } = producaoPorCnpj[c.id] ?? {}
+    return !c.ativo && autorizada + cancelada === 0 ? [] : [{
+      id: c.id, razao: c.razaoSocial?.trim() || null, cnpj: formatarCpfCnpj(c.cnpj), ativo: c.ativo, autorizadas: autorizada, canceladas: cancelada,
+      tamanho: tamanhoEstimado(autorizada + cancelada), emailSalvo: emails[c.id] ?? null, ultimoEnvio: envioNaLinha(envios.porCnpj[c.id]),
+    }]
+  })
+  const ultimoEnvio = ultimoEnvioDaPagina(cnpjs.map(c => ({ id: c.id, nome: c.razaoSocial?.trim() || formatarCpfCnpj(c.cnpj) })), envios)
   const visiveis = await anexarSituacaoDeInutilizacao(notas.filter(n => naSituacao(n, situacao)), filtro)
   const total = (s: Situacao) => (s === 'todas' ? contagem.autorizada + contagem.cancelada + contagem.recusada + contagem.em_andamento : contagem[s])
   const comDocumento = situacao === 'todas' ? contagem.autorizada + contagem.cancelada
@@ -97,12 +111,13 @@ export default async function NotasEmitidasPage({
         acao={
           <div className="flex items-center gap-3">
             <span className="hidden text-sm text-muted-foreground md:inline">{total(situacao)} {total(situacao) === 1 ? 'nota' : 'notas'}</span>
-            <EnviarContador resumo={{
+            {varios && <EnviarContadorPorCnpj resumo={{ ...periodo, chave: `${params.de ?? ''}|${params.ate ?? ''}`, periodo: periodoBr(periodo.de, periodo.ate), linhas: linhasDoContador, envioAntigo: avisoDoEnvioAntigo(linhasDoContador, envios) }} />}
+            {!varios && <EnviarContador resumo={{
               grupo: grupo.nome, ...periodo, periodo: periodoBr(periodo.de, periodo.ate),
               autorizadas: producao.autorizada, canceladas: producao.cancelada,
               tamanho: tamanhoEstimado(producao.autorizada + producao.cancelada),
-              emailSalvo, ultimoEnvio,
-            }} />
+              emailSalvo: Object.values(emails)[0] ?? null, ultimoEnvio,
+            }} />}
           </div>
         }
       >
