@@ -180,7 +180,7 @@ test('Grupos: só o admin_geral, nem com liberação individual (#306)', () => {
 })
 
 // As actions dessas três telas só aceitam o papel principal admin_geral; sem a trava no menu, a liberação gravada
-// por pessoa abria a página e a busca era recusada (#897).
+// por pessoa abria a página, e a action recusava (#897).
 const SO_ADMIN_GERAL_897 = [
   { id: 'adesoes', href: '/admin/adesoes' },
   { id: 'mensalidades', href: '/admin/mensalidades' },
