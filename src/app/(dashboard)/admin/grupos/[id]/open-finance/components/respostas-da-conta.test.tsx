@@ -1,0 +1,238 @@
+// Perguntas por conta na lista do Open Finance do grupo (#634, PR 3b-2): Sim/Não de Despesas e do PIX, "Desde quando", "Custo do PIX" e o
+// Salvar de cada linha, na tabela (desktop) e no cartão (celular). A Server Action e o roteador são a fronteira de fora; a regra de cada linha
+// (`resumoDaLista`) e o componente rodam de verdade. As duas versões ficam no DOM ao mesmo tempo (o CSS esconde uma), cada uma com o seu estado.
+import { test, after, afterEach, mock } from 'node:test'
+import assert from 'node:assert/strict'
+import { montarDom } from '@/test/montar-dom'
+import { clicar, digitar } from '@/test/eventos-dom'
+import { esperar, montarDialogo } from '@/test/dialogo-em-tela'
+import type { ContaGuardada } from '@/lib/open-finance-contas'
+import { resumoDaLista } from '../linhas-da-lista'
+
+const { desmontar: desmontarDom } = montarDom()
+after(desmontarDom)
+
+const roteador = { refresh: mock.fn(), replace: mock.fn(), push: mock.fn() }
+const salvar = mock.fn<(...args: unknown[]) => Promise<unknown>>(async () => ({ ok: true, dados: undefined }))
+const mocks = [
+  mock.module('next/navigation', { namedExports: { useRouter: () => roteador, usePathname: () => '/admin/grupos', useSearchParams: () => new URLSearchParams() } }),
+  mock.module('../actions', { namedExports: { salvarRespostaAction: salvar } }),
+]
+after(() => { for (const m of mocks) m.restore() })
+
+const fetchOriginal = globalThis.fetch
+const montados: (() => Promise<void>)[] = []
+const zerarFronteiras = () => {
+  roteador.refresh.mock.resetCalls()
+  salvar.mock.resetCalls()
+  salvar.mock.mockImplementation(async () => ({ ok: true, dados: undefined }))
+}
+afterEach(async () => {
+  globalThis.fetch = fetchOriginal
+  zerarFronteiras()
+  for (const d of montados.splice(0)) await d()
+})
+
+const VISTA = new Date('2026-12-16T20:19:00Z')
+const conta = (o: Partial<ContaGuardada> = {}): ContaGuardada =>
+  ({ id: 'x', banco: 'Banco Ficticio', tipo: 'corrente', final: '2468', titularDocumento: null, vistaEm: VISTA, ausenteDesde: null,
+    pix: false, despesa: false, despesaDesde: null, pixCustoTaxa: '0.000000', respondidoEm: null, ...o })
+const respondida = (o: Partial<ContaGuardada> = {}) => conta({ respondidoEm: VISTA, ...o })
+
+type Props = Partial<{ convertido: boolean }>
+
+// Monta a lista e roda `corpo` uma vez com a tabela e outra com os cartões, cada uma com uma montagem nova.
+async function emCadaLayout(contas: ContaGuardada[], corpo: (c: Camada) => Promise<void>, { convertido = true }: Props = {}) {
+  for (const raiz of ['table', 'ul'] as const) {
+    globalThis.fetch = (async () => ({ json: async () => ({ ok: true, situacao: 'lida' }) })) as unknown as typeof fetch
+    const { ContasDoGrupo } = await import('./contas-do-grupo')
+    const linhas = resumoDaLista(contas, new Map()).linhas
+    const t = await montarDialogo(ContasDoGrupo, { grupoId: 'g1', temUrl: true, temIdsPix: false, convertido, linhas, presentes: contas.length, ultimaLeitura: null })
+    await t.act(async () => { await esperar(20) })
+    zerarFronteiras()
+    try { await corpo(camada(raiz)) } finally { await t.desmontar() }
+  }
+}
+
+function camada(tag: 'table' | 'ul') {
+  const raiz = document.querySelector(tag)!
+  const linha = (banco: string) => [...raiz.querySelectorAll(tag === 'table' ? 'tbody tr' : 'li')].find(l => l.textContent?.includes(banco))!
+  // Na tabela o erro fica na linha seguinte; no cartão, dentro dele.
+  const erro = (banco: string) => (tag === 'table' ? linha(banco).nextElementSibling : linha(banco))?.querySelector('[role="alert"]')?.textContent ?? null
+  const radios = (banco: string, rotulo: string) => [...linha(banco).querySelectorAll<HTMLButtonElement>(`[role="radiogroup"][aria-label="${rotulo}"] [role="radio"]`)]
+  const marcado = (banco: string, rotulo: string) => radios(banco, rotulo).map(r => r.getAttribute('aria-checked') === 'true' ? r.textContent : null).filter(Boolean)[0] ?? null
+  const campo = (banco: string, rotulo: string) => [...linha(banco).querySelectorAll('label')].find(l => l.textContent?.startsWith(rotulo))?.querySelector('input') ?? null
+  const botaoSalvar = (banco: string) => [...linha(banco).querySelectorAll('button')].find(b => b.textContent === 'Salvar') as HTMLButtonElement | undefined
+  const escolher = (banco: string, rotulo: string, sim: boolean) => clicar(radios(banco, rotulo)[sim ? 0 : 1])
+  return { raiz, linha, erro, radios, marcado, campo, botaoSalvar, escolher, tag }
+}
+type Camada = ReturnType<typeof camada>
+const DESPESAS = 'Entra em Despesas?'
+const PIX = 'Entra no PIX?'
+
+// Cenário 23.
+test('conta nova: Despesas e PIX sem nada marcado, sem "Desde quando" nem "Custo do PIX", e o Salvar fica travado até as duas respostas', async () => {
+  await emCadaLayout([conta()], async c => {
+    assert.equal(c.marcado('Banco Ficticio', DESPESAS), null)
+    assert.equal(c.marcado('Banco Ficticio', PIX), null)
+    assert.equal(c.campo('Banco Ficticio', 'Desde quando'), null)
+    assert.equal(c.campo('Banco Ficticio', 'Custo do PIX'), null)
+    assert.equal(c.botaoSalvar('Banco Ficticio')?.disabled, true, c.tag)
+    await c.escolher('Banco Ficticio', DESPESAS, false)
+    assert.equal(c.botaoSalvar('Banco Ficticio')?.disabled, true, 'falta o PIX')
+    await c.escolher('Banco Ficticio', PIX, false)
+    assert.equal(c.botaoSalvar('Banco Ficticio')?.disabled, false)
+  })
+})
+
+test('conta respondida: a tela começa com o que está gravado (Sim com a data e o custo, ou Não)', async () => {
+  await emCadaLayout([respondida({ banco: 'Banco Sim', despesa: true, despesaDesde: '2026-01-01', pix: true, pixCustoTaxa: '0.008000' }), respondida({ banco: 'Banco Nao' })], async c => {
+    assert.deepEqual([c.marcado('Banco Sim', DESPESAS), c.marcado('Banco Sim', PIX)], ['Sim', 'Sim'])
+    assert.equal(c.campo('Banco Sim', 'Desde quando')?.value, '2026-01-01')
+    assert.equal(c.campo('Banco Sim', 'Custo do PIX')?.value, '0,80')
+    assert.deepEqual([c.marcado('Banco Nao', DESPESAS), c.marcado('Banco Nao', PIX)], ['Não', 'Não'])
+    assert.equal(c.campo('Banco Nao', 'Desde quando'), null)
+    assert.equal(c.campo('Banco Nao', 'Custo do PIX'), null)
+  })
+})
+
+test('"Desde quando" só aparece com Despesas "Sim"; ao responder "Não" a data se apaga, e "Sim" de novo pede a data vazia', async () => {
+  await emCadaLayout([conta()], async c => {
+    await c.escolher('Banco Ficticio', DESPESAS, true)
+    const desde = c.campo('Banco Ficticio', 'Desde quando')!
+    assert.equal(desde.type, 'date')
+    await digitar(desde, '2026-03-05')
+    assert.equal(c.campo('Banco Ficticio', 'Desde quando')?.value, '2026-03-05')
+    await c.escolher('Banco Ficticio', DESPESAS, false)
+    assert.equal(c.campo('Banco Ficticio', 'Desde quando'), null)
+    await c.escolher('Banco Ficticio', DESPESAS, true)
+    assert.equal(c.campo('Banco Ficticio', 'Desde quando')?.value, '')
+  })
+})
+
+test('"Custo do PIX" só aparece com PIX "Sim"; ao responder "Não" o custo digitado fica guardado na tela, e "Sim" de novo o devolve', async () => {
+  await emCadaLayout([respondida({ pix: true, pixCustoTaxa: '0.008000' })], async c => {
+    await digitar(c.campo('Banco Ficticio', 'Custo do PIX')!, '0,50')
+    await c.escolher('Banco Ficticio', PIX, false)
+    assert.equal(c.campo('Banco Ficticio', 'Custo do PIX'), null)
+    await c.escolher('Banco Ficticio', PIX, true)
+    assert.equal(c.campo('Banco Ficticio', 'Custo do PIX')?.value, '0,50')
+  })
+})
+
+test('Salvar manda o grupo, a linha e só as respostas que aparecem: com a data e o custo no "Sim", sem eles no "Não"', async () => {
+  await emCadaLayout([conta({ id: 'linha-1' })], async c => {
+    await c.escolher('Banco Ficticio', DESPESAS, true)
+    await digitar(c.campo('Banco Ficticio', 'Desde quando')!, '2026-03-05')
+    await c.escolher('Banco Ficticio', PIX, true)
+    await digitar(c.campo('Banco Ficticio', 'Custo do PIX')!, '0,80')
+    await clicar(c.botaoSalvar('Banco Ficticio'))
+    assert.deepEqual(salvar.mock.calls.map(x => x.arguments), [['g1', 'linha-1', { despesa: true, despesaDesde: '2026-03-05', pix: true, custo: '0,80' }]])
+
+    salvar.mock.resetCalls()
+    await c.escolher('Banco Ficticio', DESPESAS, false)
+    await c.escolher('Banco Ficticio', PIX, false)
+    await clicar(c.botaoSalvar('Banco Ficticio'))
+    assert.deepEqual(salvar.mock.calls.map(x => x.arguments), [['g1', 'linha-1', { despesa: false, despesaDesde: null, pix: false }]])
+  })
+})
+
+test('salvou: atualiza a página uma vez e não mostra erro', async () => {
+  await emCadaLayout([respondida()], async c => {
+    await clicar(c.botaoSalvar('Banco Ficticio'))
+    assert.equal(roteador.refresh.mock.callCount(), 1)
+    assert.equal(c.erro('Banco Ficticio'), null)
+  })
+})
+
+test('recusa do servidor: a frase aparece só na linha salva, a outra linha segue como estava, e o próximo Salvar certo a apaga', async () => {
+  await emCadaLayout([respondida({ id: 'a', banco: 'Banco Alfa' }), respondida({ id: 'b', banco: 'Banco Beta', final: '1111' })], async c => {
+    salvar.mock.mockImplementationOnce(async () => ({ ok: false, erro: 'O custo do PIX vai de 0% a 10%.' }))
+    await c.escolher('Banco Beta', PIX, true)
+    await digitar(c.campo('Banco Beta', 'Custo do PIX')!, '20')
+    await clicar(c.botaoSalvar('Banco Alfa'))
+    assert.equal(c.erro('Banco Alfa'), 'O custo do PIX vai de 0% a 10%.')
+    assert.equal(c.erro('Banco Beta'), null)
+    assert.equal(c.campo('Banco Beta', 'Custo do PIX')?.value, '20', 'a linha que ninguém salvou segue com o que foi digitado')
+    assert.equal(roteador.refresh.mock.callCount(), 0)
+    assert.equal(c.botaoSalvar('Banco Alfa')?.disabled, false)
+
+    await clicar(c.botaoSalvar('Banco Alfa'))
+    assert.equal(c.erro('Banco Alfa'), null)
+    assert.deepEqual(salvar.mock.calls.map(x => x.arguments[1]), ['a', 'a'])
+  })
+})
+
+test('falha inesperada da action: frase de "tente de novo" na linha, e o botão volta', async () => {
+  await emCadaLayout([respondida()], async c => {
+    salvar.mock.mockImplementationOnce(async () => { throw new Error('queda') })
+    await clicar(c.botaoSalvar('Banco Ficticio'))
+    assert.equal(c.erro('Banco Ficticio'), 'Não deu para salvar agora. Tente de novo.')
+    assert.equal(c.botaoSalvar('Banco Ficticio')?.disabled, false)
+  })
+})
+
+// Cenário 25.
+test('clique duplo no Salvar: o botão e as perguntas ficam travados enquanto envia e a action roda uma vez', async () => {
+  await emCadaLayout([respondida()], async c => {
+    let terminar: (r: unknown) => void = () => {}
+    salvar.mock.mockImplementationOnce(() => new Promise(ok => { terminar = ok }))
+    const botao = c.botaoSalvar('Banco Ficticio')!
+    await clicar(botao)
+    await clicar(botao)
+    assert.equal(salvar.mock.callCount(), 1)
+    assert.equal(botao.disabled, true)
+    assert.ok(c.radios('Banco Ficticio', PIX).every(r => r.disabled), 'as perguntas não mudam no meio do envio')
+    const { act } = await import('react')
+    await act(async () => { terminar({ ok: true, dados: undefined }); await esperar(5) })
+    assert.equal(botao.disabled, false)
+    assert.equal(roteador.refresh.mock.callCount(), 1)
+  })
+})
+
+test('grupo não convertido: mostra as perguntas travadas, sem Salvar, e a frase que manda converter antes', async () => {
+  await emCadaLayout([respondida()], async c => {
+    assert.equal(c.botaoSalvar('Banco Ficticio'), undefined)
+    assert.ok(c.radios('Banco Ficticio', DESPESAS).every(r => r.disabled))
+    assert.ok(document.body.textContent?.includes('Converta este grupo antes de responder.'))
+  }, { convertido: false })
+  await emCadaLayout([respondida()], async c => {
+    assert.ok(c.botaoSalvar('Banco Ficticio'))
+    assert.equal(document.body.textContent?.includes('Converta este grupo antes de responder.'), false)
+  })
+})
+
+// Cenário 24.
+test('poupança, cartão, conta que sumiu e titular de outra Rede: texto no lugar das perguntas, sem Sim/Não e sem Salvar', async () => {
+  const contas = [
+    conta({ id: '1', banco: 'Banco Poup', tipo: 'poupanca' }),
+    conta({ id: '2', banco: 'Banco Cart', tipo: 'cartao' }),
+    respondida({ id: '3', banco: 'Banco Sumido', ausenteDesde: VISTA, despesa: true, despesaDesde: '2026-01-01', pix: true, pixCustoTaxa: '0.008000' }),
+    respondida({ id: '4', banco: 'Banco Alheio', titularDocumento: '45997418000153' }),
+  ]
+  // O titular de outra Rede vem do que o servidor sabe do CNPJ: aqui o mapa o põe como de outra Rede.
+  const { ContasDoGrupo } = await import('./contas-do-grupo')
+  globalThis.fetch = (async () => ({ json: async () => ({ ok: true, situacao: 'lida' }) })) as unknown as typeof fetch
+  const linhas = resumoDaLista(contas, new Map([['45997418000153', { tipo: 'outra_rede' as const, rede: 'Rede Outra' }]])).linhas
+  const t = await montarDialogo(ContasDoGrupo, { grupoId: 'g1', temUrl: true, temIdsPix: false, convertido: true, linhas, presentes: 3, ultimaLeitura: null })
+  montados.push(t.desmontar)
+  await t.act(async () => { await esperar(20) })
+  for (const tag of ['table', 'ul'] as const) {
+    const c = camada(tag)
+    const textoDe = (banco: string) => c.linha(banco).textContent ?? ''
+    assert.ok(textoDe('Banco Poup').includes('poupança fica fora'))
+    assert.ok(textoDe('Banco Cart').includes('aparece em Cartões'))
+    assert.ok(textoDe('Banco Sumido').includes('Sim, desde 01/01/2026 (guardado)') && textoDe('Banco Sumido').includes('Sim, custo 0,80% (guardado)'))
+    assert.equal(textoDe('Banco Alheio').split('Não entra').length - 1, 2)
+    for (const banco of ['Banco Poup', 'Banco Cart', 'Banco Sumido', 'Banco Alheio']) {
+      assert.equal(c.linha(banco).querySelector('[role="radiogroup"], button, input'), null, `${banco}: sem controles (${tag})`)
+    }
+  }
+})
+
+test('o selo "nova, sem resposta" aparece só na conta corrente que ainda não foi respondida', async () => {
+  await emCadaLayout([conta({ banco: 'Banco Nova' }), respondida({ banco: 'Banco Velha', final: '1111' })], async c => {
+    assert.ok(c.linha('Banco Nova').textContent?.includes('nova, sem resposta'))
+    assert.equal(c.linha('Banco Velha').textContent?.includes('nova, sem resposta'), false)
+  })
+})

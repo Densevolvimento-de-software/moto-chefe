@@ -18,6 +18,8 @@ async function lerGrupo(id: string) {
     temUrl: sql<boolean>`coalesce(btrim(${grupos.mcpaiEndpointUrl}), '') <> ''`,
     // Só o fato: os IDs ficam no Editar grupo, e a troca da URL avisa para conferi-los.
     temIdsPix: sql<boolean>`coalesce(cardinality(${grupos.mcpaiContasPixIds}), 0) > 0`,
+    // O mesmo fato que o Salvar confere no servidor (open-finance-respostas.ts): sem a conversão (PR4), a página mostra as perguntas sem aceitar resposta.
+    convertido: sql<boolean>`exists (select 1 from open_finance_conversoes c where c.grupo_id = ${grupos.id})`,
   }).from(grupos).innerJoin(contas, eq(contas.id, grupos.contaId)).where(eq(grupos.id, id)).limit(1)
   return grupo ?? null
 }
@@ -42,7 +44,7 @@ export default async function OpenFinanceDoGrupoPage({ params }: { params: Promi
         <h1 className="text-2xl font-bold">Open Finance: {grupo.nome}</h1>
         <p className="text-muted-foreground text-sm">{grupo.rede} · uma URL para o grupo inteiro</p>
       </div>
-      <ContasDoGrupo grupoId={grupo.id} temUrl={grupo.temUrl} temIdsPix={grupo.temIdsPix} linhas={linhas} presentes={presentes} ultimaLeitura={ultimaLeitura} />
+      <ContasDoGrupo grupoId={grupo.id} temUrl={grupo.temUrl} temIdsPix={grupo.temIdsPix} convertido={grupo.convertido} linhas={linhas} presentes={presentes} ultimaLeitura={ultimaLeitura} />
     </div>
   )
 }
