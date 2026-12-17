@@ -799,7 +799,7 @@ export async function transmitirNfePropriaAction(
         : null
       if (recusa) return { ok: false, error: recusa }
     }
-    // A edição vale ou recusa já aqui: antes de consultar a Nota Gateway, escolher a tentativa ou gravar qualquer coisa (#842).
+    // A edição vale ou recusa já aqui: antes de escolher a tentativa, gravar ou enviar qualquer coisa (#842).
     const lida = await edicaoDoPedido(e, usuario, tributacao)
     if (!lida.ok) return lida
 
