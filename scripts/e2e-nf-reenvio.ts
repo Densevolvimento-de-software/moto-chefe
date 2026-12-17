@@ -4,8 +4,9 @@
  * Parte 1, sem Nota Gateway: ao abrir "Emitir NF de saída" de uma venda cuja última
  * tentativa foi recusada, o diálogo abre na tela da recusa com os campos que o código
  * aponta (237 cliente, 778 moto, GW7324 só orientação, 301 só orientação, 302 a IE do
- * cliente; 539 avisa e deixa reenviar, com o passo da numeração só para o sócio), sem
- * travessão e sem "Só salvar", no desktop e no celular.
+ * cliente; 539 avisa e deixa reenviar, e o sócio, que não grava numeração, vê o pedido a um
+ * Admin Geral no lugar do passo e do link da numeração), sem travessão e sem "Só salvar",
+ * no desktop e no celular.
  *
  * Parte 2, com a Nota Gateway REAL em HOMOLOGAÇÃO (Grupo Teste Sul): recusa se o
  * grupo não estiver em homologação. (a) Emite pela tela uma moto com NCM inexistente,
@@ -143,14 +144,12 @@ async function telaDoCaso(pagina: Page, caso: Caso, tela: string) {
   } else if (cod === 'X') {
     confere(await ve('A SEFAZ recusou esta nota'), `${tela} ${cod}: título da recusa`)
     confere(await ve(`O número ${n} já foi usado em outra nota da empresa`), `${tela} ${cod}: "Por quê?" do número já usado`)
-    confere(await ve('reenviar volta com esta mesma recusa.'), `${tela} ${cod}: avisa que reenviar antes do acerto repete a recusa`)
+    confere(await ve(`no reenvio, esta pode continuar com o nº ${n}.`), `${tela} ${cod}: diz que acertar a numeração vale para as próximas e a nota segue com o mesmo número`)
     confere(!(await dialogo.innerText()).includes('sem gastar número'), `${tela} ${cod}: não promete "sem gastar número"`)
-    if (tela.startsWith('socio')) {
-      confere(await ve('somando as do MOVA e as do Bling.'), `${tela} ${cod}: sócio vê como achar o próximo número`)
-    } else {
-      confere(await ve('Peça a um Admin Geral ou Sócio para acertar a numeração com a Nota Gateway.'), `${tela} ${cod}: aux_adm pede ao Admin`)
-      confere(await dialogo.getByText('somando as do MOVA').count() === 0, `${tela} ${cod}: aux_adm não vê o passo da numeração`)
-    }
+    // Sócio e aux_adm não gravam numeração: os dois pedem a um Admin Geral, e nenhum é mandado ao bloco que não vê.
+    confere(await ve('Peça a um Admin Geral para acertar a numeração da NF-e em Admin › Notas fiscais.'), `${tela} ${cod}: pede ao Admin Geral`)
+    confere(await dialogo.getByText('somando as do MOVA').count() === 0, `${tela} ${cod}: não vê o passo da numeração`)
+    confere(await dialogo.getByRole('link', { name: 'Admin › Notas fiscais' }).count() === 0, `${tela} ${cod}: sem link para o bloco da numeração`)
     confere(await dialogo.getByRole('textbox').count() === 0, `${tela} ${cod}: sem campos`)
     confere(await botao(`Reenviar nº ${n}`).count() === 1, `${tela} ${cod}: "Reenviar nº ${n}" liberado`)
   } else if (cod === 'G') {
@@ -370,7 +369,7 @@ async function main() {
       await entrar(pagina)
       for (const caso of CASOS) await telaDoCaso(pagina, caso, t.nome)
     }
-    // 539 na visão do sócio: o passo de acertar a numeração é da configuração fiscal.
+    // 539 na visão do sócio: ele não grava numeração, então vê "Peça a um Admin Geral…" no lugar do passo e do link da configuração fiscal.
     for (const t of telas) {
       console.log(`\n▶ sócio ${t.nome}`)
       const pagina = await (await navegador.newContext({ locale: 'pt-BR', ...t.opcoes })).newPage()

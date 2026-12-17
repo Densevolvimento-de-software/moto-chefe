@@ -1885,6 +1885,27 @@ test('moto do CNPJ da loja: a prévia abre sem aviso de outro CNPJ (avisoEmissor
   assert.equal(previa.avisoEmissor, null)
 })
 
+test('prévia: o servidor manda podeGravarNumeracao verdadeiro só ao Admin Geral; o sócio configura o fiscal mas não grava a numeração, e o aux_adm e o vendedor também não', async () => {
+  const f = await cenario()
+  await ligarChave(f.grupoId)
+  const socioId = await semearUsuario(db, f, { papel: 'admin_socio', rotulo: 'socio', comGrupo: true, comConta: true })
+  const geralId = await semearUsuario(db, f, { papel: 'admin_geral', rotulo: 'geral', comConta: true })
+  network()
+  const porPapel: Record<string, { podeConfigurarFiscal: boolean; podeGravarNumeracao: boolean }> = {}
+  for (const [papel, id] of [['admin_geral', geralId], ['admin_socio', socioId], ['aux_adm', f.operadorId], ['vendedor', f.vendedorId]] as const) {
+    logado(id)
+    const previa = await actions.previsualizarNfePropriaAction(f.motoId)
+    if (!previa.ok) assert.fail(`${papel}: ${previa.error}`)
+    porPapel[papel] = { podeConfigurarFiscal: previa.podeConfigurarFiscal, podeGravarNumeracao: previa.podeGravarNumeracao }
+  }
+  assert.deepEqual(porPapel, {
+    admin_geral: { podeConfigurarFiscal: true, podeGravarNumeracao: true },
+    admin_socio: { podeConfigurarFiscal: true, podeGravarNumeracao: false },
+    aux_adm: { podeConfigurarFiscal: false, podeGravarNumeracao: false },
+    vendedor: { podeConfigurarFiscal: false, podeGravarNumeracao: false },
+  })
+})
+
 test('vendedor sem config do CNPJ: o aviso do botão é a mesma frase da prévia, com o CNPJ da loja e com o 2º CNPJ', async () => {
   const f = await cenario()
   await ligarChave(f.grupoId)

@@ -53,7 +53,7 @@ const preview: Extract<PreviaNfe, { ok: true }> = {
     },
     moto: { ncm: '87116000', cest: '' },
   },
-  podeConfigurarFiscal: false, avisoEmissor: null,
+  podeConfigurarFiscal: false, podeGravarNumeracao: false, avisoEmissor: null,
   nfAnoRevisao: false, observacaoDados: dadosDaObservacao, anosAnteriores: null,
 }
 
@@ -76,6 +76,8 @@ before(() => {
     salvarCestMotoAction: unexpectedAction, cancelarNfePropriaAction: unexpectedAction,
     cancelarNfeExtemporaneaAction: unexpectedAction, descartarTentativaAction: unexpectedAction,
   } }))
+  // O Link do Next lê `self` ao montar, que o JSDOM não tem: aqui ele só precisa ser um `<a>`.
+  modulos.push(mock.module('next/link', { defaultExport: ({ href, className, children }: { href: string; className?: string; children: React.ReactNode }) => createElement('a', { href, className }, children) }))
   modulos.push(mock.module('../../vendas/cartas-correcao-actions', { namedExports: {
     cartasDaNotaAction: unexpectedAction, descartarCartaAction: unexpectedAction,
     emitirCartaCorrecaoAction: unexpectedAction, reconsultarCartasAction: unexpectedAction,
@@ -586,4 +588,65 @@ test('texto editado que não traz o ano digitado mostra aviso e não bloqueia o 
   await marcarConferido(container)
   await click(/Transmitir teste/)
   assert.equal(chamadas[0][3], 'GARANTIA DA LOJA')
+})
+
+// ─── 539: o número já foi usado em outra nota (#628, PR12) ──────────────────────────────────────────────────────────────
+// O texto muda por quem grava a numeração: o servidor manda `podeGravarNumeracao` na prévia e a tela só o lê.
+
+const duplicidade = (o: Partial<NotaResumo> = {}): NotaResumo => ({ ...recusa478, motivoStatus: '539 - Rejeição: Duplicidade de NF-e', ...o })
+async function telaDaDuplicidade(nota: NotaResumo, extra: Partial<Extract<PreviaNfe, { ok: true }>> = {}, podeAdministrar = true) {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => ({ ...previaSemRenave, notas: [nota], ...extra }) }
+  return (await abrirPainel(podeAdministrar)).container
+}
+const passosDe = (container: Element) => [...container.querySelectorAll('ol > li')].map(li => li.textContent)
+const SO_O_ADMIN = { podeConfigurarFiscal: true, podeGravarNumeracao: true }
+
+test('539, Admin Geral: manda ao bloco Numeração da NF-e do ambiente da nota, com o link, e diz que gravar vale para as próximas e que a nota pode seguir com o mesmo número', async () => {
+  for (const [ambiente, nome] of [['Producao', 'Produção'], ['Homologacao', 'Homologação']] as const) {
+    const container = await telaDaDuplicidade(duplicidade({ ambiente }), { ...SO_O_ADMIN, ambiente })
+    assert.match(container.textContent ?? '', /E o número 650\? Já é de outra nota\. Acertar a numeração vale para as próximas; no reenvio, esta pode continuar com o nº 650\./)
+    assert.deepEqual(passosDe(container), [
+      `Em Admin › Notas fiscais, abra o CNPJ que emite esta nota e vá até Numeração da NF-e, em ${nome}.`,
+      'Grave o número seguinte ao da última nota emitida pela empresa nesta série, somando as do MOVA e as de outro sistema, como o Bling.',
+      'Depois, volte aqui e reenvie.',
+      'Se voltar a mesma recusa, peça à Nota Gateway para acertar o número desta nota.',
+    ])
+    const link = container.querySelector('ol a')
+    assert.equal(link?.getAttribute('href'), '/admin/notas-fiscais')
+    assert.equal(link?.textContent, 'Admin › Notas fiscais')
+    await act(async () => root!.unmount())
+    root = undefined
+    document.body.replaceChildren()
+  }
+})
+
+test('539, sócio, aux_adm e vendedor: pedem a um Admin Geral, sem link nem passo de numeração, mesmo o sócio que configura o fiscal', async () => {
+  for (const [quem, extra, podeAdministrar] of [['sócio', { podeConfigurarFiscal: true, podeGravarNumeracao: false }, true], ['aux_adm', {}, true], ['vendedor', {}, false]] as const) {
+    const container = await telaDaDuplicidade(duplicidade(), extra, podeAdministrar)
+    assert.deepEqual(passosDe(container), [
+      'Peça a um Admin Geral para acertar a numeração da NF-e em Admin › Notas fiscais.',
+      'Depois, volte aqui e reenvie.',
+      'Se voltar a mesma recusa, avise o Admin Geral: ele precisa pedir à Nota Gateway para acertar o número desta nota.',
+    ], quem)
+    assert.equal(container.querySelector('ol a'), null, `${quem} não é mandado ao bloco que não vê`)
+    assert.match(container.textContent ?? '', /Já é de outra nota\. Acertar a numeração vale para as próximas/)
+    await act(async () => root!.unmount())
+    root = undefined
+    document.body.replaceChildren()
+  }
+})
+
+test('539: sem número na nota a pergunta "E o número" some e o "O que fazer" fica; quando a nota sai por outro CNPJ, a frase do emissor vem antes dos passos do Admin Geral; nenhum texto promete que gravar resolve a nota', async () => {
+  const semNumero = await telaDaDuplicidade(duplicidade({ numero: null }), SO_O_ADMIN)
+  assert.ok(!(semNumero.textContent ?? '').includes('E o número'))
+  assert.equal(passosDe(semNumero).length, 4)
+  await act(async () => root!.unmount())
+  root = undefined
+  document.body.replaceChildren()
+
+  const comEmissor = await telaDaDuplicidade(duplicidade(), { ...SO_O_ADMIN, avisoEmissor: 'A NF desta moto sai pelo CNPJ 22.222.222/0001-22' })
+  const texto = comEmissor.textContent ?? ''
+  const frase = texto.indexOf('A NF desta moto sai pelo CNPJ 22.222.222/0001-22, que comprou a moto.')
+  assert.ok(frase >= 0 && frase < texto.indexOf('Em Admin › Notas fiscais, abra o CNPJ'), 'a frase do emissor vem antes dos passos')
+  assert.ok(!/resolv|sem gastar número|vai sair com o número novo/i.test(texto))
 })

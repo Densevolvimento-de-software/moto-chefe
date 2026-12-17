@@ -30,7 +30,8 @@ export function mensagemDeErroDaNg(err: unknown, podeOperarNf: boolean): string 
   return err instanceof ForaDaProducao ? mensagemForaDaProducao(podeOperarNf) : (err as Error).message
 }
 
-const NOME_AMBIENTE = { Producao: 'produção', Homologacao: 'homologação' } as const
+/** Como a tela chama o ambiente da Nota Gateway; no meio da frase, em minúsculas. */
+export const NOME_DO_AMBIENTE = { Producao: 'Produção', Homologacao: 'Homologação' } as const
 
 /** O ambiente gravado (texto) como a NG o entende: só Producao vale; o resto é homologação. */
 export function ambienteDaNg(valor: string): 'Homologacao' | 'Producao' {
@@ -43,6 +44,6 @@ export function ambienteDaNg(valor: string): 'Homologacao' | 'Producao' {
  */
 export function divergenciaDeAmbiente(notaAmbiente: string, grupoAmbiente: 'Homologacao' | 'Producao', acao: string): string | null {
   if (notaAmbiente === grupoAmbiente) return null
-  const nota = NOME_AMBIENTE[notaAmbiente as keyof typeof NOME_AMBIENTE] ?? notaAmbiente
-  return `Esta nota é de ${nota} e o grupo está em ${NOME_AMBIENTE[grupoAmbiente]}. Volte o ambiente em Admin, Notas fiscais, para ${acao}`
+  const nota = NOME_DO_AMBIENTE[notaAmbiente as keyof typeof NOME_DO_AMBIENTE]?.toLowerCase() ?? notaAmbiente
+  return `Esta nota é de ${nota} e o grupo está em ${NOME_DO_AMBIENTE[grupoAmbiente].toLowerCase()}. Volte o ambiente em Admin, Notas fiscais, para ${acao}`
 }
