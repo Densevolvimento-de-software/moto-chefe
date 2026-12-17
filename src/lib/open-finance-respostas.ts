@@ -95,7 +95,8 @@ async function grupoComSim(tx: Tx, grupoId: string, contaMcpai: string): Promise
 }
 
 // Os índices da 0249 são parciais: o planner só os usa se o WHERE repetir o predicado deles. O unique (grupo_id, conta_mcpai) não ajuda
-// com `grupo_id <>`, e sem o predicado a busca varria o índice inteiro a cada Salvar, com o grupo trancado.
+// com `grupo_id <>`, e sem o predicado a busca varria o índice inteiro a cada Salvar, com o grupo trancado. Espelha os índices: a linha
+// legado (conta que já está em dois grupos) sai só da trava da sua pergunta.
 const TEM_SIM = {
   pix: sql`${openFinanceContas.pix} and not ${openFinanceContas.legadoPix}`,
   despesa: sql`${openFinanceContas.despesa} and not ${openFinanceContas.legadoDespesa}`,
