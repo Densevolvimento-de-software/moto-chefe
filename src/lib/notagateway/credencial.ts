@@ -8,6 +8,7 @@ import { cnpjDoGrupoEscolhido } from '@/lib/grupo'
 import { FRASE_CNPJ_NAO_ENCONTRADO, somenteDigitos } from '@/lib/grupo-cnpj'
 import { tokenDaNotaGateway } from './token'
 import { avisoDaSituacao } from './avisos-cadastro'
+import { idDaEmpresaNg, mesmoIdDaEmpresaNg } from './id-empresa'
 
 /**
  * Credencial da Nota Gateway de um CNPJ do grupo (#446; por CNPJ desde o #628). Só o admin_geral
@@ -69,7 +70,7 @@ export async function salvarCredencial(
     .from(notagatewayConfig)
     .where(filtroDaCredencial)
     .limit(1)
-  const empresaId = data.empresaId.trim()
+  const empresaId = idDaEmpresaNg(data.empresaId)
   if (!atual && !empresaId) return { ok: false, erro: 'Informe o id da empresa na Nota Gateway para configurar este CNPJ.' }
 
   let aviso: string | null = null
@@ -79,12 +80,12 @@ export async function salvarCredencial(
       return { ok: false, erro: 'O id da empresa na Nota Gateway não está no formato certo. Copie de novo do painel da Nota Gateway.' }
     }
     // A recusa não identifica a Conta do vínculo existente.
-    const [outro] = await exec
-      .select({ cnpjGrupoId: notagatewayConfig.cnpjGrupoId })
+    // lower() só pré-filtra; quem decide é mesmoIdDaEmpresaNg, porque id fora de GUID diferencia caixa. Sem limit(1): a linha igual pode vir depois da de outra caixa.
+    const outros = await exec
+      .select({ empresaId: notagatewayConfig.empresaId })
       .from(notagatewayConfig)
-      .where(and(eq(notagatewayConfig.empresaId, empresaId), ne(notagatewayConfig.cnpjGrupoId, alvo.id)))
-      .limit(1)
-    if (outro) return { ok: false, erro: 'Essa empresa da Nota Gateway já está vinculada a outro CNPJ.' }
+      .where(and(sql`lower(${notagatewayConfig.empresaId}) = lower(${empresaId})`, ne(notagatewayConfig.cnpjGrupoId, alvo.id)))
+    if (outros.some(l => mesmoIdDaEmpresaNg(l.empresaId, empresaId))) return { ok: false, erro: 'Essa empresa da Nota Gateway já está vinculada a outro CNPJ.' }
 
     let cadastro: CadastroDaEmpresaNg
     try {

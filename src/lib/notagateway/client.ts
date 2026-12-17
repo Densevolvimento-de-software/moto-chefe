@@ -10,6 +10,7 @@ import { emissaoParaGravar, FRASE_EMPRESA_COM_PRODUCAO, FRASE_NUMERACAO_MUDOU, F
 import { somenteDigitos } from '@/lib/grupo-cnpj'
 import { ehObjeto } from '@/lib/objeto'
 import { codigoDocumentado, codigosDaRecusa } from './recusa'
+import { mesmoIdDaEmpresaNg } from './id-empresa'
 import { tokenDaNotaGateway } from './token'
 import { RecusaUsuario } from '@/lib/resultado-action'
 
@@ -415,7 +416,7 @@ export async function gravarNumeracaoNaNg(cfg: ConfigNotaGateway, p: PedidoDeNum
     return barrada({ erro: FRASE_CADASTRO_NAO_LIDO })
   }
   // `id` presente e igual ao da credencial: sem ele o POST poderia criar outra empresa, em vez de alterar esta.
-  const daEmpresa = typeof empresa.cnpj === 'string' && somenteDigitos(empresa.cnpj) === somenteDigitos(p.cnpj) && empresa.id === cfg.empresaId
+  const daEmpresa = typeof empresa.cnpj === 'string' && somenteDigitos(empresa.cnpj) === somenteDigitos(p.cnpj) && mesmoIdDaEmpresaNg(empresa.id, cfg.empresaId)
   if (!daEmpresa) return barrada({ erro: FRASE_OUTRA_EMPRESA })
   const emissao = emissaoParaGravar(empresa, p.ambiente)
   if (!emissao) return barrada({ erro: FRASE_CADASTRO_NAO_LIDO })
