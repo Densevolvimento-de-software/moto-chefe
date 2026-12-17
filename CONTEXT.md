@@ -233,11 +233,12 @@ pedido efetivado. Quando um PIX recebido aponta para um "pedido", é este.
 _Evitar_: pedido (sozinho), que se confunde com o pedido da fábrica
 
 **Precificação**:
-Tabela de preços de cada modelo no grupo, com as taxas de cada meio de pagamento. É de onde sai o
-preço mínimo.
+Tabela de preços de cada modelo em cada loja, com as taxas de cada meio de pagamento da loja. É de
+onde sai o preço mínimo. Só o custo do PIX é do grupo.
 
 **Preço mínimo**:
-Menor valor pelo qual um modelo pode ser vendido no grupo, conforme a precificação.
+Menor valor pelo qual um modelo pode ser vendido numa loja, conforme a precificação dela. Moto do
+Galpão Matriz vendida por outra loja vale o preço do Galpão, onde a venda é gravada.
 
 **Desconto**:
 Quanto o valor líquido da venda (depois das taxas do meio de pagamento) ficou abaixo do preço
