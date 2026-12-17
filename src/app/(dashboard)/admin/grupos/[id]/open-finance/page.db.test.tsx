@@ -90,7 +90,7 @@ test('chave desligada, ligada só para outro grupo, id inexistente e id que nem 
   })
 })
 
-// Cenário 18: sem erro de carga e sem ler nada do grupo: o redirecionamento vem antes de qualquer consulta.
+// Cenário 18: volta ao painel, igual para grupo real das Contas A e B, inexistente e id que nem é id.
 test('cada papel que não é admin_geral, das Contas A e B, volta ao painel, com grupo real ou inexistente', async () => {
   const a = await grupo('a')
   const b = await grupo('b')
