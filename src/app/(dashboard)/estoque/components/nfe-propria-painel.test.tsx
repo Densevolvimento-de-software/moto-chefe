@@ -934,3 +934,39 @@ test('venda já faturada na produção: as abas são só leitura e o Voltar ocup
   assert.equal(botao(container, /Emitir pelo MOVA/), undefined)
   assert.ok(botao(container, /^Voltar$/))
 })
+
+// O que só a administração corrige (RENAVE, ano, DIFAL) leva a marca na aba onde mora, e não só o motivo do rodapé. A conferência é montada
+// direto: pela tela de hoje o botão da recusa que leva a ela fica desligado nesse caso, então o painel inteiro não chega a este estado.
+async function abasPedindoAdministracao(difal: boolean) {
+  const { ConferenciaEmAbas } = await import('./conferencia-em-abas')
+  const container = document.createElement('div')
+  document.body.append(container)
+  const { createRoot } = await import('react-dom/client')
+  root = createRoot(container)
+  const nada = () => {}
+  await act(async () => root!.render(createElement(ConferenciaEmAbas, {
+    resumo: previaSemRenave.resumo!, vendaNumero: 1, comprador: previaSemRenave.correcao.comprador, chassi: null,
+    tributacao: tributacaoDoGrupo(false), teste: true, somenteLeitura: false, pedeAdministracao: true, podeAdministrar: false,
+    ano: null, veiculo: null, exigeEntrega: false, transporte: { modalidade: '' }, onTransporte: nada,
+    difal: difal ? { dados: { aliquotaInterna: '', fcp: '' }, onChange: nada } : null,
+    observacao: { padrao: 'GARANTIA PADRAO', editada: null, aviso: null, onMudar: nada },
+    conferiComo: null, conferido: false, onConferido: nada,
+    faltas: { veiculo: 0, entrega: false, difal: false, ano: false, administracao: true, observacao: null },
+    motivo: 'Peça à administração para o RENAVE, o ano ou o DIFAL desta nota.',
+  })))
+  return container
+}
+const marcaDeErro = (container: Element, aba: string) => abaDe(container, aba)?.querySelector('[aria-label="tem campo a corrigir"]')
+
+test('quem não administra e a nota espera RENAVE ou ano: a aba Moto e tributação leva a marca, não só o rodapé', async () => {
+  const container = await abasPedindoAdministracao(false)
+  assert.ok(marcaDeErro(container, 'Moto e tributação'))
+  assert.equal(marcaDeErro(container, 'Venda'), null)
+  assert.equal(marcaDeErro(container, 'Observação'), null)
+})
+
+test('quem não administra e a nota espera o DIFAL: a aba DIFAL leva a marca e a Moto e tributação não', async () => {
+  const container = await abasPedindoAdministracao(true)
+  assert.ok(marcaDeErro(container, 'DIFAL'))
+  assert.equal(marcaDeErro(container, 'Moto e tributação'), null)
+})
