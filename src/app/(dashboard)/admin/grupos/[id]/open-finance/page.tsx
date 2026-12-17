@@ -16,6 +16,8 @@ async function lerGrupo(id: string) {
     id: grupos.id, nome: grupos.nome, contaId: grupos.contaId, rede: contas.nome,
     // A URL é senha: daqui só sai se existe, e nunca o valor.
     temUrl: sql<boolean>`coalesce(btrim(${grupos.mcpaiEndpointUrl}), '') <> ''`,
+    // Só o fato: os IDs ficam no Editar grupo, e a troca da URL avisa para conferi-los.
+    temIdsPix: sql<boolean>`coalesce(cardinality(${grupos.mcpaiContasPixIds}), 0) > 0`,
   }).from(grupos).innerJoin(contas, eq(contas.id, grupos.contaId)).where(eq(grupos.id, id)).limit(1)
   return grupo ?? null
 }
@@ -40,7 +42,7 @@ export default async function OpenFinanceDoGrupoPage({ params }: { params: Promi
         <h1 className="text-2xl font-bold">Open Finance: {grupo.nome}</h1>
         <p className="text-muted-foreground text-sm">{grupo.rede} · uma URL para o grupo inteiro</p>
       </div>
-      <ContasDoGrupo grupoId={grupo.id} temUrl={grupo.temUrl} linhas={linhas} presentes={presentes} ultimaLeitura={ultimaLeitura} />
+      <ContasDoGrupo grupoId={grupo.id} temUrl={grupo.temUrl} temIdsPix={grupo.temIdsPix} linhas={linhas} presentes={presentes} ultimaLeitura={ultimaLeitura} />
     </div>
   )
 }
