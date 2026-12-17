@@ -1,6 +1,6 @@
 // mcp.ai falso só na fronteira de fora (fetch): responde em SSE como o mcp.ai real e simula cada etapa
-// (initialize, openfinance_list_accounts por tipo, saldo, force_sync). Não guarda a URL em nada que vá para o
-// console nem para a mensagem de um teste: quem chama só passa a URL, o helper não a lê.
+// (initialize, openfinance_list_accounts por tipo, saldo, force_sync). A URL vai só em `chamadas`, para o teste
+// distinguir as conexões; nada vai para o console. Use só URL de teste: um `deepEqual` que falhe imprime `chamadas`.
 
 export type RespostaLista =
   | 'ok' | 'sem-conteudo' | 'json-invalido' | 'sem-sse'
