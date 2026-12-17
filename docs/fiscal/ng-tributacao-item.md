@@ -1,6 +1,6 @@
 # Nota Gateway: a tributação do item da NF-e
 
-Resumo escrito à mão para decidir mudanças na tributação da NF-e de saída (#760, #841): o que a doc aceita no item, o que o MOVA manda hoje e de onde vem cada valor. Cite sempre a página oficial, não este arquivo.
+Resumo escrito à mão para decidir mudanças na tributação da NF-e de saída (#760, #841, #842): o que a doc aceita no item, o que o MOVA manda hoje e de onde vem cada valor. Cite sempre a página oficial, não este arquivo.
 
 - Emitir NF-e: https://docs.notagateway.com.br/v2/reference/emitir-nota-fiscal-nfe, `updatedAt` `2026-12-16T20:48:08.000Z` (lida por inteiro em 16/12/2026).
 - CST ICMS e CSOSN: https://docs.notagateway.com.br/v2/docs/cst-icms-e-csosn, `updatedAt` `2026-11-26T22:17:15.000Z`.
@@ -14,18 +14,18 @@ O corpo da emissão é o JSON da nota, com a tributação em `itens[].impostos`.
 
 | Campo (`itens[]`) | O que a doc traz | O que o MOVA manda e de onde vem |
 |---|---|---|
-| `cfop`, `ncm`, `cest` | texto; os exemplos usam CFOP de 4 dígitos e NCM de 8 | CFOP da regra, interno ou interestadual conforme a UF do comprador; NCM e CEST da ficha da moto; sem CEST, o campo não vai |
+| `cfop`, `ncm`, `cest` | texto; os exemplos usam CFOP de 4 dígitos e NCM de 8 | CFOP da regra, interno ou interestadual conforme a UF do comprador; NCM e CEST da ficha da moto; sem CEST, o campo não vai. Com a chave `nf_tributacao_editavel` ligada no grupo que emite, os três podem vir da edição da nota |
 | `impostos.icms.situacaoTributaria` | CST: 00, 10, 20, 30, 40, 41, 50, 51, 60, 70, 90. CSOSN: 101, 102, 103, 201, 202, 203, 300, 400, 500, 900 | CST da regra, interno ou interestadual conforme a UF do comprador |
-| `icms.origem` | 0 a 7, "o primeiro dígito" do CST (página de CST ICMS). A página descreve o CST com 3 dígitos e o CSOSN com 4, mas os exemplos mandam só a parte da situação e a origem à parte | `origemFixa` da regra, ou a origem da ficha pela regra do contador (entrada 1 sai 2, o resto passa igual, ficha vazia sai 0) |
+| `icms.origem` | 0 a 7, "o primeiro dígito" do CST (página de CST ICMS). A página descreve o CST com 3 dígitos e o CSOSN com 4, mas os exemplos mandam só a parte da situação e a origem à parte | `origemFixa` da regra, ou a origem da ficha pela regra do contador (entrada 1 sai 2, o resto passa igual, ficha vazia sai 0). Com a chave ligada, pode vir da edição da nota |
 | `icms.aliquota`, `icms.baseCalculo` | números, sem dizer quando valem | só na venda interestadual: alíquota da regra e base igual ao valor da venda |
 | outros campos de `icms` (modalidade e redução da base, ST) | estão no "JSON Completo" | não manda |
 | `impostos.pis` e `impostos.cofins` | `situacaoTributaria` e `porAliquota.aliquota`. CST: 01 a 09, 49, 50 a 56, 60 a 67, 70 a 75, 98, 99 | CST e alíquota da regra; a alíquota só vai dentro de `porAliquota` |
 | `impostos.ipi` | `situacaoTributaria` e `porAliquota.aliquota`. Saída: 50 a 55 e 99; o optante do Simples usa 99 ou deixa o IPI em branco | CST da regra com alíquota 0; sem CST na regra, o bloco não vai |
 | `impostos.ibsCbs` | `situacaoTributaria`, `classificacaoTributaria` e alíquotas de IBS e CBS (diferimento e redução). O exemplo curto só traz a classificação | CST e classificação da regra, sem alíquotas; sem classificação, o bloco não vai |
 | `impostos.percentualAproximadoTributos` | `simplificado.percentual`, ou `detalhado` com `percentualFederal`, `percentualEstadual` e `percentualMunicipal`, e `fonte` | `detalhado`, fonte IBPT, dos percentuais da regra; manda também os valores em reais, que a página não lista |
-| `naturezaOperacao` (nota) | texto; o exemplo usa "Venda" | natureza da regra |
+| `naturezaOperacao` (nota) | texto; o exemplo usa "Venda" | natureza da regra; com a chave ligada, pode vir da edição da nota |
 
-O que o MOVA manda sai de `tributacaoDaNota` (um valor só por nota, já resolvido para o destino da venda), e `montarNfeVendaMoto` só o escreve nesse formato.
+O que o MOVA manda sai de `tributacaoDaNota` (um valor só por nota, já resolvido para o destino da venda), e `montarNfeVendaMoto` só o escreve nesse formato. A regra e a ficha são o padrão; a edição da nota só o troca em cima (ver "Onde vive no MOVA").
 
 ## O que a doc NÃO diz
 
@@ -51,6 +51,7 @@ Cada item tem fonte escrita. Doc e item divergem? Vale o que foi testado; na dú
 ## Onde vive no MOVA
 
 - A escolha: `tributacaoDaNota` e `TributacaoNota`, `src/lib/notagateway/tributacao.ts` (ADR-0031, #841). A regra vem de `regras_fiscais_saida` (um registro por CNPJ), a ficha de `motos_fiscal`.
+- A edição da nota (#842, ADR-0031, chave `nf_tributacao_editavel` do grupo que emite): `src/lib/notagateway/tributacao-editada.ts`. `lerEdicao` lê só `naturezaOperacao`, `cfop`, `ncm`, `cest` e `origem` do pedido, e `aplicarEdicao` os põe por cima do padrão de `tributacaoDaNota`, só naquela nota; a regra e a ficha não mudam. A conferência no servidor é `edicaoDoPedido`, em `nfe-propria-actions.ts`.
 - A escrita no formato da NG: `montarNfeVendaMoto`, `src/lib/notagateway/payload.ts`. A recusa do NCM vazio e a da soma dos pagamentos ficam nele.
 - DIFAL: `src/lib/notagateway/difal.ts`; a UF do comprador decide se a venda é interestadual (`ehInterestadual`), na nota e na prévia.
 - Chamadas: a prévia e a transmissão em `src/app/(dashboard)/vendas/nfe-propria-actions.ts`; o reenvio da recusada passa pela transmissão.
