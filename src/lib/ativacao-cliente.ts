@@ -15,6 +15,7 @@ import { emailsComAcesso } from '@/lib/ativacao-usuarios'
 import { certificateIsAllowedForCnpj } from '@/lib/certificado-conta'
 import { cnpjsDoGrupo } from '@/lib/grupo'
 import { estadoDoCnpjParaEmitir, type EstadoDoCnpjParaEmitir } from '@/lib/notagateway/grupo-emissor'
+import { prepararLojaNova } from '@/lib/loja-nova'
 
 // "Ativar cliente" a partir da adesão (#292): leva o certificado A1 para a linha do CNPJ do contrato
 // e o login do portal da fábrica para a loja, sem passar pelo navegador.
@@ -76,10 +77,9 @@ export async function aplicarCertificadoDaAdesao(
   }
 
   const grupoId = a.grupo.id, uf = p.uf
-  // Tudo ou nada: certificado no grupo, segredo fora da adesão e linha no log. Recusa do certificado sai antes desses passos.
-  const gravado = await exec.transaction(async tx => {
-    const r = await salvarCertificado(grupoId, alvo.id, pfx, senha, uf, tx)
-    if (!r.ok) return r
+  // Tudo ou nada: certificado no grupo, segredo fora da adesão e linha no log.
+  await exec.transaction(async tx => {
+    await salvarCertificado(grupoId, alvo.id, pfx, senha, uf, tx)
     await tx.update(adesoesMova)
       .set({ certArquivo: null, certSenha: null, certificadoAplicadoEm: new Date() })
       .where(eq(adesoesMova.id, p.adesaoId))
@@ -87,9 +87,7 @@ export async function aplicarCertificadoDaAdesao(
       tipo: 'certificado_aplicado', usuarioId: p.usuarioId, grupoId,
       detalhe: { adesaoId: p.adesaoId, titular: dados.titular, validoAte: dados.validoAte.toISOString().slice(0, 10), uf },
     }, tx)
-    return r
   })
-  if (!gravado.ok) return { ok: false, erro: gravado.erro }
   return { ok: true, titular: dados.titular }
 }
 
@@ -156,6 +154,7 @@ export async function criarLojaDaAdesao(
   // data de ligação e a cobrança conta do 1º acesso.
   const loja = await exec.transaction(async tx => {
     const [nova] = await tx.insert(lojas).values({ nome, cidade, endereco, grupoId: a.grupo.id, cnpjGrupoId: contrato.cnpj.id, ...geo }).returning({ id: lojas.id })
+    await prepararLojaNova(tx, nova.id)
     await tx.update(adesoesMova).set({ lojaId: nova.id }).where(eq(adesoesMova.id, p.adesaoId))
     return nova
   })

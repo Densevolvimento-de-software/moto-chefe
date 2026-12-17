@@ -1,4 +1,6 @@
 // Envio das notas ao contador (#402): regras sem banco nem rede.
+import { diaBrt } from '@/lib/data-venda'
+import { formatarCpfCnpj } from '@/lib/documento'
 import { periodoBr, type CategoriaNota } from '@/lib/notas-emitidas'
 import { zipDasNotas, type Baixar } from '@/lib/notas-emitidas-arquivos'
 import { plural } from '@/lib/texto'
@@ -8,6 +10,8 @@ export const LIMITE_ANEXO_BYTES = 28 * 1024 * 1024
 
 export const VALIDADE_LINK_DIAS = 7
 
+export const FRASE_ESCOLHER_CNPJ_DO_ENVIO = 'Este grupo tem mais de um CNPJ. Escolha o CNPJ do envio.'
+
 // Média do staging (#402, 26/10): DANFE ~23 KB e XML ~8 KB por nota. Só para o resumo do diálogo.
 const BYTES_POR_NOTA = 31 * 1024
 
@@ -15,6 +19,37 @@ export function tamanhoEstimado(notas: number): { texto: string; porLink: boolea
   const bytes = notas * BYTES_POR_NOTA
   const mb = Math.round(bytes / (1024 * 1024))
   return { texto: mb < 1 ? 'menos de 1 MB' : `cerca de ${mb} MB`, porLink: bytes > LIMITE_ANEXO_BYTES }
+}
+
+export type UltimoEnvio = { em: string; para: string; notas: number }
+
+export type EnviosAoContador = { porCnpj: Record<string, UltimoEnvio>; antigo: UltimoEnvio | null }
+
+const envioPara = (e: UltimoEnvio, nome?: string) => `${diaBrt(e.em)}, ${nome ? `${nome}, ` : ''}para ${e.para}, ${plural(e.notas, 'nota', 'notas')}`
+
+/** A linha "Último envio ao contador": só o mais recente entre os de cada CNPJ e o antigo. Com 2 ou mais CNPJs diz de qual, ou "(grupo inteiro)". */
+export function ultimoEnvioDaPagina(cnpjs: readonly { id: string; nome: string }[], { porCnpj, antigo }: EnviosAoContador): string | null {
+  const [ultimo] = [
+    ...cnpjs.flatMap(c => (porCnpj[c.id] ? [{ envio: porCnpj[c.id], nome: c.nome }] : [])),
+    ...(antigo ? [{ envio: antigo, nome: undefined }] : []),
+  ].sort((x, y) => y.envio.em.localeCompare(x.envio.em))
+  if (!ultimo) return null
+  if (cnpjs.length < 2) return envioPara(ultimo.envio)
+  return ultimo.nome ? envioPara(ultimo.envio, ultimo.nome) : `${envioPara(ultimo.envio)} (grupo inteiro)`
+}
+
+/** O envio antigo para o aviso do diálogo, enquanto algum CNPJ ainda não tem envio próprio. */
+export function avisoDoEnvioAntigo(cnpjs: readonly { id: string }[], { porCnpj, antigo }: EnviosAoContador): string | null {
+  return antigo && cnpjs.some(c => !porCnpj[c.id]) ? envioPara(antigo) : null
+}
+
+export const envioNaLinha = (e: UltimoEnvio | undefined): string | null => (e ? `${diaBrt(e.em)}, ${plural(e.notas, 'nota', 'notas')}` : null)
+
+/** Quem assina as notas no e-mail: o grupo, ou "razão (CNPJ)" com 2 ou mais CNPJs (só o CNPJ sem razão social). */
+export function nomeNoEmail(grupo: string, { cnpj, razaoSocial }: { cnpj: string; razaoSocial: string | null }, variosCnpjs: boolean): string {
+  if (!variosCnpjs) return grupo
+  const documento = formatarCpfCnpj(cnpj)
+  return razaoSocial?.trim() ? `${razaoSocial.trim()} (${documento})` : documento
 }
 
 export function emailAoContador(p: {

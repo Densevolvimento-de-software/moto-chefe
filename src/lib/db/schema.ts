@@ -225,8 +225,8 @@ export const lojas = pgTable('lojas', {
 ])
 
 // ─── maquininhas ─────────────────────────────────────────────────────────────
-// Maquininhas de cartão (#460). A partir do #633 ganham o CNPJ da loja (cnpj_grupo_id, 0246); a leitura ainda é
-// por grupo até a leitura passar ao CNPJ (#633). Ler e conferir via @/lib/maquininhas.
+// Maquininhas de cartão (#460). O CNPJ da loja é obrigatório (cnpj_grupo_id, 0246 e 0247, #633) e a operadora é única por
+// CNPJ, não por grupo. Ler e conferir via @/lib/maquininhas.
 export const maquininhas = pgTable('maquininhas', {
   id:          uuid('id').primaryKey().defaultRandom(),
   grupoId:     uuid('grupo_id').notNull().references(() => grupos.id),
@@ -235,9 +235,8 @@ export const maquininhas = pgTable('maquininhas', {
   operadora:   text('operadora').notNull(),
   ativo:       boolean('ativo').notNull().default(true),
   criadoEm:    timestamp('criado_em', { withTimezone: true }).notNull().defaultNow(),
-  cnpjGrupoId: uuid('cnpj_grupo_id'),
+  cnpjGrupoId: uuid('cnpj_grupo_id').notNull(),
 }, t => [
-  unique('maquininhas_grupo_id_operadora_key').on(t.grupoId, t.operadora),
   foreignKey({ name: 'maquininhas_cnpj_grupo_fkey', columns: [t.cnpjGrupoId, t.grupoId], foreignColumns: [cnpjsGrupo.id, cnpjsGrupo.grupoId] }),
   uniqueIndex('maquininhas_cnpj_grupo_operadora_key').on(t.cnpjGrupoId, t.operadora),
 ])
@@ -546,11 +545,11 @@ export const notagatewayConfig = pgTable('notagateway_config', {
   foreignKey({ name: 'notagateway_config_cnpj_grupo_fkey', columns: [t.cnpjGrupoId, t.grupoId], foreignColumns: [cnpjsGrupo.id, cnpjsGrupo.grupoId] }),
 ])
 
-// ─── regras_fiscais_saida (o que a NOSSA nota leva, por grupo) ──────────
+// ─── regras_fiscais_saida (o que a NOSSA nota leva, por CNPJ) ───────────
 // Nao vem do XML de entrada: 5405 e CFOP de entrada e a saida tem o seu. A do
 // Sul de Minas foi extraida das ~200 notas ja aceitas pela SEFAZ.
 export const regrasFiscaisSaida = pgTable('regras_fiscais_saida', {
-  grupoId:                  uuid('grupo_id').primaryKey().references(() => grupos.id, { onDelete: 'cascade' }),
+  grupoId:                  uuid('grupo_id').notNull().references(() => grupos.id, { onDelete: 'cascade' }),
   naturezaOperacao:         text('natureza_operacao').notNull(),
   cfopInterno:              text('cfop_interno').notNull(),
   cstIcmsInterno:           text('cst_icms_interno').notNull(),
@@ -573,9 +572,10 @@ export const regrasFiscaisSaida = pgTable('regras_fiscais_saida', {
   /** #439: informações adicionais com a revisão "o que acontecer primeiro" e o ano da moto. Desligado por padrão. */
   nfAnoRevisao:             boolean('nf_ano_revisao').notNull().default(false),
   atualizadoEm:             timestamp('atualizado_em', { withTimezone: true }).notNull().defaultNow(),
-  /** CNPJ a que a regra serve (obrigatório desde a 0238). A PK segue em `grupoId` até a etapa B do #628 (PR18). */
-  cnpjGrupoId:              uuid('cnpj_grupo_id').notNull(),
+  /** CNPJ a que a regra serve: um por CNPJ (PK desde a 0239). */
+  cnpjGrupoId:              uuid('cnpj_grupo_id').primaryKey(),
 }, t => [
+  index('regras_fiscais_saida_grupo_id_idx').on(t.grupoId),
   foreignKey({ name: 'regras_fiscais_saida_cnpj_grupo_fkey', columns: [t.cnpjGrupoId, t.grupoId], foreignColumns: [cnpjsGrupo.id, cnpjsGrupo.grupoId] }),
 ])
 
@@ -1371,7 +1371,7 @@ export const configuracaoTaxas = pgTable('configuracao_taxas', {
   freteValorFixo: numeric('frete_valor_fixo', { precision: 6, scale: 2 }).notNull().default('0.00'),
   imposto: numeric('imposto', { precision: 6, scale: 4 }).notNull().default('0.06'),
   // Cards do simulador: 'taxas' (21x e 12x pela taxa do cartão, e PIX) ou 'avista_12x' (PIX e
-  // o total em 12x digitado por modelo em precificacao.valor_12x). Ver src/lib/simulador-padrao.ts.
+  // o total em 12x digitado por modelo em precificacao_loja.valor_12x). Ver src/lib/simulador-padrao.ts.
   padraoSimulador: text('padrao_simulador').$type<PadraoSimulador>().notNull().default('taxas'),
   // Custo do PIX do grupo (#86), em fração (0.002 = 0,20%); 0 = o banco não cobra.
   custoPixTaxa: numeric('custo_pix_taxa', { precision: 8, scale: 6 }).notNull().default('0'),
@@ -1394,6 +1394,45 @@ export const precificacao = pgTable('precificacao', {
   ativo: boolean('ativo').notNull().default(true),
   criadoEm: timestamp('criado_em', { withTimezone: true }).notNull().defaultNow(),
 })
+
+// ─── configuracao_taxas_loja e precificacao_loja (#882, 0262) ────────────────
+// Taxas e preço mínimo por loja. Sem grupo_id de propósito: a linha segue a loja quando ela troca de grupo (junção,
+// #637). O custo do PIX fica em configuracao_taxas (#634). configuracao_taxas_loja é lida e gravada pela venda, pela
+// Precificação, pelo Simulador e pela comissão estimada (src/lib/taxas-da-loja.ts); precificacao_loja, pela venda, pela ficha
+// da moto, pela Precificação, pelo Simulador, pelo preço padrão e pelo custo da moto (src/lib/queries/custo-moto.ts). `precificacao`
+// e as colunas de taxa de `configuracao_taxas` não têm mais leitor nem gravador no app (só o script avulso
+// `backfill-desconto-snapshot` as lê) e saem numa contração depois da junção. O CD não tem linha (ADR-0030).
+export const configuracaoTaxasLoja = pgTable('configuracao_taxas_loja', {
+  lojaId: uuid('loja_id').primaryKey().references(() => lojas.id, { onDelete: 'cascade' }),
+  taxasCartao: jsonb('taxas_cartao').$type<Record<string, number>>().notNull().default({}),
+  taxasDebito: jsonb('taxas_debito').$type<Record<string, number>>().notNull().default({}),
+  taxasLink: jsonb('taxas_link').$type<Record<string, number>>().notNull().default({}),
+  taxasFinanciamento: jsonb('taxas_financiamento').$type<Record<string, number>>().notNull().default({}),
+  freteValorKm: numeric('frete_valor_km', { precision: 6, scale: 2 }).notNull().default('3.00'),
+  freteKmGratis: integer('frete_km_gratis').notNull().default(40),
+  freteValorFixo: numeric('frete_valor_fixo', { precision: 6, scale: 2 }).notNull().default('0.00'),
+  imposto: numeric('imposto', { precision: 6, scale: 4 }).notNull().default('0.06'),
+  padraoSimulador: text('padrao_simulador').$type<PadraoSimulador>().notNull().default('taxas'),
+  atualizadoEm: timestamp('atualizado_em', { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  check('configuracao_taxas_loja_padrao_simulador_check', sql`${t.padraoSimulador} in ('taxas', 'avista_12x')`),
+])
+
+export const precificacaoLoja = pgTable('precificacao_loja', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  lojaId: uuid('loja_id').notNull().references(() => lojas.id, { onDelete: 'cascade' }),
+  nome: text('nome').notNull(),
+  valorMinimo: numeric('valor_minimo', { precision: 12, scale: 2 }).notNull(),
+  custo: numeric('custo', { precision: 12, scale: 2 }),
+  /** Total em 12x, digitado pelo administrador; só o padrão 'avista_12x' do simulador usa. */
+  valor12x: numeric('valor_12x', { precision: 12, scale: 2 }),
+  imagemUrl: text('imagem_url'),
+  ativo: boolean('ativo').notNull().default(true),
+  criadoEm: timestamp('criado_em', { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  check('precificacao_loja_valor_12x_check', sql`${t.valor12x} is null or ${t.valor12x} > 0`),
+  index('precificacao_loja_loja_nome_idx').on(t.lojaId, t.nome),
+])
 
 // ─── tabela_preco_padrao ─────────────────────────────────────────────────────
 // Preço de venda sugerido pela MotoChefe por modelo da plataforma (#522), carregado pelo
@@ -1426,8 +1465,8 @@ export const conciliacoesCartao = pgTable('conciliacoes_cartao', {
   conciliadoEm: timestamp('conciliado_em', { withTimezone: true }),
   rawData: jsonb('raw_data'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-  // cnpj_grupo_id é o CNPJ da maquininha (0246, #633).
-  cnpjGrupoId: uuid('cnpj_grupo_id'),
+  // cnpj_grupo_id é o CNPJ da maquininha (0246 e 0247, #633).
+  cnpjGrupoId: uuid('cnpj_grupo_id').notNull(),
 }, t => [
   foreignKey({ name: 'conciliacoes_cartao_cnpj_grupo_fkey', columns: [t.cnpjGrupoId, t.grupoId], foreignColumns: [cnpjsGrupo.id, cnpjsGrupo.grupoId] }),
   uniqueIndex('idx_conciliacoes_cartao_cnpj_nsu').on(t.cnpjGrupoId, t.operadora, t.nsu).where(sql`nsu is not null`),
@@ -2153,11 +2192,11 @@ export const beneficiariosDespesa = pgTable('beneficiarios_despesa', {
 
 
 // ─── certificados_digitais ───────────────────────────────────────────────────
-// Um certificado A1 por grupo. `arquivo` e `senha` são o pacote cifrado de
+// Um certificado A1 por CNPJ do grupo. `arquivo` e `senha` são o pacote cifrado de
 // src/lib/cripto.ts — nunca o conteúdo cru.
 export const certificadosDigitais = pgTable('certificados_digitais', {
   id:        uuid('id').primaryKey().defaultRandom(),
-  grupoId:   uuid('grupo_id').notNull().unique().references(() => grupos.id, { onDelete: 'cascade' }),
+  grupoId:   uuid('grupo_id').notNull().references(() => grupos.id, { onDelete: 'cascade' }),
   arquivo:   text('arquivo').notNull(),
   senha:     text('senha').notNull(),
   cnpj:      text('cnpj').notNull(),
@@ -2167,9 +2206,11 @@ export const certificadosDigitais = pgTable('certificados_digitais', {
   uf:        text('uf').notNull(),
   validoAte: timestamp('valido_ate', { withTimezone: true }).notNull(),
   criadoEm:  timestamp('criado_em', { withTimezone: true }).notNull().defaultNow(),
-  /** CNPJ a que o A1 serve (obrigatório desde a 0238). O unique segue em `grupoId` até a etapa B do #628 (PR18). */
+  /** CNPJ a que o A1 serve: um por CNPJ (unique desde a 0239). */
   cnpjGrupoId: uuid('cnpj_grupo_id').notNull(),
 }, t => [
+  unique('certificados_digitais_cnpj_grupo_id_key').on(t.cnpjGrupoId),
+  index('certificados_digitais_grupo_id_idx').on(t.grupoId),
   foreignKey({ name: 'certificados_digitais_cnpj_grupo_fkey', columns: [t.cnpjGrupoId, t.grupoId], foreignColumns: [cnpjsGrupo.id, cnpjsGrupo.grupoId] }),
 ])
 
@@ -2186,9 +2227,8 @@ export const certificadosDigitais = pgTable('certificados_digitais', {
 // um lote: reinserir a mesma chave não duplica. A nota aparece uma vez no grupo,
 // no 1º CNPJ que a leu: no conflito o `cnpjGrupoId` não troca.
 //
-// A PK de nfe_dfe_sync segue em `grupoId` até a 0259 (etapa B do #629, release
-// posterior), porque o código anterior faz ON CONFLICT (grupo_id). Até lá o grupo
-// guarda o estado de 1 CNPJ só; o 2º CNPJ do grupo só lê depois da 0259.
+// A PK de nfe_dfe_sync é o CNPJ (0259, etapa B do #629): o NSU e a janela de 1 hora
+// são de cada CNPJ, e o grupo guarda uma linha por CNPJ que já leu.
 //
 // "Já lançada no MOVA" não é coluna aqui, é junção com motos.nota_fiscal_entrada
 // na hora de montar a tela — como campo, viraria uma segunda verdade que
@@ -2220,9 +2260,9 @@ export const nfeRecebidas = pgTable('nfe_recebidas', {
 ])
 
 export const nfeDfeSync = pgTable('nfe_dfe_sync', {
-  grupoId:           uuid('grupo_id').primaryKey().references(() => grupos.id, { onDelete: 'cascade' }),
-  /** CNPJ do grupo a que o estado pertence (0258). A PK segue em `grupoId` até a 0259, que a passa para este campo. */
-  cnpjGrupoId:       uuid('cnpj_grupo_id').notNull(),
+  grupoId:           uuid('grupo_id').notNull().references(() => grupos.id, { onDelete: 'cascade' }),
+  /** CNPJ do grupo a que o estado pertence: um por CNPJ (PK desde a 0259). */
+  cnpjGrupoId:       uuid('cnpj_grupo_id').primaryKey(),
   ultNsu:            text('ult_nsu').notNull().default('0'),
   maxNsu:            text('max_nsu').notNull().default('0'),
   proximaConsultaEm: timestamp('proxima_consulta_em', { withTimezone: true }),
@@ -2230,6 +2270,7 @@ export const nfeDfeSync = pgTable('nfe_dfe_sync', {
   ultimoErro:        text('ultimo_erro'),
   atualizadoEm:      timestamp('atualizado_em', { withTimezone: true }).notNull().defaultNow(),
 }, t => [
+  index('nfe_dfe_sync_grupo_id_idx').on(t.grupoId),
   foreignKey({ name: 'nfe_dfe_sync_cnpj_grupo_fkey', columns: [t.cnpjGrupoId, t.grupoId], foreignColumns: [cnpjsGrupo.id, cnpjsGrupo.grupoId] }),
 ])
 
@@ -2278,18 +2319,20 @@ export const adesoesMova = pgTable('adesoes_mova', {
   atualizadoEm: timestamp('atualizado_em', { withTimezone: true }),
   franqueadoMotochefe: boolean('franqueado_motochefe').notNull().default(false),
   taxaImplantacao: numeric('taxa_implantacao', { precision: 12, scale: 2 }),
-  // Grupo que esta adesão gerou: a mensalidade dele sai daqui (#207). Um grupo,
-  // uma adesão (índice único parcial na 0127).
+  // Grupo que esta adesão gerou: a mensalidade dele sai daqui (#207). Cada loja do grupo tem a sua ficha (#704);
+  // o índice único parcial por grupo da 0127 saiu na 0257.
   grupoId: uuid('grupo_id').references(() => grupos.id),
-  // Loja que esta ficha cobra (#704, 0256): uma ficha por loja; sem loja, ou em loja desativada, ela não cobra. A 0256 e o gatilho
-  // (quando a ficha troca de grupo) a preenchem com a loja pagante única do grupo; a ficha vinculada a um grupo que ainda não tinha
-  // loja a recebe no 1º acesso e no cron (`ligarFichasSemLoja`); o que seguir sem loja, ou em loja desativada, é erro no resultado
-  // do cron, se o grupo paga e a ficha cobraria. A ativação grava a loja que cria (`criarLojaDaAdesao`). O gatilho confere grupo e CD.
+  // Loja que esta ficha cobra (#704, 0256): uma ficha por loja, e o grupo pode ter várias (a unique por grupo saiu na 0257); sem loja,
+  // ou em loja desativada, ela não cobra. A 0256 e o gatilho (quando a ficha troca de grupo) a preenchem com a loja pagante única do
+  // grupo; a ficha vinculada a um grupo que ainda não tinha loja a recebe no 1º acesso e no cron (`ligarFichasSemLoja`); o que seguir
+  // sem loja, ou em loja desativada, é erro no resultado do cron, se o grupo paga e a ficha cobraria. A ativação grava a loja que
+  // cria (`criarLojaDaAdesao`). O gatilho confere grupo e CD.
   // O admin_geral liga as demais em /admin/adesoes (`ligarFichaALoja`); ficha ligada não troca de loja.
   lojaId: uuid('loja_id').references(() => lojas.id),
   // Quando a ficha foi ligada à loja depois do 1º acesso do grupo: a 1ª cobrança da loja conta do que vier depois, o 1º acesso ou
   // esta data. Nula na ficha que a 0256, a ativação, o 1º acesso ou o cron ligaram (conta do 1º acesso); o gatilho a zera quando a
-  // ficha troca de grupo. Só `ligarFichaALoja`, a ligação feita à mão em /admin/adesoes, a grava (#704).
+  // ficha troca de grupo. Só `ligarFichaALoja`, a ligação feita à mão em /admin/adesoes, a grava (#704); a junção (#637) tem de
+  // gravá-la em toda ficha do grupo junto, para a loja manter a base dela (ADR-0028, adendo da 0257).
   lojaLigadaEm: timestamp('loja_ligada_em', { withTimezone: true }),
   // Endereço da sede em campos (#292); endereco_sede é a linha montada deles.
   sedeCep: text('sede_cep'),
@@ -2303,6 +2346,7 @@ export const adesoesMova = pgTable('adesoes_mova', {
   portalAplicadoEm: timestamp('portal_aplicado_em', { withTimezone: true }),
 }, t => [
   uniqueIndex('adesoes_mova_loja_id_unico').on(t.lojaId).where(sql`loja_id is not null`),
+  index('adesoes_mova_grupo_id_idx').on(t.grupoId).where(sql`grupo_id is not null`),
 ])
 
 // ─── contratos_adesao ────────────────────────────────────────────────────────
@@ -2372,9 +2416,9 @@ export const mensalidades = pgTable('mensalidades', {
   id:              uuid('id').primaryKey().defaultRandom(),
   grupoId:         uuid('grupo_id').notNull().references(() => grupos.id),
   // Loja que paga a cobrança (#704, 0256). NOT NULL no banco: o código grava a loja; o gatilho da 0256 só preenche a loja única
-  // do grupo para o código anterior, que grava sem ela. O `.default` só torna o campo opcional no insert do Drizzle (sai com a 0257).
+  // do grupo para quem grava sem ela (o código anterior, scripts e testes). O `.default` só torna o campo opcional no insert do Drizzle.
   lojaId:          uuid('loja_id').notNull().default(sql`null`).references(() => lojas.id),
-  // Adesão (#802) reusa a tabela: competência nula só nela, uma por grupo (0179) e uma por loja (0256).
+  // Adesão (#802) reusa a tabela: competência nula só nela, uma por loja (0256; a unique por grupo da 0179 saiu na 0257).
   tipo:            text('tipo').$type<TipoCobranca>().notNull().default('mensalidade'),
   competencia:     text('competencia'),
   valor:           numeric('valor', { precision: 12, scale: 2 }).notNull(),
@@ -2390,10 +2434,9 @@ export const mensalidades = pgTable('mensalidades', {
   // E-mail do dia do vencimento já enviado: o cron não repete.
   avisoVencimentoEm: timestamp('aviso_vencimento_em', { withTimezone: true }),
 }, t => [
-  unique('mensalidades_grupo_competencia').on(t.grupoId, t.competencia),
-  uniqueIndex('mensalidades_uma_adesao_por_grupo').on(t.grupoId).where(sql`tipo = 'adesao'`),
   unique('mensalidades_loja_competencia').on(t.lojaId, t.competencia),
   uniqueIndex('mensalidades_uma_adesao_por_loja').on(t.lojaId).where(sql`tipo = 'adesao'`),
+  index('mensalidades_grupo_id_idx').on(t.grupoId),
 ])
 
 // Log cru das notificações do Mercado Pago: idempotência e diagnóstico.

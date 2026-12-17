@@ -3,7 +3,7 @@
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
-import { semearContaBase, semearUsuario } from '@/test/semear-conta'
+import { semearContaBase, semearDoisCnpjs, semearSegundoCnpj, semearUsuario } from '@/test/semear-conta'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -17,11 +17,12 @@ let db: Db['db']
 let listarNotasEmitidas: typeof import('@/lib/queries/notas-emitidas')['listarNotasEmitidas']
 let contarPorCategoria: typeof import('@/lib/queries/notas-emitidas')['contarPorCategoria']
 let notasParaBaixar: typeof import('@/lib/queries/notas-emitidas')['notasParaBaixar']
+let contarPorCategoriaDeCadaCnpj: typeof import('@/lib/queries/notas-emitidas')['contarPorCategoriaDeCadaCnpj']
 let HOJE: { de: string; ate: string }
 
 before(async () => {
   ;({ db } = await import('@/lib/db'))
-  ;({ listarNotasEmitidas, notasParaBaixar, contarPorCategoria } = await import('@/lib/queries/notas-emitidas'))
+  ;({ listarNotasEmitidas, notasParaBaixar, contarPorCategoria, contarPorCategoriaDeCadaCnpj } = await import('@/lib/queries/notas-emitidas'))
   const hoje = (await import('@/lib/data-venda')).hojeBrt()
   HOJE = { de: hoje, ate: hoje }
 })
@@ -132,6 +133,43 @@ test('Notas Emitidas: o download do filtro passa do teto de 500 da lista (#402)'
     const filtro = { grupoId: grupo.id, contaId: conta.id, ambiente: 'Producao' as const, ...HOJE }
     assert.equal((await listarNotasEmitidas(filtro, tx)).length, 500)
     assert.equal((await notasParaBaixar(filtro, { situacao: 'todas', ids: [] }, tx)).length, 501)
+    throw new Desfazer()
+  }), Desfazer)
+})
+
+test('Notas Emitidas por CNPJ (#629): o filtro de CNPJ vale na lista e na contagem; a contagem de cada CNPJ soma a do grupo, só de produção', async () => {
+  await assert.rejects(db.transaction(async tx => {
+    const s = await semearDoisCnpjs(tx, { prefixo: 'NE629', nome: 'contagem' })
+    const cnpjCId = await semearSegundoCnpj(tx, s.grupoId)
+    const cnpjDId = await semearSegundoCnpj(tx, s.grupoId)
+    await tx.execute(sql`update cnpjs_grupo set ativo = false where id in (${cnpjCId}, ${cnpjDId})`)
+    const notas: [string, string, string, string][] = [
+      [s.cnpjAId, 'Autorizada', 'Producao', 'A1'], [s.cnpjAId, 'Autorizada', 'Producao', 'A2'], [s.cnpjAId, 'Cancelada', 'Producao', 'A3'],
+      [s.cnpjAId, 'Negada', 'Producao', 'A4'], [s.cnpjBId, 'Autorizada', 'Producao', 'B1'], [s.cnpjBId, 'Autorizada', 'Homologacao', 'B2'],
+      [cnpjCId, 'Cancelada', 'Producao', 'C1'],
+    ]
+    for (const [cnpj, status, ambiente, numero] of notas) {
+      await tx.execute(sql`insert into notas_fiscais_saida (grupo_id, cnpj_grupo_id, venda_numero, id_externo, ambiente, status, numero, serie, payload)
+        values (${s.grupoId}, ${cnpj}, 1, ${'ext629n' + numero}, ${ambiente}, ${status}, ${numero}, '1', '{}'::jsonb)`)
+    }
+    const filtro = { grupoId: s.grupoId, contaId: s.contaId, ambiente: 'Producao' as const, ...HOJE }
+
+    assert.deepEqual((await listarNotasEmitidas({ ...filtro, cnpjGrupoId: s.cnpjBId }, tx)).map(n => n.numero), ['B1'])
+    assert.deepEqual((await listarNotasEmitidas({ ...filtro, cnpjGrupoId: s.cnpjAId }, tx)).map(n => n.numero).sort(), ['A1', 'A2', 'A3', 'A4'])
+    assert.deepEqual((await contarPorCategoria({ ...filtro, cnpjGrupoId: s.cnpjAId }, tx)).autorizada, 2)
+
+    const porCnpj = await contarPorCategoriaDeCadaCnpj(filtro, tx)
+    const so = (c: Record<string, number> | undefined) => c && { autorizada: c.autorizada, cancelada: c.cancelada, recusada: c.recusada }
+    assert.deepEqual(so(porCnpj[s.cnpjAId]), { autorizada: 2, cancelada: 1, recusada: 1 })
+    assert.deepEqual(so(porCnpj[s.cnpjBId]), { autorizada: 1, cancelada: 0, recusada: 0 }, 'a homologação não entra')
+    assert.deepEqual(so(porCnpj[cnpjCId]), { autorizada: 0, cancelada: 1, recusada: 0 }, 'inativo com nota')
+    assert.equal(porCnpj[cnpjDId], undefined, 'inativo sem nota não tem contagem')
+    const soma = (campo: 'autorizada' | 'cancelada') => Object.values(porCnpj).reduce((t, c) => t + c[campo], 0)
+    const grupo = await contarPorCategoria(filtro, tx)
+    assert.deepEqual([soma('autorizada'), soma('cancelada')], [grupo.autorizada, grupo.cancelada])
+
+    const daOutra = await semearContaBase(tx, { prefixo: 'NE629', nome: 'outra', cnpj: '00000000062901' })
+    assert.deepEqual(await contarPorCategoriaDeCadaCnpj({ ...filtro, contaId: daOutra.contaId }, tx), {})
     throw new Desfazer()
   }), Desfazer)
 })

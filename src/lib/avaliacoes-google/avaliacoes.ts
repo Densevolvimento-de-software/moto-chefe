@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, gte, isNotNull, isNull, lt, lte, or, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, gt, gte, isNotNull, isNull, lt, lte, ne, or, sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import {
   avaliacoesGoogle, avaliacoesGoogleConfig, avaliacoesGoogleHistorico, avaliacoesGoogleLojas,
@@ -8,6 +8,7 @@ import { cifrar, decifrar } from '@/lib/cripto'
 import { grupoNoEscopo } from '@/lib/conta'
 import { hojeBrt, inicioDoDiaBrt, mesBrt } from '@/lib/data-venda'
 import { somarMeses } from '@/lib/mes-ano'
+import { TIPO_CD } from '@/lib/loja-cd'
 import { listarUsuariosDoGrupo } from '@/lib/usuarios-do-grupo'
 import {
   codigoPlacaValido, gerarCodigoPlaca, linkEscreverAvaliacao, placeIdValido, type LugarPlaces,
@@ -245,7 +246,8 @@ export async function painelAvaliacoes(
     })
       .from(lojas)
       .leftJoin(avaliacoesGoogleLojas, and(eq(avaliacoesGoogleLojas.lojaId, lojas.id), eq(avaliacoesGoogleLojas.grupoId, grupoId)))
-      .where(and(eq(lojas.grupoId, grupoId), eq(lojas.ativa, true)))
+      // O CD não atende cliente (ADR-0030): não tem ficha no Google nem placa.
+      .where(and(eq(lojas.grupoId, grupoId), eq(lojas.ativa, true), ne(lojas.tipo, TIPO_CD)))
       .orderBy(asc(lojas.nome)),
     exec.select({
       lojaId: avaliacoesGoogleHistorico.lojaId, dia: avaliacoesGoogleHistorico.dia,

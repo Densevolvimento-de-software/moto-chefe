@@ -150,19 +150,21 @@ test('grupo de duas lojas, uma desativada: a ficha sem loja vai para a ativa, a 
   assert.deepEqual(await lojaDasAdesoes(g.grupoId), [g.lojaId])
 })
 
-test('a adesão que o banco recusa não desfaz a data do 1º acesso: o erro vai para o log e a adesão fica para o cron', async () => {
-  // A unique por grupo (até a 0257) barra a adesão da 2ª loja do grupo quando a de outra loja já existe.
-  const g = await grupoComAdesao('Barrada', { versao: 2 })
-  const outra = await semearLoja(db, g.grupoId, nomeDeTeste(P, 'Barrada', 'Outra'))
-  await db.execute(sql`insert into mensalidades (grupo_id, loja_id, tipo, competencia, valor, vencimento) values (${g.grupoId}, ${outra}, 'adesao', null, 399, '2026-11-09')`)
+test('grupo cuja outra loja já tem adesão: o 1º acesso grava a data e a adesão da loja da ficha, sem erro e sem tocar a da outra', async () => {
+  const g = await grupoComAdesao('OutraComAdesao', { versao: 2 })
+  const outra = await semearLoja(db, g.grupoId, nomeDeTeste(P, 'OutraComAdesao', 'Outra'))
+  await db.execute(sql`insert into mensalidades (grupo_id, loja_id, tipo, competencia, valor, vencimento) values (${g.grupoId}, ${outra}, 'adesao', null, 599, '2026-11-09')`)
   const log = mock.method(console, 'error', () => {})
+  let adesaoId: string | null
   try {
-    assert.deepEqual(await registrarPrimeiroAcesso(g.grupoId, ACESSO), { adesaoId: null })
+    ;({ adesaoId } = await registrarPrimeiroAcesso(g.grupoId, ACESSO))
   } finally {
     log.mock.restore()
   }
-  assert.match(String(log.mock.calls[0]?.arguments[0]), /\[primeiro-acesso\] adesão não criada, fica para o cron/)
-  assert.deepEqual(await lojaDasAdesoes(g.grupoId), [outra], 'só a que já estava lá')
+  assert.equal(log.mock.callCount(), 0, 'sem erro no log')
+  assert.deepEqual((await linhas(sql`select id, loja_id, valor::text from mensalidades where grupo_id = ${g.grupoId} and tipo = 'adesao' order by valor`)).map(a => [a.loja_id, a.valor]),
+    [[g.lojaId, '399.00'], [outra, '599.00']])
+  assert.equal(adesaoId, (await linhas(sql`select id from mensalidades where loja_id = ${g.lojaId} and tipo = 'adesao'`))[0].id)
   assert.equal((await primeiroAcessoDo(g.grupoId))?.toISOString(), ACESSO.toISOString())
 })
 

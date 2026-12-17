@@ -6,6 +6,7 @@ import { getGrupoAtivo, listarLojasDoGrupoAtivo, listarLojaIdsDoGrupoAtivo } fro
 import { listarUsuariosDoGrupo } from '@/lib/usuarios-do-grupo'
 import { OSLista } from './components/os-lista'
 import { STATUS_OS } from './status-os'
+import { lojaInicialDoFormulario } from '@/lib/loja-inicial'
 import { Kpi } from '@/components/kpi'
 import { AbrirOSDialog } from './components/abrir-os-dialog'
 import { OSFiltros } from './components/os-filtros'
@@ -126,7 +127,7 @@ export default async function OrdensServicoPage({
           <h1 className="text-2xl font-bold">Ordens de Serviço</h1>
           <p className="text-sm text-muted-foreground">Pós-venda e oficina</p>
         </div>
-        <AbrirOSDialog mecanicos={mecanicos} lojas={lojasOpts} papel={usuario.papel} lojaIdUsuario={usuario.lojaId ?? null} />
+        <AbrirOSDialog mecanicos={mecanicos} lojas={lojasOpts} papel={usuario.papel} lojaIdUsuario={lojaInicialDoFormulario(usuario.lojaId ?? null, lojasOpts, isAdmin)} />
       </div>
 
       {/* Celular: faixa que rola para o lado, sem barra à vista. Desktop: grade (padrão de Vendas). */}

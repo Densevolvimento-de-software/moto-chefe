@@ -1,10 +1,11 @@
 // Teste de banco da página da Precificação: cada Conta vê só o custo do PIX do próprio grupo (#89) e só as
-// lojas ativas do próprio grupo no bloco da entrada mínima da reserva (#283).
+// lojas ativas do próprio grupo no bloco da entrada mínima da reserva (#283). As taxas e o padrão do Simulador
+// são da loja escolhida no seletor (#882), que só aparece com 2 lojas ou mais.
 import { before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
 import { paginaPorConta } from '@/test/pagina-por-conta'
-import { semearLoja, type Base } from '@/test/semear-conta'
+import { semearCd, semearLoja, type Base } from '@/test/semear-conta'
 import { ENTRADA_MINIMA_PADRAO_PCT } from '@/lib/entrada-minima-reserva'
 
 const pagina = paginaPorConta('PP089')
@@ -57,8 +58,109 @@ test('o bloco da entrada mínima lista só as lojas ativas do grupo, com a porce
   assert.equal(campoDaLoja(html, 'PP089 Loja Centro E'), undefined)
 })
 
+test('o bloco da entrada mínima não lista o CD, que não reserva moto (#631)', async () => {
+  const f = await pagina.conta('F', '00000000008906')
+  await semearLoja(pagina.db(), f.grupoId, 'PP089 Loja Centro F')
+  await semearCd(pagina.db(), f.grupoId, 'PP089 CD F')
+  const html = await pagina.renderizarComo(Pagina, f, 'admin_socio', 'socio-f')
+  assert.equal(campoDaLoja(html, 'PP089 Loja Centro F'), '30')
+  assert.equal(campoDaLoja(html, 'PP089 CD F'), undefined)
+})
+
 test('o padrão da loja no banco é o da constante que a tela usa no rodapé', async () => {
   const [coluna] = ((await pagina.db().execute(sql`select column_default from information_schema.columns
     where table_name = 'lojas' and column_name = 'entrada_minima_reserva_pct'`)) as unknown as { rows: { column_default: string }[] }).rows
   assert.equal(Number(coluna.column_default), ENTRADA_MINIMA_PADRAO_PCT)
+})
+
+// ─── Taxas por loja (#882) ───────────────────────────────────────────────────────────────────────────────────────
+
+let chamadas = 0
+const unico = (rotulo: string) => `${rotulo}-${++chamadas}`
+const comLoja = (loja?: string) => () => Pagina({ searchParams: Promise.resolve({ loja }) })
+// Padrão marcado na tela (o botão de rádio selecionado) e opções do seletor de loja.
+const padraoMarcado = (html: string) => /<button[^>]*role="radio"[^>]*aria-checked="true"[^>]*>([^<]*)<\/button>/.exec(html)?.[1]
+const seletor = (html: string) => /<select[^>]*aria-label="Loja"[^>]*>([\s\S]*?)<\/select>/.exec(html)?.[1]
+const nomesDoSeletor = (html: string) => [...(seletor(html) ?? '').matchAll(/<option[^>]*>([^<]*)<\/option>/g)].map(m => m[1])
+const escolhidaNoSeletor = (html: string) => /<option[^>]*value="([^"]*)"[^>]*selected=""/.exec(seletor(html) ?? '')?.[1]
+
+async function grupoComDuasLojas(nome: string, cnpj: string) {
+  const base = await pagina.conta(nome, cnpj)
+  const segunda = await semearLoja(pagina.db(), base.grupoId, `PP089 Segunda ${nome}`)
+  // A primeira por nome é a da base ("Loja PP089 nome"): taxas; a segunda: avista_12x.
+  await pagina.db().execute(sql`insert into configuracao_taxas_loja (loja_id, padrao_simulador) values (${base.lojaId}, 'taxas'), (${segunda}, 'avista_12x')`)
+  return { base, segunda }
+}
+
+test('grupo com 2 lojas: o seletor lista as lojas ativas, abre na primeira por nome e mostra o padrão dela', async () => {
+  const { base, segunda } = await grupoComDuasLojas('G', '00000000008907')
+  const html = await pagina.renderizarComo(comLoja(), base, 'admin_socio', unico('socio-g'))
+  assert.deepEqual(nomesDoSeletor(html), [`Loja PP089 G`, 'PP089 Segunda G'])
+  assert.equal(escolhidaNoSeletor(html), base.lojaId)
+  assert.equal(padraoMarcado(html), 'Taxas do cartão')
+  const daSegunda = await pagina.renderizarComo(comLoja(segunda), base, 'admin_socio', unico('socio-g'))
+  assert.equal(escolhidaNoSeletor(daSegunda), segunda)
+  assert.equal(padraoMarcado(daSegunda), 'À vista + 12x fixo')
+})
+
+test('?loja= de outra Conta, de outro grupo ou lixo abre a loja padrão e não mostra nada da outra Conta', async () => {
+  const { base } = await grupoComDuasLojas('H', '00000000008908')
+  const outra = await grupoComDuasLojas('I', '00000000008909')
+  for (const pedida of [outra.segunda, outra.base.lojaId, 'nao-e-uuid', '']) {
+    const html = await pagina.renderizarComo(comLoja(pedida), base, 'admin_socio', unico('socio-h'))
+    assert.equal(escolhidaNoSeletor(html), base.lojaId, pedida)
+    assert.equal(padraoMarcado(html), 'Taxas do cartão', pedida)
+    assert.ok(!html.includes('Segunda I'), pedida)
+  }
+})
+
+test('o seletor não lista o CD nem a loja desativada, e a página nunca abre numa delas', async () => {
+  const { base, segunda } = await grupoComDuasLojas('J', '00000000008910')
+  const cd = await semearCd(pagina.db(), base.grupoId, 'PP089 CD J')
+  const fechada = await semearLoja(pagina.db(), base.grupoId, 'PP089 Fechada J')
+  await pagina.db().execute(sql`update lojas set ativa = false where id = ${fechada}`)
+  for (const pedida of [cd, fechada]) {
+    const html = await pagina.renderizarComo(comLoja(pedida), base, 'admin_socio', unico('socio-j'))
+    assert.deepEqual(nomesDoSeletor(html), [`Loja PP089 J`, 'PP089 Segunda J'], pedida)
+    assert.equal(escolhidaNoSeletor(html), base.lojaId, pedida)
+  }
+  assert.ok(segunda)
+})
+
+test('grupo com uma loja: sem seletor, e as taxas são as da loja', async () => {
+  const base = await pagina.conta('K', '00000000008911')
+  await pagina.db().execute(sql`insert into configuracao_taxas_loja (loja_id, padrao_simulador) values (${base.lojaId}, 'avista_12x')`)
+  const html = await pagina.renderizarComo(comLoja(), base, 'admin_socio', unico('socio-k'))
+  assert.equal(seletor(html), undefined)
+  assert.equal(padraoMarcado(html), 'À vista + 12x fixo')
+})
+
+test('grupo sem loja ativa: aviso e nenhum formulário de taxas', async () => {
+  const base = await pagina.conta('L', '00000000008912')
+  await pagina.db().execute(sql`update lojas set ativa = false where id = ${base.lojaId}`)
+  const html = await pagina.renderizarComo(comLoja(), base, 'admin_socio', unico('socio-l'))
+  assert.match(html, /não tem loja ativa/)
+  assert.equal(padraoMarcado(html), undefined)
+  assert.equal(/id="custo-pix"/.test(html), false)
+})
+
+// ─── Preço por loja (#882): a lista de modelos é a da loja escolhida ──────────────────────────────────────────────
+
+const linhaDoModelo = (html: string, nome: string) => html.includes(nome)
+
+test('os preços mostrados são os da loja escolhida; modelo e preço de outra loja ou de outra Conta não chegam ao HTML', async () => {
+  const { base, segunda } = await grupoComDuasLojas('M', '00000000008913')
+  const outra = await grupoComDuasLojas('N', '00000000008914')
+  await pagina.db().execute(sql`insert into precificacao_loja (loja_id, nome, valor_minimo, ativo) values
+    (${base.lojaId}, 'PP089 PRECO DA BASE', 10000, true), (${segunda}, 'PP089 PRECO DA SEGUNDA', 20000, true),
+    (${outra.base.lojaId}, 'PP089 PRECO DA OUTRA CONTA', 99999, true)`)
+  const daBase = await pagina.renderizarComo(comLoja(), base, 'admin_socio', unico('socio-m'))
+  assert.equal(linhaDoModelo(daBase, 'PP089 PRECO DA BASE'), true)
+  assert.equal(linhaDoModelo(daBase, 'PP089 PRECO DA SEGUNDA'), false)
+  const daSegunda = await pagina.renderizarComo(comLoja(segunda), base, 'admin_socio', unico('socio-m'))
+  assert.equal(linhaDoModelo(daSegunda, 'PP089 PRECO DA SEGUNDA'), true)
+  assert.equal(linhaDoModelo(daSegunda, 'PP089 PRECO DA BASE'), false)
+  const forjada = await pagina.renderizarComo(comLoja(outra.base.lojaId), base, 'admin_socio', unico('socio-m'))
+  assert.equal(linhaDoModelo(forjada, 'PP089 PRECO DA OUTRA CONTA'), false)
+  assert.equal(linhaDoModelo(forjada, 'PP089 PRECO DA BASE'), true)
 })

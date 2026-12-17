@@ -22,13 +22,15 @@ type Modelo = {
 }
 
 type Props = {
+  /** Loja onde o preço é gravado (#882); o servidor confere. */
+  lojaId: string
   modelo?: Modelo | null
-  /** Grupo no padrão 'avista_12x': o campo do total em 12x aparece. */
+  /** Loja no padrão 'avista_12x': o campo do total em 12x aparece. */
   com12x: boolean
   onClose: () => void
 }
 
-export function ModeloDialog({ modelo, com12x, onClose }: Props) {
+export function ModeloDialog({ lojaId, modelo, com12x, onClose }: Props) {
   const [nome, setNome] = useState(modelo?.nome ?? '')
   const [valorMinimo, setValorMinimo] = useState(modelo?.valorMinimo ?? '')
   const [custo, setCusto] = useState(modelo?.custo ?? '')
@@ -57,7 +59,7 @@ export function ModeloDialog({ modelo, com12x, onClose }: Props) {
     }
     setLoading(true)
     try {
-      const r = await salvarPrecoAction({
+      const r = await salvarPrecoAction(lojaId, {
         precId: modelo?.precId ?? null,
         nome,
         valorMinimo,

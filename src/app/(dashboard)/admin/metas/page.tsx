@@ -4,7 +4,8 @@ import { usuarioPodeAcessar } from '@/lib/navegacao-servidor'
 import { getGrupoAtivo } from '@/lib/grupo'
 import { db } from '@/lib/db'
 import { lojas } from '@/lib/db/schema'
-import { and, asc, eq } from 'drizzle-orm'
+import { and, asc, eq, ne } from 'drizzle-orm'
+import { TIPO_CD } from '@/lib/loja-cd'
 import { metasDoMes, realizadoDoMes } from '@/lib/queries/metas'
 import { hojeEmBrasilia } from '@/lib/meta-vendas'
 import { MetasForm } from './components/metas-form'
@@ -29,11 +30,11 @@ export default async function MetasPage({
   const grupo = await getGrupoAtivo(usuario)
 
   // Só lojas ativas: loja fechada não tem meta a cumprir, e deixá-la na grade
-  // convida alguém a preencher uma meta que ninguém vai perseguir.
+  // convida alguém a preencher uma meta que ninguém vai perseguir. O CD não vende (ADR-0030): também fica de fora.
   const lojasDoGrupo = await db
     .select({ id: lojas.id, nome: lojas.nome, cidade: lojas.cidade })
     .from(lojas)
-    .where(and(eq(lojas.grupoId, grupo.id), eq(lojas.ativa, true)))
+    .where(and(eq(lojas.grupoId, grupo.id), eq(lojas.ativa, true), ne(lojas.tipo, TIPO_CD)))
     .orderBy(asc(lojas.nome))
 
   const lojaIds = lojasDoGrupo.map(l => l.id)

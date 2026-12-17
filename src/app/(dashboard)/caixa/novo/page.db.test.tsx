@@ -35,10 +35,11 @@ test('aux_adm com o CD como loja volta ao Dashboard', async () => {
   await assert.rejects(Page(), /redirect \/dashboard/)
 })
 
-test('admin_socio e admin_geral com o CD como loja abrem o formulário, como sempre', async () => {
+// Mudou no PR4: a lista de lojas do formulário não traz o CD, então ele não pode ser a loja inicial (o formulário cai na 1ª da lista).
+test('admin_socio e admin_geral com o CD como loja abrem o formulário, sem o CD como loja inicial', async () => {
   for (const papel of ['admin_socio', 'admin_geral']) {
     entrarComo(papel, { lojaId: cdId, lojaTipo: 'cd' })
-    assert.equal(await lojaDoFormulario(), cdId, papel)
+    assert.equal(await lojaDoFormulario(), 'null', papel)
   }
 })
 

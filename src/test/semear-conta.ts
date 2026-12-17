@@ -103,6 +103,14 @@ export async function recusado(tx: ExecutorComSavepoint, fn: (sp: Executor) => P
   })
 }
 
+// Como `recusado`, para o NOT NULL: ele não tem constraint com nome, então o Postgres aponta a tabela e a coluna.
+export async function recusadoPorNulo(tx: ExecutorComSavepoint, fn: (sp: Executor) => Promise<unknown>, esperado: { tabela: string; coluna: string }) {
+  await assert.rejects(tx.transaction(fn), (e: unknown) => {
+    const causa = (e as { cause?: { code?: string; table?: string; column?: string } }).cause
+    return causa?.code === '23502' && causa.table === esperado.tabela && causa.column === esperado.coluna
+  }, `${esperado.tabela}.${esperado.coluna}`)
+}
+
 export const semearContaVazia = (tx: Executor, { prefixo, nome }: { prefixo: string; nome: string }) =>
   idDoInsert(tx, sql`insert into contas (nome) values (${nomeDeTeste(prefixo, nome)}) returning id`)
 
@@ -196,18 +204,18 @@ export async function apagarContasSemeadas(tx: Executor, { contaIds, prefixo }: 
 
 /**
  * Moto vendida na loja. Com 2 CNPJs no grupo, `cnpjEntradaId` é obrigatório: o banco recusa entrada sem CNPJ;
- * com 1, o trigger põe o do grupo. Devolve o id da moto.
+ * com 1, o trigger põe o do grupo. Sem `modeloExistente`, a moto ganha um modelo só dela. Devolve o id da moto.
  */
-export async function semearMoto(tx: Executor, lojaId: string, cnpjEntradaId: string | null = null): Promise<string> {
+export async function semearMoto(tx: Executor, lojaId: string, cnpjEntradaId: string | null = null, modeloExistente: string | null = null): Promise<string> {
   const chassi = `VND${randomInt(10 ** 9)}`
-  const modeloId = await semearModelo(tx, `VND ${chassi}`)
+  const modeloId = modeloExistente ?? await semearModelo(tx, `VND ${chassi}`)
   return idDoInsert(tx, sql`insert into motos (chassi, modelo_id, loja_id, cor, nota_fiscal_entrada, status, cnpj_entrada_id)
     values (${chassi}, ${modeloId}, ${lojaId}, 'AZUL', '1', 'vendida', ${cnpjEntradaId}) returning id`)
 }
 
 /** Venda efetivada da moto da loja, com cliente de CPF e e-mail válidos. Devolve o id da venda. */
-export async function semearVenda(tx: Executor, lojaId: string, usuarioId: string, cnpjEntradaId: string | null = null): Promise<string> {
-  const motoId = await semearMoto(tx, lojaId, cnpjEntradaId)
+export async function semearVenda(tx: Executor, lojaId: string, usuarioId: string, cnpjEntradaId: string | null = null, modeloId: string | null = null): Promise<string> {
+  const motoId = await semearMoto(tx, lojaId, cnpjEntradaId, modeloId)
   const pedidoId = await idDoInsert(tx, sql`insert into pedidos_venda (moto_id, loja_id, vendedor_id, status)
     values (${motoId}, ${lojaId}, ${usuarioId}, 'efetivado') returning id`)
   return idDoInsert(tx, sql`insert into vendas (pedido_venda_id, moto_id, loja_id, vendedor_id, efetivado_por, cliente_nome, cliente_cpf, cliente_email, valor, forma_pagamento)

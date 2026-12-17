@@ -2,6 +2,7 @@
 import { temCategoria } from '@/lib/despesas-operacionais'
 import { useState } from 'react'
 import { hojeBrt } from '@/lib/data-venda'
+import { lojasComAGravada } from '@/lib/lojas-com-a-gravada'
 import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
@@ -135,7 +136,7 @@ export function DespesaDialog({ lojas, categorias, categoriasComBeneficiario, be
               className={CAMPO}
             >
               <option value="">Geral — empresa toda</option>
-              {lojas.map(l => (
+              {lojasComAGravada(lojas, inicial).map(l => (
                 <option key={l.id} value={l.id}>{l.nome}</option>
               ))}
             </select>

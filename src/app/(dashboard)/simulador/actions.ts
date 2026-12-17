@@ -1,8 +1,9 @@
 'use server'
 import { db } from '@/lib/db'
-import { simuladorPrecos, lojas, configuracaoTaxas } from '@/lib/db/schema'
+import { simuladorPrecos, lojas } from '@/lib/db/schema'
 import { getUsuarioLogado } from '@/lib/auth'
-import { getGrupoIdDaLoja, listarLojaIdsDoGrupoAtivo } from '@/lib/grupo'
+import { listarLojaIdsDoGrupoAtivo } from '@/lib/grupo'
+import { taxasDaLoja } from '@/lib/taxas-da-loja'
 import { geocodificarCep, calcularDistanciaKm, calcularCustoFrete } from '@/lib/frete'
 import { eq } from 'drizzle-orm'
 import { revalidatePath } from 'next/cache'
@@ -45,16 +46,8 @@ export async function simularFreteAction(lojaId: string, cepDestino: string): Pr
     resultadoGeo.coordenada,
   )
 
-  const grupoId = await getGrupoIdDaLoja(lojaId)
-  const [taxas] = await db
-    .select({
-      freteValorKm: configuracaoTaxas.freteValorKm,
-      freteKmGratis: configuracaoTaxas.freteKmGratis,
-      freteValorFixo: configuracaoTaxas.freteValorFixo,
-    })
-    .from(configuracaoTaxas)
-    .where(eq(configuracaoTaxas.grupoId, grupoId))
-    .limit(1)
+  // O frete é da loja de origem (#882); loja sem linha de taxas usa o padrão de sempre.
+  const taxas = await taxasDaLoja(lojaId)
   const valorPorKm = taxas ? Number(taxas.freteValorKm) : 3
   const kmGratis = taxas ? Number(taxas.freteKmGratis) : 40
   const valorFixo = taxas ? Number(taxas.freteValorFixo) : 0

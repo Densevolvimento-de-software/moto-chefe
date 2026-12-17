@@ -5,6 +5,7 @@ import { getGrupoAtivo } from '@/lib/grupo'
 import { loginFabrica, type FabricaSession } from '@/lib/fabrica-scraper'
 import type { getUsuarioLogado } from '@/lib/auth'
 import { lerSenhaFabrica } from '@/lib/fabrica-senha'
+import { cdSemLoginNaFabrica } from '@/lib/fabrica-contas'
 
 // auth.ts não exporta o tipo do usuário — deriva do retorno de getUsuarioLogado.
 type UsuarioLogado = Awaited<ReturnType<typeof getUsuarioLogado>>
@@ -42,7 +43,7 @@ export async function paraCadaLojaNaFabrica<T>(
     : and(eq(lojas.grupoId, grupo.id), eq(lojas.ativa, true), eq(lojas.id, usuario.lojaId ?? ''))
 
   const lojasDoGrupo = await db
-    .select({ id: lojas.id, nome: lojas.nome, email: lojas.fabricaEmail, senha: lojas.fabricaSenha })
+    .select({ id: lojas.id, nome: lojas.nome, tipo: lojas.tipo, email: lojas.fabricaEmail, senha: lojas.fabricaSenha })
     .from(lojas)
     .where(escopo)
     .orderBy(lojas.nome)
@@ -53,7 +54,9 @@ export async function paraCadaLojaNaFabrica<T>(
     const base = { lojaId: l.id, loja: l.nome }
     const email = l.email?.trim()
     if (!email || !l.senha) {
-      resultado.push({ ...base, status: 'sem_credencial', dados: [] })
+      if (!cdSemLoginNaFabrica({ tipo: l.tipo, fabricaEmail: l.email, fabricaSenha: l.senha })) {
+        resultado.push({ ...base, status: 'sem_credencial', dados: [] })
+      }
       continue
     }
 

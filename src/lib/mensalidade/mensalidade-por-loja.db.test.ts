@@ -1,11 +1,11 @@
-// Teste de banco: o PR2 do #704 (mensalidade por loja) nos caminhos que as uniques por grupo (até a 0257) impedem no schema real:
-// duas fichas e duas adesões no mesmo grupo. Roda num schema só deste processo, com cópias das tabelas sem as três uniques por
-// grupo, e cada teste numa transação desfeita (como `mensalidade-por-loja-migracao.db.test.ts`: o DDL no schema real seguraria
-// lock em tabelas que os outros arquivos do test:db usam). A cópia (`like ... including all`) leva colunas, defaults, checks e
-// índices, e não leva gatilhos nem chaves estrangeiras.
+// Teste de banco: o PR2 do #704 (mensalidade por loja) nos caminhos com duas fichas e duas adesões no mesmo grupo (a 0257 tirou as uniques
+// por grupo). Roda num schema só deste processo, com cópias das tabelas, e cada teste numa transação desfeita (como
+// `mensalidade-por-loja-migracao.db.test.ts`): é o que deixa criar, no teste, uma constraint que força a falha de uma gravação sem
+// segurar lock de DDL nas tabelas que os outros arquivos do test:db usam. A cópia (`like ... including all`) leva colunas, defaults,
+// checks e índices, e não leva gatilhos nem chaves estrangeiras.
 // Prova só o que recebe o executor da transação: `criarAdesaoDaLoja`, `registrarPrimeiroAcesso`, o passo das fichas sem loja
-// (`fichasSemLojaDoCron`, o mesmo `ligarFichasSemLoja` do 1º acesso) e `ligarFichaALoja` (#704, PR4). O cron (`gerarCobrancas`)
-// usa o `db` global e só mostra a mensalidade de duas lojas pagantes do mesmo grupo depois da 0257 (PR6).
+// (`fichasSemLojaDoCron`, o mesmo `ligarFichasSemLoja` do 1º acesso) e `ligarFichaALoja` (#704, PR4). O cron (`gerarCobrancas`) usa o
+// `db` global e tem os casos de várias lojas no `cobranca-cron.db.test.ts`.
 import { after, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -33,15 +33,11 @@ let ligarFichaALoja: typeof import('@/lib/mensalidade/ligar-loja')['ligarFichaAL
 const espelho = `mpl704b_${process.pid}`
 const TABELAS = ['contas', 'grupos', 'lojas', 'mensalidades', 'adesoes_mova', 'contratos_adesao', 'mensalidade_config']
 
-// Os nomes das cópias são os que o Postgres dá; se mudarem, o `before` falha alto. Com a unique por grupo no lugar, ela
-// responderia sozinha por tudo e estes testes não provariam a por loja.
+// Os nomes das cópias são os que o Postgres dá; se mudarem, o `before` falha alto.
 async function criarEspelho() {
   await db.execute(sql.raw(`drop schema if exists ${espelho} cascade`))
   await db.execute(sql.raw(`create schema ${espelho}`))
   for (const t of TABELAS) await db.execute(sql.raw(`create table ${espelho}.${t} (like public.${t} including all)`))
-  await db.execute(sql.raw(`alter table ${espelho}.mensalidades drop constraint mensalidades_grupo_id_competencia_key`))
-  await db.execute(sql.raw(`drop index ${espelho}.mensalidades_grupo_id_idx`))
-  await db.execute(sql.raw(`drop index ${espelho}.adesoes_mova_grupo_id_idx`))
   // Na cópia o índice único da loja nasce com outro nome; o código da ligação reconhece o do schema real.
   await db.execute(sql.raw(`alter index ${espelho}.adesoes_mova_loja_id_idx rename to adesoes_mova_loja_id_unico`))
   // O gatilho do CNPJ do grupo (0227) não vem na cópia, e sem ele a loja não ganha `cnpj_grupo_id`.
@@ -86,7 +82,7 @@ const adesoesDo = (tx: Executor, grupoId: string) => linhas<{ id: string; loja_i
 const primeiroAcessoDe = async (tx: Executor, grupoId: string) =>
   (await linhas<{ primeiro_acesso_em: string | null }>(tx, sql`select primeiro_acesso_em from grupos where id = ${grupoId}`))[0].primeiro_acesso_em
 
-// Grupo com duas lojas, cada uma com a sua ficha (contrato assinado na versão 2): o que a 0257 vai permitir.
+// Grupo com duas lojas, cada uma com a sua ficha (contrato assinado na versão 2): o que a 0257 permite.
 async function grupoComDuasFichas(tx: Executor, nome: string, nomeDaSegunda = 'Segunda') {
   const g = await semearContaBase(tx, { prefixo: PREFIXO, nome, cnpj: cnpjDeTeste() })
   const segunda = await semearLoja(tx, g.grupoId, nomeDeTeste(PREFIXO, nome, nomeDaSegunda))
@@ -142,7 +138,7 @@ const comAcesso = (tx: Executor, grupoId: string) => tx.execute(sql`update grupo
 test('a loja única do grupo já tem outra ficha: a 2ª ficha, sem loja, não é ligada (sem 23505), o 1º acesso segue e o cron a mostra como não cobrada', () => noEspelho(async tx => {
   const g = await semearContaBase(tx, { prefixo: PREFIXO, nome: 'LojaTomada', cnpj: cnpjDeTeste() })
   const dona = await semearAdesao(tx, g, { versao: 2, lojaId: g.lojaId })
-  const espera = await semearAdesao(tx, g) // a 2ª ficha do grupo (depois da 0257), à espera de outra loja
+  const espera = await semearAdesao(tx, g) // a 2ª ficha do grupo, à espera de outra loja
   await tx.execute(sql`update adesoes_mova set loja = 'Ficha da espera' where id = ${espera}`)
   const log = mock.method(console, 'error', () => {})
   let adesaoId: string | null

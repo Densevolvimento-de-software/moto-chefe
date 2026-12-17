@@ -1,16 +1,20 @@
 import { and, eq, inArray, sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
-import { configuracaoTaxas, motos, precificacao } from '@/lib/db/schema'
+import { configuracaoTaxasLoja, motos, precificacaoLoja } from '@/lib/db/schema'
 import { listarModelosDaConta } from '@/lib/modelos-da-conta'
-import { travarPrecificacaoDoGrupo } from '@/lib/tabela-preco-padrao'
+import { travarPrecificacaoDaLoja } from '@/lib/tabela-preco-padrao'
 import { lerTotal12x, type PadraoSimulador } from '@/lib/simulador-padrao'
 import { RecusaUsuario } from '@/lib/resultado-action'
+import { ehUuid } from '@/lib/uuid'
 import { motoNaoArquivada } from '@/lib/queries/showroom'
 
 type Executor = Pick<typeof db, 'select'>
 
 // O preço casa com o modelo pelo nome original em caixa alta (ver custoMotoExpr).
 export const chaveNome = (s: string) => s.trim().toUpperCase()
+
+/** Id de preço de outra loja, de outra Conta, inexistente ou que nem é UUID: a mesma frase para todos, para o pedido forjado não descobrir o que existe. */
+export const PRECO_NAO_ENCONTRADO = 'Preço não encontrado'
 
 /**
  * Modelos que a Conta precifica: o mesmo conjunto de /admin/modelos, sem os ocultos
@@ -48,16 +52,16 @@ function total12xParaGravar(v: string): string | null {
 }
 
 /**
- * Grava o preço de um modelo no grupo. `precId` vem preenchido quando a linha já tem
- * preço; null é um modelo do catálogo ainda não precificado no grupo, e a linha nasce agora.
+ * Grava o preço de um modelo na loja (#882); o servidor já conferiu que a loja é da Conta. `precId` vem preenchido quando a linha
+ * já tem preço; null é um modelo do catálogo ainda não precificado na loja, e a linha nasce agora. `precId` que não é desta loja
+ * é recusado.
  *
  * O nome grava em caixa alta porque é ele que casa com `modelos.modelo` nas consultas de
- * preço mínimo e de custo. O upsert é por (grupo, nome), com a trava do grupo, para não
+ * preço mínimo e de custo. O upsert é por (loja, nome), com a trava da loja, para não
  * criar duas linhas do mesmo modelo se dois usuários salvarem ao mesmo tempo.
- * `precId` de outro grupo não acha linha e não muda nada.
  */
 export async function salvarPrecoDoModelo(
-  grupo: { id: string; contaId: string },
+  loja: { id: string; contaId: string },
   data: {
     precId?: string | null
     nome: string
@@ -80,52 +84,47 @@ export async function salvarPrecoDoModelo(
 
   // Só modelo do catálogo da Conta (#496). O preço avulso antigo continua
   // editável enquanto mantém o próprio nome.
-  const daLinha = data.precId ? and(eq(precificacao.id, data.precId), eq(precificacao.grupoId, grupo.id)) : undefined
-  const atual = daLinha
-    ? (await exec.select({ nome: precificacao.nome }).from(precificacao).where(daLinha).limit(1))[0]
+  const daLinha = data.precId ? and(eq(precificacaoLoja.id, data.precId), eq(precificacaoLoja.lojaId, loja.id)) : undefined
+  const atual = daLinha && ehUuid(data.precId!)
+    ? (await exec.select({ nome: precificacaoLoja.nome }).from(precificacaoLoja).where(daLinha).limit(1))[0]
     : undefined
+  if (data.precId && !atual) throw new RecusaUsuario(PRECO_NAO_ENCONTRADO)
   const mantemNome = !!atual && chaveNome(atual.nome) === nome
-  if (!mantemNome && !(await modeloPrecificavel(grupo.contaId, nome, exec))) {
+  if (!mantemNome && !(await modeloPrecificavel(loja.contaId, nome, exec))) {
     throw new RecusaUsuario('Modelo não encontrado')
   }
 
   if (daLinha) {
-    await exec.update(precificacao).set(campos).where(daLinha)
+    await exec.update(precificacaoLoja).set(campos).where(daLinha)
     return
   }
   // Mesma trava do preenchimento automático: os dois conferem e inserem pelo nome (#522).
   await exec.transaction(async tx => {
-    await travarPrecificacaoDoGrupo(tx, grupo.id)
+    await travarPrecificacaoDaLoja(tx, loja.id)
     const [existente] = await tx
-      .select({ id: precificacao.id })
-      .from(precificacao)
-      .where(and(eq(precificacao.grupoId, grupo.id), sql`upper(btrim(${precificacao.nome})) = ${nome}`))
+      .select({ id: precificacaoLoja.id })
+      .from(precificacaoLoja)
+      .where(and(eq(precificacaoLoja.lojaId, loja.id), sql`upper(btrim(${precificacaoLoja.nome})) = ${nome}`))
       .limit(1)
     if (existente) {
-      await tx.update(precificacao).set(campos).where(and(eq(precificacao.id, existente.id), eq(precificacao.grupoId, grupo.id)))
+      await tx.update(precificacaoLoja).set(campos).where(and(eq(precificacaoLoja.id, existente.id), eq(precificacaoLoja.lojaId, loja.id)))
     } else {
-      await tx.insert(precificacao).values({
-        grupoId: grupo.id,
-        ...campos,
-        taxasCartao: {},
-        taxasLink: {},
-        taxasFinanciamento: {},
-      })
+      await tx.insert(precificacaoLoja).values({ lojaId: loja.id, ...campos })
     }
   })
 }
 
-/** Padrão de cards do simulador do grupo. Grupo sem configuração nasce com as taxas zeradas. */
+/** Padrão de cards do simulador da loja (#882). Loja sem linha de taxas nasce com as taxas zeradas; o servidor já conferiu a loja. */
 export async function salvarPadraoSimulador(
-  grupoId: string,
+  lojaId: string,
   padrao: PadraoSimulador,
   exec: Pick<typeof db, 'insert'> = db,
 ): Promise<void> {
-  await exec.insert(configuracaoTaxas)
-    .values({ grupoId, padraoSimulador: padrao })
+  await exec.insert(configuracaoTaxasLoja)
+    .values({ lojaId, padraoSimulador: padrao })
     .onConflictDoUpdate({
-      target: configuracaoTaxas.grupoId,
+      target: configuracaoTaxasLoja.lojaId,
       set: { padraoSimulador: padrao, atualizadoEm: sql`now()` },
-      setWhere: eq(configuracaoTaxas.grupoId, grupoId),
+      setWhere: eq(configuracaoTaxasLoja.lojaId, lojaId),
     })
 }

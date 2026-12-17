@@ -1,7 +1,7 @@
 // Teste de banco da página /mensalidade por loja (#704, PR3), contra o Postgres descartável: o que cada um recebe (variante A do protótipo)
 // e que quem trabalha numa loja não recebe nada de outra, nem nome nem valor, nem no HTML. Só a fronteira de fora é simulada (sessão, cookie
-// do grupo ativo, o seletor de grupo e o "Sair"); a leitura, a regra de quem cai e o texto rodam de verdade. O grupo tem uma ficha só até a
-// 0257: a loja Centro é a que paga e a Bairro só tem cobrança. Datas relativas a hoje, porque a página lê o dia na hora de renderizar.
+// do grupo ativo, o seletor de grupo e o "Sair"); a leitura, a regra de quem cai e o texto rodam de verdade. No grupo, a loja Centro é a
+// que paga (tem a ficha) e a Bairro só tem cobrança. Datas relativas a hoje, porque a página lê o dia na hora de renderizar.
 import { after, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'

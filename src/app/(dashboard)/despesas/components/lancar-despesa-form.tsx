@@ -1,5 +1,6 @@
 'use client'
 import { temCategoria } from '@/lib/despesas-operacionais'
+import { lojasComAGravada } from '@/lib/lojas-com-a-gravada'
 import { useState, useTransition } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -169,7 +170,7 @@ export function LancarDespesaForm({ id, lojas, categorias, categoriasComBenefici
       >
         <option value="" disabled={!lojaEscolhida}>Loja...</option>
         <option value="">Geral — empresa</option>
-        {lojas.map(l => <option key={l.id} value={l.id}>{l.nome}</option>)}
+        {lojasComAGravada(lojas, jaLancado).map(l => <option key={l.id} value={l.id}>{l.nome}</option>)}
       </select>
       <Button
         size="sm"

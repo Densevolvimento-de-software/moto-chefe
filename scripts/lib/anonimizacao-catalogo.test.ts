@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  CAMINHOS_DE_EMPRESA_JSON, CEP_NO_LUGAR_DE_CIDADE, COLUNAS, JSON_COLUNAS, tipoFalsoDaChavePix,
+  CAMINHOS_DE_EMPRESA_JSON, CEP_NO_LUGAR_DE_CIDADE, COLUNAS, COLUNAS_DE_VOCABULARIO, criadaPorMigracao, JSON_COLUNAS, tipoFalsoDaChavePix,
 } from './anonimizacao-catalogo'
 import { dividirCaminhoLista } from './anonimizacao-lista'
 
@@ -70,4 +70,21 @@ test('lojaNome e vendedoraRazaoSocial (empresa) não têm regra: ficam como est�
   assert.ok(!caminhosComRegra.includes('lojaNome'))
   assert.ok(!caminhosComRegra.includes('vendedoraRazaoSocial'))
   assert.deepEqual(CAMINHOS_DE_EMPRESA_JSON.map(([, c]) => c[0]).sort(), ['lojaNome', 'vendedoraRazaoSocial'])
+})
+
+test('o nome do modelo é vocabulário nas duas tabelas de preço: a de grupo e a de loja (0262)', () => {
+  for (const chave of ['precificacao.nome', 'precificacao_loja.nome']) assert.ok(COLUNAS_DE_VOCABULARIO.includes(chave), chave)
+})
+
+test('tabela criada por migração do repo: casa o nome inteiro, com ou sem if not exists e public.', () => {
+  const migracoes = [
+    'create table precificacao_loja (\n  id uuid\n);',
+    'CREATE TABLE IF NOT EXISTS public.cnpjs_grupo (id uuid);',
+  ].join('\n')
+  assert.equal(criadaPorMigracao('precificacao_loja', migracoes), true)
+  assert.equal(criadaPorMigracao('cnpjs_grupo', migracoes), true)
+  assert.equal(criadaPorMigracao('public.cnpjs_grupo', migracoes), true)
+  // `precificacao` não é `precificacao_loja`: o nome mais curto não pode casar com a migração da tabela mais longa.
+  assert.equal(criadaPorMigracao('precificacao', migracoes), false)
+  assert.equal(criadaPorMigracao('lojas', migracoes), false)
 })

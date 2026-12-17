@@ -11,10 +11,11 @@ const { desmontar: desmontarDom } = montarDom()
 after(desmontarDom)
 
 const enviados: TaxasPayload[] = []
+const lojasEnviadas: string[] = []
 let resposta: { ok: true; dados: undefined } | { ok: false; erro: string } = { ok: true, dados: undefined }
 const avisos: string[] = []
 const mocks = [
-  mock.module('../actions', { namedExports: { salvarTaxasAction: async (t: TaxasPayload) => { enviados.push(t); return resposta } } }),
+  mock.module('../actions', { namedExports: { salvarTaxasAction: async (lojaId: string, t: TaxasPayload) => { lojasEnviadas.push(lojaId); enviados.push(t); return resposta } } }),
   mock.module('sonner', { namedExports: { toast: { error: (m: string) => { avisos.push(m) }, success: () => {} } } }),
 ]
 after(() => { for (const m of mocks) m.restore() })
@@ -23,6 +24,7 @@ const montados: (() => Promise<void>)[] = []
 afterEach(async () => {
   for (const desmontar of montados.splice(0)) await desmontar()
   enviados.length = 0
+  lojasEnviadas.length = 0
   avisos.length = 0
   resposta = { ok: true, dados: undefined }
 })
@@ -41,7 +43,7 @@ async function montar(recolhida: boolean, taxas = TAXAS) {
   const container = document.createElement('div')
   document.body.appendChild(container)
   const root = createRoot(container)
-  const render = (r: boolean) => act(async () => { root.render(createElement(TaxasForm, { taxas, recolhida: r })) })
+  const render = (r: boolean) => act(async () => { root.render(createElement(TaxasForm, { lojaId: 'loja-1', taxas, recolhida: r })) })
   await render(recolhida)
   let montado = true
   montados.push(() => act(async () => { if (!montado) return; montado = false; root.unmount(); container.remove() }))
@@ -86,11 +88,12 @@ test('o exemplo de um PIX de R$ 10.000,00 recalcula ao digitar o custo', async (
   assert.deepEqual(exemplo(), { 'Valor do PIX': 'R$ 10.000,00', 'Custo do PIX': 'R$ 20,00', 'Entra na conta': 'R$ 9.980,00' })
 })
 
-test('salvar envia o custo do PIX em fração, junto com as outras taxas', async () => {
+test('salvar envia o custo do PIX em fração, junto com as outras taxas, para a loja do formulário', async () => {
   await montar(false)
   await digitar(campoCustoPix()!, '0.2')
   await clicar(botao('Salvar taxas'))
   assert.equal(enviados.length, 1)
+  assert.deepEqual(lojasEnviadas, ['loja-1'])
   assert.equal(enviados[0].custoPixTaxa, '0.002')
   assert.equal(enviados[0].imposto, '0.06')
 })

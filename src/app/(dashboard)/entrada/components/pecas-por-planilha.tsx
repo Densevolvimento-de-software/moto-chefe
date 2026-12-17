@@ -9,12 +9,13 @@ import { lerPlanilhaPecas, linhaDaPlanilha, MODELO_PLANILHA_PECAS, type ItemPlan
 import { paraGravacao, problemaDaLinha, type LinhaConferencia } from '@/lib/conferencia-pecas'
 import type { ConferenciaPlanilha } from '@/lib/entrada-pecas'
 import { cnpjValido } from '@/lib/documento'
+import { AVISO_ENTRADA_PLANILHA_DE_PECAS_NO_CD } from '@/lib/loja-cd'
 import { ConferenciaPecas } from './conferencia-pecas'
 
-type Props = { lojaId: string; lojaNome: string; onRegistrado?: () => void; onOcupado?: (ocupado: boolean) => void }
+type Props = { lojaId: string; lojaNome: string; lojaEhCd?: boolean; onRegistrado?: () => void; onOcupado?: (ocupado: boolean) => void }
 
 /** Peças e acessórios sem nota (#519): a planilha passa pela mesma conferência do XML. */
-export function PecasPorPlanilha({ lojaId, lojaNome, onRegistrado, onOcupado }: Props) {
+export function PecasPorPlanilha({ lojaId, lojaNome, lojaEhCd = false, onRegistrado, onOcupado }: Props) {
   const arquivoRef = useRef<HTMLInputElement>(null)
   const [itens, setItens] = useState<ItemPlanilhaPecas[]>([])
   const [errosLeitura, setErrosLeitura] = useState<string[]>([])
@@ -162,6 +163,9 @@ export function PecasPorPlanilha({ lojaId, lojaNome, onRegistrado, onOcupado }: 
                 Lançar mesmo assim
               </label>
             </div>
+          )}
+          {lojaEhCd && (
+            <p className="rounded-lg border border-warning bg-muted px-4 py-3 text-sm text-warning">{AVISO_ENTRADA_PLANILHA_DE_PECAS_NO_CD}</p>
           )}
           {!lojaId && (
             <p className="bg-card rounded-lg border p-4 text-sm text-muted-foreground">

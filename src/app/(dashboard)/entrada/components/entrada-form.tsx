@@ -20,6 +20,7 @@ import type { StatusNaEntrada } from '@/lib/entrada-motos-regras'
 import { acrescentarDoXml, chaveDoChassi, devolverTiradas, fichasDoEnvio, tirarMarcadas, type Exclusao, type MotoImportada } from '@/lib/entrada-lista'
 import { marcarVarias } from '@/lib/selecao'
 import { plural } from '@/lib/texto'
+import { AVISO_ENTRADA_NOTA_COM_PECAS_NO_CD, ehLojaCd } from '@/lib/loja-cd'
 import { casarModelo, precoDaPlanilha } from '@/lib/entrada-preco'
 import { extrairCnpjDoDestinatario, extrairFiscalDaNfe, extrairEmitenteDaNfe, ligarFichasAosChassis, resolvedorDeModelo, type NomeDeModelo } from '@/lib/nfe-fiscal'
 
@@ -28,7 +29,7 @@ type Modelo = {
   modelo: string
   marca: string
 }
-type Loja = { id: string; nome: string }
+type Loja = { id: string; nome: string; tipo?: string }
 type MotoLinha = { chassi: string; cor: string; motor: string }
 
 export function EntradaForm({ modelos, lojas, cnpjs, apelidos = [] }: { modelos: Modelo[]; lojas: Loja[]; cnpjs: CnpjComprador[]; apelidos?: NomeDeModelo[] }) {
@@ -99,6 +100,7 @@ export function EntradaForm({ modelos, lojas, cnpjs, apelidos = [] }: { modelos:
     return () => { vale = false }
   }, [notaPecas, lojaId])
 
+  const lojaDestino = lojas.find(l => l.id === lojaId)
   const qtdMotos = plural(linhasPlanilha.length, 'moto', 'motos')
   const qtdPecas = plural(linhasPecas.filter(l => l.destino !== 'ignorar').length, 'peça', 'peças')
 
@@ -728,13 +730,18 @@ export function EntradaForm({ modelos, lojas, cnpjs, apelidos = [] }: { modelos:
                 </p>
               )}
               {lojaId && conferencia && (
-                <ConferenciaPecas
-                  linhas={linhasPecas}
-                  onChange={mudarLinhaPeca}
-                  pecas={conferencia.pecas}
-                  sugestoes={conferencia.sugestoes}
-                  lojaNome={lojas.find(l => l.id === lojaId)?.nome ?? 'loja'}
-                />
+                <>
+                  {ehLojaCd(lojaDestino?.tipo) && linhasPecas.some(l => l.destino !== 'ignorar') && (
+                    <p className="rounded-lg border border-warning bg-muted px-4 py-3 text-sm text-warning">{AVISO_ENTRADA_NOTA_COM_PECAS_NO_CD}</p>
+                  )}
+                  <ConferenciaPecas
+                    linhas={linhasPecas}
+                    onChange={mudarLinhaPeca}
+                    pecas={conferencia.pecas}
+                    sugestoes={conferencia.sugestoes}
+                    lojaNome={lojaDestino?.nome ?? 'loja'}
+                  />
+                </>
               )}
             </div>
           )}
@@ -761,7 +768,7 @@ export function EntradaForm({ modelos, lojas, cnpjs, apelidos = [] }: { modelos:
           )}
         </form>
         {/* Fora do form das motos: tem gravação própria (#519). */}
-        <PecasPorPlanilha lojaId={lojaId} lojaNome={lojas.find(l => l.id === lojaId)?.nome ?? 'loja'} />
+        <PecasPorPlanilha lojaId={lojaId} lojaNome={lojaDestino?.nome ?? 'loja'} lojaEhCd={ehLojaCd(lojaDestino?.tipo)} />
         </div>
       )}
 

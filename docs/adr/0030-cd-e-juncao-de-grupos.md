@@ -95,7 +95,7 @@ No código de hoje:
   teriam de ser refeitos nele, e mais dados mudam de grupo.
 - **Apagar os grupos de origem:** ver "Por quê".
 
-## Situação em 2026-12-15
+## Situação em 2026-12-16
 
 - No #631, o servidor já recusa no CD a reserva, a venda, o pedido de venda e o pedido de aprovação
   da moto (com um gatilho da 0260 na venda, no pedido de venda e na reserva), e garantia (e o
@@ -115,8 +115,18 @@ No código de hoje:
   que `getUsuarioLogado` traz como `lojaTipo` na mesma consulta do usuário, sem ler a chave
   `grupo_varios_cnpjs`. O Novo lançamento do Caixa e as impressões do Relatório Fábrica, das
   Garantias e do recibo de venda de Peças seguem a mesma regra.
+- No #631, a lista de lojas de filtro e seletor (`listarLojasDoGrupoAtivo`) deixa o CD de fora por
+  padrão e devolve o `tipo` de cada loja; as telas em que ele aparece (Showroom, detalhe da moto,
+  Entrada, Transferências, Compras, Dashboard, Montagens, Calendário, Usuários e Ações) pedem
+  `comCd`. Total e permissão nunca saem dessa lista sem `comCd`: `listarLojaIdsDoGrupoAtivo` conta o CD
+  sempre, o DRE pede a lista com `comCd`, e o DRE e o Financeiro seguem somando a despesa antiga de
+  loja que virou CD. Metas, a entrada mínima da
+  Precificação e o painel das Avaliações do Google não o listam. No portal da fábrica, o CD sem login
+  não entra nos avisos de "sem login" e "sem leitura"; com login, segue lido. Quem escolhe a loja e
+  tem o CD no cadastro não recebe o CD como loja inicial de Caixa, OS e Agenda. Na Entrada, o destino CD com peça a
+  lançar mostra um aviso (o servidor já recusa).
 - No #632, o `admin_geral` cria o CD na tela de Lojas, no grupo com a chave `grupo_varios_cnpjs`.
-- Falta: as listas de lojas com e sem o CD, e o Showroom e o selo, no #631. A junção está no #637.
+- Falta: o Showroom e o selo, no #631. A junção está no #637.
 - Antes da junção, a contagem confere se o grupo do CD tem venda, reserva, caixa, despesa, OS,
   garantia ou peça, que o CD não aceita; o que houver é decidido com o Luis antes do ensaio.
 - Fase 0 do #637: o que é uma linha por grupo e precisa continuar. O Mercado Pago, por exemplo, é um

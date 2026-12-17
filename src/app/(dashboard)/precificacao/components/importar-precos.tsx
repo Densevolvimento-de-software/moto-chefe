@@ -32,7 +32,7 @@ function ListaRecolhida({ titulo, nomes }: { titulo: string; nomes: string[] }) 
   )
 }
 
-export function ImportarPrecos() {
+export function ImportarPrecos({ lojaId }: { lojaId: string }) {
   const inputRef = useRef<HTMLInputElement>(null)
   const [previa, setPrevia] = useState<Previa | null>(null)
   const [trocar, setTrocar] = useState<Set<string>>(new Set())
@@ -52,7 +52,7 @@ export function ImportarPrecos() {
       return
     }
     start(async () => {
-      const r = await previaImportacaoAction(matriz)
+      const r = await previaImportacaoAction(lojaId, matriz)
       if (!r.ok) { toast.error(r.erro); return }
       setTrocar(new Set(r.linhas.filter(l => l.tipo === 'muda').map(l => l.modeloId)))
       setAberta(null)
@@ -75,7 +75,7 @@ export function ImportarPrecos() {
   function gravar() {
     if (!previa) return
     start(async () => {
-      const r = await importarPrecosAction(previa.matriz, [...trocar])
+      const r = await importarPrecosAction(lojaId, previa.matriz, [...trocar])
       if (!r.ok) { toast.error(r.erro); return }
       toast.success(`${r.gravados} preço${r.gravados !== 1 ? 's' : ''} gravado${r.gravados !== 1 ? 's' : ''}`)
       setPrevia(null)

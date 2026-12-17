@@ -1,6 +1,7 @@
 import { db } from '@/lib/db'
 import { pedidosFabricaAlerta, lojas, grupos, fabricaSyncLoja } from '@/lib/db/schema'
 import { and, asc, eq, isNull } from 'drizzle-orm'
+import { cdSemLoginNaFabrica } from '@/lib/fabrica-contas'
 
 export type PedidoFabricaPendente = {
   numeroPedido: string
@@ -65,9 +66,12 @@ export async function pedidosFabricaDoGrupo(
 
   const leituras = await db
     .select({
-      loja:        lojas.nome,
-      status:      fabricaSyncLoja.status,
-      executadoEm: fabricaSyncLoja.executadoEm,
+      loja:         lojas.nome,
+      tipo:         lojas.tipo,
+      fabricaEmail: lojas.fabricaEmail,
+      fabricaSenha: lojas.fabricaSenha,
+      status:       fabricaSyncLoja.status,
+      executadoEm:  fabricaSyncLoja.executadoEm,
     })
     .from(lojas)
     .leftJoin(fabricaSyncLoja, eq(fabricaSyncLoja.lojaId, lojas.id))
@@ -83,7 +87,7 @@ export async function pedidosFabricaDoGrupo(
   }))
 
   const lojasSemLeitura: LeituraLoja[] = leituras
-    .filter(l => l.status !== 'ok')
+    .filter(l => l.status !== 'ok' && !cdSemLoginNaFabrica(l))
     .map(l => ({
       loja: l.loja,
       status: (l.status as LeituraLoja['status']) ?? 'nunca',

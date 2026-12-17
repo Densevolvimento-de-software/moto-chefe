@@ -1,36 +1,52 @@
 import { db } from '@/lib/db'
-import { precificacao, configuracaoTaxas, motos, lojas, modelos as modelosTable } from '@/lib/db/schema'
+import { precificacaoLoja, motos, lojas, modelos as modelosTable } from '@/lib/db/schema'
 import { catalogoDePrecificacao, chaveNome } from '@/lib/precificacao-modelos'
 import { getUsuarioLogado } from '@/lib/auth'
 import { usuarioPodeAcessar } from '@/lib/navegacao-servidor'
-import { getGrupoAtivo, listarLojaIdsDoGrupoAtivo } from '@/lib/grupo'
-import { asc, eq, and, inArray, sql } from 'drizzle-orm'
+import { getGrupoAtivo } from '@/lib/grupo'
+import { custoPixTaxaDoGrupo } from '@/lib/custo-pix-grupo'
+import { lojaDaTelaDeTaxas, taxasDaLoja } from '@/lib/taxas-da-loja'
+import { SeletorDeLoja } from '@/components/seletor-de-loja'
+import { asc, eq, and, ne, sql } from 'drizzle-orm'
 import { PrecificacaoClient } from './components/precificacao-client'
 import { redirect } from 'next/navigation'
 import { motoNaoArquivada } from '@/lib/queries/showroom'
+import { TIPO_CD } from '@/lib/loja-cd'
 
-export default async function PrecificacaoPage() {
+export default async function PrecificacaoPage({ searchParams }: { searchParams?: Promise<{ loja?: string }> } = {}) {
   const usuario = await getUsuarioLogado()
   if (!usuarioPodeAcessar(usuario, '/precificacao')) redirect('/dashboard')
 
   const grupo = await getGrupoAtivo(usuario)
-  const lojaIdsGrupo = await listarLojaIdsDoGrupoAtivo(usuario)
+  // As taxas e o padrão do Simulador são da loja escolhida (#882); o `?loja=` forjado cai na primeira por nome.
+  const { lojas: lojasDoSeletor, lojaId } = await lojaDaTelaDeTaxas(usuario, grupo.id, (await searchParams)?.loja)
 
-  const [taxasRow, precos, catalogo, estoqueDisponivel, lojasEntrada] = await Promise.all([
-    db.select().from(configuracaoTaxas).where(eq(configuracaoTaxas.grupoId, grupo.id)),
-    db.select().from(precificacao).where(eq(precificacao.grupoId, grupo.id)).orderBy(asc(precificacao.nome)),
-    catalogoDePrecificacao(grupo.contaId, lojaIdsGrupo),
+  if (!lojaId) {
+    return (
+      <div className="space-y-2">
+        <h1 className="text-2xl font-bold">Precificação</h1>
+        <p className="text-sm text-muted-foreground">Este grupo não tem loja ativa. Cadastre ou reative uma loja para configurar as taxas.</p>
+      </div>
+    )
+  }
+
+  const [taxasRow, custoPixTaxa, precos, catalogo, estoqueDisponivel, lojasEntrada] = await Promise.all([
+    taxasDaLoja(lojaId),
+    custoPixTaxaDoGrupo(grupo.id),
+    db.select().from(precificacaoLoja).where(eq(precificacaoLoja.lojaId, lojaId)).orderBy(asc(precificacaoLoja.nome)),
+    // O estoque contado é o da loja escolhida: "sem preço" é por loja, e moto de outra loja não tem o que precificar aqui.
+    catalogoDePrecificacao(grupo.contaId, [lojaId]),
     db
       .select({ nome: modelosTable.modelo, qtd: sql<number>`count(*)::int` })
       .from(motos)
       .innerJoin(modelosTable, eq(motos.modeloId, modelosTable.id))
-      .where(and(eq(motos.disponibilidade, 'disponivel'), motoNaoArquivada(), inArray(motos.lojaId, lojaIdsGrupo)))
+      .where(and(eq(motos.disponibilidade, 'disponivel'), motoNaoArquivada(), eq(motos.lojaId, lojaId)))
       .groupBy(modelosTable.modelo),
-    // Só as lojas que reservam (ativas); listarLojasDoGrupoAtivo não traz a porcentagem.
+    // Só as lojas que reservam (ativas, sem o CD, que não reserva moto); listarLojasDoGrupoAtivo não traz a porcentagem.
     db
       .select({ id: lojas.id, nome: lojas.nome, pct: lojas.entradaMinimaReservaPct })
       .from(lojas)
-      .where(and(eq(lojas.grupoId, grupo.id), eq(lojas.ativa, true)))
+      .where(and(eq(lojas.grupoId, grupo.id), eq(lojas.ativa, true), ne(lojas.tipo, TIPO_CD)))
       .orderBy(asc(lojas.nome)),
   ])
 
@@ -79,7 +95,7 @@ export default async function PrecificacaoPage() {
 
   const modelos = [...doCatalogo, ...avulsos].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'))
 
-  const taxas = taxasRow[0] ?? {
+  const taxas = taxasRow ?? {
     taxasCartao: {} as Record<string, number>,
     taxasDebito: {} as Record<string, number>,
     taxasLink: {} as Record<string, number>,
@@ -88,7 +104,6 @@ export default async function PrecificacaoPage() {
     freteKmGratis: 40,
     freteValorFixo: '0.00',
     imposto: '0.06',
-    custoPixTaxa: '0',
   }
 
   return (
@@ -96,11 +111,14 @@ export default async function PrecificacaoPage() {
       <div>
         <h1 className="text-2xl font-bold">Precificação</h1>
         <p className="text-muted-foreground text-sm">
-          Configure as taxas globais e os valores mínimos por modelo
+          Configure as taxas de cada loja e os valores mínimos por modelo
         </p>
       </div>
+      {lojasDoSeletor.length >= 2 && <SeletorDeLoja rotulo="Loja" lojas={lojasDoSeletor} lojaAtual={lojaId} className="sm:h-9" />}
       <PrecificacaoClient
-        key={grupo.id}
+        key={lojaId}
+        lojaId={lojaId}
+        lojaNome={lojasDoSeletor.find(l => l.id === lojaId)!.nome}
         taxas={{
           taxasCartao: (taxas.taxasCartao ?? {}) as Record<string, number>,
           taxasDebito: (taxas.taxasDebito ?? {}) as Record<string, number>,
@@ -110,11 +128,10 @@ export default async function PrecificacaoPage() {
           freteKmGratis: taxas.freteKmGratis ?? 40,
           freteValorFixo: taxas.freteValorFixo ?? '0.00',
           imposto: taxas.imposto ?? '0.06',
-          custoPixTaxa: taxas.custoPixTaxa ?? '0',
+          custoPixTaxa: String(custoPixTaxa),
         }}
         modelos={modelos}
-        grupoNome={grupo.nome}
-        padraoSimulador={taxasRow[0]?.padraoSimulador ?? 'taxas'}
+        padraoSimulador={taxasRow?.padraoSimulador ?? 'taxas'}
         lojasEntradaMinima={lojasEntrada}
       />
     </div>

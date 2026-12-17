@@ -1,8 +1,10 @@
 // Teste de banco: roda contra o Postgres descartável do CI (job `banco` do ci.yml).
 // Como montar local: ver o cabeçalho de src/lib/pedido-venda.db.test.ts.
+// A planilha de preços vale para uma loja só (#882): a outra loja do grupo e a da Conta B ficam intocadas.
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
+import { semearLoja } from '@/test/semear-conta'
 
 const url = process.env.TEST_DATABASE_URL
 if (!url) throw new Error('TEST_DATABASE_URL não definida — este teste só roda num Postgres descartável')
@@ -38,17 +40,21 @@ async function cenario(tx: Tx) {
   const contaB = await linha(sql`insert into contas (nome) values ('Imp 522 B') returning id`)
   const grupoA = await linha(sql`insert into grupos (nome, cnpj, conta_id) values ('Imp 522 A', '00000000052201', ${contaA.id}) returning id`)
   const grupoB = await linha(sql`insert into grupos (nome, cnpj, conta_id) values ('Imp 522 B', '00000000052202', ${contaB.id}) returning id`)
+  const lojaA = await semearLoja(tx, grupoA.id, 'Imp 522 A1')
+  const lojaA2 = await semearLoja(tx, grupoA.id, 'Imp 522 A2')
+  const lojaB = await semearLoja(tx, grupoB.id, 'Imp 522 B1')
   const muda = await modelo('MUDA522')
   const igual = await modelo('IGUAL522')
   const vazio = await modelo('VAZIO522')
   const daB = await modelo('SODAB522', contaB.id)
   await tx.execute(sql`insert into modelo_apelidos (apelido, modelo_id, conta_id) values ('APELIDOB522', ${vazio.id}, ${contaB.id})`)
-  const prec = (grupo: string, nome: string, valor: string) => linha(sql`
-    insert into precificacao (grupo_id, nome, valor_minimo) values (${grupo}, ${nome}, ${valor}) returning id`)
-  await prec(grupoA.id, 'MUDA522', '100.00')
-  await prec(grupoA.id, 'IGUAL522', '200.00')
-  await prec(grupoB.id, 'MUDA522', '999.00')
-  return { contaA, contaB, grupoA, grupoB, muda, igual, vazio, daB }
+  const prec = (loja: string, nome: string, valor: string) => linha(sql`
+    insert into precificacao_loja (loja_id, nome, valor_minimo) values (${loja}, ${nome}, ${valor}) returning id`)
+  await prec(lojaA, 'MUDA522', '100.00')
+  await prec(lojaA, 'IGUAL522', '200.00')
+  await prec(lojaA2, 'MUDA522', '111.00')
+  await prec(lojaB, 'MUDA522', '999.00')
+  return { contaA, contaB, grupoA, grupoB, lojaA, lojaA2, lojaB, muda, igual, vazio, daB }
 }
 
 const planilha = [
@@ -60,10 +66,22 @@ const planilha = [
   ['APELIDOB522', 500, 1],
 ]
 
+test('importar preços: a prévia mostra o preço da loja escolhida, não o de outra loja do grupo', async () => {
+  await assert.rejects(db.transaction(async tx => {
+    const c = await cenario(tx)
+    const p = await previaDaImportacao({ lojaId: c.lojaA2, contaId: c.contaA.id, matriz: planilha }, tx)
+    assert.equal(p.ok, true)
+    if (!p.ok) return
+    assert.deepEqual(p.linhas.map(l => [l.nome, l.precoAtual]), [['MUDA522', '111.00'], ['IGUAL522', null], ['VAZIO522', null]])
+    assert.deepEqual(p.iguais, [])
+    throw new Desfazer()
+  }), Desfazer)
+})
+
 test('importar preços: a prévia da Conta A não casa modelo nem apelido da B, e mostra hoje → planilha', async () => {
   await assert.rejects(db.transaction(async tx => {
     const c = await cenario(tx)
-    const p = await previaDaImportacao({ grupoId: c.grupoA.id, contaId: c.contaA.id, matriz: planilha }, tx)
+    const p = await previaDaImportacao({ lojaId: c.lojaA, contaId: c.contaA.id, matriz: planilha }, tx)
     assert.equal(p.ok, true)
     if (!p.ok) return
     assert.deepEqual(p.linhas.map(l => [l.nome, l.precoAtual, l.precoNovo, l.tipo]), [
@@ -77,24 +95,25 @@ test('importar preços: a prévia da Conta A não casa modelo nem apelido da B, 
   }), Desfazer)
 })
 
-test('importar preços: grava o modelo vazio sempre, troca só o marcado, e o grupo B fica intocado', async () => {
+test('importar preços: grava o modelo vazio sempre, troca só o marcado, e a outra loja do grupo e a da B ficam intocadas', async () => {
   await assert.rejects(db.transaction(async tx => {
     const c = await cenario(tx)
-    const valores = async (grupo: string) => Object.fromEntries(
-      ((await tx.execute(sql`select nome, valor_minimo from precificacao where grupo_id = ${grupo} order by nome`)) as unknown as { rows: { nome: string; valor_minimo: string }[] })
+    const valores = async (loja: string) => Object.fromEntries(
+      ((await tx.execute(sql`select nome, valor_minimo from precificacao_loja where loja_id = ${loja} order by nome`)) as unknown as { rows: { nome: string; valor_minimo: string }[] })
         .rows.map(r => [r.nome, r.valor_minimo]))
 
     // MUDA522 desmarcado: fica como estava; VAZIO522 entra mesmo sem estar na lista.
-    const semTrocar = await gravarImportacao({ grupoId: c.grupoA.id, contaId: c.contaA.id, matriz: planilha, trocar: [] }, tx)
+    const semTrocar = await gravarImportacao({ lojaId: c.lojaA, contaId: c.contaA.id, matriz: planilha, trocar: [] }, tx)
     assert.deepEqual(semTrocar, { ok: true, gravados: 1 })
-    assert.deepEqual(await valores(c.grupoA.id), { IGUAL522: '200.00', MUDA522: '100.00', VAZIO522: '300.00' })
+    assert.deepEqual(await valores(c.lojaA), { IGUAL522: '200.00', MUDA522: '100.00', VAZIO522: '300.00' })
 
     // Id forjado de outro modelo (da Conta B) na lista de troca não grava nada a mais.
-    const comTrocar = await gravarImportacao({ grupoId: c.grupoA.id, contaId: c.contaA.id, matriz: planilha, trocar: [c.muda.id, c.daB.id] }, tx)
+    const comTrocar = await gravarImportacao({ lojaId: c.lojaA, contaId: c.contaA.id, matriz: planilha, trocar: [c.muda.id, c.daB.id] }, tx)
     assert.deepEqual(comTrocar, { ok: true, gravados: 1 })
-    assert.deepEqual(await valores(c.grupoA.id), { IGUAL522: '200.00', MUDA522: '150.00', VAZIO522: '300.00' })
+    assert.deepEqual(await valores(c.lojaA), { IGUAL522: '200.00', MUDA522: '150.00', VAZIO522: '300.00' })
 
-    assert.deepEqual(await valores(c.grupoB.id), { MUDA522: '999.00' })
+    assert.deepEqual(await valores(c.lojaA2), { MUDA522: '111.00' })
+    assert.deepEqual(await valores(c.lojaB), { MUDA522: '999.00' })
     throw new Desfazer()
   }), Desfazer)
 })

@@ -1,11 +1,11 @@
-// Teste de banco: salvar as taxas da Precificação grava só os campos do formulário, sempre no
-// grupo ativo do servidor. Inclui o custo do PIX (#89) e a entrada mínima da reserva por loja (#283).
+// Teste de banco: salvar as taxas e o preço da Precificação grava só os campos do formulário, na LOJA escolhida (#882) e só se ela
+// for do grupo ativo e da Conta. O custo do PIX segue no grupo (#89). Inclui a entrada mínima da reserva por loja (#283).
 // Roda no Postgres descartável do CI. Local: `npm run test:db:local`.
 import { after, before, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
 import { randomUUID } from 'node:crypto'
-import { semearContaBase, semearGrupo, semearLoja, semearUsuario } from '@/test/semear-conta'
+import { semearCd, semearContaBase, semearGrupo, semearLoja, semearUsuario } from '@/test/semear-conta'
 import type { TaxasPayload } from './actions'
 
 const url = process.env.TEST_DATABASE_URL
@@ -30,7 +30,10 @@ let db: Db['db']
 let execRows: Db['execRows']
 let salvarTaxasAction: typeof import('./actions')['salvarTaxasAction']
 let salvarEntradaMinimaReservaAction: typeof import('./actions')['salvarEntradaMinimaReservaAction']
-const s = { contaA: '', grupoA: '', contaB: '', grupoB: '', lojaA: '', lojaA2: '', lojaB: '', socioB: '', redeId: '', grupoA2: '', lojaDoGrupoA2: '' }
+let salvarPadraoSimuladorAction: typeof import('./actions')['salvarPadraoSimuladorAction']
+let acoesDePreco: Pick<typeof import('./actions'), 'salvarPrecoAction' | 'toggleAtivoAction' | 'excluirModeloAction' | 'previaImportacaoAction' | 'importarPrecosAction'>
+const MODELO = 'PT924MODELO'
+const s = { modeloId: '', contaA: '', grupoA: '', contaB: '', grupoB: '', lojaA: '', lojaA2: '', lojaB: '', socioB: '', redeId: '', grupoA2: '', lojaDoGrupoA2: '', cdA: '', lojaFechadaA: '' }
 
 const TAXAS_B: TaxasPayload = {
   taxasCartao: { '1': 3 }, taxasDebito: { '1': 1 }, taxasLink: {}, taxasFinanciamento: {},
@@ -41,14 +44,17 @@ const ENVIO: TaxasPayload = {
   freteValorKm: '9.99', freteKmGratis: 99, freteValorFixo: '99.00', imposto: '0.9900', custoPixTaxa: '0.002000',
 }
 
-const taxasDo = async (grupoId: string) => (await execRows(sql`
+const taxasDaLoja = async (lojaId: string) => (await execRows(sql`
   select taxas_cartao, taxas_debito, taxas_link, taxas_financiamento, frete_valor_km, frete_km_gratis,
-    frete_valor_fixo, imposto, custo_pix_taxa, padrao_simulador, atualizado_em > now() - interval '1 hour' as atualizada_agora
-  from configuracao_taxas where grupo_id = ${grupoId}`))[0]
+    frete_valor_fixo, imposto, padrao_simulador, atualizado_em > now() - interval '1 hour' as atualizada_agora
+  from configuracao_taxas_loja where loja_id = ${lojaId}`))[0]
+const custoPixDoGrupo = async (grupoId: string) => (await execRows(sql`select custo_pix_taxa from configuracao_taxas where grupo_id = ${grupoId}`))[0]?.custo_pix_taxa
 
 before(async () => {
   ;({ db, execRows } = await import('@/lib/db'))
-  ;({ salvarTaxasAction, salvarEntradaMinimaReservaAction } = await import('./actions'))
+  const acoes = await import('./actions')
+  ;({ salvarTaxasAction, salvarEntradaMinimaReservaAction, salvarPadraoSimuladorAction } = acoes)
+  acoesDePreco = acoes
   // A action usa o db global: a semente é gravada e apagada no after.
   const a = await semearContaBase(db, { prefixo: 'PT924', nome: 'A', cnpj: '00000000092401' })
   const b = await semearContaBase(db, { prefixo: 'PT924', nome: 'B', cnpj: '00000000092402' })
@@ -59,22 +65,38 @@ before(async () => {
   const socioB = await semearUsuario(db, b, { papel: 'admin_socio', rotulo: 'socio', semLoja: true, comGrupo: true })
   // admin_rede da Conta A: sem liberação nenhuma até o teste liberar o grupo da Conta B.
   const redeId = await semearUsuario(db, a, { papel: 'admin_rede', rotulo: 'rede', comGrupo: true, comConta: true })
-  Object.assign(s, { contaA: a.contaId, grupoA: a.grupoId, contaB: b.contaId, grupoB: b.grupoId, lojaA: a.lojaId, lojaA2, lojaB: b.lojaId, socioB, redeId, grupoA2: grupoDeA2.grupoId, lojaDoGrupoA2: grupoDeA2.lojaId })
+  // Para o pedido forjado: o CD e uma loja desativada do próprio grupo A.
+  const cdA = await semearCd(db, a.grupoId, 'PT924 A CD')
+  const lojaFechadaA = await semearLoja(db, a.grupoId, 'PT924 A fechada')
+  await db.execute(sql`update lojas set ativa = false where id = ${lojaFechadaA}`)
+  Object.assign(s, { contaA: a.contaId, grupoA: a.grupoId, contaB: b.contaId, grupoB: b.grupoId, lojaA: a.lojaId, lojaA2, lojaB: b.lojaId, socioB, redeId, grupoA2: grupoDeA2.grupoId, lojaDoGrupoA2: grupoDeA2.lojaId, cdA, lojaFechadaA })
   sessao = { id: socioA, papel: 'admin_socio', lojaId: null, gruposAcesso: [a.grupoId], contaId: a.contaId, grupoLiberado: null }
-  await db.execute(sql`insert into configuracao_taxas (grupo_id, taxas_cartao, taxas_debito, frete_valor_km, frete_km_gratis, imposto, custo_pix_taxa)
-    values (${b.grupoId}, ${JSON.stringify(TAXAS_B.taxasCartao)}::jsonb, ${JSON.stringify(TAXAS_B.taxasDebito)}::jsonb,
-      ${TAXAS_B.freteValorKm}, ${TAXAS_B.freteKmGratis}, ${TAXAS_B.imposto}, ${TAXAS_B.custoPixTaxa})`)
+  // Modelo de plataforma que a Conta A (sem marca marcada) enxerga no catálogo: o preço do modelo só grava para modelo do catálogo.
+  s.modeloId = (await execRows(sql`insert into modelos (marca, modelo, categoria, potencia_w, motor, velocidade_max)
+    values ('PT924', ${MODELO}, 'autopropelido', '1000', '', '') returning id`))[0].id
+  await db.execute(sql`insert into configuracao_taxas (grupo_id, custo_pix_taxa) values (${b.grupoId}, ${TAXAS_B.custoPixTaxa})`)
+  await semearTaxasDaLoja(b.lojaId, TAXAS_B)
 })
+
+const semearTaxasDaLoja = (lojaId: string, t: TaxasPayload) => db.execute(sql`
+  insert into configuracao_taxas_loja (loja_id, taxas_cartao, taxas_debito, taxas_link, taxas_financiamento, frete_valor_km, frete_km_gratis, frete_valor_fixo, imposto)
+  values (${lojaId}, ${JSON.stringify(t.taxasCartao)}::jsonb, ${JSON.stringify(t.taxasDebito)}::jsonb, ${JSON.stringify(t.taxasLink)}::jsonb,
+    ${JSON.stringify(t.taxasFinanciamento)}::jsonb, ${t.freteValorKm}, ${t.freteKmGratis}, ${t.freteValorFixo}, ${t.imposto})
+  on conflict (loja_id) do update set taxas_cartao = excluded.taxas_cartao, taxas_debito = excluded.taxas_debito, taxas_link = excluded.taxas_link,
+    taxas_financiamento = excluded.taxas_financiamento, frete_valor_km = excluded.frete_valor_km, frete_km_gratis = excluded.frete_km_gratis,
+    frete_valor_fixo = excluded.frete_valor_fixo, imposto = excluded.imposto, padrao_simulador = 'taxas'`)
 
 after(async () => {
   // Só o que a semente chegou a criar: um before que falhou no meio não esconde o erro dele.
   const grupos = sql.param([s.grupoA, s.grupoB, s.grupoA2].filter(Boolean))
   const contas = sql.param([s.contaA, s.contaB].filter(Boolean))
   try {
+    await db.execute(sql`delete from configuracao_taxas_loja where loja_id in (select id from lojas where grupo_id = any(${grupos}::uuid[]))`)
     await db.execute(sql`delete from configuracao_taxas where grupo_id = any(${grupos}::uuid[])`)
     await db.execute(sql`delete from grupos_liberados where grupo_id = any(${grupos}::uuid[])`)
     await db.execute(sql`delete from usuarios where email like '%-pt924-%'`)
     await db.execute(sql`delete from lojas where grupo_id = any(${grupos}::uuid[])`)
+    await db.execute(sql`delete from modelos where modelo = ${MODELO}`)
     await db.execute(sql`delete from grupos where id = any(${grupos}::uuid[])`)
     await db.execute(sql`delete from contas where id = any(${contas}::uuid[])`)
   } finally {
@@ -85,42 +107,267 @@ after(async () => {
 
 const comoNoBanco = (t: TaxasPayload) => ({
   taxas_cartao: t.taxasCartao, taxas_debito: t.taxasDebito, taxas_link: t.taxasLink, taxas_financiamento: t.taxasFinanciamento,
-  frete_valor_km: t.freteValorKm, frete_km_gratis: t.freteKmGratis, frete_valor_fixo: t.freteValorFixo, imposto: t.imposto, custo_pix_taxa: t.custoPixTaxa,
+  frete_valor_km: t.freteValorKm, frete_km_gratis: t.freteKmGratis, frete_valor_fixo: t.freteValorFixo, imposto: t.imposto,
   padrao_simulador: 'taxas',
   atualizada_agora: true,
 })
+const LOJA_NAO_ENCONTRADA = { ok: false, erro: 'Loja não encontrada' }
+const SEM_PERMISSAO = { ok: false, erro: 'Sem permissão' }
+const sessaoDoSocioA = () => ({ id: randomUUID(), papel: 'admin_socio', lojaId: null, gruposAcesso: [s.grupoA], contaId: s.contaA, grupoLiberado: null })
 
-test('as taxas são gravadas só no grupo ativo, só com os campos do formulário', async () => {
-  const comCamposAMais = { ...ENVIO, grupoId: s.grupoB, padraoSimulador: 'avista_12x', atualizadoEm: new Date('2020-01-01') }
-  await salvarTaxasAction(comCamposAMais as TaxasPayload)
-  assert.deepEqual(await taxasDo(s.grupoB), comoNoBanco(TAXAS_B))
-  assert.deepEqual(await taxasDo(s.grupoA), comoNoBanco(ENVIO))
+/** Loja A com ENVIO e loja A2 com o 2º conjunto: o teste enxerga qual das duas mudou. */
+const OUTRAS_TAXAS: TaxasPayload = {
+  taxasCartao: { '12': 4 }, taxasDebito: { '1': 2 }, taxasLink: { '1': 3 }, taxasFinanciamento: {},
+  freteValorKm: '1.50', freteKmGratis: 20, freteValorFixo: '10.00', imposto: '0.0300', custoPixTaxa: '0.001000',
+}
+async function partirDasTaxas() {
+  await semearTaxasDaLoja(s.lojaA, OUTRAS_TAXAS)
+  await semearTaxasDaLoja(s.lojaA2, OUTRAS_TAXAS)
+  await db.execute(sql`delete from configuracao_taxas where grupo_id = ${s.grupoA}`)
+  await db.execute(sql`insert into configuracao_taxas (grupo_id, custo_pix_taxa) values (${s.grupoA}, ${OUTRAS_TAXAS.custoPixTaxa})`)
+  sessao = sessaoDoSocioA()
+}
+const naoMudou = async () => {
+  assert.deepEqual(await taxasDaLoja(s.lojaA), comoNoBanco(OUTRAS_TAXAS))
+  assert.deepEqual(await taxasDaLoja(s.lojaA2), comoNoBanco(OUTRAS_TAXAS))
+  assert.deepEqual(await taxasDaLoja(s.lojaB), comoNoBanco(TAXAS_B))
+  assert.equal(await custoPixDoGrupo(s.grupoA), '0.001000')
+  assert.equal(await custoPixDoGrupo(s.grupoB), TAXAS_B.custoPixTaxa)
+}
+
+test('as taxas são gravadas só na loja escolhida: a outra loja do grupo e a loja de outra Conta ficam como estavam', async () => {
+  await partirDasTaxas()
+  assert.equal((await salvarTaxasAction(s.lojaA, ENVIO)).ok, true)
+  assert.deepEqual(await taxasDaLoja(s.lojaA), comoNoBanco(ENVIO))
+  assert.deepEqual(await taxasDaLoja(s.lojaA2), comoNoBanco(OUTRAS_TAXAS))
+  assert.deepEqual(await taxasDaLoja(s.lojaB), comoNoBanco(TAXAS_B))
 })
 
-test('salvar de novo atualiza a mesma linha do grupo ativo', async () => {
+test('o custo do PIX salvo pela loja 1 muda o do grupo; as taxas da loja 2 não mudam', async () => {
+  await partirDasTaxas()
+  await salvarTaxasAction(s.lojaA, ENVIO)
+  assert.equal(await custoPixDoGrupo(s.grupoA), ENVIO.custoPixTaxa)
+  assert.equal(await custoPixDoGrupo(s.grupoB), TAXAS_B.custoPixTaxa)
+  assert.deepEqual(await taxasDaLoja(s.lojaA2), comoNoBanco(OUTRAS_TAXAS))
+})
+
+test('campos a mais no pedido (grupo, loja, padrão, data) não gravam nada além dos campos do formulário', async () => {
+  await partirDasTaxas()
+  const comCamposAMais = { ...ENVIO, grupoId: s.grupoB, lojaId: s.lojaB, padraoSimulador: 'avista_12x', atualizadoEm: new Date('2020-01-01') }
+  await salvarTaxasAction(s.lojaA, comCamposAMais as TaxasPayload)
+  assert.deepEqual(await taxasDaLoja(s.lojaA), comoNoBanco(ENVIO))
+  assert.deepEqual(await taxasDaLoja(s.lojaB), comoNoBanco(TAXAS_B))
+  assert.equal(await custoPixDoGrupo(s.grupoB), TAXAS_B.custoPixTaxa)
+})
+
+test('salvar de novo atualiza a mesma linha da loja, e o custo do PIX a do grupo', async () => {
+  await partirDasTaxas()
   const outra: TaxasPayload = { ...ENVIO, imposto: '0.0500', freteKmGratis: 30 }
-  await salvarTaxasAction(ENVIO)
-  await salvarTaxasAction(outra)
-  assert.deepEqual(await taxasDo(s.grupoA), comoNoBanco(outra))
-  const [{ n }] = await execRows(sql`select count(*)::int n from configuracao_taxas where grupo_id = ${s.grupoA}`)
-  assert.equal(n, 1)
+  await salvarTaxasAction(s.lojaA, ENVIO)
+  await salvarTaxasAction(s.lojaA, outra)
+  assert.deepEqual(await taxasDaLoja(s.lojaA), comoNoBanco(outra))
+  const [{ n }] = await execRows(sql`select count(*)::int n from configuracao_taxas_loja where loja_id = ${s.lojaA}`)
+  const [{ g }] = await execRows(sql`select count(*)::int g from configuracao_taxas where grupo_id = ${s.grupoA}`)
+  assert.deepEqual({ n, g }, { n: 1, g: 1 })
 })
 
-test('custo do PIX fora da faixa: recusa com a frase e não grava nada', async () => {
-  await salvarTaxasAction(ENVIO)
-  const recusa = await salvarTaxasAction({ ...ENVIO, imposto: '0.0100', custoPixTaxa: '1' })
+test('loja sem linha de taxas: o 1º salvar cria a linha da loja', async () => {
+  await partirDasTaxas()
+  await db.execute(sql`delete from configuracao_taxas_loja where loja_id = ${s.lojaA2}`)
+  assert.equal((await salvarTaxasAction(s.lojaA2, ENVIO)).ok, true)
+  assert.deepEqual(await taxasDaLoja(s.lojaA2), comoNoBanco(ENVIO))
+  assert.deepEqual(await taxasDaLoja(s.lojaA), comoNoBanco(OUTRAS_TAXAS))
+})
+
+test('custo do PIX fora da faixa: recusa com a frase e nem a loja nem o grupo mudam', async () => {
+  await partirDasTaxas()
+  const recusa = await salvarTaxasAction(s.lojaA, { ...ENVIO, imposto: '0.0100', custoPixTaxa: '1' })
   assert.deepEqual(recusa, { ok: false, erro: 'O custo do PIX precisa ser de 0 até menos de 100%' })
-  assert.deepEqual(await taxasDo(s.grupoA), comoNoBanco(ENVIO))
-  assert.deepEqual(await taxasDo(s.grupoB), comoNoBanco(TAXAS_B))
+  await naoMudou()
+})
+
+test('pedido forjado nas taxas: loja de outra Conta, de outro grupo da Conta, CD, desativada, inexistente e lixo recebem a mesma frase e nada muda', async () => {
+  await partirDasTaxas()
+  const forjadas = [s.lojaB, s.lojaDoGrupoA2, s.cdA, s.lojaFechadaA, randomUUID(), 'nao-e-uuid', '', null, undefined, { id: s.lojaA }]
+  for (const loja of forjadas) {
+    assert.deepEqual(await salvarTaxasAction(loja as string, ENVIO), LOJA_NAO_ENCONTRADA, String(loja))
+  }
+  await naoMudou()
+  assert.equal(await taxasDaLoja(s.cdA), undefined)
+  assert.equal(await taxasDaLoja(s.lojaFechadaA), undefined)
+  assert.equal(await taxasDaLoja(s.lojaDoGrupoA2), undefined)
+})
+
+test('padrão do Simulador: grava só na loja escolhida e só o padrão; o resto da linha fica como estava', async () => {
+  await partirDasTaxas()
+  assert.equal((await salvarPadraoSimuladorAction(s.lojaA, 'avista_12x')).ok, true)
+  assert.deepEqual(await taxasDaLoja(s.lojaA), { ...comoNoBanco(OUTRAS_TAXAS), padrao_simulador: 'avista_12x' })
+  assert.deepEqual(await taxasDaLoja(s.lojaA2), comoNoBanco(OUTRAS_TAXAS))
+  assert.deepEqual(await taxasDaLoja(s.lojaB), comoNoBanco(TAXAS_B))
+  assert.deepEqual(await salvarPadraoSimuladorAction(s.lojaA, 'qualquer'), { ok: false, erro: 'Padrão inválido' })
+})
+
+test('pedido forjado no padrão do Simulador: a loja de fora recebe "Loja não encontrada" e a linha dela não muda', async () => {
+  await partirDasTaxas()
+  for (const loja of [s.lojaB, s.lojaDoGrupoA2, s.cdA, s.lojaFechadaA, randomUUID(), 'nao-e-uuid']) {
+    assert.deepEqual(await salvarPadraoSimuladorAction(loja, 'avista_12x'), LOJA_NAO_ENCONTRADA, loja)
+  }
+  await naoMudou()
+  assert.equal(await taxasDaLoja(s.cdA), undefined)
+})
+
+test('aux_adm, vendedor e mecânico são recusados nas duas ações e nada é gravado', async () => {
+  await partirDasTaxas()
+  for (const papel of ['aux_adm', 'vendedor', 'mecanico']) {
+    sessao = { id: randomUUID(), papel, lojaId: s.lojaA, gruposAcesso: [], contaId: s.contaA, grupoLiberado: null }
+    assert.deepEqual(await salvarTaxasAction(s.lojaA, ENVIO), SEM_PERMISSAO, papel)
+    assert.deepEqual(await salvarPadraoSimuladorAction(s.lojaA, 'avista_12x'), SEM_PERMISSAO, papel)
+  }
+  await naoMudou()
+})
+
+test('admin_geral grava a loja do grupo que está operando, e não a de outra Conta', async () => {
+  await partirDasTaxas()
+  sessao = { id: randomUUID(), papel: 'admin_geral', lojaId: null, gruposAcesso: [], contaId: null, grupoLiberado: null }
+  grupoNoCookie = s.grupoA
+  try {
+    assert.equal((await salvarTaxasAction(s.lojaA, ENVIO)).ok, true)
+    assert.deepEqual(await salvarTaxasAction(s.lojaB, ENVIO), LOJA_NAO_ENCONTRADA)
+  } finally { grupoNoCookie = null }
+  assert.deepEqual(await taxasDaLoja(s.lojaA), comoNoBanco(ENVIO))
+  assert.deepEqual(await taxasDaLoja(s.lojaB), comoNoBanco(TAXAS_B))
+})
+
+// ─── Preço por loja (#882): as 5 ações do preço, no mesmo molde das taxas ───────────────────────────────────
+
+const AVULSO = 'PT924AVULSO'
+const precosDaLoja = async (lojaId: string) => (await execRows(sql`
+  select id, nome, valor_minimo, custo, valor_12x, ativo from precificacao_loja where loja_id = ${lojaId} order by nome`))
+const precoDe = async (lojaId: string, nome: string) => (await precosDaLoja(lojaId)).find(p => p.nome === nome)
+const semearPreco = async (lojaId: string, nome: string, minimo: string, custo: string | null = null): Promise<string> => (await execRows(sql`
+  insert into precificacao_loja (loja_id, nome, valor_minimo, custo) values (${lojaId}, ${nome}, ${minimo}, ${custo}) returning id`))[0].id
+
+/** A: modelo a 10.000 e um preço avulso (sem modelo no catálogo); A2 a 20.000; B a 30.000. Cada loja com valores que o teste enxerga. */
+async function partirDosPrecos() {
+  for (const loja of [s.lojaA, s.lojaA2, s.lojaB, s.lojaDoGrupoA2]) await db.execute(sql`delete from precificacao_loja where loja_id = ${loja}`)
+  const ids = {
+    a: await semearPreco(s.lojaA, MODELO, '10000.00', '8000.00'),
+    avulsoA: await semearPreco(s.lojaA, AVULSO, '500.00'),
+    a2: await semearPreco(s.lojaA2, MODELO, '20000.00', '9000.00'),
+    b: await semearPreco(s.lojaB, MODELO, '30000.00', '7000.00'),
+  }
+  sessao = sessaoDoSocioA()
+  return ids
+}
+const intactos = async () => {
+  assert.deepEqual((await precosDaLoja(s.lojaA2)).map(p => [p.nome, p.valor_minimo, p.custo, p.ativo]), [[MODELO, '20000.00', '9000.00', true]])
+  assert.deepEqual((await precosDaLoja(s.lojaB)).map(p => [p.nome, p.valor_minimo, p.custo, p.ativo]), [[MODELO, '30000.00', '7000.00', true]])
+}
+const PRECO_NAO_ENCONTRADO = { ok: false, erro: 'Preço não encontrado' }
+const PLANILHA = [['MODELO', 'PIX', '12X'], [MODELO, 15000, 1]]
+
+test('o preço do modelo é gravado só na loja escolhida: a outra loja do grupo e a de outra Conta ficam como estavam', async () => {
+  const ids = await partirDosPrecos()
+  const r = await acoesDePreco.salvarPrecoAction(s.lojaA, { precId: ids.a, nome: MODELO, valorMinimo: '11000', custo: '8500' })
+  assert.equal(r.ok, true)
+  assert.deepEqual((await precoDe(s.lojaA, MODELO))!.valor_minimo, '11000.00')
+  assert.equal((await precoDe(s.lojaA, MODELO))!.custo, '8500.00')
+  await intactos()
+})
+
+test('modelo ainda sem preço na loja: o 1º salvar cria a linha só dela', async () => {
+  await partirDosPrecos()
+  await db.execute(sql`delete from precificacao_loja where loja_id = ${s.lojaA} and nome = ${MODELO}`)
+  assert.equal((await acoesDePreco.salvarPrecoAction(s.lojaA, { precId: null, nome: MODELO.toLowerCase(), valorMinimo: '12000' })).ok, true)
+  assert.deepEqual((await precosDaLoja(s.lojaA)).filter(p => p.nome === MODELO).map(p => p.valor_minimo), ['12000.00'])
+  await intactos()
+})
+
+test('ativar e desativar mexem só na linha da loja escolhida', async () => {
+  const ids = await partirDosPrecos()
+  assert.equal((await acoesDePreco.toggleAtivoAction(s.lojaA, ids.a, false)).ok, true)
+  assert.equal((await precoDe(s.lojaA, MODELO))!.ativo, false)
+  assert.equal((await precoDe(s.lojaA, AVULSO))!.ativo, true)
+  await intactos()
+  assert.equal((await acoesDePreco.toggleAtivoAction(s.lojaA, ids.a, true)).ok, true)
+  assert.equal((await precoDe(s.lojaA, MODELO))!.ativo, true)
+})
+
+test('excluir apaga só a linha da loja escolhida', async () => {
+  const ids = await partirDosPrecos()
+  assert.equal((await acoesDePreco.excluirModeloAction(s.lojaA, ids.avulsoA)).ok, true)
+  assert.deepEqual((await precosDaLoja(s.lojaA)).map(p => p.nome), [MODELO])
+  await intactos()
+})
+
+test('a planilha troca o preço só da loja escolhida, e a prévia mostra o preço dela', async () => {
+  await partirDosPrecos()
+  const previa = await acoesDePreco.previaImportacaoAction(s.lojaA, PLANILHA)
+  assert.equal(previa.ok, true)
+  if (!previa.ok) return
+  assert.deepEqual(previa.linhas.map(l => [l.nome, l.precoAtual, l.precoNovo]), [[MODELO, '10000.00', '15000.00']])
+  const r = await acoesDePreco.importarPrecosAction(s.lojaA, PLANILHA, [s.modeloId])
+  assert.deepEqual(r, { ok: true, gravados: 1 })
+  assert.equal((await precoDe(s.lojaA, MODELO))!.valor_minimo, '15000.00')
+  await intactos()
+})
+
+const FORJADAS = () => [s.lojaB, s.lojaDoGrupoA2, s.cdA, s.lojaFechadaA, randomUUID(), 'nao-e-uuid', '', null, undefined, { id: s.lojaA }]
+
+test('pedido forjado nas 5 ações do preço: loja de outra Conta, de outro grupo, CD, desativada, inexistente e lixo recebem a mesma frase e nada muda', async () => {
+  const ids = await partirDosPrecos()
+  const antesDeA = await precosDaLoja(s.lojaA)
+  for (const loja of FORJADAS() as string[]) {
+    const quem = String(loja)
+    assert.deepEqual(await acoesDePreco.salvarPrecoAction(loja, { precId: ids.a, nome: MODELO, valorMinimo: '1' }), LOJA_NAO_ENCONTRADA, quem)
+    assert.deepEqual(await acoesDePreco.toggleAtivoAction(loja, ids.b, false), LOJA_NAO_ENCONTRADA, quem)
+    assert.deepEqual(await acoesDePreco.excluirModeloAction(loja, ids.b), LOJA_NAO_ENCONTRADA, quem)
+    assert.deepEqual(await acoesDePreco.previaImportacaoAction(loja, PLANILHA), LOJA_NAO_ENCONTRADA, quem)
+    assert.deepEqual(await acoesDePreco.importarPrecosAction(loja, PLANILHA, [s.modeloId]), LOJA_NAO_ENCONTRADA, quem)
+  }
+  assert.deepEqual(await precosDaLoja(s.lojaA), antesDeA)
+  await intactos()
+  for (const loja of [s.cdA, s.lojaFechadaA, s.lojaDoGrupoA2]) assert.deepEqual(await precosDaLoja(loja), [], 'nenhuma linha nasceu na loja de fora')
+})
+
+test('a loja é a minha, mas o id do preço é de outra loja (da outra Conta e da outra loja do grupo): recusa e a linha dela fica idêntica', async () => {
+  const ids = await partirDosPrecos()
+  for (const idDeFora of [ids.b, ids.a2, randomUUID(), 'nao-e-uuid']) {
+    assert.deepEqual(await acoesDePreco.salvarPrecoAction(s.lojaA, { precId: idDeFora, nome: MODELO, valorMinimo: '1' }), PRECO_NAO_ENCONTRADO, idDeFora)
+    assert.deepEqual(await acoesDePreco.toggleAtivoAction(s.lojaA, idDeFora, false), PRECO_NAO_ENCONTRADO, idDeFora)
+    assert.deepEqual(await acoesDePreco.excluirModeloAction(s.lojaA, idDeFora), PRECO_NAO_ENCONTRADO, idDeFora)
+  }
+  assert.equal((await precoDe(s.lojaA, MODELO))!.valor_minimo, '10000.00')
+  await intactos()
+})
+
+test('campos a mais no preço (loja, grupo, id) não gravam nada além dos campos do formulário', async () => {
+  const ids = await partirDosPrecos()
+  const forjado = { precId: ids.a, nome: MODELO, valorMinimo: '11000', lojaId: s.lojaB, grupoId: s.grupoB, id: ids.b, ativo: false, imagemUrl: 'x' }
+  assert.equal((await acoesDePreco.salvarPrecoAction(s.lojaA, forjado as never)).ok, true)
+  const depois = (await precoDe(s.lojaA, MODELO))!
+  assert.deepEqual([depois.id, depois.valor_minimo, depois.ativo], [ids.a, '11000.00', true])
+  await intactos()
+})
+
+test('aux_adm, vendedor e mecânico são recusados nas 5 ações do preço e nada é gravado', async () => {
+  const ids = await partirDosPrecos()
+  for (const papel of ['aux_adm', 'vendedor', 'mecanico']) {
+    sessao = { id: randomUUID(), papel, lojaId: s.lojaA, gruposAcesso: [], contaId: s.contaA, grupoLiberado: null }
+    assert.deepEqual(await acoesDePreco.salvarPrecoAction(s.lojaA, { precId: ids.a, nome: MODELO, valorMinimo: '1' }), SEM_PERMISSAO, papel)
+    assert.deepEqual(await acoesDePreco.toggleAtivoAction(s.lojaA, ids.a, false), SEM_PERMISSAO, papel)
+    assert.deepEqual(await acoesDePreco.excluirModeloAction(s.lojaA, ids.a), SEM_PERMISSAO, papel)
+    assert.deepEqual(await acoesDePreco.previaImportacaoAction(s.lojaA, PLANILHA), SEM_PERMISSAO, papel)
+    assert.deepEqual(await acoesDePreco.importarPrecosAction(s.lojaA, PLANILHA, [s.modeloId]), SEM_PERMISSAO, papel)
+  }
+  assert.equal((await precoDe(s.lojaA, MODELO))!.valor_minimo, '10000.00')
+  await intactos()
 })
 
 // ─── Entrada mínima da reserva por loja (#283) ───────────────────────────────
 
 const pctDe = async (lojaId: string) => (await execRows(sql`select entrada_minima_reserva_pct as pct from lojas where id = ${lojaId}`))[0]?.pct
 const lojaComoNoBanco = async (lojaId: string) => (await execRows(sql`select nome, ativa, grupo_id from lojas where id = ${lojaId}`))[0]
-const LOJA_NAO_ENCONTRADA = { ok: false, erro: 'Loja não encontrada' }
-const SEM_PERMISSAO = { ok: false, erro: 'Sem permissão' }
-
 async function partirDe(pcts: { lojaA: number; lojaA2: number; lojaB: number }) {
   for (const [chave, pct] of Object.entries(pcts)) {
     await db.execute(sql`update lojas set entrada_minima_reserva_pct = ${pct} where id = ${s[chave as 'lojaA' | 'lojaA2' | 'lojaB']}`)
@@ -128,8 +375,6 @@ async function partirDe(pcts: { lojaA: number; lojaA2: number; lojaB: number }) 
 }
 const pctsAgora = async () => ({ lojaA: await pctDe(s.lojaA), lojaA2: await pctDe(s.lojaA2), lojaB: await pctDe(s.lojaB) })
 const pctDoGrupoA2 = () => pctDe(s.lojaDoGrupoA2)
-const sessaoDoSocioA = () => ({ id: randomUUID(), papel: 'admin_socio', lojaId: null, gruposAcesso: [s.grupoA], contaId: s.contaA, grupoLiberado: null })
-
 test('o sócio grava a porcentagem de cada loja do grupo ativo, e só ela', async () => {
   await partirDe({ lojaA: 30, lojaA2: 30, lojaB: 30 })
   sessao = sessaoDoSocioA()
@@ -238,8 +483,8 @@ test('admin_rede no grupo liberado de outra Conta: grava lá, como as taxas; a l
   try {
     await sessaoDaRede()
     assert.equal((await salvarEntradaMinimaReservaAction([{ lojaId: s.lojaB, pct: 10 }])).ok, true)
-    assert.equal((await salvarTaxasAction({ ...TAXAS_B, imposto: '0.0700' })).ok, true) // a vizinha também grava no grupo liberado
-    assert.equal((await taxasDo(s.grupoB)).imposto, '0.0700')
+    assert.equal((await salvarTaxasAction(s.lojaB, { ...TAXAS_B, imposto: '0.0700' })).ok, true) // a vizinha também grava no grupo liberado
+    assert.equal((await taxasDaLoja(s.lojaB)).imposto, '0.0700')
     assert.deepEqual(await salvarEntradaMinimaReservaAction([{ lojaId: s.lojaA, pct: 0 }]), LOJA_NAO_ENCONTRADA)
     assert.deepEqual(await pctsAgora(), { lojaA: 30, lojaA2: 30, lojaB: 10 })
   } finally {

@@ -21,7 +21,7 @@ export default async function EstoqueImprimirPage({ searchParams }: { searchPara
   const params = await searchParams
   const [lojaIdsGrupo, lojasDoGrupo, grupo, contaId] = await Promise.all([
     listarLojaIdsDoGrupoAtivo(usuario),
-    listarLojasDoGrupoAtivo(usuario),
+    listarLojasDoGrupoAtivo(usuario, { comCd: true }),
     getGrupoAtivo(usuario),
     contaDoGrupoAtivo(usuario),
   ])

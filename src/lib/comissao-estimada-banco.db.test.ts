@@ -1,4 +1,4 @@
-// Teste de banco: comissão estimada da forma 2 (#513). A taxa estimada é a do grupo da venda, e a conciliação
+// Teste de banco: comissão estimada da forma 2 (#513). A taxa estimada é a da LOJA da venda (#882), e a conciliação
 // tira a estimativa. Conta A x Conta B: o vendedor de um grupo não recebe a taxa nem as vendas do outro.
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -49,9 +49,9 @@ async function semear(tx: Tx) {
   const vendA = await semearUsuario(tx, a, { papel: 'vendedor', rotulo: 'vendA' })
   const vendB = await semearUsuario(tx, b, { papel: 'vendedor', rotulo: 'vendB' })
   const modeloId = await semearModelo(tx, `${P} ${randomUUID()}`)
-  // Taxa de cartão à vista: 3% no grupo A, 10% no grupo B. Cada grupo tem a sua.
-  await tx.execute(sql`insert into configuracao_taxas (grupo_id, taxas_cartao) values (${a.grupoId}, '{"1": 0.03}')`)
-  await tx.execute(sql`insert into configuracao_taxas (grupo_id, taxas_cartao) values (${b.grupoId}, '{"1": 0.10}')`)
+  // Taxa de cartão à vista: 3% na loja do grupo A, 10% na do grupo B. Cada loja tem a sua.
+  await tx.execute(sql`insert into configuracao_taxas_loja (loja_id, taxas_cartao) values (${a.lojaId}, '{"1": 0.03}')`)
+  await tx.execute(sql`insert into configuracao_taxas_loja (loja_id, taxas_cartao) values (${b.lojaId}, '{"1": 0.10}')`)
   return { a, b, vendA, vendB, modeloId }
 }
 
@@ -63,6 +63,27 @@ test('taxa conhecida: R$ 1.000 no cartão 1x não conciliado, com taxa de 3%, es
     await semearVendaMoto(tx, { lojaId: a.lojaId, usuarioId: vendA, modeloId, em: EM }, cartao1x(1000), { valor: 1000 })
     const e = await estimaMod.estimativaDoVendedor(a.grupoId, vendA, PERIODO, tx)
     assert.deepEqual(e, { desconto: 30, vendasPendentes: 1, semTaxa: [] })
+  })
+})
+
+test('duas lojas do mesmo grupo com taxas diferentes: cada venda entra pela taxa da sua loja (3% e 10%)', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const { a, vendA, modeloId } = await semear(tx)
+    const lojaDez = await semearLoja(tx, a.grupoId, `${P} dez por cento`)
+    await tx.execute(sql`insert into configuracao_taxas_loja (loja_id, taxas_cartao) values (${lojaDez}, '{"1": 0.10}')`)
+    await semearVendaMoto(tx, { lojaId: a.lojaId, usuarioId: vendA, modeloId, em: EM }, cartao1x(1000), { valor: 1000 })
+    await semearVendaMoto(tx, { lojaId: lojaDez, usuarioId: vendA, modeloId, em: EM }, cartao1x(1000), { valor: 1000 })
+    assert.deepEqual(await estimaMod.estimativaDoVendedor(a.grupoId, vendA, PERIODO, tx), { desconto: 130, vendasPendentes: 2, semTaxa: [] })
+    assert.deepEqual(await estimaMod.estimativaDoVendedor(a.grupoId, vendA, { ...PERIODO, lojaId: [lojaDez] }, tx), { desconto: 100, vendasPendentes: 1, semTaxa: [] })
+  })
+})
+
+test('venda numa loja sem linha de taxas: não estima o desconto e avisa que falta a taxa, sem usar a de outra loja do grupo', async () => {
+  await emTransacaoDesfeita(async tx => {
+    const { a, vendA, modeloId } = await semear(tx)
+    const semLinha = await semearLoja(tx, a.grupoId, `${P} sem linha`)
+    await semearVendaMoto(tx, { lojaId: semLinha, usuarioId: vendA, modeloId, em: EM }, cartao1x(1000), { valor: 1000 })
+    assert.deepEqual(await estimaMod.estimativaDoVendedor(a.grupoId, vendA, PERIODO, tx), { desconto: 0, vendasPendentes: 1, semTaxa: ['1 parcela'] })
   })
 })
 
@@ -102,6 +123,7 @@ test('filtro de loja: com a loja no filtro, a venda de outra loja do mesmo grupo
   await emTransacaoDesfeita(async tx => {
     const { a, vendA, modeloId } = await semear(tx)
     const lojaDois = await semearLoja(tx, a.grupoId, `${P} segunda`)
+    await tx.execute(sql`insert into configuracao_taxas_loja (loja_id, taxas_cartao) values (${lojaDois}, '{"1": 0.03}')`)
     await semearVendaMoto(tx, { lojaId: a.lojaId, usuarioId: vendA, modeloId, em: EM }, cartao1x(1000), { valor: 1000 })
     await semearVendaMoto(tx, { lojaId: lojaDois, usuarioId: vendA, modeloId, em: EM }, cartao1x(1000), { valor: 1000 })
     const daLoja = { ...PERIODO, lojaId: [a.lojaId] }
@@ -134,7 +156,7 @@ test('cobertura parcial: a comissão e a estimativa não contam a mesma parte da
 test('link de pagamento: a estimativa usa a taxa de link do grupo e conta a venda', async () => {
   await emTransacaoDesfeita(async tx => {
     const { a, vendA, modeloId } = await semear(tx)
-    await tx.execute(sql`update configuracao_taxas set taxas_link = '{"1": 0.05}' where grupo_id = ${a.grupoId}`)
+    await tx.execute(sql`update configuracao_taxas_loja set taxas_link = '{"1": 0.05}' where loja_id = ${a.lojaId}`)
     const link = [{ tipo: 'link_pagamento', valor: 1000, parcelas: 1, operadora: 'mercadopago' }]
     await semearVendaMoto(tx, { lojaId: a.lojaId, usuarioId: vendA, modeloId, em: EM }, link, { valor: 1000 })
     assert.deepEqual(await estimaMod.estimativaDoVendedor(a.grupoId, vendA, PERIODO, tx), { desconto: 50, vendasPendentes: 1, semTaxa: [] })

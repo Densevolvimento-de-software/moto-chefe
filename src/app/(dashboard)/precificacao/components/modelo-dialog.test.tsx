@@ -10,8 +10,8 @@ const { desmontar: desmontarDom } = montarDom()
 after(desmontarDom)
 
 type Resposta = { ok: true; dados: undefined } | { ok: false; erro: string }
-const salvar = mock.fn(async (_dados: Record<string, unknown>): Promise<Resposta> => ({ ok: true, dados: undefined }))
-mock.module('../actions', { namedExports: { salvarPrecoAction: (d: Record<string, unknown>) => salvar(d) } })
+const salvar = mock.fn(async (_dados: Record<string, unknown>, _lojaId: string): Promise<Resposta> => ({ ok: true, dados: undefined }))
+mock.module('../actions', { namedExports: { salvarPrecoAction: (lojaId: string, d: Record<string, unknown>) => salvar(d, lojaId) } })
 
 const montados: (() => Promise<void>)[] = []
 afterEach(async () => {
@@ -38,7 +38,7 @@ async function montar(props: { modelo?: typeof GRAVADO | null; com12x: boolean }
   document.body.appendChild(container)
   const root = createRoot(container)
   const fechou = mock.fn()
-  await act(async () => { root.render(createElement(ModeloDialog, { ...props, onClose: fechou })) })
+  await act(async () => { root.render(createElement(ModeloDialog, { lojaId: 'loja-1', ...props, onClose: fechou })) })
   let montado = true
   const desmontar = () => act(async () => { if (!montado) return; montado = false; root.unmount(); container.remove() })
   montados.push(desmontar)
@@ -55,6 +55,8 @@ test('editar no padrão à vista + 12x: envia o 12x digitado e mostra a parcela 
   assert.deepEqual(salvar.mock.calls.map(c => c.arguments[0]), [
     { precId: 'p-1', nome: 'M12X', valorMinimo: '13990.00', custo: undefined, valor12x: '16800.00' },
   ])
+  // O preço vai para a loja da tela (#882), não para o grupo.
+  assert.deepEqual(salvar.mock.calls.map(c => c.arguments[1]), ['loja-1'])
   assert.equal(t.fechou.mock.callCount(), 1)
 })
 

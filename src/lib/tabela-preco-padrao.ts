@@ -1,6 +1,7 @@
-import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm'
+import { and, asc, eq, inArray, isNull, ne, sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
-import { grupos, modeloApelidos, modelos, precificacao, tabelaPrecoPadrao } from '@/lib/db/schema'
+import { grupos, lojas, modeloApelidos, modelos, precificacaoLoja, tabelaPrecoPadrao } from '@/lib/db/schema'
+import { TIPO_CD } from '@/lib/loja-cd'
 import { listarMarcasDaConta, listarModelosDaConta } from '@/lib/modelos-da-conta'
 import { chaveNome } from '@/lib/precificacao-modelos'
 import { casarComModelos, lerPlanilhaDePrecos, type ModeloCasavel } from '@/lib/planilha-precos'
@@ -74,51 +75,60 @@ export async function listarTabelaPadrao(exec: Executor = db) {
 
 type Escritor = Pick<typeof db, 'select' | 'transaction'>
 
-// Sem índice único em precificacao (grupo, nome): quem confere "já tem preço?" e depois insere
-// segura esta trava do grupo até o fim da transação, para duas gravações não criarem o mesmo modelo.
-export async function travarPrecificacaoDoGrupo(tx: Pick<typeof db, 'execute'>, grupoId: string) {
-  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`precificacao:${grupoId}`}))`)
+// Sem índice único em precificacao_loja (loja, nome): quem confere "já tem preço?" e depois insere
+// segura esta trava da loja até o fim da transação, para duas gravações não criarem o mesmo modelo.
+export async function travarPrecificacaoDaLoja(tx: Pick<typeof db, 'execute'>, lojaId: string) {
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`precificacao_loja:${lojaId}`}))`)
 }
 
 /**
- * Preço padrão nos modelos que o grupo ainda não precificou (#522). Só insere: preço que já
+ * Preço padrão nos modelos que cada loja ainda não precificou (#522, #882). Só insere: preço que já
  * existe, digitado, importado ou vindo daqui, nunca muda. O modelo precisa estar no catálogo
- * visível da Conta do grupo e ser de uma marca marcada para ela (conta_marcas); o modelo
- * oculto fica de fora. Devolve quantos preços entraram.
+ * visível da Conta da loja e ser de uma marca marcada para ela (conta_marcas); o modelo
+ * oculto fica de fora. Só loja ativa e que não seja CD (que não vende, ADR-0030) recebe; o resto dos ids é ignorado.
+ * Devolve quantos preços entraram.
  */
-export async function preencherGruposComPrecoPadrao(grupoIds: string[], exec: Escritor = db) {
-  if (!grupoIds.length) return 0
+export async function preencherLojasComPrecoPadrao(lojaIds: string[], exec: Escritor = db) {
+  if (!lojaIds.length) return 0
   const padrao = await exec.select({ modeloId: tabelaPrecoPadrao.modeloId, preco: tabelaPrecoPadrao.preco }).from(tabelaPrecoPadrao)
   if (!padrao.length) return 0
   const precoDoModelo = new Map(padrao.map(p => [p.modeloId, p.preco]))
 
-  const alvos = await exec.select({ id: grupos.id, contaId: grupos.contaId }).from(grupos).where(inArray(grupos.id, grupoIds))
+  const alvos = await exec.select({ id: lojas.id, contaId: grupos.contaId }).from(lojas).innerJoin(grupos, eq(grupos.id, lojas.grupoId))
+    .where(and(inArray(lojas.id, lojaIds), eq(lojas.ativa, true), ne(lojas.tipo, TIPO_CD)))
   const catalogoDaConta = new Map<string, Awaited<ReturnType<typeof listarModelosDaConta>>>()
   let inseridos = 0
-  for (const g of alvos) {
-    if (!catalogoDaConta.has(g.contaId)) {
+  for (const l of alvos) {
+    if (!catalogoDaConta.has(l.contaId)) {
       // Só as marcas marcadas para a Conta: sem nenhuma ela vê o catálogo inteiro (#287), mas
       // a tabela padrão só entra onde o admin_geral marcou a marca do modelo (decisão do Luis).
-      const marcas = new Set(await listarMarcasDaConta(g.contaId, exec))
-      catalogoDaConta.set(g.contaId, (await listarModelosDaConta(g.contaId, exec)).filter(m => marcas.has(m.marca)))
+      const marcas = new Set(await listarMarcasDaConta(l.contaId, exec))
+      catalogoDaConta.set(l.contaId, (await listarModelosDaConta(l.contaId, exec)).filter(m => marcas.has(m.marca)))
     }
-    const catalogo = catalogoDaConta.get(g.contaId)!
+    const catalogo = catalogoDaConta.get(l.contaId)!
     inseridos += await exec.transaction(async tx => {
-      await travarPrecificacaoDoGrupo(tx, g.id)
-      const existentes = new Set((await tx.select({ nome: precificacao.nome }).from(precificacao)
-        .where(eq(precificacao.grupoId, g.id))).map(p => chaveNome(p.nome)))
-      const novos: (typeof precificacao.$inferInsert)[] = []
+      await travarPrecificacaoDaLoja(tx, l.id)
+      const existentes = new Set((await tx.select({ nome: precificacaoLoja.nome }).from(precificacaoLoja)
+        .where(eq(precificacaoLoja.lojaId, l.id))).map(p => chaveNome(p.nome)))
+      const novos: (typeof precificacaoLoja.$inferInsert)[] = []
       for (const m of catalogo) {
         const nome = chaveNome(m.modeloOriginal)
         if (!precoDoModelo.has(m.id) || existentes.has(nome)) continue
         existentes.add(nome)
-        novos.push({ grupoId: g.id, nome, valorMinimo: precoDoModelo.get(m.id)! })
+        novos.push({ lojaId: l.id, nome, valorMinimo: precoDoModelo.get(m.id)! })
       }
-      if (novos.length) await tx.insert(precificacao).values(novos)
+      if (novos.length) await tx.insert(precificacaoLoja).values(novos)
       return novos.length
     })
   }
   return inseridos
+}
+
+/** Cada loja ativa (sem o CD) dos grupos recebe o que falta do preço padrão; ver `preencherLojasComPrecoPadrao`. */
+export async function preencherGruposComPrecoPadrao(grupoIds: string[], exec: Escritor = db) {
+  if (!grupoIds.length) return 0
+  const doGrupo = await exec.select({ id: lojas.id }).from(lojas).where(and(inArray(lojas.grupoId, grupoIds), eq(lojas.ativa, true), ne(lojas.tipo, TIPO_CD)))
+  return preencherLojasComPrecoPadrao(doGrupo.map(l => l.id), exec)
 }
 
 export async function preencherContaComPrecoPadrao(contaId: string, exec: Escritor = db) {

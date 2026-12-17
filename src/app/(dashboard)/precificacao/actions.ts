@@ -1,11 +1,11 @@
 'use server'
 import { db } from '@/lib/db'
-import { precificacao, configuracaoTaxas, lojas } from '@/lib/db/schema'
+import { precificacaoLoja, configuracaoTaxas, configuracaoTaxasLoja, lojas } from '@/lib/db/schema'
 import { getUsuarioLogado } from '@/lib/auth'
 import { getGrupoAtivo } from '@/lib/grupo'
 import { eq, and, inArray, sql } from 'drizzle-orm'
 import { revalidatePath } from 'next/cache'
-import { salvarPadraoSimulador, salvarPrecoDoModelo } from '@/lib/precificacao-modelos'
+import { PRECO_NAO_ENCONTRADO, salvarPadraoSimulador, salvarPrecoDoModelo } from '@/lib/precificacao-modelos'
 import { ehPadraoSimulador } from '@/lib/simulador-padrao'
 import { ehMatrizDePlanilha } from '@/lib/planilha-precos'
 import { acao, RecusaUsuario } from '@/lib/resultado-action'
@@ -13,6 +13,8 @@ import { gravarImportacao, previaDaImportacao } from '@/lib/importar-precos'
 import { CUSTO_PIX_FORA_DA_FAIXA, lerCustoPixTaxa } from '@/lib/custo-pix'
 import { lerEntradasMinimas } from '@/lib/entrada-minima-reserva'
 import { lojasDaConta } from '@/lib/conta'
+import { exigirLojaEditavel } from '@/lib/taxas-da-loja'
+import { ehUuid } from '@/lib/uuid'
 
 const ADMINS = ['admin_geral', 'admin_socio']
 
@@ -20,6 +22,12 @@ async function checarAdmin() {
   const u = await getUsuarioLogado()
   if (!ADMINS.includes(u.papel)) throw new RecusaUsuario('Sem permissão')
   return getGrupoAtivo(u)
+}
+
+/** Sócio no grupo ativo e a loja onde a ação grava, conferida no servidor; a recusa é `RecusaUsuario`. */
+async function adminDaLoja(lojaId: unknown) {
+  const grupo = await checarAdmin()
+  return { grupo, lojaId: await exigirLojaEditavel(db, grupo, lojaId) }
 }
 
 export type TaxasPayload = {
@@ -31,16 +39,20 @@ export type TaxasPayload = {
   freteKmGratis: number
   freteValorFixo: string
   imposto: string
-  /** Custo do PIX em fração (0.002 = 0,20%). */
+  /** Custo do PIX em fração (0.002 = 0,20%). É do grupo, não da loja (#634). */
   custoPixTaxa: string
 }
 
-export async function salvarTaxasAction(data: TaxasPayload) {
+/**
+ * Taxas, frete e imposto vão para a loja escolhida (#882); o custo do PIX, para o grupo ativo, na mesma transação. A loja precisa ser
+ * ativa, do grupo ativo e da Conta dele; qualquer outra recebe "Loja não encontrada".
+ */
+export async function salvarTaxasAction(lojaId: string, data: TaxasPayload) {
   return acao(async () => {
     const grupo = await checarAdmin()
     const custoPixTaxa = lerCustoPixTaxa(data.custoPixTaxa)
     if (custoPixTaxa === null) throw new RecusaUsuario(CUSTO_PIX_FORA_DA_FAIXA)
-    // Só os campos do formulário; o grupo é sempre o ativo do servidor.
+    // Só os campos do formulário; a loja é a conferida na transação e o grupo é sempre o ativo do servidor.
     const taxas = {
       taxasCartao: data.taxasCartao,
       taxasDebito: data.taxasDebito,
@@ -50,16 +62,26 @@ export async function salvarTaxasAction(data: TaxasPayload) {
       freteKmGratis: data.freteKmGratis,
       freteValorFixo: data.freteValorFixo,
       imposto: data.imposto,
-      custoPixTaxa: String(custoPixTaxa),
-    } satisfies Omit<typeof configuracaoTaxas.$inferInsert, 'grupoId' | 'padraoSimulador' | 'atualizadoEm'>
-    await db
-      .insert(configuracaoTaxas)
-      .values({ grupoId: grupo.id, ...taxas })
-      .onConflictDoUpdate({
-        target: configuracaoTaxas.grupoId,
-        set: { ...taxas, atualizadoEm: sql`NOW()` },
-        setWhere: eq(configuracaoTaxas.grupoId, grupo.id),
-      })
+    } satisfies Omit<typeof configuracaoTaxasLoja.$inferInsert, 'lojaId' | 'padraoSimulador' | 'atualizadoEm'>
+    await db.transaction(async tx => {
+      const loja = await exigirLojaEditavel(tx, grupo, lojaId)
+      await tx
+        .insert(configuracaoTaxasLoja)
+        .values({ lojaId: loja, ...taxas })
+        .onConflictDoUpdate({
+          target: configuracaoTaxasLoja.lojaId,
+          set: { ...taxas, atualizadoEm: sql`NOW()` },
+          setWhere: eq(configuracaoTaxasLoja.lojaId, loja),
+        })
+      await tx
+        .insert(configuracaoTaxas)
+        .values({ grupoId: grupo.id, custoPixTaxa: String(custoPixTaxa) })
+        .onConflictDoUpdate({
+          target: configuracaoTaxas.grupoId,
+          set: { custoPixTaxa: String(custoPixTaxa), atualizadoEm: sql`NOW()` },
+          setWhere: eq(configuracaoTaxas.grupoId, grupo.id),
+        })
+    })
     revalidatePath('/precificacao')
     revalidatePath('/simulador')
     revalidatePath('/financeiro')
@@ -89,8 +111,8 @@ export async function salvarEntradaMinimaReservaAction(entradas: unknown) {
   })
 }
 
-/** Grava o preço de um modelo do grupo ativo; ver salvarPrecoDoModelo. */
-export async function salvarPrecoAction(data: {
+/** Grava o preço de um modelo na loja escolhida (#882); ver salvarPrecoDoModelo. */
+export async function salvarPrecoAction(lojaId: string, data: {
   precId?: string | null
   nome: string
   valorMinimo: string
@@ -99,51 +121,61 @@ export async function salvarPrecoAction(data: {
   valor12x?: string
 }) {
   return acao(async () => {
-    const grupo = await checarAdmin()
-    await salvarPrecoDoModelo(grupo, data)
+    const { grupo, lojaId: loja } = await adminDaLoja(lojaId)
+    await salvarPrecoDoModelo({ id: loja, contaId: grupo.contaId }, data)
     revalidatePath('/precificacao')
     revalidatePath('/simulador')
   })
 }
 
-export async function salvarPadraoSimuladorAction(padrao: string) {
+/** Padrão do Simulador da loja escolhida (#882); a loja é conferida como em salvarTaxasAction. */
+export async function salvarPadraoSimuladorAction(lojaId: string, padrao: string) {
   return acao(async () => {
     const grupo = await checarAdmin()
     if (!ehPadraoSimulador(padrao)) throw new RecusaUsuario('Padrão inválido')
-    await salvarPadraoSimulador(grupo.id, padrao)
+    await db.transaction(async tx => {
+      const loja = await exigirLojaEditavel(tx, grupo, lojaId)
+      await salvarPadraoSimulador(loja, padrao, tx)
+    })
     revalidatePath('/precificacao')
     revalidatePath('/simulador')
   })
 }
 
-export async function toggleAtivoAction(id: string, ativo: boolean) {
-  const grupo = await checarAdmin()
-  await db.update(precificacao).set({ ativo }).where(and(eq(precificacao.id, id), eq(precificacao.grupoId, grupo.id)))
+/** Muda o preço (a linha) da loja; id de outra loja, de outra Conta ou inexistente recebe a mesma frase. */
+async function mudarPrecoDaLoja(lojaId: unknown, id: string, mudar: (loja: string) => Promise<{ id: string }[]>) {
+  const { lojaId: loja } = await adminDaLoja(lojaId)
+  if (!ehUuid(id) || (await mudar(loja)).length === 0) throw new RecusaUsuario(PRECO_NAO_ENCONTRADO)
   revalidatePath('/precificacao')
   revalidatePath('/simulador')
 }
 
-export async function excluirModeloAction(id: string) {
-  const grupo = await checarAdmin()
-  await db.delete(precificacao).where(and(eq(precificacao.id, id), eq(precificacao.grupoId, grupo.id)))
-  revalidatePath('/precificacao')
-  revalidatePath('/simulador')
+export async function toggleAtivoAction(lojaId: string, id: string, ativo: boolean) {
+  return acao(() => mudarPrecoDaLoja(lojaId, id, loja => db.update(precificacaoLoja).set({ ativo })
+    .where(and(eq(precificacaoLoja.id, id), eq(precificacaoLoja.lojaId, loja))).returning({ id: precificacaoLoja.id })))
 }
 
-// Planilha de preço do sócio (#522): a prévia não grava; a gravação lê a planilha de novo
-// e recebe do navegador só os modelos cuja troca de preço foi aceita.
-export async function previaImportacaoAction(matriz: unknown) {
-  const grupo = await checarAdmin()
+export async function excluirModeloAction(lojaId: string, id: string) {
+  return acao(() => mudarPrecoDaLoja(lojaId, id, loja => db.delete(precificacaoLoja)
+    .where(and(eq(precificacaoLoja.id, id), eq(precificacaoLoja.lojaId, loja))).returning({ id: precificacaoLoja.id })))
+}
+
+// Planilha de preço do sócio (#522) na loja escolhida (#882): a prévia não grava; a gravação lê a planilha de novo
+// e recebe do navegador só os modelos cuja troca de preço foi aceita. A recusa volta como `{ ok: false, erro }`, como a prévia.
+export async function previaImportacaoAction(lojaId: string, matriz: unknown) {
+  const alvo = await acao(() => adminDaLoja(lojaId))
+  if (!alvo.ok) return alvo
   if (!ehMatrizDePlanilha(matriz)) return { ok: false as const, erro: 'Planilha ilegível' }
-  return previaDaImportacao({ grupoId: grupo.id, contaId: grupo.contaId, matriz })
+  return previaDaImportacao({ lojaId: alvo.dados.lojaId, contaId: alvo.dados.grupo.contaId, matriz })
 }
 
-export async function importarPrecosAction(matriz: unknown, trocar: unknown) {
-  const grupo = await checarAdmin()
+export async function importarPrecosAction(lojaId: string, matriz: unknown, trocar: unknown) {
+  const alvo = await acao(() => adminDaLoja(lojaId))
+  if (!alvo.ok) return alvo
   if (!ehMatrizDePlanilha(matriz) || !Array.isArray(trocar) || !trocar.every(t => typeof t === 'string')) {
     return { ok: false as const, erro: 'Planilha ilegível' }
   }
-  const r = await gravarImportacao({ grupoId: grupo.id, contaId: grupo.contaId, matriz, trocar })
+  const r = await gravarImportacao({ lojaId: alvo.dados.lojaId, contaId: alvo.dados.grupo.contaId, matriz, trocar })
   if (r.ok) {
     revalidatePath('/precificacao')
     revalidatePath('/simulador')

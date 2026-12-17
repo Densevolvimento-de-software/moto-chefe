@@ -48,8 +48,8 @@ export default async function TransferenciasPage({
       status:        parseParam(params.status),
       chassiBusca:   params.q,
     }),
-    listarLojasDoGrupoAtivo(usuario),
-    acessoMultiGrupo ? listarLojasAtivasDaConta(usuario) : listarLojasDoGrupoAtivo(usuario),
+    listarLojasDoGrupoAtivo(usuario, { comCd: true }),
+    acessoMultiGrupo ? listarLojasAtivasDaConta(usuario) : listarLojasDoGrupoAtivo(usuario, { comCd: true }),
     // Quem não é admin só solicita da própria loja; o admin, do grupo ativo; a
     // exceção entre grupos, das lojas da Conta.
     (acessoMultiGrupo

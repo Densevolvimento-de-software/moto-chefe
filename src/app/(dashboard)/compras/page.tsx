@@ -129,7 +129,7 @@ export default async function ComprasPage({
 
   const [grupos, lojasOpts] = await Promise.all([
     listarDadosCompras(lojaFiltro, lojaIdsGrupo),
-    isAdmin ? listarLojasDoGrupoAtivo(usuario) : Promise.resolve([]),
+    isAdmin ? listarLojasDoGrupoAtivo(usuario, { comCd: true }) : Promise.resolve([]),
   ])
 
   // Métricas de resumo

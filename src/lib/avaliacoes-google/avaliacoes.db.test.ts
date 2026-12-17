@@ -189,6 +189,16 @@ test('sócio da Conta A configura, lê o Google com a chave dele e vê nota, tot
   }), Desfazer)
 })
 
+test('o CD do grupo não vira loja do painel, e a loja comum continua nele (#631)', async () => {
+  await assert.rejects(db.transaction(async tx => {
+    const c = await cenario(tx)
+    await tx.execute(sql`insert into lojas (nome, cidade, endereco, grupo_id, tipo) values ('CD A', 'Pouso Alegre', 'Rua CD', ${c.grupoA}, 'cd')`)
+    const painel = await m.painelAvaliacoes(c.socioA, c.grupoA, tx)
+    assert.deepEqual(painel!.lojas.map(l => l.nome), ['Loja A'])
+    throw new Desfazer()
+  }), Desfazer)
+})
+
 test('ler o Google do grupo B não toca na loja nem nas avaliações do grupo A', async () => {
   await assert.rejects(db.transaction(async tx => {
     const c = await cenario(tx)

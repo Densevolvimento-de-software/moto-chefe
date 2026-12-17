@@ -31,7 +31,7 @@ export async function criarMaquininhaAction(dados: DadosMaquininha) {
 
 export async function editarMaquininhaAction(id: string, dados: DadosMaquininha) {
   return acao(async () => {
-    await editarMaquininha(db, (await grupoDoGestor()).id, id, dados)
+    await editarMaquininha(db, await grupoDoGestor(), id, dados)
     revalidar()
   })
 }

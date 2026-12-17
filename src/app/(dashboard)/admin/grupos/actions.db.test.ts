@@ -8,6 +8,7 @@ import { after, before, beforeEach, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
+import { semearPrecoPadrao } from '@/test/semear-preco-padrao'
 import { cnpjDeTeste, cnpjIdDoGrupo, idDoInsert, nomeDeTeste, semearCd, semearContaBase, semearContaVazia, semearDoisCnpjs, semearGrupo, semearLoja, semearUsuario, type Base } from '@/test/semear-conta'
 import { desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
 import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
@@ -536,6 +537,39 @@ test('erro do mcp.ai vira a frase genérica, sem a chave nem o corpo do erro', a
   const r = await acoes.rotulosDosIdsAction(a.grupoId)
   assert.deepEqual(r, { ok: false, erro: 'Não foi possível consultar o mcp.ai agora.' })
   assert.equal(JSON.stringify(r).includes('recusou'), false)
+})
+
+// #882: o grupo novo nasce com a 1ª loja, sem loja irmã de onde copiar: sem linha de taxa e com o preço padrão das marcas da Conta.
+// A marca e o modelo são só deste teste, então nenhuma outra Conta recebe o preço padrão dele.
+test('criar grupo: a 1ª loja nasce sem linha de taxa e com o preço padrão das marcas da Conta, e o grupo não grava preço', async () => {
+  comoAdmin(await conta('A'))
+  const sufixo = randomUUID()
+  const contaId = await semearContaVazia(db, { prefixo: 'MPCRED', nome: `Padrao 882 ${sufixo}` })
+  const padrao = await semearPrecoPadrao(db, contaId, '7777.00')
+  try {
+    const nome = `COM PADRAO ${sufixo}`
+    assert.deepEqual(await valor(acoes.criarGrupoAction(novoGrupo({ nome, contaId }))), { ok: true, dados: { geocodificado: true } })
+    const [{ lojas, taxas, grupo }] = await execRows(sql`select
+      (select count(*)::int from lojas l join grupos g on g.id = l.grupo_id where g.nome = ${nome}) as lojas,
+      (select count(*)::int from configuracao_taxas_loja t join lojas l on l.id = t.loja_id join grupos g on g.id = l.grupo_id where g.nome = ${nome}) as taxas,
+      (select count(*)::int from precificacao p join grupos g on g.id = p.grupo_id where g.nome = ${nome}) as grupo`)
+    assert.deepEqual({ lojas, taxas, grupo }, { lojas: 1, taxas: 0, grupo: 0 })
+    const precos = await execRows(sql`select p.nome, p.valor_minimo from precificacao_loja p join lojas l on l.id = p.loja_id join grupos g on g.id = l.grupo_id where g.nome = ${nome}`)
+    assert.deepEqual(precos, [{ nome: padrao.nome, valor_minimo: '7777.00' }])
+  } finally {
+    await padrao.apagar()
+  }
+})
+
+test('criar grupo sem marca com preço padrão: a 1ª loja nasce sem linha de taxa nem de preço, e sem erro', async () => {
+  comoAdmin(await conta('A'))
+  const nome = `SEM PADRAO ${randomUUID()}`
+  const contaId = await semearContaVazia(db, { prefixo: 'MPCRED', nome })
+  assert.deepEqual(await valor(acoes.criarGrupoAction(novoGrupo({ nome, contaId }))), { ok: true, dados: { geocodificado: true } })
+  const [{ taxas, precos }] = await execRows(sql`select
+    (select count(*)::int from configuracao_taxas_loja t join lojas l on l.id = t.loja_id join grupos g on g.id = l.grupo_id where g.nome = ${nome}) as taxas,
+    (select count(*)::int from precificacao_loja p join lojas l on l.id = p.loja_id join grupos g on g.id = l.grupo_id where g.nome = ${nome}) as precos`)
+  assert.deepEqual({ taxas, precos }, { taxas: 0, precos: 0 })
 })
 
 // #691: a sigla sai aparada e em maiúsculas; vazia vira null; mais de 6 recusa com a frase e nada grava.

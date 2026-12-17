@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { filtrarContasDoUsuario, lojaDaContaDaGarantia, type LojaCredencial } from './fabrica-contas'
+import { cdSemLoginNaFabrica, filtrarContasDoUsuario, lojaDaContaDaGarantia, type LojaCredencial } from './fabrica-contas'
 
 const LOJAS: LojaCredencial[] = [
   { id: 'l1', nome: 'Pouso Alegre', fabricaEmail: 'pouso@x.com',    fabricaSenha: 's' },
@@ -75,4 +75,19 @@ test('garantia sem conta marcada sincroniza pela conta da própria loja', () => 
 
 test('pedido antigo de Varginha sincroniza pela conta velha, não pela de Varginha', () => {
   assert.equal(lojaDaContaDaGarantia({ lojaId: 'l2', fabricaContaLojaId: 'l1' }), 'l1')
+})
+
+// ── CD (ADR-0030) ────────────────────────────────────────────────────────────
+// O CD não lança nem pede peça: sem login, ninguém precisa cadastrar um. Com login, é lido por causa das garantias antigas da conta.
+
+test('CD sem login no portal conta como "sem login"; a loja comum sem login não', () => {
+  assert.equal(cdSemLoginNaFabrica({ tipo: 'cd', fabricaEmail: null, fabricaSenha: null }), true)
+  assert.equal(cdSemLoginNaFabrica({ tipo: 'loja', fabricaEmail: null, fabricaSenha: null }), false)
+  assert.equal(cdSemLoginNaFabrica({ fabricaEmail: null, fabricaSenha: null }), false)
+})
+
+test('CD com e-mail e senha gravados tem login; e-mail ou senha só de espaço não conta', () => {
+  assert.equal(cdSemLoginNaFabrica({ tipo: 'cd', fabricaEmail: 'cd@x.com', fabricaSenha: 's' }), false)
+  assert.equal(cdSemLoginNaFabrica({ tipo: 'cd', fabricaEmail: '  ', fabricaSenha: '  ' }), true)
+  assert.equal(cdSemLoginNaFabrica({ tipo: 'cd', fabricaEmail: 'cd@x.com', fabricaSenha: null }), true)
 })
