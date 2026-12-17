@@ -1,6 +1,7 @@
 # 0008. Nome do produto na NF de saída = literal da nota de entrada
 
-- **Status:** Aceita (decisão firme do Cesar); a origem na saída foi revisada por [0031](0031-nf-de-saida-tem-tributacao-propria.md)
+- **Status:** Revisada por [0031](0031-nf-de-saida-tem-tributacao-propria.md) (só a origem na saída; o nome
+  literal segue decisão firme do Cesar)
 - **Data da decisão:** 2026-09-24 (commit `64b71a3`: "x_prod guarda o nome fiscal literal da
   entrada, que sai igual na NF de saída — decisão do Cesar")
 - **Fontes:** `AGENTS.md` ("Fiscal — cuidado redobrado"), commits `64b71a3` e `e959a8b`

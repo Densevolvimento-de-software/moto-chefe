@@ -16,7 +16,7 @@ O corpo da emissão é o JSON da nota, com a tributação em `itens[].impostos`.
 |---|---|---|
 | `cfop`, `ncm`, `cest` | texto; os exemplos usam CFOP de 4 dígitos e NCM de 8 | CFOP da regra, interno ou interestadual conforme a UF do comprador; NCM e CEST da ficha da moto; sem CEST, o campo não vai |
 | `impostos.icms.situacaoTributaria` | CST: 00, 10, 20, 30, 40, 41, 50, 51, 60, 70, 90. CSOSN: 101, 102, 103, 201, 202, 203, 300, 400, 500, 900 | CST da regra, interno ou interestadual conforme a UF do comprador |
-| `icms.origem` | 0 a 7, "o primeiro dígito" do CST (página de CST ICMS). A página descreve o CST com 3 dígitos e o CSOSN com 4, mas os exemplos mandam só a parte da situação e a origem à parte | `origemFixa` da regra, ou a origem da ficha pela regra do contador (entrada 1 sai 2; 0, 2 e 4 saem iguais) |
+| `icms.origem` | 0 a 7, "o primeiro dígito" do CST (página de CST ICMS). A página descreve o CST com 3 dígitos e o CSOSN com 4, mas os exemplos mandam só a parte da situação e a origem à parte | `origemFixa` da regra, ou a origem da ficha pela regra do contador (entrada 1 sai 2, o resto passa igual, ficha vazia sai 0) |
 | `icms.aliquota`, `icms.baseCalculo` | números, sem dizer quando valem | só na venda interestadual: alíquota da regra e base igual ao valor da venda |
 | outros campos de `icms` (modalidade e redução da base, ST) | estão no "JSON Completo" | não manda |
 | `impostos.pis` e `impostos.cofins` | `situacaoTributaria` e `porAliquota.aliquota`. CST: 01 a 09, 49, 50 a 56, 60 a 67, 70 a 75, 98, 99 | CST e alíquota da regra; a alíquota só vai dentro de `porAliquota` |
