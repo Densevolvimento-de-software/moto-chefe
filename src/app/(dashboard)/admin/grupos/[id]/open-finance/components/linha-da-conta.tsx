@@ -100,13 +100,17 @@ const Salvar = ({ r, className }: { r: Resposta; className?: string }) => (
   <Button type="button" size="sm" disabled={r.ocupado || r.despesa === null || r.pix === null} onClick={r.salvar} className={className}>Salvar</Button>
 )
 
+// A célula da tabela não quebra linha por padrão. Conta, titular e a frase de erro têm texto longo (razão social, frase do servidor): sem quebrar, a tabela passa
+// da largura da página e "Vira despesa", "Entra no PIX" e Salvar só aparecem com rolagem lateral. Os controles das respostas seguem sem quebrar.
+const QUEBRA = 'whitespace-normal'
+
 export function LinhaDaTabela({ l, r }: Props) {
   const fixas = l.guardadas
   return (
     <>
       <TableRow className={l.sumiuEm ? 'bg-muted/60' : undefined}>
-        <TableCell className="font-semibold"><Conta l={l} /></TableCell>
-        <TableCell><Titular l={l} /></TableCell>
+        <TableCell className={`${QUEBRA} font-semibold`}><Conta l={l} /></TableCell>
+        <TableCell className={QUEBRA}><Titular l={l} /></TableCell>
         {l.semPerguntas !== null
           ? <TableCell colSpan={3}><Fixo texto={l.semPerguntas} /></TableCell>
           : (
@@ -117,7 +121,7 @@ export function LinhaDaTabela({ l, r }: Props) {
             </>
           )}
       </TableRow>
-      {r.erro && <TableRow><TableCell colSpan={5} className="pt-0"><Erro erro={r.erro} /></TableCell></TableRow>}
+      {r.erro && <TableRow><TableCell colSpan={5} className={`${QUEBRA} pt-0`}><Erro erro={r.erro} /></TableCell></TableRow>}
     </>
   )
 }

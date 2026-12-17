@@ -189,6 +189,19 @@ test('recusa do servidor: a frase aparece só na linha salva, a outra linha segu
   })
 })
 
+// O JSDOM não carrega o CSS: o teste prova a classe de cada célula; que a tabela cabe na página é medido no navegador (Etapa 6, `scrollWidth` do contêiner).
+test('na tabela, conta, titular e a frase de erro quebram linha; as células das respostas e do Salvar seguem sem quebrar', async () => {
+  const lista = await montarLista([respondida({ banco: 'Banco Alfa', titularDocumento: '11222333000181' })], { conhecidos: new Map<string, TitularConhecido>([['11222333000181', { tipo: 'rede', razaoSocial: 'Razao Social Muito Comprida do Titular Ltda' }]]) })
+  try {
+    const c = camada('table')
+    const celulas = (tr: Element | null | undefined) => [...(tr?.children ?? [])].map(td => td.classList.contains('whitespace-normal'))
+    assert.deepEqual(celulas(c.linha('Banco Alfa')), [true, true, false, false, false])
+    salvar.mock.mockImplementationOnce(async () => ({ ok: false, erro: 'O custo do PIX vai de 0% a 10%.' }))
+    await clicar(c.botaoSalvar('Banco Alfa'))
+    assert.deepEqual(celulas(c.linha('Banco Alfa').nextElementSibling), [true])
+  } finally { await lista.desmontar() }
+})
+
 test('falha inesperada da action: frase de "tente de novo" na linha, e o botão volta', async () => {
   await emCadaLayout([respondida()], async c => {
     salvar.mock.mockImplementationOnce(async () => { throw new Error('queda') })
