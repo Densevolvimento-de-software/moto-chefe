@@ -520,7 +520,7 @@ async function listarTransacoesBrutas(dataInicio: Date, dataFim: Date, grupo: { 
 // lista de despesa abaixo: a mesma conta pode valer pra um módulo e não pro
 // outro, e foi justamente misturar as duas que escondeu a Sicredi do
 // Importar do Banco por quase dois meses.
-const BANCOS_FORA_DO_PIX_POR_CNPJ: Record<string, string[]> = {
+export const BANCOS_FORA_DO_PIX_POR_CNPJ: Record<string, string[]> = {
   '57.113.017/0001-72': ['Sicredi Empresas'],
 }
 
