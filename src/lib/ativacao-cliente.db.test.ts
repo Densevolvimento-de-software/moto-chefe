@@ -89,8 +89,8 @@ const ngNoCnpj = (tx: Tx, grupo: string, id: string, empresa: string | null) => 
 
 const regraNoCnpj = (tx: Tx, grupo: string, id: string) => tx.execute(sql`
   insert into regras_fiscais_saida (grupo_id, cnpj_grupo_id, natureza_operacao, cfop_interno, cst_icms_interno,
-    cfop_interestadual, cst_icms_interestadual, cst_pis, cst_cofins)
-  values (${grupo}, ${id}, 'Venda', '5102', '00', '6102', '00', '49', '49')`)
+    cfop_interestadual, cst_icms_interestadual, cst_pis, cst_cofins, class_trib_ibscbs)
+  values (${grupo}, ${id}, 'Venda', '5102', '00', '6102', '00', '49', '49', '000001')`)
 
 const FRASE_SEM_CNPJ = 'A adesão está sem o CNPJ do contrato. Preencha o CNPJ nos dados do contrato antes de ativar.'
 const FRASE_FORA_DO_GRUPO = 'O CNPJ do contrato desta adesão não é um dos CNPJs do grupo. Vincule a adesão ao grupo certo ou corrija o CNPJ do grupo.'
@@ -340,6 +340,19 @@ test('checklist: com A1 válido, Nota Gateway com empresa e regra, o resumo traz
     assert.equal(d?.resumo.certificado?.valido, true)
     assert.equal(d?.resumo.notaGateway, true)
     assert.equal(d?.resumo.regraFiscal, true)
+    throw new Desfazer()
+  }), Desfazer)
+})
+
+test('checklist: regra gravada sem a classificação do IBS/CBS não conta como regra fiscal pronta', async () => {
+  await assert.rejects(db.transaction(async tx => {
+    const c = await cenario(tx)
+    const id = await cnpjIdDoGrupo(tx, c.grupo)
+    await regraNoCnpj(tx, c.grupo, id)
+    await tx.execute(sql`update regras_fiscais_saida set class_trib_ibscbs = null where grupo_id = ${c.grupo}`)
+    assert.equal((await dadosDaAtivacao(c.adesao, tx))?.resumo.regraFiscal, false)
+    await tx.execute(sql`update regras_fiscais_saida set class_trib_ibscbs = '000001' where grupo_id = ${c.grupo}`)
+    assert.equal((await dadosDaAtivacao(c.adesao, tx))?.resumo.regraFiscal, true)
     throw new Desfazer()
   }), Desfazer)
 })
