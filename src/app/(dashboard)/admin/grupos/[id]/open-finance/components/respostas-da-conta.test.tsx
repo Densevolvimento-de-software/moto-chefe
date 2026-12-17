@@ -62,7 +62,7 @@ function camada(tag: 'table' | 'ul') {
   const linha = (banco: string) => [...raiz.querySelectorAll(tag === 'table' ? 'tbody tr' : 'li')].find(l => l.textContent?.includes(banco))!
   // Na tabela o erro fica na linha seguinte; no cartão, dentro dele.
   const erro = (banco: string) => (tag === 'table' ? linha(banco).nextElementSibling : linha(banco))?.querySelector('[role="alert"]')?.textContent ?? null
-  const radios = (banco: string, rotulo: string) => [...linha(banco).querySelectorAll<HTMLButtonElement>(`[role="group"][aria-label="${rotulo}"] button`)]
+  const radios = (banco: string, rotulo: string) => [...linha(banco).querySelectorAll<HTMLButtonElement>(`[role="group"][aria-label^="${rotulo} "] button`)]
   const marcado = (banco: string, rotulo: string) => radios(banco, rotulo).map(r => r.getAttribute('aria-pressed') === 'true' ? r.textContent : null).filter(Boolean)[0] ?? null
   const campo = (banco: string, rotulo: string) => [...linha(banco).querySelectorAll('label')].find(l => l.textContent?.startsWith(rotulo))?.querySelector('input') ?? null
   const botaoSalvar = (banco: string) => [...linha(banco).querySelectorAll('button')].find(b => b.textContent === 'Salvar') as HTMLButtonElement | undefined
@@ -74,6 +74,14 @@ type Camada = ReturnType<typeof camada>
 const ausente = (el: Element | null | undefined, msg?: string) => assert.ok(el === null || el === undefined, msg ?? 'o elemento não devia existir')
 const DESPESAS = 'Entra em Despesas?'
 const PIX = 'Entra no PIX?'
+
+test('cada pergunta se anuncia com a conta da linha (banco, tipo e final), para o leitor de tela distinguir as linhas', async () => {
+  await emCadaLayout([conta({ banco: 'Banco Alfa', final: '2468' }), conta({ id: 'y', banco: 'Banco Beta', final: '1111' })], async c => {
+    const rotulos = (banco: string) => [...c.linha(banco).querySelectorAll('[role="group"]')].map(g => g.getAttribute('aria-label'))
+    assert.deepEqual(rotulos('Banco Alfa'), ['Entra em Despesas? Banco Alfa · Corrente · final 2468', 'Entra no PIX? Banco Alfa · Corrente · final 2468'], c.tag)
+    assert.deepEqual(rotulos('Banco Beta'), ['Entra em Despesas? Banco Beta · Corrente · final 1111', 'Entra no PIX? Banco Beta · Corrente · final 1111'], c.tag)
+  })
+})
 
 // Cenário 23.
 test('conta nova: Despesas e PIX sem nada marcado, sem "Desde quando" nem "Custo do PIX", e o Salvar fica travado até as duas respostas', async () => {

@@ -61,9 +61,10 @@ type Resposta = ReturnType<typeof useRespostaDaLinha>
 const ROTULO_DO_CAMPO = 'text-muted-foreground mt-1.5 flex flex-wrap items-center gap-1.5 text-xs'
 const CAMPO = 'w-auto max-lg:h-11'
 
-const Despesas = ({ r }: { r: Resposta }) => (
+// O rótulo de cada Sim/Não leva a conta da linha: na tabela as linhas repetem a mesma pergunta, e o leitor de tela só diz de qual conta é se o grupo disser.
+const Despesas = ({ r, conta }: { r: Resposta; conta: string }) => (
   <>
-    <SimNao rotulo="Entra em Despesas?" valor={r.despesa} disabled={r.travado} onChange={r.escolherDespesa} />
+    <SimNao rotulo={`Entra em Despesas? ${conta}`} valor={r.despesa} disabled={r.travado} onChange={r.escolherDespesa} />
     {r.despesa && (
       <label className={ROTULO_DO_CAMPO}>Desde quando
         <Input type="date" value={r.desde} disabled={r.travado} onChange={e => r.setDesde(e.target.value)} className={CAMPO} />
@@ -72,9 +73,9 @@ const Despesas = ({ r }: { r: Resposta }) => (
   </>
 )
 
-const Pix = ({ r }: { r: Resposta }) => (
+const Pix = ({ r, conta }: { r: Resposta; conta: string }) => (
   <>
-    <SimNao rotulo="Entra no PIX?" valor={r.pix} disabled={r.travado} onChange={r.setPix} />
+    <SimNao rotulo={`Entra no PIX? ${conta}`} valor={r.pix} disabled={r.travado} onChange={r.setPix} />
     {r.pix && (
       <label className={ROTULO_DO_CAMPO}>Custo do PIX
         <Input inputMode="decimal" value={r.custo} disabled={r.travado} onChange={e => r.setCusto(e.target.value)} aria-label="Custo do PIX, em %" className={`${CAMPO} w-20 text-right`} />%
@@ -102,8 +103,8 @@ export function LinhaDaTabela(p: Props) {
           ? <TableCell colSpan={3}><Fixo texto={l.semPerguntas} /></TableCell>
           : (
             <>
-              <TableCell>{fixas ? <Fixo texto={fixas.despesa} /> : <Despesas r={r} />}</TableCell>
-              <TableCell>{fixas ? <Fixo texto={fixas.pix} /> : <Pix r={r} />}</TableCell>
+              <TableCell>{fixas ? <Fixo texto={fixas.despesa} /> : <Despesas r={r} conta={l.rotulo} />}</TableCell>
+              <TableCell>{fixas ? <Fixo texto={fixas.pix} /> : <Pix r={r} conta={l.rotulo} />}</TableCell>
               <TableCell className="text-right">{r.podeSalvar && <Salvar r={r} />}</TableCell>
             </>
           )}
@@ -130,8 +131,8 @@ export function CartaoDaConta(p: Props) {
         ? <div className="border-t pt-2"><Fixo texto={l.semPerguntas} /></div>
         : (
           <>
-            <Pergunta titulo="Entra em Despesas?">{fixas ? <Fixo texto={fixas.despesa} /> : <Despesas r={r} />}</Pergunta>
-            <Pergunta titulo="Entra no PIX?">{fixas ? <Fixo texto={fixas.pix} /> : <Pix r={r} />}</Pergunta>
+            <Pergunta titulo="Entra em Despesas?">{fixas ? <Fixo texto={fixas.despesa} /> : <Despesas r={r} conta={l.rotulo} />}</Pergunta>
+            <Pergunta titulo="Entra no PIX?">{fixas ? <Fixo texto={fixas.pix} /> : <Pix r={r} conta={l.rotulo} />}</Pergunta>
             <Erro erro={r.erro} />
             {r.podeSalvar && <Salvar r={r} className="w-full max-lg:h-11" />}
           </>
