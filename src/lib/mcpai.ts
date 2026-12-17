@@ -45,8 +45,9 @@ function mesmoCnpj(a: string | null | undefined, b: string | null | undefined): 
 }
 
 // Bancos e Cartões (#634): a conta é do grupo se o titular é qualquer CNPJ ATIVO dele em `cnpjs_grupo` (ADR-0026). PIX e
-// Despesas seguem com `mesmoCnpj(..., grupo.cnpj)` de propósito: no grupo junto `grupos.cnpj` é nulo e lá só entra a conta
-// escolhida por id; trocar por esta lista faria toda conta de CNPJ do grupo entrar sozinha neles.
+// Despesas comparam com `mesmoCnpj(..., grupo.cnpj)` de propósito, e o `cnpj` que chega é o ÚNICO CNPJ ativo do grupo (vazio com
+// 0 ou 2 ou mais): com vários CNPJs só entra a conta escolhida por id; trocar por esta lista faria toda conta de CNPJ do grupo
+// entrar sozinha neles.
 type CnpjDoGrupo = { cnpj: string; ativo: boolean }
 type GrupoDaTela = { id: string; cnpjs: readonly CnpjDoGrupo[] }
 function titularDoGrupo(taxNumber: string | null | undefined, cnpjs: readonly CnpjDoGrupo[]): boolean {
@@ -389,7 +390,7 @@ async function listarTransacoesBrutas(dataInicio: Date, dataFim: Date, grupo: { 
     // daqui: ver bancoEntraNoPix() e saidaEntraNaDespesa(). Filtrar banco neste
     // ponto foi o que sumiu com a Sicredi do Sul de Minas das despesas.
     // Em Despesas o id liberado vale só como id da CONTA: sem `itemId`, a via da credencial do PIX (todas as
-    // correntes da conexão) não se aplica. O CNPJ do grupo aqui é `grupos.cnpj`, não a lista de `titularDoGrupo` (#634).
+    // correntes da conexão) não se aplica. O CNPJ do grupo aqui é o único ativo (`grupo.cnpj`, vazio com 0 ou 2 ou mais), não a lista de `titularDoGrupo` (#634).
     const contas = lista.contas
       .map(c => ({ ...c, bank: nomeDaConta(c), doCnpjDoGrupo: mesmoCnpj(c.taxNumber, grupo.cnpj) }))
       .filter(c => c.subtype !== 'SAVINGS_ACCOUNT'

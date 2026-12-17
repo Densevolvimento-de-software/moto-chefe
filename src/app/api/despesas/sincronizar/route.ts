@@ -29,7 +29,7 @@ export async function POST(req: NextRequest) {
 
   try {
     const grupo = await getGrupoAtivo(usuario)
-    return NextResponse.json(await sincronizarSaidas({ id: grupo.id, cnpj: grupo.cnpj ?? '' }, modo) satisfies ResultadoSyncSaidas)
+    return NextResponse.json(await sincronizarSaidas({ id: grupo.id, contaId: grupo.contaId }, modo) satisfies ResultadoSyncSaidas)
   } catch (e) {
     // Sem a mensagem: pode trazer detalhe de conexão. O cliente só precisa saber que falhou.
     console.error('[despesas-sync] falhou', e instanceof Error ? e.name : 'desconhecido')

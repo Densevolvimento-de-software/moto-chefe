@@ -32,7 +32,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true, contasPuladas: [] } satisfies ResultadoSyncPix)
     }
 
-    return NextResponse.json(await sincronizarPix({ id: grupo.id, cnpj: grupo.cnpj ?? '' }) satisfies ResultadoSyncPix)
+    return NextResponse.json(await sincronizarPix({ id: grupo.id, contaId: grupo.contaId }) satisfies ResultadoSyncPix)
   } catch (e) {
     // Sem a mensagem: pode trazer detalhe de conexão. O cliente só precisa saber que falhou.
     console.error('[pix-sync] falhou', e instanceof Error ? e.name : 'desconhecido')
