@@ -9,7 +9,7 @@ import { listarLojasAtivasDaConta, lojaDoEscopo } from '@/lib/conta'
 import { listarLojasDoGrupoAtivo, podeAprovarVendaBaixoValor, podeAprovarPagamentoSensivelNaLoja, podeTransferirEntreGrupos, contaDoGrupoAtivo } from '@/lib/grupo'
 import { listarModelosDaConta } from '@/lib/modelos-da-conta'
 import { db } from '@/lib/db'
-import { precificacao } from '@/lib/db/schema'
+import { precificacaoLoja } from '@/lib/db/schema'
 import { taxasDaLoja, taxasDeVenda } from '@/lib/taxas-da-loja'
 import { eq, and } from 'drizzle-orm'
 import { podeAbrirRegistroDaLoja } from '@/lib/acesso-registro'
@@ -68,11 +68,11 @@ export default async function MotoDetailPage({ params }: { params: Promise<{ id:
     // O modelo atual da moto fica na lista mesmo se a marca estiver escondida para a Conta.
     contaDoGrupoAtivo(usuario).then(c => listarModelosDaConta(c)).then(lista =>
       lista.some(m => m.id === moto.modeloId) || !moto.modeloId ? lista : [...lista, { id: moto.modeloId, modelo: moto.modelo }]),
-    db.select({ valorMinimo: precificacao.valorMinimo })
-      .from(precificacao)
-      .where(and(eq(precificacao.nome, moto.modelo), eq(precificacao.ativo, true), eq(precificacao.grupoId, grupoIdDaMoto)))
+    // O preço e as taxas são da loja da moto, não do grupo (#882); moto no CD não tem nenhum dos dois.
+    db.select({ valorMinimo: precificacaoLoja.valorMinimo })
+      .from(precificacaoLoja)
+      .where(and(eq(precificacaoLoja.nome, moto.modelo), eq(precificacaoLoja.ativo, true), eq(precificacaoLoja.lojaId, moto.lojaId)))
       .limit(1),
-    // As taxas são da loja da moto, não do grupo (#882).
     taxasDaLoja(moto.lojaId),
   ])
 

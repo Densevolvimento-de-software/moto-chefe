@@ -195,7 +195,7 @@ after(async () => {
   await db.execute(sql`delete from vendas where loja_id = any(${sql.param(lojaIds)}::uuid[])`)
   await db.execute(sql`delete from pedidos_venda where loja_id = any(${sql.param(lojaIds)}::uuid[])`)
   await db.execute(sql`delete from motos where loja_id = any(${sql.param(lojaIds)}::uuid[])`)
-  await db.execute(sql`delete from precificacao where grupo_id = any(${sql.param(grupoIds)}::uuid[])`)
+  await db.execute(sql`delete from precificacao_loja where loja_id = any(${sql.param(lojaIds)}::uuid[])`)
   await db.execute(sql`delete from log_acoes where grupo_id = any(${sql.param(grupoIds)}::uuid[])`)
   await db.execute(sql`delete from modelos where modelo like 'M323 %'`)
   for (const [i, contaId] of contaIds.entries()) {
@@ -288,13 +288,17 @@ test('custo sai só de Conta autorizada; sem autorização sai nulo', async () =
   assert.equal(deste(corpo.vendas).find(x => x.numero === daB.numero)?.custo, null)
 })
 
-test('sem preço de compra, o custo cai para a precificação do grupo da Conta autorizada', async () => {
+test('sem preço de compra, o custo cai para a precificação da loja da venda: duas lojas do mesmo grupo, dois custos', async () => {
   const modeloId = await modeloDe('MotoChefe')
   const nomeDoModelo = (await execRows(sql`select modelo from modelos where id = ${modeloId}`))[0].modelo as string
-  await db.execute(sql`insert into precificacao (grupo_id, nome, valor_minimo, custo, ativo) values (${A.grupoId}, ${nomeDoModelo}, 0, 650, true)`)
-  const v = await semearVenda({ lojaId: A1, vendedorId: VENDEDORA_A, modeloId, dataVenda: '2026-02-10T15:00:00.000Z', precoCompra: null })
+  const A3 = await semearLojaNaConta(A, 'Loja 323 A3', { marcada: true })
+  await db.execute(sql`insert into precificacao_loja (loja_id, nome, valor_minimo, custo, ativo) values
+    (${A1}, ${nomeDoModelo}, 0, 650, true), (${A3}, ${nomeDoModelo}, 0, 720, true)`)
+  const vA1 = await semearVenda({ lojaId: A1, vendedorId: VENDEDORA_A, modeloId, dataVenda: '2026-02-10T15:00:00.000Z', precoCompra: null })
+  const vA3 = await semearVenda({ lojaId: A3, vendedorId: VENDEDORA_A, modeloId, dataVenda: '2026-02-10T15:00:00.000Z', precoCompra: null })
   const { corpo } = await chamar(periodo(DIA.fevereiro, DIA.fevereiro))
-  assert.equal(deste(corpo.vendas).find(x => x.numero === v.numero)?.custo, 650)
+  assert.equal(deste(corpo.vendas).find(x => x.numero === vA1.numero)?.custo, 650)
+  assert.equal(deste(corpo.vendas).find(x => x.numero === vA3.numero)?.custo, 720)
 })
 
 test('venda sem custo em lugar nenhum, de Conta autorizada, sai nula e não zero', async () => {

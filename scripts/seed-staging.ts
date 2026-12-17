@@ -12,8 +12,8 @@ import { createClient } from '@supabase/supabase-js'
 import postgres from 'postgres'
 import { drizzle } from 'drizzle-orm/postgres-js'
 import {
-  categoriasCaixa, categoriasDespesa, configuracaoTaxas, contas, grupos, lojas, modelos, motos,
-  ordensServico, origensVenda, pedidosVenda, precificacao, reservas, usuarios, usuariosDados, vendas,
+  categoriasCaixa, categoriasDespesa, configuracaoTaxas, configuracaoTaxasLoja, contas, grupos, lojas, modelos, motos,
+  ordensServico, origensVenda, pedidosVenda, precificacaoLoja, reservas, usuarios, usuariosDados, vendas,
 } from '../src/lib/db/schema'
 import { hojeBrt } from '../src/lib/data-venda'
 import { descreverAlvo, motivoRecusaForaDoStaging, rotuloAlvo } from './lib/alvo-banco'
@@ -98,7 +98,8 @@ async function main() {
       contaId: conta.id, nome: g.nome, cnpj: g.cnpj, razaoSocial: `${g.nome} Ltda`, cidadeSede: g.cidadeSede,
     }).returning({ id: grupos.id })
     idGrupo.set(g.chave, r.id)
-    await db.insert(configuracaoTaxas).values({ grupoId: r.id, ...TAXAS })
+    // O grupo só guarda o custo do PIX (#634); as taxas de cartão e o preço mínimo são de cada loja (#882).
+    await db.insert(configuracaoTaxas).values({ grupoId: r.id })
     const origens = await db.insert(origensVenda).values(
       ORIGENS.map((o, i) => ({ grupoId: r.id, nome: o.nome, tipo: o.tipo, ordem: i })),
     ).returning({ id: origensVenda.id })
@@ -110,6 +111,7 @@ async function main() {
       nome: l.nome, cidade: l.cidade, endereco: 'Rua Fictícia, 100', grupoId: idGrupo.get(l.grupo)!,
     }).returning({ id: lojas.id })
     idLoja.set(l.chave, r.id)
+    await db.insert(configuracaoTaxasLoja).values({ lojaId: r.id, ...TAXAS })
   }
 
   for (const m of MODELOS) {
@@ -118,9 +120,9 @@ async function main() {
       potenciaW: m.potenciaW, motor: '—', velocidadeMax: '—',
     }).returning({ id: modelos.id })
     idModelo.set(m.modelo, r.id)
-    // O app liga preço a modelo por nome + grupo (buscarPrecificacao).
-    await db.insert(precificacao).values(GRUPOS.map(g => ({
-      grupoId: idGrupo.get(g.chave)!, nome: m.modelo, valorMinimo: m.valorMinimo.toFixed(2),
+    // O app liga preço a modelo por nome + loja (buscarPrecificacao).
+    await db.insert(precificacaoLoja).values([...idLoja.values()].map(lojaId => ({
+      lojaId, nome: m.modelo, valorMinimo: m.valorMinimo.toFixed(2),
     })))
   }
 

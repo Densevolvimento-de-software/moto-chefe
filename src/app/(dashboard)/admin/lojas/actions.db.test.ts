@@ -8,6 +8,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
 import { cnpjDeTeste, cnpjIdDoGrupo, idDoInsert, semearContaBase, semearContaVazia, semearDoisCnpjs, semearGrupo, semearGrupoSemLoja, semearLoja, semearMoto, semearUsuario } from '@/test/semear-conta'
+import { semearPrecoPadrao } from '@/test/semear-preco-padrao'
 import { semearContaComMotos } from '@/test/semear-motos'
 import { desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
 import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
@@ -710,7 +711,7 @@ test('loja nova num CNPJ do grupo copia da loja desse CNPJ, e não da outra', as
   assert.notDeepEqual(await taxasEPrecosDaLoja(nova), await taxasEPrecosDaLoja(g.lojaBId))
 })
 
-// Cenário 10 do plano (a metade do preço padrão é do PR3).
+// Cenário 10 do plano (a metade do preço padrão está em `preco-padrao-auto.db.test.ts`).
 test('CD novo não recebe linha de taxa nem de preço, mesmo com loja irmã que tem as duas', async () => {
   await logarAdmin('MCL8a')
   const conta = await contaDe('CdSemLinha')
@@ -725,7 +726,7 @@ test('CD novo não recebe linha de taxa nem de preço, mesmo com loja irmã que 
   assert.deepEqual(await taxasEPrecosDaLoja(cd), { taxas: [], precos: [] })
 })
 
-test('a 1ª loja de um grupo sem loja irmã nasce sem linha de taxa nem de preço, e a criação não dá erro', async () => {
+test('a 1ª loja de um grupo sem loja irmã e sem preço padrão nasce sem linha de taxa nem de preço, e a criação não dá erro', async () => {
   await logarAdmin('MCL8a')
   const contaId = await semearContaVazia(db, { prefixo: 'MCL8', nome: `SemIrma ${u()}` })
   const grupoId = await semearGrupoSemLoja(db, contaId, { prefixo: 'MCL8', nome: `SemIrma ${u()}`, cnpj: cnpjDeTeste() })
@@ -736,6 +737,44 @@ test('a 1ª loja de um grupo sem loja irmã nasce sem linha de taxa nem de preç
   const nova = await idDaLojaCriada(nome)
   assert.ok(nova)
   assert.deepEqual(await taxasEPrecosDaLoja(nova), { taxas: [], precos: [] })
+})
+
+// Cenário 9 do plano (o outro caminho, o grupo novo, está em admin/grupos).
+test('a 1ª loja de um grupo sem loja irmã, mesmo com um CD, nasce sem taxa e com o preço padrão das marcas da Conta; o CD segue sem linha', async () => {
+  await logarAdmin('MCL8a')
+  const contaId = await semearContaVazia(db, { prefixo: 'MCL8', nome: `ComPadrao ${u()}` })
+  const grupoId = await semearGrupoSemLoja(db, contaId, { prefixo: 'MCL8', nome: `ComPadrao ${u()}`, cnpj: cnpjDeTeste() })
+  await ligarLiberacao(db, CHAVE, 'escolhidos', [grupoId])
+  const padrao = await semearPrecoPadrao(db, contaId, '6666.00')
+  try {
+    const nomeDoCd = `CD MCL8 ${randomUUID()}`
+    assert.equal((await criar(grupoId, nomeDoCd, { tipo: 'cd' })).ok, true)
+    const nome = nomeDaLoja()
+    assert.equal((await criar(grupoId, nome)).ok, true)
+
+    const nova = (await idDaLojaCriada(nome))!
+    const cd = (await idDaLojaCriada(nomeDoCd))!
+    const daNova = await taxasEPrecosDaLoja(nova)
+    assert.deepEqual(daNova.taxas, [])
+    assert.deepEqual(daNova.precos.map(p => [p.linha.nome, Number(p.linha.valor_minimo)]), [[padrao.nome, 6666]])
+    assert.deepEqual(await taxasEPrecosDaLoja(cd), { taxas: [], precos: [] })
+  } finally {
+    await padrao.apagar()
+  }
+})
+
+test('a 2ª loja copia da irmã e não ganha o preço padrão por cima: nasce igual à origem', async () => {
+  await logarAdmin('MCL8a')
+  const conta = await contaDe('CopiaSemPadrao')
+  await semearTaxasEPrecos(conta.lojaId, 3)
+  const padrao = await semearPrecoPadrao(db, conta.contaId, '5555.00')
+  try {
+    const nome = nomeDaLoja()
+    assert.equal((await criar(conta.grupoId, nome)).ok, true)
+    assert.deepEqual(await taxasEPrecosDaLoja((await idDaLojaCriada(nome))!), await taxasEPrecosDaLoja(conta.lojaId))
+  } finally {
+    await padrao.apagar()
+  }
 })
 
 test('se a cópia falha, a loja não fica criada nem deixa taxa gravada (tudo ou nada)', async () => {

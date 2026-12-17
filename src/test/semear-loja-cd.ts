@@ -22,7 +22,7 @@ export const PERSONAS: Record<string, Persona> = {
 export type ContaComCd = Base & { cdId: string | null; modeloId: string; origemId: string; usuarioIds: Record<string, string> }
 
 /**
- * Conta nova por teste (o que o teste lê é só dele). `prefixo` é o do arquivo de teste (único entre os `*.db.test.ts`). O grupo
+ * Conta nova por teste (o que o teste lê é só dele). `prefixo` é o do arquivo de teste (único entre os `*.db.test.ts`). A loja
  * ganha preço mínimo (R$ 500) e taxas: sem eles o preço mínimo devolve null e a guarda "a loja vende" não provaria nada.
  */
 export async function semearContaComCd(tx: Executor, { prefixo, comCd = true }: { prefixo: string; comCd?: boolean }): Promise<ContaComCd> {
@@ -36,9 +36,9 @@ export async function semearContaComCd(tx: Executor, { prefixo, comCd = true }: 
   }
   const modelo = `${prefixo} ${suf}`
   const modeloId = await semearModelo(tx, modelo)
-  // Taxa por loja (#882): sem a linha da loja, buscarPrecificacao devolve null e a guarda "a loja vende" não provaria nada. O CD não tem linha.
+  // Taxa e preço por loja (#882): sem as linhas da loja, buscarPrecificacao devolve null e a guarda "a loja vende" não provaria nada. O CD não tem linha.
   await tx.execute(sql`insert into configuracao_taxas_loja (loja_id) values (${base.lojaId})`)
-  await tx.execute(sql`insert into precificacao (nome, valor_minimo, grupo_id) values (${modelo}, 500, ${base.grupoId})`)
+  await tx.execute(sql`insert into precificacao_loja (nome, valor_minimo, loja_id) values (${modelo}, 500, ${base.lojaId})`)
   const origemId = await idDoInsert(tx, sql`insert into origens_venda (grupo_id, nome) values (${base.grupoId}, 'Loja') returning id`)
   return { ...base, cdId, modeloId, origemId, usuarioIds }
 }

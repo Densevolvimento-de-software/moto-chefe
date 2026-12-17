@@ -11,12 +11,15 @@ mock.module('@/lib/db', { namedExports: { db: {} } })
 mock.module('@/lib/auth', { namedExports: { getUsuarioLogado: async () => usuario } })
 mock.module('@/lib/grupo', { namedExports: { getGrupoAtivo: async () => ({ id: 'grupo-a', contaId: 'conta-a' }) } })
 mock.module('@/lib/precificacao-modelos', { namedExports: {
+  PRECO_NAO_ENCONTRADO: 'Preço não encontrado',
   salvarPadraoSimulador: async (lojaId: string, padrao: string) => { chamadas.push(['padrao', lojaId, padrao]) },
-  salvarPrecoDoModelo: async (grupo: { id: string }, data: unknown) => {
+  salvarPrecoDoModelo: async (loja: { id: string; contaId: string }, data: unknown) => {
     if (recusaDoPreco) throw new RecusaUsuario(recusaDoPreco)
-    chamadas.push(['preco', grupo.id, data])
+    chamadas.push(['preco', loja, data])
   },
 } })
+// A conferência da loja é a do banco (testada em actions.db.test.ts): aqui ela só devolve o id.
+mock.module('@/lib/taxas-da-loja', { namedExports: { exigirLojaEditavel: async (_exec: unknown, _grupo: unknown, lojaId: string) => lojaId } })
 mock.module('next/cache', { namedExports: { revalidatePath: () => {} } })
 
 test('padrão do simulador: recusa padrão desconhecido e quem não é sócio, sem gravar', async () => {
@@ -36,13 +39,13 @@ test('preço do modelo: a recusa da regra chega à tela com a frase', async () =
   usuario = { papel: 'admin_socio' }
   recusaDoPreco = 'Valor em 12x inválido'
   assert.deepEqual(
-    await a.salvarPrecoAction({ nome: 'M', valorMinimo: '10', valor12x: '-1' }),
+    await a.salvarPrecoAction('loja-a', { nome: 'M', valorMinimo: '10', valor12x: '-1' }),
     { ok: false, erro: 'Valor em 12x inválido' },
   )
   recusaDoPreco = null
   chamadas.length = 0
-  assert.deepEqual(await a.salvarPrecoAction({ nome: 'M', valorMinimo: '10', valor12x: '12' }), { ok: true, dados: undefined })
-  assert.deepEqual(chamadas, [['preco', 'grupo-a', { nome: 'M', valorMinimo: '10', valor12x: '12' }]])
+  assert.deepEqual(await a.salvarPrecoAction('loja-a', { nome: 'M', valorMinimo: '10', valor12x: '12' }), { ok: true, dados: undefined })
+  assert.deepEqual(chamadas, [['preco', { id: 'loja-a', contaId: 'conta-a' }, { nome: 'M', valorMinimo: '10', valor12x: '12' }]])
 })
 
 const TAXAS = {

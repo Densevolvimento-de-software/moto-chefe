@@ -2,19 +2,20 @@ import { sql } from 'drizzle-orm'
 import { motos, vendas } from '@/lib/db/schema'
 
 /**
- * Custo da moto vendida, com queda para a precificação do grupo.
+ * Custo da moto vendida, com queda para a precificação da loja.
  *
  * A fonte primária é `motos.preco_compra`, gravado na entrada da nota. Quando a
  * moto entrou sem esse dado (importação antiga, entrada manual apressada), o
- * custo cai para `precificacao.custo` do mesmo modelo no grupo da loja que
- * vendeu — é a informação que o Cesar já mantém em /precificacao, e que estava
- * ali enquanto o financeiro tratava a moto como custo zero.
+ * custo cai para `precificacao_loja.custo` do mesmo modelo na loja que vendeu
+ * (#882) — é a informação que o Cesar já mantém em /precificacao, e que estava
+ * ali enquanto o financeiro tratava a moto como custo zero. Loja que vendeu sem
+ * linha de preço (o CD não tem) fica sem custo, e não com o de outra loja.
  *
  * Devolve NULL quando não há custo em lugar nenhum, de propósito: quem soma faz
  * COALESCE, e quem avisa "N motos sem custo" conta os NULLs. Se devolvesse zero,
  * o aviso sumiria e o lucro inflado passaria despercebido.
  *
- * A precificação casa por NOME do modelo (`precificacao.nome = modelos.modelo`),
+ * A precificação casa por NOME do modelo (`precificacao_loja.nome = modelos.modelo`),
  * que é como o resto do sistema já faz — ver buscarPrecificacao em vendas/actions.
  * Conferido em 01/09/2026: nenhum nome se repete dentro de um grupo e nenhum
  * modelo existe em duas marcas, então o LIMIT 1 não escolhe entre candidatos.
@@ -25,11 +26,10 @@ export function custoMotoExpr() {
   return sql`COALESCE(
     ${motos.precoCompra}::numeric,
     (SELECT pr.custo::numeric
-       FROM precificacao pr
+       FROM precificacao_loja pr
        JOIN modelos md ON md.id = ${sql.raw('"motos"."modelo_id"')}
-       JOIN lojas l    ON l.id  = ${sql.raw('"vendas"."loja_id"')}
       WHERE pr.nome = md.modelo
-        AND pr.grupo_id = l.grupo_id
+        AND pr.loja_id = ${sql.raw('"vendas"."loja_id"')}
         AND pr.ativo
       LIMIT 1)
   )`

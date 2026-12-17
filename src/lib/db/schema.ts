@@ -1371,7 +1371,7 @@ export const configuracaoTaxas = pgTable('configuracao_taxas', {
   freteValorFixo: numeric('frete_valor_fixo', { precision: 6, scale: 2 }).notNull().default('0.00'),
   imposto: numeric('imposto', { precision: 6, scale: 4 }).notNull().default('0.06'),
   // Cards do simulador: 'taxas' (21x e 12x pela taxa do cartão, e PIX) ou 'avista_12x' (PIX e
-  // o total em 12x digitado por modelo em precificacao.valor_12x). Ver src/lib/simulador-padrao.ts.
+  // o total em 12x digitado por modelo em precificacao_loja.valor_12x). Ver src/lib/simulador-padrao.ts.
   padraoSimulador: text('padrao_simulador').$type<PadraoSimulador>().notNull().default('taxas'),
   // Custo do PIX do grupo (#86), em fração (0.002 = 0,20%); 0 = o banco não cobra.
   custoPixTaxa: numeric('custo_pix_taxa', { precision: 8, scale: 6 }).notNull().default('0'),
@@ -1398,8 +1398,10 @@ export const precificacao = pgTable('precificacao', {
 // ─── configuracao_taxas_loja e precificacao_loja (#882, 0262) ────────────────
 // Taxas e preço mínimo por loja. Sem grupo_id de propósito: a linha segue a loja quando ela troca de grupo (junção,
 // #637). O custo do PIX fica em configuracao_taxas (#634). configuracao_taxas_loja é lida e gravada pela venda, pela
-// Precificação, pelo Simulador e pela comissão estimada (src/lib/taxas-da-loja.ts); precificacao_loja ainda só recebe a cópia
-// da 0262 e a loja nova (src/lib/loja-nova.ts), até o preço passar para a loja. O CD não tem linha (ADR-0030).
+// Precificação, pelo Simulador e pela comissão estimada (src/lib/taxas-da-loja.ts); precificacao_loja, pela venda, pela ficha
+// da moto, pela Precificação, pelo Simulador, pelo preço padrão e pelo custo da moto (src/lib/queries/custo-moto.ts). `precificacao`
+// e as colunas de taxa de `configuracao_taxas` não têm mais leitor nem gravador no app (só o script avulso
+// `backfill-desconto-snapshot` as lê) e saem numa contração depois da junção. O CD não tem linha (ADR-0030).
 export const configuracaoTaxasLoja = pgTable('configuracao_taxas_loja', {
   lojaId: uuid('loja_id').primaryKey().references(() => lojas.id, { onDelete: 'cascade' }),
   taxasCartao: jsonb('taxas_cartao').$type<Record<string, number>>().notNull().default({}),

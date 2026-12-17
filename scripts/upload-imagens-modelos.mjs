@@ -92,18 +92,18 @@ async function main() {
     }
   }
 
-  // 3. Atualizar precificacao.imagem_url
+  // 3. Atualizar precificacao_loja.imagem_url (o Simulador lê a foto da linha de cada loja, #882)
   console.log('\nAtualizando banco de dados...')
   for (const { nomeModelo, publicUrl } of resultados) {
     const { error } = await supabase
-      .from('precificacao')
+      .from('precificacao_loja')
       .update({ imagem_url: publicUrl })
       .eq('nome', nomeModelo)
 
     if (error) {
-      console.error(`  ✗ precificacao "${nomeModelo}": ${error.message}`)
+      console.error(`  ✗ precificacao_loja "${nomeModelo}": ${error.message}`)
     } else {
-      console.log(`  ✓ precificacao: ${nomeModelo}`)
+      console.log(`  ✓ precificacao_loja: ${nomeModelo}`)
     }
   }
 

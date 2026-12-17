@@ -5,7 +5,6 @@ import { and, asc, eq, isNull, sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { contaMarcas, contas, grupos } from '@/lib/db/schema'
 import { MARCAS_DA_CONTA_NOVA } from '@/lib/modelos-da-conta'
-import { preencherGruposComPrecoPadrao } from '@/lib/tabela-preco-padrao'
 import { ehUuid } from '@/lib/uuid'
 import { RecusaUsuario } from '@/lib/resultado-action'
 
@@ -26,8 +25,7 @@ export async function criarGrupo(tx: Escritor, dados: DadosGrupo, contaId: strin
     conta = nova.id
   }
   const [grupo] = await tx.insert(grupos).values({ ...dados, contaId: conta }).returning({ id: grupos.id })
-  // Grupo novo já nasce com o preço sugerido da MotoChefe nos modelos da Conta (#522).
-  await preencherGruposComPrecoPadrao([grupo.id], tx)
+  // O preço sugerido da MotoChefe (#522) é da loja, e o grupo nasce sem loja: quem recebe é a 1ª loja, ao nascer (loja-nova.ts).
   return { grupoId: grupo.id, contaId: conta }
 }
 
