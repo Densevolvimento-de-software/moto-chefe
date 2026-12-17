@@ -59,7 +59,7 @@ export function custoDaContaDoCampo(texto: string): number | null {
 
 export const FRASE_DESDE_QUANDO = 'Informe desde quando esta conta entra em Despesas.'
 export const FRASE_CONTA_SUMIU = 'Não salvo: esta conta não veio na última leitura. Leia de novo antes de responder.'
-// Mesma frase do Editar grupo (grupos/actions.ts): pedido que a tela não monta (campo de outro tipo, conta que não aceita resposta).
+// Pedido que a tela não monta (pedido forjado, tela aberta antes de uma versão, conta que não aceita resposta). Frase única: o Editar grupo (grupos/actions.ts) importa daqui.
 export const FRASE_PEDIDO_INCOMPLETO = 'O pedido está incompleto ou desatualizado. Recarregue a página e tente de novo.'
 
 /** Recusa da pergunta que outro grupo já tem em "Sim" para a mesma conta (a do protótipo, no PIX; o espelho, em Despesas). */
