@@ -264,3 +264,11 @@ test('L1: a numeração que a NG não confirmou ou recusou diz isso na linha, pa
 test('L1: linha da numeração com campo ausente mostra "?", nunca "undefined"', () => {
   assert.equal(resumoDoEvento(ev({ tipo: 'opcao_grupo_alterada', detalhe: { opcao: 'numeracao_nfe' } })), 'Numeração da NF-e (?) do CNPJ ?: série ? nº ? → série ? nº ?')
 })
+
+test('a URL do Open Finance do grupo aparece como cadastrada ou trocada, com o nome do grupo, e não como "Metas individuais"', () => {
+  const resumo = (primeira: boolean, grupoNome: string | null) =>
+    resumoDoEvento(ev({ tipo: 'opcao_grupo_alterada', grupoNome, detalhe: { opcao: 'url_open_finance', primeira } }))
+  assert.equal(resumo(true, 'Grupo Sul'), 'URL do Open Finance cadastrada no grupo Grupo Sul')
+  assert.equal(resumo(false, 'Grupo Sul'), 'URL do Open Finance trocada no grupo Grupo Sul')
+  assert.equal(resumo(false, null), 'URL do Open Finance trocada · grupo excluído')
+})

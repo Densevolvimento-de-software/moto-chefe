@@ -224,6 +224,8 @@ export function resumoDoEvento(e: EventoLog): string {
       }
       if (d.opcao === 'numeracao_nfe') return resumoDaNumeracao(d)
       if (d.opcao === 'open_finance_resposta') return resumoDaRespostaOpenFinance(d, grupo)
+      // Nunca o valor da URL: o detalhe só guarda se foi a primeira.
+      if (d.opcao === 'url_open_finance') return `URL do Open Finance ${d.primeira === true ? 'cadastrada' : 'trocada'} ${grupo}`
       return `Metas individuais ${d.para ? 'ligadas' : 'desligadas'} ${grupo}`
     }
     case 'vendedor_venda_trocado': return `Venda #${v('numeroVenda')} · ${v('vendedorAnterior')} → ${v('vendedor')}`

@@ -233,16 +233,36 @@ test('a lista de um grupo não mostra as contas de outro, da mesma Conta ou de o
   })
 })
 
-test('grupo sem URL: a frase que manda para o Editar grupo, sem "Ler de novo", e a lista guardada fica escondida', async () => {
+test('grupo sem URL: a frase que manda colar a URL no campo, sem "Ler de novo", e a lista guardada fica escondida', async () => {
   const a = await grupo('a', { comUrl: false })
   await conta(a, { banco: 'Banco Guardado' })
   entrarComo(a, 'admin_geral')
 
   await comChave([a.grupoId], async () => {
     const texto = tirarTags(await abrir(a.grupoId))
-    assert.match(texto, /Este grupo ainda não tem URL\. Cadastre a URL em Editar grupo\./)
+    assert.match(texto, /Este grupo ainda não tem URL\. Cole a URL acima para ver as contas\./)
     assert.doesNotMatch(texto, /Ler de novo|Banco Guardado/)
     // O que vai ao componente de cliente também: a lista escondida não pode seguir nos dados da página.
     assert.doesNotMatch(await arvore(a.grupoId), /Banco Guardado/)
+  })
+})
+
+// O que a confirmação da troca precisa saber: só se há IDs. Os IDs ficam no Editar grupo e nunca vão ao navegador.
+test('a página manda ao navegador só se o grupo tem IDs do PIX, nunca os IDs, e o campo da URL aparece sem a URL', async () => {
+  const sem = await grupo('sem')
+  const com = await grupo('com')
+  await pagina.db().execute(sql`update grupos set mcpai_contas_pix_ids = ${sql.param(['id-pix-ficticio-9x2'])}::text[] where id = ${com.grupoId}`)
+  entrarComo(sem, 'admin_geral')
+
+  await comChave([sem.grupoId, com.grupoId], async () => {
+    const dosDois = await Promise.all([sem, com].map(async g => ({ arvore: await arvore(g.grupoId), html: await abrir(g.grupoId) })))
+    assert.match(dosDois[0].arvore, /"temIdsPix":false/)
+    assert.match(dosDois[1].arvore, /"temIdsPix":true/)
+    for (const { arvore: a, html } of dosDois) {
+      assert.ok(!(a + html).includes('id-pix-ficticio-9x2'), 'o ID do PIX não vai ao navegador')
+      assert.ok(!(a + html).includes(URL_DO_GRUPO) && !(a + html).includes('segredo-ficticio'), 'a URL não vai ao navegador')
+      assert.match(tirarTags(html), /URL do Open Finance do grupo/)
+      assert.match(html, /<input[^>]*id="url-do-grupo"[^>]*value=""/)
+    }
   })
 })

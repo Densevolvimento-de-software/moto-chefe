@@ -39,13 +39,14 @@ function responder(corpo: unknown) {
 
 async function montar(props: Partial<ComponentProps<typeof import('./contas-do-grupo')['ContasDoGrupo']>> = {}) {
   const { ContasDoGrupo } = await import('./contas-do-grupo')
-  const t = await montarDialogo(ContasDoGrupo, { grupoId: 'g1', temUrl: true, linhas: LINHAS, presentes: 1, ultimaLeitura: '16/12/2026 às 17h19', ...props })
+  const t = await montarDialogo(ContasDoGrupo, { grupoId: 'g1', temUrl: true, temIdsPix: false, linhas: LINHAS, presentes: 1, ultimaLeitura: '16/12/2026 às 17h19', ...props })
   montados.push(t.desmontar)
   await t.act(async () => { await esperar(20) })
   return t
 }
-const alerta = () => document.querySelector('[role="alert"]')?.textContent ?? ''
-const status = () => document.querySelector('[role="status"]')?.textContent ?? ''
+// Só o cartão da lista: o cartão da URL (url-do-grupo.test.tsx) tem o seu próprio alerta e status.
+const alerta = () => document.querySelector('[aria-labelledby="titulo-lista"] [role="alert"]')?.textContent ?? ''
+const status = () => document.querySelector('[aria-labelledby="titulo-lista"] [role="status"]')?.textContent ?? ''
 
 test('ao abrir com URL lê uma vez, só com o id do grupo, e recarrega a lista', async () => {
   const corpos = responder({ ok: true, situacao: 'lida' })
@@ -110,4 +111,65 @@ test('"Ler de novo" manda o pedido outra vez, sempre só com o id do grupo', asy
   const t = await montar()
   await t.clique('Ler de novo')
   assert.deepEqual(corpos, [{ grupoId: 'g1' }, { grupoId: 'g1' }])
+})
+
+test('sem URL a lista dá lugar à frase que manda colar a URL no campo de cima', async () => {
+  responder({ ok: true, situacao: 'sem_url' })
+  await montar({ temUrl: false, linhas: [] })
+  assert.ok(textoDaTela().includes('Este grupo ainda não tem URL. Cole a URL acima para ver as contas.'))
+})
+
+test('enquanto lê a lista, "Salvar URL" fica travado; ao terminar, volta', async () => {
+  let terminar: (corpo: unknown) => void = () => {}
+  globalThis.fetch = (async () => new Promise(ok => { terminar = corpo => ok({ json: async () => corpo }) })) as unknown as typeof fetch
+  const t = await montar()
+
+  assert.equal((botao('Salvar URL') as HTMLButtonElement).disabled, true)
+  await t.act(async () => { terminar({ ok: true, situacao: 'lida' }); await esperar(20) })
+  assert.equal((botao('Salvar URL') as HTMLButtonElement).disabled, false)
+})
+
+test('enquanto a URL é testada, "Ler de novo" fica travado e a lista não diz que está lendo; o pedido leva o id do grupo e a URL', async () => {
+  responder({ ok: true, situacao: 'lida' })
+  const t = await montar()
+  const corpos: unknown[] = []
+  let terminar: (corpo: unknown) => void = () => {}
+  globalThis.fetch = (async (_: string, init: RequestInit) => new Promise(ok => {
+    corpos.push(JSON.parse(String(init.body)))
+    terminar = corpo => ok({ json: async () => corpo })
+  })) as unknown as typeof fetch
+
+  await t.preencher('url-do-grupo', 'https://mcp.invalido.test/mcp/segredo-ficticio')
+  await t.clique('Salvar URL')
+  await t.clique('Trocar URL')
+
+  assert.deepEqual(corpos, [{ grupoId: 'g1', url: 'https://mcp.invalido.test/mcp/segredo-ficticio' }])
+  assert.equal((botao('Ler de novo') as HTMLButtonElement).disabled, true)
+  assert.equal(status(), '')
+  assert.ok(textoDaTela().includes('Testando a URL...'))
+  await t.act(async () => { terminar({ ok: true, situacao: 'lida' }); await esperar(20) })
+  assert.equal((botao('Ler de novo') as HTMLButtonElement).disabled, false)
+  assert.ok(textoDaTela().includes('URL gravada. Contas atualizadas.'))
+})
+
+test('a frase de falha da leitura some do cartão da lista quando a troca da URL grava; troca que falha deixa a frase onde estava', async () => {
+  const FALHA_DA_LISTA = 'Não deu para ler agora. A lista de antes continua.'
+  const respostas: unknown[] = [
+    { ok: false, situacao: 'falhou', erro: FALHA_DA_LISTA },
+    { ok: false, situacao: 'falhou', erro: 'A URL não respondeu. Confira o endereço no mcp.ai. A URL anterior segue valendo.' },
+    { ok: true, situacao: 'lida' },
+  ]
+  globalThis.fetch = (async () => ({ json: async () => respostas.shift() })) as unknown as typeof fetch
+  const t = await montar()
+  assert.equal(alerta(), FALHA_DA_LISTA)
+
+  await t.preencher('url-do-grupo', 'https://mcp.invalido.test/mcp/segredo-ficticio')
+  await t.clique('Salvar URL')
+  await t.clique('Trocar URL', 30)
+  assert.equal(alerta(), FALHA_DA_LISTA, 'a troca falhou: a lista segue como estava')
+
+  await t.clique('Salvar URL')
+  await t.clique('Trocar URL', 30)
+  assert.ok(textoDaTela().includes('URL gravada. Contas atualizadas.'))
+  assert.equal(alerta(), '', 'a troca gravou e a lista recarregada já não tem a falha da URL antiga')
 })

@@ -1,11 +1,14 @@
 // Open Finance por conta (#634, ADR-0028): lê as contas que a URL do mcp.ai do grupo traz e guarda a lista em
 // open_finance_contas. Casca fina: a regra (tipo, final, titular, quem sumiu) está em open-finance-leitura.ts.
-// Só a lista é gravada. Nunca se toca em pix, despesa, despesa_desde, custo, legado_* e respondido_*: são as respostas.
+// Só a lista é gravada (e, na troca da URL do grupo, a coluna da URL, na mesma transação). Nunca se toca em pix, despesa, despesa_desde,
+// custo, legado_* e respondido_*: são as respostas.
 import { and, eq, inArray, sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { cnpjsGrupo, contas, grupos, openFinanceContas } from '@/lib/db/schema'
 import { decifrar } from '@/lib/cripto'
+import { cifrarUrlMcp } from '@/lib/chave-mcp'
 import { travarGrupo } from '@/lib/cnpj-da-loja-cadastro'
+import { registrarAcaoSensivel } from '@/lib/log-acoes'
 import { credencialMcpDoGrupoPorId } from '@/lib/mcpai-credencial'
 import { listarContasDaUrl } from '@/lib/mcpai'
 import { ehUuid } from '@/lib/uuid'
@@ -13,6 +16,8 @@ import { contasSumidas, linhasDaLeitura, type LeituraDasContas, type LinhaLida, 
 
 export const FRASE_SEM_CONTAS = 'A URL respondeu, mas não trouxe nenhuma conta. Confira a conexão no mcp.ai.'
 export const FRASE_FALHOU = 'Não deu para ler agora. A lista de antes continua.'
+const FRASE_URL_NAO_RESPONDEU = 'A URL não respondeu. Confira o endereço no mcp.ai.'
+const FRASE_URL_ANTERIOR_VALE = ' A URL anterior segue valendo.'
 
 /** O que a rota devolve. Sem id do mcp.ai, sem id da conexão e sem número inteiro: a resposta nunca os carrega. */
 export type ResultadoLeituraOpenFinance =
@@ -31,9 +36,9 @@ export async function grupoExiste(grupoId: string): Promise<boolean> {
 
 // O motivo é uma palavra fixa ou o nome do tipo do erro. A mensagem e a causa do erro do mcp.ai (e as de rede) podem trazer a
 // URL, que é senha: nunca vão para o log nem para a resposta.
-function falhou(motivo: string): ResultadoLeituraOpenFinance {
+function falhou(motivo: string, frase = FRASE_FALHOU): ResultadoLeituraOpenFinance {
   console.error('[open-finance] leitura falhou', motivo)
-  return { ok: false, situacao: 'falhou', erro: FRASE_FALHOU }
+  return { ok: false, situacao: 'falhou', erro: frase }
 }
 
 // Rede, tempo limite e resposta fora do formato sobem como exceção de listarContasDaUrl: aqui viram motivo.
@@ -51,6 +56,16 @@ async function lerDaUrl(url: string): Promise<{ leitura: LeituraDasContas; leitu
   }
 }
 
+/** Lê a URL e devolve as linhas a guardar; a falha e a resposta sem conta bancária já saem como o resultado da rota, com a frase de quem chamou. */
+async function lerParaGuardar(url: string, frases: { falhou: string; semContas: string }): Promise<{ linhas: LinhaLida[]; leituraEm: Date } | ResultadoLeituraOpenFinance> {
+  const lido = await lerDaUrl(url)
+  if ('motivo' in lido) return falhou(lido.motivo, frases.falhou)
+  const { leitura, leituraEm } = lido
+  if (leitura.situacao === 'invalida') return falhou('conta_sem_id_valido', frases.falhou)
+  if (leitura.situacao === 'sem_contas') return { ok: true, situacao: 'sem_contas', aviso: frases.semContas }
+  return { linhas: leitura.linhas, leituraEm }
+}
+
 /**
  * Lê as contas da URL PRÓPRIA do grupo (a global é de outra empresa e nunca vale aqui) e guarda a lista. A leitura chama o mcp.ai
  * fora da transação, que é demorada; só a gravação tranca o grupo. Quem chama já conferiu o papel e a Liberação.
@@ -59,26 +74,52 @@ export async function lerContasDoGrupo(grupoId: string): Promise<ResultadoLeitur
   const credencial = await credencialMcpDoGrupoPorId(grupoId)
   if (!credencial?.url) return { ok: true, situacao: 'sem_url' }
 
-  const lido = await lerDaUrl(credencial.url)
-  if ('motivo' in lido) return falhou(lido.motivo)
-  const { leitura, leituraEm } = lido
-  if (leitura.situacao === 'invalida') return falhou('conta_sem_id_valido')
-  if (leitura.situacao === 'sem_contas') return { ok: true, situacao: 'sem_contas', aviso: FRASE_SEM_CONTAS }
-
-  const guardada = await guardarLeitura({ grupoId, url: credencial.url, linhas: leitura.linhas, leituraEm })
+  const lida = await lerParaGuardar(credencial.url, { falhou: FRASE_FALHOU, semContas: FRASE_SEM_CONTAS })
+  if ('ok' in lida) return lida
+  const guardada = await guardarLeitura({ grupoId, url: credencial.url, ...lida })
   return { ok: true, situacao: guardada ? 'lida' : 'descartada' }
 }
 
+/**
+ * Cadastra ou troca a URL do grupo. A leitura roda com a URL NOVA antes de gravar: só se ela trouxe conta bancária a URL e a lista
+ * entram, na mesma transação, e as contas que só a antiga trazia ficam riscadas. Falhou ou veio sem conta: nada muda e a anterior
+ * segue valendo. Quem chama já conferiu papel, origem, grupo, Liberação e o formato da URL.
+ */
+export async function trocarUrlDoGrupo({ grupoId, url, usuarioId }: { grupoId: string; url: string; usuarioId: string }): Promise<ResultadoLeituraOpenFinance> {
+  // Ainda sem saber se havia URL antes: um erro ao ler isso não tem como dizer que a anterior segue valendo.
+  let nota = ''
+  try {
+    // O valor de antes, ainda cifrado: a transação só confere que ele não mudou durante o teste.
+    const [antes] = await db.select({ url: grupos.mcpaiEndpointUrl }).from(grupos).where(eq(grupos.id, grupoId)).limit(1)
+    const urlAntes = antes?.url ?? null
+    const urlNovaCifrada = cifrarUrlMcp(url)
+    nota = urlAntes?.trim() ? FRASE_URL_ANTERIOR_VALE : ''
+
+    const lida = await lerParaGuardar(url, { falhou: FRASE_URL_NAO_RESPONDEU + nota, semContas: FRASE_SEM_CONTAS + nota })
+    if ('ok' in lida) return lida
+    const guardada = await guardarLeitura({ grupoId, troca: { urlAntes, urlNovaCifrada, usuarioId }, ...lida })
+    return { ok: true, situacao: guardada ? 'lida' : 'descartada' }
+  } catch (e) {
+    // Erro do banco ou da cifra: a transação, se chegou a abrir, desfez tudo, então a URL anterior (se havia) segue valendo. Só o nome do erro vai ao log.
+    return falhou(e instanceof Error ? e.name : 'desconhecido', FRASE_FALHOU + nota)
+  }
+}
+
+type Gravacao = { grupoId: string; linhas: LinhaLida[]; leituraEm: Date } & (
+  // Leitura da URL gravada: ela tem de seguir sendo esta.
+  | { url: string; troca?: undefined }
+  // Troca: a URL gravada tem de ser a do começo do pedido, e a nova entra junto com a lista.
+  | { troca: { urlAntes: string | null; urlNovaCifrada: string; usuarioId: string }; url?: undefined })
+
 /** false = a leitura ficou velha (URL trocada ou outra leitura mais nova já gravou) e foi descartada. */
-async function guardarLeitura({ grupoId, url, linhas, leituraEm }: {
-  grupoId: string; url: string; linhas: LinhaLida[]; leituraEm: Date
-}): Promise<boolean> {
+async function guardarLeitura({ grupoId, url, troca, linhas, leituraEm }: Gravacao): Promise<boolean> {
   return db.transaction(async tx => {
     // A Conta da linha sai do grupo trancado, nunca do pedido.
     const grupo = await travarGrupo(tx, grupoId)
 
     const [atual] = await tx.select({ url: grupos.mcpaiEndpointUrl }).from(grupos).where(eq(grupos.id, grupo.id))
-    if (!atual?.url || decifrar(atual.url).toString('utf8').trim() !== url) return false
+    const aindaEsta = troca ? (atual?.url ?? null) === troca.urlAntes : !!atual?.url && decifrar(atual.url).toString('utf8').trim() === url
+    if (!aindaEsta) return false
 
     // A data de ausência também conta: uma leitura mais nova pode só ter riscado contas, sem tocar em nenhuma vista_em.
     const [maisNova] = await tx.select({ id: openFinanceContas.id }).from(openFinanceContas)
@@ -126,6 +167,15 @@ async function guardarLeitura({ grupoId, url, linhas, leituraEm }: {
     if (sumidas.length > 0) {
       await tx.update(openFinanceContas).set({ ausenteDesde: leituraEm })
         .where(and(eq(openFinanceContas.grupoId, grupo.id), inArray(openFinanceContas.contaMcpai, sumidas)))
+    }
+
+    if (troca) {
+      await tx.update(grupos).set({ mcpaiEndpointUrl: troca.urlNovaCifrada }).where(eq(grupos.id, grupo.id))
+      // O log diz só que houve troca e se foi a primeira URL: nunca o valor nem o final, porque a URL é senha.
+      await registrarAcaoSensivel({
+        tipo: 'opcao_grupo_alterada', usuarioId: troca.usuarioId, grupoId: grupo.id,
+        detalhe: { opcao: 'url_open_finance', grupoId: grupo.id, primeira: !troca.urlAntes?.trim() },
+      }, tx)
     }
     return true
   })
