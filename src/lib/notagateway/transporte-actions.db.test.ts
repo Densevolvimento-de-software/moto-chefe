@@ -635,7 +635,7 @@ test('salvar e reenviar que traz a venda para dentro do estado não exige o DIFA
 })
 
 // #841: retrato da nota inteira, escrito à mão antes de a tributação sair da montagem. A nota que a NG recebe e a
-// que fica gravada são o mesmo objeto, e ele precisa continuar chave a chave igual. Venda de 1000, moto sem RENAVE.
+// que fica gravada têm o mesmo conteúdo, e ele precisa continuar chave a chave igual ao literal. Venda de 1000, moto sem RENAVE.
 const OBSERVACAO_DO_RETRATO = 'OBSERVACAO DO RETRATO'
 type Fixture = Awaited<ReturnType<typeof fixture>>
 
@@ -773,7 +773,7 @@ const NOTA_INTERESTADUAL_COM_DIFAL = (id: string) => ({
 
 const DIFAL_DO_RETRATO = { aliquotaInterna: '18', fcp: '2' }
 
-/** O que a NG recebeu e o que ficou gravado na nota da venda: o mesmo objeto, igual ao retrato. */
+/** O que a NG recebeu e o que ficou gravado na nota da venda: cada um é igual ao retrato (mesmo conteúdo). */
 async function conferirRetrato(f: Fixture, net: ReturnType<typeof network>, esperado: unknown) {
   assert.equal(net.payloads.length, 1)
   assert.deepEqual(net.payloads[0], esperado)
