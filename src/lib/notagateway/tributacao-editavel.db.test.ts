@@ -235,7 +235,7 @@ test('chave ligada: o servidor recusa natureza vazia, NCM, CEST e CFOP inválido
   assert.deepEqual(await rows(sql`select moto_id from motos_renave where moto_id = ${f.motoId}`), [])
 })
 
-test('CFOP 5 com comprador de outro estado só avisa na tela: a nota sai com o CFOP editado e o DIFAL da regra (cenário 12)', async () => {
+test('CFOP 5 com comprador de outro estado só avisa na tela: a nota sai com o CFOP editado e o DIFAL segue na nota (cenário 12)', async () => {
   const f = await fixture({ chave: true, uf: 'SP' })
   user = f.user
   const { payloads } = network<Payload>()
