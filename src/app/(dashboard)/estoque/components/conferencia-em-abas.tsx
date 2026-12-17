@@ -135,11 +135,13 @@ export function ConferenciaEmAbas(p: Props) {
     ? [{ rotulo: 'Observação', de: 'texto padrão', para: 'texto editado', desfazer: () => p.observacao.onMudar(null) }]
     : []
 
+  // `administracao` não diz qual das três (RENAVE, ano, DIFAL) a administração tem de corrigir. Com a aba DIFAL na nota ela é a que leva
+  // a marca; sem ela, o que sobra (RENAVE e ano) mora na aba Moto e tributação.
   const marca = (id: AbaId): 'erro' | 'mudanca' | null => {
     switch (id) {
-      case 'moto': return p.faltas.veiculo > 0 || p.faltas.ano ? 'erro' : null
+      case 'moto': return p.faltas.veiculo > 0 || p.faltas.ano || (p.faltas.administracao && !p.difal) ? 'erro' : null
       case 'entrega': return p.faltas.entrega ? 'erro' : null
-      case 'difal': return p.faltas.difal ? 'erro' : null
+      case 'difal': return p.faltas.difal || p.faltas.administracao ? 'erro' : null
       case 'observacao': return p.faltas.observacao ? 'erro' : observacaoMudou ? 'mudanca' : null
       default: return null
     }
