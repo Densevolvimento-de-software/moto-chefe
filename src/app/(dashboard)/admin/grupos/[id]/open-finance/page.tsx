@@ -6,6 +6,7 @@ import { contas, grupos } from '@/lib/db/schema'
 import { liberadaParaGrupo } from '@/lib/liberacao-gradual'
 import { CHAVE_OPEN_FINANCE_POR_CONTA } from '@/lib/liberacao-gradual-lista'
 import { listarContasDoGrupo, titularesDaLista } from '@/lib/open-finance-contas'
+import { travasDoGrupo } from '@/lib/open-finance-respostas'
 import { ehUuid } from '@/lib/uuid'
 import { ContasDoGrupo } from './components/contas-do-grupo'
 import { resumoDaLista } from './linhas-da-lista'
@@ -36,7 +37,12 @@ export default async function OpenFinanceDoGrupoPage({ params }: { params: Promi
 
   // Sem URL a lista guardada fica escondida (a URL foi removida no Editar grupo): nem a lê.
   const guardadas = grupo.temUrl ? await listarContasDoGrupo(grupo.contaId, grupo.id) : []
-  const { linhas, presentes, ultimaLeitura } = resumoDaLista(guardadas, await titularesDaLista(grupo.contaId, guardadas.map(c => c.titularDocumento)))
+  // As travas de outro grupo leem nome de grupo e de Rede de outras Contas: só chegam aqui depois do papel admin_geral conferido, no topo da página.
+  const [conhecidos, travas] = await Promise.all([
+    titularesDaLista(grupo.contaId, guardadas.map(c => c.titularDocumento)),
+    travasDoGrupo(grupo.contaId, grupo.id, guardadas.map(c => c.id)),
+  ])
+  const { linhas, presentes, ultimaLeitura } = resumoDaLista(guardadas, conhecidos, travas)
 
   return (
     <div className="space-y-6">

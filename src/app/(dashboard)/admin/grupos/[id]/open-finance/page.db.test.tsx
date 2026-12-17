@@ -337,3 +337,181 @@ test('a página manda ao navegador só se o grupo tem IDs do PIX, nunca os IDs, 
     }
   })
 })
+
+// Cenário 26 (dados da página): a pergunta que outro grupo já tem em "Sim" vira texto no lugar do Sim/Não, só nela. O outro grupo tem nome
+// diferente do da sua Rede para o teste provar de quem é cada nome.
+async function outroGrupoComSim(banco: string, contaMcpai: string, sim: { pix?: boolean; despesa?: boolean }) {
+  const h = await grupo('h')
+  await pagina.db().execute(sql`update grupos set nome = ${`Grupo Interno ${randomUUID().slice(0, 6)}`} where id = ${h.grupoId}`)
+  await conta(h, { banco, final: '9876', contaMcpai, titular: cnpjDeTeste() })
+  await responder(h, banco, { pix: !!sim.pix, despesa: !!sim.despesa, desde: sim.despesa ? '2026-01-01' : undefined })
+  return { h, nomeH: await nomeDoGrupo(h), redeH: await nomeDaConta(h) }
+}
+// As células da linha da tabela: conta, titular, Despesas, PIX e Salvar.
+const celulasDe = (html: string, banco: string) =>
+  [...html.matchAll(/<tr[^>]*>(.*?)<\/tr>/g)].map(m => [...m[1].matchAll(/<td[^>]*>(.*?)<\/td>/g)].map(c => c[1])).find(cs => tirarTags(cs[0] ?? '').startsWith(banco))!
+const temSimNao = (celula: string, pergunta: 'Despesas' | 'PIX') => celula.includes(`aria-label="Entra ${pergunta === 'PIX' ? 'no PIX' : 'em Despesas'}?`)
+
+test('conta com "Sim" no PIX de outro grupo: "No PIX de <grupo> (Rede <nome>)" no lugar do Sim/Não do PIX, só nele, na tabela e no cartão; a despesa segue com Sim/Não e Salvar', async () => {
+  const a = await grupo('a')
+  const mcpai = `conta-${randomUUID()}`
+  const { nomeH, redeH } = await outroGrupoComSim('Banco Do H', mcpai, { pix: true })
+  await conta(a, { banco: 'Banco Alfa', contaMcpai: mcpai })
+  await conta(a, { banco: 'Banco Livre' })
+  await converter(a)
+  entrarComo(a, 'admin_geral')
+
+  await comChave([a.grupoId], async () => {
+    const html = await abrir(a.grupoId)
+    const texto = `No PIX de ${nomeH} (Rede ${redeH})`
+    assert.equal(html.split(texto).length - 1, 2, 'um texto na tabela e um no cartão')
+    const [, , despesas, pix] = celulasDe(html, 'Banco Alfa')
+    assert.ok(tirarTags(pix).includes(texto), 'na coluna do PIX')
+    assert.equal(temSimNao(pix, 'PIX'), false)
+    assert.ok(temSimNao(despesas, 'Despesas'))
+    assert.equal(tirarTags(despesas).includes(nomeH), false, 'e não na de Despesas')
+    // A conta sem trava segue igual; a travada só no PIX ainda tem Salvar. Cada uma tem o seu na tabela e no cartão.
+    assert.ok(temSimNao(celulasDe(html, 'Banco Livre')[3], 'PIX'))
+    assert.equal(html.match(new RegExp(botaoSalvar, 'g'))?.length, 4)
+    assert.equal(tirarTags(html).includes('nova, sem resposta'), true, 'a conta livre segue "nova"')
+    assert.equal(html.split('nova, sem resposta').length - 1, 2, 'e só ela: a travada não leva o selo (tabela e cartão)')
+  })
+})
+
+test('conta com "Sim" em Despesas de outro grupo: "Em Despesas de <grupo> (Rede <nome>)" só em Despesas; o PIX segue com Sim/Não', async () => {
+  const a = await grupo('a')
+  const mcpai = `conta-${randomUUID()}`
+  const { nomeH, redeH } = await outroGrupoComSim('Banco Do H', mcpai, { despesa: true })
+  await conta(a, { banco: 'Banco Alfa', contaMcpai: mcpai })
+  await converter(a)
+  entrarComo(a, 'admin_geral')
+
+  await comChave([a.grupoId], async () => {
+    const html = await abrir(a.grupoId)
+    const [, , despesas, pix] = celulasDe(html, 'Banco Alfa')
+    assert.ok(tirarTags(despesas).includes(`Em Despesas de ${nomeH} (Rede ${redeH})`))
+    assert.equal(temSimNao(despesas, 'Despesas'), false)
+    assert.ok(temSimNao(pix, 'PIX'))
+    assert.equal(tirarTags(pix).includes(nomeH), false)
+    assert.equal(html.match(new RegExp(botaoSalvar, 'g'))?.length, 2)
+  })
+})
+
+test('as duas perguntas travadas, cada uma por um grupo: dois textos, sem Sim/Não e sem Salvar; a mesma conta em outra linha do grupo continua livre', async () => {
+  const a = await grupo('a')
+  const mcpai = `conta-${randomUUID()}`
+  const pixEm = await outroGrupoComSim('Banco Do H1', mcpai, { pix: true })
+  const despesaEm = await outroGrupoComSim('Banco Do H2', mcpai, { despesa: true })
+  await conta(a, { banco: 'Banco Alfa', contaMcpai: mcpai })
+  await conta(a, { banco: 'Banco Livre' })
+  await converter(a)
+  entrarComo(a, 'admin_geral')
+
+  await comChave([a.grupoId], async () => {
+    const html = await abrir(a.grupoId)
+    const [, , despesas, pix, salvar] = celulasDe(html, 'Banco Alfa')
+    assert.ok(tirarTags(despesas).includes(`Em Despesas de ${despesaEm.nomeH} (Rede ${despesaEm.redeH})`))
+    assert.ok(tirarTags(pix).includes(`No PIX de ${pixEm.nomeH} (Rede ${pixEm.redeH})`))
+    assert.deepEqual([temSimNao(despesas, 'Despesas'), temSimNao(pix, 'PIX'), /Salvar/.test(salvar)], [false, false, false])
+    assert.equal(html.match(new RegExp(botaoSalvar, 'g'))?.length, 2, 'só o Salvar da conta livre (tabela e cartão)')
+  })
+})
+
+test('a trava é do "Sim" de verdade: o "Não" de outro grupo, o "Sim" legado e o "Sim" deste próprio grupo não travam nada', async () => {
+  const a = await grupo('a')
+  const [comNao, comLegado] = [`conta-${randomUUID()}`, `conta-${randomUUID()}`]
+  const { h } = await outroGrupoComSim('Banco Nao', comNao, {})
+  await conta(h, { banco: 'Banco Legado', contaMcpai: comLegado })
+  await pagina.db().execute(sql`update open_finance_contas set pix = true, legado_pix = true, respondido_em = now() where grupo_id = ${h.grupoId} and banco = 'Banco Legado'`)
+  await conta(a, { banco: 'Banco Alfa', contaMcpai: comNao })
+  await conta(a, { banco: 'Banco Beta', contaMcpai: comLegado })
+  await conta(a, { banco: 'Banco Gama' })
+  await responder(a, 'Banco Gama', { pix: true, despesa: true, desde: '2026-01-01', custo: '0.002' })
+  await converter(a)
+  entrarComo(a, 'admin_geral')
+
+  await comChave([a.grupoId], async () => {
+    const html = await abrir(a.grupoId)
+    for (const banco of ['Banco Alfa', 'Banco Beta', 'Banco Gama']) {
+      const [, , despesas, pix] = celulasDe(html, banco)
+      assert.deepEqual([temSimNao(despesas, 'Despesas'), temSimNao(pix, 'PIX')], [true, true], banco)
+    }
+    assert.equal(tirarTags(html).includes('No PIX de'), false)
+    assert.equal(tirarTags(html).includes('Em Despesas de'), false)
+  })
+})
+
+test('da conta de outro grupo a página só leva o nome do grupo e o da Rede: nem banco, final, titular, CNPJ nem o id do mcp.ai dela', async () => {
+  const a = await grupo('a')
+  const mcpai = `conta-${randomUUID()}`
+  const { h, nomeH } = await outroGrupoComSim('Banco Do H', mcpai, { pix: true })
+  await conta(a, { banco: 'Banco Alfa', contaMcpai: mcpai, final: '2468' })
+  await converter(a)
+  entrarComo(a, 'admin_geral')
+
+  await comChave([a.grupoId], async () => {
+    for (const saida of [await abrir(a.grupoId), await arvore(a.grupoId)]) {
+      assert.ok(saida.includes(nomeH), 'o nome do outro grupo sai')
+      for (const proibido of ['Banco Do H', '9876', await cnpjDe(h), mcpai]) assert.equal(saida.includes(proibido), false, proibido)
+    }
+  })
+})
+
+test('conta que sumiu, de titular de outra Rede, poupança e cartão: a página não leva o nome do outro grupo, mesmo com a conta em "Sim" lá', async () => {
+  const a = await grupo('a')
+  const outra = await grupo('outra')
+  const mcpais = [`conta-${randomUUID()}`, `conta-${randomUUID()}`, `conta-${randomUUID()}`, `conta-${randomUUID()}`]
+  const h = await outroGrupoComSim('Banco Do H0', mcpais[0], { pix: true, despesa: true })
+  for (const [i, banco] of ['Banco Do H1', 'Banco Do H2', 'Banco Do H3'].entries()) {
+    await conta(h.h, { banco, contaMcpai: mcpais[i + 1] })
+    await responder(h.h, banco, { pix: true, despesa: true, desde: '2026-01-01' })
+  }
+  await conta(a, { banco: 'Banco Sumida', contaMcpai: mcpais[0], ausenteDesde: new Date('2026-12-10T12:00:00Z') })
+  await conta(a, { banco: 'Banco Alheia', contaMcpai: mcpais[1], titular: await cnpjDe(outra) })
+  await conta(a, { banco: 'Banco Poup', contaMcpai: mcpais[2], tipo: 'poupanca' })
+  await conta(a, { banco: 'Banco Cart', contaMcpai: mcpais[3], tipo: 'cartao' })
+  await converter(a)
+  entrarComo(a, 'admin_geral')
+
+  await comChave([a.grupoId], async () => {
+    for (const saida of [await abrir(a.grupoId), await arvore(a.grupoId)]) assert.equal(saida.includes(h.nomeH), false)
+  })
+})
+
+test('grupo sem URL: a lista e as travas ficam escondidas, e o nome de outro grupo não vai à página', async () => {
+  const a = await grupo('a', { comUrl: false })
+  const mcpai = `conta-${randomUUID()}`
+  const { nomeH } = await outroGrupoComSim('Banco Do H', mcpai, { pix: true })
+  await conta(a, { banco: 'Banco Guardado', contaMcpai: mcpai })
+  entrarComo(a, 'admin_geral')
+
+  await comChave([a.grupoId], async () => {
+    assert.equal((await abrir(a.grupoId)).includes(nomeH), false)
+    assert.equal((await arvore(a.grupoId)).includes(nomeH), false)
+  })
+})
+
+// Cenário 27: o nome de outro grupo e da Rede só chega a quem conferiu o papel de admin_geral.
+test('cada papel que não é admin_geral, das Redes A e B, volta ao painel mesmo com o guard do menu aberto e uma conta travada por outro grupo; só o admin_geral vê o nome', async () => {
+  const a = await grupo('a')
+  const b = await grupo('b')
+  const mcpai = `conta-${randomUUID()}`
+  const { nomeH, redeH } = await outroGrupoComSim('Banco Do H', mcpai, { pix: true })
+  await conta(a, { banco: 'Banco Alfa', contaMcpai: mcpai })
+  await converter(a)
+  await comChave([a.grupoId], async () => {
+    guardDoMenuAberto = true
+    try {
+      for (const base of [a, b]) {
+        for (const papel of ['admin_socio', 'admin_rede', 'aux_adm', 'vendedor', 'mecanico']) {
+          entrarComo(base, papel)
+          await assert.rejects(abrir(a.grupoId), /redirect \/dashboard/, `${papel} da Rede ${base === a ? 'A' : 'B'}`)
+        }
+      }
+      entrarComo(a, 'admin_geral')
+      assert.ok(tirarTags(await abrir(a.grupoId)).includes(`No PIX de ${nomeH} (Rede ${redeH})`))
+    } finally {
+      guardDoMenuAberto = false
+    }
+  })
+})
