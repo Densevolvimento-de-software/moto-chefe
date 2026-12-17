@@ -191,7 +191,7 @@ test('papel extra com a loja do cadastro desativada: a página abre com o aviso,
   }
 })
 
-test('papel extra com o CD como loja do cadastro: a mesma página com o aviso (a sessão do teste não leva o tipo da loja, então só a função das taxas decide)', async () => {
+test('papel extra com o CD como loja do cadastro: a mesma página com o aviso (a sessão do teste não leva o tipo da loja, que na produção já barra o CD no menu)', async () => {
   const { base } = await grupoComDuasLojas('P', '00000000008916')
   const cd = await semearCd(pagina.db(), base.grupoId, 'PP089 CD P')
   assertSoOAviso(await comPapelExtra({ ...base, lojaId: cd }, 'vendedor-p'), 'PP089 CD P', 'PP089 Segunda P')

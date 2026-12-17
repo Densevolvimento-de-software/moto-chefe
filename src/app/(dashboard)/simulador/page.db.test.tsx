@@ -145,7 +145,7 @@ test('vendedor com a loja do cadastro desativada ou CD vê a lista vazia, sem o 
   await pagina.db().execute(sql`insert into precificacao_loja (loja_id, nome, valor_minimo, ativo) values
     (${base.lojaId}, 'SI091 DA DESATIVADA', 31000, true), (${cd}, 'SI091 DO CD', 32000, true), (${segunda}, 'SI091 DA SEGUNDA', 33000, true)`)
   await pagina.db().execute(sql`update lojas set ativa = false where id = ${base.lojaId}`)
-  // A sessão do teste não leva o tipo da loja: no CD, só a função das taxas decide.
+  // A sessão do teste não leva o tipo da loja, que na produção já barra o CD no menu: aqui o CD prova só a escolha da loja da tela.
   for (const [i, usuarioDaLoja] of [base, { ...base, lojaId: cd }].entries()) {
     const html = await pagina.renderizarComo(comLoja(segunda), usuarioDaLoja, 'vendedor', unico(`vendedor-l${i}`))
     assert.deepEqual(modelosDaTela(html), [], String(i))
