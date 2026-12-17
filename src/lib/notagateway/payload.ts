@@ -178,7 +178,10 @@ export function difalDaVenda(
 /** Nota de teste nunca vai para o e-mail do cliente: o destinatário é real só em produção. Venda e devolução usam esta regra. */
 export const enviarPorEmailAoCliente = (ambiente: string, email: string | undefined) => ambiente === 'Producao' && !!email
 
-export function montarNfeVendaMoto(venda: DadosVendaMoto, tributacao: TributacaoNota) {
+/** NCM, CEST e origem chegam em `tributacao` (#841), nunca da ficha: sem eles no tipo, ler dali vira erro de compilação (#842). */
+type VendaParaMontar = Omit<DadosVendaMoto, 'moto'> & { moto: Omit<DadosVendaMoto['moto'], 'ncm' | 'cest' | 'origem'> }
+
+export function montarNfeVendaMoto(venda: VendaParaMontar, tributacao: TributacaoNota) {
   const { moto, cliente } = venda
 
   // Sem NCM não há nota. Falhar aqui é melhor que a SEFAZ rejeitar depois, e é

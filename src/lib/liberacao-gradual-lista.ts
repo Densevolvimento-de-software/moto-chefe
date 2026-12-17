@@ -16,6 +16,9 @@ export const CHAVE_CANCELAR_VENDA_DEVOLVIDA = 'cancelar_venda_devolvida' as cons
 // Grupo com mais de um CNPJ e CD no cadastro (ADR-0026, #632). Decide pelo grupo da loja que se cria. Desligada, o grupo
 // usa um CNPJ só e não tem CD, como antes.
 export const CHAVE_GRUPO_VARIOS_CNPJS = 'grupo_varios_cnpjs' as const
+// Editar natureza, CFOP, NCM, CEST e origem só na nota de moto (#842, ADR-0031). Fiscal, exceção do ADR-0022 decidida pelo Luis:
+// vale o grupo do CNPJ que emite a NF, como `nf_ano_revisao`. Desligada, a nota sai pela regra e pela ficha, como antes.
+export const CHAVE_NF_TRIBUTACAO_EDITAVEL = 'nf_tributacao_editavel' as const
 
 // Lista única das Liberações gradual (ADR-0022). A chave fica gravada no banco: renomear uma chave
 // perde o estado dela. Tirar uma chave daqui é o passo de remoção (#365).
@@ -30,6 +33,7 @@ export const LIBERACOES_GRADUAIS = [
   { chave: CHAVE_GRUPO_VARIOS_CNPJS, nome: 'Grupo com vários CNPJs' },
   { chave: CHAVE_MOVER_MOTO_OUTRO_CNPJ, nome: 'Entrada: moto de outro CNPJ do grupo' },
   { chave: CHAVE_CANCELAR_VENDA_DEVOLVIDA, nome: 'Vendas: cancelar venda com NF devolvida' },
+  { chave: CHAVE_NF_TRIBUTACAO_EDITAVEL, nome: 'NF de moto: editar a tributação na nota' },
 ] as const
 
 export type ChaveLiberacao = (typeof LIBERACOES_GRADUAIS)[number]['chave']

@@ -8,6 +8,7 @@ import { lerLinhaDoUsuario } from '@/test/sessao'
 import { desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
 import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
 import { MENSAGEM_LIBERACAO_DESLIGADA } from '@/lib/liberacao-gradual-regra'
+import { CHAVE_NF_TRIBUTACAO_EDITAVEL } from '@/lib/liberacao-gradual-lista'
 import { SEM_VENDA } from '@/lib/renave-da-moto'
 import { RENAVE_COMPLETO_FATURAMENTO_DIRETO } from '@/test/renave-completo'
 import { falharInsertQuando, MENSAGEM_DA_FALHA } from '@/test/falhar-insert'
@@ -66,6 +67,8 @@ before(async () => {
   cartas = await import('@/app/(dashboard)/vendas/cartas-correcao-actions')
   notasEmitidas = await import('@/app/(dashboard)/notas-emitidas/actions')
   soltarTrava = await travarChaveDeTeste()
+  // A emissão lê a chave da edição da tributação, que outro arquivo do test:db liga: aqui a nota sai pela regra, como antes.
+  await desligarLiberacao(db, CHAVE_NF_TRIBUTACAO_EDITAVEL)
 })
 afterEach(() => mock.restoreAll())
 beforeEach(async () => {
