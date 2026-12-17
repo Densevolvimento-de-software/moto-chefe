@@ -145,6 +145,15 @@ function resumoDaNumeracao(d: Record<string, unknown>): string {
   return [`Numeração da NF-e (${ambiente}) do CNPJ ${typeof d.cnpj === 'string' ? formatarCpfCnpj(d.cnpj) : '?'}: ${numeracao(d.de)} → ${numeracao(d.para)}`, resultado].filter(Boolean).join(' · ')
 }
 
+// Só as respostas (PIX e Despesas): o log não guarda banco, final nem titular, e a linha também não os mostra.
+function resumoDaRespostaOpenFinance(d: Record<string, unknown>, grupo: string): string {
+  const base = `Open Finance: conta respondida ${grupo}`
+  const { pix, despesa } = (d.para ?? {}) as Record<string, unknown>
+  if (typeof pix !== 'boolean' || typeof despesa !== 'boolean') return base
+  const simNao = (b: boolean) => (b ? 'Sim' : 'Não')
+  return `${base} · PIX ${simNao(pix)} · Despesas ${simNao(despesa)}`
+}
+
 export function resumoDoEvento(e: EventoLog): string {
   const d = e.detalhe ?? {}
   // Campo ausente (linha antiga) aparece como "?", nunca "undefined"; as condições leem d direto.
@@ -214,6 +223,7 @@ export function resumoDoEvento(e: EventoLog): string {
         return `Simulador de ganhos ${d.para ? 'ligado' : 'desligado'} ${grupo}`
       }
       if (d.opcao === 'numeracao_nfe') return resumoDaNumeracao(d)
+      if (d.opcao === 'open_finance_resposta') return resumoDaRespostaOpenFinance(d, grupo)
       return `Metas individuais ${d.para ? 'ligadas' : 'desligadas'} ${grupo}`
     }
     case 'vendedor_venda_trocado': return `Venda #${v('numeroVenda')} · ${v('vendedorAnterior')} → ${v('vendedor')}`

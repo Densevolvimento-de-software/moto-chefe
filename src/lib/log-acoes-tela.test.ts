@@ -222,6 +222,21 @@ test('metas individuais ligadas ou desligadas no grupo: rótulo próprio, sensí
   assert.equal(resumoDoEvento(ev({ tipo: 'opcao_grupo_alterada', grupoNome: null, detalhe: { para: true } })), 'Metas individuais ligadas · grupo excluído')
 })
 
+test('Open Finance: a resposta salva de uma conta aparece com PIX e Despesas, e não como "Metas individuais" (#634)', () => {
+  const detalhe = {
+    opcao: 'open_finance_resposta', linhaId: 'linha-1',
+    de: { pix: false, despesa: false, despesaDesde: null, custo: '0.000000' },
+    para: { pix: true, despesa: false, despesaDesde: null, custo: '0.008000' },
+  }
+  assert.equal(resumoDoEvento(ev({ tipo: 'opcao_grupo_alterada', grupoNome: 'Grupo Sul', detalhe })), 'Open Finance: conta respondida no grupo Grupo Sul · PIX Sim · Despesas Não')
+  assert.equal(
+    resumoDoEvento(ev({ tipo: 'opcao_grupo_alterada', grupoNome: null, detalhe: { ...detalhe, para: { ...detalhe.para, pix: false, despesa: true } } })),
+    'Open Finance: conta respondida · grupo excluído · PIX Não · Despesas Sim',
+  )
+  // Linha sem as respostas em `para`: só o que se sabe, nunca "undefined" nem o rótulo das metas.
+  assert.equal(resumoDoEvento(ev({ tipo: 'opcao_grupo_alterada', grupoNome: 'Grupo Sul', detalhe: { opcao: 'open_finance_resposta' } })), 'Open Finance: conta respondida no grupo Grupo Sul')
+})
+
 test('venda cancelada pela devolução mostra a NF devolvida e a NF de devolução (#713)', () => {
   assert.equal(
     resumoDoEvento(ev({ tipo: 'venda_cancelada', detalhe: { numeroVenda: 30035, cliente: 'Fulano', valor: '7990.00', motivo: 'desistiu', nfVenda: '1234', nfDevolucao: '1250' } })),
