@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { difalDaVenda, origemDeSaida, type DadosVendaMoto, type RegraSaida } from './payload'
+import { difalDaVenda, type DadosVendaMoto, type RegraSaida } from './payload'
 import { montarNotaComRegra } from '@/test/montar-nota-com-regra'
 import { RecusaUsuario } from '@/lib/resultado-action'
 
@@ -163,14 +163,6 @@ test('PIS, COFINS e IPI levam a alíquota dentro de porAliquota', () => {
 test('sem CST de IPI na regra, o bloco de IPI não vai', () => {
   const p = montarNotaComRegra(VENDA, { ...REGRA, cstIpi: null })
   assert.equal(p.itens[0].impostos.ipi, undefined)
-})
-
-test('origem de saída segue o contador: 0→0, 1→2, 4→4 (e 2 continua 2)', () => {
-  assert.equal(origemDeSaida('0'), '0')
-  assert.equal(origemDeSaida('1'), '2')
-  assert.equal(origemDeSaida('2'), '2')
-  assert.equal(origemDeSaida('4'), '4')
-  assert.equal(origemDeSaida(null), '0')
 })
 
 test('moto importada direto (origem 1) sai com origem 2', () => {

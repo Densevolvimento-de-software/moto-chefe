@@ -1,5 +1,5 @@
 import { ehInterestadual, type VendaParaDifal } from './difal'
-import { origemDeSaida, type DadosVendaMoto, type RegraSaida } from './payload'
+import type { DadosVendaMoto, RegraSaida } from './payload'
 
 /**
  * A tributação que a nota leva, já resolvida para o destino da venda (#841).
@@ -30,6 +30,19 @@ export type TributacaoNota = {
   classTribIbsCbs: string | null
   ibptFederal: string | null
   ibptEstadual: string | null
+}
+
+/**
+ * Origem da mercadoria na NOSSA nota a partir da origem da nota de entrada —
+ * regra do contador (29/09/2026): 0 sai 0, 1 sai 2, 4 sai 4.
+ *
+ * A 1 vira 2 porque "importação direta" é de quem importou: na revenda a moto
+ * é estrangeira adquirida no mercado interno. O resto passa igual, inclusive a
+ * 2, que já é esse caso.
+ */
+export function origemDeSaida(origemEntrada: string | null | undefined): string {
+  const o = (origemEntrada ?? '').trim() || '0'
+  return o === '1' ? '2' : o
 }
 
 /** O que a escolha lê da venda: o destino (UF do emitente e do comprador) e a ficha da moto. */

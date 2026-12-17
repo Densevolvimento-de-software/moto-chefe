@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { RegraSaida } from './payload'
-import { tributacaoDaNota } from './tributacao'
+import { origemDeSaida, tributacaoDaNota } from './tributacao'
 
 const REGRA: RegraSaida = {
   naturezaOperacao: 'Venda de mercadoria',
@@ -43,4 +43,12 @@ test('origem fixa da regra vence a da ficha, inclusive a fixa "0"', () => {
 test('IBPT ausente na regra vira nulo, não indefinido', () => {
   const t = tributacaoDaNota(venda('MG'), { ...REGRA, ibptFederal: undefined, ibptEstadual: undefined })
   assert.deepEqual([t.ibptFederal, t.ibptEstadual], [null, null])
+})
+
+test('origem de saída segue o contador: 0→0, 1→2, 4→4 (e 2 continua 2)', () => {
+  assert.equal(origemDeSaida('0'), '0')
+  assert.equal(origemDeSaida('1'), '2')
+  assert.equal(origemDeSaida('2'), '2')
+  assert.equal(origemDeSaida('4'), '4')
+  assert.equal(origemDeSaida(null), '0')
 })
