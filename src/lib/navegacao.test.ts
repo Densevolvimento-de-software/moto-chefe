@@ -179,6 +179,38 @@ test('Grupos: só o admin_geral, nem com liberação individual (#306)', () => {
   assert.ok(itensDoMenu(ADMIN_GERAL, SEM_REGRA_PROPRIA).some(i => i.id === 'grupos'), 'aparece no menu do admin_geral')
 })
 
+// As actions dessas três telas só aceitam o papel principal admin_geral; sem a trava no menu, a liberação gravada
+// por pessoa abria a página e a busca era recusada (#897).
+const SO_ADMIN_GERAL_897 = [
+  { id: 'adesoes', href: '/admin/adesoes' },
+  { id: 'mensalidades', href: '/admin/mensalidades' },
+  { id: 'acoes', href: '/admin/acoes' },
+]
+
+test('Adesões, Mensalidades e Ações: só o admin_geral, nem com a liberação por pessoa já gravada (#897)', () => {
+  const ids897 = SO_ADMIN_GERAL_897.map(i => i.id)
+  for (const base of [{ papel: 'admin_socio' }, { papel: 'aux_adm' }, { papel: 'vendedor' }] as const) {
+    const liberado: UsuarioNav = { ...base, modulosExtras: ids897 }
+    for (const { id, href } of SO_ADMIN_GERAL_897) {
+      assert.equal(podeAcessar(liberado, href, SEM_REGRA_PROPRIA), false, `${base.papel} liberado não abre ${href}`)
+      assert.equal(acessaModulo(liberado, id), false, `${base.papel} liberado não acessa ${id}`)
+    }
+    const noMenu = itensDoMenu(liberado, SEM_REGRA_PROPRIA).map(i => i.id)
+    for (const id of ids897) assert.ok(!noMenu.includes(id), `${base.papel} liberado não vê ${id} no menu`)
+  }
+  const papelExtra: UsuarioNav = { papel: 'admin_socio', papeisExtras: ['admin_geral'] }
+  for (const { href } of SO_ADMIN_GERAL_897) {
+    assert.equal(podeAcessar(papelExtra, href, SEM_REGRA_PROPRIA), false, `admin_geral só como papel extra não abre ${href}`)
+  }
+})
+
+test('Adesões, Mensalidades e Ações: o admin_geral continua abrindo e vendo no menu (#897)', () => {
+  for (const { href } of SO_ADMIN_GERAL_897) assert.equal(podeAcessar(ADMIN_GERAL, href, SEM_REGRA_PROPRIA), true, href)
+  const noMenu = itensDoMenu(ADMIN_GERAL, SEM_REGRA_PROPRIA).map(i => i.id)
+  assert.ok(noMenu.includes('adesoes') && noMenu.includes('mensalidades'), 'Adesões e Mensalidades aparecem no menu')
+  assert.ok(!noMenu.includes('acoes'), 'Ações é oculto: abre pelo endereço, sem item no menu')
+})
+
 // A página decide o que cada um faz: o admin_geral edita; o admin_socio (e o admin_rede, que chega como admin_socio) só lê.
 test('Lojas: abre para o admin_geral e o admin_socio, nunca para os demais papéis, nem com liberação individual (#632)', () => {
   for (const u of [ADMIN_GERAL, SOCIO]) {
