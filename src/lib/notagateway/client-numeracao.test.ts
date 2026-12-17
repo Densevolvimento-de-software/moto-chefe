@@ -247,6 +247,13 @@ test('C2: a numeração pedida já é a que a NG tem: nada a gravar, sem POST e 
   assert.equal(consultas, 0)
 })
 
+test('C2: série com zeros à esquerda na NG ("002") é a mesma série "2" do pedido: nada a gravar, sem POST', async () => {
+  const pedidos = responderEmSequencia([respostaEmpresa({ ambienteProducao: null, ambienteHomologacao: entrada('002', 3) })])
+  const r = await gravarNumeracaoNaNg(cfg, pedido({ serie: '2', proximoNumero: 3, esperado: { serie: '002', proximoNumero: 3 } }), semBarreira)
+  assert.deepEqual(r, { tipo: 'igual', numeracao: { serie: '2', proximoNumero: 3 } })
+  assert.deepEqual(metodos(pedidos), ['GET'])
+})
+
 test('C3: a conferência do banco roda depois do GET e antes do POST, com a numeração e a UF lidas; recusa dela não deixa o POST sair', async () => {
   const pedidos = responderEmSequencia([respostaEmpresa(HOMOLOGACAO_COM_3, { endereco: { uf: ' mg ' } })])
   const vistos: { pedidosAteAli: number; lido: unknown }[] = []
@@ -349,6 +356,11 @@ test('F4: POST 200 e releitura com outro número é sem_resposta; só a série i
     assert.deepEqual(await gravarNumeracaoNaNg(cfg, pedido(), semBarreira), { tipo: 'sem_resposta' }, JSON.stringify(relida))
   }
   responderEmSequencia([ANTES, PEDIDO_OK, DEPOIS])
+  assert.deepEqual(await gravarNumeracaoNaNg(cfg, pedido(), semBarreira), { tipo: 'gravada', numeracao: PEDIDA })
+})
+
+test('F4: releitura com a série pedida e zeros à esquerda ("002" para "2") e o número pedido é gravada', async () => {
+  responderEmSequencia([ANTES, PEDIDO_OK, respostaEmpresa({ ambienteProducao: null, ambienteHomologacao: entrada('002', 10) })])
   assert.deepEqual(await gravarNumeracaoNaNg(cfg, pedido(), semBarreira), { tipo: 'gravada', numeracao: PEDIDA })
 })
 

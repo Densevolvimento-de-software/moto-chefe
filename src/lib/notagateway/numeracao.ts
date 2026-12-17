@@ -67,7 +67,9 @@ const emBranco = (v: unknown) => ausente(v) || v === 0 || (typeof v === 'string'
 /** O pedido vem do navegador: o que não é uma numeração (ou o `null` de "não configurada") nunca é igual à da NG. */
 export function mesmaNumeracao(pedida: unknown, naNg: Numeracao | null): boolean {
   if (pedida === null || naNg === null) return pedida === naNg
-  return ehObjeto(pedida) && pedida.serie === naNg.serie && pedida.proximoNumero === naNg.proximoNumero
+  // A série pedida chega sem zeros à esquerda (validarNumeracaoPedida) e a da NG vem como está gravada: "002" e "2" são a mesma série.
+  return ehObjeto(pedida) && typeof pedida.serie === 'string' && semZerosAEsquerda(pedida.serie) === semZerosAEsquerda(naNg.serie)
+    && pedida.proximoNumero === naNg.proximoNumero
 }
 
 /**
