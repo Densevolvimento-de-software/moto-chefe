@@ -61,6 +61,8 @@ export const FRASE_DESDE_QUANDO = 'Informe desde quando esta conta entra em Desp
 export const FRASE_CONTA_SUMIU = 'Não salvo: esta conta não veio na última leitura. Leia de novo antes de responder.'
 // Pedido que a tela não monta (pedido forjado, tela aberta antes de uma versão, conta que não aceita resposta). Frase única: o Editar grupo (grupos/actions.ts) importa daqui.
 export const FRASE_PEDIDO_INCOMPLETO = 'O pedido está incompleto ou desatualizado. Recarregue a página e tente de novo.'
+// Grupo ainda sem conversão: o servidor recusa o Salvar com esta frase, e a tela a mostra ao Admin Geral antes de ele tentar.
+export const FRASE_NAO_CONVERTIDO = 'Converta este grupo antes de responder.'
 
 /** Recusa da pergunta que outro grupo já tem em "Sim" para a mesma conta (a do protótipo, no PIX; o espelho, em Despesas). */
 export function fraseDaTrava(pergunta: 'pix' | 'despesa', grupo: string): string {

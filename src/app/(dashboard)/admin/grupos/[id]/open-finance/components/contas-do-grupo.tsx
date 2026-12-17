@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Table, TableBody, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useAcaoDemorada } from '@/hooks/use-acao-demorada'
 import type { ResultadoLeituraOpenFinance } from '@/lib/open-finance-contas'
+import { FRASE_NAO_CONVERTIDO } from '@/lib/open-finance-por-conta'
 import type { LinhaDaTela } from '../linhas-da-lista'
 import { CartaoDaConta, LinhaDaTabela } from './linha-da-conta'
 import { UrlDoGrupo } from './url-do-grupo'
@@ -62,7 +63,7 @@ export function ContasDoGrupo({ grupoId, temUrl, temIdsPix, convertido, linhas, 
           ? <p className="text-muted-foreground text-sm">Este grupo ainda não tem URL. Cole a URL acima para ver as contas.</p>
           : (
             <>
-              {!convertido && <p className="text-muted-foreground text-sm">Converta este grupo antes de responder.</p>}
+              {!convertido && <p className="text-muted-foreground text-sm">{FRASE_NAO_CONVERTIDO}</p>}
               <ul className="space-y-3 lg:hidden">
                 {linhas.map(l => <CartaoDaConta key={l.id} grupoId={grupoId} convertido={convertido} l={l} />)}
               </ul>

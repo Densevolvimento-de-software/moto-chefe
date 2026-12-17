@@ -8,6 +8,7 @@ import { montarDom } from '@/test/montar-dom'
 import { clicar, digitar } from '@/test/eventos-dom'
 import { esperar, montarDialogo } from '@/test/dialogo-em-tela'
 import type { ContaGuardada, TitularConhecido } from '@/lib/open-finance-contas'
+import { FRASE_NAO_CONVERTIDO } from '@/lib/open-finance-por-conta'
 import { resumoDaLista } from '../linhas-da-lista'
 
 const { desmontar: desmontarDom } = montarDom()
@@ -247,15 +248,15 @@ test('depois de salvar, o Salvar e as perguntas só voltam quando a página term
   }, { envolver: demora.envolver })
 })
 
-test('grupo não convertido: mostra as perguntas travadas, sem Salvar, e a frase que manda converter antes', async () => {
+test('grupo não convertido: mostra as perguntas travadas, sem Salvar, e a mesma frase que o servidor devolve ao pedido de resposta', async () => {
   await emCadaLayout([respondida()], async c => {
     ausente(c.botaoSalvar('Banco Ficticio'))
     assert.ok(c.radios('Banco Ficticio', DESPESAS).every(r => r.disabled))
-    assert.ok(document.body.textContent?.includes('Converta este grupo antes de responder.'))
+    assert.ok(document.body.textContent?.includes(FRASE_NAO_CONVERTIDO))
   }, { convertido: false })
   await emCadaLayout([respondida()], async c => {
     assert.ok(c.botaoSalvar('Banco Ficticio'))
-    assert.equal(document.body.textContent?.includes('Converta este grupo antes de responder.'), false)
+    assert.equal(document.body.textContent?.includes(FRASE_NAO_CONVERTIDO), false)
   })
 })
 
