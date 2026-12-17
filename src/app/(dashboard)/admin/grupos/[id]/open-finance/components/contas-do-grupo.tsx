@@ -3,7 +3,6 @@ import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { AREA_DE_TOQUE_NO_CELULAR } from '@/components/area-de-toque'
 import { useAcaoDemorada } from '@/hooks/use-acao-demorada'
 import type { ResultadoLeituraOpenFinance } from '@/lib/open-finance-contas'
 import type { LinhaDaTela } from '../linhas-da-lista'
@@ -54,7 +53,7 @@ export function ContasDoGrupo({ grupoId, temUrl, linhas, presentes, ultimaLeitur
         {temUrl && (
           <div className="flex items-center gap-2">
             <span role="status" className="text-muted-foreground text-sm">{pendente && 'Lendo as contas...'}</span>
-            <Button type="button" variant="outline" size="sm" className={AREA_DE_TOQUE_NO_CELULAR} disabled={pendente} onClick={ler}>Ler de novo</Button>
+            <Button type="button" variant="outline" size="sm" className="max-md:h-11" disabled={pendente} onClick={ler}>Ler de novo</Button>
           </div>
         )}
       </div>
