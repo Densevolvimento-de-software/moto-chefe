@@ -1,18 +1,22 @@
 'use client'
-import { useEffect, useState, useTransition } from 'react'
+import { useCallback, useEffect, useRef, useState, useTransition } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { EnvioA1 } from './envio-a1'
+import { NumeracaoCnpj } from './numeracao-cnpj'
 import { LogoDanfeSecao } from './logo-danfe'
-import { avisoDeVencimento } from './resumo-cnpj'
+import { avisoDeVencimento, faltaNumeracaoDoPainel } from './resumo-cnpj'
 import { dataPuraBr, hojeBrt } from '@/lib/data-venda'
 import { formatarCpfCnpj } from '@/lib/documento'
+import { semZerosAEsquerda } from '@/lib/texto'
 import { salvarCredencialAction, salvarRegraAction, situacaoNaNgAction } from '../actions'
 import type { LinhaCnpj, RegraDoCnpj } from '@/lib/notagateway/notas-fiscais-tela'
 import type { SituacaoNaNg } from '@/lib/notagateway/situacao-na-ng'
+import type { ConfigNotaGateway } from '@/lib/notagateway/client'
+import type { Numeracao } from '@/lib/notagateway/numeracao'
 import { FRASE_CADASTRO_NAO_LIDO } from '@/lib/notagateway/avisos-cadastro'
 import { FileCheck2, AlertTriangle } from 'lucide-react'
 
@@ -38,7 +42,11 @@ function Campo({ label, valor, onChange, placeholder, dica, largura = '' }: {
 }
 
 /** O corpo do painel de um CNPJ: tudo o que ele grava leva o `grupoId` e o `cnpjGrupoId` do CNPJ aberto (#628). */
-export function PainelCnpj({ grupoId, c, logoUrl, podeEditarCredencial }: { grupoId: string; c: LinhaCnpj; logoUrl: string | null; podeEditarCredencial: boolean }) {
+export function PainelCnpj({ grupoId, c, logoUrl, podeEditarCredencial, onFaltaNumeracao }: {
+  grupoId: string; c: LinhaCnpj; logoUrl: string | null; podeEditarCredencial: boolean
+  /** O topo do painel mora na lista: é ela que fala "Falta: numeração". */
+  onFaltaNumeracao?: (falta: boolean) => void
+}) {
   const [ambiente, setAmbiente] = useState<'Homologacao' | 'Producao'>(c.ambienteGravado ?? 'Homologacao')
   const [empresaId, setEmpresaId] = useState('')
   const [trocandoEmpresa, setTrocandoEmpresa] = useState(false)
@@ -46,6 +54,13 @@ export function PainelCnpj({ grupoId, c, logoUrl, podeEditarCredencial }: { grup
   const [regra, setRegra] = useState<Regra>(c.valoresDaRegra ?? REGRA_VAZIA)
   const [pendCred, startCred] = useTransition()
   const [pendRegra, startRegra] = useTransition()
+  const { situacao, corrigirAtual, reler } = useSituacaoNaNg(grupoId, c.cnpjGrupoId, leitura, !!c.ng)
+  const faltaNumeracao = faltaNumeracaoDoPainel(situacao, c.ng?.ambiente, podeEditarCredencial)
+  useEffect(() => {
+    onFaltaNumeracao?.(faltaNumeracao)
+    // Fechar o painel ou abrir o de outro CNPJ não deixa a falta de um no topo do outro.
+    return () => onFaltaNumeracao?.(false)
+  }, [faltaNumeracao, onFaltaNumeracao])
 
   const setR = (campo: keyof Regra) => (v: string) => setRegra(r => ({ ...r, [campo]: v }))
 
@@ -105,7 +120,7 @@ export function PainelCnpj({ grupoId, c, logoUrl, podeEditarCredencial }: { grup
           {/* Credencial */}
           <div className="px-6 py-5 space-y-3">
             <h3 className="font-medium text-foreground text-sm">Credencial da Nota Gateway</h3>
-            {c.ng && <SituacaoDaEmpresa key={leitura} grupoId={grupoId} cnpjGrupoId={c.cnpjGrupoId} />}
+            {c.ng && <SituacaoDaEmpresa situacao={situacao} />}
             {!podeEditarCredencial ? (
               // Só o admin_geral grava a credencial (#446); o sócio vê se está cadastrada.
               <div className="text-sm space-y-1">
@@ -155,6 +170,7 @@ export function PainelCnpj({ grupoId, c, logoUrl, podeEditarCredencial }: { grup
             <Button onClick={salvarCredencial} disabled={pendCred} size="sm">
               {pendCred ? 'Salvando...' : 'Salvar credencial'}
             </Button>
+            <NumeracaoCnpj key={leitura} grupoId={grupoId} c={c} situacao={situacao} aoMudarAtual={corrigirAtual} aoReler={reler} />
             </>)}
           </div>
 
@@ -251,17 +267,52 @@ export function PainelCnpj({ grupoId, c, logoUrl, podeEditarCredencial }: { grup
   )
 }
 
-/** O que a Nota Gateway diz da empresa do CNPJ, lido quando o painel abre e de novo quando a empresa é cadastrada ou trocada com ele aberto (N13): a lista nunca chama a NG, e o resto do painel aparece sem esperar por ela. */
-function SituacaoDaEmpresa({ grupoId, cnpjGrupoId }: { grupoId: string; cnpjGrupoId: string }) {
-  const [situacao, setSituacao] = useState<SituacaoNaNg | null>(null)
+/**
+ * O que a Nota Gateway diz da empresa do CNPJ, lido quando o painel abre e de novo quando a empresa é cadastrada ou trocada com ele aberto (N13): a lista nunca chama a NG,
+ * e o resto do painel aparece sem esperar por ela. `lerAgora` é falso enquanto o CNPJ não tem empresa. Devolve nulo enquanto lê.
+ */
+function useSituacaoNaNg(grupoId: string, cnpjGrupoId: string, leitura: number, lerAgora: boolean) {
+  const chave = `${grupoId}/${cnpjGrupoId}/${leitura}`
+  const [guardada, setGuardada] = useState<{ chave: string; situacao: SituacaoNaNg } | null>(null)
   useEffect(() => {
-    // Só a resposta da leitura deste CNPJ vale: se o painel passou para outro, a que chega depois é descartada.
+    if (!lerAgora) return
+    // Só a resposta da leitura desta chave vale: se o painel passou para outro CNPJ ou outra empresa, a que chega depois é descartada.
     let vale = true
     situacaoNaNgAction(grupoId, cnpjGrupoId)
       .catch((): SituacaoNaNg => ({ ok: false, erro: FRASE_CADASTRO_NAO_LIDO }))
-      .then(r => { if (vale) setSituacao(r) })
+      .then(r => { if (vale) setGuardada({ chave, situacao: r }) })
     return () => { vale = false }
-  }, [grupoId, cnpjGrupoId])
+  }, [grupoId, cnpjGrupoId, leitura, lerAgora, chave])
+
+  // A releitura mais nova é a que vale: o que uma gravação devolve depois dela, ou outra releitura, a torna velha.
+  const sequencia = useRef(0)
+
+  /** O que a NG tem agora num ambiente, vindo da resposta de uma gravação: o cartão passa a mostrar isso sem esperar outra leitura. */
+  const corrigirAtual = useCallback((ambiente: ConfigNotaGateway['ambiente'], atual: Numeracao | null) => {
+    sequencia.current++
+    setGuardada(g => {
+      if (g?.chave !== chave || !g.situacao.ok || !g.situacao.numeracao) return g
+      const antes = g.situacao.numeracao[ambiente]
+      // A última do MOVA lida é da série que a NG tinha; em outra série ela não vale até uma nova leitura. "001" da NG e "1" da gravação são a mesma série.
+      const ultimaDoMova = atual && semZerosAEsquerda(antes.atual?.serie) === semZerosAEsquerda(atual.serie) ? antes.ultimaDoMova : null
+      return { chave, situacao: { ...g.situacao, numeracao: { ...g.situacao.numeracao, [ambiente]: { ...antes, atual, ultimaDoMova } } } }
+    })
+  }, [chave])
+
+  /** Lê de novo depois de uma gravação ou de uma recusa que trouxe a numeração da NG, sem desmontar nada: a última do MOVA da série nova e o outro ambiente vêm daqui. Se falhar, fica o que a resposta devolveu. */
+  const reler = useCallback(() => {
+    const minha = ++sequencia.current
+    situacaoNaNgAction(grupoId, cnpjGrupoId)
+      .then(r => {
+        if (r.ok && r.numeracao && minha === sequencia.current) setGuardada(g => (g?.chave === chave ? { chave, situacao: r } : g))
+      })
+      .catch(() => {})
+  }, [grupoId, cnpjGrupoId, chave])
+
+  return { situacao: guardada?.chave === chave ? guardada.situacao : null, corrigirAtual, reler }
+}
+
+function SituacaoDaEmpresa({ situacao }: { situacao: SituacaoNaNg | null }) {
   if (!situacao) return null
   if (!situacao.ok) return <p className="text-sm text-warning">{situacao.erro}</p>
   return (

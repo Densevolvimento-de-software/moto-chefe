@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import { instalarMcpaiFalso } from '../test/mcpai-falso'
 
 const CNPJ = '00000000000191'
+const GRUPO = { id: 'grupo-falso', cnpjs: [{ cnpj: CNPJ, ativo: true }] }
 const URL_SEGREDO = 'https://mcp.invalido.test/mcp'
 mock.module('./mcpai-credencial', {
   namedExports: {
@@ -35,8 +36,8 @@ let mcpai: typeof import('./mcpai')
 before(async () => { mcpai = await import('./mcpai') })
 
 const LEITORES = [
-  ['saldos', () => mcpai.buscarSaldosBancarios({ id: 'grupo-falso', cnpj: CNPJ }, () => {})],
-  ['cartões', () => mcpai.buscarFaturasCartao({ id: 'grupo-falso', cnpj: CNPJ })],
+  ['saldos', () => mcpai.buscarSaldosBancarios(GRUPO, () => {})],
+  ['cartões', () => mcpai.buscarFaturasCartao(GRUPO)],
 ] as const
 
 for (const [nome, ler] of LEITORES) {
@@ -54,10 +55,10 @@ for (const [nome, ler] of LEITORES) {
 
 test('saldos pedem só a lista BANK; cartões pedem BANK (para o CNPJ) e depois CREDIT', async () => {
   falso(id => json({ jsonrpc: '2.0', id, result: {} }, 's1'))
-  await mcpai.buscarSaldosBancarios({ id: 'grupo-falso', cnpj: CNPJ }, () => {})
+  await mcpai.buscarSaldosBancarios(GRUPO, () => {})
   assert.deepEqual(chamadas.filter(c => c.tipo).map(c => c.tipo), ['BANK'])
   chamadas = []
-  await mcpai.buscarFaturasCartao({ id: 'grupo-falso', cnpj: CNPJ })
+  await mcpai.buscarFaturasCartao(GRUPO)
   assert.deepEqual(chamadas.filter(c => c.tipo).map(c => c.tipo), ['BANK', 'CREDIT'])
 })
 
@@ -79,19 +80,19 @@ for (const [caso, lista, frase] of [
 ] as const) {
   test(`cartões: quando ${caso}, volta a frase de quem falhou, sem a resposta do mcp.ai`, async () => {
     instalado = instalarMcpaiFalso({ contas: { BANK: [CONTA_DO_GRUPO], CREDIT: [] }, lista })
-    assert.deepEqual(await mcpai.buscarFaturasCartao({ id: 'grupo-falso', cnpj: CNPJ }), { ok: false, erro: frase })
+    assert.deepEqual(await mcpai.buscarFaturasCartao(GRUPO), { ok: false, erro: frase })
   })
 }
 
 test('cartões: a lista BANK recusada não pede o CREDIT', async () => {
   instalado = instalarMcpaiFalso({ contas: { BANK: [CONTA_DO_GRUPO], CREDIT: [] }, lista: { BANK: { recusa: 'limite diário' } } })
-  await mcpai.buscarFaturasCartao({ id: 'grupo-falso', cnpj: CNPJ })
+  await mcpai.buscarFaturasCartao(GRUPO)
   assert.deepEqual(instalado.chamadas.filter(c => c.tipo).map(c => c.tipo), ['BANK'])
 })
 
 test('cartões: resposta sem linha de dados sai com a exceção de leitura de hoje (o texto cru é o débito do D1)', async () => {
   instalado = instalarMcpaiFalso({ lista: { BANK: 'sem-sse' } })
-  assert.deepEqual(await mcpai.buscarFaturasCartao({ id: 'grupo-falso', cnpj: CNPJ }), { ok: false, erro: 'Resposta do mcp.ai sem payload SSE' })
+  assert.deepEqual(await mcpai.buscarFaturasCartao(GRUPO), { ok: false, erro: 'Resposta do mcp.ai sem payload SSE' })
 })
 
 test('cartões: só entra o CREDIT da conexão do CNPJ do grupo, com os campos do cartão e a ordem de chamadas', async () => {
@@ -104,7 +105,7 @@ test('cartões: só entra o CREDIT da conexão do CNPJ do grupo, com os campos d
       ],
     },
   })
-  const r = await mcpai.buscarFaturasCartao({ id: 'grupo-falso', cnpj: CNPJ })
+  const r = await mcpai.buscarFaturasCartao(GRUPO)
   assert.equal(r.ok, true, r.ok ? '' : r.erro)
   assert.deepEqual(r.ok ? r.cartoes.map(c => ({ accountId: c.accountId, banco: c.banco, nome: c.nome, final: c.final, limite: c.limite, usado: c.usado })) : [], [
     { accountId: 'cartao-do-grupo', banco: 'Banco A', nome: 'Cartão A', final: '4000', limite: 1000.5, usado: 200 },
@@ -116,7 +117,7 @@ test('cartões: só entra o CREDIT da conexão do CNPJ do grupo, com os campos d
 
 const POUPANCA_DO_GRUPO = { id: 'poup-1', item_id: 'cred-1', bank: 'Banco A', subtype: 'SAVINGS_ACCOUNT', number: '3333-3', taxNumber: CNPJ, name: 'A' }
 const CONTA_DE_OUTRO_CNPJ = { id: 'conta-outra', item_id: 'cred-outro', bank: 'Banco B', subtype: 'CHECKING_ACCOUNT', number: '2222-2', taxNumber: '99999999000199', name: 'B' }
-const bancos = () => mcpai.buscarSaldosBancarios({ id: 'grupo-falso', cnpj: CNPJ }, () => {})
+const bancos = () => mcpai.buscarSaldosBancarios(GRUPO, () => {})
 
 test('bancos: só a conta corrente do CNPJ do grupo, com banco, número e saldo ao vivo', async () => {
   instalado = instalarMcpaiFalso({

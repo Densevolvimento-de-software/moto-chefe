@@ -3,7 +3,8 @@ import { redirect } from 'next/navigation'
 import { getUsuarioLogado } from '@/lib/auth'
 import { usuarioPodeAcessar } from '@/lib/navegacao-servidor'
 import { getGrupoAtivo } from '@/lib/grupo'
-import { buscarFaturasCartao, type CartaoDoGrupo } from '@/lib/mcpai'
+import { faturasDaTelaCartoes } from '@/lib/cartoes-da-tela'
+import type { CartaoDoGrupo } from '@/lib/mcpai'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { CartoesFiltros } from './components/cartoes-filtros'
 import type { Fatura } from '@/lib/cartao-fatura'
@@ -104,11 +105,11 @@ function TabelaLancamentos({ fatura }: { fatura: Fatura }) {
 }
 
 async function CartoesConteudo({ grupo, contaParam, faturaParam }: {
-  grupo: { id: string; nome: string; cnpj: string }
+  grupo: { id: string; nome: string; contaId: string }
   contaParam: string
   faturaParam: string
 }) {
-  const resultado = await buscarFaturasCartao(grupo)
+  const resultado = await faturasDaTelaCartoes(grupo)
 
   if (!resultado.ok) {
     return <p className="text-sm text-destructive">Não foi possível buscar as faturas: {resultado.erro}</p>
@@ -219,7 +220,7 @@ export default async function CartoesPage({ searchParams }: {
         key={`${contaParam}|${faturaParam}`}
         fallback={<p className="text-sm text-muted-foreground">Buscando as faturas no banco…</p>}
       >
-        <CartoesConteudo grupo={{ id: grupo.id, nome: grupo.nome, cnpj: grupo.cnpj ?? '' }} contaParam={contaParam} faturaParam={faturaParam} />
+        <CartoesConteudo grupo={{ id: grupo.id, nome: grupo.nome, contaId: grupo.contaId }} contaParam={contaParam} faturaParam={faturaParam} />
       </Suspense>
     </div>
   )

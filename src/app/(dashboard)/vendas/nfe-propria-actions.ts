@@ -30,6 +30,7 @@ import { formaPagamentoNfe, idExternoNfe, pendenciasDaVenda, tipoPessoa, type Pa
 import { escolherTentativa, gravarEnvio, registrarEnvio } from '@/lib/notagateway/tentativa'
 import { cancelarNfe, configNotaGatewayDoCnpj, consultarNfe, enviarNfe, ufDaEmpresa, CancelamentoRecusado, NfeRecusada, type NfeConsultada } from '@/lib/notagateway/client'
 import { podeConfigurarFiscal, podeOperarNfSaida } from './papeis-nf-saida'
+import { podeGravarCredencialNg } from '@/lib/notagateway/credencial'
 import { condicoesDeNfVivaDeProducao, filtroDeNfDaConta, notasDaVendaOnde, ultimaNfDaVenda } from '@/lib/notagateway/nf-viva'
 import { devolucoesDaNota, devolucoesDaTravaDaVenda } from '@/lib/notagateway/devolucao-banco'
 import { indiceDeUnicidade } from '@/lib/erro-pg'
@@ -156,6 +157,8 @@ export type PreviaNfe =
       correcao: Required<Pick<CorrecaoNf, 'comprador' | 'moto'>>
       /** Só Admin Geral e Sócio gravam a configuração fiscal do grupo. */
       podeConfigurarFiscal: boolean
+      /** Só o Admin Geral grava a numeração da NF-e (o sócio configura o fiscal, mas não a numeração). */
+      podeGravarNumeracao: boolean
       /** A NF sai por outro CNPJ da Conta, o que comprou a moto (#552). */
       avisoEmissor: string | null
       /** Opção do grupo (#439): a tela pede o ano, e a observação mostra a linha do ano digitado. */
@@ -525,6 +528,7 @@ export async function previsualizarNfePropriaAction(motoId: string): Promise<Pre
       notas,
       correcao: correcaoAtualDe(e),
       podeConfigurarFiscal: podeConfigurarFiscal(usuario.papel),
+      podeGravarNumeracao: podeGravarCredencialNg(usuario.papel),
       avisoEmissor: e.emissor.outroCnpj ? avisoDoCnpjEmissor(e.emissor) : null,
       nfAnoRevisao: e.nfAnoRevisao,
       observacaoDados: e.dadosObservacao,

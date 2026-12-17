@@ -1,4 +1,5 @@
 import { agruparEmFaturas, type Fatura, type FaturaBruta, type LancamentoBruto } from './cartao-fatura'
+import { acharCnpjNaLista } from './grupo-cnpj'
 import { credencialMcpPeloGrupoId } from './mcpai-credencial'
 import { contaEntraNoPix } from './pix-contas-liberadas'
 import { FALHA_AO_ROTULAR, montarRotulos, type ContaDaChave, type RotuloConta } from './rotulos-contas-mcp'
@@ -40,6 +41,15 @@ function mesmoCnpj(a: string | null | undefined, b: string | null | undefined): 
   const so = (v: string | null | undefined) => (v ?? '').replace(/\D/g, '')
   const x = so(a)
   return x.length > 0 && x === so(b)
+}
+
+// Bancos e Cartões (#634): a conta é do grupo se o titular é qualquer CNPJ ATIVO dele em `cnpjs_grupo` (ADR-0026). PIX e
+// Despesas seguem com `mesmoCnpj(..., grupo.cnpj)` de propósito: no grupo junto `grupos.cnpj` é nulo e lá só entra a conta
+// escolhida por id; trocar por esta lista faria toda conta de CNPJ do grupo entrar sozinha neles.
+type CnpjDoGrupo = { cnpj: string; ativo: boolean }
+type GrupoDaTela = { id: string; cnpjs: readonly CnpjDoGrupo[] }
+function titularDoGrupo(taxNumber: string | null | undefined, cnpjs: readonly CnpjDoGrupo[]): boolean {
+  return acharCnpjNaLista(cnpjs.filter(c => c.ativo), taxNumber) !== null
 }
 
 type RespostaMcp = {
@@ -378,7 +388,7 @@ async function listarTransacoesBrutas(dataInicio: Date, dataFim: Date, grupo: { 
     // daqui: ver bancoEntraNoPix() e saidaEntraNaDespesa(). Filtrar banco neste
     // ponto foi o que sumiu com a Sicredi do Sul de Minas das despesas.
     // Em Despesas o id liberado vale só como id da CONTA: sem `itemId`, a via da credencial do PIX (todas as
-    // correntes da conexão) não se aplica.
+    // correntes da conexão) não se aplica. O CNPJ do grupo aqui é `grupos.cnpj`, não a lista de `titularDoGrupo` (#634).
     const contas = lista.contas
       .map(c => ({ ...c, bank: nomeDaConta(c), doCnpjDoGrupo: mesmoCnpj(c.taxNumber, grupo.cnpj) }))
       .filter(c => c.subtype !== 'SAVINGS_ACCOUNT'
@@ -643,7 +653,7 @@ export async function buscarSaidasOpenFinance(dataInicio: Date, dataFim: Date, g
  * Saldo das contas correntes do grupo.
  *
  * O filtro por CNPJ não é detalhe: sem ele a página somava a Sicredi da BH
- * (00030201-7) no total do Sul de Minas.
+ * (00030201-7) no total do Sul de Minas. Entra no total a conta de qualquer CNPJ ativo do grupo (#634).
  *
  * `comOutroCnpj` (#577): a tela manda o resultado da Liberação gradual `bancos_conta_outro_cnpj`. Ligada, entra
  * em `contasDeOutroCnpj` a conta corrente de outro CNPJ cujo item_id está em `mcpai_contas_pix_ids` do grupo; a
@@ -652,9 +662,8 @@ export async function buscarSaidasOpenFinance(dataInicio: Date, dataFim: Date, g
 // Quem chama numa requisição passa o `after` do Next; fora dela ele lança.
 type Agendar = (tarefa: () => Promise<void>) => void
 
-// O grupo vem por id e CNPJ: a credencial sai do id (o CNPJ se repete entre Contas) e o CNPJ separa as contas próprias.
-export async function buscarSaldosBancarios(grupo: { id: string; cnpj: string }, agendar: Agendar, comOutroCnpj = false): Promise<ResultadoSaldos> {
-  const cnpjGrupo = grupo.cnpj
+// O grupo vem por id e pela lista de CNPJs: a credencial sai do id (o CNPJ se repete entre Contas) e a lista separa as contas próprias.
+export async function buscarSaldosBancarios(grupo: GrupoDaTela, agendar: Agendar, comOutroCnpj = false): Promise<ResultadoSaldos> {
   const t0 = agora()
   logTempo({ origem: 'bancos', etapa: 'inicio' })
   try {
@@ -672,11 +681,11 @@ export async function buscarSaldosBancarios(grupo: { id: string; cnpj: string },
 
     const todas = lista.contas
     const resultados = todas.filter(
-      r => r.subtype !== 'SAVINGS_ACCOUNT' && mesmoCnpj(r.taxNumber, cnpjGrupo),
+      r => r.subtype !== 'SAVINGS_ACCOUNT' && titularDoGrupo(r.taxNumber, grupo.cnpjs),
     )
     const deOutroCnpj = comOutroCnpj
       ? todas.filter(r => r.subtype === 'CHECKING_ACCOUNT'
-        && !mesmoCnpj(r.taxNumber, cnpjGrupo)
+        && !titularDoGrupo(r.taxNumber, grupo.cnpjs)
         && r.item_id !== undefined
         && contasPixIds.includes(r.item_id))
       : []
@@ -785,7 +794,7 @@ async function buscarLancamentosCartao(url: string, sessionId: string, accountId
  * Sem esse filtro a tela do Sul de Minas mostraria o cartão da BH, que foi
  * exatamente o que aconteceu com os saldos em 20/08/2026.
  */
-export async function buscarFaturasCartao(grupo: { id: string; cnpj: string }): Promise<ResultadoCartoes> {
+export async function buscarFaturasCartao(grupo: GrupoDaTela): Promise<ResultadoCartoes> {
   try {
     const { url } = await credencialMcpPeloGrupoId(grupo.id)
     const lista = await listarContasDaUrl(url, ['BANK', 'CREDIT'])
@@ -800,7 +809,7 @@ export async function buscarFaturasCartao(grupo: { id: string; cnpj: string }): 
       if (c.tipo === 'BANK' && c.item_id && c.taxNumber) cnpjPorItem.set(c.item_id, c.taxNumber)
     }
 
-    const doGrupo = lista.contas.filter(c => c.tipo === 'CREDIT' && mesmoCnpj(cnpjPorItem.get(c.item_id ?? ''), grupo.cnpj))
+    const doGrupo = lista.contas.filter(c => c.tipo === 'CREDIT' && titularDoGrupo(cnpjPorItem.get(c.item_id ?? ''), grupo.cnpjs))
 
     // Um cartão de cada vez, e NÃO em Promise.all.
     //

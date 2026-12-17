@@ -37,12 +37,12 @@ after(async () => {
 const cnpjNovo = () => String(Math.floor(Math.random() * 1e14)).padStart(14, '0')
 
 // Conta real no banco, com a chave do mcp.ai do grupo cifrada na linha dele.
-async function semearConta(chave: string): Promise<{ id: string; cnpj: string }> {
+async function semearConta(chave: string): Promise<{ id: string; cnpj: string; cnpjs: { cnpj: string; ativo: boolean }[] }> {
   const cnpj = cnpjNovo()
   const base = await semearContaBase(db, { prefixo: PREFIXO, nome: randomUUID(), cnpj })
   contaIds.push(base.contaId)
   await db.execute(sql`update grupos set mcpai_endpoint_url = ${cifrar(chave)} where id = ${base.grupoId}`)
-  return { id: base.grupoId, cnpj }
+  return { id: base.grupoId, cnpj, cnpjs: [{ cnpj, ativo: true }] }
 }
 
 let contasDoProvedor: unknown[] = []

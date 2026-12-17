@@ -8,12 +8,14 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { CAMPOS_DIFAL, JA_EXISTE_DEVOLUCAO, LIMITE_MOTIVO, validarCampos, validarMotivo, type CamposFiscaisTela } from '@/lib/notagateway/devolucao'
 import { diaEHoraBrt } from '@/lib/data-venda'
-import { CLASSE_BASE_DO_SELO, ehDevolucaoViva, ehFinal, ehRecusada, seloDoStatus } from '@/lib/notagateway/status'
+import { CLASSE_BASE_DO_SELO, ehDevolucaoViva, ehDuplicidade, ehFinal, ehRecusada, seloDoStatus } from '@/lib/notagateway/status'
 import { moeda } from '@/lib/moeda'
 import { consultarDevolucaoAction, descartarDevolucaoAction, previsualizarDevolucaoAction, transmitirDevolucaoAction, type DevolucaoResumo, type PreviaDevolucao } from '../devolucao-actions'
 import type { NotaResumo } from '../nfe-propria-actions'
 import { LinksDaNf } from './links-da-nf'
 import { AutorizadaEmDaNf, StatusNotaGatewayDaNf } from './status-da-nf'
+
+const FRASE_NUMERO_JA_USADO = 'O número desta nota já foi usado em outra. Peça a um Admin Geral para acertar a numeração da NF-e em Admin › Notas fiscais e transmita de novo. Se voltar a mesma recusa, é preciso pedir à Nota Gateway.'
 
 /** A última devolução da NF, a que a tela mostra (a tentativa mais nova). */
 const ultimaDe = (devolucoes: DevolucaoResumo[]) => [...devolucoes].sort((a, b) => b.criadoEm.localeCompare(a.criadoEm))[0] ?? null
@@ -168,7 +170,8 @@ export function DevolucaoNfDialog({ nota, onFechar }: { nota: NotaResumo; onFech
                 </div>
                 <p className="font-medium text-destructive">A devolução não foi autorizada.</p>
                 <p className="text-xs text-destructive">{ultima.motivoStatus ?? 'Sem motivo informado.'}</p>
-                <p className="text-xs text-foreground">Corrija os campos e transmita de novo.</p>
+                {/* Na 539 os campos estão certos: o número é que já foi usado, e quem acerta a numeração é o Admin Geral. */}
+                <p className="text-xs text-foreground">{ehDuplicidade({ status: ultima.status, motivoStatus: ultima.motivoStatus }) ? FRASE_NUMERO_JA_USADO : 'Corrija os campos e transmita de novo.'}</p>
                 <p className="text-xs text-muted-foreground">Recusada em {diaEHoraBrt(ultima.enviandoDesde)}</p>
               </div>
             )}

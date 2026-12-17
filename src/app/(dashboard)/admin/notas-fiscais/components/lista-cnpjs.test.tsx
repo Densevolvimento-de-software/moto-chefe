@@ -13,7 +13,7 @@ after(desmontarDom)
 const acoes = mock.module('../actions', {
   namedExports: {
     salvarCredencialAction: async () => ({ ok: true }), salvarRegraAction: async () => ({ ok: true }), situacaoNaNgAction: async () => ({ ok: true, aviso: null, simples: null, faltaNumeracao: false, numeracao: null }),
-    previaLogoDanfeAction: async () => ({ ok: false, erro: '' }), enviarLogoDanfeAction: async () => ({ ok: false, erro: '' }),
+    previaLogoDanfeAction: async () => ({ ok: false, erro: '' }), enviarLogoDanfeAction: async () => ({ ok: false, erro: '' }), gravarNumeracaoAction: async () => ({ ok: false, erro: '' }),
   },
 })
 after(() => acoes.restore())

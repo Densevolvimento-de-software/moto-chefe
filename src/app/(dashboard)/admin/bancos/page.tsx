@@ -61,7 +61,7 @@ function CardConta({ c }: { c: ContaBancaria | ContaDeOutroCnpj }) {
 
 type UsuarioDaSessao = Parameters<typeof saldosDaTelaBancos>[0]
 
-async function BancosConteudo({ grupo, usuario }: { grupo: { id: string; nome: string; cnpj: string }; usuario: UsuarioDaSessao }) {
+async function BancosConteudo({ grupo, usuario }: { grupo: { id: string; nome: string; contaId: string }; usuario: UsuarioDaSessao }) {
   // Liberação gradual (#577) decidida dentro de saldosDaTelaBancos: desligada, a tela fica como era.
   const resultado = await saldosDaTelaBancos(usuario, grupo, after)
 
@@ -146,7 +146,7 @@ export default async function BancosPage() {
 
         {/* Os saldos são consulta ao vivo no mcp.ai, que leva segundos. Fora do Suspense a página inteira esperava por eles. */}
         <Suspense fallback={<BancosEsqueleto />}>
-          <BancosConteudo grupo={{ id: grupo.id, nome: grupo.nome, cnpj: grupo.cnpj ?? '' }} usuario={usuario} />
+          <BancosConteudo grupo={{ id: grupo.id, nome: grupo.nome, contaId: grupo.contaId }} usuario={usuario} />
         </Suspense>
       </div>
     </AdminGuard>

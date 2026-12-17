@@ -2,7 +2,10 @@
 // Fica fora do leitor (`notas-fiscais-tela.ts`) porque o leitor importa o banco, que não pode ir ao navegador.
 import { diffDias } from '@/lib/calendario'
 import { dataPuraBr, diaBrt } from '@/lib/data-venda'
+import { NOME_DO_AMBIENTE } from '@/lib/notagateway/ambiente'
+import type { ConfigNotaGateway } from '@/lib/notagateway/client'
 import type { LinhaCnpj } from '@/lib/notagateway/notas-fiscais-tela'
+import type { SituacaoNaNg } from '@/lib/notagateway/situacao-na-ng'
 import { emLista, palavraPara, plural } from '@/lib/texto'
 
 export type Tom = 'verde' | 'ambar' | 'cinza'
@@ -32,13 +35,26 @@ export function avisoDeVencimento(a1: LinhaCnpj['a1'], hoje: string): string | n
 
 export function resumoDaNg(ng: LinhaCnpj['ng']): Resumo {
   if (!ng) return { tom: 'ambar', texto: 'Não configurada' }
-  return ng.ambiente === 'Producao' ? { tom: 'verde', texto: 'Produção' } : { tom: 'cinza', texto: 'Homologação' }
+  return { tom: ng.ambiente === 'Producao' ? 'verde' : 'cinza', texto: NOME_DO_AMBIENTE[ng.ambiente] }
 }
 
 export const resumoDaRegra = (regra: boolean): Resumo => (regra ? { tom: 'verde', texto: 'Cadastrada' } : { tom: 'ambar', texto: 'Falta' })
 
 export const resumoDaLogo = (logoEnviadaEm: string | null): Resumo =>
   logoEnviadaEm ? { tom: 'verde', texto: diaBrt(logoEnviadaEm) } : { tom: 'cinza', texto: 'Nenhuma' }
+
+/** Só o topo do painel conta a numeração (N12): as faltas da lista e da emissão são as de `faltasDe`, e a numeração não está entre elas. */
+export const SEM_NUMERACAO = 'sem numeração'
+
+/**
+ * Falta numeração no ambiente da credencial. O admin_geral vê a numeração lida, com o que ele gravou depois; os outros papéis, o que o servidor
+ * disse. Sem leitura boa (lendo, falhou, sem empresa), não se sabe, e não se saber não é falta.
+ */
+export function faltaNumeracaoDoPainel(situacao: SituacaoNaNg | null, ambiente: ConfigNotaGateway['ambiente'] | undefined, adminGeral: boolean): boolean {
+  if (!situacao?.ok) return false
+  if (adminGeral) return !!ambiente && !!situacao.numeracao && situacao.numeracao[ambiente].atual === null
+  return situacao.faltaNumeracao
+}
 
 /** Pronto para emitir, ou quantos itens faltam. As faltas são as da emissão: a tela só conta. */
 export function seloDaLinha(faltas: readonly string[]): { pronto: boolean; texto: string } {
