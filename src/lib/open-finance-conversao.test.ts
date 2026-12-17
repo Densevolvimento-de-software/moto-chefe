@@ -33,7 +33,7 @@ const HOJE: ConfigDeHoje = {
   ativo: true, chavePropria: true, cnpjUnico: CNPJ, contasPixIds: [], linhasDespesa: [], despesaContaOutroCnpj: true, custoPixTaxa: 0.002,
 }
 // As contas de CONTAS cujo titular é o OUTRO_CNPJ, que a casca marca como de outra Rede.
-const DE_OUTRA_REDE = new Set(['c-outro-id', 'c-outro-solta', 'c-cred-corrente'])
+const DE_OUTRA_REDE = new Set(['c-outro-id', 'c-outro-solta', 'c-cred-corrente', 'c-cred-poupanca'])
 const FORA: ForaDoGrupo = { contasDeOutraRede: new Set(), simEmOutroGrupo: { pix: new Set(), despesa: new Set() } }
 
 function converter(contas: ContaDaUrl[], hoje: Partial<ConfigDeHoje> = {}, fora: Partial<ForaDoGrupo> = {}) {
