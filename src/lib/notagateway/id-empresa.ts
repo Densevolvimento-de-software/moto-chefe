@@ -1,8 +1,13 @@
 /**
- * O id da empresa na NG é um GUID que a NG devolve em minúsculas, e a credencial pode ter sido colada em maiúsculas (#940).
- * Por isso comparação e gravação usam sempre esta forma.
+ * Id da empresa no formato GUID é gravado e comparado em minúsculas: a credencial pode ter sido colada em maiúsculas (#940).
+ * Outro formato fica como digitado, porque a NG não garante que ignore a caixa dele.
  */
-export const idDaEmpresaNg = (id: string): string => id.trim().toLowerCase()
+const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+export const idDaEmpresaNg = (id: string): string => {
+  const limpo = id.trim()
+  return GUID.test(limpo) ? limpo.toLowerCase() : limpo
+}
 
 export const mesmoIdDaEmpresaNg = (recebido: unknown, gravado: string): boolean =>
   typeof recebido === 'string' && idDaEmpresaNg(recebido) === idDaEmpresaNg(gravado)
