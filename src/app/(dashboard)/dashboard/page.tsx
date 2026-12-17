@@ -534,7 +534,7 @@ export default async function DashboardPage({
   const filtroKey = `${dataInicio}_${dataFim}-${lojaIds.join(',')}-${filtros.vendedorId ?? ''}`
 
   const [lojasOpts, vendedoresOpts] = await withTimeout(
-    Promise.all([listarLojasDoGrupoAtivo(usuario), getGrupoAtivo(usuario).then(g => listarUsuariosDoGrupo(g.id, { papeis: PAPEIS_VENDE }))]),
+    Promise.all([listarLojasDoGrupoAtivo(usuario, { comCd: true }), getGrupoAtivo(usuario).then(g => listarUsuariosDoGrupo(g.id, { papeis: PAPEIS_VENDE }))]),
     8000,
   )
 

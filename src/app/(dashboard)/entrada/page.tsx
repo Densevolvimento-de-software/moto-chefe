@@ -13,7 +13,7 @@ export default async function EntradaPage() {
   const usuario = await getUsuarioLogado()
   if (!acessaModulo(usuario, 'entrada')) redirect('/dashboard')
 
-  const lojasOpts = await listarLojasDoGrupoAtivo(usuario)
+  const lojasOpts = await listarLojasDoGrupoAtivo(usuario, { comCd: true })
 
   const conta = await contaDoGrupoAtivo(usuario)
   // Cache da requisição: o mesmo objeto que contaDoGrupoAtivo acabou de ler, sem consulta nova.

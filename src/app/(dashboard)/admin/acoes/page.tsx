@@ -18,7 +18,7 @@ export default async function AcoesAdminPage() {
       .from(motos)
       .innerJoin(modelos, eq(motos.modeloId, modelos.id))
       .where(and(eq(motos.status, 'faturada'), motoNaoArquivada(), inArray(motos.lojaId, lojaIdsGrupo))),
-    listarLojasDoGrupoAtivo(usuario),
+    listarLojasDoGrupoAtivo(usuario, { comCd: true }),
   ])
 
   return (

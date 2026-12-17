@@ -5,6 +5,7 @@ import { usuarioPodeAcessar } from '@/lib/navegacao-servidor'
 import { listarAgendamentos } from '@/lib/queries/agendamentos'
 import { getGrupoAtivo, listarLojasDoGrupoAtivo, listarLojaIdsDoGrupoAtivo } from '@/lib/grupo'
 import { listarUsuariosDoGrupo } from '@/lib/usuarios-do-grupo'
+import { lojaInicialDoFormulario } from '@/lib/loja-inicial'
 import { parseISO, startOfDay, endOfDay, startOfWeek, endOfWeek, addDays, format, isSameDay } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
 import { AgendaNav } from './components/agenda-nav'
@@ -75,7 +76,7 @@ export default async function AgendaPage({
               lojas={lojasOpts.length ? lojasOpts : []}
               mecanicos={mecanicos}
               papel={usuario.papel}
-              lojaIdUsuario={usuario.lojaId ?? null}
+              lojaIdUsuario={lojaInicialDoFormulario(usuario.lojaId ?? null, lojasOpts, isAdmin)}
             />
           )}
         </div>

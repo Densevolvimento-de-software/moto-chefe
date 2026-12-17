@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { calcularResultadoPorLoja, type VendasDaLoja } from './resultado-por-loja'
+import { calcularResultadoPorLoja, cdSemMovimento, type VendasDaLoja } from './resultado-por-loja'
 
 const loja = (over: Partial<VendasDaLoja> & { lojaId: string }): VendasDaLoja => ({
   lojaNome: over.lojaId,
@@ -136,4 +136,23 @@ test('totais somam as lojas e a despesa geral aparece inteira', () => {
   assert.equal(r.totais.lucroBruto, 110_000)      // 285.000 − 175.000
   assert.equal(r.totais.lucroLiquido, 70_000)     // 110.000 − 40.000
   assert.equal(r.despesaGeralRateada, 30_000)
+})
+
+// ── CD (ADR-0030) ────────────────────────────────────────────────────────────
+
+test('o CD sem venda e sem despesa fica fora da tabela', () => {
+  assert.equal(cdSemMovimento({ tipo: 'cd', qtdVendas: 0, despesa: 0 }), true)
+})
+
+test('o CD com venda antiga, de quando era loja, continua na tabela', () => {
+  assert.equal(cdSemMovimento({ tipo: 'cd', qtdVendas: 2, despesa: 0 }), false)
+})
+
+test('o CD com despesa antiga continua na tabela, e a despesa negativa (estorno) também', () => {
+  assert.equal(cdSemMovimento({ tipo: 'cd', qtdVendas: 0, despesa: 30 }), false)
+  assert.equal(cdSemMovimento({ tipo: 'cd', qtdVendas: 0, despesa: -30 }), false)
+})
+
+test('loja comum sem venda e sem despesa continua na tabela, como sempre', () => {
+  assert.equal(cdSemMovimento({ tipo: 'loja', qtdVendas: 0, despesa: 0 }), false)
 })
