@@ -82,7 +82,7 @@ export type ContaParaResponder = Omit<ContaDoGrupo, 'travadaPix' | 'travadaDespe
 
 /**
  * Lê o pedido do Salvar campo a campo e decide o que gravar. Nada do que vem do navegador vale sem conferir o tipo; campo a mais
- * nunca entra. O servidor decide por esta função, e a tela do Salvar deve usar a mesma. `conta` é a linha como estava guardada: a data só pode ficar nula
+ * nunca entra. O servidor decide por esta função; a tela só manda o que mostra. `conta` é a linha como estava guardada: a data só pode ficar nula
  * se já era nula, e só se responde conta corrente, presente e de titular da própria Rede. "Não" apaga a data e guarda o custo.
  */
 export function respostaDoPedido(pedido: unknown, conta: ContaParaResponder, grupoComSim: GrupoComSim): ResultadoDoPedido {

@@ -13,7 +13,7 @@ export type RespostaDaTela = { despesa: boolean | null; desde: string | null; pi
 
 export type LinhaDaTela = {
   id: string; rotulo: string; sumiuEm: string | null; titular: string; titularDetalhe: string | null
-  /** Pela mesma regra do servidor (`estadoDaConta`): é ela que diz se a conta recebe resposta. */
+  /** `estadoDaConta`, a função do servidor, sem a trava de outro grupo (ela entra no 3b-3): a conta ainda não respondida que outro grupo já tem em "Sim" sai como `nova_sem_resposta`, e o servidor recusa o "Sim" com a frase da trava. */
   estado: EstadoDaConta
   /** Frase no lugar das duas perguntas (poupança e cartão); `null` nas contas correntes. */
   semPerguntas: string | null
@@ -50,6 +50,7 @@ const comHoraEmH = (d: Date) => dataEAsHoraBrt(d).replace(/:(\d{2})$/, 'h$1')
 export function resumoDaLista(contas: ContaGuardada[], conhecidos: ReadonlyMap<string, TitularConhecido>) {
   const linhas: LinhaDaTela[] = contas.map(c => {
     const conhecido = c.titularDocumento ? conhecidos.get(c.titularDocumento) : undefined
+    // `travadaPix`/`travadaDespesa` ficam falsos: a tela ainda não sabe do "Sim" em outro grupo (3b-3).
     const estado = estadoDaConta({ ...c, titularDeOutraRede: conhecido?.tipo === 'outra_rede', travadaPix: false, travadaDespesa: false })
     return {
       id: c.id,
