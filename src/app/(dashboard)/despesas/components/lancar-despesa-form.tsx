@@ -4,6 +4,7 @@ import { lojasComAGravada } from '@/lib/lojas-com-a-gravada'
 import { useState, useTransition } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { Pencil, X } from 'lucide-react'
 import {
   lancarDespesaOpenFinanceAction,
@@ -27,16 +28,19 @@ type Props = {
   categoriasComBeneficiario: string[]
   beneficiarios: string[]
   jaLancado: JaLancado | null
+  /** Nota do operador (#761). Fica na saída mesmo depois de cancelar o lançamento, por isso não vem dentro de `jaLancado`. */
+  observacao: string | null
   podeCategorizar: boolean
 }
 
-export function LancarDespesaForm({ id, lojas, categorias, categoriasComBeneficiario, beneficiarios, jaLancado, podeCategorizar }: Props) {
+export function LancarDespesaForm({ id, lojas, categorias, categoriasComBeneficiario, beneficiarios, jaLancado, observacao: observacaoGravada, podeCategorizar }: Props) {
   const [pending, startTransition] = useTransition()
   const [editando, setEditando] = useState(false)
   const [categoria, setCategoria] = useState(jaLancado?.categoria ?? '')
   const [lojaId, setLojaId] = useState(jaLancado?.lojaId ?? '')
   const [lojaEscolhida, setLojaEscolhida] = useState(!!jaLancado)
   const [beneficiario, setBeneficiario] = useState(jaLancado?.beneficiario ?? '')
+  const [observacao, setObservacao] = useState(observacaoGravada ?? '')
 
   // Mesma comparação do servidor: sem caixa e sem espaço nas pontas (#834).
   const exigeBeneficiario = temCategoria(new Set(categoriasComBeneficiario), categoria)
@@ -52,7 +56,7 @@ export function LancarDespesaForm({ id, lojas, categorias, categoriasComBenefici
     }
     startTransition(async () => {
       try {
-        const r = await lancarDespesaOpenFinanceAction(id, categoria, lojaId || null, exigeBeneficiario ? beneficiario : null)
+        const r = await lancarDespesaOpenFinanceAction(id, categoria, lojaId || null, exigeBeneficiario ? beneficiario : null, observacao)
         if (!r.ok) { toast.error(r.erro); return }
         toast.success('Despesa lançada!')
       } catch (e: unknown) {
@@ -72,7 +76,7 @@ export function LancarDespesaForm({ id, lojas, categorias, categoriasComBenefici
     }
     startTransition(async () => {
       try {
-        const r = await editarCategorizacaoOpenFinanceAction(id, categoria, lojaId || null, exigeBeneficiario ? beneficiario : null)
+        const r = await editarCategorizacaoOpenFinanceAction(id, categoria, lojaId || null, exigeBeneficiario ? beneficiario : null, observacao)
         if (!r.ok) { toast.error(r.erro); return }
         toast.success('Categorização atualizada')
         setEditando(false)
@@ -172,6 +176,13 @@ export function LancarDespesaForm({ id, lojas, categorias, categoriasComBenefici
         <option value="">Geral — empresa</option>
         {lojasComAGravada(lojas, jaLancado).map(l => <option key={l.id} value={l.id}>{l.nome}</option>)}
       </select>
+      <Input
+        aria-label="Observação"
+        placeholder="Observação (opcional)"
+        value={observacao}
+        onChange={e => setObservacao(e.target.value)}
+        className="h-11 text-base md:h-9 md:text-sm"
+      />
       <Button
         size="sm"
         className="h-11 text-base md:h-9 md:text-sm"
