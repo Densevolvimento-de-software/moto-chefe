@@ -94,6 +94,8 @@ const camposDe = (linhas: Awaited<ReturnType<typeof fotografar>>, lojaId: string
 const TODAS = () => [s.origem, s.d1, s.d2, s.d3, s.lojaB, s.lojaB2, s.lojaA2, s.cd, s.fechada]
 const logsDoGrupoA = () => execRows(sql`select tipo, usuario_id, grupo_id, conta_id, detalhe from log_acoes where grupo_id = ${s.grupoA}`)
 
+const chaveLigada = async () => (await execRows(sql`select 1 from liberacoes_gradual where chave = ${CHAVE_COPIAR_PRECOS_LOJAS}`)).length > 0
+
 const sessaoDoSocio = () => ({ id: randomUUID(), papel: 'admin_socio', lojaId: null, gruposAcesso: [s.grupoA], contaId: s.contaA, grupoLiberado: null })
 
 async function partir() {
@@ -216,7 +218,9 @@ test('origem entre os destinos, nenhuma loja marcada e repetida na lista', async
 test('só sócio e admin_geral copiam: os demais papéis recebem "Sem permissão", com a chave ligada ou não', async () => {
   for (const papel of ['aux_adm', 'vendedor', 'mecanico']) {
     for (const ligada of [true, false]) {
-      if (!ligada) await desligarLiberacao(db, CHAVE_COPIAR_PRECOS_LOJAS)
+      if (ligada) await ligarLiberacao(db, CHAVE_COPIAR_PRECOS_LOJAS, 'escolhidos', [s.grupoA])
+      else await desligarLiberacao(db, CHAVE_COPIAR_PRECOS_LOJAS)
+      assert.equal(await chaveLigada(), ligada, `a chave está como o rótulo diz (${papel})`)
       sessao = { id: randomUUID(), papel, lojaId: s.origem, gruposAcesso: [], contaId: s.contaA, grupoLiberado: null }
       await recusada(s.origem, [s.d1], SEM_PERMISSAO, `${papel}, chave ${ligada ? 'ligada' : 'desligada'}`)
     }
