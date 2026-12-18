@@ -56,7 +56,7 @@ export function ConversaoDoGrupo({ grupoId, convertido, lendo, convertendo, envi
             {erro && (
               <>
                 <p>{erro.frase}</p>
-                {erro.itens.length > 0 && <ul className="mt-1 list-disc space-y-1 pl-[18px]">{erro.itens.map(i => <li key={i}>{i}</li>)}</ul>}
+                {erro.itens.length > 0 && <ul className="mt-1 list-disc space-y-1 pl-5">{erro.itens.map(i => <li key={i}>{i}</li>)}</ul>}
               </>
             )}
           </div>
