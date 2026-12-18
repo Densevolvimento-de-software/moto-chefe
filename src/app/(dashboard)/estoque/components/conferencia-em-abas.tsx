@@ -1,5 +1,6 @@
 'use client'
 import { useEffect, useRef, useState } from 'react'
+import { Pencil, TriangleAlert } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -226,7 +227,12 @@ export function ConferenciaEmAbas(p: Props) {
               return (
                 <TabsTrigger key={a.id} value={a.id} className="px-3">
                   {a.nome}
-                  {m && <span role="img" aria-label={m === 'erro' ? 'tem campo a corrigir' : 'tem mudança'} className={cn('size-2 rounded-full', m === 'erro' ? 'bg-destructive' : 'bg-warning')} />}
+                  {/* Triângulo de alerta para o que bloqueia, lápis para o que mudou: a cor sozinha não separa os dois (WCAG 1.4.1). */}
+                  {m && (
+                    <span role="img" aria-label={m === 'erro' ? 'tem campo a corrigir' : 'tem mudança'} className={m === 'erro' ? 'text-destructive' : 'text-warning'}>
+                      {m === 'erro' ? <TriangleAlert className="size-3.5" /> : <Pencil className="size-3.5" />}
+                    </span>
+                  )}
                 </TabsTrigger>
               )
             })}

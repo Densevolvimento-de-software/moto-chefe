@@ -1414,3 +1414,20 @@ test('CFOP com aviso: o aviso entra no aria-describedby do campo, junto com a di
   await editarTrib(container, 'cfop', '12')
   assert.match(descricaoDe('cfop'), /CFOP precisa ter 4 números/, 'o erro continua descrevendo o campo')
 })
+
+// O ponto da marca da aba só tinha a cor para separar "a corrigir" de "mudou" (WCAG 1.4.1): agora o desenho também difere.
+test('a marca da aba separa erro de mudança pelo desenho, não só pela cor, e os dois rótulos para leitor de tela seguem', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas() }
+  const { container } = await abrirPainel()
+  await editarTrib(container, 'ncm', '1')
+  await irPara(container, 'Observação')
+  await escreverObservacao(container, 'GARANTIA DA LOJA')
+  const erro = marcaDaAba(container, 'Moto e tributação', 'tem campo a corrigir')
+  const mudanca = marcaDaAba(container, 'Observação', 'tem mudança')
+  assert.ok(erro && mudanca)
+  assert.notEqual(erro.innerHTML, '', 'a marca de erro desenha uma forma')
+  assert.notEqual(mudanca.innerHTML, '', 'a marca de mudança desenha uma forma')
+  assert.notEqual(erro.innerHTML, mudanca.innerHTML, 'as duas formas são diferentes')
+  assert.equal(erro.getAttribute('role'), 'img')
+  assert.equal(mudanca.getAttribute('role'), 'img')
+})
