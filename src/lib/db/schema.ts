@@ -1310,7 +1310,7 @@ export const openFinanceContasDespesa = pgTable('open_finance_contas_despesa', {
 
 // ─── open_finance_contas (#634, ADR-0028) ────────────────────────────────────
 // Uma linha por conta do mcp.ai que a URL do grupo já trouxe (0249). Duas partes, cada uma com o seu dono: a leitura do Open Finance
-// do grupo (src/lib/open-finance-contas.ts) grava só a lista (banco, tipo, final, titular, vista_em e ausente_desde); o Salvar de cada
+// do grupo (src/lib/open-finance-contas.ts) grava só a lista (banco, tipo, final, titular, item_mcpai, vista_em e ausente_desde); o Salvar de cada
 // conta (src/lib/open-finance-respostas.ts) grava só as respostas (pix, despesa, despesa_desde, pix_custo_taxa e respondido_*).
 // A FK composta prova no banco que o grupo é da Conta da linha. As travas de PIX e de Despesas entre grupos são
 // índices parciais. Cada flag legado (conta que já está em dois grupos hoje) sai só da trava da sua; a checagem de código cobre o resto.
@@ -1325,6 +1325,8 @@ export const openFinanceContas = pgTable('open_finance_contas', {
   // Os 4 últimos dígitos do número da conta (a 0249 aceita até 8): nunca o número inteiro.
   final:            text('final'),
   titularDocumento: text('titular_documento'),
+  // Id da conexão da conta no mcp.ai (item_id), gravado pela leitura (0264). Nulo até a próxima leitura da linha; nulo não casa com nada.
+  itemMcpai:        text('item_mcpai'),
   vistaEm:          timestamp('vista_em', { withTimezone: true }).notNull(),
   ausenteDesde:     timestamp('ausente_desde', { withTimezone: true }),
   despesa:          boolean('despesa').notNull().default(false),
