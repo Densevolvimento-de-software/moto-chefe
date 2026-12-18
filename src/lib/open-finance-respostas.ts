@@ -182,3 +182,21 @@ export async function travasDoGrupo(contaId: string, grupoId: string, linhaIds: 
   const travas = minhas.map((l): [string, TravasDaConta] => [l.id, { pix: sims.pix.get(l.contaMcpai) ?? null, despesa: sims.despesa.get(l.contaMcpai) ?? null }])
   return new Map(travas.filter(([, t]) => t.pix !== null || t.despesa !== null))
 }
+
+/**
+ * Editar grupo (#634 PR5b, L3): dos IDs que a pessoa quer liberar no PIX do grupo (conta ou conexão do mcp.ai), o nome do outro grupo que já tem
+ * "Sim" numa conta que eles abrem, ou null. Pela mesma busca do Salvar (`buscaDoSim`, que atravessa as Contas de propósito): só o nome do grupo
+ * sai, e só para o Admin Geral, que é quem chama. Roda com o grupo trancado (`travarGrupo`), lendo aqui a lista que ele guarda, não a do começo do
+ * pedido. Só os IDs NOVOS contam: a tela manda a lista inteira a cada Salvar, e um ID que o grupo já tinha (guardado antes de o outro grupo
+ * responder "Sim") não pode impedir de mudar o nome. A conexão abre as contas correntes dela, as que a lista guardada conhece (`item_mcpai`).
+ */
+export async function grupoComSimNosIds(leitor: Leitor, grupoId: string, ids: readonly string[]): Promise<string | null> {
+  const [atual] = await leitor.select({ ids: grupos.mcpaiContasPixIds }).from(grupos).where(eq(grupos.id, grupoId))
+  const novos = ids.filter(id => !atual.ids.includes(id))
+  if (novos.length === 0) return null
+  const dasConexoes = await leitor.select({ contaMcpai: openFinanceContas.contaMcpai }).from(openFinanceContas)
+    .where(and(inArray(openFinanceContas.itemMcpai, novos), eq(openFinanceContas.tipo, 'corrente')))
+  const achados = await buscaDoSim(leitor, 'pix', grupoId, [...new Set([...novos, ...dasConexoes.map(l => l.contaMcpai)])])
+  // Mais de uma conta travada: o 1º nome em ordem alfabética, para a frase não variar de um Salvar para o outro.
+  return achados.map(a => a.grupo).sort()[0] ?? null
+}
