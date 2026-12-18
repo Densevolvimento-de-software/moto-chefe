@@ -15,13 +15,20 @@ import { lerEntradasMinimas } from '@/lib/entrada-minima-reserva'
 import { lojasDaConta } from '@/lib/conta'
 import { exigirLojaEditavel } from '@/lib/taxas-da-loja'
 import { ehUuid } from '@/lib/uuid'
+import { copiarPrecos, previaDaCopia } from '@/lib/copiar-precos-loja'
+import { CHAVE_COPIAR_PRECOS_LOJAS } from '@/lib/liberacao-gradual-lista'
+import { exigirLiberacaoAcao } from '@/lib/liberacao-gradual-uso'
 
 const ADMINS = ['admin_geral', 'admin_socio']
 
-async function checarAdmin() {
+async function adminLogado() {
   const u = await getUsuarioLogado()
   if (!ADMINS.includes(u.papel)) throw new RecusaUsuario('Sem permissão')
-  return getGrupoAtivo(u)
+  return u
+}
+
+async function checarAdmin() {
+  return getGrupoAtivo(await adminLogado())
 }
 
 /** Sócio no grupo ativo e a loja onde a ação grava, conferida no servidor; a recusa é `RecusaUsuario`. */
@@ -181,4 +188,31 @@ export async function importarPrecosAction(lojaId: string, matriz: unknown, troc
     revalidatePath('/simulador')
   }
   return r
+}
+
+/**
+ * Copiar preços de uma loja para outras (#932). Depois do papel e antes de ler qualquer loja, a chave `copiar_precos_lojas` decide pelo
+ * grupo ativo, que é o da loja de origem: o servidor só aceita origem e destinos desse grupo. Origem e destinos são pedido do navegador
+ * e passam por `exigirLojasEditaveis`; a gravação não recebe preço nenhum.
+ */
+async function adminDaCopia() {
+  const u = await adminLogado()
+  await exigirLiberacaoAcao(u, CHAVE_COPIAR_PRECOS_LOJAS)
+  return { usuarioId: u.id, grupo: await getGrupoAtivo(u) }
+}
+
+/** O que a cópia faria em cada loja marcada; não grava. */
+export async function previaCopiaPrecosAction(origemId: unknown, destinos: unknown) {
+  return acao(async () => previaDaCopia(db, (await adminDaCopia()).grupo, origemId, destinos))
+}
+
+/** Copia para as lojas marcadas, tudo ou nada, e devolve o que gravou em cada uma. */
+export async function copiarPrecosAction(origemId: unknown, destinos: unknown) {
+  return acao(async () => {
+    const { usuarioId, grupo } = await adminDaCopia()
+    const gravado = await copiarPrecos({ usuarioId, grupo, origemId, pedidas: destinos })
+    revalidatePath('/precificacao')
+    revalidatePath('/simulador')
+    return gravado
+  })
 }
