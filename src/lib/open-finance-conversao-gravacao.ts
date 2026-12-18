@@ -16,7 +16,7 @@ import {
   type Contagens, type ForaDoGrupo, type MotivoDaRecusa,
 } from '@/lib/open-finance-conversao'
 import type { LinhaLida } from '@/lib/open-finance-leitura'
-import { buscaDoSim, grupoConvertido, titularDeOutraRede } from '@/lib/open-finance-respostas'
+import { buscaDoSim, grupoConvertido, titularDeOutraRede, travarSimDoPix } from '@/lib/open-finance-respostas'
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0]
 
@@ -102,6 +102,11 @@ export async function converterGrupo({ grupoId, usuarioId }: { grupoId: string; 
       if (!(await liberadaParaGrupo(CHAVE_OPEN_FINANCE_POR_CONTA, grupo.id))) return { ok: false, situacao: 'desligada' }
       if (await grupoConvertido(tx, grupo.id)) return recusada(['ja_convertido'])
       const { hoje: hojeRelido } = await configDeHoje(grupo.id, tx)
+      // Quem vai gravar "Sim" no PIX toma a tranca comum com o Editar grupo e o Salvar (`travarSimDoPix`), depois do grupo trancado e antes de ler os "Sim" dos outros:
+      // sem ela, o Editar grupo de H com o ID novo confere antes de esta conversão confirmar, passa, e a conta fica na lista de H e em "Sim" aqui. A prévia é a mesma
+      // regra pura sem o que há fora do grupo (que só recusa mais, nunca grava mais): a conversão que depois recusa por isso espera à toa, mas nunca deixa de esperar.
+      const previaDoPix = respostasDaConversao({ contas: lido.contas, hoje: hojeRelido, fora: NADA_FORA, agora: new Date() })
+      if (previaDoPix.ok && previaDoPix.respostas.some(r => r.pix)) await travarSimDoPix(tx)
 
       // A leitura tem de seguir valendo: URL trocada ou leitura mais nova gravada durante a conversão a descarta. Ela entra antes da
       // proposta porque o titular que vale é o gravado; recusar adiante desfaz a lista junto. Sem lista (resposta sem conta, ou com
