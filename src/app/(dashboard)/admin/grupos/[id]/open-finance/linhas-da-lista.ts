@@ -53,6 +53,9 @@ function respostasEmTexto(c: ContaGuardada): { despesa: string; pix: string } {
 // "16/12/2026 às 17h19": a hora de Brasília, com "h" entre hora e minuto.
 const comHoraEmH = (d: Date) => dataEAsHoraBrt(d).replace(/:(\d{2})$/, 'h$1')
 
+/** A marca do grupo já convertido: "Convertido em 17/12/2026 às 16h40 por Maria", na hora de Brasília. Sem o usuário (apagado depois da conversão), sem o "por". */
+export const marcaDaConversao = (em: Date, por: string | null) => `Convertido em ${comHoraEmH(em)}${por ? ` por ${por}` : ''}`
+
 /** `travasPorLinha`: o outro grupo com "Sim" em cada pergunta, por id de linha (`travasDoGrupo`); linha sem entrada não tem trava. */
 export function resumoDaLista(contas: ContaGuardada[], conhecidos: ReadonlyMap<string, TitularConhecido>, travasPorLinha: ReadonlyMap<string, TravasDaConta>) {
   const linhas: LinhaDaTela[] = contas.map(c => {

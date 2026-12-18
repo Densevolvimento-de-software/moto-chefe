@@ -10,7 +10,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { sql } from 'drizzle-orm'
 import { formatarCpfCnpj } from '@/lib/documento'
 import { NaoEncontrada, paginaPorConta } from '@/test/pagina-por-conta'
-import { cnpjDeTeste, semearGrupo, type Base } from '@/test/semear-conta'
+import { cnpjDeTeste, semearGrupo, semearUsuario, type Base } from '@/test/semear-conta'
 import { sessaoDe } from '@/test/sessao'
 import { desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
 import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
@@ -68,8 +68,12 @@ async function conta(base: Base, o: Semente = {}) {
     values (${base.contaId}, ${base.grupoId}, ${o.contaMcpai ?? `conta-${randomUUID()}`}, ${o.banco ?? 'Banco Ficticio'}, ${o.tipo ?? 'corrente'}, ${o.final === undefined ? '2468' : o.final},
       ${o.titular ?? null}, ${(o.vistaEm ?? new Date('2026-12-16T20:19:00Z')).toISOString()}::timestamptz, ${o.ausenteDesde ? o.ausenteDesde.toISOString() : null}::timestamptz)`)
 }
-// A conversão do grupo (PR4) ainda não existe: a linha que o Salvar confere é semeada à mão.
+// O marcador da conversão semeado à mão: o que a página lê não depende da conversão rodar (ela é da rota, `conversao/route.db.test.ts`).
 const converter = (base: Base) => pagina.db().execute(sql`insert into open_finance_conversoes (grupo_id, conferencia) values (${base.grupoId}, '{}'::jsonb)`)
+// Com a hora e o autor que o teste quer: `por` é o id de um usuário, ou nenhum.
+const converterEm = (base: Base, em: string, por: string | null = null) =>
+  pagina.db().execute(sql`insert into open_finance_conversoes (grupo_id, conferencia, convertido_em, conferido_por) values (${base.grupoId}, '{}'::jsonb, ${em}::timestamptz, ${por})`)
+const botaoConverter = /<button[^>]*>Converter<\/button>/
 // O que a resposta gravada deixa na linha: as quatro respostas e o `respondido_em` que a checagem da tabela exige.
 const responder = (base: Base, banco: string, r: { pix: boolean; despesa: boolean; desde?: string; custo?: string }) =>
   pagina.db().execute(sql`update open_finance_contas set pix = ${r.pix}, despesa = ${r.despesa}, despesa_desde = ${r.desde ?? null}, pix_custo_taxa = ${r.custo ?? '0'}, respondido_em = now()
@@ -193,6 +197,55 @@ test('a conversão de outro grupo não abre o Salvar deste', async () => {
   await comChave([a.grupoId, b.grupoId], async () => {
     assert.doesNotMatch(await abrir(a.grupoId), botaoSalvar)
   })
+})
+
+// Cenário 28 (dados da página): o botão só existe com a chave ligada (a página some sem ela), URL e grupo ainda não convertido.
+test('o botão Converter aparece no grupo com URL e sem conversão, e some no convertido e no grupo sem URL', async () => {
+  const a = await grupo('a')
+  const semUrl = await grupo('sem url', { comUrl: false })
+  const convertido = await grupo('convertido')
+  await conta(a)
+  await converter(convertido)
+  entrarComo(a, 'admin_geral')
+
+  await comChave([a.grupoId, semUrl.grupoId, convertido.grupoId], async () => {
+    const html = await abrir(a.grupoId)
+    assert.match(html, botaoConverter)
+    assert.ok(tirarTags(html).includes(FRASE_CONVERTER))
+    assert.doesNotMatch(await abrir(convertido.grupoId), botaoConverter, 'convertido não tem botão')
+    assert.doesNotMatch(await abrir(semUrl.grupoId), botaoConverter, 'sem URL não há o que converter')
+  })
+})
+
+// D2 do protótipo do 4c: o grupo já convertido diz quando e por quem, na hora de Brasília.
+test('grupo convertido: a marca diz quando e por quem, na hora de Brasília; sem o usuário, só quando; a conversão de outro grupo não entra', async () => {
+  const a = await grupo('a')
+  const semUsuario = await grupo('sem usuario')
+  const outro = await grupo('outro')
+  const autor = await semearUsuario(pagina.db(), a, { papel: 'admin_geral', semLoja: true, nomeDoUsuario: 'Admin Exemplo' })
+  const apagado = await semearUsuario(pagina.db(), a, { papel: 'admin_geral', rotulo: 'apagado', semLoja: true, nomeDoUsuario: 'Admin Apagado' })
+  // 02h30 de 18/12 em UTC são 23h30 de 17/12 em Brasília.
+  await converterEm(a, '2026-12-18T02:30:00Z', autor)
+  await converterEm(semUsuario, '2026-12-17T19:40:00Z', apagado)
+  await converterEm(outro, '2026-12-01T12:00:00Z', autor)
+  await pagina.db().execute(sql`delete from usuarios where id = ${apagado}`)
+  entrarComo(a, 'admin_geral')
+
+  await comChave([a.grupoId, semUsuario.grupoId, outro.grupoId], async () => {
+    const texto = tirarTags(await abrir(a.grupoId))
+    assert.ok(texto.includes('Convertido em 17/12/2026 às 23h30 por Admin Exemplo'), 'a hora é a de Brasília')
+    assert.ok(!texto.includes('01/12/2026'), 'a conversão de outro grupo não entra')
+    const sem = tirarTags(await abrir(semUsuario.grupoId))
+    assert.ok(sem.includes('Convertido em 17/12/2026 às 16h40'), 'sem o usuário fica a data')
+    assert.doesNotMatch(sem, /Convertido em [^.]* por /)
+    assert.doesNotMatch(sem, /Admin Apagado/)
+  })
+})
+
+test('grupo ainda não convertido não tem marca de conversão', async () => {
+  const a = await grupo('a')
+  entrarComo(a, 'admin_geral')
+  await comChave([a.grupoId], async () => { assert.doesNotMatch(tirarTags(await abrir(a.grupoId)), /Convertido em/) })
 })
 
 // Cenário 24 (dados da página): cada estado vem do banco pela mesma regra do servidor.

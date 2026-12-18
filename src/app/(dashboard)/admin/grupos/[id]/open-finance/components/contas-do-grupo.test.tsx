@@ -46,7 +46,7 @@ function responder(corpo: unknown) {
 
 async function montar(props: Partial<ComponentProps<typeof import('./contas-do-grupo')['ContasDoGrupo']>> = {}) {
   const { ContasDoGrupo } = await import('./contas-do-grupo')
-  const t = await montarDialogo(ContasDoGrupo, { grupoId: 'g1', temUrl: true, temIdsPix: false, convertido: true, linhas: LINHAS, presentes: 1, ultimaLeitura: '16/12/2026 às 17h19', ...props })
+  const t = await montarDialogo(ContasDoGrupo, { grupoId: 'g1', temUrl: true, temIdsPix: false, convertido: true, marcaDaConversao: null, linhas: LINHAS, presentes: 1, ultimaLeitura: '16/12/2026 às 17h19', ...props })
   montados.push(t.desmontar)
   await t.act(async () => { await esperar(20) })
   return t
