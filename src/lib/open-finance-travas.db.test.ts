@@ -380,3 +380,50 @@ test('a página trava a pergunta exatamente quando o Salvar recusa o "Sim" nela,
     await db.execute(sql`update grupos set ativo = false where id = ${h.grupoId}`)
   }
 })
+
+// ─── N2 (3b-3): salvar a outra pergunta não apaga o "Sim" da pergunta travada ────────────────────────────────────────────────
+
+test('N2, PIX: a linha legado (a conta já estava nos dois grupos) mantém o "Sim", o custo e o legado quando só Despesas é salva', async () => {
+  const g = await semearRede('g')
+  await converterGrupo(g)
+  const h = await semearOutroGrupo(g, 'h')
+  const conta = nova()
+  await linha(h, conta, respondida({ pix: true }))
+  const alvo = await linha(g, conta, respondida({ pix: true, legadoPix: true, pixCustoTaxa: '0.002500' }))
+
+  assert.equal(await travasDe(g, alvo).then(t => t?.pix?.grupo), h.nome, 'a página trava o PIX e a tela manda "Não" nele')
+  assert.equal(await salvar(g, alvo, PEDE_DESPESA), null)
+  assert.deepEqual(await gravado(alvo), { pix: true, despesa: true, despesa_desde: '2026-12-01', custo: '0.002500', legado_pix: true, legado_despesa: false })
+  assert.equal(await salvar(g, alvo, PEDE_PIX), fraseDaTrava('pix', h.nome), 'pedir "Sim" na pergunta travada segue recusado')
+})
+
+test('N2, Despesas: a linha legado mantém o "Sim" e a data quando só o PIX é salvo', async () => {
+  const g = await semearRede('g')
+  await converterGrupo(g)
+  const h = await semearOutroGrupo(g, 'h')
+  const conta = nova()
+  await linha(h, conta, respondida({ despesa: true }))
+  const alvo = await linha(g, conta, respondida({ despesa: true, despesaDesde: '2026-11-01', legadoDespesa: true }))
+
+  assert.equal(await salvar(g, alvo, { despesa: false, pix: true, custo: '0,2' }), null)
+  assert.deepEqual(await gravado(alvo), { pix: true, despesa: true, despesa_desde: '2026-11-01', custo: '0.002000', legado_pix: false, legado_despesa: true })
+})
+
+test('N2, T3: o "Sim" que a conversão gravou numa conta que H (não convertido) ainda tem pelo jeito de hoje também fica, ao salvar a outra pergunta', async () => {
+  const g = await semearRede('g')
+  await converterGrupo(g)
+  const h = await semearH(g, { url: false })
+  const alvo = await linha(g, nova(), respondida({ pix: true, pixCustoTaxa: '0.001000', titularDocumento: await cnpjDoGrupo(h.grupoId) }))
+
+  assert.equal(await travasDe(g, alvo).then(t => t?.pix?.grupo), h.nome)
+  assert.equal(await salvar(g, alvo, PEDE_DESPESA), null)
+  assert.deepEqual([(await gravado(alvo)).pix, (await gravado(alvo)).custo, (await gravado(alvo)).despesa], [true, '0.001000', true])
+})
+
+test('N2: a pergunta que NÃO está travada segue o pedido, e o "Não" apaga o "Sim" e a data guardados', async () => {
+  const g = await semearRede('g')
+  await converterGrupo(g)
+  const alvo = await linha(g, nova(), respondida({ pix: true, despesa: true, despesaDesde: '2026-11-01' }))
+  assert.equal(await salvar(g, alvo, PEDE_NAO), null)
+  assert.deepEqual(await gravado(alvo), { pix: false, despesa: false, despesa_desde: null, custo: '0.000000', legado_pix: false, legado_despesa: false })
+})

@@ -327,6 +327,28 @@ test('pedido: "Não" onde outro grupo tem "Sim" é aceito (a trava só barra o "
   assert.deepEqual(r, grava({ despesa: false, despesaDesde: null, pix: false }))
 })
 
+// N2 (3b-3): a tela manda "Não" na pergunta travada por outro grupo, porque ela não mostra Sim/Não. Esse "Não" é só de enchimento: o servidor mantém o valor guardado.
+test('pedido: a pergunta travada por outro grupo mantém o "Sim" guardado (o "Não" da tela não o apaga); a outra segue o pedido', () => {
+  const pixGuardado = paraResponder({ pix: true })
+  assert.deepEqual(respostaDoPedido(pedido({ despesa: true, despesaDesde: '2026-12-01', pix: false }), pixGuardado, { pix: 'Grupo H', despesa: null }),
+    grava({ despesa: true, despesaDesde: '2026-12-01', pix: true }))
+  const despesaGuardada = paraResponder({ despesa: true, despesaDesde: '2026-01-01' })
+  assert.deepEqual(respostaDoPedido(pedido({ despesa: false, pix: true, custo: '0,2' }), despesaGuardada, { pix: null, despesa: 'Grupo H' }),
+    grava({ despesa: true, despesaDesde: '2026-01-01', pix: true, pixCustoTaxa: '0.002' }))
+})
+
+test('pedido: a pergunta travada guarda também o que não tem "Sim" (Não, sem data), e a não travada segue apagando com o "Não" do pedido', () => {
+  assert.deepEqual(respostaDoPedido(pedido({ despesa: true, despesaDesde: '2026-12-01' }), paraResponder(), { pix: 'Grupo H', despesa: null }),
+    grava({ despesa: true, despesaDesde: '2026-12-01', pix: false }))
+  assert.deepEqual(respostaDoPedido(pedido(), paraResponder({ pix: true, despesa: true, despesaDesde: '2026-01-01' }), NINGUEM),
+    grava({ despesa: false, despesaDesde: null, pix: false }))
+})
+
+test('pedido: pedir "Sim" na pergunta travada segue recusado, mesmo com o "Sim" já guardado na linha', () => {
+  assert.deepEqual(respostaDoPedido(pedido({ pix: true }), paraResponder({ pix: true }), { pix: 'Grupo H', despesa: null }),
+    recusa('Não salvo: esta conta já entra no PIX de Grupo H. Responda Não lá antes.'))
+})
+
 test('fraseDaTrava: a do PIX é a do protótipo aprovado', () => {
   assert.equal(fraseDaTrava('pix', 'Grupo Sul'), 'Não salvo: esta conta já entra no PIX de Grupo Sul. Responda Não lá antes.')
 })
