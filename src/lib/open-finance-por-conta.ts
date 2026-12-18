@@ -72,6 +72,12 @@ export function fraseDaTrava(pergunta: 'pix' | 'despesa', grupo: string): string
 /** Nome do outro grupo que já tem "Sim" na mesma conta, por pergunta; null quando nenhum tem. */
 export type GrupoComSim = { pix: string | null; despesa: string | null }
 
+/** O outro grupo que já tem "Sim" na conta e a Rede dele. Só os dois nomes: nunca a loja, o CNPJ nem o titular dele. */
+export type OutroGrupoComSim = { grupo: string; rede: string }
+
+/** O que a página do Admin Geral sabe de cada linha: o outro grupo com "Sim" em cada pergunta; null quando nenhum tem. */
+export type TravasDaConta = { pix: OutroGrupoComSim | null; despesa: OutroGrupoComSim | null }
+
 /** O que o Salvar grava. Sem `pixCustoTaxa`, o custo guardado fica como está (PIX "Não" guarda o custo, P4). */
 export type RespostaDaConta = { despesa: boolean; despesaDesde: string | null; pix: boolean; pixCustoTaxa?: string }
 

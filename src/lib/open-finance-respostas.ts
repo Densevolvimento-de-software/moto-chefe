@@ -2,16 +2,16 @@
 // respostaDoPedido (open-finance-por-conta.ts). Aqui entram a ordem das conferências, o banco e o log. Só as 4 respostas e quem/quando
 // respondeu são gravados: nunca as colunas da leitura (vista_em, ausente_desde, titular, banco, tipo, final), senão a regra da leitura
 // que descarta a mais velha passaria a ver o Salvar como uma leitura (open-finance-contas.ts).
-import { and, eq, ne, sql } from 'drizzle-orm'
+import { and, eq, inArray, ne, sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
-import { cnpjsGrupo, grupos, openFinanceContas, openFinanceConversoes } from '@/lib/db/schema'
+import { cnpjsGrupo, contas, grupos, openFinanceContas, openFinanceConversoes } from '@/lib/db/schema'
 import { travarGrupo } from '@/lib/cnpj-da-loja-cadastro'
 import { indiceDeUnicidade } from '@/lib/erro-pg'
 import { liberadaParaGrupo } from '@/lib/liberacao-gradual'
 import { CHAVE_OPEN_FINANCE_POR_CONTA } from '@/lib/liberacao-gradual-lista'
 import { MENSAGEM_LIBERACAO_DESLIGADA } from '@/lib/liberacao-gradual-regra'
 import { registrarAcaoSensivel } from '@/lib/log-acoes'
-import { FRASE_NAO_CONVERTIDO, respostaDoPedido, type GrupoComSim } from '@/lib/open-finance-por-conta'
+import { FRASE_NAO_CONVERTIDO, respostaDoPedido, type GrupoComSim, type OutroGrupoComSim, type TravasDaConta } from '@/lib/open-finance-por-conta'
 import { RecusaUsuario } from '@/lib/resultado-action'
 import { ehUuid } from '@/lib/uuid'
 
@@ -88,26 +88,54 @@ export async function titularDeOutraRede(tx: Tx, contaId: string, documento: str
   return !!achado
 }
 
-// Quem já tem "Sim" nesta conta do mcp.ai, por pergunta. O id do mcp.ai é global: a busca atravessa as Contas de propósito, porque a
-// trava vale entre elas (0249) e só o Admin Geral chega aqui (o nome do outro grupo é dele). Espelha os índices: a linha legado sai da sua trava.
+// Quem já tem "Sim" nesta conta do mcp.ai, por pergunta, para o Salvar recusar o "Sim" dela. Só o nome do grupo vai à frase.
 async function grupoComSim(tx: Tx, grupoId: string, contaMcpai: string): Promise<GrupoComSim> {
-  const [pix] = await buscaDoSim(tx, 'pix', grupoId, contaMcpai)
-  const [despesa] = await buscaDoSim(tx, 'despesa', grupoId, contaMcpai)
-  return { pix: pix?.nome ?? null, despesa: despesa?.nome ?? null }
+  const sims = await simsDeOutrosGrupos(tx, grupoId, [contaMcpai])
+  return { pix: sims.pix.get(contaMcpai)?.grupo ?? null, despesa: sims.despesa.get(contaMcpai)?.grupo ?? null }
 }
 
 // Os índices da 0249 são parciais: o planner só os usa se o WHERE repetir o predicado deles. O unique (grupo_id, conta_mcpai) não ajuda
-// com `grupo_id <>`, e sem o predicado a busca varria o índice inteiro a cada Salvar, com o grupo trancado. Sendo únicos, sobra no
-// máximo uma linha por pergunta (fora o próprio grupo), então `limit 1` e sem ordem.
+// com `grupo_id <>`, e sem o predicado a busca varria o índice inteiro a cada Salvar, com o grupo trancado. Espelha os índices: a linha
+// legado (conta que já está em dois grupos) sai só da trava da sua pergunta.
 const TEM_SIM = {
   pix: sql`${openFinanceContas.pix} and not ${openFinanceContas.legadoPix}`,
   despesa: sql`${openFinanceContas.despesa} and not ${openFinanceContas.legadoDespesa}`,
 }
 
-// Exportada para o teste de plano ler o SQL real que o Salvar monta, e para a conversão do grupo usar a mesma busca.
-export function buscaDoSim(tx: Tx, pergunta: keyof typeof TEM_SIM, grupoId: string, contaMcpai: string) {
-  return tx.select({ nome: grupos.nome }).from(openFinanceContas)
+type Leitor = Pick<typeof db, 'select'>
+
+// A busca única do "Sim" de outro grupo: o Salvar (para recusar) e a página do Admin Geral (para travar a pergunta) leem a mesma. O id do mcp.ai
+// é global, então ela atravessa as Contas de propósito, porque a trava vale entre elas (0249); só o Admin Geral chega aqui (o nome do outro
+// grupo e da Rede é dele, D1) e só os dois nomes saem. Sendo únicos os índices, sobra no máximo uma linha por conta e pergunta. Exportada
+// para o teste de plano ler o SQL real, não uma cópia dele, e para a conversão do grupo usar a mesma busca.
+export function buscaDoSim(leitor: Leitor, pergunta: keyof typeof TEM_SIM, grupoId: string, contasMcpai: string[]) {
+  return leitor.select({ contaMcpai: openFinanceContas.contaMcpai, grupo: grupos.nome, rede: contas.nome }).from(openFinanceContas)
     .innerJoin(grupos, eq(grupos.id, openFinanceContas.grupoId))
-    .where(and(eq(openFinanceContas.contaMcpai, contaMcpai), ne(openFinanceContas.grupoId, grupoId), TEM_SIM[pergunta]))
-    .limit(1)
+    .innerJoin(contas, eq(contas.id, grupos.contaId))
+    .where(and(inArray(openFinanceContas.contaMcpai, contasMcpai), ne(openFinanceContas.grupoId, grupoId), TEM_SIM[pergunta]))
+}
+
+type SimsPorPergunta = Record<keyof typeof TEM_SIM, Map<string, OutroGrupoComSim>>
+
+async function simsDeOutrosGrupos(leitor: Leitor, grupoId: string, contasMcpai: string[]): Promise<SimsPorPergunta> {
+  const lidos = (linhas: { contaMcpai: string; grupo: string; rede: string }[]) => new Map(linhas.map((l): [string, OutroGrupoComSim] => [l.contaMcpai, { grupo: l.grupo, rede: l.rede }]))
+  if (contasMcpai.length === 0) return { pix: new Map(), despesa: new Map() }
+  return {
+    pix: lidos(await buscaDoSim(leitor, 'pix', grupoId, contasMcpai)),
+    despesa: lidos(await buscaDoSim(leitor, 'despesa', grupoId, contasMcpai)),
+  }
+}
+
+/**
+ * Para as linhas pedidas deste grupo, o outro grupo (e a Rede dele) que já tem "Sim" no PIX e em Despesas, por pergunta; só entram as linhas com
+ * alguma trava. É o que a página mostra no lugar do Sim/Não, pela mesma busca do Salvar. Só a página do Admin Geral chama, depois de conferir o papel:
+ * o nome de outro grupo e de outra Rede não sai para mais ninguém. A linha tem de ser deste grupo e desta Conta.
+ */
+export async function travasDoGrupo(contaId: string, grupoId: string, linhaIds: readonly string[]): Promise<Map<string, TravasDaConta>> {
+  if (linhaIds.length === 0) return new Map()
+  const minhas = await db.select({ id: openFinanceContas.id, contaMcpai: openFinanceContas.contaMcpai }).from(openFinanceContas)
+    .where(and(inArray(openFinanceContas.id, [...linhaIds]), eq(openFinanceContas.grupoId, grupoId), eq(openFinanceContas.contaId, contaId)))
+  const sims = await simsDeOutrosGrupos(db, grupoId, minhas.map(l => l.contaMcpai))
+  const travas = minhas.map((l): [string, TravasDaConta] => [l.id, { pix: sims.pix.get(l.contaMcpai) ?? null, despesa: sims.despesa.get(l.contaMcpai) ?? null }])
+  return new Map(travas.filter(([, t]) => t.pix !== null || t.despesa !== null))
 }

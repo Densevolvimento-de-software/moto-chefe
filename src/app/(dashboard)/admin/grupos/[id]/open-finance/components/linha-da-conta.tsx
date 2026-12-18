@@ -37,6 +37,9 @@ export function useRespostasDaLista({ grupoId, convertido }: { grupoId: string; 
 
   return (l: LinhaDaTela) => {
     const e = mexidas[l.id] ?? estadoInicial(l)
+    // A pergunta travada por outro grupo não tem Sim/Não: o Salvar manda "Não" nela (o servidor recusaria o "Sim"), e a outra segue como a pessoa marcou.
+    const despesa = l.travadas.despesa === null ? e.despesa : false
+    const pix = l.travadas.pix === null ? e.pix : false
     const mudar = (parte: Partial<EstadoDaLinha>) => setMexidas(antes => ({ ...antes, [l.id]: { ...(antes[l.id] ?? estadoInicial(l)), ...parte } }))
     const ocupado = e.enviando || (atualizando && salva === l.id)
 
@@ -44,7 +47,7 @@ export function useRespostasDaLista({ grupoId, convertido }: { grupoId: string; 
       mudar({ erro: null, enviando: true })
       try {
         // "Não" em Despesas apaga a data; "Não" no PIX deixa o custo como está gravado (P4): por isso o pedido só leva o que o "Sim" mostra.
-        const r = await salvarRespostaAction(grupoId, l.id, { despesa: e.despesa, despesaDesde: e.despesa ? e.desde : null, pix: e.pix, ...(e.pix && { custo: e.custo }) })
+        const r = await salvarRespostaAction(grupoId, l.id, { despesa, despesaDesde: despesa ? e.desde : null, pix, ...(pix && { custo: e.custo }) })
         if (r.ok) {
           setSalva(l.id)
           comecarAtualizacao(() => { router.refresh() })
@@ -57,11 +60,12 @@ export function useRespostasDaLista({ grupoId, convertido }: { grupoId: string; 
     }
 
     return {
-      despesa: e.despesa, desde: e.desde, pix: e.pix, custo: e.custo, erro: e.erro, ocupado, salvar,
+      despesa, desde: e.desde, pix, custo: e.custo, erro: e.erro, ocupado, salvar, travadas: l.travadas,
       setDesde: (desde: string) => mudar({ desde }), setCusto: (custo: string) => mudar({ custo }), setPix: (pix: boolean) => mudar({ pix }),
       // O grupo ainda não convertido mostra as perguntas sem aceitar resposta (P1); no envio e na atualização depois dele, elas ficam como estavam.
       travado: ocupado || !convertido,
-      podeSalvar: convertido && l.guardadas === null,
+      // Sem nada a responder (as duas perguntas travadas por outro grupo), não há o que salvar.
+      podeSalvar: convertido && l.guardadas === null && (l.travadas.despesa === null || l.travadas.pix === null),
       escolherDespesa: (despesa: boolean) => mudar({ despesa, ...(!despesa && { desde: '' }) }),
     }
   }
@@ -71,8 +75,11 @@ type Resposta = ReturnType<ReturnType<typeof useRespostasDaLista>>
 const ROTULO_DO_CAMPO = 'text-muted-foreground mt-1.5 flex flex-wrap items-center gap-1.5 text-xs'
 const CAMPO = 'w-auto max-lg:h-11'
 
+// Pergunta que outro grupo já tem em "Sim": o texto com o grupo e a Rede, sem Sim/Não. Quebra linha: o nome do grupo é livre e a célula da tabela não quebra por padrão.
+const Travada = ({ texto }: { texto: string }) => <p className="text-muted-foreground border-border border-l-[3px] pl-2 text-sm whitespace-normal">{texto}</p>
+
 // O rótulo de cada Sim/Não leva a conta da linha: na tabela as linhas repetem a mesma pergunta, e o leitor de tela só diz de qual conta é se o grupo disser.
-const Despesas = ({ r, conta }: { r: Resposta; conta: string }) => (
+const Despesas = ({ r, conta }: { r: Resposta; conta: string }) => r.travadas.despesa !== null ? <Travada texto={r.travadas.despesa} /> : (
   <>
     <SimNao rotulo={`Entra em Despesas? ${conta}`} valor={r.despesa} disabled={r.travado} onChange={r.escolherDespesa} />
     {r.despesa && (
@@ -83,7 +90,7 @@ const Despesas = ({ r, conta }: { r: Resposta; conta: string }) => (
   </>
 )
 
-const Pix = ({ r, conta }: { r: Resposta; conta: string }) => (
+const Pix = ({ r, conta }: { r: Resposta; conta: string }) => r.travadas.pix !== null ? <Travada texto={r.travadas.pix} /> : (
   <>
     <SimNao rotulo={`Entra no PIX? ${conta}`} valor={r.pix} disabled={r.travado} onChange={r.setPix} />
     {r.pix && (

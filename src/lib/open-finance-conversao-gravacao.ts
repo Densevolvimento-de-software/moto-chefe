@@ -90,12 +90,10 @@ async function contasDeTitularDeOutraRede(tx: Tx, grupo: { id: string; contaId: 
  * conta em dois grupos da mesma Rede) fica para o 4b-2, e até lá recusa.
  */
 async function foraDoGrupo(tx: Tx, grupo: { id: string; contaId: string }, linhas: LinhaLida[]): Promise<ForaDoGrupo> {
-  const correntes = linhas.filter(l => l.tipo === 'corrente')
+  const correntes = linhas.filter(l => l.tipo === 'corrente').map(l => l.contaMcpai)
   const simEmOutroGrupo = { pix: new Set<string>(), despesa: new Set<string>() }
-  for (const { contaMcpai } of correntes) {
-    for (const pergunta of ['pix', 'despesa'] as const) {
-      if ((await buscaDoSim(tx, pergunta, grupo.id, contaMcpai)).length > 0) simEmOutroGrupo[pergunta].add(contaMcpai)
-    }
+  for (const pergunta of ['pix', 'despesa'] as const) {
+    for (const { contaMcpai } of await buscaDoSim(tx, pergunta, grupo.id, correntes)) simEmOutroGrupo[pergunta].add(contaMcpai)
   }
   return { contasDeOutraRede: await contasDeTitularDeOutraRede(tx, grupo), simEmOutroGrupo }
 }

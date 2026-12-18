@@ -27,11 +27,12 @@ afterEach(async () => {
 })
 
 const SEM_RESPOSTA = { despesa: null, desde: null, pix: null, custo: '0,00' }
+const SEM_TRAVA = { despesa: null, pix: null }
 const LINHAS: LinhaDaTela[] = [
   { id: '1', rotulo: 'Banco Alfa · Corrente · final 1234', sumiuEm: null, titular: 'Exemplo Motos Ltda', titularDetalhe: '11.222.333/0001-81',
-    estado: 'nova_sem_resposta', semPerguntas: null, guardadas: null, resposta: SEM_RESPOSTA },
+    estado: 'nova_sem_resposta', semPerguntas: null, guardadas: null, travadas: SEM_TRAVA, resposta: SEM_RESPOSTA },
   { id: '2', rotulo: 'Banco Beta · Poupança · final 7744', sumiuEm: '05/12/2026', titular: 'Não informado', titularDetalhe: null,
-    estado: 'sem_perguntas', semPerguntas: 'poupança fica fora', guardadas: null, resposta: SEM_RESPOSTA },
+    estado: 'sem_perguntas', semPerguntas: 'poupança fica fora', guardadas: null, travadas: SEM_TRAVA, resposta: SEM_RESPOSTA },
 ]
 
 function responder(corpo: unknown) {

@@ -8,7 +8,7 @@ import { montarDom } from '@/test/montar-dom'
 import { clicar, digitar } from '@/test/eventos-dom'
 import { esperar, montarDialogo } from '@/test/dialogo-em-tela'
 import type { ContaGuardada, TitularConhecido } from '@/lib/open-finance-contas'
-import { FRASE_NAO_CONVERTIDO } from '@/lib/open-finance-por-conta'
+import { FRASE_NAO_CONVERTIDO, type TravasDaConta } from '@/lib/open-finance-por-conta'
 import { resumoDaLista } from '../linhas-da-lista'
 
 const { desmontar: desmontarDom } = montarDom()
@@ -45,16 +45,16 @@ const conta = (o: Partial<ContaGuardada> = {}): ContaGuardada =>
 const respondida = (o: Partial<ContaGuardada> = {}) => conta({ respondidoEm: VISTA, ...o })
 
 type Lista = ComponentType<ComponentProps<typeof import('./contas-do-grupo').ContasDoGrupo>>
-type Opcoes = { convertido?: boolean; conhecidos?: ReadonlyMap<string, TitularConhecido>; envolver?: (lista: Lista) => Promise<Lista> }
+type Opcoes = { convertido?: boolean; conhecidos?: ReadonlyMap<string, TitularConhecido>; travas?: ReadonlyMap<string, TravasDaConta>; envolver?: (lista: Lista) => Promise<Lista> }
 
 // Monta a lista; `redesenhar` entrega as contas como a página nova as traria depois de um `router.refresh()`.
-async function montarLista(contas: ContaGuardada[], { convertido = true, conhecidos = new Map(), envolver }: Opcoes = {}) {
+async function montarLista(contas: ContaGuardada[], { convertido = true, conhecidos = new Map(), travas = new Map(), envolver }: Opcoes = {}) {
   globalThis.fetch = (async () => ({ json: async () => ({ ok: true, situacao: 'lida' }) })) as unknown as typeof fetch
   const { ContasDoGrupo } = await import('./contas-do-grupo')
   const props = (cs: ContaGuardada[]) => {
     // A lista usa o id da conta como key: duas contas do fixture com o mesmo id repetem key no React e o teste passa a depender de qual linha ele pega.
     assert.equal(new Set(cs.map(c => c.id)).size, cs.length, 'fixture com id de conta repetido')
-    return { grupoId: 'g1', temUrl: true, temIdsPix: false, convertido, linhas: resumoDaLista(cs, conhecidos).linhas, presentes: cs.length, ultimaLeitura: null }
+    return { grupoId: 'g1', temUrl: true, temIdsPix: false, convertido, linhas: resumoDaLista(cs, conhecidos, travas).linhas, presentes: cs.length, ultimaLeitura: null }
   }
   const t = await montarDialogo(envolver ? await envolver(ContasDoGrupo) : ContasDoGrupo, props(contas))
   await t.act(async () => { await esperar(20) })
@@ -80,7 +80,11 @@ function camada(tag: 'table' | 'ul') {
   const campo = (banco: string, rotulo: string) => [...linha(banco).querySelectorAll('label')].find(l => l.textContent?.startsWith(rotulo))?.querySelector('input') ?? null
   const botaoSalvar = (banco: string) => [...linha(banco).querySelectorAll('button')].find(b => b.textContent === 'Salvar') as HTMLButtonElement | undefined
   const escolher = (banco: string, rotulo: string, sim: boolean) => clicar(radios(banco, rotulo)[sim ? 0 : 1])
-  return { raiz, linha, erro, radios, marcado, campo, botaoSalvar, escolher, tag }
+  // O pedaço da linha que guarda a pergunta: a célula da coluna (tabela) ou o bloco com o título dela (cartão).
+  const pergunta = (banco: string, rotulo: string) => tag === 'table'
+    ? linha(banco).children[rotulo === DESPESAS ? 2 : 3]
+    : [...linha(banco).querySelectorAll('p')].find(p => p.textContent === rotulo)!.parentElement!
+  return { raiz, linha, erro, radios, marcado, campo, botaoSalvar, escolher, pergunta, tag }
 }
 type Camada = ReturnType<typeof camada>
 // ok() e não equal(): o diff de um elemento do JSDOM numa asserção que falha leva minutos para ser impresso.
@@ -368,4 +372,92 @@ test('o selo "nova, sem resposta" aparece só na conta corrente que ainda não f
     assert.ok(c.linha('Banco Nova').textContent?.includes('nova, sem resposta'))
     assert.equal(c.linha('Banco Velha').textContent?.includes('nova, sem resposta'), false)
   })
+})
+
+// Cenário 26 (tela): a pergunta que outro grupo já tem em "Sim" vira texto, sem Sim/Não, só nela. As travas vêm no id da linha, como a página as traz.
+const SUL = { grupo: 'Grupo Sul', rede: 'Exemplo' }
+const NORTE = { grupo: 'Grupo Norte', rede: 'Outra' }
+const travadasEm = (id: string, t: Partial<TravasDaConta>) => new Map<string, TravasDaConta>([[id, { pix: null, despesa: null, ...t }]])
+
+test('PIX travado por outro grupo: o texto no lugar do Sim/Não do PIX, só nele; Despesas segue com Sim/Não e a linha tem Salvar', async () => {
+  await emCadaLayout([conta({ id: 'a', banco: 'Banco Alfa' })], async c => {
+    assert.ok(c.pergunta('Banco Alfa', PIX).textContent?.includes('No PIX de Grupo Sul (Rede Exemplo)'), c.tag)
+    assert.equal(c.radios('Banco Alfa', PIX).length, 0)
+    ausente(c.campo('Banco Alfa', 'Custo do PIX'))
+    assert.equal(c.radios('Banco Alfa', DESPESAS).length, 2)
+    assert.equal(c.pergunta('Banco Alfa', DESPESAS).textContent?.includes('Grupo Sul'), false, 'a trava do PIX não aparece em Despesas')
+    assert.ok(c.botaoSalvar('Banco Alfa'))
+  }, { travas: travadasEm('a', { pix: SUL }) })
+})
+
+test('Despesas travada por outro grupo: o texto no lugar do Sim/Não de Despesas, só nela; o PIX segue com Sim/Não e a linha tem Salvar', async () => {
+  await emCadaLayout([conta({ id: 'a', banco: 'Banco Alfa' })], async c => {
+    assert.ok(c.pergunta('Banco Alfa', DESPESAS).textContent?.includes('Em Despesas de Grupo Norte (Rede Outra)'), c.tag)
+    assert.equal(c.radios('Banco Alfa', DESPESAS).length, 0)
+    ausente(c.campo('Banco Alfa', 'Desde quando'))
+    assert.equal(c.radios('Banco Alfa', PIX).length, 2)
+    assert.equal(c.pergunta('Banco Alfa', PIX).textContent?.includes('Grupo Norte'), false, 'a trava de Despesas não aparece no PIX')
+    assert.ok(c.botaoSalvar('Banco Alfa'))
+  }, { travas: travadasEm('a', { despesa: NORTE }) })
+})
+
+test('as duas perguntas travadas, cada uma por um grupo: dois textos, sem Sim/Não e sem Salvar', async () => {
+  await emCadaLayout([conta({ id: 'a', banco: 'Banco Alfa' })], async c => {
+    assert.ok(c.pergunta('Banco Alfa', DESPESAS).textContent?.includes('Em Despesas de Grupo Norte (Rede Outra)'), c.tag)
+    assert.ok(c.pergunta('Banco Alfa', PIX).textContent?.includes('No PIX de Grupo Sul (Rede Exemplo)'))
+    ausente(c.linha('Banco Alfa').querySelector('[role="group"], button, input'), 'sem controles')
+  }, { travas: travadasEm('a', { pix: SUL, despesa: NORTE }) })
+})
+
+test('a trava de uma linha não aparece na outra', async () => {
+  await emCadaLayout([conta({ id: 'a', banco: 'Banco Alfa' }), conta({ id: 'b', banco: 'Banco Beta', final: '1111' })], async c => {
+    assert.equal(c.radios('Banco Alfa', PIX).length, 0)
+    assert.equal(c.radios('Banco Beta', PIX).length, 2)
+    assert.equal(c.linha('Banco Beta').textContent?.includes('Grupo Sul'), false)
+  }, { travas: travadasEm('a', { pix: SUL }) })
+})
+
+test('com o PIX travado o Salvar só espera Despesas e manda "Não" no PIX; com Despesas travada, só espera o PIX e manda "Não" em Despesas', async () => {
+  await emCadaLayout([conta({ id: 'linha-1' })], async c => {
+    assert.equal(c.botaoSalvar('Banco Ficticio')?.disabled, true, 'falta Despesas')
+    await c.escolher('Banco Ficticio', DESPESAS, true)
+    await digitar(c.campo('Banco Ficticio', 'Desde quando')!, '2026-03-05')
+    assert.equal(c.botaoSalvar('Banco Ficticio')?.disabled, false)
+    await clicar(c.botaoSalvar('Banco Ficticio'))
+    assert.deepEqual(salvar.mock.calls.map(x => x.arguments), [['g1', 'linha-1', { despesa: true, despesaDesde: '2026-03-05', pix: false }]], c.tag)
+  }, { travas: travadasEm('linha-1', { pix: SUL }) })
+
+  zerarFronteiras()
+  await emCadaLayout([conta({ id: 'linha-2' })], async c => {
+    assert.equal(c.botaoSalvar('Banco Ficticio')?.disabled, true, 'falta o PIX')
+    await c.escolher('Banco Ficticio', PIX, true)
+    await digitar(c.campo('Banco Ficticio', 'Custo do PIX')!, '0,80')
+    await clicar(c.botaoSalvar('Banco Ficticio'))
+    assert.deepEqual(salvar.mock.calls.map(x => x.arguments), [['g1', 'linha-2', { despesa: false, despesaDesde: null, pix: true, custo: '0,80' }]], c.tag)
+  }, { travas: travadasEm('linha-2', { despesa: NORTE }) })
+})
+
+test('a conta travada por outro grupo não leva o selo "nova, sem resposta"; a nova sem trava continua com ele', async () => {
+  await emCadaLayout([conta({ id: 'a', banco: 'Banco Travada' }), conta({ id: 'b', banco: 'Banco Nova', final: '1111' })], async c => {
+    assert.equal(c.linha('Banco Travada').textContent?.includes('nova, sem resposta'), false)
+    assert.ok(c.linha('Banco Nova').textContent?.includes('nova, sem resposta'))
+  }, { travas: travadasEm('a', { pix: SUL }) })
+})
+
+// O JSDOM não carrega o CSS: o teste prova a classe; que a tabela cabe na página com o texto comprido é medido no navegador (`scrollWidth` do contêiner).
+test('o texto da pergunta travada quebra linha (a célula da tabela não quebra por padrão)', async () => {
+  const lista = await montarLista([conta({ id: 'a', banco: 'Banco Alfa' })], { travas: travadasEm('a', { pix: { grupo: 'Grupo Com Nome Muito Comprido Mesmo', rede: 'Rede Tambem Comprida' } }) })
+  try {
+    for (const tag of ['table', 'ul'] as const) {
+      assert.ok(camada(tag).pergunta('Banco Alfa', PIX).querySelector('p.whitespace-normal'), tag)
+    }
+  } finally { await lista.desmontar() }
+})
+
+test('travado e sem conversão: o texto da trava aparece, as outras perguntas ficam travadas e sem Salvar', async () => {
+  await emCadaLayout([conta({ id: 'a', banco: 'Banco Alfa' })], async c => {
+    assert.ok(c.pergunta('Banco Alfa', PIX).textContent?.includes('No PIX de Grupo Sul (Rede Exemplo)'), c.tag)
+    assert.ok(c.radios('Banco Alfa', DESPESAS).every(r => r.disabled))
+    ausente(c.botaoSalvar('Banco Alfa'))
+  }, { convertido: false, travas: travadasEm('a', { pix: SUL }) })
 })

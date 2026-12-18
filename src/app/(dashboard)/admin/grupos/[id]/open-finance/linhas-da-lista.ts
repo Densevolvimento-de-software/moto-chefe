@@ -6,19 +6,21 @@ import { dataEAsHoraBrt, dataPuraBr, diaBrt } from '@/lib/data-venda'
 import { formatarCpfCnpj } from '@/lib/documento'
 import type { ContaGuardada, TitularConhecido } from '@/lib/open-finance-contas'
 import type { TipoDaConta } from '@/lib/open-finance-leitura'
-import { estadoDaConta, type EstadoDaConta } from '@/lib/open-finance-por-conta'
+import { estadoDaConta, type EstadoDaConta, type OutroGrupoComSim, type TravasDaConta } from '@/lib/open-finance-por-conta'
 
 /** Com que a tela começa cada pergunta: `null` até a conta ser respondida. `custo` é o texto do campo, em % (taxa 0.008 = "0,80"). */
 export type RespostaDaTela = { despesa: boolean | null; desde: string | null; pix: boolean | null; custo: string }
 
 export type LinhaDaTela = {
   id: string; rotulo: string; sumiuEm: string | null; titular: string; titularDetalhe: string | null
-  /** `estadoDaConta`, a função do servidor, sem a trava de outro grupo (ela entra no 3b-3): a conta ainda não respondida que outro grupo já tem em "Sim" sai como `nova_sem_resposta`, e o servidor recusa o "Sim" com a frase da trava. */
+  /** `estadoDaConta`, a função do servidor, com a mesma informação que ele usa: a conta ainda não respondida que outro grupo já tem em "Sim" sai como `travada_outro_grupo`. */
   estado: EstadoDaConta
   /** Frase no lugar das duas perguntas (poupança e cartão); `null` nas contas correntes. */
   semPerguntas: string | null
   /** Texto de cada pergunta, sem Sim/Não nem Salvar (conta que sumiu e titular de outra Rede); `null` quando a conta recebe resposta. */
   guardadas: { despesa: string; pix: string } | null
+  /** Texto no lugar de cada pergunta que outro grupo já tem em "Sim", sem Sim/Não ("No PIX de G (Rede R)"); `null` na pergunta que segue respondível. */
+  travadas: { despesa: string | null; pix: string | null }
   resposta: RespostaDaTela
 }
 
@@ -34,6 +36,10 @@ function titularDaTela(documento: string | null, conhecido: TitularConhecido | u
 
 const SEM_PERGUNTAS: Partial<Record<TipoDaConta, string>> = { poupanca: 'poupança fica fora', cartao: 'aparece em Cartões' }
 const NAO_ENTRA = 'Não entra'
+const NENHUMA_TRAVADA: LinhaDaTela['travadas'] = { despesa: null, pix: null }
+const SEM_TRAVAS: TravasDaConta = { pix: null, despesa: null }
+
+const travadaEmTexto = (onde: string, o: OutroGrupoComSim | null) => (o ? `${onde} ${o.grupo} (Rede ${o.rede})` : null)
 
 const custoDoCampo = (taxa: string) => percentualDoPix(Number(taxa)).replace('%', '')
 
@@ -47,11 +53,14 @@ function respostasEmTexto(c: ContaGuardada): { despesa: string; pix: string } {
 // "16/12/2026 às 17h19": a hora de Brasília, com "h" entre hora e minuto.
 const comHoraEmH = (d: Date) => dataEAsHoraBrt(d).replace(/:(\d{2})$/, 'h$1')
 
-export function resumoDaLista(contas: ContaGuardada[], conhecidos: ReadonlyMap<string, TitularConhecido>) {
+/** `travasPorLinha`: o outro grupo com "Sim" em cada pergunta, por id de linha (`travasDoGrupo`); linha sem entrada não tem trava. */
+export function resumoDaLista(contas: ContaGuardada[], conhecidos: ReadonlyMap<string, TitularConhecido>, travasPorLinha: ReadonlyMap<string, TravasDaConta>) {
   const linhas: LinhaDaTela[] = contas.map(c => {
     const conhecido = c.titularDocumento ? conhecidos.get(c.titularDocumento) : undefined
-    // `travadaPix`/`travadaDespesa` ficam falsos: a tela ainda não sabe do "Sim" em outro grupo (3b-3).
-    const estado = estadoDaConta({ ...c, titularDeOutraRede: conhecido?.tipo === 'outra_rede', travadaPix: false, travadaDespesa: false })
+    const trava = travasPorLinha.get(c.id) ?? SEM_TRAVAS
+    const estado = estadoDaConta({ ...c, titularDeOutraRede: conhecido?.tipo === 'outra_rede', travadaPix: trava.pix !== null, travadaDespesa: trava.despesa !== null })
+    // Quem não recebe resposta (sumida, de outra Rede, poupança, cartão) já mostra outro texto, e o nome do outro grupo não chega à tela.
+    const recebeResposta = estado !== 'sumiu' && estado !== 'titular_outra_rede' && estado !== 'sem_perguntas'
     return {
       id: c.id,
       rotulo: `${c.banco} · ${TIPO[c.tipo]}${c.final ? ` · final ${c.final}` : ''}`,
@@ -60,6 +69,7 @@ export function resumoDaLista(contas: ContaGuardada[], conhecidos: ReadonlyMap<s
       estado,
       semPerguntas: estado === 'sem_perguntas' ? SEM_PERGUNTAS[c.tipo] ?? null : null,
       guardadas: estado === 'sumiu' ? respostasEmTexto(c) : estado === 'titular_outra_rede' ? { despesa: NAO_ENTRA, pix: NAO_ENTRA } : null,
+      travadas: recebeResposta ? { despesa: travadaEmTexto('Em Despesas de', trava.despesa), pix: travadaEmTexto('No PIX de', trava.pix) } : NENHUMA_TRAVADA,
       resposta: { despesa: c.respondidoEm ? c.despesa : null, desde: c.despesaDesde, pix: c.respondidoEm ? c.pix : null, custo: custoDoCampo(c.pixCustoTaxa) },
     }
   })
