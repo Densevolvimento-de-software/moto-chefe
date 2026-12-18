@@ -77,6 +77,30 @@ test('mais de um motivo: uma chamada com "Nada mudou." uma vez e um item por mot
   assert.equal(tres.tipo === 'erro' && tres.itens[0], 'O grupo está inativo. Ative o grupo em Editar grupo e converta de novo.')
 })
 
+// Motivo que conta (sobra, titular de outra Rede, "Sim" em outro grupo, diverge) escreve a frase com as contagens: sem elas a frase sairia com zeros
+// ("0 contas já respondem...") dizendo o que não é verdade. `null` ou chave ausente só vale para o motivo que não conta nada.
+const MOTIVOS_QUE_CONTAM: MotivoDaRecusa[] = ['sobra', 'titular_de_outra_rede', 'sim_em_outro_grupo', 'diverge']
+const MOTIVOS_QUE_NAO_CONTAM: (MotivoDaRecusa | 'ja_convertido')[] = ['grupo_inativo', 'sem_url_propria', 'custo_acima_do_teto', 'leitura_invalida', 'sem_contas', 'ja_convertido']
+const SEM_RESULTADO = { tipo: 'erro', frase: 'Não deu para saber o resultado. Atualize a página para ver se o grupo foi convertido.', itens: [] }
+
+for (const motivo of MOTIVOS_QUE_CONTAM) {
+  test(`recusa por ${motivo} sem contagens (nula ou ausente): frase genérica, não a frase com zeros`, () => {
+    const fora = (r: unknown) => fraseDoResultado(r as ResultadoDaConversaoNoGrupo)
+    assert.deepEqual(fraseDoResultado(recusada([motivo], null)), SEM_RESULTADO, 'contagens nulas')
+    assert.deepEqual(fora({ ok: false, situacao: 'recusada', motivos: [motivo] }), SEM_RESULTADO, 'contagens ausentes')
+    assert.deepEqual(fora({ ok: false, situacao: 'recusada', motivos: ['grupo_inativo', motivo], contagens: null }), SEM_RESULTADO, 'junto de um motivo que não conta')
+  })
+}
+
+for (const motivo of MOTIVOS_QUE_NAO_CONTAM) {
+  test(`recusa por ${motivo} sem contagens (nula ou ausente): a frase do próprio motivo`, () => {
+    const fora = (r: unknown) => fraseDoResultado(r as ResultadoDaConversaoNoGrupo)
+    const esperada = { tipo: 'erro', frase: FRASES_DE_UM_MOTIVO.find(([, m]) => m === motivo)?.[3], itens: [] }
+    assert.deepEqual(fraseDoResultado(recusada([motivo], null)), esperada, 'contagens nulas')
+    assert.deepEqual(fora({ ok: false, situacao: 'recusada', motivos: [motivo] }), esperada, 'contagens ausentes')
+  })
+}
+
 const FRASE_SEM_RESULTADO = 'Não deu para saber o resultado. Atualize a página para ver se o grupo foi convertido.'
 const FRASE_DESLIGADA = 'A liberação deste grupo está desligada. Nada mudou. Atualize a página.'
 
