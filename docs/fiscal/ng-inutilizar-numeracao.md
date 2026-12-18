@@ -44,7 +44,7 @@ O que não é documentado e vale por decisão do Luis (#655): faixa repetida ou 
 | Consultar a inutilização | https://docs.notagateway.com.br/v2/reference/consulta-inutiliza%C3%A7%C3%A3o-de-n%C3%BAmero-da-nota-fiscal | `GET /v2/empresas/{empresaId}/nf-e/inutilizacao/{id}` |
 | XML da inutilização | https://docs.notagateway.com.br/v2/reference/consultar-xml-de-inutiliza%C3%A7%C3%A3o-1 | `GET /v2/empresas/{empresaId}/nf-e/inutilizacao/{id}/xml` (`retInutNFe`; `cStat` 102 = inutilização homologada) |
 
-A página da consulta não documenta os campos da resposta (o exemplo do 200 é `{}`) e lista só as respostas 200, 400 (exemplo `{"Message": "The request is invalid."}`), 401, 403 e 500: não lista 404 nem o código `NFe0001` (a resposta para id desconhecido está em "O que a doc NÃO diz").
+A página da consulta (`updatedAt` `2026-11-26T22:17:50.000Z`, consultado em 18/12/2026) não documenta os campos da resposta (o exemplo do 200 é `{}`) e lista só as respostas 200, 400 (exemplo `{"Message": "The request is invalid."}`), 401, 403 e 500: não lista 404 nem o código `NFe0001` (a resposta para id desconhecido está em "O que a doc NÃO diz").
 
 ## Status
 
