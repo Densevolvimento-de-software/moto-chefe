@@ -2,7 +2,7 @@
 // do PIX vem do próprio código na hora do teste, para nenhum dado de cliente ser copiado para cá.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { BANCOS_FORA_DO_PIX_POR_CNPJ, type ContaDaUrl } from './mcpai'
+import { BANCO_NAO_INFORMADO, BANCOS_FORA_DO_PIX_POR_CNPJ, type ContaDaUrl } from './mcpai'
 import {
   contaGuardadaNoJeitoDeHoje, conversaoConfere, liberacoesDasRespostas, respostasDaConversao,
   type ConfigDeHoje, type ForaDoGrupo, type Liberacoes, type RespostaGuardada, type RespostaProposta,
@@ -374,6 +374,33 @@ test('trava: Despesas pela linha por banco alcança só a conta do CNPJ do grupo
   assert.equal(entraHoje(guardadaEm('x', { titularDocumento: CNPJ }), { linhasDespesa }).despesa, true)
   assert.equal(entraHoje(guardadaEm('x', { titularDocumento: CNPJ, banco: 'Banco C' }), { linhasDespesa }).despesa, false)
   assert.equal(entraHoje(guardadaEm('x'), { linhasDespesa }).despesa, false)
+})
+
+// A leitura guarda `Banco não informado` na conta que só tem marketingName; o sync compara a linha por banco com o marketingName, que a linha guardada não tem.
+test('trava: a conta guardada sem banco (só marketingName) casa com QUALQUER linha por banco de H, e só a do CNPJ de H; o banco guardado diferente da linha não casa', () => {
+  const linhasDespesa = [linhaPorBanco('Banco X', null)]
+  const semBanco = guardadaEm('x', { titularDocumento: CNPJ, banco: BANCO_NAO_INFORMADO })
+  assert.equal(entraHoje(semBanco, { linhasDespesa }).despesa, true)
+  assert.equal(entraHoje(guardadaEm('x', { titularDocumento: CNPJ, banco: 'Banco Y' }), { linhasDespesa }).despesa, false)
+  assert.equal(entraHoje(guardadaEm('x', { titularDocumento: OUTRO_CNPJ, banco: BANCO_NAO_INFORMADO }), { linhasDespesa }).despesa, false, 'a linha por banco nunca alcança conta de outro CNPJ')
+  assert.equal(entraHoje(guardadaEm('x', { titularDocumento: null, banco: BANCO_NAO_INFORMADO }), { linhasDespesa }).despesa, false)
+  assert.equal(entraHoje(semBanco, { linhasDespesa: [] }).despesa, false, 'H sem linha por banco não trava')
+  assert.equal(entraHoje(semBanco, { linhasDespesa, chavePropria: false }).despesa, true, 'a linha por banco do CNPJ de H vale sem URL própria, como no sync')
+  assert.equal(entraHoje({ ...semBanco, tipo: 'poupanca' }, { linhasDespesa }).despesa, false)
+})
+
+// Só a trava (linha guardada) é larga; a conversão lê a conta ao vivo e compara a linha por banco com o nome que o sync vê (o marketingName).
+test('conversão: a conta só com marketingName casa com a linha por banco que tem esse nome; com outro nome a linha sobra e a conversão recusa', () => {
+  const soMarketing = conta('c-mkt', { bank: undefined, name: undefined, marketingName: 'Banco M' })
+  assert.equal(resposta(respostasOk([soMarketing], { linhasDespesa: [linhaPorBanco('Banco M', null)] }), 'c-mkt').despesa, true)
+  const outroNome = converter([soMarketing], { linhasDespesa: [linhaPorBanco('Banco X', null)] })
+  assert.equal(outroNome.ok, false)
+})
+
+test('trava: a conta guardada sem banco não casa com a linha por conta de outra conta, e a linha por conta dela continua valendo', () => {
+  const semBanco = guardadaEm('x', { titularDocumento: CNPJ, banco: BANCO_NAO_INFORMADO })
+  assert.equal(entraHoje(semBanco, { linhasDespesa: [linhaPorConta('outra', null)] }).despesa, false)
+  assert.equal(entraHoje(semBanco, { linhasDespesa: [linhaPorConta('x', null)] }).despesa, true)
 })
 
 test('trava: Despesas pela linha por conta alcança a conta de outro CNPJ com a chave ligada e com URL própria; desligada ou sem URL própria, não', () => {

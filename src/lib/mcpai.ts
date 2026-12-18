@@ -601,11 +601,14 @@ export function tipoDoCreditoConciliavel(t: {
   return null
 }
 
+/** O nome da conta sem `bank` nem `name`. A leitura guarda este texto na conta que só tem `marketingName`, que ela tira de propósito. */
+export const BANCO_NAO_INFORMADO = 'Banco não informado'
+
 // Nem todo banco preenche "bank" no Open Finance (Londrina, #861, só tem marketingName/name).
 // Quem tem "bank" segue com ele: as listas por CNPJ acima comparam esse nome. O name vem antes do
 // marketingName porque em Londrina o marketingName é "Agência: … | Conta: …", que iria para a tela e o log.
 export function nomeDaConta(c: { bank?: string | null; marketingName?: string | null; name?: string | null }): string {
-  return c.bank || c.name || c.marketingName || 'Banco não informado'
+  return c.bank || c.name || c.marketingName || BANCO_NAO_INFORMADO
 }
 
 export async function buscarPixRecebidos(dataInicio: Date, dataFim: Date, grupo: { id: string; cnpj: string }): Promise<ResultadoPix> {

@@ -4,7 +4,7 @@
 // passa tudo por parâmetro; a decisão de hoje é a do próprio sync (`contaLidaNoSync`, `bancoEntraNoPix`, `inicioDaContaNaDespesa`).
 import { hojeBrt } from './data-venda'
 import { idsContasLiberadas, inicioDaContaNaDespesa, linhasEmVigor, type ContaLiberadaDespesa, type SaidaDaConta } from './despesa-contas-liberadas'
-import { bancoEntraNoPix, contaLidaNoSync, mesmoCnpj, nomeDaConta, type ContaDaUrl } from './mcpai'
+import { BANCO_NAO_INFORMADO, bancoEntraNoPix, contaLidaNoSync, mesmoCnpj, nomeDaConta, type ContaDaUrl } from './mcpai'
 import { linhasDaLeitura } from './open-finance-leitura'
 import { contaEntraEmDespesas, contaEntraNoPix, TETO_CUSTO_DA_CONTA, type ContaDoGrupo } from './open-finance-por-conta'
 
@@ -146,12 +146,17 @@ export type ContaGuardadaParaTrava = { contaMcpai: string; itemMcpai: string | n
  * A conta guardada, de outro grupo, entra hoje no PIX ou em Despesas deste grupo? É a trava contra o grupo ainda não convertido: a regra de hoje
  * é a do sync, aplicada sobre a linha guardada. Trava a mais, nunca a menos: ignora a lista fixa do PIX (a linha guarda o banco sem o marketingName,
  * que a lista compara) e trata toda corrente como `CHECKING_ACCOUNT` (a linha não guarda o subtype), então a conexão libera todas as correntes dela.
- * Poupança e cartão nunca entram.
+ * Poupança e cartão nunca entram. A conta guardada como `Banco não informado` não diz o nome que o sync compara com a linha de Despesas por banco
+ * (o `marketingName`, que a leitura não guarda): ela casa com QUALQUER linha por banco de H que valha para ela (a do CNPJ de H), a trava a mais
+ * em vez de deixar passar uma conta que H importa hoje.
  */
 export function contaGuardadaNoJeitoDeHoje(conta: ContaGuardadaParaTrava, hoje: JeitoDeHojeDoGrupo): { pix: boolean; despesa: boolean } {
   if (conta.tipo !== 'corrente') return { pix: false, despesa: false }
   const c = { id: conta.contaMcpai, item_id: conta.itemMcpai ?? undefined, subtype: 'CHECKING_ACCOUNT', taxNumber: conta.titularDocumento ?? undefined }
-  const { pix, naDespesa } = contaNoJeitoDeHoje(c, conta.banco, jeitoDeHoje(hoje))
+  const jeito = jeitoDeHoje(hoje)
+  // Com o nome da conta posto em toda linha por banco, `inicioDaContaNaDespesa` (a regra do sync) acha as linhas que valem e o menor início.
+  const linhas = conta.banco === BANCO_NAO_INFORMADO ? jeito.linhas.map(l => (l.contaId === null ? { ...l, banco: conta.banco } : l)) : jeito.linhas
+  const { pix, naDespesa } = contaNoJeitoDeHoje(c, conta.banco, { ...jeito, linhas })
   return { pix, despesa: naDespesa.entra }
 }
 

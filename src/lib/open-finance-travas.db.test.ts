@@ -10,6 +10,7 @@ import { apagarContasSemeadas, cnpjDeTeste, semearContaBase, semearUsuario, type
 import { desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
 import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
 import { cifrar } from '@/lib/cripto'
+import { BANCO_NAO_INFORMADO } from '@/lib/mcpai'
 import { fraseDaTrava } from '@/lib/open-finance-por-conta'
 
 const url = process.env.TEST_DATABASE_URL
@@ -337,6 +338,25 @@ test('T3, Despesas pela linha por banco de H: a conta do CNPJ de H naquele banco
   assert.equal((await travasDe(g, outroBanco))?.pix?.grupo, h.nome)
 })
 
+// A leitura guarda `Banco não informado` na conta que só tem marketingName; o sync de H compara a linha por banco com esse marketingName, que a linha guardada não tem.
+test('T3, Despesas pela linha por banco de H: a conta guardada sem banco (só marketingName) do CNPJ de H trava com qualquer linha por banco; o banco guardado diferente da linha não', async () => {
+  const g = await semearRede('g')
+  await converterGrupo(g)
+  const h = await semearH(g, { url: false })
+  await linhaDeDespesa(h.grupoId, 'Banco X', null)
+  const cnpjDeH = await cnpjDoGrupo(h.grupoId)
+  const semBanco = await linha(g, nova(), { titularDocumento: cnpjDeH, banco: BANCO_NAO_INFORMADO })
+  const outroBanco = await linha(g, nova(), { titularDocumento: cnpjDeH, banco: 'Banco Y' })
+  const outroCnpj = await linha(g, nova(), { titularDocumento: await cnpjDoGrupo(g.grupoId), banco: BANCO_NAO_INFORMADO })
+
+  assert.equal(await salvar(g, semBanco, PEDE_DESPESA), fraseDaTrava('despesa', h.nome))
+  assert.equal((await gravado(semBanco)).despesa, false)
+  assert.equal((await travasDe(g, semBanco))?.despesa?.grupo, h.nome)
+  assert.equal((await travasDe(g, outroBanco))?.despesa, null, 'o banco guardado "Banco Y" não é o da linha "Banco X"')
+  assert.equal(await salvar(g, outroBanco, PEDE_DESPESA), null)
+  assert.equal((await travasDe(g, outroCnpj))?.despesa ?? null, null, 'a linha por banco de H nunca alcança conta de outro CNPJ')
+})
+
 test('T3 só olha o grupo não convertido, ativo e da mesma Rede: H convertido vale só pela resposta dele; H inativo e H de outra Rede não travam', async () => {
   const g = await semearRede('g')
   await converterGrupo(g)
@@ -390,6 +410,8 @@ test('a página trava a pergunta exatamente quando o Salvar recusa o "Sim" nela,
     { rotulo: 'id da conexão no Editar grupo', ids: (_, conexao) => [conexao], semear: async () => ({}), pix: true, despesa: false },
     { rotulo: 'linha de Despesas por conta', semear: async (h, conta) => { await linhaDeDespesa(h.grupoId, 'Banco A', conta); return {} }, pix: false, despesa: true },
     { rotulo: 'CNPJ de H e linha de Despesas por banco', semear: async h => { await linhaDeDespesa(h.grupoId, 'Banco A', null); return { titularDocumento: await cnpjDoGrupo(h.grupoId) } }, pix: true, despesa: true },
+    { rotulo: 'CNPJ de H, banco guardado sem nome e linha de Despesas por banco', semear: async h => { await linhaDeDespesa(h.grupoId, 'Banco X', null); return { titularDocumento: await cnpjDoGrupo(h.grupoId), banco: BANCO_NAO_INFORMADO } }, pix: true, despesa: true },
+    { rotulo: 'CNPJ de H, banco guardado diferente da linha de Despesas por banco', semear: async h => { await linhaDeDespesa(h.grupoId, 'Banco X', null); return { titularDocumento: await cnpjDoGrupo(h.grupoId), banco: 'Banco Y' } }, pix: true, despesa: false },
     { rotulo: 'nenhum jeito de hoje', semear: async () => ({}), pix: false, despesa: false },
   ]
   await ligarLiberacao(db, CHAVE_DESPESA, 'todos')
