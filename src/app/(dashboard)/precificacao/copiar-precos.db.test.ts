@@ -193,7 +193,8 @@ test('pedido forjado: destino de outra Conta, de outro grupo, CD, desativado, in
     ['id inexistente', randomUUID()], ['não é UUID', 'nao-e-uuid'], ['null', null], ['objeto', { id: s.d1 }], ['lista dentro da lista', [s.d1]],
   ]
   for (const [rotulo, ruim] of forjados) await recusada(s.origem, [s.d1, ruim], NAO_ENCONTRADA, rotulo)
-  await recusada(s.origem, Array.from({ length: 51 }, () => randomUUID()), NAO_ENCONTRADA, 'mais lojas que o limite')
+  // 51 pedidos da mesma loja boa: sem o limite do pedido passariam (a repetida conta uma vez).
+  await recusada(s.origem, Array.from({ length: 51 }, () => s.d1), NAO_ENCONTRADA, 'mais lojas que o limite')
   await recusada(s.origem, 'não é lista', NAO_ENCONTRADA, 'destinos que não são lista')
 })
 test('origem forjada (outra Conta, outro grupo, CD, desativada, inexistente, lixo) recebe a mesma frase e nada é copiado', async () => {
