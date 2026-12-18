@@ -91,6 +91,16 @@ test('titular em conflito: só o cartão cuja conexão tem dois titulares; sem t
   )
 })
 
+test('conexão: o item_id do mcp.ai vai em cada linha, do banco e do cartão; ausente ou vazio fica sem conexão', () => {
+  const linhas = lida([
+    banco({ id: 'b1', item_id: 'cx1' }),
+    banco({ id: 'b2', item_id: undefined }),
+    banco({ id: 'b3', item_id: '' }),
+    cartao({ id: 'c1', item_id: 'cx2' }),
+  ])
+  assert.deepEqual(linhas.map(l => [l.contaMcpai, l.itemMcpai]), [['b1', 'cx1'], ['b2', null], ['b3', null], ['c1', 'cx2']])
+})
+
 test('conta repetida na resposta vira uma linha só, a primeira', () => {
   const linhas = lida([banco({ id: 'b1', bank: 'Primeiro' }), banco({ id: 'b2' }), banco({ id: 'b1', bank: 'Repetida' })])
   assert.deepEqual(linhas.map(l => [l.contaMcpai, l.banco]), [['b1', 'Primeiro'], ['b2', 'Banco A']])
