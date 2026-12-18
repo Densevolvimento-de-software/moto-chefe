@@ -53,9 +53,8 @@ async function semearRede(rotulo: string): Promise<Rede> {
   const auxId = await semearUsuario(db, base, { papel: 'aux_adm', comConta: true })
   return { ...base, adminId, auxId, grupoNome, redeNome: base.nome }
 }
-/** Outro grupo na mesma Rede, também com URL própria. */
-async function semearOutroGrupo(rede: Rede) {
-  const nome = `Grupo ${randomUUID().slice(0, 8)}`
+/** Outro grupo na mesma Rede. */
+async function semearOutroGrupo(rede: Rede, nome = `Grupo ${randomUUID().slice(0, 8)}`) {
   const [g] = await db.insert(schema.grupos).values({ contaId: rede.contaId, nome, cnpj: cnpjDeTeste() }).returning({ id: schema.grupos.id })
   return { contaId: rede.contaId, grupoId: g.id, nome }
 }
@@ -176,6 +175,21 @@ test('o ID que o grupo já tinha não trava o Salvar (a tela manda a lista intei
   assert.deepEqual(await editar(h.grupoId, { mcpaiContasPix: '' }), { ok: true, dados: { aviso: null } })
   assert.deepEqual(await idsDoGrupo(h.grupoId), [])
   assert.deepEqual(await editar(h.grupoId, { mcpaiContasPix: antiga }), recusa(fraseDaTrava('pix', g.nome)))
+  assert.deepEqual(await idsDoGrupo(h.grupoId), [])
+})
+
+test('duas contas travadas por grupos diferentes: a frase leva sempre o nome que vem primeiro em ordem alfabética, qualquer que seja a ordem dos IDs', async () => {
+  const h = await semearRede('h')
+  const marca = randomUUID().slice(0, 8)
+  const [b, a] = [await semearOutroGrupo(h, `Grupo B ${marca}`), await semearOutroGrupo(h, `Grupo A ${marca}`)]
+  const [contaDeB, contaDeA] = [`conta-a-${marca}`, `conta-z-${marca}`]
+  await comSimNoPix(b, contaDeB)
+  await comSimNoPix(a, contaDeA)
+  comoAdmin(h)
+
+  for (const ids of [[contaDeB, contaDeA], [contaDeA, contaDeB]]) {
+    assert.deepEqual(await editar(h.grupoId, { mcpaiContasPix: ids.join(', ') }), recusa(fraseDaTrava('pix', a.nome)))
+  }
   assert.deepEqual(await idsDoGrupo(h.grupoId), [])
 })
 
