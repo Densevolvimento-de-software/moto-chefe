@@ -7,6 +7,8 @@ import { getGrupoAtivo } from '@/lib/grupo'
 import { custoPixTaxaDoGrupo } from '@/lib/custo-pix-grupo'
 import { lojaDaTelaDeTaxas, taxasDaLoja } from '@/lib/taxas-da-loja'
 import { veOGrupoInteiro } from '@/lib/lojas-do-escopo'
+import { CHAVE_COPIAR_PRECOS_LOJAS } from '@/lib/liberacao-gradual-lista'
+import { liberadaNaSessao } from '@/lib/liberacao-gradual-uso'
 import { SeletorDeLoja } from '@/components/seletor-de-loja'
 import { asc, eq, and, ne, sql } from 'drizzle-orm'
 import { PrecificacaoClient } from './components/precificacao-client'
@@ -36,6 +38,10 @@ export default async function PrecificacaoPage({ searchParams }: { searchParams?
     )
   }
   const lojaId = loja.id
+  // Quem não é admin fica com a loja do cadastro (a escolha é ignorada no servidor): o seletor só confundiria.
+  const comSeletor = veOGrupoInteiro(usuario.papel) && lojasDoSeletor.length >= 2
+  // Copiar preços (#932): só com o seletor e com a chave ligada para o grupo da loja dele; a action decide de novo no servidor.
+  const copiarPara = (comSeletor && await liberadaNaSessao(usuario, CHAVE_COPIAR_PRECOS_LOJAS)) ? lojasDoSeletor.filter(l => l.id !== lojaId) : []
 
   const [taxasRow, custoPixTaxa, precos, catalogo, estoqueDisponivel, lojasEntrada] = await Promise.all([
     taxasDaLoja(lojaId),
@@ -121,8 +127,7 @@ export default async function PrecificacaoPage({ searchParams }: { searchParams?
           Configure as taxas de cada loja e os valores mínimos por modelo
         </p>
       </div>
-      {/* Quem não é admin fica com a loja do cadastro (a escolha é ignorada no servidor): o seletor só confundiria. */}
-      {veOGrupoInteiro(usuario.papel) && lojasDoSeletor.length >= 2 && <SeletorDeLoja rotulo="Loja" lojas={lojasDoSeletor} lojaAtual={lojaId} className="sm:h-9" />}
+      {comSeletor && <SeletorDeLoja rotulo="Loja" lojas={lojasDoSeletor} lojaAtual={lojaId} className="sm:h-9" />}
       <PrecificacaoClient
         key={lojaId}
         lojaId={loja.id}
@@ -141,6 +146,7 @@ export default async function PrecificacaoPage({ searchParams }: { searchParams?
         modelos={modelos}
         padraoSimulador={taxasRow?.padraoSimulador ?? 'taxas'}
         lojasEntradaMinima={lojasEntrada}
+        copiarPara={copiarPara}
       />
     </div>
   )
