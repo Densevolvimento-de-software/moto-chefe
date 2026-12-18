@@ -19,6 +19,9 @@ export const CHAVE_GRUPO_VARIOS_CNPJS = 'grupo_varios_cnpjs' as const
 // Open Finance conta a conta (#634, ADR-0028): leitura e lista das contas da URL do mcp.ai, por grupo. Decide pelo grupo do
 // registro, nunca pelo grupo ativo do menu. Desligada, a rota recusa e nenhuma tela de hoje muda.
 export const CHAVE_OPEN_FINANCE_POR_CONTA = 'open_finance_por_conta' as const
+// Precificação: copiar os preços de uma loja para outras do grupo (#932). Decide pelo grupo da loja de origem, que o servidor confere
+// ser o do grupo ativo. Desligada, a Precificação fica como era, sem o botão, e a ação recusa.
+export const CHAVE_COPIAR_PRECOS_LOJAS = 'copiar_precos_lojas' as const
 
 // Lista única das Liberações gradual (ADR-0022). A chave fica gravada no banco: renomear uma chave
 // perde o estado dela. Tirar uma chave daqui é o passo de remoção (#365).
@@ -34,6 +37,7 @@ export const LIBERACOES_GRADUAIS = [
   { chave: CHAVE_OPEN_FINANCE_POR_CONTA, nome: 'Open Finance: respostas por conta' },
   { chave: CHAVE_MOVER_MOTO_OUTRO_CNPJ, nome: 'Entrada: moto de outro CNPJ do grupo' },
   { chave: CHAVE_CANCELAR_VENDA_DEVOLVIDA, nome: 'Vendas: cancelar venda com NF devolvida' },
+  { chave: CHAVE_COPIAR_PRECOS_LOJAS, nome: 'Precificação: copiar preços para outras lojas' },
 ] as const
 
 export type ChaveLiberacao = (typeof LIBERACOES_GRADUAIS)[number]['chave']
