@@ -66,3 +66,12 @@ test('chave desligada: a janela segue a de hoje, sem a marca de painel (cenário
   assert.match(document.body.textContent ?? '', /sem prévia neste teste/, 'a janela chegou à emissão pelo MOVA')
   assert.equal(forma(), null)
 })
+
+test('chave ligada: a área que rola reserva espaço só em cima; embaixo, o espaço vem da altura do rodapé (revisor PR3a r3)', async () => {
+  disponibilidade = Promise.resolve(comTributacao(true))
+  await abrirJanela()
+  const area = [...document.querySelectorAll('[data-slot="dialog-content"] .overflow-y-auto')].find(el => el.classList.contains('flex-1'))
+  assert.ok(area, 'a área que rola da janela')
+  assert.ok(area.classList.contains('scroll-pt-16'), 'o gatilho das abas fica preso em cima')
+  assert.ok(!area.classList.contains('scroll-pb-28'), 'o espaço de baixo é o do rodapé, que o efeito da conferência mede')
+})

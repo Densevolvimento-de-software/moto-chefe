@@ -7,7 +7,7 @@ import { RENAVE_COMPLETO_FATURAMENTO_DIRETO } from '@/test/renave-completo'
 import type { DadosTransporte } from '@/lib/notagateway/transporte'
 import type { NotaResumo } from '../../vendas/nfe-propria-actions'
 import { montarDom } from '@/test/montar-dom'
-import { clicar, digitar, digitarTexto } from '@/test/eventos-dom'
+import { clicar, digitar, digitarTexto, escolher } from '@/test/eventos-dom'
 
 const { dom, desmontar } = montarDom()
 after(desmontar)
@@ -1064,4 +1064,257 @@ test('quem não administra, com a aba DIFAL na nota: a marca vai para a aba DIFA
   const container = await abasPedindoAdministracao(true)
   assert.ok(marcaDeErro(container, 'DIFAL'))
   assert.equal(marcaDeErro(container, 'Moto e tributação'), null)
+})
+
+// ─── #842, PR3b: quem administra edita os 5 campos da tributação na aba Moto e tributação ───────────────────────────────
+// O rascunho mora no painel: trocar de aba não o perde, e só o que difere do padrão entra no cartão e no envio.
+const entradaDe = (container: Element, campo: string) => container.querySelector<HTMLInputElement>(`input#tributacao-${campo}`)
+const editarTrib = async (container: Element, campo: 'naturezaOperacao' | 'cfop' | 'ncm' | 'cest', texto: string) => {
+  await irPara(container, 'Moto e tributação')
+  const entrada = entradaDe(container, campo)
+  assert.ok(entrada, `o campo ${campo} deve ser editável na aba Moto e tributação`)
+  await digitar(entrada, texto)
+}
+const cartaoDoQueMudou = (container: Element) => container.querySelector('[aria-label="O que mudou nesta nota"]')
+const marcaDaAba = (container: Element, aba: string, marca: 'tem mudança' | 'tem campo a corrigir') => abaDe(container, aba)?.querySelector(`[aria-label="${marca}"]`)
+const ENVIO_DE_HOJE = ['moto-teste', null, { modalidade: '', enderecoEntrega: entregaDoComprador }, null, null, { anoFabricacao: '', anoModelo: '' }]
+
+test('edita CFOP e NCM: o cartão "O que mudou" lista de → para e conta 2 campos, o Conferi desmarca e diz isso, a aba leva a marca (cenário 24)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas() }
+  const { container } = await abrirPainel()
+  await marcarConferido(container)
+  await editarTrib(container, 'cfop', '5405')
+  await editarTrib(container, 'ncm', '87116010')
+  const cartao = cartaoDoQueMudou(container)
+  assert.match(cartao?.textContent ?? '', /2 campos/)
+  assert.match(cartao?.textContent ?? '', /CFOP:\s*5102\s*→\s*mudou para\s*5405/)
+  assert.match(cartao?.textContent ?? '', /NCM:\s*87116000\s*→\s*mudou para\s*87116010/)
+  assert.equal(container.querySelector<HTMLInputElement>('input[type=checkbox]')?.checked, false, 'mudar a tributação desmarca o Conferi')
+  assert.match(container.textContent ?? '', /Conferi cliente, moto, valor, pagamentos e o que mudou nesta nota \(2 campos\)\./)
+  assert.ok(marcaDaAba(container, 'Moto e tributação', 'tem mudança'))
+  assert.match(painelDaAba(container)?.textContent ?? '', /Na regra: 5102/)
+  assert.match(painelDaAba(container)?.textContent ?? '', /Na ficha da moto: 87116000/)
+  assert.equal(botao(container, /Transmitir teste/)?.disabled, true, 'o Emitir espera o Conferi do que mudou')
+})
+
+test('trocar de aba guarda o que foi digitado na tributação, e o cartão segue na tela (cenário 24)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas() }
+  const { container } = await abrirPainel()
+  await editarTrib(container, 'cfop', '5405')
+  await irPara(container, 'Observação')
+  assert.match(cartaoDoQueMudou(container)?.textContent ?? '', /CFOP/)
+  await irPara(container, 'Moto e tributação')
+  assert.equal(entradaDe(container, 'cfop')?.value, '5405')
+})
+
+test('desfazer o CFOP no cartão: o cartão fica com 1 campo, o campo volta ao padrão e o envio leva só o NCM (cenário 25)', async () => {
+  const chamadas = pedidoDeTransmitir()
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas() }
+  const { container, click } = await abrirPainel()
+  await editarTrib(container, 'cfop', '5405')
+  await editarTrib(container, 'ncm', '87116010')
+  await click(/^Desfazer CFOP$/)
+  assert.match(cartaoDoQueMudou(container)?.textContent ?? '', /1 campo/)
+  assert.doesNotMatch(cartaoDoQueMudou(container)?.textContent ?? '', /CFOP/)
+  assert.equal(entradaDe(container, 'cfop')?.value, '5102')
+  await marcarConferido(container)
+  await click(/Transmitir teste/)
+  assert.equal(chamadas[0].length, 7)
+  assert.deepEqual(chamadas[0].slice(0, 6), ENVIO_DE_HOJE)
+  assert.deepEqual(chamadas[0][6], { ncm: '87116010' })
+})
+
+test('os 5 campos vão ao envio; o CEST apagado vai vazio, e a origem aparece com o nome no cartão (cenários 24 e 25)', async () => {
+  const chamadas = pedidoDeTransmitir()
+  const comCest = comAbas({ tributacao: { ...tributacaoDoGrupo(), padrao: { ...tributacaoDoGrupo().padrao, cest: '2600100' } } })
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comCest }
+  const { container, click } = await abrirPainel()
+  await editarTrib(container, 'naturezaOperacao', 'Venda de mercadoria')
+  await editarTrib(container, 'cfop', '5405')
+  await editarTrib(container, 'ncm', '87116010')
+  await editarTrib(container, 'cest', '')
+  const origem = container.querySelector<HTMLSelectElement>('select#tributacao-origem')
+  assert.ok(origem, 'a origem fiscal é uma lista')
+  await escolher(origem, '4')
+  const cartao = cartaoDoQueMudou(container)?.textContent ?? ''
+  assert.match(cartao, /5 campos/)
+  assert.match(cartao, /CEST:\s*2600100\s*→\s*mudou para\s*vazio/)
+  assert.match(cartao, /Origem fiscal:\s*0 — Nacional\s*→\s*mudou para\s*4 — Nacional, processo produtivo básico/)
+  await marcarConferido(container)
+  await click(/Transmitir teste/)
+  assert.deepEqual(chamadas[0][6], { naturezaOperacao: 'Venda de mercadoria', cfop: '5405', ncm: '87116010', cest: '', origem: '4' })
+})
+
+test('a dica da origem diz de onde vem o padrão: da regra ou da ficha da moto (cenário 24)', async () => {
+  const daRegra = comAbas({ tributacao: { ...tributacaoDoGrupo(), origemDaRegra: true } })
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => daRegra }
+  const { container } = await abrirPainel()
+  await irPara(container, 'Moto e tributação')
+  const origem = container.querySelector<HTMLSelectElement>('select#tributacao-origem')
+  assert.ok(origem, 'a origem fiscal é uma lista')
+  await escolher(origem, '4')
+  assert.match(painelDaAba(container)?.textContent ?? '', /Na regra: 0 — Nacional/)
+})
+
+test('"voltar" no campo desfaz só aquele campo e o tira do cartão (cenário 26)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas() }
+  const { container, click } = await abrirPainel()
+  await editarTrib(container, 'cfop', '5405')
+  await editarTrib(container, 'ncm', '87116010')
+  await click(/^Voltar CFOP$/)
+  assert.equal(entradaDe(container, 'cfop')?.value, '5102')
+  assert.equal(entradaDe(container, 'ncm')?.value, '87116010', 'o outro campo fica como estava')
+  assert.match(cartaoDoQueMudou(container)?.textContent ?? '', /1 campo/)
+  await click(/^Voltar NCM$/)
+  assert.equal(cartaoDoQueMudou(container), null)
+  assert.equal(marcaDaAba(container, 'Moto e tributação', 'tem mudança'), null)
+})
+
+test('campo redigitado igual ao padrão, mesmo escrito de outro jeito, não conta e não vai no envio (cenário 26)', async () => {
+  const chamadas = pedidoDeTransmitir()
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas() }
+  const { container, click } = await abrirPainel()
+  await editarTrib(container, 'cfop', '5405')
+  assert.ok(cartaoDoQueMudou(container))
+  await editarTrib(container, 'cfop', '5102')
+  assert.equal(cartaoDoQueMudou(container), null)
+  await editarTrib(container, 'ncm', '8711.60.00')
+  assert.equal(cartaoDoQueMudou(container), null, 'o mesmo NCM com pontos não é mudança')
+  await marcarConferido(container)
+  await click(/Transmitir teste/)
+  assert.deepEqual(chamadas[0], ENVIO_DE_HOJE, 'sem mudança o pedido é o de hoje: nenhum argumento de tributação')
+})
+
+test('NCM com 7 dígitos: a frase aparece no campo, a aba leva a marca e o Emitir espera a correção (cenário 27)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas() }
+  const { container } = await abrirPainel()
+  await marcarConferido(container)
+  await editarTrib(container, 'ncm', '8711600')
+  assert.match(painelDaAba(container)?.textContent ?? '', /NCM precisa ter 8 dígitos/)
+  assert.equal(entradaDe(container, 'ncm')?.getAttribute('aria-invalid'), 'true')
+  assert.ok(marcaDaAba(container, 'Moto e tributação', 'tem campo a corrigir'))
+  assert.equal(cartaoDoQueMudou(container), null, 'campo inválido não entra no cartão')
+  assert.equal(botao(container, /Transmitir teste/)?.disabled, true)
+  assert.equal(container.querySelector('#motivo-emitir')?.textContent, 'Corrija antes de emitir: NCM.')
+  await editarTrib(container, 'ncm', '87116010')
+  assert.equal(marcaDaAba(container, 'Moto e tributação', 'tem campo a corrigir'), null)
+  await marcarConferido(container)
+  assert.equal(botao(container, /Transmitir teste/)?.disabled, false)
+})
+
+test('dois campos com erro: o motivo do Emitir lista os dois (cenário 27)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas() }
+  const { container } = await abrirPainel()
+  await editarTrib(container, 'cfop', '12')
+  await editarTrib(container, 'naturezaOperacao', '')
+  assert.equal(container.querySelector('#motivo-emitir')?.textContent, 'Corrija antes de emitir: Natureza da operação e CFOP.')
+})
+
+test('CFOP 5 numa venda para outro estado: avisa no campo e no cartão e deixa emitir depois do Conferi (cenário 28)', async () => {
+  const chamadas = pedidoDeTransmitir()
+  const interestadual = comAbas({
+    resumo: { ...previaSemRenave.resumo!, interestadual: true },
+    tributacao: { ...tributacaoDoGrupo(), padrao: { ...tributacaoDoGrupo().padrao, cfop: '6108' } },
+  })
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => interestadual }
+  const { container, click } = await abrirPainel()
+  const aviso = /CFOP 5 é de operação dentro do estado, mas o comprador é de outro estado\./
+  await irPara(container, 'Moto e tributação')
+  assert.doesNotMatch(painelDaAba(container)?.textContent ?? '', aviso, 'o padrão da regra combina com o destino')
+  await editarTrib(container, 'cfop', '5102')
+  assert.match(painelDaAba(container)?.textContent ?? '', aviso)
+  assert.match(cartaoDoQueMudou(container)?.textContent ?? '', aviso)
+  await marcarConferido(container)
+  assert.equal(botao(container, /Transmitir teste/)?.disabled, false, 'o aviso não bloqueia')
+  await click(/Transmitir teste/)
+  assert.deepEqual(chamadas[0][6], { cfop: '5102' })
+})
+
+test('venda já faturada, mesmo para quem administra: a tributação segue só leitura (cenário 23)', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas({ ambiente: 'Producao', jaFaturada: '123' }) }
+  const { container } = await abrirPainel()
+  await irPara(container, 'Moto e tributação')
+  assert.equal(painelDaAba(container)?.querySelector('input, select, textarea'), null)
+})
+
+// ─── #842, PR3b: a edição segue com a nota depois da recusa ─────────────────────────────────────────────────────────────
+const recusaNova: NotaResumo = { ...recusa478, id: 'nota-nova' }
+
+test('recusa depois de emitir com a tributação editada: o cartão só leitura mostra a edição e "Salvar e reenviar" a leva no 8º argumento (cenário 21t)', async () => {
+  const reenvios: unknown[][] = []
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas(),
+    transmitirNfePropriaAction: async () => ({ ok: false, error: 'A SEFAZ recusou a nota', nota: recusaNova }),
+    corrigirEReenviarNfAction: async (...args: unknown[]) => { reenvios.push(args); return { ok: true } } }
+  const { container, click } = await abrirPainel()
+  await editarTrib(container, 'ncm', '87116010')
+  await marcarConferido(container)
+  await click(/Transmitir teste/)
+  const cartao = container.querySelector('[aria-label="Tributação alterada nesta nota"]')
+  assert.ok(cartao, 'a recusa mostra a tributação que vai junto')
+  assert.match(cartao.textContent ?? '', /vai junto no reenvio/)
+  assert.match(cartao.textContent ?? '', /NCM:\s*87116000\s*→\s*mudou para\s*87116010/)
+  assert.equal(cartao.querySelector('button, input, select, textarea'), null, 'só leitura')
+  await click(/^Salvar e reenviar/)
+  assert.equal(reenvios.length, 1)
+  assert.equal(reenvios[0].length, 8)
+  assert.deepEqual(reenvios[0][7], { ncm: '87116010' })
+})
+
+test('recusa sem edição: nenhum cartão e "Salvar e reenviar" manda os 7 argumentos de hoje (cenário 21t)', async () => {
+  const reenvios: unknown[][] = []
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas(),
+    transmitirNfePropriaAction: async () => ({ ok: false, error: 'A SEFAZ recusou a nota', nota: recusaNova }),
+    corrigirEReenviarNfAction: async (...args: unknown[]) => { reenvios.push(args); return { ok: true } } }
+  const { container, click } = await abrirPainel()
+  await marcarConferido(container)
+  await click(/Transmitir teste/)
+  assert.equal(container.querySelector('[aria-label="Tributação alterada nesta nota"]'), null)
+  await click(/^Salvar e reenviar/)
+  assert.equal(reenvios[0].length, 7)
+})
+
+test('"Reenviar" depois da recusa volta à conferência com a edição intacta, e o novo envio a leva (cenário 21t)', async () => {
+  const envios: unknown[][] = []
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas(),
+    transmitirNfePropriaAction: async (...args: unknown[]) => {
+      envios.push(args)
+      return envios.length === 1 ? { ok: false, error: 'A SEFAZ recusou a nota', nota: duplicidade({ id: 'nota-nova' }) } : { ok: true }
+    } }
+  const { container, click } = await abrirPainel()
+  await editarTrib(container, 'ncm', '87116010')
+  await marcarConferido(container)
+  await click(/Transmitir teste/)
+  assert.ok(container.querySelector('[aria-label="Tributação alterada nesta nota"]'))
+  await click(/^Reenviar/)
+  assert.match(cartaoDoQueMudou(container)?.textContent ?? '', /NCM:\s*87116000\s*→\s*mudou para\s*87116010/)
+  await irPara(container, 'Moto e tributação')
+  assert.equal(entradaDe(container, 'ncm')?.value, '87116010')
+  await marcarConferido(container)
+  await click(/Transmitir teste/)
+  assert.equal(envios.length, 2)
+  assert.deepEqual(envios[1][6], { ncm: '87116010' })
+})
+
+test('vendedor reabrindo a recusa: nenhum cartão de tributação e o reenvio vai sem edição (cenário 21t)', async () => {
+  const reenvios: unknown[][] = []
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas({ tributacao: tributacaoDoGrupo(false), notas: [recusa478] }),
+    corrigirEReenviarNfAction: async (...args: unknown[]) => { reenvios.push(args); return { ok: true } } }
+  const { container, click } = await abrirPainel(false)
+  assert.equal(container.querySelector('[aria-label="Tributação alterada nesta nota"]'), null)
+  await click(/^Salvar e reenviar/)
+  assert.equal(reenvios[0].length, 2, 'só a correção da IE, como hoje')
+})
+
+// ─── #842, PR3b: o rodapé não passa de 60% da janela e o Emitir não sai da vista (revisor PR3a r3, risco) ──────────────
+test('o rodapé tem altura máxima, o cartão "O que mudou" rola por dentro e o Emitir fica fora da parte que rola', async () => {
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => comAbas() }
+  const { container } = await abrirPainel()
+  await editarTrib(container, 'cfop', '5405')
+  const rodape = rodapeDe(container)
+  assert.ok(rodape)
+  assert.ok(classesDe(rodape).includes('max-h-[60dvh]') && classesDe(rodape).includes('overflow-y-auto'), 'o rodapé tem teto e rola se passar dele')
+  const cartao = cartaoDoQueMudou(container)
+  assert.ok(cartao && classesDe(cartao).includes('min-h-0') && classesDe(cartao).includes('overflow-y-auto'), 'o cartão é o que encolhe e rola primeiro')
+  assert.ok(!cartao.contains(botao(container, /Transmitir teste/) ?? null), 'o Emitir não mora na parte que rola')
+  assert.ok(rodape.contains(botao(container, /Transmitir teste/) ?? null))
 })
