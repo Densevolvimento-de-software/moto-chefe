@@ -25,6 +25,9 @@ export type ConfigDeHoje = {
   custoPixTaxa: number
 }
 
+/** O jeito de hoje sem o custo do PIX: o que a trava contra o grupo não convertido precisa (o custo só entra na conversão). */
+export type JeitoDeHojeDoGrupo = Omit<ConfigDeHoje, 'custoPixTaxa'>
+
 /** O que a casca lê fora do grupo. */
 export type ForaDoGrupo = {
   /** Contas do mcp.ai cujo titular GUARDADO (o da leitura ou, se o banco não o informa, o de antes) é CNPJ de loja de outra Rede. */
@@ -118,7 +121,7 @@ export function conversaoConfere(antes: Liberacoes, depois: Liberacoes, custos?:
 }
 
 /** O jeito de hoje do grupo, montado como o sync o monta: as linhas de Despesas em vigor e as liberações de PIX (ids do Editar grupo) e de Despesas (contas das linhas). */
-function jeitoDeHoje({ chavePropria, cnpjUnico, contasPixIds, linhasDespesa, despesaContaOutroCnpj }: ConfigDeHoje) {
+function jeitoDeHoje({ chavePropria, cnpjUnico, contasPixIds, linhasDespesa, despesaContaOutroCnpj }: JeitoDeHojeDoGrupo) {
   const linhas = linhasEmVigor(linhasDespesa, despesaContaOutroCnpj)
   return { cnpjUnico, linhas, pix: { chavePropria, ids: contasPixIds }, despesa: { chavePropria, ids: idsContasLiberadas(linhas) } }
 }
@@ -145,7 +148,7 @@ export type ContaGuardadaParaTrava = { contaMcpai: string; itemMcpai: string | n
  * que a lista compara) e trata toda corrente como `CHECKING_ACCOUNT` (a linha não guarda o subtype), então a conexão libera todas as correntes dela.
  * Poupança e cartão nunca entram.
  */
-export function contaGuardadaNoJeitoDeHoje(conta: ContaGuardadaParaTrava, hoje: ConfigDeHoje): { pix: boolean; despesa: boolean } {
+export function contaGuardadaNoJeitoDeHoje(conta: ContaGuardadaParaTrava, hoje: JeitoDeHojeDoGrupo): { pix: boolean; despesa: boolean } {
   if (conta.tipo !== 'corrente') return { pix: false, despesa: false }
   const c = { id: conta.contaMcpai, item_id: conta.itemMcpai ?? undefined, subtype: 'CHECKING_ACCOUNT', taxNumber: conta.titularDocumento ?? undefined }
   const { pix, naDespesa } = contaNoJeitoDeHoje(c, conta.banco, jeitoDeHoje(hoje))

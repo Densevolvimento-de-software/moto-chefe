@@ -11,7 +11,7 @@ import { liberadaParaGrupo } from '@/lib/liberacao-gradual'
 import { CHAVE_OPEN_FINANCE_POR_CONTA } from '@/lib/liberacao-gradual-lista'
 import { MENSAGEM_LIBERACAO_DESLIGADA } from '@/lib/liberacao-gradual-regra'
 import { registrarAcaoSensivel } from '@/lib/log-acoes'
-import { configDeHoje } from '@/lib/open-finance-config-de-hoje'
+import { jeitoDeHojeDoGrupo } from '@/lib/open-finance-config-de-hoje'
 import { contaGuardadaNoJeitoDeHoje, type ContaGuardadaParaTrava } from '@/lib/open-finance-conversao'
 import { FRASE_NAO_CONVERTIDO, respostaDoPedido, type GrupoComSim, type OutroGrupoComSim, type TravasDaConta } from '@/lib/open-finance-por-conta'
 import { RecusaUsuario } from '@/lib/resultado-action'
@@ -133,17 +133,20 @@ async function simsDeOutrosGrupos(leitor: Leitor, grupoId: string, contasMcpai: 
 // T3 (4d): o grupo da MESMA Rede, ativo e ainda não convertido, segue lendo o jeito de hoje (PIX e Despesas ainda não leem as respostas dele) e
 // pode já ter a conta, sem nenhum "Sim" gravado que os índices da 0249 enxerguem. Trava pela regra de hoje, avaliada sobre a linha guardada
 // (`contaGuardadaNoJeitoDeHoje`). A configuração de cada grupo é lida por `leitor`: dentro do Salvar, pela mesma transação (os outros grupos não
-// são trancados: um Editar grupo de H que chega no meio do Salvar não é visto). Uma consulta por grupo, nunca por linha. Entre Redes não há regra de hoje a avaliar (cada Rede tem os seus ids): vale o índice.
+// são trancados: um Editar grupo de H que chega no meio do Salvar não é visto). Duas consultas por grupo (CNPJs e linhas de Despesas), nunca por linha. Entre Redes não há regra de hoje a avaliar (cada Rede tem os seus ids): vale o índice.
 async function simsDeHoje(leitor: Leitor, grupo: GrupoDaBusca, linhas: ContaGuardadaParaTrava[]): Promise<SimsPorPergunta> {
   const achados: SimsPorPergunta = { pix: new Map(), despesa: new Map() }
   if (!linhas.some(l => l.tipo === 'corrente')) return achados
-  const naoConvertidos = await leitor.select({ id: grupos.id, nome: grupos.nome, rede: contas.nome }).from(grupos)
+  // Só a PRESENÇA da URL de H (a coluna), nunca o valor: a regra de hoje não precisa dele, e URL que não abre em H não pode derrubar G. A
+  // mesma consulta traz o que o jeito de hoje pede do grupo (sem o custo do PIX e sem reler `grupos`: 2 consultas por H em vez de 5).
+  const temUrl = sql<boolean>`${grupos.mcpaiEndpointUrl} is not null and ${grupos.mcpaiEndpointUrl} <> ''`
+  const naoConvertidos = await leitor.select({ id: grupos.id, nome: grupos.nome, rede: contas.nome, contaId: grupos.contaId, ativo: grupos.ativo, ids: grupos.mcpaiContasPixIds, temUrl }).from(grupos)
     .innerJoin(contas, eq(contas.id, grupos.contaId))
     .leftJoin(openFinanceConversoes, eq(openFinanceConversoes.grupoId, grupos.id))
     .where(and(eq(grupos.contaId, grupo.contaId), ne(grupos.id, grupo.id), eq(grupos.ativo, true), isNull(openFinanceConversoes.grupoId)))
     .orderBy(grupos.nome, grupos.id)
   for (const h of naoConvertidos) {
-    const { hoje } = await configDeHoje(h.id, leitor)
+    const hoje = await jeitoDeHojeDoGrupo({ id: h.id, contaId: h.contaId, ativo: h.ativo, chavePropria: h.temUrl, ids: h.ids }, leitor)
     for (const l of linhas) {
       const entra = contaGuardadaNoJeitoDeHoje(l, hoje)
       for (const pergunta of PERGUNTAS) if (entra[pergunta] && !achados[pergunta].has(l.contaMcpai)) achados[pergunta].set(l.contaMcpai, { grupo: h.nome, rede: h.rede })

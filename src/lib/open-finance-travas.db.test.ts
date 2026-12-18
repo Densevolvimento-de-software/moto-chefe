@@ -259,6 +259,34 @@ test('T3, PIX pelo id do Editar grupo de H: a conta pelo id dela, e só com a UR
   assert.equal(await travasDe(g2, alvo2), undefined)
 })
 
+// A regra de hoje só precisa saber SE H tem URL própria, nunca o valor: o que não abre em H não pode derrubar G (o sync de H já falha sozinho).
+test('T3, a URL cifrada de H que não abre não derruba a página nem o Salvar de G, e a conta pelo id de H segue travada', async () => {
+  const g = await semearRede('g')
+  await converterGrupo(g)
+  const conta = nova()
+  const h = await semearH(g, { ids: [conta] })
+  await db.execute(sql`update grupos set mcpai_endpoint_url = 'lixo:que:nao-abre' where id = ${h.grupoId}`)
+  const doId = await linha(g, conta)
+  const livre = await linha(g, nova())
+
+  assert.equal(await salvar(g, doId, PEDE_PIX), fraseDaTrava('pix', h.nome))
+  assert.equal((await travasDe(g, doId))?.pix?.grupo, h.nome)
+  assert.equal(await travasDe(g, livre), undefined)
+  assert.equal(await salvar(g, livre, PEDE_PIX), null, 'o Salvar de uma conta que H não tem segue')
+})
+
+test('T3, a coluna da URL de H vazia não é URL própria: o id do Editar grupo de H não trava', async () => {
+  const g = await semearRede('g')
+  await converterGrupo(g)
+  const conta = nova()
+  const h = await semearH(g, { ids: [conta] })
+  await db.execute(sql`update grupos set mcpai_endpoint_url = '' where id = ${h.grupoId}`)
+  const alvo = await linha(g, conta)
+
+  assert.equal(await travasDe(g, alvo), undefined)
+  assert.equal(await salvar(g, alvo, PEDE_PIX), null)
+})
+
 test('T3, PIX pela conexão do Editar grupo de H: toda corrente dela; a linha sem conexão guardada (nula), a poupança e o cartão não casam', async () => {
   const g = await semearRede('g')
   await converterGrupo(g)
