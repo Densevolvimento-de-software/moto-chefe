@@ -305,14 +305,15 @@ test('corrida: G e H pedem PIX "Sim" na mesma conta ao mesmo tempo; um grava e o
   const linhaG = await semearLinha(g, { contaMcpai: conta })
   const linhaH = await semearLinha(h, { contaMcpai: conta })
 
-  // Uma sessão à parte trava as duas linhas: os dois pedidos passam pela conferência (nenhum "Sim" gravado ainda) e esperam no update.
+  // Uma sessão à parte trava as duas linhas: o pedido de G passa pela conferência (nenhum "Sim" gravado ainda) e espera no update, segurando a tranca
+  // do "Sim" no PIX (`travarSimDoPix`). O de H espera por essa tranca, não pelas linhas: só vai conferir depois de G confirmar.
   const segura = await sessaoQueSegura(url!)
   try {
     await segura.travar('select id from open_finance_contas where id = any($1::uuid[]) for update', [[linhaG, linhaH]])
     const pedidoG = salvar(g.usuarios.admin_geral, g.grupoId, linhaG, resposta({ pix: true }))
     const esperandoG = await novoEsperando(segura, [segura.pid])
     const pedidoH = salvar(g.usuarios.admin_geral, h.grupoId, linhaH, resposta({ pix: true }))
-    await novoEsperando(segura, [segura.pid], [esperandoG])
+    await novoEsperando(segura, [esperandoG])
     await segura.soltar()
     const [rG, rH] = await Promise.all([pedidoG, pedidoH])
 

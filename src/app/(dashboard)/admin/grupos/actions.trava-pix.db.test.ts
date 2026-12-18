@@ -1,12 +1,17 @@
 // Teste de banco (#634, PR5b): o Editar grupo não deixa liberar no PIX, pelos IDs, uma conta (ou a conexão dela) que OUTRO grupo já tem em "Sim".
 // Fronteira simulada: quem está logado, next/cache e a rede (nenhuma chamada sai: o fetch daqui quebra). Grupo, Rede, respostas por conta,
-// cifra da URL e a transação rodam no Postgres descartável; o pedido vai pela Server Action, como o navegador o mandaria.
+// cifra da URL e a transação rodam no Postgres descartável; o pedido vai pela Server Action, como o navegador o mandaria. As corridas com o
+// Salvar "Sim" de G (no fim do arquivo) usam uma segunda conexão para pôr os dois pedidos numa ordem certa, sem depender do tempo.
 import { after, before, beforeEach, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
 import { apagarContasSemeadas, cnpjDeTeste, semearContaBase, semearUsuario, type Base } from '@/test/semear-conta'
+import { novoEsperando, sessaoQueSegura } from '@/test/corrida'
+import { desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
+import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
 import { cifrar } from '@/lib/cripto'
+import { CHAVE_OPEN_FINANCE_POR_CONTA } from '@/lib/liberacao-gradual-lista'
 import { fraseDaTrava } from '@/lib/open-finance-por-conta'
 
 const url = process.env.TEST_DATABASE_URL
@@ -28,12 +33,15 @@ let db: typeof import('@/lib/db')['db']
 let execRows: typeof import('@/lib/db')['execRows']
 let schema: Schema
 let acoes: typeof import('./actions')
+let salvarResposta: typeof import('@/lib/open-finance-respostas')['salvarResposta']
+let CHAVE_DA_TRAVA_SIM_X_IDS: typeof import('@/lib/open-finance-respostas')['CHAVE_DA_TRAVA_SIM_X_IDS']
 const fetchOriginal = globalThis.fetch
 before(async () => {
   globalThis.fetch = (async () => { throw new Error('o Editar grupo não fala com a rede neste teste') }) as typeof fetch
   ;({ db, execRows } = await import('@/lib/db'))
   schema = await import('@/lib/db/schema')
   acoes = await import('./actions')
+  ;({ salvarResposta, CHAVE_DA_TRAVA_SIM_X_IDS } = await import('@/lib/open-finance-respostas'))
 })
 beforeEach(() => { sessao = {} })
 
@@ -41,7 +49,11 @@ const contaIds: string[] = []
 after(async () => {
   globalThis.fetch = fetchOriginal
   for (const m of mocks) m.restore()
-  if (contaIds.length > 0) await apagarContasSemeadas(db, { contaIds, prefixo: PREFIXO })
+  if (contaIds.length > 0) {
+    // O Salvar das corridas grava log e aponta para o grupo sem cascata.
+    await db.execute(sql`delete from log_acoes where grupo_id in (select id from grupos where conta_id = any(${sql.param(contaIds)}::uuid[]))`)
+    await apagarContasSemeadas(db, { contaIds, prefixo: PREFIXO })
+  }
   await (globalThis as { __pgPool?: { end(): Promise<void> } }).__pgPool?.end()
 })
 
@@ -220,4 +232,117 @@ test('pedido forjado: quem não é Admin Geral recebe a recusa de papel, sem o n
     assert.deepEqual(r, recusa(FRASE_SO_ADMIN_GERAL))
   }
   assert.deepEqual(await idsDoGrupo(h.grupoId), [])
+})
+
+// ─── Corrida: o Editar grupo de H (ID novo) x o Salvar "Sim" de G na mesma conta ───────────────────────────────────────────────
+// Cada lado só olha o que o outro já confirmou: sem uma tranca comum, os dois passam pela conferência juntos e a conta fica na lista de H
+// e em "Sim" em G (o PIX dividido que a trava existe para impedir). Aqui H é da mesma Rede de G e ainda não foi convertido: é o caso em que o
+// Salvar de G confere os IDs guardados de H (T3 da 4d). Uma sessão à parte trava uma linha que só o 2º passo do pedido grava, para o 1º pedido
+// já ter passado pela conferência quando o outro chega.
+
+const PEDE_SIM_NO_PIX = { despesa: false, despesaDesde: '', pix: true, custo: '' }
+const PEDE_SO_NAO = { despesa: false, despesaDesde: '', pix: false, custo: '' }
+
+/** G (convertido, com uma conta nova no Open Finance) e H (da mesma Rede, com URL própria e sem conversão). */
+async function semearGeH() {
+  const g = await semearRede('g')
+  await db.insert(schema.openFinanceConversoes).values({ grupoId: g.grupoId, conferencia: {} })
+  const h = await semearOutroGrupo(g)
+  await db.execute(sql`update grupos set mcpai_endpoint_url = ${cifrar(`https://api.mcp.ai/ficticia/${randomUUID()}`)} where id = ${h.grupoId}`)
+  const conta = nova()
+  const [l] = await db.insert(schema.openFinanceContas).values({ contaId: g.contaId, grupoId: g.grupoId, contaMcpai: conta, banco: 'Banco A', tipo: 'corrente', final: '1234', vistaEm: VISTA }).returning({ id: schema.openFinanceContas.id })
+  return { g, h, conta, linhaG: l.id }
+}
+const salvarDeG = (g: Rede, linhaId: string, pedido: unknown = PEDE_SIM_NO_PIX) =>
+  salvarResposta({ grupoId: g.grupoId, linhaId, pedido, usuarioId: g.adminId }).then(() => null, (e: unknown) => e)
+const pixDaLinha = async (linhaId: string) => (await execRows(sql`select pix from open_finance_contas where id = ${linhaId}`))[0].pix as boolean
+
+/** O Salvar só grava com a chave ligada para o grupo; a linha da Liberação é de todos os arquivos do `test:db`, então a trava vem junto. */
+async function comAChaveLigada(corpo: () => Promise<void>) {
+  const soltar = await travarChaveDeTeste()
+  try {
+    await ligarLiberacao(db, CHAVE_OPEN_FINANCE_POR_CONTA, 'todos')
+    await corpo()
+  } finally {
+    await desligarLiberacao(db, CHAVE_OPEN_FINANCE_POR_CONTA)
+    await soltar()
+  }
+}
+
+test('corrida: o Salvar "Sim" de G chega primeiro e o Editar grupo de H com o ID da mesma conta espera por ele, vê o "Sim" e recusa', async () => {
+  const { g, h, conta, linhaG } = await semearGeH()
+  comoAdmin(g)
+  await comAChaveLigada(async () => {
+    const segura = await sessaoQueSegura(url)
+    try {
+      // O Salvar de G passa pela conferência e fica esperando só no update da linha, que a outra sessão trava.
+      await segura.travar('select id from open_finance_contas where id = $1 for update', [linhaG])
+      const salvando = salvarDeG(g, linhaG)
+      const pidDoSalvar = await novoEsperando(segura, [segura.pid])
+      const editando = editar(h.grupoId, { mcpaiContasPix: conta })
+      // O Editar grupo de H tem de esperar o Salvar (a tranca comum): sem ela ele passaria agora, sem ver o "Sim" que ainda não foi confirmado.
+      await novoEsperando(segura, [pidDoSalvar])
+      await segura.soltar()
+
+      assert.equal(await salvando, null)
+      assert.deepEqual(await editando, recusa(fraseDaTrava('pix', g.grupoNome)))
+    } finally {
+      await segura.fim()
+    }
+  })
+  assert.equal(await pixDaLinha(linhaG), true)
+  assert.deepEqual(await idsDoGrupo(h.grupoId), [])
+})
+
+test('corrida: o Editar grupo de H chega primeiro e o Salvar "Sim" de G na mesma conta espera por ele, vê o ID de H e recusa com o nome de H', async () => {
+  const { g, h, conta, linhaG } = await semearGeH()
+  comoAdmin(g)
+  await comAChaveLigada(async () => {
+    const segura = await sessaoQueSegura(url)
+    try {
+      // O Editar de H passa pela conferência e fica esperando só no update do CNPJ dele, que a outra sessão trava.
+      await segura.travar('select id from cnpjs_grupo where grupo_id = $1 for update', [h.grupoId])
+      const editando = editar(h.grupoId, { nome: h.nome, mcpaiContasPix: conta })
+      const pidDoEditar = await novoEsperando(segura, [segura.pid])
+      const salvando = salvarDeG(g, linhaG)
+      // O Salvar de G tem de esperar o Editar (a tranca comum): sem ela ele gravaria o "Sim" agora, sem ver o ID que ainda não foi confirmado.
+      await novoEsperando(segura, [pidDoEditar])
+      await segura.soltar()
+
+      assert.deepEqual(await editando, { ok: true, dados: { aviso: null } })
+      const recusado = await salvando
+      assert.ok(recusado instanceof Error)
+      assert.equal(recusado.message, fraseDaTrava('pix', h.nome))
+    } finally {
+      await segura.fim()
+    }
+  })
+  assert.equal(await pixDaLinha(linhaG), false)
+  assert.deepEqual(await idsDoGrupo(h.grupoId), [conta])
+})
+
+test('a tranca só é pedida quando há o que conferir: Salvar sem "Sim" no PIX e Editar grupo sem ID novo passam com a tranca ocupada', async () => {
+  const { g, h, conta, linhaG } = await semearGeH()
+  await guardarIds(h.grupoId, [conta])
+  comoAdmin(g)
+  await comAChaveLigada(async () => {
+    const segura = await sessaoQueSegura(url)
+    let esperou: ReturnType<typeof setTimeout> | undefined
+    try {
+      await segura.travar('select pg_advisory_xact_lock(hashtext($1))', [CHAVE_DA_TRAVA_SIM_X_IDS])
+      const semEsperar = (async () => {
+        const salvou = await salvarDeG(g, linhaG, PEDE_SO_NAO)
+        const soOnome = await editar(h.grupoId, { nome: 'Só o nome mudou' })
+        const mesmoId = await editar(h.grupoId, { mcpaiContasPix: conta })
+        return { salvou, soOnome, mesmoId }
+      })()
+      const passou = await Promise.race([semEsperar, new Promise<null>(r => { esperou = setTimeout(() => r(null), 5000) })])
+      assert.deepEqual(passou, { salvou: null, soOnome: { ok: true, dados: { aviso: null } }, mesmoId: { ok: true, dados: { aviso: null } } })
+    } finally {
+      clearTimeout(esperou)
+      await segura.soltar().catch(() => {})
+      await segura.fim()
+    }
+  })
+  assert.deepEqual(await idsDoGrupo(h.grupoId), [conta])
 })
