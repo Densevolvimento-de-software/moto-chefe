@@ -145,27 +145,41 @@ async function contasDoPix(grupo: Grupo, vivas: readonly ContaDaUrl[]): Promise<
   return janelasDoPix(vivas, contas)
 }
 
+/**
+ * Erro de banco dentro da leitura do mcp.ai: `listarTransacoesBrutas` devolve a mensagem do erro como `erro`, que a rota manda à tela, e a do Drizzle traz o SQL
+ * e os parâmetros (conta, titular, pagador). Daqui sai só a frase; o log leva o nome do erro.
+ */
+async function semDetalheDoBanco<T>(frase: string, fazer: () => Promise<T>): Promise<T> {
+  try {
+    return await fazer()
+  } catch (e) {
+    console.error('[pix-sync]', frase, e instanceof Error ? e.name : 'desconhecido')
+    throw new Error(frase)
+  }
+}
+
 async function sincronizarPixPorConta(grupo: Grupo): Promise<ResultadoSyncPix> {
   // A marca é o começo da leitura, não o fim: o que o banco postar enquanto as contas são lidas, uma a uma, entra na janela da próxima.
   const inicio = new Date()
   const tBusca = performance.now()
   // O início deste pedido é só o piso: cada conta lê desde a janela dela (`contasDoPix`).
-  const resultado = await buscarPixRecebidos(HISTORICO_DESDE, new Date(), { id: grupo.id, cnpj: '' }, vivas => contasDoPix(grupo, vivas))
-  tempo('buscar_pix_mcpai_por_conta', tBusca, `ok=${resultado.ok}${resultado.ok ? ` transacoes=${resultado.transacoes.length} lidas=${resultado.lidas.length}` : ''}`)
+  const resultado = await buscarPixRecebidos(HISTORICO_DESDE, new Date(), { id: grupo.id, cnpj: '' }, {
+    escolher: vivas => semDetalheDoBanco('Erro ao ler as contas do grupo', () => contasDoPix(grupo, vivas)),
+    // Cada conta é gravada e marcada assim que termina: se o sync cair ou estourar o tempo na conta seguinte, o que já foi lido não se perde nem se relê.
+    aoLer: (contaMcpai, transacoes) => semDetalheDoBanco('Erro ao gravar o PIX do grupo', async () => {
+      await gravarPix(grupo.id, transacoes)
+      // Marca depois da gravação: se cair no meio, a próxima leitura repete, e o upsert aguenta.
+      // `respondido_em <= inicio`: um Salvar durante a leitura (que pode ter zerado a marca de uma conta que voltou a "Sim") não é desfeito por esta gravação.
+      await db.update(openFinanceContas).set({ pixLidoEm: inicio }).where(and(
+        eq(openFinanceContas.grupoId, grupo.id), eq(openFinanceContas.contaId, grupo.contaId),
+        eq(openFinanceContas.contaMcpai, contaMcpai), lte(openFinanceContas.respondidoEm, inicio),
+      ))
+    }),
+  })
+  tempo('buscar_pix_mcpai_por_conta', tBusca, `ok=${resultado.ok}${resultado.ok ? ` transacoes=${resultado.transacoes.length}` : ''}`)
   if (!resultado.ok) return { ok: false, erro: resultado.erro }
 
-  const tGrava = performance.now()
-  await gravarPix(grupo.id, resultado.transacoes)
-  // Só a conta lida inteira ganha marca (a pulada relê a janela dela). Marca depois da gravação: se cair no meio, a próxima leitura repete, e o upsert aguenta.
-  // `respondido_em <= inicio`: um Salvar durante a leitura (que pode ter zerado a marca de uma conta que voltou a "Sim") não é desfeito por esta gravação.
-  if (resultado.lidas.length > 0) {
-    await db.update(openFinanceContas).set({ pixLidoEm: inicio }).where(and(
-      eq(openFinanceContas.grupoId, grupo.id), eq(openFinanceContas.contaId, grupo.contaId),
-      inArray(openFinanceContas.contaMcpai, resultado.lidas), lte(openFinanceContas.respondidoEm, inicio),
-    ))
-  }
-  // A marca do grupo segue valendo para o cache de 10 minutos da tela e para o jeito de hoje, se a chave for desligada.
+  // A marca do grupo segue valendo para o cache de 10 minutos da tela e para o jeito de hoje, se a chave for desligada. Conta pulada = leitura incompleta: não avança.
   if (resultado.contasPuladas.length === 0) await marcarGrupoSincronizado(grupo.id, inicio)
-  tempo('gravar_no_banco', tGrava)
   return { ok: true, contasPuladas: resultado.contasPuladas }
 }

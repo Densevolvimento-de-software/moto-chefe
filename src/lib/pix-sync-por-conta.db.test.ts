@@ -9,6 +9,7 @@ import { apagarContasSemeadas, cnpjDeTeste, semearContaBase, semearGrupo, semear
 import { desligarLiberacao, ligarLiberacao } from '@/test/semear-liberacao'
 import { travarChaveDeTeste } from '@/test/trava-liberacao-de-teste'
 import { instalarMcpaiFalso } from '@/test/mcpai-falso'
+import { falharInsertQuando, MENSAGEM_DA_FALHA } from '@/test/falhar-insert'
 
 const urlDoBanco = process.env.TEST_DATABASE_URL
 if (!urlDoBanco || !['localhost', '127.0.0.1'].includes(new URL(urlDoBanco).hostname)) throw new Error('Use somente Postgres descartável local')
@@ -120,14 +121,19 @@ const conta = (id: string, o: { titular?: string; bank?: string; subtype?: strin
 const pix = (contaId: string, dias: number) => ({ id: `${contaId}-d${dias}`, date: haDias(dias).toISOString(), amount: '10.00', type: 'CREDIT', operationType: 'PIX', description: 'recebido' })
 const ids = (contaId: string, ...dias: number[]) => dias.map(d => `${contaId}-d${d}`)
 
-/** Instala o mcp.ai falso com as contas e os extratos. `puladas`: contas cujo extrato volta vazio e suspeito na página 1. `aoLerExtrato` roda uma vez, antes do 1º extrato. */
-function instalar(contas: ReturnType<typeof conta>[], extratos: Record<string, unknown[]>, o: { puladas?: string[]; aoLerExtrato?: () => Promise<unknown> } = {}) {
+/**
+ * Instala o mcp.ai falso com as contas e os extratos. `puladas`: contas cujo extrato volta vazio e suspeito na página 1. `falhas`: contas cuja leitura do
+ * extrato cai (a rede cai no meio, ou o tempo da função acaba). `aoLerExtrato` roda uma vez, antes do 1º extrato.
+ */
+function instalar(contas: ReturnType<typeof conta>[], extratos: Record<string, unknown[]>, o: { puladas?: string[]; falhas?: string[]; aoLerExtrato?: () => Promise<unknown> } = {}) {
   falso = instalarMcpaiFalso({ contas: { BANK: contas }, extratos })
   const doFalso = globalThis.fetch
   let gancho = o.aoLerExtrato
   globalThis.fetch = (async (alvo: string | URL | Request, req?: RequestInit) => {
     const corpo = JSON.parse(String(req?.body ?? '{}')) as { id: number; params?: { name?: string; arguments?: { account_id?: string } } }
     if (corpo.params?.name === 'openfinance_list_transactions') {
+      // O pedido chega ao falso (e fica em `chamadas`), mas a resposta nunca volta.
+      if (o.falhas?.includes(corpo.params.arguments?.account_id ?? '')) { await doFalso(alvo, req); throw new Error('a rede caiu') }
       if (o.puladas?.includes(corpo.params.arguments?.account_id ?? '')) {
         const payload = { total: 0, totalPages: 1, results: [], warning: 'incidente do provedor' }
         return new Response(`event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', id: corpo.id, result: { content: [{ text: JSON.stringify(payload) }] } })}\n\n`)
@@ -148,6 +154,8 @@ const instalarContas = (contas: ReturnType<typeof conta>[], dias: number[] = [1]
 
 /** Contas cujo extrato o sync pediu, e as URLs que abriu. */
 const lidas = () => (falso?.chamadas ?? []).filter(c => c.ferramenta === 'openfinance_list_transactions').flatMap(c => c.contaIds ?? []).sort()
+/** As contas na ordem em que o sync pediu o extrato delas. */
+const ordemLida = () => (falso?.chamadas ?? []).filter(c => c.ferramenta === 'openfinance_list_transactions').flatMap(c => c.contaIds ?? [])
 const urlsAbertas = () => [...new Set((falso?.chamadas ?? []).map(c => c.url))]
 
 const sincronizar = (g: Pick<Grupo, 'grupoId' | 'contaId'>) => sincronizarPix({ id: g.grupoId, contaId: g.contaId })
@@ -428,6 +436,105 @@ test('Salvar durante a leitura que zera a marca de uma conta que voltou a "Sim" 
 
   await sincronizar(g)
   assert.equal(await marca(g, x), null, 'a próxima leitura da conta recomeça do histórico')
+})
+
+// ─── Cada conta é gravada e marcada na hora; erro do banco não chega à tela ──────────────────────────────
+
+test('C2: a conta lida inteira fica gravada e marcada antes da próxima; se a 2ª falha, a 1ª segue gravada e marcada, a 2ª não, e a marca do grupo não anda', async () => {
+  const g = await rede('g')
+  await converter(g)
+  const antigaDoGrupo = haDias(2)
+  await marcarGrupo(g, antigaDoGrupo)
+  const [primeira, segunda] = [novoId('primeira'), novoId('segunda')]
+  const marcaDaSegunda = haDias(3)
+  await linha(g, primeira, sim({ pixLidoEm: haDias(10) }))
+  await linha(g, segunda, sim({ pixLidoEm: marcaDaSegunda }))
+  instalar([conta(segunda), conta(primeira)], { [primeira]: [pix(primeira, 1)], [segunda]: [pix(segunda, 1)] }, { falhas: [segunda] })
+
+  const r = await sincronizar(g)
+  assert.equal(r.ok, false)
+  assert.deepEqual(ordemLida(), [primeira, segunda])
+  assert.deepEqual(await gravados(g), ids(primeira, 1))
+  assert.ok(recente(await marca(g, primeira)))
+  assert.equal((await marca(g, segunda))?.getTime(), marcaDaSegunda.getTime())
+  assert.equal((await marcaDoGrupo(g))?.getTime(), antigaDoGrupo.getTime())
+
+  // A próxima atualização lê só o que faltou: a 1ª já está em dia (janela curta) e a 2ª, que ficou com a marca antiga, vai primeiro.
+  falso!.restaurar()
+  instalarContas([conta(segunda), conta(primeira)])
+  assert.deepEqual(await sincronizar(g), { ok: true, contasPuladas: [] })
+  assert.deepEqual(ordemLida(), [segunda, primeira])
+  assert.deepEqual(await gravados(g), [...ids(primeira, 1), ...ids(segunda, 1)].sort())
+})
+
+test('C2: as contas são lidas da marca mais antiga para a mais nova, e a sem marca (a que lê o histórico) por último', async () => {
+  const g = await rede('g')
+  await converter(g)
+  const [semMarca, recente_, antiga] = [novoId('sem-marca'), novoId('recente'), novoId('antiga')]
+  await linha(g, semMarca, sim())
+  await linha(g, recente_, sim({ pixLidoEm: haDias(2) }))
+  await linha(g, antiga, sim({ pixLidoEm: haDias(9) }))
+  // A lista do mcp.ai vem noutra ordem: a leitura não a segue.
+  instalarContas([conta(semMarca), conta(recente_), conta(antiga)])
+
+  await sincronizar(g)
+  assert.deepEqual(ordemLida(), [antiga, recente_, semMarca])
+})
+
+test('C2: a conta sem marca que não termina de ler não segura as que já estão em dia: elas ficam gravadas e marcadas', async () => {
+  const g = await rede('g')
+  await converter(g)
+  const [emDia, historico] = [novoId('em-dia'), novoId('historico')]
+  await linha(g, emDia, sim({ pixLidoEm: haDias(1) }))
+  await linha(g, historico, sim())
+  instalar([conta(historico), conta(emDia)], { [emDia]: [pix(emDia, 1)], [historico]: [pix(historico, 1)] }, { falhas: [historico] })
+
+  assert.equal((await sincronizar(g)).ok, false)
+  assert.deepEqual(await gravados(g), ids(emDia, 1))
+  assert.ok(recente(await marca(g, emDia)))
+  assert.equal(await marca(g, historico), null)
+})
+
+const FRASE_CONTAS = 'Erro ao ler as contas do grupo'
+const FRASE_GRAVACAO = 'Erro ao gravar o PIX do grupo'
+const vistoPor = (r: unknown) => JSON.stringify([r, logs.map(m => m.mock.calls.map(c => c.arguments))])
+
+test('C1: falha do banco ao escolher as contas volta como uma frase só: a resposta e o log não levam SQL, id de conta nem titular', async () => {
+  const g = await rede('g')
+  await converter(g)
+  const [semLinha, recebe] = [novoId('semlinha'), novoId('recebe')]
+  await linha(g, recebe, sim())
+  instalarContas([conta(semLinha, { titular: g.cnpj }), conta(recebe)])
+  // O banco recusa justo a anotação da conta nova (L1), que leva o id da conta e o titular nos parâmetros do INSERT.
+  const desfazer = await falharInsertQuando(db, 'open_finance_contas', `new.conta_mcpai = '${semLinha}'`)
+  try {
+    const r = await sincronizar(g)
+    assert.deepEqual(r, { ok: false, erro: FRASE_CONTAS })
+    const visto = vistoPor(r)
+    for (const segredo of ['Failed query', 'insert into', semLinha, g.cnpj, MENSAGEM_DA_FALHA]) assert.equal(visto.includes(segredo), false, `a resposta e o log não levam: ${segredo}`)
+  } finally {
+    await desfazer()
+  }
+  assert.deepEqual(await gravados(g), [], 'sem conseguir escolher as contas, nada é lido')
+})
+
+test('C1: falha do banco ao gravar o PIX de uma conta volta como uma frase só, sem SQL, id de lançamento nem pagador, e a marca dela não anda', async () => {
+  const g = await rede('g')
+  await converter(g)
+  const x = novoId('x')
+  await linha(g, x, sim())
+  instalar([conta(x)], { [x]: [{ ...pix(x, 1), paymentData: { payer: 'Pagador Sintetico de Teste' } }] })
+  const desfazer = await falharInsertQuando(db, 'pix_recebimentos_mcp', `new.conta_id = '${x}'`)
+  try {
+    const r = await sincronizar(g)
+    assert.deepEqual(r, { ok: false, erro: FRASE_GRAVACAO })
+    const visto = vistoPor(r)
+    for (const segredo of ['Failed query', 'insert into', x, ids(x, 1)[0], 'Pagador Sintetico', MENSAGEM_DA_FALHA]) assert.equal(visto.includes(segredo), false, `a resposta e o log não levam: ${segredo}`)
+  } finally {
+    await desfazer()
+  }
+  assert.equal(await marca(g, x), null)
+  assert.equal(await marcaDoGrupo(g), null)
 })
 
 // ─── Uma conta por vez, e o jeito de hoje ────────────────────────────────────

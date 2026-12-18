@@ -53,15 +53,20 @@ export type ContaDoPix = ContaDoGrupo & { contaMcpai: string; pixLidoEm: Date | 
  * As contas que o PIX lê num grupo convertido (#634, PR5a) e desde quando, por id do mcp.ai: as da leitura ao vivo que a página já guardou, correntes,
  * respondidas, presentes e com "Sim" (`contaEntraNoPix`). Conta ao vivo sem linha guardada, nova sem resposta e poupança (a guardada ou a ao vivo) ficam
  * fora; linha guardada que não veio ao vivo não tem o que ler. A janela é a da margem sobre a marca da conta, como no sync de hoje; sem marca, o histórico.
+ * A ordem do mapa é a da leitura: da marca mais antiga para a mais nova e, por último, a sem marca, que lê o histórico e demora mais. Assim, se um corte por
+ * tempo interromper o sync, as contas que só precisam da janela curta já estão gravadas e marcadas, e a próxima atualização começa pelas que ficaram para trás.
  */
 export function janelasDoPix(vivas: readonly { id: string; subtype?: string }[], guardadas: readonly ContaDoPix[]): Map<string, Date> {
   const porId = new Map(guardadas.map(g => [g.contaMcpai, g]))
-  const janelas = new Map<string, Date>()
+  const lidas: ContaDoPix[] = []
   for (const viva of vivas) {
     const guardada = porId.get(viva.id)
-    if (guardada && viva.subtype !== 'SAVINGS_ACCOUNT' && contaEntraNoPix(guardada)) janelas.set(viva.id, desdeDoSync(guardada.pixLidoEm, MARGEM_SYNC_DIAS, HISTORICO_DESDE))
+    if (guardada && viva.subtype !== 'SAVINGS_ACCOUNT' && contaEntraNoPix(guardada)) lidas.push(guardada)
   }
-  return janelas
+  // Sem marca vale como "mais nova" só para a ordem; a janela dela continua sendo o histórico.
+  const quando = (c: ContaDoPix) => c.pixLidoEm?.getTime() ?? Number.MAX_SAFE_INTEGER
+  lidas.sort((a, b) => quando(a) - quando(b))
+  return new Map(lidas.map(c => [c.contaMcpai, desdeDoSync(c.pixLidoEm, MARGEM_SYNC_DIAS, HISTORICO_DESDE)]))
 }
 
 // Teto da conta, e não o de custoPixDoCampo (99,99%): um "20" digitado no lugar de "0,20" ficaria gravado em cada PIX.

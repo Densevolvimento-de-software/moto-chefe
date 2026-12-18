@@ -397,6 +397,12 @@ test('janelas do PIX: cada conta tem a janela da sua própria marca', () => {
   assert.deepEqual(janelas([{ id: 'a' }, { id: 'b' }], [doPix('a', { pixLidoEm: lida }), doPix('b')]), [['a', new Date('2026-11-18T12:00:00.000Z')], ['b', HISTORICO_DESDE]])
 })
 
+test('janelas do PIX: a ordem de leitura é a da marca mais antiga para a mais nova, e a conta sem marca (a do histórico, mais demorada) por último', () => {
+  const [velha, nova] = [new Date('2026-12-10T12:00:00.000Z'), new Date('2026-12-16T12:00:00.000Z')]
+  const guardadas = [doPix('sem-marca'), doPix('recente', { pixLidoEm: nova }), doPix('antiga', { pixLidoEm: velha })]
+  assert.deepEqual(janelas(guardadas.map(g => ({ id: g.contaMcpai })), guardadas).map(([id]) => id), ['antiga', 'recente', 'sem-marca'])
+})
+
 test('janelas do PIX: "Não", conta nova sem resposta e conta que sumiu ficam fora', () => {
   const fora = [doPix('nao', { pix: false }), doPix('nova', { pix: false, respondidoEm: null }), doPix('sumiu', { ausenteDesde: SUMIU_DESDE })]
   assert.deepEqual(janelas(fora.map(f => ({ id: f.contaMcpai })), fora), [])
