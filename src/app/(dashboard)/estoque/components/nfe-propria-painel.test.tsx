@@ -1395,3 +1395,22 @@ test('"Voltar" no campo segue levando o foco ao campo, não ao cartão (guarda d
   await click(/^Voltar CFOP$/)
   assert.ok(document.activeElement === entradaDe(container, 'cfop'), 'o foco fica no campo')
 })
+
+test('CFOP com aviso: o aviso entra no aria-describedby do campo, junto com a dica e o erro', async () => {
+  const interestadual = comAbas({
+    resumo: { ...previaSemRenave.resumo!, interestadual: true },
+    tributacao: { ...tributacaoDoGrupo(), padrao: { ...tributacaoDoGrupo().padrao, cfop: '6108' } },
+  })
+  acoes = { ...acoes, previsualizarNfePropriaAction: async () => interestadual }
+  const { container } = await abrirPainel()
+  // O texto que o leitor de tela lê ao focar o campo: o de cada elemento citado em `aria-describedby`.
+  const descricaoDe = (campo: string) => (entradaDe(container, campo)?.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean)
+    .map(id => container.querySelector(`[id="${id}"]`)?.textContent ?? '').join(' | ')
+  await irPara(container, 'Moto e tributação')
+  assert.doesNotMatch(descricaoDe('cfop'), /CFOP 5 é de operação/, 'o padrão da regra combina com o destino: nada a avisar')
+  await editarTrib(container, 'cfop', '5102')
+  assert.match(descricaoDe('cfop'), /CFOP 5 é de operação dentro do estado, mas o comprador é de outro estado\./, 'quem edita o CFOP ouve o aviso no campo')
+  assert.doesNotMatch(descricaoDe('ncm'), /CFOP 5/, 'o aviso é só do campo CFOP')
+  await editarTrib(container, 'cfop', '12')
+  assert.match(descricaoDe('cfop'), /CFOP precisa ter 4 números/, 'o erro continua descrevendo o campo')
+})

@@ -346,6 +346,7 @@ function AbaMoto({ resumo, chassi, tributacao, edicao, somenteLeitura, ano, veic
   const valorDe = (campo: CampoEditavel) => (campo === 'origem' ? valorParaTela(campo, t.origem) : t[campo] || '—')
   // O aviso vale para o CFOP que a nota vai levar, não só para o da regra.
   const avisos = avisosDaTributacao({ cfop: edicao.leitura.edicao?.cfop ?? t.cfop }, resumo.interestadual)
+  const idsDosAvisos = avisos.map((_, i) => `tributacao-cfop-aviso-${i}`)
   return (
     <>
       <dl>
@@ -358,7 +359,7 @@ function AbaMoto({ resumo, chassi, tributacao, edicao, somenteLeitura, ano, veic
         <>
           <Nota>Vale só para esta nota. A regra e a ficha da moto não mudam.</Nota>
           <div className="grid gap-x-3 gap-y-2 pt-1 sm:grid-cols-2">
-            {CAMPOS_EDITAVEIS.map(campo => <CampoDaTributacao key={campo} campo={campo} tributacao={tributacao} edicao={edicao} />)}
+            {CAMPOS_EDITAVEIS.map(campo => <CampoDaTributacao key={campo} campo={campo} tributacao={tributacao} edicao={edicao} descritoPor={campo === 'cfop' ? idsDosAvisos : []} />)}
           </div>
         </>
       )}
@@ -369,7 +370,7 @@ function AbaMoto({ resumo, chassi, tributacao, edicao, somenteLeitura, ano, veic
         <Linha rotulo="COFINS">{resumo.tributos.cofins}</Linha>
         {resumo.tributos.aproximado != null && <Linha rotulo="Tributos aproximados (IBPT)">{brl(resumo.tributos.aproximado)}</Linha>}
       </dl>
-      {avisos.map(a => <p key={a} className="border-l-2 border-l-warning pl-3 text-sm">{a}</p>)}
+      {avisos.map((a, i) => <p key={a} id={idsDosAvisos[i]} className="border-l-2 border-l-warning pl-3 text-sm">{a}</p>)}
       {!tributacao.editavel && <Nota>Para mudar a tributação, peça à administração.</Nota>}
       {veiculo && (
         <div className="space-y-1 pt-3 text-sm">
@@ -390,7 +391,8 @@ function AbaMoto({ resumo, chassi, tributacao, edicao, somenteLeitura, ano, veic
 const fonteDoPadrao = (campo: CampoEditavel, origemDaRegra: boolean) =>
   campo === 'naturezaOperacao' || campo === 'cfop' || (campo === 'origem' && origemDaRegra) ? 'Na regra' : 'Na ficha da moto'
 
-function CampoDaTributacao({ campo, tributacao, edicao }: { campo: CampoEditavel; tributacao: Tributacao; edicao: Props['edicao'] }) {
+/** `descritoPor`: ids de outros elementos da aba que também descrevem o campo (o aviso do CFOP mora fora da grade, no fim da aba). */
+function CampoDaTributacao({ campo, tributacao, edicao, descritoPor }: { campo: CampoEditavel; tributacao: Tributacao; edicao: Props['edicao']; descritoPor: string[] }) {
   const padrao = tributacao.padrao[campo]
   const digitado = edicao.digitado[campo]
   const valor = digitado ?? padrao
@@ -398,6 +400,7 @@ function CampoDaTributacao({ campo, tributacao, edicao }: { campo: CampoEditavel
   const mudou = edicao.leitura.mudados.some(m => m.campo === campo)
   const id = `tributacao-${campo}`
   const rotulo = ROTULO_DO_CAMPO[campo]
+  const descricao = [`${id}-dica`, ...descritoPor].join(' ')
   const raiz = useRef<HTMLDivElement>(null)
   // O "Voltar" some ao ser acionado: sem isto o foco cairia na página e quem usa o teclado perderia o lugar.
   const voltar = () => { edicao.onVoltar(campo); raiz.current?.querySelector<HTMLElement>('input, select')?.focus() }
@@ -407,7 +410,7 @@ function CampoDaTributacao({ campo, tributacao, edicao }: { campo: CampoEditavel
       {campo === 'origem' ? (
         // <select> nativo, como a origem da ficha: o Select do design system mostra o valor cru quando difere do texto.
         <select
-          id={id} value={valor} onChange={e => edicao.onMudar(campo, e.target.value)} aria-describedby={`${id}-dica`}
+          id={id} value={valor} onChange={e => edicao.onMudar(campo, e.target.value)} aria-describedby={descricao}
           className="h-11 w-full rounded-lg border border-input bg-transparent px-2.5 text-base sm:text-sm dark:bg-input/30"
         >
           {ORIGENS.map(([v, nome]) => <option key={v} value={v}>{nome}</option>)}
@@ -415,7 +418,7 @@ function CampoDaTributacao({ campo, tributacao, edicao }: { campo: CampoEditavel
       ) : (
         <Input
           id={id} value={valor} onChange={e => edicao.onMudar(campo, e.target.value)} className="h-11" autoComplete="off"
-          inputMode={campo === 'naturezaOperacao' ? undefined : 'numeric'} aria-invalid={erro ? true : undefined} aria-describedby={`${id}-dica`}
+          inputMode={campo === 'naturezaOperacao' ? undefined : 'numeric'} aria-invalid={erro ? true : undefined} aria-describedby={descricao}
         />
       )}
       <div id={`${id}-dica`} className="flex min-h-5 items-center justify-between gap-2 text-xs">
