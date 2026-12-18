@@ -252,7 +252,11 @@ test('admin_rede no grupo liberado de outra Conta copia lá, e a loja da própri
   const sessaoDaRede = async () => {
     sessao = usuarioDaRede({ id: s.redeId, papel: 'admin_rede', lojaId: null, contaId: s.contaA, gruposAcesso: [s.grupoA], gruposAprovacao: [] as string[] }, await gruposLiberadosVivos(s.redeId), grupoNoCookie)
   }
+  // A origem (lojaB) tem o M1 a 333, o destino (lojaB2) tem dois a 222 e a 1: nenhum igual ao que a cópia deve gravar.
+  await db.execute(sql`update precificacao_loja set valor_minimo = '333.00' where loja_id = ${s.lojaB} and nome = ${M1.nome}`)
   await semearPreco(s.lojaB2, { ...M1, valorMinimo: '1.00' })
+  const m1DaB2 = async () => (await fotografar(s.lojaB2)).filter(l => l.nome === M1.nome).map(l => l.valor_minimo).sort()
+  assert.deepEqual(await m1DaB2(), ['1.00', '222.00'])
   grupoNoCookie = s.grupoB // o navegador aponta para o grupo da Conta B, que ninguém liberou ainda
   await sessaoDaRede()
   await recusada(s.lojaB, [s.lojaB2], NAO_ENCONTRADA, 'grupo não liberado')
@@ -262,7 +266,7 @@ test('admin_rede no grupo liberado de outra Conta copia lá, e a loja da própri
   await sessaoDaRede()
   const r = await copiar(s.lojaB, [s.lojaB2])
   assert.equal(r.ok, true)
-  assert.equal((await fotografar(s.lojaB2)).find(l => l.nome === M1.nome)?.valor_minimo, '222.00')
+  assert.deepEqual(await m1DaB2(), ['333.00', '333.00'], 'as duas linhas do M1 no destino receberam o preço da origem')
   assert.deepEqual(await copiar(s.lojaB, [s.d1]), NAO_ENCONTRADA, 'loja da própria Conta')
   assert.equal((await fotografar(s.d1)).find(l => l.nome === M1.nome)?.valor_minimo, '1000.00')
 })
@@ -282,10 +286,15 @@ test('o log registra uma linha com a origem, as lojas e as contagens, sem preço
   assert.doesNotMatch(JSON.stringify(linha.detalhe), /7990|8490|4990/)
 })
 
-test('tudo ou nada: se a gravação do log falha, os preços não ficam copiados', async () => {
+test('tudo ou nada: se o insert no log falha (usuário que não é UUID), a cópia não deixa nenhum preço gravado', async () => {
   sessao = { ...sessaoDoSocio(), id: 'nao-e-uuid' }
   const antes = await fotografar(...TODAS())
-  await assert.rejects(copiar(s.origem, [s.d1, s.d2]))
+  // Confere de onde veio o erro (o insert em log_acoes com UUID inválido, 22P02) e não outra falha.
+  await assert.rejects(copiar(s.origem, [s.d1, s.d2]), (e: unknown) => {
+    assert.match((e as Error).message, /insert into "log_acoes"/)
+    assert.equal((e as { cause?: { code?: string } }).cause?.code, '22P02')
+    return true
+  })
   assert.deepEqual(await fotografar(...TODAS()), antes)
 })
 
